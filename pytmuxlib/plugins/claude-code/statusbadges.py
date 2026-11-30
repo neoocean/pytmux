@@ -73,6 +73,12 @@ def _limit_badge(fields):
     모델이 Sonnet 이면 서버가 5h 대신 주간을 채운다(2026-06-16 사용자 결정)."""
     t5 = fields.get("tok5h_pct")
     if isinstance(t5, (int, float)):
+        # 주간(전체 모델) % 가 있으면 **같은 배지에** 잇는다(2026-11-30 요청) — 한 배지라
+        # 클릭존·esc 동선이 그대로다. 없으면(그림자 /usage 전) 종전 글 그대로.
+        tw = fields.get("tok7d_pct")
+        if isinstance(tw, (int, float)) and not isinstance(tw, bool):
+            return i18n.phrase("claude.limit_used_week", pct=max(0, min(100, int(t5))),
+                               wk=max(0, min(100, int(tw))))
         return i18n.phrase("claude.limit_used", pct=max(0, min(100, int(t5))))
     ws = fields.get("week_sonnet_pct")
     if isinstance(ws, (int, float)):

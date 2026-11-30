@@ -49,7 +49,7 @@ from .clientscreens import (  # noqa: F401  (클로저에서 push_screen 으로 
     TabSwitcherScreen)
 from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     MultiplexerView, SepInsensitiveSuggester, StatusBar, TabBar,
-    _visual_tab_order)
+    _visual_tab_numbers, _visual_tab_order)
 from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual,
                      config_path_for_write, drag_copy_policy, load_config,
                      normalize_binding_key, set_config_option,
@@ -700,6 +700,8 @@ class _ChooseScreensMixin:
             return
         by_index = {t["index"]: t for t in tabs}
         order = [i for i in _visual_tab_order(tabs) if i in by_index]
+        # 번호는 탭바 라벨과 **같은 수**다 — 고정 구역은 1 부터 다시 센다(pytmux-678).
+        nums = _visual_tab_numbers(tabs)
         entries, initial = [], 0
         for pos, idx in enumerate(order):
             t = by_index[idx]
@@ -707,7 +709,7 @@ class _ChooseScreensMixin:
             pin = "* " if t.get("pinned") else ""     # 탭바와 같은 핀 글리프
             # 원격(⇄) 탭은 이름에 이미 ⇄host: 접두사가 있고 분홍 글자로도 구분된다.
             entries.append({"kind": "tab", "index": idx,
-                            "label": f"{mark} {pin}{pos + 1}:{t.get('name', '')}",
+                            "label": f"{mark} {pin}{nums.get(idx, pos + 1)}:{t.get('name', '')}",
                             "remote": bool(t.get("remote")),
                             "pinned": bool(t.get("pinned")),
                             "active": bool(t.get("active"))})
@@ -1102,6 +1104,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self._composite_pending = False  # B9: 합성 코얼레싱 예약 플래그
             self._prev_winc = 0
             self._prev_bell = False
+            # pytmux-674: 직전 status 의 활성 탭 열쇠 — 바뀌면 redraw 를 돌린다.
+            self._prev_active_tab = None
             self._prompt_purpose = None
             self._prompt_action = None
             self.tab_bar_always = config.get("tab_bar_always", True)
@@ -1513,6 +1517,27 @@ def build_client_app(sock_path: str, config: dict | None = None,
         # _reconnect·_force_reconnect·reconnect_now)은 _NetReconnectMixin
         # (모듈 레벨, §5.4)으로 분리. ----
 
+        def _on_active_tab_switched(self, wins):
+            """pytmux-674: 활성 탭이 바뀌면 `redraw` 를 돌린다(사람이 친 것과 같은 길).
+
+            열쇠는 안정 id(wid) — 없으면(구버전 상류) index. 원격 탭 wid 는 서버가 따로
+            짓는 값이라 `remote` 로 가른다. 첫 status(앞 탭 모름)는 전환이 아니고, 같은
+            탭의 status 는 안 센다 — redraw 의 응답이 다시 redraw 를 부르지 않는다.
+            GUI 는 같은 규칙을 `proto::session` 의 `tab_switch_key` 로 쥔다."""
+            act = next((w for w in wins if w.get("active")), None)
+            key = None if act is None else (
+                bool(act.get("remote")),
+                act.get("wid") if act.get("wid") is not None else act.get("index"))
+            prev, self._prev_active_tab = self._prev_active_tab, key
+            if prev is not None and key is not None and key != prev:
+                # ⛔ `_run_command("redraw")` 로 부르지 않는다 — 그 길은 사용자 별칭을 탄다
+                #   (`alias redraw next-tab` 이면 status 마다 다음 탭 → 무한 전환). 명령
+                #   `redraw` 의 몸통(clientcmd)과 같은 세 줄을 직접 돈다. GUI 도 별칭 없이
+                #   `request_redraw` 를 바로 보낸다.
+                self.send_cmd("request_redraw")
+                self._composite()
+                self.refresh()
+
         def _fire_hook(self, event, env=None):
             cmd = self.hooks.get(event)
             if not cmd:
@@ -1680,6 +1705,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 if self._prev_winc and n > self._prev_winc:
                     self._fire_hook("after-new-window")
                 self._prev_winc = n
+                self._on_active_tab_switched(wins)
                 anybell = any(w.get("bell") for w in wins)
                 if anybell and not self._prev_bell:
                     self._fire_hook("alert-bell")

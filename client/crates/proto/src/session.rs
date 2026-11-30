@@ -1442,6 +1442,12 @@ fn no_line() -> i64 {
     -1
 }
 
+/// 탭 전환을 가르는 열쇠(pytmux-674) — 안정 id 가 있으면 그것, 없으면(구버전 상류) index.
+/// 원격 탭의 wid 는 서버가 따로 짓는 값이라 로컬 wid 와 겹칠 수 있어 `remote` 로 가른다.
+fn tab_switch_key(tab: Option<&crate::tabs::Tab>) -> Option<(bool, i64)> {
+    tab.map(|t| (t.remote, t.wid.unwrap_or(t.index as i64)))
+}
+
 /// 파이썬 `str.splitlines()` 와 같은 줄 나누기 — `\n` 만이 아니라 `\r` 홀로·`\r\n`·`\v`·`\f`·`\x1c~\x1e`·
 /// `\x85`·`U+2028/2029` 에서도 끊는다. 정본 `run-shell` 판이 `text.splitlines()[:40]` 이라 Rust `lines()` 로는
 /// 진행 표시(`\r`)가 섞인 출력이 한 줄로 뭉쳤다(pytmux-647 의 판 내용 자가 잡았다).
@@ -1764,6 +1770,12 @@ pub struct SessionState {
     /// 위 요청을 아직 안 보냈다는 표식. 뷰가 [`take_redraw_request`](Self::take_redraw_request)
     /// 로 가져간다 — 상태 누적기는 서버로 무엇을 보낼 수 없다.
     want_redraw: bool,
+    /// 「다른 패널 묶음으로 넘어갈 때는 다 그린 뒤에 한 번에 보인다」를 켰나(탭 전환 깜빡임 ·
+    /// [`hold_switches`](Self::hold_switches)). 뷰가 자기 능력을 알린 것이다.
+    hold_switches: bool,
+    /// 붙잡아 둔 화면 메시지들(`Layout`·`Screen`·`ScreenDelta` — **온 차례 그대로**).
+    /// `Some` 이면 지금 붙잡는 중이다. 놓으면([`release_hold`](Self::release_hold)) 한꺼번에 먹인다.
+    held: Option<Vec<ServerMessage>>,
 }
 
 impl SessionState {
@@ -1777,6 +1789,64 @@ impl SessionState {
     /// 반환값으로 다시 그릴지 정한다 — 서버는 조용할 때도 `pong` 같은 것을 보내므로
     /// 모든 메시지에 repaint 를 걸면 낭비다.
     pub fn apply(&mut self, msg: ServerMessage) -> bool {
+        // ★ 탭 전환 붙잡기 — 다른 패널 묶음의 `layout` 이 오면 그 뒤의 화면 메시지를 바로
+        //   먹이지 않고 모은다. 화면에는 **옛 탭이 그대로** 남고, 뷰가 새 탭의 다시 그리기가
+        //   잦아들었다고 볼 때 한꺼번에 먹여 한 프레임으로 바꾼다(`release_hold`).
+        if self.hold_switches {
+            let screenish = matches!(
+                msg,
+                ServerMessage::Layout(_) | ServerMessage::Screen(_) | ServerMessage::ScreenDelta(_)
+            );
+            if let Some(held) = self.held.as_mut() {
+                if screenish {
+                    held.push(msg);
+                    return false;
+                }
+            } else if let ServerMessage::Layout(layout) = &msg
+                && self.is_switch(layout)
+            {
+                self.held = Some(vec![msg]);
+                return false;
+            }
+        }
+        self.apply_now(msg)
+    }
+
+    /// 「다른 패널 묶음으로 넘어간다」인가 — 지금 배치가 있고, 새 배치에 **지금 없는 패널**이
+    /// 있다. 같은 패널들의 크기만 바뀐 것(창 크기)·패널이 줄어든 것(닫기)은 전환이 아니다 —
+    /// 그것을 붙잡으면 창을 끌 때 화면이 굳는다.
+    fn is_switch(&self, next: &Layout) -> bool {
+        let Some(now) = self.layout.as_ref() else {
+            return false;
+        };
+        next.panes.iter().any(|p| !now.panes.iter().any(|q| q.id == p.id))
+    }
+
+    /// 탭 전환 붙잡기를 켠다(창이 있는 뷰가 부른다). 시험 뷰는 안 켠다 — 그쪽 오라클은
+    /// 메시지 하나가 곧 화면 한 판이라는 전제로 서 있다.
+    pub fn hold_switches(&mut self) {
+        self.hold_switches = true;
+    }
+
+    /// 붙잡아 둔 메시지 수(`None` = 안 붙잡는 중). 뷰는 이 수가 **멎었는지**로 새 탭의
+    /// 다시 그리기가 끝났는지 본다(상태 누적기에는 시계가 없다).
+    pub fn held_count(&self) -> Option<usize> {
+        self.held.as_ref().map(Vec::len)
+    }
+
+    /// 붙잡은 것을 **차례 그대로** 한꺼번에 먹인다 → 화면이 달라졌나.
+    pub fn release_hold(&mut self) -> bool {
+        let Some(held) = self.held.take() else {
+            return false;
+        };
+        let mut changed = false;
+        for msg in held {
+            changed |= self.apply_now(msg);
+        }
+        changed
+    }
+
+    fn apply_now(&mut self, msg: ServerMessage) -> bool {
         match msg {
             ServerMessage::Layout(layout) => {
                 // 새 배치에 없는 패널의 화면은 버린다 — 안 그러면 죽은 패널의 스냅샷이
@@ -1939,6 +2009,15 @@ impl SessionState {
                 }
                 let changed =
                     tabs != self.tabs || flags != self.flags || plugins_changed || ph_changed;
+                // pytmux-674: 활성 탭이 **바뀌면** 다시 그리기를 청한다 — 사람이 `redraw` 를
+                // 친 것과 같다(정본 `client._on_active_tab_switched` 와 같은 규칙). 첫 status
+                // (앞 탭이 없음)는 전환이 아니다 · 같은 탭의 status 는 안 센다(루프 방지).
+                if let (Some(before), Some(after)) =
+                    (tab_switch_key(self.tabs.active()), tab_switch_key(tabs.active()))
+                    && before != after
+                {
+                    self.want_redraw = true;
+                }
                 self.tabs = tabs;
                 self.flags = flags;
                 changed
@@ -2390,12 +2469,14 @@ impl SessionState {
         let mut rows = Vec::new();
         let tabs = &self.tabs().tabs;
         let mine = self.session.as_str();
-        for (pos, i) in self.tabs().visual_order().into_iter().enumerate() {
+        // 번호는 탭바 라벨과 같은 수 — 고정 구역은 1 부터 다시 센다(pytmux-678).
+        let nums = self.tabs().visual_numbers();
+        for i in self.tabs().visual_order() {
             let tab = &tabs[i];
             let pin = if tab.pinned { "* " } else { "" };
             rows.push(TreeRow {
                 depth: 0,
-                label: format!("{pin}{}:{}", pos + 1, tab.name),
+                label: format!("{pin}{}:{}", nums[i], tab.name),
                 window: Some(tab.index),
                 pane: None,
                 active: tab.active,

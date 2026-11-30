@@ -48,6 +48,39 @@ def test_the_merged_rule_reproduces_what_the_canonical_used_to_draw():
     assert got == [("model", "opus-5"), ("usage", "12%/5h 사용")], got
 
 
+def test_the_weekly_limit_sits_next_to_the_5h_limit():
+    # 2026-11-30 요청 「최하단의 5시간 한도 표시에 주간 한도 표시도 추가」 — **같은 배지**에
+    # 잇는다(클릭존·esc 동선이 그대로). 두 로케일 다, 재료(i18n)도 함께.
+    f = {"claude_active": True, "claude_model": "opus-5", "tok5h_pct": 42, "tok7d_pct": 18}
+    assert _texts(f) == [("model", "opus-5"), ("usage", "42%/5h · 18%/주 사용")]
+    assert _texts(f, lang="en")[1] == ("usage", "42%/5h · 18%/wk used")
+    usage = [b for b in _mod().badges(f) if b["kind"] == "usage"][0]
+    assert usage["i18n"]["text"]["fmt"] == "{pct}%/5h · {wk}%/주 사용", usage
+    # 대조군 — 주간 실측이 없으면 종전 글 그대로(지어내지 않는다).
+    assert _texts({"claude_active": True, "tok5h_pct": 42, "tok7d_pct": None}) == [
+        ("usage", "42%/5h 사용")]
+
+
+def test_the_server_fills_the_weekly_field_from_the_usage_probe():
+    # 서버 쪽 재료 — 그림자 /usage 의 week_all 이 `tok7d_pct` 가 된다. 계정이 다르면 숨긴다.
+    import importlib
+    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+
+    class P:
+        _claude = True
+        _claude_account = None
+        _cc_sl = None
+
+    class S:
+        _usage = {"session": {"pct": 42}, "week_all": {"pct": 18}, "account": "a"}
+
+    p = P()
+    assert cc._tok7d_pct(S(), p) == 18
+    p._claude_account = "b"
+    assert cc._tok7d_pct(S(), p) is None, "다른 계정의 주간 한도를 붙였다"
+    p._claude = False
+    assert cc._tok7d_pct(S(), p) is None
+
 def test_a_sonnet_pane_shows_the_weekly_number_instead():
     # 5h ↔ 주간 Sonnet 은 상호배타다(서버가 한쪽만 채운다).
     got = _texts({"claude_active": True, "week_sonnet_pct": 40})

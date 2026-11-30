@@ -76,7 +76,7 @@ pub fn answer_command(prompt: Prompt, answer: &str) -> Option<Command> {
         | Prompt::RunShell | Prompt::IfShell | Prompt::DisplayPopup => None,
         // 상태줄 넷과 커서 색은 **설정 파일**이 주인이라 서버에 시킬 일이 없다.
         Prompt::StatusLeft | Prompt::StatusRight | Prompt::StatusBg | Prompt::StatusFg
-        | Prompt::CursorColor | Prompt::FontFamily => None,
+        | Prompt::CursorColor | Prompt::FontFamily | Prompt::FontFamilyCjk => None,
         // 훅도 클라 안에서 끝난다(`base::hooks`).
         Prompt::SetHook => None,
         Prompt::SetPrefix => None,

@@ -6463,11 +6463,11 @@ async def test_session_size_window_size_modes():
         big = _mk(200, 60)       # 큰 원격 뷰
         srv.clients[:] = [small, big]
 
-        # 기본은 latest — 그런데 **아직 아무도 조작 전**(last_active 0)이라 smallest 로
+        # 기본은 focused — 그런데 **아직 아무도 조작·포커스 획득 전**이라 smallest 로
         # 폴백한다. ⛔ 이 (88,30) 을 「기본이 smallest 라서」로 읽지 마라 — 기본은
-        # 2026-08-17 사람의 결정으로 latest 다(pytmux/pytmux-186). 값이 같은 것은
-        # **폴백** 때문이고, 그 둘을 가르는 것이 바로 아래 두 줄이다.
-        assert srv.window_size == "latest"
+        # 2026-11-30 사람의 결정으로 focused 다(pytmux/pytmux-671 · 그 전은 latest ·
+        # pytmux-186). 값이 같은 것은 **폴백** 때문이고, 그 둘을 가르는 것이 아래 두 줄이다.
+        assert srv.window_size == "focused"
         assert srv._session_size(sess) == (88, 30), srv._session_size(sess)
 
         # smallest 를 손으로 골라도 같은 값이다(= 위는 폴백이었다).
@@ -6488,13 +6488,28 @@ async def test_session_size_window_size_modes():
         # 그 뒤 작은 클라가 조작 → 작은 크기로 뺏어옴("마지막 조작 창")
         small.last_active = 200.0
         assert srv._session_size(sess) == (88, 30), srv._session_size(sess)
+        # latest 는 포커스 획득을 **안 센다** — focused 와 가르는 대조군(pytmux-671).
+        big.focus_at = 300.0
+        assert srv._session_size(sess) == (88, 30), srv._session_size(sess)
+
+        # focused: 포커스를 얻은 큰 클라(300)가 작은 클라의 조작(200)보다 늦다 → 큰 크기
+        srv.set_window_size("focused")
+        assert srv._session_size(sess) == (200, 60), srv._session_size(sess)
+        # 작은 클라가 그 뒤 키를 치면(포커스를 안 알리는 클라라도) 되가져간다
+        small.last_active = 400.0
+        assert srv._session_size(sess) == (88, 30), srv._session_size(sess)
+        big.last_active = big.focus_at = 0.0
+        small.last_active = 200.0
 
         # 잘못된 값은 무시(현행 유지), 순환 토글, opts.json 영속 라운드트립
+        srv.set_window_size("latest")
         srv.set_window_size("bogus")
         assert srv.window_size == "latest"
         srv.set_window_size()                       # latest→largest
         assert srv.window_size == "largest"
-        srv.set_window_size()                       # largest→smallest
+        srv.set_window_size()                       # largest→focused
+        assert srv.window_size == "focused"
+        srv.set_window_size()                       # focused→smallest
         assert srv.window_size == "smallest"
         srv.set_window_size("latest")
         assert srv._load_opts().get("window_size") == "latest"
@@ -6532,7 +6547,9 @@ async def test_window_size_default_is_latest_but_attaching_does_not_grab_the_gri
             return c
 
         sess = srv.ensure_default_session(120, 50)
-        assert srv.window_size == "latest", "기본이 latest 가 아니다"
+        # 2026-11-30 부터 기본은 focused(pytmux-671) — latest 의 조작 셋을 그대로 품으므로
+        # 아래 ⑴~⑷ 는 그 규칙에서도 그대로 서야 한다(attach 는 여전히 조작이 아니다).
+        assert srv.window_size == "focused", "기본이 focused 가 아니다"
 
         # ⑴ 작은 클라 혼자 · 아무 조작 전 → 폴백
         small = _mk(88, 30)
@@ -6553,6 +6570,64 @@ async def test_window_size_default_is_latest_but_attaching_does_not_grab_the_gri
         # ⑷ 그 큰 클라가 키를 한 번 치면 그때 가져온다 — 이것이 제보가 바라던 결과다.
         big.last_active = 200.0
         assert srv._session_size(sess) == (200, 60), srv._session_size(sess)
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_window_size_focused_focus_gain_takes_the_grid_over_the_wire():
+    """pytmux-671: GUI 와 TUI 가 한 세션을 보고 있을 때 GUI 창을 넓히면 격자가 따라 커져야
+    한다. 규칙 focused 는 **포커스 획득**을 조작으로 센다 — 실 소켓으로 `focus` 프레임을
+    보내 layout 의 cols 가 바뀌는지 잰다(호출부까지 · `_session_size` 만 재면 serverio 의
+    focus 배선을 지워도 통과한다).
+
+    ⑴ 작은 클라가 키를 쳐서 격자를 쥔다 → layout 은 작은 폭.
+    ⑵ 큰 클라가 포커스를 얻는다(키 없음) → **재-미러**되어 layout 이 큰 폭.
+    ⑶ 큰 클라가 포커스를 **잃는다** → 격자는 그대로(alt-tab 마다 출렁이지 않는다).
+    ⑷ 작은 클라가 포커스를 얻는다 → 작은 폭으로 돌아온다.
+    """
+    import pytmux
+    srv, task, sock = await server_only()
+    try:
+        srv.set_window_size("focused")
+
+        async def attach(cols, rows):
+            r, w = await ipc.open_connection(sock)
+            await pytmux.write_msg(w, {"t": "hello", "cols": cols, "rows": rows,
+                                       "token": srv.auth_token})
+            await harness.drain(r, [])
+            return r, w
+
+        async def last_cols(r):
+            s = []
+            await harness.drain(r, s)
+            lays = [m for m in s if m["t"] == "layout"]
+            return lays[-1]["cols"] if lays else None
+
+        rs, ws = await attach(60, 20)
+        rb, wb = await attach(150, 40)
+
+        # ⑴ 작은 클라가 조작 → 작은 폭
+        await pytmux.write_msg(ws, {"t": "input", "data": ""})
+        await harness.drain(rb, [])
+        await harness.drain(rs, [])
+        assert srv._session_size(next(iter(srv.sessions.values())))[0] == 60
+
+        # ⑵ 큰 클라가 포커스를 얻는다 → 재-미러로 큰 폭 layout 이 온다
+        await pytmux.write_msg(wb, {"t": "focus", "on": True})
+        assert await last_cols(rb) == 150, "포커스 획득이 격자를 안 가져왔다"
+
+        # ⑶ 포커스를 잃는 것은 세지 않는다 — 격자를 **안 쥔** 작은 클라가 잃어도 격자를
+        #    못 가져간다(상실도 시각을 찍는 결함이면 여기서 60 이 된다).
+        await pytmux.write_msg(ws, {"t": "focus", "on": False})
+        await pytmux.write_msg(wb, {"t": "focus", "on": False})
+        assert await last_cols(rb) is None, "포커스 상실이 재-미러를 불렀다"
+        assert srv._session_size(next(iter(srv.sessions.values())))[0] == 150
+
+        # ⑷ 작은 클라가 포커스를 얻는다 → 작은 폭으로
+        await pytmux.write_msg(ws, {"t": "focus", "on": True})
+        assert await last_cols(rs) == 60
+        ws.close()
+        wb.close()
     finally:
         await teardown(srv, task, sock)
 

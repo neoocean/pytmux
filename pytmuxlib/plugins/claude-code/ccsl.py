@@ -149,7 +149,16 @@ def _window(rec, name):
 
 def pane_5h(p, now=None) -> "int | None":
     """패널 **자기** 5h%. 리셋 시각이 지났으면 0(CLI 도 지난 창을 뺀다)."""
-    w = _window(_rec(p), "five_hour")
+    return _pane_window_pct(p, "five_hour", now)
+
+
+def pane_7d(p, now=None) -> "int | None":
+    """패널 **자기** 주간(전체 모델) %. `pane_5h` 와 같은 규칙 — 창 이름만 `seven_day` 다."""
+    return _pane_window_pct(p, "seven_day", now)
+
+
+def _pane_window_pct(p, key, now=None) -> "int | None":
+    w = _window(_rec(p), key)
     if w is None:
         return None
     pct = _num(w.get("used_percentage"))

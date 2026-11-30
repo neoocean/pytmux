@@ -313,7 +313,9 @@ impl Chrome {
         // 어디서든 통해야 하는 것들이다(번호로 탭 전환 · 리터럴 백틱 · Shift+ESC).
         // 포커스 중이라고 이것들이 막히면 "탭바에 올라가면 번호 전환이 안 된다"가 된다.
         let pass_through = matches!(key, Key::ShiftEscape | Key::Char('`'))
-            || matches!(key, Key::Char(c) if c.is_ascii_digit());
+            || matches!(key, Key::Char(c) if c.is_ascii_digit())
+            // pytmux-673 — `Shift+1~9` 도 번호 전환이라 포커스 중에도 통한다.
+            || matches!(key, Key::Char(c) if crate::keymap::SHIFT_DIGITS.contains(&c));
         if pass_through {
             return None;
         }

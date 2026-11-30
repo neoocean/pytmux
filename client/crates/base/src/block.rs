@@ -195,6 +195,7 @@ impl BlockList {
             | Action::PrevTab
             | Action::LastTab
             | Action::SelectTab(_)
+            | Action::SelectTabInGroup { .. }
             | Action::Redraw
             | Action::Zoom
             | Action::NextPane
@@ -225,6 +226,7 @@ impl BlockList {
             | Action::ToggleClock
             | Action::ShowSummary
             | Action::ShowCursor
+            | Action::FontPrompt
             // 제 런타임을 재는 판 — 패널과 무관하다(pytmux-457).
             | Action::ShowDebugStats
             | Action::SelectBlocks

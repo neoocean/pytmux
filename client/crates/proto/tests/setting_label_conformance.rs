@@ -78,6 +78,8 @@ fn plugin_setting_keys() -> Vec<String> {
 const NO_CANON_LABEL: &[&str] = &[
     // 고정폭 글꼴도 같은 부류다(pytmux-408) — 정본은 호스트 단말의 글꼴로 그린다.
     "font-family",
+    // 한글·CJK 글꼴도 같다 — 정본의 한글도 호스트 단말이 그린다.
+    "font-family-cjk",
     "font-scale",
     "cursor-style",
     "cursor-color",

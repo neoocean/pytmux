@@ -1304,7 +1304,7 @@ COMMANDS = [
     ("exit-empty", "세션이 0개여도 서버 종료 on/off — tmux exit-empty 동형, off=원격 federation 링크 보존용 상주(exit-empty on|off|toggle)", "설정/기타"),
     ("win-mouse-motion", "Windows 마우스 모션(any-motion) 패스스루 on/off — 기본 on(끄면 hover 계열이 안 산다 · pytmux-423) (win-mouse-motion on|off|toggle)", "설정/기타"),
     ("vt-parser", "VT 파서 백엔드 선택 pyte|native (재시작 시 발효 · vt-parser pyte|native)", "설정/기타"),
-    ("window-size", "다중 클라 미러링 시 공유 크기 규칙 smallest|latest|largest — latest=마지막 조작 창 크기(window-size smallest|latest|largest)", "설정/기타"),
+    ("window-size", "다중 클라 미러링 시 공유 크기 규칙 smallest|latest|largest|focused — focused=포커스를 얻었거나 마지막 조작한 창 크기(window-size smallest|latest|largest|focused)", "설정/기타"),
     # Claude Code 명령(token-log·
     # claude-usage·usage-panel·token-account·prompt-clear*·model·auto-doc-clear·
     # auto-compact 등)은 claude-code 플러그인이 등록한다
@@ -1434,7 +1434,7 @@ COMMAND_OPTIONS = {
                    "choices": [("pyte", "pyte"), ("native", "native")]}],
     "window-size": [{"key": "mode", "label": "공유크기",
                      "choices": [("smallest", "smallest"), ("latest", "latest"),
-                                 ("largest", "largest")]}],
+                                 ("largest", "largest"), ("focused", "focused")]}],
     "lang": [{"key": "lang", "label": "언어",
               "choices": [("한국어", "ko"), ("English", "en")]}],
     # prompt-clear·auto-doc-clear
@@ -1530,7 +1530,7 @@ SETTINGS = [
      "choices": ["pyte", "native"], "cmd": "vt-parser", "backend": "server",
      "restart": True},
     {"key": "window-size", "cat": "동작", "type": "enum",
-     "choices": ["smallest", "latest", "largest"], "cmd": "window-size",
+     "choices": ["smallest", "latest", "largest", "focused"], "cmd": "window-size",
      "backend": "server"},
     # 상태줄
     {"key": "status-left", "cat": "상태줄", "type": "str",
@@ -1559,7 +1559,10 @@ SETTINGS_CATS = ["표시", "입력", "동작", "상태줄", "고급", "키"]
 # 고치면 여기도 같이 갱신할 것. (id, 키 표기, ko, en). 키 표기는 언어중립(번역 안 함).
 ESC_MODE_KEYS = [
     ("e_arrows", "↑ ↓ ← →", "패널 이동", "Move pane"),
-    ("e_num", "1–9", "번호로 탭 전환", "Switch to tab by number"),
+    ("e_num", "1–9", "번호로 비고정 탭 전환(왼쪽부터)",
+     "Switch to unpinned tab by number (from the left)"),
+    ("e_snum", "Shift+1–9", "번호로 고정 탭 전환(고정 구역 왼쪽부터)",
+     "Switch to pinned tab by number (from the left of the pinned area)"),
     ("e_tab", "Tab", "탭 스위처(Tab 다음 · Shift+Tab 이전 · Enter 전환)",
      "Tab switcher (Tab next · Shift+Tab prev · Enter switch)"),
     ("e_n", "n", "새 탭", "New tab"),
@@ -1674,6 +1677,7 @@ i18n.register({
         # VT 파서 백엔드·window-size 모드 이름은 로케일 무관(고유명사) — 양쪽 그대로.
         "pyte": "pyte", "native": "native",
         "smallest": "smallest", "latest": "latest", "largest": "largest",
+        "focused": "focused",
         "좌우 분할 │ (-h)": "Split L/R │ (-h)", "상하 분할 ─ (-v)": "Split T/B ─ (-v)",
         "◀ 왼쪽": "◀ Left", "▶ 오른쪽": "▶ Right", "▲ 위": "▲ Up", "▼ 아래": "▼ Down",
         "줌 토글 ⛶": "Zoom toggle ⛶",
@@ -1843,7 +1847,7 @@ i18n.register({
         "cmd.exit-empty": "Exit server when session count hits 0 on/off — tmux exit-empty equivalent, off=stay resident for remote federation links (exit-empty on|off|toggle)",
         "cmd.win-mouse-motion": "Windows mouse motion (any-motion) passthrough on/off — default on (off kills hover-driven UI · pytmux-423) (win-mouse-motion on|off|toggle)",
         "cmd.vt-parser": "Select VT parser backend pyte|native (takes effect on restart · vt-parser pyte|native)",
-        "cmd.window-size": "Shared grid sizing rule for multi-client mirroring smallest|latest|largest — latest=size of last-operated client (window-size smallest|latest|largest)",
+        "cmd.window-size": "Shared grid sizing rule for multi-client mirroring smallest|latest|largest|focused — focused=size of the client that last gained focus or was operated (window-size smallest|latest|largest|focused)",
         "cmd.version": "Client/server version (p4 CL)·uptime popup (alias about)",
         "cmd.lang": "Switch UI language (lang ko|en) — Korean/English",
         "cmd.run-shell": "Run shell command",

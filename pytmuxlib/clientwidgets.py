@@ -1148,9 +1148,20 @@ def _visual_tab_order(tabs):
 
 
 def _visual_tab_numbers(tabs):
-    """탭 index → 1-based 표시 번호(시각 순서) dict. 로컬 정규화 상태에선 index+1 과
-    동일하다(픽셀 불변). [[_visual_tab_order]] 참고."""
-    return {idx: i + 1 for i, idx in enumerate(_visual_tab_order(tabs))}
+    """탭 index → 1-based 표시 번호(시각 순서) dict. [[_visual_tab_order]] 참고.
+
+    ★ pytmux-678(사용자 결정 2026-11-30): 번호는 **고정 여부가 같은 탭들 안에서** 1 부터다
+    — 비고정 1..k, 고정 구역도 1..m. 고정 탭은 esc Shift+N(pytmux-673)으로 고르므로 라벨이
+    그 N 을 말해야 한다(종전 `7:` 은 esc Shift+1 로 골랐다 — 보이는 수와 누르는 수가 갈렸다).
+    GUI 는 같은 규칙을 `proto::tabs::TabBar::visual_numbers` 로 쥔다."""
+    out = {}
+    for pinned in (False, True):
+        n = 0
+        for t in tabs:
+            if bool(t.get("pinned")) == pinned:
+                n += 1
+                out[t["index"]] = n
+    return out
 
 
 class TabBar(Widget):
@@ -1274,12 +1285,22 @@ class TabBar(Widget):
         wid(Tab 의 안정 id, model.Tab 주석 참고)를 select_window 에 index 와 함께
         실으면, 클라가 번호를 계산한 시점과 서버가 커맨드를 처리하는 시점 사이
         다른 클라이언트의 탭 생성/삭제/이동으로 sess.tabs 가 재인덱싱돼도 서버가
-        같은 탭을 다시 찾아낸다(간헐적 ESC+숫자 오탭 전환 레이스 대응)."""
-        order = _visual_tab_order(self.tabs)
-        if not (1 <= n <= len(order)):
+        같은 탭을 다시 찾아낸다(간헐적 ESC+숫자 오탭 전환 레이스 대응).
+
+        ★ pytmux-678: 표시 번호가 고정 구역 안에서 다시 1 부터라(`_visual_tab_numbers`)
+        맨 숫자(prefix·Alt·`select-tab N`)는 **비고정** 탭을 고른다 — 고정 탭은 esc
+        Shift+N 이 그 라벨 번호로 고른다."""
+        return self.tab_for_group_number(n, False)
+
+    def tab_for_group_number(self, n, pinned):
+        """esc 모드 번호 키(pytmux-673): 고정 여부가 `pinned` 인 탭들 안에서 왼쪽부터
+        n 번째(1-based) → 탭 dict. 없으면 None. `esc 1~9` = 비고정 · `esc Shift+1~9` =
+        고정. 그룹 안의 차례는 시각 순서 그대로다(`_visual_tab_order` 는 안정 분할이다).
+        GUI 는 같은 셈을 `proto::tabs::TabBar::by_group_number` 로 쥔다."""
+        group = [t for t in self.tabs if bool(t.get("pinned")) == bool(pinned)]
+        if not (1 <= n <= len(group)):
             return None
-        idx = order[n - 1]
-        return next((t for t in self.tabs if t["index"] == idx), None)
+        return group[n - 1]
 
     def _entries(self):
         """현재 상태(탭·스크롤·폭)에서 탭바에 그릴 항목을 (kind, payload, text)

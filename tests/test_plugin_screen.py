@@ -2420,6 +2420,37 @@ async def test_l_on_the_limits_tab_returns_to_the_tab_it_came_from():
     assert got["id"] == "claude-token-sessions", (active, got["id"])
 
 
+async def test_the_limits_panel_actions_reach_screenspec_through_the_plugin():
+    """pytmux-675: GUI 한도 판(Limit 탭)에서 Tab 이 안 넘어갔다. 클라는 `apply`+`goto:warns`
+    를 정상으로 보냈는데 **플러그인 입구**(`PLUGIN.plugin_screen`)가 이 판의 `close` 아닌
+    동작을 전부 `None` 으로 버렸다(그 뒤의 `screenspec.action` 은 한 번도 안 닿았다).
+
+    ⛔ `screenspec.action` 을 직접 부르는 시험으로는 이 결함이 안 잡힌다 — 그래서 실서버가
+    부르는 그 입구로 잰다. Tab(이웃 탭)·글자 키(`p`)·닫기 셋을 본다."""
+    import importlib
+    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    ss = cc.screenspec
+    srv = _TokenSrv()
+    state = {}
+    ss.open_spec(srv, None, "claude-token-log", state=state)
+    ss.action(srv, None, {"id": "claude-token-period", "do": "apply",
+                          "input": ss._GOTO_LIMITS, "state": state})
+    spec = ss._open_sid(srv, None, "claude-usage-panel", state)
+    # Tab = 띠의 이웃 탭(경고)을 «누른 것» — 클라가 싣는 그대로.
+    got = cc.PLUGIN.plugin_screen(srv, None, {
+        "id": "claude-usage-panel", "do": "apply", "input": ss._GOTO_WARNS,
+        "row": 0, "state": state})
+    assert got and got.get("id") == "claude-warn-history", got
+    # 글자 키 `p`(세션) — 스펙이 그 키에 단 목적지.
+    got = cc.PLUGIN.plugin_screen(srv, None, {
+        "id": "claude-usage-panel", "do": spec["keys"]["p"], "input": "",
+        "state": state})
+    assert got and got.get("id") == "claude-token-sessions", got
+    # 닫기는 종전 그대로다.
+    got = cc.PLUGIN.plugin_screen(srv, None, {"id": "claude-usage-panel", "do": "close"})
+    assert got == {"t": "plugin_screen_close", "id": "claude-usage-panel"}, got
+
+
 # ---------------------------------------------------------------------------
 # pytmux-618 — 탭 «안» 이 정본과 같은 줄을 짓는가.
 # ---------------------------------------------------------------------------
@@ -2465,7 +2496,8 @@ async def test_the_limits_tab_carries_the_window_sigma_line_the_canon_shows():
     from pytmuxlib import i18n
     assert "usagehead.window_parts" in inspect.getsource(scr.TokenLogScreen._window_lines)
     now = time.time()
-    reset = time.strftime("%-I:%M%p", time.localtime(now + 3 * 3600)).lower()
+    # ⚠ `%-I` 는 POSIX 전용이다 — Windows strftime 은 «Invalid format string» 으로 죽는다(pytmux-685).
+    reset = time.strftime("%I:%M%p", time.localtime(now + 3 * 3600)).lstrip("0").lower()
     usage = {"session": {"pct": 42, "reset": reset}}
 
     class _Srv(_TokenSrv):

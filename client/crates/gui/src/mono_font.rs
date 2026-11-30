@@ -203,6 +203,79 @@ pub fn install_preferred(
     (family, missed)
 }
 
+/// 한글·CJK 글꼴을 따로 깐다(설정 `font-family-cjk`) → `(family, 못 쓴 이름)`.
+///
+/// 빈 값은 **자동**이다 — `(None, None)` 이고, 그때 한글은 종전처럼 고정폭에 없으면 보조 글꼴 표가
+/// 받는다. 적었는데 없으면 `(None, Some(이름))` — [`pick_preferred`] 와 같은 「조용히 넘어가지
+/// 않는다」 규칙이고, 그림은 자동으로 떨어진다.
+pub fn install_cjk(
+    cache: &mut warpui::fonts::Cache,
+    preferred: &str,
+) -> (Option<warpui::fonts::FamilyId>, Option<String>) {
+    let want = preferred.trim();
+    if want.is_empty() {
+        return (None, None);
+    }
+    match cache.load_system_font(want) {
+        Ok(family) => {
+            log::info!("한글·CJK 글꼴: {want}");
+            (Some(family), None)
+        }
+        Err(_) => {
+            log::warn!("설정한 한글·CJK 글꼴 `{want}` 이 이 상자에 없다 — 자동으로 떨어졌다");
+            (None, Some(want.to_owned()))
+        }
+    }
+}
+
+/// 한글·CJK 글꼴이 그릴 글자인가 — 한글(자모·호환 자모·음절) · 한자(통합·확장·호환) ·
+/// 가나 · 주음 · CJK 기호와 구두점 · 원/괄호 CJK · 전각 형태.
+///
+/// 상자 그리기·화살표 같은 **모호폭 기호는 넣지 않는다** — 그것은 라틴 고정폭(또는 보조 글꼴)이
+/// 칸 모양에 맞춰 그리는 편이 표가 안 깨진다.
+pub fn is_cjk(ch: char) -> bool {
+    matches!(ch as u32,
+        0x1100..=0x11FF       // 한글 자모
+        | 0x2E80..=0x2FDF     // CJK 부수
+        | 0x3000..=0x303F     // CJK 기호·구두점
+        | 0x3040..=0x30FF     // 히라가나·가타카나
+        | 0x3100..=0x312F     // 주음
+        | 0x3130..=0x318F     // 한글 호환 자모
+        | 0x3190..=0x31FF     // 간분·주음 확장·CJK 획·가타카나 확장
+        | 0x3200..=0x33FF     // 원·괄호 CJK · CJK 호환
+        | 0x3400..=0x4DBF     // CJK 확장 A
+        | 0x4E00..=0x9FFF     // CJK 통합 한자
+        | 0xA960..=0xA97F     // 한글 자모 확장 A
+        | 0xAC00..=0xD7A3     // 한글 음절
+        | 0xD7B0..=0xD7FF     // 한글 자모 확장 B
+        | 0xF900..=0xFAFF     // CJK 호환 한자
+        | 0xFF00..=0xFFEF     // 반각·전각 형태
+        | 0x20000..=0x3FFFF   // CJK 확장 B 이후
+    )
+}
+
+/// 캔버스 조각 하나를 어느 글꼴로 그리나. 조각의 첫 글자가 CJK 이고 CJK 글꼴이 깔려 있으면 그것,
+/// 아니면 고정폭이다(조각은 ASCII 덩이이거나 **글자 하나**다 — `SessionView::grid_segments`).
+pub fn family_for_piece<F: Copy>(piece: &str, mono: F, cjk: Option<F>) -> F {
+    match cjk {
+        Some(cjk) if piece.chars().next().is_some_and(is_cjk) => cjk,
+        _ => mono,
+    }
+}
+
+/// 이 상자에 깔린 글꼴 family 이름(대소문자 무시 정렬 · 중복 없음) — 글꼴 물음의 자동완성 후보.
+///
+/// 글꼴 파일을 읽지 않고 **이름만** 훑는다(`warpui::fonts::system_family_names`). 그래도 상자에
+/// 따라 수십 ms 라 물음을 처음 열 때 한 번만 부르고 뷰가 들고 있는다.
+pub fn installed_family_names() -> Vec<String> {
+    let mut names = warpui::fonts::system_family_names();
+    // 숨김 글꼴(`@` 로 시작하는 세로쓰기 판)은 사람이 칠 이름이 아니다.
+    names.retain(|n| !n.trim().is_empty() && !n.starts_with('@'));
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
+}
+
 /// `ambiguous-width auto` 의 실측 — **이 글꼴**이 모호폭 글자를 몇 칸으로 그리나(pytmux-578).
 ///
 /// 정본은 호스트 단말에 CPR 로 물어 `·` 한 글자의 전진 칸을 잰다(`launcher.detect_ambiguous_width`).
@@ -431,6 +504,27 @@ mod tests {
         })
         .unwrap();
         assert!(missed.is_none(), "안 고른 것을 «못 썼다»로 읽었다");
+    }
+
+    #[test]
+    fn hangul_and_cjk_pieces_go_to_the_cjk_font_and_latin_stays_mono() {
+        // 「한글과 영문에 각기 다른 폰트」(2026-11-30) — 조각마다 글꼴이 갈린다.
+        let (mono, cjk) = (1u8, 2u8);
+        for piece in ["한", "ㄱ", "漢", "か", "カ", "、", "Ａ"] {
+            assert_eq!(family_for_piece(piece, mono, Some(cjk)), cjk, "{piece} 가 CJK 글꼴로 안 갔다");
+        }
+        // 라틴·상자 그리기·화살표·이모지는 고정폭(→ 보조 글꼴) 몫이다 — 표 테두리가 한글 글꼴의
+        // 선으로 그려지면 칸 모양이 갈린다.
+        for piece in ["abc", "─", "→", "·", "é", "😀"] {
+            assert_eq!(family_for_piece(piece, mono, Some(cjk)), mono, "{piece} 가 CJK 글꼴로 갔다");
+        }
+    }
+
+    #[test]
+    fn without_a_cjk_font_everything_stays_on_the_mono_family() {
+        // 대조군 — 빈 설정(자동)은 종전 그대로다: 한글도 고정폭으로 묻고 보조 글꼴이 받는다.
+        assert_eq!(family_for_piece("한", 1u8, None), 1);
+        assert_eq!(family_for_piece("", 1u8, Some(2)), 1, "빈 조각을 CJK 로 보냈다");
     }
 
     #[test]

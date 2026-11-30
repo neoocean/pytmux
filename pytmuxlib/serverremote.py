@@ -1358,7 +1358,7 @@ class ServerRemoteMixin:
         "claude_auto_redraw", "claude_resume_verify",
         "claude_warn", "claude_warn_kind",
         "claude_warn_n", "autoresume", "auto_token_on_exit", "usage_limits",
-        "usage_age_sec", "tok5h_pct", "week_sonnet_pct", "xc_totals",
+        "usage_age_sec", "tok5h_pct", "tok7d_pct", "week_sonnet_pct", "xc_totals",
         "capture", "capture_path", "capture_size", "ph_panes", "ph_max_lines",
         "prompt_clear", "prompt_clear_queue",
     })

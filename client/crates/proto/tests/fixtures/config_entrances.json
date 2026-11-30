@@ -331,7 +331,7 @@
       "command_line_writes": false,
       "key": "window-size",
       "settings_panel_writes": [],
-      "value": "largest"
+      "value": "focused"
     },
     {
       "backend": "config",

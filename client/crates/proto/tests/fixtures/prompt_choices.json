@@ -680,12 +680,17 @@
     [
      "largest",
      "largest"
+    ],
+    [
+     "focused",
+     "focused"
     ]
    ],
    "lines": [
     "window-size smallest",
     "window-size latest",
-    "window-size largest"
+    "window-size largest",
+    "window-size focused"
    ]
   }
  ],

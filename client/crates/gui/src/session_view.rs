@@ -760,6 +760,17 @@ pub struct SessionView {
     /// 이유로 그 자리에서 반영한다). 글꼴 등록에는 `ctx` 가 필요해 대답을 받는 자리
     /// (`apply_answer`)에서는 못 하고, `ctx` 를 쥔 프레임 진입에서 화해시킨다.
     font_want: String,
+    /// 한글·CJK 글자만 그리는 글꼴(설정 `font-family-cjk`). `None` = 자동 — 종전처럼 고정폭에
+    /// 없는 글자는 보조 글꼴 표(`mono_font::FALLBACK_CANDIDATES`)가 받는다. 칸 크기는 언제나
+    /// `font`(라틴 고정폭)로 잰다 — 이 글꼴은 그 칸 안에 못박혀 그려질 뿐이다.
+    cjk_font: Option<FamilyId>,
+    /// 지금 깔린 CJK 글꼴의 설정 값(빈 값 = 자동). `font_want` 와 같은 화해 규칙이다.
+    cjk_font_want: String,
+    /// 이 상자에 깔린 글꼴 family 이름 — 글꼴 물음의 자동완성 후보. 처음 물을 때 한 번 훑는다.
+    font_names: Option<Vec<String>>,
+    /// 탭 전환 붙잡기를 지켜보는 자리 — `(붙잡은 수, 시작, 그 수가 마지막으로 바뀐 때)`.
+    /// 상태 누적기에는 시계가 없어서 「잦아들었나」는 뷰가 잰다([`SWITCH_QUIET`]).
+    switch_hold: Option<(usize, Instant, Instant)>,
     /// 기동 때 **글꼴을 재서** 얻은 모호폭(`ambiguous-width auto` 의 값 · pytmux-578). 정본
     /// `_ambig_auto_wide` 와 같은 자리 — 런타임 `set ambiguous-width auto` 는 다시 재지 않고 이 값을 쓴다.
     ambig_auto_wide: bool,
@@ -870,6 +881,16 @@ fn apply_config_globals(config: &base::Config, state: &mut SessionState) {
 /// 서버는 hello 를 `HANDSHAKE_TIMEOUT`(10초)까지만 기다리고 그 뒤로는 연결을 닫는다.
 pub(crate) const HELLO_DEFER_MAX: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// 탭 전환 뒤 새 탭의 화면 메시지가 이만큼 **안 오면** 다 그렸다고 보고 한 번에 보인다.
+///
+/// 전환하면 정본 규칙대로 다시 그리기를 청하고(pytmux-674), 서버는 패널에 SIGWINCH 를 걸어
+/// 앱이 화면을 **지우고 다시 그린다** — 그 사이가 보이던 것이 깜빡임이었다. 앱의 다시 그리기는
+/// 여러 조각으로 오므로 「한 조각이 왔다」가 아니라 「조각이 멎었다」로 끝을 잰다.
+pub(crate) const SWITCH_QUIET: std::time::Duration = std::time::Duration::from_millis(120);
+
+/// 붙잡기의 상한 — 앱이 쉬지 않고 그려도(진행 표시줄) 전환은 이 안에 보인다.
+pub(crate) const SWITCH_MAX: std::time::Duration = std::time::Duration::from_millis(600);
+
 impl SessionView {
     pub fn new(link: ServerLink, ctx: &mut ViewContext<Self>) -> Self {
         // 고정폭 + 보조 글꼴. 규칙은 `mono_font` 한 곳이다(데모 뷰와 같은 것을 부른다).
@@ -879,6 +900,10 @@ impl SessionView {
         //   가 첫 프레임에 안 먹으면 「적었는데 다음 기동에나 먹는다」가 된다.
         //   ⚠ `Config::load` 는 파일 한 번 읽기라 두 번 불러도 값이 같다(순수).
         let want = base::Config::load().font_family;
+        // 한글·CJK 글꼴도 같은 자리에서 한 번 — 첫 프레임부터 먹어야 한다(같은 이유).
+        let want_cjk = base::Config::load().font_family_cjk;
+        let (cjk_font, missed_cjk) = warpui::fonts::Cache::handle(ctx)
+            .update(ctx, |cache, _| mono_font::install_cjk(cache, &want_cjk));
         let (font, ui_font, missed, ambig_measured) =
             warpui::fonts::Cache::handle(ctx).update(ctx, |cache, _| {
                 let (mono, missed) = mono_font::install_preferred(cache, &want);
@@ -892,6 +917,17 @@ impl SessionView {
         ctx.focus_self();
         let mut view = Self::with_fonts(link, font, ui_font);
         view.font_want = want;
+        view.cjk_font = cjk_font;
+        view.cjk_font_want = want_cjk;
+        if let Some(name) = missed_cjk {
+            view.state.note_notice(base::i18n::tf(
+                "글꼴 «{name}» 이 이 상자에 없습니다 — 기본 글꼴로 그립니다",
+                &[("name", &name)],
+            ));
+        }
+        // 탭 전환은 새 탭을 다 그린 뒤 한 번에 보인다(옛 탭의 그림을 그동안 그대로 둔다).
+        // 창이 있는 판에서만 켠다 — 시험 문(`with_fonts`)의 오라클은 메시지 하나 = 화면 한 판이다.
+        view.state.hold_switches();
         view.ambig_auto_wide = ambig_measured;
         view.ambig_wide = proto::compose::resolve_ambiguous(&view.config.ambiguous_width, ambig_measured);
         proto::compose::set_ambiguous_wide(view.ambig_wide);
@@ -1058,6 +1094,10 @@ impl SessionView {
             countdown_secs: 0,
             font,
             font_want: String::new(),
+            cjk_font: None,
+            cjk_font_want: String::new(),
+            font_names: None,
+            switch_hold: None,
             ambig_auto_wide: false,
             ambig_wide,
             hello_since: std::time::Instant::now(),
@@ -1404,6 +1444,16 @@ impl SessionView {
     /// 물음이 방금 열렸으면 인자 이력을 core 에 채운다(지연 채움 — TUI 와 같은 자리).
     fn refill_prompt_history(&mut self) {
         if let Some(prompt) = self.screens.asking_unfilled() {
+            // 글꼴 물음은 이력 대신 **이 상자에 깔린 글꼴 이름**으로 자동완성한다(친 글로 좁힌
+            // 후보 · Tab/→ 채우기 — 이력과 같은 손). 이름은 처음 물을 때 한 번 훑는다.
+            if matches!(prompt, Prompt::FontFamily | Prompt::FontFamilyCjk) {
+                let names = self
+                    .font_names
+                    .get_or_insert_with(mono_font::installed_family_names)
+                    .clone();
+                self.screens.set_prompt_completions(names);
+                return;
+            }
             let history = proto::arghist::bucket(prompt)
                 .map_or_else(Vec::new, |bucket| self.arghist.recent(bucket));
             self.screens.set_prompt_history(history);
@@ -2011,13 +2061,20 @@ impl SessionView {
         // ★ **없는 번호**면 정본처럼 활성 탭을 깜빡인다(pytmux-629 · `TabBar.blink_active`) —
         //   패널로는 아무것도 안 간다. esc 모드에서 눌렀으면 모드를 **유지**한다(정본: «다른
         //   번호로 재시도 가능»). 있는 번호는 종전 길(`SelectTab`) 그대로다.
-        if let Some(n) = tab_key
-            && matches!(
-                outcome,
-                KeyOutcome::Action(base::Action::SelectTab(_)) | KeyOutcome::Ignored
-            )
-            && n.and_then(|n| self.state.tabs().by_number(usize::from(n))).is_none()
-        {
+        // ★ esc 모드 번호는 고정 여부가 같은 탭들 안에서 센다(pytmux-673) — «없는 번호»
+        //   판정도 그 셈으로 한다(전체 번호로 재면 고정 탭이 3개뿐인데 `Shift+5` 가 통과한다).
+        let missing = match &outcome {
+            KeyOutcome::Action(base::Action::SelectTabInGroup { number, pinned }) => self
+                .state
+                .tabs()
+                .by_group_number(usize::from(*number), *pinned)
+                .is_none(),
+            KeyOutcome::Action(base::Action::SelectTab(_)) | KeyOutcome::Ignored => {
+                tab_key.flatten().and_then(|n| self.state.tabs().by_number(usize::from(n))).is_none()
+            }
+            _ => false,
+        };
+        if tab_key.is_some() && missing {
             self.start_tab_blink();
             if mode_before == InputMode::Command {
                 self.mode.enter_command();
@@ -2299,6 +2356,11 @@ impl SessionView {
         self.scroll_hints()
     }
 
+    #[cfg(test)]
+    pub(crate) fn scrollbar_hit_for_test(&self, x: u16, y: u16) -> Option<i64> {
+        self.scrollbar_hit(x, y).map(|(pane, _)| pane)
+    }
+
     /// 상태 읽기(테스트) — 배치·패널 사각형을 오라클이 확인할 때.
     #[cfg(test)]
     pub(crate) fn state_for_test(&self) -> &proto::SessionState {
@@ -2533,6 +2595,13 @@ impl SessionView {
             }
             Action::ShowCursor => {
                 self.screens.open(Screen::Cursor);
+                return true;
+            }
+            // `font`(pytmux-678) — 설정 화면의 글꼴 줄과 **같은 물음**이다(답은 `apply_answer` →
+            // `set_config("font-family", …)` → 다음 프레임 `reconcile_font`). 지금 값이 흐린 제안.
+            Action::FontPrompt => {
+                let now = self.config.font_family.clone();
+                self.screens.ask_with_ghost(Prompt::FontFamily, &now);
                 return true;
             }
             // 패널로 **바이트를 보내는** 액션이다(키 입력과 같은 길). 명령이 아니다.
@@ -2930,7 +2999,43 @@ impl SessionView {
         // 조합 중인 글자는 **서버 화면에 없다**(확정 전이라 안 간다). 합성이 끝난 캔버스
         // 위에 클라가 직접 얹는다 — 넓은 글자 뒤 칸도 `put` 이 잡아 준다.
         self.overlay_preedit(&mut canvas);
+        self.overlay_selection(&mut canvas);
         Some(canvas)
+    }
+
+    /// 마우스로 끌고 있는 **선택을 반전해 칠한다**(pytmux-687).
+    ///
+    /// ☠ 종전에는 선택 상태(`self.selection`)를 만들고 복사까지 했지만 **그리는 자리가
+    /// 없었다** — 끄는 동안 고른 글이 나머지와 똑같이 보여 어디를 골랐는지 몰랐다.
+    /// 재료(`Selection::contains` · `SessionState::pane_abs`)는 이미 «강조를 그릴 때 셀마다
+    /// 부른다»고 적힌 채 호출부만 빠져 있었다.
+    ///
+    /// ★ 반전은 **뒤집기**다(`!reverse`) — 이미 반전된 글(SGR 7)을 고르면 원래 색으로
+    /// 돌아와 그 칸도 나머지와 갈린다(정본 터미널들의 관례와 같다). 그리는 쪽
+    /// (`render_row` → `colors()`)이 `reverse` 를 이미 다루므로 여기서 색을 고르지 않는다.
+    /// ★ 좌표는 절대 행이라(`selection.rs` 머리말) 끄는 중에 패널이 흘러도 같은 글이 칠해진다.
+    /// ⚠ 한 칸짜리(아직 안 끈) 선택은 칠하지 않는다 — 그것은 클릭이지 선택이 아니다.
+    fn overlay_selection(&self, canvas: &mut proto::canvas::Canvas) {
+        let Some(sel) = self.selection.as_ref() else {
+            return;
+        };
+        if sel.is_collapsed() {
+            return;
+        }
+        let (cols, rows) = canvas.size();
+        for y in 0..rows.min(usize::from(u16::MAX)) {
+            for x in 0..cols.min(usize::from(u16::MAX)) {
+                let Some(p) = self.state.pane_abs(sel.pane, x as u16, y as u16) else {
+                    continue;
+                };
+                if !sel.contains(p) {
+                    continue;
+                }
+                if let Some(cell) = canvas.cell_mut(x, y) {
+                    cell.style.reverse = !cell.style.reverse;
+                }
+            }
+        }
     }
 
     /// 조합 중인 글자를 **커서 자리에 겹쳐** 캔버스에 얹는다.
@@ -4352,9 +4457,7 @@ impl SessionView {
             if x != bx + bw.saturating_sub(1) || y < pane.y || y >= pane.y + pane.h {
                 continue;
             }
-            let h = pane.h as usize;
-            let top = self.state.pane_top(pane.id)?;
-            let scroll = self.state.pane_scroll(pane.id)?;
+            let (h, top, scroll) = self.pane_bar_inputs(pane)?;
             let (a, b) = base::scrollbar::thumb_rows(h, top, scroll)?;
             let rel = (y - pane.y) as usize;
             if (a..b).contains(&rel) {
@@ -5116,8 +5219,9 @@ impl SessionView {
     ///
     /// 비교는 문자열 하나라 매 프레임 돌아도 값이 없다시피 하고, 같으면 캐시를 안 건드린다.
     fn reconcile_font(&mut self, ctx: &mut ViewContext<Self>) -> bool {
+        let cjk_changed = self.reconcile_cjk_font(ctx);
         if self.config.font_family == self.font_want {
-            return false;
+            return cjk_changed;
         }
         let want = self.config.font_family.clone();
         let (font, missed) = warpui::fonts::Cache::handle(ctx)
@@ -5126,6 +5230,26 @@ impl SessionView {
         self.font_want = want;
         // 셀 크기가 글꼴을 타므로 자리표를 버린다 — 다음 프레임이 다시 잰다.
         self.cell_px.set(None);
+        if let Some(name) = missed {
+            self.state.note_notice(base::i18n::tf(
+                "글꼴 «{name}» 이 이 상자에 없습니다 — 기본 글꼴로 그립니다",
+                &[("name", &name)],
+            ));
+        }
+        true
+    }
+
+    /// 한글·CJK 글꼴을 설정과 맞춘다 → 바꿨나. [`reconcile_font`](Self::reconcile_font) 와 같은
+    /// 규칙이다 — 칸 크기는 라틴 고정폭이 정하므로 자리표는 안 버린다.
+    fn reconcile_cjk_font(&mut self, ctx: &mut ViewContext<Self>) -> bool {
+        if self.config.font_family_cjk == self.cjk_font_want {
+            return false;
+        }
+        let want = self.config.font_family_cjk.clone();
+        let (font, missed) = warpui::fonts::Cache::handle(ctx)
+            .update(ctx, |cache, _| mono_font::install_cjk(cache, &want));
+        self.cjk_font = font;
+        self.cjk_font_want = want;
         if let Some(name) = missed {
             self.state.note_notice(base::i18n::tf(
                 "글꼴 «{name}» 이 이 상자에 없습니다 — 기본 글꼴로 그립니다",
@@ -5150,7 +5274,8 @@ impl SessionView {
         // 보고와 같은 자리다 — 그 둘이 이 판에만 있는 이유가 같다.
         self.refresh_title(ctx);
         self.refresh_titlebar_band(ctx);
-        self.refresh_window_focus(ctx);
+        // 포커스가 바뀌면 커서 모양이 바뀐다(pytmux-677) — 그 프레임을 다시 그린다.
+        let dirty = self.refresh_window_focus(ctx) || dirty;
         self.pump_tail(dirty)
     }
 
@@ -5467,10 +5592,36 @@ impl SessionView {
         // 서버 오류가 왔으면 하단 한 줄로 옮긴다(§10-21ⓝ — 자리가 하나가 됐다).
         // 펌프 끝에서 하는 이유: 렌더에서 하면 그리기가 상태를 고치게 된다.
         dirty |= self.adopt_error();
+        // 탭 전환 붙잡기 — 새 탭의 다시 그리기가 잦아들었으면 한 번에 보인다(메시지가 없는
+        // 펌프에서도 시간은 흐르므로 루프 밖이다).
+        dirty |= self.tick_switch_hold(Instant::now());
         if arrived > 0 {
             log::debug!("펌프: 메시지 {arrived}개 · 다시 그림={dirty}");
         }
         (dirty, clip)
+    }
+
+    /// 탭 전환 붙잡기를 놓을 때인가 → 놓아서 화면이 바뀌었나.
+    ///
+    /// 붙잡은 메시지 수가 [`SWITCH_QUIET`] 동안 그대로면(새 탭의 full 과 다시 그리기가 다
+    /// 왔다) 놓는다. 앱이 계속 그려도 [`SWITCH_MAX`] 에서는 놓는다 — 전환이 안 보이는 것이
+    /// 깜빡임보다 나쁘다.
+    pub(crate) fn tick_switch_hold(&mut self, now: Instant) -> bool {
+        let Some(count) = self.state.held_count() else {
+            self.switch_hold = None;
+            return false;
+        };
+        let (since, last) = match self.switch_hold {
+            Some((seen, since, last)) if seen == count => (since, last),
+            Some((_, since, _)) => (since, now),
+            None => (now, now),
+        };
+        self.switch_hold = Some((count, since, last));
+        if now.duration_since(last) >= SWITCH_QUIET || now.duration_since(since) >= SWITCH_MAX {
+            self.switch_hold = None;
+            return self.state.release_hold();
+        }
+        false
     }
 
     pub fn is_ended(&self) -> bool {
@@ -6772,6 +6923,13 @@ impl SessionView {
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(4.);
+        // ★ 고정 구역은 **띠의 오른쪽 끝**에 붙는다(pytmux-672 · 정본 `TabBar._entries` 의
+        //   `rgap` — `[+]` 뒤 남는 폭을 비워 `‖`+고정 탭을 오른쪽에 붙인다). 그래서 고정 탭은
+        //   따로 한 묶음(`pinned_row`)으로 모았다가 맨 끝에 양끝 정렬로 잇는다.
+        let mut pinned_row = Flex::row()
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(4.);
         // ★ 모드 배지는 **여기 없다**(§10-21ⓖ) — 하단 상태줄로 내려갔다(정본이 시스템
         //   배지를 두는 자리, 감시류가 2026-07-30 에 같은 이유로 먼저 내려간 그 자리다).
         // 세션 전역 표식(줌·동기화…)은 탭바 **앞**에 붙는다 — 탭 뒤에 붙이면
@@ -6816,7 +6974,7 @@ impl SessionView {
             // 고정 구역이 시작하는 자리에 `+` 와 구분자를 끼운다 — 정본의 차례다.
             if slot == pinned_from {
                 row = row.with_child(self.plus_button(tabs.len(), spot));
-                row = row.with_child(self.pin_separator());
+                pinned_row = pinned_row.with_child(self.pin_separator());
             }
             // 색은 [`tab_label_color`](Self::tab_label_color) 한 자리에서(정본 사슬 순서).
             // 없는 번호를 고른 순간의 깜빡임(pytmux-629) — 정본은 활성 탭을 검정 글자 +
@@ -6872,7 +7030,12 @@ impl SessionView {
             }
             // 누름 = 드래그 시작(G9w — 전환은 뗄 때. 파이썬·TUI 와 같은 순서라
             // 제자리에서 놓으면 클릭=전환으로 접힌다).
-            row = row.with_child(self.draggable_tab(i, boxed.finish()));
+            let chip = self.draggable_tab(i, boxed.finish());
+            if tab.pinned {
+                pinned_row = pinned_row.with_child(chip);
+            } else {
+                row = row.with_child(chip);
+            }
         }
         // ★ `+` 는 **항상** 그린다. 포커스가 왔을 때만 나타나면 그 자리가 있는지
         // 모르는 사람은 영영 못 찾는다(파이썬 탭바도 `[+]` 를 늘 달고 있다).
@@ -6880,8 +7043,21 @@ impl SessionView {
         if pinned_from == tabs.len() {
             row = row.with_child(self.plus_button(tabs.len(), spot));
         }
+        // 고정 탭이 있으면 두 묶음을 띠 폭 전체에 양끝 정렬한다(pytmux-672) — 남는 폭은
+        // `+` 와 `‖` 사이로 간다. 없으면 종전 그대로(내용 폭) — 바탕 칠이 달라지지 않게.
+        let strip: Box<dyn Element> = if pinned_from < tabs.len() {
+            Flex::row()
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_main_axis_alignment(warpui::elements::MainAxisAlignment::SpaceBetween)
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_child(row.finish())
+                .with_child(pinned_row.finish())
+                .finish()
+        } else {
+            row.finish()
+        };
         // 띠 전체 — 캔버스보다 가라앉은 표면 위에 탭이 떠 있다(Warp 의 탭 띠).
-        Container::new(row.finish())
+        Container::new(strip)
             .with_background_color(theme::SURFACE)
             .with_uniform_padding(4.)
             .with_corner_radius(theme::TAB_RADIUS)
@@ -9236,17 +9412,19 @@ impl SessionView {
     ///
     /// 첫 프레임에는 `window_focus` 가 `None` 이라 **지금 상태를 한 번 보낸다** — 서버의
     /// 기본은 「포커스 있음」이므로 포커스 없이 뜬 창이 그 사실을 알릴 길이 그것뿐이다.
-    fn refresh_window_focus(&mut self, ctx: &mut ViewContext<Self>) {
+    /// 바뀌었으면 `true` — 커서 모양이 포커스를 타므로 그 프레임을 다시 그린다(pytmux-677).
+    fn refresh_window_focus(&mut self, ctx: &mut ViewContext<Self>) -> bool {
         // ⛔ 창 핸들에 물어보지 않는다 — 상류 `platform::Window` 트레이트에는 포커스를
         // 되읽는 자리가 없고, 그것을 더하려면 구현 넷(mac·winit·headless·test)을 다
         // 건드려야 한다. 창 관리자는 이미 답을 안다: `active_window_id` 의 정의가
         // 「타이핑 포커스를 가진 창」이고, 앱 자체가 비활성이면 `None` 이다.
         let on = ctx.windows().active_window() == Some(ctx.window_id());
         if self.window_focus == Some(on) {
-            return;
+            return false;
         }
         self.window_focus = Some(on);
         self.pending.push(Outgoing::Focus { on });
+        true
     }
 
     /// 활성 패널 입력칸에 **지금 들어 있는 글**(패리티 G9c). 못 긁으면 빈 문자열.
@@ -9976,6 +10154,7 @@ impl SessionView {
             inactive_dim_ratio: self.config.inactive_dim_ratio,
             font_scale: self.config.font_scale,
             font_family: self.config.font_family.clone(),
+            font_family_cjk: self.config.font_family_cjk.clone(),
             cursor_style: self.config.cursor_style.clone(),
             cursor_color: self.config.cursor_color.clone(),
             cursor_blink: self.config.cursor_blink,
@@ -11446,7 +11625,7 @@ impl SessionView {
             }
             Line::WindowSizeUsage => self
                 .state
-                .note_error(t("사용법: window-size [smallest|latest|largest]")),
+                .note_error(t("사용법: window-size [smallest|latest|largest|focused]")),
             _ => {}
         }
     }
@@ -12769,13 +12948,26 @@ impl SessionView {
             .collect()
     }
 
-    /// 스크롤한 패널의 **표시용 스크롤바**(§10-21ⓨ2) — 패널 오른쪽 테두리 위.
+    /// 패널 막대의 재료 `(트랙 행 = 보이는 행, top, scroll)` — 그릴 뜻이 없으면 `None`.
+    ///
+    /// 그리는 쪽(`scroll_hints`)과 잡는 쪽(`scrollbar_hit`)이 **같은 판정**을 지나야
+    /// 「안 보이는 막대가 잡힌다」가 없다. 패널 앱이 휠을 가져가는데 pytmux 스크롤백이 라이브면
+    /// 막대가 휠로 안 움직이므로 안 그린다(`base::scrollbar::pane_bar_shown` · 2026-11-30 제보).
+    fn pane_bar_inputs(&self, pane: &proto::message::PaneLayout) -> Option<(usize, usize, usize)> {
+        let top = self.state.pane_top(pane.id)?;
+        let scroll = self.state.pane_scroll(pane.id)?;
+        base::scrollbar::pane_bar_shown(pane.mouse_mode().wants_mouse(), scroll)
+            .then_some((pane.h as usize, top, scroll))
+    }
+
+    /// 패널의 **표시용 스크롤바**(§10-21ⓨ2) — 패널 오른쪽 테두리 위.
     ///
     /// # 언제 보이나
     ///
-    /// **위로 올라간 패널에만** 선다. 늘 그리면 라이브 화면 오른쪽에 늘 꽉 찬 막대가
-    /// 붙어 시끄럽고, 그건 "지금 어디쯤인가"를 말하려던 것과 반대다. 스크롤백이 없거나
-    /// 라이브면 core 가 `None` 을 준다.
+    /// 스크롤백이 있는 패널에 선다 — 썸 길이는 보이는 행 / (스크롤백 + 보이는 행), 자리는
+    /// 스크롤한 정도에 비례한다(라이브면 바닥 · `base::scrollbar::overlay_fraction`).
+    /// 스크롤백이 없으면 core 가 `None` 을 준다. 패널 앱이 휠을 가져가는 동안은 안 그린다
+    /// ([`pane_bar_inputs`](Self::pane_bar_inputs)).
     ///
     /// # 왜 패널마다인가
     ///
@@ -12791,10 +12983,8 @@ impl SessionView {
             .panes()
             .iter()
             .filter_map(|pane| {
-                let scroll = self.state.pane_scroll(pane.id)?;
-                let top = self.state.pane_top(pane.id)?;
-                let (start, len) =
-                    base::scrollbar::overlay_fraction(pane.h as usize, top, scroll)?;
+                let (h, top, scroll) = self.pane_bar_inputs(pane)?;
+                let (start, len) = base::scrollbar::overlay_fraction(h, top, scroll)?;
                 // 테두리 열은 내용 사각형의 **바로 오른쪽**이다(`boxrect` 의 끝 열).
                 let [bx, _, bw, _] = pane.boxrect?;
                 Some(crate::splitter::ScrollHint {
@@ -12859,7 +13049,7 @@ impl SessionView {
         Some(crate::splitter::Cursor {
             x: px + cx,
             y: py + cy,
-            style: Self::cursor_style(&self.config.cursor_style),
+            style: self.focus_cursor_style(),
             // 모르는 색 이름이면 `None` = 테마 그대로다(`status-bg` 와 같은 규칙).
             color: proto::status::color(&self.config.cursor_color).map(convert),
             thickness: self.config.cursor_thickness,
@@ -13351,6 +13541,22 @@ impl SessionView {
         }
     }
 
+    /// 창 포커스를 탄 커서 모양(pytmux-677 · 허용 갈림 ⓒ OS 창 통합).
+    ///
+    /// - 창이 포커스를 **가졌으면** 기본 모양(속 빈 네모)을 **꽉 찬 네모**로 그린다 — 단말
+    ///   에뮬레이터의 관습(타이핑이 갈 창은 채운 커서). 밑줄·막대를 고른 사람은 그대로.
+    /// - 포커스가 **없으면** 무엇을 골랐든 **속 빈 네모**다 — 「여기 치면 안 들어간다」.
+    /// - 모르면(`None` — 첫 프레임 전·헤드리스) 설정 그대로다.
+    fn focus_cursor_style(&self) -> crate::splitter::CursorStyle {
+        use crate::splitter::CursorStyle;
+        let base = Self::cursor_style(&self.config.cursor_style);
+        match self.window_focus {
+            Some(false) => CursorStyle::Hollow,
+            Some(true) if base == CursorStyle::Hollow => CursorStyle::Block,
+            _ => base,
+        }
+    }
+
     /// 캔버스가 **반전해 그릴** 커서 칸(`cursor-style block` 일 때만 · 캔버스 좌표).
     ///
     /// 오버레이가 그 모양을 못 그리는 사정은 `splitter::SplitterOverlay::paint_cursor`
@@ -13473,7 +13679,10 @@ impl SessionView {
                 // 캔버스도 **같은 배율**을 탄다(§10-21ⓐ) — 여기만 빼면 "앱 전체"가 아니다.
                 // 칸 크기가 바뀌면 `report_size` 가 자리표를 다시 재어 서버에 새 격자를
                 // 알린다(창을 키운 것과 같은 길이라 새 배관이 없다).
-                let mut cell = Text::new_inline(piece.clone(), self.font, self.scaled(13.))
+                // 한글·CJK 글자는 따로 고른 글꼴로(설정 `font-family-cjk` · 없으면 고정폭 →
+                // 보조 글꼴). 칸 너비는 위 `cell_w`(라틴 고정폭으로 잰 값)에 못박힌다.
+                let family = mono_font::family_for_piece(&piece, self.font, self.cjk_font);
+                let mut cell = Text::new_inline(piece.clone(), family, self.scaled(13.))
                     .with_color(fg)
                     // 굵게·기울임(pytmux-133). 조각이 보조 글꼴로 갈 것이면 기울임을 뺀다.
                     .with_style(fallback_safe(props, boxed));

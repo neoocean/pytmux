@@ -273,6 +273,8 @@ static ARG_COMMANDS: &[(&str, Prompt)] = &[
     ("display-message", Prompt::DisplayMessage),
     ("display", Prompt::DisplayMessage),
     ("displaym", Prompt::DisplayMessage),
+    // `font <이름>` — 공백이 든 글꼴 이름(`Cascadia Mono`)도 나머지 전부가 답이다(pytmux-678).
+    ("font", Prompt::FontFamily),
     ("set", Prompt::SetOption),
     ("set-option", Prompt::SetOption),
     ("send-keys", Prompt::SendKeys),

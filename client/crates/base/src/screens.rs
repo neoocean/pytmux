@@ -783,6 +783,8 @@ pub enum Prompt {
     CursorColor,
     /// 고정폭 글꼴 이름(pytmux-408) — 빈 값이면 자동.
     FontFamily,
+    /// 한글·CJK 글꼴 이름(설정 `font-family-cjk`) — 빈 값이면 자동.
+    FontFamilyCjk,
     /// `set <옵션> <값>` 한 줄.
     SetOption,
     /// `<이벤트> <명령>` 또는 `-u <이벤트>` — 이벤트 훅 걸기(`set-hook`).
@@ -900,6 +902,7 @@ impl Prompt {
                 Prompt::KillTabLastRemote => 39,
                 Prompt::KillTabPinned => 40,
                 Prompt::DetachRemoteTab => 41,
+                Prompt::FontFamilyCjk => 42,
             }
         }
         const ALL: &[Prompt] = &[
@@ -945,6 +948,7 @@ impl Prompt {
             Prompt::KillTabLastRemote,
             Prompt::KillTabPinned,
             Prompt::DetachRemoteTab,
+            Prompt::FontFamilyCjk,
         ];
         assert!(
             ALL.iter().enumerate().all(|(i, p)| exhaustive(*p) == i),
@@ -1076,6 +1080,9 @@ impl Prompt {
             Prompt::StatusFg => "상태줄 글자색 (비우면 테마):",
             Prompt::CursorColor => "커서 색 (예: blue · brightblack · #ff8800 · 비우면 테마):",
             Prompt::FontFamily => "고정폭 글꼴 (예: Cascadia Mono · Consolas · 비우면 자동):",
+            Prompt::FontFamilyCjk => {
+                "한글·CJK 글꼴 (예: D2Coding · Malgun Gothic · 비우면 자동 · Tab 자동완성):"
+            }
             Prompt::SetOption => "설정 (예: mouse off · prefix C-a):",
             // 물음에 **발화하는 이벤트 이름을 적는다** — 목록을 따로 열지 않고도
             // 무엇을 걸 수 있는지 보이게 하는 자리다.
@@ -1134,6 +1141,10 @@ pub struct Screens {
     /// 열린 뒤 첫 키 처리 진입점에서 [`Screens::set_prompt_history`] 로 채운다
     /// (core 는 IO 가 없다는 계약). 채웠는데 비면 이력 없는 평소 물음이다.
     prompt_history: Option<Vec<String>>,
+    /// 후보가 **자동완성 목록**인가(글꼴 이름 — [`Screens::set_prompt_completions`]). 그때는
+    /// 대소문자를 무시하고 낱말 머리까지 본다([`fold_matches`]) — 이력은 사람이 친 글
+    /// 그대로라 글자 그대로 맞추지만, 상자의 글꼴 이름을 대소문자까지 외워 칠 사람은 없다.
+    prompt_fold: bool,
     /// 지금 골라 둔 후보(필터된 목록 안 위치). `None` 이면 아무것도 안 골랐다 —
     /// Enter 는 친 글 그대로 간다.
     prompt_pick: Option<usize>,
@@ -1560,6 +1571,7 @@ impl Screens {
         // 이력은 **미채움**으로 연다 — 뷰가 다음 진입점에서 자기 arghist 로 채운다
         // (`asking_unfilled` 문서). 그래서 40여 개의 ask 호출부가 그대로다.
         self.prompt_history = None;
+        self.prompt_fold = false;
         self.prompt_pick = None;
         self.prompt_ghost = None;
     }
@@ -1610,6 +1622,7 @@ impl Screens {
         self.prompt_cursor = self.typed.chars().count();
         self.prompt_sel_anchor = None;
         self.prompt_history = Some(history);
+        self.prompt_fold = false;
         self.prompt_pick = None;
         self.prompt_ghost = None;
     }
@@ -1627,6 +1640,17 @@ impl Screens {
         self.prompt_pick = None;
     }
 
+    /// 열린 물음의 후보를 **자동완성 목록**으로 채운다(글꼴 이름 — 뷰가 상자에서 훑은 것).
+    ///
+    /// 이력과 같은 손(`↑`/`↓` 고르기 · `Tab`/`→` 채우기 · Enter 는 입력칸 그대로)이고, 좁히는
+    /// 규칙만 [`fold_matches`] 다. 아무것도 안 쳤으면 후보를 안 띄운다 — 상자의 글꼴 수백 개 중
+    /// 앞 다섯은 아무 뜻이 없다(지금 값은 흐린 제안이 이미 보여 준다).
+    pub fn set_prompt_completions(&mut self, names: Vec<String>) {
+        self.prompt_history = Some(names);
+        self.prompt_fold = true;
+        self.prompt_pick = None;
+    }
+
     /// 친 글로 좁혀진 이력 후보(최근-우선 · 최대 5). 물음 화면이 아니면 비어 있다.
     ///
     /// 다섯인 이유: 후보는 **기억을 되살리는** 것이지 목록을 훑는 것이 아니다 —
@@ -1635,9 +1659,11 @@ impl Screens {
         if !matches!(self.top(), Some(Screen::Prompt)) {
             return Vec::new();
         }
-        self.prompt_history
-            .as_deref()
-            .unwrap_or_default()
+        let all = self.prompt_history.as_deref().unwrap_or_default();
+        if self.prompt_fold {
+            return fold_matches(all, &self.typed).into_iter().take(5).collect();
+        }
+        all
             .iter()
             .filter(|h| h.starts_with(&self.typed) && h.as_str() != self.typed)
             .take(5)
@@ -3472,6 +3498,25 @@ pub(crate) fn hangul_to_qwerty(text: &str) -> String {
         }
     }
     out
+}
+
+/// 자동완성 후보 좁히기(글꼴 이름) — 친 글로 **시작하는** 이름(대소문자 무시)을 먼저, 그다음
+/// 둘째 낱말부터 그 글로 시작하는 이름(`mono` → `Cascadia Mono`)을 잇는다. 차례는 받은 목록의
+/// 차례를 지킨다. 친 글과 **글자까지 같은** 이름은 뺀다(이미 채웠다 — 이력과 같은 규칙).
+/// 빈 글은 후보가 없다.
+#[must_use]
+pub fn fold_matches<'a>(names: &'a [String], typed: &str) -> Vec<&'a str> {
+    let want = typed.trim().to_lowercase();
+    if want.is_empty() {
+        return Vec::new();
+    }
+    let keep = |n: &&String| n.as_str() != typed;
+    let head = names.iter().filter(keep).filter(|n| n.to_lowercase().starts_with(&want));
+    let word = names.iter().filter(keep).filter(|n| {
+        let l = n.to_lowercase();
+        !l.starts_with(&want) && l.split(' ').skip(1).any(|w| w.starts_with(&want))
+    });
+    head.chain(word).map(String::as_str).collect()
 }
 
 impl Screens {

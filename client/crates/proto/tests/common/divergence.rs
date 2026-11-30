@@ -197,6 +197,14 @@ pub static LEDGER: &[Row] = &[
         "없음 — `prefix q` 도 GUI 에 있다(1.5초 자동 닫힘 차이는 pytmux-610)",
     ),
     p(
+        "font",
+        "설정/기타",
+        Class::Pixels,
+        "GUI 가 그리는 글꼴(`font-family`)을 명령 한 줄로 묻고 바꾼다(pytmux-678). 정본의 \
+         글꼴은 **호스트 단말이 정한다**(`cursor` 와 같은 근거) — 저쪽에 이 이름이 있을 수 없다",
+        "없음 — 정본에 짝이 없다(글꼴은 호스트 단말)",
+    ),
+    p(
         "font-scale-down",
         "설정/기타",
         Class::Pixels,
@@ -300,6 +308,13 @@ pub static LEDGER: &[Row] = &[
         "font-family",
         Class::Pixels,
         "정본의 고정폭 글꼴도 호스트 단말이 정한다 — 우리만 캔버스를 직접 그린다(pytmux-408)",
+        NOTHING,
+    ),
+    r(
+        Axis::Setting,
+        "font-family-cjk",
+        Class::Pixels,
+        "한글·CJK 글꼴도 정본에서는 호스트 단말이 정한다 — 우리는 그 글자를 따로 고른 글꼴로 칸에 못박는다",
         NOTHING,
     ),
     r(

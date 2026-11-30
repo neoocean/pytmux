@@ -55,6 +55,11 @@ from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual,
                      set_config_option, textual_key_to_tmux)
 from .protocol import MIN_H, MIN_W, PROTO_VERSION, read_msg, write_msg
 
+# esc 모드 `Shift+1~9`(pytmux-673) — US 배열 글자와, 수식을 명시하는 단말(CSI-u)이
+# 주는 키 이름. GUI 의 같은 표는 `base::keymap::SHIFT_DIGITS` 다.
+_ESC_SHIFT_DIGITS = ("!", "@", "#", "$", "%", "^", "&", "*", "(")
+_ESC_SHIFT_KEYS = tuple(f"shift+{n}" for n in range(1, 10))
+
 
 class _InputMixin:
     # §5.4 입력/키보드 클러스터(전역 키 디스패치·모드 핸들러·ESC 동선·display 모드) — 모듈 레벨 분리, PytmuxApp 은 MRO 로 상속
@@ -658,11 +663,22 @@ class _InputMixin:
                 self.send_input(b"\x1b")
             self._exit_esc()
             return
-        # 숫자키: 그 번호의 탭으로 즉시 전환(ESC 모드 어디서든). 표시 번호(시각
-        # 순서)를 탭 index 로 역매핑해, 고정/원격 탭이 오른쪽으로 재배치돼도 사용자가
-        # 보는 번호와 정확히 일치시킨다(07-14). 해당 번호 없으면 모드만 빠짐.
+        # 숫자키: 그 번호의 탭으로 즉시 전환(ESC 모드 어디서든). ★ pytmux-673 —
+        # `1~9` 는 **비고정** 탭, `Shift+1~9`(US 배열 `!@#$%^&*(` · CSI-u 는 `shift+N`)
+        # 는 **고정** 탭을 각자 왼쪽부터 센다(오른쪽 고정 구역도 1 부터). GUI 는 같은
+        # 규칙을 `base::keymap::esc_group_number` 로 쥔다.
+        grp = None
         if ch and ch.isdigit():
-            t = tb.tab_for_number(int(ch))
+            grp = (int(ch), False)
+        # ⚠ 리터럴 튜플로 적지 않는다 — 표면 생성기(gen_client_surface_fixture)가 그 꼴을
+        #   «그 키의 분기»로 읽는데, 이 분기의 종료/유지는 아래 안쪽 if 가 정해 «유지»로
+        #   잘못 기록된다. 숫자 분기(`isdigit`)와 같이 규칙으로 둔다.
+        elif ch and ch in _ESC_SHIFT_DIGITS:
+            grp = (_ESC_SHIFT_DIGITS.index(ch) + 1, True)
+        elif event.key in _ESC_SHIFT_KEYS:
+            grp = (_ESC_SHIFT_KEYS.index(event.key) + 1, True)
+        if grp is not None:
+            t = tb.tab_for_group_number(*grp)
             if t is not None:
                 self.send_cmd("select_window", index=t["index"], wid=t.get("wid"))
                 self._exit_esc()

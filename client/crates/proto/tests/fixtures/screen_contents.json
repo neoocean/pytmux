@@ -519,6 +519,10 @@
           [
             "largest",
             "largest"
+          ],
+          [
+            "focused",
+            "focused"
           ]
         ]
       }

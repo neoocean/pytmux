@@ -293,7 +293,8 @@ static ESC_KEYS: &[Item] = &[
     ),
     i("e_c", Done, "esc c — 지금 디렉토리에서 Claude Code 가 도는 새 탭(pytmux-137)"),
     i("e_n", Done, "esc n — 새 탭(G1c)"),
-    i("e_num", Done, "esc 1~9 — 번호로 탭 전환"),
+    i("e_num", Done, "esc 1~9 — 번호로 **비고정** 탭 전환(그룹 안 왼쪽부터 · pytmux-673)"),
+    i("e_snum", Done, "esc Shift+1~9 — 번호로 **고정** 탭 전환(고정 구역 왼쪽부터 · pytmux-673)"),
     i("e_p", Done, "esc p — 상하 분할(G1c)"),
     i("e_sesc", Done, "Shift+ESC — 모드에 안 들어가고 패널에 ESC · **esc 모드 안에서도** 같다(정본과 같다)"),
     i("e_tab", Done, "esc Tab — 탭 스위처(Tab/↑↓ 고르기 · Enter 전환 · Esc 취소)"),
@@ -447,7 +448,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     ("commands", 90, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
-    ("esc_keys", 20, 0),
+    // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).
+    ("esc_keys", 21, 0),
     ("settings", 38, 0),
     ("screens", 18, 0),
 ];

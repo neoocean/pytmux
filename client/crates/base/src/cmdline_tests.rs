@@ -5,6 +5,17 @@ fn none() -> Aliases {
 }
 
 #[test]
+fn font_with_a_name_answers_the_font_question_and_bare_font_asks_it() {
+    // pytmux-678 — 공백이 든 글꼴 이름도 나머지 전부가 답이다.
+    assert_eq!(
+        run_line("font Cascadia Mono", &none()),
+        Some(Run::Answer(Prompt::FontFamily, "Cascadia Mono".into()))
+    );
+    // ⛔ 인자 없는 `font` 가 빈 답이 되면 글꼴을 «자동»으로 덮는다 — 물음을 띄워야 한다.
+    assert_eq!(run_line("font", &none()), Some(Run::Act(crate::Action::FontPrompt)));
+}
+
+#[test]
 fn an_argument_command_runs_with_its_argument() {
     // pytmux-572 관문 ① — `bind x send-keys C-c` 의 줄이 그 키를 보낸다.
     assert_eq!(

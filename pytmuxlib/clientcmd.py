@@ -877,16 +877,17 @@ class _CommandMixin:
             val = (arg == "on") if arg in ("on", "off") else None
             self.send_cmd("set_exit_empty", value=val)
         elif c in ("window-size", "winsize"):
-            # window-size [smallest|latest|largest] — 다중 클라 미러링 시 세션 공유
-            # 격자 크기 규칙(tmux window-size 동형). 인자 없으면 순환 토글(서버가 반전).
+            # window-size [smallest|latest|largest|focused] — 다중 클라 미러링 시 세션
+            # 공유 격자 크기 규칙(tmux window-size 동형). 인자 없으면 순환 토글(서버가 반전).
             #   smallest=가장 작은 뷰어에 맞춤(아무도 안 잘림).
-            #   latest(기본)=마지막 조작 클라 크기. largest=가장 큰 클라.
-            # latest/largest 는 작은 코-뷰어가 crop 됨. 서버가 opts.json 영속·재미러링.
+            #   latest=마지막 조작 클라 크기. largest=가장 큰 클라.
+            #   focused(기본 · pytmux-671)=latest + 포커스를 얻은 클라도 격자를 가져간다.
+            # latest/largest/focused 는 작은 코-뷰어가 crop 됨. 서버가 opts.json 영속·재미러링.
             val = (args[0].lower() if args else "")
-            if val and val not in ("smallest", "latest", "largest"):
+            if val and val not in ("smallest", "latest", "largest", "focused"):
                 self.display_message(i18n.t(
                     "msg.window_size_usage",
-                    default="사용법: window-size [smallest|latest|largest]"))
+                    default="사용법: window-size [smallest|latest|largest|focused]"))
             else:
                 self.send_cmd("set_window_size", value=(val or None))
         elif c == "vt-parser":

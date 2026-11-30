@@ -37,6 +37,8 @@ pub static EN: &[(&str, &str)] = &[
     ("이전 탭", "Previous tab"),
     ("직전 탭", "Last tab"),
     ("번호로 탭", "Tab by number"),
+    ("번호로 비고정 탭", "Unpinned tab by number"),
+    ("번호로 고정 탭", "Pinned tab by number"),
     ("다시 그리기", "Redraw"),
     ("줌", "Zoom"),
     ("다음 패널", "Next pane"),
@@ -54,6 +56,8 @@ pub static EN: &[(&str, &str)] = &[
     ("클립보드 붙여넣기", "Paste clipboard"),
     // 커서 판(pytmux-375) — 판 제목이자 `Action::ShowCursor` 의 라벨이다(같은 낱말).
     ("커서", "Cursor"),
+    // `font` 명령의 라벨(pytmux-678 · `Action::FontPrompt`).
+    ("글꼴", "Font"),
     ("키 도움말", "Key help"),
     ("탭 스위처", "Tab switcher"),
     ("트리(개요)", "Tree (overview)"),
@@ -260,6 +264,8 @@ pub static EN: &[(&str, &str)] = &[
     ("setting\u{0004}글자 크기 배율", "Text size"),
     // 같은 부류(pytmux-408) — 정본의 글꼴은 호스트 단말의 것이라 저쪽에 짝이 없다.
     ("setting\u{0004}고정폭 글꼴", "Monospace font"),
+    // 같은 부류 — 한글·CJK 글자만 그리는 글꼴(2026-11-30).
+    ("setting\u{0004}한글·CJK 글꼴", "Korean/CJK font"),
     // 커서 넷도 GUI 만의 줄이다(`pytmux/pytmux-161`) — 정본의 커서는 호스트 단말의 것이라
     // 저쪽에 짝이 없다.
     ("setting\u{0004}커서 모양", "Cursor shape"),
@@ -484,6 +490,10 @@ pub static EN: &[(&str, &str)] = &[
     (
         "고정폭 글꼴 (예: Cascadia Mono · Consolas · 비우면 자동):",
         "Monospace font (e.g. Cascadia Mono · Consolas · empty for auto):",
+    ),
+    (
+        "한글·CJK 글꼴 (예: D2Coding · Malgun Gothic · 비우면 자동 · Tab 자동완성):",
+        "Korean/CJK font (e.g. D2Coding · Malgun Gothic · empty for auto · Tab completes):",
     ),
     ("설정 (예: mouse off · prefix C-a):", "Set option (e.g. mouse off · prefix C-a):"),
     (

@@ -179,6 +179,7 @@ pub static COMMAND_OPTIONS: &[CommandOptions] = &[
                 c("smallest", "smallest"),
                 c("latest", "latest"),
                 c("largest", "largest"),
+                c("focused", "focused"),
             ]
         ),
     },

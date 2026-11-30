@@ -458,7 +458,7 @@ fn with_args(name: &str, rest: &str, words: &[String]) -> Option<Option<Run>> {
         "window-size" if rest.is_empty() => Some(Run::Line(Line::WindowSizeCycle)),
         "window-size" => {
             let value = words[0].to_lowercase();
-            if ["smallest", "latest", "largest"].contains(&value.as_str()) {
+            if ["smallest", "latest", "largest", "focused"].contains(&value.as_str()) {
                 return None;
             }
             Some(Run::Line(Line::WindowSizeUsage))

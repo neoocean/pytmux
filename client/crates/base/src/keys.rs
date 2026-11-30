@@ -543,11 +543,8 @@ fn interpret_core(
             }
             // 번호 키는 표가 아니라 규칙이다(prefix 와 같다) — 열 줄을 적는 대신 여기서
             // 판정한다. 파이썬 esc 모드의 `1–9` 와 같은 자리다.
-            if let Key::Char(c) = key
-                && mods == Mods::NONE
-                && c.is_ascii_digit()
-                && let Some(action) = crate::keymap::prefix_number(c)
-            {
+            // ★ pytmux-673: `1~9` 는 비고정 탭, `Shift+1~9`(`!@#…`) 는 고정 탭을 각자 센다.
+            if let Some(action) = crate::keymap::esc_group_number(key, mods) {
                 return KeyOutcome::Action(action);
             }
             match command_action(key, mods) {
@@ -1313,6 +1310,11 @@ pub fn number_tab_key(mode: InputMode, key: Key, mods: Mods) -> Option<Option<u8
             table(MAC_OPT_NUMBER_ROW, c).map(digit)
         }
         InputMode::Command if mods == Mods::NONE && c.is_ascii_digit() => Some(digit(c)),
+        // pytmux-673 — esc 모드 `Shift+1~9` 도 번호 입구다(고정 탭 쪽).
+        InputMode::Command if mods == Mods::NONE => crate::keymap::SHIFT_DIGITS
+            .iter()
+            .position(|&s| s == c)
+            .map(|n| Some(n as u8 + 1)),
         _ => None,
     }
 }

@@ -183,6 +183,7 @@ pub static EN: &[(&str, &str)] = &[
     ("{names} 외 {n}개", "{names} and {n} more"),
     ("{n}개를 지웁니다 — 되돌릴 수 없습니다", "Deleting {n} — this cannot be undone"),
     ("{pct}%/5h 사용", "{pct}%/5h used"),
+    ("{pct}%/5h · {wk}%/주 사용", "{pct}%/5h · {wk}%/wk used"),
     ("{pct}%/주(Sonnet)", "{pct}%/wk(Sonnet)"),
     ("↑↓ 스크롤 · Esc 목록으로", "↑↓ scroll · Esc back to the list"),
     ("↑↓ 스크롤 · PgUp/PgDn · Home/End · Esc 닫기", "↑↓ scroll · PgUp/PgDn · Home/End · Esc close"),

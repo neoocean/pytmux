@@ -257,6 +257,13 @@ pub struct Config {
     /// `font-scale` 과 같은 **GUI 전용 키**다 — 파이썬 파서가 모르는 줄로 넘긴다.
     /// 갈림은 `proto/tests/common/divergence.rs` 대장의 설정 축에 선언한다(pytmux-626).
     pub font_family: String,
+    /// 한글·CJK 글자만 그리는 글꼴 이름(빈 값 = 자동 — 고정폭에 없으면 보조 글꼴 표).
+    ///
+    /// 「한글과 영문에 각기 다른 폰트를 설정할 수 있어야 한다」(2026-11-30 요청). 라틴은
+    /// `font-family`(예: Cascadia Mono), 한글은 이것(예: D2Coding)이다. **칸 크기는 언제나
+    /// 라틴 고정폭으로 잰다** — 이 글꼴의 글자는 그 격자의 두 칸에 못박혀 그려진다.
+    /// `font-family` 와 같은 GUI 전용 · 자유 입력 키다(파이썬 파서가 모르는 줄로 넘긴다).
+    pub font_family_cjk: String,
     /// 커서의 **모양**([`CURSOR_STYLES`] 중 하나 · 기본 `hollow`).
     ///
     /// # 왜 설정이 필요했나 (제보 2026-08-08 · `pytmux/pytmux-161`)
@@ -452,6 +459,7 @@ impl Default for Config {
             lang: String::new(),
             font_scale: 1.0,
             font_family: String::new(),
+            font_family_cjk: String::new(),
             cursor_style: CURSOR_STYLES[0].to_owned(),
             cursor_color: String::new(),
             cursor_blink: false,
@@ -728,6 +736,7 @@ impl Config {
                 // 알고, 없는 이름이면 후보로 떨어지며 그 사실을 말한다(`cursor-color` 와
                 // 같은 규칙: 유효성은 푸는 쪽이 안다).
                 "font-family" => config.font_family = value.trim().to_owned(),
+                "font-family-cjk" => config.font_family_cjk = value.trim().to_owned(),
                 // 모르는 모양은 **버린다**(기본 `hollow` 로 남는다) — 오타 하나로
                 // 커서가 사라지면 무엇이 잘못됐는지 알 수 없다(`remote-title` 과 같은
                 // 판정이다).
@@ -863,6 +872,8 @@ pub struct SettingValues {
     pub font_scale: f32,
     /// 고정폭 글꼴 이름(설정 파일 — GUI 만의 줄, pytmux-408). 빈 값 = 자동.
     pub font_family: String,
+    /// 한글·CJK 글꼴 이름(설정 파일 — GUI 만의 줄). 빈 값 = 자동.
+    pub font_family_cjk: String,
     /// 커서 모양·두께·색·깜빡임(설정 파일 — GUI 만의 다섯,
     /// `pytmux/pytmux-161` + 두께는 `pytmux/pytmux-375`).
     pub cursor_style: String,
@@ -914,6 +925,7 @@ impl Default for SettingValues {
             inactive_dim_ratio: 0.0,
             font_scale: 1.0,
             font_family: String::new(),
+            font_family_cjk: String::new(),
             // 모양은 **빈 값으로 두지 않는다** — 설정 화면의 값 칸이 비면 `?` 로 보이고,
             // 그건 "모르는 값"과 구분되지 않는다(`Config::default` 와 같은 기본값).
             cursor_style: CURSOR_STYLES[0].to_owned(),
@@ -974,6 +986,12 @@ pub const SETTINGS: &[Setting] = &[
         key: "font-family",
         cat: "표시",
         kind: SettingKind::Text(Prompt::FontFamily),
+    },
+    // ★ 한글·CJK 만의 글꼴(2026-11-30 요청) — `font-family` 와 같은 부류 · 같은 자유 입력.
+    Setting {
+        key: "font-family-cjk",
+        cat: "표시",
+        kind: SettingKind::Text(Prompt::FontFamilyCjk),
     },
     // ★ **GUI 만의 넷이다**(`pytmux/pytmux-161`) — 정본의 커서는 **호스트 단말의
     //   하드웨어 커서**라 모양·색·깜빡임을 그 단말이 정한다(파이썬 클라는 자리만
@@ -1308,6 +1326,8 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("font-scale", "글자 크기 배율"),
     // 정본에 이 줄도 없다(GUI 만의 설정 · pytmux-408) → `NO_CANON_LABEL`.
     ("font-family", "고정폭 글꼴"),
+    // 이것도 정본에 없다(GUI 만의 설정 — 한글·CJK 글꼴) → `NO_CANON_LABEL`.
+    ("font-family-cjk", "한글·CJK 글꼴"),
     // 정본에 짝이 있을 수 없는 넷(호스트 단말이 커서를 그린다) → `NO_CANON_LABEL`.
     ("cursor-style", "커서 모양"),
     ("cursor-thickness", "커서 두께(px)"),
@@ -1556,6 +1576,7 @@ impl Setting {
             "font-scale" => format!("{:.1}×", values.font_scale),
             // 빈 값은 "안 정했다" = 후보에서 자동으로 고른다(`cursor-color` 와 같은 결).
             "font-family" => auto_or(&values.font_family),
+            "font-family-cjk" => auto_or(&values.font_family_cjk),
             "cursor-style" => values.cursor_style.clone(),
             // 빈 값은 "안 정했다" = 테마 그대로다(`status-bg` 와 같은 자리).
             "cursor-color" => theme_or(&values.cursor_color),
@@ -2038,6 +2059,7 @@ pub fn set_config(
         "cursor-style" => next.cursor_style = value.to_owned(),
         "cursor-color" => next.cursor_color = value.to_owned(),
         "font-family" => next.font_family = value.trim().to_owned(),
+        "font-family-cjk" => next.font_family_cjk = value.trim().to_owned(),
         _ => return None,
     }
     Some((next, Config::write_option(key, value)))

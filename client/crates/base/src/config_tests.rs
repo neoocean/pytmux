@@ -371,7 +371,8 @@ fn an_enum_row_cycles_to_the_next_value() {
     assert_eq!(EnumOpt::VtParser.next("pyte"), "native");
     assert_eq!(EnumOpt::VtParser.next("native"), "pyte", "끝이면 처음으로");
     assert_eq!(EnumOpt::WindowSize.next("smallest"), "latest");
-    assert_eq!(EnumOpt::WindowSize.next("largest"), "smallest");
+    assert_eq!(EnumOpt::WindowSize.next("largest"), "focused", "pytmux-671");
+    assert_eq!(EnumOpt::WindowSize.next("focused"), "smallest");
 }
 
 #[test]

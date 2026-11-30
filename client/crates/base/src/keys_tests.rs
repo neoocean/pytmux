@@ -182,10 +182,19 @@ fn command_mode_maps_keys_through_the_shared_binding_table() {
         interpret(InputMode::Command, Key::Char('p'), Mods::NONE),
         KeyOutcome::Action(Action::SplitTopBottom)
     );
-    // 번호는 표가 아니라 규칙이다(prefix 와 같은 자리).
+    // 번호는 표가 아니라 규칙이다(prefix 와 같은 자리). esc 모드는 고정 여부로 나눠 센다
+    // (pytmux-673): `3` = 비고정 셋째 · `Shift+3`(`#`) = 고정 셋째.
     assert_eq!(
         interpret(InputMode::Command, Key::Char('3'), Mods::NONE),
-        KeyOutcome::Action(Action::SelectTab(3))
+        KeyOutcome::Action(Action::SelectTabInGroup { number: 3, pinned: false })
+    );
+    assert_eq!(
+        interpret(InputMode::Command, Key::Char('#'), Mods::NONE),
+        KeyOutcome::Action(Action::SelectTabInGroup { number: 3, pinned: true })
+    );
+    assert_eq!(
+        interpret(InputMode::Command, Key::Char('('), Mods::NONE),
+        KeyOutcome::Action(Action::SelectTabInGroup { number: 9, pinned: true })
     );
     // 표에 없는 키는 조용히 무시(모드에서 아무 일도 안 일어난다).
     assert_eq!(

@@ -29,7 +29,7 @@ from .servertree import ServerTreeMixin
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # 다중 클라 미러링 시 세션 공유 격자 크기 규칙(tmux window-size 와 동형, _session_size).
-_WINDOW_SIZE_MODES = ("smallest", "latest", "largest")
+_WINDOW_SIZE_MODES = ("smallest", "latest", "largest", "focused")
 
 # 전역 검색(pytmux-27 ①)의 상한. ⛔ **상한을 두는 것은 괜찮고 숨기는 것이 안 된다** —
 # 걸리면 결과에 실어 보내고 판이 제목 줄에 그대로 적는다(루트 CLAUDE.md 의 no silent caps).
@@ -222,8 +222,15 @@ class Server(*_SERVER_BASES):
         #   순간 잘린다(crop · 레터박스 아님). 새 클라는 **키를 한 번 치면** 가져온다.
         #   세는 자리는 `serverio` 의 입력·스크롤·리사이즈 셋 그대로다(`model.ClientConn
         #   .last_active`) — 늘리려면 그 결정부터 다시 받아야 한다.
-        _ws = str(_opts.get("window_size", "latest")).strip().lower()
-        self.window_size = _ws if _ws in _WINDOW_SIZE_MODES else "latest"
+        #
+        # ★ **2026-11-30 사람의 결정으로 기본이 `focused` 가 됐다**(pytmux/pytmux-671).
+        #   제보: GUI 와 TUI 가 함께 붙은 채 GUI 창을 넓혀도 격자가 안 커진다. `focused` 는
+        #   latest 의 «조작» 셋에 **포커스 획득**을 더한다 — 지금 보고 있는 창이 격자를
+        #   쥔다. 포커스를 **잃는** 것은 세지 않는다(다른 앱으로 alt-tab 할 때마다 격자가
+        #   출렁이지 않게). 포커스를 안 알리는 클라도 키를 치면 가져간다(latest 와 같다).
+        #   attach 는 여전히 조작이 아니다(위 ⛔ 그대로).
+        _ws = str(_opts.get("window_size", "focused")).strip().lower()
+        self.window_size = _ws if _ws in _WINDOW_SIZE_MODES else "focused"
         # VT 파서 백엔드 opt(레거시): M4b(2026-07-18)에 pyte 완전 은퇴로 파서는 native
         # 단일화됐다. 이 opt 는 상위 배선 호환을 위해 보존하되 값과 무관하게 native
         # 토크나이저(vtparse.VTTokenizer)만 쓴다("pyte" 선택은 native 로 수렴).
@@ -446,8 +453,8 @@ class Server(*_SERVER_BASES):
         return self.single_border
 
     def set_window_size(self, value=None):
-        """세션 공유 격자 크기 규칙 설정(smallest|latest|largest). value 미지정 시
-        smallest→latest→largest→smallest 순환. 유효하지 않은 값은 무시(현행 유지).
+        """세션 공유 격자 크기 규칙 설정(smallest|latest|largest|focused). value 미지정 시
+        smallest→latest→largest→focused→smallest 순환. 유효하지 않은 값은 무시(현행 유지).
         opts.json 영속. 즉시 발효 — 반환값을 받은 명령 핸들러가 세션 재-미러링을
         트리거해 새 규칙으로 다시 레이아웃한다(serverio _handle_cmd)."""
         modes = _WINDOW_SIZE_MODES
@@ -1005,18 +1012,27 @@ class Server(*_SERVER_BASES):
           latest(기본)   = 마지막으로 조작된(last_active 최대) 클라 크기. 아직 아무
                            조작도 없으면(모두 0) smallest 로 폴백 — **attach 는 조작이
                            아니다**(사람의 결정 · 위 `__init__` 의 window_size 주석).
+          focused        = latest + 포커스 획득도 조작으로 센다(pytmux-671 · 기본).
         latest/largest 에선 작은 코-뷰어가 공유 격자를 다 못 담아 우/하단이 잘린다
         (클라측 _composite 은 vw<W 라 레터박스 없이 crop). MIN 클램프는 공통."""
         cs = [c for c in self.clients if c.session is sess]
         if not cs:
             return 80, 24
-        mode = getattr(self, "window_size", "latest")
+        mode = getattr(self, "window_size", "focused")
         if mode == "largest":
             cols = max(c.cols for c in cs)
             rows = max(c.rows for c in cs)
-        elif mode == "latest":
-            act = max(cs, key=lambda c: c.last_active)
-            if act.last_active <= 0:              # 아무도 조작 전 → smallest 폴백
+        elif mode in ("latest", "focused"):
+            # focused(pytmux-671) = latest 의 조작 시각에 **포커스 획득 시각**을 더한다 —
+            # 둘 중 늦은 것이 그 클라의 「마지막으로 격자를 청한 때」다.
+            if mode == "focused":
+                def claim(c):
+                    return max(c.last_active, getattr(c, "focus_at", 0.0))
+            else:
+                def claim(c):
+                    return c.last_active
+            act = max(cs, key=claim)
+            if claim(act) <= 0:                   # 아무도 조작 전 → smallest 폴백
                 cols = min(c.cols for c in cs)
                 rows = min(c.rows for c in cs)
             else:

@@ -180,6 +180,6 @@ pub static EN: &[(&str, &str)] = &[
     ("세기는 0~0.8 사이 숫자여야 합니다", "Strength must be a number between 0 and 0.8"),
     ("붙여넣기 시 테두리 제거 {state}", "Strip pane borders on paste {state}"),
     ("탭 번호 범위 초과: {v}", "Tab number out of range: {v}"),
-    ("사용법: window-size [smallest|latest|largest]", "Usage: window-size [smallest|latest|largest]"),
+    ("사용법: window-size [smallest|latest|largest|focused]", "Usage: window-size [smallest|latest|largest|focused]"),
     ("마우스 진단 로그: {path}", "Mouse debug log: {path}"),
 ];

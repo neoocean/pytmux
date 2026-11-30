@@ -244,11 +244,20 @@ impl TabBar {
     ///
     /// 로컬 정규화 상태(서버가 [비고정][고정]으로 정렬해 보낸 경우)에서는 `index+1` 과
     /// 같은 값이 나온다 — 어긋나는 것은 원격 탭이 섞이거나 정규화 전일 때다.
+    ///
+    /// ★ pytmux-678(사용자 결정 2026-11-30): 번호는 **고정 여부가 같은 탭들 안에서** 1 부터다
+    /// — 비고정 1..k, 고정 구역도 1..m. 고정 탭은 esc Shift+N 으로 고르므로(pytmux-673) 라벨이
+    /// 그 N 을 말해야 한다. 정본 `_visual_tab_numbers` 와 같은 규칙.
     pub fn visual_numbers(&self) -> Vec<usize> {
-        let order = self.visual_order();
         let mut out = vec![0usize; self.tabs.len()];
-        for (n, i) in order.into_iter().enumerate() {
-            out[i] = n + 1;
+        for pinned in [false, true] {
+            let mut n = 0;
+            for (i, t) in self.tabs.iter().enumerate() {
+                if t.pinned == pinned {
+                    n += 1;
+                    out[i] = n;
+                }
+            }
         }
         out
     }
@@ -285,9 +294,17 @@ impl TabBar {
         self.by_index(index).and_then(|t| t.wid)
     }
 
+    /// ★ pytmux-678: 맨 숫자(prefix·Alt·`select-tab N`)는 **비고정** 탭을 고른다 — 표시
+    /// 번호가 고정 구역 안에서 다시 1 부터라 그 수는 비고정 쪽의 것이다(정본 `tab_for_number`).
     pub fn by_number(&self, number: usize) -> Option<&Tab> {
-        let nums = self.visual_numbers();
-        self.tabs.iter().zip(nums).find(|(_, n)| *n == number).map(|(t, _)| t)
+        self.by_group_number(number, false)
+    }
+
+    /// 고정 여부가 `pinned` 인 탭들 안에서 왼쪽부터 `number` 번째(1-based) — esc 모드 번호
+    /// 키의 자리(pytmux-673 · 정본 `TabBar.tab_for_group_number`). `0`·넘는 수는 `None`.
+    pub fn by_group_number(&self, number: usize, pinned: bool) -> Option<&Tab> {
+        let n = number.checked_sub(1)?;
+        self.tabs.iter().filter(|t| t.pinned == pinned).nth(n)
     }
 
     /// 탭바에 찍을 라벨들(리스트 순서). 번호까지 붙은 최종 문자열이다.

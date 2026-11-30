@@ -156,13 +156,14 @@ fn the_visible_number_follows_the_visible_order_not_the_index() {
     // `prefix 숫자` 가 어긋난다(정본 `_visual_tab_numbers` 가 있는 이유).
     let bar = bar();
     // 픽스처: [0]=고정, [1]=로컬, [2]=원격. 화면에는 비고정([1],[2])이 먼저 온다.
-    assert_eq!(bar.visual_numbers(), vec![3, 1, 2], "시각 순서 번호가 아니다");
+    // ★ pytmux-678: 고정 구역은 번호를 다시 1 부터 센다(esc Shift+N 과 같은 수).
+    assert_eq!(bar.visual_numbers(), vec![1, 1, 2], "고정 구역 번호가 1 부터가 아니다");
     let labels = bar.labels(crate::tabs::FULL_TITLE);
     // 번호 앞에는 핀·상태 글리프가 붙는다(정본 `{핀}{글리프}{번호}:{이름}{플래그}`) —
     // 그래서 "1번이다"는 `1:이름` 조각으로 잰다.
     assert!(labels[1].contains("1:빌드"), "첫 비고정 탭이 1번이 아니다: {}", labels[1]);
     assert!(labels[2].contains("2:"), "둘째 비고정 탭이 2번이 아니다: {}", labels[2]);
-    assert!(labels[0].starts_with("* 3:"), "고정 탭이 뒤 번호가 아니다: {}", labels[0]);
+    assert!(labels[0].starts_with("* 1:"), "고정 탭이 고정 구역 1번이 아니다: {}", labels[0]);
 }
 
 #[test]

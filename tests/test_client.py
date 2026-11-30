@@ -1632,6 +1632,49 @@ async def test_esc_invalid_digit_blinks_active_tab():
     await _with_app(body)
 
 
+async def test_esc_digits_select_tabs_within_pin_group():
+    # pytmux-673: esc `1~9` = 비고정 탭을 왼쪽부터, esc `Shift+1~9`(`!@#…` · CSI-u 의
+    # `shift+N`) = 고정 탭을 고정 구역 왼쪽부터. 고정 탭이 리스트 앞에 섞여 있어도
+    # 그룹 안 차례로 센다. 그룹에 없는 번호는 깜빡이고 esc 모드에 머문다.
+    from textual.events import Key
+
+    async def body(app, pilot, srv):
+        tabs = [
+            {"index": 0, "wid": 10, "name": "p1", "pinned": True},
+            {"index": 1, "wid": 11, "name": "a", "active": True},
+            {"index": 2, "wid": 12, "name": "b"},
+            {"index": 3, "wid": 13, "name": "p2", "pinned": True},
+            {"index": 4, "wid": 14, "name": "c"},
+        ]
+        # 실 서버의 status 가 이 목록을 덮지 못하게 고정한다(이 인스턴스만).
+        app.tabbar.set_tabs = lambda *a, **k: None
+        app.tabbar.tabs = tabs
+        blinked = []
+        app.tabbar.blink_active = lambda *a, **k: blinked.append(True)
+        sent = []
+        app.send_cmd = lambda a, **k: sent.append((a, k))
+
+        def esc(key, ch):
+            app.mode = "esc"
+            sent.clear()
+            app._handle_esc_mode(Key(key, ch))
+            return [k for a, k in sent if a == "select_window"]
+
+        assert esc("1", "1") == [{"index": 1, "wid": 11}], "esc 1 = 비고정 첫째"
+        assert esc("3", "3") == [{"index": 4, "wid": 14}], "esc 3 = 비고정 셋째"
+        assert app.mode == "normal", "있는 번호는 전환 후 종료"
+        assert esc("exclamation_mark", "!") == [{"index": 0, "wid": 10}], \
+            "esc Shift+1 = 고정 첫째"
+        assert esc("at", "@") == [{"index": 3, "wid": 13}], "esc Shift+2 = 고정 둘째"
+        assert esc("shift+2", None) == [{"index": 3, "wid": 13}], "CSI-u shift+2"
+        # 고정 탭은 둘뿐 — Shift+3 은 없는 번호
+        assert esc("number_sign", "#") == [] and blinked == [True]
+        assert app.mode == "esc", "없는 번호는 esc 모드 유지"
+        # 비고정 탭은 셋뿐 — 4 는 없는 번호(전체 번호로 세면 있다)
+        assert esc("4", "4") == [] and blinked == [True, True]
+    await _with_app(body)
+
+
 async def test_command_prompt_hangul_typo_recovery():
     # 한영 오타: IME 켠 채 친 한글 명령을 QWERTY 로 되돌려 검색/실행한다.
     from pytmuxlib.clientutil import hangul_to_qwerty, has_hangul
@@ -1793,7 +1836,8 @@ async def test_esc_tab_switcher_visual_order_and_pin():
         labels = [it.query_one(Label).render().plain for it in lv.children]
         assert labels[0].endswith("1:shell"), labels
         assert labels[1] == "▸ 2:⇄office1:build", labels   # 활성 표식
-        assert labels[2] == "  * 3:p4v", labels            # 고정=핀 글리프+맨 뒤
+        # 고정=핀 글리프+맨 뒤 · 번호는 고정 구역 안에서 1 부터(pytmux-678)
+        assert labels[2] == "  * 1:p4v", labels
         # 활성(시각 2번)의 다음 = 시각 3번 p4v(탭 index 1) → Enter 로 그 탭 전환.
         assert lv.index == 2, lv.index
         await pilot.press("enter")
@@ -3374,9 +3418,10 @@ async def test_settings_screen_applies_persists_and_links():
         assert i18n.t("setting.unknown") not in seg, seg
 
         # window-size(공유 격자 규칙) 행: 서버 권위값이 채워져 '미상' 아님 + ←→ 순환이
-        # 서버 window_size 를 실제로 바꾼다(smallest→latest→largest 라운드트립).
+        # 서버 window_size 를 실제로 바꾼다(smallest→latest→largest→focused 라운드트립 ·
+        # focused 는 pytmux-671).
         assert app.setting_current("window-size") in \
-            ("smallest", "latest", "largest"), app.server_opts
+            ("smallest", "latest", "largest", "focused"), app.server_opts
         widx = next(i for i, (d, _f) in enumerate(scr._flat)
                     if d["key"] == "window-size")
         wseg = scr._val_display(scr._flat[widx][0])
@@ -3385,7 +3430,7 @@ async def test_settings_screen_applies_persists_and_links():
         scr._cycle(widx, 1)
         await wait_until(pilot, lambda: srv.window_size != before_ws)
         assert srv.window_size != before_ws, srv.window_size
-        assert srv.window_size in ("smallest", "latest", "largest")
+        assert srv.window_size in ("smallest", "latest", "largest", "focused")
 
         # ratio 행: ←→ 로 +0.02 → app 상태 갱신 + config 기록.
         ridx = next(i for i, (d, _f) in enumerate(scr._flat)
@@ -5640,7 +5685,8 @@ async def test_tab_number_follows_visual_order_when_pinned_reordered():
     async def body(app, pilot, srv):
         sent = []
         app.send_cmd = lambda a, **k: sent.append((a, k))
-        # A(0,비고정) B(1,고정) R(2,비고정). 시각순 = A,R,B → 표시번호 A=1,R=2,B=3.
+        # A(0,비고정) B(1,고정) R(2,비고정). 시각순 = A,R,B.
+        # ★ pytmux-678: 번호는 고정 여부가 같은 탭들 안에서 1 부터 — A=1,R=2 · 고정 B=1.
         app.tabbar.set_tabs([
             {"index": 0, "name": "A", "pinned": False},
             {"index": 1, "name": "B", "pinned": True},
@@ -5648,15 +5694,15 @@ async def test_tab_number_follows_visual_order_when_pinned_reordered():
         ], 0)
         labels = app.tabbar._labels()
         assert "1:A" in labels[0], labels
-        assert "3:B" in labels[1], labels      # 고정 B 는 시각상 맨 오른쪽 → 3
+        assert "1:B" in labels[1], labels      # 고정 B 는 고정 구역의 첫째 → 1
         assert "2:R" in labels[2], labels       # 비고정 R 은 A 다음 → 2
-        # esc(alt)+2 → 시각 2번 = R(index 2)
+        # alt+2 → 비고정 2번 = R(index 2)
         app.on_key(Key(key="alt+2", character=None))
         assert ("select_window", {"index": 2, "wid": None}) in sent, sent
         sent.clear()
-        # esc(alt)+3 → 시각 3번 = 고정 B(index 1)
+        # alt+3 → 비고정은 둘뿐 — 고정 B 로 새지 않는다(고정은 esc Shift+N 의 몫).
         app.on_key(Key(key="alt+3", character=None))
-        assert ("select_window", {"index": 1, "wid": None}) in sent, sent
+        assert not [k for a, k in sent if a == "select_window"], sent
     await _with_app(body)
 
 
@@ -5887,6 +5933,46 @@ async def test_inpane_usage_no_auto_popup_but_manual_still_opens():
                 break
         assert app.screen_stack[-1].__class__.__name__ == "InfoScreen", \
             [s.__class__.__name__ for s in app.screen_stack]
+    await _with_app(body)
+
+
+async def test_tab_switch_runs_redraw_once_and_not_for_the_same_tab():
+    # pytmux-674: 활성 탭이 바뀌면 `redraw` 가 한 번 돈다(사람이 친 것과 같은 길).
+    # 첫 status(앞 탭 모름)·같은 탭의 status 는 안 센다 — redraw 의 응답 status 가 다시
+    # redraw 를 부르면 루프다. 원격 탭은 wid 가 로컬과 겹쳐도 `remote` 로 갈린다.
+    # ⛔ 별칭을 안 탄다 — `alias redraw next-tab` 이면 status 마다 다음 탭으로 가는
+    # 무한 전환이 된다. 그래서 명령 이름이 아니라 `request_redraw` 송신을 잰다.
+    async def body(app, pilot, srv):
+        ran = []
+        orig = app.send_cmd
+        app.send_cmd = lambda a, **k: ran.append("redraw") if a == "request_redraw" \
+            else orig(a, **k)
+        app.aliases = dict(getattr(app, "aliases", {}) or {}, redraw="next-tab")
+
+        def st(active_wid, remote=False):
+            # 원격 탭 wid 를 로컬 둘째(2)와 같게 — 열쇠에서 remote 를 빼면 놓친다.
+            wins = [{"index": 0, "wid": 1, "name": "a", "active": active_wid == 1
+                     and not remote},
+                    {"index": 1, "wid": 2, "name": "b", "active": active_wid == 2
+                     and not remote},
+                    {"index": 2, "wid": 2, "name": "⇄h:x", "remote": True,
+                     "active": remote}]
+            return {"t": "status", "windows": wins}
+
+        app._prev_active_tab = None
+        app._dispatch(st(1))
+        assert ran == [], "첫 status 가 전환으로 세어졌다"
+        app._dispatch(st(1))
+        assert ran == [], "같은 탭의 status 가 redraw 를 불렀다(루프)"
+        app._dispatch(st(2))
+        assert ran == ["redraw"], ran
+        app._dispatch(st(2))
+        assert ran == ["redraw"], ran
+        # 원격 탭(wid 1 — 로컬 첫 탭과 같은 수)으로 → 전환이다
+        app._dispatch(st(None, remote=True))
+        assert ran == ["redraw", "redraw"], ran
+        app._dispatch(st(1))
+        assert ran == ["redraw"] * 3, ran
     await _with_app(body)
 
 

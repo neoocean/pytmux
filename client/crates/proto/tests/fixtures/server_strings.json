@@ -210,6 +210,7 @@
     "Claude fullscreen 이 꺼져 있습니다 — 스크롤 프롬프트 바와 «클릭해서 점프»가 안 뜹니다. claude 에서 /tui fullscreen 으로 되살리세요(claude {ver} · {when} · 스트라이크 {strikes})": "Claude's fullscreen renderer is off — the scrolled-prompt bar and click-to-jump are gone. Run /tui fullscreen in claude to bring it back (claude {ver} · {when} · {strikes} strikes)",
     "전송 에러 자동 재시도: '{msg}' 주입({n}회째 · 패널 {pane})": "Transmission-error auto-retry: injected '{msg}' (#{n} · pane {pane})",
     "{pct}%/5h 사용": "{pct}%/5h used",
+    "{pct}%/5h · {wk}%/주 사용": "{pct}%/5h · {wk}%/wk used",
     "{pct}%/주(Sonnet)": "{pct}%/wk(Sonnet)",
     " ↻ Claude 재시도 중 — 대기 ": " ↻ Claude retrying — holding ",
     " ↻ 재시도 {n}회 · {eta}s ": " ↻ retry ×{n} · {eta}s ",

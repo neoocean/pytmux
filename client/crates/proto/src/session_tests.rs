@@ -168,6 +168,34 @@ fn a_delta_without_a_baseline_asks_for_a_redraw_once() {
     assert!(!state.take_redraw_request(), "디바운스가 안 걸렸다");
 }
 
+/// pytmux-674: 활성 탭이 바뀌면 다시 그리기를 청한다(정본 `_on_active_tab_switched` 와 같은 규칙).
+/// 첫 status · 같은 탭의 status 는 안 센다(redraw 응답이 다시 redraw 를 부르면 루프다).
+/// 원격 탭은 wid 가 로컬과 겹쳐도 `remote` 로 갈린다.
+#[test]
+fn switching_the_active_tab_asks_for_a_redraw_once() {
+    fn st(active: usize) -> ServerMessage {
+        let wins = serde_json::json!([
+            {"index": 0, "wid": 1, "name": "a", "active": active == 0},
+            {"index": 1, "wid": 2, "name": "b", "active": active == 1},
+            // 원격 탭의 wid 를 **직전 활성 로컬 탭(wid 2)과 같게** 둔다 — 열쇠에서 `remote`
+            // 를 빼면 이 전환을 놓친다(그 결함을 무는 자리).
+            {"index": 2, "wid": 2, "name": "⇄h:x", "remote": true, "active": active == 2},
+        ]);
+        serde_json::from_value(serde_json::json!({"t": "status", "windows": wins})).unwrap()
+    }
+    let mut state = SessionState::new();
+    state.apply(st(0));
+    assert!(!state.take_redraw_request(), "첫 status 가 전환으로 세어졌다");
+    state.apply(st(0));
+    assert!(!state.take_redraw_request(), "같은 탭의 status 가 다시 그리기를 청했다(루프)");
+    state.apply(st(1));
+    assert!(state.take_redraw_request(), "탭을 바꿨는데 다시 그리기를 안 청했다");
+    state.apply(st(1));
+    assert!(!state.take_redraw_request());
+    state.apply(st(2));
+    assert!(state.take_redraw_request(), "원격 탭(로컬과 같은 wid)으로 바꾼 것을 놓쳤다");
+}
+
 #[test]
 fn a_full_screen_restores_the_baseline_so_the_next_gap_asks_again() {
     let mut state = SessionState::new();
@@ -1949,4 +1977,50 @@ fn tabbed_plugin_screens_replace_each_other_and_a_plain_one_stacks() {
     assert_eq!(under.id, "claude-token-sessions");
     assert_eq!(under.selected, 4, "아래 판의 커서가 안 남았다");
     assert!(!state.pop_plugin_screen(), "탭이 쌓였다 — Esc 가 직전 탭으로 물러난다");
+}
+
+/// 탭 전환 깜빡임 — 다른 패널 묶음으로 넘어가는 `layout` 뒤의 화면 메시지는 붙잡혀,
+/// **놓기 전까지 옛 탭의 합성 그림이 한 칸도 안 바뀐다**(중간 프레임이 없다). 놓으면 새
+/// 탭의 마지막 그림이 한 번에 선다.
+#[test]
+fn a_tab_switch_shows_no_intermediate_frame_until_released() {
+    let mut state = SessionState::new();
+    state.hold_switches();
+    state.apply(layout_msg(&[(1, 6)]));
+    state.apply(screen_msg(1, "old"));
+    assert_eq!(state.held_count(), None, "첫 배치는 전환이 아니다");
+
+    // 새 탭: 배치 → 낡은 full → 다시 그리기 중의 빈 화면(앱이 지웠다) → 다 그린 화면.
+    assert!(!state.apply(layout_msg(&[(7, 6)])), "붙잡은 배치로 다시 그리자고 했다");
+    for msg in [screen_msg(7, "stale"), screen_msg(7, ""), screen_msg(7, "new")] {
+        assert!(!state.apply(msg));
+        assert_eq!(state.panes()[0].id, 1, "새 배치가 중간에 보였다");
+        assert_eq!(state.compose_pane(1), Some(vec!["old   ".to_owned()]), "중간 프레임이 보였다");
+    }
+    assert_eq!(state.held_count(), Some(4));
+    assert_eq!(state.compose_pane(1), Some(vec!["old   ".to_owned()]));
+
+    assert!(state.release_hold(), "놓았는데 화면이 안 바뀌었다");
+    assert_eq!(state.held_count(), None);
+    assert_eq!(state.compose_pane(7), Some(vec!["new   ".to_owned()]));
+    assert!(state.compose_pane(1).is_none(), "옛 탭의 패널이 남았다");
+}
+
+/// 대조군 — 같은 패널의 크기 변화(창 끌기)와 패널 닫기는 **전환이 아니다**. 그것까지 붙잡으면
+/// 창을 끄는 동안 화면이 굳는다. 그리고 켜지 않은 상태(시험 뷰)는 종전 그대로다.
+#[test]
+fn resizes_closes_and_unopted_states_are_not_held() {
+    let mut state = SessionState::new();
+    state.hold_switches();
+    state.apply(layout_msg(&[(1, 6), (2, 6)]));
+    assert!(state.apply(layout_msg(&[(1, 8), (2, 8)])));
+    assert_eq!(state.held_count(), None, "크기 변화를 붙잡았다");
+    assert!(state.apply(layout_msg(&[(1, 8)])));
+    assert_eq!(state.held_count(), None, "패널 닫기를 붙잡았다");
+
+    let mut plain = SessionState::new();
+    plain.apply(layout_msg(&[(1, 6)]));
+    assert!(plain.apply(layout_msg(&[(7, 6)])));
+    assert_eq!(plain.held_count(), None, "켜지 않았는데 붙잡았다");
+    assert_eq!(plain.panes()[0].id, 7);
 }

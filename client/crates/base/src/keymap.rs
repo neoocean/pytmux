@@ -49,6 +49,9 @@ pub enum Action {
     LastTab,
     /// 번호로 탭을 고른다(0~9). 화면에 보이는 번호가 곧 이 값이다.
     SelectTab(u8),
+    /// esc 모드 번호 키(pytmux-673) — 고정 여부가 같은 탭들 안에서 왼쪽부터 `number` 번째.
+    /// `esc 1~9` = 비고정(`pinned: false`) · `esc Shift+1~9` = 고정(`pinned: true`).
+    SelectTabInGroup { number: u8, pinned: bool },
     /// 화면을 통째로 다시 받는다(`prefix r`).
     Redraw,
     /// 활성 패널을 창 전체로 키웠다 줄인다(`prefix z`).
@@ -394,6 +397,11 @@ pub enum Action {
     /// 기본 키 표에 자리를 하나 먹으면 그만큼 정본과 멀어진다 — 입구는 팔레트 하나다
     /// (`font-scale-*` 이 키를 갖는 것과 갈리는 지점이고, 그쪽은 키가 **주** 입구다).
     ShowCursor,
+    /// 글꼴을 묻는다(`font` · pytmux-678) — 설정 `font-family` 의 물음을 **지금 값을 흐린
+    /// 제안으로** 띄운다(설정 화면의 그 줄과 같은 물음·같은 쓰기 길). `font <이름>` 은 이
+    /// 액션을 안 지나고 그 물음의 답으로 바로 간다(`hooks::ARG_COMMANDS`).
+    /// ⛔ 키를 안 준다 — `ShowCursor` 와 같은 판단.
+    FontPrompt,
     /// **런타임 계측 판**을 연다(`debug-stats` · pytmux-457).
     ///
     /// 정본에도 같은 이름이 있고 같은 뜻이다 — *"내 프로세스를 잰다"*. 항목은 1:1 이
@@ -450,6 +458,8 @@ impl Action {
             Action::PrevTab => "이전 탭",
             Action::LastTab => "직전 탭",
             Action::SelectTab(_) => "번호로 탭",
+            Action::SelectTabInGroup { pinned: false, .. } => "번호로 비고정 탭",
+            Action::SelectTabInGroup { pinned: true, .. } => "번호로 고정 탭",
             Action::Redraw => "다시 그리기",
             Action::Zoom => "줌",
             Action::NextPane => "다음 패널",
@@ -569,6 +579,7 @@ impl Action {
             Action::ShowCompose => "작성창",
             Action::ShowInfoTabs => "상태 (서버·세션)",
             Action::ShowCursor => "커서",
+            Action::FontPrompt => "글꼴",
             Action::ShowDebugStats => "debug-stats",
             Action::TogglePromptClear => "프롬프트 클리어",
             Action::SetLang(_) => "언어",
@@ -921,6 +932,25 @@ pub fn prefix_number(key: char) -> Option<Action> {
     key.to_digit(10).map(|n| Action::SelectTab(n as u8))
 }
 
+/// US 배열 `Shift+1~9` 가 내는 글자(정본 `clientio._ESC_SHIFT_DIGITS` 와 같은 표 · pytmux-673).
+pub const SHIFT_DIGITS: [char; 9] = ['!', '@', '#', '$', '%', '^', '&', '*', '('];
+
+/// esc 모드의 번호 키(pytmux-673) — `1~9` 는 **비고정** 탭, `Shift+1~9` 는 **고정** 탭을
+/// 각자 왼쪽부터 센다. `0` 은 어느 쪽에도 없는 번호다(정본처럼 «없는 번호»로 깜빡인다).
+/// Shift 는 [`Mods`](crate::keys::Mods) 에 칸이 없다 — 창 계층이 글자(`!`)로 접어 준다.
+pub fn esc_group_number(key: crate::keys::Key, mods: crate::keys::Mods) -> Option<Action> {
+    use crate::keys::{Key, Mods};
+    let Key::Char(c) = key else { return None };
+    if mods != Mods::NONE {
+        return None;
+    }
+    if let Some(n) = c.to_digit(10) {
+        return Some(Action::SelectTabInGroup { number: n as u8, pinned: false });
+    }
+    let n = SHIFT_DIGITS.iter().position(|&s| s == c)?;
+    Some(Action::SelectTabInGroup { number: n as u8 + 1, pinned: true })
+}
+
 /// F10 메뉴 한 줄 — **파이썬 `MENU_ITEMS` 의 문구 그대로**와 그것이 일으키는 액션.
 ///
 /// # 왜 문구를 그대로 쓰나
@@ -1200,7 +1230,7 @@ pub fn menu_rows(open_group: Option<&str>, plugin_items: usize) -> Vec<MenuRow> 
 pub enum EnumOpt {
     /// VT 파서 백엔드(`pyte`/`native`). **재시작해야 발효된다.**
     VtParser,
-    /// 여러 클라가 볼 때의 공유 크기 규칙(`smallest`/`latest`/`largest`).
+    /// 여러 클라가 볼 때의 공유 크기 규칙(`smallest`/`latest`/`largest`/`focused`).
     WindowSize,
 }
 
@@ -1216,7 +1246,7 @@ impl EnumOpt {
     pub fn choices(self) -> &'static [&'static str] {
         match self {
             EnumOpt::VtParser => &["pyte", "native"],
-            EnumOpt::WindowSize => &["smallest", "latest", "largest"],
+            EnumOpt::WindowSize => &["smallest", "latest", "largest", "focused"],
         }
     }
 
@@ -1492,6 +1522,9 @@ pub static PALETTE: &[PaletteEntry] = &[
     //   같은 근거를 커서 설정들에 대해 적는다). 키를 안 주므로 **팔레트가 유일한 입구**다 — 그 사정은
     //   `Action::ShowCursor` 가 쥔다.
     pe("cursor", "설정/기타", Action::ShowCursor),
+    // ★ GUI 만의 명령(pytmux-678) — 정본의 글꼴은 호스트 단말이 정한다(`cursor` 와 같은 근거).
+    //   `font <이름>` 은 `hooks::ARG_COMMANDS` 가 그 물음의 답으로 바로 보낸다.
+    pe("font", "설정/기타", Action::FontPrompt),
     // ★ 정본에도 **같은 이름**이 있다(pytmux-457). 종전에는 패리티 래칫의
     //   `NOT_IN_PALETTE` 가 이 줄을 면제했다 — 사유가 *"파이썬 힙을 재는 명령이라
     //   GUI 에는 잴 것이 없다"* 였는데, 이제 **제 런타임을 재는 판**이 생겨 그 사유가
@@ -1795,7 +1828,8 @@ pub fn key_help_lines(binds: &[crate::config::Bind]) -> Vec<(String, String)> {
         out.push((b.key.to_owned(), b.action.label().to_owned()));
     }
     out.push(("Shift+ESC".to_owned(), t("패널에 ESC (모드 없이)").to_owned()));
-    out.push(("1~9".to_owned(), t("번호로 탭").to_owned()));
+    out.push(("1~9".to_owned(), t("번호로 비고정 탭").to_owned()));
+    out.push(("Shift+1~9".to_owned(), t("번호로 고정 탭").to_owned()));
     out.push(("?".to_owned(), t("이 화면").to_owned()));
     out.push((t("── 스크롤 모드 ──").to_owned(), String::new()));
     out.push(("↑ ↓ PgUp PgDn".to_owned(), t("스크롤백 이동").to_owned()));
@@ -1974,6 +2008,7 @@ fn variant_index(action: Action) -> usize {
         Action::PrevTab => 14,
         Action::LastTab => 15,
         Action::SelectTab(_) => 16,
+        Action::SelectTabInGroup { .. } => 118,
         Action::Redraw => 17,
         Action::Zoom => 18,
         Action::NextPane => 19,
@@ -2067,6 +2102,7 @@ fn variant_index(action: Action) -> usize {
         // 빈틈없이 차야 `all_actions()` 의 전수 검사가 성립하므로, 구멍을 남기는 대신
         // 맨 끝 것을 그리로 옮기고 [`ACTION_COUNT`] 를 하나 줄였다.
         Action::ShowCursor => 104,
+        Action::FontPrompt => 119,
         // 97·117 은 pytmux-526 이 걷은 자동재개 두 액션의 자리였다 — 위 104 와 같은
         // 규칙으로 맨 끝(118)을 97 로 옮기고 [`ACTION_COUNT`] 를 둘 줄였다.
         Action::ShowDebugStats => 97,
@@ -2083,7 +2119,7 @@ fn variant_index(action: Action) -> usize {
     }
 }
 
-const ACTION_COUNT: usize = 118;
+const ACTION_COUNT: usize = 120;
 
 /// **전수 목록** — 액션 하나도 빠지지 않는다(위 `variant_index` 의 와일드카드 없는 match 가
 /// 빠짐을 막고, 아래 개수 단언이 중복·누락을 막는다).
@@ -2110,6 +2146,8 @@ pub fn all_actions() -> Vec<Action> {
         Action::PrevTab,
         Action::LastTab,
         Action::SelectTab(3),
+        // 비고정 쪽을 싣는다 — 오라클 하네스(탭 셋 · 고정 없음)에서 대상이 있어야 «한다»가 잰다.
+        Action::SelectTabInGroup { number: 1, pinned: false },
         Action::Redraw,
         Action::Zoom,
         Action::NextPane,
@@ -2199,6 +2237,7 @@ pub fn all_actions() -> Vec<Action> {
         Action::ShowCompose,
         Action::ShowInfoTabs,
         Action::ShowCursor,
+        Action::FontPrompt,
         Action::ShowDebugStats,
         Action::Reconnect,
         Action::ToggleFullscreen,
@@ -2239,6 +2278,15 @@ mod tests {
         for action in all_actions() {
             if matches!(action, Action::SelectTab(_)) {
                 assert!(prefix_number('3').is_some(), "번호 규칙이 사라졌다");
+                continue;
+            }
+            // esc 모드 번호 규칙(pytmux-673) — 표가 아니라 `esc_group_number` 가 만든다.
+            if matches!(action, Action::SelectTabInGroup { .. }) {
+                assert_eq!(
+                    esc_group_number(crate::keys::Key::Char('!'), crate::keys::Mods::NONE),
+                    Some(Action::SelectTabInGroup { number: 1, pinned: true }),
+                    "esc Shift+숫자 규칙이 사라졌다"
+                );
                 continue;
             }
             // 자리 둘을 알아야 뜻이 생기는 액션이라 키 표에도 팔레트에도 실을 수 없다.

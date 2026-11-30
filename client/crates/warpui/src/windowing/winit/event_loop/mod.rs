@@ -261,6 +261,27 @@ enum ActiveWindowChange {
     FocusIn(winit::window::WindowId),
 }
 
+/// OS 가 보기에 이 버튼이 **지금 눌려 있나**(pytmux-676 · 뗌 유실 복구용).
+///
+/// 모르는 버튼(뒤·앞·기타)은 «눌려 있다»로 답한다 — 확실하지 않으면 종전 상태를 안
+/// 건드리는 편이 안전하다. 좌우 버튼 교체 설정(`SM_SWAPBUTTON`)이 켜져 있어도
+/// `GetAsyncKeyState` 는 **물리** 버튼을 답하므로 논리 버튼으로 바꿔 묻는다.
+#[cfg(windows)]
+fn os_button_down(button: MouseButton) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VIRTUAL_KEY, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    let vk: VIRTUAL_KEY = match (button, swapped) {
+        (MouseButton::Left, false) | (MouseButton::Right, true) => VK_LBUTTON,
+        (MouseButton::Right, false) | (MouseButton::Left, true) => VK_RBUTTON,
+        (MouseButton::Middle, _) => VK_MBUTTON,
+        _ => return true,
+    };
+    (unsafe { GetAsyncKeyState(i32::from(vk.0)) } as u16 & 0x8000) != 0
+}
+
 fn from_winit_modifiers_state(state: keyboard::ModifiersState) -> ModifiersState {
     ModifiersState {
         alt: state.alt_key(),
@@ -1168,6 +1189,18 @@ impl EventLoop {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 window_state.last_cursor_position = position.to_logical(scale_factor as f64);
+                // ★ pytmux-676: 「눌림」은 Released 로만 풀린다. 그 뗌을 잃으면(캡처가 다른
+                //   창으로 넘어가는 사이 등) 그 뒤 **모든 이동이 끌기**로 분류돼 hover 가
+                //   안 돌고 클릭도 먹지 않는다 — 탭바가 «죽은» 것으로 보인다. Windows 는 OS 에
+                //   진짜 버튼 상태를 물을 수 있으니, 갈렸으면 여기서 내려 «그냥 이동»으로 둔다.
+                //   (뗌을 지어내지는 않는다 — 지어내면 놓친 자리에서 드롭·전환이 일어난다.)
+                #[cfg(windows)]
+                if let Some(button) = window_state.current_mouse_button_pressed
+                    && !os_button_down(button)
+                {
+                    log::debug!("눌림 상태가 OS 와 갈렸다({button:?}) — 뗌을 잃었다, 눌림을 내린다");
+                    window_state.current_mouse_button_pressed = None;
+                }
                 Some(ConvertedEvent::Event(mouse_events::moved(
                     window_state.current_mouse_button_pressed,
                     window_state.last_cursor_position.to_vec2f(),
@@ -1297,6 +1330,9 @@ impl EventLoop {
                 if !is_focused {
                     window_state.left_alt_pressed = false;
                     window_state.right_alt_pressed = false;
+                    // 같은 이유로 눌린 마우스 버튼도 내린다(pytmux-676) — 다른 창에서 뗀
+                    // 버튼의 Released 는 이 창에 안 온다.
+                    window_state.current_mouse_button_pressed = None;
                 }
 
                 // On the next tick of the event loop, notify the ui_app that focus has

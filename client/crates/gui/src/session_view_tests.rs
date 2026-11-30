@@ -1876,6 +1876,122 @@ fn the_configured_shape_and_color_reach_the_thing_that_draws_them() {
 }
 
 #[test]
+fn the_font_command_asks_with_the_current_family_as_the_ghost() {
+    // pytmux-678 — `font` 는 설정 화면의 글꼴 줄과 같은 물음을 띄운다(지금 값이 흐린 제안).
+    let (mut view, _tx, _sent) = harness();
+    view.config.font_family = "D2Coding".into();
+    assert!(view.run_command_line("font"));
+    assert_eq!(view.screens.top(), Some(Screen::Prompt), "물음이 안 떴다");
+    assert_eq!(view.screens.asking(), Some(base::Prompt::FontFamily));
+}
+
+#[test]
+fn typing_in_the_font_prompt_completes_from_installed_families() {
+    // 「폰트를 타이핑할 때 자동완성 되어야 합니다」(2026-11-30) — 글꼴 물음은 이력 대신 이 상자의
+    // 글꼴 이름을 후보로 받는다. `Cons` + Tab → `Consolas`. 상자마다 깔린 것이 달라 목록은 심는다.
+    let (mut view, _tx, _sent) = harness();
+    view.font_names = Some(vec!["Cascadia Mono".into(), "Consolas".into(), "D2Coding".into()]);
+    assert!(view.run_command_line("font"));
+    for c in "Cons".chars() {
+        view.handle_key(Key::Char(c), Mods::NONE);
+    }
+    assert_eq!(view.screens.prompt_matches(), vec!["Consolas"], "글꼴 이름이 후보로 안 섰다");
+    view.handle_key(Key::Tab, Mods::NONE);
+    assert_eq!(view.screens.typed(), "Consolas");
+}
+
+#[test]
+fn the_cjk_font_setting_is_a_text_row_with_its_own_completing_prompt() {
+    // 한글·CJK 글꼴은 설정 화면의 자유 입력 줄이고, 그 물음도 같은 자동완성을 탄다.
+    let row = base::config::SETTINGS
+        .iter()
+        .find(|s| s.key == "font-family-cjk")
+        .expect("한글·CJK 글꼴 줄이 없다");
+    assert!(matches!(row.kind, base::config::SettingKind::Text(base::Prompt::FontFamilyCjk)));
+    let (mut view, _tx, _sent) = harness();
+    view.font_names = Some(vec!["D2Coding".into(), "Malgun Gothic".into()]);
+    view.screens.ask_with_ghost(base::Prompt::FontFamilyCjk, "");
+    view.handle_key(Key::Char('d'), Mods::NONE);
+    assert_eq!(view.screens.prompt_matches(), vec!["D2Coding"]);
+}
+
+#[test]
+fn a_tab_switch_is_shown_once_after_the_new_tab_settles() {
+    // 탭 전환 깜빡임 — 붙잡은 메시지 수가 SWITCH_QUIET 동안 멎어야 놓고(한 번에 보인다),
+    // 앱이 쉬지 않고 그려도 SWITCH_MAX 에서는 놓는다.
+    use super::{SWITCH_MAX, SWITCH_QUIET};
+    let (mut view, _tx, _sent) = harness();
+    view.state.hold_switches();
+    let layout = |id: i64| {
+        serde_json::from_value::<ServerMessage>(serde_json::json!({
+            "t": "layout", "cols": 10, "rows": 2, "active": id,
+            "panes": [{"id": id, "x": 0, "y": 0, "w": 10, "h": 2}]
+        }))
+        .unwrap()
+    };
+    let screen = |id: i64, text: &str| {
+        serde_json::from_value::<ServerMessage>(serde_json::json!({
+            "t": "screen", "pane": id, "rows": [[[text, {}]]], "cursor": [0, 0]
+        }))
+        .unwrap()
+    };
+    view.state.apply(layout(1));
+    view.state.apply(screen(1, "old"));
+    let t0 = Instant::now();
+    assert!(!view.state.apply(layout(2)), "전환 배치가 곧바로 먹었다");
+    view.state.apply(screen(2, "redrawing"));
+    assert!(!view.tick_switch_hold(t0), "막 붙잡았는데 놓았다");
+    // 앱이 다시 그리는 중 — 조각이 계속 오면 안 놓는다.
+    view.state.apply(screen(2, "new"));
+    assert!(!view.tick_switch_hold(t0 + SWITCH_QUIET / 2));
+    assert_eq!(view.state.compose_pane(1).map(|r| r[0].trim().to_owned()), Some("old".into()));
+    // 조각이 멎었다 → 한 번에 새 탭.
+    assert!(view.tick_switch_hold(t0 + SWITCH_QUIET / 2 + SWITCH_QUIET), "멎었는데 안 놓았다");
+    assert_eq!(view.state.compose_pane(2).map(|r| r[0].trim().to_owned()), Some("new".into()));
+
+    // 상한 — 쉬지 않고 그려도 SWITCH_MAX 에서는 보인다.
+    let t1 = Instant::now();
+    view.state.apply(layout(3));
+    let mut t = t1;
+    let mut released = false;
+    for i in 0..100 {
+        view.state.apply(screen(3, &format!("{i}")));
+        t += SWITCH_QUIET / 4;
+        if view.tick_switch_hold(t) {
+            released = true;
+            break;
+        }
+    }
+    assert!(released, "계속 그리는 탭이 영영 안 보였다");
+    assert!(t - t1 <= SWITCH_MAX + SWITCH_QUIET, "상한을 넘겨 붙잡았다");
+}
+
+#[test]
+fn the_cursor_is_filled_when_the_window_has_focus_and_hollow_when_not() {
+    // pytmux-677: 포커스가 있으면 꽉 찬 네모(캔버스가 반전으로 낸다), 없으면 속 빈 네모.
+    // 밑줄·막대를 고른 사람은 포커스가 있을 때 그 모양 그대로다.
+    let (mut view, tx, _sent) = harness();
+    for msg in [layout_one_pane(), screen_with_cursor(3, 2)] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    use crate::splitter::CursorStyle;
+    view.window_focus = Some(true);
+    assert_eq!(view.cursor_cell().map(|c| c.style), Some(CursorStyle::Block));
+    assert_eq!(view.cursor_block_cell(), Some((3, 2)), "채운 커서를 캔버스가 반전하지 않는다");
+    view.window_focus = Some(false);
+    assert_eq!(view.cursor_cell().map(|c| c.style), Some(CursorStyle::Hollow));
+    assert_eq!(view.cursor_block_cell(), None, "포커스 없는데 칸을 채웠다");
+    // 채운 네모를 고른 사람도 포커스가 없으면 속 빈 네모다(«여기 치면 안 들어간다»).
+    view.config.cursor_style = "block".into();
+    assert_eq!(view.cursor_cell().map(|c| c.style), Some(CursorStyle::Hollow));
+    // 막대는 포커스가 있을 때 막대 그대로다.
+    view.config.cursor_style = "bar".into();
+    view.window_focus = Some(true);
+    assert_eq!(view.cursor_cell().map(|c| c.style), Some(CursorStyle::Bar));
+}
+
+#[test]
 fn an_unknown_shape_still_draws_something() {
     // 파서가 이미 어휘를 거르지만 설정 파일만이 이 값의 입구가 아니다(`set` 한 줄·
     // 설정 화면). 어느 길로 들어와도 커서가 사라지는 일은 없어야 한다.
@@ -4137,6 +4253,85 @@ fn three_cells_start_a_selection_and_copy_it() {
     assert!(selecting, "3칸 끌었는데 선택이 안 섰다");
     assert!(copied(&out), "끌고 뗐는데 복사 요청이 안 나갔다: {out:?}");
     assert!(mouse_reports(&out).is_empty(), "끌기가 클릭으로도 샜다: {out:?}");
+}
+
+// ── 선택 하이라이트(pytmux-687) ─────────────────────────────────────────────
+
+fn selection_highlight_view(reversed_cell: bool) -> SessionView {
+    let (mut view, tx, _sent) = harness();
+    let screen = serde_json::from_value(serde_json::json!({
+        "t": "screen", "pane": 1,
+        "rows": [
+            [["0123456789", {}]],
+            [["ab", {}], ["c", {"rv": reversed_cell}], ["defghij", {}]],
+            [["klmnopqrst", {}]],
+            [["uvwxyz", {}]]
+        ],
+        "cursor": null, "wrap": [], "top": 0
+    }))
+    .unwrap();
+    for msg in [layout_one_pane(), screen] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    view.config.mouse = true;
+    view.config.mouse_drag_copy = base::config::DragCopy::On;
+    view.config.mouse_drag_threshold = 3;
+    view
+}
+
+fn assert_selection_highlight(view: &SessionView, reversed: [std::ops::Range<usize>; 4]) {
+    let canvas = view.composite_for_paint().expect("합성이 없다");
+    assert_eq!(canvas.size(), (80, 4));
+    for (y, range) in reversed.into_iter().enumerate() {
+        for x in 0..80 {
+            assert_eq!(canvas.cell(x, y).unwrap().style.reverse, range.contains(&x), "칸 ({x}, {y})의 반전");
+        }
+    }
+}
+
+#[test]
+fn selection_highlight_reverses_only_the_dragged_cells_on_one_row() {
+    // 버튼을 누른 채 합성하면 시작과 끝을 포함한 네 글자에만 표시가 보인다.
+    let mut view = selection_highlight_view(false);
+    view.handle_mouse_down((2, 1), false);
+    view.handle_mouse_drag(Some((5, 1)));
+    assert!(view.selection.is_some(), "끌었는데 선택이 안 섰다");
+    assert_selection_highlight(&view, [0..0, 2..6, 0..0, 0..0]);
+}
+
+#[test]
+fn selection_highlight_follows_text_across_rows() {
+    // 첫 줄은 시작 열부터, 가운데 줄은 전부, 마지막 줄은 끝 열까지 칠한다.
+    let mut view = selection_highlight_view(false);
+    view.handle_mouse_down((5, 1), false);
+    view.handle_mouse_drag(Some((1, 3)));
+    assert!(view.selection.is_some(), "끌었는데 선택이 안 섰다");
+    assert_selection_highlight(&view, [0..0, 5..80, 0..80, 0..2]);
+}
+
+#[test]
+fn selection_highlight_skips_a_press_and_a_collapsed_selection() {
+    // 누르기만 했을 때와 끌다가 시작 칸으로 돌아왔을 때는 어느 칸도 칠하지 않는다.
+    let mut view = selection_highlight_view(false);
+    view.handle_mouse_down((2, 1), false);
+    assert_eq!(view.press, Some((1, 2, 1)), "누름이 기록되지 않았다");
+    assert_selection_highlight(&view, [0..0, 0..0, 0..0, 0..0]);
+
+    view.handle_mouse_drag(Some((5, 1)));
+    view.handle_mouse_drag(Some((2, 1)));
+    assert!(view.selection.as_ref().is_some_and(|sel| sel.is_collapsed()));
+    assert_selection_highlight(&view, [0..0, 0..0, 0..0, 0..0]);
+}
+
+#[test]
+fn selection_highlight_turns_off_an_already_reversed_cell() {
+    // 서버가 이미 반전한 칸은 선택되면 반전이 풀리고, 이웃 글자들은 반전된다.
+    let mut view = selection_highlight_view(true);
+    assert_selection_highlight(&view, [0..0, 2..3, 0..0, 0..0]);
+    view.handle_mouse_down((2, 1), false);
+    view.handle_mouse_drag(Some((5, 1)));
+    assert_selection_highlight(&view, [0..0, 3..6, 0..0, 0..0]);
 }
 
 // ── 선택 끌기 가장자리 자동 스크롤(pytmux-579 · 정본 `_edge_scroll_delta`·`_autoscroll_*`) ──
@@ -7506,6 +7701,31 @@ fn pinned_tabs_gather_behind_a_separator() {
     assert!(at("‖") < at("고정"), "고정 탭이 구분자 앞에 남았다: {painted:?}");
     // `+` 는 정본 차례대로 **고정 구역 앞**이다.
     assert!(at("+") < at("‖"), "새 탭 단추가 고정 구역 뒤로 갔다: {painted:?}");
+}
+
+#[test]
+fn pinned_tabs_sit_at_the_right_end_of_the_strip() {
+    // pytmux-672 제보(2026-11-30): 고정 탭이 `‖` 바로 뒤에 왼쪽 정렬로 붙고 그 오른쪽이
+    // 비었다. 정본은 `[+]` 뒤 남는 폭(`rgap`)을 비워 고정 구역을 오른쪽 끝에 붙인다.
+    // ⚠ 시험 폰트는 글자 폭이 0 이라 가로 자리는 칩의 **여백**만큼만 벌어진다 — 그래서
+    //   절대값이 아니라 «창(800) 오른쪽 절반에 있나 / 왼쪽에 남았나»로 잰다.
+    let xs: Vec<(String, f32)> =
+        painted_scene(vec![layout_one_pane(), tabs_with_a_pinned_one()], &[], |scene| {
+            scene
+                .painted_texts()
+                .map(|t| (t.text.clone(), t.bounds.origin().x()))
+                .collect()
+        });
+    let x = |needle: &str| {
+        xs.iter()
+            .find(|(t, _)| t.contains(needle))
+            .map(|(_, x)| *x)
+            .unwrap_or_else(|| panic!("프레임에 {needle:?} 가 없다: {xs:?}"))
+    };
+    assert!(x("고정") > 600., "고정 탭이 오른쪽 끝에 안 붙었다: {xs:?}");
+    assert!(x("‖") > 500., "구분자가 고정 구역과 함께 안 갔다: {xs:?}");
+    assert!(x("+") < 300., "새 탭 단추가 비고정 탭 곁을 떠났다: {xs:?}");
+    assert!(x("둘") < 300., "비고정 탭이 오른쪽으로 끌려갔다: {xs:?}");
 }
 
 #[test]
@@ -11627,6 +11847,42 @@ fn the_scroll_hint_appears_only_after_scrolling_up() {
     assert_eq!(hints.len(), 1, "스크롤했는데 막대가 없다");
     let hint = &hints[0];
     assert!(hint.start >= 0.0 && hint.start + hint.len <= 1.0 + 1e-9);
+}
+
+/// 2026-11-30 제보 「스크롤바가 실제 현재 상태를 반영하지 않는다」 — 패널 앱이 휠을 가져가면
+/// (마우스 추적 · Claude Code 전체 화면) 휠이 pytmux 스크롤백을 안 움직이므로 라이브에서는 막대를
+/// 안 그린다(그리면 바닥에 고정된 토막이 된다). 잡히지도 않는다. 평범한 패널은 라이브에서도 바닥에
+/// 비례 길이로 선다.
+#[test]
+fn a_mouse_tracking_pane_at_live_shows_no_frozen_scroll_bar() {
+    let make = |mouse: u8, scroll: usize| {
+        let (link, tx, _sent) = ServerLink::detached("/tmp/test.sock");
+        let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
+        for msg in [
+            serde_json::json!({
+                "t": "layout", "cols": 80, "rows": 10, "active": 1,
+                "panes": [{"id": 1, "x": 1, "y": 1, "w": 78, "h": 8, "title": "claude",
+                           "active": true, "box": [0, 0, 80, 10], "mouse": mouse, "mouse_sgr": true}]
+            }),
+            serde_json::json!({
+                "t": "screen", "pane": 1, "rows": [[["x", {}]]], "cursor": [0, 0], "wrap": [],
+                "top": 24usize.saturating_sub(scroll), "scr": scroll
+            }),
+        ] {
+            let msg: ServerMessage = serde_json::from_value(msg).unwrap();
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        view
+    };
+    let plain = make(0, 0).scroll_hints_for_test();
+    assert_eq!(plain.len(), 1, "평범한 패널은 라이브에서도 막대가 선다");
+    assert!((plain[0].len - 8.0 / 32.0).abs() < 1e-9, "길이가 보이는 행 비율이 아니다: {}", plain[0].len);
+    assert!((plain[0].start + plain[0].len - 1.0).abs() < 1e-9, "라이브인데 바닥이 아니다");
+    let app = make(2, 0);
+    assert!(app.scroll_hints_for_test().is_empty(), "휠을 앱이 가져가는데 고정 막대를 그렸다");
+    assert!(app.scrollbar_hit_for_test(79, 8).is_none(), "안 보이는 막대가 잡혔다");
+    assert_eq!(make(2, 6).scroll_hints_for_test().len(), 1, "pytmux 스크롤백을 올렸는데 막대가 없다");
 }
 
 /// 판이 떠 있으면 안 그린다 — 캔버스가 스크림 아래인데 막대만 또렷하면 눈이 그리로 간다.

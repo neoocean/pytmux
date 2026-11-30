@@ -1857,10 +1857,15 @@ pub fn action_to_command_with_tabs(
     };
     match action {
         Action::SelectTab(n) => select(tabs.by_number(n as usize)),
+        // esc 모드 번호(pytmux-673) — 고정 여부가 같은 탭들 안에서 센다.
+        Action::SelectTabInGroup { number, pinned } => {
+            select(tabs.by_group_number(number as usize, pinned))
+        }
         // 첫/마지막도 **시각 순서**다 — 고정 탭은 오른쪽 구역으로 밀리므로 리스트의
         // 첫/끝과 화면의 첫/끝이 다를 수 있다.
-        Action::SelectFirst => select(tabs.by_number(1)),
-        Action::SelectLast => select(tabs.by_number(tabs.tabs.len())),
+        // ⚠ 번호가 고정 구역에서 다시 1 부터라(pytmux-678) 번호로 찾지 않고 차례로 집는다.
+        Action::SelectFirst => select(tabs.visual_order().first().map(|&i| &tabs.tabs[i])),
+        Action::SelectLast => select(tabs.visual_order().last().map(|&i| &tabs.tabs[i])),
         // ★ 고정도 **탭바를 봐야 한다**(§10-21ⓒ3). 서버는 자리를 안 실으면
         //   `sess.active_index`(= 로컬 탭의 자리)로 접는데, 원격(병합) 탭이 활성일 때
         //   그 값은 보고 있는 탭이 아니다 — 토글이 엉뚱한 로컬 탭에 걸리고, 사용자에겐
@@ -2015,6 +2020,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         //   짐작해 돌려주면 **틀린 탭을 고르고도 조용하다** — 그래서 None 이다.
         Action::SelectFirst => None,
         Action::SelectTab(_) => None,
+        Action::SelectTabInGroup { .. } => None,
         Action::SelectLast => None,
         Action::ToggleExpand => None,
         Action::ToggleClaudeDetail => None,
@@ -2139,6 +2145,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         // 커서 판도 같다(pytmux-375) — 다섯 값의 주인은 **설정 파일**이고 그 파일은
         // 클라가 읽고 쓴다. 서버는 커서를 그리지도 않는다(자리만 프레임으로 준다).
         Action::ShowCursor => None,
+        Action::FontPrompt => None,
         // 이 클라의 런타임을 재는 판이라 서버에 물을 것이 없다(pytmux-457) —
         // 값은 뷰가 자기에게서 모은다.
         Action::ShowDebugStats => None,
@@ -2326,10 +2333,16 @@ mod action_tests {
             Some(Command::SelectWindow { index: 1, wid: Some(101) }),
             "번호 1 은 시각 순서의 첫 탭(비고정)이다"
         );
+        // ★ pytmux-678: 맨 번호는 비고정 탭만 센다 — 비고정이 둘이라 3 은 없는 번호다
+        //   (고정 탭은 esc Shift+N · `SelectTabInGroup` 이 고른다).
+        assert_eq!(action_to_command_with_tabs(Action::SelectTab(3), &bar), None);
         assert_eq!(
-            action_to_command_with_tabs(Action::SelectTab(3), &bar),
+            action_to_command_with_tabs(
+                Action::SelectTabInGroup { number: 1, pinned: true },
+                &bar
+            ),
             Some(Command::SelectWindow { index: 0, wid: Some(100) }),
-            "번호 3 은 오른쪽 구역의 고정 탭이다 — index 3 이 아니다"
+            "고정 구역 1번은 index 0 이다"
         );
         assert_eq!(
             action_to_command_with_tabs(Action::SelectFirst, &bar),

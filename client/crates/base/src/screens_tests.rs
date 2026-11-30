@@ -2024,3 +2024,54 @@ fn the_layout_presets_cycle_their_value_with_left_and_right_like_the_canon_optio
     assert_eq!(screens.selected(), 0, "→ 가 끝에서 맨 앞으로 안 돌았다");
     assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Chosen(0)));
 }
+
+/// 글꼴 이름 자동완성(2026-11-30 요청 「폰트를 타이핑할 때 자동완성 되어야 합니다」) — 대소문자를
+/// 무시하고 앞부분을 먼저, 둘째 낱말 머리를 다음에 띄운다. 빈 글은 후보가 없다.
+#[test]
+fn font_names_complete_case_insensitively_heads_first() {
+    let names: Vec<String> = ["Cascadia Mono", "Consolas", "Courier New", "D2Coding", "Noto Sans Mono"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(fold_matches(&names, "cons"), vec!["Consolas"]);
+    assert_eq!(fold_matches(&names, "C"), vec!["Cascadia Mono", "Consolas", "Courier New"]);
+    assert_eq!(fold_matches(&names, "mono"), vec!["Cascadia Mono", "Noto Sans Mono"], "낱말 머리를 못 봤다");
+    assert!(fold_matches(&names, "").is_empty(), "빈 글에 후보를 띄웠다");
+    assert!(fold_matches(&names, "Consolas").is_empty(), "이미 채운 이름을 또 띄웠다");
+    assert!(fold_matches(&names, "zz").is_empty());
+}
+
+/// 물음에서의 손 — `Cons` 를 치면 후보에 `Consolas` 가 서고, Tab 이 채우고, Enter 는 그 글을
+/// 보낸다(이력 물음과 같은 손이라 상호작용 계약이 그대로다).
+#[test]
+fn the_font_prompt_completes_cons_to_consolas_with_tab() {
+    let mut screens = Screens::new();
+    screens.ask_with_ghost(Prompt::FontFamily, "Cascadia Mono");
+    assert_eq!(screens.asking_unfilled(), Some(Prompt::FontFamily));
+    screens.set_prompt_completions(vec!["Cascadia Mono".into(), "Consolas".into(), "D2Coding".into()]);
+    assert_eq!(screens.asking_unfilled(), None, "채웠으면 다시 채우자고 하지 않는다");
+    assert!(screens.prompt_matches().is_empty(), "아무것도 안 쳤는데 후보를 띄웠다");
+    for c in "cons".chars() {
+        screens.press(Key::Char(c), Mods::NONE);
+    }
+    assert_eq!(screens.prompt_matches(), vec!["Consolas"]);
+    assert_eq!(screens.press(Key::Tab, Mods::NONE), Some(ScreenKey::Consumed));
+    assert_eq!(screens.typed(), "Consolas", "Tab 이 후보를 안 채웠다");
+    assert_eq!(
+        screens.press(Key::Enter, Mods::NONE),
+        Some(ScreenKey::Answered(Prompt::FontFamily, "Consolas".into()))
+    );
+}
+
+/// 대조군 — 자동완성 모드는 그 물음 하나의 것이다. 다음 이력 물음은 글자 그대로 맞춘다.
+#[test]
+fn completion_mode_does_not_leak_into_the_next_history_prompt() {
+    let mut screens = Screens::new();
+    screens.ask(Prompt::FontFamilyCjk, "");
+    screens.set_prompt_completions(vec!["D2Coding".into()]);
+    screens.press(Key::Escape, Mods::NONE);
+    screens.ask(Prompt::RemoteAttach, "");
+    screens.set_prompt_history(vec!["Box1".into()]);
+    screens.press(Key::Char('b'), Mods::NONE);
+    assert!(screens.prompt_matches().is_empty(), "이력 물음이 대소문자를 무시했다");
+}

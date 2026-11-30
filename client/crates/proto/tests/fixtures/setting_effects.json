@@ -348,6 +348,10 @@
       }
     },
     "window-size": {
+      "focused": {
+        "action": "set_window_size",
+        "value": "focused"
+      },
       "largest": {
         "action": "set_window_size",
         "value": "largest"

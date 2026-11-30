@@ -60,6 +60,21 @@ pub fn overlay_fraction(h: usize, top: usize, scroll: usize) -> Option<(f64, f64
     Some((start.clamp(0.0, 1.0 - len), len))
 }
 
+/// 패널 막대를 **그릴 뜻이 있나** — 패널 앱이 휠을 가져가는데(마우스 추적 · 예: Claude Code
+/// 전체 화면) pytmux 스크롤백이 라이브면 `false`.
+///
+/// # 왜 (2026-11-30 제보 「스크롤바가 실제 현재 상태를 반영하지 않는다」)
+///
+/// 그런 패널에서는 휠이 **앱에게** 가고(`handle_wheel` → `forward_mouse`) 앱이 제 화면을
+/// 굴린다. 막대가 재는 것은 pytmux 스크롤백(`top`·`scroll`)인데 그 값은 휠로 안 움직인다 —
+/// 그래서 막대는 앱을 띄우기 전에 쌓인 셸 기록의 크기로 **바닥에 고정된 짧은 토막**이 되고,
+/// 사람이 아무리 굴려도 안 움직인다. 「지금 어디쯤인가」를 말하려고 그린 것이 거짓말을 한다.
+/// 사람이 스크롤 모드로 pytmux 스크롤백을 **실제로** 올렸으면(`scroll > 0`) 그때는 막대가
+/// 그 자리를 말하므로 그린다.
+pub fn pane_bar_shown(app_takes_wheel: bool, scroll: usize) -> bool {
+    !app_takes_wheel || scroll > 0
+}
+
 /// **목록 판**의 표시용 막대 — 보이는 줄 `visible` / 전체 `total` / 창의 첫 줄 `first`.
 ///
 /// # 왜 [`overlay_fraction`] 을 다시 안 적나
@@ -206,6 +221,70 @@ mod tests {
             let (start, len) = overlay_fraction(20, 100 - scroll, scroll).expect("막대");
             assert!(start >= 0.0 && start + len <= 1.0 + 1e-9, "{scroll}: {start}+{len}");
         }
+    }
+
+    // ── 썸의 크기·자리가 실제 상태에 비례한다(2026-11-30 제보) ──────────────────
+
+    /// 썸 길이 = 보이는 행 / (스크롤백 + 보이는 행), 자리 = 스크롤한 정도에 비례.
+    fn approx(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn at_the_live_tail_the_thumb_is_proportional_and_touches_the_bottom() {
+        // 스크롤백 300 · 보이는 100 → 길이 100/400 = 0.25, 바닥에 닿는다.
+        let (start, len) = overlay_fraction(100, 300, 0).unwrap();
+        assert!(approx(len, 0.25), "{len}");
+        assert!(approx(start, 0.75), "{start}");
+    }
+
+    #[test]
+    fn scrolled_all_the_way_up_the_thumb_touches_the_top_with_the_same_length() {
+        let (start, len) = overlay_fraction(100, 0, 300).unwrap();
+        assert!(approx(start, 0.0), "{start}");
+        assert!(approx(len, 0.25), "스크롤해도 길이는 그대로다: {len}");
+    }
+
+    #[test]
+    fn half_way_up_the_thumb_sits_in_the_middle_and_moves_as_you_scroll() {
+        // 300 중 150 올라갔다 → 남은 여유(0.75)의 절반.
+        let (start, len) = overlay_fraction(100, 150, 150).unwrap();
+        assert!(approx(len, 0.25));
+        assert!(approx(start, 0.375), "{start}");
+        // 한 줄 더 올리면 위로 간다(자리가 상태를 따라간다).
+        let (higher, _) = overlay_fraction(100, 149, 151).unwrap();
+        assert!(higher < start, "{higher} !< {start}");
+    }
+
+    #[test]
+    fn a_tiny_scrollback_gives_an_almost_full_thumb() {
+        // 스크롤백 2 · 보이는 40 → 40/42.
+        let (start, len) = overlay_fraction(40, 2, 0).unwrap();
+        assert!(approx(len, 40.0 / 42.0), "{len}");
+        assert!(approx(start + len, 1.0));
+    }
+
+    #[test]
+    fn growing_scrollback_shrinks_the_thumb() {
+        // 스크롤백이 자라면(라이브) 썸이 짧아진다 — 고정 크기가 아니다.
+        let (_, a) = overlay_fraction(50, 50, 0).unwrap();
+        let (_, b) = overlay_fraction(50, 150, 0).unwrap();
+        assert!(approx(a, 0.5) && approx(b, 0.25), "{a} {b}");
+    }
+
+    #[test]
+    fn an_empty_scrollback_draws_nothing() {
+        assert_eq!(overlay_fraction(40, 0, 0), None);
+    }
+
+    #[test]
+    fn a_pane_whose_app_takes_the_wheel_hides_the_bar_until_pytmux_scrolls() {
+        // 휠이 앱으로 가면 pytmux 스크롤백 막대는 안 움직인다 — 그리지 않는다.
+        assert!(!pane_bar_shown(true, 0));
+        // 스크롤 모드로 pytmux 스크롤백을 실제로 올렸으면 그 자리를 말한다.
+        assert!(pane_bar_shown(true, 5));
+        // 휠이 pytmux 로 오는 평범한 패널은 늘 그린다(라이브면 바닥).
+        assert!(pane_bar_shown(false, 0));
     }
 
     // ── 목록 판의 막대(pytmux-374 ⑴) ────────────────────────────────────────
