@@ -71,6 +71,9 @@ def _native_key(native):
 # 60배라 정상 클라는 절대 걸리지 않고, 느리게 설정한 ping(수 초)도 넉넉히 견딘다.
 CLIENT_IDLE_TIMEOUT = 30.0          # 이 시간(초) 넘게 무응답이면 死로 보고 회수
 CLIENT_LIVENESS_SWEEP_SEC = 5.0     # 死-클라 회수 점검 주기(초)
+# pytmux-663: resume 기동에서 연결을 붙잡는 상한(초). host 목록 조회가 멎어도 클라가
+# 영영 매달리지 않게 — 넘기면 종전처럼 그냥 처리한다.
+RESUME_GATE_TIMEOUT = 30.0
 
 
 def _scr_field(scroll):
@@ -522,7 +525,7 @@ class ServerIOMixin:
         # 플러그인이 없으면 status 에 Claude 키가 빠지고, 클라(역시 플러그인 부재)는
         # 그 키를 읽지 않는다(delete-to-disable). 채워질 키/값은 플러그인이 있을 때
         # 종전과 동일하다(서버 테스트가 claude_tokens 등 키를 그대로 검증).
-        self.plugins.server_status(self, sess, win, msg, full)
+        self.plugins.server_status(self, sess, win, msg, full, client=client)
         # 상태줄 표식(Tier B ③ · P6) — **자료로** 준다. 정본은 자기 프로세스에서
         # `client_statusbar_badges` 훅으로 그리지만, 네이티브 클라는 파이썬을 못 읽어
         # 같은 칸을 못 만든다(그래서 REC 배지가 GUI 에 아예 없었다). 위 server_status
@@ -602,7 +605,8 @@ class ServerIOMixin:
                                     {"t": "screen", "pane": p.id,
                                      "rows": rows, "cursor": cursor,
                                      "wrap": p._last_wrap,
-                                     "top": p._last_top, **_scr_field(p.scroll)})
+                                     "top": p._last_top, "alt": p.alt_active,
+                                     **_scr_field(p.scroll)})
                     p.dirty = False
                     client._sent_rows[p.id] = rows
                 # 팝업 패널 화면도 함께(트리에 없으므로 별도로 보냄). 팝업은 항상
@@ -689,7 +693,7 @@ class ServerIOMixin:
     _DELTA_MAX_RATIO = 0.7   # 바뀐 행이 이 비율 초과면 full screen 으로 폴백
 
     def _screen_frame(self, client, pane_id, rows, cursor, wrap=None, top=None,
-                      scroll=0):
+                      scroll=0, alt=None):
         """이 클라에 보낼 screen 프레임 bytes(B2). 직전 전송(_sent_rows) 대비 바뀐 행이
         적으면 screen-delta(바뀐 [y, segs] 목록), 아니면(행 수 변동·최초·임계 초과)
         full screen. client._sent_rows[pane_id] 를 새 rows 로 갱신한다.
@@ -708,17 +712,29 @@ class ServerIOMixin:
         (=거의 모든 프레임)에서는 필드가 아예 안 붙어 대역폭·와이어 골든이 불변이다."""
         prev = client._sent_rows.get(pane_id)
         client._sent_rows[pane_id] = rows
-        scr = _scr_field(scroll)
+        fields = _scr_field(scroll)
+        # pytmux-695: 대체 화면 여부(`alt`)는 full 에는 늘 싣고, 델타에는 **바뀐 때만** 싣는다
+        # — 두 클라 모두 칸이 없는 델타는 직전 값을 유지한다(프레임마다 싣는 대역폭을 아낀다).
+        if alt is not None:
+            alt = bool(alt)
+        sent_alt = client.__dict__.setdefault("_sent_alt", {})
+        alt_changed = alt is not None and sent_alt.get(pane_id) is not alt
+        if alt is not None:
+            sent_alt[pane_id] = alt
         if prev is not None and len(prev) == len(rows):
             changed = [[y, rows[y]] for y in range(len(rows))
                        if rows[y] != prev[y]]
             if len(changed) <= len(rows) * self._DELTA_MAX_RATIO:
+                if alt_changed:
+                    fields["alt"] = alt
                 return frame_msg({"t": "screen-delta", "pane": pane_id,
                                   "rows": changed, "cursor": cursor,
-                                  "wrap": wrap or [], "top": top or 0, **scr})
+                                  "wrap": wrap or [], "top": top or 0, **fields})
+        if alt is not None:
+            fields["alt"] = alt
         return frame_msg({"t": "screen", "pane": pane_id,
                           "rows": rows, "cursor": cursor, "wrap": wrap or [],
-                          "top": top or 0, **scr})
+                          "top": top or 0, **fields})
 
     def _append_blocks_frames(self, frames_by_client, clients, pane):
         """블록이 바뀌었으면 **광고한 클라에게만** 보낸다(§10-11 P4).
@@ -963,7 +979,7 @@ class ServerIOMixin:
                         frames_by_client[c].append(
                             self._screen_frame(c, p.id, rows, cursor,
                                                p._last_wrap, p._last_top,
-                                               p.scroll))
+                                               p.scroll, alt=p.alt_active))
                     self._append_blocks_frames(frames_by_client, clients, p)
                 # Claude 트랜스크립트는 **dirty 밖**이다. 우리가 쓰는 파일이 아니라
                 # Claude 가 덧붙이는 파일이라 화면이 조용한 동안에도 자란다 — 응답이
@@ -1651,6 +1667,18 @@ class ServerIOMixin:
                     pass
                 writer.close()
                 return
+        # pytmux-663: 작업 보존 재시작의 후속 서버는 listen 을 먼저 열고 그 뒤에 host
+        # 생존 목록을 기다려 resume 한다. 그 사이에 (자동 재접속하는) 클라의 hello 가
+        # 처리되면 기본 세션이 먼저 생겨 `not self.sessions` 로 resume 이 통째로
+        # 건너뛰어진다 — 탭·패널이 새 패널 하나로 줄었다. resume 이 걸린 기동에서만
+        # 복원이 끝날 때까지 기다린다(콜드 기동은 안 막는다 — 부트 예산).
+        gate = getattr(self, "_resume_gate", None)
+        if gate is not None and not gate.is_set():
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(gate.wait(), RESUME_GATE_TIMEOUT)
+            if not self.running:
+                writer.close()
+                return
         t = first.get("t")
         if t == "list":
             await write_msg(writer, {"t": "list", "sessions": [
@@ -2114,6 +2142,10 @@ class ServerIOMixin:
             # 파일을 읽어 hello/control 에 실어 보내고, handle_client 가 검증한다. listen
             # 후에 쓰면 재시작 직후 클라가 빈/구토큰을 읽을 창이 생기므로 먼저 쓴다.
             self.auth_token = secrets.token_hex(32)
+            # pytmux-663: resume 할 상태 파일이 있으면 복원이 끝날 때까지 들어오는
+            # 연결을 붙잡는다(handle_client 의 게이트). listen **전에** 세운다.
+            if self._resume_path and os.path.exists(self._resume_path):
+                self._resume_gate = asyncio.Event()
             # 한 엔드포인트에는 서버가 **하나**다(pytmux-435). 이 자리에서 앞 주인을
             # 거둔다 — bind 는 어차피 성공하므로(unix=임시 경로 후 `os.replace` ·
             # TCP=에페메럴 포트) 그 뒤에 부르면 앞엣것은 **도달 불가인 채 영생**한다.
@@ -2184,6 +2216,7 @@ class ServerIOMixin:
             # §1.7 Stage 3: re-exec 복원이 보관한 원격 링크 spec 재연결(비동기).
             if resumed:
                 self.remote_restore_links()
+            self._open_resume_gate()
             # 콜드 스타트 최적화: 첫 패널 ConPTY spawn(~190ms, Windows: OpenConsole
             # 호스트+셸 프로세스 2개 생성)을 클라이언트의 textual import 대기(~550ms)와
             # 겹친다. listen 직후·클라 접속 전에 기본 세션을 선제 생성해 첫 패널 셸을
@@ -2230,4 +2263,12 @@ class ServerIOMixin:
             keeper.cancel()
             background.cancel()
         finally:
+            # 기동이 중간에 실패해도 붙잡힌 연결을 풀어 준다(그들은 running 을 보고 끊는다).
+            self._open_resume_gate()
             self._remove_signal_handlers(signals)
+
+    def _open_resume_gate(self) -> None:
+        """pytmux-663 게이트를 연다(없거나 이미 열렸으면 무동작)."""
+        gate = getattr(self, "_resume_gate", None)
+        if gate is not None:
+            gate.set()

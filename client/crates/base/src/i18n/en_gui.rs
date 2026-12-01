@@ -40,6 +40,10 @@ pub static EN: &[(&str, &str)] = &[
         "이 패널에는 아직 고를 턴이 없다 — 프롬프트를 한 번 보내면 턴 단위로 골라진다",
         "No turns to pick in this pane yet — send a prompt once and turns become selectable",
     ),
+    (
+        "이 Claude 패널에는 스크롤백이 없습니다 — fullscreen(대체 화면)이면 pytmux가 턴을 나눌 수 없으니 Claude의 transcript 모드를 쓰세요",
+        "This Claude pane has no scrollback — in fullscreen (alternate screen), pytmux can't split turns. Use Claude's transcript mode.",
+    ),
     // ─────────────────────────────────────────────────────────────────────────
     // §10-24(pytmux-36) — 소스 스캔이 세던 나머지. 대부분 **오류·지나가는 말**이라
     // 영어로 열어 놓고 화면을 훑는 프레임 오라클이 닿지 못하던 자리다(그 오류를

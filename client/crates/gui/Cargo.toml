@@ -61,4 +61,6 @@ windows = { workspace = true, features = [
   # 이 둘이 없으면 `--help`·기동 실패 사유가 갈 곳이 없다.
   "Win32_System_Console",
   "Win32_Storage_FileSystem",
+  # 창 자리 기억(pytmux-690 · `window_place.rs`) — 모니터 작업 영역을 OS 에 묻는다.
+  "Win32_Graphics_Gdi",
 ] }

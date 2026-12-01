@@ -76,7 +76,8 @@ pub static HOOKS: &[(&str, &str, Cell, &str)] = &[
     ("client_hit", "blocks", Ported("gui/src/session_view.rs::client_hit"), "밑줄 후보 판정"),
     ("client_hit", "claude-prompt-history", Ported("gui/src/session_view.rs::client_hit"), "바 밑 글은 밑줄 후보가 아니다(pytmux-541)"),
     ("client_statusbar_badges", "blocks", Ported("gui/src/session_view.rs::block_mode_badge"), "블록 모드 배지"),
-    ("client_render", "blocks", Ported("gui/src/session_view.rs::block_mode_badge"), "블록 칸 장식"),
+    ("client_render_after", "blocks", Ported("gui/src/session_view.rs::fn block_bands"), "블록 칸 장식 · 시작 띠(pytmux-695) — 고정 바 뒤에 그린다"),
+    ("client_band_click", "blocks", Ported("gui/src/session_view.rs::fn block_band_at"), "시작 띠 클릭 → 그 블록 선택(pytmux-695)"),
     // ── 오버레이(clock · calendar · token-usage-view) — 서버가 셀로 그린다 ─────────────
     ("client_overlay", "*", Declared("plugin_cells"), "패널 덮개 셀"),
     ("client_close_overlay", "*", Declared("plugin_overlay_action"), "닫기 — 서버 액션"),

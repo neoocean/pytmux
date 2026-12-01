@@ -92,8 +92,22 @@ fn line_indent(s: &str) -> usize {
     s.len() - s.trim_start_matches(' ').len()
 }
 
+/// `s` 가 Claude 의 `! 명령` 문단 머리 줄인가(정본 `_is_shell_head` · 게이트 ③').
+///
+/// 그 문단은 정의상 **한 줄**이라 ③(의도된 줄 끝)을 건너뛴다 — PowerShell 명령은 문장
+/// 사이의 `;` 바로 뒤에서 접히는 일이 많아, ③ 이 그 자리마다 줄바꿈을 남겼다(pytmux-691).
+/// 입력창 프롬프트(`❯ `·`> `)가 앞에 붙은 줄도 머리로 본다.
+fn is_shell_head(s: &str) -> bool {
+    let mut t = s.trim_start_matches(' ');
+    if let Some(rest) = t.strip_prefix("❯ ").or_else(|| t.strip_prefix("> ")) {
+        t = rest.trim_start_matches(' ');
+    }
+    t.strip_prefix("! ").is_some_and(|rest| !rest.trim().is_empty())
+}
+
 /// `cur` 가 `prev` 의 이어지는 줄(앱이 접은 자리)인가 — 게이트 ①②③.
-fn is_app_wrap(prev: &str, cur: &str, fill: usize, prev_cells: usize) -> bool {
+/// `shell` = `prev` 가 `! 명령` 문단 안이다(③' — ③ 을 건너뛴다).
+fn is_app_wrap(prev: &str, cur: &str, fill: usize, prev_cells: usize, shell: bool) -> bool {
     if prev.trim().is_empty() || cur.trim().is_empty() {
         return false;
     }
@@ -102,8 +116,12 @@ fn is_app_wrap(prev: &str, cur: &str, fill: usize, prev_cells: usize) -> bool {
     if indent == 0 || indent > HANG_MAX {
         return false;
     }
-    // ③ 의도된 줄 끝.
-    if prev.chars().next_back().is_some_and(|c| TAIL_STOP.contains(&c)) {
+    // ③ 의도된 줄 끝(③' `! 명령` 문단 안은 예외 — 단 `\` 셸 이어짐은 그대로 남긴다).
+    if prev
+        .chars()
+        .next_back()
+        .is_some_and(|c| TAIL_STOP.contains(&c) && (!shell || c == '\\'))
+    {
         return false;
     }
     // ② 이어지는 줄의 첫 낱말이 **앞 줄에 못 들어갔다** = 접힌 것이다.
@@ -151,7 +169,9 @@ pub fn unwrap_copy_text(text: &str, width: usize, first_col: usize) -> String {
     }
     let mut out: Vec<String> = vec![lines[0].clone()];
     for i in 1..lines.len() {
-        if !barrier.contains(&i) && is_app_wrap(&lines[i - 1], &lines[i], fill, cells[i - 1]) {
+        // out 의 끝 줄 머리 = 지금 이어 가는 문단의 첫 줄(③' 판정 자리).
+        let shell = is_shell_head(out.last().map(String::as_str).unwrap_or(""));
+        if !barrier.contains(&i) && is_app_wrap(&lines[i - 1], &lines[i], fill, cells[i - 1], shell) {
             let last = out.len() - 1;
             out[last] = format!("{} {}", out[last], lines[i].trim());
         } else {

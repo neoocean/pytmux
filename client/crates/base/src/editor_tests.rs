@@ -11,6 +11,73 @@ fn typed(editor: &mut Editor, text: &str) {
     }
 }
 
+// ── 클립보드(pytmux-711 · 정본 Textual `TextArea` 의 ctrl+c/x/v) ─────────────────
+
+fn select_left(editor: &mut Editor, n: usize) {
+    for _ in 0..n {
+        editor.press(Key::ShiftLeft, Mods::NONE);
+    }
+}
+
+#[test]
+fn ctrl_c_copies_the_selection_and_leaves_the_buffer_alone() {
+    let mut editor = Editor::new("가나다라");
+    select_left(&mut editor, 2);
+    assert_eq!(editor.press(Key::Char('c'), Mods::CTRL), EditorKey::Copy("다라".into()));
+    assert_eq!(editor.text(), "가나다라", "복사가 버퍼를 건드렸다");
+    // Windows 관례 이름도 같은 일이다.
+    assert_eq!(editor.press(Key::Insert, Mods::CTRL), EditorKey::Copy("다라".into()));
+}
+
+#[test]
+fn ctrl_c_without_a_selection_copies_nothing() {
+    // 정본 `action_copy` 는 선택이 없으면 `SkipAction` — 빈 글로 클립보드를 덮지 않는다.
+    let mut editor = Editor::new("abc");
+    assert_eq!(editor.press(Key::Char('c'), Mods::CTRL), EditorKey::Consumed);
+}
+
+#[test]
+fn ctrl_x_cuts_the_selection_across_lines() {
+    let mut editor = Editor::new("ab\ncd");
+    // (1,2) 에서 왼쪽으로 4 → (1,1)·(1,0)·(0,2 = 윗줄 끝)·(0,1) — 고른 것은 "b\ncd".
+    select_left(&mut editor, 4);
+    assert_eq!(editor.press(Key::Char('x'), Mods::CTRL), EditorKey::Copy("b\ncd".into()));
+    assert_eq!(editor.text(), "a");
+    assert_eq!(editor.cursor(), (0, 1));
+}
+
+#[test]
+fn ctrl_x_without_a_selection_cuts_the_cursor_line() {
+    // 정본 `action_cut` 의 `_delete_cursor_line`.
+    let mut editor = Editor::new("one\ntwo\nthree");
+    editor.press(Key::Up, Mods::NONE); // 둘째 줄로
+    assert_eq!(editor.press(Key::ShiftDelete, Mods::NONE), EditorKey::Copy("two\n".into()));
+    assert_eq!(editor.text(), "one\nthree");
+}
+
+#[test]
+fn ctrl_v_asks_for_the_clipboard_and_the_paste_replaces_the_selection() {
+    let mut editor = Editor::new("hello world");
+    select_left(&mut editor, 5);
+    assert_eq!(editor.press(Key::Char('v'), Mods::CTRL), EditorKey::Paste);
+    assert_eq!(editor.press(Key::ShiftInsert, Mods::NONE), EditorKey::Paste);
+    // 뷰가 읽어 돌려준 글 — 선택("world")을 대체한다.
+    editor.insert_str("there");
+    assert_eq!(editor.text(), "hello there");
+}
+
+#[test]
+fn delete_and_backspace_remove_the_whole_selection() {
+    let mut editor = Editor::new("가나다라");
+    select_left(&mut editor, 3);
+    editor.press(Key::Delete, Mods::NONE);
+    assert_eq!(editor.text(), "가");
+    let mut editor = Editor::new("가나다라");
+    select_left(&mut editor, 2);
+    editor.press(Key::Backspace, Mods::NONE);
+    assert_eq!(editor.text(), "가나");
+}
+
 #[test]
 fn a_fresh_editor_starts_empty_with_the_cursor_at_the_front() {
     let editor = Editor::new("");

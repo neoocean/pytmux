@@ -39,6 +39,7 @@ mod ime;
 mod splitter;
 mod theme;
 mod titlebar;
+mod window_place;
 
 /// 서버 메시지를 퍼올리는 간격.
 ///
@@ -163,6 +164,9 @@ fn tell_window_the_band(ctx: &warpui::AppContext, window_id: warpui::WindowId, f
 /// 그 길은 **창이 실제로 드롭될 때만** 열리는데(§`app_callbacks`) 이 앱은 그 자리를
 /// 안 쥐고 있다. 여기서 끊는 편이 "창은 사라졌는데 프로세스가 남는" 상태보다 낫다.
 pub(crate) fn quit_now() -> ! {
+    // 끝내는 자리가 여기 하나라 창 자리 기억(pytmux-690)도 여기서 적는다 — ×·Alt+F4·
+    // detach·restart 가 전부 이 줄을 지난다.
+    window_place::save_now();
     std::process::exit(0)
 }
 
@@ -514,6 +518,8 @@ fn main() -> Result<()> {
                 });
                 // 창이 생긴 **뒤에** 말한다 — 이 값이 없으면 상류 기본값 35px 이 남는다.
                 tell_window_the_band(ctx, window_id, font_scale);
+                // 지난번 자리로(pytmux-690). 첫 프레임 전이라 옮기는 모습이 안 보인다.
+                window_place::adopt(ctx, window_id);
             }
             None => {
                 let frame_dump = frame_dump.clone();
@@ -541,6 +547,7 @@ fn main() -> Result<()> {
                     root_view::RootView::new(ctx)
                 });
                 tell_window_the_band(ctx, window_id, font_scale);
+                window_place::adopt(ctx, window_id);
             }
         }
     });

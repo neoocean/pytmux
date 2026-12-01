@@ -1239,6 +1239,20 @@ impl Window {
         }
     }
 
+    /// pytmux 추가(PROVENANCE §1 · pytmux-690) — 네이티브 창 핸들(HWND)을 정수로.
+    /// 앱이 창 배치(위치·크기·최대화)를 OS 에 직접 묻고 되돌리는 데 쓴다. 창이 아직
+    /// 없거나 Win32 핸들이 아니면 `None`.
+    #[cfg(windows)]
+    pub(super) fn raw_hwnd(&self) -> Option<isize> {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let inner = self.inner.borrow();
+        let handle = inner.as_ref()?.window.window_handle().ok()?;
+        match handle.as_raw() {
+            RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+            _ => None,
+        }
+    }
+
     pub fn has_focus(&self) -> bool {
         self.inner
             .borrow()

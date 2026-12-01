@@ -174,7 +174,7 @@ REMOTE_CASES = [
     ("pin-toggle remote", "pin-toggle"),
 ]
 
-# 메뉴(`prefix Enter` · 우클릭)에서 고른 줄 — 정본 `PytmuxApp._run_menu_action(key)` 을 그대로
+# 메뉴(`prefix Enter`)에서 고른 줄 — 정본 `PytmuxApp._run_menu_action(key)` 을 그대로
 # 부른다(pytmux-624: «확인을 거치는 입구 / 바로 나가는 입구»의 메뉴 칸). 확인 판은
 # `confirm_kill_tab`·`confirm_kill_server`·`open_prompt("confirm", …)` 으로 남는다.
 MENU_KEYS = ["kill_pane", "kill_window", "kill_server", "detach"]

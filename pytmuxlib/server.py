@@ -776,7 +776,7 @@ class Server(*_SERVER_BASES):
             {"i": i, "preview": (b.splitlines()[0] if b.splitlines() else "")[:50]}
             for i, b in enumerate(self.buffers)]}
 
-    def search_pane(self, sess: Session, query, direction="up"):
+    def search_pane(self, sess: Session, query, direction="up", *, rows=None):
         win = sess.active_window
         if not win or not win.active_pane:
             return
@@ -790,12 +790,19 @@ class Server(*_SERVER_BASES):
         texts = self._pane_text_lines(p)
         total = len(texts)
         lines = p.screen.lines
-        if p._match_abs is None:
-            cur = (total - p.scroll) - 1  # 현재 뷰 하단
-        else:
+        lo, hi = 0, total - 1
+        if rows is not None:
+            lo, hi = max(lo, rows[0]), min(hi, rows[1])
+        if p._match_abs is not None:
             cur = p._match_abs
+        elif rows is not None:
+            # 고른 범위의 양끝도 찾도록 그 바로 바깥에서 시작한다.
+            cur = hi + 1 if direction == "up" else lo - 1
+        else:
+            cur = (total - p.scroll) - 1  # 현재 뷰 하단
         ql = q.lower()
-        rng = range(cur - 1, -1, -1) if direction == "up" else range(cur + 1, total)
+        rng = (range(min(cur - 1, hi), lo - 1, -1) if direction == "up"
+               else range(max(cur + 1, lo), hi + 1))
         found = next((i for i in rng if ql in texts[i].lower()), None)
         if found is None:
             return

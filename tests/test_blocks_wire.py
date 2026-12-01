@@ -203,3 +203,28 @@ async def test_a_late_client_without_caps_still_gets_nothing():
         assert not [m for m in msgs if m.get("t") == "blocks"], \
             "초기 동기화에서 구 클라에 blocks 가 샜다"
         writer.close()
+
+
+
+async def test_screen_and_delta_report_alt_screen_transitions():
+    async with running_server() as (srv, task, sock):
+        sess = srv.ensure_default_session(80, 24)
+        pane = sess.active_window.active_pane
+        reader, writer = await _attach(sock, srv)
+
+        async def screen_with_alt(kind, alt):
+            async with asyncio.timeout(5):
+                while (msg := await read_msg(reader)) is not None:
+                    if (msg.get("t") == kind and msg.get("pane") == pane.id
+                            and msg.get("alt") is alt):
+                        return
+            assert False, f"{kind} 에 alt={alt} 가 안 왔다"
+
+        try:
+            await screen_with_alt("screen", False)
+            for seq, alt in ((b"\x1b[?1049h", True), (b"\x1b[?1049l", False)):
+                pane.feed(seq)
+                assert pane.alt_active is alt
+                await screen_with_alt("screen-delta", alt)
+        finally:
+            writer.close()

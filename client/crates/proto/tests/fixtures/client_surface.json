@@ -371,7 +371,6 @@
     "keys.g_divider",
     "keys.g_drag",
     "keys.g_header",
-    "keys.g_rclick",
     "keys.g_shift",
     "keys.g_tab"
   ],
@@ -1298,6 +1297,7 @@
     "G",
     "N",
     "alt+v",
+    "b",
     "ctrl+d",
     "ctrl+down",
     "ctrl+n",

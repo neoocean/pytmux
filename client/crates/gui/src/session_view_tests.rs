@@ -327,6 +327,7 @@ fn block(command: &str, cwd: Option<&str>) -> Block {
         cwd: cwd.map(str::to_owned),
         start_row: 0,
         end_row: None,
+        turn: Default::default(),
     }
 }
 
@@ -3998,10 +3999,9 @@ fn the_popup_wants_and_the_modal_wheel_work_in_the_gui_too() {
     let (mut view, tx, sent) = harness();
     tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
     view.pump_headless();
+    // 명령은 팔레트 줄에서 바로 받는다(pytmux-7) — 인자 없이 치면 묻지 않고 사용법이다(pytmux-664).
     let mut keys: Vec<(Key, Mods)> = vec![(Key::Escape, Mods::NONE), (Key::Char(':'), Mods::NONE)];
-    keys.extend("display-popup".chars().map(|c| (Key::Char(c), Mods::NONE)));
-    keys.push((Key::Enter, Mods::NONE));
-    keys.extend("-w 40 -h 10 top".chars().map(|c| (Key::Char(c), Mods::NONE)));
+    keys.extend("display-popup -w 40 -h 10 top".chars().map(|c| (Key::Char(c), Mods::NONE)));
     keys.push((Key::Enter, Mods::NONE));
     for (key, mods) in keys {
         view.handle_key(key, mods);
@@ -5617,6 +5617,27 @@ fn confirming_after_a_failed_dry_run_does_restart() {
 // ── 탭 드래그(G9w) — 판정·배선 구간(hover 히트는 라이브 몫 — 크롬 클릭과 같은 경계) ──
 
 #[test]
+fn a_tab_click_still_switches_after_a_lost_scrollbar_release() {
+    // pytmux-676: 스크롤바 끌기의 뗌을 잃으면 `sb_drag` 가 남고, 다음 탭 뗌을
+    // `handle_mouse_up` 첫 갈래가 먹어 전환이 안 일어났다. 탭 누름이 묵은 끌기를 버린다.
+    let (mut view, tx, sent) = harness();
+    for msg in three_tabs() {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    view.sb_drag = Some(SbDrag { pane: 1, grab_y: 2, top: 10, scroll: 0, h: 4 });
+    view.begin_tab_press(1);
+    assert!(view.sb_drag.is_none(), "탭 누름이 묵은 스크롤바 끌기를 안 버렸다");
+    assert!(view.handle_mouse_up(None));
+    view.pump_headless();
+    let out = sent.lock().unwrap().clone();
+    assert!(
+        out.iter().any(|o| matches!(o, Outgoing::Command(Command::SelectWindow { .. }))),
+        "탭을 눌렀다 뗐는데 전환 명령이 안 나갔다: {out:?}"
+    );
+}
+
+#[test]
 fn a_tab_drag_dropped_on_the_canvas_joins_into_that_pane() {
     // ★ 드롭 → core `drag_drop` → 두 명령이 **그 순서로**(select_pane_id 먼저 —
     //   서버가 그 사이의 활성 패널에 붙는 것을 막는다. TUI 와 같은 표).
@@ -6116,11 +6137,13 @@ fn monitor_badges_sit_in_the_bottom_status_bar_not_the_tab_bar() {
         bell_at > canvas_at,
         "[활동감시] 가 캔버스보다 먼저(=탭바에) 그려졌다 — 하단 상태줄이 자리다: {painted:?}"
     );
-    // ★ 그리고 **벨 감시도 이제 그려진다**(pytmux-642 · 사람 결정 2026-11-13 — 정본처럼 보인다). 같은 프레임에서
-    //   같은 자리(하단 상태줄)에 선다.
-    let ring_at = painted.iter().position(|t| t.contains("[벨감시]"));
-    assert!(ring_at.is_some(), "켜진 벨 감시 표식이 안 그려졌다: {painted:?}");
-    assert!(ring_at > canvas_at, "[벨감시] 가 하단 상태줄이 아닌 자리에 그려졌다: {painted:?}");
+    // ★ 벨 감시는 켜져 있어도 **안 그린다**(pytmux-709 · 사용자 요청 2026-12-01 — 늘 켜 두는
+    //   값이라 «켜져 있다»는 정보가 아니다. pytmux-642 의 «보인다»를 바꿨다). 같은 프레임에
+    //   활동 감시는 서 있으니(위 대조군) 표식 그리기가 통째로 죽은 것과 구별된다.
+    assert!(
+        !painted.iter().any(|t| t.contains("[벨감시]") || t.contains("[bell]")),
+        "벨 감시 표식이 다시 그려졌다(pytmux-709): {painted:?}"
+    );
 }
 
 #[test]
@@ -6704,6 +6727,44 @@ fn the_pane_frame_becomes_real_line_segments() {
     assert_eq!(at(9, 4), Some(0b1010), "┘ 는 위·왼쪽");
     assert_eq!(at(5, 0), Some(0b0011), "위 변은 좌우로");
     assert_eq!(at(0, 2), Some(0b1100), "왼 변은 상하로");
+}
+
+#[test]
+fn the_pane_frame_is_not_drawn_over_a_popup() {
+    // pytmux-664: 팝업은 맨 위 층이다. 뒤 패널의 테두리 자리라도 팝업 상자 안이면 선으로
+    // 안 바꾼다 — 바꾸면 팝업 위로 분할선·테두리가 지나가고 만나는 자리에 `+` 가 선다.
+    let (canvas, mut layout) = framed_canvas();
+    let before = SessionView::frame_segments(&canvas, Some(&layout), base::tint::BorderTint::Local);
+    assert!(before.iter().any(|s| s.x == 5 && s.y == 0), "대조군: 위 변이 선이어야 한다");
+    layout.popup = Some(proto::message::PopupLayout {
+        id: 99, x: 3, y: 0, w: 5, h: 3, ..Default::default()
+    });
+    let segs = SessionView::frame_segments(&canvas, Some(&layout), base::tint::BorderTint::Local);
+    assert!(
+        !segs.iter().any(|s| (3..8).contains(&s.x) && (0..3).contains(&s.y)),
+        "팝업 상자 안의 칸을 선으로 그렸다"
+    );
+    assert!(segs.iter().any(|s| s.x == 0 && s.y == 0), "팝업 밖 테두리까지 지웠다");
+}
+
+#[test]
+fn display_popup_without_a_command_shows_usage_instead_of_asking() {
+    // pytmux-664: 정본은 인자 없는 `display-popup` 에 사용법을 낸다. 종전 GUI 는 «비우면
+    // 셸» 이라고 묻고 빈 대답에 사용법만 냈다(물음이 약속한 셸이 안 열렸다).
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    let before = view.state.notices().len();
+    view.apply_action_for_test(base::Action::DisplayPopup);
+    view.pump_headless();
+    let last = view.state.notices().last().expect("아무 말도 안 했다");
+    assert!(view.state.notices().len() > before);
+    assert!(last.text.contains("display-popup") && last.text.contains("-C"), "{}", last.text);
+    assert!(
+        !sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Command(_))),
+        "명령이 나갔다"
+    );
+    assert!(view.screens.top().is_none(), "물음 판을 띄웠다");
 }
 
 #[test]
@@ -7900,7 +7961,7 @@ fn the_preview_shows_while_typing_a_pane_scoped_command() {
 }
 
 #[test]
-fn clicking_the_pinned_bar_opens_prompt_history_for_that_pane() {
+fn clicking_the_pinned_bar_opens_the_turn_list_for_that_pane() {
     let (mut view, tx, sent) = harness();
     for msg in [layout_one_pane(), ph_screen(0), ph_status(Some(&["fix the bug"]), false)] {
         tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
@@ -7915,9 +7976,9 @@ fn clicking_the_pinned_bar_opens_prompt_history_for_that_pane() {
         sent.lock().unwrap().iter().any(|o| matches!(
             o,
             Outgoing::Command(Command::PluginOpen { name, args })
-                if name == "prompt-history" && args == &vec!["pane=1".to_owned()]
+                if name == "claude-turns" && args == &vec!["pane=1".to_owned()]
         )),
-        "바를 눌렀는데 그 패널의 이력 판을 안 청했다: {:?}",
+        "바를 눌렀는데 그 패널의 턴 목록 판을 안 청했다(pytmux-705 · 결정 Q1): {:?}",
         sent.lock().unwrap()
     );
 }
@@ -10360,6 +10421,27 @@ fn consecutive_blank_lines_each_take_a_row() {
 }
 
 #[test]
+fn compose_ctrl_c_copies_and_ctrl_v_reads_the_os_clipboard() {
+    // pytmux-711: 작성창의 Ctrl+C/X/V 가 Ctrl 조합 «삼킴»에 걸려 아무 일도 안 했다.
+    let (mut view, tx, _sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    view.screens.open_compose("hello world");
+    for _ in 0..5 {
+        view.handle_key(Key::ShiftLeft, Mods::NONE);
+    }
+    view.handle_key(Key::Char('c'), Mods::CTRL);
+    assert_eq!(view.copied_for_test.as_deref(), Some("world"), "Ctrl+C 가 고른 글을 안 복사했다");
+    assert_eq!(view.screens.top(), Some(Screen::Compose), "복사가 작성창을 닫았다");
+    view.handle_key(Key::Char('x'), Mods::CTRL);
+    assert_eq!(view.screens.editor().unwrap().text(), "hello ", "Ctrl+X 가 안 잘랐다");
+    assert!(!view.paste_requested_for_test());
+    view.handle_key(Key::Char('v'), Mods::CTRL);
+    assert!(view.paste_requested_for_test(), "Ctrl+V 가 클립보드 읽기를 청하지 않았다");
+    assert_eq!(view.screens.top(), Some(Screen::Compose));
+}
+
+#[test]
 fn a_blank_line_does_not_leak_into_the_text() {
     // ⚠ 그림으로 놓은 공백이 **내용**에 새면 보낸 글이 달라진다. 작성창의 글은
     //   `editor.lines()` 가 쥐고 있고 그림은 거기서 나오므로, 그 목록을 직접 본다.
@@ -11767,32 +11849,125 @@ fn the_fullscreen_action_leaves_a_request_not_a_state() {
     assert!(view.fullscreen_requested_for_test(), "요청이 안 남았다");
 }
 
-// ── 우클릭 = 메뉴로 가는 **두 번째 입구**(§10-21ⓕ3) ───────────────────────────
+// ── 우클릭은 메뉴를 열지 않는다(pytmux-689 · 사용자 지시 2026-12-01) ─────────────
+//
+// 종전에는 메뉴로 가는 두 번째 입구였다(§10-21ⓕ3). 지금 메뉴는 F10 · `prefix Enter` 로만 열리고,
+// 평소 모드의 우클릭은 마우스를 추적하는 앱이면 그 앱으로 넘어가고 아니면 삼켜진다(정본
+// `on_mouse_down` 의 `button == 3` 갈래).
 
-fn view_on_one_pane() -> SessionView {
-    let (link, tx, _sent) = ServerLink::detached("/tmp/test.sock");
-    let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+/// 왼쪽 = 추적 안 하는 활성 패널 1, 오른쪽 = 추적하는(SGR) 비활성 패널 2.
+fn view_left_plain_right_tracking() -> (SessionView, Sent) {
+    let (mut view, tx, sent) = harness();
+    let layout: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 24, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 40, "h": 24, "title": "sh", "active": true},
+                  {"id": 2, "x": 41, "y": 0, "w": 39, "h": 24, "title": "htop", "active": false,
+                   "mouse": 1, "mouse_sgr": true}]
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(layout))).unwrap();
     view.pump_headless();
-    view
+    view.config.mouse = true;
+    sent.lock().unwrap().clear();
+    (view, sent)
+}
+
+fn drained(view: &mut SessionView, sent: &Sent) -> Vec<Outgoing> {
+    view.pump_headless();
+    sent.lock().unwrap().drain(..).collect()
 }
 
 #[test]
-fn a_right_click_on_a_pane_opens_the_same_menu_as_the_key() {
-    // ★ 새 화면이 아니라 새 입구다 — 항목표도 실행 경로도 `prefix Enter` 와 한 벌이다.
-    let mut view = view_on_one_pane();
+fn a_right_click_never_opens_the_menu() {
+    // 양쪽 패널 다 — 추적 안 하는 패널(종전에 메뉴가 뜨던 자리)도, 추적하는 패널도.
+    for at in [(5, 5), (50, 5)] {
+        let (mut view, _sent) = view_left_plain_right_tracking();
+        view.handle_right_mouse_down(Some(at));
+        assert_ne!(view.screens.top(), Some(Screen::Menu), "{at:?} 의 우클릭이 메뉴를 열었다");
+    }
+}
+
+#[test]
+fn a_right_click_where_no_app_listens_is_swallowed_without_moving_focus() {
+    // 비활성인데 추적 안 하는 패널이 필요하다 — 활성을 2 로 옮긴 판에서 1 을 누른다.
+    let (mut view, tx, sent) = harness();
+    let layout: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 24, "active": 2,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 40, "h": 24, "title": "sh", "active": false},
+                  {"id": 2, "x": 41, "y": 0, "w": 39, "h": 24, "title": "sh", "active": true}]
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(layout))).unwrap();
+    view.pump_headless();
+    view.config.mouse = true;
+    sent.lock().unwrap().clear();
+    view.handle_right_mouse_down(Some((5, 5)));
+    view.handle_mouse_up(Some((5, 5)));
+    let out = drained(&mut view, &sent);
+    assert!(out.is_empty(), "추적 안 하는 패널의 우클릭이 무언가를 보냈다(포커스 이동 포함): {out:?}");
     assert_eq!(view.screens.top(), None);
-    assert!(view.handle_right_mouse_down(Some((2, 2))), "우클릭이 아무 일도 안 했다");
-    assert_eq!(view.screens.top(), Some(Screen::Menu));
-    // 그리고 그 판은 키로 연 것과 같은 줄을 갖는다(표가 갈리지 않았다는 양성 오라클).
-    assert!(!view.screens.menu_rows().is_empty());
+}
+
+#[test]
+fn a_right_click_on_a_tracking_app_focuses_then_forwards_press_and_release() {
+    // ★ 양성 오라클 — 삼킴만 재면 «아무것도 안 함» 이 통과한다.
+    let (mut view, sent) = view_left_plain_right_tracking();
+    view.handle_right_mouse_down(Some((50, 5)));
+    view.handle_mouse_up(Some((50, 5)));
+    let out = drained(&mut view, &sent);
+    let focus = out
+        .iter()
+        .position(|o| matches!(o, Outgoing::Command(Command::SelectPaneId { id: 2 })));
+    let first_report = out.iter().position(|o| matches!(o, Outgoing::Mouse { pane: 2, .. }));
+    assert!(focus.is_some(), "비활성 추적 패널로 포커스를 안 옮겼다: {out:?}");
+    assert!(focus < first_report, "포커스보다 넘김이 먼저 나갔다: {out:?}");
+    // SGR 버튼 3 = 코드 2. 패널 원점 (41,0) → 열 10 행 6. 누름 M · 뗌 m.
+    assert_eq!(
+        mouse_reports(&out),
+        vec!["\u{1b}[<2;10;6M".to_owned(), "\u{1b}[<2;10;6m".to_owned()],
+        "우클릭이 추적 앱에 안 갔다"
+    );
+}
+
+#[test]
+fn a_right_click_over_a_popup_never_opens_the_menu() {
+    // 팝업 관문(pytmux-633)이 왼쪽과 같이 판정한다 — 팝업 안 + 추적이면 팝업 앱, 밖이면 삼킨다.
+    let (mut view, tx, sent) = harness();
+    let msg: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 24, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 24, "active": true,
+                   "mouse": 1, "mouse_sgr": true}],
+        "popup": {"id": 99, "x": 10, "y": 5, "w": 40, "h": 10,
+                  "cx": 11, "cy": 6, "cw": 38, "ch": 8,
+                  "mouse": 2, "mouse_sgr": true}
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    view.pump_headless();
+    view.config.mouse = true;
+    sent.lock().unwrap().clear();
+    // 팝업 밖(뒤 패널이 추적 중이어도) — 삼킨다.
+    view.handle_right_mouse_down(Some((60, 20)));
+    view.handle_mouse_up(Some((60, 20)));
+    let out = drained(&mut view, &sent);
+    assert!(out.is_empty(), "팝업 밖 우클릭이 무언가를 보냈다: {out:?}");
+    assert_ne!(view.screens.top(), Some(Screen::Menu));
+    // 팝업 안 — 팝업 앱(99)으로.
+    view.handle_right_mouse_down(Some((12, 7)));
+    view.handle_mouse_up(Some((12, 7)));
+    let out = drained(&mut view, &sent);
+    assert!(
+        out.iter().any(|o| matches!(o, Outgoing::Mouse { pane: 99, .. })),
+        "팝업 안 우클릭이 팝업 앱에 안 갔다: {out:?}"
+    );
+    assert_ne!(view.screens.top(), Some(Screen::Menu));
 }
 
 #[test]
 fn a_right_click_outside_the_canvas_does_nothing() {
-    // 정본도 패널 위에서만 연다 — 탭바에서 열면 "이 패널"이 없는 메뉴가 된다.
-    let mut view = view_on_one_pane();
+    let (mut view, sent) = view_left_plain_right_tracking();
     assert!(!view.handle_right_mouse_down(None));
+    assert!(drained(&mut view, &sent).is_empty());
     assert_eq!(view.screens.top(), None);
 }
 
@@ -11800,19 +11975,21 @@ fn a_right_click_outside_the_canvas_does_nothing() {
 fn a_right_click_is_ignored_while_a_panel_is_open() {
     // ⚠ 정본에는 **이미 닫힌 화면에 우클릭이 늦게 닿아 크래시**한 기록이 있다.
     //   우리 쪽 같은 자리는 "판이 떠 있으면 캔버스 마우스가 죽는다"가 막는다.
-    let mut view = view_on_one_pane();
+    let (mut view, sent) = view_left_plain_right_tracking();
     view.screens.open(Screen::Keys);
-    assert!(!view.handle_right_mouse_down(Some((2, 2))));
+    assert!(!view.handle_right_mouse_down(Some((50, 5))));
     assert_eq!(view.screens.top(), Some(Screen::Keys), "판이 바뀌었다");
+    assert!(drained(&mut view, &sent).is_empty());
 }
 
 #[test]
 fn a_right_click_does_nothing_when_the_mouse_is_off() {
     // `set mouse off` 는 클라가 마우스를 아예 안 보는 것이다(왼쪽과 같은 판정).
-    let mut view = view_on_one_pane();
+    let (mut view, sent) = view_left_plain_right_tracking();
     view.config.mouse = false;
-    assert!(!view.handle_right_mouse_down(Some((2, 2))));
+    assert!(!view.handle_right_mouse_down(Some((50, 5))));
     assert_eq!(view.screens.top(), None);
+    assert!(drained(&mut view, &sent).is_empty());
 }
 
 // ── 표시용 스크롤바(§10-21ⓨ2) ────────────────────────────────────────────────
@@ -12472,6 +12649,225 @@ fn view_with_blocks_tx(
     (view, tx, sent)
 }
 
+/// 블록 경계 띠 시험용 화면. `None` 이면 옛 서버처럼 alt 칸을 아예 안 보낸다.
+fn block_band_screen(pane: i64, top: usize, alt: Option<bool>, scroll: usize) -> ServerMessage {
+    let mut wire = serde_json::json!({
+        "t": "screen", "pane": pane, "top": top, "scr": scroll,
+        "rows": [[["a", {}]], [["b", {}]], [["c", {}]], [["d", {}]]]
+    });
+    if let Some(alt) = alt {
+        wire["alt"] = serde_json::Value::Bool(alt);
+    }
+    serde_json::from_value(wire).unwrap()
+}
+
+#[test]
+fn block_bands_follow_visible_start_rows_only_on_the_main_screen() {
+    use crate::splitter::BlockBand;
+
+    let (mut view, tx, _) = harness();
+    let mut layout = layout_boxed();
+    if let ServerMessage::Layout(layout) = &mut layout {
+        layout.panes[0].h = 4;
+    }
+    for msg in [
+        layout,
+        blocks_at(&[(8, Some(11)), (11, Some(13)), (13, Some(14)), (14, None)]),
+        block_band_screen(1, 10, Some(false), 0),
+    ] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    let bands = [BlockBand { x: 1, y: 2, w: 78 }, BlockBand { x: 1, y: 4, w: 78 }];
+    assert_eq!(view.block_bands(), bands);
+
+    view.mode.enter_scroll();
+    assert_eq!(view.block_bands(), bands);
+    view.select_block(1, 1);
+    assert_eq!(view.block_bands(), bands);
+
+    for alt in [Some(true), None] {
+        tx.send(LinkEvent::Message(Box::new(block_band_screen(1, 10, alt, 0)))).unwrap();
+        view.pump_headless();
+        assert!(view.block_bands().is_empty());
+        assert_eq!(view.block_band_at(1, 2), None);
+    }
+}
+
+#[test]
+fn block_bands_stay_hidden_under_prompt_bars_and_popups() {
+    let (mut view, tx, _) = harness();
+    for msg in [
+        layout_boxed(),
+        blocks_at(&[(8, Some(11)), (10, Some(12)), (12, None)]),
+        block_band_screen(1, 10, Some(false), 4),
+    ] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    assert!(view.sticky_for(1).is_some());
+    assert_eq!(view.block_band_at(3, 1), None);
+    assert_eq!(view.block_band_at(3, 3), Some((1, 2)));
+    assert_eq!(view.block_bands().len(), 1);
+
+    tx.send(LinkEvent::Message(Box::new(block_band_screen(1, 10, Some(false), 0)))).unwrap();
+    view.pump_headless();
+    view.prompt_bar_drawn.borrow_mut().push(PromptBarSpot {
+        pane: 1, preview: false, x: 1, y: 1, w: 78, rows: vec!["ls".into()],
+    });
+    assert_eq!(view.block_band_at(3, 1), None);
+    assert_eq!(view.block_bands().len(), 1);
+
+    view.prompt_bar_drawn.borrow_mut().clear();
+    assert_eq!(view.block_bands().len(), 2);
+    view.screens.open(Screen::Settings);
+    assert!(view.block_bands().is_empty());
+    view.screens.close_top();
+
+    let mut layout = layout_boxed();
+    if let ServerMessage::Layout(layout) = &mut layout {
+        layout.popup = Some(proto::message::PopupLayout {
+            id: 2, x: 30, y: 5, w: 20, h: 3, ..Default::default()
+        });
+    }
+    tx.send(LinkEvent::Message(Box::new(layout))).unwrap();
+    view.pump_headless();
+    assert!(view.block_bands().is_empty(), "팝업이 덮은 패널의 띠는 감춘다");
+    assert_eq!(view.block_band_at(3, 3), None);
+}
+
+#[test]
+fn a_block_band_suppresses_the_path_underline_on_its_row() {
+    let (mut view, tx, _) = harness();
+    view.config.mouse = true;
+    for msg in two_panes_with_a_relative_path().into_iter().chain([
+        cwd_frame(1, "/a/one"),
+        blocks_at(&[(0, None)]),
+    ]) {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    assert!(view.handle_mouse_move(Some((10, 0))));
+    assert_eq!(view.span_marks().len(), 1);
+
+    let delta = serde_json::from_value(serde_json::json!({
+        "t": "screen-delta", "pane": 1, "alt": false
+    })).unwrap();
+    tx.send(LinkEvent::Message(Box::new(delta))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.block_band_at(10, 0), Some((1, 0)));
+    assert!(view.span_at(10, 0).is_none());
+    assert!(view.span_marks().is_empty(), "마우스가 그대로 있어도 이전 밑줄을 감춘다");
+}
+
+#[test]
+fn clicking_a_block_band_selects_its_block_without_scrolling_or_copying() {
+    let (mut view, tx, sent) = harness();
+    for msg in [
+        layout_boxed(),
+        blocks_at(&[(10, Some(12)), (12, Some(12)), (12, None)]),
+        block_band_screen(1, 10, Some(false), 0),
+    ] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    view.config.mouse = true;
+    view.config.mouse_drag_copy = base::config::DragCopy::Off;
+    assert_eq!(view.block_bands().len(), 2);
+    assert_eq!(view.block_band_at(0, 1), None, "테두리는 띠 밖이다");
+    assert_eq!(view.block_band_at(79, 1), None, "테두리는 띠 밖이다");
+
+    assert!(view.handle_mouse_down((3, 2), false));
+    view.pump_headless();
+    assert_eq!(view.mode.mode(), InputMode::Normal, "띠 없는 행은 종전대로 포커스만");
+    assert_eq!(view.block_pick, None);
+    assert_eq!(pane_commands(&sent.lock().unwrap()), vec![Command::SelectPaneId { id: 1 }]);
+    sent.lock().unwrap().clear();
+
+    assert!(view.handle_mouse_down_with((3, 1), MouseMods { alt: true, ..Default::default() }));
+    view.pump_headless();
+    assert_eq!(view.block_pick, None, "수정키를 누르면 띠를 고르지 않는다");
+    sent.lock().unwrap().clear();
+
+    assert!(view.handle_mouse_down((3, 1), false));
+    assert_eq!(view.mode.mode(), InputMode::Block);
+    assert_eq!(view.block_pick, Some((1, 0)), "오래된 블록을 누르면 그 자리를 고른다");
+    view.handle_mouse_up(Some((3, 1)));
+    assert!(view.handle_mouse_down((3, 3), false));
+    assert_eq!(view.block_pick, Some((1, 2)), "같은 행이면 목록 끝의 블록을 고른다");
+    view.handle_mouse_up(Some((3, 3)));
+    view.pump_headless();
+    assert!(sent.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_inactive_block_band_waits_for_the_layout_to_confirm_focus() {
+    let (mut view, tx, sent) = harness();
+    let mut focused = layout_two_panes_active_right();
+    if let ServerMessage::Layout(layout) = &mut focused {
+        layout.active = 1;
+        layout.panes[0].active = true;
+        layout.panes[1].active = false;
+    }
+    for msg in [
+        layout_two_panes_active_right(),
+        blocks_at(&[(10, Some(12)), (12, None)]),
+        block_band_screen(1, 10, Some(false), 0),
+    ] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    view.config.mouse = true;
+
+    assert!(view.handle_mouse_down((3, 0), false));
+    view.handle_mouse_up(Some((3, 0)));
+    view.pump_headless();
+    assert_eq!(pane_commands(&sent.lock().unwrap()), vec![Command::SelectPaneId { id: 1 }]);
+    assert_eq!(view.state.active_pane(), Some(2));
+    assert_eq!(view.block_pick, None);
+    assert_eq!(view.mode.mode(), InputMode::Normal);
+
+    tx.send(LinkEvent::Message(Box::new(focused))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.state.active_pane(), Some(1));
+    assert_eq!(view.mode.mode(), InputMode::Block);
+    assert_eq!(view.block_pick, Some((1, 0)));
+}
+
+#[test]
+fn a_pending_block_band_pick_is_discarded_if_the_blocks_or_mode_change() {
+    for blocks_change in [true, false] {
+        let (mut view, tx, _) = harness();
+        for msg in [
+            layout_two_panes_active_right(),
+            blocks_at(&[(0, Some(2)), (2, None)]),
+            block_band_screen(1, 0, Some(false), 0),
+        ] {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        view.config.mouse = true;
+        assert!(view.handle_mouse_down((3, 0), false));
+        view.pump_headless();
+        assert!(view.pending_block_pick.is_some());
+
+        if blocks_change {
+            tx.send(LinkEvent::Message(Box::new(blocks_at(&[(0, None)])))).unwrap();
+            view.pump_headless();
+        } else {
+            view.handle_key(Key::Escape, Mods::NONE);
+            assert_ne!(view.mode.mode(), InputMode::Normal);
+        }
+        assert!(view.pending_block_pick.is_none());
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        assert_eq!(view.state.active_pane(), Some(1));
+        assert_eq!(view.block_pick, None);
+    }
+}
+
 #[test]
 fn entering_the_mode_picks_the_newest_block() {
     // 방금 친 명령의 출력을 집으려는 것이 첫 쓰임이다 — 목록의 끝에서 시작한다.
@@ -12562,7 +12958,7 @@ fn an_empty_claude_pane_does_not_blame_shell_integration() {
     //   Claude 는 OSC 를 안 보내므로 통합을 아무리 깔아도 턴이 안 생긴다. 이 패널에서
     //   비어 있다는 것은 아직 프롬프트를 한 번도 안 보냈다는 뜻이다.
     let (mut view, tx, _sent) = harness();
-    for msg in [layout_one_pane(), claude_status(), screen_from(0)] {
+    for msg in [layout_one_pane(), claude_status(), screen_from(10)] {
         tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
     }
     view.pump_headless();
@@ -12571,6 +12967,21 @@ fn an_empty_claude_pane_does_not_blame_shell_integration() {
     let flash = view.flash.as_ref().expect("아무 말도 안 했다");
     assert!(!flash.text.contains("OSC 133"), "셸 통합 탓을 했다: {}", flash.text);
     assert!(flash.text.contains("턴"), "무엇이 없는지를 안 말한다: {}", flash.text);
+    assert!(!flash.text.contains("transcript"), "{}", flash.text);
+}
+
+#[test]
+fn empty_claude_without_scrollback_mentions_transcript() {
+    let (mut view, tx, _sent) = harness();
+    for msg in [layout_one_pane(), claude_status(), screen_from(0)] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    view.apply_action_for_test(base::Action::SelectBlocks);
+    assert_eq!(view.mode.mode(), InputMode::Normal);
+    assert_eq!(view.block_pick, None);
+    let flash = view.flash.as_ref().expect("아무 말도 안 했다");
+    assert!(flash.text.contains("transcript"), "{}", flash.text);
 }
 
 #[test]
@@ -12586,6 +12997,44 @@ fn the_arrows_step_one_block_and_stop_at_the_ends() {
     assert_eq!(view.block_pick, Some((1, 0)));
     view.handle_key(Key::Down, Mods::NONE);
     assert_eq!(view.block_pick, Some((1, 1)));
+}
+
+#[test]
+fn block_arrows_send_scroll_for_offscreen_prompts_only() {
+    let (mut view, tx, sent) =
+        view_with_blocks_tx(&[(5, None), (10, None), (13, None), (14, None)], 10);
+    tx.send(LinkEvent::Message(Box::new(scrolled_screen(10, 4)))).unwrap();
+    view.pump_headless();
+    view.apply_action_for_test(base::Action::SelectBlocks);
+
+    view.handle_key(Key::Up, Mods::NONE);
+    view.handle_key(Key::Up, Mods::NONE);
+    assert_eq!(view.block_pick, Some((1, 1)));
+    view.pump_headless();
+    assert!(scroll_deltas(&sent).is_empty());
+
+    view.handle_key(Key::Up, Mods::NONE);
+    for _ in 0..3 {
+        view.handle_key(Key::Down, Mods::NONE);
+    }
+    assert_eq!(view.block_pick, Some((1, 3)));
+    view.pump_headless();
+    assert_eq!(scroll_deltas(&sent), vec![(Some(1), Some(5)), (Some(1), Some(-4))]);
+}
+
+#[test]
+fn scroll_b_selects_the_block_containing_the_top_row() {
+    let (mut view, tx, _sent) = view_with_blocks_tx(&[(2, Some(8)), (12, None)], 8);
+    view.mode.enter_scroll();
+    view.handle_key(Key::Char('b'), Mods::NONE);
+    assert_eq!(view.mode.mode(), InputMode::Scroll);
+    assert_eq!(view.block_pick, None);
+
+    tx.send(LinkEvent::Message(Box::new(scrolled_screen(5, 10)))).unwrap();
+    view.pump_headless();
+    view.handle_key(Key::Char('b'), Mods::NONE);
+    assert_eq!(view.mode.mode(), InputMode::Block);
+    assert_eq!(view.block_pick, Some((1, 0)));
 }
 
 #[test]
@@ -12656,6 +13105,340 @@ fn ctrl_c_asks_the_server_for_the_whole_block() {
         })
         .expect("복사 요청이 안 나갔다");
     assert_eq!(copy, (1, 0, 0, 1, 79), "줄 전체(0열~폭 끝)가 아니거나 행이 어긋난다");
+}
+
+fn take_block_copies(sent: &Sent) -> Vec<(i64, usize, u16, usize, u16)> {
+    std::mem::take(&mut *sent.lock().unwrap())
+        .into_iter()
+        .filter_map(|out| match out {
+            Outgoing::Command(Command::CopyRange { pane, y0, x0, y1, x1 }) => {
+                Some((pane, y0, x0, y1, x1))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn block_copy_keys_send_whole_prompt_and_response_rows() {
+    let (mut view, tx, sent) = harness();
+    let blocks = serde_json::from_value(serde_json::json!({
+        "t": "blocks", "pane": 1,
+        "blocks": [{"cmd": "테스트 돌려줘", "state": "turn", "start": 4, "body": 6, "end": 9}]
+    }))
+    .unwrap();
+    for msg in [layout_one_pane(), claude_status(), screen_from(5), blocks] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    assert!(view.apply_action_for_test(base::Action::SelectBlocks));
+    for (key, rows) in [('y', (4, 8)), ('p', (4, 5)), ('r', (6, 8))] {
+        assert!(view.handle_key(Key::Char(key), Mods::NONE));
+        view.pump_headless();
+        assert_eq!(take_block_copies(&sent), vec![(1, rows.0, 0, rows.1, 79)], "{key}");
+        assert_eq!(view.mode.mode(), InputMode::Block);
+    }
+}
+
+#[test]
+fn partial_block_copy_without_a_boundary_only_notifies() {
+    let (mut view, sent) = view_with_blocks(&[(0, None)], 0);
+    assert!(view.apply_action_for_test(base::Action::SelectBlocks));
+    for key in ['p', 'r'] {
+        let notices = view.state.notices().len();
+        assert!(view.handle_key(Key::Char(key), Mods::NONE));
+        view.pump_headless();
+        assert!(take_block_copies(&sent).is_empty());
+        assert_eq!(view.state.notices().len(), notices + 1);
+        assert_eq!(
+            view.state.notices().next().unwrap().text,
+            t("이 블록은 프롬프트와 응답의 경계를 모릅니다")
+        );
+    }
+}
+
+#[test]
+fn right_click_on_a_block_body_opens_its_copy_menu() {
+    let (mut view, sent) = view_with_blocks(&[(0, Some(2)), (2, Some(4))], 0);
+    view.config.mouse = true;
+
+    assert!(view.handle_right_mouse_down(Some((79, 1))));
+    assert_eq!(view.block_pick, Some((1, 0)));
+    assert_eq!(view.mode.mode(), InputMode::Block);
+    assert!(view.block_copy_menu.is_some());
+    view.handle_mouse_up(Some((79, 1)));
+    assert!(view.block_copy_menu.is_some());
+    view.pump_headless();
+    assert!(take_block_copies(&sent).is_empty());
+}
+
+#[test]
+fn the_block_menu_routes_clicks_in_the_popup_layer() {
+    use warpui::platform::WindowStyle;
+    use warpui::{EntityIdSet, Presenter, WindowInvalidation};
+    use warpui_core::event::{Event, ModifiersState};
+    use warpui_core::presenter::DispatchedActionKind;
+
+    warpui::App::test((), move |mut app| async move {
+        let (mut view, sent) = view_with_blocks(&[(0, Some(2))], 0);
+        view.config.mouse = true;
+        view.note_cell_size(8., 20.);
+        view.note_canvas_box_for_test(8., 60., 800., 600.);
+        assert!(view.handle_right_mouse_down(Some((10, 0))));
+        let (window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        let mut presenter = Presenter::new(window_id);
+        let mut updated = EntityIdSet::default();
+        updated.insert(app.root_view_id(window_id).unwrap());
+        let invalidation = WindowInvalidation { updated, ..Default::default() };
+        app.update(move |ctx| {
+            let size = vec2f(800., 600.);
+            presenter.invalidate(invalidation.clone(), ctx);
+            let scene = presenter.build_scene(size, 1., None, ctx);
+            for (_, label) in BLOCK_COPY_ITEMS {
+                assert!(scene.painted_texts().any(|text| text.text == t(label)), "{label}");
+            }
+            let whole = BLOCK_COPY_ITEMS.iter()
+                .position(|(part, _)| *part == base::block::BlockCopy::Whole)
+                .unwrap();
+            let item = scene.painted_texts()
+                .find(|text| text.text == t(BLOCK_COPY_ITEMS[whole].1))
+                .unwrap();
+            let item_pos = vec2f(item.bounds.origin_x() + 1., item.bounds.center().y());
+            let left_down = |position| Event::LeftMouseDown {
+                position,
+                modifiers: ModifiersState::default(),
+                click_count: 1,
+                is_first_mouse: false,
+            };
+            let down = presenter.dispatch_event(left_down(item_pos), ctx);
+            assert!(down.handled && down.actions.is_empty(), "메뉴 밖 누름으로 처리됐다");
+            let up = presenter.dispatch_event(
+                Event::LeftMouseUp { position: item_pos, modifiers: ModifiersState::default() },
+                ctx,
+            );
+            let [action] = up.actions.as_slice() else { panic!("클릭 액션이 하나가 아니다") };
+            let DispatchedActionKind::Typed(action) = &action.kind else { panic!("메뉴 액션이 없다") };
+            let action = action.as_ref().as_any().downcast_ref::<ViewAction>().unwrap();
+            assert!(matches!(action, ViewAction::PanelClick(base::PanelTarget::Row(row)) if *row == whole));
+            handle.update(ctx, |v, vc| {
+                v.handle_action(action, vc);
+                v.pump_headless();
+                assert!(v.block_copy_menu.is_none());
+                assert!(v.handle_right_mouse_down(Some((10, 0))));
+            });
+            assert_eq!(take_block_copies(&sent), vec![(1, 0, 0, 1, 79)]);
+
+            presenter.invalidate(invalidation, ctx);
+            let _ = presenter.build_scene(size, 1., None, ctx);
+            let outside = presenter.dispatch_event(left_down(vec2f(2., 2.)), ctx);
+            let [action] = outside.actions.as_slice() else { panic!("바깥 누름 액션이 하나가 아니다") };
+            let DispatchedActionKind::Typed(action) = &action.kind else { panic!("닫기 액션이 없다") };
+            let action = action.as_ref().as_any().downcast_ref::<ViewAction>().unwrap();
+            assert!(matches!(action, ViewAction::DismissBlockCopyMenu));
+            handle.update(ctx, |v, vc| {
+                v.handle_action(action, vc);
+                v.pump_headless();
+                assert!(v.block_copy_menu.is_none());
+            });
+            assert!(take_block_copies(&sent).is_empty());
+        })
+    });
+}
+
+#[test]
+fn the_block_menu_copies_the_response_by_click_or_enter() {
+    let (mut view, tx, sent) = harness();
+    let blocks = serde_json::from_value(serde_json::json!({
+        "t": "blocks", "pane": 1,
+        "blocks": [{"cmd": "테스트 돌려줘", "state": "turn", "start": 4, "body": 6, "end": 9}]
+    }))
+    .unwrap();
+    for msg in [layout_one_pane(), claude_status(), screen_from(5), blocks] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    view.config.mouse = true;
+    let response = BLOCK_COPY_ITEMS.iter().position(|(part, _)| {
+        *part == base::block::BlockCopy::Response
+    }).unwrap();
+
+    assert!(view.handle_right_mouse_down(Some((10, 1))));
+    assert!(view.panel_click(base::PanelTarget::Row(response)));
+    assert!(view.block_copy_menu.is_none());
+    view.pump_headless();
+    assert_eq!(take_block_copies(&sent), vec![(1, 6, 0, 8, 79)]);
+
+    assert!(view.handle_right_mouse_down(Some((10, 1))));
+    for _ in 0..response {
+        assert!(view.handle_key(Key::Down, Mods::NONE));
+    }
+    assert!(view.handle_key(Key::Enter, Mods::NONE));
+    assert!(view.block_copy_menu.is_none());
+    view.pump_headless();
+    assert_eq!(take_block_copies(&sent), vec![(1, 6, 0, 8, 79)]);
+}
+
+#[test]
+fn the_block_menu_only_notifies_for_partial_copy_without_a_boundary() {
+    let (mut view, sent) = view_with_blocks(&[(0, Some(2))], 0);
+    view.config.mouse = true;
+
+    for part in [base::block::BlockCopy::Prompt, base::block::BlockCopy::Response] {
+        let row = BLOCK_COPY_ITEMS.iter().position(|(item, _)| *item == part).unwrap();
+        let notices = view.state.notices().len();
+        assert!(view.handle_right_mouse_down(Some((10, 0))));
+        assert!(view.panel_click(base::PanelTarget::Row(row)));
+        view.pump_headless();
+        assert!(take_block_copies(&sent).is_empty());
+        assert_eq!(view.state.notices().len(), notices + 1);
+    }
+}
+
+#[test]
+fn escape_or_an_outside_click_closes_the_block_menu_without_copying() {
+    let (mut view, sent) = view_with_blocks(&[(0, Some(2))], 0);
+    view.config.mouse = true;
+
+    assert!(view.handle_right_mouse_down(Some((10, 0))));
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
+    assert!(view.block_copy_menu.is_none());
+    assert_eq!(view.block_pick, Some((1, 0)));
+
+    assert!(view.handle_right_mouse_down(Some((10, 0))));
+    assert!(view.handle_mouse_down((10, 3), false));
+    assert!(view.block_copy_menu.is_none());
+    view.pump_headless();
+    assert!(take_block_copies(&sent).is_empty());
+}
+
+#[test]
+fn right_click_outside_the_block_rows_does_not_open_a_copy_menu() {
+    let (mut view, sent) = view_with_blocks(&[(0, Some(2))], 0);
+    view.config.mouse = true;
+
+    view.handle_right_mouse_down(Some((10, 2)));
+    assert!(view.block_copy_menu.is_none());
+    assert_eq!(view.block_pick, None);
+    view.pump_headless();
+    assert!(take_block_copies(&sent).is_empty());
+}
+
+#[test]
+fn the_block_copy_menu_waits_until_its_pane_is_focused() {
+    let (mut view, tx, sent) = harness();
+    let mut focused = layout_two_panes_active_right();
+    if let ServerMessage::Layout(layout) = &mut focused {
+        layout.active = 1;
+        layout.panes[0].active = true;
+        layout.panes[1].active = false;
+    }
+    for msg in [
+        layout_two_panes_active_right(),
+        blocks_at(&[(10, Some(12))]),
+        block_band_screen(1, 10, Some(false), 0),
+    ] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    view.config.mouse = true;
+    sent.lock().unwrap().clear();
+
+    assert!(view.handle_right_mouse_down(Some((3, 1))));
+    view.pump_headless();
+    assert_eq!(pane_commands(&sent.lock().unwrap()), vec![Command::SelectPaneId { id: 1 }]);
+    assert!(view.block_copy_menu.is_none());
+    assert_eq!(view.block_pick, None);
+
+    tx.send(LinkEvent::Message(Box::new(focused))).unwrap();
+    view.pump_headless();
+    assert!(view.block_copy_menu.is_some());
+    assert_eq!(view.block_pick, Some((1, 0)));
+}
+
+#[test]
+fn shifted_block_arrows_select_copy_and_shrink_a_range() {
+    let (mut view, sent) =
+        view_with_blocks(&[(0, Some(1)), (1, Some(2)), (2, Some(3)), (3, None)], 0);
+    assert!(view.select_block(1, 0));
+    for _ in 0..2 {
+        assert!(view.handle_key(Key::ShiftDown, Mods::NONE));
+    }
+    assert_eq!(view.block_pick, Some((1, 2)));
+    assert_eq!(view.block_selection_indices(2), (0, 2));
+    let mark = view.block_mark().unwrap();
+    assert_eq!((mark.y, mark.h), (0, 3));
+
+    for (key, mods) in [('y', Mods::NONE), ('c', Mods::CTRL)] {
+        assert!(view.handle_key(Key::Char(key), mods));
+        view.pump_headless();
+        assert_eq!(take_block_copies(&sent), vec![(1, 0, 0, 2, 79)]);
+    }
+    for key in ['p', 'r'] {
+        // 하네스의 링크가 재접속을 포기하면 「연결 종료」 알림이 섞여 들어온다(시각은 경합) —
+        // 그래서 전체 개수가 아니라 **이 문구**의 개수를 잰다.
+        let range_notices = |v: &SessionView| {
+            v.state.notices().filter(|n| n.text == t("범위에서는 전체 복사만 됩니다")).count()
+        };
+        let notices = range_notices(&view);
+        assert!(view.handle_key(Key::Char(key), Mods::NONE));
+        view.pump_headless();
+        assert!(take_block_copies(&sent).is_empty());
+        assert_eq!(range_notices(&view), notices + 1);
+    }
+
+    assert!(view.handle_key(Key::ShiftUp, Mods::NONE));
+    assert_eq!(view.block_selection_indices(1), (0, 1));
+    assert_eq!(view.block_mark().unwrap().h, 2);
+    assert!(view.handle_key(Key::Down, Mods::NONE));
+    assert_eq!(view.block_pick, Some((1, 2)));
+    assert_eq!(view.block_anchor, None);
+    assert!(view.handle_key(Key::Char('y'), Mods::NONE));
+    view.pump_headless();
+    assert_eq!(take_block_copies(&sent), vec![(1, 2, 0, 2, 79)]);
+
+    assert!(view.handle_key(Key::ShiftUp, Mods::NONE));
+    let mark = view.block_mark().unwrap();
+    assert_eq!((mark.y, mark.h), (1, 2));
+    assert!(view.handle_key(Key::Char('y'), Mods::NONE));
+    view.pump_headless();
+    assert_eq!(take_block_copies(&sent), vec![(1, 1, 0, 2, 79)]);
+}
+
+#[test]
+fn slash_search_sends_the_selected_block_rows() {
+    let (mut view, sent) = view_with_blocks(&[(20, Some(24)), (24, Some(28))], 20);
+    for (extend, expected) in [(false, Some((24, 27))), (true, Some((20, 27)))] {
+        assert!(view.select_block(1, 1));
+        if extend {
+            assert!(view.handle_key(Key::ShiftUp, Mods::NONE));
+        }
+        assert!(view.handle_key(Key::Char('/'), Mods::NONE));
+        assert_eq!(view.screens.asking(), Some(Prompt::SearchScrollback));
+        assert!(view.handle_typed("needle"));
+        assert!(view.handle_key(Key::Enter, Mods::NONE));
+        assert_eq!(view.mode.mode(), InputMode::Scroll);
+        view.pump_headless();
+        let mut out = sent.lock().unwrap();
+        let searches: Vec<_> = out.drain(..).filter_map(|outgoing| match outgoing {
+            Outgoing::Command(Command::Search { query, down, range }) => Some((query, down, range)),
+            _ => None,
+        }).collect();
+        assert_eq!(searches, vec![(Some("needle".into()), false, expected)]);
+    }
+
+    assert!(view.select_block(1, 1));
+    assert!(view.handle_key(Key::Char('/'), Mods::NONE));
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
+    assert!(view.handle_key(Key::Char('/'), Mods::NONE));
+    assert!(view.handle_typed("pane"));
+    assert!(view.handle_key(Key::Enter, Mods::NONE));
+    view.pump_headless();
+    let out = sent.lock().unwrap();
+    let searches: Vec<_> = out.iter().filter_map(|outgoing| match outgoing {
+        Outgoing::Command(Command::Search { query, down, range }) => Some((query.as_deref(), *down, *range)),
+        _ => None,
+    }).collect();
+    assert_eq!(searches, vec![(Some("pane"), false, None)]);
 }
 
 #[test]
@@ -14132,6 +14915,37 @@ fn osc52_goes_to_the_window_clipboard_not_to_a_blocking_tool() {
         OSC52_TOOL_CALLS.load(std::sync::atomic::Ordering::SeqCst),
         0,
         "OSC 52 가 외부 도구(PowerShell)를 불렀다"
+    );
+}
+
+#[test]
+fn a_user_copy_from_a_panel_ignores_set_clipboard_and_fills_the_buffer() {
+    // pytmux-706 — 턴 목록 판의 c·p·r 은 서버가 `clipboard` + `src:"user"` 로 보낸다.
+    // 사용자 결정 Q2: `set-clipboard off` 는 앱의 OSC 52 만 막는다. 그리고 드래그 복사와
+    // 같게 페이스트 버퍼를 채우고 «복사됨» 을 띄운다. 대조군: 같은 글이 src 없이 오면
+    // (앱의 OSC 52) off 에서 안 쓴다.
+    let (mut view, tx, sent) = harness();
+    view.config.set_clipboard = false;
+    view.os_copier = counting_copier;
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    let app_copy: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "clipboard", "pane": 1, "data": "67aZ7J28IOq4gA=="
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(app_copy))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.window_clip_for_test, None, "set-clipboard off 인데 앱의 OSC 52 를 썼다");
+    let user_copy: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "clipboard", "pane": 0, "data": "67aZ7J28IOq4gA==", "src": "user"
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(user_copy))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.window_clip_for_test.as_deref(), Some("붙일 글"), "사용자 복사가 막혔다");
+    assert!(
+        sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Command(Command::SetBuffer { .. }))),
+        "사용자 복사가 페이스트 버퍼를 안 채웠다: {:?}",
+        sent.lock().unwrap()
     );
 }
 

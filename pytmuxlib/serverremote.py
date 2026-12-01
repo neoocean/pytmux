@@ -330,7 +330,29 @@ def _sanitize_claude_tail(text: str) -> str:
 # (delete-to-disable) 여기 따로 둔다. 값이 갈리면 상류가 더 큰 것을 보낼 뿐이므로
 # 여기가 더 관대해선 안 된다(플러그인 = 1024).
 _REMOTE_BLOCK_TEXT_MAX = 1024
-_REMOTE_BLOCK_STATES = ("prompt", "running", "done")
+_REMOTE_BLOCK_STATES = ("prompt", "running", "done", "turn")
+_TURN_STATES = ("responding", "done", "interrupted")
+_WIRE_U64_MAX = 2 ** 64 - 1
+
+
+def block_turn_fields(block, start, end):
+    """Claude 턴의 선택 칸 중 와이어 규칙에 맞는 값만 돌려준다."""
+    fields = {}
+    body = block.get("body")
+    if (type(body) is int and 0 <= body <= _WIRE_U64_MAX
+            and type(start) is int and start < body
+            and (end is None or (type(end) is int and body < end))):
+        fields["body"] = body
+    state = block.get("turn_state")
+    if state in _TURN_STATES:
+        fields["turn_state"] = state
+    clear = block.get("clear_before")
+    if type(clear) is bool:
+        fields["clear_before"] = clear
+    hist_id = block.get("history_id")
+    if type(hist_id) is int and 0 <= hist_id <= _WIRE_U64_MAX:
+        fields["history_id"] = hist_id
+    return fields
 
 
 def _sanitize_blocks(bs) -> list:
@@ -365,6 +387,7 @@ def _sanitize_blocks(bs) -> list:
             nb["exit"] = ex               # 범위 밖·비정수는 '모른다'로 떨어뜨린다
         nb.setdefault("cmd", "")
         nb.setdefault("start", 0)
+        nb.update(block_turn_fields(b, nb["start"], nb.get("end")))
         out.append(nb)
     return out
 

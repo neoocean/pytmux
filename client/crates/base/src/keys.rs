@@ -569,6 +569,9 @@ fn interpret_core(
             // emacs 의 `Ctrl+N`(줄 스크롤)과는 수정키가 다르다.
             if mods == Mods::NONE {
                 match key {
+                    Key::Char('b') => {
+                        return KeyOutcome::Action(crate::Action::SelectBlocks);
+                    }
                     Key::Char('/') => {
                         return KeyOutcome::Action(crate::Action::SearchScrollback);
                     }
@@ -822,6 +825,8 @@ impl ModeState {
             //   prefix 모드는 반대다(tmux 관습대로 한 키마다 푼다) — 그래서 모드를 본다.
             KeyOutcome::Action(crate::Action::SelectPane(_))
                 if self.mode == InputMode::Command => {}
+            KeyOutcome::Action(crate::Action::SelectBlocks)
+                if self.mode == InputMode::Scroll => {}
             KeyOutcome::Action(_) => self.mode = InputMode::Normal,
             KeyOutcome::Scroll { leave, .. } => {
                 if *leave {

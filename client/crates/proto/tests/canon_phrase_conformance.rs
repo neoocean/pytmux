@@ -49,6 +49,7 @@ const PROMPT_TWINS: &[(Prompt, &str)] = &[
 
 /// 뷰·proto 가 `t("…")` 로 부르는 정본 글 — 한국어 원문이 **소스에 리터럴로** 있고 영어 짝이 정본 en 이다.
 const LINE_TWINS: &[&str] = &[
+    "blocks.none_claude_no_scrollback",
     "restartcheck.safe",
     "restartcheck.unsafe",
     "msg.merge_remote_no_peers",

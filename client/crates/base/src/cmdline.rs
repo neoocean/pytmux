@@ -132,7 +132,7 @@ pub fn palette_run(action: Action) -> Run {
     }
 }
 
-/// 메뉴(`prefix Enter` · 우클릭)에서 고른 줄이 하는 일 — 정본 `_run_menu_action` 의 갈래.
+/// 메뉴(`prefix Enter`)에서 고른 줄이 하는 일 — 정본 `_run_menu_action` 의 갈래.
 ///
 /// 대부분은 키로 누른 것과 같은 길(액션)이지만, 정본 메뉴의 `kill_pane` 은 **확인 없이**
 /// `kill_pane` 을 보낸다(같은 일을 `prefix x` 는 묻는다). 그 갈림을 여기 한 곳이 든다 —

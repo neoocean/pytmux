@@ -256,6 +256,14 @@ pub struct BlockPick {
     pub h: u16,
 }
 
+/// 블록이 시작하는 행의 패널 내용 폭.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockBand {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+}
+
 /// 활성 패널의 **커서 칸**(§10-21ⓒ) — 캔버스 셀 좌표.
 ///
 /// 서버는 `screen` 프레임마다 커서 위치를 통째로 준다(`SessionState::pane_cursor`).
@@ -494,6 +502,8 @@ pub struct SplitterOverlay {
     cursor: Option<Cursor>,
     /// 블록 선택 모드에서 고른 블록(없으면 안 그린다 — 모드 밖이거나 화면 밖이다).
     pick: Option<BlockPick>,
+    /// 화면에 보이는 블록 시작 행의 띠.
+    block_bands: Vec<BlockBand>,
     /// 스크롤한 패널의 표시용 막대(없으면 안 그린다).
     hints: Vec<ScrollHint>,
     /// 마우스가 올라온 범위의 밑줄(없으면 안 그린다).
@@ -553,6 +563,7 @@ impl SplitterOverlay {
             blocks,
             cursor,
             pick,
+            block_bands: Vec::new(),
             hints,
             marks,
             rules,
@@ -579,6 +590,11 @@ impl SplitterOverlay {
         } else {
             0.
         }
+    }
+
+    pub fn with_block_bands(mut self, block_bands: Vec<BlockBand>) -> Self {
+        self.block_bands = block_bands;
+        self
     }
 
     /// 레터박스 띠를 얹는다(pytmux-381). 없으면 종전 그대로 아무것도 안 그린다.
@@ -887,6 +903,20 @@ impl SplitterOverlay {
             .draw_rect_without_hit_recording(RectF::new(vec2f(kx, y0 + pad), vec2f(d, d)))
             .with_background(Fill::Solid(b.knob))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(d / 2.)));
+    }
+
+    /// 블록이 시작하는 행의 윗변에 얇은 띠를 그린다.
+    fn paint_block_bands(&self, origin: Vector2F, cw: f32, ch: f32, ctx: &mut PaintContext) {
+        let height = (ch * 0.15).min(3.);
+        for band in &self.block_bands {
+            let rect = RectF::new(
+                origin + vec2f(f32::from(band.x) * cw, f32::from(band.y) * ch),
+                vec2f(f32::from(band.w) * cw, height),
+            );
+            ctx.scene
+                .draw_rect_without_hit_recording(rect)
+                .with_background(Fill::Solid(theme::ACTIVE));
+        }
     }
 
     /// 블록 문자 칸들을 사각형으로. 비율(`BlockFill`)을 칸 크기에 곱할 뿐이다 —
@@ -1207,6 +1237,7 @@ impl Element for SplitterOverlay {
         self.paint_marks(origin, cw, ch, ctx);
         // 고른 블록의 상자(pytmux-18)는 커서 **바로 아래**다 — 커서와 겹치는 칸이
         // 있어도(고른 블록 안에 커서가 있는 흔한 경우) 커서가 이긴다.
+        self.paint_block_bands(origin, cw, ch, ctx);
         self.paint_pick(origin, cw, ch, ctx);
         // 커서는 **맨 위**다 — 경계·바에 가리면 그 칸에 커서가 있는지 알 수 없다.
         self.paint_cursor(origin, cw, ch, ctx);

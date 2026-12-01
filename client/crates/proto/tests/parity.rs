@@ -155,7 +155,7 @@ static COMMANDS: &[Item] = &[
     i("list-keys", Done, "esc ? (도움말 화면)"),
     i("merge-remote-tab", Done, "피커 → h/v 방향 → 대상 패널 못박고 join_pane"),
     i("monitor-activity", Done, "팔레트 · 상태줄에 [활동감시]"),
-    i("monitor-bell", Done, "팔레트 · 상태줄에 [벨감시]"),
+    i("monitor-bell", Done, "팔레트 · 설정 줄(상태줄 표식은 없앴다 — 늘 켜 두는 값 · pytmux-709)"),
     i("mouse-help", Done, "팔레트 → 키 도움말(마우스 절 포함) — 파이썬도 list-keys 의 별칭이다(clientcmd 951)"),
     i("move-tab", Done, "prefix . (자리 입력)"),
     i("move-tab-first", Done, "팔레트"),
@@ -840,7 +840,7 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시
     //   만들 뻔했다.
-    ("scroll_keys", 24, 24),
+    ("scroll_keys", 25, 25),
 ];
 
 #[test]

@@ -554,6 +554,8 @@ pub struct SessionView {
     /// 원격 탭 분리 확인 판을 연 순간의 `(host, 병합 전역 index)`(pytmux-601). 정본은
     /// 판을 열 때 람다가 그 둘을 잡는다 — 판이 떠 있는 동안 상태가 바뀌어도 **물은 탭**을 뗀다.
     remote_detach_target: Option<(String, usize)>,
+    /// 검색 입력을 연 순간 고른 블록의 절대 행(양끝 포함).
+    search_rows: Option<(usize, usize)>,
     /// 상태줄을 마지막으로 다시 그린 시각(`status-interval`).
     last_status: Instant,
     /// 커서 깜빡임을 마지막으로 뒤집은 시각(`cursor-blink-interval`).
@@ -684,6 +686,11 @@ pub struct SessionView {
     /// (목록이 상한에서 잘려 앞이 밀리면 어긋나는데, 그때는 강조가 한 칸 밀릴 뿐
     /// 범위 계산은 그 자리의 블록으로 다시 한다).
     block_pick: Option<(i64, usize)>,
+    block_copy_menu: Option<BlockCopyMenu>,
+    // Shift 로 범위를 늘리기 시작한 블록. 움직이는 끝은 block_pick 에 둔다.
+    block_anchor: Option<usize>,
+    /// 다른 패널의 띠를 누른 뒤 서버가 포커스를 확인할 때까지 들고 있는 선택.
+    pending_block_pick: Option<PendingBlockPick>,
     /// ESC 오토리핏 디바운스(pytmux-610 · 정본 `_ESC_DEBOUNCE`).
     esc_debounce: base::keys::EscDebounce,
     /// `prefix q` 패널 번호를 띄운 때 — 1.5초 뒤 저절로 닫는다(pytmux-610).
@@ -1035,6 +1042,7 @@ impl SessionView {
             tab_drag_over: None,
             drag_chrome_seen: None,
             remote_detach_target: None,
+            search_rows: None,
             last_status: Instant::now(),
             last_blink: Instant::now(),
             blink_on: true,
@@ -1071,6 +1079,9 @@ impl SessionView {
             press: None,
             selection: None,
             block_pick: None,
+            block_copy_menu: None,
+            block_anchor: None,
+            pending_block_pick: None,
             esc_debounce: Default::default(),
             pane_numbers_at: None,
             #[cfg(test)]
@@ -1507,9 +1518,30 @@ impl SessionView {
     }
 
     pub fn handle_key(&mut self, key: Key, mods: Mods) -> bool {
+        let dirty = self.route_key(key, mods);
+        self.discard_stale_block_pick();
+        dirty
+    }
+
+    fn route_key(&mut self, key: Key, mods: Mods) -> bool {
         // 진단(`mouse-debug`): 정본 `_log_key` 처럼 **어떤 가드·모드 분기보다 먼저** 내비게이션
         // 키를 남긴다(pytmux-630) — 휠이 화살표로 새는지 가르는 신호다.
         self.log_key(key, mods);
+        if key == Key::Escape && self.dismiss_block_copy_menu() {
+            return true;
+        }
+        if let Some(menu) = self.block_copy_menu.as_mut() {
+            match (key, mods) {
+                (Key::Enter, Mods::NONE) => {
+                    let row = menu.selected;
+                    return self.choose_block_copy(row);
+                }
+                (Key::Up, Mods::NONE) => menu.selected = menu.selected.saturating_sub(1),
+                (Key::Down, Mods::NONE) => menu.selected = (menu.selected + 1).min(BLOCK_COPY_ITEMS.len() - 1),
+                _ => return false,
+            }
+            return true;
+        }
         // 직전 이벤트가 연 물음의 이력을 지금 채운다(이 키부터 후보가 산다).
         self.refill_prompt_history();
         // ★ 세션 이름 제자리 편집(pytmux-3): 상태줄 `#S` 를 눌러 그 자리가 입력칸이 된
@@ -1857,6 +1889,15 @@ impl SessionView {
                 ScreenKey::Answered(base::Prompt::PluginAsk, answer) => {
                     self.answer_plugin_ask(Some(answer));
                 }
+                ScreenKey::Answered(Prompt::SearchScrollback, answer) => {
+                    let rows = self.search_rows.take();
+                    if let Some(mut command) = Self::answered(Prompt::SearchScrollback, &answer) {
+                        if let Command::Search { range, .. } = &mut command {
+                            *range = rows;
+                        }
+                        self.pending.push(Outgoing::Command(command));
+                    }
+                }
                 ScreenKey::Answered(prompt, answer) => self.apply_answer(prompt, answer),
                 // 트리에서 d/x — 파이썬처럼 **먼저 그 자리로 옮기고** 확인을 세운다
                 // (확인 없는 닫기는 없다 — 탭이면 탭 닫기, 패널이면 패널 닫기).
@@ -1891,6 +1932,11 @@ impl SessionView {
                         self.clear_prompt_then_paste(text);
                     }
                 }
+                // 작성창의 복사·잘라내기 / 붙여넣기(pytmux-711) — 작성창은 그대로 떠 있다.
+                ScreenKey::CopyText(text) => self.copy_text(text),
+                // 붙여넣기는 `paste-clipboard` 와 **같은 길**이다 — 창을 쥔 자리에서 읽고
+                // `handle_paste_as` 가 작성창이 떠 있으면 그 버퍼로 보낸다(선택은 대체된다).
+                ScreenKey::PasteClipboard => self.paste_requested = true,
                 // 설정 화면 — 고른 줄이 토글이면 평소 액션 경로로, 값을 받는 줄이면
                 // 물음을 띄운다. **화면은 그대로 있다**(그게 Applied 다).
                 // 정보 팝업의 `Enter` — 동작 줄이면 돌리고(판 유지), 아니면 닫는다.
@@ -1918,6 +1964,9 @@ impl SessionView {
                             )
                         });
                     self.apply_setting_pick(pick);
+                }
+                ScreenKey::Closed if asking_before == Some(Prompt::SearchScrollback) => {
+                    self.search_rows = None;
                 }
                 // 플러그인이 물은 것을 **취소**했다 — 아무 일도 안 일어나고, 그 스펙은
                 // 들고 있을 이유가 없다(다음에 열 때 낡은 물음이 되살아나면 안 된다).
@@ -2041,8 +2090,18 @@ impl SessionView {
         // 모드 전이는 core 의 상태기계가 끝낸다. 여기서는 결과를 프레임으로 옮기기만 한다.
         // 사용자 바인딩도 그 상태기계가 **정본 차례에** 끼운다(pytmux-607 — `press_routed`).
         // 걸린 명령 줄은 명령 줄 실행기를 지난다(pytmux-572).
-        // 번호로 탭을 고르는 입구인가(pytmux-629) — 해석 **전의** 모드로 잰다(해석이 모드를 푼다).
         let mode_before = self.mode.mode();
+        if mode_before == InputMode::Block && key == Key::Char('/') && mods == Mods::NONE {
+            if let Some((pane, index)) = self.block_pick
+                && let Some(rows) = self.block_selection_rows(pane, index)
+            {
+                self.open_scrollback_search(Some(rows));
+                self.drop_block_pick_unless_selecting();
+                return true;
+            }
+            return false;
+        }
+        // 번호로 탭을 고르는 입구인가(pytmux-629) — 해석 **전의** 모드로 잰다(해석이 모드를 푼다).
         let tab_key = base::keys::number_tab_key(mode_before, key, mods);
         let routed = {
             let (binds, aliases) = (&self.config.binds, &self.config.aliases);
@@ -2090,6 +2149,11 @@ impl SessionView {
         if self.mode.mode() != InputMode::Command {
             self.chrome.reset();
         }
+        if mode_before == InputMode::Block
+            && let Some(what) = base::block::block_selection_key(&outcome, key, mods)
+        {
+            return self.block_key(what);
+        }
         match outcome {
             KeyOutcome::ToPane(bytes) => {
                 self.pending.push(Outgoing::Input(bytes));
@@ -2099,8 +2163,10 @@ impl SessionView {
                 self.scroll(amount);
                 true
             }
-            KeyOutcome::Block(what) => self.block_key(what),
             KeyOutcome::ModeChanged(_) => true,
+            KeyOutcome::Action(Action::SelectBlocks) if mode_before == InputMode::Scroll => {
+                self.enter_block_select(true)
+            }
             KeyOutcome::Action(action) => self.apply_action(action),
             // `prefix F12`(pytmux-606) — 정본과 같은 알림 한 줄. 상태줄 `NEST` 칩은 그리는
             // 자리가 `mode.prefix_on()` 을 읽는다.
@@ -2111,7 +2177,7 @@ impl SessionView {
                 ));
                 true
             }
-            KeyOutcome::Ignored => false,
+            KeyOutcome::Block(_) | KeyOutcome::Ignored => false,
         }
     }
 
@@ -2544,14 +2610,11 @@ impl SessionView {
             // 캔버스 위에서 블록 하나를 고른다(pytmux-18). 들어갈지 말지는 **여기서**
             // 정한다 — core 는 그 패널에 블록이 있는지 모른다(`ModeState::enter_block`).
             Action::SelectBlocks => {
-                self.enter_block_select();
+                self.enter_block_select(false);
                 return true;
             }
             Action::SearchScrollback => {
-                // 어느 입구로 왔든(스크롤 모드 `/`·메뉴) 물음이 닫힌 뒤는 스크롤
-                // 모드다(파이썬 `_prompt_done` 의 `mode = "scroll"` — TUI 와 같다).
-                self.mode.enter_scroll();
-                self.screens.ask(Prompt::SearchScrollback, "");
+                self.open_scrollback_search(None);
                 return true;
             }
             // 전역 검색(pytmux-27). `SearchScrollback` 과 갈리는 자리 — 이건 스크롤
@@ -2646,8 +2709,13 @@ impl SessionView {
             }
             // 지금 탭이 원격이 아니면 **합칠 대상이 없다** — 빈 화면을 띄우는 대신
             // 왜 안 되는지 말한다(파이썬도 안내만 하고 끝낸다).
+            // 인자 없는 `display-popup` 은 **묻지 않고 사용법**을 낸다(pytmux-664 · 정본
+            // `clientcmd.py` 의 `display-popup` 갈래가 그렇다). 종전에는 «비우면 셸» 이라고
+            // 묻고는 빈 대답에 사용법만 냈다 — 물음이 약속한 것이 안 일어났다. 명령은
+            // 팔레트 줄에서 바로 받는다(`:display-popup -w 40 htop` · pytmux-7).
             Action::DisplayPopup => {
-                self.screens.ask(Prompt::DisplayPopup, "");
+                self.state
+                    .note_notice(t("display-popup [-w N] [-h N] <명령> · 닫기는 -C"));
                 return true;
             }
             Action::RunShell => {
@@ -3172,30 +3240,150 @@ impl SessionView {
     /// ⚠ **그 한 줄이 패널마다 달라야 한다**(pytmux-21). Claude 패널의 경계는 OSC 133 이
     /// 아니라 화면 글의 프롬프트 마커에서 나오므로(`promptblocks.py`), 거기서 "셸 통합을
     /// 켜라"고 말하면 **고칠 수 없는 것을 고치라는 안내**가 된다 — 셸 통합을 아무리 깔아도
-    /// Claude 는 OSC 를 안 보낸다. 그 패널에서 비어 있다는 것은 아직 프롬프트를 한 번도
-    /// 안 보냈다는 뜻이고, 그것이 사용자가 할 수 있는 일이다.
+    /// Claude 는 OSC 를 안 보낸다. 스크롤백도 없는 경우에는 transcript 모드를 안내한다.
     ///
     /// # 첫 선택이 왜 마지막 블록인가
     ///
     /// 방금 친 명령의 출력을 집으려는 것이 이 기능의 첫 쓰임이고, 그것이 목록의 끝이다.
     /// 첫 블록에서 시작하면 스크롤백이 긴 패널에서 `↑`을 수십 번 눌러야 한다.
-    fn enter_block_select(&mut self) -> bool {
+    /// 스크롤 모드에서 왔으면 뷰포트 첫 행을 포함한 블록을 고른다.
+    /// 선택하거나 안내를 띄웠으면 다시 그린다.
+    fn enter_block_select(&mut self, from_view_top: bool) -> bool {
         let Some(pane) = self.state.active_pane() else {
             return false;
         };
         let count = self.state.blocks(pane).len();
         if count == 0 {
             let why = if self.state.is_claude_pane(pane) {
-                t("이 패널에는 아직 고를 턴이 없다 — 프롬프트를 한 번 보내면 턴 단위로 골라진다")
+                if self.state.pane_top(pane) == Some(0) && self.state.pane_scroll(pane) == Some(0) {
+                    t("이 Claude 패널에는 스크롤백이 없습니다 — fullscreen(대체 화면)이면 pytmux가 턴을 나눌 수 없으니 Claude의 transcript 모드를 쓰세요")
+                } else {
+                    t("이 패널에는 아직 고를 턴이 없다 — 프롬프트를 한 번 보내면 턴 단위로 골라진다")
+                }
             } else {
                 t("이 패널에는 블록이 없다 — 셸 통합(OSC 133)이 명령 경계를 알려 줘야 생긴다")
             };
             self.note_flash(why.to_owned(), Severity::Warn);
+            return true;
+        }
+        let index = if from_view_top {
+            let Some(top) = self.state.pane_top(pane) else {
+                return false;
+            };
+            let Some(index) = (0..count).rev().find(|&index| {
+                self.block_rows(pane, index)
+                    .is_some_and(|(start, end)| (start..=end).contains(&top))
+            }) else {
+                return false;
+            };
+            index
+        } else {
+            count - 1
+        };
+        self.select_block(pane, index)
+    }
+
+    /// 키와 마우스가 같은 자리에서 블록 고르기 모드에 들어간다.
+    fn select_block(&mut self, pane: i64, index: usize) -> bool {
+        if self.state.active_pane() != Some(pane) || index >= self.state.blocks(pane).len() {
             return false;
         }
+        self.pending_block_pick = None;
         self.mode.enter_block();
-        self.block_pick = Some((pane, count - 1));
+        self.block_pick = Some((pane, index));
+        self.block_anchor = None;
         true
+    }
+
+    /// 비활성 패널은 배치 회신에서 포커스를 확인한 뒤 고른다.
+    fn pick_block_with_mouse(&mut self, pane: i64, index: usize, menu_at: Option<(u16, u16)>) -> bool {
+        self.press = None;
+        self.selection = None;
+        self.span_hover = None;
+        if self.state.active_pane() == Some(pane) {
+            return self.finish_mouse_block_pick(pane, index, menu_at);
+        }
+        self.pending_block_pick = Some(PendingBlockPick {
+            pane,
+            index,
+            mode: self.mode.mode(),
+            blocks: self.state.blocks(pane).to_vec(),
+            menu_at,
+        });
+        self.focus_pane(pane);
+        true
+    }
+
+    fn finish_mouse_block_pick(&mut self, pane: i64, index: usize, menu_at: Option<(u16, u16)>) -> bool {
+        if !self.select_block(pane, index) {
+            return false;
+        }
+        if let Some(at) = menu_at {
+            self.block_copy_menu = Some(BlockCopyMenu {
+                at,
+                pick: (pane, index),
+                start: self.state.blocks(pane)[index].start_row,
+                selected: 0,
+            });
+        }
+        true
+    }
+
+    fn dismiss_block_copy_menu(&mut self) -> bool {
+        let open = self.block_copy_menu.take().is_some();
+        if self.pending_block_pick.as_ref().is_some_and(|pick| pick.menu_at.is_some()) {
+            self.pending_block_pick = None;
+            return true;
+        }
+        open
+    }
+
+    fn choose_block_copy(&mut self, row: usize) -> bool {
+        self.discard_stale_block_pick();
+        let Some((part, _)) = BLOCK_COPY_ITEMS.get(row).copied() else {
+            return false;
+        };
+        let Some(menu) = self.block_copy_menu.take() else {
+            return false;
+        };
+        let (pane, index) = menu.pick;
+        self.copy_selected_block(pane, index, part);
+        true
+    }
+
+    /// 포커스 회신을 기다리는 동안 모드나 대상의 블록 목록이 달라지면 고르지 않는다.
+    fn discard_stale_block_pick(&mut self) {
+        if self.pending_block_pick.as_ref().is_some_and(|pick| {
+            self.mode.mode() != pick.mode
+                || self.screens.top().is_some()
+                || match pick.menu_at {
+                    Some(_) => !self.block_menu_pane_available(pick.pane),
+                    None => self.state.pane_alt(pick.pane) != Some(false),
+                }
+                || self.state.blocks(pick.pane) != pick.blocks.as_slice()
+        }) {
+            self.pending_block_pick = None;
+        }
+        if self.block_copy_menu.as_ref().is_some_and(|menu| {
+            let (pane, index) = menu.pick;
+            self.mode.mode() != InputMode::Block
+                || self.block_pick != Some(menu.pick)
+                || self.state.active_pane() != Some(pane)
+                || !self.block_menu_pane_available(pane)
+                || self.state.blocks(pane).get(index).is_none_or(|block| block.start_row != menu.start)
+        }) {
+            self.block_copy_menu = None;
+        }
+    }
+
+    fn reconcile_block_pick(&mut self, layout_applied: bool) {
+        self.discard_stale_block_pick();
+        // 포커스가 바뀌면 옛 선택을 접기 전에 예약을 꺼낸다. 옛 선택을 접으며 모드도 풀릴 수 있다.
+        let pick = if layout_applied { self.pending_block_pick.take() } else { None };
+        self.drop_block_pick_unless_selecting();
+        if let Some(pick) = pick {
+            self.finish_mouse_block_pick(pick.pane, pick.index, pick.menu_at);
+        }
     }
 
     /// 블록 모드를 벗어났으면 고른 것도 버린다. 모드가 풀리는 **모든 길**이 여기를 지난다.
@@ -3212,6 +3400,7 @@ impl SessionView {
     fn drop_block_pick_unless_selecting(&mut self) {
         if self.mode.mode() != InputMode::Block {
             self.block_pick = None;
+            self.block_anchor = None;
             return;
         }
         let count = self
@@ -3219,46 +3408,50 @@ impl SessionView {
             .map_or(0, |(pane, _)| self.state.blocks(pane).len());
         self.block_pick =
             base::block::fold_block_pick(self.block_pick, self.state.active_pane(), count);
-        if self.block_pick.is_none() {
+        if self.block_pick.is_some() {
+            self.block_anchor = self.block_anchor.map(|anchor| anchor.min(count - 1));
+        } else {
+            self.block_anchor = None;
             self.mode.reset();
         }
     }
 
     /// 블록 모드 안의 키 하나. 반환값은 "다시 그릴 것이 있나".
-    fn block_key(&mut self, what: base::keys::BlockKey) -> bool {
-        use base::keys::BlockKey;
+    fn block_key(&mut self, what: base::block::BlockSelectionKey) -> bool {
+        use base::block::BlockSelectionKey::{Copy, Move};
         let Some((pane, index)) = self.block_pick else {
             return false;
         };
+        let (next, extend) = match what {
+            Move { next, extend } => (next, extend),
+            Copy(part) => return self.copy_selected_block(pane, index, part),
+        };
         let count = self.state.blocks(pane).len();
-        if count == 0 {
-            return false;
-        }
-        // 목록이 상한에서 잘리거나 패널이 바뀌었을 수 있다 — 자리를 **읽을 때마다** 접는다.
-        let index = index.min(count - 1);
-        match what {
-            // 목록은 오래된 것 → 최근 순이고 화면도 그 순서로 아래로 흐른다. 그래서
-            // `↓`(Next)가 곧 **더 최근**이다 — 화면에서 아래로 가는 것과 같은 방향이라야
-            // 손이 안 어긋난다.
-            BlockKey::Next => {
-                if index + 1 >= count {
-                    return false;
-                }
-                self.block_pick = Some((pane, index + 1));
-                true
+        // 목록은 오래된 것부터라 ↓ 는 더 최근 블록으로 간다.
+        let next = if next { (index + 1).min(count - 1) } else { index.saturating_sub(1) };
+        let collapsed = if extend {
+            if next != index {
+                self.block_anchor.get_or_insert(index);
             }
-            BlockKey::Prev => {
-                if index == 0 {
-                    return false;
-                }
-                self.block_pick = Some((pane, index - 1));
-                true
-            }
-            BlockKey::Copy => self.copy_selected_block(),
+            false
+        } else {
+            self.block_anchor.take().is_some_and(|anchor| anchor != index)
+        };
+        if next == index {
+            return collapsed;
         }
+        self.block_pick = Some((pane, next));
+        if let Some(top) = self.state.pane_top(pane)
+            && let Some((_, _, _, height)) = self.state.pane_rect(pane)
+            && let Some((start, _)) = self.block_rows(pane, next)
+            && let Some(delta) = base::block::follow_prompt_delta(top, usize::from(height), start)
+        {
+            self.push_scroll(pane, delta);
+        }
+        true
     }
 
-    /// 고른 블록 전체(명령 + 그 출력)를 복사한다.
+    /// 고른 블록 범위나 한 턴의 일부를 복사한다.
     ///
     /// **드래그 복사와 같은 길**이다 — 같은 `CopyRange` 를 보내고, 회신
     /// (`ServerMessage::Selection`)이 오면 접힘 되돌리기·페이스트 버퍼·클립보드·
@@ -3268,26 +3461,77 @@ impl SessionView {
     /// 열 범위가 `0..w-1` 인 이유: 블록은 **줄 단위**다. 서버의 추출
     /// (`model.Pane.extract_range`)은 첫 줄을 `x0` 부터, 끝 줄을 `x1` 까지 뽑으므로
     /// 줄 전체를 원하면 패널 폭 끝을 준다(넘겨도 서버가 클램프한다).
-    fn copy_selected_block(&mut self) -> bool {
-        let Some((pane, index)) = self.block_pick else {
+    fn copy_selected_block(&mut self, pane: i64, index: usize, part: base::block::BlockCopy) -> bool {
+        use base::block::BlockCopy::{Prompt, Response, Whole};
+        let (first, last) = self.block_selection_indices(index);
+        if first != last && part != Whole {
+            return self.block_copy_notice(t("범위에서는 전체 복사만 됩니다"));
+        }
+        let Some((start, end)) = self.block_selection_rows(pane, index) else {
             return false;
         };
-        let Some((y0, y1)) = self.block_rows(pane, index) else {
-            return false;
+        let (y0, y1) = match part {
+            Whole => (start, end),
+            Prompt | Response => {
+                let body = self.state.blocks(pane)[index]
+                    .turn
+                    .body_row
+                    .filter(|&body| start < body && body <= end);
+                let Some(body) = body else {
+                    return self.block_copy_notice(t("이 블록은 프롬프트와 응답의 경계를 모릅니다"));
+                };
+                if part == Prompt { (start, body - 1) } else { (body, end) }
+            }
         };
         let Some((_, _, w, _)) = self.state.pane_rect(pane) else {
             return false;
         };
-        // 접힘을 되돌릴 기하 — 드래그 복사가 재는 것과 같은 값이다(폭, 첫 열).
-        self.copy_geom = Some((w as usize, 0));
+        self.request_copy_range(
+            pane,
+            proto::Point::new(y0, 0),
+            proto::Point::new(y1, w.saturating_sub(1)),
+        );
+        true
+    }
+
+    fn block_copy_notice(&mut self, text: &str) -> bool {
+        self.state.note_notice(text);
+        self.note_flash(text.to_owned(), Severity::Warn);
+        true
+    }
+
+    fn open_scrollback_search(&mut self, rows: Option<(usize, usize)>) {
+        self.search_rows = rows;
+        // 물음이 닫히면 n/N 으로 이어서 찾을 수 있도록 스크롤 모드에 둔다.
+        self.mode.enter_scroll();
+        self.screens.ask(Prompt::SearchScrollback, "");
+    }
+
+    fn block_selection_indices(&self, index: usize) -> (usize, usize) {
+        let anchor = self.block_anchor.unwrap_or(index);
+        (anchor.min(index), anchor.max(index))
+    }
+
+    fn block_selection_rows(&self, pane: i64, index: usize) -> Option<(usize, usize)> {
+        let (first, last) = self.block_selection_indices(index);
+        let (start, _) = self.block_rows(pane, first)?;
+        let (_, end) = self.block_rows(pane, last)?;
+        Some((start, end))
+    }
+
+    fn request_copy_range(&mut self, pane: i64, a: proto::Point, b: proto::Point) {
+        // 접힘을 되돌릴 때 쓸 기하를 지금 재 둔다 — 회신에는 글자만 온다.
+        self.copy_geom = self
+            .state
+            .pane_rect(pane)
+            .map(|(_, _, w, _)| (usize::from(w), usize::from(a.col)));
         self.pending.push(Outgoing::Command(Command::CopyRange {
             pane,
-            y0,
-            x0: 0,
-            y1,
-            x1: w.saturating_sub(1),
+            y0: a.line,
+            x0: a.col,
+            y1: b.line,
+            x1: b.col,
         }));
-        true
     }
 
     /// 이 패널의 `index` 번째 블록이 차지하는 **절대 행 범위**(양끝 포함).
@@ -3322,7 +3566,7 @@ impl SessionView {
         if self.state.active_pane() != Some(pane) {
             return None;
         }
-        let (y0, y1) = self.block_rows(pane, index)?;
+        let (y0, y1) = self.block_selection_rows(pane, index)?;
         let top = self.state.pane_top(pane)?;
         let (px, py, w, h) = self.state.pane_rect(pane)?;
         let last = top + usize::from(h).saturating_sub(1);
@@ -3349,6 +3593,9 @@ impl SessionView {
     /// **단말 붙여넣기는 모드를 안 건드리고 박스 문자를 안 지운다**(정본 `on_paste` — 「의도적
     /// 표 붙여넣기 보존」 · `client._do_paste_clipboard` 주석). clipboard 입구만 지운다.
     fn handle_paste_as(&mut self, text: &str, entry: PasteEntry) -> bool {
+        if self.block_copy_menu.is_some() {
+            return false;
+        }
         if entry == PasteEntry::Clipboard {
             self.mode.reset();
             self.drop_block_pick_unless_selecting();
@@ -3554,6 +3801,9 @@ impl SessionView {
     /// 흘러가는 것을 본다. 단 **선택을 끌고 있는 동안은 넘기지 않는다** — 그때 휠은
     /// 선택을 늘리려는 동작이다(파이썬 클라·TUI 와 같은 우선순위).
     pub fn handle_wheel(&mut self, up: bool, at: Option<(u16, u16)>) -> bool {
+        if self.block_copy_menu.is_some() {
+            return self.handle_key(if up { Key::Up } else { Key::Down }, Mods::NONE);
+        }
         // 화면(팝업)이 떠 있으면 휠은 **그 목록**을 굴린다(N2) — 키 ↑/↓ 와 같은 길이라
         // 선택 이동·스크롤 규칙이 화면마다 갈리지 않는다.
         if self.screens.top().is_some() {
@@ -3844,7 +4094,7 @@ impl SessionView {
         self.handle_mouse_down_button(at, mods, 1)
     }
 
-    /// 버튼을 아는 누름 — 왼쪽(1) · 가운데(2) · 평소 모드 밖의 오른쪽(3).
+    /// 버튼을 아는 누름 — 왼쪽(1) · 가운데(2) · 오른쪽(3).
     ///
     /// 정본 `on_mouse_down` 은 **한 함수가 버튼을 다 받는다**: 몇 갈래만 왼쪽 전용이고
     /// (플러그인 클릭 = 스티키·고정 프롬프트 바 · 밑줄 · Shift 의 앱 넘김 · 끌기 미결) 나머지
@@ -3868,7 +4118,17 @@ impl SessionView {
         if self.screens.top().is_some() {
             return false;
         }
+        if self.dismiss_block_copy_menu() {
+            return true;
+        }
         let (x, y) = at;
+        if left && mods == MouseMods::default() && let Some((pane, index)) = self.block_band_at(x, y) {
+            return self.pick_block_with_mouse(pane, index, None);
+        }
+        // DIVERGE(block-context-menu): ⓒ OS 창 통합 — 블록 위의 평우클릭으로 복사 메뉴를 연다.
+        if button == 3 && !mods.ctrl && let Some((pane, index)) = self.block_at(x, y) {
+            return self.pick_block_with_mouse(pane, index, Some(at));
+        }
         // ★ `display-popup` 이 떠 있으면 캔버스 마우스는 **팝업 것**이다(pytmux-633 · 정본
         //   `_popup_mouse_down`). 팝업 안 + 평소 모드 + 팝업 앱 추적 → 그 앱에 누름(끌기·뗌은
         //   `mouse_fwd` 길) · 그 밖(밖 · 추적 안 함 · 다른 모드 · Ctrl)은 **삼킨다**. 아래 갈래
@@ -3908,20 +4168,21 @@ impl SessionView {
             self.push_scroll(pane, delta);
             return true;
         }
-        // ★ **고정 프롬프트 바**(pytmux-587) — 누르면 **그 패널**의 프롬프트 이력 판(정본
-        //   `client_click` → `open_prompt_history(pid)`). 바는 앱 글을 덮고 있어, 안 받으면
-        //   누름이 가려진 앱 글자로 간다(정본 머리말과 같은 이유).
+        // ★ **고정 프롬프트 바**(pytmux-587) — 누르면 **그 패널**의 턴 목록 판(pytmux-705 ·
+        //   사용자 결정 Q1 2026-12-01 · 정본 `client_click` → `plugin_open claude-turns`).
+        //   바는 앱 글을 덮고 있어, 안 받으면 누름이 가려진 앱 글자로 간다(정본 머리말과
+        //   같은 이유).
         if left && let Some(pane) = self.pinned_prompt_bar_at(x, y) {
             self.pending.push(Outgoing::Command(Command::PluginOpen {
-                name: "prompt-history".to_owned(),
+                name: "claude-turns".to_owned(),
                 args: vec![format!("pane={pane}")],
             }));
             return true;
         }
-        // DIVERGE(ctrl-click-mac): 맥만 상류가 Ctrl+왼쪽을 우클릭으로 바꿔 준다(아래 마지막 줄).
-        // ★ **Ctrl+클릭은 무동작**이다(pytmux-569 · 정본 `on_mouse_down` 「컨텍스트 메뉴는 순수
-        //   우클릭으로만」). 정본 차례 그대로 — 그보다 앞인 갈래(스티키 바 · 밑줄 · Shift 의 앱
-        //   넘김)만 산다. 맥은 상류가 Ctrl+왼쪽을 우클릭으로 바꿔 주므로 여기 안 온다(OS 관례 ⓒ).
+        // ★ **Ctrl+클릭은 무동작**이다(pytmux-569 · 정본 `on_mouse_down` 「Ctrl+Click 은 무동작」).
+        //   정본 차례 그대로 — 그보다 앞인 갈래(스티키 바 · 밑줄 · Shift 의 앱 넘김)만 산다.
+        //   맥은 상류가 Ctrl+왼쪽을 우클릭(Ctrl 쥔 채)으로 바꿔 주는데, 그것도 버튼 3 + Ctrl 로
+        //   여기 와서 같이 삼켜진다 — 우클릭이 메뉴를 안 여니(pytmux-689) 맥만 갈릴 자리가 없다.
         if mods.ctrl && self.mode.mode() == InputMode::Normal {
             let span_first = left && !shift && self.span_at(x, y).is_some();
             let app_first = shift
@@ -3932,6 +4193,21 @@ impl SessionView {
                 self.press = None;
                 return true;
             }
+        }
+        // ★ **우클릭은 메뉴를 열지 않는다**(pytmux-689 · 사용자 지시 2026-12-01 — 메뉴는 F10 ·
+        //   prefix Enter 로만 연다 · 정본 `on_mouse_down` 의 `button == 3` 갈래). 평소 모드에서
+        //   마우스를 추적하는 앱 위면 그 앱에 넘기고(비활성이면 먼저 포커스 · 끌기·뗌은
+        //   `mouse_fwd` 길), 아니면 **삼킨다** — 포커스도 안 옮긴다. 아래 존·경계·머리줄 갈래는
+        //   버튼을 안 가리므로 우클릭이 거기로 흘러가면 안 된다. 평소 모드 밖은 종전대로
+        //   아래 차례(왼쪽 아닌 버튼의 길)를 탄다.
+        if button == 3 && self.mode.mode() == InputMode::Normal {
+            if let Some(pane) = self.mouse_target(x, y) {
+                self.focus_pane(pane);
+                if self.forward_mouse(x, y, MouseKind::Press, button) {
+                    self.mouse_fwd = Some((pane, button));
+                }
+            }
+            return true;
         }
         // ★ 오버레이가 광고한 자리(달력의 `‹`/`›`)가 먼저다 — 화살표를 그려 놓고
         // 클릭이 안 먹으면 그 화살표가 거짓말이 된다. **뜻은 우리가 모른다**: 서버가
@@ -4078,72 +4354,26 @@ impl SessionView {
         false
     }
 
-    /// 오른쪽 버튼을 눌렀다 — **그 자리의 패널을 대상으로 메뉴를 연다**(§10-21ⓕ3).
+    /// 오른쪽 버튼을 눌렀다 — 블록 위의 평우클릭은 복사 메뉴를 연다(pytmux-695).
     ///
-    /// # 새 화면이 아니라 새 입구다
+    /// F10 · `prefix Enter` 는 세션 메뉴의 입구다(pytmux-689). 블록 밖 우클릭은
+    /// 왼쪽·가운데와 같은 함수([`handle_mouse_down_button`])의 버튼 3 갈래를 탄다:
     ///
-    /// 메뉴는 이미 있다(`prefix Enter` · [`Screen::Menu`]) — 항목표도 core 에 한 벌이다
-    /// (`base::keymap` 의 `MENU_*`). 여기서 하는 일은 **그 판을 여는 두 번째 길**을 내는
-    /// 것뿐이라, 항목이 갈리거나 실행 경로가 둘이 될 자리가 없다.
-    ///
-    /// # 정본이 적어 둔 규칙 둘을 그대로 가져온다
-    ///
-    /// ⑴ **마우스 패스스루 앱 위에서도 우클릭은 pytmux 메뉴가 먼저다**
-    ///    (`clientwidgets.py` — 왼쪽 버튼과 갈리는 자리다. 왼쪽은 앱에게 넘기지만
-    ///    오른쪽은 우리가 먹는다. 안 그러면 마우스를 쓰는 앱 위에서는 메뉴로 가는 길이
-    ///    아예 없다).
-    /// ⑵ **평소 모드에서만** 연다(정본의 `button == 3` 은 평소 모드 가드 안에 있다).
-    ///
-    /// # 늦게 도착한 우클릭
-    ///
-    /// 정본에는 **이미 닫힌 화면에 우클릭이 늦게 닿아 크래시**한 기록이 있다
-    /// (`clientio.py`). 우리 쪽 같은 자리는 "판이 떠 있으면 캔버스 마우스가 죽는다"
-    /// 규칙이 막는다 — 판이 있으면 여기서 곧장 돌아간다.
+    /// - 판이 떠 있으면 캔버스 마우스는 죽는다(N2 — 늦게 도착한 우클릭도 여기서 막힌다).
+    /// - 팝업이 떠 있으면 팝업 관문(pytmux-633): 팝업 안 + 팝업 앱 추적 → 그 앱, 아니면 삼킨다.
+    /// - 평소 모드 + Ctrl → 삼킨다(Ctrl+클릭 무동작 · 맥의 Ctrl+왼쪽=우클릭도 여기로 온다).
+    /// - 평소 모드 → 추적 앱이면 넘기고(비활성이면 먼저 포커스), 아니면 삼킨다.
+    /// - 그 밖의 모드 → 왼쪽 아닌 버튼의 길(존 · 그 패널로 `select_pane_id` · pytmux-632).
     pub fn handle_right_mouse_down(&mut self, at: Option<(u16, u16)>) -> bool {
-        self.handle_right_mouse_down_with(at, self.ctrl_held, cfg!(target_os = "macos"))
+        self.handle_right_mouse_down_with(at, self.ctrl_held)
     }
 
-    /// 수정키를 아는 오른쪽 누름(pytmux-569). **Ctrl 을 쥐었으면 삼킨다**(정본: Ctrl 갈래가
-    /// 우클릭 메뉴보다 앞) — 단 맥은 Ctrl+왼쪽이 곧 우클릭인 OS 관례라(상류가 바꿔 준다)
-    /// 메뉴를 연다(허용 갈림 ⓒ). `mac` 을 인자로 받아 두 OS 의 갈래를 한 상자에서 잰다.
-    pub(crate) fn handle_right_mouse_down_with(&mut self, at: Option<(u16, u16)>, ctrl: bool, mac: bool) -> bool {
-        // `set mouse off` 는 클라가 마우스를 아예 안 보는 것이다(왼쪽과 같은 판정).
-        if !self.config.mouse {
-            return false;
-        }
-        if ctrl && !mac && self.screens.top().is_none() && self.mode.mode() == InputMode::Normal {
-            return true;
-        }
-        // 판이 떠 있으면 캔버스 마우스는 죽는다(N2) — 늦게 도착한 우클릭이 그 판 밑의
-        // 패널을 건드리지 않게 하는 자리이기도 하다.
-        if self.screens.top().is_some() {
-            return false;
-        }
-        // 메뉴는 평소 모드에서만. prefix·스크롤 모드에서 열면 그 모드의 다음 키를 메뉴가 먹는다.
-        // ★ 그 밖의 모드에서는 정본 `on_mouse_down` 의 나머지 차례를 탄다(pytmux-632) — 정본은
-        //   버튼 3 을 평소 모드에서만 가로채므로, 스크롤·esc·prefix 의 우클릭은 왼쪽 아닌 버튼의
-        //   길(존 · 그 패널로 `select_pane_id`)로 간다. 종전 GUI 는 아무것도 안 했다.
-        //   팝업이 떠 있으면 그 함수의 팝업 관문이 삼킨다(pytmux-633).
-        if self.mode.mode() != InputMode::Normal {
-            let Some(at) = at else {
-                return false;
-            };
-            return self.handle_mouse_down_button(at, MouseMods { ctrl, ..MouseMods::default() }, 3);
-        }
-        let Some((x, y)) = at else {
-            return false;   // 캔버스 밖(탭바 등) — 정본도 패널 위에서만 연다
+    /// 수정키를 아는 오른쪽 누름(pytmux-569) — 시험이 Ctrl 을 직접 쥐여 재는 자리.
+    pub(crate) fn handle_right_mouse_down_with(&mut self, at: Option<(u16, u16)>, ctrl: bool) -> bool {
+        let Some(at) = at else {
+            return self.dismiss_block_copy_menu(); // 캔버스 밖(탭바 등)
         };
-        // 대상은 **누른 그 패널**이다(정본 `client.py` 도 그 패널을 강조까지 한다).
-        // 비활성이면 먼저 포커스를 옮긴다 — 메뉴의 항목이 "이 패널"에 걸리므로, 안 옮기면
-        // 오른쪽으로 누른 패널과 메뉴가 조작할 패널이 갈린다.
-        if let Some(pane) = self.state.pane_at(x, y) {
-            self.focus_pane(pane);
-        }
-        // ⚠ 여기서 넘김(`forward_mouse`)을 **안 한다**. 마우스를 쓰는 앱 위에서도 메뉴가
-        //   먼저라는 것이 정본의 규칙이고, 그 규칙이 없으면 그런 앱 위에서는 메뉴로 가는
-        //   길이 아예 없다.
-        self.screens.open(Screen::Menu);
-        true
+        self.handle_mouse_down_button(at, MouseMods { ctrl, ..MouseMods::default() }, 3)
     }
 
     /// 가운데 버튼을 눌렀다(pytmux-569 · 631) — 정본 `on_mouse_down` 의 «왼쪽 말고» 갈래.
@@ -4503,6 +4733,100 @@ impl SessionView {
         self.pending.push(Outgoing::Scroll(Scroll::by(delta).for_pane(Some(pane))));
     }
 
+    /// 블록의 절대 시작 행을 화면으로 옮긴다. 그리기와 클릭이 같은 행을 읽는다.
+    fn block_bands_for<'a>(
+        &'a self,
+        pane: &proto::message::PaneLayout,
+    ) -> impl DoubleEndedIterator<Item = (crate::splitter::BlockBand, usize)> + 'a {
+        let (x, y, pane_width, pane_height) = (pane.x, pane.y, pane.w, pane.h);
+        let visible = self.state.layout().and_then(|layout| {
+            if self.screens.top().is_some()
+                || !matches!(self.mode.mode(), InputMode::Normal | InputMode::Scroll | InputMode::Block)
+                || self.state.pane_alt(pane.id) != Some(false)
+                || self.state.overlay_on_pane(pane.id).is_some()
+            {
+                return None;
+            }
+            let w = pane_width.min(layout.cols.saturating_sub(x));
+            let h = pane_height.min(layout.rows.saturating_sub(y));
+            if w == 0 || h == 0 {
+                return None;
+            }
+            if layout.popup.as_ref().is_some_and(|popup| {
+                popup.w > 0 && popup.h > 0
+                    && x < popup.x.saturating_add(popup.w) && popup.x < x + w
+                    && y < popup.y.saturating_add(popup.h) && popup.y < y + h
+            }) {
+                return None;
+            }
+            let top = self.state.pane_top(pane.id)?;
+            Some((w, h, top, self.sticky_for(pane.id).is_some()))
+        });
+
+        self.state.blocks(pane.id).iter().enumerate().filter_map(move |(index, block)| {
+            let (w, h, top, sticky) = visible?;
+            let row = block.start_row.checked_sub(top)?;
+            if row >= usize::from(h) || (row == 0 && sticky) {
+                return None;
+            }
+            let y = y + row as u16;
+            if self.pinned_prompt_bar_at(x, y).is_some() {
+                return None;
+            }
+            Some((crate::splitter::BlockBand { x, y, w }, index))
+        })
+    }
+
+    fn block_bands(&self) -> Vec<crate::splitter::BlockBand> {
+        let mut bands = Vec::new();
+        for pane in self.state.panes() {
+            // 같은 시작 행이면 목록의 마지막 블록이 그 띠를 갖는다.
+            let rows: std::collections::BTreeMap<_, _> =
+                self.block_bands_for(pane).map(|(band, _)| (band.y, band)).collect();
+            bands.extend(rows.into_values());
+        }
+        bands
+    }
+
+    fn block_band_at(&self, x: u16, y: u16) -> Option<(i64, usize)> {
+        let pane = self.state.panes().iter().find(|pane| {
+            x >= pane.x && x < pane.x.saturating_add(pane.w)
+                && y >= pane.y && y < pane.y.saturating_add(pane.h)
+        })?;
+        self.block_bands_for(pane)
+            .rfind(|(band, _)| band.y == y && x < band.x + band.w)
+            .map(|(_, index)| (pane.id, index))
+    }
+
+    fn block_menu_pane_available(&self, pane: i64) -> bool {
+        self.config.mouse
+            && self.screens.top().is_none()
+            && self.state.popup().is_none()
+            && self.state.pane_alt(pane) != Some(true)
+            && self.state.overlay_on_pane(pane).is_none()
+    }
+
+    /// 우클릭은 시작 띠와 본문을 함께 받는다. 테두리는 패널 내용 폭에서 뺀다.
+    fn block_at(&self, x: u16, y: u16) -> Option<(i64, usize)> {
+        let layout = self.state.layout()?;
+        if x >= layout.cols || y >= layout.rows {
+            return None;
+        }
+        let pane = self.state.pane_at(x, y)?;
+        let (px, py, w, h) = self.state.pane_rect(pane)?;
+        if !self.block_menu_pane_available(pane)
+            || !(px..px.saturating_add(w)).contains(&x)
+            || !(py..py.saturating_add(h)).contains(&y)
+        {
+            return None;
+        }
+        let row = self.state.pane_top(pane)?.saturating_add(usize::from(y - py));
+        let index = (0..self.state.blocks(pane).len()).rfind(|&index| {
+            self.block_rows(pane, index).is_some_and(|(start, end)| (start..=end).contains(&row))
+        })?;
+        Some((pane, index))
+    }
+
     /// 위로 굴린 패널마다 **지금 보는 출력의 프롬프트**를 패널 첫 줄에 띠로(pytmux-520).
     ///
     /// 정본은 같은 규칙으로 셀을 덮어 그린다(`plugins/blocks/clientside.py`). 여기서는
@@ -4679,7 +5003,7 @@ impl SessionView {
 
     /// 버튼 없이 움직였다(N3). 분할 경계 위인지만 본다 — 강조가 바뀔 때만 다시 그린다.
     pub fn handle_mouse_move(&mut self, at: Option<(u16, u16)>) -> bool {
-        let alive = self.config.mouse && self.screens.top().is_none();
+        let alive = self.config.mouse && self.screens.top().is_none() && self.block_copy_menu.is_none();
         let hover = alive
             .then(|| at.and_then(|(x, y)| self.state.divider_at(x, y).map(|d| d.split_id)))
             .flatten();
@@ -4736,7 +5060,7 @@ impl SessionView {
     fn span_at(&self, x: u16, y: u16) -> Option<proto::SpanHit> {
         // 고정 프롬프트 바 밑의 글은 밑줄 후보가 아니다(정본 `client_hit` · pytmux-541 규율 —
         // 밑줄을 그어 놓고 누르면 다른 일이 일어나면 그 밑줄이 거짓말이다).
-        if self.pinned_prompt_bar_at(x, y).is_some() {
+        if self.pinned_prompt_bar_at(x, y).is_some() || self.block_band_at(x, y).is_some() {
             return None;
         }
         let hit = self.state.span_at(x, y)?;
@@ -4749,6 +5073,19 @@ impl SessionView {
     }
 
     /// 놓았다. **여기서 클릭과 드래그가 갈린다.**
+    /// 탭 누름 — 탭 끌기를 시작한다(전환은 뗄 때 · G9w).
+    ///
+    /// pytmux-676: 앞선 스크롤바 끌기의 뗌을 잃었으면(창 밖에서 뗌 · 포커스 상실)
+    /// `sb_drag` 가 남아 **이 탭의 뗌**을 [`Self::handle_mouse_up`] 첫 갈래가 먹는다 —
+    /// 전환이 안 일어난다. 새 누름은 새 제스처다: 묵은 끌기를 버린다.
+    pub(crate) fn begin_tab_press(&mut self, i: usize) {
+        if self.sb_drag.take().is_some() {
+            log::debug!(target: "drop", "tab press dropped a stale scrollbar drag");
+        }
+        self.tab_drag = Some(i);
+        self.tab_drag_over = None;
+    }
+
     pub fn handle_mouse_up(&mut self, at: Option<(u16, u16)>) -> bool {
         self.last_mouse_cell = at;
         // 떼면 자동 스크롤은 **어디서 떼든** 멈춘다(pytmux-579 · 정본 `on_mouse_up` 첫 줄).
@@ -4827,19 +5164,7 @@ impl SessionView {
             && (self.config.mouse_drag_copy.copies() || self.mode.mode() == InputMode::Scroll)
         {
             let (a, b) = selection.ordered();
-            // 접힘을 되돌릴 때 쓸 기하를 지금 재 둔다 — 회신에는 글자만 온다.
-            self.copy_geom = self
-                .state
-                .layout()
-                .and_then(|l| l.panes.iter().find(|p| p.id == selection.pane))
-                .map(|p| (p.w as usize, a.col as usize));
-            self.pending.push(Outgoing::Command(Command::CopyRange {
-                pane: selection.pane,
-                y0: a.line,
-                x0: a.col,
-                y1: b.line,
-                x1: b.col,
-            }));
+            self.request_copy_range(selection.pane, a, b);
             return true;
         }
         // 안 끌었다 = 클릭.
@@ -5299,10 +5624,10 @@ impl SessionView {
         // ★ 여기 있는 이유는 **순서** 때문이다. 크기 보고(`report_size`)보다 뒤라야 서버가
         // 새 크기로 다시 그려 준다 — 앞에 두면 옛 크기의 전체 프레임이 한 번 헛되이 온다.
         // 상태 누적기는 소켓을 모르므로 표식만 세우고, 보내는 것은 뷰의 일이다.
-        if self.state.take_redraw_request() {
-            log::info!("기준 없는 화면 델타 — 다시 그리기를 청한다");
-            self.pending
-                .push(Outgoing::Command(Command::RequestRedraw));
+        // 기준 없는 화면 델타 또는 탭 전환(pytmux-674) — 전환만이면 새 탭만(pytmux-710).
+        if let Some(cmd) = self.state.take_redraw_command() {
+            log::info!("다시 그리기를 청한다: {cmd:?}");
+            self.pending.push(Outgoing::Command(cmd));
         }
         dirty |= self.pump_claude();
         // ★ 정보 팝업의 자리는 **프레임마다** 맞춘다(pytmux-373 ⑶). 키·클릭만으로는
@@ -5455,7 +5780,7 @@ impl SessionView {
                         // 블록 고르기 자리를 **받은 것에 맞춰** 접는다(pytmux-605 · 정본
                         // `handle_message`/`forget_panes` → `_clamp_pick`) — 빈 `blocks` 나
                         // 사라진 패널이면 `[block]` 모드째 나간다.
-                        self.drop_block_pick_unless_selecting();
+                        self.reconcile_block_pick(was_layout && changed);
                         // 패널 앱이 `OSC 52` 로 넣어 달라 한 글을 **여기서** OS 클립보드에
                         // 넣는다(pytmux-420 ①). `apply` 안에서 안 하는 이유는 그쪽이 순수한
                         // 상태 접기라서다 — 시험·재생이 같은 프레임을 여러 번 먹이면 그
@@ -5472,6 +5797,20 @@ impl SessionView {
                             //   쓴다(연타 합치기).
                             if self.config.set_clipboard {
                                 clip = Some(text);
+                            }
+                        }
+                        // 사용자가 판에서 직접 누른 복사(pytmux-706 · 턴 목록 판 c·p·r) —
+                        // 드래그 복사(`Selection`)와 같은 손길이다: 페이스트 버퍼 + 클립보드 +
+                        // «N자 복사됨». ⛔ `set-clipboard` 는 안 본다(사용자 결정 Q2: 그
+                        // 설정은 앱이 몰래 쓰는 것만 막는다). ⛔ 줄 펴기(copy-unwrap)도 안
+                        // 한다 — 세션 기록의 줄바꿈은 앱이 접은 것이 아니라 진짜다.
+                        if let Some(text) = self.state.take_user_clipboard() {
+                            if let Some(cmd) = selection_to_buffer(&text) {
+                                self.pending.push(Outgoing::Command(cmd));
+                                let chars = text.chars().count();
+                                clip = Some(text);
+                                self.note_flash(copy_note(chars, true), Severity::Ok);
+                                dirty = true;
                             }
                         }
                         // ★ 플러그인 표면을 화면 상태에 실어 준다(설계 Tier A · P2).
@@ -5585,6 +5924,7 @@ impl SessionView {
                 },
                 other => dirty |= self.apply_lifecycle(other),
             }
+            self.discard_stale_block_pick();
         }
         // 화면이 멎었을 때 층을 가르는 줄(기본값에서는 안 나온다 — `RUST_LOG=debug`).
         // ⑴서버 메시지가 아예 안 오나 ⑵와서 반영이 안 되나를 이 한 줄이 가른다. 실제로
@@ -5619,7 +5959,9 @@ impl SessionView {
         self.switch_hold = Some((count, since, last));
         if now.duration_since(last) >= SWITCH_QUIET || now.duration_since(since) >= SWITCH_MAX {
             self.switch_hold = None;
-            return self.state.release_hold();
+            let changed = self.state.release_hold();
+            self.reconcile_block_pick(changed);
+            return changed;
         }
         false
     }
@@ -6726,6 +7068,9 @@ impl SessionView {
         use base::screens::PanelEffect;
         if !self.config.mouse {
             return false;
+        }
+        if self.block_copy_menu.is_some() && let base::PanelTarget::Row(row) = target {
+            return self.choose_block_copy(row);
         }
         match self.screens.panel_click(target) {
             PanelEffect::Moved => {}
@@ -9285,6 +9630,7 @@ impl SessionView {
                 //    수 있는 사건이 아니다).
                 //    화면 문구는 이 사유가 아니라 정본과 같은 글이다(`Happening::Ended`).
                 log::error!("서버 연결이 끝났다: {reason}");
+                self.pending_block_pick = None;
             }
             Happening::Notice(text) => {
                 self.state.note_notice(text);
@@ -10593,6 +10939,15 @@ impl SessionView {
         let Some(text) = self.state.notices().nth(row).map(|n| n.text.clone()) else {
             return;
         };
+        self.copy_text(text);
+    }
+
+    /// 글 한 덩이를 «사용자 복사»로 — 서버 버퍼에 먼저, OS 클립보드는 일 스레드로(정본
+    /// `copy_text`). 알림 이력의 `c` 와 작성창의 `Ctrl+C`/`Ctrl+X`(pytmux-711)가 지난다.
+    fn copy_text(&mut self, text: String) {
+        if text.is_empty() {
+            return;
+        }
         #[cfg(test)]
         {
             self.copied_for_test = Some(text.clone());
@@ -10723,6 +11078,59 @@ impl SessionView {
             });
         }
         column
+    }
+
+    /// F10 메뉴와 같은 줄 상자·클릭 표를 눌린 칸 옆에 띄운다.
+    fn render_block_copy_menu(&self, menu: &BlockCopyMenu) -> Box<dyn Element> {
+        let width = self.scaled(172.);
+        let mut column = Flex::column()
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch);
+        for (row, (_, label)) in BLOCK_COPY_ITEMS.iter().enumerate() {
+            let child = self.menu_box(
+                self.text(t(label), 13., palette::FG),
+                row == menu.selected,
+                self.panel_hovered(row),
+            );
+            column = column.with_child(self.clickable_panel(row, base::PanelTarget::Row(row), child));
+        }
+        let panel = Container::new(PanelBox::new(column.finish(), width).finish())
+            .with_uniform_padding(4.)
+            .with_background_color(theme::ELEV)
+            .with_corner_radius(theme::PANEL_RADIUS)
+            .with_border(Border::all(1.).with_border_color(theme::BORDER))
+            .with_drop_shadow(theme::panel_shadow())
+            .finish();
+        let positioned = match (self.cell_px.get(), self.canvas_px.get()) {
+            (Some((cw, ch)), Some(cv)) => {
+                let (x, y) = menu.at;
+                let left = cv.left + f32::from(x) * cw;
+                let row_top = cv.top + f32::from(y) * ch;
+                let max_left = (cv.win_w - width - 10.).max(0.);
+                let height = self.scaled(24.) * BLOCK_COPY_ITEMS.len() as f32 + 10.;
+                let below = row_top + ch;
+                let top = if below + height <= cv.win_h { below } else { row_top - height };
+                Align::new(
+                    Container::new(panel)
+                        .with_padding_left(left.clamp(0., max_left))
+                        .with_padding_top(top.max(0.))
+                        .finish(),
+                )
+                .top_left()
+                .finish()
+            }
+            _ => Align::new(panel).finish(),
+        };
+        // 줄이 왼쪽 누름을 먼저 받는다. 바깥 누름은 뒤의 패널·크롬으로 흘리지 않는다.
+        let dismiss = |evt: &mut warpui::presenter::EventContext<'_>, _: &AppContext, _: Vector2F| {
+            evt.dispatch_typed_action(ViewAction::DismissBlockCopyMenu);
+            DispatchEventResult::StopPropagation
+        };
+        EventHandler::new(positioned)
+            .on_left_mouse_down(dismiss)
+            .on_right_mouse_down(dismiss)
+            .on_middle_mouse_down(dismiss)
+            .finish()
     }
 
     /// 메뉴 토글 다섯의 지금 값 — 서버 status + 활성 탭에서 모은다.
@@ -12610,8 +13018,12 @@ impl SessionView {
                 inside && straight
             })
         };
+        // 팝업 상자 안은 **팝업의 것**이다(pytmux-664) — 그 칸의 글자는 팝업이 그렸으므로
+        // 뒤 패널의 테두리 자리라고 선으로 바꾸면 팝업 위에 분할선이 지나간다.
+        let under_popup = |x: usize, y: usize| popup_covers(Some(layout), x, y);
         chrome
             .into_iter()
+            .filter(|&(x, y)| !under_popup(x, y))
             .filter_map(|(x, y)| {
                 let cell = canvas.cell(x, y)?;
                 let bits = proto::canvas::box_bits(cell.ch)?;
@@ -12998,10 +13410,14 @@ impl SessionView {
             .collect()
     }
 
+    fn hovered_span(&self) -> Option<&proto::SpanHit> {
+        self.span_hover.as_ref().filter(|hit| self.block_band_at(hit.x0, hit.y).is_none())
+    }
+
     /// 마우스가 올라온 범위의 밑줄(§10-21ⓥ2·ⓧ2). 없으면 빈 목록이다.
     fn span_marks(&self) -> Vec<crate::splitter::SpanMark> {
-        self.span_hover
-            .iter()
+        self.hovered_span()
+            .into_iter()
             .map(|hit| crate::splitter::SpanMark { y: hit.y, x0: hit.x0, x1: hit.x1 })
             .collect()
     }
@@ -13814,12 +14230,18 @@ impl View for SessionView {
                         // 테두리가 주인인 이음새 칸은 바가 건드리지 않는다(§10-21ⓟ).
                         // `frame` 이 이미 "선으로 그릴 칸"이라 그 교집합이 곧 이음새다 —
                         // 판정이 한 곳이라 둘이 갈릴 수 없다.
+                        // 팝업이 덮은 칸도 건드리지 않는다(pytmux-664) — 팝업은 맨 위 층이다.
                         skip: frame
                             .iter()
                             .copied()
                             .filter(|(fx, fy)| {
                                 *fx >= d.x && *fx < d.x + d.w && *fy >= d.y && *fy < d.y + d.h
                             })
+                            .chain((d.y..d.y + d.h).flat_map(|py| {
+                                (d.x..d.x + d.w).map(move |px| (px, py))
+                            }).filter(|&(px, py)| {
+                                popup_covers(self.state.layout(), px as usize, py as usize)
+                            }))
                             .collect(),
                     })
                     .collect();
@@ -13847,6 +14269,7 @@ impl View for SessionView {
                         .with_clocks(self.clock_faces())
                         .with_numbers(self.pane_number_badges())
                         .with_matte(self.letterbox(&canvas))
+                        .with_block_bands(self.block_bands())
                         .finish(),
                     )
                     .finish(),
@@ -13950,6 +14373,16 @@ impl View for SessionView {
             body = body.with_child(self.render_screen_panel(screen));
         }
         let body = body.finish();
+        let block_copy_menu_open = self.block_copy_menu.is_some();
+        let body = if let Some(menu) = &self.block_copy_menu {
+            Stack::new()
+                .with_event_dispatch_mode(warpui::elements::EventDispatchMode::Waterfall)
+                .with_child(body)
+                .with_child(self.render_block_copy_menu(menu))
+                .finish()
+        } else {
+            body
+        };
 
         // N3: 경계 hover·커서 — 이벤트 콜백은 뷰를 못 만지므로 이 프레임의 사실
         // (경계 사각형·마우스 생사)을 값으로 들고 간다. 프레임이 바뀌면 클로저도
@@ -13960,12 +14393,12 @@ impl View for SessionView {
             .iter()
             .map(|d| (d.orient == "lr", d.x, d.y, d.w, d.h))
             .collect();
-        let canvas_mouse_alive = self.config.mouse && self.screens.top().is_none();
+        let canvas_mouse_alive = self.config.mouse && self.screens.top().is_none() && !block_copy_menu_open;
         // 머리줄(= 타이틀바)의 아래 경계. 창에게 말해 둔 값과 **같은 함수**에서 나온다 —
         // 두 자리에서 각자 계산하면 배율을 바꿀 때 한쪽만 따라간다.
         let band = titlebar::band_height(self.config.font_scale);
         // 커서 모양은 이벤트 안에서 세워야 해서 값 하나로 실어 보낸다(위 `None if`).
-        let span_hovered = self.span_hover.is_some();
+        let span_hovered = self.hovered_span().is_some();
 
         // 키·휠은 여기서 받는다. **모든 키**를 받아야 하므로 바인딩 표로 걸지 않는다 —
         // 그 집합은 열거할 수 없다(`a` 가 표에 없다고 패널에 안 가면 타이핑이 안 된다).
@@ -13973,9 +14406,14 @@ impl View for SessionView {
         // 같은 이유이고, 바인딩을 이 뷰에 걸지 않는 덕에 **같은 키가 두 번 처리되는**
         // 일도 구조적으로 없다.
         EventHandler::new(body)
-            .on_keydown_with_chars(|evt, _app, keystroke, chars| {
-                // 갈래 판정은 순수 함수 한 곳이다(`keydown_action`) — 이 닫힘은 배관뿐이다.
-                if let Some(action) = Self::keydown_action(keystroke, chars) {
+            .on_keydown_with_chars(move |evt, _app, keystroke, chars| {
+                // 메뉴가 떠 있으면 창 단축키보다 메뉴 키가 먼저다.
+                let action = if block_copy_menu_open {
+                    Self::key_from_keystroke(keystroke).map(|(key, mods)| ViewAction::RawKey(key, mods))
+                } else {
+                    Self::keydown_action(keystroke, chars)
+                };
+                if let Some(action) = action {
                     evt.dispatch_typed_action(action);
                 }
                 DispatchEventResult::StopPropagation
@@ -14033,7 +14471,11 @@ impl View for SessionView {
                 if let Some(at) = Self::cell_from_event(evt, position) {
                     evt.dispatch_typed_action(ViewAction::MouseDown(
                         at,
-                        MouseMods { shift: mods.shift, ctrl: mods.ctrl, alt: mods.alt },
+                        MouseMods {
+                            shift: mods.shift,
+                            ctrl: mods.ctrl,
+                            alt: mods.alt || mods.cmd || mods.func,
+                        },
                     ));
                     return DispatchEventResult::StopPropagation;
                 }
@@ -14058,15 +14500,15 @@ impl View for SessionView {
             // 놓는 순간이 그 좌표 밖에서 온다.
             // ★ 오른쪽 버튼(§10-21ⓕ3) — 종전에는 왼쪽만 보고 있었다. 상류가 주는
             //   이벤트인데 이 크레이트가 안 받던 것이라, ⓘ3(전체 화면)·ⓕ2(수정키 뗌)와
-            //   같은 모양의 미배선이다.
+            //   같은 모양의 미배선이다. 블록 메뉴 판정은 버튼 3 누름 갈래에서 한다.
             .on_right_mouse_down(|evt, _app, position| {
                 let at = Self::cell_from_event(evt, position);
                 evt.dispatch_typed_action(ViewAction::RightMouseDown(at));
                 DispatchEventResult::StopPropagation
             })
-            // ★ 오른쪽 뗌·끌기(pytmux-631 · PROVENANCE §1) — 평소 모드 밖의 오른쪽 누름이 잡은 것
-            //   (경계 리사이즈)을 왼쪽과 **같은 액션**으로 이어 받는다. 평소 모드의 우클릭은 누름에서
-            //   메뉴가 떠 판이 캔버스 마우스를 막으므로 이 둘은 거기서 아무 일도 안 한다.
+            // ★ 오른쪽 뗌·끌기(pytmux-631 · PROVENANCE §1) — 오른쪽 누름이 잡은 것(평소 모드 밖의
+            //   경계 리사이즈 · 평소 모드의 앱 넘김 `mouse_fwd`)을 왼쪽과 **같은 액션**으로 이어
+            //   받는다. 평소 모드에서 삼킨 우클릭(pytmux-689)은 잡은 것이 없어 아무 일도 안 한다.
             .on_right_mouse_dragged(|evt, _app, position, _mods| {
                 let at = Self::cell_from_event(evt, position);
                 evt.dispatch_typed_action(ViewAction::MouseDrag(at, Self::signed_cell_from_event(evt, position)));
@@ -14161,6 +14603,27 @@ impl View for SessionView {
     }
 }
 
+const BLOCK_COPY_ITEMS: [(base::block::BlockCopy, &str); 3] = [
+    (base::block::BlockCopy::Prompt, "프롬프트 복사"),
+    (base::block::BlockCopy::Response, "응답 복사"),
+    (base::block::BlockCopy::Whole, "블록 전체 복사"),
+];
+
+struct BlockCopyMenu {
+    at: (u16, u16),
+    pick: (i64, usize),
+    start: usize,
+    selected: usize,
+}
+
+struct PendingBlockPick {
+    pane: i64,
+    index: usize,
+    mode: InputMode,
+    blocks: Vec<proto::blocks::Block>,
+    menu_at: Option<(u16, u16)>,
+}
+
 /// 왼쪽 누름의 수정키(pytmux-569). 상류 `ModifiersState` 에서 필요한 것만.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct MouseMods {
@@ -14234,11 +14697,10 @@ pub enum ViewAction {
     /// Shift 를 여기서 싣는 이유: 넘김 판정은 **누름 시점의** 수정키로 정해진다. 뗌에서
     /// 다시 보면 그 사이에 Shift 를 놓은 사람의 드래그가 중간에 성격을 바꾼다.
     MouseDown((u16, u16), MouseMods),
-    /// 오른쪽 버튼을 눌렀다 — 그 자리의 패널을 대상으로 **메뉴를 연다**(§10-21ⓕ3).
-    ///
-    /// 캔버스 밖(탭바 등)이면 `None` 이다. 그때는 아무 일도 안 한다 — 정본도 패널 위에서만
-    /// 연다(`clientwidgets` 의 `button == 3` 은 패널 위젯의 것이다).
+    /// 오른쪽 버튼을 눌렀다. 캔버스 밖(탭바 등)이면 좌표가 없다.
     RightMouseDown(Option<(u16, u16)>),
+    /// 블록 복사 메뉴 바깥을 눌렀다.
+    DismissBlockCopyMenu,
     /// 누른 채 옮겼다.
     MouseDrag(Option<(u16, u16)>, Option<(i32, i32)>),
     /// 놓았다.
@@ -14324,6 +14786,7 @@ impl TypedActionView for SessionView {
             ViewAction::MouseDown(at, mods) => self.handle_mouse_down_with(*at, *mods),
             ViewAction::MiddleMouseDown(at, mods) => self.handle_middle_mouse_down(*at, *mods),
             ViewAction::RightMouseDown(at) => self.handle_right_mouse_down(*at),
+            ViewAction::DismissBlockCopyMenu => self.dismiss_block_copy_menu(),
             ViewAction::MouseDrag(at, signed) => {
                 self.pointer_signed = *signed;
                 self.handle_mouse_drag(*at)
@@ -14333,8 +14796,7 @@ impl TypedActionView for SessionView {
                 self.handle_mouse_up(*at)
             }
             ViewAction::TabPress(i) => {
-                self.tab_drag = Some(*i);
-                self.tab_drag_over = None;
+                self.begin_tab_press(*i);
                 false
             }
             ViewAction::Paste(text) => self.handle_paste(text),
@@ -14355,6 +14817,7 @@ impl TypedActionView for SessionView {
                 }
             }
         };
+        self.discard_stale_block_pick();
         if dirty {
             ctx.notify();
         }
@@ -14410,7 +14873,8 @@ impl TypedActionView for SessionView {
             //
             // 상류를 고치는 것이 옳은 자리이지만 그건 별개 조사다(PROVENANCE §1 —
             // 시그니처를 바꾸지 않는다). 그때까지 이 줄이 계약을 지킨다.
-            std::process::exit(0);
+            // 끝내는 자리 한 곳(`quit_now`)을 지나야 창 자리도 적힌다(pytmux-690).
+            crate::quit_now();
         }
     }
 }
@@ -14507,6 +14971,18 @@ impl Element for CellBox {
     ) -> bool {
         self.child.dispatch_event(event, ctx, app)
     }
+}
+
+/// 이 칸이 떠 있는 팝업 상자(테두리 포함) 안인가(pytmux-664).
+///
+/// 팝업은 **맨 위 층**이다(정본 `clientio._composite` ⑤). 캔버스 글자는 이미 팝업이 덮어
+/// 그리지만, 테두리·분할선은 오버레이가 캔버스 **위에** 얹는 실제 선이라 이 판정으로 따로
+/// 빼야 팝업 위로 안 지나간다.
+fn popup_covers(layout: Option<&proto::message::Layout>, x: usize, y: usize) -> bool {
+    layout.and_then(|l| l.popup.as_ref()).is_some_and(|p| {
+        let (px, py, pw, ph) = (p.x as usize, p.y as usize, p.w as usize, p.h as usize);
+        x >= px && x < px + pw && y >= py && y < py + ph
+    })
 }
 
 /// 판의 **가로 크기를 못박는** 상자 — 안이 무엇을 그리든 이 상자의 폭은 준 값이다.

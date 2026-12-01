@@ -897,6 +897,8 @@ class _InputMixin:
             # (emacs 모드의 ctrl+p/n 과 겹치지 않는 별개 키).
             self.send_cmd("jump_prompt",
                           direction="up" if k == "ctrl+up" else "down")
+        elif k == "b":
+            self.plugins.client_mode_key(self, events.Key(k, ch))
         elif k == "up" or (vi and k == "k") or (emacs and k == "ctrl+p"):
             self.send_scroll(aid, delta=1)
         elif k == "down" or (vi and k == "j") or (emacs and k == "ctrl+n"):

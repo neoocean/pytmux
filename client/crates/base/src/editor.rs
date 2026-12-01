@@ -44,6 +44,12 @@ pub enum EditorKey {
     Cancel,
     /// 명령 팔레트를 **이 화면 위에** 띄운다(`Esc` `:`).
     OpenPalette,
+    /// 이 글을 클립보드에 넣는다(`Ctrl+C`·`Ctrl+Insert` 복사 · `Ctrl+X`·`Shift+Delete`
+    /// 잘라내기 — 잘라낸 글은 버퍼에서 **이미 빠졌다**). 클립보드는 뷰가 쥔다(pytmux-711).
+    Copy(String),
+    /// OS 클립보드를 커서 자리에 붙여넣어 달라(`Ctrl+V`·`Shift+Insert`). 읽는 것은 뷰다 —
+    /// 읽은 글은 [`Editor::insert_str`] 로 돌아온다(선택이 있으면 그것을 대체한다).
+    Paste,
 }
 
 /// 작성창의 버퍼·커서·선택.
@@ -174,6 +180,32 @@ impl Editor {
             self.select_all();
             return EditorKey::Consumed;
         }
+        // ── 클립보드 (pytmux-711 · 정본 Textual `TextArea` 의 `ctrl+c`/`ctrl+x`/`ctrl+v`) ──
+        //
+        // 종전에는 이 셋이 아래 「Ctrl 조합은 삼킨다」에 걸려 **아무 일도 안 했다**.
+        // `Ctrl+Insert`·`Shift+Delete`·`Shift+Insert` 는 같은 일의 Windows 관례 이름이다.
+        // 복사: 선택이 없으면 아무것도 안 한다(정본 `action_copy` 는 `SkipAction`).
+        if (key == Key::Char('c') && mods == Mods::CTRL) || (key == Key::Insert && mods == Mods::CTRL)
+        {
+            return match self.selected_text() {
+                Some(text) => EditorKey::Copy(text),
+                None => EditorKey::Consumed,
+            };
+        }
+        // 잘라내기: 선택이 없으면 **커서 줄**을 통째로(정본 `action_cut` 의 `_delete_cursor_line`).
+        if (key == Key::Char('x') && mods == Mods::CTRL) || key == Key::ShiftDelete {
+            let text = match self.selected_text() {
+                Some(text) => {
+                    self.delete_selection();
+                    text
+                }
+                None => self.cut_cursor_line(),
+            };
+            return EditorKey::Copy(text);
+        }
+        if (key == Key::Char('v') && mods == Mods::CTRL) || key == Key::ShiftInsert {
+            return EditorKey::Paste;
+        }
         if mods == Mods::CTRL && matches!(key, Key::Home) {
             self.anchor = None;
             self.row = 0;
@@ -263,6 +295,41 @@ fn motion(key: Key) -> Option<(Motion, bool)> {
 impl Editor {
     fn line_len(&self, row: usize) -> usize {
         self.lines.get(row).map_or(0, |l| l.len())
+    }
+
+    /// 고른 글(줄 사이 `\n`). 선택이 없으면 `None`.
+    pub fn selected_text(&self) -> Option<String> {
+        let ((r0, c0), (r1, c1)) = self.selection()?;
+        let mut out = String::new();
+        for row in r0..=r1 {
+            let line = &self.lines[row];
+            let from = if row == r0 { c0.min(line.len()) } else { 0 };
+            let to = if row == r1 { c1.min(line.len()) } else { line.len() };
+            out.extend(&line[from..to.max(from)]);
+            if row < r1 {
+                out.push('\n');
+            }
+        }
+        Some(out)
+    }
+
+    /// 커서 줄을 통째로 잘라 낸다 — 잘라 낸 글(마지막 줄이 아니면 끝에 `\n`)을 돌려준다.
+    /// 줄이 하나뿐이면 그 줄을 비운다(버퍼에는 늘 한 줄 이상 있다).
+    fn cut_cursor_line(&mut self) -> String {
+        self.anchor = None;
+        if self.lines.is_empty() {
+            return String::new();
+        }
+        let row = self.row.min(self.lines.len() - 1);
+        if self.lines.len() == 1 {
+            let text: String = self.lines[0].drain(..).collect();
+            self.col = 0;
+            return text;
+        }
+        let line: String = self.lines.remove(row).into_iter().collect();
+        self.row = row.min(self.lines.len() - 1);
+        self.col = self.col.min(self.line_len(self.row));
+        format!("{line}\n")
     }
 
     fn select_all(&mut self) {

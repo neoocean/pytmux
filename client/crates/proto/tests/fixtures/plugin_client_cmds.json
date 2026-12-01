@@ -37,6 +37,7 @@
     "prompt-history-lines",
     "select-blocks",
     "summary",
+    "turns",
     "usage-panel",
     "usage-view"
   ],
@@ -56,6 +57,7 @@
     "p4changes",
     "prompt-clear-queue",
     "prompt-history",
+    "turns",
     "usage-panel"
   ],
   "server_runnable": [

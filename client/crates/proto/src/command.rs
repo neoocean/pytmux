@@ -130,6 +130,10 @@ pub enum Command {
     /// 바탕이 없으면 바뀐 행을 얹을 데가 없어 그 패널이 빈 채로 굳는다. 원격 탭이면
     /// 서버가 상류로 릴레이해 그쪽 full 을 끌어온다(파이썬 클라와 같은 처방).
     RequestRedraw,
+    /// 탭 전환이 저절로 청하는 다시 그리기(pytmux-710) — 같은 `request_redraw` 에
+    /// `scope: "window"` 를 실어 서버가 **새 탭의 패널만** 흔든다. 전 탭을 흔들면 안 보이는
+    /// 탭의 앱까지 다시 그려 그 출력이 전환 화면의 정착을 늦춘다.
+    RequestRedrawWindow,
     // ── 패리티 G1b: 서버에 이미 있던 조작들 ─────────────────────────────────
     /// 활성 패널을 창 전체로 키웠다 줄인다.
     Zoom,
@@ -385,7 +389,7 @@ pub enum Command {
     /// 스크롤백 검색(`search`). 검색은 **서버가 한다** — 스크롤백은 서버에 있고
     /// (`jump_prompt` 와 같은 이유), 서버가 맞은 줄로 스크롤을 옮겨 새 프레임을
     /// 민다. `query` 가 없으면 지난 검색어의 반복이다(파이썬 `n`/`N`).
-    Search { query: Option<String>, down: bool },
+    Search { query: Option<String>, down: bool, range: Option<(usize, usize)> },
     /// 전역 검색(`search_all` · esc `f`·메뉴 — pytmux-27). 열려 있는 **모든** 로컬
     /// 탭·패널(+원격 중계)의 스크롤백을 훑는다 — `Search` 는 활성 패널 하나 안에서
     /// 다음 히트로 넘어가는 것뿐이라 다른 명령이다. 회신은 `search_results`
@@ -497,7 +501,7 @@ impl Command {
             Command::Paste { .. } | Command::PasteToPane { .. } => "paste",
             Command::CopyRange { .. } => "copy_range",
             Command::SetBuffer { .. } => "set_buffer",
-            Command::RequestRedraw => "request_redraw",
+            Command::RequestRedraw | Command::RequestRedrawWindow => "request_redraw",
             Command::Zoom => "zoom",
             Command::CyclePane => "cycle_pane",
             Command::LastPane => "last_pane",
@@ -613,6 +617,7 @@ impl Command {
             } => json!({ "pane": pane, "y0": y0, "x0": x0, "y1": y1, "x1": x1 }),
             Command::SetBuffer { text } => json!({ "text": text }),
             Command::RequestRedraw => json!({}),
+            Command::RequestRedrawWindow => json!({ "scope": "window" }),
             Command::Zoom
             | Command::CyclePane
             | Command::LastPane
@@ -687,13 +692,18 @@ impl Command {
             // 인자를 안 싣는 것이 곧 토글이다(서버가 지금 값을 갖고 있다).
             Command::SetPromptClear => json!({}),
             Command::SetCapture => json!({}),
-            Command::Search { query, down } => {
+            Command::Search { query, down, range } => {
                 let direction = if *down { "down" } else { "up" };
-                match query {
-                    // 값 없는 반복(`n`/`N`) — 파이썬도 direction 만 싣는다.
-                    None => json!({ "direction": direction }),
-                    Some(q) => json!({ "query": q, "direction": direction }),
+                let mut args = json!({ "direction": direction });
+                // 값 없는 반복(`n`/`N`) — 파이썬도 direction 만 싣는다.
+                if let Some(q) = query {
+                    args["query"] = json!(q);
                 }
+                if let Some((y0, y1)) = range {
+                    args["y0"] = json!(y0);
+                    args["y1"] = json!(y1);
+                }
+                args
             }
             Command::SearchAll { query } => json!({ "query": query }),
             // `wid` 는 **있을 때만** 싣는다(`SelectWindow` 와 같은 규칙 — 구서버 호환).
@@ -837,6 +847,7 @@ impl Command {
                 text: "x".into(),
             },
             Command::RequestRedraw,
+            Command::RequestRedrawWindow,
             Command::Zoom,
             Command::CyclePane,
             Command::LastPane,
@@ -896,7 +907,7 @@ impl Command {
             Command::SetPaneTitle { title: "build".into() },
             Command::JumpPrompt { direction: "up" },
             Command::SetPromptClear,
-            Command::Search { query: None, down: false },
+            Command::Search { query: None, down: false, range: None },
             Command::SetCapture,
             Command::SearchAll { query: "에러".into() },
             Command::SearchGoto {
@@ -1303,11 +1314,19 @@ mod tests {
         // ★ G9t — 서버 `_cmd_search` 는 query(새 검색)와 direction 을 읽는다.
         //   반복(`n`/`N`)은 **query 칸 자체가 없어야** 한다 — null 을 실으면
         //   `if query:` 는 통과하지만 모양이 파이썬 클라와 달라진다.
-        let fresh = Command::Search { query: Some("에러".into()), down: false }.to_frame();
+        let fresh = Command::Search { query: Some("에러".into()), down: false, range: None }.to_frame();
         assert_eq!(fresh["action"], "search");
         assert_eq!(fresh["query"], "에러");
         assert_eq!(fresh["direction"], "up");
-        let repeat = Command::Search { query: None, down: true }.to_frame();
+        assert!(fresh.get("y0").is_none() && fresh.get("y1").is_none());
+        let scoped = Command::Search {
+            query: Some("에러".into()),
+            down: false,
+            range: Some((8, 12)),
+        }.to_frame();
+        assert_eq!(scoped["y0"], 8);
+        assert_eq!(scoped["y1"], 12);
+        let repeat = Command::Search { query: None, down: true, range: None }.to_frame();
         assert_eq!(repeat["direction"], "down");
         assert!(repeat.get("query").is_none(), "반복에 query 칸이 실렸다: {repeat}");
     }
@@ -1411,11 +1430,12 @@ mod tests {
             Command::CycleWindowSize => 78,
             Command::JoinPreviousTab { .. } => 79,
             Command::PasteToPane { .. } => 80,
+            Command::RequestRedrawWindow => 81,
         }
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 81;
+    const VARIANT_COUNT: usize = 82;
 
     #[test]
     fn all_covers_every_variant() {
@@ -2035,7 +2055,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         }),
         Action::TogglePromptClear => Some(Command::SetPromptClear),
         // 반복은 곧장 명령이다 — 검색어는 서버가 기억한다(`Pane.search_query`).
-        Action::SearchAgain { down } => Some(Command::Search { query: None, down }),
+        Action::SearchAgain { down } => Some(Command::Search { query: None, down, range: None }),
         // 물음을 여는 쪽 — 대답이 명령이 된다(`apply_answer`). 여기서 낼 것이 없다.
         Action::SearchScrollback => None,
         // 이 액션도 화면(물음)을 여는 것이라 명령이 아니다 — `SearchAll` 명령은

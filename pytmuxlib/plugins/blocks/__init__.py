@@ -106,9 +106,10 @@ def clear_blocks_dirty(pane):
 
 #: 팔레트에 뜨는 이름. 네이티브 클라의 같은 줄(`base::PALETTE` 의 `select-blocks`)과
 #: **같은 이름·같은 분류**라야 한다 — 갈림 대장이 그 자리를 실제로 찾아본다.
+_SELECT_BLOCKS_HELP = ("블록 고르기(↑↓ 이동 · Shift+↑↓ 범위 · y/Ctrl+C 전체 복사 · "
+                       "p 프롬프트 복사 · r 응답 복사)")
 COMMANDS = [
-    ("select-blocks", "블록(명령 + 그 출력) 하나를 골라 복사(↑↓ 이동 · Ctrl+C 복사)",
-     "복사/버퍼"),
+    ("select-blocks", _SELECT_BLOCKS_HELP, "복사/버퍼"),
     # 네이티브 클라의 `summary`(`base::PALETTE` · 분류 `설정/기타`)와 같은 이름·같은
     # 분류다(pytmux-538 · 449 ⑴ 의 «판은 뒤 CL»). 저쪽은 블록에 Claude 항목(Tier D
     # 트랜스크립트)을 더해 보이는데 그 항목은 정본에 짝이 없어 **블록 목록만** 낸다.
@@ -168,13 +169,17 @@ class _BlocksPlugin:
         from .clientside import client_mode_key
         return client_mode_key(app, event)
 
-    def client_render(self, app, cells, W, H):
+    def client_render_after(self, app, cells, W, H):
         from .clientside import client_render
         client_render(app, cells, W, H)
 
     def client_click(self, app, x, y, button):
         from .clientside import client_click
         return client_click(app, x, y, button)
+
+    def client_band_click(self, app, x, y, button):
+        from .clientside import client_band_click
+        return client_band_click(app, x, y, button)
 
     def client_hit(self, app, x, y):
         from .clientside import client_hit

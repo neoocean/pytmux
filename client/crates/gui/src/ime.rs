@@ -32,15 +32,13 @@
 /// 지금 한글 조합 모드인가. 못 알아내면 `None`(배지를 안 그린다).
 #[cfg(target_os = "windows")]
 pub fn hangul_mode() -> Option<bool> {
-    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::Ime::{
+        ImmGetContext, ImmGetConversionStatus, ImmReleaseContext, IME_CMODE_NATIVE,
+        IME_CONVERSION_MODE,
     };
-
-    const WM_IME_CONTROL: u32 = 0x0283;
-    const IMC_GETCONVERSIONMODE: usize = 0x0001;
-    const IME_CMODE_NATIVE: usize = 0x0001;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
     // 전경 창을 쓰는 이유: 입력기 상태는 **지금 키를 받는 창**의 것이다. 우리 창이
     // 앞에 없으면 그 값은 우리 것이 아니므로 배지를 안 그린다(아래 `is_ours`).
@@ -52,32 +50,24 @@ pub fn hangul_mode() -> Option<bool> {
     //   그래서 우리 창이 뒤에 있으면 배지가 **남의 전경 앱**의 한/영을 보였고, 그 앱이
     //   UIPI 로 질의를 거부하면(ACCESS_DENIED) 사라졌다 — 어느 쪽도 우리 창의 상태가 아니다.
     let mut owner = 0u32;
-    unsafe { GetWindowThreadProcessId(fg, Some(&mut owner)) };
-    if !is_ours(owner, std::process::id()) {
+    let thread = unsafe { GetWindowThreadProcessId(fg, Some(&mut owner)) };
+    if !is_ours(owner, std::process::id()) || thread != unsafe { GetCurrentThreadId() } {
         return None;
     }
-    let ime = unsafe { ImmGetDefaultIMEWnd(fg) };
-    if ime == HWND::default() {
+
+    // ★ 같은 큐의 `SendMessageTimeoutW` 는 창 프로시저를 직접 불러 타임아웃이 안 먹는다.
+    //   그래서 호출 스레드의 전경 창에서 IMM 컨텍스트로 변환 모드를 읽는다(pytmux-665).
+    let ctx = unsafe { ImmGetContext(fg) };
+    if ctx.0.is_null() {
         return None;
     }
-    let mut out = 0usize;
-    // ★ **타임아웃 있는** 메시지다. 그냥 `SendMessage` 면 입력기 창이 멎었을 때 우리
-    //   렌더 스레드가 같이 멎는다 — 배지 하나 때문에 화면 전체가 얼면 안 된다.
+    let mut mode = IME_CONVERSION_MODE::default();
     let ok = unsafe {
-        SendMessageTimeoutW(
-            ime,
-            WM_IME_CONTROL,
-            WPARAM(IMC_GETCONVERSIONMODE),
-            LPARAM(0),
-            SMTO_ABORTIFHUNG,
-            50,
-            Some(&mut out as *mut usize as *mut _),
-        )
+        let ok = ImmGetConversionStatus(ctx, Some(&mut mode), None);
+        let _ = ImmReleaseContext(fg, ctx);
+        ok
     };
-    if ok.0 == 0 {
-        return None;
-    }
-    Some(out & IME_CMODE_NATIVE != 0)
+    ok.as_bool().then_some(mode.contains(IME_CMODE_NATIVE))
 }
 
 /// 전경 창의 소유 프로세스가 우리인가 — 아니면 그 입력기 상태는 우리 것이 아니다.

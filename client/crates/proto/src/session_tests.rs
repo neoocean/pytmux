@@ -118,6 +118,42 @@ fn three_row_screen(pane: i64) -> ServerMessage {
 }
 
 #[test]
+fn pane_alt_tracks_full_screens_and_preserves_missing_deltas() {
+    let mut state = SessionState::new();
+    state.apply(layout_msg(&[(1, 10)]));
+    let full = |alt| {
+        let mut wire = serde_json::json!({"t": "screen", "pane": 1});
+        if let Some(alt) = alt {
+            wire["alt"] = serde_json::Value::Bool(alt);
+        }
+        serde_json::from_value(wire).unwrap()
+    };
+    let delta = |alt| {
+        serde_json::from_value(serde_json::json!({
+            "t": "screen-delta", "pane": 1, "alt": alt
+        })).unwrap()
+    };
+
+    state.apply(full(None));
+    assert_eq!(state.pane_alt(1), None);
+    state.apply(full(Some(false)));
+    assert_eq!(state.pane_alt(1), Some(false));
+    assert_eq!(state.pane_alt(99), None);
+    state.apply(delta_msg(1, serde_json::json!([]), 0));
+    assert_eq!(state.pane_alt(1), Some(false));
+
+    state.apply(delta(true));
+    assert_eq!(state.pane_alt(1), Some(true));
+    state.apply(delta_msg(1, serde_json::json!([]), 0));
+    assert_eq!(state.pane_alt(1), Some(true));
+    state.apply(delta(false));
+    assert_eq!(state.pane_alt(1), Some(false));
+
+    state.apply(full(None));
+    assert_eq!(state.pane_alt(1), None);
+}
+
+#[test]
 fn a_delta_replaces_only_the_rows_it_carries() {
     let mut state = SessionState::new();
     state.apply(layout_msg(&[(1, 10)]));
@@ -189,11 +225,43 @@ fn switching_the_active_tab_asks_for_a_redraw_once() {
     state.apply(st(0));
     assert!(!state.take_redraw_request(), "같은 탭의 status 가 다시 그리기를 청했다(루프)");
     state.apply(st(1));
-    assert!(state.take_redraw_request(), "탭을 바꿨는데 다시 그리기를 안 청했다");
+    // pytmux-710: 전환만이 세운 요청은 **새 탭만** 흔들어 달라는 판이다.
+    assert_eq!(
+        state.take_redraw_command(),
+        Some(crate::command::Command::RequestRedrawWindow),
+        "탭을 바꿨는데 새 탭만 다시 그려 달라고 안 청했다"
+    );
     state.apply(st(1));
     assert!(!state.take_redraw_request());
     state.apply(st(2));
     assert!(state.take_redraw_request(), "원격 탭(로컬과 같은 wid)으로 바꾼 것을 놓쳤다");
+}
+
+/// pytmux-710: 기준 없는 델타가 세운 요청은 전환이 겹쳐도 **전체**로 남는다 — 그 패널은
+/// 새 탭 밖에 있을 수 있고, 좁히면 빈 채로 굳는다. 순서를 바꿔도 같다.
+#[test]
+fn a_baseline_gap_keeps_the_redraw_full_even_with_a_tab_switch() {
+    fn st(active: usize) -> ServerMessage {
+        let wins = serde_json::json!([
+            {"index": 0, "wid": 1, "name": "a", "active": active == 0},
+            {"index": 1, "wid": 2, "name": "b", "active": active == 1},
+        ]);
+        serde_json::from_value(serde_json::json!({"t": "status", "windows": wins})).unwrap()
+    }
+    use crate::command::Command;
+    let mut state = SessionState::new();
+    state.apply(layout_msg(&[(1, 10)]));
+    state.apply(st(0));
+    state.apply(delta_msg(1, serde_json::json!([]), 0));
+    state.apply(st(1));
+    assert_eq!(state.take_redraw_command(), Some(Command::RequestRedraw), "델타 뒤 전환");
+    let mut state = SessionState::new();
+    state.apply(layout_msg(&[(1, 10)]));
+    state.apply(st(0));
+    state.apply(st(1));
+    state.apply(delta_msg(1, serde_json::json!([]), 0));
+    assert_eq!(state.take_redraw_command(), Some(Command::RequestRedraw), "전환 뒤 델타");
+    assert_eq!(state.take_redraw_command(), None);
 }
 
 #[test]

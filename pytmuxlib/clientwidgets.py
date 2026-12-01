@@ -455,13 +455,10 @@ class MultiplexerView(Widget):
 
         - 팝업 안 + 평소 모드 + 팝업 앱 추적 → 그 앱에 press(이후 drag·release 는
           `_mouse_fwd` 길). 선택·복사는 없다 — 서버 `copy_range` 가 팝업을 못 찾는다.
-        - 우클릭(평소 모드) → 메뉴(종전과 같다 · 대상 패널 없음).
         - 그 밖(팝업 밖 · 추적 안 함 · 다른 모드 · Ctrl) → **삼킨다**. 종전에는 팝업 밑의
           트리 패널이 포커스(select_pane_id)·마우스 바이트·경계 끌기를 받았다 — 안 보이는
-          곳에서 상태가 바뀌었다."""
-        if event.button == 3 and self.app.mode == "normal":
-            self.app.open_menu(None)
-            return
+          곳에서 상태가 바뀌었다.
+        - 우클릭도 위 규칙 그대로다 — 메뉴를 열지 않는다(pytmux-689 · 우클릭 메뉴 폐지)."""
         if event.ctrl:
             return
         tp = self._popup_target(event.x, event.y)
@@ -561,6 +558,12 @@ class MultiplexerView(Widget):
                     and self.app.plugins.client_click(self.app, event.x, event.y, 1)):
                 event.stop()
                 return
+            band_click = getattr(self.app.plugins, "client_band_click", None)
+            if (band_click is not None
+                    and not any(getattr(event, k, False) for k in ("shift", "ctrl", "meta"))
+                    and band_click(self.app, event.x, event.y, 1)):
+                event.stop()
+                return
             span = self._span_at(event.x, event.y)
             if span is not None:
                 self.app.copy_text(span[3])
@@ -612,19 +615,26 @@ class MultiplexerView(Widget):
                 event.stop()
                 return
             # 마우스 모드 앱이 아니면 fall-through → 아래 평드래그(복사) 경로.
-        # Ctrl+Click 은 무동작 — 컨텍스트 메뉴는 순수 우클릭(button 3)으로만 연다.
-        # (단, 터미널이 Ctrl+Click 을 그냥 button 3 으로 합쳐 보내면 ctrl 플래그가
-        #  안 와 구분 불가 — 그 경우 우클릭으로 취급됨. 터미널 의존 한계.)
+        # Ctrl+Click 은 무동작.
         if event.ctrl and self.app.mode == "normal":
             event.stop()
             return
-        # 우클릭: 마우스 모드(패스스루) 앱 위여도 pytmux 컨텍스트 메뉴를 우선한다.
-        # 커서 아래 패널을 먼저 활성화한 뒤 그 패널을 대상으로 메뉴를 연다.
+        # 우클릭은 메뉴를 열지 않는다(pytmux-689 · 사용자 지시 2026-12-01 — 메뉴는
+        # F10·prefix Enter 로만 연다). 마우스를 추적하는 앱 위면 그 앱에 넘기고(아래
+        # 패스스루와 같은 길), 아니면 삼킨다 — 아래 클릭존·경계·헤더 갈래는 버튼을
+        # 안 가리므로 우클릭이 거기로 흘러가면 안 된다.
         if event.button == 3 and self.app.mode == "normal":
-            p = self._pane_at(event.x, event.y)
-            if p and p["id"] != self.app.layout.get("active"):
-                self.app.send_cmd("select_pane_id", id=p["id"])
-            self.app.open_menu(p["id"] if p else None)
+            tp = self._mouse_target(event.x, event.y)
+            if tp is not None:
+                if not tp.get("active"):
+                    self.app.send_cmd("select_pane_id", id=tp["id"])
+                data = self._encode_mouse(tp, event.x, event.y, "press",
+                                          event.button)
+                if data:
+                    self.app.send_mouse(tp["id"], data)
+                    self._mouse_fwd = tp["id"]
+                    self._mouse_fwd_btn = event.button
+                    self.capture_mouse()
             event.stop()
             return
         # 달력 ‹/› 화살표 클릭 → 이전/다음 달(아래 '패널 클릭=닫기' 보다 먼저 가로챈다

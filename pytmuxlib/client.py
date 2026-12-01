@@ -275,6 +275,20 @@ class _ClipboardMixin:
         if text:
             self._copy_to_os_clipboard(text)
 
+    def _apply_user_clipboard(self, data):
+        """서버가 넘긴 **사용자 복사**(base64)를 드래그 복사와 같은 길로 넣는다(pytmux-706).
+
+        `_apply_remote_clipboard` 와 다른 점: 이것은 사용자가 누른 복사라 «N자 복사됨» 을
+        띄우고 페이스트 버퍼도 채운다(`copy_text`). 못 푸는 값은 버린다(같은 규율)."""
+        if not isinstance(data, str) or not data:
+            return
+        try:
+            text = base64.b64decode(data, validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return
+        if text:
+            self.copy_text(text)
+
     def _copy_to_os_clipboard(self, text):
         """푼 글을 OS 클립보드에 넣는다(워커 — pbcopy/PowerShell 은 느리다).
 
@@ -589,6 +603,29 @@ class _ChooseScreensMixin:
         같은 프롬프트에 얹으면 Enter 한 번의 뜻이 두 개가 된다."""
         self.open_prompt("search_all", i18n.t("search.all_prompt"))
 
+    def _open_plugin_list(self, msg):
+        """서버가 지은 **목록 판**(Tier C `kind:"list"`)을 그린다(pytmux-705 · 턴 목록 판).
+
+        같은 `id` 의 판이 이미 떠 있으면 제자리에서 바꾼다(서버가 동작 뒤 새 스펙을 준다).
+        누른 키는 `plugin_action` 으로 서버에 묻는다 — 행동은 서버가 정한다."""
+        from .clientspec import PluginListScreen
+        sid = str(msg.get("id") or "")
+        for scr in reversed(self.screen_stack):
+            if isinstance(scr, PluginListScreen) and scr.sid == sid:
+                scr.apply(msg)
+                return
+
+        def send(do, row, key):
+            self.send_cmd("plugin_action", id=sid, do=do, row=row, input=key)
+        self.push_screen(PluginListScreen(msg, send))
+
+    def _close_plugin_list(self, sid):
+        """서버가 판을 닫으라 했다 — 그 id 의 목록 판이 맨 위면 내린다."""
+        from .clientspec import PluginListScreen
+        top = self.screen
+        if isinstance(top, PluginListScreen) and top.sid == sid:
+            top.dismiss()
+
     def _open_plugin_text(self, msg):
         """서버가 지은 **글 판**(Tier C `kind:"text"`)을 정본에서 그린다(pytmux-468).
 
@@ -897,6 +934,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # 같은 텍스트를 계속 가리키게 한다(요청 2026-07-25). 구 서버는 이 필드를
             # 안 보내므로 키가 없으면 종전(화면 내) 선택으로 폴백한다.
             self.pane_top = {}
+            # id -> 대체 화면 여부. None 은 그 칸을 안 보내는 서버다.
+            self.pane_alt = {}
             # id -> 그 패널이 라이브에서 **위로 올라간 행수**(서버 프레임의 "scr",
             # 라이브면 필드 부재 = 0). `pane_top` 과 짝을 이뤄 "위로 갈 수 있는
             # 최대치 = top + scr" 를 준다.
@@ -1139,6 +1178,32 @@ def build_client_app(sock_path: str, config: dict | None = None,
             except OSError:
                 pass
 
+        def _install_alt_passthru(self):
+            """pytmux-688 — 바깥 단말의 대체 화면을 **드라이버의 시작·멈춤에 묶는다**.
+
+            지금 `?1047h` 를 쓰고, 드라이버의 `stop_application_mode` 가 `?1049l` 을 쓰기
+            **전에** `?1047l` 을, 다시 시작하면(suspend 뒤) `?1047h` 를 쓴다. `on_unmount` 에서
+            쓰면 늦다 — Textual 8 의 `run_async` 는 드라이버를 먼저 멈추고(`?1049l`) 그 뒤에
+            `Unmount` 를 보내서, conhost 가 다시 그리는 본 화면이 바깥의 대체 화면에 앉는다."""
+            from .clientutil import ALT_SCREEN_PASSTHRU_OFF, ALT_SCREEN_PASSTHRU_ON
+            drv = getattr(self, "_driver", None)
+            if drv is None:
+                return
+            self._term_write(ALT_SCREEN_PASSTHRU_ON)
+            orig_start = drv.start_application_mode
+            orig_stop = drv.stop_application_mode
+
+            def start_application_mode():
+                orig_start()
+                self._term_write(ALT_SCREEN_PASSTHRU_ON)
+
+            def stop_application_mode():
+                self._term_write(ALT_SCREEN_PASSTHRU_OFF)
+                orig_stop()
+
+            drv.start_application_mode = start_application_mode
+            drv.stop_application_mode = stop_application_mode
+
         _TERM_TITLE_MAX = 200
 
         def _apply_term_title(self, title):
@@ -1160,6 +1225,12 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self._term_write("\x1b]2;" + title + "\x07")
 
         async def on_mount(self):
+            # pytmux-688: Windows+ssh(ConPTY) 는 `?1049h` 를 삼킨다 — 첫 프레임 전에 바깥
+            # 단말에 대체 화면을 따로 알린다(안 그러면 Warp 가 탭바 줄을 가린다).
+            from .clientutil import alt_screen_passthrough
+            self._alt_passthru = alt_screen_passthrough()
+            if self._alt_passthru:
+                self._install_alt_passthru()
             self.tabbar.display = self.tab_bar_always
             self.view.focus()
             # 클라 코드 버전을 백그라운드(executor)로 계산해 채운다 — startup 핫패스
@@ -1534,7 +1605,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 #   (`alias redraw next-tab` 이면 status 마다 다음 탭 → 무한 전환). 명령
                 #   `redraw` 의 몸통(clientcmd)과 같은 세 줄을 직접 돈다. GUI 도 별칭 없이
                 #   `request_redraw` 를 바로 보낸다.
-                self.send_cmd("request_redraw")
+                # pytmux-710: 전환이 청하는 다시 그리기는 **새 탭만**(`scope=window`) —
+                #   안 보이는 탭까지 흔들면 그 출력이 전환 화면의 정착을 늦춘다.
+                self.send_cmd("request_redraw", scope="window")
                 self._composite()
                 self.refresh()
 
@@ -1559,6 +1632,17 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     else:
                         os.environ[k] = old
 
+        @property
+        def mode(self):
+            return self._mode
+
+        @mode.setter
+        def mode(self, value):
+            # 포커스 회신을 기다리는 동안 다른 모드를 거쳐 돌아온 것도 전이다.
+            if getattr(self, "_mode", None) != value:
+                self._mode = value
+                self._mode_revision = getattr(self, "_mode_revision", 0) + 1
+
         def _dispatch(self, msg):
             t = msg.get("t")
             if t == "layout":
@@ -1577,7 +1661,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     # `_prompt_buf`(패널별 입력 추적, 최대 4000자)도 같이 — 종전에는 빠져
                     # 죽은 패널 id 마다 남았다(검수 pytmux-34 #10).
                     for _cache in (self.pane_content, self.pane_wrap,
-                                   self.pane_top, self.pane_scroll,
+                                   self.pane_top, self.pane_scroll, self.pane_alt,
                                    self.pane_cwds,
                                    getattr(self, "_prompt_buf", None) or {}):
                         for _pid in [k for k in _cache if k not in _declared]:
@@ -1611,7 +1695,12 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 # 패널 안 앱이 OSC 52 로 「이 글을 클립보드에 넣어라」 했다
                 # (pytmux-420 ①). 서버는 base64 를 안 풀고 넘긴다 — OS 클립보드를
                 # 가진 쪽이 여기다. `set set-clipboard off` 면 아무 일도 안 한다.
-                if self.set_clipboard:
+                # pytmux-706: `src:"user"` 는 **사용자가 판에서 직접 누른 복사**(턴 목록 판
+                # c·p·r)다 — 드래그 복사와 같은 길(`copy_text`: 버퍼 + 클립보드 + «복사됨»)을
+                # 타고 `set-clipboard` 에 안 막힌다(사용자 결정 Q2). 줄 펴기도 안 한다.
+                if msg.get("src") == "user":
+                    self._apply_user_clipboard(msg.get("data"))
+                elif self.set_clipboard:
                     self._apply_remote_clipboard(msg.get("data"))
             elif t == "screen":
                 # 행·세그먼트·커서 모양은 여기서 다듬는다 — 합성은 가드 밖이다(검수
@@ -1619,6 +1708,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 self.pane_content[msg["pane"]] = (_sane_rows(msg["rows"]),
                                                   _sane_cursor(msg.get("cursor")))
                 self.pane_wrap[msg["pane"]] = set(msg.get("wrap") or ())
+                self.pane_alt[msg["pane"]] = msg.get("alt")
                 if "top" in msg:
                     self.pane_top[msg["pane"]] = _wire_int(msg.get("top"))
                     # scr 부재 = 라이브(0). 매 프레임 덮어써야 "맨 아래로 돌아온"
@@ -1630,6 +1720,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 # B2: 바뀐 행만 받아 캐시된 rows 에 행 단위로 적용. base 가 없는
                 # per-client 모델이라 직전 full/델타가 만든 캐시에 그대로 덮어쓴다.
                 pid = msg["pane"]
+                if "alt" in msg:
+                    self.pane_alt[pid] = msg.get("alt")
                 prev = self.pane_content.get(pid)
                 if prev is None:
                     # §1.7 회복: baseline(직전 full) 없이 델타만 오면 바뀐 행을 둘
@@ -1765,7 +1857,13 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 # 지금은 `kind:"text"` 한 모양을 받는다 — 그 판의 글을 **서버가 짓고**
                 # (파서·문구가 한 벌) 정본은 `InfoScreen` 으로 읽는다. 목록·표는 아직
                 # 각자 화면이라 여기서 안 받는다(⛔ 조용히 버리지 않는다 — 아래).
-                self._open_plugin_text(msg)
+                # pytmux-705: `kind:"list"` 도 받는다(`clientspec.PluginListScreen`).
+                if msg.get("kind") == "list":
+                    self._open_plugin_list(msg)
+                else:
+                    self._open_plugin_text(msg)
+            elif t == "plugin_screen_close":
+                self._close_plugin_list(str(msg.get("id") or ""))
             elif t == "pong":
                 self._on_pong()   # 네트워크 RTT 표본(§10)
             elif t == "notice":
@@ -2041,7 +2139,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
 
         # ---- 메뉴 ----
         def open_menu(self, pane_id=None):
-            # 메뉴 대상 패널(우클릭한 패널, 없으면 활성). 배경 강조(#18)·동작 대상.
+            # 메뉴 대상 패널(주어진 패널, 없으면 활성). 배경 강조(#18)·동작 대상.
             self._menu_pane = pane_id or self.layout.get("active")
             self._menu_open = True
             self._composite()        # 대상 외 패널을 흐리게(메뉴 모달 아래로 보임)

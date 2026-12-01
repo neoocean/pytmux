@@ -122,6 +122,7 @@
     "swap-pane": "패널",
     "swap-tab": "탭",
     "synchronize-panes": "패널",
+    "turns": "Claude",
     "unbind-key": "설정/기타",
     "unpin-tab": "탭",
     "usage-panel": "Claude",
@@ -341,7 +342,7 @@
   "plugin_commands": [
     {
       "name": "select-blocks",
-      "desc": "블록(명령 + 그 출력) 하나를 골라 복사(↑↓ 이동 · Ctrl+C 복사)",
+      "desc": "블록 고르기(↑↓ 이동 · Shift+↑↓ 범위 · y/Ctrl+C 전체 복사 · p 프롬프트 복사 · r 응답 복사)",
       "cat": "복사/버퍼"
     },
     {
@@ -455,6 +456,11 @@
       "cat": "Claude"
     },
     {
+      "name": "turns",
+      "desc": "Claude 턴 목록 판 — 세션 기록에서 지난 턴을 보고 고른다(별칭 claude-turns)",
+      "cat": "Claude"
+    },
+    {
       "name": "claude-auto-yes",
       "desc": "auto mode 인 패널이 yes/no 를 물으면 «맨 Yes» 를 자동 확정 on/off — 이미 선택돼 있는 것만 Enter 로 확정한다 (claude-auto-yes on|off|toggle, 기본 off)",
       "cat": "Claude"
@@ -549,6 +555,7 @@
     "claude-token-machines",
     "claude-token-period",
     "claude-token-sessions",
+    "claude-turns",
     "claude-usage",
     "claude-warn-history",
     "claude-warns",
@@ -583,6 +590,7 @@
     "token-period",
     "token-sessions",
     "token-viewer",
+    "turns",
     "usage",
     "usage-clock",
     "usage-limits",

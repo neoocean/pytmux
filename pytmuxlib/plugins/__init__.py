@@ -159,7 +159,7 @@ class Registry:
 
     @property
     def menu_items(self):
-        """우클릭 컨텍스트 메뉴에 합쳐질 플러그인 항목 [(key, 라벨)] (§2.7). key 는
+        """컨텍스트 메뉴에 합쳐질 플러그인 항목 [(key, 라벨)] (§2.7). key 는
         **그 플러그인의 명령 이름** — 코어 _run_menu_action 이 자기 키가 아니면
         `_run_command(key)` 로 폴백 디스패치하므로 별도 배선이 필요 없다. 디렉토리를
         지우면 메뉴 항목과 명령 디스패치가 함께 사라진다(delete-to-disable)."""
@@ -326,13 +326,13 @@ class Registry:
         return sorted(out)
 
     def client_mode_key(self, app, event) -> bool:
-        """코어가 **모르는 입력 모드**의 키 하나를 그 모드를 세운 플러그인이 받는다.
+        """플러그인 입력 모드의 키와 코어가 명시적으로 위임한 키를 받는다.
 
-        코어의 모드는 다섯이고(`normal|prefix|scroll|display|esc`) 그 밖의 값은 전부
-        플러그인이 세운 것이다 — `blocks` 의 `block` 모드가 그렇다. 소비한 플러그인이
-        하나라도 있으면 True.
+        `blocks` 는 자체 `block` 모드의 키와 스크롤 모드의 `b` 를 받는다.
+        소비한 플러그인이 하나라도 있으면 True.
 
-        ⛔ **아무도 안 받으면 코어가 모드를 푼다**(호출부). 플러그인 디렉토리를 지운
+        ⛔ 플러그인 모드에서는 **아무도 안 받으면 코어가 모드를 푼다**(호출부).
+        플러그인 디렉토리를 지운
         뒤에도 그 모드가 남아 있으면 클라가 **키를 하나도 안 먹는 상태로 갇힌다** —
         delete-to-disable 이 「조용히 사라진다」가 아니라 「조용히 망가진다」가 되는
         자리라, 그 복구를 코어가 든다.
@@ -356,6 +356,14 @@ class Registry:
         """
         for p in self.plugins:
             fn = getattr(p, "client_click", None)
+            if fn is not None and fn(app, x, y, button):
+                return True
+        return False
+
+    def client_band_click(self, app, x, y, button) -> bool:
+        """블록 시작 띠 클릭(pytmux-695) — `client_click` 뒤, 경로 밑줄·드래그보다 앞."""
+        for p in self.plugins:
+            fn = getattr(p, "client_band_click", None)
             if fn is not None and fn(app, x, y, button):
                 return True
         return False
@@ -824,13 +832,21 @@ class Registry:
                 rows = fn(server, pane, rows)
         return rows
 
-    def server_status(self, server, sess, win, msg, full):
+    def server_status(self, server, sess, win, msg, full, client=None):
         """status 메시지에 Claude 필드를 in-place 로 채운다. 플러그인이 없으면 no-op
-        → status 에 Claude 키가 빠지고, 클라(역시 플러그인 부재)는 그 키를 안 본다."""
+        → status 에 Claude 키가 빠지고, 클라(역시 플러그인 부재)는 그 키를 안 본다.
+
+        `client` = 이 status 를 받을 클라(모르면 None). status 는 클라마다 따로 만들므로
+        「이 클라에게 무엇을 이미 보냈나」를 따지는 플러그인은 이것이 있어야 한다
+        (pytmux-692). 그런 플러그인만 `server_status_wants_client = True` 를 세우고
+        `client=` 로 받는다 — 나머지 훅의 모양은 그대로다."""
         for p in self.plugins:
             fn = getattr(p, "server_status", None)
             if fn is not None:
-                fn(server, sess, win, msg, full)
+                if getattr(p, "server_status_wants_client", False):
+                    fn(server, sess, win, msg, full, client=client)
+                else:
+                    fn(server, sess, win, msg, full)
 
     def server_pane_overview(self, server, pane, info):
         """트리/개요 패널 정보(info dict)에 Claude 상태/사용량/토큰을 덧붙인다(in-place)."""
@@ -1091,6 +1107,11 @@ class Registry:
         no-op → Claude 헤더·클릭존이 전혀 나타나지 않는다(delete-to-disable)."""
         for p in self.plugins:
             fn = getattr(p, "client_render", None)
+            if fn is not None:
+                fn(app, cells, W, H)
+        # 고정 바처럼 다른 장식이 그린 자리를 읽는 훅은 그 뒤에 돈다(pytmux-695 블록 띠).
+        for p in self.plugins:
+            fn = getattr(p, "client_render_after", None)
             if fn is not None:
                 fn(app, cells, W, H)
 

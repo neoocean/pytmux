@@ -1232,17 +1232,17 @@ impl StatusFlags {
         out
     }
 
-    /// 감시류 표식(활동감시·벨감시) — 입력을 바꾸지 않는 **상시 상태**라, 파이썬 정본이
-    /// 시스템 배지를 두는 하단 상태줄 곁이 자리다(사용자 요청 2026-07-30 — GUI 가
-    /// 이걸 하단에 그린다).
+    /// 감시류 표식 — 입력을 바꾸지 않는 **상시 상태**라, 파이썬 정본이 시스템 배지를 두는
+    /// 하단 상태줄 곁이 자리다(사용자 요청 2026-07-30 — GUI 가 이걸 하단에 그린다).
+    ///
+    /// ★ **벨 감시는 표식이 없다**(pytmux-709 · 사용자 요청 2026-12-01). 벨 감시는 늘 켜
+    /// 두는 값이라(기본 켜짐) «켜져 있다»는 칩은 정보가 아니다 — pytmux-642 가 다시 보이게
+    /// 한 것을 이 요청이 되돌렸다. 기능(보지 않는 탭의 `!`)과 `:monitor-bell` 은 그대로다.
+    /// 활동 감시는 기본 꺼짐이라 켜졌을 때의 표식이 정보다 — 그대로 둔다.
     pub fn monitor_badges(&self) -> Vec<&'static str> {
         let mut out = Vec::new();
         if self.monitor_activity {
             out.push(t("[활동감시]"));
-        }
-        // 감춘 표면(§10-21ⓜ) — 켜져 있어도 표식을 안 그린다. 기능은 그대로다.
-        if self.monitor_bell && !base::keymap::is_hidden("monitor-bell") {
-            out.push(t("[벨감시]"));
         }
         out
     }
@@ -1685,6 +1685,10 @@ pub struct SessionState {
     /// 시험·재생이 같은 프레임을 여러 번 먹인다 — 그 안에서 밖으로 나가면 시험이 도는
     /// 상자의 클립보드가 조용히 덮인다.
     pending_clipboard: Option<String>,
+    /// 사용자가 직접 누른 복사(서버 `clipboard` · `src: "user"` · pytmux-706). 앱의 OSC 52
+    /// 와 따로 담는 이유: 이쪽은 알림을 띄우고 페이스트 버퍼도 채우며 `set-clipboard` 에
+    /// 안 막힌다.
+    pending_user_clipboard: Option<String>,
     tabs: TabBar,
     /// 서버가 연결을 닫았는가.
     closed: bool,
@@ -1770,6 +1774,10 @@ pub struct SessionState {
     /// 위 요청을 아직 안 보냈다는 표식. 뷰가 [`take_redraw_request`](Self::take_redraw_request)
     /// 로 가져간다 — 상태 누적기는 서버로 무엇을 보낼 수 없다.
     want_redraw: bool,
+    /// 위 요청이 **탭 전환만으로** 섰나(pytmux-710) — 그러면 새 탭의 패널만 흔들어 달라고
+    /// 청한다([`Command::RequestRedrawWindow`](crate::command::Command::RequestRedrawWindow)).
+    /// 기준 없는 델타가 같은 요청을 세우면 내린다 — 그쪽은 전체가 필요하다.
+    redraw_window_only: bool,
     /// 「다른 패널 묶음으로 넘어갈 때는 다 그린 뒤에 한 번에 보인다」를 켰나(탭 전환 깜빡임 ·
     /// [`hold_switches`](Self::hold_switches)). 뷰가 자기 능력을 알린 것이다.
     hold_switches: bool,
@@ -2016,6 +2024,10 @@ impl SessionState {
                     (tab_switch_key(self.tabs.active()), tab_switch_key(tabs.active()))
                     && before != after
                 {
+                    // pytmux-710: 전환만이 세운 요청은 새 탭만 흔든다(먼저 선 전체 요청은 안 좁힌다).
+                    if !self.want_redraw {
+                        self.redraw_window_only = true;
+                    }
                     self.want_redraw = true;
                 }
                 self.tabs = tabs;
@@ -2035,14 +2047,20 @@ impl SessionState {
                     None => self.cwds.remove(&pane).is_some(),
                 }
             }
-            ServerMessage::Clipboard { pane: _, data } => {
+            ServerMessage::Clipboard { pane: _, data, src } => {
                 // 서버는 base64 를 안 푼다(OS 클립보드가 없다). 못 푸는 값은 **버린다** —
                 // 잘린 base64 는 반쪽 글이 아니라 쓰레기이고, 억지로 풀면 «다른 글»이
                 // 사용자의 클립보드에 앉는다. 화면은 안 바뀌므로 `false` 다.
                 if let Some(bytes) = crate::command::b64_decode(&data) {
                     if let Ok(text) = String::from_utf8(bytes) {
                         if !text.is_empty() {
-                            self.pending_clipboard = Some(text);
+                            // 사용자가 누른 복사(pytmux-706)는 따로 담는다 — 앱의 OSC 52 와
+                            // 다르게 다뤄야 한다(알림 · 페이스트 버퍼 · set-clipboard 무관).
+                            if src.as_deref() == Some("user") {
+                                self.pending_user_clipboard = Some(text);
+                            } else {
+                                self.pending_clipboard = Some(text);
+                            }
                         }
                     }
                 }
@@ -2130,6 +2148,7 @@ impl SessionState {
         let Some(screen) = self.screens.get_mut(&delta.pane) else {
             if self.delta_no_base.insert(delta.pane) {
                 self.want_redraw = true;
+                self.redraw_window_only = false;
             }
             return false;
         };
@@ -2147,6 +2166,9 @@ impl SessionState {
         screen.wrap = delta.wrap;
         screen.top = delta.top;
         screen.scroll = delta.scroll;
+        if delta.alt.is_some() {
+            screen.alt = delta.alt;
+        }
         true
     }
 
@@ -2517,7 +2539,22 @@ impl SessionState {
     /// 뷰가 이 값을 보고 [`Command::RequestRedraw`](crate::command::Command::RequestRedraw)
     /// 를 보낸다 — 상태 누적기는 소켓을 모른다.
     pub fn take_redraw_request(&mut self) -> bool {
-        std::mem::take(&mut self.want_redraw)
+        self.take_redraw_command().is_some()
+    }
+
+    /// 보낼 「다시 그려 달라」 명령(가져가면 표식을 내린다) — 탭 전환만이 세운 요청이면
+    /// 새 탭만 흔드는 [`Command::RequestRedrawWindow`](crate::command::Command::RequestRedrawWindow)
+    /// (pytmux-710), 아니면 전체 [`Command::RequestRedraw`](crate::command::Command::RequestRedraw).
+    pub fn take_redraw_command(&mut self) -> Option<crate::command::Command> {
+        let window_only = std::mem::take(&mut self.redraw_window_only);
+        if !std::mem::take(&mut self.want_redraw) {
+            return None;
+        }
+        Some(if window_only {
+            crate::command::Command::RequestRedrawWindow
+        } else {
+            crate::command::Command::RequestRedraw
+        })
     }
 
     /// 플러그인이 얹은 셀 기여(Tier B) — **네이티브 상태**(Tier D)를 읽는 자리이기도 하다.
@@ -3448,6 +3485,11 @@ impl SessionState {
         self.pending_clipboard.take()
     }
 
+    /// 사용자가 직접 누른 복사의 글(pytmux-706) — 걷어 간다(한 번만 나간다).
+    pub fn take_user_clipboard(&mut self) -> Option<String> {
+        self.pending_user_clipboard.take()
+    }
+
     pub fn active_cwd(&self) -> Option<&str> {
         if self.active_tab_is_remote() {
             return None;
@@ -3461,6 +3503,11 @@ impl SessionState {
     /// 패널 안에서의 커서 위치(열, 행). 커서를 그리지 않는 패널이면 `None`.
     pub fn pane_cursor(&self, pane_id: i64) -> Option<(u16, u16)> {
         self.screens.get(&pane_id)?.cursor
+    }
+
+    /// 패널이 대체 화면인가. 화면을 아직 못 받았거나 서버가 안 알려 주면 `None`.
+    pub fn pane_alt(&self, pane: i64) -> Option<bool> {
+        self.screens.get(&pane)?.alt
     }
 
     /// 이 패널 뷰포트 **첫 줄의 절대 행 번호**. 화면을 아직 못 받았으면 `None`.

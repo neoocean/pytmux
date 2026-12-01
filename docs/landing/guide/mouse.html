@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
 <title>마우스로 제어 — pytmux 가이드 6</title>
-<meta name="description" content="pytmux 마우스 조작 총정리: 클릭 포커스, 좌드래그 복사, Shift+드래그, 우클릭 메뉴, 휠 스크롤백, 경계선/헤더 드래그, 탭 드래그, 상태줄 배지 클릭.">
+<meta name="description" content="pytmux 마우스 조작 총정리: 클릭 포커스, 좌드래그 복사, Shift+드래그, 휠 스크롤백, 경계선/헤더 드래그, 탭 드래그, 상태줄 배지 클릭.">
 <link rel="stylesheet" href="../styles.css">
 <script>
   var _paq = window._paq = window._paq || [];
@@ -39,11 +39,11 @@
             <tr><td>왼쪽 클릭</td><td>패널 포커스(마우스 쓰는 앱이면 앱으로 전달)</td></tr>
             <tr><td>왼쪽 드래그</td><td><strong>텍스트 선택 → OS 클립보드 자동 복사</strong>(<code>mouse-drag-copy on</code>, 시작한 패널 안으로만 가둠). <code>set mouse-drag-copy shift</code> 면 반대로 <strong>앱에 전달</strong>되고 복사는 Shift+드래그가 맡습니다</td></tr>
             <tr><td>Shift + 왼쪽 드래그</td><td>마우스 쓰는 앱에 <strong>드래그 전달</strong>(예: 에디터 패널 <strong>스플리터</strong> 이동). 앱이 마우스 모드가 아니면 평드래그처럼 텍스트 선택 → 복사</td></tr>
-            <tr><td>오른쪽 클릭</td><td>컨텍스트 메뉴(먼저 그 패널을 활성화). 앱의 마우스 모드보다 우선</td></tr>
+            <tr><td>오른쪽 클릭</td><td>마우스 쓰는 앱이면 앱으로 전달, 아니면 아무 일도 없음(메뉴는 <kbd>prefix</kbd> <kbd>Enter</kbd> · <kbd>F10</kbd>)</td></tr>
             <tr><td>휠 ↑ / ↓</td><td>스크롤백(마우스 쓰는 앱이면 앱으로 전달)</td></tr>
             <tr><td>경계선 드래그</td><td>패널 크기 조절</td></tr>
             <tr><td>패널 헤더 드래그</td><td>패널을 집어 다른 패널에 놓으면 <strong>swap</strong>, 다른 탭에 놓으면 <strong>이동</strong>, <code>[+]</code>에 놓으면 새 탭</td></tr>
-            <tr><td>활성 패널 우측 상단 <code>[x]</code> 클릭</td><td><strong>탭</strong> 닫기(확인) — 패널 닫기는 우클릭 메뉴 <strong>패널 삭제 ✕</strong></td></tr>
+            <tr><td>활성 패널 우측 상단 <code>[x]</code> 클릭</td><td><strong>탭</strong> 닫기(확인) — 패널 닫기는 메뉴 <strong>패널 삭제 ✕</strong></td></tr>
           </tbody>
         </table>
         <div class="callout">
@@ -61,10 +61,6 @@
           마우스를 움직이지 않아도). 누가 켰는지 확실하지 않으면 걷어내지 않습니다.
           macOS·리눅스에 해당합니다.
         </div>
-        <figure>
-          <img src="../image/05-menu.svg" alt="우클릭 컨텍스트 메뉴">
-          <figcaption>우클릭 → 컨텍스트 메뉴. 앱의 마우스 모드보다 우선합니다.</figcaption>
-        </figure>
       </section>
 
       <section>

@@ -626,16 +626,27 @@ class ServerPersistMixin:
                 # except 가 이 노드를 통째 스킵하므로 여기서 a 의 자원을 회수하고 재전파.
                 self._close_resume_subtree(a)
                 raise
+            # pytmux-663: 살릴 수 없는 리프(None)는 접고 살아 있는 형제를 남긴다.
+            # 종전에는 리프 하나의 실패가 예외로 올라가 **탭 전체**를 버렸고, 이미
+            # 채택한 형제의 close() 가 host 의 실제 패널까지 닫았다.
+            if a is None:
+                return b
+            if b is None:
+                return a
             return Split(spec.get("orient", "lr"), a, b, spec.get("ratio", 0.5))
         ps = spec["pane"]
         cols, rows = max(MIN_W, ps["cols"]), max(MIN_H, ps["rows"])
         # host 모드(옵션 C) reattach: execv/fd 채택 대신, host 가 재시작을 살아남겨 살려 둔
         # 원격 PTY 에 host_pane_id 로 재바인딩한다. serve() 가 미리 조회한 생존 패널 집합
-        # (_host_resume_alive)에 있을 때만 — 갭 중 죽은 패널은 건너뛴다(상위 except 가 스킵).
+        # (_host_resume_alive)에 있을 때만 — 갭 중 죽은 패널은 None(=접힘)으로 돌려준다.
         hpid = ps.get("host_pane_id")
-        if self._pty_host is not None and hpid is not None:
-            if hpid not in getattr(self, "_host_resume_alive", set()):
-                raise ValueError(f"host pane {hpid} 미생존 — 복원 스킵")
+        if hpid is not None:
+            if (self._pty_host is None
+                    or hpid not in getattr(self, "_host_resume_alive", set())):
+                self._log_error(
+                    "resume_pane_unavailable",
+                    f"host pane {hpid} not in the live host pane list", exc=False)
+                return None
             proc = self._pty_host.make_pane(hpid, cols, rows)
             pane = Pane(-1, -1, cols, rows,
                         vt_parser=getattr(self, "vt_parser", "native"))
@@ -705,6 +716,8 @@ class ServerPersistMixin:
                 except (KeyError, OSError, ValueError, TypeError):
                     # S4: 변조/구버전 상태 노드 스킵. TypeError 추가(M4) — 타입 오류
                     # (예: cols 가 문자열)가 복원 전체를 크래시→세션 전손시키던 것 차단.
+                    continue
+                if root is None:            # pytmux-663: 살아 있는 리프가 하나도 없는 탭
                     continue
                 w = Window(root)
                 w._fix_parents(root, None)

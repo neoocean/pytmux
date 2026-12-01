@@ -629,6 +629,10 @@ pub enum ScreenKey {
     /// [`ScreenKey::Answered`] 와 갈라 둔 이유: 저쪽은 **한 줄**이고 무엇을 물었는지를
     /// 같이 든다. 이건 여러 줄이고 물음이 없다 — 패널에 그대로 들어갈 본문이다.
     Injected(String),
+    /// 작성창에서 복사·잘라내기를 했다 — 이 글을 클립보드에 넣는다(화면은 그대로 · pytmux-711).
+    CopyText(String),
+    /// 작성창에서 붙여넣기를 했다 — OS 클립보드를 읽어 작성창에 넣는다(화면은 그대로).
+    PasteClipboard,
     /// 트리에서 `d`/`x` 로 **그 줄을 닫겠다**고 했다(화면은 닫혔다 — 파이썬
     /// `ChooseTreeScreen.on_key` 와 같은 손). 값은 목록 안 위치 — 그 줄이 탭인지
     /// 패널인지는 뷰가 안다([`ScreenKey::Chosen`] 과 같은 경계). 뷰는 파이썬처럼
@@ -2337,6 +2341,8 @@ impl Screens {
                 self.open_palette();
                 ScreenKey::Consumed
             }
+            crate::editor::EditorKey::Copy(text) => ScreenKey::CopyText(text),
+            crate::editor::EditorKey::Paste => ScreenKey::PasteClipboard,
         }
     }
 

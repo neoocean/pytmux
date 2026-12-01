@@ -93,10 +93,8 @@ fn run_case(case: &Value) -> Vec<(Vec<Value>, Vec<String>, bool, i64)> {
             ("down", 2) => {
                 view.handle_middle_mouse_down(at, mods);
             }
-            // 맥 밖의 판정을 잰다 — 맥은 Ctrl+왼쪽이 곧 우클릭인 OS 관례라 Ctrl 을 안 본다(ⓒ ·
-            // `handle_right_mouse_down_with` 문서). 그 갈래는 아래 `macs_ctrl_click_*` 가 잰다.
             ("down", 3) => {
-                view.handle_right_mouse_down_with(at, mods.ctrl, false);
+                view.handle_right_mouse_down_with(at, mods.ctrl);
             }
             ("move", 0) => {
                 view.handle_mouse_move(at);
@@ -221,22 +219,21 @@ fn the_mouse_wiring_carries_ctrl_middle_and_the_signed_pointer() {
     }
 }
 
-/// 맥의 Ctrl+클릭 = 우클릭 — **허용 갈림 ⓒ(OS 창 통합)**. 상류가 Ctrl+왼쪽을 `RightMouseDown`
-/// 으로 바꿔 주고 우리는 그 관례를 둔다(사람 결정 2026-11-13). 정본(단말 안)은 Ctrl+클릭을
-/// 삼킨다. ⚠ 갈림 대장(`proto/tests/common/divergence.rs`)에는 마우스 축이 아직 없다
-/// (새 축은 pytmux-598) — 그 축이 서면 이 줄을 대장으로 옮긴다.
+/// Ctrl+우클릭은 삼킨다 — **맥의 Ctrl+왼쪽(=상류가 바꿔 준 우클릭)도 같다**. 종전에는 맥만
+/// 메뉴를 여는 허용 갈림 ⓒ(`ctrl-click-mac`)였는데, 우클릭이 메뉴를 안 열게 되면서(pytmux-689)
+/// 갈릴 자리가 없어졌다 — 맥도 정본의 «Ctrl+클릭 무동작» 과 같다. 양성 대조: 같은 자리의
+/// Ctrl 없는 우클릭도 메뉴를 안 연다(아래 `session_view_tests` 의 우클릭 절이 넘김을 잰다).
 #[test]
-fn macs_ctrl_click_opens_the_menu_and_elsewhere_ctrl_right_is_swallowed() {
+fn a_ctrl_right_click_is_swallowed_and_opens_no_menu_on_any_os() {
     let case = fixture().into_iter().find(|c| c["name"] == "A_b3_ctrl_t0_dcon_click").unwrap();
-    let open_menu = |mac: bool| {
-        let (mut view, tx, _sent) = harness();
-        let layout: ServerMessage = serde_json::from_value(case["layout"].clone()).unwrap();
-        tx.send(LinkEvent::Message(Box::new(layout))).unwrap();
-        view.pump_headless();
-        view.config.mouse = true;
-        view.handle_right_mouse_down_with(Some((5, 4)), true, mac);
-        view.screens.top() == Some(Screen::Menu)
-    };
-    assert!(open_menu(true), "맥의 Ctrl+클릭(=우클릭)이 메뉴를 안 열었다");
-    assert!(!open_menu(false), "맥 밖의 Ctrl+우클릭이 메뉴를 열었다(정본은 삼킨다)");
+    let (mut view, tx, sent) = harness();
+    let layout: ServerMessage = serde_json::from_value(case["layout"].clone()).unwrap();
+    tx.send(LinkEvent::Message(Box::new(layout))).unwrap();
+    view.pump_headless();
+    view.config.mouse = true;
+    sent.lock().unwrap().clear();
+    view.handle_right_mouse_down_with(Some((5, 4)), true);
+    view.pump_headless();
+    assert_ne!(view.screens.top(), Some(Screen::Menu), "Ctrl+우클릭이 메뉴를 열었다(pytmux-689)");
+    assert!(sent.lock().unwrap().is_empty(), "Ctrl+우클릭이 무언가를 보냈다(정본은 삼킨다)");
 }

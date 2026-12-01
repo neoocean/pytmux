@@ -211,14 +211,23 @@ pub static EN: &[(&str, &str)] = &[
     // 블록 선택 모드(pytmux-18).
     ("── 블록 선택 모드 ──", "── block select mode ──"),
     ("한 블록씩 이동", "Move one block at a time"),
-    ("고른 블록 전체 복사", "Copy the whole selected block"),
+    ("고른 블록 전체 복사", "Copy the whole block selection"),
+    ("블록 선택 범위 늘리기·줄이기", "Extend or shrink the block selection"),
+    ("프롬프트 복사", "Copy prompt"),
+    ("응답 복사", "Copy response"),
+    ("블록 전체 복사", "Copy entire block"),
+    ("프롬프트만 복사", "Copy the prompt only"),
+    ("응답만 복사", "Copy the response only"),
+    (
+        "이 블록은 프롬프트와 응답의 경계를 모릅니다",
+        "The boundary between the prompt and response is unknown for this block",
+    ),
+    ("범위에서는 전체 복사만 됩니다", "Only whole-block copying is available for a block range"),
     ("고르기 끝", "Done selecting"),
     ("── 마우스 ──", "── mouse ──"),
-    // MOUSE_GESTURES — 정본 `keys.g_*` 일곱의 ko/en 을 첫 ` — ` 에서 가른 것 그대로(pytmux-652).
+    // MOUSE_GESTURES — 정본 `keys.g_*` 여섯의 ko/en 을 첫 ` — ` 에서 가른 것 그대로(pytmux-652).
     ("휠", "Wheel"),
     ("스크롤백 스크롤 · 클릭 — 패널 포커스", "scroll scrollback · Click — focus pane"),
-    ("우클릭", "Right-click"),
-    ("패널 메뉴(분할·줌·회전·삭제…)", "pane menu (split·zoom·rotate·kill…)"),
     ("경계선 드래그", "Drag divider"),
     ("패널 크기 조절", "resize panes"),
     ("패널 헤더(위 테두리) 드래그", "Drag pane header (top border)"),

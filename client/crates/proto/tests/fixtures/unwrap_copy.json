@@ -104,6 +104,27 @@
       "want": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | 이어지는 낱말"
     },
     {
+      "name": "느낌표 명령은 세미콜론 접힘도 잇는다",
+      "text": "! powershell -Command \"$a=New-Action -Execute wscript.exe -Arg 'x';\n  $t=New-Trigger -Once -At (Get-Date).AddMinutes(1) -Interval 5;\n  Register-Task -Action $a -Trigger $t -Force\"",
+      "width": 64,
+      "first_col": 2,
+      "want": "! powershell -Command \"$a=New-Action -Execute wscript.exe -Arg 'x'; $t=New-Trigger -Once -At (Get-Date).AddMinutes(1) -Interval 5; Register-Task -Action $a -Trigger $t -Force\""
+    },
+    {
+      "name": "느낌표가 없으면 세미콜론에서 멈춘다",
+      "text": "powershell -Command \"$a=New-Action -Execute wscript.exe -Arg 'x';\n  $t=New-Trigger -Once -At (Get-Date).AddMinutes(1) -Interval 5;\n  Register-Task -Action $a -Trigger $t -Force\"",
+      "width": 64,
+      "first_col": 4,
+      "want": "powershell -Command \"$a=New-Action -Execute wscript.exe -Arg 'x';\n  $t=New-Trigger -Once -At (Get-Date).AddMinutes(1) -Interval 5;\n  Register-Task -Action $a -Trigger $t -Force\""
+    },
+    {
+      "name": "입력창 느낌표 명령도 잇는다",
+      "text": "❯ ! powershell -Command \"$a=New-Action -Execute wscript.exe -Arg 'x';\n  $t=New-Trigger -Once -At (Get-Date).AddMinutes(1) -Interval 5;\n  Register-Task -Action $a -Trigger $t -Force\"",
+      "width": 66,
+      "first_col": 0,
+      "want": "❯ ! powershell -Command \"$a=New-Action -Execute wscript.exe -Arg 'x'; $t=New-Trigger -Once -At (Get-Date).AddMinutes(1) -Interval 5; Register-Task -Action $a -Trigger $t -Force\""
+    },
+    {
       "name": "한글은 두 칸으로 센다",
       "text": "한글로만 이루어진 줄인데 폭을 거의 다 채운다 그리고 여기서\n  이어진다",
       "width": 60,

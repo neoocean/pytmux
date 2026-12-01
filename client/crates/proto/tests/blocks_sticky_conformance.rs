@@ -42,6 +42,7 @@ fn block(w: &Wire) -> Block {
         cwd: None,
         start_row: w.start,
         end_row: w.end,
+        turn: Default::default(),
     }
 }
 

@@ -166,9 +166,16 @@ pub enum ServerMessage {
     /// «auto-copy on select» 는 ssh 아래에서 이 길 하나로만 나간다.
     #[serde(rename = "clipboard")]
     Clipboard {
+        #[serde(default)]
         pane: i64,
         #[serde(default)]
         data: String,
+        /// 누가 한 복사인가(pytmux-706). `"user"` 면 **사용자가 직접 누른 복사**(턴 목록 판의
+        /// `c`·`p`·`r`)라 «N자 복사됨» 을 띄우고 페이스트 버퍼도 채우며, `set-clipboard off`
+        /// 에 막히지 않는다(사용자 결정 Q2 2026-12-01 — 그 설정은 앱이 몰래 쓰는 것만 막는다).
+        /// 없으면 종전대로 앱의 OSC 52 다.
+        #[serde(default)]
+        src: Option<String>,
     },
     /// 서버가 연결을 정상 종료한다.
     #[serde(rename = "bye")]
@@ -494,6 +501,9 @@ pub struct TitleBar {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Screen {
     pub pane: i64,
+    /// 대체 화면인가. 서버가 알려 주지 않으면 `None`.
+    #[serde(default)]
+    pub alt: Option<bool>,
     /// 행마다 `[텍스트, 스타일]` 런의 목록.
     #[serde(default, deserialize_with = "de_rows")]
     pub rows: Vec<Row>,
@@ -572,6 +582,9 @@ pub struct BufferItem {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ScreenDelta {
     pub pane: i64,
+    /// 대체 화면인가. 서버가 알려 주지 않으면 `None`.
+    #[serde(default)]
+    pub alt: Option<bool>,
     /// `[행 번호, 그 행의 런들]` 목록. 번호는 **뷰포트 안 행 인덱스**다.
     #[serde(default, deserialize_with = "de_delta_rows")]
     pub rows: Vec<(usize, Row)>,

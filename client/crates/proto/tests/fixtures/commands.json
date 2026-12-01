@@ -240,7 +240,9 @@
     "request_buffers": [
       "_req_token"
     ],
-    "request_redraw": [],
+    "request_redraw": [
+      "scope"
+    ],
     "request_restart_check": [],
     "request_tree": [],
     "request_version": [],
@@ -264,7 +266,9 @@
     ],
     "search": [
       "direction",
-      "query"
+      "query",
+      "y0",
+      "y1"
     ],
     "search_all": [
       "_req_token",

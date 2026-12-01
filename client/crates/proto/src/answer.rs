@@ -102,6 +102,7 @@ pub fn answer_command(prompt: Prompt, answer: &str) -> Option<Command> {
         Prompt::SearchScrollback => (!answer.is_empty()).then(|| Command::Search {
             query: Some(answer.to_owned()),
             down: false,
+            range: None,
         }),
         // 빈 대답은 검색이 아니다(정본도 값이 있어야 보낸다). `awaiting_search_all`
         // 는 이 명령을 실제로 큐에 넣는 호출부(§`Action::SearchAll` 처리)가 켠다 —

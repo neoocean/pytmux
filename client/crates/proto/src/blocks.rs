@@ -26,6 +26,7 @@
 //! 뒤에도 블록이 제자리를 가리킨다. `screen` 메시지의 `top` 과 함께 쓰면 지금 화면의
 //! 어느 줄에 해당하는지 계산할 수 있다.
 
+use base::block::{TurnMeta, TurnState};
 use serde::Deserialize;
 
 /// 블록의 진행 상태. 서버가 문자열로 보낸다.
@@ -70,6 +71,7 @@ pub struct Block {
     /// 스크롤백 절대 행. 뷰포트와 무관하다.
     pub start_row: usize,
     pub end_row: Option<usize>,
+    pub turn: TurnMeta,
 }
 
 /// 블록이 어떤 **부류**로 보여야 하는가. 구체적인 색은 뷰가 정한다.
@@ -233,6 +235,15 @@ pub(crate) struct BlockWire {
     start: Option<serde_json::Value>,
     #[serde(default)]
     end: Option<serde_json::Value>,
+    // 새 선택 칸의 타입이 어긋나도 그 칸만 버린다.
+    #[serde(default)]
+    body: Option<serde_json::Value>,
+    #[serde(default)]
+    turn_state: Option<serde_json::Value>,
+    #[serde(default)]
+    clear_before: Option<serde_json::Value>,
+    #[serde(default)]
+    history_id: Option<serde_json::Value>,
 }
 
 /// 와이어 정수 → `i64`. 정수가 아니거나 `i64` 를 넘으면 `None`(= 모른다).
@@ -267,13 +278,37 @@ fn fold_control(text: &str) -> String {
 
 impl From<BlockWire> for Block {
     fn from(w: BlockWire) -> Self {
+        let start_row = wire_row(&w.start).unwrap_or(0);
+        let end_row = wire_row(&w.end);
+        let body_row = w
+            .body
+            .as_ref()
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|row| usize::try_from(row).ok())
+            .filter(|&row| start_row < row && end_row.is_none_or(|end| row < end));
+        let turn_state = match w.turn_state.as_ref().and_then(serde_json::Value::as_str) {
+            Some("responding") => Some(TurnState::Responding),
+            Some("done") => Some(TurnState::Done),
+            Some("interrupted") => Some(TurnState::Interrupted),
+            _ => None,
+        };
         Block {
             command: fold_control(&w.cmd),
             state: BlockState::parse(&w.state),
             exit: wire_i64(&w.exit),
             cwd: w.cwd.as_deref().map(fold_control),
-            start_row: wire_row(&w.start).unwrap_or(0),
-            end_row: wire_row(&w.end),
+            start_row,
+            end_row,
+            turn: TurnMeta {
+                body_row,
+                state: turn_state,
+                clear_before: w
+                    .clear_before
+                    .as_ref()
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+                history_id: w.history_id.as_ref().and_then(serde_json::Value::as_u64),
+            },
         }
     }
 }
@@ -305,6 +340,100 @@ mod tests {
         assert_eq!(b.exit, Some(0));
         assert_eq!(b.cwd.as_deref(), Some("/tmp"));
         assert_eq!((b.start_row, b.end_row), (10, Some(12)));
+    }
+
+    #[test]
+    fn parses_all_turn_metadata() {
+        let (_, blocks) = parse(
+            r#"{"t":"blocks","pane":1,"blocks":[
+                {"state":"turn","start":10,"end":14,"body":11,
+                 "turn_state":"done","clear_before":true,"history_id":0},
+                {"state":"turn","start":14,"body":15,"turn_state":"responding"},
+                {"state":"turn","start":20,"turn_state":"interrupted",
+                 "clear_before":false,"history_id":18446744073709551615}]}"#,
+        );
+        assert_eq!(blocks.len(), 3);
+        assert_eq!(
+            blocks[0].turn,
+            TurnMeta {
+                body_row: Some(11),
+                state: Some(TurnState::Done),
+                clear_before: true,
+                history_id: Some(0),
+            }
+        );
+        assert_eq!(blocks[1].turn.body_row, Some(15));
+        assert_eq!(blocks[1].turn.state, Some(TurnState::Responding));
+        assert_eq!(blocks[2].turn.state, Some(TurnState::Interrupted));
+        assert!(!blocks[2].turn.clear_before);
+        assert_eq!(blocks[2].turn.history_id, Some(u64::MAX));
+    }
+
+    #[test]
+    fn legacy_blocks_have_default_turn_metadata() {
+        let (_, blocks) = parse(
+            r#"{"t":"blocks","pane":1,"blocks":[
+                {"cmd":"ls","state":"done","start":4,"end":8},
+                {"cmd":"hi","state":"turn","start":8}]}"#,
+        );
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks.iter().all(|b| b.turn == TurnMeta::default()));
+    }
+
+    #[test]
+    fn invalid_turn_metadata_is_ignored_field_by_field() {
+        let (_, blocks) = parse(
+            r#"{"t":"blocks","pane":1,"blocks":[
+                {"cmd":"hi","state":"turn","start":10,"body":"11",
+                 "turn_state":"future","clear_before":true,"history_id":-1},
+                {"state":"turn","start":20,"body":21,"turn_state":false,
+                 "clear_before":"true","history_id":7},
+                {"state":"turn","start":30,"body":31.0,"turn_state":"done",
+                 "clear_before":1,"history_id":18446744073709551616},
+                {"state":"turn","start":40,"body":-1,"history_id":1.0},
+                {"state":"turn","start":50,"body":18446744073709551616,"history_id":"1"}]}"#,
+        );
+        assert_eq!(blocks.len(), 5);
+        assert_eq!(blocks[0].command, "hi");
+        assert_eq!(blocks[0].state, BlockState::Turn);
+        assert_eq!(
+            blocks[0].turn,
+            TurnMeta {
+                clear_before: true,
+                ..TurnMeta::default()
+            }
+        );
+        assert_eq!(
+            blocks[1].turn,
+            TurnMeta {
+                body_row: Some(21),
+                history_id: Some(7),
+                ..TurnMeta::default()
+            }
+        );
+        assert_eq!(
+            blocks[2].turn,
+            TurnMeta {
+                state: Some(TurnState::Done),
+                ..TurnMeta::default()
+            }
+        );
+        assert_eq!(blocks[3].turn, TurnMeta::default());
+        assert_eq!(blocks[4].turn, TurnMeta::default());
+    }
+
+    #[test]
+    fn body_must_be_strictly_inside_the_block() {
+        let (_, blocks) = parse(
+            r#"{"t":"blocks","pane":1,"blocks":[
+                {"start":10,"end":20,"body":9},
+                {"start":10,"end":20,"body":10},
+                {"start":10,"end":20,"body":20},
+                {"start":10,"end":20,"body":21},
+                {"start":10,"body":10}]}"#,
+        );
+        assert_eq!(blocks.len(), 5);
+        assert!(blocks.iter().all(|b| b.turn.body_row.is_none()));
     }
 
     #[test]
@@ -454,6 +583,7 @@ mod boundary_tests {
             cwd: None,
             start_row: start,
             end_row: end,
+            turn: Default::default(),
         }
     }
 

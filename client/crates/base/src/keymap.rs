@@ -1839,7 +1839,10 @@ pub fn key_help_lines(binds: &[crate::config::Bind]) -> Vec<(String, String)> {
     //   안 나온다. 그리고 `Ctrl+C` 가 평소와 다른 일을 하는 유일한 자리라 더 그렇다.
     out.push((t("── 블록 선택 모드 ──").to_owned(), String::new()));
     out.push(("↑ ↓".to_owned(), t("한 블록씩 이동").to_owned()));
-    out.push(("Ctrl+C".to_owned(), t("고른 블록 전체 복사").to_owned()));
+    out.push(("Shift+↑ ↓".to_owned(), t("블록 선택 범위 늘리기·줄이기").to_owned()));
+    out.push(("y · Ctrl+C".to_owned(), t("고른 블록 전체 복사").to_owned()));
+    out.push(("p".to_owned(), t("프롬프트만 복사").to_owned()));
+    out.push(("r".to_owned(), t("응답만 복사").to_owned()));
     out.push(("q · Esc · Enter".to_owned(), t("고르기 끝").to_owned()));
     // ── 마우스 제스처 ─────────────────────────────────────────────────────────
     //
@@ -1944,7 +1947,8 @@ pub fn settings_key_lines(binds: &[crate::config::Bind]) -> Vec<(String, String)
     compose_sections(binds, &[Esc, Prefix, User, Scroll, Block, Mouse])
 }
 
-/// 마우스 제스처 한 줄들 — 정본 `i18n` 의 `keys.g_*` 와 **같은 일곱**이다.
+/// 마우스 제스처 한 줄들 — 정본 `i18n` 의 `keys.g_*` 와 **같은 여섯**이다(우클릭 줄은
+/// pytmux-689 에서 지웠다 — 우클릭이 더는 메뉴를 안 연다).
 ///
 /// 표로 두는 이유: 화면이 둘(GUI·TUI)이고 문구가 갈리면 "한쪽 클라에만 있는 제스처"처럼
 /// 보인다. 그리고 제스처가 늘 때 이 표 한 줄이 곧 도움말 한 줄이다.
@@ -1959,7 +1963,6 @@ pub fn settings_key_lines(binds: &[crate::config::Bind]) -> Vec<(String, String)
 /// `proto/tests/screen_content_conformance.rs`(`the_rows_of_the_list_screens_match_the_canon` 의 `Keys`).
 pub static MOUSE_GESTURES: &[(&str, &str)] = &[
     ("휠", "스크롤백 스크롤 · 클릭 — 패널 포커스"),
-    ("우클릭", "패널 메뉴(분할·줌·회전·삭제…)"),
     ("경계선 드래그", "패널 크기 조절"),
     ("패널 헤더(위 테두리) 드래그", "패널을 들어 다른 패널과 swap · 탭으로 이동 · [+]에 놓아 새 탭"),
     ("왼쪽 드래그", "텍스트 선택 → 클립보드 복사(최소 이동 mouse-drag-threshold)"),

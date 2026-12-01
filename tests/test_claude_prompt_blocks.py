@@ -82,6 +82,51 @@ async def test_the_cheap_first_cell_filter_never_narrows_the_regex():
         assert matched == (first in claude.PROMPT_MARK_FIRST), first
 
 
+_RULE = "─" * 30
+
+
+async def test_the_input_box_line_is_not_a_turn_and_the_last_turn_ends_above_it():
+    """pytmux-702 · 703 (P0 실측 2026-12-01): 입력칸의 안내 글자·다음 프롬프트 **제안**이
+    블록이 됐고(아직 제출 안 한 글), 마지막 블록의 끝이 «라이브 하단»이라 복사에 입력 박스 ·
+    꼬리줄 · 빈 줄이 딸려 왔다. 입력 박스 = 구획선 바로 아래 `❯` 줄."""
+    pane = _FakePane(cols=40, rows=14).write(
+        "> 첫 프롬프트", "⏺ 답 1",
+        "> 둘째 프롬프트", "⏺ 답 2", "✻ 3s", "", "",
+        _RULE, '❯ Try "edit <filepath>"', _RULE, "  ⏵⏵ auto mode on",
+    )
+    blocks = promptblocks.wire(pane)
+    texts = pane.texts()
+    first = texts.index("> 첫 프롬프트")
+    second = texts.index("> 둘째 프롬프트")
+    # ① 제안 줄은 블록이 아니다 — 블록은 제출한 둘뿐이다.
+    assert [b["start"] for b in blocks] == [first, second], blocks
+    # 계약 ①: 프롬프트 점프도 같은 판정이다(입력 박스로 안 뛴다).
+    assert claude.claude_prompt_marks(texts) == [first, second]
+    # ② 마지막 턴은 입력 박스 위에서, 빈 줄을 걷어 끝난다(`end` 는 배타 — 다음 줄).
+    assert blocks[-1]["end"] == texts.index("✻ 3s") + 1, blocks[-1]
+    # 앞 턴은 종전대로 끝을 안 싣는다(다음 블록 시작이 끝이다).
+    assert "end" not in blocks[0]
+
+
+async def test_without_an_input_box_the_last_turn_keeps_no_end():
+    """대조군: 입력 박스가 없으면(권한 대화 상자 · 옛 UI) 종전대로 끝을 안 싣는다.
+    구획선이 있어도 그 아래가 `❯` 줄이 아니면 입력 박스가 아니다."""
+    pane = _FakePane(cols=40, rows=10).write(
+        "> 첫 프롬프트", "⏺ 답 1", _RULE, "  Do you want to proceed?", "  1. Yes")
+    blocks = promptblocks.wire(pane)
+    assert len(blocks) == 1 and "end" not in blocks[0], blocks
+
+
+async def test_the_box_rule_check_holds_across_the_scrollback_boundary():
+    """증분 스캔의 묶음 경계(스크롤백 마지막 줄 → 화면 첫 줄)에서도 윗줄 판정이 같다 —
+    계약 ④. 구획선이 스크롤백으로 밀려나고 그 아래 `❯` 줄이 화면 첫 줄이 된 경우."""
+    pane = _FakePane(cols=40, rows=3, history=20).write(
+        "> 진짜 프롬프트", "⏺ 답", _RULE, "❯ 제안 글자", "꼬리", "꼬리2")
+    texts = pane.texts()
+    starts = [b["start"] for b in promptblocks.wire(pane)]
+    assert starts == claude.claude_prompt_marks(texts) == [texts.index("> 진짜 프롬프트")], starts
+
+
 async def test_a_shell_pane_contributes_nothing():
     """계약 ③: `> ` 는 셸에서 인용·diff 이기도 하다 — 그 패널에는 안 건다."""
     shell = _FakePane(is_claude=False).write("> 인용문", "> diff 한 줄", "출력")
@@ -243,3 +288,69 @@ async def test_the_registry_dirty_protocol_reaches_this_source():
     assert not reg.pane_blocks_changed(pane), "물어본 뒤에도 표식이 안 내려갔다"
     pane.write("> 다음 프롬프트")
     assert reg.pane_blocks_changed(pane)
+
+
+async def test_turn_details_find_the_first_response_head_within_the_turn():
+    pane = _FakePane(rows=12).write(
+        " ⏺ 들여쓴 줄", "●공백 없음", "● 첫 응답", "⏺ 둘째 응답")
+    _, signals = promptblocks._scan(
+        (pane.screen.buffer[y] for y in range(pane.screen.lines)), pane.screen.columns)
+    details = promptblocks.turn_details(signals, -1, 4, False, "unknown")
+    assert details == {"body": 2}, details
+    assert promptblocks.turn_details(signals, 2, 3, False, "unknown") == {}
+
+
+async def test_turn_metadata_stops_at_input_box_and_next_prompt():
+    pane = _FakePane(rows=14).write(
+        "❯ 첫 턴", "본문 없음", "❯ 둘째 턴", "⏺ 둘째 응답",
+        "❯ 셋째 턴", _RULE, "❯ 제안", "● 입력 박스 안",
+        "⎿  Interrupted by user", _RULE)
+    first, second, third = promptblocks.wire(pane)
+    assert "body" not in first and first["turn_state"] == "done", first
+    assert second["body"] == second["start"] + 1, second
+    assert "body" not in third and third["turn_state"] == "done", third
+
+
+async def test_turn_state_rules_and_status_only_wire_update():
+    details = promptblocks.turn_details
+    assert details([(3, "interrupted")], 1, 4, True, "busy") == {
+        "turn_state": "interrupted"}
+    assert details([], 1, 4, True, "busy") == {"turn_state": "done"}
+    assert details([], 1, 4, False, "busy") == {"turn_state": "responding"}
+    assert details([], 1, 4, False, "idle") == {"turn_state": "done"}
+    assert details([], 1, 4, False, "unknown") == {}
+
+    pane = _FakePane(rows=12).write(
+        "❯ 첫 턴", "⎿  Interrupted · What should Claude do?",
+        "❯ 둘째 턴", "Interrupted by user", "❯ 셋째 턴")
+    pane._claude = "busy"
+    assert [b["turn_state"] for b in promptblocks.wire(pane)] == [
+        "interrupted", "interrupted", "responding"]
+    promptblocks.clear_dirty(pane)
+    pane._claude = "idle"
+    assert promptblocks.dirty(pane)
+    assert promptblocks.wire(pane)[-1]["turn_state"] == "done"
+
+
+async def test_clear_latch_marks_only_the_first_later_block():
+    assert promptblocks.clear_target([1, 3, 4, 6], 3) == 4
+    assert promptblocks.clear_target([1, 3], 3) is None
+    pane = _FakePane(rows=4, history=4).write(*["채움"] * 7, "❯ 이전 턴", "응답")
+    promptblocks.latch_clear(pane)
+    assert all("clear_before" not in b for b in promptblocks.wire(pane))
+    pane.write("❯ 첫 새 턴", "응답", "❯ 둘째 새 턴")
+    blocks = promptblocks.wire(pane)
+    assert [b["cmd"] for b in blocks if b.get("clear_before")] == ["첫 새 턴"]
+    pane.write("응답")
+    blocks = promptblocks.wire(pane)
+    assert [b["cmd"] for b in blocks if b.get("clear_before")] == ["첫 새 턴"]
+
+
+async def test_history_ids_match_newest_first_without_ambiguous_pairs():
+    pane = _FakePane(rows=12).write(
+        "❯ 반복", "❯ 하나", "❯ 반복", "❯ 모호", "❯ 모호")
+    pane._ph_history = [" 반복 ", "하나", "반복", "모호"]
+    pane._ph_ids = [0, 1, 2, 3]
+    pane._ph_next_id = 4
+    blocks = promptblocks.wire(pane)
+    assert [b.get("history_id") for b in blocks] == [0, 1, 2, None, None]

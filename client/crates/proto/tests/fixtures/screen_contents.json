@@ -749,7 +749,6 @@
       "keys": [
         "마우스 제스처",
         "  휠 — 스크롤백 스크롤 · 클릭 — 패널 포커스",
-        "  우클릭 — 패널 메뉴(분할·줌·회전·삭제…)",
         "  경계선 드래그 — 패널 크기 조절",
         "  패널 헤더(위 테두리) 드래그 — 패널을 들어 다른 패널과 swap · 탭으로 이동 · [+]에 놓아 새 탭",
         "  왼쪽 드래그 — 텍스트 선택 → 클립보드 복사(최소 이동 mouse-drag-threshold)",
@@ -1023,7 +1022,6 @@
       "keys": [
         "Mouse gestures",
         "  Wheel — scroll scrollback · Click — focus pane",
-        "  Right-click — pane menu (split·zoom·rotate·kill…)",
         "  Drag divider — resize panes",
         "  Drag pane header (top border) — pick up the pane: swap with another · move to a tab · drop on [+] for a new tab",
         "  Left-drag — select text → copy to clipboard (minimum travel: mouse-drag-threshold)",

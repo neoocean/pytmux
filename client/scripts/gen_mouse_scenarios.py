@@ -105,13 +105,13 @@ def scenarios():
             for track in (0, 1, 2, 3):
                 for dc in ("on", "off", "shift"):
                     for g, steps in gestures(BODY, button, shift, ctrl):
-                        # 오른쪽 버튼은 누름에서 메뉴로 끝난다 — 손짓 하나면 된다.
-                        if button == 3 and g != "click":
-                            continue
+                        # 오른쪽 버튼은 메뉴를 안 연다(pytmux-689) — 추적 앱이면 넘김(끌기·
+                        # 뗌까지 이어진다), 아니면 삼킴. 그래서 손짓 전부를 잰다.
                         add(f"A_b{button}_{mods_name}_t{track}_dc{dc}_{g}",
                             steps, track=track, drag_copy=dc)
-    # A' 비활성 패널 위(포커스 이동) · 마우스 안 켠 패널.
-    for button in (1, 2):
+    # A' 비활성 패널 위(포커스 이동) · 마우스 안 켠 패널. 버튼 3 은 포커스를 **안** 옮긴다
+    # (pytmux-689 — 추적 앱이 없으면 삼킨다).
+    for button in (1, 2, 3):
         for g, steps in gestures(BODY2, button, False, False):
             add(f"A2_b{button}_shellpane_{g}", steps, track=2)
     # Alt 는 정본이 안 본다(meta) — 평클릭과 같아야 한다.

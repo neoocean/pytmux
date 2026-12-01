@@ -121,7 +121,9 @@ class ServerCmdMixin:
 
     @_cmd("search", FULL)
     async def _cmd_search(self, client, sess, msg):
-        self.search_pane(sess, msg.get("query"), msg.get("direction", "up"))
+        y0, y1 = msg.get("y0"), msg.get("y1")
+        rows = (y0, y1) if type(y0) is int and type(y1) is int and y0 <= y1 else None
+        self.search_pane(sess, msg.get("query"), msg.get("direction", "up"), rows=rows)
 
     @_cmd("search_all", HANDLED)
     async def _cmd_search_all(self, client, sess, msg):
@@ -528,7 +530,17 @@ class ServerCmdMixin:
         # 하고(스냅샷 갱신) ② 요청 클라에 layout+screen 전체 프레임을 다시 보낸다
         # (stale 스냅샷 교체). 원격 보기 중엔 _handle_cmd 의 릴레이 라우팅이 먼저
         # 잡아 업스트림으로 릴레이하므로 여기 로컬 경로엔 오지 않는다.
-        self._induce_redraw_all()
+        # pytmux-710: `scope: "window"` 는 탭 전환이 저절로 보내는 요청이다 — 새로 보이는
+        # 탭의 패널만 흔든다. 전 탭을 흔들면 안 보이는 탭의 앱까지 전부 다시 그려 서버
+        # 루프와 pty-host 가 그 출력을 소화하느라 전환 화면이 늦게 정착했다. 사람이 친
+        # `redraw` 는 종전대로 전부다.
+        win = sess.active_window if (
+            msg.get("scope") == "window" and sess is not None) else None
+        if win is not None:
+            for p in win.panes():
+                self._nudge_winsize(p)
+        else:
+            self._induce_redraw_all()
         await self._send_full(client)
 
     @_cmd("request_version", HANDLED)

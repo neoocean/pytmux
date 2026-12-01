@@ -1,14 +1,15 @@
 """claude-prompt-history 서버 측 — 프롬프트 추적·status 직렬화·스크롤백 점프.
 
 textual 무관. 입력 바이트 스트림에서 (멀티라인) 프롬프트를 누적하고 Enter(\\r)에 제출로
-확정해 패널별 `_ph_history` 에 쌓는다. 점프는 코어 model.py 의 앵커/hist_total 에 의존하지
-않고, 제출된 프롬프트 텍스트를 **스크롤백에서 검색**해 그 줄을 뷰포트 맨 위로 올리는
-`pane.scroll` 오프셋을 계산한다(회전으로 사라졌으면 graceful 실패).
+확정해 패널별 `_ph_history` 에 쌓는다. 서버 판은 제출 번호로 현재 Claude 블록의 시작 행을
+찾고, 번호 없는 옛 이력은 스크롤백에서 프롬프트 글자를 찾는다. 두 길 모두 그 줄을 기준으로
+`pane.scroll` 오프셋을 맞춘다.
 
 Claude 패널 판정은 claude-code 가 세우는 `pane._claude` 를 getattr 로 약하게 읽는다 —
 claude-code 가 없으면 아무 프롬프트도 기록하지 않는다(하드 참조 금지)."""
 from __future__ import annotations
 
+import base64
 import time
 
 _HIST_CAP = 200           # 패널당 보관 상한
@@ -38,6 +39,22 @@ def _esc_press(pane, now) -> bool:
     return False
 
 
+def history_ids(pane):
+    """구버전 저장에 번호가 없으면 오래된 항목부터 번호를 채운다."""
+    history = getattr(pane, "_ph_history", ())
+    ids = getattr(pane, "_ph_ids", None)
+    if ids is None:
+        ids = pane._ph_ids = []
+    next_id = getattr(pane, "_ph_next_id", 0)
+    if len(ids) < len(history):
+        missing = len(history) - len(ids)
+        ids.extend(range(next_id, next_id + missing))
+        pane._ph_next_id = next_id + missing
+        # 채운 번호는 직렬화·status 에 쓰되 옛 항목은 판에서 글자 검색을 유지한다.
+        pane._ph_legacy_before = pane._ph_next_id
+    return ids
+
+
 def track_input(pane, data: bytes, now=None):
     r"""입력 바이트에서 현재 (멀티라인) 프롬프트를 누적하고 제출(Enter=\r)에 한 항목으로
     확정한다. CSI/ESC 시퀀스(화살표 등)는 건너뛰고, \n(Shift+Enter)은 줄바꿈으로 누적만
@@ -57,6 +74,7 @@ def track_input(pane, data: bytes, now=None):
     hist = getattr(pane, "_ph_history", None)
     if hist is None:
         hist = pane._ph_history = []
+    ids = history_ids(pane)
     i, n = 0, len(text)
     while i < n:
         ch = text[i]
@@ -79,10 +97,17 @@ def track_input(pane, data: bytes, now=None):
             buf += "\n"
         elif ch == "\r":                 # Enter: 제출 경계 → 누적분을 한 항목으로 확정
             line = buf.strip()
-            if line and (not hist or hist[-1] != line):   # 연속 중복 제외
-                hist.append(line)
-                if len(hist) > _HIST_CAP:
-                    del hist[:-_HIST_CAP]
+            if line:
+                hist_id = getattr(pane, "_ph_next_id", 0)
+                pane._ph_next_id = hist_id + 1
+                if hist and hist[-1] == line:
+                    ids[-1] = hist_id   # 연속 중복은 한 항목으로 유지하고 최신 번호를 쓴다
+                else:
+                    hist.append(line)
+                    ids.append(hist_id)
+                    if len(hist) > _HIST_CAP:
+                        del hist[:-_HIST_CAP]
+                        del ids[:-_HIST_CAP]
             buf = ""
         elif ch == "\x03":               # Ctrl+C: claude 가 입력칸을 비운다 → 누적분 버림
             buf = ""                     # (안 버리면 다음 제출에 붙는다 — pytmux-561)
@@ -94,22 +119,48 @@ def track_input(pane, data: bytes, now=None):
     pane._ph_inbuf = buf[-_INBUF_CAP:]
 
 
-def status_fields(server, win, msg, full):
+def status_fields(server, win, msg, full, client=None):
     """status 메시지에 미리보기 행수와 패널별 프롬프트 히스토리(tail)를 싣는다. 히스토리는
-    드물게 바뀌므로 **변할 때만**(또는 full resync) 실어 ssh 트래픽을 아낀다(_ph_sent
-    디바운스). full 은 _ph_sent 를 건드리지 않는다(주기 flush 의 공유 디바운스 비오염)."""
+    드물게 바뀌므로 **변할 때만**(또는 full resync) 실어 ssh 트래픽을 아낀다(디바운스).
+
+    ★ 「무엇을 이미 보냈나」는 **이 status 를 받을 클라**의 것이다(pytmux-692 ·
+    `client._ph_sent` = {패널 id: 보낸 (글, 번호) tail}). 클라는 `ph_panes` 에 없는 패널의 이력을
+    버리고 `h` 가 빠진 항목은 직전 값을 물리므로, 기록이 클라와 어긋나면 클라는 **빈
+    이력**을 들고 고정 바(pytmux-560)를 못 세운다. 종전에는 기록이 패널 하나에 있어
+    ① 패널이 목록에서 한 번 빠졌다 돌아오면(Claude 판정 깜빡임 · 다른 탭이 활성) 다시
+    안 실렸고 ② 클라가 둘이면 먼저 받은 쪽만 새 이력을 받았다. 그래서 이번 목록에 없는
+    패널의 기록은 지운다 — 다시 실릴 때 `h` 가 반드시 따라간다.
+
+    `client` 를 모르면(구 호출부) 종전처럼 패널에 기록한다. full 은 그 공유 기록을 건드리지
+    않는다(주기 flush 의 디바운스 비오염) — 클라별 기록은 그 클라가 받았으므로 갱신한다."""
     msg["ph_max_lines"] = getattr(server, "_ph_max_lines", 3)
-    entries = []
+    sent = None
+    if client is not None:
+        sent = getattr(client, "_ph_sent", None)
+        if sent is None:
+            sent = client._ph_sent = {}
+    entries, listed = [], set()
     for p in (win.panes() if win else ()):
         if not _is_claude(p):
+            if sent is None:
+                p._ph_sent = None       # 빠졌다 돌아오면 다시 싣는다(①)
             continue
-        tail = list(getattr(p, "_ph_history", []))[-_TAIL:]
+        listed.add(p.id)
+        texts = list(getattr(p, "_ph_history", []))[-_TAIL:]
+        ids = history_ids(p)[-_TAIL:]
+        tail = (texts, ids)
         e = {"id": p.id}
-        if full or tail != getattr(p, "_ph_sent", None):
-            e["h"] = tail
-            if not full:
+        prev = sent.get(p.id) if sent is not None else getattr(p, "_ph_sent", None)
+        if full or tail != prev:
+            e["h"], e["ids"] = tail
+            if sent is not None:
+                sent[p.id] = tail
+            elif not full:
                 p._ph_sent = tail
         entries.append(e)
+    if sent is not None:
+        for pid in [k for k in sent if k not in listed]:
+            del sent[pid]               # 클라가 버린 패널 — 다시 실릴 때 h 를 싣는다
     msg["ph_panes"] = entries
 
 
@@ -164,18 +215,27 @@ def scroll_to_prompt(server, sess, index: int, pane_id=None) -> bool:
         return False
     h = getattr(screen, "history", None)
     hist = list(h.top) if h is not None else []
-    lines_n = screen.lines
-    cols = screen.columns
-    full = hist + [screen.buffer[y] for y in range(lines_n)]
-    total = len(full)
-    target = None
-    for j in range(total - 1, -1, -1):       # 아래(최근)에서 위로 — 가장 최근 등장
-        if first in _plain_line(full[j], cols):
-            target = j
-            break
-    if target is None:
-        return False
-    scroll = total - lines_n - target
-    p.scroll = max(0, min(scroll, len(hist)))
-    p.dirty = True
-    return True
+    full = hist + [screen.buffer[y] for y in range(screen.lines)]
+    for j in range(len(full) - 1, -1, -1):   # 아래(최근)에서 위로 — 가장 최근 등장
+        if first in _plain_line(full[j], screen.columns):
+            scroll_to_row(p, j)
+            return True
+    return False
+
+
+def scroll_to_row(pane, row):
+    """절대 행을 뷰포트 위로 올린다. 라이브 화면 안의 행이면 바닥까지 간다."""
+    pane.scroll_by(pane._history_len() - row - pane.scroll)
+
+
+def copy_block_reply(pane, blocks, index):
+    """copy_range 와 같은 행 추출, 턴 목록 판과 같은 사용자 복사 회신."""
+    block = blocks[index]
+    start = block["start"]
+    end = block.get("end")                 # 와이어의 끝은 배타다
+    if end is None:
+        end = (blocks[index + 1]["start"] if index + 1 < len(blocks)
+               else pane._history_len() + pane.screen.lines)
+    text = pane.extract_range(start, 0, max(start, end - 1), pane.screen.columns - 1)
+    return {"t": "clipboard", "pane": pane.id, "src": "user",
+            "data": base64.b64encode(text[:1_000_000].encode("utf-8")).decode("ascii")}

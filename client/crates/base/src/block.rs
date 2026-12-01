@@ -33,6 +33,67 @@ impl BlockState {
     }
 }
 
+/// 대화 턴의 응답 상태.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnState {
+    Responding,
+    Done,
+    Interrupted,
+}
+
+/// 서버가 선택으로 보내는 대화 턴 정보.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TurnMeta {
+    /// 응답이 시작하는 스크롤백 절대 행.
+    pub body_row: Option<usize>,
+    pub state: Option<TurnState>,
+    /// 이 턴 앞에서 `/clear` 로 대화를 지웠는가.
+    pub clear_before: bool,
+    /// 입력 이력 항목 번호.
+    pub history_id: Option<u64>,
+}
+
+/// 세션의 블록 선택 모드에서 복사할 부분.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockCopy {
+    Whole,
+    Prompt,
+    Response,
+}
+
+/// 세션의 블록 선택 모드 안에서 할 일.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockSelectionKey {
+    Move { next: bool, extend: bool },
+    Copy(BlockCopy),
+}
+
+/// 기존 모드 전이의 결과에 블록 선택 키를 더한다. 블록 모드 안에서만 부른다.
+pub fn block_selection_key(
+    outcome: &crate::keys::KeyOutcome,
+    key: crate::keys::Key,
+    mods: crate::keys::Mods,
+) -> Option<BlockSelectionKey> {
+    use crate::keys::{BlockKey, Key, KeyOutcome, Mods};
+    use BlockCopy::{Prompt, Response, Whole};
+    use BlockSelectionKey::{Copy, Move};
+
+    Some(match outcome {
+        KeyOutcome::Block(BlockKey::Next) => Move { next: true, extend: false },
+        KeyOutcome::Block(BlockKey::Prev) => Move { next: false, extend: false },
+        KeyOutcome::Block(BlockKey::Copy) => Copy(Whole),
+        KeyOutcome::Ignored if mods == Mods::NONE => match key {
+            Key::ShiftDown => Move { next: true, extend: true },
+            Key::ShiftUp => Move { next: false, extend: true },
+            Key::Char('y') => Copy(Whole),
+            Key::Char('p') => Copy(Prompt),
+            Key::Char('r') => Copy(Response),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 /// 명령 한 번의 실행.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
@@ -43,6 +104,7 @@ pub struct Block {
     /// 출력. 줄 단위로 보관한다 — 뷰가 접거나 잘라 쓸 수 있어야 하기 때문이다.
     pub output: Vec<String>,
     pub state: BlockState,
+    pub turn: TurnMeta,
 }
 
 impl Block {
@@ -57,6 +119,7 @@ impl Block {
             cwd: cwd.into(),
             output: output.into_iter().map(Into::into).collect(),
             state,
+            turn: TurnMeta::default(),
         }
     }
 
@@ -320,6 +383,14 @@ impl BlockList {
             Action::EnterScroll => false,
         }
     }
+}
+
+/// 고른 프롬프트가 뷰포트 밖이면 시작 행으로 스크롤할 거리(과거 방향이 양수).
+pub fn follow_prompt_delta(top: usize, height: usize, start: usize) -> Option<i64> {
+    if start >= top && start - top < height {
+        return None;
+    }
+    Some((top as i128 - start as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64)
 }
 
 /// 세션 뷰의 블록 고르기(`[block]` 모드 · pytmux-18) 자리를 **지금 목록 안으로** 접는다.

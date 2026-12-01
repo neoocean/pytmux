@@ -117,13 +117,19 @@ def main():
             def run(name, *, windows, env, home=None):
                 # `home` = (실제 경로, 자리표시자) — `PYTMUX_HOME=~/…` 처럼 홈을 펴야 하는
                 # 시나리오만 준다(pytmux-586 G9 · 정본 `abspath(expanduser(h))`).
+                # ⚠ Windows 의 `expanduser` 는 `HOME` 을 안 보고 `USERPROFILE` 을 본다
+                # (파이썬 3.8+). `HOME` 만 세우면 이 상자의 진짜 홈이 픽스처에 새어
+                # `endpoints.json` 신선도가 Windows 에서만 늘 운다 — 둘 다 세운다.
                 keep = {k: os.environ.get(k)
-                        for k in ("XDG_RUNTIME_DIR", "LOCALAPPDATA", "PYTMUX_HOME", "HOME")}
+                        for k in ("XDG_RUNTIME_DIR", "LOCALAPPDATA", "PYTMUX_HOME", "HOME",
+                                  "USERPROFILE")}
                 for k in keep:
-                    os.environ.pop(k, None)
+                    if k != "USERPROFILE":
+                        os.environ.pop(k, None)
                 os.environ.update({k: v for k, v in env.items() if v is not None})
                 if home is not None:
                     os.environ["HOME"] = home[0]
+                    os.environ["USERPROFILE"] = home[0]
                 ipc.IS_WINDOWS = windows
                 subs = [(os.path.abspath(home_real), HOME)]
                 if home is not None:

@@ -111,6 +111,121 @@ async def test_host_resume_reattach_keeps_session():
         await _stop_host(host, htask, d, clientA, clientB)
 
 
+class _StubHost:
+    """host 클라 대역 — make_pane 은 가짜 프록시, close_pane 호출을 적는다."""
+
+    def __init__(self):
+        self.closed = []
+
+    def make_pane(self, hpid, cols, rows):
+        class _Proc:
+            pid = -1
+
+            def close(_self):
+                self.closed.append(hpid)
+
+            def stop_reader(_self):
+                pass
+
+            def set_winsize(_self, rows, cols):
+                pass
+
+            def write(_self, data):
+                pass
+        return _Proc()
+
+    def close_pane(self, hpid):
+        self.closed.append(hpid)
+
+
+def _resume_state(tabs):
+    """tabs = [(이름, 루트 spec)] → resume 상태 dict(version 1)."""
+    from pytmuxlib.model import Pane
+
+    def leaf(hpid):
+        p = Pane(-1, -1, 80, 24)
+        p.host_pane_id = hpid
+        return {"type": "pane", "pane": p.export_state()}
+
+    def build(spec):
+        if isinstance(spec, int):
+            return leaf(spec)
+        orient, a, b = spec
+        return {"type": "split", "orient": orient, "ratio": 0.37,
+                "a": build(a), "b": build(b)}
+    return {"version": 1, "sessions": [{"name": "0", "tabs": [
+        {"index": i, "name": name, "window": {"root": build(root), "active_pid": None}}
+        for i, (name, root) in enumerate(tabs)]}]}
+
+
+async def test_host_resume_collapses_dead_leaf_keeps_tab():
+    """pytmux-663: 분할의 리프 하나가 host 생존 목록에 없으면 그 리프만 접는다.
+
+    종전에는 리프 하나의 실패가 예외로 올라가 **탭 전체**가 버려졌고, 이미 재바인딩한
+    형제의 close() 가 host 의 실제 패널까지 닫았다(2 tabs·3 panes → 1 tab·1 pane)."""
+    import json
+    srv, task, sock = await server_only()
+    state_path = tempfile.mktemp(suffix=".resume.json")
+    try:
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(_resume_state([("split", ("tb", 1, 2)), ("single", 3)]), f)
+        stub = _StubHost()
+        srv._pty_host = stub
+        srv._attach_reader = lambda pane: None          # 가짜 프록시라 리더는 안 단다
+        srv._host_resume_alive = {1, 3}                 # 2 만 갭 중에 죽었다
+        assert srv.restore_resume_state(state_path)
+        tabs = next(iter(srv.sessions.values())).tabs
+        assert [t.name for t in tabs] == ["split", "single"], [t.name for t in tabs]
+        assert [[p.host_pane_id for p in t.window.panes()] for t in tabs] == [[1], [3]]
+        assert stub.closed == [], f"살아 있는 형제를 닫았다: {stub.closed}"
+
+        # 대조군: 셋 다 살아 있으면 분할이 그대로 돌아온다.
+        srv.sessions.clear()
+        with open(state_path, "w", encoding="utf-8") as f:
+            json.dump(_resume_state([("split", ("tb", 1, 2)), ("single", 3)]), f)
+        srv._host_resume_alive = {1, 2, 3}
+        assert srv.restore_resume_state(state_path)
+        tabs = next(iter(srv.sessions.values())).tabs
+        root = tabs[0].window.root
+        assert (root.orient, root.ratio) == ("tb", 0.37)
+        got = [sorted(p.host_pane_id for p in t.window.panes()) for t in tabs]
+        assert got == [[1, 2], [3]], got
+        assert (root.a.host_pane_id, root.b.host_pane_id) == (1, 2)
+    finally:
+        srv._pty_host = None
+        srv.sessions.clear()
+        try:
+            os.unlink(state_path)
+        except OSError:
+            pass
+        await teardown(srv, task, sock)
+
+
+async def test_resume_gate_holds_hello_until_restore_done():
+    """pytmux-663: resume 기동에서 복원 전에 온 연결은 게이트에서 기다린다.
+
+    게이트가 없으면 자동 재접속 클라의 hello 가 기본 세션을 먼저 만들어
+    `not self.sessions` 로 resume 이 통째로 건너뛰어진다."""
+    srv, task, sock = await server_only()
+    try:
+        gate = srv._resume_gate = asyncio.Event()
+        from pytmuxlib import ipc
+        reader, writer = await ipc.open_connection(sock)
+        from pytmuxlib.protocol import read_msg, write_msg
+        await write_msg(writer, {"t": "list", "token": srv.auth_token})
+        reply = asyncio.ensure_future(read_msg(reader))
+        done, _ = await asyncio.wait({reply}, timeout=0.3)
+        assert not done, "게이트가 닫혀 있는데 요청이 처리됐다"
+        srv._open_resume_gate()
+        msg = await asyncio.wait_for(reply, 5)
+        assert msg["t"] == "list", msg
+        assert gate.is_set()
+        writer.close()
+    finally:
+        srv._resume_gate = None
+        await teardown(srv, task, sock)
+
+
 async def test_host_resume_skips_dead_pane():
     """갭 중 죽은(host 가 안 들고 있는) 패널은 복원에서 건너뛴다(_host_resume_alive 부재)."""
     if pty_backend.IS_WINDOWS:

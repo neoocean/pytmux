@@ -83,6 +83,24 @@ CASES = [
     ("시작 열을 안 주면 이어붙는다",
      "a" * 40 + "\n" + "b" * 60 + "\n" + "  | 이어지는 낱말",
      60, 0),
+    # ③' `! 명령` 문단은 한 줄이다 — `;` 로 끝난 접힘도 잇는다(pytmux-691 제보 모양).
+    ("느낌표 명령은 세미콜론 접힘도 잇는다",
+     "! powershell -Command \"$a=New-Action -Execute wscript.exe -Arg 'x';\n"
+     "  $t=New-Trigger -Once -At (Get-Date).AddMinutes(1) -Interval 5;\n"
+     "  Register-Task -Action $a -Trigger $t -Force\"",
+     64, 2),
+    # 대조군: 같은 모양인데 머리가 `! ` 가 아니면 ③ 이 종전대로 막는다.
+    ("느낌표가 없으면 세미콜론에서 멈춘다",
+     "powershell -Command \"$a=New-Action -Execute wscript.exe -Arg 'x';\n"
+     "  $t=New-Trigger -Once -At (Get-Date).AddMinutes(1) -Interval 5;\n"
+     "  Register-Task -Action $a -Trigger $t -Force\"",
+     64, 4),
+    # 입력창에 친 `❯ ! …` 도 머리로 본다.
+    ("입력창 느낌표 명령도 잇는다",
+     "❯ ! powershell -Command \"$a=New-Action -Execute wscript.exe -Arg 'x';\n"
+     "  $t=New-Trigger -Once -At (Get-Date).AddMinutes(1) -Interval 5;\n"
+     "  Register-Task -Action $a -Trigger $t -Force\"",
+     66, 0),
     # CJK 는 두 칸이라 len() 으로 재면 어긋난다.
     ("한글은 두 칸으로 센다",
      "한글로만 이루어진 줄인데 폭을 거의 다 채운다 그리고 여기서\n"
