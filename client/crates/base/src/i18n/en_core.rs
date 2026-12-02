@@ -212,6 +212,9 @@ pub static EN: &[(&str, &str)] = &[
     ("── 블록 선택 모드 ──", "── block select mode ──"),
     ("한 블록씩 이동", "Move one block at a time"),
     ("고른 블록 전체 복사", "Copy the whole block selection"),
+    ("고른 블록 접기·펼치기", "Toggle folding for the picked block"),
+    ("패널의 접힘 모두 풀기", "Unfold all blocks in the pane"),
+    ("대체 화면에서는 블록을 접거나 펼칠 수 없습니다", "Block folding is unavailable on the alternate screen"),
     ("블록 선택 범위 늘리기·줄이기", "Extend or shrink the block selection"),
     ("프롬프트 복사", "Copy prompt"),
     ("응답 복사", "Copy response"),
@@ -426,8 +429,8 @@ pub static EN: &[(&str, &str)] = &[
     ("가로 │", "side │"),
     ("세로 ─", "stack ─"),
     (
-        "(↑↓ 고르기 · → 하위 · ← 뒤로 · Enter 실행 · Esc 취소)",
-        "(↑↓ choose · → submenu · ← back · Enter run · Esc cancel)",
+        "(←→ 메뉴 이동 · ↑↓ 항목 고르기 · Enter 열기/실행 · Esc/F10 뒤로)",
+        "(←→ switch menus · ↑↓ choose an item · Enter open/run · Esc/F10 back)",
     ),
     ("(↑↓ 고르기 · Enter 적용 · Esc 취소)", "(↑↓ choose · Enter apply · Esc cancel)"),
     // 저장된 레이아웃 판(pytmux-623) — 정본 `screen.layout_load`·`layout_to_*`·`no_layouts`.

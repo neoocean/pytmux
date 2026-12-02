@@ -2276,6 +2276,23 @@ fn the_claude_state_becomes_an_icon_not_a_glyph() {
     }
 }
 
+/// pytmux-714: esc 로 끊긴 채인 탭(`interrupted`)은 idle 고리와 **다른 그림**(세로 막대 둘)이고,
+/// 정본 글리프 `⏸` 를 글자로 찍지 않는다.
+#[test]
+fn an_interrupted_tab_draws_a_pause_icon_not_the_idle_ring() {
+    let none = shape_count(vec![layout_one_pane(), tabs_with_claude(None, false)]);
+    let idle = shape_count(vec![layout_one_pane(), tabs_with_claude(Some("idle"), false)]);
+    let paused =
+        shape_count(vec![layout_one_pane(), tabs_with_claude(Some("interrupted"), false)]);
+    assert!(paused > none, "중단 상태가 왔는데 아이콘이 없다({none} → {paused})");
+    assert_ne!(paused, idle, "중단이 idle 고리와 같은 그림이다");
+    let painted = painted_after(
+        vec![layout_one_pane(), tabs_with_claude(Some("interrupted"), false)],
+        &[],
+    );
+    assert!(!painted.iter().any(|t| t.contains('⏸')), "정본 글리프를 글자로 찍고 있다");
+}
+
 #[test]
 fn an_unknown_claude_state_draws_nothing_instead_of_guessing() {
     // 서버가 모르는 값을 보내면 **지어내지 않는다**.
@@ -3351,6 +3368,200 @@ fn three_tabs() -> Vec<ServerMessage> {
     ]
 }
 
+fn tab_preview_tabs() -> Vec<ServerMessage> {
+    vec![
+        layout_one_pane(),
+        serde_json::from_value(serde_json::json!({"t": "status", "windows": [
+            {"index": 0, "name": "하나", "wid": 10, "active": true},
+            {"index": 1, "name": "둘", "wid": 20},
+            {"index": 2, "name": "셋", "wid": 30},
+            {"index": 3, "name": "원격", "wid": 40, "remote": true},
+            {"index": 4, "name": "옛 서버"},
+        ]}))
+        .unwrap(),
+    ]
+}
+
+#[test]
+fn tab_preview_subscribes_once_after_dwell_and_closes_on_leave_or_press() {
+    let (mut view, tx, sent) = harness();
+    view.config.mouse = true;
+    for msg in tab_preview_tabs() {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    let commands = || {
+        sent.lock().unwrap().iter().filter_map(|item| match item {
+            Outgoing::Command(Command::TabPreview { wid, on }) => Some((*wid, *on)),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+
+    let now = Instant::now();
+    let ms = |n| std::time::Duration::from_millis(n);
+    for i in [0, 3, 4] {
+        view.preview_hovered_tab_for_test = Some(i);
+        view.tick_tab_preview(now);
+        view.tick_tab_preview(now + ms(400));
+        view.pump_headless();
+        assert!(commands().is_empty());
+    }
+
+    view.preview_hovered_tab_for_test = Some(1);
+    view.tick_tab_preview(now);
+    view.tick_tab_preview(now + ms(399));
+    view.pump_headless();
+    assert!(commands().is_empty());
+
+    view.tick_tab_preview(now + ms(400));
+    view.tick_tab_preview(now + ms(401));
+    view.pump_headless();
+    assert_eq!(commands(), [(20, true)]);
+
+    view.preview_hovered_tab_for_test = Some(2);
+    view.tick_tab_preview(now + ms(500));
+    view.tick_tab_preview(now + ms(899));
+    view.pump_headless();
+    assert_eq!(commands(), [(20, true), (20, false)]);
+    view.tick_tab_preview(now + ms(900));
+    view.pump_headless();
+    assert_eq!(commands(), [(20, true), (20, false), (30, true)]);
+
+    view.preview_hovered_tab_for_test = None;
+    view.pump_headless();
+    view.pump_headless();
+    assert_eq!(commands(), [(20, true), (20, false), (30, true), (30, false)]);
+
+    view.preview_hovered_tab_for_test = Some(1);
+    view.tick_tab_preview(now + ms(1000));
+    view.tick_tab_preview(now + ms(1400));
+    view.pump_headless();
+    assert!(view.begin_tab_press(1));
+    view.tick_tab_preview(now + ms(2000));
+    view.pump_headless();
+    assert_eq!(
+        commands(),
+        [(20, true), (20, false), (30, true), (30, false), (20, true), (20, false)],
+    );
+}
+
+#[test]
+fn tab_preview_closes_and_unsubscribes_when_cursor_leaves_window() {
+    use warpui::platform::WindowStyle;
+    use warpui::{EntityIdSet, Presenter, WindowInvalidation};
+    use warpui_core::event::Event;
+
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, sent) = harness();
+        view.config.mouse = true;
+        for msg in tab_preview_tabs() {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+
+        let (window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        let mut presenter = Presenter::new(window_id);
+        let mut updated = EntityIdSet::default();
+        updated.insert(app.root_view_id(window_id).unwrap());
+        app.update(move |ctx| {
+            presenter.invalidate(WindowInvalidation { updated, ..Default::default() }, ctx);
+            let scene = presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
+            let tab = scene.painted_texts().find(|t| t.text.contains("둘")).unwrap();
+            let position = vec2f(
+                tab.bounds.origin().x() + 1.,
+                tab.bounds.origin().y() + tab.bounds.height() / 2.,
+            );
+            let mouse_move = |position| Event::MouseMoved {
+                position,
+                cmd: false,
+                shift: false,
+                is_synthetic: false,
+            };
+            let commands = || {
+                sent.lock().unwrap().iter().filter_map(|item| match item {
+                    Outgoing::Command(Command::TabPreview { wid, on }) => Some((*wid, *on)),
+                    _ => None,
+                }).collect::<Vec<_>>()
+            };
+
+            presenter.dispatch_event(mouse_move(position), ctx);
+            handle.update(ctx, |view, _| {
+                let now = Instant::now();
+                assert_eq!(view.hovered_tab(), Some(1));
+                view.tick_tab_preview(now);
+                view.tick_tab_preview(now + TAB_PREVIEW_DELAY);
+                view.pump_headless();
+                assert_eq!(commands(), [(20, true)]);
+
+                let frame = serde_json::from_value(serde_json::json!({
+                    "t": "tab_preview", "wid": 20, "cols": 12, "rows": 4,
+                    "panes": [{"id": 1, "x": 0, "y": 0, "w": 12, "h": 4,
+                               "rows": [[["preview", {}]]]}],
+                })).unwrap();
+                tx.send(LinkEvent::Message(Box::new(frame))).unwrap();
+                view.pump_headless();
+                assert!(view.render_tab_preview().is_some());
+            });
+
+            // winit CursorLeft is delivered to the element tree as this outside move.
+            presenter.dispatch_event(mouse_move(vec2f(-1., -1.)), ctx);
+            handle.update(ctx, |view, _| {
+                view.pump_headless();
+                assert!(view.render_tab_preview().is_none(), "preview stayed open after leave");
+                assert_eq!(commands(), [(20, true), (20, false)]);
+                assert_eq!(view.hovered_tab(), None);
+                assert!(view.preview_hover.is_none());
+                assert!(view.state.tab_preview(20).is_none());
+            });
+        });
+    });
+}
+
+#[test]
+fn tab_preview_paints_live_frames_only_for_the_subscribed_tab() {
+    let paint = |wid, text: &'static str, leave| {
+        painted_scene_with_link(
+            tab_preview_tabs(),
+            &[],
+            move |view, tx| {
+                view.config.mouse = true;
+                view.preview_hovered_tab_for_test = Some(1);
+                let now = Instant::now();
+                view.tick_tab_preview(now);
+                view.tick_tab_preview(now + TAB_PREVIEW_DELAY);
+                view.pump_headless();
+                let send_frame = |wid, text| {
+                    let frame = serde_json::from_value(serde_json::json!({
+                        "t": "tab_preview", "wid": wid, "cols": 12, "rows": 4,
+                        "panes": [{"id": 1, "x": 0, "y": 0, "w": 12, "h": 4,
+                                   "rows": [[[text, {}]]]}],
+                    })).unwrap();
+                    tx.send(LinkEvent::Message(Box::new(frame))).unwrap();
+                };
+                send_frame(20, "");
+                view.pump_headless();
+                if leave {
+                    view.preview_hovered_tab_for_test = None;
+                    view.pump_headless();
+                }
+                send_frame(wid, text);
+                view.pump_headless();
+                if wid != 20 || leave {
+                    assert!(view.state.tab_preview(wid).is_none());
+                }
+            },
+            |scene| scene.layers().flat_map(|l| l.rects.iter()).count(),
+        )
+    };
+
+    let none = shape_count(tab_preview_tabs());
+    let blank = paint(20, "", false);
+    assert!(blank > none);
+    assert_eq!(paint(20, "ABC", false), blank + 3);
+    assert_eq!(paint(30, "ABC", false), blank);
+    assert_eq!(paint(20, "ABC", true), none);
+}
+
 #[test]
 fn the_harness_itself_carries_a_key_to_the_server() {
     // ★ 이 오라클이 먼저다. 하네스가 아무것도 안 나르면 **아래 전부가 공허하게 통과한다** —
@@ -4315,7 +4526,8 @@ fn selection_highlight_skips_a_press_and_a_collapsed_selection() {
     // 누르기만 했을 때와 끌다가 시작 칸으로 돌아왔을 때는 어느 칸도 칠하지 않는다.
     let mut view = selection_highlight_view(false);
     view.handle_mouse_down((2, 1), false);
-    assert_eq!(view.press, Some((1, 2, 1)), "누름이 기록되지 않았다");
+    assert!(matches!(view.press, Some(CanvasPress { pane: 1, at: (2, 1), fold_band: None })),
+        "누름이 기록되지 않았다");
     assert_selection_highlight(&view, [0..0, 0..0, 0..0, 0..0]);
 
     view.handle_mouse_drag(Some((5, 1)));
@@ -4464,7 +4676,7 @@ fn the_selection_end_follows_the_rows_that_scroll_in() {
     view.config.mouse_drag_threshold = 3;
     view.handle_mouse_down((7, 10), false);
     view.handle_mouse_drag(Some((7, 0)));
-    let row = |v: &SessionView| v.selection.as_ref().map(|s| s.focus.line);
+    let row = |v: &SessionView| v.selection.as_ref().map(|s| s.focus.at.line);
     assert_eq!(row(&view), Some(100), "끝점이 위 경계 행이 아니다");
     // 서버가 한 줄 굴린 화면을 보냈다 → 다음 박자에 끝점이 그 행으로 따라간다.
     tx.send(LinkEvent::Message(Box::new(screen(99)))).unwrap();
@@ -4700,6 +4912,7 @@ fn normal_mode_chrome_keys_open_their_surface_and_send_nothing_to_the_pane() {
     // F10 → 메뉴, 다시 F10 → 닫힘(정본 메뉴바 토글).
     view.handle_key(Key::Function(10), Mods::NONE);
     assert_eq!(view.screens.top(), Some(Screen::Menu), "F10 이 메뉴를 안 열었다");
+    assert!(!view.screens.menu_list_open());
     view.handle_key(Key::Function(10), Mods::NONE);
     assert_eq!(view.screens.top(), None, "메뉴 위 F10 이 안 닫았다");
     // F12 → 명령 줄(팔레트).
@@ -5430,6 +5643,25 @@ fn the_gui_clears_the_prompt_before_pasting_and_counts_characters() {
     );
 }
 
+/// pytmux-712: 작성창에서 글을 **다 지우고** Enter 하면 프롬프트를 비운다(붙여넣기는 없다) —
+/// 정본 `open_compose` 의 `done` 이 빈 글에도 먼저 백스페이스로 비우는 것과 같다. 종전 GUI 는
+/// 알림만 내고 아무것도 안 보내 Claude 의 프롬프트가 그대로 남았다.
+#[test]
+fn an_emptied_compose_clears_the_prompt_without_pasting() {
+    let out = sent_after(
+        claude_pane_messages(),
+        &[
+            (Key::Escape, Mods::NONE),
+            (Key::Insert, Mods::NONE),
+            (Key::Backspace, Mods::NONE),
+            (Key::Backspace, Mods::NONE),
+            (Key::Backspace, Mods::NONE),
+            (Key::Enter, Mods::NONE),
+        ],
+    );
+    assert_eq!(out, vec![Outgoing::Input(vec![0x7f, 0x7f, 0x7f])], "실제: {out:?}");
+}
+
 #[test]
 fn the_gui_does_not_scrape_a_shell_pane() {
     let out = sent_after(
@@ -5639,35 +5871,59 @@ fn a_tab_click_still_switches_after_a_lost_scrollbar_release() {
 
 #[test]
 fn a_tab_drag_dropped_on_the_canvas_joins_into_that_pane() {
-    // ★ 드롭 → core `drag_drop` → 두 명령이 **그 순서로**(select_pane_id 먼저 —
-    //   서버가 그 사이의 활성 패널에 붙는 것을 막는다. TUI 와 같은 표).
-    let (mut view, tx, sent) = harness();
-    for msg in three_tabs() {
-        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    for (at, orient, rect) in [
+        ((78, 5), "lr", (60., 1., 19., 8.)),
+        ((60, 8), "tb", (41., 5., 38., 4.)),
+    ] {
+        let (mut view, sent) = two_boxed_panes(3);
+        view.begin_tab_press(1);
+        view.tab_drag_over = Some(0);
+        assert!(view.handle_mouse_drag(Some(at)));
+        assert_eq!(view.tab_drag_split, Some((2, orient)));
+        assert_eq!(view.tab_split_rect(2, orient), Some(rect));
+        assert_eq!(view.tab_drag_over, None);
+
+        assert!(view.handle_mouse_up(Some(at)));
+        assert_eq!(view.tab_drag_split, None);
+        view.pump_headless();
+        let out = sent.lock().unwrap();
+        let commands: Vec<_> = out.iter().filter(|o| matches!(o, Outgoing::Command(_))).collect();
+        assert_eq!(
+            commands,
+            vec![
+                &Outgoing::Command(Command::SelectPaneId { id: 2 }),
+                &Outgoing::Command(Command::JoinPane { src: 1, horizontal: orient == "lr" }),
+            ],
+            "대상 패널 활성화와 합치기가 순서대로 나가야 한다"
+        );
     }
+}
+
+#[test]
+fn an_active_tab_dragged_onto_its_own_pane_does_not_join() {
+    let (mut view, sent) = two_boxed_panes(3);
+    let at = Some((78, 5));
+    view.begin_tab_press(0);
+    view.handle_mouse_drag(at);
+    assert_eq!(view.tab_drag_split, None);
+    assert!(view.handle_mouse_up(at));
     view.pump_headless();
-    // TabPress(1) 가 하는 일 — 엘리먼트 이벤트는 레이아웃 없이 못 세워 직접 세운다.
-    view.tab_drag = Some(1);
-    assert!(view.handle_mouse_up(Some((2, 2))), "드롭이 처리 안 됐다");
+    let out = sent.lock().unwrap();
+    assert!(!out.iter().any(|o| matches!(
+        o,
+        Outgoing::Command(Command::SelectPaneId { .. } | Command::JoinPane { .. })
+    )));
+}
+
+#[test]
+fn a_tab_drop_without_a_split_preview_falls_back_to_select() {
+    let (mut view, sent) = two_boxed_panes(3);
+    view.begin_tab_press(1);
+    assert!(view.handle_mouse_up(Some((78, 5))));
     view.pump_headless();
-    let out = sent.lock().unwrap().clone();
-    let wanted: Vec<&Outgoing> = out
-        .iter()
-        .filter(|o| {
-            matches!(
-                o,
-                Outgoing::Command(Command::SelectPaneId { .. } | Command::JoinPane { .. })
-            )
-        })
-        .collect();
-    assert_eq!(
-        wanted,
-        vec![
-            &Outgoing::Command(Command::SelectPaneId { id: 1 }),
-            &Outgoing::Command(Command::JoinPane { src: 1, horizontal: true }),
-        ],
-        "합치기 두 명령이 순서대로 안 나갔다: {out:?}"
-    );
+    let out = sent.lock().unwrap();
+    let commands: Vec<_> = out.iter().filter(|o| matches!(o, Outgoing::Command(_))).collect();
+    assert_eq!(commands, vec![&Outgoing::Command(Command::SelectWindow { index: 1, wid: None })]);
 }
 
 #[test]
@@ -5962,6 +6218,15 @@ fn painted_scene_setup<T: 'static>(
     setup: impl FnOnce(&mut SessionView) + 'static,
     take: impl FnOnce(&warpui_core::Scene) -> T + 'static,
 ) -> T {
+    painted_scene_with_link(messages, keys, |view, _| setup(view), take)
+}
+
+fn painted_scene_with_link<T: 'static>(
+    messages: Vec<ServerMessage>,
+    keys: &[(Key, Mods)],
+    setup: impl FnOnce(&mut SessionView, &std::sync::mpsc::Sender<LinkEvent>) + 'static,
+    take: impl FnOnce(&warpui_core::Scene) -> T + 'static,
+) -> T {
     use warpui::platform::WindowStyle;
     use warpui::{EntityIdSet, Presenter, WindowInvalidation};
     let keys = keys.to_vec();
@@ -5976,7 +6241,7 @@ fn painted_scene_setup<T: 'static>(
             view.handle_key(key, mods);
             view.pump_headless();
         }
-        setup(&mut view);
+        setup(&mut view, &tx);
         let (window_id, _handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
         let mut presenter = Presenter::new(window_id);
         let mut updated = EntityIdSet::default();
@@ -7670,6 +7935,10 @@ fn no_panel_stays_silent_when_it_has_nothing_to_show() {
     // 그 둘을 빼고 **본문에 글자가 있나**를 본다.
     let mut silent: Vec<String> = Vec::new();
     for screen in base::screens::Screen::all().iter().copied() {
+        // 메뉴 막대는 실제로 그린 프레임을 따로 잰다.
+        if screen == Screen::Menu {
+            continue;
+        }
         // 목록형이 아닌 판(읽는 판·입력 판)은 대상이 아니다 — 비어 있을 수가 없다.
         if !base::screens::Screens::is_list(screen) && screen != base::screens::Screen::Notices {
             continue;
@@ -8152,49 +8421,206 @@ fn plugin_commands_show_up_in_the_palette() {
 /// 실어도 화면에 남고(delete-to-disable 이 우리 쪽에서만 거짓), 새 플러그인이 낸 줄은
 /// 영영 안 뜬다.
 #[test]
-fn plugin_menu_rows_come_from_the_server() {
-    let painted = painted_after(
-        vec![layout_one_pane(), status_with_plugin_surface()],
-        // 메뉴는 `prefix Enter` 다(esc 모드의 Enter 는 다른 표다 — `BINDINGS`).
-        &[(Key::Char('b'), Mods::CTRL), (Key::Enter, Mods::NONE)],
-    );
-    assert!(
-        painted_contains(&painted, "플러그인  ›"),
-        "최상위에 플러그인 그룹이 없다: {painted:?}"
-    );
+fn f10_paints_the_menu_bar_and_opens_the_selected_dropdown() {
+    let f10 = [(Key::Function(10), Mods::NONE)];
+    let split = "패널 분할 │ (좌우)";
+    let closed = painted_after(vec![layout_one_pane()], &f10);
+    for label in ["패널", "레이아웃", "탭", "pytmux"] {
+        assert!(closed.iter().any(|text| text == label), "{label}: {closed:?}");
+    }
+    assert!(!painted_contains(&closed, split), "F10 에 목록까지 열렸다");
 
-    // 들어가면 **서버가 준 문구**가 보인다(정적 표에는 없는 글이다).
-    let inside = painted_after(
-        vec![layout_one_pane(), status_with_plugin_surface()],
-        &[
-            (Key::Char('b'), Mods::CTRL),
-            (Key::Enter, Mods::NONE),
-            // 패널▸ 레이아웃▸ 탭▸ **플러그인▸** — 정본이 끼우는 자리가 `탭` 다음이다.
-            (Key::Down, Mods::NONE),
-            (Key::Down, Mods::NONE),
-            (Key::Down, Mods::NONE),
-            (Key::Right, Mods::NONE),
-        ],
-    );
-    assert!(
-        painted_contains(&inside, "파일 관리자 ▤"),
-        "플러그인 서브메뉴에 서버가 준 줄이 없다: {inside:?}"
-    );
+    let mut keys = f10.to_vec();
+    keys.push((Key::Down, Mods::NONE));
+    painted_scene(vec![layout_one_pane()], &keys, move |scene| {
+        let bounds = |label| scene.painted_texts().find(|text| text.text == label).unwrap().bounds;
+        let pane = bounds("패널");
+        let pytmux = bounds("pytmux");
+        let row = bounds(split);
+        assert!(pane.origin_y() < 26. && pytmux.origin_y() < 26.);
+        assert!(row.origin_y() >= 26. && row.origin_x() < pane.origin_x());
+        assert!(pane.origin_x() < pytmux.origin_x());
+        let rects: Vec<_> = scene.layers().flat_map(|layer| layer.rects.iter()).collect();
+        use warpui::elements::Fill;
+        assert!(rects.iter().any(|r| matches!(r.background, Fill::Solid(c) if c == theme::ELEV)
+            && r.bounds.origin_y() == 0. && r.bounds.width() == 800.));
+        assert!(!rects.iter().any(|r| matches!(r.background, Fill::Solid(c) if c == theme::DIM_SCRIM)));
+    });
+
+    keys.push((Key::Right, Mods::NONE));
+    painted_scene(vec![layout_one_pane()], &keys, |scene| {
+        let bounds = |label| scene.painted_texts().find(|text| text.text == label).unwrap().bounds;
+        let layout = bounds("레이아웃").center();
+        let pane = bounds("패널").center();
+        let is_selected = |point| scene.layers().flat_map(|layer| layer.rects.iter()).any(|r| {
+            matches!(r.background, warpui::elements::Fill::Solid(c) if c == palette::SELECTED_BG)
+                && r.bounds.contains_point(point)
+        });
+        assert!(is_selected(layout) && !is_selected(pane));
+        let row = bounds("레이아웃 프리셋…");
+        assert!(row.origin_x() > pane.x() && row.origin_y() >= 26.);
+    });
+}
+
+#[test]
+fn the_menu_routes_clicks_and_hover_and_scrolls_in_a_short_window() {
+    use warpui::platform::WindowStyle;
+    use warpui::{EntityIdSet, Presenter, WindowInvalidation};
+    use warpui_core::event::{Event, ModifiersState};
+    use warpui_core::presenter::DispatchedActionKind;
+
+    warpui::App::test((), move |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        view.config.mouse = true;
+        view.handle_key(Key::Function(10), Mods::NONE);
+        let (window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        let mut presenter = Presenter::new(window_id);
+        let mut updated = EntityIdSet::default();
+        updated.insert(app.root_view_id(window_id).unwrap());
+        let invalidation = WindowInvalidation { updated, ..Default::default() };
+        app.update(move |ctx| {
+            let size = vec2f(300., 110.);
+            let paint = |presenter: &mut Presenter, ctx: &mut AppContext| {
+                presenter.invalidate(invalidation.clone(), ctx);
+                presenter.build_scene(size, 1., None, ctx)
+            };
+            let down = |position| Event::LeftMouseDown {
+                position,
+                modifiers: ModifiersState::default(),
+                click_count: 1,
+                is_first_mouse: false,
+            };
+            let dispatch = |presenter: &mut Presenter, ctx: &mut AppContext, event| {
+                let result = presenter.dispatch_event(event, ctx);
+                assert!(result.handled);
+                for action in &result.actions {
+                    if let DispatchedActionKind::Typed(action) = &action.kind {
+                        let action = action.as_ref().as_any().downcast_ref::<ViewAction>().unwrap();
+                        handle.update(ctx, |view, vc| view.handle_action(action, vc));
+                    }
+                }
+            };
+
+            let scene = paint(&mut presenter, ctx);
+            let label_at = |scene: &warpui_core::Scene, label| {
+                scene.painted_texts().find(|text| text.text == label).unwrap().bounds.center()
+            };
+            let pane = label_at(&scene, "패널");
+            dispatch(&mut presenter, ctx, down(pane));
+            dispatch(&mut presenter, ctx, Event::LeftMouseUp {
+                position: pane,
+                modifiers: ModifiersState::default(),
+            });
+            handle.update(ctx, |view, _| assert!(view.screens.menu_list_open()));
+
+            let scene = paint(&mut presenter, ctx);
+            let pytmux = label_at(&scene, "pytmux");
+            let move_to = |position| Event::MouseMoved {
+                position,
+                cmd: false,
+                shift: false,
+                is_synthetic: false,
+            };
+            let row = label_at(&scene, "패널 분할 │ (좌우)");
+            dispatch(&mut presenter, ctx, move_to(row));
+            dispatch(&mut presenter, ctx, move_to(pytmux));
+            handle.update(ctx, |view, _| {
+                assert_eq!(view.screens.menu_bar_index(), 3);
+                assert!(view.screens.menu_list_open());
+            });
+            let scene = paint(&mut presenter, ctx);
+            let dropdown = scene.layers().flat_map(|layer| layer.rects.iter())
+                .find(|r| matches!(r.background, warpui::elements::Fill::Solid(c) if c == theme::ELEV)
+                    && r.bounds.origin_y() == 26.)
+                .expect("풀다운 상자가 안 그려졌다").bounds;
+            assert!((dropdown.max_x() - size.x()).abs() < 1.);
+            assert!(dropdown.origin_x() < pytmux.x() && dropdown.max_y() <= size.y());
+            let last = "서버 종료 (모든 탭/셸 종료)";
+            assert!(!scene.painted_texts().any(|text| text.text == last));
+
+            handle.update(ctx, |view, _| { view.handle_key(Key::End, Mods::NONE); });
+            let scene = paint(&mut presenter, ctx);
+            assert!(dropdown.contains_point(label_at(&scene, last)));
+
+            let outside = vec2f(2., 100.);
+            dispatch(&mut presenter, ctx, down(outside));
+            handle.update(ctx, |view, _| {
+                assert_eq!(view.screens.top(), Some(Screen::Menu));
+                assert!(!view.screens.menu_list_open());
+            });
+            let _ = paint(&mut presenter, ctx);
+            dispatch(&mut presenter, ctx, down(outside));
+            handle.update(ctx, |view, _| assert_eq!(view.screens.top(), None));
+        });
+    });
+}
+
+#[test]
+fn enter_runs_the_painted_menu_item() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    for key in [Key::Function(10), Key::Down, Key::Enter] {
+        view.handle_key(key, Mods::NONE);
+    }
+    view.pump_headless();
+    assert_eq!(view.screens.top(), None);
+    let out = sent.lock().unwrap();
+    assert!(out.iter().any(|o| matches!(
+        o, Outgoing::Command(Command::Split { horizontal: true, .. })
+    )), "{out:?}");
+}
+
+#[test]
+fn colon_menu_opens_the_menu_bar() {
+    let mut keys = colon_typed("menu");
+    keys.push((Key::Enter, Mods::NONE));
+    let painted = painted_after_setup(vec![layout_one_pane()], &keys, |view| {
+        assert_eq!(view.screens.top(), Some(Screen::Menu));
+        assert!(!view.screens.menu_list_open());
+    });
+    assert!(painted.iter().any(|text| text == "pytmux"));
+}
+
+#[test]
+fn plugin_menu_rows_come_from_the_server() {
+    // prefix Enter 로도 같은 막대를 연다.
+    let mut keys = vec![(Key::Char('b'), Mods::CTRL), (Key::Enter, Mods::NONE)];
+    let messages = || vec![layout_one_pane(), status_with_plugin_surface()];
+    let painted = painted_after(messages(), &keys);
+    assert!(painted.iter().any(|text| text == "플러그인"), "{painted:?}");
+    assert!(!painted_contains(&painted, "파일 관리자 ▤"));
+
+    // 패널 → 레이아웃 → 탭 → 플러그인. 목록을 펴면 서버가 준 문구가 보인다.
+    keys.extend([(Key::Right, Mods::NONE); 3]);
+    keys.push((Key::Down, Mods::NONE));
+    let inside = painted_after(messages(), &keys);
+    assert!(painted_contains(&inside, "파일 관리자 ▤"), "{inside:?}");
+
+    let (mut view, tx, sent) = harness();
+    for msg in messages() {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    for (key, mods) in keys.into_iter().chain([(Key::Enter, Mods::NONE)]) {
+        view.handle_key(key, mods);
+    }
+    view.pump_headless();
+    assert_eq!(view.screens.top(), None);
+    assert!(sent.lock().unwrap().iter().any(|o| matches!(
+        o, Outgoing::Command(Command::PluginOpen { name, args }) if name == "mdir" && args.is_empty()
+    )));
 }
 
 /// 기여가 없으면 **그룹 자체가 없다**(delete-to-disable 이 화면에서도 먹는다).
 #[test]
 fn no_plugin_contributions_means_no_plugin_group() {
-    let painted = painted_after(
-        vec![layout_one_pane()],
-        &[(Key::Char('b'), Mods::CTRL), (Key::Enter, Mods::NONE)],
-    );
-    assert!(
-        !painted_contains(&painted, "플러그인  ›"),
-        "기여가 하나도 없는데 플러그인 그룹이 떴다: {painted:?}"
-    );
-    // 그리고 다른 그룹은 그대로다 — 이 오라클이 "메뉴가 안 열렸다"로 헛통과하지 않게.
-    assert!(painted_contains(&painted, "탭  ›"), "메뉴가 안 열렸다: {painted:?}");
+    let painted = painted_after(vec![layout_one_pane()], &[(Key::Function(10), Mods::NONE)]);
+    assert!(!painted.iter().any(|text| text == "플러그인"), "{painted:?}");
+    assert!(painted.iter().any(|text| text == "탭"), "{painted:?}");
 }
 
 /// 서버가 준 설정 줄과 **그 분류 탭**이 설정 화면에 서나(설계 P2).
@@ -8861,13 +9287,13 @@ fn end_then_enter_on_a_tabbed_panel_picks_the_last_visible_row_not_a_hidden_link
 }
 
 #[test]
-fn a_tab_drag_lights_the_tab_under_the_pointer_as_the_drop_target() {
+fn a_tab_drag_back_to_the_tab_bar_clears_the_split_preview_and_reorders() {
     // pytmux-471 — 「배선이었나 합성 마우스였나」의 **배선 절반**을 기계로 가른다.
     // 진짜 이벤트(누름 → 버튼 든 채 이동)를 요소 트리에 흘려 드롭 대상이 서는지 본다.
     use warpui::platform::WindowStyle;
     use warpui::{EntityIdSet, Presenter, WindowInvalidation};
     use warpui_core::event::{Event, ModifiersState};
-    let (over, lit_before, lit_after) = warpui::App::test((), move |mut app| async move {
+    let (over, lit_before, lit_after, commands) = warpui::App::test((), move |mut app| async move {
         let (link, tx, _sent) = ServerLink::detached("/tmp/test.sock");
         let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
         for msg in three_tabs() {
@@ -8893,7 +9319,7 @@ fn a_tab_drag_lights_the_tab_under_the_pointer_as_the_drop_target() {
                 // ⚠ 시험 글꼴은 글자 폭이 0 — 가로는 여백만큼만 갈린다(하네스 머리말).
                 vec2f(t.bounds.origin().x() + 1., t.bounds.origin().y() + t.bounds.height() / 2.)
             };
-            let (a, b) = (at("하나"), at("둘"));
+            let (a, b) = (at("둘"), at("하나"));
             let lit = |scene: &warpui_core::Scene| {
                 scene
                     .layers()
@@ -8912,23 +9338,37 @@ fn a_tab_drag_lights_the_tab_under_the_pointer_as_the_drop_target() {
             //   **버튼 든 채 이동이 hover 를 갱신하나**(상류 07-31 수정) + 그것을 읽는
             //   `handle_mouse_drag` 의 배선이다.
             let pressed = handle.read(&*ctx, |v, _| v.tab_drag);
-            if pressed.is_none() {
-                handle.update(ctx, |v, _| v.tab_drag = Some(0));
-            }
+            handle.update(ctx, |v, _| {
+                if pressed.is_none() {
+                    v.begin_tab_press(1);
+                }
+                assert!(v.handle_mouse_drag(Some((79, 2))));
+                assert_eq!(v.tab_drag_split, Some((1, "lr")));
+            });
             presenter.dispatch_event(
                 Event::LeftMouseDragged { position: b, modifiers: ModifiersState::default() },
                 ctx,
             );
             let over = handle.update(ctx, |v, _| {
-                v.handle_mouse_drag(None);
+                assert!(v.handle_mouse_drag(None));
+                assert_eq!(v.tab_drag_split, None);
                 v.tab_drag_over
             });
             presenter.invalidate(invalidation, ctx);
             let scene = presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
-            (over, lit_before, lit(&scene))
+            let commands = handle.update(ctx, |v, _| {
+                v.pending.clear();
+                assert!(v.handle_mouse_up(None));
+                v.pending.iter().filter_map(|o| match o {
+                    Outgoing::Command(command) => Some(command.clone()),
+                    _ => None,
+                }).collect::<Vec<_>>()
+            });
+            (over, lit_before, lit(&scene), commands)
         })
     });
-    assert_eq!(over, Some(1), "버튼 든 채 둘째 탭 위로 갔는데 드롭 대상이 안 섰다 — 배선이다");
+    assert_eq!(over, Some(0), "탭바로 돌아왔는데 첫째 탭이 드롭 대상으로 안 섰다");
+    assert_eq!(commands, vec![Command::MoveTab { index: 1, to: 0 }]);
     assert!(
         lit_after > lit_before,
         "드롭 대상은 섰는데 강조 테두리가 안 늘었다(전 {lit_before} · 후 {lit_after})"
@@ -12661,6 +13101,129 @@ fn block_band_screen(pane: i64, top: usize, alt: Option<bool>, scroll: usize) ->
     serde_json::from_value(wire).unwrap()
 }
 
+fn folded_block_screen(map: &[(usize, usize)], folded: &[usize], scroll: usize) -> ServerMessage {
+    let mut msg = block_band_screen(1, map[0].0, Some(false), scroll);
+    if let ServerMessage::Screen(screen) = &mut msg {
+        screen.view = Some(proto::message::FoldView {
+            map: map.to_vec(),
+            folded: folded.to_vec(),
+        });
+    }
+    msg
+}
+
+#[test]
+fn block_fold_keys_toggle_and_clear_from_the_server_view() {
+    let (mut view, tx, sent) = view_with_blocks_tx(&[(10, Some(13)), (13, Some(18))], 10);
+    assert!(view.apply_action_for_test(base::Action::SelectBlocks));
+    for (key, op) in [
+        ('z', FoldOp::Set { start: 13, folded: true }),
+        ('z', FoldOp::Set { start: 13, folded: false }),
+        ('Z', FoldOp::Clear),
+    ] {
+        assert!(view.handle_key(Key::Char(key), Mods::NONE));
+        view.pump_headless();
+        let sent_fold = std::mem::take(&mut *sent.lock().unwrap())
+            .into_iter()
+            .filter_map(|out| match out {
+                Outgoing::Command(cmd @ Command::Fold { .. }) => Some(cmd),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(sent_fold, vec![Command::Fold { pane: 1, op }]);
+        assert_eq!(view.mode.mode(), InputMode::Block);
+        if op == (FoldOp::Set { start: 13, folded: true }) {
+            let msg = folded_block_screen(&[(10, 10), (11, 11), (12, 12), (13, 17)], &[13], 0);
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+            view.pump_headless();
+        }
+    }
+}
+
+#[test]
+fn block_fold_keys_only_notify_on_the_alternate_screen() {
+    let (mut view, tx, sent) = view_with_blocks_tx(&[(10, Some(13))], 10);
+    tx.send(LinkEvent::Message(Box::new(block_band_screen(1, 10, Some(true), 0)))).unwrap();
+    view.pump_headless();
+    assert!(view.apply_action_for_test(base::Action::SelectBlocks));
+    for key in ['z', 'Z'] {
+        let notices = view.state.notices().len();
+        assert!(view.handle_key(Key::Char(key), Mods::NONE));
+        view.pump_headless();
+        assert!(!sent.lock().unwrap().iter().any(|out| {
+            matches!(out, Outgoing::Command(Command::Fold { .. }))
+        }));
+        assert_eq!(view.state.notices().len(), notices + 1);
+    }
+}
+
+#[test]
+fn dragging_a_fold_summary_copies_its_entire_raw_range() {
+    let (mut view, tx, sent) = view_with_blocks_tx(&[(11, Some(15))], 10);
+    let msg = folded_block_screen(&[(10, 10), (11, 14), (15, 15), (16, 16)], &[11], 0);
+    tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    view.pump_headless();
+    view.config.mouse_drag_threshold = 1;
+
+    for (from, to, expected) in [
+        ((2, 1), (8, 1), (1, 11, 0, 14, 79)),
+        ((2, 1), (8, 2), (1, 11, 0, 15, 8)),
+        ((8, 2), (2, 1), (1, 11, 0, 15, 8)),
+        ((2, 0), (8, 1), (1, 10, 2, 14, 79)),
+        ((8, 1), (2, 0), (1, 10, 2, 14, 79)),
+    ] {
+        assert!(press_drag_release(&mut view, &sent, from, to).0, "{from:?} → {to:?}");
+        assert_eq!(take_block_copies(&sent), vec![expected]);
+    }
+
+    view.handle_mouse_down((2, 1), false);
+    view.handle_mouse_up(Some((2, 1)));
+    view.pump_headless();
+    assert_eq!(view.block_pick, Some((1, 0)));
+    assert!(take_block_copies(&sent).is_empty());
+}
+
+#[test]
+fn block_bands_highlight_and_clicks_use_folded_display_rows() {
+    use crate::splitter::BlockBand;
+
+    let (mut view, tx, sent) = view_with_blocks_tx(&[(11, Some(15)), (16, None)], 10);
+    let msg = folded_block_screen(&[(10, 10), (11, 14), (15, 15), (16, 16)], &[11], 0);
+    tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.block_bands(), [
+        BlockBand { x: 0, y: 1, w: 80 },
+        BlockBand { x: 0, y: 3, w: 80 },
+    ]);
+    assert_eq!(view.block_at(4, 1), Some((1, 0)));
+    assert_eq!(view.block_at(4, 3), Some((1, 1)));
+
+    assert!(view.apply_action_for_test(base::Action::SelectBlocks));
+    view.handle_key(Key::Up, Mods::NONE);
+    let mark = view.block_mark().unwrap();
+    assert_eq!((mark.y, mark.h), (1, 1));
+    view.handle_key(Key::Down, Mods::NONE);
+    let mark = view.block_mark().unwrap();
+    assert_eq!((mark.y, mark.h), (3, 1));
+    view.pump_headless();
+    assert!(scroll_deltas(&sent).is_empty());
+}
+
+#[test]
+fn a_fold_summary_on_the_first_row_suppresses_sticky() {
+    let (mut view, tx, _) = view_with_blocks_tx(&[(10, Some(17))], 11);
+    let unfolded = block_band_screen(1, 11, Some(false), 2);
+    tx.send(LinkEvent::Message(Box::new(unfolded))).unwrap();
+    view.pump_headless();
+    assert!(view.sticky_for(1).is_some());
+
+    // 스크롤 값도 실어 보내 첫 줄 판정을 따로 잰다.
+    let folded = folded_block_screen(&[(11, 14), (15, 15), (16, 16), (17, 17)], &[11], 2);
+    tx.send(LinkEvent::Message(Box::new(folded))).unwrap();
+    view.pump_headless();
+    assert!(view.sticky_for(1).is_none());
+}
+
 #[test]
 fn block_bands_follow_visible_start_rows_only_on_the_main_screen() {
     use crate::splitter::BlockBand;
@@ -15879,4 +16442,92 @@ fn a_switcher_pane_row_carries_the_tree_glyph_once() {
     // 탭 줄(대조군)은 들여쓰기도 └ 도 없다.
     let tab = proto::session::TreeRow { depth: 0, label: "1:zsh".into(), window: Some(0), pane: None, active: true };
     assert_eq!(SessionView::switcher_row_text(&tab), "• 1:zsh");
+}
+
+
+#[test]
+fn prompt_history_block_reply_waits_for_focus_then_selects_and_reveals_the_block() {
+    let (mut view, tx, sent) = harness();
+    let push = |msg| tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    let spec: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "plugin_screen", "id": "prompt-history", "kind": "list",
+        "keys": {"b": "select_block"}, "rows": [
+            {"key": "1:h7", "label": "same"}, {"key": "1:h8", "label": "same"}
+        ]
+    })).unwrap();
+    let reply = || ServerMessage::EnterBlockMode { pane: 1, start: 10, history_id: 7 };
+    push(layout_two_panes_active_right());
+    push(blocks_at(&[(10, Some(20)), (25, None)]));
+    push(block_band_screen(1, 25, Some(false), 0));
+    push(spec.clone());
+    view.pump_headless();
+
+    view.handle_key(Key::Char('b'), Mods::NONE);
+    view.handle_key(Key::Escape, Mods::NONE);
+    push(reply());
+    push(ServerMessage::PluginScreenClose { id: "prompt-history".into() });
+    view.pump_headless();
+    assert_eq!(view.mode.mode(), InputMode::Normal);
+    assert_eq!(view.block_pick, None);
+    assert!(!pane_commands(&sent.lock().unwrap()).contains(&Command::SelectPaneId { id: 1 }));
+    sent.lock().unwrap().clear();
+
+    push(spec);
+    view.pump_headless();
+    view.handle_key(Key::Char('b'), Mods::NONE);
+    push(reply());
+    push(ServerMessage::PluginScreenClose { id: "prompt-history".into() });
+    view.pump_headless();
+    assert!(view.screens.top().is_none());
+    assert!(view.state.plugin_screen().is_none());
+    assert_eq!(view.mode.mode(), InputMode::Normal);
+    assert_eq!(view.block_pick, None);
+    assert!(sent.lock().unwrap().iter().any(|out| matches!(
+        out, Outgoing::Command(Command::PluginAction { id, act, row: 0, input })
+            if id == "prompt-history" && act == "select_block" && input.as_deref() == Some("1:h7")
+    )));
+    assert!(pane_commands(&sent.lock().unwrap()).contains(&Command::SelectPaneId { id: 1 }));
+
+    let mut focused = layout_two_panes_active_right();
+    if let ServerMessage::Layout(layout) = &mut focused {
+        layout.active = 1;
+        layout.panes[0].active = true;
+        layout.panes[1].active = false;
+    }
+    push(focused);
+    view.pump_headless();
+    assert_eq!(view.mode.mode(), InputMode::Block);
+    assert_eq!(view.block_pick, Some((1, 0)));
+    assert!(sent.lock().unwrap().iter().any(|out| matches!(
+        out, Outgoing::Scroll(scroll) if scroll.pane == Some(1) && scroll.delta == Some(15)
+    )));
+}
+
+#[test]
+fn a_tab_switch_with_server_redraw_sends_no_window_redraw() {
+    let (mut view, tx, sent) = harness();
+    let status = |active, marker_wid| {
+        let mut status = serde_json::json!({
+            "t": "status",
+            "windows": [
+                {"index": 0, "wid": 41, "name": "a", "active": active == 0},
+                {"index": 1, "wid": 42, "name": "b", "active": active == 1},
+            ],
+        });
+        if let Some(wid) = marker_wid {
+            status["switch_redraw"] = serde_json::json!({"id": 1, "wid": wid, "nudged": [7]});
+        }
+        LinkEvent::Message(Box::new(serde_json::from_value(status).unwrap()))
+    };
+
+    tx.send(status(0, None)).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    tx.send(status(1, Some(42))).unwrap();
+    view.pump_headless();
+
+    assert_eq!(view.state.tabs().active().and_then(|tab| tab.wid), Some(42));
+    let out = sent.lock().unwrap();
+    assert!(!out.iter().any(|o| matches!(o, Outgoing::Command(Command::RequestRedrawWindow))),
+            "{out:?}");
 }

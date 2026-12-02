@@ -25,6 +25,13 @@
 
 use serde::Serialize;
 
+/// 패널의 블록 하나를 접거나 펼치고, 패널 전체의 접힘을 풀 수 있다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoldOp {
+    Set { start: usize, folded: bool },
+    Clear,
+}
+
 /// 서버에 보낼 명령.
 ///
 /// 각 변형이 `servercmd.py` 의 `@_cmd("...")` 하나에 대응한다.
@@ -40,6 +47,8 @@ pub enum Command {
     /// 다시 찾아 그 자리의 **현재** index 를 쓰고, 못 찾으면(그 사이 닫혔으면)
     /// index 로 폴백한다 — 그래서 구서버와도 그대로 맞물린다(모르는 키는 무시).
     SelectWindow { index: usize, wid: Option<i64> },
+    /// 이 탭의 미리보기 구독을 켜거나 끈다.
+    TabPreview { wid: i64, on: bool },
     NextWindow,
     PrevWindow,
     /// 직전 탭으로 되돌아간다.
@@ -118,6 +127,8 @@ pub enum Command {
         y1: usize,
         x1: u16,
     },
+    /// 이 연결에서만 패널의 격자 접힘을 바꾼다.
+    Fold { pane: i64, op: FoldOp },
     /// 서버의 페이스트 버퍼 맨 앞에 넣는다(tmux 의 paste-buffer 와 같은 자리).
     ///
     /// OS 클립보드와 **둘 다** 채우는 이유: OS 클립보드는 외부 도구가 없으면 실패하고
@@ -485,6 +496,7 @@ impl Command {
     pub fn action(&self) -> &'static str {
         match self {
             Command::SelectWindow { .. } => "select_window",
+            Command::TabPreview { .. } => "tab_preview",
             Command::NextWindow => "next_window",
             Command::PrevWindow => "prev_window",
             Command::LastWindow => "last_window",
@@ -500,6 +512,7 @@ impl Command {
             Command::ResizeSplit { .. } => "resize",
             Command::Paste { .. } | Command::PasteToPane { .. } => "paste",
             Command::CopyRange { .. } => "copy_range",
+            Command::Fold { .. } => "fold",
             Command::SetBuffer { .. } => "set_buffer",
             Command::RequestRedraw | Command::RequestRedrawWindow => "request_redraw",
             Command::Zoom => "zoom",
@@ -573,15 +586,14 @@ impl Command {
     pub fn to_frame(&self) -> serde_json::Value {
         use serde_json::json;
         let mut extra = match self {
-            // wid 는 **있을 때만** 싣는다 — 구서버(키를 모르는)에 보내는 프레임이
-            // 종전과 한 바이트도 안 달라진다. 정본도 같은 규칙이다.
             Command::SelectWindow { index, wid } => match wid {
-                Some(wid) => json!({ "index": index, "wid": wid }),
-                None => json!({ "index": index }),
+                Some(wid) => json!({ "index": index, "wid": wid, "redraw": true }),
+                None => json!({ "index": index, "redraw": true }),
             },
-            Command::NextWindow => json!({}),
-            Command::PrevWindow => json!({}),
-            Command::LastWindow => json!({}),
+            Command::TabPreview { wid, on } => json!({ "wid": wid, "on": on }),
+            Command::NextWindow | Command::PrevWindow | Command::LastWindow => {
+                json!({ "redraw": true })
+            }
             // `cmd` 는 **있을 때만** 싣는다 — 늘 실으면 셸 탭 프레임에 `"cmd":null`
             // 이 붙어 서버 로그·픽스처가 지저분해지고, 구판 서버가 그 칸을 어떻게
             // 읽는지에 기대게 된다.
@@ -615,6 +627,12 @@ impl Command {
                 y1,
                 x1,
             } => json!({ "pane": pane, "y0": y0, "x0": x0, "y1": y1, "x1": x1 }),
+            Command::Fold { pane, op } => match op {
+                FoldOp::Set { start, folded } => {
+                    json!({ "pane": pane, "op": "set", "start": start, "folded": folded })
+                }
+                FoldOp::Clear => json!({ "pane": pane, "op": "clear" }),
+            },
             Command::SetBuffer { text } => json!({ "text": text }),
             Command::RequestRedraw => json!({}),
             Command::RequestRedrawWindow => json!({ "scope": "window" }),
@@ -807,6 +825,7 @@ impl Command {
     pub fn all() -> Vec<Command> {
         vec![
             Command::SelectWindow { index: 0, wid: Some(7) },
+            Command::TabPreview { wid: 7, on: true },
             Command::NextWindow,
             Command::PrevWindow,
             Command::LastWindow,
@@ -843,6 +862,7 @@ impl Command {
                 y1: 12,
                 x1: 5,
             },
+            Command::Fold { pane: 4, op: FoldOp::Set { start: 10, folded: true } },
             Command::SetBuffer {
                 text: "x".into(),
             },
@@ -1287,6 +1307,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fold_frames_carry_the_operation_and_its_fields() {
+        use serde_json::json;
+
+        let set = Command::Fold { pane: 7, op: FoldOp::Set { start: 42, folded: false } };
+        assert_eq!(set.to_frame(), json!({
+            "t": "cmd", "action": "fold", "pane": 7,
+            "op": "set", "start": 42, "folded": false
+        }));
+        let clear = Command::Fold { pane: 7, op: FoldOp::Clear };
+        assert_eq!(clear.to_frame(), json!({
+            "t": "cmd", "action": "fold", "pane": 7, "op": "clear"
+        }));
+    }
+
+    #[test]
     fn base64_round_trips_and_refuses_garbage() {
         for s in ["a", "ab", "abc", "가나다", "여러 줄\n둘째"] {
             let enc = b64_encode(s.as_bytes());
@@ -1431,11 +1466,13 @@ mod tests {
             Command::JoinPreviousTab { .. } => 79,
             Command::PasteToPane { .. } => 80,
             Command::RequestRedrawWindow => 81,
+            Command::Fold { .. } => 82,
+            Command::TabPreview { .. } => 83,
         }
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 82;
+    const VARIANT_COUNT: usize = 84;
 
     #[test]
     fn all_covers_every_variant() {

@@ -407,8 +407,11 @@ async def test_autoscroll_stops_on_release_and_extends_selection():
         # 서버가 그만큼 스크롤된 프레임을 보냈다고 가정(top 감소 = 과거로)
         app.pane_top[pid] = 100 - 2
         app._composite()
-        assert v._sel_abs[2] < v._sel_abs[0], \
-            f"위로 끌면 focus 가 앵커보다 과거 행이어야: {v._sel_abs}"
+        # pytmux-699(CL 86960): _sel_abs 는 «앵커 범위 ∪ focus» 를 정렬한 (시작, 끝) 이다 —
+        # 접힌 요약 줄을 끌면 블록 전체가 잡히도록 앵커가 범위가 됐다. 그래서 위로 끌면
+        # **시작**이 앵커(101행)보다 과거로 가고 끝은 앵커에 남는다.
+        assert v._sel_abs[0] < 101 and v._sel_abs[2] == 101, \
+            f"위로 끌면 선택 시작이 앵커(101행)보다 과거 행이어야: {v._sel_abs}"
         v.on_mouse_up(_FakeMouse(5, 0, 1))
         assert v._autoscroll is None and v._autoscroll_delta == 0, "릴리스 후 타이머 잔존"
         n = len(scrolls)

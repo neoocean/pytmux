@@ -337,15 +337,24 @@
     "MenuScreen": {
       "keys": {
         "escape": {
-          "outcome": "close"
+          "outcome": "close_maybe"
         },
         "f10": {
-          "outcome": "close"
+          "outcome": "close_maybe"
+        },
+        "left": {
+          "outcome": "ignore"
+        },
+        "right": {
+          "outcome": "ignore"
         }
       },
       "nav": [],
       "bindings": [],
-      "unreadable": [],
+      "unreadable": [
+        "self._open_list is None and key in ('enter', 'down')",
+        "key not in ('tab', 'shift+tab')"
+      ],
       "on_key": true,
       "head_stops": false,
       "catch_all": "ignore",

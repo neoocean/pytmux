@@ -10,6 +10,7 @@
     "cycle_pane": "full",
     "debug_stats": "handled",
     "detach_others": "handled",
+    "fold": "handled",
     "join_pane": "full",
     "jump_prompt": "full",
     "kill_pane": "dynamic",
@@ -100,6 +101,7 @@
     "swap_pane_to": "full",
     "swap_window": "full",
     "switch_session": "handled",
+    "tab_preview": "handled",
     "token_sync": "handled",
     "zoom": "full"
   },
@@ -125,6 +127,12 @@
     "cycle_pane": [],
     "debug_stats": [],
     "detach_others": [],
+    "fold": [
+      "folded",
+      "op",
+      "pane",
+      "start"
+    ],
     "join_pane": [
       "orient",
       "src"
@@ -139,7 +147,9 @@
     ],
     "kill_window": [],
     "last_pane": [],
-    "last_window": [],
+    "last_window": [
+      "redraw"
+    ],
     "list_layouts": [],
     "load_tab_layout": [
       "name",
@@ -166,7 +176,9 @@
       "cmd",
       "path"
     ],
-    "next_window": [],
+    "next_window": [
+      "redraw"
+    ],
     "paste": [
       "pane",
       "text"
@@ -216,7 +228,9 @@
       "title",
       "w"
     ],
-    "prev_window": [],
+    "prev_window": [
+      "redraw"
+    ],
     "refresh_usage": [],
     "remote_attach": [
       "endpoint",
@@ -295,6 +309,7 @@
     ],
     "select_window": [
       "index",
+      "redraw",
       "wid"
     ],
     "set_auto_rename": [
@@ -402,6 +417,10 @@
     ],
     "switch_session": [
       "name"
+    ],
+    "tab_preview": [
+      "on",
+      "wid"
     ],
     "token_sync": [
       "arg",

@@ -320,7 +320,7 @@ pub static EN: &[(&str, &str)] = &[
     ("submitted changelists — {port}", "submitted changelists — {port}"),
     ("↑↓ 이동 · Enter 그 위치로 점프 · +/− 미리보기 {n}행 · Esc 닫기", "↑↓ move · Enter jump to position · +/− preview {n} rows · Esc close"),
     // 이력 판 → 블록 점프(pytmux-698).
-    ("↑↓ 이동 · Enter 점프 · c 블록 복사 · +/− 미리보기 {n}행 · Esc 닫기", "↑↓ move · Enter jump · c copy block · +/− preview {n} rows · Esc close"),
+    ("↑↓ 이동 · Enter 점프 · c 블록 복사 · b 블록 선택 · +/− 미리보기 {n}행 · Esc 닫기", "↑↓ move · Enter jump · c copy block · b select block · +/− preview {n} rows · Esc close"),
     ("그 프롬프트 블록이 현재 화면에 없습니다", "That prompt block is no longer on screen"),
     ("{prompt} (화면에 없음)", "{prompt} (not on screen)"),
     // ── claude-code · 토큰 팝업 띠·경고 탭·한도 창 Σ·설정 값(pytmux-617·618) ──

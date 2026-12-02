@@ -10,7 +10,7 @@
   "ConfirmScreen": "middle",
   "InfoScreen": "top",
   "InfoTabsScreen": "middle",
-  "MenuScreen": "middle",
+  "MenuScreen": "top",
   "MergeRemoteTabScreen": "middle",
   "NoticeHistoryScreen": "middle",
   "PluginManagerScreen": "middle",

@@ -2025,7 +2025,7 @@ async def test_command_table_disposition_golden():
         "split": FULL, "kill_pane": DYNAMIC, "select_pane": FULL,
         "select_pane_id": FULL, "cycle_pane": FULL, "last_pane": FULL,
         "set_sync": FULL, "set_pane_title": FULL, "set_border_status": FULL,
-        "respawn_pane": FULL, "search": FULL,
+        "respawn_pane": FULL, "search": FULL, "fold": HANDLED,
         # 전역 검색(pytmux-27 ① · 2026-08-05) — 골든이 바뀌는 "의도적 계약 변경"의
         # 그 경우다. `search_all` 은 세션을 안 바꾸고 **목록만 회신**하므로 HANDLED
         # (request_buffers 와 같은 결), `search_goto` 는 탭·패널·스크롤을 한꺼번에
@@ -2065,6 +2065,7 @@ async def test_command_table_disposition_golden():
         "save_tab_layout": HANDLED, "load_tab_layout": HANDLED,
         # 조회 요청
         "request_tree": HANDLED, "request_redraw": HANDLED,
+        "tab_preview": HANDLED,
         "request_version": HANDLED, "request_restart_check": HANDLED,
         "set_claude_account": HANDLED,
         # 크기/탭
@@ -3513,7 +3514,7 @@ async def test_request_redraw_window_scope_nudges_only_the_active_tab():
         hidden = {id(p) for p in sess.tabs[1].window.panes()}
         induced, nudged = [], []
         srv._induce_redraw_all = lambda: induced.append(1)
-        srv._nudge_winsize = lambda p: nudged.append(id(p))
+        srv._nudge_winsize = lambda p, *, win_gap: nudged.append(id(p))
         reader, writer = await ipc.open_connection(sock)
         await write_msg(writer, {"t": "hello", "proto": PROTO_VERSION,
                                  "cols": 80, "rows": 24, "token": srv.auth_token})
@@ -3523,7 +3524,7 @@ async def test_request_redraw_window_scope_nudges_only_the_active_tab():
                 break
         # attach 자체가 전체 redraw 를 한 번 부른다(serverio 「재접속/신규 attach 직후」) —
         # 그 몫은 이 시험의 대상이 아니다. 요청 직전에 센 것을 비운다.
-        await asyncio.sleep(0.2)
+        assert await wait_for(lambda: induced), "attach redraw did not run"
         induced.clear()
         nudged.clear()
         await write_msg(writer, {"t": "cmd", "action": "request_redraw",
@@ -3543,6 +3544,187 @@ async def test_request_redraw_window_scope_nudges_only_the_active_tab():
         writer.close()
     finally:
         await teardown(srv, task, sock)
+
+
+class _SwitchRedrawWriter:
+    def __init__(self):
+        self.frames = []
+        self.layout_gates = None
+
+    def write(self, data):
+        while data:
+            size = int.from_bytes(data[:4], "big")
+            self.frames.append(json.loads(data[4:4 + size]))
+            data = data[4 + size:]
+
+    async def drain(self):
+        if self.layout_gates is not None and self.frames[-1]["t"] == "layout":
+            gate = asyncio.Event()
+            self.layout_gates.put_nowait(gate)
+            await gate.wait()
+
+
+def _switch_redraw_fixture():
+    from pytmuxlib.model import ClientConn, Pane, Session, Split, Tab, Window
+
+    srv = pytmux.Server("switch-redraw-test")
+    sess = Session("test", Pane(-1, -1, 80, 24))
+    a, b = Pane(-1, -1, 40, 24), Pane(-1, -1, 40, 24)
+    root = Split("lr", a, b, 0.5)
+    a.parent = b.parent = root
+    win = Window(root)
+    win.active_pane = a
+    sess.tabs.append(Tab(1, "target", win))
+    srv.sessions[sess.name] = sess
+    requester, observer = (ClientConn(_SwitchRedrawWriter()) for _ in range(2))
+    for client in (requester, observer):
+        client.session = sess
+        srv.clients.append(client)
+    nudges = []
+    srv._nudge_winsize = lambda p, *, win_gap: nudges.append((p.id, win_gap))
+    return srv, sess, requester, observer, nudges
+
+
+def _active_status_wid(status):
+    return next(w["wid"] for w in status["windows"] if w["active"])
+
+
+async def test_switch_redraw_commands():
+    from pytmuxlib.protocol import frame_msg
+
+    srv, sess, requester, observer, nudges = _switch_redraw_fixture()
+    tabs = sess.tabs[:]
+    target = tabs[1]
+    target_panes = {p.id for p in target.window.panes()}
+    previous_id = 0
+    for action, payload in (
+        ("select_window", {"index": 1}), ("next_window", {}),
+        ("prev_window", {}), ("last_window", {}),
+    ):
+        for scenario in ("switch", "legacy", "same"):
+            sess.tabs[:] = tabs
+            sess.active_index, sess.last_index = 0, 1
+            args = dict(payload)
+            if scenario != "legacy":
+                args["redraw"] = True
+            if scenario == "same":
+                if action == "select_window":
+                    args["index"] = 0
+                sess.last_index = 0
+                if action in {"next_window", "prev_window"}:
+                    sess.tabs[:] = tabs[:1]
+            requester.writer.frames.clear()
+            observer.writer.frames.clear()
+            nudges.clear()
+
+            await srv._handle_cmd(requester, {"t": "cmd", "action": action, **args})
+            frames = requester.writer.frames
+            expected = tabs[0] if scenario == "same" else target
+            assert sess.active_tab is expected, (action, scenario)
+            assert [f["t"] for f in frames] == (
+                ["layout"] + ["screen"] * len(expected.window.panes()) + ["status"]
+            ), (action, scenario)
+            assert _active_status_wid(frames[-1]) == expected.wid
+            assert not observer.writer.frames
+            for client in (requester, observer):
+                status = srv._status_msg(sess, full=False, client=client)
+                await srv._flush_to_client(client, [frame_msg(status)])
+            assert "switch_redraw" not in observer.writer.frames[-1], action
+            assert "switch_redraw" not in frames[-1], action
+
+            status = frames[-2]
+            if scenario == "switch":
+                assert sorted(nudges) == sorted((p, 0.05) for p in target_panes), action
+                assert {f["pane"] for f in frames[1:-2]} == target_panes, action
+                mark = status["switch_redraw"]
+                assert mark["wid"] == target.wid and set(mark["nudged"]) == target_panes
+                assert len(mark["nudged"]) == len(target_panes)
+                assert type(mark["id"]) is int and mark["id"] > previous_id
+                previous_id = mark["id"]
+            else:
+                assert not nudges and "switch_redraw" not in status, (action, scenario)
+
+    for index in (-1, len(tabs)):
+        nudges.clear()
+        requester.writer.frames.clear()
+        await srv._handle_cmd(requester, {"action": "select_window", "index": index,
+                                          "redraw": True})
+        assert sess.active_tab is tabs[0] and not nudges
+        assert "switch_redraw" not in requester.writer.frames[-1]
+
+
+async def test_switch_redraw_status_order_during_full_and_periodic_flush():
+    from pytmuxlib.protocol import frame_msg
+
+    srv, sess, requester, observer, _ = _switch_redraw_fixture()
+    old, target = sess.tabs
+    writer = requester.writer
+    writer.layout_gates = asyncio.Queue()
+    prior = asyncio.create_task(srv._send_full(requester))
+    prior_gate = await asyncio.wait_for(writer.layout_gates.get(), 2)
+    switch_at_lock = asyncio.Event()
+    acquire = requester.write_lock.acquire
+
+    async def acquire_for_switch():
+        switch_at_lock.set()
+        return await acquire()
+
+    with harness.patched(requester.write_lock, acquire=acquire_for_switch):
+        switch = asyncio.create_task(srv._handle_cmd(
+            requester, {"action": "next_window", "redraw": True}))
+        assert await wait_for(switch_at_lock.is_set), (
+            "switch did not queue behind the in-flight full"
+        )
+    prior_gate.set()
+    switch_gate = await asyncio.wait_for(writer.layout_gates.get(), 2)
+    await prior
+
+    async def send_periodic(client):
+        await srv._flush_to_client(client, [frame_msg(
+            srv._status_msg(sess, full=False, client=client))])
+
+    periodic = asyncio.create_task(send_periodic(requester))
+    await send_periodic(observer)
+    assert not periodic.done(), "periodic status overtook the full"
+    switch_gate.set()
+    await asyncio.gather(switch, periodic)
+
+    statuses = [f for f in writer.frames if f["t"] == "status"]
+    assert [_active_status_wid(s) for s in statuses] == [old.wid, target.wid, target.wid]
+    assert ["switch_redraw" in s for s in statuses] == [False, True, False]
+    assert "switch_redraw" not in observer.writer.frames[-1]
+
+
+async def test_switch_redraw_stays_off_remote_routes():
+    from types import SimpleNamespace
+
+    srv, sess, requester, _, nudges = _switch_redraw_fixture()
+    upstream = []
+    link = SimpleNamespace(host="upstream")
+    srv._remote_tab_at = lambda session, index: (link, 3)
+    srv._remote_link_for = lambda client: link if client.remote_view else None
+
+    async def send(remote, msg):
+        assert remote is link
+        upstream.append(msg)
+
+    srv._link_write = send
+    await srv._handle_cmd(requester, {"t": "cmd", "action": "select_window",
+                                      "index": len(sess.tabs), "redraw": True})
+    for action in ("next_window", "prev_window"):
+        await srv._handle_cmd(requester, {"t": "cmd", "action": action, "redraw": True})
+    await asyncio.gather(*srv._bg_tasks)
+    assert upstream == [
+        {"t": "cmd", "action": "select_window", "index": 3},
+        {"t": "cmd", "action": "next_window"},
+        {"t": "cmd", "action": "prev_window"},
+    ]
+    assert not nudges and not requester.writer.frames
+
+    await srv._handle_cmd(requester, {"action": "select_window", "index": 1,
+                                      "redraw": True})
+    assert requester.remote_view is None and sess.active_index == 1
+    assert not nudges and "switch_redraw" not in requester.writer.frames[-1]
 
 
 async def _drain_attach(reader, pane, timeout=8.0, quiet=0.2):

@@ -22,7 +22,9 @@ use base::i18n::{t, tf};
 use crate::blocks::Block;
 use crate::canvas::Canvas;
 use crate::compose::compose_rows;
-use crate::message::{BufferItem, Layout, PaneLayout, Screen, ServerMessage, TitleBar, Tree};
+use crate::message::{
+    BufferItem, Layout, PaneLayout, Screen, ServerMessage, TabPreview, TitleBar, Tree,
+};
 use crate::style::{CellStyle, Color, NamedColor};
 use crate::tabs::TabBar;
 
@@ -1633,6 +1635,8 @@ pub struct SessionState {
     layout: Option<Layout>,
     /// 패널 id → 마지막으로 받은 화면.
     screens: HashMap<i64, Screen>,
+    /// 탭 wid → 마지막으로 받은 미리보기.
+    tab_previews: HashMap<i64, TabPreview>,
     /// 마지막 드라이런 회신의 **원본 칸들**(판정용). 회신 전에는 비어 있다.
     restart_check_fields: serde_json::Map<String, serde_json::Value>,
     /// 어느 패널이 **Claude 패널**인가(서버 `status` 의 `panes_claude`).
@@ -1689,6 +1693,7 @@ pub struct SessionState {
     /// 와 따로 담는 이유: 이쪽은 알림을 띄우고 페이스트 버퍼도 채우며 `set-clipboard` 에
     /// 안 막힌다.
     pending_user_clipboard: Option<String>,
+    pending_enter_block_mode: Option<(i64, usize, u64)>,
     tabs: TabBar,
     /// 서버가 연결을 닫았는가.
     closed: bool,
@@ -1879,6 +1884,15 @@ impl SessionState {
                 true
             }
             ServerMessage::ScreenDelta(delta) => self.apply_delta(delta),
+            ServerMessage::TabPreview(preview) => {
+                if !(1..=MAX_GRID).contains(&preview.cols)
+                    || !(1..=MAX_GRID).contains(&preview.rows)
+                {
+                    return false;
+                }
+                self.tab_previews.insert(preview.wid, preview);
+                true
+            }
             // 요청해서 받은 목록들(G3b). 화면이 열려 있으면 그 화면이 이걸 그린다.
             ServerMessage::Tree(tree) => {
                 self.tree = Some(tree);
@@ -2015,14 +2029,30 @@ impl SessionState {
                         }
                     }
                 }
-                let changed =
-                    tabs != self.tabs || flags != self.flags || plugins_changed || ph_changed;
+                let previews_before = self.tab_previews.len();
+                // 탭 목록을 실은 status 에서 사라진 탭의 미리보기를 버린다.
+                if status.fields.get("windows").is_some_and(serde_json::Value::is_array) {
+                    self.tab_previews
+                        .retain(|&wid, _| tabs.tabs.iter().any(|tab| tab.wid == Some(wid)));
+                }
+                let changed = tabs != self.tabs
+                    || flags != self.flags
+                    || plugins_changed
+                    || ph_changed
+                    || self.tab_previews.len() != previews_before;
                 // pytmux-674: 활성 탭이 **바뀌면** 다시 그리기를 청한다 — 사람이 `redraw` 를
                 // 친 것과 같다(정본 `client._on_active_tab_switched` 와 같은 규칙). 첫 status
                 // (앞 탭이 없음)는 전환이 아니다 · 같은 탭의 status 는 안 센다(루프 방지).
+                let active_tab = tabs.active();
+                let switch_redraw_wid = status.fields.get("switch_redraw")
+                    .and_then(|marker| marker.get("wid"))
+                    .and_then(serde_json::Value::as_i64);
+                let server_redrew = switch_redraw_wid.is_some()
+                    && active_tab.is_some_and(|tab| !tab.remote && tab.wid == switch_redraw_wid);
                 if let (Some(before), Some(after)) =
-                    (tab_switch_key(self.tabs.active()), tab_switch_key(tabs.active()))
+                    (tab_switch_key(self.tabs.active()), tab_switch_key(active_tab))
                     && before != after
+                    && !server_redrew
                 {
                     // pytmux-710: 전환만이 세운 요청은 새 탭만 흔든다(먼저 선 전체 요청은 안 좁힌다).
                     if !self.want_redraw {
@@ -2046,6 +2076,10 @@ impl SessionState {
                     Some(path) => self.cwds.insert(pane, path.clone()) != Some(path),
                     None => self.cwds.remove(&pane).is_some(),
                 }
+            }
+            ServerMessage::EnterBlockMode { pane, start, history_id } => {
+                self.pending_enter_block_mode = Some((pane, start, history_id));
+                false
             }
             ServerMessage::Clipboard { pane: _, data, src } => {
                 // 서버는 base64 를 안 푼다(OS 클립보드가 없다). 못 푸는 값은 **버린다** —
@@ -2166,6 +2200,8 @@ impl SessionState {
         screen.wrap = delta.wrap;
         screen.top = delta.top;
         screen.scroll = delta.scroll;
+        // 접힌 화면은 항상 full 로 온다.
+        screen.view = None;
         if delta.alt.is_some() {
             screen.alt = delta.alt;
         }
@@ -2569,6 +2605,32 @@ impl SessionState {
         self.layout.as_ref()
     }
 
+    /// 이 탭에 마지막으로 도착한 미리보기.
+    pub fn tab_preview(&self, wid: i64) -> Option<&TabPreview> {
+        self.tab_previews.get(&wid)
+    }
+
+    /// 이 탭의 미리보기를 비운다.
+    pub fn clear_tab_preview(&mut self, wid: i64) {
+        self.tab_previews.remove(&wid);
+    }
+
+    /// 미리보기의 패널들을 탭 격자에 합성한다.
+    pub fn tab_preview_canvas(&self, wid: i64) -> Option<Canvas> {
+        let preview = self.tab_preview(wid)?;
+        let mut canvas = Canvas::new(usize::from(preview.cols), usize::from(preview.rows));
+        for pane in &preview.panes {
+            canvas.blit_pane(
+                &pane.rows,
+                usize::from(pane.x),
+                usize::from(pane.y),
+                usize::from(pane.w),
+                usize::from(pane.h),
+            );
+        }
+        Some(canvas)
+    }
+
     pub fn tabs(&self) -> &TabBar {
         &self.tabs
     }
@@ -2590,6 +2652,24 @@ impl SessionState {
     /// (ⓦ⑶)이 무의미해진다.
     pub fn clear_error(&mut self) {
         self.last_error = None;
+    }
+
+    /// 끌어온 탭을 지금 보는 탭에 합칠 수 있나(정본 `_drag_merge_ok`).
+    /// 로컬은 로컬 화면에만, 원격은 같은 호스트에만 붙인다. 자기 탭은 서버도 거절한다.
+    pub fn tab_merge_ok(&self, src_index: usize) -> bool {
+        let Some(src) = self.tabs.by_index(src_index) else {
+            return false;
+        };
+        let active = self.tabs.active();
+        if active.is_some_and(|tab| tab.index == src_index) {
+            return false;
+        }
+        if !src.remote {
+            return !active.is_some_and(|tab| tab.remote);
+        }
+        active
+            .and_then(crate::tabs::Tab::remote_host)
+            .is_some_and(|host| src.remote_host() == Some(host))
     }
 
     /// 지금 보는 탭이 원격이면 그 **호스트**. 아니면 `None`.
@@ -3166,6 +3246,21 @@ impl SessionState {
         })
     }
 
+    /// 탭을 놓은 콘텐츠 좌표의 패널 id 와 분할 방향(정본 `_tabdrop_at`).
+    /// 가운데에서 좌우로 더 치우쳤거나 양쪽이 같으면 `lr`, 위아래로 더 치우쳤으면 `tb`.
+    pub fn tab_drop_target(&self, cx: u16, cy: u16) -> Option<(i64, &'static str)> {
+        self.panes().iter().find_map(|pane| {
+            let x = cx.checked_sub(pane.x)?;
+            let y = cy.checked_sub(pane.y)?;
+            if pane.w <= 1 || pane.h <= 1 || x >= pane.w || y >= pane.h {
+                return None;
+            }
+            let dx = (f64::from(x) / f64::from(pane.w) - 0.5).abs();
+            let dy = (f64::from(y) / f64::from(pane.h) - 0.5).abs();
+            Some((pane.id, if dx >= dy { "lr" } else { "tb" }))
+        })
+    }
+
     /// 휠이 굴릴 패널 — **팝업이 먼저다**(모달: 팝업이 떠 있으면 커서가 어디 있든
     /// 팝업을 굴린다. 뒤 패널이 굴러가면 사용자는 그것을 볼 수도 없다).
     /// 팝업이 없으면 커서 아래 패널, 그것도 없으면 `None`(뷰가 활성 패널로 접는다).
@@ -3490,6 +3585,10 @@ impl SessionState {
         self.pending_user_clipboard.take()
     }
 
+    pub fn take_enter_block_mode(&mut self) -> Option<(i64, usize, u64)> {
+        self.pending_enter_block_mode.take()
+    }
+
     pub fn active_cwd(&self) -> Option<&str> {
         if self.active_tab_is_remote() {
             return None;
@@ -3518,6 +3617,42 @@ impl SessionState {
         Some(self.screens.get(&pane_id)?.top)
     }
 
+    /// 이 패널의 접힌 화면과 접힌 블록의 시작 행.
+    pub fn pane_fold_view(&self, pane: i64) -> Option<&crate::message::FoldView> {
+        self.screens.get(&pane)?.view.as_ref()
+    }
+
+    /// 패널 안의 표시 행이 맡는 원본 절대 행 범위(양끝 포함).
+    pub fn raw_rows_at(&self, pane: i64, y: usize) -> Option<(usize, usize)> {
+        let screen = self.screens.get(&pane)?;
+        let (_, _, _, h) = self.pane_rect(pane)?;
+        if y >= usize::from(h) {
+            return None;
+        }
+        if let Some(view) = &screen.view {
+            return view.map.get(y).copied();
+        }
+        let raw = screen.top.checked_add(y)?;
+        Some((raw, raw))
+    }
+
+    /// 원본 절대 행을 패널 안의 표시 행으로 옮긴다. 화면 밖이면 `None`.
+    pub fn display_row(&self, pane: i64, raw: usize) -> Option<usize> {
+        let screen = self.screens.get(&pane)?;
+        let (_, _, _, h) = self.pane_rect(pane)?;
+        let y = if let Some(view) = &screen.view {
+            let y = view.map.partition_point(|&(_, last)| last < raw);
+            let &(first, _) = view.map.get(y)?;
+            if raw < first {
+                return None;
+            }
+            y
+        } else {
+            raw.checked_sub(screen.top)?
+        };
+        (y < usize::from(h)).then_some(y)
+    }
+
     /// 이 패널이 라이브에서 **위로 올라간 행수**. 화면을 아직 못 받았으면 `None`.
     ///
     /// 서버는 0 이 아닐 때만 `scr` 로 싣는다 — 라이브면 필드가 없고 우리는 0 으로 읽는다.
@@ -3528,7 +3663,7 @@ impl SessionState {
     /// 이 패널에서 **지금 살아 있는 마지막 줄**의 절대 행. 화면을 아직 못 받았으면 `None`.
     ///
     /// 뷰포트 첫 줄(`top`)은 스크롤한 만큼 위로 가 있으므로, 라이브 하단은
-    /// `top + scroll + h - 1` 이다(스크롤이 0 이면 그냥 뷰포트의 마지막 줄).
+    /// `top + scroll + h - 1` 이다. 접힌 라이브 화면은 마지막 표시 줄의 원본 끝을 쓴다.
     ///
     /// 쓰는 곳: 아직 안 끝난 블록의 **끝 행**([`crate::blocks::row_span`]). 그 블록은
     /// 지금도 자라는 중이라 서버가 끝을 안 알려 준다 — 물어볼 수 있는 것은 "지금까지
@@ -3536,6 +3671,9 @@ impl SessionState {
     pub fn pane_live_bottom(&self, pane_id: i64) -> Option<usize> {
         let screen = self.screens.get(&pane_id)?;
         let (_, _, _, h) = self.pane_rect(pane_id)?;
+        if let Some(view) = &screen.view {
+            return view.map.last().map(|&(_, last)| last);
+        }
         Some(screen.top + screen.scroll + usize::from(h).saturating_sub(1))
     }
 
@@ -3586,11 +3724,8 @@ impl SessionState {
         if x < px || y < py || x >= px + w || y >= py + h {
             return None;
         }
-        let top = self.pane_top(pane_id)?;
-        Some(crate::selection::Point::new(
-            top + usize::from(y - py),
-            x - px,
-        ))
+        let (first, _) = self.raw_rows_at(pane_id, usize::from(y - py))?;
+        Some(crate::selection::Point::new(first, x - px))
     }
 }
 

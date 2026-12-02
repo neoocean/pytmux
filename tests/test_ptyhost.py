@@ -415,7 +415,7 @@ async def test_ensure_connected_spawn_failure_short_circuits():
     d = tempfile.mkdtemp(prefix="pytmux-mgr-")
     sock = os.path.join(d, "x.sock")
 
-    def _boom(_argv):
+    def _boom(_argv, **_kw):
         raise OSError("spawn fail (test)")
 
     orig = _proc.spawn_detached
@@ -581,3 +581,93 @@ async def test_prespawn_guard_cleared_allows_respawn_after_host_loss():
             os.environ["PYTMUX_PTY_HOST"] = orig_env
         import shutil
         shutil.rmtree(d, ignore_errors=True)
+
+
+
+def test_host_argv_imports_pytmuxlib_from_a_foreign_cwd():
+    """pytmux-721: 서버를 저장소 밖(cwd=홈 등)에서 띄워도 host 명령줄이 pytmuxlib 을 찾는다.
+
+    종전 `python -m pytmuxlib.ptyhost` 는 모듈 탐색을 cwd 에서 시작해 홈에서 띄운 서버의
+    host 가 ModuleNotFoundError 로 곧장 죽었다(라이브 기동 전부가 in-process 로 떨어짐).
+    host 의 `--help` 를 **저장소 밖 cwd** 에서 실제로 돌려 argparse 까지 닿는지 잰다."""
+    import subprocess
+    import sys
+    from pytmuxlib import ptyhostmgr
+    d = tempfile.mkdtemp(prefix="pytmux-721-")
+    try:
+        argv = ptyhostmgr.host_argv(os.path.join(d, "x.sock"))
+        assert "-m" not in argv[:3], ("cwd 의존 -m 기동으로 돌아갔다", argv[:3])
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        r = subprocess.run(argv[:3] + ["--help"], cwd=d, env=env,
+                           capture_output=True, encoding="utf-8", errors="replace",
+                           timeout=60)   # 도움말에 한국어 — 로캘(cp949) 디코딩이면 stdout=None
+        assert r.returncode == 0, ("저장소 밖 cwd 에서 host 가 못 떴다", r.stderr[-500:])
+        assert "--endpoint" in r.stdout, r.stdout[-500:]
+    finally:
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_host_argv_keeps_cwd_and_env_untouched():
+    """host 가 띄우는 셸이 물려받지 않게 — cwd·PYTHONPATH 를 바꾸지 않고 명령줄로만 해결한다."""
+    from pytmuxlib import proc as _proc
+    from pytmuxlib import ptyhostmgr
+    d = tempfile.mkdtemp(prefix="pytmux-721-")
+    sock = os.path.join(d, "x.sock")
+    seen = []
+    orig = _proc.spawn_detached
+    saved = set(ptyhostmgr._spawned_hosts)
+    _proc.spawn_detached = lambda argv, **kw: seen.append((argv, kw)) or 4242
+    try:
+        ptyhostmgr._spawned_hosts.discard(sock)
+        assert ptyhostmgr._spawn_host(sock) is True
+    finally:
+        _proc.spawn_detached = orig
+        ptyhostmgr._release_spawn_lock(sock)
+        ptyhostmgr._spawned_hosts.clear()
+        ptyhostmgr._spawned_hosts.update(saved)
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
+    assert len(seen) == 1
+    argv, kw = seen[0]
+    assert kw.get("cwd") is None and kw.get("env") is None, kw
+    assert kw.get("stderr_path") == ptyhostmgr.host_stderrfile(sock), kw
+
+
+async def test_host_boot_death_reason_reaches_the_failure_line():
+    """pytmux-721: host 가 부팅 중 죽으면 그 stderr 가 실패 사유에 실린다(종전엔 「portfile
+    없음」 한 줄뿐이라 원인을 두 달 못 봤다)."""
+    from pytmuxlib import proc as _proc
+    from pytmuxlib import ptyhostmgr
+    loop = asyncio.get_running_loop()
+    d = tempfile.mkdtemp(prefix="pytmux-721-")
+    sock = os.path.join(d, "x.sock")
+
+    def _dies(argv, **kw):            # 진짜 host 처럼 stderr 에 사유를 남기고 죽는다
+        with open(kw["stderr_path"], "w", encoding="utf-8") as f:
+            f.write("Traceback (most recent call last):\n"
+                    "ModuleNotFoundError: No module named 'pytmuxlib'\n")
+        return 4242
+
+    orig = _proc.spawn_detached
+    orig_budget = os.environ.get("PYTMUX_PTY_HOST_BUDGET")
+    saved = set(ptyhostmgr._spawned_hosts)
+    _proc.spawn_detached = _dies
+    os.environ["PYTMUX_PTY_HOST_BUDGET"] = "0.3"
+    try:
+        ptyhostmgr._spawned_hosts.discard(sock)
+        client = await ptyhostmgr.ensure_connected(loop, sock)
+        why = ptyhostmgr.last_failure(sock) or ""
+    finally:
+        _proc.spawn_detached = orig
+        if orig_budget is None:
+            os.environ.pop("PYTMUX_PTY_HOST_BUDGET", None)
+        else:
+            os.environ["PYTMUX_PTY_HOST_BUDGET"] = orig_budget
+        ptyhostmgr._spawned_hosts.clear()
+        ptyhostmgr._spawned_hosts.update(saved)
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
+    assert client is None
+    assert "did not come up" in why, why
+    assert "ModuleNotFoundError" in why, ("host stderr 가 사유에 안 실렸다", why)

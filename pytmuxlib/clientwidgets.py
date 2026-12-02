@@ -116,13 +116,15 @@ class MultiplexerView(Widget):
         self._mouse_fwd_btn = 0    # 그 시퀀스의 버튼(드래그/릴리스 인코딩용)
         self._sel_pending = None   # mouse-drag-copy: down 후 임계 미만 이동 (x,y) — 클릭↔드래그
         #   미결. move 오면 드래그=pytmux 선택, move 없이 up 이면 클릭=앱 전달.
-        # 선택을 **절대 스크롤백 좌표**로도 들고 있는다 — (anchor_line, anchor_col,
-        # focus_line, focus_col). 화면 좌표(_sel)만 쓰면 스크롤 순간 같은 칸이 다른
+        self._sel_pending_band = False
+        # 선택을 **절대 스크롤백 좌표**로도 들고 있는다 — (첫 행, 첫 열, 끝 행, 끝 열).
+        # 화면 좌표(_sel)만 쓰면 스크롤 순간 같은 칸이 다른
         # 텍스트를 가리켜 한 화면을 넘는 선택이 원리적으로 불가능하다(제보 2026-07-25:
         # 드래그 중 휠을 굴리면 선택이 풀렸다). 서버가 screen 메시지에 실어 주는
         # `top`(뷰포트 첫 행의 절대 인덱스)이 없으면(구 서버) None 으로 남고 종전
         # 화면-내 선택으로 폴백한다.
         self._sel_abs = None
+        self._sel_anchor_abs = None
         self._sel_ptr = None       # 드래그 중 마지막 포인터 (x,y) — 스크롤 후 focus 재계산
         self._autoscroll = None    # 경계 밖 드래그 자동 스크롤 타이머(Textual Timer)
         self._autoscroll_delta = 0  # 그 타이머가 매 tick 보낼 스크롤 델타(+위/-아래)
@@ -145,42 +147,60 @@ class MultiplexerView(Widget):
                 max(py, min(py + ph - 1, y)))
 
     # ── 선택의 절대 좌표(스크롤을 넘는 선택) ────────────────────────────────
-    def _pane_top(self, pid):
-        """그 패널 뷰포트 첫 행의 절대 인덱스. 모르면 None(구 서버·앱 없음)."""
-        if pid is None:
-            return None
-        try:
-            return self.app.pane_top.get(pid)
-        except Exception:
-            return None
-
     def _to_abs(self, x, y):
-        """화면 좌표 → 선택 시작 패널 기준 (절대행, 패널내 열). 불가하면 None."""
+        """한 칸이 가리키는 절대 좌표 양끝. 요약 줄은 블록 전체를 가리킨다."""
+        from .client import is_summary_row, raw_rows_at
+
         r, pid = self._sel_rect, self._sel_pane_id
-        top = self._pane_top(pid)
-        if r is None or top is None:
+        if r is None or pid is None:
             return None
-        return (top + (y - r[1]), x - r[0])
+        rows = raw_rows_at(self.app, pid, y - r[1])
+        if rows is None:
+            return None
+        first, last = rows
+        if is_summary_row(self.app, pid, rows):
+            return (first, 0), (last, r[2] - 1)
+        point = (first, x - r[0])
+        return point, point
 
     def _from_abs(self, line, col):
         """(절대행, 패널내 열) → 화면 좌표. 뷰포트 밖이면 행을 패널 경계로 클램프한다
         (보이는 부분만 강조하고 선택 자체는 유지 — 화면 밖 텍스트도 복사 대상이다)."""
+        from .client import display_row, raw_rows_at
+
         r, pid = self._sel_rect, self._sel_pane_id
-        top = self._pane_top(pid)
-        if r is None or top is None:
+        if r is None or pid is None:
             return None
         px, py, pw, ph = r
-        y = py + (line - top)
+        y = display_row(self.app, pid, line)
+        if y is None:
+            rows = raw_rows_at(self.app, pid, 0)
+            if rows is None:
+                return None
+            y = 0 if line < rows[0] else ph - 1
         return (max(px, min(px + pw - 1, px + col)),
-                max(py, min(py + ph - 1, y)))
+                py + max(0, min(ph - 1, y)))
 
-    def _sel_begin_abs(self, sx, sy, ex=None, ey=None):
+    def _sel_begin_abs(self, sx, sy, ex, ey):
         """드래그 시작 시 절대 앵커를 세운다(가능할 때만 — 없으면 화면-내 폴백)."""
-        self._sel_ptr = (ex, ey) if ex is not None else (sx, sy)
-        a = self._to_abs(sx, sy)
-        b = self._to_abs(ex if ex is not None else sx,
-                         ey if ey is not None else sy)
-        self._sel_abs = (a + b) if (a is not None and b is not None) else None
+        self._sel_ptr = (ex, ey)
+        self._sel_anchor_abs = self._to_abs(sx, sy)
+        self._sel_abs = None
+        self._sel_update_abs(ex, ey)
+
+    def _sel_update_abs(self, x, y):
+        if self._sel_anchor_abs is None:
+            return
+        px, py, pw, _ = self._sel_rect
+        view = getattr(self.app, "pane_view", {}).get(self._sel_pane_id)
+        if view is not None:
+            bottom = py + len(view["map"]) - 1
+            if y > bottom:    # 접혀서 비워진 행까지 끌면 마지막 표시 줄 끝에 붙인다.
+                x, y = px + pw - 1, bottom
+        focus = self._to_abs(x, y)
+        if focus is not None:
+            first, last = self._sel_anchor_abs
+            self._sel_abs = min(first, focus[0]) + max(last, focus[1])
 
     def _sel_clear(self):
         self._autoscroll_stop()      # 릴리스와 함께 자동 스크롤도 멈춘다
@@ -189,6 +209,7 @@ class MultiplexerView(Widget):
         self._sel_rect = None
         self._sel_pane_id = None
         self._sel_abs = None
+        self._sel_anchor_abs = None
         self._sel_ptr = None
 
     def sync_selection(self):
@@ -199,12 +220,10 @@ class MultiplexerView(Widget):
         중이면(포인터가 눌린 채) focus 는 **포인터가 가리키는 현재 절대 행**으로 다시
         잡는다 — 그래서 버튼을 누른 채 휠을 굴리면 선택이 그만큼 늘어난다.
         """
+        if self._sel_start is not None and self._sel_ptr is not None:
+            self._sel_update_abs(*self._clamp_sel(*self._sel_ptr))
         if self._sel_abs is None:
             return
-        if self._sel_start is not None and self._sel_ptr is not None:
-            cur = self._to_abs(*self._clamp_sel(*self._sel_ptr))
-            if cur is not None:
-                self._sel_abs = (self._sel_abs[0], self._sel_abs[1]) + cur
         a = self._from_abs(self._sel_abs[0], self._sel_abs[1])
         b = self._from_abs(self._sel_abs[2], self._sel_abs[3])
         if a is None or b is None:
@@ -531,6 +550,21 @@ class MultiplexerView(Widget):
         return b"\x1b[M" + bytes([32 + min(cb, 223), 32 + min(col, 223),
                                   32 + min(row, 223)])
 
+    def _folded_band_drag(self, x, y, drag_pol):
+        """요약 줄에서 끌 수 있도록 띠 클릭을 릴리스까지 미룬다."""
+        from .client import is_summary_row, raw_rows_at
+
+        if self.app.mode == "normal":
+            if drag_pol == "off" or (drag_pol == "shift" and self._mouse_target(x, y)):
+                return False
+        elif self.app.mode != "scroll":
+            return False
+        pane = self._pane_at(x, y)
+        if pane is None or not pane["x"] <= x < pane["x"] + pane["w"]:
+            return False
+        pid = pane["id"]
+        return is_summary_row(self.app, pid, raw_rows_at(self.app, pid, y - pane["y"]))
+
     def on_mouse_down(self, event: events.MouseDown):
         self.app._log_mouse("down", event.x, event.y, event.button)
         if not self.app.mouse_enabled:
@@ -560,10 +594,16 @@ class MultiplexerView(Widget):
                 return
             band_click = getattr(self.app.plugins, "client_band_click", None)
             if (band_click is not None
-                    and not any(getattr(event, k, False) for k in ("shift", "ctrl", "meta"))
-                    and band_click(self.app, event.x, event.y, 1)):
-                event.stop()
-                return
+                    and not any(getattr(event, k, False) for k in ("shift", "ctrl", "meta"))):
+                if self._folded_band_drag(event.x, event.y, drag_pol):
+                    self._sel_pending = (event.x, event.y)
+                    self._sel_pending_band = True
+                    self.capture_mouse()
+                    event.stop()
+                    return
+                if band_click(self.app, event.x, event.y, 1):
+                    event.stop()
+                    return
             span = self._span_at(event.x, event.y)
             if span is not None:
                 self.app.copy_text(span[3])
@@ -793,6 +833,7 @@ class MultiplexerView(Widget):
                 self._sel_begin_abs(sx, sy, ex0, ey0)
                 self._autoscroll_set(self._edge_scroll_delta(event.y))
                 self._sel_pending = None
+                self._sel_pending_band = False
                 self.app._composite()
             event.stop()
             return
@@ -804,10 +845,7 @@ class MultiplexerView(Widget):
             # _clamp_sel 로 이미 경계 행에 붙어 있어, 내용이 스크롤되면 그 경계 행의
             # 절대 행이 바뀌며 선택이 늘어난다(sync_selection).
             self._autoscroll_set(self._edge_scroll_delta(event.y))
-            if self._sel_abs is not None:
-                cur = self._to_abs(ex, ey)
-                if cur is not None:
-                    self._sel_abs = (self._sel_abs[0], self._sel_abs[1]) + cur
+            self._sel_update_abs(ex, ey)
             self.app._composite()
             event.stop()
             return
@@ -934,6 +972,11 @@ class MultiplexerView(Widget):
                 self.release_mouse()
             except Exception:
                 pass
+            if self._sel_pending_band:
+                self._sel_pending_band = False
+                if self.app.plugins.client_band_click(self.app, psx, psy, 1):
+                    event.stop()
+                    return
             tp = self._mouse_target(psx, psy)
             if tp is not None:
                 if not tp.get("active"):
@@ -965,8 +1008,6 @@ class MultiplexerView(Widget):
             self.release_mouse()
             if abs_sel is not None:
                 y0, x0, y1, x1 = abs_sel
-                if (y0, x0) > (y1, x1):
-                    y0, x0, y1, x1 = y1, x1, y0, x0
                 self.app._copy_unwrap_geom = (cols, x0)
                 # 회신(`selection`)은 **물었을 때만** 받는다(검수 pytmux-34 #5) —
                 # send_cmd 도 같은 표시를 하지만 여기가 요청의 정문이라 직접 세운다.

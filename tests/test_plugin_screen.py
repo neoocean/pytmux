@@ -188,9 +188,15 @@ class _TokenSrv:
         return None
 
     def _read_warn_history(self, limit=50):
+        # 시각은 대역마다 **한 번만** 정한다 — 경고 노드의 키가 `h%.3f` 타임스탬프라, 조회마다
+        # time.time() 을 새로 읽으면 두 번째 판에서 같은 경고의 키가 바뀐다(실제 기록은 JSONL
+        # 에 박힌 시각이라 안 바뀐다). 그 갈림이 밀리초가 넘어갈 때만 드러나 간헐 실패였다.
         import time
-        return [{"ts": time.time(), "kind": "loop", "n": 5, "badge": "repeat"},
-                {"ts": time.time() - 90000, "kind": "fmt", "n": 1, "badge": "format"}]
+        if not hasattr(self, "_warn_now"):
+            self._warn_now = time.time()
+        now = self._warn_now
+        return [{"ts": now, "kind": "loop", "n": 5, "badge": "repeat"},
+                {"ts": now - 90000, "kind": "fmt", "n": 1, "badge": "format"}]
 
 
 async def test_every_token_panel_reaches_every_other_one():

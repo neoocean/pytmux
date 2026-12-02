@@ -107,7 +107,7 @@ def clear_blocks_dirty(pane):
 #: 팔레트에 뜨는 이름. 네이티브 클라의 같은 줄(`base::PALETTE` 의 `select-blocks`)과
 #: **같은 이름·같은 분류**라야 한다 — 갈림 대장이 그 자리를 실제로 찾아본다.
 _SELECT_BLOCKS_HELP = ("블록 고르기(↑↓ 이동 · Shift+↑↓ 범위 · y/Ctrl+C 전체 복사 · "
-                       "p 프롬프트 복사 · r 응답 복사)")
+                       "p 프롬프트 복사 · r 응답 복사 · z 접기/펼치기 · Z 모두 펼치기)")
 COMMANDS = [
     ("select-blocks", _SELECT_BLOCKS_HELP, "복사/버퍼"),
     # 네이티브 클라의 `summary`(`base::PALETTE` · 분류 `설정/기타`)와 같은 이름·같은

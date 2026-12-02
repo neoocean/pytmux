@@ -613,3 +613,10 @@ fn on_off(words: &[String]) -> Option<bool> {
 #[cfg(test)]
 #[path = "cmdline_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn menu_command_shows_the_menu() {
+    // 다른 팔레트 명령과 같이 `PALETTE` 의 액션을 그대로 탄다.
+    assert_eq!(run_line("menu", &Aliases::default()), Some(Run::Act(Action::ShowMenu)));
+}

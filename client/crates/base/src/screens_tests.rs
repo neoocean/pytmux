@@ -527,22 +527,19 @@ fn clicking_a_palette_tab_switches_the_category() {
     );
 }
 
-/// 메뉴 줄 클릭은 **그 줄로 옮기고 `Enter` 를 태워 달라**고 답한다.
-///
-/// 클릭에만 있는 지름길을 만들지 않는 것이 요점이다 — 그러면 그룹 진입·확인 화면 같은
-/// 갈래를 클릭이 건너뛰게 된다.
+/// 메뉴 줄 클릭도 평소 `Enter` 경로를 탄다.
 #[test]
 fn clicking_a_menu_row_asks_for_the_normal_enter_path() {
-    use crate::MenuRow;
     let mut screens = Screens::new();
     screens.open(Screen::Menu);
-    assert_eq!(screens.panel_click(PanelTarget::Row(1)), PanelEffect::Enter, "실행 경로를 안 탄다");
-    assert_eq!(screens.selected(), 1);
-    // 뷰가 이어서 Enter 를 태우면 그 줄의 뜻대로 동작한다(여기서는 그룹 진입).
-    let rows = screens.menu_rows();
-    let MenuRow::Group(second) = rows[1] else { panic!("둘째 줄이 그룹이 아니다") };
-    screens.press(Key::Enter, Mods::NONE);
-    assert_eq!(screens.menu_group(), Some(second));
+    assert_eq!(screens.panel_click(PanelTarget::Row(1)), PanelEffect::Moved);
+    assert_eq!(screens.menu_cursor(), None);
+
+    screens.panel_click(PanelTarget::MenuBar(0));
+    assert_eq!(screens.panel_click(PanelTarget::Row(1)), PanelEffect::Enter);
+    assert_eq!(screens.menu_cursor(), Some(1));
+    assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Chosen(1)));
+    assert_eq!(screens.top(), None);
 }
 
 // ── 설정 판 마우스(§10-21ⓣ) ────────────────────────────────────────────────────
@@ -610,147 +607,201 @@ fn clicking_a_confirm_button_answers_with_that_button() {
     assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Closed));
 }
 
-// ── 메뉴 계층(레이아웃 맞추기 ⑪) ───────────────────────────────────────────────
+// ── 메뉴 막대(pytmux-715) ────────────────────────────────────────────────────
 
-/// 메뉴를 열면 **최상위**가 보이고, 그룹 줄에서 Enter 하면 그 안으로 들어간다.
 #[test]
-fn enter_on_a_group_opens_the_submenu() {
-    use crate::{MENU_GROUPS, MenuRow};
+fn menu_opens_at_the_first_bar_item_and_down_opens_its_list() {
     let mut screens = Screens::new();
     screens.open(Screen::Menu);
-    assert_eq!(screens.menu_group(), None, "열면 최상위다");
-    let rows = screens.menu_rows();
-    let MenuRow::Group(first) = rows[0] else {
-        panic!("최상위 첫 줄이 그룹이 아니다: {:?}", rows[0]);
-    };
+    assert_eq!(Screen::Menu.anchor(), Anchor::Top);
+    assert_eq!(screens.menu_bar_index(), 0);
+    assert!(!screens.menu_list_open());
+    assert!(screens.menu_rows().is_empty());
+    assert_eq!(screens.menu_cursor(), None);
 
-    assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.menu_group(), Some(first));
-    assert_eq!(screens.top(), Some(Screen::Menu), "그룹에 들어가며 화면이 닫혔다");
-    assert_eq!(screens.selected(), 0, "들어가면 커서는 첫 줄이다");
-
-    // 그 층에는 그 그룹의 멤버만, 정본 차례로 있다.
-    let (_, members) = MENU_GROUPS.iter().find(|(g, _)| *g == first).unwrap();
-    let keys: Vec<&str> = screens
-        .menu_rows()
-        .iter()
-        .map(|row| match row {
-            MenuRow::Item(entry) => entry.key,
-            other => panic!("서브메뉴에 항목 아닌 줄: {other:?}"),
-        })
-        .collect();
-    assert_eq!(keys, *members);
-}
-
-/// `←` 는 한 층 나오고, **나온 자리에 커서를 둔다**. 최상위에서는 화면을 닫는다.
-#[test]
-fn left_leaves_the_submenu_and_lands_on_the_group_it_came_from() {
-    use crate::MenuRow;
-    let mut screens = Screens::new();
-    screens.open(Screen::Menu);
-    // 둘째 그룹으로 들어간다(첫째면 "커서가 0으로 튕겼다"와 구분이 안 된다).
-    screens.press(Key::Down, Mods::NONE);
-    let rows = screens.menu_rows();
-    let MenuRow::Group(second) = rows[screens.selected()] else {
-        panic!("둘째 줄이 그룹이 아니다");
-    };
-    let at = screens.selected();
+    screens.press(Key::Up, Mods::NONE);
+    screens.press(Key::Left, Mods::NONE);
+    assert_eq!(screens.menu_bar_index(), 0);
+    assert!(!screens.menu_list_open());
     screens.press(Key::Right, Mods::NONE);
-    assert_eq!(screens.menu_group(), Some(second));
+    assert_eq!(screens.menu_bar_index(), 1);
+    assert!(!screens.menu_list_open());
+    screens.press(Key::Left, Mods::NONE);
+    assert_eq!(screens.menu_bar_index(), 0);
 
-    assert_eq!(screens.press(Key::Left, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.menu_group(), None, "나오지 못했다");
-    assert_eq!(screens.selected(), at, "나온 자리가 아니라 엉뚱한 줄에 섰다");
-    assert_eq!(screens.top(), Some(Screen::Menu), "나오면서 화면까지 닫혔다");
-
-    // 최상위에서 한 번 더 누르면 그때는 닫는다.
-    assert_eq!(screens.press(Key::Left, Mods::NONE), Some(ScreenKey::Closed));
-    assert_eq!(screens.top(), None);
+    assert_eq!(screens.press(Key::Down, Mods::NONE), Some(ScreenKey::Consumed));
+    assert!(screens.menu_list_open());
+    assert_eq!(screens.menu_cursor(), Some(0));
+    assert!(matches!(screens.menu_rows()[0], crate::MenuRow::Item(e) if e.key == "split_lr"));
 }
 
-/// ↑↓ 는 **구분선을 건너뛴다**. 구분선에 커서가 서면 Enter 가 아무 일도 안 하고,
-/// 그건 "메뉴가 먹통"으로 읽힌다.
 #[test]
-fn moving_through_the_menu_never_lands_on_a_separator() {
-    use crate::MenuRow;
+fn menu_arrows_switch_open_lists_and_stop_at_bar_edges() {
     let mut screens = Screens::new();
     screens.open(Screen::Menu);
-    let len = screens.menu_rows().len();
-    assert!(
-        screens.menu_rows().iter().any(|r| matches!(r, MenuRow::Separator)),
-        "최상위에 구분선이 없다 — 이 오라클이 아무것도 안 재고 있다"
-    );
-    // 끝까지 내려갔다 끝까지 올라오며 한 번도 구분선에 서지 않는다.
-    for key in [Key::Down, Key::Up] {
-        for _ in 0..len + 2 {
-            screens.press(key, Mods::NONE);
-            let rows = screens.menu_rows();
-            assert!(
-                rows[screens.selected()].selectable(),
-                "커서가 구분선에 섰다(자리 {})",
-                screens.selected()
-            );
-        }
+    assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Consumed));
+    screens.press(Key::Down, Mods::NONE);
+    assert_eq!(screens.menu_cursor(), Some(1));
+    screens.press(Key::Right, Mods::NONE);
+    assert_eq!(screens.menu_bar_index(), 1);
+    assert!(screens.menu_list_open());
+    assert_eq!(screens.menu_cursor(), Some(0));
+    assert!(matches!(screens.menu_rows()[0], crate::MenuRow::Item(e) if e.key == "select_layout"));
+
+    for _ in 0..screens.menu_bar_labels().len() {
+        screens.press(Key::Right, Mods::NONE);
+    }
+    assert_eq!(screens.menu_bar_index(), screens.menu_bar_labels().len() - 1);
+    screens.press(Key::Down, Mods::NONE);
+    screens.press(Key::Right, Mods::NONE);
+    assert_eq!(screens.menu_cursor(), Some(1));
+    screens.press(Key::Left, Mods::NONE);
+    assert_eq!(screens.menu_bar_index(), 2);
+    assert_eq!(screens.menu_cursor(), Some(0));
+}
+
+#[test]
+fn menu_rows_skip_separators_and_stop_at_ends() {
+    let mut screens = Screens::new();
+    screens.open(Screen::Menu);
+    screens.panel_click(PanelTarget::MenuBar(screens.menu_bar_labels().len() - 1));
+    let rows = screens.menu_rows();
+    let selectable: Vec<_> = (0..rows.len()).filter(|&i| rows[i].selectable()).collect();
+    assert_eq!(selectable.len() + 1, rows.len());
+    let separator = rows.iter().position(|r| !r.selectable()).unwrap();
+    assert_eq!(screens.panel_click(PanelTarget::Row(separator)), PanelEffect::Moved);
+    assert_eq!(screens.menu_cursor(), Some(selectable[0]));
+
+    for key in [Key::Up, Key::Tab, Key::BackTab] {
+        screens.press(key, Mods::NONE);
+        assert_eq!(screens.menu_cursor(), Some(selectable[0]));
+    }
+    for &i in &selectable[1..] {
+        screens.press(Key::Down, Mods::NONE);
+        assert_eq!(screens.menu_cursor(), Some(i));
+    }
+    screens.press(Key::Down, Mods::NONE);
+    assert_eq!(screens.menu_cursor(), selectable.last().copied());
+    for &i in selectable[..selectable.len() - 1].iter().rev() {
+        screens.press(Key::Up, Mods::NONE);
+        assert_eq!(screens.menu_cursor(), Some(i));
     }
 }
 
-/// 계층을 지나 **모든 줄에 닿을 수 있나** — 화면에서 도달 못 하는 항목은 없는 것과 같다.
 #[test]
-fn every_menu_entry_is_reachable_through_the_hierarchy() {
+fn escape_and_f10_close_the_menu_one_step_at_a_time() {
+    for key in [Key::Escape, Key::Function(10)] {
+        let mut screens = Screens::new();
+        screens.open(Screen::Menu);
+        screens.press(Key::Right, Mods::NONE);
+        screens.press(Key::Enter, Mods::NONE);
+        assert_eq!(screens.press(key, Mods::NONE), Some(ScreenKey::Consumed));
+        assert_eq!(screens.top(), Some(Screen::Menu));
+        assert_eq!(screens.menu_bar_index(), 1);
+        assert!(!screens.menu_list_open());
+        assert_eq!(screens.press(key, Mods::NONE), Some(ScreenKey::Closed));
+        assert_eq!(screens.top(), None);
+
+        screens.open(Screen::Menu);
+        assert_eq!(screens.menu_bar_index(), 0);
+        assert!(!screens.menu_list_open());
+    }
+}
+
+#[test]
+fn menu_bar_click_toggles_lists_and_hover_switches_only_while_open() {
+    let mut screens = Screens::new();
+    screens.open(Screen::Menu);
+    screens.menu_bar_hover(2);
+    assert_eq!(screens.menu_bar_index(), 0);
+    assert!(!screens.menu_list_open());
+
+    assert_eq!(screens.panel_click(PanelTarget::MenuBar(1)), PanelEffect::Moved);
+    assert_eq!(screens.menu_bar_index(), 1);
+    assert_eq!(screens.menu_cursor(), Some(0));
+    screens.press(Key::Down, Mods::NONE);
+    screens.menu_bar_hover(1);
+    screens.menu_bar_hover(usize::MAX);
+    assert_eq!(screens.menu_cursor(), Some(1));
+    screens.menu_bar_hover(2);
+    assert_eq!(screens.menu_bar_index(), 2);
+    assert_eq!(screens.menu_cursor(), Some(0));
+
+    screens.panel_click(PanelTarget::MenuBar(0));
+    assert_eq!(screens.menu_bar_index(), 0);
+    assert!(screens.menu_list_open());
+    screens.panel_click(PanelTarget::MenuBar(0));
+    assert!(!screens.menu_list_open());
+    assert_eq!(screens.top(), Some(Screen::Menu));
+}
+
+#[test]
+fn choosing_a_plugin_menu_row_reports_its_index() {
+    use crate::plugins::{PluginMenuItem, PluginSurface};
+
+    let mut screens = Screens::new();
+    screens.set_plugins(PluginSurface {
+        menu_items: vec![
+            PluginMenuItem { key: "clock".into(), label: "시계".into() },
+            PluginMenuItem { key: "calendar".into(), label: "달력".into() },
+        ],
+        ..Default::default()
+    });
+    screens.open(Screen::Menu);
+    assert_eq!(screens.menu_bar_labels().len(), 5);
+    screens.panel_click(PanelTarget::MenuBar(3));
+    let rows = screens.menu_rows();
+    assert_eq!(rows, [crate::MenuRow::Plugin(0), crate::MenuRow::Plugin(1)]);
+    screens.press(Key::Down, Mods::NONE);
+    assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Chosen(1)));
+    assert_eq!(screens.top(), None);
+}
+
+#[test]
+fn pytmux_bar_keeps_the_nine_standalone_items_in_order() {
+    use crate::keymap::{menu_bar, menu_bar_rows, MenuRow};
+
+    assert_eq!(menu_bar(0), ["pane", "layout", "tab", "pytmux"]);
+    assert_eq!(menu_bar(1), ["pane", "layout", "tab", "plugin", "pytmux"]);
+    for plugin_count in [0, 1] {
+        let last = menu_bar(plugin_count).len() - 1;
+        let rows = menu_bar_rows(last, plugin_count);
+        let keys: Vec<_> = rows
+            .iter()
+            .map(|row| match row {
+                MenuRow::Item(e) => e.key,
+                MenuRow::Separator => "--",
+                other => panic!("낱개 항목 목록에 다른 줄이 있다: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "search", "search_all", "command", "settings", "mouse_help", "sync",
+                "prompt_clear", "--", "detach", "kill_server",
+            ]
+        );
+    }
+}
+
+#[test]
+fn every_menu_entry_is_reachable_through_the_bar() {
     use crate::{MENU, MenuRow};
     let mut seen = std::collections::BTreeSet::new();
     let mut screens = Screens::new();
     screens.open(Screen::Menu);
-    let top = screens.menu_rows();
-    for (at, row) in top.iter().enumerate() {
-        match row {
-            MenuRow::Item(entry) => {
+    screens.press(Key::Enter, Mods::NONE);
+    for _ in screens.menu_bar_labels() {
+        for row in screens.menu_rows() {
+            if let MenuRow::Item(entry) = row {
                 seen.insert(entry.key);
             }
-            MenuRow::Group(group) => {
-                // 실제로 눌러서 들어간다(표만 읽으면 키 배선이 빠져도 통과한다).
-                let mut walk = Screens::new();
-                walk.open(Screen::Menu);
-                for _ in 0..top[..at].iter().filter(|r| r.selectable()).count() {
-                    walk.press(Key::Down, Mods::NONE);
-                }
-                walk.press(Key::Right, Mods::NONE);
-                assert_eq!(walk.menu_group(), Some(*group));
-                for row in walk.menu_rows() {
-                    if let MenuRow::Item(entry) = row {
-                        seen.insert(entry.key);
-                    }
-                }
-            }
-            // 플러그인 줄은 정적 표(`MENU`)의 것이 아니라 서버가 준 줄이다 — 이 오라클이
-            // 재는 것은 "정적 표의 모든 줄에 닿나"이고, 서버 줄은 아래 별도 오라클이 잰다.
-            MenuRow::Plugin(_) | MenuRow::Separator => {}
         }
+        screens.press(Key::Right, Mods::NONE);
     }
-    let missing: Vec<&str> =
+    let missing: Vec<_> =
         MENU.iter().map(|e| e.key).filter(|k| !seen.contains(k)).collect();
-    assert!(missing.is_empty(), "계층 어디에서도 못 여는 메뉴 줄: {missing:?}");
-}
-
-/// 서브메뉴에서 고른 것은 **그 층의 자리**로 돌아온다.
-#[test]
-fn choosing_in_a_submenu_reports_the_row_of_that_layer() {
-    use crate::MenuRow;
-    let mut screens = Screens::new();
-    screens.open(Screen::Menu);
-    screens.press(Key::Right, Mods::NONE); // 첫 그룹으로
-    screens.press(Key::Down, Mods::NONE);
-    let rows = screens.menu_rows();
-    let want = match rows[1] {
-        MenuRow::Item(entry) => entry.key,
-        ref other => panic!("{other:?}"),
-    };
-    assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Chosen(1)));
-    // 뷰가 그 번호로 `menu_rows()`(누르기 전 것)를 찾는다 — 같은 줄이라야 한다.
-    assert!(matches!(rows[1], MenuRow::Item(entry) if entry.key == want));
-    // 그리고 화면은 닫히고 층도 최상위로 돌아온다.
-    assert_eq!(screens.top(), None);
-    assert_eq!(screens.menu_group(), None, "다음에 열면 지난 그룹이 따라온다");
+    assert!(missing.is_empty(), "막대 어디에서도 못 여는 메뉴 줄: {missing:?}");
 }
 
 #[test]
@@ -1506,14 +1557,16 @@ fn a_menu_toggle_shows_its_state_and_keeps_the_menu_open() {
     // 골라도 안 닫힌다 — 토글은 보통 여러 개를 잇달아 만진다.
     let mut screens = Screens::new();
     screens.open(Screen::Menu);
+    screens.press(Key::Enter, Mods::NONE);
     let rows = screens.menu_rows();
     let at = rows
         .iter()
         .position(|r| matches!(r, crate::MenuRow::Item(e) if crate::menu_is_toggle(e.key)))
-        .expect("최상위에 토글 줄이 있다");
+        .expect("패널 목록에 토글 줄이 있다");
     screens.panel_click(crate::PanelTarget::Row(at));
     assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Chosen(at)));
     assert_eq!(screens.top(), Some(Screen::Menu), "토글인데 메뉴가 닫혔다");
+    assert_eq!(screens.menu_cursor(), Some(at));
 }
 
 /// 팔레트가 **설명으로도** 걸리되, 이름을 아는 사람의 길이 막히지 않는다.

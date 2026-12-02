@@ -189,6 +189,7 @@ _REMOTE_RELAY_ACTIONS = {
     # 회신해 "원격 보는데 로컬 텍스트가 복사됨"이 된다(request_nc_list 와 같은 결).
     # 업스트림이 `selection` 으로 회신하고 _remote_reader 가 보는 클라에 그대로 전달한다.
     "copy_range",
+    "fold",
 }
 
 # §4.1 회신을 **요청한 클라에게만** 보내야 하는 릴레이 액션(요청 클라 식별자

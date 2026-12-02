@@ -147,6 +147,9 @@ fn only_the_two_known_commands_skip_the_full_resync() {
             ("debug_stats", "handled"),
             // 다른 클라에게 `bye` 를 보낼 뿐 이 클라의 화면은 그대로다(`detach -a` · pytmux-572).
             ("detach_others", "handled"),
+            // 핸들러가 **요청한 연결에만** 자기 손으로 full 을 보낸다(`_cmd_fold` · pytmux-699)
+            // — 접힘은 연결별 뷰라 다른 클라는 다시 그릴 것이 없다.
+            ("fold", "handled"),
             // 패널을 실제로 죽였을 때만 broadcast 에 맡기고 HANDLED 를 반환한다.
             // 죽일 패널이 없으면 no-op 이라 FULL 로 떨어진다.
             ("kill_pane", "dynamic"),
@@ -228,6 +231,8 @@ fn only_the_two_known_commands_skip_the_full_resync() {
             // 핸들러가 **새 status 를 전 클라에 방송**한다(`_cmd_set_plugin_enabled`) —
             // 화면 갱신은 그 status 가 한다. 관리 화면은 그래서 낙관적으로 안 고친다.
             ("set_plugin_enabled", "handled"),
+            // 회신은 탭 미리보기 스냅샷이며 요청한 연결에만 보낸다.
+            ("tab_preview", "handled"),
         ],
         "full 재동기를 안 받는 명령의 목록이 달라졌다 — 늘었다면 그 명령을 보낸 뒤 \
          화면이 실제로 갱신되는지(broadcast 경로가 있는지) 확인할 것"

@@ -16,10 +16,12 @@ Windows(ConPTY)에서는 **즉시 되돌리면 무동작**이었다 — 앱(Clau
 - 플러그인 `_auto_redraw_pane` 이 사본이 아니라 그 한 자리를 쓴다(사본이 무동작의 원흉).
 """
 import importlib
+from types import SimpleNamespace
 
 import harness  # noqa: F401 (경로 설정)
 from harness import patched
 from pytmuxlib import pty_backend, serverpersist
+from pytmuxlib.servercmd import ServerCmdMixin
 from pytmuxlib.serverpersist import ServerPersistMixin
 
 
@@ -200,6 +202,31 @@ def test_induce_redraw_all_uses_nudge_on_windows():
         _Srv(loop, [a, b])._induce_redraw_all()
     assert a.log == [(31, 100)] and b.log == [(11, 40)], (a.log, b.log)
     assert len(loop.later) == 2
+
+
+async def test_window_scope_uses_shorter_windows_nudge_and_history_hold():
+    class Server(ServerCmdMixin, _Srv):
+        async def _send_full(self, client):
+            pass
+
+    loop = _Loop()
+    pane = _Pane()
+    pane.id = 1
+    pane._main = SimpleNamespace(history_skip=0)
+    srv = Server(loop, [pane])
+    sess = SimpleNamespace(active_window=SimpleNamespace(panes=lambda: [pane]))
+    with patched(pty_backend, IS_WINDOWS=True), patched(
+            serverpersist.time, monotonic=lambda: 10.0):
+        for msg, gap in (({"scope": "window"}, 0.05), ({}, 0.15)):
+            await srv._cmd_request_redraw(None, sess, msg)
+            delay, restore, args = loop.later.pop()
+            assert delay == gap
+            assert pane._main.history_hold_until == 11.0 + gap
+            assert pane._main.history_skip == 1
+            assert pane.log[-1] == (31, 100)
+            restore(*args)
+            assert pane.log[-1] == (30, 100)
+    assert not loop.later
 
 
 def test_plugin_auto_redraw_delegates_to_core():

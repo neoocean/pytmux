@@ -59,6 +59,9 @@ fn words(text: &str) -> Vec<(String, Probe)> {
     if text.contains("↑↓") {
         push("↑↓", Probe::Keys(vec![Key::Down, Key::Up]));
     }
+    if text.contains("↓/") {
+        push("↓", Probe::Keys(vec![Key::Down]));
+    }
     if text.contains("←→") {
         push("←→", Probe::Keys(vec![Key::Right, Key::Left]));
     }
@@ -67,6 +70,9 @@ fn words(text: &str) -> Vec<(String, Probe)> {
     }
     if text.contains("Esc") {
         push("Esc", Probe::Keys(vec![Key::Escape]));
+    }
+    if text.contains("F10") {
+        push("F10", Probe::Keys(vec![Key::Function(10)]));
     }
     if text.contains("Shift+Tab") {
         push("Shift+Tab", Probe::Keys(vec![Key::BackTab]));
@@ -217,6 +223,7 @@ fn the_word_picker_reads_the_canon_hints() {
     assert_eq!(names("(Tab 다음 · Shift+Tab 이전 · Enter 전환 · Esc 취소)"), vec!["Enter", "Esc", "Shift+Tab", "Tab"]);
     assert_eq!(names("원격 탭 머지 → 가로 │ · Enter 선택 · h/v 방향 · Esc"), vec!["Enter", "Esc", "h", "v"]);
     assert_eq!(names("(←→ 이동 · Enter 확정 · y/n · Esc 취소)"), vec!["←→", "Enter", "Esc", "y", "n"]);
+    assert_eq!(names(Screen::Menu.hint()), vec!["↓", "←→", "Enter", "Esc", "F10"]);
 }
 
 #[test]

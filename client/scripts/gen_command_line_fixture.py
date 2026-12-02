@@ -63,6 +63,7 @@ CASES = [
     ("move-tab 2", "move-tab 2"),
     ("swap-tab 3", "swap-tab 3"),
     ("choose-tree", "choose-tree"),
+    ("menu", "menu"),   # pytmux-715 — 세션 메뉴(풀다운)를 명령줄에서 연다
     ("select-pane -L", "select-pane -L"),
     ("select-pane -T", "select-pane -T build log"),
     ("rename-pane", "rename-pane build"),
@@ -224,7 +225,7 @@ def main() -> int:
         sys.path.insert(0, root)
         from pytmuxlib import clientcmd  # noqa: E402
         from pytmuxlib.clientio import _InputMixin as _IOMixin  # noqa: E402
-        from pytmuxlib.client import _ChooseScreensMixin, _ClipboardMixin  # noqa: E402
+        from pytmuxlib.client import _ChooseScreensMixin, _ClipboardMixin, TAB_SWITCH_ACTIONS  # noqa: E402
         from pytmuxlib.clientconn import _RestartVersionMixin  # noqa: E402
 
         # `debug-stats` 는 이 프로세스의 살림을 잰다 — 재는 것은 우리 몫이 아니라 막아 둔다.
@@ -289,6 +290,8 @@ def main() -> int:
             def send_cmd(self, action, **kw):
                 frame = {"action": action}
                 frame.update({k: v for k, v in kw.items() if v is not None})
+                if action in TAB_SWITCH_ACTIONS:
+                    frame["redraw"] = True  # 정본 send_cmd 가 싣는 칸(pytmux-710)
                 log.append({"wire": frame})
 
             def send_input(self, data):

@@ -89,7 +89,8 @@
       "effects": [
         {
           "wire": {
-            "action": "next_window"
+            "action": "next_window",
+            "redraw": true
           }
         }
       ]
@@ -100,7 +101,8 @@
       "effects": [
         {
           "wire": {
-            "action": "prev_window"
+            "action": "prev_window",
+            "redraw": true
           }
         }
       ]
@@ -111,7 +113,8 @@
       "effects": [
         {
           "wire": {
-            "action": "last_window"
+            "action": "last_window",
+            "redraw": true
           }
         }
       ]
@@ -302,6 +305,15 @@
       ]
     },
     {
+      "key": "menu",
+      "line": "menu",
+      "effects": [
+        {
+          "local": "open_menu"
+        }
+      ]
+    },
+    {
       "key": "select-pane -L",
       "line": "select-pane -L",
       "effects": [
@@ -344,7 +356,8 @@
         {
           "wire": {
             "action": "select_window",
-            "index": 2
+            "index": 2,
+            "redraw": true
           }
         }
       ]
@@ -356,7 +369,8 @@
         {
           "wire": {
             "action": "select_window",
-            "index": 4
+            "index": 4,
+            "redraw": true
           }
         }
       ]

@@ -37,7 +37,7 @@
 //!   `unreadable` 로 남기고, 이 자는 **그 화면을 「다 쟀다」로 세지 않는다**. 조용히 Same
 //!   으로 접는 것이 이 표가 거짓이 되는 첫걸음이다.
 //! - 상태에 걸린 분기(`guard`)는 그 상태를 우리 core 가 안 들 수도 있어 견주지 않는다 —
-//!   대신 [`the_guarded_branches_are_named`] 가 그 목록을 드러낸다.
+//!   재지 못한 갈래는 [`the_unmeasured_branches_are_named_not_hidden`] 가 이름을 드러낸다.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,7 +47,7 @@ mod divergence;
 mod open_screen;
 
 use base::keys::{Key, Mods};
-use base::screens::Screen;
+use base::screens::{Screen, ScreenKey};
 use divergence::key_of;
 use open_screen::opened;
 use serde::Deserialize;
@@ -130,9 +130,9 @@ fn closes(screen: Screen, name: &str) -> Option<bool> {
 /// 픽스처가 말하는 결과 → 「닫히나」. `None` 은 **못 잰다**는 뜻이다.
 ///
 /// `close_maybe` 는 정본이 도우미 메서드 안에서 **조건부로** 닫는 자리다(팔레트의
-/// `Enter` · 설정 판의 `Enter`). 그 조건은 우리 core 가 안 드는 상태에 걸려 있어
-/// 여기서 「닫는다/안 닫는다」로 접으면 **맞는 것을 고치게 된다** — 그래서 대조에서
-/// 빼되 [`the_unmeasured_branches_are_named_not_hidden`] 가 이름을 드러낸다.
+/// `Enter` · 설정 판의 `Enter` · 메뉴의 `Esc`/`F10`). 닫힘 하나로 접을 수 없어
+/// 이 대조에서 빼고, [`the_unmeasured_branches_are_named_not_hidden`] 에서 메뉴처럼
+/// 조건을 만들 수 있는 갈래는 눌러 보고 나머지는 이름을 드러낸다.
 fn want_closes(outcome: &str) -> Option<bool> {
     match outcome {
         "close" => Some(true),
@@ -318,7 +318,15 @@ fn palette_and_menu_navigation_keys_follow_the_canon_list_widget() {
         for (name, kind) in &nav.keys {
             let (key, mods) = key_of(name).expect("키 이름");
             let mut s = opened(screen);
-            s.set_list_view(2, 6);
+            let total = if screen == Screen::Menu {
+                // 첫 ↓ 는 막대에서 목록을 연다. 줄 수는 열린 목록에서 받는다.
+                s.press(Key::Down, Mods::NONE);
+                assert!(s.menu_list_open(), "{class}: ↓ 가 목록을 안 열었다");
+                s.menu_rows().len()
+            } else {
+                6
+            };
+            s.set_list_view(2, total);
             s.press(Key::Down, Mods::NONE);
             s.press(Key::Down, Mods::NONE);
             // 가운데에서 잰다 — 보기는 커서를 따라 1 에, 커서는 2 에.
@@ -450,10 +458,32 @@ fn the_fixture_read_enough_of_canon_to_be_worth_anything() {
     assert!(with_catch >= 15, "catch-all 을 읽은 판이 {with_catch} 뿐이다");
 }
 
+/// 정본 `MenuScreen._cancel` — 목록을 접은 뒤 막대에서 한 번 더 누르면 닫힌다.
+fn measure_menu_cancel_branches(canon: &CanonScreen) -> BTreeSet<&'static str> {
+    let mut measured = BTreeSet::new();
+    for name in ["escape", "f10"] {
+        assert_eq!(canon.keys[name].outcome, "close_maybe", "MenuScreen {name}");
+        let (key, mods) = key_of(name).expect("메뉴 취소 키 이름");
+        let mut s = opened(Screen::Menu);
+        s.press(Key::Down, Mods::NONE);
+        assert!(s.menu_list_open(), "MenuScreen {name}: 목록을 먼저 열어야 한다");
+
+        assert_eq!(s.press(key, mods), Some(ScreenKey::Consumed), "MenuScreen {name}: 목록");
+        assert_eq!(s.top(), Some(Screen::Menu), "MenuScreen {name}: 막대가 사라졌다");
+        assert!(!s.menu_list_open(), "MenuScreen {name}: 목록이 남았다");
+
+        assert_eq!(s.press(key, mods), Some(ScreenKey::Closed), "MenuScreen {name}: 막대");
+        assert!(!s.is_open(), "MenuScreen {name}: 메뉴가 남았다");
+        measured.insert(name);
+    }
+    measured
+}
+
 /// 못 읽은 분기와 상태에 걸린 분기를 **드러낸다** — 조용한 사각지대를 두지 않는다.
 #[test]
 fn the_unmeasured_branches_are_named_not_hidden() {
     let fx = fixture();
+    let menu_measured = measure_menu_cancel_branches(&fx.screens["MenuScreen"]);
     let mut unread: BTreeSet<String> = BTreeSet::new();
     let mut guarded: BTreeSet<String> = BTreeSet::new();
     for (class, canon) in &fx.screens {
@@ -464,7 +494,9 @@ fn the_unmeasured_branches_are_named_not_hidden() {
             if let Some(guard) = &row.guard {
                 guarded.insert(format!("{class} {name}: {guard}"));
             }
-            if row.outcome == "close_maybe" {
+            if row.outcome == "close_maybe"
+                && !(class == "MenuScreen" && menu_measured.contains(name.as_str()))
+            {
                 guarded.insert(format!(
                     "{class} {name}: **조건부로** 닫는다(close_maybe) — 조건이 \
                      도우미 메서드 안이거나 앞선 갈래가 먼저 빠져나간다"

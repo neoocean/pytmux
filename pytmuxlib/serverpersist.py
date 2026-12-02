@@ -13,10 +13,11 @@ from . import ipc, proc, ptyhostmgr, pty_backend, version
 from .model import Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
 
-# Windows 리드로우 넛지에서 «줄인 크기»를 유지하는 시간(초) — `_nudge_winsize` 참조.
-# 실측(pytmux-552)으로 20ms 부터 효과가 있었고 0 은 무동작이었다. 앱의 이벤트 루프가
-# 바쁠 때를 감안해 넉넉히 잡는다(한 줄 짧은 화면이 이만큼 보일 수 있다).
+# Windows 리드로우 넛지에서 늘린 크기를 유지하는 시간(초).
 _WIN_NUDGE_GAP = 0.15
+# pytmux-552: 즉시 원복은 쓰레기 5행이 남고 20~500ms 뒤 원복은 0행이었다.
+# 탭 전환은 실측 범위 안의 50ms를 써서 +1행이 유지되는 시간을 줄인다.
+_WIN_SWITCH_NUDGE_GAP = 0.05
 
 
 #: 앞 주인에게 「물러나라」고 부탁할 때의 recv 시한(초).
@@ -826,7 +827,14 @@ class ServerPersistMixin:
         for p in self._all_panes():
             self._nudge_winsize(p)
 
-    def _nudge_winsize(self, p) -> None:
+    def _nudge_window_for_switch(self, win):
+        nudged = []
+        for p in win.panes():
+            self._nudge_winsize(p, win_gap=_WIN_SWITCH_NUDGE_GAP)
+            nudged.append(p.id)
+        return nudged
+
+    def _nudge_winsize(self, p, *, win_gap=_WIN_NUDGE_GAP) -> None:
         """패널 PTY 의 winsize 를 한 줄 줄였다 되돌려 앱이 화면 전체를 다시 그리게 한다.
 
         리드로우 유발(`_induce_redraw_all`·Claude 자동 완화 `_auto_redraw_pane`)의
@@ -836,7 +844,7 @@ class ServerPersistMixin:
         Code)은 크기 변경 이벤트를 받은 뒤 콘솔 크기를 다시 읽는데, 그때는 이미 원래
         크기라 «안 바뀌었다»로 보고 다시 그리지 않는다. conhost 버퍼에 쓰레기 5행을 써
         넣고 재 보면 즉시 토글은 5행 그대로, 20~500ms 간격 토글은 0행(`ESC[2J` + 전체
-        재그리기)이었다. 그래서 Windows 는 바꾼 뒤 `_WIN_NUDGE_GAP` 초 뒤에 되돌린다 —
+        재그리기)이었다. 그래서 Windows 는 바꾼 뒤 `win_gap` 초 뒤에 되돌린다 —
         `call_later` 라 이벤트 루프를 막지 않는다. 되돌릴 때 치수는 **그 시점의**
         `p.rows`/`p.cols` 를 읽는다(그 사이 레이아웃이 바뀌었으면 새 크기로 맞는다).
 
@@ -859,13 +867,13 @@ class ServerPersistMixin:
             if scr is not None and hasattr(scr, "history_skip"):
                 # 늘린 행 수(1)만큼만 버린다 — 시한은 재도색이 늦게 닿는 몫을 덮는 안전장치.
                 scr.history_skip = 1
-                scr.history_hold_until = time.monotonic() + _WIN_NUDGE_GAP + 1.0
+                scr.history_hold_until = time.monotonic() + win_gap + 1.0
         try:
             pty.set_winsize(p.rows + 1 if windows else max(1, p.rows - 1), p.cols)
         except OSError:
             return
         if windows:
-            loop.call_later(_WIN_NUDGE_GAP, self._nudge_restore, p)
+            loop.call_later(win_gap, self._nudge_restore, p)
         else:
             self._nudge_restore(p)
 

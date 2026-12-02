@@ -1233,3 +1233,47 @@ async def test_auto_yes_ready_requires_a_box_that_is_still_waiting():
     assert f("? for shortcuts") is False
     assert f("") is False
     assert f(None) is False
+
+
+async def test_claude_interrupted_marks_only_an_unanswered_esc_turn():
+    # pytmux-714: esc 로 끊긴 턴 — 표식 뒤에 새 제출 에코가 없을 때만 「멈춤」이다.
+    cc = importlib.import_module("pytmuxlib.plugins.claude-code.claude")
+    box = "────────────\n❯ \n────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+    stopped = ("❯ 테스트 돌려줘\n⏺ Bash(pytest)\n  ⎿  Interrupted · What should Claude do instead?\n\n"
+               + box)
+    assert cc.claude_state(stopped) == "idle"          # 상태값은 idle 그대로다
+    assert cc.claude_interrupted(stopped)
+    assert cc.claude_interrupted("❯ x\n  ⎿  Interrupted by user\n\n" + box)
+    # 새 프롬프트를 보내면 그 에코가 표식 아래에 찍혀 풀린다.
+    resumed = stopped.replace("\n\n" + box, "\n\n❯ 다시 해 봐\n⏺ 네\n\n" + box)
+    assert not cc.claude_interrupted(resumed)
+    # 표식이 없으면 아니다 · 입력 박스 줄(윗줄이 구획선)은 제출로 세지 않는다.
+    assert not cc.claude_interrupted("❯ hi\n⏺ hello\n\n" + box)
+
+
+async def test_tab_claude_shows_interrupted_between_busy_and_idle():
+    # pytmux-714: 탭 집계 — limit > busy > interrupted > idle.
+    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+
+    class _P:
+        def __init__(self, cl, intr=False):
+            self._claude, self._claude_interrupted = cl, intr
+
+    class _W:
+        def __init__(self, panes):
+            self._panes = panes
+
+        def panes(self):
+            return self._panes
+
+    class _T:
+        def __init__(self, *panes):
+            self.window = _W(list(panes))
+
+    tab_claude = sm.ServerClaudeMixin._tab_claude
+    assert tab_claude(_T(_P("idle", True))) == "interrupted"
+    assert tab_claude(_T(_P("idle"), _P("idle", True))) == "interrupted"
+    assert tab_claude(_T(_P("busy"), _P("idle", True))) == "busy"
+    assert tab_claude(_T(_P("limit"), _P("idle", True))) == "limit"
+    assert tab_claude(_T(_P("idle"))) == "idle"
+    assert tab_claude(_T(_P(None))) is None

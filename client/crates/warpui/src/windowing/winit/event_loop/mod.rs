@@ -1084,6 +1084,17 @@ impl EventLoop {
             ConvertedEvent::Event(event) => {
                 self.handle_converted_warpui_event(window_id, event);
             }
+            ConvertedEvent::CursorLeft => {
+                // Hoverable clears its state on an out-of-bounds move. Dispatch it
+                // without updating the last real position or the resize hit test.
+                self.callbacks.for_window(window.as_ref()).dispatch_event(
+                    mouse_events::moved(
+                        None,
+                        vec2f(-1., -1.),
+                        from_winit_modifiers_state(window_state.modifiers),
+                    ),
+                );
+            }
             ConvertedEvent::Resize => {
                 let window = downcast_window(window.as_ref());
                 window.handle_resize();
@@ -1207,6 +1218,7 @@ impl EventLoop {
                     from_winit_modifiers_state(window_state.modifiers),
                 )))
             }
+            WindowEvent::CursorLeft { .. } => Some(ConvertedEvent::CursorLeft),
             WindowEvent::MouseInput { state, button, .. } => match state {
                 ElementState::Pressed => {
                     let click_count =
@@ -2137,6 +2149,7 @@ impl EventLoop {
 #[derive(Debug)]
 enum ConvertedEvent {
     Event(crate::Event),
+    CursorLeft,
     /// A keydown event with the actual text of keydown event. We separate the characters from the
     /// underlying event so that we can produce a `TypedCharacters` event if the initial `event` is
     /// not handled by the UI framework.

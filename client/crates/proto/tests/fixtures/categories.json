@@ -342,7 +342,7 @@
   "plugin_commands": [
     {
       "name": "select-blocks",
-      "desc": "블록 고르기(↑↓ 이동 · Shift+↑↓ 범위 · y/Ctrl+C 전체 복사 · p 프롬프트 복사 · r 응답 복사)",
+      "desc": "블록 고르기(↑↓ 이동 · Shift+↑↓ 범위 · y/Ctrl+C 전체 복사 · p 프롬프트 복사 · r 응답 복사 · z 접기/펼치기 · Z 모두 펼치기)",
       "cat": "복사/버퍼"
     },
     {

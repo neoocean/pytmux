@@ -31,7 +31,7 @@ use crate::keys::{Key, Mods};
 /// 값의 뜻과 어느 화면이 어디인지는 [`Screen::anchor`] 가 표로 적어 둔다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Anchor {
-    /// 화면 위쪽부터. 읽는 판(정본 `InfoScreen`).
+    /// 화면 위쪽부터. 읽는 판(정본 `InfoScreen`)과 메뉴 막대.
     Top,
     /// 화면 한가운데. 고르러 여는 판.
     Middle,
@@ -357,6 +357,7 @@ impl Screen {
             // 작성창만 그 위에서 **코드가 자리를 다시 잡는다**(위 `AtPaneCursor` 머리말 ·
             // 픽스처의 `code_placed` 가 정본에서 그 사실을 실측으로 뽑는다).
             Screen::Compose => Anchor::AtPaneCursor,
+            Screen::Menu => Anchor::Top,
             // 읽는 판 — 정본은 전부 범용 `InfoScreen`(`align: center top`)으로 띄운다.
             // 우리는 화면 종류가 제목·키 안내를 들고 있어 갈래를 나눴을 뿐, 자리는 같다.
             Screen::Keys
@@ -383,7 +384,6 @@ impl Screen {
             | Screen::Layouts
             | Screen::SavedLayouts
             | Screen::Notices
-            | Screen::Menu
             | Screen::Plugins
             | Screen::Options
             | Screen::InfoTabs
@@ -559,7 +559,8 @@ impl Screen {
             Screen::Plugins => "(Space/Enter 토글 · Esc 닫기 · 서버 기여 플러그인은 재시작에 완전 반영)",
             // 안내도 스펙이 준다(플러그인이 자기 키를 안다) — 이건 폴백이다.
             Screen::PluginView => "(↑↓ 이동 · Enter 실행 · Esc 닫기)",
-            Screen::Menu => "(↑↓ 고르기 · → 하위 · ← 뒤로 · Enter 실행 · Esc 취소)",
+            // 막대로 열릴 때의 키다. ↑ 는 목록을 펼친 뒤에만 행을 옮긴다.
+            Screen::Menu => "(←→ 메뉴 이동 · ↓/Enter 목록 열기 · Esc/F10 닫기)",
             // 알림 이력은 `Esc` 만 닫고(pytmux-273 ②) 커서·`Enter` 펼치기·`c` 복사가 있다
             // (pytmux-539). 종전 꼬리줄 「아무 키나 닫기」는 273 뒤로 거짓말이었다 — 후 화면
             // (539 첨부)이 그 줄을 보여 줬다.
@@ -1198,11 +1199,9 @@ pub struct Screens {
     /// `info_tab` 과 갈라 두는 이유: 두 화면이 같은 값을 쓰면 팔레트를 닫았다 열 때 정보
     /// 팝업에서 보던 탭이 따라온다. 화면마다 자기 자리를 갖는 것이 이 구조체의 규칙이다.
     palette_tab: usize,
-    /// 메뉴에서 **들어가 있는 서브메뉴**(없으면 최상위). 파이썬 `MENU_GROUPS` 의 키다.
-    ///
-    /// 화면을 닫거나 새로 열면 최상위로 돌아간다 — 지난번에 들어가 있던 그룹이 따라오면
-    /// 메뉴를 연 사람은 자기가 못 본 사이에 화면이 바뀐 것으로 읽는다.
-    menu_group: Option<&'static str>,
+    /// 메뉴를 열면 막대 첫째 칸에 서고 목록은 닫혀 있다. 줄 커서는 `selected` 를 쓴다.
+    menu_bar_index: usize,
+    menu_list_open: bool,
     /// 확인 화면이 물음 위에 보일 글(재시작 드라이런의 실패 목록 등).
     detail: String,
     /// 지금 떠 있는 플러그인 화면이 **목록인가**(아니면 글이다). 뷰가 열 때 정한다 —
@@ -1815,7 +1814,8 @@ impl Screens {
         self.selected = 0;
         self.asking = None;
         self.typed.clear();
-        self.menu_group = None;
+        self.menu_bar_index = 0;
+        self.menu_list_open = false;
         // 지난 확인의 상세가 남으면 **다음 물음 위에 엉뚱한 글**이 붙는다.
         self.detail.clear();
         // 플러그인 검색도 판을 열 때마다 비어서 시작한다(정본 `compose` 의 `_query = ""`).
@@ -1884,7 +1884,8 @@ impl Screens {
         self.typed.clear();
         self.prompt_cursor = 0;
         self.prompt_sel_anchor = None;
-        self.menu_group = None;
+        self.menu_bar_index = 0;
+        self.menu_list_open = false;
         self.detail.clear();
         self.plugin_find.clear();
         self.plugin_find_asked.clear();
@@ -2617,7 +2618,9 @@ pub enum PanelTarget {
     /// Status 판의 **닫기** — 오른쪽 위 `[x]` 와 바닥 「닫기」 막대 둘이 같은 표적이다
     /// (정본 `itclose`·`itclosebtn` · pytmux-373 ⑵·⑷).
     InfoClose,
-    /// 지금 층의 `row` 번째 줄(메뉴·목록형).
+    /// 메뉴 막대의 `i` 번째 칸.
+    MenuBar(usize),
+    /// 열린 목록의 `row` 번째 줄.
     Row(usize),
     /// 확인 화면의 버튼([`CONFIRM_YES`]/[`CONFIRM_NO`]).
     ConfirmButton(usize),
@@ -2725,7 +2728,22 @@ impl Screens {
                 self.info_move = 0;
                 PanelEffect::Enter
             }
+            PanelTarget::MenuBar(i) => {
+                if self.top() == Some(Screen::Menu) && i < self.menu_bar_labels().len() {
+                    if self.menu_list_open && i == self.menu_bar_index {
+                        self.close_menu_list();
+                    } else {
+                        self.open_menu_list(i);
+                    }
+                }
+                PanelEffect::Moved
+            }
             PanelTarget::Row(row) => {
+                if self.top() == Some(Screen::Menu)
+                    && !self.menu_rows().get(row).is_some_and(crate::MenuRow::selectable)
+                {
+                    return PanelEffect::Moved;
+                }
                 self.selected = row;
                 PanelEffect::Enter
             }
@@ -2739,16 +2757,54 @@ impl Screens {
         }
     }
 
-    /// 메뉴에서 들어가 있는 서브메뉴(없으면 최상위).
+    /// 펼친 기존 그룹의 키. 메뉴 머리줄을 그리는 뷰가 쓴다.
     pub fn menu_group(&self) -> Option<&'static str> {
-        self.menu_group
+        if !self.menu_list_open() {
+            return None;
+        }
+        crate::keymap::menu_bar(self.plugins.menu_items.len())
+            .get(self.menu_bar_index)
+            .copied()
+            .filter(|group| *group != "pytmux")
     }
 
-    /// 지금 그릴 메뉴 줄들. 뷰가 [`crate::menu_rows`] 를 직접 부르지 않고 이걸 쓰는 이유:
-    /// **어느 층에 있는지**를 아는 것은 화면 상태이고, 그건 여기 한 곳에 있어야 한다.
-    /// 플러그인 줄 수도 마찬가지라 여기서 함께 넘긴다.
+    /// 메뉴 막대에 그릴 이름들(로케일 적용).
+    pub fn menu_bar_labels(&self) -> Vec<&'static str> {
+        crate::keymap::menu_bar(self.plugins.menu_items.len())
+            .into_iter()
+            .map(|group| if group == "pytmux" { group } else { crate::menu_group_label(group) })
+            .collect()
+    }
+
+    /// 메뉴 막대에서 고른 칸.
+    pub fn menu_bar_index(&self) -> usize {
+        self.menu_bar_index
+    }
+
+    /// 막대 아래 목록이 떠 있나.
+    pub fn menu_list_open(&self) -> bool {
+        self.top() == Some(Screen::Menu) && self.menu_list_open
+    }
+
+    /// 열린 목록의 줄들. 뷰는 `Enter` 전에 받아 두고 `Chosen` 의 번호로 줄을 찾는다.
     pub fn menu_rows(&self) -> Vec<crate::MenuRow> {
-        crate::keymap::menu_rows(self.menu_group, self.plugins.menu_items.len())
+        if self.menu_list_open() {
+            crate::keymap::menu_bar_rows(self.menu_bar_index, self.plugins.menu_items.len())
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// 열린 목록의 줄 커서.
+    pub fn menu_cursor(&self) -> Option<usize> {
+        self.menu_list_open().then_some(self.selected)
+    }
+
+    /// 목록을 펼쳐 둔 동안에만 마우스가 가리킨 막대 칸으로 옮긴다.
+    pub fn menu_bar_hover(&mut self, i: usize) {
+        if self.menu_list_open() && i != self.menu_bar_index && i < self.menu_bar_labels().len() {
+            self.open_menu_list(i);
+        }
     }
 
     /// 플러그인이 준 화면을 연다. `is_list` 면 고르는 화면, 아니면 읽는 화면이다.
@@ -2929,7 +2985,24 @@ impl Screens {
     /// 화면 상태(고른 줄 등)를 흔들 이유가 없다.
     pub fn set_plugins(&mut self, surface: crate::plugins::PluginSurface) {
         if self.plugins != surface {
+            let old_count = self.plugins.menu_items.len();
+            let new_count = surface.menu_items.len();
             self.plugins = surface;
+            if self.top() == Some(Screen::Menu) && old_count != new_count {
+                let old_bar = crate::keymap::menu_bar(old_count);
+                let new_bar = crate::keymap::menu_bar(new_count);
+                let group = old_bar[self.menu_bar_index];
+                if let Some(i) = new_bar.iter().position(|&item| item == group) {
+                    self.menu_bar_index = i;
+                    if group == "plugin" && self.menu_list_open {
+                        self.clamp_selection(new_count);
+                        self.follow_cursor();
+                    }
+                } else {
+                    self.menu_bar_index = new_bar.len() - 1;
+                    self.close_menu_list();
+                }
+            }
         }
     }
 
@@ -3136,129 +3209,87 @@ impl Screens {
         &self.plugin_query
     }
 
-    /// `from` 에서 한 칸 움직인 뒤 **고를 수 있는** 줄. 구분선은 건너뛴다.
-    ///
-    /// 구분선에 커서가 서면 `Enter` 가 아무 일도 안 하고, 그건 "메뉴가 먹통"으로 읽힌다.
-    fn menu_step(rows: &[crate::MenuRow], from: usize, down: bool) -> usize {
-        let mut at = from;
-        for _ in 0..rows.len() {
-            at = if down {
-                (at + 1).min(rows.len().saturating_sub(1))
-            } else {
-                at.saturating_sub(1)
-            };
-            if rows.get(at).is_some_and(crate::MenuRow::selectable) {
-                return at;
-            }
-            // 끝에 닿았는데 그 줄이 구분선이면 되돌아가며 찾는다(맨 끝·맨 앞이 구분선인
-            // 표를 넣어도 커서가 갇히지 않게).
-            if (down && at + 1 >= rows.len()) || (!down && at == 0) {
-                break;
-            }
-        }
-        rows.iter()
-            .enumerate()
-            .filter(|(_, r)| r.selectable())
-            .map(|(i, _)| i)
-            .min_by_key(|i| i.abs_diff(from))
-            .unwrap_or(from)
+    /// 막대 아래에 목록을 펴고 첫 선택 가능 줄에 선다.
+    fn open_menu_list(&mut self, i: usize) {
+        self.menu_bar_index = i;
+        self.menu_list_open = true;
+        self.selected = self.menu_rows().iter().position(crate::MenuRow::selectable).unwrap_or(0);
+        self.scroll = 0;
     }
 
-    /// 메뉴의 키. 목록과 같되 **층을 오르내린다**.
-    ///
-    /// `Enter`/`→` 는 그룹이면 들어가고 항목이면 실행, `←` 는 한 층 나온다(최상위에서는
-    /// 닫는다). 파이썬 메뉴와 같은 손이다 — 평면 31줄을 접은 것이 이 화면의 요점이라,
-    /// 들어간 뒤 **나올 길**이 없으면 접은 것이 곧 가둔 것이 된다.
+    /// 목록을 접어도 막대에서 고른 칸은 남긴다.
+    fn close_menu_list(&mut self) {
+        self.menu_list_open = false;
+        self.selected = 0;
+        self.scroll = 0;
+    }
+
+    /// 메뉴 막대와 그 아래 펼친 목록의 키.
     fn press_menu(&mut self, key: Key) -> ScreenKey {
-        let rows = self.menu_rows();
-        // 표가 바뀌었을 수 있다 — 커서가 구분선이나 표 밖에 있으면 먼저 끌어온다.
-        if !rows.get(self.selected).is_some_and(crate::MenuRow::selectable) {
-            self.selected = Self::menu_step(&rows, self.selected, true);
-        }
         match key {
-            Key::Down | Key::Tab => {
-                self.selected = Self::menu_step(&rows, self.selected, true);
-                self.follow_cursor();
-                ScreenKey::Consumed
+            Key::Left | Key::Right => {
+                let last = crate::keymap::menu_bar(self.plugins.menu_items.len()).len() - 1;
+                let next = if key == Key::Left {
+                    self.menu_bar_index.saturating_sub(1)
+                } else {
+                    (self.menu_bar_index + 1).min(last)
+                };
+                if next != self.menu_bar_index && self.menu_list_open {
+                    self.open_menu_list(next);
+                } else {
+                    self.menu_bar_index = next;
+                }
             }
-            Key::Up | Key::BackTab => {
-                self.selected = Self::menu_step(&rows, self.selected, false);
-                self.follow_cursor();
-                ScreenKey::Consumed
-            }
-            Key::Left => {
-                if self.menu_group.is_some() {
-                    self.leave_menu_group();
-                    ScreenKey::Consumed
+            Key::Escape | Key::Function(10) => {
+                if self.menu_list_open {
+                    self.close_menu_list();
                 } else {
                     self.close_top();
-                    ScreenKey::Closed
+                    return ScreenKey::Closed;
                 }
             }
-            Key::Enter | Key::Right => match rows.get(self.selected) {
-                Some(crate::MenuRow::Group(group)) => {
-                    self.menu_group = Some(group);
-                    self.selected = 0;
-                    self.scroll = 0;
-                    ScreenKey::Consumed
+            Key::Down | Key::Enter if !self.menu_list_open => {
+                self.open_menu_list(self.menu_bar_index);
+            }
+            Key::Up | Key::Down if self.menu_list_open => {
+                let rows = self.menu_rows();
+                let mut selectable = rows.iter().enumerate().filter(|(_, row)| row.selectable());
+                let next = if key == Key::Down {
+                    selectable.find(|(i, _)| *i > self.selected)
+                } else {
+                    selectable.rfind(|(i, _)| *i < self.selected)
+                };
+                if let Some((i, _)) = next {
+                    self.selected = i;
+                    self.follow_cursor();
                 }
-                Some(crate::MenuRow::Item(entry)) => {
-                    let picked = self.selected;
-                    // ★ **토글은 메뉴를 안 닫는다**(정본과 같다) — 토글은 보통 여러 개를
-                    //   잇달아 만지고, 하나 누를 때마다 메뉴가 닫히면 다시 열어 같은 자리를
-                    //   찾아야 한다. 돌려주는 값은 같으므로 뷰는 안 바뀐다.
-                    if !crate::keymap::menu_is_toggle(entry.key) {
-                        self.close_top();
-                    }
-                    ScreenKey::Chosen(picked)
+            }
+            Key::Enter => {
+                let picked = self.selected;
+                let keep_open = match self.menu_rows().get(picked) {
+                    Some(crate::MenuRow::Item(entry)) => crate::keymap::menu_is_toggle(entry.key),
+                    Some(crate::MenuRow::Plugin(_)) => false,
+                    _ => return ScreenKey::Consumed,
+                };
+                if !keep_open {
+                    self.close_top();
                 }
-                // `→` 가 항목 위에서 눌렸거나 표가 비었다 — 아무 일도 안 한다.
-                _ => ScreenKey::Consumed,
-            },
-            // `F10` 도 닫는다 — 정본 `MenuScreen.on_key` 가 F10 을 Esc 처럼 받는다(메뉴바 토글 ·
-            // pytmux-606). 평소 모드의 F10 이 메뉴를 여니, 같은 키가 한 번 더 닫아야 짝이 맞는다.
-            Key::Escape | Key::Function(10) => {
-                self.close_top();
-                ScreenKey::Closed
+                return ScreenKey::Chosen(picked);
             }
-            // ★ 항해 키 넷은 **보기만 굴린다**(pytmux-641 ① · 정본 `#menu` 는 맨 `ListView` —
-            //   `scroll_home`/`scroll_end`/`page_up`/`page_down`, 커서 제자리).
-            Key::Home => {
-                self.scroll = 0;
-                ScreenKey::Consumed
+            // 목록의 보기만 굴린다 — 커서는 제자리다(pytmux-641 ①).
+            Key::Home | Key::End | Key::PageUp | Key::PageDown if self.menu_list_open => {
+                let page = self.list_rows.max(1);
+                let max = self.menu_rows().len().saturating_sub(page);
+                self.scroll = match key {
+                    Key::Home => 0,
+                    Key::End => max,
+                    Key::PageUp => self.scroll.saturating_sub(page),
+                    _ => self.scroll.saturating_add(page).min(max),
+                };
             }
-            Key::End => {
-                self.scroll = self.max_list_top();
-                ScreenKey::Consumed
-            }
-            Key::PageUp => {
-                self.scroll = self.scroll.saturating_sub(self.list_rows.max(1));
-                ScreenKey::Consumed
-            }
-            Key::PageDown => {
-                self.scroll =
-                    self.scroll.saturating_add(self.list_rows.max(1)).min(self.max_list_top());
-                ScreenKey::Consumed
-            }
-            // ★ **모르는 키는 삼킨다**(pytmux-454). 정본 `MenuScreen.on_key` 는
-            //   `escape`·`f10` 둘만 먹고 그 밖은 흘려보낸다 — 메뉴는 층을 오르내리는
-            //   판이라, 잘못 누른 글자 하나에 사라지면 들어온 자리를 다시 찾아야 한다.
-            _ => ScreenKey::Consumed,
+            _ => {}
         }
-    }
-
-    /// 서브메뉴에서 최상위로. **나온 자리에 커서를 둔다** — 맨 위로 튕기면 방금 어디서
-    /// 왔는지를 눈으로 다시 찾아야 한다.
-    fn leave_menu_group(&mut self) {
-        let Some(group) = self.menu_group.take() else {
-            return;
-        };
-        self.selected = crate::keymap::menu_rows(None, self.plugins.menu_items.len())
-            .iter()
-            .position(|row| matches!(row, crate::MenuRow::Group(g) if *g == group))
-            .unwrap_or(0);
-        self.scroll = 0;
-        self.follow_cursor();
+        ScreenKey::Consumed
     }
 
     /// 설정 화면의 키. 목록과 같지만 **`Enter` 가 닫지 않는다**.

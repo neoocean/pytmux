@@ -19,6 +19,7 @@ import harness  # noqa: F401  (스위트 공통 부트스트랩)
 import pytmuxlib.plugins as plugins
 from pytmuxlib import serverio
 from pytmuxlib.model import Pane
+from pytmuxlib.server import Server
 
 _REG = plugins.load()
 _XB = next(p for p in _REG.plugins if p.name == "claude-exit-bang")
@@ -100,6 +101,8 @@ class _Server(serverio.ServerIOMixin, *_MIXINS):
         self.clients = []
         self.exited = False
         self.composer = None
+
+    _reset_view = Server._reset_view
 
     def _claude_really_exited(self, pane):
         return self.exited

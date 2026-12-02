@@ -22,6 +22,9 @@ def init_pane(pane) -> None:
     값/주석은 이전 코어 model.py 정의를 그대로 옮긴 것이다."""
     # Claude Code 감지 상태(idle/busy/limit/None)와 표시용 사용량/모델/컨텍스트%.
     pane._claude = None
+    # 마지막 턴이 esc 로 중단된 채인가(pytmux-714) — `_claude` 는 그대로 idle 이고, 탭 집계만
+    # 이 값을 보고 「멈춤」을 낸다(idle 에 기대는 완료 알림·자동 재개를 건드리지 않으려고).
+    pane._claude_interrupted = False
     pane._claude_usage = None       # "ctx 42%" / "12k tok" 등(best-effort)
     pane._claude_model = None       # M14c: 모델 배지(opus-4.8 등, best-effort)
     # 모델 배지 디바운스(2026-06-22): opus 작업 중 화면에 haiku 가 한두 프레임 떠도

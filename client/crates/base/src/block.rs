@@ -66,6 +66,8 @@ pub enum BlockCopy {
 pub enum BlockSelectionKey {
     Move { next: bool, extend: bool },
     Copy(BlockCopy),
+    ToggleFold,
+    ClearFolds,
 }
 
 /// 기존 모드 전이의 결과에 블록 선택 키를 더한다. 블록 모드 안에서만 부른다.
@@ -76,7 +78,7 @@ pub fn block_selection_key(
 ) -> Option<BlockSelectionKey> {
     use crate::keys::{BlockKey, Key, KeyOutcome, Mods};
     use BlockCopy::{Prompt, Response, Whole};
-    use BlockSelectionKey::{Copy, Move};
+    use BlockSelectionKey::{ClearFolds, Copy, Move, ToggleFold};
 
     Some(match outcome {
         KeyOutcome::Block(BlockKey::Next) => Move { next: true, extend: false },
@@ -88,6 +90,8 @@ pub fn block_selection_key(
             Key::Char('y') => Copy(Whole),
             Key::Char('p') => Copy(Prompt),
             Key::Char('r') => Copy(Response),
+            Key::Char('z') => ToggleFold,
+            Key::Char('Z') => ClearFolds,
             _ => return None,
         },
         _ => return None,

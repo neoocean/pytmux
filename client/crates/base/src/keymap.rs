@@ -1225,6 +1225,33 @@ pub fn menu_rows(open_group: Option<&str>, plugin_items: usize) -> Vec<MenuRow> 
     rows
 }
 
+/// 메뉴 막대의 그룹 키 — 플러그인 줄이 있을 때만 그 그룹을 끼운다.
+pub fn menu_bar(plugin_items: usize) -> Vec<&'static str> {
+    let mut groups: Vec<_> = MENU_GROUPS.iter().map(|&(group, _)| group).collect();
+    if plugin_items > 0 {
+        groups.push("plugin");
+    }
+    groups.push("pytmux");
+    groups
+}
+
+/// 막대에서 고른 항목의 목록. `pytmux` 에는 첫 낱개 항목부터 담는다.
+pub fn menu_bar_rows(bar_index: usize, plugin_items: usize) -> Vec<MenuRow> {
+    match menu_bar(plugin_items).get(bar_index) {
+        Some(&"pytmux") => MENU_TOPLEVEL
+            .iter()
+            .skip_while(|top| !matches!(top, MenuTop::Item(_)))
+            .filter_map(|top| match top {
+                MenuTop::Item(key) => menu_entry(key).map(MenuRow::Item),
+                MenuTop::Separator => Some(MenuRow::Separator),
+                MenuTop::Group(_) => None,
+            })
+            .collect(),
+        Some(&group) => menu_rows(Some(group), plugin_items),
+        None => Vec::new(),
+    }
+}
+
 /// 값이 셋 중 하나인 서버 옵션.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnumOpt {
@@ -1841,6 +1868,8 @@ pub fn key_help_lines(binds: &[crate::config::Bind]) -> Vec<(String, String)> {
     out.push(("↑ ↓".to_owned(), t("한 블록씩 이동").to_owned()));
     out.push(("Shift+↑ ↓".to_owned(), t("블록 선택 범위 늘리기·줄이기").to_owned()));
     out.push(("y · Ctrl+C".to_owned(), t("고른 블록 전체 복사").to_owned()));
+    out.push(("z".to_owned(), t("고른 블록 접기·펼치기").to_owned()));
+    out.push(("Z".to_owned(), t("패널의 접힘 모두 풀기").to_owned()));
     out.push(("p".to_owned(), t("프롬프트만 복사").to_owned()));
     out.push(("r".to_owned(), t("응답만 복사").to_owned()));
     out.push(("q · Esc · Enter".to_owned(), t("고르기 끝").to_owned()));

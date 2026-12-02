@@ -835,7 +835,8 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     //   · `monitor-bell` — 정본이 `"bell" in c` 로 다시 가르는 이름이다. 팔레트에서 **감춘
     //     줄**(`base::HIDDEN_SURFACES` · 사용자 결정)은 그대로 감추고, 치거나 `bind` 하면 먹는다.
     //   · `setw` — 이름이 아니라 **인자**로 가른다(`setw monitor-bell on`).
-    ("client_cmds", 195, 195),
+    // 195 → 196: `:menu` 가 정본 COMMANDS 와 클라이언트 실행기에 들어왔다(pytmux-715).
+    ("client_cmds", 196, 196),
     // ★ **첫 회차에 여덟이 공백으로 보였는데 오라클이 틀린 것이었다**(pytmux-455).
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시

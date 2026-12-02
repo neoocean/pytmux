@@ -78,6 +78,8 @@ pub enum ServerMessage {
     /// `cursor`·`wrap`·`top` 은 델타가 아니라 **매번 전체**가 온다(파이썬 클라와 같다).
     #[serde(rename = "screen-delta")]
     ScreenDelta(ScreenDelta),
+    #[serde(rename = "tab_preview")]
+    TabPreview(TabPreview),
     #[serde(rename = "status")]
     Status(Status),
     /// `request_tree` 회신 — 세션 → 탭 → 패널의 개요(패리티 G3b).
@@ -250,6 +252,12 @@ pub enum ServerMessage {
     #[serde(rename = "plugin_screen")]
     PluginScreen(crate::session::PluginScreen),
     /// 그 화면을 닫으라(플러그인이 흐름을 끝냈다).
+    #[serde(rename = "enter_block_mode")]
+    EnterBlockMode {
+        pane: i64,
+        start: usize,
+        history_id: u64,
+    },
     #[serde(rename = "plugin_screen_close")]
     PluginScreenClose {
         #[serde(default)]
@@ -297,12 +305,14 @@ impl ServerMessage {
             Self::Layout(_) => "layout",
             Self::Screen(_) => "screen",
             Self::ScreenDelta(_) => "screen-delta",
+            Self::TabPreview(_) => "tab_preview",
             Self::Status(_) => "status",
             Self::Tree(_) => "tree",
             Self::Buffers { .. } => "buffers",
             Self::Layouts { .. } => "layouts",
             Self::PluginScreen(_) => "plugin_screen",
             Self::PluginScreenClose { .. } => "plugin_screen_close",
+            Self::EnterBlockMode { .. } => "enter_block_mode",
             Self::PluginCells(_) => "plugin_cells",
             Self::SearchResults(_) => "search_results",
             Self::DebugStats { .. } => "debug_stats",
@@ -497,6 +507,27 @@ pub struct TitleBar {
     pub active: bool,
 }
 
+/// 한 탭의 미리보기 스냅샷.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TabPreview {
+    pub wid: i64,
+    pub cols: u16,
+    pub rows: u16,
+    pub panes: Vec<TabPreviewPane>,
+}
+
+/// 미리보기 안에서 한 패널의 위치와 화면 내용.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TabPreviewPane {
+    pub id: i64,
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+    #[serde(default, deserialize_with = "de_rows")]
+    pub rows: Vec<Row>,
+}
+
 /// 한 패널의 화면 내용.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Screen {
@@ -524,6 +555,15 @@ pub struct Screen {
     /// 맨 아래를 가리킨다(정확도만 떨어지고 어긋나지 않는다).
     #[serde(default, rename = "scr")]
     pub scroll: usize,
+    #[serde(default)]
+    pub view: Option<FoldView>,
+}
+
+/// 접힌 화면의 표시 행마다 원본 절대 행 범위(양끝 포함)를 담는다.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct FoldView {
+    pub map: Vec<(usize, usize)>,
+    pub folded: Vec<usize>,
 }
 
 /// `tree` 회신의 몸통. 표시용이라 **서버가 보내 준 그대로** 담는다.
@@ -767,6 +807,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tab_preview_message_parses_screen_rows() {
+        let raw = r#"{"t":"tab_preview","wid":17,"cols":12,"rows":4,"panes":[
+            {"id":3,"x":2,"y":1,"w":6,"h":2,
+             "rows":[[["hi",{}],["!",{"fg":"red","bold":true}]],[]]},
+            {"id":4,"x":9,"y":0,"w":3,"h":4}
+        ]}"#;
+        let msg: ServerMessage = serde_json::from_str(raw).unwrap();
+        assert_eq!(msg.kind(), "tab_preview");
+        let ServerMessage::TabPreview(preview) = msg else {
+            panic!("tab_preview 으로 안 갈렸다");
+        };
+        assert_eq!((preview.wid, preview.cols, preview.rows), (17, 12, 4));
+        assert_eq!(preview.panes.len(), 2);
+        let pane = &preview.panes[0];
+        assert_eq!((pane.id, pane.x, pane.y, pane.w, pane.h), (3, 2, 1, 6, 2));
+        assert_eq!(pane.rows[0][0].text, "hi");
+        assert_eq!(pane.rows[0][1].text, "!");
+        assert_eq!(pane.rows[0][1].style["fg"], "red");
+        assert_eq!(pane.rows[0][1].style["bold"], true);
+        assert!(pane.rows[1].is_empty());
+        assert!(preview.panes[1].rows.is_empty());
+    }
+
+    #[test]
     fn screen_message_parses_wire_shape() {
         let raw = r#"{"t":"screen","pane":3,
             "rows":[[["hi",{}],["there",{"fg":"red","bold":true}]],[["",{}]]],
@@ -782,6 +846,18 @@ mod tests {
         assert_eq!(screen.cursor, Some((2, 1)));
         assert_eq!(screen.wrap, vec![0]);
         assert_eq!(screen.top, 17);
+    }
+
+    #[test]
+    fn screen_message_parses_fold_view() {
+        let raw = r#"{"t":"screen","pane":3,"top":17,
+            "view":{"map":[[17,17],[18,24]],"folded":[18]}}"#;
+        let ServerMessage::Screen(screen) = serde_json::from_str(raw).unwrap() else {
+            panic!("screen 으로 안 갈렸다");
+        };
+        let view = screen.view.unwrap();
+        assert_eq!(view.map, vec![(17, 17), (18, 24)]);
+        assert_eq!(view.folded, vec![18]);
     }
 
     #[test]

@@ -89,6 +89,97 @@ fn status_updates_tabs_and_reports_change_only_when_it_differs() {
     assert!(state.apply(status_msg(&["편집", "빌드", "새 탭"])));
 }
 
+fn tab_preview_msg(wid: i64, cols: u16, rows: u16, text: &str) -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "tab_preview", "wid": wid, "cols": cols, "rows": rows,
+        "panes": [
+            {"id": 1, "x": 2, "y": 1, "w": 2, "h": 1, "rows": [[[text, {}]]]},
+            {"id": 2, "x": 0, "y": 2, "w": 1, "h": 1, "rows": [[["Z", {}]]]}
+        ]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn tab_previews_are_replaced_and_cleared_by_wid() {
+    let mut state = SessionState::new();
+    assert!(state.apply(tab_preview_msg(10, 6, 3, "AB")));
+    assert!(state.apply(tab_preview_msg(20, 7, 3, "CD")));
+    assert!(state.apply(tab_preview_msg(10, 8, 3, "EF")));
+
+    let preview = state.tab_preview(10).unwrap();
+    assert_eq!(preview.cols, 8);
+    assert_eq!(preview.panes[0].rows[0][0].text, "EF");
+    let other = state.tab_preview(20).unwrap();
+    assert_eq!(other.cols, 7);
+    assert_eq!(other.panes[0].rows[0][0].text, "CD");
+
+    state.clear_tab_preview(10);
+    assert!(state.tab_preview(10).is_none());
+    assert!(state.tab_preview(20).is_some());
+}
+
+#[test]
+fn status_drops_previews_of_closed_tabs() {
+    let status = |windows| {
+        serde_json::from_value(serde_json::json!({"t": "status", "windows": windows})).unwrap()
+    };
+    let mut state = SessionState::new();
+    state.apply(status(serde_json::json!([
+        {"index": 0, "wid": 10, "name": "편집"},
+        {"index": 1, "wid": 20, "name": "빌드"}
+    ])));
+    state.apply(tab_preview_msg(10, 6, 3, "AB"));
+    state.apply(tab_preview_msg(20, 6, 3, "CD"));
+
+    assert!(state.apply(status(serde_json::json!([
+        {"index": 0, "wid": 20, "name": "빌드"}
+    ]))));
+    assert!(state.tab_preview(10).is_none());
+    assert!(state.tab_preview(20).is_some());
+
+    assert!(state.apply(status(serde_json::json!([]))));
+    assert!(state.tab_preview(20).is_none());
+}
+
+#[test]
+fn invalid_preview_sizes_leave_the_last_snapshot_in_place() {
+    let mut state = SessionState::new();
+    assert!(state.apply(tab_preview_msg(10, 6, 3, "AB")));
+    for (cols, rows) in [(0, 3), (6, 0), (MAX_GRID + 1, 3), (6, MAX_GRID + 1)] {
+        assert!(!state.apply(tab_preview_msg(10, cols, rows, "CD")));
+    }
+    let preview = state.tab_preview(10).unwrap();
+    assert_eq!((preview.cols, preview.rows), (6, 3));
+    assert_eq!(preview.panes[0].rows[0][0].text, "AB");
+}
+
+#[test]
+fn tab_preview_canvas_blits_each_pane_at_its_offset() {
+    let mut state = SessionState::new();
+    assert!(state.tab_preview_canvas(10).is_none());
+    state.apply(tab_preview_msg(10, 6, 3, "ABC"));
+
+    let canvas = state.tab_preview_canvas(10).unwrap();
+    assert_eq!(canvas.size(), (6, 3));
+    assert_eq!(canvas.row_text(0), "      ");
+    assert_eq!(canvas.row_text(1), "  AB  ");
+    assert_eq!(canvas.row_text(2), "Z     ");
+}
+
+#[test]
+fn tab_previews_arrive_during_a_tab_switch_hold() {
+    let mut state = SessionState::new();
+    state.hold_switches();
+    assert!(state.apply(layout_msg(&[(1, 6)])));
+    assert!(!state.apply(layout_msg(&[(2, 6)])));
+    assert_eq!(state.held_count(), Some(1));
+
+    assert!(state.apply(tab_preview_msg(10, 6, 3, "AB")));
+    assert!(state.tab_preview(10).is_some());
+    assert_eq!(state.held_count(), Some(1));
+}
+
 // ── 화면 델타(`screen-delta`) ────────────────────────────────────────────────
 //
 // ★ 이 메시지를 모르던 동안 델타는 `Unknown` 으로 떨어져 **조용히 버려졌다**(실측
@@ -115,6 +206,39 @@ fn three_row_screen(pane: i64) -> ServerMessage {
         ],
         ..Default::default()
     })
+}
+
+#[test]
+fn folded_rows_round_trip_and_a_delta_clears_the_pane_view() {
+    let mut state = SessionState::new();
+    state.apply(layout_msg(&[(1, 10), (2, 10)]));
+    for pane in [1, 2] {
+        state.apply(serde_json::from_value(serde_json::json!({
+            "t": "screen", "pane": pane, "top": 40,
+            "view": {"map": [[40, 40], [41, 48], [49, 49]], "folded": [41]}
+        })).unwrap());
+    }
+
+    for (y, first, last) in [(0, 40, 40), (1, 41, 48), (2, 49, 49)] {
+        assert_eq!(state.raw_rows_at(1, y), Some((first, last)));
+        assert_eq!(state.pane_abs(1, 3, y as u16), Some(crate::Point::new(first, 3)));
+        for raw in first..=last {
+            assert_eq!(state.display_row(1, raw), Some(y));
+        }
+    }
+    assert_eq!(state.display_row(1, 39), None);
+    assert_eq!(state.display_row(1, 50), None);
+    assert_eq!(state.raw_rows_at(1, 3), None);
+    assert_eq!(state.pane_live_bottom(1), Some(49));
+
+    state.apply(serde_json::from_value(serde_json::json!({
+        "t": "screen-delta", "pane": 1, "top": 47
+    })).unwrap());
+    assert!(state.pane_fold_view(1).is_none());
+    assert_eq!(state.raw_rows_at(1, 1), Some((48, 48)));
+    assert_eq!(state.display_row(1, 49), Some(2));
+    assert_eq!(state.pane_abs(1, 3, 1), Some(crate::Point::new(48, 3)));
+    assert_eq!(state.raw_rows_at(2, 1), Some((41, 48)));
 }
 
 #[test]
@@ -240,25 +364,69 @@ fn switching_the_active_tab_asks_for_a_redraw_once() {
 /// pytmux-710: 기준 없는 델타가 세운 요청은 전환이 겹쳐도 **전체**로 남는다 — 그 패널은
 /// 새 탭 밖에 있을 수 있고, 좁히면 빈 채로 굳는다. 순서를 바꿔도 같다.
 #[test]
+fn a_marked_tab_switch_skips_window_redraw_only_for_the_active_local_wid() {
+    use crate::command::Command;
+    for (marker_wid, remote, expected) in [
+        (Some(42), false, None),
+        (None, false, Some(Command::RequestRedrawWindow)),
+        (Some(41), false, Some(Command::RequestRedrawWindow)),
+        (Some(42), true, Some(Command::RequestRedrawWindow)),
+    ] {
+        let mut state = SessionState::new();
+        state.apply(serde_json::from_value(serde_json::json!({
+            "t": "status",
+            "windows": [{"index": 0, "wid": 41, "name": "a", "active": true}],
+        })).unwrap());
+        let mut status = serde_json::json!({
+            "t": "status",
+            "windows": [{"index": 1, "wid": 42, "name": "b", "active": true, "remote": remote}],
+        });
+        if let Some(wid) = marker_wid {
+            status["switch_redraw"] = serde_json::json!({"id": 1, "wid": wid, "nudged": [7]});
+        }
+        state.apply(serde_json::from_value(status).unwrap());
+        assert_eq!(state.take_redraw_command(), expected, "marker={marker_wid:?}, remote={remote}");
+    }
+}
+
+#[test]
+fn tab_switch_commands_request_server_redraw_in_the_frame() {
+    use crate::command::Command;
+    for command in [
+        Command::SelectWindow { index: 1, wid: Some(42) },
+        Command::SelectWindow { index: 1, wid: None },
+        Command::NextWindow,
+        Command::PrevWindow,
+        Command::LastWindow,
+    ] {
+        assert_eq!(command.to_frame()["redraw"], true, "{command:?}");
+    }
+}
+
+#[test]
 fn a_baseline_gap_keeps_the_redraw_full_even_with_a_tab_switch() {
-    fn st(active: usize) -> ServerMessage {
+    fn st(active: usize, marked: bool) -> ServerMessage {
         let wins = serde_json::json!([
             {"index": 0, "wid": 1, "name": "a", "active": active == 0},
             {"index": 1, "wid": 2, "name": "b", "active": active == 1},
         ]);
-        serde_json::from_value(serde_json::json!({"t": "status", "windows": wins})).unwrap()
+        let mut status = serde_json::json!({"t": "status", "windows": wins});
+        if marked {
+            status["switch_redraw"] = serde_json::json!({"id": 1, "wid": 2, "nudged": [1]});
+        }
+        serde_json::from_value(status).unwrap()
     }
     use crate::command::Command;
     let mut state = SessionState::new();
     state.apply(layout_msg(&[(1, 10)]));
-    state.apply(st(0));
+    state.apply(st(0, false));
     state.apply(delta_msg(1, serde_json::json!([]), 0));
-    state.apply(st(1));
+    state.apply(st(1, true));
     assert_eq!(state.take_redraw_command(), Some(Command::RequestRedraw), "델타 뒤 전환");
     let mut state = SessionState::new();
     state.apply(layout_msg(&[(1, 10)]));
-    state.apply(st(0));
-    state.apply(st(1));
+    state.apply(st(0, false));
+    state.apply(st(1, false));
     state.apply(delta_msg(1, serde_json::json!([]), 0));
     assert_eq!(state.take_redraw_command(), Some(Command::RequestRedraw), "전환 뒤 델타");
     assert_eq!(state.take_redraw_command(), None);
@@ -1235,6 +1403,79 @@ fn federated_tabs() -> ServerMessage {
 }
 
 #[test]
+fn tab_drop_target_uses_pane_content_and_normalized_offsets() {
+    let mut state = SessionState::new();
+    assert_eq!(state.tab_drop_target(3, 5), None);
+    state.apply(
+        serde_json::from_value(serde_json::json!({
+            "t": "layout", "cols": 24, "rows": 14, "active": 7,
+            "panes": [
+                {"id": 7, "x": 2, "y": 2, "w": 10, "h": 6, "box": [1, 1, 12, 8]},
+                {"id": 9, "x": 13, "y": 2, "w": 8, "h": 10}
+            ]
+        }))
+        .unwrap(),
+    );
+
+    assert_eq!(state.tab_drop_target(2, 5), Some((7, "lr")));
+    assert_eq!(state.tab_drop_target(11, 5), Some((7, "lr")));
+    assert_eq!(state.tab_drop_target(7, 2), Some((7, "tb")));
+    assert_eq!(state.tab_drop_target(7, 7), Some((7, "tb")));
+    assert_eq!(state.tab_drop_target(4, 3), Some((7, "tb")));
+    assert_eq!(state.tab_drop_target(2, 2), Some((7, "lr")));
+    assert_eq!(state.tab_drop_target(13, 7), Some((9, "lr")));
+    assert_eq!(state.tab_drop_target(17, 11), Some((9, "tb")));
+    assert_eq!(state.tab_drop_target(1, 5), None);
+    assert_eq!(state.tab_drop_target(12, 5), None);
+    assert_eq!(state.tab_drop_target(7, 8), None);
+    assert_eq!(state.tab_drop_target(21, 7), None);
+}
+
+#[test]
+fn tab_drop_target_skips_one_cell_panes() {
+    let mut state = SessionState::new();
+    state.apply(
+        serde_json::from_value(serde_json::json!({
+            "t": "layout", "cols": 24, "rows": 14, "active": 7,
+            "panes": [
+                {"id": 7, "x": 2, "y": 2, "w": 1, "h": 6},
+                {"id": 9, "x": 5, "y": 2, "w": 8, "h": 1}
+            ]
+        }))
+        .unwrap(),
+    );
+
+    assert_eq!(state.tab_drop_target(2, 5), None);
+    assert_eq!(state.tab_drop_target(8, 2), None);
+}
+
+#[test]
+fn tab_merge_ok_checks_the_active_tab_and_remote_host() {
+    let mut state = SessionState::new();
+    state.apply(federated_tabs());
+    assert!(!state.tab_merge_ok(0));
+    assert!(!state.tab_merge_ok(1));
+    assert!(state.tab_merge_ok(2));
+    assert!(!state.tab_merge_ok(3));
+
+    state.apply(
+        serde_json::from_value(serde_json::json!({
+            "t": "status",
+            "windows": [
+                {"index": 4, "name": "local", "active": true},
+                {"index": 7, "name": "other"},
+                {"index": 8, "name": "⇄boxA:build", "remote": true}
+            ]
+        }))
+        .unwrap(),
+    );
+    assert!(!state.tab_merge_ok(4));
+    assert!(state.tab_merge_ok(7));
+    assert!(!state.tab_merge_ok(8));
+    assert!(!state.tab_merge_ok(1));
+}
+
+#[test]
 fn the_candidates_are_the_same_host_only() {
     // ★ 다른 호스트의 탭을 실으면 고른 순간 서버가 못 붙인다(원격끼리라야 한다).
     let mut state = SessionState::new();
@@ -2091,4 +2332,18 @@ fn resizes_closes_and_unopted_states_are_not_held() {
     assert!(plain.apply(layout_msg(&[(7, 6)])));
     assert_eq!(plain.held_count(), None, "켜지 않았는데 붙잡았다");
     assert_eq!(plain.panes()[0].id, 7);
+}
+
+
+#[test]
+fn prompt_history_block_reply_deserializes_and_is_taken_once() {
+    let msg: ServerMessage = serde_json::from_str(
+        r#"{"t":"enter_block_mode","pane":2,"start":42,"history_id":7}"#,
+    )
+    .unwrap();
+    assert_eq!(msg.kind(), "enter_block_mode");
+    let mut state = SessionState::default();
+    assert!(!state.apply(msg));
+    assert_eq!(state.take_enter_block_mode(), Some((2, 42, 7)));
+    assert_eq!(state.take_enter_block_mode(), None);
 }

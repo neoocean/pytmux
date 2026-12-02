@@ -525,6 +525,7 @@
     "load-tab-layout",
     "lsb",
     "lsk",
+    "menu",
     "merge-remote",
     "merge-remote-tab",
     "merge_remote_tab",
@@ -888,6 +889,12 @@
         "lsk",
         "mouse",
         "mouse-help"
+      ],
+      "dispatches_on_name": false
+    },
+    {
+      "names": [
+        "menu"
       ],
       "dispatches_on_name": false
     },

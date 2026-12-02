@@ -58,14 +58,14 @@ i18n.register({
         "cmd.prompt-history": "Claude 프롬프트 히스토리 팝업(작성 중 미리보기; 별칭 prompts·ph)",
         "cmd.prompt-history-lines": "프롬프트 미리보기 최대 행수 (prompt-history-lines <1-3>)",
         "ph.popup_title": "프롬프트 히스토리",
-        "ph.popup_sub": "↑↓ 이동 · Enter 그 위치로 점프 · +/− 미리보기 {n}행 · Esc 닫기",
+        "ph.popup_sub": "↑↓ 이동 · Enter 그 위치로 점프 · b 블록 선택 · +/− 미리보기 {n}행 · Esc 닫기",
         "ph.empty": "(저장된 프롬프트가 없습니다 — Claude 에 프롬프트를 입력해 보세요)",
         "ph.multiline_mark": " ⏎",
         "ph.truncated_mark": " …",
         "ph.jump_fail": "그 프롬프트가 스크롤백에 없습니다(회전/재시작으로 사라짐)",
         "ph.jump_alt": "fullscreen(대체 화면) 패널에서는 그 위치로 못 뜁니다 — Claude 의 스티키 바나 transcript 모드의 이전·다음 프롬프트 키를 쓰세요",
         "ph.lines_set": "프롬프트 미리보기: {n}행",
-        "ph.spec_hint": "↑↓ 이동 · Enter 점프 · c 블록 복사 · +/− 미리보기 {n}행 · Esc 닫기",
+        "ph.spec_hint": "↑↓ 이동 · Enter 점프 · c 블록 복사 · b 블록 선택 · +/− 미리보기 {n}행 · Esc 닫기",
         "ph.block_missing_label": "{prompt} (화면에 없음)",
         "ph.block_missing": "그 프롬프트 블록이 현재 화면에 없습니다",
     },
@@ -73,14 +73,14 @@ i18n.register({
         "cmd.prompt-history": "Claude prompt-history popup (preview while typing; alias prompts·ph)",
         "cmd.prompt-history-lines": "Max prompt-preview rows (prompt-history-lines <1-3>)",
         "ph.popup_title": "Prompt history",
-        "ph.popup_sub": "↑↓ move · Enter jump to position · +/− preview {n} rows · Esc close",
+        "ph.popup_sub": "↑↓ move · Enter jump to position · b select block · +/− preview {n} rows · Esc close",
         "ph.empty": "(no saved prompts — type a prompt into Claude first)",
         "ph.multiline_mark": " ⏎",
         "ph.truncated_mark": " …",
         "ph.jump_fail": "That prompt is no longer in scrollback (rotated out / restarted)",
         "ph.jump_alt": "Can't jump to it in a fullscreen (alternate screen) pane — use Claude's sticky bar or the transcript mode prompt keys",
         "ph.lines_set": "Prompt preview: {n} rows",
-        "ph.spec_hint": "↑↓ move · Enter jump · c copy block · +/− preview {n} rows · Esc close",
+        "ph.spec_hint": "↑↓ move · Enter jump · c copy block · b select block · +/− preview {n} rows · Esc close",
         "ph.block_missing_label": "{prompt} (not on screen)",
         "ph.block_missing": "That prompt block is no longer on screen",
     },
@@ -223,7 +223,7 @@ class _PromptHistoryPlugin:
             return self._open_spec(server, sess, pane_id=_pane_arg(req.get("args")))
         if req.get("id") != "prompt-history":
             return None
-        if req.get("do") in ("jump", "copy"):
+        if req.get("do") in ("jump", "copy", "select_block"):
             return self._act_on_row(server, sess, req)
         if req.get("do") in ("lines+", "lines-"):
             # 정본 `+`/`=`/`-` — 미리보기 줄 수(1~3)를 바꾸고 **영속**한다(정본 `bump_lines`
@@ -256,23 +256,27 @@ class _PromptHistoryPlugin:
         # 판을 연 뒤 패널이 닫혔으면 같은 번호가 있는 이웃 패널에 손대지 않는다.
         if pane_id is not None and getattr(pane, "id", None) != pane_id:
             pane = None
-        copy = req.get("do") == "copy"
+        action = req.get("do")
         close = {"t": "plugin_screen_close", "id": "prompt-history"}
 
-        if hist_id is not None or copy:
-            if pane is not None and hist_id is not None:
+        if hist_id is not None or action != "jump":
+            if (pane is not None and hist_id is not None
+                    and (action != "select_block" or hist_id >= getattr(pane, "_ph_legacy_before", 0))):
                 blocks = server.plugins.pane_blocks(pane) or ()
                 for pos, block in enumerate(blocks):
                     if block.get("history_id") != hist_id:
                         continue
-                    if copy:
+                    if action == "copy":
                         return copy_block_reply(pane, blocks, pos)
+                    if action == "select_block":
+                        return [{"t": "enter_block_mode", "pane": pane.id,
+                                 "start": block["start"], "history_id": hist_id}, close]
                     scroll_to_row(pane, block["start"])
                     server._broadcast_session(sess)
                     return close
             notice = server._notice_msg("ph.block_missing", i18n.t("ph.block_missing"),
                                         severity="warn")
-            return notice if copy else [close, notice]
+            return [close, notice] if action == "jump" else notice
 
         if pane is not None and scroll_to_prompt(server, sess, index, pane_id=pane_id):
             server._broadcast_session(sess)     # 스크롤은 공유 서버 상태다
@@ -327,7 +331,8 @@ class _PromptHistoryPlugin:
             "hint": hint,
             "rows": rows,
             "selected": max(0, min(sel, len(rows) - 1)),
-            "keys": {"enter": "jump", "c": "copy", "+": "lines+", "=": "lines+", "-": "lines-"},
+            "keys": {"enter": "jump", "c": "copy", "b": "select_block",
+                     "+": "lines+", "=": "lines+", "-": "lines-"},
             "note": "" if rows else i18n.t("ph.empty"),
             "i18n": {"hint": hint_spec},
         }
@@ -342,7 +347,7 @@ class _PromptHistoryPlugin:
             pid = pane_id if pane_id is not None else app.layout.get("active")
             entry = app.ph_panes.get(pid) or {}
             hist = list(entry.get("h") or [])
-            app.push_screen(PromptHistoryScreen(pid, hist, app.ph_max_lines))
+            app.push_screen(PromptHistoryScreen(pid, hist, app.ph_max_lines, entry.get("ids")))
         app.open_prompt_history = open_prompt_history
 
     def handle_command(self, app, c, args):
@@ -383,7 +388,7 @@ class _PromptHistoryPlugin:
             if "h" not in e:                    # 디바운스로 빠진 항목은 직전 유지
                 p = prev.get(pid)
                 if p is not None and "h" in p:
-                    e = {**e, "h": p["h"]}
+                    e = {**e, "h": p["h"], "ids": p.get("ids")}
             new[pid] = e
         app.ph_panes = new
 
