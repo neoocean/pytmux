@@ -131,10 +131,15 @@ async def test_the_list_spec_shape_is_the_contract():
         # ★ `key` 는 **그 줄의 뜻**(CL 번호)이다 — 클라가 액션에 이것을 실어 보낸다.
         #   자리(번호)로 가리키면 목록이 바뀔 때 엉뚱한 CL 을 연다.
         assert row["key"] == "68995", row
-        assert "플러그인 호환 P2" in row["label"], row
-        assert row["cols"] == ["woojinkim", "2026/08/01"], row
-        # 키 표에 있는 것만 클라가 되돌려준다.
+        # ★ 줄은 정본 `_ChangesView` 와 같은 토막·같은 차례다(pytmux-613) —
+        #   `@CL · 날짜 · 유저 · 설명 첫 줄`.
+        assert row["label"] == "@68995", row
+        assert row["cols"] == ["2026/08/01", "woojinkim", "플러그인 호환 P2"], row
+        # 제목은 정본 `p4cl.title_port`(포트 그대로 — dict 표기가 아니다).
+        assert spec["title"] == "submitted changelists — srv:1666", spec["title"]
+        # 키 표에 있는 것만 클라가 되돌려준다 — 정본처럼 `q` 도 닫는다.
         assert spec["keys"]["enter"] == "describe", spec
+        assert spec["keys"]["q"] == "close", spec
         # 빈 목록과 실패를 가르는 자리.
         assert spec["note"] == "", spec
     finally:
@@ -168,6 +173,11 @@ async def test_an_empty_list_says_so_and_an_error_says_something_else():
         await teardown(srv, task, sock)
 
 
+def _multi(ss, on=True):
+    """머신이 둘 이상인 서버처럼(정본 `[머신]` 탭·`o` 키가 서는 조건 · pytmux-617)."""
+    return harness.patched(ss, multi_host=lambda _s: on)
+
+
 class _TokenSrv:
     """토큰 판들이 읽는 서버 표면만 가진 대역(집계 DB 없이도 판은 서야 한다)."""
     _usage = {"session": {"pct": 42, "reset": "3:00 PM (KST)"},
@@ -194,8 +204,13 @@ async def test_every_token_panel_reaches_every_other_one():
     srv = _TokenSrv()
     sids = [sid for _k, _l, sid in ss._HUB]
     assert len(sids) >= 4, sids
+    with _multi(ss):
+        _reaches_every_other(ss, srv)
+
+
+def _reaches_every_other(ss, srv):
     for key, _label, sid in ss._HUB:
-        spec = ss.open_spec(srv, None, sid if sid != "claude-usage-panel" else "limits")
+        spec = ss._open_sid(srv, None, sid, {})
         assert spec is not None, f"{sid} 판이 안 열린다"
         keys = [r["key"] for r in spec["rows"]]
         # 자기 자신으로 가는 줄은 없다(눌러도 아무 일 없는 줄은 거짓말이다).
@@ -225,11 +240,13 @@ async def test_every_token_panel_reaches_the_scenario_settings_and_that_panel_st
     import importlib
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
     srv = _TokenSrv()
-    assert [sid for _k, _l, sid in ss._HUB_ACTIONS] == ["claude-settings"], ss._HUB_ACTIONS
+    # 정본 띠 끝 차례: `/usage`(액션 — 판 없음) 다음 `시나리오`(pytmux-617).
+    assert [sid for _k, _l, sid in ss._HUB_ACTIONS] == [None, "claude-settings"], \
+        ss._HUB_ACTIONS
 
     # ⑴ 어느 판에서든 그 줄이 있고, 눌러야 실제로 그 판이 온다(죽은 줄 방지 · pytmux-35).
     for _key, _label, sid in ss._HUB:
-        spec = ss.open_spec(srv, None, sid if sid != "claude-usage-panel" else "limits")
+        spec = ss._open_sid(srv, None, sid, {})
         keys = [r["key"] for r in spec["rows"]]
         assert ss._GOTO_SETTINGS in keys, f"{sid} → 시나리오 설정 줄이 없다: {keys}"
         do = "toggle" if sid == "claude-warn-history" else "apply"
@@ -270,15 +287,22 @@ async def test_the_token_panels_answer_the_same_letter_keys_the_canonical_popup_
     srv = _TokenSrv()
     want = {"p": "claude-token-sessions", "l": "claude-usage-panel",
             "o": "claude-token-machines", "s": "claude-settings"}
-    for _key, _label, sid in ss._HUB:
-        spec = ss.open_spec(srv, None, sid if sid != "claude-usage-panel" else "limits")
-        keys = spec["keys"]
-        for letter, target in want.items():
-            assert letter in keys, f"{sid} 가 `{letter}` 를 안 문다: {sorted(keys)}"
-            got = ss.action(srv, None, {"id": sid, "do": keys[letter], "input": ""})
-            # 지금 판이 목적지면 정본처럼 **기간으로 되돌아온다**(토글).
-            expect = "claude-token-period" if target == sid else target
-            assert got and got.get("id") == expect, (sid, letter, expect, got)
+    with _multi(ss):
+        for _key, _label, sid in ss._HUB:
+            spec = ss._open_sid(srv, None, sid, {})
+            keys = spec["keys"]
+            for letter, target in want.items():
+                assert letter in keys, f"{sid} 가 `{letter}` 를 안 문다: {sorted(keys)}"
+                got = ss.action(srv, None, {"id": sid, "do": keys[letter], "input": ""})
+                # 지금 판이 목적지면 정본처럼 **되돌아온다**(토글 — 한도는 들어오기 전 탭,
+                # 상태가 없으면 기간).
+                expect = "claude-token-period" if target == sid else target
+                assert got and got.get("id") == expect, (sid, letter, expect, got)
+    # ⛔ 머신이 하나면 `o` 는 정본에서 예약 무동작이다(`_multi_host()` 거짓) — 표에 없어야
+    #    이 클라도 무동작이다(pytmux-617).
+    with _multi(ss, False):
+        for _key, _label, sid in ss._hub(srv):
+            assert "o" not in ss._open_sid(srv, None, sid, {})["keys"], sid
 
 
 async def test_the_letter_key_wins_over_whatever_row_the_cursor_sits_on():
@@ -316,9 +340,10 @@ async def test_the_roster_of_letter_key_actions_matches_what_the_panels_actually
     # ⚠ **글자 키만** 본다. `enter`·`right`·`left` 는 그 판 안의 조작(펼침·적용)이라
     #    탭 전환 전수와 섞으면 전수가 무엇을 말하는지 흐려진다.
     emitted = set()
-    for _key, _label, sid in ss._HUB:
-        spec = ss.open_spec(srv, None, sid if sid != "claude-usage-panel" else "limits")
-        emitted |= {v for k, v in spec["keys"].items() if len(k) == 1 and k.isalpha()}
+    with _multi(ss):
+        for _key, _label, sid in ss._HUB:
+            spec = ss._open_sid(srv, None, sid, {})
+            emitted |= {v for k, v in spec["keys"].items() if len(k) == 1 and k.isalpha()}
     assert emitted <= set(ss._HUB_KEY_DOS),         ("전수 밖의 do 가 나간다 — 그 키는 아무도 안 잰다", emitted - set(ss._HUB_KEY_DOS))
     assert set(ss._HUB_KEY_DOS) <= emitted,         ("전수에만 있고 안 나가는 do", set(ss._HUB_KEY_DOS) - emitted)
 
@@ -385,7 +410,9 @@ async def test_turning_a_chooser_advances_and_the_client_keeps_its_place():
     # 대조군 — 고르개가 아닌 줄의 → 는 값을 **안 돌리고** 이웃 탭(모델)을 연다
     # (pytmux-516 · 종전에는 판을 그대로 다시 줬다 — 그 자리에 뜻이 생겼다).
     jumped = turn("next", "세션")
-    assert jumped["id"] == ss._HUB[1][2], ("고르개 밖 줄의 → 가 이웃 판을 안 열었다", jumped["id"])
+    # 정본 띠 차례: 한도 다음은 경고(pytmux-617 — `_tab_names`).
+    assert jumped["id"] == "claude-warn-history", \
+        ("고르개 밖 줄의 → 가 이웃 판을 안 열었다", jumped["id"])
     same = ss.open_spec(srv, None, "limits", state=state)
     assert same["rows"][0]["cols"][0] == after, "엉뚱한 줄의 → 가 값을 돌렸다"
     assert same["rows"][1]["cols"][0] == spec["rows"][1]["cols"][0], same["rows"][1]
@@ -511,7 +538,7 @@ async def test_the_swallowed_letters_are_left_out_on_purpose_and_that_is_written
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
     srv = _TokenSrv()
     for _key, _label, sid in ss._HUB:
-        spec = ss.open_spec(srv, None, sid if sid != "claude-usage-panel" else "limits")
+        spec = ss._open_sid(srv, None, sid, {})
         stray = [k for k in ss._KEY_RESERVED if k in spec["keys"]]
         assert stray == [], (sid, "예약 글자를 실었다 — 빈 왕복이 생긴다", stray)
 
@@ -525,9 +552,11 @@ async def test_the_tail_line_advertises_the_letter_keys_it_actually_answers():
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
     srv = _TokenSrv()
     for _key, _label, sid in ss._HUB:
-        spec = ss.open_spec(srv, None, sid if sid != "claude-usage-panel" else "limits")
+        spec = ss._open_sid(srv, None, sid, {})
         hint = spec["hint"]
-        for letter in sorted(ss._KEY_TABS):
+        # `o`(머신)는 머신이 둘 이상일 때만 먹고, 정본 꼬리줄도 그것을 안 알린다(pytmux-617)
+        # — 늘 알리면 머신이 하나인 사람에게 «안 먹는 키 광고»가 된다.
+        for letter in sorted(set(ss._KEY_TABS) - {"o"}):
             assert letter in spec["keys"], (sid, letter)
             assert f"{letter} " in hint or f"{letter}세" in hint or letter in hint,                 f"{sid} 꼬리줄이 `{letter}` 를 안 알린다: {hint}"
 
@@ -609,34 +638,80 @@ async def test_the_period_tree_remembers_every_row_that_was_opened_not_just_the_
     대역 서버에는 집계 DB 가 없어 트리 줄이 안 선다(`_tree_rows` 가 `None`). 트리 산수가
     맞는지는 위 시험이 이미 잰다.
     """
-    import importlib
+    import importlib, time
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
     srv = _TokenSrv()
-    # 서버가 드는 그 dict 한 벌 — 왕복마다 **같은 객체**가 온다.
-    state = {}
-    ss.action(srv, None, {"id": "claude-token-period", "do": "toggle",
-                          "row": 0, "input": "day:2026-08-25", "state": state})
-    ss.action(srv, None, {"id": "claude-token-period", "do": "toggle",
-                          "row": 1, "input": "day:2026-08-26", "state": state})
-    got = set(state.get("tree_open") or [])
-    assert got == {"day:2026-08-25", "day:2026-08-26"}, (
-        f"펼침이 안 쌓인다 — 두 번 눌렀는데 집합은 {sorted(got)} 다. "
-        "action() 이 계산한 집합을 state 에 되쓰지 않는다(pytmux-419 ④)")
-    # 같은 노드를 다시 누르면 **빠진다**(대칭차 — 정본 `_tree_open` 의 뜻).
-    ss.action(srv, None, {"id": "claude-token-period", "do": "toggle",
-                          "row": 0, "input": "day:2026-08-25", "state": state})
-    assert set(state.get("tree_open") or []) == {"day:2026-08-26"}, state
-    # `→`/`←` 도 같은 자리에 쌓인다(더하기·빼기라 대칭차가 아니다).
-    ss.action(srv, None, {"id": "claude-token-period", "do": "expand",
-                          "row": 0, "input": "day:2026-08-27", "state": state})
-    assert "day:2026-08-27" in set(state.get("tree_open") or []), state
-    ss.action(srv, None, {"id": "claude-token-period", "do": "collapse",
-                          "row": 0, "input": "day:2026-08-27", "state": state})
-    assert "day:2026-08-27" not in set(state.get("tree_open") or []), state
+    now = time.time()
+    recs = ([{"ts": now - i * 1800, "tokens": 100 + i, "account": "a"} for i in range(6)]
+            + [{"ts": now - d * 86400, "tokens": 500 + d, "account": "a"}
+               for d in range(1, 12)])
+    with harness.patched(ss, _payload=lambda _s, _sess=None: {"records": recs}):
+        nodes, _n, _p = ss._tree_nodes(srv, set())
+        shut = [i for i, n in enumerate(nodes) if n["expandable"] and not n["expanded"]]
+        assert len(shut) >= 2, [(n["kind"], n["expanded"]) for n in nodes]
+        # 서버가 드는 그 dict 한 벌 — 왕복마다 **같은 객체**가 온다.
+        state = {}
+
+        def press(do, row):
+            return ss.action(srv, None, {"id": "claude-token-period", "do": do,
+                                         "row": row, "input": nodes[row]["key"] or "",
+                                         "state": state})
+        k0, k1 = nodes[shut[0]]["key"], nodes[shut[1]]["key"]
+        press("toggle", shut[0])
+        nodes, _n, _p = ss._tree_nodes(srv, set(state["tree_open"]))
+        row1 = next(i for i, n in enumerate(nodes) if n["key"] == k1)
+        press("toggle", row1)
+        got = set(state.get("tree_open") or [])
+        assert got == {k0, k1}, (
+            f"펼침이 안 쌓인다 — 두 번 눌렀는데 집합은 {sorted(got)} 다. "
+            "action() 이 계산한 집합을 state 에 되쓰지 않는다(pytmux-419 ④)")
+        # 같은 노드를 다시 누르면 **빠진다**(대칭차 — 정본 `_tree_open` 의 뜻).
+        nodes, _n, _p = ss._tree_nodes(srv, set(state["tree_open"]))
+        row0 = next(i for i, n in enumerate(nodes) if n["key"] == k0)
+        press("toggle", row0)
+        assert set(state.get("tree_open") or []) == {k1}, state
+
+
+async def test_the_period_tree_arrows_follow_the_canon_and_not_the_toggled_set():
+    """pytmux-618 ④⑤ — 집합은 «뒤집은 집합»이다. 종전 액션은 «펼친 집합»처럼 읽어
+    (`expand`=add · `collapse`=discard) **기본 펼침 노드(오늘)에서 → 가 접고 ← 가 아무 일도
+    안 했다**. 그리고 잎에서 ← 는 정본처럼 **부모를 접고 커서를 부모로** 가야 한다
+    (`TokenLogScreen._tree_collapse_or_parent`). 결과(나가는 스펙의 줄·커서)를 잰다."""
+    import importlib, time
+    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    srv = _TokenSrv()
+    now = time.time()
+    recs = [{"ts": now - i * 1800, "tokens": 100 + i, "account": "a"} for i in range(6)]
+    with harness.patched(ss, _payload=lambda _s, _sess=None: {"records": recs}):
+        nodes, _n, _p = ss._tree_nodes(srv, set())
+        opened_rows = [i for i, n in enumerate(nodes) if n["expandable"] and n["expanded"]]
+        assert opened_rows, "기본 펼침 노드가 없다 — 재는 것이 없다"
+        today = max(opened_rows, key=lambda i: nodes[i]["level"])   # 가장 깊은 펼친 노드
+        state = {}
+
+        def press(do, row):
+            return ss.action(srv, None, {"id": "claude-token-period", "do": do,
+                                         "row": row, "input": nodes[row]["key"] or "",
+                                         "state": state})
+        # ⑤ 펴진 노드에서 → 는 아무것도 안 바꾼다(종전: 접었다).
+        spec = press("expand", today)
+        assert not state.get("tree_open"), ("→ 가 펴진 노드를 접었다", state)
+        assert spec["rows"][today]["expand"] == "open", spec["rows"][today]
+        # ④ 잎에서 ← 는 부모를 접고 커서를 부모로.
+        leaf = next(i for i in range(today + 1, len(nodes))
+                    if not nodes[i]["expandable"] and nodes[i]["kind"] != "divider")
+        spec = press("collapse", leaf)
+        assert spec["selected"] == today, ("← 가 커서를 부모로 안 옮겼다", spec["selected"], today)
+        assert spec["rows"][today]["expand"] == "shut", spec["rows"][today]
+        # 접힌 노드에서 → 는 편다(기본값으로 돌아온다 — 대칭차).
+        nodes, _n, _p = ss._tree_nodes(srv, set(state["tree_open"]))
+        spec = press("expand", today)
+        assert spec["rows"][today]["expand"] == "open", spec["rows"][today]
+        assert not state.get("tree_open"), state
 
 
 async def test_the_warn_history_remembers_every_day_that_was_opened():
-    """경고 이력도 같은 자리다 — `warn_open` 이 안 쌓이면 날짜 둘을 동시에 못 편다.
+    """경고 트리의 펼침도 쌓인다 — `warn_open` 이 안 쌓이면 노드 둘을 동시에 못 편다.
 
     같은 뿌리라 같은 회차에서 잰다(pytmux-419 ④ 는 두 판을 한 줄로 적었다).
     """
@@ -644,15 +719,21 @@ async def test_the_warn_history_remembers_every_day_that_was_opened():
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
     srv = _TokenSrv()
     spec = ss.open_spec(srv, None, "warn-history")
-    days = [r for r in spec["rows"] if r.get("depth") == 0 and r.get("expand")]
-    assert len(days) == 2, spec["rows"]
-    # 판이 처음 선 상태(최신 날짜만 펴짐)를 그대로 담고 시작한다.
-    state = {"warn_open": [d["key"] for d in days if d["expand"] == "open"]}
+    heads = [(i, r) for i, r in enumerate(spec["rows"])
+             if r.get("depth") == 0 and r.get("expand")]
+    assert len(heads) == 2 and all(r["expand"] == "shut" for _i, r in heads), spec["rows"]
+    state = {}
     ss.action(srv, None, {"id": "claude-warn-history", "do": "toggle",
-                          "input": days[1]["key"], "state": state})
+                          "row": heads[0][0], "input": heads[0][1]["key"], "state": state})
+    after = ss.open_spec(srv, None, "warn-history")      # 줄 번호를 다시 잰다(본문이 끼었다)
+    row1 = next(i for i, r in enumerate(ss._warn_spec(srv, None, 0, set(state["warn_open"]))["rows"])
+                if r["key"] == heads[1][1]["key"])
+    ss.action(srv, None, {"id": "claude-warn-history", "do": "toggle",
+                          "row": row1, "input": heads[1][1]["key"], "state": state})
     got = set(state.get("warn_open") or [])
-    assert got == {days[0]["key"], days[1]["key"]}, (
-        f"두 날짜를 동시에 못 편다 — {sorted(got)}. state 되쓰기가 없다(pytmux-419 ④)")
+    assert {heads[0][1]["key"], heads[1][1]["key"]} <= got, (
+        f"두 노드를 동시에 못 편다 — {sorted(got)}. state 되쓰기가 없다(pytmux-419 ④)")
+    assert after["id"] == "claude-warn-history"
 
 
 async def test_the_fold_survives_a_tab_hop_but_a_fresh_open_starts_folded():
@@ -667,11 +748,6 @@ async def test_the_fold_survives_a_tab_hop_but_a_fresh_open_starts_folded():
     import importlib
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
     srv = _TokenSrv()
-    state = {}
-    ss.open_spec(srv, None, "token-period", state=state)
-    ss.action(srv, None, {"id": "claude-token-period", "do": "toggle",
-                          "row": 0, "input": "day:2026-08-25", "state": state})
-    assert set(state["tree_open"]) == {"day:2026-08-25"}, state
 
     # ⑴ 잇는 줄로 [세션] 에 갔다가 다시 [기간] 으로 — **판이** 편 채로 돌아온다.
     #    ⛔ 보관함만 보면 모자란다: 되돌아온 판을 지을 때 그 집합을 **안 건네도**
@@ -681,13 +757,14 @@ async def test_the_fold_survives_a_tab_hop_but_a_fresh_open_starts_folded():
     now = time.time()
     recs = [{"ts": now - i * 3600, "tokens": 1000 + i, "account": "a"}
             for i in range(30)]
-    with harness.patched(ss, _usage_records=lambda _srv, limit=4000: recs):
+    with harness.patched(ss, _payload=lambda _srv, _sess=None: {"records": recs}):
         st2 = {}
         first = ss.open_spec(srv, None, "token-period", state=st2)
         # 기본으로 펴져 있는 오늘 행을 골라 **접는다**(뒤집은 집합에 실린다).
-        today = next(r["key"] for r in first["rows"] if r.get("expand") == "open")
+        trow, today = next((i, r["key"]) for i, r in enumerate(first["rows"])
+                           if r.get("expand") == "open")
         ss.action(srv, None, {"id": "claude-token-period", "do": "toggle",
-                              "row": 0, "input": today, "state": st2})
+                              "row": trow, "input": today, "state": st2})
         hop = ss.action(srv, None, {"id": "claude-token-period", "do": "apply",
                                     "input": ss._GOTO_SESSIONS, "state": st2})
         assert hop and hop["id"] == "claude-token-sessions", hop
@@ -698,10 +775,13 @@ async def test_the_fold_survives_a_tab_hop_but_a_fresh_open_starts_folded():
         assert got == "shut", (
             f"탭을 옮겼다 오니 접은 것이 도로 펴졌다({today}={got}) — 되돌아온 판에 "
             f"보관함의 집합을 안 건넸다: {st2}")
-    assert set(state["tree_open"]) == {"day:2026-08-25"}, (
-        f"탭을 옮겼다 오니 접힘이 날아갔다: {state}")
+        # ⑵ 다시 열면 기본으로(새 인스턴스) — 보관함의 접힘이 비워진다.
+        again = ss.open_spec(srv, None, "token-period", state=st2)
+        got = next((r["expand"] for r in again["rows"] if r["key"] == today), None)
+        assert got == "open", (today, got, st2)
 
     # ⑵ 판을 새로 열면 되돌아간다.
+    state = {"tree_open": ["day:2026-08-25"]}
     ss.open_spec(srv, None, "token-period", state=state)
     assert not state.get("tree_open"), f"새로 연 판에 옛 접힘이 남았다: {state}"
 
@@ -709,23 +789,24 @@ async def test_the_fold_survives_a_tab_hop_but_a_fresh_open_starts_folded():
 async def test_collapsing_every_warning_day_is_not_read_as_no_choice_at_all():
     """⛔ 대조군 — 경고 판에서 **다 접은 것**과 **아직 안 건드린 것**은 다르다.
 
-    그 집합은 대칭차가 아니라 그냥 «펴진 날짜»라 빈 집합에 뜻이 있다. 없는 것을 빈
-    것으로 접으면, 다 접어 둔 판이 다음 왕복에 «최신 날짜만 펴진» 기본 모양으로
+    그 집합은 대칭차가 아니라 그냥 «펴진 노드»라 빈 집합에 뜻이 있다. 없는 것을 빈
+    것으로 접으면, 다 접어 둔 판이 다음 왕복에 «활성 노드만 펴진» 기본 모양으로
     되살아난다 — 사용자가 접은 것이 저 혼자 펴진다.
     """
     import importlib
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
     srv = _TokenSrv()
-    spec = ss.open_spec(srv, None, "warn-history")
-    days = [r for r in spec["rows"] if r.get("depth") == 0 and r.get("expand")]
-    newest = next(d["key"] for d in days if d["expand"] == "open")
-    # 최신 날짜를 눌러 **다 접는다** → 보관함에는 빈 목록이 남는다.
+    sess = _WarnSess("⚠ 1:23", "long_turn")
+    spec = ss.open_spec(srv, sess, "warn-history")
+    assert spec["rows"][0]["key"] == "active" and spec["rows"][0]["expand"] == "open", \
+        spec["rows"][:2]
+    # 활성 노드를 ← 로 **다 접는다** → 보관함에는 빈 목록이 남는다.
     state = {}
-    ss.action(srv, None, {"id": "claude-warn-history", "do": "toggle",
-                          "input": newest, "state": state})
+    ss.action(srv, sess, {"id": "claude-warn-history", "do": "collapse",
+                          "row": 0, "input": "active", "state": state})
     assert state.get("warn_open") == [], state
     # 그 상태로 탭을 옮겼다 돌아와도 **여전히 다 접혀 있다**.
-    back = ss._hub_open(srv, None, ss._GOTO_WARNS, state)
+    back = ss._hub_open(srv, sess, ss._GOTO_WARNS, state)
     assert back and back["id"] == "claude-warn-history", back
     assert not [r for r in back["rows"] if r.get("expand") == "open"], (
         f"다 접어 뒀는데 저 혼자 펴졌다: {back['rows']}")
@@ -750,7 +831,7 @@ async def test_the_period_tree_actually_builds_on_a_server_that_never_loaded_tex
         assert "pytmuxlib.plugins.claude-code.screens" not in sys.modules
         recs = [{"ts": time.time() - i * 3600, "tokens": 1000 + i, "account": "a"}
                 for i in range(30)]
-        ss._usage_records = lambda _s, limit=4000: recs
+        ss._payload = lambda _s, _sess=None: {"records": recs}
         class Srv:
             def _tokens_db_conn(self): return object()
         spec = ss._period_spec(Srv())
@@ -792,8 +873,8 @@ async def test_the_period_tree_carries_the_5h_and_1w_columns_on_hour_rows_only()
         def _tokens_db_conn(self):
             return object()
 
-    with harness.patched(ss, _usage_records=lambda _s, limit=4000: recs,
-                         _limit_pcts=lambda _s: (p5, p1)):
+    with harness.patched(ss, _payload=lambda _s, _sess=None: {
+            "records": recs, "hourly_pct": p5, "hourly_week_pct": p1}):
         spec = ss.open_spec(_Srv(), None, "token-period")
     rows = [r for r in spec["rows"] if not str(r["key"]).startswith("goto:")]
     hours = [r for r in rows if r["label"].endswith(("시", "h"))]
@@ -809,6 +890,16 @@ async def test_the_period_tree_carries_the_5h_and_1w_columns_on_hour_rows_only()
     for r in others:
         assert len(r["cols"]) == 1, (
             f"시각이 아닌 행에 5h%/1w% 가 붙었다({r['label']}): {r['cols']}")
+    # pytmux-638 ① — 토큰 칸은 정본 TUI 와 같은 짧은 표기(`usagelog._fmt_tokens` — 정본
+    # `_tok_aligned` 의 글). 시각 행 하나 = 기록 하나라 그 값을 그대로 견줄 수 있다.
+    import re
+    ul = importlib.import_module("pytmuxlib.plugins.claude-code.usagelog")
+    for r in rows:
+        if r["cols"]:
+            assert re.fullmatch(r"\d+(\.\d)?[kM]?", r["cols"][0]), r["cols"]
+    # (펼쳐진 날의 시각만 보이므로 기록 전부가 행이 되지는 않는다 — 보이는 행이 그 글이면 된다.)
+    by_hour = [r["cols"][0] for r in hours]
+    assert set(by_hour) <= {ul._fmt_tokens(x["tokens"]) for x in recs}, (by_hour, recs)
 
 
 async def test_a_half_missing_limit_pair_keeps_its_place_instead_of_shifting_left():
@@ -872,8 +963,8 @@ async def test_the_pct_columns_carry_their_meaning_next_to_their_value():
         def _tokens_db_conn(self):
             return object()
 
-    with harness.patched(ss, _usage_records=lambda _s, limit=4000: recs,
-                         _limit_pcts=lambda _s: (p5, p1)):
+    with harness.patched(ss, _payload=lambda _s, _sess=None: {
+            "records": recs, "hourly_pct": p5, "hourly_week_pct": p1}):
         spec = ss.open_spec(_Srv(), None, "token-period")
     rows = [r for r in spec["rows"] if not str(r["key"]).startswith("goto:")]
     hours = [r for r in rows if r["label"].endswith(("시", "h"))]
@@ -1017,35 +1108,64 @@ async def test_the_bars_are_scaled_to_the_biggest_row_not_to_the_total():
     assert zero[0]["bar"] == 0, zero
 
 
-async def test_the_warn_history_opens_the_newest_day_and_folds_the_rest():
-    """경고 이력은 날짜별로 접힌다 — **최신 날짜는 펴 둔다**.
+class _WarnSess:
+    """활성 패널에 Claude 경고가 떠 있는 세션 대역 — 정본 status 의 `claude_warn*` 자리."""
 
-    전부 접혀 있으면 판을 열자마자 「방금 무슨 경고가 있었나」를 못 본다(한 번 더 눌러야
-    안다). 그리고 접힘·펼침은 **클라가 드는 상태**라(스펙의 `expand`) 서버가 그것을 들면
-    클라마다 다른 판을 봐야 할 때 갈린다.
+    def __init__(self, warn, kind, n=None):
+        pane = type("P", (), {"_claude_warn": warn, "_claude_warn_kind": kind,
+                              "_claude_warn_n": n, "_claude_model": ""})()
+        self.active_window = type("W", (), {"active_pane": pane})()
+
+
+async def test_the_warn_history_opens_the_newest_day_and_folds_the_rest():
+    """pytmux-618 ② — 경고 판은 정본 `[경고]` 탭과 **같은 트리**다(`warntree.build`).
+
+    활성 경고 노드(기본 펼침 · 상황·할 일 본문) → 이력 라벨 → 이력 노드(기본 접힘). 종전
+    판은 날짜 묶음에 `HH:MM 배지 ×n` 만 있어 «무엇을 하라는가»를 못 읽었다. 정본 화면이
+    같은 노드로 표를 짓는지도 소스로 못박는다(두 벌 방지). 정본 ←→ = 접기/펴기다.
     """
-    import importlib
+    import importlib, inspect
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    wt = importlib.import_module("pytmuxlib.plugins.claude-code.warntree")
+    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    from pytmuxlib import i18n
+    assert "warntree.build" in inspect.getsource(scr.TokenLogScreen._refresh_warn)
     srv = _TokenSrv()
-    spec = ss.open_spec(srv, None, "warn-history")
-    days = [r for r in spec["rows"] if r.get("depth") == 0 and r.get("expand")]
-    assert len(days) == 2, spec["rows"]
-    assert days[0]["expand"] == "open" and days[1]["expand"] == "shut", days
-    # 펴진 날짜 밑에는 그 날의 경고 줄이 있다(깊이 1).
-    assert any(r.get("depth") == 1 for r in spec["rows"]), spec["rows"]
-    # 접힌 날짜를 누르면 펴진다(클라가 실어 보낸 «지금 펴진 목록» 위에서 뒤집는다).
-    opened_now = [r["key"] for r in days if r["expand"] == "open"]
-    nxt = ss.action(srv, None, {"id": "claude-warn-history", "do": "toggle",
-                                "input": days[1]["key"],
-                                "state": {"warn_open": opened_now}})
-    got = {r["key"]: r.get("expand") for r in nxt["rows"] if r.get("depth") == 0}
-    assert got[days[1]["key"]] == "open", got
-    # 이력이 없으면 **빈 판이 아니라 사유**다.
+    sess = _WarnSess("⚠ 동일 결과 5회 반복 — 루프 의심", "repeat", 5)
+    spec = ss.open_spec(srv, sess, "warn-history")
+    rows = [r for r in spec["rows"] if not str(r["key"]).startswith("goto:")]
+    title, nodes = wt.build(*(lambda p: (p._claude_warn, p._claude_warn_kind,
+                                          p._claude_warn_n))(sess.active_window.active_pane),
+                            srv._read_warn_history(50), {"active"})
+    # 줄이 정본 노드와 하나씩 맞는다(머리·본문·라벨 차례 그대로).
+    assert len(rows) == len(nodes), (rows, nodes)
+    assert rows[0]["key"] == "active" and rows[0]["expand"] == "open", rows[0]
+    body = [r for r in rows if r.get("depth") == 1]
+    assert body and all(r["key"] == "active" for r in body), body
+    want_body = [ln for ln in i18n.t("claude.warn_repeat_body").split("\n") if ln]
+    assert [r["label"] for r in body] == want_body, body
+    # 본문 줄의 재료는 그 줄의 한국어 원문이다(클라가 제 로케일로 다시 짓는다).
+    assert all(r["i18n"]["label"]["fmt"] for r in body), body
+    assert any(r["label"] == i18n.t("pscreen.warn_history_label") for r in rows), rows
+    hist = [r for r in rows if r.get("depth") == 0 and r["key"].startswith("h")]
+    assert hist and all(r["expand"] == "shut" for r in hist), hist
+    assert spec["title"] == title, (spec["title"], title)
+    # 키는 정본 그대로: Enter/Space 토글 · → 펼침 · ← 접힘.
+    assert {spec["keys"][k] for k in ("enter", "space")} == {"toggle"}, spec["keys"]
+    assert spec["keys"]["right"] == "expand" and spec["keys"]["left"] == "collapse"
+    # 본문 줄에서 ← → 그 노드를 접고 커서는 머리로(정본 `_warn_apply`).
+    state = {}
+    row = next(i for i, r in enumerate(spec["rows"]) if r.get("depth") == 1)
+    nxt = ss.action(srv, sess, {"id": "claude-warn-history", "do": "collapse",
+                                "row": row, "input": "active", "state": state})
+    assert nxt["selected"] == 0 and nxt["rows"][0]["expand"] == "shut", nxt["rows"][:2]
+    # 경고도 이력도 없으면 «경고 없음» 한 줄(정본 그대로).
     class _Empty(_TokenSrv):
         def _read_warn_history(self, limit=50):
             return []
     empty = ss.open_spec(_Empty(), None, "warn-history")
-    assert empty["note"], empty
+    first = [r for r in empty["rows"] if not str(r["key"]).startswith("goto:")]
+    assert [r["label"] for r in first] == [i18n.t("pscreen.tklog_warn_empty")], first
 
 
 async def test_the_limit_and_model_panels_link_to_each_other():
@@ -1071,7 +1191,7 @@ async def test_the_limit_and_model_panels_link_to_each_other():
     assert nxt and nxt["id"] == "model", nxt
 
     # 반대 방향도 같다.
-    model = ss.open_spec(_Srv(), None, "model")
+    model = ss._open_sid(_Srv(), None, "model")   # 정본 `model` 명령은 한도 판을 연다(pytmux-617)
     assert ss._GOTO_LIMITS in [r["key"] for r in model["rows"]], model["rows"][-1]
     back = ss.action(_Srv(), None, {"id": "model", "do": "apply",
                                     "input": ss._GOTO_LIMITS})
@@ -1130,6 +1250,10 @@ async def test_the_machines_spec_carries_a_ratio_not_a_drawn_bar():
         spec = ss.open_spec(_Srv(), None, "token-machines")
     bars = [r["bar"] for r in spec["rows"] if "bar" in r]
     assert bars == [1000, 250], spec["rows"]
+    # 토큰 칸은 정본 TUI 머신 뷰와 같은 짧은 표기다(pytmux-638 ①).
+    assert [r["cols"][0] for r in spec["rows"] if "bar" in r] == ["1.2k", "300"], spec["rows"]
+    # 제목의 Σ 도 정본 Σ 와 같은 짧은 표기(pytmux-641 ③ · 종전 `1,500`).
+    assert "Σ1.5k" in spec["title"] and "1,500" not in spec["title"], spec["title"]
     assert all(isinstance(b, int) for b in bars), spec["rows"]
     joined = "".join(str(r) for r in spec["rows"])
     for glyph in ("█", "▇", "▆"):
@@ -1217,8 +1341,12 @@ async def test_ncd_walks_with_state_and_cd_closes_the_screen():
         assert spec["rows"][spec["selected"]]["tag"] == "cwd", spec["rows"][spec["selected"]]
         # 스펙이 자기 키를 정한다(클라는 이 표에 있는 것만 먹는다). 글자뿐 아니라
         # **이름 있는 키**도 실린다 — 트리는 `←→` 로 접고 편다.
-        assert spec["keys"] == {"enter": "into", "c": "cd",
-                                "right": "expand", "left": "collapse"}
+        # ★ 정본 `_NcdView.on_key` 의 손 그대로다(pytmux-612) — 글자는 타이핑 찾기라
+        #   글자 키(`c`)가 없고, `⇧Enter`/`Ctrl+O` 가 새 패널이다.
+        assert spec["keys"] == {"enter": "into",
+                                "right": "expand", "left": "collapse",
+                                "shift-enter": "newpane", "ctrl-o": "newpane"}
+        assert spec["typeahead"]["server"] == "find", spec["typeahead"]
 
         # `cd` 는 패널에 명령을 넣고 화면을 닫는다 — 정본 Enter 와 같은 결과다.
         pane = sess.active_window.active_pane
@@ -1277,12 +1405,16 @@ async def test_mdir_lists_a_directory_as_a_panel_the_client_can_draw(tmp_path=No
         # 조작 대상 목록은 `..` 를 안 담는다 — 담기면 부모를 지울 수 있다.
         assert os.path.dirname(tmp) not in mine["items"], mine["items"]
         assert os.path.join(tmp, "a.txt") in mine["items"], mine["items"]
-        # 칸 둘(크기·시각)이 실린다.
+        # 칸 셋(크기·시각·속성 — 정본 정보줄 `크기│날짜│속성` · pytmux-611)이 실린다.
         row = next(r for r in spec["rows"] if r["label"].strip().startswith("a.txt"))
-        assert len(row["cols"]) == 2 and row["cols"][0] != "<DIR>", row
-        # 글자 키를 스펙이 정한다 — 여기 없는 글자는 클라에서 판을 닫는다.
+        assert len(row["cols"]) == 3 and row["cols"][0] != "<DIR>", row
+        assert row["cols"][2] in ("--", "r-", "-h", "rh"), row
+        # 키는 정본 손(Alt+글자·F-키·Space·Insert·Delete)이고 **글자 별칭은 없다** —
+        # 정본에서 글자는 빨리찾기다(pytmux-611).
         assert spec["keys"]["enter"] == "into", spec["keys"]
-        assert spec["keys"]["d"] == "delete" and spec["keys"]["p"] == "cd", spec["keys"]
+        assert spec["keys"]["alt-d"] == "delete" and spec["keys"]["f4"] == "cd", spec["keys"]
+        assert "d" not in spec["keys"] and "p" not in spec["keys"], spec["keys"]
+        assert row["find"] == "a.txt" and spec["rows"][0]["find"] == "", row
 
 
 async def test_mdir_panel_carries_the_column_count_and_the_head_and_foot_lines():
@@ -1395,16 +1527,109 @@ async def test_mdir_copy_asks_where_and_the_two_step_overwrite_protocol_survives
         p._spec(mine, 0, "")
         ask = p._begin(mine, "copy", os.path.join(src, "same.txt"), 1)
         assert ask["kind"] == "prompt" and "복사" in ask["title"], ask
-        # 답 = 목적지. 겹치니 **수행 없이** 되묻는다.
+        # 답 = 목적지. 겹치니 **수행 없이** 되묻는다 — 정본과 같은 셋(모두 덮어쓰기 /
+        # 건너뛰기 / 취소)이고 기본은 '취소'다(pytmux-611 · 정본 `apply_result`).
         again = p._apply(mine, dst, 1)
-        assert again["kind"] == "confirm" and "덮어쓸까요" in again["title"], again
+        assert again["id"] == "mdir-ow" and again["kind"] == "list", again
+        assert [r["key"] for r in again["rows"]] == ["all", "skip", "cancel"], again
+        assert again["selected"] == 2 and again["keys"] == {"enter": "ow"}, again
+        assert "same.txt" in again["note"], again
         with open(os.path.join(dst, "same.txt")) as f:
             assert f.read() == "old", "되묻기 전에 이미 덮어썼다"
-        # '예' 면 그때 덮어쓴다.
-        spec = p._apply(mine, "y", 1)
+        # '모두 덮어쓰기' 면 그때 덮어쓰고, 물음 판을 닫고 mdir 판을 낸다.
+        closing, spec = p._overwrite(mine, "all", 1)
+        assert closing == {"t": "plugin_screen_close", "id": "mdir-ow"}, closing
         with open(os.path.join(dst, "same.txt")) as f:
             assert f.read() == "new", spec
         assert "복사 1건" in spec["note"], spec["note"]
+
+
+async def test_mdir_skip_copies_only_what_does_not_collide():
+    """덮어쓰기 물음의 **건너뛰기**는 겹치는 것만 거르고 나머지는 복사한다(pytmux-611).
+
+    종전 GUI 판에는 이 갈래가 없었다(예/아니오 둘뿐 — 「터미널 클라에서 하라」는 빚)."""
+    import os
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = os.path.join(tmp, "src"), os.path.join(tmp, "dst")
+        os.makedirs(src)
+        os.makedirs(dst)
+        for name, body in (("same.txt", "new"), ("fresh.txt", "fresh")):
+            with open(os.path.join(src, name), "w") as f:
+                f.write(body)
+        with open(os.path.join(dst, "same.txt"), "w") as f:
+            f.write("old")
+        p = _mdir()
+        mine = {"path": src, "tags": []}
+        p._spec(mine, 0, "")
+        mine["tags"] = [os.path.join(src, "same.txt"), os.path.join(src, "fresh.txt")]
+        p._begin(mine, "copy", "", 0)
+        assert p._apply(mine, dst, 0)["id"] == "mdir-ow"
+        _closing, spec = p._overwrite(mine, "skip", 0)
+        with open(os.path.join(dst, "same.txt")) as f:
+            assert f.read() == "old", "건너뛰기인데 덮어썼다"
+        with open(os.path.join(dst, "fresh.txt")) as f:
+            assert f.read() == "fresh", "건너뛰기가 겹치지 않는 것까지 걸렀다"
+        # 취소는 아무것도 안 한다.
+        p._begin(mine, "copy", "", 0)
+        mine["tags"] = [os.path.join(src, "same.txt")]
+        p._begin(mine, "copy", "", 0)
+        assert p._apply(mine, dst, 0)["id"] == "mdir-ow"
+        closing, _spec = p._overwrite(mine, "cancel", 0)
+        assert closing["id"] == "mdir-ow"
+        with open(os.path.join(dst, "same.txt")) as f:
+            assert f.read() == "old"
+
+
+async def test_mdir_delete_of_a_directory_warns_that_the_subtree_goes_too():
+    """디렉터리가 섞인 삭제 물음은 **하위까지 지워진다**고 말한다(정본 `_DEL_WARN` · 611)."""
+    import os
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        _tree(tmp)
+        p = _mdir()
+        mine = {"path": tmp, "tags": []}
+        p._spec(mine, 0, "")
+        ask = p._begin(mine, "delete", os.path.join(tmp, "sub"), 1)
+        assert ask["kind"] == "confirm", ask
+        assert "하위까지 영구 삭제" in ask["title"], ask["title"]
+        assert ask["i18n"]["title"]["args"] == {"n": "1", "d": "1"}, ask["i18n"]
+        # 파일 하나면 경고가 없다(대조군).
+        ask = p._begin(mine, "delete", os.path.join(tmp, "a.txt"), 2)
+        assert "하위까지" not in ask["title"], ask["title"]
+
+
+async def test_mdir_enter_on_an_archive_opens_the_read_only_archive_view():
+    """압축 파일 `Enter` 는 **안 보기 판**을 연다(정본 `_open_file` → `apply_arc` · 611).
+
+    안에서 디렉터리로 들어가고, 최상위 `..` 는 그 판만 닫고 mdir 판을 압축 파일 줄에
+    커서를 둔 채로 다시 낸다(정본 `_exit_arc`). 조작 키는 「읽기전용」을 말한다."""
+    import os
+    import tempfile
+    import zipfile
+    with tempfile.TemporaryDirectory() as tmp:
+        arc = os.path.join(tmp, "box.zip")
+        with zipfile.ZipFile(arc, "w") as z:
+            z.writestr("docs/readme.txt", "hi")
+            z.writestr("top.txt", "x")
+        p = _mdir()
+        mine = {"path": tmp, "tags": []}
+        p._spec(mine, 0, "")
+        spec = p._into(mine, arc, 1)
+        assert spec["id"] == "mdir-arc" and spec["kind"] == "panel", spec
+        keys = [r["key"] for r in spec["rows"]]
+        assert keys == ["..", "d:docs", "f:top.txt"], keys
+        req = {"id": "mdir-arc", "state": {"mdir": mine}}
+        inner = p.plugin_screen(None, None, dict(req, do="arc-into", input="d:docs", row=1))
+        assert [r["key"] for r in inner["rows"]] == ["..", "f:readme.txt"], inner["rows"]
+        ro = p.plugin_screen(None, None, dict(req, do="ro", row=1))
+        assert ro["note"] == "압축 보기: 읽기전용", ro
+        up = p.plugin_screen(None, None, dict(req, do="arc-up", row=0))
+        assert up["rows"][up["selected"]]["key"] == "d:docs", up
+        out = await p.plugin_screen(None, None, dict(req, do="arc-up", row=0))
+        closing, panel = out
+        assert closing == {"t": "plugin_screen_close", "id": "mdir-arc"}, closing
+        assert panel["id"] == "mdir" and panel["rows"][panel["selected"]]["key"] == arc
 
 
 async def test_a_closed_screen_reaches_the_other_plugins_through_a_hook():
@@ -1528,7 +1753,11 @@ async def test_claude_resume_lists_sessions_and_remembers_where_each_one_lives()
             spec = await plugin._open_spec(state)
         assert spec["kind"] == "list" and spec["id"] == "claude-resume"
         assert [r["key"] for r in spec["rows"]] == ["abc-1", "abc-2"]
-        assert spec["rows"][0]["label"] == "첫 세션"
+        # ★ 칸 차례는 정본 줄 `시각 · 프로젝트 · 제목` 그대로다(pytmux-614).
+        import time as _time
+        assert spec["rows"][0]["label"] == _time.strftime(
+            "%m-%d %H:%M", _time.localtime(1_700_000_000.0)), spec["rows"][0]
+        assert spec["rows"][0]["cols"] == ["work/one", "첫 세션"], spec["rows"][0]
         assert spec["keys"] == {"enter": "resume"}
         assert state["claude-resume"]["cwds"] == {"abc-1": "/work/one",
                                                   "abc-2": "/work/two"}
@@ -1542,7 +1771,11 @@ async def test_claude_resume_lists_sessions_and_remembers_where_each_one_lives()
                 "id": "claude-resume", "do": "resume", "input": "abc-2",
                 "state": state,
             })
-        assert resp == {"t": "plugin_screen_close", "id": "claude-resume"}
+        # 닫으면서 정본처럼 「새 탭에서 세션 리줌: …」 안내를 낸다(pytmux-614 — 정본
+        # `_resume` 의 `cresume.opening`). 서버발 글이라 키+재료로 간다.
+        assert resp[0] == {"t": "plugin_screen_close", "id": "claude-resume"}, resp
+        assert resp[1]["t"] == "notice" and resp[1]["key"] == "cresume.opening", resp
+        assert resp[1]["kw"] == {"title": "둘"}, resp
         assert opened == ["/work/two"], "적어 둔 cwd 로 안 열었다: %r" % opened
     finally:
         await teardown(srv, task, sock)
@@ -1572,7 +1805,8 @@ async def test_claude_resume_refuses_a_session_id_that_is_not_one():
 
 
 async def test_prompt_history_lists_the_same_tail_the_jump_indexes():
-    """프롬프트 목록 — **최신이 위**이고, 줄의 뜻은 tail 슬라이스 안의 자리다.
+    """프롬프트 목록 — **오래된 것이 위, 최신이 아래**이고 처음 커서는 최신이다(정본
+    `_HistView._sel = len - 1` · pytmux-616). 줄의 뜻은 tail 슬라이스 안의 자리다.
 
     ⚠ 여기가 조용히 틀리는 자리다: 점프(`scroll_to_prompt`)의 index 는 tail 기준인데
     목록을 전체 히스토리로 만들면 오래된 패널에서 **엉뚱한 자리로** 점프한다. 그래서
@@ -1586,19 +1820,23 @@ async def test_prompt_history_lists_the_same_tail_the_jump_indexes():
         pane._ph_history = ["p%d" % i for i in range(40)]
         spec = plugin._open_spec(srv, sess)
         assert spec["kind"] == "list" and spec["id"] == "prompt-history"
-        assert spec["rows"][0]["label"] == "p39", "최신이 위가 아니다"
-        # tail 슬라이스라 30개, 그리고 그 안의 자리가 key 다(마지막 = 29).
+        # tail 슬라이스라 30개, 그리고 그 안의 자리가 key 다(오름차순 · 마지막 = 29).
         assert len(spec["rows"]) == 30, len(spec["rows"])
-        assert spec["rows"][0]["key"] == "29", spec["rows"][0]
+        # key = `<패널>:<자리>`(pytmux-587 — 점프가 이 판의 패널로 간다).
+        assert [r["key"] for r in spec["rows"]] == [f"{pane.id}:{i}" for i in range(30)]
+        assert spec["rows"][-1]["label"] == "p39", "최신이 아래가 아니다"
+        assert spec["selected"] == 29, "처음 커서가 최신이 아니다"
 
         jumped = []
         srvmod = _server_module(plugin)
-        with harness.patched(srvmod, scroll_to_prompt=lambda s, ss, i: jumped.append(i) is None), \
+        with harness.patched(srvmod, scroll_to_prompt=lambda s, ss, i, pane_id=None:
+                             jumped.append((i, pane_id)) is None), \
              harness.patched(type(srv), _broadcast_session=lambda self, s: None):
             resp = plugin.plugin_screen(srv, sess, {
-                "id": "prompt-history", "do": "jump", "input": "29", "state": {}})
+                "id": "prompt-history", "do": "jump", "input": spec["rows"][-1]["key"],
+                "state": {}})
         assert resp == {"t": "plugin_screen_close", "id": "prompt-history"}
-        assert jumped == [29], "고른 줄의 뜻이 그대로 안 갔다: %r" % jumped
+        assert jumped == [(29, pane.id)], "고른 줄의 뜻(자리·패널)이 그대로 안 갔다: %r" % jumped
     finally:
         await teardown(srv, task, sock)
 
@@ -1658,9 +1896,12 @@ async def test_a_screen_spec_says_the_same_words_the_catalog_does():
         plugin = _plugin(srv, "claude-prompt-history")
         sess.active_window.active_pane._ph_history = []
         spec = plugin._open_spec(srv, sess)
-        for field in ("title", "hint", "note"):
+        for field in ("title", "note"):
             assert spec[field] in values, (
                 "prompt-history 스펙의 %s 가 카탈로그에 없다: %r" % (field, spec[field]))
+        # 꼬리줄은 **자리가 있는 글**이다(정본 `ph.popup_sub` 의 `{n}` · pytmux-616) — 그
+        # 포맷이 카탈로그 값이고 재료째 실려야 영어 클라가 제 말로 짓는다.
+        assert spec["i18n"]["hint"]["fmt"] in values, spec["i18n"]
 
         plugin = _plugin(srv, "claude-resume")
         spec = await plugin._open_spec({})
@@ -2009,16 +2250,21 @@ async def test_every_hub_panel_carries_the_tab_strip_and_only_itself_is_active()
     import importlib
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
     srv = _TokenSrv()
-    expect_keys = [k for k, _l, _s in ss._HUB + ss._HUB_ACTIONS]
-    for _key, _label, sid in ss._HUB:
-        spec = ss.open_spec(srv, None, sid if sid != "claude-usage-panel" else "limits")
+    for _key, _label, sid in ss._hub(srv):
+        spec = ss._open_sid(srv, None, sid, {})
         tabs = spec.get("tabs")
         assert tabs, f"{sid} 에 띠가 없다"
+        # 활성 탭의 열쇠는 «다시 누르면 어디로»다(정본 `on_click` 의 토글 · pytmux-617).
+        expect_keys = ([ss._active_tab_key(s) if s == sid else k
+                        for k, _l, s in ss._hub(srv)]
+                       + [k for k, _l, _s in ss._HUB_ACTIONS])
         assert [t["key"] for t in tabs] == expect_keys, (sid, [t["key"] for t in tabs])
-        active = [t["key"] for t in tabs if t["active"]]
-        assert len(active) == 1 and active[0] == ss._goto_of(sid), (sid, active)
+        active = [t for t in tabs if t["active"]]
+        assert len(active) == 1 and active[0]["key"] == ss._active_tab_key(sid), (sid, active)
         actions = [t["key"] for t in tabs if t["action"]]
-        assert actions == [ss._GOTO_SETTINGS], actions
+        assert actions == [ss._GOTO_USAGE, ss._GOTO_SETTINGS], actions
+        assert [t["extra"] for t in tabs if not t["action"]] == \
+            [s in ss._HUB_EXTRA for _k, _l, s in ss._hub(srv)], tabs
         # 글은 자료가 아니라 우리가 적은 말 — 재료(i18n)가 실려야 클라 로케일로 뜬다.
         assert all(t["label"] and t["i18n"].get("label") for t in tabs), tabs
         # 띠의 낱말은 잇는 줄의 「… →」가 아니다 — 정본 #tktabs 의 짧은 이름이다.
@@ -2039,20 +2285,226 @@ async def test_every_family_panel_advertises_tab_cycling_and_the_limits_arrows_c
     ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
     srv = _TokenSrv()
     for _key, _label, sid in ss._HUB:
-        spec = ss.open_spec(srv, None, sid if sid != "claude-usage-panel" else "limits")
+        spec = ss._open_sid(srv, None, sid, {})
         assert "Tab" in spec["hint"], f"{sid} 꼬리줄이 Tab 순환을 안 알린다: {spec['hint']}"
     # 이웃 — 띠의 차례로 감긴다.
-    sids = [sid for _k, _l, sid in ss._HUB]
-    assert ss._hub_neighbor(sids[0], True) == ss._HUB[1][0]
-    assert ss._hub_neighbor(sids[0], False) == ss._HUB[-1][0], "앞으로 감겨야"
+    # 정본 띠 차례(기간·세션·[머신]·한도·경고)로 감기고 GUI 전용 탭은 순환에서 빠진다.
+    assert ss._hub_neighbor("claude-token-period", True) == ss._GOTO_SESSIONS
+    assert ss._hub_neighbor("claude-token-period", False) == ss._GOTO_WARNS, "앞으로 감겨야"
+    assert ss._hub_neighbor("claude-warn-history", True) == ss._GOTO_PERIOD
     assert ss._hub_neighbor("no-such-panel", True) is None
     # 한도 판 · 고르개 밖의 줄에서 `next` → 다음 판(모델)의 스펙이 온다.
     spec = ss.action(srv, None, {"id": "claude-usage-panel", "do": "next", "row": 3,
                                  "input": "limit:5h"})
-    assert spec is not None and spec["id"] == ss._HUB[1][2], \
+    assert spec is not None and spec["id"] == "claude-warn-history", \
         f"고르개 밖 줄의 → 가 이웃 판을 안 열었다: {spec and spec['id']}"
     # 고르개 줄에서 `next` 는 종전대로 값만 돌리고 판은 한도 그대로다(대조군).
     spec = ss.action(srv, None, {"id": "claude-usage-panel", "do": "next", "row": 0,
                                  "input": ss._MC_MODEL_KEY})
     assert spec is not None and spec["id"] == "claude-usage-panel", \
         "고르개 줄의 → 가 판을 옮겼다"
+
+
+# ---------------------------------------------------------------------------
+# pytmux-617 — 탭 띠의 구성·차례·첫 화면이 정본 `TokenLogScreen` 그대로인가.
+# ---------------------------------------------------------------------------
+
+def _canon_tab_names(multi):
+    """정본 `TokenLogScreen._tab_names()` 를 **정본 메서드 그대로** 부른다(Textual 화면을
+    띄우지 않고 인스턴스만 — 그 메서드가 읽는 칸은 `_xc_hosts` 하나다)."""
+    import importlib
+    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    obj = scr.TokenLogScreen.__new__(scr.TokenLogScreen)
+    obj._xc_hosts = {"<local>": 10, "a1b2": 5} if multi else {"<local>": 10}
+    return obj._tab_names()
+
+
+async def test_the_tab_strip_is_the_canon_strip_in_the_canon_order():
+    """정본 띠(`_tab_names` · compose 의 `#tktabs`) ↔ GUI 띠(`_hub_tabs`) — 머신 하나·둘 두 경우.
+
+    GUI 전용 탭(모델·일별)은 정본 탭 **뒤**에 서고 `extra` 로 표시돼 순환에서 빠진다.
+    액션은 정본 차례 그대로 `/usage` · `시나리오`."""
+    import importlib
+    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    view_of = {"time": "claude-token-period", "session": "claude-token-sessions",
+               "host": "claude-token-machines", "limit": "claude-usage-panel",
+               "warn": "claude-warn-history"}
+    srv = _TokenSrv()
+    for multi in (False, True):
+        canon = [view_of[n] for n in _canon_tab_names(multi)]
+        with _multi(ss, multi):
+            for sid in canon:
+                tabs = ss._open_sid(srv, None, sid, {})["tabs"]
+                by_key = {k: s for k, _l, s in ss._HUB}
+                views = [t for t in tabs if not t["action"] and not t["extra"]]
+                got = [sid if t["active"] else by_key[t["key"]] for t in views]
+                assert got == canon, (multi, sid, got, canon)
+                extras = [t for t in tabs if t["extra"]]
+                assert tabs.index(extras[0]) == len(views), "GUI 전용 탭이 정본 탭 사이에 끼었다"
+                assert [t["key"] for t in tabs if t["action"]] == \
+                    [ss._GOTO_USAGE, ss._GOTO_SETTINGS], tabs
+            # 순환 = 정본 `_cycle_tab` — 끝에서 감고 GUI 전용 판은 건너뛴다.
+            for i, sid in enumerate(canon):
+                nxt = canon[(i + 1) % len(canon)]
+                assert ss._hub_neighbor(sid, True, srv) == ss._goto_of(nxt), (multi, sid)
+                prv = canon[(i - 1) % len(canon)]
+                assert ss._hub_neighbor(sid, False, srv) == ss._goto_of(prv), (multi, sid)
+
+
+async def test_the_token_log_opens_on_the_period_tree_like_the_canon():
+    """정본 `claude-token-log` 의 첫 화면은 기간 트리다(`_view = "time"`). 종전 GUI 는 정본에
+    없는 일별 평면 목록으로 열었다. `model` 명령은 정본처럼 한도 판(모델·컨텍스트 고르개)."""
+    import importlib
+    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    srv = _TokenSrv()
+    for name in ss.TOKEN_LOG:
+        assert ss.open_spec(srv, None, name, state={})["id"] == "claude-token-period", name
+    for name in ss.MODEL:
+        spec = ss.open_spec(srv, None, name, state={})
+        assert spec["id"] == "claude-usage-panel", name
+        assert spec["rows"][0]["key"] == ss._MC_MODEL_KEY, spec["rows"][:2]
+
+
+async def test_a_single_machine_has_no_machine_tab_row_or_key():
+    """정본은 머신이 둘 이상일 때만 `[머신]` 탭과 `o` 를 둔다(`_multi_host()`). 술어는 한 벌."""
+    import importlib, inspect
+    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    assert "usagehead.multi_host" in inspect.getsource(scr.TokenLogScreen._multi_host)
+    srv = _TokenSrv()
+    with _multi(ss, False):
+        for _k, _l, sid in ss._hub(srv):
+            spec = ss._open_sid(srv, None, sid, {})
+            assert ss._GOTO_MACHINES not in [t["key"] for t in spec["tabs"]], sid
+            assert ss._GOTO_MACHINES not in [r["key"] for r in spec["rows"]], sid
+            assert "o" not in spec["keys"], sid
+    with _multi(ss, True):
+        spec = ss._open_sid(srv, None, "claude-token-period", {})
+        assert ss._GOTO_MACHINES in [t["key"] for t in spec["tabs"]]
+        assert spec["keys"]["o"] == ss._GOTO_MACHINES
+
+
+async def test_l_on_the_limits_tab_returns_to_the_tab_it_came_from():
+    """정본 `l` 은 `_limit_mode` 만 뒤집는다 — 들어오기 전 탭으로 돌아온다(경고에서 `l` 로 왔으면
+    경고로). 활성 한도·경고 탭을 다시 누르는 것도 같다(`on_click` 토글). 종전 GUI 는 늘 기간."""
+    import importlib
+    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    srv = _TokenSrv()
+
+    def key(state, sid, letter):
+        spec = ss._open_sid(srv, None, sid, state)
+        return ss.action(srv, None, {"id": sid, "do": spec["keys"][letter], "input": "",
+                                     "state": state})["id"]
+
+    for start, want in (("claude-token-sessions", "claude-token-sessions"),
+                        ("claude-token-period", "claude-token-period"),
+                        ("claude-warn-history", "claude-warn-history")):
+        state = {}
+        ss.open_spec(srv, None, "claude-token-log", state=state)
+        if start != "claude-token-period":
+            ss.action(srv, None, {"id": "claude-token-period", "do": "apply",
+                                  "input": ss._goto_of(start), "state": state})
+        assert key(state, start, "l") == "claude-usage-panel"
+        assert key(state, "claude-usage-panel", "l") == want, (start, state)
+    # 띠: 활성 한도 탭을 다시 누르면(그 탭의 열쇠 = goto:back) 같은 곳.
+    state = {}
+    ss.open_spec(srv, None, "claude-token-log", state=state)
+    ss.action(srv, None, {"id": "claude-token-period", "do": "apply",
+                          "input": ss._GOTO_SESSIONS, "state": state})
+    ss.action(srv, None, {"id": "claude-token-sessions", "do": "apply",
+                          "input": ss._GOTO_LIMITS, "state": state})
+    tabs = ss._open_sid(srv, None, "claude-usage-panel", state)["tabs"]
+    active = next(t for t in tabs if t["active"])
+    got = ss.action(srv, None, {"id": "claude-usage-panel", "do": "apply",
+                                "input": active["key"], "state": state})
+    assert got["id"] == "claude-token-sessions", (active, got["id"])
+
+
+# ---------------------------------------------------------------------------
+# pytmux-618 — 탭 «안» 이 정본과 같은 줄을 짓는가.
+# ---------------------------------------------------------------------------
+
+async def test_the_sessions_tab_has_the_canon_order_time_column_and_active_mark():
+    """정본 `[세션]` 탭(`_view_rows`)과 같은 자료로 맞댄다 — 시작 시각 내림차순 · 시각 칸 ·
+    활성 세션 강조. 종전 GUI 는 토큰 많은 순 · 시각 없음 · 정본에 없는 비중% 칸."""
+    import importlib, time
+    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    now = time.time()
+    # 세션 1 은 오래됐지만 토큰이 많다 · 세션 2 는 최근이고 적다 — 두 정렬이 갈리는 자료.
+    recs = ([{"ts": now - 7200 + i, "tokens": 9000, "account": "a", "session": 1,
+              "tab": 1, "pane": 1} for i in range(3)]
+            + [{"ts": now - 60 + i, "tokens": 10, "account": "a", "session": 2,
+                "tab": 1, "pane": 2} for i in range(3)])
+    pl = {"records": recs, "daily": None, "active_session": 2}
+    with harness.patched(ss, _payload=lambda _s, _sess=None: pl):
+        spec = ss._sessions_spec(_TokenSrv())
+    rows = [r for r in spec["rows"] if not str(r["key"]).startswith("goto:")]
+    canon = scr.TokenLogScreen.__new__(scr.TokenLogScreen)
+    canon._records, canon._full_recs, canon._bucket = recs, None, "day"
+    canon._view = "session"
+    groups, _vmax, _win, _hdr, _bk, _models = canon._view_rows()
+    assert [r["label"] for r in rows] == [g[0] for g in groups], (rows, groups)
+    assert [r["cols"][0] for r in rows] == canon._sess_times, (rows, canon._sess_times)
+    # 토큰 칸 = 정본 TUI 칸 글(`_tok_aligned` — 짧은 표기 · 앞 공백 정렬은 고정폭 표의 그림이라
+    # 빼고 견준다) — pytmux-638 ①. 종전 GUI 는 `9,000` 처럼 자릿수 쉼표로 썼다.
+    assert [r["cols"][1] for r in rows] == [
+        scr.TokenLogScreen._tok_aligned(g[1], 0).strip() for g in groups], rows
+    assert rows[0]["label"].split()[1] == "2", "최신 세션이 위가 아니다"
+    assert [r.get("tag") for r in rows] == ["active", None], rows
+    assert all(len(r["cols"]) == 2 for r in rows), "정본에 없는 칸이 붙었다"
+
+
+async def test_the_limits_tab_carries_the_window_sigma_line_the_canon_shows():
+    """정본 `[한도]` 탭의 «이번 5h창 ~Σ… · 이번 주 ~Σ…»(`_window_lines`)가 GUI 판에도 있다 —
+    조각은 `usagehead.window_parts` 한 벌이고 정본은 « · » 로 잇는다. 클라가 제 로케일로
+    다시 짓는 재료(`i18n.label`)가 실리고 그 글이 정본 조각과 같다."""
+    import importlib, time, inspect
+    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    from pytmuxlib import i18n
+    assert "usagehead.window_parts" in inspect.getsource(scr.TokenLogScreen._window_lines)
+    now = time.time()
+    reset = time.strftime("%-I:%M%p", time.localtime(now + 3 * 3600)).lower()
+    usage = {"session": {"pct": 42, "reset": reset}}
+
+    class _Srv(_TokenSrv):
+        _usage = usage
+    recs = [{"ts": now - 600, "tokens": 1234, "account": "a"}]
+    with harness.patched(ss, _payload=lambda _s, _sess=None: {"records": recs}):
+        spec = ss._limits_spec(_Srv(), None, state={})
+    win = [r for r in spec["rows"] if str(r["key"]).startswith("pscreen.win_")]
+    canon = scr.TokenLogScreen.__new__(scr.TokenLogScreen)
+    canon._usage, canon._records = usage, recs
+    lines = canon._window_lines()
+    assert lines and win, (lines, win)
+    assert " · ".join(r["label"] for r in win) == lines[0], (win, lines)
+    for r in win:
+        p = r["i18n"]["label"]
+        assert i18n.t(r["key"], **p["args"]) == r["label"], r
+        assert "{left}" not in p["fmt"], "남은 시간을 서버 로케일 글로 끼웠다"
+
+
+async def test_the_saver_values_carry_the_canon_unit():
+    """정본 설정 판의 cycle 값은 `600초 이상`·`3회 이상` 이다(`saver_display`). 종전 GUI 판은
+    `600` 만 실어 단위·뜻이 빠졌다. 두 클라가 같은 열쇠로 짓고 GUI 는 재료를 받는다."""
+    import importlib
+    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    from pytmuxlib import i18n
+
+    class _Srv:
+        claude_long_turn_sec = 600
+        claude_repeat_alert = 3
+    spec = ss._settings_spec(_Srv(), None)
+    rows = {r["key"]: r for r in spec["rows"]}
+
+    class _App:
+        status = type("S", (), {"auto_token_on_exit": False, "claude_auto_yes": False,
+                                "prompt_clear": False, "claude_auto_redraw": "off",
+                                "claude_long_turn_sec": 600, "claude_repeat_alert": 3})()
+    for key in ("long_turn", "repeat_alert"):
+        assert rows[key]["cols"][0] == cc.saver_display(_App(), key), rows[key]
+        p = rows[key]["i18n"]["col0"]
+        assert (p["fmt"], p["args"]) == {"long_turn": ("{v}초 이상", {"v": "600"}),
+                                         "repeat_alert": ("{v}회 이상", {"v": "3"})}[key], p

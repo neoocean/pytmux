@@ -404,7 +404,35 @@ class ServerIOMixin:
             "settings": list(descs),
             # 코어에 없던 카테고리(좌측 세로탭에 이어 붙일 것). 순서가 뜻이라 리스트다.
             "setting_cats": list(cats),
+            # 패널 대상 명령(플러그인 몫 · pytmux-587). 정본 PromptScreen 은 `:` 첫 낱말이
+            # 코어 `PANE_SCOPED_CMDS` ∪ 이것이면 대상 패널을 세우고, 프롬프트 이력 미리보기가
+            # 그 패널 위에 선다 — GUI 가 같은 판정을 하려면 같은 표가 필요하다.
+            "pane_scoped": sorted(self.plugins.pane_scoped),
+            # 선택지 인자 명령(플러그인 몫 · pytmux-634) — 정본 PromptScreen 은 `:` 에 그 이름만
+            # 치면 인자 자리에 `‹ a  b ›` 를 띄우고 ←→ 로 고른다(첫 인자 스펙만 쓴다 · 정본과
+            # 같다). `state` 는 지금 값이 실리는 status 칸 이름(정본 `command_option_current`
+            # 가 읽는 그 속성 — 없으면 빈 글자 = 첫 선택지에서 시작).
+            "command_options": self._plugin_command_options(),
         }
+
+    def _plugin_command_options(self) -> list:
+        """`plugins.command_options` 를 소켓 모양으로(pytmux-634). 선택지는 `[보임, 값]` 쌍으로
+        편다 — 플러그인이 낱 문자열로 적은 선택지(`ph-lines` 의 `"1"`)는 보임 = 값이다."""
+        keys = self.plugins.option_state_keys
+        out = []
+        for name, specs in sorted((self.plugins.command_options or {}).items()):
+            if not specs:
+                continue
+            choices = []
+            for c in specs[0].get("choices") or ():
+                if isinstance(c, (list, tuple)) and len(c) >= 2:
+                    choices.append([str(c[0]), str(c[1])])
+                else:
+                    choices.append([str(c), str(c)])
+            if choices:
+                out.append({"name": name, "choices": choices,
+                            "state": str(keys.get(name) or "")})
+        return out
 
     def _status_msg(self, sess: Session, full=True, client=None):
         # §1.7 Stage 3: 원격 탭을 보는 클라는 업스트림 status 기반 머지본(원격 탭
@@ -1654,7 +1682,10 @@ class ServerIOMixin:
         # 모호폭 모드(cellwidth): 클라가 단말 자동감지로 wide 를 통지하면 서버 pyte
         # 격자 폭 계산도 모호폭=2 로 맞춘다(앱 레이아웃이 실 단말과 동일하게 격자에
         # 앉도록). 전역이라 마지막 통지가 이긴다(다중 클라·다중 단말은 한계 — 보통
-        # 로컬 단일 클라). 통지 부재(narrow 단말)면 호출 자체가 안 와 현행 유지.
+        # 로컬 단일 클라). ⚠ hello 에 `ambig` 가 **없으면 narrow 로 되돌린다**(아래 한 줄이
+        # 언제나 부른다 — 「현행 유지」가 아니다). 그래서 wide 인 클라는 hello 마다(재접속
+        # 포함) `ambig:"wide"` 를 실어야 하고, narrow 클라가 붙으면 다른 클라의 wide 가
+        # 풀린다(pytmux-578 — 두 클라 모두 이 규칙을 따른다).
         from . import cellwidth
         cellwidth.set_ambiguous_wide(first.get("ambig") == "wide")
         # 클라 능력 광고(§10-11 P4). 광고한 것만 보낸다 — 이걸 안 보내는 기존 클라는

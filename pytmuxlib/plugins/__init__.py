@@ -112,6 +112,17 @@ class Registry:
             out.update(getattr(p, "command_options", None) or {})
         return out
 
+    @property
+    def option_state_keys(self):
+        """선택지 명령 이름 → 그 명령의 지금 값이 실리는 **status 칸 이름**(pytmux-634).
+
+        정본 클라의 `command_option_current` 는 그 칸을 앱 상태에서 읽는다 — GUI 는 앱 상태가
+        없으니 서버가 표면(`plugin_surface.command_options[].state`)에 칸 이름을 실어 준다."""
+        out = {}
+        for p in self.plugins:
+            out.update(getattr(p, "option_state_keys", None) or {})
+        return out
+
     def command_option_current(self, app, name):
         """토글/선택지 명령의 현재 설정값(예: 'on'/'off')을 플러그인에서 조회한다 —
         선택지 팝업이 첫 항목 대신 현재 상태에 커서를 올리는 데 쓴다. 각 플러그인의
@@ -765,10 +776,12 @@ class Registry:
 
         - 스타일은 **이미 있는 표현**(`model._style_key` 축약)이고, 색은 `theme` 의
           **의미 이름**이다 — 서버가 hex 를 실으면 서버가 UI 를 알게 된다(설계 §10).
-        - **누르는 자리는 아직 없다**. 정본의 REC 배지는 클릭하면 캡처 정보 팝업이
-          뜨는데 그 화면은 Tier C(④)이고 네이티브에는 아직 없다 — 여기에 `do` 를
-          실어 두면 **선언은 있고 배선이 없는** 칸이 하나 더 생긴다(08-02b). 화면이
-          오면 그때 `plugin_triggers` 와 같은 표기로 넓힌다.
+        - 누를 수 있는 배지는 `"do": <명령 이름>` 을 싣는다. 네이티브 클라는 그 이름을
+          `:` 줄과 같은 해석기로 **자기 명령에서 먼저** 찾고(REC 의 `status` = 상태
+          팝업 — pytmux-589), 없으면 `plugin_open` 으로 서버에 화면을 묻는다
+          (claude-code 의 `model`·`usage-panel`). ⛔ 그 이름을 받는 자리가 없으면
+          싣지 않는다 — 눌리는 것처럼 보이고 아무 일도 안 나는 칸이 생긴다
+          (`tests/test_plugin_do_wiring.py` 가 잰다).
 
         플러그인이 하나도 안 내면 빈 목록 → status 에 키가 안 실린다(delete-to-disable).
         """

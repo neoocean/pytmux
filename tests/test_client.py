@@ -681,6 +681,27 @@ async def test_resize_pane_directional_command():
     await _with_app(body)
 
 
+async def test_paste_and_ime_commit_go_to_the_live_popup():
+    """pytmux-640 — 라이브 팝업은 «항상 포커스»: 키(`send_input`)처럼 붙여넣기·IME 확정분(Textual 은
+    확정분을 `Paste` 로 준다)도 팝업 패널 id 를 실어 보낸다. 팝업이 없으면 종전 그대로 pane 없이."""
+    from textual.events import Paste
+
+    async def body(app, pilot, srv):
+        sent = []
+        orig_send, orig_layout = app.send_cmd, app.layout
+        app.send_cmd = lambda action, **kw: sent.append((action, kw))
+        try:
+            app.layout = dict(orig_layout, popup={"id": 99, "x": 10, "y": 5, "w": 40, "h": 10})
+            app.on_paste(Paste("한글"))
+            app.layout = {k: v for k, v in orig_layout.items() if k != "popup"}
+            app.on_paste(Paste("뒤 패널"))
+        finally:
+            app.send_cmd, app.layout = orig_send, orig_layout
+        assert ("paste", {"text": "한글", "pane": 99}) in sent, sent
+        assert ("paste", {"text": "뒤 패널"}) in sent, sent
+    await _with_app(body)
+
+
 async def test_swap_pane_index_command():
     """swap-pane -s/-t <번호> 가 display-panes 0-based 번호로 임의의 두 패널을
     swap_pane_to 로 교환한다(§2.3 — 과거엔 인접 순환 -U/-D 만 가능, 임의 swap 은
@@ -5186,6 +5207,27 @@ async def test_notice_history_popup_expands_full_text():
     await _with_app(body)
 
 
+async def test_notice_history_title_sits_on_the_bordered_box():
+    """pytmux-660: 알림 이력 판의 제목(`screen.notice_history_title`)이 **그려져야** 한다.
+    종전에는 제목을 테두리 없는 목록(#nhlist)에 달아 border_title 이 한 번도 안 그려졌다 —
+    테두리가 있는 상자(#nhbox)가 제목의 자리다. 대조군: 그 상자에는 실제로 테두리가 있다."""
+    from pytmuxlib import clientnotices, i18n
+    from pytmuxlib.clientscreens import NoticeHistoryScreen
+
+    async def body(app, pilot, srv):
+        h = clientnotices.NoticeHistory()
+        ents = [h.add("첫 알림", "info", "local"), h.add("둘째 알림", "info", "local")]
+        scr = NoticeHistoryScreen(ents)
+        app.push_screen(scr)
+        await wait_until(pilot, lambda: scr.query_one("#nhbox").size.height > 1)
+        box = scr.query_one("#nhbox")
+        want = i18n.t("screen.notice_history_title", n=2)
+        assert str(box.border_title) == want, (box.border_title, want)
+        assert box.styles.border_top[0] not in ("", "none", "hidden"), box.styles.border_top
+        assert not scr.query_one("#nhlist").border_title, "제목이 테두리 없는 목록에 남았다"
+    await _with_app(body)
+
+
 async def test_notice_history_box_has_no_empty_space_below():
     """제보(2026-07-25): 알림 이력 팝업 **하단에 빈 공간**이 남았다.
 
@@ -7092,6 +7134,55 @@ async def test_server_gone_without_bye_exits_with_message():
             assert msg != i18n.t("msg.server_terminated"), "bye 경로와 구분돼야"
         finally:
             del app.exit                        # 클래스 메서드 복원(teardown 정상화)
+    await _with_app(body)
+
+
+async def test_handshake_refusal_exits_with_its_reason_not_server_lost():
+    """핸드셰이크 거절(`{"t":"error","error":"proto_mismatch"|"auth_failed"}`)은 그 까닭으로
+    끝난다(pytmux-586 G5). 종전엔 이 프레임이 플러그인으로 넘어가 버려지고, 이어지는 EOF 가
+    드롭 재접속을 6번 부른 뒤 `msg.server_lost`(«외부에서 강제 종료됐는지 확인») 로 끝나
+    엉뚱한 곳을 의심하게 했다. GUI 도 같은 글로 끝난다(`base::lifecycle`).
+
+    호출부까지 단언한다: ① 실제 `_dispatch` 가 `exit(message=…)` 를 그 글로 부른다 ② 뒤따르는
+    EOF 는 **다시 붙지 않는다**(`_ending` 가드 — 다시 붙으면 같은 거절을 또 받는다)."""
+    from pytmuxlib import clientconn, i18n
+    from pytmuxlib.protocol import PROTO_VERSION
+
+    async def body(app, pilot, srv):
+        calls, tried = [], []
+        app.exit = lambda *a, **k: calls.append(k.get("message"))
+        try:
+            app._dispatch({"t": "error", "error": "proto_mismatch", "server_proto": 2})
+            want = i18n.t("msg.proto_mismatch", server=2, client=PROTO_VERSION)
+            assert calls == [want], calls
+            assert "2" in want and str(PROTO_VERSION) in want, want
+            assert want != i18n.t("msg.server_lost")
+            app._ending = False
+            app._dispatch({"t": "error", "error": "auth_failed"})
+            assert calls[-1] == i18n.t("msg.auth_failed"), calls
+            assert app._ending
+            # 모르는 error 는 종전대로(끝내지 않는다).
+            app._ending = False
+            app._dispatch({"t": "error", "error": "something_else"})
+            assert len(calls) == 2, calls
+            # 뒤따르는 EOF — 다시 붙지도, 문구를 하나 더 붙이지도 않는다.
+            app._ending = True
+
+            async def _eof(_reader):
+                return None
+
+            async def _record(*_a, **_k):
+                tried.append(1)
+                return True
+            app._reconnect_after_drop = _record
+            with harness.patched(clientconn, read_msg=_eof):
+                await app._reader_task(None, app._conn_gen)
+            assert not tried, "거절 뒤 EOF 가 드롭 재접속을 불렀다"
+            assert len(calls) == 2, f"거절 뒤 EOF 가 문구를 하나 더 붙였다: {calls}"
+        finally:
+            del app.exit
+            app.__dict__.pop("_reconnect_after_drop", None)
+            app._ending = False
     await _with_app(body)
 
 
