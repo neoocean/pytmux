@@ -24,6 +24,9 @@ from . import ipc, pty_backend, ptyhostproto as proto
 # 영원히 await 해 연결 회수·재연결 감지가 막힌다. 주기적으로 ping 을 보내고(host 는
 # pong 회신), 마지막 수신 후 _IDLE_TIMEOUT 동안 아무 프레임(데이터·pong 포함)도 없으면
 # 연결을 끊긴 것으로 간주해 reader 를 깨운다.
+# 미확인 tree 요청(pytmux-727): endpoint -> {pane_id: 보낸 시각}. 재연결 시 재전송한다.
+_UNCONFIRMED_TREE: dict = {}
+_TREE_RESEND_TTL = 300.0
 _PING_INTERVAL = 10.0
 _IDLE_TIMEOUT = 30.0
 
@@ -50,10 +53,16 @@ class PtyHostClient:
         self._ka_task: asyncio.Task | None = None  # M2 keepalive 워치독
         self._last_recv = 0.0                      # 마지막 프레임 수신 시각(monotonic)
         self._on_lost = None                     # 연결 끊김 콜백(P5/P6 재연결)
+        self.host_caps: set[str] = set()         # host 가 알린 능력(pytmux-727)
+        self._tree_pane: dict[int, bool] = {}    # pane -> host 가 알린 tree 지원
+        self._endpoint = None
+        # 서버가 알림용으로 거는 콜백: on_tree_closed(pane_id, ok)  (ok: True/False/None)
+        self.on_tree_closed = None
         self.prev_owner_alive = None             # 직전 host 소유자 생존(list_reply, R5)
 
     async def connect(self, endpoint: str, token: str | None = None):
         kind = ipc.parse_endpoint(endpoint)
+        self._endpoint = endpoint
         if kind[0] == "unix":
             # PTYH-2(검수 2026-07-17, 재평가 07-25): **토큰을 보내기 전에** 이 소켓이
             # 우리 것인지 확인한다 — 다른 사용자가 경로를 선점하면 auth 프레임을 그대로
@@ -81,6 +90,9 @@ class PtyHostClient:
         await proto.write_frame(
             w, proto.encode_json({"op": "owner", "pid": os.getpid()}))
         self._last_recv = time.monotonic()
+        # 단절 전에 보낸 미확인 tree 요청을 다시 보낸다(pytmux-727). 새 host 라 패널이
+        # 없으면 host 가 tree_closed ok=null 로 답해 집합이 빈다.
+        self.resend_unconfirmed_tree()
         self._read_task = self.loop.create_task(self._read_loop())
         self._ka_task = self.loop.create_task(self._keepalive_loop())
 
@@ -135,8 +147,19 @@ class PtyHostClient:
 
     def _dispatch_json(self, msg: dict):
         op = msg.get("op")
-        if op == "spawned":
+        if op == "caps":
+            caps = msg.get("caps")
+            self.host_caps = {c for c in caps if isinstance(c, str)} \
+                if isinstance(caps, list) else set()
+        elif op == "tree_closed":
             pane = int(msg["pane"])
+            _UNCONFIRMED_TREE.get(self._endpoint, {}).pop(pane, None)
+            cb = self.on_tree_closed
+            if cb is not None:
+                cb(pane, msg.get("ok"))
+        elif op == "spawned":
+            pane = int(msg["pane"])
+            self._tree_pane[pane] = bool(msg.get("tree", False))
             self._pid[pane] = int(msg.get("pid", -1))
             self._alive.add(pane)
         elif op == "exit":
@@ -164,6 +187,7 @@ class PtyHostClient:
                 pane = int(p.get("pane", -1))
                 if pane >= 0:
                     self._pid[pane] = int(p.get("pid", -1))
+                    self._tree_pane[pane] = bool(p.get("tree", False))
                     if p.get("alive"):
                         self._alive.add(pane)
             for fut in self._list_waiters:
@@ -208,6 +232,29 @@ class PtyHostClient:
 
     def resume(self, pane_id):
         self._send(proto.encode_json({"op": "resume", "pane": int(pane_id)}))
+
+    def tree_requested(self, pane_id) -> None:
+        """tree 닫기 요청을 보내고 «미확인»에 둔다(pytmux-727). tree_closed 가 오면 지운다.
+
+        미확인 집합은 **엔드포인트별 모듈 전역**이다 — host 링크가 끊기면 서버가 새
+        PtyHostClient 를 만들므로 인스턴스에 두면 재연결에서 사라진다."""
+        pane_id = int(pane_id)
+        _UNCONFIRMED_TREE.setdefault(self._endpoint, {})[pane_id] = time.monotonic()
+        self.signal(pane_id, "tree")
+
+    def unconfirmed_tree(self) -> set[int]:
+        return set(_UNCONFIRMED_TREE.get(self._endpoint, {}))
+
+    def resend_unconfirmed_tree(self) -> None:
+        pend = _UNCONFIRMED_TREE.get(self._endpoint)
+        if not pend:
+            return
+        now = time.monotonic()
+        for pane, ts in list(pend.items()):
+            if now - ts > _TREE_RESEND_TTL:     # 너무 오래된 요청은 버린다(패널 id 재사용 방지)
+                pend.pop(pane, None)
+                continue
+            self.signal(pane, "tree")
 
     def signal(self, pane_id, how: str):
         self._send(proto.encode_json(
@@ -381,8 +428,13 @@ class _RemotePtyProcess(pty_backend.PtyProcess):
     def kill_tree(self):
         # close-tab(pytmux-722): host 가 패널 Job 으로 앱·셸·손자를 끝내고 패널을 닫는다.
         # 응답을 기다리지 않는다(종전 signal 과 같은 모양) — 확인은 host 쪽 몫이라 None.
-        self.client.signal(self.pane_id, "tree")
+        self.client.tree_requested(self.pane_id)
         return None
+
+    def tree_capable(self) -> bool:
+        """host 가 tree 능력을 알렸고 이 패널도 tree 를 지원할 때만 True(옛 host = False)."""
+        c = self.client
+        return "tree" in c.host_caps and bool(c._tree_pane.get(self.pane_id, False))
 
     def reap(self, *, block: bool = False):
         # host 가 exit 프레임으로 푸시한 종료상태. 폴링/블로킹 불필요(없으면 None).

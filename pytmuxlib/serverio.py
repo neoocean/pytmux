@@ -1053,6 +1053,7 @@ class ServerIOMixin:
         client = await ptyhostmgr.ensure_connected(self.loop, self.sock_path)
         if client is not None and self.running:
             client._on_lost = self._on_host_lost
+            client.on_tree_closed = self._on_host_tree_closed   # pytmux-727
             self._pty_host = client
             self._host_last_connect_ts = self.loop.time()
         elif client is not None:
@@ -2473,6 +2474,7 @@ class ServerIOMixin:
                 else:
                     # host 연결 끊김(크래시 등) 감지 → 재연결 시도(P6).
                     self._pty_host._on_lost = self._on_host_lost
+                    self._pty_host.on_tree_closed = self._on_host_tree_closed  # pytmux-727
                     self._host_last_connect_ts = self.loop.time()
                     # 재시작 reattach 준비: host 가 살려 둔 패널 집합을 미리 조회한다
                     # (restore_resume_state 가 이 집합으로 생존 패널만 재바인딩).

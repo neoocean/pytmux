@@ -175,6 +175,11 @@ class PtyProcess:
             self.kill()
         return None
 
+    def tree_capable(self) -> bool:
+        """close-tab 이 셸의 자손·앱까지 끝낼 수 있나(pytmux-727). 기본 False —
+        kill_tree() 가 셸만 끝낸다. 서버가 «셸만 끝났다» 알림 여부를 이 값으로 정한다."""
+        return False
+
     def reap(self, *, block: bool = False) -> Optional[int]:
         """자식 좀비 회수. 종료됐으면 상태값, 아직이면 None."""
         raise NotImplementedError
@@ -269,6 +274,7 @@ class PendingPty(PtyProcess):
         self._lock = threading.Lock()
         self._result = None
         self.closed = False
+        self._tree = False   # close-tab 의도(pytmux-727) — 결과가 늦게 와도 tree 로 처분
 
     def spawn(self, argv, **kwargs) -> None:
         """작업 스레드에서 생성하고, 닫힌 패널이면 여기서 PTY를 회수한다."""
@@ -280,7 +286,28 @@ class PendingPty(PtyProcess):
             if not self.closed:
                 self._result = pty
                 return
-        self._dispose(pty)
+            tree = self._tree
+        self._dispose(pty, tree)
+
+    def kill_tree(self) -> Optional[bool]:
+        """생성 중 close-tab(pytmux-727): tree 의도를 락 아래 적고 닫는다. 결과가 이미
+        있으면 close() 가, 늦게 오면 spawn() 이 같은 의도로 처분한다."""
+        with self._lock:
+            self._tree = True
+        self.close()
+        return None
+
+    def tree_capable(self) -> bool:
+        # 결과가 있으면 그 값. 없으면(생성 중) 의도를 싣고 처분하므로 «예상 백엔드»:
+        # Windows 기본(owned ConPTY · Job)이면 True, pywinpty 강제면 False.
+        with self._lock:
+            pty = self._result
+        if pty is not None:
+            return bool(getattr(pty, "tree_capable", lambda: False)())
+        if not IS_WINDOWS:
+            return True
+        choice = (os.environ.get("PYTMUX_PTY_BACKEND") or "").strip().lower()
+        return choice not in ("pywinpty", "winpty")
 
     def take_result(self) -> Optional[PtyProcess]:
         with self._lock:
@@ -288,7 +315,11 @@ class PendingPty(PtyProcess):
             return pty
 
     @staticmethod
-    def _dispose(pty: PtyProcess) -> None:
+    def _dispose(pty: PtyProcess, tree: bool = False) -> None:
+        if tree:
+            # 블로킹 확인 대기가 있어 닫기 작업 스레드에서 돌린다(호출자는 루프일 수 있다).
+            begin_pty_close(pty, terminate=True, tree=True)
+            return
         with contextlib.suppress(Exception):
             pty.terminate()
         with contextlib.suppress(Exception):
@@ -350,12 +381,13 @@ class PendingPty(PtyProcess):
         with self._lock:
             self.closed = True
             pty, self._result = self._result, None
+            tree = self._tree
         self._queue.clear()
         self._queued = 0
         self._on_overflow = None
         self.stop_reader()
         if pty is not None:
-            self._dispose(pty)
+            self._dispose(pty, tree)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -537,6 +569,9 @@ class _UnixPty(PtyProcess):
 
     def kill(self) -> None:
         self._signal_group(_SIGKILL)
+
+    def tree_capable(self) -> bool:
+        return True    # 셸 그룹 + 전경 작업 그룹 SIGHUP
 
     def kill_tree(self) -> Optional[bool]:
         """셸 그룹에 더해 **전경 작업 그룹**(셸이 띄운 앱)에도 SIGHUP(pytmux-722).
@@ -868,6 +903,7 @@ class _OwnedConPty(PtyProcess):
 
     _close_lock = threading.Lock()
     _close_done = None
+    _close_tree = False
     _reader = None
 
     def __init__(self, argv, *, cols: int, rows: int, cwd, env):
@@ -1034,6 +1070,13 @@ class _OwnedConPty(PtyProcess):
         if cp is not None:
             cp.terminate()   # Windows 엔 graceful/force 구분이 없음
 
+    def tree_capable(self) -> bool:
+        cp = self._cp
+        try:
+            return bool(cp is not None and cp.has_job())
+        except Exception:
+            return False
+
     def kill_tree(self) -> Optional[bool]:
         cp = self._cp
         if cp is None:
@@ -1056,11 +1099,31 @@ class _OwnedConPty(PtyProcess):
             if not natural:
                 self._stop.set()
             if self._close_done is not None:
-                return self._close_done
-            done = self._close_done = Future()
-            self._resume_evt.set()
-        _start_close_worker(done, lambda: self._close(terminate, tree),
-                            "owned-conpty-close")
+                first = self._close_done
+                if not tree or self._close_tree:
+                    return first
+                # 격상(pytmux-727): 자연 해체가 먼저 돌고 있다 — Job 핸들이 닫히기 전에
+                # Job 종료를 수행한다(핸들 닫기는 _proc_lock 아래라 kill_tree 와 직렬).
+                self._close_tree = True
+                done = self._close_done = Future()
+                cp = self._cp
+            else:
+                self._close_tree = tree
+                done = self._close_done = Future()
+                self._resume_evt.set()
+                first = cp = None
+        if first is None:
+            _start_close_worker(done, lambda: self._close(terminate, tree),
+                                "owned-conpty-close")
+            return done
+
+        def escalate():
+            if cp is not None:
+                with contextlib.suppress(Exception):
+                    self.tree_result = cp.kill_tree()
+            first.result()
+
+        _start_close_worker(done, escalate, "owned-conpty-close-tree")
         return done
 
     def close(self) -> None:

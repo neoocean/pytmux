@@ -238,3 +238,125 @@ def test_windows_real_conpty_kill_tree_ends_detached_grandchild():
     # 대조군: 종전 길은 분리된 손자(마지막 pid)를 남긴다 — 시험이 무는지 확인.
     pids, alive = _windows_tree(old_path=True)
     assert alive == [pids[-1]], "대조군이 기대와 다르다: 남은 %s / %s" % (alive, pids)
+
+
+# ── pytmux-727 갈래 2·3·5 — 가짜 conpty 대역으로 상태 기계를 잰다(전 OS) ──────────────
+
+class _FakeCp:
+    """`_ConPty` 대역 — kill_tree/close_with_reader 호출만 센다."""
+
+    def __init__(self, job=True, gate=None):
+        self.pid = 1
+        self.job = job
+        self.calls = []
+        self.gate = gate          # close_with_reader 가 풀릴 때까지 기다리는 Event
+
+    def has_job(self):
+        return self.job
+
+    def tree_capable(self):
+        return self.job
+
+    def kill_tree(self, timeout=2.0):
+        self.calls.append("kill_tree")
+        return True
+
+    def terminate(self):
+        self.calls.append("terminate")
+
+    def close_with_reader(self, join_io=None):
+        if self.gate is not None:
+            self.gate.wait(5)
+        self.calls.append("close_with_reader")
+        if join_io:
+            join_io()
+
+
+def _owned(cp):
+    o = pty_backend._OwnedConPty.__new__(pty_backend._OwnedConPty)
+    o._close_lock = threading.Lock()
+    o._close_done = None
+    o._close_tree = False
+    o._cp = cp
+    o._stop = threading.Event()
+    o._resume_evt = threading.Event()
+    o._exit = None
+    o._reader = o._watcher = None
+    o.tree_result = None
+    return o
+
+
+def test_owned_natural_close_then_tree_escalates_to_kill_tree():
+    # 갈래 2 — 자연 해체가 진행 중일 때 tree 요청 → Job 종료가 반드시 일어난다.
+    gate = threading.Event()
+    cp = _FakeCp(gate=gate)
+    o = _owned(cp)
+    natural = o.begin_close(natural=True)
+    esc = o.begin_close(terminate=True, tree=True)
+    assert esc is not natural
+    gate.set()
+    esc.result(5)
+    assert natural.done()
+    assert cp.calls.count("kill_tree") == 1, cp.calls
+    # 이미 tree 로 도는 해체에 또 tree 가 와도 두 번 치지 않는다.
+    assert o.begin_close(tree=True) is esc
+    assert cp.calls.count("kill_tree") == 1
+
+
+def test_owned_plain_close_does_not_escalate():
+    # 대조군 — tree 없이 두 번 불러도 kill_tree 는 없다.
+    cp = _FakeCp()
+    o = _owned(cp)
+    first = o.begin_close(natural=True)
+    assert o.begin_close() is first
+    first.result(5)
+    assert "kill_tree" not in cp.calls, cp.calls
+
+
+def test_pending_tree_intent_both_disposal_paths():
+    # 갈래 3 — 결과가 이미 있을 때(close 처분)와 늦게 올 때(spawn 처분) 둘 다 tree=True.
+    seen = []
+    with patched(pty_backend, begin_pty_close=lambda pty, **kw: seen.append((pty, kw))):
+        a = pty_backend.PendingPty(None)
+        fake = _FakePty()
+        a._result = fake
+        a.kill_tree()
+        assert seen == [(fake, {"terminate": True, "tree": True})], seen
+        seen.clear()
+        b = pty_backend.PendingPty(None)
+        late = _FakePty()
+        with patched(pty_backend, spawn=lambda argv, **kw: (b.kill_tree(), late)[1]):
+            b.spawn(["x"], cols=80, rows=24)
+        assert seen == [(late, {"terminate": True, "tree": True})], seen
+        # 대조군 — tree 없는 close 는 종전 처분(terminate+close 직접).
+        seen.clear()
+        c = pty_backend.PendingPty(None)
+        plain = _FakePty()
+        c._result = plain
+        c.close()
+        assert seen == [] and plain.calls == ["terminate", "close"], (seen, plain.calls)
+
+
+def test_tree_capable_table():
+    assert pty_backend.PtyProcess().tree_capable() is False
+    assert _FakePty().tree_capable() is False
+    assert pty_backend._WinPty.tree_capable(object.__new__(pty_backend._WinPty)) is False
+    assert pty_backend._UnixPty.tree_capable(object.__new__(pty_backend._UnixPty)) is True
+    assert _owned(_FakeCp(job=True)).tree_capable() is True
+    assert _owned(_FakeCp(job=False)).tree_capable() is False
+    assert _owned(None).tree_capable() is False
+    pend = pty_backend.PendingPty(None)
+    fake = _FakePty()
+    pend._result = fake
+    assert pend.tree_capable() is False            # 결과가 있으면 그 값
+    pend._result = _owned(_FakeCp(job=True))
+    assert pend.tree_capable() is True
+    pend._result = None
+    with patched(pty_backend, IS_WINDOWS=True):
+        os.environ.pop("PYTMUX_PTY_BACKEND", None)
+        assert pend.tree_capable() is True
+        os.environ["PYTMUX_PTY_BACKEND"] = "pywinpty"
+        try:
+            assert pend.tree_capable() is False
+        finally:
+            del os.environ["PYTMUX_PTY_BACKEND"]

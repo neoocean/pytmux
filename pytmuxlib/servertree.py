@@ -14,6 +14,18 @@ from .model import ClientConn, Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
 
 
+def _pty_tree_capable(pty) -> bool:
+    """close-tab(pytmux-727) — 이 pty 가 앱·셸·손자 전부를 끝낼 수 있나. 모르는 객체는
+    False(«셸만 끝났다» 로 알린다 — 조용한 강등 0)."""
+    fn = getattr(pty, "tree_capable", None)
+    if not callable(fn):
+        return False
+    try:
+        return bool(fn())
+    except Exception:
+        return False
+
+
 class ServerTreeMixin:
     # ---- 트리 조작 ----
     def split_pane(self, sess: Session, orient: str, path: str | None = None):
@@ -843,10 +855,15 @@ class ServerTreeMixin:
         ⛔ ppid 트리 순회는 쓰지 않는다(PID 재사용 사고)."""
         win = sess.active_window
         if not win:
-            return
+            return 0
+        shell_only = 0
         for p in win.panes():
             self._stop_pane_feed(p)     # 진행 중 드레인 취소
             if p.pty is not None:
+                if tree and not _pty_tree_capable(p.pty):
+                    # pytmux-727: 이 패널은 앱·손자까지 끝낼 길이 없다(옛 pty-host ·
+                    # pywinpty · Job 배정 실패). 조용히 강등하지 않고 센다 → 알림.
+                    shell_only += 1
                 if self._close_local_pty(p.pty, terminate=True, tree=tree):
                     p.pty = None
                 else:
@@ -863,12 +880,29 @@ class ServerTreeMixin:
         if not sess.tabs:
             # 클라 재배정과 한 몸(_drop_session docstring: SESSION-DEATH).
             self._drop_session(sess)
+        return shell_only
 
     kill_tab = kill_window
 
-    def close_window(self, sess: Session):
-        """close-tab(pytmux-722) — 탭 안에서 앱이 돌고 있어도 그 앱·셸까지 끝내고 닫는다."""
-        self.kill_window(sess, tree=True)
+    def _on_host_tree_closed(self, pane_id, ok):
+        """pty-host 의 `tree_closed`(pytmux-727 갈래 4) — 탭은 이미 사라졌으므로 결과가
+        «셸만 끝났다»(ok=False)일 때만 붙은 클라 모두에게 알린다. ok=None(확인할 길
+        없음 · 패널이 이미 없음)은 알리지 않는다 — 앞선 tree_capable 판정이 몫을 졌다."""
+        if ok is not False:
+            return
+        msg = {
+            "t": "notice", "sev": "warn",
+            "key": "msg.close_tab_shell_only", "kw": {"n": 1},
+            "text": "탭을 닫았지만 패널 1개는 셸만 끝냈습니다 — "
+                    "그 안의 앱·자식 프로세스가 남았을 수 있습니다",
+        }
+        for c in list(getattr(self, "clients", ())):
+            self._spawn(self._send_to(c, msg), "tree_closed_notice")
+
+    def close_window(self, sess: Session) -> int:
+        """close-tab(pytmux-722) — 탭 안에서 앱이 돌고 있어도 그 앱·셸까지 끝내고 닫는다.
+        돌려주는 값 = 셸만 끝낸 패널 수(pytmux-727 · tree 를 못 거는 패널)."""
+        return self.kill_window(sess, tree=True)
 
     def rename_session(self, sess: Session, name: str):
         if not name or name == sess.name or name in self.sessions:
