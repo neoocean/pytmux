@@ -593,16 +593,16 @@ async def test_ambiguous_width_always_notifies_the_server(tmp_path=None):
                 # ⑴ 실제로 바뀌는 전환은 당연히 통지한다(대조군 — 이게 없으면 ⑵ 가
                 #    「통지 경로가 아예 살아 있나」를 못 가른다).
                 app._apply_ambiguous_wide(True)
-                await pilot.pause(0.3)
+                await wait_until(pilot, lambda: [m for m in sent if m["wide"] is True])
                 assert [m for m in sent if m["wide"] is True], \
                     "바뀌는 전환조차 통지가 안 갔다 — 통지 경로 자체가 죽었다"
                 # ⑵ 클라가 **이미** narrow 인데 narrow 를 다시 걸어도 통지가 가야 한다.
                 app._apply_ambiguous_wide(False)
-                await pilot.pause(0.3)
+                await wait_until(pilot, lambda: [m for m in sent if m["wide"] is False])
                 assert cellwidth.ambiguous_wide() is False
                 sent.clear()
                 app._apply_ambiguous_wide(False)       # 같은 값 재적용
-                await pilot.pause(0.3)
+                await wait_until(pilot, lambda: [m for m in sent if m["wide"] is False])
                 assert [m for m in sent if m["wide"] is False], (
                     "클라 값이 같다고 서버에 안 알렸다 — 서버가 wide 면 사용자가 "
                     "이 명령으로 영영 못 고친다(pytmux-507)")
@@ -7529,10 +7529,16 @@ async def test_a_cell_carries_the_whole_grapheme_cluster():
     paint_runs(cells, runs, W, H, None)
     assert cells[0][0][0] == "A"
     assert cells[0][1][0] == "⚠️", repr(cells[0][1][0])
-    assert cells[0][2][0] == "B", "선택자가 칸을 먹어 줄이 밀렸다"
+    # ★ pytmux-556 뒤로 `⚠`+VS16 은 2칸이다 — 뒤 칸은 연속 칸, `B` 는 그 다음.
+    assert cells[0][2][0] == "", "VS16 이 ⚠ 를 2칸으로 넓히지 않았다"
+    assert cells[0][3][0] == "B", "넓어진 군집 뒤 자리가 틀렸다"
     # ⛔ 그 셀을 폭 함수에 넣어도 안 죽는다 — 종전 `char_cells` 는 여기서 TypeError 였다.
     from pytmuxlib.cellwidth import cluster_cells
-    assert cluster_cells(cells[0][1][0]) == 1
+    assert cluster_cells(cells[0][1][0]) == 2
+    # 선택자 자체는 칸을 안 먹는다 — 그림 글자가 아닌 밑글자로 잰다.
+    c2 = [[(" ", None) for _ in range(W)] for _ in range(H)]
+    paint_runs(c2, [{"x": 0, "y": 0, "text": "A️B", "style": {}}], W, H, None)
+    assert c2[0][1][0] == "B", "선택자가 칸을 먹어 줄이 밀렸다"
 
 
 async def test_a_zero_width_char_at_the_start_of_a_run_is_dropped():

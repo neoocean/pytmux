@@ -54,6 +54,44 @@ from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual,
 from .protocol import MIN_H, MIN_W, PROTO_VERSION, read_msg, write_msg
 
 
+def _shell_capture(cmd, env=None):
+    """셸 명령 하나를 돌려 (stdout 글, 종료코드)를 돌려준다 — **워커 스레드용**(검수
+    pytmux-34 #8). 실패(기동 불가·15초 초과)는 (오류 글, 1)."""
+    try:
+        res = subprocess.run(_shell_argv(cmd), capture_output=True, timeout=15,
+                             env=env, **proc.no_window_kwargs())
+        return res.stdout.decode("utf-8", "ignore"), res.returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        return str(e), 1
+
+
+def parse_set_hook(args):
+    """`set-hook` 의 인자(이미 shlex 로 쪼갠 토큰)를 해석한다.
+
+    돌려주는 것: ``("-u", 이름)`` = 훅 지우기 · ``(이름, 명령)`` = 걸기 · ``None`` = 할 일 없음.
+
+    ★ 명령은 **다시 쪼갤 수 있는 꼴**(`shlex.join`)로 담는다(pytmux-536). 종전에는 토큰을
+    공백으로 이어 붙여 따옴표가 사라졌고, 발화 때 `_run_command` 가 다시 쪼개면
+    `run-shell "notify.sh $X"` 가 `notify.sh` 한 낱말만 돌았다. 설정 파일의 `hook` 줄은
+    원문을 담으므로 같은 줄이 그쪽에서만 의도대로 돌았다 — 이제 둘이 같은 명령을 낸다.
+    깃발(`-g`·`-u` …)은 **훅 이름 앞의 것만** 깃발이다 — 명령 안의 `-b` 같은 인자를
+    깃발로 읽어 버리면 그 명령이 바뀐다."""
+    i = 0
+    unset = False
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] == "-u":
+            unset = True
+        i += 1
+    if i >= len(args):
+        return None
+    name, rest = args[i], args[i + 1:]
+    if unset:
+        return ("-u", name)
+    if not rest:
+        return None
+    return (name, shlex.join(rest))
+
+
 class _CommandMixin:
     # §5.4 명령 실행 클러스터(프롬프트 수명·셸 우회·명령 디스패치) — 모듈 레벨 분리, PytmuxApp 은 MRO 로 상속
 
@@ -337,30 +375,35 @@ class _CommandMixin:
         self.push_screen(
             ComposePromptScreen(seed, prompt_row, pane_x, pane_w), done)
 
+    # run-shell/if-shell 은 **워커 스레드에서** 돈다(검수 pytmux-34 #8). 종전에는 이벤트
+    # 루프 위에서 동기 `subprocess.run(timeout=15)` 를 기다려, 훅(alert-bell 등)에 건
+    # 명령 하나가 키·화면·ping 을 최대 15초 세웠다(ping 이 밀리면 degraded → 강제
+    # 재접속까지 번진다). 클립보드 경로(M-4)와 같은 to_thread 패턴이고, 결과(판·버퍼·
+    # then/else)는 메인 루프로 돌아와 처리한다.
+    # 환경은 **부를 때** 떠 둔다 — `_fire_hook` 은 PYTMUX_* 를 `_run_command` 동안만
+    # 심고 되돌리므로, 스레드가 나중에 os.environ 을 읽으면 그 컨텍스트가 이미 없다.
     def _run_shell(self, cmd):
-        try:
-            res = subprocess.run(_shell_argv(cmd), capture_output=True,
-                                 timeout=15, **proc.no_window_kwargs())
-            text = res.stdout.decode("utf-8", "ignore")
-            rc = res.returncode
-        except (OSError, subprocess.SubprocessError) as e:
-            text, rc = str(e), 1
-        if text.strip():
-            self.send_cmd("set_buffer", text=text)
-            self.push_screen(InfoScreen(text.splitlines()[:40], title="run-shell"))
-        return rc
+        env = dict(os.environ)
+
+        async def _job():
+            text, rc = await asyncio.to_thread(_shell_capture, cmd, env)
+            if text.strip():
+                self.send_cmd("set_buffer", text=text)
+                self.push_screen(InfoScreen(text.splitlines()[:40],
+                                            title="run-shell"))
+            return rc
+        self.run_worker(_job(), exclusive=False)
 
     def _if_shell(self, cond, then_cmd, else_cmd=None):
-        try:
-            rc = subprocess.run(_shell_argv(cond), capture_output=True,
-                                timeout=15,
-                                **proc.no_window_kwargs()).returncode
-        except (OSError, subprocess.SubprocessError):
-            rc = 1
-        if rc == 0:
-            self._run_command(then_cmd)
-        elif else_cmd:
-            self._run_command(else_cmd)
+        env = dict(os.environ)
+
+        async def _job():
+            _text, rc = await asyncio.to_thread(_shell_capture, cond, env)
+            if rc == 0:
+                self._run_command(then_cmd)
+            elif else_cmd:
+                self._run_command(else_cmd)
+        self.run_worker(_job(), exclusive=False)
 
     _SENDKEYS = {"Enter": b"\r", "Tab": b"\t", "Space": b" ",
                  "Escape": b"\x1b", "BSpace": b"\x7f", "Up": b"\x1b[A",
@@ -439,6 +482,8 @@ class _CommandMixin:
         if self.plugins.handle_command(self, c, args):
             return
         if c in ("run-shell", "run"):
+            # tmux 의 `-b`(백그라운드) 깃발은 이제 늘 그렇다 — 명령으로 읽지 않는다.
+            args = [a for a in args if a != "-b"]
             if args:
                 self._run_shell(args[0])
             return
@@ -810,8 +855,9 @@ class _CommandMixin:
             self.send_cmd("set_coalesce", value=val)
         elif c == "win-mouse-motion":
             # win-mouse-motion [on|off|toggle] — Windows 마우스 모션(any-motion)
-            # 패스스루(HANDOFF §10-H). 기본 OFF: ConPTY 가 주입 SGR 모션을 소비 못 해
-            # 프롬프트에 누출되므로 Windows 패널엔 any-motion 을 광고하지 않는다.
+            # 패스스루(HANDOFF §10-H). 기본 ON(정본 Unix 와 같게) — 종전 기본 OFF 의
+            # 근거였던 ConPTY SGR 누출이 Windows 실기에서 재 보니 없었다(근거 표는
+            # server.py 의 `win_mouse_motion` 초기화 주석). 되돌리려면 off.
             # 서버 내부 동작이라 클라 상태 변화 없음. 서버가 opts.json 영속·재방송.
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None
@@ -918,12 +964,13 @@ class _CommandMixin:
         elif c in ("show-options", "show"):
             self.show_options()
         elif c == "set-hook":
-            if "-u" in args and len(args) >= 2:
-                self.hooks.pop(args[args.index("-u") + 1], None)
+            parsed = parse_set_hook(args)
+            if parsed is None:
+                pass
+            elif parsed[0] == "-u":
+                self.hooks.pop(parsed[1], None)
             else:
-                opts = [a for a in args if not a.startswith("-")]
-                if len(opts) >= 2:
-                    self.hooks[opts[0]] = " ".join(opts[1:])
+                self.hooks[parsed[0]] = parsed[1]
         elif c in ("display-message", "display", "displaym"):
             self.display_message(" ".join(args) if args else "")
         elif c in ("debug-stats", "debug-stat"):

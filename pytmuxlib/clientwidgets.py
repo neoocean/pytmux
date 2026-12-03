@@ -20,6 +20,7 @@ from rich.segment import Segment
 from rich.style import Style
 
 from . import clientnotices, i18n
+from .cellwidth import cluster_cells
 from .clientutil import (_DATE_STRFTIME, _TIME_STRFTIME, REMOTE_PINK,
                          _char_cells, _deemoji_text, norm_sep, path_at,
                          remote_title_display, theme_color)
@@ -46,6 +47,29 @@ def _deemoji_strip_if_dim(app, strip: Strip) -> Strip:
     segs = [Segment(_deemoji_text(seg.text), seg.style, seg.control)
             for seg in strip]
     return Strip(segs, strip.cell_length)
+
+
+_VS16 = "\ufe0f"
+
+
+def _term_cluster(text: str) -> str:
+    """셀의 군집을 **바깥 단말에 낼 글**로 바꾼다(pytmux-555).
+
+    격자는 `⚠`+U+FE0F 를 밑글자 폭대로 **1칸**에 얹는다(pytmux-407 · 「군집의 폭 =
+    밑글자의 폭」). 그런데 그 글을 그대로 내면 Windows Terminal·tmux 3.5 같은 현대
+    단말은 VS16 을 보고 **2칸 컬러 이모지**로 그리며 커서를 2칸 민다 — Rich 는 1칸으로
+    세므로 그 줄의 나머지가 한 칸 밀리고 패널 오른쪽 테두리가 공백에 덮인다(제보:
+    Claude Code 의 `⚠️ 이 Claude는 …` 줄에서 테두리가 늘 같은 자리에 빈다).
+
+    그래서 1칸 셀이면 VS16 을 떼어 **텍스트 표현**으로 낸다 — 단말이 격자보다 넓게 그릴
+    글을 내지 않는다. 격자·복사본(`_extract_selection`)은 원래 글을 그대로 든다.
+
+    ★ pytmux-556 뒤로 그림 글자 + VS16 은 격자에서 **2칸**이라(`cellwidth.vs16_wide`)
+    여기를 안 탄다 — VS16 째로 나가 컬러로 그려진다. 남은 손님은 격자가 넓히지 못한
+    것들(줄 끝에서 버려지지 않고 들어온 옛 서버의 셀 · 그림 글자가 아닌 밑글자)이다."""
+    if _VS16 in text and cluster_cells(text) == 1:
+        return text.replace(_VS16, "") or text
+    return text
 
 
 class SepInsensitiveSuggester(SuggestFromList):
@@ -297,6 +321,8 @@ class MultiplexerView(Widget):
         for cx, (ch, st) in enumerate(row):
             if ch == "":
                 continue  # 와이드 문자의 연속 셀 → 앞 문자가 2칸을 차지함
+            if len(ch) > 1:
+                ch = _term_cluster(ch)
             if cx in under:
                 st = st + Style(underline=True) if st else Style(underline=True)
             if st is run_st:
@@ -326,6 +352,10 @@ class MultiplexerView(Widget):
         전체 경로로 못 풀면 **존을 안 만든다** — 밑줄을 그어 놓고 눌러도 아무 일이
         없으면 그 밑줄이 거짓말이다."""
         if not (0 <= y < len(self._cells)):
+            return None
+        # 플러그인이 그 위에 누를 것을 그린 칸(스티키 바)은 밑줄 후보가 아니다 — 거기
+        # 그어 놓으면 누를 때 다른 일이 일어난다(pytmux-541 · `Registry.client_hit`).
+        if self.app.plugins.client_hit(self.app, x, y):
             return None
         pane = self._pane_at(x, y)
         if not pane:
@@ -463,18 +493,20 @@ class MultiplexerView(Widget):
         # 선택 드래그가 시작되면 그 밑줄이 거짓말이 된다. 왼쪽 버튼만이다(오른쪽은
         # 패널 메뉴이고, 그건 정본이 이미 하던 일이다).
         if event.button == 1:
+            # ★ 플러그인이 캔버스 위에 세운 클릭 대상(pytmux-520 · 블록 스티키 바)이
+            #   **맨 먼저**다 — 밑줄보다도 앞(pytmux-541). 바는 밑줄 탐지가 읽는 셀 위에
+            #   그려져서, 뒤에 두면 바 글자(`./build.sh`)가 경로로 잡혀 스크롤 대신 복사가
+            #   일어났다. GUI(`handle_mouse_down` 의 `sticky_bar_at`)와 같은 순서다.
+            #   자리는 플러그인이 이번 프레임에 그린 그 값이다(`Registry.client_click`).
+            if (self.app.mode in ("normal", "scroll")
+                    and self.app.plugins.client_click(self.app, event.x, event.y, 1)):
+                event.stop()
+                return
             span = self._span_at(event.x, event.y)
             if span is not None:
                 self.app.copy_text(span[3])
                 self.app.display_message(
                     i18n.t("span.copied", path=span[3]))
-                event.stop()
-                return
-            # ★ 플러그인이 캔버스 위에 세운 클릭 대상(pytmux-520 · 블록 스티키 바)이
-            #   그다음이다 — 밑줄보다 뒤, 선택 드래그·앱 전달보다 앞. 자리는 플러그인이
-            #   이번 프레임에 그린 그 값이다(`Registry.client_click`).
-            if (self.app.mode in ("normal", "scroll")
-                    and self.app.plugins.client_click(self.app, event.x, event.y, 1)):
                 event.stop()
                 return
         if self.app.mode == "scroll":  # copy-mode: 드래그로 선택
@@ -850,6 +882,9 @@ class MultiplexerView(Widget):
                 if (y0, x0) > (y1, x1):
                     y0, x0, y1, x1 = y1, x1, y0, x0
                 self.app._copy_unwrap_geom = (cols, x0)
+                # 회신(`selection`)은 **물었을 때만** 받는다(검수 pytmux-34 #5) —
+                # send_cmd 도 같은 표시를 하지만 여기가 요청의 정문이라 직접 세운다.
+                self.app._expect_selection()
                 self.app.send_cmd("copy_range", pane=pid,
                                   y0=y0, x0=x0, y1=y1, x1=x1)
             elif text:
@@ -1115,6 +1150,11 @@ class TabBar(Widget):
         # 과 같다. 이동(esc+숫자)은 index_for_number 가 같은 순서로 역매핑한다.
         vis = _visual_tab_numbers(self.tabs)
         for t in self.tabs:
+            # 와이어 값이다 — `index` 가 정수가 아니면 `+ 1` 이 **탭바 render 안에서**
+            # 터진다(검수 2026-09-04 S3). 그런 탭은 그리지 않는다.
+            if not isinstance(t, dict) or not isinstance(t.get("index"), int) \
+                    or isinstance(t.get("index"), bool):
+                continue
             flag = "!" if t.get("bell") else ("#" if t.get("activity") else "")
             ic = self.app.plugins.client_tab_glyph(self.app, t)
             ic = (ic + " ") if ic else ""
@@ -1123,7 +1163,7 @@ class TabBar(Widget):
             # 두고(select_window 등 좌표 계산 호환), **보여줄 때만** 시각 번호로 바꾼다.
             num = vis.get(t["index"], t["index"] + 1)
             # §10-21ⓓ2: 원격 탭 이름은 **그릴 때만** 접는다(값은 서버 계약이라 불변).
-            name = remote_title_display(t["name"], bool(t.get("remote")),
+            name = remote_title_display(str(t.get("name", "")), bool(t.get("remote")),
                                         self._remote_title_mode())
             out.append(f" {pin}{ic}{num}:{name}{flag} ")
         return out

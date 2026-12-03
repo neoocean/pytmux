@@ -479,6 +479,8 @@ _KEY_DIAG = frozenset({
 
 DEFAULT_STYLE = Style()
 _style_cache: dict = {}
+# make_style 캐시 상한(검수 pytmux-34 #1) — 같은 파일의 lru 캐시(8192)와 같은 자릿수.
+_STYLE_CACHE_MAX = 8192
 
 # §1.7-a 원격(remote-attach) 탭/외곽선 분홍 — 로컬(파랑 primary)과 한눈에 구분.
 # 활성 탭 배경·활성 패널 외곽선용 본색과, 비활성 외곽선용 어두운 변형.
@@ -764,12 +766,81 @@ def harden_no_color_filters(app) -> int:
     return n
 
 
+# ── 서버가 지은 글의 제어 문자를 **단말에 닿기 전** 한 자리에서 막는다 ──────────────
+#
+# 검수 2026-09-04 S1(문서 `pytmux/client-reports-2026-09-04-python-tui-client-security-review`):
+# 패널 셀·탭 이름·Tier C 제목·알림 등 **서버가 보낸 글**이 ESC·C1 을 품은 채 Rich
+# `Segment` 로 단말에 그대로 쓰였다 — Textual·Rich 는 BEL 만 거르고 ESC·CSI·C1 은 남긴다.
+# 그래서 오염된 상류가 `ESC]52;c;…` 로 사용자의 클립보드를 덮거나 대체 화면을 뒤집을 수
+# 있었다. 위젯마다 막으면 다음 위젯이 또 샌다 — Textual 의 **줄 필터**는 모든 위젯의
+# 렌더된 줄(테두리 제목 포함)을 지나므로 그 한 자리에 건다.
+# 치환은 **같은 폭의 눈에 보이는 기호**다(C0 → U+2400 대, DEL → ␡, C1 → ␦) — 지우면
+# 그 줄의 칸 수가 바뀌어 격자가 밀린다(폭 계산은 그 글자를 이미 1칸으로 셌다).
+# ⛔ 이 앱은 단말 제어를 `Segment` 글로 내지 않는다(그런 일은 `_term_write` 가 드라이버에
+#    직접 쓴다) — 그래서 이 필터가 정당한 출력을 지울 일은 없다.
+_CTRL_CHARS_RE = re.compile("[\x00-\x1f\x7f-\x9f]")
+
+
+def _ctrl_picture(m) -> str:
+    c = ord(m.group())
+    if c < 0x20:
+        return chr(0x2400 + c)
+    return "\u2421" if c == 0x7F else "\u2426"
+
+
+def neutralize_controls(text: str) -> str:
+    """글에서 제어 문자를 같은 폭의 기호로 바꾼다(필터와 같은 규칙 · 시험용으로도 쓴다)."""
+    return _CTRL_CHARS_RE.sub(_ctrl_picture, text) if text else text
+
+
+def install_control_char_filter(app) -> bool:
+    """앱의 줄 필터 맨 앞에 제어 문자 무력화 필터를 단다. 멱등. 달았으면(이미 있으면) True."""
+    try:
+        from rich.segment import Segment
+        from textual.filter import LineFilter
+    except Exception:
+        return False
+
+    class StripControlChars(LineFilter):
+        def apply(self, segments, background):
+            out = None
+            for i, seg in enumerate(segments):
+                text = seg.text
+                if seg.control is None and text and _CTRL_CHARS_RE.search(text):
+                    if out is None:
+                        out = list(segments)
+                    out[i] = Segment(_CTRL_CHARS_RE.sub(_ctrl_picture, text),
+                                     seg.style, seg.control)
+            return segments if out is None else out
+
+    filters = getattr(app, "_filters", None)
+    if not isinstance(filters, list):
+        return False
+    if any(type(f).__name__ == "StripControlChars" for f in filters):
+        return True
+    filters.insert(0, StripControlChars())
+    return True
+
+
 def make_style(d: dict) -> Style:
-    if not d:
+    """셀 스타일 dict → Rich `Style`(캐시).
+
+    - 캐시 상한(검수 pytmux-34 #1): 종전 `_style_cache` 는 지우지 않아 트루컬러 출력
+      (반블록 이미지 뷰어·그라데이션)이 쌓일수록 **영구히** 자랐다(382 후보). 상한을
+      넘으면 통째로 비운다 — 정상 화면의 고유 스타일은 수백 개라 곧 다시 찬다.
+    - 모양 방어(#3): 스타일은 페더레이션 상류에서도 온다. dict 가 아니거나 값이 해시
+      불가(`{"f": ["x"]}`)면 기본 스타일로 접는다 — 합성은 디스패치 가드 밖이라 여기서
+      예외가 나면 매 프레임 화면이 언다."""
+    if not d or not isinstance(d, dict):
         return DEFAULT_STYLE
-    key = tuple(sorted(d.items()))
-    st = _style_cache.get(key)
+    try:
+        key = tuple(sorted(d.items()))
+        st = _style_cache.get(key)
+    except TypeError:
+        return DEFAULT_STYLE
     if st is None:
+        if len(_style_cache) >= _STYLE_CACHE_MAX:
+            _style_cache.clear()
         attrs = dict(bold=bool(d.get("bo")), italic=bool(d.get("it")),
                      underline=bool(d.get("un")), reverse=bool(d.get("rv")),
                      strike=bool(d.get("st")))
@@ -886,9 +957,10 @@ def _restart_server_relaunch_label(server_os) -> str:
 
     ⚠ 클라의 OS 로 판단하면 안 된다 — 서버는 원격일 수 있다(페더레이션·ssh). 그래서
     서버가 `server_os` 를 적어 보내고, 모르면(옛 서버) 종전 문구로 남는다."""
+    # 라벨은 카탈로그 키로 번역한다(검수 pytmux-34 #15 — 영어 판에 한국어 라벨이 섞였다).
     if server_os == "windows":
-        return "서버 재기동 지원(pty-host 인수인계)"
-    return "서버 re-exec 지원(POSIX·이벤트루프)"
+        return i18n.t("restartcheck.lbl_relaunch_win")
+    return i18n.t("restartcheck.lbl_reexec")
 
 
 def _restart_check_eval(m, cli_ok, kind="all"):
@@ -903,12 +975,12 @@ def _restart_check_eval(m, cli_ok, kind="all"):
     checks = [
         (m.get("reexec_supported"),
          _restart_server_relaunch_label(m.get("server_os"))),
-        (m.get("has_sessions"), "복원할 세션 존재"),
-        (m.get("serialize_ok"), "상태 직렬화 round-trip"),
-        (fd_ok, f"패널 master fd 보유 ({with_fd}/{panes})"),
+        (m.get("has_sessions"), i18n.t("restartcheck.lbl_sessions")),
+        (m.get("serialize_ok"), i18n.t("restartcheck.lbl_serialize")),
+        (fd_ok, i18n.t("restartcheck.lbl_fd", n=with_fd, total=panes)),
     ]
     if kind == "all":
-        checks.append((cli_ok, "클라이언트 relaunch 인자 해석"))
+        checks.append((cli_ok, i18n.t("restartcheck.lbl_client")))
     return all(ok for ok, _ in checks), checks
 
 
@@ -1044,6 +1116,8 @@ COMMANDS = [
     ("layout-save", "현재 탭 레이아웃 저장 (이름)", "레이아웃"),
     ("layout-load", "레이아웃 불러오기 → 현재 탭 덮어쓰기 (이름)", "레이아웃"),
     ("layout-load-new", "레이아웃 불러오기 → 새 탭 (이름)", "레이아웃"),
+    ("layout-list", "저장한 레이아웃 목록 → 골라서 현재 탭에 불러오기 (별칭 list-layouts)",
+     "레이아웃"),
     ("monitor-activity", "활동 모니터링 [on|off]", "모니터"),
     ("monitor-bell", "벨 모니터링 [on|off]", "모니터"),
     # capture-output 은 plugins/rec 로 이전(레지스트리 commands 로 병합).
@@ -1118,7 +1192,7 @@ _SET_OPTION_NAMES = (
     "status", "status-bg", "status-fg", "status-left", "status-right",
     "status-format", "status-position", "status-interval", "mode-keys",
     "set-titles", "set-titles-string", "tab-bar", "default-path",
-    "remote-title", "claude-command",
+    "remote-title", "claude-command", "strip-box-drawing",
 )
 
 # `set <옵션> <값>` 의 선택지(enum/bool) — 값 자동완성(ghost)·후보 추천(↑↓)용.
@@ -1138,6 +1212,7 @@ SET_OPTION_CHOICES = {
     "remote-title": REMOTE_TITLE_CHOICES,
     "status": ("on", "off"),
     "set-titles": ("on", "off"),
+    "strip-box-drawing": ("on", "off"),
 }
 
 COMPLETIONS = [
@@ -1580,6 +1655,7 @@ i18n.register({
         "cmd.layout-save": "Save current tab layout (name)",
         "cmd.layout-load": "Load layout → overwrite current tab (name)",
         "cmd.layout-load-new": "Load layout → new tab (name)",
+        "cmd.layout-list": "Saved layouts → pick one to load into the current tab (alias list-layouts)",
         "cmd.monitor-activity": "Activity monitoring [on|off]",
         "cmd.monitor-bell": "Bell monitoring [on|off]",
         "cmd.settings": "Unified settings screen (all settings in one place)",

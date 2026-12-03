@@ -91,7 +91,7 @@ async def test_a_clone_that_is_merely_behind_is_judged_on_origin_main():
                       "git rev-list --count origin/main..HEAD": (0, "0\n"),
                       **_CLEAN,
                       # 낡은 기준선이 만들어 내던 바로 그 거짓 붉음을 함께 심는다.
-                      "git status --porcelain": (0, " M client/crates/gui/src/titlebar.rs\n"),
+                      "git status --porcelain": (0, " M client/crates/gui/src/titlebar.rs\0"),
                       "p4 files": (0, _files(("CLAUDE.md", "edit"),
                                              ("client/crates/gui/src/titlebar.rs", "edit"))),
                       "git ls-files": (0, "CLAUDE.md\nclient/crates/gui/src/titlebar.rs\n"),
@@ -234,7 +234,7 @@ async def test_a_diverged_clone_still_refuses_to_judge():
     rc, text = _gate({"git rev-list --count HEAD..origin/main": (0, "30\n"),
                       "git rev-list --count origin/main..HEAD": (0, "2\n"),
                       **_CLEAN,
-                      "git status --porcelain": (0, " M client/crates/gui/src/titlebar.rs\n")})
+                      "git status --porcelain": (0, " M client/crates/gui/src/titlebar.rs\0")})
     assert rc == pc.RC_STALE, text
     assert "기준선이 낡" in text, text
     assert "titlebar.rs" not in text and "미러 일치" not in text, text
@@ -308,7 +308,7 @@ async def test_git_only_content_is_reported_as_p4_unsubmitted():
 async def test_p4_only_content_is_reported_as_git_unpushed():
     """depot 과 같은데 git HEAD 와 다름 → p4 만 게시된 상태(미러 stall 63471·63714)."""
     rc, text = _gate({**_CLEAN,
-                      "git status --porcelain": (0, " M pytmuxlib/server.py\n")})
+                      "git status --porcelain": (0, " M pytmuxlib/server.py\0")})
     assert rc == 1, text
     assert "git 미푸시" in text and "pytmuxlib/server.py" in text, text
     assert "p4 미제출" not in text, "방향을 뒤집어 보고하면 안 된다: " + text
@@ -320,8 +320,8 @@ async def test_wip_on_both_sides_is_not_drift():
     rc, text = _gate({**_CLEAN,
                       "p4 opened": (0, f"{ROOT}/tests/run.py#12 - edit …\n"),
                       "p4 diff -se": (0, f"{ROOT}/CLAUDE.md\n"),
-                      "git status --porcelain": (0, " M CLAUDE.md\n M tests/run.py\n"
-                                                    "?? tests/test_new.py\n")})
+                      "git status --porcelain": (0, " M CLAUDE.md\0 M tests/run.py\0"
+                                                    "?? tests/test_new.py\0")})
     assert rc == 0, text
     assert "작업 중 3개" in text, text
     # "미푸시 커밋 없음"(성공 문구)에 걸리지 않게 드리프트 **헤더**로 단언한다.
@@ -338,7 +338,7 @@ async def test_opened_files_are_recognized_from_depot_syntax():
     rc, text = _gate({**_CLEAN,
                       "p4 opened": (0, "//woojinkim/scripts/pytmux/pytmuxlib/"
                                        "server.py#12 - edit default change (unicode)\n"),
-                      "git status --porcelain": (0, " M pytmuxlib/server.py\n")})
+                      "git status --porcelain": (0, " M pytmuxlib/server.py\0")})
     assert rc == 0, text
     assert "✗ git 미푸시" not in text, text
     assert "작업 중 1개" in text, text
@@ -562,3 +562,83 @@ async def test_existence_check_uses_the_real_filter_not_a_stub():
     assert calls, "check_existence 가 gitignore 필터를 아예 안 불렀다"
     assert calls[0] == ["captures/a.log.gz"], calls
     assert rc == 0, "\n".join(out)
+
+
+# ── `--catch-up`(pytmux-196·197) — 미러 빚을 한 명령으로 ─────────────────────
+#
+# 빚의 입구는 git 클론이 없는 p4 전용 워크스페이스에서 낸 CL 이다. 야간 감시가 그것을
+# 매일 잡았고 사람이 손으로 `git add/commit/push` 를 했다. 캐치업은 **같은 측정**으로
+# p4 가 정본인 쪽만 git 에 담는다.
+
+def _catch_up(mapping, ignored=(), **kw):
+    calls = []
+    inner = _fake_run(mapping)
+
+    def run(cmd, cwd=ROOT):
+        calls.append(list(cmd))
+        return inner(cmd, cwd)
+    old_run, old_ign = pc.run, pc.git_ignored
+    pc.run = run
+    pc.git_ignored = lambda paths: {p for p in paths if p in ignored}
+    out = []
+    try:
+        rc = pc.catch_up(out=out.append, **kw)
+    finally:
+        pc.run, pc.git_ignored = old_run, old_ign
+    return rc, "\n".join(out), calls
+
+
+_DEBT = {**_CLEAN,
+         "git status --porcelain": (0, " M pytmuxlib/server.py\0"),
+         "p4 files ./...": (0, _files(("pytmuxlib/server.py", "edit"),
+                                      ("pytmuxlib/onlyp4.py", "add"))),
+         "git ls-files": (0, "pytmuxlib/server.py\n"),
+         "p4 files " + ROOT: (0, "//woojinkim/scripts/pytmux/pytmuxlib/onlyp4.py#1 - add "
+                                 "change 77159 (text)\n"
+                                 "//woojinkim/scripts/pytmux/pytmuxlib/server.py#9 - edit "
+                                 "change 77160 (text)\n")}
+
+
+async def test_catch_up_commits_exactly_the_p4_side_paths():
+    rc, text, calls = _catch_up(_DEBT)
+    assert rc == 0, text
+    adds = [c for c in calls if c[:2] == ["git", "add"]]
+    commits = [c for c in calls if c[:2] == ["git", "commit"]]
+    assert adds and adds[0][-2:] == ["pytmuxlib/onlyp4.py", "pytmuxlib/server.py"], calls
+    # ★ 경로를 못박아 커밋한다 — 공유 인덱스의 남의 스테이징을 쓸어 담지 않는다.
+    assert commits and commits[0][-3:] == ["--", "pytmuxlib/onlyp4.py",
+                                           "pytmuxlib/server.py"], commits
+    msg = commits[0][commits[0].index("-m") + 1]
+    assert "77159" in msg and "77160" in msg, msg
+    # 미는 것은 명시할 때만이다.
+    assert not [c for c in calls if c[:2] == ["git", "push"]], calls
+    assert "git push origin main" in text, text
+
+
+async def test_catch_up_pushes_only_when_asked():
+    rc, text, calls = _catch_up(_DEBT, push=True)
+    assert rc == 0, text
+    assert [c for c in calls if c[:2] == ["git", "push"]], calls
+
+
+async def test_catch_up_refuses_a_behind_clone():
+    """뒤처진 HEAD 위에 커밋하면 밀 때 갈라진다 — 처방만 말하고 아무것도 안 담는다."""
+    rc, text, calls = _catch_up({**_DEBT, "git rev-list --count": (0, "3\n")})
+    assert rc == pc.RC_STALE, text
+    assert not [c for c in calls if c[:2] in (["git", "add"], ["git", "commit"])], calls
+
+
+async def test_catch_up_leaves_git_to_p4_debt_for_a_numbered_cl():
+    """반대 방향(git 에만 있는 내용)은 p4 번호 CL 이 필요하다 — 담지 않고 알린다."""
+    rc, text, calls = _catch_up({**_CLEAN,
+                                 "p4 diff -se": (0, f"{ROOT}/.gitignore\n")})
+    assert rc == 1, text
+    assert "p4 미제출" in text, text
+    assert not [c for c in calls if c[:2] == ["git", "commit"]], calls
+
+
+async def test_the_p4_only_skip_reason_names_the_remedy():
+    """빚의 입구(p4 전용 워크스페이스)가 SKIP 사유에 처방을 적는다."""
+    src = open(os.path.join(os.path.dirname(HERE), "scripts", "check_all.py"),
+               encoding="utf-8").read()
+    assert "publish_check.py --catch-up" in src
