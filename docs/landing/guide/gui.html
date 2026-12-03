@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>GUI 클라이언트 — pytmux 가이드 16</title>
+<meta name="description" content="pytmux GUI 클라이언트(pytmux-gui) 쓰는 법: 설치와 실행, 화면 구성, 키보드·메뉴 막대·명령 팔레트, 탭과 마우스, GUI 전용 설정(글꼴·커서), 문제 해결.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-topic="gui">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc">
+
+      <header style="margin-bottom:8px;">
+        <span class="kicker">상세 가이드 · 16 / 16</span>
+        <h1 style="font-size:36px;letter-spacing:-1px;margin:6px 0 10px;display:flex;align-items:center;gap:14px;"><img src="/image/pytmux-icon-192.png" alt="" width="48" height="48" style="flex:none;">GUI 클라이언트</h1>
+        <p style="font-size:18px;">
+          <span class="inline-code nb">pytmux-gui</span> 는 같은 pytmux 서버에 붙는 <strong>창으로 뜨는 클라이언트</strong>입니다.
+          터미널 안에서 도는 파이썬 TUI 와 <strong>같은 서버에 동시에</strong> 붙을 수 있어, 한쪽에서 만든 탭·분할이 다른 쪽에도 바로 보입니다.
+          키·명령·화면의 뜻은 앞 장들에서 설명한 TUI 와 같고, 이 장은 <strong>GUI 에서 달라지는 것과 GUI 에만 있는 것</strong>을 다룹니다.
+        </p>
+        <div class="callout">
+          <strong>지금은 베타입니다.</strong> 정본(파이썬 TUI)의 조작이 GUI 에서도 같은 키 · 같은 취소 조건 · 같은 포커스 이동으로
+          움직이도록 맞췄지만 거친 자리가 남아 있을 수 있습니다. 둘이 다르게 굴면 정본 쪽이 맞습니다.
+          왜 두 번째 클라이언트를 만드는지는 <a href="/gui">GUI 클라이언트 소개</a>에 있습니다.
+        </div>
+      </header>
+
+      <section>
+        <h2 style="border-top:none;">설치와 실행</h2>
+        <p>
+          Rust 를 깔지 않아도 됩니다 — 저장소의 <code>client/build/</code> 에 미리 빌드한 실행 파일이 들어 있습니다
+          (<a href="/changes">최근 수정사항</a>의 <span class="pill">pytmux-gui.zip ⬇</span> 에도 함께 담깁니다).
+        </p>
+        <table>
+          <thead><tr><th>파일</th><th>OS</th></tr></thead>
+          <tbody>
+            <tr><td><code>pytmux-gui-macos-arm64</code></td><td>macOS (Apple Silicon)</td></tr>
+            <tr><td><code>pytmux-gui-linux-x64</code></td><td>Linux (x86_64)</td></tr>
+            <tr><td><code>pytmux-gui-windows-x64.exe</code></td><td>Windows (x86_64)</td></tr>
+          </tbody>
+        </table>
+        <p>
+          미리 빌드한 파일은 OS 마다 따로 구워서 소스보다 늦을 수 있습니다. 최신 소스로 쓰려면 직접 빌드합니다:
+        </p>
+        <div class="code">cd client
+cargo build --release -p gui               <span class="c"># → client/target/release/pytmux-gui</span></div>
+        <p>실행 방법은 셋입니다.</p>
+        <div class="code">pytmux-gui                                 <span class="c"># 떠 있는 서버를 찾아 붙는다 — 없으면 띄우고 붙는다</span>
+pytmux-gui --socket /path/to/default.sock  <span class="c"># 그 서버에만 붙는다(tcp:host:port 도 된다)</span>
+pytmux-gui demo                            <span class="c"># 서버 없이 블록 뷰 데모</span></div>
+        <ul>
+          <li><strong>서버를 찾는 규칙은 TUI 와 같습니다.</strong> <code>PYTMUX_HOME</code> 이 있으면 그 아래 <code>state</code> 의 소켓을,
+            없으면 플랫폼 기본 자리를 봅니다. 그래서 TUI 와 GUI 를 같은 환경에서 띄우면 같은 세션이 보입니다.</li>
+          <li><strong>서버가 없으면 띄웁니다</strong> — <code>pytmux start-server</code> 와 같은 길로 띄운 뒤 붙고, GUI 창을 닫아도 서버와 셸은 남습니다(디태치).
+            <code>pytmux-gui attach</code> 도 같은 뜻입니다. <code>--socket</code> 으로 지목한 자리는 다른 서버로 넘어가지 않습니다 — 그 자리에 서버를 띄우거나, 못 붙으면 실패로 끝납니다.</li>
+          <li><strong>서버는 파이썬으로 돕니다.</strong> GUI 는 네이티브 실행 파일이라 파이썬이 없는 컴퓨터에도 뜨지만, 그 컴퓨터에서는 서버를 띄울 수 없습니다.
+            그때는 다른 곳에 떠 있는 서버를 <code>--socket</code> 으로 지목합니다. 파이썬이 표준 자리에 없으면 <code>PYTMUX_PYTHON</code>,
+            <code>pytmux</code> 실행 파일이 PATH 에 없으면 <code>PYTMUX_BIN</code> 으로 알려 줍니다.</li>
+          <li><strong>끊기면 스스로 다시 붙습니다.</strong> 서버가 재시작하거나 연결이 끊기면 TUI 처럼 다시 붙고, 재시작 중 · 서버 종료 · 재접속 실패를 알립니다.</li>
+        </ul>
+        <div class="callout">
+          <strong>설정·언어·이력은 TUI 와 같은 파일입니다.</strong> 설정 파일(<a href="/guide/config">14장</a>), UI 언어,
+          명령 인자 이력을 두 클라이언트가 함께 씁니다. 한쪽에서 바꾸면 다른 쪽에도 그대로 적용되니, 오가며 다시 설정할 것이 없습니다.
+        </div>
+      </section>
+
+      <section>
+        <h2>화면 구성</h2>
+        <figure>
+          <img src="../image/gui-guide-main.png" alt="GUI 기본 화면 — 머리줄, 탭바, 좌우로 나뉜 두 패널, 하단 상태줄">
+          <figcaption>좌우로 나눈 화면(<kbd>prefix</kbd> <kbd>%</kbd>). 오른쪽이 활성 패널이라 테두리가 밝습니다.</figcaption>
+        </figure>
+        <p>위에서부터 TUI 와 같은 차례로 쌓입니다.</p>
+        <ul>
+          <li><strong>머리줄</strong> — <code>pytmux-gui · &lt;소켓&gt;</code>. 어느 서버에 붙었는지 보여 주고, 복사 결과 같은 짧은 알림도 여기 끝에 붙습니다.</li>
+          <li><strong>탭바</strong> — 둥근 탭 칩들, 활성 탭 안의 닫기 <code>×</code>, 맨 끝 <code>+</code> 새 탭 단추. 마우스를 올려 밝아지는 것은 전부 클릭됩니다.</li>
+          <li><strong>캔버스</strong> — 패널들. 패널 사이의 선이 <strong>스플리터</strong>로, 마우스를 올리면 리사이즈 커서가 서고 끌면 분할 비율이 움직입니다.
+            오른쪽의 스크롤바도 잡아 끌 수 있습니다.</li>
+          <li><strong>상태줄</strong> — 창 바닥. 왼쪽에 지금 모드의 배지(<code>[prefix]</code> · esc 모드 · <code>[scroll]</code> 등)와 <code>[줌]</code> 같은 세션 칩,
+            오른쪽에 호스트 · 시각 · 날짜가 섭니다. 글자를 누르면 그 화면이 열립니다(시각 → 시계, 날짜 → 달력, 호스트 → 서버 정보).
+            <code>set status-position top</code> 이면 상태줄 → 탭바 → 패널 차례로 위에 쌓입니다.</li>
+        </ul>
+        <p>
+          <strong>한/영 배지</strong>는 활성 패널의 커서 줄 오른쪽 끝에 서는 작은 알약입니다(위 그림 오른쪽 패널). 손잡이가 왼쪽이면 한글, 오른쪽이면 영문입니다 —
+          TUI 의 <code>[한]</code>/<code>[EN]</code> 글자와 같은 자리입니다(<a href="/guide/plugin/ime-indicator">ime-indicator 플러그인</a>).
+        </p>
+        <p>
+          팔레트·목록·물음 같은 <strong>팝업은 캔버스를 가리지 않습니다</strong> — 화면이 조금 어두워지고 그 위에 떠서, 팝업을 연 채로도 패널이 보입니다.
+        </p>
+      </section>
+
+      <section>
+        <h2>키보드</h2>
+        <p>
+          키 체계는 TUI 와 같습니다 — <kbd>Ctrl+B</kbd> 다음 한 키인 <strong>prefix 모드</strong>(<a href="/guide/panes">3장</a> · <a href="/guide/tabs">4장</a>)와
+          <kbd>Esc</kbd> 다음 한 키인 <strong>esc 모드</strong>입니다. 지금 어느 모드인지는 상태줄 왼쪽 끝의 배지가 알려 줍니다.
+        </p>
+        <figure>
+          <img src="../image/gui-guide-esc.png" alt="esc 모드 — 상태줄 왼쪽 끝의 CMD 배지">
+          <figcaption><kbd>Esc</kbd> 를 누르면 상태줄 왼쪽에 <code>CMD(←↑↓→ 이동, : 명령)</code> 배지가 섭니다.</figcaption>
+        </figure>
+        <p>
+          전체 키 표는 앱 안에서 <kbd>esc</kbd> <kbd>?</kbd> 로 언제든 볼 수 있습니다(팔레트의 <code class="nb">list-keys</code> · <code class="nb">mouse-help</code> 도 같은 화면).
+          설정 파일의 <code>bind</code> 줄도 TUI 와 같은 차례로 먹습니다. GUI 에서 덧붙는 것은 이렇습니다.
+        </p>
+        <table>
+          <thead><tr><th>키</th><th>하는 일</th></tr></thead>
+          <tbody>
+            <tr><td><kbd>Ctrl+=</kbd> · <kbd>Ctrl+-</kbd> · <kbd>Ctrl+0</kbd></td><td>앱 전체 글자 크기 키우기 · 줄이기 · 기본으로(<code>font-scale</code> 에 저장됩니다)</td></tr>
+            <tr><td>맥 <kbd>Cmd+V</kbd> · <kbd>Ctrl+Shift+V</kbd></td><td>단말 붙여넣기 — 글을 고치지 않고 패널에 넣습니다</td></tr>
+            <tr><td><kbd>Ctrl+V</kbd>(맥 말고는 <kbd>Super+V</kbd>)</td><td><code class="nb">paste-clipboard</code> — OS 클립보드를 붙여 넣되 박스 그리기 문자를 걷어 냅니다</td></tr>
+          </tbody>
+        </table>
+        <p>
+          <kbd>Alt</kbd>+글자 · 수식키+방향키 같은 조합은 xterm 규약대로 패널 안 앱에 갑니다. 한글 자판 상태에서 친 자모(<code>ㅊ</code> = <code>c</code>)와
+          맥 ⌥ 숫자열 글자는 esc · prefix · 스크롤 모드에서 TUI 처럼 풀립니다.
+        </p>
+      </section>
+
+      <section>
+        <h2>메뉴 막대</h2>
+        <figure>
+          <img src="../image/gui-guide-menu.png" alt="화면 맨 위 메뉴 막대에서 패널 목록을 펼친 모습">
+          <figcaption><kbd>F10</kbd> 으로 연 메뉴 막대 — 「패널」 목록을 펼쳤습니다.</figcaption>
+        </figure>
+        <p>
+          <kbd>F10</kbd> · <kbd>prefix</kbd> <kbd>Enter</kbd> · <code class="nb">:menu</code> 로 화면 맨 위에 <strong>패널 | 레이아웃 | 탭 | 플러그인 | pytmux</strong>
+          메뉴 막대를 엽니다. 키는 TUI 와 같습니다 — <kbd>←</kbd><kbd>→</kbd> 로 막대를 옮기고, <kbd>↓</kbd>·<kbd>Enter</kbd> 로 목록을 펼치고,
+          <kbd>Esc</kbd>·<kbd>F10</kbd> 으로 한 단계씩 닫습니다. 마우스로는 막대를 누르거나 올려 두면 됩니다. 자세한 것은 <a href="/guide/command">7장</a>.
+        </p>
+      </section>
+
+      <section>
+        <h2>명령 팔레트</h2>
+        <figure>
+          <img src="../image/gui-guide-palette.png" alt="명령 팔레트 — spl 로 좁힌 결과와 범주 탭">
+          <figcaption><kbd>prefix</kbd> <kbd>:</kbd> 로 연 팔레트에 <code>spl</code> 을 친 모습. 위쪽 범주 탭으로도 좁힙니다.</figcaption>
+        </figure>
+        <p>
+          <kbd>prefix</kbd> <kbd>:</kbd>(또는 <kbd>F12</kbd>)는 TUI 의 명령 프롬프트와 같은 명령을 받는 <strong>팔레트</strong>를 엽니다.
+          열자마자 쓸 수 있는 명령이 설명과 함께 다 보이고, 치는 대로 좁혀집니다. 설명 문구는 TUI 와 같습니다.
+        </p>
+        <ul>
+          <li><strong>선택지가 있는 명령</strong>을 다 치면 입력줄에 선택지 칩이 뜨고, <kbd>←</kbd><kbd>→</kbd> 로 골라 <kbd>Enter</kbd> 로 실행합니다.</li>
+          <li><code class="nb">run-shell</code> · <code class="nb">send-keys</code> · <code class="nb">remote-attach</code> 처럼 자유 입력인 명령은 <strong>지난 입력이 후보로</strong> 뜹니다 — TUI 와 같은 이력 파일입니다.</li>
+          <li><code class="nb">kill-pane</code> 같은 패널을 겨누는 명령을 치는 동안에는 대상 패널 테두리가 경고색이 됩니다.</li>
+          <li>친 <code>set</code> 은 이번 실행에서만 바뀝니다. 설정 파일에 남기려면 설정 화면에서 바꿉니다(TUI 와 같습니다).</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>탭</h2>
+        <figure>
+          <img src="../image/gui-guide-switcher.png" alt="탭 스위처 — 패널 하위행이 펼쳐진 탭 목록">
+          <figcaption><kbd>esc</kbd> <kbd>Tab</kbd> 탭 스위처. 패널이 여럿인 탭은 패널 줄이 펼쳐져 그 패널로 바로 갑니다.</figcaption>
+        </figure>
+        <ul>
+          <li><strong>탭 스위처</strong>(<kbd>esc</kbd> <kbd>Tab</kbd>) · <strong>트리</strong>(<kbd>prefix</kbd> <kbd>w</kbd>) · 번호 전환은 TUI 와 같습니다(<a href="/guide/tabs">4장</a>).</li>
+          <li><strong>미리보기</strong> — 비활성 탭에 마우스를 잠시 올려 두면 그 탭 화면의 축소판이 탭 아래에 뜹니다. GUI 에만 있습니다.</li>
+          <li><strong>탭 끌기</strong> — 다른 탭 위에 놓으면 순서가 바뀌고, 고정 여부가 다른 탭 위에 놓으면 고정·해제됩니다. <strong>패널 위에 놓으면</strong> 그 탭이 지금 탭의 분할 패널로 합쳐집니다(놓는 자리에 따라 좌우·상하가 갈리고, 대상의 절반이 강조됩니다).</li>
+          <li>고정한 탭은 탭바 오른쪽에 모여 고정 묶음 안에서 1번부터 번호가 매겨집니다.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>마우스</h2>
+        <p>마우스 규칙은 <a href="/guide/mouse">6장</a>과 같습니다. GUI 에서 기억해 둘 것만 추립니다.</p>
+        <ul>
+          <li><strong>평드래그</strong> = 선택하고 놓으면 복사(pytmux 버퍼 + OS 클립보드). 끄는 동안 고른 범위가 반전으로 칠해지고, 그 범위가 그대로 복사됩니다.
+            누른 자리에서 <code>mouse-drag-threshold</code>(기본 3칸) 이상 움직여야 선택이 되어, 살짝 밀린 클릭이 클립보드를 덮지 않습니다.</li>
+          <li><strong>Shift+드래그</strong> = 패널 안 앱에 마우스를 그대로 넘깁니다. 둘을 맞바꾸려면 <code>set mouse-drag-copy shift</code>.</li>
+          <li><strong>패널 머리 끌기</strong> — 다른 패널에 놓으면 자리를 바꾸고, 탭에 놓으면 그 탭으로, <code>+</code> 에 놓으면 새 탭이 됩니다.</li>
+          <li><strong>블록 본문 오른쪽 클릭</strong> — 셸·Claude 블록이 잡힌 패널에서 블록을 고르고 «프롬프트 복사 / 응답 복사 / 전체 블록 복사» 메뉴를 띄웁니다
+            (블록은 <a href="/guide/plugin/blocks">blocks 플러그인</a>). 그 밖의 오른쪽 클릭은 마우스를 쓰는 앱이면 앱으로 갑니다.</li>
+          <li><strong>팝업이 떠 있으면 마우스는 팝업이 먼저</strong>입니다. <code>display-popup</code> 안의 앱(top 등)이 마우스를 원하면 팝업 안의 클릭·휠은 그 앱으로 갑니다.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>설정</h2>
+        <figure>
+          <img src="../image/gui-guide-settings.png" alt="설정 화면 — 왼쪽 범주 탭과 표시 범주의 값들">
+          <figcaption>설정 화면(팔레트에서 <code>settings</code>). 켜고 끄는 값은 토글 스위치로 보입니다.</figcaption>
+        </figure>
+        <p>
+          설정 화면의 탭과 줄은 TUI 와 같고(<a href="/guide/config">14장</a>), 바꾼 값은 <strong>같은 설정 파일</strong>에 적혀 두 클라이언트에 함께 적용됩니다.
+          GUI 에만 있는 줄은 <strong>표시</strong> 범주에 있습니다 — TUI 에서는 이것들을 터미널 앱이 정하기 때문입니다.
+          TUI 는 모르는 줄을 조용히 넘기므로 같은 파일에 적어도 안전합니다.
+        </p>
+        <table>
+          <thead><tr><th>옵션</th><th>뜻</th></tr></thead>
+          <tbody>
+            <tr><td><code>font-scale</code></td><td>앱 전체 글자 크기 배율(<kbd>Ctrl+=</kbd>/<kbd>Ctrl+-</kbd> 가 바꾸는 값)</td></tr>
+            <tr><td><code>font-family</code></td><td>고정폭 글꼴 이름. 팔레트에서 <code>font &lt;이름&gt;</code> 으로도 바꿉니다 — 이 컴퓨터에 설치된 글꼴 이름이 자동완성됩니다</td></tr>
+            <tr><td><code>font-family-cjk</code></td><td>한글·CJK 글자만 따로 쓸 글꼴. 칸 폭은 <code>font-family</code> 기준을 그대로 씁니다</td></tr>
+            <tr><td><code>cursor-style</code> · <code>cursor-thickness</code> · <code>cursor-color</code> · <code>cursor-blink</code> · <code>cursor-blink-interval</code></td><td>커서 모양(hollow · block · underline · bar) · 두께 · 색 · 깜빡임 · 주기</td></tr>
+          </tbody>
+        </table>
+        <p>
+          UI 언어는 <code class="nb">lang</code> 명령(또는 설정 화면의 언어 줄)으로 한국어 ↔ English 를 바로 바꿉니다. TUI 와 같은 파일에 남아 한쪽에서 바꾸면 다른 쪽도 따라옵니다.
+        </p>
+      </section>
+
+      <section>
+        <h2>TUI 와 달라도 되는 것</h2>
+        <p>
+          GUI 는 TUI 와 <strong>같게 구는 것</strong>이 목표라, 다르게 굴어도 되는 자리를 셋으로 정해 두었습니다. 그 밖의 차이는 결함으로 봅니다.
+        </p>
+        <ul>
+          <li><strong>터미널이 못 주는 키</strong> — 예: <kbd>Ctrl+=</kbd> 글자 크기, 맥 <kbd>Cmd+V</kbd>.</li>
+          <li><strong>픽셀 단위 그림</strong> — 예: 실제 선으로 그리는 패널 테두리와 스플리터, RTT 그래프의 막대, 탭 미리보기, 토글 스위치.</li>
+          <li><strong>OS 창 통합</strong> — 예: 창 크기·위치, 앱 아이콘, OS 클립보드와 입력기 직접 사용.</li>
+        </ul>
+        <p>
+          그래서 «TUI 에서는 되는데 GUI 에서는 안 된다» 를 만나면 GUI 쪽 문제일 가능성이 큽니다. 세션은 서버가 들고 있으니,
+          같은 서버에 TUI 로 붙어 하던 일을 그대로 이어 갈 수 있습니다.
+        </p>
+      </section>
+
+      <section>
+        <h2>문제 해결</h2>
+        <ul>
+          <li><strong>엉뚱한 서버에 붙었다</strong> — <code>PYTMUX_HOME</code> 이 서로 다른지 봅니다. 서버 · TUI · GUI 가 <strong>같은 <code>PYTMUX_HOME</code></strong> 이어야 같은 세션입니다.</li>
+          <li><strong>화면이 굳었다</strong> — 팔레트에서 <code class="nb">reconnect</code>(별칭 <code>resync</code>). 소켓만 다시 세우고 서버 · 셸 · 탭 배치는 그대로입니다.</li>
+          <li><strong>서버까지 다시</strong> — <code class="nb">restart-server</code>(셸은 산다) · <code class="nb">restart-all</code>(클라이언트도 다시 띄움). 실행 전에 안전 점검을 지납니다 — <a href="/guide/restart">12장</a>.</li>
+          <li><strong>«재접속 실패» 가 남았다</strong> — 서버가 밖에서 강제 종료됐는지 봅니다. 그 서버의 셸은 이미 없습니다.</li>
+          <li><strong>창이 뜨지 않는 곳</strong>(ssh 로만 들어간 컴퓨터 등)에서는 파이썬 TUI(<code>pytmux</code>)가 같은 조작을 제공합니다.</li>
+        </ul>
+        <p>
+          스크립트에서 화면을 확인할 때는 <code>pytmux-gui --frame-dump=&lt;파일.png&gt;</code> 가 창을 띄워 실제로 그린 프레임을 PNG 로 남기고 끝납니다.
+          <code>--frame-keys="esc,:,s,p,l"</code> 로 그 전에 키를 넣을 수 있습니다(이 장의 그림이 그렇게 찍은 것입니다).
+        </p>
+      </section>
+
+    </main>
+  </div>
+</div>
+<script src="../guide-nav.js" defer></script>
+<script src="../lightbox.js" defer></script>
+</body>
+</html>
