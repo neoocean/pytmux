@@ -27,6 +27,15 @@ async def _with_app(coro, size=(60, 20)):
             # 첫 레이아웃이 올 때까지 — 고정 대기는 느린 러너에서 플레이크다(대기 규약).
             assert await wait_until(pilot, lambda: app.layout.get("panes")), \
                 "첫 레이아웃이 안 왔다"
+            # 셸이 프롬프트를 그려 커서가 0열을 떠날 때까지. 아래 시험들은 패널 왼쪽 위
+            # 셀의 반전을 보는데, 셸이 아직 안 떴으면 거기 **커서**(반전)가 있어 블록
+            # 강조와 구분이 안 된다 — Windows 인프로세스 spawn 이 비동기가 된 뒤(pytmux-718)
+            # 실제로 그 창이 열렸다. 커서가 안 움직이는 셸이면 시한 뒤 그대로 진행한다.
+            def _prompted():
+                content = app.pane_content.get(app.layout.get("active"))
+                cur = content[1] if content else None
+                return bool(cur) and cur[0] > 0
+            await wait_until(pilot, _prompted)
             await coro(app, pilot, srv)
     finally:
         await teardown(srv, task, sock)

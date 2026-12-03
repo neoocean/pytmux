@@ -31,6 +31,10 @@
 """
 from __future__ import annotations
 
+import asyncio
+from collections import deque
+from concurrent.futures import Future
+import contextlib
 import os
 import select
 import struct
@@ -151,7 +155,8 @@ class PtyProcess:
     def write(self, data: bytes) -> None:
         raise NotImplementedError
 
-    def set_winsize(self, rows: int, cols: int) -> None:
+    def set_winsize(self, rows: int, cols: int) -> bool | None:
+        """Resize the PTY. Return False when the size was not applied."""
         raise NotImplementedError
 
     def terminate(self) -> None:
@@ -162,6 +167,14 @@ class PtyProcess:
         """강제 종료(Unix SIGKILL)."""
         raise NotImplementedError
 
+    def kill_tree(self) -> Optional[bool]:
+        """셸과 그 자손까지 끝낸다(pytmux-722 close-tab). True = 전부 끝남을 확인 ·
+        False = 셸만 끝냈다(자손이 남았을 수 있다) · None = 확인할 길이 없다.
+        기본은 kill() 로 떨어진다. 블로킹일 수 있어 서버 루프에서 부르지 않는다."""
+        with contextlib.suppress(Exception):
+            self.kill()
+        return None
+
     def reap(self, *, block: bool = False) -> Optional[int]:
         """자식 좀비 회수. 종료됐으면 상태값, 아직이면 None."""
         raise NotImplementedError
@@ -169,6 +182,180 @@ class PtyProcess:
     def close(self) -> None:
         """master fd / ConPTY 핸들 해제(이미 닫혔으면 무시)."""
         raise NotImplementedError
+
+
+# Shutdown waits for these workers once, with a shared deadline. A stuck native
+# close can outlive that deadline without keeping the process alive.
+CLOSE_SETTLE_TIMEOUT = 3.0
+
+
+def _start_close_worker(done, close, name):
+    def run():
+        try:
+            close()
+        except BaseException as exc:
+            done.set_exception(exc)
+        else:
+            done.set_result(None)
+
+    done.set_running_or_notify_cancel()
+    threading.Thread(target=run, name=name, daemon=True).start()
+
+
+def begin_pty_close(pty, *, reap=True, terminate=False, tree=False):
+    if isinstance(pty, _OwnedConPty):
+        return pty.begin_close(terminate=terminate, tree=tree)
+    if isinstance(pty, _WinPty):
+        # The fallback can have callbacks queued before its worker cancels the read.
+        pty._on_data = pty._on_eof = None
+
+    def close():
+        if tree:
+            with contextlib.suppress(Exception):
+                pty.kill_tree()
+        elif terminate:
+            with contextlib.suppress(Exception):
+                pty.terminate()
+        with contextlib.suppress(Exception):
+            pty.stop_reader()
+        with contextlib.suppress(Exception):
+            pty.close()
+        if reap:
+            with contextlib.suppress(Exception):
+                pty.reap(block=False)
+
+    done = Future()
+    _start_close_worker(done, close, "pty-close")
+    return done
+
+
+def track_pty_close(loop, closes, done):
+    future = asyncio.wrap_future(done, loop=loop)
+    closes.add(future)
+
+    def finished(future):
+        closes.discard(future)
+        if not future.cancelled():
+            future.exception()
+
+    future.add_done_callback(finished)
+    return future
+
+
+async def settle_pty_closes(loop, closes):
+    deadline = loop.time() + CLOSE_SETTLE_TIMEOUT
+    while closes:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return
+        _, pending = await asyncio.wait(closes, timeout=remaining)
+        if pending:
+            return
+
+
+class PendingPty(PtyProcess):
+    """생성 중인 Windows 패널. 큐와 reader 상태는 루프 스레드가 소유한다."""
+
+    _QUEUE_LIMIT = 1024 * 1024
+    _OP_COST = 64  # resize 와 짧은 입력도 큐 용량을 차지한다.
+
+    def __init__(self, on_overflow):
+        self._queue = deque()
+        self._queued = 0
+        self._on_overflow = on_overflow
+        self._reader = None
+        self._paused = False
+        # executor 결과가 루프에 배달되기 전에 취소되거나 루프가 멎을 수 있다.
+        self._lock = threading.Lock()
+        self._result = None
+        self.closed = False
+
+    def spawn(self, argv, **kwargs) -> None:
+        """작업 스레드에서 생성하고, 닫힌 패널이면 여기서 PTY를 회수한다."""
+        with self._lock:
+            if self.closed:
+                return
+        pty = spawn(argv, **kwargs)
+        with self._lock:
+            if not self.closed:
+                self._result = pty
+                return
+        self._dispose(pty)
+
+    def take_result(self) -> Optional[PtyProcess]:
+        with self._lock:
+            pty, self._result = self._result, None
+            return pty
+
+    @staticmethod
+    def _dispose(pty: PtyProcess) -> None:
+        with contextlib.suppress(Exception):
+            pty.terminate()
+        with contextlib.suppress(Exception):
+            pty.close()
+
+    def _enqueue(self, op, args, payload_size=0) -> None:
+        if self.closed:
+            return
+        cost = self._OP_COST + payload_size
+        self._queue.append((op, args, cost))
+        self._queued += cost
+        if self._queued > self._QUEUE_LIMIT:
+            while self._queued > self._QUEUE_LIMIT:
+                self._queued -= self._queue.popleft()[2]
+            if self._on_overflow is not None:
+                report, self._on_overflow = self._on_overflow, None
+                report()
+
+    def write(self, data: bytes) -> None:
+        if data:
+            self._enqueue("write", (data,), len(data))
+
+    def set_winsize(self, rows: int, cols: int) -> bool:
+        self._enqueue("set_winsize", (rows, cols))
+        return False
+
+    def start_reader(self, loop, on_data: OnData, on_eof: OnEof) -> None:
+        self._reader = (loop, on_data, on_eof)
+
+    def stop_reader(self) -> None:
+        self._reader = None
+
+    def pause_reader(self) -> None:
+        self._paused = True
+
+    def resume_reader(self) -> None:
+        self._paused = False
+
+    def activate(self, pty: PtyProcess) -> None:
+        if self._reader is not None:
+            pty.start_reader(*self._reader)
+            if self._paused:
+                pty.pause_reader()
+        while self._queue:
+            op, args, cost = self._queue.popleft()
+            self._queued -= cost
+            with contextlib.suppress(OSError):
+                getattr(pty, op)(*args)
+
+    def terminate(self) -> None:
+        self.close()
+
+    kill = terminate
+
+    def reap(self, *, block: bool = False) -> Optional[int]:
+        return None
+
+    def close(self) -> None:
+        with self._lock:
+            self.closed = True
+            pty, self._result = self._result, None
+        self._queue.clear()
+        self._queued = 0
+        self._on_overflow = None
+        self.stop_reader()
+        if pty is not None:
+            self._dispose(pty)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -350,6 +537,18 @@ class _UnixPty(PtyProcess):
 
     def kill(self) -> None:
         self._signal_group(_SIGKILL)
+
+    def kill_tree(self) -> Optional[bool]:
+        """셸 그룹에 더해 **전경 작업 그룹**(셸이 띄운 앱)에도 SIGHUP(pytmux-722).
+        작업 제어 셸은 앱을 제 그룹에 띄워 셸 그룹만 치면 앱이 남는다. SIGKILL 로
+        시작하지 않는 까닭은 `_retire_pty` 와 같다(종료 훅 · fullscreenBootPending).
+        확인 사살은 서버의 종전 길이 한다 — 여기서는 확인할 길이 없어 None."""
+        with contextlib.suppress(OSError, ValueError):
+            fg = os.tcgetpgrp(self._fd) if self._fd >= 0 else -1
+            if fg > 0 and fg != os.getpgid(0):
+                os.killpg(fg, _SIGHUP)
+        self._signal_group(_SIGHUP)
+        return None
 
     def _signal_group(self, sig: int) -> None:
         """자식 셸의 **프로세스 그룹**에 시그널. 자기 그룹은 절대 쏘지 않는다.
@@ -574,14 +773,15 @@ class _WinPty(PtyProcess):
         except Exception:
             pass  # 이미 닫힘/죽음 — 무해(연결 끊긴 정상 경로)
 
-    def set_winsize(self, rows: int, cols: int) -> None:
+    def set_winsize(self, rows: int, cols: int) -> bool:
         pty = self._pty
         if pty is None:
-            return
+            return False
         try:
             pty.set_size(max(1, cols), max(1, rows))  # 주의: (cols, rows) 순서
         except Exception:
-            pass
+            return False
+        return True
 
     # NOTE(#28): 아래 정리 경로의 광역 `except Exception` 은 의도적이다 — pywinpty 는
     # OSError 가 아닌 자체 `winpty.WinptyError` 를 던질 수 있어, 좁히면 종료/정리 중
@@ -666,9 +866,15 @@ class _OwnedConPty(PtyProcess):
     들어가고, 버퍼를 넘는 대량 paste 버스트만 conhost 드레인까지 블록할 수 있다(opt-in 한계).
     """
 
+    _close_lock = threading.Lock()
+    _close_done = None
+    _reader = None
+
     def __init__(self, argv, *, cols: int, rows: int, cwd, env):
         from . import conpty
 
+        self._close_lock = threading.Lock()
+        self._close_done = None
         self._cp = None
         self._loop = None
         self._on_data: Optional[OnData] = None
@@ -708,20 +914,19 @@ class _OwnedConPty(PtyProcess):
         self.pid = cp.pid
 
     def start_reader(self, loop, on_data: OnData, on_eof: OnEof) -> None:
-        self._loop = loop
-        self._on_data = on_data
-        self._on_eof = on_eof
-        self._reader = threading.Thread(
-            target=self._read_loop, name=f"owned-conpty-{self.pid}", daemon=True)
-        self._reader.start()
-        # 자식 종료 감시 스레드: 동기 ReadFile 은 자식이 스스로 죽어도(예: 셸의 exit)
-        # conhost 가 살아있으면 EOF 를 안 줘 reader 가 영원히 블록한다 → _fire_eof
-        # 미발생 → 패널이 좀비로 남는다(원격 페더레이션에선 닫혀야 할 원격 탭이 유지).
-        # 별도 스레드가 자식 종료를 기다렸다가 콘솔을 hangup 해 read 를 EOF 로 깨운다.
-        self._watcher = threading.Thread(
-            target=self._watch_exit, name=f"owned-conpty-wait-{self.pid}",
-            daemon=True)
-        self._watcher.start()
+        with self._close_lock:
+            if self._close_done is not None or self._reader is not None:
+                return
+            self._loop = loop
+            self._on_data = on_data
+            self._on_eof = on_eof
+            self._reader = threading.Thread(
+                target=self._read_loop, name=f"owned-conpty-{self.pid}", daemon=True)
+            self._reader.start()
+            # A dead child does not produce pipe EOF while conhost is still alive.
+            self._watcher = threading.Thread(
+                target=self._watch_exit, name=f"owned-conpty-wait-{self.pid}", daemon=True)
+            self._watcher.start()
 
     def _watch_exit(self) -> None:
         """자식 프로세스 종료를 기다렸다가 ConPTY 를 hangup 해 블로킹 read 를 EOF 로
@@ -741,33 +946,25 @@ class _OwnedConPty(PtyProcess):
                 break                       # 자식 종료 감지
         if self._stop.is_set():
             return                          # teardown 경로가 이미 처리
-        c = self._cp
-        if c is not None:
-            # ClosePseudoConsole → conhost 쓰기단 닫힘 → reader 의 블로킹 read 가 b""
-            # 로 빠져나가 _read_loop 가 _fire_eof 를 친다(→ server._pane_eof). close()
-            # 는 _ConPty 내부 _closed 가드로 멱등 — backend close() 와 경쟁해도 안전.
-            try:
-                c.close()
-            except OSError:
-                pass
+        self._exit = ec
+        self.begin_close(natural=True)
 
     def _read_loop(self) -> None:
         cp = self._cp
-        while not self._stop.is_set():
-            if not self._resume_evt.is_set():
-                self._resume_evt.wait()
-                if self._stop.is_set():
-                    break
+        while True:
+            self._resume_evt.wait()
             try:
-                # FEED_SLICE 단위로 끊어 읽어 백프레셔 응답성 + 인라인 ingest(#1.5).
-                data = cp.read(_OWNED_READ_CHUNK)   # 블로킹, raw 바이트
+                data = cp.read(_OWNED_READ_CHUNK)
             except OSError:
                 break
             if not data:
-                break   # EOF: 자식 종료 / conhost 닫힘 / close()
-            # raw 바이트를 그대로 전달(디코드 안 함) — 손상 원점 회피.
-            self._post(self._deliver, data)
-        self._post(self._fire_eof)
+                break
+            # 자식이 스스로 끝난 닫기(natural)는 마지막 출력을 그대로 건넨다. 명시적
+            # 닫기(_stop)만 남은 출력을 버리며 파이프를 비운다.
+            if not self._stop.is_set():
+                self._post(self._deliver, data)
+        if not self._stop.is_set():
+            self._post(self._fire_eof)
 
     def _post(self, fn, *args) -> None:
         """리더 스레드 → 이벤트 루프로 콜백 전달. teardown 중 루프가 이미 닫혔으면
@@ -795,12 +992,15 @@ class _OwnedConPty(PtyProcess):
             cb()
 
     def stop_reader(self) -> None:
-        self._stop.set()
-        self._resume_evt.set()   # 백프레셔로 멈춘 리더를 깨워 _stop 을 보게 한다
-        # 블로킹 read 는 close()/ClosePseudoConsole 의 EOF 로 빠져나온다.
+        # Detach callbacks and stop the watcher while continuing to drain the pipe.
+        with self._close_lock:
+            self._stop.set()
+            self._resume_evt.set()
 
     def pause_reader(self) -> None:
-        self._resume_evt.clear()
+        with self._close_lock:
+            if self._close_done is None and not self._stop.is_set():
+                self._resume_evt.clear()
 
     def resume_reader(self) -> None:
         self._resume_evt.set()
@@ -814,14 +1014,15 @@ class _OwnedConPty(PtyProcess):
         except OSError:
             pass
 
-    def set_winsize(self, rows: int, cols: int) -> None:
+    def set_winsize(self, rows: int, cols: int) -> bool:
         cp = self._cp
         if cp is None:
-            return
+            return False
         try:
-            cp.resize(cols, rows)   # 주의: (cols, rows) 순서
+            # 주의: (cols, rows) 순서. 적용 여부는 탭 전환 증거(710)가 쓴다.
+            return cp.resize(cols, rows) is not False
         except OSError:
-            pass
+            return False
 
     def terminate(self) -> None:
         cp = self._cp
@@ -833,6 +1034,13 @@ class _OwnedConPty(PtyProcess):
         if cp is not None:
             cp.terminate()   # Windows 엔 graceful/force 구분이 없음
 
+    def kill_tree(self) -> Optional[bool]:
+        cp = self._cp
+        if cp is None:
+            return None
+        self.tree_result = cp.kill_tree()
+        return self.tree_result
+
     def reap(self, *, block: bool = False) -> Optional[int]:
         cp = self._cp
         if cp is None:
@@ -842,29 +1050,55 @@ class _OwnedConPty(PtyProcess):
         except OSError:
             return self._exit
 
+    def begin_close(self, *, natural=False, terminate=False, tree=False) -> Future:
+        """Start teardown once and share its completion with every caller."""
+        with self._close_lock:
+            if not natural:
+                self._stop.set()
+            if self._close_done is not None:
+                return self._close_done
+            done = self._close_done = Future()
+            self._resume_evt.set()
+        _start_close_worker(done, lambda: self._close(terminate, tree),
+                            "owned-conpty-close")
+        return done
+
     def close(self) -> None:
-        self._stop.set()
-        self._resume_evt.set()
-        cp, self._cp = self._cp, None
-        if cp is not None:
-            try:
-                ec = cp.exit_code()
-                if ec is not None:
-                    self._exit = ec
-            except OSError:
-                pass
-            # ClosePseudoConsole → conhost hangup → 자식 트리 종료 + 블로킹 read EOF.
-            try:
-                cp.close()
-            except OSError:
-                pass
-        # M3: daemon reader/watcher 스레드를 join 해 teardown 을 결정적으로 만든다.
-        # cp.close()(ClosePseudoConsole)가 블로킹 read 를 EOF 로 깨우고 watcher 는 _stop
-        # 을 보고 빠진다. join 없이는 in-flight ReadFile 이 닫힌(재할당될) 핸들을 읽는
-        # use-after-close 경합이 이론상 남고 teardown 완료 시점이 불확정이라(테스트
-        # 플레이크·드문 stale EOF) — 짧은 타임아웃으로 best-effort join 후 참조 해제.
-        cur = threading.current_thread()
-        for th in (self._reader, self._watcher):
-            if th is not None and th is not cur and th.is_alive():
-                th.join(2.0)
+        self.begin_close().result()
         self._reader = self._watcher = None
+
+    def _close(self, terminate: bool, tree: bool = False) -> None:
+        cp = self._cp
+        if tree and cp is not None:
+            # 앱·셸·손자 전부(패널 Job) — 그 뒤 의사 콘솔 해체는 종전 길 그대로.
+            with contextlib.suppress(Exception):
+                self.tree_result = cp.kill_tree()
+        elif terminate:
+            with contextlib.suppress(Exception):
+                self.terminate()
+        reader = self._reader
+        if cp is not None and reader is None:
+            # Spawns can be discarded before their callbacks have been attached.
+            reader = threading.Thread(target=self._read_loop, daemon=True)
+            reader.start()
+
+        def join_io():
+            for thread in (reader, self._watcher):
+                if thread is not None:
+                    thread.join()
+
+        try:
+            if cp is None:
+                join_io()
+            elif hasattr(cp, "close_with_reader"):
+                cp.close_with_reader(join_io)
+            else:
+                # Lightweight backends can close their pipe without native handles.
+                try:
+                    cp.close()
+                finally:
+                    join_io()
+        finally:
+            if cp is not None and self._exit is None:
+                self._exit = getattr(cp, "_exit", None)
+            self._cp = None

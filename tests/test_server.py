@@ -2084,7 +2084,7 @@ async def test_command_table_disposition_golden():
         "set_nest_auto_attach": FULL, "set_exit_empty": FULL, "set_vt_parser": FULL,
         "set_plugin_enabled": HANDLED,
         # 윈도우/세션 종료
-        "kill_window": HANDLED, "rename_session": FULL, "new_session": HANDLED,
+        "kill_window": HANDLED, "close_window": HANDLED, "rename_session": FULL, "new_session": HANDLED,
         "switch_session": HANDLED, "detach_others": HANDLED,
         "kill_session": HANDLED, "kill_server": HANDLED,
         "restart_server": HANDLED,
@@ -3514,7 +3514,7 @@ async def test_request_redraw_window_scope_nudges_only_the_active_tab():
         hidden = {id(p) for p in sess.tabs[1].window.panes()}
         induced, nudged = [], []
         srv._induce_redraw_all = lambda: induced.append(1)
-        srv._nudge_winsize = lambda p, *, win_gap: nudged.append(id(p))
+        srv._nudge_winsize = lambda p, *, win_gap, switch_wait: nudged.append(id(p))
         reader, writer = await ipc.open_connection(sock)
         await write_msg(writer, {"t": "hello", "proto": PROTO_VERSION,
                                  "cols": 80, "rows": 24, "token": srv.auth_token})
@@ -3565,9 +3565,11 @@ class _SwitchRedrawWriter:
 
 
 def _switch_redraw_fixture():
+    from pytmuxlib import plugins
     from pytmuxlib.model import ClientConn, Pane, Session, Split, Tab, Window
 
-    srv = pytmux.Server("switch-redraw-test")
+    with harness.patched(plugins, load=lambda: plugins.Registry([])):
+        srv = pytmux.Server("switch-redraw-test")
     sess = Session("test", Pane(-1, -1, 80, 24))
     a, b = Pane(-1, -1, 40, 24), Pane(-1, -1, 40, 24)
     root = Split("lr", a, b, 0.5)
@@ -3581,7 +3583,7 @@ def _switch_redraw_fixture():
         client.session = sess
         srv.clients.append(client)
     nudges = []
-    srv._nudge_winsize = lambda p, *, win_gap: nudges.append((p.id, win_gap))
+    srv._nudge_winsize = lambda p, *, win_gap, switch_wait: nudges.append((p.id, win_gap))
     return srv, sess, requester, observer, nudges
 
 

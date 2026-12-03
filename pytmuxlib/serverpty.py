@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import functools
 import gc
 import hmac
 import os
@@ -16,6 +17,7 @@ import time
 from . import ipc, proc, pty_backend, sshwrap
 from .model import Pane, Session, coalesce_alt_repaints
 from .protocol import FEED_SLICE, MIN_H, MIN_W
+from .ptyhostclient import _RemotePtyProcess
 
 
 # §1.7 중첩 능동 감지(in-band): 패널 안 프로그램이 XTVERSION(ESC[>0q)으로 "호스트
@@ -239,19 +241,38 @@ class ServerPtyMixin:
     def _attach_reader(self, pane: Pane) -> None:
         """패널 PTY 의 읽기를 시작한다(on_data/on_eof 는 이벤트 루프 스레드에서 호출)."""
         self._stop_pane_feed(pane)   # 재attach 시 이전 드레인 잔여 상태 초기화
-        pane.pty.start_reader(
+        pty = pane.pty
+        options = {}
+        if isinstance(pty, _RemotePtyProcess):
+            options["on_resize_ack"] = (
+                lambda switch: self._on_pane_resize_ack(pane, pty, switch))
+        pty.start_reader(
             self.loop,
-            lambda d, p=pane: self._on_pane_data(p, d),
-            lambda p=pane: self._pane_eof(p))
+            lambda d: self._on_pane_data(pane, d),
+            lambda: self._pane_eof(pane), **options)
+
+    def _on_pane_resize_ack(self, pane, pty, switch):
+        wait = getattr(pane, "_switch_wait", None)
+        if (pane.pty is pty and self._pty_host is pty.client
+                and wait is not None and wait[0] == switch
+                and pane._switch_arm is None):
+            pane._switch_arm = (*wait, pane._rx_bytes)
 
     def spawn_pane(self, cols: int, rows: int, cwd: str | None = None,
                    cmd: str | None = None, keep_shell: bool = False) -> Pane:
         if self._pty_host is not None:        # host 모드(옵션 C, Windows 세션유지)
             return self._spawn_pane_host(cols, rows, cwd, cmd, keep_shell)
         key = _new_pane_key()
+        cols, rows = max(MIN_W, cols), max(MIN_H, rows)
+        if pty_backend.IS_WINDOWS:
+            pane = Pane(-1, -1, cols, rows,
+                        vt_parser=getattr(self, "vt_parser", "native"))
+            pane.osc_handler = self.plugins.pane_osc
+            self._start_local_spawn(pane, key, cwd, cmd, keep_shell)
+            return pane
         proc = self._fork_shell(cols, rows, cwd, cmd, keep_shell, pane_key=key)
         fd = proc.fileno() if hasattr(proc, "fileno") else -1
-        pane = Pane(proc.pid, fd, max(MIN_W, cols), max(MIN_H, rows),
+        pane = Pane(proc.pid, fd, cols, rows,
                     vt_parser=getattr(self, "vt_parser", "native"))
         pane.pane_key = key
         # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
@@ -259,6 +280,86 @@ class ServerPtyMixin:
         pane.pty = proc
         self._attach_reader(pane)
         return pane
+
+    def _start_local_spawn(self, pane: Pane, key: str, cwd, cmd=None,
+                           keep_shell: bool = False) -> None:
+        argv, env = self._shell_argv_env(cmd, keep_shell=keep_shell, pane_key=key)
+        if getattr(self, "_local_spawn_lock", None) is None:
+            self._local_spawn_lock = asyncio.Lock()
+            self._local_spawns = set()
+        pending = pty_backend.PendingPty(lambda: self._log_error(
+            "spawn_pane", f"pane {pane.id}: pending PTY queue overflow", exc=False))
+        pane.pane_key = key
+        pane.pty = pending
+        self._attach_reader(pane)
+        self._local_spawns.add(pending)
+        spawn = functools.partial(pending.spawn, argv, cols=max(MIN_W, pane.cols),
+                                  rows=max(MIN_H, pane.rows), cwd=cwd, env=env)
+        self._spawn(self._complete_local_spawn(pane, pending, spawn), "local_pty_spawn")
+
+    async def _complete_local_spawn(self, pane: Pane, pending, spawn) -> None:
+        pty = None
+        try:
+            async with self._local_spawn_lock:
+                if pending.closed or not self.running or pane.pty is not pending:
+                    return
+                await self.loop.run_in_executor(None, spawn)
+            if pending.closed or not self.running or pane.pty is not pending:
+                return
+            pty = pending.take_result()
+            pane.pty = pty
+            pane.child_pid = pty.pid
+            pane.master_fd = pty.fileno() if hasattr(pty, "fileno") else -1
+            pending.activate(pty)
+        except Exception:
+            if (not pending.closed and self.running
+                    and (pane.pty is pending or pane.pty is pty)):
+                self._log_error("spawn_pane", f"pane {pane.id}")
+                self._pane_eof(pane, spawn_failed=True, terminate=pty is not None)
+        finally:
+            pending.close()
+            self._local_spawns.discard(pending)
+
+    def shutdown(self):
+        # 팝업과 트리에 아직 들어가지 않은 패널도 루프가 멎기 전에 생성 취소.
+        for pending in getattr(self, "_local_spawns", ()):
+            pending.close()
+        if getattr(self, "_shutdown_after_close", None) is not None:
+            return
+        if pty_backend.IS_WINDOWS:
+            self.running = False
+            for sess in self.sessions.values():
+                panes = [pane for tab in sess.tabs for pane in tab.window.panes()]
+                popup = getattr(sess, "popup", None)
+                if popup and popup.get("pane") is not None:
+                    panes.append(popup["pane"])
+                for pane in panes:
+                    if self._close_local_pty(pane.pty, terminate=True):
+                        pane.pty = None
+            if getattr(self, "_pty_closes", None):
+                self._shutdown_after_close = self._spawn(self._settle_closes(), "settle_pty_closes")
+                return
+        super().shutdown()
+
+    async def _settle_closes(self):
+        try:
+            await pty_backend.settle_pty_closes(self.loop, self._pty_closes)
+        finally:
+            super().shutdown()
+
+    def _close_local_pty(self, pty, *, terminate=False, tree=False):
+        """Queue native Windows teardown. Proxies and Unix PTYs use their loop paths.
+
+        tree=True(close-tab · pytmux-722): 셸만이 아니라 패널 Job 의 앱·손자까지 끝낸다 —
+        블로킹 확인 대기라 닫기 작업 스레드에서 한다."""
+        if (not pty_backend.IS_WINDOWS or pty is None
+                or isinstance(pty, (pty_backend.PendingPty, _RemotePtyProcess))):
+            return False
+        if not hasattr(self, "_pty_closes"):
+            self._pty_closes = set()
+        done = pty_backend.begin_pty_close(pty, terminate=terminate, tree=tree)
+        pty_backend.track_pty_close(self.loop, self._pty_closes, done)
+        return True
 
     def _retire_pty(self, pty_proc) -> None:
         """패널에서 떼어낸 PTY 자식을 «종료 훅이 돌 틈을 주고» 거둔다.
@@ -285,6 +386,11 @@ class ServerPtyMixin:
         ⚠ Windows 에서는 terminate 도 kill 도 TerminateProcess 라 이 걸음이 훅을
         살리지 못한다 — POSIX 전용 이득이다(그래도 해롭지 않다).
         """
+        if isinstance(pty_proc, pty_backend.PendingPty):
+            pty_proc.close()
+            return
+        if self._close_local_pty(pty_proc, terminate=True):
+            return
         with contextlib.suppress(Exception):
             pty_proc.stop_reader()
         with contextlib.suppress(Exception):
@@ -331,6 +437,10 @@ class ServerPtyMixin:
             self._pty_host.spawn(pane_id, argv, pane.cols, pane.rows,
                                  cwd=cwd, env=env)
             return
+        if pty_backend.IS_WINDOWS:
+            pane.reinit(-1, -1, pane.cols, pane.rows)
+            self._start_local_spawn(pane, key, cwd)
+            return
         proc = self._fork_shell(pane.cols, pane.rows, cwd, pane_key=key)
         fd = proc.fileno() if hasattr(proc, "fileno") else -1
         pane.reinit(proc.pid, fd, pane.cols, pane.rows)
@@ -339,6 +449,7 @@ class ServerPtyMixin:
         self._attach_reader(pane)
 
     def _on_pane_data(self, pane: Pane, data: bytes):
+        pane._rx_bytes += len(data)
         # PTY 읽기/EOF/EIO 처리는 pty_backend 가 담당하고, 여기엔 수신 바이트 처리만
         # 남는다(backend 가 on_data 를 이벤트 루프 스레드에서 부른다).
         #
@@ -478,7 +589,14 @@ class ServerPtyMixin:
         부하를 줄인다(§10 대응 ②). 옵션이 꺼져 있거나 안전 조건이 안 맞으면 no-op."""
         if not self.coalesce_repaints or not pane._feedbuf:
             return
+        # Keep post-boundary bytes in feed order until one reaches the model.
+        # Bytes already coalesced at that point belong to the pre-boundary stream.
+        arm = pane._switch_arm
+        if arm is not None and pane._fed_bytes + pane._coalesced_bytes <= arm[2]:
+            return
+        before = len(pane._feedbuf)
         pane._feedbuf = coalesce_alt_repaints(pane._feedbuf, pane.alt_active)
+        pane._coalesced_bytes += before - len(pane._feedbuf)
 
     def _gc_drain_enter(self) -> None:
         """드레인 진입: 첫 드레인이면 순환 GC 를 끈다(중첩은 깊이만 +1)."""
@@ -542,6 +660,8 @@ class ServerPtyMixin:
             t.cancel()
         pane._feed_task = None
         pane._feedbuf = b""
+        pane._rx_bytes = pane._fed_bytes = pane._coalesced_bytes = 0
+        pane._switch_wait = pane._switch_arm = None
 
     def _ingest_slice(self, pane: Pane, data: bytes):
         """수신 바이트 한 조각을 실제로 처리한다(feed + 활동/모드 스캔). _on_pane_data
@@ -550,6 +670,7 @@ class ServerPtyMixin:
         # 훅으로만 닿는다(plugins/rec). 플러그인 부재 시 no-op → 바이트를 그냥 흘려보냄.
         self.plugins.server_pty_output(self, pane, data)
         pane.feed(data)
+        pane._fed_bytes += len(data)
         pane._activity = True
         if b"\x07" in data:
             pane._bell = True
@@ -588,15 +709,18 @@ class ServerPtyMixin:
             pane.pipe_proc = None
 
 
-    def _pane_eof(self, pane: Pane):
+    def _pane_eof(self, pane: Pane, *, spawn_failed: bool = False, terminate=False):
         self._stop_pane_feed(pane)   # 진행 중 드레인 취소(정상 EOF 면 이미 빈 상태)
         if pane.pipe_proc:
             pane.pipe_proc.close()          # 밀린 것을 다 쓴 뒤 stdin 을 닫는다(스레드)
             pane.pipe_proc = None
         if pane.pty is not None:
-            pane.pty.stop_reader()
-            pane.pty.close()
-            pane.pty.reap(block=False)
+            if self._close_local_pty(pane.pty, terminate=terminate):
+                pane.pty = None
+            else:
+                pane.pty.stop_reader()
+                pane.pty.close()
+                pane.pty.reap(block=False)
         # 라이브 PTY 팝업 패널은 트리에 없으므로(_remove_pane_from_tree 가 못 찾음)
         # 팝업으로 닫는다 — 명령이 끝나면 PTY EOF 로 여기 들어와 자동으로 사라진다.
         for sess in list(self.sessions.values()):
@@ -604,4 +728,4 @@ class ServerPtyMixin:
                 sess.popup = None
                 self._broadcast_session(sess)
                 return
-        self._remove_pane_from_tree(pane)
+        self._remove_pane_from_tree(pane, spawn_failed=spawn_failed)

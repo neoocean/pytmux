@@ -337,6 +337,8 @@ class Pane:
         # 안 먹인 바이트와, 진행 중인 비동기 드레인 태스크(서버가 생성/취소 관리).
         self._feedbuf = b""
         self._feed_task = None
+        self._rx_bytes = self._fed_bytes = self._coalesced_bytes = 0
+        self._switch_wait = self._switch_arm = None
         # 버스트 감지(server._on_pane_data): 짧은 간격으로 연달아 도착하는 소형 청크의
         # 연속 횟수와 마지막 도착 시각(monotonic). Windows owned-ConPTY 처럼 read 가
         # FEED_SLICE 로 캡돼 모든 청크가 인라인 한계 이하여도, 고빈도 버스트를 감지해
@@ -465,6 +467,8 @@ class Pane:
         self._ssh_dest_ts = 0.0
         self._feedbuf = b""
         self._feed_task = None
+        self._rx_bytes = self._fed_bytes = self._coalesced_bytes = 0
+        self._switch_wait = self._switch_arm = None
         self.scroll = 0
         self.dirty = True
         self._row_cache = None       # 행 재직렬화 캐시 리셋(#8; 새 화면 객체)

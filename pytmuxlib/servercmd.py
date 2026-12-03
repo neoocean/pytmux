@@ -841,6 +841,16 @@ class ServerCmdMixin:
     @_cmd("kill_window", HANDLED)
     async def _cmd_kill_window(self, client, sess, msg):
         self.kill_window(sess)
+        await self._after_window_closed(client, sess)
+
+    @_cmd("close_window", HANDLED)
+    async def _cmd_close_window(self, client, sess, msg):
+        # close-tab(pytmux-722): kill_window 와 같되 앱·셸·손자까지 끝낸다. 원격 탭은
+        # serverremote._REMOTE_BLOCK_ACTIONS 가 여기 오기 전에 거부한다.
+        self.close_window(sess)
+        await self._after_window_closed(client, sess)
+
+    async def _after_window_closed(self, client, sess):
         if sess.name not in self.sessions:
             # 세션의 마지막 윈도우였음 → 다른 세션으로 옮기거나 종료
             if self.sessions:

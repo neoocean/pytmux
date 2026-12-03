@@ -38,8 +38,9 @@ import inspect
 import textwrap
 
 import harness  # noqa: F401  (경로 설정 + 위생 설치)
+from harness import patched, wait_for
 
-from pytmuxlib import serverpty
+from pytmuxlib import pty_backend, serverpty
 
 
 class _FakePty:
@@ -114,7 +115,9 @@ async def test_retire_asks_before_it_forces():
     orig = loop.create_task
     loop.create_task = lambda coro: scheduled.append(coro)
     try:
-        r._retire_pty(pty)
+        # 이 두 걸음은 POSIX 의 이득이다(Windows 는 아래 시험) — 상자와 무관하게 잰다.
+        with patched(pty_backend, IS_WINDOWS=False):
+            r._retire_pty(pty)
     finally:
         loop.create_task = orig
     for coro in scheduled:
@@ -123,6 +126,21 @@ async def test_retire_asks_before_it_forces():
     assert "kill" not in pty.log, ("부탁도 없이 쐈다", pty.log)
     assert pty.log == ["stop_reader", "terminate", "close"], pty.log
     assert scheduled, "뒷걸음을 태스크로 안 세웠다 — 확인 사살이 영영 안 온다"
+
+
+async def test_windows_retire_closes_off_the_loop_without_a_second_step():
+    """Windows 는 terminate 와 kill 이 같은 TerminateProcess 라 확인 사살이 무의미하다.
+    대신 닫기 전체를 작업 스레드에 넘기고(pytmux-720) 루프는 곧바로 돌아온다."""
+    loop = asyncio.get_running_loop()
+    pty = _FakePty()
+    r = _Retirer(loop)
+    with patched(pty_backend, IS_WINDOWS=True):
+        r._retire_pty(pty)
+    assert not r._bg, "Windows 에서 뒷걸음 태스크를 세웠다"
+    assert await wait_for(lambda: pty.log == ["terminate", "stop_reader", "close"],
+                          step=0.01), pty.log
+    assert await wait_for(lambda: not r._pty_closes, step=0.01)
+    assert "kill" not in pty.log
 
 
 async def test_a_child_that_goes_quietly_is_never_forced():

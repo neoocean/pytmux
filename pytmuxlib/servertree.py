@@ -63,11 +63,13 @@ class ServerTreeMixin:
 
     def kill_pane(self, sess: Session, pane: Pane):
         # 셸 자식 종료(graceful = SIGHUP). 나머지 정리는 _pane_eof.
-        if pane.pty is not None:
+        if self._close_local_pty(pane.pty, terminate=True):
+            pane.pty = None
+        elif pane.pty is not None:
             pane.pty.terminate()
         self._pane_eof(pane)
 
-    def _remove_pane_from_tree(self, pane: Pane):
+    def _remove_pane_from_tree(self, pane: Pane, *, spawn_failed: bool = False):
         # 어떤 세션/탭(윈도우)에 속하는지 탐색
         for sess in list(self.sessions.values()):
             for wi, tab in enumerate(list(sess.tabs)):
@@ -100,7 +102,8 @@ class ServerTreeMixin:
                         win.active_pane = sibling.first_pane()
                 win.invalidate_panes()  # §4.6: 리프 제거 → panes() 캐시 무효화
                 self._broadcast_session(sess)
-                if not self.sessions and self.exit_empty:
+                # 첫 셸 생성이 실패해도 prewarm 이전처럼 다음 attach 에서 재시도할 수 있다.
+                if not self.sessions and self.exit_empty and not spawn_failed:
                     self._notify_no_sessions()
                 return
 
@@ -156,10 +159,13 @@ class ServerTreeMixin:
             self._stop_pane_feed(pane)  # 진행 중 드레인 취소
         if pane is not None and pane.pty is not None:
             try:
-                pane.pty.stop_reader()
-                pane.pty.terminate()
-                pane.pty.close()
-                pane.pty.reap(block=False)
+                if self._close_local_pty(pane.pty, terminate=True):
+                    pane.pty = None
+                else:
+                    pane.pty.stop_reader()
+                    pane.pty.terminate()
+                    pane.pty.close()
+                    pane.pty.reap(block=False)
             except Exception:
                 pass
         self._broadcast_session(sess)
@@ -196,7 +202,8 @@ class ServerTreeMixin:
         pane.child_pid 는 -1 이므로 원격 pty 프록시가 host 의 'spawned' 회신으로 아는
         실제 셸 pid(_RemotePtyProcess.pid)로 폴백한다. cwd 조회·fg 명령 추정(자동
         탭이름·ssh 감지·세션종료 토큰요약)이 host 모드에서도 올바른 pid 를 쓰게 하는
-        공용 헬퍼 — 안 그러면 foreground_command(-1)=None 으로 그 기능들이 조용히 죽는다."""
+        공용 헬퍼 — 생성 중인 Windows 인프로세스 패널도 실제 pid 가 배정될 때까지
+        -1 을 반환한다."""
         if pane is None:
             return -1
         pid = getattr(pane, "child_pid", -1)
@@ -830,17 +837,25 @@ class ServerTreeMixin:
                     self._send_to(c, self._status_msg(sess, client=c)),
                     "status_broadcast")
 
-    def kill_window(self, sess: Session):
+    def kill_window(self, sess: Session, *, tree: bool = False):
+        """활성 탭을 닫는다. tree=True 는 close-tab(pytmux-722) — 셸 하나가 아니라 패널의
+        앱·셸·손자 전부를 끝낸다(Windows = 패널 Job · POSIX = 셸 그룹 + 전경 작업 그룹).
+        ⛔ ppid 트리 순회는 쓰지 않는다(PID 재사용 사고)."""
         win = sess.active_window
         if not win:
             return
         for p in win.panes():
             self._stop_pane_feed(p)     # 진행 중 드레인 취소
             if p.pty is not None:
-                p.pty.terminate()       # SIGHUP
-                p.pty.stop_reader()
-                p.pty.close()
-                p.pty.reap(block=False)
+                if self._close_local_pty(p.pty, terminate=True, tree=tree):
+                    p.pty = None
+                else:
+                    if tree and hasattr(p.pty, "kill_tree"):
+                        p.pty.kill_tree()   # host 프록시 = signal tree · POSIX = 그룹 둘 SIGHUP
+                    p.pty.terminate()       # SIGHUP
+                    p.pty.stop_reader()
+                    p.pty.close()
+                    p.pty.reap(block=False)
         tab = sess.active_tab
         if tab in sess.tabs:
             sess.tabs.remove(tab)
@@ -850,6 +865,10 @@ class ServerTreeMixin:
             self._drop_session(sess)
 
     kill_tab = kill_window
+
+    def close_window(self, sess: Session):
+        """close-tab(pytmux-722) — 탭 안에서 앱이 돌고 있어도 그 앱·셸까지 끝내고 닫는다."""
+        self.kill_window(sess, tree=True)
 
     def rename_session(self, sess: Session, name: str):
         if not name or name == sess.name or name in self.sessions:
@@ -863,10 +882,13 @@ class ServerTreeMixin:
         self._stop_pane_feed(pane)      # 진행 중 드레인 취소
         self._close_capfile(pane.id)
         if pane.pty is not None:
-            pane.pty.terminate()        # SIGHUP
-            pane.pty.stop_reader()
-            pane.pty.close()
-            pane.pty.reap(block=False)
+            if self._close_local_pty(pane.pty, terminate=True):
+                pane.pty = None
+            else:
+                pane.pty.terminate()        # SIGHUP
+                pane.pty.stop_reader()
+                pane.pty.close()
+                pane.pty.reap(block=False)
 
     def _drop_session(self, sess: Session) -> None:
         """세션을 레지스트리에서 지우고 **그 세션을 보던 클라를 전부 재배정**한다.
@@ -883,6 +905,16 @@ class ServerTreeMixin:
         `active_window is None`(tabs 빈) → `_layout_msg` None → **조용히 return**.
         결과: 클라가 `bye` 도 오류도 프레임도 없이 **영구 동결**, 프로세스 강제
         종료만이 탈출구였다. 재배정을 삭제 지점으로 끌어올려 구조적으로 막는다."""
+        # 팝업은 트리 바깥에 있어 마지막 탭을 닫을 때의 PTY 정리 루프를 거치지 않는다.
+        popup = getattr(sess, "popup", None)
+        pane = popup.get("pane") if popup else None
+        if pane is not None:
+            if isinstance(pane.pty, pty_backend.PendingPty):
+                sess.popup = None
+                pane.pty.close()
+            elif self._close_local_pty(pane.pty, terminate=True):
+                sess.popup = None
+                pane.pty = None
         self.sessions.pop(sess.name, None)
         for c in self.clients:
             if c.session is sess:

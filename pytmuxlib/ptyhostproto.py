@@ -22,7 +22,7 @@ pane_id 는 **서버가 할당**하는 32비트 부호없는 정수다(OS pid �
 JSON 제어 op (서버→host):
   spawn   {op,pane,argv,cwd,env,cols,rows}  자식 셸을 띄운다(fire-and-forget; host 가
                                             'spawned' 로 실제 pid 회신).
-  resize  {op,pane,cols,rows}               의사콘솔 크기 변경.
+  resize  {op,pane,cols,rows}               의사콘솔 크기 변경(전환 원복은 선택 필드 switch).
   pause   {op,pane} / resume {op,pane}       읽기 일시정지/재개(백프레셔).
   signal  {op,pane,how}                      how∈{terminate,kill} 자식 종료.
   close   {op,pane}                          PTY 해제(자식 트리 hangup).
@@ -36,6 +36,7 @@ JSON 제어 op (서버→host):
 JSON 제어 op (host→서버):
   hello     {op,version,pid}                 연결 직후 host 가 자기소개.
   spawned   {op,pane,pid}                    spawn 완료·실제 자식 pid.
+  resize_ack{op,pane,switch}                 switch가 있는 원복을 실제 적용한 뒤 회신.
   exit      {op,pane,status}                 자식 종료(EOF). 서버는 패널을 닫는다.
   list_reply{op,prev_owner_pid,prev_owner_alive,panes:[{pane,pid,cols,rows,alive}]}
                                              재연결 시 host 가 보유 패널 보고. prev_owner_*

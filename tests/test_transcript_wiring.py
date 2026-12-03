@@ -166,6 +166,10 @@ async def test_path_resolution_and_big_reads_stay_off_the_loop_thread():
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
         p = win.active_pane
+        # Windows 인프로세스 spawn 은 비동기다(pytmux-718) — 셸 pid 가 서기 전에 훑으면
+        # 경로 해석 자체가 안 걸린다. Claude 가 도는 패널에는 언제나 pid 가 있다.
+        assert await harness.wait_for(lambda: srv._pane_shell_pid(p) > 0, timeout=15.0), \
+            "셸 pid 가 서지 않았다"
         loop_thread = threading.current_thread()
         seen = {"find": None, "tail": []}
         with tempfile.TemporaryDirectory() as d:

@@ -28,6 +28,7 @@ from pytmuxlib import ipc, proc, pty_backend
 from pytmuxlib.protocol import write_msg   # 세션 종료 시 클라 auto_token_log 푸시
 from . import fullscreen, tokens, transcript, usagedb, usagelog   # S5 T5: 토큰 DB 백엔드도 플러그인 소속(물리 이전)
 from . import ccsl                         # pytmux-527: statusline 다리(서버 쪽 소비)
+from . import promptblocks, turns
 from .claude import (claude_account, claude_account_full, claude_api_error,
                      claude_feedback_prompt, fmt_long_turn_badge,
                      fmt_unknown_update,
@@ -140,6 +141,7 @@ _AUTO_REDRAW_DEBOUNCE_SEC = 10.0
 # 비싸 한 번 잡은 경로를 이만큼 테일 동안 캐시한다(재기동 시 경로 변경만 재해석).
 _XC_TAIL_FRAMES = 30
 _XC_RESOLVE_FRAMES = 60
+_XC_ANCHOR_INTERVAL = 0.5
 # (pytmux-525: auto-launch 의 `/rc` 자동 주입과 그 부속 — 관리 메뉴 자동 Esc·조직 정책
 #  래치·`_RC_CONFIRM_FRAMES` — 은 걷었다. CLI 2.1.284 부터 대화형 세션은 권한모드 설정이
 #  없으면 auto 로 시작하고, 원격 제어 자동 연결은 `remoteControlAtStartup` 이 한다.
@@ -381,15 +383,20 @@ class ServerClaudeMixin:
         p = win.active_pane
         if not getattr(p, "_claude", None):
             return False          # Claude 패널 아님 → 오점프 방지(셸 인용/diff)
-        texts = self._pane_text_lines(p)
-        marks = claude_prompt_marks(texts)
+        hist = p._history_len()
+        if promptblocks.anchor_prompts(p) is None:
+            texts = self._pane_text_lines(p)
+            marks = claude_prompt_marks(texts)
+            bottom = len(texts)
+        else:
+            marks = [row for row, _ in promptblocks.marks(p)]
+            bottom = hist + p.screen.lines
         if not marks:
             return False
-        hist = p._history_len()
         view_top = max(0, hist - p.scroll)
         if direction == "up":
             # 뷰 상단에 서 있는 프롬프트가 있으면 그 앞, 아니면 화면 안 것부터.
-            anchor = view_top if view_top in set(marks) else len(texts)
+            anchor = view_top if view_top in set(marks) else bottom
             cands = [i for i in reversed(marks) if i < anchor]
         else:
             cands = [i for i in marks if i > view_top]
@@ -1814,6 +1821,9 @@ class ServerClaudeMixin:
         for t in sess.tabs:
             w = t.window
             for p in w.panes():
+                # 기록은 PTY 출력이 멎은 뒤에도 자란다.
+                if p._claude:
+                    self._xc_refresh_prompt_anchors(p)
                 # dirty 게이팅(B1): 마지막 스캔 이후 출력이 없었으면(_feed_seq 불변)
                 # 화면 텍스트가 그대로라 상태/사용량/전이가 바뀔 수 없다 — join+정규식
                 # 스캔을 통째로 건너뛴다(idle·다중 패널에서 flush CPU 대폭 절감).
@@ -1913,6 +1923,9 @@ class ServerClaudeMixin:
                     p._hdr_claude_miss += 1
                     if p._hdr_claude_miss >= _HDR_CLAUDE_MISS:
                         p._hdr_claude = False
+                        self._xc_apply_path(p, None)
+                        p._xc_resolve_n = 0
+                        p._xc_resolve_epoch = getattr(p, "_xc_resolve_epoch", 0) + 1
                         # pytmux-475: 다음 claude 는 다른 권한모드로 뜰 수 있다 —
                         # 앵커드 관측을 비워 새 세션이 제 footer 로 다시 무장하게 한다.
                         p._perm_seen = None
@@ -1944,8 +1957,11 @@ class ServerClaudeMixin:
                 # _welcome_seen 으로 1회만. 신규 시작(old_cl 없음)은 위 None→Claude 가 처리.
                 wel = claude_welcome(txt)
                 if wel and not p._welcome_seen and old_cl:
-                    from . import promptblocks
                     promptblocks.latch_clear(p)
+                    # /clear 는 같은 프로세스에서 새 JSONL 을 열 수 있다.
+                    p._xc_anchor_next = 0
+                    p._xc_resolve_n = 0
+                    p._xc_resolve_epoch = getattr(p, "_xc_resolve_epoch", 0) + 1
                     self._reset_token_session(p)
                     changed = True
                 p._welcome_seen = wel
@@ -2876,6 +2892,11 @@ class ServerClaudeMixin:
         _XC_RESOLVE_FRAMES 테일 동안 패널에 캐시하고, 카운트가 0일 때만(첫 호출 포함)
         다시 해석한다 — claude 재기동으로 경로가 바뀌면 offset 캐시를 무효화해 DB
         커서로 재이음한다. 1차=pid→열린 jsonl(견고), 2차=cwd→최신 mtime 폴백."""
+        pid = self._pane_shell_pid(pane)
+        if pid != getattr(pane, "_xc_resolve_pid", pid):
+            self._xc_apply_path(pane, None)
+            pane._xc_resolve_n = 0
+        pane._xc_resolve_pid = pid
         n = getattr(pane, "_xc_resolve_n", 0)
         if n > 0:
             pane._xc_resolve_n = n - 1
@@ -2888,7 +2909,7 @@ class ServerClaudeMixin:
                 waiting.append(on_ready)
         if getattr(pane, "_xc_resolving", False):
             return getattr(pane, "_xc_path", None)   # 해석 중 — 그동안은 캐시
-        pid = getattr(pane, "child_pid", None)
+        epoch = getattr(pane, "_xc_resolve_epoch", 0)
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -2909,10 +2930,15 @@ class ServerClaudeMixin:
 
         def _done(f, pane=pane):
             pane._xc_resolving = False
+            if f.cancelled():
+                return
             try:
                 new = f.result()
             except Exception:
                 new = None
+            if (pid != self._pane_shell_pid(pane)
+                    or epoch != getattr(pane, "_xc_resolve_epoch", 0)):
+                return
             self._xc_apply_path(pane, new)
             for cb in getattr(pane, "_xc_on_resolved", None) or ():
                 try:
@@ -2934,11 +2960,55 @@ class ServerClaudeMixin:
     def _xc_apply_path(self, pane, new_path):
         """(루프 스레드) 해석 결과를 패널 캐시에 반영한다."""
         old = getattr(pane, "_xc_path", None)
-        if new_path and new_path != old:
-            pane._xc_offset = None          # 경로 변경 → DB 커서로 재이음
+        if new_path != old:
+            if new_path:
+                pane._xc_offset = None      # 경로 변경 → DB 커서로 재이음
+            pane._xc_anchor_file = None
+            pane._xc_anchor_next = 0
+            promptblocks.set_anchor_prompts(pane, None)
         pane._xc_path = new_path
-        pane._xc_resolve_n = _XC_RESOLVE_FRAMES
+        # 첫 제출 때 파일이 생기는 경우를 위해 경로가 없으면 더 일찍 재시도한다.
+        pane._xc_resolve_n = _XC_RESOLVE_FRAMES if new_path else 4
         return new_path
+
+    def _xc_refresh_prompt_anchors(self, pane):
+        """패널별 증분 읽기. 파일을 읽는 동안 서버는 직전 스냅샷을 쓴다."""
+        now = time.monotonic()
+        if (now < getattr(pane, "_xc_anchor_next", 0)
+                or getattr(pane, "_xc_anchor_job", None) is not None):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        pane._xc_anchor_next = now + _XC_ANCHOR_INTERVAL
+        path = self._xc_resolve_path(pane)
+        if not path:
+            return
+        turnfile = getattr(pane, "_xc_anchor_file", None)
+        pid = self._pane_shell_pid(pane)
+        if turnfile is None:
+            turnfile = pane._xc_anchor_file = turns.TurnFile(path)
+        previous = promptblocks.anchor_prompts(pane)
+        try:
+            future = loop.run_in_executor(None, turnfile.refresh_prompts, previous)
+        except RuntimeError:
+            return
+        pane._xc_anchor_job = future
+
+        def apply(future):
+            pane._xc_anchor_job = None
+            if future.cancelled():
+                return
+            try:
+                prompts = future.result()
+            except Exception:
+                return
+            if (getattr(pane, "_xc_anchor_file", None) is turnfile
+                    and self._pane_shell_pid(pane) == pid):
+                promptblocks.set_anchor_prompts(pane, prompts)
+
+        future.add_done_callback(apply)
 
     def _xc_tail_pane(self, sess: Session, tab: Tab, pane: Pane,
                       force: bool = False):
@@ -2989,16 +3059,19 @@ class ServerClaudeMixin:
     _XC_LOOP_READ_MAX = 1 << 20
 
     def _xc_offload_read(self, sess, tab, pane, path, off) -> bool:
-        """읽을 양이 크면 executor 로 넘기고 True. 작으면 False(호출자가 동기로 읽는다).
+        """새 데이터가 없거나 executor 에 읽기를 맡겼으면 True.
 
-        경로가 처음이거나 바뀌었는데 DB 커서가 없으면 `off=0` 이라 `tail_file` 이
-        **트랜스크립트 전체**(장기 세션은 수십 MB)를 루프에서 읽고 파싱했다. DB 쓰기는
-        연결의 스레드 친화성 때문에 루프에 남기고, 읽기·파싱만 넘긴다."""
+        처음 연결하거나 파일이 잘린 뒤에는 처음부터 읽으므로 파일 전체 크기를 잰다.
+        DB 쓰기는 연결의 스레드 친화성 때문에 루프에 남기고, 읽기·파싱만 넘긴다."""
         try:
             size = os.path.getsize(path)
         except OSError:
             return False
-        if size - (off or 0) <= self._XC_LOOP_READ_MAX:
+        if size == off:
+            pane._xc_offset = off
+            return True
+        unread = size - off if size > off else size
+        if unread <= self._XC_LOOP_READ_MAX:
             return False
         try:
             loop = asyncio.get_running_loop()

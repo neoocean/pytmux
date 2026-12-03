@@ -41,6 +41,7 @@ class PtyHostClient:
         self.writer: asyncio.StreamWriter | None = None
         self.host_pid = -1
         self._cb: dict[int, tuple] = {}          # pane_id -> (on_data, on_eof)
+        self._resize_ack: dict[int, object] = {}
         self._pid: dict[int, int] = {}
         self._exit: dict[int, object] = {}
         self._alive: set[int] = set()
@@ -145,6 +146,11 @@ class PtyHostClient:
             cb = self._cb.get(pane)
             if cb and cb[1]:
                 cb[1]()
+        elif op == "resize_ack":
+            switch = msg.get("switch")
+            cb = self._resize_ack.get(msg.get("pane"))
+            if cb is not None and type(switch) is int:
+                cb(switch)
         elif op == "list_reply":
             panes = msg.get("panes", [])
             # 직전 소유자 생존 여부(R5): 서버는 이게 명시적으로 False 일 때만 자기가
@@ -190,10 +196,12 @@ class PtyHostClient:
     def send_input(self, pane_id, data: bytes):
         self._send(proto.encode_data(int(pane_id), data))
 
-    def resize(self, pane_id, cols, rows):
-        self._send(proto.encode_json(
-            {"op": "resize", "pane": int(pane_id),
-             "cols": int(cols), "rows": int(rows)}))
+    def resize(self, pane_id, cols, rows, *, switch=None):
+        msg = {"op": "resize", "pane": int(pane_id),
+               "cols": int(cols), "rows": int(rows)}
+        if switch is not None:
+            msg["switch"] = switch
+        self._send(proto.encode_json(msg))
 
     def pause(self, pane_id):
         self._send(proto.encode_json({"op": "pause", "pane": int(pane_id)}))
@@ -284,12 +292,16 @@ class PtyHostClient:
         return closed
 
     # ---- 콜백 등록·조회 ----
-    def register(self, pane_id, on_data, on_eof):
-        self._cb[int(pane_id)] = (on_data, on_eof)
-        self._alive.add(int(pane_id))
+    def register(self, pane_id, on_data, on_eof, *, on_resize_ack=None):
+        pane_id = int(pane_id)
+        self._cb[pane_id] = (on_data, on_eof)
+        self._alive.add(pane_id)
+        if on_resize_ack is not None:
+            self._resize_ack[pane_id] = on_resize_ack
 
     def unregister(self, pane_id):
         self._cb.pop(int(pane_id), None)
+        self._resize_ack.pop(int(pane_id), None)
 
     def pid(self, pane_id) -> int:
         return self._pid.get(int(pane_id), -1)
@@ -340,8 +352,8 @@ class _RemotePtyProcess(pty_backend.PtyProcess):
     def pid(self) -> int:               # host 가 'spawned' 로 보고한 실제 자식 pid(없으면 -1)
         return self.client.pid(self.pane_id)
 
-    def start_reader(self, loop, on_data, on_eof) -> None:
-        self.client.register(self.pane_id, on_data, on_eof)
+    def start_reader(self, loop, on_data, on_eof, *, on_resize_ack=None) -> None:
+        self.client.register(self.pane_id, on_data, on_eof, on_resize_ack=on_resize_ack)
 
     def stop_reader(self) -> None:
         self.client.unregister(self.pane_id)
@@ -356,15 +368,21 @@ class _RemotePtyProcess(pty_backend.PtyProcess):
         self.client.send_input(self.pane_id, data)
         return len(data)
 
-    def set_winsize(self, rows: int, cols: int) -> None:
+    def set_winsize(self, rows: int, cols: int, *, switch=None) -> None:
         self.cols, self.rows = cols, rows
-        self.client.resize(self.pane_id, cols, rows)
+        self.client.resize(self.pane_id, cols, rows, switch=switch)
 
     def terminate(self) -> None:
         self.client.signal(self.pane_id, "terminate")
 
     def kill(self) -> None:
         self.client.signal(self.pane_id, "kill")
+
+    def kill_tree(self):
+        # close-tab(pytmux-722): host 가 패널 Job 으로 앱·셸·손자를 끝내고 패널을 닫는다.
+        # 응답을 기다리지 않는다(종전 signal 과 같은 모양) — 확인은 host 쪽 몫이라 None.
+        self.client.signal(self.pane_id, "tree")
+        return None
 
     def reap(self, *, block: bool = False):
         # host 가 exit 프레임으로 푸시한 종료상태. 폴링/블로킹 불필요(없으면 None).

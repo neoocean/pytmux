@@ -20,7 +20,7 @@ from pytmuxlib import server as server_mod
 # `handle_control` 이 문자열로 비교하는 명령 철자 전수(별칭 포함) + on/off 표 키.
 # 별칭이 많은 것은 tmux 호환(neww/new-window/new-tab/newt …) 때문이다.
 GOLDEN_CONTROL = {
-    "full-restart", "kill-server", "kill-session", "kill-tab", "kill-window",
+    "close-tab", "full-restart", "kill-server", "kill-session", "kill-tab", "kill-window",
     "kills", "killt", "killw", "layout-load", "layout-save", "load-tab-layout",
     "move-tab-first", "move-tab-last", "move-tab-left", "move-tab-right",
     "new", "new-session", "new-tab", "new-window", "newt", "neww",

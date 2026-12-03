@@ -752,10 +752,14 @@ async def test_respawn_pane():
     try:
         sess = srv.ensure_default_session(80, 24)
         p = sess.active_window.active_pane
+        await harness.wait_for(lambda: p.child_pid > 0, timeout=15.0)
         old_pid, old_id = p.child_pid, p.id
+        assert old_pid > 0, "첫 셸 pid 가 서지 않았다"
         await asyncio.sleep(0.2)
         srv.respawn_pane(sess)
-        assert p.child_pid != old_pid and p.id == old_id
+        # Windows 인프로세스 respawn 은 새 셸을 비동기로 만든다(pytmux-718) — 그동안 pid 는 -1.
+        await harness.wait_for(lambda: p.child_pid not in (-1, old_pid), timeout=15.0)
+        assert p.child_pid not in (-1, old_pid) and p.id == old_id
         # 옛 프로세스 종료 확인. os.kill(pid,0) 은 Windows 에서 존재확인이 아니라
         # TerminateProcess 라 의미가 달라 쓸 수 없다 → 크로스플랫폼 proc.is_alive.
         await asyncio.sleep(0.3)  # kill/reap 반영 대기(특히 Windows taskkill 비동기)
