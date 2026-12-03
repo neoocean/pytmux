@@ -34,7 +34,7 @@
   nav.className = 'nav';
   nav.innerHTML =
     '<div class="nav-inner">' +
-    '<a class="brand" href="/" style="text-decoration:none"><span class="prompt">❯</span> pytmux</a>' +
+    '<a class="brand" href="/" style="text-decoration:none"><img class="brand-icon" src="/image/pytmux-icon-64.png" alt="" width="22" height="22">pytmux</a>' +
     '<div class="nav-links">' +
     '<a href="/">홈</a>' +
     '<a href="/guide">가이드 개요</a>' +
@@ -94,7 +94,7 @@
   foot.className = 'foot';
   foot.innerHTML =
     '<div class="wrap">' +
-    '<div><a class="brand" href="/" style="text-decoration:none"><span class="prompt">❯</span> pytmux</a> &nbsp; — 플러그인 가이드</div>' +
+    '<div><a class="brand" href="/" style="text-decoration:none"><img class="brand-icon" src="/image/pytmux-icon-64.png" alt="" width="22" height="22">pytmux</a> &nbsp; — 플러그인 가이드</div>' +
     '<div class="foot-links">' +
     '<a href="/">홈</a> · ' +
     '<a href="/guide">가이드 개요</a> · ' +
