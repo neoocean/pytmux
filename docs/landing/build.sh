@@ -16,7 +16,7 @@ rm -rf "$out"
 mkdir -p "$out/image" "$out/guide" "$out/guide/plugin"
 
 cp "$here/index.html" "$here/guide.html" "$here/changes.html" "$here/changelog.html" \
-   "$here/gui.html" "$here/styles.css" "$out/"
+   "$here/gui.html" "$here/styles.css" "$here/favicon.ico" "$out/"
 cp "$here/lightbox.js" "$here/guide-nav.js" "$here/plugin-nav.js" "$out/"
 cp "$here"/guide/*.html "$out/guide/"
 cp "$here"/guide/plugin/*.html "$out/guide/plugin/"

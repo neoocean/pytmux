@@ -52,6 +52,7 @@ a:hover { text-decoration: underline; }
 }
 .brand { font-family: var(--mono); font-weight: 700; font-size: 18px; color: var(--text); letter-spacing: -0.5px; }
 .brand .prompt { color: var(--accent); }
+.brand-icon { width: 22px; height: 22px; vertical-align: -4px; margin-right: 8px; border-radius: 5px; }
 .nav-links { margin-left: auto; display: flex; gap: 22px; font-size: 14.5px; }
 .nav-links a { color: var(--text-dim); }
 .nav-links a:hover { color: var(--text); text-decoration: none; }

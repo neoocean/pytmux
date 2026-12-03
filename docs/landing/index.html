@@ -2,6 +2,10 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
 <title>pytmux — 마우스로 쓰는 tmux, Claude Code 통합 터미널 멀티플렉서</title>
@@ -27,7 +31,7 @@
 
 <nav class="nav">
   <div class="nav-inner">
-    <span class="brand"><span class="prompt">❯</span> pytmux</span>
+    <span class="brand"><img class="brand-icon" src="/image/pytmux-icon-64.png" alt="" width="22" height="22">pytmux</span>
     <div class="nav-links">
       <a href="#features">기능</a>
       <a href="#claude">Claude 연동</a>
@@ -83,12 +87,13 @@
         <li><span class="pill stable">GUI</span> <strong>GUI 클라이언트(<span class="inline-code nb">pytmux-gui</span>)가 알파에서 베타가 됐습니다.</strong>
           11월에 정본(파이썬 TUI)의 조작을 GUI 가 <strong>같은 키 · 같은 취소 조건 · 같은 포커스 이동</strong>으로 따르도록 전 기능을 맞대어 맞췄고(11-13 항목), 12월 초의 메뉴 막대 · 블록 · 탭 미리보기도 두 클라이언트에 함께 들어갔습니다.
           거친 자리가 남아 있을 수 있고 기능·동작의 기준은 여전히 파이썬 TUI 입니다 — 둘이 다르게 굴면 정본 쪽이 맞습니다. <a href="gui">GUI 클라이언트 소개</a>.</li>
-        <li><span class="pill stable">문서</span> <strong>사이트를 10월 이후 변경에 맞춰 고치고(GUI 베타 표기 · 메뉴 막대 · <span class="inline-code nb">window-size</span> 기본값), 메뉴 스크린샷 2장을 새 막대로 다시 찍었습니다.</strong>
+        <li><span class="pill stable">문서</span> <strong>사이트를 10월 이후 변경에 맞춰 고치고(GUI 베타 표기 · 메뉴 막대 · <span class="inline-code nb">window-size</span> 기본값), 메뉴 스크린샷 2장을 새 막대로 다시 찍고, 사이트에 GUI 앱 아이콘을 달았습니다.</strong>
           <ul>
             <li>홈 · 이 페이지 · <a href="gui">GUI 소개</a>의 «알파» 안내를 베타로 바꿨습니다.</li>
             <li><a href="/guide/command">7장</a>의 메뉴 절을 맨 위 풀다운 막대와 그 키로 다시 썼고, <a href="/guide/mouse">마우스 장</a>의 도움말 위치를 막대의 「pytmux」 목록으로 고쳤습니다.</li>
             <li><a href="/guide/remote">11장</a>과 <a href="/guide/config">14장</a>에 <span class="inline-code nb">window-size</span> 의 새 기본값 <span class="inline-code">focused</span> 를 적었습니다.</li>
             <li>스크린샷 05(메뉴 막대) · 36(「패널」 목록 펼침)을 교체했습니다.</li>
+            <li>브라우저 탭 아이콘(favicon)과 맨 위 네비게이션의 로고를 GUI 앱 아이콘으로 바꾸고, <a href="gui">GUI 소개</a> 머리에도 아이콘을 놓았습니다.</li>
           </ul></li>
         <li><span class="pill stable">블록</span> <strong>프롬프트 블록 경계선이 실제 블록과 맞습니다.</strong>
           <ul>
@@ -500,7 +505,7 @@ python3 pytmux.py</div>
 <footer class="foot">
   <div class="wrap">
     <div>
-      <span class="brand"><span class="prompt">❯</span> pytmux</span>
+      <span class="brand"><img class="brand-icon" src="/image/pytmux-icon-64.png" alt="" width="22" height="22">pytmux</span>
       &nbsp; — Python/Textual 터미널 멀티플렉서
     </div>
     <div class="foot-links">
