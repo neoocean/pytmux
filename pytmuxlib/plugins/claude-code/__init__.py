@@ -71,6 +71,10 @@ COMMANDS = [
                           "Claude"),
     ("claude-detail", "Claude 플랜 전문·거부 사유 판 — 마지막 플랜과 마지막 막힌 호출을 "
                       "읽는다(별칭 plan-detail · GUI 는 esc v)", "Claude"),
+    # pytmux-705: 세션 기록에서 지난 턴을 보는 판(fullscreen 에서도 · 설계
+    # `pytmux/claude-turns-transcript-panel-design-2026-12-01`).
+    ("turns", "Claude 턴 목록 판 — 세션 기록에서 지난 턴을 보고 고른다(별칭 claude-turns)",
+              "Claude"),
     ("claude-auto-yes", "auto mode 인 패널이 yes/no 를 물으면 «맨 Yes» 를 자동 확정 "
                         "on/off — 이미 선택돼 있는 것만 Enter 로 확정한다 "
                         "(claude-auto-yes on|off|toggle, 기본 off)", "Claude"),
@@ -79,7 +83,7 @@ COMMANDS = [
                     "Claude"),
 ]
 NOARG = {
-    "claude-settings", "claude-detail", "plan-detail",
+    "claude-settings", "claude-detail", "plan-detail", "turns", "claude-turns",
     "claude-token-log", "claude-token-machines", "token-machines",
     "claude-warn-history", "claude-warns", "warn-history",
     "claude-token-period", "token-period",
@@ -2043,8 +2047,13 @@ class _ClaudeCodePlugin:
         낫다(정본도 창이 좁으면 같은 계단으로 떨어진다). `right_align` 은 안 켠다:
         그건 usage-view 오버레이가 켜는 것이고, 이 판은 정본 팝업과 같은 모양이어야 한다.
         """
-        from . import screenspec
+        from . import screenspec, turnspanel
         do = req.get("do")
+        # 턴 목록 판(pytmux-705) — 자기 모듈이 열기·동작을 다 든다.
+        if do == "open" and req.get("name") in turnspanel.NAMES:
+            return turnspanel.open_spec(server, sess, req.get("args") or (), req.get("state"))
+        if do != "open" and req.get("id") in turnspanel.IDS:
+            return turnspanel.action(server, sess, req, req.get("state"))
         if do == "open":
             name = req.get("name")
             if name in self._USAGE_PANEL:
@@ -2088,6 +2097,10 @@ class _ClaudeCodePlugin:
             #   렌더러(`_open_plugin_text`)가 그린다 — 그래서 두 클라가 **같은 글자**를
             #   보고, 같은 판을 위해 Textual 화면을 하나 더 쓰지 않는다.
             app.send_cmd("plugin_open", name="claude-detail")
+        elif c in ("turns", "claude-turns"):
+            # 턴 목록 판(pytmux-705) — claude-detail 과 같은 길: 서버가 스펙을 짓고 정본은
+            # 범용 Tier C 렌더러(`clientspec`)로 그린다.
+            app.send_cmd("plugin_open", name="claude-turns")
         elif c == "claude-token-log":
             # token-usage 는 token-log 로 통합(2026-06-12) — 별칭으로만 남는다.
             app.open_token_log()

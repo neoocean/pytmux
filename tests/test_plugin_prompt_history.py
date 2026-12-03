@@ -122,17 +122,93 @@ async def test_status_fields_debounce():
     msg = {}
     server.status_fields(srv, win, msg, False)          # 첫 전송: 실림
     assert msg["ph_max_lines"] == 2
-    assert msg["ph_panes"] == [{"id": p.id, "h": ["a", "b"]}]
+    assert msg["ph_panes"] == [{"id": p.id, "h": ["a", "b"], "ids": [0, 1]}]
     msg2 = {}
     server.status_fields(srv, win, msg2, False)          # 변화 없음 → h 생략
     assert msg2["ph_panes"] == [{"id": p.id}]
     p._ph_history.append("c")
     msg3 = {}
     server.status_fields(srv, win, msg3, False)          # 변함 → 다시 실림
-    assert msg3["ph_panes"] == [{"id": p.id, "h": ["a", "b", "c"]}]
+    assert msg3["ph_panes"] == [{"id": p.id, "h": ["a", "b", "c"], "ids": [0, 1, 2]}]
     msg4 = {}
     server.status_fields(srv, win, msg4, True)           # full → 항상 실림
-    assert msg4["ph_panes"] == [{"id": p.id, "h": ["a", "b", "c"]}]
+    assert msg4["ph_panes"] == [{"id": p.id, "h": ["a", "b", "c"], "ids": [0, 1, 2]}]
+
+
+async def test_status_fields_debounce_is_per_client_and_resends_after_absence():
+    """pytmux-692: 고정 프롬프트 바가 간혹 안 섰다. 클라는 `ph_panes` 에 없는 패널의 이력을
+    버리는데, 「보냈다」 기록이 패널 하나에 있어 ① 목록에서 빠졌다 돌아온 패널과 ② 둘째
+    클라에게는 `h` 가 다시 안 실렸다 — 클라는 빈 이력을 들고 바를 못 세운다."""
+    p = _claude_pane()
+    p._ph_history = ["a"]
+
+    class Srv:
+        _ph_max_lines = 3
+
+    class Win:
+        def __init__(self, panes):
+            self._p = panes
+
+        def panes(self):
+            return self._p
+
+    class Client:
+        pass
+
+    srv, win, gui, phone = Srv(), Win([p]), Client(), Client()
+
+    def send(c, w=win, full=False):
+        msg = {}
+        server.status_fields(srv, w, msg, full, c)
+        return msg["ph_panes"]
+
+    assert send(gui) == [{"id": p.id, "h": ["a"], "ids": [0]}]
+    assert send(gui) == [{"id": p.id}]                      # 디바운스는 그대로
+    # ② 클라 둘 — 한쪽이 받아 갔어도 다른 쪽은 자기 몫을 받는다.
+    p._ph_history.append("b")
+    assert send(gui) == [{"id": p.id, "h": ["a", "b"], "ids": [0, 1]}]
+    assert send(phone) == [{"id": p.id, "h": ["a", "b"], "ids": [0, 1]}]
+    assert send(phone) == [{"id": p.id}]
+    # ① 패널이 목록에서 빠졌다(다른 탭이 활성) 돌아오면 다시 싣는다.
+    assert send(gui, w=Win([])) == []
+    assert send(gui) == [{"id": p.id, "h": ["a", "b"], "ids": [0, 1]}]
+    # ①' Claude 판정이 잠깐 꺼졌다 켜져도 같다.
+    p._claude = None
+    assert send(gui) == []
+    p._claude = "idle"
+    assert send(gui) == [{"id": p.id, "h": ["a", "b"], "ids": [0, 1]}]
+    # 클라를 모르는 구 호출부도 빠졌다 돌아오면 다시 싣는다.
+    assert send(None)[0].get("h") == ["a", "b"]
+    assert send(None) == [{"id": p.id}]
+    p._claude = None
+    send(None)
+    p._claude = "idle"
+    assert send(None) == [{"id": p.id, "h": ["a", "b"], "ids": [0, 1]}]
+
+
+async def test_registry_passes_client_only_to_plugins_that_ask():
+    """pytmux-692: 레지스트리는 `server_status_wants_client` 를 세운 플러그인에만
+    `client=` 를 넘긴다 — 나머지 훅의 모양(인자 다섯)은 그대로다."""
+    from pytmuxlib.plugins import Registry
+    got = {}
+
+    class Old:
+        name = "old"
+
+        def server_status(self, server, sess, win, msg, full):
+            got["old"] = True
+
+    class New:
+        name = "new"
+        server_status_wants_client = True
+
+        def server_status(self, server, sess, win, msg, full, client=None):
+            got["new"] = client
+
+    reg = Registry([Old(), New()])
+    marker = object()
+    reg.server_status(None, None, None, {}, False, client=marker)
+    assert got == {"old": True, "new": marker}, got
 
 
 async def test_scroll_to_prompt_finds_and_guards():
@@ -241,6 +317,127 @@ async def test_plugin_screen_opens_and_jumps_for_the_named_pane():
     spec = plugin.plugin_screen(Srv(), sess, {"do": "open", "name": "prompt-history",
                                               "args": []})
     assert spec["rows"] == [], spec
+
+
+def _prompt_history_spec_context(pane):
+    from types import SimpleNamespace
+    from pytmuxlib.servercmd import ServerCmdMixin
+    from pytmuxlib.serverremote import ServerRemoteMixin
+
+    class Srv(ServerCmdMixin):
+        _notice_msg = staticmethod(ServerRemoteMixin._notice_msg)
+
+        def __init__(self):
+            self.plugins = plugins.load()
+            self.broadcasts = []
+            self.sent = []
+
+        def _broadcast_session(self, sess):
+            self.broadcasts.append(sess)
+
+        async def _send_to(self, client, msg):
+            self.sent.append((client, msg))
+
+    win = SimpleNamespace(active_pane=pane, panes=lambda: [pane])
+    srv, sess = Srv(), SimpleNamespace(active_window=win)
+    return srv, sess, SimpleNamespace(plugin_state={})
+
+
+async def _open_prompt_history_spec(srv, sess, client):
+    await srv._cmd_plugin_open(client, sess, {"name": "prompt-history"})
+    recipient, spec = srv.sent.pop()
+    assert recipient is client and spec["t"] == "plugin_screen"
+    return spec
+
+
+async def test_plugin_screen_jumps_to_selected_history_id_with_duplicate_prompts():
+    p = _claude_pane()
+    for text in ("same first line", "between", "same first line"):
+        server.track_input(p, text.encode() + b"\r")
+        p.feed(f"> {text}\r\nanswer\r\n".encode())
+    p.feed(b"after\r\n" * 12)
+    srv, sess, client = _prompt_history_spec_context(p)
+    blocks = srv.plugins.pane_blocks(p)
+    assert [b.get("history_id") for b in blocks] == [0, 1, 2]
+    spec = await _open_prompt_history_spec(srv, sess, client)
+    assert spec["rows"][0]["label"] == spec["rows"][2]["label"] == "same first line"
+    # 판을 연 뒤 새 제출로 tail 의 자리가 바뀌어도 화면에 남은 두 블록을 각각 고른다.
+    for n in range(server._TAIL):
+        server.track_input(p, f"new {n}\r".encode())
+    for index in (0, 2):
+        await srv._cmd_plugin_action(client, sess, {"id": spec["id"], "do": "jump",
+                                                   "row": index, "input": spec["rows"][index]["key"]})
+        assert p._history_len() - p.scroll == blocks[index]["start"]
+        assert srv.sent.pop() == (client, {"t": "plugin_screen_close", "id": spec["id"]})
+    assert srv.broadcasts == [sess, sess]
+
+
+async def test_plugin_screen_falls_back_to_text_for_restored_legacy_history():
+    plugin = importlib.import_module(_PKG).PLUGIN
+    p = _claude_pane()
+    plugin.pane_restore(p, {"_ph_history": ["old prompt"]})
+    old_state = plugin.pane_serialize(p)
+    plugin.pane_restore(p, old_state)     # 채운 번호를 저장했다 읽어도 옛 줄이다
+    p.feed(b"old prompt in plain text\r\n" + b"after\r\n" * 12)
+    srv, sess, client = _prompt_history_spec_context(p)
+    assert srv.plugins.pane_blocks(p) is None
+    spec = await _open_prompt_history_spec(srv, sess, client)
+    row = spec["rows"][0]
+    assert row["label"] == "old prompt" and row["key"] == f"{p.id}:0"
+    await srv._cmd_plugin_action(client, sess, {"id": spec["id"], "do": "jump",
+                                               "row": 0, "input": row["key"]})
+    assert p.scroll == p._history_len() > 0
+    assert srv.broadcasts == [sess]
+
+
+async def test_plugin_screen_marks_missing_block_and_warns_instead_of_jumping():
+    from pytmuxlib import i18n
+
+    p = _claude_pane()
+    server.track_input(p, b"old prompt\r")
+    p.feed(b"> old prompt\r\n" + b"after\r\n" * 12)
+    srv, sess, client = _prompt_history_spec_context(p)
+    spec = await _open_prompt_history_spec(srv, sess, client)
+    assert spec["rows"][0]["label"] == "old prompt"
+    # 판이 열린 뒤 블록이 사라지고 같은 글자만 보인다. 옛 판에서 골라도 점프하면 안 된다.
+    p.feed(b"\x1b[2J\x1b[3J\x1b[H" + b"output: old prompt\r\n" + b"after\r\n" * 12)
+    assert srv.plugins.pane_blocks(p) is None
+    locale = i18n.get_locale()
+    try:
+        for loc, suffix in (("ko", "(화면에 없음)"), ("en", "(not on screen)")):
+            i18n.set_locale(loc)
+            refreshed = await _open_prompt_history_spec(srv, sess, client)
+            assert refreshed["rows"][0]["label"].endswith(suffix)
+            assert refreshed["rows"][0]["i18n"]["label"]["args"] == {"prompt": "old prompt"}
+    finally:
+        i18n.set_locale(locale)
+
+    for action in ("jump", "copy"):
+        await srv._cmd_plugin_action(client, sess, {"id": spec["id"], "do": action,
+                                                   "row": 0, "input": spec["rows"][0]["key"]})
+        expected = ["plugin_screen_close", "notice"] if action == "jump" else ["notice"]
+        assert [msg["t"] for _, msg in srv.sent] == expected
+        assert srv.sent[-1][1]["key"] == "ph.block_missing"
+        srv.sent.clear()
+    assert p.scroll == 0 and srv.broadcasts == []
+
+
+async def test_plugin_screen_copy_replies_with_entire_block_row_range():
+    import base64
+
+    p = _claude_pane()
+    server.track_input(p, b"copy me\r")
+    server.track_input(p, b"next prompt\r")
+    p.feed("> copy me\r\n한글 응답\r\nlast row\r\n> next prompt\r\n".encode())
+    srv, sess, client = _prompt_history_spec_context(p)
+    spec = await _open_prompt_history_spec(srv, sess, client)
+    await srv._cmd_plugin_action(client, sess, {"id": spec["id"], "do": spec["keys"]["c"],
+                                               "row": 0, "input": spec["rows"][0]["key"]})
+    (recipient, reply), = srv.sent
+    assert recipient is client
+    assert (reply["t"], reply["src"], reply["pane"]) == ("clipboard", "user", p.id)
+    assert base64.b64decode(reply["data"]).decode() == "> copy me\n한글 응답\nlast row"
+    assert p.scroll == 0 and srv.broadcasts == []
 
 
 async def test_remote_view_switch_drops_the_local_history_table():
@@ -465,19 +662,21 @@ async def test_pinned_bar_hidden_after_clear():
 
 
 async def test_pinned_bar_click_and_hit_via_plugin_hooks():
-    """누르면 그 패널의 팝업이 열리고, 바 밖은 받지 않는다. **플러그인 훅 경로**로 재서
-    `client_render` 에서 `draw_pinned` 호출을 지우면 이 시험이 문다."""
+    """누르면 그 패널의 **턴 목록 판**을 서버에 청하고(pytmux-705 · 결정 Q1), 바 밖은 받지
+    않는다. **플러그인 훅 경로**로 재서 `client_render` 에서 `draw_pinned` 호출을 지우면 이
+    시험이 문다."""
     plugin = importlib.import_module(_PKG).PLUGIN
     cells = _grid(30, 6)
     app = _pinned_app(["a\nb"])
-    opened = []
-    app.open_prompt_history = opened.append
+    sent = []
+    app.send_cmd = lambda action, **kw: sent.append((action, kw))
     plugin.client_render(app, cells, 30, 6)
     assert plugin.client_hit(app, 5, 0) and plugin.client_hit(app, 5, 1)
     assert not plugin.client_hit(app, 5, 2)
-    assert plugin.client_click(app, 5, 2, 1) is False and not opened
+    assert plugin.client_click(app, 5, 2, 1) is False and not sent
     assert plugin.client_click(app, 5, 1, 3) is False      # 오른쪽 클릭은 안 받는다
-    assert plugin.client_click(app, 5, 1, 1) is True and opened == [1]
+    assert plugin.client_click(app, 5, 1, 1) is True
+    assert sent == [("plugin_open", {"name": "claude-turns", "args": ["pane=1"]})], sent
     # 바가 비킨 프레임에서는 받지 않는다(표가 프레임마다 다시 선다).
     app.pane_scroll = {1: 2}
     plugin.client_render(app, _grid(30, 6), 30, 6)
@@ -604,3 +803,35 @@ async def test_live_popup_and_preview():
             assert app.screen_stack[-1].__class__.__name__ != "PromptHistoryScreen"
     finally:
         await teardown(srv, task, sock)
+
+
+async def test_prompt_history_ids_stay_parallel_and_survive_restore():
+    from types import SimpleNamespace
+
+    p = _claude_pane()
+    win = SimpleNamespace(panes=lambda: [p])
+    srv = SimpleNamespace()
+    server.track_input(p, b"one\r")
+    msg = {}
+    server.status_fields(srv, win, msg, False)
+    assert msg["ph_panes"] == [{"id": p.id, "h": ["one"], "ids": [0]}]
+    server.track_input(p, b"one\r")
+    msg = {}
+    server.status_fields(srv, win, msg, False)
+    assert msg["ph_panes"] == [{"id": p.id, "h": ["one"], "ids": [1]}]
+    for i in range(server._HIST_CAP + 3):
+        server.track_input(p, f"prompt {i}\r".encode())
+    server.status_fields(srv, win, msg, True)
+    entry = msg["ph_panes"][0]
+    assert len(entry["h"]) == len(entry["ids"]) == server._TAIL
+    assert entry["ids"] == sorted(set(entry["ids"]))
+    ph = next(plugin for plugin in plugins.load().plugins
+              if plugin.name == "claude-prompt-history")
+    data = ph.pane_serialize(p)
+    q = _claude_pane()
+    ph.pane_restore(q, data)
+    assert q._ph_ids == data["_ph_ids"]
+    server.track_input(q, b"next\r")
+    assert q._ph_ids[-1] == data["_ph_next_id"]
+    ph.pane_restore(q, {"_ph_history": ["legacy"]})
+    assert q._ph_ids == [0]

@@ -2767,7 +2767,7 @@ async def test_context_menu_toggle_shows_state_and_stays_open():
 
 
 async def test_context_menu_click_outside_closes():
-    """우클릭 컨텍스트 메뉴(MenuScreen)는 박스(#menu) 바깥(백드롭) 클릭 시 dismiss(None)
+    """컨텍스트 메뉴(MenuScreen)는 박스(#menu) 바깥(백드롭) 클릭 시 dismiss(None)
     로 닫힌다(PluginManagerScreen·InfoScreen 과 동일한 inside-box 판정). 박스 안(항목)
     클릭은 닫지 않아 on_list_view_selected 토글/선택이 그대로 동작한다."""
     async def body(app, pilot, srv):
@@ -3514,26 +3514,53 @@ async def test_divider_hover_tints_background():
     await _with_app(body)
 
 
-async def test_right_click_menu_unified_and_ctrl_click_noop():
-    # 우클릭(button 3)은 마우스 모드(패스스루) 패널 위에서도 pytmux 컨텍스트 메뉴를
-    # 열고 그 패널을 활성화한다. Ctrl+Click 은 무동작(메뉴 안 뜸). (#29)
+async def test_right_click_opens_no_menu_and_ctrl_click_noop():
+    # 우클릭 메뉴는 폐지됐다(pytmux-689). 우클릭(button 3)은 마우스를 추적하는 앱
+    # 위면 그 앱으로 넘어가고(SGR 버튼 2), 아니면 삼킨다 — 메뉴도 포커스 이동도
+    # 없다. 팝업이 떠 있어도 메뉴는 안 뜬다. Ctrl+Click 은 무동작. (#29)
     async def body(app, pilot, srv):
         v = app.view
         app.layout = {"panes": [{"id": 7, "x": 2, "y": 1, "w": 10, "h": 5,
                                  "box": [1, 0, 12, 7], "mouse": 2,
-                                 "mouse_sgr": True, "active": True}],
+                                 "mouse_sgr": True, "active": True},
+                                {"id": 8, "x": 15, "y": 1, "w": 10, "h": 5,
+                                 "box": [14, 0, 25, 7], "mouse": 0,
+                                 "mouse_sgr": False, "active": False}],
                       "dividers": [], "active": 7, "cols": 100, "rows": 30}
         app.mode = "normal"
-        sel = []
+        sel, sent, opened = [], [], []
         app.send_cmd = lambda action, **kw: sel.append((action, kw))
-        # 우클릭 → 메뉴 열림(마우스 모드여도 패스스루보다 우선)
+        app.send_mouse = lambda pid, data: sent.append((pid, data))
+        real_open = app.open_menu
+        app.open_menu = lambda *a, **kw: opened.append(a)
+
+        def no_menu():
+            return app.screen_stack[-1].__class__.__name__ != "MenuScreen"
+        # 마우스 추적 앱 위 우클릭 → 앱으로 press(버튼 2) · 메뉴 없음
         v.on_mouse_down(_FakeMouse(5, 3, button=3))
-        await wait_until(pilot, lambda: app.screen_stack[-1].__class__.__name__
-                         == "MenuScreen")
-        assert app.screen_stack[-1].__class__.__name__ == "MenuScreen", "우클릭→메뉴"
-        assert app._menu_pane == 7, "메뉴 대상 = 우클릭한 패널"
-        app.pop_screen()
         await pilot.pause(0.05)
+        assert opened == [] and no_menu(), "우클릭이 메뉴를 열었다"
+        assert sent == [(7, b"\x1b[<2;4;3M")], sent
+        assert v._mouse_fwd == 7
+        v.on_mouse_up(_FakeMouse(5, 3, button=3))
+        assert sent[-1] == (7, b"\x1b[<2;4;3m"), sent
+        assert v._mouse_fwd is None
+        # 마우스 안 켠 비활성 패널 위 우클릭 → 삼킨다(메뉴·포커스·바이트 없음)
+        sent.clear(); sel.clear()
+        v.on_mouse_down(_FakeMouse(18, 3, button=3))
+        await pilot.pause(0.05)
+        assert opened == [] and no_menu(), "우클릭이 메뉴를 열었다"
+        assert sent == [] and sel == [], (sent, sel)
+        # 팝업이 떠 있어도 우클릭은 메뉴를 열지 않는다
+        app.layout["popup"] = {"id": 99, "cx": 30, "cy": 2, "cw": 10, "ch": 4,
+                               "mouse": 0}
+        v._popup_mouse_down(_FakeMouse(32, 3, button=3))
+        await pilot.pause(0.05)
+        assert opened == [] and no_menu(), "팝업 위 우클릭이 메뉴를 열었다"
+        assert sent == [] and sel == [], (sent, sel)
+        del app.layout["popup"]
+        # 메뉴 화면 자체는 남았다 — 키 입구(open_menu)는 산다
+        assert callable(real_open)
         # Ctrl+Click(button 1 + ctrl) → 무동작(메뉴 안 뜸)
         v.on_mouse_down(_FakeMouse(5, 3, button=1, ctrl=True))
         await wait_until(pilot, lambda: app.screen_stack[-1].__class__.__name__ != "MenuScreen")
@@ -5945,7 +5972,7 @@ async def test_tab_switch_runs_redraw_once_and_not_for_the_same_tab():
     async def body(app, pilot, srv):
         ran = []
         orig = app.send_cmd
-        app.send_cmd = lambda a, **k: ran.append("redraw") if a == "request_redraw" \
+        app.send_cmd = lambda a, **k: ran.append("redraw:" + str(k.get("scope"))) if a == "request_redraw" \
             else orig(a, **k)
         app.aliases = dict(getattr(app, "aliases", {}) or {}, redraw="next-tab")
 
@@ -5965,14 +5992,14 @@ async def test_tab_switch_runs_redraw_once_and_not_for_the_same_tab():
         app._dispatch(st(1))
         assert ran == [], "같은 탭의 status 가 redraw 를 불렀다(루프)"
         app._dispatch(st(2))
-        assert ran == ["redraw"], ran
+        assert ran == ["redraw:window"], ran
         app._dispatch(st(2))
-        assert ran == ["redraw"], ran
+        assert ran == ["redraw:window"], ran
         # 원격 탭(wid 1 — 로컬 첫 탭과 같은 수)으로 → 전환이다
         app._dispatch(st(None, remote=True))
-        assert ran == ["redraw", "redraw"], ran
+        assert ran == ["redraw:window"] * 2, ran
         app._dispatch(st(1))
-        assert ran == ["redraw"] * 3, ran
+        assert ran == ["redraw:window"] * 3, ran
     await _with_app(body)
 
 
@@ -8725,6 +8752,65 @@ async def test_the_canonical_client_draws_a_tier_c_text_panel():
         assert "2. 그다음 고친다" in shown, shown
         # 힌트도 붙는다 — 안 붙이면 무엇을 눌러 닫는지 화면이 안 말한다.
         assert "Esc" in shown, f"꼬리 힌트가 없다: {shown!r}"
+    await _with_app(body)
+
+
+async def test_the_canonical_client_draws_a_tier_c_list_panel_and_asks_the_server():
+    """pytmux-705: 정본의 **범용 Tier C 목록 판**(`clientspec.PluginListScreen`).
+
+    턴 목록 판은 재료(세션 기록)를 서버만 가져 정본도 서버 스펙을 그려야 한다. 이 시험은
+    ① 줄이 뜨는지 ② 고른 줄과 키가 `plugin_action` 으로 **서버에 묻히는지** ③ 같은 id 의 새
+    스펙이 **제자리에서** 바뀌는지 ④ Esc 가 닫기를 알리고 판을 내리는지 잰다."""
+    async def body(app, pilot, srv):
+        sent = []
+        app.send_cmd = lambda action, **kw: sent.append((action, kw))
+        spec = {"t": "plugin_screen", "id": "claude-turns", "kind": "list",
+                "title": "Claude 턴", "hint": "↑↓ 이동 · Enter 상세 · Esc 닫기",
+                "rows": [{"key": "1:0", "label": "첫 질문", "cols": ["1", "14:00", "답 3자"]},
+                         {"key": "1:1", "label": "⌘ /clear", "cols": ["2", "14:01", "답 0자"]}],
+                "selected": 0, "keys": {"enter": "detail"}, "note": "", "text": ""}
+        app._dispatch(spec)
+        from textual.widgets import Label
+        scr = await wait_mounted(pilot, "PluginListScreen", child="#pllist")
+        await wait_until(pilot, lambda: any("첫 질문" in str(lbl.render())
+                                            for lbl in scr.query(Label)))
+        shown = " ".join(str(lbl.render()) for lbl in scr.query(Label))
+        assert "⌘ /clear" in shown and "Esc" in shown, shown
+        await pilot.press("down")
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: any(a == "plugin_action" for a, _ in sent))
+        act = [kw for a, kw in sent if a == "plugin_action"][-1]
+        assert act == {"id": "claude-turns", "do": "detail", "row": 1, "input": "1:1"}, act
+        # 같은 판의 새 스펙은 제자리에서 바뀐다(새 화면을 쌓지 않는다).
+        app._dispatch(dict(spec, rows=spec["rows"] + [
+            {"key": "1:2", "label": "셋째 질문", "cols": ["3", "14:02", "답 1자"]}],
+            selected=2))
+        await wait_until(pilot, lambda: any("셋째 질문" in str(lbl.render())
+                                            for lbl in scr.query(Label)))
+        assert app.screen is scr
+        sent.clear()
+        await pilot.press("escape")
+        await wait_until(pilot, lambda: app.screen is not scr)
+        assert ("plugin_action", {"id": "claude-turns", "do": "close", "row": 2,
+                                  "input": "1:2"}) in sent, sent
+    await _with_app(body)
+
+
+async def test_a_user_clipboard_message_is_a_user_copy_even_with_set_clipboard_off():
+    """pytmux-706 · 사용자 결정 Q2: 턴 목록 판의 c·p·r 은 서버가 `clipboard` + `src:"user"`
+    로 보낸다 — 드래그 복사와 같은 길(`copy_text`)을 타고 `set-clipboard off` 에 안 막힌다.
+    대조군: src 없는 것(앱의 OSC 52)은 off 에서 버려진다."""
+    async def body(app, pilot, srv):
+        copied, os_copied = [], []
+        app.copy_text = copied.append
+        app._copy_to_os_clipboard = os_copied.append
+        app.set_clipboard = False
+        app._dispatch({"t": "clipboard", "pane": 1, "data": "67aZ7J28IOq4gA=="})
+        assert not copied and not os_copied, "set-clipboard off 인데 앱의 OSC 52 를 썼다"
+        app._dispatch({"t": "clipboard", "pane": 0, "src": "user",
+                       "data": "67aZ7J28IOq4gA=="})
+        assert copied == ["붙일 글"], copied
+        assert not os_copied, "사용자 복사가 «앱 복사» 길(알림 없음)로 갔다"
     await _with_app(body)
 
 

@@ -2712,6 +2712,22 @@ async def test_relayed_blocks_are_sanitized_item_by_item():
         == _REMOTE_BLOCKS_MAX
 
 
+async def test_relay_sanitize_preserves_valid_claude_turn_metadata():
+    turn = {"cmd": "hello", "state": "turn", "start": 3, "end": 7,
+            "body": 4, "turn_state": "interrupted", "clear_before": False, "history_id": 0}
+    assert serverremote._sanitize_blocks([turn]) == [turn]
+    for invalid in (
+        {"body": 7, "turn_state": [], "clear_before": 1, "history_id": -1},
+        {"body": 3, "turn_state": "busy", "clear_before": "true", "history_id": True},
+        {"body": True, "turn_state": 1, "clear_before": None, "history_id": 2 ** 64},
+    ):
+        assert serverremote._sanitize_blocks([dict(turn, **invalid)]) == [
+            {"cmd": "hello", "state": "turn", "start": 3, "end": 7}]
+    mixed = dict(turn, body=4.0)
+    assert serverremote._sanitize_blocks([mixed]) == [
+        {key: value for key, value in turn.items() if key != "body"}]
+
+
 async def test_relay_loop_actually_sanitizes_before_sending():
     """위 헬퍼 테스트의 **호출부**를 겨눈다 — 정규화를 부르는 한 줄을 지우면 헬퍼
     테스트는 그대로 통과한다(실측: 뮤테이션 N3 가 무증상이었다). 이 저장소가 반복해서

@@ -1889,6 +1889,9 @@ class ServerClaudeMixin:
                 else:
                     new_use = None
                 if new_cl != p._claude or new_use != p._claude_usage:
+                    if new_cl != p._claude:
+                        # 블록 프레임은 화면 dirty 경로에서 보낸다. 상태 스캔은 그 뒤에 돈다.
+                        p.dirty = True
                     p._claude = new_cl
                     p._claude_usage = new_use
                     changed = True
@@ -1936,6 +1939,8 @@ class ServerClaudeMixin:
                 # _welcome_seen 으로 1회만. 신규 시작(old_cl 없음)은 위 None→Claude 가 처리.
                 wel = claude_welcome(txt)
                 if wel and not p._welcome_seen and old_cl:
+                    from . import promptblocks
+                    promptblocks.latch_clear(p)
                     self._reset_token_session(p)
                     changed = True
                 p._welcome_seen = wel

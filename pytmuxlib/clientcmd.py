@@ -1039,7 +1039,6 @@ class _CommandMixin:
             lines = [tr("keys.mouse_header", default="마우스 제스처")]
             lines += ["  " + tr(k, default=d) for k, d in (
                 ("keys.g_click", "휠 — 스크롤백 스크롤 · 클릭 — 패널 포커스"),
-                ("keys.g_rclick", "우클릭 — 패널 메뉴(분할·줌·회전·삭제…)"),
                 ("keys.g_divider", "경계선 드래그 — 패널 크기 조절"),
                 ("keys.g_header", "패널 헤더(위 테두리) 드래그 — 패널을 들어 "
                  "다른 패널과 swap · 탭으로 이동 · [+]에 놓아 새 탭"),

@@ -29,7 +29,7 @@
     명령 프롬프트: ?=명령 목록(방향키 선택)  →=자동완성 수락
 마우스:
     휠 위/아래    해당 패널 스크롤백        패널 클릭   포커스 이동
-    경계선 드래그 패널 리사이즈            우클릭      메뉴 열기
+    경계선 드래그 패널 리사이즈
 
 설정 파일: ~/.config/pytmux/config (set prefix / set mouse / set status-bg /
     set status-fg / bind <key> <command>). 자세한 내용은 load_config 참고.

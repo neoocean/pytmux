@@ -57,6 +57,38 @@ def project_dir_for(cwd: str, root: str | None = None) -> str:
     return os.path.join(root or projects_dir(), encode_project_dir(cwd))
 
 
+def _win_path_form(path: str, long_form: bool) -> str | None:
+    """Windows 의 긴 경로(`GetLongPathNameW`) 또는 짧은 8.3 경로(`GetShortPathNameW`)."""
+    try:
+        import ctypes
+        fn = (ctypes.windll.kernel32.GetLongPathNameW if long_form
+              else ctypes.windll.kernel32.GetShortPathNameW)
+        buf = ctypes.create_unicode_buffer(1024)
+        n = fn(path, buf, 1024)
+        return buf.value if 0 < n < 1024 else None
+    except Exception:                        # noqa: BLE001 — 없는 OS · 실패는 «다른 이름 없음»
+        return None
+
+
+def cwd_variants(cwd: str) -> list:
+    """같은 폴더의 **다른 이름**들(pytmux-708 실측 · 첫째가 원래 값).
+
+    Claude 는 기록 폴더 이름을 **자기 프로세스 cwd 의 표기 그대로** 인코딩한다. 그런데
+    같은 폴더가 이름을 여럿 가질 수 있다 — Windows 의 긴 경로 대 짧은 8.3 경로
+    (`C:\\Users\\WOOJIN~1\\…` · 실측: 셸이 짧은 이름으로 `cd` 하자 Claude 는 그 이름으로
+    폴더를 만들었고 pytmux 는 긴 이름으로 찾아 **빈손**이었다), POSIX 의 심링크
+    (macOS `/tmp` → `/private/tmp`). 있는 경로일 때만 다른 이름을 더한다."""
+    out = [cwd]
+    if cwd and os.path.exists(cwd):
+        extra = [os.path.realpath(cwd)]
+        if os.name == "nt":
+            extra += [_win_path_form(cwd, True), _win_path_form(cwd, False)]
+        for v in extra:
+            if v and v not in out:
+                out.append(v)
+    return out
+
+
 # ---- 파서(순수) ----
 
 def _i(u: dict, key: str) -> int:
@@ -277,8 +309,21 @@ def find_transcript(shell_pid, cwd, ps_list=None, open_jsonl=None,
                 # 여러 개면 최신 mtime(현재 활성 세션이 append 중인 것).
                 return _newest(paths, list_dir)
     if cwd:
-        d = project_dir_for(cwd)
-        return newest_in_dir(d, list_dir)
+        # 같은 폴더의 다른 이름들(긴/짧은 경로 · 심링크)의 기록 폴더를 모두 보고 그중
+        # 가장 최근 파일을 고른다(`cwd_variants` · pytmux-708).
+        best, best_t = None, -2.0
+        seen = set()
+        for c in cwd_variants(cwd):
+            d = project_dir_for(c)
+            if d in seen:
+                continue
+            seen.add(d)
+            p = newest_in_dir(d, list_dir)
+            if p is not None:
+                t = _mtime(p) if list_dir is None else 0.0
+                if best is None or t > best_t:
+                    best, best_t = p, t
+        return best
     return None
 
 

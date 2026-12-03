@@ -211,6 +211,7 @@ register({
         "ui.block_mode_badge": "[block] ",
         "blocks.none_shell": "이 패널에는 블록이 없다 — 셸 통합(OSC 133)이 명령 경계를 알려 줘야 생긴다",
         "blocks.none_claude": "이 패널에는 아직 고를 턴이 없다 — 프롬프트를 한 번 보내면 턴 단위로 골라진다",
+        "blocks.none_claude_no_scrollback": "이 Claude 패널에는 스크롤백이 없습니다 — fullscreen(대체 화면)이면 pytmux가 턴을 나눌 수 없으니 Claude의 transcript 모드를 쓰세요",
         # 블록 요약 판(pytmux-538 · blocks 플러그인 `summary`)
         "blocks.summary_head": "▾ 블록 {n}개",
         "blocks.summary_title": "블록 요약",
@@ -231,6 +232,7 @@ register({
         "ui.block_mode_badge": "[block] ",
         "blocks.none_shell": "No blocks in this pane \u2014 shell integration (OSC 133) must report command boundaries",
         "blocks.none_claude": "No turns to pick yet \u2014 send one prompt and turns become selectable",
+        "blocks.none_claude_no_scrollback": "This Claude pane has no scrollback \u2014 in fullscreen (alternate screen), pytmux can't split turns. Use Claude's transcript mode.",
         "blocks.summary_head": "\u25be {n} blocks",
         "blocks.summary_title": "Block summary",
         "blocks.summary_no_cmd": "(command unknown)",
@@ -661,7 +663,6 @@ register({
         "keys.title": "키 · 마우스",
         "keys.mouse_header": "마우스 제스처",
         "keys.g_click": "휠 — 스크롤백 스크롤 · 클릭 — 패널 포커스",
-        "keys.g_rclick": "우클릭 — 패널 메뉴(분할·줌·회전·삭제…)",
         "keys.g_divider": "경계선 드래그 — 패널 크기 조절",
         "keys.g_header": "패널 헤더(위 테두리) 드래그 — 패널을 들어 다른 패널과 "
                          "swap · 탭으로 이동 · [+]에 놓아 새 탭",
@@ -680,7 +681,6 @@ register({
         "keys.title": "Keys & Mouse",
         "keys.mouse_header": "Mouse gestures",
         "keys.g_click": "Wheel — scroll scrollback · Click — focus pane",
-        "keys.g_rclick": "Right-click — pane menu (split·zoom·rotate·kill…)",
         "keys.g_divider": "Drag divider — resize panes",
         "keys.g_header": "Drag pane header (top border) — pick up the pane: swap "
                          "with another · move to a tab · drop on [+] for a new tab",

@@ -1047,9 +1047,25 @@ PROMPT_MARK_FIRST = (">", "❯")
 def claude_prompt_marks(texts) -> list:
     """스크롤백+화면 행 텍스트에서 **제출된 사용자 프롬프트** 줄의 인덱스를 위→아래
     순서로 돌려준다(없으면 []). `esc ctrl+↑/↓` 프롬프트 점프의 목표 지점 — 한 프롬프트
-    (=한 턴의 시작)당 하나다. 순수 함수(패널/서버 비의존)라 단위 테스트가 쉽다."""
-    return [i for i, ln in enumerate(texts or ())
-            if _PROMPT_MARK_LINE_RE.match(ln or "")]
+    (=한 턴의 시작)당 하나다. 순수 함수(패널/서버 비의존)라 단위 테스트가 쉽다.
+
+    ★ **입력 박스 줄은 빼낸다**(pytmux-702): 현행 Claude 의 입력칸은 위아래 가로줄 사이의
+    `❯ …` 줄이라 위 정규식에 그대로 걸린다. 칸이 비면 몸글이 없어 안 걸리지만, 첫 화면
+    안내 글자(`Try "…"`)나 **다음 프롬프트 제안**(회색 글자)이 떠 있으면 아직 제출하지 않은
+    글이 프롬프트가 됐다(P0 실측 2026-12-01). 제출된 프롬프트 줄 바로 위는 구획선이 아니다."""
+    texts = list(texts or ())
+    return [i for i, ln in enumerate(texts)
+            if is_prompt_mark_line(ln, texts[i - 1] if i else None)]
+
+
+def is_prompt_mark_line(text, prev=None) -> bool:
+    """`text` 가 제출된 프롬프트 줄인가 — `prev` 는 바로 윗줄(모르면 None).
+
+    `claude_prompt_marks` 와 줄 단위로 훑는 쪽(`promptblocks`)이 **같은 판정**을 쓰게 한
+    자리다. 윗줄이 입력 구획선이면 입력 박스 줄이다(pytmux-702)."""
+    if not _PROMPT_MARK_LINE_RE.match(text or ""):
+        return False
+    return not (prev is not None and _is_box_rule(prev))
 
 
 # 큐된 메시지 대기 중 라이브 입력칸에 뜨는 플레이스홀더(실제 입력 아님). 이 문구를

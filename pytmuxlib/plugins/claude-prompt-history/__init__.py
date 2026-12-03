@@ -8,7 +8,7 @@
     프롬프트가 멀티라인이면 1행부터 시작해 여러 줄로 늘리되 **최대 N행**(설정 가능).
   * 미리보기 패널이 뜬 상태에서 Enter(=명령 실행) → **프롬프트 팝업**으로 전환. 팝업에서
     ↑↓ 로 이전 프롬프트를 살펴보고, Enter 로 그 프롬프트가 입력된 스크롤백 위치로
-    화면을 올린 뒤 팝업을 닫는다(서버가 스크롤백 텍스트 검색으로 점프). Esc 로도 닫는다.
+    화면을 올린 뒤 팝업을 닫는다. 서버 판은 블록과 짝지어진 행으로 점프·복사한다.
   * 미리보기 행수 N 은 명령(`prompt-history-lines N`)과 팝업(+/−)에서 설정·영속(서버 opts).
   * Claude 패널 첫 줄에 **가장 최근 프롬프트를 고정 바**로 늘 띄운다(최대 2줄 · pytmux-560).
     claude 자신의 스티키 바가 떠 있거나 그 프롬프트가 화면에 보이면 비킨다. 누르면 팝업.
@@ -65,9 +65,9 @@ i18n.register({
         "ph.jump_fail": "그 프롬프트가 스크롤백에 없습니다(회전/재시작으로 사라짐)",
         "ph.jump_alt": "fullscreen(대체 화면) 패널에서는 그 위치로 못 뜁니다 — Claude 의 스티키 바나 transcript 모드의 이전·다음 프롬프트 키를 쓰세요",
         "ph.lines_set": "프롬프트 미리보기: {n}행",
-        # Tier C 스펙 화면의 안내줄 — 정본 팝업(`popup_sub`)과 **조작이 다르다**
-        # (스펙엔 +/− 미리보기 행수 조절이 없다)라 문구를 따로 둔다.
-        "ph.spec_hint": "↑↓ 이동 · Enter 그 위치로 점프 · Esc 닫기",
+        "ph.spec_hint": "↑↓ 이동 · Enter 점프 · c 블록 복사 · +/− 미리보기 {n}행 · Esc 닫기",
+        "ph.block_missing_label": "{prompt} (화면에 없음)",
+        "ph.block_missing": "그 프롬프트 블록이 현재 화면에 없습니다",
     },
     "en": {
         "cmd.prompt-history": "Claude prompt-history popup (preview while typing; alias prompts·ph)",
@@ -80,7 +80,9 @@ i18n.register({
         "ph.jump_fail": "That prompt is no longer in scrollback (rotated out / restarted)",
         "ph.jump_alt": "Can't jump to it in a fullscreen (alternate screen) pane — use Claude's sticky bar or the transcript mode prompt keys",
         "ph.lines_set": "Prompt preview: {n} rows",
-        "ph.spec_hint": "↑↓ move · Enter jump to position · Esc close",
+        "ph.spec_hint": "↑↓ move · Enter jump · c copy block · +/− preview {n} rows · Esc close",
+        "ph.block_missing_label": "{prompt} (not on screen)",
+        "ph.block_missing": "That prompt block is no longer on screen",
     },
 })
 
@@ -110,7 +112,10 @@ class _PromptHistoryPlugin:
 
     # ---- Pane 상태(서버·재시작 직렬화) ----
     def pane_init(self, pane):
-        pane._ph_history = []       # 시간순 제출 프롬프트(멀티라인 보존, 한 항목=한 제출)
+        pane._ph_history = []       # 시간순 제출 프롬프트(멀티라인 보존)
+        pane._ph_ids = []           # 이력과 나란히 둔 제출 번호
+        pane._ph_next_id = 0
+        pane._ph_legacy_before = 0
         pane._ph_inbuf = ""         # 입력 누적(claude-code _inbuf 와 별개 — 충돌 방지)
         pane._ph_sent = None        # status 디바운스(직전 전송 tail 슬라이스)
 
@@ -118,11 +123,36 @@ class _PromptHistoryPlugin:
         pane._ph_inbuf = ""         # respawn: 입력 버퍼만 비움(히스토리는 보존 가치 적어 유지)
 
     def pane_serialize(self, pane) -> dict:
-        return {"_ph_history": list(getattr(pane, "_ph_history", []))[-100:]}
+        from .server import history_ids
+        ids = history_ids(pane)[-100:]
+        data = {"_ph_history": list(getattr(pane, "_ph_history", []))[-100:],
+                "_ph_ids": ids,
+                "_ph_next_id": getattr(pane, "_ph_next_id", 0)}
+        legacy_before = getattr(pane, "_ph_legacy_before", 0)
+        if ids and ids[0] < legacy_before:
+            data["_ph_legacy_before"] = legacy_before
+        return data
 
     def pane_restore(self, pane, data):
         if "_ph_history" in (data or {}):
+            from .server import history_ids
             pane._ph_history = list(data["_ph_history"])
+            ids = data.get("_ph_ids")
+            next_id = data.get("_ph_next_id", 0)
+            pane._ph_legacy_before = 0
+            pane._ph_next_id = next_id if type(next_id) is int and next_id >= 0 else 0
+            if (isinstance(ids, list) and len(ids) == len(pane._ph_history)
+                    and all(type(n) is int and n >= 0 for n in ids)
+                    and all(a < b for a, b in zip(ids, ids[1:]))):
+                pane._ph_ids = list(ids)
+                if ids:
+                    pane._ph_next_id = max(pane._ph_next_id, ids[-1] + 1)
+                legacy_before = data.get("_ph_legacy_before", 0)
+                if type(legacy_before) is int and 0 <= legacy_before <= pane._ph_next_id:
+                    pane._ph_legacy_before = legacy_before
+            else:
+                pane._ph_ids = []
+                history_ids(pane)
 
     # ---- 서버 옵션(미리보기 행수 영속) ----
     def server_opts_init(self, server, opts):
@@ -140,9 +170,13 @@ class _PromptHistoryPlugin:
         from .server import track_input
         track_input(pane, data)
 
-    def server_status(self, server, sess, win, msg, full):
+    #: 「이 클라에게 무엇을 보냈나」로 이력을 디바운스한다(pytmux-692) — 레지스트리가
+    #: `client=` 를 넘겨 준다.
+    server_status_wants_client = True
+
+    def server_status(self, server, sess, win, msg, full, client=None):
         from .server import status_fields
-        status_fields(server, win, msg, full)
+        status_fields(server, win, msg, full, client)
 
     def plugin_command_action(self, name, args):
         """`prompt-history-lines` → `(set_ph_max_lines, {n})` (pytmux-35).
@@ -179,7 +213,7 @@ class _PromptHistoryPlugin:
     #
     # 정본은 아래 `open_prompt_history` 로 자기 Textual 팝업을 띄운다(자료는 status 로
     # 이미 받아 둔 것). 네이티브 클라도 같은 자료를 받지만 그릴 화면이 없었다 — 그래서
-    # **무엇을 그릴지**를 스펙으로 준다. 점프는 종전 `ph_scroll_to` 와 같은 손이다.
+    # **무엇을 그릴지**를 스펙으로 준다. 제출 번호로 블록을 찾아 점프하거나 복사한다.
     def plugin_screen(self, server, sess, req):
         if req.get("do") == "open":
             if req.get("name") not in _OPEN_ALIASES:
@@ -189,18 +223,8 @@ class _PromptHistoryPlugin:
             return self._open_spec(server, sess, pane_id=_pane_arg(req.get("args")))
         if req.get("id") != "prompt-history":
             return None
-        if req.get("do") == "jump":
-            from .server import scroll_to_prompt
-            pane_id, index = _split_key(req.get("input"))
-            if index >= 0 and scroll_to_prompt(server, sess, index, pane_id=pane_id):
-                # 스크롤은 **공유 서버 상태**라 모든 클라가 같이 따라와야 한다
-                # (정본의 `ph_scroll_to` 가 broadcast 를 돌려주는 것과 같은 이유).
-                server._broadcast_session(sess)
-            else:
-                # 못 뛰었으면 닫으면서 그 까닭을 함께 보낸다(목록이면 요청 클라에게 다 간다).
-                return [{"t": "plugin_screen_close", "id": "prompt-history"},
-                        _jump_failed_notice(server, sess)]
-            return {"t": "plugin_screen_close", "id": "prompt-history"}
+        if req.get("do") in ("jump", "copy"):
+            return self._act_on_row(server, sess, req)
         if req.get("do") in ("lines+", "lines-"):
             # 정본 `+`/`=`/`-` — 미리보기 줄 수(1~3)를 바꾸고 **영속**한다(정본 `bump_lines`
             # → `set_ph_max_lines`). 값을 정하는 것은 같은 서버 옵션 한 벌이고, 바뀐 값은
@@ -224,48 +248,86 @@ class _PromptHistoryPlugin:
             return {"t": "plugin_screen_close", "id": "prompt-history"}
         return None
 
+    def _act_on_row(self, server, sess, req):
+        from .server import _target_pane, copy_block_reply, scroll_to_prompt, scroll_to_row
+
+        pane_id, index, hist_id = _split_key(req.get("input"))
+        pane = _target_pane(sess, pane_id)
+        # 판을 연 뒤 패널이 닫혔으면 같은 번호가 있는 이웃 패널에 손대지 않는다.
+        if pane_id is not None and getattr(pane, "id", None) != pane_id:
+            pane = None
+        copy = req.get("do") == "copy"
+        close = {"t": "plugin_screen_close", "id": "prompt-history"}
+
+        if hist_id is not None or copy:
+            if pane is not None and hist_id is not None:
+                blocks = server.plugins.pane_blocks(pane) or ()
+                for pos, block in enumerate(blocks):
+                    if block.get("history_id") != hist_id:
+                        continue
+                    if copy:
+                        return copy_block_reply(pane, blocks, pos)
+                    scroll_to_row(pane, block["start"])
+                    server._broadcast_session(sess)
+                    return close
+            notice = server._notice_msg("ph.block_missing", i18n.t("ph.block_missing"),
+                                        severity="warn")
+            return notice if copy else [close, notice]
+
+        if pane is not None and scroll_to_prompt(server, sess, index, pane_id=pane_id):
+            server._broadcast_session(sess)     # 스크롤은 공유 서버 상태다
+            return close
+        return [close, _jump_failed_notice(server, sess, pane_id)]
+
     def _open_spec(self, server, sess, selected=None, pane_id=None):
         """활성 패널의 프롬프트 목록 — **오래된 것이 위, 최신이 아래**이고 처음 커서는
         최신이다(정본 `_HistView`: `_sel = len - 1` · pytmux-616). 종전 판은 최신을 위로
         뒤집었고 이 자리 주석이 「정본 팝업과 같은 차례」라고 잘못 적고 있었다.
 
-        ⚠ 목록은 **tail 슬라이스**여야 한다 — 점프(`scroll_to_prompt`)의 index 가 그
-        슬라이스 기준이고, 정본 클라도 status 로 받는 것이 tail 이다. 전체를 실으면
-        오래된 세션에서 index 가 통째로 어긋나 **엉뚱한 자리로 점프**한다."""
+        정본 클라의 status 와 같은 tail 슬라이스를 쓴다. 제출 번호가 없는 옛 줄만
+        이 슬라이스의 자리로 가리킨다."""
         from .server import _TAIL, _target_pane
         pane = _target_pane(sess, pane_id)
-        hist = list(getattr(pane, "_ph_history", []) or [])[-_TAIL:]
+        hist = getattr(pane, "_ph_history", ()) or ()
+        ids = getattr(pane, "_ph_ids", ()) or ()
+        legacy_before = getattr(pane, "_ph_legacy_before", 0)
+        offset = max(0, len(hist) - _TAIL)
+        visible_ids = set()
+        if any(hist_id >= legacy_before for hist_id in ids[offset:]):
+            visible_ids = {block.get("history_id")
+                           for block in server.plugins.pane_blocks(pane) or ()}
         max_lines = _clamp_lines(getattr(server, "_ph_max_lines", _DEFAULT_LINES))
         mark = i18n.t("ph.truncated_mark")
         rows = []
-        for i, text in enumerate(hist):
+        for i, text in enumerate(hist[offset:]):
             # ★ 여러 줄 프롬프트는 **최대 N 줄**로 펼친다(정본 `_rebuild_rows`) — 넘치면
             #   마지막 표시 줄 끝에 `…`. 고르는 단위는 프롬프트 하나 그대로다(`more`).
             plines = text.splitlines() or [""]
             show = plines[:max_lines]
             if len(plines) > max_lines:
                 show[-1] = show[-1] + mark
-            rows.append({
-                # `key` 는 그 줄의 **뜻**(히스토리 자리)이다 — 점프가 이 번호를 쓴다.
-                # 패널을 함께 싣는다(`<패널>:<자리>`) — 점프·줄 수 다시 열기가 **이 판의 패널**로
-                # 간다(pytmux-587 · 비활성 패널의 바로 연 판에서 활성 패널이 굴러가던 결함).
-                "key": f"{pane.id}:{i}" if pane is not None else str(i),
-                "label": show[0],
-                "more": show[1:],
-                "cols": [str(i + 1)],
-            })
-        hint, hint_spec = i18n.phrase("ph.popup_sub", n=max_lines)
+            pos = offset + i
+            hist_id = ids[pos] if pos < len(ids) else None
+            if hist_id is not None and hist_id < legacy_before:
+                hist_id = None
+            # 제출 번호를 싣는다 — 판을 보는 사이 tail 이 밀려도 같은 블록을 고른다.
+            key = i if hist_id is None else f"h{hist_id}"
+            row = {"key": f"{pane.id}:{key}", "label": show[0],
+                   "more": show[1:], "cols": [str(i + 1)]}
+            if hist_id is not None and hist_id not in visible_ids:
+                row["label"], label_spec = i18n.phrase("ph.block_missing_label", prompt=show[0])
+                row["i18n"] = {"label": label_spec}
+            rows.append(row)
+        hint, hint_spec = i18n.phrase("ph.spec_hint", n=max_lines)
         sel = len(rows) - 1 if selected is None else int(selected)
         return {
             "t": "plugin_screen", "id": "prompt-history", "kind": "list",
             # ⚠ 손으로 적으면 게이트가 못 본다(2026-08-02o) — 카탈로그가 곧 영어 표다.
             "title": i18n.t("ph.popup_title"),
-            # 꼬리줄도 정본과 같다(`ph.popup_sub` — `+/− 미리보기 {n}행` 이 들어 있다).
             "hint": hint,
             "rows": rows,
             "selected": max(0, min(sel, len(rows) - 1)),
-            # 정본 `_HistView.on_key` — `+`·`=` 는 늘이기, `-` 는 줄이기.
-            "keys": {"enter": "jump", "+": "lines+", "=": "lines+", "-": "lines-"},
+            "keys": {"enter": "jump", "c": "copy", "+": "lines+", "=": "lines+", "-": "lines-"},
             "note": "" if rows else i18n.t("ph.empty"),
             "i18n": {"hint": hint_spec},
         }
@@ -331,7 +393,13 @@ class _PromptHistoryPlugin:
         draw_pinned(app, cells, W, H)
 
     def client_click(self, app, x, y, button=1):
-        """고정 바(pytmux-560)를 누르면 그 패널의 프롬프트 히스토리 팝업을 연다.
+        """고정 바(pytmux-560)를 누르면 그 패널의 **턴 목록 판**을 연다(pytmux-705 · 사용자
+        결정 Q1 2026-12-01 — 종전에는 프롬프트 히스토리 팝업이었다).
+
+        턴 판은 세션 기록에서 지난 턴(프롬프트 · 답 · 도구)을 보여 fullscreen 에서도 쓸모가
+        있다. 그 판은 claude-code 플러그인의 것이라 여기서 import 하지 않고 **이름으로**
+        청한다(`plugin_open claude-turns` · delete-to-disable). claude-code 가 없으면 서버가
+        「화면 없음」 알림을 낸다.
 
         바는 앱 글 위에 덮어 그린 것이라, 받지 않으면 클릭이 **가려진 앱 글자**로 간다
         (fullscreen claude 는 그 자리를 다른 뜻으로 읽는다). 그래서 바 위의 왼쪽 클릭은
@@ -342,9 +410,9 @@ class _PromptHistoryPlugin:
         pid = pinned_at(app, x, y)
         if pid is None:
             return False
-        opener = getattr(app, "open_prompt_history", None)
-        if opener is not None:
-            opener(pid)
+        send = getattr(app, "send_cmd", None)
+        if send is not None:
+            send("plugin_open", name="claude-turns", args=[f"pane={pid}"])
         return True
 
     def client_hit(self, app, x, y):
@@ -367,28 +435,26 @@ def _pane_arg(args):
 
 
 def _split_key(key):
-    """줄 key → `(패널 id | None, 자리)`. `"<패널>:<자리>"` 또는 옛 모양 `"<자리>"`.
-    못 읽으면 자리 -1."""
+    """줄 key → `(패널 id, 옛 자리, 제출 번호)`. 새 번호는 `<패널>:h<번호>`."""
     text = str(key) if key is not None else ""
-    pane, _, idx = text.rpartition(":")
+    pane, _, value = text.rpartition(":")
     try:
-        index = int(idx)
+        pane_id = int(pane) if pane else None
+        if value.startswith("h") and pane_id is not None:
+            return pane_id, -1, int(value[1:])
+        return pane_id, int(value), None
     except ValueError:
-        return None, -1
-    try:
-        return (int(pane) if pane else None), index
-    except ValueError:
-        return None, index
+        return None, -1, None
 
 
-def _jump_failed_notice(server, sess):
+def _jump_failed_notice(server, sess, pane_id=None):
     """프롬프트 점프가 못 뛰었다는 알림(요청한 클라에게만 간다 · pytmux-544).
 
     활성 패널이 대체 화면이면(Claude fullscreen) 스크롤백에 그 프롬프트가 있을 수 없으니
     그 까닭을, 아니면 종전 문구(회전/재시작으로 사라짐)를 쓴다 — 종전에는 실패가 무동작이었고
     `ph.jump_fail` 은 등록만 되고 쓰이지 않았다."""
-    win = getattr(sess, "active_window", None)
-    pane = getattr(win, "active_pane", None) if win else None
+    from .server import _target_pane
+    pane = _target_pane(sess, pane_id)
     alt = bool(getattr(pane, "alt_active", False))
     # 글은 **카탈로그 키로만** 짓는다 — 서버발 글 픽스처(gen_server_strings)가 그 키로
     # 「무엇이 소켓으로 나가나」를 세고, GUI 는 그 짝으로 번역한다(리터럴 한국어 금지).

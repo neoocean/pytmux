@@ -854,7 +854,8 @@ class SettingsScreen(ModalScreen):
 
 
 class MenuScreen(ModalScreen):
-    """우클릭 컨텍스트 메뉴(§8.1 그룹/서브메뉴화). 최상위는 그룹 진입점(`패널 ▸`
+    """컨텍스트 메뉴(§8.1 그룹/서브메뉴화 · F10·prefix Enter 로 연다 — 우클릭 입구는
+    pytmux-689 에서 폐지). 최상위는 그룹 진입점(`패널 ▸`
     등)+자주/세션 직접 항목+구분선만 그려 짧게 두고, 그룹을 고르면 그 자식 항목으로
     자식 MenuScreen 을 push 한다(Enter 진입·Esc 부모 복귀). leaf 항목 선택은
     dismiss(key) 가 부모로 버블해 최상위 open_menu 핸들러(_run_menu_action)가 그대로

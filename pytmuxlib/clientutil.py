@@ -133,8 +133,11 @@ def strip_box_drawing(text: str) -> str:
 #      최대 채움(fill)으로 추정한다.
 #   ③ 블록이 폭 근처까지 차 있어야 하고(짧은 목록·YAML 배제), 앞 줄이 코드/셸의
 #      **의도된 줄 끝 문자**로 끝나지 않아야 한다(`:` `;` `{` `}` `\`).
+#   ③' 단, 머리 줄이 `! ` 로 시작하는 문단(Claude 가 실행을 부탁하는 셸 명령 · 입력창
+#      `❯ ! ` 포함)은 정의상 **한 줄**이라 ③ 을 건너뛴다. PowerShell 명령은 문장 사이의
+#      `;` 바로 뒤에서 접히는 일이 많아, ③ 이 그 자리마다 줄바꿈을 남겼다(pytmux-691).
 # 그래도 앱-접힘과 하드 개행이 원리상 구분 불가인 경우가 남는다 → `set copy-unwrap off`.
-_UNWRAP_HANG_MAX = 12       # 매달림 들여쓰기 상한(더 깊으면 코드 블록으로 본다)
+_UNWRAP_HANG_MAX = 12      # 매달림 들여쓰기 상한(더 깊으면 코드 블록으로 본다)
 _UNWRAP_MIN_FILL = 24       # 이보다 좁은 블록은 접힐 일이 없다
 _UNWRAP_TAIL_STOP = ":;{}\\"   # 이 문자로 끝난 줄은 '의도된 줄 끝'
 # 접힘 폭 추정의 여유 칸. 앱은 보통 오른쪽에 1~2칸을 남기고 접는데(입력박스 패딩),
@@ -155,15 +158,25 @@ def _line_indent(s: str) -> int:
     return len(s) - len(s.lstrip(" "))
 
 
-def _is_app_wrap(prev: str, cur: str, fill: int, prev_cells: int) -> bool:
+def _is_shell_head(s: str) -> bool:
+    """`s` 가 Claude 의 `! 명령` 문단 머리 줄인가(③' — 입력창 프롬프트 `❯ `/`> ` 허용)."""
+    t = s.lstrip(" ")
+    if t[:2] in ("❯ ", "> "):
+        t = t[2:].lstrip(" ")
+    return t.startswith("! ") and bool(t[2:].strip())
+
+
+def _is_app_wrap(prev: str, cur: str, fill: int, prev_cells: int,
+                 shell: bool = False) -> bool:
     """`cur` 가 `prev` 의 이어지는 줄(앱이 접은 자리)인지 — 위 ①②③ 게이트.
-    `prev_cells` = `prev` 가 실제로 차지한 칸 수(첫 줄은 시작 열이 더해져 있다)."""
+    `prev_cells` = `prev` 가 실제로 차지한 칸 수(첫 줄은 시작 열이 더해져 있다).
+    `shell` = `prev` 가 `! 명령` 문단 안이다(③' — ③ 을 건너뛴다)."""
     if not prev.strip() or not cur.strip():
         return False
     if not 0 < _line_indent(cur) <= _UNWRAP_HANG_MAX:
         return False                                  # ① 매달림 들여쓰기 없음
-    if prev[-1] in _UNWRAP_TAIL_STOP:
-        return False                                  # ③ 의도된 줄 끝
+    if prev[-1] in _UNWRAP_TAIL_STOP and (not shell or prev[-1] == "\\"):
+        return False          # ③ 의도된 줄 끝(③' 셸 명령 안이라도 `\` 이어짐은 남긴다)
     word = cur.strip().split(" ", 1)[0]
     return prev_cells + 1 + _vis_width(word) + _UNWRAP_SLACK > fill         # ②
 
@@ -201,8 +214,10 @@ def unwrap_copy_text(text: str, width: int, first_col: int = 0) -> str:
         return "\n".join(lines)      # 폭 근처까지 안 간 블록 = 접힘이 아니다
     out = [lines[0]]
     for i in range(1, len(lines)):
+        # out[-1] 의 머리 = 지금 이어 가는 문단의 첫 줄(③' 판정 자리).
         if i not in barrier and _is_app_wrap(lines[i - 1], lines[i],
-                                             fill, cells[i - 1]):
+                                             fill, cells[i - 1],
+                                             _is_shell_head(out[-1])):
             out[-1] = out[-1] + " " + lines[i].strip()
         else:
             out.append(lines[i])
@@ -286,6 +301,27 @@ def _deemoji_text(s: str) -> str:
     if not s or not any(_is_emoji(c) for c in s):
         return s
     return "".join("·" * _char_cells(c) if _is_emoji(c) else c for c in s)
+
+
+ALT_SCREEN_PASSTHRU_ON = "\x1b[?1047h"
+ALT_SCREEN_PASSTHRU_OFF = "\x1b[?1047l"
+
+
+def alt_screen_passthrough(platform: str | None = None, environ=None) -> bool:
+    """바깥 단말에 대체 화면을 **따로** 알려야 하는가(pytmux-688).
+
+    Windows 클라가 ssh 세션(Windows OpenSSH 가 만든 ConPTY) 안에서 돌면, Textual 이 쓰는
+    `ESC[?1049h` 를 conhost 가 **삼키고**(제 버퍼에서 처리) 바깥 단말로 넘기지 않는다 —
+    `?1047h`·`?47h` 는 그대로 넘긴다(2026-12-01 office1 실측). 그러면 Warp 처럼 대체 화면
+    진입을 보고 «전체 화면 앱» 으로 바꾸는 단말은 pytmux 를 평범한 출력 블록으로 그리고,
+    맨 윗줄(탭바)이 블록 머리에 가려 안 보였다. 그래서 그 경우에만 `?1047h` 를 함께 쓴다.
+    `PYTMUX_ALT_PASSTHRU=1|0` 이 판정을 덮어쓴다."""
+    env = os.environ if environ is None else environ
+    forced = env.get("PYTMUX_ALT_PASSTHRU")
+    if forced in ("0", "1"):
+        return forced == "1"
+    plat = sys.platform if platform is None else platform
+    return plat == "win32" and bool(env.get("SSH_CONNECTION") or env.get("SSH_TTY"))
 
 
 def chrome_bands(height: int, tabbar: bool, position: str, lines: int) -> dict:
@@ -1873,7 +1909,7 @@ i18n.register({
         "cmd.restart-all": "Full restart — server session-preserving restart + client relaunch (alias full-restart). Updates both server·client code. Auto dry-run first, re-confirm on FAIL",
         "cmd.restart-check": "Standalone dry-run — check safety (re-exec·serialize·fd·relaunch) without running, popup (alias restart-dry-run)",
         "cmd.reconnect": "Force IPC reconnect — recover stuck degraded (red border) state (server preserved)",
-        # 컨텍스트 메뉴(우클릭)
+        # 컨텍스트 메뉴(F10 · prefix Enter)
         "menu.split_lr": "Split pane │ (left/right)",
         "menu.split_tb": "Split pane ─ (top/bottom)",
         "menu.zoom": "Toggle pane zoom ⛶",

@@ -3499,6 +3499,52 @@ async def test_request_redraw_induces_repaint_and_resends_full():
         await teardown(srv, task, sock)
 
 
+async def test_request_redraw_window_scope_nudges_only_the_active_tab():
+    """pytmux-710: 탭 전환이 저절로 보내는 `request_redraw scope=window` 는 **활성 탭의
+    패널만** 흔든다(안 보이는 탭의 앱까지 다시 그리면 그 출력이 전환을 늦춘다). 전체
+    프레임 재전송은 그대로다. 사람이 친 redraw(scope 없음)는 위 시험이 잰다."""
+    from pytmuxlib.protocol import write_msg, read_msg, PROTO_VERSION
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        srv.new_window(sess)
+        srv.select_window(sess, 0)
+        active = {id(p) for p in sess.active_window.panes()}
+        hidden = {id(p) for p in sess.tabs[1].window.panes()}
+        induced, nudged = [], []
+        srv._induce_redraw_all = lambda: induced.append(1)
+        srv._nudge_winsize = lambda p: nudged.append(id(p))
+        reader, writer = await ipc.open_connection(sock)
+        await write_msg(writer, {"t": "hello", "proto": PROTO_VERSION,
+                                 "cols": 80, "rows": 24, "token": srv.auth_token})
+        for _ in range(20):
+            m = await asyncio.wait_for(read_msg(reader), 2.0)
+            if m and m.get("t") == "screen":
+                break
+        # attach 자체가 전체 redraw 를 한 번 부른다(serverio 「재접속/신규 attach 직후」) —
+        # 그 몫은 이 시험의 대상이 아니다. 요청 직전에 센 것을 비운다.
+        await asyncio.sleep(0.2)
+        induced.clear()
+        nudged.clear()
+        await write_msg(writer, {"t": "cmd", "action": "request_redraw",
+                                 "scope": "window"})
+        got_layout = got_screen = False
+        for _ in range(50):
+            m = await asyncio.wait_for(read_msg(reader), 2.0)
+            if not m:
+                break
+            got_layout |= m.get("t") == "layout"
+            got_screen |= m.get("t") == "screen"
+            if got_layout and got_screen:
+                break
+        assert not induced, "탭 전환 redraw 가 전 탭을 흔들었다"
+        assert set(nudged) == active and not (set(nudged) & hidden), (nudged, active)
+        assert got_layout and got_screen, (got_layout, got_screen)
+        writer.close()
+    finally:
+        await teardown(srv, task, sock)
+
+
 async def _drain_attach(reader, pane, timeout=8.0, quiet=0.2):
     """attach full 버스트를 **실제로 본 뒤** 조용해질 때까지 소켓을 비운다.
 
@@ -4566,6 +4612,34 @@ async def test_search_buffer_capture_clear():
         assert "CAPME" in srv.buffers[0], "캡처"
         srv.clear_history(sess)
         assert len(p.screen.history.top) == 0, "히스토리 비움"
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_search_limits_hits_to_inclusive_absolute_rows():
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        pane = sess.active_window.active_pane
+        for i in range(50):
+            hit = "NEEDLE" if i in (3, 10, 34, 45) else "-"
+            pane.feed(f"L{i} {hit}\r\n".encode())
+        assert 10 < len(pane.screen.history.top) <= 34
+
+        for bounds, direction, expected in (
+            ({"y0": 10, "y1": 34}, "up", 34),
+            ({"y0": 10, "y1": 34}, "down", 10),
+            ({"y0": 11, "y1": 33}, "up", None),
+            ({}, "up", 45),
+            ({"y0": 34, "y1": 10}, "up", 45),
+            ({"y0": "10", "y1": 34}, "up", 45),
+            ({"y0": 10, "y1": 34.0}, "up", 45),
+            ({"y0": True, "y1": 34}, "up", 45),
+            ({"y0": 10}, "up", 45),
+        ):
+            pane.scroll = 0
+            await srv._cmd_search(None, sess, dict(query="NEEDLE", direction=direction, **bounds))
+            assert pane._match_abs == expected, (bounds, direction)
     finally:
         await teardown(srv, task, sock)
 

@@ -24,7 +24,8 @@
 아래 두 가지를 더해 평상시 비용을 거의 0 으로 만든다:
 
 - **히스토리는 뒤로만 자란다** — 이미 밀려난 줄은 안 바뀐다. 그래서 마커 목록을 들고
-  있다가 **새로 들어온 줄만** 본다. 화면 몫(수십 행)만 매번 다시 본다.
+  있다가 **새로 들어온 줄만** 본다. 응답·중단·입력 박스 표식도 같이 기억한다.
+  화면 몫(수십 행)만 매번 다시 본다.
 - deque 가 가득 차면 앞에서 밀려나 **행 번호가 통째로 왼쪽으로 민다.** 몇 줄이
   밀렸는지는 지난번 마지막 줄 객체를 뒤에서 찾아 센다(`_SEARCH_BACK` 안에서). 못
   찾으면 통째로 다시 센다 — 느려도 **틀리지는 않는다**.
@@ -35,9 +36,13 @@
 싣는 `top`(`model.Pane.render` 의 `start`)과 `plugins/blocks` 의 `_absolute_row` 가 같은
 좌표를 쓴다 — 셋이 갈리면 **강조한 자리와 복사되는 자리가 어긋난다.**
 """
+from bisect import bisect_left
+from collections import defaultdict
+import re
+
 from pytmuxlib.model import line_text
 
-from .claude import PROMPT_MARK_FIRST, claude_prompt_marks
+from .claude import PROMPT_MARK_FIRST, _is_box_rule, is_prompt_mark_line
 
 #: 패널당 보관할 턴 수 상한. 셸 블록(`plugins/blocks.MAX_BLOCKS`)과 같은 값이고 같은
 #: 이유다 — 상한 없는 목록은 이 저장소가 이미 클라 프리즈로 물린 부류다.
@@ -54,6 +59,8 @@ _SEARCH_BACK = 4096
 
 #: 패널에 붙는 캐시를 담는 속성명. 플러그인 네임스페이스를 지켜 코어 필드와 안 섞인다.
 _ATTR = "_claude_prompt_blocks"
+_BODY_HEAD = re.compile(r"^[⏺●]\s")
+_INTERRUPTED = re.compile(r"\bInterrupted(?:\s+·|\s+by user\b)")
 
 
 def _first_char(line):
@@ -68,26 +75,72 @@ def _first_char(line):
         return ""
 
 
-def _mark_text(line, columns):
-    """이 줄이 **제출된 프롬프트** 줄이면 그 글자, 아니면 None.
-
-    판정은 `claude_prompt_marks` 한 곳이 한다. 첫 칸을 먼저 보는 것은 그 정규식이 열 0 에
-    못 박혀 있다는 사실을 쓰는 **축소**일 뿐이다(모듈 머리말 참조).
-    """
-    if _first_char(line) not in PROMPT_MARK_FIRST:
-        return None
-    text = line_text(line, 0, max(columns - 1, 0)).rstrip()
-    return text if claude_prompt_marks([text]) else None
+def _text(line, columns):
+    return line_text(line, 0, max(columns - 1, 0)).rstrip()
 
 
-def _scan(lines, columns, base=0):
-    """줄 묶음에서 `(절대 행, 글자)` 목록. `base` 는 첫 줄의 절대 행 번호다."""
-    out = []
-    for offset, line in enumerate(lines):
-        text = _mark_text(line, columns)
-        if text is not None:
-            out.append((base + offset, text))
-    return out
+def _scan(lines, columns, base=0, prev=None):
+    """줄 묶음에서 프롬프트 마커와 턴 안의 표식을 센다. 입력 박스 판정에는 윗줄도 쓴다."""
+    marks, signals = [], []
+    for row, line in enumerate(lines, base):
+        text = line_text(line, 0, max(columns - 1, 0))
+        if _first_char(line) in PROMPT_MARK_FIRST:
+            prompt = text.rstrip()
+            prev_text = _text(prev, columns) if prev is not None else None
+            if is_prompt_mark_line(prompt, prev_text):
+                marks.append((row, prompt))
+            elif prev_text is not None and _is_box_rule(prev_text):
+                signals.append((row - 1, "box"))
+        if _BODY_HEAD.match(text):
+            signals.append((row, "body"))
+        if _INTERRUPTED.search(text):
+            signals.append((row, "interrupted"))
+        prev = line
+    return marks, signals
+
+
+def turn_details(signals, start, end, has_next, claude_state):
+    """정렬된 화면 표식에서 턴 범위의 응답 머리와 상태를 고른다. end 는 배타다."""
+    details = {}
+    first = bisect_left(signals, (start + 1, ""))
+    for i in range(first, len(signals)):
+        row, kind = signals[i]
+        if row >= end or kind == "box":
+            break
+        if kind == "body":
+            details.setdefault("body", row)
+        if kind == "interrupted":
+            details["turn_state"] = "interrupted"
+    if has_next:
+        details.setdefault("turn_state", "done")
+    elif claude_state == "busy":
+        details.setdefault("turn_state", "responding")
+    elif claude_state == "idle":
+        details.setdefault("turn_state", "done")
+    return details
+
+
+def clear_target(starts, after):
+    """래치를 세울 때 본 마지막 행보다 뒤에 있는 첫 블록의 시작 행."""
+    return next((row for row in starts if row > after), None)
+
+
+def _attach_history_ids(blocks, history, ids):
+    """같은 글의 출현 횟수가 맞을 때만 최신부터 일대일로 짝짓는다."""
+    if len(history) != len(ids):
+        return
+    recent = defaultdict(list)
+    for text, hist_id in zip(reversed(history), reversed(ids)):
+        recent[text.strip()].append(hist_id)
+    visible = defaultdict(list)
+    for block in reversed(blocks):
+        text = block["cmd"].strip()
+        if text in recent:
+            visible[text].append(block)
+    for text, matches in visible.items():
+        if len(matches) == len(recent[text]):
+            for block, hist_id in zip(matches, recent[text]):
+                block["history_id"] = hist_id
 
 
 class _HistoryMarks:
@@ -97,51 +150,59 @@ class _HistoryMarks:
     바뀐다) 캐시할 수 없고, 대신 수십 행뿐이라 매번 다시 봐도 싸다.
     """
 
-    __slots__ = ("marks", "seen", "tail", "columns")
+    __slots__ = ("marks", "signals", "seen", "tail", "columns", "origin",
+                 "clear_after", "clear_rows", "live_signals")
 
     def __init__(self):
-        self.marks = []       # [(절대 행, 글자)] — 히스토리 몫만
-        self.seen = 0         # 이미 셈한 히스토리 줄 수
-        self.tail = None      # 그때의 마지막 줄 객체(회전량을 재는 앵커)
-        self.columns = None   # 그때의 화면 폭(바뀌면 글자가 달라진다)
+        self.origin = 0       # deque 앞에서 밀려난 행 수
+        self.clear_after = None
+        self.clear_rows = set()
+        self.live_signals = []
+        self.reset()
+        self.columns = None
 
     def reset(self):
-        self.marks = []
-        self.seen = 0
-        self.tail = None
+        self.marks = []       # [(절대 행, 글자)] — 히스토리 몫만
+        self.signals = []
+        self.seen = 0         # 이미 셈한 히스토리 줄 수
+        self.tail = None      # 그때의 마지막 줄 객체(회전량을 재는 앵커)
 
     def update(self, top, columns):
-        """스크롤백 deque `top` 을 반영하고 히스토리 몫 마커를 돌려준다."""
-        lines = None
+        """스크롤백 deque를 반영한다. 회전하면 표식과 /clear 좌표도 옮긴다."""
         hlen = len(top)
-        if columns != self.columns:
-            # 리사이즈: 같은 줄이라도 잘리는 자리가 달라져 글자가 바뀐다.
+        resized = columns != self.columns
+        if (not resized and hlen == self.seen
+                and (self.tail is None or top[-1] is self.tail)):
+            return
+        lines = list(top)
+        dropped = self._dropped(lines) if self.tail is not None else 0
+        if hlen < self.seen or dropped is None:
+            # 스크롤백이 끊겼으면 이전 좌표를 버린다. 대기 중인 /clear 는 다음 턴에 붙인다.
+            self.origin = 0
+            self.clear_rows.clear()
+            if self.clear_after is not None:
+                self.clear_after = -1
+            self.reset()
+            dropped = 0
+        self.origin += dropped
+        if resized:
             self.columns = columns
             self.reset()
-        if hlen < self.seen:
-            self.reset()                      # clear_history·reset — 줄어드는 길은 그것뿐
-        if hlen == self.seen and (self.tail is None or
-                                  (hlen and top[-1] is self.tail)):
-            return self.marks                 # 새로 들어온 줄이 없다
-        dropped = 0
-        if self.tail is not None:
-            lines = list(top)
-            dropped = self._dropped(lines)
-            if dropped is None:               # 앵커를 못 찾았다 → 통째로 다시
-                self.reset()
-                dropped = 0
+            dropped = 0
         if dropped:
-            # 앞에서 `dropped` 줄이 사라졌다 — 남은 마커를 왼쪽으로 밀고, 밀려난 것은 버린다.
             self.marks = [(row - dropped, text)
                           for row, text in self.marks if row >= dropped]
+            self.signals = [(row - dropped, kind)
+                            for row, kind in self.signals if row >= dropped]
         first_new = self.seen - dropped
-        if lines is None:
-            lines = list(top)
-        self.marks.extend(_scan(lines[first_new:], columns, base=first_new))
+        marks, signals = _scan(lines[first_new:], columns, base=first_new,
+                               prev=lines[first_new - 1] if first_new > 0 else None)
+        self.marks.extend(marks)
+        self.signals.extend(signals)
+        # 묶음 첫 줄이 입력칸이면 윗줄의 구획선 표식이 맨 끝에 들어온다.
         del self.marks[:max(0, len(self.marks) - MAX_BLOCKS)]
         self.seen = hlen
         self.tail = lines[-1] if lines else None
-        return self.marks
 
     def _dropped(self, lines):
         """앞에서 밀려난 줄 수. 앵커를 못 찾으면 None(= 전량 재훑기)."""
@@ -188,11 +249,38 @@ def marks(pane):
     if state is None:
         state = _HistoryMarks()
         setattr(pane, _ATTR, state)
-    hist = state.update(history.top, columns)
+    state.update(history.top, columns)
     base = len(history.top)
-    live = _scan((screen.buffer[y] for y in range(screen.lines)), columns, base=base)
-    out = hist + live
+    live, state.live_signals = _scan(
+        (screen.buffer[y] for y in range(screen.lines)), columns, base=base,
+        prev=history.top[-1] if base else None)
+    out = state.marks + live
     return out[-MAX_BLOCKS:]
+
+
+def latch_clear(pane):
+    """환영 배너가 새로 뜬 시점의 마지막 턴을 기억한다."""
+    found = marks(pane)
+    state = getattr(pane, _ATTR, None)
+    if state is None:
+        state = _HistoryMarks()
+        setattr(pane, _ATTR, state)
+    state.clear_after = state.origin + found[-1][0] if found else state.origin - 1
+    setattr(pane, _ATTR + "_wire", None)
+
+
+def _turn_end(pane, start, box_top):
+    """마지막 턴의 `end`(배타 · 다음 줄) — 입력 박스 위 구획선에서 빈 줄을 거슬러 오른 자리.
+
+    라이브 화면 안에서만 거슬러 오른다(스크롤백 줄은 안 만든다). 턴 시작보다 앞으로는 안
+    간다 — 범위가 뒤집히면 엉뚱한 데를 복사한다(`segment.row_span` 머리말)."""
+    screen = pane.screen
+    base = len(screen.history.top)
+    row = box_top - 1
+    while row > start and row >= base and not _text(screen.buffer[row - base],
+                                                      screen.columns).strip():
+        row -= 1
+    return max(row, start) + 1
 
 
 def _build_wire(pane):
@@ -217,8 +305,39 @@ def _build_wire(pane):
     found = marks(pane)
     if not found:
         return None
-    return [{"cmd": _prompt_body(text), "state": "turn", "start": row}
-            for row, text in found]
+    out = [{"cmd": _prompt_body(text), "state": "turn", "start": row}
+           for row, text in found]
+    # ★ 예외 하나(pytmux-703): 라이브 화면에 입력 박스가 있으면 마지막 턴은 그 위에서
+    #   끝난다. 끝이 없으면 클라는 「라이브 하단」까지 잡아, 블록 복사에 입력 박스 ·
+    #   꼬리줄 · 빈 줄이 딸려 왔다(P0 실측 · fullscreen 295자 · classic 372자).
+    #   턴이 자라는 동안에도 Claude 는 입력 박스를 맨 아래에 두므로 이 끝은 자라며 따라간다.
+    state = getattr(pane, _ATTR)
+    screen = pane.screen
+    base = len(screen.history.top)
+    bottom = base + screen.lines
+    box_top = next((row for row, kind in reversed(state.live_signals)
+                    if kind == "box" and row >= base), None)
+    if box_top is not None and out[-1]["start"] < box_top:
+        out[-1]["end"] = _turn_end(pane, out[-1]["start"], box_top)
+
+    signals = state.signals + state.live_signals
+    starts = [block["start"] for block in out]
+    if state.clear_after is not None:
+        target = clear_target(starts, state.clear_after - state.origin)
+        if target is not None:
+            state.clear_rows.add(state.origin + target)
+            state.clear_after = None
+    state.clear_rows.intersection_update(state.origin + row for row in starts)
+
+    for i, block in enumerate(out):
+        has_next = i + 1 < len(out)
+        end = starts[i + 1] if has_next else block.get("end", bottom)
+        start = block["start"]
+        block.update(turn_details(signals, start, end, has_next, pane._claude))
+        if state.origin + start in state.clear_rows:
+            block["clear_before"] = True
+    _attach_history_ids(out, getattr(pane, "_ph_history", ()), getattr(pane, "_ph_ids", ()))
+    return out
 
 
 def wire(pane):
@@ -233,7 +352,9 @@ def wire(pane):
     history = getattr(screen, "history", None)
     token = (getattr(pane, "_feed_seq", 0), id(screen),
              getattr(screen, "columns", 0), getattr(screen, "lines", 0),
-             len(history.top) if history is not None else 0)
+             len(history.top) if history is not None else 0,
+             getattr(pane, "_claude", None),
+             getattr(pane, "_ph_next_id", 0))
     cached = getattr(pane, _ATTR + "_wire", None)
     if cached is not None and cached[0] == token:
         return cached[1]

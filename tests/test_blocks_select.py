@@ -10,6 +10,10 @@
 시험을 이 저장소가 두 번 겪었다(공허 통과). 그래서 아래는 `_composite` 를 실제로 돌려
 **셀이 반전됐는지**를 보고, 복사는 **서버로 나간 명령**을 본다.
 """
+from unittest.mock import patch
+
+from textual.events import Key
+
 import harness
 from harness import make_app, server_only, teardown, wait_until
 from pytmuxlib.plugins.blocks.segment import row_span
@@ -106,6 +110,52 @@ async def test_the_first_pick_is_the_last_block_and_arrows_walk_it():
     await _with_app(body)
 
 
+async def test_arrows_send_scroll_for_offscreen_prompts_only():
+    async def body(app, pilot, srv):
+        pane = app.layout["active"]
+        height = next(p["h"] for p in app.layout["panes"] if p["id"] == pane)
+        top = 10
+        starts = (5, top, top + height - 1, top + height)
+        _seed(app, pane, [{"cmd": "ls", "state": "done", "start": row} for row in starts],
+              top=top, scr=height)
+        app._run_command("select-blocks")
+
+        with patch("pytmuxlib.client.write_msg") as write:
+            # 초기 리사이즈 응답이 심어 둔 좌표를 덮기 전에 키를 처리한다.
+            app.on_key(Key("up", None))
+            app.on_key(Key("up", None))
+            assert app._block_pick == (pane, 1)
+            assert not any(c.args[1]["t"] == "scroll" for c in write.call_args_list)
+
+            for key in ("up", "down", "down", "down"):
+                app.on_key(Key(key, None))
+            assert app._block_pick == (pane, 3)
+            sent = [c.args[1] for c in write.call_args_list if c.args[1]["t"] == "scroll"]
+            assert sent == [
+                {"t": "scroll", "pane": pane, "delta": 5},
+                {"t": "scroll", "pane": pane, "delta": -height},
+            ], sent
+    await _with_app(body)
+
+
+async def test_scroll_b_selects_the_block_containing_the_top_row():
+    async def body(app, pilot, srv):
+        pane = _seed(app, blocks=[
+            {"cmd": "ls", "state": "done", "start": 2, "end": 8},
+            {"cmd": "make", "state": "running", "start": 12},
+        ], top=8, scr=10)
+        app.mode = "scroll"
+        app.on_key(Key("b", "b"))
+        assert app.mode == "scroll"
+        assert getattr(app, "_block_pick", None) is None
+
+        app.pane_top[pane] = 5
+        app.on_key(Key("b", "b"))
+        assert app.mode == "block"
+        assert app._block_pick == (pane, 0)
+    await _with_app(body)
+
+
 async def test_keys_that_are_not_ours_do_not_reach_the_shell():
     """⛔ **모드 안의 글자를 패널로 흘리지 않는다.** 흘리면 블록을 고르는 동안 친 글자가
     셸에 찍힌다 — 정본의 esc·스크롤 모드와 같은 규율이고 GUI 도 같다."""
@@ -135,12 +185,26 @@ async def test_an_empty_pane_says_why_instead_of_entering():
         await pilot.press("b")
         assert app.mode == "normal", "빈 패널에서 모드에 들어갔다"
         assert seen and "OSC 133" in seen[-1], f"셸 문구가 아니다: {seen}"
+        _seed(app, blocks=[], top=10)
         app.is_claude_pane = lambda pid: True
-        await pilot.press("escape")
-        await pilot.press("b")
+        app._run_command("select-blocks")
         assert app.mode == "normal"
-        assert "OSC 133" not in seen[-1] and seen[-1] != seen[0], (
+        assert "OSC 133" not in seen[-1] and "transcript" not in seen[-1] and seen[-1] != seen[0], (
             f"Claude 패널인데 셸 통합 안내가 나왔다: {seen[-1]}")
+    await _with_app(body)
+
+
+async def test_an_empty_claude_pane_with_no_scrollback_mentions_transcript():
+    async def body(app, pilot, srv):
+        _seed(app, blocks=[])
+        app.is_claude_pane = lambda pid: True
+        seen = []
+        app.display_message = lambda text, **kw: seen.append(text)
+
+        app._run_command("select-blocks")
+
+        assert app.mode == "normal"
+        assert seen and "transcript" in seen[-1], seen
     await _with_app(body)
 
 
@@ -212,6 +276,101 @@ async def test_copy_goes_through_the_same_path_as_a_drag_copy():
         # 블록은 **줄 단위**라 열은 패널 폭 끝까지다.
         assert (kw["x0"], kw["x1"]) == (0, rect["w"] - 1), kw
         assert app._copy_unwrap_geom == (rect["w"], 0), "접힘 되돌리기 기하가 없다"
+    await _with_app(body)
+
+
+async def test_y_p_and_r_copy_the_expected_rows_of_a_claude_turn():
+    async def body(app, pilot, srv):
+        pane = _seed(app, blocks=[
+            {"state": "turn", "start": 2, "body": 5, "end": 9},
+        ])
+        rect = next(p for p in app.layout["panes"] if p["id"] == pane)
+        await pilot.press("escape", "b")
+        with patch.object(app, "send_cmd") as send:
+            for key, y0, y1 in (("y", 2, 8), ("p", 2, 4), ("r", 5, 8)):
+                await pilot.press(key)
+                send.assert_called_once_with("copy_range", pane=pane,
+                                             y0=y0, x0=0, y1=y1, x1=rect["w"] - 1)
+                send.reset_mock()
+    await _with_app(body)
+
+
+async def test_partial_copy_warns_when_the_block_has_no_body():
+    from pytmuxlib import i18n
+
+    async def body(app, pilot, srv):
+        _seed(app, blocks=[{"cmd": "ls", "state": "done", "start": 0, "end": 3}])
+        await pilot.press("escape", "b")
+        with (patch.object(app, "send_cmd") as send,
+              patch.object(app, "display_message") as notice):
+            for key in ("p", "r"):
+                await pilot.press(key)
+                send.assert_not_called()
+                notice.assert_called_once_with(i18n.t("blocks.no_body"), severity="warn")
+                notice.reset_mock()
+    await _with_app(body)
+
+
+async def test_slash_search_sends_the_selected_block_rows():
+    async def body(app, pilot, srv):
+        _seed(app, blocks=[
+            {"state": "done", "start": 20, "end": 24},
+            {"state": "done", "start": 24, "end": 28},
+        ], top=20)
+        with patch.object(app, "send_cmd") as send:
+            for keys, y0 in (((), 24), (("shift+up",), 20)):
+                app._run_command("select-blocks")
+                await pilot.press(*keys, "slash", "x", "enter")
+                assert app.mode == "scroll"
+                send.assert_called_once_with("search", query="x", direction="up", y0=y0, y1=27)
+                send.reset_mock()
+            app._run_command("select-blocks")
+            await pilot.press("slash", "escape")
+            send.assert_not_called()
+            assert app.mode == "scroll"
+    await _with_app(body)
+
+
+async def test_shift_arrows_extend_and_shrink_the_copied_block_range():
+    from pytmuxlib import i18n
+
+    async def body(app, pilot, srv):
+        pane = _seed(app, blocks=[
+            {"state": "turn", "start": 0, "body": 1, "end": 3},
+            {"state": "turn", "start": 4, "body": 5, "end": 7},
+            {"state": "turn", "start": 8, "body": 9, "end": 11},
+        ])
+        rect = next(p for p in app.layout["panes"] if p["id"] == pane)
+
+        def reversed_rows():
+            x, y = rect["x"], rect["y"]
+            return [row for row in range(12) if app.view._cells[y + row][x][1].reverse]
+
+        await pilot.press("escape", "b", "up", "up", "shift+down", "shift+down")
+        assert app._block_pick == (pane, 2)
+        assert reversed_rows() == list(range(11)), "처음부터 마지막 블록 끝까지 밝아야 한다"
+        with (patch.object(app, "send_cmd") as send,
+              patch.object(app, "display_message") as notice):
+            for key in ("y", "ctrl+c"):
+                await pilot.press(key)
+                send.assert_called_once_with("copy_range", pane=pane, y0=0, x0=0,
+                                             y1=10, x1=rect["w"] - 1)
+                send.reset_mock()
+            for key in ("p", "r"):
+                await pilot.press(key)
+                send.assert_not_called()
+                notice.assert_called_once_with(i18n.t("blocks.range_copy_all"), severity="warn")
+                notice.reset_mock()
+
+            await pilot.press("shift+up")
+            assert app._block_pick == (pane, 1)
+            assert reversed_rows() == list(range(7)), "앵커는 두고 커서 쪽만 줄인다"
+            await pilot.press("down")
+            assert app._block_pick == (pane, 2)
+            assert reversed_rows() == [8, 9, 10], "그냥 화살표는 한 블록만 고른다"
+            await pilot.press("p")
+            send.assert_called_once_with("copy_range", pane=pane, y0=8, x0=0,
+                                         y1=8, x1=rect["w"] - 1)
     await _with_app(body)
 
 
@@ -470,4 +629,187 @@ async def test_summary_opens_a_read_panel_listing_the_blocks_with_the_same_badge
         app.display_message = lambda msg, **kw: shown.append(msg)
         app._run_command("summary")
         assert shown and len(app.screen_stack) == 1, shown
+    await _with_app(body)
+
+
+async def test_blocks_message_normalizes_only_invalid_turn_fields():
+    from types import SimpleNamespace
+    from pytmuxlib.plugins.blocks import clientside
+
+    app = SimpleNamespace()
+    clientside.attach_client(app)
+    valid = {"cmd": "a", "start": 0, "body": 1, "state": "turn",
+             "turn_state": "responding", "clear_before": True, "history_id": 0}
+    invalid = {"cmd": "b", "start": 2, "end": 5, "body": 5, "state": "turn",
+               "turn_state": "done", "clear_before": "true", "history_id": True}
+    assert clientside.handle_message(
+        app, {"t": "blocks", "pane": 1, "blocks": [valid, invalid]})
+    assert clientside.blocks_of(app, 1) == [
+        valid, {"cmd": "b", "start": 2, "end": 5, "state": "turn", "turn_state": "done"}]
+    assert invalid["body"] == 5
+
+
+
+# ---- 블록 시작 띠 ────────────────────────────────────────────────────────────
+def _band_mouse_down(app, x, y, **modifiers):
+    from textual import events
+    keys = dict.fromkeys(("shift", "meta", "ctrl"), False) | modifiers
+    event = events.MouseDown(app.view, x=x, y=y, delta_x=0, delta_y=0, button=1, **keys)
+    app.view.on_mouse_down(event)
+    return event
+
+
+async def test_block_bands_follow_screen_alt_and_change_only_background():
+    async def body(app, pilot, srv):
+        pane = _seed(app, blocks=[
+            {"cmd": "shell", "state": "done", "start": 10, "end": 13},
+            {"cmd": "Claude", "state": "turn", "start": 14}], top=10)
+        rect = next(p for p in app.layout["panes"] if p["id"] == pane)
+        x, y, w = rect["x"], rect["y"], rect["w"]
+        rows = [[("A가 ./build.sh", {"fg": "red", "bold": True})] for _ in range(5)]
+        screen = {"t": "screen", "pane": pane, "rows": rows, "top": 10}
+        app._dispatch(screen)
+        app._composite()
+        assert app.pane_alt[pane] is None and not app._block_bands
+        before = [app.view._cells[y + i][x:x + w] for i in range(5)]
+        assert [c for c, _ in before[0][:3]] == ["A", "가", ""]
+        app._dispatch(dict(screen, alt=False))
+        app._composite()
+        assert app._block_bands == {(pane, y): (x, x + w, 0),
+                                    (pane, y + 4): (x, x + w, 1)}
+        for i, base in enumerate(before):
+            painted = app.view._cells[y + i][x:x + w]
+            for (ch, style), (old_ch, old_style) in zip(painted, base):
+                assert ch == old_ch
+                if i in (0, 4):
+                    assert style.bgcolor != old_style.bgcolor
+                    assert style == old_style + type(style)(bgcolor=style.bgcolor)
+                else:
+                    assert style == old_style
+        delta = {"t": "screen-delta", "pane": pane, "rows": []}
+        app._dispatch(delta)
+        app._composite()
+        assert app.pane_alt[pane] is False and len(app._block_bands) == 2
+        app._dispatch(dict(delta, alt=True))
+        app._composite()
+        assert app.pane_alt[pane] is True and not app._block_bands
+        assert [app.view._cells[y + i][x:x + w] for i in range(5)] == before
+        app._dispatch(dict(delta, alt=False))
+        app._dispatch(screen)
+        app._composite()
+        assert app.pane_alt[pane] is None and not app._block_bands
+    await _with_app(body)
+
+
+async def test_band_press_picks_the_clicked_block_without_scrolling_or_copying():
+    async def body(app, pilot, srv):
+        pane = _seed(app, blocks=[
+            {"cmd": "old", "state": "done", "start": 0, "end": 3},
+            {"cmd": "same row", "state": "done", "start": 0, "end": 3},
+            {"cmd": "new", "state": "turn", "start": 4}])
+        app.pane_alt[pane] = False
+        app.pane_cwds[pane] = "/home/user/projects"
+        app.pane_content[pane] = ([[("./build.sh", {})]], None)
+        rect = next(p for p in app.layout["panes"] if p["id"] == pane)
+        x, y = rect["x"] + 2, rect["y"]
+        app._composite()
+        with patch.object(app.plugins, "client_hit", return_value=False):
+            assert app.view._span_at(x, y) is not None
+        assert app.view._span_at(x, y) is None
+
+        with (patch.object(app, "send_cmd") as send,
+              patch.object(app, "send_scroll") as scroll,
+              patch.object(app, "copy_text") as copy):
+            # 수정키는 기존 마우스 경로로 간다. 눌림 상태는 매 회차 되돌린다.
+            for key in ("shift", "meta", "ctrl"):
+                _band_mouse_down(app, x, y, **{key: True})
+                assert app.mode == "normal" and app._block_pick is None
+                app.view._sel_pending = None
+                app.view.release_mouse()
+            _band_mouse_down(app, x, y)
+            assert app.mode == "block" and app._block_pick == (pane, 1)
+            _band_mouse_down(app, x, y + 4)
+            assert app._block_pick == (pane, 2)
+            assert app.view._sel_pending is None
+            send.assert_not_called()
+            scroll.assert_not_called()
+            copy.assert_not_called()
+    await _with_app(body)
+
+
+async def test_band_press_in_another_pane_waits_for_layout_and_discards_stale_picks():
+    async def body(app, pilot, srv):
+        pane = _seed(app)
+        other = pane + 1
+
+        def layout(active):
+            app._dispatch({"t": "layout", "active": active, "cols": 60, "rows": 19,
+                           "dividers": [], "panes": [
+                               {"id": pid, "x": x, "y": 0, "w": 29, "h": 19,
+                                "title": "sh", "active": pid == active}
+                               for pid, x in ((pane, 0), (other, 30))]})
+
+        with (patch.object(app, "send_cmd") as send,
+              patch.object(app, "send_scroll") as scroll,
+              patch.object(app, "copy_text") as copy):
+            for change in ("blocks", "mode", "layout", None):
+                layout(pane)
+                _seed(app, pane)
+                _seed(app, other)
+                app.pane_alt[other] = False
+                app._run_command("select-blocks")
+                assert app._block_pick == (pane, 1)
+                send.reset_mock()
+                _band_mouse_down(app, 32, 0)
+                send.assert_called_once_with("select_pane_id", id=other)
+                assert app._block_pick == (pane, 1)
+                if change == "blocks":
+                    _seed(app, other, blocks=[{"cmd": "changed", "start": 0}])
+                elif change == "mode":
+                    app.mode = "normal"
+                    app.mode = "block"
+                elif change == "layout":
+                    layout(pane)
+                layout(other)
+                if change is None:
+                    assert app.mode == "block" and app._block_pick == (other, 0)
+                else:
+                    assert app.mode == "normal" and app._block_pick is None
+            scroll.assert_not_called()
+            copy.assert_not_called()
+    await _with_app(body)
+
+
+async def test_sticky_and_pinned_prompt_bars_win_over_block_bands():
+    async def body(app, pilot, srv):
+        # 앞 블록 안에 뷰포트가 걸치고 다른 블록은 바로 그 줄에서 시작한다.
+        blocks = [{"cmd": "sticky prompt", "state": "done", "start": 0, "end": 9},
+                  {"cmd": "same row", "state": "done", "start": 5, "end": 8},
+                  {"cmd": "below", "state": "running", "start": 9}]
+        pane = _seed(app, blocks=blocks, top=5, scr=10)
+        app.pane_alt[pane] = False
+        rect = next(p for p in app.layout["panes"] if p["id"] == pane)
+        x, y = rect["x"], rect["y"]
+        app._composite()
+        assert (pane, y) in app._block_bands or pane in app._block_sticky
+        # 스티키 판정에 같은 시작 행이 걸치면 바가 비킨다. 바가 실제로 덮는
+        # 행의 우선순위는 같은 프레임에 그린 바 표를 기준으로 잰다.
+        with patch("pytmuxlib.plugins.blocks.clientside.sticky_at", return_value=0):
+            app._composite()
+        assert (pane, y) not in app._block_bands and (pane, y + 4) in app._block_bands
+        assert "▲" in "".join(ch for ch, _ in app.view._cells[y][x:x + rect["w"]])
+        with patch.object(app, "send_scroll") as scroll:
+            _band_mouse_down(app, x + 1, y)
+            scroll.assert_called_once_with(pane, delta=5)
+        assert app._block_pick is None
+
+        _seed(app, pane, blocks=blocks, top=5)
+        app.ph_panes = {pane: {"h": ["첫 줄\n다음 줄"]}}
+        app._composite()
+        assert app._ph_pinned[pane][:2] == (y, y + 2)
+        assert (pane, y) not in app._block_bands and (pane, y + 4) in app._block_bands
+
+        app.toggle_clock(pane)
+        app._composite()
+        assert not app._block_bands
     await _with_app(body)

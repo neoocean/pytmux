@@ -126,6 +126,41 @@ async def test_unwrap_copy_text_folds_app_wrapped_lines():
         "foo = bar(alpha, beta, gamma, delta, epsilon, zeta, eta, iota, kappa)")
 
 
+async def test_unwrap_copy_text_bang_command_ignores_semicolon_stop():
+    """pytmux-691: Claude 가 실행을 부탁한 `! powershell …` 명령이 `;` 바로 뒤에서 접히면
+    게이트 ③(의도된 줄 끝)이 그 자리마다 줄바꿈을 남겼다. `! ` 문단은 정의상 한 줄이라
+    ③ 을 건너뛴다(③'). 제보 화면의 일곱 줄을 그대로 옮긴 것이 한 줄로 와야 한다."""
+    from pytmuxlib.clientutil import unwrap_copy_text as u
+    rows = [
+        "! powershell -NoProfile -Command \"$a=New-ScheduledTaskAction -Execute"
+        " wscript.exe -Argument '//B //Nologo",
+        "  D:/issue-live/repo/tools/windows/hidden-run.vbs"
+        " D:/issue-live/repo/tools/office1/jobtick-user.cmd';",
+        "  $t=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)"
+        " -RepetitionInterval (New-TimeSpan -Minutes 5);",
+        "  $s=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances"
+        " IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours",
+        "  2); $p=New-ScheduledTaskPrincipal -UserId \\\"$env:USERDOMAIN\\$env:USERNAME\\\""
+        " -LogonType Interactive -RunLevel Limited;",
+        "  Register-ScheduledTask -TaskName org.exampleco.issue.job-tick-user -Action $a"
+        " -Trigger $t -Settings $s -Principal $p",
+        "  -Force\"",
+    ]
+    want = " ".join(r.strip() for r in rows)
+    for w in (124, 126, 128):
+        assert u("\n".join(rows), w, 2) == want, w
+    # 입력창의 `❯ ! …` 머리도 같다.
+    got = u("\n".join(["❯ " + rows[0]] + rows[1:]), 126, 0)
+    assert got == "❯ " + want, got
+    # 대조군: 머리가 `! ` 가 아니면 ③ 이 종전대로 `;` 자리에서 멈춘다.
+    plain = [rows[0][2:]] + rows[1:]
+    assert u("\n".join(plain), 126, 4).count("\n") == 3
+    # `! ` 문단이라도 `\` 셸 이어짐은 남긴다.
+    t = ("! docker run --rm -it -v /very/long/path:/data --name mycontainer \\\n"
+         "    ubuntu:24.04")
+    assert u(t, 72, 0) == t
+
+
 async def test_mouse_drag_copy_applies_unwrap_per_toggle():
     """호출부 오라클: 마우스 드래그 복사가 **선택 패널의 폭·시작 열로** copy-unwrap 을
     실제로 적용하는지(화면-내 추출 경로 + 서버 추출 `selection` 회신 경로), 그리고
