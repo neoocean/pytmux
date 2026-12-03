@@ -839,6 +839,22 @@ class Registry:
             if fn is not None:
                 fn(server, pane, info)
 
+    def server_input_filter(self, server, pane, data) -> bytes:
+        """패널 입력 1건을 PTY 에 쓰기 **전에** 플러그인이 바꿀 기회(pytmux-679).
+
+        플러그인은 바꾼 바이트(빈 바이트 = 삼킴) 또는 None(그대로)을 돌려준다. 앞 플러그인의
+        결과가 다음 플러그인의 입력이 되고, 비면 거기서 멈춘다. 코어는 돌려받은 바이트를
+        `server_input` 과 PTY 에 그대로 넘긴다. 플러그인이 없으면 원본 그대로."""
+        for p in self.plugins:
+            fn = getattr(p, "server_input_filter", None)
+            if fn is not None:
+                out = fn(server, pane, data)
+                if out is not None:
+                    data = out
+                if not data:
+                    break
+        return data
+
     def server_input(self, server, pane, data):
         """패널 입력 1건의 Claude 부수효과(프롬프트 추적 + 자동개입 타이머 해제)."""
         for p in self.plugins:

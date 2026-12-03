@@ -23,6 +23,8 @@ i18n.register({
         "claude.retry_n": " ↻ 재시도 {n}회 ",
         "claude.retry_self": " ↻ Claude 재시도 중 — 대기 ",
         "claude.limit_used": "{pct}%/5h 사용",
+        # 5h 옆에 주간(전체 모델) 한도를 함께(2026-11-30 요청).
+        "claude.limit_used_week": "{pct}%/5h · {wk}%/주 사용",
         "claude.limit_week_sonnet": "{pct}%/주(Sonnet)",
         "claude.limit_unknown": "?%/5h 사용",
         # M17 경고 배지(상태줄 ⚠) — 서버가 보낸 kind 로 클라가 로케일별 렌더. 장기 턴은
@@ -35,6 +37,7 @@ i18n.register({
         "claude.retry_n": " ↻ retry ×{n} ",
         "claude.retry_self": " ↻ Claude retrying — holding ",
         "claude.limit_used": "{pct}%/5h used",
+        "claude.limit_used_week": "{pct}%/5h · {wk}%/wk used",
         "claude.limit_week_sonnet": "{pct}%/wk(Sonnet)",
         "claude.limit_unknown": "?%/5h used",
         "claude.warn_repeat_badge": "⚠ Same output repeated {n}× — loop suspected",
@@ -58,6 +61,7 @@ def init_defaults(status):
     status.claude_account = None   # 패널 스크랩 계정(서버 호환 — 더는 표시 안 함)
     status.claude_account_full = None  # 비별칭 전체 계정(서버 호환 — 더는 표시 안 함)
     status.tok5h_pct = None        # M18-B: 5시간 한도 근접도 %(분모 미상이면 None)
+    status.tok7d_pct = None        # 주간(전체 모델) 한도 %(실측 없으면 None · 2026-11-30)
     status.week_sonnet_pct = None  # 활성 모델=Sonnet 일 때 주간(Sonnet only) % — 5h
                                    # 통합값(모델별 측정 불가) 대신 표시(2026-06-16 요청)
     status.claude_warn = None      # M17: 장기턴/반복루프 경고(grade0, 없으면 None)
@@ -119,6 +123,8 @@ def absorb(status, msg):
     # 과거 "999%/5h" 버그를 막는다(실측 세션% 경로는 0~100 이라 영향 없음).
     t5 = msg.get("tok5h_pct")
     status.tok5h_pct = min(100, t5) if isinstance(t5, int) else t5
+    tw = msg.get("tok7d_pct")
+    status.tok7d_pct = min(100, tw) if isinstance(tw, int) else tw
     ws = msg.get("week_sonnet_pct")
     status.week_sonnet_pct = min(100, ws) if isinstance(ws, int) else ws
     status.claude_warn = msg.get("claude_warn")   # M17 grade0 경고(권위값)
@@ -160,6 +166,7 @@ def _fields_of(status):
         "claude_active": status.claude_active,
         "claude_model": status.claude_model,
         "tok5h_pct": status.tok5h_pct,
+        "tok7d_pct": status.tok7d_pct,
         "week_sonnet_pct": status.week_sonnet_pct,
         "claude_retry": status.claude_retry,
         "claude_warn": status.claude_warn,

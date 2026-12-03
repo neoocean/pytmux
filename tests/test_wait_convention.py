@@ -56,7 +56,11 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # `test_feed_drain_exit_never_collects` 를 더하면서 드레인 태스크가 **시작하도록 한 바퀴**
 # 양보하는 `sleep(0)` 하나를 썼는데 상한을 안 옮겨 이 게이트가 그때부터 붉었다. 조건 대기가
 # 아니라 루프 양보다(옆의 `_gc_drain_enter` 시험들이 쓰는 것과 같은 모양) — 폴링으로 옮길 것이 없다.
-TOTALS = {"pause": 252, "sleep": 88, "silent_skip": 17}
+# 2026-11-30(pytmux-246·247 정리): pause 252→254. CL 86118(pytmux-667 · 클립보드 복사 합치기)이
+# test_clientutil 에 `pilot.pause(0.1)` 둘을 더하면서 상한을 안 옮겨 그때부터 붉었다. 둘 다
+# «아직 B 는 안 불렸다 · C 만 남았다»를 단언하기 전의 **부정 단언 정착**이라(조건이 이미 참이다)
+# 폴링으로 옮기면 공허해진다 — 규약대로 상한을 올리고 사유를 여기 남긴다.
+TOTALS = {"pause": 254, "sleep": 88, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -73,7 +77,8 @@ CEILINGS = {
     # (조건이 **행동 전에 이미 참**이라 폴링으로 옮기면 공허해진다 — 그 판별이 이주의
     # 실제 비용이고, 기계적 치환으로 옮길 수 있는 몫은 이 회차에서 거의 소진됐다).
     "test_client": [160, 2, 0],
-    "test_clientutil": [1, 1, 0],
+    # 2026-11-30: 클립보드 합치기 시험의 부정 단언 정착 둘(위 TOTALS 주석 · CL 86118).
+    "test_clientutil": [3, 1, 0],
     # 2026-07-27g 이주(46→16): 남은 16은 앱 마운트·부정 단언 정착 대기
     "test_compose_prompt": [16, 0, 0],
     # 고정 pause 1건은 **의도된 것**: "릴리스 후에는 스크롤이 더 안 온다" 는 부정 단언이라

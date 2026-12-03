@@ -818,6 +818,27 @@ def _preserve_retired_rules(server, po, opts):
     return None
 
 
+def _tok7d_pct(server, p):
+    """주간(전체 모델) 한도 %(int)|None — **실측만**. `_tok5h_pct` 와 같은 차례다: 패널 자기
+    statusline 관측(`ccsl.pane_7d`)이 먼저, 없으면 그림자 /usage 의 `week_all`. 계정이 둘 다
+    알려져 있고 다르면 숨긴다(다른 계정의 한도를 이 패널에 붙이지 않는다)."""
+    if p is None or not getattr(p, "_claude", None):
+        return None
+    from . import ccsl
+    own = ccsl.pane_7d(p)
+    if own is not None:
+        return own
+    u = getattr(server, "_usage", None)
+    w = u.get("week_all") if isinstance(u, dict) else None
+    if not (isinstance(w, dict) and isinstance(w.get("pct"), (int, float))):
+        return None
+    ua = u.get("account")
+    pa = getattr(p, "_claude_account", None)
+    if ua and pa and ua != pa:
+        return None
+    return max(0, min(100, int(w["pct"])))
+
+
 def _pane_claude_entry(p, full):
     """status 의 패널별 Claude 항목(헤더/권한모드 표시용). (serverio 코어에서 이리로
     이전.)"""
@@ -1413,6 +1434,9 @@ class _ClaudeCodePlugin:
         else:
             msg["tok5h_pct"] = server._tok5h_pct(ap, tok_total)
             msg["week_sonnet_pct"] = None
+        # 주간(전체 모델) 한도 % — 5h 옆에 함께 보인다(2026-11-30 요청 「5시간 한도 표시에
+        # 주간 한도 표시도 추가」). Sonnet 갈래는 이미 주간(Sonnet) 값을 보이므로 싣지 않는다.
+        msg["tok7d_pct"] = None if _is_sonnet else _tok7d_pct(server, ap)
         # M17(T7): 장기턴/반복루프 경고(없으면 None). 종류(kind)·반복수(n)도 함께
         # 보내 클라가 로케일별로 배지/안내를 렌더한다(i18n 전수조사 2026-06-19 — 한글
         # 부분문자열 판별 대체). claude_warn 문자열은 호환/장기턴 배지(언어중립)용 유지.
@@ -2031,11 +2055,10 @@ class _ClaudeCodePlugin:
             return screenspec.open_spec(server, sess, name,
                                         req.get("args") or (),
                                         req.get("state"))
-        sid = req.get("id")
-        if sid == "claude-usage-panel":
-            if do == "close":
-                return {"t": "plugin_screen_close", "id": "claude-usage-panel"}
-            return None
+        # ⛔ 한도 판(`claude-usage-panel`)을 여기서 따로 거르지 않는다(pytmux-675). 종전
+        #   특례가 `close` 말고는 전부 `None` 을 돌려, 그 판의 Tab·←→·Enter·탭 클릭·글자
+        #   키(p/l/o/s/u)가 서버에서 통째로 버려졌다(`msg.plugin_screen_missing` 알림만 남았다).
+        #   `screenspec.action` 이 그 판의 허브·고르개·닫기를 모두 든다.
         return screenspec.action(server, sess, req)
 
     @staticmethod

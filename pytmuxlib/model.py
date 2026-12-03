@@ -1553,4 +1553,8 @@ class ClientConn:
         # 두면, 그 클라만 붙어 있는 패널의 앱이 계속 blur 상태로 굴러 그림이 틀린다 —
         # 모르면 종전과 같이 구는 편이 안전하다.
         self.has_focus: bool = True
+        # window-size=focused 용(pytmux-671): 이 클라가 마지막으로 포커스를 **얻은**
+        # monotonic 시각(0=아직 없음). 잃은 것은 안 센다 — `_session_size` 가 last_active 와
+        # 둘 중 늦은 쪽을 그 클라의 「격자를 청한 때」로 쓴다.
+        self.focus_at: float = 0.0
 

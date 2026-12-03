@@ -352,7 +352,9 @@ async def test_mdir_root_invert_tagmask_and_newpane():
         # `\` → 루트.
         spec = await _awaited(mdir.plugin_screen(None, None, {
             "id": "mdir", "do": "root", "state": {"mdir": mine}}))
-        assert mine["path"] == os.path.abspath(os.sep), mine["path"]
+        # ⚠ Windows 의 루트는 «그 경로의 드라이브» 루트다 — cwd 드라이브(`abspath(os.sep)`)와
+        #   다를 수 있다(임시 디렉터리 C: · 저장소 D: · pytmux-686). POSIX 에서는 둘 다 `/`.
+        assert mine["path"] == os.path.join(os.path.splitdrive(tmp)[0], os.sep), mine["path"]
         assert spec["id"] == "mdir"
         # ⇧Enter → 그 디렉터리에서 새 패널.
         splits = []

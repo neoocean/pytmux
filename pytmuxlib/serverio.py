@@ -1779,6 +1779,13 @@ class ServerIOMixin:
                         if on != client.has_focus:
                             client.has_focus = on
                             self.sync_pane_focus(client.session)
+                        # window-size=focused(pytmux-671): 포커스 **획득**은 격자를 청한다 —
+                        # 지금 보는 창의 크기로 다시 잡는다. 이미 True 였어도(기본값이 True
+                        # 라 첫 획득은 변화가 아니다) 시각은 찍는다. 다른 규칙에서는
+                        # _session_size 가 focus_at 을 안 읽어 no-op 이다.
+                        if on:
+                            client.focus_at = time.monotonic()
+                            await self._remirror_if_size_changed(client.session)
                     elif mt == "scroll":
                         if client.remote_view and self.remote_relay(client, msg):
                             continue
@@ -1876,6 +1883,15 @@ class ServerIOMixin:
             except OSError:
                 pass
             return
+        # 입력 재작성(플러그인 server_input_filter · pytmux-679): 플러그인이 이 입력을
+        # 바꾸거나(빈 바이트면 삼킴) 그대로 둔다 — 예: claude-exit-bang 이 Claude 패널의
+        # `exit!`+Enter 를 입력칸 지우기로 바꾸고 종료를 예약한다. 파이썬·Rust 클라가 같은
+        # `input` 프레임으로 여기를 지나므로 한 자리로 둘 다 덮는다. 입력 동기화 창은 한
+        # 패널의 입력칸으로 여러 패널을 판정할 수 없어 부르지 않는다. 플러그인 없으면 원본.
+        if not win.sync:
+            data = self.plugins.server_input_filter(self, p, data)
+            if not data:
+                return
         # 사용자 입력 1건의 Claude 부수효과(플러그인 server_input): 마지막 프롬프트
         # 추적(헤더용)·자동 doc→/clear·자동 /compact·자동재개 예약 해제(사용자가 키를
         # 쳤다 = 작업 이어받음 → 자동 개입/중복 주입 방지). 플러그인 없으면 no-op.
