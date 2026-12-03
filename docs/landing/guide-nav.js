@@ -25,7 +25,8 @@
     { t: 'restart',    n: '재시작 · 회복' },
     { t: 'tools',      n: '도구 · 위젯' },
     { t: 'config',     n: '설정 파일' },
-    { t: 'plugins',    n: '플러그인' }
+    { t: 'plugins',    n: '플러그인' },
+    { t: 'gui',        n: 'GUI 클라이언트' }
   ];
   var idx = -1;
   for (var i = 0; i < CH.length; i++) { if (CH[i].t === topic) { idx = i; break; } }
