@@ -143,17 +143,18 @@ pytmux cmd exit-empty off</div>
         <table>
           <thead><tr><th>값</th><th>공유 격자 크기</th></tr></thead>
           <tbody>
-            <tr><td><code>latest</code> (기본)</td><td><strong>마지막으로 조작한</strong>(입력·마우스·스크롤·리사이즈) 접속의 크기에 맞춤. 아직 아무 조작도 없으면 <code>smallest</code> 로 폴백합니다.</td></tr>
+            <tr><td><code>focused</code> (기본)</td><td><strong>마지막으로 포커스를 얻었거나 조작한</strong> 접속의 크기에 맞춤. 창을 앞으로 가져오기만 해도 그 창의 크기를 따르고, 포커스를 잃는 것은 치지 않습니다. 아직 아무 일도 없으면 <code>smallest</code> 로 폴백합니다.</td></tr>
+            <tr><td><code>latest</code></td><td><strong>마지막으로 조작한</strong>(입력·마우스·스크롤·리사이즈) 접속의 크기에 맞춤. 아직 아무 조작도 없으면 <code>smallest</code> 로 폴백합니다.</td></tr>
             <tr><td><code>smallest</code></td><td>가장 작은 접속에 맞춤 — 아무도 잘리지 않지만 큰 화면엔 여백 띠가 남습니다.</td></tr>
             <tr><td><code>largest</code></td><td>가장 큰 접속에 맞춤.</td></tr>
           </tbody>
         </table>
         <div class="callout warn">
-          <strong>잘림 주의.</strong> <code>latest</code>·<code>largest</code> 에서는 작은 접속이 공유 격자를 다
+          <strong>잘림 주의.</strong> <code>focused</code>·<code>latest</code>·<code>largest</code> 에서는 작은 접속이 공유 격자를 다
           담지 못해 <strong>오른쪽·아래가 잘립니다</strong>(여백 띠가 아니라 잘림 — 하나의 공유 격자를 나눠 보는
           구조의 한계로, tmux 도 같은 트레이드오프입니다). 작은 기기를 자주 함께 쓴다면 아무도 안 잘리는
-          <code>smallest</code> 가 맞습니다 — 기본이 <code>latest</code> 인 것은 큰 화면이 나중에 붙어도
-          제 창을 다 쓰게 하려는 선택입니다.
+          <code>smallest</code> 가 맞습니다 — 기본이 <code>focused</code> 인 것은 지금 앞에 둔 창이
+          제 크기를 다 쓰게 하려는 선택입니다(예: 터미널 클라이언트와 GUI 를 함께 띄웠을 때 GUI 창을 넓히면 격자도 넓어집니다).
         </div>
         <p><strong>macOS · Linux</strong> — 호스트에서 드롭인 한 파일(관리자 권한):</p>
         <div class="code"><span class="c"># /etc/ssh/sshd_config.d/50-pytmux-keepalive.conf</span>
