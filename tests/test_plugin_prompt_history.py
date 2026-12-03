@@ -372,6 +372,27 @@ async def test_plugin_screen_jumps_to_selected_history_id_with_duplicate_prompts
     assert srv.broadcasts == [sess, sess]
 
 
+async def test_plugin_screen_selects_the_block_for_the_chosen_history_id():
+    p = _claude_pane()
+    for prompt in ("same first line", "between", "same first line"):
+        server.track_input(p, prompt.encode() + b"\r")
+        p.feed(f"> {prompt}\r\nanswer\r\n".encode())
+    srv, sess, client = _prompt_history_spec_context(p)
+    spec = await _open_prompt_history_spec(srv, sess, client)
+    first, _, last = spec["rows"]
+    assert first["label"] == last["label"] == "same first line"
+    blocks = srv.plugins.pane_blocks(p)
+    assert blocks[0]["start"] != blocks[2]["start"]
+    await srv._cmd_plugin_action(client, sess, {"id": spec["id"], "do": spec["keys"]["b"],
+                                               "row": 0, "input": first["key"]})
+    assert srv.sent == [
+        (client, {"t": "enter_block_mode", "pane": p.id,
+                  "start": blocks[0]["start"], "history_id": 0}),
+        (client, {"t": "plugin_screen_close", "id": spec["id"]}),
+    ]
+    assert p.scroll == 0 and srv.broadcasts == []
+
+
 async def test_plugin_screen_falls_back_to_text_for_restored_legacy_history():
     plugin = importlib.import_module(_PKG).PLUGIN
     p = _claude_pane()
@@ -384,6 +405,12 @@ async def test_plugin_screen_falls_back_to_text_for_restored_legacy_history():
     spec = await _open_prompt_history_spec(srv, sess, client)
     row = spec["rows"][0]
     assert row["label"] == "old prompt" and row["key"] == f"{p.id}:0"
+    await srv._cmd_plugin_action(client, sess, {"id": spec["id"], "do": "select_block",
+                                               "row": 0, "input": row["key"]})
+    (recipient, notice), = srv.sent
+    assert recipient is client and notice["t"] == "notice"
+    assert notice["key"] == "ph.block_missing" and notice["sev"] == "warn"
+    srv.sent.clear()
     await srv._cmd_plugin_action(client, sess, {"id": spec["id"], "do": "jump",
                                                "row": 0, "input": row["key"]})
     assert p.scroll == p._history_len() > 0
@@ -412,7 +439,7 @@ async def test_plugin_screen_marks_missing_block_and_warns_instead_of_jumping():
     finally:
         i18n.set_locale(locale)
 
-    for action in ("jump", "copy"):
+    for action in ("jump", "copy", "select_block"):
         await srv._cmd_plugin_action(client, sess, {"id": spec["id"], "do": action,
                                                    "row": 0, "input": spec["rows"][0]["key"]})
         expected = ["plugin_screen_close", "notice"] if action == "jump" else ["notice"]
@@ -801,6 +828,101 @@ async def test_live_popup_and_preview():
             await pilot.press("escape")
             await pilot.pause(0.1)
             assert app.screen_stack[-1].__class__.__name__ != "PromptHistoryScreen"
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_textual_prompt_history_block_reply_selects_and_reveals_the_exact_block():
+    from harness import make_app, server_only, teardown, wait_mounted
+    from pytmuxlib import i18n
+
+    srv, task, sock = await server_only()
+    try:
+        app = make_app(sock)
+        async with app.run_test(size=(100, 30)) as pilot:
+            assert await wait_until(pilot, lambda: app.layout.get("active") is not None)
+            pid = app.layout["active"]
+            previous = pid + 1
+            # After attach, use only the synthetic frames below. A live layout
+            # could change the active pane before the simulated focus reply.
+            app._dispatch_guarded = lambda _msg: None
+
+            def focus(pane):
+                app._dispatch({"t": "layout", "active": pane, "cols": 100, "rows": 29,
+                               "dividers": [], "panes": [
+                                   {"id": p, "x": x, "y": 0, "w": 49, "h": 29,
+                                    "title": "sh", "active": p == pane}
+                                   for p, x in ((pid, 0), (previous, 50))]})
+
+            focus(previous)
+            sent, scrolled, notices = [], [], []
+            app.send_cmd = lambda action, **kw: sent.append((action, kw))
+            app.send_scroll = lambda pane, **kw: scrolled.append((pane, kw))
+            app.display_message = lambda message, **kw: notices.append((message, kw))
+            app._dispatch({"t": "blocks", "pane": pid, "blocks": [
+                {"start": 3, "end": 8, "state": "turn", "history_id": 7},
+                {"start": 20, "state": "turn", "history_id": 8},
+            ]})
+            reply = {"t": "enter_block_mode", "pane": pid, "start": 3, "history_id": 7}
+            close = {"t": "plugin_screen_close", "id": "prompt-history"}
+            spec = {"t": "plugin_screen", "id": "prompt-history", "kind": "list",
+                    "keys": {"b": "select_block"}, "rows": [
+                        {"key": f"{pid}:h7", "label": "same"},
+                        {"key": f"{pid}:h8", "label": "same"},
+                    ]}
+            app._dispatch(spec)
+            popup = await wait_mounted(pilot, "PluginListScreen", "#pllist")
+            assert popup.query("#pllist")
+            await pilot.press("b")
+            app._dispatch(dict(spec, selected=1))
+            app._dispatch(reply)
+            assert len(app.screen_stack) == 2
+            assert app.mode == "normal" and app._block_pick is None
+
+            await pilot.pause()
+            await pilot.press("b")
+            assert sent[-1][1]["input"] == f"{pid}:h8"
+            await pilot.press("escape")
+            app._dispatch(dict(reply, start=20, history_id=8))
+            app._dispatch(close)
+            assert app.mode == "normal" and app._block_pick is None
+
+            app._dispatch(spec)
+            popup = await wait_mounted(pilot, "PluginListScreen", "#pllist")
+            assert popup.query("#pllist")
+            await pilot.press("b")
+            assert sent[-1] == ("plugin_action", {"id": "prompt-history", "do": "select_block",
+                                                   "row": 0, "input": f"{pid}:h7"})
+            app.pane_top[pid] = 20
+            app._dispatch(reply)
+            app._dispatch(close)
+            await pilot.pause()
+            assert len(app.screen_stack) == 1
+            assert app.mode == "normal" and app._block_pick is None, (
+                app.mode, app._block_pick, app.layout["active"])
+            assert sent[-1] == ("select_pane_id", {"id": pid}), sent
+            assert scrolled == []
+            focus(pid)
+            assert app.mode == "block" and app._block_pick == (pid, 0)
+            assert scrolled == [(pid, {"delta": 17})], scrolled
+            await pilot.press("escape")
+
+            app._dispatch({"t": "status", "ph_panes": [{"id": pid, "h": ["same"], "ids": [7]}]})
+            app._dispatch({"t": "status", "ph_panes": [{"id": pid}]})
+            app.open_prompt_history(pid)
+            popup = await wait_mounted(pilot, "PromptHistoryScreen", "#phview")
+            assert popup.query("#phview")
+            await pilot.press("c")
+            assert sent[-1] == ("plugin_action", {"id": "prompt-history", "do": "copy",
+                                                   "row": 0, "input": f"{pid}:h7"}), sent
+            assert app.screen is popup and popup.pending_block_key is None
+            await pilot.press("b")
+            assert sent[-1][1]["input"] == f"{pid}:h7"
+            app._dispatch(dict(reply, start=4))
+            await pilot.pause()
+            assert notices[-1] == (i18n.t("ph.block_missing"), {"severity": "warn"})
+            assert len(app.screen_stack) == 1
+            assert app.mode == "normal" and app._block_pick is None
     finally:
         await teardown(srv, task, sock)
 

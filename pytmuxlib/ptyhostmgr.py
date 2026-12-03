@@ -193,6 +193,53 @@ def _release_spawn_lock(sock_path: str) -> None:
         os.unlink(path)
 
 
+# 패키지 뿌리(= pytmuxlib 의 부모 디렉터리). host 를 `python -m pytmuxlib.ptyhost` 로
+# 띄우면 모듈 탐색이 **서버의 cwd** 에서 시작한다 — 서버를 저장소 밖(예: 홈)에서 띄우면
+# host 가 `ModuleNotFoundError` 로 곧장 죽고(stderr 는 devnull) portfile 이 영영 안 생겨
+# 서버가 in-process 로 떨어진다. 그 서버는 `restart-server` 를 못 한다(pytmux-721 ·
+# 2026-10-28 이후 라이브 기동 전부가 이 사유였다). cwd 나 PYTHONPATH 를 바꾸면 host 가 띄우는
+# 셸이 그것을 물려받으므로, 부트 한 줄이 sys.path 에 뿌리를 얹고 runpy 로 같은 모듈을 돈다.
+_PKG_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def host_argv(sock_path: str) -> list[str]:
+    """pty-host 를 띄우는 명령줄 — 서버의 cwd 와 무관하게 pytmuxlib 을 찾는다(pytmux-721)."""
+    boot = (f"import sys; sys.path.insert(0, {_PKG_ROOT!r}); import runpy; "
+            "runpy.run_module('pytmuxlib.ptyhost', run_name='__main__', alter_sys=True)")
+    return [sys.executable, "-c", boot,
+            "--endpoint", listen_endpoint(sock_path),
+            "--portfile", host_portfile(sock_path),
+            "--tokenfile", host_tokenfile(sock_path),
+            "--pidfile", host_pidfile(sock_path)]
+
+
+def host_stderrfile(sock_path: str) -> str:
+    """host 의 stderr 를 받는 파일(매 기동 truncate). 부팅 중 죽으면 이유가 여기 남는다."""
+    return _state_base(sock_path) + ".ptyhost.stderr"
+
+
+def _host_stderr_tail(sock_path: str, limit: int = 300) -> str | None:
+    """host stderr 의 마지막 의미 있는 줄들(없거나 비면 None) — 실패 사유에 싣는다."""
+    try:
+        with open(host_stderrfile(sock_path), "rb") as f:
+            # 끝 4 KiB 만 읽는다 — 살아 있는 host 의 경고가 쌓여 커도 전부 올리지 않는다.
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096))
+            data = f.read()
+    except OSError:
+        return None
+    # 비 UTF-8 모드 한국어 Windows 에서는 리디렉트된 stderr 가 로캘(cp949)로 쓰인다.
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        import locale
+        text = data.decode(locale.getpreferredencoding(False) or "utf-8", "replace")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return None
+    return " | ".join(lines[-3:])[-limit:]
+
+
 def _spawn_host(sock_path: str) -> bool:
     """pty-host 데몬을 detached 로 띄운다(서버보다 오래 산다). 성공 여부를 돌려준다.
 
@@ -201,18 +248,14 @@ def _spawn_host(sock_path: str) -> bool:
     이 프로세스가 죽어도 살아, 한 번 띄운 사실은 프로세스 수명 동안 유효하다."""
     if sock_path in _spawned_hosts:
         return True
-    argv = [sys.executable, "-m", "pytmuxlib.ptyhost",
-            "--endpoint", listen_endpoint(sock_path),
-            "--portfile", host_portfile(sock_path),
-            "--tokenfile", host_tokenfile(sock_path),
-            "--pidfile", host_pidfile(sock_path)]
+    argv = host_argv(sock_path)
     if not _acquire_spawn_lock(sock_path):
         # 다른 프로세스가 지금 host 를 띄우는 중(R3) — 중복 spawn 대신 그 host 를
         # 기다린다. True 를 돌려 ensure_connected 가 폴링 단계로 넘어가게 한다.
         _spawned_hosts.add(sock_path)
         return True
     try:
-        proc.spawn_detached(argv)
+        proc.spawn_detached(argv, stderr_path=host_stderrfile(sock_path))
         _spawned_hosts.add(sock_path)
         return True
     except Exception as e:
@@ -422,9 +465,12 @@ async def ensure_connected(loop, sock_path: str
             if client is not None:
                 return client
             if loop.time() >= deadline:
-                _note_failure(sock_path, f"pty-host did not come up within "
-                                         f"{budget:g}s — last attempt: "
-                                         f"{_LAST_FAILURE.get(sock_path, 'unknown')}")
+                why = (f"pty-host did not come up within {budget:g}s — last attempt: "
+                       f"{_LAST_FAILURE.get(sock_path, 'unknown')}")
+                tail = _host_stderr_tail(sock_path)
+                if tail:                 # 부팅 중 죽은 host 의 진짜 사유(pytmux-721)
+                    why += f" — host stderr: {tail}"
+                _note_failure(sock_path, why)
                 return None
             await asyncio.sleep(min(delay, _CONNECT_POLL_CAP))
             delay *= _CONNECT_POLL_BACKOFF

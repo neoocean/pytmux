@@ -854,86 +854,75 @@ class SettingsScreen(ModalScreen):
 
 
 class MenuScreen(ModalScreen):
-    """컨텍스트 메뉴(§8.1 그룹/서브메뉴화 · F10·prefix Enter 로 연다 — 우클릭 입구는
-    pytmux-689 에서 폐지). 최상위는 그룹 진입점(`패널 ▸`
-    등)+자주/세션 직접 항목+구분선만 그려 짧게 두고, 그룹을 고르면 그 자식 항목으로
-    자식 MenuScreen 을 push 한다(Enter 진입·Esc 부모 복귀). leaf 항목 선택은
-    dismiss(key) 가 부모로 버블해 최상위 open_menu 핸들러(_run_menu_action)가 그대로
-    실행하므로 디스패치 키는 평면 시절과 동일하다 — 모든 액션 도달성 보존.
-
-    entries=None 이면 최상위(MENU_TOPLEVEL+플러그인 그룹), 아니면 그 entries 를 그린다.
-    title 은 서브메뉴 헤더(테두리 제목)."""
+    """화면 맨 위 세션 메뉴. 한 모달에서 막대와 풀다운 목록을 전환한다."""
 
     CSS = """
-    MenuScreen { align: center middle; }
-    #menu { width: 40; height: auto; border: round $accent; background: $panel; }
-    #menu > .menu-sep { color: $text-muted; }
+    MenuScreen { align: center top; }
+    #menu-root { width: 100%; height: 100%; }
+    #menu-bar { width: 100%; height: 1; background: $accent; color: $text; }
+    #menu-bar > .menu-group { height: 1; padding: 0 1; }
+    #menu-bar > .menu-group.-active {
+        background: $block-cursor-background; color: $block-cursor-foreground;
+        text-style: bold reverse;
+    }
+    .menu-list {
+        display: none;
+        height: auto;
+        border: round $accent;
+        background: $panel;
+        overflow: hidden auto;
+    }
+    .menu-list .menu-sep { color: $text-muted; }
     """
 
-    def __init__(self, entries=None, title=None, anchor=None, group=None):
+    class BarItem(Label, can_focus=True):
+        pass
+
+    def __init__(self):
         super().__init__()
-        self._entries = entries        # None=최상위
-        self._title = title            # 서브메뉴 헤더
-        # anchor=(부모_left, 부모_right, row_y) 면 그 부모 우측에 캐스케이드로 펼친다
-        # (없으면 중앙 — 최상위 메뉴). screen 좌표.
-        self._anchor = anchor
-        self._group = group            # 이 서브메뉴를 연 그룹 키(호버 전환 자기식별)
-        self._pending_switch = None    # 호버 전환 요청 그룹(자식 닫힌 뒤 부모가 연다)
-        self._switching = False        # 전환 중 중복 dismiss 가드(자식 측)
-
-    def _label_map(self):
-        # leaf 키 → 원본 라벨. 코어 MENU_ITEMS + 플러그인 menu_items(delete-to-disable).
-        m = dict(MENU_ITEMS)
-        plug = getattr(self.app, "plugins", None)
-        if plug:
-            m.update(dict(plug.menu_items))
-        return m
-
-    def _plugin_keys(self):
-        plug = getattr(self.app, "plugins", None)
-        return [k for k, _ in plug.menu_items] if plug else []
-
-    def _toplevel_entries(self):
-        # 최상위 표시 토큰. 플러그인 항목이 있으면 "group:plugin" 을 group:tab 뒤에 끼운다.
-        entries = list(MENU_TOPLEVEL)
-        if self._plugin_keys():
-            entries.insert(entries.index("group:tab") + 1, "group:plugin")
-        return entries
-
-    def _group_items(self, g):
-        if g == "plugin":
-            return self._plugin_keys()
-        return MENU_GROUPS.get(g, [])
-
-    def _group_label(self, g):
-        return i18n.t(f"menu.group.{g}", default=MENU_GROUP_LABELS.get(g, g))
-
-    def _leaf_label(self, key):
-        return i18n.t(f"menu.{key}", default=self._label_map().get(key, key))
+        self._bar_items = {}
+        self._lists = {}
+        self._labels = {}     # leaf key → (라벨 위젯, 원본 라벨)
+        self._optim = {}      # 토글 낙관적 상태(status 회신 전 즉시 반영)
+        self._group = "pane"
+        self._open_list = None
 
     def compose(self) -> ComposeResult:
-        self._labels = {}     # leaf key -> (Label 위젯, 원본 라벨) — 표시된 항목만
-        self._optim = {}      # 토글 낙관적 상태(status 회신 전 즉시 반영)
-        entries = self._entries if self._entries is not None \
-            else self._toplevel_entries()
-        items = []
-        for i, tok in enumerate(entries):
-            if tok == "--":
-                # 비선택 구분선 — 키 탐색에서 건너뛰고(disabled) 디스패치 안 됨.
-                items.append(ListItem(Label("─" * 36, classes="menu-sep"),
-                                      id=f"sep_{i}", disabled=True))
-            elif tok.startswith("group:"):
-                g = tok.split(":", 1)[1]
-                items.append(ListItem(Label(f"{self._group_label(g)} ▸"),
-                                      id=f"g_{g}"))
-            else:
-                lab = Label(self._fmt(tok, self._leaf_label(tok)))
-                self._labels[tok] = (lab, self._leaf_label(tok))
-                items.append(ListItem(lab, id=f"m_{tok}"))
-        lv = ListView(*items, id="menu")
-        if self._title:
-            lv.border_title = self._title
-        yield lv
+        plug = getattr(self.app, "plugins", None)
+        plugin_items = list(plug.menu_items) if plug else []
+        labels = dict(MENU_ITEMS + plugin_items)
+        groups = dict(MENU_GROUPS)
+        if plugin_items:
+            groups["plugin"] = [key for key, _ in plugin_items]
+        # 기존 최상위에서 그룹 뒤 첫 구분선만 빼고, detach 앞 구분선은 유지.
+        direct = [tok for tok in MENU_TOPLEVEL if not tok.startswith("group:")]
+        groups["pytmux"] = direct[1:]
+
+        with Vertical(id="menu-root"):
+            with Horizontal(id="menu-bar"):
+                for index, group in enumerate(groups):
+                    if index:
+                        yield Label("|")
+                    label = i18n.t(f"menu.group.{group}",
+                                   default=MENU_GROUP_LABELS.get(group, group))
+                    button = self.BarItem(label, id=f"g_{group}", classes="menu-group")
+                    self._bar_items[group] = button
+                    yield button
+            for group, entries in groups.items():
+                items = []
+                for index, key in enumerate(entries):
+                    if key == "--":
+                        # 비선택 구분선 — ListView 의 키 탐색에서 건너뛴다.
+                        items.append(ListItem(Label("─" * 36, classes="menu-sep"),
+                                              id=f"sep_{index}", disabled=True))
+                    else:
+                        base = i18n.t(f"menu.{key}", default=labels[key])
+                        label = Label(self._fmt(key, base), markup=False)
+                        self._labels[key] = (label, base)
+                        items.append(ListItem(label, id=f"m_{key}"))
+                lv = ListView(*items, id=f"menu-{group}", classes="menu-list")
+                self._lists[group] = lv
+                yield lv
 
     def _toggle_state(self, key):
         if key in self._optim:
@@ -954,150 +943,86 @@ class MenuScreen(ModalScreen):
     def refresh_labels(self):
         # status 회신으로 실제 상태가 왔을 때 호출 — 낙관적 값을 버리고 갱신.
         self._optim = {}
-        for key, (lab, base) in getattr(self, "_labels", {}).items():
+        for key, (lab, base) in self._labels.items():
             if key in MENU_TOGGLES:
                 lab.update(self._fmt(key, base))
 
     def on_mount(self):
-        self.query_one(ListView).focus()
-        # 중첩(부모→자식) 메뉴에서 status 갱신은 최상위(현재) 메뉴를 가리켜야 하므로
-        # 직전 _menu_screen 을 보관했다 자식이 닫힐 때 부모로 복원한다.
-        self._prev_menu = getattr(self.app, "_menu_screen", None)
         self.app._menu_screen = self
-        if self._anchor is not None:
-            self._place_anchored()
-        elif self._entries is None:
-            self._bias_toplevel_left()
-
-    def _bias_toplevel_left(self):
-        # 최상위 메뉴: 그룹을 고르면 서브메뉴가 우측에 캐스케이드로 펼쳐지므로, 그 한 폭
-        # (메뉴 너비)을 우측에 비워두도록 필요한 만큼만 왼쪽으로 민다. 화면이 넉넉하면
-        # (≥메뉴×2) 중앙 그대로(dx=0). 세로 중앙은 CSS align 유지 — offset.x 만 보정한다.
-        try:
-            lv = self.query_one("#menu")
-        except Exception:
-            return
-        size = getattr(self.app, "size", None)
-        if not size:
-            return
-        w = 40                                   # #menu CSS width
-        centered_x = max(0, (size.width - w) // 2)
-        x = max(0, min(centered_x, size.width - 2 * w))
-        dx = x - centered_x
-        if dx:
-            lv.styles.offset = (dx, 0)
-
-    def _place_anchored(self):
-        # 서브메뉴를 부모 메뉴 우측에 붙여 캐스케이드로 펼친다(우측 넘침→왼쪽 폴백).
-        # 자식 모달은 배경 dim 을 끄고(부모 위 이중 dim 방지) 절대 위치로 옮긴다.
-        try:
-            lv = self.query_one("#menu")
-        except Exception:
-            return
-        self.styles.background = "transparent"
-        self.styles.align_horizontal = "left"
-        self.styles.align_vertical = "top"
-        left, right, row_y = self._anchor
-        w = 40                                   # #menu CSS width
-        size = getattr(self.app, "size", None)
-        sw = size.width if size else (right + w)
-        sh = size.height if size else (row_y + 99)
-        x = right                                # 부모 오른쪽에 인접
-        if x + w > sw:                           # 우측 넘침 → 부모 왼쪽으로
-            x = max(0, left - w)
-        h = (len(self._entries) if self._entries else 0) + 2   # 항목 + 테두리
-        y = row_y
-        if y + h > sh:                           # 하단 넘침 → 위로 끌어올림
-            y = max(0, sh - h)
-        lv.styles.offset = (x, y)
+        self._show_group(self._group, opened=False)
 
     def on_unmount(self):
         if getattr(self.app, "_menu_screen", None) is self:
-            self.app._menu_screen = getattr(self, "_prev_menu", None)
+            self.app._menu_screen = None
 
-    def _open_group(self, g, anchor_item=None):
-        # 그룹 선택 → 자식 MenuScreen push. 자식의 leaf 선택은 dismiss(key) 로 여기 back
-        # 콜백에 와, 부모도 같은 key 로 dismiss → open_menu 핸들러까지 버블한다.
-        # 자식 Esc(None)는 부모를 닫지 않아 부모 메뉴로 복귀한다.
-        # 부모 메뉴 영역 + 고른 행 y 를 앵커로 넘겨 자식이 우측에 캐스케이드로 펼친다.
-        anchor = None
-        try:
-            reg = self.query_one("#menu").region
-            row_y = anchor_item.region.y if anchor_item is not None else reg.y
-            anchor = (reg.x, reg.right, row_y)
-        except Exception:
-            anchor = None                        # 영역 미정 → 자식은 중앙(폴백)
-        def back(result):
-            # 호버 전환(_hover_switch_from_child)으로 닫힌 거라면 result 무시하고 새
-            # 그룹 서브메뉴를 연다 — 자식은 이미 unmount 됐고 _menu_screen 이 부모로
-            # 복원된 상태라 새 자식의 _prev_menu 가 다시 부모로 잡힌다.
-            pend = self._pending_switch
-            self._pending_switch = None
-            if pend is not None:
-                self._open_group(pend, self._group_item_widget(pend))
-                return
-            if result:
-                self.dismiss(result)
-        self.app.push_screen(
-            MenuScreen(entries=self._group_items(g),
-                       title=self._group_label(g), anchor=anchor, group=g),
-            back)
+    def _show_group(self, group, *, opened):
+        if self._open_list is not None:
+            self._open_list.display = False
+        self._bar_items[self._group].remove_class("-active")
+        self._group = group
+        button = self._bar_items[group]
+        button.add_class("-active")
+        self._open_list = self._lists[group] if opened else None
+        if self._open_list is None:
+            self.set_focus(button, scroll_visible=False)
+            return
 
-    def _group_item_widget(self, g):
-        try:
-            return self.query_one(f"#g_{g}")
-        except Exception:
-            return None
+        lv = self._open_list
+        self._place_list()
+        lv.display = True
+        lv.index = 0
+        lv.scroll_home(animate=False, immediate=True)
+        self.set_focus(lv, scroll_visible=False)
 
-    def _group_item_at(self, x, y):
-        """화면좌표 (x,y) 위의 그룹 항목 → (index, group, item), 없으면 None."""
-        try:
-            lv = self.query_one("#menu", ListView)
-        except Exception:
-            return None
-        for idx, item in enumerate(lv.children):
-            iid = getattr(item, "id", "") or ""
-            if iid.startswith("g_") and item.region.contains(x, y):
-                return (idx, iid[2:], item)
+    def _place_list(self):
+        # 막대 바로 아래에서 우측으로 넘치는 만큼 당기고, 남은 높이 안에서 스크롤.
+        lv = self._open_list
+        width = min(40, self.size.width)
+        x = min(self._bar_items[self._group].region.x, self.size.width - width)
+        lv.styles.width = width
+        lv.styles.offset = (x, 0)
+        lv.styles.max_height = max(0, self.size.height - 1)
+
+    def on_resize(self, event: events.Resize):
+        if self._open_list is not None:
+            self._place_list()
+
+    def _cancel(self):
+        if self._open_list is None:
+            self.dismiss(None)
+        else:
+            self._show_group(self._group, opened=False)
+
+    def _bar_group_at(self, x, y):
+        for group, button in self._bar_items.items():
+            if button.region.contains(x, y):
+                return group
         return None
 
-    def _hover_switch_from_child(self, child, x, y):
-        """열린 서브메뉴(child)의 마우스가 부모의 **다른** 그룹 항목 위로 호버하면,
-        현재 서브메뉴를 닫고 그 그룹 서브메뉴를 연다(요청). 같은 그룹이면 유지."""
-        if getattr(child, "_switching", False):
-            return                           # 이미 전환 진행 중 — 중복 dismiss 방지
-        hit = self._group_item_at(x, y)
-        if hit is None:
-            return
-        idx, g, _item = hit
-        try:                                 # 부모 하이라이트도 호버 그룹으로 이동
-            self.query_one("#menu", ListView).index = idx
-        except Exception:
-            pass
-        if g == getattr(child, "_group", None):
-            return                           # 이미 열린 그 서브메뉴 — 유지
-        child._switching = True
-        self._pending_switch = g
-        child.dismiss(None)
-
     def on_mouse_move(self, event: events.MouseMove):
-        # 서브메뉴(앵커 캐스케이드)일 때만: 부모의 다른 그룹 위로 호버 → 전환(요청).
-        parent = getattr(self, "_prev_menu", None)
-        if self._anchor is None or not isinstance(parent, MenuScreen):
-            return
-        parent._hover_switch_from_child(self, event.screen_x, event.screen_y)
+        if self._open_list is not None:
+            group = self._bar_group_at(event.screen_x, event.screen_y)
+            if group is not None and group != self._group:
+                self._show_group(group, opened=True)
 
-    def on_list_view_selected(self, event):
-        iid = event.item.id or ""
-        if iid.startswith("sep_"):
-            return                       # 구분선 — 안전 가드(disabled 라 보통 발화 안 됨)
-        if iid.startswith("g_"):
-            self._open_group(iid[2:], event.item)
+    def on_click(self, event: events.Click):
+        x, y = event.screen_x, event.screen_y
+        if self.query_one("#menu-bar").region.contains(x, y):
+            event.stop()
+            group = self._bar_group_at(x, y)
+            if group is not None:
+                opened = self._open_list is None or group != self._group
+                self._show_group(group, opened=opened)
+        elif self._open_list is None or not self._open_list.region.contains(x, y):
+            event.stop()
+            self._cancel()
+
+    def on_list_view_selected(self, event: ListView.Selected):
+        if event.list_view is not self._open_list or event.item.disabled:
             return
-        key = iid[2:]                    # "m_<key>"
+        key = event.item.id[2:]         # "m_<key>"
         if key in MENU_TOGGLES:
-            # 토글: 메뉴를 닫지 않고 명령만 보낸 뒤 라벨을 낙관적으로 갱신.
-            # ESC 로만 닫는다. 실제 상태는 status 회신 때 refresh_labels 로 확정.
+            # 토글은 목록을 유지하고 즉시 표시. 실제 상태는 status 회신 때 확정.
             self.app._run_menu_action(key)
             self._optim[key] = not self._toggle_state(key)
             lab, base = self._labels[key]
@@ -1105,29 +1030,22 @@ class MenuScreen(ModalScreen):
         else:
             self.dismiss(key)
 
-    def on_click(self, event: events.Click):
-        # 박스(#menu) 바깥(백드롭)을 클릭하면 메뉴를 닫는다(PluginManagerScreen·
-        # InfoScreen 과 동일한 inside-box 판정). 박스 안(항목/그룹/구분선) 클릭은
-        # 그대로 두어 on_list_view_selected 가 동작한다. 캐스케이드 자식 메뉴는 각자
-        # 모달이라 자신의 #menu 밖 클릭 시 dismiss(None) → 부모 메뉴로 복귀(Esc 와 동일).
-        w = getattr(event, "widget", None)
-        inside_box = False
-        while w is not None:
-            if getattr(w, "id", None) == "menu":
-                inside_box = True
-                break
-            w = w.parent
-        if not inside_box:
-            event.stop()
-            self.dismiss(None)
-
     def on_key(self, event: events.Key):
-        # Esc 또는 F10(메뉴를 연 키와 동일) → 닫기. F10 은 메뉴바 토글 관례
-        # (열기=닫기). 서브메뉴에선 Esc 와 동일하게 부모 레벨로 복귀하고,
-        # 최상위에선 메뉴 전체가 닫힌다(F10_MENU_SCENARIO.md §6).
-        if event.key in ("escape", "f10"):
-            event.stop()
-            self.dismiss(None)
+        key = event.key
+        if key in ("escape", "f10"):
+            self._cancel()
+        elif key in ("left", "right"):
+            groups = list(self._bar_items)
+            index = groups.index(self._group) + (-1 if key == "left" else 1)
+            if 0 <= index < len(groups):
+                self._show_group(groups[index], opened=self._open_list is not None)
+        elif self._open_list is None and key in ("enter", "down"):
+            self._show_group(self._group, opened=True)
+        elif key not in ("tab", "shift+tab"):
+            # 열린 목록의 ↑/↓/Enter 는 ListView 바인딩이 처리한다.
+            return
+        event.stop()
+        event.prevent_default()
 
 
 class PluginManagerScreen(ModalScreen):

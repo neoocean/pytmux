@@ -1853,9 +1853,10 @@ class _ClaudeCodePlugin:
         SETTINGS_CATS 와 병합). (descriptors, extra_cats) 튜플."""
         return (self._SETTINGS_DESCS, ["Claude"])
 
-    # Claude Code 상태 아이콘(탭): 대기 ○ / 처리중 ◐ / 리밋 멈춤 ⊘.
+    # Claude Code 상태 아이콘(탭): 대기 ○ / 처리중 ◐ / esc 로 중단된 채 ⏸ / 리밋 멈춤 ⊘.
     # 코어 clientwidgets.TabBar.CLAUDE_ICON 에서 이전(delete-to-disable, 2026-07-07).
-    _TAB_GLYPH = {"idle": "○", "busy": "◐", "limit": "⊘"}
+    # `interrupted`(pytmux-714)는 서버 탭 집계(`_tab_claude`)에만 있는 값이다.
+    _TAB_GLYPH = {"idle": "○", "busy": "◐", "interrupted": "⏸", "limit": "⊘"}
 
     def client_tab_glyph(self, app, tab):
         """탭바 한 탭 앞에 붙일 Claude 상태 글리프(코어 TabBar 가 접두로 그린다).

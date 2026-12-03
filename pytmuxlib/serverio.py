@@ -16,8 +16,9 @@ import secrets
 import signal
 import time
 import traceback
+from functools import partial
 
-from . import ipc, pty_backend, ptyhostmgr, serverremote, version
+from . import foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
 from .model import ClientConn, Pane, Session
 from .protocol import (FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
                        MAX_W, MIN_H, MIN_W, PROTO_VERSION,
@@ -48,6 +49,8 @@ _MAX_PREAUTH_CONNS = 128
 # hello 의 `caps`(클라 능력 광고) 개수 상한. 정상 클라는 한두 개다 — 상한은 상대가
 # 프레임 상한(MAX_FRAME)까지 채운 목록을 서버가 집합으로 들고 있지 않게 한다.
 _MAX_CAPS = 64
+
+_WINDOW_SWITCH_ACTIONS = {"select_window", "next_window", "prev_window", "last_window"}
 
 
 def _native_key(native):
@@ -547,7 +550,8 @@ class ServerIOMixin:
         msg["windows"] += self._remote_tabs(len(sess.tabs), client)
         return msg
 
-    async def _send_full(self, client: ClientConn):
+    async def _send_full(self, client: ClientConn, *, keep_dirty=False,
+                         window_switch=None):
         """full 재동기 한 벌 — **시한이 있다**(pytmux-34 서버 검수 #5).
 
         종전엔 시한 없이 write_lock 을 쥐고 drain 했다. 소켓은 연 채 읽기를 멈춘 클라
@@ -555,19 +559,32 @@ class ServerIOMixin:
         teardown 핸들러가 `await self._send_full(그 클라)` 에 무기한 묶였다(ping 을 안 보내는
         클라는 아무도 안 떨궈 영영). 넘기면 그 클라를 떼어 낸다 — 재접속하면 full 로 복구된다."""
         try:
-            await asyncio.wait_for(self._send_full_inner(client),
+            options = {}
+            if keep_dirty:
+                options["keep_dirty"] = True
+            if window_switch is not None:
+                options["window_switch"] = window_switch
+            await asyncio.wait_for(self._send_full_inner(client, **options),
                                    _CLIENT_WRITE_TIMEOUT * 2)
         except asyncio.TimeoutError:
             self._drop_slow_client(
                 client, f"full 재동기가 {_CLIENT_WRITE_TIMEOUT * 2:g}초를 넘었다")
 
-    async def _send_full_inner(self, client: ClientConn):
+    async def _send_full_inner(self, client: ClientConn, *, keep_dirty=False,
+                               window_switch=None):
         sess = client.session
         if not sess:
             return
         # H-1: 다중-프레임 송신이라 write_lock 으로 flush 루프·다른 _send_full 과
         # 직렬화한다(await drain 사이로 프레임이 끼어드는 순서 역전 방지).
         async with client.write_lock:
+            redraw = False
+            if window_switch is not None:
+                if client.session is not sess or client.remote_view:
+                    return
+                # 탭을 바꾸기 전에 송신 잠금을 잡아 주기 status와 진행 중인 full이
+                # 새 탭을 먼저 알리지 못하게 한다. 전환 핸들러는 여기서 양보하지 않는다.
+                redraw = await window_switch()
             # §1.7: 원격 탭을 보는 클라에겐 로컬 layout/screen 을 보내지 않는다(화면은
             # 업스트림 전달분이 권위) — 병합 탭바용 status 만 갱신한다. 모든 브로드캐스트
             # 경로(_broadcast_session·flush 헤더예약·resize 미러링)가 이 가드를 공유.
@@ -578,8 +595,19 @@ class ServerIOMixin:
             lay = self._layout_msg(sess)  # 세션 공유 크기(최소)로 계산
             if not lay:
                 return
+            switch_status = None
+            if redraw:
+                # 레이아웃 크기를 적용한 뒤 넛지한다. 다른 클라가 drain 중 탭을 바꿔도
+                # 이 full의 layout, screen, status는 이번 전환의 탭을 가리킨다.
+                tab = sess.active_tab
+                self._switch_redraw_id = getattr(self, "_switch_redraw_id", 0) + 1
+                nudged = self._nudge_window_for_switch(tab.window)
+                switch_status = self._status_msg(sess, client=client)
+                switch_status["switch_redraw"] = {
+                    "id": self._switch_redraw_id, "wid": tab.wid, "nudged": nudged,
+                }
             await write_msg(client.writer, lay)
-            win = sess.active_window
+            win = tab.window if redraw else sess.active_window
             # B2: full 재동기 — 이 클라의 델타 기준(_sent_rows)을 비우고 아래에서 보낸
             # full screen 으로 다시 채운다(이후 flush 가 이 기준 대비 델타를 보냄). 죽은
             # 패널의 stale 스냅샷도 함께 정리된다.
@@ -598,31 +626,33 @@ class ServerIOMixin:
             # (되돌린 줄이 영영 안 나간다). 실패 시엔 기준을 비워 다음 프레임이
             # full screen 으로 나가게 한다 — 기준 없음(prev=None)이 곧 full 경로다.
             # dirty 도 같은 이유로 성공 뒤에만 내린다(안 그러면 재렌더조차 안 된다).
+            # 접힘 응답은 한 클라만 받으므로 다른 클라가 받을 출력은 flush 에 남겨 둔다.
             try:
                 for p in panes:
                     rows, cursor = p.render(p is ap)
-                    await write_msg(client.writer,
-                                    {"t": "screen", "pane": p.id,
-                                     "rows": rows, "cursor": cursor,
-                                     "wrap": p._last_wrap,
-                                     "top": p._last_top, "alt": p.alt_active,
-                                     **_scr_field(p.scroll)})
-                    p.dirty = False
-                    client._sent_rows[p.id] = rows
+                    screen = self._screen_frame(client, p.id, rows, cursor,
+                                                p._last_wrap, p._last_top, p.scroll,
+                                                alt=p.alt_active, pane=p, full=True,
+                                                with_cursor=p is ap)
+                    await write_msg(client.writer, screen)
+                    if not keep_dirty:
+                        p.dirty = False
+                    if "view" not in screen:
+                        client._sent_rows[p.id] = rows
                 # 팝업 패널 화면도 함께(트리에 없으므로 별도로 보냄). 팝업은 항상
                 # 포커스라 커서를 그린다(render(True)).
                 if sess.popup and sess.popup.get("pane") is not None:
                     pp = sess.popup["pane"]
                     rows, cursor = pp.render(True)
-                    await write_msg(client.writer,
-                                    {"t": "screen", "pane": pp.id,
-                                     "rows": rows, "cursor": cursor,
-                                     "wrap": pp._last_wrap,
-                                     "top": pp._last_top,
-                                     **_scr_field(pp.scroll)})
-                    pp.dirty = False
-                    client._sent_rows[pp.id] = rows
-                await write_msg(client.writer,
+                    screen = self._screen_frame(client, pp.id, rows, cursor,
+                                                pp._last_wrap, pp._last_top, pp.scroll,
+                                                pane=pp, full=True, with_cursor=True)
+                    await write_msg(client.writer, screen)
+                    if not keep_dirty:
+                        pp.dirty = False
+                    if "view" not in screen:
+                        client._sent_rows[pp.id] = rows
+                await write_msg(client.writer, switch_status if redraw else
                                 self._status_msg(sess, client=client))
                 # 초기 동기화: 광고한 클라에게 **현재** 블록 목록을 보낸다. 이게 없으면
                 # 나중에 붙은 클라는 블록이 다시 바뀔 때까지 아무것도 못 본다(화면은
@@ -693,10 +723,10 @@ class ServerIOMixin:
     _DELTA_MAX_RATIO = 0.7   # 바뀐 행이 이 비율 초과면 full screen 으로 폴백
 
     def _screen_frame(self, client, pane_id, rows, cursor, wrap=None, top=None,
-                      scroll=0, alt=None):
+                      scroll=0, alt=None, *, pane=None, full=False, with_cursor=False):
         """이 클라에 보낼 screen 프레임 bytes(B2). 직전 전송(_sent_rows) 대비 바뀐 행이
         적으면 screen-delta(바뀐 [y, segs] 목록), 아니면(행 수 변동·최초·임계 초과)
-        full screen. client._sent_rows[pane_id] 를 새 rows 로 갱신한다.
+        full screen. full 재동기는 dict 를 받고, 송신 뒤에 델타 기준을 갱신한다.
 
         wrap(soft-wrap 연속원 행 인덱스)은 행 단위 델타 대상이 아니라 **매 프레임 전체
         리스트를 그대로** 싣는다(보통 빈 리스트~수개 정수라 작고, 델타 머지 복잡도를
@@ -710,31 +740,100 @@ class ServerIOMixin:
         scroll(라이브에서 위로 올라간 행수)은 **0 이 아닐 때만** `scr` 로 싣는다 —
         Rust GUI 의 **표시용** 스크롤바(pytmux-25)가 썸 위치를 계산하는 데 쓴다. 라이브
         (=거의 모든 프레임)에서는 필드가 아예 안 붙어 대역폭·와이어 골든이 불변이다."""
-        prev = client._sent_rows.get(pane_id)
-        client._sent_rows[pane_id] = rows
+        folded = (getattr(client, "fold", {}).get(pane_id)
+                  if pane is not None and not pane.alt_active else None)
+        if folded:
+            screen = pane.screen
+            history = screen.history.top
+            live = len(history)
+            total = live + screen.lines
+            blocks = self.plugins.pane_blocks(pane) or []
+            folded = foldview.invalidate(folded, blocks, total)
+            if folded:
+                client.fold[pane_id] = folded
+            else:
+                client.fold.pop(pane_id, None)
+                client.fold_scroll.pop(pane_id, None)
+            if folded:
+                dmap = foldview.fold_map(total, folded)
+                first_index, mapping = foldview.viewport(
+                    dmap, screen.lines, client.fold_scroll.get(pane_id, 0))
+                local_scroll = max(0, len(dmap) - screen.lines) - first_index
+                if pane_id in client.fold_scroll:
+                    client.fold_scroll[pane_id] = local_scroll
+                starts = {first for first, _ in folded}
+                commands = {b["start"]: b.get("cmd") for b in blocks
+                            if isinstance(b, dict) and type(b.get("start")) is int}
+                display, wrap = [], []
+                rendered_wrap = set(wrap or ())
+                for y, (first, last) in enumerate(mapping):
+                    if first in starts:
+                        cmd = commands.get(first)
+                        summary = foldview.summary_text(cmd if isinstance(cmd, str) else "",
+                                                        last - first, screen.columns)
+                        display.append([[summary, {"f": "#808080"}]])
+                        continue
+                    # 공유 뷰에 없는 행은 원본 버퍼에서 읽는다.
+                    row_index = first - top
+                    if 0 <= row_index < len(rows):
+                        display.append(rows[row_index])
+                        wrapped = row_index in rendered_wrap
+                    else:
+                        line = history[first] if first < live else screen.buffer[first - live]
+                        segs = pane._serialize_row(line, screen.columns)
+                        if first == pane._match_abs:
+                            segs = [[t, {**st, "rv": 1}] for t, st in segs]
+                        display.append(segs)
+                        wrapped = (getattr(line, "wrapped", False)
+                                   and line[screen.columns - 1].data != " ")
+                    if wrapped and y + 1 < len(mapping):
+                        next_first, next_last = mapping[y + 1]
+                        if next_first == next_last == first + 1 and next_first not in starts:
+                            wrap.append(y)
+
+                projected = None
+                if scroll and with_cursor and not screen.cursor.hidden:
+                    cursor = [screen.cursor.x, screen.cursor.y]
+                if (not local_scroll and cursor is not None
+                        and mapping[-1][0] == total - 1 and total - 1 not in starts):
+                    raw_y = live + cursor[1]
+                    y = foldview.display_index(mapping, raw_y)
+                    if y is not None and mapping[y] == (raw_y, raw_y) and raw_y not in starts:
+                        projected = [cursor[0], y]
+                # 접힌 행은 델타 기준에 안 넣는다. 접힘이 풀리면 일반 화면도 full 로 다시 시작한다.
+                client._sent_rows.pop(pane_id, None)
+                msg = {"t": "screen", "pane": pane_id, "rows": display, "cursor": projected,
+                       "wrap": wrap, "top": mapping[0][0], "alt": False,
+                       "view": {"map": mapping, "folded": sorted(starts)},
+                       **_scr_field(local_scroll)}
+                return msg if full else frame_msg(msg)
+
         fields = _scr_field(scroll)
-        # pytmux-695: 대체 화면 여부(`alt`)는 full 에는 늘 싣고, 델타에는 **바뀐 때만** 싣는다
-        # — 두 클라 모두 칸이 없는 델타는 직전 값을 유지한다(프레임마다 싣는 대역폭을 아낀다).
+        if not full:
+            prev = client._sent_rows.get(pane_id)
+            client._sent_rows[pane_id] = rows
+            # pytmux-695: 대체 화면 여부(`alt`)는 full 에는 늘 싣고, 델타에는 **바뀐 때만** 싣는다
+            # — 두 클라 모두 칸이 없는 델타는 직전 값을 유지한다(프레임마다 싣는 대역폭을 아낀다).
+            if alt is not None:
+                alt = bool(alt)
+            sent_alt = client.__dict__.setdefault("_sent_alt", {})
+            alt_changed = alt is not None and sent_alt.get(pane_id) is not alt
+            if alt is not None:
+                sent_alt[pane_id] = alt
+            if prev is not None and len(prev) == len(rows):
+                changed = [[y, rows[y]] for y in range(len(rows))
+                           if rows[y] != prev[y]]
+                if len(changed) <= len(rows) * self._DELTA_MAX_RATIO:
+                    if alt_changed:
+                        fields["alt"] = alt
+                    return frame_msg({"t": "screen-delta", "pane": pane_id,
+                                      "rows": changed, "cursor": cursor,
+                                      "wrap": wrap or [], "top": top or 0, **fields})
         if alt is not None:
-            alt = bool(alt)
-        sent_alt = client.__dict__.setdefault("_sent_alt", {})
-        alt_changed = alt is not None and sent_alt.get(pane_id) is not alt
-        if alt is not None:
-            sent_alt[pane_id] = alt
-        if prev is not None and len(prev) == len(rows):
-            changed = [[y, rows[y]] for y in range(len(rows))
-                       if rows[y] != prev[y]]
-            if len(changed) <= len(rows) * self._DELTA_MAX_RATIO:
-                if alt_changed:
-                    fields["alt"] = alt
-                return frame_msg({"t": "screen-delta", "pane": pane_id,
-                                  "rows": changed, "cursor": cursor,
-                                  "wrap": wrap or [], "top": top or 0, **fields})
-        if alt is not None:
-            fields["alt"] = alt
-        return frame_msg({"t": "screen", "pane": pane_id,
-                          "rows": rows, "cursor": cursor, "wrap": wrap or [],
-                          "top": top or 0, **fields})
+            fields["alt"] = bool(alt)
+        msg = {"t": "screen", "pane": pane_id, "rows": rows, "cursor": cursor,
+               "wrap": wrap or [], "top": top or 0, **fields}
+        return msg if full else frame_msg(msg)
 
     def _append_blocks_frames(self, frames_by_client, clients, pane):
         """블록이 바뀌었으면 **광고한 클라에게만** 보낸다(§10-11 P4).
@@ -944,12 +1043,17 @@ class ServerIOMixin:
         interval = 1.0 / FLUSH_HZ
         while self.running:
             await asyncio.sleep(interval)
+            for c in self.clients:
+                if c.session is None:
+                    c.preview_wid = None
             for sess in list(self.sessions.values()):
-                win = sess.active_window
-                if not win:
-                    continue
                 clients = [c for c in self.clients if c.session is sess]
                 if not clients:
+                    continue
+                win = sess.active_window
+                if not win:
+                    for c in clients:
+                        c.preview_wid = None
                     continue
                 status_changed = False
                 # B2+B4: 패널은 1회 render 하고, 클라마다 직전 전송 대비 바뀐 행만
@@ -957,6 +1061,8 @@ class ServerIOMixin:
                 # 모아 한 번에 write+drain 한다(B4 배치). 클라별 _sent_rows 기준이라
                 # 다중 클라·신규 attach 도 정합.
                 frames_by_client = {c: [] for c in clients}
+                fold_at_render = {c: c.fold for c in clients}
+                screen_indices = {c: set() for c in clients}
                 now = time.monotonic()
                 for p in win.panes():
                     if not p.dirty:
@@ -976,10 +1082,12 @@ class ServerIOMixin:
                     for c in clients:
                         if c.remote_view:   # §1.7 원격 보기 중 — 로컬 화면 미전송
                             continue
+                        screen_indices[c].add(len(frames_by_client[c]))
                         frames_by_client[c].append(
                             self._screen_frame(c, p.id, rows, cursor,
                                                p._last_wrap, p._last_top,
-                                               p.scroll, alt=p.alt_active))
+                                               p.scroll, alt=p.alt_active, pane=p,
+                                               with_cursor=p is win.active_pane))
                     self._append_blocks_frames(frames_by_client, clients, p)
                 # Claude 트랜스크립트는 **dirty 밖**이다. 우리가 쓰는 파일이 아니라
                 # Claude 가 덧붙이는 파일이라 화면이 조용한 동안에도 자란다 — 응답이
@@ -1009,10 +1117,10 @@ class ServerIOMixin:
                     for c in clients:
                         if c.remote_view:   # §1.7
                             continue
+                        screen_indices[c].add(len(frames_by_client[c]))
                         frames_by_client[c].append(
-                            self._screen_frame(c, pp.id, rows, cursor,
-                                               pp._last_wrap, pp._last_top,
-                                               pp.scroll))
+                            self._screen_frame(c, pp.id, rows, cursor, pp._last_wrap,
+                                               pp._last_top, pp.scroll, pane=pp, with_cursor=True))
                 # Claude Code 상태/사용량 갱신(+ 비활성 탭 완료 감지, #22).
                 # 새 휴리스틱(프롬프트/토큰/권한모드)이 특정 화면에서 터져도 flush
                 # 루프 전체(=모든 클라 렌더)가 죽지 않게 가드한다(§10 안정성).
@@ -1069,7 +1177,41 @@ class ServerIOMixin:
                 # 클라마다 이 프레임의 모든 메시지를 한 번에 write+drain(B4).
                 # H-2: 느린/먹통 클라가 flush 루프 전체를 막지 않게 가드한다.
                 for c in clients:
-                    await self._flush_to_client(c, frames_by_client[c])
+                    frames = frames_by_client[c]
+                    preview = self._tab_preview_update(c, sess)
+                    if preview is None:
+                        await self._flush_to_client(c, frames, fold_at_render[c],
+                                                    screen_indices[c])
+                    else:
+                        frames.append(frame_msg(preview))
+                        await self._flush_to_client(
+                            c, frames, fold_at_render[c], screen_indices[c],
+                            preview_at_render=(sess, preview["wid"], c._preview_last_at))
+
+    def _tab_preview_update(self, c, sess):
+        if c.preview_wid is None or c.session is not sess:
+            return None
+        tab = sess.tab_by_wid(c.preview_wid)
+        if tab is None or tab is sess.active_tab:
+            c.preview_wid = None
+            return None
+        now = time.monotonic()
+        if now - c._preview_last_at < 0.25:
+            return None
+        return self._tab_preview_msg(c, sess, tab, now)
+
+    def _tab_preview_msg(self, c, sess, tab, now, *, force=False):
+        cols, rows = self._session_size(sess)
+        rects = self._client_pane_rects(sess, tab.window, preview_size=(cols, rows))
+        sig = tuple((p.id, rect, p._feed_seq) for p, rect in rects)
+        if not force and sig == c._preview_last_sig:
+            return None
+        panes = [{"id": p.id, "x": x, "y": y, "w": w, "h": h,
+                  "rows": p.preview_rows(w, h)} for p, (x, y, w, h) in rects]
+        c._preview_last_at = now
+        c._preview_last_sig = sig
+        return {"t": "tab_preview", "wid": tab.wid, "cols": cols, "rows": rows,
+                "panes": panes}
 
     # 셀 기여를 다시 만드는 주기(초). 시계가 초 단위라 1 이면 충분하고, 더 자주
     # 만들면 같은 그림을 다시 계산해 버린다(내용 비교가 걸러 주지만 계산은 이미 했다).
@@ -1206,20 +1348,38 @@ class ServerIOMixin:
                       for p in (req.get("panes") or [])),
                 req.get("active"), req.get("cols"), req.get("rows"))
 
-    def _client_pane_rects(self, sess, win):
+    def _client_pane_rects(self, sess, win, *, preview_size=None):
         """`(pane, (x, y, w, h))` — **내용 영역**(테두리 안). 레이아웃 메시지가 클라에
         보내는 것과 같은 계산이라, 오버레이가 그 패널을 정확히 덮는다."""
-        cols, rows = self._session_size(sess)
-        panes, _divs = win.compute_layout(0, 0, cols, rows)
-        bordered = len(panes) >= 2 or self.single_border
+        if preview_size is None:
+            cols, rows = self._session_size(sess)
+            panes, _divs = win.compute_layout(0, 0, cols, rows)
+            boxes = [(p, p.rect) for p in panes]
+        else:
+            rect = (0, 0, *preview_size)
+            if win.zoomed and isinstance(win.active_pane, Pane):
+                boxes = [(win.active_pane, rect)]
+            else:
+                boxes = list(self._preview_pane_boxes(win.root, rect))
+        bordered = len(boxes) >= 2 or self.single_border
         out = []
-        for p in panes:
+        for p, rect in boxes:
             cx, cy, cw, ch, _box, _titled = self._content_rect(
-                p.rect, bordered, win.border_status)
+                rect, bordered, win.border_status)
             out.append((p, (cx, cy, cw, ch)))
         return out
 
-    async def _flush_to_client(self, c: ClientConn, frames):
+    def _preview_pane_boxes(self, node, rect):
+        # 비활성 탭의 레이아웃은 분할 좌표만 계산하고 노드에 기록하지 않는다.
+        if isinstance(node, Pane):
+            yield node, rect
+            return
+        ra, rb, _divider = node.child_rects(node.orient, node.ratio, *rect)
+        yield from self._preview_pane_boxes(node.a, ra)
+        yield from self._preview_pane_boxes(node.b, rb)
+
+    async def _flush_to_client(self, c: ClientConn, frames, fold_at_render=None,
+                               screen_indices=(), *, preview_at_render=None):
         """한 클라에 프레임 배치를 보낸다(H-2). 느린/먹통 클라(드레인 무한 대기)가
         flush 루프 전체(=모든 클라·세션 렌더)를 막지 않게: ① 송신버퍼가 이미
         high-water 를 넘으면 그 클라를 즉시 떨궈(전체 차단 회피) 재연결 시 full 재동기로
@@ -1249,8 +1409,20 @@ class ServerIOMixin:
                    "(다른 쓰기가 그 클라의 drain 에 묶여 있다)")
             return
         try:
-            await asyncio.wait_for(
-                write_frames(c.writer, frames), _CLIENT_WRITE_TIMEOUT)
+            if preview_at_render is not None:
+                sess, wid, sent_at = preview_at_render
+                tab = sess.tab_by_wid(wid)
+                # 송신 잠금을 기다리는 동안 구독이나 활성 탭이 바뀔 수 있다.
+                if (c.session is not sess or c.preview_wid != wid
+                        or c._preview_last_at != sent_at
+                        or tab is None or tab is sess.active_tab):
+                    frames = frames[:-1]
+            # 배치를 만든 뒤 fold 명령이 처리됐으면 옛 화면만 건너뛴다.
+            if fold_at_render is not None and fold_at_render is not c.fold:
+                frames = [frame for i, frame in enumerate(frames) if i not in screen_indices]
+            if frames:
+                await asyncio.wait_for(
+                    write_frames(c.writer, frames), _CLIENT_WRITE_TIMEOUT)
         except asyncio.TimeoutError:
             self._drop_slow_client(
                 c, f"프레임 write+drain 이 {_CLIENT_WRITE_TIMEOUT:g}초를 넘었다")
@@ -1467,18 +1639,26 @@ class ServerIOMixin:
                     "그 원격 탭으로 갈 수 없습니다 — 링크가 끊겼거나 해제됐습니다",
                     severity="warn"))
                 return
+        window_switch = action in _WINDOW_SWITCH_ACTIONS and msg.get("redraw") is True
+        if action in _WINDOW_SWITCH_ACTIONS and client.remote_view:
+            # 원격 보기에서 시작한 전환은 복귀나 링크 유실 폴백도 종전대로 처리한다.
+            if "redraw" in msg:
+                msg = {key: value for key, value in msg.items() if key != "redraw"}
+            window_switch = False
         if action == "select_window":
             idx = int(msg.get("index", 0))
             if idx >= len(sess.tabs):
                 if await self.remote_select_window(client, sess, idx):
                     return     # 화면은 업스트림 _send_full 전달분이 그린다
+                window_switch = False
             elif client.remote_view:
                 client.remote_view = None   # 로컬 탭 복귀(아래 평소 경로)
         elif client.remote_view and (action in _REMOTE_RELAY_ACTIONS
                                      or action in self.plugins.relay_actions()):
             # 코어 릴레이 화이트리스트 ∪ 플러그인 기여(claude-code:
             # set_prompt_clear·request_token_log). 플러그인 부재 시 후자는 빈 집합.
-            if self.remote_relay(client, msg):
+            # A lost link must not apply a remote pane ID to the local session.
+            if self.remote_relay(client, msg) or action == "fold":
                 return
         elif client.remote_view and action in _REMOTE_BLOCK_ACTIONS:
             # §1.7-c 예외: **같은 호스트의 두 원격 탭** 합치기(join_pane)는 전역 src
@@ -1522,6 +1702,10 @@ class ServerIOMixin:
             await self._dispatch_plugin_cmd(client, sess, action, msg)
             return
         handler, disp = entry
+        if disp == FULL and window_switch:
+            await self._send_full(
+                client, window_switch=partial(handler, self, client, sess, msg))
+            return
         decided = await handler(self, client, sess, msg)
         if disp == DYNAMIC:
             # 핸들러가 실행 시점에 결정(kill_pane). 유효하지 않은 반환은 "응답을 아예
@@ -1927,10 +2111,8 @@ class ServerIOMixin:
         # 입력 동기화 시 윈도우 내 모든 패널에 동일 입력 전달
         targets = win.panes() if win.sync else [p]
         for t in targets:
-            if t.scroll != 0 or t._match_abs is not None:
-                t.scroll = 0  # 입력 시작 시 live 로 복귀(R6)
-                t._match_abs = None
-                t.dirty = True
+            self._reset_view(t)
+            self._reset_fold_view(t)
             try:
                 if t.pty is not None:
                     t.pty.write(data)
@@ -1995,12 +2177,57 @@ class ServerIOMixin:
                     except OSError:
                         pass        # 종료 중인 패널 — 포커스 하나 때문에 안 죽는다
 
+    def _reset_fold_view(self, pane: Pane):
+        for client in self.clients:
+            offsets = getattr(client, "fold_scroll", None)
+            if offsets is not None and offsets.pop(pane.id, 0):
+                pane.dirty = True
+
+    def _fold_search_hit(self, client: ClientConn, pane: Pane, found: int):
+        folded = client.fold.get(pane.id)
+        if not folded or pane.alt_active:
+            return
+        remaining = [(start, last) for start, last in folded if not start <= found <= last]
+        if remaining != folded:
+            # 검색 응답보다 먼저 만든 flush 화면은 건너뛴다.
+            client.fold = client.fold.copy()
+            if not remaining:
+                client.fold.pop(pane.id)
+                client.fold_scroll.pop(pane.id, None)
+                return
+            client.fold[pane.id] = remaining
+        # 접힘이 남으면 같은 히트를 표시 행 기준으로 가운데에 놓는다.
+        height = pane.screen.lines
+        dmap = foldview.fold_map(len(pane.screen.history.top) + height, remaining)
+        index = foldview.display_index(dmap, found)
+        if index is not None:
+            client.fold_scroll[pane.id] = max(0, len(dmap) - height - max(0, index - height // 2))
+
     def _handle_scroll(self, client: ClientConn, msg: dict):
         sess = client.session
         win = sess.active_window if sess else None
         if not win:
             return
         p = win.pane_by_id(msg.get("pane")) or win.active_pane
+        folded = client.fold.get(p.id)
+        if folded:
+            if p.alt_active:
+                return
+            height = p.screen.lines
+            total = len(p.screen.history.top) + height
+            folded = foldview.invalidate(folded, self.plugins.pane_blocks(p) or [], total)
+            if folded:
+                max_scroll = max(0, len(foldview.fold_map(total, folded)) - height)
+                offset = min(client.fold_scroll.get(p.id, 0), max_scroll)
+                if msg.get("bottom"):
+                    offset = 0
+                elif msg.get("top"):
+                    offset = max_scroll
+                else:
+                    offset += int(msg.get("delta", 0))
+                client.fold_scroll[p.id] = max(0, min(offset, max_scroll))
+                p.dirty = True
+                return
         if msg.get("bottom"):
             p.scroll_to("bottom")
         elif msg.get("top"):

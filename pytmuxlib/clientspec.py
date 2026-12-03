@@ -54,6 +54,7 @@ class PluginListScreen(ModalScreen):
     """
 
     _NAV = ("up", "down", "pageup", "pagedown", "home", "end")
+    pending_block_key = None
 
     def __init__(self, spec, send):
         super().__init__()
@@ -78,6 +79,7 @@ class PluginListScreen(ModalScreen):
 
     def apply(self, spec):
         """같은 판의 새 스펙 — 제자리에서 바꾼다."""
+        self.pending_block_key = None
         self.spec = spec
         try:
             lv = self.query_one("#pllist", ListView)
@@ -126,6 +128,8 @@ class PluginListScreen(ModalScreen):
             event.stop()
             idx, rkey = self._row()
             if idx is not None:
+                if self.sid == "prompt-history" and do == "select_block":
+                    self.pending_block_key = rkey
                 self._send(do, idx, rkey)
 
     def on_list_view_selected(self, event):

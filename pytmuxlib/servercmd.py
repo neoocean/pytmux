@@ -30,6 +30,8 @@ from __future__ import annotations
 import os
 import time
 
+from . import foldview
+
 FULL = "full"
 HANDLED = "handled"
 DYNAMIC = "dynamic"
@@ -123,7 +125,8 @@ class ServerCmdMixin:
     async def _cmd_search(self, client, sess, msg):
         y0, y1 = msg.get("y0"), msg.get("y1")
         rows = (y0, y1) if type(y0) is int and type(y1) is int and y0 <= y1 else None
-        self.search_pane(sess, msg.get("query"), msg.get("direction", "up"), rows=rows)
+        self.search_pane(sess, msg.get("query"), msg.get("direction", "up"),
+                         rows=rows, client=client)
 
     @_cmd("search_all", HANDLED)
     async def _cmd_search_all(self, client, sess, msg):
@@ -166,7 +169,7 @@ class ServerCmdMixin:
         self.search_goto(sess, wid=msg.get("wid"), win=_int(msg.get("win"), -1),
                          pane=_int(msg.get("pane"), -1),
                          line=_int(msg.get("line"), 0),
-                         query=str(msg.get("query", "")))
+                         query=str(msg.get("query", "")), client=client)
 
     @_cmd("debug_stats", HANDLED)
     async def _cmd_debug_stats(self, client, sess, msg):
@@ -190,12 +193,20 @@ class ServerCmdMixin:
 
     @_cmd("paste_buffer", HANDLED)
     async def _cmd_paste_buffer(self, client, sess, msg):
-        self.paste_buffer(sess, int(msg.get("index", 0)))
+        index = int(msg.get("index", 0))
+        win = sess.active_window
+        if win and self.buffers:
+            self._reset_fold_view(win.active_pane)
+        self.paste_buffer(sess, index)
 
     @_cmd("paste", HANDLED)
     async def _cmd_paste(self, client, sess, msg):
         # `pane` 이 팝업 패널이면 그 PTY 로(키의 `input` 팝업 갈래와 같은 규칙 · pytmux-640).
-        self.paste_text(sess, str(msg.get("text", "")), pane=msg.get("pane"))
+        text, pane = str(msg.get("text", "")), msg.get("pane")
+        win = sess.active_window
+        if text and win and self._popup_pane_for(sess, pane) is None:
+            self._reset_fold_view(win.active_pane)
+        self.paste_text(sess, text, pane=pane)
 
     @_cmd("request_buffers", HANDLED)
     async def _cmd_request_buffers(self, client, sess, msg):
@@ -431,6 +442,52 @@ class ServerCmdMixin:
         for r in responses:
             await self._send_to(client, r)
 
+    @_cmd("fold", HANDLED)
+    async def _cmd_fold(self, client, sess, msg):
+        pane_id = msg.get("pane")
+        if type(pane_id) is not int or client.remote_view:
+            return
+        pane = next((p for p in self._clipboard_panes(sess) if p.id == pane_id), None)
+        if pane is None:
+            return
+
+        op = msg.get("op")
+        screen = pane._main
+        total = len(screen.history.top) + screen.lines
+        folded = client.fold.copy()
+        if op == "clear":
+            folded.pop(pane_id, None)
+        elif op == "set":
+            start, enabled = msg.get("start"), msg.get("folded")
+            if type(start) is not int or type(enabled) is not bool:
+                return
+            blocks = self.plugins.pane_blocks(pane) or []
+            block = next((r for r in foldview.block_ranges(blocks, total)
+                          if r[0] == start), None)
+            if block is None:
+                return
+            ranges = [r for r in folded.get(pane_id, ()) if r[0] != start]
+            if enabled:
+                ranges.append(block)
+            if ranges:
+                folded[pane_id] = ranges
+            else:
+                folded.pop(pane_id, None)
+        else:
+            return
+        if pane_id in folded:
+            old_folds = client.fold.get(pane_id, ())
+            old_scroll = client.fold_scroll.get(pane_id, 0) if old_folds else pane.scroll
+            old_map = foldview.fold_map(total, old_folds)
+            new_map = foldview.fold_map(total, folded[pane_id])
+            client.fold_scroll[pane_id] = foldview.anchor_scroll(
+                old_map, new_map, screen.lines, old_scroll)
+        else:
+            client.fold_scroll.pop(pane_id, None)
+        # flush 가 명령 전 화면을 알아볼 수 있게 dict 를 교체한다.
+        client.fold = folded
+        await self._send_full(client, keep_dirty=True)
+
     @_cmd("clear_history", HANDLED)
     async def _cmd_clear_history(self, client, sess, msg):
         self.clear_history(sess)
@@ -519,6 +576,22 @@ class ServerCmdMixin:
                 await self._send_full(c)
 
     # ── 조회 요청(회신 타입 고정) ────────────────────────────────────────
+    @_cmd("tab_preview", HANDLED)
+    async def _cmd_tab_preview(self, client, sess, msg):
+        wid, on = msg.get("wid"), msg.get("on")
+        if type(wid) is not int or type(on) is not bool:
+            return
+        if not on:
+            if client.preview_wid == wid:
+                client.preview_wid = None
+            return
+        tab = sess.tab_by_wid(wid)
+        if tab is None or tab is sess.active_tab:
+            return
+        client.preview_wid = wid
+        preview = self._tab_preview_msg(client, sess, tab, time.monotonic(), force=True)
+        await self._send_to(client, preview)
+
     @_cmd("request_tree", HANDLED)
     async def _cmd_request_tree(self, client, sess, msg):
         await self._send_to(client, self._tree_msg())
@@ -537,8 +610,7 @@ class ServerCmdMixin:
         win = sess.active_window if (
             msg.get("scope") == "window" and sess is not None) else None
         if win is not None:
-            for p in win.panes():
-                self._nudge_winsize(p)
+            self._nudge_window_for_switch(win)
         else:
             self._induce_redraw_all()
         await self._send_full(client)
@@ -586,11 +658,15 @@ class ServerCmdMixin:
 
     @_cmd("next_window", FULL)
     async def _cmd_next_window(self, client, sess, msg):
+        previous = sess.active_tab
         self.select_window(sess, (sess.active_index + 1) % len(sess.tabs))
+        return msg.get("redraw") is True and sess.active_tab is not previous
 
     @_cmd("prev_window", FULL)
     async def _cmd_prev_window(self, client, sess, msg):
+        previous = sess.active_tab
         self.select_window(sess, (sess.active_index - 1) % len(sess.tabs))
+        return msg.get("redraw") is True and sess.active_tab is not previous
 
     @_cmd("select_window", FULL)
     async def _cmd_select_window(self, client, sess, msg):
@@ -610,11 +686,15 @@ class ServerCmdMixin:
                 if getattr(t, "wid", None) == wid:
                     idx = i
                     break
+        previous = sess.active_tab
         self.select_window(sess, idx)
+        return msg.get("redraw") is True and sess.active_tab is not previous
 
     @_cmd("last_window", FULL)
     async def _cmd_last_window(self, client, sess, msg):
+        previous = sess.active_tab
         self.last_window(sess)
+        return msg.get("redraw") is True and sess.active_tab is not previous
 
     @_cmd("move_window", FULL)
     async def _cmd_move_window(self, client, sess, msg):

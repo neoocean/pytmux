@@ -2705,101 +2705,95 @@ async def test_choose_tree_shows_panes_and_switches():
 
 
 async def test_f10_opens_full_menu():
-    # F10 = 전체 메뉴(컨텍스트 메뉴 최상위) 직진 진입(F10_MENU_SCENARIO.md).
-    # 종전 진입로(prefix Enter·우클릭)에 더해 normal-mode 단일키로 연다.
     async def body(app, pilot, srv):
+        from textual.widgets import ListView
+        from pytmuxlib.clientscreens import MenuScreen
+
         assert app.mode == "normal"
         await pilot.press("f10")
-        await pilot.pause(0.1)
-        menu = app.screen_stack[-1]
-        assert menu.__class__.__name__ == "MenuScreen", "F10 → 전체 메뉴"
-        assert menu._entries is None, "최상위(MENU_TOPLEVEL) 메뉴"
-        # 모든 액션 그룹이 도달 가능한지: 최상위 토큰에 패널/레이아웃/탭 그룹 진입점
-        toks = menu._toplevel_entries()
-        assert {"group:pane", "group:layout", "group:tab"} <= set(toks)
+        menu = await wait_mounted(pilot, MenuScreen)
+        bar = menu.query_one("#menu-bar")
+        assert (bar.region.x, bar.region.y, bar.region.width, bar.region.height) \
+            == (0, 0, app.size.width, 1)
+        labels = [item.render().plain for item in bar.query(".menu-group")]
+        assert labels[:3] == ["패널", "레이아웃", "탭"]
+        assert labels[-1] == "pytmux"
+        assert menu.focused is bar.query_one("#g_pane")
+        assert not any(lv.display for lv in menu.query(ListView))
     await _with_app(body)
 
 
 async def test_f10_toggles_menu_closed():
-    # 메뉴가 떠 있을 때 F10 을 다시 누르면 닫힌다(메뉴바 토글: 연 키=닫는 키).
     async def body(app, pilot, srv):
+        from pytmuxlib.clientscreens import MenuScreen
+
         await pilot.press("f10")
-        await pilot.pause(0.1)
-        menu = app.screen_stack[-1]
-        assert menu.__class__.__name__ == "MenuScreen"
-        # 모달이 떠 있으므로 키는 MenuScreen.on_key 가 받아 닫는다.
-        menu.on_key(Key(key="f10", character=None))
-        await pilot.pause(0.1)
-        assert app.screen_stack[-1] is not menu, "F10 재입력 → 메뉴 닫힘"
+        menu = await wait_mounted(pilot, MenuScreen)
+        await pilot.press("down")
+        lv = menu.query_one("#menu-pane")
+        assert lv.display and menu.focused is lv
+        await pilot.press("f10")
+        assert app.screen is menu and not lv.display
+        assert menu.focused is menu.query_one("#g_pane")
+        await pilot.press("f10")
+        assert app.screen is not menu
+    await _with_app(body)
+
+
+async def test_menu_command_opens_bar():
+    async def body(app, pilot, srv):
+        from pytmuxlib.clientscreens import MenuScreen, PromptScreen
+
+        await pilot.press("f12")
+        await wait_mounted(pilot, PromptScreen)
+        await pilot.press("m", "e", "n", "u", "enter")
+        menu = await wait_mounted(pilot, MenuScreen)
+        assert menu.focused is menu.query_one("#g_pane")
+        assert not menu.query_one("#menu-pane").display
     await _with_app(body)
 
 
 async def test_context_menu_toggle_shows_state_and_stays_open():
-    # 컨텍스트 메뉴의 토글 항목(줌/동기화/자동재개)은 현재 on/off 를 표시하고,
-    # 선택해도 메뉴를 닫지 않으며(ESC 로만 닫음) 라벨이 갱신된다(#17).
     async def body(app, pilot, srv):
-        active = app.layout.get("active")
+        from textual.widgets import Label
+        from pytmuxlib.clientscreens import MenuScreen
+
         app.status.sync = False
-        app.open_menu(active)
-        await pilot.pause(0.1)
-        menu = app.screen_stack[-1]
-        assert menu.__class__.__name__ == "MenuScreen"
-        # 초기 상태 표시(꺼짐 ○)
-        assert menu._toggle_state("sync") is False
-        assert menu._fmt("sync", "동기화").endswith("○")
-        # 토글 선택 → 메뉴 유지 + 명령 전송 + 라벨 켜짐(●)로 즉시 갱신
+        app.open_menu(app.layout.get("active"))
+        menu = await wait_mounted(pilot, MenuScreen)
+        await pilot.click("#g_pytmux")
+        lv = menu.query_one("#menu-pytmux")
+        assert lv.display
+        sync = lv.query_one("#m_sync").query_one(Label)
+        assert sync.render().plain.endswith("○")
+
         sent = []
         app.send_cmd = lambda a, **k: sent.append(a)
+        await pilot.click("#m_sync")
+        assert sent == ["set_sync"]
+        assert app.screen is menu and lv.display
+        assert sync.render().plain.endswith("●")
 
-        class _Sel:
-            def __init__(self, iid):
-                self.item = type("I", (), {"id": iid})()
-        menu.on_list_view_selected(_Sel("m_sync"))
-        assert "set_sync" in sent, "토글 명령 전송"
-        assert app.screen_stack[-1] is menu, "토글 선택해도 메뉴 유지"
-        assert menu._toggle_state("sync") is True, "낙관적 토글 반영"
-        assert menu._fmt("sync", "동기화").endswith("●")
-        # 비토글 항목 선택 → 메뉴 닫힘(§8.1: search 는 최상위 직접 항목)
-        menu.on_list_view_selected(_Sel("m_search"))
-        await pilot.pause(0.1)
-        assert app.screen_stack[-1] is not menu, "비토글 선택 → 닫힘"
+        app.status.sync = False
+        menu.refresh_labels()
+        assert sync.render().plain.endswith("○")
     await _with_app(body)
 
 
-async def test_context_menu_click_outside_closes():
-    """컨텍스트 메뉴(MenuScreen)는 박스(#menu) 바깥(백드롭) 클릭 시 dismiss(None)
-    로 닫힌다(PluginManagerScreen·InfoScreen 과 동일한 inside-box 판정). 박스 안(항목)
-    클릭은 닫지 않아 on_list_view_selected 토글/선택이 그대로 동작한다."""
+async def test_context_menu_click_outside_cancels_one_level():
     async def body(app, pilot, srv):
-        app.open_menu(app.layout.get("active"))
-        await pilot.pause(0.1)
-        menu = app.screen_stack[-1]
-        assert menu.__class__.__name__ == "MenuScreen"
+        from pytmuxlib.clientscreens import MenuScreen
 
-        class _W:
-            def __init__(self, wid, parent=None):
-                self.id = wid
-                self.parent = parent
-
-        class _Ev:
-            def __init__(self, widget):
-                self.widget = widget
-                self.stopped = False
-
-            def stop(self):
-                self.stopped = True
-
-        # 박스 안 클릭(항목 → ListView#menu → screen) → 닫히지 않음
-        ev_in = _Ev(_W("m_search", parent=_W("menu", parent=_W("screen"))))
-        menu.on_click(ev_in)
-        await wait_until(pilot, lambda: app.screen_stack[-1] is menu)
-        assert app.screen_stack[-1] is menu, "박스 안 클릭은 닫지 않는다"
-        # 박스 바깥(백드롭) 클릭 → 닫힘
-        ev_out = _Ev(_W("backdrop", parent=None))
-        menu.on_click(ev_out)
-        await pilot.pause(0.05)
-        assert app.screen_stack[-1] is not menu, "바깥 클릭은 메뉴를 닫는다"
-        assert ev_out.stopped
+        app.open_menu()
+        menu = await wait_mounted(pilot, MenuScreen)
+        await pilot.click("#g_pane")
+        lv = menu.query_one("#menu-pane")
+        assert lv.display
+        await pilot.click(offset=(99, 29))
+        assert app.screen is menu and not lv.display
+        assert menu.focused is menu.query_one("#g_pane")
+        await pilot.click(offset=(99, 29))
+        assert app.screen is not menu
     await _with_app(body)
 
 
@@ -3112,14 +3106,16 @@ async def test_context_menu_plugin_items_join_and_mouse_help():
         await pilot.pause(0.1)
         menu = app.screen_stack[-1]
         assert menu.__class__.__name__ == "MenuScreen"
-        # §8.1: 최상위엔 그룹 진입점 + 직접 항목(mouse_help)만. 평면 항목은 그룹 하위로.
-        top_ids = {it.id for it in menu.query(ListItem)}
-        assert "m_mouse_help" in top_ids
-        assert {"g_pane", "g_layout", "g_tab", "g_plugin"} <= top_ids, top_ids
-        # 플러그인 항목은 "플러그인" 그룹, join_pane 은 "패널" 그룹 하위에서 도달.
-        assert {"clock-mode", "calendar-mode"} <= set(menu._group_items("plugin"))
-        assert "join_pane" in menu._group_items("pane")
-        await pilot.press("escape")
+        assert [it.id for it in menu.query("#menu-bar .menu-group")] == [
+            "g_pane", "g_layout", "g_tab", "g_plugin", "g_pytmux",
+        ]
+        await pilot.click("#g_plugin")
+        plugin = menu.query_one("#menu-plugin")
+        assert plugin.display
+        assert {"m_clock-mode", "m_calendar-mode"} <= {it.id for it in plugin.query(ListItem)}
+        assert menu.query_one("#menu-pane").query_one("#m_join_pane")
+        assert menu.query_one("#menu-pytmux").query_one("#m_mouse_help")
+        await pilot.press("escape", "escape")
         await pilot.pause(0.05)
         # 폴백 디스패치: 미지 키(플러그인 명령 이름) → _run_command(key).
         ran = []
@@ -3138,153 +3134,145 @@ async def test_context_menu_plugin_items_join_and_mouse_help():
     await _with_app(body)
 
 
-def _sel_event(iid):
-    """ListView.Selected 모사 — on_list_view_selected(event) 직접 호출용."""
-    return type("E", (), {"item": type("I", (), {"id": iid})()})()
-
-
-async def test_context_menu_grouped_submenu_and_reachability():
-    """§8.1: 컨텍스트 메뉴가 그룹(서브메뉴)+구분선 구조다. ① 최상위는 그룹 진입점·직접
-    항목·구분선만 ② 구분선은 비선택(disabled) ③ 모든 평면 액션이 그룹∪최상위 직접항목으로
-    빠짐없이·중복없이 도달 ④ 그룹 펼침 → 자식 MenuScreen, 자식 leaf 선택은 부모로 버블해
-    _run_menu_action 까지 디스패치되고 전체 메뉴가 닫힌다."""
+async def test_context_menu_keyboard_switches_groups_and_runs_action():
     async def body(app, pilot, srv):
-        from textual.widgets import ListItem
-        from pytmuxlib.clientutil import MENU_ITEMS, MENU_GROUPS, MENU_TOPLEVEL
-        app.open_menu(app.layout.get("active"))
-        await pilot.pause(0.1)
-        menu = app.screen_stack[-1]
-        assert menu.__class__.__name__ == "MenuScreen"
-        items = list(menu.query(ListItem))
-        ids = [it.id for it in items]
-        assert {"g_pane", "g_layout", "g_tab"} <= set(ids), ids
-        seps = [it for it in items if (it.id or "").startswith("sep_")]
-        assert seps and all(it.disabled for it in seps), "구분선은 비선택"
-        # 도달성: 그룹∪최상위 직접항목 == MENU_ITEMS 키 전체, 중복 없음.
-        grouped = set().union(*[set(v) for v in MENU_GROUPS.values()])
-        direct = {t for t in MENU_TOPLEVEL
-                  if not t.startswith("group:") and t != "--"}
-        assert grouped | direct == {k for k, _ in MENU_ITEMS}, "전 액션 도달"
-        assert not (grouped & direct), "그룹/직접 중복 없음"
-        # 그룹 펼침 → 자식 MenuScreen(헤더 있음), leaf 선택 → 부모로 버블 디스패치.
+        from textual.widgets import ListView
+        from pytmuxlib.clientscreens import MenuScreen
+
+        app.open_menu()
+        menu = await wait_mounted(pilot, MenuScreen)
         sent = []
         app.send_cmd = lambda a, **k: sent.append((a, k))
-        menu._open_group("pane")
-        await pilot.pause(0.1)
-        child = app.screen_stack[-1]
-        assert child is not menu and child.__class__.__name__ == "MenuScreen"
-        assert child._title, "서브메뉴 헤더(그룹 라벨)"
-        child.on_list_view_selected(_sel_event("m_split_lr"))
+        await pilot.press("left", "up")
+        assert menu.focused is menu.query_one("#g_pane")
+        assert not any(lv.display for lv in menu.query(ListView))
+
+        await pilot.press("right")
+        assert menu.focused is menu.query_one("#g_layout")
+        await pilot.press("right")
+        assert menu.focused is menu.query_one("#g_tab")
+        assert not any(lv.display for lv in menu.query(ListView))
+
+        await pilot.press("enter")
+        tabs = menu.query_one("#menu-tab")
+        assert menu.focused is tabs and tabs.highlighted_child.id == "m_new_window"
+        await pilot.press("left")
+        layout = menu.query_one("#menu-layout")
+        assert not tabs.display and menu.focused is layout
+        assert layout.highlighted_child.id == "m_select_layout"
+
+        await pilot.press("down")
+        assert layout.highlighted_child.id == "m_next_layout"
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: ("cycle_layout", {}) in sent)
+        assert app.screen is not menu
+    await _with_app(body)
+
+
+async def test_context_menu_pytmux_order_and_separator():
+    async def body(app, pilot, srv):
+        from textual.widgets import ListItem
+        from pytmuxlib.clientscreens import MenuScreen
+        from pytmuxlib.clientutil import MENU_ITEMS, MENU_GROUPS
+
+        app.open_menu()
+        menu = await wait_mounted(pilot, MenuScreen)
+        await pilot.press("right", "right", "right", "right", "right", "down")
+        lv = menu.query_one("#menu-pytmux")
+        assert menu.focused is lv
+        items = list(lv.query(ListItem))
+        assert [it.id for it in items] == [
+            "m_search", "m_search_all", "m_command", "m_settings", "m_mouse_help",
+            "m_sync", "m_prompt_clear", "sep_7", "m_detach", "m_kill_server",
+        ]
+        assert items[7].disabled
+        leaves = [it.id[2:] for group in (*MENU_GROUPS, "pytmux")
+                  for it in menu.query_one(f"#menu-{group}").query(ListItem)
+                  if not it.disabled]
+        assert sorted(leaves) == sorted(key for key, _ in MENU_ITEMS)
+        lv.index = 6
+        await pilot.press("down")
+        assert lv.highlighted_child.id == "m_detach"
+        await pilot.press("up")
+        assert lv.highlighted_child.id == "m_prompt_clear"
+        await pilot.press("down", "down", "down")
+        assert lv.highlighted_child.id == "m_kill_server"
+    await _with_app(body)
+
+
+async def test_context_menu_pulldown_anchors_and_scrolls():
+    async def body(app, pilot, srv):
+        from pytmuxlib.clientscreens import MenuScreen
+
+        app.open_menu()
+        menu = await wait_mounted(pilot, MenuScreen)
+        await pilot.press("down")
+        pane = menu.query_one("#menu-pane")
+        bar = menu.query_one("#menu-bar")
+        assert pane.region.x == menu.query_one("#g_pane").region.x
+        assert pane.region.y == bar.region.bottom
+        assert pane.region.bottom <= app.size.height
+        await pilot.press(*(["down"] * 9))
+        assert pane.highlighted_child.id == "m_kill_pane"
+        assert pane.scroll_y > 0
+
+        await pilot.press("right", "right", "right", "right")
+        lv = menu.query_one("#menu-pytmux")
+        assert lv.display
+        assert lv.region.y == bar.region.bottom
+        assert lv.region.x < menu.query_one("#g_pytmux").region.x
+        assert lv.region.right == app.size.width
+        assert lv.region.bottom <= app.size.height
+    await _with_app(body, size=(48, 9))
+
+
+async def test_context_menu_hover_switches_group_and_click_selects():
+    async def body(app, pilot, srv):
+        from pytmuxlib.clientscreens import MenuScreen
+
+        app.open_menu()
+        menu = await wait_mounted(pilot, MenuScreen)
+        pane = menu.query_one("#menu-pane")
+        layout = menu.query_one("#menu-layout")
+        await pilot.hover("#g_layout")
+        assert not layout.display
+        await pilot.click("#g_pane")
+        assert pane.display
+        await pilot.hover("#g_layout")
+        assert not pane.display and layout.display
+        assert layout.highlighted_child.id == "m_select_layout"
+        await pilot.hover("#g_layout")
+        assert layout.display
+        await pilot.click("#g_layout")
+        assert not layout.display and menu.focused is menu.query_one("#g_layout")
+        await pilot.click("#g_pane")
+        assert pane.display
+        sent = []
+        app.send_cmd = lambda a, **k: sent.append((a, k))
+        await pilot.click("#m_split_lr")
         await wait_until(pilot, lambda: ("split", {"orient": "lr"}) in sent)
-        assert ("split", {"orient": "lr"}) in sent, sent
-        assert all(s.__class__.__name__ != "MenuScreen"
-                   for s in app.screen_stack), "leaf 디스패치 후 전체 닫힘"
+        assert app.screen is not menu
     await _with_app(body)
 
 
-async def test_context_menu_submenu_cascades_to_right_of_parent():
-    """§8.1: 그룹 선택 시 자식 서브메뉴는 중앙이 아니라 부모 메뉴 우측에 인접해
-    캐스케이드로 펼쳐진다. 최상위 메뉴는 우측에 서브메뉴 한 폭을 비워두도록 좌측
-    바이어스되어(화면 폭≥메뉴×2면) 자식이 **부모와 겹치지 않고** 우측에 들어간다."""
+async def test_context_menu_escape_returns_focus_to_bar():
     async def body(app, pilot, srv):
-        w = 40
-        app.open_menu(app.layout.get("active"))
-        await pilot.pause(0.1)
-        top = app.screen_stack[-1]
-        reg = top.query_one("#menu").region
-        # 좌측 바이어스: 100폭에선 부모 우측+메뉴폭 ≤ 화면폭 (우측에 자식 자리 확보).
-        assert reg.right + w <= app.size.width, (reg.right, app.size.width)
-        item = top.query_one("#g_pane")          # 실제 그룹 행(앵커 row y)
-        top._open_group("pane", item)
-        await pilot.pause(0.1)
-        child = app.screen_stack[-1]
-        assert child is not top and child._anchor is not None, "앵커 캐스케이드"
-        off = child.query_one("#menu").styles.offset
-        # 부모 우측 edge 에 인접, 부모와 안 겹침.
-        assert int(off.x.value) == reg.right, (off.x.value, reg.right)
-        assert int(off.x.value) >= reg.right, "자식이 부모 우측(무겹침)"
-        assert int(off.y.value) >= 0             # 화면 안에 배치
-    await _with_app(body)
+        from pytmuxlib.clientscreens import MenuScreen
 
-
-async def test_context_menu_submenu_hover_switches_group():
-    """§8.1: 한 서브메뉴가 열린 상태에서 마우스를 부모의 **다른** 그룹 항목 위로
-    호버하면 현재 서브메뉴를 닫고 그 그룹 서브메뉴를 연다(요청). 같은 그룹 위면 유지."""
-    async def body(app, pilot, srv):
-        app.open_menu(app.layout.get("active"))
-        await pilot.pause(0.1)
-        top = app.screen_stack[-1]
-        top._open_group("pane", top.query_one("#g_pane"))
-        await pilot.pause(0.1)
-        child = app.screen_stack[-1]
-        assert child is not top and child._group == "pane", child._group
-        # 'layout' 그룹 항목 영역 중심으로 호버 → on_mouse_move 가 부모로 위임 → 전환.
-        lr = top.query_one("#g_layout").region
-
-        class _MM:
-            screen_x = lr.x + lr.width // 2
-            screen_y = lr.y + lr.height // 2
-        child.on_mouse_move(_MM())
-        await pilot.pause(0.15)
-        new_child = app.screen_stack[-1]
-        assert new_child is not child, "다른 그룹 호버 → 서브메뉴 교체"
-        assert new_child._group == "layout", new_child._group
-        assert new_child._prev_menu is top, "새 서브메뉴의 부모는 최상위"
-        # 같은(layout) 그룹 위 재호버는 유지 — 전환/재오픈 안 함.
-        lr2 = top.query_one("#g_layout").region
-
-        class _MM2:
-            screen_x = lr2.x + lr2.width // 2
-            screen_y = lr2.y + lr2.height // 2
-        new_child.on_mouse_move(_MM2())
-        await wait_until(pilot, lambda: app.screen_stack[-1] is new_child)
-        assert app.screen_stack[-1] is new_child, "같은 그룹 호버는 서브메뉴 유지"
-    await _with_app(body)
-
-
-async def test_context_menu_toplevel_left_biased_keeps_center_when_wide():
-    """§8.1: 최상위 메뉴 좌측 바이어스는 '필요한 만큼만' — 화면이 넉넉하면(≥메뉴×2 보다
-    충분히 큼) 중앙 유지(offset.x dx==0), 좁으면 우측에 한 폭 비우게 왼쪽으로 민다."""
-    async def body_wide(app, pilot, srv):
-        app.open_menu(app.layout.get("active"))
-        await pilot.pause(0.1)
-        top = app.screen_stack[-1]
-        off = top.query_one("#menu").styles.offset
-        assert int(off.x.value) == 0, ("넓으면 중앙(dx=0)", off.x.value)
-    await _with_app(body_wide, size=(160, 40))
-
-    async def body_narrow(app, pilot, srv):
-        app.open_menu(app.layout.get("active"))
-        await pilot.pause(0.1)
-        top = app.screen_stack[-1]
-        off = top.query_one("#menu").styles.offset
-        assert int(off.x.value) < 0, ("좁으면 왼쪽으로", off.x.value)
-        reg = top.query_one("#menu").region
-        assert reg.right + 40 <= 100, (reg.right,)   # 우측 한 폭 확보
-    await _with_app(body_narrow, size=(100, 30))
-
-
-async def test_context_menu_submenu_esc_returns_to_parent_and_toggle_stays():
-    """§8.1: 서브메뉴에서 토글(zoom)은 메뉴를 안 닫고, Esc 는 부모 메뉴로만 복귀한다
-    (전체 닫힘 아님)."""
-    async def body(app, pilot, srv):
-        app.open_menu(app.layout.get("active"))
-        await pilot.pause(0.1)
-        top = app.screen_stack[-1]
-        top._open_group("pane")
-        await pilot.pause(0.1)
-        child = app.screen_stack[-1]
-        assert child is not top
-        app.send_cmd = lambda *a, **k: None
-        # zoom 토글 → 자식 유지(안 닫힘).
-        child.on_list_view_selected(_sel_event("m_zoom"))
-        assert app.screen_stack[-1] is child, "토글은 서브메뉴 유지"
-        # Esc → 부모(top)로 복귀, top 은 아직 열림.
+        app.open_menu()
+        menu = await wait_mounted(pilot, MenuScreen)
+        sent = []
+        app.send_cmd = lambda a, **k: sent.append(a)
+        await pilot.press("down", "down", "down", "enter")
+        lv = menu.query_one("#menu-pane")
+        assert sent == ["zoom"]
+        assert app.screen is menu and lv.display
         await pilot.press("escape")
-        await wait_until(pilot, lambda: app.screen_stack[-1] is top)
-        assert app.screen_stack[-1] is top, "Esc=부모 복귀(전체 닫힘 아님)"
-        # _menu_screen 은 부모로 복원돼 status 갱신이 최상위를 가리킨다.
-        assert app._menu_screen is top
+        assert app.screen is menu and not lv.display
+        assert menu.focused is menu.query_one("#g_pane")
+        assert app._menu_screen is menu
+        await pilot.press("escape")
+        assert app.screen is not menu
     await _with_app(body)
 
 
@@ -5976,7 +5964,7 @@ async def test_tab_switch_runs_redraw_once_and_not_for_the_same_tab():
             else orig(a, **k)
         app.aliases = dict(getattr(app, "aliases", {}) or {}, redraw="next-tab")
 
-        def st(active_wid, remote=False):
+        def st(active_wid, remote=False, marker_wid=None):
             # 원격 탭 wid 를 로컬 둘째(2)와 같게 — 열쇠에서 remote 를 빼면 놓친다.
             wins = [{"index": 0, "wid": 1, "name": "a", "active": active_wid == 1
                      and not remote},
@@ -5984,7 +5972,10 @@ async def test_tab_switch_runs_redraw_once_and_not_for_the_same_tab():
                      and not remote},
                     {"index": 2, "wid": 2, "name": "⇄h:x", "remote": True,
                      "active": remote}]
-            return {"t": "status", "windows": wins}
+            msg = {"t": "status", "windows": wins}
+            if marker_wid is not None:
+                msg["switch_redraw"] = {"id": 1, "wid": marker_wid, "nudged": [7]}
+            return msg
 
         app._prev_active_tab = None
         app._dispatch(st(1))
@@ -6000,6 +5991,44 @@ async def test_tab_switch_runs_redraw_once_and_not_for_the_same_tab():
         assert ran == ["redraw:window"] * 2, ran
         app._dispatch(st(1))
         assert ran == ["redraw:window"] * 3, ran
+
+        ran.clear()
+        app._dispatch(st(2, marker_wid=2))
+        assert ran == [], ran
+        app._dispatch(st(2))
+        assert ran == [], ran
+        app._dispatch(st(1, marker_wid=2))
+        assert ran == ["redraw:window"], ran
+
+        ran.clear()
+        pid = 9999
+        app.pane_content.pop(pid, None)
+        app._dispatch({"t": "screen-delta", "pane": pid, "rows": [], "cursor": None})
+        app._dispatch(st(2, marker_wid=2))
+        assert ran == ["redraw:None"], ran
+    await _with_app(body)
+
+
+async def test_tab_switch_commands_request_server_redraw_in_the_frame():
+    import pytmuxlib.client as client_mod
+
+    async def body(app, pilot, srv):
+        sent = []
+
+        async def record(_writer, msg):
+            if msg.get("action") in ("select_window", "next_window", "prev_window", "last_window"):
+                sent.append(msg)
+
+        with harness.patched(client_mod, write_msg=record):
+            for command in ("select-tab 1", "next-tab", "prev-tab", "last-tab"):
+                app._run_command(command)
+            await pilot.pause()
+        assert sent == [
+            {"t": "cmd", "action": "select_window", "index": 0, "redraw": True},
+            {"t": "cmd", "action": "next_window", "redraw": True},
+            {"t": "cmd", "action": "prev_window", "redraw": True},
+            {"t": "cmd", "action": "last_window", "redraw": True},
+        ], sent
     await _with_app(body)
 
 

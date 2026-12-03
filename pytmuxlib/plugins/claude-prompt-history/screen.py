@@ -159,6 +159,12 @@ class _HistView(Widget):
             if cur is not None:
                 self.screen.jump_to(cur)
             return
+        if k in ("b", "c"):
+            event.stop()
+            cur = self._cur()
+            if cur is not None:
+                self.screen.block_action(cur, "select_block" if k == "b" else "copy")
+            return
         ch = event.character
         if ch in ("+", "=", "-") or k in ("plus", "equals_sign", "minus"):
             event.stop()                        # 미리보기 행수 ±(=/+ 같은 키)
@@ -201,9 +207,12 @@ class PromptHistoryScreen(ModalScreen):
     #phview { height: 1fr; width: 1fr; }
     """
 
-    def __init__(self, pane_id, hist, max_lines):
+    pending_block_key = None
+
+    def __init__(self, pane_id, hist, max_lines, ids=None):
         super().__init__()
         self._pane_id = pane_id
+        self._ids = tuple(ids or ())
         self._hist = list(hist)
         self._max_lines = int(max_lines)
         self._view = _HistView(self._hist, empty_msg=i18n.t("ph.empty"),
@@ -229,6 +238,14 @@ class PromptHistoryScreen(ModalScreen):
         #   굴렸다(다른 패널의 index 로 — 엉뚱한 자리이거나 「못 찾음」).
         self.app.send_cmd("ph_scroll_to", index=index, pane=self._pane_id)
         self.dismiss(None)
+
+    def block_action(self, index: int, action: str):
+        hist_id = self._ids[index] if index < len(self._ids) else None
+        key = f"{self._pane_id}:{index}" if hist_id is None else f"{self._pane_id}:h{hist_id}"
+        if action == "select_block":
+            self.pending_block_key = key
+        self.app.send_cmd("plugin_action", id="prompt-history", do=action,
+                          row=index, input=key)
 
     def bump_lines(self, delta: int):
         """미리보기 행수 ±(1~3). 낙관적 즉시 반영 + 서버 영속."""

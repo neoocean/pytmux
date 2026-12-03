@@ -1096,6 +1096,25 @@ class Pane:
             segs.append(["".join(cur_text), _key_to_style(cur_key)])
         return _boost_claude_prompt_bar(_fill_flanked_gaps(segs))
 
+    def preview_rows(self, width, height):
+        """라이브 화면의 왼쪽 위를 행 런으로 읽는다(최대 160열 × 48행)."""
+        screen = self.screen
+        cols = min(width, screen.columns, 160)
+        lines = min(height, screen.lines, 48)
+        blank = [screen.default_char] * cols
+        rows = []
+        for y in range(lines):
+            line = screen.buffer.get(y)
+            # 없는 행을 조회해도 버퍼에 행이 생기지 않는다.
+            if line is None:
+                line = blank
+            elif 0 < cols < screen.columns and line[cols].data == "":
+                # 오른쪽 끝에서 와이드 문자가 잘리면 첫 셀도 뺀다.
+                rows.append(self._serialize_row(line, cols - 1))
+                continue
+            rows.append(self._serialize_row(line, cols))
+        return rows
+
     def viewport_window(self):
         """지금 **보이는 행**(스크롤 반영)과 그 첫 행의 절대 인덱스 — `(window, start)`.
 
@@ -1472,6 +1491,9 @@ class Session:
         self.popup = None
         return self
 
+    def tab_by_wid(self, wid: int) -> Tab | None:
+        return next((tab for tab in self.tabs if tab.wid == wid), None)
+
     @property
     def active_tab(self) -> Tab | None:
         if not self.tabs:
@@ -1498,9 +1520,16 @@ class ClientConn:
         # §1.7 페더레이션: 이 클라가 보는 원격 링크 이름(None=로컬). 설정 중엔 화면/
         # 레이아웃이 업스트림에서 전달되고 입력/스크롤/리사이즈가 릴레이된다(serverremote).
         self.remote_view: str | None = None
+        # 탭 호버 미리보기는 연결마다 하나만 구독한다.
+        self.preview_wid: int | None = None
+        self._preview_last_at = 0.0
+        self._preview_last_sig = None
         # 클라가 hello 로 광고한 능력 집합(§10-11 P4). 광고한 것만 보낸다 — 이걸 안
         # 보내는 기존 클라에는 새 메시지가 한 바이트도 가지 않는다.
         self.caps: set = set()
+        # 패널별 접힌 블록의 원본 행 범위(양끝 포함). 연결이 끊기면 함께 사라진다.
+        self.fold: dict[int, list[tuple[int, int]]] = {}
+        self.fold_scroll: dict[int, int] = {}  # 라이브에서 위로 이동한 표시 행 수
         # B2 행 단위 델타: 이 클라에 마지막으로 보낸 패널별 rows 스냅샷
         # {pane_id -> rows}. 다음 프레임에 바뀐 행만 screen-delta 로 보낸다(클라마다
         # 자기 상태 기준이라 다중 클라·신규 attach 도 정합 — seq/resync 불필요).

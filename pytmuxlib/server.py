@@ -776,7 +776,7 @@ class Server(*_SERVER_BASES):
             {"i": i, "preview": (b.splitlines()[0] if b.splitlines() else "")[:50]}
             for i, b in enumerate(self.buffers)]}
 
-    def search_pane(self, sess: Session, query, direction="up", *, rows=None):
+    def search_pane(self, sess: Session, query, direction="up", *, rows=None, client=None):
         win = sess.active_window
         if not win or not win.active_pane:
             return
@@ -807,6 +807,8 @@ class Server(*_SERVER_BASES):
         if found is None:
             return
         p._match_abs = found
+        if client is not None:
+            self._fold_search_hit(client, p, found)
         hist = p._history_len()
         target_start = max(0, found - lines // 2)
         p.scroll = max(0, min(hist, hist - target_start))
@@ -918,7 +920,7 @@ class Server(*_SERVER_BASES):
         return out
 
     def search_goto(self, sess: Session, wid=None, win=None, pane=None,
-                    line: int = 0, query: str = "") -> bool:
+                    line: int = 0, query: str = "", *, client=None) -> bool:
         """결과 한 줄이 가리키는 자리(탭 + 패널 + 스크롤)로 간다. 갔으면 True.
 
         탭은 **wid 로 먼저** 찾는다 — 목록을 보는 동안 탭이 닫히거나 자리를 옮기면
@@ -947,6 +949,8 @@ class Server(*_SERVER_BASES):
         if query:
             p.search_query = query
         p._match_abs = found
+        if client is not None:
+            self._fold_search_hit(client, p, found)
         hist = p._history_len()
         target_start = max(0, found - p.screen.lines // 2)
         p.scroll = max(0, min(hist, hist - target_start))

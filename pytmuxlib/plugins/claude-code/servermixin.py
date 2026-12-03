@@ -37,7 +37,7 @@ from .claude import (claude_account, claude_account_full, claude_api_error,
                      claude_managed_settings_yes,
                      claude_model_badge,
                      claude_prompt, claude_prompt_marks, claude_perm_mode,
-                     claude_state, claude_usage,
+                     claude_interrupted, claude_state, claude_usage,
                      claude_welcome, ctx_window_tokens, parse_inline_limit,
                      parse_usage, screen_tail_key,
                      track_repeat)
@@ -1895,6 +1895,11 @@ class ServerClaudeMixin:
                     p._claude = new_cl
                     p._claude_usage = new_use
                     changed = True
+                # pytmux-714: esc 로 끊긴 턴은 idle 로 보이지만 탭에는 「멈춤」을 보인다.
+                intr = new_cl == "idle" and claude_interrupted(txt)
+                if intr != getattr(p, "_claude_interrupted", False):
+                    p._claude_interrupted = intr
+                    changed = True
                 # 헤더 예약(#1)용 디바운스: Claude 로 보이면 즉시 True, 아니면 연속
                 # _HDR_CLAUDE_MISS 프레임 뒤에야 False. raw `_claude` 깜빡임이 헤더
                 # 예약을 토글해 PTY 가 ±1 행 리사이즈를 반복(원격 화면 한 줄 떨림)
@@ -2038,11 +2043,17 @@ class ServerClaudeMixin:
 
     @staticmethod
     def _tab_claude(tab) -> str | None:
-        """탭 내 패널들의 Claude 상태를 합쳐 대표 상태 반환(limit>busy>idle)."""
-        pri = {"limit": 3, "busy": 2, "idle": 1}
+        """탭 내 패널들의 Claude 상태를 합쳐 대표 상태 반환(limit>busy>interrupted>idle).
+
+        `interrupted`(pytmux-714)는 탭 집계에만 있는 값이다 — 패널의 `_claude` 는 idle 이고
+        `_claude_interrupted` 가 그 위에 「esc 로 끊긴 채」를 얹는다. 다른 패널이 아직
+        돌고 있으면(busy) 그쪽이 앞선다 — 탭은 「지금 무엇이 일어나고 있나」를 먼저 말한다."""
+        pri = {"limit": 4, "busy": 3, "interrupted": 2, "idle": 1}
         best, score = None, 0
         for p in tab.window.panes():
             s = p._claude
+            if s == "idle" and getattr(p, "_claude_interrupted", False):
+                s = "interrupted"
             if s and pri[s] > score:
                 best, score = s, pri[s]
         return best

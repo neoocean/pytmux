@@ -50,6 +50,7 @@ from .clientscreens import (  # noqa: F401  (클로저에서 push_screen 으로 
 from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     MultiplexerView, SepInsensitiveSuggester, StatusBar, TabBar,
     _visual_tab_numbers, _visual_tab_order)
+from .foldview import display_index
 from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual,
                      config_path_for_write, drag_copy_policy, load_config,
                      normalize_binding_key, set_config_option,
@@ -63,12 +64,60 @@ from .clientio import _InputMixin, _RenderMixin  # noqa: F401
 
 
 # Tier C 글 판 크기 상한(검수 2026-09-04 S4).
+# pytmux-710: 탭 전환 명령은 redraw 를 싣는다 — 픽스처 생성기(gen_command_line_fixture)도
+# 이 이름을 읽어 스텁 send_cmd 가 같은 칸을 싣는다.
+TAB_SWITCH_ACTIONS = frozenset({"select_window", "next_window", "prev_window", "last_window"})
+
 _TIER_C_MAX_CHARS = 200_000
 _TIER_C_MAX_LINES = 5_000
 
 # 격자 한 변의 상한 — 실제 단말은 수백 칸이다. 상한 없이 받으면 `cols:100000,rows:100000`
 # 한 통이 합성마다 10^10 칸을 짓는다(검수 2026-09-04 S2).
 _LAYOUT_MAX_DIM = 4000
+
+
+def _sane_view(view):
+    """원본 행 매핑을 합성에서 쓰기 전에 확인한다."""
+    if not isinstance(view, dict):
+        return None
+    mapping, folded = view.get("map"), view.get("folded")
+    if not isinstance(mapping, (list, tuple)) or not 0 < len(mapping) <= _LAYOUT_MAX_DIM:
+        return None
+    if not isinstance(folded, (list, tuple)) or any(type(row) is not int for row in folded):
+        return None
+    prev = -1
+    for pair in mapping:
+        if not (isinstance(pair, (list, tuple)) and len(pair) == 2
+                and all(type(row) is int for row in pair) and prev < pair[0] <= pair[1]):
+            return None
+        prev = pair[1]
+    return view
+
+
+def raw_rows_at(app, pane, y):
+    """표시 행의 원본 절대 행 범위. 대응하는 행이 없으면 None."""
+    view = getattr(app, "pane_view", {}).get(pane)
+    if view is not None:
+        mapping = view["map"]
+        return tuple(mapping[y]) if 0 <= y < len(mapping) else None
+    top = (getattr(app, "pane_top", None) or {}).get(pane)
+    return (top + y, top + y) if top is not None else None
+
+
+def display_row(app, pane, raw):
+    """원본 절대 행이 가리키는 표시 행. 접힌 뷰 밖이면 None."""
+    view = getattr(app, "pane_view", {}).get(pane)
+    if view is not None:
+        return display_index(view["map"], raw)
+    top = (getattr(app, "pane_top", None) or {}).get(pane)
+    return raw - top if top is not None else None
+
+
+def is_summary_row(app, pane, rows):
+    """원본 행 범위가 접힌 요약 줄인지 판정한다(한 줄짜리 블록도 접힌다)."""
+    view = getattr(app, "pane_view", {}).get(pane)
+    return view is not None and rows is not None and (
+        rows[0] != rows[1] or rows[0] in view["folded"])
 
 
 def _sane_layout(msg):
@@ -936,6 +985,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self.pane_top = {}
             # id -> 대체 화면 여부. None 은 그 칸을 안 보내는 서버다.
             self.pane_alt = {}
+            self.pane_view = {}
             # id -> 그 패널이 라이브에서 **위로 올라간 행수**(서버 프레임의 "scr",
             # 라이브면 필드 부재 = 0). `pane_top` 과 짝을 이뤄 "위로 갈 수 있는
             # 최대치 = top + scr" 를 준다.
@@ -1588,7 +1638,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
         # _reconnect·_force_reconnect·reconnect_now)은 _NetReconnectMixin
         # (모듈 레벨, §5.4)으로 분리. ----
 
-        def _on_active_tab_switched(self, wins):
+        def _on_active_tab_switched(self, wins, switch_redraw):
             """pytmux-674: 활성 탭이 바뀌면 `redraw` 를 돌린다(사람이 친 것과 같은 길).
 
             열쇠는 안정 id(wid) — 없으면(구버전 상류) index. 원격 탭 wid 는 서버가 따로
@@ -1607,7 +1657,12 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 #   `request_redraw` 를 바로 보낸다.
                 # pytmux-710: 전환이 청하는 다시 그리기는 **새 탭만**(`scope=window`) —
                 #   안 보이는 탭까지 흔들면 그 출력이 전환 화면의 정착을 늦춘다.
-                self.send_cmd("request_redraw", scope="window")
+                server_redrew = (
+                    not key[0] and act.get("wid") is not None
+                    and isinstance(switch_redraw, dict)
+                    and switch_redraw.get("wid") == act["wid"])
+                if not server_redrew:
+                    self.send_cmd("request_redraw", scope="window")
                 self._composite()
                 self.refresh()
 
@@ -1662,7 +1717,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     # 죽은 패널 id 마다 남았다(검수 pytmux-34 #10).
                     for _cache in (self.pane_content, self.pane_wrap,
                                    self.pane_top, self.pane_scroll, self.pane_alt,
-                                   self.pane_cwds,
+                                   self.pane_cwds, self.pane_view,
                                    getattr(self, "_prompt_buf", None) or {}):
                         for _pid in [k for k in _cache if k not in _declared]:
                             del _cache[_pid]
@@ -1709,6 +1764,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                                                   _sane_cursor(msg.get("cursor")))
                 self.pane_wrap[msg["pane"]] = set(msg.get("wrap") or ())
                 self.pane_alt[msg["pane"]] = msg.get("alt")
+                self.pane_view[msg["pane"]] = _sane_view(msg.get("view"))
                 if "top" in msg:
                     self.pane_top[msg["pane"]] = _wire_int(msg.get("top"))
                     # scr 부재 = 라이브(0). 매 프레임 덮어써야 "맨 아래로 돌아온"
@@ -1720,6 +1776,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 # B2: 바뀐 행만 받아 캐시된 rows 에 행 단위로 적용. base 가 없는
                 # per-client 모델이라 직전 full/델타가 만든 캐시에 그대로 덮어쓴다.
                 pid = msg["pane"]
+                self.pane_view[pid] = None   # 접힌 뷰는 늘 full 이다.
                 if "alt" in msg:
                     self.pane_alt[pid] = msg.get("alt")
                 prev = self.pane_content.get(pid)
@@ -1797,7 +1854,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 if self._prev_winc and n > self._prev_winc:
                     self._fire_hook("after-new-window")
                 self._prev_winc = n
-                self._on_active_tab_switched(wins)
+                self._on_active_tab_switched(wins, msg.get("switch_redraw"))
                 anybell = any(w.get("bell") for w in wins)
                 if anybell and not self._prev_bell:
                     self._fire_hook("alert-bell")
@@ -1862,6 +1919,16 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     self._open_plugin_list(msg)
                 else:
                     self._open_plugin_text(msg)
+            elif t == "enter_block_mode":
+                pane, start, hist_id = (msg.get(k) for k in ("pane", "start", "history_id"))
+                if (type(pane) is int and type(start) is int and start >= 0
+                        and type(hist_id) is int and hist_id >= 0):
+                    top = self.screen
+                    if getattr(top, "pending_block_key", None) == f"{pane}:h{hist_id}":
+                        top.pending_block_key = None
+                        top.dismiss()
+                        if not self.plugins.handle_message(self, msg):
+                            self.display_message(i18n.t("ph.block_missing"), severity="warn")
             elif t == "plugin_screen_close":
                 self._close_plugin_list(str(msg.get("id") or ""))
             elif t == "pong":
@@ -1989,6 +2056,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
             if self.writer:
                 kw["t"] = "cmd"
                 kw["action"] = action
+                if action in TAB_SWITCH_ACTIONS:
+                    # pytmux-710: 서버가 전환·넛지·full 을 한 벌로 끝내고 status 에
+                    # switch_redraw 를 붙인다(옛 서버는 이 칸을 무시한다).
+                    kw["redraw"] = True
                 # 새 탭/패널은 설정된 시작 디렉토리(default-path)를 함께 보낸다.
                 # 서버가 current/home/<경로> 를 해석한다. 호출부에서 명시하면 우선.
                 if action in ("split", "new_window") and "path" not in kw:

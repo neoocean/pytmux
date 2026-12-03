@@ -24,31 +24,35 @@
 
 [[pytmux-185]] 의 최소 요건은 **키 반응 · 취소 조건 · 포커스 이동**이다. 그래서 입구
 (`esc b` · 팔레트 `select-blocks`) · 키(↑↓ 이동 · Shift+↑↓ 범위 · y/Ctrl+C 전체 복사 ·
-p 프롬프트 복사 · r 응답 복사 · Esc/q/Enter 종료) · 빈 패널 안내 · 첫 선택이 **마지막
-블록**인 것까지 GUI(`session_view::enter_block_select`)를 그대로 따른다.
+p 프롬프트 복사 · r 응답 복사 · z 접기/펼치기 · Z 모두 펼치기 · Esc/q/Enter 종료) ·
+빈 패널 안내 · 첫 선택이 **마지막 블록**인 것까지 GUI(`session_view::enter_block_select`)를
+그대로 따른다.
 """
 from __future__ import annotations
 
 from pytmuxlib import i18n
+from pytmuxlib.client import display_row, is_summary_row, raw_rows_at
 from pytmuxlib.serverremote import block_turn_fields
 
 from . import _SELECT_BLOCKS_HELP
 from .segment import row_span, sticky_at
 
 _SELECT_BLOCKS_HELP_EN = ("Pick blocks (↑↓ move · Shift+↑↓ select range · y/Ctrl+C copy all · "
-                          "p copy prompt · r copy response)")
+                          "p copy prompt · r copy response · z fold/unfold · Z unfold all)")
 i18n.register({
     "ko": {
         "klist.e_b": _SELECT_BLOCKS_HELP,
         "cmd.select-blocks": _SELECT_BLOCKS_HELP,
         "blocks.no_body": "이 블록은 프롬프트와 응답의 경계를 모릅니다",
         "blocks.range_copy_all": "범위에서는 전체 복사만 됩니다",
+        "blocks.fold_alt": "대체 화면에서는 블록을 접거나 펼칠 수 없습니다",
     },
     "en": {
         "klist.e_b": _SELECT_BLOCKS_HELP_EN,
         "cmd.select-blocks": _SELECT_BLOCKS_HELP_EN,
         "blocks.no_body": "The boundary between the prompt and response is unknown for this block",
         "blocks.range_copy_all": "Only whole-block copying is available for a block range",
+        "blocks.fold_alt": "Blocks cannot be folded or unfolded in the alternate screen",
     },
 })
 
@@ -98,6 +102,15 @@ def handle_message(app, msg):
     ⛔ **목록을 통째로 갈아 끼운다**(증분이 아니다) — 서버가 그렇게 보낸다. 빈 목록이
     오면 그 패널의 블록이 사라진 것이고(스크롤백 회전), 그때 고른 자리도 함께 접힌다.
     """
+    if msg.get("t") == "enter_block_mode":
+        pane, start, hist_id = msg["pane"], msg["start"], msg["history_id"]
+        for index, block in enumerate(blocks_of(app, pane)):
+            if block.get("start") == start and block.get("history_id", hist_id) == hist_id:
+                if _pane_rect(app, pane) is not None:
+                    return _pick_after_focus(app, pane, index, reveal=True)
+                break
+        app.display_message(i18n.t("ph.block_missing"), severity="warn")
+        return True
     if msg.get("t") != "blocks":
         return False
     pane = msg.get("pane")
@@ -136,8 +149,8 @@ def forget_panes(app, live_ids):
     app._block_pending = None
     _clamp_pick(app)
     if pending is not None:
-        pane, index, _revision = pending
-        _select(app, pane, index)
+        pane, index, _revision, reveal = pending
+        _finish_pick(app, pane, index, reveal)
 
 
 def _clamp_pick(app):
@@ -341,12 +354,28 @@ def client_mode_key(app, event):
         _move(app, -1 if key.endswith("up") else 1, extend=key.startswith("shift+"))
     elif key in ("ctrl+c", "y", "p", "r"):
         copy_selected(app, key)
+    elif key in ("z", "Z", "shift+z") or event.character == "Z":
+        _fold(app, *pick, clear=key in ("Z", "shift+z") or event.character == "Z")
     elif key == "slash" or event.character == "/":
         pane, index = pick
         span = _pick_span(app, pane, *_pick_bounds(app, index))
         if span is not None:
             _open_search(app, *span)
     return True
+
+
+def _fold(app, pane, index, *, clear):
+    if app.pane_alt.get(pane) is True:
+        app.display_message(i18n.t("blocks.fold_alt"), severity="warn")
+        return
+    if clear:
+        app.send_cmd("fold", pane=pane, op="clear")
+        return
+    start = blocks_of(app, pane)[index].get("start")
+    if type(start) is int:
+        view = getattr(app, "pane_view", {}).get(pane)
+        app.send_cmd("fold", pane=pane, op="set", start=start,
+                     folded=view is None or start not in view["folded"])
 
 
 def _open_search(app, y0, y1):
@@ -379,13 +408,15 @@ def _move(app, step, *, extend):
         return
     setattr(app, _PICK, (pane, nxt))
     app._composite()
+    # 접힌 뷰에서 스크롤하면 펼쳐진 화면이 오므로 고른 자리만 옮긴다.
+    if getattr(app, "pane_view", {}).get(pane) is not None:
+        return
     span = _span(app, pane, nxt)
     rect = _pane_rect(app, pane)
-    top = app.pane_top.get(pane)
-    if span is not None and rect is not None and top is not None:
-        start = span[0]
-        if not top <= start < top + rect[3]:
-            app.send_scroll(pane, delta=top - start)
+    if span is not None and rect is not None:
+        row = display_row(app, pane, span[0])
+        if row is not None and not 0 <= row < rect[3]:
+            app.send_scroll(pane, delta=-row)
 
 
 def _pick_bounds(app, index):
@@ -481,8 +512,7 @@ def _render_bands(app, cells, W, H):
     for pane in app.layout.get("panes", ()):
         pid = pane["id"]
         blocks = blocks_of(app, pid)
-        top = app.pane_top.get(pid)
-        if not blocks or top is None:
+        if not blocks:
             continue
         px, py, pw, ph = (pane[k] for k in ("x", "y", "w", "h"))
         x0, x1 = max(0, px), min(px + pw, W)
@@ -492,9 +522,10 @@ def _render_bands(app, cells, W, H):
         fixed = pinned.get(pid)
         for index, block in enumerate(blocks):
             start = block.get("start")
-            if type(start) is not int or not top <= start < top + ph:
+            row = display_row(app, pid, start) if type(start) is int else None
+            if row is None or not 0 <= row < ph:
                 continue
-            y = py + start - top
+            y = py + row
             if (not 0 <= y < H or (bar and y == bar[0])
                     or (fixed and fixed[0] <= y < fixed[1])):
                 continue
@@ -518,10 +549,10 @@ def _pinned_bars(app):
 def _pending_pick(app):
     pending = app._block_pending
     if pending is not None:
-        pane, _, revision = pending
+        pane, _, revision, reveal = pending
         rect = _pane_rect(app, pane)
         if (revision == app._mode_revision and rect is not None
-                and _bands_visible(app) and _band_pane_visible(app, pane, rect)):
+                and (reveal or (_bands_visible(app) and _band_pane_visible(app, pane, rect)))):
             return pending
     return None
 
@@ -559,9 +590,10 @@ def _render_sticky(app, cells, W, H):
         if not wire:
             continue
         scroll = (getattr(app, "pane_scroll", None) or {}).get(pane_id) or 0
-        top = (getattr(app, "pane_top", None) or {}).get(pane_id)
-        if not scroll or top is None:
+        rows = raw_rows_at(app, pane_id, 0)
+        if not scroll or rows is None or is_summary_row(app, pane_id, rows):
             continue
+        top = rows[0]
         rect = _pane_rect(app, pane_id)
         if rect is None:
             continue
@@ -573,7 +605,7 @@ def _render_sticky(app, cells, W, H):
         if index is None:
             continue
         span = row_span(wire, index, bottom)
-        if span is None:
+        if span is None or display_row(app, pane_id, span[0]) == 0:
             continue
         cmd = str(wire[index].get("cmd") or "")
         if style is None:
@@ -653,13 +685,32 @@ def client_band_click(app, x, y, button):
     hit = _band_at(app, x, y)
     if hit is None:
         return False
-    pane, index = hit
+    return _pick_after_focus(app, *hit)
+
+
+def _pick_after_focus(app, pane, index, *, reveal=False):
     if pane == app.layout.get("active"):
-        return _select(app, pane, index)
-    pending = (pane, index, app._mode_revision)
+        return _finish_pick(app, pane, index, reveal)
+    pending = (pane, index, app._mode_revision, reveal)
     if app._block_pending != pending:
         app._block_pending = pending
         app.send_cmd("select_pane_id", id=pane)
+    return True
+
+
+def _finish_pick(app, pane, index, reveal):
+    if not _select(app, pane, index):
+        return False
+    if reveal:
+        start = blocks_of(app, pane)[index]["start"]
+        rect = _pane_rect(app, pane)
+        row = display_row(app, pane, start)
+        if rect is not None and (row is None or not 0 <= row < rect[3]):
+            top = app.pane_top.get(pane)
+            if app.pane_view.get(pane) is not None:
+                top = max(0, _live_bottom(app, pane) - max(0, rect[3] - 1))
+            if top is not None and top != start:
+                app.send_scroll(pane, delta=top - start)
     return True
 
 
@@ -693,16 +744,21 @@ def _render_pick(app, cells, W, H):
         return
     span = _pick_span(app, pane, *_pick_bounds(app, index))
     rect = _pane_rect(app, pane)
-    top = getattr(app, "pane_top", {}).get(pane)
-    if span is None or rect is None or top is None:
+    if span is None or rect is None:
         return
     px, py, pw, ph = rect
-    y0, y1 = span
-    last = top + max(0, ph - 1)
-    if y1 < top or y0 > last:
+    first = raw_rows_at(app, pane, 0)
+    view = getattr(app, "pane_view", {}).get(pane)
+    height = min(ph, len(view["map"])) if view is not None else ph
+    last = raw_rows_at(app, pane, height - 1)
+    if first is None or last is None:
+        return
+    y0 = display_row(app, pane, max(span[0], first[0]))
+    y1 = display_row(app, pane, min(span[1], last[1]))
+    if y0 is None or y1 is None:
         return
     fixed = _pinned_bars(app).get(pane)
-    for y in range(max(y0, top) - top, min(y1, last) - top + 1):
+    for y in range(max(0, y0), min(height - 1, y1) + 1):
         gy = py + y
         if not (0 <= gy < H) or (fixed and fixed[0] <= gy < fixed[1]):
             continue
@@ -745,6 +801,9 @@ def _live_bottom(app, pane):
     자라는 중이라 서버가 끝을 안 알려 주고, 물어볼 수 있는 것은 "지금까지 어디까지
     찼나"뿐이다.
     """
+    view = getattr(app, "pane_view", {}).get(pane)
+    if view is not None:
+        return view["map"][-1][1]
     top = getattr(app, "pane_top", {}).get(pane) or 0
     scr = getattr(app, "pane_scroll", {}).get(pane) or 0
     rect = _pane_rect(app, pane)

@@ -445,6 +445,9 @@ class _CommandMixin:
             return self._run_command(
                 self.aliases[c] + (" " + " ".join(args) if args else ""),
                 _depth + 1)
+        if c == "menu":
+            self.open_menu()
+            return
         if c in ("plugins", "plugin-manager"):
             # 플러그인 관리 팝업(PLUGIN_MANAGER_SCENARIO) — 설치된 플러그인 on/off.
             self.push_screen(PluginManagerScreen())

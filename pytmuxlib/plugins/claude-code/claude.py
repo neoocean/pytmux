@@ -132,6 +132,31 @@ def claude_state(text: str):
     return None
 
 
+# esc 로 끊은 턴에 Claude Code 가 찍는 표식(pytmux-714 · promptblocks `_INTERRUPTED` 와 같은 문구).
+_INTERRUPT_MARK_RE = re.compile(r"\bInterrupted(?:\s+·|\s+by user\b)")
+
+
+def claude_interrupted(text: str) -> bool:
+    """마지막 턴이 esc 로 **중단된 채**인가(pytmux-714) — 탭에 「멈춤」을 보이는 근거.
+
+    중단 뒤 화면은 입력 박스와 모드 footer 가 다시 보여 `claude_state` 로는 idle 이라
+    「끝났다」와 구별이 안 된다. 그래서 마지막 중단 표식 줄(`Interrupted · What should
+    Claude do instead?` / `Interrupted by user`) **뒤에 제출된 프롬프트 에코가 없을 때만**
+    참이다 — 새 프롬프트를 보내면 그 에코가 표식 아래에 찍혀 저절로 풀린다. 입력 박스 줄은
+    `is_prompt_mark_line` 이 윗줄 구획선으로 걸러 제출로 세지 않는다."""
+    lines = text.splitlines()
+    last = None
+    for i, line in enumerate(lines):
+        if _INTERRUPT_MARK_RE.search(line):
+            last = i
+    if last is None:
+        return False
+    for j in range(last + 1, len(lines)):
+        if is_prompt_mark_line(lines[j].rstrip(), lines[j - 1].rstrip()):
+            return False
+    return True
+
+
 def claude_context_hardstop(text: str) -> bool:
     """**컨텍스트 윈도우 하드스톱** 화면인지 — 컨텍스트가 가득 차 Claude Code 가
     더 진행하지 못하고 "Context limit reached · /compact or /clear to continue"
