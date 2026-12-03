@@ -8,6 +8,7 @@
     "choose-buffer": "복사/버퍼",
     "choose-tree": "탭",
     "clear-history": "복사/버퍼",
+    "close-tab": "탭",
     "coalesce-repaints": "설정/기타",
     "commands": "설정/기타",
     "debug-stats": "설정/기타",
@@ -100,6 +101,7 @@
     "choose-buffer": "페이스트 버퍼 선택기",
     "choose-tree": "탭/패널 트리(전환·종료, 실행 앱·로컬/원격 표시. d/x=종료)",
     "clear-history": "스크롤백 비우기",
+    "close-tab": "탭 닫기 — 탭 안 앱·셸까지 끝낸다 (로컬 탭)",
     "coalesce-repaints": "대량 출력 시 alt-screen 풀스크린 리페인트 합치기 on/off — ssh 반응성(coalesce-repaints on|off|toggle)",
     "commands": "전체 명령 목록 보기(help 별칭)",
     "debug-stats": "클라 런타임 계측 팝업 — 산 객체·GC 세대·판 깊이·Timer 수(-c 면 전체 수거까지 재고 그만큼 멎는다). pytmux-382 「수 일 두면 느려진다」를 그 자리에서 재는 자",
@@ -192,6 +194,7 @@
     "choose-buffer": "Paste buffer picker",
     "choose-tree": "Tab/pane tree (switch·kill, shows app·local/remote. d/x=kill)",
     "clear-history": "Clear scrollback",
+    "close-tab": "Close tab — also ends the apps and shells in it (local tabs)",
     "coalesce-repaints": "Coalesce alt-screen full repaints on heavy output on/off — ssh responsiveness (coalesce-repaints on|off|toggle)",
     "commands": "Show full command list (alias of help)",
     "debug-stats": "Client runtime diagnostics popup — live objects · GC generations · screen depth · timer count (-c also runs a full collection and pauses that long). The measuring stick for pytmux-382 「slows down after days」",
@@ -478,6 +481,7 @@
     "choose-window",
     "clear-history",
     "clearhist",
+    "close-tab",
     "coalesce",
     "coalesce-repaints",
     "commands",
@@ -727,6 +731,12 @@
       "names": [
         "clear-history",
         "clearhist"
+      ],
+      "dispatches_on_name": false
+    },
+    {
+      "names": [
+        "close-tab"
       ],
       "dispatches_on_name": false
     },

@@ -28,6 +28,7 @@ import re
 import socket
 import stat as _stat
 import struct
+import tempfile
 from typing import Awaitable, Callable, Optional, Tuple
 
 
@@ -38,6 +39,7 @@ __all__ = [
     "default_state_dir", "default_endpoint", "default_endpoint_candidates",
     "resolve_default_endpoint", "portfile_for", "state_base",
     "token_path", "write_token", "read_token", "peer_uid", "open_private",
+    "verify_private_dir", "ensure_private_state_dir", "WinAclVerificationError",
     "start_server", "open_connection", "probe", "control_socket",
     "DEFAULT_ENDPOINT_NAME", "endpoint_name", "tcp_endpoint",
 ]
@@ -394,7 +396,9 @@ def read_server_pid(endpoint: str) -> Optional[int]:
     return pid if pid > 0 else None
 
 
-_win_acl_hardened: set = set()
+_win_acl_attempted: set[str] = set()
+_win_acl_hardened = _win_acl_attempted
+_win_acl_verified: set[str] = set()
 _win_grantee_cache: list = []   # [str] 한 번만 계산해 재사용(캐시 미스=빈 리스트)
 _ACL_MARKER_SUFFIX = ".ok"
 
@@ -539,7 +543,7 @@ def _win_current_user_grantee() -> str:
     return grantee
 
 
-def _harden_win_acl(path: str, is_dir: bool = False) -> None:
+def _harden_win_acl(path: str, is_dir: bool = False, *, force: bool = False) -> None:
     """Windows: 경로의 상속 ACL 을 끊고 현재 사용자 전용(F)으로 조인다(보안검수 2026-07-03
     L7). POSIX 0600/0700 에 대응하는 심층방어 — 토큰파일·상태디렉토리의 기밀성이
     %LOCALAPPDATA% 기본 ACL '상속'에만 의존하지 않게 하고, PYTMUX_HOME 을 느슨한 ACL
@@ -555,10 +559,10 @@ def _harden_win_acl(path: str, is_dir: bool = False) -> None:
     `pytmux` 실행이 icacls 를 다시 스폰해(이 박스 실측 1.1초/회 × 상태 디렉터리 2개 =
     3.0초) 콜드 스타트가 런처 대기 예산을 넘겼다. 하드닝 성공을 표식으로 남기고
     (`_write_acl_marker`), 표식이 있으면 스폰을 생략한다(`_acl_hardened_earlier`)."""
-    if not IS_WINDOWS or path in _win_acl_hardened:
+    if not IS_WINDOWS or (not force and path in _win_acl_attempted):
         return
-    _win_acl_hardened.add(path)   # 실패해도 재시도 안 함(스팸 방지) — best-effort
-    if _acl_hardened_earlier(path, is_dir):
+    _win_acl_attempted.add(path)   # 실패해도 재시도 안 함(스팸 방지) — best-effort
+    if not force and _acl_hardened_earlier(path, is_dir):
         return                    # 이전 실행이 이미 조였다 — icacls 스폰(1.1초) 생략
     try:
         import subprocess
@@ -576,13 +580,150 @@ def _harden_win_acl(path: str, is_dir: bool = False) -> None:
             ["icacls", path, "/inheritance:r", "/grant:r", grant],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        # 표식은 **성공했을 때만**(rc 0) 남긴다 — 실패를 캐시하면 영구히 안 조인다.
-        # 디렉터리에만 남긴다: 파일 표식은 매번 새로 만들어지는 토큰 파일에 무의미하고,
-        # 파일의 소유자 전용성은 부모 디렉터리 ACE 상속이 보장한다(위 주석).
-        if is_dir and getattr(r, "returncode", 1) == 0:
+        # 일반 경로에서는 rc 0을 다음 실행의 스폰 생략 힌트로만 쓴다.
+        # 서버의 강제 재시도에서는 DACL 재검증을 통과한 뒤 표식을 갱신한다.
+        if is_dir and not force and getattr(r, "returncode", 1) == 0:
             _write_acl_marker(path)
     except Exception:
         pass
+
+
+class WinAclVerificationError(RuntimeError):
+    """The Windows state directory failed strict ACL verification."""
+
+
+def verify_private_dir(path: str) -> tuple[bool, str]:
+    """Check the directory's protected DACL against the allowed trustee SIDs."""
+    if not IS_WINDOWS:
+        return True, ""
+
+    import ctypes
+    from ctypes import wintypes
+
+    class AclSizeInformation(ctypes.Structure):
+        _fields_ = [("AceCount", wintypes.DWORD),
+                    ("AclBytesInUse", wintypes.DWORD),
+                    ("AclBytesFree", wintypes.DWORD)]
+
+    class AccessAllowedAce(ctypes.Structure):
+        _fields_ = [("AceType", ctypes.c_ubyte), ("AceFlags", ctypes.c_ubyte),
+                    ("AceSize", wintypes.WORD), ("Mask", wintypes.DWORD),
+                    ("SidStart", wintypes.DWORD)]
+
+    SE_FILE_OBJECT = 1
+    DACL_SECURITY_INFORMATION = 4
+    SE_DACL_PROTECTED = 0x1000
+    ACL_SIZE_INFORMATION = 2
+    OBJECT_INHERIT_ACE = 0x01
+    ACCESS_ALLOWED_ACE_TYPE = 0
+    ACCESS_ALLOWED_CALLBACK_ACE_TYPE = 9
+    DENY_ACE_TYPES = {1, 6, 10, 12}  # Plain, object, callback, callback object.
+
+    try:
+        if not _stat.S_ISDIR(os.stat(path).st_mode):
+            return False, "ACL target is not a directory"
+        grantee = _win_current_user_grantee()
+        if not grantee.startswith("*S-"):
+            return False, "Current user SID is unavailable"
+        allowed = {grantee[1:], "S-1-5-18", "S-1-5-32-544"}
+
+        advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        pointer = ctypes.c_void_p
+        out_pointer = ctypes.POINTER(pointer)
+        advapi.GetNamedSecurityInfoW.argtypes = (
+            wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD,
+            out_pointer, out_pointer, out_pointer, out_pointer, out_pointer)
+        advapi.GetNamedSecurityInfoW.restype = wintypes.DWORD
+        advapi.GetSecurityDescriptorControl.argtypes = (
+            pointer, ctypes.POINTER(wintypes.WORD), ctypes.POINTER(wintypes.DWORD))
+        advapi.GetSecurityDescriptorControl.restype = wintypes.BOOL
+        advapi.GetAclInformation.argtypes = (
+            pointer, ctypes.POINTER(AclSizeInformation), wintypes.DWORD, ctypes.c_int)
+        advapi.GetAclInformation.restype = wintypes.BOOL
+        advapi.GetAce.argtypes = (pointer, wintypes.DWORD, out_pointer)
+        advapi.GetAce.restype = wintypes.BOOL
+        advapi.ConvertSidToStringSidW.argtypes = (
+            pointer, ctypes.POINTER(wintypes.LPWSTR))
+        advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
+        kernel.LocalFree.argtypes = (pointer,)
+        kernel.LocalFree.restype = pointer
+
+        descriptor = pointer()
+        dacl = pointer()
+        status = advapi.GetNamedSecurityInfoW(
+            os.path.abspath(path), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+            None, None, ctypes.byref(dacl), None, ctypes.byref(descriptor))
+        if status:
+            return False, f"GetNamedSecurityInfoW failed (WinError {status})"
+        try:
+            if not dacl:
+                return False, "Directory has a missing or NULL DACL"
+            control = wintypes.WORD()
+            revision = wintypes.DWORD()
+            if not advapi.GetSecurityDescriptorControl(
+                    descriptor, ctypes.byref(control), ctypes.byref(revision)):
+                return False, f"GetSecurityDescriptorControl failed (WinError {ctypes.get_last_error()})"
+            if not control.value & SE_DACL_PROTECTED:
+                return False, "Directory DACL inheritance is enabled"
+
+            acl_info = AclSizeInformation()
+            if not advapi.GetAclInformation(
+                    dacl, ctypes.byref(acl_info), ctypes.sizeof(acl_info),
+                    ACL_SIZE_INFORMATION):
+                return False, f"GetAclInformation failed (WinError {ctypes.get_last_error()})"
+            file_inherits_allow = False
+            for index in range(acl_info.AceCount):
+                ace = pointer()
+                if not advapi.GetAce(dacl, index, ctypes.byref(ace)):
+                    return False, f"GetAce({index}) failed (WinError {ctypes.get_last_error()})"
+                ace_type = ctypes.c_ubyte.from_address(ace.value).value
+                if ace_type in DENY_ACE_TYPES:
+                    continue
+                if ace_type not in (ACCESS_ALLOWED_ACE_TYPE, ACCESS_ALLOWED_CALLBACK_ACE_TYPE):
+                    return False, f"Unsupported directory DACL ACE type {ace_type}"
+                sid = wintypes.LPWSTR()
+                if not advapi.ConvertSidToStringSidW(
+                        ace.value + AccessAllowedAce.SidStart.offset, ctypes.byref(sid)):
+                    return False, f"ConvertSidToStringSidW failed (WinError {ctypes.get_last_error()})"
+                try:
+                    if sid.value not in allowed:
+                        return False, f"Directory DACL allows unexpected SID {sid.value}"
+                finally:
+                    kernel.LocalFree(sid)
+                flags = ctypes.c_ubyte.from_address(ace.value + AccessAllowedAce.AceFlags.offset)
+                file_inherits_allow |= bool(flags.value & OBJECT_INHERIT_ACE)
+            # With no inheritable allow ACE, a new token may use the process token's default DACL.
+            if not file_inherits_allow:
+                return False, "Directory DACL has no allow ACE for newly created files"
+            return True, ""
+        finally:
+            kernel.LocalFree(descriptor)
+    except (OSError, ValueError, AttributeError) as exc:
+        return False, f"Could not read directory DACL: {exc}"
+
+
+def ensure_private_state_dir(path: str) -> tuple[bool, str]:
+    """Verify the directory, retry hardening on failure and verify the result."""
+    if not IS_WINDOWS:
+        return True, ""
+
+    path = os.path.abspath(path)
+    key = os.path.normcase(path)
+    ok, detail = verify_private_dir(path)
+    if not ok:
+        _win_acl_verified.discard(key)
+        _harden_win_acl(path, is_dir=True, force=True)
+        ok, detail = verify_private_dir(path)
+    if ok:
+        _win_acl_verified.add(key)
+        _write_acl_marker(path)
+    else:
+        marker = _acl_marker_path(path)
+        if marker is not None:
+            with contextlib.suppress(OSError):
+                os.remove(marker)
+    return ok, detail
 
 
 def write_token(endpoint: str, token: str) -> str:
@@ -593,13 +734,19 @@ def write_token(endpoint: str, token: str) -> str:
     path = token_path(endpoint)
     # _write_portfile 과 동일 이유로 pid 고유 tmp — 동시 기동 서버 간 `<path>.tmp`
     # 충돌(WinError 5)을 막는다. 실패 시 tmp 를 정리한다.
-    tmp = f"{path}.{os.getpid()}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    parent = os.path.dirname(os.path.abspath(path))
+    if IS_WINDOWS:
+        # Always create a fresh file so its ACL comes from the current directory.
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".",
+                                  suffix=".tmp", dir=parent)
+    else:
+        tmp = f"{path}.{os.getpid()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
-        os.write(fd, token.encode("ascii"))
-    finally:
-        os.close(fd)
-    try:
+        try:
+            os.write(fd, token.encode("ascii"))
+        finally:
+            os.close(fd)
         os.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -609,7 +756,10 @@ def write_token(endpoint: str, token: str) -> str:
         os.chmod(path, 0o600)
     except OSError:
         pass
-    _harden_win_acl(path)   # L7: Windows 는 모드비트 무시 → 명시적 owner-only ACL
+    if IS_WINDOWS and os.path.normcase(parent) not in _win_acl_verified:
+        # The replacement file has its own ACL. Harden it even if a previous
+        # token at this path was hardened or the directory has a cache marker.
+        _harden_win_acl(path, force=True)
     return path
 
 

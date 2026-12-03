@@ -5,6 +5,7 @@
     "capture_pane": "handled",
     "clear_history": "handled",
     "client_fact": "handled",
+    "close_window": "handled",
     "copy_range": "handled",
     "cycle_layout": "full",
     "cycle_pane": "full",
@@ -115,6 +116,7 @@
       "name",
       "value"
     ],
+    "close_window": [],
     "copy_range": [
       "_req_token",
       "pane",

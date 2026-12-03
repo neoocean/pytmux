@@ -258,6 +258,7 @@ impl BlockList {
             | Action::NewTab
             | Action::NewClaudeTab
             | Action::KillTab
+            | Action::CloseTab
             | Action::NextTab
             | Action::PrevTab
             | Action::LastTab

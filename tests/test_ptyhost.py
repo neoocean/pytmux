@@ -190,6 +190,256 @@ async def test_spawn_drops_corrupt_argv_without_touching_backend():
         assert host.panes == {}
 
 
+# ---- pytmux-718: spawn 이 연결 리더를 붙잡지 않는다 ----------------------------------
+
+class _GatedFakePty:
+    """문(gate)이 열릴 때까지 생성이 끝나지 않는 가짜 PTY — 받은 쓰기·크기를 기록한다.
+
+    ⚠ 대기는 **작업 스레드**에서 한다(executor). 시험의 루프는 그동안 돌아야 한다."""
+
+    def __init__(self, gate, log, pid=5151):
+        if gate is not None:
+            assert gate.wait(10), "시험 문이 안 열렸다"
+        self.pid = pid
+        self.log = log
+        self.closed = False
+
+    def start_reader(self, loop, on_data, on_eof):
+        pass
+
+    def stop_reader(self):
+        pass
+
+    def write(self, data):
+        self.log.append(("w", bytes(data)))
+
+    def set_winsize(self, rows, cols):
+        self.log.append(("r", rows, cols))
+
+    def close(self):
+        self.closed = True
+
+    def reap(self, *, block=False):
+        return None
+
+
+class _FakeWriter:
+    """서버 쪽 연결 대역 — 보낸 바이트를 모은다."""
+
+    def __init__(self):
+        self.buf = bytearray()
+
+    def write(self, raw):
+        self.buf += raw
+
+    async def drain(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def _spawn_msg(pane):
+    return {"op": "spawn", "pane": pane, "argv": ["/bin/sh"], "cols": 80, "rows": 24}
+
+
+async def test_a_spawn_does_not_hold_up_other_panes_input():
+    """패널을 만드는 동안 **다른 패널의 입력이 곧장 들어간다**(pytmux-718).
+
+    종전 `_on_control` 은 spawn op 에서 생성(Windows ConPTY ~1.5초)이 끝나기를 기다렸다 —
+    연결 리더가 거기 서 있어 **같은 연결의 다른 패널 입력·ping 이 전부 뒤에 섰다**.
+    """
+    import threading
+    from harness import patched
+    host = ptyhost.PtyHost()
+    host._stop = asyncio.Event()
+    host._writer = _FakeWriter()
+    gate = threading.Event()
+    other_log = []
+    host.panes[2] = ptyhost._PaneEntry(2, _GatedFakePty(None, other_log), 80, 24, 2)
+    try:
+        with patched(pty_backend, spawn=lambda *a, **k: _GatedFakePty(gate, [])):
+            # 생성이 문에 막혀 있어도 op 처리는 곧장 돌아와야 한다.
+            await asyncio.wait_for(host._on_control(_spawn_msg(1), host._writer), 1.0)
+            host._on_data_frame(2, b"hi")
+            assert other_log == [("w", b"hi")], (
+                "새 패널을 만드는 동안 다른 패널 입력이 막혔다 — "
+                "그 시간만큼 열린 패널이 모두 멎는다")
+            assert 1 not in host.panes            # 아직 만드는 중이다(문이 닫혀 있다)
+            gate.set()
+            await wait_for(lambda: 1 in host.panes, timeout=4.0, step=0.01)
+    finally:
+        gate.set()
+
+
+async def test_frames_for_a_pane_being_made_arrive_after_it_in_order():
+    """만드는 중인 패널에 온 입력·크기는 **버려지지 않고 순서대로** 들어간다(pytmux-718).
+
+    리더를 풀면 그 패널의 첫 입력이 등록보다 먼저 온다 — `_on_input` 은 없는 패널의
+    입력을 조용히 버리므로, 대기열이 없으면 사용자가 친 첫 글자가 사라진다."""
+    import threading
+    from harness import patched
+    host = ptyhost.PtyHost()
+    host._stop = asyncio.Event()
+    host._writer = _FakeWriter()
+    gate = threading.Event()
+    log = []
+    try:
+        with patched(pty_backend, spawn=lambda *a, **k: _GatedFakePty(gate, log)):
+            await host._on_control(_spawn_msg(1), host._writer)
+            host._on_data_frame(1, b"A")
+            await host._on_control({"op": "resize", "pane": 1, "cols": 90, "rows": 30},
+                                   host._writer)
+            host._on_data_frame(1, b"B")
+            await host._on_control({"op": "resize", "pane": 1, "cols": 100, "rows": 40},
+                                   host._writer)
+            gate.set()
+            await wait_for(lambda: 1 in host.panes and not host._spawn_tasks,
+                           timeout=4.0, step=0.01)
+    finally:
+        gate.set()
+    assert log == [("w", b"A"), ("r", 30, 90), ("w", b"B"), ("r", 40, 100)], log
+    assert (host.panes[1].cols, host.panes[1].rows) == (100, 40)
+    spawned = proto.encode_json({"op": "spawned", "pane": 1, "pid": 5151})
+    assert spawned in host._writer.buf, "spawned 회신이 없다"
+
+
+async def test_a_pane_closed_while_being_made_is_not_left_behind():
+    """만드는 중에 `close` 가 오면 다 만든 뒤 **바로 닫힌다**(pytmux-718)."""
+    import threading
+    from harness import patched
+    host = ptyhost.PtyHost()
+    host._stop = asyncio.Event()
+    host._writer = _FakeWriter()
+    gate = threading.Event()
+    made = []
+
+    def _make(*a, **k):
+        pty = _GatedFakePty(gate, [])
+        made.append(pty)
+        return pty
+
+    try:
+        with patched(pty_backend, spawn=_make):
+            await host._on_control(_spawn_msg(3), host._writer)
+            await host._on_control({"op": "close", "pane": 3}, host._writer)
+            gate.set()
+            await wait_for(lambda: not host._spawn_tasks, timeout=4.0, step=0.01)
+    finally:
+        gate.set()
+    assert 3 not in host.panes, "닫으라고 했는데 패널이 남았다"
+    assert made and made[0].closed, "만든 PTY 를 안 닫았다 — 자식이 샌다"
+
+
+async def test_a_failed_spawn_reports_exit_for_that_pane_only():
+    """생성이 실패하면 **그 패널에만** `exit` 를 보낸다(pytmux-718).
+
+    종전에는 그 예외가 연결 루프까지 올라가 연결이 통째로 끊겼다(모든 패널이 재연결)."""
+    from harness import patched
+    host = ptyhost.PtyHost()
+    host._stop = asyncio.Event()
+    host._writer = _FakeWriter()
+
+    def _boom(*a, **k):
+        raise OSError("CreatePseudoConsole 실패 흉내")
+
+    import io
+    import sys as _sys
+    with patched(pty_backend, spawn=_boom), patched(_sys, stderr=io.StringIO()):
+        await host._on_control(_spawn_msg(4), host._writer)
+        host._on_data_frame(4, b"lost")       # 실패할 패널에 온 입력 — 조용히 버린다
+        await wait_for(lambda: not host._spawn_tasks, timeout=4.0, step=0.01)
+    assert 4 not in host.panes and 4 not in host._spawn_queue
+    exit_frame = proto.encode_json({"op": "exit", "pane": 4, "status": None})
+    assert exit_frame in host._writer.buf, "실패를 서버에 안 알렸다 — 패널이 빈 채로 남는다"
+    spawned = proto.encode_json({"op": "spawned", "pane": 4, "pid": -1})
+    assert spawned not in host._writer.buf, "실패한 패널에 spawned 를 보냈다"
+
+
+async def test_list_reports_a_pane_while_it_is_being_made():
+    """만드는 중인 패널도 list 에 살아 있는 패널로 보인다(pytmux-718)."""
+    import threading
+    from harness import patched
+    host = ptyhost.PtyHost()
+    host._stop = asyncio.Event()
+    writer = host._writer = _FakeWriter()
+    gate = threading.Event()
+
+    with patched(pty_backend, spawn=lambda *a, **k: _GatedFakePty(gate, [])):
+        try:
+            await asyncio.wait_for(host._on_control(_spawn_msg(5), writer), 4.0)
+            await host._on_control({"op": "list"}, writer)
+            reader = asyncio.StreamReader()
+            reader.feed_data(writer.buf)
+            reader.feed_eof()
+            frame = await proto.read_frame(reader)
+            assert frame and frame[0] == "json" and frame[1]["op"] == "list_reply", frame
+            assert frame[1]["panes"] == [
+                {"pane": 5, "pid": -1, "cols": 80, "rows": 24, "alive": True}
+            ], frame
+        finally:
+            gate.set()
+            try:
+                assert await wait_for(lambda: not host._spawn_tasks, timeout=4.0, step=0.01)
+            finally:
+                host._close_pane(5)
+
+
+async def test_serve_shutdown_closes_a_pane_while_it_is_being_made():
+    """serve 종료가 만들던 PTY 를 기다려 닫고 등록된 패널도 걷는다(pytmux-718)."""
+    import threading
+    from harness import patched
+    host = ptyhost.PtyHost()
+    gate = threading.Event()
+    started = threading.Event()
+    made = []
+
+    def _make(*a, **k):
+        if made:
+            started.set()
+        pty = _GatedFakePty(gate if made else None, [])
+        made.append(pty)
+        return pty
+
+    writer = None
+    with patched(pty_backend, spawn=_make):
+        task = asyncio.create_task(host.serve("tcp:127.0.0.1:0"))
+        try:
+            assert await wait_for(lambda: host._server is not None or task.done())
+            if task.done():
+                await task
+            port = host._server.sockets[0].getsockname()[1]
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection("127.0.0.1", port), 4.0)
+            hello = await asyncio.wait_for(proto.read_frame(reader), 4.0)
+            assert hello == ("json", {"op": "hello"}), hello
+            await proto.write_frame(writer, proto.encode_json(_spawn_msg(6)))
+            spawned = await asyncio.wait_for(proto.read_frame(reader), 4.0)
+            assert spawned == ("json", {"op": "spawned", "pane": 6, "pid": 5151}), spawned
+            await proto.write_frame(writer, proto.encode_json(_spawn_msg(7)))
+            assert await wait_for(started.is_set), "만드는 중인 PTY 가 없다"
+            host._stop.set()
+            # 리스너와 워치독을 걷는 동안에도 생성은 문에 막아 둔다.
+            assert await wait_for(lambda: host._watchdog is None)
+            gate.set()
+            await asyncio.wait_for(task, 8.0)
+            assert len(made) == 2 and made[1].closed, "만드는 중이던 PTY 를 안 닫았다"
+            assert not host.panes and made[0].closed, "등록된 패널을 안 닫았다"
+        finally:
+            gate.set()
+            if writer is not None:
+                writer.close()
+                with contextlib.suppress(OSError):
+                    await writer.wait_closed()
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+            await wait_for(lambda: not host._spawn_tasks)
+            for pane in list(host.panes):
+                host._close_pane(pane)
+
+
 async def test_ptyhost_spawn_and_stream():
     if pty_backend.IS_WINDOWS:
         return                            # ConPTY 는 Phase 0 스파이크로 검증
@@ -671,3 +921,71 @@ async def test_host_boot_death_reason_reaches_the_failure_line():
     assert client is None
     assert "did not come up" in why, why
     assert "ModuleNotFoundError" in why, ("host stderr 가 사유에 안 실렸다", why)
+
+
+
+async def test_serve_shutdown_bounds_wait_for_a_blocked_close():
+    import threading
+    from harness import patched
+
+    host = ptyhost.PtyHost()
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+
+    def blocked_close():
+        started.set()
+        release.wait(8)
+        finished.set()
+
+    pty = _SlowFakePty()
+    pty.close = blocked_close
+    host.panes[1] = ptyhost._PaneEntry(1, pty, 80, 24, pty.pid)
+    with patched(pty_backend, IS_WINDOWS=True, CLOSE_SETTLE_TIMEOUT=0.1):
+        serving = asyncio.create_task(host.serve("tcp:127.0.0.1:0"))
+        try:
+            assert await wait_for(lambda: host._server is not None)
+            host._stop.set()
+            assert await wait_for(started.is_set, step=0.01)
+            assert await wait_for(serving.done, timeout=2, step=0.01)
+            await serving
+            assert not finished.is_set()
+        finally:
+            release.set()
+            host._stop.set()
+            await asyncio.wait_for(serving, 5)
+        assert await wait_for(finished.is_set, step=0.01)
+
+
+async def test_closed_pane_does_not_report_eof_for_its_replacement():
+    import threading
+    from harness import patched
+
+    host = ptyhost.PtyHost()
+    host._writer = _FakeWriter()
+    started = threading.Event()
+    release = threading.Event()
+    pty = _SlowFakePty()
+
+    def reap(*, block=False):
+        if block:
+            started.set()
+            assert release.wait(4)
+        return 0
+
+    pty.reap = reap
+    host.panes[1] = ptyhost._PaneEntry(1, pty, 80, 24, pty.pid)
+    replacement = ptyhost._PaneEntry(1, _SlowFakePty(), 80, 24, 5152)
+    with patched(pty_backend, IS_WINDOWS=True):
+        finishing = asyncio.create_task(host._finish_eof(1))
+        try:
+            assert await wait_for(started.is_set, step=0.01)
+            host._close_pane(1)
+            host.panes[1] = replacement
+        finally:
+            release.set()
+            await asyncio.wait_for(finishing, 5)
+            await pty_backend.settle_pty_closes(host.loop, host._closes)
+    assert pty.closed
+    assert host.panes[1] is replacement
+    assert not host._writer.buf

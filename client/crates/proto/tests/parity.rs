@@ -145,6 +145,7 @@ static COMMANDS: &[Item] = &[
     i("kill-pane", Done, "prefix x → 확인 화면 → y"),
     i("kill-server", Done, "팔레트 → 확인 화면 → y"),
     i("kill-tab", Done, "prefix & → 확인 화면 → y"),
+    i("close-tab", Done, "팔레트·명령 줄 → close_window(확인 없음 · 원격은 서버 거부)"),
     i("lang", Done, "팔레트 → 인자 폼(한국어/English) · 즉시 적용 · .lang 영속(파이썬과 같은 파일)"),
     i("last-tab", Done, "prefix l · esc shift-G"),
     i("layout-load", Done, "팔레트 → 이름 입력(현재 탭 덮어쓰기)"),
@@ -445,7 +446,7 @@ static TABLES_ONLY: &[&[Item]] = &[COMMANDS, PREFIX_KEYS, ESC_KEYS, SETTINGS, SC
 /// 문턱**이다(같은 문서 §5 의 S3). 그때까지 이 숫자를 "GUI 가 다 된다"로 읽지 말 것.
 static SCORE: &[(&str, usize, usize)] = &[
     // 89 → 90: `layout-list` 이 정본 COMMANDS 에 줄을 얻고 GUI 팔레트도 받는다(pytmux-537 ②).
-    ("commands", 90, 0),
+    ("commands", 91, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
     // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).
@@ -836,7 +837,7 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     //     줄**(`base::HIDDEN_SURFACES` · 사용자 결정)은 그대로 감추고, 치거나 `bind` 하면 먹는다.
     //   · `setw` — 이름이 아니라 **인자**로 가른다(`setw monitor-bell on`).
     // 195 → 196: `:menu` 가 정본 COMMANDS 와 클라이언트 실행기에 들어왔다(pytmux-715).
-    ("client_cmds", 196, 196),
+    ("client_cmds", 197, 197),
     // ★ **첫 회차에 여덟이 공백으로 보였는데 오라클이 틀린 것이었다**(pytmux-455).
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시

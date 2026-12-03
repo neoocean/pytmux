@@ -207,6 +207,9 @@ _REMOTE_REQ_TOKEN_ACTIONS = {"request_token_log", "request_buffers", "copy_range
 # 탭끼리 드래그 머지) — serverio 의 블록 분기 참조.
 _REMOTE_BLOCK_ACTIONS = {
     "break_pane", "join_pane", "move_pane_to_tab", "kill_window",
+    # close-tab(pytmux-722): 첫 구현은 로컬 한정. remote_detach 는 숨김일 뿐 원격 앱이
+    # 계속 돌아 «앱까지 끝낸다» 는 약속을 못 지키므로 조용히 갈음하지 않고 거부한다.
+    "close_window",
     "move_tab", "move_window", "swap_window", "move_current_tab",
     # ⛔ 전역 검색(search_all·search_goto)은 **여기 없다** — pytmux-27 ② 에서 뺐다.
     # ①에서는 "원격 탭을 보는 중엔 거부"였다(로컬 탭만 훑는 명령이라 보이지 않는

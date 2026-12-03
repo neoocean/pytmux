@@ -53,6 +53,17 @@ _MAX_CAPS = 64
 _WINDOW_SWITCH_ACTIONS = {"select_window", "next_window", "prev_window", "last_window"}
 
 
+def _switch_evidence(client, pane):
+    arm = getattr(pane, "_switch_arm", None)
+    if arm is not None:
+        switch_id, requester, boundary = arm
+        if (requester is client
+                and switch_id != getattr(client, "_switch_full_id", None)
+                and pane._fed_bytes + pane._coalesced_bytes > boundary):
+            return switch_id
+    return None
+
+
 def _native_key(native):
     """네이티브 상태의 **비교용 열쇠**(pytmux-458).
 
@@ -596,27 +607,24 @@ class ServerIOMixin:
             if not lay:
                 return
             switch_status = None
+            switch_id = None
             if redraw:
                 # 레이아웃 크기를 적용한 뒤 넛지한다. 다른 클라가 drain 중 탭을 바꿔도
                 # 이 full의 layout, screen, status는 이번 전환의 탭을 가리킨다.
                 tab = sess.active_tab
                 self._switch_redraw_id = getattr(self, "_switch_redraw_id", 0) + 1
-                nudged = self._nudge_window_for_switch(tab.window)
+                switch_id = self._switch_redraw_id
+                nudged = self._nudge_window_for_switch(tab.window, switch_id, client)
                 switch_status = self._status_msg(sess, client=client)
                 switch_status["switch_redraw"] = {
-                    "id": self._switch_redraw_id, "wid": tab.wid, "nudged": nudged,
+                    "id": switch_id, "wid": tab.wid, "nudged": nudged,
                 }
-            await write_msg(client.writer, lay)
-            win = tab.window if redraw else sess.active_window
             # B2: full 재동기 — 이 클라의 델타 기준(_sent_rows)을 비우고 아래에서 보낸
             # full screen 으로 다시 채운다(이후 flush 가 이 기준 대비 델타를 보냄). 죽은
             # 패널의 stale 스냅샷도 함께 정리된다.
-            client._sent_rows.clear()
             # A3: 활성 패널을 가장 먼저 render·전송해 사용자가 보는 화면의 first-paint
             # 를 앞당긴다(분할이 많아도 포커스 패널이 비활성 패널 직렬화 뒤로 안 밀림).
             # 총량 동일, 순서만 활성 우선.
-            ap = win.active_pane
-            panes = sorted(win.panes(), key=lambda p: p is not ap)
             # **기준 갱신은 송신 성공 뒤에**(검수 '화면델타 베이스라인 레이스').
             # 종전엔 write 전에 `_sent_rows[p.id]=rows` 를 찍었다 — 중간에 write 가
             # 깨지면(파이프 끊김·타임아웃) 클라는 그 프레임을 못 받았는데 서버는
@@ -627,15 +635,23 @@ class ServerIOMixin:
             # full screen 으로 나가게 한다 — 기준 없음(prev=None)이 곧 full 경로다.
             # dirty 도 같은 이유로 성공 뒤에만 내린다(안 그러면 재렌더조차 안 된다).
             # 접힘 응답은 한 클라만 받으므로 다른 클라가 받을 출력은 flush 에 남겨 둔다.
+            client._switch_full_id = switch_id
+            panes = ()
             try:
+                await write_msg(client.writer, lay)
+                client._sent_rows.clear()
+                win = tab.window if redraw else sess.active_window
+                ap = win.active_pane
+                panes = sorted(win.panes(), key=lambda p: p is not ap)
                 for p in panes:
+                    fed = p._fed_bytes
                     rows, cursor = p.render(p is ap)
                     screen = self._screen_frame(client, p.id, rows, cursor,
                                                 p._last_wrap, p._last_top, p.scroll,
                                                 alt=p.alt_active, pane=p, full=True,
                                                 with_cursor=p is ap)
                     await write_msg(client.writer, screen)
-                    if not keep_dirty:
+                    if not keep_dirty and p._fed_bytes == fed:
                         p.dirty = False
                     if "view" not in screen:
                         client._sent_rows[p.id] = rows
@@ -688,6 +704,15 @@ class ServerIOMixin:
             except BaseException:
                 client._sent_rows.clear()
                 raise
+            finally:
+                client._switch_full_id = None
+                if redraw:
+                    # Output may have caught up during a drain. Send it again
+                    # with evidence after the client has seen switch_redraw.
+                    for p in panes:
+                        if _switch_evidence(client, p) == switch_id:
+                            client._sent_rows.pop(p.id, None)
+                            p.dirty = True
 
     async def _remirror_if_size_changed(self, sess):
         """window_size=latest 전용 재-미러링: 사용자 조작(입력·스크롤)으로 '마지막
@@ -740,6 +765,11 @@ class ServerIOMixin:
         scroll(라이브에서 위로 올라간 행수)은 **0 이 아닐 때만** `scr` 로 싣는다 —
         Rust GUI 의 **표시용** 스크롤바(pytmux-25)가 썸 위치를 계산하는 데 쓴다. 라이브
         (=거의 모든 프레임)에서는 필드가 아예 안 붙어 대역폭·와이어 골든이 불변이다."""
+        switch_fields = {}
+        switch_id = _switch_evidence(client, pane)
+        if switch_id is not None:
+            switch_fields["switch"] = switch_id
+            pane._switch_arm = pane._switch_wait = None
         folded = (getattr(client, "fold", {}).get(pane_id)
                   if pane is not None and not pane.alt_active else None)
         if folded:
@@ -805,10 +835,10 @@ class ServerIOMixin:
                 msg = {"t": "screen", "pane": pane_id, "rows": display, "cursor": projected,
                        "wrap": wrap, "top": mapping[0][0], "alt": False,
                        "view": {"map": mapping, "folded": sorted(starts)},
-                       **_scr_field(local_scroll)}
+                       **_scr_field(local_scroll), **switch_fields}
                 return msg if full else frame_msg(msg)
 
-        fields = _scr_field(scroll)
+        fields = {**_scr_field(scroll), **switch_fields}
         if not full:
             prev = client._sent_rows.get(pane_id)
             client._sent_rows[pane_id] = rows
@@ -981,6 +1011,11 @@ class ServerIOMixin:
         self.running=False 라 여기서 재연결하지 않는다."""
         if not self.running or self.loop is None:
             return
+        host = self._pty_host
+        if host is not None:
+            for pane in self._all_panes():
+                if getattr(getattr(pane, "pty", None), "client", None) is host:
+                    pane._switch_wait = pane._switch_arm = None
         self._pty_host = None
         self._spawn(self._reconnect_host(), "reconnect_host")   # 검수 S-4 — 들고 돈다
 
@@ -2361,10 +2396,27 @@ class ServerIOMixin:
         except Exception:
             self._log_error("code_version")   # #28: 버전 '미상' 폴백의 진단 단서
 
+    async def _ensure_private_state(self):
+        """Verify Windows state ACLs before touching any server publications."""
+        if not ipc.IS_WINDOWS:
+            return
+        # TCP token path resolution may itself harden a cold default_state_dir.
+        token_path = await asyncio.to_thread(ipc.token_path, self.sock_path)
+        directory = os.path.dirname(os.path.abspath(token_path))
+        ok, detail = await asyncio.to_thread(ipc.ensure_private_state_dir, directory)
+        if not ok:
+            self._log_error("acl_verify", f"{directory}: {detail}", exc=False)
+            if os.environ.get("PYTMUX_STRICT_ACL") == "1":
+                raise ipc.WinAclVerificationError(detail)
+
     async def serve(self):
         self.loop = asyncio.get_running_loop()
         signals = self._install_signal_handlers()
         try:
+            try:
+                await self._ensure_private_state()
+            except ipc.WinAclVerificationError:
+                return  # The ACL diagnostic above already explains the startup failure.
             # 연결 인증 토큰(F1)을 listen **전에** 게시한다. 클라이언트는 0600 토큰
             # 파일을 읽어 hello/control 에 실어 보내고, handle_client 가 검증한다. listen
             # 후에 쓰면 재시작 직후 클라가 빈/구토큰을 읽을 창이 생기므로 먼저 쓴다.
@@ -2384,7 +2436,10 @@ class ServerIOMixin:
             if getattr(self, "_evict_stale_owner", False):
                 self._evicted_owner = self._evict_previous_owner()
             try:
-                ipc.write_token(self.sock_path, self.auth_token)
+                if ipc.IS_WINDOWS:
+                    await asyncio.to_thread(ipc.write_token, self.sock_path, self.auth_token)
+                else:
+                    ipc.write_token(self.sock_path, self.auth_token)
             except OSError:
                 self._log_error("write_token")
             # OS 별 listen 분기(Unix=AF_UNIX, Windows=TCP 루프백+포트파일)는 ipc 가 담당.

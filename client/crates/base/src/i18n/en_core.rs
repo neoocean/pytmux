@@ -33,6 +33,7 @@ pub static EN: &[(&str, &str)] = &[
     ("새 탭", "New tab"),
     ("새 탭 (Claude Code)", "New tab (Claude Code)"),
     ("탭 닫기", "Kill tab"),
+    ("탭 닫기 (앱까지)", "Close tab (with apps)"),
     ("다음 탭", "Next tab"),
     ("이전 탭", "Previous tab"),
     ("직전 탭", "Last tab"),

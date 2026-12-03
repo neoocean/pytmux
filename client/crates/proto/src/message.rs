@@ -532,6 +532,9 @@ pub struct TabPreviewPane {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Screen {
     pub pane: i64,
+    /// 넛지 원복 이후 PTY 출력을 처음 반영한 전환의 id.
+    #[serde(default)]
+    pub switch: Option<u64>,
     /// 대체 화면인가. 서버가 알려 주지 않으면 `None`.
     #[serde(default)]
     pub alt: Option<bool>,
@@ -622,6 +625,9 @@ pub struct BufferItem {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ScreenDelta {
     pub pane: i64,
+    /// 넛지 원복 이후 PTY 출력을 처음 반영한 전환의 id.
+    #[serde(default)]
+    pub switch: Option<u64>,
     /// 대체 화면인가. 서버가 알려 주지 않으면 `None`.
     #[serde(default)]
     pub alt: Option<bool>,

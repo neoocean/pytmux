@@ -1916,6 +1916,129 @@ fn the_cjk_font_setting_is_a_text_row_with_its_own_completing_prompt() {
     assert_eq!(view.screens.prompt_matches(), vec!["D2Coding"]);
 }
 
+fn switch_hold_layout(panes: &[i64]) -> ServerMessage {
+    let panes: Vec<_> = panes
+        .iter()
+        .enumerate()
+        .map(|(index, id)| serde_json::json!({"id": id, "x": index * 10, "y": 0, "w": 10, "h": 2}))
+        .collect();
+    serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": panes.len() * 10, "rows": 2,
+        "active": panes[0]["id"], "panes": panes
+    }))
+    .unwrap()
+}
+
+fn switch_hold_screen(pane: i64, text: &str, switch: Option<u64>) -> ServerMessage {
+    let mut msg = serde_json::json!({"t": "screen", "pane": pane, "rows": [[[text, {}]]]});
+    if let Some(id) = switch {
+        msg["switch"] = id.into();
+    }
+    serde_json::from_value(msg).unwrap()
+}
+
+fn switch_hold_status(wid: i64, id: u64, nudged: &[i64]) -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "status", "windows": [{"index": 0, "wid": wid, "name": "tab", "active": true}],
+        "switch_redraw": {"id": id, "wid": wid, "nudged": nudged}
+    }))
+    .unwrap()
+}
+
+fn held_tab_switch(panes: &[i64]) -> SessionView {
+    let (mut view, _tx, _sent) = harness();
+    view.state.hold_switches();
+    view.state.apply(switch_hold_layout(&[1]));
+    view.state.apply(switch_hold_screen(1, "old", None));
+    assert!(!view.state.apply(switch_hold_layout(panes)));
+    for &pane in panes {
+        assert!(!view.state.apply(switch_hold_screen(pane, "stale", None)));
+    }
+    view
+}
+
+#[test]
+fn switch_hold_waits_for_both_panes_and_forty_ms_of_quiet() {
+    let mut view = held_tab_switch(&[7, 8]);
+    view.state.apply(switch_hold_status(2, 11, &[7, 8]));
+    assert_eq!(view.state.held_count(), Some(3), "status가 화면 큐에 들어갔다");
+    assert_eq!(view.state.tabs().active().and_then(|tab| tab.wid), Some(2));
+    let start = Instant::now();
+    let at = |ms| start + std::time::Duration::from_millis(ms);
+    assert!(!view.tick_switch_hold(at(0)));
+
+    assert!(!view.state.apply(switch_hold_screen(7, "first", Some(11))));
+    assert!(!view.tick_switch_hold(at(10)));
+    assert!(!view.tick_switch_hold(at(50)), "한 패널만 왔는데 놓았다");
+
+    assert!(!view.state.apply(serde_json::from_value(serde_json::json!({
+        "t": "screen-delta", "pane": 8, "switch": 11, "rows": [[0, [["last", {}]]]]
+    })).unwrap()));
+    assert!(!view.tick_switch_hold(at(65)), "마지막 증거가 오자마자 놓았다");
+    assert!(!view.tick_switch_hold(at(104)));
+    assert_eq!(view.state.compose_pane(1).as_ref().map(|rows| rows[0].trim()), Some("old"));
+    assert!(view.state.compose_pane(7).is_none());
+    assert!(view.tick_switch_hold(at(105)));
+    assert_eq!(view.state.compose_pane(7).as_ref().map(|rows| rows[0].trim()), Some("first"));
+    assert_eq!(view.state.compose_pane(8).as_ref().map(|rows| rows[0].trim()), Some("last"));
+    assert!(view.state.compose_pane(1).is_none());
+    assert!(!view.tick_switch_hold(at(106)), "최종 화면을 두 번 표시했다");
+}
+
+#[test]
+fn switch_hold_without_evidence_releases_at_120_ms_of_quiet() {
+    for nudged in [None, Some(&[][..]), Some(&[7][..])] {
+        let mut view = held_tab_switch(&[7]);
+        if let Some(nudged) = nudged {
+            view.state.apply(switch_hold_status(2, 11, nudged));
+        }
+        let start = Instant::now();
+        let at = |ms| start + std::time::Duration::from_millis(ms);
+        assert!(!view.tick_switch_hold(at(0)));
+        assert!(!view.state.apply(switch_hold_screen(7, "new", None)));
+        assert!(!view.tick_switch_hold(at(5)));
+        assert!(!view.tick_switch_hold(at(124)));
+        assert!(view.tick_switch_hold(at(125)));
+    }
+}
+
+#[test]
+fn switch_hold_releases_at_600_ms_during_continuous_output() {
+    let mut view = held_tab_switch(&[7]);
+    view.state.apply(switch_hold_status(2, 11, &[7]));
+    assert!(!view.state.apply(switch_hold_screen(7, "new", Some(11))));
+    let start = Instant::now();
+    let at = |ms| start + std::time::Duration::from_millis(ms);
+    assert!(!view.tick_switch_hold(at(0)));
+    for ms in (30..600).step_by(30).chain([599]) {
+        assert!(!view.state.apply(switch_hold_screen(7, "running", None)));
+        assert!(!view.tick_switch_hold(at(ms)), "{ms}ms에 일찍 놓았다");
+    }
+    assert!(view.tick_switch_hold(at(600)), "계속 출력하는 패널을 600ms에 놓지 않았다");
+}
+
+#[test]
+fn switch_hold_ignores_late_evidence_when_switching_back() {
+    let mut view = held_tab_switch(&[7]);
+    view.state.apply(switch_hold_status(2, 11, &[7]));
+    assert!(!view.state.apply(switch_hold_screen(7, "B", Some(11))));
+    let start = Instant::now();
+    let at = |ms| start + std::time::Duration::from_millis(ms);
+    assert!(!view.tick_switch_hold(at(0)));
+
+    assert!(!view.state.apply(switch_hold_layout(&[1])));
+    assert!(!view.state.apply(switch_hold_screen(1, "stale A", None)));
+    view.state.apply(switch_hold_status(1, 12, &[1]));
+    assert!(!view.state.apply(switch_hold_screen(1, "late A", Some(10))));
+    assert!(!view.tick_switch_hold(at(10)));
+    assert!(!view.tick_switch_hold(at(50)), "앞서 A로 전환할 때의 id를 셌다");
+
+    assert!(!view.state.apply(switch_hold_screen(1, "new A", Some(12))));
+    assert!(!view.tick_switch_hold(at(60)));
+    assert!(view.tick_switch_hold(at(100)));
+    assert_eq!(view.state.compose_pane(1).as_ref().map(|rows| rows[0].trim()), Some("new A"));
+}
+
 #[test]
 fn a_tab_switch_is_shown_once_after_the_new_tab_settles() {
     // 탭 전환 깜빡임 — 붙잡은 메시지 수가 SWITCH_QUIET 동안 멎어야 놓고(한 번에 보인다),
@@ -11099,6 +11222,64 @@ fn a_typed_kill_tab_goes_out_without_the_confirm_board_on_every_typed_road() {
     }
 }
 
+#[test]
+fn a_typed_close_tab_sends_close_window_on_every_typed_road_local_and_remote() {
+    // pytmux-722 — 정본 `_run_command` 의 `close-tab` 갈래는 묻지 않고 `close_window` 를 보낸다.
+    // 원격 탭이어도 `remote_detach` 로 갈음하지 않는다(그건 원격 앱을 남긴다) — 거부는 서버 몫이다.
+    type Road = fn(&mut SessionView);
+    let roads: [(&str, Road); 3] = [
+        ("팔레트 close-tab", |v| {
+            v.handle_key(Key::Escape, Mods::NONE);
+            v.pump_headless();
+            v.handle_key(Key::Char(':'), Mods::NONE);
+            v.pump_headless();
+            for c in "close-tab".chars() {
+                v.handle_key(Key::Char(c), Mods::NONE);
+                v.pump_headless();
+            }
+            v.handle_key(Key::Enter, Mods::NONE);
+        }),
+        ("명령 줄 close-tab", |v| {
+            assert!(v.run_command_line("close-tab"));
+        }),
+        ("bind F8 close-tab", |v| {
+            v.config.binds = base::Config::parse("bind -n F8 close-tab").binds;
+            v.handle_key(Key::Function(8), Mods::NONE);
+        }),
+    ];
+    let local: Vec<ServerMessage> = vec![
+        layout_one_pane(),
+        serde_json::from_value(serde_json::json!({
+            "t": "status",
+            "windows": [{"index": 0, "name": "하나", "active": true}, {"index": 1, "name": "둘"}]
+        }))
+        .unwrap(),
+    ];
+    for (name, road) in roads {
+        for (board, messages) in [("로컬", local.clone()), ("원격", remote_tab_active())] {
+            let (mut view, tx, sent) = harness();
+            for msg in messages {
+                tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+            }
+            view.pump_headless();
+            road(&mut view);
+            view.pump_headless();
+            assert_eq!(view.screens.confirm_title(), None, "{name}·{board}: 확인 판이 떴다");
+            let closes: Vec<Command> = sent
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|o| match o {
+                    Outgoing::Command(
+                        c @ (Command::CloseWindow | Command::KillWindow | Command::RemoteDetach { .. }),
+                    ) => Some(c.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(closes, vec![Command::CloseWindow], "{name}·{board}: 나간 것이 정본과 다르다");
+        }
+    }
+}
 #[test]
 fn the_confirm_board_stands_exactly_where_the_core_gate_says() {
     // pytmux-624 — 키·클릭 입구의 확인 판은 `base::cmdline::confirm_gate` 한 표다(적합성 자가 그 표로

@@ -347,6 +347,8 @@ fn typed_kills_skip_the_confirm_board_and_keys_keep_it() {
         ("killw", false),
         ("kill-tab remote", false),
         ("killw remote", false),
+        ("close-tab", false),
+        ("close-tab remote", false),
         ("kill-pane", false),
         ("killp", false),
         ("kill-server", true),

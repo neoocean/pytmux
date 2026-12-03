@@ -1064,15 +1064,14 @@ _PROMPT_MARK_LINE_RE = re.compile(r"^[>❯][ \xa0]+\S")
 #: 스크롤백을 훑는 쪽(`promptblocks`)이 「첫 칸만 보고 후보를 거르는」 축소에 쓴다.
 #: 1만 줄을 통째로 문자열로 만들어 정규식을 거는 것은 실측 0.45초라 프레임마다 못 한다 —
 #: 첫 칸만 보면 4.4ms 다. **판정 자체는 그래도 위 정규식 하나**이고, 이 표는 그 정규식이
-#: 절대 매치할 수 없는 줄을 미리 버리는 것뿐이다. 둘이 갈라지면 블록 경계가 프롬프트
-#: 점프와 조용히 어긋나므로 시험이 둘을 대조한다(`test_claude_prompt_blocks`).
+#: 절대 매치할 수 없는 줄을 미리 버리는 것뿐이다. 기록이 없을 때 블록 경계와
+#: 프롬프트 점프가 같은 화면 판정을 쓰는지 시험에서 대조한다.
 PROMPT_MARK_FIRST = (">", "❯")
 
 
 def claude_prompt_marks(texts) -> list:
-    """스크롤백+화면 행 텍스트에서 **제출된 사용자 프롬프트** 줄의 인덱스를 위→아래
-    순서로 돌려준다(없으면 []). `esc ctrl+↑/↓` 프롬프트 점프의 목표 지점 — 한 프롬프트
-    (=한 턴의 시작)당 하나다. 순수 함수(패널/서버 비의존)라 단위 테스트가 쉽다.
+    """스크롤백과 화면에서 프롬프트 후보 행을 위→아래 순서로 돌려준다.
+    세션 기록이 없을 때 블록과 프롬프트 점프(`esc ctrl+↑/↓`)의 경계로 쓴다.
 
     ★ **입력 박스 줄은 빼낸다**(pytmux-702): 현행 Claude 의 입력칸은 위아래 가로줄 사이의
     `❯ …` 줄이라 위 정규식에 그대로 걸린다. 칸이 비면 몸글이 없어 안 걸리지만, 첫 화면
@@ -1080,11 +1079,43 @@ def claude_prompt_marks(texts) -> list:
     글이 프롬프트가 됐다(P0 실측 2026-12-01). 제출된 프롬프트 줄 바로 위는 구획선이 아니다."""
     texts = list(texts or ())
     return [i for i, ln in enumerate(texts)
-            if is_prompt_mark_line(ln, texts[i - 1] if i else None)]
+            if is_prompt_mark_line(ln, texts[i - 1] if i else None)
+            and not is_selection_cursor(ln, texts[i + 1:i + 1 + _SELECT_LOOKAHEAD])]
+
+
+# ★ Claude 의 **선택 목록**(AskUserQuestion · 권한 묻기 · /model 고르기)은 고른 항목에
+#   `❯ N. …` 커서를 단다 — 0열 `❯` + 공백 + 내용이라 프롬프트 줄 정규식을 그대로 통과한다.
+#   그래서 질문 화면 한가운데(선택지 사이)에 블록 경계가 그어졌다(pytmux-724 제보).
+#   가르는 근거는 목록 **아래의 조작 안내**다: 그 화면은 언제나 `Enter to select ·
+#   … · Esc to cancel` 류 꼬리줄을 단다. 제출된 프롬프트 뒤에는 응답 머리(`⏺`)가 오므로
+#   찾기는 거기서 멈춘다 — `1.` 로 시작하는 진짜 프롬프트를 잘못 빼지 않게.
+_SELECT_CURSOR_RE = re.compile(r"^❯\s+\d+\.\s")
+_SELECT_FOOTER_RE = re.compile(
+    r"\bEnter to (?:select|confirm)\b|\bEsc to (?:cancel|exit|go back)\b")
+_SELECT_STOP_RE = re.compile(r"^[⏺●]\s")
+_SELECT_LOOKAHEAD = 40
+
+
+def is_selection_cursor(text, after) -> bool:
+    """`text` 가 선택 목록의 커서 줄(`❯ 1. …`)인가 — `after` 는 그 아래 줄들(위→아래).
+
+    아래에 선택 화면의 조작 안내가 있으면 참이다. 응답 머리(`⏺`)나 다른 마커 줄을 만나면
+    그 앞까지만 본다(그 너머는 다른 턴이다)."""
+    if not _SELECT_CURSOR_RE.match(text or ""):
+        return False
+    for n, ln in enumerate(after or ()):
+        if n >= _SELECT_LOOKAHEAD:
+            break
+        ln = ln or ""
+        if _SELECT_FOOTER_RE.search(ln):
+            return True
+        if _SELECT_STOP_RE.match(ln) or _SELECT_CURSOR_RE.match(ln):
+            break
+    return False
 
 
 def is_prompt_mark_line(text, prev=None) -> bool:
-    """`text` 가 제출된 프롬프트 줄인가 — `prev` 는 바로 윗줄(모르면 None).
+    """`text` 가 화면의 프롬프트 후보인가. `prev` 는 바로 윗줄(모르면 None).
 
     `claude_prompt_marks` 와 줄 단위로 훑는 쪽(`promptblocks`)이 **같은 판정**을 쓰게 한
     자리다. 윗줄이 입력 구획선이면 입력 박스 줄이다(pytmux-702)."""

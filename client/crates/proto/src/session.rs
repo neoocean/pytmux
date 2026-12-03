@@ -1629,6 +1629,15 @@ impl SearchResults {
     }
 }
 
+/// 붙잡은 탭 전환의 넛지 결과를 기다리는 패널들.
+#[derive(Debug, Clone, serde::Deserialize)]
+struct SwitchRedraw {
+    id: u64,
+    wid: i64,
+    #[serde(rename = "nudged")]
+    pending: std::collections::HashSet<i64>,
+}
+
 /// 서버 세션의 현재 모습.
 #[derive(Debug, Default, Clone)]
 pub struct SessionState {
@@ -1789,6 +1798,7 @@ pub struct SessionState {
     /// 붙잡아 둔 화면 메시지들(`Layout`·`Screen`·`ScreenDelta` — **온 차례 그대로**).
     /// `Some` 이면 지금 붙잡는 중이다. 놓으면([`release_hold`](Self::release_hold)) 한꺼번에 먹인다.
     held: Option<Vec<ServerMessage>>,
+    switch_redraw: Option<SwitchRedraw>,
 }
 
 impl SessionState {
@@ -1806,6 +1816,19 @@ impl SessionState {
         //   먹이지 않고 모은다. 화면에는 **옛 탭이 그대로** 남고, 뷰가 새 탭의 다시 그리기가
         //   잦아들었다고 볼 때 한꺼번에 먹여 한 프레임으로 바꾼다(`release_hold`).
         if self.hold_switches {
+            // 큐에 들어가는 화면도 수신 시점에 증거로 센다.
+            if let Some(redraw) = &mut self.switch_redraw {
+                let evidence = match &msg {
+                    ServerMessage::Screen(screen) => screen.switch.map(|id| (id, screen.pane)),
+                    ServerMessage::ScreenDelta(delta) => delta.switch.map(|id| (id, delta.pane)),
+                    _ => None,
+                };
+                if let Some((id, pane)) = evidence
+                    && id == redraw.id
+                {
+                    redraw.pending.remove(&pane);
+                }
+            }
             let screenish = matches!(
                 msg,
                 ServerMessage::Layout(_) | ServerMessage::Screen(_) | ServerMessage::ScreenDelta(_)
@@ -1847,11 +1870,17 @@ impl SessionState {
         self.held.as_ref().map(Vec::len)
     }
 
+    /// 현재 전환에서 넛지한 모든 패널의 화면 증거를 받았나.
+    pub fn switch_redraw_settled(&self) -> bool {
+        self.switch_redraw.as_ref().is_some_and(|redraw| redraw.pending.is_empty())
+    }
+
     /// 붙잡은 것을 **차례 그대로** 한꺼번에 먹인다 → 화면이 달라졌나.
     pub fn release_hold(&mut self) -> bool {
         let Some(held) = self.held.take() else {
             return false;
         };
+        self.switch_redraw = None;
         let mut changed = false;
         for msg in held {
             changed |= self.apply_now(msg);
@@ -2044,8 +2073,21 @@ impl SessionState {
                 // 친 것과 같다(정본 `client._on_active_tab_switched` 와 같은 규칙). 첫 status
                 // (앞 탭이 없음)는 전환이 아니다 · 같은 탭의 status 는 안 센다(루프 방지).
                 let active_tab = tabs.active();
-                let switch_redraw_wid = status.fields.get("switch_redraw")
-                    .and_then(|marker| marker.get("wid"))
+                let switch_redraw = status.fields.get("switch_redraw");
+                if self.held.is_some() {
+                    if let Some(redraw) = switch_redraw
+                        .and_then(|marker| <SwitchRedraw as serde::Deserialize>::deserialize(marker).ok())
+                    {
+                        if self.switch_redraw.as_ref().is_none_or(|current| current.id != redraw.id) {
+                            self.switch_redraw = (!redraw.pending.is_empty()).then_some(redraw);
+                        }
+                    } else if let (Some(tab), Some(current)) = (active_tab, &self.switch_redraw)
+                        && (tab.remote || tab.wid != Some(current.wid))
+                    {
+                        self.switch_redraw = None;
+                    }
+                }
+                let switch_redraw_wid = switch_redraw.and_then(|marker| marker.get("wid"))
                     .and_then(serde_json::Value::as_i64);
                 let server_redrew = switch_redraw_wid.is_some()
                     && active_tab.is_some_and(|tab| !tab.remote && tab.wid == switch_redraw_wid);

@@ -43,6 +43,8 @@ pub enum Action {
     NewClaudeTab,
     /// 지금 탭을 닫는다.
     KillTab,
+    /// 지금 탭을 닫되 탭 안 앱·셸·손자까지 끝낸다(pytmux-722 `close-tab` · 확인 없음 · 로컬 탭).
+    CloseTab,
     NextTab,
     PrevTab,
     /// 직전에 보던 탭으로.
@@ -454,6 +456,7 @@ impl Action {
             Action::NewTab => "새 탭",
             Action::NewClaudeTab => "새 탭 (Claude Code)",
             Action::KillTab => "탭 닫기",
+            Action::CloseTab => "탭 닫기 (앱까지)",
             Action::NextTab => "다음 탭",
             Action::PrevTab => "이전 탭",
             Action::LastTab => "직전 탭",
@@ -1440,6 +1443,7 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("new-tab", "탭", Action::NewTab),
     pe("new-claude-tab", "탭", Action::NewClaudeTab),
     pe("kill-tab", "탭", Action::KillTab),
+    pe("close-tab", "탭", Action::CloseTab),
     pe("next-tab", "탭", Action::NextTab),
     pe("previous-tab", "탭", Action::PrevTab),
     pe("last-tab", "탭", Action::LastTab),
@@ -2148,10 +2152,11 @@ fn variant_index(action: Action) -> usize {
         Action::FontScaleReset => 107,
         Action::ToggleFullscreen => 112,
         Action::SearchAll => 115,
+        Action::CloseTab => 120,
     }
 }
 
-const ACTION_COUNT: usize = 120;
+const ACTION_COUNT: usize = 121;
 
 /// **전수 목록** — 액션 하나도 빠지지 않는다(위 `variant_index` 의 와일드카드 없는 match 가
 /// 빠짐을 막고, 아래 개수 단언이 중복·누락을 막는다).
@@ -2174,6 +2179,7 @@ pub fn all_actions() -> Vec<Action> {
         Action::NewTab,
         Action::NewClaudeTab,
         Action::KillTab,
+        Action::CloseTab,
         Action::NextTab,
         Action::PrevTab,
         Action::LastTab,

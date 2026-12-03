@@ -640,6 +640,9 @@ class Server(*_SERVER_BASES):
             self.new_window(sess, path=opt("-c"))
         elif c in ("kill-window", "killw", "kill-tab", "killt"):
             self.kill_window(sess)
+        elif c == "close-tab":
+            # pytmux-722 — 탭의 앱·셸·손자까지 끝낸다(cmd 경로 close_window 와 같은 메서드).
+            self.close_window(sess)
         elif c in ("split-window", "splitw"):
             # tmux 규약: -h = 좌우(lr), -v/기본 = 상하(tb), -c <경로> = 시작 디렉토리.
             self.split_pane(sess, "lr" if "-h" in args else "tb", path=opt("-c"))

@@ -45,6 +45,7 @@ CASES = [
     ("new-window", "new-window"),
     ("new-claude-tab", "new-claude-tab"),
     ("kill-tab", "kill-tab"),
+    ("close-tab", "close-tab"),
     ("next-tab", "next-tab"),
     ("prev", "prev"),
     ("last", "last"),
@@ -169,6 +170,8 @@ CASES = [
 REMOTE = {"host": "box1", "active": 3}
 REMOTE_CASES = [
     ("kill-tab remote", "kill-tab"),
+    # close-tab 은 원격에서도 close_window 를 보낸다 — 거부는 서버 몫(pytmux-722).
+    ("close-tab remote", "close-tab"),
     ("killw remote", "killw"),
     ("pin remote", "pin"),
     ("unpin remote", "unpin"),

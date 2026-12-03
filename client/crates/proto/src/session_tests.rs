@@ -2315,6 +2315,48 @@ fn a_tab_switch_shows_no_intermediate_frame_until_released() {
     assert!(state.compose_pane(1).is_none(), "옛 탭의 패널이 남았다");
 }
 
+#[test]
+fn switch_redraw_evidence_is_scoped_to_the_current_hold_and_id() {
+    let mut state = SessionState::new();
+    state.hold_switches();
+    state.apply(layout_msg(&[(1, 6)]));
+    state.apply(layout_msg(&[(7, 6), (8, 6)]));
+    let marker = |id: u64, nudged: &[i64]| {
+        serde_json::from_value(serde_json::json!({
+            "t": "status", "switch_redraw": {"id": id, "wid": 2, "nudged": nudged}
+        }))
+        .unwrap()
+    };
+    let evidence = |id: u64, pane: i64| {
+        serde_json::from_value(serde_json::json!({"t": "screen", "pane": pane, "switch": id}))
+            .unwrap()
+    };
+
+    state.apply(marker(1, &[7, 8, 8]));
+    assert!(!state.apply(evidence(1, 7)));
+    assert!(!state.switch_redraw_settled());
+    state.apply(marker(1, &[7, 8, 8]));
+    assert!(!state.apply(evidence(1, 8)));
+    assert!(state.switch_redraw_settled(), "같은 id의 status가 증거를 지웠다");
+
+    state.apply(marker(2, &[7]));
+    assert!(!state.switch_redraw_settled(), "새 id에 이전 전환의 증거가 남았다");
+    assert!(!state.apply(evidence(1, 7)));
+    assert!(!state.switch_redraw_settled(), "이전 전환의 화면을 셌다");
+    assert!(!state.apply(evidence(2, 8)));
+    assert!(!state.switch_redraw_settled(), "넛지하지 않은 패널의 화면을 셌다");
+    assert!(!state.apply(evidence(2, 7)));
+    assert!(state.switch_redraw_settled());
+
+    state.apply(marker(3, &[]));
+    assert!(!state.switch_redraw_settled(), "넛지한 패널이 없는 전환을 완료로 셌다");
+    state.apply(marker(4, &[7]));
+    assert!(!state.apply(evidence(4, 7)));
+    assert!(state.switch_redraw_settled());
+    assert!(state.release_hold());
+    assert!(!state.switch_redraw_settled(), "붙잡기를 놓은 뒤 증거가 남았다");
+}
+
 /// 대조군 — 같은 패널의 크기 변화(창 끌기)와 패널 닫기는 **전환이 아니다**. 그것까지 붙잡으면
 /// 창을 끄는 동안 화면이 굳는다. 그리고 켜지 않은 상태(시험 뷰)는 종전 그대로다.
 #[test]

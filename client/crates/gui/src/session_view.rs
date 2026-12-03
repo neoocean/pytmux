@@ -906,6 +906,9 @@ pub(crate) const HELLO_DEFER_MAX: std::time::Duration = std::time::Duration::fro
 /// 여러 조각으로 오므로 「한 조각이 왔다」가 아니라 「조각이 멎었다」로 끝을 잰다.
 pub(crate) const SWITCH_QUIET: std::time::Duration = std::time::Duration::from_millis(120);
 
+/// 넛지한 모든 패널의 화면이 온 뒤에 적용하는 정숙 시간.
+const SWITCH_SETTLED_QUIET: std::time::Duration = std::time::Duration::from_millis(40);
+
 /// 붙잡기의 상한 — 앱이 쉬지 않고 그려도(진행 표시줄) 전환은 이 안에 보인다.
 pub(crate) const SWITCH_MAX: std::time::Duration = std::time::Duration::from_millis(600);
 
@@ -4994,7 +4997,9 @@ impl SessionView {
             )
             .with_horizontal_padding(4.)
             .with_background_color(palette::SELECTED_BG)
-            .with_border(Border::bottom(1.).with_border_color(theme::FOCUS))
+            // ⛔ 밑선을 긋지 않는다(pytmux-724) — 이 바는 블록의 **경계가 아니라** 화면 위로
+            //    잘린 블록의 머리다. 주황 밑선이 블록 경계처럼 읽혀 «경계가 엉뚱한 데 그어진다»는
+            //    제보가 됐다. 머리임은 배경색이 말한다 · 경계선은 실제 블록 시작에만 그린다.
             .finish();
             let sized = ConstrainedBox::new(bar)
                 .with_width(pane.w as f32 * cw)
@@ -5110,10 +5115,10 @@ impl SessionView {
                         .finish(),
                     );
                 }
+                // 밑선 없음 — 위 스티키 바와 같은 까닭(pytmux-724 · 경계처럼 읽힌다).
                 let bar = Container::new(lines.finish())
                     .with_horizontal_padding(4.)
                     .with_background_color(palette::SELECTED_BG)
-                    .with_border(Border::bottom(1.).with_border_color(theme::FOCUS))
                     .finish();
                 let sized = ConstrainedBox::new(bar)
                     .with_width(f32::from(spot.w) * cw)
@@ -6096,9 +6101,8 @@ impl SessionView {
 
     /// 탭 전환 붙잡기를 놓을 때인가 → 놓아서 화면이 바뀌었나.
     ///
-    /// 붙잡은 메시지 수가 [`SWITCH_QUIET`] 동안 그대로면(새 탭의 full 과 다시 그리기가 다
-    /// 왔다) 놓는다. 앱이 계속 그려도 [`SWITCH_MAX`] 에서는 놓는다 — 전환이 안 보이는 것이
-    /// 깜빡임보다 나쁘다.
+    /// 모든 넛지의 화면 증거를 받으면 [`SWITCH_SETTLED_QUIET`], 그 외에는 [`SWITCH_QUIET`] 동안
+    /// 붙잡은 메시지 수가 그대로일 때 놓는다. 앱이 계속 그려도 [`SWITCH_MAX`] 에서는 놓는다.
     pub(crate) fn tick_switch_hold(&mut self, now: Instant) -> bool {
         let Some(count) = self.state.held_count() else {
             self.switch_hold = None;
@@ -6110,7 +6114,12 @@ impl SessionView {
             None => (now, now),
         };
         self.switch_hold = Some((count, since, last));
-        if now.duration_since(last) >= SWITCH_QUIET || now.duration_since(since) >= SWITCH_MAX {
+        let quiet = if self.state.switch_redraw_settled() {
+            SWITCH_SETTLED_QUIET
+        } else {
+            SWITCH_QUIET
+        };
+        if now.duration_since(last) >= quiet || now.duration_since(since) >= SWITCH_MAX {
             self.switch_hold = None;
             let changed = self.state.release_hold();
             self.reconcile_block_pick(changed);

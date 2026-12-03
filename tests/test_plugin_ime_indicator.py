@@ -761,7 +761,12 @@ async def test_badge_stays_at_prompt_when_cursor_hidden_in_split():
     try:
         app = make_app(sock, None, None)
         async with app.run_test(size=(80, 24)) as pilot:
-            await pilot.pause(0.3)
+            # 셸 프롬프트가 먼저 닿게 둔다 — Windows 셸 생성은 비동기라(pytmux-718)
+            # 고정 대기 뒤에 서버 프레임이 와서 아래에서 손으로 심은 layout·화면을
+            # 덮어쓸 수 있었다(합본 게이트 2026-12-03 실측 · 단독 실행은 녹색).
+            await wait_until(pilot, lambda: any(
+                c and c[1] and c[1][0] > 0 for c in app.pane_content.values()),
+                timeout=15.0)
             app.ime_show = True
             app.ime_state = "한"
             app._ime_os = False

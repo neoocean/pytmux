@@ -12,6 +12,7 @@ import time
 from . import ipc, proc, ptyhostmgr, pty_backend, version
 from .model import Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
+from .ptyhostclient import _RemotePtyProcess
 
 # Windows 리드로우 넛지에서 늘린 크기를 유지하는 시간(초).
 _WIN_NUDGE_GAP = 0.15
@@ -331,7 +332,13 @@ class ServerPersistMixin:
                 return "not-mine"
             if ipc.read_token(self.sock_path) != self.auth_token:
                 try:
-                    ipc.write_token(self.sock_path, self.auth_token)
+                    # Windows 는 디렉터리가 검증되지 않았으면 icacls 를 다시 띄운다
+                    # (pytmux-719) — 루프를 막지 않게 작업 스레드에서 쓴다.
+                    if ipc.IS_WINDOWS:
+                        await asyncio.to_thread(
+                            ipc.write_token, self.sock_path, self.auth_token)
+                    else:
+                        ipc.write_token(self.sock_path, self.auth_token)
                     fixed.append("token")
                 except OSError:
                     self._log_error("endpoint_keeper_token")
@@ -827,14 +834,18 @@ class ServerPersistMixin:
         for p in self._all_panes():
             self._nudge_winsize(p)
 
-    def _nudge_window_for_switch(self, win):
+    def _nudge_window_for_switch(self, win, switch_id=None, client=None):
+        wait = (switch_id, client) if switch_id is not None else None
         nudged = []
         for p in win.panes():
-            self._nudge_winsize(p, win_gap=_WIN_SWITCH_NUDGE_GAP)
+            if wait is not None:
+                p._switch_wait = wait
+                p._switch_arm = None
+            self._nudge_winsize(p, win_gap=_WIN_SWITCH_NUDGE_GAP, switch_wait=wait)
             nudged.append(p.id)
         return nudged
 
-    def _nudge_winsize(self, p, *, win_gap=_WIN_NUDGE_GAP) -> None:
+    def _nudge_winsize(self, p, *, win_gap=_WIN_NUDGE_GAP, switch_wait=None) -> None:
         """패널 PTY 의 winsize 를 한 줄 줄였다 되돌려 앱이 화면 전체를 다시 그리게 한다.
 
         리드로우 유발(`_induce_redraw_all`·Claude 자동 완화 `_auto_redraw_pane`)의
@@ -872,19 +883,30 @@ class ServerPersistMixin:
             pty.set_winsize(p.rows + 1 if windows else max(1, p.rows - 1), p.cols)
         except OSError:
             return
+        key = getattr(p, "pane_key", None)
         if windows:
-            loop.call_later(win_gap, self._nudge_restore, p)
+            loop.call_later(win_gap, self._nudge_restore, p, pty, key, switch_wait)
         else:
-            self._nudge_restore(p)
+            self._nudge_restore(p, pty, key, switch_wait)
 
     @staticmethod
-    def _nudge_restore(p) -> None:
-        """`_nudge_winsize` 의 둘째 걸음 — 패널의 현재 치수로 되돌린다(닫힌 패널은 무시)."""
+    def _nudge_restore(p, original, key, wait) -> None:
+        """Restore current dimensions, ignoring timers for replaced PTYs or switches."""
         pty = getattr(p, "pty", None)
         if pty is None:
             return
+        if pty is not original:
+            # A pending local PTY can finish opening during the nudge.
+            if (not isinstance(original, pty_backend.PendingPty)
+                    or key is None or getattr(p, "pane_key", None) != key):
+                return
+        if wait is not None and getattr(p, "_switch_wait", None) is not wait:
+            return
         try:
-            pty.set_winsize(p.rows, p.cols)
+            if wait is not None and isinstance(pty, _RemotePtyProcess):
+                pty.set_winsize(p.rows, p.cols, switch=wait[0])
+            elif pty.set_winsize(p.rows, p.cols) is not False and wait is not None:
+                p._switch_arm = (*wait, p._rx_bytes)
         except OSError:
             pass
 

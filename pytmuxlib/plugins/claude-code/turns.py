@@ -169,17 +169,20 @@ class TurnParser:
     def push_event(self, ev: dict) -> bool:
         if ev.get("isSidechain") is True:
             return False                 # 서브에이전트 대화는 뺀다(설계 Q6 기본값)
+        message = ev.get("message")
+        if not isinstance(message, dict):
+            return False
         kind = ev.get("type")
+        content = message.get("content")
         if kind == "user":
-            return self._user(ev)
+            return self._user(ev, content)
         if kind == "assistant":
-            return self._assistant(ev)
+            return self._assistant(content)
         return False
 
-    def _user(self, ev) -> bool:
+    def _user(self, ev, content) -> bool:
         if ev.get("isMeta") is True:
             return False
-        content = (ev.get("message") or {}).get("content")
         at = ev.get("timestamp") if isinstance(ev.get("timestamp"), str) else ""
         if isinstance(content, str):
             return self._user_text(content, at)
@@ -237,8 +240,7 @@ class TurnParser:
         self.turns.append(Turn("prompt", _clip(_clean(body), MAX_TEXT), at))
         return True
 
-    def _assistant(self, ev) -> bool:
-        content = (ev.get("message") or {}).get("content")
+    def _assistant(self, content) -> bool:
         if not isinstance(content, list) or not self.turns:
             return False                 # 시작 없는 답(이어받은 세션의 앞부분)은 버린다
         turn = self.turns[-1]
@@ -262,7 +264,10 @@ class TurnParser:
         return changed
 
     def _resolve(self, block) -> bool:
-        tool = self._pending.pop(block.get("tool_use_id"), None)
+        tool_id = block.get("tool_use_id")
+        if not isinstance(tool_id, str):
+            return False
+        tool = self._pending.pop(tool_id, None)
         if tool is None:
             return False                 # 짝 없는 결과는 버린다(Rust 와 같다)
         text = _result_text(block.get("content")).lstrip()
@@ -286,29 +291,40 @@ class TurnFile:
         self.path = path
         self.offset = 0
         self.parser = TurnParser()
+        self.ready = False
 
     def refresh(self) -> bool:
         try:
             size = os.path.getsize(self.path)
-        except OSError:
-            return False
-        if size < self.offset:
-            self.offset = 0
-            self.parser = TurnParser()
-        if size == self.offset:
-            return False
-        try:
+            if self.ready and size == self.offset:
+                return False
+            offset = self.offset if size >= self.offset else 0
             with open(self.path, "rb") as fh:
-                fh.seek(self.offset)
+                fh.seek(offset)
                 data = fh.read()
         except OSError:
+            self.ready = False
             return False
+        self.ready = True
+        changed = False
+        if offset != self.offset:
+            changed = bool(self.parser.turns)
+            self.offset = offset
+            self.parser = TurnParser()
         nl = data.rfind(b"\n")
-        if nl == -1:
-            return False
-        done = data[:nl + 1]
-        self.offset += len(done)
-        return self.parser.feed_lines(done.decode("utf-8", "replace").splitlines())
+        if nl != -1:
+            done = data[:nl + 1]
+            self.offset += len(done)
+            changed |= self.parser.feed_lines(done.decode("utf-8", "replace").splitlines())
+        return changed
+
+    def refresh_prompts(self, previous):
+        """이어 읽고, 화면 앵커에 쓰는 프롬프트·명령의 정규화 스냅샷을 돌려준다."""
+        changed = self.refresh()
+        if not self.ready or (not changed and previous is not None):
+            return previous
+        return tuple(" ".join(turn.prompt.split()) for turn in self.turns
+                     if turn.kind in ("prompt", "command"))
 
     @property
     def turns(self):

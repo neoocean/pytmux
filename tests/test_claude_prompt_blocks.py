@@ -1,4 +1,4 @@
-"""Claude 패널의 **턴 블록**(pytmux-21) — 프롬프트 마커가 경계다.
+"""Claude 패널의 턴 블록(pytmux-21)에서 화면 판정과 공통 와이어 계약을 확인한다.
 
 # 이 테스트가 지키는 계약
 
@@ -108,6 +108,39 @@ async def test_the_input_box_line_is_not_a_turn_and_the_last_turn_ends_above_it(
     assert "end" not in blocks[0]
 
 
+_SELECT_FOOTER = "Enter to select · Tab/Arrow keys to navigate · Esc to cancel"
+
+
+async def test_a_selection_cursor_in_a_question_is_not_a_turn():
+    """pytmux-724 (제보 2026-12-03): AskUserQuestion 의 선택 커서 `❯ 1. …` 가 프롬프트로
+    잡혀 질문 한가운데(선택지 사이)에 블록 경계가 그어졌다. 목록 아래에 조작 안내가 있으면
+    그 줄은 커서다 — 블록도, 프롬프트 점프 목표도 아니다."""
+    pane = _FakePane(cols=80, rows=14).write(
+        "> 진짜 프롬프트", "⏺ 답을 하다 묻는다",
+        "서버도 Dev 를 읽나요?",
+        "❯ 1. 모름, 계획에 확인 단계로", "     서버 소스에서 확인한다",
+        "  2. 서버도 Dev 를 읽는다", "  3. 서버는 안 읽는다",
+        _SELECT_FOOTER,
+    )
+    texts = pane.texts()
+    first = texts.index("> 진짜 프롬프트")
+    assert [b["start"] for b in promptblocks.wire(pane)] == [first]
+    assert claude.claude_prompt_marks(texts) == [first]
+
+
+async def test_a_real_prompt_that_starts_with_a_number_stays_a_turn():
+    """724 의 반대쪽: `❯ 1. …` 로 시작하는 **제출된** 프롬프트는 그대로 블록이다. 응답 머리
+    (`⏺`)를 만나면 안내 찾기를 멈춘다 — 그 너머의 질문 화면 안내에 끌려가지 않는다."""
+    pane = _FakePane(cols=80, rows=14).write(
+        "❯ 1. 이 순서로 고쳐 줘", "  2. 그다음 시험", "⏺ 알겠습니다",
+        "❯ 1. 네", "  2. 아니오", _SELECT_FOOTER,
+    )
+    texts = pane.texts()
+    first = texts.index("❯ 1. 이 순서로 고쳐 줘")
+    assert [b["start"] for b in promptblocks.wire(pane)] == [first]
+    assert claude.claude_prompt_marks(texts) == [first]
+
+
 async def test_without_an_input_box_the_last_turn_keeps_no_end():
     """대조군: 입력 박스가 없으면(권한 대화 상자 · 옛 UI) 종전대로 끝을 안 싣는다.
     구획선이 있어도 그 아래가 `❯` 줄이 아니면 입력 박스가 아니다."""
@@ -136,11 +169,7 @@ async def test_a_shell_pane_contributes_nothing():
 
 
 async def test_a_pane_without_any_prompt_has_no_turns():
-    """아직 프롬프트를 안 보낸 Claude 패널 — 빈 목록이 아니라 **없음**(None)이다.
-
-    클라는 None 을 "보낼 것 없음"으로 읽는다. 빈 목록을 보내면 프레임만 늘고,
-    받는 쪽에서는 "블록 기능이 켜졌는데 비었다"와 구별이 안 된다.
-    """
+    """화면 후보도 세션 기록도 없으면 레지스트리가 다음 출처를 검사한다."""
     pane = _FakePane().write("Claude 배너", "무엇을 도와드릴까요?")
     assert promptblocks.wire(pane) is None
 

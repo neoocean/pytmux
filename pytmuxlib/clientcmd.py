@@ -519,6 +519,11 @@ class _CommandMixin:
                               index=self._active_tab_index())
             else:
                 self.send_cmd("kill_window")
+        elif c == "close-tab":
+            # pytmux-722: kill-tab 과 달리 탭의 앱·셸·손자까지 끝낸다. 원격 탭은 서버가
+            # §1.7-c 로 거부한다(remote_detach 로 갈음하지 않는다 — 원격 앱이 계속 돈다).
+            # 명령으로 친 것은 확인 없이 닫는다(pytmux-624 · kill-tab 과 같다).
+            self.send_cmd("close_window")
         elif c in ("next-tab", "next-window", "next"):
             self.send_cmd("next_window")
         elif c in ("previous-tab", "prev-tab", "previous-window", "prev"):

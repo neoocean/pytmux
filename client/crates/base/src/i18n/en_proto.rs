@@ -227,6 +227,7 @@ pub static EN: &[(&str, &str)] = &[
     ("탭 고정(오른쪽 구역으로·실수 닫기 방지)", "Pin tab (move to right zone · prevent accidental close)"),
     ("탭 교환 (-t N)", "Swap tabs (-t N)"),
     ("탭 삭제 (= kill-window)", "Delete tab (= kill-window)"),
+    ("탭 닫기 — 탭 안 앱·셸까지 끝낸다 (로컬 탭)", "Close tab — also ends the apps and shells in it (local tabs)"),
     ("탭 선택 (-t N)", "Select tab (-t N)"),
     ("탭 이동 (-t N)", "Move tab (-t N)"),
     ("탭 자동 이름 [on|off]", "Auto-rename tab [on|off]"),

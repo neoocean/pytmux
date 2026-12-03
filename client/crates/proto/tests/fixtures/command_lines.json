@@ -84,6 +84,17 @@
       ]
     },
     {
+      "key": "close-tab",
+      "line": "close-tab",
+      "effects": [
+        {
+          "wire": {
+            "action": "close_window"
+          }
+        }
+      ]
+    },
+    {
       "key": "next-tab",
       "line": "next-tab",
       "effects": [
@@ -1403,6 +1414,18 @@
             "action": "remote_detach",
             "host": "box1",
             "index": 3
+          }
+        }
+      ],
+      "ctx": "remote"
+    },
+    {
+      "key": "close-tab remote",
+      "line": "close-tab",
+      "effects": [
+        {
+          "wire": {
+            "action": "close_window"
           }
         }
       ],

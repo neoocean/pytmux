@@ -82,6 +82,20 @@ def test_windows_defers_restore():
     assert p.log == [(31, 100), (30, 100)], p.log
 
 
+def test_windows_restores_after_pending_pty_activates():
+    p = _Pane()
+    p.pane_key = "opening"
+    pending = p.pty = pty_backend.PendingPty(None)
+    loop = _Loop()
+    with patched(pty_backend, IS_WINDOWS=True):
+        _Srv(loop)._nudge_winsize(p)
+    p.pty = _Pty(p.log)
+    pending.activate(p.pty)
+    _, restore, args = loop.later.pop()
+    restore(*args)
+    assert p.log == [(31, 100), (30, 100)]
+
+
 def test_windows_grows_instead_of_shrinking():
     """☠ Windows 는 **늘렸다** 되돌린다(pytmux-553).
 

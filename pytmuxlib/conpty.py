@@ -30,8 +30,8 @@ winpty-rs(`andfoy/winpty-rs` `pty_impl.rs`)를 detached(콘솔-less = 데몬 동
      파이프는 이 빌드에서 미도달) — 스트리밍을 막던 건 **overlapped+0버퍼**라 그 둘만 제거.
   ③ **블로킹 ReadFile**: 전용 리더 스레드가 동기 블로킹 ReadFile 로 raw 바이트를 읽는다
      (`pty_backend._OwnedConPty`). write 도 동기 블로킹 WriteFile(§1.1③ — 비-UTF-8 무손상).
-     `close()` 의 `ClosePseudoConsole` 가 conhost 쓰기단을 닫아 read 가 EOF(0)/BROKEN_PIPE 로
-     빠져나오고, `CancelIoEx` 가 in-flight read 를 깨운다 → 스레드 정상 종료.
+     Keep reading during ClosePseudoConsole so conhost can flush its final output.
+     The reader exits when conhost closes the writer end (EOF/BROKEN_PIPE).
 
 서버 feed 경로(`vtparse.VTTokenizer`)는 영속 incremental decoder 로 바이트 경계를 carry 하므로
 **raw 바이트만 받으면 Unix PTY 와 동일하게 무손상**이다(read 가 디코드 안 함 = 손상 원점 회피).
@@ -77,11 +77,13 @@ Claude 패널 무손상 스트리밍 검증이 §1.1② 해결 판정의 결정�
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import shutil
 import subprocess
 import threading
+import time
 from ctypes import wintypes
 from typing import Optional
 
@@ -93,6 +95,16 @@ STILL_ACTIVE = 259
 _PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016
 _EXTENDED_STARTUPINFO_PRESENT = 0x00080000
 _CREATE_UNICODE_ENVIRONMENT = 0x00000400
+# 패널별 Job Object(pytmux-722 close-tab). 셸을 멈춘 채로 만들어 Job 에 넣고 재개하면
+# 그 뒤 셸이 띄우는 자손이 전부 같은 Job 에 든다 — 닫을 때 Job 을 끝내면 콘솔에서 떨어진
+# 손자까지 한 번에 끝난다. ⛔ ppid 순회·`taskkill /T` 는 쓰지 않는다(PID 재사용 사고).
+_CREATE_SUSPENDED = 0x00000004
+_JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+# 명시적으로 Job 을 떠나겠다는 자식(CREATE_BREAKAWAY_FROM_JOB)만 놓아 준다. 이 한도가
+# 없으면 그런 자식의 CreateProcess 가 ACCESS_DENIED 로 실패해 앱 실행이 깨진다.
+# 조용한 이탈(SILENT_BREAKAWAY)은 허용하지 않는다 — 평범한 자손은 전부 Job 안에 남는다.
+_JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800
 
 # 동기(non-overlapped) 명명 파이프 상수(§1.1② 돌파 레시피 ②). overlapped 를 빼고 128KB
 # 버퍼를 준다 — overlapped+0버퍼가 detached 스트리밍을 막던 원인이었다.
@@ -263,12 +275,6 @@ if IS_WINDOWS:
         _fields_ = [("hProcess", _HANDLE), ("hThread", _HANDLE),
                     ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD)]
 
-    _ULONG_PTR = ctypes.c_size_t
-
-    class _OVERLAPPED(ctypes.Structure):
-        _fields_ = [("Internal", _ULONG_PTR), ("InternalHigh", _ULONG_PTR),
-                    ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD),
-                    ("hEvent", _HANDLE)]
 
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -371,8 +377,6 @@ if IS_WINDOWS:
         wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, _LPVOID,
         wintypes.DWORD, wintypes.DWORD, _HANDLE]
     _k32.CreateFileW.restype = _HANDLE
-    _k32.CancelIoEx.argtypes = [_HANDLE, ctypes.POINTER(_OVERLAPPED)]
-    _k32.CancelIoEx.restype = wintypes.BOOL
     # 숨은 콘솔 setup(레시피 ①) — AllocConsole/CONOUT$·CONIN$ 재오픈/SetStdHandle.
     _k32.AllocConsole.argtypes = []
     _k32.AllocConsole.restype = wintypes.BOOL
@@ -397,6 +401,80 @@ if IS_WINDOWS:
     _k32.GetOEMCP.restype = wintypes.UINT
     _k32.TerminateProcess.argtypes = [_HANDLE, wintypes.UINT]
     _k32.TerminateProcess.restype = wintypes.BOOL
+    # 패널별 Job Object(pytmux-722).
+    _k32.CreateJobObjectW.argtypes = [_LPVOID, wintypes.LPCWSTR]
+    _k32.CreateJobObjectW.restype = _HANDLE
+    _k32.AssignProcessToJobObject.argtypes = [_HANDLE, _HANDLE]
+    _k32.AssignProcessToJobObject.restype = wintypes.BOOL
+    _k32.TerminateJobObject.argtypes = [_HANDLE, wintypes.UINT]
+    _k32.TerminateJobObject.restype = wintypes.BOOL
+    _k32.SetInformationJobObject.argtypes = [_HANDLE, ctypes.c_int, _LPVOID, wintypes.DWORD]
+    _k32.SetInformationJobObject.restype = wintypes.BOOL
+    _k32.QueryInformationJobObject.argtypes = [
+        _HANDLE, ctypes.c_int, _LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    _k32.QueryInformationJobObject.restype = wintypes.BOOL
+    _k32.ResumeThread.argtypes = [_HANDLE]
+    _k32.ResumeThread.restype = wintypes.DWORD
+
+    class _JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64),
+                    ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD),
+                    ("MinimumWorkingSetSize", _SIZE_T),
+                    ("MaximumWorkingSetSize", _SIZE_T),
+                    ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t),
+                    ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class _IO_COUNTERS(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class _JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", _JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                    ("IoInfo", _IO_COUNTERS),
+                    ("ProcessMemoryLimit", _SIZE_T),
+                    ("JobMemoryLimit", _SIZE_T),
+                    ("PeakProcessMemoryUsed", _SIZE_T),
+                    ("PeakJobMemoryUsed", _SIZE_T)]
+
+    class _JOBOBJECT_BASIC_ACCOUNTING_INFORMATION(ctypes.Structure):
+        _fields_ = [("TotalUserTime", ctypes.c_int64),
+                    ("TotalKernelTime", ctypes.c_int64),
+                    ("ThisPeriodTotalUserTime", ctypes.c_int64),
+                    ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+                    ("TotalPageFaultCount", wintypes.DWORD),
+                    ("TotalProcesses", wintypes.DWORD),
+                    ("ActiveProcesses", wintypes.DWORD),
+                    ("TotalTerminatedProcesses", wintypes.DWORD)]
+
+
+def _new_pane_job():
+    """패널 하나의 Job 을 만든다(명시적 breakaway 만 허용). 실패하면 빈 핸들 —
+    부르는 쪽은 Job 없이 종전처럼 띄운다(close-tab 은 셸만 끝내는 쪽으로 떨어진다)."""
+    job = _k32.CreateJobObjectW(None, None)
+    if not job:
+        return _HANDLE()
+    info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+    info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_BREAKAWAY_OK
+    _k32.SetInformationJobObject(
+        job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
+        ctypes.sizeof(info))
+    return _HANDLE(job)
+
+
+def job_active_processes(job) -> Optional[int]:
+    """Job 안에 살아 있는 프로세스 수. 못 물으면 None."""
+    if not job:
+        return None
+    acct = _JOBOBJECT_BASIC_ACCOUNTING_INFORMATION()
+    if not _k32.QueryInformationJobObject(
+            job, _JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION, ctypes.byref(acct),
+            ctypes.sizeof(acct), None):
+        return None
+    return int(acct.ActiveProcesses)
 
 
 def _build_env_block(env: Optional[dict]) -> Optional[ctypes.Array]:
@@ -691,9 +769,14 @@ class _ConPty:
         self.pid = -1
         self._hpc = _HPCON()
         self._proc = _HANDLE()      # 자식 프로세스 핸들(wait/terminate)
+        self._job = _HANDLE()       # 패널 Job(셸과 그 자손 전부 · pytmux-722)
         self._read = _HANDLE()      # 우리가 읽는 쪽(conhost 출력) — 동기 블로킹
         self._write = _HANDLE()     # 우리가 쓰는 쪽(conhost 입력) — 동기 블로킹
         self._closed = False
+        self._resize_lock = threading.Lock()
+        self._write_lock = threading.Lock()
+        self._proc_lock = threading.Lock()
+        self._wait_lock = threading.Lock()
         self._exit: Optional[int] = None
         self._utf8_forced = False   # 콘솔 CP UTF-8 강제 1회 게이트(ensure_utf8_codepage)
         self._attrbuf = None        # 자식 spawn 후까지 유지(GC 방지)
@@ -769,7 +852,8 @@ class _ConPty:
         pi = _PROCESS_INFORMATION()
         cmdbuf = ctypes.create_unicode_buffer(cmdline)
         envbuf = _build_env_block(env)
-        flags = _EXTENDED_STARTUPINFO_PRESENT | _CREATE_UNICODE_ENVIRONMENT
+        flags = (_EXTENDED_STARTUPINFO_PRESENT | _CREATE_UNICODE_ENVIRONMENT
+                 | _CREATE_SUSPENDED)
         # bInheritHandles=FALSE: 자식 std 핸들은 의사콘솔 attribute 가 의사콘솔로 연결한다.
         # TRUE 로 하면 자식이 부모의 std 핸들(데몬의 CONOUT$ 등)을 상속해 attach 를 덮어써
         # filetype=0 깨진 핸들이 된다(실측). MS EchoCon 표준 레시피도 FALSE.
@@ -781,9 +865,30 @@ class _ConPty:
         _k32.DeleteProcThreadAttributeList(attrbuf)
         if not ok:
             raise ctypes.WinError(err)
-        # 스레드 핸들은 불필요 → 닫고, 프로세스 핸들은 wait/terminate 용으로 보존.
-        if pi.hThread:
-            _k32.CloseHandle(pi.hThread)
+        # 멈춘 채로 만든 셸을 패널 Job 에 넣고 재개한다(pytmux-722) — 첫 명령을 실행하기
+        # 전에 들어가므로 셸이 띄우는 자손은 전부 이 Job 에 든다. Job 을 못 만들거나 못
+        # 넣으면(중첩 Job 을 막는 옛 OS 등) Job 없이 띄운다. ⛔ 어떤 경우에도 재개는 한다.
+        resumed = 0
+        try:
+            job = _new_pane_job()
+            if job and not _k32.AssignProcessToJobObject(job, pi.hProcess):
+                _k32.CloseHandle(job)
+                job = _HANDLE()
+            self._job = job
+        finally:
+            if pi.hThread:
+                resumed = _k32.ResumeThread(pi.hThread)
+                _k32.CloseHandle(pi.hThread)
+        if resumed == 0xFFFFFFFF:
+            # 재개 실패 = 셸이 영영 안 뜬다. 멎은 패널을 내보내지 않고 거둔 뒤 실패로 올린다.
+            err = ctypes.get_last_error()
+            _k32.TerminateProcess(pi.hProcess, 1)
+            _k32.CloseHandle(pi.hProcess)
+            if self._job:
+                _k32.CloseHandle(self._job)
+                self._job = _HANDLE()
+            raise ctypes.WinError(err)
+        # 스레드 핸들은 위에서 닫았다. 프로세스 핸들은 wait/terminate 용으로 보존.
         self._proc = _HANDLE(pi.hProcess)
         self.pid = int(pi.dwProcessId)
         # GC 로 버퍼가 사라지지 않게 인스턴스에 잡아 둔다(필요 끝나면 spawn 반환 후 무방).
@@ -807,9 +912,9 @@ class _ConPty:
         raw 바이트(디코드 안 함) — 멀티바이트 경계 손상 원점을 회피한다.
 
         동기 명명 파이프라 ReadFile 가 데이터가 올 때까지 블록한다(전용 리더 스레드에서).
-        close() 의 ClosePseudoConsole 이 conhost 쓰기단을 닫으면 ERROR_BROKEN_PIPE 로,
-        CancelIoEx 는 ERROR_OPERATION_ABORTED 로 대기를 깨워 b"" 로 빠져나온다."""
-        if self._closed or not self._read:
+        ClosePseudoConsole closes the writer end. Reads remain enabled during
+        the hangup so the console can flush its final output."""
+        if not self._read:
             return b""
         buf = (ctypes.c_byte * maxlen)()
         n = wintypes.DWORD(0)
@@ -825,93 +930,139 @@ class _ConPty:
 
         128KB 파이프 버퍼라 일반 키스트로크·중소 paste 는 블로킹 없이 들어간다. 버퍼를
         넘는 대량 paste 버스트는 conhost 가 드레인할 때까지 블록할 수 있다(opt-in 한계)."""
-        if self._closed or not self._write or not data:
-            return 0
-        n = wintypes.DWORD(0)
-        cbuf = (ctypes.c_byte * len(data)).from_buffer_copy(data)
-        ok = _k32.WriteFile(self._write, cbuf, len(data), ctypes.byref(n), None)
-        if not ok:
-            return 0
-        return int(n.value)
+        with self._write_lock:
+            if self._closed or not self._write or not data:
+                return 0
+            n = wintypes.DWORD(0)
+            cbuf = (ctypes.c_byte * len(data)).from_buffer_copy(data)
+            ok = _k32.WriteFile(self._write, cbuf, len(data), ctypes.byref(n), None)
+            if not ok:
+                return 0
+            return int(n.value)
 
-    def resize(self, cols: int, rows: int) -> None:
-        if self._closed or not self._hpc:
-            return
-        self._cols = max(1, cols)
-        self._rows = max(1, rows)   # spawn() 의 resize 킥이 최신 크기를 쓰도록 보존
-        _resize_pc(self._hpc, _COORD(self._cols, self._rows))
+    def resize(self, cols: int, rows: int) -> bool:
+        """ResizePseudoConsole 이 성공했으면 True(HRESULT >= 0) — 탭 전환 증거(710)가
+        «원복이 실제로 적용됐나»를 이것으로 판정한다."""
+        with self._resize_lock:
+            if self._closed or not self._hpc:
+                return False
+            self._cols = max(1, cols)
+            self._rows = max(1, rows)   # spawn() 의 resize 킥이 최신 크기를 쓰도록 보존
+            return _resize_pc(self._hpc, _COORD(self._cols, self._rows)) >= 0
 
     def is_alive(self) -> bool:
-        if not self._proc:
-            return False
-        code = wintypes.DWORD(0)
-        if not _k32.GetExitCodeProcess(self._proc, ctypes.byref(code)):
-            return False
-        return code.value == STILL_ACTIVE
+        with self._proc_lock:
+            if not self._proc:
+                return False
+            code = wintypes.DWORD(0)
+            if not _k32.GetExitCodeProcess(self._proc, ctypes.byref(code)):
+                return False
+            return code.value == STILL_ACTIVE
 
     def exit_code(self) -> Optional[int]:
         """종료됐으면 종료코드, 살아있으면 None."""
-        if self._exit is not None:
+        with self._proc_lock:
+            if self._exit is not None:
+                return self._exit
+            if not self._proc:
+                return None
+            code = wintypes.DWORD(0)
+            if not _k32.GetExitCodeProcess(self._proc, ctypes.byref(code)):
+                return None
+            if code.value == STILL_ACTIVE:
+                return None
+            self._exit = int(code.value)
             return self._exit
-        if not self._proc:
-            return None
-        code = wintypes.DWORD(0)
-        if not _k32.GetExitCodeProcess(self._proc, ctypes.byref(code)):
-            return None
-        if code.value == STILL_ACTIVE:
-            return None
-        self._exit = int(code.value)
-        return self._exit
 
     def wait(self, timeout_ms: int = 5000) -> Optional[int]:
-        if self._proc:
-            _k32.WaitForSingleObject(self._proc, timeout_ms)
-        return self.exit_code()
+        with self._wait_lock:
+            if self._proc:
+                _k32.WaitForSingleObject(self._proc, timeout_ms)
+            return self.exit_code()
 
     def terminate(self) -> None:
         """자식 프로세스를 즉시 종료(TerminateProcess). 손주는 close() 의 콘솔
         hangup 이 정리한다."""
-        if self._proc:
-            try:
-                _k32.TerminateProcess(self._proc, 1)
-            except OSError:
-                pass
+        with self._proc_lock:
+            if self._proc:
+                try:
+                    _k32.TerminateProcess(self._proc, 1)
+                except OSError:
+                    pass
+
+    def has_job(self) -> bool:
+        return bool(self._job)
+
+    def kill_tree(self, timeout: float = 2.0) -> bool:
+        """셸과 그 자손 전부를 끝낸다(pytmux-722 close-tab). 패널 Job 이 비면 True.
+
+        Job 이 없으면(만들기 실패) 셸 하나만 TerminateProcess 하고 False — 자손이
+        남았을 수 있다는 뜻이다. 블로킹 대기가 있으니 서버 루프에서 부르지 않는다."""
+        with self._proc_lock:
+            job = self._job
+            if not job:
+                if self._proc:
+                    with contextlib.suppress(OSError):
+                        _k32.TerminateProcess(self._proc, 1)
+                return False
+            if not _k32.TerminateJobObject(job, 1):
+                # Job 을 못 끝냈다 — 셸만이라도 끝내고 «자손이 남았을 수 있다» 로 답한다.
+                if self._proc:
+                    with contextlib.suppress(OSError):
+                        _k32.TerminateProcess(self._proc, 1)
+                return False
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            with self._proc_lock:
+                # 핸들이 그새 닫혔거나 못 물으면 «확인 못 함» = None — 0 으로 접지 않는다.
+                active = job_active_processes(self._job) if self._job else None
+            if active == 0:
+                return True
+            if active is None:
+                return False
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
 
     def close(self) -> None:
-        """ClosePseudoConsole → conhost hangup → attach 된 자식 트리 종료. 그 후 핸들 해제.
+        self.close_with_reader()
 
-        동기 블로킹 read 가 대기 중일 수 있으므로 먼저 CancelIoEx 로 in-flight I/O 를 취소
-        (ERROR_OPERATION_ABORTED 로 깨움)하고, ClosePseudoConsole 로 conhost 를 내려 쓰기단이
-        닫히게 한 뒤 핸들을 해제한다 → 리더 스레드가 b""(EOF)로 자연 종료."""
-        if self._closed:
-            return
-        self._closed = True
-        # 종료코드 보존 시도(닫기 전).
-        try:
-            ec = self.exit_code()
-            if ec is not None:
-                self._exit = ec
-        except OSError:
-            pass
-        # in-flight overlapped read/write 를 취소해 대기 중인 스레드를 깨운다.
-        for h_attr in ("_read", "_write"):
-            h = getattr(self, h_attr)
-            if h:
-                try:
-                    _k32.CancelIoEx(h, None)
-                except OSError:
+    def close_with_reader(self, join_io=None) -> None:
+        """Hang up while the reader drains, then release the pipe and process handles."""
+        with self._resize_lock:
+            if self._closed:
+                return
+            self._closed = True
+        if join_io is None:
+            # Pooled consoles and failed spawns may never get an attached reader.
+            def drain():
+                while self.read():
                     pass
-        if self._hpc:
+
+            reader = threading.Thread(target=drain, name="conpty-drain", daemon=True)
+            reader.start()
+            join_io = reader.join
+        try:
             try:
-                _close_pc(self._hpc)
+                if self._hpc:
+                    _close_pc(self._hpc)
             except OSError:
                 pass
-            self._hpc = _HPCON()
-        for h_attr in ("_write", "_read", "_proc"):
-            h = getattr(self, h_attr)
-            if h:
+            finally:
+                self._hpc = _HPCON()
+        finally:
+            join_io()
+            with self._write_lock, self._wait_lock:
                 try:
-                    _k32.CloseHandle(h)
-                except OSError:
-                    pass
-                setattr(self, h_attr, _HANDLE())
+                    self.exit_code()
+                finally:
+                    with self._proc_lock:
+                        for attr in ("_write", "_read", "_proc", "_job"):
+                            # `_job` 은 722 에서 생겼다 — __init__ 을 안 거친 대역에는 없다.
+                            handle = getattr(self, attr, None)
+                            if handle:
+                                try:
+                                    _k32.CloseHandle(handle)
+                                except OSError:
+                                    pass
+                                setattr(self, attr, _HANDLE())

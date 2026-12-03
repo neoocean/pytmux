@@ -6,10 +6,9 @@
 셸이 **OSC 133** 으로 알려 주는데(`plugins/blocks`), **Claude 는 OSC 를 안 보낸다** —
 그래서 Claude 패널에서는 그 기능이 통째로 죽어 있었다.
 
-대신 흔적이 화면 글에 남는다: 제출된 프롬프트는 열 0 의 `> `/`❯ ` 로 시작한다. 그
-판정은 이미 **한 곳**에 있고(`claude.claude_prompt_marks` — 프롬프트 점프 `esc ctrl+↑/↓`
-가 쓴다) 여기서는 그것을 **범위**로 바꿔 같은 블록 와이어에 실을 뿐이다. 클라는 블록의
-출처를 모른다 — 고르기·강조·복사가 **한 벌**로 남는다는 것이 이 설계의 전부다.
+열 0 의 `> `/`❯ ` 행이 화면 후보를 이룬다(`claude.claude_prompt_marks` 와 같은 판정).
+세션 기록을 읽으면 제출된 프롬프트·명령과 순서대로 짝이 확인된 행만 블록 경계로 쓴다.
+기록을 아직 읽지 못한 패널은 화면 판정으로 시작한다. 블록 와이어는 셸과 같은 형식이다.
 
 # ⛔ 셸 패널에는 걸지 않는다
 
@@ -42,7 +41,8 @@ import re
 
 from pytmuxlib.model import line_text
 
-from .claude import PROMPT_MARK_FIRST, _is_box_rule, is_prompt_mark_line
+from .claude import (PROMPT_MARK_FIRST, _SELECT_CURSOR_RE, _SELECT_LOOKAHEAD,
+                     _is_box_rule, is_prompt_mark_line, is_selection_cursor)
 
 #: 패널당 보관할 턴 수 상한. 셸 블록(`plugins/blocks.MAX_BLOCKS`)과 같은 값이고 같은
 #: 이유다 — 상한 없는 목록은 이 저장소가 이미 클라 프리즈로 물린 부류다.
@@ -61,6 +61,7 @@ _SEARCH_BACK = 4096
 _ATTR = "_claude_prompt_blocks"
 _BODY_HEAD = re.compile(r"^[⏺●]\s")
 _INTERRUPTED = re.compile(r"\bInterrupted(?:\s+·|\s+by user\b)")
+_MIN_PREFIX = 4
 
 
 def _first_char(line):
@@ -82,12 +83,15 @@ def _text(line, columns):
 def _scan(lines, columns, base=0, prev=None):
     """줄 묶음에서 프롬프트 마커와 턴 안의 표식을 센다. 입력 박스 판정에는 윗줄도 쓴다."""
     marks, signals = [], []
-    for row, line in enumerate(lines, base):
-        text = line_text(line, 0, max(columns - 1, 0))
+    lines = list(lines)                 # 선택 커서 판정이 아랫줄을 본다(724)
+    texts = [line_text(ln, 0, max(columns - 1, 0)) for ln in lines]
+    for i, line in enumerate(lines):
+        row, text = base + i, texts[i]
         if _first_char(line) in PROMPT_MARK_FIRST:
             prompt = text.rstrip()
             prev_text = _text(prev, columns) if prev is not None else None
-            if is_prompt_mark_line(prompt, prev_text):
+            if is_prompt_mark_line(prompt, prev_text) and not is_selection_cursor(
+                    prompt, texts[i + 1:i + 1 + _SELECT_LOOKAHEAD]):
                 marks.append((row, prompt))
             elif prev_text is not None and _is_box_rule(prev_text):
                 signals.append((row - 1, "box"))
@@ -151,7 +155,8 @@ class _HistoryMarks:
     """
 
     __slots__ = ("marks", "signals", "seen", "tail", "columns", "origin",
-                 "clear_after", "clear_rows", "live_signals")
+                 "clear_after", "clear_rows", "live_signals", "anchor_texts",
+                 "anchor_match")
 
     def __init__(self):
         self.origin = 0       # deque 앞에서 밀려난 행 수
@@ -163,6 +168,8 @@ class _HistoryMarks:
 
     def reset(self):
         self.marks = []       # [(절대 행, 글자)] — 히스토리 몫만
+        self.anchor_texts = {}
+        self.anchor_match = None
         self.signals = []
         self.seen = 0         # 이미 셈한 히스토리 줄 수
         self.tail = None      # 그때의 마지막 줄 객체(회전량을 재는 앵커)
@@ -231,7 +238,159 @@ def _prompt_body(text):
     return _fold_ctrl(text[1:].strip())[:MAX_CMD_LEN]
 
 
-def marks(pane):
+def anchor_prompts(pane):
+    """읽은 프롬프트 스냅샷. None 은 화면 판정 폴백, () 는 확인된 빈 기록이다."""
+    return getattr(pane, "_claude_anchor_prompts", None)
+
+
+def set_anchor_prompts(pane, prompts):
+    """서버 루프에서 기록 스냅샷을 교체하고 블록 전송을 예약한다."""
+    if prompts != anchor_prompts(pane):
+        pane._claude_anchor_prompts = prompts
+        pane._claude_anchor_rev = getattr(pane, "_claude_anchor_rev", 0) + 1
+        pane.dirty = True
+
+
+def _candidate_text(get_line, row, bottom, columns, first):
+    """후보의 비교 문자열, 명시적 줄바꿈 위치, 마지막 행을 돌려준다."""
+    parts = [first[1:]]
+    groups = []
+    while row + 1 < bottom:
+        line = get_line(row)
+        next_line = get_line(row + 1)
+        soft = getattr(line, "wrapped", False)
+        if not soft and not _first_char(next_line).isspace():
+            break
+        text = _text(next_line, columns)
+        if not text or _is_box_rule(text):
+            break
+        if soft:
+            # 자동으로 접힌 단어는 그대로 잇는다. 끝 칸의 실제 공백은 남긴다.
+            # 와이드 글자가 밀릴 때 생기는 미기록 끝 칸은 건너뛴다.
+            last = columns - 1
+            if last in line and line[last].data == " ":
+                parts.append(" ")
+            parts.append(text)
+        else:
+            groups.append(" ".join("".join(parts).split()))
+            parts = [text]
+        row += 1
+    groups.append(" ".join("".join(parts).split()))
+
+    # 들여쓴 다음 행이 응답일 수 있다. 그 앞까지만 정확히 일치해도 인정한다.
+    groups = [group for group in groups if group]
+    hard_ends = set()
+    length = 0
+    for group in groups[:-1]:
+        length += len(group)
+        hard_ends.add(length)
+        length += 1  # 아래 join 이 넣는 공백
+    return " ".join(groups), hard_ends, row
+
+
+def _match_lengths(choices, nturns):
+    """화면 후보·기록의 각 접두 범위에서 만들 수 있는 최대 대응 수."""
+    lengths = [[0] * (nturns + 1)]
+    for options in choices:
+        prev = lengths[-1]
+        current = [0]
+        for j in range(nturns):
+            if j in options:
+                current.append(prev[j] + 1)
+            else:
+                current.append(max(prev[j + 1], current[-1]))
+        lengths.append(current)
+    return lengths
+
+
+def _unique_matches(texts, prompts):
+    """순서를 보존하는 최대 일대일 대응 모두에서 공통인 후보 인덱스."""
+    by_prefix = defaultdict(list)
+    for j, text in enumerate(prompts):
+        by_prefix[text[:_MIN_PREFIX]].append((j, text))
+    indices, choices = [], []
+    for i, (text, hard_ends) in enumerate(texts):
+        if not text:
+            continue
+        prefixes = {text[:_MIN_PREFIX]}
+        prefixes.update(text[:end] for end in hard_ends if end < _MIN_PREFIX)
+        options = {
+            j for prefix in prefixes for j, prompt in by_prefix.get(prefix, ())
+            if (prompt == text
+                or (len(text) >= _MIN_PREFIX and prompt.startswith(text))
+                or (len(prompt) in hard_ends and text.startswith(prompt)))
+        }
+        if options:
+            indices.append(i)
+            choices.append(options)
+
+    # 평소에는 각 화면 후보가 고유한 기록 한 줄에 순서대로 대응한다.
+    if all(len(options) == 1 for options in choices):
+        order = [next(iter(options)) for options in choices]
+        if all(a < b for a, b in zip(order, order[1:])):
+            return indices
+
+    nturns = len(prompts)
+    before = _match_lengths(choices, nturns)
+    after = _match_lengths([{nturns - 1 - j for j in options}
+                            for options in reversed(choices)], nturns)
+    size = before[-1][-1]
+    forced = {}
+    for i, options in enumerate(choices):
+        for j in options:
+            level = before[i][j]
+            if level + 1 + after[len(choices) - i - 1][nturns - j - 1] == size:
+                # 최대 대응에서 이 짝의 순번은 level 이다. 순번에 가능한 짝이 둘
+                # 이상이면 어느 쪽도 확정할 수 없다.
+                forced[level] = None if level in forced else indices[i]
+    return [forced[i] for i in range(size) if forced[i] is not None]
+
+
+def _anchored_marks(pane, state, candidates, prompts):
+    screen = pane.screen
+    top = screen.history.top
+    base = len(top)
+    bottom = base + screen.lines
+    cursor = screen.cursor
+    cursor_row = base + cursor.y if not cursor.hidden else bottom
+
+    def get_line(row):
+        return top[row] if row < base else screen.buffer[row - base]
+
+    found, texts, cached = [], [], {}
+    for row, first in candidates:
+        # 물리적으로 접힌 줄은 열 0 이 마커처럼 보여도 윗줄의 연속이다.
+        if row and getattr(get_line(row - 1), "wrapped", False):
+            continue
+        absolute = state.origin + row
+        saved = state.anchor_texts.get(absolute)
+        if saved is None:
+            # 증분 스캔이 보지 못한 묶음 바깥의 선택 안내도 검사한다.
+            lookahead = _SELECT_LOOKAHEAD if row < base and _SELECT_CURSOR_RE.match(first) else 0
+            after = (_text(get_line(i), screen.columns)
+                     for i in range(row + 1, min(bottom, row + 1 + lookahead)))
+            if lookahead and is_selection_cursor(first, after):
+                text, hard_ends, end = "", set(), row
+            else:
+                text, hard_ends, end = _candidate_text(get_line, row, bottom, screen.columns, first)
+            saved = text, hard_ends, end - row
+            if max(end + 1, row + lookahead) < base:
+                cached[absolute] = saved
+        elif row < base:
+            cached[absolute] = saved
+        text, hard_ends, span = saved
+        if text and not row <= cursor_row <= row + span:
+            found.append((row, first))
+            texts.append((text, hard_ends))
+    state.anchor_texts = cached
+
+    key = (getattr(pane, "_claude_anchor_rev", 0), tuple(texts))
+    if state.anchor_match is None or state.anchor_match[0] != key:
+        state.anchor_match = key, _unique_matches(texts, prompts)
+    return [found[i] for i in state.anchor_match[1]]
+
+
+def marks(pane, *, anchored=True):
     """이 패널의 프롬프트 마커 `(절대 행, 글자)` 목록. Claude 패널이 아니면 [].
 
     ⛔ 셸 패널을 거르는 것은 **여기 한 곳**이다(모듈 머리말 ⛔ 항목).
@@ -255,12 +414,16 @@ def marks(pane):
         (screen.buffer[y] for y in range(screen.lines)), columns, base=base,
         prev=history.top[-1] if base else None)
     out = state.marks + live
+    prompts = anchor_prompts(pane) if anchored else None
+    if prompts is not None:
+        out = _anchored_marks(pane, state, out, prompts) if prompts else []
     return out[-MAX_BLOCKS:]
 
 
 def latch_clear(pane):
     """환영 배너가 새로 뜬 시점의 마지막 턴을 기억한다."""
-    found = marks(pane)
+    # 기록이 늦더라도 /clear 시점에 이미 그려진 행은 기준 앞에 둔다.
+    found = marks(pane, anchored=False)
     state = getattr(pane, _ATTR, None)
     if state is None:
         state = _HistoryMarks()
@@ -284,7 +447,7 @@ def _turn_end(pane, start, box_top):
 
 
 def _build_wire(pane):
-    """이 패널의 턴을 블록 와이어 형태로. 턴이 없으면 None(= 보낼 것 없음).
+    """이 패널의 턴을 블록 와이어 형태로. 연결된 기록에서 경계가 없으면 [].
 
     # `end` 를 안 싣는 이유
 
@@ -304,7 +467,7 @@ def _build_wire(pane):
     """
     found = marks(pane)
     if not found:
-        return None
+        return [] if getattr(pane, "_claude", None) and anchor_prompts(pane) is not None else None
     out = [{"cmd": _prompt_body(text), "state": "turn", "start": row}
            for row, text in found]
     # ★ 예외 하나(pytmux-703): 라이브 화면에 입력 박스가 있으면 마지막 턴은 그 위에서
@@ -354,7 +517,8 @@ def wire(pane):
              getattr(screen, "columns", 0), getattr(screen, "lines", 0),
              len(history.top) if history is not None else 0,
              getattr(pane, "_claude", None),
-             getattr(pane, "_ph_next_id", 0))
+             getattr(pane, "_ph_next_id", 0),
+             getattr(pane, "_claude_anchor_rev", 0))
     cached = getattr(pane, _ATTR + "_wire", None)
     if cached is not None and cached[0] == token:
         return cached[1]

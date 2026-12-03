@@ -30,6 +30,7 @@
     "clock-mode": "설정/기타",
     "close-calendar": "설정/기타",
     "close-clock": "설정/기타",
+    "close-tab": "탭",
     "coalesce-repaints": "설정/기타",
     "commands": "설정/기타",
     "debug-stats": "설정/기타",

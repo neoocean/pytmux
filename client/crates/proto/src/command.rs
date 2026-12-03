@@ -64,6 +64,8 @@ pub enum Command {
     NewWindow { path: String, cmd: Option<String> },
     /// 현재 탭을 닫는다.
     KillWindow,
+    /// 현재 탭을 닫되 탭 안 앱·셸·손자까지 끝낸다(pytmux-722 `close_window` · 원격 탭은 서버가 거부).
+    CloseWindow,
     /// 현재 탭을 index 위치로 옮긴다.
     /// 지금 탭을 **방향으로** 옮긴다(`move_current_tab` — `left`/`right`/`first`/`last`).
     ///
@@ -502,6 +504,7 @@ impl Command {
             Command::LastWindow => "last_window",
             Command::NewWindow { .. } => "new_window",
             Command::KillWindow => "kill_window",
+            Command::CloseWindow => "close_window",
             Command::MoveCurrentTab { .. } => "move_current_tab",
             Command::MoveWindow { .. } => "move_window",
             Command::RenameWindow { .. } => "rename_window",
@@ -602,6 +605,7 @@ impl Command {
                 None => json!({ "path": path }),
             },
             Command::KillWindow => json!({}),
+            Command::CloseWindow => json!({}),
             Command::MoveCurrentTab { direction } => json!({ "where": direction }),
             Command::MoveWindow { index } => json!({ "index": index }),
             Command::RenameWindow { name } => json!({ "name": name }),
@@ -834,6 +838,7 @@ impl Command {
                 cmd: None,
             },
             Command::KillWindow,
+            Command::CloseWindow,
             Command::MoveCurrentTab { direction: "left" },
             Command::MoveWindow { index: 1 },
             Command::RenameWindow { name: "x".into() },
@@ -1468,11 +1473,12 @@ mod tests {
             Command::RequestRedrawWindow => 81,
             Command::Fold { .. } => 82,
             Command::TabPreview { .. } => 83,
+            Command::CloseWindow => 84,
         }
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 84;
+    const VARIANT_COUNT: usize = 85;
 
     #[test]
     fn all_covers_every_variant() {
@@ -2139,6 +2145,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
             cmd: Some("claude".into()),
         }),
         Action::KillTab => Some(Command::KillWindow),
+        Action::CloseTab => Some(Command::CloseWindow),
         Action::NextTab => Some(Command::NextWindow),
         Action::PrevTab => Some(Command::PrevWindow),
         Action::LastTab => Some(Command::LastWindow),

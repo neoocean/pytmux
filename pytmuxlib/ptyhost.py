@@ -105,6 +105,17 @@ class PtyHost:
         # 지금 **만들고 있는** 패널 id(pytmux-136). `panes` 에는 아직 없지만 곧 생긴다 —
         # 중복 spawn 을 막고, 종료가 그 착지를 기다릴 수 있게 한다.
         self._spawning: set[int] = set()
+        # 만드는 중인 패널에 먼저 도착한 프레임(pytmux-718). spawn 이 연결 리더를 붙잡지
+        # 않으므로, 그 패널의 입력·resize·close 가 등록보다 먼저 올 수 있다 — 여기 순서대로
+        # 쌓았다가 등록 직후 재생한다. 키가 있으면 「그 패널은 만드는 중」이다.
+        self._spawn_queue: dict[int, list] = {}
+        # 만드는 중인 패널의 크기 — `list` 가 그 패널도 «살아 있음»으로 실어야 해서 든다(718).
+        self._spawn_dims: dict[int, tuple[int, int]] = {}
+        # spawn 은 한 번에 하나만(종전 리더 직렬화와 같은 동시성). ConPTY 동시 생성은
+        # 검증된 적이 없다 — 리더만 풀고 생성 순서는 그대로 둔다.
+        self._spawn_lock = asyncio.Lock()
+        self._spawn_tasks: set[asyncio.Task] = set()
+        self._closes: set[asyncio.Future] = set()
         # 고아 워치독(R1) 상태. _owner_pid = 현재/마지막 소유 서버 pid('owner' op 로 통지),
         # _prev_owner_pid = 그 직전 소유자(list_reply 로 보고 → 새 서버의 미상 패널 prune
         # 안전 게이트), _idle_since = 서버 연결이 없어진 시각(loop.time; None=연결 중).
@@ -227,7 +238,7 @@ class PtyHost:
                     break
                 if frame[0] == "data":
                     if not probe:              # probe 연결은 자식 입력을 받지 않는다
-                        self._on_input(frame[1], frame[2])
+                        self._on_data_frame(frame[1], frame[2])
                 else:
                     try:
                         await self._on_control(frame[1], writer)
@@ -244,6 +255,14 @@ class PtyHost:
             with contextlib.suppress(Exception):
                 writer.close()
 
+    def _on_data_frame(self, pane_id: int, data: bytes):
+        """서버가 보낸 패널 입력. 만드는 중인 패널이면 등록 뒤 순서대로 재생한다(718)."""
+        q = self._spawn_queue.get(pane_id)
+        if q is not None:
+            q.append(("data", data))
+        else:
+            self._on_input(pane_id, data)
+
     def _on_input(self, pane_id: int, data: bytes):
         pe = self.panes.get(pane_id)
         if pe is not None and pe.pty is not None:
@@ -253,17 +272,23 @@ class PtyHost:
     async def _on_control(self, msg: dict, writer: asyncio.StreamWriter):
         op = msg.get("op")
         if op == "spawn":
-            await self._spawn(msg)
-            pe = self.panes.get(int(msg["pane"]))
-            await proto.write_frame(writer, proto.encode_json(
-                {"op": "spawned", "pane": int(msg["pane"]),
-                 "pid": pe.pid if pe else -1}))
+            # ★ 기다리지 않는다(pytmux-718). 종전에는 여기서 spawn(Windows ConPTY ~1.5초)이
+            #   끝나기를 기다려, 그동안 **같은 연결의 다른 패널 입력·ping·resize 가 전부
+            #   뒤에 섰다** — 새 패널 하나를 여는 값을 열린 패널 모두가 치렀다.
+            self._start_spawn(msg)
+        elif (op in ("resize", "pause", "resume", "signal", "close")
+              and int(msg["pane"]) in self._spawn_queue):
+            # 만드는 중인 패널 — 등록 뒤 입력과 같은 줄에서 순서대로 재생한다(718).
+            self._spawn_queue[int(msg["pane"])].append(("ctl", (msg, writer)))
         elif op == "resize":
             pe = self.panes.get(int(msg["pane"]))
             if pe is not None and pe.pty is not None:
                 pe.cols, pe.rows = int(msg["cols"]), int(msg["rows"])
                 with contextlib.suppress(OSError):
-                    pe.pty.set_winsize(pe.rows, pe.cols)
+                    applied = pe.pty.set_winsize(pe.rows, pe.cols)
+                    switch = msg.get("switch")
+                    if applied is not False and type(switch) is int and writer is self._writer:
+                        self._send_resize_ack(writer, pe.pane_id, switch)
         elif op in ("pause", "resume"):
             pe = self.panes.get(int(msg["pane"]))
             if pe is not None and pe.pty is not None:
@@ -299,7 +324,14 @@ class PtyHost:
                 "prev_owner_alive": prev_alive,
                 "panes": [{"pane": pe.pane_id, "pid": pe.pid,
                            "cols": pe.cols, "rows": pe.rows, "alive": pe.alive}
-                          for pe in self.panes.values()]}))
+                          for pe in self.panes.values()]
+                # ★ 만드는 중인 패널도 싣는다(718 리뷰). 빠지면 재시작한 서버가 그 id 를
+                #   다시 발급하고(host 는 중복 spawn 으로 버린다 → 새 패널이 옛 셸에 붙는다),
+                #   prune 도 그 패널을 못 보고, `idle_only` probe 는 빈 목록을 보고 쓰이는
+                #   host 를 내린다. pid 는 아직 모른다(-1).
+                + [{"pane": pid, "pid": -1, "cols": c, "rows": r, "alive": True}
+                   for pid, (c, r) in self._spawn_dims.items()
+                   if pid not in self.panes]}))
         elif op == "ping":
             await proto.write_frame(writer, proto.encode_json({"op": "pong"}))
         elif op == "shutdown":
@@ -316,6 +348,76 @@ class PtyHost:
                 self._close_pane(pid)
 
     # ---- 패널 수명 ----
+    def _start_spawn(self, msg: dict) -> None:
+        """spawn op 을 받는다 — 리더를 붙잡지 않고 추적 태스크로 넘긴다(pytmux-718).
+
+        ⛔ 대기열은 **여기서 동기로** 연다. 태스크 안에서 열면, 리더가 다음 프레임(그
+        패널의 첫 입력)을 읽는 순간 대기열이 아직 없어 입력이 `_on_input` 에서 조용히
+        버려진다(패널이 아직 `panes` 에 없으므로)."""
+        pane_id = int(msg["pane"])
+        if pane_id in self.panes:
+            self._track(self._reply_spawned(pane_id))   # 멱등 — 이미 있으면 다시 알린다
+            return
+        if pane_id in self._spawn_queue:
+            return                                  # 만드는 중 — 그 작업이 회신한다
+        self._spawn_queue[pane_id] = []
+        self._spawn_dims[pane_id] = (int(msg.get("cols", 80)), int(msg.get("rows", 24)))
+        self._track(self._spawn_and_reply(msg, pane_id))
+
+    def _track(self, coro) -> None:
+        """태스크를 붙잡아 둔다 — 안 붙잡으면 GC 가 도중에 거둔다(pytmux-410 과 같은 함정)."""
+        task = self.loop.create_task(coro)
+        self._spawn_tasks.add(task)
+        task.add_done_callback(self._spawn_tasks.discard)
+
+    @staticmethod
+    def _send_resize_ack(writer, pane_id, switch):
+        if writer is not None:
+            with contextlib.suppress(OSError, RuntimeError):
+                writer.write(proto.encode_json(
+                    {"op": "resize_ack", "pane": pane_id, "switch": switch}))
+
+    async def _reply_spawned(self, pane_id: int) -> None:
+        pe = self.panes.get(pane_id)
+        w = self._writer
+        if w is None:
+            return              # 연결이 없다 — 재연결한 서버는 list 로 pid 를 받는다
+        with contextlib.suppress(Exception):
+            await proto.write_frame(w, proto.encode_json(
+                {"op": "spawned", "pane": pane_id, "pid": pe.pid if pe else -1}))
+
+    async def _spawn_and_reply(self, msg: dict, pane_id: int) -> None:
+        """만들고 → 쌓인 프레임을 순서대로 재생하고 → `spawned` 를 알린다.
+
+        만들다 **실패하면** `exit` 를 보내 서버가 그 패널만 걷게 한다. 종전에는 그
+        예외가 연결 루프까지 올라가 **연결 전체가 끊겼다**(모든 패널이 재연결을 탔다)."""
+        failed = False
+        try:
+            await self._spawn(msg)
+        except Exception:
+            failed = True
+            with contextlib.suppress(Exception):
+                traceback.print_exc(file=sys.stderr)
+        queued = self._spawn_queue.pop(pane_id, [])
+        self._spawn_dims.pop(pane_id, None)
+        if pane_id in self.panes:
+            for kind, item in queued:
+                if kind == "data":
+                    self._on_input(pane_id, item)
+                else:
+                    with contextlib.suppress(KeyError, ValueError, TypeError):
+                        await self._on_control(*item)
+        if failed:
+            # 실패는 `exit` **하나**로만 알린다 — `spawned` 를 먼저 쓰면 그 drain 사이에
+            # 연결이 바뀌어 «살아 있음»과 «끝남»이 서로 다른 서버로 갈라질 수 있다(718 리뷰).
+            stopping = self._stop is not None and self._stop.is_set()
+            if not stopping and self._writer is not None:
+                with contextlib.suppress(Exception):
+                    self._writer.write(proto.encode_json(
+                        {"op": "exit", "pane": pane_id, "status": None}))
+            return
+        await self._reply_spawned(pane_id)
+
     async def _spawn(self, msg: dict):
         """패널 하나를 세운다. **만드는 일만 루프 밖에서** 한다(pytmux-136).
 
@@ -362,19 +464,23 @@ class PtyHost:
         # ── 여기부터가 느린 부분이다. 루프에서 내린다. ──────────────────────────
         self._spawning.add(pane_id)
         try:
-            pty = await self.loop.run_in_executor(
-                None,
-                functools.partial(pty_backend.spawn, argv, cols=cols, rows=rows,
-                                  cwd=msg.get("cwd"), env=msg.get("env")))
+            # 한 번에 하나씩(718 — 리더만 풀고 생성 순서는 종전 그대로). 차례를 기다리는
+            # 동안 내려가기로 했으면 만들지 않는다.
+            async with self._spawn_lock:
+                if self._stop is not None and self._stop.is_set():
+                    return
+                pty = await self.loop.run_in_executor(
+                    None,
+                    functools.partial(pty_backend.spawn, argv, cols=cols, rows=rows,
+                                      cwd=msg.get("cwd"), env=msg.get("env")))
         finally:
             self._spawning.discard(pane_id)
         # ⑵ 만드는 사이에 내려가기로 했으면 **등록하지 않고 바로 닫는다** — 등록하면
         #    이미 지나간 정리 루프가 이 패널을 못 봐서 자식이 고아로 남는다.
         if (self._stop is not None and self._stop.is_set()) or pane_id in self.panes:
-            with contextlib.suppress(Exception):
-                pty.stop_reader()
-            with contextlib.suppress(Exception):
-                pty.close()
+            close = self._close_pty(pty, reaped=True)
+            if close is not None:
+                await asyncio.wait({close})
             return
         pe = _PaneEntry(pane_id, pty, cols, rows, getattr(pty, "pid", -1))
         self.panes[pane_id] = pe
@@ -390,7 +496,9 @@ class PtyHost:
         그냥 지나쳐 **고아로 남는다**. 상한이 있다 — 종료가 남의 사정으로 영영 멈추면
         안 된다(넘으면 그냥 진행한다)."""
         deadline = self.loop.time() + timeout
-        while self._spawning and self.loop.time() < deadline:
+        # 대기열도 본다(718) — spawn op 을 받았지만 태스크가 아직 `_spawning` 에 안 올라간
+        # 찰나가 있다.
+        while (self._spawning or self._spawn_queue) and self.loop.time() < deadline:
             await asyncio.sleep(0.02)
 
     def _on_output(self, pane_id: int, data: bytes):
@@ -427,6 +535,8 @@ class PtyHost:
                     None, lambda p=pe.pty: p.reap(block=True))
             except Exception:
                 status = None
+        if self.panes.get(pane_id) is not pe:
+            return
         pe.alive = False
         pe.exit_status = status
         w = self._writer
@@ -437,23 +547,38 @@ class PtyHost:
         self._close_pane(pane_id, reaped=True)
 
     def _signal(self, pane_id: int, how: str):
+        if how == "tree":
+            # close-tab(pytmux-722): 앱·셸·손자 전부를 끝내고 패널을 닫는다. 끝내기는
+            # 블로킹이라 닫기 작업 스레드에서 한다. 뒤따르는 close 는 없는 패널이라 무시된다.
+            # 옛 host 는 이 how 를 모르고 terminate 로 떨어진다(아래 줄).
+            self._close_pane(pane_id, tree=True)
+            return
         pe = self.panes.get(pane_id)
         if pe is None or pe.pty is None:
             return
         with contextlib.suppress(OSError):
             (pe.pty.kill if how == "kill" else pe.pty.terminate)()
 
-    def _close_pane(self, pane_id: int, *, reaped: bool = False):
+    def _close_pane(self, pane_id: int, *, reaped: bool = False, tree: bool = False):
         pe = self.panes.pop(pane_id, None)
         if pe is None or pe.pty is None:
             return
-        with contextlib.suppress(OSError, Exception):
-            pe.pty.stop_reader()
-        with contextlib.suppress(OSError, Exception):
-            pe.pty.close()
+        self._close_pty(pe.pty, reaped=reaped, tree=tree)
+
+    def _close_pty(self, pty, *, reaped, tree=False):
+        if pty_backend.IS_WINDOWS:
+            done = pty_backend.begin_pty_close(pty, reap=not reaped, tree=tree)
+            return pty_backend.track_pty_close(self.loop, self._closes, done)
+        if tree:
+            with contextlib.suppress(Exception):
+                pty.kill_tree()
+        with contextlib.suppress(Exception):
+            pty.stop_reader()
+        with contextlib.suppress(Exception):
+            pty.close()
         if not reaped:
             with contextlib.suppress(Exception):
-                pe.pty.reap(block=False)
+                pty.reap(block=False)
 
     # ---- 고아 워치독(R1) ----
     async def _orphan_watchdog(self):
@@ -572,6 +697,18 @@ class PtyHost:
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await self._watchdog
                 self._watchdog = None
+            # ★ 만들던 패널이 착지할 때까지 기다린다(718 리뷰). spawn 이 리더를 안 붙잡으므로
+            #   같은 연결에서 `spawn` 바로 뒤 `shutdown` 이 오면, 여기서 그냥 내려가 `main()`
+            #   의 os._exit 가 «방금 만든 PTY 를 닫는 코드»보다 먼저 돌 수 있다(자식 고아).
+            #   착지한 spawn 은 `_stop` 을 보고 스스로 닫는다 · 상한이 있다.
+            await self._settle_spawns()
+            if self._spawn_tasks:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait(list(self._spawn_tasks),
+                                       timeout=_SPAWN_SETTLE_TIMEOUT)
+            for pid in list(self.panes):    # 착지가 정리 루프 뒤에 등록된 것까지
+                self._close_pane(pid)
+            await pty_backend.settle_pty_closes(self.loop, self._closes)
             self._server.close()
             if self._writer is not None:    # 연결된 서버에 EOF(크래시/종료 알림)
                 with contextlib.suppress(Exception):
@@ -584,8 +721,6 @@ class PtyHost:
             # 콜드 스타트를 늦춘다. best-effort(os._exit 크래시 종료는 못 지움 —
             # 그 경우는 ensure_connected 폴링이 흡수).
             self._cleanup_published(portfile, tokenfile, pidfile)
-        for pid in list(self.panes):        # 종료 시 남은 패널 정리(고아 방지)
-            self._close_pane(pid)
 
     def _cleanup_published(self, portfile: str | None,
                            tokenfile: str | None,

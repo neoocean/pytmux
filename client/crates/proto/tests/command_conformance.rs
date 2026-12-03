@@ -140,6 +140,8 @@ fn only_the_two_known_commands_skip_the_full_resync() {
             ("clear_history", "handled"),
             // Tier D — 클라만 아는 사실을 올린다. 회신이 없고 답은 다음 셀 프레임이다.
             ("client_fact", "handled"),
+            // pytmux-722 close-tab — kill_window 와 같은 응답 모양(_after_window_closed).
+            ("close_window", "handled"),
             ("copy_range", "handled"),
             // 회신이 **표**다(`{"t":"debug_stats"}` — pytmux-382). 서버가 제 프로세스를
             // 잰 숫자를 요청 클라에게만 돌려주고 세션 상태는 안 바꾼다(`search_all` 과
