@@ -62,7 +62,7 @@
         <ul style="margin:8px 0 0;">
           <li><span class="pill">pytmux zip ⬇</span> — <strong>파이썬 TUI</strong> 한 벌(서버 + 터미널 클라이언트).
             <span class="inline-code">client/</span> 를 뺀 트리라 <strong>약 3.5MB</strong> 입니다. 쓰는 데 필요한 것은 이쪽이 전부입니다.</li>
-          <li><span class="pill">pytmux-gui.zip ⬇</span> — 위에 <strong>GUI 클라이언트 소스와 선빌드 바이너리</strong>(macOS·리눅스·윈도우)까지 담은 전체 트리.
+          <li><span class="pill">pytmux-gui.zip ⬇</span> — 위에 <strong>GUI 클라이언트 소스와 선빌드 바이너리</strong>(macOS·윈도우)까지 담은 전체 트리.
             바이너리가 함께 들어 있어 <strong>약 25MB</strong> 입니다.</li>
         </ul>
         <br>2026-07-31 이전 날짜에는 GUI 가 저장소에 없었으므로 <span class="pill">pytmux zip ⬇</span> 한 벌만 붙습니다.
@@ -81,6 +81,12 @@
     <section class="cl-day" id="d-2026-12-04">
       <h2>2026-12-04 <span class="pill">금요일</span> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/e27b1a8ae683bec0ba1eced4bbc43fc296f49a86.zip" rel="noopener" title="2026-12-04 변경을 담은 미러 커밋(aaa44a3) 시점 · 파이썬 TUI 만(client/ 제외) 소스 zip">pytmux zip ⬇</a> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/aaa44a35d8df0da468b6264e7934141b40dd0a30.zip" rel="noopener" title="2026-12-04 변경을 담은 미러 커밋(aaa44a3) 시점 · GUI 소스와 선빌드 바이너리까지 담은 전체 소스 zip">pytmux-gui.zip ⬇</a></h2>
       <ul>
+        <li><span class="pill stable">GUI</span> <strong>GUI 클라이언트의 리눅스용 미리 빌드한 실행 파일을 없앴습니다 (GUI 클라이언트, 베타).</strong>
+          <ul>
+            <li>10월 판에 멈춰 있던 <span class="inline-code nb">pytmux-gui-linux-x64</span> 를 저장소와 <span class="pill">pytmux-gui.zip ⬇</span> 에서 뺐습니다. 리눅스에서는 소스로 빌드합니다(<a href="/guide/gui">16. GUI 클라이언트</a>).</li>
+            <li>macOS(Apple Silicon)용 실행 파일은 오늘 소스로 다시 구웠습니다 — 메뉴 막대 · 탭 미리보기 · 탭을 끌어 패널로 합치기 · <span class="inline-code nb">close-tab</span> 이 들어 있습니다.</li>
+            <li>pytmux 서버와 파이썬 TUI 의 리눅스 지원은 그대로입니다.</li>
+          </ul></li>
         <li><span class="pill stable">패널</span> <strong>오래 켜 둔 서버에서 패널이 한꺼번에 사라져 보이던 것을 고쳤습니다 (파이썬 TUI).</strong>
           패널을 만들고 닫기를 오래 되풀이해 패널 번호가 4000 을 넘기면, 파이썬 TUI 가 서버가 보낸 배치를 «좌표가 범위를 벗어났다» 고 잘못 읽어 해당 패널을 전부 그리지 않았습니다.
           이제 패널 번호와 좌표를 따로 검사하므로, 번호가 아무리 커져도 패널이 정상으로 보입니다.</li>

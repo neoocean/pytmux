@@ -1,6 +1,6 @@
 name: release-binaries
 
-# 배포용 GUI 이진 셋(macOS·Linux·Windows)을 러너에서 굽고 `client/build/` 에 커밋한다.
+# 배포용 GUI 이진 둘(macOS·Windows — 리눅스 선빌드는 2026-12-04 에 없앴다 · pytmux-738)을 러너에서 굽고 `client/build/` 에 커밋한다.
 # 사용자 지시 2026-08-01: "깃헙 액션을 통해 build 디렉토리 하위에 맥OS·리눅스·윈도우
 # 버전 바이너리를 각각 만들어 올리도록".
 #
@@ -10,7 +10,7 @@ name: release-binaries
 # **굽는 사람 상자의 절대 소스경로가 박힌다**(rustc 가 패닉 위치·`file!()` 용으로 넣는다).
 # 실측으로 macOS 345건 · Windows 1034건이 들어 있었고, 이진은 개정마다 새 blob 이라 한 번
 # 푸시하면 history rewrite 말고는 빼는 길이 없다. 러너에서 구우면 애초에 개인 상자가
-# 개입하지 않고, **Windows·Linux 이진을 위해 그 OS 상자를 갖고 있을 필요도 없다**
+# 개입하지 않고, **Windows 이진을 위해 그 OS 상자를 갖고 있을 필요도 없다**
 # (크로스 컴파일은 안 된다 — GUI 는 창·GPU 백엔드를 실제로 링크한다).
 #
 # # 왜 굽는 로직이 여기 없나
@@ -22,7 +22,7 @@ name: release-binaries
 #
 # # 왜 push 마다 안 도나
 #
-# 이진 셋이 ~24MB 이고 개정마다 통째로 새 blob 이다 — main 에 푸시할 때마다 구우면
+# 이진 둘이 ~32MB 이고 개정마다 통째로 새 blob 이다 — main 에 푸시할 때마다 구우면
 # 히스토리가 몇 달 만에 GB 로 간다(`.gitignore` 의 `build/` 주석이 "스냅샷 갱신 빈도를
 # 낮게 유지할 것"이라 적어 둔 이유). 그래서 **사람이 부를 때**(`workflow_dispatch`)와
 # **릴리스 태그**에만 돈다. 코드가 깨졌는지는 `rust.yml` 이 매 푸시마다 이미 잰다 —
@@ -53,8 +53,6 @@ jobs:
         include:
           - os: macos-latest
             out: pytmux-gui-macos-arm64
-          - os: ubuntu-latest
-            out: pytmux-gui-linux-x64
           - os: windows-latest
             out: pytmux-gui-windows-x64.exe
     runs-on: ${{ matrix.os }}
@@ -86,13 +84,8 @@ jobs:
           key: release-${{ runner.os }}-cargo-${{ hashFiles('client/Cargo.lock', 'client/rust-toolchain.toml') }}
           restore-keys: release-${{ runner.os }}-cargo-
 
-      # Linux 러너에는 GUI 크레이트가 링크하는 시스템 라이브러리가 없다(rust.yml 과
-      # 같은 목록 — 갈리면 여기서만 "wgpu/xkb 를 못 찾는다"로 깨진다).
-      - name: Install Linux GUI deps
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb1-dev pkg-config
+      # ⛔ 리눅스 선빌드는 2026-12-04 에 없앴다(pytmux-738 · 사용자 결정). 리눅스는
+      # 소스로 빌드한다 — 컴파일·시험은 rust.yml 의 ubuntu 갈래가 계속 잰다.
 
       - name: Bake (Unix)
         if: runner.os != 'Windows'
@@ -135,10 +128,10 @@ jobs:
             found=$((found + 1))
           done
           rm -rf _gui_artifacts
-          # 셋 다 와야 한다. 하나가 조용히 빠지면 그 OS 사용자는 **낡은 이진**을 계속
+          # 둘 다 와야 한다(macOS · Windows). 하나가 조용히 빠지면 그 OS 사용자는 **낡은 이진**을 계속
           # 받게 되고, 커밋은 성공했으므로 아무도 눈치채지 못한다.
-          if [ "$found" -ne 3 ]; then
-            echo "이진이 3개가 아니라 ${found}개 왔다 — build 잡 중 하나가 넘어졌다" >&2
+          if [ "$found" -ne 2 ]; then
+            echo "이진이 2개가 아니라 ${found}개 왔다 — build 잡 중 하나가 넘어졌다" >&2
             exit 1
           fi
 
@@ -146,7 +139,7 @@ jobs:
       # 않으면 git 이 100644 로 싣고, 받은 사람은 `chmod +x` 를 손으로 해야 한다 —
       # 미러에 이진을 싣는 이유가 "받을 길"인데 받아서 못 돌리면 뜻이 없다.
       - name: Restore exec bit
-        run: chmod +x client/build/pytmux-gui-macos-arm64 client/build/pytmux-gui-linux-x64
+        run: chmod +x client/build/pytmux-gui-macos-arm64
 
       # 고지를 이진 옆에 맞춰 둔다(pytmux-193). 굽는 잡도 `build_release.*` 안에서 같은
       # 복사를 하지만 **그 결과는 아티팩트에 안 실린다**(아티팩트 경로가 이진 하나다) —
@@ -164,7 +157,6 @@ jobs:
         run: |
           python scripts/check_mirror.py --scan \
             client/build/pytmux-gui-macos-arm64 \
-            client/build/pytmux-gui-linux-x64 \
             client/build/pytmux-gui-windows-x64.exe
 
       - name: Commit & push
@@ -175,7 +167,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "이진이 그대로다 — 커밋 생략"; exit 0
           fi
-          git commit -m "build: GUI 이진 셋 재빌드 (${{ github.event.inputs.reason || github.ref_name }}, run ${{ github.run_id }}) [skip ci]"
+          git commit -m "build: GUI 이진 재빌드 (${{ github.event.inputs.reason || github.ref_name }}, run ${{ github.run_id }}) [skip ci]"
           for i in 1 2 3; do
             git pull --rebase --autostash origin main && git push origin HEAD:main && exit 0
             echo "재시도 $i…"; sleep 3
