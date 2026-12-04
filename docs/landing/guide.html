@@ -80,31 +80,18 @@
       <!-- 최근 수정사항 — 랜딩(/)과 동일한 한 덩어리 박스(정적 폴백 + changes 최신 미러). -->
       <div class="cl-news">
         <div class="cl-news-head">
-          <span class="cl-news-date" id="cl-news-date">🛠 최근 수정사항 · 2026-12-03 <span class="pill">목요일</span></span>
+          <span class="cl-news-date" id="cl-news-date">🛠 최근 수정사항 · 2026-12-04 <span class="pill">금요일</span></span>
           <a class="cl-news-more" href="/changes">전체 변경 내역 →</a>
         </div>
         <ul id="cl-news-list">
-          <li><span class="pill stable">GUI</span> <strong>GUI 클라이언트(<span class="inline-code nb">pytmux-gui</span>)가 알파에서 베타가 됐습니다.</strong>
-            11월에 정본(파이썬 TUI)의 조작을 GUI 가 <strong>같은 키 · 같은 취소 조건 · 같은 포커스 이동</strong>으로 따르도록 전 기능을 맞대어 맞췄고(11-13 항목), 12월 초의 메뉴 막대 · 블록 · 탭 미리보기도 두 클라이언트에 함께 들어갔습니다.
-            거친 자리가 남아 있을 수 있고 기능·동작의 기준은 여전히 파이썬 TUI 입니다 — 둘이 다르게 굴면 정본 쪽이 맞습니다. <a href="gui">GUI 클라이언트 소개</a>.</li>
-          <li><span class="pill stable">문서</span> <strong>사이트를 10월 이후 변경에 맞춰 고치고(GUI 베타 표기 · 메뉴 막대 · <span class="inline-code nb">window-size</span> 기본값), 메뉴 스크린샷 2장을 새 막대로 다시 찍고, 사이트에 GUI 앱 아이콘을 달고, 상세 가이드에 GUI 클라이언트 장을 새로 냈습니다.</strong>
+          <li><span class="pill stable">패널</span> <strong>오래 켜 둔 서버에서 패널이 한꺼번에 사라져 보이던 것을 고쳤습니다 (파이썬 TUI).</strong>
+            패널을 만들고 닫기를 오래 되풀이해 패널 번호가 4000 을 넘기면, 파이썬 TUI 가 서버가 보낸 배치를 «좌표가 범위를 벗어났다» 고 잘못 읽어 해당 패널을 전부 그리지 않았습니다.
+            이제 패널 번호와 좌표를 따로 검사하므로, 번호가 아무리 커져도 패널이 정상으로 보입니다.</li>
+          <li><span class="pill stable">탭</span> <strong>패널 머리줄을 끌다 마우스 뗌이 유실된 뒤에도 탭 끌기가 다시 동작합니다 (GUI 클라이언트, 베타).</strong>
             <ul>
-              <li>홈 · 이 페이지 · <a href="gui">GUI 소개</a>의 «알파» 안내를 베타로 바꿨습니다.</li>
-              <li><a href="/guide/command">7장</a>의 메뉴 절을 맨 위 풀다운 막대와 그 키로 다시 썼고, <a href="/guide/mouse">마우스 장</a>의 도움말 위치를 막대의 「pytmux」 목록으로 고쳤습니다.</li>
-              <li><a href="/guide/remote">11장</a>과 <a href="/guide/config">14장</a>에 <span class="inline-code nb">window-size</span> 의 새 기본값 <span class="inline-code">focused</span> 를 적었습니다.</li>
-              <li>스크린샷 05(메뉴 막대) · 36(「패널」 목록 펼침)을 교체했습니다.</li>
-              <li>브라우저 탭 아이콘(favicon)과 맨 위 네비게이션의 로고를 GUI 앱 아이콘으로 바꾸고, <a href="gui">GUI 소개</a> 머리에도 아이콘을 놓았습니다.</li>
-              <li>상세 가이드에 <a href="/guide/gui">16. GUI 클라이언트</a> 장을 더했습니다 — 설치·실행, 화면 구성, 키보드와 GUI 전용 키, 메뉴 막대, 명령 팔레트, 탭 미리보기·끌기, GUI 전용 설정(글꼴·커서), 문제 해결. 그림 6장은 지금 GUI 를 실제로 띄워 찍었습니다.</li>
+              <li>패널 머리줄을 끌던 중 마우스 뗌이 전달되지 않으면 끌기 상태가 남아, 그 뒤의 탭 끌기(탭 순서 바꾸기 · 탭을 패널 위에 놓아 합치기)가 먹지 않았습니다.</li>
+              <li>이제 새로 왼쪽 버튼을 누르면 남아 있던 끌기 상태를 버리고 처음부터 시작합니다.</li>
             </ul></li>
-          <li><span class="pill stable">블록</span> <strong>프롬프트 블록 경계선이 실제 블록과 맞습니다.</strong>
-            <ul>
-              <li>Claude 의 선택 목록(질문·권한 확인)의 선택 커서를 프롬프트로 오인해 경계선을 긋던 것을 고쳤습니다. Claude 패널의 블록 경계는 이제 대화 기록의 사용자 턴에 맞춰 잡힙니다(둘 다).</li>
-              <li>GUI 클라이언트의 고정·스티키 프롬프트 바에 붙던 주황 밑줄을 없앴습니다. 블록 경계선으로 읽히던 것입니다.</li>
-            </ul></li>
-          <li><span class="pill stable">탭</span> <strong>탭을 바꾼 뒤 화면이 자리 잡는 시간이 줄었습니다 (GUI 클라이언트·서버).</strong>
-            서버가 «다시 그리기 요청 뒤에 실제로 앱 출력이 도착했다» 는 표식을 첫 화면 프레임에 실어 주고, GUI 클라이언트는 모든 대상 패널에서 그 표식이 오면 40ms 만에, 없으면 기존처럼 120ms 뒤에 화면을 확정합니다(상한 600ms). 옛 pty-host 와도 그대로 동작합니다.</li>
-          <li><span class="pill stable">서버</span> <strong>패널을 만드는 동안에도 서버가 다른 일을 멈추지 않습니다.</strong>
-            패널 생성(spawn)이 서버 루프와 pty-host 의 연결 읽기를 붙잡던 것을 떼어, 만드는 중인 패널로 가는 입력·크기 변경·닫기는 줄을 세웠다 순서대로 재생합니다. 생성이 실패하면 연결이 끊기는 대신 해당 패널이 종료 처리됩니다.</li>
         </ul>
       </div>
 
