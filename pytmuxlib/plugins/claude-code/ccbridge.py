@@ -40,6 +40,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -232,11 +233,32 @@ def build_settings(cc_dir: str, user_sl=None, py=None) -> dict:
     return {
         "statusLine": sl,
         # matcher 를 안 건다 — 문서 matcher 목록에 fork 가 없어 스크립트가 source 로 거른다.
-        "hooks": {"SessionStart": [{"hooks": [{
-            "type": "command",
-            "command": _command("session-start", cc_dir, py),
-            "timeout": HOOK_TIMEOUT}]}]},
+        "hooks": {event: [{"hooks": [{
+            "type": "command", "command": _command(command, cc_dir, py),
+            "timeout": HOOK_TIMEOUT}]}]
+            for event, command in (("SessionStart", "session-start"), ("SessionEnd", "session-end"))},
     }
+
+
+def windows_issue_command(cc_dir: str, env: dict) -> str:
+    """Scope the lifecycle settings to the default Windows Claude tab."""
+    if not shutil.which("claude.exe", path=env.get("PATH", "")):
+        return "claude"
+    path = os.path.abspath(os.path.join(cc_dir, "issue-lifecycle.json"))
+    # Expand the quoted path in cmd, after the PTY backend has encoded argv.
+    if any(char in path for char in '"%!\r\n'):
+        return "claude"
+    hook = {
+        "type": "command", "command": hook_python(),
+        "args": [os.path.abspath(__file__), "session-end"],
+        "timeout": HOOK_TIMEOUT,
+    }
+    try:
+        write_if_changed(path, json.dumps({"hooks": {"SessionEnd": [{"hooks": [hook]}]}}).encode("utf-8"))
+    except OSError:
+        return "claude"
+    env["PYTMUX_CC_ISSUE_SETTINGS"] = f'"{path}"'
+    return "claude.exe --settings %PYTMUX_CC_ISSUE_SETTINGS%"
 
 
 def ensure_bridge(cc_dir: str, env=None) -> "str | None":
@@ -458,6 +480,8 @@ def run_session_start(cc_dir: str, raw: bytes, env=None, out=None) -> int:
     out = out if out is not None else sys.stdout
     try:
         data = json.loads(raw.decode("utf-8", "replace"))
+        if isinstance(data, dict) and data.get("source") in TITLE_SOURCES:
+            report_issue_lifecycle("session-start", env)
         res = session_start_output(cc_dir, data, env)
     except Exception:                     # noqa: BLE001 — 훅 실패가 claude 기동을 막지 않는다
         return 0
@@ -465,6 +489,23 @@ def run_session_start(cc_dir: str, raw: bytes, env=None, out=None) -> int:
         out.write(json.dumps(res, ensure_ascii=False))
         out.flush()
     return 0
+
+
+def report_issue_lifecycle(event, env=None):
+    env = os.environ if env is None else env
+    if not env.get("PYTMUX_PANE_REF"):
+        return
+    import importlib
+    from pathlib import Path
+
+    root = str(Path(__file__).resolve().parents[3])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    try:
+        lifecycle = importlib.import_module("pytmuxlib.plugins.claude-code.issue_lifecycle")
+        lifecycle.report(event, env)
+    except Exception:
+        pass  # A hook failure must leave Claude and title handling available.
 
 
 def main(argv=None) -> int:
@@ -482,6 +523,16 @@ def main(argv=None) -> int:
         return run_statusline(cc_dir, raw)
     if sub == "session-start" and cc_dir:
         return run_session_start(cc_dir, raw)
+    if sub == "session-end":
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return 0
+        # /clear and interactive /resume keep the Claude process alive.
+        reason = data.get("reason") if isinstance(data, dict) else None
+        if isinstance(reason, str) and reason not in ("clear", "resume"):
+            report_issue_lifecycle("session-end")
+        return 0
     if sub == "record":
         path = argv[argv.index("--out") + 1] if "--out" in argv[:-1] else \
             os.path.join(cc_dir or ".", "record.log")
