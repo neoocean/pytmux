@@ -868,6 +868,17 @@ def _confirm_kill_server() -> bool:
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "--issue-focus-url":
+        # OS launches always enter this branch, including malformed or missing URLs.
+        if ipc.IS_WINDOWS:
+            from . import issue_focus_win as receiver
+        elif sys.platform == "darwin":
+            from . import issue_focus_macos as receiver
+        else:
+            raise SystemExit("Issue focus URL receiver is available on Windows and macOS.")
+
+        raise SystemExit(receiver.main(argv[1:]))
     parser = argparse.ArgumentParser(prog="pytmux", description="tmux 유사 터미널 멀티플렉서")
     parser.add_argument("--socket", default=None,
                         help="엔드포인트 — 유닉스 소켓 경로 또는 tcp:[NAME@]HOST:PORT")

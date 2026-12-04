@@ -689,6 +689,9 @@ impl Window {
 
     pub fn active_window_id() -> Option<WindowId> {
         let native_window = Self::key_window()?;
+        if native_window.isMiniaturized() || !native_window.isVisible() {
+            return None;
+        }
         // SAFETY: `is_warp_window` and the window-state ivar accessor are FFI calls
         // into the WarpWindow class.
         unsafe {
@@ -889,6 +892,9 @@ impl Window {
         // SAFETY: `find_window_with_id` / `show_window_and_focus_app` are FFI calls.
         unsafe {
             if let Some(window) = Self::find_window_with_id(window_id) {
+                if bring_to_front && window.isMiniaturized() {
+                    window.deminiaturize(None);
+                }
                 show_window_and_focus_app(&window, bring_to_front);
             }
         }
