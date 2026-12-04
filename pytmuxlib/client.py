@@ -1246,6 +1246,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
             def start_application_mode():
                 orig_start()
                 self._term_write(ALT_SCREEN_PASSTHRU_ON)
+                # 드라이버가 다시 시작하면 커서를 또 숨긴다(`?25l`) — 다음 합성이 다시 맞추게
+                # 기억을 지운다(pytmux-734).
+                self._hw_cursor_shown = None
 
             def stop_application_mode():
                 self._term_write(ALT_SCREEN_PASSTHRU_OFF)
@@ -1253,6 +1256,21 @@ def build_client_app(sock_path: str, config: dict | None = None,
 
             drv.start_application_mode = start_application_mode
             drv.stop_application_mode = stop_application_mode
+
+        def _sync_hw_cursor(self, want):
+            """pytmux-734 — Windows+ssh(ConPTY) 에서 하드웨어 커서의 **보임**을 패널 커서에 맞춘다.
+
+            ConPTY 는 숨긴 커서(`?25l` — Textual 은 늘 숨긴다)의 이동을 바깥으로 **안 보낸다**
+            (2026-12-04 office1 실측). 그래서 Textual 이 프레임 끝에 쓰는 `move_to(cursor_position)`
+            이 버려지고, 바깥 커서는 ConPTY 가 마지막으로 쓴 칸 뒤 — 흔히 **줄 끝 · 줄바꿈 대기**
+            — 에 남는다. 맥 Terminal.app 은 IME 조합 글자를 거기 그리다 줄을 넘기며 크래시했다.
+            커서를 보이게 두면 ConPTY 가 이동을 넘겨 조합 글자가 패널 커서 칸에 앉는다.
+            패널이 커서를 숨기면 다시 숨긴다(tmux 와 같은 규칙). 같은 값이면 다시 안 쓴다."""
+            want = bool(want)
+            if getattr(self, "_hw_cursor_shown", None) is want:
+                return
+            self._hw_cursor_shown = want
+            self._term_write("\x1b[?25h" if want else "\x1b[?25l")
 
         _TERM_TITLE_MAX = 200
 

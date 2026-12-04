@@ -1481,6 +1481,11 @@ class _RenderMixin:
         # 그 위젯이 cursor_position 을 소유하므로 덮어쓰지 않는다(경합 방지).
         if len(self.screen_stack) == 1 and self._active_cursor_xy is not None:
             self.cursor_position = Offset(*self._active_cursor_xy)
+        # pytmux-734: Windows+ssh(ConPTY) 는 숨긴 커서의 이동을 버린다 — 커서 자리가 있을
+        # 때(패널 커서가 보이거나 모달 입력창이 떠 있을 때)는 하드웨어 커서를 보이게 둔다.
+        if getattr(self, "_alt_passthru", False):
+            self._sync_hw_cursor(len(self.screen_stack) > 1
+                                 or self._active_cursor_xy is not None)
         self.view.set_frame(cells)
 
     def push_screen(self, *args, **kwargs):
