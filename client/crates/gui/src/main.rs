@@ -31,6 +31,7 @@ use warpui::{AssetProvider, platform};
 
 mod console;
 mod crash_hook;
+mod issue_focus;
 mod mono_font;
 mod root_view;
 mod rtt_chart;
@@ -514,7 +515,7 @@ fn main() -> Result<()> {
                             |_, _, _| {},
                         );
                     }
-                    session_view::SessionView::new(link, ctx)
+                    session_view::SessionView::new(link, ctx).with_issue_focus()
                 });
                 // 창이 생긴 **뒤에** 말한다 — 이 값이 없으면 상류 기본값 35px 이 남는다.
                 tell_window_the_band(ctx, window_id, font_scale);

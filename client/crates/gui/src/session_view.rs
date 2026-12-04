@@ -486,6 +486,7 @@ pub struct SessionView {
     /// 서버 연결. **뷰가 들고 있다** — TUI 는 이벤트 루프가 쥐지만, GUI 에는 그 자리에
     /// 해당하는 루프가 없고 주기 작업이 `ctx.spawn` 으로 뷰에 되돌아온다(`main.rs`).
     link: ServerLink,
+    issue_focus: Option<crate::issue_focus::GuiFocus>,
     /// 링크의 수명을 지켜본다 — 끊기면 정본처럼 다시 붙는다(pytmux-585 · `proto::supervise`).
     /// 시험은 접속자를 바꿔 끼운다(`Supervisor::with_connector`).
     pub(crate) supervisor: Supervisor,
@@ -916,6 +917,13 @@ const TAB_PREVIEW_DELAY: std::time::Duration = std::time::Duration::from_millis(
 const TAB_PREVIEW_ANCHOR: &str = "tab-preview-chip";
 
 impl SessionView {
+    pub(crate) fn with_issue_focus(mut self) -> Self {
+        if crate::issue_focus::local_endpoint(self.link.origin()) {
+            self.issue_focus = Some(crate::issue_focus::GuiFocus::default());
+        }
+        self
+    }
+
     pub fn new(link: ServerLink, ctx: &mut ViewContext<Self>) -> Self {
         // 고정폭 + 보조 글꼴. 규칙은 `mono_font` 한 곳이다(데모 뷰와 같은 것을 부른다).
         // 크롬 글꼴(가변폭)은 같은 캐시에 더 깐다 — 없으면 고정폭으로 그린다.
@@ -1085,6 +1093,7 @@ impl SessionView {
             titlebar_band: None,
             window_op: None,
             window_focus: None,
+            issue_focus: None,
             quit_requested: false,
             fullscreen_requested: false,
             paste_requested: false,
@@ -5775,6 +5784,11 @@ impl SessionView {
         self.refresh_titlebar_band(ctx);
         // 포커스가 바뀌면 커서 모양이 바뀐다(pytmux-677) — 그 프레임을 다시 그린다.
         let dirty = self.refresh_window_focus(ctx) || dirty;
+        if !self.quit_requested && self.ended.is_none() {
+            if let Some(focus) = self.issue_focus.as_mut() {
+                focus.tick(&self.state, ctx.windows(), ctx.window_id(), &mut self.pending);
+            }
+        }
         self.pump_tail(dirty)
     }
 
@@ -5859,6 +5873,10 @@ impl SessionView {
                 // 상류 트랜스크립트 꼬리는 상태 누적기가 아니라 여기서 받는다 — 이건
                 // 화면 상태가 아니라 **패널마다 따로 파싱해 두는 원문**이다.
                 Happening::Message(msg) => match *msg {
+                    ServerMessage::Status(ref status)
+                        if self.issue_focus.as_mut().is_some_and(|focus| {
+                            focus.observe(status, &mut self.pending)
+                        }) => {}
                     ServerMessage::TabPreview(preview) => {
                         if self.preview_subscribed == Some(preview.wid) {
                             dirty |= self.state.apply(ServerMessage::TabPreview(preview));
@@ -9959,6 +9977,9 @@ impl SessionView {
             // 수명과 무관한 메시지는 퍼올리기가 이미 가로챘다 — 여기 오면 버린다.
             Happening::Message(_) => {}
             Happening::Closed(reason) => {
+                if let Some(focus) = self.issue_focus.as_mut() {
+                    *focus = crate::issue_focus::GuiFocus::default();
+                }
                 // ⛔ **로그에도 남긴다**(pytmux-171). 종전에는 사유가 화면의 빨간 한
                 //    줄로만 갔다 — 제보자는 `--frame-dump` 그림에서 **눈으로** 보고서야
                 //    알았고 `stdout`/`stderr` 은 둘 다 비어 있었다. 끊김은 진단이
