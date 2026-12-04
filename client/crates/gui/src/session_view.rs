@@ -4222,6 +4222,10 @@ impl SessionView {
         if !self.config.mouse {
             return false;
         }
+        // 새 왼쪽 누름 = 새 제스처(pytmux-735) — 묵은 끌기가 이 누름의 끌기를 가로채지 않게.
+        if left {
+            self.drop_stale_gestures("canvas press");
+        }
         // 화면(팝업)이 떠 있으면 캔버스 마우스는 죽는다(N2) — 캔버스가 이제 스크림
         // 아래에 **계속 그려지므로**, 안 끊으면 팝업 밑의 패널이 클릭·드래그를 받는다.
         if self.screens.top().is_some() {
@@ -5214,13 +5218,40 @@ impl SessionView {
     /// `sb_drag` 가 남아 **이 탭의 뗌**을 [`Self::handle_mouse_up`] 첫 갈래가 먹는다 —
     /// 전환이 안 일어난다. 새 누름은 새 제스처다: 묵은 끌기를 버린다.
     pub(crate) fn begin_tab_press(&mut self, i: usize) -> bool {
-        if self.sb_drag.take().is_some() {
-            log::debug!(target: "drop", "tab press dropped a stale scrollbar drag");
-        }
+        self.drop_stale_gestures("tab press");
         self.tab_drag = Some(i);
         self.tab_drag_over = None;
         let had_split = self.tab_drag_split.take().is_some();
         self.close_tab_preview() || had_split
+    }
+
+    /// 왼쪽 누름은 **새 제스처**다 — 뗌을 잃고 남은 끌기 상태를 버린다(pytmux-676 · 735).
+    ///
+    /// 끌기 상태는 뗌(`handle_mouse_up`) 한 자리에서만 풀린다. 그 뗌을 잃으면(창 밖에서
+    /// 뗌 · 포커스 상실 · 누른 뒤 요소가 사라짐) 상태가 남는데, `handle_mouse_drag` 는
+    /// `sb_drag` → `pane_drag` → `tab_drag` 차례로 보므로 **앞 갈래의 묵은 상태가 뒤
+    /// 갈래를 영영 가린다**. pytmux-735: 패널 머리줄 끌기의 뗌을 잃으면 `pane_drag` 가 남아
+    /// 탭 끌기가 패널 갈래로 샜다 — 클릭(제 탭 위에서 뗌)은 `tab_drag` 만으로 되니 살고
+    /// 끌기(합치기 · 강조)만 죽었다. 그 뒤 탭 클릭이 `tab_drag` 를 먼저 거둬 가므로
+    /// `pane_drag` 는 저절로는 끝내 안 풀렸다.
+    ///
+    /// ⛔ 뗌을 지어내지 않는다 — 버리기만 한다(놓친 자리에서 드롭이 일어나면 안 된다).
+    pub(crate) fn drop_stale_gestures(&mut self, why: &str) {
+        let sb = self.sb_drag.take().is_some();
+        let pane = self.pane_drag.take().is_some();
+        let tab = self.tab_drag.take().is_some();
+        let divider = self.dragging.take().is_some();
+        self.drag_chrome_seen = None;
+        if tab {
+            self.tab_drag_over = None;
+            self.tab_drag_split = None;
+        }
+        if sb || pane || tab || divider {
+            log::debug!(
+                target: "drop",
+                "{why} dropped a stale drag: scrollbar={sb} pane={pane} tab={tab} divider={divider}"
+            );
+        }
     }
 
     pub fn handle_mouse_up(&mut self, at: Option<(u16, u16)>) -> bool {

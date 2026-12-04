@@ -5992,6 +5992,64 @@ fn a_tab_click_still_switches_after_a_lost_scrollbar_release() {
     );
 }
 
+/// 패널 드롭이 낸 명령(교환 · 다른 탭으로 · 분리)이 있나 — `SelectPaneId` 는 정상 흐름도 낸다.
+fn has_pane_drop(out: &[Outgoing]) -> bool {
+    out.iter().any(|o| matches!(
+        o,
+        Outgoing::Command(
+            Command::SwapPaneTo { .. } | Command::MovePaneToTab { .. } | Command::BreakPane
+        )
+    ))
+}
+
+#[test]
+fn a_tab_drag_still_joins_after_a_lost_pane_header_release() {
+    // pytmux-735: 패널 머리줄 끌기의 뗌을 잃으면 `pane_drag` 가 남는다. `handle_mouse_drag`
+    // 는 그 갈래를 탭 끌기보다 먼저 봐서 탭 끌기가 패널 갈래로 샜다 — 클릭은 되고 끌기
+    // (합치기)는 죽었다. 탭 누름이 묵은 끌기를 버려야 한다.
+    let (mut view, sent) = two_boxed_panes(3);
+    let at = (78, 5);
+    view.pane_drag = Some(PaneDrag { src: 2, press: (60, 1), moved: false, over: None });
+    view.begin_tab_press(1);
+    assert!(view.pane_drag.is_none(), "탭 누름이 묵은 패널 끌기를 안 버렸다");
+    assert!(view.handle_mouse_drag(Some(at)));
+    assert_eq!(view.tab_drag_split, Some((2, "lr")), "탭 끌기가 분할 미리보기에 안 닿았다");
+    assert!(view.handle_mouse_up(Some(at)));
+    view.pump_headless();
+    let out = sent.lock().unwrap();
+    assert!(
+        out.iter().any(|o| matches!(o, Outgoing::Command(Command::JoinPane { src: 1, .. }))),
+        "탭을 패널 위에 놓았는데 합치기가 안 나갔다: {out:?}"
+    );
+    assert!(!has_pane_drop(&out), "묵은 패널 끌기가 드롭으로 새어 나갔다: {out:?}");
+}
+
+#[test]
+fn a_canvas_press_drops_a_stale_tab_or_pane_drag() {
+    // pytmux-735: 뗌을 잃은 탭·패널 끌기가 남은 채 캔버스를 눌러 끌면, 그 끌기가 묵은
+    // 갈래로 새고 뗌이 엉뚱한 드롭(합치기 · 교환)을 낸다. 새 왼쪽 누름은 새 제스처다.
+    let (mut view, sent) = two_boxed_panes(3);
+    view.tab_drag = Some(1);
+    view.tab_drag_over = Some(0);
+    view.pane_drag = Some(PaneDrag { src: 2, press: (60, 1), moved: true, over: None });
+    view.handle_mouse_down((45, 6), false);
+    assert!(view.tab_drag.is_none(), "캔버스 누름이 묵은 탭 끌기를 안 버렸다");
+    assert!(view.tab_drag_over.is_none());
+    assert!(view.pane_drag.is_none(), "캔버스 누름이 묵은 패널 끌기를 안 버렸다");
+    view.handle_mouse_drag(Some((70, 6)));
+    view.handle_mouse_up(Some((70, 6)));
+    view.pump_headless();
+    let out = sent.lock().unwrap();
+    assert!(
+        !has_pane_drop(&out)
+            && !out.iter().any(|o| matches!(
+                o,
+                Outgoing::Command(Command::JoinPane { .. } | Command::MoveWindow { .. })
+            )),
+        "묵은 끌기가 캔버스 끌기의 뗌에서 드롭으로 나갔다: {out:?}"
+    );
+}
+
 #[test]
 fn a_tab_drag_dropped_on_the_canvas_joins_into_that_pane() {
     for (at, orient, rect) in [
