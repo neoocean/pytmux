@@ -30,7 +30,7 @@ from __future__ import annotations
 import os
 import time
 
-from . import foldview
+from . import foldview, issue_focus
 
 FULL = "full"
 HANDLED = "handled"
@@ -72,6 +72,10 @@ def _int(v, default=0) -> int:
 
 class ServerCmdMixin:
     """`_CMD_TABLE` 에 등록된 명령 핸들러 모음(`Server` 합성 믹스인)."""
+
+    def _cmd_issue_focus_gui(self, client, msg):
+        # The reserved GUI control message is handled before plugin/remote routing.
+        issue_focus.gui_command(self, client, msg.get("args"))
 
     # ── 패널 ──────────────────────────────────────────────────────────────
     @_cmd("split", FULL)

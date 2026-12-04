@@ -17,6 +17,7 @@ from .model import (ClientConn, Pane, Session, Split, Tab, Window,
                     coalesce_alt_repaints, line_text)
 from .protocol import (FEED_SLICE, FLUSH_HZ, MIN_H, MIN_W, read_msg, write_msg)
 from .servercapture import ServerCaptureIdMixin
+from .issue_focus_remote import receive_issue_focus
 from .issue_registration import IssueRegistrations
 from .servercmd import ServerCmdMixin
 from .serverpersist import ServerPersistMixin
@@ -86,6 +87,15 @@ _SERVER_BASES = _PLUGIN_SERVER_MIXINS + (
 #                                                 (ServerClaudeMixin)
 #   server_scan/server_pending/server_filter_rows 등 레지스트리 훅 → plugins/__init__.py
 class Server(*_SERVER_BASES):
+    async def serve(self):
+        receiver = self._spawn(receive_issue_focus(self), 'issue_focus_remote') if ipc.IS_WINDOWS else None
+        try:
+            await super().serve()
+        finally:
+            if receiver is not None:
+                receiver.cancel()
+                await asyncio.gather(receiver, return_exceptions=True)
+
     def _close_issue_registrations(self, finish, *args):
         leases = self.issue_registrations
         if self._issue_close_task is not None:

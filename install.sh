@@ -10,7 +10,10 @@
 #   BIN=pytmux2 ./install.sh   # 다른 이름으로 설치
 #   SKIP_DEPS=1 ./install.sh   # 의존성 설치 건너뜀
 #
-# 제거: ./uninstall.sh (같은 인자 규칙)
+# Mac 링크 수신: office1 인수 후 PYTMUX_ISSUE_FOCUS=1 ./install.sh
+# 이슈 웹에서 기기 승인 후 ~/Library/Application Support/pytmux/issue-focus.json 에
+# origin(HTTPS), deviceCredential 을 적고 chmod 600 으로 보호한다.
+# 제거: ./uninstall.sh (같은 인자 규칙), Mac 수신기만: ./uninstall.sh --issue-focus-only
 set -eu
 
 # 이 스크립트(=저장소 루트)의 절대경로.
@@ -75,6 +78,69 @@ EOF
 chmod +x "$TARGET"
 
 echo "설치 완료: $TARGET -> $ENTRY"
+
+register_issue_focus() (
+  focus_sources="$REPO/tools/pytmux-focus-macos"
+  apps="$HOME/Applications"
+  app="$apps/Pytmux Focus.app"
+  launcher="$(cd "$DIR" && pwd -P)/$BIN"
+  lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+  if [ "$have_py3" != 1 ] || [ ! -x "$lsregister" ] ||
+     ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
+    echo "pytmux 링크 수신기 설치에는 Python과 Xcode Command Line Tools가 필요합니다." >&2
+    exit 1
+  fi
+  case "$PY" in
+    /*) interpreter="$PY" ;;
+    *) interpreter="$(cd "$(dirname "$PY")" && pwd -P)/$(basename "$PY")" ;;
+  esac
+
+  mkdir -p "$apps" || exit 1
+  stage="$(mktemp -d "$apps/.pytmux-focus.XXXXXXXX")" || exit 1
+  trap 'if [ ! -d "$stage/previous.app" ] || [ "${registered:-0}" = 1 ]; then rm -rf "$stage"; fi' 0
+  bundle="$stage/Pytmux Focus.app"
+  contents="$bundle/Contents"
+  mkdir -p "$contents/MacOS" "$contents/Resources" || exit 1
+  /usr/bin/xcrun swiftc -parse-as-library -framework AppKit \
+    "$focus_sources/FocusReceiver.swift" -o "$contents/MacOS/FocusReceiver" || exit 1
+  cp "$focus_sources/Info.plist" "$contents/Info.plist" || exit 1
+  printf '%s' "$launcher" > "$contents/Resources/launcher" || exit 1
+  printf '%s' "$interpreter" > "$contents/Resources/python" || exit 1
+  printf '%s' "$ENTRY" > "$contents/Resources/entry" || exit 1
+
+  if [ -e "$app" ] || [ -L "$app" ]; then
+    resources="$app/Contents/Resources"
+    if [ -L "$app" ] || ! cmp -s "$resources/launcher" "$contents/Resources/launcher" ||
+       ! cmp -s "$resources/entry" "$contents/Resources/entry" ||
+       [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null)" != org.pytmux.issue-focus ]; then
+      echo "다른 설치의 Pytmux Focus.app 등록을 유지합니다." >&2
+      exit 1
+    fi
+    mv "$app" "$stage/previous.app" || exit 1
+  fi
+  if mv "$bundle" "$app"; then
+    if "$lsregister" -f "$app"; then
+      registered=1
+      echo "pytmux 링크 수신기 등록 완료: $app"
+      exit 0
+    fi
+    "$lsregister" -u "$app" 2>/dev/null
+    mv "$app" "$stage/failed.app" || exit 1
+  fi
+  if [ -d "$stage/previous.app" ]; then
+    mv "$stage/previous.app" "$app" || exit 1
+    "$lsregister" -f "$app"
+  fi
+  exit 1
+)
+
+if [ "$(uname -s)" = Darwin ] && [ "${PYTMUX_ISSUE_FOCUS:-0}" = 1 ]; then
+  register_issue_focus || {
+    echo "pytmux 링크 수신기 등록 실패. 이슈 상세에서 계속 읽을 수 있습니다." >&2
+    exit 1
+  }
+fi
 
 # 설치 검증: 래퍼가 쓸 **바로 그 인터프리터**로 서버 의존성이 import 되는지 본다.
 # 여기서 잡지 못하면 다음 실패 지점은 "attach 는 되는데 서버가 안 뜬다" 라 진단이

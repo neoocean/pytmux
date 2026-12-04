@@ -19,7 +19,7 @@ import traceback
 from functools import partial
 
 from . import foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
-from . import issue_pane_context
+from . import issue_focus, issue_pane_context
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session
 from .protocol import (FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
@@ -459,6 +459,11 @@ class ServerIOMixin:
         if client is not None:
             rs = self._remote_status_override(sess, client)
             if rs is not None:
+                # An upstream status is never a local GUI focus message.
+                rs.pop(issue_focus.GUI_FIELD, None)
+                rs.pop(issue_focus.GUI_COMMAND, None)
+                if full and "native_overlay" in getattr(client, "caps", ()):
+                    rs[issue_focus.GUI_COMMAND] = True
                 return rs
         win = sess.active_window
         atab = sess.tabs[sess.active_index] \
@@ -516,6 +521,8 @@ class ServerIOMixin:
         # 의 disabled_plugins 로 온다). 매번 실으면 설명 문자열이 틱마다 흐른다.
         # 추가 필드라 PROTO_VERSION 범프 불요 — 파이썬 클라는 이 키를 안 읽는다.
         if full:
+            if client is not None and "native_overlay" in getattr(client, "caps", ()):
+                msg[issue_focus.GUI_COMMAND] = True
             msg["plugins"] = [
                 {"name": n, "description": d, "category": c, "enabled": e}
                 for n, d, c, e in self.plugins.plugin_overview()
@@ -1573,6 +1580,9 @@ class ServerIOMixin:
     async def _handle_cmd(self, client: ClientConn, msg: dict):
         sess = client.session
         action = msg.get("action")
+        if action == "plugin_cmd" and msg.get("name") == issue_focus.GUI_COMMAND:
+            self._cmd_issue_focus_gui(client, msg)
+            return
         if not sess:
             # exit_empty=off 로 서버가 세션 0개인 채 살아있으면(§10-10
             # REMOTE_SERVER_EXIT_EMPTY), 이미 붙어 있던 클라(대개 federation 링크)의
@@ -1910,6 +1920,13 @@ class ServerIOMixin:
             if not self.running:
                 writer.close()
                 return
+        if t == issue_focus.REQUEST_TYPE:
+            try:
+                result = await issue_focus.local_request(self, first, writer)
+                await write_msg(writer, {"t": t, "result": result})
+            finally:
+                writer.close()
+            return
         if pane_lookup:
             ref = first["pane_ref"]
             if t == ISSUE_LIFECYCLE_REQUEST:
@@ -2083,6 +2100,7 @@ class ServerIOMixin:
             self._log_error("handle_client")
         finally:
             sess = client.session
+            issue_focus.gui_disconnected(client)
             if client in self.clients:
                 self.clients.remove(client)
             try:

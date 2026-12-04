@@ -328,6 +328,15 @@ class ServerTreeMixin:
             # 보면 플래그 해제(활동·벨·Claude 완료 알림)
             t.has_activity = t.has_bell = t.has_claude_done = False
 
+    def select_issue_pane(self, sess: Session, wid: int, pane: Pane) -> bool:
+        """Select the exact live pane and tab together, without yielding."""
+        for index, tab in enumerate(sess.tabs):
+            if tab.wid == wid and any(p is pane for p in tab.window.panes()):
+                self.select_window(sess, index)
+                tab.window.active_pane = pane
+                return True
+        return False
+
     def set_monitor(self, sess: Session, which: str, value=None):
         tab = sess.active_tab
         if not tab:
