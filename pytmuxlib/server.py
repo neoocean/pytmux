@@ -17,6 +17,7 @@ from .model import (ClientConn, Pane, Session, Split, Tab, Window,
                     coalesce_alt_repaints, line_text)
 from .protocol import (FEED_SLICE, FLUSH_HZ, MIN_H, MIN_W, read_msg, write_msg)
 from .servercapture import ServerCaptureIdMixin
+from .issue_registration import IssueRegistrations
 from .servercmd import ServerCmdMixin
 from .serverpersist import ServerPersistMixin
 from .serverpty import ServerPtyMixin
@@ -85,6 +86,43 @@ _SERVER_BASES = _PLUGIN_SERVER_MIXINS + (
 #                                                 (ServerClaudeMixin)
 #   server_scan/server_pending/server_filter_rows 등 레지스트리 훅 → plugins/__init__.py
 class Server(*_SERVER_BASES):
+    def _close_issue_registrations(self, finish, *args):
+        leases = self.issue_registrations
+        if self._issue_close_task is not None:
+            return
+        if self.loop and self.loop.is_running() and (leases.runs or leases.tasks):
+            async def close():
+                try:
+                    await leases.close()
+                finally:
+                    self._issue_close_task = None
+                    finish(*args)
+
+            self._issue_close_task = self._spawn(close(), "issue_registration_close")
+        else:
+            leases.closing = True
+            finish(*args)
+
+    def shutdown(self):
+        self._close_issue_registrations(super().shutdown)
+
+    def _do_execv(self, argv):
+        self._close_issue_registrations(super()._do_execv, argv)
+
+    def _host_restart_exit(self):
+        self._close_issue_registrations(super()._host_restart_exit)
+
+    def kill_window(self, sess: Session, *, tree: bool = False):
+        win = sess.active_window
+        if win:
+            for pane in win.panes():
+                self.issue_registrations.pane_closed(pane.pane_key)
+        return super().kill_window(sess, tree=tree)
+
+    def _destroy_pane_proc(self, pane: Pane):
+        self.issue_registrations.pane_closed(pane.pane_key)
+        super()._destroy_pane_proc(pane)
+
     def __init__(self, sock_path: str, resume_path: str | None = None):
         self.sock_path = sock_path
         # 이 서버 **인스턴스**의 부팅 식별자(검수 F-1, 2026-07-17). status 에 실려
@@ -99,6 +137,11 @@ class Server(*_SERVER_BASES):
         # T2 대신 **엉뚱한 T3 가 핀**됐다. boot_id 가 바뀌면 하류가 "상류가 재시작했다"를
         # 알아채고 sticky 를 **명시적으로 리셋**한다(조용한 오매칭 → 정직한 초기화).
         self.boot_id = uuid.uuid4().hex
+        self.issue_registrations = IssueRegistrations(self)
+        self._issue_close_task = None
+
+        self.issue_device_id: str | None = None
+        self._issue_context_key: bytes | None = None
         # 선택적 플러그인(pytmuxlib/plugins/*). 알 수 없는 action 회신을 플러그인에
         # 넘긴다(ncd 의 request_nc_list 등). 디렉토리를 지우면 해당 기능은 조용히 사라진다.
         self.plugins = plugins.load()

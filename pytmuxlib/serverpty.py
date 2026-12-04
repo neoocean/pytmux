@@ -9,12 +9,15 @@ import contextlib
 import functools
 import gc
 import hmac
+import importlib
+import ntpath
 import os
 import secrets
 import shlex
 import time
 
 from . import ipc, proc, pty_backend, sshwrap
+from .issue_pane_context import ENV_DEVICE_ID, ENV_PANE_REF
 from .model import Pane, Session, coalesce_alt_repaints
 from .protocol import FEED_SLICE, MIN_H, MIN_W
 from .ptyhostclient import _RemotePtyProcess
@@ -118,6 +121,12 @@ class ServerPtyMixin:
             #   test_server.test_new_window_runs_a_command_and_leaves_a_shell 가 그 자리).
             #   `/k` 는 「명령을 돌리고 그 셸에 머문다」라 pytmux-137 의 요구와 정확히
             #   같고, 셸 경로에 공백이 있어도 인자가 하나라 따옴표가 아예 안 생긴다.
+            if (cmd == "claude" and ntpath.basename(shell).lower() == "cmd.exe"
+                    and env.get(ENV_PANE_REF)):
+                reg = getattr(self, "plugins", None)
+                if reg and any(p.name == "claude-code" for p in reg.plugins):
+                    ccsl = importlib.import_module(".plugins.claude-code.ccsl", __package__)
+                    cmd = ccsl.ccbridge.windows_issue_command(ccsl.cc_dir(self), env)
             flag = "/k" if keep_shell else "/c"
             argv = [shell, flag, cmd] if cmd else [shell]
         else:
@@ -213,9 +222,7 @@ class ServerPtyMixin:
         """패널 셸에 줄 환경을 만든다(os.environ 기반 + pytmux 표식·색·중첩 거부 래퍼).
         spawn 에서 분리해 테스트가 PTY 없이 검증한다(특히 COLORTERM 일관성).
 
-        `pane_key` 는 그 패널의 키다(`_new_pane_key` · pytmux-527 §D2). 코어는 그것을
-        env 에 **싣지 않는다** — 플러그인 `pane_env` 훅이 실을지 정한다(claude-code 의
-        statusline 심은 opt 가 켜졌을 때만 싣는다 = opt off 면 env 흔적 0)."""
+        The core publishes the issue pane reference for a keyed spawn."""
         env = dict(os.environ)
         env["TERM"] = "xterm-256color"
         # COLORTERM=truecolor 를 명시 설정한다(요청 2026-06-16): pytmux 렌더 파이프라인은
@@ -236,6 +243,16 @@ class ServerPtyMixin:
         reg = getattr(self, "plugins", None)
         if reg is not None:
             reg.pane_env(self, env, pane_key)
+        # The issue reference is core-owned and independent of statusline hooks.
+        env.pop(ENV_DEVICE_ID, None)
+        env.pop(ENV_PANE_REF, None)
+        device_id = getattr(self, "issue_device_id", None)
+        if pane_key is not None and device_id is not None:
+            env[ENV_DEVICE_ID] = device_id
+            env[ENV_PANE_REF] = pane_key
+            home = ipc.pytmux_home()
+            if home is not None:
+                env["PYTMUX_HOME"] = home
         return env
 
     def _attach_reader(self, pane: Pane) -> None:
@@ -420,6 +437,7 @@ class ServerPtyMixin:
         if not win or not win.active_pane:
             return
         pane = win.active_pane
+        self.issue_registrations.pane_closed(pane.pane_key)
         cwd = self._pane_cwd(pane)
         self._stop_pane_feed(pane)          # 진행 중 드레인 취소(새 셸로 교체 전)
         if pane.pty is not None:
@@ -710,6 +728,7 @@ class ServerPtyMixin:
 
 
     def _pane_eof(self, pane: Pane, *, spawn_failed: bool = False, terminate=False):
+        self.issue_registrations.pane_closed(pane.pane_key)
         self._stop_pane_feed(pane)   # 진행 중 드레인 취소(정상 EOF 면 이미 빈 상태)
         if pane.pipe_proc:
             pane.pipe_proc.close()          # 밀린 것을 다 쓴 뒤 stdin 을 닫는다(스레드)
