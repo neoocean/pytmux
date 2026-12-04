@@ -137,13 +137,21 @@ def _sane_layout(msg):
         return (isinstance(v, int) and not isinstance(v, bool)
                 and -_LAYOUT_MAX_DIM <= v <= _LAYOUT_MAX_DIM)
 
+    # ⛔ id 는 좌표가 아니다(pytmux-732·733). 서버의 패널 id 는 프로세스 수명 동안 단조
+    #    증가하는 카운터(model.pid_counter)라, 좌표 상한(4000)으로 거르면 패널을 4000개 넘게
+    #    만든 서버에서 **정상 패널이 전부 버려져** 화면이 빈다(전체 스위트가 한 프로세스에서
+    #    id 4036 에 닿아 실측). 원격 합성 키는 음수다. 정수인지와 64비트 범위만 본다.
+    def _ident(v):
+        return (isinstance(v, int) and not isinstance(v, bool)
+                and -(1 << 63) <= v < (1 << 63))
+
     out = dict(msg)
     for k in ("cols", "rows"):
         if k in out and not _dim(out[k]):
             del out[k]
     panes = []
     for p in msg.get("panes") or []:
-        if not (isinstance(p, dict) and _coord(p.get("id")) and _coord(p.get("x"))
+        if not (isinstance(p, dict) and _ident(p.get("id")) and _coord(p.get("x"))
                 and _coord(p.get("y")) and _dim(p.get("w")) and _dim(p.get("h"))):
             continue
         box = p.get("box")
@@ -170,7 +178,7 @@ def _sane_layout(msg):
     # 통째로 뺀다(반쪽 팝업은 그릴 수도 입력을 보낼 수도 없다).
     pu = msg.get("popup")
     if pu is not None:
-        ok = (isinstance(pu, dict) and _coord(pu.get("id"))
+        ok = (isinstance(pu, dict) and _ident(pu.get("id"))
               and all(_coord(pu.get(k)) for k in ("x", "y", "cx", "cy"))
               and all(_dim(pu.get(k)) for k in ("w", "h", "cw", "ch")))
         if not ok:
