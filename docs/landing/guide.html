@@ -84,7 +84,13 @@
           <a class="cl-news-more" href="/changes">전체 변경 내역 →</a>
         </div>
         <ul id="cl-news-list">
-          <li><span class="pill stable">패널</span> <strong>오래 켜 둔 서버에서 패널이 한꺼번에 사라져 보이던 것을 고쳤습니다 (파이썬 TUI).</strong>
+          <li><span class="pill stable">GUI</span> <strong>GUI 클라이언트의 리눅스용 미리 빌드한 실행 파일을 없앴습니다 (GUI 클라이언트, 베타).</strong>
+          <ul>
+            <li>10월 판에 멈춰 있던 <span class="inline-code nb">pytmux-gui-linux-x64</span> 를 저장소와 <span class="pill">pytmux-gui.zip ⬇</span> 에서 뺐습니다. 리눅스에서는 소스로 빌드합니다(<a href="/guide/gui">16. GUI 클라이언트</a>).</li>
+            <li>macOS(Apple Silicon)용 실행 파일은 오늘 소스로 다시 구웠습니다 — 메뉴 막대 · 탭 미리보기 · 탭을 끌어 패널로 합치기 · <span class="inline-code nb">close-tab</span> 이 들어 있습니다.</li>
+            <li>pytmux 서버와 파이썬 TUI 의 리눅스 지원은 그대로입니다.</li>
+          </ul></li>
+        <li><span class="pill stable">패널</span> <strong>오래 켜 둔 서버에서 패널이 한꺼번에 사라져 보이던 것을 고쳤습니다 (파이썬 TUI).</strong>
             패널을 만들고 닫기를 오래 되풀이해 패널 번호가 4000 을 넘기면, 파이썬 TUI 가 서버가 보낸 배치를 «좌표가 범위를 벗어났다» 고 잘못 읽어 해당 패널을 전부 그리지 않았습니다.
             이제 패널 번호와 좌표를 따로 검사하므로, 번호가 아무리 커져도 패널이 정상으로 보입니다.</li>
           <li><span class="pill stable">탭</span> <strong>패널 머리줄을 끌다 마우스 뗌이 유실된 뒤에도 탭 끌기가 다시 동작합니다 (GUI 클라이언트, 베타).</strong>

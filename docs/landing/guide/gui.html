@@ -51,12 +51,12 @@
           <thead><tr><th>파일</th><th>OS</th></tr></thead>
           <tbody>
             <tr><td><code>pytmux-gui-macos-arm64</code></td><td>macOS (Apple Silicon)</td></tr>
-            <tr><td><code>pytmux-gui-linux-x64</code></td><td>Linux (x86_64)</td></tr>
             <tr><td><code>pytmux-gui-windows-x64.exe</code></td><td>Windows (x86_64)</td></tr>
           </tbody>
         </table>
         <p>
-          미리 빌드한 파일은 OS 마다 따로 구워서 소스보다 늦을 수 있습니다. 최신 소스로 쓰려면 직접 빌드합니다:
+          리눅스용 미리 빌드한 파일은 없으니 리눅스에서는 직접 빌드합니다. macOS · Windows 파일도 OS 마다 따로 구워서
+          소스보다 늦을 수 있으니, 최신 소스로 쓰려면 직접 빌드합니다:
         </p>
         <div class="code">cd client
 cargo build --release -p gui               <span class="c"># → client/target/release/pytmux-gui</span></div>

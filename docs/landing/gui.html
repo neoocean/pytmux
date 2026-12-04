@@ -205,8 +205,8 @@
       <h2>띄워 보려면</h2>
       <p>
         Rust 를 깔지 않아도 됩니다 — 저장소의 <span class="inline-code">client/build/</span> 에
-        <strong>미리 빌드한 실행 파일 3종</strong>(macOS·리눅스·윈도우)이 들어 있습니다.
-        이 파일들은 개인 컴퓨터가 아니라 <strong>깨끗한 러너에서</strong> 굽습니다(빌드한 사람의 소스 경로가 실행 파일에 박히지 않도록).
+        <strong>미리 빌드한 실행 파일 2종</strong>(macOS·윈도우)이 들어 있습니다. 리눅스에서는 아래처럼 직접 빌드합니다.
+        이 파일들은 굽는 스크립트가 <strong>빌드한 컴퓨터의 소스 경로를 지우고</strong>, 실행 파일에 그 경로가 남지 않았는지 검사한 뒤에만 넣습니다.
       </p>
       <div class="code">git clone https://github.com/neoocean/pytmux.git
 cd pytmux

@@ -110,14 +110,22 @@ mod tests {
         );
     }
 
-    /// 세 OS 의 이름이 전부 표에 있는가 — 이 상자에서 도는 한 갈래만 재면 나머지 둘은
+    /// 배포하는 OS 의 이름이 전부 표에 있는가 — 이 상자에서 도는 한 갈래만 재면 나머지는
     /// 아무도 안 잰다(크로스 컴파일 게이트가 못 잡는 자리다. 문자열이라 컴파일은 된다).
+    /// 리눅스 선빌드는 2026-12-04 에 없앴다(pytmux-738) — 그 이름은 README 의 «소스 빌드
+    /// 이름» 문단에만 남아 리눅스 상자의 위 시험을 지킨다.
     #[test]
     fn every_shipped_platform_is_in_the_release_table() {
         let readme = include_str!("../../../build/README.md");
-        for name in ["pytmux-gui-windows-x64", "pytmux-gui-macos-arm64", "pytmux-gui-linux-x64"] {
-            assert!(readme.contains(name), "배포 표에 {name} 이 없다");
+        let table: String =
+            readme.lines().filter(|l| l.starts_with("| `pytmux-gui-")).collect::<Vec<_>>().join("\n");
+        for name in ["pytmux-gui-windows-x64", "pytmux-gui-macos-arm64"] {
+            assert!(table.contains(name), "배포 표에 {name} 이 없다");
         }
+        assert!(
+            !table.contains("pytmux-gui-linux"),
+            "리눅스 선빌드는 없앴다(pytmux-738) — 배포 표에 다시 들어왔다"
+        );
     }
 
     #[test]

@@ -57,10 +57,10 @@ LEAK_PATTERNS = (
     (re.compile(r"/Users/" + _NOT_PLACEHOLDER + r"[A-Za-z0-9._-]{2,}"
                 r"/(?:p4|perforce|\.cargo|\.rustup)\b"),
      "macOS 실 홈의 워크스페이스·빌드도구 경로"),
-    # Linux 도 같은 모양으로 잰다 — 2026-08-01 부터 `pytmux-gui-linux-x64` 를 CI 에서
-    # 굽는다(`.github/workflows/release-binaries.yml`). 러너 홈은 `/home/runner` 라
-    # remap 이 빠지면 그 경로가 이진에 박힌다. 재는 자가 OS 마다 다르면 그 OS 만
-    # 사각지대가 된다 — 이번에 `.exe` 로 정확히 그것을 겪었다.
+    # Linux 도 같은 모양으로 잰다 — 2026-08-01~12-04 에는 `pytmux-gui-linux-x64` 를 CI 에서
+    # 구워 실었다(리눅스 선빌드는 pytmux-738 에서 없앴다). 지금은 리눅스 상자에서 소스로
+    # 구운 이진·리눅스에서 쓴 문서가 미러로 갈 때 그 홈 경로를 잰다. 재는 자가 OS 마다
+    # 다르면 그 OS 만 사각지대가 된다 — `.exe` 로 정확히 그것을 겪었다.
     (re.compile(r"/home/" + _NOT_PLACEHOLDER + r"[A-Za-z0-9._-]{2,}"
                 r"/(?:p4|perforce|\.cargo|\.rustup)\b"),
      "Linux 실 홈의 워크스페이스·빌드도구 경로"),

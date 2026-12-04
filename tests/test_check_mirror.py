@@ -59,8 +59,8 @@ async def test_scan_catches_leak_shapes_in_text():
     cargo 홈(세 OS). cargo 홈이 이진에서 압도적으로 많았다(329·1013건).
 
     **세 OS 를 다 재는 것이 요점이다.** 2026-08-01 의 결함은 한 OS 산출물만 재고 있던
-    것이었고, 지금은 CI 가 Linux 이진까지 굽는다(`release-binaries.yml`) — 재는 자가
-    OS 마다 다르면 안 재는 OS 가 곧 사각지대다.
+    것이었고, 리눅스 선빌드는 없앴어도(pytmux-738) 리눅스 상자에서 구운 이진·쓴 문서는
+    여전히 미러로 갈 수 있다 — 재는 자가 OS 마다 다르면 안 재는 OS 가 곧 사각지대다.
     """
     tmp = _tmpdir()
     cases = {

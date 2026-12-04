@@ -10,9 +10,8 @@
 | 파일 | 무엇 | 굽는 러너 |
 |---|---|---|
 | `pytmux-gui-macos-arm64` | macOS(Apple Silicon) GUI 릴리스 빌드 · Mach-O arm64 | `macos-latest` |
-| `pytmux-gui-linux-x64` | Linux(x86_64) GUI 릴리스 빌드 · ELF | `ubuntu-latest` |
 | `pytmux-gui-windows-x64.exe` | Windows(x86_64-pc-windows-msvc) GUI 릴리스 빌드 · PE32+ | `windows-latest` |
-| `THIRD-PARTY-NOTICES.md` | **이진 셋이 지고 있는 서드파티 저작권 고지** | 셋 다(같은 바이트) |
+| `THIRD-PARTY-NOTICES.md` | **이진들이 지고 있는 서드파티 저작권 고지** | 둘 다(같은 바이트) |
 
 ★ **고지가 이진 옆에 있는 이유**(pytmux-193): MIT·BSD·ISC·Zlib·Apache-2.0 은 소스뿐
 아니라 **이진 재배포에도** 저작권 고지 재현을 요구한다 — 여기서 이진만 받아 간 사람
@@ -38,7 +37,13 @@ ls -la client/build/          # 파일·크기·날짜
 가장 먼저 읽히는 문단이 **1년 중 가장 틀리기 쉬운 자리**였다(검수 2026-08-09 B-6 ·
 그때 실측: macOS 7.6MB(08-01) · Linux 29MB(08-01) · Windows 16.9MB(08-09 CL 71347)).
 
-위 표는 "CI 가 채울 자리"의 정의이기도 하다 — 셋이 다 안 오면 publish 잡이 실패한다.
+위 표는 "CI 가 채울 자리"의 정의이기도 하다 — 둘이 다 안 오면 publish 잡이 실패한다.
+
+⛔ **리눅스 선빌드는 없다**(2026-12-04 · pytmux-738 · 사용자 결정). 종전에는 `pytmux-gui-linux-x64`
+(Linux x86_64 · ELF · `ubuntu-latest`)도 여기 있었지만 10-16 판에 멈춘 채 낡아 갔고, 사용자가
+리눅스 배포를 접었다. 리눅스에서는 **소스로 빌드한다** — `client/scripts/build_release.sh` 가 그
+상자에서 `pytmux-gui-linux-x64`(aarch64 면 `pytmux-gui-linux-arm64`)라는 이름으로 굽는다. 그 이름은
+배포 표에 없는 **소스 빌드 이름**이다. 컴파일과 시험은 `rust.yml` 의 ubuntu 갈래가 계속 잰다.
 
 이름에 **플랫폼·아키텍처를 적는다.** 종전 스냅샷은 `pytmux-client-tui.exe` 하나뿐이라
 확장자로 갈렸지만, macOS 와 Linux 이진은 둘 다 확장자가 없어 이름이 겹친다.
@@ -46,14 +51,14 @@ ls -la client/build/          # 파일·크기·날짜
 ## 갱신하는 법 — **CI 가 굽는다**
 
 정상 경로는 GitHub Actions 다: **`release-binaries` 워크플로를 손으로 돌리거나**
-(`workflow_dispatch`) `v*` 태그를 밀면, 세 러너가 각각 굽고 한 커밋으로 이 디렉토리에
+(`workflow_dispatch`) `v*` 태그를 밀면, 두 러너(macOS · Windows)가 각각 굽고 한 커밋으로 이 디렉토리에
 들어온다(`.github/workflows/release-binaries.yml`).
 
-푸시마다 돌지 **않는다** — 이진 셋이 ~24MB 이고 개정마다 통째로 새 blob 이라 히스토리가
+푸시마다 돌지 **않는다** — 이진 둘이 ~32MB 이고 개정마다 통째로 새 blob 이라 히스토리가
 금방 부푼다. 코드가 깨졌는지는 `rust.yml` 이 매 푸시마다 이미 잰다.
 
 CI 로 굽는 이유는 편의가 아니다: 손으로 구우면 **굽는 사람 상자의 절대경로가 이진에
-박히고**(아래), Windows·Linux 이진을 위해 그 OS 상자를 각각 갖고 있어야 한다.
+박히고**(아래), Windows 이진을 위해 그 OS 상자를 각각 갖고 있어야 한다.
 
 ## 손으로 굽는 법 — **스크립트로만 굽는다**
 
