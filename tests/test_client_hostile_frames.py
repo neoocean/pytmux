@@ -104,6 +104,25 @@ def test_a_hostile_layout_is_trimmed_before_compositing():
     assert msg["cols"] == 100000 and len(msg["panes"]) == 4
 
 
+def test_a_pane_id_past_the_grid_bound_survives_the_trimmer():
+    """pytmux-732·733 — 패널 id 는 서버 수명 동안 단조 증가하는 카운터다. 격자 상한
+    (`_LAYOUT_MAX_DIM`)으로 거르면 패널을 그만큼 만든 서버에서 정상 패널이 전부 버려져
+    화면이 빈다(전체 스위트가 id 4036 에서 실측). 기하는 그대로 걸러져야 한다."""
+    from pytmuxlib.client import _sane_layout, _LAYOUT_MAX_DIM
+    big = _LAYOUT_MAX_DIM + 36
+    pane = {"x": 0, "y": 0, "w": 80, "h": 20}
+    popup = {"x": 1, "y": 1, "w": 10, "h": 5, "cx": 2, "cy": 2, "cw": 8, "ch": 3}
+    msg = {"t": "layout", "cols": 100, "rows": 30, "active": big,
+           "panes": [{**pane, "id": big}, {**pane, "id": -7},       # 원격 합성 키는 음수
+                     {**pane, "id": True}, {**pane, "id": "9"},
+                     {**pane, "id": 1 << 64}, {**pane, "id": big, "w": 10**9}],
+           "popup": {**popup, "id": big}}
+    out = _sane_layout(msg)
+    assert [p["id"] for p in out["panes"]] == [big, -7], out["panes"]
+    assert out["popup"]["id"] == big, out.get("popup")
+    assert "popup" not in _sane_layout({**msg, "popup": {**popup, "id": None}})
+
+
 async def test_the_layout_dispatch_uses_the_trimmer():
     """★ 호출부 — 다듬는 함수만 있고 디스패치가 안 부르면 공허하다."""
     from test_client import _with_app

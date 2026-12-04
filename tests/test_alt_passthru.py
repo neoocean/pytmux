@@ -81,3 +81,48 @@ async def test_client_leaves_alt_screen_alone_when_not_needed():
     _mounted, wrote = await _run_and_record("0")
     assert ALT_SCREEN_PASSTHRU_ON not in wrote
     assert ALT_SCREEN_PASSTHRU_OFF not in wrote
+
+
+# ── pytmux-734 — 하드웨어 커서의 보임을 패널 커서에 맞춘다 ─────────────────────────
+# ConPTY 는 숨긴 커서(`?25l`)의 이동을 바깥으로 안 보낸다(2026-12-04 office1 실측). 숨긴 채로
+# 두면 바깥 커서가 줄 끝(줄바꿈 대기)에 남고, 맥 Terminal.app 은 IME 조합 글자를 거기 그리다
+# 크래시했다. 그래서 Windows+ssh 판정일 때는 패널 커서가 보이면 `?25h` 를 쓴다.
+_SHOW, _HIDE = "\x1b[?25h", "\x1b[?25l"
+
+
+async def test_passthru_client_shows_hw_cursor_where_the_pane_cursor_is():
+    mounted, wrote = await _run_and_record("1")
+    # 셸 패널은 커서를 보인다 → 첫 레이아웃이 그려질 때까지 `?25h` 가 나가야 한다
+    assert _SHOW in mounted, "패널 커서가 보이는데 하드웨어 커서를 안 보였다(?25h 없음)"
+    # 같은 값이면 다시 안 쓴다 — 프레임마다 `?25h` 를 흘리지 않는다
+    assert mounted.count(_SHOW) == 1, f"?25h 를 {mounted.count(_SHOW)}번 썼다"
+
+
+async def test_hw_cursor_follows_pane_cursor_visibility():
+    """패널이 커서를 숨기면(`_active_cursor_xy is None`) 다시 숨기고, 보이면 다시 보인다."""
+    from textual.drivers import headless_driver
+    wrote = []
+    hd = headless_driver.HeadlessDriver
+    with _env("PYTMUX_ALT_PASSTHRU", "1"), \
+            patched(hd, write=lambda self, data: wrote.append(data)):
+        srv, task, sock = await server_only()
+        app = make_app(sock)
+        try:
+            async with app.run_test(size=(100, 30)) as pilot:
+                assert await wait_until(pilot, lambda: app.layout.get("panes"))
+                assert await wait_until(pilot, lambda: _SHOW in wrote)
+                wrote.clear()
+                app._sync_hw_cursor(False)
+                assert wrote == [_HIDE]
+                app._sync_hw_cursor(False)
+                assert wrote == [_HIDE], "같은 값을 다시 썼다"
+                app._sync_hw_cursor(True)
+                assert wrote == [_HIDE, _SHOW]
+        finally:
+            await teardown(srv, task, sock)
+
+
+async def test_hw_cursor_left_alone_when_not_needed():
+    """대조군 — 로컬·POSIX 판정에서는 Textual 의 커서 숨김을 건드리지 않는다."""
+    _mounted, wrote = await _run_and_record("0")
+    assert _SHOW not in wrote

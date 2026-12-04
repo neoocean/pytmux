@@ -847,8 +847,16 @@ class ServerCmdMixin:
     async def _cmd_close_window(self, client, sess, msg):
         # close-tab(pytmux-722): kill_window 와 같되 앱·셸·손자까지 끝낸다. 원격 탭은
         # serverremote._REMOTE_BLOCK_ACTIONS 가 여기 오기 전에 거부한다.
-        self.close_window(sess)
+        shell_only = self.close_window(sess) or 0
         await self._after_window_closed(client, sess)
+        if shell_only:
+            # pytmux-727: 일부 패널은 셸만 끝냈다 — 앱·손자가 남았을 수 있음을 말한다.
+            await self._send_to(client, {
+                "t": "notice", "sev": "warn",
+                "key": "msg.close_tab_shell_only", "kw": {"n": shell_only},
+                "text": f"탭을 닫았지만 패널 {shell_only}개는 셸만 끝냈습니다 — "
+                        "그 안의 앱·자식 프로세스가 남았을 수 있습니다",
+            })
 
     async def _after_window_closed(self, client, sess):
         if sess.name not in self.sessions:

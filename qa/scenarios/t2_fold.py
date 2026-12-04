@@ -18,6 +18,7 @@ TITLE = "셸 블록 접기 · 요약 · 본문 복원"
 
 STEPS = ("attach", "shell-blocks", "fold", "unfold", "kill-server")
 TIMEOUT = 25.0
+SETTLE = 0.6
 PROMPT = "qafold$"
 KEEP_CMD = r"printf 'QA_KEEP_%s\n' 1 2"
 FOLD_CMD = r"printf 'QA_FOLD_%s\n' 1 2"
@@ -44,8 +45,8 @@ class _Frames:
     def send(self, keys):
         self.client.feed(0, keys)
 
-    def wait(self, predicate):
-        deadline = time.monotonic() + TIMEOUT
+    def wait(self, predicate, timeout=TIMEOUT):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             self.client.pump(0.05)
             raw = self.client.raw(0)
@@ -55,6 +56,22 @@ class _Frames:
             if self.broken():
                 break
             if predicate(self.rows):
+                return True
+        return False
+
+    def settle(self, quiet=SETTLE):
+        """프레임이 ``quiet`` 초 동안 안 바뀔 때까지 펌프한다(상한 TIMEOUT).
+
+        pytmux-731: 요약 판을 닫는 도중의 프레임(모달 잔상이 남은 행)을 «접기 전» 기준으로
+        잡아, 펼친 뒤의 올바른 화면이 기준과 안 맞았다(2026-12-04 04:00 실측).
+        """
+        deadline = time.monotonic() + TIMEOUT
+        last, since = self.rows, time.monotonic()
+        while time.monotonic() < deadline and not self.broken():
+            self.wait(lambda rows: rows != last, timeout=quiet)
+            if self.rows != last:
+                last, since = self.rows, time.monotonic()
+            elif time.monotonic() - since >= quiet:
                 return True
         return False
 
@@ -181,6 +198,11 @@ def _fold(ctx, frames):
         "collapsed", f"앞 블록과 다음 프롬프트 사이에 요약 한 줄만 보인다\n{SUMMARY}")
 
 
+def _interior(rows):
+    """탭바·패널 위 테두리·상태줄을 뺀 행 — 패널 본문과 아래 테두리."""
+    return rows[2:-1]
+
+
 def _skip(ctx, names, reason):
     for name in names:
         with ctx.step(name) as step:
@@ -201,8 +223,11 @@ def _exercise(ctx, frames):
         _skip(ctx, STEPS[2:4], "접기 전 두 셸 블록을 확인할 수 없다")
         return
 
-    # 기본 배치의 탭바와 상태줄(시계 포함)을 뺀 패널 전체를 기억한다.
-    before = frames.rows[1:-1]
+    # 화면이 멎은 뒤 패널 본문과 아래 테두리를 기억한다(탭바·위 테두리·상태줄 제외).
+    # 위 테두리는 활성 탭의 밑줄(`▀`)을 품어 탭 이름 길이를 따라가는데, 자동 이름짓기가
+    # 시험 도중 `win`→`bash` 로 바꿀 수 있다(pytmux-731 · 부하 56 실측) — 접기와 무관하다.
+    frames.settle()
+    before = _interior(frames.rows)
     with ctx.step("fold"):
         folded = _fold(ctx, frames)
     if not folded:
@@ -211,7 +236,7 @@ def _exercise(ctx, frames):
 
     with ctx.step("unfold"):
         frames.send(b"z")
-        frames.expect(ctx, lambda rows: rows[1:-1] == before,
+        frames.expect(ctx, lambda rows: _interior(rows) == before,
                       "expanded", "펼친 패널의 모든 행이 접기 전과 같다")
 
 

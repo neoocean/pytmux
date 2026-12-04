@@ -300,6 +300,11 @@ class PtyHost:
         elif op == "close":
             self._close_pane(int(msg["pane"]))
         elif op == "owner":
+            # 능력 목록(pytmux-727): 서버가 인증 뒤 곧바로 보내는 owner 에 답해 알린다.
+            # (인증 직후 무조건 보내면 owner 를 안 보내는 날 클라의 첫 프레임 읽기가 깨진다.)
+            # 옛 client 는 모르는 op 를 무시한다.
+            with contextlib.suppress(Exception):
+                writer.write(proto.encode_json({"op": "caps", "caps": ["tree"]}))
             # 소유 서버 pid 통지(R1). 인증 이후에만 도달하므로 무인가 위조는 불가.
             # 직전 소유자를 남겨 둔다 — 새 서버가 "내가 모르는 host 패널"을 prune 해도
             # 되는지(=직전 소유자가 죽었는지)를 list_reply 로 판정하게 한다(R5).
@@ -323,7 +328,8 @@ class PtyHost:
                 "prev_owner_pid": prev,
                 "prev_owner_alive": prev_alive,
                 "panes": [{"pane": pe.pane_id, "pid": pe.pid,
-                           "cols": pe.cols, "rows": pe.rows, "alive": pe.alive}
+                           "cols": pe.cols, "rows": pe.rows, "alive": pe.alive,
+                           "tree": self._pty_tree_capable(pe.pty)}
                           for pe in self.panes.values()]
                 # ★ 만드는 중인 패널도 싣는다(718 리뷰). 빠지면 재시작한 서버가 그 id 를
                 #   다시 발급하고(host 는 중복 spawn 으로 버린다 → 새 패널이 옛 셸에 붙는다),
@@ -383,8 +389,10 @@ class PtyHost:
         if w is None:
             return              # 연결이 없다 — 재연결한 서버는 list 로 pid 를 받는다
         with contextlib.suppress(Exception):
-            await proto.write_frame(w, proto.encode_json(
-                {"op": "spawned", "pane": pane_id, "pid": pe.pid if pe else -1}))
+            msg = {"op": "spawned", "pane": pane_id, "pid": pe.pid if pe else -1}
+            if pe is not None and self._pty_tree_capable(pe.pty):
+                msg["tree"] = True          # 지원할 때만 싣는다(없으면 False — 옛 모양과 동일)
+            await proto.write_frame(w, proto.encode_json(msg))
 
     async def _spawn_and_reply(self, msg: dict, pane_id: int) -> None:
         """만들고 → 쌓인 프레임을 순서대로 재생하고 → `spawned` 를 알린다.
@@ -551,7 +559,18 @@ class PtyHost:
             # close-tab(pytmux-722): 앱·셸·손자 전부를 끝내고 패널을 닫는다. 끝내기는
             # 블로킹이라 닫기 작업 스레드에서 한다. 뒤따르는 close 는 없는 패널이라 무시된다.
             # 옛 host 는 이 how 를 모르고 terminate 로 떨어진다(아래 줄).
-            self._close_pane(pane_id, tree=True)
+            had = pane_id in self.panes
+            pe0 = self.panes.get(pane_id)
+            pty0 = pe0.pty if pe0 is not None else None
+            res = self._close_pane(pane_id, tree=True)
+            if not had:
+                self._send_tree_closed(pane_id, None)   # 이미 없는 패널 — 미확인 집합을 비운다
+            elif res is not None and hasattr(res, "add_done_callback"):
+                res.add_done_callback(
+                    lambda f, p=pane_id, t=pty0: self._send_tree_closed(
+                        p, self._tree_ok(f, t)))
+            else:
+                self._send_tree_closed(pane_id, res if isinstance(res, bool) else None)
             return
         pe = self.panes.get(pane_id)
         if pe is None or pe.pty is None:
@@ -559,19 +578,53 @@ class PtyHost:
         with contextlib.suppress(OSError):
             (pe.pty.kill if how == "kill" else pe.pty.terminate)()
 
+    @staticmethod
+    def _pty_tree_capable(pty) -> bool:
+        """이 패널의 pty 가 tree 닫기를 지원하나(pytmux-727). 메서드가 없으면 False."""
+        fn = getattr(pty, "tree_capable", None)
+        if fn is None:
+            return False
+        try:
+            return bool(fn())
+        except Exception:
+            return False
+
+    @staticmethod
+    def _tree_ok(fut, pty=None):
+        """닫기 Future 의 결과 → ok. Windows 닫기 작업은 값을 안 돌려주므로 패널 pty 가
+        적어 둔 `tree_result`(Job 이 비었나)를 본다."""
+        try:
+            r = fut.result()
+        except BaseException:
+            return None
+        if not isinstance(r, bool):
+            r = getattr(pty, "tree_result", None)
+        return r if isinstance(r, bool) else None
+
+    def _send_tree_closed(self, pane_id: int, ok) -> None:
+        """tree 요청 완료 회신(pytmux-727). ok=None 은 «확인 못 함/이미 없음»."""
+        w = getattr(self, "_writer", None)
+        if w is None:
+            return
+        with contextlib.suppress(Exception):
+            w.write(proto.encode_json(
+                {"op": "tree_closed", "pane": int(pane_id), "ok": ok}))
+
     def _close_pane(self, pane_id: int, *, reaped: bool = False, tree: bool = False):
         pe = self.panes.pop(pane_id, None)
         if pe is None or pe.pty is None:
-            return
-        self._close_pty(pe.pty, reaped=reaped, tree=tree)
+            return None
+        return self._close_pty(pe.pty, reaped=reaped, tree=tree)
 
     def _close_pty(self, pty, *, reaped, tree=False):
         if pty_backend.IS_WINDOWS:
             done = pty_backend.begin_pty_close(pty, reap=not reaped, tree=tree)
             return pty_backend.track_pty_close(self.loop, self._closes, done)
+        ok = None
         if tree:
             with contextlib.suppress(Exception):
-                pty.kill_tree()
+                r = pty.kill_tree()
+                ok = r if isinstance(r, bool) else None
         with contextlib.suppress(Exception):
             pty.stop_reader()
         with contextlib.suppress(Exception):
@@ -579,6 +632,7 @@ class PtyHost:
         if not reaped:
             with contextlib.suppress(Exception):
                 pty.reap(block=False)
+        return ok
 
     # ---- 고아 워치독(R1) ----
     async def _orphan_watchdog(self):

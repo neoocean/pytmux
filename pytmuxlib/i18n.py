@@ -604,6 +604,8 @@ register({
         # 종전에는 카탈로그에 줄이 없어 `t()` 가 서버의 한국어 `text` 로 떨어졌고,
         # 영어 사용자에게 그대로 한국어로 떴다(pytmux-34 전수 스윕).
         "msg.plugin_screen_missing": "{name}: 이 플러그인은 화면 스펙을 제공하지 않습니다",
+        # close-tab(pytmux-727) 이 패널 일부를 셸만 끝냈을 때(서버발 알림 · 키로 번역).
+        "msg.close_tab_shell_only": "탭을 닫았지만 패널 {n}개는 셸만 끝냈습니다 — 그 안의 앱·자식 프로세스가 남았을 수 있습니다",
         "word.toggle": "토글",
     },
     "en": {
@@ -623,6 +625,8 @@ register({
         "msg.config_warn_more": " +{n} more",
         "msg.plugin_screen_missing":
             "{name}: this plugin provides no screen spec",
+        "msg.close_tab_shell_only":
+            "Tab closed, but {n} pane(s) only had their shell ended — apps or child processes inside may still be running",
         "msg.paste_in_progress": "Pasting clipboard… please wait (ESC to abort)",
         "msg.paste_image_path": "Clipboard image → pasted path: {path}",
         "msg.paste_image_remote": "Clipboard image → transferred to remote, pasted path: {path}",

@@ -137,13 +137,21 @@ def _sane_layout(msg):
         return (isinstance(v, int) and not isinstance(v, bool)
                 and -_LAYOUT_MAX_DIM <= v <= _LAYOUT_MAX_DIM)
 
+    # ⛔ id 는 좌표가 아니다(pytmux-732·733). 서버의 패널 id 는 프로세스 수명 동안 단조
+    #    증가하는 카운터(model.pid_counter)라, 좌표 상한(4000)으로 거르면 패널을 4000개 넘게
+    #    만든 서버에서 **정상 패널이 전부 버려져** 화면이 빈다(전체 스위트가 한 프로세스에서
+    #    id 4036 에 닿아 실측). 원격 합성 키는 음수다. 정수인지와 64비트 범위만 본다.
+    def _ident(v):
+        return (isinstance(v, int) and not isinstance(v, bool)
+                and -(1 << 63) <= v < (1 << 63))
+
     out = dict(msg)
     for k in ("cols", "rows"):
         if k in out and not _dim(out[k]):
             del out[k]
     panes = []
     for p in msg.get("panes") or []:
-        if not (isinstance(p, dict) and _coord(p.get("id")) and _coord(p.get("x"))
+        if not (isinstance(p, dict) and _ident(p.get("id")) and _coord(p.get("x"))
                 and _coord(p.get("y")) and _dim(p.get("w")) and _dim(p.get("h"))):
             continue
         box = p.get("box")
@@ -170,7 +178,7 @@ def _sane_layout(msg):
     # 통째로 뺀다(반쪽 팝업은 그릴 수도 입력을 보낼 수도 없다).
     pu = msg.get("popup")
     if pu is not None:
-        ok = (isinstance(pu, dict) and _coord(pu.get("id"))
+        ok = (isinstance(pu, dict) and _ident(pu.get("id"))
               and all(_coord(pu.get(k)) for k in ("x", "y", "cx", "cy"))
               and all(_dim(pu.get(k)) for k in ("w", "h", "cw", "ch")))
         if not ok:
@@ -1246,6 +1254,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
             def start_application_mode():
                 orig_start()
                 self._term_write(ALT_SCREEN_PASSTHRU_ON)
+                # 드라이버가 다시 시작하면 커서를 또 숨긴다(`?25l`) — 다음 합성이 다시 맞추게
+                # 기억을 지운다(pytmux-734).
+                self._hw_cursor_shown = None
 
             def stop_application_mode():
                 self._term_write(ALT_SCREEN_PASSTHRU_OFF)
@@ -1253,6 +1264,21 @@ def build_client_app(sock_path: str, config: dict | None = None,
 
             drv.start_application_mode = start_application_mode
             drv.stop_application_mode = stop_application_mode
+
+        def _sync_hw_cursor(self, want):
+            """pytmux-734 — Windows+ssh(ConPTY) 에서 하드웨어 커서의 **보임**을 패널 커서에 맞춘다.
+
+            ConPTY 는 숨긴 커서(`?25l` — Textual 은 늘 숨긴다)의 이동을 바깥으로 **안 보낸다**
+            (2026-12-04 office1 실측). 그래서 Textual 이 프레임 끝에 쓰는 `move_to(cursor_position)`
+            이 버려지고, 바깥 커서는 ConPTY 가 마지막으로 쓴 칸 뒤 — 흔히 **줄 끝 · 줄바꿈 대기**
+            — 에 남는다. 맥 Terminal.app 은 IME 조합 글자를 거기 그리다 줄을 넘기며 크래시했다.
+            커서를 보이게 두면 ConPTY 가 이동을 넘겨 조합 글자가 패널 커서 칸에 앉는다.
+            패널이 커서를 숨기면 다시 숨긴다(tmux 와 같은 규칙). 같은 값이면 다시 안 쓴다."""
+            want = bool(want)
+            if getattr(self, "_hw_cursor_shown", None) is want:
+                return
+            self._hw_cursor_shown = want
+            self._term_write("\x1b[?25h" if want else "\x1b[?25l")
 
         _TERM_TITLE_MAX = 200
 

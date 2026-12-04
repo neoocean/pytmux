@@ -19,6 +19,8 @@ import traceback
 from functools import partial
 
 from . import foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
+from . import issue_pane_context
+from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session
 from .protocol import (FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
                        MAX_W, MIN_H, MIN_W, PROTO_VERSION,
@@ -1053,6 +1055,7 @@ class ServerIOMixin:
         client = await ptyhostmgr.ensure_connected(self.loop, self.sock_path)
         if client is not None and self.running:
             client._on_lost = self._on_host_lost
+            client.on_tree_closed = self._on_host_tree_closed   # pytmux-727
             self._pty_host = client
             self._host_last_connect_ts = self.loop.time()
         elif client is not None:
@@ -1847,6 +1850,8 @@ class ServerIOMixin:
         # 와이어 프로토콜 버전 협상: 클라가 보낸 proto 가 서버와 다르면 명확히 거절한다
         # (구·신 버전 혼용 시 조용한 오작동 대신 명시적 실패). 필드가 없으면(구버전 클라)
         # 호환으로 간주해 통과시킨다 — 점진 롤아웃.
+        t = first.get("t")
+        pane_lookup = t in (issue_pane_context.REQUEST_TYPE, ISSUE_LIFECYCLE_REQUEST)
         cproto = first.get("proto")
         if cproto is not None and cproto != PROTO_VERSION:
             try:
@@ -1874,8 +1879,8 @@ class ServerIOMixin:
         # 명확히 거절하고 연결을 끊는다(서버는 살아 있음).
         if self.auth_token is not None:
             tok = first.get("token")
-            if not isinstance(tok, str) or not hmac.compare_digest(
-                    tok, self.auth_token):
+            if (not isinstance(tok, str) or not tok.isascii()
+                    or not hmac.compare_digest(tok, self.auth_token)):
                 # 같은 UID(위 F2 를 지났다)가 내 토큰을 못 댔다 — 가장 흔한 까닭은 토큰
                 # 파일이 OS 정리 작업에 지워진 것이다(pytmux-543). 엔드포인트를 아직 쥐고
                 # 있으면 같은 토큰을 곧바로 다시 게시해, 재시도하는 클라가 붙게 한다.
@@ -1886,6 +1891,13 @@ class ServerIOMixin:
                     pass
                 writer.close()
                 return
+        if pane_lookup and not issue_pane_context.authorized(self, first, writer):
+            response = ({"result": {"act": "skipped", "code": "context_unavailable"}}
+                        if t == ISSUE_LIFECYCLE_REQUEST else {"context": None})
+            with contextlib.suppress(OSError):
+                await write_msg(writer, {"t": t, **response})
+            writer.close()
+            return
         # pytmux-663: 작업 보존 재시작의 후속 서버는 listen 을 먼저 열고 그 뒤에 host
         # 생존 목록을 기다려 resume 한다. 그 사이에 (자동 재접속하는) 클라의 hello 가
         # 처리되면 기본 세션이 먼저 생겨 `not self.sessions` 로 resume 이 통째로
@@ -1898,7 +1910,16 @@ class ServerIOMixin:
             if not self.running:
                 writer.close()
                 return
-        t = first.get("t")
+        if pane_lookup:
+            ref = first["pane_ref"]
+            if t == ISSUE_LIFECYCLE_REQUEST:
+                response = {"result": await self.issue_registrations.request(ref, first)}
+            else:
+                response = {"context": issue_pane_context.resolve_pane_context(self, ref)}
+            with contextlib.suppress(OSError):
+                await write_msg(writer, {"t": t, **response})
+            writer.close()
+            return
         if t == "list":
             await write_msg(writer, {"t": "list", "sessions": [
                 {"name": s.name, "windows": len(s.tabs),
@@ -2396,10 +2417,10 @@ class ServerIOMixin:
         except Exception:
             self._log_error("code_version")   # #28: 버전 '미상' 폴백의 진단 단서
 
-    async def _ensure_private_state(self):
+    async def _ensure_private_state(self) -> bool:
         """Verify Windows state ACLs before touching any server publications."""
         if not ipc.IS_WINDOWS:
-            return
+            return True
         # TCP token path resolution may itself harden a cold default_state_dir.
         token_path = await asyncio.to_thread(ipc.token_path, self.sock_path)
         directory = os.path.dirname(os.path.abspath(token_path))
@@ -2408,19 +2429,27 @@ class ServerIOMixin:
             self._log_error("acl_verify", f"{directory}: {detail}", exc=False)
             if os.environ.get("PYTMUX_STRICT_ACL") == "1":
                 raise ipc.WinAclVerificationError(detail)
+        return ok
 
     async def serve(self):
         self.loop = asyncio.get_running_loop()
         signals = self._install_signal_handlers()
         try:
             try:
-                await self._ensure_private_state()
+                private_state = await self._ensure_private_state()
             except ipc.WinAclVerificationError:
                 return  # The ACL diagnostic above already explains the startup failure.
             # 연결 인증 토큰(F1)을 listen **전에** 게시한다. 클라이언트는 0600 토큰
             # 파일을 읽어 hello/control 에 실어 보내고, handle_client 가 검증한다. listen
             # 후에 쓰면 재시작 직후 클라가 빈/구토큰을 읽을 창이 생기므로 먼저 쓴다.
             self.auth_token = secrets.token_hex(32)
+            if private_state:
+                try:
+                    self._issue_context_key = await asyncio.to_thread(
+                        issue_pane_context.load_install_key, create=True)
+                    self.issue_device_id = issue_pane_context.device_id(self._issue_context_key)
+                except (OSError, ValueError, RuntimeError) as exc:
+                    self._log_error("issue_pane_context", str(exc), exc=False)
             # pytmux-663: resume 할 상태 파일이 있으면 복원이 끝날 때까지 들어오는
             # 연결을 붙잡는다(handle_client 의 게이트). listen **전에** 세운다.
             if self._resume_path and os.path.exists(self._resume_path):
@@ -2473,6 +2502,7 @@ class ServerIOMixin:
                 else:
                     # host 연결 끊김(크래시 등) 감지 → 재연결 시도(P6).
                     self._pty_host._on_lost = self._on_host_lost
+                    self._pty_host.on_tree_closed = self._on_host_tree_closed  # pytmux-727
                     self._host_last_connect_ts = self.loop.time()
                     # 재시작 reattach 준비: host 가 살려 둔 패널 집합을 미리 조회한다
                     # (restore_resume_state 가 이 집합으로 생존 패널만 재바인딩).
@@ -2521,6 +2551,7 @@ class ServerIOMixin:
             autoname = asyncio.create_task(self._autorename_loop())
             usage = asyncio.create_task(self._usage_loop())
             liveness = asyncio.create_task(self._liveness_loop())
+            issue_liveness = asyncio.create_task(self.issue_registrations.run())
             # 게시 파일 지키기(pytmux-543): 토큰·pid 파일은 /tmp 의 일반 파일이라 OS 정리
             # 작업(macOS tmp_cleaner 3일)에 지워진다 — 지워지면 다음 attach 가 이 서버를
             # 「좀비」로 보고 교체해 탭들이 고아가 된다. 엔드포인트를 쥔 동안 지킨다.
@@ -2542,6 +2573,7 @@ class ServerIOMixin:
             autoname.cancel()
             usage.cancel()
             liveness.cancel()
+            issue_liveness.cancel()
             keeper.cancel()
             background.cancel()
         finally:

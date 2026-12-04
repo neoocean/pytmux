@@ -39,6 +39,9 @@ RENAME_MARK = "qaren"
 #: 잡되 무한은 아니다 — 안 돌아오는 것 자체가 S1 이라 **기다리다 끝나면 안 된다**.
 RESTART_TIMEOUT = 15.0
 
+#: close-tab 이 탭을 닫기까지 기다리는 상한(초).
+CLOSE_TAB_TIMEOUT = 10.0
+
 #: on/off 토글 표 — `(명령, 인자, 기대 응답)`. 서버가 setter 결과를 그대로 말한다.
 #: ⚠ `exit-empty` 는 **off 로 끝낸다** — on 인 채 마지막 탭이 닫히면 서버가 스스로
 #:   내려가고, 그러면 남은 스텝 전부가 「no session」이 되어 원장이 통째로 거짓말한다.
@@ -79,6 +82,16 @@ def run(ctx) -> None:
             _ok(ctx, s, cmd)
         _tree(ctx, s, (1, 3), oracle="tree/kill_window", key="t1-kill-window",
               title="탭 삭제 명령 넷을 지났는데 처음 탭으로 안 돌아온다")
+        # pytmux-722 close-tab — 앱·셸까지 끝내고 닫으므로 닫힘이 비동기일 수 있다
+        # (pty-host 의 tree_closed 를 기다린다). 그래서 한 번 재지 않고 수렴을 기다린다.
+        _ok(ctx, s, "new-window")
+        _ok(ctx, s, "close-tab")
+        want = (1, 3)
+        end = time.time() + CLOSE_TAB_TIMEOUT
+        while s.tree() != want and time.time() < end:
+            time.sleep(0.2)
+        _tree(ctx, s, want, oracle="tree/close_tab", key="t1-close-tab",
+              title="close-tab 을 지났는데 그 탭이 안 닫힌다")
 
     with ctx.step("select-and-move"):
         _ok(ctx, s, "new-window")                     # 고르고 옮길 상대를 만든다

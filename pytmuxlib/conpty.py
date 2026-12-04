@@ -993,6 +993,10 @@ class _ConPty:
     def has_job(self) -> bool:
         return bool(self._job)
 
+    def tree_capable(self) -> bool:
+        """close-tab 이 자손까지 끝낼 수 있나(pytmux-727) — 패널 Job 이 있을 때만."""
+        return self.has_job()
+
     def kill_tree(self, timeout: float = 2.0) -> bool:
         """셸과 그 자손 전부를 끝낸다(pytmux-722 close-tab). 패널 Job 이 비면 True.
 
