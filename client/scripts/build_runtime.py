@@ -227,6 +227,12 @@ def pack(entries, interpreter: str) -> bytes:
     return MAGIC + f"{ident}\n{interpreter}\n{SCRIPT}\n".encode() + body
 
 
+def _lf(data: bytes) -> bytes:
+    """줄 끝을 LF 로 — 저장소 사본은 p4 text 파일이라 Windows 워크스페이스에서는 CRLF 로 풀린다
+    (2026-12-05 office1 실측: 같은 글인데 바이트가 달라 굽기가 멈췄다). 비교하는 것은 «글»이다."""
+    return data.replace(b"\r\n", b"\n")
+
+
 def check_licenses(target: str, root: str, write: bool) -> None:
     """덩어리 안의 라이선스 글 == 저장소 사본(고지가 읽는 것)."""
     for repo_name, inside in LICENSE_SOURCES.get(target, {}).items():
@@ -235,13 +241,13 @@ def check_licenses(target: str, root: str, write: bool) -> None:
             die(f"라이선스 글이 덩어리에 없다: {inside} — 판을 올렸다면 LICENSE_SOURCES 를 고칠 것")
         repo_copy = os.path.join(LICENSES, repo_name)
         with open(src, "rb") as f:
-            body = f.read()
+            body = _lf(f.read())
         if write:
             os.makedirs(LICENSES, exist_ok=True)
             with open(repo_copy, "wb") as f:
                 f.write(body)
             continue
-        if not os.path.isfile(repo_copy) or open(repo_copy, "rb").read() != body:
+        if not os.path.isfile(repo_copy) or _lf(open(repo_copy, "rb").read()) != body:
             die(f"{repo_copy} 가 덩어리의 {inside} 와 다르다 — `--write-licenses` 후 "
                 "third_party_notices.py --write 를 다시 돌릴 것")
 
