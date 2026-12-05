@@ -31,7 +31,53 @@ async def test_teardown_takes_its_own_temp_files_with_it():
     harness.flush_deferred_temp(collect=True)
     assert not os.path.exists(cap), f"캡처 디렉터리가 남았다: {cap}"
     for suffix in ("", "-wal", "-shm"):
-        assert not os.path.exists(db + suffix), f"임시 토큰 DB 가 남았다: {db + suffix}"
+        assert not os.path.exists(db + suffix), (
+            f"임시 토큰 DB 가 남았다: {db + suffix} — {_why_held(db + suffix)}")
+
+
+def _why_held(path):
+    """남은 파일을 **누가** 쥐었나(Windows Restart Manager) + 지우기 시도의 오류.
+
+    CI windows 3.13 에서만 남는다(pytmux-773) — 그 상자가 이 맥에 없어서 실패 메시지가
+    증거를 싣게 했다. 다른 OS·API 실패면 아는 만큼만 말한다."""
+    out = []
+    try:
+        os.remove(path)
+        return "다시 지우니 지워졌다(늦게 놓임)"
+    except OSError as e:
+        out.append(f"remove: {e!r}")
+    if os.name != "nt":
+        return "; ".join(out)
+    try:
+        import ctypes
+        from ctypes import wintypes
+        rm = ctypes.WinDLL("rstrtmgr")
+
+        class _PU(ctypes.Structure):
+            _fields_ = [("pid", wintypes.DWORD), ("start", wintypes.FILETIME)]
+
+        class _INFO(ctypes.Structure):
+            _fields_ = [("proc", _PU), ("app", ctypes.c_wchar * 256),
+                        ("svc", ctypes.c_wchar * 64), ("type", ctypes.c_int),
+                        ("status", ctypes.c_ulong), ("session", wintypes.DWORD),
+                        ("restartable", wintypes.BOOL)]
+        h = wintypes.DWORD()
+        key = ctypes.create_unicode_buffer(64)
+        if rm.RmStartSession(ctypes.byref(h), 0, key):
+            return "; ".join(out + ["RmStartSession 실패"])
+        try:
+            files = (ctypes.c_wchar_p * 1)(path)
+            rm.RmRegisterResources(h, 1, files, 0, None, 0, None)
+            need, n, why = wintypes.UINT(0), wintypes.UINT(16), wintypes.DWORD()
+            infos = (_INFO * 16)()
+            rc = rm.RmGetList(h, ctypes.byref(need), ctypes.byref(n), infos, ctypes.byref(why))
+            held = [f"{infos[i].proc.pid}:{infos[i].app}" for i in range(n.value)]
+            out.append(f"쥔 프로세스(rc={rc}) {held} · 나={os.getpid()}")
+        finally:
+            rm.RmEndSession(h)
+    except Exception as e:                 # 진단이 시험을 넘어뜨리지 않는다
+        out.append(f"진단 실패: {e!r}")
+    return "; ".join(out)
 
 
 async def test_teardown_does_not_take_a_file_the_test_itself_named():

@@ -138,8 +138,11 @@ async def test_path_resolution_is_cached_not_per_scan():
             open(jp, "w").close()
             calls = {"n": 0}
 
+            seen = []
+
             def _find(pid, cwd):
                 calls["n"] += 1
+                seen.append(pid)
                 return jp
             transcript.find_transcript = _find
             srv._pane_cwd = lambda pane: d
@@ -147,7 +150,12 @@ async def test_path_resolution_is_cached_not_per_scan():
             # 여러 턴(강제 테일 다회) — lsof/ps 해석은 캐시로 1회만(첫 해석).
             for _ in range(4):
                 await _turn(srv, sess, win, p)
-            assert calls["n"] == 1, f"경로 해석은 캐시돼야(호출 {calls['n']}회)"
+            # 진단(pytmux-773 · CI windows 3.13 에서만 2회): 해석마다 받은 pid 와 지금 패널 셸 pid ·
+            # 캐시 상태를 싣는다 — 그 상자가 이 맥에 없다.
+            assert calls["n"] == 1, (
+                f"경로 해석은 캐시돼야(호출 {calls['n']}회) — 해석 pid {seen} · 지금 셸 pid "
+                f"{srv._pane_shell_pid(p)} · _xc_path={getattr(p, '_xc_path', None)!r} · "
+                f"epoch={getattr(p, '_xc_resolve_epoch', None)} · n={getattr(p, '_xc_resolve_n', None)}")
     finally:
         transcript.find_transcript = _ORIG_FIND
         await teardown(srv, task, sock)
