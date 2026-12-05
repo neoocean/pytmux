@@ -198,7 +198,13 @@ async def test_version_command_opens_popup():
         #    `wait_mounted` 문서가 적어 둔 그 함정인데 이 호출부가 안 쓰고 있었다.
         scr = await wait_mounted(pilot, InfoScreen, child="#info ListItem")
         assert isinstance(scr, InfoScreen)
-        joined = " ".join(str(lbl.render()) for lbl in scr.query(Label))
+
+        def _joined():
+            return " ".join(str(lbl.render()) for lbl in scr.query(Label))
+        # 첫 줄이 아니라 **마지막 줄까지** 기다린다(pytmux-773 · CI windows 3.12: 줄은 차례로
+        # 붙는다 — `child` 하나가 보인 직후는 아직 `"version [x]"` 였다).
+        await wait_until(pilot, lambda: "서버 pid 42" in _joined() and "Textual" in _joined())
+        joined = _joined()
         assert "99999" in joined, joined          # 서버 CL 번호
         assert "p4:" not in joined, joined         # 접두사 제거
         assert "폴백" not in joined and "동기화된" not in joined, joined
@@ -210,10 +216,14 @@ async def test_version_command_opens_popup():
         # 업타임은 tick_cb 로 매 초 갱신된다 — 강제 tick 이 줄 수를 보존하며 라벨을
         # in-place 갱신(에러 없이 동작)하는지 확인. tick_cb 는 호출마다 현재 시각으로
         # 재계산하므로 줄 형식이 유지된다.
-        n0 = len(list(scr.query_one(ListView).children))
+        def _rows():
+            return len(list(scr.query_one(ListView).children))
+        n0 = _rows()
         scr._tick()
-        await pilot.pause(0.05)
-        n1 = len(list(scr.query_one(ListView).children))
+        # 고정 pause 대신 줄 수가 돌아오길 기다린다 — 같은 CI 회차에서 (7, 16) 이었다(갱신이
+        # 한 프레임 안에 안 끝난 창). 끝내 다르면 아래 단언이 그 값을 싣는다.
+        await wait_until(pilot, lambda: _rows() == n0)
+        n1 = _rows()
         assert n0 == n1, (n0, n1)
         joined2 = " ".join(str(lbl.render()) for lbl in scr.query(Label))
         assert "서버 pid 42" in joined2 and "p4:" not in joined2, joined2

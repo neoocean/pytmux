@@ -60,12 +60,14 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # test_clientutil 에 `pilot.pause(0.1)` 둘을 더하면서 상한을 안 옮겨 그때부터 붉었다. 둘 다
 # «아직 B 는 안 불렸다 · C 만 남았다»를 단언하기 전의 **부정 단언 정착**이라(조건이 이미 참이다)
 # 폴링으로 옮기면 공허해진다 — 규약대로 상한을 올리고 사유를 여기 남긴다.
+# 2026-12-06: pause 235→234 (pytmux-773 — test_version_command_opens_popup 의 tick 뒤 고정 pause 를
+#   wait_until(줄 수 복귀)로 · CI windows 3.12 에서 (7, 16) 으로 떨어졌다).
 # 2026-12-06: pause 237→235 (pytmux-773 — test_plugin_ime_indicator 의 분할 배지 시험이 `_composite()`
 # 직후 동기로 읽게 되어 고정 pause 둘이 빠졌다).
 # 2026-12-03: pause 238→237 (722 합본 게이트가 줄어든 것을 알렸다 — 다른 CL 의 이주분).
 # 2026-12-02: pause 254→238 (래칫 낮춤). 699·698·716·710 회차에서 고정 pause 를 폴링으로 옮겨
 # 실측이 줄었다(이 CL 의 test_plugin_prompt_history 셋 포함) — 줄어든 만큼 같은 CL 에서 조인다.
-TOTALS = {"pause": 235, "sleep": 88, "silent_skip": 17}
+TOTALS = {"pause": 234, "sleep": 88, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -81,7 +83,7 @@ CEILINGS = {
     # wait_mounted(child=…) 로. 남은 160 은 "다음 입력 전 정착"·부정 단언 정착 부류다
     # (조건이 **행동 전에 이미 참**이라 폴링으로 옮기면 공허해진다 — 그 판별이 이주의
     # 실제 비용이고, 기계적 치환으로 옮길 수 있는 몫은 이 회차에서 거의 소진됐다).
-    "test_client": [160, 2, 0],
+    "test_client": [159, 2, 0],
     # 2026-11-30: 클립보드 합치기 시험의 부정 단언 정착 둘(위 TOTALS 주석 · CL 86118).
     "test_clientutil": [3, 1, 0],
     # 2026-07-27g 이주(46→16): 남은 16은 앱 마운트·부정 단언 정착 대기
