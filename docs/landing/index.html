@@ -80,33 +80,27 @@
          갱신하면 랜딩도 자동 최신(이중 관리 없음). fetch 실패 시 이 폴백이 그대로 남는다. -->
     <div class="cl-news">
       <div class="cl-news-head">
-        <span class="cl-news-date" id="cl-news-date">🛠 최근 수정사항 · 2026-12-05 <span class="pill">토요일</span></span>
+        <span class="cl-news-date" id="cl-news-date">🛠 최근 수정사항 · 2026-12-06 <span class="pill">일요일</span></span>
         <a class="cl-news-more" href="changes">전체 변경 내역 →</a>
       </div>
       <ul id="cl-news-list">
-        <li><span class="pill stable">탭</span> <strong>pytmux 정보를 보여 주는 <span class="inline-code nb">about</span> 탭이 생겼습니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong>
-          <kbd>ESC</kbd> <kbd>:</kbd> 뒤에 <span class="inline-code nb">about</span> 을 치면 셸을 띄우지 않는 새 종류의 탭이 열립니다. 이 머신의 실제 실행(격리한 서버에 파이썬 TUI 와 GUI 를 함께 붙여)에서 확인한 것만 적습니다.
+        <li><span class="pill stable">GUI</span> <strong>GUI 실행 파일을 OS 별로 따로 내려받을 수 있습니다 (GUI 클라이언트, 베타).</strong>
           <ul>
-            <li>탭에는 pytmux 버전·업타임(클라이언트와 서버 따로), 웹사이트·소스 저장소, 만든 사람·이메일, 앱 라이선스(MIT), 의존성별 라이선스 표가 차례로 실립니다. GUI 는 이진에 들어 있는 크레이트 라이선스 표를 싣습니다.</li>
-            <li>이미 열려 있으면 새로 만들지 않고 그 탭으로 갑니다. <kbd>↑</kbd><kbd>↓</kbd> · <kbd>PgUp</kbd><kbd>PgDn</kbd> · <kbd>g</kbd><kbd>G</kbd> · 마우스 휠로 스크롤하고, 글자 키를 눌러도 아무 일도 없으며, <kbd>q</kbd> 로 바로 닫습니다(고정한 탭이면 한 번 묻습니다).</li>
-            <li>TUI 와 GUI 가 같은 서버에 함께 붙으면 둘 다 그 탭을 봅니다 — 서버 줄은 같고 클라이언트 줄은 각자의 것입니다.</li>
-            <li>서버를 세션 유지로 재시작해도 탭이 그 자리·그 이름으로 남고, 원격으로 붙은 서버의 탭을 열면 서버 절에 그 원격 서버의 값이 나옵니다.</li>
-            <li><span class="inline-code nb">lang ko</span>·<span class="inline-code nb">lang en</span> 에 따라 절 이름과 표 머리가 바뀝니다. 이전에 <span class="inline-code nb">version</span> 의 별칭이던 <span class="inline-code nb">about</span> 은 이제 독립 명령입니다(<span class="inline-code nb">version</span> 은 서버 정보 팝업 그대로). <a href="/guide/command">7장</a>.</li>
+            <li>홈의 <a href="/#download">내려받기</a>에 Windows 용과 macOS(Apple Silicon)용 버튼을 따로 두었습니다. 전체 소스 zip 을 받아 그 안에서 실행 파일을 찾지 않아도 됩니다.</li>
+            <li>zip 마다 실행 파일 하나와 서드파티 저작권 고지(<span class="inline-code nb">THIRD-PARTY-NOTICES.md</span>) · 라이선스가 들어 있습니다. 받은 파일은 <a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a> 로 확인할 수 있습니다.</li>
+            <li>macOS 판은 압축을 풀어도 실행 권한이 그대로입니다. 서명·공증을 받지 않은 파일이라 처음 한 번 격리 표시를 지워야 합니다(<a href="/guide/gui">16장</a>).</li>
+            <li>저장소의 실행 파일을 다시 구우면 사이트의 내려받기 파일도 함께 바뀝니다.</li>
           </ul></li>
-        <li><span class="pill stable">GUI</span> <strong>Windows 용 GUI 클라이언트가 자기 파이썬 서버 런타임을 함께 들고 다니고, GUI 를 닫아도 서버가 계속 돕니다 (GUI 클라이언트, 베타).</strong>
-          이 변경은 이 머신(macOS)과 Windows 한 대에서 확인했습니다.
+        <li><span class="pill stable">GUI</span> <strong>macOS 용 GUI 실행 파일도 자기 파이썬 서버 런타임을 품습니다 (GUI 클라이언트, 베타).</strong>
+          이 머신(macOS)에서 파이썬과 pytmux 를 PATH 에서 뺀 채로 띄워 확인했습니다.
           <ul>
-            <li>서버가 없는 Windows 에서 GUI 를 열면 따로 파이썬을 깔지 않아도 GUI 가 들고 있는 런타임으로 서버를 띄웁니다.</li>
-            <li>GUI 창을 닫아도 서버와 그 안의 셸은 그대로 남아, 다시 GUI 나 파이썬 TUI 로 붙을 수 있습니다.</li>
+            <li>파이썬도 pytmux 도 없는 Mac 에서 GUI 를 열면, 처음 한 번 <span class="inline-code nb">~/Library/Application Support/pytmux/runtime/</span> 에 런타임을 풀고 그 파이썬으로 서버를 띄웁니다. GUI 를 닫아도 서버는 남습니다.</li>
+            <li>그만큼 실행 파일이 커졌습니다(약 8MB → 32MB). 런타임에 정적으로 들어간 OpenSSL · SQLite 등 여덟 가지의 저작권 고지를 <span class="inline-code nb">THIRD-PARTY-NOTICES.md</span> 에 더했습니다.</li>
           </ul></li>
-          </ul></li>
-        <li><span class="pill stable">패널</span> <strong>오래 켜 둔 서버에서 패널이 한꺼번에 사라져 보이던 것을 고쳤습니다 (파이썬 TUI).</strong>
-          패널을 만들고 닫기를 오래 되풀이해 패널 번호가 4000 을 넘기면, 파이썬 TUI 가 서버가 보낸 배치를 «좌표가 범위를 벗어났다» 고 잘못 읽어 해당 패널을 전부 그리지 않았습니다.
-          이제 패널 번호와 좌표를 따로 검사하므로, 번호가 아무리 커져도 패널이 정상으로 보입니다.</li>
-        <li><span class="pill stable">탭</span> <strong>패널 머리줄을 끌다 마우스 뗌이 유실된 뒤에도 탭 끌기가 다시 동작합니다 (GUI 클라이언트, 베타).</strong>
+        <li><span class="pill stable">문서</span> <strong>GUI 소개의 스크린샷 4장을 지금 GUI 로 다시 찍고, 상세 가이드 16장의 설치 안내를 고쳤습니다.</strong>
           <ul>
-            <li>패널 머리줄을 끌던 중 마우스 뗌이 전달되지 않으면 끌기 상태가 남아, 그 뒤의 탭 끌기(탭 순서 바꾸기 · 탭을 패널 위에 놓아 합치기)가 먹지 않았습니다.</li>
-            <li>이제 새로 왼쪽 버튼을 누르면 남아 있던 끌기 상태를 버리고 처음부터 시작합니다.</li>
+            <li><a href="/gui">GUI 소개</a>의 패널 분할 · 명령 팔레트 · 설정 · 달력 그림이 8월 초 판이었습니다 — 지금의 상태줄 · 설정 항목 · 작은 상자로 뜨는 달력으로 바꿨습니다.</li>
+            <li><a href="/guide/gui">16장</a>의 «파이썬이 없는 컴퓨터에서는 서버를 띄울 수 없다» 는 안내를 내장 런타임에 맞게 고치고, OS 별 내려받기와 첫 실행 안내를 더했습니다.</li>
           </ul></li>
       </ul>
     </div>
@@ -419,14 +413,33 @@
 cd pytmux
 pip install -r requirements.txt
 python3 pytmux.py</div>
-    <div class="callout" style="margin-top:24px;">
-      <strong>GUI 클라이언트도 있습니다 — 지금은 베타입니다.</strong>
-      pytmux 에는 같은 서버에 붙는 <strong>창으로 뜨는 클라이언트</strong>(<span class="inline-code nb">pytmux-gui</span>)가
-      함께 개발되고 있습니다. 소스와 미리 빌드한 실행 파일은 저장소에 들어 있지만
-      정본(파이썬 TUI)의 조작이 GUI 에서도 같게 움직이도록 맞췄지만 거친 자리가 남아 있을 수 있고,
-      기능·안정성의 기준은 여전히 위의 파이썬 TUI 입니다.
-      <br>목표와 지금 화면은 <a href="gui">GUI 클라이언트 소개</a>에 정리해 두었습니다.
+    <h3 id="download-gui" style="margin-top:36px;">GUI 클라이언트 — 베타</h3>
+    <p>
+      같은 서버에 붙는 <strong>창으로 뜨는 클라이언트</strong>(<span class="inline-code nb">pytmux-gui</span>)는 OS 별 실행 파일로 받을 수 있습니다.
+      실행 파일 안에 서버용 파이썬 런타임이 들어 있어, 파이썬을 따로 깔지 않은 컴퓨터에서도 GUI 를 열면 서버를 띄우고 붙습니다.
+      기능·동작의 기준은 여전히 위의 파이썬 TUI 이고, 거친 자리가 남아 있을 수 있습니다.
+    </p>
+    <div class="dl-grid" style="grid-template-columns:repeat(2,1fr);">
+      <a class="dl-card" href="/download/pytmux-gui-windows-x64.zip" download>
+        <div class="dl-ic">🪟</div>
+        <b>Windows (x64)</b>
+        <span>pytmux-gui-windows-x64.exe · 저작권 고지 · 라이선스 (zip 약 23MB)</span>
+        <span class="dl-link">pytmux-gui-windows-x64.zip ⬇</span>
+      </a>
+      <a class="dl-card" href="/download/pytmux-gui-macos-arm64.zip" download>
+        <div class="dl-ic">🍎</div>
+        <b>macOS (Apple Silicon)</b>
+        <span>pytmux-gui-macos-arm64 · 저작권 고지 · 라이선스 (zip 약 24MB)</span>
+        <span class="dl-link">pytmux-gui-macos-arm64.zip ⬇</span>
+      </a>
     </div>
+    <p style="margin-top:16px;">
+      서명·공증을 받지 않은 파일이라 처음 실행할 때 OS 가 한 번 막습니다 —
+      macOS 는 압축을 푼 폴더에서 <span class="inline-code nb">xattr -d com.apple.quarantine pytmux-gui-macos-arm64</span> 뒤에
+      <span class="inline-code nb">./pytmux-gui-macos-arm64</span>, Windows 는 SmartScreen 경고가 뜨면 «추가 정보 → 실행».
+      리눅스용은 없으니 소스로 빌드합니다. 받은 파일은 <a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a> 로 확인할 수 있고,
+      쓰는 법은 <a href="/guide/gui">상세 가이드 16장</a>, 목표와 지금 화면은 <a href="gui">GUI 클라이언트 소개</a>에 있습니다.
+    </p>
   </div>
 </section>
 

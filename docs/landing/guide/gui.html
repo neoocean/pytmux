@@ -44,16 +44,25 @@
       <section>
         <h2 style="border-top:none;">설치와 실행</h2>
         <p>
-          Rust 를 깔지 않아도 됩니다 — 저장소의 <code>client/build/</code> 에 미리 빌드한 실행 파일이 들어 있습니다
-          (<a href="/changes">최근 수정사항</a>의 <span class="pill">pytmux-gui.zip ⬇</span> 에도 함께 담깁니다).
+          Rust 를 깔지 않아도 됩니다 — 미리 빌드한 실행 파일을 OS 별 zip 으로 받습니다. zip 마다 실행 파일 하나와
+          서드파티 저작권 고지(<code>THIRD-PARTY-NOTICES.md</code>) · 라이선스가 들어 있고, 받은 파일은
+          <a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a> 로 확인할 수 있습니다.
+          같은 파일이 저장소의 <code>client/build/</code> 에도 있습니다.
         </p>
         <table>
-          <thead><tr><th>파일</th><th>OS</th></tr></thead>
+          <thead><tr><th>내려받기</th><th>OS</th></tr></thead>
           <tbody>
-            <tr><td><code>pytmux-gui-macos-arm64</code></td><td>macOS (Apple Silicon)</td></tr>
-            <tr><td><code>pytmux-gui-windows-x64.exe</code></td><td>Windows (x86_64)</td></tr>
+            <tr><td><a href="/download/pytmux-gui-windows-x64.zip" download><code>pytmux-gui-windows-x64.zip</code></a></td><td>Windows (x86_64)</td></tr>
+            <tr><td><a href="/download/pytmux-gui-macos-arm64.zip" download><code>pytmux-gui-macos-arm64.zip</code></a></td><td>macOS (Apple Silicon)</td></tr>
           </tbody>
         </table>
+        <p>
+          서명·공증을 받지 않은 파일이라 처음 실행할 때 OS 가 한 번 막습니다. macOS 에서는 압축을 푼 폴더에서 격리 표시를 지운 뒤 띄웁니다
+          (압축을 풀어도 실행 권한은 그대로입니다). Windows 에서 SmartScreen 경고가 뜨면 «추가 정보 → 실행» 을 고릅니다.
+        </p>
+        <div class="code">cd pytmux-gui-macos-arm64
+xattr -d com.apple.quarantine pytmux-gui-macos-arm64   <span class="c"># 처음 한 번</span>
+./pytmux-gui-macos-arm64</div>
         <p>
           리눅스용 미리 빌드한 파일은 없으니 리눅스에서는 직접 빌드합니다. macOS · Windows 파일도 OS 마다 따로 구워서
           소스보다 늦을 수 있으니, 최신 소스로 쓰려면 직접 빌드합니다:
@@ -69,9 +78,10 @@ pytmux-gui demo                            <span class="c"># 서버 없이 블�
             없으면 플랫폼 기본 자리를 봅니다. 그래서 TUI 와 GUI 를 같은 환경에서 띄우면 같은 세션이 보입니다.</li>
           <li><strong>서버가 없으면 띄웁니다</strong> — <code>pytmux start-server</code> 와 같은 길로 띄운 뒤 붙고, GUI 창을 닫아도 서버와 셸은 남습니다(디태치).
             <code>pytmux-gui attach</code> 도 같은 뜻입니다. <code>--socket</code> 으로 지목한 자리는 다른 서버로 넘어가지 않습니다 — 그 자리에 서버를 띄우거나, 못 붙으면 실패로 끝납니다.</li>
-          <li><strong>서버는 파이썬으로 돕니다.</strong> GUI 는 네이티브 실행 파일이라 파이썬이 없는 컴퓨터에도 뜨지만, 그 컴퓨터에서는 서버를 띄울 수 없습니다.
-            그때는 다른 곳에 떠 있는 서버를 <code>--socket</code> 으로 지목합니다. 파이썬이 표준 자리에 없으면 <code>PYTMUX_PYTHON</code>,
-            <code>pytmux</code> 실행 파일이 PATH 에 없으면 <code>PYTMUX_BIN</code> 으로 알려 줍니다.</li>
+          <li><strong>서버는 파이썬으로 돕니다 — 미리 빌드한 실행 파일은 그 파이썬을 품고 있습니다.</strong> 설치된 pytmux(<code>PYTMUX_BIN</code> · PATH 의 <code>pytmux</code>)가 있으면 그것으로 서버를 띄우고,
+            없으면 실행 파일 안의 런타임을 처음 한 번 사용자 데이터 자리(macOS <code>~/Library/Application Support/pytmux/runtime/</code> ·
+            Windows <code>%LOCALAPPDATA%\pytmux\runtime\</code>)에 풀어 그 파이썬으로 띄웁니다. 그래서 파이썬을 깔지 않은 컴퓨터에서도 됩니다.
+            소스로 직접 빌드한 실행 파일에는 런타임이 없으니, 그때는 파이썬과 pytmux 가 있어야 합니다(파이썬이 표준 자리에 없으면 <code>PYTMUX_PYTHON</code>).</li>
           <li><strong>끊기면 스스로 다시 붙습니다.</strong> 서버가 재시작하거나 연결이 끊기면 TUI 처럼 다시 붙고, 재시작 중 · 서버 종료 · 재접속 실패를 알립니다.</li>
         </ul>
         <div class="callout">

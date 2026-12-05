@@ -24,6 +24,9 @@ cp "$here"/guide/plugin/*.html "$out/guide/plugin/"
 # 페이지의 그림이 통째로 빠진 번들이 조용히 나간다.
 cp "$here"/image/*.svg "$here"/image/*.png "$out/image/"
 
+# GUI 내려받기 zip(pytmux-769) — Pages 배포와 같은 스크립트로 묶는다.
+python3 "$here/../../scripts/landing_downloads.py" "$out/download"
+
 echo "built → $out"
 echo "  files: $(find "$out" -type f | wc -l | tr -d ' ')"
 echo "  preview: python3 -m http.server -d \"$out\" 8000"

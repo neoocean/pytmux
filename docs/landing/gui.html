@@ -150,22 +150,22 @@
 
       <figure>
         <img src="image/gui-01-split.png" alt="pytmux GUI — 한 탭 안에 세 패널로 나눈 화면">
-        <figcaption>패널 분할 — 한 탭 안에서 좌우로 나눈 세 패널. 활성 패널만 테두리가 밝습니다.</figcaption>
+        <figcaption>패널 분할 — 한 탭을 세 패널로 나눈 화면. 활성 패널만 테두리가 밝고, 맨 아래가 상태줄입니다.</figcaption>
       </figure>
 
       <figure>
         <img src="image/gui-02-palette.png" alt="pytmux GUI — 명령 팔레트가 열린 화면">
-        <figcaption>명령 팔레트(<span class="inline-code">Esc</span> → <span class="inline-code">:</span>) — 정본과 <strong>같은 명령 표</strong>를 씁니다. 표가 한 벌이라 두 클라이언트의 명령이 갈리지 않습니다.</figcaption>
+        <figcaption>명령 팔레트(<span class="inline-code">Esc</span> → <span class="inline-code">:</span>) — <span class="inline-code">spl</span> 을 친 화면. 정본과 <strong>같은 명령 표</strong>를 써서 두 클라이언트의 명령이 갈리지 않습니다.</figcaption>
       </figure>
 
       <figure>
         <img src="image/gui-03-settings.png" alt="pytmux GUI — 설정 화면">
-        <figcaption>설정 화면 — 항목·토글·선택지가 모두 정본과 같은 표에서 나옵니다.</figcaption>
+        <figcaption>설정 화면(팔레트에서 <span class="inline-code">settings</span>) — 항목·토글·선택지가 정본과 같은 표에서 나오고, 글꼴·커서처럼 GUI 에만 있는 줄이 함께 섭니다.</figcaption>
       </figure>
 
       <figure>
-        <img src="image/gui-04-calendar.png" alt="pytmux GUI — 달력 오버레이가 패널을 덮은 화면">
-        <figcaption>달력 오버레이 — <strong>서버가 그린 화면</strong>이 그대로 GUI 에 뜬 것입니다(<a href="changes#d-2026-08-02">2026-08-02</a>). 플러그인 한 벌이 두 클라이언트 모두에 뜹니다.</figcaption>
+        <img src="image/gui-04-calendar.png" alt="pytmux GUI — 패널 위에 뜬 작은 달력 상자">
+        <figcaption>달력(팔레트에서 <span class="inline-code">cal</span>, 또는 상태줄의 날짜를 누릅니다) — TUI 와 같은 명령으로 열리고, GUI 는 패널 위에 작은 상자로 그립니다.</figcaption>
       </figure>
 
       <figure>
@@ -204,13 +204,17 @@
     <section>
       <h2>띄워 보려면</h2>
       <p>
-        Rust 를 깔지 않아도 됩니다 — 저장소의 <span class="inline-code">client/build/</span> 에
-        <strong>미리 빌드한 실행 파일 2종</strong>(macOS·윈도우)이 들어 있습니다. 리눅스에서는 아래처럼 직접 빌드합니다.
+        Rust 를 깔지 않아도 됩니다 — <strong>미리 빌드한 실행 파일</strong>을 OS 별로 받습니다:
+        <a href="/download/pytmux-gui-windows-x64.zip" download>Windows (x64)</a> ·
+        <a href="/download/pytmux-gui-macos-arm64.zip" download>macOS (Apple Silicon)</a>
+        (<a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a>). zip 마다 실행 파일과 서드파티 저작권 고지 · 라이선스가 들어 있습니다.
+        실행 파일 안에 <strong>서버용 파이썬 런타임</strong>이 들어 있어, 파이썬을 깔지 않은 컴퓨터에서도 GUI 를 열면 서버를 띄우고 붙습니다.
+        리눅스용은 없으니 아래처럼 직접 빌드합니다.
         이 파일들은 굽는 스크립트가 <strong>빌드한 컴퓨터의 소스 경로를 지우고</strong>, 실행 파일에 그 경로가 남지 않았는지 검사한 뒤에만 넣습니다.
       </p>
-      <div class="code">git clone https://github.com/neoocean/pytmux.git
-cd pytmux
-./client/build/pytmux-gui-macos-arm64      # 떠 있는 서버에 붙는다(없으면 띄우고 붙는다)</div>
+      <div class="code">unzip pytmux-gui-macos-arm64.zip && cd pytmux-gui-macos-arm64
+xattr -d com.apple.quarantine pytmux-gui-macos-arm64   # 서명·공증 없는 파일 — 처음 한 번
+./pytmux-gui-macos-arm64                               # 떠 있는 서버에 붙는다(없으면 띄우고 붙는다)</div>
       <p>쓰는 법(화면 구성 · 키 · 메뉴 · 팔레트 · GUI 전용 설정 · 문제 해결)은 상세 가이드의 <a href="/guide/gui">16. GUI 클라이언트</a> 장에 있습니다.</p>
       <p>직접 빌드하시려면:</p>
       <div class="code">cd client
