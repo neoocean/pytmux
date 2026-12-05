@@ -156,6 +156,27 @@ fn fake_launcher(tag: &str, message: &str, code: i32) -> (PathBuf, PathBuf) {
     (dir, path)
 }
 
+/// 방금 쓴 가짜 런처를 띄운다 — 리눅스의 `ETXTBSY` 만 몇 번 다시 친다(pytmux-773).
+///
+/// 시험은 스레드 여럿에서 돈다. 다른 시험이 `fork` 한 순간 이 스크립트의 쓰기 fd 가 그 자식에게
+/// 복제돼 있으면(`exec` 전까지) 이쪽 `exec` 은 «Text file busy»(errno 26)로 진다 — 2026-12-05 CI
+/// ubuntu 에서 「성공을 실패로 읽었다」로 그렇게 떨어졌다. 하네스의 경합이지 제품 결함이 아니다.
+fn start_fake(search: &Search) -> Result<(), BootError> {
+    let mut last = start_server_with(search);
+    for _ in 0..20 {
+        match &last {
+            Err(e) if format!("{e:?} {e}").contains("os error 26")
+                || format!("{e:?} {e}").contains("Text file busy") =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                last = start_server_with(search);
+            }
+            _ => break,
+        }
+    }
+    last.map(|_| ())
+}
+
 #[test]
 fn the_reason_the_canonical_launcher_printed_reaches_the_user() {
     // 정본은 실패 사유를 stderr 마지막 줄로 낸다(boot.log 에서 뽑은 것). 그 줄을
@@ -165,7 +186,7 @@ fn the_reason_the_canonical_launcher_printed_reaches_the_user() {
         bin: Some(path.display().to_string()),
         ..Default::default()
     };
-    let err = start_server_with(&search).expect_err("실패해야 한다");
+    let err = start_fake(&search).expect_err("실패해야 한다");
     match err {
         BootError::StartFailed { detail } => {
             assert!(detail.contains("의존성이 없습니다"), "사유가 사라졌다: {detail}");
@@ -182,7 +203,8 @@ fn a_launcher_that_succeeds_is_reported_as_success() {
         bin: Some(path.display().to_string()),
         ..Default::default()
     };
-    assert!(start_server_with(&search).is_ok(), "성공을 실패로 읽었다");
+    let got = start_fake(&search);
+    assert!(got.is_ok(), "성공을 실패로 읽었다: {got:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
 

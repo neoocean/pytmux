@@ -1,4 +1,4 @@
-# pytmux 셸 통합(PowerShell) — 명령 경계를 서버에 알린다.
+﻿# pytmux 셸 통합(PowerShell) — 명령 경계를 서버에 알린다.
 #
 # `shell-integration.sh` 의 PowerShell 판이다. **같은 OSC 규약**을 쓰므로 서버 쪽
 # (`segment.py`)에는 셸별 분기가 없다 — 셸이 늘어도 서버는 그대로다.

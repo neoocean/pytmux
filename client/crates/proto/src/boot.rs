@@ -273,6 +273,17 @@ pub(crate) fn which_in(
             if candidate.is_file() {
                 return Some(candidate);
             }
+            // PATHEXT 는 대문자(`.CMD`)로 오고 파일은 소문자(`pytmux.cmd`)로 산다. Windows 파일
+            // 시스템은 가리지 않지만 대소문자를 가리는 곳(리눅스 CI 의 시험 · WSL 마운트)에서는
+            // 못 찾았다 — 소문자도 본다(pytmux-773).
+            if windows && !ext.is_empty() {
+                let mut lower = OsString::from(name);
+                lower.push(ext.to_string_lossy().to_lowercase());
+                let candidate = dir.join(&lower);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
         }
     }
     None

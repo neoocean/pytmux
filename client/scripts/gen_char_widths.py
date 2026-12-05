@@ -47,6 +47,15 @@ SWEEP = [(0x0300, 0x036F), (0x2000, 0x33FF), (0xFE00, 0xFE0F), (0x1F000, 0x1FAFF
 #: 준다(0.2.1 실측). 그래서 GUI 는 정본 표를 그대로 싣는다 — `--rust` 가 그 표를 찍는다.
 WIDE_SWEEP = [(0x0000, 0xD7FF), (0xE000, 0x10FFFF)]
 
+#: 픽스처를 뽑는 `wcwidth` 판(pytmux-773). 사전 판이 오르면 새 이모지의 폭이 바뀌어 픽스처가 통째로
+#: 달라진다 — 2026-12-06 실측: 저장소 픽스처는 0.7.0 으로 뽑혔는데 CI 는 최신(0.9.6)을 받아 «낡았다»로
+#: 늘 붉었다. 기준은 **배포되는 서버의 판**이다 — `build_runtime.py` 가 이진에 싣는 wcwidth(WCWIDTH).
+#: 다른 판이 깔린 상자에서는 **못 잰다**(rc 3 · `check_fixtures.py` 가 사유와 함께 건너뛴다).
+#: CI 는 이 판을 고정 설치한다(`.github/workflows/*.yml`). 판을 올릴 때는 셋을 같이 고친다.
+WCWIDTH_PIN = "0.9.6"
+#: 판이 달라 못 잰다는 뜻의 종료 코드 — 실패(1)와 갈라 둔다.
+RC_WRONG_WCWIDTH = 3
+
 
 def _ambiguous_widened(cellwidth) -> list[list[int]]:
     """정본 wide 모드가 **한 칸 → 두 칸**으로 올리는 글자(= `char_cells` 의 모호폭 갈래)."""
@@ -127,6 +136,11 @@ def main() -> int:
         sys.stdout.write(rust_table(cellwidth))
         return 0
 
+    import wcwidth as _wcwidth
+    if _wcwidth.__version__ != WCWIDTH_PIN:
+        print(f"wcwidth {_wcwidth.__version__} 가 깔려 있다 — 이 픽스처는 {WCWIDTH_PIN} 기준이라 "
+              f"여기서는 못 뽑는다(`pip install wcwidth=={WCWIDTH_PIN}` 뒤 다시)", file=sys.stderr)
+        return RC_WRONG_WCWIDTH
     data = collect(args.pytmux)
     text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     if args.print:

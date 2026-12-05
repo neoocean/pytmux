@@ -55,8 +55,17 @@ fn fixture() -> Fixture {
 /// ⚠ 이 목록은 **면제가 아니라 래칫**이다: 여기 적힌 것이 «이제 안 갈린다»가 되면 그것도
 /// 실패다(아래 시험이 그것을 문다). 새 갈림이 생기면 목록에 없으므로 바로 붉어진다.
 /// 근본 처방(사전 판 맞추기)은 pytmux-407 코멘트에 적어 트래커가 진다.
-const KNOWN_DIVERGENCES: &[u32] =
-    &[0x1F6D8, 0x1FA8A, 0x1FA8E, 0x1FAC8, 0x1FACD, 0x1FAEA, 0x1FAEF];
+///
+/// ★ 2026-12-06(pytmux-773): 픽스처를 **배포 런타임이 싣는 `wcwidth` 0.9.6** 으로 다시 뽑으면서
+/// 열하나가 더 늘었다(U+1F1AE 부터 U+1FAFA — 유니코드 16·17 의 새 이모지). 이 자리는 **서버가 어느
+/// 판으로 도느냐**에 따라 1·2 가 갈린다(0.7.0 서버는 1, 0.9.6 서버는 2) — GUI 가 한쪽으로 못 박을 수
+/// 없어 같은 래칫에 둔다. 판은 `scripts/gen_char_widths.py` 의 `WCWIDTH_PIN` 이 정한다.
+const KNOWN_DIVERGENCES: &[u32] = &[
+    0x1F6D8, 0x1FA8A, 0x1FA8E, 0x1FAC8, 0x1FACD, 0x1FAEA, 0x1FAEF,
+    // wcwidth 0.9.6 (pytmux-773)
+    0x1F1AE, 0x1F6D9, 0x1F7DA, 0x1FA8B, 0x1FA8C, 0x1FA8D, 0x1FACC, 0x1FADD, 0x1FAEB, 0x1FAF9,
+    0x1FAFA,
+];
 
 #[test]
 fn the_fixture_actually_measured_something() {

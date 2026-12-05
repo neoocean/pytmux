@@ -451,7 +451,9 @@ fn source_only_rows_still_have_their_consumer_and_are_capped() {
         include_str!("../../base/src/config.rs"),
         include_str!("../../proto/src/config_apply.rs"),
     ]
-    .join("\n");
+    .join("\n")
+    // Windows 체크아웃은 CRLF 일 수 있다 — 아래 «몸통 끝» 은 LF 로 찾는다(pytmux-773).
+    .replace("\r\n", "\n");
     // 스냅샷(`setting_values`)은 소비처가 아니다 — 그 함수 몸통을 뺀 글에서 찾는다.
     let snapshot_start = src.find("fn setting_values(&self)").expect("setting_values 를 못 찾았다");
     let snapshot_end = snapshot_start + src[snapshot_start..].find("\n    }\n").expect("몸통 끝");

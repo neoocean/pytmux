@@ -142,8 +142,13 @@ async def test_scratch_home_does_not_copy_the_real_db():
 async def test_run_pytmux_driver_sets_the_same_switches():
     """드라이버도 QA 슬롯과 같은 스위치를 세운다(호출부 단언)."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    src = open(os.path.join(root, ".claude", "skills", "run-pytmux", "driver.py"),
-               encoding="utf-8").read()
+    DRIVER = os.path.join(root, ".claude", "skills", "run-pytmux", "driver.py")
+    if not os.path.isfile(DRIVER):
+        # `.claude/` 는 gitignore 라 **git 미러(=CI)에는 없다** — p4 워크스페이스에서만 잰다
+        # (pytmux-773). 조용한 통과가 아니라 사유를 남긴 건너뜀이다.
+        from run import skip
+        skip("run-pytmux 스킬(.claude/)이 없는 트리 — git 미러는 .claude/ 를 안 싣는다")
+    src = open(DRIVER, encoding="utf-8").read()
     assert 'os.environ["PYTMUX_NO_DB_MIGRATE"] = "1"' in src
     assert 'os.environ["PYTMUX_TOKEN_SYNC_URL"]' in src
 

@@ -5172,7 +5172,9 @@ fn source_file_with_a_path_reads_that_file_and_pushes_the_globals() {
     std::fs::write(&path, "set mouse off\nset ambiguous-width wide\nalias sp split-window -h\n").unwrap();
     let (mut view, _tx, sent) = harness();
     let before = view.ambig_wide;
-    assert!(view.run_command_line(&format!("source-file {}", path.display())));
+    // 경로는 **작은따옴표로** 감싼다 — Windows 경로의 `\` 를 명령줄 파서가 이스케이프로 먹어
+    // 「그 파일을 안 읽었다」로 떨어졌다(pytmux-773 · CI windows).
+    assert!(view.run_command_line(&format!("source-file '{}'", path.display())));
     view.pump_headless();
     assert!(!view.config.mouse, "그 파일을 안 읽었다");
     assert_eq!(view.config.aliases.get("sp"), Some("split-window -h"), "별칭을 다시 안 읽었다");
@@ -13311,7 +13313,11 @@ fn screen_from(top: usize) -> ServerMessage {
 
 /// 배치 + 화면 + 블록을 먹인 뷰.
 fn view_with_blocks(spans: &[(usize, Option<usize>)], top: usize) -> (SessionView, Sent) {
-    let (view, _tx, sent) = view_with_blocks_tx(spans, top);
+    let (view, tx, sent) = view_with_blocks_tx(spans, top);
+    // ⛔ 보내는 쪽을 **살려 둔다**(pytmux-773). 여기서 떨구면 링크가 닫힌 것으로 읽혀 다음 펌프에
+    //    「연결 종료 …」 알림이 끼어든다 — 알림 수를 세는 시험(`…only_notifies…`)이 macOS 에서
+    //    그렇게 3 ≠ 2 로 떨어졌다. 시험 하나에 채널 하나라 새는 것은 무시할 만하다.
+    std::mem::forget(tx);
     (view, sent)
 }
 

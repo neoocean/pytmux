@@ -885,6 +885,10 @@ async def test_enroll_failure_leaves_no_orphan_vault():
 async def test_registration_rejects_unusable_cose_key():
     """pytmux-34 #12: 등록 때 COSE 키를 파싱하지 않으면 쓸 수 없는 키로 첫 vault 를
     차지할 수 있었다."""
+    from pytmuxlib import syncrypto
+    if not syncrypto.available():
+        from run import skip
+        skip("cryptography 미설치 — COSE 키 파싱 미검증(soft dep · pytmux-773)")
     import inspect
     src = inspect.getsource(wa.verify_registration)
     assert "_public_key(" in src
@@ -921,6 +925,10 @@ async def test_quota_ignores_duplicates():
 async def test_device_rate_counts_only_verified_requests():
     """pytmux-34 #16: 기기 상한을 서명 검증 전에 깎아, device_id 를 아는 제3자가 나쁜
     서명으로 그 기기의 정상 동기화를 막을 수 있었다."""
+    from pytmuxlib import syncrypto
+    if not syncrypto.available():
+        from run import skip
+        skip("cryptography 미설치 — 기기 서명 경로 미검증(soft dep · pytmux-773)")
     from cryptography.hazmat.primitives.asymmetric import ed25519
     app, clock = _app()
     cookie, _v, _a = _enroll(app)

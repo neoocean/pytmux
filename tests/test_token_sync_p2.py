@@ -604,6 +604,10 @@ def test_scratch_homes_do_not_sync_unless_a_url_is_explicit():
 def test_an_unreadable_device_key_is_not_regenerated():
     """읽기 실패(백신의 일시 잠금 등)에 새 키로 덮어쓰면 서버 공개키와 어긋나 영구 401
     이었다(pytmux-34 인프라 #4) — 실패로 올리고 파일은 그대로 둔다."""
+    from pytmuxlib import syncrypto
+    if not syncrypto.available():
+        from run import skip
+        skip("cryptography 미설치 — 기기 키 읽기 경로 미검증(soft dep · pytmux-773)")
     d = tempfile.mkdtemp(prefix="pytmux-devkey-")
     path = os.path.join(d, "sync_device.key")
     with open(path, "wb") as f:

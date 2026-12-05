@@ -788,21 +788,24 @@ async def test_badge_stays_at_prompt_when_cursor_hidden_in_split():
             assert app._ime_zone and app._ime_zone[2] == prompt_gy, app._ime_zone
             assert app._ime_zone[1] <= app._active_pane_right
             # 2) 커서 숨김(같은 활성 패널) → 직전 프롬프트 행 유지(맨 위 0 아님).
+            # ⛔ `_composite()` 는 동기다 — 결과를 **바로** 읽는다. 사이에 `pilot.pause` 를 두면
+            #    그동안 실 셸(Windows cmd 배너·프롬프트)의 서버 프레임이 와서 손으로 심은
+            #    layout 을 덮고, 그 프레임의 커서 행(4)을 읽게 된다(pytmux-773 · CI windows
+            #    3.12/3.13 「(76, 80, 4)」).
             app.pane_content[1] = (rows_a, None)
             app._composite()
-            await pilot.pause(0.05)
-            assert app._active_cursor_xy is None
-            assert app._ime_zone[2] == prompt_gy, ("프롬프트 행 유지", app._ime_zone)
-            assert app._ime_zone[2] != 0
-            assert app._ime_zone[1] <= app._active_pane_right
+            zone, cxy, right = app._ime_zone, app._active_cursor_xy, app._active_pane_right
+            assert cxy is None
+            assert zone[2] == prompt_gy, ("프롬프트 행 유지", zone)
+            assert zone[2] != 0
+            assert zone[1] <= right
             # 3) 직전 커서 이력이 없는 새 활성 패널 → 활성 패널 하단 행 폴백(여전히 0 아님).
             app._ime_last_cursor = None
             app.layout["active"] = 2
             app._composite()
-            await pilot.pause(0.05)
-            box = app._active_pane_box
-            assert app._ime_zone[2] == box[1] + box[3] - 1, app._ime_zone
-            assert app._ime_zone[2] != 0
+            zone, box = app._ime_zone, app._active_pane_box
+            assert zone[2] == box[1] + box[3] - 1, zone
+            assert zone[2] != 0
     finally:
         await teardown(srv, task, sock)
 

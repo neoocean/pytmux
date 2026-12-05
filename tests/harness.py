@@ -374,13 +374,25 @@ def _discard_temp(path, prefix):
     if not path or prefix not in os.path.basename(path):
         return
     for p in (path, path + "-wal", path + "-shm"):
-        try:
-            if os.path.isdir(p):
-                shutil.rmtree(p, ignore_errors=True)
-            elif os.path.exists(p):
-                os.remove(p)
-        except OSError:
-            pass                      # 지워지지 않는 잔여는 sweep_stale_temp 가 나중에 본다
+        # Windows 는 열린 파일을 못 지운다(WinError 32). 서버가 내려간 직후에도 SQLite 연결이
+        # 아직 거둬지지 않아 쥐고 있을 수 있다 — CI windows 3.13 에서 그렇게 「임시 토큰 DB 가
+        # 남았다」로 떨어졌다(pytmux-773). 가비지를 한 번 거두고 잠깐씩 다시 친다.
+        for attempt in range(20):
+            try:
+                if os.path.isdir(p):
+                    shutil.rmtree(p, ignore_errors=True)
+                elif os.path.exists(p):
+                    os.remove(p)
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 19:
+                    break             # 지워지지 않는 잔여는 sweep_stale_temp 가 나중에 본다
+                if attempt == 0:
+                    import gc
+                    gc.collect()
+                time.sleep(0.05)
+            except OSError:
+                break
 
 
 def sweep_stale_temp(hours: float = 24.0) -> int:

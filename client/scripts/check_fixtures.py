@@ -213,10 +213,15 @@ def main():
         if not before:
             print("FAIL: 픽스처를 하나도 못 찾았다 — 통과가 아니라 고장이다")
             return 1
-        broken, stale, eol_only = [], [], set()
+        broken, stale, eol_only, unmeasured = [], [], set(), []
         try:
             for gen in gens:
                 rc, err = run_generator(gen, args.pytmux)
+                if rc == 3:
+                    # 이 상자의 사전 판이 픽스처 기준과 달라 **못 잰다**(gen_char_widths ·
+                    # pytmux-773). 낡음도 고장도 아니다 — 사유를 남기고 건너뛴다.
+                    unmeasured.append((os.path.basename(gen), err))
+                    continue
                 if rc != 0:
                     broken.append((os.path.basename(gen), err))
                     continue
@@ -246,6 +251,8 @@ def main():
         print(f"줄끝만 다른 픽스처 {len(eol_only)}개는 내용 같음으로 통과: {names}")
         print("  (두 VCS 다 줄끝을 플랫폼마다 번역한다 — p4 `LineEnd: local` ·"
               " git `core.autocrlf`. 잴 값이 없다.)")
+    for name, err in unmeasured:
+        print(f"건너뜀 {name}: {err.splitlines()[-1] if err else '(사유 없음)'}")
     if broken:
         print("FAIL: 생성기가 깨졌다 — 정본을 못 읽으면 이 게이트 전체가 무의미하다")
         for name, err in broken:

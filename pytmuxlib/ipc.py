@@ -625,7 +625,13 @@ def verify_private_dir(path: str) -> tuple[bool, str]:
         grantee = _win_current_user_grantee()
         if not grantee.startswith("*S-"):
             return False, "Current user SID is unavailable"
-        allowed = {grantee[1:], "S-1-5-18", "S-1-5-32-544"}
+        # S-1-3-4 = OWNER RIGHTS — 「이 객체의 소유자」. 파이썬 3.12.4+/3.13 의 Windows
+        # `os.mkdir(mode=0o700)`·`tempfile.mkdtemp` 가 보호 DACL(SY·BA·OW)로 디렉터리를 만든다
+        # (CVE-2024-4030 수정). 소유자는 만든 사용자(또는 이미 허용한 Administrators)이고 소유권을
+        # 바꿀 권한도 그 둘뿐이라 허용해도 넓어지지 않는다. 안 받으면 그 판에서 상태 디렉터리가
+        # 「비공개 아님」이 되어 이슈 연동 키를 못 만든다(pytmux-773 · CI windows 3.12/3.13 ·
+        # office1 3.12.4 실측 「unexpected SID S-1-3-4」).
+        allowed = {grantee[1:], "S-1-5-18", "S-1-5-32-544", "S-1-3-4"}
 
         advapi = ctypes.WinDLL("advapi32", use_last_error=True)
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
