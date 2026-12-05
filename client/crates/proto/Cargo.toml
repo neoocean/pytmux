@@ -24,6 +24,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 unicode-width = "0.2.1"
+# 내장 서버 런타임(pytmux-739 · `bundle`)을 푸는 데 쓴다. 이진에는 이미 들어 있다
+# (`png` → `image` 가 쓴다) — 새 고지 대상이 아니다.
+flate2 = "1"
 
 [dev-dependencies]
 sha2 = "0.10"

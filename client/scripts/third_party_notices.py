@@ -154,6 +154,45 @@ BUNDLED = [
         "spdx": "OFL-1.1",
         "license_file": os.path.join("crates", "warpui_core", "assets", "fonts", "LICENSE.txt"),
         "embeds": [os.path.join("crates", "warpui_core", "assets", "fonts", "Roboto-Regular.ttf")],
+    },    # ↓ 내장 서버 런타임(pytmux-739). 전문은 덩어리 안의 것과 바이트가 같은 저장소 사본이다 —
+    #   `build_runtime.py` 가 구울 때마다 둘을 맞대고, 다르면 굽지 않는다.
+    #   (python-LICENSE.txt 는 CPython 과 그 Windows 빌드에 함께 실린 bzip2·libffi·OpenSSL·
+    #   SQLite·xz·zlib 등의 고지를 한 파일에 담는다 — python.org embeddable 패키지의 LICENSE.txt.)
+    {
+        "what": "CPython 3.12 (Windows embeddable)",
+        "why": "Windows 배포 이진의 **내장 서버 런타임**(pytmux-739) — pytmux 가 없는 상자에서 GUI 가 서버를 띄운다. `client/scripts/build_runtime.py` 가 굽고 `gui/build.rs` 가 `OUT_DIR/runtime.bin` 으로 싣는다",
+        "spdx": "PSF-2.0",
+        "license_file": os.path.join("runtime", "licenses", "python-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "wcwidth 0.9.6",
+        "why": "내장 서버 런타임의 서버 의존(글자 폭) — 위와 같다",
+        "spdx": "MIT",
+        "license_file": os.path.join("runtime", "licenses", "wcwidth-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "pywinpty 3.0.3",
+        "why": "내장 서버 런타임의 서버 의존(Windows ConPTY) — 위와 같다",
+        "spdx": "MIT",
+        "license_file": os.path.join("runtime", "licenses", "pywinpty-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },    # pywinpty 휠이 함께 싣는 이진 둘 — 휠에는 그 고지가 없다(dist-info 에 pywinpty 것뿐).
+    #   상류 저장소의 LICENSE 를 그대로 옮겨 왔다(2026-12-05).
+    {
+        "what": "winpty (winpty.dll · winpty-agent.exe — pywinpty 휠에 포함)",
+        "why": "내장 서버 런타임의 ConPTY 이전 백엔드 — 위와 같다",
+        "spdx": "MIT",
+        "license_file": os.path.join("runtime", "licenses", "winpty-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "Microsoft Terminal (OpenConsole.exe · conpty.dll — pywinpty 휠에 포함)",
+        "why": "내장 서버 런타임의 ConPTY 호스트 — 위와 같다",
+        "spdx": "MIT",
+        "license_file": os.path.join("runtime", "licenses", "microsoft-terminal-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
     },
 ]
 

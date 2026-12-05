@@ -23,6 +23,8 @@ pub mod client;
 pub mod blocks;
 /// 서버가 없으면 **정본이 띄운다**(직접 spawn 을 다시 적지 않는다).
 pub mod boot;
+/// 이진에 실린 서버 런타임(pytmux-739) — pytmux 가 없는 상자에서도 서버를 띄운다.
+pub mod bundle;
 
 mod ambig_table;
 pub mod canvas;

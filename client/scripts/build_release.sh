@@ -82,6 +82,14 @@ echo "build_release: $OUT"
 echo "  워크스페이스 $REPO -> /pytmux"
 echo "  cargo 홈     $CARGO_ROOT -> /cargo"
 
+# 내장 서버 런타임(pytmux-739)은 **Windows 이진에만** 싣는다(`build_release.ps1`). 이 스크립트는
+# `PYTMUX_GUI_RUNTIME` 이 세워져 있으면 그것을 그대로 물려줄 뿐 스스로 굽지 않는다 — macOS
+# 런타임(python-build-standalone)의 정적 링크 고지를 아직 못 모았다(pytmux-741). 그래서 macOS
+# 배포 이진은 여전히 그 상자의 pytmux 설치본·파이썬으로 서버를 띄운다.
+if [ -n "${PYTMUX_GUI_RUNTIME:-}" ]; then
+    echo "  내장 런타임 $PYTMUX_GUI_RUNTIME (⚠ 배포 전에 고지를 확인할 것 — pytmux-741)"
+fi
+
 # 남은 인자는 cargo 로 넘긴다 — CI 는 `--locked` 를 붙여 Cargo.lock 이 조용히 움직이는
 # 것을 막는다(사람이 손으로 구울 때는 대개 안 붙인다).
 cargo build --release -p gui "$@"

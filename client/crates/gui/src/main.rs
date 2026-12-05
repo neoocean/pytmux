@@ -337,11 +337,16 @@ fn parse_args(argv: impl IntoIterator<Item = String>) -> Args {
     Args::Attach(socket)
 }
 
+/// 내장 서버 런타임 덩어리(pytmux-739 · `build.rs` 의 `embed_runtime`). 비어 있으면 없는 것이다.
+static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime.bin"));
+
 fn main() -> Result<()> {
     // ★ **첫 줄이다.** 터미널에서 띄웠으면 부모 콘솔에 붙어, 아래의 사용법·오류·기동
     //   실패 사유가 종전처럼 보이게 한다. 러스트 std 가 표준 핸들을 첫 출력 때 캐시하므로
     //   한 줄이라도 먼저 내면 늦는다(`console` 모듈 문서).
     let has_console = console::attach_parent();
+    // 이진에 실린 서버 런타임(pytmux-739) — 개발 빌드는 빈 조각이라 아무 일도 없다.
+    proto::bundle::register(RUNTIME);
     // 기동 시각을 여기서 못박는다 — 처음 읽는 자리(버전 판)에서 초기화되면 업타임이
     // "판을 처음 연 시각"부터 세어 늘 0 근처가 된다(`base::build::started`).
     base::build::mark_start();

@@ -29,15 +29,6 @@ Write-Host "build_release: $out"
 Write-Host "  워크스페이스 $repo -> /pytmux"
 Write-Host "  cargo 홈     $cargoRoot -> /cargo"
 
-# 남은 인자는 cargo 로 넘긴다 — CI 는 `--locked` 를 붙인다(sh 쪽과 같다).
-cargo build --release -p gui @args
-if ($LASTEXITCODE -ne 0) { Write-Error "build_release: cargo build 실패" }
-
-$bin = Join-Path $client "target\release\pytmux-gui.exe"
-if (-not (Test-Path $bin)) { Write-Error "build_release: $bin 이 안 나왔다" }
-
-# 굽자마자 미러 문턱과 **같은 자**로 잰다.
-#
 # ⛔ **"있나" 가 아니라 "도나" 로 고른다**(pytmux-383) — `python` 이 깔려 있지 않은
 # 상자에서 그 이름은 Store 앱 실행 별칭이고, 그것은 스크립트를 안 돌린다. 별칭이
 # 조용히 rc 0 으로 끝나는 판에서는 아래 둘이 **아무것도 안 재고** 통과해, 서드파티
@@ -72,6 +63,30 @@ $py = Get-Python3
 if (-not $py) {
     Write-Error "build_release: 쓸 만한 파이썬 3 을 못 찾았다 — 경로 유출·서드파티 고지를 못 쟀다. PYTHON=<경로> 로 지정할 것."
 }
+
+# 내장 서버 런타임(pytmux-739) — 파이썬 + pytmuxlib + 서버 의존을 한 덩어리로 구워 이진에 싣는다.
+# 이것이 있어야 pytmux·파이썬이 없는 상자에서도 GUI 가 서버를 띄운다(제보 2026-12-05).
+# ⛔ 못 구우면 **멈춘다** — 런타임 없는 이진이 배포로 나가면 그 제보가 그대로 돌아온다.
+$runtime = Join-Path $client "target\runtime\windows-x64.bin"
+& $py (Join-Path $client "scripts\build_runtime.py") --target windows-x64 --out $runtime
+if ($LASTEXITCODE -ne 0) { Write-Error "build_release: 내장 서버 런타임을 못 구웠다 — 굽지 않는다." }
+$env:PYTMUX_GUI_RUNTIME = $runtime
+
+# 남은 인자는 cargo 로 넘긴다 — CI 는 `--locked` 를 붙인다(sh 쪽과 같다).
+cargo build --release -p gui @args
+if ($LASTEXITCODE -ne 0) { Write-Error "build_release: cargo build 실패" }
+
+$bin = Join-Path $client "target\release\pytmux-gui.exe"
+if (-not (Test-Path $bin)) { Write-Error "build_release: $bin 이 안 나왔다" }
+
+# 굽힌 이진에 런타임이 **실제로** 실렸나 — build.rs 가 env 를 못 봤으면 빈 조각이 실린다.
+# ⚠ 매직 글자만 찾으면 안 된다 — `proto::bundle::MAGIC` 상수로 이진에 늘 들어 있다. 덩어리
+#   머리의 «인터프리터 줄 + 진입점 줄» 은 덩어리에만 있다.
+& $py -c "import re, sys; sys.exit(0 if re.search(rb'PYTMUXRT1\n[0-9a-f]{16}\npython/python\.exe\npytmux/pytmux\.py\n', open(sys.argv[1], 'rb').read()) else 1)" $bin
+$found = ($LASTEXITCODE -eq 0)
+if (-not $found) { Write-Error "build_release: 이진에 내장 서버 런타임이 없다 — build\ 에 넣지 않는다." }
+
+# 굽자마자 미러 문턱과 **같은 자**로 잰다.
 & $py (Join-Path $repo "scripts\check_mirror.py") --scan $bin
 if ($LASTEXITCODE -ne 0) {
     Write-Error "build_release: 갓 구운 이진에 이 상자의 경로가 남았다 — build\ 에 넣지 않는다. remap 이 안 먹었다(CARGO_HOME 확인)."

@@ -48,6 +48,19 @@ ls -la client/build/          # 파일·크기·날짜
 이름에 **플랫폼·아키텍처를 적는다.** 종전 스냅샷은 `pytmux-client-tui.exe` 하나뿐이라
 확장자로 갈렸지만, macOS 와 Linux 이진은 둘 다 확장자가 없어 이름이 겹친다.
 
+## 내장 서버 런타임 (pytmux-739)
+
+`pytmux-gui-windows-x64.exe` 는 **서버 런타임을 품고 있다** — python.org 의 embeddable
+CPython 3.12 + `pytmux.py`·`pytmuxlib`(소스 확장자 허용 목록으로만) + 서버 의존(wcwidth ·
+pywinpty). pytmux·파이썬이 없는 상자에서 다른 런처가 없으면(또는 고른 런처가 기동에
+실패하면) 처음 한 번 `%LOCALAPPDATA%\pytmux\runtime\<id>\` 에 풀고 그 파이썬으로 정본
+`start-server` 를 부른다. 서버는 분리 데몬이라 **GUI 를 닫아도 산다**(pytmux-740).
+굽는 것은 `client/scripts/build_runtime.py`, 싣는 것은 `build_release.ps1` 이다 — 이진 크기가
+그만큼(약 15MB) 는다. macOS 이진은 아직 안 싣는다(고지 — pytmux-741).
+
+⚠ 덩어리의 `pytmuxlib` 은 **굽는 상자의 작업 트리**에서 온다. 굽기 전에 그 워크스페이스가
+depot head 와 같은지(`p4 sync` · 열린 파일 없음) 본다 — 안 그러면 제출 안 된 편집이 배포된다.
+
 ## 갱신하는 법 — **CI 가 굽는다**
 
 정상 경로는 GitHub Actions 다: **`release-binaries` 워크플로를 손으로 돌리거나**

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
+    embed_runtime();
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let ico = manifest.join("assets").join("pytmux.ico");
     println!("cargo:rerun-if-changed=build.rs");
@@ -98,4 +99,30 @@ fn find_rc() -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// 내장 서버 런타임(pytmux-739)을 `OUT_DIR/runtime.bin` 에 놓는다 — `main.rs` 가 그것을
+/// `include_bytes!` 한다.
+///
+/// `PYTMUX_GUI_RUNTIME` 이 굽힌 덩어리(`client/scripts/build_runtime.py` 의 산출물)를 가리키면
+/// 그것을, 아니면 **빈 파일**을 놓는다. 빈 파일 = 런타임 없는 이진(개발 빌드의 기본) —
+/// `proto::bundle::register` 가 빈 조각을 무시한다. 개발 빌드마다 수십 MB 를 싣지 않으려고
+/// 릴리스 스크립트만 이 변수를 세운다.
+fn embed_runtime() {
+    println!("cargo:rerun-if-env-changed=PYTMUX_GUI_RUNTIME");
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("runtime.bin");
+    match env::var_os("PYTMUX_GUI_RUNTIME").filter(|v| !v.is_empty()) {
+        Some(src) => {
+            let src = PathBuf::from(src);
+            println!("cargo:rerun-if-changed={}", src.display());
+            // 지목했는데 없으면 **멈춘다** — 런타임 없는 이진이 릴리스로 조용히 나가면 그 이진은
+            // pytmux 없는 상자에서 다시 막다른 길이 된다(pytmux-739 의 제보 그대로).
+            std::fs::copy(&src, &out).unwrap_or_else(|e| {
+                panic!("PYTMUX_GUI_RUNTIME={} 를 못 읽었다: {e}", src.display())
+            });
+        }
+        None => {
+            std::fs::write(&out, b"").unwrap();
+        }
+    }
 }

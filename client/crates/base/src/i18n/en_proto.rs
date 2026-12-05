@@ -156,6 +156,8 @@ pub static EN: &[(&str, &str)] = &[
     ),
     ("서버 기동 실패", "Server launch failed"),
     ("서버 기동 실패: {detail}", "Server launch failed: {detail}"),
+    // 내장 서버 런타임(pytmux-739)을 풀지 못했을 때.
+    ("내장 서버 런타임을 준비하지 못했습니다: {reason}. {hint}", "Could not prepare the bundled server runtime: {reason}. {hint}"),
     (
         "서버 기동이 시한 안에 끝나지 않았습니다",
         "The server launch did not finish in time",
