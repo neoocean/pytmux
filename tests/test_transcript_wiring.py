@@ -133,11 +133,15 @@ async def test_path_resolution_is_cached_not_per_scan():
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
         p = win.active_pane
+        # 셸 pid 가 배정된 뒤에 센다(pytmux-773 · CI windows 3.13 실측: 첫 해석은 pid -1 로,
+        # 다음은 실제 pid 로 돌았다 — pid 가 바뀌면 캐시를 버리는 것이 맞는 동작이다).
+        # Windows 패널은 실제 pid 가 생성 뒤에 온다(`_pane_shell_pid` 머리말).
+        assert await harness.wait_for(lambda: srv._pane_shell_pid(p) > 0, timeout=15.0), \
+            "패널 셸 pid 가 15초 안에 안 왔다"
         with tempfile.TemporaryDirectory() as d:
             jp = os.path.join(d, "sess-1.jsonl")
             open(jp, "w").close()
             calls = {"n": 0}
-
             seen = []
 
             def _find(pid, cwd):
