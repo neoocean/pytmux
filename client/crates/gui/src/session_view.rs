@@ -838,6 +838,9 @@ pub struct SessionView {
     /// 마지막으로 잰 상태줄 한 줄의 높이 — 상태줄을 숨겨(`set status 0`) 자리표가 없는 프레임에도
     /// 메시지 줄 몫을 셀 수 있게 남긴다.
     footer_line_px: std::cell::Cell<f32>,
+    /// 캔버스가 격자 아래에 남긴 픽셀 — 바닥 테두리가 그만큼 내려간다(`SplitterOverlay`
+    /// 가 레이아웃 때 적는다 · 패널을 채우는 달력이 읽는다 · pytmux-774).
+    canvas_slack: std::rc::Rc<std::cell::Cell<f32>>,
 }
 
 /// 팔레트 한 줄의 정체 — 코어 표의 자리이거나 플러그인이 기여한 자리다(설계 Tier A).
@@ -1161,6 +1164,7 @@ impl SessionView {
             runtime: base::config::RuntimeOpts::default(),
             mouse_log_path,
             footer_line_px: std::cell::Cell::new(0.),
+            canvas_slack: std::rc::Rc::new(std::cell::Cell::new(0.)),
         }
     }
 
@@ -14363,13 +14367,38 @@ impl SessionView {
             let Some(fields) = state.get(&pane.id.to_string()) else {
                 continue;
             };
-            let Some(widget) = self.calendar_widget(pane.id, fields, &mut slot) else {
+            // ★ 달력은 **패널 전체를 채운다**(pytmux-774). 종전 작은 카드(26px 칸 고정)는
+            //   큰 패널에서 귀퉁이만 차지했고, `place_over_pane` 의 가운데 정렬은 패널이 아니라
+            //   「패널 왼쪽 위 ~ 창 오른쪽 아래」 안에서 정렬돼 분할선 위에 걸쳤다.
+            let (Some((cw, ch)), Some(cv)) = (self.cell_px.get(), self.canvas_px.get()) else {
                 continue;
             };
-            let Some(placed) = self.place_over_pane(pane, widget) else {
+            // 테두리는 칸 **가운데**를 지나는 선이다(`splitter::seg_rects`) — 내용 사각형에서
+            // 반 칸씩 밖으로 넓혀야 선까지 빈틈 없이 찬다(선은 1px 남겨 가리지 않는다).
+            let (gx, gy) = ((cw / 2. - 1.).max(0.), (ch / 2. - 1.).max(0.));
+            let w = f32::from(pane.w) * cw + 2. * gx;
+            let mut h = f32::from(pane.h) * ch + 2. * gy;
+            // 바닥 테두리는 격자 아래 남는 픽셀(`slack`)만큼 **끌어내려** 그려진다
+            // (`SplitterOverlay::seg_drop`). 바닥에 닿은 패널은 그만큼 더 내려야 선까지 찬다.
+            // 그 값은 스플리터가 레이아웃 때 잰 것을 그대로 읽는다(셈을 두 벌 두면 갈린다).
+            if u32::from(pane.y) + u32::from(pane.h) + 1 >= u32::from(layout.rows) {
+                h += self.canvas_slack.get().max(0.);
+            }
+            let Some(widget) = self.calendar_widget(pane.id, fields, &mut slot, (w, h)) else {
                 continue;
             };
-            out.push(placed);
+            out.push(
+                Align::new(
+                    Container::new(
+                        ConstrainedBox::new(widget).with_width(w).with_height(h).finish(),
+                    )
+                    .with_padding_left(cv.left + f32::from(pane.x) * cw - gx)
+                    .with_padding_top(cv.top + f32::from(pane.y) * ch - gy)
+                    .finish(),
+                )
+                .top_left()
+                .finish(),
+            );
         }
         out
     }
@@ -14381,6 +14410,7 @@ impl SessionView {
         pane: i64,
         fields: &serde_json::Value,
         slot: &mut usize,
+        (pane_w, pane_h): (f32, f32),
     ) -> Option<Box<dyn Element>> {
         let title = fields.get("title")?.as_str()?.to_owned();
         let heads: Vec<String> = fields
@@ -14408,34 +14438,42 @@ impl SessionView {
             // 못 풀어도 **달력을 통째로 잃지 않는다**(시계와 같은 판단) — 색만 잃는다.
             _ => palette::FG,
         };
-        // 한 칸 폭 — 두 자리 숫자가 흔들리지 않게 못박는다(자연폭이면 `1` 과 `31` 의
-        // 칸이 달라져 열이 어긋난다. 정본은 격자라 그 문제가 없다).
-        const CELL: f32 = 26.;
+        // ── 패널 크기에서 칸을 정한다(pytmux-774) ──
+        // 7열 × (제목 1 + 요일 1 + 주 N) 행. 칸 폭을 못박는 이유는 종전과 같다 — 자연폭이면
+        // `1` 과 `31` 의 칸이 달라져 열이 어긋난다(정본은 격자라 그 문제가 없다).
+        let (cell_w, cell_h, day_px) = calendar_cell_px(pane_w, pane_h, weeks.len());
+        // `ui_text` 는 크기에 글자 배율을 곱한다 — 여기 크기는 이미 픽셀이라 되나눈다.
+        let pt = |px: f32| px / self.config.font_scale.max(0.1);
         let cell = |child: Box<dyn Element>| {
             ConstrainedBox::new(Align::new(child).finish())
-                .with_width(CELL)
+                .with_width(cell_w)
+                .with_height(cell_h)
                 .finish()
         };
 
         let mut column = Flex::column()
             .with_main_axis_size(MainAxisSize::Min)
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(2.);
+            .with_cross_axis_alignment(CrossAxisAlignment::Center);
 
         // ── 제목 줄 — `‹ 2026-09 ›`. 화살표는 **실제 단추**다.
-        let mut head = Flex::row()
+        let head = Flex::row()
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(6.)
-            .with_child(self.overlay_button(slot, pane, "prev", "‹"))
-            .with_child(self.ui_text(title, 14., accent));
-        head = head.with_child(self.overlay_button(slot, pane, "next", "›"));
-        column = column.with_child(head.finish());
+            .with_spacing(day_px * 0.6)
+            .with_child(self.overlay_button(slot, pane, "prev", "‹", pt(day_px * 1.1)))
+            .with_child(self.ui_text(title, pt(day_px * 1.15), accent))
+            .with_child(self.overlay_button(slot, pane, "next", "›", pt(day_px * 1.1)));
+        column = column.with_child(
+            ConstrainedBox::new(Align::new(head.finish()).finish())
+                .with_width(cell_w * 7.)
+                .with_height(cell_h)
+                .finish(),
+        );
 
         // ── 요일 머리 ──
         let mut row = Flex::row().with_main_axis_size(MainAxisSize::Min);
         for h in &heads {
-            row = row.with_child(cell(self.ui_text(h.clone(), 11., palette::DIM)));
+            row = row.with_child(cell(self.ui_text(h.clone(), pt(day_px * 0.8), palette::DIM)));
         }
         column = column.with_child(row.finish());
 
@@ -14447,33 +14485,30 @@ impl SessionView {
                     // 이 달이 아닌 칸 — **빈 자리로 둔다**(정본과 같다). 앞뒤 달 날짜를
                     // 채우면 정보량이 달라지고, 그것은 계획 §7 ② 가 「정본과 같은
                     // 정보량」으로 정한 것과 어긋난다.
-                    row = row.with_child(cell(self.ui_text(" ", 12., palette::DIM)));
+                    row = row.with_child(cell(Empty::new().finish()));
                     continue;
                 }
                 let text = day.to_string();
                 let widget: Box<dyn Element> = if *day == today {
                     // 오늘 — 정본과 **같은 의미 색**(강조 바탕에 검은 글자).
-                    Container::new(self.ui_text(text, 12., palette::BLACK))
-                        .with_horizontal_padding(5.)
-                        .with_vertical_padding(1.)
+                    Container::new(self.ui_text(text, pt(day_px), palette::BLACK))
+                        .with_horizontal_padding(day_px * 0.45)
+                        .with_vertical_padding(day_px * 0.1)
                         .with_background_color(accent)
                         .with_corner_radius(theme::PILL_RADIUS)
                         .finish()
                 } else {
-                    self.ui_text(text, 12., palette::FG)
+                    self.ui_text(text, pt(day_px), palette::FG)
                 };
                 row = row.with_child(cell(widget));
             }
             column = column.with_child(row.finish());
         }
 
+        // 패널을 통째로 덮는 판 — 둥근 모서리·그림자 없이 패널 사각형 그대로.
         Some(
-            Container::new(column.finish())
+            Container::new(Align::new(column.finish()).finish())
                 .with_background_color(theme::ELEV)
-                .with_uniform_padding(10.)
-                .with_corner_radius(theme::PANEL_RADIUS)
-                .with_border(Border::all(1.).with_border_color(theme::BORDER))
-                .with_drop_shadow(theme::panel_shadow())
                 .finish(),
         )
     }
@@ -14485,13 +14520,14 @@ impl SessionView {
         pane: i64,
         act: &'static str,
         label: &str,
+        size: f32,
     ) -> Box<dyn Element> {
         let i = *slot;
         *slot += 1;
         let hovered = self.panel_hovered(i);
         let chip = Container::new(self.ui_text(
             label.to_owned(),
-            15.,
+            size,
             if hovered { palette::CYAN } else { palette::FG },
         ))
         .with_horizontal_padding(7.)
@@ -14601,35 +14637,6 @@ impl SessionView {
         let nav = self.nav_badges();
         self.chrome.badge(&self.chrome_ctx(&tabs, &nav)) == Some(base::Badge::Perm)
             && self.state.perm_nav_zone().is_some()
-    }
-
-    fn place_over_pane(
-        &self,
-        pane: &proto::message::PaneLayout,
-        widget: Box<dyn Element>,
-    ) -> Option<Box<dyn Element>> {
-        let (cell_w, cell_h) = self.cell_px.get()?;
-        let cv = self.canvas_px.get()?;
-        let left = cv.left + pane.x as f32 * cell_w;
-        let top = cv.top + pane.y as f32 * cell_h;
-        let w = pane.w as f32 * cell_w;
-        let h = pane.h as f32 * cell_h;
-        Some(
-            Align::new(
-                Container::new(Align::new(widget).finish())
-                    .with_padding_left(left)
-                    .with_padding_top(top)
-                    .finish(),
-            )
-            .top_left()
-            .finish(),
-        )
-        .map(|placed| {
-            // 패널 크기만큼의 상자 안에서 가운데 정렬한다 — 패널이 작으면 위젯이
-            // 그 밖으로 나가는데, 그건 클리핑이 잡는다(아래 `Clipped`).
-            let _ = (w, h);
-            placed
-        })
     }
 
     /// **패널 번호 배지들**(`prefix q` · pytmux-461).
@@ -15034,6 +15041,7 @@ impl View for SessionView {
                             Self::CELL_PROBE,
                             height as u16,
                         )
+                        .with_slack_out(self.canvas_slack.clone())
                         .with_ime(self.ime_overlay(&canvas))
                         .with_clocks(self.clock_faces())
                         .with_numbers(self.pane_number_badges())
@@ -16313,4 +16321,43 @@ struct ShellOutcome {
     /// `if-shell` 의 **실패 갈래**(파이썬 `_if_shell` 의 `else_cmd`). 셋째 인자라
     /// 흔히 비어 있다.
     otherwise: Option<String>,
+}
+
+/// 패널 픽셀 크기에서 달력 칸 `(폭, 높이, 날짜 글자 px)` 을 정한다(pytmux-774).
+///
+/// 7열 × (제목 + 요일 + 주 `weeks`) 행으로 패널을 나눈다. 글자는 칸에 맞춰 키우되
+/// 아주 작은 패널에서도 읽히게(9px) · 아주 큰 패널에서도 과하지 않게(72px) 묶는다.
+pub(crate) fn calendar_cell_px(pane_w: f32, pane_h: f32, weeks: usize) -> (f32, f32, f32) {
+    let rows = (weeks.max(1) + 2) as f32;
+    let cell_w = (pane_w / 7.).max(1.);
+    let cell_h = (pane_h / rows).max(1.);
+    let day_px = (cell_h * 0.5).min(cell_w * 0.38).clamp(9., 72.);
+    (cell_w, cell_h, day_px)
+}
+
+#[cfg(test)]
+mod calendar_fill_tests {
+    use super::calendar_cell_px;
+
+    #[test]
+    fn the_calendar_grid_covers_the_whole_pane() {
+        // pytmux-774 — 7열 × (제목 + 요일 + 주) 행이 패널을 **남김없이** 나눈다.
+        for (w, h, weeks) in [(620., 680., 5), (620., 330., 6), (180., 120., 4), (1900., 1000., 5)] {
+            let (cw, ch, _) = calendar_cell_px(w, h, weeks);
+            assert!((cw * 7. - w).abs() < 0.01, "폭이 남는다: {w}");
+            assert!((ch * (weeks + 2) as f32 - h).abs() < 0.01, "높이가 남는다: {h}");
+        }
+    }
+
+    #[test]
+    fn the_day_font_grows_with_the_pane_and_stays_readable() {
+        let (_, _, small) = calendar_cell_px(180., 120., 5);
+        let (_, _, big) = calendar_cell_px(1200., 900., 5);
+        assert!(small >= 9., "작은 패널에서 못 읽는다: {small}");
+        assert!(big > small * 2., "큰 패널에서 안 커졌다: {small} → {big}");
+        assert!(big <= 72., "과하다: {big}");
+        // 옛 카드의 날짜 글자(12)보다 큰 패널에서는 확실히 크다.
+        let (_, _, normal) = calendar_cell_px(620., 680., 5);
+        assert!(normal > 24., "패널을 채우는 글자가 아니다: {normal}");
+    }
 }

@@ -528,6 +528,9 @@ pub struct SplitterOverlay {
     /// 지금은 이 값을 캔버스가 받아 **아랫변을 여기까지 내려 긋는다** — 상자가 남는
     /// 자리를 채우고, 위아래 여백이 다시 반 칸씩으로 같아진다.
     slack: f32,
+    /// 잰 `slack` 을 **밖에 알리는** 자리(pytmux-774) — 패널을 채우는 달력이 바닥 테두리까지
+    /// 내려가려면 이 값이 필요하다(그 선은 `slack` 만큼 끌어내려 그려진다).
+    slack_out: Option<std::rc::Rc<std::cell::Cell<f32>>>,
     /// 한/영 배지(없으면 안 그린다 — 상태 미상·비 Windows).
     ime: Option<ImeBadge>,
     /// 네이티브로 그리는 시계들(pytmux-459). 비면 아무것도 안 그린다.
@@ -574,6 +577,7 @@ impl SplitterOverlay {
             numbers: Vec::new(),
             matte: None,
             slack: 0.,
+            slack_out: None,
             size: None,
             origin: None,
         }
@@ -590,6 +594,12 @@ impl SplitterOverlay {
         } else {
             0.
         }
+    }
+
+    /// 레이아웃 때 잰 `slack` 을 이 칸에 적는다(pytmux-774).
+    pub fn with_slack_out(mut self, out: std::rc::Rc<std::cell::Cell<f32>>) -> Self {
+        self.slack_out = Some(out);
+        self
     }
 
     pub fn with_block_bands(mut self, block_bands: Vec<BlockBand>) -> Self {
@@ -1126,6 +1136,9 @@ impl Element for SplitterOverlay {
             child.y()
         };
         self.slack = (height - child.y()).max(0.);
+        if let Some(out) = &self.slack_out {
+            out.set(self.slack);
+        }
         let size = vec2f(child.x(), height);
         self.size = Some(size);
         size
