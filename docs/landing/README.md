@@ -76,4 +76,4 @@ R2 버킷에 정적 사이트로 올리는 예시입니다. 실제 배포는 별
 
 ## 연락
 
-문의: [me@woojinkim.org](mailto:me@woojinkim.org) · [GitHub Issues](https://github.com/neoocean/pytmux/issues)
+문의: [me@woojinkim.org](mailto:me@woojinkim.org)
