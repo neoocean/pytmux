@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import gc
 import json
 import os
@@ -87,6 +88,16 @@ _SERVER_BASES = _PLUGIN_SERVER_MIXINS + (
 #                                                 (ServerClaudeMixin)
 #   server_scan/server_pending/server_filter_rows 등 레지스트리 훅 → plugins/__init__.py
 class Server(*_SERVER_BASES):
+    # 지연 생성(pytmux-751): 시험은 흔히 `Server.__new__(Server)` 로 `__init__` 을 건너뛰고
+    # 필요한 칸만 세운다. 그런데 shutdown·kill_window·_destroy_pane_proc 가 이 칸을 읽어
+    # 그 시험 열셋이 AttributeError 로 넘어졌다. `__init__` 이 부르면 거기서 만들어지고,
+    # 안 부른 객체도 처음 읽을 때 같은 것을 얻는다.
+    _issue_close_task = None
+
+    @functools.cached_property
+    def issue_registrations(self) -> IssueRegistrations:
+        return IssueRegistrations(self)
+
     async def serve(self):
         receiver = self._spawn(receive_issue_focus(self), 'issue_focus_remote') if ipc.IS_WINDOWS else None
         try:

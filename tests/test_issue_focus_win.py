@@ -182,7 +182,8 @@ def test_consume_does_not_follow_redirects_or_resend_device_credential():
 
 def test_windows_registration_lifecycle_in_temporary_hkcu():
     if sys.platform != "win32":
-        return
+        from run import skip
+        skip("Windows 레지스트리(HKCU) 전용")
     repo = Path(__file__).resolve().parents[1]
     script = r"""
 $ErrorActionPreference = 'Stop'
