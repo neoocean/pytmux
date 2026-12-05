@@ -78,6 +78,30 @@
       </div>
     </header>
 
+    <section class="cl-day" id="d-2026-12-06">
+      <h2>2026-12-06 <span class="pill">일요일</span> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/29691cbd132d6040c7387acd796fa4a4d66835dd.zip" rel="noopener" title="2026-12-06 변경을 담은 미러 커밋(6f94b49) 시점 · 파이썬 TUI 만(client/ 제외) 소스 zip">pytmux zip ⬇</a> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/6f94b49d0edb8159435074a3ad590fc46830a831.zip" rel="noopener" title="2026-12-06 변경을 담은 미러 커밋(6f94b49) 시점 · GUI 소스와 선빌드 바이너리까지 담은 전체 소스 zip">pytmux-gui.zip ⬇</a></h2>
+      <ul>
+        <li><span class="pill stable">GUI</span> <strong>GUI 실행 파일을 OS 별로 따로 내려받을 수 있습니다 (GUI 클라이언트, 베타).</strong>
+          <ul>
+            <li>홈의 <a href="/#download">내려받기</a>에 Windows 용과 macOS(Apple Silicon)용 버튼을 따로 두었습니다. 전체 소스 zip 을 받아 그 안에서 실행 파일을 찾지 않아도 됩니다.</li>
+            <li>zip 마다 실행 파일 하나와 서드파티 저작권 고지(<span class="inline-code nb">THIRD-PARTY-NOTICES.md</span>) · 라이선스가 들어 있습니다. 받은 파일은 <a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a> 로 확인할 수 있습니다.</li>
+            <li>macOS 판은 압축을 풀어도 실행 권한이 그대로입니다. 서명·공증을 받지 않은 파일이라 처음 한 번 격리 표시를 지워야 합니다(<a href="/guide/gui">16장</a>).</li>
+            <li>저장소의 실행 파일을 다시 구우면 사이트의 내려받기 파일도 함께 바뀝니다.</li>
+          </ul></li>
+        <li><span class="pill stable">GUI</span> <strong>macOS 용 GUI 실행 파일도 자기 파이썬 서버 런타임을 품습니다 (GUI 클라이언트, 베타).</strong>
+          이 머신(macOS)에서 파이썬과 pytmux 를 PATH 에서 뺀 채로 띄워 확인했습니다.
+          <ul>
+            <li>파이썬도 pytmux 도 없는 Mac 에서 GUI 를 열면, 처음 한 번 <span class="inline-code nb">~/Library/Application Support/pytmux/runtime/</span> 에 런타임을 풀고 그 파이썬으로 서버를 띄웁니다. GUI 를 닫아도 서버는 남습니다.</li>
+            <li>그만큼 실행 파일이 커졌습니다(약 8MB → 32MB). 런타임에 정적으로 들어간 OpenSSL · SQLite 등 여덟 가지의 저작권 고지를 <span class="inline-code nb">THIRD-PARTY-NOTICES.md</span> 에 더했습니다.</li>
+          </ul></li>
+        <li><span class="pill stable">문서</span> <strong>GUI 소개의 스크린샷 4장을 지금 GUI 로 다시 찍고, 상세 가이드 16장의 설치 안내를 고쳤습니다.</strong>
+          <ul>
+            <li><a href="/gui">GUI 소개</a>의 패널 분할 · 명령 팔레트 · 설정 · 달력 그림이 8월 초 판이었습니다 — 지금의 상태줄 · 설정 항목 · 작은 상자로 뜨는 달력으로 바꿨습니다.</li>
+            <li><a href="/guide/gui">16장</a>의 «파이썬이 없는 컴퓨터에서는 서버를 띄울 수 없다» 는 안내를 내장 런타임에 맞게 고치고, OS 별 내려받기와 첫 실행 안내를 더했습니다.</li>
+          </ul></li>
+      </ul>
+    </section>
+
     <section class="cl-day" id="d-2026-12-05">
       <h2>2026-12-05 <span class="pill">토요일</span> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/54f540777ba91df28c894b8fbc603176d3d88110.zip" rel="noopener" title="2026-12-05 변경을 담은 미러 커밋(5bc2f8f) 시점 · 파이썬 TUI 만(client/ 제외) 소스 zip">pytmux zip ⬇</a> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/5bc2f8f89ba814255541362a948f554cdfad82e4.zip" rel="noopener" title="2026-12-05 변경을 담은 미러 커밋(5bc2f8f) 시점 · GUI 소스와 선빌드 바이너리까지 담은 전체 소스 zip">pytmux-gui.zip ⬇</a></h2>
       <ul>
