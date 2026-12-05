@@ -921,9 +921,13 @@ class _CommandMixin:
             else:
                 self.push_screen(InfoScreen([i18n.t("lang.usage")],
                                             title="lang"))
-        elif c in ("version", "about"):
+        elif c == "version":
             # 클라/서버 버전(p4 CL)·업타임 팝업.
             self.open_version()
+        elif c == "about":
+            # 콘텐츠 탭(셸 없는 정보 탭) — 팝업이 아니다(pytmux-749). 원격 탭을 보는
+            # 중에도 로컬 탭이 열린다(서버가 new_window 와 같은 쪽으로 라우팅).
+            self.send_cmd("open_content", kind="about")
         elif c in ("display-popup", "popup"):
             # 라이브 PTY 팝업(#10-1): tmux display-popup 처럼 화면 중앙에 떠 있는 PTY
             # 패널 1개에서 **대화형** 명령/셸을 실행한다(서버 servertree.popup_open —

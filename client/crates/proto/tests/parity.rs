@@ -219,6 +219,7 @@ static COMMANDS: &[Item] = &[
     i("unbind-key", Done, "팔레트 → `[-n] 키`"),
     i("unpin-tab", Done, "팔레트 - 끄기"),
     i("version", Done, "팔레트 - 서버 버전·가동 시간"),
+    i("about", Done, "팔레트 → 콘텐츠 탭(서버 open_content · pytmux-749)"),
     i("vt-parser", Done, "설정 화면 → 다음 값 · 팔레트"),
     i("win-mouse-motion", Done, "팔레트 · 효과 = 서버 광고 캡(3→2) · GUI 는 1003 앱에 move(pytmux-581)"),
     i("window-size", Done, "설정 화면 → 다음 값 · 팔레트"),
@@ -446,7 +447,8 @@ static TABLES_ONLY: &[&[Item]] = &[COMMANDS, PREFIX_KEYS, ESC_KEYS, SETTINGS, SC
 /// 문턱**이다(같은 문서 §5 의 S3). 그때까지 이 숫자를 "GUI 가 다 된다"로 읽지 말 것.
 static SCORE: &[(&str, usize, usize)] = &[
     // 89 → 90: `layout-list` 이 정본 COMMANDS 에 줄을 얻고 GUI 팔레트도 받는다(pytmux-537 ②).
-    ("commands", 91, 0),
+    // 91 → 92: `about` 이 `version` 별칭에서 떨어져 고유 명령(콘텐츠 탭)이 됐다(pytmux-749).
+    ("commands", 92, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
     // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).

@@ -1,6 +1,7 @@
 {
   "_comment": "python3 scripts/gen_client_surface_fixture.py 로 생성. 출처 = pytmuxlib/clientutil.py 의 카탈로그 + clientscreens.py 의 화면 클래스. 이 픽스처가 패리티(로드맵 G0)의 세는 단위다.",
   "commands": {
+    "about": "설정/기타",
     "automatic-rename": "탭",
     "bind-key": "설정/기타",
     "break-pane": "패널",
@@ -94,6 +95,7 @@
     "window-size": "설정/기타"
   },
   "command_help": {
+    "about": "pytmux 정보 탭 — 버전·사이트·만든 사람·라이선스",
     "automatic-rename": "탭 자동 이름 [on|off]",
     "bind-key": "prefix 후 키에 명령 바인딩 (bind-key <key> <command> · -n 은 prefix 없이 root)",
     "break-pane": "패널을 새 탭으로 분리",
@@ -181,12 +183,13 @@
     "synchronize-panes": "입력 동기화 토글 [on|off]",
     "unbind-key": "키 바인딩 해제 (unbind-key <key> | -n <key> | -a)",
     "unpin-tab": "탭 고정 해제",
-    "version": "클라/서버 버전(p4 CL)·업타임 팝업(별칭 about)",
+    "version": "클라/서버 버전(p4 CL)·업타임 팝업",
     "vt-parser": "VT 파서 백엔드 선택 pyte|native (재시작 시 발효 · vt-parser pyte|native)",
     "win-mouse-motion": "Windows 마우스 모션(any-motion) 패스스루 on/off — 기본 on(끄면 hover 계열이 안 산다 · pytmux-423) (win-mouse-motion on|off|toggle)",
     "window-size": "다중 클라 미러링 시 공유 크기 규칙 smallest|latest|largest|focused — focused=포커스를 얻었거나 마지막 조작한 창 크기(window-size smallest|latest|largest|focused)"
   },
   "command_help_en": {
+    "about": "pytmux info tab — version, site, author, licenses",
     "automatic-rename": "Auto-rename tab [on|off]",
     "bind-key": "Bind command to key after prefix (bind-key <key> <command> · -n = root, no prefix)",
     "break-pane": "Break pane into a new tab",
@@ -274,7 +277,7 @@
     "synchronize-panes": "Toggle input sync [on|off]",
     "unbind-key": "Unbind key (unbind-key <key> | -n <key> | -a)",
     "unpin-tab": "Unpin tab",
-    "version": "Client/server version (p4 CL)·uptime popup (alias about)",
+    "version": "Client/server version (p4 CL)·uptime popup",
     "vt-parser": "Select VT parser backend pyte|native (takes effect on restart · vt-parser pyte|native)",
     "win-mouse-motion": "Windows mouse motion (any-motion) passthrough on/off — default on (off kills hover-driven UI · pytmux-423) (win-mouse-motion on|off|toggle)",
     "window-size": "Shared grid sizing rule for multi-client mirroring smallest|latest|largest|focused — focused=size of the client that last gained focus or was operated (window-size smallest|latest|largest|focused)"
@@ -675,8 +678,7 @@
     },
     {
       "names": [
-        "about",
-        "version"
+        "about"
       ],
       "dispatches_on_name": false
     },
@@ -1280,6 +1282,12 @@
       "names": [
         "unpin",
         "unpin-tab"
+      ],
+      "dispatches_on_name": false
+    },
+    {
+      "names": [
+        "version"
       ],
       "dispatches_on_name": false
     },

@@ -324,6 +324,7 @@ impl BlockList {
             | Action::PipePane
             | Action::JoinPane
             | Action::RequestVersion
+            | Action::OpenAbout
             | Action::RequestRestartCheck
             | Action::MergeRemoteTab
             | Action::DisplayPopup

@@ -2800,6 +2800,12 @@ impl SessionView {
                 self.screens.open(Screen::Version);
                 return true;
             }
+            // 콘텐츠 탭(`about`) — 팝업이 아니라 서버가 여는 탭이다(⑧ · pytmux-749).
+            Action::OpenAbout => {
+                self.pending
+                    .push(Outgoing::Command(Command::OpenContent { kind: "about" }));
+                return true;
+            }
             Action::BindKey => {
                 self.screens.ask(Prompt::BindKey, "");
                 return true;

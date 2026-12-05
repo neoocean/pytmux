@@ -16862,6 +16862,27 @@ fn the_first_view_of_a_content_pane_requests_its_data_once() {
 }
 
 #[test]
+fn the_about_action_sends_open_content_and_not_the_version_request() {
+    // ⑧ pytmux-749 — `about` 은 `version` 별칭이 아니라 콘텐츠 탭을 연다.
+    let (mut view, _tx, sent) = content_view();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    view.apply_action_for_test(base::Action::OpenAbout);
+    view.pump_headless();
+    let s = sent.lock().unwrap();
+    assert!(
+        s.iter().any(|o| matches!(o, Outgoing::Command(Command::OpenContent { kind: "about" }))),
+        "about 이 open_content 로 안 나갔다"
+    );
+    assert!(!s.iter().any(|o| matches!(o, Outgoing::Command(Command::RequestVersion))));
+}
+
+#[test]
+fn about_is_no_longer_an_alias_of_version() {
+    assert!(base::COMMAND_ALIASES.iter().all(|(a, _)| *a != "about"));
+}
+
+#[test]
 fn every_key_of_the_canon_table_scrolls_like_the_canon_and_the_rest_are_swallowed() {
     use proto::content::{apply_scroll, key_action};
     let f = content_keys_fixture();

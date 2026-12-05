@@ -311,6 +311,8 @@ pub enum Command {
     PopupClose,
     /// 서버 버전·업타임을 묻는다(`version`).
     RequestVersion,
+    /// 콘텐츠 탭을 연다(`about` → kind "about" · 서버 `open_content`). 이미 있으면 그 탭으로.
+    OpenContent { kind: &'static str },
     /// 작업 보존 재시작이 안전한지 **실행 없이** 점검한다(`restart-check`).
     RequestRestartCheck,
     /// 값이 정해진 서버 옵션 하나를 그 값으로 놓는다(`vt-parser`·`window-size`).
@@ -555,6 +557,7 @@ impl Command {
             Command::PopupOpen { .. } => "popup_open",
             Command::PopupClose => "popup_close",
             Command::RequestVersion => "request_version",
+            Command::OpenContent { .. } => "open_content",
             Command::RequestRestartCheck => "request_restart_check",
             Command::SetEnum { action, .. } => action,
             Command::SelectLayout { .. } => "select_layout",
@@ -604,6 +607,7 @@ impl Command {
                 Some(cmd) => json!({ "path": path, "cmd": cmd }),
                 None => json!({ "path": path }),
             },
+            Command::OpenContent { kind } => json!({ "kind": kind }),
             Command::KillWindow => json!({}),
             Command::CloseWindow => json!({}),
             Command::MoveCurrentTab { direction } => json!({ "where": direction }),
@@ -910,6 +914,7 @@ impl Command {
             Command::PopupOpen { cmd: "top".into(), title: String::new(), w: None, h: None },
             Command::PopupClose,
             Command::RequestVersion,
+            Command::OpenContent { kind: "about" },
             Command::RequestRestartCheck,
             Command::SetEnum { action: "set_vt_parser", value: "pyte" },
             Command::SelectLayout { preset: "tiled".into() },
@@ -1439,6 +1444,7 @@ mod tests {
             Command::PopupOpen { .. } => 56,
             Command::PopupClose => 57,
             Command::RequestVersion => 54,
+            Command::OpenContent { .. } => 85,
             Command::RequestRestartCheck => 55,
             Command::SetEnum { .. } => 50,
             Command::SelectLayout { .. } => 45,
@@ -1482,7 +1488,7 @@ mod tests {
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 85;
+    const VARIANT_COUNT: usize = 86;
 
     #[test]
     fn all_covers_every_variant() {
@@ -2258,6 +2264,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         }),
         Action::CapturePane(full) => Some(Command::CapturePane { full }),
         Action::RequestVersion => Some(Command::RequestVersion),
+        Action::OpenAbout => Some(Command::OpenContent { kind: "about" }),
         Action::RequestRestartCheck => Some(Command::RequestRestartCheck),
         Action::PopupClose => Some(Command::PopupClose),
         // 명령 문자열을 화면에서 받아야 한다.

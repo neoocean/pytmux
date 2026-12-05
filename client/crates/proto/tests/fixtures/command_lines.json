@@ -1369,7 +1369,8 @@
       "effects": [
         {
           "wire": {
-            "action": "request_version"
+            "action": "open_content",
+            "kind": "about"
           }
         }
       ]

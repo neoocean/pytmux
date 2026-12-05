@@ -193,3 +193,34 @@ def test_fold_wraps_wide_chars_and_tables():
     for ln in lines:
         assert sum(cc._cells(t) for t, _ in ln) <= 20, ln
     assert cc.fold("junk", 20) == [] and cc.fold([None, 3, {"type": "??"}], 20) == []
+
+
+async def test_about_command_opens_content_tab_not_version_popup():
+    """⑧ `:about` → `open_content kind=about` 이 나가고 `request_version` 은 안 나간다.
+    `:version` 은 종전 팝업(대조군). 호출부 단언 — send_cmd 를 지우면 죽는다."""
+    async def body(app, pilot, srv):
+        sink = _Sink(app)
+        app._run_command("version")
+        assert "request_version" in sink.cmds and app._want_version is True
+        sink.cmds.clear()
+        app._want_version = False
+        app._run_command("about")
+        assert sink.cmds == ["open_content"], sink.cmds
+        assert app._want_version is False
+        await wait_until(pilot, lambda: _state(app) is not None and _state(app).data is not None)
+    await _with_app(body)
+
+
+def test_about_in_command_palette_ko_en():
+    from pytmuxlib import clientutil as cu, i18n
+    names = [c[0] for c in cu.COMMANDS]
+    assert "about" in names
+    row = next(c for c in cu.COMMANDS if c[0] == "about")
+    assert "정보 탭" in row[1]
+    assert "별칭 about" not in next(c for c in cu.COMMANDS if c[0] == "version")[1]
+    old = i18n.get_locale() if hasattr(i18n, "get_locale") else None
+    i18n.set_locale("en")
+    try:
+        assert "info tab" in i18n.t("cmd.about")
+    finally:
+        i18n.set_locale(old or "ko")
