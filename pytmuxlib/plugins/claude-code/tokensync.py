@@ -261,24 +261,6 @@ class SyncClient:
             self._tls.conn = c
         return c
 
-    def release_thread_conn(self) -> None:
-        """이 스레드가 지연 오픈한 연결을 닫는다(주입한 연결은 안 건드린다).
-
-        ☠ 종전엔 아무도 안 닫았다(pytmux-773). 워커는 주기마다 클라이언트를 새로 짓고
-        executor 스레드에서 연결을 여는데, 그 스레드는 풀에 살아 남는다 — 파이썬 3.13 에서는
-        클라이언트가 사라져도 그 스레드의 `threading.local` 값(=연결)이 남아 **파일을 계속
-        쥐었다**(CI windows 3.13: 「임시 토큰 DB 가 남았다」 · Restart Manager 가 쥔 쪽을 이
-        프로세스로, 연 자리를 `_sync_once` 로 짚었다). 연결은 만든 스레드에서만 닫을 수
-        있으므로, 연 그 자리(`_sync_once` 끝)에서 닫는다."""
-        c = getattr(self._tls, "conn", None)
-        if c is None:
-            return
-        self._tls.conn = None
-        try:
-            c.close()
-        except Exception:                     # noqa: BLE001 — 닫기 실패가 회계를 깨면 안 된다
-            pass
-
     @property
     def host_id(self) -> str:
         # 한 번 읽은 신원은 프로세스 수명 동안 고정한다(pytmux-34 인프라 검수 #4) — 매번
@@ -1010,18 +992,7 @@ def _sync_once(client) -> dict:
 
     limits 를 먼저 올린다 — 행 수가 1/20 이라 체감 값(5h%/1w%)이 usage_xc 백로그를
     기다리지 않고 먼저 도착한다(설계 §1.3). usage_xc 는 배치가 남으면 다음 주기가
-    이어 받는다.
-
-    끝나면(실패해도) 이 스레드가 연 연결을 닫는다 — `SyncClient.release_thread_conn`."""
-    try:
-        return _sync_once_body(client)
-    finally:
-        release = getattr(client, "release_thread_conn", None)
-        if release is not None:
-            release()
-
-
-def _sync_once_body(client) -> dict:
+    이어 받는다."""
     client.require_sync_schema()    # push 의 첫 질의(백필)보다 먼저 — pytmux-546
     if not client._device_id():
         # 등록 전에는 _keys() 가 비밀 파일(sync_vault.key)을 만들지 않게 여기서 멈춘다
