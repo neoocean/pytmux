@@ -30,6 +30,7 @@ from __future__ import annotations
 import os
 import time
 
+from . import content as _content
 from . import foldview, issue_focus
 
 FULL = "full"
@@ -77,9 +78,61 @@ class ServerCmdMixin:
         # The reserved GUI control message is handled before plugin/remote routing.
         issue_focus.gui_command(self, client, msg.get("args"))
 
+    # ── 콘텐츠 탭(pytmux-742 · 시나리오 `pytmux/info-tab-scenario-2026-12-05`) ──
+    async def _content_refuse(self, client, sess, *wins) -> bool:
+        """활성 탭(과 `wins`)이 콘텐츠 탭이면 **키를 실은 알림**으로 거절하고 True 를 돌려준다
+        (서버는 `t()` 를 못 부른다 — 클라가 `key`+`kw` 를 번역한다). 분할·join·break·swap·
+        respawn·move_pane_to_tab 가 이 한 자리를 지난다. 닫기는 거절하지 않는다."""
+        cur = sess.active_window
+        if not any(w is not None and self._window_has_content(w)
+                   for w in (cur, *wins)):
+            return False
+        await self._send_to(client, {
+            "t": "notice", "sev": "warn",
+            "key": "msg.content_tab_refused", "kw": {},
+            "text": "콘텐츠 탭에서는 이 조작을 할 수 없습니다"})
+        return True
+
+    @_cmd("open_content", FULL)
+    async def _cmd_open_content(self, client, sess, msg):
+        # 콘텐츠 탭을 열거나(없으면) 이미 있는 같은 kind 의 탭으로 간다. 모르는 kind 는
+        # 알림으로 거절한다(탭을 만들지 않는다).
+        kind = msg.get("kind")
+        if self.open_content_tab(sess, kind, msg.get("args")) is None:
+            kind = kind if isinstance(kind, str) else ""
+            await self._send_to(client, {
+                "t": "notice", "sev": "warn",
+                "key": "msg.content_kind_unknown", "kw": {"kind": kind[:32]},
+                "text": f"알 수 없는 콘텐츠 종류입니다: {kind[:32]}"})
+
+    @_cmd("request_content", HANDLED)
+    async def _cmd_request_content(self, client, sess, msg):
+        # 콘텐츠 패널의 서버 자료 회신 `{"t":"content","pane","kind","data"}`. 콘텐츠 패널이
+        # 아니거나 자료를 못 만들면 data=null.
+        pid = _int(msg.get("pane"), -1)
+        pane = next((p for t in sess.tabs for p in t.window.panes() if p.id == pid), None)
+        c = getattr(pane, "content", None)
+        kind, data = None, None
+        if isinstance(c, dict):
+            kind = c.get("kind")
+            prov = _content.get(kind)
+            if prov is not None:
+                try:
+                    d = prov.data(self)
+                    data = d if isinstance(d, dict) else None
+                except Exception:                   # noqa: BLE001 — provider 결함은 null 로
+                    self._log_error("request_content", f"kind={kind}")
+        resp = {"t": "content", "pane": pid, "kind": kind, "data": data}
+        if msg.get("_req_token") is not None:
+            # 원격 릴레이(pytmux-747): 요청한 다운스트림 클라에게만 가도록 echo 한다.
+            resp["_req_token"] = msg["_req_token"]
+        await self._send_to(client, resp)
+
     # ── 패널 ──────────────────────────────────────────────────────────────
     @_cmd("split", FULL)
     async def _cmd_split(self, client, sess, msg):
+        if await self._content_refuse(client, sess):
+            return
         self.split_pane(sess, msg.get("orient", "lr"), path=msg.get("path"))
 
     @_cmd("kill_pane", DYNAMIC)
@@ -123,6 +176,8 @@ class ServerCmdMixin:
 
     @_cmd("respawn_pane", FULL)
     async def _cmd_respawn_pane(self, client, sess, msg):
+        if await self._content_refuse(client, sess):
+            return
         self.respawn_pane(sess)
 
     @_cmd("search", FULL)
@@ -750,26 +805,41 @@ class ServerCmdMixin:
 
     @_cmd("swap_pane", FULL)
     async def _cmd_swap_pane(self, client, sess, msg):
+        if await self._content_refuse(client, sess):
+            return
         self.swap_pane(sess, bool(msg.get("forward", True)))
 
     @_cmd("swap_pane_to", FULL)
     async def _cmd_swap_pane_to(self, client, sess, msg):
+        if await self._content_refuse(client, sess):
+            return
         self.swap_pane_ids(sess, int(msg.get("id", -1)),
                            int(msg.get("to_id", -1)))
 
     @_cmd("break_pane", FULL)
     async def _cmd_break_pane(self, client, sess, msg):
+        if await self._content_refuse(client, sess):
+            return
         self.break_pane(sess)
 
     @_cmd("join_pane", FULL)
     async def _cmd_join_pane(self, client, sess, msg):
         # src(끌어온 탭 인덱스) 지정 가능(#19 탭→패널 드래그). 미지정이면 직전 탭.
+        si = msg.get("src")
+        si = _int(si, -1) if si is not None else (sess.active_index - 1) % max(1, len(sess.tabs))
+        src_win = sess.tabs[si].window if 0 <= si < len(sess.tabs) else None
+        if await self._content_refuse(client, sess, src_win):
+            return
         self.join_pane(sess, src_index=msg.get("src"),
                        orient=msg.get("orient", "tb"))
 
     @_cmd("move_pane_to_tab", FULL)
     async def _cmd_move_pane_to_tab(self, client, sess, msg):
         # 헤더 드래그 pick-up → 다른 탭에 드롭(#1): id 패널을 to 탭으로 옮긴다.
+        ti = _int(msg.get("to"), -1)
+        dst_win = sess.tabs[ti].window if 0 <= ti < len(sess.tabs) else None
+        if await self._content_refuse(client, sess, dst_win):
+            return
         self.move_pane_to_tab(sess, int(msg.get("id", -1)),
                               int(msg.get("to", -1)))
 

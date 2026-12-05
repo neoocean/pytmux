@@ -606,6 +606,9 @@ register({
         "msg.plugin_screen_missing": "{name}: 이 플러그인은 화면 스펙을 제공하지 않습니다",
         # close-tab(pytmux-727) 이 패널 일부를 셸만 끝냈을 때(서버발 알림 · 키로 번역).
         "msg.close_tab_shell_only": "탭을 닫았지만 패널 {n}개는 셸만 끝냈습니다 — 그 안의 앱·자식 프로세스가 남았을 수 있습니다",
+        # 콘텐츠 탭(pytmux-742) 서버발 알림 — 키로 번역.
+        "msg.content_tab_refused": "콘텐츠 탭에서는 이 조작을 할 수 없습니다",
+        "msg.content_kind_unknown": "알 수 없는 콘텐츠 종류입니다: {kind}",
         "word.toggle": "토글",
     },
     "en": {
@@ -625,6 +628,8 @@ register({
         "msg.config_warn_more": " +{n} more",
         "msg.plugin_screen_missing":
             "{name}: this plugin provides no screen spec",
+        "msg.content_tab_refused": "This action is not available in a content tab",
+        "msg.content_kind_unknown": "Unknown content kind: {kind}",
         "msg.close_tab_shell_only":
             "Tab closed, but {n} pane(s) only had their shell ended — apps or child processes inside may still be running",
         "msg.paste_in_progress": "Pasting clipboard… please wait (ESC to abort)",
@@ -911,4 +916,48 @@ register({
         "rerr.unknown": "unknown cause",
         "rerr.unknown_log": "unknown cause (server error.log)",
     },
+})
+
+# 콘텐츠 탭 `about`(pytmux-743) — 절 이름·표 머리·줄 이름. 값(이름·주소·라이선스 이름)은 안 옮긴다.
+register({
+    "ko": {
+        "about.sec_app": "pytmux", "about.sec_web": "웹사이트",
+        "about.sec_author": "만든 사람", "about.sec_license": "라이선스",
+        "about.sec_deps": "의존성 라이선스",
+        "about.client": "클라이언트", "about.client_version": "클라이언트 버전",
+        "about.client_uptime": "클라이언트 업타임",
+        "about.server_version": "서버 버전", "about.server_uptime": "서버 업타임",
+        "about.server_pid": "서버 pid", "about.server_python": "서버 파이썬",
+        "about.server_os": "서버 OS",
+        "about.website": "웹사이트", "about.source": "소스 저장소",
+        "about.name": "이름", "about.email": "이메일",
+        "about.license": "라이선스", "about.copyright": "저작권",
+        "about.col_name": "이름", "about.col_version": "판",
+        "about.col_license": "라이선스",
+        "about.deps_server": "서버(파이썬)", "about.deps_client": "이 클라이언트",
+    },
+    "en": {
+        "about.sec_app": "pytmux", "about.sec_web": "Website",
+        "about.sec_author": "Author", "about.sec_license": "License",
+        "about.sec_deps": "Dependency licenses",
+        "about.client": "Client", "about.client_version": "Client version",
+        "about.client_uptime": "Client uptime",
+        "about.server_version": "Server version", "about.server_uptime": "Server uptime",
+        "about.server_pid": "Server pid", "about.server_python": "Server Python",
+        "about.server_os": "Server OS",
+        "about.website": "Website", "about.source": "Source repository",
+        "about.name": "Name", "about.email": "Email",
+        "about.license": "License", "about.copyright": "Copyright",
+        "about.col_name": "Name", "about.col_version": "Version",
+        "about.col_license": "License",
+        "about.deps_server": "Server (Python)", "about.deps_client": "This client",
+    },
+})
+
+# 콘텐츠 탭 TUI(pytmux-745) — 서버 회신을 기다리는 동안·회신이 비었을 때의 글.
+register({
+    "ko": {"content.loading": "불러오는 중…",
+           "content.unavailable": "내용을 불러오지 못했습니다"},
+    "en": {"content.loading": "Loading…",
+           "content.unavailable": "Could not load the content"},
 })

@@ -28,7 +28,7 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import clientclip, clientrender, i18n, ipc, plugins, proc, version
+from . import clientclip, clientcontent, clientrender, i18n, ipc, plugins, proc, version
 from .cellwidth import widens as _widens
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
@@ -79,6 +79,9 @@ class _InputMixin:
                     "".join(c for c in event.text if c.isprintable()))
             event.stop()
             return
+        if clientcontent.active_pane(self) is not None:
+            event.stop()
+            return          # 콘텐츠 패널엔 먹일 셸이 없다(서버도 버린다)
         if self.writer and event.text:
             # 라이브 팝업이 떠 있으면 **팝업 패널**로(키의 `send_input` 팝업 갈래와 같은 규칙 · pytmux-640).
             # 팝업이 없으면 종전 그대로 `pane` 을 안 싣는다(서버가 활성 패널에 쓴다).
@@ -300,6 +303,12 @@ class _InputMixin:
         # Shift+ESC: 활성 패널에 시계/달력 오버레이가 떠 있으면 그것부터 닫는다
         # (오버레이 [x] 버튼 폐지). 오버레이가 없으면 기존처럼 ESC 를 패널로 전달.
         if event.key == "shift+escape" and self._close_active_overlay():
+            event.prevent_default()
+            event.stop()
+            return
+        # 활성 패널이 콘텐츠 탭이면(pytmux-745) 키는 문서 스크롤·닫기이고, 표에 없는 키는
+        # **삼킨다** — esc·프리픽스·F키·탭 전환은 위에서 이미 평소 길로 갔다.
+        if clientcontent.handle_key(self, event):
             event.prevent_default()
             event.stop()
             return
@@ -997,12 +1006,18 @@ class _RenderMixin:
         self._active_pane_box = None
         # Claude footer 클릭존(§10 item 2/3) 재계산은 claude-code 플러그인의
         # client_render 훅(아래)이 매 합성마다 비우고 다시 채운다.
+        clientcontent.sync_panes(self, self.layout.get("panes", []))
         for p in self.layout.get("panes", []):
             if p["id"] == active:
                 _abox = p.get("box")
                 self._active_pane_right = (_abox[0] + _abox[2]) if _abox \
                     else (p["x"] + p["w"])
                 self._active_pane_box = (p["x"], p["y"], p["w"], p["h"])
+            # 콘텐츠 패널(pytmux-745): 서버가 부은 폴백 셀은 안 그리고 문서를 그린다.
+            # 이 클라가 모르는 kind 는 폴백 셀을 보통 패널처럼 그린다(아래).
+            if clientcontent.known(p.get("content")):
+                clientcontent.paint(self, cells, p, W, H)
+                continue
             content = self.pane_content.get(p["id"])
             if not content:
                 continue

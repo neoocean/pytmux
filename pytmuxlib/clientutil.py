@@ -1346,7 +1346,8 @@ COMMANDS = [
     # claude-usage·usage-panel·token-account·prompt-clear*·model·auto-doc-clear·
     # auto-compact 등)은 claude-code 플러그인이 등록한다
     # (pytmuxlib/plugins/claude-code — 디렉토리 삭제 시 명령 검색·자동완성·디스패치에서 사라짐).
-    ("version", "클라/서버 버전(p4 CL)·업타임 팝업(별칭 about)", "설정/기타"),
+    ("version", "클라/서버 버전(p4 CL)·업타임 팝업", "설정/기타"),
+    ("about", "pytmux 정보 탭 — 버전·사이트·만든 사람·라이선스", "설정/기타"),
     ("debug-stats", "클라 런타임 계측 팝업 — 산 객체·GC 세대·판 깊이·Timer 수"
      "(-c 면 전체 수거까지 재고 그만큼 멎는다). pytmux-382 「수 일 두면 느려진다」"
      "를 그 자리에서 재는 자", "설정/기타"),
@@ -1740,7 +1741,7 @@ COMMAND_NOARG = {
     # clock-mode/open-clock/close-clock 은 clock 플러그인, calendar-mode/calendar/
     # cal/open-calendar/open-cal/close-calendar/close-cal 은 calendar 플러그인이
     # 무인자 명령으로 등록한다.
-    "list-keys", "send-escape", "version",
+    "list-keys", "send-escape", "version", "about",
     "mouse-help", "mouse",
     "merge-remote-tab", "merge-remote",
     "restart-check",
@@ -1886,7 +1887,8 @@ i18n.register({
         "cmd.win-mouse-motion": "Windows mouse motion (any-motion) passthrough on/off — default on (off kills hover-driven UI · pytmux-423) (win-mouse-motion on|off|toggle)",
         "cmd.vt-parser": "Select VT parser backend pyte|native (takes effect on restart · vt-parser pyte|native)",
         "cmd.window-size": "Shared grid sizing rule for multi-client mirroring smallest|latest|largest|focused — focused=size of the client that last gained focus or was operated (window-size smallest|latest|largest|focused)",
-        "cmd.version": "Client/server version (p4 CL)·uptime popup (alias about)",
+        "cmd.version": "Client/server version (p4 CL)·uptime popup",
+        "cmd.about": "pytmux info tab — version, site, author, licenses",
         "cmd.lang": "Switch UI language (lang ko|en) — Korean/English",
         "cmd.run-shell": "Run shell command",
         "cmd.if-shell": "Conditional shell run",

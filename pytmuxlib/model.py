@@ -285,6 +285,22 @@ class Pane:
     #: ⛔ 코어가 base64 를 풀지 않는다. 푸는 자리는 OS 클립보드를 가진 **클라**다.
     _clipboard_pending = None
 
+    #: 콘텐츠 패널 표식(pytmux-742 · 콘텐츠 탭). ``{"kind": str, "args": dict}`` 이면
+    #: 셸이 아니라 pytmux 가 스스로 내용을 그리는 패널이다 — ``pty=None``·``child_pid=-1``·
+    #: ``master_fd=-1``. None 이면 셸 패널(종전과 같다). 클래스 속성 기본값이라 옛
+    #: 직렬화·`__new__` 복원 경로가 이 칸을 몰라도 셸 패널로 읽힌다.
+    content = None
+
+    @classmethod
+    def content_pane(cls, cols: int, rows: int, kind: str, args=None,
+                     vt_parser: str = "native") -> "Pane":
+        """PTY 없는 콘텐츠 패널을 만드는 **한 자리**. 패널을 없애지 않고 PTY 만 없앤다 —
+        `win.active_pane` 은 늘 있다는 서버 불변식이 그대로 선다."""
+        pane = cls(-1, -1, cols, rows, vt_parser=vt_parser)
+        pane.content = {"kind": str(kind),
+                        "args": dict(args) if isinstance(args, dict) else {}}
+        return pane
+
     def __init__(self, pid: int, fd: int, cols: int, rows: int,
                  vt_parser: str = "native", screen_impl: str | None = None):
         self.id = pid_counter()

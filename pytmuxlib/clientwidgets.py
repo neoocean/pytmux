@@ -19,7 +19,7 @@ from textual.suggester import SuggestFromList
 from rich.segment import Segment
 from rich.style import Style
 
-from . import clientnotices, i18n
+from . import clientcontent, clientnotices, i18n
 from .cellwidth import cluster_cells
 from .clientutil import (_DATE_STRFTIME, _TIME_STRFTIME, REMOTE_PINK,
                          _char_cells, _deemoji_text, norm_sep, path_at,
@@ -1130,6 +1130,11 @@ class MultiplexerView(Widget):
             return
         if self._popup_wheel(event, "wheelup"):
             return
+        cp = clientcontent.pane_at(self.app, event.x, event.y)
+        if cp is not None:              # 콘텐츠 패널(pytmux-745): 휠 = 문서 스크롤
+            clientcontent.scroll(self.app, cp["id"], -clientcontent.WHEEL_LINES)
+            event.stop()
+            return
         # 마우스 모드 앱(less/htop/Claude 등)은 휠을 직접 처리하도록 전달.
         tp = self._mouse_target(event.x, event.y)
         if tp is not None:
@@ -1152,6 +1157,11 @@ class MultiplexerView(Widget):
             event.stop()
             return
         if self._popup_wheel(event, "wheeldown"):
+            return
+        cp = clientcontent.pane_at(self.app, event.x, event.y)
+        if cp is not None:
+            clientcontent.scroll(self.app, cp["id"], clientcontent.WHEEL_LINES)
+            event.stop()
             return
         tp = self._mouse_target(event.x, event.y)
         if tp is not None:
@@ -1316,6 +1326,8 @@ class TabBar(Widget):
             ic = self.app.plugins.client_tab_glyph(self.app, t)
             ic = (ic + " ") if ic else ""
             pin = (self.PIN_GLYPH + " ") if t.get("pinned") else ""  # 항목7 핀 글리프
+            if t.get("kind") == "content":                           # 콘텐츠 탭 표식(pytmux-745)
+                pin += clientcontent.CONTENT_GLYPH + " "
             # 표시는 1부터(사용자 요청 #21). 내부 index 는 0-based 리스트 위치 그대로
             # 두고(select_window 등 좌표 계산 호환), **보여줄 때만** 시각 번호로 바꾼다.
             num = vis.get(t["index"], t["index"] + 1)
@@ -1372,7 +1384,7 @@ class TabBar(Widget):
                tuple((t["index"], t["name"], t.get("bell"),
                       t.get("activity"),
                       self.app.plugins.client_tab_glyph(self.app, t),
-                      t.get("pinned")) for t in self.tabs))
+                      t.get("pinned"), t.get("kind")) for t in self.tabs))
         if sig == self._entries_sig:
             self._scroll = self._entries_scroll
             return self._entries_cache

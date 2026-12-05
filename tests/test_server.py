@@ -2067,6 +2067,8 @@ async def test_command_table_disposition_golden():
         "request_tree": HANDLED, "request_redraw": HANDLED,
         "tab_preview": HANDLED,
         "request_version": HANDLED, "request_restart_check": HANDLED,
+        # 콘텐츠 탭(pytmux-742): 열기는 탭을 바꾸므로 FULL, 서버 자료 회신은 HANDLED.
+        "open_content": FULL, "request_content": HANDLED,
         "set_claude_account": HANDLED,
         # 크기/탭
         "resize": FULL, "resize_dir": FULL, "new_window": FULL,

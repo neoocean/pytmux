@@ -327,10 +327,17 @@ class ServerIOMixin:
             p.resize(cw, ch)
             mt = self._advertised_mouse_track(p)
             p._mouse_sent = (mt, p.mouse_sgr)
-            pane_msgs.append({"id": p.id, "x": cx, "y": cy, "w": cw, "h": ch,
-                              "title": p.title, "box": box,
-                              "active": p is win.active_pane,
-                              "mouse": mt, "mouse_sgr": p.mouse_sgr})
+            pm = {"id": p.id, "x": cx, "y": cy, "w": cw, "h": ch,
+                  "title": p.title, "box": box,
+                  "active": p is win.active_pane,
+                  "mouse": mt, "mouse_sgr": p.mouse_sgr}
+            if getattr(p, "content", None) is not None:
+                # 콘텐츠 패널(pytmux-742): 셸 패널은 이 칸 자체가 없다(옛 서버와 바이트 동일).
+                pm["content"] = {"kind": p.content.get("kind"),
+                                 "args": p.content.get("args") or {}}
+                if getattr(p, "_content_fb_size", None) != (p.cols, p.rows):
+                    self._content_feed_fallback(p)    # 크기가 바뀌었으니 폴백 글을 다시
+            pane_msgs.append(pm)
         return {
             "t": "layout",
             "cols": cols, "rows": rows,
@@ -562,6 +569,11 @@ class ServerIOMixin:
         # status 로 하위 패널을 그릴 수 있게 한다(_switcher_panes docstring). 로컬
         # 클라는 이 필드를 무시(lazy tree 사용)하므로 다운스트림 원격 병합에만 쓰인다.
         for wd, t in zip(msg["windows"], sess.tabs):
+            ck = self._tab_content_kind(t)
+            if ck:
+                # 콘텐츠 탭(pytmux-742): 셸 탭은 이 두 칸이 없다(옛 서버와 바이트 동일).
+                wd["kind"] = "content"
+                wd["content"] = ck
             ps = self._switcher_panes(t)
             if ps is not None:
                 wd["panes"] = ps
@@ -1721,6 +1733,10 @@ class ServerIOMixin:
                 "원격 탭에서는 사용할 수 없는 명령입니다 — "
                 "원격↔로컬 패널/탭은 섞을 수 없습니다(§1.7)", severity="warn"))
             return
+        elif client.remote_view and action == "open_content":
+            # 콘텐츠 탭(pytmux-747 · 시나리오 §4 S8): 원격 보기 중 `:about` 은 **로컬** 탭을
+            # 연다 — new_window 와 같은 쪽. 릴레이도 차단도 아님(명시적으로 로컬).
+            client.remote_view = None
         elif client.remote_view and action == "new_window":
             # 원격 보기 중 새 탭 = 로컬 새 탭 의도로 본다 — 보기를 해제하고 아래
             # 평소 경로로 진행해 사용자가 새 로컬 탭을 **보면서** 받게 한다(종전엔
@@ -2154,6 +2170,8 @@ class ServerIOMixin:
                 pass
             return
         p = win.pane_by_id(pid) or win.active_pane
+        if getattr(p, "content", None) is not None:
+            return          # 콘텐츠 패널은 키·마우스·붙여넣기를 받지 않는다(pytmux-742)
         # 마우스 패스스루: 커서 아래 패널 PTY 로만 raw 전달. 입력 동기화 대상이
         # 아니고(위치 기반), 프롬프트 추적/scroll 복귀도 건드리지 않는다.
         if msg.get("mouse"):
@@ -2185,6 +2203,8 @@ class ServerIOMixin:
         # 입력 동기화 시 윈도우 내 모든 패널에 동일 입력 전달
         targets = win.panes() if win.sync else [p]
         for t in targets:
+            if getattr(t, "content", None) is not None:
+                continue            # 입력 동기화 대상에서도 콘텐츠 패널은 뺀다(pytmux-742)
             self._reset_view(t)
             self._reset_fold_view(t)
             try:

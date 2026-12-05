@@ -9,6 +9,7 @@ import json
 import os
 import time
 
+from . import content as _content
 from . import ipc, proc, ptyhostmgr, pty_backend, version
 from .model import Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
@@ -50,13 +51,58 @@ class ServerPersistMixin:
             return {"type": "split", "orient": node.orient, "ratio": node.ratio,
                     "a": self._serialize_node(node.a),
                     "b": self._serialize_node(node.b)}
-        return {"type": "pane", "title": node.title}
+        d = {"type": "pane", "title": node.title}
+        if getattr(node, "content", None) is not None:
+            d["content"] = self._content_spec(node)
+        return d
+
+    # ---- 콘텐츠 패널 영속(pytmux-747 · 시나리오 `pytmux/info-tab-scenario-2026-12-05` §S9) ----
+    # 콘텐츠 패널은 셸이 아니라 `{kind, args}` 만 적는다. 복원은 **spawn 없이** 같은 모형으로
+    # 다시 세운다(폴백 글을 다시 붓는다). 모르는 kind(그 기능이 사라진 판으로 재시작)는 None —
+    # 호출부가 그 탭만 조용히 버린다.
+    @staticmethod
+    def _content_spec(pane) -> dict:
+        c = pane.content or {}
+        args = c.get("args")
+        return {"kind": c.get("kind"), "args": dict(args) if isinstance(args, dict) else {}}
+
+    def _build_content_pane(self, content, cols, rows, title=None):
+        """저장된 `{kind, args}` 로 콘텐츠 패널을 세운다. 모양 위반·모르는 kind 면 None.
+        파일은 신뢰 경계다(변조·구판) — kind 는 `content.get` 이 모양 규칙까지 본다."""
+        if not isinstance(content, dict):
+            return None
+        kind = content.get("kind")
+        prov = _content.get(kind)
+        if prov is None:
+            return None
+        args = content.get("args")
+        if isinstance(args, dict):
+            try:
+                if len(json.dumps(args)) > self._CONTENT_ARGS_MAX:
+                    args = {}
+            except (TypeError, ValueError):
+                args = {}
+        else:
+            args = {}
+        pane = Pane.content_pane(max(MIN_W, cols), max(MIN_H, rows), kind, args,
+                                 vt_parser=getattr(self, "vt_parser", "native"))
+        pane.title = (title if isinstance(title, str) and title
+                      else str(getattr(prov, "title", kind)))
+        self._content_feed_fallback(pane)
+        return pane
 
     def _build_node(self, spec, cols, rows):
         if spec.get("type") == "split":
             a = self._build_node(spec["a"], cols, rows)
             b = self._build_node(spec["b"], cols, rows)
+            if a is None:                    # 모르는 kind 의 콘텐츠 리프 — 접는다
+                return b
+            if b is None:
+                return a
             return Split(spec.get("orient", "lr"), a, b, spec.get("ratio", 0.5))
+        if "content" in spec:
+            return self._build_content_pane(spec["content"], cols, rows,
+                                            spec.get("title"))
         p = self.spawn_pane(cols, rows)
         p.title = spec.get("title", "shell")
         return p
@@ -85,16 +131,21 @@ class ServerPersistMixin:
             return False
         for ss in data.get("sessions", []):
             tabs = []
-            for i, wspec in enumerate(ss.get("windows", [])):
+            for wspec in ss.get("windows", []):
                 root = self._build_node(wspec["root"], 80, 24)
+                if root is None:             # 모르는 콘텐츠 kind — 그 탭만 버린다
+                    continue
                 w = Window(root)
                 w._active = root if isinstance(root, Pane) else root.first_pane()
                 w._fix_parents(root, None)
-                tab = Tab(i, wspec.get("name", "win"), w)
+                if self._window_has_content(w):
+                    w.auto_rename = False    # 이름은 kind 가 정한다
+                # index 는 위치값 — 버린 탭이 있어도 0,1,2… 연속(restore_resume_state 와 같다)
+                tab = Tab(len(tabs), wspec.get("name", "win"), w)
                 tab.pinned = bool(wspec.get("pinned", False))   # 항목7
                 tabs.append(tab)
-            if not tabs:
-                continue
+            if not tabs or all(self._tab_content_kind(t) for t in tabs):
+                continue                     # 콘텐츠 탭만 남은 세션은 세우지 않는다(§3.3 수명)
             # Session.restored 가 popup 등 휘발성 속성을 빠짐없이 채운다(§10 — 과거
             # popup 누락으로 복원 세션 attach 가 전부 깨졌다).
             sess = Session.restored(self._unique_name(ss.get("name")), tabs)
@@ -120,6 +171,10 @@ class ServerPersistMixin:
             return {"type": "split", "orient": node.orient, "ratio": node.ratio,
                     "a": self._serialize_resume_node(node.a),
                     "b": self._serialize_resume_node(node.b)}
+        if getattr(node, "content", None) is not None:
+            # 콘텐츠 패널: fd·pid 가 없다 — export_state 대신 `{kind,args}` 만(복원은 spawn 없이).
+            return {"type": "pane", "content": self._content_spec(node),
+                    "title": node.title, "cols": node.cols, "rows": node.rows}
         return {"type": "pane", "pane": node.export_state()}
 
     def _serialize_resume_window(self, w: Window) -> dict:
@@ -642,6 +697,14 @@ class ServerPersistMixin:
             if b is None:
                 return a
             return Split(spec.get("orient", "lr"), a, b, spec.get("ratio", 0.5))
+        if "content" in spec and "pane" not in spec:
+            # 콘텐츠 패널(pytmux-747): spawn·fd 채택 없이 다시 세운다. 모르는 kind 는 None 으로
+            # 접는다(pytmux-663 의 «살릴 수 없는 리프» 경로 — 그 탭만 조용히 빠진다).
+            cols, rows = spec.get("cols"), spec.get("rows")
+            cols = cols if isinstance(cols, int) and not isinstance(cols, bool) else 80
+            rows = rows if isinstance(rows, int) and not isinstance(rows, bool) else 24
+            return self._build_content_pane(spec["content"], cols, rows,
+                                            spec.get("title"))
         ps = spec["pane"]
         cols, rows = max(MIN_W, ps["cols"]), max(MIN_H, ps["rows"])
         # host 모드(옵션 C) reattach: execv/fd 채택 대신, host 가 재시작을 살아남겨 살려 둔
@@ -717,7 +780,8 @@ class ServerPersistMixin:
         self._remote_resume = data.get("remotes", [])
         for ss in data.get("sessions", []):
             tabs = []
-            for wt in ss.get("tabs", []):
+            kept = {}              # 저장 시 탭 위치 → 복원된 위치(버린 탭 때문에 밀린다)
+            for orig_i, wt in enumerate(ss.get("tabs", [])):
                 wspec = wt["window"]
                 try:
                     root = self._build_resume_node(wspec["root"])
@@ -751,13 +815,21 @@ class ServerPersistMixin:
                 t.monitor_bell = wt.get("monitor_bell", True)
                 t.monitor_claude = wt.get("monitor_claude", True)
                 t.pinned = bool(wt.get("pinned", False))        # 항목7
+                kept[orig_i] = len(tabs)
                 tabs.append(t)
-            if not tabs:
-                continue
+            if not tabs or all(self._tab_content_kind(t) for t in tabs):
+                continue           # 콘텐츠 탭만 남은 세션은 세우지 않는다(§3.3 수명)
+            # 활성·직전 탭은 저장 시 위치라, 앞선 탭이 버려졌으면 밀린 위치로 옮긴다
+            # (버려진 탭 자신이면 범위 안으로 조인다).
+            def _remap(v, kept=kept, n=len(tabs)):
+                if isinstance(v, int) and not isinstance(v, bool) and v in kept:
+                    return kept[v]
+                return max(0, min(v if isinstance(v, int)
+                                  and not isinstance(v, bool) else 0, n - 1))
             sess = Session.restored(
                 self._unique_name(ss.get("name")), tabs,
-                active_index=max(0, min(ss.get("active_index", 0), len(tabs) - 1)),
-                last_index=ss.get("last_index", 0))
+                active_index=_remap(ss.get("active_index", 0)),
+                last_index=_remap(ss.get("last_index", 0)))
             self._normalize_pins(sess)        # 핀 불변식 강제(구버전=전부 비고정)
             self.sessions[sess.name] = sess
         if self.sessions:
@@ -1042,7 +1114,10 @@ class ServerPersistMixin:
         round-trip(json dump→load→구조 검증) ④ 모든 패널이 살아있는 master fd 보유
         (상속해야 셸이 산다) ⑤ 실행 코드 버전(running) vs 디스크 버전(재시작이
         로드할 코드 — 다르면 '갱신됨'이지 위험은 아님)."""
-        panes = list(self._all_panes())
+        all_panes = list(self._all_panes())
+        # 콘텐츠 패널(pytmux-747)은 셸이 아니라 «fd 없는 패널 = 실패» 로 세지 않는다 —
+        # 살릴 PTY 가 없고 복원은 `{kind,args}` 로 다시 세운다.
+        panes = [p for p in all_panes if getattr(p, "content", None) is None]
         n = len(panes)
         host_mode = self._pty_host is not None
         # 복원 가능한 패널: POSIX=살아있는 master fd, host 모드=host_pane_id 보유(원격 PTY).
@@ -1074,6 +1149,7 @@ class ServerPersistMixin:
                           if (pty_backend.IS_WINDOWS and not host_mode) else ""),
             "has_sessions": bool(self.sessions),
             "panes": n, "panes_with_fd": with_fd,
+            "content_panes": len(all_panes) - n,
             "serialize_ok": serialize_ok, "serialize_err": serialize_err,
             "running_version": self._code_version,
             "disk_version": version.code_version(),

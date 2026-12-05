@@ -437,6 +437,8 @@ class ServerPtyMixin:
         if not win or not win.active_pane:
             return
         pane = win.active_pane
+        if self._is_content_pane(pane):
+            return                  # 콘텐츠 패널엔 되살릴 셸이 없다(pytmux-742)
         self.issue_registrations.pane_closed(pane.pane_key)
         cwd = self._pane_cwd(pane)
         self._stop_pane_feed(pane)          # 진행 중 드레인 취소(새 셸로 교체 전)
