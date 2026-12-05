@@ -1574,6 +1574,12 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 name = self._active_window_name() or ""
                 msg = i18n.t("dialog.kill_pinned_msg", name=name)
                 title = i18n.t("dialog.kill_pinned_title")
+            elif any(t.get("active") and t.get("kind") == "content"
+                     for t in self.tabbar.tabs):
+                # 콘텐츠 탭(about 등)은 셸이 없다 — 「탭의 셸이 끝납니다」 를 물을 것이
+                # 없어 바로 닫는다(시나리오 §3.6 · pytmux-750 S5). 마지막·고정이면 위 갈래.
+                self.send_cmd("kill_window")
+                return
             else:
                 msg = i18n.t("dialog.kill_tab_msg")
                 title = i18n.t("dialog.kill_tab_title")

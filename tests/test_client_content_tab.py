@@ -148,6 +148,20 @@ async def test_q_closes_tab_via_confirm_path():
     await _with_app(body)
 
 
+async def test_closing_an_unpinned_content_tab_asks_nothing():
+    # 시나리오 §3.6: 셸 없는 탭이라 「탭의 셸이 끝납니다」 확인 없이 바로 닫는다(pytmux-750 S5).
+    async def body(app, pilot, srv):
+        await _open_about(app, pilot)
+        await wait_until(pilot, lambda: any(t.get("active") and t.get("kind") == "content"
+                                            for t in app.tabbar.tabs))
+        sink = _Sink(app)
+        screens = len(app.screen_stack)
+        app.confirm_kill_tab()
+        await wait_until(pilot, lambda: "kill_window" in sink.cmds)
+        assert len(app.screen_stack) == screens, "콘텐츠 탭 닫기가 확인 팝업을 열었다"
+    await _with_app(body)
+
+
 async def test_esc_then_tab_switch_still_works():
     async def body(app, pilot, srv):
         await _open_about(app, pilot)

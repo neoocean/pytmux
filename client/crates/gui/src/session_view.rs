@@ -6831,6 +6831,13 @@ impl SessionView {
     /// 탭 닫기 확인을 **상황에 맞는 문구로** 연다.
     fn confirm_kill_tab(&mut self) {
         let prompt = base::Prompt::kill_tab(&self.tab_facts());
+        if prompt == base::Prompt::KillTab && self.active_tab_is_content() {
+            // 정본 `confirm_kill_tab` 의 콘텐츠 탭 갈래 — 셸이 없는 탭이라 «탭의 셸이
+            // 끝납니다» 를 물을 것이 없어 바로 닫는다(시나리오 §3.6 · pytmux-750 S5).
+            // 마지막·고정·원격이면 위 갈래(`kill_tab`)가 먼저 잡는다.
+            self.pending.push(Outgoing::Command(Command::KillWindow));
+            return;
+        }
         if prompt == base::Prompt::DetachRemoteTab {
             // 정본 `confirm_kill_tab` 첫 갈래 — 호스트·자리는 **지금** 잡는다(람다와 같다).
             let target = self.active_remote_target();
@@ -14100,6 +14107,16 @@ impl SessionView {
     }
 
     /// 활성 패널이 콘텐츠 패널이면 그 배치(팝업이 떠 있으면 `None` — 정본 `active_pane`).
+    /// 활성 탭이 콘텐츠 탭인가(서버 `status.windows[].kind == "content"`).
+    fn active_tab_is_content(&self) -> bool {
+        self.state
+            .tabs()
+            .tabs
+            .iter()
+            .find(|t| t.active)
+            .is_some_and(|t| self.state.content_tab_kind(t.index).is_some())
+    }
+
     fn active_content_pane(&self) -> Option<&proto::message::PaneLayout> {
         let layout = self.state.layout()?;
         if layout.popup.is_some() {

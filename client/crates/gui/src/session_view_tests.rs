@@ -16954,6 +16954,37 @@ fn q_closes_the_content_tab_through_the_kill_tab_confirmation() {
 }
 
 #[test]
+fn q_on_an_unpinned_content_tab_closes_it_without_asking() {
+    // 시나리오 §3.6 · pytmux-750 S5: 셸 없는 탭 — 확인 없이 `kill_window`. 고정이면 묻는다.
+    for (pinned, asks) in [(false, false), (true, true)] {
+        let msgs = vec![
+            content_layout(),
+            content_reply(),
+            serde_json::from_value(serde_json::json!({"t": "status", "windows": [
+                {"index": 0, "name": "sh"},
+                {"index": 1, "name": "about", "active": true, "pinned": pinned,
+                 "kind": "content", "content": "about"},
+            ]}))
+            .unwrap(),
+        ];
+        let (mut view, tx, sent) = harness();
+        for m in msgs {
+            tx.send(LinkEvent::Message(Box::new(m))).unwrap();
+        }
+        view.pump_headless();
+        view.handle_key(Key::Char('q'), Mods::NONE);
+        view.pump_headless();
+        let killed = sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|o| matches!(o, Outgoing::Command(Command::KillWindow)));
+        assert_eq!(view.screens.top().is_some(), asks, "pinned={pinned}: 확인 판");
+        assert_eq!(killed, !asks, "pinned={pinned}: 바로 닫기");
+    }
+}
+
+#[test]
 fn esc_then_a_digit_still_switches_tabs_from_a_content_tab() {
     let msgs = vec![
         content_layout(),
