@@ -25,6 +25,10 @@ async def test_teardown_takes_its_own_temp_files_with_it():
         assert os.path.isdir(cap), cap
         # DB 는 서버가 토큰을 적을 때 생긴다 — 있으면 있고 없으면 없다. 재는 것은
         # 「끝난 뒤에 남았나」이므로 여기서는 경로만 쥔다.
+    # Windows 는 아직 쥔 파일을 teardown 이 미뤄 둔다(harness `_DEFERRED_TEMP`) — 서버 객체를
+    # 놓은 뒤 미룬 것을 거두는 데까지가 하네스의 몫이다. 거기까지 하고 「남았나」를 잰다.
+    _srv = None
+    harness.flush_deferred_temp(collect=True)
     assert not os.path.exists(cap), f"캡처 디렉터리가 남았다: {cap}"
     for suffix in ("", "-wal", "-shm"):
         assert not os.path.exists(db + suffix), f"임시 토큰 DB 가 남았다: {db + suffix}"

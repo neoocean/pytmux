@@ -374,25 +374,45 @@ def _discard_temp(path, prefix):
     if not path or prefix not in os.path.basename(path):
         return
     for p in (path, path + "-wal", path + "-shm"):
-        # Windows 는 열린 파일을 못 지운다(WinError 32). 서버가 내려간 직후에도 SQLite 연결이
-        # 아직 거둬지지 않아 쥐고 있을 수 있다 — CI windows 3.13 에서 그렇게 「임시 토큰 DB 가
-        # 남았다」로 떨어졌다(pytmux-773). 가비지를 한 번 거두고 잠깐씩 다시 친다.
-        for attempt in range(20):
-            try:
-                if os.path.isdir(p):
-                    shutil.rmtree(p, ignore_errors=True)
-                elif os.path.exists(p):
-                    os.remove(p)
-                break
-            except PermissionError:
-                if os.name != "nt" or attempt == 19:
-                    break             # 지워지지 않는 잔여는 sweep_stale_temp 가 나중에 본다
-                if attempt == 0:
-                    import gc
-                    gc.collect()
-                time.sleep(0.05)
-            except OSError:
-                break
+        _remove_or_defer(p)
+
+
+# Windows 는 열린 파일을 못 지운다(WinError 32). 서버가 내려간 직후에도 SQLite 연결이 아직
+# 거둬지지 않아 쥐고 있을 수 있다(CI windows 3.13 · pytmux-773). ⛔ 그 자리에서 기다리지 않는다 —
+# 한때 teardown 마다 gc.collect + 20×50ms 를 기다리게 했더니, 서버 객체를 테스트가 끝까지 쥐는
+# test_client 에서는 **매번** 상한까지 기다려 시험 하나가 0.5→3.5초가 됐고 Windows 스위트가
+# 15분 상한에 잘렸다. 못 지운 것은 여기 적어 두고 다음 teardown·프로세스 끝에 다시 친다.
+_DEFERRED_TEMP: list = []
+
+
+def _remove_or_defer(p) -> None:
+    try:
+        if os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+        elif os.path.exists(p):
+            os.remove(p)
+    except PermissionError:
+        if os.name == "nt" and p not in _DEFERRED_TEMP:
+            _DEFERRED_TEMP.append(p)   # 나중에 다시 — 그래도 남으면 sweep_stale_temp 가 본다
+    except OSError:
+        pass
+
+
+def flush_deferred_temp(collect: bool = False) -> None:
+    """미뤄 둔 임시물을 다시 친다. `collect` 면 먼저 가비지를 한 번 거둔다(프로세스 끝·측정용)."""
+    if not _DEFERRED_TEMP:
+        return
+    if collect:
+        import gc
+        gc.collect()
+    pending = list(_DEFERRED_TEMP)
+    _DEFERRED_TEMP.clear()
+    for p in pending:
+        _remove_or_defer(p)
+
+
+import atexit  # noqa: E402
+atexit.register(flush_deferred_temp, True)
 
 
 def sweep_stale_temp(hours: float = 24.0) -> int:
@@ -498,6 +518,7 @@ async def teardown(srv, task, sock, allow_errors=False):
     # 등)에 새지 않게 한다.
     # ⛔ 값을 버리지 말고 **그 자리에서 거둔다** — 종전엔 환경변수만 풀어서 파일이
     #    상자에 영구히 쌓였다(`_discard_temp` 주석의 실측 5240건).
+    flush_deferred_temp()              # 앞 회차가 못 지운 것(Windows) — 기다리지 않고 한 번만
     _discard_temp(os.environ.pop("PYTMUX_CAPTURE_DIR", None), "pytmux-cap-")
     _discard_temp(os.environ.pop("PYTMUX_TOKENS_DB", None), "pytmux-db-")
     os.environ.pop("PYTMUX_PTY_HOST", None)

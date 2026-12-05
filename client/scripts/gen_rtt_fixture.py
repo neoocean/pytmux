@@ -12,6 +12,7 @@
 출력: crates/proto/tests/fixtures/rtt_graph.json
 """
 import json
+import math
 import os
 import sys
 
@@ -111,7 +112,11 @@ def graph_data(hist, thr=0.4, width=48, height=5):
 
     peak = max(raw)
     vmax = peak if peak > 0 else thr if thr > 0 else 1e-9
-    avg = sum(raw) / len(raw)
+    # ⛔ `sum()` 이 아니라 `math.fsum()` — 파이썬 3.12 부터 `sum()` 이 실수를 보정 합산
+    #    (Neumaier)해 3.11 과 마지막 자리가 갈린다(dense_low: 0.002 ↔ 0.0020000000000000013).
+    #    그래서 픽스처가 3.11 셀에서만 늘 「낡았다」였다(pytmux-773 · CI ubuntu/windows 3.11).
+    #    `fsum` 은 어느 판에서나 정확히 반올림한 값을 준다.
+    avg = math.fsum(raw) / len(raw)
     has_gaps = any(b is None for b in buckets)
 
     return {

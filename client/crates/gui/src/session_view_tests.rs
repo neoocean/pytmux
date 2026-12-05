@@ -4345,12 +4345,14 @@ fn the_popup_wants_and_the_modal_wheel_work_in_the_gui_too() {
         .lock()
         .unwrap()
         .iter()
-        .find_map(|o| match o {
+        // 첫 명령이 아니라 **팝업 명령**을 찾는다 — macOS 에서는 그보다 먼저 `client_fact`
+        // (IME·글꼴 같은 클라 사실)가 나가 첫 명령으로 잡혔다(pytmux-773 · CI macos).
+        .filter_map(|o| match o {
             Outgoing::Command(cmd) => Some(cmd.to_frame()),
             _ => None,
         })
+        .find(|f| f["action"] == "popup_open")
         .expect("팝업 명령이 안 나갔다");
-    assert_eq!(frame["action"], "popup_open");
     assert_eq!(frame["w"], 40);
     assert_eq!(frame["h"], 10);
     // ② 팝업이 떠 있으면 휠은 팝업 것이다(모달) — 팝업 앱이 추적 안 하면 **삼킨다**(pytmux-633 ·
