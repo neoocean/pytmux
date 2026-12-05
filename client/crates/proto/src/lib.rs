@@ -32,6 +32,8 @@ pub mod clock;
 pub mod command;
 pub mod compose;
 pub mod config_apply;
+/// 콘텐츠 탭(셸 없는 탭)의 와이어 보조·about 문서 지음새(pytmux-746).
+pub mod content;
 pub mod diag;
 pub mod arghist;
 /// 플러그인 화면 **칸**의 의미 등급(`ok`·`warn`·`crit` — pytmux-419 ⑥).

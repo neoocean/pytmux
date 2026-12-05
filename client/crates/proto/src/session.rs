@@ -1799,6 +1799,26 @@ pub struct SessionState {
     /// `Some` 이면 지금 붙잡는 중이다. 놓으면([`release_hold`](Self::release_hold)) 한꺼번에 먹인다.
     held: Option<Vec<ServerMessage>>,
     switch_redraw: Option<SwitchRedraw>,
+    /// 패널 id → 콘텐츠 패널 상태(pytmux-746). 셸 PTY 가 없는 패널만 든다.
+    contents: HashMap<i64, ContentPane>,
+    /// 아직 안 가져간 `request_content` 대상 패널(처음 보일 때 하나씩).
+    content_requests: Vec<i64>,
+    /// `status.windows[i]` 의 콘텐츠 종류(`kind=="content"` 일 때 `content` 칸) — 탭 index 순.
+    content_tabs: Vec<Option<String>>,
+}
+
+/// 콘텐츠 패널 하나의 클라 쪽 상태.
+#[derive(Debug, Clone, Default)]
+pub struct ContentPane {
+    pub kind: String,
+    pub args: serde_json::Value,
+    /// 거른 서버 자료. 회신 전·`null` 회신이면 `None`.
+    pub data: Option<serde_json::Value>,
+    /// 자료를 받은 시각.
+    pub received: Option<std::time::Instant>,
+    /// 스크롤 자리(줄). 클라마다 따로다.
+    pub scroll: usize,
+    requested: bool,
 }
 
 impl SessionState {
@@ -1903,6 +1923,22 @@ impl SessionState {
                 self.screens.retain(|id, _| alive.contains(id));
                 self.blocks.retain(|id, _| alive.contains(id));
                 self.cwds.retain(|id, _| alive.contains(id));
+                // 콘텐츠 패널(pytmux-746): 사라진 것은 버리고, 처음 보이는 것에 `request_content` 를 한 번 세운다.
+                self.contents.retain(|id, _| alive.contains(id));
+                for p in &layout.panes {
+                    let Some(spec) = &p.content else { continue };
+                    let entry = self.contents.entry(p.id).or_default();
+                    if entry.kind != spec.kind {
+                        // 같은 id 에 다른 종류가 오면 새 패널로 본다.
+                        *entry = ContentPane::default();
+                        entry.kind = spec.kind.clone();
+                    }
+                    entry.args = spec.args.clone();
+                    if !entry.requested {
+                        entry.requested = true;
+                        self.content_requests.push(p.id);
+                    }
+                }
                 self.layout = Some(layout);
                 true
             }
@@ -1980,6 +2016,16 @@ impl SessionState {
                     && !name.is_empty()
                 {
                     self.session = name.to_owned();
+                }
+                if let Some(ws) = status.fields.get("windows").and_then(|v| v.as_array()) {
+                    self.content_tabs = ws
+                        .iter()
+                        .map(|w| {
+                            (w.get("kind").and_then(|k| k.as_str()) == Some("content")).then(|| {
+                                w.get("content").and_then(|c| c.as_str()).unwrap_or_default().to_owned()
+                            })
+                        })
+                        .collect();
                 }
                 let tabs = TabBar::from_status(&status);
                 let flags = StatusFlags::from_status(&status);
@@ -2165,6 +2211,16 @@ impl SessionState {
                 // ★ 원본 칸도 들고 있는다. 줄만 남기면 **판정에 쓸 값이 없다** —
                 // 드라이런 게이트(`base::restart::evaluate`)가 이 칸들을 본다.
                 self.restart_check_fields = fields;
+                true
+            }
+            ServerMessage::Content { pane, kind, data } => {
+                // 콘텐츠 패널이 아닌 id 의 회신(뒤늦음·남의 것)은 버린다.
+                let Some(c) = self.contents.get_mut(&pane) else { return false };
+                if !kind.is_empty() && kind != c.kind {
+                    return false;
+                }
+                c.data = data.as_ref().and_then(crate::content::sanitize_data);
+                c.received = Some(std::time::Instant::now());
                 true
             }
             ServerMessage::Version { version, uptime, pid } => {
@@ -2610,6 +2666,36 @@ impl SessionState {
             }
         }
         rows
+    }
+
+    /// 서버로 보낼 `request_content` 대상 패널들(가져가면 비운다 · pytmux-746).
+    /// 프레임 모양은 [`crate::content::request_frame`]. 콘텐츠 패널이 **처음 보일 때만** 하나씩 선다.
+    pub fn take_content_requests(&mut self) -> Vec<i64> {
+        std::mem::take(&mut self.content_requests)
+    }
+
+    /// 이 패널의 콘텐츠 상태(셸 패널이면 `None`).
+    pub fn content(&self, pane: i64) -> Option<&ContentPane> {
+        self.contents.get(&pane)
+    }
+
+    /// 활성 패널이 콘텐츠 패널인가 — 그렇다면 그 상태. 입력 라우팅(글자 키는 서버로 안 보낸다)이 묻는다.
+    pub fn active_content(&self) -> Option<(i64, &ContentPane)> {
+        let id = self.layout.as_ref()?.active;
+        self.contents.get(&id).map(|c| (id, c))
+    }
+
+    /// 탭 `index` 가 콘텐츠 탭이면 그 종류(`status.windows[i].content`).
+    pub fn content_tab_kind(&self, index: usize) -> Option<&str> {
+        self.content_tabs.get(index)?.as_deref()
+    }
+
+    /// 콘텐츠 패널의 스크롤 자리를 `delta` 줄 옮긴다(0..=`max` 로 접는다). 새 자리를 돌려준다.
+    pub fn scroll_content(&mut self, pane: i64, delta: i64, max: usize) -> Option<usize> {
+        let c = self.contents.get_mut(&pane)?;
+        let next = (c.scroll as i64 + delta).clamp(0, max as i64) as usize;
+        c.scroll = next;
+        Some(next)
     }
 
     /// "다시 그려 달라"를 보내야 하는가(가져가면 표식을 내린다).

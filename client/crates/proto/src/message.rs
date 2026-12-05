@@ -291,6 +291,17 @@ pub enum ServerMessage {
         #[serde(default)]
         ts: Option<f64>,
     },
+    /// `request_content` 회신 — 콘텐츠 패널의 서버 자료(pytmux-746 · 시나리오
+    /// `pytmux/info-tab-scenario-2026-12-05` §3.4). 콘텐츠 패널이 아니면 `data` 가 `null`.
+    /// 원격 상류가 보낸 것일 수 있어 **불신 입력**이다 — [`crate::content::sanitize_data`] 를 지난 뒤에 쓴다.
+    #[serde(rename = "content")]
+    Content {
+        pane: i64,
+        #[serde(default)]
+        kind: String,
+        #[serde(default)]
+        data: Option<serde_json::Value>,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -326,6 +337,7 @@ impl ServerMessage {
             Self::Error { .. } => "error",
             Self::Notice { .. } => "notice",
             Self::Version { .. } => "version",
+            Self::Content { .. } => "content",
             Self::RestartCheck { .. } => "restart_check",
             Self::Ok(_) => "ok",
             Self::Pong { .. } => "pong",
@@ -483,6 +495,19 @@ pub struct PaneLayout {
     /// 1006(SGR 확장 좌표)을 켰는가.
     #[serde(default)]
     pub mouse_sgr: bool,
+    /// **콘텐츠 패널**이면 그 종류(pytmux-746). 셸 PTY 가 없고 클라가 제 그림을 그린다.
+    /// 옛 서버는 칸을 안 보낸다 — 그때 `None` = 셸 패널(종전과 같다).
+    #[serde(default)]
+    pub content: Option<ContentSpec>,
+}
+
+/// `layout.panes[i].content` — `{"kind":"about","args":{}}`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct ContentSpec {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub args: serde_json::Value,
 }
 
 impl PaneLayout {
