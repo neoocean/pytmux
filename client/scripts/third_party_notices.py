@@ -196,6 +196,72 @@ BUNDLED = [
         "license_file": os.path.join("runtime", "licenses", "microsoft-terminal-LICENSE.txt"),
         "embeds": ["runtime.bin"],
     },
+    # ↓ macOS 배포 이진의 내장 서버 런타임(pytmux-741) — python-build-standalone 판. 그 빌드는
+    #   아래 여덟을 libpython 에 **정적으로** 링크한다(고르는 법 = build_runtime.py
+    #   PBS_STATIC_NOTICES 머리말). 글은 같은 릴리스의 full 아카이브 `python/licenses/` 사본이다.
+    {
+        "what": "CPython 3.12 (macOS · python-build-standalone)",
+        "why": "macOS 배포 이진의 **내장 서버 런타임**(pytmux-741) — Windows 판과 같은 장치. `build_runtime.py --target macos-arm64` 가 굽는다",
+        "spdx": "PSF-2.0",
+        "license_file": os.path.join("runtime", "licenses", "python-macos-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "bzip2 1.0.x (macOS 내장 런타임의 libpython 에 정적 링크)",
+        "why": "macOS 내장 서버 런타임의 표준 모듈 `_bz2` — 위와 같다",
+        "spdx": "bzip2-1.0.6",
+        "license_file": os.path.join("runtime", "licenses", "pbs-bzip2-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "Expat (macOS 내장 런타임의 libpython 에 정적 링크)",
+        "why": "macOS 내장 서버 런타임의 표준 모듈 `pyexpat` — 위와 같다",
+        "spdx": "MIT",
+        "license_file": os.path.join("runtime", "licenses", "pbs-expat-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "libffi (macOS 내장 런타임의 libpython 에 정적 링크)",
+        "why": "macOS 내장 서버 런타임의 표준 모듈 `_ctypes` — 위와 같다",
+        "spdx": "MIT",
+        "license_file": os.path.join("runtime", "licenses", "pbs-libffi-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "liblzma (XZ Utils) (macOS 내장 런타임의 libpython 에 정적 링크)",
+        "why": "macOS 내장 서버 런타임의 표준 모듈 `_lzma` — 위와 같다",
+        "spdx": "0BSD",
+        "license_file": os.path.join("runtime", "licenses", "pbs-liblzma-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "libuuid (util-linux) (macOS 내장 런타임의 libpython 에 정적 링크)",
+        "why": "macOS 내장 서버 런타임의 표준 모듈 `_uuid` — 위와 같다",
+        "spdx": "BSD-3-Clause",
+        "license_file": os.path.join("runtime", "licenses", "pbs-libuuid-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "mpdecimal (macOS 내장 런타임의 libpython 에 정적 링크)",
+        "why": "macOS 내장 서버 런타임의 표준 모듈 `_decimal` — 위와 같다",
+        "spdx": "BSD-2-Clause",
+        "license_file": os.path.join("runtime", "licenses", "pbs-mpdecimal-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "OpenSSL 3 (macOS 내장 런타임의 libpython 에 정적 링크)",
+        "why": "macOS 내장 서버 런타임의 표준 모듈 `_ssl` · `_hashlib` — 위와 같다",
+        "spdx": "Apache-2.0",
+        "license_file": os.path.join("runtime", "licenses", "pbs-openssl-3-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
+    {
+        "what": "SQLite (macOS 내장 런타임의 libpython 에 정적 링크)",
+        "why": "macOS 내장 서버 런타임의 표준 모듈 `_sqlite3` — 위와 같다",
+        "spdx": "blessing",
+        "license_file": os.path.join("runtime", "licenses", "pbs-sqlite-LICENSE.txt"),
+        "embeds": ["runtime.bin"],
+    },
 ]
 
 # 우리가 만든 것이라 고지 대상이 아닌 `include_bytes!` 대상. **패턴이 아니라 이유를 적는다.**

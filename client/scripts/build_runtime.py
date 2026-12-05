@@ -4,7 +4,8 @@
 pytmux-gui 가 **pytmux·파이썬이 없는 상자에서도** 서버를 띄우도록, 릴리스 이진에 싣는
 한 덩어리를 만든다:
 
-    python/   파이썬 런타임 (Windows = python.org 의 embeddable 패키지)
+    python/   파이썬 런타임 (Windows = python.org 의 embeddable 패키지 ·
+              macOS = python-build-standalone + 정적 링크 고지 ``python/licenses/``)
     pytmux/   pytmux.py · pytmuxlib/ · LICENSE  + 서버 의존(wcwidth · Windows 는 pywinpty)
 
 서버 의존을 ``pytmux/`` 안에 함께 두는 이유: 그 자리가 곧 ``pytmuxlib`` 의 부모라 서버도
@@ -16,7 +17,7 @@ start-server · ls · kill-server).
 deflate 항목 열). 내려받는 것은 전부 **해시를 박아 둔다** — 받은 바이트가 다르면 굽지 않는다.
 
     python3 client/scripts/build_runtime.py --target windows-x64 --out client/target/runtime/windows-x64.bin
-    python3 client/scripts/build_runtime.py --target macos-arm64 --out …   (시험용 — 아직 배포하지 않는다)
+    python3 client/scripts/build_runtime.py --target macos-arm64 --out client/target/runtime/macos-arm64.bin
 
 내려받은 것은 ``client/target/runtime-cache/`` 에 남겨 다시 쓴다.
 """
@@ -86,6 +87,28 @@ LICENSE_SOURCES = {
         "wcwidth-LICENSE.txt": "pytmux/wcwidth-0.9.6.dist-info/licenses/LICENSE",
         "pywinpty-LICENSE.txt": "pytmux/pywinpty-3.0.3.dist-info/licenses/LICENSE.txt",
     },
+    "macos-arm64": {
+        # Windows 판(python-LICENSE.txt)과 글이 다르다 — 그쪽은 «Windows 이진 빌드의 추가 조건»을 싣는다.
+        "python-macos-LICENSE.txt": "python/lib/python3.12/LICENSE.txt",
+        "wcwidth-LICENSE.txt": "pytmux/wcwidth-0.9.6.dist-info/licenses/LICENSE",
+    },
+}
+
+# python-build-standalone 이 libpython 에 **정적으로** 링크한 서드파티(pytmux-741). install_only
+# 타르볼에는 CPython LICENSE 하나뿐이라 이 글들이 덩어리에 없다 — 같은 릴리스의 full 아카이브
+# (`cpython-3.12.16+20261201-aarch64-apple-darwin-pgo+lto-full.tar.zst` · sha256 9ad8dd66…61a6)의
+# `python/licenses/` 에서 옮겨 저장소에 두고(CR 제거), 굽을 때 덩어리의 `python/licenses/` 로 싣는다.
+# 고르는 법(2026-12-06 실측): 그 아카이브 `PYTHON.json` 의 확장별 `links` 중 `otool -L
+# libpython3.12.dylib` 에 **안 나오는** 것 = 정적. zlib·libedit·ncurses/panel 은 OS 의 `/usr/lib`
+# 것을 동적으로 쓰므로 재배포하지 않는다. tcl/tk(·X11·tix)는 가지치기로 빠진다(PRUNE_PREFIXES).
+# GPL 없음 — readline 모듈은 GNU readline 이 아니라 libedit(BSD-3) 이다.
+# ⚠ 판을 올리면 위 실측을 다시 하고 이 목록과 `third_party_notices.py` BUNDLED 를 같이 고친다.
+PBS_STATIC_NOTICES = {
+    "macos-arm64": (
+        "pbs-bzip2-LICENSE.txt", "pbs-expat-LICENSE.txt", "pbs-libffi-LICENSE.txt",
+        "pbs-liblzma-LICENSE.txt", "pbs-libuuid-LICENSE.txt", "pbs-mpdecimal-LICENSE.txt",
+        "pbs-openssl-3-LICENSE.txt", "pbs-sqlite-LICENSE.txt",
+    ),
 }
 
 # python-build-standalone 에서 서버가 안 쓰는 덩어리(크기의 절반 가까이).
@@ -146,6 +169,23 @@ def stage_pbs_python(blob: bytes, root: str) -> None:
         members = [m for m in t.getmembers()
                    if not any(m.name.startswith(p) for p in PRUNE_PREFIXES)]
         t.extractall(root, members=members, filter="tar")
+
+
+def stage_static_notices(target: str, root: str) -> None:
+    """정적 링크 고지를 덩어리 안에도 둔다 — 풀린 런타임만 보는 사람에게도 글이 닿게."""
+    names = PBS_STATIC_NOTICES.get(target, ())
+    if not names:
+        return
+    dest = os.path.join(root, "python", "licenses")
+    os.makedirs(dest, exist_ok=True)
+    for name in names:
+        src = os.path.join(LICENSES, name)
+        if not os.path.isfile(src):
+            die(f"정적 링크 고지가 저장소에 없다: {src}")
+        with open(src, "rb") as f:
+            body = _lf(f.read())
+        with open(os.path.join(dest, name), "wb") as f:
+            f.write(body)
 
 
 def stage_pytmux(root: str, wheels: list[bytes]) -> None:
@@ -270,6 +310,7 @@ def main() -> int:
             stage_windows_python(python_blob, root)
         else:
             stage_pbs_python(python_blob, root)
+            stage_static_notices(args.target, root)
         stage_pytmux(root, wheels)
         if not os.path.exists(os.path.join(root, *spec["interpreter"].split("/"))):
             die(f"인터프리터가 없다: {spec['interpreter']}")

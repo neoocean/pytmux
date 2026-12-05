@@ -452,3 +452,12 @@ asset	wcwidth 0.9.6		MIT	bundled
 asset	pywinpty 3.0.3		MIT	bundled
 asset	winpty (winpty.dll · winpty-agent.exe — pywinpty 휠에 포함)		MIT	bundled
 asset	Microsoft Terminal (OpenConsole.exe · conpty.dll — pywinpty 휠에 포함)		MIT	bundled
+asset	CPython 3.12 (macOS · python-build-standalone)		PSF-2.0	bundled
+asset	bzip2 1.0.x (macOS 내장 런타임의 libpython 에 정적 링크)		bzip2-1.0.6	bundled
+asset	Expat (macOS 내장 런타임의 libpython 에 정적 링크)		MIT	bundled
+asset	libffi (macOS 내장 런타임의 libpython 에 정적 링크)		MIT	bundled
+asset	liblzma (XZ Utils) (macOS 내장 런타임의 libpython 에 정적 링크)		0BSD	bundled
+asset	libuuid (util-linux) (macOS 내장 런타임의 libpython 에 정적 링크)		BSD-3-Clause	bundled
+asset	mpdecimal (macOS 내장 런타임의 libpython 에 정적 링크)		BSD-2-Clause	bundled
+asset	OpenSSL 3 (macOS 내장 런타임의 libpython 에 정적 링크)		Apache-2.0	bundled
+asset	SQLite (macOS 내장 런타임의 libpython 에 정적 링크)		blessing	bundled

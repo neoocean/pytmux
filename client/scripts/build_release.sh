@@ -82,12 +82,29 @@ echo "build_release: $OUT"
 echo "  워크스페이스 $REPO -> /pytmux"
 echo "  cargo 홈     $CARGO_ROOT -> /cargo"
 
-# 내장 서버 런타임(pytmux-739)은 **Windows 이진에만** 싣는다(`build_release.ps1`). 이 스크립트는
-# `PYTMUX_GUI_RUNTIME` 이 세워져 있으면 그것을 그대로 물려줄 뿐 스스로 굽지 않는다 — macOS
-# 런타임(python-build-standalone)의 정적 링크 고지를 아직 못 모았다(pytmux-741). 그래서 macOS
-# 배포 이진은 여전히 그 상자의 pytmux 설치본·파이썬으로 서버를 띄운다.
-if [ -n "${PYTMUX_GUI_RUNTIME:-}" ]; then
-    echo "  내장 런타임 $PYTMUX_GUI_RUNTIME (⚠ 배포 전에 고지를 확인할 것 — pytmux-741)"
+# 내장 서버 런타임(pytmux-739 · macOS 는 pytmux-741) — 파이썬 + pytmuxlib + 서버 의존을 한 덩어리로
+# 구워 이진에 싣는다. 이것이 있어야 pytmux·파이썬이 없는 상자에서도 GUI 가 서버를 띄운다.
+# macOS arm64 는 `build_runtime.py` 에 판(python-build-standalone)과 정적 링크 고지가 있어 스스로
+# 굽는다. ⛔ 못 구우면 **멈춘다**(ps1 과 같다). 다른 플랫폼은 덩어리 판이 없어 런타임 없이 굽는다 —
+# 그때 `PYTMUX_GUI_RUNTIME` 이 세워져 있으면 그대로 물려준다(시험용).
+RUNTIME_TARGET=""
+case "$OUT" in
+pytmux-gui-macos-arm64) RUNTIME_TARGET=macos-arm64; RUNTIME_INTERP="python/bin/python3" ;;
+esac
+if [ -n "$RUNTIME_TARGET" ]; then
+    PY=$(pick_python) || {
+        echo "build_release: 쓸 만한 파이썬 3 을 못 찾았다 — 내장 서버 런타임을 못 굽는다" >&2
+        exit 2
+    }
+    PYTMUX_GUI_RUNTIME="$CLIENT/target/runtime/$RUNTIME_TARGET.bin"
+    if ! "$PY" scripts/build_runtime.py --target "$RUNTIME_TARGET" --out "$PYTMUX_GUI_RUNTIME"; then
+        echo "build_release: 내장 서버 런타임을 못 구웠다 — 굽지 않는다." >&2
+        exit 1
+    fi
+    export PYTMUX_GUI_RUNTIME
+    echo "  내장 런타임 $PYTMUX_GUI_RUNTIME"
+elif [ -n "${PYTMUX_GUI_RUNTIME:-}" ]; then
+    echo "  내장 런타임 $PYTMUX_GUI_RUNTIME (⚠ 이 플랫폼은 고지를 안 모았다 — 배포하지 말 것)"
 fi
 
 # 남은 인자는 cargo 로 넘긴다 — CI 는 `--locked` 를 붙여 Cargo.lock 이 조용히 움직이는
@@ -107,6 +124,15 @@ PY=$(pick_python) || {
     echo "  → 못 쟀으면 통과가 아니다. PYTHON=<경로> 로 지정할 것" >&2
     exit 2
 }
+# 굽힌 이진에 런타임이 **실제로** 실렸나 — build.rs 가 env 를 못 봤으면 빈 조각이 실린다.
+# ⚠ 매직 글자만 찾으면 안 된다 — `proto::bundle::MAGIC` 상수로 이진에 늘 들어 있다. 덩어리
+#   머리의 «인터프리터 줄 + 진입점 줄» 은 덩어리에만 있다(ps1 과 같은 자).
+if [ -n "$RUNTIME_TARGET" ]; then
+    if ! "$PY" -c "import re, sys; sys.exit(0 if re.search(rb'PYTMUXRT1\n[0-9a-f]{16}\n' + re.escape(sys.argv[2].encode()) + rb'\npytmux/pytmux\.py\n', open(sys.argv[1], 'rb').read()) else 1)" "$BIN" "$RUNTIME_INTERP"; then
+        echo "build_release: 이진에 내장 서버 런타임이 없다 — build/ 에 넣지 않는다." >&2
+        exit 1
+    fi
+fi
 if ! "$PY" "$REPO/scripts/check_mirror.py" --scan "$CLIENT/$BIN"; then
     echo "build_release: 갓 구운 이진에 이 상자의 경로가 남았다 — build/ 에 넣지 않는다." >&2
     echo "  remap 이 안 먹었다는 뜻이다(cargo 홈이 다른 데 있나? CARGO_HOME 확인)." >&2
