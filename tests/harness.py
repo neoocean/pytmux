@@ -518,6 +518,16 @@ async def teardown(srv, task, sock, allow_errors=False):
     # 등)에 새지 않게 한다.
     # ⛔ 값을 버리지 말고 **그 자리에서 거둔다** — 종전엔 환경변수만 풀어서 파일이
     #    상자에 영구히 쌓였다(`_discard_temp` 주석의 실측 5240건).
+    # 서버가 쥔 토큰 DB 연결을 **닫고** 지운다 — Windows 는 열린 파일을 못 지운다. 종전엔
+    # 연결이 가비지로 거둬지길 기다렸는데, 3.13 에서는 gc.collect 뒤에도 남아 매번
+    # 「임시 토큰 DB 가 남았다」였다(pytmux-773 · CI windows 3.13).
+    db = getattr(srv, "_tokens_db", None)
+    if db is not None and hasattr(db, "close"):
+        try:
+            db.close()
+        except Exception:
+            pass
+        srv._tokens_db = None
     flush_deferred_temp()              # 앞 회차가 못 지운 것(Windows) — 기다리지 않고 한 번만
     _discard_temp(os.environ.pop("PYTMUX_CAPTURE_DIR", None), "pytmux-cap-")
     _discard_temp(os.environ.pop("PYTMUX_TOKENS_DB", None), "pytmux-db-")
