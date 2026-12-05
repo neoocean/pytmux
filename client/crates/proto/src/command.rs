@@ -1004,6 +1004,9 @@ pub enum Outgoing {
     /// 런타임 모호폭 전환(`{"t":"set_ambig","wide":..}` · 정본 `_apply_ambiguous_wide` · pytmux-578).
     /// 서버는 전역 폭을 바꾸고 앱을 다시 그리게 한 뒤 같은 세션 클라에 full 을 다시 보낸다.
     SetAmbig { wide: bool },
+    /// 콘텐츠 패널의 서버 자료를 청한다(`{"t":"cmd","action":"request_content","pane":N}` · pytmux-748).
+    /// 모양은 [`crate::content::request_frame`] — 명령 표에 안 싣는 와이어 한 줄이다(여는 명령 표면은 ⑧).
+    RequestContent { pane: i64 },
 }
 
 impl Outgoing {
@@ -1032,6 +1035,7 @@ impl Outgoing {
                 serde_json::to_value(hello).expect("Hello 는 항상 직렬화된다")
             }
             Outgoing::SetAmbig { wide } => serde_json::json!({ "t": "set_ambig", "wide": wide }),
+            Outgoing::RequestContent { pane } => crate::content::request_frame(*pane),
         }
     }
 }

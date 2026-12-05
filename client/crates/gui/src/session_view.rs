@@ -771,6 +771,8 @@ pub struct SessionView {
     prompt_bar_drawn: std::cell::RefCell<Vec<PromptBarSpot>>,
     /// 카운트다운을 마지막으로 그린 **초**(pytmux-371 ④). 초가 바뀔 때만 다시 그린다.
     countdown_secs: i64,
+    /// 콘텐츠 패널을 마지막으로 그린 **초**(pytmux-748) — 업타임 줄이 늘도록 초가 바뀔 때 다시 그린다.
+    content_secs: i64,
     font: FamilyId,
     /// 지금 **깔려 있는** 글꼴 이름(설정 `font-family` 의 값 그대로 · 빈 값 = 자동).
     ///
@@ -1136,6 +1138,7 @@ impl SessionView {
             canvas_px: std::cell::Cell::new(None),
             prompt_bar_drawn: Default::default(),
             countdown_secs: 0,
+            content_secs: -1,
             font,
             font_want: String::new(),
             cjk_font: None,
@@ -2195,6 +2198,11 @@ impl SessionView {
         }
         match outcome {
             KeyOutcome::ToPane(bytes) => {
+                // 콘텐츠 패널(pytmux-748): 키는 문서 스크롤·닫기이고 표에 없는 키는 **삼킨다**
+                // (정본 `clientcontent.handle_key` — esc·프리픽스·탭 전환은 위에서 이미 평소 길로 갔다).
+                if mode_before == InputMode::Normal && self.active_content_pane().is_some() {
+                    return self.content_key(key, mods);
+                }
                 self.pending.push(Outgoing::Input(bytes));
                 true
             }
@@ -3043,6 +3051,10 @@ impl SessionView {
             //   패널(셸)로 샌다 — 정본이 `on_paste` 를 같은 이유로 잡았다.
             TypedTo::SessionEdit => self.session_edit_typed(text),
             TypedTo::Pane => {
+                // 콘텐츠 패널엔 먹일 셸이 없다(정본 `on_paste` 의 `active_pane` 갈래) — 삼킨다.
+                if self.state.popup().is_none() && self.active_content_pane().is_some() {
+                    return true;
+                }
                 // 라이브 팝업이 떠 있으면 IME 확정분도 **팝업 PTY 로** — 키(`handle_key` 의 팝업 갈래)와
                 // 같은 규칙이다. 종전에는 pane 없는 `input` 이 뒤 활성 패널로 갔다(pytmux-640).
                 let data = text.as_bytes().to_vec();
@@ -3102,6 +3114,9 @@ impl SessionView {
     /// 클라만 아는 것을 여기 더 얹게 되면(예: 조합 중인 글자) 그 배선도 함께 잡힌다.
     pub(crate) fn composite_for_paint(&self) -> Option<proto::canvas::Canvas> {
         let mut canvas = self.state.composite()?;
+        // 콘텐츠 패널(pytmux-748): 서버가 부은 **폴백 셀은 이 클라에서 안 보인다** — 칸을 비우고
+        // 문서는 위 오버레이(`content_overlays`)가 GUI 의 것으로 그린다.
+        self.blank_content_panes(&mut canvas);
         // 조합 중인 글자는 **서버 화면에 없다**(확정 전이라 안 간다). 합성이 끝난 캔버스
         // 위에 클라가 직접 얹는다 — 넓은 글자 뒤 칸도 `put` 이 잡아 준다.
         self.overlay_preedit(&mut canvas);
@@ -3722,6 +3737,12 @@ impl SessionView {
         if self.screens.paste_into_compose(&text) {
             return true;
         }
+        if self.screens.top().is_none()
+            && self.state.popup().is_none()
+            && self.active_content_pane().is_some()
+        {
+            return true; // 콘텐츠 패널엔 붙여넣을 셸이 없다
+        }
         let paste = self.paste_command(text);
         self.pending.push(Outgoing::Command(paste));
         true
@@ -3937,6 +3958,13 @@ impl SessionView {
                 self.forward_mouse(x, y, if up { MouseKind::WheelUp } else { MouseKind::WheelDown }, 0);
             }
             return true;
+        }
+        // 콘텐츠 패널(pytmux-748 · 정본 `on_mouse_scroll_*` 의 `clientcontent.pane_at`): 휠 = 문서 스크롤.
+        if let Some((x, y)) = at
+            && let Some(id) = self.content_pane_at(x, y)
+        {
+            let delta = if up { -proto::content::WHEEL_LINES } else { proto::content::WHEEL_LINES };
+            return self.content_scroll_by(id, delta);
         }
         if self.selection.is_none()
             && let Some((x, y)) = at
@@ -4244,6 +4272,17 @@ impl SessionView {
             return true;
         }
         let (x, y) = at;
+        // 콘텐츠 패널(pytmux-748): 링크·이메일 **클릭으로 열기**(GUI 전용 · DIVERGE 대장 `content-link-click`).
+        // 그 밖의 누름은 패널 위에서 아무 일도 없다(선택·앱 넘김의 대상이 없다).
+        if let Some(id) = self.content_pane_at(x, y) {
+            if left
+                && mods == MouseMods::default()
+                && let Some(url) = self.content_link_at(id, x, y)
+            {
+                self.act_on_content_link(&url);
+            }
+            return true;
+        }
         if left && mods == MouseMods::default() && let Some((pane, index)) = self.block_band_at(x, y) {
             if (self.config.mouse_drag_copy.copies() || self.mode.mode() == InputMode::Scroll)
                 && let Some((_, py, _, _)) = self.state.pane_rect(pane)
@@ -5817,6 +5856,11 @@ impl SessionView {
             log::info!("다시 그리기를 청한다: {cmd:?}");
             self.pending.push(Outgoing::Command(cmd));
         }
+        // 콘텐츠 패널(pytmux-748): 처음 보이는 패널의 서버 자료를 청하고, 보이는 동안은 초마다 다시 그린다.
+        for pane in self.state.take_content_requests() {
+            self.pending.push(Outgoing::RequestContent { pane });
+        }
+        dirty |= self.tick_content();
         dirty |= self.pump_claude();
         // ★ 정보 팝업의 자리는 **프레임마다** 맞춘다(pytmux-373 ⑶). 키·클릭만으로는
         //   모자란다 — 그 판의 줄 수는 서버가 바꾼다(RTT 표본이 오면 서버 탭이 그만큼
@@ -7701,6 +7745,10 @@ impl SessionView {
             // 사람에게 아무 말도 안 한다 — 모양이 하나 더 있어야 한다.
             if bold {
                 inner = inner.with_child(Self::done_dot());
+            }
+            // 콘텐츠 탭 표식(pytmux-748 · 정본 `CONTENT_GLYPH` 를 그림으로 — 허용 갈림 ⓑ).
+            if self.state.content_tab_kind(tab.index).is_some() {
+                inner = inner.with_child(self.content_badge());
             }
             inner = inner
                 .with_child(self.ui_text_weighted(labels[i].clone(), 13., fg, bold));
@@ -12830,7 +12878,14 @@ impl SessionView {
             } else {
                 palette::FG
             };
-            let text = Self::switcher_row_text(item);
+            let mut text = Self::switcher_row_text(item);
+            // 콘텐츠 탭 표식(pytmux-748 · 정본 스위처의 `CONTENT_GLYPH`).
+            if item.pane.is_none()
+                && let Some(w) = item.window
+                && self.state.content_tab_kind(w).is_some()
+            {
+                text = format!("{text} [{}]", proto::content::CONTENT_GLYPH);
+            }
             // 지금 고른 줄은 **배경**으로 가른다(탭바의 활성 탭과 같은 방법).
             let label = self.text(text, 13., fg);
             column = column.with_child(if row == selected {
@@ -13835,6 +13890,10 @@ impl SessionView {
             .panes()
             .iter()
             .filter_map(|pane| {
+                // 콘텐츠 패널은 제 썸을 문서 오버레이가 그린다(pytmux-748) — 셸 스크롤백 막대가 아니다.
+                if self.is_content_pane(pane.id) {
+                    return None;
+                }
                 let (h, top, scroll) = self.pane_bar_inputs(pane)?;
                 let (start, len) = base::scrollbar::overlay_fraction(h, top, scroll)?;
                 // 테두리 열은 내용 사각형의 **바로 오른쪽**이다(`boxrect` 의 끝 열).
@@ -13895,6 +13954,9 @@ impl SessionView {
         // ★ 팝업이 떠 있으면 **팝업 안**이다(pytmux-602 · `cursor_focus` 문서) — 뒤 활성
         //   패널 자리에는 안 그린다(커서는 «키가 갈 곳» 하나다).
         let (pane, (px, py, w, h)) = self.state.cursor_focus()?;
+        if self.is_content_pane(pane) {
+            return None; // 콘텐츠 패널엔 입력 커서가 없다
+        }
         let (cx, cy) = self.state.pane_cursor(pane)?;
         // 패널 안 좌표 → 캔버스 좌표. 사각형은 **테두리를 뺀 안쪽**이라 그대로 더한다.
         // 서버가 준 커서가 패널 밖이면 안 그린다 — 밀린 자리에 상자를 그리면 그것이
@@ -14013,6 +14075,247 @@ impl SessionView {
     /// `plugin_overlay_action` 으로 「이전/다음」이라는 **이름**만 올리고, 몇 달인지는
     /// 서버가 정해 다음 프레임의 상태로 되돌려준다. 계산하면 상태가 두 벌이 되고
     /// 원격 보기·재접속에서 한쪽만 되돌아간다(플러그인 설계 §4.2).
+
+    // ── 콘텐츠 탭(pytmux-748) ────────────────────────────────────────────────
+    //
+    // 정본 = `pytmuxlib/clientcontent.py`(키·취소·포커스). 키 표·스크롤 산수·접기는 `proto::content`
+    // 한 자리이고(적합성: `tests/content_keys_conformance.rs`), 여기는 그것을 **GUI 의 그림**으로
+    // 얹는다: 서버가 부은 폴백 셀은 비우고(`blank_content_panes`) 문서를 오버레이로 그린다.
+
+    fn content_spec_known(pane: &proto::message::PaneLayout) -> bool {
+        pane.content.as_ref().is_some_and(|c| proto::content::known_kind(&c.kind))
+    }
+
+    /// 이 패널이 이 클라가 그릴 줄 아는 콘텐츠 패널인가.
+    fn is_content_pane(&self, id: i64) -> bool {
+        self.state
+            .layout()
+            .is_some_and(|l| l.panes.iter().any(|p| p.id == id && Self::content_spec_known(p)))
+    }
+
+    /// 활성 패널이 콘텐츠 패널이면 그 배치(팝업이 떠 있으면 `None` — 정본 `active_pane`).
+    fn active_content_pane(&self) -> Option<&proto::message::PaneLayout> {
+        let layout = self.state.layout()?;
+        if layout.popup.is_some() {
+            return None;
+        }
+        layout.panes.iter().find(|p| p.id == layout.active && Self::content_spec_known(p))
+    }
+
+    fn content_pane_at(&self, x: u16, y: u16) -> Option<i64> {
+        let layout = self.state.layout()?;
+        layout
+            .panes
+            .iter()
+            .find(|p| Self::content_spec_known(p) && x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h)
+            .map(|p| p.id)
+    }
+
+    fn blank_content_panes(&self, canvas: &mut proto::canvas::Canvas) {
+        let Some(layout) = self.state.layout() else { return };
+        let (cols, rows) = canvas.size();
+        for p in layout.panes.iter().filter(|p| Self::content_spec_known(p)) {
+            for y in usize::from(p.y)..(usize::from(p.y) + usize::from(p.h)).min(rows) {
+                for x in usize::from(p.x)..(usize::from(p.x) + usize::from(p.w)).min(cols) {
+                    canvas.put(x, y, ' ', CellStyle::default());
+                }
+            }
+        }
+    }
+
+    /// 패널의 문서를 지어 접는다(서버 업타임은 회신 이후 경과로 외삽한다).
+    pub(crate) fn content_lines(&self, pane: &proto::message::PaneLayout) -> Vec<proto::content::DocLine> {
+        use proto::content::{ClientInfo, DocBlock, Role, Seg, doc, fold};
+        let width = usize::from(pane.w).saturating_sub(1).max(8);
+        let Some(c) = self.state.content(pane.id) else { return Vec::new() };
+        let Some(data) = c.data.as_ref() else {
+            return vec![vec![Seg { text: t("불러오는 중…").to_owned(), role: Role::Dim, url: None }]];
+        };
+        let mut data = data.clone();
+        if let (Some(rx), Some(srv)) = (c.received, data.get_mut("server"))
+            && let Some(up) = srv.get("uptime").and_then(serde_json::Value::as_f64)
+        {
+            srv["uptime"] = serde_json::json!(up + rx.elapsed().as_secs_f64());
+        }
+        let info = ClientInfo {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            build: base::build::artifact(),
+            uptime: Some(base::build::uptime().as_secs_f64()),
+            ..Default::default()
+        }
+        .with_embedded_crates();
+        let blocks: Vec<DocBlock> = doc(&data, &info);
+        fold(&blocks, width)
+    }
+
+    /// 키 하나 — 표의 키는 스크롤·닫기, 나머지는 **삼킨다**(서버로 안 나간다). 항상 `true`.
+    fn content_key(&mut self, key: Key, mods: Mods) -> bool {
+        use proto::content::{ContentAction, key_action};
+        let Some(pane) = self.active_content_pane().map(|p| p.id) else { return true };
+        match key_action(key, mods) {
+            None => {}
+            Some(ContentAction::Close) => self.confirm_kill_tab(),
+            Some(action) => {
+                self.content_scroll(pane, action);
+            }
+        }
+        true
+    }
+
+    fn content_scroll(&mut self, pane: i64, action: proto::content::ContentAction) -> bool {
+        let Some(p) = self.state.layout().and_then(|l| l.panes.iter().find(|p| p.id == pane)).cloned()
+        else {
+            return false;
+        };
+        let total = self.content_lines(&p).len();
+        let rows = usize::from(p.h).max(1);
+        let cur = self.state.content(pane).map_or(0, |c| c.scroll);
+        let next = proto::content::apply_scroll(action, cur, rows, total);
+        let max = total.saturating_sub(rows);
+        self.state.scroll_content(pane, next as i64 - cur as i64, max);
+        next != cur
+    }
+
+    fn content_scroll_by(&mut self, pane: i64, delta: i64) -> bool {
+        self.content_scroll(pane, proto::content::ContentAction::Line(delta));
+        true
+    }
+
+    /// 칸 `(x,y)` 아래의 링크 주소(없으면 `None`).
+    fn content_link_at(&self, id: i64, x: u16, y: u16) -> Option<String> {
+        let p = self.state.layout()?.panes.iter().find(|p| p.id == id)?;
+        let lines = self.content_lines(p);
+        let scroll = self.state.content(id)?.scroll;
+        let line = lines.get(scroll + usize::from(y - p.y))?;
+        let mut at = 0usize;
+        let col = usize::from(x - p.x);
+        for seg in line {
+            let w: usize = seg.text.chars().map(proto::compose::char_advance).sum();
+            if col >= at && col < at + w {
+                return seg.url.clone();
+            }
+            at += w;
+        }
+        None
+    }
+
+    fn act_on_content_link(&mut self, url: &str) {
+        if let Some(addr) = url.strip_prefix("mailto:") {
+            // 열기 허용 목록은 http(s) 뿐이다(`base::spans`) — 메일 주소는 클립보드로 복사한다.
+            if !addr.is_empty() {
+                let n = addr.chars().count();
+                self.spawn_os_copy(addr.to_owned(), OsCopyWhat::Notice(n));
+            }
+            return;
+        }
+        if url.is_empty() {
+            return;
+        }
+        if proto::info::open_link(url) {
+            self.state.note_notice(tf("링크를 열었습니다: {url}", &[("url", url)]));
+        } else {
+            self.state.note_error(tf("링크를 열지 못했습니다: {url}", &[("url", url)]));
+        }
+    }
+
+    /// 콘텐츠 패널이 보이면 초가 바뀔 때마다 다시 그리게 한다(업타임 줄).
+    fn tick_content(&mut self) -> bool {
+        if self.active_content_pane().is_none() {
+            return false;
+        }
+        let now = base::build::uptime().as_secs() as i64;
+        std::mem::replace(&mut self.content_secs, now) != now
+    }
+
+    /// 탭 띠의 콘텐츠 탭 표식 — 글자 `i` 를 테두리 있는 작은 배지로(허용 갈림 ⓑ).
+    fn content_badge(&self) -> Box<dyn Element> {
+        Container::new(self.ui_text(proto::content::CONTENT_GLYPH, 10., palette::DIM))
+            .with_horizontal_padding(4.)
+            .with_corner_radius(theme::TAB_RADIUS)
+            .with_border(Border::all(1.).with_border_color(palette::DIM))
+            .finish()
+    }
+
+    fn content_role_color(role: proto::content::Role) -> ColorU {
+        use proto::content::Role;
+        match role {
+            Role::Heading => theme::INVERT_BG,
+            Role::Key | Role::Dim => palette::DIM,
+            Role::Link => theme::INVERT_BG,
+            _ => palette::FG,
+        }
+    }
+
+    /// 콘텐츠 패널마다 문서 한 장 — 보이는 줄만 칸 격자에 맞춰 놓는다(키의 «한 줄·한 쪽» 단위와 같다).
+    fn content_overlays(&self) -> Vec<Box<dyn Element>> {
+        let Some(layout) = self.state.layout() else { return Vec::new() };
+        let Some((cw, ch)) = self.cell_px.get() else { return Vec::new() };
+        let mut out = Vec::new();
+        for pane in layout.panes.iter().filter(|p| Self::content_spec_known(p)) {
+            let Some(c) = self.state.content(pane.id) else { continue };
+            let lines = self.content_lines(pane);
+            let rows = usize::from(pane.h).max(1);
+            let scroll = c.scroll.min(lines.len().saturating_sub(rows));
+            let mut column = Flex::column().with_main_axis_size(MainAxisSize::Min);
+            for ry in 0..rows {
+                let mut row = Flex::row().with_main_axis_size(MainAxisSize::Min);
+                if let Some(line) = lines.get(scroll + ry) {
+                    for seg in line {
+                        let color = Self::content_role_color(seg.role);
+                        let el = match seg.role {
+                            proto::content::Role::Heading => {
+                                self.text(seg.text.trim_start_matches("# ").to_owned(), 13., color)
+                            }
+                            _ => self.mono_row(&seg.text, 13., color),
+                        };
+                        row = row.with_child(el);
+                    }
+                }
+                column = column.with_child(
+                    ConstrainedBox::new(row.finish())
+                        .with_width(f32::from(pane.w) * cw)
+                        .with_height(ch)
+                        .finish(),
+                );
+            }
+            // 스크롤 썸(픽셀 그림 · 허용 갈림 ⓑ) — 넘칠 때만.
+            let total = lines.len();
+            let mut stack = Stack::new().with_child(column.finish());
+            if total > rows {
+                let track = rows as f32 * ch;
+                let thumb = (track * rows as f32 / total as f32).max(8.);
+                let top = (track - thumb) * scroll as f32 / (total - rows).max(1) as f32;
+                let bar = ConstrainedBox::new(
+                    Container::new(Empty::new().finish()).with_background_color(palette::DIM).finish(),
+                )
+                .with_width(3.)
+                .with_height(thumb)
+                .finish();
+                stack = stack.with_child(
+                    Align::new(Container::new(bar).with_padding_top(top).finish()).top_right().finish(),
+                );
+            }
+            let sized = ConstrainedBox::new(stack.finish())
+                .with_width(f32::from(pane.w) * cw)
+                .with_height(rows as f32 * ch)
+                .finish();
+            // ⚠ `place_over_pane` 은 위젯을 **가운데 정렬**한다(작은 달력용) — 패널 크기의 문서는
+            // 왼쪽 위 모서리에 박아야 한다(스티키 바와 같은 자리 규칙).
+            let Some(cv) = self.canvas_px.get() else { continue };
+            out.push(
+                Align::new(
+                    Container::new(sized)
+                        .with_padding_left(cv.left + f32::from(pane.x) * cw)
+                        .with_padding_top(cv.top + f32::from(pane.y) * ch)
+                        .finish(),
+                )
+                .top_left()
+                .finish(),
+            );
+        }
+        out
+    }
+
     fn calendar_overlays(&self) -> Vec<Box<dyn Element>> {
         // 같은 층의 권한모드 footer 포커스 표시(pytmux-604)도 여기서 함께 낸다.
         let mut out = self.calendar_widgets();
@@ -14346,6 +14649,9 @@ impl SessionView {
         }
         let label = self.ime_badge?;
         let pane = self.state.active_pane()?;
+        if self.is_content_pane(pane) {
+            return None; // 입력이 없는 패널엔 입력기 배지도 없다(pytmux-748)
+        }
         let (px, py, w, h) = self.state.pane_rect(pane)?;
         // 줄: 커서가 보이면 그 줄, 아니면 패널의 마지막 줄(정본 `badge_row` 의 셋째 갈래).
         let row = match self.state.pane_cursor(pane) {
@@ -14787,6 +15093,10 @@ impl View for SessionView {
         //   (`calendar_overlays` 가 그때 빈 목록을 낸다 — 여기 순서는 그 사실의 짝이다).
         for overlay in self.calendar_overlays() {
             body = body.with_child(overlay);
+        }
+        // 콘텐츠 패널의 문서(pytmux-748) — 같은 층(캔버스 위·판 아래).
+        for doc in self.content_overlays() {
+            body = body.with_child(doc);
         }
         // 스티키 프롬프트 바(pytmux-520) — 달력과 같은 층(캔버스 위·판 아래).
         for bar in self.sticky_bars() {

@@ -16770,3 +16770,259 @@ fn a_tab_switch_with_server_redraw_sends_no_window_redraw() {
     assert!(!out.iter().any(|o| matches!(o, Outgoing::Command(Command::RequestRedrawWindow))),
             "{out:?}");
 }
+
+// ── 콘텐츠 탭(pytmux-748) ───────────────────────────────────────────────────
+//
+// 정본 = `pytmuxlib/clientcontent.py`. 키 표는 정본 생성기의 답지(`content_keys.json`)를 읽고,
+// 문서 입력은 `about.json` 의 고정 자료를 쓴다 — 손으로 쓴 기대값이 없다. 열기(`about` 명령)는 ⑧ 이
+// 달므로 서버가 보낼 `layout`(+`content` 칸)·`content` 회신을 직접 먹인다.
+
+fn content_keys_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../proto/tests/fixtures/content_keys.json")).unwrap()
+}
+
+fn about_data() -> serde_json::Value {
+    let f: serde_json::Value =
+        serde_json::from_str(include_str!("../../proto/tests/fixtures/about.json")).unwrap();
+    f["data"].clone()
+}
+
+/// 80x12 패널 하나가 콘텐츠 패널(`about`)인 배치.
+fn content_layout() -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 12, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 12, "title": "about", "active": true,
+                   "content": {"kind": "about", "args": {}}}]
+    }))
+    .unwrap()
+}
+
+fn content_reply() -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "content", "pane": 1, "kind": "about", "data": about_data()
+    }))
+    .unwrap()
+}
+
+/// 서버가 폴백으로 부은 셀(옛 클라는 이것을 읽는다).
+fn content_fallback_screen() -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "screen", "pane": 1,
+        "rows": [[["FALLBACK-GLYPHS-XYZ", {}]]], "cursor": [0, 0], "wrap": [], "top": 0
+    }))
+    .unwrap()
+}
+
+fn content_view() -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
+    let (mut view, tx, sent) = harness();
+    for m in [content_layout(), content_fallback_screen(), content_reply()] {
+        tx.send(LinkEvent::Message(Box::new(m))).unwrap();
+    }
+    view.pump_headless();
+    (view, tx, sent)
+}
+
+#[test]
+fn a_content_pane_paints_the_five_sections_and_not_the_fallback_cells() {
+    let painted = painted_after_setup(
+        vec![content_layout(), content_fallback_screen(), content_reply()],
+        &[],
+        measured,
+    );
+    // 양성: 절 제목·링크 주소가 그려진다(받은 자료를 그렸다).
+    for needle in ["pytmux", "https://pytmux.woojinkim.org/"] {
+        assert!(painted.iter().any(|t| t == needle), "{needle:?} 가 안 그려졌다: {painted:?}");
+    }
+    // 폴백 셀 글자는 화면에 없다.
+    assert!(
+        !painted_contains(&painted, "FALLBACK"),
+        "콘텐츠 패널인데 서버가 부은 폴백 셀이 그려졌다: {painted:?}"
+    );
+    // 대조군: 콘텐츠 칸이 없는 같은 패널은 셀을 그린다(위 단언이 공허하지 않다).
+    let plain = painted_after_setup(
+        vec![layout_one_pane(), content_fallback_screen()],
+        &[],
+        measured,
+    );
+    assert!(painted_contains(&plain, "FALLBACK"), "{plain:?}");
+}
+
+#[test]
+fn the_first_view_of_a_content_pane_requests_its_data_once() {
+    let (mut view, _tx, sent) = content_view();
+    view.pump_headless();
+    view.pump_headless();
+    let n = sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|o| matches!(o, Outgoing::RequestContent { pane: 1 }))
+        .count();
+    assert_eq!(n, 1, "request_content 가 한 번이 아니다");
+}
+
+#[test]
+fn every_key_of_the_canon_table_scrolls_like_the_canon_and_the_rest_are_swallowed() {
+    use proto::content::{apply_scroll, key_action};
+    let f = content_keys_fixture();
+    let (mut view, _tx, sent) = content_view();
+    let pane = view.state.layout().unwrap().panes[0].clone();
+    let total = view.content_lines(&pane).len();
+    let rows = usize::from(pane.h);
+    assert!(total > rows * 2, "문서가 짧아 스크롤을 못 잰다: {total}");
+    let key_of = |name: &str| match name {
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "pageup" => Key::PageUp,
+        "pagedown" => Key::PageDown,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "space" => Key::Char(' '),
+        c => Key::Char(c.chars().next().unwrap()),
+    };
+    let mut scrolled = 0;
+    for (name, _) in f["keys"].as_object().unwrap() {
+        if name == "q" {
+            continue; // 닫기는 아래에서
+        }
+        // 스크롤을 한가운데로 세워 두고(위·아래 양쪽으로 움직일 수 있게) 누른다.
+        let mid = (total - rows) / 2;
+        let cur = view.state.content(1).unwrap().scroll;
+        view.state.scroll_content(1, mid as i64 - cur as i64, total);
+        let k = key_of(name);
+        let want = apply_scroll(key_action(k, Mods::NONE).unwrap(), mid, rows, total);
+        view.handle_key(k, Mods::NONE);
+        assert_eq!(view.state.content(1).unwrap().scroll, want, "정본 키 {name} 의 스크롤 자리");
+        if want != mid {
+            scrolled += 1;
+        }
+    }
+    assert!(scrolled >= 10, "스크롤이 움직인 키가 너무 적다: {scrolled}");
+    // 표 밖 글자 키는 서버로 아무것도 안 나간다(입력 큐 0).
+    for c in (0x21u8..0x7f).map(char::from) {
+        if f["keys"].get(c.to_string()).is_some() {
+            continue;
+        }
+        view.handle_key(Key::Char(c), Mods::NONE);
+        view.pump_headless();
+    }
+    view.handle_key(Key::Enter, Mods::NONE);
+    view.handle_typed("한글");
+    view.handle_paste("pasted text");
+    view.pump_headless();
+    let leaked: Vec<_> = sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|o| {
+            matches!(o, Outgoing::Input(_) | Outgoing::InputToPane { .. })
+                || matches!(o, Outgoing::Command(c) if c.to_frame()["action"] == "paste")
+        })
+        .cloned()
+        .collect();
+    assert!(leaked.is_empty(), "콘텐츠 패널 키가 서버 입력으로 샜다: {leaked:?}");
+}
+
+#[test]
+fn q_closes_the_content_tab_through_the_kill_tab_confirmation() {
+    let (mut view, _tx, sent) = content_view();
+    assert!(view.screens.top().is_none());
+    view.handle_key(Key::Char('q'), Mods::NONE);
+    assert!(view.screens.top().is_some(), "q 가 탭 닫기 확인을 안 열었다");
+    assert!(!sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Input(_))));
+}
+
+#[test]
+fn esc_then_a_digit_still_switches_tabs_from_a_content_tab() {
+    let msgs = vec![
+        content_layout(),
+        content_reply(),
+        serde_json::from_value(serde_json::json!({"t": "status", "windows": [
+            {"index": 0, "name": "sh"},
+            {"index": 1, "name": "about", "active": true, "kind": "content", "content": "about"},
+        ]}))
+        .unwrap(),
+    ];
+    let out = sent_after(msgs, &[(Key::Escape, Mods::NONE), (Key::Char('1'), Mods::NONE)]);
+    assert!(
+        out.iter().any(|o| matches!(o, Outgoing::Command(c) if c.to_frame()["action"] == "select_window")),
+        "esc 1 이 탭 전환을 안 보냈다: {out:?}"
+    );
+    assert!(!out.iter().any(|o| matches!(o, Outgoing::Input(_))), "{out:?}");
+}
+
+#[test]
+fn the_wheel_over_a_content_pane_scrolls_the_document_by_three_lines() {
+    let (mut view, _tx, sent) = content_view();
+    assert_eq!(view.state.content(1).unwrap().scroll, 0);
+    view.handle_wheel(false, Some((5, 5)));
+    assert_eq!(view.state.content(1).unwrap().scroll, proto::content::WHEEL_LINES as usize);
+    view.handle_wheel(true, Some((5, 5)));
+    assert_eq!(view.state.content(1).unwrap().scroll, 0);
+    assert!(
+        !sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Scroll(_))),
+        "휠이 서버 스크롤로 샜다"
+    );
+}
+
+#[test]
+fn a_link_line_answers_with_its_address_at_the_cell_under_the_pointer() {
+    let (view, _tx, _sent) = content_view();
+    let pane = view.state.layout().unwrap().panes[0].clone();
+    let lines = view.content_lines(&pane);
+    let (row, col) = lines
+        .iter()
+        .enumerate()
+        .find_map(|(r, l)| {
+            let mut at = 0usize;
+            for s in l {
+                let w: usize = s.text.chars().map(proto::compose::char_advance).sum();
+                if s.url.as_deref() == Some("https://pytmux.woojinkim.org/") {
+                    return Some((r, at));
+                }
+                at += w;
+            }
+            None
+        })
+        .expect("웹사이트 링크 줄이 없다");
+    assert!(row < usize::from(pane.h), "링크 줄이 첫 화면 밖이다: {row}");
+    assert_eq!(
+        view.content_link_at(1, col as u16 + 1, row as u16).as_deref(),
+        Some("https://pytmux.woojinkim.org/")
+    );
+    assert_eq!(view.content_link_at(1, 79, row as u16), None, "링크 밖 칸이 링크로 답했다");
+}
+
+#[test]
+fn a_content_tab_wears_the_marker_in_the_tab_strip() {
+    let status = |kind: bool| -> ServerMessage {
+        let mut about = serde_json::json!({"index": 1, "name": "about", "active": false});
+        if kind {
+            about["kind"] = serde_json::json!("content");
+            about["content"] = serde_json::json!("about");
+        }
+        serde_json::from_value(serde_json::json!({"t": "status", "windows": [
+            {"index": 0, "name": "sh", "active": true}, about
+        ]}))
+        .unwrap()
+    };
+    let with = painted_after(vec![layout_one_pane(), status(true)], &[]);
+    let without = painted_after(vec![layout_one_pane(), status(false)], &[]);
+    assert!(with.iter().any(|t| t == "i"), "콘텐츠 탭 표식이 안 그려졌다: {with:?}");
+    assert!(!without.iter().any(|t| t == "i"), "셸 탭에 표식이 붙었다: {without:?}");
+}
+
+#[test]
+fn the_content_document_sits_on_the_pane_rect_not_centered_in_the_window() {
+    // 헤드리스 칸은 9x18 px, 캔버스 위 여백 40 — 패널이 (0,0) 이니 제목 줄은 y=40 에 앉는다.
+    let boxes = painted_scene_setup(
+        vec![content_layout(), content_reply()],
+        &[],
+        measured,
+        |scene| {
+            scene.painted_texts().map(|t| (t.text.clone(), t.bounds.origin().y())).collect::<Vec<_>>()
+        },
+    );
+    let y = boxes.iter().find(|(t, _)| t == "pytmux").map(|(_, y)| *y).expect("제목 줄이 안 그려졌다");
+    assert!((y - 40.0).abs() < 1.0, "문서가 패널 사각형 위가 아니다: y={y}");
+}

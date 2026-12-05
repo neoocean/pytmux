@@ -1,0 +1,698 @@
+{
+ "_comment": "python3 scripts/gen_content_keys.py 로 생성. 출처 = pytmuxlib/clientcontent.py CONTENT_KEYS · ContentState.apply (pytmux-748).",
+ "keys": {
+  "up": [
+   "line",
+   -1
+  ],
+  "k": [
+   "line",
+   -1
+  ],
+  "down": [
+   "line",
+   1
+  ],
+  "j": [
+   "line",
+   1
+  ],
+  "pageup": [
+   "page",
+   -1
+  ],
+  "b": [
+   "page",
+   -1
+  ],
+  "pagedown": [
+   "page",
+   1
+  ],
+  "space": [
+   "page",
+   1
+  ],
+  "home": [
+   "top",
+   0
+  ],
+  "g": [
+   "top",
+   0
+  ],
+  "end": [
+   "bottom",
+   0
+  ],
+  "G": [
+   "bottom",
+   0
+  ],
+  "q": [
+   "close",
+   0
+  ]
+ },
+ "wheel_lines": 3,
+ "glyph": "i",
+ "cases": [
+  {
+   "key": "up",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "k",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "down",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "j",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "pageup",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "b",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "pagedown",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "space",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "home",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "g",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "end",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "G",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "q",
+   "total": 0,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "up",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "k",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "down",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "j",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "pageup",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "b",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "pagedown",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "space",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "home",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "g",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "end",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "G",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "q",
+   "total": 3,
+   "rows": 5,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "up",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "k",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "down",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 1
+  },
+  {
+   "key": "j",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 1
+  },
+  {
+   "key": "pageup",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "b",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "pagedown",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 9
+  },
+  {
+   "key": "space",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 9
+  },
+  {
+   "key": "home",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "g",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "end",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 30
+  },
+  {
+   "key": "G",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 30
+  },
+  {
+   "key": "q",
+   "total": 40,
+   "rows": 10,
+   "start": 0,
+   "expect": 0
+  },
+  {
+   "key": "up",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 14
+  },
+  {
+   "key": "k",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 14
+  },
+  {
+   "key": "down",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 16
+  },
+  {
+   "key": "j",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 16
+  },
+  {
+   "key": "pageup",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 6
+  },
+  {
+   "key": "b",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 6
+  },
+  {
+   "key": "pagedown",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 24
+  },
+  {
+   "key": "space",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 24
+  },
+  {
+   "key": "home",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 0
+  },
+  {
+   "key": "g",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 0
+  },
+  {
+   "key": "end",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 30
+  },
+  {
+   "key": "G",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 30
+  },
+  {
+   "key": "q",
+   "total": 40,
+   "rows": 10,
+   "start": 15,
+   "expect": 15
+  },
+  {
+   "key": "up",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 29
+  },
+  {
+   "key": "k",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 29
+  },
+  {
+   "key": "down",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "j",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "pageup",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 21
+  },
+  {
+   "key": "b",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 21
+  },
+  {
+   "key": "pagedown",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "space",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "home",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 0
+  },
+  {
+   "key": "g",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 0
+  },
+  {
+   "key": "end",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "G",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "q",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "up",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 29
+  },
+  {
+   "key": "k",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 29
+  },
+  {
+   "key": "down",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "j",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "pageup",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 21
+  },
+  {
+   "key": "b",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 21
+  },
+  {
+   "key": "pagedown",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "space",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "home",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 0
+  },
+  {
+   "key": "g",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 0
+  },
+  {
+   "key": "end",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "G",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "q",
+   "total": 40,
+   "rows": 10,
+   "start": 30,
+   "expect": 30
+  },
+  {
+   "key": "up",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 2
+  },
+  {
+   "key": "k",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 2
+  },
+  {
+   "key": "down",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 4
+  },
+  {
+   "key": "j",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 4
+  },
+  {
+   "key": "pageup",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 2
+  },
+  {
+   "key": "b",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 2
+  },
+  {
+   "key": "pagedown",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 4
+  },
+  {
+   "key": "space",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 4
+  },
+  {
+   "key": "home",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 0
+  },
+  {
+   "key": "g",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 0
+  },
+  {
+   "key": "end",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 6
+  },
+  {
+   "key": "G",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 6
+  },
+  {
+   "key": "q",
+   "total": 7,
+   "rows": 1,
+   "start": 3,
+   "expect": 3
+  }
+ ]
+}
