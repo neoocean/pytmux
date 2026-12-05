@@ -19,6 +19,39 @@ import harness  # noqa: F401  (sys.path 주입)
 
 async def test_teardown_takes_its_own_temp_files_with_it():
     """서버 한 바퀴가 끝나면 그 서버가 쓰던 임시 DB·캡처 디렉터리가 **없어야** 한다."""
+    # 진단(pytmux-773): 누가 그 DB 를 열었나 — 스레드·호출 자리. CI windows 3.13 에서만
+    # 남는데 거기서 쥔 프로세스가 **이 프로세스 자신**이었다(Restart Manager 실측).
+    import importlib
+    import threading
+    import traceback
+    udb = importlib.import_module("pytmuxlib.plugins.claude-code.usagedb")
+    opened, orig = [], udb.connect
+
+    def _spy(path):
+        c = orig(path)
+        opened.append((threading.current_thread().name, c,
+                       "".join(traceback.format_stack(limit=7)[:-1])))
+        return c
+    udb.connect = _spy
+    try:
+        await _run_and_check(opened)
+    finally:
+        udb.connect = orig
+
+
+def _opened_report(opened):
+    rows = []
+    for thread, conn, stack in opened:
+        try:
+            conn.close()
+            state = "close 됨"
+        except Exception as e:
+            state = f"close 실패 {e!r}"
+        rows.append(f"[{thread} · {state}]\n{stack}")
+    return f"연 연결 {len(opened)}개:\n" + "\n".join(rows)
+
+
+async def _run_and_check(opened):
     async with harness.running_server() as (_srv, _task, _sock):
         db = os.environ["PYTMUX_TOKENS_DB"]
         cap = os.environ["PYTMUX_CAPTURE_DIR"]
@@ -32,7 +65,8 @@ async def test_teardown_takes_its_own_temp_files_with_it():
     assert not os.path.exists(cap), f"캡처 디렉터리가 남았다: {cap}"
     for suffix in ("", "-wal", "-shm"):
         assert not os.path.exists(db + suffix), (
-            f"임시 토큰 DB 가 남았다: {db + suffix} — {_why_held(db + suffix)}")
+            f"임시 토큰 DB 가 남았다: {db + suffix} — {_why_held(db + suffix)}\n"
+            f"{_opened_report(opened)}")
 
 
 def _why_held(path):
