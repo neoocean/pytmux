@@ -113,8 +113,8 @@ def server_data(server) -> dict:
 
 
 # content.register 가 요구하는 provider 면(title · data · fallback_lines).
-def title() -> str:
-    return "about"
+# ⚠ content.py 계약은 `title: str`(속성)이다 — 함수로 두면 탭 이름이 `<function title …>` 이 된다.
+title = "about"
 
 
 def data(server) -> dict:

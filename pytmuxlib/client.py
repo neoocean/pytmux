@@ -24,7 +24,7 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import (cellwidth, clientclip, clientnotices, clientrender, i18n, ipc,
+from . import (cellwidth, clientclip, clientcontent, clientnotices, clientrender, i18n, ipc,
                plugins, proc, version)
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
@@ -801,6 +801,8 @@ class _ChooseScreensMixin:
             t = by_index[idx]
             mark = "▸" if t.get("active") else " "
             pin = "* " if t.get("pinned") else ""     # 탭바와 같은 핀 글리프
+            if t.get("kind") == "content":            # 콘텐츠 탭 표식(탭바와 같은 글리프)
+                pin += clientcontent.CONTENT_GLYPH + " "
             # 원격(⇄) 탭은 이름에 이미 ⇄host: 접두사가 있고 분홍 글자로도 구분된다.
             entries.append({"kind": "tab", "index": idx,
                             "label": f"{mark} {pin}{nums.get(idx, pos + 1)}:{t.get('name', '')}",
@@ -1901,6 +1903,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
                         # (purpose=="usage" 트리 팝업은 token-usage→token-log 통합
                         #  (2026-06-12)으로 제거 — 요청자가 더 없다.)
                         self._open_choose_tree(msg)
+            elif t == "content":
+                # 콘텐츠 탭 서버 자료 회신(pytmux-745) — 패널 id 로 짝지어 상태에 싣는다.
+                clientcontent.on_content(self, msg)
             elif t == "version":
                 if getattr(self, "_want_version", False):
                     self._want_version = False
@@ -2068,7 +2073,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # 1초마다: 시간 갱신이 필요한 오버레이(시계/달력 등)를 띄운 플러그인이
             # 있으면 재합성한다(없으면 idle — 아무 일도 안 함). 시계는 초, 달력은
             # 자정 넘김 '오늘' 강조 이동을 위해 갱신된다.
-            if self.plugins.client_tick(self):
+            # 콘텐츠 탭이 떠 있으면 업타임 줄이 늘도록 초마다 다시 그린다(pytmux-745).
+            if self.plugins.client_tick(self) or clientcontent.tick(self):
                 self._composite()
 
         # ---- 네트워크 응답성 측정(§10): ping/pong RTT + 히스테리시스 ----

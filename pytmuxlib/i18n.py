@@ -953,3 +953,11 @@ register({
         "about.deps_server": "Server (Python)", "about.deps_client": "This client",
     },
 })
+
+# 콘텐츠 탭 TUI(pytmux-745) — 서버 회신을 기다리는 동안·회신이 비었을 때의 글.
+register({
+    "ko": {"content.loading": "불러오는 중…",
+           "content.unavailable": "내용을 불러오지 못했습니다"},
+    "en": {"content.loading": "Loading…",
+           "content.unavailable": "Could not load the content"},
+})
