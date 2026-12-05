@@ -423,6 +423,8 @@ class Server(*_SERVER_BASES):
     def _write_paste(self, pane: Pane, text: str):
         """텍스트를 패널에 입력. 내부 앱이 bracketed paste 를 켰으면 마커로 감싼다
         (멀티라인 붙여넣기가 줄마다 실행되지 않고 한 번의 붙여넣기로 처리됨)."""
+        if getattr(pane, "content", None) is not None:
+            return                  # 콘텐츠 패널은 입력을 받지 않는다(pytmux-742)
         data = _strip_paste_markers(text.encode("utf-8"))
         # 붙여넣기(모바일 받아쓰기·자동완성 포함)도 프롬프트 추적에 반영한다(Claude
         # 헤더용 — server_paste 훅, 플러그인 없으면 no-op). 이게 없으면 붙여넣은 Claude

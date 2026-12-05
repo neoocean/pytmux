@@ -29,6 +29,7 @@ import hmac
 import os
 import time
 
+from . import content as _content
 from . import ipc, sshwrap
 from .protocol import PROTO_VERSION, frame_msg, read_msg, write_frames, write_msg
 
@@ -190,6 +191,14 @@ _REMOTE_RELAY_ACTIONS = {
     # 업스트림이 `selection` 으로 회신하고 _remote_reader 가 보는 클라에 그대로 전달한다.
     "copy_range",
     "fold",
+    # 콘텐츠 탭 자료 요청(pytmux-747 · 시나리오 §S8) — 원격 탭을 보는 중엔 그 **원격** 서버의
+    # 자료(버전·pid·업타임)가 와야 한다. 로컬 서버가 답하면 «보는 탭은 상류 about 인데 서버 절은
+    # 로컬 것» 이 된다(rename_window 누락과 같은 §1.7-c 꼴). 회신 `content` 는 `_req_token` 으로
+    # 요청 클라에게만 간다.
+    # ⛔ `open_content` 는 **여기도 차단 목록에도 없다** — `new_window` 와 같은 쪽(로컬)이다:
+    # 원격 보기 중 `:about` 은 로컬 탭을 연다. serverio._handle_cmd 가 보기를 풀고 로컬 경로로
+    # 진행시킨다(그래야 사용자가 새 로컬 탭을 «보면서» 받는다).
+    "request_content",
 }
 
 # §4.1 회신을 **요청한 클라에게만** 보내야 하는 릴레이 액션(요청 클라 식별자
@@ -198,7 +207,8 @@ _REMOTE_RELAY_ACTIONS = {
 # 리사이즈·nc_list 등)은 종전대로 그 링크를 보는 전 클라에 브로드캐스트.
 # `copy_range` 도 그렇다 — 회신(`selection`)이 그 링크의 모든 뷰어에게 가면 한 사람의
 # 드래그 복사가 **다른 사람의 OS 클립보드**를 덮었다(pytmux-34 클라 검수 #5).
-_REMOTE_REQ_TOKEN_ACTIONS = {"request_token_log", "request_buffers", "copy_range"}
+_REMOTE_REQ_TOKEN_ACTIONS = {"request_token_log", "request_buffers", "copy_range",
+                             "request_content"}
 
 # §1.7-c 원격 탭을 보는 동안 거부하는 경계 횡단 조작(notice 회신). 로컬 트리에
 # 조용히 실행되지도, 업스트림으로 릴레이되지도 않는다 — 원격 탭은 원격 패널만,
@@ -295,6 +305,9 @@ def _relay_frame_ok(t, msg: dict) -> bool:
     if t == "cwd":
         cwd = msg.get("cwd")
         return "pane" in msg and (cwd is None or isinstance(cwd, str))
+    if t == "content":
+        pane = msg.get("pane")
+        return isinstance(pane, int) and not isinstance(pane, bool)
     return True
 
 
@@ -394,6 +407,88 @@ def _sanitize_blocks(bs) -> list:
         nb.update(block_turn_fields(b, nb["start"], nb.get("end")))
         out.append(nb)
     return out
+
+
+# ---- 콘텐츠 탭 상류 불신 방어(pytmux-747) --------------------------------------
+# 상류의 `windows[].kind/content` · `layout.panes[].content` · `content` 회신은 다운스트림
+# 클라가 그대로 그린다. kind 는 «짧은 식별자 꼴»만(content.valid_kind), 문자열은 제어문자·
+# 길이, 컨테이너는 깊이·개수를 걸러 flush 루프·클라가 못 죽게 한다.
+_REMOTE_CONTENT_STR_MAX = 65536        # 문자열 한 칸(라이선스 전문이 1~2KB 라 넉넉)
+_REMOTE_CONTENT_ITEMS_MAX = 2000       # 리스트·dict 한 겹의 항목 수
+_REMOTE_CONTENT_DEPTH_MAX = 6
+_REMOTE_CONTENT_ARGS_MAX = 4096        # servertree._CONTENT_ARGS_MAX 와 같다(JSON 길이)
+
+
+def _strip_ctrl_keep_nl(s: str) -> str:
+    """C0/C1/DEL 을 걷되 개행·탭은 둔다(라이선스 전문 같은 여러 줄 본문)."""
+    return "".join(c for c in s
+                   if c in "\n\t" or not (ord(c) < 0x20 or 0x7f <= ord(c) <= 0x9f))
+
+
+def _clean_content_value(v, depth: int = 0):
+    """상류 content 자료(JSON 값)를 경계에서 정규화한다. 모르는 모양은 None 으로 낮춘다."""
+    if depth > _REMOTE_CONTENT_DEPTH_MAX:
+        return None
+    if isinstance(v, str):
+        return _strip_ctrl_keep_nl(v[:_REMOTE_CONTENT_STR_MAX])
+    if v is None or isinstance(v, (bool, int, float)):
+        if isinstance(v, float) and (v != v or v in (float("inf"), float("-inf"))):
+            return None
+        return v
+    if isinstance(v, list):
+        return [_clean_content_value(x, depth + 1)
+                for x in v[:_REMOTE_CONTENT_ITEMS_MAX]]
+    if isinstance(v, dict):
+        out = {}
+        for k, x in list(v.items())[:_REMOTE_CONTENT_ITEMS_MAX]:
+            if isinstance(k, str):
+                out[_strip_ctrl(k[:256])] = _clean_content_value(x, depth + 1)
+        return out
+    return None
+
+
+def _clean_content_spec(c):
+    """`{"kind","args"}`(layout.panes[].content). kind 모양 위반이면 None(= 셸 패널로 읽힌다)."""
+    if not isinstance(c, dict) or not _content.valid_kind(c.get("kind")):
+        return None
+    args = _clean_content_value(c.get("args"))
+    if not isinstance(args, dict):
+        args = {}
+    else:
+        import json as _json
+        try:
+            if len(_json.dumps(args)) > _REMOTE_CONTENT_ARGS_MAX:
+                args = {}
+        except (TypeError, ValueError):
+            args = {}
+    return {"kind": c["kind"], "args": args}
+
+
+def _sanitize_layout_content(msg: dict) -> dict:
+    """상류 `layout.panes[].content` 를 거른다. panes 가 아니면 그대로 둔다(그 검증은 클라 몫)."""
+    ps = msg.get("panes")
+    if not isinstance(ps, list) or not any(
+            isinstance(p, dict) and "content" in p for p in ps):
+        return msg
+    out = []
+    for p in ps:
+        if isinstance(p, dict) and "content" in p:
+            q = {k: v for k, v in p.items() if k != "content"}
+            c = _clean_content_spec(p["content"])
+            if c is not None:
+                q["content"] = c
+            p = q
+        out.append(p)
+    return dict(msg, panes=out)
+
+
+def _sanitize_content_reply(msg: dict) -> dict:
+    """상류 `{"t":"content","pane","kind","data"}` 회신. kind 는 식별자 꼴이 아니면 None,
+    data 는 dict 가 아니면 None — 다운스트림 클라는 data=null 을 «자료 없음» 으로 읽는다."""
+    kind = msg.get("kind")
+    data = _clean_content_value(msg.get("data"))
+    return dict(msg, kind=kind if _content.valid_kind(kind) else None,
+                data=data if isinstance(data, dict) else None)
 
 
 def _strip_ctrl(s: str) -> str:
@@ -1263,6 +1358,10 @@ class ServerRemoteMixin:
                     msg = dict(msg, blocks=_sanitize_blocks(msg["blocks"]))
                 if t == "claude":
                     msg = dict(msg, tail=_sanitize_claude_tail(msg["tail"]))
+                if t == "content":
+                    msg = _sanitize_content_reply(msg)
+                elif t == "layout":
+                    msg = _sanitize_layout_content(msg)
                 if t == "cwd":
                     # 블록의 cwd 와 **같은 방어**를 받는다(같은 OSC 7 유래 문자열이고,
                     # 클라가 경로 존의 기준으로 쓴 뒤 클립보드로 내보낸다). 상류 상한은
@@ -1365,6 +1464,14 @@ class ServerRemoteMixin:
                 rw = dict(rw, name="")     # 비-str 이름 → 빈 문자열(포맷 시 예외 방지)
             if rw.get("panes") is not None:
                 rw = dict(rw, panes=cls._sanitize_panes(rw["panes"]))
+            # 콘텐츠 탭(pytmux-747): kind 는 정확히 "content", 종류는 식별자 꼴만. 어긋나면
+            # 두 칸 다 걷어 **셸 탭으로** 읽히게 한다(옛 상류와 같은 모양).
+            if "kind" in rw or "content" in rw:
+                ck = rw.get("content")
+                if rw.get("kind") == "content" and _content.valid_kind(ck):
+                    pass
+                else:
+                    rw = {k: v for k, v in rw.items() if k not in ("kind", "content")}
             out.append(rw)
         return out
 
@@ -1559,7 +1666,11 @@ class ServerRemoteMixin:
                             "claude_done": rw.get("claude_done", False),
                             # 탭 스위처 하위행용 경량 패널 요약(상류 _switcher_panes →
                             # _sanitize_panes 로 정규화된 값). 없으면(구상류/≤1 패널) 생략.
-                            "panes": rw.get("panes")})
+                            "panes": rw.get("panes"),
+                            # 콘텐츠 탭(pytmux-747): 하류 클라까지 «이 탭은 셸이 아니다» 가
+                            # 닿게 한다. 위 `_sanitize_windows` 가 모양을 보장한 값이다.
+                            **({"kind": "content", "content": rw["content"]}
+                               if rw.get("kind") == "content" else {})})
                 gi += 1
         return out
 

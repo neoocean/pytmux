@@ -29,6 +29,7 @@
     "new_session": "handled",
     "new_window": "full",
     "next_window": "full",
+    "open_content": "full",
     "paste": "handled",
     "paste_buffer": "handled",
     "pc_queue_add": "full",
@@ -50,6 +51,7 @@
     "rename_session": "full",
     "rename_window": "full",
     "request_buffers": "handled",
+    "request_content": "handled",
     "request_redraw": "handled",
     "request_restart_check": "handled",
     "request_tree": "handled",
@@ -181,6 +183,10 @@
     "next_window": [
       "redraw"
     ],
+    "open_content": [
+      "args",
+      "kind"
+    ],
     "paste": [
       "pane",
       "text"
@@ -255,6 +261,10 @@
     ],
     "request_buffers": [
       "_req_token"
+    ],
+    "request_content": [
+      "_req_token",
+      "pane"
     ],
     "request_redraw": [
       "scope"

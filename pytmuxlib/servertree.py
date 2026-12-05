@@ -9,6 +9,7 @@ import os
 import subprocess
 import time
 
+from . import content as _content
 from . import proc, pty_backend
 from .model import ClientConn, Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
@@ -32,6 +33,8 @@ class ServerTreeMixin:
         win = sess.active_window
         if not win:
             return
+        if self._is_content_pane(win.active_pane):
+            return                  # 콘텐츠 탭은 분할하지 않는다(pytmux-742 §3.3)
         win.zoomed = False
         target = win.active_pane
         # 시작 디렉토리: default-path 설정에 따름(기본 current=분할 대상 패널 cwd).
@@ -97,6 +100,7 @@ class ServerTreeMixin:
                     # 윈도우의 마지막 패널 → 탭 제거
                     sess.tabs.pop(wi)
                     self._reindex(sess)
+                    self._prune_content_only(sess)
                     if not sess.tabs:
                         # 클라 재배정과 한 몸(_drop_session docstring: SESSION-DEATH).
                         self._drop_session(sess)
@@ -319,6 +323,91 @@ class ServerTreeMixin:
     # 탭 용어 별칭
     new_tab = new_window
 
+    # ---- 콘텐츠 탭(pytmux-742 · 시나리오 `pytmux/info-tab-scenario-2026-12-05`) ----
+    # 셸 PTY 없이 pytmux 가 내용을 그리는 탭. 패널 하나(`Pane.content`)를 가진 탭이고
+    # pty·child_pid·master_fd 는 셸 패널과 달리 비어 있다(None/-1/-1).
+    _CONTENT_ARGS_MAX = 4096        # args JSON 길이 상한(신뢰 불가 입력)
+
+    @staticmethod
+    def _is_content_pane(pane) -> bool:
+        return pane is not None and getattr(pane, "content", None) is not None
+
+    @classmethod
+    def _tab_content_kind(cls, tab):
+        """콘텐츠 탭이면 그 kind, 셸 탭이면 None(뿌리 패널로 판정 — 콘텐츠 탭은 분할 안 함)."""
+        root = tab.window.root
+        c = getattr(root, "content", None) if isinstance(root, Pane) else None
+        return c.get("kind") if isinstance(c, dict) else None
+
+    def _window_has_content(self, win) -> bool:
+        return any(self._is_content_pane(p) for p in win.panes())
+
+    def _prune_content_only(self, sess: Session) -> None:
+        """셸 탭이 하나도 안 남았으면 콘텐츠 탭도 함께 닫는다(§3.3 세션 수명) — 콘텐츠 탭은
+        세션을 붙들지 않는다. 호출 뒤 `not sess.tabs` 이면 호출부가 세션을 지운다."""
+        if sess.tabs and all(self._tab_content_kind(t) for t in sess.tabs):
+            sess.tabs.clear()
+            sess.active_index = 0
+
+    def _content_feed_fallback(self, pane: Pane) -> None:
+        """폴백 글(평문 요약)을 패널 화면에 붓는다 — 콘텐츠 탭을 모르는 옛 클라·
+        `capture-pane` 은 이것을 보통 패널로 읽는다. 크기가 바뀌면 다시 부른다."""
+        c = pane.content or {}
+        prov = _content.get(c.get("kind"))
+        lines = []
+        if prov is not None:
+            try:
+                lines = list(prov.fallback_lines(self, pane.cols))
+            except Exception:                         # noqa: BLE001 — provider 결함이 서버를 못 건드린다
+                self._log_error("content_fallback", f"kind={c.get('kind')}")
+        if not lines:
+            lines = [str(getattr(prov, "title", c.get("kind", "")))]
+        # 제어문자(ESC 등)를 걷는다 — 글은 provider 가 주지만 화면에 그대로 붓는 길이다.
+        clean = ["".join(ch for ch in str(ln) if ord(ch) >= 0x20 and not 0x7f <= ord(ch) <= 0x9f)
+                 for ln in lines]
+        pane.feed(("\x1b[2J\x1b[H" + "\r\n".join(clean)).encode("utf-8", "replace"))
+        pane._content_fb_size = (pane.cols, pane.rows)
+        pane.dirty = True
+
+    def open_content_tab(self, sess: Session, kind, args=None):
+        """콘텐츠 탭을 연다. 세션에 같은 kind 가 이미 있으면 새로 안 만들고 그 탭으로 간다.
+        비고정 구역 끝에 서고 `auto_rename=False`, 이름은 provider.title. 모르는 kind(모양
+        위반·미등록·내장 모듈 부재)는 만들지 않고 None 을 돌려준다."""
+        prov = _content.get(kind)
+        if prov is None:
+            return None
+        for i, t in enumerate(sess.tabs):
+            if self._tab_content_kind(t) == kind:
+                self.select_window(sess, i)
+                return t
+        if not isinstance(args, dict):
+            args = {}
+        else:
+            try:
+                import json as _json
+                if len(_json.dumps(args)) > self._CONTENT_ARGS_MAX:
+                    args = {}
+            except (TypeError, ValueError):
+                args = {}
+        c = self.clients_of(sess)
+        cols = c.cols if c else 80
+        rows = c.rows if c else 24
+        pane = Pane.content_pane(max(MIN_W, cols), max(MIN_H, rows), kind, args,
+                                 vt_parser=getattr(self, "vt_parser", "native"))
+        title = self._sanitize_tab_name(str(getattr(prov, "title", kind))) or kind
+        pane.title = title
+        win = Window(pane)
+        win.auto_rename = False
+        prev_active = sess.active_tab
+        pos = self._first_pinned_pos(sess)
+        sess.tabs.insert(pos, Tab(pos, title, win))
+        self._reindex(sess)
+        sess.last_index = (sess.tabs.index(prev_active)
+                           if prev_active in sess.tabs else pos)
+        sess.active_index = pos
+        self._content_feed_fallback(pane)
+        return sess.tabs[pos]
+
     def select_window(self, sess: Session, index: int):
         if 0 <= index < len(sess.tabs):
             if index != sess.active_index:
@@ -495,6 +584,8 @@ class ServerTreeMixin:
         i = leaves.index(win.active_pane)
         j = (i + 1) % n if forward else (i - 1) % n
         a, b = leaves[i], leaves[j]
+        if self._is_content_pane(a) or self._is_content_pane(b):
+            return
         pa, aattr = a.parent, ("a" if a.parent.a is a else "b")
         pb, battr = b.parent, ("a" if b.parent.a is b else "b")
         setattr(pa, aattr, b)
@@ -514,6 +605,8 @@ class ServerTreeMixin:
         leaves = {p.id: p for p in win.panes()}
         a, b = leaves.get(id_a), leaves.get(id_b)
         if a is None or b is None or a.parent is None or b.parent is None:
+            return False
+        if self._is_content_pane(a) or self._is_content_pane(b):
             return False
         win.zoomed = False
         pa, aattr = a.parent, ("a" if a.parent.a is a else "b")
@@ -550,6 +643,8 @@ class ServerTreeMixin:
         if not win:
             return
         pane = win.active_pane
+        if self._is_content_pane(pane):
+            return
         if not self._detach_pane(win, pane):
             return  # 단일 패널 윈도우는 분리 불가
         win.zoomed = False
@@ -570,6 +665,8 @@ class ServerTreeMixin:
         src_tab = sess.tabs[src_index]
         src = src_tab.window
         pane = src.active_pane
+        if self._window_has_content(win) or self._is_content_pane(pane):
+            return          # 콘텐츠 탭은 합치지도 합쳐지지도 않는다(pytmux-742)
         src_single = pane.parent is None
         if not src_single:
             self._detach_pane(src, pane)
@@ -615,6 +712,8 @@ class ServerTreeMixin:
             return False
         target_win = sess.tabs[target_index].window
         if target_win is src_win:
+            return False
+        if self._is_content_pane(pane) or self._window_has_content(target_win):
             return False
         src_single = pane.parent is None
         if not src_single:
@@ -716,8 +815,8 @@ class ServerTreeMixin:
 
         과거엔 fd 만 받아 Windows 를 무조건 None 으로 폴백했으나, child_pid 기반으로
         Windows 자동 이름·원격 감지를 지원하도록 pane 을 받는다."""
-        if pane is None:
-            return None
+        if pane is None or getattr(pane, "content", None) is not None:
+            return None             # 콘텐츠 패널은 프로세스가 없다(pytmux-742)
         if pty_backend.IS_WINDOWS:
             # host 모드(Windows 기본)에선 child_pid=-1 이라 pty 프록시의 실제 셸 pid 로
             # 폴백한다(_pane_shell_pid) — 안 그러면 fg 명령을 못 구해 자동 탭이름·ssh
@@ -886,6 +985,7 @@ class ServerTreeMixin:
         if tab in sess.tabs:
             sess.tabs.remove(tab)
         self._reindex(sess)
+        self._prune_content_only(sess)
         if not sess.tabs:
             # 클라 재배정과 한 몸(_drop_session docstring: SESSION-DEATH).
             self._drop_session(sess)
