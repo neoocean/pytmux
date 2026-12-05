@@ -80,6 +80,13 @@
     <section class="cl-day" id="d-2026-12-06">
       <h2>2026-12-06 <span class="pill">일요일</span> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/29691cbd132d6040c7387acd796fa4a4d66835dd.zip" rel="noopener" title="2026-12-06 변경을 담은 미러 커밋(6f94b49) 시점 · 파이썬 TUI 만(client/ 제외) 소스 zip">pytmux zip ⬇</a> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/6f94b49d0edb8159435074a3ad590fc46830a831.zip" rel="noopener" title="2026-12-06 변경을 담은 미러 커밋(6f94b49) 시점 · GUI 소스와 선빌드 바이너리까지 담은 전체 소스 zip">pytmux-gui.zip ⬇</a></h2>
       <ul>
+        <li><span class="pill stable">GUI</span> <strong>GUI 의 달력이 패널 전체를 채웁니다 (GUI 클라이언트, 베타).</strong>
+          이 머신(macOS)에서 큰 패널과 작은 패널에 각각 띄워 확인했습니다.
+          <ul>
+            <li>팔레트의 <span class="inline-code nb">cal</span>(또는 상태줄의 날짜)로 연 달력이 패널 가운데의 작은 상자가 아니라, 그 패널을 테두리까지 꽉 채우는 판으로 뜹니다. 패널 크기에 맞춰 날짜 글자가 커지고 작아집니다.</li>
+            <li>종전에는 그 작은 상자가 패널 가운데가 아니라 옆 패널 쪽으로 밀려 분할선 위에 걸쳐 그려지기도 했습니다.</li>
+            <li><kbd>‹</kbd> <kbd>›</kbd> 단추와 <kbd>←</kbd> <kbd>→</kbd> 로 달을 넘기는 동작은 그대로입니다. 사이트의 Windows·macOS 내려받기 파일도 이 판으로 바꿨습니다.</li>
+          </ul></li>
         <li><span class="pill stable">GUI</span> <strong>GUI 실행 파일을 OS 별로 따로 내려받을 수 있습니다 (GUI 클라이언트, 베타).</strong>
           <ul>
             <li>홈의 <a href="/#download">내려받기</a>에 Windows 용과 macOS(Apple Silicon)용 버튼을 따로 두었습니다. 전체 소스 zip 을 받아 그 안에서 실행 파일을 찾지 않아도 됩니다.</li>
@@ -95,7 +102,7 @@
           </ul></li>
         <li><span class="pill stable">문서</span> <strong>GUI 소개의 스크린샷 4장을 지금 GUI 로 다시 찍고, 상세 가이드 16장의 설치 안내를 고쳤습니다.</strong>
           <ul>
-            <li><a href="/gui">GUI 소개</a>의 패널 분할 · 명령 팔레트 · 설정 · 달력 그림이 8월 초 판이었습니다 — 지금의 상태줄 · 설정 항목 · 작은 상자로 뜨는 달력으로 바꿨습니다.</li>
+            <li><a href="/gui">GUI 소개</a>의 패널 분할 · 명령 팔레트 · 설정 · 달력 그림이 8월 초 판이었습니다 — 지금의 상태줄 · 설정 항목 · 패널을 채우는 달력으로 바꿨습니다.</li>
             <li><a href="/guide/gui">16장</a>의 «파이썬이 없는 컴퓨터에서는 서버를 띄울 수 없다» 는 안내를 내장 런타임에 맞게 고치고, OS 별 내려받기와 첫 실행 안내를 더했습니다.</li>
           </ul></li>
       </ul>
