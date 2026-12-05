@@ -27,6 +27,7 @@ import argparse
 import hashlib
 import io
 import os
+import re
 import shutil
 import struct
 import sys
@@ -230,7 +231,9 @@ def pack(entries, interpreter: str) -> bytes:
 def _lf(data: bytes) -> bytes:
     """줄 끝을 LF 로 — 저장소 사본은 p4 text 파일이라 Windows 워크스페이스에서는 CRLF 로 풀린다
     (2026-12-05 office1 실측: 같은 글인데 바이트가 달라 굽기가 멈췄다). 비교하는 것은 «글»이다."""
-    return data.replace(b"\r\n", b"\n")
+    # ⚠ 원본(CPython LICENSE.txt)은 CRLF 와 LF 가 섞여 있다. p4 는 Windows 에서 LF 를 CRLF 로
+    #   바꾸므로 원래 CRLF 였던 줄은 CR CR LF 가 된다(실측 36874 → 37576 바이트) — CR 이 몇이든 접는다.
+    return re.sub(rb"\r+\n", b"\n", data)
 
 
 def check_licenses(target: str, root: str, write: bool) -> None:
