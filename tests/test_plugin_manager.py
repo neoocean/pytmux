@@ -210,17 +210,23 @@ async def test_plugin_manager_typing_filters_list():
         #    ⇒ 「몇 개여야 하나」를 **화면 자신의 필터에게 묻는다.** `_matches` 는
         #       `_query` 의 순수 함수라 `_rebuild` 가 도는 중에도 안 낡는다(`_filtered` 는
         #       `_rebuild` 첫 줄에서야 갱신돼 그 창에서 옛 값이다 — 그래서 그걸 안 쓴다).
-        def _want():
-            # 빈 결과일 때 화면은 '결과 없음' 한 줄을 붙인다(그래서 최소 1).
-            return max(len(scr._matches(scr._all_plugins)), 1)
+        #    ③ 수만 맞춰 보는 것도 모자랐다(pytmux-773 · CI windows 3.11: 「14 < 14」) — 새 질의의
+        #       `_rebuild` 가 옛 줄을 다 거두기 전에는 **옛 줄 수가 새 기대와 같아 보이는** 창이
+        #       있다. 그래서 수가 아니라 **붙은 줄의 id 가 기대 목록과 같아질 때까지** 기다린다.
+        def _want_ids():
+            names = [m[0] for m in scr._matches(scr._all_plugins)]
+            return [f"plg_{n}" for n in names] or [None]   # 빈 결과 = id 없는 '결과 없음' 한 줄
+
+        def _ids():
+            return [c.id for c in lv.children]
 
         async def _rows():
             ok, snap = await wait_until_settled(
                 pilot,
-                lambda: len(lv.children) == _want(),
-                lambda: (len(lv.children), _want()),
+                lambda: _ids() == _want_ids(),
+                lambda: (_ids(), _want_ids()),
             )
-            assert ok, f"목록이 안 찼다(멎은 값 {snap} — (붙은 수, 기대))"
+            assert ok, f"목록이 안 찼다(멎은 값 {snap} — (붙은 줄, 기대))"
             return len(lv.children)
 
         # 초기: 모든 플러그인 표시
