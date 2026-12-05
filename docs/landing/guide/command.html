@@ -93,12 +93,24 @@
             <tr><td>레이아웃</td><td><code>save-layout</code> · <code>restore-layout</code> · <code>layout-save</code> · <code>layout-load</code> · <code>layout-list</code></td></tr>
             <tr><td>세션·서버</td><td><code>detach-client</code> · <code>kill-server</code> · <code>restart-server</code> · <code>restart-all</code> · <code>restart-check</code> · <code>reconnect</code></td></tr>
             <tr><td>원격</td><td><code>remote-attach</code> · <code>remote-new-tab</code> · <code>remote-detach</code> · <code>merge-remote-tab</code></td></tr>
-            <tr><td>설정·기타</td><td><code>settings</code> · <code>set</code> · <code>bind-key</code> · <code>list-keys</code> · <code>display-popup</code> · <code>plugins</code> · <code>lang</code> · <code>version</code></td></tr>
+            <tr><td>설정·기타</td><td><code>settings</code> · <code>set</code> · <code>bind-key</code> · <code>list-keys</code> · <code>display-popup</code> · <code>plugins</code> · <code>lang</code> · <code>version</code> · <code>about</code></td></tr>
           </tbody>
         </table>
         <figure>
           <img src="../image/17-command-popup.svg" alt="전체 명령 목록 팝업">
           <figcaption>카테고리로 묶인 전체 명령 목록.</figcaption>
+        </figure>
+        <p>
+          <code>about</code>(<kbd>ESC</kbd> <kbd>:</kbd> 뒤에 <code>about</code>)는 <strong>pytmux 정보 탭</strong>을 엽니다 —
+          셸이 아니라 정보만 보여 주는 탭으로, 버전·업타임, 웹사이트와 소스 저장소, 만든 사람과 이메일, 앱 라이선스,
+          의존성별 라이선스를 차례로 싣습니다. 이미 열려 있으면 새로 만들지 않고 그 탭으로 갑니다.
+          <kbd>↑</kbd><kbd>↓</kbd>·<kbd>j</kbd><kbd>k</kbd> · <kbd>PgUp</kbd><kbd>PgDn</kbd> · <kbd>g</kbd><kbd>G</kbd> · 마우스 휠로 스크롤하고
+          <kbd>q</kbd> 로 바로 닫으며(고정한 탭이면 한 번 묻습니다), 그 밖의 글자 키는 아무 일도 하지 않습니다. 파이썬 TUI 와 GUI 클라이언트 둘 다에서 열립니다.
+          <code>version</code> 은 예전대로 서버 정보 팝업(재시작 점검 흐름이 쓰는 그것)을 엽니다.
+        </p>
+        <figure>
+          <img src="../image/gui-about-tab.png" alt="GUI 클라이언트에서 연 about 탭 — 버전, 웹사이트, 만든 사람, 라이선스 절">
+          <figcaption><code>about</code> 탭(GUI 클라이언트, 영어 설정). 값은 이 머신의 실제 실행에서 가져왔습니다.</figcaption>
         </figure>
         <p>
           목록에서 명령을 고르면, <strong>인자가 선택지로 정해져 있는 명령</strong>(분할 방향 · 레이아웃 프리셋 ·
