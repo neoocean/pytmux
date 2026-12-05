@@ -10,7 +10,7 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from harness import running_server
+from harness import running_server, wait_for
 from pytmuxlib import issue_registration as registration
 from pytmuxlib import serverpty
 
@@ -217,9 +217,8 @@ async def test_release_during_registration_keeps_the_transition_fenced():
         claim = asyncio.create_task(fixture.manager.request(REF, {**CLAIM, "caller_pid": 123}))
         await sent.wait()
         release = asyncio.create_task(fixture.request("release"))
-        await asyncio.sleep(0)
-        while not fixture.manager.runs[REF].pending.release_when_confirmed:
-            await asyncio.sleep(0)
+        assert await wait_for(lambda: fixture.manager.runs[REF].pending.release_when_confirmed,
+                              step=0.001), "release 가 확정 대기로 안 들어갔다"
         switch = await fixture.manager.request(REF, {**CLAIM, "caller_pid": 123, "gid": "issue/next"})
         assert switch["code"] == "transition_pending"
         respond.set()

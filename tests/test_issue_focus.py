@@ -5,7 +5,7 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from harness import running_server
+from harness import running_server, wait_for
 from pytmuxlib import ipc, issue_focus as focus, protocol
 from pytmuxlib.issue_registration import IssueRegistrations, Lease, Run
 from pytmuxlib.model import ClientConn, Pane, Session, Tab, Window
@@ -115,10 +115,7 @@ async def test_current_wid_and_exact_pane_follow_move_rename_reorder_and_split()
         focus.gui_command(fixture, client, [offer["id"], "ready"])
     assert selection(session)[0] is spare
     focus.gui_command(fixture, newest, [offer["id"], "ready"])
-    for _ in range(100):
-        if newest.writer.frame:
-            break
-        await asyncio.sleep(0.01)
+    assert await wait_for(lambda: newest.writer.frame, timeout=2), "GUI 에 activate 프레임이 안 갔다"
     activate = json.loads(newest.writer.frame[4:])[focus.GUI_FIELD]
     assert activate["phase"] == "activate"
     assert (activate["wid"], activate["pane"]) == (fixture.other.wid, fixture.pane.id)
