@@ -39,6 +39,7 @@ pub mod celltag;
 pub mod endpoint;
 pub mod footer;
 pub mod framing;
+pub mod licenses;
 pub mod link;
 pub mod message;
 pub mod mouse;

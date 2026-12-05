@@ -67,6 +67,8 @@ import sys
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # client/
 NOTICES = os.path.join(HERE, "THIRD-PARTY-NOTICES.md")
 SHIPPED = os.path.join(HERE, "build", "THIRD-PARTY-NOTICES.md")
+# 이진 안에 싣는 요약 표(`proto/src/licenses.rs` 가 `include_str!`) — 고지 파일과 함께 짓고 잰다(pytmux-744).
+TABLE = os.path.join(HERE, "crates", "proto", "src", "third_party_table.tsv")
 
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -791,6 +793,18 @@ def listed_crates(text):
     return out
 
 
+def render_table(crates, assets):
+    """이진에 싣는 요약 표(TSV · 헤더 없음) — `종류\t이름\t판\t고른 라이선스\t출처`.
+
+    종류는 `crate`(서드파티 크레이트)·`asset`(`include_bytes!` 자산 — BUNDLED). 전문은 안 싣는다.
+    입력이 같으면 바이트가 같다(줄끝 LF 고정 — 재는 쪽이 줄끝을 지우고 비교한다).
+    """
+    rows = [("crate", c["name"], c["version"], " OR ".join(c["picked"]), c["origin"])
+            for c in crates]
+    rows += [("asset", a["what"], "", a["spdx"], "bundled") for a in assets]
+    return "".join("\t".join(r) + "\n" for r in rows)
+
+
 def cmd_write(cargo_bin):
     crates, assets, nlocal, blocked = collect(cargo_bin)
     if blocked:
@@ -802,6 +816,8 @@ def cmd_write(cargo_bin):
     body = render(crates, assets, nlocal)
     with open(NOTICES, "w", encoding="utf-8") as fh:      # 줄끝은 플랫폼 기본(머리말)
         fh.write(body)
+    with open(TABLE, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(render_table(crates, assets))
     print(f"OK: THIRD-PARTY-NOTICES.md — 크레이트 {len(crates)} · 자산 {len(assets)} · "
           f"{len(body.encode('utf-8')) // 1024}KB")
     if os.path.isfile(SHIPPED) and content(text_of(SHIPPED) or "") != content(body).strip("\n"):
@@ -854,6 +870,13 @@ def cmd_check(cargo_bin):
         if not added and not gone:
             print("  · 크레이트 목록은 같다 — 라이선스 전문이나 버전 표기가 움직였다",
                   file=sys.stderr)
+        return 1
+
+    # ③-2 이진에 싣는 요약 표.
+    have_t = text_of(TABLE)
+    if have_t is None or content(have_t).strip("\n") != content(render_table(crates, assets)).strip("\n"):
+        fail("crates/proto/src/third_party_table.tsv 가 없거나 지금 의존 그래프보다 낡았다",
+             "python3 client/scripts/third_party_notices.py --write 로 다시 짓고 함께 제출한다")
         return 1
 
     # ④ 배포 사본. **적색이 아니라 경고다** — 이진을 다시 굽기 전까지는 옛 사본이 옛
