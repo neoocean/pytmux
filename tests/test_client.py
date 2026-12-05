@@ -3219,20 +3219,30 @@ async def test_context_menu_pulldown_anchors_and_scrolls():
         await pilot.press("down")
         pane = menu.query_one("#menu-pane")
         bar = menu.query_one("#menu-bar")
-        assert pane.region.x == menu.query_one("#g_pane").region.x
-        assert pane.region.y == bar.region.bottom
-        assert pane.region.bottom <= app.size.height
+        g_pane = menu.query_one("#g_pane")
+        # 영역은 다음 배치가 끝나야 맞는다 — 읽기 전에 기다린다(pytmux-773 · CI windows 3.11·3.12
+        # 에서 빈 메시지로 붉었다). 실패하면 아래 단언이 잰 값을 싣는다.
+        await wait_until(pilot, lambda: pane.region.x == g_pane.region.x
+                         and pane.region.y == bar.region.bottom)
+        assert pane.region.x == g_pane.region.x, (pane.region, g_pane.region)
+        assert pane.region.y == bar.region.bottom, (pane.region, bar.region)
+        assert pane.region.bottom <= app.size.height, (pane.region, app.size)
         await pilot.press(*(["down"] * 9))
-        assert pane.highlighted_child.id == "m_kill_pane"
-        assert pane.scroll_y > 0
+        await wait_until(pilot, lambda: pane.highlighted_child is not None
+                         and pane.highlighted_child.id == "m_kill_pane" and pane.scroll_y > 0)
+        assert pane.highlighted_child.id == "m_kill_pane", pane.highlighted_child
+        assert pane.scroll_y > 0, pane.scroll_y
 
         await pilot.press("right", "right", "right", "right")
         lv = menu.query_one("#menu-pytmux")
+        g_pytmux = menu.query_one("#g_pytmux")
+        await wait_until(pilot, lambda: lv.display and lv.region.y == bar.region.bottom
+                         and lv.region.right == app.size.width)
         assert lv.display
-        assert lv.region.y == bar.region.bottom
-        assert lv.region.x < menu.query_one("#g_pytmux").region.x
-        assert lv.region.right == app.size.width
-        assert lv.region.bottom <= app.size.height
+        assert lv.region.y == bar.region.bottom, (lv.region, bar.region)
+        assert lv.region.x < g_pytmux.region.x, (lv.region, g_pytmux.region)
+        assert lv.region.right == app.size.width, (lv.region, app.size)
+        assert lv.region.bottom <= app.size.height, (lv.region, app.size)
     await _with_app(body, size=(48, 9))
 
 

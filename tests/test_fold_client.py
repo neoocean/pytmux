@@ -51,18 +51,22 @@ async def test_fold_keys_toggle_shell_and_claude_blocks_and_warn_in_alt():
             await pilot.press("Z")
             app._dispatch({"t": "screen", "pane": pane, "top": 0, "rows": [], "alt": False})
             await pilot.press("up", "z")
-            assert send.call_args_list == [
+            # 접기 명령만 센다(pytmux-773 · CI windows 3.11·3.12): 느린 러너에서는 그 창에 클라의
+            # 주기 명령(ping 등)이 같은 `send_cmd` 로 끼어들어 목록 전체 비교가 빈 메시지로 붉었다.
+            def folds():
+                return [c for c in send.call_args_list if c.args[:1] == ("fold",)]
+            assert folds() == [
                 call("fold", pane=pane, op="set", start=9, folded=True),
                 call("fold", pane=pane, op="set", start=9, folded=False),
                 call("fold", pane=pane, op="clear"),
                 call("fold", pane=pane, op="set", start=4, folded=True),
-            ]
+            ], send.call_args_list
             send.reset_mock()
             app._dispatch({"t": "screen", "pane": pane, "top": 0, "rows": [], "alt": True})
             with patch.object(app, "display_message") as notice:
                 await pilot.press("z", "Z")
-                assert notice.call_count == 2
-            send.assert_not_called()
+                assert notice.call_count == 2, notice.call_args_list
+            assert folds() == [], send.call_args_list
 
     await _with_app(body)
 
