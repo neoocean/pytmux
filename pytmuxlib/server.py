@@ -5,6 +5,7 @@ import asyncio
 import base64
 import functools
 import gc
+import importlib
 import json
 import os
 import shlex
@@ -73,23 +74,23 @@ def _strip_paste_markers(data: bytes) -> bytes:
     return data
 
 
-# 선택적 플러그인이 기여하는 서버측 믹스인(plugins/claude-code 의 ServerClaudeMixin 등)
-# 을 Server 의 **동적 베이스**로 합성한다. 코어는 그 믹스인을 직접 import 하지 않고
-# 오직 plugins 레지스트리로만 가져오므로, 디렉토리를 지우면 목록이 비어 해당 서버
-# 로직(예: Claude 스캔/자동개입)이 Server 에서 통째로 빠진다(delete-to-disable). 원래
-# MRO 처럼 플러그인 믹스인을 코어 믹스인보다 앞에 둔다(추가 메서드라 충돌은 없다).
-_PLUGIN_SERVER_MIXINS = tuple(plugins.load().server_mixins())
-_SERVER_BASES = _PLUGIN_SERVER_MIXINS + (
-    ServerCaptureIdMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMixin,
-    ServerIOMixin, ServerRemoteMixin, ServerTreeMixin)
+# Claude·REC 서버 믹스인 — Server 의 **정적 베이스**다(pytmux-803 S04). 종전에는 레지스트리의
+# `server_mixins()` 로 런타임에 합성해(delete-to-disable) jump-to-def 가 안 닿았다.
+# 디렉터리 이름에 `-` 가 있어 평범한 import 문을 못 쓴다 — 이사(S06·S07)에서
+# `from .claude.servermixin import ServerClaudeMixin` 같은 줄로 바뀐다. 차례(MRO)는 종전과
+# 같다: Claude → REC → 코어 믹스인.
+ServerClaudeMixin = importlib.import_module(
+    f"{__package__}.plugins.claude-code.servermixin").ServerClaudeMixin
+ServerRecMixin = importlib.import_module(
+    f"{__package__}.plugins.rec.servermixin").ServerRecMixin
 
 
-# LLM/grep 도우미(4-2): Server 의 일부 메서드는 이 파일에 없다 — 런타임에 베이스로
-# 합성되는 플러그인 믹스인이 제공한다. jump-to-definition 이 안 닿으면 아래를 grep:
-#   set_autoresume/_scan_claude/토큰 핸들러 등 → plugins/claude-code/servermixin.py
-#                                                 (ServerClaudeMixin)
-#   server_scan/server_pending/server_filter_rows 등 레지스트리 훅 → plugins/__init__.py
-class Server(*_SERVER_BASES):
+# LLM/grep 도우미(4-2): Claude 계열 메서드(set_autoresume/_scan_claude/토큰 핸들러 등)는
+# plugins/claude-code/servermixin.py(ServerClaudeMixin), 캡처는 plugins/rec/servermixin.py
+# (ServerRecMixin) 에 있다. server_scan 등 레지스트리 훅 → plugins/__init__.py
+class Server(ServerClaudeMixin, ServerRecMixin,
+             ServerCaptureIdMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMixin,
+             ServerIOMixin, ServerRemoteMixin, ServerTreeMixin):
     # 지연 생성(pytmux-751): 시험은 흔히 `Server.__new__(Server)` 로 `__init__` 을 건너뛰고
     # 필요한 칸만 세운다. 그런데 shutdown·kill_window·_destroy_pane_proc 가 이 칸을 읽어
     # 그 시험 열셋이 AttributeError 로 넘어졌다. `__init__` 이 부르면 거기서 만들어지고,

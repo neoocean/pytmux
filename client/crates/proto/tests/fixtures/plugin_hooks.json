@@ -83,7 +83,6 @@
     "server_init",
     "server_input",
     "server_input_filter",
-    "server_mixins",
     "server_opts_init",
     "server_opts_serialize",
     "server_pane_overview",

@@ -1,7 +1,7 @@
-"""REC(패널 출력 캡처) 서버 믹스인 — `server.Server` 의 **동적 베이스**로 합성된다
-(plugins/rec/__init__.py 의 `server_mixin()`). 각 패널 raw PTY 출력을
+"""REC(패널 출력 캡처) 서버 믹스인 — `server.Server` 의 **정적 베이스**다(pytmux-803 S04 ·
+`server.py` 가 이름으로 import 한다). 각 패널 raw PTY 출력을
 `captures/<머신>/<날짜>_<시간>_<세션>_<탭>_p<패널>.log` 로 무손실 기록한다(탭 매핑은
-sessions.log). 디렉토리를 지우면 이 믹스인이 Server 에서 통째로 빠진다(delete-to-disable).
+sessions.log).
 
 무게 규칙: `textual`/`rich` 를 import 하지 않는다(서버도 같은 코드를 읽는다). 표준
 라이브러리만 쓴다. 상태(`_capfiles`/`_cappaths`/`capture`)는 `server_init` 훅이 설치한다.

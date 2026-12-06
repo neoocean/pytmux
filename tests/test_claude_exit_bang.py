@@ -19,11 +19,11 @@ import harness  # noqa: F401  (스위트 공통 부트스트랩)
 import pytmuxlib.plugins as plugins
 from pytmuxlib import serverio
 from pytmuxlib.model import Pane
-from pytmuxlib.server import Server
+from pytmuxlib.server import Server, ServerClaudeMixin
 
 _REG = plugins.load()
 _XB = next(p for p in _REG.plugins if p.name == "claude-exit-bang")
-_MIXINS = tuple(m for m in _REG.server_mixins() if m.__name__ == "ServerClaudeMixin")
+_MIXINS = (ServerClaudeMixin,)   # Server 의 정적 베이스(pytmux-803 S04)
 
 
 class _FakePty:

@@ -1222,14 +1222,6 @@ class _ClaudeCodePlugin:
             return None
         return "on" if val else "off"
 
-    def server_mixin(self):
-        """서버측 Claude 로직 믹스인 클래스(server.Server 의 동적 베이스로 합성된다).
-        지연 import — 클라이언트도 plugins.load() 를 부르지만 servermixin 은 서버측
-        코드(model/tokens/claude)를 끌어오므로 실제 서버가 요청할 때만 읽는다. 이
-        디렉토리를 지우면 server_mixins() 가 비어 서버측 Claude 로직이 사라진다."""
-        from .servermixin import ServerClaudeMixin
-        return ServerClaudeMixin
-
     def server_init(self, server):
         """Server.__init__ 1회 훅 — 토큰 DB 연결 런타임 상태를 설치한다
         (S5 토큰 모듈화 T2). 코어 server.__init__ 에서 빼낸 _tokens_db 를

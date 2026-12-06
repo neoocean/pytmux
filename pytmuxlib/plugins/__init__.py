@@ -14,7 +14,6 @@ server)는 플러그인을 직접 import 하지 않고 오직 이 레지스트�
 from __future__ import annotations
 
 import importlib
-import pkgutil
 
 
 def onoff(args):
@@ -36,20 +35,29 @@ def onoff(args):
     return None
 
 
+#: 실리는 기능의 **정적 목록**(pytmux-803 S04). 종전에는 `pkgutil.iter_modules` 로 이 디렉터리를
+#: 훑었고 import 가 깨진 것은 조용히 건너뛰었다 — 깨진 기능이 오류가 아니라 침묵으로 빠졌다.
+#: 차례는 그 훑기가 내던 차례(이름 정렬) 그대로다: 훅 순회 차례가 그 위에 서 있다.
+#: 이름을 더하거나 빼는 것은 이 줄을 고치는 것이다(디렉터리를 지워 끄는 계약은 S03 에서 끝났다).
+PLUGIN_NAMES = (
+    "blocks", "calendar", "claude-code", "claude-exit-bang", "claude-name-sync",
+    "claude-prompt-history", "claude-resume", "claude-token-usage-view", "clock",
+    "ime-indicator", "mdir", "ncd", "p4-show-submitted-changelists", "rec",
+)
+
+
 def _discover():
-    """plugins/ 하위 서브패키지를 불러와 `PLUGIN` 객체 목록을 만든다. import 가
-    깨진 플러그인은 조용히 건너뛴다(하나가 망가져도 앱 전체를 막지 않게)."""
+    """`PLUGIN_NAMES` 를 차례대로 import 해 `PLUGIN` 객체 목록을 만든다.
+
+    ⛔ import 실패를 **삼키지 않는다** — 문법 오류·빠진 의존은 기동을 시끄럽게 넘어뜨린다.
+    `PLUGIN` 이 없는 모듈도 같다(목록에 적힌 것은 반드시 실린다)."""
     found = []
-    for info in pkgutil.iter_modules(__path__):
-        if not info.ispkg:
-            continue
-        try:
-            mod = importlib.import_module(f"{__name__}.{info.name}")
-        except Exception:
-            continue
+    for name in PLUGIN_NAMES:
+        mod = importlib.import_module(f"{__name__}.{name}")
         plugin = getattr(mod, "PLUGIN", None)
-        if plugin is not None:
-            found.append(plugin)
+        if plugin is None:
+            raise ImportError(f"pytmuxlib.plugins.{name} 에 PLUGIN 이 없다")
+        found.append(plugin)
     return found
 
 
@@ -380,19 +388,6 @@ class Registry:
         return changed
 
     # ---- 서버 훅 ----
-    def server_mixins(self):
-        """플러그인이 기여하는 **서버측 믹스인 클래스** 목록. `server.Server` 가 이들을
-        자신의 동적 베이스로 합성한다(plugins/claude-code 의 ServerClaudeMixin 등).
-        플러그인이 `server_mixin()`(지연 import 콜러블)을 노출하면 그 반환 클래스를
-        모은다. 디렉토리를 지우면 목록이 비어 해당 서버 로직이 Server 에서 빠진다."""
-        out = []
-        for p in self.plugins:
-            fn = getattr(p, "server_mixin", None)
-            if fn is not None:
-                cls = fn()
-                if cls is not None:
-                    out.append(cls)
-        return out
 
     def server_init(self, server):
         """`Server.__init__` 마지막에 1회 — 플러그인이 서버측 런타임 상태를 설치한다

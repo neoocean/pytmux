@@ -44,12 +44,6 @@ class _RecPlugin:
     command_options = COMMAND_OPTIONS
 
     # ---- 서버 측 ----
-    def server_mixin(self):
-        """서버측 캡처 로직 믹스인(server.Server 의 동적 베이스로 합성). 지연 import —
-        디렉토리를 지우면 server_mixins() 가 비어 캡처 로직이 Server 에서 빠진다."""
-        from .servermixin import ServerRecMixin
-        return ServerRecMixin
-
     def server_init(self, server):
         """Server.__init__ 1회 훅 — 캡처 런타임 상태(열린 파일 핸들 맵)를 설치한다
         (코어 server.__init__ 에서 이전). 디렉토리 삭제 시 no-op 라 코어 server 엔 이

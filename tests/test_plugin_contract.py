@@ -139,10 +139,8 @@ async def test_contract_server_hooks_noop_without_plugin():
     reg.server_paste(None, None, b"x")
     reg.server_pane_overview(None, None, {})
     await reg.server_usage_refresh(None)
-    # 서버측 Claude 믹스인은 사라진다(Server 가 합성할 Claude 베이스 없음). 다른 플러그인
-    # 믹스인(rec ServerRecMixin)은 남는다.
-    assert "ServerClaudeMixin" not in {c.__name__ for c in reg.server_mixins()}, \
-        "claude 서버 믹스인이 남음"
+    # (서버측 Claude 믹스인은 pytmux-803 S04 부터 Server 의 **정적 베이스**라 레지스트리로
+    #  빠지지 않는다 — `test_static_plugins.py` 가 잰다.)
 
 
 async def test_contract_client_hooks_noop_without_plugin():
@@ -433,10 +431,7 @@ async def test_token_subsystem_fully_disabled_without_plugin():
     assert not hasattr(server, "usagedb") and not hasattr(server, "usagelog"), \
         "코어 server 가 토큰 DB 백엔드를 import 함"
     assert not hasattr(serverio, "usagedb"), "코어 serverio 가 usagedb 를 import 함"
-    # ⑦ 서버측 Claude 믹스인도 사라진다(토큰 메서드 _log_tokens/_tokens_db_conn/예산이
-    #    Server 합성에서 통째로 빠진다). 다른 플러그인 믹스인(rec ServerRecMixin)은 남는다.
-    mixin_names = {c.__name__ for c in reg.server_mixins()}
-    assert "ServerClaudeMixin" not in mixin_names, f"claude 서버 믹스인이 남음: {mixin_names}"
+    # ⑦ (서버측 Claude 믹스인은 pytmux-803 S04 부터 정적 베이스 — 레지스트리로 안 빠진다.)
 
 
 async def test_contract_client_app_runs_without_claude_plugin(monkeypatch=None):

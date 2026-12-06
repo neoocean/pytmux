@@ -1,14 +1,12 @@
 """Claude 연동 서버 로직(토큰 리밋 자동재개·프롬프트 단위 클리어·auto-doc-clear·
 권한모드 자동전환/구동)을 모은 믹스인 — **claude-code 플러그인** 소속.
 
-이 디렉토리(plugins/claude-code/)를 통째로 지우면 `plugins.Registry.server_mixins()`
-가 이 클래스를 더 못 내놓고, `server.Server` 의 동적 베이스에서 빠져 서버측 Claude
-로직이 사라진다(delete-to-disable). 코어 `server.py` 는 이 모듈을 직접 import 하지
-않고 오직 플러그인 레지스트리(`plugins.server_mixins()`)를 통해서만 합성한다.
+`server.Server` 의 **정적 베이스**다 — 코어 `server.py` 가 이 모듈을 이름으로 import 한다
+(pytmux-803 S04. 종전에는 레지스트리 `server_mixins()` 로 런타임에 합성했다).
 
 무게: 이 모듈은 `pytmuxlib.model`/`tokens`/`claude` 등 **서버측** 코드를 import 하므로
-플러그인 `__init__` 에서 module-top 으로 읽지 않고, `server_mixin()` 이 **지연 import**
-한다(클라이언트도 plugins.load() 를 부르지만 서버 코드를 끌어오지 않게).
+플러그인 `__init__` 에서 module-top 으로 읽지 않는다(클라이언트도 plugins.load() 를 부르지만
+서버 코드를 끌어오지 않게) — 읽는 것은 `server.py` 하나다.
 
 `ServerClaudeMixin` 의 메서드는 Server 인스턴스(self)에서만 동작하며 self.* 상태와
 다른 Server 메서드(`_all_panes`/`_save_opts` 등)를 그대로 참조한다(동작 불변)."""

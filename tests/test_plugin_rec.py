@@ -124,7 +124,9 @@ async def test_rec_present_sanity():
     reg = _registry_only_rec()
     names = {n for (n, *_rest) in reg.commands}
     assert "capture-output" in names, names
-    assert "ServerRecMixin" in {c.__name__ for c in reg.server_mixins()}
+    # 서버 믹스인은 pytmux-803 S04 부터 Server 의 정적 베이스다.
+    from pytmuxlib.server import Server, ServerRecMixin
+    assert issubclass(Server, ServerRecMixin)
 
 
 async def test_rec_disabled_removes_all_touchpoints():
@@ -136,8 +138,7 @@ async def test_rec_disabled_removes_all_touchpoints():
     assert not ({"capture-output", "capture-toggle"} & names), names
     assert not ({"capture-output", "capture-toggle"} & reg.noarg)
     assert "capture-output" not in reg.command_options
-    # ② 서버측 믹스인에 ServerRecMixin 없음(캡처 메서드가 Server 에서 빠진다).
-    assert "ServerRecMixin" not in {c.__name__ for c in reg.server_mixins()}
+    # ② (서버측 믹스인은 pytmux-803 S04 부터 정적 베이스라 레지스트리로 안 빠진다.)
     # ③ rec 가 plugins 목록에 없으니 server_status/server_command 가 capture 를
     #    기여할 길이 없다(이 두 훅은 claude-code 도 구현하므로 None 서버로 직접 호출하면
     #    claude 가 실서버를 기대해 깨진다 — 부재는 목록으로 확인한다).

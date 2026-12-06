@@ -777,15 +777,8 @@ async def test_contract_gone_without_plugin():
 async def test_live_popup_and_preview():
     from harness import make_app, server_only, teardown
 
-    # 알려진 _PLUGIN_SERVER_MIXINS poison 가드: test_plugin_contract 가 plugins.load 를
-    # claude 제외로 바꾼 채 server.py 를 처음 import 하면 Server 가 claude-code 믹스인
-    # (_init_token_state 등) 없이 동결돼, 그 뒤 server_only 가 깨진다(기존 함정 —
-    # 메모리 token-modularization-s5). 전체 스위트에선 앞 모듈이 먼저 정상 import 하므로
-    # 통과한다. 부분 실행에서 poison 됐으면 이 라이브 검증만 건너뛴다(나머지 테스트가 커버).
-    import pytmuxlib.server as _srv
-    if not hasattr(_srv.Server, "_init_token_state"):
-        return
-
+    # (종전의 `_PLUGIN_SERVER_MIXINS` poison 가드는 pytmux-803 S04 에서 걷었다 — Server 의
+    #  베이스가 정적이라 앞 모듈이 `plugins.load` 를 갈아끼워도 Claude 믹스인이 안 빠진다.)
     srv, task, sock = await server_only()
     try:
         app = make_app(sock, None, None)
