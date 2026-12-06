@@ -23,6 +23,34 @@ use crate::command::Outgoing;
 use crate::message::ServerMessage;
 use crate::{AttachError, Connection};
 
+/// 깨움 훅의 모양 — 읽기 스레드에서 불린다(그래서 `Send + Sync`).
+pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
+
+/// 읽기 스레드가 무언가를 채널에 넣은 **직후** 부르는 깨움(pytmux-782 S3).
+///
+/// GUI 는 33ms 타이머로만 채널을 훑었다 — 입력 직후 서버가 바로 밀어도(S2) 그 프레임은
+/// 다음 타이머까지 앉아 있었다(평균 16ms · 최악 33ms). 이 훅으로 앱의 이벤트 루프를 깨운다.
+///
+/// ★ **링크마다가 아니라 프로세스 하나에 한 자리**다 — 감독자가 다시 붙으면 링크가 새로
+/// 서는데(pytmux-585), 깨움을 링크에 달면 재접속 뒤의 링크는 깨울 줄 모른다.
+/// 이미 세운 스레드도 다음 메시지부터 새 훅을 본다. `None` 이면 아무것도 안 부른다
+/// (TUI·시험 — 타이머로 훑는 쪽은 그대로다).
+///
+/// ⛔ 훅은 **짧아야** 한다 — 읽기 스레드 위에서 메시지마다 불린다. 신호만 넣고(합치기는
+/// 받는 쪽이 한다) 그리기를 여기서 하지 않는다.
+pub fn set_wake(wake: Option<Wake>) {
+    *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = wake;
+}
+
+static WAKE: std::sync::Mutex<Option<Wake>> = std::sync::Mutex::new(None);
+
+fn wake() {
+    let hook = WAKE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
 /// 읽기 스레드가 보내는 것.
 #[derive(Debug)]
 pub enum LinkEvent {
@@ -131,12 +159,14 @@ impl ServerLink {
                         if tx.send(LinkEvent::Message(Box::new(msg))).is_err() {
                             break; // 메인이 끝났다
                         }
+                        wake(); // 넣은 **뒤에** 깨운다 — 깬 쪽이 훑으면 이미 있다
                     }
                     Err(e) => {
                         // ⚠ 로그는 **뷰가 남긴다**(pytmux-171 · `handle_ended`). 이
                         //   크레이트는 프로토콜이라 `log` 의존이 없고, 진단을 어디에
                         //   남길지는 앱의 정책이다.
                         let _ = tx.send(LinkEvent::Ended(e.to_string()));
+                        wake(); // 끊김도 곧장 보이게(감독자의 재접속이 한 박자 일찍 돈다)
                         break;
                     }
                 }

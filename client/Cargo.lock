@@ -2371,10 +2371,12 @@ name = "gui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-channel",
  "base",
  "claude",
  "clip",
  "env_logger",
+ "futures-lite 1.13.0",
  "image",
  "log",
  "proto",

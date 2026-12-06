@@ -25,6 +25,10 @@ proto.workspace = true
 # 그것을 읽는 자리가 뷰라서 여기에 붙는다.
 serde_json.workspace = true
 warpui.workspace = true
+# 읽기 스레드가 퍼올림 루프를 깨우는 신호와 «타이머 또는 깨움» 고르기(pytmux-782 S3).
+# 둘 다 warpui_core 가 이미 쓰는 워크스페이스 의존이다(새 외부 크레이트 없음).
+async-channel.workspace = true
+futures-lite.workspace = true
 # `--frame-dump` 하네스가 드로어블을 뜨는 자리(`request_frame_capture`)와 PNG 쓰기.
 # 화면 캡처가 아니라 자가 덤프인 이유는 main.rs `take_frame_dump` 문서에 있다.
 warpui_core.workspace = true

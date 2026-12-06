@@ -47,9 +47,37 @@ mod window_place;
 /// 서버 메시지를 퍼올리는 간격.
 ///
 /// TUI 는 이벤트 루프가 매 프레임 채널을 훑지만(`run_until`), GUI 에는 그 자리에 해당하는
-/// 루프가 없다 — 대신 주기 작업을 `ctx.spawn` 으로 띄워 뷰로 돌아온다. 30Hz 는 서버가
-/// 프레임을 미는 속도와 같다(`FLUSH_HZ`) — 더 자주 깨워도 새 프레임이 없다.
+/// 루프가 없다 — 대신 주기 작업을 `ctx.spawn` 으로 띄워 뷰로 돌아온다.
+///
+/// ⚠ 이것은 이제 **하한 박자**다(pytmux-782 S3). 서버 메시지는 읽기 스레드의 깨움
+/// (`proto::link::set_wake`)으로 곧장 훑는다 — 입력 직후 서버가 틱을 안 기다리고 밀면(S2)
+/// 「더 자주 깨워도 새 프레임이 없다」는 종전 전제가 틀린다. 타이머는 남는다: 시계·RTT
+/// ping·IME·깜빡임·전환 붙잡기(`tick_switch_hold`)가 서버 메시지 없이도 pump 를 요구한다.
 const PUMP: Duration = Duration::from_millis(33);
+
+/// 깨움을 받고 훑기 전에 잠깐 기다리는 시간. 서버의 한 프레임은 layout + 패널별 screen +
+/// status 여러 메시지라, 첫 메시지에 깨어 곧장 훑으면 **반쯤 도착한 프레임**을 그린다
+/// (`ServerLink::drain` 문서가 막으려던 것). 서버는 한 프레임을 한 번에 write 하므로 몇 ms 면
+/// 나머지가 읽기 스레드를 지난다.
+const WAKE_SETTLE: Duration = Duration::from_millis(2);
+
+/// 다음 pump 까지 기다린다 — 타이머(하한 박자 `pump`) 또는 읽기 스레드의 깨움(+`settle`),
+/// 먼저 오는 쪽(pytmux-782 S3). 깨움을 보내는 쪽이 사라졌으면 타이머만 남는다.
+async fn wait_for_pump(wake: &async_channel::Receiver<()>, pump: Duration, settle: Duration) {
+    futures_lite::future::or(
+        async {
+            warpui::r#async::Timer::after(pump).await;
+        },
+        async {
+            if wake.recv().await.is_ok() {
+                warpui::r#async::Timer::after(settle).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        },
+    )
+    .await;
+}
 
 /// 번들 에셋 없음.
 ///
@@ -451,6 +479,14 @@ fn main() -> Result<()> {
     //    끝까지 안 가고 프로세스가 남는다(`app_callbacks` 문서 · `pytmux/pytmux-163`).
     let app_builder = platform::AppBuilder::new(app_callbacks(), Box::new(NoAssets), None);
 
+    // 읽기 스레드 → 이 루프 깨움(pytmux-782 S3). 용량 1 + try_send 라 연달아 온 메시지는
+    // 신호 하나로 합쳐진다(메시지마다 훑으면 반쪽 프레임). 프로세스에 한 자리라 재접속으로
+    // 링크가 새로 서도 그대로 깨운다.
+    let (wake_tx, wake_rx) = async_channel::bounded::<()>(1);
+    proto::link::set_wake(Some(std::sync::Arc::new(move || {
+        let _ = wake_tx.try_send(());
+    })));
+
     let _ = app_builder.run(move |ctx| {
         // core 의 키 바인딩 표를 GUI 키맵에 등록한다(뷰를 만들기 전에).
         root_view::init(ctx);
@@ -461,10 +497,11 @@ fn main() -> Result<()> {
                     // 서버 메시지를 주기적으로 퍼올린다. GUI 에는 TUI 의 `run_until` 에
                     // 해당하는 자리가 없어, 대신 주기 작업이 뷰로 돌아온다.
                     let spawner = ctx.spawner();
+                    let wake_rx = wake_rx.clone();
                     ctx.spawn(
                         async move {
                             loop {
-                                warpui::r#async::Timer::after(PUMP).await;
+                                wait_for_pump(&wake_rx, PUMP, WAKE_SETTLE).await;
                                 let go = spawner
                                     .spawn(|view: &mut session_view::SessionView, ctx| {
                                         if view.pump(ctx) {
@@ -570,6 +607,48 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `wait_for_pump` 를 다른 스레드에서 돌려 몇 초 안에 끝나는지 본다(안 끝나면 None —
+    /// 시험이 매달리지 않게).
+    fn pump_returns_within(
+        wake: async_channel::Receiver<()>,
+        pump: Duration,
+        limit: Duration,
+    ) -> Option<Duration> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let t0 = std::time::Instant::now();
+            warpui::r#async::block_on(wait_for_pump(&wake, pump, WAKE_SETTLE));
+            let _ = tx.send(t0.elapsed());
+        });
+        rx.recv_timeout(limit).ok()
+    }
+
+    #[test]
+    fn a_wake_from_the_reader_thread_pumps_without_waiting_for_the_timer() {
+        // 타이머를 한 시간으로 두면, 끝났다는 것은 깨움이 끝냈다는 뜻이다(pytmux-782 S3).
+        let (tx, rx) = async_channel::bounded::<()>(1);
+        tx.try_send(()).unwrap();
+        let took = pump_returns_within(rx, Duration::from_secs(3600), Duration::from_secs(5))
+            .expect("깨움을 받고도 타이머(1시간)를 기다렸다");
+        assert!(took >= WAKE_SETTLE, "정착 시간 없이 곧장 훑었다 — 반쪽 프레임: {took:?}");
+    }
+
+    #[test]
+    fn without_a_wake_the_timer_still_pumps() {
+        // 시계·RTT ping·IME·전환 붙잡기는 서버 메시지 없이도 pump 를 요구한다.
+        let (_tx, rx) = async_channel::bounded::<()>(1);
+        assert!(
+            pump_returns_within(rx, Duration::from_millis(20), Duration::from_secs(5)).is_some(),
+            "깨움이 없으면 타이머가 pump 해야 한다"
+        );
+        let (tx, rx) = async_channel::bounded::<()>(1);
+        drop(tx); // 보내는 쪽이 사라져도 타이머는 남는다
+        assert!(
+            pump_returns_within(rx, Duration::from_millis(20), Duration::from_secs(5)).is_some(),
+            "깨움 채널이 닫히면 타이머까지 멈췄다"
+        );
+    }
 
     fn args(list: &[&str]) -> Args {
         parse_args(list.iter().map(|s| (*s).to_owned()))
