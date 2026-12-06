@@ -84,6 +84,7 @@ const NO_CANON_LABEL: &[&str] = &[
     "cursor-style",
     "cursor-color",
     "cursor-blink",
+    "secure-keyboard-entry",
     "cursor-blink-interval",
     "cursor-thickness",
 ];

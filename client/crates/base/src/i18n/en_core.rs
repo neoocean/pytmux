@@ -720,4 +720,12 @@ pub static EN: &[(&str, &str)] = &[
         "pytmux: 서버와 프로토콜 버전이 다릅니다(서버 {server} · 클라 {client}) — 서버와 클라를 같은 판으로 맞추세요",
         "pytmux: protocol version differs from the server (server {server} · client {client}) — run the same version of server and client",
     ),
+    // ── announce.rs — 화면 낭독기 방송 문장(pytmux-795) ──
+    ("새 탭: {name}", "New tab: {name}"),
+    ("탭을 닫았습니다. 지금 탭: {name}", "Tab closed. Now on tab: {name}"),
+    ("탭 {pos}/{total}: {name}", "Tab {pos} of {total}: {name}"),
+    ("패널 {id}", "Pane {id}"),
+    ("{mode} 열림", "{mode} opened"),
+    ("일반 모드", "Normal mode"),
+    ("오류: {text}", "Error: {text}"),
 ];

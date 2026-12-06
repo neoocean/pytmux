@@ -34,6 +34,7 @@ mod crash_hook;
 mod issue_focus;
 mod mono_font;
 mod root_view;
+mod secure_input;
 mod rtt_chart;
 mod session_view;
 mod ime;
@@ -168,6 +169,7 @@ pub(crate) fn quit_now() -> ! {
     // 끝내는 자리가 여기 하나라 창 자리 기억(pytmux-690)도 여기서 적는다 — ×·Alt+F4·
     // detach·restart 가 전부 이 줄을 지난다.
     window_place::save_now();
+    secure_input::release_all();
     std::process::exit(0)
 }
 
@@ -297,10 +299,12 @@ fn save_frame(mut frame: warpui_core::platform::CapturedFrame, path: &str) {
     match ok {
         Ok(()) => {
             println!("frame-dump: {path} ({}x{})", frame.width, frame.height);
+            secure_input::release_all();
             std::process::exit(0);
         }
         Err(e) => {
             eprintln!("frame-dump 실패: {e}");
+            secure_input::release_all();
             std::process::exit(1);
         }
     }
@@ -372,6 +376,7 @@ fn main() -> Result<()> {
         if !has_console {
             console::show_fatal(&message);
         }
+        secure_input::release_all();
         std::process::exit(code)
     };
     // 크래시 자가 재기동(pytmux-639 G10 · 정본 `run_client`) — 붙기 **전에** 건다(붙다가 죽어도

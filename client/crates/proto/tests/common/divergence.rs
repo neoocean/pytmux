@@ -324,6 +324,14 @@ pub static LEDGER: &[Row] = &[
         "정본의 글자 크기는 호스트 단말이 정한다 — 저쪽에 짝이 있을 수 없다(§10-21ⓐ)",
         NOTHING,
     ),
+    r(
+        Axis::Setting,
+        "secure-keyboard-entry",
+        Class::OsWindow,
+        "macOS 보안 키보드 입력은 창 앱이 OS 에 거는 것이다 — 정본은 호스트 단말(Terminal.app·iTerm2)의 \
+         메뉴가 쥔다(pytmux-794)",
+        "없음 — 정본에서는 단말 쪽 설정을 쓴다",
+    ),
     // ── 화면 ──────────────────────────────────────────────────────────────────
     r(
         Axis::Screen,

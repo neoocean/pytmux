@@ -285,6 +285,9 @@ pub struct Config {
     pub cursor_color: String,
     /// 커서가 **깜빡이나**(기본 꺼짐 — 종전 동작).
     pub cursor_blink: bool,
+    /// macOS 보안 키보드 입력(`EnableSecureEventInput`) — 기본 꺼짐(pytmux-794).
+    /// GUI 만의 줄이다(정본은 호스트 단말이 처리). 파이썬 파서는 모르는 줄로 넘긴다.
+    pub secure_keyboard_entry: bool,
     /// 깜빡임 반주기(밀리초 · [`CURSOR_BLINK_LO`]~[`CURSOR_BLINK_HI`], 기본 500).
     ///
     /// ⚠ **반주기다** — 이 시간마다 보임/안 보임이 뒤집힌다(한 바퀴는 그 두 배).
@@ -463,6 +466,7 @@ impl Default for Config {
             cursor_style: CURSOR_STYLES[0].to_owned(),
             cursor_color: String::new(),
             cursor_blink: false,
+            secure_keyboard_entry: false,
             cursor_blink_ms: 500,
             cursor_thickness: 2.,
         }
@@ -750,6 +754,7 @@ impl Config {
                 // (`status-bg` 와 같은 규칙).
                 "cursor-color" => config.cursor_color = value.to_owned(),
                 "cursor-blink" => config.cursor_blink = on_off(value),
+                "secure-keyboard-entry" => config.secure_keyboard_entry = on_off(value),
                 // ⚠ `u16` 이 아니라 `u32` 로 읽고 **자른다**. `u16` 으로 읽으면
                 //   `99999` 같은 값이 파싱에서 죽어 그 줄이 통째로 무시되는데, 그건
                 //   "너무 큰 값"이 아니라 "안 적은 것"과 같은 결과라 사용자가 무엇이
@@ -879,6 +884,7 @@ pub struct SettingValues {
     pub cursor_style: String,
     pub cursor_color: String,
     pub cursor_blink: bool,
+    pub secure_keyboard_entry: bool,
     pub cursor_blink_ms: u16,
     pub cursor_thickness: f32,
     pub mode_keys: String,
@@ -931,6 +937,7 @@ impl Default for SettingValues {
             cursor_style: CURSOR_STYLES[0].to_owned(),
             cursor_color: String::new(),
             cursor_blink: false,
+            secure_keyboard_entry: false,
             cursor_blink_ms: 500,
             cursor_thickness: 2.,
             mode_keys: String::new(),
@@ -1115,6 +1122,12 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "strip-box-drawing",
+        cat: "입력",
+        kind: SettingKind::ConfigToggle,
+    },
+    // ★ GUI 만의 줄(pytmux-794) — macOS 보안 키보드 입력. 다른 OS 에서는 값만 남고 효과 없음.
+    Setting {
+        key: "secure-keyboard-entry",
         cat: "입력",
         kind: SettingKind::ConfigToggle,
     },
@@ -1333,6 +1346,7 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("cursor-thickness", "커서 두께(px)"),
     ("cursor-color", "커서 색"),
     ("cursor-blink", "커서 깜빡임"),
+    ("secure-keyboard-entry", "보안 키보드 입력(macOS)"),
     ("cursor-blink-interval", "커서 깜빡임 주기(ms)"),
     ("status-position", "상태줄 위치"),
     ("remote-title", "원격 탭 제목"),
@@ -1581,6 +1595,7 @@ impl Setting {
             // 빈 값은 "안 정했다" = 테마 그대로다(`status-bg` 와 같은 자리).
             "cursor-color" => theme_or(&values.cursor_color),
             "cursor-blink" => on(values.cursor_blink),
+            "secure-keyboard-entry" => on(values.secure_keyboard_entry),
             "cursor-blink-interval" => values.cursor_blink_ms.to_string(),
             // 단위를 붙여도 된다 — 걸음은 `number_value` 가 날 값에서 뗀다(pytmux-393).
             // 여기 값이 화면 글자와 같은 형식이어야 할 이유는 이제 없다.
@@ -1777,6 +1792,10 @@ pub fn flip_config(key: &str, now: &Config) -> Option<(Config, std::io::Result<P
         "cursor-blink" => {
             next.cursor_blink = !now.cursor_blink;
             next.cursor_blink
+        }
+        "secure-keyboard-entry" => {
+            next.secure_keyboard_entry = !now.secure_keyboard_entry;
+            next.secure_keyboard_entry
         }
         _ => return None,
     };

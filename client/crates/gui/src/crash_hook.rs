@@ -37,6 +37,8 @@ pub fn install(has_console: bool) {
 }
 
 fn on_main_thread_crash(info: &std::panic::PanicHookInfo<'_>, has_console: bool) -> ! {
+    // 보안 키보드 입력을 쥔 채 죽으면 다른 앱의 핫키가 막힌다(pytmux-794) — 가장 먼저 놓는다.
+    crate::secure_input::release_all();
     let path = CRASH_LOG.lock().ok().and_then(|slot| slot.clone());
     if let Some(path) = path.as_ref() {
         let header = base::crash::log_header(

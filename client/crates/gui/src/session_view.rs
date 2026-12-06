@@ -669,6 +669,11 @@ pub struct SessionView {
     /// 시험이 읽는 **창 계층 클립보드에 쓸 글**(`pump_headless` 가 남긴다 · 검수 pytmux-34 #2).
     #[cfg(test)]
     pub(crate) window_clip_for_test: Option<String>,
+    /// 화면 낭독기 방송의 직전 스냅샷(pytmux-795) — 다음 pump 와 견줘 바뀐 것만 읽는다.
+    a11y_prev: Option<base::announce::UiSnapshot>,
+    /// 시험이 읽는 **방송된 문장 기록**(상류 시험 델리게이트는 방송을 버린다).
+    #[cfg(test)]
+    pub(crate) a11y_log_for_test: Vec<String>,
     /// 마우스가 올라와 있는 분할 경계의 id(N3 — 스플리터 바 강조·커서 모양).
     divider_hover: Option<i64>,
     /// 마우스가 올라와 있는 **뜻이 있는 범위**(§10-21ⓥ2·ⓧ2) — 링크·경로.
@@ -1111,6 +1116,9 @@ impl SessionView {
             copied_for_test: None,
             #[cfg(test)]
             window_clip_for_test: None,
+            a11y_prev: None,
+            #[cfg(test)]
+            a11y_log_for_test: Vec::new(),
             divider_hover: None,
             span_hover: None,
             press: None,
@@ -1560,6 +1568,12 @@ impl SessionView {
     pub fn handle_key(&mut self, key: Key, mods: Mods) -> bool {
         let dirty = self.route_key(key, mods);
         self.discard_stale_block_pick();
+        // 입력 빠른 길(pytmux-782): 키가 만든 프레임은 다음 33ms 퍼올리기를 기다리지 않고 **지금**
+        // 보낸다. 큐 전체를 쌓인 순서대로 비우므로 키·붙여넣기·크기·명령의 앞뒤는 그대로다
+        // (따로 소켓에 쓰는 길을 두지 않는다). hello 미룸 가드도 같은 함수가 지킨다.
+        if !self.pending.is_empty() {
+            self.flush_outgoing();
+        }
         dirty
     }
 
@@ -5660,6 +5674,7 @@ impl SessionView {
 
     pub fn tick_clock(&mut self) -> bool {
         let mut dirty = false;
+        crate::secure_input::apply(self.config.secure_keyboard_entry);
         dirty |= self.tick_countdown();
         // RTT ping(G9u) — 그림은 안 바뀌니 dirty 를 안 세운다(TUI 와 같은 규칙).
         if let Some(ping) = self.pinger.tick() {
@@ -5816,9 +5831,41 @@ impl SessionView {
         true
     }
 
+    /// 지금 UI 상태를 낭독용 스냅샷으로 뜬다(pytmux-795).
+    fn a11y_snapshot(&self) -> base::announce::UiSnapshot {
+        let tabs = self.state.tabs();
+        let active = tabs.tabs.iter().find(|t| t.active);
+        base::announce::UiSnapshot {
+            tab_count: tabs.tabs.len(),
+            tab_index: active.map(|t| t.index),
+            tab_name: active.map(|t| t.name.clone()).unwrap_or_default(),
+            pane: self.state.active_pane(),
+            mode: self.screens.top().map(|s| s.title().to_owned()),
+            notice: self.state.notices().next().map(|n| {
+                (n.at.clone(), n.text.clone(), n.severity == proto::session::Severity::Error)
+            }),
+        }
+    }
+
+    /// 바뀐 것을 화면 낭독기에 방송한다(상류 `emit_a11y_content` — 상류 수정 없음).
+    fn announce_changes(&mut self, ctx: &mut ViewContext<Self>) {
+        let now = self.a11y_snapshot();
+        let lines = base::announce::announcements(self.a11y_prev.as_ref(), &now);
+        self.a11y_prev = Some(now);
+        for line in lines {
+            ctx.emit_a11y_content(warpui_core::accessibility::AccessibilityContent::new_without_help(
+                line.clone(),
+                warpui_core::accessibility::WarpA11yRole::UserAction,
+            ));
+            #[cfg(test)]
+            self.a11y_log_for_test.push(line);
+        }
+    }
+
     pub fn pump(&mut self, ctx: &mut ViewContext<Self>) -> bool {
         let font_changed = self.reconcile_font(ctx);
         let (dirty, clip) = self.pump_messages();
+        self.announce_changes(ctx);
         // 클립보드 쓰기는 창 계층의 일이라 여기 남는다(아래 절반이 창을 모르는 이유).
         if let Some(text) = clip {
             let mut content = warpui::clipboard::ClipboardContent::default();
@@ -10937,6 +10984,7 @@ impl SessionView {
             cursor_style: self.config.cursor_style.clone(),
             cursor_color: self.config.cursor_color.clone(),
             cursor_blink: self.config.cursor_blink,
+            secure_keyboard_entry: self.config.secure_keyboard_entry,
             cursor_blink_ms: self.config.cursor_blink_ms,
             cursor_thickness: self.config.cursor_thickness,
             mode_keys: self.config.mode_keys.clone(),

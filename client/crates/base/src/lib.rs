@@ -20,6 +20,7 @@
 //!   무슨 액션인지(키맵), 액션이 상태를 어떻게 바꾸는지(전이).
 //! - 담지 않는다: 어떻게 그리는지. 색·여백·글꼴은 각 뷰의 몫이다.
 
+pub mod announce;
 pub mod atomicfile;
 pub mod block;
 pub mod build;

@@ -17114,3 +17114,90 @@ fn the_content_document_sits_on_the_pane_rect_not_centered_in_the_window() {
     let y = boxes.iter().find(|(t, _)| t == "pytmux").map(|(_, y)| *y).expect("제목 줄이 안 그려졌다");
     assert!((y - 40.0).abs() < 1.0, "문서가 패널 사각형 위가 아니다: y={y}");
 }
+
+// ── 입력 빠른 길(pytmux-782) ──
+
+fn input_bytes(sent: &Sent) -> Vec<Vec<u8>> {
+    sent.lock()
+        .unwrap()
+        .iter()
+        .filter_map(|o| match o {
+            Outgoing::Input(b) => Some(b.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_handled_key_leaves_for_the_server_without_a_pump_tick() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    // 퍼올리기를 **돌리지 않는다** — 키 처리만으로 프레임이 나가야 한다.
+    view.handle_key(Key::Char('a'), Mods::NONE);
+    assert_eq!(input_bytes(&sent), vec![b"a".to_vec()], "키가 다음 PUMP 를 기다렸다");
+    assert!(view.pending.is_empty(), "보낸 것이 큐에 남았다");
+}
+
+#[test]
+fn key_paste_key_keep_their_order_on_the_wire() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    view.handle_key(Key::Char('a'), Mods::NONE);
+    view.paste_from_clipboard_as(clipboard("PASTE", vec![]), PasteEntry::Terminal);
+    view.handle_key(Key::Char('b'), Mods::NONE);
+    view.pump_headless();
+    let kinds: Vec<String> = sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|o| match o {
+            Outgoing::Input(b) => Some(format!("key:{}", String::from_utf8_lossy(b))),
+            Outgoing::Command(Command::Paste { text }) => Some(format!("paste:{text}")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, vec!["key:a", "paste:PASTE", "key:b"], "순서가 뒤바뀌었다");
+}
+
+/// pytmux-795 S1 — 탭이 바뀌면 화면 낭독기 방송이 **실제로 나간다**(`pump` 가 부른다).
+/// 상류 시험 델리게이트는 방송을 버리므로 뷰가 보낸 문장을 `a11y_log_for_test` 에 남긴다.
+/// 뮤테이션: `pump` 의 `announce_changes` 호출을 지우면 이 시험이 떨어진다.
+/// ⚠ VoiceOver 가 실제로 읽는지는 여기서 못 잰다(사람 몫).
+#[test]
+fn a_tab_switch_is_announced_to_the_screen_reader() {
+    use warpui::platform::WindowStyle;
+
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        for msg in tab_preview_tabs() {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        let (_window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        app.update(move |ctx| {
+            handle.update(ctx, |view, vctx| {
+                view.pump(vctx);
+                assert!(view.a11y_log_for_test.is_empty(), "첫 스냅샷을 읽었다");
+                let switch = serde_json::from_value(serde_json::json!({"t": "status", "windows": [
+                    {"index": 0, "name": "하나", "wid": 10},
+                    {"index": 1, "name": "둘", "wid": 20, "active": true},
+                    {"index": 2, "name": "셋", "wid": 30},
+                    {"index": 3, "name": "원격", "wid": 40, "remote": true},
+                    {"index": 4, "name": "옛 서버"},
+                ]}))
+                .unwrap();
+                tx.send(LinkEvent::Message(Box::new(switch))).unwrap();
+                view.pump(vctx);
+                assert!(
+                    view.a11y_log_for_test.iter().any(|l| l.contains("둘")),
+                    "탭 전환이 방송되지 않았다: {:?}",
+                    view.a11y_log_for_test
+                );
+            });
+        });
+    });
+}
