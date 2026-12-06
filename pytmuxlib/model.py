@@ -332,6 +332,8 @@ class Pane:
         # 자작 증분 토크나이저(vtparse.VTTokenizer)를 패널에 상주시켜 native 화면에 직접
         # 디스패치한다(콜론SGR·XTMODKEYS·kitty·alt·partial-CSI 를 1급 처리 — feed 전
         # 정규식 우회 불필요). alt 전환은 _on_alt_transition 콜백으로 라우팅한다.
+        self.kbd_main = []   # kitty 키보드 프로토콜 플래그 스택(메인 화면) — pytmux-785
+        self.kbd_alt = []    # 대체 화면 스택(스펙: 두 화면은 각자 독립 스택)
         self._tok = self._make_tokenizer()
         # §1.7 중첩 능동 감지: XTVERSION 질의(ESC[>0q)가 read 경계에 걸쳐 쪼개져도
         # 놓치지 않게 직전 청크 꼬리(질의 길이-1 바이트)를 보관(serverpty 스캔용).
@@ -475,6 +477,7 @@ class Pane:
         self.screen = self._main
         self._child_wrote = False     # 새 셸 = 새로 빈 화면(pytmux-418)
         # 새 셸용으로 토크나이저 재생성(증분 상태/디코더 초기화).
+        self.kbd_main, self.kbd_alt = [], []   # 새 셸 = 키보드 모드 없음(pytmux-785)
         self._tok = self._make_tokenizer()
         # NESTED_ATTACH: 새 셸이므로 NEST carry/ssh 목적지 기록도 무효(이전 셸의
         # 목적지로 자동 승격하지 않게 — 다음 ssh 가 다시 기록한다).
@@ -596,6 +599,10 @@ class Pane:
             "rows": self.rows,
             "mouse_modes": sorted(self._mouse_modes),
             "mouse_sgr": self.mouse_sgr,
+            # kitty 키보드 프로토콜 스택(pytmux-785) — 안 넘기면 재시작 뒤 앱은 켠 줄
+            # 아는데 서버는 0 이라 키가 레거시로 간다(마우스 모드를 넘기는 것과 같은 이유).
+            "kbd_main": list(self.kbd_main),
+            "kbd_alt": list(self.kbd_alt),
             # 트래킹 소유 프로세스 그룹도 넘긴다 — PTY/셸은 재시작을 가로질러 살아
             # 있으므로 pgid 도 그대로 유효하고, 안 넘기면 복원된 플래그의 stale 여부를
             # 새 이미지가 영영 판정 못 한다(앱이 다음 켜기를 낼 때까지).
@@ -694,6 +701,17 @@ class Pane:
             self.feed(f"\x1b[{acy};{acx}H".encode("ascii"))
             if ac.get("hidden"):
                 self.feed(b"\x1b[?25l")
+        # 키보드 스택 복원 — alt 재진입(?1049h)이 kbd_alt 를 비우므로 **맨 끝**에서 한다.
+        self.kbd_main = self._kbd_list(d.get("kbd_main"))
+        self.kbd_alt = self._kbd_list(d.get("kbd_alt")) if self.alt_active else []
+
+    @classmethod
+    def _kbd_list(cls, v) -> list:
+        if not isinstance(v, list):
+            return []
+        out = [x & cls._KBD_ALL_BITS for x in v if isinstance(x, int)
+               and not isinstance(x, bool)]
+        return out[-cls.KBD_STACK_MAX:]
 
     def reset_mouse_modes(self) -> None:
         """마우스 트래킹 상태를 전부 끈다(새 셸 respawn·stale 회수 공용).
@@ -888,7 +906,55 @@ class Pane:
         """native VT 토크나이저 생성(현재 _main 을 가리키게)."""
         from .vtparse import VTTokenizer
         return VTTokenizer(self._main, alt_hook=self._on_alt_transition,
-                           osc_hook=self._on_osc)
+                           osc_hook=self._on_osc, kbd_hook=self._on_kbd)
+
+    # ── kitty 키보드 프로토콜 플래그 스택(pytmux-785 S1) ─────────────────────
+    # 스펙: https://sw.kovidgoyal.net/kitty/keyboard-protocol/ — push `CSI > f u`(f 생략=0,
+    # 가득 차면 가장 오래된 것을 밀어낸다) · pop `CSI < n u`(n 생략=1, 비우면 플래그 전부
+    # 리셋) · set `CSI = f ; m u`(m 1=교체 2=OR 3=AND-NOT, 생략=1) · query `CSI ? u` →
+    # `CSI ? flags u`. 메인/대체 화면은 각자 독립 스택이다.
+    # ⚠ 스펙이 말하지 않는 것(대체 화면 이탈·RIS 때 스택)은 우리가 정한다: 대체 화면
+    # 스택은 이탈 시 비우고, RIS 는 둘 다 비운다(앱이 pop 없이 죽어도 셸에 kbd 가 안 남게).
+    KBD_STACK_MAX = 100
+    KBD_SUPPORTED = 0b1          # 1단계: disambiguate(1)만 지원. 질의 응답은 이 비트로 마스킹.
+    _KBD_ALL_BITS = 0b11111
+
+    @property
+    def kbd_stack(self) -> list:
+        return self.kbd_alt if self.alt_active else self.kbd_main
+
+    @property
+    def kbd_flags(self) -> int:
+        """현재 화면 스택 맨 위 플래그에서 **우리가 지원하는 비트만** 남긴 값."""
+        st = self.kbd_stack
+        return (st[-1] & self.KBD_SUPPORTED) if st else 0
+
+    def _on_kbd(self, op: str, args: list) -> None:
+        if op == "ris":
+            self.kbd_main, self.kbd_alt = [], []
+            return
+        st = self.kbd_stack
+        if op == "push":
+            f = (args[0] if args else 0) & self._KBD_ALL_BITS
+            st.append(f)
+            if len(st) > self.KBD_STACK_MAX:
+                del st[0]                      # 가장 오래된 것을 밀어낸다
+        elif op == "pop":
+            n = args[0] if args and args[0] > 0 else 1
+            del st[max(0, len(st) - n):]       # 빈 스택이면 무시 · 비우면 플래그 0
+        elif op == "set":
+            f = (args[0] if args else 0) & self._KBD_ALL_BITS
+            mode = args[1] if len(args) > 1 else 1
+            if mode == 0:
+                mode = 1
+            if mode not in (1, 2, 3):
+                return
+            if not st:
+                st.append(0)
+            cur = st[-1]
+            st[-1] = (f if mode == 1 else cur | f if mode == 2 else cur & ~f)
+        elif op == "query":
+            self._reply_to_child("\x1b[?%du" % self.kbd_flags)
 
     def _on_osc(self, code: str, param: str) -> None:
         """타이틀 밖의 OSC 를 관찰자에게 넘긴다(셸 통합 = OSC 133/7).
@@ -964,6 +1030,7 @@ class Pane:
         if self.alt_active:
             return
         self._alt = self._make_alt_screen(self.cols, self.rows)   # LNM 은 안 켠다(§__init__)
+        self.kbd_alt = []      # 새 대체 화면 = 빈 키보드 스택(pytmux-785)
         # 토크나이저를 alt 화면으로 재지정한다(FSM 상태는 보존).
         self._tok.set_screen(self._alt)
         self.screen = self._alt
@@ -975,6 +1042,7 @@ class Pane:
         if not self.alt_active:
             return
         self._alt = None
+        self.kbd_alt = []      # 대체 화면을 떠나면 그 스택은 버린다(pytmux-785)
         self.screen = self._main
         self._tok.set_screen(self._main)
         self.alt_active = False
