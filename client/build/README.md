@@ -58,7 +58,7 @@ python-build-standalone 의 CPython 3.12(가지치기)다. pytmux·파이썬이 
 (Windows `%LOCALAPPDATA%\pytmux\runtime\<id>\` · macOS `~/Library/Application Support/pytmux/runtime/<id>/`)
 에 풀고 그 파이썬으로 정본 `start-server` 를 부른다. 서버는 분리 데몬이라 **GUI 를 닫아도 산다**(pytmux-740).
 굽는 것은 `client/scripts/build_runtime.py`, 싣는 것은 `build_release.ps1`·`build_release.sh`
-(macOS arm64) 다 — 이진 크기가 Windows 약 15MB · macOS 약 23MB 는다. macOS 런타임이 libpython 에
+(macOS arm64) 다 — 이진 크기가 Windows 약 14MB · macOS 약 11MB 는다(덩어리 크기 · 2026-12-06 pytmux-778 덜어내기 뒤 · 항목별 표는 `python3 client/scripts/runtime_inventory.py <덩어리>`). macOS 런타임이 libpython 에
 정적으로 링크한 서드파티 여덟(OpenSSL 3·SQLite 등)의 고지는 `client/runtime/licenses/pbs-*` 에 있고
 `THIRD-PARTY-NOTICES.md` 에 실린다(고르는 법 = `build_runtime.py` 의 `PBS_STATIC_NOTICES`).
 Intel 맥·리눅스 판에는 런타임 덩어리가 없다.
