@@ -17026,6 +17026,34 @@ fn the_wheel_over_a_content_pane_scrolls_the_document_by_three_lines() {
 }
 
 #[test]
+fn a_korean_doc_segment_is_one_run_sized_to_its_cells_not_a_box_per_glyph() {
+    // pytmux-770: about 탭의 «클 라 이 언 트» — 와이드 글자마다 2칸 상자를 주면 13pt 한글이
+    // 상자보다 좁아 벌어졌다. 조각은 한 덩어리로 그리고 조각 전체 폭만 칸에 맞춘다.
+    assert_eq!(SessionView::doc_run_cells("클라이언트  "), Some(12));
+    assert_eq!(SessionView::doc_run_cells("서버 pid  "), Some(10));
+    assert_eq!(SessionView::doc_run_cells("Woojin Kim"), None, "ASCII 는 자연폭 그대로");
+    // 호출부: 그려진 조각 목록에 한글 키 조각이 **통째로** 있다(옛 길은 글자마다 따로 그렸다).
+    let (view, _tx, _sent) = content_view();
+    let pane = view.state.layout().unwrap().panes[0].clone();
+    let key = view
+        .content_lines(&pane)
+        .into_iter()
+        .flatten()
+        .find(|s| s.role == proto::content::Role::Key && s.text.chars().filter(|c| !c.is_ascii()).count() >= 2)
+        .expect("about 표에 비ASCII 키 조각이 없다(언어가 영어로 떴나?)");
+    let painted = painted_after_setup(
+        vec![content_layout(), content_fallback_screen(), content_reply()],
+        &[],
+        measured,
+    );
+    assert!(
+        painted.iter().any(|t| t.trim_end() == key.text.trim_end()),
+        "{:?} 가 한 덩어리로 안 그려졌다: {painted:?}",
+        key.text
+    );
+}
+
+#[test]
 fn a_link_line_answers_with_its_address_at_the_cell_under_the_pointer() {
     let (view, _tx, _sent) = content_view();
     let pane = view.state.layout().unwrap().panes[0].clone();

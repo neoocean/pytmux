@@ -14273,7 +14273,32 @@ impl SessionView {
         }
     }
 
-    /// 콘텐츠 패널마다 문서 한 장 — 보이는 줄만 칸 격자에 맞춰 놓는다(키의 «한 줄·한 쪽» 단위와 같다).
+    /// 문서 조각 하나 = **한 덩어리 글자**(pytmux-770).
+    ///
+    /// 콘텐츠 탭은 단말 격자가 아니라 문서다. [`mono_row`](Self::mono_row) 처럼 와이드 글자마다
+    /// 2칸 상자를 주면 13pt 한글 글리프가 상자보다 좁아 «클 라 이 언 트» 로 벌어졌다
+    /// (macOS 실측 · 2026-12-06). 그래서 조각 안 글자는 셰이퍼가 자연폭으로 붙여 그리고,
+    /// **조각 전체가 차지하는 폭만** `칸수 × 칸너비` 로 고정한다 — 표·키 열은 정본과 같은
+    /// 칸 단위로 맞는다(`proto::content::fold` 가 칸으로 채운 공백이 그 차이를 받는다).
+    fn doc_run(&self, text: &str, size: f32, color: ColorU) -> Box<dyn Element> {
+        let el = self.text(text.to_owned(), size, color);
+        let Some((cell_w, _)) = self.cell_px.get() else { return el };
+        match Self::doc_run_cells(text) {
+            Some(cells) => CellBox::new(el, cell_w * cells as f32).finish(),
+            None => el,
+        }
+    }
+
+    /// [`doc_run`](Self::doc_run) 이 조각 **전체**에 줄 칸 수 — 인쇄 가능한 ASCII 뿐이면 `None`
+    /// (자연폭이 곧 칸 폭이라 덮어쓰지 않는다 · `mono_row` 와 같은 이유).
+    pub(crate) fn doc_run_cells(text: &str) -> Option<usize> {
+        if text.chars().all(|c| c.is_ascii() && !c.is_ascii_control()) {
+            return None;
+        }
+        Some(text.chars().map(proto::compose::char_advance).sum())
+    }
+
+    /// 콘텐츠 패널마다 문서 한 장 —보이는 줄만 칸 격자에 맞춰 놓는다(키의 «한 줄·한 쪽» 단위와 같다).
     fn content_overlays(&self) -> Vec<Box<dyn Element>> {
         let Some(layout) = self.state.layout() else { return Vec::new() };
         let Some((cw, ch)) = self.cell_px.get() else { return Vec::new() };
@@ -14293,7 +14318,7 @@ impl SessionView {
                             proto::content::Role::Heading => {
                                 self.text(seg.text.trim_start_matches("# ").to_owned(), 13., color)
                             }
-                            _ => self.mono_row(&seg.text, 13., color),
+                            _ => self.doc_run(&seg.text, 13., color),
                         };
                         row = row.with_child(el);
                     }
