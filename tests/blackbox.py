@@ -224,7 +224,7 @@ class BlackboxServer:
         reader, writer = await _wire_ipc.open_connection(self.endpoint)
         hello = {"t": "hello", "proto": _WIRE_PROTO, "cols": cols, "rows": rows, "token": token}
         if caps is not None:
-            hello["caps"] = list(caps)
+            hello["caps"] = caps if isinstance(caps, str) else list(caps)   # str = 잘못된 caps 시험용
         await _wire_write(writer, hello)
         c = Client(reader, writer)
         self.clients.append(c)
