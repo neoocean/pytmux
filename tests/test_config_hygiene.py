@@ -226,6 +226,29 @@ async def test_isolate_config_is_idempotent_and_overrides_the_shell():
             assert keymap.load_config()["mouse"] is True, "셸의 설정이 읽혔다"
 
 
+async def test_the_issue_context_key_never_lands_in_the_user_state_home():
+    """pytmux-777 — 시험 서버가 사용자의 `~/.local/state/pytmux/issue-context.key` 를
+    읽고 **만들던** 자리. 러너·하니스가 `XDG_STATE_HOME` 을 임시 디렉터리로 세운다."""
+    from pytmuxlib import ipc, issue_pane_context as context
+    path = os.environ.get("XDG_STATE_HOME")
+    assert path and os.path.isdir(path), "XDG_STATE_HOME 이 안 세워졌다"
+    assert run.HERMETIC_STATE == path and harness.HERMETIC_STATE == path, (
+        run.HERMETIC_STATE, harness.HERMETIC_STATE, path)
+    assert hermetic.isolate_state_home() == path, "다시 부르면 디렉터리가 또 생긴다"
+    if ipc.IS_WINDOWS:
+        return  # Windows 는 default_state_dir() 로 간다 — 하니스의 LOCALAPPDATA 격리 몫
+    with tempfile.TemporaryDirectory() as root:
+        user_state = os.path.join(root, ".local", "state")
+        # 대조군: 위생을 걷으면(=고치기 전) 키 자리가 사용자 홈 아래다.
+        with _env(HOME=root, XDG_STATE_HOME=None, PYTMUX_HOME=None):
+            leaked = str(context._key_path())
+        assert leaked.startswith(user_state), leaked
+        # 본시험: 세운 채로는 같은 홈이어도 임시 디렉터리 아래다.
+        with _env(HOME=root, PYTMUX_HOME=None):
+            guarded = str(context._key_path())
+        assert guarded.startswith(path) and not guarded.startswith(user_state), guarded
+
+
 async def test_the_combined_gate_hands_the_guard_to_its_children():
     """합본 게이트가 **자식 env** 에 위생을 실어 준다 — cargo 스텝까지(pytmux/pytmux-202).
 

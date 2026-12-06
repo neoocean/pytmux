@@ -32,6 +32,7 @@ from pytmuxlib import ipc  # noqa: E402
 # **하니스를 직접 import 하는 경로**(임시 진단 스크립트·에디터 러너)까지 덮기 위해서다.
 # 이미 세워져 있으면(러너가 먼저 돌았으면) 그 파일을 그대로 쓴다.
 HERMETIC_CONFIG = hermetic.isolate_config()
+HERMETIC_STATE = hermetic.isolate_state_home()  # pytmux-777 · hermetic.py 맨 아래
 
 IS_WINDOWS = os.name == "nt"
 

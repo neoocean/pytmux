@@ -222,6 +222,7 @@ os.environ.pop("PYTMUX_HOME", None)
 # 열었다. 그래서 설정만은 **거두지 말고 세운다**(거두면 또 떨어진다). 왜 이것이
 # 읽기·쓰기 양쪽 문제인지와 Rust 쪽 선례는 `tests/hermetic.py` 머리말.
 HERMETIC_CONFIG = hermetic.isolate_config()
+HERMETIC_STATE = hermetic.isolate_state_home()  # pytmux-777 · hermetic.py 맨 아래
 
 # 같은 위생 축(2026-08-05): 셸의 `NO_COLOR` 도 여기서 거둔다. Claude Code 툴 환경은
 # `NO_COLOR=1` 을 심는데, 그러면 Textual 이 Monochrome 필터를 물어 **색을 단언하는

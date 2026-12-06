@@ -62,3 +62,23 @@ def isolate_config() -> str:
     os.environ["PYTMUX_CONFIG"] = path
     os.environ[_MARK] = "1"
     return path
+
+
+# 같은 모양의 두 번째 자리(pytmux/pytmux-777): Unix 에서 `issue_pane_context._key_path()` 는
+# `PYTMUX_HOME` 이 없으면 `$XDG_STATE_HOME`(없으면 `~/.local/state`)/pytmux 로 간다. 위생이
+# `PYTMUX_HOME` 을 거두므로 시험 서버가 **사용자의 진짜 `issue-context.key`** 를 읽고, 없으면
+# 만들었다(serverio 기동의 `load_install_key(create=True)`). 그 변수를 쓰는 곳은 그 함수
+# 하나뿐이라 세워도 다른 경로를 안 바꾼다.
+_STATE_MARK = "PYTMUX_TEST_STATE_ISOLATED"
+
+
+def isolate_state_home() -> str:
+    """`XDG_STATE_HOME` 을 **빈 임시 디렉터리로 세운다**. 규칙은 `isolate_config` 와 같다 —
+    멱등(부모가 세웠으면 그대로) · 셸이 export 한 값도 덮어쓴다."""
+    cur = os.environ.get("XDG_STATE_HOME")
+    if os.environ.get(_STATE_MARK) == "1" and cur and os.path.isdir(cur):
+        return cur
+    path = tempfile.mkdtemp(prefix="pytmux-test-state-")
+    os.environ["XDG_STATE_HOME"] = path
+    os.environ[_STATE_MARK] = "1"
+    return path
