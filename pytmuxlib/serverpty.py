@@ -19,7 +19,7 @@ import time
 from . import ipc, proc, pty_backend, sshwrap
 from .issue_pane_context import ENV_DEVICE_ID, ENV_PANE_REF
 from .model import Pane, Session, coalesce_alt_repaints
-from .protocol import FEED_SLICE, MIN_H, MIN_W
+from .protocol import ECHO_WINDOW, FEED_SLICE, MIN_H, MIN_W
 from .ptyhostclient import _RemotePtyProcess
 
 
@@ -710,6 +710,19 @@ class ServerPtyMixin:
         # 동기화 출력(DEC 2026, BSU/ESU) 추적: 프레임 도중 flush 가 반쪽 화면을
         # 보내 무작위 깨짐이 나지 않게 _flush_loop 가 이 플래그로 송신을 미룬다.
         pane.update_sync_output(data)
+        # 입력 빠른 길(pytmux-782 S2): 방금 키를 받은 패널의 출력(=에코)이면 다음 30Hz
+        # 틱을 기다리지 않고 flush 를 당긴다. ⛔ 드레인 중(대량 출력)·버스트·동기화
+        # 프레임 도중에는 안 당긴다 — `cat 큰파일` 중 키를 눌러도 빈도는 지금과 같고,
+        # DEC 2026 프레임은 ESU 가 온 그 슬라이스에서야 당겨진다(반쪽 화면 없음).
+        # (flush 본문도 같은 sync_holding 을 다시 본다 — 여기 조건은 헛깨움을 막는 것이고
+        #  반쪽 화면을 막는 권위는 본문이다. 뮤테이션으로 이 줄만 지우면 시험이 안 운다.)
+        if pane._input_at >= 0:
+            now = time.monotonic()
+            if (now - pane._input_at <= ECHO_WINDOW
+                    and pane._feed_task is None
+                    and pane._burst_run < BURST_RUN
+                    and not pane.sync_holding(now)):
+                self._kick_flush()
         # 마우스 트래킹 모드 추적(DECSET 1000/1002/1003/1006). 바뀌면 클라이언트가
         # 패스스루 여부를 알도록 레이아웃(패널별 mouse 플래그 포함)을 다시 보낸다.
         if pane.update_mouse_modes(data):

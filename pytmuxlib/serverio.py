@@ -22,7 +22,7 @@ from . import foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
 from . import issue_focus, issue_pane_context
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session
-from .protocol import (FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
+from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
                        MAX_W, MIN_H, MIN_W, PROTO_VERSION,
                        clamp_dim, frame_msg, read_msg, write_frames, write_msg)
 from .servercmd import DYNAMIC, FULL, HANDLED, _CMD_TABLE
@@ -1098,10 +1098,41 @@ class ServerIOMixin:
         new = asyncio.create_task(self._flush_loop())
         new.add_done_callback(self._on_flush_done)
 
+    def _kick_flush(self):
+        """입력 빠른 길(pytmux-782 S2): 다음 30Hz 틱을 기다리지 않고 flush 를 한 번 당긴다.
+
+        `_ingest_slice` 가 「방금 키를 받은 패널에 출력이 왔다」고 볼 때 부른다. 직전
+        flush 로부터 FAST_MIN_GAP 이 안 지났으면 그만큼 뒤로 미뤄 **묶는다**(자동 반복
+        키여도 ≤~125Hz · 에코가 두 읽기로 쪼개져 와도 한 flush). 루프가 아직 없으면
+        (기동 전·테스트 스텁) 아무것도 안 한다 — 틱이 그대로 받친다."""
+        ev = getattr(self, "_flush_kick", None)
+        if ev is None or ev.is_set() or getattr(self, "_kick_timer", None) is not None:
+            return
+        wait = FAST_MIN_GAP - (time.monotonic() - self._last_flush_at)
+        if wait <= 0:
+            ev.set()
+            return
+
+        def fire():
+            self._kick_timer = None
+            ev.set()
+        self._kick_timer = asyncio.get_running_loop().call_later(wait, fire)
+
     async def _flush_loop(self):
         interval = 1.0 / FLUSH_HZ
+        # 틱(하한 박자)과 킥(입력 빠른 길) 둘 다 같은 본문을 지난다. 킥은 틱을 앞당길
+        # 뿐이라, 킥 뒤의 다음 틱은 다시 한 interval 뒤다(빈도 상한 = 킥 + 30Hz).
+        self._flush_kick = kick = asyncio.Event()
+        self._kick_timer = None
+        self._last_flush_at = 0.0
         while self.running:
-            await asyncio.sleep(interval)
+            try:
+                await asyncio.wait_for(kick.wait(), interval)
+                kicked = True
+            except asyncio.TimeoutError:
+                kicked = False
+            kick.clear()
+            self._last_flush_at = time.monotonic()
             for c in self.clients:
                 if c.session is None:
                     c.preview_wid = None
@@ -1153,7 +1184,10 @@ class ServerIOMixin:
                 # 끝난 직후가 정확히 그 순간이고, 화면 변경에 묶으면 마지막 항목이
                 # 영영 안 간다. 빈도는 플러그인의 프레임 카운터가 줄인다.
                 for p in win.panes():
-                    self._append_claude_frames(frames_by_client, clients, p)
+                    # 킥 flush 는 Claude 쪽 프레임을 건너뛴다 — 그 디바운스가 **프레임
+                    # 수**로 세어져(_XC_TAIL_FRAMES 등) 킥이 벽시계를 당기면 안 된다.
+                    if not kicked:
+                        self._append_claude_frames(frames_by_client, clients, p)
                     self._append_cwd_frames(frames_by_client, clients, p)
                 # ⛔ 클립보드는 **활성 창 밖에서도** 걷는다(검수 2026-09-05 S-3).
                 # 위 둘과 한 줄에 있었는데, 그 셋은 뜻이 같지 않다: cwd·claude 는
@@ -1183,8 +1217,11 @@ class ServerIOMixin:
                 # Claude Code 상태/사용량 갱신(+ 비활성 탭 완료 감지, #22).
                 # 새 휴리스틱(프롬프트/토큰/권한모드)이 특정 화면에서 터져도 flush
                 # 루프 전체(=모든 클라 렌더)가 죽지 않게 가드한다(§10 안정성).
+                # 킥 flush 에서는 건너뛴다(pytmux-782 S2): 스캔의 안정 판정은 **프레임
+                # 수**다(_DONE_IDLE_FRAMES 등 — 30Hz 를 전제로 한 시간). 스캔은 dirty 가
+                # 아니라 _feed_seq 로 게이트하므로 다음 틱이 놓친 것을 그대로 줍는다.
                 try:
-                    if self.plugins.server_scan(self, sess, win):
+                    if not kicked and self.plugins.server_scan(self, sess, win):
                         status_changed = True
                 except Exception:
                     self._log_error("scan_claude")
@@ -2168,6 +2205,8 @@ class ServerIOMixin:
             try:
                 if pp.pty is not None:
                     pp.pty.write(data)
+                    if not msg.get("mouse"):
+                        pp._input_at = time.monotonic()   # pytmux-782 S2
             except OSError:
                 pass
             return
@@ -2212,6 +2251,7 @@ class ServerIOMixin:
             try:
                 if t.pty is not None:
                     t.pty.write(data)
+                    t._input_at = time.monotonic()   # 입력 빠른 길 창(pytmux-782 S2)
             except OSError:
                 pass
 

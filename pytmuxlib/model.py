@@ -387,6 +387,9 @@ class Pane:
         # 드레인 경로(pause 백프레셔·repaint coalesce·슬라이스 양보)로 돌리는 데 쓴다.
         self._burst_run = 0
         self._burst_ts = 0.0
+        # 입력 빠른 길(pytmux-782 S2): 마지막으로 키(마우스 아님)를 이 패널 PTY 에 쓴
+        # 시각(monotonic). ECHO_WINDOW 안의 출력이면 서버가 flush 를 당긴다.
+        self._input_at = -1.0
         self.scroll = 0          # 0 = live(맨 아래), 양수 = 위로 N 행
         self.dirty = True
         # 행 단위 재직렬화 캐시(#8): 직전 render 의 행 직렬화 결과(라이브 뷰 한정).
