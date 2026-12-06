@@ -1,0 +1,240 @@
+"""플러그인 제거의 자 — «기능 그대로» 를 재는 표면 골든 (pytmux-800 · S01 · M0).
+
+# 왜 있나
+
+플러그인 개념을 걷어내는 동안(시나리오 `pytmux/plugin_removal_scenario_2026-12-06`
+R1·R11·R15) 기능이 하나도 빠지지 않았음을 **기계가** 재야 한다. 지금 «플러그인이 낸 것»
+은 런타임에 레지스트리가 모아 준 결과로만 존재한다 — 레지스트리를 걷어내면 그 모집단을
+다시 물을 곳이 없다. 그래서 걷어내기 **전에** 사진을 찍어 `fixtures/plugin_removal_surface.json`
+에 얼려 둔다.
+
+# 무엇을 어떻게 뽑나 — 레지스트리를 «묻지» 않고 «최종 표» 를 읽는다
+
+수집기는 레지스트리에게 «네가 무엇을 기여했나» 를 묻지 않는다. 각 표면을 **소비자가 실제로
+쓰는 최종 값**으로 읽는다 — 정본 클라가 표를 합치는 자리(`clientcmd` 의 `COMMANDS +
+plugins.commands` 등)와 같은 식, 서버가 실제로 내보내는 `status` 프레임, 실제로 쓰인
+`opts.json`, 실제 패널 직렬화(`export_state`). 그래서:
+
+- 지금은 «코어 표 ∪ 레지스트리 기여» 가 최종 값이고,
+- 레지스트리가 사라진 뒤에는 코어 표가 그 줄을 **직접** 들고 있어야 같은 값이 나온다.
+
+`_registry()` 가 레지스트리를 못 찾으면(=S13 이 지운 뒤) 빈 기여로 취급한다. 그때 골든
+줄이 사라지면 그것이 곧 «옮기다 흘린 기능» 이다. ⚠ 레지스트리 합치기가 정적 표로 접히는
+단계(S04·S08·S10·S12)는 **이 파일의 합치기 줄도 같은 CL 에서 그 표를 읽게** 바꾼다 —
+이 수집기는 정본의 합치기 자리를 베낀 것이므로, 정본이 바뀌면 같이 바뀐다.
+
+# 판정
+
+골든 ⊆ 지금 (허용 목록 `ALLOWED_REMOVALS` 만 예외). 늘어난 줄은 실패가 아니다 — 이 자는
+«빠짐» 만 잰다. 그래서 골든은 다시 찍을 일이 없다(얼린다). `--write` 는 빠진 줄이 허용
+목록 밖이면 **거절한다** — 줄을 지우고 사진을 새로 찍어 자를 속이는 길을 막는다.
+
+명령줄:
+    python3 tests/surface_golden.py           # 지금 표면과 골든 대조(rc 0 = 허용 밖 빠짐 0)
+    python3 tests/surface_golden.py --dump    # 지금 표면을 줄로 찍는다
+    python3 tests/surface_golden.py --write   # 골든을 새로 찍는다(허용 밖 빠짐이 있으면 거절)
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+GOLDEN = os.path.join(HERE, "fixtures", "plugin_removal_surface.json")
+
+# 허용 목록 — 골든에서 빠져도 되는 줄. 처음에는 비어 있다(pytmux-800 §하려는 것 3).
+# S03(pytmux-802, 플러그인 관리 표면 걷기)만 아래 줄을 올린다:
+#   command:plugins · command:plugin-manager · setting:plugins · status:disabled_plugins ·
+#   status:plugins · opts:disabled_plugins (+ 그 명령의 completion:/noarg: 줄)
+# 그 밖의 줄을 여기 올리는 것은 «기능을 뺀다» 는 결정이다 — 사람 결정 없이 올리지 않는다.
+ALLOWED_REMOVALS: frozenset = frozenset()
+
+# S03 이 올릴 수 있는 줄의 전부(시험이 `ALLOWED_REMOVALS ⊆ S03_PERMITTED` 를 잰다).
+# `opts:plugin_opts`·`plugin-opts:*`·`plugin-state:*` 는 여기 **없다** — D1(와이어
+# `plugin_*` 이름 유지)과 S09 의 호환 읽기가 그 키를 지킨다.
+S03_PERMITTED: frozenset = frozenset({
+    "command:plugins", "command-cat:plugins=설정/기타", "completion:plugins",
+    "noarg:plugins", "command:plugin-manager", "completion:plugin-manager",
+    "setting:plugins", "status:disabled_plugins", "status:plugins",
+    "opts:disabled_plugins",
+})
+
+
+def _registry():
+    """레지스트리가 아직 있으면 정본과 같은 방식(`load()`)으로 불러 온다. 없으면 None.
+
+    ⚠ 이 함수는 «기여를 묻는» 자리가 아니라 **정본 클라의 합치기를 재현하는** 자리에서만
+    쓴다. 레지스트리가 사라지면 None → 합치기는 코어 표만 남는다."""
+    try:
+        from pytmuxlib import plugins
+    except Exception:
+        return None
+    load = getattr(plugins, "load", None)
+    return load() if load else None
+
+
+def _seq(reg, attr):
+    if reg is None:
+        return []
+    v = getattr(reg, attr, None)
+    if callable(v):
+        v = v()
+    return v or []
+
+
+def static_surface() -> set:
+    """정본 클라·서버의 **최종 표**에서 뽑는 줄(서버 기동 없이)."""
+    from pytmuxlib import clientutil as cu
+    from pytmuxlib import protocol, serverremote
+
+    reg = _registry()
+    out = set()
+
+    # 명령 — clientcmd 의 `all_commands = COMMANDS + self.plugins.commands` 와 같은 합치기.
+    for name, _desc, cat in list(cu.COMMANDS) + list(_seq(reg, "commands")):
+        out.add(f"command:{name}")
+        out.add(f"command-cat:{name}={cat}")
+    # 무인자 — `COMMAND_NOARG | self.plugins.noarg`.
+    for name in set(cu.COMMAND_NOARG) | set(_seq(reg, "noarg")):
+        out.add(f"noarg:{name}")
+    # 선택지 — `{**COMMAND_OPTIONS, **self.plugins.command_options}`.
+    opts = {**cu.COMMAND_OPTIONS, **(dict(_seq(reg, "command_options")) if reg else {})}
+    for name, specs in opts.items():
+        out.add(f"option:{name}")
+        for spec in specs or ():
+            for c in (spec.get("choices") or ()):
+                val = c[1] if isinstance(c, (list, tuple)) and len(c) >= 2 else c
+                out.add(f"option-choice:{name}={val}")
+    # 자동완성 — clientcmd 의 `COMPLETIONS + self.plugins.completions`(이력 제외).
+    for c in list(cu.COMPLETIONS) + list(_seq(reg, "completions")):
+        out.add(f"completion:{c}")
+    # 패널 범위 — `PANE_SCOPED_CMDS ∪ plugins.pane_scoped`.
+    for name in set(cu.PANE_SCOPED_CMDS) | set(_seq(reg, "pane_scoped")):
+        out.add(f"pane-scoped:{name}")
+    # 메뉴 줄 — clientscreens 의 `MENU_ITEMS` + `plug.menu_items`.
+    for key, _label in list(cu.MENU_ITEMS) + list(_seq(reg, "menu_items")):
+        out.add(f"menu:{key}")
+    # 설정 줄 — clientcmd 의 `SETTINGS` + `plugins.settings()`(descs, cats).
+    descs, cats = (reg.settings() if reg is not None else ([], []))
+    for d in list(cu.SETTINGS) + list(descs):
+        out.add(f"setting:{d.get('key')}")
+    for cat in list(cu.SETTINGS_CATS) + list(cats):
+        out.add(f"setting-cat:{cat}")
+    # 중계 액션 — serverio 의 `_REMOTE_RELAY_ACTIONS or plugins.relay_actions()`.
+    for a in set(serverremote._REMOTE_RELAY_ACTIONS) | set(_seq(reg, "relay_actions")):
+        out.add(f"relay:{a}")
+    # 능력 — clientconn hello 의 `CLIENT_CAPS ∪ plugins.client_caps()` ·
+    # serverremote 링크 hello 의 `plugins.upstream_caps()`.
+    for c in set(protocol.CLIENT_CAPS) | set(_seq(reg, "client_caps")):
+        out.add(f"client-cap:{c}")
+    for c in _seq(reg, "upstream_caps"):
+        out.add(f"upstream-cap:{c}")
+    # 서버 액션 사상 — 팔레트 명령 이름이 서버의 어느 액션으로 가는가(pytmux-35).
+    if reg is not None and hasattr(reg, "plugin_command_action"):
+        for name, _d, _c in list(cu.COMMANDS) + list(_seq(reg, "commands")):
+            r = reg.plugin_command_action(name, [])
+            if r is not None:
+                out.add(f"action:{name}->{r[0]}")
+    return out
+
+
+async def dynamic_surface() -> set:
+    """서버를 실제로 띄워 읽는 줄 — status 프레임 칸 · opts.json 키 · 패널 직렬화 키.
+
+    격리는 `harness.server_only` 가 한다(PYTMUX_HOME 제거 · 임시 상태 디렉터리)."""
+    import harness
+
+    out = set()
+    async with harness.running_server() as (srv, _task, _sock):
+        sess = srv.ensure_default_session(80, 24)
+        st = srv._status_msg(sess)
+        for k in st:
+            out.add(f"status:{k}")
+        for w in st.get("windows") or ():
+            for k in w:
+                out.add(f"status-window:{k}")
+        pane = sess.tabs[0].window.root
+        for k in srv._pane_overview(pane):
+            out.add(f"overview:{k}")
+        srv._save_opts()
+        with open(srv.opts_path, encoding="utf-8") as f:
+            data = json.load(f)
+        for k, v in data.items():
+            out.add(f"opts:{k}")
+            if k == "plugin_opts" and isinstance(v, dict):
+                for pk in v:
+                    out.add(f"plugin-opts:{pk}")
+        state = pane.export_state()
+        for k in state.get("plugin_state") or {}:
+            out.add(f"plugin-state:{k}")
+    return out
+
+
+async def current_surface() -> list:
+    return sorted(static_surface() | await dynamic_surface())
+
+
+def load_golden() -> dict:
+    with open(GOLDEN, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def missing(golden_lines, now_lines, allowed=ALLOWED_REMOVALS) -> list:
+    """골든에 있는데 지금 없는 줄 중 허용 목록 밖의 것."""
+    now = set(now_lines)
+    return sorted(x for x in golden_lines if x not in now and x not in allowed)
+
+
+def _hygiene():
+    """시험 러너와 같은 위생 — 실 설정·실 토큰·실 상태를 안 밟는다."""
+    sys.path.insert(0, HERE)
+    sys.path.insert(0, ROOT)
+    os.environ.pop("NO_COLOR", None)
+    os.environ.setdefault("PYTMUX_CLAUDE_USAGE_API", "0")
+    if not os.environ.get("PYTMUX_CONFIG"):
+        import tempfile
+        fd, path = tempfile.mkstemp(prefix="pytmux-golden-cfg-")
+        os.close(fd)
+        os.environ["PYTMUX_CONFIG"] = path
+
+
+def main(argv) -> int:
+    _hygiene()
+    now = asyncio.run(current_surface())
+    if "--dump" in argv:
+        print("\n".join(now))
+        return 0
+    if "--write" in argv:
+        if os.path.exists(GOLDEN):
+            gone = missing(load_golden()["lines"], now)
+            if gone:
+                print("거절: 허용 목록 밖의 줄이 빠졌다 — 사진을 새로 찍어 자를 속일 수 없다.")
+                print("\n".join("  - " + x for x in gone))
+                return 1
+        doc = {"_": "pytmux-800 · 플러그인 제거 S01 표면 골든 — 얼린 사진. "
+                    "tests/surface_golden.py 가 대조한다. 손으로 고치지 말 것.",
+               "lines": now}
+        if os.path.exists(GOLDEN):
+            old = load_golden()
+            for k in ("baseline",):
+                if k in old:
+                    doc[k] = old[k]
+        with open(GOLDEN, "w", encoding="utf-8") as f:
+            json.dump(doc, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+        print(f"썼다: {GOLDEN} ({len(now)}줄)")
+        return 0
+    gone = missing(load_golden()["lines"], now)
+    if gone:
+        print(f"허용 목록 밖 빠짐 {len(gone)}줄:")
+        print("\n".join("  - " + x for x in gone))
+        return 1
+    print(f"OK: 골든 {len(load_golden()['lines'])}줄 · 허용 밖 빠짐 0")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
