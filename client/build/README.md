@@ -121,3 +121,21 @@ cargo 홈 → `/cargo`)를 중립 이름으로 바꾸고, 구운 뒤 **미러 �
 Textual TUI 와 이 GUI 둘), 퇴역한 제품의 이진을 두면 다음 사람이 그걸 받아 쓰게 된다.
 `check_mirror.py` ① 이 이름으로 가리키던 규칙도 같이 지웠다(없는 파일을 재는 규칙은
 아무것도 안 재면서 재는 척을 한다).
+
+## macOS `.app` 번들 (pytmux-787)
+
+`sh client/scripts/make_app_bundle.sh [out]` 이 `build/pytmux-gui-macos-arm64` 를 `pytmux-gui.app`
+(`Contents/MacOS` 이진 · `Info.plist`(번들 id `org.woojinkim.pytmux-gui` · 버전 · `NSHighResolutionCapable`) ·
+`Resources/pytmux.icns`)로 감싸 ad-hoc 서명(`codesign -s -`)하고 `--deep --strict` 로 검증한 뒤 `ditto` zip 을 낸다.
+⛔ **`.app` 은 `build/` 에 커밋하지 않는다**(공개 git 에 23MB blob 이 개정마다 한 벌 더 쌓인다) — 이진에서 조립되는 파생물이다.
+내장 런타임은 이진 안에 있고 `~/Library/Application Support/pytmux/runtime/` 로 풀려 번들 위치와 무관하다(실측: 번들 안 이진으로
+`--frame-dump` rc 0, 서버 자동 기동 확인).
+
+사람이 결정/실행해야 하는 것(Apple 계정 필요 — 시도하지 않았다):
+1. Apple Developer Program 가입, "Developer ID Application" 인증서를 키체인에 설치.
+2. 서명: `codesign --force --deep --options runtime --timestamp -s "Developer ID Application: <이름> (<TEAMID>)" pytmux-gui.app`
+   (hardened runtime 에서 내장 런타임 python 실행에 entitlement 가 필요한지 시험: `com.apple.security.cs.allow-unsigned-executable-memory` · `disable-library-validation`).
+3. 공증: `xcrun notarytool store-credentials pytmux --apple-id <id> --team-id <TEAMID> --password <앱 암호>` →
+   `ditto -c -k --keepParent pytmux-gui.app n.zip && xcrun notarytool submit n.zip --keychain-profile pytmux --wait` → `xcrun stapler staple pytmux-gui.app`.
+4. Pages 단계(`scripts/landing_downloads.py`, 리눅스 러너)는 서명할 수 없다 — 서명·공증된 zip 을 맥에서 만들어 릴리스 자산(GitHub Release)에 올리고 사이트는 그것을 링크할지 결정.
+5. Homebrew cask: 별도 tap 저장소 `homebrew-pytmux` 에 `Casks/pytmux-gui.rb`(`url` = 릴리스 zip · `sha256` · `app "pytmux-gui.app"`) — 공증 뒤에만 의미 있다.
