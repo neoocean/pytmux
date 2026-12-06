@@ -4,6 +4,18 @@
 //! (중복 키 금지 — 첫 등장 파일에만 둔다). 여기에는 GUI 에만 있는 원문이 남는다.
 
 pub static EN: &[(&str, &str)] = &[
+    // ── 서버가 없을 때의 판(pytmux-798) ──
+    ("서버에 연결되어 있지 않습니다", "Not connected to a server"),
+    ("서버 시작", "Start server"),
+    ("앱 종료", "Quit app"),
+    ("서버를 시작하는 중…", "Starting the server…"),
+    ("서버를 시작하지 못했습니다: {why}", "Could not start the server: {why}"),
+    ("서버를 시작하지 못했습니다", "Could not start the server"),
+    ("서버를 시작할 수 없습니다", "Cannot start a server here"),
+    (
+        "Enter 선택 · ←/→ 이동 · s 서버 시작 · q 앱 종료",
+        "Enter select · ←/→ move · s start server · q quit",
+    ),
     // ── 빈 상태(pytmux-405) ──
     ("찾는 중…", "Searching…"),
     // ── root_view.rs — 블록 데모 창 제목 줄(TUI 데모와 같은 원문 — 여기가 주인) ──

@@ -3445,6 +3445,11 @@ fn harness() -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
         std::env::temp_dir().join(format!("pytmux-gui-test-config-{}", std::process::id())),
     );
     let (link, tx, sent) = ServerLink::detached("/tmp/test.sock");
+    // ★ 송신기 한 벌을 **살려 둔다**(pytmux-798): 호출자가 `tx` 를 버리면 채널이 닫혀 링크가 EOF 를
+    //   읽고, 감독자의 재접속이 실패하면 뷰가 `ended` 가 된다 — «연결 안 됨» 판이 키를 먹으므로
+    //   그때부터 키 오라클이 시간에 따라 갈린다(`keys_typed_while_renaming…` 가 그렇게 흔들렸다).
+    //   EOF 를 보려는 시험은 `LinkEvent::Ended` 를 **명시해서** 보낸다.
+    std::mem::forget(tx.clone());
     // 글꼴은 값 하나다 — 그리지 않는 테스트에서는 어느 id 든 상관없다.
     (
         SessionView::with_font(link, warpui::fonts::FamilyId(0)),
@@ -17359,4 +17364,116 @@ fn search_match_highlight_style_from_the_server_reaches_the_painted_cells() {
         let want = (2..5).contains(&x) || (7..10).contains(&x);
         assert_eq!(hit(x), want, "칸 {x} 의 강조 배경");
     }
+}
+
+// ── «서버에 연결되어 있지 않습니다» 판(pytmux-798) ─────────────────────────────
+// 판이 서 있는지는 `ended` 가 쥔다. 단추는 서버 시작(0) · 앱 종료(1).
+
+static GONE_START_OK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static GONE_START_ERR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn fake_start_ok(_: &str) -> Result<(), String> {
+    GONE_START_OK.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+fn fake_start_err(_: &str) -> Result<(), String> {
+    GONE_START_ERR.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    Err("boom".to_owned())
+}
+
+/// 서버가 끝나(`Bye`) 판이 선 뷰. 서버 시작 길은 시험용으로 갈아 끼워 두었다.
+fn ended_view() -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(ServerMessage::Bye))).unwrap();
+    view.pump_headless();
+    assert!(view.is_ended());
+    (view, tx, sent)
+}
+
+#[test]
+fn server_gone_panel_stands_when_the_server_ended_and_renders() {
+    let (view, _tx, _sent) = ended_view();
+    assert!(view.ended.is_some(), "ended 에서 판이 안 섰다");
+    assert_eq!(view.gone_pick, 0, "처음 고른 단추는 서버 시작이어야 한다");
+    let _ = view.render_server_gone(); // 그려진다(패닉 없이)
+}
+
+#[test]
+fn server_gone_quit_button_requests_quit() {
+    let (mut view, _tx, _sent) = ended_view();
+    assert!(!view.quit_requested());
+    view.handle_key(Key::Right, Mods::NONE);
+    assert_eq!(view.gone_pick, 1);
+    view.handle_key(Key::Enter, Mods::NONE);
+    assert!(view.quit_requested(), "앱 종료가 quit_requested 를 안 세웠다");
+    let (mut view, _tx, _sent) = ended_view();
+    view.handle_key(Key::Char('q'), Mods::NONE);
+    assert!(view.quit_requested(), "q 단축키");
+    let (mut view, _tx, _sent) = ended_view();
+    assert!(view.panel_click(base::PanelTarget::ConfirmButton(1)));
+    assert!(view.quit_requested(), "마우스로 앱 종료");
+}
+
+#[test]
+fn server_gone_start_button_starts_the_server_and_reconnects() {
+    let (mut view, _tx, _sent) = ended_view();
+    let (connect, pushers) = reattaching_connector();
+    view.supervisor = proto::supervise::Supervisor::with_connector(true, connect);
+    view.server_starter = fake_start_ok;
+    let before = GONE_START_OK.load(std::sync::atomic::Ordering::SeqCst);
+    view.handle_key(Key::Enter, Mods::NONE); // 처음 고른 것 = 서버 시작
+    pump_until(&mut view, |v| !v.is_ended() && v.gone_start.is_none());
+    assert!(GONE_START_OK.load(std::sync::atomic::Ordering::SeqCst) > before, "서버 시작 길이 안 불렸다");
+    assert_eq!(pushers.lock().unwrap().len(), 1, "다시 붙지 않았다");
+    assert!(!view.quit_requested());
+}
+
+#[test]
+fn server_gone_start_failure_shows_the_reason_and_can_be_retried() {
+    let (mut view, _tx, _sent) = ended_view();
+    view.server_starter = fake_start_err;
+    view.handle_key(Key::Char('s'), Mods::NONE);
+    pump_until(&mut view, |v| v.gone_error.is_some());
+    assert_eq!(view.gone_error.as_deref(), Some("boom"));
+    assert!(view.is_ended(), "실패했는데 판이 걷혔다");
+    let _ = view.render_server_gone();
+    let n = GONE_START_ERR.load(std::sync::atomic::Ordering::SeqCst);
+    view.handle_key(Key::Enter, Mods::NONE); // 다시 고른다
+    pump_until(&mut view, |v| GONE_START_ERR.load(std::sync::atomic::Ordering::SeqCst) > n && v.gone_start.is_none());
+    assert_eq!(view.gone_error.as_deref(), Some("boom"));
+}
+
+#[test]
+fn reconnected_lifts_the_server_gone_panel() {
+    let (mut view, _tx, _sent) = ended_view();
+    view.gone_error = Some("옛 사유".into());
+    view.gone_pick = 1;
+    view.apply_lifecycle(Happening::Reconnected);
+    assert!(view.ended.is_none() && !view.is_ended(), "Reconnected 에 판이 안 걷혔다");
+    assert!(view.gone_error.is_none());
+    assert_eq!(view.gone_pick, 0);
+}
+
+#[test]
+fn keys_do_not_reach_the_pane_while_the_server_gone_panel_is_up() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    tx.send(LinkEvent::Message(Box::new(ServerMessage::Bye))).unwrap();
+    view.pump_headless();
+    assert!(view.is_ended());
+    sent.lock().unwrap().clear();
+    for key in [Key::Char('x'), Key::Char('a'), Key::Escape, Key::Backspace, Key::Up] {
+        view.handle_key(key, Mods::NONE);
+    }
+    view.handle_typed("한글");
+    view.handle_paste("붙임");
+    view.pump_headless();
+    let out = sent.lock().unwrap().clone();
+    assert!(
+        !out.iter().any(|o| matches!(o, Outgoing::Input(_) | Outgoing::InputToPane { .. })),
+        "판이 떠 있는데 키가 패널로 갔다: {out:?}"
+    );
+    assert!(!view.quit_requested(), "단추 밖 키가 앱을 끝냈다");
 }

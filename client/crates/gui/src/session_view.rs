@@ -793,6 +793,14 @@ pub struct SessionView {
     /// 범위 계산은 그 자리의 블록으로 다시 한다).
     block_pick: Option<(i64, usize)>,
     block_copy_menu: Option<BlockCopyMenu>,
+    /// «서버에 연결되어 있지 않습니다» 판(pytmux-798) — 판이 서 있는지는 `ended` 가 쥔다(별도
+    /// 불리언을 두면 둘이 갈린다). 아래 셋은 그 판의 지역 상태다: 고른 단추 · 서버 시작이
+    /// 막 낸 실패 사유 · 서버 시작 스레드의 결과 수신기.
+    gone_pick: usize,
+    gone_error: Option<String>,
+    gone_start: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    /// 서버를 띄우는 함수 — 시험이 갈아 끼운다(실제 런처를 시험에서 부르지 않는다).
+    server_starter: fn(&str) -> Result<(), String>,
     // Shift 로 범위를 늘리기 시작한 블록. 움직이는 끝은 block_pick 에 둔다.
     block_anchor: Option<usize>,
     /// 다른 패널의 띠를 누른 뒤 서버가 포커스를 확인할 때까지 들고 있는 선택.
@@ -1111,6 +1119,7 @@ impl SessionView {
 
     /// [`with_font`](Self::with_font) 에 크롬 글꼴이 더해진 판 — 창이 있는 실행 경로.
     pub fn with_fonts(link: ServerLink, font: FamilyId, ui_font: FamilyId) -> Self {
+        let link_detached = link.is_detached();
         // 설정은 **한 번만** 읽는다 — 설정 화면이 바꾸면 이 값을 고치고 파일에 쓴다.
         let config = base::Config::load();
         set_active_theme(&config.theme);
@@ -1219,6 +1228,10 @@ impl SessionView {
             selection: None,
             block_pick: None,
             block_copy_menu: None,
+            gone_pick: 0,
+            gone_error: None,
+            gone_start: None,
+            server_starter: if link_detached { detached_server_starter } else { real_server_starter },
             block_anchor: None,
             pending_block_pick: None,
             pending_history_block_key: None,
@@ -1684,6 +1697,10 @@ impl SessionView {
         // 진단(`mouse-debug`): 정본 `_log_key` 처럼 **어떤 가드·모드 분기보다 먼저** 내비게이션
         // 키를 남긴다(pytmux-630) — 휠이 화살표로 새는지 가르는 신호다.
         self.log_key(key, mods);
+        // 서버가 없다(pytmux-798) — 판이 키를 모두 먹는다. 패널·화면·메뉴 어디로도 안 샌다.
+        if self.ended.is_some() {
+            return self.server_gone_key(key, mods);
+        }
         if key == Key::Escape && self.dismiss_block_copy_menu() {
             return true;
         }
@@ -3166,6 +3183,10 @@ impl SessionView {
     /// 평소 모드에서만 패널로 보낸다. 명령 모드에서 확정된 글자는 명령이 아니므로 **버린다**
     /// — 거기서 패널로 흘리면 사용자가 pytmux 에게 말하는 중에 셸에 글자가 찍힌다.
     pub fn handle_typed(&mut self, text: &str) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         match Self::typed_target(
             self.mode.mode(),
             self.screens.top().is_some(),
@@ -3218,6 +3239,10 @@ impl SessionView {
     /// 어느 모드에서 조합하든 "지금 무엇을 치고 있나"는 보여야 하고, 그 그림이 향하는 곳은
     /// 커서 자리 하나뿐이다.
     pub fn handle_preedit(&mut self, text: &str) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         if self.preedit == text {
             return false;
         }
@@ -3842,6 +3867,10 @@ impl SessionView {
     /// **단말 붙여넣기는 모드를 안 건드리고 박스 문자를 안 지운다**(정본 `on_paste` — 「의도적
     /// 표 붙여넣기 보존」 · `client._do_paste_clipboard` 주석). clipboard 입구만 지운다.
     fn handle_paste_as(&mut self, text: &str, entry: PasteEntry) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         if self.block_copy_menu.is_some() {
             return false;
         }
@@ -4056,6 +4085,10 @@ impl SessionView {
     /// 흘러가는 것을 본다. 단 **선택을 끌고 있는 동안은 넘기지 않는다** — 그때 휠은
     /// 선택을 늘리려는 동작이다(파이썬 클라·TUI 와 같은 우선순위).
     pub fn handle_wheel(&mut self, up: bool, at: Option<(u16, u16)>) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         if self.block_copy_menu.is_some() {
             return self.handle_key(if up { Key::Up } else { Key::Down }, Mods::NONE);
         }
@@ -4375,6 +4408,10 @@ impl SessionView {
     /// 버튼을 안 가린다. 종전 GUI 는 가운데 버튼을 따로 근사했다 — 상류가 뗌·끌기를 안 줘서다
     /// (pytmux-631 이 상류를 고쳐 이제 `handle_mouse_drag`/`handle_mouse_up` 이 버튼과 무관하게 받는다).
     pub fn handle_mouse_down_button(&mut self, at: (u16, u16), mods: MouseMods, button: u8) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         let left = button == 1;
         // 정본 Shift 넘김은 왼쪽 전용이다 — 다른 버튼의 Shift 는 평누름과 같다.
         let shift = mods.shift && left;
@@ -4662,6 +4699,10 @@ impl SessionView {
     /// - 평소 모드 → 추적 앱이면 넘기고(비활성이면 먼저 포커스), 아니면 삼킨다.
     /// - 그 밖의 모드 → 왼쪽 아닌 버튼의 길(존 · 그 패널로 `select_pane_id` · pytmux-632).
     pub fn handle_right_mouse_down(&mut self, at: Option<(u16, u16)>) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         self.handle_right_mouse_down_with(at, self.ctrl_held)
     }
 
@@ -4680,6 +4721,10 @@ impl SessionView {
     /// 끌기·뗌은 [`handle_mouse_drag`]·[`handle_mouse_up`] 이 버튼과 무관하게 이어 받는다 —
     /// 경계 리사이즈 · 머리줄 옮기기 · 1002 앱의 버튼 2 drag · 뗌 자리의 release 가 정본과 같다.
     pub fn handle_middle_mouse_down(&mut self, at: Option<(u16, u16)>, mods: MouseMods) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         match at {
             Some(at) => self.handle_mouse_down_button(at, mods, 2),
             None => {
@@ -4739,6 +4784,10 @@ impl SessionView {
 
     /// 끌고 있다. 경계선이면 비율을, 패널 위면 선택을 늘린다.
     pub fn handle_mouse_drag(&mut self, at: Option<(u16, u16)>) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         let prev_cell = std::mem::replace(&mut self.last_mouse_cell, at);
         // 썸을 끄는 중(pytmux-521) — 움직인 칸수를 core 의 산수에 넣어 Δ 를 보낸다.
         // 캔버스 밖으로 나가도(`None`) 잡은 것은 그대로다(놓을 때 푼다).
@@ -5317,6 +5366,10 @@ impl SessionView {
 
     /// 버튼 없이 움직였다(N3). 분할 경계 위인지만 본다 — 강조가 바뀔 때만 다시 그린다.
     pub fn handle_mouse_move(&mut self, at: Option<(u16, u16)>) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         let alive = self.config.mouse && self.screens.top().is_none() && self.block_copy_menu.is_none();
         let hover = alive
             .then(|| at.and_then(|(x, y)| self.state.divider_at(x, y).map(|d| d.split_id)))
@@ -5430,6 +5483,10 @@ impl SessionView {
     }
 
     pub fn handle_mouse_up(&mut self, at: Option<(u16, u16)>) -> bool {
+        // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
+        if self.ended.is_some() {
+            return false;
+        }
         self.last_mouse_cell = at;
         // 떼면 자동 스크롤은 **어디서 떼든** 멈춘다(pytmux-579 · 정본 `on_mouse_up` 첫 줄).
         self.autoscroll = None;
@@ -6021,6 +6078,7 @@ impl SessionView {
             self.pending.push(Outgoing::RequestContent { pane });
         }
         dirty |= self.tick_content();
+        dirty |= self.poll_server_start();
         dirty |= self.pump_claude();
         // ★ 정보 팝업의 자리는 **프레임마다** 맞춘다(pytmux-373 ⑶). 키·클릭만으로는
         //   모자란다 — 그 판의 줄 수는 서버가 바꾼다(RTT 표본이 오면 서버 탭이 그만큼
@@ -7581,6 +7639,12 @@ impl SessionView {
         if !self.config.mouse {
             return false;
         }
+        if self.ended.is_some() {
+            return match target {
+                base::PanelTarget::ConfirmButton(i) => self.server_gone_choose(i),
+                _ => false,
+            };
+        }
         if self.block_copy_menu.is_some() && let base::PanelTarget::Row(row) = target {
             return self.choose_block_copy(row);
         }
@@ -8775,6 +8839,147 @@ impl SessionView {
             self.state.note_error_history(line);
         }
         self.ended = Some(reason);
+    }
+
+    /// «서버에 연결되어 있지 않습니다» 판의 키(pytmux-798). **모든 키가 이 판의 것이다.**
+    ///
+    /// ←/↑/Shift+Tab · →/↓/Tab 으로 단추를 옮기고 Enter 로 고른다. `s` = 서버 시작 · `q` = 앱
+    /// 종료. Esc 는 아무 일도 안 한다 — 닫을 «뒤 화면» 이 없다(서버 없이는 아무것도 못 한다).
+    fn server_gone_key(&mut self, key: Key, mods: Mods) -> bool {
+        if mods.ctrl || mods.alt {
+            return false;
+        }
+        match key {
+            Key::Left | Key::Up | Key::BackTab => {
+                self.gone_pick = (self.gone_pick + SERVER_GONE_BUTTONS.len() - 1) % SERVER_GONE_BUTTONS.len();
+                true
+            }
+            Key::Right | Key::Down | Key::Tab => {
+                self.gone_pick = (self.gone_pick + 1) % SERVER_GONE_BUTTONS.len();
+                true
+            }
+            Key::Enter => self.server_gone_choose(self.gone_pick),
+            Key::Char('s' | 'S') => self.server_gone_choose(0),
+            Key::Char('q' | 'Q') => self.server_gone_choose(1),
+            _ => false,
+        }
+    }
+
+    /// 단추 `i` 를 골랐다 — 0 = 서버 시작 · 1 = 앱 종료.
+    fn server_gone_choose(&mut self, i: usize) -> bool {
+        self.gone_pick = i.min(SERVER_GONE_BUTTONS.len() - 1);
+        if i == 0 {
+            self.server_gone_start()
+        } else {
+            self.quit_requested = true;
+            true
+        }
+    }
+
+    /// 서버가 도는 중인가 — 서버 시작 스레드가 살아 있거나 재접속 시도가 진행 중이다.
+    fn server_gone_busy(&self) -> bool {
+        self.gone_start.is_some() || self.supervisor.attempting()
+    }
+
+    /// 서버를 띄우고 다시 붙는다 — 첫 기동과 같은 런처(`proto::boot::start_server_at`)다.
+    /// 최대 30초 걸리는 일이라 **스레드**에서 돌린다(UI 가 «응답 없음» 이 되지 않게). 결과는
+    /// [`poll_server_start`](Self::poll_server_start) 가 줍는다.
+    fn server_gone_start(&mut self) -> bool {
+        if self.server_gone_busy() {
+            return false;
+        }
+        self.gone_error = None;
+        let spec = self.link.origin().to_owned();
+        let starter = self.server_starter;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(starter(&spec));
+        });
+        self.gone_start = Some(rx);
+        true
+    }
+
+    /// 서버 시작 스레드의 결과를 줍는다. 떴으면 **수동 reconnect 와 같은 길**로 붙고(그 뒤
+    /// `Reconnected` 가 판을 걷는다), 못 떴으면 사유를 판에 보인다.
+    fn poll_server_start(&mut self) -> bool {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = self.gone_start.as_ref() else {
+            return false;
+        };
+        let result = match rx.try_recv() {
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => Err(t("서버를 시작하지 못했습니다").to_string()),
+            Ok(result) => result,
+        };
+        self.gone_start = None;
+        match result {
+            Ok(()) => self.reconnect_now(),
+            Err(why) => self.gone_error = Some(why),
+        }
+        true
+    }
+
+    /// «서버에 연결되어 있지 않습니다» 판(pytmux-798) — 창 가운데 모달. 뒤는 딤으로 눌러 둔다.
+    fn render_server_gone(&self) -> Box<dyn Element> {
+        let mut column = Flex::column()
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(8.);
+        column = column.with_child(self.text(t("서버에 연결되어 있지 않습니다"), 15., palette::FG));
+        if let Some(reason) = self.ended.as_deref() {
+            column = column.with_child(self.text(reason.to_owned(), 12., palette::DIM));
+        }
+        if self.server_gone_busy() {
+            column = column.with_child(self.text(t("서버를 시작하는 중…"), 13., palette::CYAN));
+        } else if let Some(why) = self.gone_error.as_deref() {
+            column = column.with_child(self.text(
+                tf("서버를 시작하지 못했습니다: {why}", &[("why", why)]),
+                13.,
+                theme::ERROR,
+            ));
+        }
+        let mut row = Flex::row()
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(8.);
+        for (i, name) in SERVER_GONE_BUTTONS.iter().enumerate() {
+            let picked = i == self.gone_pick;
+            let fg = if picked { palette::FG } else { palette::DIM };
+            let mut boxed = Container::new(self.ui_text(t(name), 13., fg))
+                .with_horizontal_padding(14.)
+                .with_vertical_padding(4.)
+                .with_corner_radius(theme::PILL_RADIUS);
+            if picked {
+                boxed = boxed
+                    .with_background_color(theme::ACTIVE)
+                    .with_border(Border::all(1.5).with_border_color(theme::FOCUS));
+            } else if self.panel_hovered(i) {
+                boxed = boxed.with_background_color(theme::HOVER);
+            }
+            row = row.with_child(self.clickable_panel(i, base::PanelTarget::ConfirmButton(i), boxed.finish()));
+        }
+        column = column.with_child(Container::new(row.finish()).with_vertical_padding(6.).finish());
+        column = column.with_child(self.text(
+            t("Enter 선택 · ←/→ 이동 · s 서버 시작 · q 앱 종료"),
+            12.,
+            palette::DIM,
+        ));
+        let panel = Container::new(PanelBox::new(column.finish(), self.scaled(440.)).finish())
+            .with_uniform_padding(14.)
+            .with_background_color(theme::ELEV)
+            .with_corner_radius(theme::PANEL_RADIUS)
+            .with_border(Border::all(1.).with_border_color(theme::BORDER))
+            .with_drop_shadow(theme::panel_shadow())
+            .finish();
+        // 판 바깥의 누름은 뒤의 패널·크롬으로 흘리지 않는다(삼킨다).
+        let swallow = |_: &mut warpui::presenter::EventContext<'_>, _: &AppContext, _: Vector2F| {
+            DispatchEventResult::StopPropagation
+        };
+        EventHandler::new(Align::new(panel).finish())
+            .on_left_mouse_down(swallow)
+            .on_right_mouse_down(swallow)
+            .on_middle_mouse_down(swallow)
+            .finish()
     }
 
     /// 크롬 자리 색인이 **끝나는 자리** — 탭들(`0..n`) · `+`(n) · `×`(n+1) · 상태줄
@@ -10222,12 +10427,19 @@ impl SessionView {
                 dirty = true;
             }
             Happening::Error(text) => {
+                // 판이 서 있으면 바닥 줄은 끊김 사유가 쥐고 있다 — 재접속 실패는 판에 보인다.
+                if self.ended.is_some() {
+                    self.gone_error = Some(text.clone());
+                }
                 self.state.note_error(text);
                 dirty = true;
             }
             // 새 연결 — 연결에 매달린 사실은 다시 알려야 한다(pytmux-392).
             Happening::Reconnected => {
                 self.ended = None;
+                self.gone_pick = 0;
+                self.gone_error = None;
+                self.gone_start = None;
                 self.told_ime_render = false;
                 dirty = true;
             }
@@ -10243,9 +10455,11 @@ impl SessionView {
                 Err(why) => self.state.note_error(why),
             },
             // DIVERGE(exit-keeps-window): ⓒ 정본은 이 글을 단말에 남기고 앱을 끝낸다. GUI 는
-            // 창을 닫으면 글이 사라지므로 창을 남기고 바닥 줄에 건다(수동 reconnect 가
-            // 그 자리에서 되살린다).
+            // 창을 닫으면 글이 사라지므로 창을 남기고 바닥 줄에 건다 — 그리고 «서버에 연결되어
+            // 있지 않습니다» 판을 세워 **서버 시작**(첫 기동과 같은 길로 띄우고 재접속) 또는
+            // **앱 종료**를 고르게 한다(pytmux-798). 수동 reconnect 도 그 자리에서 되살린다.
             Happening::Ended(text) => {
+                self.gone_error = None;
                 self.note_ended(text);
                 dirty = true;
             }
@@ -15383,7 +15597,19 @@ impl View for SessionView {
         } else {
             body
         };
-        let block_copy_menu_open = self.block_copy_menu.is_some();
+        // 서버가 없다(pytmux-798) — 딤 위에 «연결 안 됨» 판. 키는 그 판이 먹는다.
+        let server_gone = self.ended.is_some();
+        let body = if server_gone {
+            Stack::new()
+                .with_event_dispatch_mode(warpui::elements::EventDispatchMode::Waterfall)
+                .with_child(body)
+                .with_child(Rect::new().with_background_color(theme::DIM_SCRIM).finish())
+                .with_child(self.render_server_gone())
+                .finish()
+        } else {
+            body
+        };
+        let block_copy_menu_open = self.block_copy_menu.is_some() || server_gone;
         let body = if let Some(menu) = &self.block_copy_menu {
             Stack::new()
                 .with_event_dispatch_mode(warpui::elements::EventDispatchMode::Waterfall)
@@ -15611,6 +15837,20 @@ impl View for SessionView {
             )
             .finish()
     }
+}
+
+/// «서버에 연결되어 있지 않습니다» 판의 단추(pytmux-798) — 차례가 `server_gone_choose` 의 번호다.
+const SERVER_GONE_BUTTONS: [&str; 2] = ["서버 시작", "앱 종료"];
+
+/// 서버를 띄우는 실제 길 — 첫 기동의 런처(`proto::boot::start_server_at`)다. `origin` 은 재접속이
+/// 붙을 그 이름이라, 띄운 서버와 붙을 서버가 어긋나지 않는다.
+fn real_server_starter(origin: &str) -> Result<(), String> {
+    proto::boot::start_server_at(Some(origin)).map_err(|e| e.to_string())
+}
+
+/// 기록판(소켓 없는 시험 링크)은 띄울 서버가 없다.
+fn detached_server_starter(_: &str) -> Result<(), String> {
+    Err(t("서버를 시작할 수 없습니다").to_string())
 }
 
 const BLOCK_COPY_ITEMS: [(base::block::BlockCopy, &str); 3] = [
