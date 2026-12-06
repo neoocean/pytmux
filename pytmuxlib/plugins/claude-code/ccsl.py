@@ -289,9 +289,9 @@ def _apply_global(srv) -> bool:
         return False                     # rate_limits 없는 입력 — 전역 값을 유지한다
     ts = _num(rec.get("observed_at")) or time.time()
     prev = srv._usage if isinstance(getattr(srv, "_usage", None), dict) else {}
-    if prev.get("source") == "statusline" and \
+    if prev.get("source") in ("statusline", "oauth") and \
             (getattr(srv, "_usage_ts", None) or 0) >= ts:
-        return False                     # 이미 반영한 관측
+        return False                     # 이미 반영한 관측 · 더 새 OAuth API 값(pytmux-799)
     u = {}
     for src, dst in (("five_hour", "session"), ("seven_day", "week_all")):
         w = _window(rec, src)

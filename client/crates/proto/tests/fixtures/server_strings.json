@@ -212,6 +212,7 @@
     "전송 에러 자동 재시도: '{msg}' 주입({n}회째 · 패널 {pane})": "Transmission-error auto-retry: injected '{msg}' (#{n} · pane {pane})",
     "{pct}%/5h 사용": "{pct}%/5h used",
     "{pct}%/5h · {wk}%/주 사용": "{pct}%/5h · {wk}%/wk used",
+    "{wk}%/주 사용": "{wk}%/wk used",
     "{pct}%/주(Sonnet)": "{pct}%/wk(Sonnet)",
     " ↻ Claude 재시도 중 — 대기 ": " ↻ Claude retrying — holding ",
     " ↻ 재시도 {n}회 · {eta}s ": " ↻ retry ×{n} · {eta}s ",

@@ -185,6 +185,7 @@ pub static EN: &[(&str, &str)] = &[
     ("{pct}%/5h 사용", "{pct}%/5h used"),
     ("{pct}%/5h · {wk}%/주 사용", "{pct}%/5h · {wk}%/wk used"),
     ("{pct}%/주(Sonnet)", "{pct}%/wk(Sonnet)"),
+    ("{wk}%/주 사용", "{wk}%/wk used"),
     ("↑↓ 스크롤 · Esc 목록으로", "↑↓ scroll · Esc back to the list"),
     ("↑↓ 스크롤 · PgUp/PgDn · Home/End · Esc 닫기", "↑↓ scroll · PgUp/PgDn · Home/End · Esc close"),
     ("↑↓ 이동 · Enter 그 위치로 점프 · Esc 닫기", "↑↓ move · Enter jump to position · Esc close"),

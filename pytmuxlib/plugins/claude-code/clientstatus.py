@@ -26,6 +26,8 @@ i18n.register({
         # 5h 옆에 주간(전체 모델) 한도를 함께(2026-11-30 요청).
         "claude.limit_used_week": "{pct}%/5h · {wk}%/주 사용",
         "claude.limit_week_sonnet": "{pct}%/주(Sonnet)",
+        # pytmux-799: 5시간 창이 없는 요금제(OAuth 사용량 API 의 five_hour=null)는 주간만.
+        "claude.limit_week_only": "{wk}%/주 사용",
         "claude.limit_unknown": "?%/5h 사용",
         # M17 경고 배지(상태줄 ⚠) — 서버가 보낸 kind 로 클라가 로케일별 렌더. 장기 턴은
         # 언어중립('⚠ M:SS')이라 서버 문자열을 그대로 쓴다(배지 키 없음).
@@ -39,6 +41,7 @@ i18n.register({
         "claude.limit_used": "{pct}%/5h used",
         "claude.limit_used_week": "{pct}%/5h · {wk}%/wk used",
         "claude.limit_week_sonnet": "{pct}%/wk(Sonnet)",
+        "claude.limit_week_only": "{wk}%/wk used",
         "claude.limit_unknown": "?%/5h used",
         "claude.warn_repeat_badge": "⚠ Same output repeated {n}× — loop suspected",
         "claude.warn_fmt_badge":

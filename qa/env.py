@@ -138,6 +138,7 @@ class HomeSlot:
         for k, v in (("PYTMUX_HOME", self.home), ("PYTMUX_CONFIG", cfg),
                      ("PYTMUX_NO_DB_MIGRATE", "1"),
                      ("PYTMUX_TOKEN_SYNC_URL", "https://127.0.0.1:9"),
+                     ("PYTMUX_CLAUDE_USAGE_API", "0"),   # pytmux-799: 실 토큰으로 안 나간다
                      ("NO_COLOR", None), ("PYTMUX", None), ("LC_PYTMUX", None)):
             self._saved[k] = os.environ.get(k)
             if v is None:

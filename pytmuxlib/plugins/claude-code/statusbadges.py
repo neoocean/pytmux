@@ -83,6 +83,12 @@ def _limit_badge(fields):
     ws = fields.get("week_sonnet_pct")
     if isinstance(ws, (int, float)):
         return i18n.phrase("claude.limit_week_sonnet", pct=max(0, min(100, int(ws))))
+    # pytmux-799: 5h 값이 없는데 주간 값은 있다 — 5시간 창이 없는 요금제(OAuth 사용량 API 가
+    # `five_hour: null` 을 준다)이거나 5h 가 아직 안 왔다. `?%/5h` 로 두면 값이 영영 안 오는
+    # 계정에서 배지가 「미상」에 머문다(제보 2026-12-06) — 아는 값을 보인다.
+    tw = fields.get("tok7d_pct")
+    if isinstance(tw, (int, float)) and not isinstance(tw, bool):
+        return i18n.phrase("claude.limit_week_only", wk=max(0, min(100, int(tw))))
     # 자리가 없는 글이라 재료가 필요 없다(원문이 곧 키 — 로케일 ⓐ).
     return i18n.t("claude.limit_unknown"), None
 

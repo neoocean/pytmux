@@ -1640,6 +1640,11 @@ class ServerClaudeMixin:
                 sl = getattr(p, "_cc_sl", None)
                 if isinstance(sl, dict) and (sl.get("observed_at") or 0) < p._cc_sl_floor:
                     p._cc_sl = None
+            # pytmux-799: 새 claude — 사용량 API 를 곧장(다음 루프 바퀴 ≤2초) 부르게 한다.
+            # (getattr: 세션 경계 블록만 빌려 쓰는 시험 대역에는 이 메서드가 없다)
+            _kick = getattr(self, "_kick_usage_api", None)
+            if callable(_kick):
+                _kick()
             if not p._claude_account_manual:
                 p._claude_account = None
                 p._claude_account_full = None
@@ -2266,6 +2271,108 @@ class ServerClaudeMixin:
         """자동 프로브가 지금 물러서 있는가(잇단 실패 뒤)."""
         return time.monotonic() < getattr(self, "_usage_probe_hold_until", 0.0)
 
+    # ---- pytmux-799: Anthropic OAuth 사용량 API(1차 출처) ----
+    # 숨은 /usage 프로브(1회 21~54초)·statusline(Windows 무동작·첫 응답 뒤)보다 앞에 선다.
+    # Claude 패널이 처음 보이는 순간 곧장 1회, 그 뒤 Claude 가 있는 동안 _USAGE_API_INTERVAL
+    # 마다. 실패하면 물러서고 그동안은 종전 경로가 값을 댄다. 토큰 규율은 usageapi 머리말.
+    _USAGE_API_INTERVAL = 60.0       # 정상 갱신 주기(초) — 한도% 는 분 단위로 움직인다
+    _USAGE_API_KICK_MIN = 10.0       # 새 세션 kick 사이 최소 간격(초) — flap 이 호출을 몰지 않게
+    _USAGE_API_TICK = 2.0            # 루프가 «때가 됐나» 를 보는 간격(초)
+    _USAGE_API_HOLD = {"no_token": 300.0, "expired": 30.0, "auth": 300.0,
+                       "rate_limited": 300.0, "network": 60.0, "http": 120.0,
+                       "shape": 1800.0, "disabled": 3600.0}
+    _USAGE_API_HOLD_MAX = 1800.0
+
+    def _usage_api_fresh(self, now=None) -> bool:
+        """API 값이 신선한가 — 그러면 숨은 프로브를 띄우지 않는다."""
+        u = getattr(self, "_usage", None)
+        ts = getattr(self, "_usage_ts", None)
+        if not isinstance(u, dict) or u.get("source") != "oauth" or ts is None:
+            return False
+        return ((time.time() if now is None else now) - ts) < 3 * self._USAGE_API_INTERVAL
+
+    def _usage_api_due(self, now=None) -> bool:
+        now = time.monotonic() if now is None else now
+        if getattr(self, "_usage_api_busy", False):
+            return False
+        if now < getattr(self, "_usage_api_hold_until", 0.0):
+            return False
+        last = getattr(self, "_usage_api_last", None)
+        return last is None or (now - last) >= self._USAGE_API_INTERVAL
+
+    def _kick_usage_api(self):
+        """새 Claude 세션 경계 — 다음 루프 바퀴(≤2초)가 곧장 부르게 한다. 물러서 있으면
+        (토큰 없음·429) 그 결정을 존중한다. footer 가 한두 프레임 사라졌다 돌아오는 flap 도
+        이 자리를 지나므로, 방금(_USAGE_API_KICK_MIN 안) 불렀으면 당기지 않는다."""
+        last = getattr(self, "_usage_api_last", None)
+        if last is None or time.monotonic() - last >= self._USAGE_API_KICK_MIN:
+            self._usage_api_last = None
+
+    async def refresh_usage_api(self, force: bool = False) -> bool:
+        """API 를 한 번 부른다. 값을 받았으면 True. `force` 는 주기·물러섬을 무시한다
+        (사용자가 직접 부른 갱신). 중복 호출은 False."""
+        from . import usageapi
+        if usageapi.disabled() or getattr(self, "_usage_api_busy", False):
+            return False
+        if not force and not self._usage_api_due():
+            return False
+        self._usage_api_busy = True
+        self._usage_api_last = time.monotonic()
+        self._usage_api_calls = getattr(self, "_usage_api_calls", 0) + 1
+        try:
+            loop = asyncio.get_event_loop()
+            u = await loop.run_in_executor(
+                None, functools.partial(usageapi.query, fmt_reset=ccsl.fmt_reset))
+        except usageapi.UsageApiError as e:
+            self._usage_api_fails = getattr(self, "_usage_api_fails", 0) + 1
+            base = self._USAGE_API_HOLD.get(e.kind, 300.0)
+            hold = min(self._USAGE_API_HOLD_MAX,
+                       base * (2 ** min(self._usage_api_fails - 1, 5)))
+            self._usage_api_hold_until = time.monotonic() + hold
+            if getattr(self, "_usage_api_err_kind", None) != e.kind:
+                self._usage_api_err_kind = e.kind     # 종류가 바뀔 때만 한 줄(토큰은 안 싣는다)
+                if e.kind not in ("disabled", "no_token"):
+                    self._log_error("usage_api", e.kind, exc=False)
+            return False
+        except Exception:
+            self._usage_api_hold_until = time.monotonic() + 300.0
+            self._log_error("usage_api")
+            return False
+        finally:
+            self._usage_api_busy = False
+        self._usage_api_fails = 0
+        self._usage_api_hold_until = 0.0
+        self._usage_api_err_kind = None
+        prev = self._usage if isinstance(self._usage, dict) else {}
+        if prev.get("model") and "model" not in u:
+            u["model"] = prev["model"]
+        if "account" not in u and prev.get("account"):
+            u["account"] = prev["account"]
+        changed = {k: v for k, v in u.items() if k != "source"} != \
+            {k: v for k, v in prev.items() if k != "source"}
+        self._usage = u
+        self._usage_ts = time.time()
+        if changed:
+            self._record_usage_snapshot(u, "oauth")
+        for s in list(self.sessions.values()):
+            self._broadcast_session(s)
+        return True
+
+    async def usage_api_loop(self):
+        """플러그인 server_background 의 곁 태스크. Claude 가 보이거나 최근 활동이 있는
+        동안만 부른다 — 안 쓰는 사람의 토큰을 읽지 않는다."""
+        from . import usageapi
+        while self.running:
+            try:
+                if not usageapi.disabled() and self._usage_api_due() \
+                        and self._usage_probe_allowed():
+                    await self.refresh_usage_api()
+            except asyncio.CancelledError:
+                raise
+            except Exception:                        # noqa: BLE001 — 한 바퀴가 루프를 죽이지 않게
+                self._log_error("usage_api_loop")
+            await asyncio.sleep(self._USAGE_API_TICK)
+
     async def refresh_usage(self, auto: bool = False):
         """M19 그림자 /usage 질의: executor 스레드에서 숨은 claude 를 띄워 /usage 패널을
         스크랩(usageprobe.query_usage)해 self._usage 에 저장하고 broadcast 한다. 사용자
@@ -2279,6 +2386,14 @@ class ServerClaudeMixin:
         신선한 statusline 값이 있으면 숨은 claude 를 띄우지 않는다(프로브 = 폴백).
         `refresh_usage` 액션(클라 `claude-usage`)의 뜻도 이것으로 바뀐다 — 이름·표면은 그대로."""
         if self._usage_busy:
+            return self._usage
+        # pytmux-799: OAuth 사용량 API 가 1차다 — 신선하면 그대로, 아니면 먼저 불러 본다
+        # (사용자가 직접 부른 갱신은 주기·물러섬을 무시한다). 받으면 숨은 claude 를 안 띄운다.
+        if self._usage_api_fresh() and auto:
+            self._usage_probe_skipped = getattr(self, "_usage_probe_skipped", 0) + 1
+            return self._usage
+        if await self.refresh_usage_api(force=not auto):
+            self._usage_probe_skipped = getattr(self, "_usage_probe_skipped", 0) + 1
             return self._usage
         if ccsl.on(self):
             if ccsl.tick(self):

@@ -1372,6 +1372,8 @@ class _ClaudeCodePlugin:
         #   동기 구간(~0.5초 · Windows 실측)이 서버 기동 직후가 아니라 클라 작업 한복판에
         #   떨어진다 — test_redteam/test_client_capacity 의 루프 간극 오라클이 그것을 잡았다.
         side = asyncio.ensure_future(ccsl.run_loop(server))
+        # pytmux-799: OAuth 사용량 API 루프(끈 환경 · Claude 없음이면 매 바퀴 아무것도 안 한다).
+        api = asyncio.ensure_future(server.usage_api_loop())
         try:
             try:
                 await tokensync.run_worker(server)
@@ -1384,6 +1386,7 @@ class _ClaudeCodePlugin:
             await side
         finally:
             side.cancel()
+            api.cancel()
 
     def server_opts_serialize(self, server):
         """server 속성 → opts.json plugin_opts 네임스페이스(코어 _save_opts 의

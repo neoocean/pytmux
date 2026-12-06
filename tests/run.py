@@ -249,6 +249,11 @@ os.environ.pop("NO_COLOR", None)
 #   pytmux-546 이 따로 쫓는다.
 os.environ["PYTMUX_TOKEN_SYNC_URL"] = "https://127.0.0.1:9"
 
+# 같은 위생 축(pytmux-799): 서버가 Claude 패널을 보면 **Anthropic OAuth 사용량 API** 를 사용자의
+# 실 Claude Code 토큰으로 부른다. 시험 서버가 그 토큰을 읽고 바깥으로 나가지 않게 끈다 —
+# 그 경로를 재는 시험은 `usageapi` 함수를 주입 인자(opener·keychain·cfg_dir)로 직접 부른다.
+os.environ["PYTMUX_CLAUDE_USAGE_API"] = "0"
+
 # 같은 위생 축(pytmux-791): 서버가 띄우는 셸에 셸 통합(OSC 133·7)을 **기본으로** 싣게 됐다.
 # 시험 패널의 실 셸이 그것을 내면 블록·cwd·접기 시험의 「셸이 아무 표시도 안 낸다」 전제가
 # 깨진다(실측: 전체 스위트 14건). 그래서 스위트는 기본을 끄고, 주입을 재는
