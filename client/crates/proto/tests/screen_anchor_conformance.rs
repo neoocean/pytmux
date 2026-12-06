@@ -62,7 +62,6 @@ fn all_screens() -> Vec<Screen> {
         Screen::SavedLayouts,
         Screen::Notices,
         Screen::Menu,
-        Screen::Plugins,
         Screen::Options,
         Screen::Hooks,
         Screen::InfoTabs,

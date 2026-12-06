@@ -176,7 +176,6 @@ static COMMANDS: &[Item] = &[
     i("pin-tab", Done, "팔레트 - 켜기(뒤집기 아님)"),
     i("pin-toggle", Done, "prefix P"),
     i("pipe-pane", Done, "팔레트 → 명령 입력(비우면 끄기)"),
-    i("plugins", Done, "팔레트(별칭 plugin-manager) → 관리 화면"),
     i("previous-tab", Done, "prefix p · esc k / esc up"),
     i(
         "reconnect",
@@ -338,7 +337,6 @@ static SETTINGS: &[Item] = &[
     i("mouse-drag-threshold", Done, "설정 화면 - 이 칸 수만큼 움직여야 선택이 시작된다"),
     i("nest-auto-attach", Done, "설정 화면 · 팔레트"),
     i("pane-border-status", Done, "설정 화면 · 팔레트"),
-    i("plugins", Done, "설정의 링크 항목 — 관리 화면이 섰다"),
     i("prefix", Done, "설정 파일의 set prefix 를 읽는다(파이썬과 같은 파일·같은 탐색 순서)"),
     i(
         "remote-title",
@@ -413,7 +411,6 @@ static SCREENS: &[Item] = &[
     ),
     i("MergeRemoteTabScreen", Done, "같은 호스트의 다른 원격 탭 · h/v 로 방향"),
     i("NoticeHistoryScreen", Done, "등급 기호·색 · 새것이 위 · 상한 200"),
-    i("PluginManagerScreen", Done, "[x]/[ ] 목록 · Enter/Space 토글"),
     i(
         "PromptScreen",
         Done,
@@ -464,7 +461,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 92 → 93: `history-limit` 이 정본 COMMANDS 에 줄을 얻고 GUI 도 받는다(pytmux-789).
     // 93 → 94: `exit-bang`(pytmux-801 · 플러그인 끄기를 대신하는 개별 옵션).
     // 94 → 96: `prompt-history-bar` · `namesync-auto`(pytmux-801 슬라이스 2).
-    ("commands", 96, 0),
+    // 96 → 95: `plugins`(관리 화면)를 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
+    ("commands", 95, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
     // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).
@@ -472,8 +470,10 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 38 → 40: desktop-notify(pytmux-788) · history-limit(pytmux-789).
     // 40 → 41: exit-bang(pytmux-801).
     // 41 → 43: prompt-history-bar · namesync-auto(pytmux-801 슬라이스 2).
-    ("settings", 43, 0),
-    ("screens", 18, 0),
+    // 43 → 42: `plugins` 링크 줄(관리 화면)을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
+    ("settings", 42, 0),
+    // 18 → 17: `PluginManagerScreen` 을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
+    ("screens", 17, 0),
 ];
 
 // ══ 재서 채우는 축 둘 — 모집단이 **픽스처 전수**다(pytmux-455) ═════════════════
@@ -860,7 +860,8 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     // 195 → 196: `:menu` 가 정본 COMMANDS 와 클라이언트 실행기에 들어왔다(pytmux-715).
     // 198 → 199: `exit-bang` — 플러그인 끄기를 대신하는 개별 옵션(pytmux-801 · S02).
     // 199 → 201: `prompt-history-bar` · `namesync-auto`(pytmux-801 슬라이스 2).
-    ("client_cmds", 201, 201),
+    // 201 → 199: `plugins` · `plugin-manager` 를 정본 실행기에서 걷었다(pytmux-802 S03).
+    ("client_cmds", 199, 199),
     // ★ **첫 회차에 여덟이 공백으로 보였는데 오라클이 틀린 것이었다**(pytmux-455).
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시

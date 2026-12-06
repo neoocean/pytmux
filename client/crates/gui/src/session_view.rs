@@ -2123,11 +2123,6 @@ impl SessionView {
                 ScreenKey::Applied(_) if screen_before == Some(Screen::InfoTabs) => {
                     self.run_info_row();
                 }
-                ScreenKey::Applied(row) if screen_before == Some(Screen::Plugins) => {
-                    if let Some(command) = self.plugin_toggle(row) {
-                        self.pending.push(Outgoing::Command(command));
-                    }
-                }
                 // `Enter` 는 앞으로, `←→` 는 방향대로 — 값을 고르는 길은 **한 벌**이다.
                 ScreenKey::Applied(row) | ScreenKey::AppliedDir(row, _) => {
                     let forward = !matches!(outcome, ScreenKey::AppliedDir(_, false));
@@ -3095,11 +3090,6 @@ impl SessionView {
             // **켠 사실**만 올린다. 오버레이 이름은 플러그인 디렉토리 이름 그대로다.
             Action::ToggleUsageView => {
                 self.push_overlay_toggle("claude-token-usage-view");
-                return true;
-            }
-            Action::ShowPlugins => {
-                self.screens.open(Screen::Plugins);
-                self.screens.clamp_selection(self.state.plugins().len());
                 return true;
             }
             // ★ 확인 없이 나가는 길이 없어야 한다 — kill-server 는 **다른 클라의 작업까지**
@@ -11009,9 +10999,8 @@ impl SessionView {
     /// # 왜 뷰가 부르나
     ///
     /// 위 [`settle_info_tabs`](Self::settle_info_tabs) 와 같은 규약이다 — 끝이 몇
-    /// 번째인지 아는 것은 그리는 쪽이다. 설정 줄 수는 core 도 알지만(`settings_len`)
-    /// **플러그인 관리자의 목록은 서버가 나르고 core 는 안 든다**(`state.plugins()`), 그래서
-    /// 두 판이 한 `press_settings` 를 쓰는 한 자르는 자리는 여기 하나라야 한다.
+    /// 번째인지 아는 것은 그리는 쪽이다. 설정·커서 판이 한 `press_settings` 를 쓰는 한
+    /// 자르는 자리는 여기 하나라야 한다.
     ///
     /// ⛔ **`End` 만의 일이 아니다** — `Down`·`PageDown` 도 위쪽 상한을 안 걸고 지나므로
     /// 안 접으면 아래에서 넘긴 만큼 `Up` 이 **헛돈다**(그림은 그대로인데 키가 안 먹는
@@ -11093,13 +11082,11 @@ impl SessionView {
         self.screens.clamp_selection(rows);
     }
 
-    /// 설정·플러그인·커서 판의 **전체 줄 수**(그 판이 아니면 `None`).
+    /// 설정·커서 판의 **전체 줄 수**(그 판이 아니면 `None`).
     fn settings_like_total(&self) -> Option<usize> {
         Some(match self.screens.top() {
             // 코어 + 플러그인 + «키» 탭(pytmux-592).
             Some(Screen::Settings) => self.screens.settings_total(),
-            // 검색으로 **걸러진** 줄 수(pytmux-591).
-            Some(Screen::Plugins) => self.plugin_rows().len(),
             // 커서 판은 줄 수가 **정적**이다(설정 다섯 · pytmux-375) — 그래도 접는 자리는
             // 여기 하나라야 한다(세 판이 한 `press_settings` 를 쓴다 · 위 머리말).
             Some(Screen::Cursor) => base::config::CURSOR_SETTINGS.len(),
@@ -11181,20 +11168,6 @@ impl SessionView {
         self.screens.open(Screen::Settings);
         self.screens
             .set_settings_key_rows(base::keymap::settings_key_lines(&self.config.binds));
-    }
-
-    /// 플러그인 관리 판에 **보이는 줄** — 검색어로 거른 원래 번호(pytmux-591 · 정본 `_matches`).
-    ///
-    /// 그리기·토글·커서 접기가 이 한 함수를 본다 — 셋이 각자 거르면 「고른 줄과 뒤집힌
-    /// 플러그인이 다르다」가 된다.
-    fn plugin_rows(&self) -> Vec<usize> {
-        let items: Vec<(&str, &str)> = self
-            .state
-            .plugins()
-            .iter()
-            .map(|p| (p.name.as_str(), p.description.as_str()))
-            .collect();
-        base::screens::plugin_filter(&items, self.screens.plugin_query())
     }
 
     /// 정보 팝업에서 **고른 줄을 실행한다**(`Enter`·클릭 · 정본 `_run_action` 동형).
@@ -11628,20 +11601,6 @@ impl SessionView {
         }
     }
 
-    /// 고른 줄의 플러그인을 뒤집는 명령(패리티 G7). TUI 와 같은 표다.
-    ///
-    /// **낙관적으로 안 고친다** — 화면은 서버가 다음 `status` 로 알려 주는 값을 그린다.
-    /// 우리가 먼저 뒤집으면 서버가 거절했을 때(그런 이름이 없다 등) 화면만 틀어진다.
-    fn plugin_toggle(&self, row: usize) -> Option<Command> {
-        // `row` 는 **걸러진** 목록 안 자리다(pytmux-591) — 원래 번호로 옮긴다.
-        let at = *self.plugin_rows().get(row)?;
-        let plugin = self.state.plugins().get(at)?;
-        Some(Command::SetPluginEnabled {
-            name: plugin.name.clone(),
-            on: !plugin.enabled,
-        })
-    }
-
     /// 원격 탭 머지 피커(패리티 G8n).
     fn render_merge_remote(&self, column: Flex) -> Flex {
         let items = self.state.merge_candidates();
@@ -12045,65 +12004,6 @@ impl SessionView {
         } else {
             boxed.finish()
         }
-    }
-
-    /// 플러그인 관리 화면(패리티 G7).
-    fn render_plugins(&self, column: Flex) -> Flex {
-        let plugins = self.state.plugins();
-        if plugins.is_empty() {
-            // full status 를 아직 못 받았거나 서버가 옛 버전이다 — 빈 목록을 말없이
-            // 보이면 "플러그인이 하나도 없다"로 읽힌다.
-            return column.with_child(self.text(
-                t("서버가 플러그인 목록을 안 보냈습니다 (옛 서버이거나 아직 첫 full status 전)"),
-                13.,
-                palette::DIM,
-            ));
-        }
-        // ★ **검색 칸**(정본 `#plgsearch` · pytmux-591) — 글자를 치면 이름·설명으로 걸러진다.
-        //   비었으면 정본 placeholder(`ui.search`)를 흐리게 보인다.
-        let query = self.screens.plugin_query();
-        let mut column = column.with_child(self.input_line(if query.is_empty() {
-            self.text(t("검색…"), 13., palette::DIM)
-        } else {
-            self.text(format!("{query}_"), 13., palette::CYAN)
-        }));
-        let rows = self.plugin_rows();
-        if rows.is_empty() {
-            // 정본 `_rebuild` 의 빈 목록 줄(`screen.no_search_results`).
-            return column.with_child(self.text(t("(검색 결과 없음)"), 13., palette::DIM));
-        }
-        let selected = self.screens.selected().min(rows.len() - 1);
-        // 창의 첫 줄은 core 의 보기 자리다(pytmux-627 ① — 설정 판과 같은 손).
-        let top = self.screens.list_top().min(rows.len().saturating_sub(1));
-        for (row, plugin) in rows
-            .iter()
-            .enumerate()
-            .skip(top)
-            .take(self.panel_budget().max(1))
-            .map(|(row, at)| (row, &plugins[*at]))
-        {
-            let box_mark = if plugin.enabled { "[x]" } else { "[ ]" };
-            let text = format!(
-                "{box_mark} {:<26}{}",
-                plugin.name,
-                if plugin.description.is_empty() {
-                    String::new()
-                } else {
-                    format!("— {}", plugin.description)
-                }
-            );
-            let fg = if plugin.enabled { palette::FG } else { palette::DIM };
-            let label = self.text(text, 13., fg);
-            column = column.with_child(if row == selected {
-                Container::new(label)
-                    .with_background_color(palette::SELECTED_BG)
-                    .with_uniform_padding(1.)
-                    .finish()
-            } else {
-                Container::new(label).with_uniform_padding(1.).finish()
-            });
-        }
-        column
     }
 
     /// 설정 화면 **왼쪽 세로 카테고리 탭**(레이아웃 맞추기 ⑨ — 정본 `SettingsScreen` 의
@@ -13663,7 +13563,6 @@ impl SessionView {
                 .into_iter()
                 .skip(self.screens.scroll())
                 .fold(column, |c, row| c.with_child(self.text(row, 13., palette::FG))),
-            Screen::Plugins => self.render_plugins(column),
             Screen::PluginView => self.render_plugin_view(column),
             Screen::SearchResults => self.render_search_results(column),
             Screen::Menu => unreachable!("메뉴 막대는 위에서 그린다"),

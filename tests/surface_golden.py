@@ -50,7 +50,13 @@ GOLDEN = os.path.join(HERE, "fixtures", "plugin_removal_surface.json")
 #   command:plugins · command:plugin-manager · setting:plugins · status:disabled_plugins ·
 #   status:plugins · opts:disabled_plugins (+ 그 명령의 completion:/noarg: 줄)
 # 그 밖의 줄을 여기 올리는 것은 «기능을 뺀다» 는 결정이다 — 사람 결정 없이 올리지 않는다.
-ALLOWED_REMOVALS: frozenset = frozenset()
+ALLOWED_REMOVALS: frozenset = frozenset({
+    # S03(pytmux-802 · 2026-12-07) — 관리 표면 걷기. `status:disabled_plugins`·`status:plugins`
+    # 는 빈 목록으로 남아(R8 · S19 에서 걷는다) 아직 빠지지 않는다. `plugin-manager` 는
+    # 정본 표에 별칭 줄로만 있었어서 골든에 줄이 없다.
+    "command:plugins", "command-cat:plugins=설정/기타", "completion:plugins",
+    "setting:plugins", "opts:disabled_plugins",
+})
 
 # S03 이 올릴 수 있는 줄의 전부(시험이 `ALLOWED_REMOVALS ⊆ S03_PERMITTED` 를 잰다).
 # `opts:plugin_opts`·`plugin-opts:*`·`plugin-state:*` 는 여기 **없다** — D1(와이어

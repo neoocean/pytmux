@@ -244,13 +244,6 @@ pub static LEDGER: &[Row] = &[
         NOTHING,
     ),
     p(
-        "plugin-manager",
-        "설정/기타",
-        Class::SameFeature("client_cmds:plugin-manager"),
-        "정본 명령 해석기가 **같은 이름을 받는다**(`plugins` 의 별칭) — 팔레트에만 안 실렸다",
-        NOTHING,
-    ),
-    p(
         "popup-close",
         "설정/기타",
         Class::SameFeature("client_cmds:popup-close"),
@@ -352,7 +345,7 @@ pub static LEDGER: &[Row] = &[
     r(
         Axis::Screen,
         "PluginView",
-        Class::SameFeature("commands:plugins"),
+        Class::SameFeature("command_cats:mdir"),
         "정본도 플러그인 화면을 그린다 — 다만 저쪽은 **플러그인마다 다른 Textual 클래스**라 \
          이름이 하나로 안 정해진다(우리는 한 판이 여러 모양을 다 그린다). 모양·`do` 배선·\
          줄의 어휘를 재는 자는 따로 셋이다(`plugin_screen_conformance` · \

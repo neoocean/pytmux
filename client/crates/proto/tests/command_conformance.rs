@@ -230,9 +230,6 @@ fn only_the_two_known_commands_skip_the_full_resync() {
             // 그리고, 고른 항목은 `search_goto`(FULL)로 다시 물어 점프한다.
             ("search_all", "handled"),
             ("set_buffer", "handled"),
-            // 핸들러가 **새 status 를 전 클라에 방송**한다(`_cmd_set_plugin_enabled`) —
-            // 화면 갱신은 그 status 가 한다. 관리 화면은 그래서 낙관적으로 안 고친다.
-            ("set_plugin_enabled", "handled"),
             // 회신은 탭 미리보기 스냅샷이며 요청한 연결에만 보낸다.
             ("tab_preview", "handled"),
         ],

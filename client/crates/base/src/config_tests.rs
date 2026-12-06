@@ -584,7 +584,7 @@ fn exit_empty_shows_the_server_value_or_admits_ignorance() {
 fn a_link_row_has_no_value() {
     // 값이 있는 것처럼 보이면 사용자가 그걸 바꾸려 든다.
     let values = base_values();
-    for key in ["list-keys", "plugins"] {
+    for key in ["list-keys"] {
         let row = SETTINGS.iter().find(|s| s.key == key).expect(key);
         assert_eq!(row.value(&values), "…");
     }
@@ -1054,7 +1054,7 @@ fn the_other_row_shapes_follow_canon() {
     );
 
     assert_eq!(
-        SETTINGS[row_of("plugins")].display(&SettingValues::default()),
+        SETTINGS[row_of("list-keys")].display(&SettingValues::default()),
         ValueDisplay::Link("열기")
     );
 }

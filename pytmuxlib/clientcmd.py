@@ -44,7 +44,7 @@ from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
 from .clientscreens import (  # noqa: F401  (클로저에서 push_screen 으로 사용)
     ChooseBufferScreen, ChooseLayoutScreen, ChooseTreeScreen,
     CommandListScreen, CommandOptionsScreen, ComposePromptScreen, ConfirmScreen,
-    InfoScreen, InfoTabsScreen, MenuScreen, PluginManagerScreen, PromptScreen,
+    InfoScreen, InfoTabsScreen, MenuScreen, PromptScreen,
     SettingsScreen)
 from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     MultiplexerView, SepInsensitiveSuggester, StatusBar, TabBar)
@@ -447,10 +447,6 @@ class _CommandMixin:
                 _depth + 1)
         if c == "menu":
             self.open_menu()
-            return
-        if c in ("plugins", "plugin-manager"):
-            # 플러그인 관리 팝업(PLUGIN_MANAGER_SCENARIO) — 설치된 플러그인 on/off.
-            self.push_screen(PluginManagerScreen())
             return
         if c in ("help", "commands", "?", "list-commands"):
             # 명령 목록 선택기(#3): 옵션 스키마가 있으면 옵션 모달에서 값을 정해

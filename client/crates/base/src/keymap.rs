@@ -117,8 +117,6 @@ pub enum Action {
     RemoteNewTab,
     /// 원격 붙임을 푼다(`remote-detach [host]` — 빈 값이면 전부).
     RemoteDetach,
-    /// 플러그인 관리 화면을 연다(`plugins` · 별칭 `plugin-manager`).
-    ShowPlugins,
     /// 활성 패널을 큰 시계로 덮는다(`prefix t` — `clock` 플러그인).
     ToggleClock,
     /// 활성 패널의 제목을 바꾼다(`prefix T` — 입력 화면이 뜬다).
@@ -491,7 +489,6 @@ impl Action {
             Action::RemoteAttach => "원격 붙이기",
             Action::RemoteNewTab => "원격 새 탭",
             Action::RemoteDetach => "원격 떼기",
-            Action::ShowPlugins => "플러그인",
             Action::RenamePane => "패널 제목 변경",
             Action::ShowPaneNumbers => "패널 번호",
             Action::ShowMenu => "메뉴",
@@ -1610,8 +1607,6 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("auto-token-on-exit", "Claude", Action::PluginToggle { action: "set_auto_token_on_exit" }),
     pe("claude-token-debug", "Claude", Action::PluginToggle { action: "set_token_debug" }),
     pe("claude-usage", "Claude", Action::PluginDo { action: "refresh_usage" }),
-    pe("plugins", "설정/기타", Action::ShowPlugins),
-    pe("plugin-manager", "설정/기타", Action::ShowPlugins),
     pe("kill-server", "설정/기타", Action::KillServer),
     pe("restart-server", "설정/기타", Action::RestartServer),
     pe("remote-attach", "설정/기타", Action::RemoteAttach),
@@ -2104,7 +2099,8 @@ fn variant_index(action: Action) -> usize {
         Action::PipePane => 70,
         Action::JoinPane => 71,
         Action::RequestVersion => 72,
-        Action::OpenAbout => 121,
+        // 46 은 pytmux-802 가 걷은 `ShowPlugins` 의 자리였다 — 같은 규칙으로 맨 끝(121)을 옮겼다.
+        Action::OpenAbout => 46,
         Action::RequestRestartCheck => 80,
         Action::MergeRemoteTab => 81,
         Action::DisplayPopup => 84,
@@ -2138,7 +2134,6 @@ fn variant_index(action: Action) -> usize {
         Action::RemoteAttach => 43,
         Action::RemoteNewTab => 44,
         Action::RemoteDetach => 45,
-        Action::ShowPlugins => 46,
         Action::RenamePane => 51,
         Action::ShowPaneNumbers => 52,
         Action::ShowMenu => 53,
@@ -2179,7 +2174,7 @@ fn variant_index(action: Action) -> usize {
     }
 }
 
-const ACTION_COUNT: usize = 122;
+const ACTION_COUNT: usize = 121;
 
 /// **전수 목록** — 액션 하나도 빠지지 않는다(위 `variant_index` 의 와일드카드 없는 match 가
 /// 빠짐을 막고, 아래 개수 단언이 중복·누락을 막는다).
@@ -2235,7 +2230,6 @@ pub fn all_actions() -> Vec<Action> {
         Action::RemoteAttach,
         Action::RemoteNewTab,
         Action::RemoteDetach,
-        Action::ShowPlugins,
         Action::RenamePane,
         Action::ShowPaneNumbers,
         Action::ShowMenu,

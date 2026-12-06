@@ -97,18 +97,6 @@
         "en": "↑↓ PgUp/PgDn Home/End move · ⏎ full text · c copy · Esc close"
       }
     },
-    "PluginManagerScreen": {
-      "title_key": "plugins.title",
-      "title": {
-        "ko": "플러그인 관리",
-        "en": "Plugin manager"
-      },
-      "hint_key": "plugins.hint",
-      "hint": {
-        "ko": "Space/Enter 토글 · Esc 닫기 · 서버 기여 플러그인은 재시작에 완전 반영",
-        "en": "Space/Enter toggle · Esc close · server-contributed plugins fully apply on restart"
-      }
-    },
     "PromptScreen": {
       "title_key": null,
       "title": null,

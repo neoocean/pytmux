@@ -290,8 +290,6 @@ register({
         "dialog.restart_yes": "재시작",
         "dialog.status_title": "상태",
         "dialog.status_tab_server": "서버",
-        "plugins.title": "플러그인 관리",
-        "plugins.hint": "Space/Enter 토글 · Esc 닫기 · 서버 기여 플러그인은 재시작에 완전 반영",
     },
     "en": {
         "dialog.kill_pytmux_msg": "Closing this tab will quit pytmux (all shells end). Close?",
@@ -310,8 +308,6 @@ register({
         "dialog.restart_yes": "Restart",
         "dialog.status_title": "Status",
         "dialog.status_tab_server": "Server",
-        "plugins.title": "Plugin manager",
-        "plugins.hint": "Space/Enter toggle · Esc close · server-contributed plugins fully apply on restart",
     },
 })
 
@@ -438,7 +434,6 @@ register({
         "setting.status-fg": "상태줄 글자색",
         # (setting.token-saver/model/token-log 는 claude-code 플러그인이
         #  i18n.register 로 등록 — 'Claude' 설정 카테고리 이전, delete-to-disable.)
-        "setting.plugins": "플러그인 관리…",
         "setting.list-keys": "키 바인딩 목록…",
     },
     "en": {
@@ -552,7 +547,6 @@ register({
         "setting.status-fg": "Status foreground",
         # (setting.token-saver/model/token-log registered by the
         #  claude-code plugin via i18n.register — 'Claude' settings category moved.)
-        "setting.plugins": "Manage plugins…",
         "setting.list-keys": "Key bindings…",
     },
 })

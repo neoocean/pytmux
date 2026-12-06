@@ -319,7 +319,7 @@ fn probe(key: &str, v: &str) -> Option<String> {
             view.last_status = std::time::Instant::now() - std::time::Duration::from_secs(10);
             format!("{}", view.tick_status())
         }
-        "plugins" | "list-keys" => {
+        "list-keys" => {
             let (mut view, _tx, _sent) = harness();
             let row = row_of(key);
             if v == "pick" {
@@ -353,7 +353,7 @@ fn two_values(key: &str, kind: &str, default: &str) -> (String, String) {
         "ambiguous-width" => if default == "wide" { "narrow" } else { "wide" },
         "mouse-debug" | "mouse-log" => "on",
         "set-titles-string" => "#W-ORACLE",
-        "plugins" | "list-keys" => "pick",
+        "list-keys" => "pick",
         _ if kind == "bool" => if default == "on" { "off" } else { "on" },
         _ => panic!("{key}: 두 번째 값을 정하지 않았다"),
     };
@@ -362,7 +362,7 @@ fn two_values(key: &str, kind: &str, default: &str) -> (String, String) {
         "status-format" => "".to_owned(),
         "mouse-debug" | "mouse-log" => "off".to_owned(),
         "set-titles-string" => "#S:#I:#W".to_owned(),
-        "plugins" | "list-keys" => "none".to_owned(),
+        "list-keys" => "none".to_owned(),
         _ => default.to_owned(),
     };
     (default, other.to_owned())

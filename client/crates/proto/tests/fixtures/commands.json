@@ -93,7 +93,6 @@
     "set_pane_title": "full",
     "set_ph_max_lines": "full",
     "set_pinned": "full",
-    "set_plugin_enabled": "handled",
     "set_prompt_clear": "full",
     "set_prompt_clear_message": "handled",
     "set_prompt_history_bar": "full",
@@ -397,10 +396,6 @@
     "set_pinned": [
       "index",
       "value"
-    ],
-    "set_plugin_enabled": [
-      "name",
-      "on"
     ],
     "set_prompt_clear": [
       "value"

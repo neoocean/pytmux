@@ -31,8 +31,7 @@ pub static EN: &[(&str, &str)] = &[
     ("개요를 기다리는 중…", "Waiting for the overview…"),
     ("첫 화면을 기다리는 중…", "Waiting for the first frame…"),
     ("맞는 명령이 없습니다", "No matching command"),
-    // 플러그인 관리 판의 검색 칸(pytmux-591) — 정본 `ui.search`·`screen.no_search_results`.
-    ("검색…", "Search…"),
+    // 빈 검색 결과 — 정본 `screen.no_search_results`.
     ("(검색 결과 없음)", "(no results)"),
     // 빈 판 둘 — 정본 `screen.notice_history_empty`·`screen.no_buffers` 그대로(pytmux-595).
     ("(지나간 알림 없음)", "(no past notices)"),
@@ -158,10 +157,6 @@ pub static EN: &[(&str, &str)] = &[
     // 팔레트에서 인자를 **이어 칠 수 있다**는 힌트. `{q}` 는 물음 판이 쓰는 그 문구다.
     ("{q} (이어서 치기)", "{q} (type it inline)"),
     // ── session_view.rs · 보일 것이 없을 때 ──
-    (
-        "서버가 플러그인 목록을 안 보냈습니다 (옛 서버이거나 아직 첫 full status 전)",
-        "The server sent no plugin list (an old server, or before the first full status)",
-    ),
     // `막힌 호출` = "Denied call"(en_claude.rs)에 맞춘다 — 같은 판의 두 낱말이다.
     // pytmux-468: 서버가 짓는 판의 문구와 **같은 글자**라야 한다(그 판을 두 클라가
     // 같이 그린다) — 정본 카탈로그가 정본이고 여기는 그것을 따른다.

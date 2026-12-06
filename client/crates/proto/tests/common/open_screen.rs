@@ -47,7 +47,6 @@ pub fn opened(screen: Screen) -> Screens {
         | Screen::Layouts
         | Screen::Notices
         | Screen::Menu
-        | Screen::Plugins
         | Screen::Hooks
         | Screen::Settings
         | Screen::Summary

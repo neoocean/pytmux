@@ -46,7 +46,7 @@ from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
 from .clientscreens import (  # noqa: F401  (클로저에서 push_screen 으로 사용)
     ChooseBufferScreen, ChooseLayoutScreen, ChooseTreeScreen,
     CommandListScreen, CommandOptionsScreen, ComposePromptScreen, ConfirmScreen,
-    InfoScreen, InfoTabsScreen, MenuScreen, PluginManagerScreen, PromptScreen,
+    InfoScreen, InfoTabsScreen, MenuScreen, PromptScreen,
     SettingsScreen)
 from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     MultiplexerView, SepInsensitiveSuggester, StatusBar, TabBar)

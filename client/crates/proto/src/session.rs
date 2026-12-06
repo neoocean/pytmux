@@ -153,23 +153,6 @@ impl Notice {
     }
 }
 
-/// 서버가 광고하는 플러그인 하나(패리티 G7).
-///
-/// # 왜 서버가 알려 줘야 하나
-///
-/// 파이썬 클라는 **자기 프로세스 안에서** 플러그인 패키지를 읽어 이 목록을 만든다
-/// (`plugins.plugin_overview()`). 우리는 파이썬 모듈을 못 읽고, pytmux 트리가 어디 있는지도
-/// 모른다 — 아는 것은 소켓뿐이다. `status` 의 `disabled_plugins` 는 **꺼진 것의 이름**뿐이라
-/// "설치된 것 전부"를 복원할 수 없었다. 그래서 서버가 full status 에 개요를 싣는다
-/// (pytmux CL 68070 — 이 저장소가 서버를 건드린 첫 자리다).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PluginInfo {
-    pub name: String,
-    pub description: String,
-    pub category: String,
-    pub enabled: bool,
-}
-
 /// 플러그인이 기여한 **데이터 표면** — 서버가 실어 주는 명령·메뉴·설정
 /// (설계 `docs/internal/PLUGIN_COMPAT_TEXTUAL_GUI_2026-08-01.md` Tier A).
 ///
@@ -1758,10 +1741,9 @@ pub struct SessionState {
     /// 그려 달라고 한 번 청한다 — 여기 담긴 것은 그 **중복 요청을 막는 표식**이고,
     /// full 을 받으면 지운다. 파이썬 클라의 `_delta_no_base` 와 같은 자리다.
     delta_no_base: std::collections::HashSet<i64>,
-    /// 서버가 광고한 플러그인 목록(패리티 G7). **full status 에만** 실려 온다.
     /// 플러그인이 기여한 데이터 표면(Tier A). 서버가 full status 에 실어 준다.
+    /// (옛 관리 화면의 개요 `plugins`·`disabled_plugins` 칸은 pytmux-802 에서 안 읽는다.)
     plugin_surface: PluginSurface,
-    plugins: Vec<PluginInfo>,
     /// 지금 떠 있는 플러그인 화면들(설계 Tier C · P4).
     ///
     /// **스택인 이유**: 목록에서 상세로 들어갔다가 `Esc` 로 **목록으로 돌아와야** 한다.
@@ -2093,9 +2075,7 @@ impl SessionState {
                     .get("plugin_badges")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default();
-                // 개요는 **full 에만** 온다(목록은 서버가 도는 동안 안 변한다). 델타
-                // status 마다 비우면 관리 화면이 깜빡이므로, 안 왔으면 들고 있던 것을
-                // 지킨다 — 대신 켜짐/꺼짐은 매번 오는 `disabled_plugins` 로 덮는다.
+                // 표면은 **full 에만** 온다(목록은 서버가 도는 동안 안 변한다).
                 //
                 // 바뀐 것만 대입한다(통째로 갈아 끼우고 `true` 를 돌려주면 status 가 올
                 // 때마다 화면을 다시 그린다 — 이 반환값의 존재 이유가 그걸 막는 것이다).
@@ -2114,21 +2094,6 @@ impl SessionState {
                     if let Some(v) = status.fields.get(&opt.state) {
                         self.plugin_option_values
                             .insert(opt.name.clone(), option_value_text(v).to_owned());
-                    }
-                }
-                if let Some(overview) = plugins_from_status(&status)
-                    && overview != self.plugins
-                {
-                    self.plugins = overview;
-                    plugins_changed = true;
-                }
-                if let Some(disabled) = disabled_plugins_from_status(&status) {
-                    for plugin in self.plugins.iter_mut() {
-                        let enabled = !disabled.iter().any(|off| *off == plugin.name);
-                        if plugin.enabled != enabled {
-                            plugin.enabled = enabled;
-                            plugins_changed = true;
-                        }
                     }
                 }
                 let previews_before = self.tab_previews.len();
@@ -2336,11 +2301,6 @@ impl SessionState {
     /// 상태줄 표식(줌·동기화·감시·자동 이름 …).
     pub fn flags(&self) -> &StatusFlags {
         &self.flags
-    }
-
-    /// 서버가 광고한 플러그인 목록(패리티 G7). 첫 full status 전에는 비어 있다.
-    pub fn plugins(&self) -> &[PluginInfo] {
-        &self.plugins
     }
 
     /// 플러그인이 기여한 명령·메뉴·설정([`PluginSurface`]).
@@ -4169,51 +4129,4 @@ fn plugin_surface_from_status(status: &crate::message::Status) -> Option<PluginS
             })
             .collect(),
     })
-}
-
-/// full `status` 의 플러그인 개요. 이 프레임에 없으면 `None`(델타라는 뜻이지 "플러그인이
-/// 없다"가 아니다 — 둘을 섞으면 델타가 올 때마다 목록이 사라진다).
-fn plugins_from_status(status: &crate::message::Status) -> Option<Vec<PluginInfo>> {
-    let rows = status.fields.get("plugins")?.as_array()?;
-    Some(
-        rows.iter()
-            .filter_map(|row| {
-                let obj = row.as_object()?;
-                let text = |key: &str| {
-                    obj.get(key)
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned()
-                };
-                let name = text("name");
-                // 이름 없는 줄은 토글할 수단이 없다(서버가 이름으로 받는다) — 실으면
-                // 눌러도 아무 일이 안 나는 줄이 된다.
-                if name.is_empty() {
-                    return None;
-                }
-                Some(PluginInfo {
-                    name,
-                    description: text("description"),
-                    category: text("category"),
-                    enabled: obj
-                        .get("enabled")
-                        .and_then(serde_json::Value::as_bool)
-                        .unwrap_or(true),
-                })
-            })
-            .collect(),
-    )
-}
-
-/// 매 `status` 에 실려 오는 **꺼진 플러그인 이름**들.
-fn disabled_plugins_from_status(status: &crate::message::Status) -> Option<Vec<String>> {
-    Some(
-        status
-            .fields
-            .get("disabled_plugins")?
-            .as_array()?
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect(),
-    )
 }

@@ -25,7 +25,6 @@
     "namesync-auto": null,
     "nest-auto-attach": null,
     "pane-border-status": null,
-    "plugins": null,
     "prefix": "C-b",
     "prompt-history-bar": null,
     "remote-title": "full",
@@ -250,11 +249,6 @@
       "backend": "config",
       "key": "status-fg",
       "type": "str"
-    },
-    {
-      "backend": "",
-      "key": "plugins",
-      "type": "link"
     },
     {
       "backend": "",

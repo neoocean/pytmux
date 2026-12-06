@@ -336,7 +336,6 @@ pub static EN: &[(&str, &str)] = &[
     ("setting\u{0004}상태줄 배경색", "Status background"),
     ("setting\u{0004}상태줄 글자색", "Status foreground"),
     ("setting\u{0004}키 바인딩 목록…", "Key bindings…"),
-    ("setting\u{0004}플러그인 관리…", "Manage plugins…"),
     ("setval\u{0004}항상", "always"),
     ("setval\u{0004}자동", "auto"),
     ("setval\u{0004}아래", "bottom"),
@@ -424,12 +423,7 @@ pub static EN: &[(&str, &str)] = &[
         "(↑↓ 고르기 · ←→ 값 · Enter 바꾸기 · Esc 닫기)",
         "(↑↓ choose · ←→ value · Enter change · Esc close)",
     ),
-    (
-        "(Space/Enter 토글 · Esc 닫기 · 서버 기여 플러그인은 재시작에 완전 반영)",
-        "(Space/Enter toggle · Esc close · server-contributed plugins fully apply on restart)",
-    ),
     // ── screens.rs — Screen::title 의 정본 글(pytmux-648 · 자리표는 `Screens::panel_title` 이 채운다) ──
-    ("플러그인 관리", "Plugin manager"),
     ("알림 이력 (최근 {n})", "Notice history (last {n})"),
     ("{cmd} 옵션 · ←→ 값 · Enter 실행 · Esc", "{cmd} options · ←→ value · Enter run · Esc"),
     (

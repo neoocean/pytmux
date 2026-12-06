@@ -45,7 +45,7 @@ from .clientscreens import (  # noqa: F401  (클로저에서 push_screen 으로 
     CommandListScreen, CommandOptionsScreen, ComposePromptScreen, ConfirmScreen,
     InfoScreen, InfoTabsScreen, MenuScreen, MergeRemoteTabScreen,
     NoticeHistoryScreen,
-    PluginManagerScreen, PromptScreen, SearchResultsScreen, SettingsScreen,
+    PromptScreen, SearchResultsScreen, SettingsScreen,
     TabSwitcherScreen)
 from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     MultiplexerView, SepInsensitiveSuggester, StatusBar, TabBar,
@@ -1847,16 +1847,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                         self.pane_scroll[pid] = _wire_int(msg.get("scr"))
                     self._request_composite()
             elif t == "status":
-                # 플러그인 관리(PLUGIN_MANAGER_SCENARIO): 서버가 보낸 비활성 집합을 이
-                # 클라 레지스트리에 반영한다(바뀔 때만). set_disabled 가 self.plugins 를
-                # 활성 부분집합으로 다시 만들어 명령 자동완성·클라 훅(오버레이/배지/탭)이
-                # 비활성 플러그인을 즉시 거른다.
-                dp = msg.get("disabled_plugins")
-                if dp is not None and set(dp) != self.plugins.disabled:
-                    self.plugins.set_disabled(dp)
-                    scr = getattr(self, "_plugin_screen", None)
-                    if scr is not None:
-                        scr.refresh_labels()   # 관리 팝업 열려 있으면 라벨 확정
+                # (`disabled_plugins` 칸은 읽지 않는다 — 플러그인 단위 끄기는 pytmux-802
+                #  S03 에서 걷었다. 구판 서버가 비어 있지 않은 목록을 보내도 무시한다.)
                 self.status.update_status(msg)
                 # Claude 상태(claude_rules 동기화, pane_claude 갱신,
                 # /usage 자동 팝업)는 claude-code 플러그인이 client_status 훅으로 흡수

@@ -75,7 +75,7 @@ def migrate_disabled_plugins(opts: dict) -> bool:
 
     **멱등**: 이관한 이름은 `MIGRATED_KEY` 에 남고 다시는 손대지 않는다 — 사용자가 그 뒤
     개별 옵션으로 다시 켠 값을 두 번째 기동이 덮지 않는다. `disabled_plugins` 는 읽기만
-    한다(그 키를 지우는 것은 S03)."""
+    한다 — 이 함수가 그 키의 유일한 독자다(S03 부터 저장은 그 키를 떨군다)."""
     disabled = opts.get("disabled_plugins")
     if not isinstance(disabled, (list, tuple)):
         return False
@@ -1276,7 +1276,7 @@ class ServerPersistMixin:
     # 저장 안 돼 다음 기동에 기본값으로 리셋되는 드리프트 버그가 났다(1-3 usage_refresh_sec).
     # 이제 save 는 이 튜플만 순회한다 — 여기에 추가하는 것이 곧 영속이다(load↔save 대칭은
     # test_server 의 라운드트립 테스트가 전 키에 대해 강제). 특수 처리가 필요한 키
-    # (disabled_plugins·remote_allowed_hosts·plugin_opts)는 아래에서 명시적으로 다룬다.
+    # (remote_allowed_hosts·plugin_opts)는 아래에서 명시적으로 다룬다.
     # Claude 전용 옵션(prompt_clear_message·claude_long_turn_sec·
     # claude_repeat_alert 등)은 코어에서 제거됐다 —
     # claude-code 플러그인이 server_opts_serialize 로 plugin_opts 밑에 영속한다(아래
@@ -1291,9 +1291,9 @@ class ServerPersistMixin:
     def _save_opts(self):
         try:
             with ipc.private_atomic(self.opts_path) as f:   # 0600(F5) + 원자교체(M5)
-                # 플러그인 관리(PLUGIN_MANAGER_SCENARIO): 비활성 플러그인 집합. 키가 한 번
-                # 생기면 default_enabled 시드 대신 이 값이 권위.
-                data = {"disabled_plugins": sorted(self.plugins.disabled)}
+                # `disabled_plugins` 는 더 쓰지 않는다(pytmux-802 S03 — 플러그인 단위 끄기
+                # 제거). 옛 파일에 있던 값은 기동 때 개별 옵션으로 이관됐고 여기서 떨어진다.
+                data = {}
                 # S02 이관 기록(pytmux-801) — 한 번 이관한 이름을 다시 이관하지 않게.
                 migrated = getattr(self, "_migrated_disabled_plugins", None)
                 if migrated:

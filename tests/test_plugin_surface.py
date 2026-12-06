@@ -83,39 +83,3 @@ async def test_only_clients_that_advertise_get_the_surface():
         assert "plugin_surface" not in srv._status_msg(sess, full=False, client=native)
     finally:
         await teardown(srv, task, sock)
-
-
-async def test_deleting_a_plugin_removes_it_from_both_paths():
-    """delete-to-disable 왕복 — 끄면 **표면과 정본 양쪽에서** 함께 사라진다.
-
-    실제 디렉토리를 지우는 대신 레지스트리의 `set_disabled` 로 같은 상태를 만든다(그것이
-    플러그인 관리 화면이 쓰는 길이고, 로더가 거르는 지점도 같다).
-    """
-    srv, task, sock = await server_only()
-    try:
-        reg = srv.plugins
-        # 명령을 기여하는 플러그인 하나를 고른다 — 이름을 박아 두지 않는다(표가 바뀌면
-        # 자리를 박아 둔 오라클이 낡는다는 이 저장소의 규칙).
-        target = None
-        for name, _desc, _cat, _enabled in reg.plugin_overview():
-            before = {c["name"] for c in _surface(srv)["commands"]}
-            reg.set_disabled([name])
-            after = {c["name"] for c in _surface(srv)["commands"]}
-            reg.set_disabled([])
-            if before - after:
-                target = (name, before - after)
-                break
-        assert target, "명령을 기여하는 플러그인을 못 찾았다 — 이 판으로는 못 잰다"
-        name, gone = target
-        reg.set_disabled([name])
-        try:
-            surface_names = {c["name"] for c in _surface(srv)["commands"]}
-            canon_names = {n for n, _d, _c in reg.commands}
-            assert not (gone & surface_names), f"{name} 을 껐는데 표면에 남았다: {gone}"
-            assert not (gone & canon_names), f"{name} 을 껐는데 정본 경로에 남았다"
-            # ★ 그리고 **둘이 여전히 같다** — 한쪽만 사라지는 것이 진짜 위험이다.
-            assert surface_names == canon_names
-        finally:
-            reg.set_disabled([])
-    finally:
-        await teardown(srv, task, sock)

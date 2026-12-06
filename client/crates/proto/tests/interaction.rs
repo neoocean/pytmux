@@ -258,19 +258,6 @@ static CONTRACTS: &[Contract] = &[
          그룹을 빠져나오는 것도 정본과 같다",
     ),
     c(
-        Screen::Plugins,
-        Stays,
-        Same("clientscreens.py PluginManagerScreen.on_key 직접 대조 — `escape`·`space`·\
-         `backspace`·**찍히는 글자 하나**만 `event.stop()` 하고 그 밖은 흘려보낸다\
-         (이 축이 재는 F5 는 `event.character` 가 없어 그 «그 밖»이다). \
-         `press_settings` 의 `_ => close_top()` 을 삼키기로 고쳤다(pytmux-374 ⑵)"),
-        "플러그인 켜고끄기. `Enter` 가 안 닫는 것도, **제 것 아닌 키를 무시하는 것도** \
-         이제 정본과 같다 — 종전엔 아무 키나 닫았다. **글자 치기 = 이름 검색**(`#plgsearch`)도 \
-         이제 있다(pytmux-591 · `plugin_filter_conformance` 가 정본 `_matches` 와 맞댄다) — \
-         Space 는 토글이지 검색 글자가 아니고 `←→` 는 아무 일도 안 한다(종전엔 설정 판 같은 \
-         번호 줄의 값을 바꿨다). `Home`·`End`·`PgUp`·`PgDn` 은 설정 판처럼 글만 굴린다",
-    ),
-    c(
         Screen::PluginView,
         Stays,
         Same("clientscreens.py 목록/폼 화면(Textual ListView/OptionList) 직접 대조 — \
@@ -408,7 +395,8 @@ static CONTRACTS: &[Contract] = &[
 // 걷었다(Claude Code CLI 가 한도 리셋 뒤 스스로 이어 간다).
 // 같다 23→24 · 허용 2→1: `Summary` 가 정본에도 섰다(pytmux-538 · 범용 `InfoScreen`).
 // 같다 24→25: `SavedLayouts` 판이 섰다(pytmux-623 · 정본 `ChooseLayoutScreen`).
-static SCORE: (usize, usize, usize, usize) = (25, 1, 0, 0);
+// 같다 25→24: `Plugins`(관리 판)를 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
+static SCORE: (usize, usize, usize, usize) = (24, 1, 0, 0);
 
 /// ⛔ **이 수는 올리지 않는다**(규칙 4). **지금은 0 이다**(pytmux-454).
 ///

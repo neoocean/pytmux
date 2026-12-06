@@ -55,7 +55,6 @@
     "pin-tab": "탭",
     "pin-toggle": "탭",
     "pipe-pane": "복사/버퍼",
-    "plugins": "설정/기타",
     "previous-tab": "탭",
     "prompt-history-bar": "설정/기타",
     "reconnect": "설정/기타",
@@ -153,7 +152,6 @@
     "pin-tab": "탭 고정(오른쪽 구역으로·실수 닫기 방지)",
     "pin-toggle": "탭 고정 토글 (별칭 pin)",
     "pipe-pane": "패널 출력을 외부 명령으로 파이프",
-    "plugins": "플러그인 관리 — 설치된 플러그인 켜고/끄기(별칭 plugin-manager)",
     "previous-tab": "이전 탭",
     "prompt-history-bar": "Claude 패널 첫 줄에 가장 최근 프롬프트 고정 바 on/off(prompt-history-bar on|off|toggle)",
     "reconnect": "IPC 강제 재접속 — degraded(빨간 외곽선) 고착 회복(서버 보존)",
@@ -251,7 +249,6 @@
     "pin-tab": "Pin tab (move to right zone · prevent accidental close)",
     "pin-toggle": "Toggle tab pin (alias pin)",
     "pipe-pane": "Pipe pane output to external command",
-    "plugins": "Manage plugins — enable/disable installed plugins (alias plugin-manager)",
     "previous-tab": "Previous tab",
     "prompt-history-bar": "Pin the latest prompt on the first row of Claude panes on/off (prompt-history-bar on|off|toggle)",
     "reconnect": "Force IPC reconnect — recover stuck degraded (red border) state (server preserved)",
@@ -417,7 +414,6 @@
     "namesync-auto": "server",
     "nest-auto-attach": "server",
     "pane-border-status": "server",
-    "plugins": "?",
     "prefix": "config",
     "prompt-history-bar": "server",
     "remote-title": "config",
@@ -477,7 +473,6 @@
     "MenuScreen",
     "MergeRemoteTabScreen",
     "NoticeHistoryScreen",
-    "PluginManagerScreen",
     "PromptScreen",
     "SearchResultsScreen",
     "SettingsScreen",
@@ -593,8 +588,6 @@
     "pin-toggle",
     "pipe-pane",
     "pipep",
-    "plugin-manager",
-    "plugins",
     "popup",
     "popup-close",
     "preferences",
@@ -1071,13 +1064,6 @@
       "names": [
         "pipe-pane",
         "pipep"
-      ],
-      "dispatches_on_name": false
-    },
-    {
-      "names": [
-        "plugin-manager",
-        "plugins"
       ],
       "dispatches_on_name": false
     },

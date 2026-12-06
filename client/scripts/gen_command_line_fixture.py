@@ -156,7 +156,6 @@ CASES = [
     ("bind-key", "bind-key x send-keys C-c"),
     ("unbind-key", "unbind-key x"),
     ("list-keys", "list-keys"),
-    ("plugins", "plugins"),
     ("help", "help"),
     ("run-shell", "run-shell 'echo hi'"),
     ("run-shell -b", "run-shell -b 'echo hi'"),

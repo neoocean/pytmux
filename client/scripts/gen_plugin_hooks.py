@@ -33,7 +33,7 @@ import sys
 OUT = os.path.join("crates", "proto", "tests", "fixtures", "plugin_hooks.json")
 
 # 레지스트리 메서드인데 훅이 아닌 것(관리용) — 이름 그대로 뺀다.
-_NOT_HOOKS = {"__init__", "set_disabled", "default_disabled", "plugin_overview", "_blocks_sources", "_reopen"}
+_NOT_HOOKS = {"__init__", "_blocks_sources", "_reopen"}
 
 
 def registry_methods(src):

@@ -48,7 +48,7 @@ async def test_dropping_a_plugin_bites():
 
     def without_clock():
         reg = real()
-        return plugins.Registry([p for p in reg._all
+        return plugins.Registry([p for p in reg.plugins
                                  if getattr(p, "name", "") != "clock"])
 
     with harness.patched(plugins, load=without_clock):
@@ -58,13 +58,13 @@ async def test_dropping_a_plugin_bites():
     gone = sg.missing(golden, now)
     assert "command:clock-mode" in gone and "menu:clock-mode" in gone, gone
     # 허용 목록에 올리면 지나간다 — 판정이 허용 목록을 실제로 읽는다.
-    assert not sg.missing(golden, now, allowed=frozenset(gone))
+    assert not sg.missing(golden, now, allowed=frozenset(gone) | sg.ALLOWED_REMOVALS)
 
 
 async def test_dropping_a_core_line_bites():
     """뮤테이션: 코어 표에서 명령 하나를 지우는 변경도 운다(플러그인만 재는 자가 아니다)."""
     from pytmuxlib import clientutil as cu
-    victim = "plugins"
+    victim = "settings"   # (종전 `plugins` 는 S03 이 걷었다)
     cmds = [c for c in cu.COMMANDS if c[0] != victim]
     assert len(cmds) == len(cu.COMMANDS) - 1
     with harness.patched(cu, COMMANDS=cmds):

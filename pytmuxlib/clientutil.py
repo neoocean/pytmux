@@ -1317,8 +1317,6 @@ COMMANDS = [
     ("strip-box-drawing",
      "붙여넣기 시 패널 테두리(박스드로잉) 제거 토글 [on|off]", "설정/기타"),
     ("set", "옵션 설정 (prefix/mouse/status-*/mode-keys 등)", "설정/기타"),
-    ("plugins", "플러그인 관리 — 설치된 플러그인 켜고/끄기(별칭 plugin-manager)",
-                "설정/기타"),
     ("show-options", "현재 옵션 보기", "설정/기타"),
     ("set-hook", "이벤트 훅 설정 (<event> <cmd>)", "설정/기타"),
     ("show-hooks", "훅 목록 보기", "설정/기타"),
@@ -1598,8 +1596,7 @@ SETTINGS = [
     # (Claude 전용 화면 링크 token-saver/model/token-log 와 'Claude'
     #  카테고리는 claude-code 플러그인이 settings() 훅으로 기여한다 — SettingsScreen 이
     #  코어 SETTINGS/SETTINGS_CATS 와 병합. delete-to-disable: 부재 시 통째로 사라진다.)
-    # 고급/플러그인(링크)
-    {"key": "plugins", "cat": "고급", "type": "link", "link": "plugins"},
+    # 고급(링크) — 옛 `plugins` 관리 링크는 pytmux-802 S03 에서 걷었다.
     {"key": "list-keys", "cat": "고급", "type": "link", "link": "list-keys"},
 ]
 
@@ -1889,8 +1886,6 @@ i18n.register({
         "cmd.strip-box-drawing":
             "Toggle stripping pane borders (box-drawing) on paste [on|off]",
         "cmd.set": "Set option (prefix/mouse/status-*/mode-keys etc.)",
-        "cmd.plugins": "Manage plugins — enable/disable installed plugins "
-                       "(alias plugin-manager)",
         "cmd.show-options": "Show current options",
         "cmd.set-hook": "Set event hook (<event> <cmd>)",
         "cmd.show-hooks": "Show hook list",

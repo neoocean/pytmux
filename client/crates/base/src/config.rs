@@ -1295,11 +1295,6 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Text(Prompt::StatusFg),
     },
     Setting {
-        key: "plugins",
-        cat: "고급",
-        kind: SettingKind::Link(Action::ShowPlugins),
-    },
-    Setting {
         key: "list-keys",
         cat: "고급",
         kind: SettingKind::Link(Action::ShowKeys),
@@ -1454,7 +1449,6 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("status-bg", "상태줄 배경색"),
     ("status-fg", "상태줄 글자색"),
     ("list-keys", "키 바인딩 목록…"),
-    ("plugins", "플러그인 관리…"),
     // ── 플러그인이 낸 설정 줄의 이름(설계 Tier A · P2) ──────────────────────
     // 이 셋은 코어 `i18n.py` 가 아니라 claude-code 플러그인이 `i18n.register` 로 넣는다
     // (생성기가 그래서 `plugins.load()` 를 부른다 — `gen_setting_labels.py` 머리말).
@@ -1689,7 +1683,7 @@ impl Setting {
             // 여기 값이 화면 글자와 같은 형식이어야 할 이유는 이제 없다.
             "cursor-thickness" => format!("{:.1}", values.cursor_thickness),
             // 링크 줄은 값이 없다 — `…` 로 "여기서 다른 화면이 열린다"를 알린다.
-            "list-keys" | "plugins" => "…".to_string(),
+            "list-keys" => "…".to_string(),
             // 값의 주인은 런타임 로케일이다 — 서버도 `SettingValues` 도 모른다.
             "language" => crate::i18n::locale().to_string(),
             "vt-parser" => values.vt_parser.clone(),

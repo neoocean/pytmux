@@ -920,11 +920,11 @@ fn tab_from_the_middle_of_a_category_still_jumps_to_the_next_one() {
 
 /// ⑵ **제 것 아닌 키가 설정 판을 안 닫는다**(pytmux-374 · 정본 `SettingsScreen.on_key`).
 ///
-/// pytmux-273 이 `press_list` 에서 쓸고 간 부류인데, 설정·플러그인은 그 **위에서**
+/// pytmux-273 이 `press_list` 에서 쓸고 간 부류인데, 설정 판은 그 **위에서**
 /// 갈라져 나와 `_ => close_top()` 이 남아 있었다. 여기서 재는 것은 그 한 팔이다.
 #[test]
 fn a_stray_key_does_not_close_the_settings_panel() {
-    for screen in [Screen::Settings, Screen::Plugins] {
+    for screen in [Screen::Settings] {
         for key in [Key::Function(5), Key::Char('z'), Key::Insert, Key::Delete] {
             let mut screens = Screens::new();
             screens.open(screen);
@@ -1039,42 +1039,6 @@ fn a_keys_row_does_nothing_on_enter_or_arrows() {
     // 대조군 — 코어 줄에서는 Enter 가 여전히 값을 바꾼다.
     let mut screens = settings_with_keys();
     assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Applied(0)));
-}
-
-// ── 플러그인 관리 판 이름 검색(pytmux-591) ──────────────────────────────────────
-
-#[test]
-fn typing_in_the_plugin_manager_builds_the_query() {
-    let mut screens = Screens::new();
-    screens.open(Screen::Plugins);
-    screens.set_list_view(10, 20);
-    screens.press(Key::Down, Mods::NONE);
-    screens.press(Key::Down, Mods::NONE);
-    assert_eq!(screens.press(Key::Char('p'), Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.press(Key::Char('4'), Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.plugin_query(), "p4");
-    assert_eq!(screens.selected(), 0, "검색어가 바뀌면 커서는 맨 위(정본 `_rebuild`)");
-    assert_eq!(screens.press(Key::Backspace, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.plugin_query(), "p");
-    // Space 는 토글이지 검색 글자가 아니다(정본 `space` 팔이 먼저다).
-    assert_eq!(screens.press(Key::Char(' '), Mods::NONE), Some(ScreenKey::Applied(0)));
-    assert_eq!(screens.plugin_query(), "p");
-    assert_eq!(screens.top(), Some(Screen::Plugins));
-    // 다시 열면 비어서 시작한다.
-    screens.close_top();
-    screens.open(Screen::Plugins);
-    assert_eq!(screens.plugin_query(), "");
-}
-
-/// `←`/`→` 는 플러그인 판에서 **아무 일도 안 한다** — 종전엔 `AppliedDir` 를 내 설정 판
-/// 같은 번호 줄의 값을 바꿨다(덤으로 찾은 결함 · 정본은 무동작).
-#[test]
-fn arrows_in_the_plugin_manager_apply_nothing() {
-    let mut screens = Screens::new();
-    screens.open(Screen::Plugins);
-    for key in [Key::Left, Key::Right] {
-        assert_eq!(screens.press(key, Mods::NONE), Some(ScreenKey::Consumed), "{key:?}");
-    }
 }
 
 // ── 저장된 레이아웃 판(pytmux-623) ───────────────────────────────────────────

@@ -88,8 +88,9 @@ async def test_boot_with_disabled_plugins_then_user_reenables():
                                             "blocks"]}, f)
         s2 = pytmux.Server(sock)                       # 재기동 흉내
         assert s2.exit_bang is False
-        # 플러그인 소유 값은 그 플러그인이 아직 꺼져 있어(S03 전) 속성으로는 안 선다 —
-        # 저장본에 남아 있어야 S03 이 다시 켤 때 꺼진 채로 선다.
+        # S03(pytmux-802) 뒤로 옛 끄기 값은 플러그인을 끄지 않는다 — 플러그인 소유 값도
+        # **첫 기동부터** 이관한 값으로 선다.
+        assert s2.ime_show is False and s2.shell_integration is False
         saved = json.load(open(srv.opts_path, encoding="utf-8"))
         assert saved["plugin_opts"]["ime_show"] is False
         assert saved["plugin_opts"]["shell_integration"] is False
@@ -102,10 +103,9 @@ async def test_boot_with_disabled_plugins_then_user_reenables():
         s3._save_opts()
         po = json.load(open(srv.opts_path, encoding="utf-8"))["plugin_opts"]
         assert po["ime_show"] is False, "다시 켜지 않은 것은 저장을 거듭해도 꺼진 채"
-        # 플러그인을 다시 켜면(S03 이 할 일) 이관한 값으로 선다.
-        s3.plugins.set_disabled(set())
-        s3.plugins.server_opts_init(s3, json.load(open(srv.opts_path, encoding="utf-8")))
         assert s3.ime_show is False and s3.shell_integration is False
+        assert "disabled_plugins" not in json.load(open(srv.opts_path, encoding="utf-8")), \
+            "S03 뒤 저장은 옛 키를 떨군다"
     finally:
         try:
             os.unlink(srv.opts_path)

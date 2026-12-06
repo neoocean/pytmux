@@ -253,7 +253,6 @@ pub static EN: &[(&str, &str)] = &[
     ("패널이 하나뿐일 때 테두리 표시 on/off (single-border on|off|toggle)", "Show border when only one pane on/off (single-border on|off|toggle)"),
     ("페이스트 버퍼 붙여넣기 (N)", "Paste from paste buffer (N)"),
     ("페이스트 버퍼 선택기", "Paste buffer picker"),
-    ("플러그인 관리 — 설치된 플러그인 켜고/끄기(별칭 plugin-manager)", "Manage plugins — enable/disable installed plugins (alias plugin-manager)"),
     ("현재 옵션 보기", "Show current options"),
     ("현재 키 바인딩 목록 팝업", "Popup current key bindings"),
     ("현재 탭 레이아웃 저장 (이름)", "Save current tab layout (name)"),

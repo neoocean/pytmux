@@ -1341,15 +1341,6 @@
       ]
     },
     {
-      "key": "plugins",
-      "line": "plugins",
-      "effects": [
-        {
-          "local": "screen:PluginManagerScreen"
-        }
-      ]
-    },
-    {
       "key": "help",
       "line": "help",
       "effects": [

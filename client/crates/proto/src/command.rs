@@ -381,12 +381,6 @@ pub enum Command {
     RemoteDetach { host: String, index: Option<usize> },
     /// 활성 패널의 제목을 바꾼다(`prefix T`).
     SetPaneTitle { title: String },
-    /// 플러그인 하나를 켜고 끈다(패리티 G7).
-    ///
-    /// 여기만은 **값을 싣는다**(다른 토글은 서버가 뒤집는다) — 파이썬 클라도 `on` 을
-    /// 실어 보낸다. 목록 화면은 각 줄의 현재 상태를 이미 알고 있어서, 뒤집을 값을
-    /// 아는 쪽이 클라다.
-    SetPluginEnabled { name: String, on: bool },
     /// 활성 Claude 패널에서 **이전/다음에 입력한 프롬프트** 자리로 스크롤한다
     /// (`esc Ctrl+↑`/`Ctrl+↓` — 패리티 `e_jump`).
     ///
@@ -588,7 +582,6 @@ impl Command {
             Command::RemoteAttach { .. } => "remote_attach",
             Command::RemoteNewTab { .. } => "remote_new_window",
             Command::RemoteDetach { .. } => "remote_detach",
-            Command::SetPluginEnabled { .. } => "set_plugin_enabled",
             Command::SetPaneTitle { .. } => "set_pane_title",
             Command::JumpPrompt { .. } => "jump_prompt",
             Command::SetPromptClear => "set_prompt_clear",
@@ -724,7 +717,6 @@ impl Command {
                 }
                 serde_json::Value::Object(args)
             }
-            Command::SetPluginEnabled { name, on } => json!({ "name": name, "on": on }),
             Command::SetPaneTitle { title } => json!({ "title": title }),
             Command::JumpPrompt { direction } => json!({ "direction": direction }),
             // 인자를 안 싣는 것이 곧 토글이다(서버가 지금 값을 갖고 있다).
@@ -947,7 +939,6 @@ impl Command {
             Command::RemoteAttach { host: "box1".into(), via: Some("box0".into()) },
             Command::RemoteNewTab { host: "box1".into() },
             Command::RemoteDetach { host: String::new(), index: None },
-            Command::SetPluginEnabled { name: "clock".into(), on: false },
             Command::SetPaneTitle { title: "build".into() },
             Command::JumpPrompt { direction: "up" },
             Command::SetPromptClear,
@@ -1473,7 +1464,6 @@ mod tests {
             Command::RemoteAttach { .. } => 34,
             Command::RemoteNewTab { .. } => 35,
             Command::RemoteDetach { .. } => 36,
-            Command::SetPluginEnabled { .. } => 37,
             Command::SetPaneTitle { .. } => 38,
             Command::JumpPrompt { .. } => 60,
             Command::SetPromptClear => 62,
@@ -1498,12 +1488,13 @@ mod tests {
             Command::Fold { .. } => 82,
             Command::TabPreview { .. } => 83,
             Command::CloseWindow => 84,
-            Command::SetHistoryLimit { .. } => 86,
+            // 37 은 pytmux-802 가 걷은 `SetPluginEnabled` 의 자리였다 — 맨 끝(86)을 옮겼다.
+            Command::SetHistoryLimit { .. } => 37,
         }
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 87;
+    const VARIANT_COUNT: usize = 86;
 
     #[test]
     fn all_covers_every_variant() {
@@ -2206,8 +2197,6 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         Action::RenameTab | Action::MoveTab | Action::ShowCommands | Action::ShowSettings => None,
         // 되돌릴 수 없거나 인자가 필요한 것들 — 화면(확인·입력)을 거쳐야 명령이 된다.
         // 여기서 바로 명령을 돌려주면 키 한 번에 서버가 죽는다.
-        // 화면을 여는 액션이라 서버에 시킬 것이 없다.
-        Action::ShowPlugins => None,
         // 작성창도 화면이다. 서버로 나가는 것은 **다 쓴 뒤의 `paste`** 하나뿐이고,
         // 그건 화면이 대답을 돌려줄 때 만들어진다(입력 화면과 같은 자리).
         Action::ShowCompose => None,

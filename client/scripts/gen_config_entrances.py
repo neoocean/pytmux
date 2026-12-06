@@ -7,7 +7,7 @@
 - 설정 판(`:settings`) — `apply_setting(desc, v)` = 그 줄의 명령을 돌린 뒤 `backend == "config"` 면
   `set_config_option` 으로 **파일에 쓴다**.
 - 명령 옵션 판(`CommandOptionsScreen`) — 완성한 명령 줄을 돌려줄 뿐이라 명령 줄과 같은 길이다.
-- 플러그인 판 — `set_plugin_enabled` 를 서버에 보내 서버의 `opts.json` 에 남긴다(설정 파일 밖).
+- (옛 플러그인 관리 판은 pytmux-802 에서 걷었다.)
 
 손으로 옮기면 「어느 입구가 파일을 쓰나」가 갈린다(실제로 GUI 는 명령 줄 `set` 도 파일에 썼다).
 그래서 정본을 **실제로 부른다**: 앱을 짓기만 하고(띄우지 않는다) `set_config_option` 을 기록 스텁으로
@@ -106,11 +106,10 @@ def main():
     payload = {
         "_comment": "python3 scripts/gen_config_entrances.py 로 생성. 출처 = 정본 client.py 의 "
                     "_run_command(\"set …\")·apply_setting 을 set_config_option 기록 스텁 위에서 부른 결과. "
-                    "명령 옵션 판은 명령 줄과 같은 길이고, 플러그인 판은 서버 opts.json 이라 설정 파일 밖이다.",
+                    "명령 옵션 판은 명령 줄과 같은 길이다.",
         "entrances": {
             "command_line": "apply_option — 설정 파일을 안 쓴다",
             "command_options_panel": "완성한 명령 줄을 _run_command 로 — command_line 과 같다",
-            "plugin_panel": "set_plugin_enabled → 서버 opts.json — 설정 파일 밖",
             "settings_panel": "apply_setting — backend == config 면 set_config_option",
         },
         "rows": rows,

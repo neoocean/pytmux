@@ -290,7 +290,6 @@ impl BlockList {
             | Action::RemoteAttach
             | Action::RemoteNewTab
             | Action::RemoteDetach
-            | Action::ShowPlugins
             | Action::ToggleClock
             | Action::ShowSummary
             | Action::ShowCursor

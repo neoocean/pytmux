@@ -2979,7 +2979,6 @@ async def test_remote_status_override_keeps_local_opt_and_plugin_authority():
     try:
         sess = srv.ensure_default_session(80, 24)
         srv.vt_parser = "native"
-        srv.plugins.disabled = set()
         link = RemoteLink("hostX", object(), object())
         srv._remotes_dict()["hostX"] = link
 
@@ -2996,7 +2995,8 @@ async def test_remote_status_override_keeps_local_opt_and_plugin_authority():
         out = srv._remote_status_override(sess, _C())
 
         # 로컬 권위: 상류 값이 새면 안 된다.
-        assert out["disabled_plugins"] == sorted(srv.plugins.disabled) == [], out["disabled_plugins"]
+        # (S03 뒤 로컬 값은 늘 빈 목록 — 구판 상류의 끄기 목록이 하류로 새면 안 된다.)
+        assert out["disabled_plugins"] == [], out["disabled_plugins"]
         assert out["vt_parser"] == "native", out["vt_parser"]
         assert out["window_size"] == srv.window_size, out["window_size"]
         assert out["monitor_activity"] is False, out["monitor_activity"]

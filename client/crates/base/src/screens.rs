@@ -114,14 +114,10 @@ pub enum Screen {
     /// 팔레트와 나란히 있는 이유: 팔레트는 **이름을 아는 사람**의 입구이고 메뉴는
     /// **모르는 사람**의 입구다. 파이썬 클라도 둘 다 갖는다.
     Menu,
-    /// 플러그인 관리(파이썬의 `:plugins`). 설정 화면과 같은 규칙이다 — `Enter` 가
-    /// 화면을 안 닫는다(여러 개를 연달아 켜고 끄는 화면이다).
-    Plugins,
     /// **플러그인이 준 화면**(설계 Tier C · P4 — `mdir`·`p4changes` 등).
     ///
-    /// 위 [`Screen::Plugins`] 와 이름이 비슷하지만 정반대다: 저쪽은 플러그인을 켜고 끄는
-    /// **우리** 화면이고, 이쪽은 플러그인이 **무엇을 그릴지 준** 판이다. 내용·제목·키는
-    /// 전부 서버가 준 스펙에 있고, 여기서는 "어떻게 움직이나"만 안다.
+    /// 플러그인이 **무엇을 그릴지 준** 판이다(옛 관리 화면 `Plugins` 는 pytmux-802 에서
+    /// 걷었다). 내용·제목·키는 전부 서버가 준 스펙에 있고, 여기서는 "어떻게 움직이나"만 안다.
     PluginView,
     /// 선택지가 정해진 인자를 고르는 화면(파이썬 `CommandOptionsScreen` · 패리티 G8v).
     ///
@@ -227,18 +223,17 @@ impl Screen {
                 Screen::Layouts => 11,
                 Screen::Notices => 12,
                 Screen::Menu => 13,
-                Screen::Plugins => 14,
-                Screen::PluginView => 15,
-                Screen::Options => 16,
-                Screen::Hooks => 17,
-                Screen::InfoTabs => 18,
-                Screen::Compose => 19,
-                Screen::Settings => 20,
-                Screen::Summary => 21,
-                Screen::SearchResults => 22,
-                Screen::Cursor => 23,
-                Screen::DebugStats => 24,
-                Screen::SavedLayouts => 25,
+                Screen::PluginView => 14,
+                Screen::Options => 15,
+                Screen::Hooks => 16,
+                Screen::InfoTabs => 17,
+                Screen::Compose => 18,
+                Screen::Settings => 19,
+                Screen::Summary => 20,
+                Screen::SearchResults => 21,
+                Screen::Cursor => 22,
+                Screen::DebugStats => 23,
+                Screen::SavedLayouts => 24,
             }
         }
         const ALL: &[Screen] = &[
@@ -256,7 +251,6 @@ impl Screen {
             Screen::Layouts,
             Screen::Notices,
             Screen::Menu,
-            Screen::Plugins,
             Screen::PluginView,
             Screen::Options,
             Screen::Hooks,
@@ -289,7 +283,6 @@ impl Screen {
             Screen::Commands => "명령",
             Screen::Settings => "설정",
             // ★ 정본 글 그대로다(pytmux-648). `{…}` 자리는 뷰가 [`Screens::panel_title`] 로 채운다.
-            Screen::Plugins => "플러그인 관리",
             // 제목의 주인은 **스펙**이다(플러그인이 정한다) — 뷰가 그것으로 덮어 그린다.
             // 여기 값은 스펙이 제목을 안 줬을 때의 폴백이다.
             Screen::PluginView => "플러그인 화면",
@@ -384,7 +377,6 @@ impl Screen {
             | Screen::Layouts
             | Screen::SavedLayouts
             | Screen::Notices
-            | Screen::Plugins
             | Screen::Options
             | Screen::InfoTabs
             // 플러그인이 준 판도 **고르러 여는 판**이다(목록이든 글이든 그 흐름의 안이다).
@@ -515,7 +507,6 @@ impl Screen {
             Screen::SavedLayouts => "ChooseLayoutScreen",
             Screen::Notices => "NoticeHistoryScreen",
             Screen::Menu => "MenuScreen",
-            Screen::Plugins => "PluginManagerScreen",
             // 정본의 짝은 그 플러그인의 Textual 화면이라 이름이 하나로 안 정해진다.
             Screen::PluginView => return None,
             Screen::Options => "CommandOptionsScreen",
@@ -556,7 +547,6 @@ impl Screen {
             // 정본 `InfoScreen` 의 손 그대로(아무 키나 닫고 넷이 굴린다).
             Screen::DebugStats => "(아무 키나 닫기 · ↑↓ 스크롤)",
             // Space 도 받는 것은 파이썬 클라와 같다 — 체크박스 목록의 손버릇이다.
-            Screen::Plugins => "(Space/Enter 토글 · Esc 닫기 · 서버 기여 플러그인은 재시작에 완전 반영)",
             // 안내도 스펙이 준다(플러그인이 자기 키를 안다) — 이건 폴백이다.
             Screen::PluginView => "(↑↓ 이동 · Enter 실행 · Esc 닫기)",
             // 막대로 열릴 때의 키다. ↑ 는 목록을 펼친 뒤에만 행을 옮긴다.
@@ -710,37 +700,6 @@ pub fn typeahead_jump(names: &[String], start: usize, query: &str) -> Option<usi
         }
     }
     None
-}
-
-/// 플러그인 관리 판의 **이름 검색** — 정본 `PluginManagerScreen._matches` 와 같은 규칙
-/// (pytmux-591). `items` 는 `(이름, 설명)` 이고 돌려주는 것은 걸린 줄의 **원래 번호**다.
-///
-/// - 검색어는 앞뒤 공백을 떼고 소문자로 본다. 비면 전부.
-/// - 한글이 섞였으면 QWERTY 로 되돌려 이름과 맞댄다(IME 를 켠 채 친 `ㅔ4` = `p4`).
-/// - 이름은 구분자(공백·`_`·`-`)를 무시하고 부분 일치, **또는** 설명이 (원래 검색어를)
-///   부분 일치로 품으면 걸린다.
-///
-/// 정본과의 대조는 `proto/tests/plugin_filter_conformance.rs`(정본 `_matches` 를 직접 부른 픽스처).
-pub fn plugin_filter(items: &[(&str, &str)], query: &str) -> Vec<usize> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return (0..items.len()).collect();
-    }
-    let has_hangul = q.chars().any(|c| {
-        let o = c as u32;
-        (0x1100..=0x11FF).contains(&o) || (0x3130..=0x318F).contains(&o) || (0xAC00..=0xD7A3).contains(&o)
-    });
-    let qn = if has_hangul { hangul_to_qwerty(&q).to_lowercase() } else { q.clone() };
-    let sep = |s: &str| s.replace([' ', '_'], "-");
-    let qs = sep(&qn);
-    items
-        .iter()
-        .enumerate()
-        .filter(|(_, (name, desc))| {
-            sep(&name.to_lowercase()).contains(&qs) || desc.to_lowercase().contains(&q)
-        })
-        .map(|(i, _)| i)
-        .collect()
 }
 
 /// 무엇을 묻고 있나. **대답을 어디에 쓸지**가 이 값에 달렸다.
@@ -1268,8 +1227,6 @@ pub struct Screens {
     /// [`crate::keymap::key_help_lines`] 한 벌이고(`Screen::Keys` 와 같은 줄) 뷰가 판을
     /// 열 때 사용자 바인딩과 함께 넣는다(core 에 IO 가 없다는 계약).
     key_rows: Vec<(String, String)>,
-    /// 플러그인 관리 판의 **이름 검색**(정본 `PluginManagerScreen._query` · pytmux-591).
-    plugin_query: String,
     /// 저장된 레이아웃 판의 이름들과 **어디로** 불러오나(참 = 새 탭 · pytmux-623).
     saved_layouts: Vec<String>,
     saved_layouts_new: bool,
@@ -1795,7 +1752,6 @@ impl Screens {
                 | Screen::Buffers
                 | Screen::Commands
                 | Screen::Settings
-                | Screen::Plugins
                 | Screen::Menu
                 | Screen::Layouts
                 | Screen::SavedLayouts
@@ -1818,8 +1774,6 @@ impl Screens {
         self.menu_list_open = false;
         // 지난 확인의 상세가 남으면 **다음 물음 위에 엉뚱한 글**이 붙는다.
         self.detail.clear();
-        // 플러그인 검색도 판을 열 때마다 비어서 시작한다(정본 `compose` 의 `_query = ""`).
-        self.plugin_query.clear();
         self.palette_choice_pick = None;
         if self.top() == Some(screen) {
             self.stack.pop();
@@ -2071,36 +2025,8 @@ impl Screens {
                 _ => ScreenKey::Consumed,
             });
         }
-        // 플러그인 관리 판은 **글자가 이름 검색**이다(정본 `PluginManagerScreen.on_key` ·
-        // pytmux-591): `space` 는 토글(검색에 안 붙는다) · `backspace` 는 한 글자 지우기 ·
-        // 찍히는 글자 하나는 검색에 붙이고 커서를 맨 위로(정본 `_rebuild` 의 `index = 0`).
-        // `←`/`→` 는 정본에서 아무 일도 안 한다 — 종전에는 `press_settings` 를 타고
-        // `AppliedDir` 를 내 **설정 판 같은 번호 줄의 값**을 바꿨다(덤으로 찾은 결함).
-        if matches!(self.top(), Some(Screen::Plugins)) {
-            match key {
-                Key::Char(' ') => return Some(ScreenKey::Applied(self.selected)),
-                Key::Char(c) if !c.is_control() => {
-                    self.plugin_query.push(c);
-                    self.selected = 0;
-                    self.scroll = 0;
-                    return Some(ScreenKey::Consumed);
-                }
-                Key::Backspace => {
-                    if self.plugin_query.pop().is_some() {
-                        self.selected = 0;
-                        self.scroll = 0;
-                    }
-                    return Some(ScreenKey::Consumed);
-                }
-                Key::Left | Key::Right => return Some(ScreenKey::Consumed),
-                _ => {}
-            }
-        }
-        // 설정·플러그인·커서 판은 목록형이지만 `Enter` 가 화면을 안 닫는다(위 참조).
-        if matches!(
-            self.top(),
-            Some(Screen::Settings | Screen::Plugins | Screen::Cursor)
-        ) {
+        // 설정·커서 판은 목록형이지만 `Enter` 가 화면을 안 닫는다(위 참조).
+        if matches!(self.top(), Some(Screen::Settings | Screen::Cursor)) {
             return Some(self.press_settings(key));
         }
         // 목록형 화면은 **고르는** 화면이라 같은 키가 다른 일을 한다.
@@ -3202,13 +3128,6 @@ impl Screens {
         Some(PaletteChoices { cmd: name, choices, pick })
     }
 
-    // ── 플러그인 관리 판의 이름 검색(pytmux-591) ────────────────────────────────
-
-    /// 지금까지 친 검색 글자(정본 `#plgsearch` 의 값).
-    pub fn plugin_query(&self) -> &str {
-        &self.plugin_query
-    }
-
     /// 막대 아래에 목록을 펴고 첫 선택 가능 줄에 선다.
     fn open_menu_list(&mut self, i: usize) {
         self.menu_bar_index = i;
@@ -3305,7 +3224,7 @@ impl Screens {
     /// 않는다** — 그대로 Textual `ListView` 로 흘러가고, 판이 닫히는 일은 없다.
     /// 곧 「제 것 아닌 키가 판을 닫는다」는 정본 규약이 아니고, pytmux-273 이
     /// `press_list` 에서 쓸고 간 것도 같은 부류다. 설정·플러그인은 그 **위에서**
-    /// 갈라져 나와(`press` 의 `Screen::Settings | Screen::Plugins` 분기) 그 처방 밖에
+    /// 갈라져 나와(`press` 의 `Screen::Settings` 분기) 그 처방 밖에
     /// `_ => close_top()` 이 그대로 남아 있었다.
     ///
     /// # `Home`·`End`·`PageUp`·`PageDown` (pytmux-374 ⑶)

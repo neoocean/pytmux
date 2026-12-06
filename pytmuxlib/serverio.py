@@ -523,25 +523,17 @@ class ServerIOMixin:
             "border_status": bool(win.border_status) if win else False,
             "monitor_activity": bool(atab.monitor_activity) if atab else False,
             "monitor_bell": bool(atab.monitor_bell) if atab else True,
-            # 플러그인 관리(PLUGIN_MANAGER_SCENARIO): 비활성 플러그인 이름 목록. 클라가
-            # 자기 레지스트리에 set_disabled 로 반영해 명령/훅을 거른다.
-            "disabled_plugins": sorted(self.plugins.disabled),
+            # 옛 플러그인 관리 칸 — 플러그인 단위 끄기는 pytmux-802 S03 에서 걷었다. 구판
+            # 클라가 붙어도 깨지지 않게 **빈 목록으로** 한동안 싣는다(시나리오 R8 · 칸을
+            # 걷는 것은 S19). 구판 클라는 이것을 「아무것도 안 꺼짐」 으로 읽는다.
+            "disabled_plugins": [],
         }
-        # 플러그인 관리 화면(:plugins)용 **전체 개요**. 파이썬 클라는 자기 프로세스 안의
-        # 레지스트리(plugin_overview)를 그대로 읽어 이 목록을 만들지만, 네이티브 클라
-        # (pytmux-gui, Rust)는 파이썬 패키지를 못 읽고 pytmux 트리가 어디 있는지도
-        # 모른다(소켓만 안다). 위 disabled_plugins 는 **꺼진 것의 이름**뿐이라 "설치된
-        # 것 전부"를 복원할 수 없다 — 그 클라에서는 관리 화면 자체가 성립하지 않았다.
-        # full 에만 싣는 이유: 목록은 서버가 도는 동안 안 변한다(켜짐/꺼짐만 매 status
-        # 의 disabled_plugins 로 온다). 매번 실으면 설명 문자열이 틱마다 흐른다.
-        # 추가 필드라 PROTO_VERSION 범프 불요 — 파이썬 클라는 이 키를 안 읽는다.
         if full:
             if client is not None and "native_overlay" in getattr(client, "caps", ()):
                 msg[issue_focus.GUI_COMMAND] = True
-            msg["plugins"] = [
-                {"name": n, "description": d, "category": c, "enabled": e}
-                for n, d, c, e in self.plugins.plugin_overview()
-            ]
+            # 옛 관리 화면의 전체 개요 칸 — 위 `disabled_plugins` 와 같은 까닭으로 빈 목록
+            # (R8 · S19 에서 걷는다). 구판 GUI 의 관리 화면은 빈 목록을 그린다.
+            msg["plugins"] = []
             # ★ 플러그인 **표면**(명령·메뉴·설정) — 광고한 클라에게만
             #   (PLUGIN_COMPAT_TEXTUAL_GUI_2026-08-01.md Tier A).
             #
@@ -551,8 +543,8 @@ class ServerIOMixin:
             #   플러그인은 GUI 에서 입구조차 없었다. 서버는 어차피 플러그인을 로드하고
             #   있으니, 그 자료를 그대로 실어 준다.
             #
-            #   full 에만 · caps 광고한 클라에만: 목록은 서버가 도는 동안 안 변하고
-            #   (켜짐/꺼짐만 disabled_plugins 로 매번 온다), 안 읽는 클라의 프레임을
+            #   full 에만 · caps 광고한 클라에만: 목록은 서버가 도는 동안 안 변하고,
+            #   안 읽는 클라의 프레임을
             #   불리지 않는다(`blocks` 프레임과 같은 규칙).
             if client is not None and "plugin_surface" in getattr(client, "caps", ()):
                 msg["plugin_surface"] = self._plugin_surface()

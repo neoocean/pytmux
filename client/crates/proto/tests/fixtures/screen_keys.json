@@ -429,38 +429,6 @@
         }
       }
     },
-    "PluginManagerScreen": {
-      "keys": {
-        "escape": {
-          "outcome": "close"
-        },
-        "space": {
-          "outcome": "consume"
-        },
-        "backspace": {
-          "outcome": "consume"
-        },
-        "<printable>": {
-          "outcome": "consume"
-        }
-      },
-      "nav": [],
-      "bindings": [],
-      "unreadable": [],
-      "on_key": true,
-      "head_stops": false,
-      "catch_all": "ignore",
-      "list_nav": {
-        "widget": "ListView",
-        "cycle": false,
-        "keys": {
-          "home": "scroll",
-          "end": "scroll",
-          "pageup": "scroll",
-          "pagedown": "scroll"
-        }
-      }
-    },
     "PromptScreen": {
       "keys": {
         "escape": {

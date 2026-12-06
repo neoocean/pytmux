@@ -935,15 +935,6 @@ class ServerCmdMixin:
         # 변화 없음) — 서버가 opts.json 영속. 클라가 발효 시점을 안내한다.
         self.set_vt_parser(msg.get("value"))
 
-    @_cmd("set_plugin_enabled", HANDLED)
-    async def _cmd_set_plugin_enabled(self, client, sess, msg):
-        # 플러그인 관리 팝업 토글(PLUGIN_MANAGER_SCENARIO). disabled 갱신·영속 후
-        # 전 클라에 새 status(disabled_plugins) 방송 — 각 클라가 자기 레지스트리에
-        # 반영해 명령/훅이 즉시 빠지거나 돌아온다.
-        self.set_plugin_enabled(str(msg.get("name", "")), msg.get("on"))
-        self._broadcast_session(sess)
-        await self._send_full(client)
-
     # ── 윈도우 / 세션 종료 ───────────────────────────────────────────────
     @_cmd("kill_window", HANDLED)
     async def _cmd_kill_window(self, client, sess, msg):
