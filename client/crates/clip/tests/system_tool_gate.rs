@@ -108,6 +108,12 @@ const SPAWN_ALLOW: &[(&str, &str, &str)] = &[
         "run_shell — argv[0] 은 $COMSPEC·system_tool(\"cmd\")·/bin/sh 셋뿐이다",
     ),
     (
+        "gui/src/notify_os.rs",
+        "Command::new(\"/usr/bin/osascript\")",
+        "**절대경로**이고 `#[cfg(target_os = \"macos\")]` 안이다 — PATH 탐색이 없다. 인자는 \
+         `applescript()` 가 따옴표·역슬래시를 이스케이프한 한 줄뿐이다(pytmux-788)",
+    ),
+    (
         "proto/src/info.rs",
         "Command::new(opener)",
         "opener 는 **바로 위 줄**의 `let Some(opener) = clip::system_tool(…) else \

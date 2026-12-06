@@ -18,6 +18,7 @@
     "display-popup": "설정/기타",
     "exit-empty": "설정/기타",
     "help": "설정/기타",
+    "history-limit": "설정/기타",
     "if-shell": "설정/기타",
     "inactive-dim": "설정/기타",
     "inactive-dim-ratio": "설정/기타",
@@ -112,6 +113,7 @@
     "display-popup": "명령 실행 결과를 팝업으로",
     "exit-empty": "세션이 0개여도 서버 종료 on/off — tmux exit-empty 동형, off=원격 federation 링크 보존용 상주(exit-empty on|off|toggle)",
     "help": "전체 명령 목록 보기('?' 도 동일, 카테고리 탭)",
+    "history-limit": "패널당 스크롤백 행 수 100~100000 — tmux history-limit 동형, 새 패널부터 발효(history-limit <행수>)",
     "if-shell": "조건부 셸 실행",
     "inactive-dim": "비활성 패널 흐리게 토글 [on|off]",
     "inactive-dim-ratio": "비활성 패널 흐리게 세기 [0~0.8]",
@@ -206,6 +208,7 @@
     "display-popup": "Show command output in a popup",
     "exit-empty": "Exit server when session count hits 0 on/off — tmux exit-empty equivalent, off=stay resident for remote federation links (exit-empty on|off|toggle)",
     "help": "Show full command list ('?' too, category tabs)",
+    "history-limit": "Scrollback rows per pane 100-100000 — tmux history-limit equivalent, applies to new panes only (history-limit <rows>)",
     "if-shell": "Conditional shell run",
     "inactive-dim": "Toggle dimming of inactive panes [on|off]",
     "inactive-dim-ratio": "Dimming strength of inactive panes [0~0.8]",
@@ -388,7 +391,9 @@
     "coalesce-repaints": "server",
     "copy-unwrap": "config",
     "default-path": "config",
+    "desktop-notify": "config",
     "exit-empty": "server",
+    "history-limit": "server",
     "inactive-dim": "config",
     "inactive-dim-ratio": "config",
     "language": "lang",
@@ -502,6 +507,7 @@
     "exit-empty",
     "full-restart",
     "help",
+    "history-limit",
     "if",
     "if-shell",
     "inactive-dim",
@@ -813,6 +819,12 @@
         "full-restart",
         "restart-all",
         "restart-client-server"
+      ],
+      "dispatches_on_name": false
+    },
+    {
+      "names": [
+        "history-limit"
       ],
       "dispatches_on_name": false
     },

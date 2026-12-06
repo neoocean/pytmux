@@ -320,6 +320,8 @@ def load_config(path: str | None = None) -> dict:
                                                                 "true", "1", "yes")
                     elif opt == "set-titles":
                         cfg["set_titles"] = val.lower() in ("on", "true", "1", "yes")
+                    elif opt == "desktop-notify":
+                        cfg["desktop_notify"] = val.lower() in ("on", "true", "1", "yes")
                     elif opt == "set-titles-string":
                         cfg["title_fmt"] = val
                     elif opt in ("default-path", "default_path"):

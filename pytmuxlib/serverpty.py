@@ -177,7 +177,8 @@ class ServerPtyMixin:
         pane_id = self._next_pane_id()
         proc = self._pty_host.make_pane(pane_id, cols, rows)
         pane = Pane(-1, -1, cols, rows,
-                    vt_parser=getattr(self, "vt_parser", "native"))
+                    vt_parser=getattr(self, "vt_parser", "native"),
+                    history_limit=getattr(self, "history_limit", None))
         pane.pane_key = key
         # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
         pane.osc_handler = self.plugins.pane_osc
@@ -288,14 +289,16 @@ class ServerPtyMixin:
         cols, rows = max(MIN_W, cols), max(MIN_H, rows)
         if pty_backend.IS_WINDOWS:
             pane = Pane(-1, -1, cols, rows,
-                        vt_parser=getattr(self, "vt_parser", "native"))
+                        vt_parser=getattr(self, "vt_parser", "native"),
+                        history_limit=getattr(self, "history_limit", None))
             pane.osc_handler = self.plugins.pane_osc
             self._start_local_spawn(pane, key, cwd, cmd, keep_shell)
             return pane
         proc = self._fork_shell(cols, rows, cwd, cmd, keep_shell, pane_key=key)
         fd = proc.fileno() if hasattr(proc, "fileno") else -1
         pane = Pane(proc.pid, fd, cols, rows,
-                    vt_parser=getattr(self, "vt_parser", "native"))
+                    vt_parser=getattr(self, "vt_parser", "native"),
+                    history_limit=getattr(self, "history_limit", None))
         pane.pane_key = key
         # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
         pane.osc_handler = self.plugins.pane_osc

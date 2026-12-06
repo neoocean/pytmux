@@ -79,8 +79,13 @@ def _sgr_params_from_raw(raw: str) -> list[int] | None:
         if head == "4":
             # 밑줄 스타일: 4:0 = 끄기(=24), 그 외(곱슬/이중 등) = 켜기(=4).
             val = sub[1] if len(sub) > 1 else ""
-            out.append(24 if val in ("0", "") else 4)
-        elif head in ("38", "48"):
+            if val in ("0", ""):
+                out.append(24)
+            elif val in ("1", "2", "3", "4", "5"):
+                out.append(ctrl.UL_KIND_BASE + int(val))   # 종류 보존(pytmux-784)
+            else:
+                out.append(4)
+        elif head in ("38", "48", "58"):
             kind = sub[1] if len(sub) > 1 else ""
             nums = [p for p in sub[2:] if p != ""]
             if kind == "5" and nums:
@@ -89,7 +94,6 @@ def _sgr_params_from_raw(raw: str) -> list[int] | None:
                 # 38:2:<colorspace>:r:g:b — colorspace 가 비어도 마지막 3개가 r,g,b.
                 out += [int(head), 2] + [min(int(n), 9999) for n in nums[-3:]]
             # 형식 불명 → 버림(잔해 방지).
-        # 58:(밑줄색) 등 pyte 미지원 → 버림.
     return out or None
 
 

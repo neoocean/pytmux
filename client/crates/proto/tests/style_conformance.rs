@@ -57,7 +57,7 @@ fn every_color_the_server_can_emit_is_understood() {
 #[test]
 fn every_attribute_key_the_server_can_emit_is_understood() {
     // 파서가 읽는 키 목록. 서버가 새 속성을 추가하면 여기서 걸린다.
-    let known: BTreeSet<&str> = ["bo", "it", "un", "rv", "st"].into_iter().collect();
+    let known: BTreeSet<&str> = ["bo", "it", "un", "rv", "st", "uk", "di"].into_iter().collect();
     let fixture = load();
     let unknown: Vec<&String> = fixture
         .attrs
@@ -122,7 +122,7 @@ fn the_corpus_covers_what_it_claims_to() {
         fixture.colors.iter().any(|c| c.starts_with("bright_")),
         "밝은 색 표본이 없다"
     );
-    for attr in ["bo", "it", "un", "rv", "st"] {
+    for attr in ["bo", "it", "un", "rv", "st", "uk", "di"] {
         assert!(
             fixture.attrs.iter().any(|a| a == attr),
             "속성 {attr} 표본이 없다"

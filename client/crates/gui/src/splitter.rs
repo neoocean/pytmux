@@ -408,6 +408,8 @@ pub struct TextRule {
     pub x0: u16,
     pub x1: u16,
     pub color: ColorU,
+    /// 밑줄 모양(SGR 4:N · pytmux-784). 취소선은 늘 단일.
+    pub kind: proto::style::UnderlineKind,
     /// 칸 아래냐 칸 가운데냐 — 그리는 산수는 하나고 높이만 갈린다.
     pub at: RuleAt,
 }
@@ -976,7 +978,8 @@ impl SplitterOverlay {
     fn paint_marks(&self, origin: Vector2F, cw: f32, ch: f32, ctx: &mut PaintContext) {
         for mark in &self.marks {
             Self::rule_rect(
-                origin, cw, ch, mark.y, mark.x0, mark.x1, theme::FOCUS, RuleAt::Under, ctx,
+                origin, cw, ch, mark.y, mark.x0, mark.x1, theme::FOCUS, RuleAt::Under,
+                proto::style::UnderlineKind::Single, ctx,
             );
         }
     }
@@ -985,7 +988,7 @@ impl SplitterOverlay {
     fn paint_rules(&self, origin: Vector2F, cw: f32, ch: f32, ctx: &mut PaintContext) {
         for line in &self.rules {
             Self::rule_rect(
-                origin, cw, ch, line.y, line.x0, line.x1, line.color, line.at, ctx,
+                origin, cw, ch, line.y, line.x0, line.x1, line.color, line.at, line.kind, ctx,
             );
         }
     }
@@ -1003,8 +1006,10 @@ impl SplitterOverlay {
         x1: u16,
         color: ColorU,
         at: RuleAt,
+        kind: proto::style::UnderlineKind,
         ctx: &mut PaintContext,
     ) {
+        use proto::style::UnderlineKind as K;
         let left = origin.x() + x0 as f32 * cw;
         let w = (x1.saturating_sub(x0)) as f32 * cw;
         let top = match at {
@@ -1013,9 +1018,44 @@ impl SplitterOverlay {
             // 글자를 가로지른다. 선의 **가운데**가 그 지점에 오게 두께의 절반을 뺀다.
             RuleAt::Through => origin.y() + (y as f32 + STRIKE_AT) * ch - MARK_PX / 2.,
         };
-        ctx.scene
-            .draw_rect_without_hit_recording(RectF::new(vec2f(left, top), vec2f(w, MARK_PX)))
-            .with_background(Fill::Solid(color));
+        let mut put = |x: f32, y: f32, w: f32, h: f32| {
+            ctx.scene
+                .draw_rect_without_hit_recording(RectF::new(vec2f(x, y), vec2f(w, h)))
+                .with_background(Fill::Solid(color));
+        };
+        let kind = if at == RuleAt::Under { kind } else { K::Single };
+        match kind {
+            K::Single => put(left, top, w, MARK_PX),
+            K::Double => {
+                put(left, top, w, 1.0);
+                put(left, top - 2.5, w, 1.0);
+            }
+            K::Dotted => {
+                let step = MARK_PX * 2.;
+                let mut x = 0.;
+                while x < w {
+                    put(left + x, top, MARK_PX.min(w - x), MARK_PX);
+                    x += step;
+                }
+            }
+            K::Dashed => {
+                let (step, len) = (cw * 0.5, cw * 0.35);
+                let mut x = 0.;
+                while x < w {
+                    put(left + x, top, len.min(w - x), MARK_PX);
+                    x += step;
+                }
+            }
+            K::Curly => {
+                // 칸마다 네 토막의 물결 — 위상은 칸 번호에 묶여 구간 경계에서 이어진다.
+                let q = cw / 4.;
+                let offs = [1.5_f32, 0., -1.5, 0.];
+                let total = (x1.saturating_sub(x0)) as usize * 4;
+                for i in 0..total {
+                    put(left + i as f32 * q, top + offs[i % 4], q, 1.2);
+                }
+            }
+        }
     }
 
     /// 커서 칸을 설정된 모양으로 그린다(`cursor-style`·`cursor-color`).
@@ -1204,7 +1244,7 @@ impl Element for SplitterOverlay {
                 // 지저분하다.
                 ctx.scene
                     .draw_rect_without_hit_recording(cover)
-                    .with_background(Fill::Solid(theme::BG));
+                    .with_background(Fill::Solid(crate::session_view::canvas_bg()));
                 // ★ 평소에는 **테두리와 같은 굵기의 선**이다(2026-08-01 사용자 지시).
                 //
                 // 종전에는 늘 `BAR_PX`(4px) 알약이라, 패널 테두리(1.5px)와 나란히 놓이면

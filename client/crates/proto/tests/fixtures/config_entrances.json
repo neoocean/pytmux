@@ -234,6 +234,17 @@
     },
     {
       "backend": "config",
+      "cmd": "set desktop-notify",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "desktop-notify",
+      "settings_panel_writes": [
+        "desktop-notify"
+      ],
+      "value": "off"
+    },
+    {
+      "backend": "config",
       "cmd": "set status-interval",
       "command_line_error": "RuntimeError",
       "command_line_writes": false,
@@ -332,6 +343,15 @@
       "key": "window-size",
       "settings_panel_writes": [],
       "value": "focused"
+    },
+    {
+      "backend": "server",
+      "cmd": "history-limit",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "history-limit",
+      "settings_panel_writes": [],
+      "value": "100000"
     },
     {
       "backend": "config",

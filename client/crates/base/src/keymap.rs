@@ -1264,6 +1264,8 @@ pub enum EnumOpt {
     VtParser,
     /// 여러 클라가 볼 때의 공유 크기 규칙(`smallest`/`latest`/`largest`/`focused`).
     WindowSize,
+    /// 패널당 스크롤백 행 수(`history-limit` — **새 패널부터** 발효).
+    HistoryLimit,
 }
 
 impl EnumOpt {
@@ -1271,6 +1273,7 @@ impl EnumOpt {
         crate::i18n::t(match self {
             EnumOpt::VtParser => "VT 파서",
             EnumOpt::WindowSize => "창 크기 규칙",
+            EnumOpt::HistoryLimit => "스크롤백 행 수",
         })
     }
 
@@ -1279,6 +1282,9 @@ impl EnumOpt {
         match self {
             EnumOpt::VtParser => &["pyte", "native"],
             EnumOpt::WindowSize => &["smallest", "latest", "largest", "focused"],
+            EnumOpt::HistoryLimit => {
+                &["1000", "2000", "5000", "10000", "20000", "50000", "100000"]
+            }
         }
     }
 
@@ -1482,6 +1488,7 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("pin-tab", "탭", Action::SetPinned(true)),
     pe("unpin-tab", "탭", Action::SetPinned(false)),
     pe("vt-parser", "설정/기타", Action::ShowCommandOptions("vt-parser")),
+    pe("history-limit", "설정/기타", Action::ShowCommandOptions("history-limit")),
     pe("window-size", "설정/기타", Action::ShowCommandOptions("window-size")),
     pe("capture-pane", "복사/버퍼", Action::ShowCommandOptions("capture-pane")),
     pe("capture-pane -S", "복사/버퍼", Action::CapturePane(true)),

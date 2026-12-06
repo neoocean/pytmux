@@ -114,6 +114,30 @@ impl Color {
     }
 }
 
+/// 밑줄 종류(SGR 4:N · 21) — 와이어 키 `uk`(pytmux-784). 키가 없으면 단일이다.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UnderlineKind {
+    #[default]
+    Single,
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
+impl UnderlineKind {
+    /// 와이어 값(2 이중 · 3 물결 · 4 점선 · 5 파선). 모르는 값은 단일로 접는다.
+    pub fn from_wire(v: &serde_json::Value) -> Self {
+        match v.as_u64() {
+            Some(2) => Self::Double,
+            Some(3) => Self::Curly,
+            Some(4) => Self::Dotted,
+            Some(5) => Self::Dashed,
+            _ => Self::Single,
+        }
+    }
+}
+
 /// 셀 하나에 적용할 스타일.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CellStyle {
@@ -124,6 +148,9 @@ pub struct CellStyle {
     pub underline: bool,
     pub reverse: bool,
     pub strike: bool,
+    pub ul_kind: UnderlineKind,
+    pub ul_color: Option<Color>,
+    pub dim: bool,
 }
 
 impl CellStyle {
@@ -138,6 +165,7 @@ impl CellStyle {
                 .and_then(Color::parse)
         };
         let flag = |key: &str| map.get(key).is_some_and(|v| v != false && !v.is_null());
+        let kind = |key: &str| map.get(key).map_or(UnderlineKind::Single, UnderlineKind::from_wire);
         Self {
             fg: color("f"),
             bg: color("b"),
@@ -146,6 +174,9 @@ impl CellStyle {
             underline: flag("un"),
             reverse: flag("rv"),
             strike: flag("st"),
+            ul_kind: kind("uk"),
+            ul_color: color("uc"),
+            dim: flag("di"),
         }
     }
 
@@ -177,6 +208,20 @@ mod tests {
         assert!(style.bold && style.italic && style.underline && style.reverse && style.strike);
         assert_eq!(style.fg, Some(Color::Named(NamedColor::Red)));
         assert_eq!(style.bg, Some(Color::Named(NamedColor::Blue)));
+    }
+
+    #[test]
+    fn reads_underline_kind_color_and_dim() {
+        let st = CellStyle::from_map(&map(json!({"un":1,"uk":3,"uc":"#ff0000","di":1})));
+        assert_eq!(st.ul_kind, UnderlineKind::Curly);
+        assert_eq!(st.ul_color, Some(Color::Rgb { r: 255, g: 0, b: 0 }));
+        assert!(st.dim);
+        for (n, k) in [(2, UnderlineKind::Double), (4, UnderlineKind::Dotted), (5, UnderlineKind::Dashed), (9, UnderlineKind::Single)] {
+            assert_eq!(CellStyle::from_map(&map(json!({"un":1,"uk":n}))).ul_kind, k);
+        }
+        // 옛 서버(키 없음)는 단일·기본 색·흐림 없음.
+        let old = CellStyle::from_map(&map(json!({"un":1})));
+        assert_eq!((old.ul_kind, old.ul_color, old.dim), (UnderlineKind::Single, None, false));
     }
 
     #[test]

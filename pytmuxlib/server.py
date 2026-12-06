@@ -16,7 +16,8 @@ import uuid
 from . import ipc, plugins, proc, pty_backend, sshwrap
 from .model import (ClientConn, Pane, Session, Split, Tab, Window,
                     coalesce_alt_repaints, line_text)
-from .protocol import (FEED_SLICE, FLUSH_HZ, MIN_H, MIN_W, read_msg, write_msg)
+from .protocol import (FEED_SLICE, FLUSH_HZ, MIN_H, MIN_W, clamp_history_limit,
+                       read_msg, write_msg)
 from .servercapture import ServerCaptureIdMixin
 from .issue_focus_remote import receive_issue_focus
 from .issue_registration import IssueRegistrations
@@ -312,6 +313,10 @@ class Server(*_SERVER_BASES):
         # kill-server·재시작 실패 폴백은 옵션 무관 항상 종료(server.py 의
         # `_ONOFF_CONTROLS`·servercmd.py `_CMD_TABLE` 참조).
         self.exit_empty = bool(_opts.get("exit_empty", True))
+        # tmux history-limit 동형(pytmux-789): **새로 만드는 패널부터** 이 스크롤백 한도를
+        # 쓴다(이미 있는 패널은 제 값을 지킨다 — Pane.history_limit). [HISTORY_MIN,
+        # HISTORY_MAX] 로 접는다(상한 = 메모리 안전선). opts.json 영속.
+        self.history_limit = clamp_history_limit(_opts.get("history_limit"))
         # 연합 ssh egress 허용목록(S2 후속, 특권 설정). remote_attach/remote_new_window
         # 의 host 는 cmd 프레임을 보낼 수 있는 클라가 정하는 **비신뢰** 문자열이라(이미
         # 옵션 인젝션은 _remote_transport 에서 차단) 데몬의 ssh 목적지를 임의로 조종할
@@ -562,6 +567,19 @@ class Server(*_SERVER_BASES):
         self._save_opts()
         return self.nest_auto_attach
 
+    def set_history_limit(self, value=None):
+        """tmux history-limit 동형(pytmux-789). value 는 정수(문자열 가능) — [HISTORY_MIN,
+        HISTORY_MAX] 로 접는다. 숫자가 아니거나 None 이면 현행 유지. **새 패널부터** 발효
+        (이미 있는 패널은 그대로). opts.json 영속. 접힌 값을 돌려준다."""
+        if value is not None and not isinstance(value, bool):
+            try:
+                int(str(value).strip())
+            except (TypeError, ValueError):
+                return self.history_limit
+            self.history_limit = clamp_history_limit(value)
+            self._save_opts()
+        return self.history_limit
+
     def set_exit_empty(self, value=None):
         """tmux exit-empty 동형 토글. value 미지정 시 반전. opts.json 영속.
         off(False)=세션 0개여도 서버 상주(원격 federation 링크 보존용)."""
@@ -754,6 +772,9 @@ class Server(*_SERVER_BASES):
             # 광고 mouse 레벨(any-motion 캡)이 바뀌므로 single-border 와 같이
             # broadcast 분기로 처리(HANDOFF §10-H). `pytmux cmd win-mouse-motion on`.
             self.set_win_mouse_motion(self._arg_onoff(args))
+        elif c == "history-limit":
+            # `pytmux cmd history-limit 20000` — 새 패널부터(tmux 동형). 인자 없으면 현재값만.
+            self.set_history_limit(args[0] if args else None)
         elif c in ("window-size", "winsize"):
             # 세션 공유 격자 크기 규칙(smallest|latest|largest). 인자 없으면 순환 토글.
             # 공유 크기가 바뀌므로 아래 broadcast(_send_full)로 전 클라 재-미러링.

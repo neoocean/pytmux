@@ -720,7 +720,8 @@ class ServerPersistMixin:
                 return None
             proc = self._pty_host.make_pane(hpid, cols, rows)
             pane = Pane(-1, -1, cols, rows,
-                        vt_parser=getattr(self, "vt_parser", "native"))
+                        vt_parser=getattr(self, "vt_parser", "native"),
+                        history_limit=getattr(self, "history_limit", None))
             # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
             pane.osc_handler = self.plugins.pane_osc
             pane.host_pane_id = hpid
@@ -750,7 +751,8 @@ class ServerPersistMixin:
             # 작업 보존 재시작으로 복원되는 패널도 현재 opts 의 VT 파서 백엔드를 따른다
             # (spawn_pane 과 동일 — 그러지 않으면 재시작 후 기존 패널만 pyte 로 남는다).
             pane = Pane(ps["child_pid"], fd, cols, rows,
-                        vt_parser=getattr(self, "vt_parser", "native"))
+                        vt_parser=getattr(self, "vt_parser", "native"),
+                        history_limit=getattr(self, "history_limit", None))
             # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
             pane.osc_handler = self.plugins.pane_osc
             pane.pty = proc
@@ -1220,7 +1222,7 @@ class ServerPersistMixin:
     _PERSISTED_OPT_KEYS = (
         "single_border", "win_mouse_motion", "coalesce_repaints",
         "nest_auto_attach", "usage_refresh_sec", "vt_parser",
-        "window_size", "exit_empty",
+        "window_size", "exit_empty", "history_limit",
     )
 
     def _save_opts(self):

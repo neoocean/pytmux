@@ -33,6 +33,7 @@ mod console;
 mod crash_hook;
 mod issue_focus;
 mod mono_font;
+mod notify_os;
 mod root_view;
 mod secure_input;
 mod rtt_chart;

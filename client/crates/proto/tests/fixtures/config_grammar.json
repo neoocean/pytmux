@@ -21,6 +21,7 @@
     "copy_unwrap",
     "default-path",
     "default_path",
+    "desktop-notify",
     "inactive-dim",
     "inactive-dim-ratio",
     "inactive_dim",
@@ -62,6 +63,7 @@
     "copy_unwrap",
     "default-path",
     "default_path",
+    "desktop-notify",
     "mode-keys",
     "mouse",
     "mouse-debug",
@@ -298,6 +300,14 @@
       "why": "정본 파일 파서가 받는 옵션",
       "read": {
         "default_path": "home"
+      }
+    },
+    {
+      "key": "set desktop-notify",
+      "line": "set desktop-notify on",
+      "why": "정본 파일 파서가 받는 옵션",
+      "read": {
+        "desktop_notify": true
       }
     },
     {

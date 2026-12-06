@@ -143,6 +143,7 @@ fn gui_read(c: &base::Config, key: &str, canon: &Value) -> Result<Value, String>
         "status_interval" => json!(c.status_interval),
         "tab_bar_always" => json!(c.tab_bar_always),
         "set_titles" => json!(c.set_titles),
+        "desktop_notify" => json!(c.desktop_notify),
         "title_fmt" => json!(c.set_titles_string),
         "default_path" => json!(c.default_path),
         "claude_command" => json!(c.claude_command),

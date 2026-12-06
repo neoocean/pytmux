@@ -12949,6 +12949,30 @@ fn underlined_cells_become_one_line_per_run() {
 }
 
 #[test]
+fn underline_kind_and_color_split_the_runs_pytmux_784() {
+    use proto::style::UnderlineKind as K;
+    let red = Some(proto::style::Color::Rgb { r: 255, g: 0, b: 0 });
+    let mut canvas = proto::canvas::Canvas::new(10, 1);
+    canvas.put_text(0, 0, "ab", CellStyle { underline: true, ul_kind: K::Curly, ..Default::default() });
+    canvas.put_text(2, 0, "cd", CellStyle { underline: true, ul_kind: K::Double, ..Default::default() });
+    canvas.put_text(4, 0, "ef", CellStyle { underline: true, ul_color: red, ..Default::default() });
+    let lines = under_only(&canvas);
+    assert_eq!(lines.len(), 3, "종류·색이 갈리면 구간도 갈려야 한다: {lines:?}");
+    assert_eq!(lines[0].kind, K::Curly);
+    assert_eq!(lines[1].kind, K::Double);
+    assert_eq!(lines[2].kind, K::Single);
+    assert_eq!(lines[2].color, ColorU { r: 255, g: 0, b: 0, a: 0xff }, "밑줄 색은 글자색과 따로");
+}
+
+#[test]
+fn dim_blends_the_text_color_toward_the_background_pytmux_784() {
+    let plain = colors(&CellStyle::default()).0;
+    let dim = colors(&CellStyle { dim: true, ..Default::default() }).0;
+    assert_ne!(plain, dim);
+    assert!(dim.r < plain.r && dim.g < plain.g, "어두운 배경에선 더 어두워진다");
+}
+
+#[test]
 fn a_canvas_without_underlines_asks_for_no_lines() {
     let mut canvas = proto::canvas::Canvas::new(6, 1);
     canvas.put_text(0, 0, "hello", CellStyle::default());
@@ -17200,4 +17224,37 @@ fn a_tab_switch_is_announced_to_the_screen_reader() {
             });
         });
     });
+}
+
+/// pytmux-786: 내장 테마표의 첫 줄(기본)은 종전에 박혀 있던 팔레트와 **같은 값**이라야 한다 —
+/// 기본을 쓰는 사람의 화면이 말없이 달라지면 안 된다. (전역 테마를 바꾸는 시험은 두지 않는다:
+/// 병렬 시험의 색을 흔든다. 바뀐 색은 frame-dump 로 본다.)
+#[test]
+fn the_default_color_theme_is_the_old_hardcoded_palette() {
+    let t = &base::color_theme::COLOR_THEMES[0];
+    assert_eq!(t.name, "default");
+    assert_eq!(rgb(t.fg), palette::FG);
+    assert_eq!(rgb(t.bg), palette::BG);
+    let table = [
+        (NamedColor::Black, palette::BLACK),
+        (NamedColor::Red, palette::RED),
+        (NamedColor::Green, palette::GREEN),
+        (NamedColor::Yellow, palette::YELLOW),
+        (NamedColor::Blue, palette::BLUE),
+        (NamedColor::Magenta, palette::MAGENTA),
+        (NamedColor::Cyan, palette::CYAN),
+        (NamedColor::White, palette::WHITE),
+        (NamedColor::BrightBlack, palette::BR_BLACK),
+        (NamedColor::BrightRed, palette::BR_RED),
+        (NamedColor::BrightGreen, palette::BR_GREEN),
+        (NamedColor::BrightYellow, palette::BR_YELLOW),
+        (NamedColor::BrightBlue, palette::BR_BLUE),
+        (NamedColor::BrightMagenta, palette::BR_MAGENTA),
+        (NamedColor::BrightCyan, palette::BR_CYAN),
+        (NamedColor::BrightWhite, palette::BR_WHITE),
+    ];
+    assert_eq!(table.len(), ALL_NAMED.len());
+    for (color, want) in table {
+        assert_eq!(named(color), want, "{color:?}");
+    }
 }

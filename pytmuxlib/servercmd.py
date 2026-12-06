@@ -896,6 +896,11 @@ class ServerCmdMixin:
         # 없음. value=None 이면 반전(클라 toggle).
         self.set_exit_empty(msg.get("value"))
 
+    @_cmd("set_history_limit", FULL)
+    async def _cmd_set_history_limit(self, client, sess, msg):
+        # tmux history-limit 동형(pytmux-789) — 새 패널부터 발효, 서버가 접어 영속한다.
+        self.set_history_limit(msg.get("value"))
+
     @_cmd("set_vt_parser", FULL)
     async def _cmd_set_vt_parser(self, client, sess, msg):
         # VT 파서 백엔드("pyte"|"native") 선택. 재시작 시 발효(라이브 패널 즉시

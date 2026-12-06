@@ -300,25 +300,56 @@ fn to_gui_color(color: &CellColor) -> ColorU {
     }
 }
 
+/// 지금 고른 캔버스 색 테마의 칸(`base::color_theme::COLOR_THEMES` 의 색인 · pytmux-786).
+///
+/// 프로세스 전역이다 — `named`·`colors` 가 자유 함수라 뷰를 못 받는다. 쓰는 자리는 설정을
+/// 들이는 세 곳(`set_active_theme`)뿐이다. 0 = 기본 = 종전에 박혀 있던 팔레트.
+static ACTIVE_THEME: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// 설정의 테마 이름을 캔버스에 건다(모르는 이름 = 기본).
+pub(crate) fn set_active_theme(name: &str) {
+    ACTIVE_THEME.store(base::color_theme::index_of(name), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn active_theme() -> &'static base::color_theme::ColorTheme {
+    let i = ACTIVE_THEME.load(std::sync::atomic::Ordering::Relaxed);
+    &base::color_theme::COLOR_THEMES[i.min(base::color_theme::COLOR_THEMES.len() - 1)]
+}
+
+fn rgb(c: [u8; 3]) -> ColorU {
+    ColorU { r: c[0], g: c[1], b: c[2], a: 0xff }
+}
+
+/// 캔버스 기본 배경(= 창 바탕).
+pub(crate) fn canvas_bg() -> ColorU {
+    rgb(active_theme().bg)
+}
+
+/// 캔버스 기본 전경.
+fn canvas_fg() -> ColorU {
+    rgb(active_theme().fg)
+}
+
 fn named(color: NamedColor) -> ColorU {
-    match color {
-        NamedColor::Black => palette::BLACK,
-        NamedColor::Red => palette::RED,
-        NamedColor::Green => palette::GREEN,
-        NamedColor::Yellow => palette::YELLOW,
-        NamedColor::Blue => palette::BLUE,
-        NamedColor::Magenta => palette::MAGENTA,
-        NamedColor::Cyan => palette::CYAN,
-        NamedColor::White => palette::WHITE,
-        NamedColor::BrightBlack => palette::BR_BLACK,
-        NamedColor::BrightRed => palette::BR_RED,
-        NamedColor::BrightGreen => palette::BR_GREEN,
-        NamedColor::BrightYellow => palette::BR_YELLOW,
-        NamedColor::BrightBlue => palette::BR_BLUE,
-        NamedColor::BrightMagenta => palette::BR_MAGENTA,
-        NamedColor::BrightCyan => palette::BR_CYAN,
-        NamedColor::BrightWhite => palette::BR_WHITE,
-    }
+    let idx = match color {
+        NamedColor::Black => 0,
+        NamedColor::Red => 1,
+        NamedColor::Green => 2,
+        NamedColor::Yellow => 3,
+        NamedColor::Blue => 4,
+        NamedColor::Magenta => 5,
+        NamedColor::Cyan => 6,
+        NamedColor::White => 7,
+        NamedColor::BrightBlack => 8,
+        NamedColor::BrightRed => 9,
+        NamedColor::BrightGreen => 10,
+        NamedColor::BrightYellow => 11,
+        NamedColor::BrightBlue => 12,
+        NamedColor::BrightMagenta => 13,
+        NamedColor::BrightCyan => 14,
+        NamedColor::BrightWhite => 15,
+    };
+    rgb(active_theme().ansi[idx])
 }
 
 fn convert(color: CellColor) -> ColorU {
@@ -333,10 +364,19 @@ fn convert(color: CellColor) -> ColorU {
 /// 반전을 렌더까지 끌고 가면 배경을 칠할지 말지를 두 군데서 판단하게 되고, 그 둘이
 /// 어긋나는 순간 커서·선택 강조가 안 보인다(터미널에서 반전은 장식이 아니라 **신호**다).
 fn colors(style: &CellStyle) -> (ColorU, Option<ColorU>) {
-    let fg = style.fg.map_or(palette::FG, convert);
+    let fg = style.fg.map_or_else(canvas_fg, convert);
     let bg = style.bg.map(convert);
-    if style.reverse {
-        (bg.unwrap_or(palette::BG), Some(fg))
+    let (fg, bg) = if style.reverse {
+        (bg.unwrap_or_else(canvas_bg), Some(fg))
+    } else {
+        (fg, bg)
+    };
+    if style.dim {
+        // SGR 2 — 글자색을 배경 쪽으로 절반 섞는다(pytmux-784). 반전은 이미 푼 뒤라
+        // 「보이는 글자색」이 배경 쪽으로 간다.
+        let base = if style.reverse { style.fg.map_or_else(canvas_fg, convert) } else { bg.unwrap_or_else(canvas_bg) };
+        let mix = |a: u8, b: u8| ((a as u16 + b as u16) / 2) as u8;
+        (ColorU { r: mix(fg.r, base.r), g: mix(fg.g, base.g), b: mix(fg.b, base.b), a: fg.a }, bg)
     } else {
         (fg, bg)
     }
@@ -607,6 +647,9 @@ pub struct SessionView {
     told_ime_render: bool,
     /// 이벤트 훅의 **가장자리**를 재는 자(패리티 G8u). 상태가 아니라 전이에 발화한다.
     hook_watch: base::hooks::HookWatcher,
+    /// OS 알림(pytmux-788) — 판정기와 띄우는 자리(시험은 대역으로 갈아 끼운다).
+    notify_watch: proto::notify::NotifyWatcher,
+    notifier: Box<dyn proto::notify::Notifier>,
     /// 지금 도는 훅의 환경(pytmux-588) — 정본 `_fire_hook` 이 `_run_command` 동안만
     /// `os.environ` 에 심는 것의 짝. 그 사이에 띄우는 셸(`spawn_shell`)이 떠 간다.
     hook_env: Vec<(String, String)>,
@@ -1023,6 +1066,7 @@ impl SessionView {
     pub fn with_fonts(link: ServerLink, font: FamilyId, ui_font: FamilyId) -> Self {
         // 설정은 **한 번만** 읽는다 — 설정 화면이 바꾸면 이 값을 고치고 파일에 쓴다.
         let config = base::Config::load();
+        set_active_theme(&config.theme);
         let mut state = SessionState::new();
         // 설정을 이번 판에 먹이는 자리는 **한 함수**다 — `source-file` 이 다시 읽은 뒤에도
         // 같은 함수를 지난다(pytmux-574).
@@ -1096,6 +1140,8 @@ impl SessionView {
             last_ime: Instant::now(),
             told_ime_render: false,
             hook_watch: Default::default(),
+            notify_watch: Default::default(),
+            notifier: Box::new(crate::notify_os::OsNotifier),
             hook_env: Vec::new(),
             shell_spawns: 0,
             pending_restart: None,
@@ -6218,6 +6264,7 @@ impl SessionView {
                             events.extend(
                                 self.hook_watch.saw_status(count, bell).into_iter().map(Into::into),
                             );
+                            self.dispatch_notifications();
                         }
                         // 정본은 코어 셋(`_dispatch`) 뒤에 플러그인 `client_status` 가 돈다 —
                         // 차례도 같게.
@@ -10976,12 +11023,14 @@ impl SessionView {
             set_clipboard: self.config.set_clipboard,
             alt_scroll: self.config.alt_scroll,
             set_titles: self.config.set_titles,
+            desktop_notify: self.config.desktop_notify,
             set_titles_string: self.config.set_titles_string.clone(),
             inactive_dim_ratio: self.config.inactive_dim_ratio,
             font_scale: self.config.font_scale,
             font_family: self.config.font_family.clone(),
             font_family_cjk: self.config.font_family_cjk.clone(),
             cursor_style: self.config.cursor_style.clone(),
+            theme: self.config.theme.clone(),
             cursor_color: self.config.cursor_color.clone(),
             cursor_blink: self.config.cursor_blink,
             secure_keyboard_entry: self.config.secure_keyboard_entry,
@@ -11001,6 +11050,7 @@ impl SessionView {
             ambiguous_width: if self.ambig_wide { "wide" } else { "narrow" }.to_owned(),
             vt_parser: flags.vt_parser.clone(),
             window_size: flags.window_size.clone(),
+            history_limit: flags.history_limit.clone(),
             sync: flags.sync,
             monitor_activity: flags.monitor_activity,
             monitor_bell: flags.monitor_bell,
@@ -11037,6 +11087,7 @@ impl SessionView {
             return;
         };
         self.config = next;
+        set_active_theme(&self.config.theme);
         // 이번 판에 바로 먹는다 — 설정을 바꾸고 재시작해야 한다면 그 화면은 반쪽이다.
         self.state
             .set_inactive_dim(self.config.inactive_dim, self.config.inactive_dim_ratio);
@@ -11130,6 +11181,7 @@ impl SessionView {
     /// (`source_file_rereads_every_field_canon_reloads`)가 정본 `reload_config` 와 칸마다 잰다.
     fn reload_config(&mut self, path: Option<&str>) {
         self.config = base::Config::load_from(path);
+        set_active_theme(&self.config.theme);
         self.mode.set_prefix(self.config.prefix);
         apply_config_globals(&self.config, &mut self.state);
         self.state.note_notice(t("설정을 다시 읽었습니다"));
@@ -11219,6 +11271,7 @@ impl SessionView {
             return;
         };
         self.config = next;
+        set_active_theme(&self.config.theme);
         // 딤 세기는 **바로** 화면에 먹어야 한다 — 숫자를 올리는 사람은 그 변화를 보려고
         // 누른다.
         self.state
@@ -11236,6 +11289,7 @@ impl SessionView {
             return;
         };
         self.config = next;
+        set_active_theme(&self.config.theme);
         if matches!(key, "ambiguous-width" | "ambiguous_width") {
             let value = self.config.ambiguous_width.clone();
             self.apply_ambiguous(&value);
@@ -12469,6 +12523,17 @@ impl SessionView {
     }
 
     /// 사건이 났다 — 걸린 훅이 있으면 **사람이 친 것과 같은 길**로 돌린다(패리티 G8u).
+    /// pytmux-788: status 가 바뀔 때마다 판정기를 **늘 돌려** 기준선을 따라가게 하고,
+    /// 설정이 켜져 있고 창이 뒤(`window_focus == Some(false)`)일 때만 실제로 띄운다.
+    fn dispatch_notifications(&mut self) {
+        let found = self.notify_watch.saw_tabs(&self.state.tabs().tabs);
+        if self.config.desktop_notify && self.window_focus == Some(false) {
+            for n in &found {
+                self.notifier.notify(n);
+            }
+        }
+    }
+
     fn fire_hooks(&mut self, events: &[base::hooks::HookFire]) {
         for fire in events {
             let Some(line) = self.config.hooks.get(fire.event.name()).map(str::to_owned) else {
@@ -12580,6 +12645,9 @@ impl SessionView {
                     &[("ratio", &format!("{:.2}", self.config.inactive_dim_ratio))],
                 ));
             }
+            Line::HistoryLimitUsage => self
+                .state
+                .note_error(t("사용법: history-limit <행수 100~100000>")),
             Line::WindowSizeUsage => self
                 .state
                 .note_error(t("사용법: window-size [smallest|latest|largest|focused]")),
@@ -13711,23 +13779,32 @@ impl SessionView {
         for y in 0..h {
             let mut run: Option<crate::splitter::TextRule> = None;
             for x in 0..w {
+                // 밑줄만 종류·색을 갖는다(SGR 4:N·58 · pytmux-784) — 취소선은 늘 단일·글자색.
                 let color = canvas
                     .cell(x, y)
                     .filter(|cell| want(&cell.style))
-                    .map(|cell| colors(&cell.style).0);
+                    .map(|cell| {
+                        let st = &cell.style;
+                        if at == crate::splitter::RuleAt::Under {
+                            (st.ul_color.map_or_else(|| colors(st).0, convert), st.ul_kind)
+                        } else {
+                            (colors(st).0, proto::style::UnderlineKind::Single)
+                        }
+                    });
                 match (&mut run, color) {
                     // 이어진다 — 끝만 늘린다.
-                    (Some(cur), Some(c)) if cur.color == c && cur.x1 == x as u16 => {
+                    (Some(cur), Some((c, k))) if cur.color == c && cur.kind == k && cur.x1 == x as u16 => {
                         cur.x1 = x as u16 + 1;
                     }
                     // 끊겼거나 색이 갈렸다 — 앞 구간을 내려놓고 새로 연다.
-                    (_, Some(c)) => {
+                    (_, Some((c, k))) => {
                         out.extend(run.take());
                         run = Some(crate::splitter::TextRule {
                             y: y as u16,
                             x0: x as u16,
                             x1: x as u16 + 1,
                             color: c,
+                            kind: k,
                             at,
                         });
                     }
@@ -14924,7 +15001,7 @@ impl SessionView {
                 // 두 자리가 갈리지 않는다. 그 칸에 앱이 칠한 배경이 있으면 그 색이 글자가
                 // 된다(없으면 캔버스 바탕).
                 let (fg, bg) = if inverted {
-                    (bg.unwrap_or(palette::BG), Some(cursor_color))
+                    (bg.unwrap_or_else(canvas_bg), Some(cursor_color))
                 } else {
                     (fg, bg)
                 };
@@ -15180,7 +15257,7 @@ impl View for SessionView {
             )
             .finish();
         let mut body = Stack::new()
-            .with_child(Rect::new().with_background_color(palette::BG).finish())
+            .with_child(Rect::new().with_background_color(canvas_bg()).finish())
             .with_child(inside);
         if let Some((preview, position)) = self.render_tab_preview() {
             body = body.with_positioned_child(preview, position);

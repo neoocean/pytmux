@@ -182,6 +182,9 @@ pub struct Config {
     /// 왜 기본이 꺼짐인가: 제목은 **바깥 것**이다. 탭 이름을 쓰는 단말 사용자에게 우리가
     /// 그 자리를 덮어쓰는 것은 놀라운 일이라, 파이썬도 옵트인으로 둔다.
     pub set_titles: bool,
+    /// 창이 뒤에 있을 때 벨·Claude 턴 끝을 OS 알림으로 보낼까(pytmux-788, 기본 꺼짐 —
+    /// 처음 쓰는 순간 OS 가 권한을 묻는 바깥 효과라 옵트인이다).
+    pub desktop_notify: bool,
     /// 그 제목의 **형식 문자열**(파이썬 `set-titles-string`, 기본 `#S:#I:#W`).
     ///
     /// 토큰은 상태줄과 같은 것을 쓴다(`proto::status`) — 두 자리가 다른 문법을 쓰면
@@ -277,6 +280,10 @@ pub struct Config {
     /// 화면이 말없이 달라진다.** 이 이슈가 부탁한 것은 「고를 수 있게」이지 「기본을
     /// 바꿔라」가 아니므로 종전 모양을 기본으로 남기고 나머지를 옵트인으로 둔다.
     pub cursor_style: String,
+    /// 캔버스 색 테마 이름([`crate::color_theme::COLOR_THEMES`] 중 하나 · 기본 `default`).
+    ///
+    /// GUI 전용 줄이다(정본의 팔레트는 호스트 단말이 쥔다 — pytmux-786).
+    pub theme: String,
     /// 커서 **색**. 빈 값이면 테마(포커스색)다.
     ///
     /// 표기는 상태줄 색(`status-bg`·`status-fg`)과 **같은 것**을 쓴다(`blue` ·
@@ -444,6 +451,7 @@ impl Default for Config {
             alt_scroll: true,
             net_rtt_threshold: 0.4,
             set_titles: false,
+            desktop_notify: false,
             set_titles_string: "#S:#I:#W".to_owned(),
             binds: Vec::new(),
             bind_warnings: Vec::new(),
@@ -464,6 +472,7 @@ impl Default for Config {
             font_family: String::new(),
             font_family_cjk: String::new(),
             cursor_style: CURSOR_STYLES[0].to_owned(),
+            theme: crate::color_theme::COLOR_THEME_NAMES[0].to_owned(),
             cursor_color: String::new(),
             cursor_blink: false,
             secure_keyboard_entry: false,
@@ -696,6 +705,7 @@ impl Config {
                     }
                 }
                 "set-titles" => config.set_titles = on_off(value),
+                "desktop-notify" => config.desktop_notify = on_off(value),
                 // 빈 값도 뜻이 있다("제목을 비운다") — 되돌리기로 바꾸지 않는다.
                 "set-titles-string" => config.set_titles_string = value.to_owned(),
                 // 모르는 값이면 기본값 그대로 — 오타 하나로 스크롤 키가 사라지면
@@ -744,6 +754,12 @@ impl Config {
                 // 모르는 모양은 **버린다**(기본 `hollow` 로 남는다) — 오타 하나로
                 // 커서가 사라지면 무엇이 잘못됐는지 알 수 없다(`remote-title` 과 같은
                 // 판정이다).
+                // 모르는 테마는 버린다(기본으로 남는다 — `cursor-style` 과 같은 판정).
+                "theme" => {
+                    if crate::color_theme::find(value.trim()).is_some() {
+                        config.theme = value.trim().to_owned();
+                    }
+                }
                 "cursor-style" => {
                     if CURSOR_STYLES.contains(&value) {
                         config.cursor_style = value.to_owned();
@@ -851,6 +867,8 @@ pub struct SettingValues {
     pub vt_parser: String,
     /// 공유 크기 규칙(서버 옵션).
     pub window_size: String,
+    /// 스크롤백 행 수(서버 옵션 — 새 패널부터). 서버가 안 보내면 빈 문자열이다.
+    pub history_limit: String,
     pub mouse: bool,
     pub mouse_drag_copy: DragCopy,
     pub tab_bar_always: bool,
@@ -867,6 +885,9 @@ pub struct SettingValues {
     /// 왜 기본이 꺼짐인가: 제목은 **바깥 것**이다. 탭 이름을 쓰는 단말 사용자에게 우리가
     /// 그 자리를 덮어쓰는 것은 놀라운 일이라, 파이썬도 옵트인으로 둔다.
     pub set_titles: bool,
+    /// 창이 뒤에 있을 때 벨·Claude 턴 끝을 OS 알림으로 보낼까(pytmux-788, 기본 꺼짐 —
+    /// 처음 쓰는 순간 OS 가 권한을 묻는 바깥 효과라 옵트인이다).
+    pub desktop_notify: bool,
     /// 그 제목의 **형식 문자열**(파이썬 `set-titles-string`, 기본 `#S:#I:#W`).
     ///
     /// 토큰은 상태줄과 같은 것을 쓴다(`proto::status`) — 두 자리가 다른 문법을 쓰면
@@ -882,6 +903,8 @@ pub struct SettingValues {
     /// 커서 모양·두께·색·깜빡임(설정 파일 — GUI 만의 다섯,
     /// `pytmux/pytmux-161` + 두께는 `pytmux/pytmux-375`).
     pub cursor_style: String,
+    /// 캔버스 색 테마(GUI 만의 줄 — pytmux-786).
+    pub theme: String,
     pub cursor_color: String,
     pub cursor_blink: bool,
     pub secure_keyboard_entry: bool,
@@ -917,6 +940,7 @@ impl Default for SettingValues {
             exit_empty: None,
             vt_parser: String::new(),
             window_size: String::new(),
+            history_limit: String::new(),
             mouse: false,
             mouse_drag_copy: DragCopy::Off,
             tab_bar_always: false,
@@ -927,6 +951,7 @@ impl Default for SettingValues {
             set_clipboard: false,
             alt_scroll: false,
             set_titles: false,
+            desktop_notify: false,
             set_titles_string: String::new(),
             inactive_dim_ratio: 0.0,
             font_scale: 1.0,
@@ -935,6 +960,7 @@ impl Default for SettingValues {
             // 모양은 **빈 값으로 두지 않는다** — 설정 화면의 값 칸이 비면 `?` 로 보이고,
             // 그건 "모르는 값"과 구분되지 않는다(`Config::default` 와 같은 기본값).
             cursor_style: CURSOR_STYLES[0].to_owned(),
+            theme: crate::color_theme::COLOR_THEME_NAMES[0].to_owned(),
             cursor_color: String::new(),
             cursor_blink: false,
             secure_keyboard_entry: false,
@@ -1004,6 +1030,13 @@ pub const SETTINGS: &[Setting] = &[
     //   하드웨어 커서**라 모양·색·깜빡임을 그 단말이 정한다(파이썬 클라는 자리만
     //   `app.cursor_position` 으로 옮긴다). `font-scale` 과 같은 부류라, 갈림은
     //   `proto/tests/common/divergence.rs` 대장의 설정 축에 사유와 함께 선언한다(pytmux-626).
+    // ★ **GUI 만의 줄**(pytmux-786) — 캔버스 16색·기본 전경/배경의 내장 테마. 정본의 팔레트는
+    //   호스트 단말이 쥔다. 갈림은 divergence.rs 설정 축(ⓑ).
+    Setting {
+        key: "theme",
+        cat: "표시",
+        kind: SettingKind::ConfigEnum(crate::color_theme::COLOR_THEME_NAMES),
+    },
     Setting {
         key: "cursor-style",
         cat: "표시",
@@ -1150,6 +1183,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::ConfigToggle,
     },
     Setting {
+        key: "desktop-notify",
+        cat: "동작",
+        kind: SettingKind::ConfigToggle,
+    },
+    Setting {
         key: "status-interval",
         cat: "동작",
         kind: SettingKind::Number { lo: 1.0, hi: 60.0, step: 1.0 },
@@ -1205,6 +1243,11 @@ pub const SETTINGS: &[Setting] = &[
         key: "window-size",
         cat: "동작",
         kind: SettingKind::Enum(EnumOpt::WindowSize),
+    },
+    Setting {
+        key: "history-limit",
+        cat: "동작",
+        kind: SettingKind::Enum(EnumOpt::HistoryLimit),
     },
     // 상태줄 — 파이썬 `SETTINGS` 의 「상태줄」 묶음과 같은 넷이다.
     Setting {
@@ -1342,6 +1385,8 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     // 이것도 정본에 없다(GUI 만의 설정 — 한글·CJK 글꼴) → `NO_CANON_LABEL`.
     ("font-family-cjk", "한글·CJK 글꼴"),
     // 정본에 짝이 있을 수 없는 넷(호스트 단말이 커서를 그린다) → `NO_CANON_LABEL`.
+    // 정본에 짝이 없다(GUI 만의 설정 · pytmux-786) → `NO_CANON_LABEL`.
+    ("theme", "색 테마"),
     ("cursor-style", "커서 모양"),
     ("cursor-thickness", "커서 두께(px)"),
     ("cursor-color", "커서 색"),
@@ -1362,6 +1407,7 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("strip-box-drawing", "붙여넣기 테두리 제거"),
     ("alt-scroll", "휠 스크롤백(1007)"),
     ("set-titles", "터미널 제목 설정"),
+    ("desktop-notify", "OS 알림(벨·Claude 턴 끝)"),
     ("coalesce-repaints", "리페인트 합치기"),
     ("nest-auto-attach", "중첩 자동 승격"),
     ("win-mouse-motion", "Windows 마우스 이동 추적"),
@@ -1371,6 +1417,7 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("status-interval", "상태줄 갱신 주기(초)"),
     ("vt-parser", "VT 파서 백엔드"),
     ("window-size", "창 크기 규칙"),
+    ("history-limit", "스크롤백 행 수(새 패널부터)"),
     ("synchronize-panes", "입력 동기화"),
     ("monitor-activity", "활동 모니터"),
     ("monitor-bell", "벨 모니터"),
@@ -1574,6 +1621,7 @@ impl Setting {
             "set-clipboard" => on(values.set_clipboard),
             "alt-scroll" => on(values.alt_scroll),
             "set-titles" => on(values.set_titles),
+            "desktop-notify" => on(values.desktop_notify),
             "mode-keys" => values.mode_keys.clone(),
             "status-left" => values.status_left.clone(),
             "status-right" => values.status_right.clone(),
@@ -1591,6 +1639,7 @@ impl Setting {
             // 빈 값은 "안 정했다" = 후보에서 자동으로 고른다(`cursor-color` 와 같은 결).
             "font-family" => auto_or(&values.font_family),
             "font-family-cjk" => auto_or(&values.font_family_cjk),
+            "theme" => values.theme.clone(),
             "cursor-style" => values.cursor_style.clone(),
             // 빈 값은 "안 정했다" = 테마 그대로다(`status-bg` 와 같은 자리).
             "cursor-color" => theme_or(&values.cursor_color),
@@ -1606,6 +1655,7 @@ impl Setting {
             "language" => crate::i18n::locale().to_string(),
             "vt-parser" => values.vt_parser.clone(),
             "window-size" => values.window_size.clone(),
+            "history-limit" => values.history_limit.clone(),
             "synchronize-panes" => on(values.sync),
             "monitor-activity" => on(values.monitor_activity),
             "monitor-bell" => on(values.monitor_bell),
@@ -1788,6 +1838,10 @@ pub fn flip_config(key: &str, now: &Config) -> Option<(Config, std::io::Result<P
         "set-titles" => {
             next.set_titles = !now.set_titles;
             next.set_titles
+        }
+        "desktop-notify" => {
+            next.desktop_notify = !now.desktop_notify;
+            next.desktop_notify
         }
         "cursor-blink" => {
             next.cursor_blink = !now.cursor_blink;
@@ -2075,6 +2129,7 @@ pub fn set_config(
         "status-right" => next.status_right = value.to_owned(),
         "status-bg" => next.status_bg = value.to_owned(),
         "status-fg" => next.status_fg = value.to_owned(),
+        "theme" => next.theme = value.to_owned(),
         "cursor-style" => next.cursor_style = value.to_owned(),
         "cursor-color" => next.cursor_color = value.to_owned(),
         "font-family" => next.font_family = value.trim().to_owned(),

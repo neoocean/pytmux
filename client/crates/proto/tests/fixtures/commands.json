@@ -84,6 +84,7 @@
     "set_claude_turn_warn": "full",
     "set_coalesce": "full",
     "set_exit_empty": "full",
+    "set_history_limit": "full",
     "set_ime_indicator": "full",
     "set_monitor": "full",
     "set_nest_auto_attach": "full",
@@ -363,6 +364,9 @@
       "value"
     ],
     "set_exit_empty": [
+      "value"
+    ],
+    "set_history_limit": [
       "value"
     ],
     "set_ime_indicator": [

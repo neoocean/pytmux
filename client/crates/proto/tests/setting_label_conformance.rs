@@ -81,6 +81,7 @@ const NO_CANON_LABEL: &[&str] = &[
     // 한글·CJK 글꼴도 같다 — 정본의 한글도 호스트 단말이 그린다.
     "font-family-cjk",
     "font-scale",
+    "theme",
     "cursor-style",
     "cursor-color",
     "cursor-blink",

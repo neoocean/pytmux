@@ -909,8 +909,13 @@ def make_style(d: dict) -> Style:
     if st is None:
         if len(_style_cache) >= _STYLE_CACHE_MAX:
             _style_cache.clear()
+        # pytmux-784: 호스트 단말이 주는 만큼만 — 이중 밑줄은 SGR 21(underline2), 물결·점·
+        # 파선은 단일 밑줄로 접고, 밑줄 색(uc)은 Rich 가 못 내보내 버린다. 흐림(di)은 SGR 2.
+        ul = bool(d.get("un"))
         attrs = dict(bold=bool(d.get("bo")), italic=bool(d.get("it")),
-                     underline=bool(d.get("un")), reverse=bool(d.get("rv")),
+                     underline=ul and d.get("uk") != 2,
+                     underline2=ul and d.get("uk") == 2,
+                     dim=bool(d.get("di")), reverse=bool(d.get("rv")),
                      strike=bool(d.get("st")))
         try:
             st = Style(color=_rich_color(d.get("f")),
@@ -1341,6 +1346,7 @@ COMMANDS = [
     ("exit-empty", "세션이 0개여도 서버 종료 on/off — tmux exit-empty 동형, off=원격 federation 링크 보존용 상주(exit-empty on|off|toggle)", "설정/기타"),
     ("win-mouse-motion", "Windows 마우스 모션(any-motion) 패스스루 on/off — 기본 on(끄면 hover 계열이 안 산다 · pytmux-423) (win-mouse-motion on|off|toggle)", "설정/기타"),
     ("vt-parser", "VT 파서 백엔드 선택 pyte|native (재시작 시 발효 · vt-parser pyte|native)", "설정/기타"),
+    ("history-limit", "패널당 스크롤백 행 수 100~100000 — tmux history-limit 동형, 새 패널부터 발효(history-limit <행수>)", "설정/기타"),
     ("window-size", "다중 클라 미러링 시 공유 크기 규칙 smallest|latest|largest|focused — focused=포커스를 얻었거나 마지막 조작한 창 크기(window-size smallest|latest|largest|focused)", "설정/기타"),
     # Claude Code 명령(token-log·
     # claude-usage·usage-panel·token-account·prompt-clear*·model·auto-doc-clear·
@@ -1411,6 +1417,7 @@ SET_OPTION_CHOICES = {
     "remote-title": REMOTE_TITLE_CHOICES,
     "status": ("on", "off"),
     "set-titles": ("on", "off"),
+    "desktop-notify": ("on", "off"),
     "strip-box-drawing": ("on", "off"),
 }
 
@@ -1473,6 +1480,8 @@ COMMAND_OPTIONS = {
     "window-size": [{"key": "mode", "label": "공유크기",
                      "choices": [("smallest", "smallest"), ("latest", "latest"),
                                  ("largest", "largest"), ("focused", "focused")]}],
+    "history-limit": [{"key": "rows", "label": "스크롤백행",
+                       "choices": [(c, c) for c in ['1000', '2000', '5000', '10000', '20000', '50000', '100000']]}],
     "lang": [{"key": "lang", "label": "언어",
               "choices": [("한국어", "ko"), ("English", "en")]}],
     # prompt-clear·auto-doc-clear
@@ -1545,6 +1554,8 @@ SETTINGS = [
      "cmd": "set claude-command", "backend": "config"},
     {"key": "set-titles", "cat": "동작", "type": "bool",
      "cmd": "set set-titles", "backend": "config"},
+    {"key": "desktop-notify", "cat": "동작", "type": "bool",
+     "cmd": "set desktop-notify", "backend": "config"},
     {"key": "status-interval", "cat": "동작", "type": "int",
      "lo": 1, "hi": 60, "step": 1, "cmd": "set status-interval",
      "backend": "config"},
@@ -1569,6 +1580,11 @@ SETTINGS = [
      "restart": True},
     {"key": "window-size", "cat": "동작", "type": "enum",
      "choices": ["smallest", "latest", "largest", "focused"], "cmd": "window-size",
+     "backend": "server"},
+    # tmux history-limit 동형 — 새 패널부터 발효(이미 있는 패널은 제 한도를 지킨다). 고르는
+    # 값 일곱은 흔한 값이고, 임의 정수는 `history-limit <행수>` 명령으로 [100,100000] 안에서.
+    {"key": "history-limit", "cat": "동작", "type": "enum",
+     "choices": ['1000', '2000', '5000', '10000', '20000', '50000', '100000'], "cmd": "history-limit",
      "backend": "server"},
     # 상태줄
     {"key": "status-left", "cat": "상태줄", "type": "str",
@@ -1711,11 +1727,14 @@ i18n.register({
         "중첩자동승격": "Nested auto-attach", "세션0개시종료": "Exit on empty",
         "VT파서": "VT parser",
         "윈도우모션": "Windows mouse motion", "공유크기": "Shared size",
+        "스크롤백행": "Scrollback rows",
         # 선택지
         # VT 파서 백엔드·window-size 모드 이름은 로케일 무관(고유명사) — 양쪽 그대로.
         "pyte": "pyte", "native": "native",
         "smallest": "smallest", "latest": "latest", "largest": "largest",
         "focused": "focused",
+        # history-limit 행 수 선택지(pytmux-789) — 숫자는 로케일 무관.
+        **{n: n for n in ("1000", "2000", "5000", "10000", "20000", "50000", "100000")},
         "좌우 분할 │ (-h)": "Split L/R │ (-h)", "상하 분할 ─ (-v)": "Split T/B ─ (-v)",
         "◀ 왼쪽": "◀ Left", "▶ 오른쪽": "▶ Right", "▲ 위": "▲ Up", "▼ 아래": "▼ Down",
         "줌 토글 ⛶": "Zoom toggle ⛶",
@@ -1886,6 +1905,7 @@ i18n.register({
         "cmd.exit-empty": "Exit server when session count hits 0 on/off — tmux exit-empty equivalent, off=stay resident for remote federation links (exit-empty on|off|toggle)",
         "cmd.win-mouse-motion": "Windows mouse motion (any-motion) passthrough on/off — default on (off kills hover-driven UI · pytmux-423) (win-mouse-motion on|off|toggle)",
         "cmd.vt-parser": "Select VT parser backend pyte|native (takes effect on restart · vt-parser pyte|native)",
+        "cmd.history-limit": "Scrollback rows per pane 100-100000 — tmux history-limit equivalent, applies to new panes only (history-limit <rows>)",
         "cmd.window-size": "Shared grid sizing rule for multi-client mirroring smallest|latest|largest|focused — focused=size of the client that last gained focus or was operated (window-size smallest|latest|largest|focused)",
         "cmd.version": "Client/server version (p4 CL)·uptime popup",
         "cmd.about": "pytmux info tab — version, site, author, licenses",

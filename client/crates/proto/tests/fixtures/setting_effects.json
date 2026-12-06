@@ -8,7 +8,9 @@
     "coalesce-repaints": null,
     "copy-unwrap": "on",
     "default-path": "current",
+    "desktop-notify": "off",
     "exit-empty": null,
+    "history-limit": null,
     "inactive-dim": "on",
     "inactive-dim-ratio": "0.18",
     "language": "en",
@@ -148,6 +150,11 @@
     },
     {
       "backend": "config",
+      "key": "desktop-notify",
+      "type": "bool"
+    },
+    {
+      "backend": "config",
       "key": "status-interval",
       "type": "int"
     },
@@ -199,6 +206,11 @@
     {
       "backend": "server",
       "key": "window-size",
+      "type": "enum"
+    },
+    {
+      "backend": "server",
+      "key": "history-limit",
       "type": "enum"
     },
     {
@@ -261,6 +273,36 @@
       "on": {
         "action": "set_exit_empty",
         "value": true
+      }
+    },
+    "history-limit": {
+      "1000": {
+        "action": "set_history_limit",
+        "value": 1000
+      },
+      "10000": {
+        "action": "set_history_limit",
+        "value": 10000
+      },
+      "100000": {
+        "action": "set_history_limit",
+        "value": 100000
+      },
+      "2000": {
+        "action": "set_history_limit",
+        "value": 2000
+      },
+      "20000": {
+        "action": "set_history_limit",
+        "value": 20000
+      },
+      "5000": {
+        "action": "set_history_limit",
+        "value": 5000
+      },
+      "50000": {
+        "action": "set_history_limit",
+        "value": 50000
       }
     },
     "monitor-activity": {

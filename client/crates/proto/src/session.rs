@@ -1125,6 +1125,8 @@ pub struct StatusFlags {
     pub vt_parser: String,
     /// 공유 크기 규칙 이름(서버 옵션).
     pub window_size: String,
+    /// 스크롤백 행 수(서버 옵션 — 새 패널부터). 서버가 안 보내면 빈 문자열이다.
+    pub history_limit: String,
     /// 프롬프트 단위 클리어가 켜져 있나(claude-code 플러그인 — 완료마다 문서화+`/clear`).
     ///
     /// (토큰리밋 자동재개 `autoresume` 칸은 pytmux-526 에서 걷었다 — 옛 서버가 실어 보내도
@@ -1179,6 +1181,12 @@ impl StatusFlags {
                 .and_then(serde_json::Value::as_bool),
             vt_parser: text("vt_parser"),
             window_size: text("window_size"),
+            history_limit: status
+                .fields
+                .get("history_limit")
+                .and_then(serde_json::Value::as_u64)
+                .map(|n| n.to_string())
+                .unwrap_or_default(),
             monitor_activity: flag("monitor_activity"),
             monitor_bell: flag("monitor_bell"),
             prompt_clear: flag("prompt_clear"),

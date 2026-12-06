@@ -45,6 +45,7 @@ pub mod licenses;
 pub mod link;
 pub mod message;
 pub mod mouse;
+pub mod notify;
 pub mod palette;
 pub mod selection;
 pub mod prompt_box;

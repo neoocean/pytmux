@@ -327,6 +327,8 @@ pub enum Command {
     /// 패널 제목 줄을 그 값으로 놓는다(`pane-border-status on|off`). 뒤집기는
     /// [`Command::ToggleBorderStatus`] 다(값 없이 보낸다).
     SetBorderStatus { value: bool },
+    /// 새 패널부터 먹는 스크롤백 한도(`history-limit <행수>` — 서버가 [100,100000] 으로 접는다).
+    SetHistoryLimit { value: u32 },
     /// 공유 격자 크기 규칙을 **순환**한다(`window-size` 맨이름 — 값 없이 보낸다).
     CycleWindowSize,
     /// 원본을 안 정한 `join-pane [-h]` — 정본은 `orient` 만 싣고 원본은 서버가 정한다(직전 탭).
@@ -565,6 +567,7 @@ impl Command {
             Command::ListLayouts => "list_layouts",
             Command::SetBorderStatus { .. } => "set_border_status",
             Command::CycleWindowSize => "set_window_size",
+            Command::SetHistoryLimit { .. } => "set_history_limit",
             Command::JoinPreviousTab { .. } => "join_pane",
             Command::SaveTabLayout { .. } => "save_tab_layout",
             Command::LoadTabLayout { .. } => "load_tab_layout",
@@ -772,6 +775,7 @@ impl Command {
             Command::SelectLayout { preset } => json!({ "preset": preset }),
             Command::DetachOthers | Command::ListLayouts | Command::CycleWindowSize => json!({}),
             Command::SetBorderStatus { value } => json!({ "value": value }),
+            Command::SetHistoryLimit { value } => json!({ "value": value }),
             Command::JoinPreviousTab { horizontal } => {
                 json!({ "orient": if *horizontal { "lr" } else { "tb" } })
             }
@@ -922,6 +926,7 @@ impl Command {
             Command::ListLayouts,
             Command::SetBorderStatus { value: true },
             Command::CycleWindowSize,
+            Command::SetHistoryLimit { value: 20000 },
             Command::JoinPreviousTab { horizontal: true },
             Command::SaveTabLayout { name: "dev".into() },
             Command::LoadTabLayout { name: "dev".into(), new: false },
@@ -1484,11 +1489,12 @@ mod tests {
             Command::Fold { .. } => 82,
             Command::TabPreview { .. } => 83,
             Command::CloseWindow => 84,
+            Command::SetHistoryLimit { .. } => 86,
         }
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 86;
+    const VARIANT_COUNT: usize = 87;
 
     #[test]
     fn all_covers_every_variant() {
@@ -2028,6 +2034,7 @@ pub fn line_command(line: &base::cmdline::Line, ctx: &LineCtx<'_>) -> LineOut {
         Line::BorderStatus(None) => send(Command::ToggleBorderStatus),
         Line::Input(bytes) => LineOut::Input(bytes.clone()),
         Line::WindowSizeCycle => send(Command::CycleWindowSize),
+        Line::HistoryLimit(value) => send(Command::SetHistoryLimit { value: *value }),
         // 친 `kill-tab` — 정본 `_run_command` 의 그 갈래(확인 없이). 원격 탭은 kill_window 를
         // 서버가 거부하므로(§1.7-c) **그 탭 하나만** 뗀다(`[x]` 와 같은 라우팅).
         Line::KillTab => match ctx.remote {
@@ -2036,6 +2043,7 @@ pub fn line_command(line: &base::cmdline::Line, ctx: &LineCtx<'_>) -> LineOut {
         },
         Line::KillPane => send(Command::KillPane),
         Line::WindowSizeUsage
+        | Line::HistoryLimitUsage
         | Line::InactiveDim(_)
         | Line::StripBoxDrawing(_)
         | Line::InactiveDimRatio(_) => LineOut::Local,
@@ -2255,10 +2263,15 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         }, None)),
         Action::ClearHistory => Some(Command::ClearHistory),
         Action::SetPinned(on) => Some(Command::SetPinned { index: None, on }),
+        // 스크롤백 한도는 정본이 **정수**로 보낸다(`history-limit <행수>`) — 철자 선택지와 달리.
+        Action::SetEnum(base::EnumOpt::HistoryLimit, value) => {
+            value.parse().ok().map(|value| Command::SetHistoryLimit { value })
+        }
         Action::SetEnum(opt, value) => Some(Command::SetEnum {
             action: match opt {
                 base::EnumOpt::VtParser => "set_vt_parser",
                 base::EnumOpt::WindowSize => "set_window_size",
+                base::EnumOpt::HistoryLimit => unreachable!("위 갈래가 먼저 가져간다"),
             },
             value,
         }),

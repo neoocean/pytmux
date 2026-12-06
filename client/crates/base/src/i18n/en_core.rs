@@ -148,6 +148,7 @@ pub static EN: &[(&str, &str)] = &[
     // ── keymap.rs — EnumOpt/TabMove/ServerOpt ──
     ("VT 파서", "VT parser"),
     ("창 크기 규칙", "Window size rule"),
+    ("스크롤백 행 수", "Scrollback rows"),
     ("탭 왼쪽으로", "Tab left"),
     ("탭 오른쪽으로", "Tab right"),
     ("탭 맨 앞으로", "Tab to front"),
@@ -309,6 +310,7 @@ pub static EN: &[(&str, &str)] = &[
     ("setting\u{0004}붙여넣기 테두리 제거", "Strip pane borders on paste"),
     ("setting\u{0004}휠 스크롤백(1007)", "Wheel scrollback (1007)"),
     ("setting\u{0004}터미널 제목 설정", "Set terminal title"),
+    ("setting\u{0004}OS 알림(벨·Claude 턴 끝)", "Desktop notifications (bell, Claude turn end)"),
     ("setting\u{0004}리페인트 합치기", "Coalesce repaints"),
     ("setting\u{0004}중첩 자동 승격", "Nested auto-attach"),
     ("setting\u{0004}Windows 마우스 이동 추적", "Windows mouse motion"),
@@ -318,6 +320,7 @@ pub static EN: &[(&str, &str)] = &[
     ("setting\u{0004}상태줄 갱신 주기(초)", "Status update interval (s)"),
     ("setting\u{0004}VT 파서 백엔드", "VT parser backend"),
     ("setting\u{0004}창 크기 규칙", "Window size rule"),
+    ("setting\u{0004}스크롤백 행 수(새 패널부터)", "Scrollback rows (new panes)"),
     ("setting\u{0004}입력 동기화", "Synchronize input"),
     ("setting\u{0004}활동 모니터", "Activity monitor"),
     ("setting\u{0004}벨 모니터", "Bell monitor"),

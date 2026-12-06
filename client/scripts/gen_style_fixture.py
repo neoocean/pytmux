@@ -54,6 +54,10 @@ def sgr_cases():
     # 속성들과 조합.
     for code in ("1", "3", "4", "7", "9"):
         cases.append((code, code))
+    # 밑줄 종류·밑줄 색·흐림(pytmux-784).
+    for code in ("2", "21", "4:2", "4:3", "4:4", "4:5", "58;5;196;4", "58;2;1;2;3;4",
+                 "58:2::1:2:3;4", "2;1"):
+        cases.append((code, code))
     cases.append(("1;4;31", "1;4;31"))
     cases.append(("7;44;93", "7;44;93"))
     cases.append(("1;3;4;7;9;35;46", "1;3;4;7;9;35;46"))
@@ -97,7 +101,7 @@ def main():
                 break
         entries.append({"seq": label, "style": style})
         for key, value in style.items():
-            if key in ("f", "b"):
+            if key in ("f", "b", "uc"):
                 colors.add(value)
             else:
                 attrs.add(key)

@@ -10,7 +10,8 @@ from functools import lru_cache
 
 from . import plugins, sshwrap, vtconst
 from .protocol import (HISTORY, MIN_H, MIN_W, SYNC_OUTPUT_MAX_DEFER,
-                       SYNC_OUTPUT_MAX_HOLD, conv_color, set_winsize)
+                       SYNC_OUTPUT_MAX_HOLD, clamp_history_limit, conv_color,
+                       set_winsize)
 
 # 단말 질의(CPR/DSR/DA) 응답을 자식 stdin 으로 되돌릴지 — **Windows(ConPTY)에서는 끈다**
 # (Pane._reply_to_child 주석 참조). 모듈 상수라 테스트가 monkeypatch 로 양쪽을 다 돈다.
@@ -18,7 +19,8 @@ REPLY_TO_CHILD = os.name != "nt"
 
 
 @lru_cache(maxsize=8192)
-def _style_key(fg, bg, bold, italics, underscore, reverse, strike):
+def _style_key(fg, bg, bold, italics, underscore, reverse, strike,
+               ul_kind=0, ul_color="default", dim=False):
     """Char 스타일 필드 → 직렬화 런 키(정렬된 튜플). render 핫루프가 셀마다
     dict 생성+sort 하던 것을 메모이즈한다(B3) — 대부분 셀이 같은 스타일이라 적중률
     높음. 키에서 `dict(key)` 로 스타일 dict 를 복원한다(클라 _darken_style lru_cache 선례)."""
@@ -35,6 +37,13 @@ def _style_key(fg, bg, bold, italics, underscore, reverse, strike):
         d["it"] = 1
     if underscore:
         d["un"] = 1
+        if ul_kind:
+            d["uk"] = ul_kind        # 2=이중 3=물결 4=점선 5=파선 (없으면 단일)
+        uc = conv_color(ul_color)
+        if uc:
+            d["uc"] = uc
+    if dim:
+        d["di"] = 1
     if reverse:
         d["rv"] = 1
     if strike:
@@ -180,20 +189,26 @@ def _sgr_color(c, is_bg: bool):
 
 
 @lru_cache(maxsize=8192)
-def _cell_sgr(fg, bg, bold, italics, underscore, reverse, strike) -> str:
+def _cell_sgr(fg, bg, bold, italics, underscore, reverse, strike,
+              ul_kind=0, ul_color="default", dim=False) -> str:
     """셀 속성 → SGR 이스케이프 문자열(기본 속성이면 빈 문자열). _export_screen 이
     런 경계마다 끼워 색/굵기/밑줄 등을 복원 feed 에 실어 보낸다. 캐시 적중률 높음."""
     codes = []
     if bold:
         codes.append(1)
+    if dim:
+        codes.append(2)
     if italics:
         codes.append(3)
     if underscore:
-        codes.append(4)
+        codes.append(f"4:{ul_kind or 1}")   # 콜론 밑줄 종류(파서가 읽는다)
     if reverse:
         codes.append(7)
     if strike:
         codes.append(9)
+    uc = _sgr_color(ul_color, False)
+    if uc:
+        codes += [58] + uc[1:]
     codes += _sgr_color(fg, False)
     codes += _sgr_color(bg, True)
     if not codes:
@@ -205,7 +220,9 @@ def _cell_sgr(fg, bg, bold, italics, underscore, reverse, strike) -> str:
 def _cell_sgr_for(ch) -> str:
     """pyte Char 셀에서 _cell_sgr 캐시 키를 뽑아 SGR 문자열을 얻는다."""
     return _cell_sgr(ch.fg, ch.bg, ch.bold, ch.italics, ch.underscore,
-                     ch.reverse, ch.strikethrough)
+                     ch.reverse, ch.strikethrough,
+                     getattr(ch, "ul_kind", 0), getattr(ch, "ul_color", "default"),
+                     getattr(ch, "dim", False))
 
 
 # 대체 화면 버퍼(alternate screen) 전환 시퀀스. pyte 가 직접 지원하지 않아
@@ -279,6 +296,9 @@ class Pane:
     #: 안 꽂히면(테스트·클라·플러그인 부재) OSC 훅이 아무 일도 하지 않는다.
     osc_handler = None
 
+    #: 스크롤백 한도 기본(`__init__` 이 만든 시점 값으로 덮는다 — `__new__` 복원 경로 대비).
+    history_limit = HISTORY
+
     #: OSC 52 로 앱이 «클립보드에 이것을 넣어라» 한 base64 본문. 서버가 다음 flush 에
     #: 걷어(`take_clipboard`) 광고한 클라에게 넘기고 None 으로 돌린다. 여러 번 와도
     #: **마지막 것만** 남긴다 — 클립보드는 하나뿐이라 중간 값은 어차피 덮인다.
@@ -302,8 +322,12 @@ class Pane:
         return pane
 
     def __init__(self, pid: int, fd: int, cols: int, rows: int,
-                 vt_parser: str = "native", screen_impl: str | None = None):
+                 vt_parser: str = "native", screen_impl: str | None = None,
+                 history_limit: int | None = None):
         self.id = pid_counter()
+        # 이 패널의 스크롤백 한도(tmux history-limit — **만든 시점에** 고정, pytmux-789).
+        # 옵션을 바꿔도 이미 있는 패널은 제 값을 지킨다(tmux 동형). None=기본 HISTORY.
+        self.history_limit = clamp_history_limit(history_limit)
         self.master_fd = fd
         self.child_pid = pid
         self.cols = cols
@@ -564,7 +588,7 @@ class Pane:
         out = [self._serialize_line(line, scr.columns) for line in lines]
         while out and not out[-1]:
             out.pop()
-        return out[-HISTORY:]
+        return out[-self.history_limit:]
 
     def _export_history(self) -> list[str]:
         """스크롤백(화면 밖으로 밀린 줄)만 SGR 포함으로. 뒤 빈 줄 제거·HISTORY 캡."""
@@ -574,7 +598,7 @@ class Pane:
         out = [self._serialize_line(line, scr.columns) for line in hist]
         while out and not out[-1]:
             out.pop()
-        return out[-HISTORY:]
+        return out[-self.history_limit:]
 
     def _export_viewport(self) -> list[str]:
         """현재 화면(보이는 scr.lines 행)을 **빈 줄 트림 없이 그대로** SGR 포함으로.
@@ -836,7 +860,7 @@ class Pane:
     def _make_main_screen(self, cols: int, rows: int):
         """메인(스크롤백) 화면 = 자작 nativescreen.NativeScrollbackScreen."""
         from .nativescreen import NativeScrollbackScreen
-        screen = NativeScrollbackScreen(cols, rows, history=HISTORY, ratio=0.5)
+        screen = NativeScrollbackScreen(cols, rows, history=self.history_limit, ratio=0.5)
         screen.write_process_input = self._reply_to_child
         screen.on_history_cleared = self._on_history_cleared
         return screen
@@ -1172,7 +1196,10 @@ class Pane:
                 data = " "
             key = _style_key(ch.fg, ch.bg, ch.bold, ch.italics,
                              ch.underscore, ch.reverse,
-                             getattr(ch, "strikethrough", False))
+                             getattr(ch, "strikethrough", False),
+                             getattr(ch, "ul_kind", 0),
+                             getattr(ch, "ul_color", "default"),
+                             getattr(ch, "dim", False))
             if key != cur_key:
                 if cur_text:
                     segs.append(["".join(cur_text), _key_to_style(cur_key)])

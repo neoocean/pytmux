@@ -511,6 +511,8 @@ class ServerIOMixin:
             # exit-empty 도 같은 이유(설정 화면 현재값)로 싣는다 — 이 칸만 빠져 있어
             # 두 클라 모두 '미상'을 보였다(2026-07-30). 추가 필드라 범프 불요.
             "exit_empty": bool(self.exit_empty),
+            # tmux history-limit 현재값(pytmux-789) — 새 패널부터 발효. 추가 필드라 범프 불요.
+            "history_limit": int(self.history_limit),
             "auto_rename": bool(win.auto_rename) if win else True,
             "border_status": bool(win.border_status) if win else False,
             "monitor_activity": bool(atab.monitor_activity) if atab else False,

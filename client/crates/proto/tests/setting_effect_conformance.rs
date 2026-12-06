@@ -43,6 +43,7 @@ fn values_of(c: &base::Config) -> SettingValues {
         set_clipboard: c.set_clipboard,
         alt_scroll: c.alt_scroll,
         set_titles: c.set_titles,
+        desktop_notify: c.desktop_notify,
         set_titles_string: c.set_titles_string.clone(),
         mode_keys: c.mode_keys.clone(),
         mouse_drag_threshold: c.mouse_drag_threshold,

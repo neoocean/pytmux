@@ -462,10 +462,14 @@ async def test_capture_fixtures_match_pyte():
 # ── 단위: SGR 콜론 변환 ───────────────────────────────────────────────────────
 async def test_sgr_params_from_raw_unit():
     assert _sgr_params_from_raw("4:0") == [24]
-    assert _sgr_params_from_raw("4:3") == [4]
+    from pytmuxlib import vtconst
+    assert _sgr_params_from_raw("4:1") == [vtconst.UL_KIND_BASE + 1]
+    assert _sgr_params_from_raw("4:3") == [vtconst.UL_KIND_BASE + 3]   # 종류 보존(784)
+    assert _sgr_params_from_raw("4:9") == [4]                          # 모르는 종류는 단일
     assert _sgr_params_from_raw("38:2::10:20:30") == [38, 2, 10, 20, 30]
     assert _sgr_params_from_raw("38:5:82") == [38, 5, 82]
-    assert _sgr_params_from_raw("58:2::1:2:3") is None     # 밑줄색 → 버림
+    assert _sgr_params_from_raw("58:2::1:2:3") == [58, 2, 1, 2, 3]   # 밑줄색(784)
+    assert _sgr_params_from_raw("58:5:196") == [58, 5, 196]
     assert _sgr_params_from_raw("1;38:5:82;4") == [1, 38, 5, 82, 4]
     assert _sgr_params_from_raw("0") == [0]
 

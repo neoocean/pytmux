@@ -64,7 +64,7 @@ fn wire_keys_read() -> usize {
         .match_indices('(')
         .filter(|(i, _)| {
             let before = &body[..*i];
-            before.ends_with("flag") || before.ends_with("color")
+            before.ends_with("flag") || before.ends_with("color") || before.ends_with("kind")
         })
         .count()
 }
@@ -83,6 +83,19 @@ fn only(field: &str) -> CellStyle {
         "underline" => style.underline = true,
         "reverse" => style.reverse = true,
         "strike" => style.strike = true,
+        // 종류·색은 밑줄이 있어야 뜻이 있다 — 밑줄을 함께 켠다(rules 의 kind/color 가 갈린다).
+        "ul_kind" => {
+            style.underline = true;
+            style.ul_kind = proto::style::UnderlineKind::Curly;
+        }
+        "ul_color" => {
+            style.underline = true;
+            style.ul_color = Some(CellColor::Named(NamedColor::Green));
+        }
+        "dim" => {
+            style.fg = Some(CellColor::Named(NamedColor::Red));
+            style.dim = true;
+        }
         other => panic!(
             "CellStyle 에 새 칸 `{other}` 이 생겼는데 이 자가 그것을 모른다.\n\
              → 그리는 자리를 정한 뒤 `only()` 에 그 칸을 켜는 갈래를 더할 것. \

@@ -223,6 +223,7 @@ static COMMANDS: &[Item] = &[
     i("vt-parser", Done, "설정 화면 → 다음 값 · 팔레트"),
     i("win-mouse-motion", Done, "팔레트 · 효과 = 서버 광고 캡(3→2) · GUI 는 1003 앱에 move(pytmux-581)"),
     i("window-size", Done, "설정 화면 → 다음 값 · 팔레트"),
+    i("history-limit", Done, "설정 화면 → 다음 값 · 팔레트 · 명령줄 `history-limit <행수>`(pytmux-789)"),
 ];
 
 /// prefix 모드 키(`clientutil.PREFIX_KEYS`).
@@ -343,6 +344,11 @@ static SETTINGS: &[Item] = &[
         Done,
         "설정 화면 - TUI 는 OSC 2 로 단말 제목, GUI 는 창 제목 · 형식은 set-titles-string(#S:#I:#W)",
     ),
+    i(
+        "desktop-notify",
+        Done,
+        "설정 화면 - GUI 는 창이 뒤일 때 벨·Claude 턴 끝을 OS 알림으로(pytmux-788), TUI 는 값만 들고 바깥 단말 벨에 맡긴다",
+    ),
     i("single-border", Done, "설정 화면 · 팔레트"),
     i("status-bg", Done, "상태줄 배경 - 이름(brightblue)·#rrggbb · 빈 값이면 테마"),
     i("status-fg", Done, "상태줄 글자색 - 같은 표기 · 빈 값이면 테마"),
@@ -356,6 +362,7 @@ static SETTINGS: &[Item] = &[
     i("vt-parser", Done, "설정 화면 → 다음 값 · 팔레트"),
     i("win-mouse-motion", Done, "설정 화면 · 팔레트 · 효과 = 서버 광고 캡 · GUI move(pytmux-581)"),
     i("window-size", Done, "설정 화면 → 다음 값 · 팔레트"),
+    i("history-limit", Done, "설정 화면 → 다음 값 · 팔레트 · 명령줄 `history-limit <행수>`(pytmux-789)"),
 ];
 
 /// 팝업·모달 화면(`clientscreens.py` 의 `*Screen`).
@@ -448,12 +455,14 @@ static TABLES_ONLY: &[&[Item]] = &[COMMANDS, PREFIX_KEYS, ESC_KEYS, SETTINGS, SC
 static SCORE: &[(&str, usize, usize)] = &[
     // 89 → 90: `layout-list` 이 정본 COMMANDS 에 줄을 얻고 GUI 팔레트도 받는다(pytmux-537 ②).
     // 91 → 92: `about` 이 `version` 별칭에서 떨어져 고유 명령(콘텐츠 탭)이 됐다(pytmux-749).
-    ("commands", 92, 0),
+    // 92 → 93: `history-limit` 이 정본 COMMANDS 에 줄을 얻고 GUI 도 받는다(pytmux-789).
+    ("commands", 93, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
     // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).
     ("esc_keys", 21, 0),
-    ("settings", 38, 0),
+    // 38 → 40: desktop-notify(pytmux-788) · history-limit(pytmux-789).
+    ("settings", 40, 0),
     ("screens", 18, 0),
 ];
 
@@ -839,7 +848,7 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     //     줄**(`base::HIDDEN_SURFACES` · 사용자 결정)은 그대로 감추고, 치거나 `bind` 하면 먹는다.
     //   · `setw` — 이름이 아니라 **인자**로 가른다(`setw monitor-bell on`).
     // 195 → 196: `:menu` 가 정본 COMMANDS 와 클라이언트 실행기에 들어왔다(pytmux-715).
-    ("client_cmds", 197, 197),
+    ("client_cmds", 198, 198),
     // ★ **첫 회차에 여덟이 공백으로 보였는데 오라클이 틀린 것이었다**(pytmux-455).
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시

@@ -2083,7 +2083,7 @@ async def test_command_table_disposition_golden():
         "rename_window": FULL, "set_auto_rename": FULL, "set_monitor": FULL,
         "set_single_border": FULL, "set_window_size": FULL,
         "set_win_mouse_motion": FULL, "set_coalesce": FULL,
-        "set_nest_auto_attach": FULL, "set_exit_empty": FULL, "set_vt_parser": FULL,
+        "set_nest_auto_attach": FULL, "set_exit_empty": FULL, "set_history_limit": FULL, "set_vt_parser": FULL,
         "set_plugin_enabled": HANDLED,
         # 윈도우/세션 종료
         "kill_window": HANDLED, "close_window": HANDLED, "rename_session": FULL, "new_session": HANDLED,

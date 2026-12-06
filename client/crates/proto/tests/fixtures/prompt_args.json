@@ -74,6 +74,10 @@
       "on",
       "off"
     ],
+    "desktop-notify": [
+      "on",
+      "off"
+    ],
     "strip-box-drawing": [
       "on",
       "off"

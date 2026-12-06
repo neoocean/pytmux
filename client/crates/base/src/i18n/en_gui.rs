@@ -185,5 +185,6 @@ pub static EN: &[(&str, &str)] = &[
     ("붙여넣기 시 테두리 제거 {state}", "Strip pane borders on paste {state}"),
     ("탭 번호 범위 초과: {v}", "Tab number out of range: {v}"),
     ("사용법: window-size [smallest|latest|largest|focused]", "Usage: window-size [smallest|latest|largest|focused]"),
+    ("사용법: history-limit <행수 100~100000>", "Usage: history-limit <rows 100-100000>"),
     ("마우스 진단 로그: {path}", "Mouse debug log: {path}"),
 ];

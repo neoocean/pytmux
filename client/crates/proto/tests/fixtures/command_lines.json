@@ -1099,6 +1099,18 @@
       ]
     },
     {
+      "key": "history-limit 20000",
+      "line": "history-limit 20000",
+      "effects": [
+        {
+          "wire": {
+            "action": "set_history_limit",
+            "value": 20000
+          }
+        }
+      ]
+    },
+    {
       "key": "window-size latest",
       "line": "window-size latest",
       "effects": [

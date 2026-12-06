@@ -99,6 +99,11 @@ class Char(NamedTuple):
     strikethrough: bool = False
     reverse: bool = False
     blink: bool = False
+    # pytmux-784: 밑줄 종류·밑줄 색·흐림. 와이어 키 uk/uc/di 로 나간다.
+    # ul_kind: 0=기본(단일) 2=이중 3=물결 4=점선 5=파선 (underscore 가 켜졌을 때만 뜻이 있다).
+    ul_kind: int = 0
+    ul_color: str = "default"
+    dim: bool = False
 
 
 class Cursor:
@@ -616,7 +621,8 @@ class _NativeBase:
     def _erase_char(self) -> Char:
         return self.cursor.attrs._replace(
             data=" ", bold=False, italics=False, underscore=False,
-            strikethrough=False, blink=False)
+            strikethrough=False, blink=False, ul_kind=0, ul_color="default",
+            dim=False)
 
     def _break_wide_pair(self, line, x: int) -> None:
         """열 ``x`` 를 건드리기 **전에**, 그 자리를 물고 있는 폭 2 문자 쌍을 공백
@@ -841,6 +847,39 @@ class _NativeBase:
                 replace["fg"] = g.FG_ANSI[attr]
             elif attr in g.BG:
                 replace["bg"] = g.BG_ANSI[attr]
+            elif attr == 2:
+                replace["dim"] = True
+            elif attr == 22:
+                replace["bold"] = False
+                replace["dim"] = False
+            elif attr == 21:
+                replace["underscore"] = True
+                replace["ul_kind"] = 2
+            elif attr == 4:
+                replace["underscore"] = True
+                replace["ul_kind"] = 0
+            elif attr == 24:
+                replace["underscore"] = False
+                replace["ul_kind"] = 0
+            elif g.UL_KIND_BASE <= attr <= g.UL_KIND_BASE + 5:
+                # vtparse 가 `4:N` 을 옮겨 준 내부 코드(10040+N). N=1 은 단일.
+                replace["underscore"] = True
+                n = attr - g.UL_KIND_BASE
+                replace["ul_kind"] = 0 if n == 1 else n
+            elif attr == 59:
+                replace["ul_color"] = "default"
+            elif attr == 58:
+                try:
+                    n = attrs_list.pop()
+                    if n == 5:
+                        m = attrs_list.pop()
+                        replace["ul_color"] = g.FG_BG_256[m]
+                    elif n == 2:
+                        replace["ul_color"] = "{0:02x}{1:02x}{2:02x}".format(
+                            attrs_list.pop(), attrs_list.pop(),
+                            attrs_list.pop())
+                except IndexError:
+                    pass
             elif attr in g.TEXT:
                 attr_str = g.TEXT[attr]
                 replace[attr_str[1:]] = attr_str.startswith("+")

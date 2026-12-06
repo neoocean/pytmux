@@ -40,6 +40,7 @@ pub static SET_OPTION_CHOICES: &[(&str, &[&str])] = &[
     ("remote-title", &["full", "host", "name"]),
     ("status", &["on", "off"]),
     ("set-titles", &["on", "off"]),
+    ("desktop-notify", &["on", "off"]),
     ("strip-box-drawing", &["on", "off"]),
 ];
 

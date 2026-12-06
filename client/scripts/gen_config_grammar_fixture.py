@@ -55,6 +55,7 @@ SAMPLES = {
     "tab-bar": "auto",
     "tabbar": "auto",
     "set-titles": "on",
+    "desktop-notify": "on",
     "set-titles-string": "#S:#W title",
     "default-path": "home",
     "claude-command": "claude --verbose",

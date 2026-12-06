@@ -1479,3 +1479,12 @@ fn without_pytmux_home_nothing_is_copied() {
     assert_eq!(env.default_write_path(), root.join(".config").join("pytmux").join("config"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_color_theme_defaults_and_ignores_unknown_names() {
+    assert_eq!(Config::default().theme, "default");
+    assert_eq!(Config::parse("set theme dracula").theme, "dracula");
+    assert_eq!(Config::parse("set theme solarized-light").theme, "solarized-light");
+    // 오타 하나로 팔레트가 사라지면 안 된다 — 기본으로 남는다.
+    assert_eq!(Config::parse("set theme nope").theme, "default");
+}

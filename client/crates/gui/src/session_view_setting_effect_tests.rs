@@ -157,6 +157,34 @@ fn probe(key: &str, v: &str) -> Option<String> {
             let (selecting, _) = press_drag_release(&mut view, &sent, (7, 3), (9, 3));
             format!("selecting={selecting} {}", sent_frames(&sent))
         }
+        "desktop-notify" => {
+            // pytmux-788 — 창이 뒤에 있을 때 벨이 꺼짐→켜짐이면 알림이 나간다(가짜 알리미로 센다).
+            struct Rec(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+            impl proto::notify::Notifier for Rec {
+                fn notify(&mut self, n: &proto::notify::Notification) {
+                    self.0.lock().unwrap().push(format!("{}:{}", n.title, n.body));
+                }
+            }
+            let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let (mut view, tx, _sent) = harness();
+            view.notifier = Box::new(Rec(log.clone()));
+            view.window_focus = Some(false);
+            view.config.desktop_notify = on;
+            let status = |bell: bool| -> ServerMessage {
+                serde_json::from_value(serde_json::json!({
+                    "t": "status", "session": "main",
+                    "windows": [{"index": 0, "name": "T", "active": true, "bell": bell}]
+                }))
+                .unwrap()
+            };
+            tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+            tx.send(LinkEvent::Message(Box::new(status(false)))).unwrap();
+            view.pump_headless();
+            tx.send(LinkEvent::Message(Box::new(status(true)))).unwrap();
+            view.pump_headless();
+            let got = log.lock().unwrap().clone();
+            format!("{got:?}")
+        }
         "alt-scroll" => {
             let (mut view, sent) = mouse_app_view(3);
             view.config.alt_scroll = on;
@@ -486,6 +514,7 @@ fn values_with(view: &SessionView, key: &str, current: &str) -> base::config::Se
         "win-mouse-motion" => v.win_mouse_motion = on,
         "vt-parser" => v.vt_parser = current.to_owned(),
         "window-size" => v.window_size = current.to_owned(),
+        "history-limit" => v.history_limit = current.to_owned(),
         other => panic!("{other}: 서버 줄 스냅샷 칸을 모른다"),
     }
     v

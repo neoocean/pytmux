@@ -884,6 +884,19 @@ class _CommandMixin:
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None
             self.send_cmd("set_exit_empty", value=val)
+        elif c == "history-limit":
+            # history-limit [행수] — tmux history-limit 동형(pytmux-789). **새 패널부터** 발효.
+            # 서버가 [100,100000] 으로 접어 opts.json 에 영속한다. 인자 없으면 현재값을 알린다.
+            raw = args[0] if args else ""
+            if raw and not raw.isdigit():
+                self.display_message(i18n.t(
+                    "msg.history_limit_usage",
+                    default="사용법: history-limit <행수 100~100000>"))
+            elif raw:
+                self.send_cmd("set_history_limit", value=int(raw))
+            else:
+                cur = self.server_opts.get("history_limit")
+                self.display_message(f"history-limit {cur if cur is not None else '?'}")
         elif c in ("window-size", "winsize"):
             # window-size [smallest|latest|largest|focused] — 다중 클라 미러링 시 세션
             # 공유 격자 크기 규칙(tmux window-size 동형). 인자 없으면 순환 토글(서버가 반전).

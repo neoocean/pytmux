@@ -71,6 +71,10 @@ TEXT = {
     29: "-strikethrough",
 }
 
+# vtparse 가 `4:N`(N=0..5) 콜론 밑줄 종류를 SGR 정수 인자열에 실을 때 쓰는 내부 코드 기점
+# (10040+N). 평범한 파라미터는 9999 로 잘리므로 외부 입력과 겹치지 않는다(pytmux-784).
+UL_KIND_BASE = 10040
+
 FG_ANSI = {
     30: "black",
     31: "red",

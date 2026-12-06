@@ -25,6 +25,7 @@ pub mod atomicfile;
 pub mod block;
 pub mod build;
 pub mod chrome;
+pub mod color_theme;
 pub mod cmdline;
 pub mod config;
 pub mod crash;

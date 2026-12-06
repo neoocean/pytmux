@@ -172,6 +172,21 @@ pub static COMMAND_OPTIONS: &[CommandOptions] = &[
         specs: one!("언어", &[c("한국어", "ko"), c("English", "en")]),
     },
     CommandOptions {
+        command: "history-limit",
+        specs: one!(
+            "스크롤백행",
+            &[
+                c("1000", "1000"),
+                c("2000", "2000"),
+                c("5000", "5000"),
+                c("10000", "10000"),
+                c("20000", "20000"),
+                c("50000", "50000"),
+                c("100000", "100000"),
+            ]
+        ),
+    },
+    CommandOptions {
         command: "window-size",
         specs: one!(
             "공유크기",
@@ -295,6 +310,7 @@ pub fn pick(options: &CommandOptions, selected: &[usize]) -> Option<OptionPick> 
         })),
         "vt-parser" => act(Action::SetEnum(EnumOpt::VtParser, leak(value)?)),
         "window-size" => act(Action::SetEnum(EnumOpt::WindowSize, leak(value)?)),
+        "history-limit" => act(Action::SetEnum(EnumOpt::HistoryLimit, leak(value)?)),
         _ => None,
     }
 }
@@ -321,7 +337,7 @@ fn dir(value: &str) -> Option<Dir> {
 /// `Box::leak` 같은 것을 쓰지 않는 이유: 그러면 화면을 열 때마다 새는 메모리가 생기고,
 /// 무엇보다 **표에 없는 값도 통과한다** — 서버가 모르는 철자가 조용히 나간다.
 fn leak(value: &str) -> Option<&'static str> {
-    [EnumOpt::VtParser, EnumOpt::WindowSize]
+    [EnumOpt::VtParser, EnumOpt::WindowSize, EnumOpt::HistoryLimit]
         .iter()
         .flat_map(|opt| opt.choices())
         .find(|known| **known == value)

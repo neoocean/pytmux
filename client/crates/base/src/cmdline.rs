@@ -94,6 +94,10 @@ pub enum Line {
     WindowSizeCycle,
     /// `window-size <모르는 값>` — 정본은 사용법만 알린다.
     WindowSizeUsage,
+    /// `history-limit <행수>` — 새 패널부터 먹는다(서버가 접는다).
+    HistoryLimit(u32),
+    /// `history-limit <숫자 아닌 값>` — 정본은 사용법만 알린다.
+    HistoryLimitUsage,
     /// 친 `kill-tab` — 확인 없이(로컬 = `kill_window` · 활성 원격 탭 = 그 탭만 떼기).
     KillTab,
     /// 친 `kill-pane` — 확인 없이.
@@ -455,6 +459,12 @@ fn with_args(name: &str, rest: &str, words: &[String]) -> Option<Option<Run>> {
         "inactive-dim" => Some(Run::Line(Line::InactiveDim(on_off(words)))),
         "strip-box-drawing" => Some(Run::Line(Line::StripBoxDrawing(on_off(words)))),
         "inactive-dim-ratio" => Some(Run::Line(Line::InactiveDimRatio(words.first().cloned()))),
+        // 맨이름은 선택 화면으로(정본은 현재값을 알린다). 숫자면 그 한도를 서버에 보낸다.
+        "history-limit" if rest.is_empty() => None,
+        "history-limit" => Some(Run::Line(match words[0].parse::<u32>() {
+            Ok(n) if words[0].bytes().all(|b| b.is_ascii_digit()) => Line::HistoryLimit(n),
+            _ => Line::HistoryLimitUsage,
+        })),
         "window-size" if rest.is_empty() => Some(Run::Line(Line::WindowSizeCycle)),
         "window-size" => {
             let value = words[0].to_lowercase();

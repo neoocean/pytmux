@@ -43,7 +43,20 @@ SYNC_OUTPUT_MAX_DEFER = 1.0
 # 깨진 것으로 보고 다음 BSU 전이까지 평소처럼 보낸다. 값은 부하 중의 큰 프레임
 # (test_sync_output_active_feed_does_not_time_out 가 2.1초까지 지킨다)보다 넉넉히 크게.
 SYNC_OUTPUT_MAX_HOLD = 3.0
-HISTORY = 10000 # 패널당 스크롤백 보관 행 수
+HISTORY = 10000 # 패널당 스크롤백 보관 행 수(history-limit 기본값 — 새 패널부터 옵션이 덮는다)
+HISTORY_MIN = 100      # history-limit 하한
+HISTORY_MAX = 100000   # history-limit 상한(메모리 안전선 — 패널당 행×열 셀을 파이썬 객체로 쥔다)
+
+
+def clamp_history_limit(value) -> int:
+    """history-limit 값을 [HISTORY_MIN, HISTORY_MAX] 로 접는다. None·숫자 아님·bool → 기본 HISTORY."""
+    if value is None or isinstance(value, bool):
+        return HISTORY
+    try:
+        n = int(str(value).strip())
+    except (TypeError, ValueError):
+        return HISTORY
+    return max(HISTORY_MIN, min(HISTORY_MAX, n))
 # 대량 출력(빌드 로그·cat 등) 시 PTY 한 읽기(최대 64KB)를 이 크기 슬라이스로 쪼개
 # pyte 에 먹이고 슬라이스마다 이벤트 루프에 양보한다(server._feed_drain). pyte feed 는
 # 순수 파이썬이라 64KB 를 한 번에 먹이면 ~50ms 동안 루프가 막혀 입력·flush 가 지연된다.

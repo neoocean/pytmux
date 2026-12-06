@@ -1171,6 +1171,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self.status_interval = config.get("status_interval", 15)
             self._status_timer = None
             self.set_titles = config.get("set_titles", False)
+            # pytmux-788: GUI 가 창이 뒤일 때 OS 알림을 보낸다. TUI 는 바깥 단말이 벨을
+            # 알림으로 바꾸므로 값만 들고 있다(설정 파일·:settings 이름을 맞추려는 것).
+            self.desktop_notify = config.get("desktop_notify", False)
             self.title_fmt = config.get("title_fmt", "#S:#I:#W")
             # 비활성 패널 dim(§2.9, 요청): 한 탭에 패널이 둘 이상일 때 비활성 패널을
             # 활성 대비 한 톤 옅게 그려 외곽선 없이도 활성 패널을 구분한다. config 로
@@ -1864,7 +1867,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     self.single_border_on = bool(msg["single_border"])
                 # 나머지 서버 옵션 현재값(:settings 표시용)도 권위값으로 갱신.
                 for _k in ("coalesce_repaints", "nest_auto_attach", "vt_parser",
-                           "window_size", "exit_empty", "auto_rename",
+                           "window_size", "exit_empty", "history_limit", "auto_rename",
                            "border_status", "monitor_activity", "monitor_bell"):
                     if _k in msg:
                         self.server_opts[_k] = msg[_k]
@@ -2565,6 +2568,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     pass
             elif name == "set-titles":
                 self.set_titles = val.lower() in ("on", "true", "1", "yes")
+            elif name == "desktop-notify":
+                self.desktop_notify = val.lower() in ("on", "true", "1", "yes")
             elif name == "set-titles-string":
                 self.title_fmt = val
             elif name in ("tab-bar", "tabbar"):
@@ -2650,6 +2655,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 return getattr(self, "claude_command", "claude")
             if key == "set-titles":
                 return "on" if self.set_titles else "off"
+            if key == "desktop-notify":
+                return "on" if self.desktop_notify else "off"
             if key == "status-interval":
                 return str(self.status_interval)
             if key == "status-left":
@@ -2669,6 +2676,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     "vt-parser": "vt_parser",
                     "window-size": "window_size",
                     "exit-empty": "exit_empty",
+                    "history-limit": "history_limit",
                     "automatic-rename": "auto_rename",
                     "pane-border-status": "border_status",
                     "monitor-activity": "monitor_activity",
@@ -2679,6 +2687,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     return None
                 if key in ("vt-parser", "window-size"):  # enum: 값 그대로
                     return v
+                if key == "history-limit":   # 숫자: 문자열로
+                    return str(v)
                 return "on" if v else "off"
             return None   # 링크 등
 
