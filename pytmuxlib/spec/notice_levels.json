@@ -1,0 +1,44 @@
+{
+ "_comment": "상태줄 알림 등급표. clientnotices._SPEC·SEVERITIES·DEFAULT_SEVERITY 의 원천(등급 순서 = severities).",
+ "default": "info",
+ "severities": [
+  "ok",
+  "info",
+  "warn",
+  "error"
+ ],
+ "levels": {
+  "ok": {
+   "sym": "✓",
+   "theme": "success",
+   "fg": "black",
+   "secs": 2.0,
+   "dismissable": false,
+   "rank": 1
+  },
+  "info": {
+   "sym": "·",
+   "theme": "primary",
+   "fg": "white",
+   "secs": 2.0,
+   "dismissable": false,
+   "rank": 0
+  },
+  "warn": {
+   "sym": "!",
+   "theme": "warning",
+   "fg": "black",
+   "secs": 3.0,
+   "dismissable": false,
+   "rank": 2
+  },
+  "error": {
+   "sym": "✕",
+   "theme": "error",
+   "fg": "white",
+   "secs": 5.0,
+   "dismissable": true,
+   "rank": 3
+  }
+ }
+}

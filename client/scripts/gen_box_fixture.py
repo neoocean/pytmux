@@ -55,11 +55,9 @@ def main():
     root = os.path.abspath(args.pytmux)
     if not os.path.isdir(root):
         sys.exit(f"pytmux 저장소를 못 찾았다: {root}")
-    sys.path.insert(0, root)
-    # clientutil 은 Rich·Textual 을 import 한다(상수만 필요해도 모듈은 통째로 읽힌다).
-    from pytmuxlib import clientutil
-
-    bits = clientutil._BOX_BITS
+    # 정본 import 없이 언어 중립 스펙을 직접 읽는다(정본 clientutil 도 같은 파일을 읽는다).
+    with open(os.path.join(root, "pytmuxlib", "spec", "box_bits.json"), encoding="utf-8") as fp:
+        bits = json.load(fp)["bits"]
     # 비트는 U=8·D=4·L=2·R=1. 값이 겹치면 역표(_BOX_REV)가 문자를 잃으므로 여기서 막는다.
     if len(set(bits.values())) != len(bits):
         sys.exit(f"파이썬 표에 중복 비트가 있다: {bits!r}")

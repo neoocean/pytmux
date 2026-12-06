@@ -256,9 +256,10 @@ _TB_ACTIVE_STYLE = Style(color="black", bgcolor="cyan")    # pane-border-status 
 _TB_INACTIVE_STYLE = Style(color="black", bgcolor="white")  # 비활성
 _TB_BORDER_STYLE = Style(color="grey50")        # 제목줄 채움선(라벨 뒤 ─)
 # 박스 문자 ↔ 변 비트(U=8,D=4,L=2,R=1): 겹치는 경계를 합쳐 ┬┴├┤┼ 로 연결.
-_BOX_BITS = {"─": 0b0011, "│": 0b1100, "┌": 0b0101, "┐": 0b0110,
-             "└": 0b1001, "┘": 0b1010, "├": 0b1101, "┤": 0b1110,
-             "┬": 0b0111, "┴": 0b1011, "┼": 0b1111}
+# 값 정본 = 언어 중립 스펙 pytmuxlib/spec/box_bits.json (pytmux-779).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spec", "box_bits.json"),
+          encoding="utf-8") as _fp:
+    _BOX_BITS = json.load(_fp)["bits"]
 _BOX_REV = {v: k for k, v in _BOX_BITS.items()}
 
 
@@ -926,26 +927,12 @@ def make_style(d: dict) -> Style:
         _style_cache[key] = st
     return st
 
-SPECIAL = {
-    "enter": b"\r", "tab": b"\t", "backspace": b"\x7f", "escape": b"\x1b",
-    "space": b" ", "up": b"\x1b[A", "down": b"\x1b[B", "right": b"\x1b[C",
-    "left": b"\x1b[D", "home": b"\x1b[H", "end": b"\x1b[F",
-    "pageup": b"\x1b[5~", "pagedown": b"\x1b[6~", "delete": b"\x1b[3~",
-    "insert": b"\x1b[2~", "f1": b"\x1bOP", "f2": b"\x1bOQ", "f3": b"\x1bOR",
-    "f4": b"\x1bOS", "f5": b"\x1b[15~", "f6": b"\x1b[17~", "f7": b"\x1b[18~",
-    "f8": b"\x1b[19~", "f9": b"\x1b[20~", "f10": b"\x1b[21~",
-    "f11": b"\x1b[23~", "f12": b"\x1b[24~",
-    "shift+tab": b"\x1b[Z",   # backtab(CSI Z) — Claude 권한 모드 순환 등
-    "shift+enter": b"\n",     # LF — Claude 등 입력 줄바꿈(Enter=CR 제출과 구분)
-    "shift+escape": b"\x1b",  # 앱으로 ESC 전달(ESC 단독은 esc 모드 진입)
-    # 수정자 포함 커서 키(표준 xterm CSI 1;mod 시퀀스)를 패널 앱에 그대로 전달한다.
-    # 예전엔 매핑이 없어 b"" 로 버려졌다. Shift+Home/End 로 줄 선택 → Del(\x1b[3~)로
-    # 삭제 같은 동작이 가능해진다(지원 여부는 패널 앱에 달림 — Claude Code 등). #14
-    "shift+home": b"\x1b[1;2H", "shift+end": b"\x1b[1;2F",
-    "shift+left": b"\x1b[1;2D", "shift+right": b"\x1b[1;2C",
-    "shift+up": b"\x1b[1;2A", "shift+down": b"\x1b[1;2B",
-    "ctrl+home": b"\x1b[1;5H", "ctrl+end": b"\x1b[1;5F",
-}
+# 값 정본 = 언어 중립 스펙 pytmuxlib/spec/key_bytes.json (pytmux-779; 바이트는 숫자 배열).
+# 종전 리터럴의 주석: shift+tab=backtab(CSI Z), shift+enter=LF(Enter=CR 제출과 구분),
+# shift+escape=앱으로 ESC 전달, 수정자 포함 커서 키=xterm CSI 1;mod (#14).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spec", "key_bytes.json"),
+          encoding="utf-8") as _fp:
+    SPECIAL = {_k: bytes(_v) for _k, _v in json.load(_fp)["keys"].items()}
 
 # ── 수식 키 → 패널 바이트(pytmux-608) ─────────────────────────────────────────────
 # xterm ctlseqs 「PC-Style Function Keys」 그대로다: 수식 매개변수 N = 1 + shift + 2·alt + 4·ctrl.

@@ -8,7 +8,7 @@
 그리고 아무도 그것을 안 재고 있었다: 패리티 래칫은 표면(명령·설정·화면)을 세지 **패널로
 나가는 바이트**를 안 센다.
 
-그 축의 자가 이 파일이다. 정본 `pytmuxlib/clientutil.SPECIAL` 을 그대로 떠서 Rust
+그 축의 자가 이 파일이다. 정본 `clientutil.SPECIAL` 의 원천 `pytmuxlib/spec/key_bytes.json` 을 그대로 떠서 Rust
 `base::keys::encode` 와 대조한다(`crates/proto/tests/key_bytes_conformance.rs`).
 
 출력: `crates/proto/tests/fixtures/key_bytes.json` — `{이름: [바이트…]}`.
@@ -28,10 +28,10 @@ DEFAULT_OUT = HERE.parent / "crates" / "proto" / "tests" / "fixtures" / "key_byt
 
 
 def collect(pytmux_root: pathlib.Path) -> dict:
-    sys.path.insert(0, str(pytmux_root))
-    from pytmuxlib.clientutil import SPECIAL
-
-    return {name: list(value) for name, value in sorted(SPECIAL.items())}
+    # 정본 import 없이 스펙 JSON 을 직접 읽는다(정본 clientutil.SPECIAL 도 같은 파일을 읽는다).
+    spec = pytmux_root / "pytmuxlib" / "spec" / "key_bytes.json"
+    keys = json.loads(spec.read_text(encoding="utf-8"))["keys"]
+    return {name: list(value) for name, value in sorted(keys.items())}
 
 
 def main() -> int:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """상태줄 메시지 **등급표** 답지 생성기(pytmux-641 ②).
 
-정본 `pytmuxlib/clientnotices.py` 의 `_SPEC`·`SEVERITIES` 를 **직접 import** 해 등급마다
+정본 `clientnotices` 의 원천 `pytmuxlib/spec/notice_levels.json` 을 **직접 읽어** 등급마다
 「기호 · 테마 색 이름 · 자동으로 사라지는 시간 · 손으로 닫는 등급인가」를 뜬다. 정본
 `display_message` 가 등급 기본값으로 시한과 닫기를 정하고(`default_secs`·`default_dismissable`),
 그 «닫는 등급» 이 esc 하단 동선의 `msg` 갈래를 세운다(`_status_buttons`).
@@ -19,27 +19,29 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PYTMUX = os.path.normpath(os.path.join(HERE, "..", ".."))
-sys.path.insert(0, PYTMUX)
 
-from pytmuxlib import clientnotices as cn  # noqa: E402
+# 정본 import 없이 스펙 JSON 을 직접 읽는다(정본 clientnotices 도 같은 파일을 읽는다).
+with open(os.path.join(PYTMUX, "pytmuxlib", "spec", "notice_levels.json"), encoding="utf-8") as _fh:
+    _SPEC_DOC = json.load(_fh)
 
 
 def build():
     rows = []
-    for sev in cn.SEVERITIES:
+    for sev in _SPEC_DOC["severities"]:
+        lv = _SPEC_DOC["levels"][sev]
         rows.append({
             "name": sev,
-            "symbol": cn.symbol(sev),
-            "theme": cn.theme_name(sev),
-            "auto_close_ms": int(round(cn.default_secs(sev) * 1000)),
-            "dismissable": bool(cn.default_dismissable(sev)),
+            "symbol": lv["sym"],
+            "theme": lv["theme"],
+            "auto_close_ms": int(round(lv["secs"] * 1000)),
+            "dismissable": bool(lv["dismissable"]),
         })
     if len(rows) < 4:
         sys.exit(f"등급이 {len(rows)} 개뿐이다 — 정본 표를 못 읽었다")
     return {
         "_comment": "python3 scripts/gen_notice_levels.py 로 생성. 출처 = "
                     "pytmuxlib/clientnotices.py _SPEC (pytmux-641 ②).",
-        "default": cn.DEFAULT_SEVERITY,
+        "default": _SPEC_DOC["default"],
         "levels": rows,
     }
 
