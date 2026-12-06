@@ -890,6 +890,12 @@ class _CommandMixin:
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None
             self.send_cmd("set_exit_bang", value=val)
+        elif c in ("prompt-history-bar", "namesync-auto"):
+            # prompt-history-bar / namesync-auto [on|off|toggle] — Claude 패널 고정 프롬프트 바 ·
+            # 디렉터리별 이름 자동 통일(pytmux-801 S02 슬라이스 2). opts.json 영속, 인자 없으면 toggle.
+            arg = args[0].lower() if args else "toggle"
+            val = (arg == "on") if arg in ("on", "off") else None
+            self.send_cmd("set_" + c.replace("-", "_"), value=val)
         elif c == "history-limit":
             # history-limit [행수] — tmux history-limit 동형(pytmux-789). **새 패널부터** 발효.
             # 서버가 [100,100000] 으로 접어 opts.json 에 영속한다. 인자 없으면 현재값을 알린다.

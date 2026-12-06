@@ -513,6 +513,10 @@ class ServerIOMixin:
             "exit_empty": bool(self.exit_empty),
             # Claude `exit!` 처리(pytmux-801) — 설정 화면 현재값. 추가 필드라 범프 불요.
             "exit_bang": bool(getattr(self, "exit_bang", True)),
+            # 고정 프롬프트 바 · 이름 자동 통일(pytmux-801 슬라이스 2) — 앞은 두 클라가 바를
+            # 그릴지의 근거, 둘 다 설정 화면 현재값. 추가 필드라 범프 불요.
+            "prompt_history_bar": bool(getattr(self, "prompt_history_bar", True)),
+            "namesync_auto": bool(getattr(self, "namesync_auto", True)),
             # tmux history-limit 현재값(pytmux-789) — 새 패널부터 발효. 추가 필드라 범프 불요.
             "history_limit": int(self.history_limit),
             "auto_rename": bool(win.auto_rename) if win else True,

@@ -1123,6 +1123,11 @@ pub struct StatusFlags {
     pub exit_empty: Option<bool>,
     /// exit-bang 현재값(서버 전역 옵션 · pytmux-801). 모르면 `None`(구버전 서버).
     pub exit_bang: Option<bool>,
+    /// prompt-history-bar 현재값(pytmux-801) — 고정 프롬프트 바를 그릴지. 모르면 `None`
+    /// (구버전 서버 — 그때는 종전대로 그린다).
+    pub prompt_history_bar: Option<bool>,
+    /// namesync-auto 현재값(pytmux-801). 모르면 `None`.
+    pub namesync_auto: Option<bool>,
     /// VT 파서 백엔드 이름(서버 옵션). 서버가 안 보내면 빈 문자열이다.
     pub vt_parser: String,
     /// 공유 크기 규칙 이름(서버 옵션).
@@ -1184,6 +1189,14 @@ impl StatusFlags {
             exit_bang: status
                 .fields
                 .get("exit_bang")
+                .and_then(serde_json::Value::as_bool),
+            prompt_history_bar: status
+                .fields
+                .get("prompt_history_bar")
+                .and_then(serde_json::Value::as_bool),
+            namesync_auto: status
+                .fields
+                .get("namesync_auto")
                 .and_then(serde_json::Value::as_bool),
             vt_parser: text("vt_parser"),
             window_size: text("window_size"),

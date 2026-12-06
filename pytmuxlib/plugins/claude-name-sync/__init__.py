@@ -315,6 +315,10 @@ class _NameSyncPlugin:
         Linux(/proc)·Windows(PEB)는 빠르지만 일관성을 위해 동일 경로."""
         if win is None:
             return False
+        if not getattr(server, "namesync_auto", True):
+            # 자동 통일을 끈 서버(pytmux-801 · 플러그인 끄기를 대신하는 개별 옵션). 가드
+            # `_ns_synced` 를 세우지 않으므로, 다시 켜면 그때 떠 있는 Claude 패널부터 처리한다.
+            return False
         rules = getattr(server, "_namesync_rules", None)
         if not rules:
             return False

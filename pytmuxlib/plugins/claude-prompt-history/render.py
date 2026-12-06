@@ -225,6 +225,10 @@ def draw_pinned(app, cells, W, H):
     """
     bars = {}
     setattr(app, _PINNED, bars)
+    # 고정 바를 끈 서버(`prompt-history-bar off` · pytmux-801 — 플러그인 끄기를 대신하는
+    # 개별 옵션). 모르면(구버전 서버) 종전대로 선다. `:` 미리보기는 이 옵션과 무관하다.
+    if not (getattr(app, "server_opts", None) or {}).get("prompt_history_bar", True):
+        return
     table = getattr(app, "ph_panes", None) or {}
     if not table:
         return

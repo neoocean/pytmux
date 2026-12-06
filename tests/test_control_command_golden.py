@@ -31,8 +31,8 @@ GOLDEN_CONTROL = {
     "vt-parser", "win-mouse-motion", "window-size", "winsize",
 }
 GOLDEN_ONOFF = {
-    "coalesce", "coalesce-repaints", "exit-bang", "exit-empty", "nest-attach",
-    "nest-auto-attach",
+    "coalesce", "coalesce-repaints", "exit-bang", "exit-empty", "namesync-auto",
+    "nest-attach", "nest-auto-attach", "prompt-history-bar",
 }
 
 

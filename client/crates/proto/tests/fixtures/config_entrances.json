@@ -328,6 +328,24 @@
     },
     {
       "backend": "server",
+      "cmd": "prompt-history-bar",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "prompt-history-bar",
+      "settings_panel_writes": [],
+      "value": "off"
+    },
+    {
+      "backend": "server",
+      "cmd": "namesync-auto",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "namesync-auto",
+      "settings_panel_writes": [],
+      "value": "off"
+    },
+    {
+      "backend": "server",
       "cmd": "win-mouse-motion",
       "command_line_error": null,
       "command_line_writes": false,

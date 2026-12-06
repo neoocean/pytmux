@@ -5267,6 +5267,9 @@ impl SessionView {
             let (cw, chh) = canvas.size();
             let (cw, chh) = (usize::from(cw), usize::from(chh));
             let target = self.cmd_target_pane();
+            // 고정 바를 끈 서버(`prompt-history-bar off` · pytmux-801). 모르면(구버전 서버)
+            // 종전대로 선다 — 정본 `draw_pinned` 과 같은 규칙. `:` 미리보기는 무관하다.
+            let pinned_on = self.state.flags().prompt_history_bar.unwrap_or(true);
             for pane in &layout.panes {
                 let (px, py, pw, ph) =
                     (usize::from(pane.x), usize::from(pane.y), usize::from(pane.w), usize::from(pane.h));
@@ -5277,6 +5280,8 @@ impl SessionView {
                 let x1 = (px + pw).min(cw);
                 let rows = if target == Some(pane.id) {
                     proto::prompt_bar::preview_rows(last, self.state.ph_max_lines(), pw, ph)
+                } else if !pinned_on {
+                    None
                 } else {
                     let seen: Vec<String> = (py..(py + ph).min(chh))
                         .map(|y| {
@@ -11293,6 +11298,8 @@ impl SessionView {
             win_mouse_motion: flags.win_mouse_motion,
             exit_empty: flags.exit_empty,
             exit_bang: flags.exit_bang,
+            prompt_history_bar: flags.prompt_history_bar,
+            namesync_auto: flags.namesync_auto,
             mouse: self.config.mouse,
             mouse_drag_copy: self.config.mouse_drag_copy,
             tab_bar_always: self.config.tab_bar_always,

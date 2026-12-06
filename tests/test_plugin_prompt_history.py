@@ -609,6 +609,20 @@ async def test_pinned_bar_shows_latest_prompt_on_first_row():
     assert st.bold and tuple(st.color.get_truecolor()) == (255, 255, 255), st
 
 
+async def test_pinned_bar_respects_server_option_off():
+    """호출부 단언(pytmux-801): 서버가 `prompt_history_bar=False` 를 실으면 바를 안 그린다.
+    키가 없으면(구버전 서버) 종전대로 선다."""
+    cells = _grid(30, 6)
+    app = _pinned_app(["latest ask"])
+    app.server_opts = {"prompt_history_bar": False}
+    render.draw_pinned(app, cells, 30, 6)
+    assert not _row(cells, 0).strip(), _row(cells, 0)
+    assert render.pinned_at(app, 3, 0) is None
+    app.server_opts = {}
+    render.draw_pinned(app, cells, 30, 6)
+    assert _row(cells, 0).startswith(" ❯ latest ask"), _row(cells, 0)
+
+
 async def test_pinned_bar_caps_at_two_rows_with_ellipsis():
     # 여러 줄: 처음 두 줄만, 끝에 …
     cells = _grid(30, 6)

@@ -328,6 +328,12 @@ class Server(*_SERVER_BASES):
         # 플러그인 단위 끄기를 대신하는 개별 옵션이다(pytmux-801 S02 — 관리 팝업이 사라져도
         # 끌 길). `exit-bang on|off`, opts.json 영속.
         self.exit_bang = bool(_opts.get("exit_bang", True))
+        # Claude 패널 첫 줄의 «가장 최근 프롬프트» 고정 바(pytmux-560 · claude-prompt-history)
+        # 와 디렉터리별 이름 자동 통일(claude-name-sync). 둘 다 기본 ON(종전 동작)이고 플러그인
+        # 끄기를 대신하는 개별 옵션이다(pytmux-801 S02 슬라이스 2). 고정 바는 클라가 그리므로
+        # 값은 status 로 실려 가고(`prompt_history_bar`), 자동 통일은 서버 스캔이 읽는다.
+        self.prompt_history_bar = bool(_opts.get("prompt_history_bar", True))
+        self.namesync_auto = bool(_opts.get("namesync_auto", True))
         # tmux history-limit 동형(pytmux-789): **새로 만드는 패널부터** 이 스크롤백 한도를
         # 쓴다(이미 있는 패널은 제 값을 지킨다 — Pane.history_limit). [HISTORY_MIN,
         # HISTORY_MAX] 로 접는다(상한 = 메모리 안전선). opts.json 영속.
@@ -610,6 +616,20 @@ class Server(*_SERVER_BASES):
         self._save_opts()
         return self.exit_bang
 
+    def set_prompt_history_bar(self, value=None):
+        """Claude 패널 고정 프롬프트 바 토글(pytmux-801). value 미지정 시 반전. opts.json 영속."""
+        self.prompt_history_bar = (not self.prompt_history_bar) if value is None else bool(value)
+        self._save_opts()
+        return self.prompt_history_bar
+
+    def set_namesync_auto(self, value=None):
+        """디렉터리별 이름 자동 통일 토글(pytmux-801). value 미지정 시 반전. opts.json 영속.
+        끄면 새로 뜨는 Claude 패널부터 탭·패널·세션 이름을 건드리지 않는다(이미 바꾼 이름은
+        그대로) — `:namesync` 규칙은 지우지 않고 남는다."""
+        self.namesync_auto = (not self.namesync_auto) if value is None else bool(value)
+        self._save_opts()
+        return self.namesync_auto
+
     def set_vt_parser(self, value):
         """VT 파서 백엔드 선택("pyte"|"native"). 다른 값은 무시(현행 유지). opts.json
         영속. **재시작 시 발효** — 기존 패널은 startup/복원 때 패널별 토크나이저가
@@ -702,6 +722,8 @@ class Server(*_SERVER_BASES):
         "nest-attach": "set_nest_auto_attach",
         "exit-empty": "set_exit_empty",
         "exit-bang": "set_exit_bang",
+        "prompt-history-bar": "set_prompt_history_bar",
+        "namesync-auto": "set_namesync_auto",
     }
 
     def handle_control(self, line: str):

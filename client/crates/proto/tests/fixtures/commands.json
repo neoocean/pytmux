@@ -88,6 +88,7 @@
     "set_history_limit": "full",
     "set_ime_indicator": "full",
     "set_monitor": "full",
+    "set_namesync_auto": "full",
     "set_nest_auto_attach": "full",
     "set_pane_title": "full",
     "set_ph_max_lines": "full",
@@ -95,6 +96,7 @@
     "set_plugin_enabled": "handled",
     "set_prompt_clear": "full",
     "set_prompt_clear_message": "handled",
+    "set_prompt_history_bar": "full",
     "set_single_border": "full",
     "set_sync": "full",
     "set_token_debug": "full",
@@ -380,6 +382,9 @@
       "value",
       "which"
     ],
+    "set_namesync_auto": [
+      "value"
+    ],
     "set_nest_auto_attach": [
       "value"
     ],
@@ -402,6 +407,9 @@
     ],
     "set_prompt_clear_message": [
       "msg"
+    ],
+    "set_prompt_history_bar": [
+      "value"
     ],
     "set_single_border": [
       "value"

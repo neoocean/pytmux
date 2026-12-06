@@ -912,6 +912,18 @@ class ServerCmdMixin:
         # 변화 없음. FULL 재동기는 설정 화면 현재값(status.exit_bang)을 위해서다.
         self.set_exit_bang(msg.get("value"))
 
+    @_cmd("set_prompt_history_bar", FULL)
+    async def _cmd_set_prompt_history_bar(self, client, sess, msg):
+        # Claude 패널 고정 프롬프트 바(pytmux-801) — 클라가 그리는 바라 FULL 재동기가 곧
+        # 반영이다(status.prompt_history_bar).
+        self.set_prompt_history_bar(msg.get("value"))
+
+    @_cmd("set_namesync_auto", FULL)
+    async def _cmd_set_namesync_auto(self, client, sess, msg):
+        # 디렉터리별 이름 자동 통일(pytmux-801) — 서버 스캔의 동작이라 렌더 변화 없음.
+        # FULL 재동기는 설정 화면 현재값(status.namesync_auto)을 위해서다.
+        self.set_namesync_auto(msg.get("value"))
+
     @_cmd("set_history_limit", FULL)
     async def _cmd_set_history_limit(self, client, sess, msg):
         # tmux history-limit 동형(pytmux-789) — 새 패널부터 발효, 서버가 접어 영속한다.

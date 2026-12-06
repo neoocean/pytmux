@@ -8345,6 +8345,10 @@ fn ph_screen(scroll: usize) -> ServerMessage {
 
 /// 서버 `status_fields` 가 싣는 모양 그대로(`ph_panes` · `ph_max_lines` · 플러그인 표면의 `pane_scoped`).
 fn ph_status(hist: Option<&[&str]>, remote: bool) -> ServerMessage {
+    serde_json::from_value(ph_status_json(hist, remote)).unwrap()
+}
+
+fn ph_status_json(hist: Option<&[&str]>, remote: bool) -> serde_json::Value {
     let mut windows = vec![serde_json::json!({"index": 0, "name": "claude", "active": !remote})];
     if remote {
         windows.push(serde_json::json!({"index": 1, "name": "⇄box:c", "active": true, "remote": true}));
@@ -8357,7 +8361,7 @@ fn ph_status(hist: Option<&[&str]>, remote: bool) -> ServerMessage {
     if let Some(h) = hist {
         msg["ph_panes"] = serde_json::json!([{"id": 1, "h": h}]);
     }
-    serde_json::from_value(msg).unwrap()
+    msg
 }
 
 fn colon_typed(line: &str) -> Vec<(Key, Mods)> {
@@ -8382,6 +8386,24 @@ fn the_pinned_prompt_bar_stands_on_a_pane_from_ph_panes() {
     let painted =
         painted_after_setup(vec![layout_one_pane(), ph_screen(0), ph_status(None, false)], &[], measured);
     assert!(!painted.iter().any(|t| t.contains('❯')), "이력 없이 바가 섰다: {painted:?}");
+}
+
+#[test]
+fn the_pinned_bar_stays_off_when_the_server_option_is_off() {
+    // pytmux-801 — `prompt-history-bar off` 면 status 가 `prompt_history_bar: false` 를 싣고
+    // 고정 바가 안 선다(정본 `draw_pinned` 과 같은 규칙). `:` 미리보기는 그 옵션과 무관하다.
+    let off = || {
+        let mut s = ph_status_json(Some(&["fix the bug"]), false);
+        s["prompt_history_bar"] = serde_json::json!(false);
+        serde_json::from_value::<ServerMessage>(s).unwrap()
+    };
+    let painted = painted_after_setup(vec![layout_one_pane(), ph_screen(0), off()], &[], measured);
+    assert!(!painted.iter().any(|t| t.contains("❯ fix the bug")), "옵션을 껐는데 고정 바가 섰다");
+    let painted = painted_after_setup(vec![layout_one_pane(), ph_screen(0), off()], &colon_typed("ph"), measured);
+    assert!(
+        painted.iter().any(|t| t.contains("▷ fix the bug")),
+        "고정 바 옵션이 미리보기까지 껐다: {painted:?}"
+    );
 }
 
 #[test]

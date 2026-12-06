@@ -162,6 +162,14 @@ pub static COMMAND_OPTIONS: &[CommandOptions] = &[
         specs: one!("exit!처리", ONOFF),
     },
     CommandOptions {
+        command: "prompt-history-bar",
+        specs: one!("고정프롬프트바", ONOFF),
+    },
+    CommandOptions {
+        command: "namesync-auto",
+        specs: one!("이름자동통일", ONOFF),
+    },
+    CommandOptions {
         command: "win-mouse-motion",
         specs: one!("윈도우모션", ONOFF),
     },
@@ -294,6 +302,8 @@ pub fn pick(options: &CommandOptions, selected: &[usize]) -> Option<OptionPick> 
         "nest-auto-attach" => server(ServerOpt::NestAutoAttach, on),
         "exit-empty" => server(ServerOpt::ExitEmpty, on),
         "exit-bang" => server(ServerOpt::ExitBang, on),
+        "prompt-history-bar" => server(ServerOpt::PromptHistoryBar, on),
+        "namesync-auto" => server(ServerOpt::NamesyncAuto, on),
         "win-mouse-motion" => server(ServerOpt::WinMouseMotion, on),
         // ── 우리 설정 파일이 주인인 것들 ────────────────────────────────────
         "inactive-dim" | "strip-box-drawing" => Some(match on {

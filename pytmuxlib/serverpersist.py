@@ -49,11 +49,14 @@ _ENDPOINT_RECHECK_DELAY = 0.3
 # 값의 자리: 코어 키는 opts 최상위, 플러그인 소유 키는 `plugin_opts` 밑(그 플러그인의
 # server_opts_init 이 거기를 먼저 읽는다).
 #
-# 아직 개별 옵션이 없는 기능(claude-prompt-history 고정 바 · claude-name-sync)은 표에
-# 없다 → 이관하지 않고 «이관함» 목록에도 안 올린다. 다음 슬라이스가 옵션을 만들고 표에
-# 한 줄을 더하면, 그 이름은 다음 기동에 그때 이관된다(목록이 이름별이라서).
+# 표에 없는 이름은 이관하지 않고 «이관함» 목록에도 안 올린다 — 표에 한 줄을 더하면 그
+# 이름은 다음 기동에 그때 이관된다(목록이 이름별이라서). 슬라이스 2 가 claude-prompt-history
+# (고정 바 `prompt_history_bar`)와 claude-name-sync(자동 통일 `namesync_auto`)를 더했다 —
+# 그래서 슬라이스 1 판으로 이미 한 번 기동한 사용자도 이 두 이름은 다음 기동에 이관된다.
 DISABLED_PLUGIN_MIGRATION = {
     "claude-exit-bang": {"exit_bang": False},
+    "claude-prompt-history": {"prompt_history_bar": False},
+    "claude-name-sync": {"namesync_auto": False},
     "ime-indicator": {"plugin_opts": {"ime_show": False}},
     "blocks": {"plugin_opts": {"shell_integration": False}},
     "rec": {"plugin_opts": {"capture": False}},
@@ -1282,6 +1285,7 @@ class ServerPersistMixin:
         "single_border", "win_mouse_motion", "coalesce_repaints",
         "nest_auto_attach", "usage_refresh_sec", "vt_parser",
         "window_size", "exit_empty", "history_limit", "exit_bang",
+        "prompt_history_bar", "namesync_auto",
     )
 
     def _save_opts(self):

@@ -1362,6 +1362,10 @@ pub enum ServerOpt {
     ExitEmpty,
     /// Claude 입력칸 `exit!` 처리(pytmux-801).
     ExitBang,
+    /// Claude 패널 고정 프롬프트 바(pytmux-801).
+    PromptHistoryBar,
+    /// 디렉터리별 이름 자동 통일(pytmux-801).
+    NamesyncAuto,
     NestAutoAttach,
     WinMouseMotion,
 }
@@ -1374,6 +1378,8 @@ impl ServerOpt {
             ServerOpt::CoalesceRepaints => "갱신 모으기",
             ServerOpt::ExitEmpty => "빈 서버 종료",
             ServerOpt::ExitBang => "exit! 처리",
+            ServerOpt::PromptHistoryBar => "고정 프롬프트 바",
+            ServerOpt::NamesyncAuto => "이름 자동 통일",
             ServerOpt::NestAutoAttach => "중첩 자동 attach",
             ServerOpt::WinMouseMotion => "Windows 마우스 이동",
         })
@@ -1482,6 +1488,8 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("coalesce-repaints", "설정/기타", Action::ShowCommandOptions("coalesce-repaints")),
     pe("exit-empty", "설정/기타", Action::ShowCommandOptions("exit-empty")),
     pe("exit-bang", "설정/기타", Action::ShowCommandOptions("exit-bang")),
+    pe("prompt-history-bar", "설정/기타", Action::ShowCommandOptions("prompt-history-bar")),
+    pe("namesync-auto", "설정/기타", Action::ShowCommandOptions("namesync-auto")),
     pe("nest-auto-attach", "설정/기타", Action::ShowCommandOptions("nest-auto-attach")),
     pe("win-mouse-motion", "설정/기타", Action::ShowCommandOptions("win-mouse-motion")),
     pe("move-tab-left", "탭", Action::MoveTabBy(TabMove::Left)),

@@ -406,6 +406,30 @@
    ]
   },
   {
+   "name": "namesync-auto",
+   "plugin": false,
+   "choice_mode": true,
+   "choices": [
+    [
+     "토글",
+     ""
+    ],
+    [
+     "켜기",
+     "on"
+    ],
+    [
+     "끄기",
+     "off"
+    ]
+   ],
+   "lines": [
+    "namesync-auto",
+    "namesync-auto on",
+    "namesync-auto off"
+   ]
+  },
+  {
    "name": "nest-auto-attach",
    "plugin": false,
    "choice_mode": true,
@@ -475,6 +499,30 @@
     "prompt-clear",
     "prompt-clear on",
     "prompt-clear off"
+   ]
+  },
+  {
+   "name": "prompt-history-bar",
+   "plugin": false,
+   "choice_mode": true,
+   "choices": [
+    [
+     "토글",
+     ""
+    ],
+    [
+     "켜기",
+     "on"
+    ],
+    [
+     "끄기",
+     "off"
+    ]
+   ],
+   "lines": [
+    "prompt-history-bar",
+    "prompt-history-bar on",
+    "prompt-history-bar off"
    ]
   },
   {

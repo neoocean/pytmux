@@ -1111,6 +1111,30 @@
       ]
     },
     {
+      "key": "prompt-history-bar off",
+      "line": "prompt-history-bar off",
+      "effects": [
+        {
+          "wire": {
+            "action": "set_prompt_history_bar",
+            "value": false
+          }
+        }
+      ]
+    },
+    {
+      "key": "namesync-auto on",
+      "line": "namesync-auto on",
+      "effects": [
+        {
+          "wire": {
+            "action": "set_namesync_auto",
+            "value": true
+          }
+        }
+      ]
+    },
+    {
       "key": "history-limit 20000",
       "line": "history-limit 20000",
       "effects": [

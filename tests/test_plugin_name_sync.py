@@ -194,6 +194,24 @@ async def test_scan_fires_on_claude_appear_and_syncs_names():
     assert srv.bcast == 1
 
 
+async def test_scan_respects_namesync_auto_off():
+    """호출부 단언(pytmux-801): `namesync-auto off` 면 Claude 가 떠도 이름을 안 건드리고
+    가드도 안 세운다 — 다시 켜면 그때 떠 있는 패널부터 처리한다."""
+    from harness import wait_for
+    srv, sess, win, tab, pane = _fixture()
+    srv.namesync_auto = False
+    pane._claude = "idle"
+    # 꺼져 있으면 지연 태스크를 아예 안 띄운다 — 그래서 기다릴 것 없이 바로 단언한다.
+    assert P.server_scan(srv, sess, win) is False
+    assert getattr(pane, "_ns_synced", False) is False
+    assert tab.name == "win" and pane.title is None and pane._pending_rename is None
+    srv.namesync_auto = True
+    P.server_scan(srv, sess, win)
+    assert pane._ns_synced is True
+    await wait_for(lambda: tab.name == "projX")
+    assert tab.name == "projX" and pane._pending_rename == "projX"
+
+
 async def test_scan_syncs_once_no_rearm_on_claude_exit():
     """패널당 딱 1회 동기화 — Claude 가 사라졌다 다시 떠도(같은 셸) 재동기화하지
     않는다(사용자 요청 2026-07-13: 한 번 맞춘 뒤엔 수동 이름 영구 존중). 예전엔

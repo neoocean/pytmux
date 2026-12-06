@@ -22,10 +22,12 @@
     "mouse": "on",
     "mouse-drag-copy": "on",
     "mouse-drag-threshold": "3",
+    "namesync-auto": null,
     "nest-auto-attach": null,
     "pane-border-status": null,
     "plugins": null,
     "prefix": "C-b",
+    "prompt-history-bar": null,
     "remote-title": "full",
     "set-clipboard": "on",
     "set-titles": "off",
@@ -201,6 +203,16 @@
     },
     {
       "backend": "server",
+      "key": "prompt-history-bar",
+      "type": "bool"
+    },
+    {
+      "backend": "server",
+      "key": "namesync-auto",
+      "type": "bool"
+    },
+    {
+      "backend": "server",
       "key": "win-mouse-motion",
       "type": "bool"
     },
@@ -345,6 +357,16 @@
         "which": "bell"
       }
     },
+    "namesync-auto": {
+      "off": {
+        "action": "set_namesync_auto",
+        "value": false
+      },
+      "on": {
+        "action": "set_namesync_auto",
+        "value": true
+      }
+    },
     "nest-auto-attach": {
       "off": {
         "action": "set_nest_auto_attach",
@@ -362,6 +384,16 @@
       },
       "on": {
         "action": "set_border_status",
+        "value": true
+      }
+    },
+    "prompt-history-bar": {
+      "off": {
+        "action": "set_prompt_history_bar",
+        "value": false
+      },
+      "on": {
+        "action": "set_prompt_history_bar",
         "value": true
       }
     },

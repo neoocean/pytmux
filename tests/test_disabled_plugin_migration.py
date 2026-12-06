@@ -26,7 +26,8 @@ def test_migration_table_points_at_real_options():
             else:
                 assert k in sp.ServerPersistMixin._PERSISTED_OPT_KEYS, (name, k)
     # 새 옵션은 설정 화면에 선다.
-    assert any(d["key"] == "exit-bang" and d["backend"] == "server" for d in cu.SETTINGS)
+    for key in ("exit-bang", "prompt-history-bar", "namesync-auto"):
+        assert any(d["key"] == key and d["backend"] == "server" for d in cu.SETTINGS), key
 
 
 def test_migration_is_per_name_and_idempotent():
@@ -36,9 +37,10 @@ def test_migration_is_per_name_and_idempotent():
     assert sp.migrate_disabled_plugins(opts) is True
     assert opts["exit_bang"] is False
     assert opts["plugin_opts"]["ime_show"] is False
-    # 불러야 뜨는 기능(mdir)·아직 옵션이 없는 기능(prompt-history)은 «이관함» 에 안 오른다
-    # — 다음 슬라이스가 표에 한 줄을 더하면 그때 이관된다.
-    assert opts[sp.MIGRATED_KEY] == ["claude-exit-bang", "ime-indicator"]
+    assert opts["prompt_history_bar"] is False
+    # 불러야 뜨는 기능(mdir)은 «이관함» 에 안 오른다 — 이관할 옵션이 없다.
+    assert opts[sp.MIGRATED_KEY] == ["claude-exit-bang", "claude-prompt-history",
+                                     "ime-indicator"]
     # 사용자가 다시 켰다 → 두 번째 이관은 덮지 않는다.
     opts["exit_bang"] = True
     opts["plugin_opts"]["ime_show"] = True
@@ -52,6 +54,20 @@ def test_migration_is_per_name_and_idempotent():
     # 키가 없거나 망가졌으면 아무것도 안 한다.
     for bad in ({}, {"disabled_plugins": "rec"}, {"disabled_plugins": None}):
         assert sp.migrate_disabled_plugins(dict(bad)) is False
+
+
+def test_slice2_names_migrate_for_users_already_migrated_by_slice1():
+    """슬라이스 1 판으로 이미 기동한 사용자: 그때 표에 없던 두 이름은 «이관함» 에 없으니
+    다음 기동에 이관되고, 이미 이관해 사용자가 다시 켠 값은 건드리지 않는다."""
+    opts = {"disabled_plugins": ["claude-exit-bang", "claude-prompt-history",
+                                 "claude-name-sync"],
+            "exit_bang": True,                              # 슬라이스 1 뒤 사용자가 다시 켰다
+            sp.MIGRATED_KEY: ["claude-exit-bang"]}
+    assert sp.migrate_disabled_plugins(opts) is True
+    assert opts["exit_bang"] is True
+    assert opts["prompt_history_bar"] is False and opts["namesync_auto"] is False
+    assert opts[sp.MIGRATED_KEY] == ["claude-exit-bang", "claude-name-sync",
+                                     "claude-prompt-history"]
 
 
 def test_claude_code_migration_turns_off_interventions_not_scanning():
@@ -109,12 +125,56 @@ async def test_exit_bang_option_wire_and_status():
         assert srv._status_msg(sess)["exit_bang"] is False
         assert json.load(open(srv.opts_path, encoding="utf-8"))["exit_bang"] is False
         assert srv.handle_control("exit-bang on") == "on"
+        # 슬라이스 2 — 같은 꼴의 두 옵션.
+        for key, attr in (("prompt-history-bar", "prompt_history_bar"),
+                          ("namesync-auto", "namesync_auto")):
+            assert srv._status_msg(sess)[attr] is True, key
+            assert "set_" + attr in _CMD_TABLE
+            assert srv.handle_control(f"{key} off") == "off"
+            assert srv._status_msg(sess)[attr] is False, key
+            assert json.load(open(srv.opts_path, encoding="utf-8"))[attr] is False
+            assert srv.handle_control(f"{key} on") == "on"
     finally:
         try:
             os.unlink(srv.opts_path)
         except OSError:
             pass
         await teardown(srv, task, sock)
+
+
+def test_namesync_export_withdrawn_when_auto_off(tmp_path=None):
+    """호출부 단언: `namesync-auto off` 면 SessionStart 훅이 읽을 규칙 파일도 거둔다 —
+    훅이 세션 이름을 정하는 것도 자동 통일이다."""
+    import importlib
+    import tempfile
+    ccsl = importlib.import_module("pytmuxlib.plugins.claude-code.ccsl")
+    ccbridge = importlib.import_module("pytmuxlib.plugins.claude-code.ccbridge")
+    d = tempfile.mkdtemp(prefix="ns801-")
+
+    class _P:
+        name = "claude-name-sync"
+
+    class _Reg:
+        plugins = [_P()]
+
+    class _Srv:
+        plugins = _Reg()
+        _namesync_rules = [{"host": "*", "os": "*", "path": "/x", "keyword": "k"}]
+        namesync_auto = True
+
+    srv = _Srv()
+    orig = ccsl.cc_dir
+    ccsl.cc_dir = lambda s: d
+    try:
+        path = ccbridge.namesync_path(d)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        ccsl.export_namesync(srv)
+        assert os.path.exists(path)
+        srv.namesync_auto = False
+        ccsl.export_namesync(srv)
+        assert not os.path.exists(path)
+    finally:
+        ccsl.cc_dir = orig
 
 
 def test_exit_bang_filter_respects_the_option():
