@@ -21,7 +21,7 @@ from functools import partial
 from . import foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
 from . import issue_focus, issue_pane_context
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
-from .model import ClientConn, Pane, Session
+from .model import ClientConn, Pane, Session, highlight_segs
 from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
                        MAX_W, MIN_H, MIN_W, PROTO_VERSION,
                        clamp_dim, frame_msg, read_msg, write_frames, write_msg)
@@ -836,6 +836,8 @@ class ServerIOMixin:
                         segs = pane._serialize_row(line, screen.columns)
                         if first == pane._match_abs:
                             segs = [[t, {**st, "rv": 1}] for t, st in segs]
+                        if pane.search_rx() is not None:
+                            segs = highlight_segs(segs, pane.search_rx())
                         display.append(segs)
                         wrapped = (getattr(line, "wrapped", False)
                                    and line[screen.columns - 1].data != " ")

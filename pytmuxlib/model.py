@@ -60,6 +60,63 @@ def _key_to_style(key):
     return dict(key)
 
 
+SEARCH_REGEX_PREFIX = "re:"        # 검색어가 이것으로 시작하면 나머지는 정규식(pytmux-789)
+SEARCH_MAX_PATTERN = 200           # 서버 단일 루프 보호 — 너무 긴 식은 거절
+SEARCH_HL_STYLE = {"b": "yellow", "f": "black"}   # 맞은 곳 전체 강조(두 클라가 그대로 그린다)
+
+
+@lru_cache(maxsize=64)
+def compile_search(query: str):
+    """검색어 → `(컴파일된 정규식, 오류문구)`. 대소문자 무시.
+
+    `re:` 접두는 정규식, 그 밖은 글자 그대로(`re.escape`)다. 잘못된 식은 예외 대신
+    `(None, 사유)` 로 돌려준다(호출부가 알림으로 말한다)."""
+    if query.startswith(SEARCH_REGEX_PREFIX):
+        pat = query[len(SEARCH_REGEX_PREFIX):]
+        if not pat:
+            return None, "empty"
+        if len(pat) > SEARCH_MAX_PATTERN:
+            return None, "too long"
+        try:
+            return re.compile(pat, re.IGNORECASE), ""
+        except re.error as e:
+            return None, str(e)
+        except RecursionError:
+            return None, "too complex"
+    return re.compile(re.escape(query), re.IGNORECASE), ""
+
+
+def search_spans(rx, text: str):
+    """text 안 맞은 곳 `(시작, 끝)` 목록. 빈 일치(`a*` 등)는 버린다."""
+    return [(m.start(), m.end()) for m in rx.finditer(text) if m.end() > m.start()]
+
+
+def highlight_segs(segs, rx):
+    """직렬화된 행 런 `[[text, style], …]` 에서 rx 가 맞은 글자에 강조 스타일을 덧씌운다."""
+    text = "".join(t for t, _ in segs)
+    spans = search_spans(rx, text) if text else []
+    if not spans:
+        return segs
+    out, pos, si = [], 0, 0
+    for t, st in segs:
+        a, b = pos, pos + len(t)
+        pos = b
+        cut = a
+        while si < len(spans) and spans[si][1] <= a:
+            si += 1
+        j = si
+        while j < len(spans) and spans[j][0] < b:
+            s0, s1 = max(spans[j][0], a), min(spans[j][1], b)
+            if s0 > cut:
+                out.append([t[cut - a:s0 - a], st])
+            out.append([t[s0 - a:s1 - a], {**st, **SEARCH_HL_STYLE}])
+            cut = s1
+            j += 1
+        if cut < b:
+            out.append([t[cut - a:], st])
+    return out
+
+
 def line_text(line, sx: int, ex: int) -> str:
     """화면 한 줄의 `[sx..ex]` 칸을 **표시되는 그대로** 문자열로 잇는다.
 
@@ -1182,6 +1239,17 @@ class Pane:
                     parts.append("\n")
         return "".join(parts)
 
+    def search_rx(self):
+        """강조에 쓸 현재 검색어의 정규식 — **검색 위치가 살아 있을 때만**(없거나 잘못된 식이면 None).
+
+        ⛔ `search_query` 는 셸이 새로 뜰 때까지 안 지워진다. 그것만 보면 검색을 끝내고 라이브로
+        돌아온 뒤에도 노란 강조가 화면에 남는다. 라이브 복귀(`Server._reset_view`)·대체 화면
+        전환·스크롤백 비우기는 `_match_abs` 를 지우므로 그것을 «검색 중» 의 신호로 쓴다."""
+        q = self.search_query
+        if not q or self._match_abs is None:
+            return None
+        return compile_search(q)[0]
+
     def _serialize_row(self, line, cols):
         """한 줄(line)을 [text, style] 런(run) 목록으로 직렬화한다(매치 하이라이트
         제외). render 의 빠른 경로/전체 경로가 공유한다(#8)."""
@@ -1320,11 +1388,14 @@ class Pane:
 
         # 전체 경로(스크롤/검색/alt전환/리사이즈/콜드캐시).
         rows = []
+        search_rx = self.search_rx()
         for ry, line in enumerate(window):
             segs = self._serialize_row(line, cols)
             # 검색 매치 라인 전체 하이라이트
             if self._match_abs is not None and (start + ry) == self._match_abs:
                 segs = [[t, {**st, "rv": 1}] for t, st in segs]
+            if search_rx is not None:
+                segs = highlight_segs(segs, search_rx)   # 보이는 맞은 곳 전부(pytmux-789)
             rows.append(segs)
         # 뷰포트가 화면보다 짧으면(스크롤 초기) 빈 줄로 채움
         while len(rows) < lines:

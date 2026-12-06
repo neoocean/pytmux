@@ -15,7 +15,8 @@ import uuid
 
 from . import ipc, plugins, proc, pty_backend, sshwrap
 from .model import (ClientConn, Pane, Session, Split, Tab, Window,
-                    coalesce_alt_repaints, line_text)
+                    coalesce_alt_repaints, compile_search, line_text,
+                    search_spans)
 from .protocol import (FEED_SLICE, FLUSH_HZ, MIN_H, MIN_W, clamp_history_limit,
                        read_msg, write_msg)
 from .servercapture import ServerCaptureIdMixin
@@ -872,10 +873,15 @@ class Server(*_SERVER_BASES):
             return
         p = win.active_pane
         if query:  # 새 검색어 → 현재 뷰부터 다시
+            if compile_search(query)[0] is None:
+                return   # 잘못된 식 — 호출부(_cmd_search)가 알림으로 말했다. 이전 검색 유지
             p.search_query = query
             p._match_abs = None
         q = p.search_query
         if not q:
+            return
+        rx = compile_search(q)[0]
+        if rx is None:
             return
         texts = self._pane_text_lines(p)
         total = len(texts)
@@ -890,10 +896,9 @@ class Server(*_SERVER_BASES):
             cur = hi + 1 if direction == "up" else lo - 1
         else:
             cur = (total - p.scroll) - 1  # 현재 뷰 하단
-        ql = q.lower()
         rng = (range(min(cur - 1, hi), lo - 1, -1) if direction == "up"
                else range(max(cur + 1, lo), hi + 1))
-        found = next((i for i in rng if ql in texts[i].lower()), None)
+        found = next((i for i in rng if search_spans(rx, texts[i])), None)
         if found is None:
             return
         p._match_abs = found

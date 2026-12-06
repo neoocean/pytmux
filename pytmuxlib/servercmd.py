@@ -32,6 +32,7 @@ import time
 
 from . import content as _content
 from . import foldview, issue_focus
+from .model import compile_search
 
 FULL = "full"
 HANDLED = "handled"
@@ -184,6 +185,15 @@ class ServerCmdMixin:
     async def _cmd_search(self, client, sess, msg):
         y0, y1 = msg.get("y0"), msg.get("y1")
         rows = (y0, y1) if type(y0) is int and type(y1) is int and y0 <= y1 else None
+        q = msg.get("query")
+        if isinstance(q, str) and q:
+            err = compile_search(q)[1]
+            if err:   # 잘못된 정규식 — 죽지 않고 문구로 알린다(pytmux-789)
+                await self._send_to(client, {
+                    "t": "notice", "sev": "warn", "key": "msg.search_bad_regex",
+                    "kw": {"err": err[:80]},
+                    "text": f"잘못된 정규식입니다: {err[:80]}"})
+                return
         self.search_pane(sess, msg.get("query"), msg.get("direction", "up"),
                          rows=rows, client=client)
 

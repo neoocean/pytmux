@@ -17334,3 +17334,29 @@ fn the_os_appearance_event_switches_the_auto_theme_palette() {
     });
     assert_eq!(canvas_bg(), rgb(table[base::color_theme::index_of("dracula")].bg));
 }
+
+// ── 검색 맞은 곳 전체 강조(pytmux-789) ───────────────────────────────────────
+
+#[test]
+fn search_match_highlight_style_from_the_server_reaches_the_painted_cells() {
+    // 서버가 맞은 곳 글자에 `{"b":"yellow","f":"black"}` 을 얹어 보내면(정본
+    // `highlight_segs`) 합성 캔버스의 **그 칸들만** 그 색으로 그려진다 — 한 행에 둘.
+    let (mut view, tx, _sent) = harness();
+    let hl = serde_json::json!({"b": "yellow", "f": "black"});
+    let screen = serde_json::from_value(serde_json::json!({
+        "t": "screen", "pane": 1,
+        "rows": [[["ab", {}], ["foo", hl], ["cd", {}], ["foo", hl]]],
+        "cursor": null, "wrap": [], "top": 0
+    }))
+    .unwrap();
+    for msg in [layout_one_pane(), screen] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    let canvas = view.composite_for_paint().expect("합성이 없다");
+    let hit = |x: usize| canvas.cell(x, 0).unwrap().style.bg.is_some();
+    for x in 0..12 {
+        let want = (2..5).contains(&x) || (7..10).contains(&x);
+        assert_eq!(hit(x), want, "칸 {x} 의 강조 배경");
+    }
+}

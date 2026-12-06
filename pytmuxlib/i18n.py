@@ -613,6 +613,7 @@ register({
         # 콘텐츠 탭(pytmux-742) 서버발 알림 — 키로 번역.
         "msg.content_tab_refused": "콘텐츠 탭에서는 이 조작을 할 수 없습니다",
         "msg.content_kind_unknown": "알 수 없는 콘텐츠 종류입니다: {kind}",
+        "msg.search_bad_regex": "잘못된 정규식입니다: {err}",
         "word.toggle": "토글",
     },
     "en": {
@@ -634,6 +635,7 @@ register({
             "{name}: this plugin provides no screen spec",
         "msg.content_tab_refused": "This action is not available in a content tab",
         "msg.content_kind_unknown": "Unknown content kind: {kind}",
+        "msg.search_bad_regex": "Invalid regular expression: {err}",
         "msg.close_tab_shell_only":
             "Tab closed, but {n} pane(s) only had their shell ended — apps or child processes inside may still be running",
         "msg.paste_in_progress": "Pasting clipboard… please wait (ESC to abort)",
