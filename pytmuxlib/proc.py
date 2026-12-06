@@ -397,15 +397,20 @@ def _process_basic_information():
     return _PROCESS_BASIC_INFORMATION
 
 
-def _win_process_cwd(pid: int) -> Optional[str]:
-    r"""Windows 전용: 대상 프로세스의 PEB 를 읽어 cwd 를 구한다.
+def _win_peb_params_string(pid: int, off64: int, off32: int) -> Optional[str]:
+    r"""Windows 전용: 대상 프로세스 PEB 의 `RTL_USER_PROCESS_PARAMETERS` 안 UNICODE_STRING
+    하나(오프셋 = 비트수별 고정값)를 읽어 문자열로 돌려준다. 못 읽으면 None.
 
     경로: OpenProcess(QUERY_INFORMATION|VM_READ) → NtQueryInformationProcess 로
-    PebBaseAddress → ReadProcessMemory 로 PEB.ProcessParameters →
-    RTL_USER_PROCESS_PARAMETERS.CurrentDirectory.DosPath(UNICODE_STRING) →
-    Buffer(UTF-16LE) 를 읽는다. 구조체 오프셋은 32/64비트가 다르므로 우리 프로세스
-    포인터 크기로 분기한다(셸 자식은 부모와 동일 비트수가 정상). 권한·레이아웃 차이
-    등 어떤 실패든 None 으로 graceful — cwd 추정 실패는 ncd 가 루트에서 시작할 뿐."""
+    PebBaseAddress → ReadProcessMemory 로 PEB.ProcessParameters → 그 안의
+    UNICODE_STRING{Length(USHORT), …, Buffer} → Buffer(UTF-16LE). 구조체 오프셋은 32/64비트가
+    다르므로 우리 프로세스 포인터 크기로 분기한다(셸 자식은 부모와 동일 비트수가 정상).
+    권한·레이아웃 차이 등 어떤 실패든 None 으로 graceful.
+
+    쓰는 자리 둘: cwd(`CurrentDirectory.DosPath` 0x38/0x24 · `_win_process_cwd`)와
+    명령줄(`CommandLine` 0x70/0x40 · `_win_process_cmdline` · pytmux-796). ToolHelp·PEB 는
+    시스템콜 몇 번이라 µs~ms 다 — PowerShell CIM(`command_line`, 수백 ms~)을 못 기다리는
+    자리(원격 중첩 승격의 1초 ack 창)가 이 길을 쓴다."""
     try:
         import ctypes
         from ctypes import wintypes
@@ -436,10 +441,9 @@ def _win_process_cwd(pid: int) -> Optional[str]:
             ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)]
 
         is64 = ctypes.sizeof(ctypes.c_void_p) == 8
-        # PEB.ProcessParameters · RTL_USER_PROCESS_PARAMETERS.CurrentDirectory ·
-        # UNICODE_STRING.Buffer 의 비트수별 오프셋(문서화된 고정값).
+        # PEB.ProcessParameters · 고른 필드 · UNICODE_STRING.Buffer 의 비트수별 오프셋.
         params_off = 0x20 if is64 else 0x10
-        curdir_off = 0x38 if is64 else 0x24
+        field_off = off64 if is64 else off32
         buf_off = 0x08 if is64 else 0x04
         ptr_size = 8 if is64 else 4
 
@@ -472,29 +476,140 @@ def _win_process_cwd(pid: int) -> Optional[str]:
             params = _read_ptr(peb + params_off)
             if not params:
                 return None
-            # CurrentDirectory.DosPath: UNICODE_STRING{Length(USHORT), …, Buffer}.
-            len_raw = _read(params + curdir_off, 2)
+            len_raw = _read(params + field_off, 2)
             if not len_raw:
                 return None
             length = int.from_bytes(len_raw, "little")  # 바이트 길이
             if length == 0:
                 return None
-            buf_ptr = _read_ptr(params + curdir_off + buf_off)
+            buf_ptr = _read_ptr(params + field_off + buf_off)
             if not buf_ptr:
                 return None
             data = _read(buf_ptr, length)
             if not data:
                 return None
-            path = data.decode("utf-16-le", "replace").rstrip("\x00")
-            # cmd.exe 는 끝에 `\` 가 붙는 경우가 있다(루트 제외하고 정규화). 그리고
-            # PEB 는 **넣어 준 표기 그대로**라 8.3 단축일 수 있어 온디스크 이름으로 편다
-            # (`long_path` 의 주석 — 안 펴면 ncd 사슬이 scandir 이름과 안 맞는다).
-            return long_path(os.path.normpath(path)) if path else None
+            return data.decode("utf-16-le", "replace").rstrip("\x00") or None
         finally:
             CloseHandle(h)
     except Exception:
         return None
 
+
+def _win_process_cwd(pid: int) -> Optional[str]:
+    r"""Windows 전용: 대상 프로세스의 PEB 를 읽어 cwd 를 구한다
+    (`RTL_USER_PROCESS_PARAMETERS.CurrentDirectory.DosPath` · `_win_peb_params_string`).
+    어떤 실패든 None — cwd 추정 실패는 ncd 가 루트에서 시작할 뿐."""
+    path = _win_peb_params_string(pid, 0x38, 0x24)
+    # cmd.exe 는 끝에 `\` 가 붙는 경우가 있다(루트 제외하고 정규화). 그리고
+    # PEB 는 **넣어 준 표기 그대로**라 8.3 단축일 수 있어 온디스크 이름으로 편다
+    # (`long_path` 의 주석 — 안 펴면 ncd 사슬이 scandir 이름과 안 맞는다).
+    return long_path(os.path.normpath(path)) if path else None
+
+
+def _win_process_cmdline(pid: int) -> Optional[str]:
+    r"""Windows 전용: 대상 프로세스의 명령줄 전체(`RTL_USER_PROCESS_PARAMETERS.CommandLine`).
+    못 읽으면 None. 쪼개기는 `split_win_cmdline`."""
+    return _win_peb_params_string(pid, 0x70, 0x40)
+
+
+def split_win_cmdline(line: str) -> List[str]:
+    r"""Windows 명령줄 한 줄을 argv 로 쪼갠다 — `CommandLineToArgvW` 와 같은 규칙.
+
+    - argv[0](프로그램)은 따옴표만 본다: `"…"` 면 다음 `"` 까지, 아니면 공백까지(역슬래시는 글자).
+    - 나머지: 역슬래시 2n 개 + `"` → 역슬래시 n 개 + 따옴표 토글 · 2n+1 개 + `"` → 역슬래시 n 개 +
+      글자 `"` · `"` 앞이 아닌 역슬래시는 글자 그대로 · 따옴표 안의 `""` → 글자 `"`.
+    순수 함수라 POSIX 시험에서도 잰다(pytmux-796)."""
+    s = line or ""
+    n = len(s)
+    i = 0
+    while i < n and s[i] in " \t":
+        i += 1
+    if i >= n:
+        return []
+    out: List[str] = []
+    if s[i] == '"':
+        j = s.find('"', i + 1)
+        if j == -1:
+            out.append(s[i + 1:])
+            return out
+        out.append(s[i + 1:j])
+        i = j + 1
+    else:
+        j = i
+        while j < n and s[j] not in " \t":
+            j += 1
+        out.append(s[i:j])
+        i = j
+    while True:
+        while i < n and s[i] in " \t":
+            i += 1
+        if i >= n:
+            break
+        cur: List[str] = []
+        inq = False
+        while i < n:
+            c = s[i]
+            if c == "\\":
+                k = i
+                while k < n and s[k] == "\\":
+                    k += 1
+                nb = k - i
+                if k < n and s[k] == '"':
+                    cur.append("\\" * (nb // 2))
+                    if nb % 2:
+                        cur.append('"')
+                        i = k + 1
+                    else:
+                        i = k            # 따옴표는 아래에서 토글
+                    continue
+                cur.append("\\" * nb)
+                i = k
+                continue
+            if c == '"':
+                if inq and i + 1 < n and s[i + 1] == '"':
+                    cur.append('"')
+                    i += 2
+                    continue
+                inq = not inq
+                i += 1
+                continue
+            if c in " \t" and not inq:
+                break
+            cur.append(c)
+            i += 1
+        out.append("".join(cur))
+    return out
+
+
+# 패널 자손에서 찾는 ssh 류 실행 파일(소문자 basename). sshwrap._WRAPPED 와 같은 둘.
+_SSH_EXES = ("ssh.exe", "autossh.exe")
+
+
+def ssh_argvs_in_tree(pid: int) -> Optional[List[List[str]]]:
+    """Windows: pid(패널 셸)의 **자손** 가운데 ssh/autossh 프로세스마다 argv(명령줄을 OS 에서
+    읽어 `split_win_cmdline`). 자손에 ssh 가 없으면 빈 목록, 조회 자체가 안 되면 None.
+
+    쓰임(pytmux-796): Windows 에는 ssh 래퍼가 없어(BatBadBut · pytmux-34 #8) `pane._ssh_dest`
+    가 비므로, 원격 중첩 승격 요청이 오면 서버가 이 값으로 목적지를 정한다. 명령줄은 OS 가
+    준 «그 패널의 실제 자식» 것이라 패널 출력으로 위조할 수 없다(래퍼 provenance 토큰과 같은
+    등급). POSIX 는 래퍼가 그 몫을 하므로 None(= 이 길을 안 쓴다)."""
+    if not IS_WINDOWS or pid is None or pid <= 0:
+        return None
+    table = _win_proc_table()
+    if table is None:
+        return None
+    exe_of, children = table
+    if pid not in exe_of:
+        return None
+    out: List[List[str]] = []
+    for c in _descendants(pid, children):
+        if os.path.basename(str(exe_of.get(c, ""))).lower() not in _SSH_EXES:
+            continue
+        line = _win_process_cmdline(c)
+        argv = split_win_cmdline(line) if line else []
+        if argv:
+            out.append(argv)
+    return out
 
 def foreground_command(pid: int) -> Optional[str]:
     """패널 셸(pid)의 '현재 포그라운드 명령' 이름을 추정한다(자동 탭이름·ssh/원격 감지).

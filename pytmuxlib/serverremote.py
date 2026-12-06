@@ -538,6 +538,30 @@ def _nest_host_match(dest: str, selfreport: str) -> bool:
     return bool(h1) and bool(h2) and (h1.startswith(h2) or h2.startswith(h1))
 
 
+def _nest_tree_dest(argvs) -> tuple:
+    """패널 자손 ssh 들의 argv(`proc.ssh_argvs_in_tree`)에서 승격 목적지 `(dest, jump)` 를
+    고른다(pytmux-796 · Windows 에는 래퍼가 없어 `pane._ssh_dest` 가 빈다).
+
+    - `-W`(stdio 포워딩)가 붙은 ssh 는 **중계 도우미**다 — `ssh -J B C` 가 스스로 띄우는
+      `ssh -W C:22 B` 같은 것이라 목적지 후보에서 뺀다.
+    - 남은 후보의 `(dest, jump)` 가 **하나로 모일 때만** 그 값을 준다. 둘 이상으로 갈리면
+      (한 패널에서 ssh 를 겹쳐 띄운 경우 등) 고르지 않고 `("", "")` — 승격을 포기하고 원격은
+      종전 거부로 떨어진다(fail-closed · 오어태치 위험 0).
+    순수 함수 — 시험이 플랫폼과 무관하게 잰다."""
+    picks = set()
+    for argv in argvs or ():
+        if not argv:
+            continue
+        if any(str(x).startswith("-W") for x in argv[1:]):
+            continue
+        dest, jump = sshwrap.parse_dest_jump([str(x) for x in argv])
+        if dest:
+            picks.add((dest, jump))
+    if len(picks) != 1:
+        return "", ""
+    return next(iter(picks))
+
+
 # NEST 자동 승격에서 endpoint **직결**(ssh 미경유)을 허용할 로컬 목적지 판정.
 _NEST_LOOPBACK = frozenset(("127.0.0.1", "::1", "[::1]", "localhost"))
 
@@ -2168,16 +2192,24 @@ class ServerRemoteMixin:
         보안 원칙(시나리오 §7): 패널 출력은 신뢰 경계 밖이다 — attach 인자는 절대
         self-report 를 쓰지 않고 **ssh 래퍼가 기록한 pane._ssh_dest 만** 쓴다(위조
         REQ 의 최대 피해 = 이미 신뢰·접속한 호스트로의 원치 않는 시점 attach).
+        래퍼가 없는 Windows 는 **그 패널 셸의 실제 자식 ssh.exe 명령줄**(OS 가 준 값)을
+        같은 등급의 출처로 쓴다(pytmux-796 · `_nest_tree_dest`).
         ack 가 가면 원격 launcher 는 위임 안내 후 exit 0, 어떤 가드에서든 무 ack 면
         원격은 타임아웃 후 현행 거부 메시지로 폴백한다(열화 없음)."""
         if not getattr(self, "nest_auto_attach", True):
             return                                   # 기능 OFF(㉢) → 무 ack
-        dest = getattr(pane, "_ssh_dest", "")
-        if not dest or not _nest_host_match(dest, selfreport):
-            return                                   # 목적지 미기록/2단 ssh 의심(㉣)
         now = time.monotonic()
         if now - getattr(pane, "_nest_req_ts", 0.0) < self._NEST_REQ_DEBOUNCE:
-            return
+            return                                   # 연타 — 프로세스 표도 안 훑는다
+        dest = getattr(pane, "_ssh_dest", "")
+        jump = getattr(pane, "_ssh_jump", "") or ""
+        if not dest:
+            # pytmux-796: 래퍼가 없는 Windows — 패널 셸 자손 ssh.exe 의 명령줄(OS 가 준
+            # 값이라 패널 출력으로 위조 불가)에서 목적지를 얻는다. 래퍼 기록이 있으면
+            # 그쪽이 이긴다(위 getattr). POSIX 에서는 ssh_argvs_in_tree 가 None 이다.
+            dest, jump = _nest_tree_dest(self._nest_tree_argvs(pane))
+        if not dest or not _nest_host_match(dest, selfreport):
+            return                                   # 목적지 미기록/2단 ssh 의심(㉣)
         pane._nest_req_ts = now
         sess = self._nest_pane_session(pane)
         if sess is None:
@@ -2187,10 +2219,18 @@ class ServerRemoteMixin:
                 pane.pty.write(sshwrap.NEST_ACK)     # "접수" — 결과는 notice
             except OSError:
                 pass
-        # `-J` 는 래퍼가 기록한 것만 쓴다(_ssh_dest 와 같은 provenance 게이트를 이미
-        # 통과한 값) — self-report 는 여기서도 안 믿는다.
-        self._spawn(self._nest_do_attach(
-            sess, dest, getattr(pane, "_ssh_jump", "") or None), "nest_attach")
+        # `-J` 는 래퍼가 기록한 것(또는 Windows 자식 ssh 명령줄의 것)만 쓴다 — 목적지와
+        # 같은 provenance 게이트를 이미 통과한 값. self-report 는 여기서도 안 믿는다.
+        self._spawn(self._nest_do_attach(sess, dest, jump or None), "nest_attach")
+
+    def _nest_tree_argvs(self, pane):
+        """패널 셸 자손 ssh 들의 argv(Windows 만 · 그 밖은 None). 시험이 갈아 끼우는 자리."""
+        try:
+            from . import proc
+            pid = self._pane_shell_pid(pane)
+            return proc.ssh_argvs_in_tree(pid) if pid >= 0 else None
+        except Exception:
+            return None
 
     def _nest_pane_session(self, pane):
         for sess in self.sessions.values():
