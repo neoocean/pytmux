@@ -546,7 +546,22 @@ def _nest_host_match(dest: str, selfreport: str) -> bool:
     "그 패널의 ssh 1단 목적지 ≠ pytmux 를 친 머신"일 수 있다는 신호 — ack 하지 않아
     자동화만 포기한다(원격은 현행 거부 폴백, 오어태치 위험 0)."""
     h1, h2 = _nest_host_part(dest), _nest_host_part(selfreport)
-    return bool(h1) and bool(h2) and (h1.startswith(h2) or h2.startswith(h1))
+    if not h1 or not h2:
+        return False
+    if h1.startswith(h2) or h2.startswith(h1):
+        return True
+    # pytmux-796 실측: 목적지 `playground-host`(DNS 이름) vs 원격 `playground.local` — 접두가
+    # 안 맞아 ack 가 안 나갔다. 도메인을 뗀 **첫 마디**끼리 견주고, 한쪽이 다른 쪽에 `-`·`_` 로
+    # 이어진 꼴(`playground` ↔ `playground-host`)도 같은 호스트로 본다. 숫자 마디(IP)는 이
+    # 규칙을 안 탄다(`100.x` 목적지가 `100-…` 이름과 맞지 않게). 잘못 맞아도 붙는 곳은 이미 그
+    # 패널이 ssh 로 들어간 목적지다(attach 인자는 여전히 self-report 가 아니다 · §7).
+    l1, l2 = h1.split(".", 1)[0], h2.split(".", 1)[0]
+    if not l1 or not l2 or l1.isdigit() or l2.isdigit() or ":" in h1 or ":" in h2:
+        return False
+    if l1 == l2:
+        return True
+    short, long_ = sorted((l1, l2), key=len)
+    return long_.startswith(short) and long_[len(short)] in "-_"
 
 
 def _nest_tree_dest(argvs) -> tuple:

@@ -157,3 +157,16 @@ async def test_wrapper_dest_wins_over_tree():
             p.pty = real_pty
     finally:
         await teardown(srv, task, sock, allow_errors=("remote_attach",))
+
+
+def test_nest_host_match_label_boundary():
+    """pytmux-796 실측(2026-12-06 · alienware → playground): 목적지 `playground-host` 와 원격
+    self-report `playground.local` 이 접두로 안 맞아 승격이 안 됐다. 첫 마디 + `-`/`_` 경계로 맞춘다."""
+    from pytmuxlib.serverremote import _nest_host_match as m
+    assert m("neoocean@playground-host", "neoocean@playground.local"), "실측 조합"
+    assert m("office1", "u@OFFICE1.local") and m("user@office1.example.com", "u@office1"), "종전 접두 규칙 유지"
+    assert m("box_dev", "u@box.lan") and m("box.lan", "u@box-dev")
+    assert not m("playground-host", "u@play.local"), "경계가 아닌 접두는 안 맞는다"
+    assert not m("office1", "u@office2")
+    assert not m("10.0.0.5", "u@10-box.local"), "숫자 마디(IP)는 이 규칙 밖"
+    assert not m("office1", "") and not m("", "u@h")
