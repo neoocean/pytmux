@@ -1272,3 +1272,49 @@ async def test_pull_labels_stores_peer_names_and_tolerates_a_server_without_the_
     # 한 바퀴(`_sync_once`)는 그 실패를 삼킨다.
     out = tokensync._sync_once(a.cli)
     assert "pull" in out
+
+
+async def test_a_sync_cycle_closes_the_connection_it_opened_on_its_thread():
+    """`_sync_once` 는 executor 스레드에서 지연 오픈한 DB 연결을 **끝에 닫는다**(pytmux-773).
+
+    종전엔 아무도 안 닫아, 파이썬 3.13 에서 그 연결이 풀 스레드에 남아 파일을 쥐었다
+    (CI windows 3.13 이 임시 토큰 DB 를 못 지웠다). 등록 전이라 한 바퀴가 `NotEnrolled`
+    로 끝나는 갈래 — 실패로 끝나도 닫혀야 한다. 스레드에서 돌리는 이유: 연결은 만든
+    스레드에서만 쓰고 닫을 수 있다(워커와 같은 모양)."""
+    import sqlite3
+    import threading
+    d = tempfile.mkdtemp(prefix="pytmux-tsync-close-")
+    cli = tokensync.SyncClient(None, d, None, db_path=os.path.join(d, "t.db"))
+    seen = {}
+
+    def run():
+        try:
+            tokensync._sync_once(cli)
+        except tokensync.NotEnrolled:
+            seen["enrolled"] = False
+        seen["left"] = getattr(cli._tls, "conn", None)
+        # 닫혔나는 **연 스레드에서** 잰다 — 다른 스레드에서 쓰면 열려 있어도 같은 예외다.
+        states = []
+        for c in opened:
+            try:
+                c.execute("SELECT 1")
+                states.append("open")
+            except sqlite3.ProgrammingError as e:
+                states.append("closed" if "closed" in str(e) else repr(e))
+        seen["states"] = states
+
+    orig = usagedb.connect
+    opened = []
+
+    def spy(path):
+        c = orig(path)
+        opened.append(c)
+        return c
+    with harness.patched(usagedb, connect=spy):
+        t = threading.Thread(target=run)
+        t.start()
+        t.join(10)
+    assert seen.get("enrolled") is False, seen
+    assert opened, "한 바퀴가 DB 를 열지도 않았다 — 시험이 재는 것이 없다"
+    assert seen["left"] is None, "스레드의 연결이 남았다"
+    assert seen["states"] and all(x == "closed" for x in seen["states"]), seen["states"]

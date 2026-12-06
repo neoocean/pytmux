@@ -250,6 +250,13 @@ def cleanup(srv, endpoint):
                         # 크로스플랫폼: pty_backend 가 OS 별 종료를 추상화(Unix
                         # SIGKILL / Windows TerminateProcess).
                         p.pty.kill()
+                        # ☠ 닫기 전에 리더를 뗀다(pytmux-776). 안 떼면 루프 selector 맵에
+                        # **닫힌 fd 의 키**가 남는다 — 커널(kqueue/epoll)은 close 와 함께
+                        # 등록을 지우지만 asyncio 는 모른다. 같은 루프에서 다음에 그 번호를
+                        # 받은 소켓은 `add_reader` 가 events 가 같다고 콜백만 갈아 끼우고
+                        # 커널에는 등록하지 않아 **영원히 못 읽는다**(서버는 답을 썼는데
+                        # 클라가 5초 타임아웃 — test_issue_pane_context 실측).
+                        p.pty.stop_reader()
                         p.pty.close()
                         # ⛔ SIGKILL 만 쏘고 안 거두면 좀비로 남는다 — 프로덕션 킬
                         # 경로(servertree.py·serverpty.py)는 전부 kill 직후

@@ -33,18 +33,10 @@ async def test_teardown_takes_its_own_temp_files_with_it():
                        "".join(traceback.format_stack(limit=7)[:-1])))
         return c
     udb.connect = _spy
-    # ⛔ 이 시험은 **하네스의 정리**를 잰다 — 토큰 동기화 작업자는 끈다. run.py 가 닫힌 포트를
-    #   주소로 세워 작업자가 돌게 하는데(pytmux-546), 그 작업자는 풀 스레드에서 연 DB 연결을
-    #   안 닫는다(CI windows 3.13 에서 위 진단이 그 연결을 짚었다 · 쥔 쪽 = 이 프로세스,
-    #   연 자리 = `_sync_once`). 그 결함은 따로 쫓는다(트래커) — 여기서 같이 재면 하네스가
-    #   못 고치는 것 때문에 하네스 시험이 붉다. 변수를 지우면 `_sync_disabled_by_env` 가 참이다.
-    sync_url = os.environ.pop("PYTMUX_TOKEN_SYNC_URL", None)
     try:
         await _run_and_check(opened)
     finally:
         udb.connect = orig
-        if sync_url is not None:
-            os.environ["PYTMUX_TOKEN_SYNC_URL"] = sync_url
 
 
 def _opened_report(opened):

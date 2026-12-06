@@ -631,6 +631,10 @@ class _UnixPty(PtyProcess):
             return None
 
     def close(self) -> None:
+        # 리더가 걸린 채 fd 를 닫지 않는다(pytmux-776). 닫힌 fd 의 키가 루프 selector 맵에
+        # 남으면, 같은 번호를 받은 다음 소켓의 `add_reader` 는 콜백만 바꾸고 커널
+        # (kqueue/epoll)에는 등록하지 않아 그 소켓이 영원히 못 읽는다. 이미 뗐으면 무동작.
+        self.stop_reader()
         if self._fd >= 0:
             try:
                 os.close(self._fd)
