@@ -877,6 +877,11 @@ register({
         "rerr.handshake_perm": "stdio-proxy 핸드셰이크 실패: {detail} — 키 미설정. "
                                "패스워드 호스트는 ssh config 에 ControlMaster 설정 후 "
                                "패널에서 한 번 로그인(REMOTE_ATTACH_SCENARIO §5)",
+        # pytmux-797: 목적지에 사용자가 없어 ssh 가 **로컬 로그인 이름**으로 붙었다가 거부됨 —
+        # 키가 아니라 사용자가 틀렸다(ssh 거부 줄 `<user>@<host>: Permission denied` 에서 읽는다).
+        "rerr.handshake_perm_user": "stdio-proxy 핸드셰이크 실패: ssh 가 사용자 {user} 로 "
+                                    "{host} 에 붙었다가 거부됐습니다 — `사용자@{host}` 로 "
+                                    "지정하거나 ssh config 에 `Host {host}` 와 `User` 를 두세요",
         # 다중홉(remote-attach <C> via <B>) — 실패한 **홉**이 드러나야 한다(설계 §4.5)
         "rerr.relay_hop_denied": "중계 상자 {via} 가 {host} 로의 중계를 거부했습니다"
                                  " (그 상자의 remote_allowed_hosts)",
@@ -914,6 +919,9 @@ register({
         "rerr.handshake_perm": "stdio-proxy handshake failed: {detail} — no key configured. "
                                "For password hosts, set ControlMaster in ssh config then "
                                "log in once from a pane (REMOTE_ATTACH_SCENARIO §5)",
+        "rerr.handshake_perm_user": "stdio-proxy handshake failed: ssh logged in to {host} "
+                                    "as {user} and was refused — use `user@{host}`, or add "
+                                    "`Host {host}` with a `User` line to your ssh config",
         "rerr.relay_hop_denied": "relay host {via} refused to relay to {host}"
                                  " (its own remote_allowed_hosts)",
         "rerr.relay_no_pytmux": "pytmux not found on relay host {via}: {detail}",

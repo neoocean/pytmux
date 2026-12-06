@@ -3831,3 +3831,66 @@ async def test_read_until_both_does_not_assume_order():
         pass
     else:
         raise AssertionError("옛 모양이 뒤집힌 순서에서 통과했다 — 대조군이 죽었다")
+
+
+async def test_permission_denied_for_the_local_login_name_says_which_user():
+    """pytmux-797: 목적지에 사용자가 없고 ssh config 에도 `User` 가 없으면 ssh 는 **로컬
+    로그인 이름**으로 붙는다(alienware 의 `wjkim` → 플레이그라운드 맥의 `neoocean`). 그때
+    «키 미설정» 안내는 엉뚱한 곳을 가리킨다 — 거부 줄이 알려 준 사용자를 실어 말한다.
+    목적지에 사용자가 있거나 다중홉이거나 거부 줄에 사용자가 없으면 종전 키 그대로."""
+    import pytmuxlib.serverremote as sr
+    srv, task, sock = await server_only()
+
+    def _fake_transport(stderr_text: str):
+        async def fake_exec(*argv, **kw):
+            class _P:
+                returncode = None
+
+                class stdout:
+                    @staticmethod
+                    async def readline():
+                        return b""
+
+                class stderr:
+                    @staticmethod
+                    async def read(n):
+                        return stderr_text.encode()
+
+                async def wait(self):
+                    return 0
+
+                def kill(self):
+                    pass
+            return _P()
+        return fake_exec
+
+    denied = ("wjkim@playground-host: Permission denied "
+              "(publickey,password,keyboard-interactive).")
+    cases = [
+        # (host, via, stderr, 기대 키, 기대 kw 일부)
+        ("playground-host", None, denied, "rerr.handshake_perm_user",
+         {"user": "wjkim", "host": "playground-host"}),
+        # 사용자를 직접 줬으면 사용자가 틀린 게 아니다 — 키 쪽 안내가 맞다.
+        ("neoocean@playground-host", None,
+         "neoocean@playground-host: Permission denied (publickey).",
+         "rerr.handshake_perm", {}),
+        # 거부 줄에 사용자가 없으면 지어내지 않는다.
+        ("playground-host", None, "Permission denied (publickey).",
+         "rerr.handshake_perm", {}),
+        # 다중홉은 ssh 가 붙은 상대가 via 라 이 안내가 틀린다.
+        ("C", "B", "wjkim@B: Permission denied (publickey).",
+         "rerr.handshake_perm", {}),
+    ]
+    try:
+        for host, via, text, want_key, want_kw in cases:
+            with harness.patched(sr.asyncio,
+                                 create_subprocess_exec=_fake_transport(text)):
+                try:
+                    await srv._remote_transport(host=host, endpoint=None, via=via)
+                    assert False, f"기대: RemoteError({want_key})"
+                except sr.RemoteError as e:
+                    assert e.err_key == want_key, (host, text, e.err_key, want_key)
+                    for k, v in want_kw.items():
+                        assert e.err_kw.get(k) == v, (k, e.err_kw)
+    finally:
+        await teardown(srv, task, sock)

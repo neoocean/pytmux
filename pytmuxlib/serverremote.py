@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import os
+import re
 import time
 
 from . import content as _content
@@ -249,6 +250,16 @@ def _link_name(host: str | None, endpoint: str | None,
     if not target:
         return None
     return f"{via}>{target}" if via else target
+
+
+_DENIED_USER_RE = re.compile(r"^([^@\s]+)@\S+?: Permission denied\b")
+
+
+def _denied_user(detail: str) -> str | None:
+    """ssh 거부 줄 `<user>@<host>: Permission denied (…)` 에서 **ssh 가 시도한 사용자**를
+    읽는다(pytmux-797). 그 꼴이 아니면 None — 사용자를 지어내지 않는다."""
+    m = _DENIED_USER_RE.match(detail.strip())
+    return m.group(1) if m else None
 
 
 def _pick_detail_line(text: str) -> str:
@@ -788,6 +799,20 @@ class ServerRemoteMixin:
                             "rerr.relay_no_pytmux",
                             "중계 상자 {via} 에서 pytmux 를 찾지 못했습니다: {detail}",
                             via=via, detail=detail)
+                # 다중홉(via)이면 ssh 가 붙은 상대는 host 가 아니라 via 라 이 안내가 틀린다.
+                tried = (_denied_user(detail)
+                         if not via and "@" not in host else None)
+                if tried:
+                    # pytmux-797: 목적지에 사용자가 없고 ssh config 에도 `User` 가 없으면 ssh 는
+                    # **로컬 로그인 이름**으로 붙는다(Windows 상자의 `wjkim` → 맥의 `neoocean`).
+                    # 키는 멀쩡하고 사용자가 틀린 것이라 아래 «키 미설정» 안내는 엉뚱한 곳을
+                    # 가리킨다 — 거부 줄이 알려 준 사용자를 실어 고칠 길을 말한다.
+                    raise RemoteError(
+                        "rerr.handshake_perm_user",
+                        "stdio-proxy 핸드셰이크 실패: ssh 가 사용자 {user} 로 "
+                        "{host} 에 붙었다가 거부됐습니다 — `사용자@{host}` 로 "
+                        "지정하거나 ssh config 에 `Host {host}` 와 `User` 를 두세요",
+                        user=tried, host=host)
                 if "Permission denied" in detail:
                     # 비대화 ssh(BatchMode)는 비밀번호를 못 묻는다 — 패스워드 전용
                     # 호스트는 ControlMaster 로 인증된 연결을 공유하면 된다(§5). 키에
