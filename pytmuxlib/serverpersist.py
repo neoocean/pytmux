@@ -38,6 +38,65 @@ _ENDPOINT_HEAL_MIN_GAP = 1.0
 #: `os.replace` 차례로 엔드포인트를 가져가므로, 그 사이에 본 «어긋남»은 내 것이 아니다.
 _ENDPOINT_RECHECK_DELAY = 0.3
 
+# ── 플러그인 끄기 → 개별 옵션 이관 (pytmux-801 · 플러그인 제거 S02 · 요구 R5·R4) ──
+#
+# 플러그인 관리 팝업으로 끄던 «부르지 않아도 도는 동작» 을, 팝업이 사라진 뒤(S03)에도
+# 끈 채로 두기 위해 그 기능의 **개별 옵션**을 한 번 꺼 둔다. 결정 D2: 상시 동작만 이관하고,
+# Claude 연동 통째 끄기 옵션은 두지 않는다 — claude-code 는 패널에 무언가를 **써 넣는**
+# 개입 넷만 끈다(스캔·상태줄은 남는다). 불러야 뜨는 기능(ncd·mdir·clock …)은 이관할 것이
+# 없다 — S03 뒤로 명령이 다시 보이는 것은 릴리스 노트(S20) 몫이다.
+#
+# 값의 자리: 코어 키는 opts 최상위, 플러그인 소유 키는 `plugin_opts` 밑(그 플러그인의
+# server_opts_init 이 거기를 먼저 읽는다).
+#
+# 아직 개별 옵션이 없는 기능(claude-prompt-history 고정 바 · claude-name-sync)은 표에
+# 없다 → 이관하지 않고 «이관함» 목록에도 안 올린다. 다음 슬라이스가 옵션을 만들고 표에
+# 한 줄을 더하면, 그 이름은 다음 기동에 그때 이관된다(목록이 이름별이라서).
+DISABLED_PLUGIN_MIGRATION = {
+    "claude-exit-bang": {"exit_bang": False},
+    "ime-indicator": {"plugin_opts": {"ime_show": False}},
+    "blocks": {"plugin_opts": {"shell_integration": False}},
+    "rec": {"plugin_opts": {"capture": False}},
+    "claude-code": {"plugin_opts": {"claude_auto_retry": False,
+                                    "auto_token_on_exit": False,
+                                    "claude_auto_yes": False,
+                                    "claude_auto_redraw": "off"}},
+}
+
+#: opts.json 에서 «이미 이관한 플러그인 이름» 을 적는 키.
+MIGRATED_KEY = "disabled_plugins_migrated"
+
+
+def migrate_disabled_plugins(opts: dict) -> bool:
+    """`opts`(읽어 온 opts.json dict)를 제자리에서 이관한다. 바뀐 것이 있으면 True.
+
+    **멱등**: 이관한 이름은 `MIGRATED_KEY` 에 남고 다시는 손대지 않는다 — 사용자가 그 뒤
+    개별 옵션으로 다시 켠 값을 두 번째 기동이 덮지 않는다. `disabled_plugins` 는 읽기만
+    한다(그 키를 지우는 것은 S03)."""
+    disabled = opts.get("disabled_plugins")
+    if not isinstance(disabled, (list, tuple)):
+        return False
+    done = opts.get(MIGRATED_KEY)
+    done = [str(x) for x in done] if isinstance(done, (list, tuple)) else []
+    changed = False
+    for name in sorted({str(x) for x in disabled}):
+        spec = DISABLED_PLUGIN_MIGRATION.get(name)
+        if spec is None or name in done:
+            continue
+        for k, v in spec.items():
+            if k == "plugin_opts":
+                po = opts.get("plugin_opts")
+                if not isinstance(po, dict):
+                    po = opts["plugin_opts"] = {}
+                po.update(v)
+            else:
+                opts[k] = v
+        done.append(name)
+        changed = True
+    if changed:
+        opts[MIGRATED_KEY] = sorted(done)
+    return changed
+
 
 class ServerPersistMixin:
     # ---- 레이아웃 영속(저장/복원) ----
@@ -1222,7 +1281,7 @@ class ServerPersistMixin:
     _PERSISTED_OPT_KEYS = (
         "single_border", "win_mouse_motion", "coalesce_repaints",
         "nest_auto_attach", "usage_refresh_sec", "vt_parser",
-        "window_size", "exit_empty", "history_limit",
+        "window_size", "exit_empty", "history_limit", "exit_bang",
     )
 
     def _save_opts(self):
@@ -1231,6 +1290,10 @@ class ServerPersistMixin:
                 # 플러그인 관리(PLUGIN_MANAGER_SCENARIO): 비활성 플러그인 집합. 키가 한 번
                 # 생기면 default_enabled 시드 대신 이 값이 권위.
                 data = {"disabled_plugins": sorted(self.plugins.disabled)}
+                # S02 이관 기록(pytmux-801) — 한 번 이관한 이름을 다시 이관하지 않게.
+                migrated = getattr(self, "_migrated_disabled_plugins", None)
+                if migrated:
+                    data[MIGRATED_KEY] = list(migrated)
                 for k in self._PERSISTED_OPT_KEYS:      # 단일 소스에서 자동 미러
                     data[k] = getattr(self, k)
                 # 리스트 값은 방어적 복사(외부에서 opts dict 를 재사용해도 안전).
@@ -1239,7 +1302,9 @@ class ServerPersistMixin:
                 # 플러그인 소유 설정(S5 토큰 모듈화 T3): claude-code 가 돌려준 설정
                 # (claude_auto_retry 등)을 plugin_opts 네임스페이스에 불투명하게 저장한다
                 # (코어는 키 의미 모름). 디렉토리 삭제 시 {} → 설정이 사라진다.
-                data["plugin_opts"] = self.plugins.server_opts_serialize(self)
+                data["plugin_opts"] = {
+                    **(getattr(self, "_plugin_opts_carry", None) or {}),
+                    **self.plugins.server_opts_serialize(self)}
                 json.dump(data, f)
         except OSError:
             pass

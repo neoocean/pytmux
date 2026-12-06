@@ -137,6 +137,7 @@ static COMMANDS: &[Item] = &[
     i("display-message", Done, "팔레트 → 알림 이력에 남는다"),
     i("display-popup", Done, "팔레트 → 명령 물음 · 서버 라이브 PTY 팝업"),
     i("exit-empty", Done, "팔레트"),
+    i("exit-bang", Done, "팔레트 · 선택지 on/off(pytmux-801)"),
     i("help", Done, "팔레트로 간다 — 파이썬도 help·commands·?·list-commands 넷이 CommandListScreen 하나다"),
     i("if-shell", Done, "팔레트 → `조건 | 명령` · 성공하면 평소 경로로"),
     i("inactive-dim", Done, "팔레트 · 설정 화면"),
@@ -318,6 +319,7 @@ static SETTINGS: &[Item] = &[
     i("coalesce-repaints", Done, "설정 화면 · 팔레트"),
     i("default-path", Done, "설정 화면 → 입력"),
     i("exit-empty", Done, "설정 화면 - 현재값도 status 의 exit_empty 로 온다(2026-07-30 서버 CL)"),
+    i("exit-bang", Done, "설정 화면 - 현재값은 status 의 exit_bang(pytmux-801)"),
     i("inactive-dim", Done, "설정 화면 · 팔레트 - 비활성 패널을 옅게"),
     i("inactive-dim-ratio", Done, "설정 화면 - Enter 로 올리고 한 바퀴"),
     i("language", Done, "설정 화면 「표시」 줄 · Enter 로 ko↔en · 영속은 lang 과 같은 길"),
@@ -456,13 +458,15 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 89 → 90: `layout-list` 이 정본 COMMANDS 에 줄을 얻고 GUI 팔레트도 받는다(pytmux-537 ②).
     // 91 → 92: `about` 이 `version` 별칭에서 떨어져 고유 명령(콘텐츠 탭)이 됐다(pytmux-749).
     // 92 → 93: `history-limit` 이 정본 COMMANDS 에 줄을 얻고 GUI 도 받는다(pytmux-789).
-    ("commands", 93, 0),
+    // 93 → 94: `exit-bang`(pytmux-801 · 플러그인 끄기를 대신하는 개별 옵션).
+    ("commands", 94, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
     // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).
     ("esc_keys", 21, 0),
     // 38 → 40: desktop-notify(pytmux-788) · history-limit(pytmux-789).
-    ("settings", 40, 0),
+    // 40 → 41: exit-bang(pytmux-801).
+    ("settings", 41, 0),
     ("screens", 18, 0),
 ];
 
@@ -848,7 +852,8 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     //     줄**(`base::HIDDEN_SURFACES` · 사용자 결정)은 그대로 감추고, 치거나 `bind` 하면 먹는다.
     //   · `setw` — 이름이 아니라 **인자**로 가른다(`setw monitor-bell on`).
     // 195 → 196: `:menu` 가 정본 COMMANDS 와 클라이언트 실행기에 들어왔다(pytmux-715).
-    ("client_cmds", 198, 198),
+    // 198 → 199: `exit-bang` — 플러그인 끄기를 대신하는 개별 옵션(pytmux-801 · S02).
+    ("client_cmds", 199, 199),
     // ★ **첫 회차에 여덟이 공백으로 보였는데 오라클이 틀린 것이었다**(pytmux-455).
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시

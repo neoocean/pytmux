@@ -1099,6 +1099,18 @@
       ]
     },
     {
+      "key": "exit-bang off",
+      "line": "exit-bang off",
+      "effects": [
+        {
+          "wire": {
+            "action": "set_exit_bang",
+            "value": false
+          }
+        }
+      ]
+    },
+    {
       "key": "history-limit 20000",
       "line": "history-limit 20000",
       "effects": [

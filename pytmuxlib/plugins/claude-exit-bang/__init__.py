@@ -103,6 +103,8 @@ def filter_input(server, pane, data: bytes) -> bytes:
     """`exit!`+Enter 면 입력칸을 지우는 백스페이스로 바꾸고 종료를 예약한다. 아니면 그대로."""
     if server is None or pane is None or not data or not data.endswith(b"\r"):
         return data
+    if not getattr(server, "exit_bang", True):
+        return data                      # 개별 옵션으로 꺼 두었다(`exit-bang off` · pytmux-801)
     if data.count(b"\r") != 1 or b"\n" in data:
         return data                      # 여러 줄·여러 제출이 한 프레임에 — 건드리지 않음
     if not getattr(pane, "_claude", None):

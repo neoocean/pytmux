@@ -423,6 +423,7 @@ register({
         "setting.coalesce-repaints": "리페인트 합치기",
         "setting.nest-auto-attach": "중첩 자동 승격",
         "setting.exit-empty": "세션 0개 시 종료",
+        "setting.exit-bang": "Claude exit! 로 탭 닫기",
         "setting.vt-parser": "VT 파서 백엔드",
         # 종전에는 이 셋이 없어 설정 판이 옵션 키 그대로 떴다(pytmux-660) — GUI 가 쓰던 글을 정본에 싣는다.
         "setting.ambiguous-width": "모호폭 문자 처리",
@@ -535,6 +536,7 @@ register({
         "setting.coalesce-repaints": "Coalesce repaints",
         "setting.nest-auto-attach": "Nested auto-attach",
         "setting.exit-empty": "Exit on empty",
+        "setting.exit-bang": "Close tab on Claude exit!",
         "setting.vt-parser": "VT parser backend",
         "setting.ambiguous-width": "Ambiguous-width chars",
         "setting.win-mouse-motion": "Windows mouse motion",

@@ -906,6 +906,12 @@ class ServerCmdMixin:
         # 없음. value=None 이면 반전(클라 toggle).
         self.set_exit_empty(msg.get("value"))
 
+    @_cmd("set_exit_bang", FULL)
+    async def _cmd_set_exit_bang(self, client, sess, msg):
+        # Claude 입력칸 `exit!` 처리 토글(pytmux-801) — 서버 입력 경로의 동작이라 렌더
+        # 변화 없음. FULL 재동기는 설정 화면 현재값(status.exit_bang)을 위해서다.
+        self.set_exit_bang(msg.get("value"))
+
     @_cmd("set_history_limit", FULL)
     async def _cmd_set_history_limit(self, client, sess, msg):
         # tmux history-limit 동형(pytmux-789) — 새 패널부터 발효, 서버가 접어 영속한다.

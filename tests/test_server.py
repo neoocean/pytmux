@@ -2083,7 +2083,7 @@ async def test_command_table_disposition_golden():
         "rename_window": FULL, "set_auto_rename": FULL, "set_monitor": FULL,
         "set_single_border": FULL, "set_window_size": FULL,
         "set_win_mouse_motion": FULL, "set_coalesce": FULL,
-        "set_nest_auto_attach": FULL, "set_exit_empty": FULL, "set_history_limit": FULL, "set_vt_parser": FULL,
+        "set_nest_auto_attach": FULL, "set_exit_empty": FULL, "set_exit_bang": FULL, "set_history_limit": FULL, "set_vt_parser": FULL,
         "set_plugin_enabled": HANDLED,
         # 윈도우/세션 종료
         "kill_window": HANDLED, "close_window": HANDLED, "rename_session": FULL, "new_session": HANDLED,
@@ -6932,7 +6932,8 @@ async def test_opts_load_save_symmetry():
     persisted = set(ServerPersistMixin._PERSISTED_OPT_KEYS)
     # _save_opts 가 명시적으로 다루는 특수 키(단일소스 튜플 밖): disabled_plugins(플러그인
     # 매니저 소유)·remote_allowed_hosts(리스트 방어복사).
-    specials = {"disabled_plugins", "remote_allowed_hosts"}
+    # plugin_opts 는 읽어 온 dict 를 저장 때 이어받는다(pytmux-801 · _plugin_opts_carry).
+    specials = {"disabled_plugins", "remote_allowed_hosts", "plugin_opts"}
     missing = loaded - persisted - specials
     assert not missing, (
         f"_opts.get 로 로드하나 저장 안 되는 옵션(드리프트): {missing} — "

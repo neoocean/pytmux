@@ -83,6 +83,7 @@
     "set_claude_perm_mode": "handled",
     "set_claude_turn_warn": "full",
     "set_coalesce": "full",
+    "set_exit_bang": "full",
     "set_exit_empty": "full",
     "set_history_limit": "full",
     "set_ime_indicator": "full",
@@ -361,6 +362,9 @@
       "repeat"
     ],
     "set_coalesce": [
+      "value"
+    ],
+    "set_exit_bang": [
       "value"
     ],
     "set_exit_empty": [

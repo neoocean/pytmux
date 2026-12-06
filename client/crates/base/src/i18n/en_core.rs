@@ -156,6 +156,7 @@ pub static EN: &[(&str, &str)] = &[
     ("단일 테두리", "Single border"),
     ("갱신 모으기", "Coalesce repaints"),
     ("빈 서버 종료", "Exit when empty"),
+    ("exit! 처리", "Claude exit!"),
     ("중첩 자동 attach", "Nested auto attach"),
     ("Windows 마우스 이동", "Windows mouse motion"),
     // ── keymap.rs — MENU(소비는 뷰 쪽 `t(entry.label)`) ──
@@ -315,6 +316,7 @@ pub static EN: &[(&str, &str)] = &[
     ("setting\u{0004}중첩 자동 승격", "Nested auto-attach"),
     ("setting\u{0004}Windows 마우스 이동 추적", "Windows mouse motion"),
     ("setting\u{0004}세션 0개 시 종료", "Exit on empty"),
+    ("setting\u{0004}Claude exit! 로 탭 닫기", "Close tab on Claude exit!"),
     ("setting\u{0004}새 패널 시작 경로", "New-pane start path"),
     ("setting\u{0004}Claude 탭 실행 명령(esc c)", "Claude tab command (esc c)"),
     ("setting\u{0004}상태줄 갱신 주기(초)", "Status update interval (s)"),
@@ -617,6 +619,7 @@ pub static EN: &[(&str, &str)] = &[
     ("리페인트합치기", "Coalesce repaints"),
     ("중첩자동승격", "Nested auto attach"),
     ("세션0개시종료", "Exit when no sessions"),
+    ("exit!처리", "Claude exit!"),
     ("윈도우모션", "Windows mouse motion"),
     ("VT파서", "VT parser"),
     ("공유크기", "Shared size"),

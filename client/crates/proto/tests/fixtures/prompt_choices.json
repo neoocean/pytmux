@@ -194,6 +194,30 @@
    ]
   },
   {
+   "name": "exit-bang",
+   "plugin": false,
+   "choice_mode": true,
+   "choices": [
+    [
+     "토글",
+     ""
+    ],
+    [
+     "켜기",
+     "on"
+    ],
+    [
+     "끄기",
+     "off"
+    ]
+   ],
+   "lines": [
+    "exit-bang",
+    "exit-bang on",
+    "exit-bang off"
+   ]
+  },
+  {
    "name": "exit-empty",
    "plugin": false,
    "choice_mode": true,

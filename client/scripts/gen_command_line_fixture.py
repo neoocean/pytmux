@@ -133,6 +133,7 @@ CASES = [
     ("win-mouse-motion on", "win-mouse-motion on"),
     ("nest-auto-attach off", "nest-auto-attach off"),
     ("exit-empty on", "exit-empty on"),
+    ("exit-bang off", "exit-bang off"),
     ("history-limit 20000", "history-limit 20000"),
     ("window-size latest", "window-size latest"),
     ("window-size", "window-size"),

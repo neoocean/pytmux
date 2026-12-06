@@ -158,6 +158,10 @@ pub static COMMAND_OPTIONS: &[CommandOptions] = &[
         specs: one!("세션0개시종료", ONOFF),
     },
     CommandOptions {
+        command: "exit-bang",
+        specs: one!("exit!처리", ONOFF),
+    },
+    CommandOptions {
         command: "win-mouse-motion",
         specs: one!("윈도우모션", ONOFF),
     },
@@ -289,6 +293,7 @@ pub fn pick(options: &CommandOptions, selected: &[usize]) -> Option<OptionPick> 
         "coalesce-repaints" => server(ServerOpt::CoalesceRepaints, on),
         "nest-auto-attach" => server(ServerOpt::NestAutoAttach, on),
         "exit-empty" => server(ServerOpt::ExitEmpty, on),
+        "exit-bang" => server(ServerOpt::ExitBang, on),
         "win-mouse-motion" => server(ServerOpt::WinMouseMotion, on),
         // ── 우리 설정 파일이 주인인 것들 ────────────────────────────────────
         "inactive-dim" | "strip-box-drawing" => Some(match on {

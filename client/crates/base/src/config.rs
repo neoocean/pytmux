@@ -863,6 +863,8 @@ pub struct SettingValues {
     pub win_mouse_motion: bool,
     /// exit-empty 현재값(서버 옵션). 구버전 서버는 안 보낸다 — `None` 이면 `?` 다.
     pub exit_empty: Option<bool>,
+    /// exit-bang 현재값(서버 옵션 · pytmux-801). 구버전 서버는 안 보낸다 — `None` 이면 `?` 다.
+    pub exit_bang: Option<bool>,
     /// VT 파서 백엔드(서버 옵션). 서버가 `status` 로 알려 준다.
     pub vt_parser: String,
     /// 공유 크기 규칙(서버 옵션).
@@ -938,6 +940,7 @@ impl Default for SettingValues {
             nest_auto_attach: false,
             win_mouse_motion: false,
             exit_empty: None,
+            exit_bang: None,
             vt_parser: String::new(),
             window_size: String::new(),
             history_limit: String::new(),
@@ -1230,6 +1233,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Toggle(Action::ToggleServerOption(ServerOpt::ExitEmpty)),
     },
     Setting {
+        key: "exit-bang",
+        cat: "동작",
+        kind: SettingKind::Toggle(Action::ToggleServerOption(ServerOpt::ExitBang)),
+    },
+    Setting {
         key: "win-mouse-motion",
         cat: "동작",
         kind: SettingKind::Toggle(Action::ToggleServerOption(ServerOpt::WinMouseMotion)),
@@ -1412,6 +1420,7 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("nest-auto-attach", "중첩 자동 승격"),
     ("win-mouse-motion", "Windows 마우스 이동 추적"),
     ("exit-empty", "세션 0개 시 종료"),
+    ("exit-bang", "Claude exit! 로 탭 닫기"),
     ("default-path", "새 패널 시작 경로"),
     ("claude-command", "Claude 탭 실행 명령(esc c)"),
     ("status-interval", "상태줄 갱신 주기(초)"),
@@ -1605,6 +1614,10 @@ impl Setting {
             // 서버가 status 에 싣는다(2026-07-30 서버 CL — 그 전 서버는 안 보내니
             // `None` → `?`. 파이썬 클라도 같은 날 같은 칸을 읽기 시작했다).
             "exit-empty" => match values.exit_empty {
+                Some(b) => on(b),
+                None => String::new(),
+            },
+            "exit-bang" => match values.exit_bang {
                 Some(b) => on(b),
                 None => String::new(),
             },

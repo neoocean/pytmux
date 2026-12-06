@@ -319,6 +319,15 @@
     },
     {
       "backend": "server",
+      "cmd": "exit-bang",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "exit-bang",
+      "settings_panel_writes": [],
+      "value": "off"
+    },
+    {
+      "backend": "server",
       "cmd": "win-mouse-motion",
       "command_line_error": null,
       "command_line_writes": false,

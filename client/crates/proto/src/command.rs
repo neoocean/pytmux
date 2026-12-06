@@ -445,6 +445,8 @@ pub enum ServerOption {
     CoalesceRepaints,
     /// 세션이 비면 서버를 끝낼까.
     ExitEmpty,
+    /// Claude 입력칸 `exit!` 처리(pytmux-801).
+    ExitBang,
     /// 원격에서 pytmux 를 띄우면 자동으로 remote-attach 할까.
     NestAutoAttach,
     /// Windows 에서 마우스 이동을 추적할까.
@@ -458,6 +460,7 @@ impl ServerOption {
             ServerOption::SingleBorder => "set_single_border",
             ServerOption::CoalesceRepaints => "set_coalesce",
             ServerOption::ExitEmpty => "set_exit_empty",
+            ServerOption::ExitBang => "set_exit_bang",
             ServerOption::NestAutoAttach => "set_nest_auto_attach",
             ServerOption::WinMouseMotion => "set_win_mouse_motion",
         }
@@ -2258,6 +2261,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
             base::ServerOpt::SingleBorder => ServerOption::SingleBorder,
             base::ServerOpt::CoalesceRepaints => ServerOption::CoalesceRepaints,
             base::ServerOpt::ExitEmpty => ServerOption::ExitEmpty,
+            base::ServerOpt::ExitBang => ServerOption::ExitBang,
             base::ServerOpt::NestAutoAttach => ServerOption::NestAutoAttach,
             base::ServerOpt::WinMouseMotion => ServerOption::WinMouseMotion,
         }, None)),
@@ -2315,6 +2319,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
                 base::ServerOpt::SingleBorder => ServerOption::SingleBorder,
                 base::ServerOpt::CoalesceRepaints => ServerOption::CoalesceRepaints,
                 base::ServerOpt::ExitEmpty => ServerOption::ExitEmpty,
+                base::ServerOpt::ExitBang => ServerOption::ExitBang,
                 base::ServerOpt::NestAutoAttach => ServerOption::NestAutoAttach,
                 base::ServerOpt::WinMouseMotion => ServerOption::WinMouseMotion,
             },

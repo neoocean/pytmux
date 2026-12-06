@@ -884,6 +884,12 @@ class _CommandMixin:
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None
             self.send_cmd("set_exit_empty", value=val)
+        elif c == "exit-bang":
+            # exit-bang [on|off|toggle] — Claude 입력칸 `exit!` 처리(pytmux-801 S02).
+            # 서버 입력 경로의 동작이라 렌더 변화 없음. opts.json 영속, 인자 없으면 toggle.
+            arg = args[0].lower() if args else "toggle"
+            val = (arg == "on") if arg in ("on", "off") else None
+            self.send_cmd("set_exit_bang", value=val)
         elif c == "history-limit":
             # history-limit [행수] — tmux history-limit 동형(pytmux-789). **새 패널부터** 발효.
             # 서버가 [100,100000] 으로 접어 opts.json 에 영속한다. 인자 없으면 현재값을 알린다.

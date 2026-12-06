@@ -1360,6 +1360,8 @@ pub enum ServerOpt {
     SingleBorder,
     CoalesceRepaints,
     ExitEmpty,
+    /// Claude 입력칸 `exit!` 처리(pytmux-801).
+    ExitBang,
     NestAutoAttach,
     WinMouseMotion,
 }
@@ -1371,6 +1373,7 @@ impl ServerOpt {
             ServerOpt::SingleBorder => "단일 테두리",
             ServerOpt::CoalesceRepaints => "갱신 모으기",
             ServerOpt::ExitEmpty => "빈 서버 종료",
+            ServerOpt::ExitBang => "exit! 처리",
             ServerOpt::NestAutoAttach => "중첩 자동 attach",
             ServerOpt::WinMouseMotion => "Windows 마우스 이동",
         })
@@ -1478,6 +1481,7 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("single-border", "설정/기타", Action::ShowCommandOptions("single-border")),
     pe("coalesce-repaints", "설정/기타", Action::ShowCommandOptions("coalesce-repaints")),
     pe("exit-empty", "설정/기타", Action::ShowCommandOptions("exit-empty")),
+    pe("exit-bang", "설정/기타", Action::ShowCommandOptions("exit-bang")),
     pe("nest-auto-attach", "설정/기타", Action::ShowCommandOptions("nest-auto-attach")),
     pe("win-mouse-motion", "설정/기타", Action::ShowCommandOptions("win-mouse-motion")),
     pe("move-tab-left", "탭", Action::MoveTabBy(TabMove::Left)),

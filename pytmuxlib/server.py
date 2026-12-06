@@ -233,6 +233,16 @@ class Server(*_SERVER_BASES):
         # (_capfiles/_cappaths)·capture 플래그·opts 로드는 rec 플러그인의 server_init/
         # server_opts_init 훅이 설치한다(아래 plugins.server_*). 디렉토리 삭제 시 no-op.
         _opts = self._load_opts()
+        # 플러그인 끄기 → 개별 옵션 이관(pytmux-801 S02). 아래 모든 옵션 읽기보다 **앞**이어야
+        # 이관한 값이 그대로 설치된다. 바뀌었으면 훅 초기화 뒤에 한 번 저장한다.
+        from .serverpersist import MIGRATED_KEY, migrate_disabled_plugins
+        _migrated_now = migrate_disabled_plugins(_opts)
+        self._migrated_disabled_plugins = list(_opts.get(MIGRATED_KEY) or ())
+        # 읽어 온 plugin_opts 를 저장 때 이어받는다(pytmux-801): 꺼진 플러그인은
+        # server_opts_serialize 를 안 내므로, 이것이 없으면 이관해 둔 그 기능의 값(ime_show
+        # 등)이 첫 저장에서 사라진다 — 그러면 S03 이 플러그인을 다시 켤 때 기본값(on)으로 선다.
+        _po = _opts.get("plugin_opts")
+        self._plugin_opts_carry = dict(_po) if isinstance(_po, dict) else {}
         # (Claude 프롬프트 헤더 claude_header 옵션은 완전 제거됨 — 2026-06-13.
         #  프롬프트 UI 는 claude-prompt-history 플러그인의 transient 미리보기가 맡는다.
         #  구 opts.json 의 claude_header 키는 무시되고 다음 _save_opts 에서 사라진다.)
@@ -314,6 +324,10 @@ class Server(*_SERVER_BASES):
         # kill-server·재시작 실패 폴백은 옵션 무관 항상 종료(server.py 의
         # `_ONOFF_CONTROLS`·servercmd.py `_CMD_TABLE` 참조).
         self.exit_empty = bool(_opts.get("exit_empty", True))
+        # Claude 입력칸의 `exit!` 처리(pytmux-679 · claude-exit-bang). 기본 ON(종전 동작).
+        # 플러그인 단위 끄기를 대신하는 개별 옵션이다(pytmux-801 S02 — 관리 팝업이 사라져도
+        # 끌 길). `exit-bang on|off`, opts.json 영속.
+        self.exit_bang = bool(_opts.get("exit_bang", True))
         # tmux history-limit 동형(pytmux-789): **새로 만드는 패널부터** 이 스크롤백 한도를
         # 쓴다(이미 있는 패널은 제 값을 지킨다 — Pane.history_limit). [HISTORY_MIN,
         # HISTORY_MAX] 로 접는다(상한 = 메모리 안전선). opts.json 영속.
@@ -367,6 +381,8 @@ class Server(*_SERVER_BASES):
         # __init__ 은 더는 이 상태를 두지 않는다. 디렉토리 삭제 시 no-op 라 이 속성들이
         # 안 생기고, 읽는 코드(서버 믹스인 토큰 메서드)도 함께 사라진다(delete-to-disable).
         self.plugins.server_init(self)
+        if _migrated_now:
+            self._save_opts()
 
     # ---- 데몬 부트스트랩 세션 ----
     def ensure_default_session(self, cols: int, rows: int) -> Session:
@@ -588,6 +604,12 @@ class Server(*_SERVER_BASES):
         self._save_opts()
         return self.exit_empty
 
+    def set_exit_bang(self, value=None):
+        """Claude 입력칸 `exit!` 처리 토글(pytmux-801). value 미지정 시 반전. opts.json 영속."""
+        self.exit_bang = (not self.exit_bang) if value is None else bool(value)
+        self._save_opts()
+        return self.exit_bang
+
     def set_vt_parser(self, value):
         """VT 파서 백엔드 선택("pyte"|"native"). 다른 값은 무시(현행 유지). opts.json
         영속. **재시작 시 발효** — 기존 패널은 startup/복원 때 패널별 토크나이저가
@@ -679,6 +701,7 @@ class Server(*_SERVER_BASES):
         "nest-auto-attach": "set_nest_auto_attach",
         "nest-attach": "set_nest_auto_attach",
         "exit-empty": "set_exit_empty",
+        "exit-bang": "set_exit_bang",
     }
 
     def handle_control(self, line: str):

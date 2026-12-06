@@ -1121,6 +1121,8 @@ pub struct StatusFlags {
     /// 파이썬 클라도 '미상'). 구버전 서버는 안 보내는데, 기본 `false` 로 받으면
     /// 서버 기본(on)과 반대인 **거짓말**이 된다 — 모르면 모른다(`None` → `?`)고 둔다.
     pub exit_empty: Option<bool>,
+    /// exit-bang 현재값(서버 전역 옵션 · pytmux-801). 모르면 `None`(구버전 서버).
+    pub exit_bang: Option<bool>,
     /// VT 파서 백엔드 이름(서버 옵션). 서버가 안 보내면 빈 문자열이다.
     pub vt_parser: String,
     /// 공유 크기 규칙 이름(서버 옵션).
@@ -1178,6 +1180,10 @@ impl StatusFlags {
             exit_empty: status
                 .fields
                 .get("exit_empty")
+                .and_then(serde_json::Value::as_bool),
+            exit_bang: status
+                .fields
+                .get("exit_bang")
                 .and_then(serde_json::Value::as_bool),
             vt_parser: text("vt_parser"),
             window_size: text("window_size"),

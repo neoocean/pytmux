@@ -510,6 +510,7 @@ fn values_with(view: &SessionView, key: &str, current: &str) -> base::config::Se
         "coalesce-repaints" => v.coalesce_repaints = on,
         "nest-auto-attach" => v.nest_auto_attach = on,
         "exit-empty" => v.exit_empty = Some(on),
+        "exit-bang" => v.exit_bang = Some(on),
         "monitor-bell" => v.monitor_bell = on,
         "win-mouse-motion" => v.win_mouse_motion = on,
         "vt-parser" => v.vt_parser = current.to_owned(),

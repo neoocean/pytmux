@@ -9,6 +9,7 @@
     "copy-unwrap": "on",
     "default-path": "current",
     "desktop-notify": "off",
+    "exit-bang": null,
     "exit-empty": null,
     "history-limit": null,
     "inactive-dim": "on",
@@ -195,6 +196,11 @@
     },
     {
       "backend": "server",
+      "key": "exit-bang",
+      "type": "bool"
+    },
+    {
+      "backend": "server",
       "key": "win-mouse-motion",
       "type": "bool"
     },
@@ -262,6 +268,16 @@
       },
       "on": {
         "action": "set_coalesce",
+        "value": true
+      }
+    },
+    "exit-bang": {
+      "off": {
+        "action": "set_exit_bang",
+        "value": false
+      },
+      "on": {
+        "action": "set_exit_bang",
         "value": true
       }
     },

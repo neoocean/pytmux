@@ -470,6 +470,25 @@
         ]
       }
     ],
+    "exit-bang": [
+      {
+        "label": "exit!처리",
+        "choices": [
+          [
+            "토글",
+            ""
+          ],
+          [
+            "켜기",
+            "on"
+          ],
+          [
+            "끄기",
+            "off"
+          ]
+        ]
+      }
+    ],
     "win-mouse-motion": [
       {
         "label": "윈도우모션",

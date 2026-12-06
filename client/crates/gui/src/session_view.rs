@@ -11292,6 +11292,7 @@ impl SessionView {
             nest_auto_attach: flags.nest_auto_attach,
             win_mouse_motion: flags.win_mouse_motion,
             exit_empty: flags.exit_empty,
+            exit_bang: flags.exit_bang,
             mouse: self.config.mouse,
             mouse_drag_copy: self.config.mouse_drag_copy,
             tab_bar_always: self.config.tab_bar_always,

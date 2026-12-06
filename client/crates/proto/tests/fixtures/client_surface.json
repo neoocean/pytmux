@@ -16,6 +16,7 @@
     "detach-client": "설정/기타",
     "display-message": "설정/기타",
     "display-popup": "설정/기타",
+    "exit-bang": "설정/기타",
     "exit-empty": "설정/기타",
     "help": "설정/기타",
     "history-limit": "설정/기타",
@@ -111,6 +112,7 @@
     "detach-client": "detach (앱 종료, 셸 유지)",
     "display-message": "상태줄에 메시지 표시",
     "display-popup": "명령 실행 결과를 팝업으로",
+    "exit-bang": "Claude 입력칸 exit! 로 Claude 와 셸을 함께 끝내 탭 닫기 on/off(exit-bang on|off|toggle)",
     "exit-empty": "세션이 0개여도 서버 종료 on/off — tmux exit-empty 동형, off=원격 federation 링크 보존용 상주(exit-empty on|off|toggle)",
     "help": "전체 명령 목록 보기('?' 도 동일, 카테고리 탭)",
     "history-limit": "패널당 스크롤백 행 수 100~100000 — tmux history-limit 동형, 새 패널부터 발효(history-limit <행수>)",
@@ -206,6 +208,7 @@
     "detach-client": "detach (quit app, keep shells)",
     "display-message": "Show message in status bar",
     "display-popup": "Show command output in a popup",
+    "exit-bang": "Claude prompt exit! ends Claude and the shell to close the tab on/off (exit-bang on|off|toggle)",
     "exit-empty": "Exit server when session count hits 0 on/off — tmux exit-empty equivalent, off=stay resident for remote federation links (exit-empty on|off|toggle)",
     "help": "Show full command list ('?' too, category tabs)",
     "history-limit": "Scrollback rows per pane 100-100000 — tmux history-limit equivalent, applies to new panes only (history-limit <rows>)",
@@ -392,6 +395,7 @@
     "copy-unwrap": "config",
     "default-path": "config",
     "desktop-notify": "config",
+    "exit-bang": "server",
     "exit-empty": "server",
     "history-limit": "server",
     "inactive-dim": "config",
@@ -504,6 +508,7 @@
     "display-message",
     "display-popup",
     "displaym",
+    "exit-bang",
     "exit-empty",
     "full-restart",
     "help",
@@ -805,6 +810,12 @@
       "names": [
         "display-popup",
         "popup"
+      ],
+      "dispatches_on_name": false
+    },
+    {
+      "names": [
+        "exit-bang"
       ],
       "dispatches_on_name": false
     },
