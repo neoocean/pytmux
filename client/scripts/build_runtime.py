@@ -111,6 +111,20 @@ PBS_STATIC_NOTICES = {
     ),
 }
 
+# 서버가 안 쓰는 **개발 도구** stdlib — 두 OS 공통 데이터(pytmux-778).
+# 고른 법: 두 OS 의 실측 한 바퀴(`sys.modules`)에 안 나오고 · 서버 소스가 import 하지 않고 ·
+# 서버가 쓰는 stdlib 의 **모듈 수준** import 닫힘에도 안 닿는 것(셋 다 `tests/test_runtime_prune.py`
+# 가 잰다 — 앞의 둘은 소스로, 닫힘은 시험을 돌리는 파이썬의 stdlib 으로). 지연 import 로만 닿는
+# 자리는 전부 개발용이다: `help()`→pydoc · `pickle._test`→doctest · `multiprocessing.util._cleanup_tests`→test.
+# ⚠ 한 바퀴 기록이 못 잡는 드문 경로가 있을 수 있으니 «안 쓰일 것 같은» 일반 모듈(xml · email ·
+#   multiprocessing …)은 여기 넣지 않는다 — 몫이 크지 않다(macOS 1.2M · Windows 1.9M 중 일부).
+STDLIB_DROP = (
+    "lib2to3", "pydoc_data", "pydoc", "unittest", "doctest", "pdb", "msilib",
+    "turtle", "turtledemo", "venv", "ensurepip", "idlelib", "tkinter", "test",
+)
+# Windows embeddable 의 확장 중 위 모듈만 쓰는 것.
+WIN_NATIVE_DROP = ("_msi.pyd",)
+
 # python-build-standalone 에서 서버가 안 쓰는 덩어리(크기의 절반 가까이).
 PRUNE_PREFIXES = (
     "python/include/", "python/share/",
@@ -122,7 +136,13 @@ PRUNE_PREFIXES = (
     "python/lib/libtcl", "python/lib/libtk",
     "python/lib/python3.12/lib-dynload/_tkinter",
     "python/bin/idle", "python/bin/pip", "python/bin/2to3", "python/bin/pydoc",
-)
+    # 임베딩용 공유 라이브러리 — 덩어리의 39 %(압축 몫 7.5MB · pytmux-778 실측). `bin/python3.12`
+    # 는 libpython 을 **정적으로** 품고(`otool -L` 에 없음) 남은 lib-dynload 셋도 이것을 링크하지
+    # 않는다. 이것 없이 푼 런타임에서 start-server · split · new-tab · kill-server 한 바퀴 실측.
+    "python/lib/libpython3.12.dylib",
+) + tuple(f"python/lib/python3.12/{n}{suf}" for n in STDLIB_DROP for suf in ("/", ".py"))
+# 항목별 크기 표는 `client/scripts/runtime_inventory.py <덩어리>` 가 낸다. 여기 하나를 더하면
+# `tests/test_runtime_prune.py` 가 «서버가 import 하는 모듈이 안 걸렸나» 를 잰다.
 
 
 def die(msg: str) -> None:
@@ -162,6 +182,28 @@ def stage_windows_python(blob: bytes, root: str) -> None:
     # pytmux.py·pytmuxlib·서버 의존이 사는 ..\pytmux 를 여기 적는다. site 는 안 켠다(쓸 일 없다).
     with open(os.path.join(dest, pth[0]), "w", newline="\r\n") as f:
         f.write(f"{stdlib_zip[0]}\n.\n..\\pytmux\n")
+    repack_stdlib_zip(os.path.join(dest, stdlib_zip[0]))
+    for name in WIN_NATIVE_DROP:
+        os.remove(os.path.join(dest, name))
+
+
+def _zip_top(name: str) -> str:
+    top = name.split("/", 1)[0]
+    return top[:-4] if top.endswith(".pyc") else top
+
+
+def repack_stdlib_zip(path: str) -> None:
+    """embeddable 의 stdlib 압축본에서 STDLIB_DROP 을 뺀다 — 항목 정보(시각·압축 방식)를 그대로
+    옮겨 같은 입력이면 같은 바이트다."""
+    with zipfile.ZipFile(path) as src:
+        keep = [(i, src.read(i)) for i in src.infolist() if _zip_top(i.filename) not in STDLIB_DROP]
+        dropped = len(src.infolist()) - len(keep)
+    if not dropped:
+        die(f"{os.path.basename(path)} 에서 뺀 것이 없다 — 판이 바뀌어 이름이 달라졌나")
+    with zipfile.ZipFile(path + ".part", "w") as out:
+        for info, data in keep:
+            out.writestr(info, data, compress_type=info.compress_type)
+    os.replace(path + ".part", path)
 
 
 def stage_pbs_python(blob: bytes, root: str) -> None:
