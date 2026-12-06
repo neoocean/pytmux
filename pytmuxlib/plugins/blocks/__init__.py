@@ -145,6 +145,28 @@ class _BlocksPlugin:
     #: 패널 cwd(경로 존의 기준). 블록과 갈라 내주는 이유는 함수 docstring.
     pane_cwd = staticmethod(pane_cwd)
 
+    # ---- 셸 통합 자동 주입(pytmux-791) ----
+
+    def shell_launch(self, server, argv, env):
+        from .launch import shell_launch
+        return shell_launch(server, argv, env)
+
+    def server_opts_init(self, server, opts):
+        v = (opts.get("plugin_opts") or {}).get("shell_integration", True)
+        server.shell_integration = bool(v)
+
+    def server_opts_serialize(self, server):
+        return {"shell_integration": bool(getattr(server, "shell_integration", True))}
+
+    def server_control(self, server, sess, c, args):
+        if c != "shell-integration":
+            return None
+        cur = bool(getattr(server, "shell_integration", True))
+        server.shell_integration = (True if "on" in args else
+                                    False if "off" in args else not cur)
+        server._save_opts()
+        return "on" if server.shell_integration else "off"
+
     # ---- 클라이언트 측(pytmux-469) ----
     #
     # ⛔ **지연 import** 다. `clientside` 는 rich/Textual 을 건드리므로 서버 프로세스가

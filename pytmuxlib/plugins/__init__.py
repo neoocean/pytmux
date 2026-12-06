@@ -454,6 +454,22 @@ class Registry:
                 if callable(log):
                     log("pane_env")
 
+    def shell_launch(self, server, argv, env):
+        """패널 셸 argv 를 만들 때(`_shell_argv_env`) 플러그인이 대화형 셸 기동을 바꾼다
+        (pytmux-791 · 셸 통합 자동 주입). env 는 제자리에서 고치고 argv 를 돌려준다.
+        ⛔ 실패가 패널 spawn 을 막으면 안 된다 — 예외는 삼키고 원래 argv 로 간다."""
+        for p in self.plugins:
+            fn = getattr(p, "shell_launch", None)
+            if fn is None:
+                continue
+            try:
+                argv = fn(server, argv, env) or argv
+            except Exception:
+                log = getattr(server, "_log_error", None)
+                if callable(log):
+                    log("shell_launch")
+        return argv
+
     def server_opts_init(self, server, opts):
         """`Server.__init__` 에서 opts.json 로드 직후 1회 — 플러그인이 자기 소유 설정을
         opts dict 에서 읽어 server 속성으로 설치한다(S5 토큰 모듈화 T3). claude-code 가

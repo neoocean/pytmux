@@ -249,6 +249,12 @@ os.environ.pop("NO_COLOR", None)
 #   pytmux-546 이 따로 쫓는다.
 os.environ["PYTMUX_TOKEN_SYNC_URL"] = "https://127.0.0.1:9"
 
+# 같은 위생 축(pytmux-791): 서버가 띄우는 셸에 셸 통합(OSC 133·7)을 **기본으로** 싣게 됐다.
+# 시험 패널의 실 셸이 그것을 내면 블록·cwd·접기 시험의 「셸이 아무 표시도 안 낸다」 전제가
+# 깨진다(실측: 전체 스위트 14건). 그래서 스위트는 기본을 끄고, 주입을 재는
+# test_shell_integration_inject 는 시험마다 이 변수를 **제 손으로** 지우거나 세운다.
+os.environ.setdefault("PYTMUX_SHELL_INTEGRATION", "0")
+
 # 같은 위생 축(2026-07-31): 코드 버전 조회를 **서브프로세스 없이** 고정한다. 서버·클라는
 # 기동 때마다 `version.code_version()`(p4 `#have` → git → unknown)을 부르는데, p4/git 이
 # 느리거나 불통인 워크스테이션에선 호출당 4.5~5.2초(둘 다 1.5s 타임아웃 + 프로세스 생성)를

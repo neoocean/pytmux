@@ -59,6 +59,7 @@ def _server():
         pane_closing=lambda *_: None,
         server_input_filter=lambda _srv, _pane, data: data,
         server_input=lambda *_: None,
+        shell_launch=lambda _srv, argv, _env: argv,   # pytmux-791 훅(주입 없음)
     )
     return srv
 

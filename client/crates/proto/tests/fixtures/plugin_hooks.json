@@ -93,6 +93,7 @@
     "server_scan",
     "server_shutdown",
     "server_status",
+    "shell_launch",
     "upstream_caps"
   ],
   "cells": [

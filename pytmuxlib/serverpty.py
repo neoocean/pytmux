@@ -132,6 +132,11 @@ class ServerPtyMixin:
         else:
             shell = env.get("SHELL", "/bin/sh")
             argv = [shell, "-c", cmd] if cmd else [shell]
+            if not cmd:
+                # 셸 통합(OSC 133/7) 자동 주입(pytmux-791) — 대화형 셸만. 플러그인이 없으면 무동작.
+                reg = getattr(self, "plugins", None)
+                if reg is not None:
+                    argv = reg.shell_launch(self, argv, env)
         return argv, env
 
     def _cmd_then_shell(self, cmd: str) -> str:
