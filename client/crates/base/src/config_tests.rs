@@ -1485,6 +1485,7 @@ fn the_color_theme_defaults_and_ignores_unknown_names() {
     assert_eq!(Config::default().theme, "default");
     assert_eq!(Config::parse("set theme dracula").theme, "dracula");
     assert_eq!(Config::parse("set theme solarized-light").theme, "solarized-light");
+    assert_eq!(Config::parse("set theme auto").theme, "auto");
     // 오타 하나로 팔레트가 사라지면 안 된다 — 기본으로 남는다.
     assert_eq!(Config::parse("set theme nope").theme, "default");
 }

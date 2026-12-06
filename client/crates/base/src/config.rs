@@ -756,7 +756,7 @@ impl Config {
                 // 판정이다).
                 // 모르는 테마는 버린다(기본으로 남는다 — `cursor-style` 과 같은 판정).
                 "theme" => {
-                    if crate::color_theme::find(value.trim()).is_some() {
+                    if crate::color_theme::is_valid(value.trim()) {
                         config.theme = value.trim().to_owned();
                     }
                 }

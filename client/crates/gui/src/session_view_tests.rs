@@ -17288,3 +17288,49 @@ fn the_default_color_theme_is_the_old_hardcoded_palette() {
         assert_eq!(named(color), want, "{color:?}");
     }
 }
+
+/// pytmux-786 2조각: OS 외관 이벤트가 **뷰까지** 닿아 `theme auto` 의 캔버스 팔레트를 바꾼다.
+///
+/// 헤드리스 플랫폼의 `system_theme()` 은 늘 Light 라(`warpui_core` test delegate), 어두움으로
+/// 세워 둔 뒤 **우리 콜백**(`app_callbacks().on_os_appearance_changed`)을 부르면 밝은 테마로
+/// 넘어가야 한다 — 콜백이 안 달렸거나 `system_theme()` 을 안 읽거나 전역을 안 갱신하면 운다.
+/// 전역을 잠깐 흔들므로 끝에서 반드시 되돌린다(드롭 가드).
+#[test]
+fn the_os_appearance_event_switches_the_auto_theme_palette() {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            set_active_theme("default");
+            set_os_dark(true);
+        }
+    }
+    let _restore = Restore;
+    let table = base::color_theme::COLOR_THEMES;
+    let dark_bg = rgb(table[base::color_theme::resolve_index("auto", true)].bg);
+    let light_bg = rgb(table[base::color_theme::resolve_index("auto", false)].bg);
+    assert_ne!(dark_bg, light_bg);
+
+    set_active_theme("auto");
+    set_os_dark(true);
+    assert_eq!(canvas_bg(), dark_bg, "어두운 OS 의 auto");
+    warpui::App::test((), |mut app| async move {
+        app.update(|ctx| {
+            let mut cb = crate::app_callbacks()
+                .on_os_appearance_changed
+                .expect("OS 외관 콜백이 달려 있어야 한다");
+            cb(ctx);
+        });
+    });
+    assert_eq!(canvas_bg(), light_bg, "이벤트 뒤 밝은 OS 의 auto");
+
+    // 고정 테마는 이벤트를 무시한다.
+    set_active_theme("dracula");
+    set_os_dark(true);
+    warpui::App::test((), |mut app| async move {
+        app.update(|ctx| {
+            let mut cb = crate::app_callbacks().on_os_appearance_changed.unwrap();
+            cb(ctx);
+        });
+    });
+    assert_eq!(canvas_bg(), rgb(table[base::color_theme::index_of("dracula")].bg));
+}

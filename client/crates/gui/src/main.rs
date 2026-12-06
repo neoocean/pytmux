@@ -233,8 +233,16 @@ pub(crate) fn quit_now() -> ! {
 fn app_callbacks() -> platform::AppCallbacks {
     platform::AppCallbacks {
         on_should_close_window: Some(Box::new(|_window_id, _ctx| quit_now())),
+        // OS 라이트/다크가 바뀌면 `theme auto` 의 캔버스가 따라간다(pytmux-786 2조각).
+        on_os_appearance_changed: Some(Box::new(os_appearance_changed)),
         ..Default::default()
     }
+}
+
+/// OS 외관 이벤트의 몸 — 새 값을 읽어 캔버스에 걸고 모든 뷰를 다시 그리게 한다.
+fn os_appearance_changed(ctx: &mut warpui::AppContext) {
+    session_view::set_os_dark(ctx.system_theme() == warpui::platform::SystemTheme::Dark);
+    ctx.invalidate_all_views();
 }
 
 fn plan_for(args: Args) -> Plan {
@@ -488,6 +496,8 @@ fn main() -> Result<()> {
     })));
 
     let _ = app_builder.run(move |ctx| {
+        // `theme auto` 의 첫 값 — 뷰를 만들기 전에 OS 외관을 읽는다(pytmux-786 2조각).
+        session_view::set_os_dark(ctx.system_theme() == warpui::platform::SystemTheme::Dark);
         // core 의 키 바인딩 표를 GUI 키맵에 등록한다(뷰를 만들기 전에).
         root_view::init(ctx);
         match link {
@@ -769,6 +779,7 @@ mod tests {
         );
         // 나머지 자리는 비워 둔다 — 필요 없는 훅을 채우면 상류의 미검증 경로가 는다.
         let callbacks = app_callbacks();
+        assert!(callbacks.on_os_appearance_changed.is_some(), "OS 외관 따라가기 배선");
         assert!(callbacks.on_should_terminate_app.is_none());
         assert!(callbacks.on_window_will_close.is_none());
     }

@@ -79,7 +79,33 @@ pub static COLOR_THEMES: &[ColorTheme] = &[
 
 /// 설정 화면이 보이는 어휘(`SettingKind::ConfigEnum` 의 값 목록). 표와 같은 차례다
 /// (`color_theme_names_match_the_table` 가 잰다).
-pub static COLOR_THEME_NAMES: &[&str] = &["default", "solarized-dark", "solarized-light", "dracula"];
+/// 끝의 `auto` 는 표의 칸이 아니라 **OS 외관을 따르는 이름**이다(pytmux-786 2조각).
+pub static COLOR_THEME_NAMES: &[&str] =
+    &["default", "solarized-dark", "solarized-light", "dracula", AUTO];
+
+/// OS 외관을 따르는 테마 이름.
+pub const AUTO: &str = "auto";
+/// `auto` 가 OS 가 어두울 때 고르는 표의 이름.
+pub const AUTO_DARK: &str = "default";
+/// `auto` 가 OS 가 밝을 때 고르는 표의 이름.
+pub const AUTO_LIGHT: &str = "solarized-light";
+
+/// 설정 값으로 받을 수 있는 이름인가(표의 이름이거나 `auto`).
+#[must_use]
+pub fn is_valid(name: &str) -> bool {
+    name == AUTO || find(name).is_some()
+}
+
+/// 이름과 OS 외관으로 **실제로 쓸 표의 칸**을 고른다 — 창 없이 시험하는 순수 함수.
+/// `auto` 는 어두운 OS 에서 [`AUTO_DARK`], 밝은 OS 에서 [`AUTO_LIGHT`]. 모르는 이름은 0(기본).
+#[must_use]
+pub fn resolve_index(name: &str, os_dark: bool) -> usize {
+    if name == AUTO {
+        index_of(if os_dark { AUTO_DARK } else { AUTO_LIGHT })
+    } else {
+        index_of(name)
+    }
+}
 
 /// 이름으로 찾는다. 모르는 이름이면 `None`(호출부는 기본으로 떨어진다).
 #[must_use]
@@ -100,7 +126,9 @@ mod tests {
     #[test]
     fn color_theme_names_match_the_table() {
         let from_table: Vec<&str> = COLOR_THEMES.iter().map(|t| t.name).collect();
-        assert_eq!(from_table, COLOR_THEME_NAMES);
+        assert_eq!(from_table[..], COLOR_THEME_NAMES[..from_table.len()]);
+        assert_eq!(COLOR_THEME_NAMES.last(), Some(&AUTO));
+        assert_eq!(COLOR_THEME_NAMES.len(), from_table.len() + 1);
     }
 
     #[test]
@@ -108,5 +136,20 @@ mod tests {
         assert_eq!(index_of("nope"), 0);
         assert_eq!(index_of("dracula"), 3);
         assert!(find("nope").is_none());
+    }
+
+    #[test]
+    fn auto_follows_the_os_appearance_and_others_ignore_it() {
+        assert_eq!(COLOR_THEMES[resolve_index("auto", true)].name, "default");
+        assert_eq!(COLOR_THEMES[resolve_index("auto", false)].name, "solarized-light");
+        // 고정 테마는 OS 가 어떻든 그대로다.
+        assert_eq!(COLOR_THEMES[resolve_index("dracula", false)].name, "dracula");
+        assert_eq!(COLOR_THEMES[resolve_index("dracula", true)].name, "dracula");
+        assert_eq!(resolve_index("nope", false), 0);
+        assert!(is_valid("auto") && is_valid("dracula") && !is_valid("nope"));
+        // 어두운 쪽은 어둡고 밝은 쪽은 밝다(표가 뒤바뀌면 운다).
+        let lum = |c: [u8; 3]| u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2]);
+        assert!(lum(COLOR_THEMES[resolve_index("auto", true)].bg) < 3 * 128);
+        assert!(lum(COLOR_THEMES[resolve_index("auto", false)].bg) > 3 * 128);
     }
 }

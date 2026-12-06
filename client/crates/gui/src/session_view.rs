@@ -304,15 +304,60 @@ fn to_gui_color(color: &CellColor) -> ColorU {
 ///
 /// 프로세스 전역이다 — `named`·`colors` 가 자유 함수라 뷰를 못 받는다. 쓰는 자리는 설정을
 /// 들이는 세 곳(`set_active_theme`)뿐이다. 0 = 기본 = 종전에 박혀 있던 팔레트.
-static ACTIVE_THEME: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+///
+/// 저장소는 제품에서는 프로세스 전역(원자값)이고, **시험에서는 스레드별**이다 — 시험이 병렬로 돌며
+/// 뷰를 만들 때마다 `set_active_theme` 가 불려 전역이면 OS 외관 시험이 남의 호출에 덮인다.
+#[cfg(not(test))]
+mod theme_state {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+    static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+    static AUTO: AtomicBool = AtomicBool::new(false);
+    static OS_DARK: AtomicBool = AtomicBool::new(true);
+    pub fn set(index: usize, auto: bool) {
+        ACTIVE.store(index, Relaxed);
+        AUTO.store(auto, Relaxed);
+    }
+    pub fn set_os_dark(dark: bool) {
+        OS_DARK.store(dark, Relaxed);
+    }
+    pub fn get() -> (usize, bool, bool) {
+        (ACTIVE.load(Relaxed), AUTO.load(Relaxed), OS_DARK.load(Relaxed))
+    }
+}
+#[cfg(test)]
+mod theme_state {
+    use std::cell::Cell;
+    thread_local! {
+        static STATE: Cell<(usize, bool, bool)> = const { Cell::new((0, false, true)) };
+    }
+    pub fn set(index: usize, auto: bool) {
+        STATE.with(|s| s.set((index, auto, s.get().2)));
+    }
+    pub fn set_os_dark(dark: bool) {
+        STATE.with(|s| s.set((s.get().0, s.get().1, dark)));
+    }
+    pub fn get() -> (usize, bool, bool) {
+        STATE.with(Cell::get)
+    }
+}
 
-/// 설정의 테마 이름을 캔버스에 건다(모르는 이름 = 기본).
+/// 설정의 테마 이름을 캔버스에 건다(모르는 이름 = 기본 · `auto` = OS 외관).
 pub(crate) fn set_active_theme(name: &str) {
-    ACTIVE_THEME.store(base::color_theme::index_of(name), std::sync::atomic::Ordering::Relaxed);
+    theme_state::set(base::color_theme::index_of(name), name == base::color_theme::AUTO);
+}
+
+/// OS 외관이 바뀌었다(기동 때 첫 값 · 이벤트). `auto` 가 아니면 화면은 그대로다.
+pub(crate) fn set_os_dark(dark: bool) {
+    theme_state::set_os_dark(dark);
 }
 
 fn active_theme() -> &'static base::color_theme::ColorTheme {
-    let i = ACTIVE_THEME.load(std::sync::atomic::Ordering::Relaxed);
+    let (index, auto, os_dark) = theme_state::get();
+    let i = if auto {
+        base::color_theme::resolve_index(base::color_theme::AUTO, os_dark)
+    } else {
+        index
+    };
     &base::color_theme::COLOR_THEMES[i.min(base::color_theme::COLOR_THEMES.len() - 1)]
 }
 
