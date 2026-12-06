@@ -17164,6 +17164,36 @@ fn a_handled_key_leaves_for_the_server_without_a_pump_tick() {
     assert!(view.pending.is_empty(), "보낸 것이 큐에 남았다");
 }
 
+/// E2 표식(pytmux-782 설계 §5) — 키 · 그 뒤 화면 · 그 뒤 그림이 **표본 하나**를 닫는다.
+/// 세 자리(`handle_key` · 화면 메시지 · `render`)가 다 실제로 부르는지를 잰다 — 셋 중
+/// 하나의 호출을 지우면 표본이 0 이다(호출부 오라클).
+#[test]
+fn a_key_its_echo_and_the_next_paint_close_one_latency_sample() {
+    use warpui::platform::WindowStyle;
+    use warpui::{EntityIdSet, Presenter, WindowInvalidation};
+    warpui::App::test((), |mut app| async move {
+        let (link, tx, _sent) = ServerLink::detached("/tmp/test.sock");
+        let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        view.handle_key(Key::Char('a'), Mods::NONE);
+        tx.send(LinkEvent::Message(Box::new(screen_with_cursor(3, 2)))).unwrap();
+        view.pump_headless();
+        assert!(view.runtime_stats().key_ms.is_empty(), "그리기 전에 표본을 닫았다");
+        let (window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        let mut presenter = Presenter::new(window_id);
+        let root = app.root_view_id(window_id).unwrap();
+        app.update(move |ctx| {
+            let mut updated = EntityIdSet::default();
+            updated.insert(root);
+            presenter.invalidate(WindowInvalidation { updated, ..Default::default() }, ctx);
+            presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
+            let samples = handle.read(&*ctx, |v, _| v.runtime_stats().key_ms);
+            assert_eq!(samples.len(), 1, "키·에코·그림이 표본 하나가 아니다: {samples:?}");
+        })
+    })
+}
+
 #[test]
 fn key_paste_key_keep_their_order_on_the_wire() {
     let (mut view, tx, sent) = harness();

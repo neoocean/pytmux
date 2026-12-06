@@ -626,6 +626,8 @@ pub struct SessionView {
     last_render: std::cell::Cell<Option<Instant>>,
     /// 최근 프레임 간격(ms · 최대 [`base::diag::FRAME_WINDOW`] 개).
     frame_ms: std::cell::RefCell<std::collections::VecDeque<f64>>,
+    /// 키→화면 지연(E2 · pytmux-782) — `render(&self)` 가 표본을 닫으므로 `RefCell`.
+    key_echo: std::cell::RefCell<base::diag::KeyEcho>,
     /// 마지막으로 그린 캔버스의 칸 수 — 한 프레임에 실제로 한 그리기 일의 크기다.
     painted_cells: std::cell::Cell<usize>,
     /// 입력기 배지(`한`/`EN`) — OS 에 물어본 값. 모르면 `None`(배지를 안 그린다).
@@ -1134,6 +1136,7 @@ impl SessionView {
             frames: std::cell::Cell::new(0),
             last_render: std::cell::Cell::new(None),
             frame_ms: std::cell::RefCell::new(std::collections::VecDeque::new()),
+            key_echo: std::cell::RefCell::new(base::diag::KeyEcho::default()),
             painted_cells: std::cell::Cell::new(0),
             ime_badge: None,
             preedit: String::new(),
@@ -1618,6 +1621,15 @@ impl SessionView {
         // 보낸다. 큐 전체를 쌓인 순서대로 비우므로 키·붙여넣기·크기·명령의 앞뒤는 그대로다
         // (따로 소켓에 쓰는 길을 두지 않는다). hello 미룸 가드도 같은 함수가 지킨다.
         if !self.pending.is_empty() {
+            // E2 표식(pytmux-782 설계 §5): **패널로 가는** 키만 시계를 연다 — 명령·크기는
+            //   화면 에코가 따라오는 일이 아니다.
+            if self
+                .pending
+                .iter()
+                .any(|o| matches!(o, Outgoing::Input(_) | Outgoing::InputToPane { .. }))
+            {
+                self.key_echo.borrow_mut().key(Instant::now());
+            }
             self.flush_outgoing();
         }
         dirty
@@ -6121,7 +6133,14 @@ impl SessionView {
                             matches!(other, ServerMessage::RestartCheck { .. });
                         let was_search_results =
                             matches!(other, ServerMessage::SearchResults(_));
+                        let was_screen = matches!(
+                            other,
+                            ServerMessage::Screen(_) | ServerMessage::ScreenDelta(_)
+                        );
                         let changed = self.state.apply(other);
+                        if was_screen && changed {
+                            self.key_echo.borrow_mut().screen(Instant::now());
+                        }
                         // 블록 고르기 자리를 **받은 것에 맞춰** 접는다(pytmux-605 · 정본
                         // `handle_message`/`forget_panes` → `_clamp_pick`) — 빈 `blocks` 나
                         // 사라진 패널이면 `[block]` 모드째 나간다.
@@ -10770,6 +10789,7 @@ impl SessionView {
             pid: std::process::id(),
             frames: self.frames.get(),
             frame_ms: self.frame_ms.borrow().iter().copied().collect(),
+            key_ms: self.key_echo.borrow().samples(),
             // 위 머리말 — 상류가 크기를 안 내준다.
             glyph_cache: None,
             scene_nodes: None,
@@ -15071,6 +15091,7 @@ impl View for SessionView {
                 window.pop_front();
             }
         }
+        self.key_echo.borrow_mut().rendered(now);
         let mut column = Flex::column().with_main_axis_size(MainAxisSize::Max);
         // ★ 머리줄은 **여기 없다**(`pytmux-1`) — 이 열의 첫 줄이 아니라 창의 맨 위
         //   한 줄로 나갔다(아래 `render` 꼬리의 `titlebar::row`). 종전에는 앱 이름과

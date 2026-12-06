@@ -648,6 +648,8 @@ pub static EN: &[(&str, &str)] = &[
     ("최댓값", "max"),
     ("최근 표본", "recent samples"),
     ("프레임 시간 표본이 아직 없습니다", "No frame-time samples yet"),
+    ("키→화면 중앙값", "Key→screen median"),
+    ("키→화면 표본이 아직 없습니다", "No key→screen samples yet"),
     ("글리프 캐시", "Glyph cache"),
     ("씬 원소", "Scene elements"),
     ("그린 칸", "Cells painted"),
