@@ -921,6 +921,34 @@ def _sync_disabled_by_env() -> bool:
                 or os.environ.get("PYTMUX_NO_DB_MIGRATE"))
 
 
+# 취소된 워커가 이미 돌고 있는 한 바퀴를 기다려 주는 상한(초). 그 바퀴는 스레드라 취소가
+# 못 멈추고, 그 스레드가 연 DB 연결은 바퀴 끝(`_sync_once` 의 finally)에서만 닫힌다.
+_CANCEL_GRACE = 5.0
+
+
+async def _run_cycle(server, loop, client):
+    """한 바퀴를 executor 에서 돌린다 — 취소돼도 **그 바퀴가 끝날 때까지 짧게 기다린다**.
+
+    ☠ 종전엔 서버 종료가 워커를 취소하면 `await run_in_executor` 만 풀리고 스레드는 계속
+    돌았다. 그 바퀴가 연 토큰 DB 연결은 바퀴 끝에서야 닫히므로, 종료 직후 그 파일을 지우려는
+    쪽(시험 teardown · Windows 는 열린 파일을 못 지운다)과 경주했다(pytmux-776 · CI windows
+    3.13: 닫힌 포트에 붙는 데 걸리는 동안 teardown 이 먼저 왔다). 진행 중인 바퀴는
+    `server._token_sync_inflight` 로도 드러낸다 — 거두는 쪽이 그것을 기다릴 수 있게."""
+    import asyncio
+    fut = loop.run_in_executor(None, _sync_once, client)
+    server._token_sync_inflight = fut
+    try:
+        await asyncio.shield(fut)
+    except asyncio.CancelledError:
+        await asyncio.wait({fut}, timeout=_CANCEL_GRACE)
+        if fut.done() and not fut.cancelled():
+            fut.exception()            # 취소된 뒤의 실패는 삼킨다(미회수 경고 방지)
+        raise
+    finally:
+        if getattr(server, "_token_sync_inflight", None) is fut:
+            server._token_sync_inflight = None
+
+
 async def run_worker(server, make_client=None, sleep=None):
     """서버 수명 동안 도는 주기 워커. 설정이 off 면 그냥 잠만 잔다(켜면 다음
     주기에 붙는다 — 재시작 없이 토글되게).
@@ -940,7 +968,7 @@ async def run_worker(server, make_client=None, sleep=None):
         try:
             client = (make_client or _client_for)(server)
             loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, _sync_once, client)
+            await _run_cycle(server, loop, client)
             fails = 0
         except asyncio.CancelledError:
             raise

@@ -1318,3 +1318,47 @@ async def test_a_sync_cycle_closes_the_connection_it_opened_on_its_thread():
     assert opened, "한 바퀴가 DB 를 열지도 않았다 — 시험이 재는 것이 없다"
     assert seen["left"] is None, "스레드의 연결이 남았다"
     assert seen["states"] and all(x == "closed" for x in seen["states"]), seen["states"]
+
+
+async def test_a_cancelled_worker_waits_for_its_in_flight_cycle_to_finish():
+    """서버 종료가 워커를 취소해도 **이미 도는 한 바퀴가 끝난 뒤에** 워커가 끝난다(pytmux-776).
+
+    그 바퀴는 executor 스레드라 취소가 못 멈추고, 그 바퀴가 연 DB 연결은 바퀴 끝에서만
+    닫힌다. 종전엔 워커가 곧바로 끝나 거두는 쪽이 아직 열린 파일을 지우려 했다(CI windows
+    3.13 「임시 토큰 DB 가 남았다」). 진행 중인 바퀴는 `_token_sync_inflight` 로도 보인다."""
+    import asyncio
+    import threading
+
+    class Srv:
+        running = True
+        token_sync = "server"
+        token_sync_url = "https://x"
+        token_sync_sec = 60
+        token_sync_accounts = ""
+        token_sync_encrypt = True
+
+    started, release, finished = threading.Event(), threading.Event(), []
+
+    def slow_cycle(_client):
+        started.set()
+        release.wait(5)
+        finished.append(True)
+        return {}
+
+    srv = Srv()
+    with harness.patched(tokensync, _sync_once=slow_cycle), \
+            harness.patched(os, environ={**os.environ, "PYTMUX_TOKEN_SYNC_URL": "https://x"}):
+        task = asyncio.ensure_future(tokensync.run_worker(srv, make_client=lambda s: object()))
+        assert await harness.wait_for(started.is_set, timeout=5.0), "한 바퀴가 안 시작됐다"
+        assert getattr(srv, "_token_sync_inflight", None) is not None, "진행 중인 바퀴가 안 보인다"
+        task.cancel()
+        # 부정 단언 — 0.2초 안에 끝나면 안 된다(고정 sleep 대신 그 태스크를 시한 걸고 기다린다)
+        done, _ = await asyncio.wait({task}, timeout=0.2)
+        assert not done, "워커가 도는 바퀴를 두고 먼저 끝났다"
+        release.set()
+        try:
+            await asyncio.wait_for(task, 5.0)
+        except asyncio.CancelledError:
+            pass
+    assert finished, "바퀴가 끝나기 전에 워커가 끝났다"
+    assert getattr(srv, "_token_sync_inflight", None) is None

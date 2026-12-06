@@ -528,6 +528,12 @@ async def teardown(srv, task, sock, allow_errors=False):
     # 서버가 쥔 토큰 DB 연결을 **닫고** 지운다 — Windows 는 열린 파일을 못 지운다. 종전엔
     # 연결이 가비지로 거둬지길 기다렸는데, 3.13 에서는 gc.collect 뒤에도 남아 매번
     # 「임시 토큰 DB 가 남았다」였다(pytmux-773 · CI windows 3.13).
+    # 취소가 못 멈춘 토큰 동기화 한 바퀴(스레드)가 아직 돌면 끝나기를 기다린다 — 그 바퀴가 연
+    # DB 연결은 바퀴 끝에서 닫힌다(pytmux-776 · CI windows 3.13 「임시 토큰 DB 가 남았다」).
+    # `_reap_serve` 의 2초 시한보다 그 바퀴가 길 수 있다.
+    inflight = getattr(srv, "_token_sync_inflight", None)
+    if inflight is not None:
+        await asyncio.wait({inflight}, timeout=20.0)
     db = getattr(srv, "_tokens_db", None)
     if db is not None and hasattr(db, "close"):
         try:
