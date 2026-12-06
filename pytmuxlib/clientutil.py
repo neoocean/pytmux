@@ -5,6 +5,7 @@ client.py 의 거대 클로저(build_client_app)에서 분리한, 클로저 상�
 그대로 import 해 쓰므로 동작은 불변이다."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -672,14 +673,13 @@ ANSI_PALETTE_THEME = TerminalTheme(
 
 
 # p4v-tui 와 동일한 textual-dark 테마 색을 따른다(없으면 폴백).
-_THEME_FALLBACK = {
-    "primary": "#0178D4", "secondary": "#004578", "accent": "#FEA62B",
-    "background": "#121212", "surface": "#1E1E1E", "panel": "#242F38",
-    "foreground": "#E0E0E0", "success": "#4EBF71", "warning": "#FEA62B",
-    "error": "#B93C5B",
-    "primary-darken-2": "#0053AA",   # Claude 헤더 배경(진한 파랑)
-    "primary-darken-3": "#004295",   # 명령 프롬프트 명령어 배경(옅은 진파랑)
-}
+# 값 정본은 언어 중립 스펙 `pytmuxlib/spec/theme_fallback.json` 이다(pytmux-779 슬라이스 2):
+# 키 순서·값은 종전 리터럴 그대로이고, GUI 픽스처 생성기도 같은 파일을 읽는다.
+# 주석 모음(종전 리터럴 옆 주석): primary-darken-2 = Claude 헤더 배경(진한 파랑),
+# primary-darken-3 = 명령 프롬프트 명령어 배경(옅은 진파랑).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spec",
+                       "theme_fallback.json"), encoding="utf-8") as _fp:
+    _THEME_FALLBACK = json.load(_fp)["colors"]
 
 # P5: (테마이름, 변수명) → 해석색 캐시. theme_color 는 _composite·상태바·clientstatus
 # 가 프레임/세그먼트마다 호출하는데, 매번 try/except + 이중 dict.get 였다. 활성 테마가

@@ -24,7 +24,7 @@
 
 # 어휘의 정본은 무엇인가
 
-`clientutil._THEME_FALLBACK` 이다. 정본은 활성 Textual 테마의 변수를 먼저 보고 없으면
+`pytmuxlib/spec/theme_fallback.json` 이다(정본 `clientutil._THEME_FALLBACK` 이 그 파일을 읽는다). 정본은 활성 Textual 테마의 변수를 먼저 보고 없으면
 이 표로 떨어지므로, **이 표의 키가 곧 "정본이 뜻을 아는 이름"의 전부**다. 플러그인이
 그 밖의 이름을 쓰면 정본에서도 `white` 로 떨어지니 그건 플러그인 쪽 결함이다.
 
@@ -58,8 +58,10 @@ def main():
         "crates", "proto", "tests", "fixtures", "theme_names.json"))
     args = ap.parse_args()
 
-    sys.path.insert(0, os.path.abspath(args.pytmux))
-    from pytmuxlib.clientutil import _THEME_FALLBACK  # noqa: E402
+    # pytmux-779: 정본을 import 하지 않고 언어 중립 스펙을 직접 읽는다(정본도 같은 파일을 읽는다).
+    spec = os.path.join(os.path.abspath(args.pytmux), "pytmuxlib", "spec", "theme_fallback.json")
+    with open(spec, encoding="utf-8") as fp:
+        _THEME_FALLBACK = json.load(fp)["colors"]
 
     names = sorted(_THEME_FALLBACK)
 

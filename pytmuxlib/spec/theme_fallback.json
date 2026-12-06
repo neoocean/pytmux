@@ -1,0 +1,17 @@
+{
+ "_comment": "의미 색 이름 -> 폴백 hex. 정본(clientutil._THEME_FALLBACK)이 이 파일을 읽고, 픽스처 생성기(client/scripts/gen_theme_names.py)도 이 파일을 읽는다(pytmux-779). 키 순서 = 정본 dict 순서.",
+ "colors": {
+  "primary": "#0178D4",
+  "secondary": "#004578",
+  "accent": "#FEA62B",
+  "background": "#121212",
+  "surface": "#1E1E1E",
+  "panel": "#242F38",
+  "foreground": "#E0E0E0",
+  "success": "#4EBF71",
+  "warning": "#FEA62B",
+  "error": "#B93C5B",
+  "primary-darken-2": "#0053AA",
+  "primary-darken-3": "#004295"
+ }
+}

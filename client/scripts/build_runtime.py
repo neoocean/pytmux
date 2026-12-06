@@ -247,6 +247,10 @@ def stage_pytmux(root: str, wheels: list[bytes]) -> None:
 # 뺄까»가 아니라 «무엇만 넣나»로 고른다: 소스 확장자만, 그리고 데이터 디렉터리 이름은 아예 안 들어간다.
 SOURCE_EXT = (".py", ".ps1", ".sh")
 NEVER_DIRS = {"__pycache__", "db", "captures", "reports"}
+# 언어 중립 스펙(pytmux-779): `.json` 은 **`spec/` 디렉터리 안에서만** 싣는다 — 다른 자리의
+# json(플러그인 데이터·설정 사본)은 여전히 안 들어간다. 정본이 import 때 읽으므로 빠지면 기동이 죽는다.
+SPEC_DIR = "spec"
+SPEC_EXT = (".json",)
 MAX_SOURCE_BYTES = 1 << 20   # 1MB 넘는 «소스»는 소스가 아니다 — 멈춘다
 
 
@@ -254,7 +258,8 @@ def copy_source_tree(src: str, dest: str) -> None:
     for base, dirs, files in os.walk(src):
         dirs[:] = sorted(d for d in dirs if d not in NEVER_DIRS and not d.startswith("."))
         for name in sorted(files):
-            if not name.endswith(SOURCE_EXT):
+            in_spec = os.path.basename(base) == SPEC_DIR and name.endswith(SPEC_EXT)
+            if not (name.endswith(SOURCE_EXT) or in_spec):
                 continue
             full = os.path.join(base, name)
             if os.path.getsize(full) > MAX_SOURCE_BYTES:
