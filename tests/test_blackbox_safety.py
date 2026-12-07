@@ -7,6 +7,7 @@
      `stop` 의 신원 확인을 지우면 → `test_stop_does_not_shoot_a_pid_that_is_not_ours`
   ⑶ `_guard_endpoint`(두 하니스의 `connect` 가 함께 부른다)를 지우면 → `test_connect_ignores_the_live_home_in_this_process_env`
      (Windows) · `test_connect_refuses_endpoints_outside_scratch`
+     · `test_connect_raw_refuses_endpoints_outside_scratch`(hello 없이 첫 프레임을 보내는 `connect_raw`)
      `_assert_isolated` 를 지우면 → `test_start_refuses_when_state_would_land_outside_scratch`
 
 ⛔ 여기서 «라이브» 는 전부 **이 시험이 만든 가짜**다(스크래치 디렉터리 + 이 프로세스의 리스너).
@@ -123,6 +124,36 @@ async def test_connect_refuses_endpoints_outside_scratch():
                 assert live.hits == 0, "%s: 가짜 라이브에 %d 번 닿았다" % (cls.__name__, live.hits)
         finally:
             bb.cleanup()
+
+
+async def test_connect_raw_refuses_endpoints_outside_scratch():
+    """⑶ hello 를 만들지 않는 `CmdServer.connect_raw`(핸드셰이크·단발 요청 시험용)도 같은 가드를
+    지난다 — 기본 엔드포인트(이 프로세스 환경의 홈을 보지 않는다)와 스크래치 밖 명시 엔드포인트 둘 다."""
+    from blackbox_cmd import CmdServer
+    bb = CmdServer()
+    try:
+        async with _FakeLive() as live:
+            bb.endpoint = bb._assert_isolated()
+            try:
+                c = await bb.connect_raw({"t": "list"})
+            except (OSError, ConnectionError, BlackboxError):
+                c = None
+            if c is not None:
+                c.close()
+            for ep in ("tcp:127.0.0.1:%d" % live.port, os.path.join(live.state, "default.sock")):
+                try:
+                    c2 = await bb.connect_raw({"t": "list"}, endpoint=ep)
+                except BlackboxError:
+                    continue
+                except (OSError, ConnectionError):
+                    raise AssertionError("connect_raw: 가드 없이 연결을 시도했다: %s" % ep)
+                c2.close()
+                raise AssertionError("connect_raw: 스크래치 밖 엔드포인트에 연결했다: %s" % ep)
+            await _settle()
+            assert live.hits == 0, "connect_raw 가 가짜 라이브에 %d 번 닿았다" % live.hits
+            assert c is None, "connect_raw: 스크래치에 서버가 없는데 연결이 섰다: %s" % bb.endpoint
+    finally:
+        bb.cleanup()
 
 
 async def test_start_refuses_when_state_would_land_outside_scratch():

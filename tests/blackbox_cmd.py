@@ -39,6 +39,9 @@ from contextlib import asynccontextmanager
 import blackbox as _bb
 from blackbox import BlackboxError, Client, PYTMUX_PY  # noqa: F401  (재노출)
 
+#: 이 하니스가 hello 에 싣는 와이어 프로토콜 버전(교체 대상 층의 값 — 핸드셰이크 시험이 «다른 버전» 을 만들 때 쓴다).
+WIRE_PROTO = _bb._WIRE_PROTO
+
 from qa.env import HomeSlot as _HomeSlot      # 신원 확인(명령줄 + 생성 시각)의 정본
 from qa.env import _alive as _qa_alive        # Windows 에서도 안전한 «살아 있나»
 
@@ -275,6 +278,18 @@ class CmdServer(_bb.BlackboxServer):
         if caps is not None:
             hello["caps"] = caps if isinstance(caps, str) else list(caps)
         await _bb._wire_write(writer, hello)
+        c = QClient(reader, writer)
+        self.clients.append(c)
+        return c
+
+    async def connect_raw(self, first, endpoint=None) -> "QClient":
+        """hello 를 **만들지 않고** `first` 를 첫 프레임으로 그대로 보낸다(핸드셰이크 계약 시험 ·
+        단발 요청 `control`/`list`). 토큰을 실을지는 호출부가 정한다 — 그래서 «토큰 없음» 도 잰다.
+        ⛔ 엔드포인트 가드(`_guard_endpoint`)는 `connect` 와 같다 — 스크래치 밖에는 안 붙는다."""
+        ep = endpoint or self.endpoint
+        pf, _tok = self._guard_endpoint(ep)
+        reader, writer = await _bb._wire_ipc.open_connection(ep, portfile=pf)
+        await _bb._wire_write(writer, first)
         c = QClient(reader, writer)
         self.clients.append(c)
         return c

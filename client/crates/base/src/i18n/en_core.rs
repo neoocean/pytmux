@@ -774,4 +774,8 @@ pub static EN: &[(&str, &str)] = &[
     ("출력 {n}줄 — 마지막 줄: {last}", "{n} lines of output — last line: {last}"),
     ("패널 낭독 일시중지", "Pane reading paused"),
     ("패널 낭독 재개", "Pane reading resumed"),
+    // ── secure_input.rs — 상태줄 자물쇠(pytmux-794) ──
+    ("보안 입력", "Secure input"),
+    ("보안 입력(대기)", "Secure input (paused)"),
+    ("보안 입력(macOS 전용)", "Secure input (macOS only)"),
 ];

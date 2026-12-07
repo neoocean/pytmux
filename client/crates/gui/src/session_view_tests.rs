@@ -17488,3 +17488,147 @@ fn keys_do_not_reach_the_pane_while_the_server_gone_panel_is_up() {
     );
     assert!(!view.quit_requested(), "단추 밖 키가 앱을 끝냈다");
 }
+
+// ── pytmux-795 S2 · 패널 본문 낭독 배선 ──────────────────────────────────────────
+
+/// 한 패널(`layout_one_pane`)의 화면 메시지.
+fn a11y_screen(rows: &[&str]) -> ServerMessage {
+    let rows: Vec<serde_json::Value> =
+        rows.iter().map(|r| serde_json::json!([[r, {}]])).collect();
+    serde_json::from_value(serde_json::json!({
+        "t": "screen", "pane": 1, "rows": rows, "cursor": [0, 0], "wrap": [], "top": 0
+    }))
+    .unwrap()
+}
+
+/// pytmux-795 S2 — 활성 패널에 새로 생긴 글이 **`pump` 를 지나** 화면 낭독기 방송으로 나간다.
+/// 첫 화면은 무음이고, 새 줄만 읽는다(이미 있던 프롬프트를 다시 읽지 않는다).
+/// 디바운스는 0 으로 둔다 — 박자는 아래 `pane_text_waits_for_quiet…` 가 시각을 넘겨 잰다
+/// (고정 sleep 없이).
+/// 뮤테이션: `pump` 의 `read_pane_text` 호출을 지우면 이 시험이 떨어진다.
+/// ⚠ VoiceOver 가 실제로 읽는지는 여기서 못 잰다(사람 몫).
+#[test]
+fn new_pane_output_is_read_to_the_screen_reader() {
+    use warpui::platform::WindowStyle;
+
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        view.a11y_text = base::announce_text::PaneTextReader::new(base::announce_text::TextLimits {
+            debounce_ms: 0,
+            ..Default::default()
+        });
+        for msg in [layout_one_pane(), a11y_screen(&["$ "])] {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        let (_window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        app.update(move |ctx| {
+            handle.update(ctx, |view, vctx| {
+                view.pump(vctx);
+                assert!(view.a11y_log_for_test.is_empty(), "첫 화면을 읽었다: {:?}", view.a11y_log_for_test);
+                let out = a11y_screen(&["$ ls", "a.txt  b.txt", "$ "]);
+                tx.send(LinkEvent::Message(Box::new(out))).unwrap();
+                view.pump(vctx);
+                let log = view.a11y_log_for_test.clone();
+                assert!(
+                    log.iter().any(|l| l.contains("a.txt  b.txt")),
+                    "새 출력 줄이 방송되지 않았다: {log:?}"
+                );
+                assert!(
+                    !log.iter().any(|l| l.starts_with("$ ")),
+                    "이미 있던 프롬프트 줄을 통째로 다시 읽었다(증분이 아니다): {log:?}"
+                );
+                // 대조군 — 같은 화면이 또 와도 다시 읽지 않는다.
+                let before = view.a11y_log_for_test.len();
+                tx.send(LinkEvent::Message(Box::new(a11y_screen(&["$ ls", "a.txt  b.txt", "$ "]))))
+                    .unwrap();
+                view.pump(vctx);
+                assert_eq!(view.a11y_log_for_test.len(), before, "바뀐 것이 없는데 또 읽었다");
+            });
+        });
+    });
+}
+
+/// 디바운스·상한·재접속 — 뷰의 창 없는 절반(`pane_text_line`)에 **시각을 넘겨** 잰다.
+#[test]
+fn pane_text_waits_for_quiet_caps_floods_and_resets_on_reconnect() {
+    let (mut view, tx, _sent) = harness();
+    for msg in [layout_one_pane(), a11y_screen(&["$ "])] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    let limits = view.a11y_text.limits();
+    assert_eq!(view.pane_text_line(0), None, "첫 화면을 읽었다");
+    // 새 줄이 와도 디바운스가 차기 전에는 안 읽는다.
+    tx.send(LinkEvent::Message(Box::new(a11y_screen(&["$ make", "ok"])))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.pane_text_line(10), None, "디바운스 전에 읽었다");
+    let said = view.pane_text_line(10 + limits.debounce_ms).expect("조용해진 뒤에도 안 읽었다");
+    assert!(said.contains("ok"), "{said:?}");
+    // 폭주 — 상한을 넘는 줄은 요약 한 문장으로.
+    let flood: Vec<String> = (0..40).map(|i| format!("line {i}")).collect();
+    let flood_refs: Vec<&str> = flood.iter().map(String::as_str).collect();
+    tx.send(LinkEvent::Message(Box::new(a11y_screen(&flood_refs)))).unwrap();
+    view.pump_headless();
+    let t0 = 1_000;
+    assert_eq!(view.pane_text_line(t0), None);
+    let said = view.pane_text_line(t0 + limits.debounce_ms).expect("폭주를 영영 안 읽었다");
+    assert!(said.contains("line 39"), "요약에 마지막 줄이 없다: {said:?}");
+    assert!(!said.contains("line 10\n"), "상한을 넘는 줄을 다 읽었다: {said:?}");
+    assert!(said.chars().count() <= limits.max_chars + 80, "상한을 넘었다: {said:?}");
+    // 재접속 — 다음 화면은 «첫 스냅샷»이라 통째로 읽지 않는다.
+    view.a11y_text.reset();
+    tx.send(LinkEvent::Message(Box::new(a11y_screen(&["다시 붙은 화면", "전부"])))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.pane_text_line(5_000), None);
+    assert_eq!(view.pane_text_line(5_000 + limits.debounce_ms), None, "재동기 화면을 읽었다");
+}
+
+/// 호출부 오라클 — 재접속 갈래가 낭독기를 되감는다(뮤테이션 = 그 줄을 지우면 빨개진다).
+#[test]
+fn reconnect_resets_the_pane_text_reader() {
+    let src = include_str!("session_view.rs");
+    let at = src.find("Happening::Reconnected => {").expect("재접속 갈래를 못 찾았다");
+    let arm = &src[at..];
+    let arm = &arm[..arm.find("\n            }").expect("갈래 끝")];
+    let code: String = arm.lines().map(|l| l.split("//").next().unwrap_or("")).collect();
+    assert!(code.contains("self.a11y_text.reset()"), "재접속이 낭독기를 되감지 않는다");
+}
+
+// ── pytmux-794 · 상태줄 자물쇠 ────────────────────────────────────────────────────
+
+/// 설정 `secure-keyboard-entry` 를 켜면 **하단 상태줄**에 자물쇠 칩이 선다(캔버스 뒤에
+/// 그려진다). 끄면 없다(대조군). 이 시험 프로세스에서는 앱 활성 알림이 안 오므로 쥐지
+/// 않은 상태다 — 그러면 칩은 **흐린 색**이어야 한다(막지 않는 것을 막는 것처럼 그리지 않는다).
+/// 뮤테이션: 상태줄의 `lock_chip` 호출을 지우면 이 시험이 떨어진다.
+#[test]
+fn secure_keyboard_entry_shows_a_lock_in_the_status_bar() {
+    let paint = |on: bool| {
+        painted_scene_setup(
+            vec![layout_one_pane(), a11y_screen(&["HELLO-ORACLE"])],
+            &[],
+            move |v| v.config.secure_keyboard_entry = on,
+            |scene| {
+                scene
+                    .painted_texts()
+                    .map(|t| (t.text.clone(), t.color))
+                    .collect::<Vec<_>>()
+            },
+        )
+    };
+    let on = paint(true);
+    let lock_at = on.iter().position(|(t, _)| t.contains("보안 입력"));
+    let canvas_at = on.iter().position(|(t, _)| t.contains("HELLO-ORACLE"));
+    assert!(lock_at.is_some(), "자물쇠 칩이 없다: {on:?}");
+    assert!(lock_at > canvas_at, "자물쇠가 상태줄이 아닌 자리에 그려졌다: {on:?}");
+    let (label, color) = &on[lock_at.unwrap()];
+    let want = base::secure_input::lock_badge(true, crate::secure_input::SUPPORTED, false)
+        .expect("켰는데 표식이 없다");
+    assert_eq!(label.trim(), want.label(), "표식 글자가 판정과 다르다");
+    assert_eq!(*color, palette::DIM, "쥐지 않았는데 강조색이다(거짓 안심)");
+    let off = paint(false);
+    assert!(
+        !off.iter().any(|(t, _)| t.contains("보안 입력")),
+        "설정이 꺼졌는데 자물쇠가 섰다: {off:?}"
+    );
+}

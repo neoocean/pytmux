@@ -842,6 +842,10 @@ pub struct SessionView {
     pub(crate) window_clip_for_test: Option<String>,
     /// 화면 낭독기 방송의 직전 스냅샷(pytmux-795) — 다음 pump 와 견줘 바뀐 것만 읽는다.
     a11y_prev: Option<base::announce::UiSnapshot>,
+    /// 활성 패널 **본문** 낭독기(pytmux-795 S2) — 새로 생긴 줄만, 디바운스·상한을 지켜
+    /// 읽는다(규칙은 `base::announce_text` 한 벌). 시각의 원점은 `a11y_clock`.
+    pub(crate) a11y_text: base::announce_text::PaneTextReader,
+    a11y_clock: Instant,
     /// 시험이 읽는 **방송된 문장 기록**(상류 시험 델리게이트는 방송을 버린다).
     #[cfg(test)]
     pub(crate) a11y_log_for_test: Vec<String>,
@@ -1321,6 +1325,8 @@ impl SessionView {
             #[cfg(test)]
             window_clip_for_test: None,
             a11y_prev: None,
+            a11y_text: base::announce_text::PaneTextReader::new(Default::default()),
+            a11y_clock: Instant::now(),
             #[cfg(test)]
             a11y_log_for_test: Vec::new(),
             divider_hover: None,
@@ -6177,10 +6183,47 @@ impl SessionView {
         }
     }
 
+    /// 활성 패널의 새 글을 화면 낭독기에 읽힌다(pytmux-795 S2 · 상류 수정 없음).
+    ///
+    /// 매 pump(33ms 타이머)에 관찰하고 물어본다 — 디바운스·최장 대기·상한·첫 스냅샷 무음은
+    /// 전부 [`base::announce_text::PaneTextReader`] 가 쥔다. 이 함수는 **지금 화면을 넘기고
+    /// 나온 문장을 OS 로 내보내는** 배선뿐이다. pump 가 주기적으로 돌므로 따로 깨울 시각을
+    /// 걸 필요가 없다(`next_deadline` 은 그 주기보다 짧은 박자를 원할 때의 자리다).
+    ///
+    /// 판(설정·도움말 …)이 떠 있는 동안은 관찰하지 않는다 — 그때 눈과 귀는 판에 있고, 판의
+    /// 열림/닫힘은 S1(`announce_changes`)이 이미 말한다. 판이 닫힌 뒤 그 사이에 쌓인 글은
+    /// 한 덩어리로(상한 안에서) 읽힌다.
+    fn read_pane_text(&mut self, ctx: &mut ViewContext<Self>) {
+        let now_ms = u64::try_from(self.a11y_clock.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let Some(line) = self.pane_text_line(now_ms) else {
+            return;
+        };
+        ctx.emit_a11y_content(warpui_core::accessibility::AccessibilityContent::new_without_help(
+            line.clone(),
+            warpui_core::accessibility::WarpA11yRole::TextareaRole,
+        ));
+        #[cfg(test)]
+        self.a11y_log_for_test.push(line);
+    }
+
+    /// [`read_pane_text`](Self::read_pane_text) 의 창 없는 절반 — 관찰하고, 읽을 때가 됐으면
+    /// 그 문장을 돌려준다.
+    fn pane_text_line(&mut self, now_ms: u64) -> Option<String> {
+        if self.screens.top().is_none() {
+            if let Some(pane) = self.state.active_pane() {
+                if let Some(rows) = self.state.pane_lines(pane) {
+                    self.a11y_text.observe(pane, &rows, now_ms);
+                }
+            }
+        }
+        self.a11y_text.poll(now_ms)
+    }
+
     pub fn pump(&mut self, ctx: &mut ViewContext<Self>) -> bool {
         let font_changed = self.reconcile_font(ctx);
         let (dirty, clip) = self.pump_messages();
         self.announce_changes(ctx);
+        self.read_pane_text(ctx);
         // 클립보드 쓰기는 창 계층의 일이라 여기 남는다(아래 절반이 창을 모르는 이유).
         if let Some(text) = clip {
             let mut content = warpui::clipboard::ClipboardContent::default();
@@ -6989,6 +7032,60 @@ impl SessionView {
             }
             _ => self.chip_on("NEST"),
         }
+    }
+
+    /// 상태줄 자물쇠가 지금 말할 것(pytmux-794) — 판정은 `base::secure_input::lock_badge`
+    /// 한 자리이고 여기는 설정·OS·쥠 셋을 모아 넘길 뿐이다.
+    pub(crate) fn secure_lock_badge(&self) -> Option<base::secure_input::LockBadge> {
+        base::secure_input::lock_badge(
+            self.config.secure_keyboard_entry,
+            crate::secure_input::SUPPORTED,
+            crate::secure_input::is_held(),
+        )
+    }
+
+    /// 자물쇠 칩 — **그림 자물쇠 + 글자**(허용 갈림 ⓑ). 이모지 `🔒` 는 이 상자 글꼴에 없을
+    /// 수 있어(두부 상자) 고리와 몸통을 직접 그린다. 실제로 막고 있을 때만 강조색이고,
+    /// 대기·미지원은 흐린 색이다 — 막지 않는 상태를 막는 것처럼 그리면 거짓 안심이다.
+    fn lock_chip(&self, lock: base::secure_input::LockBadge) -> Box<dyn Element> {
+        let color = if lock.protecting() { palette::BR_YELLOW } else { palette::DIM };
+        let shackle = ConstrainedBox::new(
+            Container::new(Empty::new().finish())
+                .with_border(Border::all(1.5).with_border_color(color))
+                .with_corner_radius(theme::PILL_RADIUS)
+                .finish(),
+        )
+        .with_width(6.)
+        .with_height(6.)
+        .finish();
+        let body = ConstrainedBox::new(
+            Container::new(Empty::new().finish())
+                .with_background_color(color)
+                .with_corner_radius(theme::TAB_RADIUS)
+                .finish(),
+        )
+        .with_width(9.)
+        .with_height(6.)
+        .finish();
+        let icon = Flex::column()
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_child(shackle)
+            .with_child(body)
+            .finish();
+        let row = Flex::row()
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(4.)
+            .with_child(icon)
+            .with_child(self.ui_text(lock.label(), 11., color))
+            .finish();
+        Container::new(row)
+            .with_horizontal_padding(8.)
+            .with_vertical_padding(2.)
+            .with_background_color(theme::HOVER)
+            .with_corner_radius(theme::PILL_RADIUS)
+            .finish()
     }
 
     /// 네이티브 토글 그림(N5) — 켜짐이면 손잡이가 오른쪽·ACTIVE 바탕, 꺼짐이면
@@ -8709,6 +8806,11 @@ impl SessionView {
         // **상태 표식**이라 클릭존 없이 칩으로만 그린다.
         for badge in self.state.flags().monitor_badges() {
             left = left.with_child(self.chip(badge, palette::BR_YELLOW));
+        }
+        // 보안 키보드 입력 자물쇠(pytmux-794) — 설정을 켰으면 «지금 막고 있나»를 말한다.
+        // 상태 표식이라 클릭존은 없다(감시류와 같은 결). GUI 전용 설정의 표식이다(갈림 ⓒ).
+        if let Some(lock) = self.secure_lock_badge() {
+            left = left.with_child(self.lock_chip(lock));
         }
         // ★ 서버가 낸 표식(Tier B ③ · P6) — 바로 위 주석이 "파이썬 정본이 시스템
         // 배지(Z·SYNC·AR·**REC**)를 두는 자리"라고 적어 둔 그 자리다. REC 는 우리에게
@@ -10609,6 +10711,8 @@ impl SessionView {
                 self.gone_error = None;
                 self.gone_start = None;
                 self.told_ime_render = false;
+                // 재접속 직후의 전체 재동기는 «새 글»이 아니다 — 통째로 읽으면 소음이다.
+                self.a11y_text.reset();
                 dirty = true;
             }
             Happening::ResetNet => self.state.rtt_mut().reset_after_reconnect(),

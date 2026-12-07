@@ -46,6 +46,7 @@ pub mod keys;
 pub mod restart;
 pub mod screens;
 pub mod scrollbar;
+pub mod secure_input;
 pub mod session_edit;
 pub mod spans;
 pub mod tint;

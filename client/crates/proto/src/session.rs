@@ -3207,6 +3207,21 @@ impl SessionState {
         crate::prompt_box::input_text(&lines, &screen.wrap, screen.cursor.map(|(_, y)| y as usize))
     }
 
+    /// 패널 `pane` 의 **보이는 행**을 글자만으로(위→아래) — 화면 낭독기가 읽는 본문
+    /// (pytmux-795). 런 텍스트를 이어 붙이는 것은 [`prompt_text`](Self::prompt_text) 와 같은
+    /// 길이다(정본 `client_prompt_text` — 와이드 글자는 서버가 이미 접어 보낸다). 받은
+    /// 화면이 없으면 `None`.
+    pub fn pane_lines(&self, pane: i64) -> Option<Vec<String>> {
+        let screen = self.screens.get(&pane)?;
+        Some(
+            screen
+                .rows
+                .iter()
+                .map(|row| row.iter().map(|run| run.text.as_str()).collect())
+                .collect(),
+        )
+    }
+
     /// 서버가 알려 준 버전 한 줄(`version` 명령의 회신). 묻기 전에는 `None`.
     /// RTT 이력(읽기) — 정보 팝업 서버 탭이 그래프를 그린다.
     pub fn rtt(&self) -> &crate::rtt::RttHist {
