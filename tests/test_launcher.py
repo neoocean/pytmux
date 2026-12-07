@@ -345,6 +345,50 @@ async def test_server_boot_error_names_the_missing_dependency():
         assert "wcwidth" in err.getvalue(), err.getvalue()
 
 
+async def test_server_boot_error_in_tree_module_is_not_a_pip_problem():
+    """저장소 안 기능 모듈의 import 결함에 pip 를 처방하지 않는다(pytmux-828).
+
+    종전에는 `No module named` 면 무엇이든 «필수 의존성 … pip install» 이었다 — 기능
+    패키지가 깨진 것을 사용자가 설치 문제로 오인한다. 대조군: requirements 의 'textual'
+    은 여전히 pip 안내. (뮤테이션: `missing_module_hint` 의 분류 호출을 지워 무조건 pip
+    문구를 내면 첫 단언이, 무조건 결함 문구를 내면 대조군이 떨어진다.)"""
+    import io
+    import contextlib
+    from pytmuxlib import launcher as L
+    with tempfile.TemporaryDirectory() as d:
+        sock = os.path.join(d, "s.sock")
+        log = L.server_boot_log(sock)
+        for mod in ("pytmuxlib.overlays.nosuchfeature", "nosuch_intree_mod"):
+            with open(log, "w") as f:
+                f.write("Traceback (most recent call last):\n"
+                        f"ModuleNotFoundError: No module named '{mod}'\n")
+            detail = L.server_boot_error(sock)
+            assert "pip install" not in detail, f"코드 결함에 pip 처방: {detail}"
+            assert mod in detail and log in detail, detail
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                L.report_server_start_failure(sock, "pytmux: 서버 기동 실패")
+            assert mod in err.getvalue() and "pip install" not in err.getvalue(), \
+                err.getvalue()
+        # 대조군 — 진짜 외부 의존성(점 붙은 하위 모듈 포함)은 pip 안내가 남는다.
+        for mod in ("textual", "textual.app", "rich"):
+            with open(log, "w") as f:
+                f.write(f"ModuleNotFoundError: No module named '{mod}'\n")
+            detail = L.server_boot_error(sock)
+            assert "pip install" in detail and mod in detail, detail
+
+
+async def test_external_requirement_modules_reads_requirements_txt():
+    """외부 의존성 집합은 requirements.txt 에서 온다(배포→import 이름 매핑 포함)."""
+    from pytmuxlib import launcher as L
+    mods = L.external_requirement_modules()
+    for name in ("textual", "wcwidth", "winpty"):
+        assert name in mods, mods
+    assert "pytmuxlib" not in mods and "pywinpty" not in mods, mods
+    assert L.is_external_dependency("textual.widgets")
+    assert not L.is_external_dependency("pytmuxlib.blocks")
+
+
 async def test_tcp_endpoint_boot_log_lives_in_the_state_dir():
     """TCP 엔드포인트의 boot.log 는 상태 디렉터리에 **쓸 수 있는 이름**으로 간다(pytmux-827).
 

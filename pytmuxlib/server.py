@@ -1166,7 +1166,19 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         return (max(MIN_W, cols), max(MIN_H, rows))
 
 def run_server(sock_path: str, resume_path: str | None = None):
-    srv = Server(sock_path, resume_path)
+    try:
+        srv = Server(sock_path, resume_path)
+    except BaseException:
+        # 부팅 실패(예: `features.import_all()` 이 깨진 기능에서 터짐 — SC9)는 그대로 시끄럽게
+        # 올려 보낸다(트레이스백 → boot.log). 다만 launcher 가 `Server()` **앞에서** 띄운
+        # pty-host(레버 H prespawn)는 아무도 안 붙은 채 고아로 남으므로, 그것만 pid 로 거둔다
+        # (pytmux-829). 이미 떠 있던 host(재시작 — 사용자의 셸)는 기록이 없어 손대지 않는다.
+        try:
+            from . import ptyhostmgr
+            ptyhostmgr.reap_unused_prespawned_host(sock_path)
+        except Exception:
+            pass
+        raise
     # 프로덕션 데몬에서만 외부 종료 시그널(SIGTERM/SIGHUP)을 핸들링한다(serve 가
     # 이 플래그를 보고 설치). 테스트 harness 는 serve() 를 직접 호출하므로 켜지지
     # 않아 시그널 핸들러의 프로세스 전역 자원이 루프 간 누수되지 않는다.
