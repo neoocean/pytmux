@@ -364,6 +364,8 @@ impl BlockList {
             | Action::SearchAgain { .. }
             | Action::Reconnect
             | Action::ToggleFullscreen
+            | Action::ToggleScreenReaderPause
+            | Action::ToggleSecureKeyboardEntry
             | Action::RestartAll
             | Action::ToggleAutoRename => false,
             Action::SelectLast => {

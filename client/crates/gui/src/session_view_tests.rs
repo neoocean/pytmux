@@ -17685,6 +17685,157 @@ fn secure_keyboard_entry_shows_a_lock_in_the_status_bar() {
     );
 }
 
+// ── pytmux-794·795 · GUI 만의 메뉴 토글(보안 키보드 입력 · 낭독 일시중지) ─────────────────
+
+/// F10 → «pytmux» 막대(서버 표면 줄이 없으면 넷째 칸) → 목록을 열고 `key` 줄까지 내려 `Enter`.
+/// 줄은 **키로** 찾는다(자리를 박지 않는다 — client/CLAUDE.md «키로 찾는다»).
+fn choose_menu_row(view: &mut SessionView, key: &str) {
+    view.handle_key(Key::Function(10), Mods::NONE);
+    let last = view.screens.menu_bar_labels().len() - 1;
+    for _ in 0..last {
+        view.handle_key(Key::Right, Mods::NONE);
+    }
+    view.handle_key(Key::Enter, Mods::NONE);
+    let rows = view.screens.menu_rows();
+    let at = rows
+        .iter()
+        .position(|r| matches!(r, base::MenuRow::Item(e) if e.key == key))
+        .unwrap_or_else(|| panic!("«pytmux» 막대에 {key} 줄이 없다: {rows:?}"));
+    while view.screens.menu_cursor() != Some(at) {
+        view.handle_key(Key::Down, Mods::NONE);
+    }
+    view.handle_key(Key::Enter, Mods::NONE);
+}
+
+/// pytmux-794 — 메뉴의 «보안 키보드 입력» 줄이 설정 `secure-keyboard-entry` 를 **뒤집고**, 토글이라
+/// 메뉴가 안 닫히며, 다시 고르면 되돌아간다(설정 판과 같은 `flip_config` 길 · 쓰기는 하네스의 사물함).
+/// 뮤테이션: `apply_action` 의 `flip_config("secure-keyboard-entry")` 호출을 지우면 떨어진다.
+#[test]
+fn the_menu_toggles_secure_keyboard_entry() {
+    let (mut view, tx, _sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    assert!(!view.config.secure_keyboard_entry, "기본값은 꺼짐이라야 한다");
+    choose_menu_row(&mut view, "secure_keyboard_entry");
+    assert!(view.config.secure_keyboard_entry, "메뉴에서 골랐는데 설정이 안 켜졌다");
+    assert_eq!(view.screens.top(), Some(Screen::Menu), "토글인데 메뉴가 닫혔다");
+    view.handle_key(Key::Enter, Mods::NONE);
+    assert!(!view.config.secure_keyboard_entry, "다시 골랐는데 안 꺼졌다");
+}
+
+/// 메뉴 줄 옆의 ●/○ 가 **지금 값**을 말한다 — 켠 설정이면 «보안 키보드 입력 (macOS)  ●».
+/// 뮤테이션: `menu_toggles` 의 `secure_keyboard_entry` 칸을 `false` 로 박으면 떨어진다.
+#[test]
+fn the_native_menu_toggles_paint_their_state() {
+    let mut keys = vec![(Key::Function(10), Mods::NONE)];
+    keys.extend(std::iter::repeat_n((Key::Right, Mods::NONE), 3));
+    keys.push((Key::Enter, Mods::NONE));
+    let on = painted_after_setup(vec![layout_one_pane()], &keys, |v| v.config.secure_keyboard_entry = true);
+    assert!(painted_contains(&on, "보안 키보드 입력 (macOS)  ●"), "켰는데 ● 가 아니다: {on:?}");
+    assert!(painted_contains(&on, "화면 낭독 일시중지  ○"), "낭독은 안 멈췄는데 ○ 가 아니다: {on:?}");
+    let off = painted_after(vec![layout_one_pane()], &keys);
+    assert!(painted_contains(&off, "보안 키보드 입력 (macOS)  ○"), "껐는데 ○ 가 아니다: {off:?}");
+}
+
+/// pytmux-795 — 팔레트 `screen-reader-pause` 가 낭독을 멈춘다(메뉴 말고 **명령** 입구).
+/// 뮤테이션: `PALETTE` 의 그 줄을 지우면 떨어진다.
+#[test]
+fn the_palette_pauses_pane_reading() {
+    let (mut view, tx, _sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    let mut keys = colon_typed("screen-reader-pause");
+    keys.push((Key::Enter, Mods::NONE));
+    for (key, mods) in keys {
+        view.handle_key(key, mods);
+    }
+    assert!(view.a11y_text.is_paused(), "팔레트에서 골랐는데 낭독이 안 멈췄다");
+}
+
+/// pytmux-795 — 메뉴의 «화면 낭독 일시중지» 가 패널 본문 읽기를 멈추고 **그 사실을 방송**한다. 멈춘 동안의
+/// 출력은 안 읽고, 재개할 때도 밀린 것을 한꺼번에 안 읽는다(그것이 곧 폭주다). 재개 뒤 새 출력은 읽는다.
+/// 뮤테이션: `ToggleScreenReaderPause` 갈래의 `a11y_queue.push` · `announce_changes` 의 `a11y_queue` 비우기 ·
+/// `set_paused` 호출 — 셋 다 지우면 이 시험이 떨어진다. ⚠ VoiceOver 가 실제로 읽는지는 사람 몫이다.
+#[test]
+fn the_menu_pauses_and_resumes_pane_reading_and_says_so() {
+    use warpui::platform::WindowStyle;
+
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        view.a11y_text = base::announce_text::PaneTextReader::new(base::announce_text::TextLimits {
+            debounce_ms: 0,
+            ..Default::default()
+        });
+        for msg in [layout_one_pane(), a11y_screen(&["$ "])] {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        let (_window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        app.update(move |ctx| {
+            handle.update(ctx, |view, vctx| {
+                view.pump(vctx);
+                let paused = base::i18n::t("패널 낭독 일시중지").to_owned();
+                let resumed = base::i18n::t("패널 낭독 재개").to_owned();
+                let close_menu = |view: &mut SessionView| {
+                    while view.screens.top().is_some() {
+                        view.handle_key(Key::Escape, Mods::NONE);
+                    }
+                };
+
+                choose_menu_row(view, "screen_reader_pause");
+                assert!(view.a11y_text.is_paused(), "메뉴에서 골랐는데 낭독이 안 멈췄다");
+                close_menu(view);
+                view.pump(vctx);
+                assert!(
+                    view.a11y_log_for_test.contains(&paused),
+                    "멈췄다는 말이 방송되지 않았다: {:?}",
+                    view.a11y_log_for_test
+                );
+
+                // 멈춘 동안의 출력은 안 읽는다.
+                tx.send(LinkEvent::Message(Box::new(a11y_screen(&["$ make", "FLOOD-WHILE-PAUSED"]))))
+                    .unwrap();
+                view.pump(vctx);
+                view.pump(vctx);
+                assert!(
+                    !view.a11y_log_for_test.iter().any(|l| l.contains("FLOOD-WHILE-PAUSED")),
+                    "멈춘 동안 출력을 읽었다: {:?}",
+                    view.a11y_log_for_test
+                );
+
+                choose_menu_row(view, "screen_reader_pause");
+                assert!(!view.a11y_text.is_paused(), "다시 골랐는데 재개되지 않았다");
+                close_menu(view);
+                view.pump(vctx);
+                assert!(
+                    view.a11y_log_for_test.contains(&resumed),
+                    "재개했다는 말이 방송되지 않았다: {:?}",
+                    view.a11y_log_for_test
+                );
+                assert!(
+                    !view.a11y_log_for_test.iter().any(|l| l.contains("FLOOD-WHILE-PAUSED")),
+                    "재개하자 밀린 출력을 한꺼번에 읽었다: {:?}",
+                    view.a11y_log_for_test
+                );
+
+                // 대조군 — 재개 뒤 새 출력은 읽는다(멈춤이 영영 걸린 것이 아니다).
+                tx.send(LinkEvent::Message(Box::new(a11y_screen(&[
+                    "$ make",
+                    "FLOOD-WHILE-PAUSED",
+                    "AFTER-RESUME",
+                ]))))
+                .unwrap();
+                view.pump(vctx);
+                assert!(
+                    view.a11y_log_for_test.iter().any(|l| l.contains("AFTER-RESUME")),
+                    "재개 뒤 새 출력을 안 읽었다: {:?}",
+                    view.a11y_log_for_test
+                );
+            });
+        });
+    });
+}
+
 // ── kitty 그림(pytmux-793 S2) ─────────────────────────────────────────────────
 //
 // 와이어 정본 = `serverio._append_img_frames`·`_handle_img_get`. 헤드리스 하네스는 칸 폭이 0이라

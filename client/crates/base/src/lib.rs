@@ -61,6 +61,7 @@ pub use feature_surface::{FeatureCommand, FeatureMenuItem, FeatureSetting, Featu
 pub use keymap::{
     Action, BINDINGS, BLOCK_BINDINGS, Binding, COMMAND_ALIASES, Dir, MENU, MENU_GROUPS,
     MENU_GROUP_LABELS,
+    MENU_NATIVE,
     MENU_TOGGLES,
     MOUSE_GESTURES, MenuToggles, menu_toggle_mark,
     MENU_TOPLEVEL, MenuEntry, MenuRow, MenuTop, PALETTE, PALETTE_CATS, PREFIX_BINDINGS,

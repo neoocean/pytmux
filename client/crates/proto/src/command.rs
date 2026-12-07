@@ -2239,6 +2239,9 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         // 창을 전체 화면으로 넣는 것은 **이 클라의 창** 일이다 — 서버는 창이 없다
         // (§10-21ⓘ3 · 허용되는 갈림 ⓒ OS 창 통합).
         Action::ToggleFullscreen => None,
+        // 화면 낭독(pytmux-795)·보안 키보드 입력(pytmux-794)도 **이 클라의** 일이다 — 서버는
+        // 낭독기도 키보드 보안도 모른다(ⓒ OS 창 통합). 뒤엣것의 값은 설정 파일이 쥔다.
+        Action::ToggleScreenReaderPause | Action::ToggleSecureKeyboardEntry => None,
         Action::Quit => None,
         // ── prefix 모드(패리티 G1) ──────────────────────────────────────────
         //

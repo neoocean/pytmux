@@ -846,6 +846,9 @@ pub struct SessionView {
     /// 읽는다(규칙은 `base::announce_text` 한 벌). 시각의 원점은 `a11y_clock`.
     pub(crate) a11y_text: base::announce_text::PaneTextReader,
     a11y_clock: Instant,
+    /// 다음 pump 에 방송할 **액션이 낸 문장**(낭독 일시중지/재개 · pytmux-795). 액션은
+    /// `ViewContext` 없이 돌므로 여기 두고, 창을 쥔 [`Self::announce_changes`] 가 내보낸다.
+    a11y_queue: Vec<String>,
     /// 시험이 읽는 **방송된 문장 기록**(상류 시험 델리게이트는 방송을 버린다).
     #[cfg(test)]
     pub(crate) a11y_log_for_test: Vec<String>,
@@ -1334,6 +1337,7 @@ impl SessionView {
             a11y_prev: None,
             a11y_text: base::announce_text::PaneTextReader::new(Default::default()),
             a11y_clock: Instant::now(),
+            a11y_queue: Vec::new(),
             #[cfg(test)]
             a11y_log_for_test: Vec::new(),
             divider_hover: None,
@@ -2852,6 +2856,22 @@ impl SessionView {
             // 창 일이라 여기서 못 한다 — `ViewContext` 를 쥔 자리로 한 프레임 넘긴다.
             Action::ToggleFullscreen => {
                 self.fullscreen_requested = true;
+                return true;
+            }
+            // 화면 낭독기의 패널 본문 읽기를 멈췄다 켰다(pytmux-795). 규칙(멈춘 동안 쌓인 것은
+            // 재개 때 안 읽는다)은 `PaneTextReader::set_paused` 한 벌이고, 바뀌었다는 말은 다음
+            // pump 의 방송(`announce_changes`)이 내보낸다 — 말 없이 멈추면 고장으로 들린다.
+            Action::ToggleScreenReaderPause => {
+                let paused = !self.a11y_text.is_paused();
+                if let Some(line) = self.a11y_text.set_paused(paused) {
+                    self.a11y_queue.push(line);
+                }
+                return true;
+            }
+            // 메뉴의 보안 키보드 입력 토글(pytmux-794) — 설정 판의 같은 줄과 **같은 쓰기 길**이다.
+            // OS 에 거는 일은 다음 틱의 `secure_input::apply` 가 설정값을 보고 한다(쥔 짝은 Guard).
+            Action::ToggleSecureKeyboardEntry => {
+                self.flip_config("secure-keyboard-entry");
                 return true;
             }
             // 클립보드 읽기도 창 일이다(같은 자리·같은 모양) — pytmux-159·363.
@@ -6200,8 +6220,10 @@ impl SessionView {
     /// 바뀐 것을 화면 낭독기에 방송한다(상류 `emit_a11y_content` — 상류 수정 없음).
     fn announce_changes(&mut self, ctx: &mut ViewContext<Self>) {
         let now = self.a11y_snapshot();
-        let lines = base::announce::announcements(self.a11y_prev.as_ref(), &now);
+        let mut lines = base::announce::announcements(self.a11y_prev.as_ref(), &now);
         self.a11y_prev = Some(now);
+        // 액션이 남긴 문장(낭독 일시중지/재개)도 같은 길로 — 멈춤을 알리는 말은 멈춤의 예외다.
+        lines.append(&mut self.a11y_queue);
         for line in lines {
             ctx.emit_a11y_content(warpui_core::accessibility::AccessibilityContent::new_without_help(
                 line.clone(),
@@ -12319,6 +12341,9 @@ impl SessionView {
             sync: flags.sync,
             prompt_clear: flags.prompt_clear,
             toggle_pin: tabs.tabs.iter().find(|t| t.active).is_some_and(|t| t.pinned),
+            // GUI 만의 토글 둘(`base::MENU_NATIVE` · pytmux-794·795) — 값은 설정·낭독기가 쥔다.
+            secure_keyboard_entry: self.config.secure_keyboard_entry,
+            screen_reader_paused: self.a11y_text.is_paused(),
         }
     }
 

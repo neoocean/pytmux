@@ -778,10 +778,39 @@ fn pytmux_bar_keeps_the_nine_standalone_items_in_order() {
             keys,
             [
                 "search", "search_all", "command", "settings", "mouse_help", "sync",
-                "prompt_clear", "--", "detach", "kill_server",
+                "prompt_clear",
+                // GUI 만의 토글 둘(`MENU_NATIVE` · pytmux-794·795) — 정본 토글 무리 뒤, 구분선 앞.
+                "secure_keyboard_entry", "screen_reader_pause",
+                "--", "detach", "kill_server",
             ]
         );
     }
+}
+
+/// GUI 만의 메뉴 토글(pytmux-794·795)은 ●/○ 를 달고 **고른 뒤에도 메뉴를 안 닫는다**(정본 토글과 같은 손).
+/// 뮤테이션: `menu_is_toggle` 에서 `MENU_NATIVE` 를 빼면 닫혀서 떨어진다.
+#[test]
+fn native_menu_toggles_mark_their_state_and_keep_the_menu_open() {
+    use crate::keymap::{MENU_NATIVE, MenuToggles, menu_toggle_mark};
+    let on = MenuToggles { secure_keyboard_entry: true, screen_reader_paused: false, ..Default::default() };
+    assert_eq!(menu_toggle_mark("secure_keyboard_entry", &on), Some("●"));
+    assert_eq!(menu_toggle_mark("screen_reader_pause", &on), Some("○"));
+    for entry in MENU_NATIVE {
+        assert!(crate::menu_is_toggle(entry.key), "{} 이 토글로 안 잡힌다", entry.key);
+    }
+
+    let mut screens = Screens::new();
+    screens.open(Screen::Menu);
+    screens.panel_click(PanelTarget::MenuBar(screens.menu_bar_labels().len() - 1));
+    let rows = screens.menu_rows();
+    let at = rows
+        .iter()
+        .position(|r| matches!(r, crate::MenuRow::Item(e) if e.key == "screen_reader_pause"))
+        .expect("«pytmux» 막대에 낭독 일시중지 줄이 없다");
+    // 클릭은 그 줄에 커서를 세우고 `Enter` 와 같은 길을 청한다.
+    assert_eq!(screens.panel_click(PanelTarget::Row(at)), PanelEffect::Enter);
+    assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Chosen(at)));
+    assert_eq!(screens.top(), Some(Screen::Menu), "토글을 골랐는데 메뉴가 닫혔다");
 }
 
 #[test]

@@ -439,6 +439,21 @@ pub enum Action {
     /// 진실은 창에 있다(`fullscreen_state()`). 뷰가 사본을 들면 OS 가 바꾼 상태(맥의
     /// 초록 버튼 · `F11`)와 갈린다 — 그러면 토글이 한 번 헛돈다.
     ToggleFullscreen,
+    /// 화면 낭독기의 **패널 본문 읽기**를 멈췄다 켰다(pytmux-795 · `screen-reader-pause`).
+    ///
+    /// 출력이 쏟아지는 동안 낭독을 잠재우는 손잡이다(설계 §6 위험 ①). 규칙(멈춘 동안 쌓인 것은
+    /// 재개 때 안 읽는다)은 [`crate::announce_text::PaneTextReader::set_paused`] 한 벌이다.
+    ///
+    /// # 이것은 허용되는 갈림이다 (ⓒ OS 창 통합)
+    ///
+    /// 정본(Textual TUI)의 낭독은 그 밑의 **터미널 에뮬레이터**가 책임진다 — 정본에는 낭독기도
+    /// 이 이름도 없다(갈림 대장 `proto/tests/common/divergence.rs` 의 팔레트·메뉴 줄).
+    ToggleScreenReaderPause,
+    /// 설정 `secure-keyboard-entry`(macOS 보안 키보드 입력)를 뒤집는다 — 메뉴 입구(pytmux-794).
+    ///
+    /// 설정 판의 같은 줄과 **같은 쓰기 길**(`flip_config`)이다. 정본은 호스트 단말의 메뉴가
+    /// 쥔다(ⓒ OS 창 통합 · 대장의 설정·메뉴 줄).
+    ToggleSecureKeyboardEntry,
     /// 서버 재시작 + **이 클라 자신의 재기동**(`restart-all`).
     ///
     /// 둘 다 드라이런([`crate::restart`])을 먼저 지난다 — 되돌릴 수 없는 동작이다.
@@ -588,6 +603,8 @@ impl Action {
             Action::SetLang(_) => "언어",
             Action::Reconnect => "재접속",
             Action::ToggleFullscreen => "전체 화면",
+            Action::ToggleScreenReaderPause => "화면 낭독 일시중지/재개",
+            Action::ToggleSecureKeyboardEntry => "보안 키보드 입력",
             Action::RestartAll => "전체 재시작",
             Action::Quit => "종료",
         })
@@ -1085,6 +1102,24 @@ pub static MENU_GROUP_LABELS: &[(&str, &str)] = &[
 /// 토글은 보통 여러 개를 잇달아 만진다.
 pub static MENU_TOGGLES: &[&str] = &["prompt_clear", "sync", "toggle_pin", "zoom"];
 
+/// **GUI 에만 있는 메뉴 줄**(pytmux-794 · 795) — 둘 다 OS 창 통합(ⓒ)이라 정본 `MENU_ITEMS`
+/// 에 짝이 있을 수 없다(정본의 보안 입력·낭독은 호스트 단말의 몫이다).
+///
+/// # 왜 [`MENU`] 와 따로 두나
+///
+/// [`MENU`]·[`MENU_TOPLEVEL`]·[`MENU_TOGGLES`] 는 정본 표의 **거울**이고 적합성 자가 줄·차례·
+/// 문구를 정본과 하나하나 맞댄다(`category_conformance.rs`). 거기 섞으면 그 자들이 «정본에 없는
+/// 줄» 로 울고, 그 울음을 면제로 막으면 거울이 흐려진다. 그래서 이 줄들은 **«pytmux» 막대**
+/// ([`menu_bar_rows`])에만 정본 토글(`sync`·`prompt_clear`) 바로 뒤에 끼운다 — 서버 표면 줄을
+/// 정적 표 밖에서 끼우는 것([`menu_rows`] 의 `plugin` 그룹)과 같은 방식이다.
+///
+/// 전부 **토글**이다 — 옆에 ●/○ 를 달고([`menu_toggle_mark`]), 고른 뒤에도 메뉴를 안 닫는다.
+/// 갈림 대장(`proto/tests/common/divergence.rs` 의 `메뉴` 축)이 이 표를 전수로 센다.
+pub static MENU_NATIVE: &[MenuEntry] = &[
+    me("secure_keyboard_entry", "보안 키보드 입력 (macOS)", Action::ToggleSecureKeyboardEntry),
+    me("screen_reader_pause", "화면 낭독 일시중지", Action::ToggleScreenReaderPause),
+];
+
 /// 메뉴 최상위 한 줄(파이썬 `MENU_TOPLEVEL` 의 `"group:<g>"` · `"--"` · 낱개 키).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuTop {
@@ -1141,7 +1176,7 @@ impl MenuRow {
 
 /// `key` 를 가진 메뉴 항목.
 pub fn menu_entry(key: &str) -> Option<&'static MenuEntry> {
-    MENU.iter().find(|e| e.key == key)
+    MENU.iter().chain(MENU_NATIVE).find(|e| e.key == key)
 }
 
 /// 그룹 진입점에 적을 이름(로케일 적용).
@@ -1158,10 +1193,10 @@ pub fn menu_group_label(group: &str) -> &'static str {
 
 /// 그 항목이 on/off 를 옆에 다는 토글인가.
 pub fn menu_is_toggle(key: &str) -> bool {
-    MENU_TOGGLES.contains(&key)
+    MENU_TOGGLES.contains(&key) || MENU_NATIVE.iter().any(|e| e.key == key)
 }
 
-/// 메뉴 토글 넷의 **지금 값**. 뷰가 채운다 — core 는 서버 어휘를 모른다
+/// 메뉴 토글의 **지금 값**. 뷰가 채운다 — core 는 서버 어휘를 모른다
 /// (`chrome::ChromeCtx` 와 같은 갈래).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MenuToggles {
@@ -1170,6 +1205,10 @@ pub struct MenuToggles {
     pub prompt_clear: bool,
     /// **활성 탭**이 고정돼 있나(나머지 셋과 달리 탭마다 다른 값이다).
     pub toggle_pin: bool,
+    /// 설정 `secure-keyboard-entry` 의 값([`MENU_NATIVE`] · pytmux-794).
+    pub secure_keyboard_entry: bool,
+    /// 패널 본문 낭독이 **멈춰** 있나([`MENU_NATIVE`] · pytmux-795) — 켜짐(●) = 멈춤.
+    pub screen_reader_paused: bool,
 }
 
 /// 그 줄 뒤에 붙일 표식 — 정본과 같은 `●`(켜짐)·`○`(꺼짐). 토글이 아니면 `None`.
@@ -1185,6 +1224,8 @@ pub fn menu_toggle_mark(key: &str, now: &MenuToggles) -> Option<&'static str> {
         "sync" => now.sync,
         "prompt_clear" => now.prompt_clear,
         "toggle_pin" => now.toggle_pin,
+        "secure_keyboard_entry" => now.secure_keyboard_entry,
+        "screen_reader_pause" => now.screen_reader_paused,
         _ => return None,
     };
     Some(if on { "●" } else { "○" })
@@ -1241,15 +1282,24 @@ pub fn menu_bar(surface_items: usize) -> Vec<&'static str> {
 /// 막대에서 고른 항목의 목록. `pytmux` 에는 첫 낱개 항목부터 담는다.
 pub fn menu_bar_rows(bar_index: usize, surface_items: usize) -> Vec<MenuRow> {
     match menu_bar(surface_items).get(bar_index) {
-        Some(&"pytmux") => MENU_TOPLEVEL
-            .iter()
-            .skip_while(|top| !matches!(top, MenuTop::Item(_)))
-            .filter_map(|top| match top {
-                MenuTop::Item(key) => menu_entry(key).map(MenuRow::Item),
-                MenuTop::Separator => Some(MenuRow::Separator),
-                MenuTop::Group(_) => None,
-            })
-            .collect(),
+        Some(&"pytmux") => {
+            let mut rows: Vec<MenuRow> = Vec::new();
+            for top in MENU_TOPLEVEL.iter().skip_while(|top| !matches!(top, MenuTop::Item(_))) {
+                match top {
+                    MenuTop::Item(key) => {
+                        rows.extend(menu_entry(key).map(MenuRow::Item));
+                        // GUI 만의 토글은 정본 토글 무리(`sync`·`prompt_clear`)의 **끝** 바로 뒤 —
+                        // 파괴적 동작을 떼어 놓는 구분선 앞이다([`MENU_NATIVE`]).
+                        if *key == "prompt_clear" {
+                            rows.extend(MENU_NATIVE.iter().map(MenuRow::Item));
+                        }
+                    }
+                    MenuTop::Separator => rows.push(MenuRow::Separator),
+                    MenuTop::Group(_) => {}
+                }
+            }
+            rows
+        }
         Some(&group) => menu_rows(Some(group), surface_items),
         None => Vec::new(),
     }
@@ -1535,6 +1585,9 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("resync", "설정/기타", Action::Reconnect),
     // 키를 모르는 사람의 입구 — 팔레트에도 낸다(제보가 요구한 `Alt`+`Enter` 외에).
     pe("fullscreen", "설정/기타", Action::ToggleFullscreen),
+    // ★ GUI 만의 명령(pytmux-795) — 화면 낭독기의 패널 본문 읽기를 멈췄다 켰다. 정본의 낭독은
+    //   호스트 단말이 쥔다(갈림 대장 팔레트 줄 · ⓒ). 메뉴 «pytmux» 막대에도 같은 액션이 선다.
+    pe("screen-reader-pause", "설정/기타", Action::ToggleScreenReaderPause),
     pe("restart-all", "설정/기타", Action::RestartAll),
     pe("restart-check", "설정/기타", Action::RequestRestartCheck),
     pe("merge-remote-tab", "설정/기타", Action::MergeRemoteTab),
@@ -2176,10 +2229,12 @@ fn variant_index(action: Action) -> usize {
         Action::ToggleFullscreen => 112,
         Action::SearchAll => 115,
         Action::CloseTab => 120,
+        Action::ToggleScreenReaderPause => 121,
+        Action::ToggleSecureKeyboardEntry => 122,
     }
 }
 
-const ACTION_COUNT: usize = 121;
+const ACTION_COUNT: usize = 123;
 
 /// **전수 목록** — 액션 하나도 빠지지 않는다(위 `variant_index` 의 와일드카드 없는 match 가
 /// 빠짐을 막고, 아래 개수 단언이 중복·누락을 막는다).
@@ -2302,6 +2357,8 @@ pub fn all_actions() -> Vec<Action> {
         Action::ShowDebugStats,
         Action::Reconnect,
         Action::ToggleFullscreen,
+        Action::ToggleScreenReaderPause,
+        Action::ToggleSecureKeyboardEntry,
         Action::RestartAll,
         Action::SetLang("ko"),
         Action::TogglePromptClear,
@@ -2435,8 +2492,15 @@ mod tests {
                     )
                 })
             });
+            // 메뉴 막대도 입구다 — GUI 만의 토글(`MENU_NATIVE` · pytmux-794)은 거기만 산다.
+            // 표가 아니라 **막대가 실제로 그리는 줄**로 센다(표에만 있고 막대에 안 끼우면 걸린다).
+            let by_menu = (0..menu_bar(0).len()).any(|bar| {
+                menu_bar_rows(bar, 0)
+                    .iter()
+                    .any(|row| matches!(row, MenuRow::Item(entry) if same(entry.action)))
+            });
             assert!(
-                by_key || by_palette || by_options || by_settings,
+                by_key || by_palette || by_options || by_settings || by_menu,
                 "{action:?} 를 부를 길이 없다"
             );
         }

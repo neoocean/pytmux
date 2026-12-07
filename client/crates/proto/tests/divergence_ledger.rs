@@ -147,6 +147,26 @@ fn the_esc_keys_canon_does_not_have_are_all_in_the_ledger() {
 }
 
 #[test]
+fn the_menu_rows_canon_does_not_have_are_all_in_the_ledger() {
+    // 표가 아니라 **막대가 실제로 그리는 줄**로 센다 — 표에만 있고 막대에 안 끼운 줄, 막대에 끼웠는데
+    // 대장에 없는 줄 둘 다 여기서 걸린다(pytmux-794·795).
+    let canon = names(&fixture(), "menu_items");
+    let mut found = BTreeSet::new();
+    for bar in 0..base::keymap::menu_bar(0).len() {
+        for row in base::keymap::menu_bar_rows(bar, 0) {
+            if let base::MenuRow::Item(entry) = row
+                && !canon.contains(entry.key)
+            {
+                found.insert(entry.key.to_owned());
+            }
+        }
+    }
+    let native: BTreeSet<String> = base::MENU_NATIVE.iter().map(|e| e.key.to_owned()).collect();
+    assert_eq!(found, native, "막대에 그려지는 GUI 만의 줄과 `MENU_NATIVE` 가 갈린다");
+    census(Axis::Menu, found);
+}
+
+#[test]
 fn the_axes_that_have_no_divergence_yet_still_get_counted() {
     // ⛔ 0 을 안 재면 **첫 갈림이 조용히 들어온다.** 아래 셋은 지금 전부 비어 있고,
     //    비어 있다는 사실 자체를 여기서 못박는다. 하나라도 생기면 `Axis` 에 축을
@@ -171,6 +191,9 @@ fn the_axes_that_have_no_divergence_yet_still_get_counted() {
         "prefix 모드에 정본에 없는 키가 생겼다: {prefix:?} — 대장에 축을 더할 것"
     );
 
+    // 메뉴는 이제 축이 섰다(`Axis::Menu` · pytmux-794·795) — 아래 `the_menu_rows_canon…` 이 센다.
+    // 여기서는 **정본의 거울**(`base::MENU`)이 여전히 정본 줄만 드는지를 못박는다: GUI 만의 줄은
+    // `MENU_NATIVE` 에 서야 하고, 거울에 섞이면 `category_conformance` 의 줄·차례 대조가 흐려진다.
     let menu_canon = names(&fx, "menu_items");
     let menu: Vec<&str> = base::MENU
         .iter()
@@ -179,7 +202,7 @@ fn the_axes_that_have_no_divergence_yet_still_get_counted() {
         .collect();
     assert!(
         menu.is_empty(),
-        "메뉴에 정본에 없는 항목이 생겼다: {menu:?} — 대장에 축을 더할 것"
+        "정본 거울(`MENU`)에 정본에 없는 항목이 섞였다: {menu:?} — GUI 만의 줄은 `MENU_NATIVE` 로"
     );
 
     // 스크롤 모드 키. 정본 이름(`G`)과 우리 표기(`shift-G`)를 같은 문법으로 접는다.

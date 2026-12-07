@@ -79,6 +79,9 @@ pub enum Axis {
     Cli,
     /// 크롬(상태줄 칩·패널 장식)의 **표식** — 모드 칩 · 스크롤 막대(pytmux-659). 코드 옆 표식을 요구한다.
     Chrome,
+    /// 메뉴(`F10`·`prefix Enter`) 막대의 줄 — 이름은 메뉴 키(`base::MENU_NATIVE` · pytmux-794·795).
+    /// 정본 `MENU_ITEMS` 에 없는 줄의 전수를 `divergence_ledger.rs` 가 센다.
+    Menu,
 }
 
 impl Axis {
@@ -96,10 +99,11 @@ impl Axis {
             Axis::Lifecycle => "수명",
             Axis::Cli => "명령줄",
             Axis::Chrome => "크롬 표식",
+            Axis::Menu => "메뉴",
         }
     }
 
-    pub const ALL: [Axis; 12] = [
+    pub const ALL: [Axis; 13] = [
         Axis::Palette,
         Axis::Setting,
         Axis::Screen,
@@ -112,6 +116,7 @@ impl Axis {
         Axis::Lifecycle,
         Axis::Cli,
         Axis::Chrome,
+        Axis::Menu,
     ];
 }
 
@@ -256,6 +261,14 @@ pub static LEDGER: &[Row] = &[
         Class::SameFeature("client_cmds:resync"),
         "정본 명령 해석기가 같은 이름을 받는다(`reconnect` 의 별칭)",
         NOTHING,
+    ),
+    p(
+        "screen-reader-pause",
+        "설정/기타",
+        Class::OsWindow,
+        "화면 낭독기의 패널 본문 읽기를 멈췄다 켰다(pytmux-795 · 출력 폭주를 잠재우는 손잡이). 정본(Textual TUI)의 \
+         낭독은 그 밑의 **호스트 단말**이 책임진다 — 정본에는 낭독기도 이 이름도 있을 수 없다",
+        "없음 — 정본에 짝이 없다(낭독은 호스트 단말)",
     ),
     p(
         "status",
@@ -505,6 +518,25 @@ pub static LEDGER: &[Row] = &[
         "없음 — 더하기만 한다(막대가 없는 패널의 같은 열은 종전대로 테두리)",
     ),
     r(Axis::Chrome, "tab-preview", Class::Pixels, "비활성 탭 아래 실시간 픽셀 미리보기(pytmux-716)", "없음"),
+    // ── 메뉴 (`base::MENU_NATIVE` — «pytmux» 막대의 정본 토글 뒤에만 끼운다) ───────────────
+    //
+    // 정본 `MENU_ITEMS`·`MENU_TOPLEVEL` 의 거울(`MENU`·`MENU_TOPLEVEL`)에는 손대지 않는다 — 그 표들은
+    // `category_conformance` 가 줄·차례·문구를 정본과 맞대므로, GUI 만의 줄은 따로 서고 여기서 센다.
+    r(
+        Axis::Menu,
+        "screen_reader_pause",
+        Class::OsWindow,
+        "팔레트 `screen-reader-pause` 와 같은 액션의 메뉴 입구(pytmux-795) — 정본의 낭독은 호스트 단말의 몫이다",
+        "없음 — 정본에 짝이 없다(낭독은 호스트 단말)",
+    ),
+    r(
+        Axis::Menu,
+        "secure_keyboard_entry",
+        Class::OsWindow,
+        "설정 `secure-keyboard-entry`(대장 설정 줄)의 메뉴 입구(pytmux-794) — Terminal.app·iTerm2 처럼 메뉴에서 \
+         바로 켜고 끈다. 정본에서는 호스트 단말의 메뉴가 쥔다",
+        "없음 — 정본에서는 단말 쪽 메뉴를 쓴다",
+    ),
     // ══ CanonDiffers ══════════════════════════════════════════════════════════
     // ── 설정 ──────────────────────────────────────────────────────────────────
     d(

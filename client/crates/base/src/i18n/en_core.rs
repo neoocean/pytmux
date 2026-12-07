@@ -778,4 +778,9 @@ pub static EN: &[(&str, &str)] = &[
     ("보안 입력", "Secure input"),
     ("보안 입력(대기)", "Secure input (paused)"),
     ("보안 입력(macOS 전용)", "Secure input (macOS only)"),
+    // ── keymap.rs — GUI 만의 메뉴 토글·액션 라벨(pytmux-794·795) ──
+    ("보안 키보드 입력 (macOS)", "Secure Keyboard Entry (macOS)"),
+    ("보안 키보드 입력", "Secure keyboard entry"),
+    ("화면 낭독 일시중지", "Pause screen reader"),
+    ("화면 낭독 일시중지/재개", "Pause/resume screen reader"),
 ];
