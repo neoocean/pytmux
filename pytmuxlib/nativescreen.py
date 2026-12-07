@@ -202,6 +202,12 @@ class _NativeBase:
         # BCE draw/linefeed 소프트랩 태깅·폭축소 autowrap 가드 상태.
         self._drawing = False
         self._wrap_guard_until = 0.0
+        # 이 화면이 **위로 스크롤한 줄 수**(단조 증가 — pytmux-793). 그림 배치가 이 값을
+        # 앵커로 쓴다(kittygfx 모듈 docstring). 스크롤백 deque 의 길이는 maxlen 에서 멈추므로
+        # 그 대신 쓸 수 없다.
+        self.scrolled = 0
+        # ED 2/3 을 패널에 알리는 훅(그림 배치를 지운다) — 안 꽂혀 있으면 무동작.
+        self.on_erase_display = None
         self.reset()
         self.mode = set(_DEFAULT_MODE)
         self.margins = None
@@ -577,6 +583,7 @@ class _NativeBase:
             for y in range(top, bottom):
                 self.buffer[y] = self.buffer[y + 1]
             self.buffer.pop(bottom, None)
+            self.scrolled += 1
         else:
             self.cursor_down()
 
@@ -830,6 +837,8 @@ class _NativeBase:
                 line[x] = blank
         if how == 0 or how == 1:
             self.erase_in_line(how)
+        elif how in (2, 3) and self.on_erase_display is not None:
+            self.on_erase_display(how)
 
     # ── 탭스톱 ──────────────────────────────────────────────────────────────
     def set_tab_stop(self) -> None:
@@ -913,6 +922,7 @@ class _NativeBase:
         for y in range(top, bottom):
             self.buffer[y] = self.buffer[y + 1]
         self.buffer.pop(bottom, None)
+        self.scrolled += 1
 
     def scroll_down(self, count=None) -> None:
         count = count or 1

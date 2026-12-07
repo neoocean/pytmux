@@ -1,10 +1,14 @@
-"""언어 중립 스펙 `pytmuxlib/spec/{box_bits,key_bytes,notice_levels,pct_levels,row_tags}.json` (pytmux-779 슬라이스 3·4·5).
+"""언어 중립 스펙 `pytmuxlib/spec/{box_bits,key_bytes,notice_levels,pct_levels,row_tags,i18n_core,
+i18n_modules,setting_values}.json` (pytmux-779 슬라이스 3·4·5·6).
 
 정본 모듈 상수가 스펙 JSON 과 같고(값·순서), GUI 픽스처 이름·값이 스펙에서 나온다는 것을 잰다.
 """
 
 import json
 import os
+import subprocess
+import sys
+import textwrap
 
 import harness  # noqa: F401  (경로 설정)
 
@@ -107,3 +111,95 @@ async def test_row_tags_canon_equals_spec():
     assert mdir._EXT_COLORS["exe"] == tags["exe"] and mdir._EXT_COLORS["com"] == tags["com"]
     assert {mdir._EXT_COLORS[e] for e in ("bat", "btm", "cmd", "sh")} == {tags["script"]}
     assert _fx("row_tags.json") == {"tags": dict(sorted(tags.items()))}
+
+
+# ── i18n 카탈로그(슬라이스 6) ────────────────────────────────────────────────
+# 정본 `_CATALOG` 은 프로세스 전역이고 다른 시험(`test_i18n` 등)이 `register` 로 덧붙인다 —
+# 그래서 새 프로세스에서 정본이 import 때 짓는 카탈로그만 떠서 잰다.
+_CATALOG_PROBE = textwrap.dedent("""
+    import json, os, sys
+    sys.path.insert(0, sys.argv[1])
+    os.environ.pop("NO_COLOR", None)
+    from pytmuxlib import i18n
+    core = {loc: list(i18n._CATALOG[loc].items()) for loc in ("ko", "en")}
+    # 코어 밖에서 register 하는 정본 모듈 + 기능 전부(종전 생성기가 싣던 그대로).
+    from pytmuxlib import clientdiag, clientutil, features
+    features.import_all()
+    full = {loc: dict(i18n._CATALOG[loc]) for loc in ("ko", "en")}
+    sys.stdout.write(json.dumps({"core": core, "full": full}))
+""")
+
+
+def _catalog_probe():
+    env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    out = subprocess.run([sys.executable, "-c", _CATALOG_PROBE, ROOT], capture_output=True,
+                         text=True, encoding="utf-8", env=env, timeout=180)
+    assert out.returncode == 0, f"탐침이 죽었다:\n{out.stderr}"
+    return json.loads(out.stdout)
+
+
+def _merged_spec():
+    core, mods = _spec("i18n_core.json"), _spec("i18n_modules.json")
+    return {loc: {**core[loc], **mods[loc]} for loc in ("ko", "en")}
+
+
+async def test_i18n_catalog_canon_equals_spec():
+    """정본 카탈로그 == 명세(`i18n_core.json` 위에 `i18n_modules.json`).
+
+    · 코어: `i18n.py` 가 import 때 짓는 카탈로그가 `i18n_core.json` 과 값·순서까지 같다
+      (코어 글의 값 정본은 그 JSON 이다 — `i18n.py` 에 리터럴을 다시 들이면 여기서 운다).
+    · 모듈 몫: 기능·클라 모듈이 `register` 로 더한 뒤의 전체 카탈로그에서 코어와 다른 줄만
+      추린 것이 `i18n_modules.json` 과 같다 — 모듈 쪽 dict 의 글 하나만 고쳐도 운다.
+    생성기(`gen_canon_phrases.py`·`gen_setting_labels.py`)는 명세만 읽으므로 이 시험이 둘을 잇는다.
+    """
+    got = _catalog_probe()
+    core = _spec("i18n_core.json")
+    for loc in ("ko", "en"):
+        assert [k for k, _ in got["core"][loc]] == list(core[loc]), f"{loc} 코어 열쇠 순서"
+        assert dict(got["core"][loc]) == core[loc], loc
+    assert len(core["ko"]) >= 300 and set(core["ko"]) == set(core["en"])
+    assert set(core["notes"]) <= set(core["ko"]), "notes 가 없는 열쇠를 가리킨다"
+    mods = _spec("i18n_modules.json")
+    for loc in ("ko", "en"):
+        full, base = got["full"][loc], core[loc]
+        delta = {k: v for k, v in full.items() if base.get(k) != v}
+        diff = {k: (delta.get(k), mods[loc].get(k)) for k in set(delta) | set(mods[loc])
+                if delta.get(k) != mods[loc].get(k)}
+        assert not diff, (f"{loc}: 정본 모듈 register 와 spec/i18n_modules.json 이 갈렸다 "
+                          f"(정본, 명세) {dict(list(diff.items())[:5])} — 모듈 글을 고쳤으면 "
+                          f"`python3 scripts/sync_spec_i18n.py --write` 뒤 "
+                          f"`python3 client/scripts/check_fixtures.py --write`")
+        assert list(mods[loc]) == sorted(mods[loc])
+    # 기능 몫이 실제로 실려 있다(빠지면 설정 판의 Claude 줄이 통째로 사라진다).
+    assert "setting.claude-settings" in mods["ko"]
+
+
+async def test_i18n_fixtures_equal_spec():
+    merged = _merged_spec()
+    fx = _fx("canon_phrases.json")
+    assert fx["ko"] == merged["ko"] and fx["en"] == merged["en"]
+    sl = _fx("setting_labels.json")
+    for loc in ("ko", "en"):
+        for pre, field in (("setting.", "setting_"), ("setval.", "setval_")):
+            want = {k[len(pre):]: v for k, v in merged[loc].items() if k.startswith(pre)}
+            assert sl[field + loc] == want, field + loc
+    vals = _spec("setting_values.json")
+    assert sl["used_values"] == vals["used_values"]
+    assert sl["restart_keys"] == vals["restart_keys"]
+
+
+async def test_setting_values_canon_equals_spec():
+    """설정 표(정본 `clientutil.SETTINGS` + `TOOL_SETTINGS`)의 투영 == `setting_values.json`."""
+    from pytmuxlib import clientutil as cu
+    rows = list(cu.SETTINGS) + list(cu.TOOL_SETTINGS)
+    used = set()
+    for s in rows:
+        if s.get("type") == "bool":
+            used.update(("on", "off"))
+        used.update(s.get("choices", ()))
+    doc = _spec("setting_values.json")
+    assert doc["used_values"] == sorted(used), (set(used) ^ set(doc["used_values"]),
+                                                "python3 scripts/sync_spec_i18n.py --write")
+    assert doc["restart_keys"] == sorted(s["key"] for s in rows if s.get("restart"))
+    assert {"on", "off"} <= used and doc["restart_keys"]

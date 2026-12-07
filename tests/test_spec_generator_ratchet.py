@@ -25,15 +25,17 @@ import tokenize
 
 import harness  # noqa: F401 (경로 설정)
 
-#: 2026-12-07 · 55개 중 theme_names·box_fixture·key_bytes·notice_levels·pct_levels·row_tags 가 스펙만 읽는다.
-CEILING = 49
+#: 2026-12-08 · 55개 중 theme_names·box_fixture·key_bytes·notice_levels·pct_levels·row_tags·
+#: canon_phrases·setting_labels 가 스펙만 읽는다.
+CEILING = 47
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GEN = os.path.join(_ROOT, "client", "scripts")
 
 #: 스펙만 읽는다고 약속한 생성기 — 이 목록은 줄지 않는다(되돌아가면 운다).
 SPEC_ONLY = ("gen_theme_names", "gen_box_fixture", "gen_key_bytes",
-             "gen_notice_levels", "gen_pct_levels", "gen_row_tags")
+             "gen_notice_levels", "gen_pct_levels", "gen_row_tags",
+             "gen_canon_phrases", "gen_setting_labels")
 
 
 def _docstring_starts(src):

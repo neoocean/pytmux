@@ -161,8 +161,12 @@ class VTTokenizer:
     # 정상 CSI 는 SGR 체인을 포함해도 수백 B 이므로 4096 이면 자르지 않는다.
     _RAW_MAX = 4096
 
-    def __init__(self, screen, alt_hook=None, osc_hook=None, kbd_hook=None):
+    def __init__(self, screen, alt_hook=None, osc_hook=None, kbd_hook=None,
+                 apc_hook=None):
         self.alt_hook = alt_hook
+        # kitty 그래픽(pytmux-793 S1): ``apc_hook(body, cut)`` — APC 본문이 ``G`` 로 시작하면
+        # 그 뒤를 넘긴다(``cut`` = 상한 `_APC_MAX` 에서 잘렸다). 훅이 없으면 종전처럼 드롭.
+        self.apc_hook = apc_hook
         # kitty 키보드 프로토콜(pytmux-785 S1): ``kbd_hook(op, params)`` — op 는
         # "push"|"pop"|"set"|"query"|"ris". 상태는 호출부(Pane)가 쥔다(메인/대체 화면
         # 스택이 화면 객체가 아니라 패널 소유라서). 훅이 없으면 종전처럼 통째로 버린다.
@@ -199,6 +203,9 @@ class VTTokenizer:
         self._osc_esc = False   # OSC 안에서 ESC 를 만나 ST(ESC\) 대기 중
         self._osc_cut = False   # 이 OSC 본문이 상한에 걸려 잘렸다(52 판정에 쓴다)
         self._str_esc = False   # DCS/SOS/PM/APC 본문에서 ST 대기 중
+        self._apc = None        # APC 본문 조각(모으는 중일 때만 list) — pytmux-793
+        self._apc_size = 0
+        self._apc_cut = False
 
     # ── 공개 API ────────────────────────────────────────────────────────────
     def feed(self, data: bytes) -> None:
@@ -282,6 +289,9 @@ class VTTokenizer:
             # DCS/SOS/PM/APC: 본문을 ST 까지 소비(드롭). pyte 는 본문을 출력으로
             # 흘리지만, 여기선 NEST DCS 누수 방지를 위해 삼킨다.
             self.state, self._str_esc = self._STRING, False
+            # APC(`_`)만, 훅이 있을 때만 본문을 모은다(DCS/SOS/PM 은 종전대로 드롭).
+            self._apc = [] if (ch == "_" and self.apc_hook is not None) else None
+            self._apc_size, self._apc_cut = 0, False
         else:
             if ch == "c" and self.kbd_hook is not None:
                 self.kbd_hook("ris", [])   # RIS 는 키보드 모드 스택도 비운다
@@ -355,27 +365,58 @@ class VTTokenizer:
 
     def _consume_string(self, text: str, i: int, length: int) -> int:
         """DCS/SOS/PM/APC 본문을 ST(ESC\\ / C1 ST)까지 한 번에 드롭하고 다음
-        인덱스를 돌려준다. 본문은 버리므로 누적 없음(스캔만 O(n))."""
+        인덱스를 돌려준다. 본문은 버리므로 누적 없음(스캔만 O(n)).
+
+        예외는 APC 하나 — ``apc_hook`` 이 있으면 본문을 **상한 `_APC_MAX` 까지** 조각 목록에
+        모아 ST 에서 넘긴다(pytmux-793 · 조각 목록이라 O(n) 이고 `_osc_append` 와 같은 이유로
+        이어붙이기를 피한다)."""
         if self._str_esc:
             self._str_esc = False
             ch = text[i]
             i += 1
             if ch == "\\":
-                self.state = self._GROUND
+                self._finish_string()
                 return i
             # ESC + 다른 글자면 계속 소비.
+            self._apc_add("\x1b" + ch)
             if i >= length:
                 return i
         pe = text.find(ctrl.ESC, i)
         ps = text.find(ctrl.ST_C1, i)
         if pe == -1 and ps == -1:
+            self._apc_add(text[i:length])
             return length              # 본문 전부 드롭, 다음 feed 로 이월.
         nxt = ps if pe == -1 else (pe if ps == -1 else min(pe, ps))
+        self._apc_add(text[i:nxt])
         if text[nxt] == ctrl.ST_C1:
-            self.state = self._GROUND
+            self._finish_string()
         else:
             self._str_esc = True       # ST(ESC\) 를 다음 글자에서 확인.
         return nxt + 1
+
+    # APC 한 개 본문 상한 — kitty 는 청크를 4096 B 로 쪼개 보내라고 하지만 직접 큰 본문을
+    # 보내는 앱도 있어 넉넉히 1MiB(= kittygfx.MAX_APC_BODY). 넘으면 잘렸다고 알린다.
+    _APC_MAX = 1 << 20
+
+    def _apc_add(self, s: str) -> None:
+        if self._apc is None or not s:
+            return
+        room = self._APC_MAX - self._apc_size
+        if len(s) > room:
+            s = s[:max(0, room)]
+            self._apc_cut = True
+        if s:
+            self._apc.append(s)
+            self._apc_size += len(s)
+
+    def _finish_string(self) -> None:
+        self.state = self._GROUND
+        parts, self._apc = self._apc, None
+        if parts is None:
+            return
+        body = "".join(parts)
+        if body.startswith("G"):
+            self.apc_hook(body[1:], self._apc_cut)
 
     def _finish_osc(self) -> None:
         body = self._osc

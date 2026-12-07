@@ -7,8 +7,9 @@
 ② 앵커를 화면 줄(``abs_row=ctx.y``)로 → `test_scroll_*` 가 운다 ④ 바이트 상한 제거 →
 `test_pane_byte_limit_*`·`test_chunk_encoded_limit_*` 가 운다.
 
-S1 은 파서·패널 배선이 아직 없다(vtparse/model 은 pytmux-783 CL 이 쥐고 있다) — 그래서 여기는
-엔진 단위만 재고, 배선이 들어간 뒤의 «이미지 없는 코퍼스 골든 불변» 대조군은 그 CL 에서 단다.
+앞 절반은 엔진 단위, 뒤 `test_wiring_*` 은 진짜 Pane 에 바이트를 먹여 vtparse APC → 엔진 → 커서·
+pty 응답까지 잰다(뮤테이션: Pane 의 `apc_hook=` 을 빼면 거기가 운다). «이미지 없는 코퍼스 골든
+불변» 대조군은 test_replay_golden · test_vt_parser_equivalence 가 맡는다.
 """
 import base64
 import builtins
@@ -21,7 +22,8 @@ import zlib
 
 import harness  # noqa: F401 (경로 설정)
 from harness import patched
-from pytmuxlib import kittygfx
+from pytmuxlib import kittygfx, model
+from pytmuxlib.model import Pane
 from pytmuxlib.kittygfx import ByteBudget, Ctx, ImageEngine, Move
 
 
@@ -514,3 +516,100 @@ def test_replies_are_fixed_ascii_without_newlines():
         assert rep.isascii() and "\n" not in rep and "\r" not in rep
         assert "reboot" not in rep
     assert r.replies[-1] == "\x1b_Gi=4294967295,p=7;ENOENT:image not found\x1b\\"
+
+# ── 배선: Pane.feed → vtparse APC → 엔진 (pytmux-793 S1 배선) ──────────────────
+# 엔진만 재면 «APC 를 엔진에 넘기는 호출» 을 지워도 위 시험이 전부 통과한다(공허 통과) —
+# 아래는 진짜 Pane 에 바이트를 먹여 끝까지 닿는지 잰다.
+
+def _wpng(w=20, h=40):
+    def ch(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + b"\x00\x00\xff\xff" * w for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + ch(b"IDAT", zlib.compress(rows)) + ch(b"IEND", b""))
+
+
+class _Pty:
+    def __init__(self):
+        self.out = b""
+
+    def write(self, b):
+        self.out += b
+
+
+def _wpane(rows=10, history=None):
+    p = Pane(-1, -1, 40, rows, history_limit=history)
+    p.pty = _Pty()
+    return p
+
+
+def G(keys, payload=b""):
+    return b"\x1b_G" + keys + b";" + base64.b64encode(payload) + b"\x1b\\"
+
+
+def _wtext(p, y):
+    return "".join(p.screen.buffer[y][x].data for x in range(p.cols)).rstrip()
+
+
+def test_wiring_apc_reaches_engine_and_prints_nothing():
+    p = _wpane()
+    p.feed(b"ab" + G(b"a=T,f=100,i=1,c=3,r=2", _wpng()) + b"cd")
+    assert p.gfx is not None and list(p.gfx.images()) == [1]
+    [pl] = p.gfx.placements()
+    assert (pl.col, pl.abs_row, pl.cols, pl.rows) == (2, 0, 3, 2)
+    # 커서는 그림 오른쪽 · 마지막 줄로: "cd" 는 줄 1, 열 5 에서.
+    assert _wtext(p, 0) == "ab" and _wtext(p, 1) == "     cd"
+
+
+def test_wiring_reply_goes_to_pty_and_is_split_safe():
+    p = _wpane()
+    data = G(b"a=q,i=31,s=1,v=1,f=24", b"\0\0\0")
+    with patched(model, REPLY_TO_CHILD=True):
+        for i in range(len(data)):                 # 한 바이트씩(읽기 경계 아무 데나)
+            p.feed(data[i:i + 1])
+    assert p.pty.out == b"\x1b_Gi=31;ENOTSUP:no graphics capable client\x1b\\"
+
+
+def test_wiring_scroll_moves_and_prunes():
+    p = _wpane(rows=5, history=1)
+    hl = p._main.history.top.maxlen
+    p.feed(b"\x1b[3;1H" + G(b"a=T,f=100,i=1,c=1,r=1,C=1", _wpng()))
+    assert p.gfx.placements()[0].abs_row == 2
+    p.feed(b"\x1b[5;1H" + b"\n" * 2)
+    [(_, row)] = p.gfx.visible(Ctx(lines=5, scrolled=p.screen.scrolled))
+    assert row == 0
+    p.feed(b"\n" * (hl + 3))                       # 스크롤백 한도 밖으로
+    assert len(p._main.history.top) == hl          # deque 는 maxlen 에서 멈췄다 — 카운터는 안 멈춘다
+    assert p.gfx.placements() == []
+
+
+def test_wiring_ed2_alt_ris():
+    p = _wpane()
+    p.feed(G(b"a=T,f=100,i=1,C=1", _wpng()))
+    p.feed(b"\x1b[2J")
+    assert p.gfx.placements() == [] and 1 in p.gfx.images()
+    p.feed(b"\x1b[?1049h" + G(b"a=T,f=100,i=2,C=1", _wpng()))
+    assert list(p.gfx.images(alt=True)) == [2]
+    p.feed(b"\x1b[?1049l")
+    assert p.gfx.images(alt=True) == {}
+    p.feed(b"\x1bc")
+    assert p.gfx.empty
+
+
+def test_wiring_non_g_apc_and_dcs_still_dropped():
+    p = _wpane()
+    p.feed(b"x\x1b_Hello\x1b\\y\x1bPqdata\x1b\\z")
+    assert _wtext(p, 0) == "xyz" and p.gfx is None
+
+
+def test_wiring_oversized_apc_is_cut():
+    p = _wpane()
+    p.feed(b"\x1b_Ga=t,f=100,i=1;" + b"A" * ((1 << 20) + 10) + b"\x1b\\ok")
+    assert p.gfx.images() == {} and _wtext(p, 0) == "ok"
+
+
+def test_wiring_no_image_corpus_is_byte_identical():
+    """대조군: 이미지 없는 바이트열은 배선 전후 화면이 같다 — gfx 가 생기지도 않는다."""
+    p = _wpane()
+    p.feed(b"hello\r\n\x1b[31mred\x1b[0m\r\n\x1b]0;t\x07\x1bPq#0;2;0;0;0\x1b\\done")
+    assert p.gfx is None and _wtext(p, 2) == "done"

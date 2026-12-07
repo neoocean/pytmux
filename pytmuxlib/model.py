@@ -625,6 +625,9 @@ class Pane:
         self._child_wrote = False     # 새 셸 = 새로 빈 화면(pytmux-418)
         # 새 셸용으로 토크나이저 재생성(증분 상태/디코더 초기화).
         self.kbd_main, self.kbd_alt = [], []   # 새 셸 = 키보드 모드 없음(pytmux-785)
+        if self.gfx is not None:
+            self.gfx.close()      # 새 셸 = 그림 없음(pytmux-793)
+            self.gfx = None
         self._tok = self._make_tokenizer()
         # NESTED_ATTACH: 새 셸이므로 NEST carry/ssh 목적지 기록도 무효(이전 셸의
         # 목적지로 자동 승격하지 않게 — 다음 ssh 가 다시 기록한다).
@@ -994,6 +997,7 @@ class Pane:
         screen = NativeScrollbackScreen(cols, rows, history=self.history_limit, ratio=0.5)
         screen.write_process_input = self._reply_to_child
         screen.on_history_cleared = self._on_history_cleared
+        screen.on_erase_display = self._on_erase_display
         screen.bell = self._on_bell
         return screen
 
@@ -1002,6 +1006,7 @@ class Pane:
         from .nativescreen import NativeScreen
         screen = NativeScreen(cols, rows)
         screen.write_process_input = self._reply_to_child
+        screen.on_erase_display = self._on_erase_display
         screen.bell = self._on_bell
         return screen
 
@@ -1063,7 +1068,45 @@ class Pane:
         """native VT 토크나이저 생성(현재 _main 을 가리키게)."""
         from .vtparse import VTTokenizer
         return VTTokenizer(self._main, alt_hook=self._on_alt_transition,
-                           osc_hook=self._on_osc, kbd_hook=self._on_kbd)
+                           osc_hook=self._on_osc, kbd_hook=self._on_kbd,
+                           apc_hook=self._on_apc)
+
+    # ── kitty 그래픽(pytmux-793 S1 · 서버만 · 와이어 0) ─────────────────────
+    # 엔진은 **처음 APC G 가 올 때** 만든다 — 그림을 안 쓰는 패널(거의 전부)은 비용 0.
+    gfx = None
+
+    def _on_apc(self, body: str, cut: bool) -> None:
+        from .kittygfx import Ctx, ImageEngine
+        eng = self.gfx
+        if eng is None:
+            eng = self.gfx = ImageEngine(reply=self._reply_to_child)
+        scr = self.screen
+        mv = eng.handle(body, Ctx(alt=self.alt_active, x=scr.cursor.x, y=scr.cursor.y,
+                                  scrolled=scr.scrolled, lines=scr.lines,
+                                  columns=scr.columns), cut)
+        if mv is not None:
+            # kitty: 놓은 뒤 커서는 그림 오른쪽 · 마지막 줄로(``C=1`` 이면 안 옮긴다 — 엔진이 None).
+            # 아래로는 index 로 내려가 바닥이면 스크롤한다(그림도 카운터로 함께 밀린다).
+            for _ in range(mv.rows - 1):
+                scr.index()
+            scr.cursor.x = min(scr.cursor.x + mv.cols, scr.columns - 1)
+            scr.dirty.add(scr.cursor.y)
+
+    def _gfx_prune(self) -> None:
+        eng = self.gfx
+        if eng is None or eng.empty:
+            return
+        main = self._main
+        eng.prune(False, main.scrolled, len(main.history.top))
+        if self.alt_active and self._alt is not None:
+            eng.prune(True, self._alt.scrolled, 0)
+
+    def _on_erase_display(self, how: int) -> None:
+        eng = self.gfx
+        if eng is None:
+            return
+        scr = self.screen
+        eng.clear_display(self.alt_active, scr.scrolled, scr.lines, history=(how == 3))
 
     # ── kitty 키보드 프로토콜 플래그 스택(pytmux-785 S1) ─────────────────────
     # 스펙: https://sw.kovidgoyal.net/kitty/keyboard-protocol/ — push `CSI > f u`(f 생략=0,
@@ -1089,6 +1132,8 @@ class Pane:
     def _on_kbd(self, op: str, args: list) -> None:
         if op == "ris":
             self.kbd_main, self.kbd_alt = [], []
+            if self.gfx is not None:
+                self.gfx.reset()          # RIS 는 그림도 전부 버린다(kitty) — pytmux-793
             return
         st = self.kbd_stack
         if op == "push":
@@ -1167,10 +1212,11 @@ class Pane:
     def _on_bell(self, *_args) -> None:
         """파서가 BEL 을 **실행했다**(pytmux-788). 화면 모델의 `bell` 자리에 꽂힌다.
 
-        serverpty 의 `_bell`(바이트에 `\\x07` 이 있었나)과 다르다 — 그쪽은 OSC 를 BEL 로
-        끝맺는 제목 설정(셸이 프롬프트마다 내는 `ESC]0;…BEL`)에도 켜진다. 알림으로
-        올리기에는 그 잡음이 너무 잦아 여기서는 파서가 실제로 실행한 BEL 만 센다.
+        serverpty 의 `_bell` 도 이제 여기서만 선다(pytmux-833) — 종전에는 바이트에 BEL 이
+        있는지만 보고 세워 OSC 를 BEL 로 끝맺는 제목 설정(셸이 프롬프트마다 내는
+        `ESC]0;…BEL`)에도 켜졌다. 이제 알림과 뒷탭 표식 모두 파서가 실제로 실행한 BEL 만 센다.
         걷기 전에 또 울리면 하나로 친다(알림 한 건이면 충분하다)."""
+        self._bell = True        # 뒷탭 status 벨 표식(pytmux-833)
         pending = self._alerts
         if pending and any(a[0] == "bell" for a in pending):
             return
@@ -1210,6 +1256,8 @@ class Pane:
         track = self.screen is main and self.scroll > 0
         before = len(main.history.top) if track else 0
         self._tok.feed(data)
+        if self.gfx is not None:
+            self._gfx_prune()             # 스크롤백 밖으로 밀려난 배치 해제(pytmux-793)
         if track and self.screen is main:
             after = len(main.history.top)
             if after > before:
@@ -1222,6 +1270,8 @@ class Pane:
             return
         self._alt = self._make_alt_screen(self.cols, self.rows)   # LNM 은 안 켠다(§__init__)
         self.kbd_alt = []      # 새 대체 화면 = 빈 키보드 스택(pytmux-785)
+        if self.gfx is not None:
+            self.gfx.drop_alt()   # 새 대체 화면 = 빈 그림 층(pytmux-793)
         # 토크나이저를 alt 화면으로 재지정한다(FSM 상태는 보존).
         self._tok.set_screen(self._alt)
         self.screen = self._alt
@@ -1234,6 +1284,8 @@ class Pane:
             return
         self._alt = None
         self.kbd_alt = []      # 대체 화면을 떠나면 그 스택은 버린다(pytmux-785)
+        if self.gfx is not None:
+            self.gfx.drop_alt()   # 대체 화면의 그림도 버린다(pytmux-793)
         self.screen = self._main
         self._tok.set_screen(self._main)
         self.alt_active = False

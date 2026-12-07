@@ -13,13 +13,20 @@
 40+8 줄이다. 손으로 옮기면 정본이 낱말을 고칠 때 조용히 갈라진다 — 이 저장소가 세 번
 밟은 자리다(G9y 에서 손번역 표를 통째로 정본 추출로 갈아엎었다).
 
-# ★ 플러그인 등록을 함께 뜬다
+# ★ 기능 등록을 함께 뜬다
 
 `setting.claude-settings`·`setting.model`·`setting.claude-rules`·
-`setting.claude-token-log` 와 `setcat.Claude` 는 **코어 i18n.py 에 없다** —
-claude-code 플러그인이 `i18n.register` 로 넣는다(완전분리 2026-07-07). 코어 카탈로그만
+`setting.claude-token-log` 와 `setcat.Claude` 는 **코어 카탈로그에 없다** —
+claude 기능이 `i18n.register` 로 넣는다(완전분리 2026-07-07). 코어 카탈로그만
 읽으면 그 넷이 통째로 빠지고, "정본에도 이름이 없다"로 잘못 적힌다.
 `gen_categories.py` 가 같은 함정에서 `Claude` 카테고리를 잃을 뻔했다.
+
+# ★ 언어 중립 명세만 읽는다(pytmux-779)
+
+파이썬 정본을 import 하지 않는다. 글은 `pytmuxlib/spec/i18n_core.json`(코어) 위에
+`i18n_modules.json`(기능·클라 모듈 `register` 몫)을 덮어 얹은 것이고, 설정 표가 화면에 내보내는
+값 낱말·재시작 줄은 `pytmuxlib/spec/setting_values.json`(설정 표의 투영)이다. 뒤의 둘은 정본이
+아직 파이썬 쪽이라 `tests/test_spec_tables.py` 가 «명세 ↔ 파이썬» 을 대조한다.
 
     python3 scripts/gen_setting_labels.py [--pytmux ..]
 """
@@ -58,31 +65,24 @@ def main():
     root = os.path.abspath(args.pytmux)
     if not os.path.isdir(root):
         sys.exit(f"pytmux 저장소를 못 찾았다: {root}")
-    sys.path.insert(0, root)
-    from pytmuxlib import clientutil as cu
-    from pytmuxlib import i18n as py_i18n
-    from pytmuxlib import features as py_features
+    spec = os.path.join(root, "pytmuxlib", "spec")
 
-    # ★ 이 한 줄이 도구 모듈의 i18n 등록을 카탈로그에 넣는다(import 부작용). 빼면 Claude 넷이
-    #   조용히 빠진다 — 아래 교차 검사가 그것을 잡는다.
-    py_features.import_all()
+    def _load(name):
+        with open(os.path.join(spec, name), encoding="utf-8") as fp:
+            return json.load(fp)
 
-    ko = py_i18n._CATALOG["ko"]
-    en = py_i18n._CATALOG["en"]
+    # 코어 위에 모듈 몫을 덮어 얹는다 — 종전 `features.import_all()` 뒤의 `_CATALOG` 와 같다.
+    ko, en = {}, {}
+    for name in ("i18n_core.json", "i18n_modules.json"):
+        doc = _load(name)
+        ko.update(doc["ko"])
+        en.update(doc["en"])
+    values = _load("setting_values.json")
 
     setting_ko = _pick(ko, "setting.")
     setting_en = _pick(en, "setting.")
     setval_ko = _pick(ko, "setval.")
     setval_en = _pick(en, "setval.")
-
-    # 설정 표가 실제로 화면에 내보내는 값들(bool 은 on/off 고정 — `_val_display`).
-    plugin_settings = cu.TOOL_SETTINGS     # 도구 설정 줄(pytmux-807 S08 · 종전 `registry.settings()`)
-    used_values = set()
-    for s in list(cu.SETTINGS) + list(plugin_settings):
-        if s.get("type") == "bool":
-            used_values.update(("on", "off"))
-        for c in s.get("choices", ()):
-            used_values.add(c)
 
     payload = {
         "_comment": "python3 scripts/gen_setting_labels.py 로 생성. 출처 = "
@@ -94,11 +94,10 @@ def main():
         "setval_en": {k: setval_en[k] for k in sorted(setval_en)},
         # 설정 표가 화면에 내보내는 값 전부. 여기 있는데 `setval_ko` 에 없으면 정본은
         # **원값 그대로** 보인다(`vi`·`pyte` 같은 기술적 값 — `_vlabel` 의 default).
-        "used_values": sorted(used_values),
+        "used_values": sorted(values["used_values"]),
         # 줄 끝에 `(재시작 시 발효)` 를 다는 줄들(정본 `_row_text` 의 `desc.get("restart")` ·
         # pytmux-625). GUI `SETTING_NOTES` 의 `Restart` 집합과 맞댄다.
-        "restart_keys": sorted(s["key"] for s in list(cu.SETTINGS) + list(plugin_settings)
-                               if s.get("restart")),
+        "restart_keys": sorted(values["restart_keys"]),
     }
 
     # 빈 결과는 통과가 아니라 고장이다(카탈로그 이름이 바뀌면 조용히 빈 표가 나온다).
@@ -107,7 +106,7 @@ def main():
             sys.exit(f"'{key}' 가 비었다 — 정본의 카탈로그 이름이 바뀌었을 것이다")
     # ★ 플러그인 기여가 실려 있나. 이것이 이 생성기의 가장 조용한 실패 모드다.
     if "claude-settings" not in setting_ko:
-        sys.exit("플러그인 설정 라벨이 안 실렸다 — features.import_all() 가 안 돌았다")
+        sys.exit("플러그인 설정 라벨이 안 실렸다 — i18n_modules.json 이 안 읽혔다")
     # ko/en 이 짝이 안 맞으면 en 로케일에서 한글이 샌다(정본 전수조사가 고친 부류).
     missing_en = sorted(set(setting_ko) - set(setting_en))
     if missing_en:
