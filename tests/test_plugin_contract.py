@@ -365,6 +365,14 @@ async def test_token_db_legacy_location_migration():
         def _legacy_tokens_db_path(self):
             return self._oldp
 
+        def _plugin_tokens_db_path(self):
+            # 옛 플러그인 실 자리(ipc.TOKENS_DB_OLD_DIR · pytmux-804)를 복사 원본으로
+            # 집지 않게 — 실 DB 가 시험 임시 디렉터리로 복사된다.
+            return os.path.join(tmp, "no-plugin-db", "claude-tokens.db")
+
+        def _code_tokens_db_path(self):
+            return os.path.join(tmp, "no-code-db", "claude-tokens.db")
+
     env = os.environ.pop("PYTMUX_TOKENS_DB", None)   # 마이그레이션은 강제경로 시 건너뜀
     try:
         _Fake(old)._migrate_legacy_db(new)

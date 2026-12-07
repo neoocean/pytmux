@@ -54,6 +54,10 @@ class _Fake(sm.ServerClaudeMixin):
     def _plugin_tokens_db_path(self):
         return self._p
 
+    def _code_tokens_db_path(self):
+        # 코드 옆 실 자리(ipc.TOKENS_DB_DIR)를 원본으로 집지 않게(pytmux-804) 없는 경로.
+        return os.path.join(os.path.dirname(self._l), "no-code-db", "claude-tokens.db")
+
     def _legacy_tokens_db_path(self):
         return self._l
 

@@ -203,6 +203,19 @@ def pytmux_home() -> Optional[str]:
     return os.path.abspath(os.path.expanduser(h))
 
 
+# ── 토큰 DB 의 기본 자리(pytmux-804 · 플러그인 제거 S05 · 사람 결정 D5) ──────────
+# `PYTMUX_TOKENS_DB`·`PYTMUX_HOME` 이 없을 때 토큰 DB 가 사는 디렉터리. **코드 옆**에 두되
+# (D5) 그 자리를 «DB 를 여는 모듈의 `__file__`» 에서 고르지 않는다 — 그렇게 묶여 있던
+# 동안에는 모듈을 옮기는 순간 서버가 오류 없이 빈 새 DB 를 만들고 옛 이력은 옛 디렉터리에
+# 남았다. 이제 자리는 이 상수 하나이고, 코드 디렉터리를 옮겨도(S07) 그대로다.
+_PKG_DIR = os.path.dirname(os.path.abspath(__file__))
+TOKENS_DB_DIR = os.path.join(_PKG_DIR, "claude", "db")
+#: 옛 기본 자리 — S5 T5(2026-06) 부터 S05 전까지 DB 와 동기화 신원 파일이 살던 곳.
+#: 첫 기동에 `TOKENS_DB_DIR`(또는 `<PYTMUX_HOME>/db`)로 **복사**해 온다(원본 보존).
+#: ⛔ 지우지 말 것 — 오래 안 켠 머신은 몇 달 뒤에도 이 자리에서 이력을 가져온다.
+TOKENS_DB_OLD_DIR = os.path.join(_PKG_DIR, "plugins", "claude-code", "db")
+
+
 def default_state_dir() -> str:
     """런타임 상태(소켓/포트파일/슬롯·옵션 캐시)의 기본 디렉터리.
 

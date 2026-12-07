@@ -2007,9 +2007,8 @@ class ServerClaudeMixin:
     _WARN_HIST_CAP = 200
 
     def _warnhist_path(self) -> str:
-        """경고 이력 JSONL 경로 — 토큰 DB 와 같은 디렉터리(claude-tokens*.db 옆)에 두어
-        claude-code 를 통째로 지우면 함께 사라진다(delete-to-disable). 소켓별로 격리
-        (DB 파일명 stem 을 따름)."""
+        """경고 이력 JSONL 경로 — 토큰 DB 와 같은 디렉터리(claude-tokens*.db 옆). 소켓별로
+        격리(DB 파일명 stem 을 따름). DB 를 이주할 때 따라 복사된다(_copy_db_companions)."""
         db = self.tokens_db_path          # @property (str), 호출하지 않는다
         return (db[:-3] if db.endswith(".db") else db) + ".warnhist.jsonl"
 
@@ -2659,12 +2658,15 @@ class ServerClaudeMixin:
 
     @property
     def tokens_db_path(self) -> str:
-        """토큰 사용량 SQLite DB 경로. **S5 토큰 모듈화 T5** 에서 DB 파일을 플러그인
-        디렉터리 하위(`pytmuxlib/plugins/claude-code/db/`)로 옮겼다 — claude-code 를 통째로
-        지우면 토큰 이력 데이터까지 함께 사라진다(delete-to-disable 가 데이터까지). db/ 는
-        .gitignore·중앙 p4ignore 로 버전관리에서 제외한다(런타임·호스트 로컬). 이전 위치
-        (프로젝트 루트 db/)의 DB 는 _migrate_legacy_db 가 첫 연결 시 1회 이전한다.
-        PYTMUX_TOKENS_DB 로 강제 지정 가능(테스트가 임시 파일을 주입해 오염 방지)."""
+        """토큰 사용량 SQLite DB 경로. 고르는 차례:
+        `PYTMUX_TOKENS_DB`(강제 — 시험이 임시 파일을 주입해 실 DB 오염을 막는다) →
+        `<PYTMUX_HOME>/db/`(§10-E #1 통합) → **`ipc.TOKENS_DB_DIR`**(코드 옆 `pytmuxlib/claude/db/`).
+
+        셋째 자리는 명시 상수다(pytmux-804 · 사람 결정 D5). 종전에는 이 모듈의 `__file__`
+        에서 골라 `pytmuxlib/plugins/claude-code/db/` 였는데, 그러면 모듈을 옮기는 순간
+        서버가 **오류 없이** 빈 새 DB 를 만들고 옛 이력은 옛 디렉터리에 남는다. 옛 자리의
+        DB 는 `_migrate_legacy_db` 가 첫 연결 시 1회 **복사**해 온다(원본 보존).
+        db/ 는 .gitignore(앵커 없는 `db/`)·중앙 p4ignore 로 버전관리에서 제외한다."""
         override = os.environ.get("PYTMUX_TOKENS_DB")
         if override:
             return override
@@ -2672,19 +2674,71 @@ class ServerClaudeMixin:
         home = ipc.pytmux_home()
         if home:
             return os.path.join(home, "db", self._tokens_db_filename())
-        return os.path.join(os.path.dirname(__file__), "db",
-                            self._tokens_db_filename())
+        return self._code_tokens_db_path()
 
     def _legacy_tokens_db_path(self) -> str:
         """이 CL(S5 T5) 이전 또는 타 머신의 DB 위치: 프로젝트 루트 `db/`. 마이그레이션 원본."""
         from pytmuxlib.servercapture import PROJECT_DIR
         return os.path.join(PROJECT_DIR, "db", self._tokens_db_filename())
 
+    def _code_tokens_db_path(self) -> str:
+        """코드 옆 기본 자리(`ipc.TOKENS_DB_DIR` = `pytmuxlib/claude/db/`)의 DB 경로 —
+        평소(PYTMUX_HOME 미설정) 기본 저장 위치이자, PYTMUX_HOME 통합 시 <home>/db 로의
+        첫째 이주 원본(pytmux-804)."""
+        return os.path.join(ipc.TOKENS_DB_DIR, self._tokens_db_filename())
+
     def _plugin_tokens_db_path(self) -> str:
-        """플러그인 기본 위치(pytmuxlib/plugins/claude-code/db/) DB 경로 — 평소(PYTMUX_HOME
-        미설정) 기본 저장 위치이자, PYTMUX_HOME 통합 시 <home>/db 로의 마이그레이션 원본."""
-        return os.path.join(os.path.dirname(__file__), "db",
-                            self._tokens_db_filename())
+        """**옛** 기본 자리(`ipc.TOKENS_DB_OLD_DIR` = `pytmuxlib/plugins/claude-code/db/`)의
+        DB 경로 — S5 T5 ~ S05 동안의 평소 위치. 이제 이주 원본으로만 쓴다(pytmux-804)."""
+        return os.path.join(ipc.TOKENS_DB_OLD_DIR, self._tokens_db_filename())
+
+    def _tokens_db_copy_sources(self, new_path: str) -> list:
+        """`new_path` 로 **복사**(원본 보존)해 올 후보 DB 경로들, 앞의 것이 우선.
+
+        PYTMUX_HOME 통합이면 코드 옆 기본 자리 → 옛 플러그인 자리, 아니면 옛 플러그인
+        자리 하나(코드 옆 자리가 곧 new_path 다). 자기 자신은 뺀다."""
+        cands = []
+        if ipc.pytmux_home():
+            cands.append(self._code_tokens_db_path())
+        cands.append(self._plugin_tokens_db_path())
+        new_abs = os.path.abspath(new_path)
+        return [c for c in cands if os.path.abspath(c) != new_abs]
+
+    #: DB 와 **같은 디렉터리**에 사는 기기 신원·동기화 비밀(tokensync · syncrypto). DB 만
+    #: 옮기고 이것을 두고 오면 새 자리에서 `ensure_host_id`·`load_or_create_master` 가
+    #: **새 신원·새 마스터 키**를 만든다 — 동기화 서버에서 이 머신이 남이 되고, 다른
+    #: 머신이 올린 암호 레코드를 못 푼다. 오류 없이 일어난다(pytmux-804 에서 찾음).
+    _TOKENS_DB_DIR_COMPANIONS = ("host_id", "sync_device.id", "sync_device.key",
+                                 "sync_vault.key")
+
+    @classmethod
+    def _copy_db_companions(cls, old: str, new_path: str) -> None:
+        """DB 를 복사해 오기 **전에** 그 옆의 신원·비밀 파일과 경고 이력을 따라 복사한다.
+
+        새 자리에 이미 있으면 덮지 않는다(그 자리에서 이미 등록했을 수 있다). 메인 DB 가
+        «이주 끝» 표식이라(`_migrate_legacy_db` 가 그것만 보고 멱등을 판정) 이 파일들이
+        **먼저** 서야 한다 — 순서를 뒤집으면 그 사이에 죽었을 때 다음 기동이 DB 를 보고
+        건너뛰어 신원이 영영 안 따라온다. 각 파일은 임시 이름에 쓴 뒤 `os.replace`(원자적)."""
+        import shutil
+        src_dir, dst_dir = os.path.dirname(old), os.path.dirname(new_path)
+        names = list(cls._TOKENS_DB_DIR_COMPANIONS)
+        stem = os.path.basename(old)
+        names.append((stem[:-3] if stem.endswith(".db") else stem) + ".warnhist.jsonl")
+        try:
+            os.makedirs(dst_dir, exist_ok=True)
+        except OSError:
+            return
+        for name in names:
+            src, dst = os.path.join(src_dir, name), os.path.join(dst_dir, name)
+            if not os.path.isfile(src) or os.path.exists(dst):
+                continue
+            tmp = "%s.part-%d" % (dst, os.getpid())
+            try:
+                shutil.copy2(src, tmp)          # 모드(0600)째 복사
+                os.replace(tmp, dst)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
 
     @staticmethod
     def _copy_db_tree(old: str, new_path: str) -> bool:
@@ -2781,14 +2835,15 @@ class ServerClaudeMixin:
         WAL 사이드카(-wal/-shm) 동반. PYTMUX_TOKENS_DB 강제 지정(테스트) 시엔 건너뛴다.
         new_path 에 이미 DB 가 있으면 아무것도 안 한다(멱등).
 
-        원본 후보(우선순위):
-          ① **PYTMUX_HOME 통합**(new_path=<home>/db): 평소 위치인 **플러그인 db/** 를 원본
-             으로 **복사**(원본 보존 — PYTMUX_HOME 을 껐다 켜도 플러그인 db 가 그대로 유효).
-             다른 머신에서 코드 업데이트 후 PYTMUX_HOME 을 켜면 그 머신의 기존 토큰 이력이
-             <home>/db 로 따라온다(사용자 요청 2026-06-17).
+        원본 후보(우선순위 · `_tokens_db_copy_sources`):
+          ① **복사**(원본 보존) — 신원·비밀 파일(`_copy_db_companions`)을 먼저, DB 는 그다음.
+             · PYTMUX_HOME 통합(new_path=<home>/db): 코드 옆 기본 자리(`ipc.TOKENS_DB_DIR`)
+               → 옛 플러그인 자리(`ipc.TOKENS_DB_OLD_DIR`). PYTMUX_HOME 을 껐다 켜도 원본이
+               그대로 유효하다(사용자 요청 2026-06-17).
+             · 평소(new_path=코드 옆 자리): 옛 플러그인 자리(pytmux-804 · 사람 결정 D5 —
+               플러그인 디렉터리를 걷어도 이력이 따라온다).
           ② **레거시 PROJECT_DIR/db**(S5 T5 이전 위치): **이동**(move)으로 정리 — 진짜 옛
-             위치라 남겨둘 이유가 없다. PYTMUX_HOME 미설정(new_path=플러그인 db/)일 때의
-             기존 거동도 이 경로다(루트 db/ → 플러그인 db/)."""
+             위치라 남겨둘 이유가 없다."""
         if os.environ.get("PYTMUX_TOKENS_DB"):
             return
         # 모든 DB 진입(서버 연결 `_tokens_db_conn`·동기화 워커 `tokensync._client_for`)이
@@ -2801,12 +2856,11 @@ class ServerClaudeMixin:
             return
         if os.path.exists(new_path):
             return
-        # ① PYTMUX_HOME 통합 시에만: 플러그인 db → <home>/db 복사(원본 보존). home 미설정
-        # 이면 new_path 가 곧 플러그인 db 라 자기복사가 무의미 — ② 로 직행(기존 거동).
-        if ipc.pytmux_home():
-            plugin_db = self._plugin_tokens_db_path()
-            if plugin_db != new_path and os.path.exists(plugin_db):
-                if self._copy_db_tree(plugin_db, new_path):
+        # ① 복사 원본(원본 보존). 신원·비밀을 DB 보다 **먼저** 세운다(_copy_db_companions).
+        for src in self._tokens_db_copy_sources(new_path):
+            if os.path.exists(src):
+                self._copy_db_companions(src, new_path)
+                if self._copy_db_tree(src, new_path):
                     return
         # ② 레거시 PROJECT_DIR/db → new_path 이동(기존 S5 T5 거동). EXDEV 면 복사 폴백.
         old = self._legacy_tokens_db_path()
@@ -2951,8 +3005,8 @@ class ServerClaudeMixin:
                 pass
 
     def _tokens_db_conn(self):
-        """토큰 DB 연결(최초 1회 열고 보관). 먼저 이전 위치(루트 db/)의 DB 를 새 위치
-        (플러그인 db/)로 1회 마이그레이션한다(S5 T5). 새(빈) DB 이고 기존 JSONL 이력이
+        """토큰 DB 연결(최초 1회 열고 보관). 먼저 옛 위치(옛 플러그인 db/ · 루트 db/)의 DB 를
+        새 위치로 1회 마이그레이션한다(S5 T5 · pytmux-804). 새(빈) DB 이고 기존 JSONL 이력이
         있으면 일회 임포트해 누적 통계를 보존하고, 재임포트 방지로 JSONL 을 `.imported` 로
         옮긴다. 실패해도 None 을 돌려 본 흐름(토큰 로깅)을 막지 않는다."""
         if self._tokens_db is not None:
