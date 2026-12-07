@@ -31,7 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GEN_DIR = os.path.join(ROOT, "client", "scripts")
 if GEN_DIR not in sys.path:
     sys.path.insert(0, GEN_DIR)
-import gen_screens as gen_plugin_screens  # noqa: E402
+import gen_screens  # noqa: E402
 
 NL = chr(10)
 
@@ -55,7 +55,7 @@ async def test_an_unrelated_line_shift_does_not_move_the_fixture():
     """플러그인 파일에 빈 줄 하나를 끼워 **전부를 한 줄씩 밀어도** 픽스처는 그대로다."""
     with tempfile.TemporaryDirectory() as tmp:
         root = _plugin_tree(tmp)
-        before = gen_plugin_screens.collect(root)
+        before = gen_screens.collect(root)
         assert before["kinds"], "가짜 루트에서 아무 모양도 안 나왔다 — 오라클이 공허하다"
 
         # 스펙을 내는 파일 하나를 골라 맨 위에 빈 줄을 끼운다(= 그 파일의 줄이 전부 밀린다).
@@ -65,7 +65,7 @@ async def test_an_unrelated_line_shift_does_not_move_the_fixture():
         victim = root / re.sub(":[0-9]+$", "", rel)
         victim.write_text(NL + victim.read_text(encoding="utf-8"), encoding="utf-8")
 
-        after = gen_plugin_screens.collect(root)
+        after = gen_screens.collect(root)
 
     assert after == before, (
         "무관한 줄 밀림이 픽스처를 움직였다 — 플러그인을 한 줄만 고쳐도 게이트 둘이"
@@ -75,7 +75,7 @@ async def test_an_unrelated_line_shift_does_not_move_the_fixture():
 
 async def test_the_site_reference_names_a_file_not_a_line():
     """`sites` 는 파일까지만 적는다 — 줄 번호를 담는 순간 위 성질이 깨진다."""
-    data = gen_plugin_screens.collect(pathlib.Path(ROOT))
+    data = gen_screens.collect(pathlib.Path(ROOT))
     sites = sorted({s for v in data["sites"].values() for s in v})
     assert sites, "자리를 하나도 안 적었다 — 오라클이 공허하다"
     numbered = [s for s in sites if re.search(":[0-9]+$", s)]
@@ -105,7 +105,7 @@ async def test_a_hole_we_could_not_resolve_still_names_its_line():
         (root / "pytmuxlib" / "features.py").write_text(
             'FEATURE_PACKAGES = ("pytmuxlib.probe",)' + NL, encoding="utf-8")
 
-        data = gen_plugin_screens.collect(root)
+        data = gen_screens.collect(root)
 
     assert data["unresolved"], "못 푼 자리를 조용히 넘겼다 — 초록으로 위장한 것이다"
     assert any(re.search(":3(?![0-9])", u) for u in data["unresolved"]), (

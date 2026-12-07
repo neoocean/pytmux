@@ -217,7 +217,7 @@ async def test_dispatch_routes_each_feature_message_kind():
 
 
 async def test_status_popup_has_rec_and_server_tabs():
-    """통합 상태 팝업 = REC(기능) + 서버 — `test_plugin_contract` 의 «claude 없이 클라» 시험에서
+    """통합 상태 팝업 = REC(기능) + 서버 — `test_claude_token_wiring` 의 «claude 없이 클라» 시험에서
     옮겨 온 단언(그 시험은 레지스트리 바꿔치기가 클라에 안 닿게 되며 은퇴했다)."""
     from test_client import _with_app
 

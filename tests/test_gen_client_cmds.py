@@ -1,4 +1,4 @@
-"""픽스처 생성기 `gen_plugin_client_cmds.py` 가 **빌드 시각에 상자를 안 만지나**.
+"""픽스처 생성기 `gen_client_cmds.py` 가 **빌드 시각에 상자를 안 만지나**.
 
 # 왜 이 자리를 재나 (pytmux-194)
 

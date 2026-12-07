@@ -22,7 +22,7 @@
 정확히 그 대기다(`harness.wait_mounted`). 뮤테이션으로 실증했다 — 그 대기를 지우면
 `No nodes match 'TextArea' on ComposePromptScreen()` 로 깨지고, 새 조건으로 바꾸면
 통과한다. 즉 남은 고정 pause 의 **가장 큰 덩어리가 이주 가능**하다(착수분 = 아래
-`test_plugin_manager` 7→2 · `test_plugin_p4_changes` 7→1).
+`test_plugin_manager_retired` 7→2 · `test_p4_changes` 7→1).
 """
 import os
 import re
@@ -62,11 +62,11 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # 폴링으로 옮기면 공허해진다 — 규약대로 상한을 올리고 사유를 여기 남긴다.
 # 2026-12-06: pause 235→234 (pytmux-773 — test_version_command_opens_popup 의 tick 뒤 고정 pause 를
 #   wait_until(줄 수 복귀)로 · CI windows 3.12 에서 (7, 16) 으로 떨어졌다).
-# 2026-12-06: pause 237→235 (pytmux-773 — test_plugin_ime_indicator 의 분할 배지 시험이 `_composite()`
+# 2026-12-06: pause 237→235 (pytmux-773 — test_ime_indicator 의 분할 배지 시험이 `_composite()`
 # 직후 동기로 읽게 되어 고정 pause 둘이 빠졌다).
 # 2026-12-03: pause 238→237 (722 합본 게이트가 줄어든 것을 알렸다 — 다른 CL 의 이주분).
 # 2026-12-02: pause 254→238 (래칫 낮춤). 699·698·716·710 회차에서 고정 pause 를 폴링으로 옮겨
-# 실측이 줄었다(이 CL 의 test_plugin_prompt_history 셋 포함) — 줄어든 만큼 같은 CL 에서 조인다.
+# 실측이 줄었다(이 CL 의 test_prompt_history 셋 포함) — 줄어든 만큼 같은 CL 에서 조인다.
 # 2026-12-06(pytmux-782 S2): sleep 88→89. 새 test_flush_fast_path 의 최소 간격 시험이 1ms 간격으로
 # 에코를 먹이는 `sleep(0.001)` 하나 — 시간 자체가 자극이라(간격이 없으면 킥이 한 번에 묶여 최소 간격
 # 뮤테이션을 못 잡는다) 폴링으로 옮길 것이 없다. 나머지 대기는 wait_for·ping/pong 순서로 썼다.
@@ -79,7 +79,7 @@ TOTALS = {"pause": 227, "sleep": 89, "silent_skip": 17}
 CEILINGS = {
     # 2026-12-06(pytmux-782 S2): 1ms 간격 자극 sleep 하나(위 TOTALS 주석).
     "test_flush_fast_path": [0, 1, 0],
-    "test_claude_resume_plugin": [8, 0, 0],
+    "test_claude_resume": [8, 0, 0],
     # 2026-10-15: 시간이 입력인 대기 셋(위 TOTALS 주석) — 타이머 경과 1.0+0.7 · 부정 단언 0.2.
     "test_client_review34": [3, 0, 0],
     # 2026-10-15: 완료 콜백까지 한 바퀴 양보하는 sleep(0) 하나(위 TOTALS 주석).
@@ -103,14 +103,14 @@ CEILINGS = {
     "test_mdir": [1, 0, 0],
     "test_model": [0, 2, 0],
     "test_nc": [2, 0, 0],       # 2026-07-27 이주(20→2): 남은 둘은 app 마운트 대기
-    "test_plugin_contract": [6, 0, 0],
-    "test_plugin_ime_indicator": [2, 1, 5],
+    "test_claude_token_wiring": [6, 0, 0],
+    "test_ime_indicator": [2, 1, 5],
     # 2026-07-27j 이주(7→2): 남은 둘은 app 마운트·부정 단언 정착 대기
-    "test_plugin_manager": [2, 0, 0],
-    "test_plugin_name_sync": [6, 11, 0],
-    "test_plugin_p4_changes": [1, 0, 0],   # 2026-07-27j 이주(7→1)
-    "test_plugin_prompt_history": [4, 0, 0],
-    "test_plugin_usage_view": [7, 0, 0],
+    "test_plugin_manager_retired": [2, 0, 0],
+    "test_claude_name_sync": [6, 11, 0],
+    "test_p4_changes": [1, 0, 0],   # 2026-07-27j 이주(7→1)
+    "test_prompt_history": [4, 0, 0],
+    "test_usage_view": [7, 0, 0],
     "test_proc": [0, 1, 0],
     "test_pty_backend": [0, 1, 0],
     "test_ptyhost": [0, 7, 0],

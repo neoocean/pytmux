@@ -57,7 +57,7 @@ async def test_the_runs_draw_the_same_clock_the_canonical_overlay_draws():
     2026-08-02d 에 그리는 **규칙**은 한 벌이 됐다(`clock/cells.py`) — 그래서 이 오라클이
     이제 재는 것은 "두 규칙이 같은가"가 아니라 **정본 소비자가 런을 제자리에 얹는가**다
     (`render.py` 가 좌표를 흘리면 여기서 죽는다). 규칙 자체는 그림 골든이 지킨다
-    (`test_plugin_clock_render.test_the_drawn_clock_is_pinned_to_a_golden`).
+    (`test_clock_render.test_the_drawn_clock_is_pinned_to_a_golden`).
     달력도 같은 이유로 짝이 되는 테스트를 남겨 뒀다(아래)."""
     from datetime import datetime
     from pytmuxlib.overlays.clock.render import draw_clock_overlay

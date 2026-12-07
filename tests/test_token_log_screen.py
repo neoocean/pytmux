@@ -2,7 +2,7 @@
 하이라이트 키 이동(사용자 요청 2026-06-18).
 
 claude-code 는 하이픈 패키지라 importlib 로 모듈을 가져온다(다른 플러그인 계약 테스트와
-동일 — test_plugin_usage_view 패턴). 헤드리스 Textual run_test 로 실제 화면을 띄워
+동일 — test_usage_view 패턴). 헤드리스 Textual run_test 로 실제 화면을 띄워
 위젯 region/렌더 줄을 검사한다."""
 import importlib
 

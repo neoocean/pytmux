@@ -58,7 +58,7 @@ async def test_a_failed_prompt_history_jump_is_told_to_the_client():
     """서버 쪽 — 못 뛰면 요청한 클라에게 알림이 간다. 대체 화면이면 그 까닭이다."""
     import importlib
     from harness import server_only, teardown
-    from test_plugin_prompt_history import _claude_pane
+    from test_prompt_history import _claude_pane
     ph = importlib.import_module("pytmuxlib.claude.prompthistory")
     srv, task, sock = await server_only()
     try:

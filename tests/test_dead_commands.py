@@ -1,4 +1,6 @@
-"""팔레트에 보이는데 안 먹던 플러그인 명령들 — 이제 전부 산다(pytmux-35).
+"""팔레트에 보이는데 안 먹던 기능 명령들 — 이제 전부 산다(pytmux-35).
+
+(옛 이름 `test_dead_plugin_commands` · pytmux-813 S14 에서 기능 이름으로 개명.)
 
 # 무엇을 재나
 
@@ -344,7 +346,7 @@ async def test_building_a_screen_spec_never_reaches_for_textual():
 
 
 # ── 배선이 빠지면 잡힌다(값을 만드는 표만 재면 호출을 지워도 통과한다) ────────
-async def test_the_plugin_screen_hook_actually_routes_to_the_specs():
+async def test_the_feature_screen_route_actually_reaches_the_specs():
     """`plugin_screen` 이 `screenspec` 을 안 부르면 스펙이 아무리 옳아도 죽은 줄이다."""
     for name in ("claude-settings", "model", "claude-token-log",
                  "prompt-clear-queue", "namesync"):

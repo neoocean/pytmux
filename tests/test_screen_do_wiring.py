@@ -278,7 +278,7 @@ def _resolve_keys(node, fn, consts):
     # ★ **키 표 공장**(`keys=_hub_keys(sid, {…})`) — 함수가 짓는 표라 읽어서는 값이
     #   안 보인다. 그렇다고 「못 푼다」로 두면 그 판의 do 를 **아무도 안 재게** 되므로,
     #   공장마다 「낼 수 있는 do 전수」 상수를 짝지어 그것을 푼다. 표가 자라면 그 상수도
-    #   같이 자라야 하고(그 강제는 `test_plugin_screen.py` 가 양방향으로 잰다), 상수가
+    #   같이 자라야 하고(그 강제는 `test_screen_specs.py` 가 양방향으로 잰다), 상수가
     #   없으면 여기서 운다.
     #   ⛔ 이름을 «알아서» 넓히지 않는다 — 짝은 아래 표 한 곳이다.
     if isinstance(node, ast.Call) and _call_name(node) in _KEY_FACTORIES:

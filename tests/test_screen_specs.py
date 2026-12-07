@@ -329,7 +329,7 @@ async def test_the_letter_key_wins_over_whatever_row_the_cursor_sits_on():
 async def test_the_roster_of_letter_key_actions_matches_what_the_panels_actually_emit():
     """`_HUB_KEY_DOS` 전수 ↔ 실제로 나가는 `do` — **양방향**으로 맞댄다.
 
-    왜 전수를 따로 적나: 죽은 `do` 를 잡는 자(`tests/test_plugin_do_wiring.py`)는 그
+    왜 전수를 따로 적나: 죽은 `do` 를 잡는 자(`tests/test_screen_do_wiring.py`)는 그
     파일을 **읽지 부르지 않으므로**(그 모듈 머리말) 함수가 짓는 표를 못 본다. 그래서
     「낼 수 있는 이름」을 글자로 적어 두고 그 자가 그것을 읽는다.
 
@@ -947,7 +947,7 @@ async def test_the_pct_columns_carry_their_meaning_next_to_their_value():
     #    다섯 + 오늘 하나). [기간] 판이 내는 시각 행은 **오늘 것뿐**이라 남는 행이 하나가
     #    되고, 그 하나의 등급만 보이니 아래 「세 등급이 다 나온다」가 **결정론적으로**
     #    깨졌다 — 제품이 아니라 **시험이 벽시계에 매인 것**이다([[pytmux-433]] 과 같은 부류).
-    #    재현: `TZ='XXX-1' python3 tests/run.py test_plugin_screen`(지역시각을 자정 직후로 민다).
+    #    재현: `TZ='XXX-1' python3 tests/run.py test_screen_specs`(지역시각을 자정 직후로 민다).
     lt = time.localtime()
     base = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 23, 0, 0, 0, 0, -1))
     recs = [{"ts": base - i * 3600, "tokens": 1000 + i, "account": "a"}
