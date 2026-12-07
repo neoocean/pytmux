@@ -11271,6 +11271,7 @@ impl SessionView {
             win_mouse_motion: flags.win_mouse_motion,
             exit_empty: flags.exit_empty,
             exit_bang: flags.exit_bang,
+            shell_integration: flags.shell_integration,
             prompt_history_bar: flags.prompt_history_bar,
             namesync_auto: flags.namesync_auto,
             mouse: self.config.mouse,

@@ -48,8 +48,34 @@ __pytmux_osc() { printf '\033]%s\033\\' "$1"; }
 # `_parse_file_url` 에서 `unquote` 한다 — `%07` 은 BEL 로 되돌아와 `_sanitize_path` 가
 # 공백으로 접는다. `\x07` 이면 백슬래시가 경로에 그대로 남는다(cwd 는 `_unescape` 를
 # 안 탄다).
+#
+# Windows 의 MSYS·Cygwin bash(Git Bash)는 `$PWD` 가 `/d/a/b` 다 — 그대로 보내면 서버가 그것을
+# Windows cwd 로 쓰고(새 패널 시작 경로 · Claude 프로젝트 폴더) **없는 경로**가 된다(pytmux-791).
+# 그래서 드라이브 꼴 `/x/…` 는 셸 안에서 `X:/…` 로 바꾼다(포크 없이 — MSYS 의 fork 는 비싸고
+# 이 함수는 프롬프트마다 돈다). 그 밖의 MSYS 경로(`/usr/bin`·`/tmp`)만 `cygpath -m` 에게 묻는다.
+# 서버는 `file://host/D:/a` 의 앞 `/` 를 뗀다(`_parse_file_url`).
+__pytmux_win_cwd() {
+	__pytmux_cwd_out=$PWD
+	case "$PWD" in
+	/[a-zA-Z]|/[a-zA-Z]/*)
+		local d=${PWD:1:1} lo=abcdefghijklmnopqrstuvwxyz up=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+		local head=${lo%%"$d"*}
+		[ "${#head}" -lt 26 ] && d=${up:${#head}:1}
+		local rest=${PWD:2}
+		__pytmux_cwd_out="/${d}:${rest:-/}"
+		;;
+	*)
+		local w
+		w=$(cygpath -m "$PWD" 2>/dev/null) && [ -n "$w" ] && __pytmux_cwd_out="/$w"
+		;;
+	esac
+}
 __pytmux_report_cwd() {
-	local s="${HOSTNAME:-localhost}${PWD}"
+	local p="$PWD"
+	case "${OSTYPE:-}" in
+	msys*|cygwin*) __pytmux_win_cwd; p=$__pytmux_cwd_out ;;
+	esac
+	local s="${HOSTNAME:-localhost}${p}"
 	s=${s//"$__pytmux_esc"/%1B}
 	s=${s//"$__pytmux_bel"/%07}
 	s=${s//"$__pytmux_cr"/%0D}

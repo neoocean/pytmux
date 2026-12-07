@@ -1110,6 +1110,8 @@ pub struct StatusFlags {
     pub exit_empty: Option<bool>,
     /// exit-bang 현재값(서버 전역 옵션 · pytmux-801). 모르면 `None`(구버전 서버).
     pub exit_bang: Option<bool>,
+    /// shell-integration 현재값(서버 blocks 기능 옵션 · pytmux-791). 모르면 `None`(구버전 서버).
+    pub shell_integration: Option<bool>,
     /// prompt-history-bar 현재값(pytmux-801) — 고정 프롬프트 바를 그릴지. 모르면 `None`
     /// (구버전 서버 — 그때는 종전대로 그린다).
     pub prompt_history_bar: Option<bool>,
@@ -1176,6 +1178,10 @@ impl StatusFlags {
             exit_bang: status
                 .fields
                 .get("exit_bang")
+                .and_then(serde_json::Value::as_bool),
+            shell_integration: status
+                .fields
+                .get("shell_integration")
                 .and_then(serde_json::Value::as_bool),
             prompt_history_bar: status
                 .fields

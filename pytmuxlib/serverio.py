@@ -28,6 +28,39 @@ from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TI
 from .servercmd import DYNAMIC, FULL, HANDLED, _CMD_TABLE
 from .serverremote import _REMOTE_BLOCK_ACTIONS, _REMOTE_RELAY_ACTIONS
 
+# 입력 빠른 길의 Windows 꼬리(pytmux-782 · 2026-12-07 실측): Windows 의 기본 타이머 해상도는
+# ~15.6ms 라 `call_later(≤8ms)`(킥 최소 간격 FAST_MIN_GAP)와 `wait_for(…, 1/30)`(30Hz 틱)이
+# **다음 15.6ms 눈금까지** 밀린다. 격리 서버 E1(키→screen 프레임, cmd.exe · N=600)에서 킥
+# 켠 서버의 38% 가 12~20ms 덩어리에 몰렸고(p95 16.4ms), 해상도를 1ms 로 올리자 p95 7.5ms ·
+# 평균 6.7→2.0ms 가 됐다. 그래서 flush 루프가 도는 동안만 이 프로세스의 해상도를 1ms 로
+# 올린다(Windows 10 2004+ 는 프로세스 단위다 — 사용자의 다른 프로그램은 안 바뀐다).
+# 다른 OS 는 아무것도 안 한다(그쪽 타이머는 이미 ms 미만이다).
+HIRES_TIMER_MS = 1
+
+
+def _winmm():
+    """Windows 의 winmm(timeBeginPeriod/timeEndPeriod). 다른 OS·실패면 None.
+    시험이 이 자리를 갈아끼워 «flush 루프가 실제로 부른다» 를 잰다."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        return ctypes.windll.winmm
+    except (ImportError, OSError, AttributeError):
+        return None
+
+
+def _hires_timer(on: bool) -> None:
+    """flush 루프 수명 동안 타이머 해상도를 1ms 로 올린다/되돌린다(짝을 맞춰 부른다)."""
+    mm = _winmm()
+    if mm is None:
+        return
+    try:
+        (mm.timeBeginPeriod if on else mm.timeEndPeriod)(HIRES_TIMER_MS)
+    except Exception:
+        pass
+
+
 # host 재연결 폭주 가드(옵션 C). host 가 '새 연결이 옛 연결을 대체'하므로 두 서버가 같은
 # host 를 두고 다투면 백오프 없는 즉시 재연결이 무한 ping-pong → PTY 출력이 안 흐른다(빈
 # 패널로 멈춤). 직전 연결이 STABLE 미만으로 끊기면 급속 churn 으로 보고 지수 백오프하며,
@@ -1118,6 +1151,15 @@ class ServerIOMixin:
         self._kick_timer = asyncio.get_running_loop().call_later(wait, fire)
 
     async def _flush_loop(self):
+        # 루프가 도는 동안만 타이머 해상도를 올린다(위 `_hires_timer` · pytmux-782). 예외로
+        # 죽어 `_on_flush_done` 이 새 루프를 세워도 finally 가 먼저 짝을 맞춘다.
+        _hires_timer(True)
+        try:
+            await self._flush_ticks()
+        finally:
+            _hires_timer(False)
+
+    async def _flush_ticks(self):
         interval = 1.0 / FLUSH_HZ
         # 틱(하한 박자)과 킥(입력 빠른 길) 둘 다 같은 본문을 지난다. 킥은 틱을 앞당길
         # 뿐이라, 킥 뒤의 다음 틱은 다시 한 interval 뒤다(빈도 상한 = 킥 + 30Hz).

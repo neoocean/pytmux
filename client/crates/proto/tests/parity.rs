@@ -138,6 +138,7 @@ static COMMANDS: &[Item] = &[
     i("display-popup", Done, "팔레트 → 명령 물음 · 서버 라이브 PTY 팝업"),
     i("exit-empty", Done, "팔레트"),
     i("exit-bang", Done, "팔레트 · 선택지 on/off(pytmux-801)"),
+    i("shell-integration", Done, "팔레트 · 선택지 on/off(pytmux-791)"),
     i("namesync-auto", Done, "팔레트 · 선택지 on/off(pytmux-801)"),
     i("prompt-history-bar", Done, "팔레트 · 선택지 on/off(pytmux-801)"),
     i("help", Done, "팔레트로 간다 — 파이썬도 help·commands·?·list-commands 넷이 CommandListScreen 하나다"),
@@ -321,6 +322,7 @@ static SETTINGS: &[Item] = &[
     i("default-path", Done, "설정 화면 → 입력"),
     i("exit-empty", Done, "설정 화면 - 현재값도 status 의 exit_empty 로 온다(2026-07-30 서버 CL)"),
     i("exit-bang", Done, "설정 화면 - 현재값은 status 의 exit_bang(pytmux-801)"),
+    i("shell-integration", Done, "설정 화면 - 현재값은 status 의 shell_integration(pytmux-791)"),
     i("namesync-auto", Done, "설정 화면 - 현재값은 status 의 namesync_auto(pytmux-801)"),
     i("prompt-history-bar", Done, "설정 화면 - 현재값은 status 의 prompt_history_bar · 끄면 고정 바를 안 그린다(pytmux-801)"),
     i("inactive-dim", Done, "설정 화면 · 팔레트 - 비활성 패널을 옅게"),
@@ -462,7 +464,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 93 → 94: `exit-bang`(pytmux-801 · 플러그인 끄기를 대신하는 개별 옵션).
     // 94 → 96: `prompt-history-bar` · `namesync-auto`(pytmux-801 슬라이스 2).
     // 96 → 95: `plugins`(관리 화면)를 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
-    ("commands", 95, 0),
+    // 95 → 96: `shell-integration`(pytmux-791 · 셸 통합 자동 주입 끄기).
+    ("commands", 96, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
     // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).
@@ -471,7 +474,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 40 → 41: exit-bang(pytmux-801).
     // 41 → 43: prompt-history-bar · namesync-auto(pytmux-801 슬라이스 2).
     // 43 → 42: `plugins` 링크 줄(관리 화면)을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
-    ("settings", 42, 0),
+    // 42 → 43: shell-integration(pytmux-791).
+    ("settings", 43, 0),
     // 18 → 17: `PluginManagerScreen` 을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
     ("screens", 17, 0),
 ];
@@ -861,7 +865,8 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     // 198 → 199: `exit-bang` — 플러그인 끄기를 대신하는 개별 옵션(pytmux-801 · S02).
     // 199 → 201: `prompt-history-bar` · `namesync-auto`(pytmux-801 슬라이스 2).
     // 201 → 199: `plugins` · `plugin-manager` 를 정본 실행기에서 걷었다(pytmux-802 S03).
-    ("client_cmds", 199, 199),
+    // 199 → 200: `shell-integration`(pytmux-791).
+    ("client_cmds", 200, 200),
     // ★ **첫 회차에 여덟이 공백으로 보였는데 오라클이 틀린 것이었다**(pytmux-455).
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시

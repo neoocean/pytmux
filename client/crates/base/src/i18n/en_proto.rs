@@ -208,6 +208,7 @@ pub static EN: &[(&str, &str)] = &[
     ("설정 파일 다시 불러오기", "Reload config file"),
     ("세션이 0개여도 서버 종료 on/off — tmux exit-empty 동형, off=원격 federation 링크 보존용 상주(exit-empty on|off|toggle)", "Exit server when session count hits 0 on/off — tmux exit-empty equivalent, off=stay resident for remote federation links (exit-empty on|off|toggle)"),
     ("Claude 입력칸 exit! 로 Claude 와 셸을 함께 끝내 탭 닫기 on/off(exit-bang on|off|toggle)", "Claude prompt exit! ends Claude and the shell to close the tab on/off (exit-bang on|off|toggle)"),
+    ("새 패널 셸(bash·zsh·PowerShell)에 셸 통합(OSC 133 블록·OSC 7 cwd) 자동 주입 on/off — 새 패널부터 발효(shell-integration on|off|toggle)", "Auto-inject shell integration (OSC 133 blocks, OSC 7 cwd) into new pane shells (bash, zsh, PowerShell) on/off — applies to new panes (shell-integration on|off|toggle)"),
     ("Claude 패널 첫 줄에 가장 최근 프롬프트 고정 바 on/off(prompt-history-bar on|off|toggle)", "Pin the latest prompt on the first row of Claude panes on/off (prompt-history-bar on|off|toggle)"),
     ("namesync 규칙 경로에서 Claude 가 뜨면 탭·패널·세션 이름 자동 통일 on/off(namesync-auto on|off|toggle)", "Auto-unify tab, pane and session names when Claude starts in a namesync rule path on/off (namesync-auto on|off|toggle)"),
     ("셸 명령 실행", "Run shell command"),

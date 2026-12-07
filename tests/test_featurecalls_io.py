@@ -36,7 +36,7 @@ _FEATURES = {
 #: ★ 골든 차례표 — 종전 레지스트리가 훅마다 부르던 기능과 그 차례. 줄을 바꾸는 것은 동작을 바꾸는 것이다.
 EXPECTED = {
     "server_scan": ["claude-code", "claude-exit-bang", "claude-name-sync"],
-    "server_status": ["claude-code", "claude-prompt-history", "ime-indicator", "rec"],
+    "server_status": ["blocks", "claude-code", "claude-prompt-history", "ime-indicator", "rec"],
     "server_pane_overview": ["claude-code"],
     "server_input_filter": ["claude-exit-bang"],
     "server_input": ["claude-code", "claude-exit-bang", "claude-prompt-history"],

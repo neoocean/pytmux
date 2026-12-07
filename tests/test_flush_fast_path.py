@@ -190,3 +190,78 @@ async def test_kicks_are_spaced_by_the_minimum_gap():
             writer.close()
         finally:
             await teardown(srv, task, sock)
+
+
+class _FakeWinmm:
+    def __init__(self):
+        self.calls = []
+
+    def timeBeginPeriod(self, ms):
+        self.calls.append(("begin", ms))
+
+    def timeEndPeriod(self, ms):
+        self.calls.append(("end", ms))
+
+
+async def test_flush_loop_raises_timer_resolution_while_it_runs():
+    """호출부 오라클(pytmux-782 Windows 꼬리): flush 루프가 도는 동안 해상도를 1ms 로 올리고,
+    내려갈 때 짝을 맞춰 되돌린다. winmm 을 가짜로 바꿔 어느 OS 에서나 잰다 — 루프의
+    `_hires_timer(True)` 호출을 지우면 운다."""
+    fake = _FakeWinmm()
+    with harness.patched(serverio, _winmm=lambda: fake):
+        srv, task, sock = await server_only()
+        try:
+            await harness.wait_for(lambda: fake.calls, timeout=3.0, step=0.01)
+            assert fake.calls == [("begin", 1)], f"flush 루프가 해상도를 안 올렸다: {fake.calls}"
+        finally:
+            await teardown(srv, task, sock)
+        await harness.wait_for(lambda: len(fake.calls) >= 2, timeout=3.0, step=0.01)
+        assert fake.calls == [("begin", 1), ("end", 1)], \
+            f"루프가 내려갈 때 해상도를 짝 맞춰 안 되돌렸다: {fake.calls}"
+
+
+async def test_spaced_kick_fires_near_the_minimum_gap_not_the_os_timer_tick():
+    """최소 간격으로 미룬 킥(`call_later(≤FAST_MIN_GAP)`)이 ~8ms 에 나간다.
+
+    Windows 기본 타이머(~15.6ms)에서는 이것이 다음 눈금까지 밀렸다(2026-12-07 실측 —
+    해상도를 안 올리면 두 프레임 사이가 ~15.6ms). 킥 하나를 보낸 **직후** 다시 먹여
+    둘째 킥이 반드시 미뤄지는 길을 타게 하고, 두 screen 이 **도착한 간격**의 중앙값을
+    잰다(소켓 도착은 IOCP 완료라 타이머 해상도와 무관하다). 7회 중앙값이라 부하 한두 번은
+    견딘다. 다른 OS 에서는 원래 통과한다(타이머가 이미 정밀) — 이 시험의 이빨은 Windows 다."""
+    with harness.patched(serverio, FLUSH_HZ=1):
+        srv, task, sock, p, reader, writer = await _setup()
+        try:
+            gaps = []
+            for _ in range(7):
+                await _just_after_tick(srv)
+                await asyncio.sleep(0.02)     # 첫 킥이 최소 간격 밖이게(곧장 나가게)
+                p._input_at = time.monotonic()
+                srv._ingest_slice(p, b"a")
+                first = await _next_screen(reader, p)
+                t1 = time.perf_counter()
+                p._input_at = time.monotonic()
+                srv._ingest_slice(p, b"b")    # 방금 flush → 이 킥은 최소 간격만큼 미뤄진다
+                await _next_screen(reader, p)
+                gaps.append((time.perf_counter() - t1) * 1000)
+                assert first is not None
+            gaps.sort()
+            med = gaps[len(gaps) // 2]
+            assert med < 12.5, (f"미룬 킥이 최소 간격(8ms)이 아니라 OS 타이머 눈금에 나갔다: "
+                                f"중앙값 {med:.1f}ms · {[round(g, 1) for g in gaps]}")
+            writer.close()
+        finally:
+            await teardown(srv, task, sock)
+
+
+async def _next_screen(reader, pane, limit=FAST):
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        try:
+            m = await asyncio.wait_for(read_msg(reader), max(0.01, end - time.monotonic()))
+        except asyncio.TimeoutError:
+            break
+        if m is None:
+            break
+        if m.get("t") in ("screen", "screen-delta") and m.get("pane") == pane.id:
+            return m
+    raise AssertionError("킥 flush 의 screen 이 안 왔다")

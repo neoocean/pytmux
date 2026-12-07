@@ -73,12 +73,15 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # 2026-12-07: pause 234→233 (pytmux-807 S08 — test_prompt_candidates_space_separator_and_plugin_cmds 의
 #   'clock m' 고정 pause 를 wait_until 로).
 # 2026-12-07: pause 233→227 (pytmux-808 S09 · pytmux-811 S12 — 고정 pause 를 폴링 대기로 바꾼 시험들).
-TOTALS = {"pause": 227, "sleep": 89, "silent_skip": 17}
+TOTALS = {"pause": 227, "sleep": 91, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
     # 2026-12-06(pytmux-782 S2): 1ms 간격 자극 sleep 하나(위 TOTALS 주석).
-    "test_flush_fast_path": [0, 1, 0],
+    # 2026-12-07(pytmux-782): 미룬 킥이 최소 간격 밖에서 곧장 나가게 하는 20ms 간격 자극(시간이 입력).
+    "test_flush_fast_path": [0, 2, 0],
+    # 2026-12-07(pytmux-780): 재시작 뒤 재접속 재시도 간격 0.5s(블랙박스 — 소켓 밖이라 폴링할 조건이 접속 자체).
+    "test_blackbox_restart": [0, 1, 0],
     "test_claude_resume": [8, 0, 0],
     # 2026-10-15: 시간이 입력인 대기 셋(위 TOTALS 주석) — 타이머 경과 1.0+0.7 · 부정 단언 0.2.
     "test_client_review34": [3, 0, 0],

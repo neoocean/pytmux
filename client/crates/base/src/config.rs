@@ -865,6 +865,8 @@ pub struct SettingValues {
     pub exit_empty: Option<bool>,
     /// exit-bang 현재값(서버 옵션 · pytmux-801). 구버전 서버는 안 보낸다 — `None` 이면 `?` 다.
     pub exit_bang: Option<bool>,
+    /// shell-integration 현재값(서버 옵션 · pytmux-791). 구버전 서버는 안 보낸다 — `None` 이면 `?` 다.
+    pub shell_integration: Option<bool>,
     /// prompt-history-bar 현재값(서버 옵션 · pytmux-801). `None` 이면 `?` 다.
     pub prompt_history_bar: Option<bool>,
     /// namesync-auto 현재값(서버 옵션 · pytmux-801). `None` 이면 `?` 다.
@@ -945,6 +947,7 @@ impl Default for SettingValues {
             win_mouse_motion: false,
             exit_empty: None,
             exit_bang: None,
+            shell_integration: None,
             prompt_history_bar: None,
             namesync_auto: None,
             vt_parser: String::new(),
@@ -1244,6 +1247,11 @@ pub const SETTINGS: &[Setting] = &[
         kind: SettingKind::Toggle(Action::ToggleServerOption(ServerOpt::ExitBang)),
     },
     Setting {
+        key: "shell-integration",
+        cat: "동작",
+        kind: SettingKind::Toggle(Action::ToggleServerOption(ServerOpt::ShellIntegration)),
+    },
+    Setting {
         key: "prompt-history-bar",
         cat: "동작",
         kind: SettingKind::Toggle(Action::ToggleServerOption(ServerOpt::PromptHistoryBar)),
@@ -1432,6 +1440,7 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("win-mouse-motion", "Windows 마우스 이동 추적"),
     ("exit-empty", "세션 0개 시 종료"),
     ("exit-bang", "Claude exit! 로 탭 닫기"),
+    ("shell-integration", "셸 통합 자동 주입"),
     ("prompt-history-bar", "Claude 최근 프롬프트 고정 바"),
     ("namesync-auto", "Claude 이름 자동 통일(namesync)"),
     ("default-path", "새 패널 시작 경로"),
@@ -1630,6 +1639,10 @@ impl Setting {
                 None => String::new(),
             },
             "exit-bang" => match values.exit_bang {
+                Some(b) => on(b),
+                None => String::new(),
+            },
+            "shell-integration" => match values.shell_integration {
                 Some(b) => on(b),
                 None => String::new(),
             },

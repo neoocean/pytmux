@@ -939,19 +939,22 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         if not n:
             return 0
         clamped = max(0, min(n - 1, line))
-        if not query:
+        # 패널 검색(n/N)과 **같은 규칙**으로 맞춘다(`re:` = 정규식 · pytmux-789) — 점프한
+        # 뒤 그 검색어가 `search_query` 로 남아 n/N 이 이어 쓰므로, 여기서만 글자 그대로
+        # 보면 목록이 가리킨 줄과 n/N 이 찾는 줄이 갈린다.
+        rx = compile_search(query)[0] if query else None
+        if rx is None:
             return clamped
-        ql = query.lower()
-        if 0 <= line < n and ql in texts[line].lower():
+        if 0 <= line < n and search_spans(rx, texts[line]):
             return line
         best = None
         for i, t in enumerate(texts):
-            if ql in t.lower() and (best is None
-                                    or abs(i - line) < abs(best - line)):
+            if search_spans(rx, t) and (best is None
+                                        or abs(i - line) < abs(best - line)):
                 best = i
         return clamped if best is None else best
 
-    def _search_scan_pane(self, out, widx, tab, pane, ql, limit, per_pane) -> bool:
+    def _search_scan_pane(self, out, widx, tab, pane, rx, limit, per_pane) -> bool:
         """패널 하나를 훑어 `out["items"]` 에 담는다. **전체 상한**에 걸렸으면 True.
 
         검색 한 번이 서버 메모리를 영구히 부풀리지 않게, 원래 캐시가 없던 패널은 훑은
@@ -964,7 +967,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         hits = 0
         try:
             for i, text in enumerate(self._pane_text_lines(pane)):
-                if ql not in text.lower():
+                if not search_spans(rx, text):
                     continue
                 if hits >= per_pane:
                     out["capped_panes"] += 1
@@ -1020,13 +1023,18 @@ class Server(ServerClaudeMixin, ServerRecMixin,
                "cap": limit, "per_pane": per_pane}
         if not q:
             return out
-        ql = q.lower()
+        # 패널 검색과 같은 규칙(`re:` = 정규식, 그 밖은 글자 그대로 · 대소문자 무시 —
+        # pytmux-789). 잘못된 식은 빈 결과다 — 사람에게 말하는 것은 호출부
+        # (`_cmd_search_all`)가 한다.
+        rx = compile_search(q)[0]
+        if rx is None:
+            return out
         for widx, tab in enumerate(sess.tabs):
             for pane in tab.window.panes():
                 # 단일 스레드 루프에 숨 쉴 틈 — 패널 경계마다 한 번(위 ⚠).
                 await asyncio.sleep(0)
                 out["panes"] += 1
-                if self._search_scan_pane(out, widx, tab, pane, ql,
+                if self._search_scan_pane(out, widx, tab, pane, rx,
                                           limit, per_pane):
                     return out           # 전체 상한 — 여기서 멈춘다
         return out

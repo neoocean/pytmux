@@ -10,6 +10,12 @@
   · render 가 highlight_segs 를 안 부르면 → test_every_visible_match_is_highlighted_in_render
   · `_cmd_search` 의 오류 알림을 지우면 → test_invalid_regex_is_reported_not_raised
   · 정규식 분기를 지우면 → test_regex_query_finds_what_literal_cannot
+  · 전역 검색(`search_all_panes`·`search_all_hit_line`)이 글자 그대로로 돌아가면
+    → test_search_all_follows_the_same_regex_rule_as_the_pane_search
+  · `_cmd_search_all` 의 잘못된 식 판정을 지우면 → test_search_all_bad_regex_is_a_notice_not_an_empty_list
+  · 알림을 `_notice_msg` 아닌 맨 dict 로 되돌리면(i18n 재료 없음)
+    → test_bad_regex_notice_carries_the_phrase_for_the_native_client
+    (Rust 쪽은 `server_strings_conformance` 가 en_server.rs 의 짝을 잰다)
 """
 import harness  # noqa: F401
 from harness import server_only, teardown, hush_pane
@@ -113,6 +119,77 @@ async def test_invalid_regex_is_reported_not_raised():
         assert sent[0]["key"] == "msg.search_bad_regex" and sent[0]["kw"]["err"]
         assert (p.search_query, p._match_abs) == before, "잘못된 식은 이전 검색 상태를 안 건드린다"
         srv.search_pane(sess, None, "up")   # n/N 도 살아 있다
+    finally:
+        await teardown(srv, task, sock)
+
+
+def _capture_sends(srv):
+    sent = []
+
+    async def _cap(client, msg):
+        sent.append(msg)
+        return True
+    srv._send_to = _cap
+    return sent
+
+
+async def test_bad_regex_notice_carries_the_phrase_for_the_native_client():
+    # 네이티브 GUI 는 `key` 를 못 읽고 `i18n.text` 재료로 자기 로케일 문구를 다시 짓는다
+    # (로케일 ⓑ). 그 칸이 없으면 영어 GUI 에 한국어 알림이 뜬다 — 정본 클라와 갈린다.
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        hush_pane(sess.active_window.active_pane)
+        sent = _capture_sends(srv)
+        await srv._cmd_search(object(), sess, {"query": "re:[", "direction": "up"})
+        assert len(sent) == 1, sent
+        spec = sent[0]["i18n"]["text"]
+        assert spec["fmt"] == "잘못된 정규식입니다: {err}" and spec["args"]["err"], spec
+        assert sent[0]["sev"] == "warn"
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_search_all_follows_the_same_regex_rule_as_the_pane_search():
+    # 전역 검색이 `re:` 를 글자 그대로 보면, 점프한 뒤 그 검색어를 이어 쓰는 n/N(정규식)과
+    # 목록(글자)이 같은 검색어를 다르게 읽는다.
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        p = sess.active_window.active_pane
+        hush_pane(p)
+        for i in range(30):
+            p.feed((f"err code={i * 7}\r\n" if i in (5, 20) else f"L{i}\r\n").encode())
+        res = await srv.search_all_panes(sess, r"re:code=\d+")
+        assert len(res["items"]) == 2, res["items"]
+        assert all("code=" in it["text"] for it in res["items"])
+        lit = await srv.search_all_panes(sess, r"code=\d+")
+        assert lit["items"] == [], "리터럴은 그대로 리터럴"
+        plain = await srv.search_all_panes(sess, "CODE=35")
+        assert len(plain["items"]) == 1, "리터럴 대소문자 무시는 종전 그대로"
+        # 점프 자리 재탐색도 같은 규칙 — 어긋난 번호에서 가장 가까운 정규식 히트로 간다.
+        texts = srv._pane_text_lines(p)
+        hit = res["items"][1]["line"]
+        assert srv.search_all_hit_line(texts, hit + 2, r"re:code=\d+") == hit
+        assert srv.search_all_hit_line(texts, hit, r"re:code=\d+") == hit
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_search_all_bad_regex_is_a_notice_not_an_empty_list():
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        hush_pane(sess.active_window.active_pane)
+        sent = _capture_sends(srv)
+        await srv._cmd_search_all(object(), sess, {"query": " re:(oops "})
+        assert [m["t"] for m in sent] == ["notice"], sent
+        assert sent[0]["key"] == "msg.search_bad_regex"
+        # 다운스트림이 중계한 요청은 회신을 기다린다 — 알림이 아니라 빈 목록으로 답한다.
+        sent.clear()
+        await srv._cmd_search_all(object(), sess, {"query": "re:(oops", "_req_token": 7})
+        assert [m["t"] for m in sent] == ["search_results"], sent
+        assert sent[0]["items"] == [] and sent[0]["_req_token"] == 7
     finally:
         await teardown(srv, task, sock)
 

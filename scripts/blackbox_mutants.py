@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""블랙박스 시험의 뮤테이션 반증 — **서버 사본**에 한 줄을 고쳐 그 시험이 우는지 본다(pytmux-780).
+
+블랙박스 시험은 서버를 별 프로세스로 띄우므로 `harness.patched` 같은 프로세스 안 치환으로 서버
+동작을 끌 수 없다. 대신 하니스가 **서버 실행 명령을 인자로 받는다**(`tests/blackbox_cmd.py` ·
+환경변수 `PYTMUX_BLACKBOX_SERVER`). 이 스크립트는
+
+  ① 저장소의 `pytmux.py` + `pytmuxlib/`(토큰 DB·캐시 제외)를 스크래치에 복사하고
+  ② (대조) 고치지 않은 사본으로 그 시험을 돌려 **통과**를 확인한 뒤        ← 사본이 멀쩡하다는 증거
+  ③ 사본의 한 줄을 고쳐 같은 시험을 돌려 **실패**를 확인한다             ← 시험이 그 동작을 잰다는 증거
+
+표 `MUTANTS` 의 줄마다 그렇게 한다. 시험 쪽(`tests/`)과 와이어 층은 저장소 원본 그대로다 —
+바뀌는 것은 서버 프로세스뿐이다.
+
+    python scripts/blackbox_mutants.py              # 이 OS 에 맞는 뮤턴트 전부
+    python scripts/blackbox_mutants.py --list
+    python scripts/blackbox_mutants.py --only endpoint-no-evict --keep
+    python scripts/blackbox_mutants.py --no-control # 대조(②)를 건너뛴다(빠르지만 증거가 약하다)
+
+종료코드: 0 = 전부 «대조 통과 + 뮤턴트 실패» · 1 = 살아남은 뮤턴트(시험이 공허)나 대조 실패 ·
+2 = 낡은 뮤턴트(고칠 줄을 정확히 한 번 못 찾음 — 서버 코드가 움직였다. 표를 고칠 것).
+
+⛔ 사본 서버도 블랙박스 하니스로만 띄운다 — 격리(`PYTMUX_HOME` + `default_state_dir` 사전검사)와
+pid 로만 하는 정리는 하니스가 맡는다. 이 스크립트는 프로세스를 하나도 직접 죽이지 않는다.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RUN_PY = os.path.join(ROOT, "tests", "run.py")
+IS_WINDOWS = os.name == "nt"
+
+#: (id, 시험 `모듈.함수`, 고칠 파일(pytmuxlib 기준), 원문, 바꿀 글, OS(None=전부 · "nt" · "posix"), 무엇을 끄나)
+MUTANTS = [
+    ("restart-host-reattach", "test_blackbox_restart.test_restart_keeps_the_same_shell_and_screen",
+     "serverpersist.py", 'hpid = ps.get("host_pane_id")', "hpid = None", "nt",
+     "후속 서버가 pty-host 의 살아 있는 패널에 다시 붙지 않는다(새 셸)"),
+    ("restart-execv-no-fd", "test_blackbox_restart.test_restart_keeps_the_same_shell_and_screen",
+     "serverpersist.py", 'mfd, cpid = ps.get("master_fd"), ps.get("child_pid")',
+     'mfd, cpid = -1, ps.get("child_pid")', "posix",
+     "execv 재시작이 상속한 master fd 를 버린다(새 셸)"),
+    ("endpoint-publish-pid", "test_blackbox_endpoint.test_a_running_server_publishes_its_pid_and_token",
+     "serverio.py", "            self._publish_server_pid()\n", "            pass\n", None,
+     "listen 뒤 pid 게시를 안 한다"),
+    ("endpoint-no-evict", "test_blackbox_endpoint.test_a_second_owner_evicts_the_first",
+     "serverio.py", "self._evicted_owner = self._evict_previous_owner()",
+     'self._evicted_owner = "none"', None,
+     "새 주인이 앞 주인을 거두지 않는다"),
+    ("endpoint-no-heal", "test_blackbox_endpoint.test_deleted_token_is_republished_with_the_same_value",
+     "serverio.py", 'self._heal_endpoint_soon("auth_failed")', "pass", None,
+     "인증 실패가 게시 파일 자가 점검을 부르지 않는다"),
+    ("fed-detach-noop", "test_blackbox_federation.test_attach_merges_remote_tabs_and_detach_removes_them",
+     "serverio.py", 'self.remote_detach(msg.get("host"))', "pass", None,
+     "remote_detach 가 링크를 끊지 않는다"),
+    ("fed-no-reconnect", "test_blackbox_federation.test_an_upstream_crash_is_followed_by_automatic_reconnect",
+     "serverremote.py", "_RECONNECT_DELAYS = (1, 2, 4, 8, 16, 30, 30, 30)", "_RECONNECT_DELAYS = ()", None,
+     "끊긴 링크를 다시 붙이려 하지 않는다"),
+    ("cmd-handled-to-full", "test_blackbox_cmd_table.test_handled_queries_reply_with_their_own_frame_and_no_resync",
+     "servercmd.py", '@_cmd("request_tree", HANDLED)', '@_cmd("request_tree", FULL)', None,
+     "HANDLED 질의에 full 재동기가 붙는다"),
+    ("cmd-full-to-handled", "test_blackbox_cmd_table.test_full_commands_resync_only_the_requester",
+     "servercmd.py", '@_cmd("cycle_pane", FULL)', '@_cmd("cycle_pane", HANDLED)', None,
+     "FULL 명령이 요청 클라를 재동기하지 않는다"),
+    ("cmd-kill-pane-noop", "test_blackbox_cmd_table.test_kill_pane_broadcasts_the_new_layout_to_every_client",
+     "servercmd.py", "            self.kill_pane(sess, pane)\n            return HANDLED",
+     "            return HANDLED", None,
+     "kill_pane 이 패널을 죽이지 않는다(방송도 없다)"),
+    ("cmd-unknown-replies", "test_blackbox_cmd_table.test_an_unknown_action_is_ignored_and_the_connection_lives",
+     "serverio.py",
+     "            # 그때도 조용히 끝났다).\n            return\n",
+     "            # 그때도 조용히 끝났다).\n            await self._send_full(client)\n            return\n", None,
+     "모르는 action 에 full 재동기로 답한다"),
+    ("wsize-largest-ignored", "test_blackbox_window_size.test_window_size_rule_picks_the_shared_grid_for_every_client",
+     "server.py", 'if mode == "largest":', 'if mode == "__pbb780_never__":', None,
+     "window-size largest 가 smallest 처럼 군다"),
+    ("wsize-resize-ignored", "test_blackbox_window_size.test_a_resize_frame_regrids_the_session",
+     "serverio.py", 'elif mt == "resize":', 'elif mt == "__pbb780_resize__":', None,
+     "resize 프레임을 무시한다"),
+]
+
+_SUMMARY = re.compile(r"(\d+) passed, (\d+) failed")
+
+
+def applicable(m) -> bool:
+    os_ = m[5]
+    return os_ is None or (os_ == "nt") == IS_WINDOWS
+
+
+def make_copy(dst: str) -> str:
+    """서버 사본을 만든다. 토큰 DB·캐시는 뺀다(수백 MB · 개인 데이터)."""
+    shutil.copy2(os.path.join(ROOT, "pytmux.py"), os.path.join(dst, "pytmux.py"))
+    shutil.copytree(os.path.join(ROOT, "pytmuxlib"), os.path.join(dst, "pytmuxlib"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "db", "*.db",
+                                                  "*.db-wal", "*.db-shm"))
+    return os.path.join(dst, "pytmux.py")
+
+
+def mutate(dst: str, rel: str, old: str, new: str) -> int:
+    """사본의 `rel` 에서 `old` 를 `new` 로. 찾은 횟수를 돌려준다(1 이 아니면 안 고친다).
+    줄끝(CRLF/LF)을 보존하려고 바이트로 읽고 쓴다."""
+    path = os.path.join(dst, "pytmuxlib", rel)
+    with open(path, "rb") as f:
+        raw = f.read()
+    crlf = b"\r\n" in raw
+    text = raw.decode("utf-8")
+    if crlf:
+        text = text.replace("\r\n", "\n")
+    n = text.count(old)
+    if n == 1:
+        text = text.replace(old, new)
+        if crlf:
+            text = text.replace("\n", "\r\n")
+        with open(path, "wb") as f:
+            f.write(text.encode("utf-8"))
+    return n
+
+
+def run_test(test: str, server_py: str | None, timeout: float) -> tuple:
+    """`tests/run.py <test>` 를 돌려 (passed, failed, 걸린 초, 꼬리 출력) 을 돌려준다."""
+    env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env["PYTMUX_TEST_TIMEOUT_RETRIES"] = "0"     # 뮤턴트의 실패를 재시도로 덮지 않는다
+    env["PYTMUX_TEST_ADJUDICATE"] = "off"
+    env["PYTMUX_TEST_REPORT"] = "off"            # 리포트(reports/testrun.jsonl)를 뮤턴트 런으로 더럽히지 않는다
+    if server_py:
+        env["PYTMUX_BLACKBOX_SERVER"] = json.dumps([sys.executable, server_py])
+    else:
+        env.pop("PYTMUX_BLACKBOX_SERVER", None)
+    t0 = time.monotonic()
+    try:
+        r = subprocess.run([sys.executable, RUN_PY, test], cwd=ROOT, env=env, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        out = (r.stdout or "") + (r.stderr or "")
+    except subprocess.TimeoutExpired as e:
+        out = ((e.stdout or "") if isinstance(e.stdout, str) else "") + "\n(시한 초과)"
+    dt = time.monotonic() - t0
+    m = _SUMMARY.findall(out)
+    if not m:
+        return None, None, dt, out[-1500:]
+    p, f = m[-1]
+    return int(p), int(f), dt, out[-6000:]
+
+
+def _fail_reason(out: str) -> str:
+    """러너 출력의 `FAIL <시험>: <이유>` 한 줄에서 이유만(시한 초과로 죽였는지 단언으로 죽였는지
+    가르려고 — 시한 초과는 약한 증거다)."""
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("FAIL "):
+            return line.split(": ", 1)[-1][:140]
+    for line in out.splitlines():          # 여러 줄 메시지면 FAIL 줄이 꼬리 밖에 있다
+        line = line.strip()
+        if line.startswith("AssertionError:"):
+            return line[len("AssertionError:"):].strip()[:140]
+    return "?"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--list", action="store_true", help="뮤턴트 표만 찍는다")
+    ap.add_argument("--only", action="append", default=[], help="이 id 만(여러 번 가능)")
+    ap.add_argument("--no-control", action="store_true", help="고치지 않은 사본으로 하는 대조를 건너뛴다")
+    ap.add_argument("--keep", action="store_true", help="사본 디렉터리를 지우지 않는다")
+    ap.add_argument("--workdir", default=None, help="사본을 만들 자리(기본 = 임시 디렉터리)")
+    ap.add_argument("--timeout", type=float, default=300.0, help="시험 한 번의 시한(초)")
+    a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")   # Windows 콘솔 cp1252 에서 한글 표가 죽지 않게
+        except (AttributeError, ValueError):
+            pass
+
+    todo = [m for m in MUTANTS if applicable(m) and (not a.only or m[0] in a.only)]
+    if a.list:
+        for m in MUTANTS:
+            mark = " " if applicable(m) else "-"
+            print(f"{mark} {m[0]:<24} {m[2]:<18} {m[1]}\n    └ {m[6]}")
+        return 0
+    if a.only and len(todo) != len(a.only):
+        print(f"모르는(또는 이 OS 에 안 맞는) id: {sorted(set(a.only) - {m[0] for m in todo})}",
+              file=sys.stderr)
+        return 2
+
+    rows, rc = [], 0
+    for mid, test, rel, old, new, _os, what in todo:
+        work = tempfile.mkdtemp(prefix=f"pbb-mut-{mid}-", dir=a.workdir)
+        try:
+            server_py = make_copy(work)
+            ctl = "건너뜀"
+            if not a.no_control:
+                p, f, dt, tail = run_test(test, server_py, a.timeout)
+                ctl = f"통과 {dt:.0f}s" if (p and not f) else f"실패({p},{f})"
+                if not (p and not f):
+                    rows.append((mid, test, ctl, "-", "대조 실패 — 사본 서버가 원본과 다르게 군다"))
+                    print(tail, file=sys.stderr)
+                    rc = max(rc, 1)
+                    continue
+            n = mutate(work, rel, old, new)
+            if n != 1:
+                rows.append((mid, test, ctl, "-", f"낡음 — 원문을 {n}번 찾았다({rel})"))
+                rc = max(rc, 2)
+                continue
+            p, f, dt, tail = run_test(test, server_py, a.timeout)
+            if f:
+                why = _fail_reason(tail)
+                rows.append((mid, test, ctl, f"실패 {dt:.0f}s", f"죽였다 ✓ — {why}"))
+            else:
+                rows.append((mid, test, ctl, f"통과({p}) {dt:.0f}s", "✗ 살아남았다 — 시험이 이 동작을 안 잰다"))
+                print(tail, file=sys.stderr)
+                rc = max(rc, 1)
+        finally:
+            if a.keep:
+                print(f"사본 보존: {work}")
+            else:
+                shutil.rmtree(work, ignore_errors=True)
+        print(f"{rows[-1][0]}: 대조 {rows[-1][2]} · 뮤턴트 {rows[-1][3]} · {rows[-1][4]}", flush=True)
+
+    print()
+    print("| 뮤턴트 | 시험 | 대조(원본 사본) | 뮤턴트 | 판정 |")
+    print("|---|---|---|---|---|")
+    for mid, test, ctl, mut, verdict in rows:
+        print(f"| {mid} | {test} | {ctl} | {mut} | {verdict} |")
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

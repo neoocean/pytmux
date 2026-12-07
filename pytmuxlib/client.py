@@ -1846,7 +1846,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     self.single_border_on = bool(msg["single_border"])
                 # 나머지 서버 옵션 현재값(:settings 표시용)도 권위값으로 갱신.
                 for _k in ("coalesce_repaints", "nest_auto_attach", "vt_parser",
-                           "window_size", "exit_empty", "exit_bang", "prompt_history_bar",
+                           "window_size", "exit_empty", "exit_bang", "shell_integration",
+                           "prompt_history_bar",
                            "namesync_auto", "history_limit", "auto_rename",
                            "border_status", "monitor_activity", "monitor_bell"):
                     if _k in msg:
@@ -2649,6 +2650,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     "window-size": "window_size",
                     "exit-empty": "exit_empty",
                     "exit-bang": "exit_bang",
+                    "shell-integration": "shell_integration",
                     "prompt-history-bar": "prompt_history_bar",
                     "namesync-auto": "namesync_auto",
                     "history-limit": "history_limit",

@@ -81,6 +81,7 @@
     "set": "설정/기타",
     "set-hook": "설정/기타",
     "settings": "설정/기타",
+    "shell-integration": "설정/기타",
     "show-hooks": "설정/기타",
     "show-options": "설정/기타",
     "single-border": "설정/기타",
@@ -178,6 +179,7 @@
     "set": "옵션 설정 (prefix/mouse/status-*/mode-keys 등)",
     "set-hook": "이벤트 훅 설정 (<event> <cmd>)",
     "settings": "통합 설정 화면(모든 설정을 한 곳에서)",
+    "shell-integration": "새 패널 셸(bash·zsh·PowerShell)에 셸 통합(OSC 133 블록·OSC 7 cwd) 자동 주입 on/off — 새 패널부터 발효(shell-integration on|off|toggle)",
     "show-hooks": "훅 목록 보기",
     "show-options": "현재 옵션 보기",
     "single-border": "패널이 하나뿐일 때 테두리 표시 on/off (single-border on|off|toggle)",
@@ -275,6 +277,7 @@
     "set": "Set option (prefix/mouse/status-*/mode-keys etc.)",
     "set-hook": "Set event hook (<event> <cmd>)",
     "settings": "Unified settings screen (all settings in one place)",
+    "shell-integration": "Auto-inject shell integration (OSC 133 blocks, OSC 7 cwd) into new pane shells (bash, zsh, PowerShell) on/off — applies to new panes (shell-integration on|off|toggle)",
     "show-hooks": "Show hook list",
     "show-options": "Show current options",
     "single-border": "Show border when only one pane on/off (single-border on|off|toggle)",
@@ -419,6 +422,7 @@
     "remote-title": "config",
     "set-clipboard": "config",
     "set-titles": "config",
+    "shell-integration": "server",
     "single-border": "server",
     "status-bg": "config",
     "status-fg": "config",
@@ -649,6 +653,7 @@
     "set-option",
     "settings",
     "setw",
+    "shell-integration",
     "show",
     "show-hooks",
     "show-options",
@@ -1244,6 +1249,12 @@
         "setw",
         "synchronize-panes",
         "syncp"
+      ],
+      "dispatches_on_name": false
+    },
+    {
+      "names": [
+        "shell-integration"
       ],
       "dispatches_on_name": false
     },

@@ -187,17 +187,27 @@ class ServerCmdMixin:
     async def _cmd_search(self, client, sess, msg):
         y0, y1 = msg.get("y0"), msg.get("y1")
         rows = (y0, y1) if type(y0) is int and type(y1) is int and y0 <= y1 else None
-        q = msg.get("query")
-        if isinstance(q, str) and q:
-            err = compile_search(q)[1]
-            if err:   # 잘못된 정규식 — 죽지 않고 문구로 알린다(pytmux-789)
-                await self._send_to(client, {
-                    "t": "notice", "sev": "warn", "key": "msg.search_bad_regex",
-                    "kw": {"err": err[:80]},
-                    "text": f"잘못된 정규식입니다: {err[:80]}"})
-                return
+        if await self._refuse_bad_search(client, msg.get("query")):
+            return
         self.search_pane(sess, msg.get("query"), msg.get("direction", "up"),
                          rows=rows, client=client)
+
+    async def _refuse_bad_search(self, client, q) -> bool:
+        """잘못된 정규식이면 죽지 않고 요청 클라에게 문구로 알리고 True(pytmux-789).
+
+        패널 검색(`search`)과 전역 검색(`search_all`)이 **같은 규칙·같은 문구**를 쓴다 —
+        한쪽만 정규식을 알면 같은 `re:…` 가 n/N 과 목록에서 다르게 읽힌다.
+        `_notice_msg` 로 짓는 까닭: 네이티브 클라는 `key` 를 못 읽고 **`i18n` 재료**로
+        자기 로케일 문구를 다시 짓는다(로케일 ⓑ) — 그 칸이 없으면 영어 GUI 에 한국어가 뜬다."""
+        if not (isinstance(q, str) and q):
+            return False
+        err = compile_search(q)[1]
+        if not err:
+            return False
+        await self._send_to(client, self._notice_msg(
+            "msg.search_bad_regex", "잘못된 정규식입니다: {err}",
+            severity="warn", err=err[:80]))
+        return True
 
     @_cmd("search_all", HANDLED)
     async def _cmd_search_all(self, client, sess, msg):
@@ -218,6 +228,13 @@ class ServerCmdMixin:
         코어 줄의 테이블 디스패치에는 echo 가 없어 여기서 한다 — 회신형 기능 줄은 공용
         `_send_request_reply` 가 같은 일을 한다)."""
         q = str(msg.get("query", ""))
+        # 잘못된 정규식은 훑지도 중계하지도 않는다 — 알림 한 줄로 끝(`search_all_panes`
+        # 가 strip 한 것과 같은 글로 잰다). ⚠ 다운스트림이 **중계한** 요청(`_req_token`)
+        # 은 예외다: 저쪽은 회신을 기다리고 있으니 알림 대신 빈 목록으로 답한다(새 버전
+        # 다운스트림은 같은 판정으로 애초에 안 보낸다 — 구버전만 여기 닿는다).
+        if msg.get("_req_token") is None and await self._refuse_bad_search(
+                client, q.strip()):
+            return
         limit = _int(msg.get("limit"), 0)
         res = await (self.search_all_panes(sess, q, limit=limit) if limit > 0
                      else self.search_all_panes(sess, q))
@@ -1060,6 +1077,8 @@ _FEATURE_COMMANDS = (
     ("ph_scroll_to", DYNAMIC, _fio.prompthistory_command),
     # ime — 한/영 배지 토글
     ("set_ime_indicator", "broadcast", _fio.ime_command),
+    # blocks — 셸 통합 자동 주입 끄기(pytmux-791)
+    ("set_shell_integration", "broadcast", _fio.blocks_command),
     # rec — PTY 출력 캡처 토글
     ("set_capture", "send_full", _fio.rec_command),
 )

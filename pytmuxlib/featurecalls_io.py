@@ -54,8 +54,9 @@ def server_scan(server, sess, win) -> bool:
 def server_status(server, sess, win, msg, full, client=None):
     """status 메시지에 기능 칸을 in-place 로 채운다. `client` 를 받는 것은 prompthistory 뿐이다
     (「이 클라에게 무엇을 보냈나」로 이력을 디바운스 · pytmux-692)."""
-    from . import claude, ime, rec
+    from . import blocks, claude, ime, rec
     from .claude import prompthistory
+    blocks.server_status(server, sess, win, msg, full)
     claude.server_status(server, sess, win, msg, full)
     prompthistory.server_status(server, sess, win, msg, full, client=client)
     ime.server_status(server, sess, win, msg, full)
@@ -165,6 +166,11 @@ def plugin_command_action(name, args):
 #
 # `*_command` 는 지시 문자열('handled'·'send_full'·'broadcast')을, `*_request` 는 회신(dict ·
 # awaitable · None)을 돌려준다 — 기능 쪽 모양은 종전 그대로다.
+
+def blocks_command(server, client, sess, action, msg):
+    from . import blocks
+    return blocks.server_command(server, client, sess, action, msg)
+
 
 def claude_command(server, client, sess, action, msg):
     from . import claude

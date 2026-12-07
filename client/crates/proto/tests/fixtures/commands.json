@@ -109,6 +109,7 @@
     "set_prompt_clear": "full",
     "set_prompt_clear_message": "handled",
     "set_prompt_history_bar": "full",
+    "set_shell_integration": "full",
     "set_single_border": "full",
     "set_sync": "full",
     "set_token_debug": "full",
@@ -454,6 +455,9 @@
       "msg"
     ],
     "set_prompt_history_bar": [
+      "value"
+    ],
+    "set_shell_integration": [
       "value"
     ],
     "set_single_border": [

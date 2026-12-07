@@ -446,6 +446,8 @@ pub enum ServerOption {
     ExitEmpty,
     /// Claude 입력칸 `exit!` 처리(pytmux-801).
     ExitBang,
+    /// 새 패널 셸에 셸 통합 자동 주입(pytmux-791 · 서버 blocks 기능이 받는다).
+    ShellIntegration,
     /// Claude 패널 고정 프롬프트 바(pytmux-801).
     PromptHistoryBar,
     /// 디렉터리별 이름 자동 통일(pytmux-801).
@@ -464,6 +466,7 @@ impl ServerOption {
             ServerOption::CoalesceRepaints => "set_coalesce",
             ServerOption::ExitEmpty => "set_exit_empty",
             ServerOption::ExitBang => "set_exit_bang",
+            ServerOption::ShellIntegration => "set_shell_integration",
             ServerOption::PromptHistoryBar => "set_prompt_history_bar",
             ServerOption::NamesyncAuto => "set_namesync_auto",
             ServerOption::NestAutoAttach => "set_nest_auto_attach",
@@ -2262,6 +2265,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
             base::ServerOpt::CoalesceRepaints => ServerOption::CoalesceRepaints,
             base::ServerOpt::ExitEmpty => ServerOption::ExitEmpty,
             base::ServerOpt::ExitBang => ServerOption::ExitBang,
+            base::ServerOpt::ShellIntegration => ServerOption::ShellIntegration,
             base::ServerOpt::PromptHistoryBar => ServerOption::PromptHistoryBar,
             base::ServerOpt::NamesyncAuto => ServerOption::NamesyncAuto,
             base::ServerOpt::NestAutoAttach => ServerOption::NestAutoAttach,
@@ -2322,6 +2326,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
                 base::ServerOpt::CoalesceRepaints => ServerOption::CoalesceRepaints,
                 base::ServerOpt::ExitEmpty => ServerOption::ExitEmpty,
                 base::ServerOpt::ExitBang => ServerOption::ExitBang,
+                base::ServerOpt::ShellIntegration => ServerOption::ShellIntegration,
                 base::ServerOpt::PromptHistoryBar => ServerOption::PromptHistoryBar,
                 base::ServerOpt::NamesyncAuto => ServerOption::NamesyncAuto,
                 base::ServerOpt::NestAutoAttach => ServerOption::NestAutoAttach,

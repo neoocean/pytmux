@@ -157,6 +157,30 @@ def server_control(server, sess, c, args):
     return "on" if server.shell_integration else "off"
 
 
+def server_status(server, sess, win, msg, full):
+    """설정 화면 현재값(두 클라 · pytmux-791). 토글로만 바뀌는 정적 옵션이라 **full 일 때만**
+    싣는다(ime_show 와 같은 C4 규약 — 키가 없으면 클라가 직전 값을 지킨다)."""
+    if full:
+        msg["shell_integration"] = bool(getattr(server, "shell_integration", True))
+
+
+def server_command(server, client, sess, action, msg):
+    """클라 명령 `shell-integration [on|off|toggle]` → `set_shell_integration{value}`.
+    value=None 이면 반전. 영속은 `plugin_opts.shell_integration`(종전 `pytmux cmd` 와 같은 자리)."""
+    # 갈래는 `if action == "…":` 모양으로 둔다 — 클라 픽스처 생성기(gen_command_fixture
+    # `_action_branches`)가 이 모양만 긁어 지시를 대조한다.
+    if action == "set_shell_integration":
+        value = msg.get("value")
+        server.shell_integration = (not getattr(server, "shell_integration", True)) \
+            if value is None else bool(value)
+        try:
+            server._save_opts()
+        except Exception:
+            pass        # 영속 실패로 토글 자체가 죽지 않게(값은 이미 섰다)
+        return "broadcast"      # 붙어 있는 모든 클라의 설정 화면이 같은 값을 본다
+    return None
+
+
 __all__ = [
     "MAX_BLOCKS",
     "NAME",

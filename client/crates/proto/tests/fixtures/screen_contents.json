@@ -477,6 +477,25 @@
         ]
       }
     ],
+    "shell-integration": [
+      {
+        "label": "셸통합",
+        "choices": [
+          [
+            "토글",
+            ""
+          ],
+          [
+            "켜기",
+            "on"
+          ],
+          [
+            "끄기",
+            "off"
+          ]
+        ]
+      }
+    ],
     "prompt-history-bar": [
       {
         "label": "고정프롬프트바",

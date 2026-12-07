@@ -1111,6 +1111,18 @@
       ]
     },
     {
+      "key": "shell-integration off",
+      "line": "shell-integration off",
+      "effects": [
+        {
+          "wire": {
+            "action": "set_shell_integration",
+            "value": false
+          }
+        }
+      ]
+    },
+    {
       "key": "prompt-history-bar off",
       "line": "prompt-history-bar off",
       "effects": [

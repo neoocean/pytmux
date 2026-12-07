@@ -511,6 +511,7 @@ fn values_with(view: &SessionView, key: &str, current: &str) -> base::config::Se
         "nest-auto-attach" => v.nest_auto_attach = on,
         "exit-empty" => v.exit_empty = Some(on),
         "exit-bang" => v.exit_bang = Some(on),
+        "shell-integration" => v.shell_integration = Some(on),
         "prompt-history-bar" => v.prompt_history_bar = Some(on),
         "namesync-auto" => v.namesync_auto = Some(on),
         "monitor-bell" => v.monitor_bell = on,

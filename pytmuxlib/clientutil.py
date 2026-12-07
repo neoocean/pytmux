@@ -1332,6 +1332,8 @@ COMMANDS = [
     ("exit-empty", "세션이 0개여도 서버 종료 on/off — tmux exit-empty 동형, off=원격 federation 링크 보존용 상주(exit-empty on|off|toggle)", "설정/기타"),
     # pytmux-801(플러그인 제거 S02): 관리 팝업 없이도 `exit!` 처리를 끌 개별 옵션.
     ("exit-bang", "Claude 입력칸 exit! 로 Claude 와 셸을 함께 끝내 탭 닫기 on/off(exit-bang on|off|toggle)", "설정/기타"),
+    # pytmux-791: 새 패널 셸(bash·zsh·PowerShell)에 셸 통합(OSC 133/7)을 자동으로 싣기.
+    ("shell-integration", "새 패널 셸(bash·zsh·PowerShell)에 셸 통합(OSC 133 블록·OSC 7 cwd) 자동 주입 on/off — 새 패널부터 발효(shell-integration on|off|toggle)", "설정/기타"),
     ("prompt-history-bar", "Claude 패널 첫 줄에 가장 최근 프롬프트 고정 바 on/off(prompt-history-bar on|off|toggle)", "설정/기타"),
     ("namesync-auto", "namesync 규칙 경로에서 Claude 가 뜨면 탭·패널·세션 이름 자동 통일 on/off(namesync-auto on|off|toggle)", "설정/기타"),
     ("win-mouse-motion", "Windows 마우스 모션(any-motion) 패스스루 on/off — 기본 on(끄면 hover 계열이 안 산다 · pytmux-423) (win-mouse-motion on|off|toggle)", "설정/기타"),
@@ -1465,6 +1467,7 @@ COMMAND_OPTIONS = {
     "nest-auto-attach": [{"key": "state", "label": "중첩자동승격", "choices": _ONOFF}],
     "exit-empty": [{"key": "state", "label": "세션0개시종료", "choices": _ONOFF}],
     "exit-bang": [{"key": "state", "label": "exit!처리", "choices": _ONOFF}],
+    "shell-integration": [{"key": "state", "label": "셸통합", "choices": _ONOFF}],
     "prompt-history-bar": [{"key": "state", "label": "고정프롬프트바", "choices": _ONOFF}],
     "namesync-auto": [{"key": "state", "label": "이름자동통일", "choices": _ONOFF}],
     "win-mouse-motion": [{"key": "state", "label": "윈도우모션", "choices": _ONOFF}],
@@ -1568,6 +1571,9 @@ SETTINGS = [
      "cmd": "exit-empty", "backend": "server"},
     {"key": "exit-bang", "cat": "동작", "type": "bool",
      "cmd": "exit-bang", "backend": "server"},
+    # 셸 통합 자동 주입(pytmux-791) — 새 패널부터 발효(이미 뜬 셸은 그대로).
+    {"key": "shell-integration", "cat": "동작", "type": "bool",
+     "cmd": "shell-integration", "backend": "server"},
     {"key": "prompt-history-bar", "cat": "동작", "type": "bool",
      "cmd": "prompt-history-bar", "backend": "server"},
     {"key": "namesync-auto", "cat": "동작", "type": "bool",
@@ -1724,6 +1730,7 @@ i18n.register({
         "리페인트합치기": "Coalesce repaints", "언어": "Language",
         "중첩자동승격": "Nested auto-attach", "세션0개시종료": "Exit on empty",
         "exit!처리": "Claude exit!",
+        "셸통합": "Shell integration",
         "고정프롬프트바": "Pinned prompt bar", "이름자동통일": "Name auto-sync",
         "VT파서": "VT parser",
         "윈도우모션": "Windows mouse motion", "공유크기": "Shared size",
@@ -1942,6 +1949,7 @@ i18n.register({
         "cmd.nest-auto-attach": "Auto-promote remote pytmux run to remote-attach instead of rejecting on/off (nest-auto-attach on|off|toggle)",
         "cmd.exit-empty": "Exit server when session count hits 0 on/off — tmux exit-empty equivalent, off=stay resident for remote federation links (exit-empty on|off|toggle)",
         "cmd.exit-bang": "Claude prompt exit! ends Claude and the shell to close the tab on/off (exit-bang on|off|toggle)",
+        "cmd.shell-integration": "Auto-inject shell integration (OSC 133 blocks, OSC 7 cwd) into new pane shells (bash, zsh, PowerShell) on/off — applies to new panes (shell-integration on|off|toggle)",
         "cmd.prompt-history-bar": "Pin the latest prompt on the first row of Claude panes on/off (prompt-history-bar on|off|toggle)",
         "cmd.namesync-auto": "Auto-unify tab, pane and session names when Claude starts in a namesync rule path on/off (namesync-auto on|off|toggle)",
         "cmd.win-mouse-motion": "Windows mouse motion (any-motion) passthrough on/off — default on (off kills hover-driven UI · pytmux-423) (win-mouse-motion on|off|toggle)",

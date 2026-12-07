@@ -202,3 +202,200 @@ async def test_control_command_toggles_and_persists():
         assert srv._load_opts()["plugin_opts"]["shell_integration"] is False
         r = featurecalls_io.server_control(srv, None, "shell-integration", [])
         assert r == "on" and srv.shell_integration is True
+
+
+# ── Windows · PowerShell · Git Bash (pytmux-791 후속) ───────────────────────────
+#
+# 명령줄·환경 구성은 OS 와 무관하게 `is_windows=True` 로 잰다. 진짜 셸 실측은 Windows 에서만
+# (ConPTY) 돌고, HOME·USERPROFILE 은 스크래치로 돌린다 — 사용자의 진짜 rc 를 안 읽게.
+# ⚠ PowerShell `$PROFILE` 은 USERPROFILE 이 아니라 Known Folder(문서)를 따른다 — 그 파일에
+# 표식을 둘 수 없으므로(사용자 환경) 「프로필이 읽힌다」는 argv 에 `-NoProfile` 이 **없다**는
+# 것과, 프로필이 먼저 깐 것(`prompt`)을 통합이 감싸 지킨다는 것으로 잰다.
+
+_GIT_BASH = r"C:\Program Files\Git\bin\bash.exe"
+
+
+class _On:
+    shell_integration = True
+
+
+def _ps_exe():
+    return shutil.which("powershell") or shutil.which("pwsh")
+
+
+async def test_windows_argv_for_powershell_and_git_bash():
+    with _env(PYTMUX_SHELL_INTEGRATION=None):
+        for exe in (r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe",
+                    "powershell", r"C:\Program Files\PowerShell\7\pwsh.exe", "PWSH.EXE"):
+            env = {}
+            argv = launch.shell_launch(_On(), [exe], env, is_windows=True)
+            assert argv == [exe, "-NoExit", "-Command", launch.ps_command()], argv
+            assert not any(a.lower() == "-noprofile" for a in argv), argv   # 사용자 $PROFILE 은 읽힌다
+            assert not any("executionpolicy" in a.lower() for a in argv), argv
+            assert env == {}, env
+        # 스크립트 블록 싣기 — 파일 실행이 아니라 실행 정책(Restricted)에 안 걸린다.
+        assert launch.ps_command(r"D:\a'b\x.ps1") == \
+            ". ([ScriptBlock]::Create([IO.File]::ReadAllText('D:\\a''b\\x.ps1')))"
+        env = {}
+        argv = launch.shell_launch(_On(), [_GIT_BASH], env, is_windows=True)
+        assert argv == [_GIT_BASH, "--rcfile", launch.BASH_RCFILE.replace("\\", "/")], argv
+        assert "\\" not in argv[2] and "\\" not in env["PYTMUX_SHELL_INTEGRATION_SH"]
+        assert env["PYTMUX_SHELL_INTEGRATION_SH"] == launch.SCRIPT.replace("\\", "/")
+        # 건드리지 않는 것: WSL 런처 · 맨 이름 bash(System32 가 먼저) · cmd.exe · zsh · 인자 붙은 셸.
+        for argv0 in (r"C:\Windows\System32\bash.exe",
+                      r"C:\Users\u\AppData\Local\Microsoft\WindowsApps\bash.exe",
+                      "bash", "bash.exe", r"C:\WINDOWS\system32\cmd.exe", "zsh",
+                      "powershell -NoLogo"):
+            env = {}
+            assert launch.shell_launch(_On(), [argv0], env, is_windows=True) == [argv0], argv0
+            assert env == {}, (argv0, env)
+        # 비대화형(`/c`)은 안 건드린다.
+        assert launch.shell_launch(_On(), ["powershell", "/c", "dir"], {}, is_windows=True) == \
+            ["powershell", "/c", "dir"]
+
+        class Off:
+            shell_integration = False
+        assert launch.shell_launch(Off(), ["powershell"], {}, is_windows=True) == ["powershell"]
+    with _env(PYTMUX_SHELL_INTEGRATION="0"):
+        assert launch.shell_launch(_On(), ["powershell"], {}, is_windows=True) == ["powershell"]
+
+
+async def test_windows_server_path_injects_only_interactive_powershell():
+    if sys.platform != "win32":
+        skip("Windows 셸 분기(PYTMUX_SHELL→COMSPEC)는 Windows 에서만 탄다")
+    async with running_server() as (srv, task, sock):
+        with _env(PYTMUX_SHELL="powershell.exe", PYTMUX_SHELL_INTEGRATION=None):
+            argv, _ = srv._shell_argv_env(None)
+            assert argv == ["powershell.exe", "-NoExit", "-Command", launch.ps_command()], argv
+            argv, _ = srv._shell_argv_env("echo hi")
+            assert argv == ["powershell.exe", "/c", "echo hi"], argv
+            srv.shell_integration = False
+            argv, _ = srv._shell_argv_env(None)
+            assert argv == ["powershell.exe"], argv
+
+
+async def _win_shell_run(shell, home, *, off=False, typed=b"echo pytmux791\r", extra=None):
+    """Windows 진짜 셸 한 판 — (세그멘터 cwd, 블록 목록, 화면 글)."""
+    if sys.platform != "win32":
+        skip("ConPTY 실측은 Windows 에서만")
+    from harness import pane_text
+    env = dict(PYTMUX_SHELL=shell, HOME=home, USERPROFILE=home,
+               PYTMUX_SHELL_INTEGRATION=None, BASH_ENV=None, ENV=None, PROMPT_COMMAND=None)
+    env.update(extra or {})
+    async with running_server() as (srv, task, sock):
+        with _env(**env):
+            if off:
+                srv.shell_integration = False
+            sess = srv.new_session(250, 30)
+            pane = sess.active_window.active_pane
+            # 셸이 입력을 받을 수 있을 때까지(통합이 있으면 첫 OSC 7 이, 없으면 그냥 시간이 신호다).
+            if off:
+                await wait_for(lambda: False, timeout=5.0)
+            else:
+                await wait_for(lambda: _seg(pane) is not None and _seg(pane).cwd, timeout=25)
+            pane.pty.write(typed)
+            await wait_for(lambda: "pytmux791" in pane_text(pane).split(
+                "echo pytmux791", 1)[-1], timeout=15)
+            if not off:
+                await wait_for(
+                    lambda: _seg(pane) is not None
+                    and any("pytmux791" in b.cmd and b.exit is not None
+                            for b in _seg(pane).blocks), timeout=15)
+            seg = _seg(pane)
+            return (seg.cwd if seg else None), (list(seg.blocks) if seg else []), pane_text(pane)
+
+
+async def test_powershell_pane_emits_osc133_and_osc7():
+    exe = _ps_exe()
+    if exe is None:
+        skip("PowerShell 이 없다")
+    home = tempfile.mkdtemp(prefix="pytmux-791-")
+    try:
+        cwd, blocks, text = await _win_shell_run(exe, home)
+        assert cwd and ":" in cwd and not cwd.startswith("/"), cwd          # OSC 7 — Windows 경로
+        hit = [b for b in blocks if "echo pytmux791" in b.cmd]
+        assert len(hit) == 1, (blocks, text)                                # 133;C/633;E + D
+        assert hit[0].exit == 0, hit[0]
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+async def test_powershell_double_injection_is_harmless():
+    """사용자가 `$PROFILE` 에서 이미 같은 통합을 싣는 경우 — 한 번 더 실어도 블록은 한 벌이다."""
+    exe = _ps_exe()
+    if exe is None:
+        skip("PowerShell 이 없다")
+    home = tempfile.mkdtemp(prefix="pytmux-791-")
+    try:
+        typed = (launch.ps_command() + "; echo pytmux791\r").encode()
+        cwd, blocks, text = await _win_shell_run(exe, home, typed=typed)
+        hit = [b for b in blocks if "pytmux791" in b.cmd]
+        assert len(hit) == 1, (blocks, text)
+        assert "pytmux791" in text
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+async def test_powershell_setting_off_injects_nothing():
+    exe = _ps_exe()
+    if exe is None:
+        skip("PowerShell 이 없다")
+    home = tempfile.mkdtemp(prefix="pytmux-791-")
+    try:
+        cwd, blocks, text = await _win_shell_run(exe, home, off=True)
+        assert "pytmux791" in text, text                     # 셸은 살아서 명령을 돌렸다
+        assert not cwd and not blocks, (cwd, blocks)         # 통합은 안 실렸다
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def _git_bash_home():
+    home = tempfile.mkdtemp(prefix="pytmux-791-")
+    marker = os.path.join(home, "rc_ran").replace("\\", "/")
+    with open(os.path.join(home, ".bashrc"), "w", newline="\n") as f:
+        f.write(f'echo ran > "{marker}"\nPS1="$ "\n')
+    return home
+
+
+async def test_git_bash_pane_emits_osc133_and_windows_cwd_and_reads_user_rc():
+    if not os.path.isfile(_GIT_BASH):
+        skip("Git Bash 가 없다")
+    home = _git_bash_home()
+    try:
+        cwd, blocks, text = await _win_shell_run(_GIT_BASH, home)
+        assert os.path.exists(os.path.join(home, "rc_ran")), "사용자 ~/.bashrc 가 안 읽혔다"
+        # MSYS `$PWD`(/d/…)가 아니라 Windows 경로로 와야 새 패널 시작 경로로 쓸 수 있다.
+        assert cwd and cwd[1:2] == ":" and os.path.isdir(cwd), cwd
+        hit = [b for b in blocks if "pytmux791" in b.cmd]
+        assert hit and hit[-1].exit == 0, (blocks, text)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+async def test_git_bash_setting_off_injects_nothing_but_rc_still_runs():
+    if not os.path.isfile(_GIT_BASH):
+        skip("Git Bash 가 없다")
+    home = _git_bash_home()
+    try:
+        cwd, blocks, text = await _win_shell_run(_GIT_BASH, home, off=True)
+        assert os.path.exists(os.path.join(home, "rc_ran")), "끈 상태에서도 사용자 rc 는 읽혀야 한다"
+        assert not cwd and not blocks, (cwd, blocks)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+async def test_clients_toggle_reaches_the_server_and_status():
+    """클라 명령(정본 `shell-integration` · GUI ServerOption) → `set_shell_integration` → 서버값 ·
+    영속 · full status 의 `shell_integration`(두 클라 설정 화면의 현재값)."""
+    from pytmuxlib import servercmd
+    assert "set_shell_integration" in servercmd._CMD_TABLE, "servercmd 기능 표에 줄이 없다"
+    handler, _disp = servercmd._CMD_TABLE["set_shell_integration"]
+    async with running_server() as (srv, task, sock):
+        sess = srv.new_session(80, 24)
+        await handler(srv, None, sess, {"value": False})
+        assert srv.shell_integration is False
+        assert srv._load_opts()["plugin_opts"]["shell_integration"] is False
+        assert srv._status_msg(sess)["shell_integration"] is False
+        await handler(srv, None, sess, {"value": None})          # toggle
+        assert srv.shell_integration is True
+        assert srv._status_msg(sess)["shell_integration"] is True

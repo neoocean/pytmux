@@ -888,6 +888,12 @@ class _CommandMixin:
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None
             self.send_cmd("set_exit_bang", value=val)
+        elif c == "shell-integration":
+            # shell-integration [on|off|toggle] — 새 패널 셸에 셸 통합 자동 주입(pytmux-791).
+            # 이미 뜬 셸은 그대로라 렌더 변화 없음. 서버가 plugin_opts 에 영속, 인자 없으면 toggle.
+            arg = args[0].lower() if args else "toggle"
+            val = (arg == "on") if arg in ("on", "off") else None
+            self.send_cmd("set_shell_integration", value=val)
         elif c in ("prompt-history-bar", "namesync-auto"):
             # prompt-history-bar / namesync-auto [on|off|toggle] — Claude 패널 고정 프롬프트 바 ·
             # 디렉터리별 이름 자동 통일(pytmux-801 S02 슬라이스 2). opts.json 영속, 인자 없으면 toggle.

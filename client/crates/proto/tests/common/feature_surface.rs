@@ -149,6 +149,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "claude_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "prompthistory_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "ime_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
+    ("io", "blocks_command", "*", Ported("proto/src/command.rs::ServerOption::ShellIntegration"), "셸 통합 끄기 — GUI 설정 화면·팔레트가 `set_shell_integration` 을 보낸다(pytmux-791)"),
     ("io", "rec_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "claude_request", "*", Declared("plugin_screen"), "판 요청의 주인 — 회신이 판 스펙"),
     ("io", "namesync_request", "*", Declared("plugin_screen"), "판 요청의 주인"),

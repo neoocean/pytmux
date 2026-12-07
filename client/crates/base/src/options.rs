@@ -162,6 +162,10 @@ pub static COMMAND_OPTIONS: &[CommandOptions] = &[
         specs: one!("exit!처리", ONOFF),
     },
     CommandOptions {
+        command: "shell-integration",
+        specs: one!("셸통합", ONOFF),
+    },
+    CommandOptions {
         command: "prompt-history-bar",
         specs: one!("고정프롬프트바", ONOFF),
     },
@@ -302,6 +306,7 @@ pub fn pick(options: &CommandOptions, selected: &[usize]) -> Option<OptionPick> 
         "nest-auto-attach" => server(ServerOpt::NestAutoAttach, on),
         "exit-empty" => server(ServerOpt::ExitEmpty, on),
         "exit-bang" => server(ServerOpt::ExitBang, on),
+        "shell-integration" => server(ServerOpt::ShellIntegration, on),
         "prompt-history-bar" => server(ServerOpt::PromptHistoryBar, on),
         "namesync-auto" => server(ServerOpt::NamesyncAuto, on),
         "win-mouse-motion" => server(ServerOpt::WinMouseMotion, on),

@@ -5434,6 +5434,11 @@
     },
     {
       "axis": "io",
+      "key": "blocks_command",
+      "feature": "blocks"
+    },
+    {
+      "axis": "io",
       "key": "claude_command",
       "feature": "claude-code"
     },
@@ -5596,6 +5601,11 @@
       "axis": "io",
       "key": "server_scan",
       "feature": "claude-name-sync"
+    },
+    {
+      "axis": "io",
+      "key": "server_status",
+      "feature": "blocks"
     },
     {
       "axis": "io",

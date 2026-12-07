@@ -30,6 +30,7 @@
     "remote-title": "full",
     "set-clipboard": "on",
     "set-titles": "off",
+    "shell-integration": null,
     "single-border": "on",
     "status-bg": "",
     "status-fg": "",
@@ -198,6 +199,11 @@
     {
       "backend": "server",
       "key": "exit-bang",
+      "type": "bool"
+    },
+    {
+      "backend": "server",
+      "key": "shell-integration",
       "type": "bool"
     },
     {
@@ -388,6 +394,16 @@
       },
       "on": {
         "action": "set_prompt_history_bar",
+        "value": true
+      }
+    },
+    "shell-integration": {
+      "off": {
+        "action": "set_shell_integration",
+        "value": false
+      },
+      "on": {
+        "action": "set_shell_integration",
         "value": true
       }
     },

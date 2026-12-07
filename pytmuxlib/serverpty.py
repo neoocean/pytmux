@@ -127,6 +127,9 @@ class ServerPtyMixin:
                 cmd = ccsl.ccbridge.windows_issue_command(ccsl.cc_dir(self), env)
             flag = "/k" if keep_shell else "/c"
             argv = [shell, flag, cmd] if cmd else [shell]
+            if not cmd:
+                # 셸 통합 자동 주입(pytmux-791) — PowerShell·Git Bash 대화형 셸만(cmd.exe 는 그대로).
+                argv = featurecalls_life.shell_launch(self, argv, env)
         else:
             shell = env.get("SHELL", "/bin/sh")
             argv = [shell, "-c", cmd] if cmd else [shell]

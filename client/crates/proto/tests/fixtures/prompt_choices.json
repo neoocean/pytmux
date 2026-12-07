@@ -647,6 +647,30 @@
    ]
   },
   {
+   "name": "shell-integration",
+   "plugin": false,
+   "choice_mode": true,
+   "choices": [
+    [
+     "토글",
+     ""
+    ],
+    [
+     "켜기",
+     "on"
+    ],
+    [
+     "끄기",
+     "off"
+    ]
+   ],
+   "lines": [
+    "shell-integration",
+    "shell-integration on",
+    "shell-integration off"
+   ]
+  },
+  {
    "name": "single-border",
    "plugin": false,
    "choice_mode": true,

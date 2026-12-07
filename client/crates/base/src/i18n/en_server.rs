@@ -422,4 +422,7 @@ pub static EN: &[(&str, &str)] = &[
     ("• 현재 Claude 턴이 임계 시간을 넘겨 오래 진행 중입니다(경고만, 자동 개입 없음).", "• The current Claude turn exceeded the threshold and is running long (warning only, no auto-intervention)."),
     ("• 정상적인 긴 작업일 수 있습니다. 멈춘 듯하면 패널에서 Esc 로 중단하세요.", "• It may be a normal long task. If it seems stuck, press Esc in the panel to interrupt."),
     ("• 임계는 옵션 claude_long_turn_sec 로 조정/끌 수 있습니다(0=끔).", "• Threshold is adjustable/disable-able via option claude_long_turn_sec (0=off)."),
+    // 스크롤백·전역 검색의 잘못된 정규식(`re:…` · pytmux-789) — 서버 `_refuse_bad_search`
+    // 가 `_notice_msg` 로 재료(`{err}`)를 실어 보낸다.
+    ("잘못된 정규식입니다: {err}", "Invalid regular expression: {err}"),
 ];

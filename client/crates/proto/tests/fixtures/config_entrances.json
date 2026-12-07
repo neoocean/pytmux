@@ -327,6 +327,15 @@
     },
     {
       "backend": "server",
+      "cmd": "shell-integration",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "shell-integration",
+      "settings_panel_writes": [],
+      "value": "off"
+    },
+    {
+      "backend": "server",
       "cmd": "prompt-history-bar",
       "command_line_error": null,
       "command_line_writes": false,
