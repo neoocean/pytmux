@@ -24,7 +24,8 @@ ESCAPE/SHARP/CSI_TABLE — 구 pyte.Stream 테이블과 바이트 동일)을 쓴
 
 추가로 alt-screen 전환(`CSI ?1049/1047/47 h|l`)은 ``alt_hook(enter: bool)`` 콜백으로
 내보내, 호출부(Pane 류)가 메인/대체 Screen 객체를 스왑하게 한다(model._ALT_RE 라우팅
-대체). DCS(`ESC P … ST`)는 pyte 가 본문을 출력으로 흘리는 것과 달리 **소비(드롭)**한다.
+대체). DCS(`ESC P … ST`)는 pyte 가 본문을 출력으로 흘리는 것과 달리 **소비(드롭)**한다. 예외: ``dcs_hook`` 이 꽂혀 있으면 sixel(DCS ``q``)
+본문만 그 훅의 sink 로 흘린다(pytmux-793 S4 — 화면에는 여전히 아무것도 안 찍힌다).
 
 PoC 범위 주의: 마우스 트래킹/bracketed-paste 추적은 model 에서 feed 와 별개로 raw
 데이터를 보므로 여기 대상이 아니다. **2026-06-16 이후 이 토크나이저가 라이브 feed
@@ -89,6 +90,7 @@ _CSI_FINAL_LO, _CSI_FINAL_HI = 0x40, 0x7E
 # GROUND 상태 plain-text 런 fast-path: ESC·C1·NUL·DEL·basic 컨트롤이 아닌 글자의
 # 연속을 한 번에 잡아 draw 1회로 그린다. char-by-char Python 루프 오버헤드를 없앤다.
 _SPECIAL = (set(_BASIC) | {ctrl.ESC, ctrl.CSI_C1, ctrl.OSC_C1, ctrl.NUL, ctrl.DEL})
+_DCS_PARAMS = re.compile(r"[0-9;]*")   # DCS 머리의 매개변수 글자(sixel 판정 — pytmux-793 S4)
 _TEXT_RUN = re.compile("[^" + "".join(map(re.escape, _SPECIAL)) + "]+")
 
 
@@ -162,8 +164,14 @@ class VTTokenizer:
     _RAW_MAX = 4096
 
     def __init__(self, screen, alt_hook=None, osc_hook=None, kbd_hook=None,
-                 apc_hook=None, winop_hook=None):
+                 apc_hook=None, winop_hook=None, dcs_hook=None):
         self.alt_hook = alt_hook
+        # sixel(pytmux-793 S4): ``dcs_hook(params) -> sink | None`` — DCS 머리가 ``[0-9;]* q``
+        # (중간 글자 없음 — ``$q`` DECRQSS·``tmux;`` 통과는 아니다)일 때만 부른다. 돌려준 sink 의
+        # ``feed(str)`` 가 본문 조각을 **흘러오는 대로** 받고 ST 에서 ``finish()`` 가 불린다 — 본문을
+        # 여기 모으지 않는다(sixel 은 MB 단위라 상한·디코드를 sink 가 쥔다). 훅이 없거나 None 을
+        # 돌려주면 종전처럼 드롭.
+        self.dcs_hook = dcs_hook
         # XTWINOPS 질의(pytmux-793 S2): ``winop_hook(params)`` — 사적 마커 없는 ``CSI … t``.
         # 앱이 셀/글자 영역 픽셀 크기를 묻는다(``CSI 14 t``·``CSI 16 t``). 답은 셀 크기를 아는
         # 호출부(Pane)가 만든다. 훅이 없으면 종전처럼 무시한다(pyte 표에 ``t`` 가 없다).
@@ -210,6 +218,8 @@ class VTTokenizer:
         self._apc = None        # APC 본문 조각(모으는 중일 때만 list) — pytmux-793
         self._apc_size = 0
         self._apc_cut = False
+        self._dcs_head = None   # DCS 머리(매개변수) 모으는 중일 때만 str — pytmux-793 S4
+        self._dcs_sink = None   # DCS q 본문을 받는 sink(sixel 디코더)
 
     # ── 공개 API ────────────────────────────────────────────────────────────
     def feed(self, data: bytes) -> None:
@@ -296,6 +306,9 @@ class VTTokenizer:
             # APC(`_`)만, 훅이 있을 때만 본문을 모은다(DCS/SOS/PM 은 종전대로 드롭).
             self._apc = [] if (ch == "_" and self.apc_hook is not None) else None
             self._apc_size, self._apc_cut = 0, False
+            # DCS(`P`)는 dcs_hook 이 있을 때만 머리를 본다(sixel `q` 만 넘긴다).
+            self._dcs_head = "" if (ch == "P" and self.dcs_hook is not None) else None
+            self._dcs_sink = None
         else:
             if ch == "c" and self.kbd_hook is not None:
                 self.kbd_hook("ris", [])   # RIS 는 키보드 모드 스택도 비운다
@@ -382,16 +395,16 @@ class VTTokenizer:
                 self._finish_string()
                 return i
             # ESC + 다른 글자면 계속 소비.
-            self._apc_add("\x1b" + ch)
+            self._str_add("\x1b" + ch)
             if i >= length:
                 return i
         pe = text.find(ctrl.ESC, i)
         ps = text.find(ctrl.ST_C1, i)
         if pe == -1 and ps == -1:
-            self._apc_add(text[i:length])
+            self._str_add(text[i:length])
             return length              # 본문 전부 드롭, 다음 feed 로 이월.
         nxt = ps if pe == -1 else (pe if ps == -1 else min(pe, ps))
-        self._apc_add(text[i:nxt])
+        self._str_add(text[i:nxt])
         if text[nxt] == ctrl.ST_C1:
             self._finish_string()
         else:
@@ -401,6 +414,39 @@ class VTTokenizer:
     # APC 한 개 본문 상한 — kitty 는 청크를 4096 B 로 쪼개 보내라고 하지만 직접 큰 본문을
     # 보내는 앱도 있어 넉넉히 1MiB(= kittygfx.MAX_APC_BODY). 넘으면 잘렸다고 알린다.
     _APC_MAX = 1 << 20
+
+    # DCS 머리(``P1;P2;P3``) 길이 상한 — sixel 매개변수는 몇 글자다. 넘으면 sixel 이 아니다.
+    _DCS_HEAD_MAX = 32
+
+    def _str_add(self, s: str) -> None:
+        """문자열 본문 조각 하나 — APC 면 모으고, DCS q 면 sink 로 흘리고, 그 밖은 버린다."""
+        if self._apc is not None:
+            self._apc_add(s)
+        elif self._dcs_sink is not None:
+            if s:
+                self._dcs_sink.feed(s)
+        elif self._dcs_head is not None:
+            self._dcs_intro(s)
+
+    def _dcs_intro(self, s: str) -> None:
+        old = len(self._dcs_head)               # 앞 조각들이 모은 머리(전부 매개변수 글자)
+        head = self._dcs_head + s[:self._DCS_HEAD_MAX + 1]
+        m = _DCS_PARAMS.match(head)
+        j = m.end()
+        if j == len(head):                      # 아직 머리 중(조각 경계)
+            self._dcs_head = head if j <= self._DCS_HEAD_MAX else None
+            return
+        self._dcs_head = None
+        if head[j] != "q" or j > self._DCS_HEAD_MAX:
+            return                              # sixel 아님 — 종전대로 드롭
+        params = [int(p) if p else 0 for p in head[:j].split(";")]
+        sink = self.dcs_hook(params)
+        if sink is None:
+            return
+        self._dcs_sink = sink
+        rest = s[j - old + 1:]                  # `q` 다음부터가 sixel 데이터
+        if rest:
+            sink.feed(rest)
 
     def _apc_add(self, s: str) -> None:
         if self._apc is None or not s:
@@ -415,6 +461,9 @@ class VTTokenizer:
 
     def _finish_string(self) -> None:
         self.state = self._GROUND
+        sink, self._dcs_sink, self._dcs_head = self._dcs_sink, None, None
+        if sink is not None:
+            sink.finish()
         parts, self._apc = self._apc, None
         if parts is None:
             return

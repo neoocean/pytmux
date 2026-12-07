@@ -60,6 +60,9 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
      전송이 끝났다는 답을 못 받았다 — 다시 보낸다).
    · 복원 값은 평소 저장 경로와 **같은 상한·검증**을 다시 지난다(상태 파일 변조 심층방어).
 
+★ **sixel 도 이 엔진에 산다**(S4): ``sixelgfx`` 가 DCS ``q`` 를 RGBA 로 풀고 ``put_sixel`` 이 같은
+   저장소·배치 목록에 넣는다 — 그래서 와이어·원격·영속·GUI 는 kitty 그림과 한 길이다.
+
 S1~S3 이 안 하는 것(설계 §5): 애니메이션(``a=f/a/c``) · 유니코드 플레이스홀더(``U=1`` — 아래
 S3 결정 참고) · 상대 배치(``P/Q/H/V``) · 역스크롤(RI·SD)로 그림 끌어내리기.
 
@@ -147,6 +150,8 @@ class Image:
     width: int
     height: int
     data: bytes          # 24/32 = 원시 픽셀 · 100 = PNG 파일 바이트 그대로
+    # sixel 로 온 그림(S4 · ``put_sixel``) — 앱이 부를 id 가 없어 배치가 다 사라지면 쓰레기다.
+    sixel: bool = False
 
     @property
     def nbytes(self) -> int:
@@ -380,7 +385,7 @@ def _restored_image(it) -> Optional[Image]:
         return None
     if len(raw) > MAX_IMAGE_BYTES:
         return None
-    return Image(iid, number, fmt, w, h, raw)
+    return Image(iid, number, fmt, w, h, raw, sixel=it.get("sixel") == 1 and fmt == 32)
 
 
 def _restored_placement(it, base: int) -> Optional[Placement]:
@@ -680,6 +685,53 @@ class ImageEngine:
             return None
         return Move(cols, rows)
 
+    # ── sixel(S4 · ``sixelgfx`` 가 푼 RGBA 를 같은 저장소·배치 목록에) ──
+    def put_sixel(self, w: int, h: int, data: bytes, ctx: Ctx, clip_rows: int = 0) -> tuple:
+        """sixel 그림 한 장을 저장하고 ``ctx`` 의 커서 자리에 놓는다 → (cols, rows).
+
+        포맷은 RGBA(``f=32``)라 와이어·GUI·영속은 kitty 그림과 한 길이다. 차이 셋:
+          · id 는 늘 우리가 붙인다(앱이 다시 부를 수 없다) — 그래서 **배치가 다 사라진 sixel 그림은
+            쓰레기**다. 다음 sixel 이 올 때 그 층에서 치운다(``_gc_sixel``).
+          · 새 배치가 **완전히 덮는** 옛 sixel 배치는 지운다 — 같은 자리를 다시 그리는 앱(진행 막대·
+            ``lsix`` 재실행·alt 화면 다시 그리기)이 배치를 쌓지 않게. kitty 배치는 건드리지 않는다.
+          · ``clip_rows`` > 0 (DECSDM — 스크롤 없는 모드)이면 그림을 그 줄 수에서 자른다.
+        응답은 없다(sixel 에는 응답 통로가 없다). 상한은 ``_store`` 와 같다(GfxError)."""
+        layer = self.layer(ctx.alt)
+        self._gc_sixel(layer)                 # 쓰레기를 먼저 놓아야 예산(패널·전체)이 새 그림을 받는다
+        img = self._store({}, 32, w, h, data, ctx.alt)
+        img.sixel = True
+        cw, ch = self.cell_px()
+        cols = max(1, -(-w // cw))
+        rows = max(1, -(-h // ch))
+        sh = h
+        if clip_rows > 0 and rows > clip_rows:
+            rows, sh = clip_rows, min(h, clip_rows * ch)
+        if cols > MAX_CELLS or rows > MAX_CELLS:
+            self._free(layer, img.id)
+            raise GfxError("EINVAL", "placement too large")
+        top, left = ctx.scrolled + ctx.y, ctx.x
+
+        def covered(p: Placement) -> bool:
+            old = layer.images.get(p.image_id)
+            return (old is not None and old.sixel and left <= p.col
+                    and p.col + p.cols <= left + cols and top <= p.abs_row
+                    and p.abs_row + p.rows <= top + rows)
+
+        layer.placements = [p for p in layer.placements if not covered(p)]
+        layer.placements.append(Placement(
+            image_id=img.id, pid=0, abs_row=top, col=left, cols=cols, rows=rows,
+            src=(0, 0, w, sh)))
+        if len(layer.placements) > MAX_PLACEMENTS:
+            del layer.placements[0]
+        self._gc_sixel(layer)
+        return cols, rows
+
+    def _gc_sixel(self, layer: _Layer) -> None:
+        """배치가 하나도 안 남은 sixel 그림을 놓는다(``put_sixel`` docstring)."""
+        live = {p.image_id for p in layer.placements}
+        for iid in [i for i, img in layer.images.items() if img.sixel and i not in live]:
+            self._free(layer, iid)
+
     # ── 삭제 ──
     def _delete(self, keys: dict, ctx: Ctx) -> None:
         what = keys.get("d", "a")
@@ -805,7 +857,7 @@ class ImageEngine:
                 imgs.append({"id": img.id, "number": img.number, "fmt": img.fmt,
                              "w": img.width, "h": img.height,
                              "data": binascii.b2a_base64(img.data, newline=False)
-                             .decode("ascii")})
+                             .decode("ascii"), **({"sixel": 1} if img.sixel else {})})
             if not imgs:
                 continue
             imgs.reverse()                                       # LRU 차례(뒤 = 최근)를 되살린다

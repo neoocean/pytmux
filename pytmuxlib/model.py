@@ -1009,6 +1009,7 @@ class Pane:
         from .nativescreen import NativeScrollbackScreen
         screen = NativeScrollbackScreen(cols, rows, history=self.history_limit, ratio=0.5)
         screen.write_process_input = self._reply_to_child
+        screen.da1_reply = self._da1
         screen.on_history_cleared = self._on_history_cleared
         screen.on_erase_display = self._on_erase_display
         screen.bell = self._on_bell
@@ -1019,6 +1020,7 @@ class Pane:
         from .nativescreen import NativeScreen
         screen = NativeScreen(cols, rows)
         screen.write_process_input = self._reply_to_child
+        screen.da1_reply = self._da1
         screen.on_erase_display = self._on_erase_display
         screen.bell = self._on_bell
         return screen
@@ -1082,7 +1084,8 @@ class Pane:
         from .vtparse import VTTokenizer
         return VTTokenizer(self._main, alt_hook=self._on_alt_transition,
                            osc_hook=self._on_osc, kbd_hook=self._on_kbd,
-                           apc_hook=self._on_apc, winop_hook=self._on_winop)
+                           apc_hook=self._on_apc, winop_hook=self._on_winop,
+                           dcs_hook=self._on_dcs)
 
     # ── kitty 그래픽(pytmux-793 S1 · 서버만 · 와이어 0) ─────────────────────
     # 엔진은 **처음 APC G 가 올 때** 만든다 — 그림을 안 쓰는 패널(거의 전부)은 비용 0.
@@ -1184,6 +1187,52 @@ class Pane:
                 scr.index()
             scr.cursor.x = min(scr.cursor.x + mv.cols, scr.columns - 1)
             scr.dirty.add(scr.cursor.y)
+
+    # ── sixel(pytmux-793 S4 · ``sixelgfx`` → 같은 엔진·같은 와이어) ──────────────
+    # DA1 이 ``;4``(sixel)를 광고하는 것은 **그림을 그릴 클라가 붙어 있을 때만**이다 — kitty ``a=q`` 의
+    # 정직 규칙(``gfx_display_ok``)과 같은 판정이다. 안 그러면 앱이 sixel 을 보내고 아무도 안 그린다.
+    # 광고할 때는 VT220 등급(``62``)으로 답한다 — 기능 번호는 6x 등급의 DA1 에만 붙는다.
+    DA1_PLAIN = "[?6c"
+    DA1_SIXEL = "[?62;4c"
+
+    def _da1(self) -> str:
+        return self.DA1_SIXEL if self._gfx_can_display() else self.DA1_PLAIN
+
+    def _on_dcs(self, params: list):
+        """vtparse 가 DCS ``q`` 머리를 봤다 — 본문을 받을 sixel 디코더를 돌려준다."""
+        from .sixelgfx import SixelDecoder
+        return SixelDecoder(params, done=self._on_sixel)
+
+    def _on_sixel(self, dec) -> None:
+        """sixel 본문이 끝났다(ST) — 풀린 그림을 커서 자리에 놓고 커서를 옮긴다.
+
+        커서 규칙(foot·VT340 과 같다): 스크롤 모드(DECSDM ``?80`` 꺼짐 · 기본)면 그림 왼쪽 위 = 커서,
+        끝나면 커서는 **그림의 마지막 글자 줄 · 그림이 시작한 열**로 간다(바닥이면 스크롤 — 그림도
+        카운터로 함께 밀린다). DECSDM 이 켜져 있으면 화면 왼쪽 위(0,0)에 놓고 화면 높이에서 자르며
+        커서는 안 움직인다. 실패(상한)한 그림·칠한 것 없는 본문은 조용히 버린다(응답 통로가 없다)."""
+        from .kittygfx import Ctx, GfxError
+        try:
+            res = dec.result()
+        except GfxError:
+            return
+        if res is None:
+            return
+        w, h, data = res
+        scr = self.screen
+        noscroll = (80 << 5) in scr.mode
+        ctx = Ctx(alt=self.alt_active, x=0 if noscroll else scr.cursor.x,
+                  y=0 if noscroll else scr.cursor.y, scrolled=scr.scrolled,
+                  lines=scr.lines, columns=scr.columns)
+        try:
+            _cols, rows = self._gfx_engine().put_sixel(
+                w, h, data, ctx, clip_rows=scr.lines if noscroll else 0)
+        except GfxError:
+            return
+        if noscroll:
+            return
+        for _ in range(rows - 1):
+            scr.index()                   # 열은 그대로다(index 는 줄만 옮긴다) = 그림 시작 열
+        scr.dirty.add(scr.cursor.y)
 
     def gfx_wire(self) -> list:
         """S2 ``img-place`` 의 배치 목록 — 지금 보이는 화면(main/alt) 층만, ``top`` 과 같은

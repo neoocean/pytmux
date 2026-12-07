@@ -600,8 +600,9 @@ def test_wiring_ed2_alt_ris():
 
 
 def test_wiring_non_g_apc_and_dcs_still_dropped():
+    # DCS `q`(sixel)는 S4 부터 그림이 된다(test_sixel) — 여기는 sixel 이 아닌 DCS(`$q` DECRQSS)를 쓴다.
     p = _wpane()
-    p.feed(b"x\x1b_Hello\x1b\\y\x1bPqdata\x1b\\z")
+    p.feed(b"x\x1b_Hello\x1b\\y\x1bP$qdata\x1b\\z")
     assert _wtext(p, 0) == "xyz" and p.gfx is None
 
 

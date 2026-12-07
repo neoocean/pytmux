@@ -1017,9 +1017,14 @@ class _NativeBase:
                     pass
         self.cursor.attrs = self.cursor.attrs._replace(**replace)
 
+    # DA1 응답 글을 고르는 훅 — 패널이 꽂는다(pytmux-793 S4 · ``Pane._da1``: sixel 을 그릴 클라가
+    # 붙어 있을 때만 ``;4`` 를 광고한다). 안 꽂힌 화면(시험·리플레이)은 종전 그대로 VT102.
+    da1_reply = None
+
     def report_device_attributes(self, mode=0, **kwargs) -> None:
         if mode == 0 and not kwargs.get("private"):
-            self.write_process_input("\x1b[?6c")
+            fn = self.da1_reply
+            self.write_process_input(fn() if fn is not None else "\x1b[?6c")
 
     def report_device_status(self, mode) -> None:
         if mode == 5:
