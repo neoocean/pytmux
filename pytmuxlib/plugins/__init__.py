@@ -330,6 +330,14 @@ class Registry:
     # `pane_osc`·`pane_cwd`·`shell_launch`·`upstream_caps`)을 **더는 레지스트리로 안 부른다** —
     # 차례가 적힌 직접 호출 `pytmuxlib/featurecalls_life.py` 를 부른다(pytmux-808 S09). 메서드는
     # 레지스트리 계약 시험·훅 대장 픽스처가 읽어 S13 까지 남는다.
+    #
+    # ⛔ 입력·스캔·상태·명령 훅도 마찬가지다(pytmux-809 S10): `server_scan`·`server_status`·
+    # `server_pane_overview`·`server_input_filter`·`server_input`·`server_paste`·
+    # `server_pty_output`·`server_control`·`plugin_command_action`·`pane_blocks`·
+    # `pane_blocks_changed`·`pane_claude_tail` 은 `pytmuxlib/featurecalls_io.py` 가 직접 부르고,
+    # `server_command`·`handle_server_request` 의 액션은 `servercmd._CMD_TABLE` 의 정식 줄,
+    # `relay_actions` 기여분은 `serverremote._REMOTE_RELAY_ACTIONS` 정적 집합이 됐다. 구현이 0 인
+    # `server_filter_rows`·`server_pending` 은 코어 호출 자리째 지웠다.
 
     def server_init(self, server):
         """`Server.__init__` 마지막에 1회 — 플러그인이 서버측 런타임 상태를 설치한다

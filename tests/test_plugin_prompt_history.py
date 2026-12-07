@@ -9,6 +9,7 @@ from harness import wait_until
 from rich.style import Style
 
 import pytmuxlib.plugins as plugins
+from pytmuxlib import featurecalls_io   # 서버가 블록을 묻는 자리(pytmux-809 S10)
 
 _PKG = "pytmuxlib.claude.prompthistory"
 server = importlib.import_module(_PKG + ".server")
@@ -357,7 +358,7 @@ async def test_plugin_screen_jumps_to_selected_history_id_with_duplicate_prompts
         p.feed(f"> {text}\r\nanswer\r\n".encode())
     p.feed(b"after\r\n" * 12)
     srv, sess, client = _prompt_history_spec_context(p)
-    blocks = srv.plugins.pane_blocks(p)
+    blocks = featurecalls_io.pane_blocks(p)
     assert [b.get("history_id") for b in blocks] == [0, 1, 2]
     spec = await _open_prompt_history_spec(srv, sess, client)
     assert spec["rows"][0]["label"] == spec["rows"][2]["label"] == "same first line"
@@ -381,7 +382,7 @@ async def test_plugin_screen_selects_the_block_for_the_chosen_history_id():
     spec = await _open_prompt_history_spec(srv, sess, client)
     first, _, last = spec["rows"]
     assert first["label"] == last["label"] == "same first line"
-    blocks = srv.plugins.pane_blocks(p)
+    blocks = featurecalls_io.pane_blocks(p)
     assert blocks[0]["start"] != blocks[2]["start"]
     await srv._cmd_plugin_action(client, sess, {"id": spec["id"], "do": spec["keys"]["b"],
                                                "row": 0, "input": first["key"]})
@@ -401,7 +402,7 @@ async def test_plugin_screen_falls_back_to_text_for_restored_legacy_history():
     plugin.pane_restore(p, old_state)     # 채운 번호를 저장했다 읽어도 옛 줄이다
     p.feed(b"old prompt in plain text\r\n" + b"after\r\n" * 12)
     srv, sess, client = _prompt_history_spec_context(p)
-    assert srv.plugins.pane_blocks(p) is None
+    assert featurecalls_io.pane_blocks(p) is None
     spec = await _open_prompt_history_spec(srv, sess, client)
     row = spec["rows"][0]
     assert row["label"] == "old prompt" and row["key"] == f"{p.id}:0"
@@ -428,7 +429,7 @@ async def test_plugin_screen_marks_missing_block_and_warns_instead_of_jumping():
     assert spec["rows"][0]["label"] == "old prompt"
     # 판이 열린 뒤 블록이 사라지고 같은 글자만 보인다. 옛 판에서 골라도 점프하면 안 된다.
     p.feed(b"\x1b[2J\x1b[3J\x1b[H" + b"output: old prompt\r\n" + b"after\r\n" * 12)
-    assert srv.plugins.pane_blocks(p) is None
+    assert featurecalls_io.pane_blocks(p) is None
     locale = i18n.get_locale()
     try:
         for loc, suffix in (("ko", "(화면에 없음)"), ("en", "(not on screen)")):

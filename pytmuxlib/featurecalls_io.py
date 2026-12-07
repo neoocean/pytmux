@@ -1,0 +1,216 @@
+"""서버 입력·스캔·상태·명령 자리에서 코어가 기능을 **직접** 부르는 차례표 (pytmux-809 S10).
+
+`featurecalls_life.py`(S09 · 수명·패널·옵션)의 짝이다. 종전에는 이 자리마다 `Registry` 훅
+(`self.plugins.server_scan(...)`·`server_input_filter`·`server_command` …)이 실린 기능을 전부
+훑어 `getattr` 으로 찾아 불렀다. 여기서는 **누가 불리는지를 적어 둔다**.
+
+# 차례
+
+함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `plugins.PLUGIN_MODULES` 차례 그대로다
+(blocks → calendar → claude → exitbang → namesync → prompthistory → resume → usageview → clock →
+ime → mdir → ncd → p4changes → rec). 그 차례에 기대는 것이 있다:
+
+- `server_input`·`server_paste` 는 claude → exitbang → prompthistory. exitbang 의 `server_input` 은
+  `server_input_filter` 가 방금 바꾼 프레임(`_xb_own`)을 알아본다 — 거르기가 먼저, 부수효과가 다음.
+- `server_status` 는 같은 msg dict 에 칸을 채운다(겹치는 칸 없음 · 차례는 종전 그대로).
+- `pane_blocks` 는 **구체적인 것부터** — claude(턴 · 종전 `blocks_rank = 10`) 다음 blocks(셸 통합).
+  첫 비-None 이 이긴다(pytmux-21). `pane_blocks_changed` 는 둘 다 묻고 둘 다 표식을 내린다.
+- `server_control`·`plugin_command_action` 은 첫 비-None 채택.
+
+차례를 재는 시험: `tests/test_featurecalls_io.py`.
+
+# 명령
+
+기능이 받는 서버 액션은 이제 `servercmd._CMD_TABLE` 의 정식 줄이다(응답 방식을 표가 선언한다).
+여기 `*_command`·`*_request` 는 그 줄의 핸들러가 부르는 **주인 한 명**이다 — 종전 레지스트리처럼
+기능 전부에 묻지 않는다(액션 이름은 기능 사이에 겹치지 않는다 · 표 등록이 중복을 막는다).
+
+# 무게
+
+⛔ textual·rich 를 모듈 머리에서 import 하지 않는다 — 서버 프로세스가 읽는다. 기능 모듈은
+**함수 안에서** 지연 import 한다(`featurecalls_life` 와 같은 규율).
+"""
+from __future__ import annotations
+
+
+# ---- 주기 스캔 · 상태 ----
+
+def server_scan(server, sess, win) -> bool:
+    """30Hz flush 의 스캔(claude 상태·사용량·자동개입 → exitbang 예약 발화 → namesync 이름 동기화).
+
+    셋 다 부른다(앞이 True 여도 뒤를 건너뛰지 않는다). 하나라도 바뀌었으면 True."""
+    from . import claude
+    from .claude import exitbang, namesync
+    changed = False
+    if claude.PLUGIN.server_scan(server, sess, win):
+        changed = True
+    if exitbang.PLUGIN.server_scan(server, sess, win):
+        changed = True
+    if namesync.PLUGIN.server_scan(server, sess, win):
+        changed = True
+    return changed
+
+
+def server_status(server, sess, win, msg, full, client=None):
+    """status 메시지에 기능 칸을 in-place 로 채운다. `client` 를 받는 것은 prompthistory 뿐이다
+    (「이 클라에게 무엇을 보냈나」로 이력을 디바운스 · pytmux-692)."""
+    from . import claude, ime, rec
+    from .claude import prompthistory
+    claude.PLUGIN.server_status(server, sess, win, msg, full)
+    prompthistory.PLUGIN.server_status(server, sess, win, msg, full, client=client)
+    ime.PLUGIN.server_status(server, sess, win, msg, full)
+    rec.PLUGIN.server_status(server, sess, win, msg, full)
+
+
+def server_pane_overview(server, pane, info):
+    """트리/개요 패널 정보에 Claude 상태·사용량·토큰을 덧붙인다(in-place)."""
+    from . import claude
+    claude.PLUGIN.server_pane_overview(server, pane, info)
+
+
+# ---- 입력 ----
+
+def server_input_filter(server, pane, data):
+    """패널 입력 1건을 PTY 에 쓰기 **전에** 바꾼다(exitbang · pytmux-679). 바꾼 바이트(빈 바이트 =
+    삼킴)를 돌려준다. 거르는 기능이 None 을 돌려주면 원본 그대로."""
+    from .claude import exitbang
+    out = exitbang.PLUGIN.server_input_filter(server, pane, data)
+    return data if out is None else out
+
+
+def server_input(server, pane, data):
+    """패널 입력 1건의 부수효과 — 프롬프트 추적·재시도 해제(claude) → exit! 예약 해제(exitbang) →
+    프롬프트 이력(prompthistory)."""
+    from . import claude
+    from .claude import exitbang, prompthistory
+    claude.PLUGIN.server_input(server, pane, data)
+    exitbang.PLUGIN.server_input(server, pane, data)
+    prompthistory.PLUGIN.server_input(server, pane, data)
+
+
+def server_paste(server, pane, data):
+    """붙여넣기 입력의 부수효과 — `server_input` 과 같은 셋, 같은 차례."""
+    from . import claude
+    from .claude import exitbang, prompthistory
+    claude.PLUGIN.server_paste(server, pane, data)
+    exitbang.PLUGIN.server_paste(server, pane, data)
+    prompthistory.PLUGIN.server_paste(server, pane, data)
+
+
+def server_pty_output(server, pane, data):
+    """패널 PTY 출력 1조각 — REC 캡처. ⚠ 30Hz 드레인의 모든 조각마다 불리는 핫패스다."""
+    from . import rec
+    rec.PLUGIN.server_pty_output(server, pane, data)
+
+
+# ---- 블록 · Claude 꼬리(flush 가 클라에 나르는 것) ----
+
+def pane_blocks(pane):
+    """패널의 **현재** 블록 목록(와이어 형태). 없으면 None.
+
+    구체적인 출처가 먼저다: Claude 패널의 턴(claude) → 셸 통합 OSC 133(blocks). 첫 비-None."""
+    from . import blocks, claude
+    payload = claude.PLUGIN.blocks_wire(pane)
+    if payload is not None:
+        return payload
+    return blocks.blocks_wire(pane)
+
+
+def pane_blocks_changed(pane) -> bool:
+    """마지막으로 물어본 뒤 블록이 바뀌었나. 물어보면 표식이 내려간다(blocks → claude 둘 다)."""
+    from . import blocks, claude
+    changed = False
+    if blocks.blocks_dirty(pane):
+        changed = True
+        blocks.clear_blocks_dirty(pane)
+    if claude.PLUGIN.blocks_dirty(pane):
+        changed = True
+        claude.PLUGIN.clear_blocks_dirty(pane)
+    return changed
+
+
+def pane_claude_tail(server, pane, force=False):
+    """이 패널의 Claude 트랜스크립트 꼬리 원문. 보낼 것이 없으면 None."""
+    from . import claude
+    return claude.PLUGIN.claude_tail(server, pane, force=force)
+
+
+# ---- 외부 CLI · 명령 이름 ----
+
+def server_control(server, sess, c, args):
+    """`pytmux cmd <c>` 중 기능 소유 명령(blocks: shell-integration · claude: 토글·토큰 동기화).
+    처리한 쪽의 결과 문자열, 아무도 아니면 None(코어가 `unknown`)."""
+    from . import blocks, claude
+    r = blocks.PLUGIN.server_control(server, sess, c, args)
+    if r is not None:
+        return r
+    return claude.PLUGIN.server_control(server, sess, c, args)
+
+
+def plugin_command_action(name, args):
+    """기능 **명령 이름 + 인자** → `(서버 액션, 인자 dict)`. 내 것이 아니면 None.
+
+    옮기기만 한다 — 그 액션을 받는 것은 `_CMD_TABLE` 이다(pytmux-35 · `servercmd._cmd_plugin_cmd`).
+    차례: claude → prompthistory → ime → rec, 첫 비-None."""
+    from . import claude, ime, rec
+    from .claude import prompthistory
+    for plugin in (claude.PLUGIN, prompthistory.PLUGIN, ime.PLUGIN, rec.PLUGIN):
+        r = plugin.plugin_command_action(name, args)
+        if r is not None:
+            return r
+    return None
+
+
+# ---- 서버 명령의 주인(`servercmd` 의 기능 줄이 부른다) ----
+#
+# `*_command` 는 지시 문자열('handled'·'send_full'·'broadcast')을, `*_request` 는 회신(dict ·
+# awaitable · None)을 돌려준다 — 기능 쪽 모양은 종전 그대로다.
+
+def claude_command(server, client, sess, action, msg):
+    from . import claude
+    return claude.PLUGIN.server_command(server, client, sess, action, msg)
+
+
+def prompthistory_command(server, client, sess, action, msg):
+    from .claude import prompthistory
+    return prompthistory.PLUGIN.server_command(server, client, sess, action, msg)
+
+
+def ime_command(server, client, sess, action, msg):
+    from . import ime
+    return ime.PLUGIN.server_command(server, client, sess, action, msg)
+
+
+def rec_command(server, client, sess, action, msg):
+    from . import rec
+    return rec.PLUGIN.server_command(server, client, sess, action, msg)
+
+
+def claude_request(server, sess, action, msg):
+    from . import claude
+    return claude.PLUGIN.handle_server_request(server, sess, action, msg)
+
+
+def namesync_request(server, sess, action, msg):
+    from .claude import namesync
+    return namesync.PLUGIN.handle_server_request(server, sess, action, msg)
+
+
+def resume_request(server, sess, action, msg):
+    from .claude import resume
+    return resume.PLUGIN.handle_server_request(server, sess, action, msg)
+
+
+def mdir_request(server, sess, action, msg):
+    from . import mdir
+    return mdir.PLUGIN.handle_server_request(server, sess, action, msg)
+
+
+def ncd_request(server, sess, action, msg):
+    from . import ncd
+    return ncd.PLUGIN.handle_server_request(server, sess, action, msg)
+
+
+def p4changes_request(server, sess, action, msg):
+    from . import p4changes
+    return p4changes.PLUGIN.handle_server_request(server, sess, action, msg)

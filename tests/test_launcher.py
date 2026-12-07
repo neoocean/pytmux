@@ -345,6 +345,34 @@ async def test_server_boot_error_names_the_missing_dependency():
         assert "wcwidth" in err.getvalue(), err.getvalue()
 
 
+async def test_tcp_endpoint_boot_log_lives_in_the_state_dir():
+    """TCP 엔드포인트의 boot.log 는 상태 디렉터리에 **쓸 수 있는 이름**으로 간다(pytmux-827).
+
+    종전 `f"{sock}.boot.log"` 는 `tcp:127.0.0.1:0.boot.log` 라 Windows 에서 못 만들었고,
+    그래서 기동 실패 사유가 사라진 채 «서버 기동 실패» 한 줄만 남았다(S20 리허설 SC9)."""
+    import io
+    import contextlib
+    from pytmuxlib import launcher as L
+    with tempfile.TemporaryDirectory() as d:
+        with harness.patched(L.ipc, default_state_dir=lambda: d):
+            sock = "tcp:127.0.0.1:0"
+            path = L.server_boot_log(sock)
+            assert os.path.dirname(os.path.abspath(path)) == os.path.abspath(d), path
+            assert ":" not in os.path.basename(path), path
+            # 실제로 쓸 수 있고, 써 둔 사유가 보고까지 닿는다(호출부 단언).
+            with open(path, "w") as f:
+                f.write("ModuleNotFoundError: No module named 'wcwidth'\n")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                L.report_server_start_failure(sock, "pytmux: 서버 기동 실패")
+            assert "wcwidth" in err.getvalue(), err.getvalue()
+            # spawn_server 도 같은 경로로 stderr 를 돌린다.
+            seen = {}
+            with harness.patched(L.proc, spawn_detached=lambda argv, **kw: seen.update(kw) or 0):
+                L.spawn_server(sock)
+            assert seen.get("stderr_path") == path, seen
+
+
 async def test_server_boot_error_is_empty_without_a_log():
     """로그가 없으면 빈 문자열 — 호출부가 종전 문구만 찍도록(없는 원인 지어내지 않음)."""
     import io

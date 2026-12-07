@@ -4,8 +4,8 @@
 # 왜 이 표가 필요한가
 
 이름이 어긋나도 **아무 소리가 안 난다.** `serverio._handle_cmd` 는 `_CMD_TABLE` 에 없는
-action 을 플러그인 훅으로 넘기고(`_dispatch_plugin_cmd`), 아무 플러그인도 안 집으면 조용히
-끝난다. 예외도 로그도 없다 — 사용자에게는 "키가 안 먹는다"로만 보인다.
+action 을 조용히 버린다(종전에는 플러그인 훅 `_dispatch_plugin_cmd` 로 넘겼고 아무도 안
+집으면 조용히 끝났다 — pytmux-809 S10 에서 기능 액션이 표의 줄이 됐다). 예외도 로그도 없다 — 사용자에게는 "키가 안 먹는다"로만 보인다.
 
 종전에는 이름 11개를 Rust 테스트 안에 **손으로 적어 두고** 그 목록과 구현을 서로 대조했다.
 자기 구현을 자기가 확인하는 모양이라, `servercmd.py` 가 이름을 바꾸면 테스트는 초록인 채로
@@ -149,7 +149,7 @@ def _method_source(text, name):
 # 플러그인 훅이 돌려주는 지시 → 클라 쪽 계약(`full`/`handled`).
 #
 # `send_full` 은 요청한 클라에게 전체 재동기를 보내고, `broadcast` 는 거기에 세션 방송을
-# 더한다(`serverio._dispatch_plugin_cmd`) — **둘 다 full 이 온다.** 클라가 낙관적 갱신을
+# 더한다(`servercmd._feature_command` · 종전 `serverio._dispatch_plugin_cmd`) — **둘 다 full 이 온다.** 클라가 낙관적 갱신을
 # 안 해도 되는가라는 물음에서는 표의 FULL 과 같은 자리다.
 _PLUGIN_DIRECTIVE = {
     "handled": "handled",
@@ -164,7 +164,8 @@ def _plugin_commands(root):
     # 왜 필요한가 (2026-07-29)
 
     `_CMD_TABLE` 에 없는 action 은 `serverio._dispatch_plugin_cmd` 가 플러그인의
-    `server_command` 훅으로 넘긴다. 그래서 `jump_prompt`(claude-code 플러그인 —
+    `server_command` 훅으로 넘겼다(pytmux-809 S10 부터는 그 액션들이 표의 줄이라 응답 방식은
+    표에서 오고, 이 긁기는 **칸 이름**과 지시 대조 시험(`test_featurecalls_io`)에 남는다). 그래서 `jump_prompt`(claude-code 플러그인 —
     esc Ctrl+↑/↓ 프롬프트 점프) 같은 이름은 **서버에 실재하는데도** 표만 뽑는 픽스처에는
     없었고, 클라가 보내면 적합성 게이트가 "서버에 없는 명령"으로 잡았다.
 
@@ -207,6 +208,42 @@ def _plugin_commands(root):
     return dispositions, keys
 
 
+def _plugin_request_keys(root):
+    """회신형 기능 요청(`handle_server_request` 갈래)이 읽는 칸 — action → 칸 집합.
+
+    # 왜 필요한가 (pytmux-809 S10)
+
+    그 액션들은 이제 `_CMD_TABLE` 의 줄이지만 핸들러는 기능의 `handle_server_request` 로
+    넘기는 **공용 몸통**이라 `inspect.getsource` 로는 칸이 하나도 안 보인다(빈 목록이 되면
+    클라가 그 액션에 싣는 칸이 전부 "서버가 안 읽는다"로 잡힌다). 그래서 기능 소스의 그 갈래를
+    긁는다. `if action in ("a", "b"):` 묶음 갈래는 몸통의 칸을 묶인 이름 모두에 준다.
+    """
+    keys = {}
+    for pkg_dir in _feature_dirs(root):
+        path = os.path.join(pkg_dir, "__init__.py")
+        with open(path, encoding="utf-8") as fp:
+            hook = _method_source(fp.read(), "handle_server_request")
+        if hook is None:
+            continue
+        lines = hook.splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            m = re.match(r'(\s*)(?:if|elif) action (?:== "(\w+)"|in \(([^)]*)\)):', line)
+            if not m:
+                continue
+            indent = len(m.group(1))
+            names = [m.group(2)] if m.group(2) else re.findall(r'"(\w+)"', m.group(3))
+            body = []
+            for follow in lines[i + 1:]:
+                if follow.strip() and (len(follow) - len(follow.lstrip())) <= indent:
+                    break
+                body.append(follow)
+            for name in names:
+                keys.setdefault(name, set()).update(_keys_in("".join(body)))
+    if not keys:
+        sys.exit(f"{root} 에서 회신형 기능 요청을 하나도 못 찾았다 — 빈 결과는 고장이다")
+    return keys
+
+
 def _payload_keys(table, root):
     """명령마다 서버 핸들러가 **실제로 읽는 칸 이름**.
 
@@ -239,6 +276,9 @@ def _payload_keys(table, root):
     # ★ 플러그인 소유 action 의 칸도 같이 적는다(`_plugin_commands` 문서 참조).
     for name, plugin_keys in _plugin_commands(root)[1].items():
         keys.setdefault(name, set()).update(plugin_keys)
+    # ★ 회신형 기능 요청의 칸도(`_plugin_request_keys` 문서 참조).
+    for name, req_keys in _plugin_request_keys(root).items():
+        keys.setdefault(name, set()).update(req_keys)
     return {k: sorted(v) for k, v in sorted(keys.items())}
 
 

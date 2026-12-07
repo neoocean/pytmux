@@ -105,6 +105,7 @@ def collect(pytmux_root: pathlib.Path) -> dict:
     sys.path.insert(0, str(pytmux_root))
     from pytmuxlib import plugins as py_plugins
 
+    from pytmuxlib import featurecalls_screens
     from pytmuxlib.clientutil import TOOL_COMMANDS
 
     reg = py_plugins.load()
@@ -125,7 +126,8 @@ def collect(pytmux_root: pathlib.Path) -> dict:
         for name in advertised:
             req = {"do": "open", "name": name, "args": [], "state": {}}
             try:
-                resp = reg.plugin_screen(MagicMock(), MagicMock(), req)
+                # 서버 `plugin_open` 과 같은 길 — 이름 → 담당 표(pytmux-810 S11 · 종전 레지스트리 순회).
+                resp = featurecalls_screens.plugin_screen(MagicMock(), MagicMock(), req)
             except Exception:
                 resp = None
             # awaitable 도 "낸다"로 센다 — 무엇을 내는지가 아니라 **내는가**를 묻는 자리다

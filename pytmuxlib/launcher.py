@@ -130,8 +130,11 @@ def server_boot_log(sock_path: str) -> str:
     """서버 데몬의 **부팅 stderr** 를 받아 두는 파일 경로(<sock>.boot.log).
 
     서버가 여는 `<sock>.error.log` 는 서버가 살아난 **뒤**의 예외만 담는다 — 그
-    앞에서 죽으면(import 실패·구문 오류·권한) 아무 흔적도 남지 않았다."""
-    return f"{sock_path}.boot.log"
+    앞에서 죽으면(import 실패·구문 오류·권한) 아무 흔적도 남지 않았다.
+
+    ⛔ 프리픽스는 `ipc.state_base()` 다 — TCP 엔드포인트("tcp:127.0.0.1:0")를 그대로
+    붙이면 Windows 에서 못 만드는 이름이 되어 사유가 통째로 사라졌다(pytmux-827)."""
+    return ipc.state_base(sock_path) + ".boot.log"
 
 
 def spawn_server(sock_path: str) -> None:
@@ -145,7 +148,7 @@ def spawn_server(sock_path: str) -> None:
     죽고 **error.log 도 같은 없는 디렉터리라 못 써서** 흔적 없이 rc=0 으로 사라졌다
     (런처는 사유 0줄의 '서버 기동 실패'만 출력). 디렉터리가 있어야 boot.log 도
     쓸 수 있다 — 진단의 전제 조건이다."""
-    d = os.path.dirname(os.path.abspath(sock_path))
+    d = os.path.dirname(os.path.abspath(server_boot_log(sock_path)))
     try:
         os.makedirs(d, exist_ok=True)
         if os.name != "nt":

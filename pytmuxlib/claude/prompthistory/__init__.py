@@ -30,7 +30,7 @@ claude-code 가 세우는 `pane._claude` 를 getattr 로 **약하게** 읽어, c
 읽는다). 화면(screen)·렌더(render)·서버 로직(server)은 실제로 쓸 때 지연 import 한다."""
 from __future__ import annotations
 
-from pytmuxlib import i18n
+from pytmuxlib import featurecalls_io, i18n
 
 # 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
@@ -264,7 +264,7 @@ class _PromptHistoryPlugin:
         if hist_id is not None or action != "jump":
             if (pane is not None and hist_id is not None
                     and (action != "select_block" or hist_id >= getattr(pane, "_ph_legacy_before", 0))):
-                blocks = server.plugins.pane_blocks(pane) or ()
+                blocks = featurecalls_io.pane_blocks(pane) or ()
                 for pos, block in enumerate(blocks):
                     if block.get("history_id") != hist_id:
                         continue
@@ -301,7 +301,7 @@ class _PromptHistoryPlugin:
         visible_ids = set()
         if any(hist_id >= legacy_before for hist_id in ids[offset:]):
             visible_ids = {block.get("history_id")
-                           for block in server.plugins.pane_blocks(pane) or ()}
+                           for block in featurecalls_io.pane_blocks(pane) or ()}
         max_lines = _clamp_lines(getattr(server, "_ph_max_lines", _DEFAULT_LINES))
         mark = i18n.t("ph.truncated_mark")
         rows = []

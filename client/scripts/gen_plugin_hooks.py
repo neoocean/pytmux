@@ -18,7 +18,10 @@
 - 칸: `_discover()` 의 PLUGIN 마다 그 훅이 **있나** — 호출 가능하면 등록, 자료(`commands` 등)는 비어 있지 않을
   때만, `settings` 는 불러서 비어 있지 않을 때만.
 - 다리 이름: 서버 `serverio._plugin_surface` 가 싣는 칸(`plugin_surface.<칸>`) ∪ `Registry` 의 `plugin_*` 메서드
-  (서버가 클라에 나르는 선언형 훅). GUI 대장의 `Declared(<다리>)` 가 이 집합 안이어야 한다.
+  ∪ `pytmuxlib/featurecalls_*.py` 의 최상위 `def plugin_*`(AST — 서버가 클라에 나르는 선언형 훅). GUI 대장의
+  `Declared(<다리>)` 가 이 집합 안이어야 한다. 뒤엣것은 pytmux-810 S11 부터다: 디스패치가 레지스트리를 떠나
+  `featurecalls_screens` 같은 모듈의 함수(이름 = 와이어 훅 이름)가 됐고, S13 이 `Registry` 를 지워도 다리
+  이름은 그 함수들에서 그대로 나온다(합집합이라 지금은 두 출처가 같은 이름을 낸다 — 픽스처 차이 0).
 
     python3 scripts/gen_plugin_hooks.py [--pytmux ..]
 """
@@ -53,6 +56,16 @@ def registry_methods(src):
         args = [a.arg for a in fn.args.args]
         if names:
             out[fn.name] = {"attrs": sorted(names), "app_arg": len(args) > 1 and args[1] == "app"}
+    return out
+
+
+def featurecall_bridges(lib):
+    """`pytmuxlib/featurecalls_*.py` 의 **최상위** `def plugin_*` 이름들(AST — import 하지 않는다)."""
+    out = set()
+    for path in sorted(glob.glob(os.path.join(lib, "featurecalls_*.py"))):
+        tree = ast.parse(open(path, encoding="utf-8").read())
+        out |= {n.name for n in tree.body
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("plugin_")}
     return out
 
 
@@ -117,7 +130,7 @@ def main():
 
     bridges = ["plugin_surface." + k for k in surface_keys(
         open(os.path.join(lib, "serverio.py"), encoding="utf-8").read())]
-    bridges += sorted(m for m in methods if m.startswith("plugin_"))
+    bridges += sorted({m for m in methods if m.startswith("plugin_")} | featurecall_bridges(lib))
 
     payload = {
         "_comment": "python3 scripts/gen_plugin_hooks.py 로 생성. 출처 = pytmuxlib/plugins/__init__.py "

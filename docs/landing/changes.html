@@ -409,7 +409,7 @@
             <li>그 맞대기가 기존 결함을 하나 잡았습니다 — 파이썬 클라이언트에서 블록을 고르면 <strong>다음 명령의 프롬프트 줄까지 한 줄이 딸려</strong> 강조·복사되던 것을 고쳤습니다.</li>
             <li>(저녁에 고침) 파이썬 클라이언트에서 띠의 명령 글자가 파일 경로처럼 보이면 그 글자를 눌렀을 때 스크롤 대신 경로가 복사되던 것 — 이제 띠는 어디를 눌러도 그 프롬프트로 가고, 띠 글자에는 경로 밑줄도 긋지 않습니다(GUI 와 같은 순서).</li>
           </ul>
-          셸 블록은 셸 통합 설정이 있어야 생깁니다 — <a href="/guide/plugin/blocks">blocks 플러그인</a>.</li>
+          셸 블록은 셸 통합 설정이 있어야 생깁니다 — <a href="/guide/feature/blocks">blocks 플러그인</a>.</li>
         <li><span class="pill stable">GUI</span> <strong>GUI 의 스크롤바를 끌 수 있고, RTT 그래프가 실제 값으로 그려지며, 알림 이력 판이 정본처럼 움직입니다.</strong>
           <ul>
             <li><strong>스크롤바</strong> — 보이기만 하던 오른쪽 막대를 잡아 끌어 스크롤하고, 막대 바깥 트랙을 누르면 그 비율 자리로 건너뜁니다.</li>
@@ -435,7 +435,7 @@
             </li>
             <li><strong>오후 갱신</strong> — 위의 토큰·블록·GUI 변화를 가이드와 위키 매뉴얼에 옮겼습니다.
               <ul>
-                <li><a href="/guide/tokens">9장</a>에 탭 이동 키와 머신 이름을, <a href="/guide/plugin/blocks">blocks 플러그인 페이지</a>에 스티키 프롬프트 바 · 요약 판 · 결과 표식 표를, <a href="/guide/scrollback">5장</a>에 스티키 바 안내를 더했습니다. <a href="gui">GUI 소개</a>에는 「최근에 맞춘 것」 절을 새로 냈습니다.</li>
+                <li><a href="/guide/tokens">9장</a>에 탭 이동 키와 머신 이름을, <a href="/guide/feature/blocks">blocks 플러그인 페이지</a>에 스티키 프롬프트 바 · 요약 판 · 결과 표식 표를, <a href="/guide/scrollback">5장</a>에 스티키 바 안내를 더했습니다. <a href="gui">GUI 소개</a>에는 「최근에 맞춘 것」 절을 새로 냈습니다.</li>
                 <li>위키 매뉴얼은 토큰 판 탭 표가 없어진 탭(계정 · 대사)과 옛 키를 아직 싣고 있어 지금 탭과 키로 고쳤고, 스티키 프롬프트 바 · 블록 요약 판 절과 블록 명령 표를 더했습니다.</li>
                 <li>스크린샷은 토큰 판 꼬리줄에 <kbd>Tab</kbd> 안내가 붙어 2장(기간 · 세션)을 교체했고, 스티키 프롬프트 바 · 블록 요약 판(파이썬 클라이언트)과 GUI 의 스티키 바 컷을 새로 넣었습니다.</li>
               </ul>
@@ -648,7 +648,7 @@
       <h2>2026-08-02 <span class="pill">일요일</span> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/d77c40eb853d47151541115e8192740831c44ef4.zip" rel="noopener" title="2026-08-02 마지막 소스 커밋(ab2af07) 시점 · 파이썬 TUI 만(client/ 제외) 소스 zip">pytmux zip ⬇</a> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/ab2af07201bc50cd3cc1aa594f2d741974c12438.zip" rel="noopener" title="2026-08-02 마지막 소스 커밋(ab2af07) 시점 · GUI 소스와 선빌드 바이너리까지 담은 전체 소스 zip">pytmux-gui.zip ⬇</a></h2>
       <ul>
         <li><span class="pill stable">플러그인</span> <strong>시계·달력 같은 <span class="inline-code">패널을 덮는 화면</span>을 이제 <span class="inline-code">서버가 그립니다</span> — 두 클라이언트에 같은 그림이 뜹니다.</strong>
-          <a href="guide/plugins">플러그인</a>이 그리는 화면(큰 시계, 이번 달 달력, 파일 관리자 <span class="inline-code">mdir</span>)은 지금까지 <strong>파이썬 클라이언트 안에서</strong> 그려졌습니다 —
+          <a href="guide/features">플러그인</a>이 그리는 화면(큰 시계, 이번 달 달력, 파일 관리자 <span class="inline-code">mdir</span>)은 지금까지 <strong>파이썬 클라이언트 안에서</strong> 그려졌습니다 —
           그리는 코드가 파이썬·Textual 모양이라 <strong>소켓을 건너가지 못했고</strong>, 그래서 GUI 클라이언트에는 <strong>손으로 옮긴 것만</strong> 있었습니다(옮기지 않은 것은 아예 안 보였습니다).
           <br>이제 서버가 "이 화면은 이렇게 생겼다"를 <strong>그림이 아니라 설명으로</strong> 내려보내고, 클라이언트가 자기 방식대로 그립니다.
           플러그인 한 벌을 만들면 <strong>두 클라이언트 모두에</strong> 뜹니다 — 이 페이지의 <a href="gui">GUI 소개</a>에 실은 달력 컷이 그렇게 뜬 화면입니다.</li>
@@ -1241,9 +1241,9 @@
           <span class="inline-code">F10</span> 디렉토리 트리(ncd 연동), <span class="inline-code">F4</span> 패널 cd 까지 지원합니다.
           파일 조작은 pytmux 서버가 직접 수행해 <strong>원격 탭이면 원격 머신의 파일시스템</strong>에 적용되고, 삭제는 확인 팝업(기본 취소)·덮어쓰기는 2단계 확인을 거칩니다.
           <br><strong>색까지 원본 그대로:</strong> 초판의 배색이 원본 Mdir 과 미묘하게 달라, 원본 배포판 스크린샷의 픽셀을 직접 추출해 <strong>시안(#00aaaa) 크롬</strong>(상·하단 바·구분선·테두리)과 <strong>밝은 초록(#55ff55) 선택막대</strong>까지 실측값으로 맞췄습니다 — 그 시절 화면과 나란히 놓아도 같아 보입니다.
-          자세한 사용법은 <a href="/guide/plugin/mdir">mdir 플러그인 가이드</a>에.</li>
+          자세한 사용법은 <a href="/guide/feature/mdir">mdir 플러그인 가이드</a>에.</li>
         <li><span class="pill stable">문서</span> <strong>플러그인 13개 각각에 스크린샷·명령·키를 담은 개별 가이드 페이지가 생겼습니다.</strong>
-          <a href="/guide/plugins">플러그인 개요</a>의 표에서 이름을 클릭하면 상세 페이지(<span class="inline-code">/guide/plugin/&lt;이름&gt;</span>)로 갑니다 —
+          <a href="/guide/features">플러그인 개요</a>의 표에서 이름을 클릭하면 상세 페이지(<span class="inline-code">/guide/plugin/&lt;이름&gt;</span>)로 갑니다 —
           Claude 통합 6종, 탐색(ncd·mdir), 오버레이(clock·calendar), IME 배지, Perforce, REC 캡처까지 전부.
           아울러 가이드/문서 페이지에서 <strong>섹션 사이가 과도하게 벌어지던 문제</strong>(모바일에서 특히)를 함께 고쳤습니다.</li>
         <li><span class="pill stable">탭</span> <strong>탭이 많을 때 <span class="inline-code">Esc</span> → <span class="inline-code">Tab</span> 으로 목록을 띄워 골라 전환합니다(탭 스위처).</strong>

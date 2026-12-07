@@ -1804,15 +1804,17 @@ async def test_remote_token_log_relays_to_upstream():
     try:
         srvB.ensure_default_session(80, 24)
         srvA.ensure_default_session(80, 24)
-        # 양 서버의 토큰 로그 처리 진입점(레지스트리 훅)을 기록기로 감싼다 — 어느
-        # 서버가 request_token_log 를 처리했는지로 릴레이를 판정(실 DB 값 비의존).
+        # 토큰 로그 처리 진입점(claude 기능의 `handle_server_request` — 서버 명령표의
+        # `request_token_log` 줄이 부른다 · pytmux-809 S10)을 기록기로 감싼다. 두 서버가 한
+        # 프로세스라 기능 객체도 하나다 — 부른 **서버**로 A·B 를 가른다(실 DB 값 비의존).
+        from pytmuxlib import claude as _cc
         recA, recB = [], []
-        _hA = srvA.plugins.handle_server_request
-        _hB = srvB.plugins.handle_server_request
-        srvA.plugins.handle_server_request = (
-            lambda srv, s, a, m, _o=_hA, _r=recA: (_r.append(a), _o(srv, s, a, m))[1])
-        srvB.plugins.handle_server_request = (
-            lambda srv, s, a, m, _o=_hB, _r=recB: (_r.append(a), _o(srv, s, a, m))[1])
+        _h = _cc.PLUGIN.handle_server_request
+
+        def _rec(srv, s, a, m):
+            (recA if srv is srvA else recB if srv is srvB else []).append(a)
+            return _h(srv, s, a, m)
+        _cc.PLUGIN.handle_server_request = _rec
         reader, writer = await _attach_client(sockA)
         await _read_until(reader, lambda m: m.get("t") == "status",
                           what="initial status")
@@ -1841,9 +1843,9 @@ async def test_remote_token_log_relays_to_upstream():
             f"로컬 A 는 토큰 로그를 처리하지 않음(섞임 금지): {recA!r}"
         # 응답 token_log 가 보는 클라까지 전달되어 팝업이 채워진다(필드 구조 보존).
         assert "records" in tl and "xc_totals" in tl, tl
-        srvA.plugins.handle_server_request = _hA
-        srvB.plugins.handle_server_request = _hB
     finally:
+        from pytmuxlib import claude as _cc
+        _cc.PLUGIN.__dict__.pop("handle_server_request", None)   # 인스턴스 치환만 걷는다
         if writer is not None:
             writer.close()
         await teardown(srvA, taskA, sockA)

@@ -22,7 +22,8 @@ import importlib
 from unittest.mock import MagicMock
 
 from harness import running_server
-from pytmuxlib import plugins
+from pytmuxlib import featurecalls_screens
+from pytmuxlib import featurecalls_io, plugins
 from pytmuxlib.servercmd import _CMD_TABLE
 
 #: 이 CL 이 살린 열하나(이슈 본문의 그 목록 그대로).
@@ -50,25 +51,21 @@ def _plugin(name):
 
 
 def _runnable(reg, name, args=()):
-    """서버가 이 이름을 **명령으로 실행할 수 있나** — 생성기와 같은 판정.
+    """서버가 이 이름을 **명령으로 실행할 수 있나** — `_cmd_plugin_cmd` 와 같은 판정.
 
-    차례가 규칙이다: **코어 표를 먼저** 본다. 플러그인 훅에만 물으면 코어가 받는
-    액션이 없는 것으로 보인다(`set_claude_account` 가 그렇다)."""
-    got = reg.plugin_command_action(name, list(args))
+    이름 → 액션은 `featurecalls_io.plugin_command_action`, 그 액션을 받는 것은 `_CMD_TABLE`
+    하나다(pytmux-809 S10 — 기능 액션도 표의 정식 줄이 됐다. 종전에는 표 → 플러그인
+    `server_command` 두 단계였고, 코어 표를 먼저 봐야 `set_claude_account` 가 산다).
+    `reg` 는 안 쓴다(화면 쪽 `_has_screen` 과 부르는 모양을 맞춘다)."""
+    got = featurecalls_io.plugin_command_action(name, list(args))
     if got is None:
         return False
     action, _kw = got
-    if action in _CMD_TABLE:
-        return True
-    try:
-        disp = reg.server_command(MagicMock(), MagicMock(), MagicMock(), action, {})
-    except Exception:
-        return True          # 잡혔다(인형에서 넘어졌을 뿐 — 디스패치는 됐다)
-    return disp is not None
+    return action in _CMD_TABLE
 
 
 def _has_screen(reg, name):
-    resp = reg.plugin_screen(MagicMock(), MagicMock(),
+    resp = featurecalls_screens.plugin_screen(MagicMock(), MagicMock(),
                              {"do": "open", "name": name, "args": [], "state": {}})
     if hasattr(resp, "close"):
         resp.close()         # 안 기다릴 코루틴은 닫는다(경고를 남기지 않게)
@@ -147,16 +144,21 @@ async def test_the_server_actually_runs_the_revived_actions():
         sess = srv.ensure_default_session(80, 24)
         client = MagicMock()
 
+        async def run(action, msg):
+            # 표의 줄 그대로 — 서버 `_handle_cmd` 가 부르는 핸들러(pytmux-809 S10).
+            handler, _disp = _CMD_TABLE[action]
+            return await handler(srv, client, sess, msg)
+
         # ime-indicator — 표시 여부가 서버 옵션이라야 두 클라가 같은 상태를 본다.
-        assert srv.plugins.server_command(
-            srv, client, sess, "set_ime_indicator", {"value": False}) == "broadcast"
+        assert _CMD_TABLE["set_ime_indicator"][1] == "full"
+        await run("set_ime_indicator", {"value": False})
         assert srv.ime_show is False
 
         # prompt-history-lines — 무인자는 순환한다(1→2→3→1).
         srv._ph_max_lines = 3
-        srv.plugins.server_command(srv, client, sess, "set_ph_max_lines", {"n": None})
+        await run("set_ph_max_lines", {"n": None})
         assert srv._ph_max_lines == 1
-        srv.plugins.server_command(srv, client, sess, "set_ph_max_lines", {"n": 2})
+        await run("set_ph_max_lines", {"n": 2})
         assert srv._ph_max_lines == 2
 
 

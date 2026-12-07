@@ -3,6 +3,8 @@
   "dispositions": {
     "break_pane": "full",
     "capture_pane": "handled",
+    "claude_list_sessions": "handled",
+    "claude_resume_session": "handled",
     "clear_history": "handled",
     "client_fact": "handled",
     "close_window": "handled",
@@ -26,6 +28,8 @@
     "move_pane_to_tab": "full",
     "move_tab": "full",
     "move_window": "full",
+    "namesync_get": "handled",
+    "namesync_set": "handled",
     "new_session": "handled",
     "new_window": "full",
     "next_window": "full",
@@ -34,7 +38,7 @@
     "paste_buffer": "handled",
     "pc_queue_add": "full",
     "pc_queue_clear": "full",
-    "ph_scroll_to": "full",
+    "ph_scroll_to": "dynamic",
     "pipe_pane": "handled",
     "plugin_action": "handled",
     "plugin_cmd": "dynamic",
@@ -52,8 +56,17 @@
     "rename_window": "full",
     "request_buffers": "handled",
     "request_content": "handled",
+    "request_mdir_arc": "handled",
+    "request_mdir_list": "handled",
+    "request_mdir_op": "handled",
+    "request_mdir_view": "handled",
+    "request_nc_find": "handled",
+    "request_nc_list": "handled",
+    "request_p4_changes": "handled",
+    "request_p4_describe": "handled",
     "request_redraw": "handled",
     "request_restart_check": "handled",
+    "request_token_log": "handled",
     "request_tree": "handled",
     "request_version": "handled",
     "resize": "full",
@@ -116,6 +129,11 @@
     "capture_pane": [
       "full"
     ],
+    "claude_list_sessions": [],
+    "claude_resume_session": [
+      "cwd",
+      "session_id"
+    ],
     "clear_history": [],
     "client_fact": [
       "name",
@@ -175,6 +193,10 @@
     ],
     "move_window": [
       "index"
+    ],
+    "namesync_get": [],
+    "namesync_set": [
+      "rules"
     ],
     "new_session": [
       "name"
@@ -269,10 +291,38 @@
       "_req_token",
       "pane"
     ],
+    "request_mdir_arc": [
+      "path"
+    ],
+    "request_mdir_list": [
+      "path"
+    ],
+    "request_mdir_op": [],
+    "request_mdir_view": [
+      "path"
+    ],
+    "request_nc_find": [
+      "query",
+      "root"
+    ],
+    "request_nc_list": [
+      "path"
+    ],
+    "request_p4_changes": [
+      "change",
+      "count"
+    ],
+    "request_p4_describe": [
+      "change",
+      "count"
+    ],
     "request_redraw": [
       "scope"
     ],
     "request_restart_check": [],
+    "request_token_log": [
+      "limit"
+    ],
     "request_tree": [],
     "request_version": [],
     "resize": [

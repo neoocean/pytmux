@@ -233,9 +233,12 @@ async def test_the_rec_badge_also_goes_out_as_data():
 
     값의 출처는 **`server_status` 가 방금 채운 그 필드**다 — 같은 것을 두 번 계산하면
     두 클라가 다른 것을 보는 자리가 하나 생긴다."""
-    reg = _registry_only_rec()
+    # 서버가 status 에 싣는 그 길(`featurecalls_screens.plugin_badges` · pytmux-810 S11) — 이름은
+    # 그 표가 찍는다. claude-code 배지는 claude 필드가 없는 이 msg 에서 아무것도 안 낸다.
+    from pytmuxlib import featurecalls_screens as fs
+    from pytmuxlib import rec
     # 캡처 중이면 배지 하나, 이름이 찍혀 있고, 색은 **이름**이다(hex 금지).
-    got = reg.plugin_badges(None, None, {"capture": True})
+    got = fs.plugin_badges(None, None, {"capture": True})
     assert len(got) == 1, got
     b = got[0]
     assert b["name"] == "rec", b
@@ -247,14 +250,14 @@ async def test_the_rec_badge_also_goes_out_as_data():
     class _St:
         pass
     st = _St()
-    reg.client_statusbar_init(None, st)
-    reg.client_statusbar_update(None, st, {"capture": True})
+    rec.client_statusbar_init(None, st)
+    rec.client_statusbar_update(None, st, {"capture": True})
     segs = []
-    reg.client_statusbar_badges(None, st, segs, 80, 0)
+    rec.client_statusbar_badges(None, st, segs, 80, 0)
     assert [s.text for s in segs] == [b["text"]], (segs, b)
     # 캡처가 아니면 아무것도 안 낸다 — 서버가 키를 빼야 배지가 사라진다.
-    assert reg.plugin_badges(None, None, {"capture": False}) == []
-    assert reg.plugin_badges(None, None, {}) == []
+    assert fs.plugin_badges(None, None, {"capture": False}) == []
+    assert fs.plugin_badges(None, None, {}) == []
 
 
 async def test_the_status_carries_the_badge_only_while_capturing():

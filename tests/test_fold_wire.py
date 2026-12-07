@@ -3,7 +3,7 @@ import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from harness import patched, server_only, teardown
-from pytmuxlib import ipc
+from pytmuxlib import featurecalls_io, ipc
 from pytmuxlib.protocol import PROTO_VERSION, read_msg, write_msg
 from test_remote import _attach_client, _read_until
 
@@ -26,6 +26,7 @@ async def _fold_pane(peers=1, history=4):
     srv, task, sock = await server_only()
     srv._on_pane_data = lambda pane, data: None
     writers = []
+    real_blocks = featurecalls_io.pane_blocks
     try:
         clients = []
         for _ in range(peers):
@@ -39,9 +40,10 @@ async def _fold_pane(peers=1, history=4):
             clients.append((reader, writer))
 
         pane = srv.clients[0].session.active_window.active_pane
-        # 블록 훅만 갈아끼운다. 화면 행은 실제 버퍼와 스크롤백에서 읽는다.
+        # 블록 출처만 갈아끼운다(`featurecalls_io.pane_blocks` · pytmux-809 S10 — 서버가 부르는
+        # 자리). 화면 행은 실제 버퍼와 스크롤백에서 읽는다. finally 가 되돌린다.
         blocks = []
-        srv.plugins.pane_blocks = lambda p: blocks if p is pane else None
+        featurecalls_io.pane_blocks = lambda p: blocks if p is pane else None
         pane.screen.history_skip = 0
         pane.feed(b"\x1bc" + b"\r\n".join(
             f"fold-row-{i}".encode() for i in range(pane.rows + history)))
@@ -51,6 +53,7 @@ async def _fold_pane(peers=1, history=4):
             await _screen(reader, pane, lambda m: m.get("top") == live)
         yield pane, clients, blocks, live
     finally:
+        featurecalls_io.pane_blocks = real_blocks
         for writer in writers:
             writer.close()
         await teardown(srv, task, sock)
@@ -264,8 +267,10 @@ async def test_fold_wire_relays_remote_pane_set_and_clear():
         upstream._on_pane_data = lambda pane, data: None
         pane = upstream.ensure_default_session(80, 24).active_window.active_pane
         start, end = 1, 4
-        upstream.plugins.pane_blocks = lambda p: (
-            [{"start": start, "end": end, "cmd": "remote prompt"}] if p is pane else None)
+        # 두 서버가 한 프로세스라 블록 출처(`featurecalls_io.pane_blocks`)도 하나다 — 상류의
+        # 그 패널만 블록을 내고 나머지는 None(종전 레지스트리 치환과 같은 결과).
+        stack.enter_context(patched(featurecalls_io, pane_blocks=lambda p: (
+            [{"start": start, "end": end, "cmd": "remote prompt"}] if p is pane else None)))
         pane.feed(b"\x1bc" + b"\r\n".join(f"remote-row-{i}".encode() for i in range(6)))
 
         reader, writer = await _attach_client(sock, caps=["blocks"])

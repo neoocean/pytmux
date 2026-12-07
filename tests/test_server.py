@@ -2090,6 +2090,24 @@ async def test_command_table_disposition_golden():
         "switch_session": HANDLED, "detach_others": HANDLED,
         "kill_session": HANDLED, "kill_server": HANDLED,
         "restart_server": HANDLED,
+        # 기능 명령(pytmux-809 S10) — 종전에는 표 밖에서 `_dispatch_plugin_cmd` 가 플러그인
+        # 훅의 지시 문자열로 정했다(send_full → FULL · broadcast → 세션 방송 + FULL ·
+        # handled → HANDLED). 지시는 기능 소스의 그 갈래가 돌려주던 값 그대로다.
+        "set_claude_perm_mode": HANDLED, "token_sync": HANDLED,
+        "set_auto_token_on_exit": FULL, "set_claude_auto_redraw": FULL,
+        "set_claude_auto_retry": FULL, "set_claude_auto_yes": FULL,
+        "set_claude_turn_warn": FULL, "refresh_usage": FULL, "set_token_debug": FULL,
+        "jump_prompt": FULL, "set_prompt_clear": FULL, "set_prompt_clear_message": HANDLED,
+        "pc_queue_add": FULL, "pc_queue_clear": FULL,
+        "set_ph_max_lines": FULL, "ph_scroll_to": DYNAMIC,
+        "set_ime_indicator": FULL, "set_capture": FULL,
+        # 회신형 기능 요청(종전 `handle_server_request`) — 요청 클라에게만 회신하고 끝난다.
+        "request_token_log": HANDLED, "namesync_get": HANDLED, "namesync_set": HANDLED,
+        "claude_list_sessions": HANDLED, "claude_resume_session": HANDLED,
+        "request_mdir_list": HANDLED, "request_mdir_op": HANDLED,
+        "request_mdir_view": HANDLED, "request_mdir_arc": HANDLED,
+        "request_nc_list": HANDLED, "request_nc_find": HANDLED,
+        "request_p4_changes": HANDLED, "request_p4_describe": HANDLED,
     }
     live = {action: disp for action, (_fn, disp) in _CMD_TABLE.items()}
 
@@ -2117,8 +2135,11 @@ async def test_command_table_disposition_golden():
     #                 명령이면 **그 액션의 disposition 을 물려받고**, 못 알아들으면
     #                 화면 경로(HANDLED)로 간다. 무엇이 될지는 이름이 정하므로 표에
     #                 못 적는다.
+    #   ph_scroll_to — 프롬프트 이력 점프(pytmux-809 S10 에서 표에 올라왔다). 점프가 되면
+    #                 스크롤이 공유 상태라 세션 방송 + FULL, 못 하면 실패 알림만 보내고
+    #                 HANDLED. 종전 플러그인 훅도 같은 둘로 갈렸다.
     dyn = sorted(a for a, d in live.items() if d == DYNAMIC)
-    assert dyn == ["kill_pane", "plugin_cmd"], f"DYNAMIC 이 달라졌다: {dyn}"
+    assert dyn == ["kill_pane", "ph_scroll_to", "plugin_cmd"], f"DYNAMIC 이 달라졌다: {dyn}"
 
 
 # ── _scan_claude 상태 골든(§10-4⑨ 분할 등가 오라클) ─────────────────────────
@@ -2869,7 +2890,8 @@ async def test_limit_screen_injects_nothing_now_that_auto_resume_is_gone():
         assert writes == [], writes
         st = srv._status_msg(sess, full=True)
         assert "claude_pending" not in st and "autoresume" not in st, sorted(st)
-        assert srv.plugins.server_pending(srv, p) is None
+        # (종전 `server_pending` 훅 단언은 pytmux-809 S10 에서 걷었다 — 구현이 0 이라 호출
+        #  자리째 지웠다. 무장된 자동 재개가 없다는 것은 위 status 단언이 잰다.)
     finally:
         await teardown(srv, task, sock)
 

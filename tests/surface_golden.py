@@ -94,7 +94,7 @@ def _seq(reg, attr):
 def static_surface() -> set:
     """정본 클라·서버의 **최종 표**에서 뽑는 줄(서버 기동 없이)."""
     from pytmuxlib import clientutil as cu
-    from pytmuxlib import clientfeatures, featurecalls_life, protocol, serverremote
+    from pytmuxlib import clientfeatures, featurecalls_io, featurecalls_life, protocol, serverremote
 
     reg = _registry()
     out = set()
@@ -131,8 +131,9 @@ def static_surface() -> set:
         out.add(f"setting:{d.get('key')}")
     for cat in list(cu.SETTINGS_CATS) + list(cats):
         out.add(f"setting-cat:{cat}")
-    # 중계 액션 — serverio 의 `_REMOTE_RELAY_ACTIONS or plugins.relay_actions()`.
-    for a in set(serverremote._REMOTE_RELAY_ACTIONS) | set(_seq(reg, "relay_actions")):
+    # 중계 액션 — serverio 의 `_REMOTE_RELAY_ACTIONS`(기능 액션 8개 포함 · pytmux-809 S10 에서
+    # 레지스트리 `relay_actions()` 기여분을 정적 집합으로 옮겼다 — 레지스트리 밖).
+    for a in serverremote._REMOTE_RELAY_ACTIONS:
         out.add(f"relay:{a}")
     # 능력 — clientconn hello 의 `CLIENT_CAPS ∪ clientfeatures.caps()`(pytmux-811 S12) ·
     # serverremote 링크 hello 의 `featurecalls_life.upstream_caps()`(pytmux-808 S09 · 레지스트리 밖).
@@ -140,12 +141,12 @@ def static_surface() -> set:
         out.add(f"client-cap:{c}")
     for c in featurecalls_life.upstream_caps():
         out.add(f"upstream-cap:{c}")
-    # 서버 액션 사상 — 팔레트 명령 이름이 서버의 어느 액션으로 가는가(pytmux-35).
-    if reg is not None and hasattr(reg, "plugin_command_action"):
-        for name, _d, _c in list(cu.COMMANDS) + list(cu.TOOL_COMMANDS):
-            r = reg.plugin_command_action(name, [])
-            if r is not None:
-                out.add(f"action:{name}->{r[0]}")
+    # 서버 액션 사상 — 팔레트 명령 이름이 서버의 어느 액션으로 가는가(pytmux-35) ·
+    # `featurecalls_io.plugin_command_action`(pytmux-809 S10 · 레지스트리 밖).
+    for name, _d, _c in list(cu.COMMANDS) + list(cu.TOOL_COMMANDS):
+        r = featurecalls_io.plugin_command_action(name, [])
+        if r is not None:
+            out.add(f"action:{name}->{r[0]}")
     return out
 
 

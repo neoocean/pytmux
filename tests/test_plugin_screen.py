@@ -1332,7 +1332,7 @@ async def test_ncd_walks_with_state_and_cd_closes_the_screen():
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
-        plugin = next(p for p in srv.plugins.plugins if getattr(p, "name", "") == "ncd")
+        from pytmuxlib.ncd import PLUGIN as plugin   # 직접(pytmux-810 S11 — 레지스트리 목록 훑기 아님)
         state = {}
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         # ★ 계약이 바뀌었다(pytmux-11 B): 이 화면은 **평면 목록이 아니라 트리**다.
@@ -1642,9 +1642,9 @@ async def test_a_closed_screen_reaches_the_other_plugins_through_a_hook():
 
     ncd→mdir 연동(pytmux-207)은 `servercmd` 안에서 `p.name == "mdir"` 로 플러그인을
     찾아 그 **사설** `_spec` 을 불렀다. delete-to-disable 의 계약은 「코어는 플러그인을
-    직접 import 하지도 이름으로 부르지도 않는다」이고([`Registry._reopen`] 이 같은
-    델타에서 «이름으로만 잇는다»를 세웠다), 사설 메서드 호출은 그 계약 밖이다 —
-    mdir 은 그 이름도 그 내부도 못 바꾼다.
+    직접 import 하지도 이름으로 부르지도 않는다」였고, 사설 메서드 호출은 그 계약 밖이다 —
+    mdir 은 그 이름도 그 내부도 못 바꾼다. (delete-to-disable 은 끝났지만 «코어는 기능
+    이름을 글자로 안 가른다»는 남는다 — 담당은 `featurecalls_screens` 표가 쥔다 · pytmux-810 S11.)
 
     잰다: ⓐ 코어 소스에 플러그인 이름이 없다 ⓑ 코어가 **훅을 부르는 자리**가 있다
     (호출부 오라클 — 훅만 재면 그 줄을 지워도 통과한다) ⓒ mdir 이 그 훅으로 같은

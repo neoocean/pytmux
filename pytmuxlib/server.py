@@ -13,7 +13,7 @@ import time
 import traceback
 import uuid
 
-from . import featurecalls_life, ipc, plugins, proc, pty_backend, sshwrap
+from . import featurecalls_io, featurecalls_life, ipc, plugins, proc, pty_backend, sshwrap
 from .model import (ClientConn, Pane, Session, Split, Tab, Window,
                     coalesce_alt_repaints, compile_search, line_text,
                     search_spans)
@@ -455,10 +455,10 @@ class Server(ServerClaudeMixin, ServerRecMixin,
             return                  # 콘텐츠 패널은 입력을 받지 않는다(pytmux-742)
         data = _strip_paste_markers(text.encode("utf-8"))
         # 붙여넣기(모바일 받아쓰기·자동완성 포함)도 프롬프트 추적에 반영한다(Claude
-        # 헤더용 — server_paste 훅, 플러그인 없으면 no-op). 이게 없으면 붙여넣은 Claude
+        # 헤더용 — `featurecalls_io.server_paste` · claude → exitbang → prompthistory). 이게 없으면 붙여넣은 Claude
         # 프롬프트는 last_prompt 에 안 잡혀 헤더가 셸 실행 명령("claude")에 머문다.
         # 이후 사용자가 Enter(\r) 를 누르면 누적 본문이 last_prompt 로 확정된다.
-        self.plugins.server_paste(self, pane, data)
+        featurecalls_io.server_paste(self, pane, data)
         if pane.bracketed:
             data = b"\x1b[200~" + data + b"\x1b[201~"
         try:
@@ -684,7 +684,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         # capture-output/capture-toggle 는 rec 로 이전(server_command).
         # token-debug 등
         # Claude·토큰 토글도 claude-code 플러그인 소유로 이전됐다 — 이제 코어 표엔
-        # 없고, handle_control 이 아래 else 에서 plugins.server_control 훅으로 넘긴다.
+        # 없고, handle_control 이 아래 else 에서 `featurecalls_io.server_control` 로 넘긴다.
         # (종전엔 여기 엔트리가 플러그인 소유 setter 를 가리켜, 플러그인 부재 시
         #  getattr 무가드로 AttributeError 가 났다 — delete-to-disable 위반 수정.)
         "coalesce-repaints": "set_coalesce_repaints",
@@ -798,11 +798,10 @@ class Server(ServerClaudeMixin, ServerRecMixin,
             # `pytmux cmd window-size latest`.
             self.set_window_size(args[0] if args else None)
         else:
-            # 코어 표에 없는 명령 → 플러그인(claude-code 등)에 마지막 기회를 준다.
-            # 처리한 플러그인이 결과 문자열(예: 'on'/'off')을 주면 그대로 회신하고,
-            # 아무도 처리 안 하면 'unknown'. 플러그인 부재 시 훅이 None → unknown
-            # (종전 AttributeError 대신 깨끗한 무처리, delete-to-disable).
-            r = self.plugins.server_control(self, sess, c, args)
+            # 코어 표에 없는 명령 → 기능(blocks: shell-integration · claude: 토글·토큰 동기화)
+            # 에 마지막 기회를 준다(`featurecalls_io.server_control` · pytmux-809 S10). 처리한
+            # 기능이 결과 문자열(예: 'on'/'off')을 주면 그대로 회신하고, 아무도 아니면 'unknown'.
+            r = featurecalls_io.server_control(self, sess, c, args)
             return r if r is not None else f"unknown: {c}"
         for cl in list(self.clients):
             self._spawn(self._send_full(cl), "control_broadcast")

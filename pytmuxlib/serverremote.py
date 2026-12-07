@@ -156,10 +156,15 @@ _REMOTE_RELAY_ACTIONS = {
     # 이미 위에 있다. 업스트림이 자기 active 탭/패널을 리네임하고 status/layout 으로
     # 되돌아와 병합 탭바·패널 테두리에 반영된다.
     "rename_window",
-    # (Claude 토글 set_prompt_clear 과 토큰 조회 request_token_log 는
-    #  claude-code 플러그인 소유로 이전 — plugins.relay_actions() 로 기여한다. 코어는
-    #  아래 _remote_relay_actions() 에서 이 집합과 합집합한다. delete-to-disable:
-    #  플러그인 부재 시 그 액션들은 릴레이 목록에서 자동으로 빠진다.)
+    # 기능 액션(pytmux-809 S10 — 종전에는 기능이 `relay_actions` 로 기여하고 serverio 가
+    # 이 집합과 합집합했다. 기능은 늘 실리므로 그 간접을 걷고 여기 적는다 · 집합 내용 불변):
+    # claude — 활성 패널 단위 Claude 토글(set_prompt_clear) · 원격 토큰 팝업 조회
+    # (request_token_log · 원격 머신의 누계를 회신) · 프롬프트 점프(jump_prompt · 보이지도 않는
+    # 로컬 패널이 조용히 스크롤되는 §1.7-c 동형 버그 방지) · 토큰 동기화 등록(token_sync ·
+    # 보고 있는 원격 머신을 등록해야 한다 — 로컬을 대상으로 하려면 로컬 탭이나 셸 CLI).
+    "set_prompt_clear", "request_token_log", "jump_prompt", "token_sync",
+    # mdir — 원격 패널이면 원격 머신의 파일시스템을 보고 조작해야 한다.
+    "request_mdir_list", "request_mdir_op", "request_mdir_view", "request_mdir_arc",
     # ncd(Norton Change Directory) 디렉토리 트리 요청 — 원격 탭을 보는 중엔 그 **원격**
     # 머신의 cwd/디렉토리가 나와야 한다(제보 2026-06-17). 안 그러면 로컬 서버가
     # 자기 fs 의 cwd 를 회신해 "원격 보는데 로컬 디렉토리 트리" 버그가 난다. 업스트림이
@@ -1931,7 +1936,7 @@ class ServerRemoteMixin:
 
     # ---- 전역 검색 팬아웃(pytmux-27 ②) ----
     # ⛔ **기다리는 쪽이 시한을 쥔다.** 옛 버전 상류는 `search_all` 을 몰라 테이블에서
-    # 떨어져 `_dispatch_plugin_cmd` 로 흐르고, 거기서 아무도 안 받으면 **회신이 아예
+    # 떨어져 무시되고(종전 `_dispatch_plugin_cmd` · 지금은 `_handle_cmd` 의 표 밖 갈래) **회신이 아예
     # 없다** — ①이 이 단계를 미룬 이유가 그것이었다. 무한 대기는 "검색을 쳤는데
     # 결과 판이 영영 안 열린다"가 되므로, 시한을 넘긴 상류는 결과에 **무응답으로
     # 적어서** 돌려준다(루트 CLAUDE.md 의 no silent caps). 시험이 이 값을 낮춰 쓴다.

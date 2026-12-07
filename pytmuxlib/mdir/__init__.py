@@ -646,18 +646,12 @@ class _MdirPlugin:
             # 트리에서 고른 자리는 **mdir 만** 옮긴다 — 패널 셸은 그대로(정본
             # `_MdirView._open_tree` 의 콜백 · pytmux-611). ncd 가 이 표식을 보고 cd 를 안 친다.
             ncd_state["pick_only"] = True
-            # ncd 플러그인의 트리 스펙을 만든다
-            ncd_plugin = next(
-                (p for p in server.plugins.plugins if getattr(p, "name", "") == "ncd"),
-                None
-            )
-            if ncd_plugin is None:
-                return None
-            # ncd 의 _open_tree 메서드로 스펙을 받는다 — 조회 전용이라 async 아님
-            ncd_spec = ncd_plugin._open_tree(ncd_state)
-            # 응답 둘: ncd 를 띄우고, ncd 응답이 오면 mdir 을 갱신하는 메시지 받기
-            # (실제 갱신은 ncd 응답 처리 시 _on_ncd_into 로 진행)
-            return ncd_spec
+            # ncd 의 트리 스펙을 **직접** 받는다(pytmux-810 S11) — 종전에는 레지스트리 목록을
+            # 이름으로 훑어 ncd 를 찾았다(delete-to-disable 시절의 «이름으로만 잇기»). 기능이
+            # 늘 실린 뒤로 그 간접은 빈 칸(`None`)만 남겼다. 조회 전용이라 async 아님.
+            # ncd 가 «값을 남기고 닫히면» 그 자리로 옮겨가는 것은 위 `plugin_screen_closed` 다.
+            from ..ncd import PLUGIN as ncd
+            return ncd._open_tree(ncd_state)
         if do in ("copy", "move", "delete", "rename", "mkdir"):
             return self._begin(mine, do, picked, row)
         if do == "apply":

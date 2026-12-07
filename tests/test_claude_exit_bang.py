@@ -1,10 +1,10 @@
 """pytmux-679 — Claude 패널에서 `exit!`+Enter 로 Claude 를 끝내고 셸까지 exit 한다.
 
-플러그인 `claude-exit-bang` 이 코어 훅 `server_input_filter` 로 Enter 를 입력칸 지우기로
+기능 `claude.exitbang` 이 `featurecalls_io.server_input_filter`(pytmux-809 S10 — 종전 레지스트리 훅)로 Enter 를 입력칸 지우기로
 바꾸고 `/exit` 를 주입한 뒤, 셸 복귀가 확정되면 `exit\\r` 를 1회 쓴다.
 
 되돌리면 실패해야 하는 오라클:
-  · 코어 호출부(serverio._handle_input 의 server_input_filter)를 지우면
+  · 코어 호출부(serverio._handle_input 의 featurecalls_io.server_input_filter)를 지우면
       → test_exit_bang_quits_claude_through_the_real_input_path 실패
   · 문장 중간 `exit!`·Claude 아닌 패널·sync 창·화면 입력칸 불일치에도 동작하면
       → test_*_passes_through 실패
@@ -17,7 +17,7 @@ import time
 import harness  # noqa: F401  (스위트 공통 부트스트랩)
 
 import pytmuxlib.plugins as plugins
-from pytmuxlib import serverio
+from pytmuxlib import featurecalls_io, serverio
 from pytmuxlib.model import Pane
 from pytmuxlib.server import Server, ServerClaudeMixin
 
@@ -96,7 +96,8 @@ class _Server(serverio.ServerIOMixin, *_MIXINS):
     """`_handle_input` 과 claude-code 믹스인만 빌린 최소 서버. 셸 복귀·입력칸 판정은 손으로 세운다."""
 
     def __init__(self):
-        self.plugins = _REG
+        # 레지스트리(`self.plugins`)를 안 건넨다 — 입력 경로는 `featurecalls_io` 를 직접
+        # 부른다(pytmux-809 S10). 남은 레지스트리 호출이 있으면 여기서 AttributeError 로 운다.
         self.loop = _Loop()
         self.clients = []
         self.exited = False
@@ -283,7 +284,7 @@ def test_untracked_edit_keys_make_the_line_ambiguous():
 def test_paste_disarms():
     srv, sess, p, c = _setup()
     _type(srv, c, p, b"exit!\r")
-    _REG.server_paste(srv, p, b"ls")
+    featurecalls_io.server_paste(srv, p, b"ls")    # 서버 `_write_paste` 가 부르는 그 자리
     assert not p._xb_until
 
 
