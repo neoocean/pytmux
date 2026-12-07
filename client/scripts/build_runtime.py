@@ -241,14 +241,22 @@ def stage_pytmux(root: str, wheels: list[bytes]) -> None:
             z.extractall(dest)
 
 
-# ⛔ pytmuxlib 은 **허용 목록**으로만 옮긴다(2026-12-05 실측). 플러그인 디렉터리에는 그 상자의
-# 실 데이터가 산다 — `plugins/claude-code/db/` 에 이 상자의 토큰 DB 145MB(claude-tokens-*.db)가
-# 있었고, 통째 복사로 첫 덩어리에 실렸다. 배포 이진은 공개 미러에도 올라간다. 그래서 «무엇을
-# 뺄까»가 아니라 «무엇만 넣나»로 고른다: 소스 확장자만, 그리고 데이터 디렉터리 이름은 아예 안 들어간다.
+# ⛔ pytmuxlib 은 **허용 목록**으로만 옮긴다(2026-12-05 실측). 기능 패키지 옆에는 그 상자의 실
+# 데이터가 산다 — 옛 `plugins/claude-code/db/`(지금도 이사 전 상자에는 남아 있다)와 `claude/db/` 에
+# 이 상자의 토큰 DB 145MB(claude-tokens-*.db)가 있었고, 통째 복사로 첫 덩어리에 실렸다. 배포 이진은
+# 공개 미러에도 올라간다. 그래서 «무엇을 뺄까»가 아니라 «무엇만 넣나»로 고른다: 소스 확장자만, 그리고
+# 데이터 디렉터리 이름은 아예 안 들어간다.
 SOURCE_EXT = (".py", ".ps1", ".sh")
+# 확장자로는 안 잡히는 런타임 자산 — **이름으로** 싣는다. `.zshenv` 는 블록 셸 통합의 zsh shim
+# (`pytmuxlib/blocks/shellinteg/zsh/.zshenv` · `blocks/launch.py` 가 ZDOTDIR 로 돌린다)인데, 확장자가
+# 없어 2026-12-07 까지 덩어리에서 **조용히 빠졌다**(launch 는 그 파일이 없으면 주입을 건너뛴다 —
+# 오류 없이 zsh 에서만 블록이 안 생긴다). 재는 것은 `tests/test_runtime_assets.py`.
+SOURCE_NAMES = {".zshenv"}
 NEVER_DIRS = {"__pycache__", "db", "captures", "reports"}
+# 기능 문서 — 패키지 옆에 살지만(`README.md`·`screenshot.svg`) 서버가 안 읽는다. 안 싣는다.
+DOC_ONLY_EXT = (".md", ".svg")
 # 언어 중립 스펙(pytmux-779): `.json` 은 **`spec/` 디렉터리 안에서만** 싣는다 — 다른 자리의
-# json(플러그인 데이터·설정 사본)은 여전히 안 들어간다. 정본이 import 때 읽으므로 빠지면 기동이 죽는다.
+# json(기능 데이터·설정 사본)은 여전히 안 들어간다. 정본이 import 때 읽으므로 빠지면 기동이 죽는다.
 SPEC_DIR = "spec"
 SPEC_EXT = (".json",)
 MAX_SOURCE_BYTES = 1 << 20   # 1MB 넘는 «소스»는 소스가 아니다 — 멈춘다
@@ -259,7 +267,7 @@ def copy_source_tree(src: str, dest: str) -> None:
         dirs[:] = sorted(d for d in dirs if d not in NEVER_DIRS and not d.startswith("."))
         for name in sorted(files):
             in_spec = os.path.basename(base) == SPEC_DIR and name.endswith(SPEC_EXT)
-            if not (name.endswith(SOURCE_EXT) or in_spec):
+            if not (name.endswith(SOURCE_EXT) or name in SOURCE_NAMES or in_spec):
                 continue
             full = os.path.join(base, name)
             if os.path.getsize(full) > MAX_SOURCE_BYTES:

@@ -278,16 +278,12 @@ os.environ.setdefault("PYTMUX_CODE_VERSION", "test")
 # 죽은 포트 빠른 실패를 검증하는 test_ipc 는 자기 블록에서 이 override 를 걷어낸다.
 os.environ.setdefault("PYTMUX_LOOPBACK_CONNECT_TIMEOUT", "5")
 
-# S07(pytmux-806): 이 모듈들은 이제 pytmuxlib/claude/ 패키지다. `claude` 별칭은 그 패키지 자체를
-# 덮어쓰므로 뺐다 — 시험은 `from pytmuxlib.claude.claude import …` 로 부른다. 아래는 옛 설명.
-# S5c/T5: claude/tokens/usageprobe/usagedb/usagelog 는 plugins/claude-code/ 로 물리
-# 이전됐다(코어는 더는 이들을 import 하지 않는다). 기존 테스트가 `from pytmuxlib.claude
-# import …`·`from pytmuxlib import tokens, usagedb, usagelog` 로 계속 import 할 수 있게,
-# 플러그인 서브모듈을 pytmuxlib.<name> 별칭으로 sys.modules·패키지 속성에 등록한다(테스트
-# 편의 — 코어 코드는 이 경로를 쓰지 않는다). 하이픈 디렉토리라 import 문법으론 못 부르므로
-# importlib 로 로드. 플러그인이 없으면(delete-to-disable) 조용히 건너뛴다 — 해당 모듈
-# 테스트는 어차피 대상 부재다. (usagedb 는 `from . import usagelog` 라 자동 동반 로드되나,
-# 명시 등록으로 import 순서 무관하게 둘 다 별칭이 잡히게 한다.)
+# 옛 경로 별칭(테스트 편의 — 코어 코드는 이 경로를 쓰지 않는다): 토큰·사용량 모듈은
+# `pytmuxlib/claude/` 패키지의 서브모듈이다(S07 · pytmux-806). 기존 테스트가
+# `from pytmuxlib import tokens, usagedb, usagelog` 로 계속 import 할 수 있게 `pytmuxlib.<name>`
+# 별칭으로 sys.modules·패키지 속성에 등록한다. `claude` 별칭은 그 패키지 자체를 덮어쓰므로 뺐다 —
+# 시험은 `from pytmuxlib.claude.claude import …` 로 부른다. (usagedb 는 `from . import usagelog`
+# 라 자동 동반 로드되나, 명시 등록으로 import 순서 무관하게 둘 다 별칭이 잡히게 한다.)
 try:
     import pytmuxlib as _pt
     for _m in ("tokens", "usageprobe", "usagelog", "usagedb",

@@ -339,7 +339,7 @@ def _registry_without_usage_view():
     (_discover 직접 사용). 필터는 플러그인 name 속성(=디렉토리명) 기준."""
     found = plugins._discover()
     return plugins.Registry([p for p in found
-                             if getattr(p, "name", "") != "claude-token-usage-view"])
+                             if getattr(p, "NAME", "") != "claude-token-usage-view"])
 
 
 async def test_contract_sanity_usage_view_present_when_loaded():

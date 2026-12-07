@@ -23,7 +23,7 @@ from unittest.mock import MagicMock
 from harness import patched
 from pytmuxlib import featurecalls_screens as fs
 
-#: 종전 순회 차례(옛 `plugins.PLUGIN_MODULES`) — 레지스트리를 안 거치고 이 표로 기능을 싣는다.
+#: 종전 순회 차례(옛 `plugins.PLUGIN_MODULES` = `features.FEATURE_PACKAGES`) — 레지스트리를 안 거치고 이 표로 기능을 싣는다.
 _OLD_ORDER = (
     "pytmuxlib.blocks", "pytmuxlib.overlays.calendar",
     "pytmuxlib.claude", "pytmuxlib.claude.exitbang",
@@ -40,7 +40,7 @@ _HOOKS = ("plugin_screen", "plugin_screen_closed", "plugin_cells", "plugin_dim_p
 
 def _features():
     import importlib
-    return [importlib.import_module(m).PLUGIN for m in _OLD_ORDER]
+    return [importlib.import_module(m) for m in _OLD_ORDER]
 
 
 # ---- 종전 순회의 참조 구현 (옛 `Registry.plugin_screen` — `_reopen` 은 내는 이가 없어 뺐다) ----
@@ -102,23 +102,22 @@ def _spied(feats, log):
     """기능마다 `plugin_screen` 을 «불렸고 무엇을 냈나» 를 적는 기록기로 감싼다."""
     saved = []
     for p in feats:
-        cls = type(p)
-        if "plugin_screen" not in cls.__dict__:
+        if "plugin_screen" not in p.__dict__:
             continue
-        orig = cls.__dict__["plugin_screen"]
+        orig = p.__dict__["plugin_screen"]
 
-        def spy(self, server, sess, req, _orig=orig):
-            log.append((self.name, False))               # 넘어져도 «불렸다» 는 남는다
-            r = _orig(self, server, sess, req)
-            log[-1] = (self.name, r is not None)
+        def spy(server, sess, req, _orig=orig, _n=p.NAME):
+            log.append((_n, False))                      # 넘어져도 «불렸다» 는 남는다
+            r = _orig(server, sess, req)
+            log[-1] = (_n, r is not None)
             return r
-        saved.append((cls, orig))
-        cls.plugin_screen = spy
+        saved.append((p, orig))
+        p.plugin_screen = spy
     try:
         yield
     finally:
-        for cls, orig in saved:
-            cls.plugin_screen = orig
+        for mod, orig in saved:
+            mod.plugin_screen = orig
 
 
 def _requests():
@@ -180,7 +179,7 @@ async def test_screen_tables_match_each_features_own_name_tables():
     from pytmuxlib import claude, mdir, p4changes
     from pytmuxlib.claude import namesync, prompthistory, resume, screenspec, turnspanel
     from pytmuxlib.claude.namesync import screenspec as ns_spec
-    cc_open = (set(turnspanel.NAMES) | set(claude.PLUGIN._USAGE_PANEL)
+    cc_open = (set(turnspanel.NAMES) | set(claude._USAGE_PANEL)
                | set(screenspec.PC_QUEUE + screenspec.SETTINGS + screenspec.DETAIL
                      + screenspec.MODEL + screenspec.TOKEN_LOG + screenspec.MACHINES
                      + screenspec.LIMITS + screenspec.WARNS + screenspec.PERIOD
@@ -197,7 +196,7 @@ async def test_screen_tables_match_each_features_own_name_tables():
     got = {owner: (set(opens), set(ids)) for owner, opens, ids in fs.SCREEN_OWNERS}
     assert got == want, {k: (got.get(k), want.get(k)) for k in set(got) | set(want)
                          if got.get(k) != want.get(k)}
-    assert namesync.PLUGIN.name == "claude-name-sync"
+    assert namesync.NAME == "claude-name-sync"
 
 
 async def test_no_screen_key_belongs_to_two_owners():
@@ -218,14 +217,14 @@ async def test_wire_names_are_the_features_names():
     """튜플의 글자는 와이어에 찍힌다(`plugin_native` 키 · 트리거·배지의 `name`) — 기능의 `name` 과 같아야
     GUI 가 받던 글자가 안 바뀐다."""
     for name in fs._MODULES:
-        assert fs._feature(name).name == name, name
+        assert fs._feature(name).NAME == name, name
 
 
 async def test_hook_tuples_match_the_old_loop_membership_and_order():
     """훅마다 «그 훅을 가진 기능» 과 그 차례 = 종전 순회 결과. 기능이 훅을 새로 달았는데 튜플에 안
     적으면(그 기여가 조용히 사라진다) 운다."""
     feats = _features()
-    has = {h: [p.name for p in feats if getattr(p, h, None) is not None] for h in _HOOKS}
+    has = {h: [p.NAME for p in feats if getattr(p, h, None) is not None] for h in _HOOKS}
     assert has["plugin_cells"] == list(fs.CELLS)
     assert has["plugin_dim_panes"] == list(fs.DIM)
     assert has["plugin_native"] == list(fs.NATIVE)
@@ -250,20 +249,19 @@ def _recording(hook, log, reply):
     """`hook` 을 가진 기능마다 그 메서드를 기록기로 갈아끼운다 — reply(이름) 을 돌려준다."""
     saved = []
     for p in _features():
-        cls = type(p)
-        if hook not in cls.__dict__:
+        if hook not in p.__dict__:
             continue
-        saved.append((cls, cls.__dict__[hook]))
+        saved.append((p, p.__dict__[hook]))
 
-        def rec(self, *a, _hook=hook):
-            log.append(self.name)
-            return reply(self.name)
-        setattr(cls, hook, rec)
+        def rec(*a, _n=p.NAME):
+            log.append(_n)
+            return reply(_n)
+        setattr(p, hook, rec)
     try:
         yield
     finally:
-        for cls, orig in saved:
-            setattr(cls, hook, orig)
+        for mod, orig in saved:
+            setattr(mod, hook, orig)
 
 
 async def test_overlay_and_badge_calls_run_in_order_and_merge_like_the_old_loop():
@@ -335,13 +333,13 @@ async def test_exceptions_are_not_swallowed_here():
 async def test_mdir_tree_opens_the_ncd_tree_without_a_registry():
     """mdir 의 `tree`(F10)는 ncd 의 트리 스펙을 **직접** 받는다 — server 가 없어도(레지스트리를
     안 본다) 나온다. 트리에서 고른 자리는 mdir 만 옮긴다(`pick_only`)."""
-    from pytmuxlib.mdir import PLUGIN as mdir
+    from pytmuxlib import mdir
     with tempfile.TemporaryDirectory() as tmp:
         state = {"mdir": {"path": tmp, "tags": [], "items": []}}
         spec = mdir.plugin_screen(None, None, {"id": "mdir", "do": "tree", "state": state})
         assert isinstance(spec, dict) and spec.get("id") == "ncd", spec
         assert state["ncd"]["pick_only"] is True and state["ncd"]["path"] == tmp, state["ncd"]
-    src = inspect.getsource(type(mdir).plugin_screen)
+    src = inspect.getsource(mdir.plugin_screen)
     assert ".plugins" not in src, "mdir 이 다시 레지스트리 목록을 훑는다"
 
 

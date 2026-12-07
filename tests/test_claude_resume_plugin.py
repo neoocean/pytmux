@@ -60,7 +60,7 @@ async def test_list_sessions_request_returns_sessions():
     fake = [{"id": _UUID, "cwd": "D:\\x", "title": "t", "mtime": 1.0,
              "project": "office/x"}]
     with harness.patched(sess_mod, list_sessions=lambda limit=None: fake):
-        resp = cr.PLUGIN.handle_server_request(object(), _FakeSess(),
+        resp = cr.handle_server_request(object(), _FakeSess(),
                                                "claude_list_sessions", {})
         assert not isinstance(resp, dict), "루프에서 훑고 있다(멎는다)"
         assert await resp == {"t": "claude_sessions", "sessions": fake}
@@ -69,7 +69,7 @@ async def test_list_sessions_request_returns_sessions():
 async def test_resume_request_opens_tab_in_cwd_and_injects():
     srv = _FakeServer()
     sess = _FakeSess()
-    out = cr.PLUGIN.handle_server_request(
+    out = cr.handle_server_request(
         srv, sess, "claude_resume_session",
         {"session_id": _UUID, "cwd": "D:\\p4\\office\\rx"})
     assert out is None                                   # 회신 없음(방송으로 갱신)
@@ -80,7 +80,7 @@ async def test_resume_request_opens_tab_in_cwd_and_injects():
 
 async def test_resume_request_rejects_bad_session_id():
     srv = _FakeServer()
-    out = cr.PLUGIN.handle_server_request(
+    out = cr.handle_server_request(
         srv, _FakeSess(), "claude_resume_session",
         {"session_id": "bad; rm -rf /", "cwd": None})
     assert out is None
@@ -90,7 +90,7 @@ async def test_resume_request_rejects_bad_session_id():
 
 
 async def test_unknown_action_returns_none():
-    assert cr.PLUGIN.handle_server_request(object(), _FakeSess(),
+    assert cr.handle_server_request(object(), _FakeSess(),
                                            "something_else", {}) is None
 
 
@@ -106,11 +106,11 @@ async def test_command_requests_list_and_message_opens_picker():
             sent = []
             app.send_cmd = lambda c, **kw: sent.append((c, kw))
             # 명령 → 서버에 목록 요청
-            assert cr.PLUGIN.handle_command(app, "cr", []) is True
+            assert cr.handle_command(app, "cr", []) is True
             assert ("claude_list_sessions", {}) in sent
             assert getattr(app, "_want_claude_sessions", False) is True
             # 응답 메시지 → 피커 화면 push
-            ok = cr.PLUGIN.handle_message(app, {"t": "claude_sessions", "sessions": [
+            ok = cr.handle_message(app, {"t": "claude_sessions", "sessions": [
                 {"id": _UUID, "cwd": "D:\\x", "title": "제목", "mtime": 1.0,
                  "project": "office/x"}]})
             assert ok is True

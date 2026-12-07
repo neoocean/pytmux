@@ -4,7 +4,7 @@
 셋이다 — 그래서 셋을 잰다:
 
 - **차례** — 키·클릭은 «첫 처리자가 먹는다» 라 차례가 곧 결과다. 훅마다 실제로 불리는 차례를
-  `plugins.PLUGIN_MODULES` 순회(종전 레지스트리 차례)와 대조한다(차례 오라클). S13 이 레지스트리를
+  `features.FEATURE_PACKAGES` 순회(종전 레지스트리 차례)와 대조한다(차례 오라클). S13 이 레지스트리를
   지우면 이 오라클의 기대값도 고정 목록으로 옮겨야 한다.
 - **끊지 않는 OR** — 오버레이 닫기와 1초 틱은 앞이 True 여도 뒤가 돈다.
 - **메시지 위임** — 코어 `_dispatch` 가 모르는 `t` 일곱 종이 제 기능에 닿는다.
@@ -23,7 +23,7 @@ import sys
 from unittest.mock import patch
 
 from harness import wait_mounted
-from pytmuxlib import clientfeatures, plugins
+from pytmuxlib import clientfeatures, features
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LIB = os.path.join(_ROOT, "pytmuxlib")
@@ -56,7 +56,7 @@ _HOOKS = {
     "unload": (("client_unload",), None, ()),
 }
 
-#: 블록의 클라 훅은 `blocks.clientside` 의 모듈 함수다(PLUGIN 메서드가 그리로 지연 위임한다).
+#: 블록의 클라 훅은 `blocks.clientside` 의 모듈 함수다(정본 클라는 `clientfeatures` 로 그것을 직접 부른다).
 _BLOCKS_SIDE = {
     "handle_command": "handle_command", "handle_message": "handle_message",
     "client_mode_key": "client_mode_key", "client_render_after": "client_render",
@@ -70,8 +70,14 @@ def _expected(attrs):
     """종전 레지스트리가 그 훅을 부르던 차례 — `PLUGIN_MODULES` 순회에서 그 훅을 가진 것."""
     out = []
     for attr in attrs:
-        for modname in plugins.PLUGIN_MODULES:
-            if callable(getattr(importlib.import_module(modname).PLUGIN, attr, None)):
+        for modname in features.FEATURE_PACKAGES:
+            if modname == "pytmuxlib.blocks":
+                # 블록의 옛 PLUGIN 메서드는 `clientside` 로 지연 위임하던 얇은 껍데기였다 — 그
+                # 껍데기는 pytmux-812 S13a 에서 걷혔고, 훅 목록이 곧 `_BLOCKS_SIDE` 다.
+                has = attr in _BLOCKS_SIDE
+            else:
+                has = callable(getattr(importlib.import_module(modname), attr, None))
+            if has:
                 out.append((modname, attr))
     return out
 
@@ -91,7 +97,7 @@ def _recording(ret, answer=None):
         return fn
 
     with contextlib.ExitStack() as st:
-        for modname in plugins.PLUGIN_MODULES:
+        for modname in features.FEATURE_PACKAGES:
             mod = importlib.import_module(modname)
             for attrs, _r, _a in _HOOKS.values():
                 for attr in attrs:
@@ -115,15 +121,18 @@ def test_every_hook_calls_features_in_the_old_registry_order():
 
 
 def test_init_state_follows_the_old_attach_client_order():
-    want = [m for m in plugins.PLUGIN_MODULES
-            if callable(getattr(importlib.import_module(m).PLUGIN, "attach_client", None))]
+    # 옛 `attach_client` 는 모든 기능에서 `init_client` 한 줄이었다(S13a 에서 걷었다) — 그 차례 =
+    # `init_client` 를 가진 기능의 `FEATURE_PACKAGES` 차례.
+    want = [m for m in features.FEATURE_PACKAGES
+            if callable(getattr(importlib.import_module(m), "init_client", None))]
     got = [m.__name__ for m in clientfeatures.INIT_ORDER]
     assert got == want, (got, want)
 
 
 def test_caps_match_the_old_registry():
-    assert clientfeatures.caps() == plugins.Registry(plugins._discover()).client_caps() \
-        == ["blocks"]
+    # 종전 `Registry.client_caps()` 는 blocks 의 `client_caps = ("blocks",)` 하나였다 — 그 값은
+    # 이제 `clientfeatures.CAPS` 한 자리에만 있다(S13a).
+    assert clientfeatures.caps() == ["blocks"]
 
 
 def test_close_overlay_and_tick_do_not_short_circuit():
@@ -277,7 +286,7 @@ def test_canonical_client_no_longer_reaches_the_registry():
 
 def test_server_process_does_not_import_clientfeatures_or_textual():
     code = ("import sys; import pytmuxlib.server, pytmuxlib.serverio; "
-            "from pytmuxlib import plugins; plugins.load(); "
+            "from pytmuxlib import features; features.import_all(); "
             "bad = sorted(m for m in sys.modules if m == 'pytmuxlib.clientfeatures' "
             "or m.split('.')[0] == 'textual'); print(bad); sys.exit(1 if bad else 0)")
     r = subprocess.run([sys.executable, "-c", code], cwd=_ROOT, capture_output=True,

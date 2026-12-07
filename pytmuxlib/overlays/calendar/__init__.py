@@ -8,7 +8,7 @@ calendar-mode/open-calendar/close-calendar(별칭 calendar·cal·open-cal·close
 client_close_overlay)으로만 닿기 때문이다.
 
 무게: 이 `__init__` 은 textual/rich 를 모듈 최상단에서 import 하지 않는다(서버
-프로세스도 plugins.load() 로 같은 코드를 읽는다). 무거운 의존은 메서드 안에서 지연
+프로세스도 features.import_all() 로 같은 코드를 읽는다). 무거운 의존은 메서드 안에서 지연
 import 한다.
 
 상호 배타: 한 패널엔 시계/달력 중 하나만. 달력을 켜면 같은 패널의 시계(있으면)를
@@ -105,187 +105,181 @@ def calendar_nav(app, pane_id, delta):
     app._composite()
 
 
-class _CalendarPlugin:
-    name = "calendar"
-    description = "달력 오버레이 — 패널을 이번 달 달력으로 덮음(calendar-mode)"
-    category = "오버레이"
+NAME = "calendar"
 
-    # ---- 클라이언트 측 ----
-    def attach_client(self, app):
-        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
-    def handle_command(self, app, c, args):
-        if c in ("calendar-mode", "calendar", "cal"):
-            app.toggle_calendar(app.layout.get("active"))
-            return True
-        if c in ("open-calendar", "open-cal"):
-            app.set_calendar(app.layout.get("active"), True)
-            return True
-        if c in ("close-calendar", "close-cal"):
-            app.set_calendar(app.layout.get("active"), False)
-            return True
-        return False
-
-    # ---- 클라이언트 렌더/오버레이 훅 ----
-    def client_overlay(self, app, cells, W, H, active):
-        """달력 모드 패널을 이번 달 달력으로 덮는다(테마 Style 해석 후 이 플러그인
-        render 모듈의 순수함수에 위임). 뒤의 패널 출력은 흐리게(dim) 계속 보이고,
-        오늘 날짜는 강조."""
-        if not getattr(app, "calendar_panes", None):
-            return
-        from pytmuxlib.clientutil import theme_color
-        from .render import draw_calendar_overlay
-        # 매 렌더마다 ‹/› 클릭존을 새로 채운다(레이아웃/오프셋 변화 반영). 코어 마우스
-        # 핸들러가 app._calendar_nav_zones 를 getattr 로 읽어 클릭을 디스패치한다.
-        zones = app._calendar_nav_zones
-        zones.clear()
-        draw_calendar_overlay(cells, app.layout.get("panes", []),
-                              app.calendar_panes, W, H,
-                              lambda name: theme_color(app, name),
-                              now=getattr(app, "_calendar_now", None),
-                              offsets=getattr(app, "calendar_offset", None),
-                              nav_zones=zones)
-
-    def client_overlay_key(self, app, event):
-        """활성 패널에 달력이 떠 있을 때 네비게이션 키를 가로채(소비) 표시 월을 옮긴다.
-        ←/PageUp=이전 달, →/PageDown=다음 달, ↑=이전 해, ↓=다음 해, Home/`.`=오늘(이번
-        달) — 표는 위 `KEYS` 한 벌이고 네이티브 클라도 그 표를 받는다. 소비하면 True
-        (코어가 키를 패널로 보내지 않음). 달력이 없거나 다른 키면 False(코어 기본 입력
-        경로). 패널이 달력에 덮여 있으므로 이 키들을 가져가도 셸 입력을 가리지 않는다."""
-        cp = getattr(app, "calendar_panes", None)
-        if not cp:
-            return False
-        pid = app.layout.get("active")
-        if pid is None or pid not in cp:
-            return False
-        do = next((d for k, d in KEYS
-                   if k == event.key or k == event.character), None)
-        if do is None:
-            return False
-        app.calendar_offset[pid] = apply_action(
-            app.calendar_offset.get(pid, 0), do)
-        app._composite()
+# ---- 클라이언트 측 ----
+def handle_command(app, c, args):
+    if c in ("calendar-mode", "calendar", "cal"):
+        app.toggle_calendar(app.layout.get("active"))
         return True
-
-    def client_tick(self, app):
-        """1초마다 달력이 떠 있으면 True(코어가 재합성 — 자정 넘으면 '오늘' 강조 이동)."""
-        return bool(getattr(app, "calendar_panes", None))
-
-    def client_overlay_covers(self, app, pane_id):
-        """이 패널이 달력에 덮여 있나 — 코어가 클릭존을 남길지 정하는 데 쓴다."""
-        return pane_id in (getattr(app, "calendar_panes", None) or ())
-
-    def client_close_overlay(self, app, pane_id):
-        """해당 패널의 달력을 닫는다(Shift+ESC/패널 클릭). 닫았으면 True."""
-        cp = getattr(app, "calendar_panes", None)
-        if cp and pane_id in cp:
-            cp.discard(pane_id)
-            getattr(app, "calendar_offset", {}).pop(pane_id, None)
-            return True
-        return False
-
-    # ---- 서버 측: 셀 기여(Tier B · 시계 P3 의 두 번째 시민) ----
-    #
-    # 시계와 다른 것은 **상태가 있다**는 점이다: 패널마다 몇 달 넘겨 보고 있나
-    # (`offset`). 그 상태는 연결에 매달린다(`ClientConn.plugin_state["overlays"]`) —
-    # 옆 사람이 지난달을 봐도 내 화면은 이번 달이고, 연결이 끊기면 함께 사라진다.
-    #
-    # 그리는 규칙은 정본과 **한 벌**이다(`cells.calendar_cells`). 시계는 두 벌을
-    # 오라클로 대조하는 데서 멈췄지만(설계 미결 #1) 달력은 대조할 두 벌이 없다.
-    def _panes(self, req):
-        on = (req.get("overlays") or {}).get("calendar") or {}
-        return [p for p in req.get("panes") or [] if p["id"] in on], on
-
-    def plugin_cells(self, server, sess, req):
-        # ⛔ **네이티브로 그리는 클라에는 런을 안 준다**(pytmux-458·460) — 주면 위젯
-        #    위에 격자 글자가 겹쳐 달력이 두 벌 뜬다.
-        if req.get("native"):
-            return []
-        from .cells import calendar_cells
-        panes, states = self._panes(req)
-        if not panes:
-            return []
-        return calendar_cells(panes, states)[0]
-
-    def plugin_native(self, server, sess, req):
-        """네이티브로 그리는 클라에 줄 **상태**(Tier D 탈출구 · pytmux-460).
-
-        시계와 갈리는 것 하나 — **per-client 상태가 왕복한다**. `offset` 은 그 연결의
-        것이고(`ClientConn.plugin_state["overlays"]["calendar"][pane]`), 클라는
-        `plugin_overlay_action` 으로 「다음/이전」이라는 **이름**만 올린다. 그 이름이 몇
-        달인지는 여기가 정하고(`apply_action`), 바뀐 값은 다음 프레임의 이 칸으로
-        되돌아간다.
-
-        ⛔ **클라가 offset 을 스스로 계산하지 않는다.** 계산하면 상태가 두 벌이 되고,
-        원격 보기·재접속에서 한쪽만 되돌아간다(플러그인 설계 §4.2).
-
-        ⛔ 달 격자도 여기서 짓는다 — 「그 달의 첫 요일이 무엇인가」는 규칙이고, 규칙이
-        두 벌이면 갈린다(이 플러그인이 정본 `render.py` 의 두 번째 달력을 없앤 그 이유).
-        클라는 **그 표를 그리기만** 한다.
-        """
-        import calendar as _calendar
-        from datetime import datetime as _datetime
-        from .cells import month_of, _WDS
-        panes, states = self._panes(req)
-        if not panes:
-            return {}
-        now = _datetime.now()
-        out = {}
-        for p in panes:
-            off = int((states.get(p["id"]) or {}).get("offset", 0))
-            yr, mo, today = month_of(now, off)
-            out[p["id"]] = {
-                "offset": off,
-                "title": f"{yr}-{mo:02d}",
-                "heads": list(_WDS),
-                # 0 = 그 칸은 이 달이 아니다(정본 `monthdayscalendar` 의 표기 그대로).
-                "weeks": _calendar.Calendar(firstweekday=6).monthdayscalendar(yr, mo),
-                "today": today,
-            }
-        return out
-
-    def plugin_triggers(self, server, sess, req):
-        """클릭존(`‹`/`›`)과 키 표 — **클라는 뜻을 모른 채** 되돌려 보낸다.
-
-        정본은 자기가 그린 자리를 아니까 클릭존을 스스로 안다. 네이티브 클라는 그림을
-        받기만 하므로 "여기를 누르면 이 이름을 올려라"까지 받아야 화살표가 거짓말이
-        되지 않는다."""
-        from .cells import calendar_cells
-        panes, states = self._panes(req)
-        if not panes:
-            return {}
-        keys = [{"key": k, "pane": p["id"], "do": d}
-                for p in panes for k, d in KEYS]
-        # ⛔ **네이티브 클라에는 클릭존을 안 준다**(pytmux-460) — 그 자리는 격자 글자
-        #    제목 줄에서 나온 것이라, 위젯을 그리는 클라에서는 **엉뚱한 칸**을 가리킨다.
-        #    그쪽의 `‹ ›` 는 제 단추이고 누르면 같은 이름(`do`)을 올려 보낸다.
-        #    ⚠ **키는 그대로 준다** — 키의 자리는 그림과 무관하다.
-        if req.get("native"):
-            return {"keys": keys}
-        zones = calendar_cells(panes, states)[1]
-        return {"zones": zones, "keys": keys}
-
-    def plugin_dim_panes(self, server, sess, req):
-        """달력이 켜진 패널은 **뒤를 흐리게** 한다(정본 `dim_pane` 과 같은 뜻)."""
-        return sorted((req.get("overlays") or {}).get("calendar") or {})
-
-    def plugin_overlay_action(self, server, sess, req):
-        """클릭존/키가 올려 보낸 이름을 이 패널의 상태에 적용한다(내 것이면 True)."""
-        if req.get("name") != "calendar":
-            return False
-        state = req["state"]
-        state["offset"] = apply_action(int(state.get("offset", 0)),
-                                       str(req.get("do") or ""))
+    if c in ("open-calendar", "open-cal"):
+        app.set_calendar(app.layout.get("active"), True)
         return True
+    if c in ("close-calendar", "close-cal"):
+        app.set_calendar(app.layout.get("active"), False)
+        return True
+    return False
 
 
-PLUGIN = _CalendarPlugin()
+# ---- 클라이언트 렌더/오버레이 훅 ----
+def client_overlay(app, cells, W, H, active):
+    """달력 모드 패널을 이번 달 달력으로 덮는다(테마 Style 해석 후 이 플러그인
+    render 모듈의 순수함수에 위임). 뒤의 패널 출력은 흐리게(dim) 계속 보이고,
+    오늘 날짜는 강조."""
+    if not getattr(app, "calendar_panes", None):
+        return
+    from pytmuxlib.clientutil import theme_color
+    from .render import draw_calendar_overlay
+    # 매 렌더마다 ‹/› 클릭존을 새로 채운다(레이아웃/오프셋 변화 반영). 코어 마우스
+    # 핸들러가 app._calendar_nav_zones 를 getattr 로 읽어 클릭을 디스패치한다.
+    zones = app._calendar_nav_zones
+    zones.clear()
+    draw_calendar_overlay(cells, app.layout.get("panes", []),
+                          app.calendar_panes, W, H,
+                          lambda name: theme_color(app, name),
+                          now=getattr(app, "_calendar_now", None),
+                          offsets=getattr(app, "calendar_offset", None),
+                          nav_zones=zones)
 
-# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
-# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
-handle_command = PLUGIN.handle_command
-client_overlay = PLUGIN.client_overlay
-client_overlay_key = PLUGIN.client_overlay_key
-client_tick = PLUGIN.client_tick
-client_overlay_covers = PLUGIN.client_overlay_covers
-client_close_overlay = PLUGIN.client_close_overlay
+
+def client_overlay_key(app, event):
+    """활성 패널에 달력이 떠 있을 때 네비게이션 키를 가로채(소비) 표시 월을 옮긴다.
+    ←/PageUp=이전 달, →/PageDown=다음 달, ↑=이전 해, ↓=다음 해, Home/`.`=오늘(이번
+    달) — 표는 위 `KEYS` 한 벌이고 네이티브 클라도 그 표를 받는다. 소비하면 True
+    (코어가 키를 패널로 보내지 않음). 달력이 없거나 다른 키면 False(코어 기본 입력
+    경로). 패널이 달력에 덮여 있으므로 이 키들을 가져가도 셸 입력을 가리지 않는다."""
+    cp = getattr(app, "calendar_panes", None)
+    if not cp:
+        return False
+    pid = app.layout.get("active")
+    if pid is None or pid not in cp:
+        return False
+    do = next((d for k, d in KEYS
+               if k == event.key or k == event.character), None)
+    if do is None:
+        return False
+    app.calendar_offset[pid] = apply_action(
+        app.calendar_offset.get(pid, 0), do)
+    app._composite()
+    return True
+
+
+def client_tick(app):
+    """1초마다 달력이 떠 있으면 True(코어가 재합성 — 자정 넘으면 '오늘' 강조 이동)."""
+    return bool(getattr(app, "calendar_panes", None))
+
+
+def client_overlay_covers(app, pane_id):
+    """이 패널이 달력에 덮여 있나 — 코어가 클릭존을 남길지 정하는 데 쓴다."""
+    return pane_id in (getattr(app, "calendar_panes", None) or ())
+
+
+def client_close_overlay(app, pane_id):
+    """해당 패널의 달력을 닫는다(Shift+ESC/패널 클릭). 닫았으면 True."""
+    cp = getattr(app, "calendar_panes", None)
+    if cp and pane_id in cp:
+        cp.discard(pane_id)
+        getattr(app, "calendar_offset", {}).pop(pane_id, None)
+        return True
+    return False
+
+
+# ---- 서버 측: 셀 기여(Tier B · 시계 P3 의 두 번째 시민) ----
+#
+# 시계와 다른 것은 **상태가 있다**는 점이다: 패널마다 몇 달 넘겨 보고 있나
+# (`offset`). 그 상태는 연결에 매달린다(`ClientConn.plugin_state["overlays"]`) —
+# 옆 사람이 지난달을 봐도 내 화면은 이번 달이고, 연결이 끊기면 함께 사라진다.
+#
+# 그리는 규칙은 정본과 **한 벌**이다(`cells.calendar_cells`). 시계는 두 벌을
+# 오라클로 대조하는 데서 멈췄지만(설계 미결 #1) 달력은 대조할 두 벌이 없다.
+def _panes(req):
+    on = (req.get("overlays") or {}).get("calendar") or {}
+    return [p for p in req.get("panes") or [] if p["id"] in on], on
+
+
+def plugin_cells(server, sess, req):
+    # ⛔ **네이티브로 그리는 클라에는 런을 안 준다**(pytmux-458·460) — 주면 위젯
+    #    위에 격자 글자가 겹쳐 달력이 두 벌 뜬다.
+    if req.get("native"):
+        return []
+    from .cells import calendar_cells
+    panes, states = _panes(req)
+    if not panes:
+        return []
+    return calendar_cells(panes, states)[0]
+
+
+def plugin_native(server, sess, req):
+    """네이티브로 그리는 클라에 줄 **상태**(Tier D 탈출구 · pytmux-460).
+
+    시계와 갈리는 것 하나 — **per-client 상태가 왕복한다**. `offset` 은 그 연결의
+    것이고(`ClientConn.plugin_state["overlays"]["calendar"][pane]`), 클라는
+    `plugin_overlay_action` 으로 「다음/이전」이라는 **이름**만 올린다. 그 이름이 몇
+    달인지는 여기가 정하고(`apply_action`), 바뀐 값은 다음 프레임의 이 칸으로
+    되돌아간다.
+
+    ⛔ **클라가 offset 을 스스로 계산하지 않는다.** 계산하면 상태가 두 벌이 되고,
+    원격 보기·재접속에서 한쪽만 되돌아간다(플러그인 설계 §4.2).
+
+    ⛔ 달 격자도 여기서 짓는다 — 「그 달의 첫 요일이 무엇인가」는 규칙이고, 규칙이
+    두 벌이면 갈린다(이 플러그인이 정본 `render.py` 의 두 번째 달력을 없앤 그 이유).
+    클라는 **그 표를 그리기만** 한다.
+    """
+    import calendar as _calendar
+    from datetime import datetime as _datetime
+    from .cells import month_of, _WDS
+    panes, states = _panes(req)
+    if not panes:
+        return {}
+    now = _datetime.now()
+    out = {}
+    for p in panes:
+        off = int((states.get(p["id"]) or {}).get("offset", 0))
+        yr, mo, today = month_of(now, off)
+        out[p["id"]] = {
+            "offset": off,
+            "title": f"{yr}-{mo:02d}",
+            "heads": list(_WDS),
+            # 0 = 그 칸은 이 달이 아니다(정본 `monthdayscalendar` 의 표기 그대로).
+            "weeks": _calendar.Calendar(firstweekday=6).monthdayscalendar(yr, mo),
+            "today": today,
+        }
+    return out
+
+
+def plugin_triggers(server, sess, req):
+    """클릭존(`‹`/`›`)과 키 표 — **클라는 뜻을 모른 채** 되돌려 보낸다.
+
+    정본은 자기가 그린 자리를 아니까 클릭존을 스스로 안다. 네이티브 클라는 그림을
+    받기만 하므로 "여기를 누르면 이 이름을 올려라"까지 받아야 화살표가 거짓말이
+    되지 않는다."""
+    from .cells import calendar_cells
+    panes, states = _panes(req)
+    if not panes:
+        return {}
+    keys = [{"key": k, "pane": p["id"], "do": d}
+            for p in panes for k, d in KEYS]
+    # ⛔ **네이티브 클라에는 클릭존을 안 준다**(pytmux-460) — 그 자리는 격자 글자
+    #    제목 줄에서 나온 것이라, 위젯을 그리는 클라에서는 **엉뚱한 칸**을 가리킨다.
+    #    그쪽의 `‹ ›` 는 제 단추이고 누르면 같은 이름(`do`)을 올려 보낸다.
+    #    ⚠ **키는 그대로 준다** — 키의 자리는 그림과 무관하다.
+    if req.get("native"):
+        return {"keys": keys}
+    zones = calendar_cells(panes, states)[1]
+    return {"zones": zones, "keys": keys}
+
+
+def plugin_dim_panes(server, sess, req):
+    """달력이 켜진 패널은 **뒤를 흐리게** 한다(정본 `dim_pane` 과 같은 뜻)."""
+    return sorted((req.get("overlays") or {}).get("calendar") or {})
+
+
+def plugin_overlay_action(server, sess, req):
+    """클릭존/키가 올려 보낸 이름을 이 패널의 상태에 적용한다(내 것이면 True)."""
+    if req.get("name") != "calendar":
+        return False
+    state = req["state"]
+    state["offset"] = apply_action(int(state.get("offset", 0)),
+                                   str(req.get("do") or ""))
+    return True

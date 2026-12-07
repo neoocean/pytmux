@@ -425,14 +425,14 @@ fn the_tab_blink_starts_lit_flips_every_period_and_ends_after_three_blinks() {
 #[test]
 fn a_server_backed_badge_hands_enter_back_to_the_view() {
     use crate::chrome::{Badge, Chrome, ChromeCtx, ChromeKey};
-    let badges = [Badge::Plugin(0), Badge::Notices, Badge::Host, Badge::Perm];
+    let badges = [Badge::ServerMark(0), Badge::Notices, Badge::Host, Badge::Perm];
     let ctx = ChromeCtx { pane_above: false, pane_below: false, tabs: &[1], active: 0,
                           badges: &badges };
     let mut c = Chrome::default();
     assert_eq!(c.press(&ctx, Key::Down, Mods::NONE), Some(ChromeKey::Redraw));
-    assert_eq!(c.badge(&ctx), Some(Badge::Plugin(0)), "정본 차례의 첫 칸에서 시작");
+    assert_eq!(c.badge(&ctx), Some(Badge::ServerMark(0)), "정본 차례의 첫 칸에서 시작");
     assert_eq!(c.press(&ctx, Key::Enter, Mods::NONE),
-               Some(ChromeKey::Activate(Badge::Plugin(0))));
+               Some(ChromeKey::Activate(Badge::ServerMark(0))));
     // 끝(권한모드)까지 ← 로 감아 돈다 — 정본 `_handle_status_focus` 의 ←→ 순환.
     c.press(&ctx, Key::Down, Mods::NONE);
     c.press(&ctx, Key::Left, Mods::NONE);

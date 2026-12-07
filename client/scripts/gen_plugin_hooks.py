@@ -15,7 +15,7 @@
 - 클라 훅 판정: 정본 클라 모듈(`pytmuxlib/client*.py`)이 `.plugins.<메서드>` 로 부르는 메서드 ∪ 첫 인자가
   `app` 인 메서드(`client_overlay_covers` 처럼 렌더 모듈에서 부르는 것) ∪ `client_` 접두(`client_caps` —
   S12 뒤로 정본 클라는 레지스트리를 안 부른다). 나머지는 `server_hooks` 로 따로 싣는다.
-- 칸: `_discover()` 의 PLUGIN 마다 그 훅이 **있나** — 호출 가능하면 등록, 자료(`commands` 등)는 비어 있지 않을
+- 칸: `_discover()` 의 기능 모듈마다 그 훅이 **있나**(S13a 에서 옮긴 자리는 `_lookup` 이 잇는다) — 호출 가능하면 등록, 자료(`commands` 등)는 비어 있지 않을
   때만, `settings` 는 불러서 비어 있지 않을 때만.
 - 다리 이름: 서버 `serverio._plugin_surface` 가 싣는 칸(`plugin_surface.<칸>`) ∪ `Registry` 의 `plugin_*` 메서드
   ∪ `pytmuxlib/featurecalls_*.py` 의 최상위 `def plugin_*`(AST — 서버가 클라에 나르는 선언형 훅). GUI 대장의
@@ -104,12 +104,37 @@ def main():
 
     from pytmuxlib import plugins as P
     found = P._discover()
-    names = sorted(getattr(p, "name") for p in found)
+    names = sorted(getattr(p, "NAME") for p in found)
     if len(found) < 10:
         sys.exit(f"플러그인이 {len(found)} 개만 잡혔다 — import 가 깨졌을 것이다")
 
+    # pytmux-812 S13a: 기능은 `PLUGIN` 객체가 아니라 **모듈**이고 정본 클라는 `clientfeatures` 로
+    # 직접 부른다. 훅이 사는 자리가 둘 바뀌었다 — 칸의 뜻(그 기능이 그 훅을 쓰나)은 그대로라
+    # 여기서 옛 이름을 새 자리로 잇는다(픽스처 차이 0):
+    #   ⓐ `attach_client` → 기능 모듈의 `init_client`(`clientfeatures.init_state` 가 부른다).
+    #   ⓑ blocks 의 클라 훅 → `blocks.clientside` 의 모듈 함수(종전 PLUGIN 메서드가 그리로 지연
+    #      위임했다) · hello 능력 `client_caps` → `clientfeatures.CAPS`.
+    import importlib
+    _BLOCKS_CLIENT = {"handle_message": "handle_message", "handle_command": "handle_command",
+                      "client_mode_key": "client_mode_key", "client_click": "client_click",
+                      "client_band_click": "client_band_click", "client_hit": "client_hit",
+                      "client_statusbar_badges": "client_statusbar_badges",
+                      "client_render_after": "client_render",
+                      "client_panes_changed": "forget_panes"}
+
+    def _lookup(plugin, attr):
+        if attr == "attach_client":
+            return getattr(plugin, "init_client", None)
+        if getattr(plugin, "NAME", None) == "blocks":
+            if attr in _BLOCKS_CLIENT:
+                side = importlib.import_module("pytmuxlib.blocks.clientside")
+                return getattr(side, _BLOCKS_CLIENT[attr], None)
+            if attr == "client_caps":
+                return importlib.import_module("pytmuxlib.clientfeatures").CAPS
+        return getattr(plugin, attr, None)
+
     def registers(plugin, attr):
-        value = getattr(plugin, attr, None)
+        value = _lookup(plugin, attr)
         if value is None:
             return False
         if attr == "settings" and callable(value):
@@ -122,9 +147,9 @@ def main():
     for method in sorted(client):
         for attr in client[method]["attrs"]:
             hooks.append(attr)
-            for plugin in sorted(found, key=lambda p: p.name):
+            for plugin in sorted(found, key=lambda p: p.NAME):
                 if registers(plugin, attr):
-                    cells.append({"hook": attr, "plugin": plugin.name})
+                    cells.append({"hook": attr, "plugin": plugin.NAME})
     hooks = sorted(set(hooks))
     cells = sorted({(c["hook"], c["plugin"]) for c in cells})
 

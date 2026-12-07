@@ -32,7 +32,7 @@ GUI 가 기능을 받는 길 — 서버가 화면 스펙(`plugin_screen`)·셀 �
 
 셀·딤·네이티브·트리거·오버레이 동작·배지는 **실린 것 전부**를 차례대로 부른다(첫 처리자 채택이
 아니다 — 오버레이 동작만 «처음 참» 에서 멈춘다). 차례는 종전 순회 차례
-(`plugins.PLUGIN_MODULES`) 그대로이고, `plugin_native`·`plugin_triggers`·`plugin_badges` 가 찍는
+(`features.FEATURE_PACKAGES`) 그대로이고, `plugin_native`·`plugin_triggers`·`plugin_badges` 가 찍는
 이름(종전 `p.name`)은 튜플의 글자다 — 그 글자가 와이어에 실리므로 기능의 `name` 과 같아야 한다
 (시험이 잰다).
 
@@ -48,7 +48,7 @@ GUI 가 기능을 받는 길 — 서버가 화면 스펙(`plugin_screen`)·셀 �
 """
 from __future__ import annotations
 
-#: 와이어 이름(기능의 `PLUGIN.name`) → 모듈 경로. 부를 때만 import 한다.
+#: 와이어 이름(기능 모듈의 `NAME` · 옛 `PLUGIN.name`) → 모듈 경로. 부를 때만 import 한다.
 _MODULES = {
     "calendar": "pytmuxlib.overlays.calendar",
     "claude-code": "pytmuxlib.claude",
@@ -66,9 +66,9 @@ _MODULES = {
 
 
 def _feature(name):
-    """와이어 이름 → 그 기능 객체(S13 이 PLUGIN 을 걷을 때 이 한 곳이 모듈 함수로 바뀐다)."""
+    """와이어 이름 → 그 기능 **모듈**(훅은 모듈 최상위 함수다 · pytmux-812 S13)."""
     import importlib
-    return importlib.import_module(_MODULES[name]).PLUGIN
+    return importlib.import_module(_MODULES[name])
 
 
 # ---- 화면(Tier C) ----

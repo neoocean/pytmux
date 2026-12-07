@@ -47,7 +47,7 @@ RETIRED = (
 
 def _plugin(name):
     import harness
-    return harness.feature_module(name).PLUGIN
+    return harness.feature_module(name)
 
 
 def _runnable(reg, name, args=()):

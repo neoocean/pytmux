@@ -217,7 +217,7 @@ pub struct Config {
     /// 사건이 생기면 자동으로 돌릴 명령들(`set-hook` · 패리티 G8u).
     ///
     /// 설정 파일의 `hook`/`set-hook` 줄을 그대로 담는다 — **모르는 이벤트 이름도**
-    /// 버리지 않는다(플러그인이 자기 사건을 쓴다. `hooks` 모듈 문서 참조).
+    /// 버리지 않는다(기능이 자기 사건을 쓴다. `hooks` 모듈 문서 참조).
     pub hooks: crate::hooks::Hooks,
     /// 사용자 명령 별칭 — 설정 파일의 `alias <이름> <명령…>`(pytmux-573 · 정본 `cfg["aliases"]`).
     ///
@@ -1308,7 +1308,7 @@ pub const SETTINGS: &[Setting] = &[
 /// 옮기는 것만으로 **탭이 재배열된다**. 정본에서 탭 순서는 표와 따로 선언된 것이라 여기서도
 /// 따로 못박는다(`category_conformance.rs` 가 정본 순서의 부분수열임을 강제).
 ///
-/// 이 표는 **코어 설정 표의 분류**뿐이다. 판의 사이드바는 그 뒤에 플러그인 분류(`Claude`)와
+/// 이 표는 **코어 설정 표의 분류**뿐이다. 판의 사이드바는 그 뒤에 서버 표면 분류(`Claude`)와
 /// 맨 끝 [`KEYS_CAT`] 을 잇는다 — 정본 `cat_order` 와 같은 차례(`Screens::settings_cats` ·
 /// `category_conformance` 가 정본과 **같음**을 잰다 · pytmux-592).
 pub static SETTINGS_CATS: &[&str] = &["표시", "입력", "동작", "상태줄", "고급"];
@@ -1359,7 +1359,7 @@ pub fn settings_cat_step(row: usize, forward: bool) -> usize {
 /// 사이드바 탭의 **화면 이름**(정본 `setcat.<cat>` 의 ko 값).
 ///
 /// ★ 분류 이름과 화면 이름이 **다른 자리가 있다**: 정본은 `입력` 탭을 `입력/키` 로,
-/// `고급` 탭을 `고급/플러그인` 으로 적는다(그 탭에 무엇이 들었는지를 이름이 말한다).
+/// `고급` 탭을 `고급/기능` 으로 적는다(그 탭에 무엇이 들었는지를 이름이 말한다).
 /// 종전 우리는 분류 이름을 그대로 적었고, `t()` 가 ko 에서 항등이라 **한국어에서만**
 /// 틀렸다 — en 은 `en_core.rs` 에 `Input/Keys`·`Advanced/Plugins` 가 있어 맞았다.
 /// 게이트가 en 만 재서 셋을 다 통과했다(3차 대조 2026-08-01 에서 눈으로 걸렸다).
@@ -1373,7 +1373,7 @@ pub static SETTINGS_CAT_LABELS: &[(&str, &str)] = &[
 
 /// 왼쪽 탭에 적을 이름(로케일 적용). 파이썬 `setcat.<cat>` 과 같은 문맥 키를 쓴다 —
 /// "동작"·"입력"은 다른 자리에서도 쓰이는 낱말이라 평문 키로 두면 남의 번역과 부딪힌다.
-/// 플러그인이 낸 분류(`Claude`)도 여기로 온다 — 그래서 `&'static` 이 아니라 **빌린**
+/// 서버가 낸 분류(`Claude`)도 여기로 온다 — 그래서 `&'static` 이 아니라 **빌린**
 /// 이름을 돌려준다(런타임 값이라 정적 표에 없다).
 pub fn settings_cat_label<'a>(cat: &'a str) -> &'a str {
     match SETTINGS_CAT_LABELS.iter().find(|(c, _)| *c == cat) {
@@ -1449,8 +1449,8 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("status-bg", "상태줄 배경색"),
     ("status-fg", "상태줄 글자색"),
     ("list-keys", "키 바인딩 목록…"),
-    // ── 플러그인이 낸 설정 줄의 이름(설계 Tier A · P2) ──────────────────────
-    // 이 셋은 코어 `i18n.py` 가 아니라 claude-code 플러그인이 `i18n.register` 로 넣는다
+    // ── 서버가 낸 설정 줄의 이름(설계 Tier A · P2) ──────────────────────
+    // 이 셋은 코어 `i18n.py` 가 아니라 claude-code 기능이 `i18n.register` 로 넣는다
     // (생성기가 그래서 `plugins.load()` 를 부른다 — `gen_setting_labels.py` 머리말).
     // 줄 자체는 서버가 런타임에 부는 것이고(`plugin_surface.settings`), 여기 있는 것은
     // **그 줄의 사람 말**뿐이다. 표에 없는 키는 키 그대로 보인다(`setting_label`).
@@ -1482,7 +1482,7 @@ pub fn setting_label<'a>(key: &'a str) -> &'a str {
     match SETTING_LABELS.iter().find(|(k, _)| *k == key) {
         Some((_, ko)) => crate::i18n::tc("setting", ko),
         // 표에 없는 키는 **키 그대로** 보인다. 종전에는 `?` 로 떨어질 수 있었는데, 그건
-        // 아무것도 안 알려 주면서 화면만 망가뜨린다 — 플러그인이 낸 새 설정이 그 자리다
+        // 아무것도 안 알려 주면서 화면만 망가뜨린다 — 서버가 낸 새 설정이 그 자리다
         // (이름을 모르는 것은 낱말 표가 낡은 것이지 그 줄이 없는 것이 아니다).
         None => key,
     }
@@ -1552,7 +1552,7 @@ impl SettingNote {
     }
 }
 
-/// 그 키의 꼬리말(없으면 `None`). 플러그인 줄도 키로 물을 수 있다 — 표에 없으면 `None`.
+/// 그 키의 꼬리말(없으면 `None`). 서버 표면 줄도 키로 물을 수 있다 — 표에 없으면 `None`.
 pub fn setting_note(key: &str) -> Option<SettingNote> {
     SETTING_NOTES.iter().find(|(k, _)| *k == key).map(|(_, n)| *n)
 }

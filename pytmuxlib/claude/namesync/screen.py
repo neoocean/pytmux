@@ -2,7 +2,7 @@
 규칙 추가/수정 폼(RuleFormScreen).
 
 textual 의존이 있어 이 모듈은 **실제로 팝업을 열 때** 지연 import 된다(플러그인 __init__
-은 가벼움 — 서버 프로세스도 plugins.load() 로 읽기 때문)."""
+은 가벼움 — 서버 프로세스도 features.import_all() 로 읽기 때문)."""
 from __future__ import annotations
 
 from textual.screen import ModalScreen

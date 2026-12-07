@@ -54,6 +54,13 @@ ONOFF = (
     ("nest-auto-attach", "on", "on"),
     ("nest-auto-attach", "off", "off"),
     ("exit-empty", "off", "off"),
+    # 기능 토글이 코어 표로 들어왔다(pytmux-801 · 플러그인 제거) — 원장이 미커버로 신고하던 셋.
+    ("exit-bang", "off", "off"),
+    ("exit-bang", "on", "on"),
+    ("namesync-auto", "off", "off"),
+    ("namesync-auto", "on", "on"),
+    ("prompt-history-bar", "off", "off"),
+    ("prompt-history-bar", "on", "on"),
 )
 
 
@@ -123,7 +130,8 @@ def run(ctx) -> None:
             _expect(ctx, s, f"{cmd} {arg}", want, oracle="control/onoff", key=cmd)
         for line in ("single-border on", "single-border off", "pane-border off",
                      "win-mouse-motion off", "window-size latest",
-                     "winsize smallest", "vt-parser pyte"):
+                     "winsize smallest", "vt-parser pyte",
+                     "history-limit 5000"):          # pytmux-789 — 새 패널부터 발효
             _ok(ctx, s, line)
 
     with ctx.step("send-keys"):

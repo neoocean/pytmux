@@ -12,11 +12,11 @@ Python + [Textual](https://textual.textualize.io/) 로 만든 **tmux 유사 터�
 > 소개입니다.
 >
 > - 🌐 **[소개 사이트 → pytmux.woojinkim.org](https://pytmux.woojinkim.org/)** — 핵심 가치·기능·Claude
->   연동·화면을 한 페이지로 둘러보기(설치~플러그인 **[상세 가이드](https://pytmux.woojinkim.org/guide.html)** 포함).
-> - 🖼️ **[화면 갤러리 → 위키](https://github.com/neoocean/pytmux/wiki/Screenshots)** — pytmux 와 플러그인들의
+>   연동·화면을 한 페이지로 둘러보기(설치~기능별 **[상세 가이드](https://pytmux.woojinkim.org/guide.html)** 포함).
+> - 🖼️ **[화면 갤러리 → 위키](https://github.com/neoocean/pytmux/wiki/Screenshots)** — pytmux 의
 >   주요 화면을 한눈에(스크린샷 + 짧은 설명).
-> - 🔌 **[플러그인 매뉴얼 → 위키](https://github.com/neoocean/pytmux/wiki/Plugin-Authoring-Guide)** — 기본 제공
->   플러그인 소개부터 직접 만드는 법(훅 계약·delete-to-disable)까지.
+> - 🧰 **[기능별 안내 → 소개 사이트](https://pytmux.woojinkim.org/guide/features)** — 시계·달력·ncd·mdir·Claude
+>   연동·프롬프트 히스토리·셸 블록·출력 캡처(REC) 등 기본 제공 기능을 하나씩.
 
 ## 왜 만들었나
 
@@ -62,7 +62,7 @@ Python + [Textual](https://textual.textualize.io/) 로 만든 **tmux 유사 터�
   자체(`autoContinueAtUsageLimit`, 2.1.234+)가 하므로 pytmux 의 자동 재개는 없앴습니다.
 - **Claude Code 상태 표시**: 실행 중인 탭에 상태 아이콘(**대기 `○` / 처리중 `◐` / 리밋
   멈춤 `⊘`**)을 표시하고, 비활성 탭의 작업이 끝나면 탭 배경색으로 알립니다. 보낸 프롬프트
-  이력은 `prompt-history`(claude-prompt-history 플러그인)로 미리보기·점프합니다.
+  이력은 `prompt-history` 로 미리보기·점프합니다.
 - **Claude 토큰 사용량 / 권한모드**: 활성 Claude 패널의 토큰·컨텍스트를
   상태줄에 표시하고, 클릭하면 **노트북 탭(기간/계정/세션/한도/대사/경고)** 으로 보는
   토큰 사용량 팝업이 열립니다 — 시간 뷰는 시각별 5h 한도를 계단식 막대로, 한도 뷰는
@@ -74,12 +74,10 @@ Python + [Textual](https://textual.textualize.io/) 로 만든 **tmux 유사 터�
 - **작업 보존 서버 재시작**: `restart-server`(서버만)·`restart-all`(서버+클라 동시)·
   `restart-check`(드라이런)로, 열린 패널의 **셸·실행 중 프로그램·스크롤백을 살린 채 코드만
   새 이미지로 교체**합니다(제자리 re-exec).
-- **플러그인 시스템(delete-to-disable)**: 시계·달력·디렉토리 트리(ncd)·IME 한/영 배지·
-  Claude Code 통합·프롬프트 히스토리·세션 리줌·사용 한도 화면·퍼포스 CL 목록·출력
-  캡처(REC)·피드백 문구 숨김이 모두 `pytmuxlib/plugins/<name>/` 디렉토리 하나로 응집된
-  **플러그인**입니다. 디렉토리를 지우면
-  그 기능이 명령·자동완성·렌더 어디에도 안 나타나고 조용히 사라집니다(코어는 레지스트리
-  훅 + `getattr` 가드로만 닿음). 만드는 법은 [플러그인 제작 가이드(위키)](https://github.com/neoocean/pytmux/wiki/Plugin-Authoring-Guide).
+- **기본 제공 기능**: 시계·달력·디렉토리 트리(ncd)·IME 한/영 배지·Claude Code 통합·프롬프트
+  히스토리·세션 리줌·사용 한도 화면·퍼포스 CL 목록·출력 캡처(REC)·피드백 문구 숨김이 모두
+  pytmux 본체에 들어 있습니다. 각 기능은 자기 설정 항목으로 끄고 켭니다.
+  기능별 사용법은 [기능 안내](https://pytmux.woojinkim.org/guide/features).
 - **크로스플랫폼**: macOS/Linux(POSIX PTY) + **Windows 네이티브(ConPTY)** 백엔드.
 
 ## 설치
@@ -154,10 +152,9 @@ Claude Code 연동, 작업 보존 재시작까지 — 은 **[사용 매뉴얼(�
 
 - **[사용 매뉴얼(위키)](https://github.com/neoocean/pytmux/wiki/User-Manual) — 📖 상세 사용 매뉴얼(실제 화면 스크린샷 포함). 처음
   쓰신다면 여기부터.**
-- [화면 갤러리(위키)](https://github.com/neoocean/pytmux/wiki/Screenshots) — 🖼️ 화면 갤러리: pytmux 본체와 기본 제공 플러그인들의
+- [화면 갤러리(위키)](https://github.com/neoocean/pytmux/wiki/Screenshots) — 🖼️ 화면 갤러리: pytmux 의
   주요 화면을 스크린샷 + 짧은 설명으로 한눈에.
-- [플러그인 제작 가이드(위키)](https://github.com/neoocean/pytmux/wiki/Plugin-Authoring-Guide) — 🔌 플러그인 매뉴얼: 작성법·훅 계약·
-  delete-to-disable 원칙 + 기본 제공 플러그인 사례. 플러그인을 직접 만들려면 여기부터.
+- [기능 안내(소개 사이트)](https://pytmux.woojinkim.org/guide/features) — 🧰 기본 제공 기능별 사용 안내.
 - [기능 비교(위키)](https://github.com/neoocean/pytmux/wiki/Tmux-Feature-Comparison) — tmux 대비 기능 제안과 구현 현황
 - [기여 규칙(위키)](https://github.com/neoocean/pytmux/wiki/Contributing) — 기여/서브밋 규칙
 

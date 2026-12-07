@@ -117,7 +117,7 @@ pub enum Action {
     RemoteNewTab,
     /// 원격 붙임을 푼다(`remote-detach [host]` — 빈 값이면 전부).
     RemoteDetach,
-    /// 활성 패널을 큰 시계로 덮는다(`prefix t` — `clock` 플러그인).
+    /// 활성 패널을 큰 시계로 덮는다(`prefix t` — `clock` 기능).
     ToggleClock,
     /// 활성 패널의 제목을 바꾼다(`prefix T` — 입력 화면이 뜬다).
     RenamePane,
@@ -168,7 +168,7 @@ pub enum Action {
     /// 따로 있는 이유: 배율은 **자기가 자기 입구를 작게 만든다** — 0.5 까지 줄여 놓고
     /// 설정 화면을 찾아 들어가는 것보다 키 하나로 돌아오는 길이 있어야 한다.
     FontScaleReset,
-    /// 활성 패널을 이번 달 달력으로 덮는다(`calendar-mode` — `calendar` 플러그인).
+    /// 활성 패널을 이번 달 달력으로 덮는다(`calendar-mode` — `calendar` 기능).
     ///
     /// **키가 없다** — 파이썬도 안 준다(시계만 `prefix t` 를 쓴다). 팔레트가 입구다.
     ToggleCalendar,
@@ -178,21 +178,21 @@ pub enum Action {
     /// # 왜 토글로는 부족한가 (§10-21ⓡ)
     ///
     /// 제보: `close-clock`·`close-calendar` 가 안 먹는다. 우리에게 토글밖에 없어서 그
-    /// 이름들이 **플러그인 줄**로 남았고, 고르면 서버에 "화면을 다오"로 가서
-    /// *"이 플러그인은 화면 스펙을 제공하지 않습니다"* 로 거절당했다 — 상태를 바꾸는
-    /// 명령을 화면 여는 길로 보낸 것이다. 이름이 코어 표에 있으면 그 줄은 플러그인
-    /// 목록에서 빠지고([`crate::plugins::native_action`]) 우리가 실행한다.
+    /// 이름들이 **서버 표면 줄**로 남았고, 고르면 서버에 "화면을 다오"로 가서
+    /// *"이 기능은 화면 스펙을 제공하지 않습니다"* 로 거절당했다 — 상태를 바꾸는
+    /// 명령을 화면 여는 길로 보낸 것이다. 이름이 코어 표에 있으면 그 줄은 기능
+    /// 목록에서 빠지고([`crate::feature_surface::native_action`]) 우리가 실행한다.
     ///
     /// 뜻은 core 가 정한다(정본 계약 그대로): **켜기는 멱등** · 대상은 활성 패널 ·
     /// 시계와 달력은 **상호 배타**. 그 판정은 `proto::SessionState::set_overlay` 다.
     SetOverlay { name: &'static str, on: bool },
-    /// 플러그인이 **서버에** 들고 있는 토글 하나를 그 플러그인의 서버 액션으로 직접 친다
+    /// 기능이 **서버에** 들고 있는 토글 하나를 그 기능의 서버 액션으로 직접 친다
     /// (pytmux-35). 무인자면 서버가 뒤집는다 — 현재값의 권위는 서버다.
     ///
     /// # 왜 이 이름들이 죽어 있었나
     ///
-    /// 코어 표에 없는 이름은 **플러그인 줄**로 남고, 고르면 `plugin_open`("화면을 다오")
-    /// 으로 가서 *"이 플러그인은 화면 스펙을 제공하지 않습니다"* 로 거절당한다. 상태를
+    /// 코어 표에 없는 이름은 **서버 표면 줄**로 남고, 고르면 `plugin_open`("화면을 다오")
+    /// 으로 가서 *"이 기능은 화면 스펙을 제공하지 않습니다"* 로 거절당한다. 상태를
     /// 바꾸는 명령을 화면 여는 길로 보낸 것이다 — `SetOverlay` 가 고친 것과 **같은 뿌리**.
     ///
     /// # 왜 서버가 못 하나 (래칫이 요구하는 사유)
@@ -205,10 +205,10 @@ pub enum Action {
     /// ⚠ 여기 넣는 것은 **인자 없이 뜻이 온전한** 것만이다. `claude-auto-redraw`(3-state)
     /// 처럼 인자를 파싱해야 하는 것은 팔레트가 인자를 못 받는 동안(pytmux-7) 반쪽이 된다.
     PluginToggle { action: &'static str },
-    /// 인자 없이 서버에 한 번 시키는 플러그인 명령(`refresh_usage`). 위 토글의 짝이다.
+    /// 인자 없이 서버에 한 번 시키는 서버 표면 명령(`refresh_usage`). 위 토글의 짝이다.
     PluginDo { action: &'static str },
     /// 활성 패널을 Claude 한도 막대 + 리셋 카운트다운으로 덮는다
-    /// (`usage-view` — `claude-token-usage-view` 플러그인).
+    /// (`usage-view` — `claude-token-usage-view` 기능).
     ///
     /// ⚠ **정본의 `usage-view` 는 세 모드**(popup·tab·pane)이고 기본이 `popup` 인데,
     /// 우리에게 있는 것은 **`pane`(오버레이) 하나**다 — 나머지 둘은 Textual 화면이라
@@ -384,7 +384,7 @@ pub enum Action {
     /// 입구는 **하단 상태줄의 호스트 배지**다(파이썬과 같다 — `e_down` 으로 내려가
     /// `Enter`). 팔레트에도 둔다: 배지 동선을 모르는 사람에게는 그쪽이 입구다.
     ShowInfoTabs,
-    /// 프롬프트 단위 클리어를 뒤집는다(claude-code 플러그인 `set_prompt_clear`).
+    /// 프롬프트 단위 클리어를 뒤집는다(claude-code 기능 `set_prompt_clear`).
     ///
     /// 자동재개와 같은 부류의 순수 토글이다 — 화면이 없고, 상태는 상태줄 표식
     /// `[프롬프트클리어]` 로 보인다(proto `StatusFlags`).
@@ -917,7 +917,7 @@ pub static PREFIX_BINDINGS: &[Binding] = &[
     b(",", Action::RenameTab, true),
     b(".", Action::MoveTab, true),
     b(":", Action::ShowCommands, true),
-    // tmux 의 `prefix t` 와 같은 자리다(clock 플러그인).
+    // tmux 의 `prefix t` 와 같은 자리다(clock 기능).
     b("t", Action::ToggleClock, true),
     b("shift-T", Action::RenamePane, true),
     b("q", Action::ShowPaneNumbers, true),
@@ -1019,17 +1019,17 @@ pub static MENU: &[MenuEntry] = &[
     me("kill_server", "서버 종료 (모든 탭/셸 종료)", Action::KillServer),
 ];
 
-// ── 플러그인이 낸 메뉴 줄은 여기 없다 ────────────────────────────────────────
+// ── 서버가 낸 메뉴 줄은 여기 없다 ────────────────────────────────────────
 //
 // 2026-08-01(설계 P2)까지는 `calendar-mode`·`clock-mode` 두 줄이 이 표에 **손으로**
 // 적혀 있었다. 그러면 세 가지가 조용히 틀린다:
 //
 // 1. 서버가 그 플러그인을 안 실어도 줄이 남는다 — delete-to-disable 이 우리 쪽에서만
-//    거짓이 된다(코어가 플러그인을 직접 모른다는 계약을 화면이 깬다).
-// 2. 새 플러그인이 낸 줄은 영영 안 뜬다(정본에만 생긴다).
-// 3. 문구를 플러그인이 고쳐도 우리는 옛 글을 보인다.
+//    거짓이 된다(코어가 기능을 직접 모른다는 계약을 화면이 깬다).
+// 2. 새 서버가 낸 줄은 영영 안 뜬다(정본에만 생긴다).
+// 3. 문구를 기능 쪽에서 고쳐도 우리는 옛 글을 보인다.
 //
-// 이제 줄의 출처는 **서버가 부는 표면**이다(`plugins::PluginSurface::menu_items`) —
+// 이제 줄의 출처는 **서버가 부는 표면**이다(`feature_surface::FeatureSurface::menu_items`) —
 // 화면이 그것을 [`menu_rows`] 에 넘긴다.
 
 /// 메뉴 **서브메뉴**의 멤버 — 파이썬 `MENU_GROUPS` 그대로(키는 `MENU` 의 키).
@@ -1124,7 +1124,7 @@ pub enum MenuRow {
     Separator,
     /// 실행되는 항목.
     Item(&'static MenuEntry),
-    /// **플러그인이 낸 줄** — 서버 표면(`PluginSurface::menu_items`)의 자리다.
+    /// **서버가 낸 줄** — 서버 표면(`FeatureSurface::menu_items`)의 자리다.
     ///
     /// 라벨·명령 이름을 여기 안 담고 번호만 드는 이유: 이 enum 은 `Copy` 이고(화면·키
     /// 처리가 줄을 자주 복사한다) 런타임 문자열은 `Copy` 가 아니다. 자리로 가리키면
@@ -1194,14 +1194,14 @@ pub fn menu_toggle_mark(key: &str, now: &MenuToggles) -> Option<&'static str> {
 ///
 /// 모르는 그룹 이름은 **빈 층**이 아니라 최상위로 떨어뜨린다 — 빈 팝업은 사용자에게
 /// "메뉴가 고장 났다"로 보이고, 그 상태에서 빠져나갈 줄도 없다.
-/// `plugin_items` 는 서버가 부는 플러그인 메뉴 줄 수다(`PluginSurface::menu_items.len()`).
-/// **0 이면 `플러그인` 그룹 자체가 없다** — 빈 서브메뉴 진입점이 남으면 "눌러도 아무것도
-/// 없는 줄"이 되고, 그건 정본에서 플러그인 디렉토리를 지웠을 때의 화면과도 다르다.
-pub fn menu_rows(open_group: Option<&str>, plugin_items: usize) -> Vec<MenuRow> {
+/// `surface_items` 는 서버 표면의 메뉴 줄 수다(`FeatureSurface::menu_items.len()`).
+/// **0 이면 `plugin`(도구) 그룹 자체가 없다** — 빈 서브메뉴 진입점이 남으면 "눌러도 아무것도
+/// 없는 줄"이 되고, 그건 정본에서 그 기능이 없을 때의 화면과도 다르다.
+pub fn menu_rows(open_group: Option<&str>, surface_items: usize) -> Vec<MenuRow> {
     if let Some(group) = open_group {
         if group == "plugin" {
-            if plugin_items > 0 {
-                return (0..plugin_items).map(MenuRow::Plugin).collect();
+            if surface_items > 0 {
+                return (0..surface_items).map(MenuRow::Plugin).collect();
             }
         } else if let Some((_, keys)) = MENU_GROUPS.iter().find(|(g, _)| *g == group)
             && !keys.is_empty()
@@ -1214,10 +1214,10 @@ pub fn menu_rows(open_group: Option<&str>, plugin_items: usize) -> Vec<MenuRow> 
         match top {
             MenuTop::Group(g) => {
                 rows.push(MenuRow::Group(g));
-                // 정본 `MenuScreen._toplevel_entries`: 플러그인 줄이 있으면 `group:tab`
-                // **바로 뒤**에 끼운다. 정적 표에 못 두는 이유는 위 「플러그인이 낸 메뉴
+                // 정본 `MenuScreen._toplevel_entries`: 서버 표면 줄이 있으면 `group:tab`
+                // **바로 뒤**에 끼운다. 정적 표에 못 두는 이유는 위 「서버가 낸 메뉴
                 // 줄은 여기 없다」 주석 참조.
-                if *g == "tab" && plugin_items > 0 {
+                if *g == "tab" && surface_items > 0 {
                     rows.push(MenuRow::Group("plugin"));
                 }
             }
@@ -1228,10 +1228,10 @@ pub fn menu_rows(open_group: Option<&str>, plugin_items: usize) -> Vec<MenuRow> 
     rows
 }
 
-/// 메뉴 막대의 그룹 키 — 플러그인 줄이 있을 때만 그 그룹을 끼운다.
-pub fn menu_bar(plugin_items: usize) -> Vec<&'static str> {
+/// 메뉴 막대의 그룹 키 — 서버 표면 줄이 있을 때만 그 그룹을 끼운다.
+pub fn menu_bar(surface_items: usize) -> Vec<&'static str> {
     let mut groups: Vec<_> = MENU_GROUPS.iter().map(|&(group, _)| group).collect();
-    if plugin_items > 0 {
+    if surface_items > 0 {
         groups.push("plugin");
     }
     groups.push("pytmux");
@@ -1239,8 +1239,8 @@ pub fn menu_bar(plugin_items: usize) -> Vec<&'static str> {
 }
 
 /// 막대에서 고른 항목의 목록. `pytmux` 에는 첫 낱개 항목부터 담는다.
-pub fn menu_bar_rows(bar_index: usize, plugin_items: usize) -> Vec<MenuRow> {
-    match menu_bar(plugin_items).get(bar_index) {
+pub fn menu_bar_rows(bar_index: usize, surface_items: usize) -> Vec<MenuRow> {
+    match menu_bar(surface_items).get(bar_index) {
         Some(&"pytmux") => MENU_TOPLEVEL
             .iter()
             .skip_while(|top| !matches!(top, MenuTop::Item(_)))
@@ -1250,7 +1250,7 @@ pub fn menu_bar_rows(bar_index: usize, plugin_items: usize) -> Vec<MenuRow> {
                 MenuTop::Group(_) => None,
             })
             .collect(),
-        Some(&group) => menu_rows(Some(group), plugin_items),
+        Some(&group) => menu_rows(Some(group), surface_items),
         None => Vec::new(),
     }
 }
@@ -1400,7 +1400,7 @@ pub struct PaletteEntry {
     pub name: &'static str,
     /// 팔레트 탭 그룹 — **파이썬 `clientutil.COMMANDS` 의 세 번째 칸** 그대로다.
     ///
-    /// 손으로 옮기지 않는다: `scripts/gen_categories.py` 가 정본(+플러그인 레지스트리)에서
+    /// 손으로 옮기지 않는다: `scripts/gen_categories.py` 가 정본(+기능 레지스트리)에서
     /// 뽑은 `tests/fixtures/categories.json` 과 `category_conformance.rs` 가 대조한다.
     /// 정본이 모르는 이름(우리 전용 별칭 등)만 그 테스트의 허용 목록에 이름으로 적힌다.
     pub cat: &'static str,
@@ -1509,7 +1509,7 @@ pub static PALETTE: &[PaletteEntry] = &[
     // 파이썬 팔레트에는 없는 이름이다(저쪽 입구는 상태줄 버튼뿐). 배지 동선을 모르는
     // 사람에게 입구를 하나 더 두는 것이라, 우리 쪽에만 있는 것이 낫다고 봤다.
     pe("status", "설정/기타", Action::ShowInfoTabs),
-    // 같은 플러그인의 다른 토글 — 파이썬도 `prompt-clear` 로 기여한다.
+    // 같은 기능의 다른 토글 — 파이썬도 `prompt-clear` 로 기여한다.
     pe("prompt-clear", "Claude", Action::TogglePromptClear),
     // UI 언어(파이썬 `lang` — 인자 폼에서 한국어/English 를 고른다).
     pe("lang", "설정/기타", Action::ShowCommandOptions("lang")),
@@ -1565,7 +1565,7 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("display-panes", "패널", Action::ShowPaneNumbers),
     pe("menu", "설정/기타", Action::ShowMenu),
     pe("notice-history", "설정/기타", Action::ShowNotices),
-    // 화면에서 뺀 요약 구역의 새 입구다(§10-21ⓓ). 정본에도 섰다 — `blocks` 플러그인이 같은
+    // 화면에서 뺀 요약 구역의 새 입구다(§10-21ⓓ). 정본에도 섰다 — `blocks` 기능이 같은
     // 이름을 팔레트에 싣고 범용 `InfoScreen` 으로 띄운다(pytmux-538 · pytmux-626).
     pe("summary", "설정/기타", Action::ShowSummary),
     // ★ GUI 만의 판(pytmux-375). 정본의 커서는 **호스트 단말의 하드웨어 커서**라
@@ -1581,7 +1581,7 @@ pub static PALETTE: &[PaletteEntry] = &[
     //   GUI 에는 잴 것이 없다"* 였는데, 이제 **제 런타임을 재는 판**이 생겨 그 사유가
     //   사라졌다. 면제와 분류는 다른 일이고, 없앤 것은 뒤엣것(「GUI 에 아직 없다」)이다.
     pe("debug-stats", "설정/기타", Action::ShowDebugStats),
-    // 블록 고르기 모드(pytmux-18) — 정본에도 섰다(pytmux-469 · `blocks` 플러그인이 같은 이름을
+    // 블록 고르기 모드(pytmux-18) — 정본에도 섰다(pytmux-469 · `blocks` 기능이 같은 이름을
     // 팔레트에 싣는다 · pytmux-626). 키(`esc b`)가 주 입구이고 팔레트는 그 키를 모르는
     // 사람의 입구다 — 요약 판(위)이 목록을 **보여 주는** 자리라면 이쪽은 캔버스 위에서
     // 그 블록을 **집는** 자리다.
@@ -1593,7 +1593,7 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("font-scale-reset", "설정/기타", Action::FontScaleReset),
     pe("clock-mode", "설정/기타", Action::ToggleClock),
     pe("calendar-mode", "설정/기타", Action::ToggleCalendar),
-    // ★ 명시적 켜기/끄기(§10-21ⓡ). 이 넷이 코어 표에 **있어야** 플러그인 줄에서 빠지고
+    // ★ 명시적 켜기/끄기(§10-21ⓡ). 이 넷이 코어 표에 **있어야** 서버 표면 줄에서 빠지고
     //   우리가 실행한다 — 없으면 "팔레트엔 보이는데 눌러도 안 먹는" 줄이 된다.
     pe("open-clock", "설정/기타", Action::SetOverlay { name: "clock", on: true }),
     pe("close-clock", "설정/기타", Action::SetOverlay { name: "clock", on: false }),
@@ -1601,9 +1601,9 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("close-calendar", "설정/기타", Action::SetOverlay { name: "calendar", on: false }),
     // 정본은 세 모드지만 우리에게 있는 것은 pane(오버레이) 하나다 — Action 주석 참조.
     pe("usage-view", "Claude", Action::ToggleUsageView),
-    // ★ 서버가 이미 받고 있던 플러그인 토글들(pytmux-35). 이름이 코어 표에 **있어야**
-    //   플러그인 줄에서 빠지고 우리가 실행한다 — 없으면 "보이는데 안 먹는" 줄이 된다.
-    //   대응은 정본 훅이 치는 액션 이름 그대로다(`plugins/claude-code/__init__.py`).
+    // ★ 서버가 이미 받고 있던 기능 토글들(pytmux-35). 이름이 코어 표에 **있어야**
+    //   서버 표면 줄에서 빠지고 우리가 실행한다 — 없으면 "보이는데 안 먹는" 줄이 된다.
+    //   대응은 정본 훅이 치는 액션 이름 그대로다(`pytmuxlib/claude/__init__.py`).
     pe("auto-retry", "Claude", Action::PluginToggle { action: "set_claude_auto_retry" }),
     pe("auto-token-on-exit", "Claude", Action::PluginToggle { action: "set_auto_token_on_exit" }),
     pe("claude-token-debug", "Claude", Action::PluginToggle { action: "set_token_debug" }),
@@ -1628,7 +1628,7 @@ pub fn palette_matches(filter: &str) -> Vec<usize> {
     palette_matches_in(None, filter)
 }
 
-/// 팔레트 **탭 순서** — 파이썬 `CommandListScreen` 이 `COMMANDS + plugins.commands` 의
+/// 팔레트 **탭 순서** — 파이썬 `CommandListScreen` 이 `COMMANDS` + 서버 표면 명령의
 /// 카테고리 등장 순서로 만드는 그 차례에서, 우리가 실제로 가진 것만 남긴 것이다.
 ///
 /// 왜 `PALETTE` 를 훑어 만들지 않나: 저 표는 **고르는 손버릇** 순으로 늘어놓은 것이라
@@ -1740,19 +1740,19 @@ pub fn palette_matches_with<'a>(
     hits.into_iter().map(|(_, i)| i).collect()
 }
 
-/// 같은 규칙으로 **플러그인이 기여한 명령**을 거른다(설계 Tier A).
+/// 같은 규칙으로 **기능이 기여한 명령**을 거른다(설계 Tier A).
 ///
 /// 코어 표와 갈라 두는 이유: 코어 표는 `static` 이라 자리(index)로 가리킬 수 있지만
-/// 플러그인 목록은 **서버가 주는 런타임 값**이라 자리를 못 박는다. 그래서 이름·설명·분류를
+/// 기능 목록은 **서버가 주는 런타임 값**이라 자리를 못 박는다. 그래서 이름·설명·분류를
 /// 받아 **걸린 자리**만 돌려주고, 무엇을 그릴지는 호출부가 정한다.
 ///
 /// 등급 규칙은 [`palette_matches_with`] 와 **같은 것을 쓴다** — 두 목록이 다른 규칙으로
-/// 걸리면 같은 글자에 코어 명령만 걸리거나 플러그인 명령만 걸리는 일이 생긴다.
+/// 걸리면 같은 글자에 코어 명령만 걸리거나 서버 표면 명령만 걸리는 일이 생긴다.
 ///
 /// 이름·설명·분류를 **빌려서** 받는다(`'static` 이 아니다) — 서버가 준 값은 런타임
 /// `String` 이라 `'static` 을 요구하면 호출부가 이 함수를 못 쓰고 규칙을 다시 적게 된다
 /// (실제로 그렇게 갈라져 있었다: 팔레트가 등급 정렬 없는 자기 규칙으로 걸렀다).
-pub fn palette_matches_plugin<'a>(
+pub fn palette_matches_surface<'a>(
     cat: Option<&str>,
     filter: &str,
     rows: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
@@ -1773,7 +1773,7 @@ pub fn palette_matches_plugin<'a>(
     hits.into_iter().map(|(_, i)| i).collect()
 }
 
-/// 이름·설명 하나를 등급으로. [`palette_matches_with`] 와 플러그인 쪽이 **같은 규칙**을
+/// 이름·설명 하나를 등급으로. [`palette_matches_with`] 와 기능 쪽이 **같은 규칙**을
 /// 쓰게 하는 자리다(둘이 갈리면 같은 글자에 한쪽만 걸린다).
 fn rank_of(name: &str, needle: &str, desc: &str, raw: &str) -> Option<u8> {
     Some(if name == needle {

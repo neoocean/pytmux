@@ -2,7 +2,7 @@
 //!
 //! # 무엇을 푸나
 //!
-//! 플러그인 화면의 줄은 `dir`·`hidden`·`drive`·`tagged`·`archive` 같은 **이름**을 달고
+//! 스펙 화면의 줄은 `dir`·`hidden`·`drive`·`tagged`·`archive` 같은 **이름**을 달고
 //! 온다([`crate::session::PluginRow::tag`]). 서버는 이름만 싣는다 — hex 를 실으면 서버가
 //! UI 를 알게 된다(설계 §10 위험표). 값으로 바꾸는 것은 여기다.
 //!

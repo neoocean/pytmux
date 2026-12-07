@@ -37,14 +37,13 @@ NL = chr(10)
 
 
 def _plugin_tree(dst):
-    """정본 기능 패키지만 떠 온 가짜 루트. 생성기는 `<루트>/pytmuxlib/plugins` 와 코어로
-    이사한 기능 패키지(`PLUGIN_MODULES` — pytmux-805 S06)를 읽는다."""
+    """정본 기능 패키지만 떠 온 가짜 루트. 생성기는 `<루트>/pytmuxlib/features.py` 의
+    `FEATURE_PACKAGES`(pytmux-812 S13a)와 그 목록의 패키지를 읽는다."""
     ignore = shutil.ignore_patterns("__pycache__")
-    src = os.path.join(ROOT, "pytmuxlib", "plugins")
-    shutil.copytree(src, os.path.join(dst, "pytmuxlib", "plugins"), ignore=ignore)
+    os.makedirs(os.path.join(dst, "pytmuxlib"), exist_ok=True)
+    shutil.copy(os.path.join(ROOT, "pytmuxlib", "features.py"),
+                os.path.join(dst, "pytmuxlib", "features.py"))
     for name, modname in harness.FEATURE_MODULES.items():
-        if modname.startswith("pytmuxlib.plugins."):
-            continue                                   # 위에서 통째로 떴다
         parts = modname.split(".")
         # 하위 기능 패키지(`claude/exitbang` 등 — S07)는 품은 쪽을 뜰 때 이미 따라왔다.
         shutil.copytree(harness.feature_dir(name), os.path.join(dst, *parts), ignore=ignore,
@@ -89,7 +88,7 @@ async def test_a_hole_we_could_not_resolve_still_names_its_line():
     """반대쪽 계약 — `unresolved` 는 줄 번호를 **그대로** 든다(참고가 아니라 진단이다)."""
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
-        pdir = root / "pytmuxlib" / "plugins" / "probe"
+        pdir = root / "pytmuxlib" / "probe"
         os.makedirs(pdir)
         # 스펙은 **3번째 줄**에서 열린다 — `kind` 가 글자도 매개변수도 아니라 못 푼다.
         src = NL.join([
@@ -102,9 +101,9 @@ async def test_a_hole_we_could_not_resolve_still_names_its_line():
             "",
         ])
         (pdir / "__init__.py").write_text(src, encoding="utf-8")
-        # 생성기는 기능 목록을 정본 `plugins/__init__.py` 의 `PLUGIN_MODULES` 에서 읽는다.
-        (root / "pytmuxlib" / "plugins" / "__init__.py").write_text(
-            'PLUGIN_MODULES = ("pytmuxlib.plugins.probe",)' + NL, encoding="utf-8")
+        # 생성기는 기능 목록을 정본 `pytmuxlib/features.py` 의 `FEATURE_PACKAGES` 에서 읽는다.
+        (root / "pytmuxlib" / "features.py").write_text(
+            'FEATURE_PACKAGES = ("pytmuxlib.probe",)' + NL, encoding="utf-8")
 
         data = gen_plugin_screens.collect(root)
 

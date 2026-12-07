@@ -10,9 +10,9 @@
 이제 기능은 코어 패키지이고(S06·S07) 늘 실린다. 그래서:
 
 - 훅마다 이 모듈의 함수 하나가 **기능을 이름으로, 정해진 차례로** 부른다. 차례는 종전
-  레지스트리 순회 차례(`plugins.PLUGIN_MODULES` — 옛 디렉터리 이름 정렬) 그대로다 — 키·클릭은
+  레지스트리 순회 차례(`features.FEATURE_PACKAGES` — 옛 디렉터리 이름 정렬) 그대로다 — 키·클릭은
   «첫 처리자가 먹는다» 라 차례가 곧 결과다. `tests/test_clientfeatures.py` 가 그 차례를
-  `PLUGIN_MODULES` 와 대조한다(차례 오라클).
+  `FEATURE_PACKAGES` 와 대조한다(차례 오라클).
 - 진입점은 앱 클래스의 정식 메서드다(`FeatureAppMixin`). `getattr` 방어는 지웠다.
 - 상태는 `init_state(app)` 가 앱마다 1회 세운다(종전 `attach_client` 순회).
 
@@ -55,8 +55,8 @@ def _blocks():
 #: `blocks` 가 이것을 싣지 않으면 서버는 블록 프레임을 한 바이트도 안 보낸다(§10-13).
 CAPS = ("blocks",)
 
-#: `init_state` 의 차례 — 종전 `attach_client` 순회 차례(`PLUGIN_MODULES` 에서 진입점 없는
-#: `claude.exitbang` 을 뺀 것). 차례 오라클이 `PLUGIN_MODULES` 와 대조한다.
+#: `init_state` 의 차례 — 종전 `attach_client` 순회 차례(`FEATURE_PACKAGES` 에서 진입점 없는
+#: `claude.exitbang` 을 뺀 것). 차례 오라클이 `FEATURE_PACKAGES` 와 대조한다.
 INIT_ORDER = (_blocks_pkg, _calendar, _claude, namesync, prompthistory, resume, usageview,
               clock, ime, mdir, ncd, p4changes, rec)
 

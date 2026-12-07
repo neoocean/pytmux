@@ -76,7 +76,7 @@ async def test_registry_has_no_disable_machinery():
     for member in RETIRED_REGISTRY_MEMBERS:
         assert not hasattr(reg, member), f"Registry.{member} 가 돌아왔다"
     # 발견된 전부가 활성이다 — 끌 길이 없다.
-    found = {getattr(p, "name", "") for p in reg.plugins}
+    found = {getattr(p, "NAME", "") for p in reg.plugins}
     assert {"rec", "clock", "claude-code"} <= found, found
 
 
@@ -137,8 +137,6 @@ async def test_boot_with_legacy_disabled_plugins_keeps_everything_on():
             json.dump({"disabled_plugins": ["clock", "ncd", "rec"]}, f)
         import pytmux
         srv2 = pytmux.Server(sock)
-        names = {getattr(p, "name", "") for p in srv2.plugins.plugins}
-        assert {"clock", "ncd", "rec"} <= names, "옛 끄기 값이 플러그인을 껐다"
         # 서버 표면(GUI 의 정본)이 그 명령들을 그대로 싣는다(pytmux-807 S08 — 자료는 정적 표).
         cmds = {c["name"] for c in srv2._plugin_surface()["commands"]}
         assert {"clock-mode", "ncd", "capture-output"} <= cmds

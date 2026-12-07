@@ -27,7 +27,7 @@
 **Claude 는 OSC 를 안 보낸다.** 그래서 Claude 패널의 경계는 화면 글의 프롬프트 마커에서
 나오고, 그 판정은 `claude/promptblocks.py` 에 있다 — 같은 `blocks` 메시지로
 가므로 **클라는 둘을 구별하지 않는다**(고르기·강조·복사가 한 벌). 한 패널에 둘 다 걸릴 수
-있어서 누가 이기는지는 `Registry._blocks_sources`(`blocks_rank`)가 정한다. 이 디렉토리를
+있어서 누가 이기는지는 `featurecalls_io.pane_blocks` 의 차례(Claude 턴 먼저)가 정한다. 이 디렉토리를
 지우면 셸 블록만 사라지고 Claude 턴은 남는다.
 """
 from .segment import MAX_BLOCKS, Segmenter, row_span
@@ -117,102 +117,49 @@ def init_client(app):
     _init(app)
 
 
-class _BlocksPlugin:
-    """레지스트리가 훅을 찾아가는 객체. 실제 로직은 위 모듈 함수들에 있다."""
+#: 기능 이름(옛 `PLUGIN.name` — 글자 그대로).
+NAME = "blocks"
 
-    name = "blocks"
-    description = "셸 통합(OSC 133)으로 명령 경계를 감지해 블록을 클라에 보낸다"
-    category = "복사/버퍼"
+#: 페더레이션: 이 서버가 업스트림에 붙을 때 광고할 능력. 이게 있어야 업스트림이
+#: 블록을 내려보내고, 원격 탭을 보는 클라도 블록을 받는다. `cwd` 도 여기서 나온다 —
+#: 안 광고하면 원격 탭에서만 조용히 경로가 안 풀린다.
+upstream_caps = ("blocks", "cwd")
 
-    #: 페더레이션: 이 서버가 업스트림에 붙을 때 광고할 능력. 이게 있어야 업스트림이
-    #: 블록을 내려보내고, 원격 탭을 보는 클라도 블록을 받는다. `cwd` 도 여기서 나온다 —
-    #: 안 광고하면 원격 탭에서만 조용히 경로가 안 풀린다.
-    upstream_caps = ("blocks", "cwd")
+# 코어가 부르는 것: OSC(`pane_osc`) · flush 의 보낼 것 묻기(`blocks_dirty`·`blocks_wire`·
+# `clear_blocks_dirty`) · 패널 cwd(`pane_cwd`) — 위 모듈 함수 그대로다(`featurecalls_*`).
+# 정본 클라 쪽은 `clientside` 모듈 함수를 `clientfeatures` 가 지연 import 해 직접 부른다
+# (hello 능력 `blocks` 도 `clientfeatures.CAPS` 에 있다).
 
-    #: 코어가 OSC 를 넘겨 주는 훅.
-    pane_osc = staticmethod(pane_osc)
-    #: flush 가 보낼 것이 있는지 묻는 훅.
-    blocks_dirty = staticmethod(blocks_dirty)
-    blocks_wire = staticmethod(blocks_wire)
-    clear_blocks_dirty = staticmethod(clear_blocks_dirty)
-    #: 패널 cwd(경로 존의 기준). 블록과 갈라 내주는 이유는 함수 docstring.
-    pane_cwd = staticmethod(pane_cwd)
-
-    # ---- 셸 통합 자동 주입(pytmux-791) ----
-
-    def shell_launch(self, server, argv, env):
-        from .launch import shell_launch
-        return shell_launch(server, argv, env)
-
-    def server_opts_init(self, server, opts):
-        v = (opts.get("plugin_opts") or {}).get("shell_integration", True)
-        server.shell_integration = bool(v)
-
-    def server_opts_serialize(self, server):
-        return {"shell_integration": bool(getattr(server, "shell_integration", True))}
-
-    def server_control(self, server, sess, c, args):
-        if c != "shell-integration":
-            return None
-        cur = bool(getattr(server, "shell_integration", True))
-        server.shell_integration = (True if "on" in args else
-                                    False if "off" in args else not cur)
-        server._save_opts()
-        return "on" if server.shell_integration else "off"
-
-    # ---- 클라이언트 측(pytmux-469) ----
-    #
-    # ⛔ **지연 import** 다. `clientside` 는 rich/Textual 을 건드리므로 서버 프로세스가
-    #    그것을 읽으면 안 된다(rec 플러그인과 같은 규율).
-
-    #: 정본 클라가 hello 에 실을 능력. 이게 없으면 블록 프레임이 안 온다.
-    client_caps = ("blocks",)
-
-    def attach_client(self, app):
-        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
-
-    def handle_message(self, app, msg):
-        from .clientside import handle_message
-        return handle_message(app, msg)
-
-    def handle_command(self, app, c, args):
-        from .clientside import handle_command
-        return handle_command(app, c, args)
-
-    def client_mode_key(self, app, event):
-        from .clientside import client_mode_key
-        return client_mode_key(app, event)
-
-    def client_render_after(self, app, cells, W, H):
-        from .clientside import client_render
-        client_render(app, cells, W, H)
-
-    def client_click(self, app, x, y, button):
-        from .clientside import client_click
-        return client_click(app, x, y, button)
-
-    def client_band_click(self, app, x, y, button):
-        from .clientside import client_band_click
-        return client_band_click(app, x, y, button)
-
-    def client_hit(self, app, x, y):
-        from .clientside import client_hit
-        return client_hit(app, x, y)
-
-    def client_statusbar_badges(self, app, status, segs, w, w0=None):
-        from .clientside import client_statusbar_badges
-        return client_statusbar_badges(app, status, segs, w, w0)
-
-    def client_panes_changed(self, app, live_ids):
-        from .clientside import forget_panes
-        forget_panes(app, live_ids)
+# ---- 셸 통합 자동 주입(pytmux-791) ----
 
 
-PLUGIN = _BlocksPlugin()
+def shell_launch(server, argv, env):
+    from .launch import shell_launch
+    return shell_launch(server, argv, env)
+
+
+def server_opts_init(server, opts):
+    v = (opts.get("plugin_opts") or {}).get("shell_integration", True)
+    server.shell_integration = bool(v)
+
+
+def server_opts_serialize(server):
+    return {"shell_integration": bool(getattr(server, "shell_integration", True))}
+
+
+def server_control(server, sess, c, args):
+    if c != "shell-integration":
+        return None
+    cur = bool(getattr(server, "shell_integration", True))
+    server.shell_integration = (True if "on" in args else
+                                False if "off" in args else not cur)
+    server._save_opts()
+    return "on" if server.shell_integration else "off"
+
 
 __all__ = [
     "MAX_BLOCKS",
-    "PLUGIN",
+    "NAME",
     "blocks_dirty",
     "blocks_wire",
     "clear_blocks_dirty",

@@ -251,7 +251,7 @@ const REMOTE_PINK_DIM: ColorU = ColorU { r: 0xaf, g: 0x5f, b: 0x87, a: 0xff };
 const CLAUDE_DONE_AMBER: ColorU = ColorU { r: 0xfe, g: 0xa6, b: 0x2b, a: 0xff };
 
 
-/// 한/영 배지를 다시 묻는 주기. **정본과 같은 값**이다(`plugins/ime-indicator/__init__.py`
+/// 한/영 배지를 다시 묻는 주기. **정본과 같은 값**이다(`pytmuxlib/ime/__init__.py`
 /// 의 `si(0.05, …)`).
 ///
 /// # 왜 0.3초가 아닌가 (pytmux-378)
@@ -631,9 +631,9 @@ pub struct SessionView {
     /// 실패한 붙여넣기(원격 전송 실패)의 **경고 문구는 그대로다** — 이 그림은 겹쳐 뜨는
     /// 것이지 알림 자리를 밀어내지 않는다.
     pasted_thumb: Option<PastedThumb>,
-    /// 플러그인 판의 **탭 띠** 칸들의 마우스 상태(pytmux-130 ⑴) — 줄 풀(`panel_click_states`)
+    /// 스펙 판의 **탭 띠** 칸들의 마우스 상태(pytmux-130 ⑴) — 줄 풀(`panel_click_states`)
     /// 과 번호가 겹치면 안 되므로 따로 든다.
-    plugin_tab_click_states: std::cell::RefCell<Vec<MouseStateHandle>>,
+    spec_tab_click_states: std::cell::RefCell<Vec<MouseStateHandle>>,
     /// 드래그 중인 탭(리스트 위치) — 판정은 core `drag_drop`(G9w · TUI 와 한 벌).
     tab_drag: Option<usize>,
     preview_hover: Option<(i64, Instant)>,
@@ -946,13 +946,13 @@ pub struct SessionView {
     canvas_slack: std::rc::Rc<std::cell::Cell<f32>>,
 }
 
-/// 팔레트 한 줄의 정체 — 코어 표의 자리이거나 플러그인이 기여한 자리다(설계 Tier A).
+/// 팔레트 한 줄의 정체 — 코어 표의 자리이거나 서버 표면이 실은 자리다(설계 Tier A).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PaletteHit {
     /// `base::PALETTE` 의 자리.
     Core(usize),
     /// `state.plugin_surface().commands` 의 자리(서버가 준 런타임 목록).
-    Plugin(usize),
+    Feature(usize),
 }
 
 /// 팔레트에서 고른 줄이 일으키는 일.
@@ -960,9 +960,9 @@ enum PaletteHit {
 enum PalettePick {
     /// 코어 액션 — **액션으로 되돌려 같은 길**을 태운다(확인 화면 등을 건너뛰지 않게).
     Action(Action),
-    /// 플러그인 명령 이름 — 이름만 서버로 보내고(`PluginCmd`) 화면이 필요한 명령은 서버가
+    /// 서버 표면의 명령 이름 — 이름만 서버로 보내고(`PluginCmd`) 화면이 필요한 명령은 서버가
     /// 스펙으로 연다(`Screen::PluginView` · pytmux-35 · 종전 «실행 화면은 아직 없다»는 낡은 말 · pytmux-626).
-    Plugin(String),
+    Feature(String),
 }
 
 impl PalettePick {
@@ -976,7 +976,7 @@ impl PalettePick {
                 .iter()
                 .find(|e| e.action == *action)
                 .map(|e| e.name.to_owned()),
-            PalettePick::Plugin(name) => Some(name.clone()),
+            PalettePick::Feature(name) => Some(name.clone()),
         }
     }
 }
@@ -1168,7 +1168,7 @@ impl SessionView {
             chrome: Default::default(),
             chrome_click_states: Default::default(),
             pasted_thumb: None,
-            plugin_tab_click_states: Default::default(),
+            spec_tab_click_states: Default::default(),
             panel_click_states: Default::default(),
             menu_page_rows: Default::default(),
             titlebar_click_states: Default::default(),
@@ -1812,7 +1812,7 @@ impl SessionView {
         //   `Chosen(row)` 의 row 는 **그때 걸러져 있던 목록** 안 자리라, 되돌릴 때 쓰는
         //   필터와 분류가 둘 다 그때 것이어야 한다. 하나라도 어긋나면 분류 탭에서 고른
         //   줄이 엉뚱한 명령을 실행한다 — 조용히 틀리는 부류다.
-        // 분류 이름은 **옮겨 담는다** — 플러그인이 낸 분류가 섞이면서 이 값이 화면
+        // 분류 이름은 **옮겨 담는다** — 서버가 낸 분류가 섞이면서 이 값이 화면
         // 상태에서 빌린 것이 됐고, 그 아래에서 `screens.press` 가 그것을 빌려야 한다.
         let cat_before = self.screens.palette_cat().map(str::to_owned);
         // 메뉴도 같다 — `Chosen(row)` 의 row 는 **그때 보이던 층**의 자리다(계층화 뒤로는
@@ -1824,35 +1824,35 @@ impl SessionView {
         // 고른 줄도 키를 먹기 **전에** 잡는다 — 판을 닫는 키는 그 자리에서 선택을
         // 0 으로 되돌리므로, 한 판 물러난 뒤에 물어보면 이미 늦다.
         let selected_before = self.screens.selected();
-        // ★ 플러그인 화면의 **글자 키**는 스펙이 정한다(설계 P5 — `ncd` 의 `c` = 여기로
+        // ★ 스펙 화면의 **글자 키**는 스펙이 정한다(설계 P5 — `ncd` 의 `c` = 여기로
         //   cd). 화면 키 처리보다 먼저 보는 이유: 목록 화면에서 글자는 원래 "닫기"라
         //   뒤에 두면 우리 키가 그 판을 먼저 닫는다. 표에 있는 글자만 먹는다.
         // ★ 타이핑 찾기(pytmux-611·612)의 선언·줄 이름을 core 에 **키 직전에** 넣는다 —
-        //   찾는 중의 Backspace/Esc 는 스펙 표보다 먼저 찾기의 것이다(`plugin_find_owns`).
+        //   찾는 중의 Backspace/Esc 는 스펙 표보다 먼저 찾기의 것이다(`spec_find_owns`).
         if self.screens.top() == Some(Screen::PluginView) {
             self.sync_plugin_find();
         }
         if self.screens.top() == Some(Screen::PluginView)
-            && !self.screens.plugin_find_owns(key, mods)
+            && !self.screens.spec_find_owns(key, mods)
             && let Some((id, act)) = self.state.plugin_screen().and_then(|spec| {
                 spec.key_action(key, mods).map(|a| (spec.id.clone(), a.to_owned()))
             })
         {
             // 액션 키가 나가면 찾기는 끝난다(정본 `_set_find("")`).
-            self.screens.clear_plugin_find();
+            self.screens.clear_spec_find();
             // ★ `@` 로 시작하는 이름은 **이 클라의 손**이다(pytmux-615 — 정본 namesync 의
             //   `j`/`k` = ↓/↑). 서버에 보낼 뜻이 없으니 core 의 그 키로 바꿔 누른다.
             if let Some(nav) = proto::session::PluginScreen::local_key(&act) {
                 match nav {
                     Some(nav) => {
                         self.screens.press(nav, Mods::NONE);
-                        self.settle_plugin_cursor();
+                        self.settle_spec_cursor();
                     }
                     None => log::debug!("모르는 클라 로컬 액션: {act}"),
                 }
                 return true;
             }
-            // `End` 가 두고 간 `usize::MAX` 를 실재하는 줄로 접는다(`plugin_view_chosen` 과
+            // `End` 가 두고 간 `usize::MAX` 를 실재하는 줄로 접는다(`spec_view_chosen` 과
             // 같은 규약) — 안 접으면 `End` 다음 `F5` 가 `input: None` 을 실어 보낸다.
             let rows = self.state.plugin_screen().map_or(0, |spec| spec.rows.len());
             let row = self.screens.selected().min(rows.saturating_sub(1));
@@ -1867,7 +1867,7 @@ impl SessionView {
             return true;
         }
         // ★ 다열 판(설계 §4.3 `panel`)의 ←→·PgUp/PgDn 은 **열/판 단위**다. 그 기하는
-        //   칸 예산이 정하므로 그리는 쪽만 알고, 뜻은 core 가 든다(`set_plugin_grid`).
+        //   칸 예산이 정하므로 그리는 쪽만 알고, 뜻은 core 가 든다(`set_spec_grid`).
         //   ⚠ **열 때가 아니라 여기서** 넣는다 — 창이 바뀌면 열당 줄 수가 함께 바뀐다.
         // 알림 이력의 커서는 **목록 길이로 접는다**(pytmux-539) — `End` 가 두고 간
         // `usize::MAX` 위에서 `↑` 가 헛돌지 않게(목록 판의 `clamp` 와 같은 규약).
@@ -1878,15 +1878,15 @@ impl SessionView {
         }
         if self.screens.top() == Some(Screen::PluginView) {
             let (per_col, cols) = self.panel_grid();
-            self.screens.set_plugin_grid(per_col, cols);
+            self.screens.set_spec_grid(per_col, cols);
             // 띠의 뷰 탭 수도 같은 때 넣는다(pytmux-516) — 뜻은 core 가, 띠는 스펙이.
             let tabs = self.state.plugin_screen().map_or(0, |s| s.cyclable_tabs());
-            self.screens.set_plugin_tabs(tabs);
+            self.screens.set_spec_tabs(tabs);
             // 이 키가 위에 판을 쌓을 수 있다(`s` → 시나리오) — 지금 커서를 이 판에 적어 둬야
             // 그 판이 걷힐 때 제자리로 돌아온다(pytmux-638 ③).
             self.state.hold_plugin_selection(self.screens.selected());
         }
-        // 설정·플러그인·커서 판의 높이·줄 수(pytmux-627 ① — 항해 키 넷이 창만 굴린다).
+        // 설정·기능·커서 판의 높이·줄 수(pytmux-627 ① — 항해 키 넷이 창만 굴린다).
         self.sync_list_view();
         // 팔레트의 인자 자리 후보가 볼 이력(pytmux-621) — 어느 입구로 열었든(작성창 위 포함)
         // 키 직전에 넣는다. 이력의 주인은 이 뷰의 arghist 파일이다(core 에 IO 가 없다).
@@ -1899,13 +1899,13 @@ impl SessionView {
             // ★ 정보 팝업은 **자리 맞추기가 먼저다** — `←→` 가 넘긴 자리를 접고 `↑↓` 가
             //   민 커서를 자른 뒤라야 아래 `Applied` 가 **실재하는 줄**을 가리킨다.
             self.settle_info_tabs();
-            // 설정·플러그인 판도 같다(pytmux-374 ⑶) — `End`·`PageDown` 이 두고 간 자리를
+            // 설정·스펙 판도 같다(pytmux-374 ⑶) — `End`·`PageDown` 이 두고 간 자리를
             // 여기서 접어야 뒤따르는 `Applied`/`AppliedDir` 이 실재하는 줄을 가리킨다.
             self.settle_settings_cursor();
-            // 플러그인 글 판도 같다(pytmux-184 ⑵) — 끝에서 더 눌러 둔 만큼 `↑` 가 헛돈다.
-            self.settle_plugin_scroll();
-            // 그리고 플러그인 **목록** 판(pytmux-432) — 위 셋 중 어느 것도 그 판을 안 봤다.
-            self.settle_plugin_cursor();
+            // 기능 글 판도 같다(pytmux-184 ⑵) — 끝에서 더 눌러 둔 만큼 `↑` 가 헛돈다.
+            self.settle_spec_scroll();
+            // 그리고 기능 **목록** 판(pytmux-432) — 위 셋 중 어느 것도 그 판을 안 봤다.
+            self.settle_spec_cursor();
             // 고른 것을 **뷰가 해석한다** — core 는 목록의 내용을 모른다(그 경계 덕에
             // 목록 화면이 늘어도 core 는 그대로다).
             match outcome {
@@ -1941,13 +1941,13 @@ impl SessionView {
                         }));
                     }
                 }
-                // 플러그인이 준 목록에서 골랐다 — **그 줄의 뜻**을 되돌려준다(P4).
+                // 서버가 준 목록에서 골랐다 — **그 줄의 뜻**을 되돌려준다(P4).
                 ScreenKey::Chosen(row) if screen_before == Some(Screen::PluginView) => {
-                    self.plugin_view_chosen(row);
+                    self.spec_view_chosen(row);
                 }
                 // 띠의 이웃 탭으로(pytmux-516) — 탭을 **누른 것과 같은 길**이다.
                 ScreenKey::TabCycle(forward) => {
-                    self.plugin_tab_cycle(forward);
+                    self.spec_tab_cycle(forward);
                 }
                 // 알림 이력의 `c`(pytmux-539) — 고른 알림의 **전문**을 클립보드로.
                 ScreenKey::CopyRow(row) if screen_before == Some(Screen::Notices) => {
@@ -1967,19 +1967,19 @@ impl SessionView {
                         Some(base::MenuRow::Item(entry)) => {
                             self.run_command_run(base::cmdline::menu_run(entry.key, entry.action));
                         }
-                        // 플러그인 줄은 **그 플러그인의 명령 이름**이다(정본 계약).
+                        // 서버 표면 줄은 **그 기능의 명령 이름**이다(정본 계약).
                         // 우리가 네이티브로 든 이름이면 그 액션을 타고(시계·달력),
                         // 아니면 팔레트와 **같은 알림**을 남긴다 — 조용히 버리면 사용자는
                         // 자기가 잘못 골랐다고 읽는다(설계 §8-5).
                         Some(base::MenuRow::Plugin(i)) => {
                             let key = self
                                 .screens
-                                .plugins()
+                                .surface()
                                 .menu_items
                                 .get(*i)
                                 .map(|item| item.key.clone());
                             if let Some(key) = key {
-                                match base::plugins::native_action(&key) {
+                                match base::feature_surface::native_action(&key) {
                                     Some(action) => {
                                         self.apply_action(action);
                                     }
@@ -2037,7 +2037,7 @@ impl SessionView {
                             Some(PalettePick::Action(action)) => {
                                 self.run_command_run(base::cmdline::palette_run(action));
                             }
-                            // ★ 플러그인 명령은 **이름만 보낸다**(pytmux-35). 종전에는
+                            // ★ 서버 표면 명령은 **이름만 보낸다**(pytmux-35). 종전에는
                             //   전부 "화면을 달라"(`plugin_open`)였는데, 상태를 바꾸는
                             //   명령에는 통째로 틀린 길이라 서버가 거절했고 사용자에게는
                             //   죽은 줄로 보였다 — 팔레트에 보이는데 안 먹는 줄 열여덟이
@@ -2048,7 +2048,7 @@ impl SessionView {
                             //   서버와 갈리고, 갈린 순간 명령은 **조용히** 죽는다(이
                             //   결함이 생긴 원인 그대로). 회신이 없으면 서버가 알림을
                             //   보낸다(설계 §8-5) — 조용히 끝나는 길은 어느 쪽에도 없다.
-                            Some(PalettePick::Plugin(name)) => {
+                            Some(PalettePick::Feature(name)) => {
                                 self.pending.push(Outgoing::Command(Command::PluginCmd {
                                     name,
                                     args: Vec::new(),
@@ -2062,9 +2062,9 @@ impl SessionView {
                         }
                     }
                 }
-                // 플러그인이 물은 것의 답 — 그 화면의 액션으로 되돌려준다.
-                ScreenKey::Answered(base::Prompt::PluginAsk, answer) => {
-                    self.answer_plugin_ask(Some(answer));
+                // 서버가 물은 것의 답 — 그 화면의 액션으로 되돌려준다.
+                ScreenKey::Answered(base::Prompt::SpecAsk, answer) => {
+                    self.answer_spec_ask(Some(answer));
                 }
                 ScreenKey::Answered(Prompt::SearchScrollback, answer) => {
                     let rows = self.search_rows.take();
@@ -2142,12 +2142,12 @@ impl SessionView {
                 ScreenKey::Closed if asking_before == Some(Prompt::SearchScrollback) => {
                     self.search_rows = None;
                 }
-                // 플러그인이 물은 것을 **취소**했다 — 아무 일도 안 일어나고, 그 스펙은
+                // 서버가 물은 것을 **취소**했다 — 아무 일도 안 일어나고, 그 스펙은
                 // 들고 있을 이유가 없다(다음에 열 때 낡은 물음이 되살아나면 안 된다).
-                ScreenKey::Closed if asking_before == Some(base::Prompt::PluginAsk) => {
-                    self.answer_plugin_ask(None);
+                ScreenKey::Closed if asking_before == Some(base::Prompt::SpecAsk) => {
+                    self.answer_spec_ask(None);
                 }
-                // 플러그인 화면을 `Esc` 로 닫았다 — **한 판 물러난다**(상세 → 목록).
+                // 스펙 화면을 `Esc` 로 닫았다 — **한 판 물러난다**(상세 → 목록).
                 // 서버에 다시 묻지 않는 이유: p4 를 또 부르면 느리고, 그 사이 목록이
                 // 달라지면 방금 보던 자리를 잃는다.
                 ScreenKey::Closed if screen_before == Some(Screen::PluginView) => {
@@ -2170,7 +2170,7 @@ impl SessionView {
                     if self.state.pop_plugin_screen() {
                         let is_list =
                             self.state.plugin_screen().is_some_and(|spec| spec.is_selectable());
-                        self.screens.open_plugin_view(is_list);
+                        self.screens.open_spec_view(is_list);
                         // ★ **보던 자리로** 돌아간다. 서버에 다시 안 묻는 이유가 "방금
                         //   보던 자리를 잃지 않으려고"인데, 정작 판을 닫는 키가 선택을
                         //   0 으로 되돌려 자리를 잃고 있었다(P4 부터 있던 구멍).
@@ -2508,7 +2508,7 @@ impl SessionView {
     /// 정본은 등급 기본값이 정한다(`clientnotices._SPEC` — `error` 만 `dismissable`) — 명시로
     /// 닫기를 거는 호출부는 없다. 연결이 끝난 줄(`ended`)은 지나가는 말이 아니라 지금 상태라
     /// 닫을 대상이 아니다(정본은 그때 앱이 끝난다).
-    /// 선택지 명령의 지금 값(pytmux-634) — 정본 `_option_current_value` 의 차례 그대로: 플러그인
+    /// 선택지 명령의 지금 값(pytmux-634) — 정본 `_option_current_value` 의 차례 그대로: 기능
     /// (`command_option_current` → 서버가 실은 status 칸) 먼저, 그다음 코어(`setting_current`).
     /// 모르는 것은 싣지 않는다(= 첫 선택지에서 시작 · 정본과 같다).
     fn palette_option_values(&self) -> Vec<(String, String)> {
@@ -2566,8 +2566,8 @@ impl SessionView {
         match badge {
             // 정본 `cur == "msg"` → `_dismiss_message` — `×` 를 누른 것과 같은 길이다.
             base::Badge::Message => self.chrome_click(base::chrome::ClickTarget::DismissMessage),
-            base::Badge::Plugin(i) => {
-                self.chrome_click(base::chrome::ClickTarget::PluginBadge(usize::from(i)))
+            base::Badge::ServerMark(i) => {
+                self.chrome_click(base::chrome::ClickTarget::ServerMark(usize::from(i)))
             }
             base::Badge::Perm => {
                 let Some((name, pane)) = self
@@ -3059,7 +3059,7 @@ impl SessionView {
             }
             // ★ 시계를 **서버가 그린다**(설계 Tier B · P3). 어느 패널이 시계 모드인지는
             //   여전히 이 클라만 아는 사실이라, 그 사실을 올려 보낸다(§4.4) — 무엇을
-            //   어떻게 그릴지는 플러그인이 정한다. 그림은 `plugin_cells` 로 온다.
+            //   어떻게 그릴지는 기능이 정한다. 그림은 `plugin_cells` 로 온다.
             Action::ToggleClock => {
                 self.push_overlay_toggle("clock");
                 return true;
@@ -3070,7 +3070,7 @@ impl SessionView {
                 self.push_overlay_set(name, on);
                 return true;
             }
-            // ★ 서버가 이미 받고 있던 플러그인 토글(pytmux-35). 값을 안 실으면 서버가
+            // ★ 서버가 이미 받고 있던 기능 토글(pytmux-35). 값을 안 실으면 서버가
             //   뒤집는다 — 현재값의 권위는 서버이고, 결과는 다음 status 로 따라온다.
             //   종전에는 이 이름들이 `plugin_open` 으로 가서 "화면 스펙 없음"으로 거절됐다.
             Action::PluginToggle { action } => {
@@ -3087,7 +3087,7 @@ impl SessionView {
             }
             // Claude 한도 오버레이도 같은 길이다(Tier B) — 그림·데이터는 서버가 든다
             // (`/usage` 스크랩은 서버가 하고, 한도 막대 줄도 서버가 만든다). 우리는
-            // **켠 사실**만 올린다. 오버레이 이름은 플러그인 디렉토리 이름 그대로다.
+            // **켠 사실**만 올린다. 오버레이 이름은 옛 플러그인 디렉토리 이름 그대로다(와이어 값 · 역사적 이름 · D1).
             Action::ToggleUsageView => {
                 self.push_overlay_toggle("claude-token-usage-view");
                 return true;
@@ -4393,7 +4393,7 @@ impl SessionView {
     /// 버튼을 아는 누름 — 왼쪽(1) · 가운데(2) · 오른쪽(3).
     ///
     /// 정본 `on_mouse_down` 은 **한 함수가 버튼을 다 받는다**: 몇 갈래만 왼쪽 전용이고
-    /// (플러그인 클릭 = 스티키·고정 프롬프트 바 · 밑줄 · Shift 의 앱 넘김 · 끌기 미결) 나머지
+    /// (기능 클릭 = 스티키·고정 프롬프트 바 · 밑줄 · Shift 의 앱 넘김 · 끌기 미결) 나머지
     /// (Ctrl 삼킴 · 오버레이 존 · Claude 존 · 경계 끌기 · 머리줄 · 앱 넘김 · `select_pane_id`)는
     /// 버튼을 안 가린다. 종전 GUI 는 가운데 버튼을 따로 근사했다 — 상류가 뗌·끌기를 안 줘서다
     /// (pytmux-631 이 상류를 고쳐 이제 `handle_mouse_drag`/`handle_mouse_up` 이 버튼과 무관하게 받는다).
@@ -5180,7 +5180,7 @@ impl SessionView {
 
     /// 위로 굴린 패널마다 **지금 보는 출력의 프롬프트**를 패널 첫 줄에 띠로(pytmux-520).
     ///
-    /// 정본은 같은 규칙으로 셀을 덮어 그린다(`plugins/blocks/clientside.py`). 여기서는
+    /// 정본은 같은 규칙으로 셀을 덮어 그린다(`pytmuxlib/blocks/clientside.py`). 여기서는
     /// 캔버스 **위**에 띠를 띄운다 — 달력·썸네일과 같은 층(판 아래). 라이브에서는 절대
     /// 없다(바가 라이브 글을 가리면 안 된다 — 규칙 함수의 첫 줄이 그것이다).
     fn sticky_bars(&self) -> Vec<Box<dyn Element>> {
@@ -5238,7 +5238,7 @@ impl SessionView {
     }
 
     /// `:` 에 **패널 대상 명령**을 치고 있으면 그 대상(활성 패널) — 정본 `_cmd_target_pane`
-    /// (PromptScreen 이 첫 낱말이 코어 `PANE_SCOPED_CMDS` ∪ 플러그인 `pane_scoped` 이면 세운다).
+    /// (PromptScreen 이 첫 낱말이 코어 `PANE_SCOPED_CMDS` ∪ 기능 `pane_scoped` 이면 세운다).
     fn cmd_target_pane(&self) -> Option<i64> {
         if self.screens.top() != Some(Screen::Commands) {
             return None;
@@ -5900,8 +5900,8 @@ impl SessionView {
         }
         self.last_ime = std::time::Instant::now();
         // ★ **「배지는 내가 그린다」를 먼저 알린다**(pytmux-392). 이 사실이 서버에 서면
-        //   `ime-indicator` 플러그인이 이 클라에게 글자 런을 **안 보낸다** — 우리는 같은
-        //   자리에 그림을 그리므로 런이 오면 겹친다. 판정을 플러그인 한 곳에 두려는 것이고
+        //   `ime-indicator` 기능이 이 클라에게 글자 런을 **안 보낸다** — 우리는 같은
+        //   자리에 그림을 그리므로 런이 오면 겹친다. 판정을 기능 한 곳에 두려는 것이고
         //   (런을 문구로 알아보고 지우는 길은 규칙을 두 벌로 만든다), 사실은 연결에 매달려
         //   있으니 **연결마다** 다시 알린다.
         if !self.told_ime_render {
@@ -5925,7 +5925,7 @@ impl SessionView {
         self.ime_badge = now;
         // ★ 우리가 하는 일은 **사실을 알리는 것까지**다(설계 Tier D · P7). 한/영은 OS 가
         // 우리 창에만 알려 주니 서버가 스스로 알 수 없지만, **그릴지·어디에·무슨 색으로**
-        // 는 플러그인이 정한다(Tier B) — 그래야 규칙이 정본과 한 벌이다. 종전에는 우리가
+        // 는 기능이 정한다(Tier B) — 그래야 규칙이 정본과 한 벌이다. 종전에는 우리가
         // 그림까지 들고 있었고 자리가 갈려 있었다(활성 패널 첫 행 vs 정본의 커서 줄).
         // 그림은 다음 `plugin_cells` 프레임으로 온다.
         self.pending.push(Outgoing::Command(Command::ClientFact {
@@ -6208,7 +6208,7 @@ impl SessionView {
                     }
                     other => {
                         let kind = other.kind();
-                        // ★ 플러그인 화면이 왔다(P4) — 스펙이 목록인지 글인지에 따라
+                        // ★ 스펙 화면이 왔다(P4) — 스펙이 목록인지 글인지에 따라
                         //   키가 달라지므로 열 때 그것을 알려 준다(core 는 스펙을 모른다).
                         let opened = match &other {
                             ServerMessage::PluginScreen(spec) => Some(spec.is_selectable()),
@@ -6278,12 +6278,12 @@ impl SessionView {
                                 dirty = true;
                             }
                         }
-                        // ★ 플러그인 표면을 화면 상태에 실어 준다(설계 Tier A · P2).
+                        // ★ 기능 표면을 화면 상태에 실어 준다(설계 Tier A · P2).
                         //   키 처리(메뉴 층·설정 분류 이동)와 그리기가 **같은 목록**을
                         //   봐야 한다 — 둘이 갈리면 "고른 줄과 실행된 줄이 다르다"가
                         //   되고 그건 눈으로 못 찾는다.
                         if was_status {
-                            self.screens.set_plugins(self.state.plugin_surface().clone());
+                            self.screens.set_surface(self.state.plugin_surface().clone());
                         }
                         // 전역 검색 결과(pytmux-27) — **기다리던 회신일 때만** 연다
                         // (정본 `_want_search_all` 과 같은 게이트). 뒤늦거나 남의
@@ -6296,11 +6296,11 @@ impl SessionView {
                         if let Some(is_list) = opened {
                             self.pending_history_block_key = None;
                             // ★ 물음·확인은 **이 클라가 이미 잘하는 일**이다(입력 이력·
-                            //   버튼 둘·기본이 '아니오'). 플러그인이 물었다고 그 화면을
+                            //   버튼 둘·기본이 '아니오'). 서버가 물었다고 그 화면을
                             //   한 벌 더 만들면 되돌릴 수 없는 것 앞의 규칙이 두 곳에 생긴다.
-                            // ★ 물음 문구의 주인은 **플러그인**이다(`ask_text` — 첫 줄이
+                            // ★ 물음 문구의 주인은 **서버(기능)**이다(`ask_text` — 첫 줄이
                             //   물음, 나머지가 상세). 안 실어 주면 되돌릴 수 없는 것 앞에서
-                            //   "플러그인이 물었다:" 한 줄만 보인다.
+                            //   "서버가 물었다:" 한 줄만 보인다.
                             // ★ 입력칸의 **초기값도 스펙이 정한다**(pytmux-35). 고치는
                             //   화면인데 지금 값이 안 실리면 '편집'이 아니라 '다시 치기'가
                             //   된다 — `namesync`(경로·키워드)가
@@ -6317,16 +6317,16 @@ impl SessionView {
                             match kind.as_str() {
                                 "prompt" => {
                                     self.screens.ask_with_detail(
-                                        base::Prompt::PluginAsk,
+                                        base::Prompt::SpecAsk,
                                         &seed,
                                         ask,
                                     );
                                 }
                                 "confirm" => {
-                                    self.screens.confirm_with(base::Prompt::PluginAsk, ask);
+                                    self.screens.confirm_with(base::Prompt::SpecAsk, ask);
                                 }
                                 _ => {
-                                    self.screens.open_plugin_view(is_list);
+                                    self.screens.open_spec_view(is_list);
                                     // ★ 커서 자리도 **스펙이 정한다**. 목록을 갈아 끼우는
                                     //   것은 늘 사용자의 손짓에 대한 답이라(디렉터리 이동·
                                     //   태그) 어디에 놓아야 하는지는 만든 쪽이 안다.
@@ -6338,7 +6338,7 @@ impl SessionView {
                                     let stale = self.state.plugin_screen().is_some_and(|spec| {
                                         spec.typeahead.as_ref().is_some_and(|t| {
                                             !t.query.is_empty()
-                                                && t.query != self.screens.plugin_find()
+                                                && t.query != self.screens.spec_find()
                                         })
                                     });
                                     if is_list && !stale {
@@ -6352,7 +6352,7 @@ impl SessionView {
                         {
                             self.pending_history_block_key = None;
                         }
-                        // 서버가 닫으라고 했으면 판도 접는다(플러그인이 흐름을 끝냈다).
+                        // 서버가 닫으라고 했으면 판도 접는다(기능이 흐름을 끝냈다).
                         if was_close
                             && self.state.plugin_screen().is_none()
                             && self.screens.top() == Some(Screen::PluginView)
@@ -6383,7 +6383,7 @@ impl SessionView {
                             );
                             self.dispatch_notifications();
                         }
-                        // 정본은 코어 셋(`_dispatch`) 뒤에 플러그인 `client_status` 가 돈다 —
+                        // 정본은 코어 셋(`_dispatch`) 뒤에 기능 `client_status` 가 돈다 —
                         // 차례도 같게.
                         if let Some((state, account)) = &claude_facts {
                             events.extend(self.hook_watch.saw_claude(state.as_deref(), account));
@@ -6633,7 +6633,7 @@ impl SessionView {
     ///
     /// # 왜 판 안에도 필요한가
     ///
-    /// 캔버스 쪽 배지는 서버 플러그인이 그린다(`ime-indicator` 의 `plugin_cells` → Tier B).
+    /// 캔버스 쪽 배지는 서버 기능이 그린다(`ime-indicator` 의 `plugin_cells` → Tier B).
     /// 그 자리 규칙은 *"커서가 있는 줄, 활성 패널 오른쪽 끝"* 이고, 근거는 **"이 배지는
     /// '다음 글자가 무엇이 될지'를 말하는데 그때 눈은 커서에 있다"** 였다.
     ///
@@ -6646,7 +6646,7 @@ impl SessionView {
     /// 판은 클라가 그리는 크롬이라 서버 화면 모델에 **없다**. 판 안 입력줄의 자리를 아는
     /// 것은 그 판을 그리는 클라뿐이다(정본도 같은 사정이라 자기 위젯 자리를 쓴다).
     /// 갈리면 안 되는 것은 **모양**인데, 그건 의미 색 어휘 한 벌
-    /// ([`proto::session::theme`])을 함께 쓰는 것으로 지킨다 — 정본 플러그인의
+    /// ([`proto::session::theme`])을 함께 쓰는 것으로 지킨다 — 정본 기능의
     /// `_THEME = {"한": "success", "EN": "primary"}` 와 같은 이름이다.
     /// ⚠ 여기서 `theme::resolve` 를 안 쓰고 팔레트를 직접 집으면 pytmux-16 이 재발한다
     /// (`primary` 가 표에 없어 `[EN]` 이 통째로 안 보였다).
@@ -6691,7 +6691,7 @@ impl SessionView {
             return None;
         }
         let label = self.ime_badge?;
-        // 정본 플러그인과 **같은 의미 이름**. 모르는 이름이면 안 칠하는 대신 안 그린다 —
+        // 정본 기능과 **같은 의미 이름**. 모르는 이름이면 안 칠하는 대신 안 그린다 —
         // 검은 글자만 남아 "배지가 사라진" 것처럼 보이는 것이 pytmux-16 의 모양이었다.
         let name = if label == "한" { "success" } else { "primary" };
         let bg = match proto::session::theme::resolve(name) {
@@ -6782,7 +6782,7 @@ impl SessionView {
     /// 쓴다. 둘 다 「지금 모달이다」인데 한 색이면 배지가 어느 모드인지 못 말하기
     /// 때문이고, 그 판단이 두 클라에서 같다.
     ///
-    /// `[block]` 도 이제 정본에 짝이 있다(pytmux-605) — 정본 blocks 플러그인의
+    /// `[block]` 도 이제 정본에 짝이 있다(pytmux-605) — 정본 blocks 기능의
     /// `client_statusbar_badges` 가 `ui.block_mode_badge` 를 **`success` 바탕·검은 굵은 글자**로
     /// 단다(esc·prefix 와 다른 색이라야 배지가 어느 모드인지 말한다). 종전 이 자리의
     /// 「정본에 짝이 없다」는 그 배지가 생기기 전의 사실이었다. 색도 정본과 맞춘다.
@@ -6988,7 +6988,7 @@ impl SessionView {
     ///
     /// # ⛔ [`pad_rows`](Self::pad_rows) 를 쓰는 판은 **내용 줄도** 이걸 지난다 (pytmux-373 ⑴)
     ///
-    /// pytmux-369 는 팔레트 **하나만** 고쳤다. 나머지 셋(Status·알림·플러그인 글)은
+    /// pytmux-369 는 팔레트 **하나만** 고쳤다. 나머지 셋(Status·알림·기능 글)은
     /// 내용 줄을 맨 `text`/`mono_row` 로 두고 채움 줄만 이 상자를 썼고, 그래서 한 판의
     /// 높이가 `예산 × 한 줄 + (예산 - 그린 줄) × 2px` 였다 — **줄 수는 상수인데 픽셀이
     /// 내용을 탔다.** Status 판은 탭마다 줄 수가 달라 그것이 곧 "탭을 바꾸면 판이
@@ -7439,12 +7439,12 @@ impl SessionView {
             }
             _ => {}
         }
-        // ★ 플러그인 표식(pytmux-20)도 액션 표를 안 지난다 — **무엇이 열리는지는 서버가
+        // ★ 기능 표식(pytmux-20)도 액션 표를 안 지난다 — **무엇이 열리는지는 서버가
         //   정한다**. 표식이 실어 온 이름을 그대로 되돌려 보내고, 그 이름의 뜻은 우리가
         //   모른다(오버레이의 `do` 와 같은 규약). 이름이 없으면 아무 일도 안 한다 —
         //   그런 표식은 애초에 클릭 대상으로 안 감쌌지만, 프레임 사이에 목록이 바뀌면
         //   낡은 자리를 누를 수 있다.
-        if let base::chrome::ClickTarget::PluginBadge(i) = target {
+        if let base::chrome::ClickTarget::ServerMark(i) = target {
             let Some(name) = self
                 .state
                 .plugin_badges()
@@ -7464,7 +7464,7 @@ impl SessionView {
             //   ⚠ **인자를 받는 명령**(`HookRun::Answer`)은 안 받는다 — 표식은 이름만
             //   싣는다. 그런 이름은 종전대로 서버에 묻는다.
             if let Some(base::hooks::HookRun::Act(action)) = base::hooks::resolve(&name) {
-                log::info!("플러그인 표식 {name:?} → 클라 명령 {action:?}");
+                log::info!("서버 표식 {name:?} → 클라 명령 {action:?}");
                 self.apply_action(action);
                 return true;
             }
@@ -8198,7 +8198,7 @@ impl SessionView {
             | base::Badge::Host
             | base::Badge::Clock
             | base::Badge::Calendar
-            | base::Badge::Plugin(_)
+            | base::Badge::ServerMark(_)
             | base::Badge::Perm
             | base::Badge::Message => false,
         }
@@ -8405,7 +8405,7 @@ impl SessionView {
     /// # 자리 색인은 «그리는 무리» 가 아니라 «목록에서의 자리» 다
     ///
     /// `badges` 안 위치로 색인을 짓는다 — 그래야 알림을 오른쪽에 그려도 그 색인이 안
-    /// 움직이고, 아래 우측 구간·플러그인 배지의 색인과도 안 겹친다(`chrome_slot_end`
+    /// 움직이고, 아래 우측 구간·기능 배지의 색인과도 안 겹친다(`chrome_slot_end`
     /// 가 같은 산수를 쓴다).
     fn status_badge_chip(
         &self,
@@ -8537,9 +8537,9 @@ impl SessionView {
         for badge in self.state.flags().monitor_badges() {
             left = left.with_child(self.chip(badge, palette::BR_YELLOW));
         }
-        // ★ 플러그인이 낸 표식(Tier B ③ · P6) — 바로 위 주석이 "파이썬 정본이 시스템
+        // ★ 서버가 낸 표식(Tier B ③ · P6) — 바로 위 주석이 "파이썬 정본이 시스템
         // 배지(Z·SYNC·AR·**REC**)를 두는 자리"라고 적어 둔 그 자리다. REC 는 우리에게
-        // 없었다(플러그인이 채우는 칸이라 `Badge` 열거형에 넣을 수 없었다).
+        // 없었다(기능이 채우는 칸이라 `Badge` 열거형에 넣을 수 없었다).
         // 이제 서버가 자료로 준다 — 글자와 **의미 색 이름**만 받아 우리 테마로 푼다.
         //
         // ★ **누르는 자리가 생겼다**(pytmux-20). 종전 주석은 *"누르는 자리는 Tier C
@@ -8569,7 +8569,7 @@ impl SessionView {
             };
             // esc 하단 동선이 이 표식에 와 있으면 그 사실을 보인다(pytmux-604 — 알림 칩과 같은
             // 포커스 테두리).
-            let chip = if picked == u8::try_from(i).ok().map(base::Badge::Plugin) {
+            let chip = if picked == u8::try_from(i).ok().map(base::Badge::ServerMark) {
                 Container::new(chip)
                     .with_border(Border::all(1.5).with_border_color(theme::FOCUS))
                     .with_corner_radius(theme::PILL_RADIUS)
@@ -8584,11 +8584,11 @@ impl SessionView {
                 Some(_) => self.clickable_chrome(
                     // ⛔ 우측 구간과 **겹치던 자리**다(pytmux-367 을 고치며 드러났다):
                     //    아래 `part_index` 도 `tabs+2+badges.len()` 에서 시작해, 첫
-                    //    플러그인 배지와 첫 클릭 구간이 같은 `MouseState` 를 나눠 썼다 —
-                    //    한쪽에 마우스를 올리면 엉뚱한 쪽이 밝아진다. 구간 쪽을 플러그인
+                    //    기능 배지와 첫 클릭 구간이 같은 `MouseState` 를 나눠 썼다 —
+                    //    한쪽에 마우스를 올리면 엉뚱한 쪽이 밝아진다. 구간 쪽을 기능
                     //    배지 **뒤**로 밀어 갈랐다(`chrome_slot_end` 도 같은 산수다).
                     self.state.tabs().tabs.len() + 2 + badges.len() + i,
-                    base::chrome::ClickTarget::PluginBadge(i),
+                    base::chrome::ClickTarget::ServerMark(i),
                     chip,
                 ),
                 None => chip,
@@ -8598,7 +8598,7 @@ impl SessionView {
         //   (M4 P6 후반). 종전에는 우리가 날 필드(`claude_model`·`tok5h_pct`)로 자기
         //   문자열을 조립했는데(`claude_badge`), 그러면 정본과 **두 벌**이 되어 같은
         //   상태를 서로 다르게 보였다 — 실제로 갈려 있었다(정본은 카운트다운·경고까지
-        //   그렸고 우리는 안 그렸다). 이제 규칙은 `plugins/claude-code/statusbadges.py`
+        //   그렸고 우리는 안 그렸다). 이제 규칙은 `pytmuxlib/claude/statusbadges.py`
         //   한 벌이고 우리는 받은 것을 칩으로 그린다.
         // ★ 입력기 배지는 여기 없다 — **활성 패널 우상단**으로 옮겼다(정본과 같은 자리,
         // 3차 대조 ⓕ). 이 배지는 "다음 글자가 무엇이 될지"를 말하는데 그때 눈은 커서에
@@ -8989,7 +8989,7 @@ impl SessionView {
             .into_iter()
             .filter(|(kind, _)| status::run_badge(*kind).is_some())
             .count();
-        // ⚠ 플러그인 배지도 자리를 쓴다 — 빠져 있어서 새 클릭 표면이 그 위에 겹칠
+        // ⚠ 기능 배지도 자리를 쓴다 — 빠져 있어서 새 클릭 표면이 그 위에 겹칠
         //   수 있었다(`render_status` 의 색인 산수와 **같은 식**이라야 한다).
         self.state.tabs().tabs.len()
             + 2
@@ -9190,11 +9190,11 @@ impl SessionView {
         )
     }
 
-    /// 플러그인이 준 화면(설계 Tier C · P4) — 목록과 글 두 모양.
+    /// 서버가 준 화면(설계 Tier C · P4) — 목록과 글 두 모양.
     ///
     /// 내용·제목·안내·키는 전부 **스펙**에 있다. 이 함수가 아는 것은 "목록은 줄마다 한
-    /// 칸, 글은 줄 단위 스크롤"뿐이라, 플러그인이 화면 흐름을 바꿔도 여기를 안 고친다.
-    fn render_plugin_view(&self, column: Flex) -> Flex {
+    /// 칸, 글은 줄 단위 스크롤"뿐이라, 기능이 화면 흐름을 바꿔도 여기를 안 고친다.
+    fn render_spec_view(&self, column: Flex) -> Flex {
         let Some(spec) = self.state.plugin_screen() else {
             return column;
         };
@@ -9227,7 +9227,7 @@ impl SessionView {
         //   두 번 보이면 어느 쪽을 눌러야 하나가 된다.
         if !spec.tabs.is_empty() {
             budget = budget.saturating_sub(1);
-            column = column.with_child(self.plugin_tab_strip(spec));
+            column = column.with_child(self.spec_tab_strip(spec));
         }
         if !spec.head.is_empty() && spec.kind != "panel" {
             budget = budget.saturating_sub(1);
@@ -9284,7 +9284,7 @@ impl SessionView {
                             }
                             lines.finish()
                         });
-                    // 칸은 플러그인이 **적은 말**이라 우리 로케일로 다시 읽는다
+                    // 칸은 기능이 **적은 말**이라 우리 로케일로 다시 읽는다
                     // (이름은 자료라 그대로 — `PluginRow::say_cols`).
                     for col in item.say_cols() {
                         line = line.with_child(self.text(col, 12., palette::DIM));
@@ -9309,7 +9309,7 @@ impl SessionView {
                 // 시작했다(원격 제어). 자료(한도 막대)는 카탈로그에 없어 그대로 지난다.
                 //
                 // ★ 구역 사이에는 **실제 선**을 긋는다(§10-21ⓛ2). 어디가 경계인지는
-                //   플러그인이 정하고(`sections`), 여기서는 그 사이에 무엇을 그릴지만
+                //   기능이 정하고(`sections`), 여기서는 그 사이에 무엇을 그릴지만
                 //   정한다 — 정본은 같은 자리를 선문자로 긋는다(테두리와 같은 갈림).
                 //   그 선도 **한 줄을 먹는다**: 예산을 안 세면 판이 아래로 넘친다.
                 let body = Self::join_sections(&spec.say_sections());
@@ -9424,7 +9424,7 @@ impl SessionView {
                     if item.is_chooser() {
                         line = line.with_child(self.text("◀", 13., palette::DIM));
                     }
-                    // 칸은 플러그인이 **적은 말**이라 우리 로케일로 다시 읽는다
+                    // 칸은 기능이 **적은 말**이라 우리 로케일로 다시 읽는다
                     // (이름은 자료라 그대로 — `PluginRow::say_cols`).
                     //
                     // ★ **칸마다 뜻이 있으면 그 색으로**(pytmux-419 ⑥). 정본 `[기간]` 탭은
@@ -9517,7 +9517,7 @@ impl SessionView {
                         let fg = proto::rowtag::color(&item.tag)
                             .map_or(palette::FG, |c| to_gui_color(&c));
                         // 부가 칸은 **첫 것만** 오른쪽에 붙인다(정본은 좁은 열에서 크기만
-                        // 보이고 시각은 열이 넓을 때만 붙인다). 칸은 플러그인이 적은
+                        // 보이고 시각은 열이 넓을 때만 붙인다). 칸은 기능이 적은
                         // 말이라 우리 로케일로 읽는다(`say_cols`).
                         let extra = item.say_cols().into_iter().next().unwrap_or_default();
                         let text = Self::panel_cell(&item.say_label(), &extra, cell_cols);
@@ -9550,13 +9550,13 @@ impl SessionView {
                 }
             }
             // 폼은 **줄마다 값**이 붙은 목록이다. 값을 바꾸는 길은 `Enter`(그 줄의 액션)
-            // 하나로 두고, 무엇을 물을지는 플러그인이 다음 스펙(`prompt`)으로 정한다 —
+            // 하나로 두고, 무엇을 물을지는 기능이 다음 스펙(`prompt`)으로 정한다 —
             // 값 편집 규칙을 스펙에 담기 시작하면 스펙이 화면마다 늘어난다(설계 §10).
             "form" => {
                 let selected = self.screens.selected().min(spec.visible_rows().saturating_sub(1));
                 let start = (selected + 1).saturating_sub(budget);
                 for (row, item) in spec.rows.iter().take(spec.visible_rows()).enumerate().skip(start).take(budget) {
-                    // 값도 **플러그인이 적은 말**이라 우리 로케일로 읽는다(목록·표와 같은
+                    // 값도 **기능이 적은 말**이라 우리 로케일로 읽는다(목록·표와 같은
                     // 규칙 — `PluginRow::say_cols`). 여기만 `cols` 를 날로 쓰던 동안
                     // 설정 판의 `끔`·`완료마다` 가 영어 사용자에게 한국어로 떴다.
                     let value = item.say_cols().into_iter().next().unwrap_or_default();
@@ -9613,7 +9613,7 @@ impl SessionView {
     }
 
     /// 전역 검색 결과(pytmux-27) — 탭·패널·줄·미리보기 4열. 정본 `SearchResultsScreen`
-    /// 과 같은 자료를 GUI 관례(픽셀 폭 칸 — `render_plugin_view` 의 "table" 모양과
+    /// 과 같은 자료를 GUI 관례(픽셀 폭 칸 — `render_spec_view` 의 "table" 모양과
     /// 같은 짜임)로 그린다. 상한·무응답 상류 안내는 **판 안**에 둔다(테두리 제목은
     /// 넘치면 조용히 잘려 no-silent-caps 를 어긴다).
     fn render_search_results(&self, column: Flex) -> Flex {
@@ -9686,9 +9686,9 @@ impl SessionView {
         column
     }
 
-    /// 플러그인이 물은 것에 답했다(`prompt` 의 글 · `confirm` 의 예). 취소면 `None` 이고
+    /// 서버가 물은 것에 답했다(`prompt` 의 글 · `confirm` 의 예). 취소면 `None` 이고
     /// 그때는 **아무 일도 안 일어난다** — 되돌릴 수 없는 것 앞의 규칙 그대로다.
-    fn answer_plugin_ask(&mut self, answer: Option<String>) {
+    fn answer_spec_ask(&mut self, answer: Option<String>) {
         let Some(spec) = self.state.plugin_screen() else {
             return;
         };
@@ -9706,24 +9706,24 @@ impl SessionView {
         }));
     }
 
-    /// 플러그인 화면에서 `Enter` 를 눌렀다 — **고른 줄의 뜻**을 되돌려준다.
+    /// 스펙 화면에서 `Enter` 를 눌렀다 — **고른 줄의 뜻**을 되돌려준다.
     ///
     /// 자리(번호)가 아니라 그 줄의 `key` 를 싣는 이유: 목록은 서버가 다시 만들 수 있고,
     /// 그 사이 줄이 늘거나 줄면 자리는 **다른 줄**을 가리킨다.
-    /// 탭 띠 한 칸의 마우스 상태(`plugin_tab_click_states` 풀).
-    fn plugin_tab_mouse_state(&self, i: usize) -> MouseStateHandle {
-        let mut states = self.plugin_tab_click_states.borrow_mut();
+    /// 탭 띠 한 칸의 마우스 상태(`spec_tab_click_states` 풀).
+    fn spec_tab_mouse_state(&self, i: usize) -> MouseStateHandle {
+        let mut states = self.spec_tab_click_states.borrow_mut();
         while states.len() <= i {
             states.push(Default::default());
         }
         states[i].clone()
     }
 
-    /// 플러그인 판 위의 **탭 띠**(pytmux-130 ⑴) — 정본 `#tktabs` 와 같은 뜻을 칩으로.
+    /// 스펙 판 위의 **탭 띠**(pytmux-130 ⑴) — 정본 `#tktabs` 와 같은 뜻을 칩으로.
     ///
     /// 활성 탭은 포커스와 같은 테두리, 액션(정본의 초록 배지 — `시나리오`)은 초록 글자.
-    /// 누르면 [`ViewAction::PluginTab`] — 그 탭의 잇는 줄을 고른 것과 같은 길이다.
-    fn plugin_tab_strip(&self, spec: &proto::session::PluginScreen) -> Box<dyn Element> {
+    /// 누르면 [`ViewAction::SpecTab`] — 그 탭의 잇는 줄을 고른 것과 같은 길이다.
+    fn spec_tab_strip(&self, spec: &proto::session::PluginScreen) -> Box<dyn Element> {
         let mut row = Flex::row()
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -9742,9 +9742,9 @@ impl SessionView {
             }
             let chip = chip.finish();
             row = row.with_child(
-                Hoverable::new(self.plugin_tab_mouse_state(i), |_| chip)
+                Hoverable::new(self.spec_tab_mouse_state(i), |_| chip)
                     .on_click(move |evt, _, _| {
-                        evt.dispatch_typed_action(ViewAction::PluginTab(i));
+                        evt.dispatch_typed_action(ViewAction::SpecTab(i));
                     })
                     .finish(),
             );
@@ -9757,20 +9757,20 @@ impl SessionView {
     /// 갈래를 새로 적지 않는다: 잇는 줄은 서버 `_hub_rows` 가 싣고 `_hub_open` 이 연다 —
     /// 탭은 그 줄의 다른 얼굴일 뿐이다. 활성 탭(자기 자신)은 잇는 줄이 없어 아무 일도
     /// 안 난다(정본도 그렇다).
-    pub(crate) fn plugin_tab_clicked(&mut self, i: usize) -> bool {
+    pub(crate) fn spec_tab_clicked(&mut self, i: usize) -> bool {
         if !self.config.mouse {
             return false;
         }
         let Some(row) = self.state.plugin_screen().and_then(|spec| spec.tab_row(i)) else {
             return false;
         };
-        self.plugin_view_chosen(row);
+        self.spec_view_chosen(row);
         true
     }
 
     /// 띠의 **이웃 탭**으로(pytmux-516 · `Tab`/`Shift+Tab` · 뜻 없는 `←`/`→`) — 어느 탭이
     /// 이웃인지는 스펙이 안다(`tab_neighbor`), 그 탭으로 가는 길은 누른 것과 같다.
-    pub(crate) fn plugin_tab_cycle(&mut self, forward: bool) -> bool {
+    pub(crate) fn spec_tab_cycle(&mut self, forward: bool) -> bool {
         let Some(row) = self
             .state
             .plugin_screen()
@@ -9778,7 +9778,7 @@ impl SessionView {
         else {
             return false;
         };
-        self.plugin_view_chosen(row);
+        self.spec_view_chosen(row);
         true
     }
 
@@ -9884,7 +9884,7 @@ impl SessionView {
     fn sync_plugin_find(&mut self) {
         let found = self.state.plugin_screen().and_then(|spec| {
             let t = spec.typeahead.as_ref().filter(|_| spec.is_selectable())?;
-            let cfg = base::screens::PluginFind {
+            let cfg = base::screens::SpecFind {
                 reserved: t.reserved.clone(),
                 esc_clears: t.esc_clears,
                 ask_min: if t.server.is_empty() { 0 } else { t.min.max(1) },
@@ -9898,7 +9898,7 @@ impl SessionView {
         }
     }
 
-    fn plugin_view_chosen(&mut self, row: usize) {
+    fn spec_view_chosen(&mut self, row: usize) {
         let Some(spec) = self.state.plugin_screen() else {
             return;
         };
@@ -9951,20 +9951,20 @@ impl SessionView {
         })
     }
 
-    /// 팔레트 한 줄의 정체 — 코어 표의 자리이거나 **플러그인이 기여한** 자리다.
+    /// 팔레트 한 줄의 정체 — 코어 표의 자리이거나 **기능이 기여한** 자리다.
     ///
-    /// 갈라 두는 이유: 코어 표는 `static` 이라 자리로 가리킬 수 있지만, 플러그인 목록은
+    /// 갈라 두는 이유: 코어 표는 `static` 이라 자리로 가리킬 수 있지만, 기능 목록은
     /// **서버가 런타임에 주는 값**이라 자리를 못 박는다(설계 Tier A).
     fn palette_hits(&self, cat: Option<&str>, filter: &str) -> Vec<PaletteHit> {
         let mut out: Vec<PaletteHit> =
             Self::palette_rows(cat, filter).into_iter().map(PaletteHit::Core).collect();
         // 코어 **뒤**에 붙인다 — 이미 굳은 손버릇(첫 줄이 무엇인가)을 안 흔든다.
         //
-        // 거르는 규칙은 core 가 쥔다(`PluginSurface::palette_rows`): 등급 정렬이 같아야
+        // 거르는 규칙은 core 가 쥔다(`FeatureSurface::palette_rows`): 등급 정렬이 같아야
         // 같은 글자에 두 목록이 같은 식으로 걸리고, **이미 네이티브로 든 이름**
         // (`clock-mode` 등)이 두 번 서지 않는다.
         out.extend(
-            self.screens.plugins().palette_rows(cat, filter).into_iter().map(PaletteHit::Plugin),
+            self.screens.surface().palette_rows(cat, filter).into_iter().map(PaletteHit::Feature),
         );
         out
     }
@@ -9975,12 +9975,12 @@ impl SessionView {
     fn palette_pick(&self, cat: Option<&str>, filter: &str, row: usize) -> Option<PalettePick> {
         match self.palette_hits(cat, filter).get(row)? {
             PaletteHit::Core(i) => base::PALETTE.get(*i).map(|e| PalettePick::Action(e.action)),
-            PaletteHit::Plugin(i) => self
+            PaletteHit::Feature(i) => self
                 .screens
-                .plugins()
+                .surface()
                 .commands
                 .get(*i)
-                .map(|c| PalettePick::Plugin(c.name.clone())),
+                .map(|c| PalettePick::Feature(c.name.clone())),
         }
     }
 
@@ -10026,9 +10026,9 @@ impl SessionView {
         let Some(name) = pick.name() else {
             return;
         };
-        // 플러그인 명령은 **갈래를 우리가 안 정한다**(pytmux-35) — 이름과 인자를 그대로
+        // 서버 표면 명령은 **갈래를 우리가 안 정한다**(pytmux-35) — 이름과 인자를 그대로
         // 보내고 서버가 상태형인지 화면인지 정한다.
-        if let PalettePick::Plugin(name) = pick {
+        if let PalettePick::Feature(name) = pick {
             self.pending.push(Outgoing::Command(Command::PluginCmd {
                 name,
                 args: vec![arg.to_owned()],
@@ -10054,9 +10054,9 @@ impl SessionView {
     /// 잘못 안 줄 안다. 결과가 있는 비활성 탭은 밝게, 없는 탭은 흐리게.
     fn palette_tabs(&self, filter: &str) -> Box<dyn Element> {
         // 목록과 **같은 규칙**으로 센다 — 이름만 세면 탭줄이 거짓말을 한다
-        // (설명으로 걸린 줄이 있는 탭이 `(0)` 으로 보인다). 플러그인 줄도 함께 센다.
-        let plugins = self.screens.plugins();
-        let counts = plugins.palette_tab_counts(filter, |name| {
+        // (설명으로 걸린 줄이 있는 탭이 `(0)` 으로 보인다). 서버 표면 줄도 함께 센다.
+        let surface = self.screens.surface();
+        let counts = surface.palette_tab_counts(filter, |name| {
             proto::command::command_help(name)
         });
         let now = self.screens.palette_tab();
@@ -10065,13 +10065,13 @@ impl SessionView {
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(4.);
-        // 탭 이름: `전체` + 코어 분류 + **플러그인이 낸 분류**(`탐색`·`Perforce`).
+        // 탭 이름: `전체` + 코어 분류 + **서버가 낸 분류**(`탐색`·`Perforce`).
         // 없으면 그 명령들이 `전체` 탭에서만 보인다.
         let labels: Vec<String> = std::iter::once(
             base::i18n::tc("cat", base::PALETTE_CAT_ALL).to_owned(),
         )
         .chain(
-            plugins.palette_cats().into_iter().map(|c| base::i18n::tc("cat", c).to_owned()),
+            surface.palette_cats().into_iter().map(|c| base::i18n::tc("cat", c).to_owned()),
         )
         .collect();
         for (i, label) in labels.into_iter().enumerate() {
@@ -10292,8 +10292,8 @@ impl SessionView {
                         .unwrap_or_else(|| entry.action.label().to_owned());
                     (entry.name.to_owned(), desc)
                 }
-                // 플러그인 기여는 서버가 준 글을 그대로 쓴다(정본 팔레트와 같은 글).
-                PaletteHit::Plugin(i) => {
+                // 기능 기여는 서버가 준 글을 그대로 쓴다(정본 팔레트와 같은 글).
+                PaletteHit::Feature(i) => {
                     let c = &self.state.plugin_surface().commands[*i];
                     (c.name.clone(), c.desc.clone())
                 }
@@ -10634,7 +10634,7 @@ impl SessionView {
     /// # 굴리기는 커서의 **부수 효과**다
     ///
     /// 정본 본문은 `ListView` 라 `↑↓` 가 항목 커서를 옮기고 화면은 따라 굴린다. 여기서도
-    /// 커서(`screens.info_row()`)가 예산 밖으로 나가면 그만큼 시작 줄을 민다 — 플러그인
+    /// 커서(`screens.info_row()`)가 예산 밖으로 나가면 그만큼 시작 줄을 민다 — 기능
     /// 목록 판이 쓰는 그 처방과 같다. 범위 맞추기는 `settle_info_tabs` 한 곳이 한다.
     fn render_info_tabs(&self, column: Flex) -> Flex {
         let tabs = proto::info::tabs(&self.state, self.link.socket(), self.pinger.now());
@@ -10890,9 +10890,9 @@ impl SessionView {
     ///
     /// # 왜 뷰가 부르나
     ///
-    /// 탭이 몇 개인지(REC 탭은 플러그인이 있을 때만 선다)도, 그 탭에 줄이 몇인지도
+    /// 탭이 몇 개인지(REC 탭은 기능이 있을 때만 선다)도, 그 탭에 줄이 몇인지도
     /// **뷰만 안다**. core 는 한 칸씩 올리고 내리기만 하고 범위는 여기서 받는다 —
-    /// 플러그인 판이 `set_plugin_grid` 로, 목록 판이 `clamp_selection` 으로 하는 그 규약이다.
+    /// 스펙 판이 `set_spec_grid` 로, 목록 판이 `clamp_selection` 으로 하는 그 규약이다.
     ///
     /// ⛔ 렌더에서 못 한다(`&self`). 그래서 **키를 받은 자리와 클릭을 받은 자리** 둘에서
     /// 부른다 — 그 둘이 이 판의 상태를 바꾸는 전부다.
@@ -10908,7 +10908,7 @@ impl SessionView {
         self.screens.place_info_cursor(actions, rows);
     }
 
-    /// 플러그인 **글 판**의 스크롤을 내용 길이 안으로 되돌린다(pytmux-184 ⑵).
+    /// 기능 **글 판**의 스크롤을 내용 길이 안으로 되돌린다(pytmux-184 ⑵).
     ///
     /// # 왜 뷰가 부르나
     ///
@@ -10916,8 +10916,8 @@ impl SessionView {
     /// 것은 그리는 쪽이고, `Screens::press` 의 `Key::Down`/`PageDown` 은 core 라 이 스펙의
     /// 줄 수를 모른다(그래서 상한 없이 더하기만 한다).
     ///
-    /// ⛔ **그리는 자리가 이미 자르는데 왜 또 접나.** [`render_plugin_view`]
-    /// (Self::render_plugin_view) 의 `min(max_scroll)` 은 **보이는 것**만 자른다 —
+    /// ⛔ **그리는 자리가 이미 자르는데 왜 또 접나.** [`render_spec_view`]
+    /// (Self::render_spec_view) 의 `min(max_scroll)` 은 **보이는 것**만 자른다 —
     /// 그래서 판이 통째로 비는 증상(제보의 3번째 스크린샷)은 멎었다. 그러나 core 의
     /// `scroll` 은 그대로 자라므로, 끝에서 스무 번 더 누른 뒤의 `↑` 는 **스무 번
     /// 헛돈다**: 그림은 안 움직이는데 키는 먹은 것이라, 사용자에게는 "이 판은 위로 안
@@ -10927,13 +10927,13 @@ impl SessionView {
     /// 접는다 — 여기서는 글 판만 본다.
     /// 지금 뜬 글 판이 **넘치나** — 그래서 `↑↓` 가 실제로 할 일이 있나(pytmux-478 ⑵).
     ///
-    /// 재는 것은 [`settle_plugin_scroll`](Self::settle_plugin_scroll) 과 **같은 두 값**
+    /// 재는 것은 [`settle_spec_scroll`](Self::settle_spec_scroll) 과 **같은 두 값**
     /// (판 예산 · 스펙의 줄 수)이다. 두 자리가 각자 세면 「자를 자리」와 「그렇다고 말하는
     /// 자리」가 어긋나 꼬리줄이 거짓말을 한다.
     ///
     /// 목록형은 `false` — 저쪽 `↑↓` 는 스크롤이 아니라 **커서**이고, 그 판의 꼬리줄은
     /// 이미 「이동」이라고 말한다(pytmux-478 ⑴ 이 고친 그 낱말).
-    fn plugin_view_scrolls(&self) -> bool {
+    fn spec_view_scrolls(&self) -> bool {
         let budget = self.panel_budget();
         self.state
             .plugin_screen()
@@ -10943,7 +10943,7 @@ impl SessionView {
             })
     }
 
-    fn settle_plugin_scroll(&mut self) {
+    fn settle_spec_scroll(&mut self) {
         if self.screens.top() != Some(Screen::PluginView) {
             return;
         }
@@ -10957,12 +10957,12 @@ impl SessionView {
         self.screens.clamp_scroll(lines.saturating_sub(budget));
     }
 
-    /// 플러그인 **목록 판**의 커서를 줄 수 안으로 되돌린다(pytmux-432).
+    /// 기능 **목록 판**의 커서를 줄 수 안으로 되돌린다(pytmux-432).
     ///
     /// # 이 자리가 비어 있었다
     ///
     /// 같은 규약의 형제가 셋인데(`settle_info_tabs` · `settle_settings_cursor` ·
-    /// `settle_plugin_scroll`) **어느 것도 `Screen::PluginView` 의 목록을 안 봤다**:
+    /// `settle_spec_scroll`) **어느 것도 `Screen::PluginView` 의 목록을 안 봤다**:
     /// 윗형은 `Settings`·`Plugins`·`Cursor` 만 보고, 바로 위 글 판 형제는 제 문서에
     /// *"목록형은 `settle_settings_cursor` 계열이 접는다"* 고 적었는데 **그쪽은 이 화면을
     /// 안 받는다.** 그래서 `press_list` 의 `Down`·`PageDown`·`End` 가 두고 간 자리를
@@ -10979,7 +10979,7 @@ impl SessionView {
     ///
     /// ⚠ 목록·표·판(`list`·`table`·`panel`) 모두 자리를 `spec.rows` 로 세므로 한 줄로 접는다.
     /// 글 판(`text`)은 `rows` 가 비어 여기서 일찍 돌아간다 — 그쪽은 위 형제가 본다.
-    fn settle_plugin_cursor(&mut self) {
+    fn settle_spec_cursor(&mut self) {
         if self.screens.top() != Some(Screen::PluginView) {
             return;
         }
@@ -10994,7 +10994,7 @@ impl SessionView {
         self.screens.clamp_selection(rows);
     }
 
-    /// 설정·플러그인 판의 커서를 **줄 수 안으로** 되돌린다(pytmux-374 ⑶).
+    /// 설정·스펙 판의 커서를 **줄 수 안으로** 되돌린다(pytmux-374 ⑶).
     ///
     /// # 왜 뷰가 부르나
     ///
@@ -11085,7 +11085,7 @@ impl SessionView {
     /// 설정·커서 판의 **전체 줄 수**(그 판이 아니면 `None`).
     fn settings_like_total(&self) -> Option<usize> {
         Some(match self.screens.top() {
-            // 코어 + 플러그인 + «키» 탭(pytmux-592).
+            // 코어 + 기능 + «키» 탭(pytmux-592).
             Some(Screen::Settings) => self.screens.settings_total(),
             // 커서 판은 줄 수가 **정적**이다(설정 다섯 · pytmux-375) — 그래도 접는 자리는
             // 여기 하나라야 한다(세 판이 한 `press_settings` 를 쓴다 · 위 머리말).
@@ -11888,10 +11888,10 @@ impl SessionView {
                         Some(mark) => format!("{}  {mark}", t(entry.label)),
                         None => t(entry.label).to_owned(),
                     },
-                    // 플러그인 줄의 문구는 서버가 준 값을 쓴다.
+                    // 서버 표면 줄의 문구는 서버가 준 값을 쓴다.
                     MenuRow::Plugin(i) => self
                         .screens
-                        .plugins()
+                        .surface()
                         .menu_items
                         .get(i)
                         .map(|item| t(&item.label).to_owned())
@@ -12013,7 +12013,7 @@ impl SessionView {
     /// 스크롤 밖으로 밀린다. 옆에 늘 붙은 탭줄은 그 자리를 잃지 않는다.
     fn settings_sidebar(&self, active: Option<usize>, ids: &mut PanelIds) -> Box<dyn Element> {
         let mut side = Flex::column().with_main_axis_size(MainAxisSize::Min).with_spacing(2.);
-        // 코어 분류 뒤에 **플러그인이 낸 분류**(`Claude`), 맨 끝에 «키» — 정본과 같은 차례.
+        // 코어 분류 뒤에 **서버가 낸 분류**(`Claude`), 맨 끝에 «키» — 정본과 같은 차례.
         let cats = self.screens.settings_cats();
         for (i, cat) in cats.iter().enumerate() {
             let id = ids.next();
@@ -12165,7 +12165,7 @@ impl SessionView {
         // 화면 하나당 하나다(`panel_click_states`).
         let mut ids = PanelIds::default();
         let values = self.setting_values();
-        let plugins = self.screens.plugins();
+        let surface = self.screens.surface();
         // 보이는 창(고른 줄·첫 줄·줄 수·전체)은 **한 자리**에서 잰다 — 오른쪽 막대가
         // 같은 값을 봐야 「막대가 가리키는 자리」와 「실제로 보이는 줄」이 안 갈린다.
         let (selected, start, budget, total) = self.settings_window();
@@ -12197,7 +12197,7 @@ impl SessionView {
                 list = list.with_child(boxed.finish());
                 continue;
             }
-            let Some(setting) = plugins.setting_at(row) else {
+            let Some(setting) = surface.setting_at(row) else {
                 continue;
             };
             if setting.cat() != cat {
@@ -12243,9 +12243,9 @@ impl SessionView {
                 ));
             let display = match setting {
                 base::SettingRef::Core(s) => s.display(&values),
-                // 플러그인 줄의 **지금 값은 모른다**(표면은 목록이지 값이 아니다) —
-                // 모르는 것을 아는 척하지 않는다(`PluginSetting::display`).
-                base::SettingRef::Plugin(s) => s.display(),
+                // 서버 표면 줄의 **지금 값은 모른다**(표면은 목록이지 값이 아니다) —
+                // 모르는 것을 아는 척하지 않는다(`FeatureSetting::display`).
+                base::SettingRef::Feature(s) => s.display(),
             };
             line = self.value_widget(line, &display, row, &mut ids);
             // 줄 끝의 흐린 꼬리말 — 정본 `(재시작 시 발효)` 자리(pytmux-625).
@@ -12265,7 +12265,7 @@ impl SessionView {
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(10.)
-            // 활성 탭은 **판 전체 목록**에서 잰다 — 코어 표만 보면 플러그인 줄·«키» 탭 위에서
+            // 활성 탭은 **판 전체 목록**에서 잰다 — 코어 표만 보면 서버 표면 줄·«키» 탭 위에서
             // 사이드바가 꺼진다(pytmux-592 에서 함께 바로잡았다).
             .with_child(self.settings_sidebar(self.screens.settings_cat_of(selected), &mut ids))
             .with_child(list.finish())
@@ -12281,7 +12281,7 @@ impl SessionView {
     }
 
     /// 설정 줄 끝의 꼬리말 글(`base::config::SETTING_NOTES` — pytmux-625). 그리는 자리
-    /// (`render_settings`)와 시험이 **같은 함수**를 본다. 플러그인 줄은 표에 없으면 `None`.
+    /// (`render_settings`)와 시험이 **같은 함수**를 본다. 서버 표면 줄은 표에 없으면 `None`.
     fn setting_note_text(setting: &base::SettingRef<'_>) -> Option<&'static str> {
         base::config::setting_note(setting.key()).map(base::config::SettingNote::label)
     }
@@ -12289,7 +12289,7 @@ impl SessionView {
     /// 시험용 관측점 — `row` 번째 설정 줄에 붙는 꼬리말.
     #[cfg(test)]
     pub(crate) fn setting_note_for_test(&self, row: usize) -> Option<&'static str> {
-        self.screens.plugins().setting_at(row).and_then(|s| Self::setting_note_text(&s))
+        self.screens.surface().setting_at(row).and_then(|s| Self::setting_note_text(&s))
     }
 
     /// 설정 판의 **보이는 창** — `(고른 줄, 창의 첫 줄, 창의 줄 수, 전체 줄 수)`.
@@ -12301,7 +12301,7 @@ impl SessionView {
     /// 창을 미는 규칙은 「고른 줄이 창의 **마지막**에 오게」다(N5) — 아래로 내려갈 때
     /// 한 줄씩 따라 붙고, 위로 올라가면 `start` 가 0 에서 멎는다.
     fn settings_window(&self) -> (usize, usize, usize, usize) {
-        // 줄 목록은 **코어 뒤에 플러그인, 맨 끝에 «키» 탭**이다(정본 `cat_order` · pytmux-592).
+        // 줄 목록은 **코어 뒤에 기능, 맨 끝에 «키» 탭**이다(정본 `cat_order` · pytmux-592).
         let total = self.screens.settings_total();
         let budget = self.panel_budget();
         let selected = self.screens.selected().min(total.saturating_sub(1));
@@ -12337,7 +12337,7 @@ impl SessionView {
     /// [`apply_setting_pick`](Self::apply_setting_pick) 이 적어 둔 그 사고를 여기서
     /// 되풀이하지 않으려고 진입 둘이 이 함수 하나를 지난다.
     ///
-    /// 설정·플러그인 판에서는 판 안 번호가 곧 표의 번호라 그대로 돌려준다.
+    /// 설정·스펙 판에서는 판 안 번호가 곧 표의 번호라 그대로 돌려준다.
     fn settings_row(
         screen: Option<Screen>,
         row: usize,
@@ -13463,9 +13463,9 @@ impl SessionView {
         }
         // 확인 판은 **물음이 제목을 정한다**(정본과 같다) — 마지막 탭이면 `pytmux 종료`.
         // 판을 여는 순간 가장 먼저 읽히는 글이라, 거기서 손이 멈춘다.
-        // ★ 플러그인이 준 판은 **제목의 주인이 스펙**이다(`base::screens` 가 그렇게 적어
+        // ★ 서버가 준 판은 **제목의 주인이 스펙**이다(`base::screens` 가 그렇게 적어
         //   뒀는데 여기서 안 읽고 있었다 — P4 부터 mdir·ncd·p4changes 가 전부
-        //   `플러그인 화면` 이라는 한 제목으로 떴다. 어느 판을 열었는지 화면이 말해 주지
+        //   `스펙 화면` 이라는 한 제목으로 떴다. 어느 판을 열었는지 화면이 말해 주지
         //   않으면 스펙이 제목을 싣는 뜻이 없다). 스펙이 안 주면 종전 폴백 그대로다.
         let spec_title = (screen == Screen::PluginView)
             .then(|| self.state.plugin_screen().map(|s| s.say_title()))
@@ -13494,7 +13494,7 @@ impl SessionView {
         //   붙이면 제목줄이 길어져 제목이 밀리고, 눈이 제목·힌트·본문을 한 줄에서
         //   나눠 읽어야 한다. 아래로 내리면 "제목 → 본문 → 이 화면에서 쓸 키" 순서다.
         let hint = if esc_menu { t(Screen::COMPOSE_HINT_ESC) } else { screen.hint() };
-        // 안내도 같다 — 그 판에서 무슨 키가 무엇을 하는지는 플러그인이 안다
+        // 안내도 같다 — 그 판에서 무슨 키가 무엇을 하는지는 기능이 안다
         // (`ncd` 의 `c`, 달력의 `‹` 처럼 판마다 다르다).
         let spec_hint = (screen == Screen::PluginView)
             .then(|| {
@@ -13505,11 +13505,11 @@ impl SessionView {
                     //   아무 일도 안 일어나는 것을 본다. 붙이는 규칙은 proto 한 자리다
                     //   (`PluginScreen::hint_line`) — 정본도 같은 규칙을 쓴다.
                     .map(|s| {
-                        let hint = s.hint_line(self.plugin_view_scrolls());
+                        let hint = s.hint_line(self.spec_view_scrolls());
                         // ★ 찾는 중이면 **친 글자를 앞에** 보인다(pytmux-611·612 — 정본 mdir
                         //   Path 줄의 `찾기: …` · ncd 부제의 `찾기: …`). 말(`찾기`)은 서버가
                         //   로케일로 지어 보낸 `typeahead.label` 이다.
-                        let find = self.screens.plugin_find();
+                        let find = self.screens.spec_find();
                         match s.typeahead.as_ref() {
                             Some(t) if !find.is_empty() => {
                                 let label = if t.label.is_empty() { "?" } else { &t.label };
@@ -13563,7 +13563,7 @@ impl SessionView {
                 .into_iter()
                 .skip(self.screens.scroll())
                 .fold(column, |c, row| c.with_child(self.text(row, 13., palette::FG))),
-            Screen::PluginView => self.render_plugin_view(column),
+            Screen::PluginView => self.render_spec_view(column),
             Screen::SearchResults => self.render_search_results(column),
             Screen::Menu => unreachable!("메뉴 막대는 위에서 그린다"),
             Screen::Notices => self.render_notices(column),
@@ -14332,7 +14332,7 @@ impl SessionView {
     ///
     /// # 자리 규칙 (pytmux-392)
     ///
-    /// 기준은 정본과 같다(`plugins/ime-indicator/cells.py`): **커서가 있는 줄**의 활성 패널
+    /// 기준은 정본과 같다(`pytmuxlib/ime/cells.py`): **커서가 있는 줄**의 활성 패널
     /// 오른쪽 끝. 새로 더한 것은 **글자를 가리면 비켜서기**이고, 그 판정은 UI 를 모르는
     /// 자리에 있다([`base::ime_badge::badge_spot`]) — 픽셀 하네스 없이 격자만으로 재려는
     /// 것이다.
@@ -14402,7 +14402,7 @@ impl SessionView {
     /// ⛔ **클라가 `offset` 을 스스로 계산하지 않는다.** 단추는 종전과 같은
     /// `plugin_overlay_action` 으로 「이전/다음」이라는 **이름**만 올리고, 몇 달인지는
     /// 서버가 정해 다음 프레임의 상태로 되돌려준다. 계산하면 상태가 두 벌이 되고
-    /// 원격 보기·재접속에서 한쪽만 되돌아간다(플러그인 설계 §4.2).
+    /// 원격 보기·재접속에서 한쪽만 되돌아간다(기능 설계 §4.2).
 
     // ── 콘텐츠 탭(pytmux-748) ────────────────────────────────────────────────
     //
@@ -15833,9 +15833,9 @@ enum TypedTo {
 pub enum ViewAction {
     /// 아직 판정 전의 키.
     RawKey(Key, Mods),
-    /// 플러그인 판의 탭 띠 `i` 번째를 눌렀다(pytmux-130 ⑴) — 그 탭의 잇는 줄을 고른 것과
-    /// 같은 길이다(`plugin_tab_clicked`).
-    PluginTab(usize),
+    /// 스펙 판의 탭 띠 `i` 번째를 눌렀다(pytmux-130 ⑴) — 그 탭의 잇는 줄을 고른 것과
+    /// 같은 길이다(`spec_tab_clicked`).
+    SpecTab(usize),
     /// 크롬(탭·`[+]`·`[x]`·하단 배지)을 클릭했다 — 자리는 Hoverable(레이아웃)이 재고,
     /// 뜻은 core 가 정한다(`chrome::click` — 68332 빚).
     ChromeClick(base::chrome::ClickTarget),
@@ -15893,7 +15893,7 @@ pub enum ViewAction {
     /// **오버레이의 단추**를 눌렀다(pytmux-460 — 달력의 `‹`/`›`).
     ///
     /// `(오버레이 이름, 패널, 되돌려 보낼 이름)`. ⛔ **뜻은 우리 것이 아니다** — `do`
-    /// 가 몇 달인지는 서버 플러그인이 정하고, 우리는 그 이름을 그대로 올려 보낸 뒤
+    /// 가 몇 달인지는 서버 기능이 정하고, 우리는 그 이름을 그대로 올려 보낸 뒤
     /// 다음 프레임의 상태를 되받아 그린다. 서버가 준 클릭존(`plugin_overlay_action`)과
     /// **같은 길**이고, 다른 것은 자리를 서버가 아니라 우리가 안다는 점뿐이다
     /// (위젯을 우리가 그렸으니 단추가 어디 있는지도 우리가 안다).
@@ -15947,7 +15947,7 @@ impl TypedActionView for SessionView {
                 }
                 before != self.screens.menu_bar_index()
             }
-            ViewAction::PluginTab(i) => self.plugin_tab_clicked(*i),
+            ViewAction::SpecTab(i) => self.spec_tab_clicked(*i),
             ViewAction::Wheel { up, at } => self.handle_wheel(*up, *at),
             ViewAction::MouseMove(at) => self.handle_mouse_move(*at),
             ViewAction::MouseDown(at, mods) => self.handle_mouse_down_with(*at, *mods),

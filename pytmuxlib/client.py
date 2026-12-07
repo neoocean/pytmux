@@ -25,7 +25,7 @@ from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
 from . import (cellwidth, clientclip, clientcontent, clientfeatures, clientnotices,
-               clientrender, i18n, ipc, proc, version)
+               clientrender, features, i18n, ipc, proc, version)
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
     ANSI_PALETTE_THEME, DEFAULT_STYLE, norm_sep,
@@ -947,6 +947,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # 기능 패키지(blocks·시계·달력·Claude·mdir …)의 클라 상태를 세운다. 진입점
             # (`toggle_clock`·`request_mdir_list` …)은 앱 클래스의 메서드다
             # (`clientfeatures.FeatureAppMixin` · pytmux-811 S12 — 종전 `attach_client`).
+            # 그 전에 기능 패키지를 전부 읽는다(pytmux-812 S13 · SC9) — 깨진 기능은 여기서
+            # 크게 넘어진다(⛔ 삼키지 않는다 · 서버 `Server.__init__` 과 같은 자리).
+            features.import_all()
             clientfeatures.init_state(self)
             # version 명령 팝업용(이 클라가 로드한 코드 버전·런치 시각). 버전 캡처는
             # ~수십 ms p4 호출이라 startup(첫 페인트) 핫패스를 막지 않게 on_mount 에서

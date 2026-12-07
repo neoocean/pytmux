@@ -33,7 +33,7 @@ def _registry_without_claude():
     테스트에서도 자기재귀 없이 진짜 플러그인 목록에서 claude-code 만 뺀다."""
     found = plugins._discover()
     return plugins.Registry([p for p in found
-                             if getattr(p, "name", "") != "claude-code"])
+                             if getattr(p, "NAME", "") != "claude-code"])
 
 
 def _sanity_claude_present():

@@ -91,7 +91,7 @@ async def test_bridge_switch_and_failed_hook_leave_core_reference():
 
         called = []
 
-        def broken_hook(_plugin, server, env, pane_key):
+        def broken_hook(server, env, pane_key):
             called.append(pane_key)
             env[context.ENV_PANE_REF] = "foreign"
             raise RuntimeError("simulated statusline failure")
@@ -102,7 +102,7 @@ async def test_bridge_switch_and_failed_hook_leave_core_reference():
             assert env[context.ENV_PANE_REF] == ref
             assert env[context.ENV_DEVICE_ID] == server.issue_device_id
         # 코어는 기능을 직접 부른다(pytmux-808 S09) — 실패를 심는 자리는 claude 의 pane_env 다.
-        with patched(type(claude_feature.PLUGIN), pane_env=broken_hook):
+        with patched(claude_feature, pane_env=broken_hook):
             env = server._panel_env(ref)
             assert called == [ref], "심은 pane_env 가 안 불렸다 — 시험이 공허하다"
             assert env[context.ENV_PANE_REF] == ref

@@ -77,6 +77,21 @@
       </div>
     </header>
 
+    <section class="cl-day" id="d-2026-12-07">
+      <h2>2026-12-07 <span class="pill">월요일</span></h2>
+      <ul>
+        <li><span class="pill stable">구조</span> <strong>«플러그인» 이라는 개념을 걷었습니다 — 기능은 전부 그대로이고 pytmux 본체의 기능으로 들어왔습니다 (파이썬 TUI · GUI 클라이언트).</strong>
+          시계·달력·ncd·mdir·Claude 연동·프롬프트 히스토리·셸 블록·REC 같은 기능을 «지우면 사라지는 플러그인» 으로 소개하던 설명이 사라지고, 사이트도 기능별 안내(<a href="/guide/features">기능</a>)로 옮겼습니다.
+          <ul>
+            <li><strong>없어진 것</strong> — <span class="inline-code nb">:plugins</span> 명령과 플러그인 관리 화면, 플러그인 단위로 끄고 켜던 <span class="inline-code nb">disabled_plugins</span> 설정. 이제 기능은 각자의 설정 항목 하나로 끄고 켭니다.</li>
+            <li><strong>옛 스위치는 개별 설정으로 옮겨집니다</strong>(처음 시작할 때 한 번, 다시 돌려도 같은 결과) — <span class="inline-code nb">claude-exit-bang</span> → <span class="inline-code nb">exit-bang</span>, <span class="inline-code nb">prompt-history</span> → <span class="inline-code nb">prompt_history_bar</span>, <span class="inline-code nb">name-sync</span> → <span class="inline-code nb">namesync_auto</span>, <span class="inline-code nb">ime-indicator</span> → <span class="inline-code nb">ime_show</span>, <span class="inline-code nb">blocks</span> → <span class="inline-code nb">shell_integration</span>, <span class="inline-code nb">rec</span> → <span class="inline-code nb">capture</span>, <span class="inline-code nb">claude-code</span> → 자동 개입 네 가지 토글.</li>
+            <li><strong>그대로인 것</strong> — 명령 이름, 설정 항목, 단축키, 설정 파일 문법, 세션 유지 재시작 때 저장되는 스냅샷, 토큰 사용 기록. 토큰 DB 는 <span class="inline-code nb">pytmuxlib/plugins/claude-code/db/</span> 에서 <span class="inline-code nb">pytmuxlib/claude/db/</span>(또는 <span class="inline-code nb">&lt;PYTMUX_HOME&gt;/db</span>)로 옮겨 가고, 첫 시작 때 복사하며 원본은 그대로 둡니다.</li>
+            <li><strong>메뉴 묶음 이름</strong> — 메뉴 막대의 «플러그인» 이 «도구» (영어 <span class="inline-code nb">Tools</span>)로 바뀌었습니다.</li>
+            <li><strong>업데이트하신다면</strong> — 코드를 받은 직후 <span class="inline-code nb">pytmux cmd restart-server</span> 를 한 번 실행해 주세요. 열린 패널의 셸·스크롤백은 그대로 살아 있고, 서버만 새 코드로 바뀝니다.</li>
+          </ul></li>
+      </ul>
+    </section>
+
     <section class="cl-day" id="d-2026-12-06">
       <h2>2026-12-06 <span class="pill">일요일</span> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/29691cbd132d6040c7387acd796fa4a4d66835dd.zip" rel="noopener" title="2026-12-06 변경을 담은 미러 커밋(6f94b49) 시점 · 파이썬 TUI 만(client/ 제외) 소스 zip">pytmux zip ⬇</a> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/6f94b49d0edb8159435074a3ad590fc46830a831.zip" rel="noopener" title="2026-12-06 변경을 담은 미러 커밋(6f94b49) 시점 · GUI 소스와 선빌드 바이너리까지 담은 전체 소스 zip">pytmux-gui.zip ⬇</a></h2>
       <ul>

@@ -56,21 +56,21 @@ def _utf8_stdout():
 
 
 def _feature_dirs(root):
-    """기능 패키지 디렉터리들 — 정본 `pytmuxlib.plugins.PLUGIN_MODULES` 의 차례 그대로.
+    """기능 패키지 디렉터리들 — 정본 `pytmuxlib.features.FEATURE_PACKAGES` 의 차례 그대로.
 
     import 하지 않고 AST 로 읽는다(정본을 실행하지 않는 이 스크립트의 관례). 모듈 경로
     `pytmuxlib.overlays.clock` → `<root>/pytmuxlib/overlays/clock`."""
     import ast
-    path = os.path.join(root, "pytmuxlib", "plugins", "__init__.py")
+    path = os.path.join(root, "pytmuxlib", "features.py")
     with open(path, encoding="utf-8") as fp:
         tree = ast.parse(fp.read(), path)
     for node in tree.body:
         if (isinstance(node, ast.Assign)
-                and any(isinstance(t, ast.Name) and t.id == "PLUGIN_MODULES"
+                and any(isinstance(t, ast.Name) and t.id == "FEATURE_PACKAGES"
                         for t in node.targets)):
             return [os.path.join(root, *m.split("."))
                     for m in ast.literal_eval(node.value)]
-    sys.exit(f"{path} 에서 PLUGIN_MODULES 를 못 찾았다")
+    sys.exit(f"{path} 에서 FEATURE_PACKAGES 를 못 찾았다")
 
 
 def _dispatched_in_io(root):
@@ -176,7 +176,7 @@ def _plugin_commands(root):
     dict 를 돌려주는 **다른 계약**이라(disposition 이 없다) 여기 섞지 않는다.
     """
     # 기능 패키지는 더는 한 디렉터리에 모여 있지 않다(pytmux-805 S06 — `pytmuxlib/<이름>/`
-    # 으로 이사). 목록의 정본 `plugins.PLUGIN_MODULES` 를 AST 로 읽어 그 차례대로 훑는다.
+    # 으로 이사). 목록의 정본 `features.FEATURE_PACKAGES` 를 AST 로 읽어 그 차례대로 훑는다.
     dispositions, keys = {}, {}
     for pkg_dir in _feature_dirs(root):
         path = os.path.join(pkg_dir, "__init__.py")

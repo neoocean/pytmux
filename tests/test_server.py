@@ -11,7 +11,7 @@ import harness
 import pytmux
 from harness import first_session, pane_text, server_only, teardown, wait_for
 from run import skip
-from pytmuxlib import ipc
+from pytmuxlib import featurecalls_io, featurecalls_life, ipc
 
 
 async def test_pane_tree_ops():
@@ -748,15 +748,13 @@ async def test_warn_history_records_onset_once_via_scan():
 async def test_auto_token_on_exit_toggle_and_persist():
     """§10-F set_auto_token_on_exit: 기본 ON, 토글 반전·명시 지정이 server 속성을
     바꾸고 plugin_opts(server_opts_serialize)로 영속된다."""
-    from pytmuxlib import plugins
     srv, task, sock = await server_only()
     try:
-        reg = plugins.load()
         assert srv.auto_token_on_exit is True, "기본 ON"
         assert srv.set_auto_token_on_exit() is False        # 반전 → off
         assert srv.set_auto_token_on_exit() is True          # 반전 → on
         assert srv.set_auto_token_on_exit(False) is False    # 명시 off
-        out = reg.server_opts_serialize(srv)
+        out = featurecalls_life.server_opts_serialize(srv)
         assert out["auto_token_on_exit"] is False
     finally:
         await teardown(srv, task, sock)
@@ -766,10 +764,8 @@ async def test_claude_auto_redraw_toggle_and_persist():
     """§10-I set_claude_auto_redraw: 기본 off, 무인자 순환(off→idle→corruption→off)·
     명시 지정·구 bool 마이그레이션이 server 속성을 바꾸고 plugin_opts(server_opts_
     serialize)로 영속된다."""
-    from pytmuxlib import plugins
     srv, task, sock = await server_only()
     try:
-        reg = plugins.load()
         assert srv.claude_auto_redraw == "off", "기본 off"
         assert srv.set_claude_auto_redraw() == "idle"          # 순환 off→idle
         assert srv.set_claude_auto_redraw() == "corruption"    # idle→corruption
@@ -778,7 +774,7 @@ async def test_claude_auto_redraw_toggle_and_persist():
         assert srv.set_claude_auto_redraw(True) == "idle"      # 구 bool True→idle
         assert srv.set_claude_auto_redraw(False) == "off"      # 구 bool False→off
         srv.set_claude_auto_redraw("idle")
-        out = reg.server_opts_serialize(srv)
+        out = featurecalls_life.server_opts_serialize(srv)
         assert out["claude_auto_redraw"] == "idle"
     finally:
         await teardown(srv, task, sock)
@@ -1324,13 +1320,13 @@ async def test_retired_startup_rules_are_not_injected_but_preserved():
     try:
         keep = ipc.state_base(srv.sock_path) + cc.RETIRED_RULES_SUFFIX
         assert not os.path.exists(keep)
-        srv.plugins.server_opts_init(
+        featurecalls_life.server_opts_init(
             srv, {"plugin_opts": {"claude_rules": "always do X\nand Y"}})
         assert getattr(srv, "claude_rules", None) is None, "옛 키가 서버 속성으로 되살아났다"
         with open(keep, encoding="utf-8") as f:
             assert f.read() == "always do X\nand Y\n"
         # 두 번째 기동(다른 글)은 첫 보존본을 덮지 않는다.
-        srv.plugins.server_opts_init(srv, {"claude_rules": "다른 글"})
+        featurecalls_life.server_opts_init(srv, {"claude_rules": "다른 글"})
         with open(keep, encoding="utf-8") as f:
             assert f.read() == "always do X\nand Y\n"
         # 저장하면 opts.json 에서 사라진다(보존본은 남는다).
@@ -1397,7 +1393,7 @@ async def test_new_claude_session_gets_no_rc_and_no_mode_cycling():
     메뉴가 떠도 pty 로 **아무 키도 안 간다**."""
     srv, task, sock = await server_only()
     try:
-        srv.plugins.server_opts_init(srv, {"plugin_opts": {
+        featurecalls_life.server_opts_init(srv, {"plugin_opts": {
             "claude_auto_launch": True, "claude_auto_mode": True}})
         assert getattr(srv, "claude_auto_launch", None) is None
         assert getattr(srv, "claude_auto_mode", None) is None
@@ -2564,10 +2560,10 @@ async def test_token_debug_env_migration_and_status():
         old = os.environ.get("PYTMUX_TOKEN_DEBUG")
         os.environ["PYTMUX_TOKEN_DEBUG"] = "1"
         try:
-            srv.plugins.server_opts_init(srv, {})    # plugin_opts·top-level 모두 없음
+            featurecalls_life.server_opts_init(srv, {})    # plugin_opts·top-level 모두 없음
             assert srv.token_debug is True
             # opts.json 이 권위: 키가 있으면 env 와 무관하게 그 값을 쓴다.
-            srv.plugins.server_opts_init(srv, {"plugin_opts": {"token_debug": False}})
+            featurecalls_life.server_opts_init(srv, {"plugin_opts": {"token_debug": False}})
             assert srv.token_debug is False
         finally:
             if old is None:
@@ -2874,7 +2870,7 @@ async def test_limit_screen_injects_nothing_now_that_auto_resume_is_gone():
     안 실린다. 한도 **상태** 판정은 남는다(배지·`claude-limit` 훅이 쓴다)."""
     srv, task, sock = await server_only()
     try:
-        srv.plugins.server_opts_init(srv, {"plugin_opts": {"claude_resume_verify": "strict"}})
+        featurecalls_life.server_opts_init(srv, {"plugin_opts": {"claude_resume_verify": "strict"}})
         assert getattr(srv, "claude_resume_verify", None) is None
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
@@ -3154,7 +3150,7 @@ async def test_auto_retry_cancelled_on_pane_close():
         cancelled = []
         hr = types.SimpleNamespace(cancel=lambda: cancelled.append("retry"))
         p._retry_handle, p._retry_pending = hr, True
-        srv.plugins.pane_closing(srv, p)
+        featurecalls_life.pane_closing(srv, p)
         assert cancelled == ["retry"], cancelled
         assert p._retry_handle is None and p._retry_pending is False
     finally:
@@ -3589,11 +3585,9 @@ class _SwitchRedrawWriter:
 
 
 def _switch_redraw_fixture():
-    from pytmuxlib import plugins
     from pytmuxlib.model import ClientConn, Pane, Session, Split, Tab, Window
 
-    with harness.patched(plugins, load=lambda: plugins.Registry([])):
-        srv = pytmux.Server("switch-redraw-test")
+    srv = pytmux.Server("switch-redraw-test")
     sess = Session("test", Pane(-1, -1, 80, 24))
     a, b = Pane(-1, -1, 40, 24), Pane(-1, -1, 40, 24)
     root = Split("lr", a, b, 0.5)
@@ -6363,7 +6357,7 @@ async def test_token_log_reply_includes_daily():
         A = "me@woojinkim.org"
         usagedb.insert(conn, {"ts": 200.0, "tab": 0, "pane": 1, "session": 1,
                               "account": A, "tokens": 300})
-        resp = srv.plugins.handle_server_request(
+        resp = featurecalls_io.claude_request(
             srv, sess, "request_token_log", {"limit": 100})
         assert resp and resp["t"] == "token_log"
         # 버킷 전체 이력 집계용 일자별 합성 레코드가 실린다(cap 무관 일/주/월).
@@ -6391,7 +6385,7 @@ async def test_token_log_reply_includes_xc_totals():
                 "session_uuid": "s1", "model": "claude-opus-4-8",
                 "input": 10, "output": 5, "cache_create": 0,
                 "cache_read": 985, "is_sidechain": 0})
-        resp = srv.plugins.handle_server_request(
+        resp = featurecalls_io.claude_request(
             srv, sess, "request_token_log", {"limit": 100})
         assert resp and resp["t"] == "token_log"
         xc = resp.get("xc_totals")
@@ -6581,7 +6575,7 @@ async def test_fmt_unrecognized_logs_footer_tail():
     어느 것도 못 잡은 화면의 footer tail 을 _fmt_unrecognized_detail 이 추출하고,
     _log_error(detail) 이 error.log 에 남긴다 — 다음에 Claude footer 형식이 또 바뀌어도
     이 로그만 보고 새 형식을 파악해 claude.py _IDLE_ANCHORS 를 갱신할 수 있다."""
-    from pytmuxlib import ipc
+    from pytmuxlib import featurecalls_io, featurecalls_life, ipc
     from pytmuxlib.nativescreen import NativeScreen
     from pytmuxlib.vtparse import VTTokenizer
     srv, task, sock = await server_only()

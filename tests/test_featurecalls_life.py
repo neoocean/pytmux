@@ -3,7 +3,7 @@
 재는 것 셋:
 
 1. **차례표** — 함수마다 어느 기능을 어떤 차례로 부르나. 차례는 종전 레지스트리 순회 차례
-   (`plugins.PLUGIN_MODULES`)와 같아야 한다(`*_serialize` 의 dict 합치기는 뒤가 이긴다).
+   (`features.FEATURE_PACKAGES`)와 같아야 한다(`*_serialize` 의 dict 합치기는 뒤가 이긴다).
 2. **예외 가드** — `pane_env`·`shell_launch` 의 실패가 패널 spawn 을 막지 않는다.
 3. **호출 자리** — 코어(model·server·serverio·serverpty·serverpersist·servertree)가 실제로
    그 함수를 부른다(값 만드는 함수만 재면 호출을 지워도 통과한다 — 공허 통과 방지). 저장 형식
@@ -21,12 +21,12 @@ from pytmuxlib import blocks, claude, featurecalls_life as fc, ime, rec
 from pytmuxlib.claude import exitbang, namesync, prompthistory
 from pytmuxlib.model import Pane
 
-#: 기능 이름 → PLUGIN 객체. 차례표 오라클이 이 객체들의 메서드를 갈아끼워 부름을 기록한다.
+#: 기능 이름 → 기능 모듈. 차례표 오라클이 이 모듈들의 함수를 갈아끼워 부름을 기록한다.
 _FEATURES = {
-    "blocks": blocks.PLUGIN, "claude-code": claude.PLUGIN,
-    "claude-exit-bang": exitbang.PLUGIN, "claude-name-sync": namesync.PLUGIN,
-    "claude-prompt-history": prompthistory.PLUGIN, "ime-indicator": ime.PLUGIN,
-    "rec": rec.PLUGIN,
+    "blocks": blocks, "claude-code": claude,
+    "claude-exit-bang": exitbang, "claude-name-sync": namesync,
+    "claude-prompt-history": prompthistory, "ime-indicator": ime,
+    "rec": rec,
 }
 
 #: ★ 골든 차례표 — 종전 레지스트리가 훅마다 부르던 기능과 그 차례(PLUGIN_MODULES 차례).
@@ -54,15 +54,13 @@ EXPECTED = {
 
 
 def _recorders(hook, log):
-    """훅 `hook` 을 가진 기능마다 기록기를 만든다 — {기능 클래스: {hook: 대체}}."""
+    """훅 `hook` 을 가진 기능마다 기록기를 만든다 — {기능 모듈: 대체 함수}."""
     out = {}
-    for name, plugin in _FEATURES.items():
-        cls = type(plugin)
-        orig = inspect.getattr_static(cls, hook, None)
-        if orig is None:
+    for name, feature in _FEATURES.items():
+        orig = feature.__dict__.get(hook)
+        if orig is None or not callable(orig):
             continue
-        static = isinstance(orig, staticmethod)
-        is_async = inspect.iscoroutinefunction(getattr(plugin, hook))
+        is_async = inspect.iscoroutinefunction(orig)
 
         def body(*args, _n=name):
             log.append(_n)
@@ -77,23 +75,19 @@ def _recorders(hook, log):
                 return _b(*args)
         else:
             fn = body
-        if not static:
-            fn = (lambda f: (lambda self, *a: f(*a)))(fn)     # 메서드 자리 — self 를 떼고 넘긴다
-        out[cls] = staticmethod(fn) if static else fn
+        out[feature] = fn
     return out
 
 
 @contextlib.contextmanager
-def _class_patched(cls, name, value):
-    """클래스 칸을 이 블록 동안만 갈아끼운다. `harness.patched` 는 `getattr` 로 원래 값을 잡아
-    staticmethod 를 **벗긴 함수**로 되돌리므로(그러면 다음 호출에 self 가 끼어든다) 여기서는
-    `__dict__` 의 원본을 그대로 쥔다."""
-    saved = cls.__dict__[name]
-    setattr(cls, name, value)
+def _feature_patched(mod, name, value):
+    """기능 모듈의 칸을 이 블록 동안만 갈아끼운다(모듈 함수 — pytmux-812 S13a)."""
+    saved = mod.__dict__[name]
+    setattr(mod, name, value)
     try:
         yield
     finally:
-        setattr(cls, name, saved)
+        setattr(mod, name, saved)
 
 
 async def _call(hook, pane):
@@ -119,9 +113,9 @@ async def test_call_order_matches_the_golden_table():
         log = []
         pane = Pane(-1, -1, 20, 5)          # 기록기를 꽂기 전에 — 생성자도 pane_init 을 부른다
         reps = _recorders(hook, log)
-        assert [n for n in _FEATURES if type(_FEATURES[n]) in reps] == sorted(
+        assert [n for n in _FEATURES if _FEATURES[n] in reps] == sorted(
             want, key=list(_FEATURES).index), (hook, "골든 표와 기능이 가진 훅이 다르다")
-        stack = [_class_patched(cls, hook, fn) for cls, fn in reps.items()]
+        stack = [_feature_patched(cls, hook, fn) for cls, fn in reps.items()]
         for cm in stack:
             cm.__enter__()
         try:
@@ -140,17 +134,21 @@ async def test_call_order_matches_the_golden_table():
 async def test_golden_table_matches_the_old_registry_order():
     """골든 표 = 종전 `Registry` 가 발견 차례대로 순회하던 결과(S13 이 레지스트리를 지울 때까지
     대조한다). 기능이 새 훅을 달았는데 차례표에 안 적으면 여기서 운다."""
-    from pytmuxlib import plugins
-    reg = plugins.load()
+    # pytmux-812 S13a: 레지스트리 대신 기능 모듈을 `FEATURE_PACKAGES` 차례로 훑는다.
+    from pytmuxlib import features
+    mods = features.import_all()
     for hook, want in EXPECTED.items():
-        got = [p.name for p in reg.plugins if getattr(p, hook, None) is not None]
+        got = [p.NAME for p in mods if getattr(p, hook, None) is not None]
         assert got == want, (hook, got, want)
-    assert fc.upstream_caps() == reg.upstream_caps()
+    caps = set()
+    for m in mods:
+        caps |= set(getattr(m, "upstream_caps", None) or ())
+    assert fc.upstream_caps() == sorted(caps) == ["blocks", "claude", "cwd"]
 
 
 async def test_upstream_caps_is_the_sorted_union():
-    assert fc.upstream_caps() == sorted(set(blocks.PLUGIN.upstream_caps)
-                                        | set(claude.PLUGIN.upstream_caps))
+    assert fc.upstream_caps() == sorted(set(blocks.upstream_caps)
+                                        | set(claude.upstream_caps))
     assert {"blocks", "claude", "cwd"} <= set(fc.upstream_caps())
 
 
@@ -161,13 +159,13 @@ async def test_failing_pane_env_and_shell_launch_do_not_block_spawn():
     def boom(*_a):
         raise RuntimeError("simulated")
 
-    with patched(type(claude.PLUGIN), pane_env=boom):
+    with patched(claude, pane_env=boom):
         env = {"A": "1"}
         fc.pane_env(srv, env, "k")              # 삼킨다
         assert env == {"A": "1"}
-    with patched(type(blocks.PLUGIN), shell_launch=boom):
+    with patched(blocks, shell_launch=boom):
         assert fc.shell_launch(srv, ["sh"], {}) == ["sh"]     # 원래 argv 로 간다
-    with patched(type(blocks.PLUGIN), shell_launch=lambda self, s, a, e: None):
+    with patched(blocks, shell_launch=lambda s, a, e: None):
         assert fc.shell_launch(srv, ["sh"], {}) == ["sh"]     # None → 원래 argv
     assert logged == ["pane_env", "shell_launch"], logged
 
@@ -331,8 +329,8 @@ async def test_panel_env_runs_the_feature_env_step():
     """serverpty `_panel_env` → pane_env(claude) 가 실제로 불린다."""
     called = []
     async with running_server() as (srv, _task, _sock):
-        with patched(type(claude.PLUGIN),
-                     pane_env=lambda self, s, env, key: called.append(key)):
+        with patched(claude,
+                     pane_env=lambda s, env, key: called.append(key)):
             srv._panel_env("k" * 16)
     assert called == ["k" * 16], called
 
@@ -379,7 +377,7 @@ async def test_server_shutdown_runs_the_feature_shutdown_step():
     srv.sock_path = os.path.join(tempfile.mkdtemp(prefix="pytmux-s09-"), "s09.sock")
     srv.remote_shutdown = lambda: None
     srv._cleanup_endpoint_files = lambda owned_only: None
-    with patched(ptyhostmgr, shutdown_host_sync=lambda *a, **k: None),             patched(type(rec.PLUGIN), server_shutdown=lambda self, s: called.append(s)):
+    with patched(ptyhostmgr, shutdown_host_sync=lambda *a, **k: None),             patched(rec, server_shutdown=lambda s: called.append(s)):
         srv.shutdown()
     assert called == [srv], called
 
@@ -389,11 +387,11 @@ async def test_serve_starts_the_feature_background_work():
     태스크로 띄운다."""
     started = []
 
-    async def bg(self, server):
+    async def bg(server):
         started.append(server)
         await asyncio.Event().wait()           # 서버 수명 동안 산다(종료 때 취소)
 
-    with patched(type(claude.PLUGIN), server_background=bg):
+    with patched(claude, server_background=bg):
         async with running_server() as (srv, _task, _sock):
             await wait_for(lambda: started, timeout=5.0)
             assert started == [srv]
@@ -403,12 +401,12 @@ async def test_usage_loop_runs_the_feature_usage_refresh():
     """serverio `_usage_loop` → server_usage_refresh(claude: 그림자 /usage 1회)."""
     calls = []
     async with running_server() as (srv, _task, _sock):
-        async def refresh(self, server):
+        async def refresh(server):
             calls.append(server)
             server.running = False             # 한 바퀴만
 
         srv.usage_refresh_sec = 0.01
-        with patched(type(claude.PLUGIN), server_usage_refresh=refresh):
+        with patched(claude, server_usage_refresh=refresh):
             await asyncio.wait_for(srv._usage_loop(), 5.0)
         srv.running = True                     # teardown 은 제 손으로 내린다
     assert calls == [srv], calls

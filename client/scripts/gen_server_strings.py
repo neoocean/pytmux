@@ -70,11 +70,11 @@ def _load_catalog(root):
 
     플러그인은 자기 문자열을 모듈 import 시점에 `i18n.register` 한다(delete-to-disable).
     그래서 `pytmuxlib.i18n` 만 import 하면 코어 시드밖에 없다 — 실제로 그렇게 뽑았다가
-    `pscreen.*` 이 하나도 안 나왔다. 플러그인 레지스트리를 세워 전부 물린다."""
+    `pscreen.*` 이 하나도 안 나왔다. 기능 패키지를 전부 import 해 물린다(`features.import_all`)."""
     sys.path.insert(0, root)
-    from pytmuxlib import i18n, plugins
+    from pytmuxlib import features, i18n
 
-    plugins.load()
+    features.import_all()
     catalog = i18n._CATALOG
     if not catalog.get("en"):
         sys.exit("en 카탈로그가 비었다 — 통과가 아니라 고장이다(로드 경로를 볼 것)")

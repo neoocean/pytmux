@@ -1,7 +1,7 @@
 //! 입력 소스 ID → 한/영 — UI·OS 무의존 순수 판정(pytmux-590).
 //!
 //! OS 에 묻는 것(맥 TIS · 윈도 IMM · 리눅스 입력기 CLI)은 gui `ime.rs` 의 몫이고, **물어서
-//! 받은 글을 무슨 뜻으로 읽나**는 여기 한 자리다 — 정본 `plugins/ime-indicator/oskbd.py` 의
+//! 받은 글을 무슨 뜻으로 읽나**는 여기 한 자리다 — 정본 `pytmuxlib/ime/oskbd.py` 의
 //! `is_korean`·`parse_fcitx5`·`parse_ibus` 와 같은 답을 낸다(답지 = `scripts/gen_ime_source.py`
 //! → `proto/tests/fixtures/ime_source.json`, 대조 = `proto/tests/ime_source_conformance.rs`).
 //!

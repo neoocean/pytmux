@@ -42,7 +42,7 @@
 """
 from __future__ import annotations
 
-from pytmuxlib.plugins import onoff
+from pytmuxlib.tooltable import onoff
 
 
 def redraw_arg(args):

@@ -47,9 +47,9 @@ pub fn answer_command(prompt: Prompt, answer: &str) -> Option<Command> {
             .parse::<usize>()
             .ok()
             .map(|index| Command::SwapTab { index }),
-        // 플러그인이 물은 것은 **서버 명령이 아니라** 그 플러그인의 액션이라
-        // 여기서 명령으로 옮기지 않는다(`answer_plugin_ask` 가 앞에서 가로챈다).
-        Prompt::PluginAsk => None,
+        // 서버가 물은 것은 **서버 명령이 아니라** 그 기능의 액션이라
+        // 여기서 명령으로 옮기지 않는다(`answer_spec_ask` 가 앞에서 가로챈다).
+        Prompt::SpecAsk => None,
         // 빈 이름은 아무 일도 아니다 — 이름 없는 배치는 다시 못 찾는다.
         Prompt::SaveTabLayout => (!answer.is_empty()).then(|| Command::SaveTabLayout {
             name: answer.to_owned(),

@@ -9090,7 +9090,7 @@ fn the_spec_names_the_panel_not_us() {
         "스펙 안내가 안 보인다: {painted:?}"
     );
     assert!(
-        !painted_contains(&painted, "플러그인 화면"),
+        !painted_contains(&painted, "서버 화면"),
         "폴백 제목이 스펙을 덮었다: {painted:?}"
     );
 }
@@ -9418,7 +9418,7 @@ fn clicking_a_tab_chooses_its_link_row() {
     tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
     tx.send(LinkEvent::Message(Box::new(tabbed_spec()))).unwrap();
     view.pump_headless();
-    assert!(view.plugin_tab_clicked(1), "탭을 눌렀는데 아무 일도 안 났다");
+    assert!(view.spec_tab_clicked(1), "탭을 눌렀는데 아무 일도 안 났다");
     view.pump_headless();
     let out = sent.lock().unwrap().clone();
     assert!(
@@ -9427,7 +9427,7 @@ fn clicking_a_tab_chooses_its_link_row() {
         "세션 탭이 잇는 줄을 안 골랐다: {out:?}"
     );
     // 활성 탭(자기 자신)은 잇는 줄이 없다 — 아무 일도 안 난다(정본도 그렇다).
-    assert!(!view.plugin_tab_clicked(0));
+    assert!(!view.spec_tab_clicked(0));
 }
 
 /// pytmux-638 ③ — 정본 토큰 팝업에서 `s` 는 시나리오 판을 **위에 쌓고**(`push_screen`), 그 판을
@@ -9791,7 +9791,7 @@ fn the_list_panel_cursor_comes_back_from_the_end_in_one_press() {
     //
     // 까닭은 `press_list` 의 `End` 가 `usize::MAX` 를 두기 때문이다 — *"끝이 몇 번째인지는
     // 뷰가 안다"* 는 규약 위에 선 값인데(pytmux-417 ①) **그 뷰가 없었다**: 형제 셋
-    // (`settle_info_tabs`·`settle_settings_cursor`·`settle_plugin_scroll`) 중 어느 것도
+    // (`settle_info_tabs`·`settle_settings_cursor`·`settle_spec_scroll`) 중 어느 것도
     // `Screen::PluginView` 의 «목록»을 안 봤다. 되돌리려면 10^19 번을 눌러야 한다.
     //
     // ⛔ 값이 아니라 **그림**을 본다(형제 오라클과 같은 이유) — 자르는 자리가 어디든
@@ -10389,7 +10389,7 @@ fn a_plugin_ask_shows_the_question_the_plugin_wrote() {
         "무엇이 사라지는지가 안 보인다: {painted:?}"
     );
     assert!(
-        !painted_contains(&painted, "플러그인이 물었다"),
+        !painted_contains(&painted, "서버의 물음"),
         "폴백 문구가 플러그인의 물음을 덮었다: {painted:?}"
     );
 }
@@ -11677,7 +11677,7 @@ fn clicking_a_plugin_badge_asks_the_server_for_the_screen_it_named() {
     }
     view.pump_headless();
     assert_eq!(view.state.plugin_badges().len(), 2, "표식이 안 들어왔다(전제 실패)");
-    view.chrome_click(base::chrome::ClickTarget::PluginBadge(1));
+    view.chrome_click(base::chrome::ClickTarget::ServerMark(1));
     view.pump_headless();
     let asked: Vec<String> = sent
         .lock()
@@ -11701,7 +11701,7 @@ fn a_badge_without_a_screen_is_not_a_button() {
         tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
     }
     view.pump_headless();
-    view.chrome_click(base::chrome::ClickTarget::PluginBadge(0));
+    view.chrome_click(base::chrome::ClickTarget::ServerMark(0));
     view.pump_headless();
     assert!(
         !sent
@@ -11722,7 +11722,7 @@ fn a_stale_badge_index_does_nothing_instead_of_opening_the_wrong_thing() {
         tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
     }
     view.pump_headless();
-    view.chrome_click(base::chrome::ClickTarget::PluginBadge(99));
+    view.chrome_click(base::chrome::ClickTarget::ServerMark(99));
     view.pump_headless();
     assert!(
         !sent
@@ -11757,7 +11757,7 @@ fn clicking_the_rec_badge_opens_the_info_panel_on_the_capture_tab() {
     view.config.mouse = true;
     assert_eq!(view.state.plugin_badges().len(), 1, "표식이 안 들어왔다(전제 실패)");
     assert!(
-        view.chrome_click(base::chrome::ClickTarget::PluginBadge(0)),
+        view.chrome_click(base::chrome::ClickTarget::ServerMark(0)),
         "REC 를 눌렀는데 아무 일도 없다 — 제보 그대로다"
     );
     view.pump_headless();
@@ -12844,7 +12844,7 @@ fn the_settings_bar_walks_the_track() {
 #[test]
 fn a_tall_enough_panel_gets_no_settings_bar() {
     let view = settings_view();
-    let total = view.screens.plugins().settings_len();
+    let total = view.screens.surface().settings_len();
     assert_eq!(base::scrollbar::list_fraction(total, total, 0), None);
     // 지금 판(예산 = 캔버스 없이 12줄에서 나온 값)은 그보다 훨씬 짧다.
     assert!(view.panel_budget_for_test() < total, "이 시험이 재는 상황이 아니다");
@@ -15030,7 +15030,7 @@ fn the_font_setting_is_honoured_on_the_very_first_frame() {
 /// `End` 다음 `Enter` 가 **마지막 줄**을 고른다(pytmux-417 ①의 곁가지).
 ///
 /// `End` 는 커서를 `usize::MAX` 로 두고 「자르는 것은 그리는 쪽」이 규약이다
-/// (`press_list`·`press_settings`). 그 규약을 `plugin_view_chosen` 이 안 지키면
+/// (`press_list`·`press_settings`). 그 규약을 `spec_view_chosen` 이 안 지키면
 /// `End` 다음 `Enter` 가 **줄 없는 번호**와 `input: None` 을 실어 보내고, 서버는 그것을
 /// 조용히 무시한다 — 화면에는 「아무 일도 안 났다」로 보인다.
 ///
@@ -15089,7 +15089,7 @@ fn home_then_enter_picks_the_first_row() {
 // ⚠ 재는 것은 **배선**이다(이 크레이트에는 그린 것을 되읽는 하네스가 없다 — 위
 // §원문 가드의 사정 그대로). 그래서 "같은 스펙 칸을 두 자리가 그리나"까지만 잰다.
 
-/// `render_plugin_view` 를 **공통 크롬**과 **모양별 갈래**로 가른다.
+/// `render_spec_view` 를 **공통 크롬**과 **모양별 갈래**로 가른다.
 ///
 /// 갈래 몸통은 깊이를 세어 자른다 — 정규식으로 긁으면 안쪽 `match` 의 갈래까지 딸려
 /// 온다(`proto/tests/plugin_screen_conformance.rs` 가 같은 자리에서 겪은 것).
@@ -15097,9 +15097,9 @@ fn plugin_view_parts() -> (String, Vec<(String, String)>) {
     let src = include_str!("session_view.rs");
     const MATCH: &str = "match spec.kind.as_str() {";
     let at = src
-        .find("fn render_plugin_view(")
-        .expect("원문에서 `render_plugin_view` 를 못 찾았다");
-    let m = src[at..].find(MATCH).expect("`render_plugin_view` 안에서 모양 갈래를 못 찾았다") + at;
+        .find("fn render_spec_view(")
+        .expect("원문에서 `render_spec_view` 를 못 찾았다");
+    let m = src[at..].find(MATCH).expect("`render_spec_view` 안에서 모양 갈래를 못 찾았다") + at;
     let chrome = src[at..m].to_owned();
 
     let open = m + MATCH.len();
@@ -15180,7 +15180,7 @@ fn a_shared_chrome_line_is_not_drawn_again_by_a_kind_arm() {
     assert!(
         !shared.is_empty(),
         "공통 크롬이 아무 칸도 안 그린다 — 이 오라클이 재는 자리를 못 찾았다\
-         (`render_plugin_view` 의 모양 갈래 앞 구간을 봤다)"
+         (`render_spec_view` 의 모양 갈래 앞 구간을 봤다)"
     );
 
     for (kind, body) in &arms {
@@ -16461,7 +16461,7 @@ fn the_bottom_chrome_walks_the_canon_buttons_in_the_canon_order() {
     let nav = view.nav_badges();
     assert_eq!(
         nav,
-        vec![base::Badge::Plugin(0), base::Badge::Plugin(1), base::Badge::Plugin(3),
+        vec![base::Badge::ServerMark(0), base::Badge::ServerMark(1), base::Badge::ServerMark(3),
              base::Badge::Notices, base::Badge::Host, base::Badge::Clock,
              base::Badge::Calendar, base::Badge::Perm],
         "하단 동선이 정본 `_status_buttons` 와 다르다"
@@ -16470,7 +16470,7 @@ fn the_bottom_chrome_walks_the_canon_buttons_in_the_canon_order() {
     view.config.status_right = "plain".to_owned();
     assert_eq!(
         view.nav_badges(),
-        vec![base::Badge::Plugin(0), base::Badge::Plugin(1), base::Badge::Plugin(3),
+        vec![base::Badge::ServerMark(0), base::Badge::ServerMark(1), base::Badge::ServerMark(3),
              base::Badge::Notices, base::Badge::Perm]
     );
 }
@@ -16485,7 +16485,7 @@ fn enter_on_the_permission_footer_opens_the_permission_panel_for_that_pane() {
     view.config.status_right = "plain".to_owned();
     view.handle_key(Key::Escape, Mods::NONE);
     view.handle_key(Key::Down, Mods::NONE);
-    assert_eq!(view.chrome_picked_for_test(), Some(base::Badge::Plugin(0)));
+    assert_eq!(view.chrome_picked_for_test(), Some(base::Badge::ServerMark(0)));
     view.handle_key(Key::Left, Mods::NONE);
     assert_eq!(view.chrome_picked_for_test(), Some(base::Badge::Perm));
     assert!(view.perm_focus_marked_for_test(), "perm 포커스인데 footer 강조가 없다");
@@ -16538,7 +16538,7 @@ fn a_dismissable_message_collapses_the_bottom_lane_and_enter_closes_it() {
     assert!(view.live_flash_for_test().is_none(), "msg 에서 Enter 가 메시지를 안 닫았다");
     assert_eq!(view.mode.mode(), InputMode::Normal, "Enter 뒤 esc 모드가 남았다");
     // 닫히면 동선은 정본 목록으로 돌아온다.
-    assert_eq!(view.nav_badges()[0], base::Badge::Plugin(0));
+    assert_eq!(view.nav_badges()[0], base::Badge::ServerMark(0));
 }
 
 #[test]

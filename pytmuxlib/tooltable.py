@@ -14,13 +14,33 @@
 
 # 차례가 뜻이다
 
-`TOOL_COMMANDS` 의 줄 차례는 옛 레지스트리가 내던 차례(`plugins.PLUGIN_MODULES` 차례로
+`TOOL_COMMANDS` 의 줄 차례는 옛 레지스트리가 내던 차례(`features.FEATURE_PACKAGES` 차례로
 기능마다 이어 붙임) 그대로다 — 팔레트·`?` 목록·픽스처(`categories.json`)가 그 위에 서 있다.
 `TOOL_COMMAND_OPTIONS`·`TOOL_MENU_ITEMS` 도 같다. 줄을 더하면 이 차례 안의 그 기능 자리에.
 
 ⚠ 이름은 코어 `clientutil.COMMANDS` 와 겹치지 않는다(겹침 0 · 기능끼리도 0).
 """
 from __future__ import annotations
+
+
+def onoff(args):
+    """`on`/`off` 낱말 → `True`/`False`, 없으면 `None`(**서버가 토글한다**).
+
+    # 왜 한 자리인가 (pytmux-35)
+
+    기능마다 `cmdmap` 이 생기면서 같은 네 줄이 여러 벌 생길 참이었다. 이 함수가 갈리면 —
+    한쪽만 `toggle` 을 받거나 한쪽만 대소문자를 무시하면 — **같은 명령이 클라마다 다르게
+    동작한다.** 그것이 이 결함(pytmux-35)이 생긴 모양 그대로다.
+
+    종전 자리는 레지스트리 모듈(`pytmuxlib/plugins/__init__.py`)이었다 — 레지스트리를 걷으면서
+    (pytmux-812 S13) 명령 표가 사는 이 모듈로 왔다. 서버도 읽는 모듈이라 의존이 없다.
+    """
+    if "on" in args:
+        return True
+    if "off" in args:
+        return False
+    return None
+
 
 # ---- blocks ----------------------------------------------------------------
 #: `select-blocks` 의 설명 — 블록 고르기 도움말 문구와 같은 글이다(`blocks.clientside` 가
@@ -149,7 +169,7 @@ _REC = [
     ("capture-toggle", "패널 출력 캡처 토글(별칭) [on|off]", "모니터"),
 ]
 
-#: 도구 명령 (이름, 설명, 분류) — **옛 레지스트리 차례 그대로**(`plugins.PLUGIN_MODULES`).
+#: 도구 명령 (이름, 설명, 분류) — **옛 레지스트리 차례 그대로**(`features.FEATURE_PACKAGES`).
 TOOL_COMMANDS = (_BLOCKS + _CALENDAR + TOOL_COMMANDS_CLAUDE + _NAMESYNC + _PROMPT_HISTORY
                  + TOOL_COMMANDS_CLAUDE_RESUME + _USAGE_VIEW + _CLOCK + _IME + _MDIR + _NCD
                  + _P4CHANGES + _REC)

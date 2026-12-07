@@ -2,7 +2,7 @@
 //!
 //! # 서버가 권위다
 //!
-//! 경계를 클라가 추정하지 않는다. 서버의 `plugins/blocks` 가 셸 통합(OSC 133)으로
+//! 경계를 클라가 추정하지 않는다. 서버의 `pytmuxlib/blocks` 가 셸 통합(OSC 133)으로
 //! 판정한 것을 그대로 받는다 — 두 클라(파이썬·네이티브)가 각자 추정하면 서로 다른
 //! 블록을 보게 된다.
 //!
@@ -10,7 +10,7 @@
 //!
 //! Claude 패널에는 OSC 133 이 안 온다(Claude 는 OSC 를 안 보낸다). 대신 서버가 화면
 //! 글의 프롬프트 마커로 **턴** 경계를 잡아 같은 메시지로 보낸다
-//! (`plugins/claude-code/promptblocks.py`). ★ **클라는 그 차이를 모른다** — 고르기·
+//! (`pytmuxlib/claude/promptblocks.py`). ★ **클라는 그 차이를 모른다** — 고르기·
 //! 강조·복사가 한 벌로 남는 것이 이 설계의 값이다. 여기서 갈리는 것은 `state` 하나뿐이고
 //! (`turn`), 그건 "성패를 가질 수 없는 블록"이라는 뜻이다.
 //!
@@ -65,7 +65,7 @@ pub struct Block {
     /// `i64` 인 이유: Windows 의 종료코드는 DWORD 라 `0xC0000005`(=3221225477) 처럼
     /// `i32` 를 넘는 값이 정상적으로 온다. `i32` 로 받던 동안에는 그런 값 하나가
     /// **프레임 전체의 역직렬화를 실패**시켜 그 패널의 블록 표시가 조용히 멈췄다
-    /// (서버는 그 범위를 정상으로 인정한다 — `plugins/blocks/segment.py::_parse_exit`).
+    /// (서버는 그 범위를 정상으로 인정한다 — `pytmuxlib/blocks/segment.py::_parse_exit`).
     pub exit: Option<i64>,
     pub cwd: Option<String>,
     /// 스크롤백 절대 행. 뷰포트와 무관하다.
@@ -195,7 +195,7 @@ pub fn row_span(blocks: &[Block], index: usize, live_bottom: usize) -> Option<(u
 /// 뷰포트 첫 줄 `top` 이 **어느 블록의 안**에 있나 — 스티키 바가 보일 블록의 번호
 /// (pytmux-520). 없으면 `None`.
 ///
-/// 규칙 셋이고 정본 `plugins/blocks/segment.sticky_at` 과 **같은 답**이다(픽스처
+/// 규칙 셋이고 정본 `pytmuxlib/blocks/segment.sticky_at` 과 **같은 답**이다(픽스처
 /// `blocks_sticky.json` 이 둘을 맞댄다):
 ///
 /// - 라이브(`scroll == 0`)면 없다 — 바가 라이브 글을 가리면 안 된다.

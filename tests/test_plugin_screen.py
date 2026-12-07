@@ -22,11 +22,10 @@ from harness import server_only, teardown
 
 
 def _server_module(plugin):
-    """그 플러그인의 `server` 서브모듈. 이름에 하이픈이 있어 `import` 문으로는 못 쓴다
-    (로더가 importlib 로 싣는다) — 스펙 함수가 호출 시점에 `from .server import …` 로
-    읽으므로, 이 모듈의 속성을 갈아 끼우면 그대로 먹는다."""
+    """그 기능 패키지의 `server` 서브모듈 — 스펙 함수가 호출 시점에 `from .server import …`
+    로 읽으므로, 이 모듈의 속성을 갈아 끼우면 그대로 먹는다."""
     import importlib
-    return importlib.import_module(type(plugin).__module__ + ".server")
+    return importlib.import_module(plugin.__name__ + ".server")
 
 
 class _Spy:
@@ -115,8 +114,7 @@ async def test_the_list_spec_shape_is_the_contract():
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
-        plugin = next(p for p in srv.plugins.plugins
-                      if getattr(p, "name", "") == "p4-show-submitted-changelists")
+        plugin = _plugin(srv, "p4-show-submitted-changelists")
         def fake_list(server, sess_, count, cwd):
             return {"t": "p4_changes", "info": "srv:1666", "err": None, "rows": [
                 {"change": "68995", "desc": "플러그인 호환 P2", "user": "woojinkim",
@@ -152,8 +150,7 @@ async def test_an_empty_list_says_so_and_an_error_says_something_else():
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
-        plugin = next(p for p in srv.plugins.plugins
-                      if getattr(p, "name", "") == "p4-show-submitted-changelists")
+        plugin = _plugin(srv, "p4-show-submitted-changelists")
         srvmod = _server_module(plugin)
 
         def empty(server, sess_, count, cwd):
@@ -1332,7 +1329,7 @@ async def test_ncd_walks_with_state_and_cd_closes_the_screen():
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
-        from pytmuxlib.ncd import PLUGIN as plugin   # 직접(pytmux-810 S11 — 레지스트리 목록 훑기 아님)
+        from pytmuxlib import ncd as plugin   # 직접(pytmux-810 S11 — 레지스트리 목록 훑기 아님)
         state = {}
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         # ★ 계약이 바뀌었다(pytmux-11 B): 이 화면은 **평면 목록이 아니라 트리**다.
@@ -1376,8 +1373,8 @@ async def test_a_path_with_spaces_survives_the_shell():
 # ── P6 — `mdir`: 되돌릴 수 없는 조작이 있는 첫 시민 ──────────────────────────────
 
 def _mdir():
-    from pytmuxlib.mdir import PLUGIN
-    return PLUGIN
+    from pytmuxlib import mdir as FEATURE
+    return FEATURE
 
 
 def _tree(tmp):
@@ -1732,7 +1729,8 @@ async def test_mdir_only_operates_on_what_the_current_listing_holds():
 # ── P7 — Claude 쪽 둘: 화면이 없던 마지막 플러그인들 ────────────────────────────
 
 def _plugin(srv, name):
-    return next(p for p in srv.plugins.plugins if getattr(p, "name", "") == name)
+    from pytmuxlib import features         # 기능 모듈(S13a — 서버에 레지스트리가 없다)
+    return next(p for p in features.import_all() if p.NAME == name)
 
 
 async def test_claude_resume_lists_sessions_and_remembers_where_each_one_lives():
@@ -1857,7 +1855,7 @@ def test_ncd_into_includes_the_chosen_path_for_mdir_update():
         sub = os.path.join(tmp, "sub")
         state = {}
         # ncd 의 "into"(Enter) 응답은 경로를 담아 돌려준다
-        from pytmuxlib.ncd import PLUGIN as ncd_plugin
+        from pytmuxlib import ncd as ncd_plugin
         resp = ncd_plugin.plugin_screen(None, None, {
             "id": "ncd", "do": "into", "input": sub, "state": state,
         })
@@ -2427,7 +2425,7 @@ async def test_l_on_the_limits_tab_returns_to_the_tab_it_came_from():
 
 async def test_the_limits_panel_actions_reach_screenspec_through_the_plugin():
     """pytmux-675: GUI 한도 판(Limit 탭)에서 Tab 이 안 넘어갔다. 클라는 `apply`+`goto:warns`
-    를 정상으로 보냈는데 **플러그인 입구**(`PLUGIN.plugin_screen`)가 이 판의 `close` 아닌
+    를 정상으로 보냈는데 **플러그인 입구**(`FEATURE.plugin_screen`)가 이 판의 `close` 아닌
     동작을 전부 `None` 으로 버렸다(그 뒤의 `screenspec.action` 은 한 번도 안 닿았다).
 
     ⛔ `screenspec.action` 을 직접 부르는 시험으로는 이 결함이 안 잡힌다 — 그래서 실서버가
@@ -2442,17 +2440,17 @@ async def test_the_limits_panel_actions_reach_screenspec_through_the_plugin():
                           "input": ss._GOTO_LIMITS, "state": state})
     spec = ss._open_sid(srv, None, "claude-usage-panel", state)
     # Tab = 띠의 이웃 탭(경고)을 «누른 것» — 클라가 싣는 그대로.
-    got = cc.PLUGIN.plugin_screen(srv, None, {
+    got = cc.plugin_screen(srv, None, {
         "id": "claude-usage-panel", "do": "apply", "input": ss._GOTO_WARNS,
         "row": 0, "state": state})
     assert got and got.get("id") == "claude-warn-history", got
     # 글자 키 `p`(세션) — 스펙이 그 키에 단 목적지.
-    got = cc.PLUGIN.plugin_screen(srv, None, {
+    got = cc.plugin_screen(srv, None, {
         "id": "claude-usage-panel", "do": spec["keys"]["p"], "input": "",
         "state": state})
     assert got and got.get("id") == "claude-token-sessions", got
     # 닫기는 종전 그대로다.
-    got = cc.PLUGIN.plugin_screen(srv, None, {"id": "claude-usage-panel", "do": "close"})
+    got = cc.plugin_screen(srv, None, {"id": "claude-usage-panel", "do": "close"})
     assert got == {"t": "plugin_screen_close", "id": "claude-usage-panel"}, got
 
 

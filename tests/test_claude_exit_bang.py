@@ -22,7 +22,7 @@ from pytmuxlib.model import Pane
 from pytmuxlib.server import Server, ServerClaudeMixin
 
 _REG = plugins.load()
-_XB = next(p for p in _REG.plugins if p.name == "claude-exit-bang")
+_XB = next(p for p in _REG.plugins if p.NAME == "claude-exit-bang")
 _MIXINS = (ServerClaudeMixin,)   # Server 의 정적 베이스(pytmux-803 S04)
 
 

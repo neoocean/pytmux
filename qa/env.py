@@ -131,7 +131,8 @@ class HomeSlot:
         # 제품 결함이 아닌 것을 결함으로 신고하지 않으려면 여기서 지운다.
         # ⛔ 실 토큰 DB·실 동기화 서버에 닿지 않는다(pytmux-34 #9). 슬롯 서버는 제 홈의
         # 기본 엔드포인트라 DB 이름이 `claude-tokens.db` 가 되고, 그대로 두면
-        # `_migrate_legacy_db` 가 사용자의 **실 플러그인 DB**(이메일 원문 · 실측 72MB)를
+        # `_migrate_legacy_db` 가 사용자의 **실 토큰 DB**(옛 자리 `pytmuxlib/plugins/claude-code/db/`
+        # · 이메일 원문 · 실측 72MB)를
         # 슬롯으로 복사해 왔다(기동 직후 루프 정지 + 개인 데이터 사본이 슬롯에 남음).
         # 동기화 URL 은 `tests/run.py` 와 같은 닿지 않는 주소로 세운다 — 슬롯의 가짜
         # 행이 실 vault 로 올라가면 지울 수 없다(서버는 먼저 온 것이 이긴다).

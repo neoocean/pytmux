@@ -361,12 +361,11 @@ async def clock(app, pilot):
 
 
 async def prompt_history(app, pilot):
-    # claude-prompt-history 플러그인 팝업(prompt-history). 공개 저장소에 실제 작업
+    # 프롬프트 히스토리 팝업(`pytmuxlib/claude/prompthistory` · prompt-history). 공개 저장소에 실제 작업
     # 내용이 노출되지 않도록 **합성 프롬프트** 목록을 직접 PromptHistoryScreen 에 넣어
     # 띄운다(실서버 ph_list 응답 대신). 외형(시안 라운드 보더·시간순·미리보기 행수)은
     # 실제와 동일하다.
-    from importlib import import_module
-    screen = import_module("pytmuxlib.claude.prompthistory.screen")
+    from pytmuxlib.claude.prompthistory import screen
     hist = [
         "이 저장소 구조를 한눈에 설명해줘",
         "tests/run.py 가 왜 실패하는지 찾아서 고쳐줘",
@@ -494,9 +493,9 @@ async def blocks_sticky(app, pilot):
 
 async def blocks_summary(app, pilot):
     """블록 요약 판(`summary` · pytmux-538) — 활성 패널의 블록 목록(표식 · 명령 · cwd)."""
-    from importlib import import_module
+    from pytmuxlib.blocks import clientside
     await _blocks_session(app, pilot)
-    import_module("pytmuxlib.blocks.clientside").open_summary(app)
+    clientside.open_summary(app)
     await pilot.pause(0.6)
 
 
@@ -519,13 +518,12 @@ async def compose_esc(app, pilot):
 
 
 async def claude_resume(app, pilot):
-    # claude-resume 플러그인 리줌 피커(claude-resume). 실 머신의 세션 경로·제목이
+    # 리줌 피커(`pytmuxlib/claude/resume` · claude-resume). 실 머신의 세션 경로·제목이
     # 노출되지 않도록 **합성 세션 목록**을 직접 ClaudeResumeScreen 에 넣어 띄운다
     # (실서버 claude_list_sessions 응답 대신). 외형(시각·프로젝트·AI 제목 3열·시안
     # 라운드 보더·[x]·안내줄)은 실제와 동일. mtime 은 결정적 로컬시각으로 고정.
     import time
-    from importlib import import_module
-    screen = import_module("pytmuxlib.claude.resume.screen")
+    from pytmuxlib.claude.resume import screen
     base = time.mktime((2026, 6, 20, 15, 40, 0, 0, 0, -1))
     sessions = [
         {"id": "a1b2c3", "cwd": "/work/web-dashboard", "project": "web-dashboard",
@@ -542,12 +540,10 @@ async def claude_resume(app, pilot):
 
 
 async def p4_changes(app, pilot):
-    # p4-show-submitted-changelists 플러그인(p4changes). 실 퍼포스 서버·계정·경로가
+    # 제출 변경목록 뷰(`pytmuxlib/p4changes`). 실 퍼포스 서버·계정·경로가
     # 노출되지 않도록 **합성 CL 목록**을 직접 ChangesScreen 에 넣어 띄운다(실서버
     # p4 changes 응답 대신). 외형(풀스크린·CL/시각/사용자/설명 열·시안 보더)은 동일.
-    from importlib import import_module
-    screen = import_module(
-        "pytmuxlib.p4changes.screen")
+    from pytmuxlib.p4changes import screen
     rows = [
         {"change": "58694", "when": "2026/06/13", "user": "dev",
          "desc": "docs: IMPROVEMENT stale 헤딩 5건 정정"},
@@ -556,9 +552,9 @@ async def p4_changes(app, pilot):
         {"change": "58672", "when": "2026/06/13", "user": "dev",
          "desc": "원격 중첩 자동 승격 구현 N1~N3"},
         {"change": "58660", "when": "2026/06/13", "user": "dev",
-         "desc": "p4-show-submitted-changelists 플러그인"},
+         "desc": "p4changes: 제출 변경목록 풀스크린 뷰"},
         {"change": "58648", "when": "2026/06/12", "user": "dev",
-         "desc": "claude-prompt-history 플러그인 재구현"},
+         "desc": "프롬프트 히스토리 재구현"},
     ]
     app.push_screen(screen.ChangesScreen(rows, info={"port": "perforce:1666"}))
     await pilot.pause(0.5)
@@ -569,9 +565,7 @@ async def p4_describe(app, pilot):
     # 실 퍼포스 서버·계정·클라이언트 경로가 노출되지 않게 request_p4_describe(실서버
     # 호출) 대신 DescribeScreen 을 직접 띄워 **합성 describe 텍스트**(//depot 일반
     # 경로)로 채운다. 외형(목록 위 중앙 모달·이중 보더·@CL 제목·스크롤 본문)은 동일.
-    from importlib import import_module
-    screen = import_module(
-        "pytmuxlib.p4changes.screen")
+    from pytmuxlib.p4changes import screen
     rows = [
         {"change": "58694", "when": "2026/06/13", "user": "dev",
          "desc": "docs: IMPROVEMENT stale 헤딩 5건 정정"},
@@ -580,9 +574,9 @@ async def p4_describe(app, pilot):
         {"change": "58672", "when": "2026/06/13", "user": "dev",
          "desc": "원격 중첩 자동 승격 구현 N1~N3"},
         {"change": "58660", "when": "2026/06/13", "user": "dev",
-         "desc": "p4-show-submitted-changelists 플러그인"},
+         "desc": "p4changes: 제출 변경목록 풀스크린 뷰"},
         {"change": "58648", "when": "2026/06/12", "user": "dev",
-         "desc": "claude-prompt-history 플러그인 재구현"},
+         "desc": "프롬프트 히스토리 재구현"},
     ]
     app.push_screen(screen.ChangesScreen(rows, info={"port": "perforce:1666"}))
     await pilot.pause(0.3)
@@ -592,7 +586,7 @@ async def p4_describe(app, pilot):
     describe_text = (
         "Change 58660 by dev@dev-ws on 2026/06/13 14:22:07\n"
         "\n"
-        "\tp4-show-submitted-changelists 플러그인 — submitted CL 목록 풀스크린 뷰\n"
+        "\tp4changes — submitted CL 목록 풀스크린 뷰\n"
         "\n"
         "\t현재 패널 cwd 의 퍼포스 설정(P4PORT/P4CLIENT) 그대로 `p4 changes -s\n"
         "\tsubmitted` 를 돌려 CL 목록을 풀스크린으로 띄운다. ↑↓ 스크롤, Enter 로\n"
@@ -601,12 +595,9 @@ async def p4_describe(app, pilot):
         "\n"
         "Affected files ...\n"
         "\n"
-        "... //depot/scripts/pytmux/pytmuxlib/plugins/"
-        "p4-show-submitted-changelists/__init__.py#1 add\n"
-        "... //depot/scripts/pytmux/pytmuxlib/plugins/"
-        "p4-show-submitted-changelists/screen.py#1 add\n"
-        "... //depot/scripts/pytmux/pytmuxlib/plugins/"
-        "p4-show-submitted-changelists/server.py#1 add\n"
+        "... //depot/scripts/pytmux/pytmuxlib/p4changes/__init__.py#1 add\n"
+        "... //depot/scripts/pytmux/pytmuxlib/p4changes/screen.py#1 add\n"
+        "... //depot/scripts/pytmux/pytmuxlib/p4changes/server.py#1 add\n"
         "... //depot/scripts/pytmux/tests/test_p4_changes.py#1 add\n"
     )
     desc.fill(describe_text, None)
@@ -639,7 +630,7 @@ async def remote_attach(app, pilot):
 
 
 async def ime_badge(app, pilot):
-    # ime-indicator 플러그인 — 화면 우상단 IME(한/영) 상태 배지. OS 실측 폴링이
+    # IME 배지(`pytmuxlib/ime`) — 화면 우상단 IME(한/영) 상태 배지. OS 실측 폴링이
     # 캡처 머신의 현재 입력기(영문)로 덮어쓰지 않게 _ime_os=False(폴백 경로)로 두고
     # 한글 모드를 박아 '[한]' 배지를 합성한다. 배지는 client_render 훅이 매 합성 때
     # 우상단 첫 행에 그린다(작지만 확정 표식).
@@ -694,9 +685,7 @@ async def restart_confirm(app, pilot):
 async def token_saver(app, pilot):
     # Claude 설정 팝업(token-saver) — 자동재개·세션종료 토큰화면·권한 오토모드·
     # 프롬프트 단위 클리어·장기 턴/반복 루프 경고 설정행.
-    # ClaudeSaverScreen 은 claude-code 플러그인으로 이전됐다(패키지명 하이픈→import_module).
-    from importlib import import_module
-    screens = import_module("pytmuxlib.claude.screens")
+    from pytmuxlib.claude import screens
     app.push_screen(screens.ClaudeSaverScreen())
     await pilot.pause(0.5)
 
@@ -783,11 +772,9 @@ def _tklog_data():
 async def token_log(app, pilot):
     # 토큰 사용량 팝업(기간 뷰) — 노트북 탭(기간/세션/한도/경고/usage/시나리오)+요약줄
     # (5h%·주%·~Σ)+월/주 → 일 → 시각 계층 트리. 2026-06-12 재설계.
-    # TokenLogScreen 은 claude-code 플러그인으로 이전됐다(패키지명 하이픈→import_module).
     # 가이드 §8.1 그림은 "트리를 펼친" 모습이라야 시간 흐름 계층이 보이므로, 최상위
     # 주 행을 펼치고(→) 그 첫 일 행으로 내려가 시각까지 펼친다(주→일→시각 한 갈래).
-    from importlib import import_module
-    screens = import_module("pytmuxlib.claude.screens")
+    from pytmuxlib.claude import screens
     recs, usage = _tklog_data()
     app.push_screen(screens.TokenLogScreen(recs, usage=usage))
     await pilot.pause(0.4)
@@ -802,9 +789,8 @@ async def token_log_hour(app, pilot):
     # 토큰 사용량 팝업(시간 뷰) — 재설계의 시그니처: 시각별 세션 5h 한도 누적%를
     # **계단식 가로 막대**(초록/노랑/빨강 임계)로, 옆에 주간(1w%) 숫자 열을 둔다.
     # 권위 /usage 실측을 시각 단위로 조인(hourly_pct/hourly_week_pct). initial_mode=hour.
-    from importlib import import_module
     import datetime as _dt
-    screens = import_module("pytmuxlib.claude.screens")
+    from pytmuxlib.claude import screens
     # 최근 7시간(현재 정시까지) — 기준을 굽는 날에 붙인다(_demo_now). 시각 라벨만
     # 따라 움직이고 아래 수치는 그대로다: 토큰은 **오프셋**으로 계산해(굽는 시각과
     # 무관) 같은 값이 나오게 한다 — 시계 hour 를 곱하면 구울 때마다 숫자가 흔들린다.
@@ -834,8 +820,7 @@ async def token_log_limit(app, pilot):
     # 토큰 사용량 팝업(한도 뷰) — /usage 실측 한도 상세(세션 5h·주 전체·주 Sonnet
     # 막대+% 사용+리셋), 현재 창 추정 Σ, 다음 리셋까지 블록-숫자 카운트다운을 한 탭으로
     # 통합(2026-06-17, 옛 별도 usage-view 팝업을 흡수). initial_mode=limit.
-    from importlib import import_module
-    screens = import_module("pytmuxlib.claude.screens")
+    from pytmuxlib.claude import screens
     recs, usage = _tklog_data()
     app.push_screen(screens.TokenLogScreen(
         recs, usage=usage, initial_mode="limit"))
@@ -846,8 +831,7 @@ async def token_log_session(app, pilot):
     # 토큰 사용량 팝업(세션 뷰) — [p] 로 기간→세션 전환. 행=Claude 세션별 합(대표
     # 탭:패널 라벨)+타임스탬프+토큰. 닫히고 재사용되는 패널 id 대신 안정적 세션 id 로
     # 묶는다(설계 §8). 활성 세션 행은 모델 팔레트 색으로 강조.
-    from importlib import import_module
-    screens = import_module("pytmuxlib.claude.screens")
+    from pytmuxlib.claude import screens
     recs, usage = _tklog_data()
     app.push_screen(screens.TokenLogScreen(recs, usage=usage))
     await pilot.pause(0.3)
@@ -907,8 +891,8 @@ def _mdir_msg():
 
 
 def _mdir_screen():
-    from importlib import import_module
-    return import_module("pytmuxlib.mdir.screen")
+    from pytmuxlib.mdir import screen
+    return screen
 
 
 async def _mdir_cursor_to(app, pilot, name: str):
@@ -980,8 +964,7 @@ async def mdir_tree(app, pilot):
 
 async def namesync(app, pilot):
     # 이름 동기화 규칙 목록(:namesync) — 합성 규칙 2개로 띄운다.
-    from importlib import import_module
-    scr = import_module("pytmuxlib.claude.namesync.screen")
+    from pytmuxlib.claude.namesync import screen as scr
     rules = [
         {"path": "/home/user/projects/webapp", "keyword": "웹앱",
          "host": "host", "os": "posix"},
@@ -1008,7 +991,7 @@ async def usage_panel(app, pilot):
 
 
 async def usage_view(app, pilot):
-    # claude-token-usage-view 플러그인 팝업(usage-view) — 한도 막대(% 우측정렬)+다음
+    # 사용 한도 팝업(`pytmuxlib/claude/usageview` · usage-view) — 한도 막대(% 우측정렬)+다음
     # 리셋 블록 카운트다운. 예시 한도를 주입한다. 실서버 status flush 가 usage_limits 를
     # None 으로 덮어 1초 틱이 '데이터 없음'으로 재렌더할 수 있으므로(레이스), 캡처 직전
     # 데이터를 다시 박고 화면을 재렌더해 안정적으로 찍는다(usage_panel 의 스냅샷 대응).
@@ -1027,10 +1010,9 @@ async def usage_view(app, pilot):
     app.status.usage_limits = data
     app.status.usage_age_sec = 5
     # popup 모드는 이제 token-log '한도' 탭으로 통합돼(2026-06-17) UsageScreen 을 안
-    # 띄운다(그 화면은 38-token-log-limit 에서 다룬다). 이 컷은 플러그인 고유 화면인
-    # UsageScreen 자체를 보여주려는 것이므로 직접 띄운다(델리트-투-디세이블 폴백 경로).
-    from importlib import import_module
-    uvscreen = import_module("pytmuxlib.claude.usageview.screen")
+    # 띄운다(그 화면은 38-token-log-limit 에서 다룬다). 이 컷은 그 기능 고유 화면인
+    # UsageScreen 자체를 보여주려는 것이므로 직접 띄운다.
+    from pytmuxlib.claude.usageview import screen as uvscreen
     app.push_screen(uvscreen.UsageScreen(full=False))
     await pilot.pause(0.4)
     app.status.usage_limits = data
@@ -1666,7 +1648,7 @@ def _bake_glyphs(svg):
 def _postprocess_cjk(svg):
     """한글 렌더 후처리(멱등): font-family 폴백 → 자간 보정 → path 굽기.
 
-    Rich/Textual SVG 면 어떤 생성 경로(매뉴얼 컷·플러그인 screenshot.svg)든 동일하게
+    Rich/Textual SVG 면 어떤 생성 경로(매뉴얼 컷·기능 패키지 옆 screenshot.svg)든 동일하게
     적용 가능하다. 이미 처리된 SVG 에 다시 돌려도 결과가 같다."""
     svg = _FONT_FAMILY_RE.sub(_FONT_FAMILY_NEW, svg)
     svg = _fix_cjk_textlength(svg)

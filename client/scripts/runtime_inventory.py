@@ -12,7 +12,8 @@
     python/python312.zip!<모듈>       stdlib 압축본 안의 모듈 (Windows embeddable)
     python/<파일>.pyd · .dll          확장·DLL (Windows)
     pytmux/<최상위>                    pytmux 자체·서버 의존
-    pytmux/pytmuxlib/<하위 패키지>      기능 패키지(mdir·ncd·…) — 최상위 모듈은 pytmux/pytmuxlib
+    pytmux/pytmuxlib/<패키지>          가장 깊은 패키지(mdir · claude/usageview · overlays/clock …)
+                                       — 패키지 아닌 자산 디렉터리는 제 패키지 몫, 최상위 모듈은 pytmux/pytmuxlib
     그 밖                              첫 두 경로 마디
 
     python3 client/scripts/runtime_inventory.py client/target/runtime/macos-arm64.bin
@@ -63,7 +64,14 @@ def _deflated(data: bytes) -> int:
     return len(c.compress(data) + c.flush())
 
 
-def group_of(rel: str) -> str:
+def package_dirs(entries) -> set[str]:
+    """덩어리 안의 `pytmux/pytmuxlib/…` 패키지 디렉터리(= `__init__.py` 를 가진 곳)."""
+    return {rel.rsplit("/", 1)[0] for kind, _m, rel, _d in entries
+            if kind == KIND_FILE and rel.startswith("pytmux/pytmuxlib/")
+            and rel.endswith("/__init__.py")}
+
+
+def group_of(rel: str, packages: set[str] = frozenset()) -> str:
     parts = rel.split("/")
     if rel.startswith("python/lib/python3.12/lib-dynload/"):
         name = parts[4].split(".", 1)[0]
@@ -74,12 +82,15 @@ def group_of(rel: str) -> str:
         return f"stdlib/{parts[3].removesuffix('.py')}"
     if rel.startswith("python/") and rel.endswith((".pyd", ".dll")):
         return f"win-native/{parts[-1]}"
-    if rel.startswith("pytmux/pytmuxlib/plugins/") and len(parts) > 4:
-        return f"pytmux/plugins/{parts[3]}"
-    # 기능 패키지는 `pytmuxlib/<이름>/` 으로도 산다(pytmux-805 S06 — mdir·ncd·blocks·…).
-    # 하위 패키지는 따로 세고, 최상위 모듈만 `pytmux/pytmuxlib` 한 덩어리로 묶는다.
+    # 기능 패키지는 `pytmuxlib/<이름>/` 이고 중첩도 한다(`claude/usageview` · `overlays/clock`).
+    # 디렉터리 배치를 박지 않고 **가장 깊은 패키지**(덩어리 안에 `__init__.py` 가 있는 곳)로 묶는다 —
+    # 패키지 아닌 자산 디렉터리(`blocks/shellinteg/zsh`)는 제 패키지 몫이 된다. 이사 전 덩어리의
+    # `pytmuxlib/plugins/<이름>/` 도 같은 규칙으로 플러그인마다 갈린다(따로 박은 줄이 없다).
     if rel.startswith("pytmux/pytmuxlib/") and len(parts) > 3:
-        return f"pytmux/pytmuxlib/{parts[2]}"
+        d = rel.rsplit("/", 1)[0]
+        while d.count("/") > 2 and d not in packages:   # `pytmux/pytmuxlib/<x>` 에서 멈춘다
+            d = d.rsplit("/", 1)[0]
+        return d
     if rel.startswith("pytmux/") and len(parts) > 2:
         return f"pytmux/{parts[1]}"
     return "/".join(parts[:2])
@@ -95,6 +106,7 @@ def zip_rows(rel: str, data: bytes):
 
 def inventory(entries):
     groups = defaultdict(lambda: {"files": 0, "raw": 0, "deflated": 0})
+    packages = package_dirs(entries)
     for kind, _mode, rel, data in entries:
         if kind != KIND_FILE:
             continue
@@ -110,7 +122,7 @@ def inventory(entries):
                 row["raw"] += raw
                 row["deflated"] += whole * comp / csum
             continue
-        row = groups[group_of(rel)]
+        row = groups[group_of(rel, packages)]
         row["files"] += 1
         row["raw"] += len(data)
         row["deflated"] += _deflated(data)

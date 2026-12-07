@@ -122,24 +122,24 @@ async def _specs():
         os.makedirs(os.path.join(tmp, "sub"))
         with open(os.path.join(tmp, "a.txt"), "w") as f:
             f.write("x")
-        out["mdir"] = _mod("mdir").PLUGIN._spec({"path": tmp, "tags": []}, 0, "")
-        out["ncd"] = _mod("ncd").PLUGIN._open_tree({"path": tmp, "cwd": tmp})
+        out["mdir"] = _mod("mdir")._spec({"path": tmp, "tags": []}, 0, "")
+        out["ncd"] = _mod("ncd")._open_tree({"path": tmp, "cwd": tmp})
     p4 = _mod("p4-show-submitted-changelists")
     rows = [{"change": "1", "when": "2026/11/13 00:00", "user": "u", "desc": "d\nmore"}]
     with harness.patched(_mod("p4-show-submitted-changelists", "server"),
                          list_changes_msg=lambda *a: {"rows": rows, "err": None,
                                                       "info": {"port": "p:1"}}):
-        out["p4changes"] = p4.PLUGIN._changes_spec(None, None, 1, None)
+        out["p4changes"] = p4._changes_spec(None, None, 1, None)
     found = [{"id": "s1", "cwd": "/w", "title": "t", "project": "w", "mtime": 0}]
     with harness.patched(_mod("claude-resume", "sessions"), list_sessions=lambda **kw: found):
-        out["claude-resume"] = await _mod("claude-resume").PLUGIN._open_spec({})
+        out["claude-resume"] = await _mod("claude-resume")._open_spec({})
     srv = types.SimpleNamespace(_namesync_rules=[], _ph_max_lines=2)
     out["namesync"] = _mod("claude-name-sync", "screenspec").open_spec(
         srv, None, "namesync", {})
     # 패널 id 는 줄 key(`<패널>:<자리>`)에 실린다 — 점프가 **이 판의 패널**로 가게(pytmux-587).
     pane = types.SimpleNamespace(id=7, _ph_history=["one", "two\nlines\nthree"])
     sess = types.SimpleNamespace(active_window=types.SimpleNamespace(active_pane=pane))
-    out["prompt-history"] = _mod("claude-prompt-history").PLUGIN._open_spec(srv, sess)
+    out["prompt-history"] = _mod("claude-prompt-history")._open_spec(srv, sess)
     return out
 
 
@@ -289,22 +289,22 @@ def test_prompt_history_plus_minus_changes_and_persists_the_preview_lines():
                                 _broadcast_session=lambda s: broadcast.append(s))
     pane = types.SimpleNamespace(id=7, _ph_history=["a\nb\nc\nd"])
     sess = types.SimpleNamespace(active_window=types.SimpleNamespace(active_pane=pane))
-    spec = ph.PLUGIN.plugin_screen(srv, sess, {"id": "prompt-history", "do": "lines+",
+    spec = ph.plugin_screen(srv, sess, {"id": "prompt-history", "do": "lines+",
                                                "row": 0})
     assert srv._ph_max_lines == 3 and saved and broadcast
     assert spec["rows"][0]["more"] == ["b", "c …"], spec["rows"][0]
-    ph.PLUGIN.plugin_screen(srv, sess, {"id": "prompt-history", "do": "lines+", "row": 0})
+    ph.plugin_screen(srv, sess, {"id": "prompt-history", "do": "lines+", "row": 0})
     assert srv._ph_max_lines == 3                    # 상한 3
-    ph.PLUGIN.plugin_screen(srv, sess, {"id": "prompt-history", "do": "lines-", "row": 0})
+    ph.plugin_screen(srv, sess, {"id": "prompt-history", "do": "lines-", "row": 0})
     assert srv._ph_max_lines == 2
 
 
 def test_ncd_newpane_splits_there_and_mdir_tree_does_not_cd_the_pane():
-    ncd = _mod("ncd").PLUGIN
+    ncd = _mod("ncd")
     splits, sent = [], []
     srv = types.SimpleNamespace(split_pane=lambda s, o, path=None: splits.append((o, path)),
                                 _broadcast_session=lambda s: None)
-    with harness.patched(type(ncd), _send_to_pane=lambda self, sv, ss, t: sent.append(t)):
+    with harness.patched(ncd, _send_to_pane=lambda sv, ss, t: sent.append(t)):
         out = ncd.plugin_screen(srv, None, {"id": "ncd", "do": "newpane",
                                             "input": "/tmp", "state": {}})
         assert out == {"t": "plugin_screen_close", "id": "ncd"}
@@ -321,7 +321,7 @@ def test_ncd_newpane_splits_there_and_mdir_tree_does_not_cd_the_pane():
 
 
 def test_ncd_server_find_opens_the_tree_to_the_match_or_says_nothing():
-    ncd = _mod("ncd").PLUGIN
+    ncd = _mod("ncd")
     with tempfile.TemporaryDirectory() as tmp:
         deep = os.path.join(tmp, "aa", "bb", "needle_dir")
         os.makedirs(deep)
@@ -336,7 +336,7 @@ def test_ncd_server_find_opens_the_tree_to_the_match_or_says_nothing():
 
 
 async def test_mdir_root_invert_tagmask_and_newpane():
-    mdir = _mod("mdir").PLUGIN
+    mdir = _mod("mdir")
     with tempfile.TemporaryDirectory() as tmp:
         for n in ("a.txt", "b.md", "c.txt"):
             with open(os.path.join(tmp, n), "w") as f:

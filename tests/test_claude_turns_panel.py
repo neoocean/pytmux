@@ -138,14 +138,14 @@ async def test_the_bar_click_targets_the_clicked_pane_and_the_plugin_routes_it()
     srv._paths[2] = other
     try:
         state = {}
-        spec = cc.PLUGIN.plugin_screen(srv, sess, {"do": "open", "name": "claude-turns",
+        spec = cc.plugin_screen(srv, sess, {"do": "open", "name": "claude-turns",
                                                    "args": ["pane=2"], "state": state})
         assert [r["label"] for r in spec["rows"]] == ["둘째 패널의 질문"], spec["rows"]
-        spec = cc.PLUGIN.plugin_screen(srv, sess, {"do": "open", "name": "turns",
+        spec = cc.plugin_screen(srv, sess, {"do": "open", "name": "turns",
                                                    "args": [], "state": {}})
         assert [r["label"] for r in spec["rows"]] == ["활성 패널의 질문"]
         # 동작도 같은 훅으로 닿는다(판 상태에 적어 둔 패널).
-        det = cc.PLUGIN.plugin_screen(srv, sess, {"id": "claude-turns", "do": "detail",
+        det = cc.plugin_screen(srv, sess, {"id": "claude-turns", "do": "detail",
                                                   "row": 0, "input": "2:0", "state": state})
         assert det["text"].startswith("둘째 패널의 질문")
         assert "turns" in {c[0] for c in cc.COMMANDS}

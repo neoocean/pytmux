@@ -432,16 +432,13 @@ def _poll_titled(srv, now) -> bool:
 def export_namesync(srv) -> None:
     """name-sync 규칙을 훅이 읽을 `namesync.json` 으로 내보낸다(c3 §2).
 
-    규칙의 정본은 name-sync 의 `server._namesync_rules` 다. 그 플러그인이 없거나 꺼져
-    있으면 파일을 지운다 — 훅은 파일이 없으면 아무것도 안 낸다(delete-to-disable).
-    자동 통일 옵션(`namesync_auto` · pytmux-801)을 끈 것도 같다 — 훅이 세션 이름을 정하는
-    것도 «자동 통일» 이다."""
+    규칙의 정본은 name-sync 의 `server._namesync_rules` 다. 규칙이 없거나 자동 통일 옵션
+    (`namesync_auto` · pytmux-801)을 끄면 파일을 지운다 — 훅은 파일이 없으면 아무것도 안
+    낸다. 훅이 세션 이름을 정하는 것도 «자동 통일» 이다. (종전에는 name-sync 가 레지스트리에
+    없을 때도 지웠다 — 기능은 늘 실리므로 그 갈래는 걷었다 · pytmux-812 S13.)"""
     path = ccbridge.namesync_path(cc_dir(srv))
-    names = {getattr(p, "name", "") for p in getattr(
-        getattr(srv, "plugins", None), "plugins", ())}
     rules = getattr(srv, "_namesync_rules", None)
-    if ("claude-name-sync" not in names or not isinstance(rules, list)
-            or not getattr(srv, "namesync_auto", True)):
+    if not isinstance(rules, list) or not getattr(srv, "namesync_auto", True):
         if getattr(srv, "_cc_ns_exported", None) is not None or os.path.exists(path):
             try:
                 os.unlink(path)

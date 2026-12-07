@@ -14,7 +14,7 @@ from harness import make_app, server_only, teardown, wait_mounted
 
 # 하이픈 디렉토리라 import_module 로 불러온다(패키지명에 '-' 포함).
 ns = importlib.import_module("pytmuxlib.claude.namesync")
-P = ns.PLUGIN
+P = ns
 
 
 # ---- 서버: 매칭/정제/신원 ----

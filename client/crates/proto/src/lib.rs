@@ -36,7 +36,7 @@ pub mod config_apply;
 pub mod content;
 pub mod diag;
 pub mod arghist;
-/// 플러그인 화면 **칸**의 의미 등급(`ok`·`warn`·`crit` — pytmux-419 ⑥).
+/// 스펙 화면 **칸**의 의미 등급(`ok`·`warn`·`crit` — pytmux-419 ⑥).
 pub mod celltag;
 pub mod endpoint;
 pub mod footer;
@@ -51,7 +51,7 @@ pub mod selection;
 pub mod prompt_box;
 /// Claude 패널의 프롬프트 바(고정 · 미리보기) 규칙 한 벌(pytmux-587).
 pub mod prompt_bar;
-/// 플러그인 화면 줄의 **의미 태그 → 색**(pytmux-11·12 A).
+/// 스펙 화면 줄의 **의미 태그 → 색**(pytmux-11·12 A).
 pub mod rowtag;
 pub mod rtt;
 pub mod session;

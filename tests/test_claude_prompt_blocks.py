@@ -289,7 +289,7 @@ async def test_the_claude_source_wins_in_a_claude_pane():
     순회는 셸 블록(대개 `claude` 명령 한 덩이)만 보냈을 것이다.
     """
     reg = plugins.load()
-    names = [getattr(p, "name", "") for p in reg._blocks_sources()
+    names = [getattr(p, "NAME", "") for p in reg._blocks_sources()
              if getattr(p, "blocks_wire", None) is not None]
     assert names.index("claude-code") < names.index("blocks"), names
 

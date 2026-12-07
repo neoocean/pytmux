@@ -1,39 +1,19 @@
-"""선택적 플러그인 로더/레지스트리.
+"""옛 플러그인 레지스트리 — **코어는 더는 부르지 않는다**(pytmux-812 S13a · S13b 에서 지운다).
 
-`pytmuxlib/plugins/` 하위의 각 **서브패키지**(디렉토리+__init__.py)를 불러와
-`PLUGIN` 객체를 모은다. 플러그인은 명령 디스패치·메시지 처리(클라)·요청 처리(서버)를
-기여한다(명령 이름·설명·분류·선택지·메뉴·설정 줄은 정적 표 `pytmuxlib/tooltable.py` 다 —
-pytmux-807 S08).
+기능은 코어 패키지이고 코어는 그 **모듈 함수**를 직접 부른다(`featurecalls_life`·
+`featurecalls_io`·`featurecalls_screens`·`clientfeatures`). 기능 패키지의 목록은
+`pytmuxlib/features.py` 의 `FEATURE_PACKAGES` 가 정본이고, 기동 import 는 `features.import_all()`
+이다. 종전 `PLUGIN` 싱글턴 객체는 없어졌다 — 그 메서드는 각 기능 모듈의 최상위 함수가 됐다.
 
-핵심 계약: **디렉토리를 통째로 지우면 그 기능은 조용히 사라진다.** 코어(client/
-server)는 플러그인을 직접 import 하지 않고 오직 이 레지스트리를 통해서만 호출하므로,
-디렉토리가 없으면 명령 검색·자동완성·디스패치 어디에도 나타나지 않는다(에러 없이).
+이 모듈이 남은 까닭은 하나다: 아직 옮기지 않은 시험 몇이 «기능 하나를 뺀 세계» 를
+`Registry([...])` 로 흉내낸다. 그래서 `Registry` 는 **기능 모듈을 그대로** 감싼다 — 모듈
+함수의 이름과 모양이 옛 메서드와 같으므로(`self` 만 빠졌다) 훅 순회가 같은 답을 낸다.
+와이어 이름은 모듈의 `NAME` 이다(옛 `PLUGIN.name`). `onoff()` 는 `tooltable.onoff` 로 옮겼다.
 
-무게 주의: 이 모듈과 각 플러그인의 `__init__` 은 **textual 을 import 하지 않는다** —
-서버 프로세스도 `load()` 로 같은 코드를 읽기 때문이다. 화면 등 무거운 의존은 플러그인
-안에서 실제로 필요할 때 지연 import 한다."""
+무게 주의: 이 모듈은 textual 을 import 하지 않는다."""
 from __future__ import annotations
 
 import importlib
-
-
-def onoff(args):
-    """`on`/`off` 낱말 → `True`/`False`, 없으면 `None`(**서버가 토글한다**).
-
-    # 왜 레지스트리에 있나 (pytmux-35)
-
-    플러그인마다 `cmdmap` 이 생기면서 같은 네 줄이 여러 벌 생길 참이었다. 이 함수가
-    갈리면 — 한쪽만 `toggle` 을 받거나 한쪽만 대소문자를 무시하면 — **같은 명령이 클라
-    마다 다르게 동작한다.** 그것이 이 결함(pytmux-35)이 생긴 모양 그대로다.
-
-    플러그인이 코어를 읽는 것은 이 저장소의 관례다(`i18n`·`proc`). 반대 방향만 금지다 —
-    코어는 플러그인을 직접 import 하지 않는다(delete-to-disable).
-    """
-    if "on" in args:
-        return True
-    if "off" in args:
-        return False
-    return None
 
 
 #: 실리는 기능의 **정적 목록**(pytmux-803 S04). 종전에는 `pkgutil.iter_modules` 로 이 디렉터리를
@@ -54,18 +34,12 @@ PLUGIN_MODULES = (
 
 
 def _discover():
-    """`PLUGIN_MODULES` 를 차례대로 import 해 `PLUGIN` 객체 목록을 만든다.
+    """`PLUGIN_MODULES` 를 차례대로 import 해 **기능 모듈** 목록을 만든다.
 
-    ⛔ import 실패를 **삼키지 않는다** — 문법 오류·빠진 의존은 기동을 시끄럽게 넘어뜨린다.
-    `PLUGIN` 이 없는 모듈도 같다(목록에 적힌 것은 반드시 실린다)."""
-    found = []
-    for modname in PLUGIN_MODULES:
-        mod = importlib.import_module(modname)
-        plugin = getattr(mod, "PLUGIN", None)
-        if plugin is None:
-            raise ImportError(f"{modname} 에 PLUGIN 이 없다")
-        found.append(plugin)
-    return found
+    ⛔ import 실패를 **삼키지 않는다** — 문법 오류·빠진 의존은 시끄럽게 넘어진다.
+    목록은 `features.FEATURE_PACKAGES` 와 같아야 한다(시험이 잰다 · `scripts/build_docs.py` 가 이
+    리터럴을 소스로 읽어 S13b 까지 남긴다)."""
+    return [importlib.import_module(modname) for modname in PLUGIN_MODULES]
 
 
 class Registry:
@@ -641,7 +615,7 @@ class Registry:
                 continue
             got = fn(server, sess, req)
             if got:
-                out[p.name] = got
+                out[p.NAME] = got
         return out
 
     def plugin_triggers(self, server, sess, req) -> dict:
@@ -667,9 +641,9 @@ class Registry:
                 continue
             got = fn(server, sess, req) or {}
             for item in (got.get("zones") or []):
-                zones.append({**item, "name": p.name})
+                zones.append({**item, "name": p.NAME})
             for item in (got.get("keys") or []):
-                keys.append({**item, "name": p.name})
+                keys.append({**item, "name": p.NAME})
         return {"zones": zones, "keys": keys}
 
     def plugin_overlay_action(self, server, sess, req) -> bool:
@@ -734,7 +708,7 @@ class Registry:
                 continue
             got = fn(server, sess, msg)
             for item in (got or []):
-                out.append({**item, "name": p.name})
+                out.append({**item, "name": p.NAME})
         return out
 
     # ---- 서버 런타임 훅(코어가 믹스인 메서드를 이름으로 직접 부르지 않게) ----

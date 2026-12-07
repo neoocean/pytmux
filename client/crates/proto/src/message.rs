@@ -3,6 +3,22 @@
 //! 프로토콜은 pytmux 의 `pytmuxlib/serverio.py`(생산)와 `pytmuxlib/clientio.py`(소비)가
 //! 권위다. 여기서는 **클라가 이해해야 하는 것만** 옮긴다 — 모르는 필드는 조용히 버린다
 //! (서버가 필드를 늘려도 구 클라가 깨지지 않게).
+//!
+//! # 와이어의 `plugin_*` 이름은 역사적 이름이다 (S19 · pytmux/pytmux-818 · 결정 D1)
+//!
+//! 플러그인 개념은 2026-12 에 걷혔다(`pytmux/plugin_removal_scenario_2026-12-06`) — 서버의
+//! 기능은 코어 패키지이고 GUI 쪽 Rust 이름도 `Feature*`·`Spec*` 으로 옮겼다(S15a).
+//! 그래도 **소켓에 실리는 이름은 그대로 둔다**: 메시지 `plugin_screen`·`plugin_screen_close`·
+//! `plugin_cells`, status 칸 `plugin_surface`·`plugin_badges`·`plugins`·`disabled_plugins`,
+//! 액션 `plugin_cmd`·`plugin_open`·`plugin_action`·`plugin_overlay`·`plugin_overlay_action`
+//! ([`crate::command`]), 능력 낱말 `plugin_surface`·`plugin_screen`([`CAPS`]), 저장 키
+//! `plugin_state`·`plugin_opts`. 원격 페더레이션은 **판이 다른 서버끼리** 이 이름으로 말하고
+//! 구판 클라도 이 이름으로 붙는다 — 바꾸면 혼합 판이 조용히 깨진다.
+//!
+//! 그래서 그 이름을 1:1 로 옮긴 Rust 식별자(`ServerMessage::PluginScreen`·`PluginCells`,
+//! `Command::PluginOpen` 등, `session::PluginScreen` 과 그 부속 타입)도 와이어와 함께 남는다.
+//! ⛔ **능력 협상 없이 개명하지 말 것** — 새 이름을 더하고 능력 낱말로 협상해 옛 이름을
+//! 병행하는 길이 아니면 안 된다. 정본 쪽 같은 주석 = `pytmuxlib/protocol.py`(`PROTO_VERSION` 옆).
 
 use serde::{Deserialize, Serialize};
 
@@ -247,11 +263,11 @@ pub enum ServerMessage {
         #[serde(default)]
         i18n: crate::session::I18nMap,
     },
-    /// 플러그인이 **무엇을 그릴지**(설계 Tier C · P4). 목록/글 두 모양뿐이고, 다음
-    /// 동작은 클라가 `plugin_action` 으로 되묻는다 — 행동은 서버(=플러그인)가 정한다.
+    /// 기능이 **무엇을 그릴지**(설계 Tier C · P4). 목록/글 두 모양뿐이고, 다음
+    /// 동작은 클라가 `plugin_action` 으로 되묻는다 — 행동은 서버(=기능)가 정한다.
     #[serde(rename = "plugin_screen")]
     PluginScreen(crate::session::PluginScreen),
-    /// 그 화면을 닫으라(플러그인이 흐름을 끝냈다).
+    /// 그 화면을 닫으라(기능이 흐름을 끝냈다).
     #[serde(rename = "enter_block_mode")]
     EnterBlockMode {
         pane: i64,
@@ -263,10 +279,10 @@ pub enum ServerMessage {
         #[serde(default)]
         id: String,
     },
-    /// 플러그인이 **화면에 얹을 글자**(설계 Tier B · P3 — 셀 기여).
+    /// 기능이 **화면에 얹을 글자**(설계 Tier B · P3 — 셀 기여).
     ///
     /// 정본은 시계·달력을 자기 프로세스에서 그린다. 우리는 파이썬을 못 읽으므로 서버가
-    /// **무엇을 어디에 쓸지**를 런으로 준다 — 로직은 플러그인 한 벌로 남는다.
+    /// **무엇을 어디에 쓸지**를 런으로 준다 — 로직은 기능 한 벌로 남는다.
     #[serde(rename = "plugin_cells")]
     PluginCells(crate::session::PluginCells),
     /// 전역 검색(`search_all`) 회신 — 모든 로컬 탭·패널(+원격 중계)의 히트 목록
@@ -742,6 +758,7 @@ pub const CAPS: &[&str] = &[
     // 격자 안에 살아서 그릴 다른 방법이 없기 때문이고, 그래서 저쪽 프레임의 바이트는
     // 종전 그대로다(대조군 시험이 그것을 잰다).
     "native_overlay",
+    // 아래 둘은 역사적 이름이다 — 와이어 이름이라 개명하지 않는다(모듈 머리말 · D1).
     "plugin_surface",
     "plugin_screen",
 ];
@@ -757,7 +774,7 @@ pub const CAPS: &[&str] = &[
 ///
 /// ⛔ 이 표와 실제로 그리는 것이 갈리면 `native_escape_ledger.rs` 가 운다.
 pub struct NativeOverlay {
-    /// 서버가 보내는 `plugin_cells.native` 의 키(= 플러그인 이름).
+    /// 서버가 보내는 `plugin_cells.native` 의 키(= 기능 이름).
     pub name: &'static str,
     /// **왜** 서버가 이것을 격자로 그리면 안 되나.
     pub why: &'static str,

@@ -1,7 +1,7 @@
 //! Claude 패널의 **프롬프트 바** 규칙 한 벌(pytmux-587) — 고정 바(`draw_pinned`)와
 //! `:` 작성 중 미리보기(`draw_preview`).
 //!
-//! 정본은 `plugins/claude-prompt-history/render.py` 다. 거기서는 플러그인이 합성 셀 위에
+//! 정본은 `pytmuxlib/claude/prompthistory/render.py` 다. 거기서는 기능이 합성 셀 위에
 //! 글자를 덮어 그리고(`client_render`), 우리는 캔버스 **위**에 띠를 띄운다(블록 스티키 바
 //! `proto::blocks::sticky_at` 과 같은 층 · pytmux-520 선례). 그림은 두 클라가 달라도 되지만
 //! **어느 패널에 · 몇 줄 · 무슨 글 · 언제 비키나**는 같아야 한다 — 그래서 그 판정은 UI 를
@@ -29,7 +29,7 @@ const MARKS: [char; 3] = ['>', '❯', '›'];
 /// 대화를 비우는 claude 명령 — 가장 최근 제출이 이것이면 고정 바가 안 선다(정본 `_CLEAR_CMDS`).
 const CLEAR_CMDS: [&str; 3] = ["/clear", "/reset", "/new"];
 
-/// 코어의 **패널 대상 명령**(정본 `clientutil.PANE_SCOPED_CMDS`). `:` 첫 낱말이 이것 ∪ 플러그인
+/// 코어의 **패널 대상 명령**(정본 `clientutil.PANE_SCOPED_CMDS`). `:` 첫 낱말이 이것 ∪ 기능
 /// `pane_scoped`(서버 `plugin_surface.pane_scoped`)이면 대상 패널이 서고 미리보기가 그 위에 선다.
 /// 답지가 같은 표를 들고 와 대조한다.
 pub const CORE_PANE_SCOPED: &[&str] = &[
@@ -52,13 +52,13 @@ pub const CORE_PANE_SCOPED: &[&str] = &[
 ];
 
 /// `:` 에 친 줄이 **패널 대상 명령**을 쓰고 있나(정본 `PromptScreen.on_input_changed` —
-/// 첫 낱말 소문자가 코어 표 ∪ 플러그인 표).
-pub fn is_pane_scoped(typed: &str, plugin: &[String]) -> bool {
+/// 첫 낱말 소문자가 코어 표 ∪ 기능 표).
+pub fn is_pane_scoped(typed: &str, surface: &[String]) -> bool {
     let first = typed.split_whitespace().next().unwrap_or("").to_lowercase();
     if first.is_empty() {
         return false;
     }
-    CORE_PANE_SCOPED.contains(&first.as_str()) || plugin.iter().any(|p| *p == first)
+    CORE_PANE_SCOPED.contains(&first.as_str()) || surface.iter().any(|p| *p == first)
 }
 
 /// 제출 글이 대화를 비우는 명령인가(인자·앞뒤 공백 무시 · 정본 `_is_clear`).

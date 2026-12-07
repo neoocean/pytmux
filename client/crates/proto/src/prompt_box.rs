@@ -15,7 +15,7 @@
 //!
 //! # 이 파서는 **정본을 옮긴 것**이다
 //!
-//! 정본은 `pytmuxlib/plugins/claude-code/claude.py::claude_input_box` 다. 주석마다 실제
+//! 정본은 `pytmuxlib/claude/claude.py::claude_input_box` 다. 주석마다 실제
 //! 결함에서 온 예외가 붙어 있어(모서리 없는 현행 UI · busy 중 구획선 없음 · 멀티라인
 //! 중간의 빈 줄 · 마커 뒤 비분리공백 · 연속 줄 정렬 폭 학습 · 큐 대기 플레이스홀더)
 //! 기대값을 우리가 다시 해석하지 않는다 — `scripts/gen_prompt_box_fixture.py` 가 그

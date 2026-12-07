@@ -32,12 +32,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import importlib  # noqa: E402
-
-# claude-code 는 하이픈 디렉터리라 import 문법으론 못 부른다 — run.py 와 동일하게
-# importlib 로 로드(플러그인 물리 이전, S5 T5).
-transcript = importlib.import_module("pytmuxlib.claude.transcript")
-usagedb = importlib.import_module("pytmuxlib.claude.usagedb")
+from pytmuxlib.claude import transcript, usagedb  # noqa: E402
 
 
 def _resolve_db_path() -> str:
@@ -60,7 +55,7 @@ def _migrate_like_server(db_path: str) -> None:
     이주는 «이미 있다» 를 보고 건너뛰어 옛 자리의 이력이 영영 안 따라온다(오류 없이 둘로
     갈라진다). 그래서 서버의 그 함수를 그대로 부른다 — 규칙은 한 벌이다."""
     from pytmuxlib import ipc
-    sm = importlib.import_module("pytmuxlib.claude.servermixin")
+    from pytmuxlib.claude import servermixin as sm
 
     class _Migrator(sm.ServerClaudeMixin):
         def __init__(self):

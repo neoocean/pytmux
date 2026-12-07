@@ -737,13 +737,13 @@ fn menu_bar_click_toggles_lists_and_hover_switches_only_while_open() {
 
 #[test]
 fn choosing_a_plugin_menu_row_reports_its_index() {
-    use crate::plugins::{PluginMenuItem, PluginSurface};
+    use crate::feature_surface::{FeatureMenuItem, FeatureSurface};
 
     let mut screens = Screens::new();
-    screens.set_plugins(PluginSurface {
+    screens.set_surface(FeatureSurface {
         menu_items: vec![
-            PluginMenuItem { key: "clock".into(), label: "시계".into() },
-            PluginMenuItem { key: "calendar".into(), label: "달력".into() },
+            FeatureMenuItem { key: "clock".into(), label: "시계".into() },
+            FeatureMenuItem { key: "calendar".into(), label: "달력".into() },
         ],
         ..Default::default()
     });
@@ -1012,7 +1012,7 @@ fn the_keys_tab_sits_last_and_tab_reaches_it() {
     let mut screens = settings_with_keys();
     let cats: Vec<String> = screens.settings_cats().iter().map(|c| c.to_string()).collect();
     assert_eq!(cats.last().map(String::as_str), Some(crate::config::KEYS_CAT));
-    let core = screens.plugins().settings_len();
+    let core = screens.surface().settings_len();
     // 맨 앞에서 Shift+Tab = 한 바퀴 돌아 끝(키) 탭.
     screens.press(Key::BackTab, Mods::NONE);
     assert_eq!(screens.selected(), core, "Shift+Tab 이 «키» 탭 첫 줄로 안 갔다");
@@ -1713,8 +1713,8 @@ fn only_the_irreversible_confirms_are_marked_dangerous() {
 fn a_multi_column_plugin_panel_moves_a_whole_column_sideways() {
     // 정본 mdir 의 손 그대로다 — 채움이 세로 우선이라 ←→ 는 «열당 줄 수»만큼 뛴다.
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
-    screens.set_plugin_grid(10, 3);
+    screens.open_spec_view(true);
+    screens.set_spec_grid(10, 3);
     screens.select_row(0);
 
     assert_eq!(screens.press(Key::Right, Mods::NONE), Some(ScreenKey::Consumed));
@@ -1740,8 +1740,8 @@ fn a_single_column_plugin_list_ignores_left_and_right() {
     // (pytmux-181·273) — 정본의 목록 화면(Textual `ListView`/`OptionList`)은 정의 안 된
     // 키에 아무 일도 안 하고, `Esc` 만 닫는다.
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
-    screens.set_plugin_grid(10, 1);
+    screens.open_spec_view(true);
+    screens.set_spec_grid(10, 1);
     screens.select_row(3);
     assert_eq!(screens.press(Key::Right, Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.top(), Some(Screen::PluginView), "→가 판을 닫았다");
@@ -1753,7 +1753,7 @@ fn a_panel_that_never_got_its_geometry_still_behaves_like_a_list() {
     // 뷰가 기하를 안 넣었으면(옛 뷰·글 화면) `(0, 0)` 이다 — 0 으로 나누거나 제자리에
     // 멈추는 대신 **종전 목록 그대로** 굴러야 한다.
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
+    screens.open_spec_view(true);
     screens.select_row(2);
     assert_eq!(screens.press(Key::Down, Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.selected(), 3);
@@ -1770,13 +1770,13 @@ fn a_panel_that_never_got_its_geometry_still_behaves_like_a_list() {
 /// 절반(뜻)을 줬는데 목록형은 둘째를 못 받은 자리다.
 ///
 /// ⚠ **ncd 만의 일이 아니다** — `press_list` 를 지나는 모든 목록형 플러그인 판이 같이
-/// 안 먹고 있었다. 그래서 이 시험은 `plugin_grid` 를 **단일 열**로 두고 잰다(다열 판은
+/// 안 먹고 있었다. 그래서 이 시험은 `spec_grid` 를 **단일 열**로 두고 잰다(다열 판은
 /// 위쪽 갈래가 `PgUp/PgDn` 을 먼저 가로채므로 그 팔은 이 결함과 무관하다).
 #[test]
 fn navigation_keys_move_the_cursor_in_a_single_column_list() {
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
-    screens.set_plugin_grid(0, 1); // ncd 와 같은 단일 열(뷰의 `panel_grid()` 가 주는 값)
+    screens.open_spec_view(true);
+    screens.set_spec_grid(0, 1); // ncd 와 같은 단일 열(뷰의 `panel_grid()` 가 주는 값)
     screens.select_row(7);
 
     assert_eq!(screens.press(Key::Home, Mods::NONE), Some(ScreenKey::Consumed));
@@ -1807,14 +1807,14 @@ fn navigation_keys_move_the_cursor_in_a_single_column_list() {
 fn navigation_keys_do_not_close_a_list_panel() {
     for key in [Key::Home, Key::End, Key::PageUp, Key::PageDown] {
         let mut screens = Screens::new();
-        screens.open_plugin_view(true);
-        screens.set_plugin_grid(0, 1);
+        screens.open_spec_view(true);
+        screens.set_spec_grid(0, 1);
         assert_eq!(screens.press(key, Mods::NONE), Some(ScreenKey::Consumed));
         assert_eq!(screens.top(), Some(Screen::PluginView), "{key:?} 가 판을 닫았다");
     }
     // ⛔ `Esc` 는 여전히 닫는다 — 「안 닫는다」를 「못 닫는다」로 만들면 갇힌다.
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
+    screens.open_spec_view(true);
     assert_eq!(screens.press(Key::Escape, Mods::NONE), Some(ScreenKey::Closed));
     assert_eq!(screens.top(), None);
 }
@@ -1829,9 +1829,9 @@ fn navigation_keys_do_not_close_a_list_panel() {
 #[test]
 fn tab_and_arrows_cycle_the_tabs_of_a_tabbed_plugin_panel() {
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
-    screens.set_plugin_grid(0, 1);
-    screens.set_plugin_tabs(3);
+    screens.open_spec_view(true);
+    screens.set_spec_grid(0, 1);
+    screens.set_spec_tabs(3);
     screens.select_row(2);
     assert_eq!(screens.press(Key::Tab, Mods::NONE), Some(ScreenKey::TabCycle(true)));
     assert_eq!(screens.press(Key::BackTab, Mods::NONE), Some(ScreenKey::TabCycle(false)));
@@ -1846,9 +1846,9 @@ fn a_panel_without_a_tab_strip_keeps_its_old_keys() {
     // 띠 없음(0)도, 뷰 탭 하나(1)도 순환할 것이 없다 — Tab 은 ↓, ←→ 는 삼킴(종전).
     for tabs in [0, 1] {
         let mut screens = Screens::new();
-        screens.open_plugin_view(true);
-        screens.set_plugin_grid(0, 1);
-        screens.set_plugin_tabs(tabs);
+        screens.open_spec_view(true);
+        screens.set_spec_grid(0, 1);
+        screens.set_spec_tabs(tabs);
         screens.select_row(2);
         assert_eq!(screens.press(Key::Tab, Mods::NONE), Some(ScreenKey::Consumed));
         assert_eq!(screens.selected(), 3, "띠 없는 목록에서 Tab 은 ↓ 다(종전 · 탭 {tabs})");
@@ -1861,9 +1861,9 @@ fn a_panel_without_a_tab_strip_keeps_its_old_keys() {
 fn a_multi_column_tabbed_panel_keeps_arrows_for_columns_but_tab_still_cycles() {
     // 다열 판(mdir)의 ←→ 는 열 이동이다 — 띠가 있어도 그 손이 먼저다. Tab 은 순환.
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
-    screens.set_plugin_grid(10, 3);
-    screens.set_plugin_tabs(3);
+    screens.open_spec_view(true);
+    screens.set_spec_grid(10, 3);
+    screens.set_spec_tabs(3);
     screens.select_row(0);
     assert_eq!(screens.press(Key::Right, Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.selected(), 10, "다열 판의 → 는 열 이동이다 — 띠가 있어도");
@@ -1874,8 +1874,8 @@ fn a_multi_column_tabbed_panel_keeps_arrows_for_columns_but_tab_still_cycles() {
 fn a_tabbed_text_panel_cycles_too() {
     // 글 판(한도 안내 같은 `text`)도 띠가 있으면 같은 손이다 — 판마다 다르면 그것이 갈림이다.
     let mut screens = Screens::new();
-    screens.open_plugin_view(false);
-    screens.set_plugin_tabs(2);
+    screens.open_spec_view(false);
+    screens.set_spec_tabs(2);
     assert_eq!(screens.press(Key::Right, Mods::NONE), Some(ScreenKey::TabCycle(true)));
     assert_eq!(screens.press(Key::BackTab, Mods::NONE), Some(ScreenKey::TabCycle(false)));
     assert_eq!(screens.top(), Some(Screen::PluginView), "순환이 글 판을 닫았다");
@@ -1937,9 +1937,9 @@ fn find_names() -> Vec<String> {
 
 fn find_screens(esc_clears: bool, ask_min: usize) -> Screens {
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
+    screens.open_spec_view(true);
     screens.set_plugin_find(
-        Some(PluginFind { reserved: "/".into(), esc_clears, ask_min }),
+        Some(SpecFind { reserved: "/".into(), esc_clears, ask_min }),
         find_names(),
     );
     screens.select_row(0);
@@ -1954,23 +1954,23 @@ fn typing_in_a_plugin_list_jumps_to_the_first_matching_name() {
     assert_eq!(screens.press(Key::Char('l'), Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.press(Key::Char('b'), Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.selected(), 3, "`alb` 가 albert 로 안 갔다");
-    assert_eq!(screens.plugin_find(), "alb");
+    assert_eq!(screens.spec_find(), "alb");
     // Backspace 는 찾기 글자를 지운다 — 찾는 중이면 판의 Backspace(mdir = 상위)보다 먼저다.
-    assert!(screens.plugin_find_owns(Key::Backspace, Mods::NONE));
+    assert!(screens.spec_find_owns(Key::Backspace, Mods::NONE));
     assert_eq!(screens.press(Key::Backspace, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.plugin_find(), "al");
+    assert_eq!(screens.spec_find(), "al");
     // 예약 글자는 찾기로 안 먹고 삼킨다(판은 그대로).
     assert_eq!(screens.press(Key::Char('/'), Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.plugin_find(), "al");
+    assert_eq!(screens.spec_find(), "al");
     // 찾는 중의 Esc 는 찾기만 지운다(정본 mdir) — 판은 남는다.
     assert_eq!(screens.press(Key::Escape, Mods::NONE), Some(ScreenKey::Consumed));
-    assert_eq!(screens.plugin_find(), "");
+    assert_eq!(screens.spec_find(), "");
     assert_eq!(screens.top(), Some(Screen::PluginView));
     // 이동 키는 찾기를 비운다(정본 `_set_find("")`).
     screens.press(Key::Char('g'), Mods::NONE);
     assert_eq!(screens.selected(), 4);
     screens.press(Key::Up, Mods::NONE);
-    assert_eq!(screens.plugin_find(), "");
+    assert_eq!(screens.spec_find(), "");
     assert_eq!(screens.selected(), 3);
 }
 
@@ -1988,7 +1988,7 @@ fn ncd_escape_closes_even_while_finding_and_a_miss_asks_the_server_once() {
     assert_eq!(screens.press(Key::Backspace, Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.press(Key::Char('q'), Mods::NONE), Some(ScreenKey::Consumed));
     // 정본 ncd 의 Esc 는 찾는 중에도 바로 닫는다.
-    assert!(!screens.plugin_find_owns(Key::Escape, Mods::NONE));
+    assert!(!screens.spec_find_owns(Key::Escape, Mods::NONE));
     assert_eq!(screens.press(Key::Escape, Mods::NONE), Some(ScreenKey::Closed));
 }
 
@@ -1996,19 +1996,19 @@ fn ncd_escape_closes_even_while_finding_and_a_miss_asks_the_server_once() {
 fn a_list_without_a_typeahead_still_swallows_letters() {
     // 선언이 없는 판(종전 판 전부)은 글자를 삼킨다 — 커서도 그대로다.
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
+    screens.open_spec_view(true);
     screens.set_plugin_find(None, Vec::new());
     screens.select_row(2);
     assert_eq!(screens.press(Key::Char('a'), Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.selected(), 2);
-    assert_eq!(screens.plugin_find(), "");
+    assert_eq!(screens.spec_find(), "");
 }
 
 #[test]
 fn an_unbound_modifier_chord_does_not_close_a_plugin_panel() {
     // 정본 판들은 제 것 아닌 Ctrl/Alt 조합을 흘려보낸다 — 판이 사라지지 않는다(pytmux-611).
     let mut screens = Screens::new();
-    screens.open_plugin_view(true);
+    screens.open_spec_view(true);
     assert_eq!(screens.press(Key::Char('x'), Mods::CTRL), Some(ScreenKey::Consumed));
     assert_eq!(screens.press(Key::Char('q'), Mods::ALT), Some(ScreenKey::Consumed));
     assert_eq!(screens.top(), Some(Screen::PluginView));
@@ -2018,7 +2018,7 @@ fn an_unbound_modifier_chord_does_not_close_a_plugin_panel() {
 fn home_and_end_scroll_a_plugin_text_screen() {
     // 정본 p4 상세 판(`_TextView.on_key`)의 Home/End — 종전에는 삼켰다(pytmux-613).
     let mut screens = Screens::new();
-    screens.open_plugin_view(false);
+    screens.open_spec_view(false);
     screens.press(Key::Down, Mods::NONE);
     assert_eq!(screens.press(Key::End, Mods::NONE), Some(ScreenKey::Consumed));
     assert_eq!(screens.scroll(), usize::MAX, "End 가 끝으로 안 갔다(뷰가 길이로 접는다)");

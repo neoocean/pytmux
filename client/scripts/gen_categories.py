@@ -75,11 +75,11 @@ def main():
     sys.path.insert(0, root)
     from pytmuxlib import clientutil as cu
     from pytmuxlib import i18n as py_i18n
-    from pytmuxlib import plugins as py_plugins
+    from pytmuxlib import features as py_features
 
     # 도구 모듈을 싣는다 — 자료는 `cu.TOOL_*` 정적 표지만, `menu.<key>` 등 번역은 각 기능이
     # import 될 때 등록한다(아래 `plugin_menu_en` 이 그것을 읽는다).
-    py_plugins.load()
+    py_features.import_all()
 
     # ── 명령 카테고리 ────────────────────────────────────────────────────────
     # 정본 `clientcmd.py`: all_commands = ALL_COMMANDS(= COMMANDS + TOOL_COMMANDS).

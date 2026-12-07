@@ -11,7 +11,7 @@
 //!
 //! # 파이썬과 무엇이 같고 무엇이 다른가
 //!
-//! 같은 것(G9u 이후): **REC 탭**(rec 서버 플러그인이 status 에 싣는 값 — 플러그인이
+//! 같은 것(G9u 이후): **REC 탭**(rec 서버 기능이 status 에 싣는 값 — 기능이
 //! 없으면 탭도 없다) · **서버 탭**(호스트 · 로컬/원격 · 소켓 · RTT 60분 그래프 · 응답성).
 //! (파이썬의 토큰 사용량 탭은 2026-06-12 에 token-log 팝업으로 통합돼 **정본에도 없다**.)
 //! 다른 것: 우리가 늘 아는 것을 **세션 탭**으로 하나 더 준다 — 빈 팝업보다 낫다.
@@ -51,7 +51,7 @@ pub struct InfoAction {
 /// ⛔ 이 판정을 두 곳에 적지 마라 — [`tabs`] 가 세우는 차례와 [`tab_actions`] 가 세는
 /// 차례가 갈리면 `[c]`/`[o]` 가 **엉뚱한 탭**에 붙는다. 그래서 한 함수가 쥔다.
 fn rec_tab(state: &SessionState) -> Option<usize> {
-    // status 에 `capture` 칸이 오면 rec 플러그인이 돌고 있다는 뜻이고, 그때 자리는
+    // status 에 `capture` 칸이 오면 rec 기능이 돌고 있다는 뜻이고, 그때 자리는
     // 파이썬처럼 맨 앞이다.
     state.flags().capture.is_some().then_some(0)
 }
@@ -78,9 +78,9 @@ const WAITING: &str = "서버에 묻는 중…";
 /// `now` 는 뷰의 RTT 시계([`crate::rtt::Pinger::now`]) — 그래프의 '지금'이다.
 pub fn tabs(state: &SessionState, endpoint: &str, now: f64) -> Vec<InfoTab> {
     let mut tabs: Vec<InfoTab> = Vec::new();
-    // REC 탭은 **rec 서버 플러그인이 있을 때만** 있다 — status 에 `capture` 칸이 오면
-    // 그 플러그인이 돌고 있다는 뜻이다(파이썬 delete-to-disable 동형: 플러그인을
-    // 지우면 탭이 통째로 빠진다). 자리는 파이썬처럼 맨 앞이다.
+    // REC 탭은 **rec 서버 기능이 있을 때만** 있다 — status 에 `capture` 칸이 오면
+    // 그 기능이 돌고 있다는 뜻이다(파이썬 동형: 그 칸이 없는 서버면 탭이 통째로
+    // 빠진다). 자리는 파이썬처럼 맨 앞이다.
     if rec_tab(state).is_some() {
         tabs.push((t("출력 캡처(REC)"), capture_lines(state)));
     }
@@ -89,7 +89,7 @@ pub fn tabs(state: &SessionState, endpoint: &str, now: f64) -> Vec<InfoTab> {
     tabs
 }
 
-/// REC 탭 줄 — 파이썬 rec 플러그인 `capture_info_lines` 동형.
+/// REC 탭 줄 — 파이썬 rec 기능 `capture_info_lines` 동형.
 fn capture_lines(state: &SessionState) -> Vec<String> {
     let flags = state.flags();
     let on = flags.capture == Some(true);
@@ -123,7 +123,7 @@ fn capture_lines(state: &SessionState) -> Vec<String> {
     lines
 }
 
-/// 캡처 파일이 있는 폴더를 OS 파일 관리자로 연다(REC 탭 `[o]` — rec 플러그인
+/// 캡처 파일이 있는 폴더를 OS 파일 관리자로 연다(REC 탭 `[o]` — rec 기능
 /// `_open_capture_dir` 동형). 경로가 없거나 못 열면 `false`.
 pub fn open_capture_dir(path: &str) -> bool {
     let Some(dir) = std::path::Path::new(path).parent() else {
@@ -572,10 +572,10 @@ mod tests {
 
     #[test]
     fn the_rec_tab_exists_only_when_the_plugin_speaks() {
-        // ★ G9u — status 의 capture 칸 = rec 서버 플러그인 가동. 칸이 없으면 탭도
+        // ★ G9u — status 의 capture 칸 = rec 서버 기능 가동. 칸이 없으면 탭도
         //   없다(파이썬 delete-to-disable 동형). 있으면 **맨 앞**이고 상태가 보인다.
         let mut state = SessionState::new();
-        assert_eq!(tabs(&state, "x", 0.0).len(), 2, "플러그인 없이 REC 탭이 섰다");
+        assert_eq!(tabs(&state, "x", 0.0).len(), 2, "rec 기능 없이 REC 탭이 섰다");
         state.apply(status(serde_json::json!({
             "capture": true, "capture_path": "/tmp/rec/pane1.log", "capture_size": 2048
         })));

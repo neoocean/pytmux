@@ -154,24 +154,24 @@ async def test_calendar_overlay_key_home_returns_to_current_month():
 
     app = _App()
     # Home → 이번 달(0)로 복귀, 소비(True), 재합성 호출.
-    assert cal.PLUGIN.client_overlay_key(app, _Ev("home")) is True
+    assert cal.client_overlay_key(app, _Ev("home")) is True
     assert app.calendar_offset[1] == 0, "Home 으로 이번 달 복귀"
     assert app.composited >= 1, "재합성(_composite) 호출"
     # '.' 문자도 동일하게 이번 달로.
     app.calendar_offset[1] = 5
-    assert cal.PLUGIN.client_overlay_key(app, _Ev("x", ".")) is True
+    assert cal.client_overlay_key(app, _Ev("x", ".")) is True
     assert app.calendar_offset[1] == 0
     # ←/→ 는 이전/다음 달(기존 동작 보존).
-    cal.PLUGIN.client_overlay_key(app, _Ev("left"))
+    cal.client_overlay_key(app, _Ev("left"))
     assert app.calendar_offset[1] == -1
-    cal.PLUGIN.client_overlay_key(app, _Ev("right"))
+    cal.client_overlay_key(app, _Ev("right"))
     assert app.calendar_offset[1] == 0
     # 활성 패널에 달력이 없으면 소비하지 않음(False) → 키가 셸로 흘러야.
     app.layout = {"active": 99}
-    assert cal.PLUGIN.client_overlay_key(app, _Ev("home")) is False
+    assert cal.client_overlay_key(app, _Ev("home")) is False
     app.layout = {"active": 1}
     app.calendar_panes = set()
-    assert cal.PLUGIN.client_overlay_key(app, _Ev("home")) is False
+    assert cal.client_overlay_key(app, _Ev("home")) is False
 
 
 async def test_the_drawn_month_is_pinned_to_a_golden():

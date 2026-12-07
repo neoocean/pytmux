@@ -210,7 +210,7 @@ def test_the_name_it_carries_is_one_the_plugin_actually_opens():
     (pytmux-35)이 정확히 그 부류다. 그래서 표를 눈으로 옮기지 않고 **양쪽에 물어** 맞춘다.
     """
     import importlib
-    plug = importlib.import_module("pytmuxlib.claude").PLUGIN
+    plug = importlib.import_module("pytmuxlib.claude")
     got = _mod().badges({"claude_active": True, "tok5h_pct": 12})
     name = next(b["do"] for b in got if b["kind"] == "usage")
     spec = importlib.import_module("pytmuxlib.claude").screenspec
@@ -228,7 +228,7 @@ def test_the_name_it_carries_is_one_the_plugin_actually_opens():
 def test_the_usage_panel_hands_out_a_screen_spec():
     """Tier C — 서버가 한도 판을 **자료로** 낸다(정본 `_open_usage_panel` 과 같은 함수)."""
     import importlib
-    plug = importlib.import_module("pytmuxlib.claude").PLUGIN
+    plug = importlib.import_module("pytmuxlib.claude")
 
     class _Srv:
         _usage = {"session": {"pct": 42, "reset": "3:00 PM (Asia/Seoul)"},
@@ -267,7 +267,7 @@ def test_the_usage_panel_hands_out_a_screen_spec():
 def test_no_limit_data_is_a_note_not_an_empty_panel():
     """**빈 목록과 실패는 다르다** — 한도를 아직 못 재 왔으면 이유를 보인다."""
     import importlib
-    plug = importlib.import_module("pytmuxlib.claude").PLUGIN
+    plug = importlib.import_module("pytmuxlib.claude")
 
     class _Srv:
         _usage = None
@@ -336,7 +336,7 @@ def test_the_server_runs_the_same_command_the_canonical_sends():
     두 소비자가 같은 표를 쓴다는 것이 이 슬라이스의 전부다 — 갈리면 네이티브에서만
     죽는 명령이 다시 생긴다."""
     import importlib
-    plug = importlib.import_module("pytmuxlib.claude").PLUGIN
+    plug = importlib.import_module("pytmuxlib.claude")
     # 3-state 인자가 실제로 파싱돼 넘어가는지까지 본다(무인자 토글로 걸면 반쪽이 된다).
     cm = _cmdmap()
     assert cm.to_action("claude-auto-redraw", ["corruption"]) == (
@@ -358,7 +358,7 @@ def test_a_screen_command_still_reaches_its_screen_through_the_new_path():
     """`plugin_cmd` 는 못 알아들으면 **화면 경로로 넘어간다** — 그래야 클라가 갈래를
     안 정해도 된다(갈래를 클라가 들면 서버와 갈리고, 갈린 순간 조용히 죽는다)."""
     import importlib
-    plug = importlib.import_module("pytmuxlib.claude").PLUGIN
+    plug = importlib.import_module("pytmuxlib.claude")
     # 한도 판은 명령 표에 없다(화면이다) → 훅은 None 을 돌려준다.
     assert plug.plugin_command_action("usage-panel", []) is None
     # 그리고 화면 경로에서는 스펙이 나온다.

@@ -7,7 +7,7 @@
 
 # 차례
 
-함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `plugins.PLUGIN_MODULES` 차례 그대로다
+함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `features.FEATURE_PACKAGES` 차례 그대로다
 (blocks → calendar → claude → exitbang → namesync → prompthistory → resume → usageview → clock →
 ime → mdir → ncd → p4changes → rec). 그 차례에 기대는 것이 있다:
 
@@ -43,12 +43,12 @@ def server_opts_init(server, opts):
     """`Server.__init__` 에서 opts.json 로드 직후 1회 — 기능마다 자기 설정을 server 속성으로 깐다."""
     from . import blocks, claude, ime, rec
     from .claude import namesync, prompthistory
-    blocks.PLUGIN.server_opts_init(server, opts)
-    claude.PLUGIN.server_opts_init(server, opts)
-    namesync.PLUGIN.server_opts_init(server, opts)
-    prompthistory.PLUGIN.server_opts_init(server, opts)
-    ime.PLUGIN.server_opts_init(server, opts)
-    rec.PLUGIN.server_opts_init(server, opts)
+    blocks.server_opts_init(server, opts)
+    claude.server_opts_init(server, opts)
+    namesync.server_opts_init(server, opts)
+    prompthistory.server_opts_init(server, opts)
+    ime.server_opts_init(server, opts)
+    rec.server_opts_init(server, opts)
 
 
 def server_opts_serialize(server) -> dict:
@@ -56,26 +56,26 @@ def server_opts_serialize(server) -> dict:
     from . import blocks, claude, ime, rec
     from .claude import namesync, prompthistory
     out = {}
-    out.update(blocks.PLUGIN.server_opts_serialize(server) or {})
-    out.update(claude.PLUGIN.server_opts_serialize(server) or {})
-    out.update(namesync.PLUGIN.server_opts_serialize(server) or {})
-    out.update(prompthistory.PLUGIN.server_opts_serialize(server) or {})
-    out.update(ime.PLUGIN.server_opts_serialize(server) or {})
-    out.update(rec.PLUGIN.server_opts_serialize(server) or {})
+    out.update(blocks.server_opts_serialize(server) or {})
+    out.update(claude.server_opts_serialize(server) or {})
+    out.update(namesync.server_opts_serialize(server) or {})
+    out.update(prompthistory.server_opts_serialize(server) or {})
+    out.update(ime.server_opts_serialize(server) or {})
+    out.update(rec.server_opts_serialize(server) or {})
     return out
 
 
 def server_init(server):
     """`Server.__init__` 마지막 1회 — 토큰 DB·statusline 다리(claude) · 캡처 상태(rec)."""
     from . import claude, rec
-    claude.PLUGIN.server_init(server)
-    rec.PLUGIN.server_init(server)
+    claude.server_init(server)
+    rec.server_init(server)
 
 
 def server_shutdown(server):
     """서버 종료·재시작(re-exec) 경계 — REC 캡처 파일 닫기."""
     from . import rec
-    rec.PLUGIN.server_shutdown(server)
+    rec.server_shutdown(server)
 
 
 async def server_background(server):
@@ -86,14 +86,14 @@ async def server_background(server):
     싣는 것도 종전과 같다(워커 첫 걸음의 시점이 바뀌지 않게)."""
     import asyncio
     from . import claude
-    await asyncio.gather(claude.PLUGIN.server_background(server),
+    await asyncio.gather(claude.server_background(server),
                          return_exceptions=True)
 
 
 async def server_usage_refresh(server):
     """그림자 /usage 자동 갱신 1회(claude)."""
     from . import claude
-    await claude.PLUGIN.server_usage_refresh(server)
+    await claude.server_usage_refresh(server)
 
 
 # ---- 패널 ----
@@ -102,25 +102,25 @@ def pane_init(pane):
     """Pane 생성 시 — 기능별 패널 필드를 깐다."""
     from . import claude
     from .claude import exitbang, prompthistory
-    claude.PLUGIN.pane_init(pane)
-    exitbang.PLUGIN.pane_init(pane)
-    prompthistory.PLUGIN.pane_init(pane)
+    claude.pane_init(pane)
+    exitbang.pane_init(pane)
+    prompthistory.pane_init(pane)
 
 
 def pane_reset(pane):
     """respawn(새 셸) 시 — 기능별 패널 필드 리셋."""
     from . import claude
     from .claude import exitbang, namesync, prompthistory
-    claude.PLUGIN.pane_reset(pane)
-    exitbang.PLUGIN.pane_reset(pane)
-    namesync.PLUGIN.pane_reset(pane)
-    prompthistory.PLUGIN.pane_reset(pane)
+    claude.pane_reset(pane)
+    exitbang.pane_reset(pane)
+    namesync.pane_reset(pane)
+    prompthistory.pane_reset(pane)
 
 
 def pane_closing(server, pane):
     """패널이 트리에서 빠지기 직전 — 확정 토큰 이관·재시도 타이머 거두기(claude)."""
     from . import claude
-    claude.PLUGIN.pane_closing(server, pane)
+    claude.pane_closing(server, pane)
 
 
 def pane_serialize(pane) -> dict:
@@ -129,9 +129,9 @@ def pane_serialize(pane) -> dict:
     from . import claude
     from .claude import namesync, prompthistory
     out = {}
-    out.update(claude.PLUGIN.pane_serialize(pane) or {})
-    out.update(namesync.PLUGIN.pane_serialize(pane) or {})
-    out.update(prompthistory.PLUGIN.pane_serialize(pane) or {})
+    out.update(claude.pane_serialize(pane) or {})
+    out.update(namesync.pane_serialize(pane) or {})
+    out.update(prompthistory.pane_serialize(pane) or {})
     return out
 
 
@@ -139,9 +139,9 @@ def pane_restore(pane, data):
     """재시작 복원 — 같은 평평한 dict 를 기능마다 흡수한다."""
     from . import claude
     from .claude import namesync, prompthistory
-    claude.PLUGIN.pane_restore(pane, data)
-    namesync.PLUGIN.pane_restore(pane, data)
-    prompthistory.PLUGIN.pane_restore(pane, data)
+    claude.pane_restore(pane, data)
+    namesync.pane_restore(pane, data)
+    prompthistory.pane_restore(pane, data)
 
 
 def pane_env(server, env, pane_key=None):
@@ -151,7 +151,7 @@ def pane_env(server, env, pane_key=None):
     남긴다(시험의 서버 예외 가드가 센다). 기능마다 따로 감싼다."""
     from . import claude
     try:
-        claude.PLUGIN.pane_env(server, env, pane_key)
+        claude.pane_env(server, env, pane_key)
     except Exception:
         _log(server, "pane_env")
 
@@ -161,7 +161,7 @@ def shell_launch(server, argv, env):
     를 돌려준다. ⛔ 실패는 삼키고(로그 `shell_launch`) 원래 argv 로 간다."""
     from . import blocks
     try:
-        argv = blocks.PLUGIN.shell_launch(server, argv, env) or argv
+        argv = blocks.shell_launch(server, argv, env) or argv
     except Exception:
         _log(server, "shell_launch")
     return argv
@@ -172,17 +172,17 @@ def pane_osc(pane, code, param):
 
     blocks(133·7·633 → 블록 경계·cwd) 다음 claude(777 cc-title 표식). 둘 다 부른다."""
     from . import blocks, claude
-    blocks.PLUGIN.pane_osc(pane, code, param)
-    claude.PLUGIN.pane_osc(pane, code, param)
+    blocks.pane_osc(pane, code, param)
+    claude.pane_osc(pane, code, param)
 
 
 def pane_cwd(pane):
     """셸이 OSC 7 로 알려 준 작업 디렉터리(프로브 0). 모르면 None(빈 값도 None)."""
     from . import blocks
-    return blocks.PLUGIN.pane_cwd(pane) or None
+    return blocks.pane_cwd(pane) or None
 
 
 def upstream_caps():
     """이 서버가 업스트림(페더레이션)에 붙을 때 링크 hello 에 실을 능력 — 정렬된 목록."""
     from . import blocks, claude
-    return sorted(set(blocks.PLUGIN.upstream_caps) | set(claude.PLUGIN.upstream_caps))
+    return sorted(set(blocks.upstream_caps) | set(claude.upstream_caps))

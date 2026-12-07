@@ -177,55 +177,57 @@ def scan(server, sess) -> None:
                 _write(p, b"exit\r")
 
 
-class _ExitBangPlugin:
-    name = "claude-exit-bang"
-    description = "Claude 패널에서 exit! — Claude 를 끝내고 셸까지 exit 해 패널(탭)을 닫는다"
-    category = "Claude"
+NAME = "claude-exit-bang"
 
-    def pane_init(self, pane):
-        pane._xb_until = 0.0
-        pane._xb_next_check = 0.0
-        pane._xb_own = None
-        pane._xb_handle = None
-        pane._xb_dirty = False
 
-    def pane_reset(self, pane):
+def pane_init(pane):
+    pane._xb_until = 0.0
+    pane._xb_next_check = 0.0
+    pane._xb_own = None
+    pane._xb_handle = None
+    pane._xb_dirty = False
+
+
+def pane_reset(pane):
+    _disarm(pane)
+    pane._xb_own = None
+    pane._xb_dirty = False
+
+
+def server_input_filter(server, pane, data):
+    try:
+        return filter_input(server, pane, data)
+    except Exception:
+        return data                  # 이 기능의 결함이 입력 경로를 막지 않는다
+
+
+def server_input(server, pane, data):
+    if pane is None:
+        return
+    if getattr(pane, "_xb_own", None) is not None and data is pane._xb_own:
+        pane._xb_own = None          # 방금 우리가 바꾼 프레임 — 사용자 입력 아님
+        return
+    pane._xb_own = None
+    if getattr(pane, "_xb_until", 0.0):
+        _disarm(pane)                # 사용자가 손을 댔다 — `/exit`·셸 exit 예약을 거둔다
+    # 줄 단위 «버퍼가 못 따라간 편집» 표시: Enter 가 줄을 끝내면 지우고, 편집 키가
+    # 섞이면 그 줄 끝까지 세운다.
+    if b"\r" in data:
+        pane._xb_dirty = _ambiguous(data[data.rindex(b"\r") + 1:])
+    elif _ambiguous(data):
+        pane._xb_dirty = True
+
+
+def server_paste(server, pane, data):
+    if pane is None:
+        return
+    if getattr(pane, "_xb_until", 0.0):
         _disarm(pane)
-        pane._xb_own = None
-        pane._xb_dirty = False
-
-    def server_input_filter(self, server, pane, data):
-        try:
-            return filter_input(server, pane, data)
-        except Exception:
-            return data                  # 이 기능의 결함이 입력 경로를 막지 않는다
-
-    def server_input(self, server, pane, data):
-        if pane is None:
-            return
-        if getattr(pane, "_xb_own", None) is not None and data is pane._xb_own:
-            pane._xb_own = None          # 방금 우리가 바꾼 프레임 — 사용자 입력 아님
-            return
-        pane._xb_own = None
-        if getattr(pane, "_xb_until", 0.0):
-            _disarm(pane)                # 사용자가 손을 댔다 — `/exit`·셸 exit 예약을 거둔다
-        # 줄 단위 «버퍼가 못 따라간 편집» 표시: Enter 가 줄을 끝내면 지우고, 편집 키가
-        # 섞이면 그 줄 끝까지 세운다.
-        if b"\r" in data:
-            pane._xb_dirty = _ambiguous(data[data.rindex(b"\r") + 1:])
-        elif _ambiguous(data):
-            pane._xb_dirty = True
-
-    def server_paste(self, server, pane, data):
-        if pane is None:
-            return
-        if getattr(pane, "_xb_until", 0.0):
-            _disarm(pane)
-        pane._xb_dirty = True            # 붙여넣기는 Claude 가 접어 보일 수 있다 — 판정 안 함
-
-    def server_scan(self, server, sess, win):
-        scan(server, sess)
-        return False
+    pane._xb_dirty = True            # 붙여넣기는 Claude 가 접어 보일 수 있다 — 판정 안 함
 
 
-PLUGIN = _ExitBangPlugin()
+def server_scan(server, sess, win):
+    scan(server, sess)
+    return False
+
+

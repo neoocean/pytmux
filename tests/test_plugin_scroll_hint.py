@@ -102,7 +102,7 @@ async def test_the_three_text_panels_actually_split_their_hint():
     셋이 이 이슈가 말한 「진짜 글 판」 전수다(pytmux-478 ⑴ 이 전수로 세어 남긴 목록):
     `claude-remote-control` · `mdir` 뷰 · `p4changes` 상세.
     """
-    from pytmuxlib.mdir import PLUGIN as mdir  # noqa: F401  (로드 확인)
+    from pytmuxlib import mdir  # noqa: F401  (로드 확인)
     import importlib
     spec = importlib.import_module("pytmuxlib.claude.screenspec")
     rc = spec._rc_spec(None, None, 7)

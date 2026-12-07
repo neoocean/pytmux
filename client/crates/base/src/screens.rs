@@ -19,7 +19,7 @@
 //!    화면의 기본값**으로 잘못 옮긴 것이다. 정본에서 "아무 키나 닫는다"를 실제로 갖는
 //!    화면은 `InfoScreen` 계열(`Keys`·`Version`·`ShellOutput`·`RestartCheck`·`Hooks`)
 //!    **하나뿐**이고, 그 다섯은 여전히 그렇게 군다(`press` 안에서 명시적으로 남겨 뒀다).
-//!    그 밖의 화면(목록·확인·플러그인 판 등)은 정의된 키가 아니면 삼킨다 — 관계없는 키를
+//!    그 밖의 화면(목록·확인·스펙 판 등)은 정의된 키가 아니면 삼킨다 — 관계없는 키를
 //!    눌렀다고 판이 조용히 사라지면 사용자는 자기가 뭘 잃었는지 모른다.
 //! 3. **캔버스 크기는 안 건드린다.** 화면은 덮을 뿐이라 서버에 알린 격자가 그대로다
 //!    (건드리면 서버 재배치가 따라오고, 닫을 때 화면이 한 번 더 출렁인다).
@@ -114,9 +114,9 @@ pub enum Screen {
     /// 팔레트와 나란히 있는 이유: 팔레트는 **이름을 아는 사람**의 입구이고 메뉴는
     /// **모르는 사람**의 입구다. 파이썬 클라도 둘 다 갖는다.
     Menu,
-    /// **플러그인이 준 화면**(설계 Tier C · P4 — `mdir`·`p4changes` 등).
+    /// **서버가 준 화면**(설계 Tier C · P4 — `mdir`·`p4changes` 등).
     ///
-    /// 플러그인이 **무엇을 그릴지 준** 판이다(옛 관리 화면 `Plugins` 는 pytmux-802 에서
+    /// 서버가 **무엇을 그릴지 준** 판이다(옛 플러그인 관리 화면 `Plugins` 는 pytmux-802 에서
     /// 걷었다). 내용·제목·키는 전부 서버가 준 스펙에 있고, 여기서는 "어떻게 움직이나"만 안다.
     PluginView,
     /// 선택지가 정해진 인자를 고르는 화면(파이썬 `CommandOptionsScreen` · 패리티 G8v).
@@ -136,7 +136,7 @@ pub enum Screen {
     /// 아니라 방향키 넷이 자기 것이다.
     ///
     /// 파이썬은 상태줄의 두 버튼(REC 캡처·토큰 사용량)이 **한 팝업**을 열되 서로 다른 탭을
-    /// 펴도록 통합한 것이다. 그 두 탭은 플러그인이 채운다 — 우리도 REC 캡처 탭을 서버가 준
+    /// 펴도록 통합한 것이다. 그 두 탭은 기능이 채운다 — 우리도 REC 캡처 탭을 서버가 준
     /// 자료로 짓는다(`proto::info` · 캡처를 켰을 때 맨 앞 · pytmux-589). 그 뒤에 코어가 늘
     /// 갖는 **서버**·**세션** 탭이 온다.
     InfoTabs,
@@ -283,9 +283,9 @@ impl Screen {
             Screen::Commands => "명령",
             Screen::Settings => "설정",
             // ★ 정본 글 그대로다(pytmux-648). `{…}` 자리는 뷰가 [`Screens::panel_title`] 로 채운다.
-            // 제목의 주인은 **스펙**이다(플러그인이 정한다) — 뷰가 그것으로 덮어 그린다.
+            // 제목의 주인은 **스펙**이다(기능이 정한다) — 뷰가 그것으로 덮어 그린다.
             // 여기 값은 스펙이 제목을 안 줬을 때의 폴백이다.
-            Screen::PluginView => "플러그인 화면",
+            Screen::PluginView => "서버 화면",
             Screen::Menu => "메뉴",
             Screen::Notices => "알림 이력 (최근 {n})",
             Screen::Hooks => "훅",
@@ -379,7 +379,7 @@ impl Screen {
             | Screen::Notices
             | Screen::Options
             | Screen::InfoTabs
-            // 플러그인이 준 판도 **고르러 여는 판**이다(목록이든 글이든 그 흐름의 안이다).
+            // 서버가 준 판도 **고르러 여는 판**이다(목록이든 글이든 그 흐름의 안이다).
             | Screen::PluginView
             | Screen::Settings
             // 검색 결과도 **고르러 여는 판**이다(목록 → Enter 로 그 자리로).
@@ -484,7 +484,7 @@ impl Screen {
             // 정본은 이 표도 범용 `InfoScreen` 에 띄운다
             // (`clientcmd.py` → `InfoScreen(clientdiag.render(...), title="debug-stats")`).
             | Screen::DebugStats => "InfoScreen",
-            // 정본은 이 판도 범용 `InfoScreen` 에 띄운다(pytmux-538 · `blocks` 플러그인
+            // 정본은 이 판도 범용 `InfoScreen` 에 띄운다(pytmux-538 · `blocks` 기능
             // `summary` → `InfoScreen(summary_lines(...))`). 종전엔 «정본에 짝이 없다»였다.
             Screen::Summary => "InfoScreen",
             // 정본에 짝이 없다 — 정본의 커서는 **호스트 단말의 하드웨어 커서**라
@@ -507,7 +507,7 @@ impl Screen {
             Screen::SavedLayouts => "ChooseLayoutScreen",
             Screen::Notices => "NoticeHistoryScreen",
             Screen::Menu => "MenuScreen",
-            // 정본의 짝은 그 플러그인의 Textual 화면이라 이름이 하나로 안 정해진다.
+            // 정본의 짝은 그 기능의 Textual 화면이라 이름이 하나로 안 정해진다.
             Screen::PluginView => return None,
             Screen::Options => "CommandOptionsScreen",
             Screen::InfoTabs => "InfoTabsScreen",
@@ -547,7 +547,7 @@ impl Screen {
             // 정본 `InfoScreen` 의 손 그대로(아무 키나 닫고 넷이 굴린다).
             Screen::DebugStats => "(아무 키나 닫기 · ↑↓ 스크롤)",
             // Space 도 받는 것은 파이썬 클라와 같다 — 체크박스 목록의 손버릇이다.
-            // 안내도 스펙이 준다(플러그인이 자기 키를 안다) — 이건 폴백이다.
+            // 안내도 스펙이 준다(기능이 자기 키를 안다) — 이건 폴백이다.
             Screen::PluginView => "(↑↓ 이동 · Enter 실행 · Esc 닫기)",
             // 막대로 열릴 때의 키다. ↑ 는 목록을 펼친 뒤에만 행을 옮긴다.
             Screen::Menu => "(←→ 메뉴 이동 · ↓/Enter 목록 열기 · Esc/F10 닫기)",
@@ -639,7 +639,7 @@ pub enum ScreenKey {
     /// [`ScreenKey::Applied`] 와 갈라 둔 이유: 저쪽은 "골랐다"(Enter)라 방향이 없다.
     /// 한 값에 방향을 얹으면 목록형 화면들이 쓰는 `Applied` 의 뜻이 흐려진다.
     AppliedDir(usize, bool),
-    /// 플러그인 판의 띠에서 **이웃 탭으로**(`true` = 다음 · `false` = 앞) — 판은 그대로
+    /// 스펙 판의 띠에서 **이웃 탭으로**(`true` = 다음 · `false` = 앞) — 판은 그대로
     /// 있고 어느 탭이 이웃인지는 **뷰가 안다**(띠는 스펙에 있다 · pytmux-516).
     ///
     /// [`ScreenKey::Chosen`] 과 갈라 둔 이유: 저쪽은 줄 번호이고 판을 닫는다. 이건
@@ -660,11 +660,11 @@ pub enum ScreenKey {
     RunLine(String),
 }
 
-/// 플러그인 판의 **타이핑 찾기** 선언(pytmux-611·612) — 스펙의 `typeahead` 를 core 말로.
+/// 스펙 판의 **타이핑 찾기** 선언(pytmux-611·612) — 스펙의 `typeahead` 를 core 말로.
 ///
 /// core 는 스펙을 모르므로 뷰가 옮겨 담아 넘긴다([`Screens::set_plugin_find`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PluginFind {
+pub struct SpecFind {
     /// 찾기로 안 먹는 글자(그 글자는 삼킨다 — 정본 mdir `_RESERVED_CHARS`).
     pub reserved: String,
     /// `Esc` 가 찾기를 먼저 지우나(정본 mdir) — 아니면 늘 닫는다(정본 ncd).
@@ -719,12 +719,12 @@ pub enum Prompt {
     RenamePane,
     /// 지금 탭과 맞바꿀 자리(`swap-tab`).
     SwapTab,
-    /// **플러그인이 물은 것**(설계 Tier C · P5 — `prompt`·`confirm` 스펙).
+    /// **서버가 물은 것**(설계 Tier C · P5 — `prompt`·`confirm` 스펙).
     ///
     /// 왜 전용 화면을 안 만드나: 물음·확인은 이 클라가 이미 잘하는 일이다(입력 이력·
-    /// 버튼 두 개·기본이 '아니오'). 플러그인이 물었다고 그 화면을 한 벌 더 만들면
+    /// 버튼 두 개·기본이 '아니오'). 서버가 물었다고 그 화면을 한 벌 더 만들면
     /// **되돌릴 수 없는 것 앞의 규칙**이 두 곳에 생긴다.
-    PluginAsk,
+    SpecAsk,
     /// 패널 출력을 흘릴 명령(`pipe-pane`). **빈 대답은 끄기**다.
     PipePane,
     /// 합칠 패널이 있는 탭 번호(`join-pane`).
@@ -830,7 +830,7 @@ impl Prompt {
                 Prompt::KillTab => 3,
                 Prompt::RenamePane => 4,
                 Prompt::SwapTab => 5,
-                Prompt::PluginAsk => 6,
+                Prompt::SpecAsk => 6,
                 Prompt::PipePane => 7,
                 Prompt::JoinPane => 8,
                 Prompt::DisplayMessage => 9,
@@ -876,7 +876,7 @@ impl Prompt {
             Prompt::KillTab,
             Prompt::RenamePane,
             Prompt::SwapTab,
-            Prompt::PluginAsk,
+            Prompt::SpecAsk,
             Prompt::PipePane,
             Prompt::JoinPane,
             Prompt::DisplayMessage,
@@ -1027,9 +1027,9 @@ impl Prompt {
             }
             Prompt::RenamePane => "패널 제목:",
             Prompt::SwapTab => "맞바꿀 탭 번호:",
-            // 문구의 주인은 **플러그인**이다(스펙의 `text`) — 뷰가 그것으로 덮어 그린다.
+            // 문구의 주인은 **서버(기능)**이다(스펙의 `text`) — 뷰가 그것으로 덮어 그린다.
             // 여기 값은 스펙이 물음을 안 줬을 때의 폴백이다.
-            Prompt::PluginAsk => "플러그인의 물음:",
+            Prompt::SpecAsk => "서버의 물음:",
             // 빈 대답이 **뜻을 갖는** 자리라 물음에 적는다(원격 떼기와 같은 부류).
             Prompt::PipePane => "출력을 흘릴 명령 (비우면 끄기):",
             Prompt::JoinPane => "합칠 패널이 있는 탭 번호:",
@@ -1136,7 +1136,7 @@ pub struct Screens {
     ///
     /// 정본 `InfoTabsScreen` 의 `_sel` 이 `0..N-1 = 탭 · N = [x]` 한 값으로 도는 것을
     /// 여기서는 **탭 번호와 이 깃발 둘**로 나눠 든다. 한 값으로 들면 그 값이 탭 수를
-    /// 알아야 하는데 탭 수는 뷰만 안다(REC 탭은 플러그인이 있을 때만 선다) — 지금도
+    /// 알아야 하는데 탭 수는 뷰만 안다(REC 탭은 기능이 있을 때만 선다) — 지금도
     /// 접기는 [`wrap_info_focus`](Screens::wrap_info_focus) 가 뷰에게서 받아서 한다.
     info_close: bool,
     /// `←→` 를 **어느 쪽으로** 눌렀나(아직 안 옮긴 한 칸). `-1`·`0`·`+1`.
@@ -1163,9 +1163,9 @@ pub struct Screens {
     menu_list_open: bool,
     /// 확인 화면이 물음 위에 보일 글(재시작 드라이런의 실패 목록 등).
     detail: String,
-    /// 지금 떠 있는 플러그인 화면이 **목록인가**(아니면 글이다). 뷰가 열 때 정한다 —
+    /// 지금 떠 있는 스펙 화면이 **목록인가**(아니면 글이다). 뷰가 열 때 정한다 —
     /// 스펙은 proto 가 들고 core 는 그것을 모른다(`MenuToggles` 와 같은 갈래).
-    plugin_list: bool,
+    spec_list: bool,
     /// 그 판이 **다열**이면 `(열당 줄 수, 열 수)`, 아니면 `(0, 1)`(설계 §4.3 `panel`).
     ///
     /// # 왜 core 가 이 수를 드나
@@ -1176,47 +1176,47 @@ pub struct Screens {
     ///
     /// 뷰가 키를 먹기 **직전에** 넣는다 — 열 수는 창 크기와 함께 변하므로 열 때 한 번
     /// 잡아 두면 리사이즈 뒤의 ←→ 가 엉뚱한 줄로 뛴다.
-    plugin_grid: (usize, usize),
+    spec_grid: (usize, usize),
     /// 그 판의 띠에 **뷰 탭**(액션 탭을 뺀 것)이 몇인가 — 둘 이상이면 순환할 것이 있다
     /// (pytmux-516 · 정본 토큰 팝업의 `#tktabs`). 띠가 없는 판은 `0`.
     ///
-    /// `plugin_grid` 와 같은 갈림이다: 띠의 내용은 스펙(proto)이 들고 **키의 뜻**은
+    /// `spec_grid` 와 같은 갈림이다: 띠의 내용은 스펙(proto)이 들고 **키의 뜻**은
     /// 여기서 정한다 — `Tab`/`Shift+Tab` 은 늘 탭 순환이고 `←`/`→` 는 그 줄에 다른
     /// 뜻이 없을 때(다열 판의 열 이동 · 스펙이 묶은 키 — 그건 뷰가 먼저 본다) 탭 순환.
-    /// 뷰가 키를 먹기 직전에 넣는다(`set_plugin_grid` 와 같은 때).
-    plugin_tabs: usize,
+    /// 뷰가 키를 먹기 직전에 넣는다(`set_spec_grid` 와 같은 때).
+    spec_tabs: usize,
     /// 그 판의 **타이핑 찾기** 선언(없으면 끔 · pytmux-611·612). 뷰가 키를 먹기 직전에
-    /// 넣는다(`set_plugin_grid` 와 같은 때) — 선언과 줄 이름은 스펙(proto)이 든다.
-    plugin_find_cfg: Option<PluginFind>,
+    /// 넣는다(`set_spec_grid` 와 같은 때) — 선언과 줄 이름은 스펙(proto)이 든다.
+    spec_find_cfg: Option<SpecFind>,
     /// 찾기가 견줄 줄 이름들(빈 이름 = 그 줄은 건너뛴다). 뷰가 선언과 함께 넣는다.
-    plugin_find_names: Vec<String>,
+    spec_find_names: Vec<String>,
     /// 지금까지 친 찾기 글자(정본 `_find`).
-    plugin_find: String,
+    spec_find: String,
     /// 마지막으로 서버에 물은 질의 — 같은 질의를 또 안 묻는다(정본 `_find_requested`).
-    plugin_find_asked: String,
+    spec_find_asked: String,
     /// 알림 이력에서 **펼친 줄들**(pytmux-539 · 정본 `NoticeHistoryScreen._expanded`).
     /// `Enter` 로 토글, 판을 닫으면 비운다(다음에 열 때 옛 펼침이 되살아나면 그것은
     /// 「내가 안 한 일」로 보인다).
     notice_open: std::collections::BTreeSet<usize>,
-    /// 서버가 부는 **플러그인 표면**(설계 Tier A). 뷰가 매 프레임 옮겨 담는다.
+    /// 서버가 부는 **기능 표면**(설계 Tier A). 뷰가 매 프레임 옮겨 담는다.
     ///
     /// 왜 화면 상태에 두나: 메뉴의 층·설정의 분류 이동이 **이 목록의 길이와 분류**에
-    /// 달려 있다(플러그인이 없으면 `플러그인` 그룹 자체가 없다). 뷰가 들고 있으면 키
+    /// 달려 있다(기능이 없으면 `plugin`(도구) 그룹 자체가 없다). 뷰가 들고 있으면 키
     /// 처리와 그리기가 서로 다른 목록을 볼 수 있다 — 그때 증상은 "고른 줄과 실행된 줄이
     /// 다르다"라 눈으로는 못 찾는다.
-    plugins: crate::plugins::PluginSurface,
+    surface: crate::feature_surface::FeatureSurface,
     /// 마지막으로 작성창에 쓰던 글. **취소해도 남는다.**
     ///
     /// 파이썬 `_compose_draft` 와 같은 자리다. 왜 남기나: `Esc` 로 닫는 것은 "이 글을
     /// 패널에 안 넣겠다"이지 "쓴 것을 버리겠다"가 아니다. 안 남기면 길게 쓰다가 습관적으로
     /// `Esc` 를 두 번 누른 사람이 전부 잃는다.
     compose_draft: String,
-    /// 설정·플러그인·커서 판의 **보이는 줄 수**와 **전체 줄 수**(pytmux-627 ①).
+    /// 설정·기능·커서 판의 **보이는 줄 수**와 **전체 줄 수**(pytmux-627 ①).
     ///
     /// 정본 설정 판(`#sets`)은 맨 `ListView` 라 `Home`·`End`·`PgUp`·`PgDn` 이
     /// `ScrollableContainer` 기본 바인딩 — **글만 굴리고 커서는 제자리**다. 그 손을 하려면
     /// 커서(`selected`)와 따로 사는 보기 자리(`scroll`)가 필요하고, 그 자리를 옮기려면
-    /// 판의 높이와 길이를 알아야 한다. 둘 다 뷰만 안다 — `set_plugin_grid` 처럼 뷰가 키를
+    /// 판의 높이와 길이를 알아야 한다. 둘 다 뷰만 안다 — `set_spec_grid` 처럼 뷰가 키를
     /// 먹기 **직전에** 넣는다([`Screens::set_list_view`]).
     list_rows: usize,
     list_total: usize,
@@ -1387,12 +1387,12 @@ impl Screens {
 
     /// 지금 탭이 거르는 카테고리(`전체` 면 `None`) — 뷰가 목록을 만들 때 쓴다.
     ///
-    /// `'static` 이 아닌 이유: 플러그인이 낸 분류(`탐색`·`Perforce`)는 서버가 주는
+    /// `'static` 이 아닌 이유: 서버가 낸 분류(`탐색`·`Perforce`)는 서버가 주는
     /// 런타임 값이다. 정적 표만 돌려주면 그 탭들은 목록을 못 거른다.
     pub fn palette_cat(&self) -> Option<&str> {
         self.palette_tab
             .checked_sub(1)
-            .and_then(|i| self.plugins.palette_cats().get(i).copied())
+            .and_then(|i| self.surface.palette_cats().get(i).copied())
     }
 
     /// 작성창을 연다. `seed` 가 비면 **직전 초안**으로 시작한다(파이썬과 같다).
@@ -1436,7 +1436,7 @@ impl Screens {
     /// `←→` 포커스를 **탭 `len` 개 + 닫기 `[x]` 한 자리**에 맞춰 한 칸 옮긴다.
     ///
     /// 몇 개인지 아는 것은 그리는 쪽이라 여기서 받는다(목록 화면의 `clamp_selection`,
-    /// 플러그인 판의 `set_plugin_grid` 와 같은 규약). 자리 셈은 정본
+    /// 스펙 판의 `set_spec_grid` 와 같은 규약). 자리 셈은 정본
     /// `InfoTabsScreen._sel` 과 같다: `0..len-1` = 탭 · `len` = `[x]` · 한 바퀴 순환.
     ///
     /// 양쪽으로 도는 것이 요점이다 — 탭이 둘뿐일 때 끝에서 막히면 어느 쪽 화살표가
@@ -1560,10 +1560,10 @@ impl Screens {
         ghost.to_lowercase().starts_with(&self.typed.to_lowercase()).then_some(ghost)
     }
 
-    /// 물음 위에 **플러그인이 준 글**을 함께 세운다(설계 Tier C).
+    /// 물음 위에 **서버가 준 글**을 함께 세운다(설계 Tier C).
     ///
     /// [`Self::ask`] 와 가른 이유: 저쪽 40여 개 호출부의 물음은 `Prompt::question` 이
-    /// 정하고, 이쪽은 **문구의 주인이 플러그인**이다. 같은 함수에 빈 인자를 하나 더
+    /// 정하고, 이쪽은 **문구의 주인이 기능**이다. 같은 함수에 빈 인자를 하나 더
     /// 다는 것보다 그 차이가 이름에 보이는 편이 낫다.
     pub fn ask_with_detail(&mut self, prompt: Prompt, seed: &str, detail: String) {
         self.ask(prompt, seed);
@@ -1665,9 +1665,9 @@ impl Screens {
         let Some(prompt) = self.asking else {
             return String::new();
         };
-        // 플러그인이 물은 것은 **그 플러그인이 문구를 정한다**(스펙의 `title`). 여기
-        // 폴백("플러그인이 물었다:")만 보이면 사람은 무엇을 지우는지 모른 채 누른다.
-        if prompt == Prompt::PluginAsk
+        // 서버가 물은 것은 **그 서버가 문구를 정한다**(스펙의 `title`). 여기
+        // 폴백("서버가 물었다:")만 보이면 사람은 무엇을 지우는지 모른 채 누른다.
+        if prompt == Prompt::SpecAsk
             && let Some(first) = self.detail.lines().next()
             && !first.is_empty()
         {
@@ -1686,9 +1686,9 @@ impl Screens {
     pub fn confirm_detail(&self) -> &str {
         match self.asking {
             Some(p) if p.detail_fills_a_slot() => "",
-            // 플러그인 물음은 **첫 줄이 물음으로 올라갔다** — 여기서 또 그리면 같은 글이
+            // 서버 물음은 **첫 줄이 물음으로 올라갔다** — 여기서 또 그리면 같은 글이
             // 두 번 뜬다. 남은 줄(지울 이름들 등)만 상세로 내려온다.
-            Some(Prompt::PluginAsk) => match self.detail.split_once('\n') {
+            Some(Prompt::SpecAsk) => match self.detail.split_once('\n') {
                 Some((_, rest)) => rest,
                 None => "",
             },
@@ -1732,9 +1732,9 @@ impl Screens {
         self.selected = self.selected.min(len.saturating_sub(1));
     }
 
-    /// 커서를 그 줄에 놓는다 — **목록의 주인이 자리를 정하는** 자리용(플러그인 화면 스펙).
+    /// 커서를 그 줄에 놓는다 — **목록의 주인이 자리를 정하는** 자리용(스펙 화면 스펙).
     ///
-    /// 평소 목록은 커서가 이 클라의 것이라 서버가 건드리지 않는다. 플러그인 화면은
+    /// 평소 목록은 커서가 이 클라의 것이라 서버가 건드리지 않는다. 스펙 화면은
     /// 다르다: 어느 디렉터리로 들어갔는지·태그를 찍고 다음 줄로 내려갈지를 **스펙을
     /// 만든 쪽**이 안다. 그 칸(`PluginScreen::selected`)을 아무도 안 읽던 동안 목록을
     /// 갈아 끼워도 커서는 옛 자리에 남아 있었다.
@@ -1841,8 +1841,8 @@ impl Screens {
         self.menu_bar_index = 0;
         self.menu_list_open = false;
         self.detail.clear();
-        self.plugin_find.clear();
-        self.plugin_find_asked.clear();
+        self.spec_find.clear();
+        self.spec_find_asked.clear();
         self.stack.pop().is_some()
     }
 
@@ -1869,13 +1869,13 @@ impl Screens {
         if matches!(self.top(), Some(Screen::Prompt)) && !mods.ctrl && !mods.alt {
             return Some(self.press_prompt(key));
         }
-        // ★ 플러그인 판은 **모르는 수정키 조합을 삼킨다**(pytmux-611) — 정본 판들
+        // ★ 스펙 판은 **모르는 수정키 조합을 삼킨다**(pytmux-611) — 정본 판들
         //   (`_MdirView`·`_NcdView`·`_ChangesView`…)은 제 것 아닌 Ctrl/Alt 조합을 그냥
         //   흘려보내고 판은 그대로다. 스펙이 묶은 조합(`ctrl-o`·`alt-c`)은 뷰가 여기
         //   오기 전에 가로챈다(`key_action`). 아래 「닫는다」를 그대로 두면 Mdir 에서
         //   `Ctrl+X` 한 번에 판이 통째로 사라진다.
         if mods != Mods::NONE && matches!(self.top(), Some(Screen::PluginView)) {
-            self.plugin_find.clear();
+            self.spec_find.clear();
             return Some(ScreenKey::Consumed);
         }
         // 수정키가 붙은 조합은 화면이 알 바가 아니다 — 닫고 나서 다시 누르게 한다.
@@ -1927,11 +1927,11 @@ impl Screens {
         if matches!(self.top(), Some(Screen::Options)) {
             return Some(self.press_options(key));
         }
-        // 플러그인이 준 화면 — 목록이면 고르는 화면, 글이면 읽는 화면이다.
+        // 서버가 준 화면 — 목록이면 고르는 화면, 글이면 읽는 화면이다.
         // 그 갈림은 **스펙**에 있고 뷰가 열 때 알려 준다(core 는 스펙을 안 든다).
         if matches!(self.top(), Some(Screen::PluginView)) {
-            if self.plugin_list
-                && let Some(found) = self.press_plugin_find(key)
+            if self.spec_list
+                && let Some(found) = self.press_spec_find(key)
             {
                 return Some(found);
             }
@@ -1942,9 +1942,9 @@ impl Screens {
             //   뷰가 여기 오기 전에 가로챈다(`key_action`). 그래서 여기 닿은 ←→ 는
             //   **뜻이 없던 키**다 — 종전에는 `press_list` 가 삼켰다(「아무 일도 안
             //   난다」가 제보의 그 증상이다).
-            if self.plugin_tabs > 1 {
-                let (_, cols) = self.plugin_grid;
-                let column_move = self.plugin_list && cols > 1;
+            if self.spec_tabs > 1 {
+                let (_, cols) = self.spec_grid;
+                let column_move = self.spec_list && cols > 1;
                 match key {
                     Key::Tab => return Some(ScreenKey::TabCycle(true)),
                     Key::BackTab => return Some(ScreenKey::TabCycle(false)),
@@ -1953,14 +1953,14 @@ impl Screens {
                     _ => {}
                 }
             }
-            if self.plugin_list {
+            if self.spec_list {
                 // ★ **다열 판은 한 열이 한 묶음**이다(설계 §4.3 `panel` · pytmux-126).
                 //   정본 mdir 의 손 그대로 ←→ 가 한 열, PgUp/PgDn 이 한 판을 건넌다 —
                 //   열 채움이 세로 우선이라 ↑↓ 만으로도 전부 닿지만, 열이 셋이면 끝까지
                 //   가는 데 세 배가 걸린다.
                 //   ⛔ 위쪽 상한은 여기서 안 건다 — 줄 수를 아는 것은 스펙을 든 뷰이고
                 //      (`press_list` 도 같은 규약이다) 그리는 자리가 그 값을 자른다.
-                let (per_col, cols) = self.plugin_grid;
+                let (per_col, cols) = self.spec_grid;
                 if cols > 1 && per_col > 0 {
                     match key {
                         Key::Left => {
@@ -2005,7 +2005,7 @@ impl Screens {
                 }
                 // 정본 글 판(`p4` 상세 `_TextView.on_key`)은 Home/End 로 처음·끝에 간다
                 // (pytmux-613). 끝이 어디인지는 그리는 쪽이 안다 — `usize::MAX` 를 두면
-                // 뷰가 내용 길이로 접는다(`settle_plugin_scroll`).
+                // 뷰가 내용 길이로 접는다(`settle_spec_scroll`).
                 Key::Home => {
                     self.scroll = 0;
                     ScreenKey::Consumed
@@ -2019,7 +2019,7 @@ impl Screens {
                     ScreenKey::Closed
                 }
                 // 정본에 이 규약을 갖는 화면은 `InfoScreen` 하나뿐이다(pytmux-273) —
-                // 이 판(플러그인이 준 읽기 전용 화면, 예: usage 팝업)은 그 계열이 아니라
+                // 이 판(서버가 준 읽기 전용 화면, 예: usage 팝업)은 그 계열이 아니라
                 // 모르는 키를 **삼킨다**(아무 일도 안 함). 관계없는 키를 눌렀다고 판이
                 // 조용히 사라지면 사용자가 무엇을 잃었는지 모른다.
                 _ => ScreenKey::Consumed,
@@ -2171,7 +2171,7 @@ impl Screens {
     /// 우리는 그것을 흐린 글자 한 줄로 그리고 `↑↓` 는 글을 굴렸다 — 그래서 꼬리줄의
     /// `↑↓ 항목` 이 거짓이었고, 그 둘을 **키로 직접 치는 수밖에** 없었다.
     ///
-    /// 커서가 예산 밖으로 나가면 뷰가 그만큼 굴린다(플러그인 목록 판과 같은 처방) —
+    /// 커서가 예산 밖으로 나가면 뷰가 그만큼 굴린다(스펙 목록 판과 같은 처방) —
     /// 곧 굴리기가 사라진 것이 아니라 **커서의 부수 효과**가 됐다.
     ///
     /// # 자리 셈
@@ -2311,7 +2311,7 @@ pub enum ListNav {
     /// `_CycleListView`: `↑↓` 는 끝에서 **돈다**, `Home`/`End` = 커서 처음/끝, `PgUp`/`PgDn` =
     /// 커서 ± 보이는 줄 수(끝에서 멈춘다).
     Cycle,
-    /// 그 밖(정본 짝이 맨 목록 위젯이 아닌 판 — 팔레트·메뉴·프리셋·플러그인 판) — 종전 손.
+    /// 그 밖(정본 짝이 맨 목록 위젯이 아닌 판 — 팔레트·메뉴·프리셋·스펙 판) — 종전 손.
     Legacy,
 }
 
@@ -2467,10 +2467,10 @@ impl Screens {
             }
             // 항해 키 넷 — 정본에 있는 것을 여기도 준다(pytmux-417 ①). 정본 ncd 는
             // `home`/`end`/`pageup`/`pagedown` 을 다 받고 힌트에도 적어 둔다
-            // (`plugins/ncd/screen.py`). 종전에 이 넷은 아래 `_` 로 떨어져 **삼켜졌고**,
+            // (`pytmuxlib/ncd/screen.py`). 종전에 이 넷은 아래 `_` 로 떨어져 **삼켜졌고**,
             // 그래서 증상이 「닫힌다」가 아니라 「아무 일도 안 난다」였다.
             // ⚠ 이것은 ncd 만의 일이 아니다 — `press_list` 를 지나는 **모든 목록형
-            //   플러그인 판**이 같이 안 먹고 있었다. 한 함수라 한 번에 낫는다.
+            //   스펙 판**이 같이 안 먹고 있었다. 한 함수라 한 번에 낫는다.
             // ★ pytmux-273 이 「모르는 키가 판을 닫는다」를 없앴고(닫힘→삼킴),
             //   pytmux-374 가 설정 판에 이 넷의 **뜻**을 넣었다. 목록형은 첫 절반만
             //   받고 둘째 절반을 못 받은 자리였다.
@@ -2614,7 +2614,7 @@ impl Screens {
                 PanelEffect::Pick { row, index }
             }
             PanelTarget::SettingsCat(i) => {
-                // 사이드바는 코어 분류 **뒤에 플러그인 분류**가 이어진 목록이다(정본과
+                // 사이드바는 코어 분류 **뒤에 서버 표면 분류**가 이어진 목록이다(정본과
                 // 같은 차례) — 정적 표만 보면 `Claude` 탭 클릭이 조용히 무시된다.
                 // 맨 끝 «키» 탭도 같은 목록에 든다(pytmux-592).
                 let cats = self.settings_cats();
@@ -2629,7 +2629,7 @@ impl Screens {
                 PanelEffect::Moved
             }
             PanelTarget::PaletteTab(i) => {
-                if i > self.plugins.palette_cats().len() {
+                if i > self.surface.palette_cats().len() {
                     return PanelEffect::Moved;
                 }
                 self.palette_tab = i;
@@ -2637,7 +2637,7 @@ impl Screens {
                 PanelEffect::Moved
             }
             PanelTarget::InfoTab(i) => {
-                // 탭 수는 뷰가 안다(내용이 정한다 — REC 탭은 플러그인이 있을 때만 선다).
+                // 탭 수는 뷰가 안다(내용이 정한다 — REC 탭은 기능이 있을 때만 선다).
                 // 그래서 여기서는 자리만 세우고, 범위 맞추기는 `wrap_info_focus` 가 한다.
                 self.info_tab = i;
                 self.info_close = false;
@@ -2688,7 +2688,7 @@ impl Screens {
         if !self.menu_list_open() {
             return None;
         }
-        crate::keymap::menu_bar(self.plugins.menu_items.len())
+        crate::keymap::menu_bar(self.surface.menu_items.len())
             .get(self.menu_bar_index)
             .copied()
             .filter(|group| *group != "pytmux")
@@ -2696,7 +2696,7 @@ impl Screens {
 
     /// 메뉴 막대에 그릴 이름들(로케일 적용).
     pub fn menu_bar_labels(&self) -> Vec<&'static str> {
-        crate::keymap::menu_bar(self.plugins.menu_items.len())
+        crate::keymap::menu_bar(self.surface.menu_items.len())
             .into_iter()
             .map(|group| if group == "pytmux" { group } else { crate::menu_group_label(group) })
             .collect()
@@ -2715,7 +2715,7 @@ impl Screens {
     /// 열린 목록의 줄들. 뷰는 `Enter` 전에 받아 두고 `Chosen` 의 번호로 줄을 찾는다.
     pub fn menu_rows(&self) -> Vec<crate::MenuRow> {
         if self.menu_list_open() {
-            crate::keymap::menu_bar_rows(self.menu_bar_index, self.plugins.menu_items.len())
+            crate::keymap::menu_bar_rows(self.menu_bar_index, self.surface.menu_items.len())
         } else {
             Vec::new()
         }
@@ -2733,12 +2733,12 @@ impl Screens {
         }
     }
 
-    /// 플러그인이 준 화면을 연다. `is_list` 면 고르는 화면, 아니면 읽는 화면이다.
+    /// 서버가 스펙으로 준 화면을 연다. `is_list` 면 고르는 화면, 아니면 읽는 화면이다.
     ///
     /// 이미 떠 있으면 **다시 열지 않는다** — 같은 판의 갱신(목록 새로고침)이 스크롤과
     /// 선택을 0 으로 되돌리면 사용자는 자기가 보던 자리를 잃는다.
-    pub fn open_plugin_view(&mut self, is_list: bool) {
-        self.plugin_list = is_list;
+    pub fn open_spec_view(&mut self, is_list: bool) {
+        self.spec_list = is_list;
         if self.top() != Some(Screen::PluginView) {
             self.open(Screen::PluginView);
         }
@@ -2748,40 +2748,40 @@ impl Screens {
     ///
     /// ⛔ 여기서 커서를 안 건드린다. 창이 좁아져 열이 줄었다고 골라 둔 줄이 움직이면
     /// 사용자는 리사이즈만 했는데 다른 것을 지우게 된다.
-    pub fn set_plugin_grid(&mut self, per_col: usize, cols: usize) {
-        self.plugin_grid = (per_col, cols.max(1));
+    pub fn set_spec_grid(&mut self, per_col: usize, cols: usize) {
+        self.spec_grid = (per_col, cols.max(1));
     }
 
     /// 그 판의 띠에 뷰 탭이 몇인지 넣는다(pytmux-516). 띠가 없으면 `0`.
     ///
-    /// `set_plugin_grid` 와 같은 때(키를 먹기 직전)에 넣는다 — 띠는 판마다 다르고
+    /// `set_spec_grid` 와 같은 때(키를 먹기 직전)에 넣는다 — 띠는 판마다 다르고
     /// 같은 `PluginView` 변형이 그 판들을 다 맡으므로 열 때 한 번으로는 낡는다.
-    pub fn set_plugin_tabs(&mut self, count: usize) {
-        self.plugin_tabs = count;
+    pub fn set_spec_tabs(&mut self, count: usize) {
+        self.spec_tabs = count;
     }
 
     /// 그 판의 **타이핑 찾기** 선언과 줄 이름들을 넣는다(pytmux-611·612). 선언이 없으면
     /// `None` — 그 판의 표 밖 글자는 종전대로 삼킨다.
     ///
-    /// `set_plugin_grid` 와 같은 때(키를 먹기 직전)에 넣는다. 선언이 사라지면(다른 판으로
+    /// `set_spec_grid` 와 같은 때(키를 먹기 직전)에 넣는다. 선언이 사라지면(다른 판으로
     /// 바뀌었다) 친 글자도 버린다 — 남기면 다음 판의 첫 글자가 옛 질의에 붙는다.
-    pub fn set_plugin_find(&mut self, cfg: Option<PluginFind>, names: Vec<String>) {
+    pub fn set_plugin_find(&mut self, cfg: Option<SpecFind>, names: Vec<String>) {
         if cfg.is_none() {
-            self.plugin_find.clear();
-            self.plugin_find_asked.clear();
+            self.spec_find.clear();
+            self.spec_find_asked.clear();
         }
-        self.plugin_find_cfg = cfg;
-        self.plugin_find_names = names;
+        self.spec_find_cfg = cfg;
+        self.spec_find_names = names;
     }
 
     /// 지금까지 친 찾기 글자(비면 찾는 중이 아니다) — 그리는 쪽이 꼬리줄에 보인다.
-    pub fn plugin_find(&self) -> &str {
-        &self.plugin_find
+    pub fn spec_find(&self) -> &str {
+        &self.spec_find
     }
 
     /// 찾기 글자를 버린다 — 스펙이 묶은 액션 키가 나갔을 때(정본 `_set_find("")`).
-    pub fn clear_plugin_find(&mut self) {
-        self.plugin_find.clear();
+    pub fn clear_spec_find(&mut self) {
+        self.spec_find.clear();
     }
 
     /// 이 키가 **찾는 중의 찾기 몫**인가 — 그러면 스펙의 키 표보다 먼저다.
@@ -2789,61 +2789,61 @@ impl Screens {
     /// 정본 mdir 의 `Backspace` 는 찾는 중이면 한 글자 지우기이고 아니면 상위 디렉터리다
     /// (`_MdirView.on_key`). 뷰는 스펙의 `backspace` 를 먼저 보므로, 이 물음 없이는 찾는
     /// 중의 Backspace 가 디렉터리를 바꾼다.
-    pub fn plugin_find_owns(&self, key: Key, mods: Mods) -> bool {
-        if mods != Mods::NONE || self.plugin_find.is_empty() || self.plugin_find_cfg.is_none() {
+    pub fn spec_find_owns(&self, key: Key, mods: Mods) -> bool {
+        if mods != Mods::NONE || self.spec_find.is_empty() || self.spec_find_cfg.is_none() {
             return false;
         }
         match key {
             Key::Backspace => true,
-            Key::Escape => self.plugin_find_cfg.as_ref().is_some_and(|c| c.esc_clears),
+            Key::Escape => self.spec_find_cfg.as_ref().is_some_and(|c| c.esc_clears),
             _ => false,
         }
     }
 
     /// 타이핑 찾기 판에서의 키 — 찾기가 먹었으면 `Some`, 아니면 `None`(종전 길로).
-    fn press_plugin_find(&mut self, key: Key) -> Option<ScreenKey> {
-        let cfg = self.plugin_find_cfg.clone()?;
+    fn press_spec_find(&mut self, key: Key) -> Option<ScreenKey> {
+        let cfg = self.spec_find_cfg.clone()?;
         match key {
             Key::Char(c) if !c.is_control() => {
                 if cfg.reserved.contains(c) {
                     return Some(ScreenKey::Consumed);
                 }
-                self.plugin_find.push(c);
-                Some(self.plugin_find_jump(&cfg))
+                self.spec_find.push(c);
+                Some(self.spec_find_jump(&cfg))
             }
-            Key::Backspace if !self.plugin_find.is_empty() => {
-                self.plugin_find.pop();
-                Some(self.plugin_find_jump(&cfg))
+            Key::Backspace if !self.spec_find.is_empty() => {
+                self.spec_find.pop();
+                Some(self.spec_find_jump(&cfg))
             }
-            Key::Escape if cfg.esc_clears && !self.plugin_find.is_empty() => {
-                self.plugin_find.clear();
+            Key::Escape if cfg.esc_clears && !self.spec_find.is_empty() => {
+                self.spec_find.clear();
                 Some(ScreenKey::Consumed)
             }
             // 그 밖의 키(이동·Enter·Esc)는 **찾기를 지우고** 제 일을 한다(정본
             // `_set_find("")`·`_reset_find()`).
             _ => {
-                self.plugin_find.clear();
-                self.plugin_find_asked.clear();
+                self.spec_find.clear();
+                self.spec_find_asked.clear();
                 None
             }
         }
     }
 
     /// 친 글자로 뛴다. 이 판 안에 없고 선언이 허락하면 서버에 물으라고 돌려준다.
-    fn plugin_find_jump(&mut self, cfg: &PluginFind) -> ScreenKey {
-        if self.plugin_find.is_empty() {
+    fn spec_find_jump(&mut self, cfg: &SpecFind) -> ScreenKey {
+        if self.spec_find.is_empty() {
             return ScreenKey::Consumed;
         }
-        if let Some(i) = typeahead_jump(&self.plugin_find_names, self.selected, &self.plugin_find) {
+        if let Some(i) = typeahead_jump(&self.spec_find_names, self.selected, &self.spec_find) {
             self.selected = i;
             return ScreenKey::Consumed;
         }
         if cfg.ask_min > 0
-            && self.plugin_find.chars().count() >= cfg.ask_min
-            && self.plugin_find != self.plugin_find_asked
+            && self.spec_find.chars().count() >= cfg.ask_min
+            && self.spec_find != self.spec_find_asked
         {
-            self.plugin_find_asked = self.plugin_find.clone();
-            return ScreenKey::FindMiss(self.plugin_find.clone());
+            self.spec_find_asked = self.spec_find.clone();
+            return ScreenKey::FindMiss(self.spec_find.clone());
         }
         ScreenKey::Consumed
     }
@@ -2905,15 +2905,15 @@ impl Screens {
         }
     }
 
-    /// 서버가 부는 플러그인 표면을 갈아 끼운다(뷰가 상태 변화 때 부른다).
+    /// 서버가 부는 기능 표면을 갈아 끼운다(뷰가 상태 변화 때 부른다).
     ///
     /// 값이 그대로면 아무것도 안 한다 — 매 프레임 부르는 자리라, 같은 값을 다시 넣어
     /// 화면 상태(고른 줄 등)를 흔들 이유가 없다.
-    pub fn set_plugins(&mut self, surface: crate::plugins::PluginSurface) {
-        if self.plugins != surface {
-            let old_count = self.plugins.menu_items.len();
+    pub fn set_surface(&mut self, surface: crate::feature_surface::FeatureSurface) {
+        if self.surface != surface {
+            let old_count = self.surface.menu_items.len();
             let new_count = surface.menu_items.len();
-            self.plugins = surface;
+            self.surface = surface;
             if self.top() == Some(Screen::Menu) && old_count != new_count {
                 let old_bar = crate::keymap::menu_bar(old_count);
                 let new_bar = crate::keymap::menu_bar(new_count);
@@ -2932,26 +2932,39 @@ impl Screens {
         }
     }
 
-    /// 지금 아는 플러그인 표면.
-    pub fn plugins(&self) -> &crate::plugins::PluginSurface {
-        &self.plugins
+    /// 지금 아는 기능 표면.
+    pub fn surface(&self) -> &crate::feature_surface::FeatureSurface {
+        &self.surface
     }
 
-    // ── 설정 판의 줄 전체(코어 · 플러그인 · «키» 탭 — pytmux-592) ────────────────
+    /// 옛 이름(S15a · pytmux-814) — `proto/tests/**` 가 아직 부른다. S15 후속 CL 이 그
+    /// 트리를 옮긴 뒤 지운다.
+    #[doc(hidden)]
+    pub fn set_plugins(&mut self, surface: crate::feature_surface::FeatureSurface) {
+        self.set_surface(surface);
+    }
+
+    /// 옛 이름(S15a · pytmux-814) — `proto/tests/common/open_screen.rs` 가 아직 부른다.
+    #[doc(hidden)]
+    pub fn open_plugin_view(&mut self, is_list: bool) {
+        self.open_spec_view(is_list);
+    }
+
+    // ── 설정 판의 줄 전체(코어 · 기능 · «키» 탭 — pytmux-592) ────────────────
 
     /// «키» 탭의 줄을 넣는다(뷰가 설정 판을 열 때 `keymap::key_help_lines(binds)`).
     pub fn set_settings_key_rows(&mut self, rows: Vec<(String, String)>) {
         self.key_rows = rows;
     }
 
-    /// 설정 판의 **전체 줄 수** — 코어 + 플러그인 + «키» 탭.
+    /// 설정 판의 **전체 줄 수** — 코어 + 기능 + «키» 탭.
     pub fn settings_total(&self) -> usize {
-        self.plugins.settings_len() + self.key_rows.len()
+        self.surface.settings_len() + self.key_rows.len()
     }
 
     /// 그 줄이 «키» 탭의 줄이면 `(키, 하는 일)`.
     pub fn settings_key_row(&self, row: usize) -> Option<&(String, String)> {
-        self.key_rows.get(row.checked_sub(self.plugins.settings_len())?)
+        self.key_rows.get(row.checked_sub(self.surface.settings_len())?)
     }
 
     /// «키» 탭의 줄인가.
@@ -2959,9 +2972,9 @@ impl Screens {
         self.settings_key_row(row).is_some()
     }
 
-    /// 설정 **사이드바 차례** — 정본 `cat_order` 그대로(코어 · 플러그인 분류 · 맨 끝 `키`).
+    /// 설정 **사이드바 차례** — 정본 `cat_order` 그대로(코어 · 서버 표면 분류 · 맨 끝 `키`).
     pub fn settings_cats(&self) -> Vec<&str> {
-        let mut cats = self.plugins.setting_cats();
+        let mut cats = self.surface.setting_cats();
         if !self.key_rows.is_empty() {
             cats.push(crate::config::KEYS_CAT);
         }
@@ -2973,15 +2986,15 @@ impl Screens {
         if self.is_key_row(row) {
             return Some(self.settings_cats().len() - 1);
         }
-        self.plugins.setting_cat_of(row)
+        self.surface.setting_cat_of(row)
     }
 
     /// 그 분류의 첫 줄(사이드바 클릭·`Tab` 이 뛸 곳 — 정본 `_cat_first`).
     pub fn settings_cat_first(&self, cat: &str) -> Option<usize> {
         if cat == crate::config::KEYS_CAT && !self.key_rows.is_empty() {
-            return Some(self.plugins.settings_len());
+            return Some(self.surface.settings_len());
         }
-        self.plugins.setting_cat_first(cat)
+        self.surface.setting_cat_first(cat)
     }
 
     /// `Tab`/`Shift+Tab` 으로 분류를 넘길 때 갈 줄. 끝에서 돈다(정본 `% len`).
@@ -3058,7 +3071,7 @@ impl Screens {
     /// ① 첫 낱말이 명령 이름 그대로(대소문자 무시) ② 뒤에 인자가 없음(공백만 허용)
     /// ③ 인자 자리 후보가 떠 있지 않음 ④ 그 이름 말고 **부분일치하는 명령이 없음**(정본
     /// `_refresh_cands` 가 후보를 숨기는 조건 — 그래서 `inactive-dim` 은 `inactive-dim-ratio`
-    /// 와 겹쳐 선택지 모드에 못 든다) ⑤ 선택지 표(코어 + `select-layout` + 플러그인 표면)에 있음.
+    /// 와 겹쳐 선택지 모드에 못 든다) ⑤ 선택지 표(코어 + `select-layout` + 기능 표면)에 있음.
     pub fn palette_choices(&self) -> Option<PaletteChoices> {
         if self.top() != Some(Screen::Commands) {
             return None;
@@ -3075,14 +3088,14 @@ impl Screens {
         let norm = |s: &str| s.to_lowercase().replace([' ', '_'], "-");
         let qs = norm(&name);
         // 이름 풀 = 정본 `COMMANDS` 의 이름들 — 우리 팔레트 줄은 인자까지 단 줄(`split-window -h`)
-        //   이 있으니 첫 낱말만 세고, 같은 이름이 둘(코어 표 + 플러그인 표면)이어도 한 명령이다.
+        //   이 있으니 첫 낱말만 세고, 같은 이름이 둘(코어 표 + 기능 표면)이어도 한 명령이다.
         //   코어 선택지 명령 자신도 넣는다(팔레트에서 숨긴 이름 — `monitor-bell` — 도 정본
-        //   `COMMANDS` 에 있다). ⚠ 플러그인 선택지 이름은 **안 넣는다** — 명령으로 등록 안 된
+        //   `COMMANDS` 에 있다). ⚠ 서버 표면 선택지 이름은 **안 넣는다** — 명령으로 등록 안 된
         //   별칭(`ph-lines`)은 정본에서 완성 명령이 아니라(`_cmd_desc` 가 `None`) 모드에 못 든다.
         let pool: std::collections::BTreeSet<&str> = crate::keymap::PALETTE
             .iter()
             .map(|e| split_first_space(e.name).0)
-            .chain(self.plugins.commands.iter().map(|c| c.name.as_str()))
+            .chain(self.surface.commands.iter().map(|c| c.name.as_str()))
             .chain(crate::options::COMMAND_OPTIONS.iter().map(|o| o.command))
             .chain(std::iter::once("select-layout"))
             .collect();
@@ -3105,7 +3118,7 @@ impl Screens {
                 .map(|(label, value)| (crate::i18n::t(label).to_owned(), (*value).to_owned()))
                 .collect()
         } else {
-            let opt = self.plugins.command_options.iter().find(|o| o.name == name)?;
+            let opt = self.surface.command_options.iter().find(|o| o.name == name)?;
             opt.choices
                 .iter()
                 .map(|(label, value)| (crate::i18n::t(label).to_owned(), value.clone()))
@@ -3147,7 +3160,7 @@ impl Screens {
     fn press_menu(&mut self, key: Key) -> ScreenKey {
         match key {
             Key::Left | Key::Right => {
-                let last = crate::keymap::menu_bar(self.plugins.menu_items.len()).len() - 1;
+                let last = crate::keymap::menu_bar(self.surface.menu_items.len()).len() - 1;
                 let next = if key == Key::Left {
                     self.menu_bar_index.saturating_sub(1)
                 } else {
@@ -3223,7 +3236,7 @@ impl Screens {
     /// (`escape` · `enter` · `left`/`right` · `tab`/`shift+tab`) **그 밖의 키는 멈추지
     /// 않는다** — 그대로 Textual `ListView` 로 흘러가고, 판이 닫히는 일은 없다.
     /// 곧 「제 것 아닌 키가 판을 닫는다」는 정본 규약이 아니고, pytmux-273 이
-    /// `press_list` 에서 쓸고 간 것도 같은 부류다. 설정·플러그인은 그 **위에서**
+    /// `press_list` 에서 쓸고 간 것도 같은 부류다. 설정·기능은 그 **위에서**
     /// 갈라져 나와(`press` 의 `Screen::Settings` 분기) 그 처방 밖에
     /// `_ => close_top()` 이 그대로 남아 있었다.
     ///
@@ -3267,7 +3280,7 @@ impl Screens {
             Key::Tab | Key::BackTab if self.top() != Some(Screen::Settings) => {
                 ScreenKey::Consumed
             }
-            // 분류 이동은 **플러그인 줄과 «키» 탭까지 포함한** 목록 위에서 돈다 — 안 그러면
+            // 분류 이동은 **서버 표면 줄과 «키» 탭까지 포함한** 목록 위에서 돈다 — 안 그러면
             // `Claude`·`키` 탭이 사이드바에 보이는데 Tab 으로는 못 간다. 정본
             // `_jump_to_cat` 은 그 분류의 첫 줄을 **창의 맨 위로** 굴린다(`top=True`).
             Key::Tab | Key::BackTab => {
@@ -3283,7 +3296,7 @@ impl Screens {
             // 더 돌아야 한다.
             Key::Right => ScreenKey::AppliedDir(self.selected, true),
             Key::Left => ScreenKey::AppliedDir(self.selected, false),
-            // Space 는 체크박스 목록의 손버릇이다(파이썬 플러그인 화면과 같다). 설정
+            // Space 는 체크박스 목록의 손버릇이다(파이썬 스펙 화면과 같다). 설정
             // 화면에서도 같은 뜻이라 갈라 두지 않는다.
             Key::Enter | Key::Char(' ') => ScreenKey::Applied(self.selected),
             // ★ 항해 키 넷은 **글만 굴린다 — 커서는 제자리**다(pytmux-627 ①). 정본 `#sets`·
@@ -3335,7 +3348,7 @@ impl Screens {
 
     /// 판의 보이는 줄 수와 전체 줄 수를 넣는다(뷰가 키를 먹기 **직전에** — pytmux-627 ①).
     ///
-    /// 커서도 전체 줄 수로 접는다 — 목록이 줄었으면(플러그인 검색으로 걸렀거나) 옛 자리가
+    /// 커서도 전체 줄 수로 접는다 — 목록이 줄었으면(서버 표면 검색으로 걸렀거나) 옛 자리가
     /// 목록 밖을 가리킨다.
     pub fn set_list_view(&mut self, rows: usize, total: usize) {
         self.list_rows = rows;
@@ -3370,7 +3383,7 @@ impl Screens {
         self.follow_cursor();
     }
 
-    /// 설정·플러그인 판의 창 첫 줄(`scroll` 을 그 판의 보기 자리로 쓴다).
+    /// 설정·스펙 판의 창 첫 줄(`scroll` 을 그 판의 보기 자리로 쓴다).
     pub fn list_top(&self) -> usize {
         self.scroll
     }
@@ -3624,7 +3637,7 @@ impl Screens {
     fn press_palette(&mut self, key: Key) -> ScreenKey {
         // 탭 수 = `전체` + 카테고리들. 순환한다(정본 CommandListScreen 과 같다 — 탭이
         // 여덟이라 끝에서 막히면 어느 화살표가 살아 있는지 매번 시험해야 한다).
-        let tabs = self.plugins.palette_cats().len() + 1;
+        let tabs = self.surface.palette_cats().len() + 1;
         // ★ **인자 자리 후보**(pytmux-621 · 정본 `PromptScreen` 의 인자 모드). 후보가 떠 있으면
         //   ↑↓ 는 후보를 **돌고**(정본 `% len`) Tab 은 `명령 후보` 로 채우고 Enter 는 줄을
         //   실행한다 — 부분 인자가 없으면 강조 후보로, 있으면 친 그대로(정본
@@ -3790,9 +3803,9 @@ impl Screens {
     fn rehome_palette_tab(&mut self) {
         // 걸러진 목록이 바뀌었다 — 보기도 맨 위부터(커서가 0 으로 돌아가는 것과 짝 · pytmux-641).
         self.scroll = 0;
-        // 플러그인 줄도 함께 센다 — `mdir` 을 치면 `탐색` 탭으로 옮겨 가야 한다.
+        // 서버 표면 줄도 함께 센다 — `mdir` 을 치면 `탐색` 탭으로 옮겨 가야 한다.
         self.palette_tab =
-            self.plugins.palette_tab_with_results(self.palette_tab, &self.typed, |_| None);
+            self.surface.palette_tab_with_results(self.palette_tab, &self.typed, |_| None);
     }
 
     /// 예/아니오. **버튼 둘**을 ←→ 로 오가고 `Enter` 는 고른 버튼을 누른다(정본과 같다).

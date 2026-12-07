@@ -153,38 +153,42 @@ impl Notice {
     }
 }
 
-/// 플러그인이 기여한 **데이터 표면** — 서버가 실어 주는 명령·메뉴·설정
+/// 기능이 기여한 **데이터 표면** — 서버가 실어 주는 명령·메뉴·설정
 /// (설계 `docs/internal/PLUGIN_COMPAT_TEXTUAL_GUI_2026-08-01.md` Tier A).
 ///
 /// # 왜 서버가 주나
 ///
-/// 이 자료는 플러그인의 파이썬 훅이 돌려주는 것이고, 정본 클라는 자기 프로세스에서 바로
-/// 부른다. 우리는 파이썬을 못 읽는다 — 그래서 **플러그인이 기여한 명령·메뉴 줄·설정이
-/// 통째로 안 보였다**(mdir·ncd 같은 플러그인은 입구조차 없었다). 서버는 어차피 플러그인을
+/// 이 자료는 기능의 파이썬 훅이 돌려주는 것이고, 정본 클라는 자기 프로세스에서 바로
+/// 부른다. 우리는 파이썬을 못 읽는다 — 그래서 **기능이 기여한 명령·메뉴 줄·설정이
+/// 통째로 안 보였다**(mdir·ncd 같은 기능은 입구조차 없었다). 서버는 어차피 기능을
 /// 로드하고 있으니 그 자료를 그대로 준다.
 ///
 /// 비어 있는 것과 **안 온 것**은 다르다: 델타 프레임에는 이 키가 없고, 그때 목록을 지우면
-/// 플러그인 기여가 매 틱 깜빡인다(`plugins` 개요와 같은 규칙).
+/// 기능 기여가 매 틱 깜빡인다(`plugins` 개요와 같은 규칙).
 ///
 /// # 왜 타입이 `base` 것인가 (2026-08-01, P2)
 ///
 /// 화면 로직(무엇이 목록에 서고, 어느 탭에 걸리고, 어느 줄이 이미 우리 네이티브인가)이
-/// `base::plugins` 에 있다. 여기 같은 모양을 한 벌 더 두면 **옮겨 담는 코드**가 생기고,
+/// `base::feature_surface` 에 있다. 여기 같은 모양을 한 벌 더 두면 **옮겨 담는 코드**가 생기고,
 /// 옮겨 담는 코드는 필드가 늘 때 한쪽만 늘어난다. 파싱은 여기, 뜻은 저기.
-pub use base::plugins::{PluginCommand, PluginMenuItem, PluginSetting, PluginSurface};
+pub use base::feature_surface::{FeatureCommand, FeatureMenuItem, FeatureSetting, FeatureSurface};
 
 /// 격자 한 변의 상한(칸). 실제 창은 수백 칸이다 — 이 위는 서버 결함이지 화면이 아니다(G-1).
 pub const MAX_GRID: u16 = 1024;
-/// 쌓이는 플러그인 판의 상한(G-4).
+/// 쌓이는 스펙 판의 상한(G-4).
 pub const MAX_PLUGIN_SCREENS: usize = 16;
 
-/// 플러그인이 준 **화면 한 판**(설계 Tier C · P4).
+/// 서버가 준 **화면 한 판**(설계 Tier C · P4).
+///
+/// ⚠ 이름의 `Plugin` 은 와이어 메시지 `plugin_screen` 을 옮긴 **역사적 이름**이다(S19 ·
+/// pytmux-818 · D1 · [`crate::message`] 머리말). `PluginCells`·`PluginBadge`·`PluginRow` 등
+/// 이 모듈의 `Plugin*` 와이어 타입과 `plugin_*` 접근자도 같은 까닭으로 남는다.
 ///
 /// # 왜 스펙인가
 ///
 /// `mdir`·`ncd`·`p4changes` 의 화면은 정본에서 Textual 위젯이다 — 우리는 그것을 띄울 수
-/// 없다. 대신 플러그인이 **무엇을 그릴지**를 자료로 주고 우리는 두 모양(목록·글)만 그린다.
-/// 그래서 플러그인은 파이썬 한 벌로 남고, 화면 흐름이 바뀌어도 우리를 안 고친다.
+/// 없다. 대신 기능이 **무엇을 그릴지**를 자료로 주고 우리는 두 모양(목록·글)만 그린다.
+/// 그래서 기능은 파이썬 한 벌로 남고, 화면 흐름이 바뀌어도 우리를 안 고친다.
 ///
 /// 모르는 `kind` 는 **조용히 버리지 않는다** — 그리는 쪽이 "이 클라는 이 화면을 아직 못
 /// 그린다"를 사람에게 보인다(설계 §8-5).
@@ -209,7 +213,7 @@ pub struct PluginScreen {
     /// 서버는 이 판이 누구 화면에서 몇 줄로 그려지는지 모른다. 그래서 다 들어가는
     /// 판에서도 「↑↓ 스크롤」이 떴다: **할 수 없는 조작을 광고**하는 꼴이다.
     /// 서버는 두 토막을 따로 싣기만 하고, 붙일지는 우리가 정한다
-    /// (`settle_plugin_scroll` 이 이미 세운 「자리는 뷰가 잰다」와 같은 규약).
+    /// (`settle_spec_scroll` 이 이미 세운 「자리는 뷰가 잰다」와 같은 규약).
     ///
     /// ⚠ 붙일 자리는 **끝**이다. 그래야 토막이 나타나고 사라져도 꼬리줄의 나머지가
     /// 자리를 안 옮긴다.
@@ -228,7 +232,7 @@ pub struct PluginScreen {
     pub text: String,
     /// 글 판의 **구역들**(§10-21ⓛ2) — 사이에 선을 긋는다.
     ///
-    /// 경계를 아는 쪽은 플러그인이다(`p4 describe` 의 `Affected files ...` 는 p4 가 적은
+    /// 경계를 아는 쪽은 기능이다(`p4 describe` 의 `Affected files ...` 는 p4 가 적은
     /// 글이지 우리 서식이 아니다). 그래서 나누는 것은 저쪽이 하고, 뷰는 **사이에 무엇을
     /// 그릴지**만 정한다 — GUI 는 실제 선, 정본은 선문자(테두리와 같은 갈림).
     ///
@@ -261,7 +265,7 @@ pub struct PluginScreen {
     pub foot: String,
     #[serde(default)]
     pub selected: usize,
-    /// 키 → 플러그인 액션 이름. 이 표에 있는 키만 되돌려준다.
+    /// 키 → 기능 액션 이름. 이 표에 있는 키만 되돌려준다.
     #[serde(default)]
     pub keys: std::collections::BTreeMap<String, String>,
     /// 타이핑 찾기(pytmux-611·612). 없으면 표 밖 글자는 종전대로 삼킨다.
@@ -429,11 +433,11 @@ impl PluginScreen {
             return if body.is_empty() { Vec::new() } else { vec![body] };
         }
         // 구역 본문은 **자료**(p4 출력)라 번역 대상이 아니다 — `text` 와 달리 카탈로그를
-        // 안 지난다. 그 판정은 이 칸을 채우는 플러그인이 한다.
+        // 안 지난다. 그 판정은 이 칸을 채우는 기능이 한다.
         self.sections.clone()
     }
 
-    /// `Enter` 에 걸린 플러그인 액션 이름(없으면 이 화면의 Enter 는 뜻이 없다).
+    /// `Enter` 에 걸린 기능 액션 이름(없으면 이 화면의 Enter 는 뜻이 없다).
     ///
     /// # 왜 뷰가 `keys["enter"]` 를 직접 안 읽나
     ///
@@ -445,7 +449,7 @@ impl PluginScreen {
         self.keys.get("enter").map(String::as_str)
     }
 
-    /// 그 **글자 키**에 걸린 액션(설계 P5). 스펙이 자기 키를 정하므로 플러그인마다
+    /// 그 **글자 키**에 걸린 액션(설계 P5). 스펙이 자기 키를 정하므로 기능마다
     /// 다른 손이 생긴다 — `ncd` 의 `c`(여기로 cd)가 그 첫 자리다.
     ///
     /// 화면 밖 키(닫기 등)와 겹칠 걱정은 없다: 이 표에 있는 글자만 우리가 먹는다.
@@ -523,9 +527,9 @@ impl PluginScreen {
     /// # 왜 여기 있나
     ///
     /// 종전에는 `confirm`·`prompt` 를 열 때 스펙의 `title`·`note` 를 **아무도 안 읽어서**,
-    /// 사람에게는 "플러그인이 물었다:" 한 줄과 예/아니오 버튼만 보였다. 무엇을 지우는지
+    /// 사람에게는 "서버가 물었다:" 한 줄과 예/아니오 버튼만 보였다. 무엇을 지우는지
     /// 모른 채 누르는 화면이 되돌릴 수 없는 것 앞에 서 있던 셈이다(`Prompt::question` 의
-    /// PluginAsk 주석은 이미 "문구의 주인은 플러그인"이라고 적고 있었는데 배선이 없었다).
+    /// SpecAsk 주석은 이미 "문구의 주인은 기능"이라고 적고 있었는데 배선이 없었다).
     ///
     /// 어휘를 아는 곳을 하나로 둔다 — 뷰가 `title`/`note` 를 따로 이어 붙이기 시작하면
     /// 같은 물음이 화면마다 달라 보인다(`enter_action` 과 같은 규율).
@@ -542,13 +546,13 @@ impl PluginScreen {
 
     /// 이 화면이 **고르는 화면**인가(목록·표·폼). 아니면 읽거나 답하는 화면이다.
     ///
-    /// core 는 스펙을 안 들으므로 뷰가 이 값을 넘겨 준다(`open_plugin_view`).
+    /// core 는 스펙을 안 들으므로 뷰가 이 값을 넘겨 준다(`open_spec_view`).
     pub fn is_selectable(&self) -> bool {
         matches!(self.kind.as_str(), "list" | "table" | "form" | "panel")
     }
 }
 
-/// 플러그인이 화면에 얹는 글자들(설계 Tier B · P3).
+/// 기능이 화면에 얹는 글자들(설계 Tier B · P3).
 ///
 /// # 왜 `dim` 이 따로 있나
 ///
@@ -566,7 +570,7 @@ pub struct PluginCells {
     #[serde(default)]
     pub runs: Vec<PluginRun>,
     /// 누를 수 있는 자리들(달력의 `‹`/`›`). **뜻은 안 온다** — 우리는 `do` 를 그대로
-    /// 되돌려 보낼 뿐이고 그것이 무슨 일인지는 플러그인이 정한다(설계 §4.4).
+    /// 되돌려 보낼 뿐이고 그것이 무슨 일인지는 기능이 정한다(설계 §4.4).
     #[serde(default)]
     pub zones: Vec<PluginZone>,
     /// 그 오버레이가 가져가는 키들. 오버레이가 **활성 패널**에 떠 있을 때만 가로챈다 —
@@ -580,12 +584,12 @@ pub struct PluginCells {
     /// 이 칸이 **아예 안 붙는다**(정본 프레임의 바이트가 종전 그대로여야 한다).
     ///
     /// ⛔ **서버는 그 안의 뜻을 모른다.** 이름은 레지스트리가 찍고 값의 모양은 그
-    /// 오버레이를 그리는 쪽이 정한다 — 그래서 `serde_json::Value` 다. 플러그인 이름을
+    /// 오버레이를 그리는 쪽이 정한다 — 그래서 `serde_json::Value` 다. 기능 이름을
     /// 프로토콜에 박지 않는 것이 이 장치의 계약이고(P8 이 `overlay_style::{clock_digit,
     /// calendar}` 를 걷어낸 것과 같은 빚), 그 계약은 `native_escape_ledger.rs` 가 잰다.
     ///
     /// ⚠ 이 칸이 있는 오버레이는 같은 프레임에서 [`Self::runs`] 를 **안 받는다**(서버
-    /// 플러그인이 런 대신 상태를 낸다) — 둘 다 오면 벡터 그림 위에 격자 글자가 겹친다.
+    /// 기능이 런 대신 상태를 낸다) — 둘 다 오면 벡터 그림 위에 격자 글자가 겹친다.
     /// `dim` 은 종전대로 서버가 정한다.
     #[serde(default)]
     pub native: std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
@@ -610,7 +614,7 @@ pub struct PluginZone {
     /// 서버에 되돌려 줄 이름. 우리는 뜻을 모른다.
     #[serde(default, rename = "do")]
     pub act: String,
-    /// 누르면 열 **플러그인 화면 이름**(비었으면 이 자리는 화면을 여는 자리가 아니다).
+    /// 누르면 열 **스펙 화면 이름**(비었으면 이 자리는 화면을 여는 자리가 아니다).
     ///
     /// 자리가 셋으로 갈리는 이유는 되돌려 보내는 길이 다르기 때문이다: 달력 화살표는
     /// 그 오버레이의 **상태**를 바꾸니 `plugin_overlay_action` 으로 가고, Claude 의
@@ -763,9 +767,9 @@ pub struct ThemeRef {
 /// 상태줄에 붙는 **표식 한 칸**(설계 §1.2 의 ③ · P6).
 ///
 /// 종전에는 이 자리가 통째로 비어 있었다 — `Badge` 열거형에 우리가 아는 다섯이
-/// 박혀 있고, 정본의 `rec`·`model`·`usage`·`perm` 은 «플러그인이 채우는 칸이라 GUI 가
+/// 박혀 있고, 정본의 `rec`·`model`·`usage`·`perm` 은 «기능이 채우는 칸이라 GUI 가
 /// 못 그린다»는 말과 함께 빠져 있었다. 이제 **서버가 자료로 준다**: 우리는 글자와 의미
-/// 색만 받아 칩으로 그린다. 플러그인을 지우면 배지도 함께 사라진다.
+/// 색만 받아 칩으로 그린다. 기능을 지우면 배지도 함께 사라진다.
 ///
 /// **누르는 자리는 `do` 가 정한다**([`open`](Self::open)). 종전에 여기 적혀 있던
 /// «REC 의 캡처 정보 판을 GUI 가 못 열어 서버가 `do` 를 안 싣는다»는 사실이 아니었다 — 그 판
@@ -774,7 +778,7 @@ pub struct ThemeRef {
 /// 돌려 정보 팝업을 캡처 탭(0번)에서 연다 — 정본 `show_capture_info` 와 같은 자리다.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 pub struct PluginBadge {
-    /// 이 배지를 낸 플러그인 이름(레지스트리가 찍는다).
+    /// 이 배지를 낸 기능 이름(레지스트리가 찍는다).
     #[serde(default)]
     pub name: String,
     /// 보일 글자. 정본과 같은 문자열이라 좌우 여백까지 그대로 온다(` REC `).
@@ -821,7 +825,7 @@ impl PluginBadge {
         i18n_say(&self.i18n, "text", &self.text)
     }
 
-    /// 누르면 열 플러그인 명령(없으면 `None` — 그리기만 하는 표식이다).
+    /// 누르면 열 서버 표면 명령(없으면 `None` — 그리기만 하는 표식이다).
     pub fn opens(&self) -> Option<&str> {
         (!self.open.is_empty()).then_some(self.open.as_str())
     }
@@ -872,7 +876,7 @@ pub struct PluginRow {
     /// 판정이 Textual 화면 안에 있어 서버가 못 불렀고, 이 구조체에는 실을 칸도 없었다 —
     /// 그래서 네이티브 클라의 mdir 은 줄이 **전부 같은 색**이었다.
     ///
-    /// 이제 판정은 `plugins/mdir/rowtag.py` 한 벌이고 서버가 **이름만** 싣는다. hex 를
+    /// 이제 판정은 `pytmuxlib/mdir/rowtag.py` 한 벌이고 서버가 **이름만** 싣는다. hex 를
     /// 실으면 서버가 UI 를 알게 된다(설계 §10). 값으로 바꾸는 것은 [`crate::rowtag`] 다.
     ///
     /// 빈 문자열이면 특별한 뜻이 없다 — 그 줄은 기본색으로 뜬다.
@@ -914,7 +918,7 @@ pub struct PluginRow {
     /// 화면에 따라서는 그 자리가 **말**이다 — 권한모드 선택의 `auto — 모든 동작 자동
     /// 수락…`(pytmux-2)이 첫 사례다.
     ///
-    /// 그래서 판정을 우리가 하지 않고 **플러그인이 실어 보낸다**: 재료가 오면 말이고,
+    /// 그래서 판정을 우리가 하지 않고 **기능이 실어 보낸다**: 재료가 오면 말이고,
     /// 안 오면 자료다. 오늘 이 칸을 채우는 화면은 권한모드 하나이고 mdir·ncd 의 이름은
     /// 종전 그대로 손대지 않는다.
     #[serde(default)]
@@ -959,7 +963,7 @@ pub struct PluginRow {
     ///
     /// `label` 을 그대로 못 쓰는 이유: mdir 의 label 에는 태그 표식(`✓ `)과 `/` 가 붙고
     /// `..`·드라이브 줄은 정본 찾기가 **아예 안 본다**(`_MdirView._jump`). 무엇을 견줄지는
-    /// 줄을 짓는 플러그인이 안다.
+    /// 줄을 짓는 기능이 안다.
     #[serde(default)]
     pub find: String,
     /// 이 줄의 **이어지는 표시줄**들(pytmux-616) — 고르는 단위는 줄 하나 그대로이고
@@ -1051,7 +1055,7 @@ impl PluginRow {
     /// # 왜 칸만인가 (2026-08-02p)
     ///
     /// `label` 은 **자료**다 — 파일 이름·디렉터리 이름·CL 번호. 거기에 `t()` 를 걸면
-    /// `복사` 라는 이름의 파일이 `Copy` 로 보인다. 반대로 `cols` 는 플러그인이 **적은
+    /// `복사` 라는 이름의 파일이 `Copy` 로 보인다. 반대로 `cols` 는 기능이 **적은
     /// 말**이다(`<상위>`·`<드라이브>`·실패 사유). 그래서 번역은 칸에만 건다.
     ///
     /// 이 갈림이 없던 동안 `mdir` 의 `<상위>`·`<드라이브>` 는 영어 사용자에게 한국어로
@@ -1117,14 +1121,14 @@ pub struct StatusFlags {
     pub window_size: String,
     /// 스크롤백 행 수(서버 옵션 — 새 패널부터). 서버가 안 보내면 빈 문자열이다.
     pub history_limit: String,
-    /// 프롬프트 단위 클리어가 켜져 있나(claude-code 플러그인 — 완료마다 문서화+`/clear`).
+    /// 프롬프트 단위 클리어가 켜져 있나(claude-code 기능 — 완료마다 문서화+`/clear`).
     ///
     /// (토큰리밋 자동재개 `autoresume` 칸은 pytmux-526 에서 걷었다 — 옛 서버가 실어 보내도
-    /// 읽지 않는다.) 서버가 활성 패널 기준으로 `status` 에 싣고, 플러그인이
+    /// 읽지 않는다.) 서버가 활성 패널 기준으로 `status` 에 싣고, 기능이
     /// 없으면 칸이 안 와 `false` 다.
     pub prompt_clear: bool,
-    /// 출력 캡처(REC)가 켜져 있나 — **rec 서버 플러그인**이 status 에 싣는다.
-    /// `None` 이면 플러그인 부재(그때는 REC 탭 자체가 없다 — delete-to-disable 동형).
+    /// 출력 캡처(REC)가 켜져 있나 — **rec 서버 기능**이 status 에 싣는다.
+    /// `None` 이면 그 기능이 없는 서버(그때는 REC 탭 자체가 없다 — 정본 동형).
     pub capture: Option<bool>,
     /// 캡처 파일 경로(켜져 있고 파일이 준비된 뒤에만).
     pub capture_path: String,
@@ -1303,16 +1307,16 @@ pub struct MouseTarget {
     pub mode: crate::mouse::MouseMode,
 }
 
-/// 의미 색 이름 → 이 클라의 색. **플러그인 이름이 안 나오는 표**다.
+/// 의미 색 이름 → 이 클라의 색. **기능 이름이 안 나오는 표**다.
 ///
 /// # 왜 이름만 받나
 ///
-/// 종전에는 여기 `clock_digit()`·`calendar()` 처럼 **플러그인마다 한 자리씩** 있었다.
-/// 그건 INV5 가 빚이라고 부르는 것이다 — 플러그인을 지워도 그 이름이 Rust 에 남고,
+/// 종전에는 여기 `clock_digit()`·`calendar()` 처럼 **기능마다 한 자리씩** 있었다.
+/// 그건 INV5 가 빚이라고 부르는 것이다 — 기능을 지워도 그 이름이 Rust 에 남고,
 /// 새 오버레이가 생기면 여기도 같이 고쳐야 한다(그리고 잊는다).
 ///
 /// 이제 서버가 런에 **의미 이름**을 실어 준다(`{"f": "success"}`). 우리가 아는 것은
-/// "이 이름은 이 색"뿐이고, 어느 자리에 어떤 이름을 쓸지는 플러그인 한 벌이 정한다.
+/// "이 이름은 이 색"뿐이고, 어느 자리에 어떤 이름을 쓸지는 기능 한 벌이 정한다.
 /// 정본은 같은 이름을 `theme_color(app, name)` 으로 자기 테마에서 푼다 — 값이 아니라
 /// **이름이 옮겨 다니는** 것이 이 설계의 요점이다(설계 §10 위험표).
 /// ⛔ **어휘가 갈리면 화면이 조용히 빈다**(pytmux-16, 2026-08-03 실측). 모르는 이름은
@@ -1320,7 +1324,7 @@ pub struct MouseTarget {
 /// 예외도 로그도 없다. ime-indicator 가 정확히 그 함정을 밟았다:
 ///
 /// ```text
-/// _THEME = {"한": "success", "EN": "primary"}       # 정본 플러그인
+/// _THEME = {"한": "success", "EN": "primary"}       # 정본 기능
 /// run = {"style": {"f": "black", "bo": 1}, "theme": {"b": _THEME[label]}}
 /// ```
 ///
@@ -1369,7 +1373,7 @@ pub mod theme {
             // 이름으로 캔버스 바닥을 덮으면 크롬과 캔버스 배색이 갈린다.
             "background" | "surface" | "panel" => D,
             // 정본 Textual 테마의 파생 변수(진한 파랑 두 단계). 우리 팔레트에는 대응이
-            // 없고, 지금 이 이름을 런에 싣는 플러그인도 없다 — 생기면 색을 준다.
+            // 없고, 지금 이 이름을 런에 싣는 기능도 없다 — 생기면 색을 준다.
             "primary-darken-2" | "primary-darken-3" => D,
             _ => U,
         }
@@ -1670,21 +1674,21 @@ pub struct SessionState {
     prompt_history: std::collections::HashMap<i64, Vec<String>>,
     /// `:` 미리보기 최대 줄 수(서버 `ph_max_lines` · 1~3 · 기본 3). 고정 바와는 무관하다.
     ph_max_lines: Option<usize>,
-    /// 입력기 배지를 **끈** 상태인가(서버 status 의 `ime_show = false` · ime-indicator 플러그인 · pytmux-646).
+    /// 입력기 배지를 **끈** 상태인가(서버 status 의 `ime_show = false` · ime-indicator 기능 · pytmux-646).
     /// 기본은 보인다(정본 `attach_client` 의 `app.ime_show = True`). 키가 안 온 status 는 직전 값을 지킨다.
     ime_hidden: bool,
     /// 직전 status 가 원격 탭 보기였나 — 바뀌면 프롬프트 이력 표를 버린다(pytmux-587 ②).
     ph_remote_view: bool,
-    /// 플러그인의 패널 대상 명령(서버 `plugin_surface.pane_scoped`). 안 왔으면 지킨다.
+    /// 기능의 패널 대상 명령(서버 `plugin_surface.pane_scoped`). 안 왔으면 지킨다.
     plugin_pane_scoped: Vec<String>,
-    /// 플러그인 선택지 명령 → 지금 값(`on`/`off` · pytmux-634). 정본 `command_option_current` 처럼
+    /// 서버 표면 선택지 명령 → 지금 값(`on`/`off` · pytmux-634). 정본 `command_option_current` 처럼
     /// 그 명령의 status 칸을 참거짓으로 읽는다. 아직 못 받았으면 없다(= 첫 선택지에서 시작).
     plugin_option_values: std::collections::BTreeMap<String, String>,
     /// 지금 Claude 모델 이름(서버 `status` 의 `claude_model` — 예 `opus-5`).
     claude_model: Option<String>,
     /// 5시간 한도 사용률 %(서버 `tok5h_pct`). 분모를 모르면 서버가 안 보낸다.
     claude_5h_pct: Option<u8>,
-    /// 플러그인이 낸 상태줄 표식들(Tier B ③ · 서버 `status` 의 `plugin_badges`).
+    /// 서버가 낸 상태줄 표식들(Tier B ③ · 서버 `status` 의 `plugin_badges`).
     ///
     /// **매 status 마다 통째로 갈아 끼운다** — 안 오면 없는 것이다(위 파싱부 주석).
     plugin_badges: Vec<PluginBadge>,
@@ -1741,20 +1745,20 @@ pub struct SessionState {
     /// 그려 달라고 한 번 청한다 — 여기 담긴 것은 그 **중복 요청을 막는 표식**이고,
     /// full 을 받으면 지운다. 파이썬 클라의 `_delta_no_base` 와 같은 자리다.
     delta_no_base: std::collections::HashSet<i64>,
-    /// 플러그인이 기여한 데이터 표면(Tier A). 서버가 full status 에 실어 준다.
+    /// 기능이 기여한 데이터 표면(Tier A). 서버가 full status 에 실어 준다.
     /// (옛 관리 화면의 개요 `plugins`·`disabled_plugins` 칸은 pytmux-802 에서 안 읽는다.)
-    plugin_surface: PluginSurface,
-    /// 지금 떠 있는 플러그인 화면들(설계 Tier C · P4).
+    plugin_surface: FeatureSurface,
+    /// 지금 떠 있는 스펙 화면들(설계 Tier C · P4).
     ///
     /// **스택인 이유**: 목록에서 상세로 들어갔다가 `Esc` 로 **목록으로 돌아와야** 한다.
     /// 서버에 다시 물으면 p4 를 또 부르고(느리다) 그 사이 목록이 달라질 수도 있다 —
     /// 방금 보던 판을 그대로 되살리는 편이 정본의 손과도 같다.
     plugin_screens: Vec<PluginScreen>,
     /// 서버가 준 셀 기여(설계 Tier B · P3). 시계가 여기로 온다 — **우리가 그리지
-    /// 않는다.** 로직(어느 폰트·어디에 중앙 정렬)이 플러그인 한 벌로 남는다.
+    /// 않는다.** 로직(어느 폰트·어디에 중앙 정렬)이 기능 한 벌로 남는다.
     plugin_cells: PluginCells,
     /// 마지막 전역 검색(`search_all`) 회신(pytmux-27). **새 회신이 오면 통째로
-    /// 갈아 끼운다** — 플러그인 화면처럼 스택으로 쌓지 않는다(전역 검색은 상세로
+    /// 갈아 끼운다** — 스펙 화면처럼 스택으로 쌓지 않는다(전역 검색은 상세로
     /// 들어가는 화면이 없어 되짚을 이전 판이 없다).
     search_results: Option<SearchResults>,
     /// 서버가 알려 준 세션 이름(`status.session`). 상태줄 `#S` 가 쓴다.
@@ -1991,7 +1995,7 @@ impl SessionState {
                         *top = screen;
                     }
                     _ => {
-                        // 상한(검수 2026-09-05 G-4) — 닫기 없이 id 를 바꿔 미는 플러그인이
+                        // 상한(검수 2026-09-05 G-4) — 닫기 없이 id 를 바꿔 미는 기능이
                         // 세션 수명 동안 쌓지 못하게. 가장 오래된 것을 버린다.
                         if self.plugin_screens.len() >= MAX_PLUGIN_SCREENS {
                             self.plugin_screens.remove(0);
@@ -2008,7 +2012,7 @@ impl SessionState {
             }
             // ★ 화면을 여는 판단은 **여기서 안 한다** — 뒤늦거나 남의 요청의 회신을
             // 걸러야 하고(정본 `_want_search_all`), 그 게이트는 서버로 무엇을 보냈는지
-            // 아는 뷰의 몫이다(플러그인 화면과 갈리는 자리 — 저건 서버가 흐름을 정한다).
+            // 아는 뷰의 몫이다(스펙 화면과 갈리는 자리 — 저건 서버가 흐름을 정한다).
             ServerMessage::SearchResults(sr) => {
                 self.search_results = Some(sr);
                 true
@@ -2052,7 +2056,7 @@ impl SessionState {
                     self.claude_5h_pct = Some(pct.clamp(0, 100) as u8);
                 }
                 // 패널별 Claude 여부. **안 왔으면 들고 있던 것을 지킨다** — 델타마다
-                // 비우면 작성창 인계가 status 사이에서 깜빡인다(플러그인 개요와 같은 규칙).
+                // 비우면 작성창 인계가 status 사이에서 깜빡인다(기능 개요와 같은 규칙).
                 if let Some(panes) = status.fields.get("panes_claude").and_then(|v| v.as_array())
                 {
                     // ★ `claude` 칸은 **문자열 상태**다(`"idle"`·`"busy"`·`"limit"` · 아니면
@@ -2086,7 +2090,7 @@ impl SessionState {
                     self.plugin_surface = surface;
                     plugins_changed = true;
                 }
-                // 플러그인 선택지 명령의 지금 값(pytmux-634) — 그 칸이 온 프레임에만 고친다.
+                // 서버 표면 선택지 명령의 지금 값(pytmux-634) — 그 칸이 온 프레임에만 고친다.
                 for opt in &self.plugin_surface.command_options {
                     if opt.state.is_empty() {
                         continue;
@@ -2303,12 +2307,12 @@ impl SessionState {
         &self.flags
     }
 
-    /// 플러그인이 기여한 명령·메뉴·설정([`PluginSurface`]).
-    pub fn plugin_surface(&self) -> &PluginSurface {
+    /// 기능이 기여한 명령·메뉴·설정([`FeatureSurface`]).
+    pub fn plugin_surface(&self) -> &FeatureSurface {
         &self.plugin_surface
     }
 
-    /// 지금 그릴 플러그인 화면(없으면 `None`).
+    /// 지금 그릴 스펙 화면(없으면 `None`).
     pub fn plugin_screen(&self) -> Option<&PluginScreen> {
         self.plugin_screens.last()
     }
@@ -2358,7 +2362,7 @@ impl SessionState {
     /// 거절당한 것이다 — 화면을 여는 명령이 아니라 **상태를 바꾸는 명령**이라 그 경로가
     /// 통째로 틀렸다.
     ///
-    /// 정본의 계약 셋을 그대로 가져온다(`plugins/calendar/__init__.py` · 회귀
+    /// 정본의 계약 셋을 그대로 가져온다(`pytmuxlib/overlays/calendar/__init__.py` · 회귀
     /// `tests/test_client.py`): **켜기는 멱등** · 끄기는 끔 · 대상은 **활성 패널** ·
     /// 시계와 달력은 **상호 배타**(하나를 켜면 다른 하나는 닫힌다).
     ///
@@ -2457,7 +2461,7 @@ impl SessionState {
     /// 화면 좌표 클릭이 오버레이의 **누를 수 있는 자리**에 맞았나 —
     /// 맞았으면 `(오버레이 이름, 패널, 되돌려 줄 이름)`.
     ///
-    /// 이름의 뜻은 **모른다**. 달력의 `‹` 가 지난달인지 지난해인지는 플러그인이 정하고
+    /// 이름의 뜻은 **모른다**. 달력의 `‹` 가 지난달인지 지난해인지는 기능이 정하고
     /// (설계 §4.4) 우리는 그 자리를 눌렀다는 사실만 올린다 — 그래서 새 오버레이가
     /// 생겨도 여기는 안 바뀐다.
     /// 화면 좌표 클릭이 **화면을 여는 자리**에 맞았나 — 맞았으면 `(화면 이름, 패널)`.
@@ -2708,7 +2712,7 @@ impl SessionState {
         })
     }
 
-    /// 플러그인이 얹은 셀 기여(Tier B) — **네이티브 상태**(Tier D)를 읽는 자리이기도 하다.
+    /// 기능이 얹은 셀 기여(Tier B) — **네이티브 상태**(Tier D)를 읽는 자리이기도 하다.
     ///
     /// 합성기는 이 값을 안에서 쓰지만 **네이티브로 그리는 오버레이는 캔버스가 아니라
     /// 뷰가 그린다**(pytmux-458·459) — 그래서 뷰가 읽을 길이 있어야 한다.
@@ -2970,7 +2974,7 @@ impl SessionState {
             .iter()
             .enumerate()
             .filter(|(_, b)| b.nav)
-            .filter_map(|(i, _)| u8::try_from(i).ok().map(Badge::Plugin))
+            .filter_map(|(i, _)| u8::try_from(i).ok().map(Badge::ServerMark))
             .collect();
         if self.notices.len() > 0 {
             out.push(Badge::Notices);
@@ -3072,12 +3076,12 @@ impl SessionState {
         self.ph_max_lines.unwrap_or(3)
     }
 
-    /// 플러그인이 낸 패널 대상 명령 이름들(`plugin_surface.pane_scoped`).
+    /// 서버가 낸 패널 대상 명령 이름들(`plugin_surface.pane_scoped`).
     pub fn plugin_pane_scoped(&self) -> &[String] {
         &self.plugin_pane_scoped
     }
 
-    /// 플러그인 선택지 명령의 지금 값(pytmux-634). 모르면 `None`.
+    /// 서버 표면 선택지 명령의 지금 값(pytmux-634). 모르면 `None`.
     pub fn plugin_option_value(&self, name: &str) -> Option<&str> {
         self.plugin_option_values.get(name).map(String::as_str)
     }
@@ -3156,15 +3160,15 @@ impl SessionState {
         changed
     }
 
-    /// 플러그인이 낸 상태줄 표식들 — 뷰가 순서대로 칩으로 그린다(Tier B ③ · P6).
+    /// 서버가 낸 상태줄 표식들 — 뷰가 순서대로 칩으로 그린다(Tier B ③ · P6).
     ///
     /// 자리는 우리가 정한다. 정본과 우리의 배지 줄 생김새가 서로 다르니 서버가 자리를
     /// 정하면 한쪽이 망가진다 — 서버가 주는 것은 **무엇을 어떤 뜻의 색으로**까지다.
     ///
     /// ⚠ **`claude_badge()` 는 지웠다(M4 P6 후반).** 상태줄의 Claude 표식은 이제
-    /// 플러그인이 자료로 준다(`plugin_badges` → [`Self::plugin_badges`]) — 우리가 날
+    /// 기능이 자료로 준다(`plugin_badges` → [`Self::plugin_badges`]) — 우리가 날
     /// 필드로 문자열을 조립하면 정본과 **두 벌**이 되고, 실제로 갈려 있었다(정본은
-    /// 카운트다운·경고까지 그렸다). 규칙은 `plugins/claude-code/statusbadges.py` 한 벌이다.
+    /// 카운트다운·경고까지 그렸다). 규칙은 `pytmuxlib/claude/statusbadges.py` 한 벌이다.
     pub fn plugin_badges(&self) -> &[PluginBadge] {
         &self.plugin_badges
     }
@@ -3488,11 +3492,11 @@ impl SessionState {
         // ★ 입력기 배지는 **여기서 안 그린다**(2026-08-02i · P7). 손으로 옮긴 판이
         // 활성 패널 **첫 행**에 고정이라 정본(커서가 있는 줄)과 갈려 있었다 — 그 자리
         // 주석은 "정본과 같은 자리"라고 적고 있었지만 커서가 첫 줄일 때만 같았다.
-        // 이제 그림은 플러그인이 `plugin_cells` 로 준다(우리는 한/영이라는 **사실**만
+        // 이제 그림은 기능이 `plugin_cells` 로 준다(우리는 한/영이라는 **사실**만
         // `client_fact` 로 올린다). 셀 런은 위 plugin_cells 경로가 얹는다.
-        // ★ 플러그인 셀 기여(설계 Tier B · P3) — **테두리를 그린 뒤** 덮는다(먼저
+        // ★ 기능 셀 기여(설계 Tier B · P3) — **테두리를 그린 뒤** 덮는다(먼저
         //   그리면 프레임이 글자 위에 얹힌다). 시계가 이 길로 온다: 우리는 어느 폰트를
-        //   고르고 어디에 중앙 정렬하는지 **모른다**. 그건 플러그인 한 벌의 일이고
+        //   고르고 어디에 중앙 정렬하는지 **모른다**. 그건 기능 한 벌의 일이고
         //   우리가 아는 것은 "여기 이 글자를 이 스타일로"뿐이다.
         if !self.plugin_cells.dim.is_empty() || !self.plugin_cells.runs.is_empty() {
             // 딤이 먼저다 — 뒤를 흐리게 한 **다음** 글자를 얹어야 글자가 안 흐려진다.
@@ -3990,7 +3994,7 @@ fn titlebar_style(active: bool) -> CellStyle {
 mod tests;
 
 
-/// full `status` 의 **플러그인 표면**(Tier A). 이 프레임에 없으면 `None` —
+/// full `status` 의 **기능 표면**(Tier A). 이 프레임에 없으면 `None` —
 /// 델타라는 뜻이지 "기여가 없다"가 아니다(개요와 같은 규칙).
 /// `panes_claude[].claude` 가 「Claude 패널이다」인가 — 파이썬 참값과 같은 뜻(빈 문자열·
 /// null·false 는 아님). 서버는 문자열 상태를 싣는다(옛 판·시험의 bool 도 받는다).
@@ -4044,7 +4048,7 @@ fn option_value_text(v: &serde_json::Value) -> &'static str {
     if truthy { "on" } else { "off" }
 }
 
-fn plugin_surface_from_status(status: &crate::message::Status) -> Option<PluginSurface> {
+fn plugin_surface_from_status(status: &crate::message::Status) -> Option<FeatureSurface> {
     let obj = status.fields.get("plugin_surface")?.as_object()?;
     let text = |v: Option<&serde_json::Value>| {
         v.and_then(serde_json::Value::as_str).unwrap_or_default().to_owned()
@@ -4061,13 +4065,13 @@ fn plugin_surface_from_status(status: &crate::message::Status) -> Option<PluginS
             .map(|a| a.iter().filter_map(|v| v.as_object().cloned()).collect())
             .unwrap_or_default()
     };
-    Some(PluginSurface {
+    Some(FeatureSurface {
         // 이름 없는 줄은 실어도 부를 수가 없다 — 누르면 아무 일도 안 나는 줄이 된다.
         commands: rows("commands")
             .into_iter()
             .filter_map(|r| {
                 let name = text(r.get("name"));
-                (!name.is_empty()).then(|| PluginCommand {
+                (!name.is_empty()).then(|| FeatureCommand {
                     name,
                     desc: text(r.get("desc")),
                     cat: text(r.get("cat")),
@@ -4079,14 +4083,14 @@ fn plugin_surface_from_status(status: &crate::message::Status) -> Option<PluginS
             .into_iter()
             .filter_map(|r| {
                 let key = text(r.get("key"));
-                (!key.is_empty()).then(|| PluginMenuItem { key, label: text(r.get("label")) })
+                (!key.is_empty()).then(|| FeatureMenuItem { key, label: text(r.get("label")) })
             })
             .collect(),
         settings: rows("settings")
             .into_iter()
             .filter_map(|r| {
                 let key = text(r.get("key"));
-                (!key.is_empty()).then(|| PluginSetting {
+                (!key.is_empty()).then(|| FeatureSetting {
                     key,
                     cat: text(r.get("cat")),
                     kind: text(r.get("type")),
@@ -4121,7 +4125,7 @@ fn plugin_surface_from_status(status: &crate::message::Status) -> Option<PluginS
                             .collect()
                     })
                     .unwrap_or_default();
-                (!name.is_empty() && !choices.is_empty()).then(|| base::plugins::PluginCommandOption {
+                (!name.is_empty() && !choices.is_empty()).then(|| base::feature_surface::FeatureCommandOption {
                     name,
                     choices,
                     state: text(r.get("state")),

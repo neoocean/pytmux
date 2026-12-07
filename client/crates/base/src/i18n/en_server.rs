@@ -4,7 +4,7 @@
 //!
 //! 다른 `en_*.rs` 는 그 크레이트가 **자기 문자열**을 번역한 표다. 여기 있는 것은
 //! 우리 문자열이 아니라 **서버가 지어 보낸 것**이고, 두 언어의 값이 이미 정본
-//! 카탈로그(`pytmuxlib/i18n.py` + 플러그인 `register`)에 있다. 여기서 다시 번역하면
+//! 카탈로그(`pytmuxlib/i18n.py` + 기능 모듈 `register`)에 있다. 여기서 다시 번역하면
 //! 그 순간 두 벌이 되고, 갈리는 순간 증상은 "한 화면만 한국어"다 — 그래서 값은
 //! `scripts/gen_server_strings.py` 가 뽑은 픽스처와 **글자 단위로 같아야** 하고
 //! `tests/server_strings_conformance.rs` 가 그것을 잰다.
@@ -23,7 +23,7 @@ pub static EN: &[(&str, &str)] = &[
     //   키가 붙어 있다(`p세션 · l한도 · o머신 · s시나리오 · u/usage`). 정본 토큰
     //   팝업이 같은 자리에 같은 것을 적고, 그 줄이 곧 「이 판에서 무엇을 할 수 있나」의
     //   전부라 영어로 안 뜨면 조작이 통째로 안 읽힌다.
-    // ⛔ 짧은 원문(글자 키가 없는 것)을 지우면 안 된다 — 다른 플러그인 판들이 아직
+    // ⛔ 짧은 원문(글자 키가 없는 것)을 지우면 안 된다 — 다른 스펙 판들이 아직
     //    그 꼬리줄을 쓴다(`mdir`·`ncd` 등). 둘 다 표에 있어야 한다.
     (
         "↑↓ 이동 · Tab/←→ 탭 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
@@ -290,7 +290,7 @@ pub static EN: &[(&str, &str)] = &[
     ("항목이 너무 많아 일부만 보입니다", "Too many entries — showing only some"),
     ("한도 데이터 없음 — Claude 패널에서 /usage 실행 후 [u]로 갱신", "No limit data — run /usage in a Claude pane, then [u] to refresh"),
     ("한도 데이터 없음 — Claude 패널에서 /usage 실행 후 갱신", "No limit data — run /usage in a Claude pane to refresh"),
-    // ── 플러그인 판 정본 맞추기(pytmux-611~616) — mdir·ncd·p4·namesync·프롬프트 이력 ──
+    // ── 스펙 판 정본 맞추기(pytmux-611~616) — mdir·ncd·p4·namesync·프롬프트 이력 ──
     ("Enter 들어가기 · Backspace/. 상위 · \\ 최상위 · Esc 나가기", "Enter open · Backspace/. up · \\ top · Esc leave"),
     ("지원하지 않는 압축 형식", "Unsupported archive format"),
     ("찾기", "Find"),

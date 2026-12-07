@@ -8,7 +8,7 @@
 //!
 //! 와이어 모양은 `{"t":"cmd","action":"<이름>", ...인자}` 다.
 //!
-//! 이름이 어긋나도 **아무 소리가 안 난다** — 서버는 표에 없는 action 을 플러그인 훅으로
+//! 이름이 어긋나도 **아무 소리가 안 난다** — 서버는 표에 없는 action 을 기능 훅으로
 //! 넘기고 아무도 안 집으면 조용히 끝낸다. 그래서 이름은 서버에서 뽑은 표와 대조한다:
 //! `tests/command_conformance.rs`(픽스처 = `scripts/gen_command_fixture.py`).
 //!
@@ -35,6 +35,11 @@ pub enum FoldOp {
 /// 서버에 보낼 명령.
 ///
 /// 각 변형이 `servercmd.py` 의 `@_cmd("...")` 하나에 대응한다.
+///
+/// ⚠ `Plugin*` 변형과 그 액션 문자열(`plugin_open`·`plugin_cmd`·`plugin_action`·`plugin_overlay`·
+/// `plugin_overlay_action`)은 **역사적 이름**이다 — 플러그인 개념은 2026-12 에 걷혔지만 와이어
+/// 이름은 혼합 판(판이 다른 원격 서버 · 구판 클라) 때문에 남긴다(S19 · pytmux-818 · D1 ·
+/// [`crate::message`] 머리말). ⛔ 능력 협상 없이 개명하지 말 것.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// 전역 index 의 탭으로 전환. 원격 탭도 같은 index 공간이라 그대로 넘긴다.
@@ -190,28 +195,28 @@ pub enum Command {
     RequestTree,
     /// 페이스트 버퍼 목록을 보내 달라(회신 = [`ServerMessage::Buffers`]).
     RequestBuffers,
-    /// 플러그인 **화면**을 열어 달라(설계 Tier C · P4 — 회신 = `plugin_screen` 스펙).
+    /// 기능 **화면**을 열어 달라(설계 Tier C · P4 — 회신 = `plugin_screen` 스펙).
     ///
-    /// 왜 명령이 하나 더 필요한가: 플러그인의 화면은 정본에서 Textual 위젯이라 우리가
+    /// 왜 명령이 하나 더 필요한가: 기능의 화면은 정본에서 Textual 위젯이라 우리가
     /// 띄울 수 없다. 서버가 **무엇을 그릴지**를 자료로 주면 우리는 목록/글 두 모양만
-    /// 그리면 된다 — 플러그인 코드는 한 벌로 남는다.
+    /// 그리면 된다 — 기능 코드는 한 벌로 남는다.
     PluginOpen { name: String, args: Vec<String> },
-    /// 플러그인 **명령 한 줄**을 실행해 달라(pytmux-35).
+    /// 기능 **명령 한 줄**을 실행해 달라(pytmux-35).
     ///
     /// # 왜 `PluginOpen` 과 갈라야 하나
     ///
-    /// 우리는 플러그인 명령을 오래 `plugin_open`("화면을 다오")으로만 보냈다. 화면을 여는
+    /// 우리는 서버 표면 명령을 오래 `plugin_open`("화면을 다오")으로만 보냈다. 화면을 여는
     /// 명령에는 맞지만 **상태를 바꾸는 명령**에는 통째로 틀린 길이라 서버가 거절했고,
     /// 팔레트에 보이는데 눌러도 안 먹는 줄이 열여덟이었다.
     ///
     /// # 우리는 어느 쪽인지 **모른다**
     ///
-    /// 한 이름이 화면인지 상태인지는 플러그인이 안다. 그 표를 우리가 들면 서버와 갈리고,
+    /// 한 이름이 화면인지 상태인지는 기능이 안다. 그 표를 우리가 들면 서버와 갈리고,
     /// 갈린 순간 명령은 **조용히 아무 일도 안 한다** — 이 결함이 생긴 원인 그대로다.
     /// 그래서 고른 이름을 그냥 보내고 서버가 갈래를 정한다(못 알아들으면 서버가 화면
     /// 경로로 넘어간다).
     PluginCmd { name: String, args: Vec<String> },
-    /// 플러그인 화면에서 **고른 줄과 누른 키**를 되돌려준다(설계 §4.3).
+    /// 스펙 화면에서 **고른 줄과 누른 키**를 되돌려준다(설계 §4.3).
     ///
     /// ⚠ 액션 이름의 칸은 `do` 다 — `action` 은 명령 디스패처의 것이라(이 프레임의
     /// `action` 은 `plugin_action` 이다) 같은 이름을 쓰면 서로 덮는다.
@@ -221,36 +226,36 @@ pub enum Command {
     PluginAction { id: String, act: String, row: usize, input: Option<String> },
     /// 이 클라의 **패널 오버레이 상태**를 서버에 알린다(설계 Tier B · P3 · §4.4).
     ///
-    /// 시계가 어느 패널에 떠 있는지는 클라만 안다(정본에서도 클라 플러그인 상태다).
+    /// 시계가 어느 패널에 떠 있는지는 클라만 안다(정본에서도 클라 기능 상태다).
     /// 서버가 같은 그림을 그리려면 그 **사실**을 들어야 한다 — 그릴지·어떻게는 여전히
-    /// 플러그인이 정한다. 회신은 없다: 다음 프레임의 `plugin_cells` 가 곧 답이다.
+    /// 기능이 정한다. 회신은 없다: 다음 프레임의 `plugin_cells` 가 곧 답이다.
     PluginOverlay { name: String, pane: i64, on: bool },
     /// 오버레이의 **클릭존/키가 실어 준 이름**을 그대로 되돌려 보낸다(Tier B).
     ///
     /// 우리는 `act` 가 무슨 뜻인지 모른다 — 달력의 `‹` 가 지난달인지 지난해인지는
-    /// 플러그인이 정하고, 우리는 "그 자리를 눌렀다"만 말한다(설계 §4.4). 회신은 없다:
+    /// 기능이 정하고, 우리는 "그 자리를 눌렀다"만 말한다(설계 §4.4). 회신은 없다:
     /// 다음 `plugin_cells` 프레임이 곧 답이다.
     PluginOverlayAction { name: String, pane: i64, act: String },
     /// **이 클라만 아는 사실**을 서버에 알린다(설계 Tier D · §4.4 · P7).
     ///
     /// 오늘 목록은 입력기 한/영 하나다 — OS 가 그 상태를 **우리 창에만** 알려 주므로
     /// 서버가 스스로 알 수 없다. 다만 알려 주는 것은 사실뿐이고, **그릴지·어디에·무슨
-    /// 색으로는 플러그인이 정한다**(Tier B). 그래야 규칙이 한 벌로 남는다 —
+    /// 색으로는 기능이 정한다**(Tier B). 그래야 규칙이 한 벌로 남는다 —
     /// 종전에는 우리가 그 그림을 손으로 들고 있었고, 자리가 정본과 갈려 있었다.
     ///
     /// `value` 가 `None` 이면 그 사실을 **지운다**(끄는 것도 사실이다).
     /// 회신은 없다: 다음 `plugin_cells` 프레임이 곧 답이다.
     ClientFact { name: String, value: Option<String> },
-    /// **플러그인이 서버에 들고 있는 토글 하나**를 그 플러그인의 서버 액션으로 직접 친다.
+    /// **기능이 서버에 들고 있는 토글 하나**를 그 기능의 서버 액션으로 직접 친다.
     ///
     /// # 왜 `PluginOpen` 이 아닌가 (pytmux-35)
     ///
-    /// 우리는 플러그인 명령을 **전부** `plugin_open`("화면을 다오")으로 보내 왔다. 화면을
+    /// 우리는 서버 표면 명령을 **전부** `plugin_open`("화면을 다오")으로 보내 왔다. 화면을
     /// 여는 명령(`ncd`·`mdir`)에는 맞지만 **상태를 바꾸는 명령**에는 통째로 틀린 길이라,
-    /// 서버가 *"이 플러그인은 화면 스펙을 제공하지 않습니다"* 로 거절하고 사용자에게는
+    /// 서버가 *"이 기능은 화면 스펙을 제공하지 않습니다"* 로 거절하고 사용자에게는
     /// **팔레트에 보이는데 눌러도 안 먹는 줄**로 보였다(스물셋).
     ///
-    /// 그런데 **서버는 처음부터 그 액션을 받고 있었다** — 정본 클라의 플러그인 훅이
+    /// 그런데 **서버는 처음부터 그 액션을 받고 있었다** — 정본 클라의 기능 훅이
     /// `send_cmd("set_claude_auto_retry", value=…)` 로 치는 바로 그 이름이다. 갈린 것은
     /// 서버가 아니라 **이름을 아는 자리**였다(정본은 파이썬 훅, 우리는 없었다).
     ///
@@ -258,7 +263,7 @@ pub enum Command {
     /// `set_*(value=None)` 이 뒤집는다. 켜기/끄기를 따로 두면 클라가 현재값을 알아야 하고
     /// 그 값의 권위는 서버다(`ToggleSync` 와 같은 규율).
     PluginToggle { action: &'static str, value: Option<bool> },
-    /// 인자 없이 서버에 **한 번 시키는** 플러그인 명령(`refresh_usage` 등).
+    /// 인자 없이 서버에 **한 번 시키는** 서버 표면 명령(`refresh_usage` 등).
     ///
     /// 위 토글의 짝이다 — 값이 없는 것이지 "토글"이 아니다. 둘을 한 변종으로 묶으면
     /// `Option<bool>` 의 `None` 이 "토글해라"와 "값이 없는 명령"을 겸하게 되어, 나중에
@@ -386,16 +391,16 @@ pub enum Command {
     ///
     /// # 서버 표에 없는 명령이다
     ///
-    /// 이 이름은 `_CMD_TABLE` 이 아니라 **claude-code 플러그인**이 소유한다
-    /// (`serverio._dispatch_plugin_cmd` → 플러그인 `server_command` 훅). 그래서 픽스처
-    /// 생성기가 표만 뽑던 동안에는 "서버에 없는 이름"으로 보였다 — 지금은 플러그인 훅도
+    /// 이 이름은 `_CMD_TABLE` 이 아니라 **claude-code 기능**이 소유한다
+    /// (`serverio._dispatch_plugin_cmd` → 기능 `server_command` 훅). 그래서 픽스처
+    /// 생성기가 표만 뽑던 동안에는 "서버에 없는 이름"으로 보였다 — 지금은 기능 훅도
     /// 함께 긁는다(`scripts/gen_command_fixture.py`).
     ///
-    /// 플러그인이 없으면 아무도 안 집고 **조용히 끝난다**(delete-to-disable). 파이썬
+    /// 그 기능이 없는 서버(구판 등)에서는 아무도 안 집고 **조용히 끝난다**. 파이썬
     /// 클라도 같은 자리에서 같은 일을 한다 — 키는 무동작이 되고 모드만 바뀐다.
     JumpPrompt { direction: &'static str },
-    /// 프롬프트 단위 클리어 토글(claude-code 플러그인 — `jump_prompt` 와 같은 자리:
-    /// 표가 아니라 플러그인이 소유하는 이름이라, 플러그인이 없으면 조용히 끝난다).
+    /// 프롬프트 단위 클리어 토글(claude-code 기능 — `jump_prompt` 와 같은 자리:
+    /// 표가 아니라 기능이 소유하는 이름이라, 기능이 없으면 조용히 끝난다).
     SetPromptClear,
     /// 스크롤백 검색(`search`). 검색은 **서버가 한다** — 스크롤백은 서버에 있고
     /// (`jump_prompt` 와 같은 이유), 서버가 맞은 줄로 스크롤을 옮겨 새 프레임을
@@ -422,15 +427,15 @@ pub enum Command {
     /// `debug_stats`(disposition `HANDLED` — 요청 클라에게만 온다). `debug-stats` 판이
     /// 열릴 때 한 번 보내고, 판은 회신이 올 때까지 「서버가 아직 답하지 않았다」로 있는다.
     DebugStats,
-    /// 출력 캡처(REC) 토글(`set_capture` — rec 서버 플러그인 소유). 값을 안 실으면
-    /// 반전이다(파이썬 `[c]` 와 같다). 플러그인이 없으면 서버가 조용히 무시한다.
+    /// 출력 캡처(REC) 토글(`set_capture` — rec 서버 기능 소유). 값을 안 실으면
+    /// 반전이다(파이썬 `[c]` 와 같다). 기능이 없으면 서버가 조용히 무시한다.
     SetCapture,
 }
 
 /// 값 없이 토글하는 서버 옵션들.
 ///
 /// 이름을 여기 한 곳에만 둔다 — 호출부가 문자열을 적으면 오타가 **조용히 아무 일도 안 하는
-/// 명령**이 된다(서버는 모르는 action 을 플러그인 훅으로 넘기고 끝낸다).
+/// 명령**이 된다(서버는 모르는 action 을 기능 훅으로 넘기고 끝낸다).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerOption {
     /// 패널 하나일 때도 테두리를 그릴까.
@@ -1473,7 +1478,7 @@ mod tests {
             Command::SearchGoto { .. } => 72,
             // 61 은 pytmux-526 이 걷은 `SetAutoresume` 의 자리였다 — 맨 끝(73)을 옮겼다.
             Command::DebugStats => 61,
-            // 플러그인 액션은 **이름이 곧 명령**이라 변형 하나에 여러 이름이 실린다 —
+            // 기능 액션은 **이름이 곧 명령**이라 변형 하나에 여러 이름이 실린다 —
             // 자리는 하나면 충분하다(이 표는 "변형을 빠짐없이 훑었나"를 재는 것이다).
             Command::PluginToggle { .. } => 65,
             Command::PluginDo { .. } => 66,
@@ -2108,7 +2113,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         // 스크롤 모드 전이는 **뷰의 모드 상태**다(서버는 모드를 모른다). 나갈 때 라이브
         // 맨 아래로 되돌리는 `scroll` 프레임은 뷰가 따로 보낸다.
         Action::EnterScroll => None,
-        // 프롬프트 점프는 **서버가 계산한다**(claude-code 플러그인 `claude_jump_prompt`
+        // 프롬프트 점프는 **서버가 계산한다**(claude-code 기능 `claude_jump_prompt`
         // 가 스크롤백의 턴 경계를 찾는다) — 클라는 스크롤백을 안 갖고 있어 셀 수 없다.
         // 방향의 철자는 서버 어휘이므로 여기서 옮긴다.
         Action::JumpPrompt { up } => Some(Command::JumpPrompt {
@@ -2212,7 +2217,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         | Action::ToggleCalendar
         | Action::ToggleUsageView
         | Action::SetOverlay { .. } => None,
-        // ★ 플러그인 토글은 **명령이 곧 액션 이름**이다(pytmux-35) — 서버가 처음부터
+        // ★ 기능 토글은 **명령이 곧 액션 이름**이다(pytmux-35) — 서버가 처음부터
         //   받고 있던 그 이름을 그대로 친다. 값을 안 실으면 서버가 뒤집는다.
         Action::PluginToggle { action } => Some(Command::PluginToggle { action, value: None }),
         Action::PluginDo { action } => Some(Command::PluginDo { action }),
@@ -2391,7 +2396,7 @@ mod action_tests {
 
     #[test]
     fn moving_between_tabs_uses_the_servers_own_verbs() {
-        // 이름이 틀리면 서버는 플러그인 훅으로 넘기고 **조용히 끝낸다**(적합성 테스트가
+        // 이름이 틀리면 서버는 기능 훅으로 넘기고 **조용히 끝낸다**(적합성 테스트가
         // 그래서 따로 있다). 여기서는 의도가 엉뚱한 명령에 붙지 않았는지만 본다.
         assert_eq!(action_to_command(Action::SelectNext), Some(Command::NextWindow));
         assert_eq!(action_to_command(Action::SelectPrev), Some(Command::PrevWindow));

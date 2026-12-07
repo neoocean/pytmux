@@ -37,7 +37,7 @@ pub enum HookEvent {
     AfterNewWindow,
     /// 어느 탭에서 벨이 울렸다.
     AlertBell,
-    /// 활성 패널의 Claude 가 사용량 한도에 걸렸다(pytmux-588 · **플러그인발** 사건 —
+    /// 활성 패널의 Claude 가 사용량 한도에 걸렸다(pytmux-588 · **기능발** 사건 —
     /// 정본 `claude-code` 의 `claude.py:saver_hook_events`). 재료는 이미 받는 status 의
     /// `active_pane`·`panes_claude[].claude`(문자열 상태)·`claude_account` 다 — 서버 변경 없음.
     ClaudeLimit,
@@ -91,8 +91,8 @@ impl From<HookEvent> for HookFire {
 ///
 /// # 이벤트 이름을 검사하지 않는 이유
 ///
-/// 파이썬은 아무 문자열이나 키로 받는다(플러그인이 자기 사건 이름을 쓴다 — `claude-limit`
-/// 등). 우리가 [`HookEvent::ALL`] 로 좁히면 플러그인 훅을 적어 둔 **공유 설정 파일이
+/// 파이썬은 아무 문자열이나 키로 받는다(기능이 자기 사건 이름을 쓴다 — `claude-limit`
+/// 등). 우리가 [`HookEvent::ALL`] 로 좁히면 기능 훅을 적어 둔 **공유 설정 파일이
 /// 우리 쪽에서만 반쯤 사라진다**. 모르는 이름은 들고만 있고 발화하지 않는다.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hooks {

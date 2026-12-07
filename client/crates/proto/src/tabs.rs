@@ -49,7 +49,7 @@ pub struct Tab {
     pub claude_done: bool,
     /// 이 탭의 Claude **상태 집계** — `idle` · `busy` · `limit`(없으면 Claude 가 없다).
     ///
-    /// 서버가 이미 보내던 칸이다(`plugins/claude-code` 의 `wd["claude"] = _tab_claude(t)`)
+    /// 서버가 이미 보내던 칸이다(`pytmuxlib/claude` 의 `wd["claude"] = _tab_claude(t)`)
     /// — 정본은 그것을 글리프 `○`·`◐`·`⊘` 로 탭 앞에 찍는다(`client_tab_glyph`).
     /// 우리는 그 **뜻**만 받아 아이콘으로 그린다(pytmux-461).
     ///
@@ -324,7 +324,7 @@ impl TabBar {
 // 보정하고, 잘린 쪽에 `◀`/`▶` 화살표를 세운다(클릭 = 한 탭씩 스크롤). 핀 우측
 // 구역은 우리 탭바가 인라인 📌 글리프로 접었으므로 여기 없다 — 기하는 스크롤
 // 구역만 옮긴다(정본: `clientwidgets.py` `_entries` 의 스크롤 보정·예약 규칙.
-// `_entries` 는 Textual 위젯·플러그인 훅에 붙어 있어 픽스처 생성기로 못 뽑는다 —
+// `_entries` 는 Textual 위젯·기능 훅에 붙어 있어 픽스처 생성기로 못 뽑는다 —
 // 규칙을 옮기고 아래 오라클이 그 규칙을 지킨다).
 
 /// 넘침 계산 결과 — 그릴 범위와 화살표 유무, 보정된 스크롤.

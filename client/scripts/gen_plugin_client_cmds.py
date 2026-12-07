@@ -103,12 +103,9 @@ def no_filesystem_offload():
 
 def collect(pytmux_root: pathlib.Path) -> dict:
     sys.path.insert(0, str(pytmux_root))
-    from pytmuxlib import plugins as py_plugins
-
-    from pytmuxlib import featurecalls_screens
+    from pytmuxlib import featurecalls_io, featurecalls_screens, features
     from pytmuxlib.clientutil import TOOL_COMMANDS
 
-    reg = py_plugins.load()
 
     # 광고되는 도구 명령 = 정적 표(pytmux-807 S08 · 종전에는 기능 객체의 `commands`).
     advertised: list[str] = sorted({row[0] for row in TOOL_COMMANDS})
@@ -148,11 +145,22 @@ def collect(pytmux_root: pathlib.Path) -> dict:
     #    것은 "이 이름이 명령으로 디스패치되는가" 하나다(서버 액션 생성기와 같은 판단).
     from pytmuxlib.servercmd import _CMD_TABLE
 
+    # 기능의 서버 명령 주인들 — 종전 레지스트리 `server_command` 순회와 같은 차례·같은 규칙
+    # (`server_command` 를 가진 기능 모듈을 `FEATURE_PACKAGES` 차례로, 첫 비-None 채택).
+    owners = [m for m in features.import_all() if hasattr(m, "server_command")]
+
+    def _feature_server_command(*a):
+        for mod in owners:
+            r = mod.server_command(*a)
+            if r is not None:
+                return r
+        return None
+
     server_runnable: list[str] = []
     with no_filesystem_offload():
         for name in advertised:
             try:
-                got = reg.plugin_command_action(name, [])
+                got = featurecalls_io.plugin_command_action(name, [])
             except Exception:
                 got = None
             if got is None:
@@ -166,8 +174,8 @@ def collect(pytmux_root: pathlib.Path) -> dict:
                 server_runnable.append(name)
                 continue
             try:
-                disp = reg.server_command(MagicMock(), MagicMock(), MagicMock(),
-                                          action, {})
+                disp = _feature_server_command(MagicMock(), MagicMock(), MagicMock(),
+                                               action, {})
             except Exception:
                 disp = "handled"  # 잡혔다(그 다음이 인형에서 넘어졌을 뿐)
             if disp is not None:

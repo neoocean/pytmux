@@ -46,7 +46,7 @@ def _text_rows(cells):
 import importlib  # noqa: E402
 
 _pkg = importlib.import_module("pytmuxlib.ime")
-PLUGIN = _pkg.PLUGIN
+FEATURE = _pkg
 
 
 class _FakeApp:
@@ -126,25 +126,25 @@ async def test_client_key_state_transitions():
     app = _FakeApp()
     app.ime_state = "EN"
     # 한글 확정 입력 → '한' 전환 + 재합성.
-    PLUGIN.client_key(app, _Ev("가"))
+    FEATURE.client_key(app, _Ev("가"))
     assert app.ime_state == "한"
     assert app.composited == 1
     # 같은 상태 유지 입력은 재합성 안 함(중복 합성 방지).
-    PLUGIN.client_key(app, _Ev("나"))
+    FEATURE.client_key(app, _Ev("나"))
     assert app.ime_state == "한" and app.composited == 1
     # 숫자/기호/공백은 모드 중립 — 상태 유지.
     for ch in ("5", " ", ".", "@"):
-        PLUGIN.client_key(app, _Ev(ch))
+        FEATURE.client_key(app, _Ev(ch))
     assert app.ime_state == "한" and app.composited == 1
     # ASCII 글자 → 'EN' 전환.
-    PLUGIN.client_key(app, _Ev("b"))
+    FEATURE.client_key(app, _Ev("b"))
     assert app.ime_state == "EN" and app.composited == 2
     # 호환자모(조합 낱자)도 한글로 인식.
-    PLUGIN.client_key(app, _Ev("ㅁ"))
+    FEATURE.client_key(app, _Ev("ㅁ"))
     assert app.ime_state == "한"
     # 비인쇄/문자 없음(방향키·Ctrl 등)은 무시.
-    PLUGIN.client_key(app, _Ev(None))
-    PLUGIN.client_key(app, _Ev("\x1b"))
+    FEATURE.client_key(app, _Ev(None))
+    FEATURE.client_key(app, _Ev("\x1b"))
     assert app.ime_state == "한"
 
 
@@ -153,21 +153,21 @@ async def test_client_key_no_composite_when_hidden():
     app = _FakeApp()
     app.ime_show = False
     app.ime_state = "EN"
-    PLUGIN.client_key(app, _Ev("가"))
+    FEATURE.client_key(app, _Ev("가"))
     assert app.ime_state == "한" and app.composited == 0
 
 
 # ---- 3) 명령 토글 ----
 async def test_toggle_command():
     app = _FakeApp()
-    assert PLUGIN.handle_command(app, "ime-indicator", []) is True
+    assert FEATURE.handle_command(app, "ime-indicator", []) is True
     assert app.ime_show is False and app.composited == 1
     assert app.messages and "OFF" in app.messages[-1]
-    assert PLUGIN.handle_command(app, "ime", []) is True   # 별칭
+    assert FEATURE.handle_command(app, "ime", []) is True   # 별칭
     assert app.ime_show is True
     assert "ON" in app.messages[-1]
     # 모르는 명령은 처리 안 함.
-    assert PLUGIN.handle_command(app, "clock-mode", []) is False
+    assert FEATURE.handle_command(app, "clock-mode", []) is False
     # ★ **서버로도 나간다**(pytmux-35): 표시 여부는 서버 옵션이라 이 명령이 서버에
     #   닿지 않으면 네이티브 클라의 배지(서버가 `plugin_cells` 로 그린다)는 안 꺼지고,
     #   껐다 켠 것이 재시작에서 사라진다. 낙관적 로컬 반영은 위에서 이미 쟀다.
@@ -177,13 +177,13 @@ async def test_toggle_command():
 async def test_toggle_command_carries_the_explicit_value():
     """`on`/`off` 는 **그대로** 실린다 — 무인자만 서버가 뒤집는다(값 `None`)."""
     app = _FakeApp()
-    PLUGIN.handle_command(app, "ime-indicator", ["off"])
+    FEATURE.handle_command(app, "ime-indicator", ["off"])
     assert app.sent[-1] == ("set_ime_indicator", {"value": False})
     assert app.ime_show is False
-    PLUGIN.handle_command(app, "ime-indicator", ["on"])
+    FEATURE.handle_command(app, "ime-indicator", ["on"])
     assert app.sent[-1] == ("set_ime_indicator", {"value": True})
     assert app.ime_show is True
-    PLUGIN.handle_command(app, "ime-indicator", [])
+    FEATURE.handle_command(app, "ime-indicator", [])
     assert app.sent[-1] == ("set_ime_indicator", {"value": None})
 
 
@@ -203,28 +203,28 @@ async def test_server_owns_whether_the_badge_shows():
     그리는데 끌 방법이 아예 없었다 — 팔레트에 보이는데 안 먹는 줄."""
     server = _FakeServer()
     # 무인자 = 뒤집기, 명시값 = 그 값. 바뀌면 영속하고 모든 클라에 알린다.
-    assert PLUGIN.server_command(server, None, None, "set_ime_indicator", {}) == "broadcast"
+    assert FEATURE.server_command(server, None, None, "set_ime_indicator", {}) == "broadcast"
     assert server.ime_show is False and server.saved == 1
-    PLUGIN.server_command(server, None, None, "set_ime_indicator", {"value": True})
+    FEATURE.server_command(server, None, None, "set_ime_indicator", {"value": True})
     assert server.ime_show is True
     # 내 액션이 아니면 안 집는다(코어가 다음 소비자에게 넘긴다).
-    assert PLUGIN.server_command(server, None, None, "set_capture", {}) is None
+    assert FEATURE.server_command(server, None, None, "set_capture", {}) is None
 
 
 async def test_status_and_opts_carry_the_flag():
     server = _FakeServer(show=False)
-    assert PLUGIN.server_opts_serialize(server) == {"ime_show": False}
+    assert FEATURE.server_opts_serialize(server) == {"ime_show": False}
     # 정적 옵션이라 **full 일 때만** 싣는다(C4) — 주기 프레임에 없다고 꺼진 게 아니다.
     msg = {}
-    PLUGIN.server_status(server, None, None, msg, False)
+    FEATURE.server_status(server, None, None, msg, False)
     assert "ime_show" not in msg
-    PLUGIN.server_status(server, None, None, msg, True)
+    FEATURE.server_status(server, None, None, msg, True)
     assert msg["ime_show"] is False
     # opts 왕복: plugin_opts 네임스페이스, 없으면 기본 ON(종전 동작).
     fresh = _FakeServer()
-    PLUGIN.server_opts_init(fresh, {"plugin_opts": {"ime_show": False}})
+    FEATURE.server_opts_init(fresh, {"plugin_opts": {"ime_show": False}})
     assert fresh.ime_show is False
-    PLUGIN.server_opts_init(fresh, {})
+    FEATURE.server_opts_init(fresh, {})
     assert fresh.ime_show is True
 
 
@@ -233,10 +233,10 @@ async def test_cells_are_silent_when_the_badge_is_off():
     server = _FakeServer(show=False)
     req = {"facts": {"ime": "한"}, "active": 1,
            "panes": [{"id": 1, "x": 0, "y": 0, "w": 40, "h": 10}]}
-    assert PLUGIN.plugin_cells(server, None, req) == []
+    assert FEATURE.plugin_cells(server, None, req) == []
     server.ime_show = True
     # 켜면 실제로 런이 나온다(부정 단언만 있는 오라클은 배선이 빠져도 통과한다).
-    assert PLUGIN.plugin_cells(server, _NoSession(), req)
+    assert FEATURE.plugin_cells(server, _NoSession(), req)
 
 
 class _NoSession:
@@ -265,25 +265,25 @@ async def test_oskbd_is_korean_mapping():
 
 
 async def test_os_probe_sets_initial_state_and_suppresses_heuristic():
-    """OS 질의가 가능하면(스텁) attach_client 가 실측으로 초기 상태를 잡고,
+    """OS 질의가 가능하면(스텁) init_client 가 실측으로 초기 상태를 잡고,
     client_key 휴리스틱은 침묵한다(한글 모드에서 영문을 쳐도 'EN' 오판 없음).
     폴링(_poll)은 소스 변경을 즉시 반영하고, 일시 실패(None)는 직전 상태 유지."""
     orig = _stub_source("com.apple.inputmethod.Korean.2SetKorean")
     _ssh = _without_ssh_env()        # OS 실측 경로 = 비-ssh 로컬 전제(§9.1)
     try:
         app = _FakeApp()
-        PLUGIN.attach_client(app)
+        FEATURE.init_client(app)
         assert app._ime_os is True and app.ime_state == "한"
         # 휴리스틱 침묵: 영문 확정 입력이 와도 실측('한') 그대로.
-        PLUGIN.client_key(app, _Ev("b"))
+        FEATURE.client_key(app, _Ev("b"))
         assert app.ime_state == "한" and app.composited == 0
         # 폴링: 영어 소스로 바뀌면 즉시 'EN' + 재합성.
         _oskbd.current_source_id = lambda: "com.apple.keylayout.ABC"
-        PLUGIN._poll(app)
+        FEATURE._poll(app)
         assert app.ime_state == "EN" and app.composited == 1
         # 일시 실패(None)는 상태 유지(깜빡임 방지).
         _oskbd.current_source_id = lambda: None
-        PLUGIN._poll(app)
+        FEATURE._poll(app)
         assert app.ime_state == "EN" and app.composited == 1
     finally:
         _oskbd.current_source_id = orig
@@ -291,16 +291,16 @@ async def test_os_probe_sets_initial_state_and_suppresses_heuristic():
 
 
 async def test_os_unavailable_falls_back_to_heuristic():
-    """OS 질의 불가(None — 비 macOS·ssh 원격 등 스텁)면 attach_client 는 폴백
+    """OS 질의 불가(None — 비 macOS·ssh 원격 등 스텁)면 init_client 는 폴백
     모드(EN 시작), client_tick 은 타이머 없이 False, client_key 휴리스틱 동작."""
     orig = _stub_source(None)
     try:
         app = _FakeApp()
-        PLUGIN.attach_client(app)
+        FEATURE.init_client(app)
         assert app._ime_os is False and app.ime_state == "EN"
-        assert PLUGIN.client_tick(app) is False
+        assert FEATURE.client_tick(app) is False
         assert app._ime_os_timer is None, "OS 불가면 폴링 타이머도 안 깐다"
-        PLUGIN.client_key(app, _Ev("가"))
+        FEATURE.client_key(app, _Ev("가"))
         assert app.ime_state == "한"
     finally:
         _oskbd.current_source_id = orig
@@ -317,20 +317,20 @@ async def test_ssh_remote_suppresses_os_probe_uses_heuristic():
     os.environ.pop("SSH_TTY", None)
     try:
         app = _FakeApp()
-        PLUGIN.attach_client(app)
+        FEATURE.init_client(app)
         # OS 질의가 한글을 주더라도 ssh 원격이라 실측을 끄고 EN(폴백)에서 시작.
         assert app._ime_os is False, "ssh 원격은 OS 실측을 끈다"
         assert app.ime_state == "EN"
         # 휴리스틱 동작: 한글 확정 입력 → '한', ASCII → 'EN'.
-        PLUGIN.client_key(app, _Ev("가"))
+        FEATURE.client_key(app, _Ev("가"))
         assert app.ime_state == "한"
-        PLUGIN.client_key(app, _Ev("z"))
+        FEATURE.client_key(app, _Ev("z"))
         assert app.ime_state == "EN"
         # SSH_TTY 만 있어도 동일(둘 중 하나면 원격으로 본다).
         os.environ.pop("SSH_CONNECTION", None)
         os.environ["SSH_TTY"] = "/dev/ttys001"
         app2 = _FakeApp()
-        PLUGIN.attach_client(app2)
+        FEATURE.init_client(app2)
         assert app2._ime_os is False
     finally:
         _oskbd.current_source_id = orig
@@ -361,11 +361,11 @@ async def test_client_tick_lazily_installs_fast_timer_once():
                 return ("timer", len(calls))
 
         app = _TimerApp()
-        PLUGIN.attach_client(app)
+        FEATURE.init_client(app)
         assert app._ime_os is True
-        assert PLUGIN.client_tick(app) is False
+        assert FEATURE.client_tick(app) is False
         assert len(calls) == 1 and calls[0][0] == 0.05
-        PLUGIN.client_tick(app)
+        FEATURE.client_tick(app)
         assert len(calls) == 1, "타이머는 1회만 설치"
         # 타이머 콜백이 _poll 을 부른다 — 소스 전환 반영.
         _oskbd.current_source_id = lambda: "com.apple.inputmethod.Korean.2SetKorean"
@@ -373,8 +373,8 @@ async def test_client_tick_lazily_installs_fast_timer_once():
         assert app.ime_state == "한"
         # set_interval 없는 앱은 False 마킹(재시도 안 함) + 틱 폴링은 그대로 동작.
         app2 = _FakeApp()
-        PLUGIN.attach_client(app2)
-        PLUGIN.client_tick(app2)
+        FEATURE.init_client(app2)
+        FEATURE.client_tick(app2)
         assert app2._ime_os_timer is False
         assert app2.ime_state == "한"
     finally:
@@ -446,16 +446,16 @@ async def test_macos_watcher_drain_updates_state():
         raise AssertionError("watcher 경로는 current_source_id 를 쓰지 않아야 한다")
     _oskbd.current_source_id = _boom
     try:
-        PLUGIN._poll(app)                       # 한글 줄 → '한'
+        FEATURE._poll(app)                       # 한글 줄 → '한'
         assert app.ime_state == "한" and app.composited == 1
-        PLUGIN._poll(app)                       # None → 유지(재합성 없음)
+        FEATURE._poll(app)                       # None → 유지(재합성 없음)
         assert app.ime_state == "한" and app.composited == 1
-        PLUGIN._poll(app)                       # ABC → 'EN'
+        FEATURE._poll(app)                       # ABC → 'EN'
         assert app.ime_state == "EN" and app.composited == 2
         # 헬퍼 종료 → 드레인 안 함, 직전 상태 유지.
         app._ime_watch._rc = 0
         queue.append(("com.apple.inputmethod.Korean.2SetKorean", b""))
-        PLUGIN._poll(app)
+        FEATURE._poll(app)
         assert app.ime_state == "EN" and app.composited == 2
         assert len(queue) == 1, "헬퍼 종료 후엔 read_latest 를 부르지 않아야 한다"
     finally:
@@ -510,11 +510,11 @@ async def test_client_unload_terminates_watcher():
     app = _FakeApp()
     proc = _FakeProc()
     app._ime_watch = proc
-    PLUGIN.client_unload(app)
+    FEATURE.client_unload(app)
     assert proc.terminated is True
     assert app._ime_watch is None
     # 헬퍼가 없으면 no-op(예외 없음).
-    PLUGIN.client_unload(app)
+    FEATURE.client_unload(app)
 
 
 # ---- 3.7) §9.1 ssh -R 에이전트 소켓 전송로 ② (원격 정확도 상향) ----
@@ -563,22 +563,22 @@ async def test_agent_socket_poll_updates_state_then_falls_back_on_close():
     app._ime_sock_buf = b""
     try:
         agent.sendall(b"com.apple.inputmethod.Korean.2SetKorean\n")
-        PLUGIN._poll(app)
+        FEATURE._poll(app)
         assert app.ime_state == "한" and app.composited == 1, app.ime_state
         # 소켓이 권위인 동안 영문 입력에도 휴리스틱이 끼어들지 않는다.
-        PLUGIN.client_key(app, _Ev("a"))
+        FEATURE.client_key(app, _Ev("a"))
         assert app.ime_state == "한"
         agent.sendall(b"com.apple.keylayout.ABC\n")
-        PLUGIN._poll(app)
+        FEATURE._poll(app)
         assert app.ime_state == "EN" and app.composited == 2
         # 새 줄 없음 → 유지(재합성 없음).
-        PLUGIN._poll(app)
+        FEATURE._poll(app)
         assert app.ime_state == "EN" and app.composited == 2
         # 에이전트 종료 → 소켓 비움(폴백), 이후 휴리스틱 재개.
         agent.close()
-        PLUGIN._poll(app)
+        FEATURE._poll(app)
         assert app._ime_sock is None, "피어 close 면 _ime_sock 을 비워 폴백해야"
-        PLUGIN.client_key(app, _Ev("가"))
+        FEATURE.client_key(app, _Ev("가"))
         assert app.ime_state == "한", "소켓 폴백 후 휴리스틱이 재개되어야"
     finally:
         try:
@@ -592,7 +592,7 @@ async def test_agent_socket_poll_updates_state_then_falls_back_on_close():
 
 
 async def test_ssh_remote_attach_connects_agent_and_makes_it_authority():
-    """SSH 원격 + PYTMUX_IME_SOCK 가 살아있는 에이전트 소켓을 가리키면 attach_client 가
+    """SSH 원격 + PYTMUX_IME_SOCK 가 살아있는 에이전트 소켓을 가리키면 init_client 가
     연결해 권위로 삼는다(_ime_os=False). 비-ssh 면 경로를 안 잡고 OS 실측을 쓴다."""
     if os.name == "nt":
         return
@@ -611,13 +611,13 @@ async def test_ssh_remote_attach_connects_agent_and_makes_it_authority():
     os.environ["PYTMUX_IME_SOCK"] = path
     app = _FakeApp()
     try:
-        PLUGIN.attach_client(app)
+        FEATURE.init_client(app)
         assert app._ime_sock is not None, "에이전트 소켓에 연결되어야"
         assert app._ime_os is False, "소켓 권위면 OS 질의 경로는 꺼져야"
         assert app._ime_agent_path == path
         conn, _ = srv.accept()
         conn.sendall(b"com.apple.inputmethod.Korean.2SetKorean\n")
-        PLUGIN._poll(app)
+        FEATURE._poll(app)
         assert app.ime_state == "한", app.ime_state
         # 비-ssh 면 PYTMUX_IME_SOCK 가 있어도 소켓을 안 잡는다(OS 실측 경로).
         os.environ.pop("SSH_CONNECTION", None)
@@ -625,7 +625,7 @@ async def test_ssh_remote_attach_connects_agent_and_makes_it_authority():
         orig = _stub_source("com.apple.keylayout.ABC")
         app2 = _FakeApp()
         try:
-            PLUGIN.attach_client(app2)
+            FEATURE.init_client(app2)
             assert app2._ime_agent_path is None, "비-ssh 면 에이전트 경로를 안 잡아야"
             assert app2._ime_sock is None
             assert app2._ime_os is True, "비-ssh 로컬은 OS 실측 사용"
@@ -694,7 +694,7 @@ async def test_agent_subprocess_binds_and_accepts_connection():
 # ---- 4) 계약(delete-to-disable) ----
 async def test_plugin_discovered_when_loaded():
     from pytmuxlib import clientutil as cu
-    assert any(getattr(p, "name", "") == "ime-indicator" for p in plugins.load().plugins),         "ime-indicator 가 로드되지 않음(전제 실패)"
+    assert any(getattr(p, "NAME", "") == "ime-indicator" for p in plugins.load().plugins),         "ime-indicator 가 로드되지 않음(전제 실패)"
     # 명령 줄은 도구 표다(pytmux-807 S08).
     assert "ime-indicator" in {n for (n, *_rest) in cu.TOOL_COMMANDS}
     assert {"ime", "ime-indicator"} <= cu.TOOL_NOARG
@@ -702,7 +702,7 @@ async def test_plugin_discovered_when_loaded():
 
 async def test_registry_without_ime_has_no_commands_and_noop_hook():
     found = [p for p in plugins._discover()
-             if getattr(p, "name", "") != "ime-indicator"]
+             if getattr(p, "NAME", "") != "ime-indicator"]
     reg = plugins.Registry(found)
     # (명령 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
     # client_key 훅이 부재 시 no-op(예외 없음, app=None 도 안전).
@@ -712,7 +712,7 @@ async def test_registry_without_ime_has_no_commands_and_noop_hook():
 # ---- 5) 코어 on_key 배선(라이브) ----
 async def test_core_on_key_updates_ime_state():
     """코어 normal-mode 입력이 plugins.client_key 를 호출해 상태가 갱신되는지.
-    §10-B: 실행 환경(macOS 로컬)에선 attach_client 가 OS 실측(_ime_os)을 켜
+    §10-B: 실행 환경(macOS 로컬)에선 init_client 가 OS 실측(_ime_os)을 켜
     휴리스틱이 침묵하므로, 여기선 **폴백 경로를 강제**(_ime_os=False)해 환경
     무관하게 client_key 배선을 검증한다(OS 경로는 6) 절에서 스텁으로 검증)."""
     srv, task, sock = await server_only()
@@ -882,7 +882,7 @@ async def test_oskbd_drain_parses_line_after_newline():
 
 def _ime():
     import importlib
-    return importlib.import_module("pytmuxlib.ime").PLUGIN
+    return importlib.import_module("pytmuxlib.ime")
 
 
 def _cells_mod():
@@ -1028,7 +1028,7 @@ async def test_the_screen_badge_dies_with_the_plugin():
     판이 문구를 갖고 있으면 이 단언이 죽는다(종전 작성창이 그랬다: `[{state}]` 와
     색 규칙이 `clientscreens.py` 안에 있었다)."""
     found = [p for p in plugins._discover()
-             if getattr(p, "name", "") != "ime-indicator"]
+             if getattr(p, "NAME", "") != "ime-indicator"]
     reg = plugins.Registry(found)
     assert reg.client_input_badge(None) is None, "플러그인이 없는데 배지가 나왔다"
 
@@ -1040,7 +1040,7 @@ async def test_the_screen_badge_and_the_canvas_badge_say_the_same_thing():
         ime_show = True
         ime_state = "한"
 
-    text, theme = PLUGIN.client_input_badge(_App())
+    text, theme = FEATURE.client_input_badge(_App())
     assert text == _cells.badge_text("한"), (text, _cells.badge_text("한"))
     assert theme == _cells.badge_theme("한") == "success", (theme,)
     # 캔버스 런도 같은 재료에서 나온다.

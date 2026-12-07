@@ -25,7 +25,7 @@
 """
 from __future__ import annotations
 
-from pytmuxlib.plugins import onoff
+from pytmuxlib.tooltable import onoff
 
 #: 명령 이름(별칭 포함) → `(액션, 인자 만드는 함수)`.
 _TABLE = {

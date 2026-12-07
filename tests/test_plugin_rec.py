@@ -9,20 +9,20 @@ import os
 import tempfile
 
 from harness import server_only, teardown
-from pytmuxlib import plugins
+from pytmuxlib import featurecalls_io, plugins
 
 
 def _registry_without_rec():
     """rec 플러그인을 뺀 Registry — 디렉토리 삭제(delete-to-disable)와 동치."""
     found = plugins._discover()
     return plugins.Registry([p for p in found
-                             if getattr(p, "name", "") != "rec"])
+                             if getattr(p, "NAME", "") != "rec"])
 
 
 def _registry_only_rec():
     found = plugins._discover()
     return plugins.Registry([p for p in found
-                             if getattr(p, "name", "") == "rec"])
+                             if getattr(p, "NAME", "") == "rec"])
 
 
 # ── 동작(플러그인 존재) ──────────────────────────────────────────────────────
@@ -36,11 +36,11 @@ async def test_rec_capture_default_off_and_toggle(tmp_path=None):
         assert hasattr(srv, "_capfiles") and hasattr(srv, "capture")
         assert srv.capture is False, "기본 OFF(opts 미설정 시, F4)"
         # PTY 출력 훅: OFF 면 기록 안 함.
-        srv.plugins.server_pty_output(srv, pane, b"while-off")
+        featurecalls_io.server_pty_output(srv, pane, b"while-off")
         assert pane.id not in srv._capfiles, "OFF 중엔 파일 미생성"
         # 토글 ON → 훅이 기록.
         assert srv.set_capture(True) is True
-        srv.plugins.server_pty_output(srv, pane, b"hello-rec")
+        featurecalls_io.server_pty_output(srv, pane, b"hello-rec")
         path = srv._cappaths[pane.id]
         with open(path, "rb") as f:
             assert f.read() == b"hello-rec", "무손실 캡처"
@@ -67,11 +67,11 @@ async def test_rec_capture_rotates_at_size_cap():
         pane = sess.active_window.active_pane
         srv.set_capture(True)
         srv._CAPTURE_CAP = 10                       # 인스턴스 한정 작은 상한
-        srv.plugins.server_pty_output(srv, pane, b"AAAAA")   # 5
+        featurecalls_io.server_pty_output(srv, pane, b"AAAAA")   # 5
         first = srv._cappaths[pane.id]
-        srv.plugins.server_pty_output(srv, pane, b"BBBBB")   # 누적 10(상한 이내)
+        featurecalls_io.server_pty_output(srv, pane, b"BBBBB")   # 누적 10(상한 이내)
         assert srv._cappaths[pane.id] == first, "상한 이내엔 같은 파일"
-        srv.plugins.server_pty_output(srv, pane, b"CCCCCC")  # 10+6=16>10 → 로테이션
+        featurecalls_io.server_pty_output(srv, pane, b"CCCCCC")  # 10+6=16>10 → 로테이션
         second = srv._cappaths[pane.id]
         assert second != first, "상한 초과 → 새 파일로 로테이션"
         with open(first, "rb") as f:
@@ -102,7 +102,7 @@ async def test_rec_status_fields_present_when_on():
         win = sess.active_window
         srv.set_capture(True)
         msg = {"windows": [{}]}
-        srv.plugins.server_status(srv, sess, win, msg, True)
+        featurecalls_io.server_status(srv, sess, win, msg, True)
         assert msg.get("capture") is True
         assert "capture_path" in msg and "capture_size" in msg
     finally:
@@ -122,7 +122,7 @@ async def test_rec_status_fields_present_when_on():
 async def test_rec_present_sanity():
     """전제: 정상 상태에선 rec 가 캡처 명령·서버 믹스인을 실제로 기여한다."""
     reg = _registry_only_rec()
-    assert any(getattr(p, "name", "") == "rec" for p in reg.plugins)
+    assert any(getattr(p, "NAME", "") == "rec" for p in reg.plugins)
     from pytmuxlib import clientutil as cu       # 명령 줄은 도구 표다(pytmux-807 S08)
     names = {n for (n, *_rest) in cu.TOOL_COMMANDS}
     assert "capture-output" in names, names
@@ -140,7 +140,7 @@ async def test_rec_disabled_removes_all_touchpoints():
     # ③ rec 가 plugins 목록에 없으니 server_status/server_command 가 capture 를
     #    기여할 길이 없다(이 두 훅은 claude-code 도 구현하므로 None 서버로 직접 호출하면
     #    claude 가 실서버를 기대해 깨진다 — 부재는 목록으로 확인한다).
-    assert not any(getattr(p, "name", "") == "rec" for p in reg.plugins)
+    assert not any(getattr(p, "NAME", "") == "rec" for p in reg.plugins)
     # ④ server_pty_output / server_shutdown 은 **rec 만** 구현 → rec 부재 시 빈 루프라
     #    server=None 으로 호출해도 진짜 no-op(코어가 바이트를 그냥 흘려보냄).
     reg.server_pty_output(None, None, b"bytes")   # 예외 없음
@@ -219,7 +219,7 @@ async def test_rec_disabled_client_noop():
     tabs = reg.client_status_tabs(None, {"sessions": []})
     assert not any(t[0] == "출력 캡처(REC)" for t in tabs)
     # rec 가 plugins 목록에 없으니 client_statusbar 배지를 그릴 길이 없다.
-    assert not any(getattr(p, "name", "") == "rec" for p in reg.plugins)
+    assert not any(getattr(p, "NAME", "") == "rec" for p in reg.plugins)
 
 
 # ── 상태줄 기여를 **자료로** (Tier B ③ · P6) ────────────────────────────────

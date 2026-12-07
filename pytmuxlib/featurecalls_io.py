@@ -6,7 +6,7 @@
 
 # 차례
 
-함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `plugins.PLUGIN_MODULES` 차례 그대로다
+함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `features.FEATURE_PACKAGES` 차례 그대로다
 (blocks → calendar → claude → exitbang → namesync → prompthistory → resume → usageview → clock →
 ime → mdir → ncd → p4changes → rec). 그 차례에 기대는 것이 있다:
 
@@ -42,11 +42,11 @@ def server_scan(server, sess, win) -> bool:
     from . import claude
     from .claude import exitbang, namesync
     changed = False
-    if claude.PLUGIN.server_scan(server, sess, win):
+    if claude.server_scan(server, sess, win):
         changed = True
-    if exitbang.PLUGIN.server_scan(server, sess, win):
+    if exitbang.server_scan(server, sess, win):
         changed = True
-    if namesync.PLUGIN.server_scan(server, sess, win):
+    if namesync.server_scan(server, sess, win):
         changed = True
     return changed
 
@@ -56,16 +56,16 @@ def server_status(server, sess, win, msg, full, client=None):
     (「이 클라에게 무엇을 보냈나」로 이력을 디바운스 · pytmux-692)."""
     from . import claude, ime, rec
     from .claude import prompthistory
-    claude.PLUGIN.server_status(server, sess, win, msg, full)
-    prompthistory.PLUGIN.server_status(server, sess, win, msg, full, client=client)
-    ime.PLUGIN.server_status(server, sess, win, msg, full)
-    rec.PLUGIN.server_status(server, sess, win, msg, full)
+    claude.server_status(server, sess, win, msg, full)
+    prompthistory.server_status(server, sess, win, msg, full, client=client)
+    ime.server_status(server, sess, win, msg, full)
+    rec.server_status(server, sess, win, msg, full)
 
 
 def server_pane_overview(server, pane, info):
     """트리/개요 패널 정보에 Claude 상태·사용량·토큰을 덧붙인다(in-place)."""
     from . import claude
-    claude.PLUGIN.server_pane_overview(server, pane, info)
+    claude.server_pane_overview(server, pane, info)
 
 
 # ---- 입력 ----
@@ -74,7 +74,7 @@ def server_input_filter(server, pane, data):
     """패널 입력 1건을 PTY 에 쓰기 **전에** 바꾼다(exitbang · pytmux-679). 바꾼 바이트(빈 바이트 =
     삼킴)를 돌려준다. 거르는 기능이 None 을 돌려주면 원본 그대로."""
     from .claude import exitbang
-    out = exitbang.PLUGIN.server_input_filter(server, pane, data)
+    out = exitbang.server_input_filter(server, pane, data)
     return data if out is None else out
 
 
@@ -83,24 +83,24 @@ def server_input(server, pane, data):
     프롬프트 이력(prompthistory)."""
     from . import claude
     from .claude import exitbang, prompthistory
-    claude.PLUGIN.server_input(server, pane, data)
-    exitbang.PLUGIN.server_input(server, pane, data)
-    prompthistory.PLUGIN.server_input(server, pane, data)
+    claude.server_input(server, pane, data)
+    exitbang.server_input(server, pane, data)
+    prompthistory.server_input(server, pane, data)
 
 
 def server_paste(server, pane, data):
     """붙여넣기 입력의 부수효과 — `server_input` 과 같은 셋, 같은 차례."""
     from . import claude
     from .claude import exitbang, prompthistory
-    claude.PLUGIN.server_paste(server, pane, data)
-    exitbang.PLUGIN.server_paste(server, pane, data)
-    prompthistory.PLUGIN.server_paste(server, pane, data)
+    claude.server_paste(server, pane, data)
+    exitbang.server_paste(server, pane, data)
+    prompthistory.server_paste(server, pane, data)
 
 
 def server_pty_output(server, pane, data):
     """패널 PTY 출력 1조각 — REC 캡처. ⚠ 30Hz 드레인의 모든 조각마다 불리는 핫패스다."""
     from . import rec
-    rec.PLUGIN.server_pty_output(server, pane, data)
+    rec.server_pty_output(server, pane, data)
 
 
 # ---- 블록 · Claude 꼬리(flush 가 클라에 나르는 것) ----
@@ -110,7 +110,7 @@ def pane_blocks(pane):
 
     구체적인 출처가 먼저다: Claude 패널의 턴(claude) → 셸 통합 OSC 133(blocks). 첫 비-None."""
     from . import blocks, claude
-    payload = claude.PLUGIN.blocks_wire(pane)
+    payload = claude.blocks_wire(pane)
     if payload is not None:
         return payload
     return blocks.blocks_wire(pane)
@@ -123,16 +123,16 @@ def pane_blocks_changed(pane) -> bool:
     if blocks.blocks_dirty(pane):
         changed = True
         blocks.clear_blocks_dirty(pane)
-    if claude.PLUGIN.blocks_dirty(pane):
+    if claude.blocks_dirty(pane):
         changed = True
-        claude.PLUGIN.clear_blocks_dirty(pane)
+        claude.clear_blocks_dirty(pane)
     return changed
 
 
 def pane_claude_tail(server, pane, force=False):
     """이 패널의 Claude 트랜스크립트 꼬리 원문. 보낼 것이 없으면 None."""
     from . import claude
-    return claude.PLUGIN.claude_tail(server, pane, force=force)
+    return claude.claude_tail(server, pane, force=force)
 
 
 # ---- 외부 CLI · 명령 이름 ----
@@ -141,10 +141,10 @@ def server_control(server, sess, c, args):
     """`pytmux cmd <c>` 중 기능 소유 명령(blocks: shell-integration · claude: 토글·토큰 동기화).
     처리한 쪽의 결과 문자열, 아무도 아니면 None(코어가 `unknown`)."""
     from . import blocks, claude
-    r = blocks.PLUGIN.server_control(server, sess, c, args)
+    r = blocks.server_control(server, sess, c, args)
     if r is not None:
         return r
-    return claude.PLUGIN.server_control(server, sess, c, args)
+    return claude.server_control(server, sess, c, args)
 
 
 def plugin_command_action(name, args):
@@ -154,8 +154,8 @@ def plugin_command_action(name, args):
     차례: claude → prompthistory → ime → rec, 첫 비-None."""
     from . import claude, ime, rec
     from .claude import prompthistory
-    for plugin in (claude.PLUGIN, prompthistory.PLUGIN, ime.PLUGIN, rec.PLUGIN):
-        r = plugin.plugin_command_action(name, args)
+    for feature in (claude, prompthistory, ime, rec):
+        r = feature.plugin_command_action(name, args)
         if r is not None:
             return r
     return None
@@ -168,49 +168,49 @@ def plugin_command_action(name, args):
 
 def claude_command(server, client, sess, action, msg):
     from . import claude
-    return claude.PLUGIN.server_command(server, client, sess, action, msg)
+    return claude.server_command(server, client, sess, action, msg)
 
 
 def prompthistory_command(server, client, sess, action, msg):
     from .claude import prompthistory
-    return prompthistory.PLUGIN.server_command(server, client, sess, action, msg)
+    return prompthistory.server_command(server, client, sess, action, msg)
 
 
 def ime_command(server, client, sess, action, msg):
     from . import ime
-    return ime.PLUGIN.server_command(server, client, sess, action, msg)
+    return ime.server_command(server, client, sess, action, msg)
 
 
 def rec_command(server, client, sess, action, msg):
     from . import rec
-    return rec.PLUGIN.server_command(server, client, sess, action, msg)
+    return rec.server_command(server, client, sess, action, msg)
 
 
 def claude_request(server, sess, action, msg):
     from . import claude
-    return claude.PLUGIN.handle_server_request(server, sess, action, msg)
+    return claude.handle_server_request(server, sess, action, msg)
 
 
 def namesync_request(server, sess, action, msg):
     from .claude import namesync
-    return namesync.PLUGIN.handle_server_request(server, sess, action, msg)
+    return namesync.handle_server_request(server, sess, action, msg)
 
 
 def resume_request(server, sess, action, msg):
     from .claude import resume
-    return resume.PLUGIN.handle_server_request(server, sess, action, msg)
+    return resume.handle_server_request(server, sess, action, msg)
 
 
 def mdir_request(server, sess, action, msg):
     from . import mdir
-    return mdir.PLUGIN.handle_server_request(server, sess, action, msg)
+    return mdir.handle_server_request(server, sess, action, msg)
 
 
 def ncd_request(server, sess, action, msg):
     from . import ncd
-    return ncd.PLUGIN.handle_server_request(server, sess, action, msg)
+    return ncd.handle_server_request(server, sess, action, msg)
 
 
 def p4changes_request(server, sess, action, msg):
     from . import p4changes
-    return p4changes.PLUGIN.handle_server_request(server, sess, action, msg)
+    return p4changes.handle_server_request(server, sess, action, msg)

@@ -13,7 +13,7 @@ import time
 import traceback
 import uuid
 
-from . import featurecalls_io, featurecalls_life, ipc, plugins, proc, pty_backend, sshwrap
+from . import featurecalls_io, featurecalls_life, features, ipc, proc, pty_backend, sshwrap
 from .model import (ClientConn, Pane, Session, Split, Tab, Window,
                     coalesce_alt_repaints, compile_search, line_text,
                     search_spans)
@@ -83,7 +83,7 @@ from .rec.servermixin import ServerRecMixin  # noqa: E402
 
 # LLM/grep 도우미(4-2): Claude 계열 메서드(set_autoresume/_scan_claude/토큰 핸들러 등)는
 # claude/servermixin.py(ServerClaudeMixin), 캡처는 rec/servermixin.py
-# (ServerRecMixin) 에 있다. server_scan 등 레지스트리 훅 → plugins/__init__.py
+# (ServerRecMixin) 에 있다. server_scan 등 기능 호출 → featurecalls_life.py·featurecalls_io.py
 class Server(ServerClaudeMixin, ServerRecMixin,
              ServerCaptureIdMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMixin,
              ServerIOMixin, ServerRemoteMixin, ServerTreeMixin):
@@ -162,9 +162,11 @@ class Server(ServerClaudeMixin, ServerRecMixin,
 
         self.issue_device_id: str | None = None
         self._issue_context_key: bytes | None = None
-        # 선택적 플러그인(pytmuxlib/plugins/*). 알 수 없는 action 회신을 플러그인에
-        # 넘긴다(ncd 의 request_nc_list 등). 디렉토리를 지우면 해당 기능은 조용히 사라진다.
-        self.plugins = plugins.load()
+        # 기능 패키지를 기동에서 전부 읽는다(pytmux-812 S13 · SC9) — 호출 자리는 기능을 필요할
+        # 때 지연 import 하므로, 여기서 읽지 않으면 깨진 기능이 첫 호출까지 숨는다. ⛔ 실패를
+        # 삼키지 않는다. 기능은 `featurecalls_*` 가 모듈 함수로 직접 부른다(종전 `self.plugins`
+        # 레지스트리는 걷혔다).
+        features.import_all()
         # 작업 보존 재시작(re-exec) 후 부트: 이 경로의 상태 파일로 상속된 PTY 를
         # 채택해 셸을 살린 채 복원한다(serve()). None 이면 평소 부트.
         self._resume_path = resume_path
@@ -228,7 +230,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         self.buffers: list[str] = []   # 페이스트 버퍼(최신이 앞)
         # 패널 출력 캡처(REC)는 rec/ 로 추출됐다(docs/internal/REC_SCENARIO.md). 상태
         # (_capfiles/_cappaths)·capture 플래그·opts 로드는 rec 플러그인의 server_init/
-        # server_opts_init 훅이 설치한다(아래 plugins.server_*). 디렉토리 삭제 시 no-op.
+        # server_opts_init 이 설치한다(아래 featurecalls_life.server_*).
         _opts = self._load_opts()
         # 플러그인 끄기 → 개별 옵션 이관(pytmux-801 S02). 아래 모든 옵션 읽기보다 **앞**이어야
         # 이관한 값이 그대로 설치된다. 바뀌었으면 훅 초기화 뒤에 한 번 저장한다.

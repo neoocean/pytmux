@@ -92,16 +92,33 @@ HANDSHAKE_TIMEOUT = 10.0
 # 없으면(구버전 클라) 호환으로 간주해 받아들인다(점진 롤아웃 — docs IMPROVEMENT §5.3).
 PROTO_VERSION = 1
 
+# ── 와이어의 `plugin_*` 이름은 **역사적 이름**이다(S19 · pytmux/pytmux-818 · 결정 D1) ──
+# 플러그인 개념은 2026-12 에 걷혔다(`pytmux/plugin_removal_scenario_2026-12-06`) — 기능은
+# 코어 패키지이고 직접 호출이다. 그래도 소켓에 실리는 아래 이름은 **그대로 둔다**:
+#   서버→클라 메시지·칸   plugin_surface · plugin_screen · plugin_screen_close · plugin_cells ·
+#                          plugin_native · plugin_triggers · plugin_badges · plugin_dim_panes ·
+#                          plugin_reopen · status 의 plugins · disabled_plugins(빈 칸 유지)
+#   클라→서버 액션        plugin_cmd · plugin_open · plugin_action · plugin_overlay ·
+#                          plugin_overlay_action
+#   능력 낱말(hello caps) plugin_surface · plugin_screen · plugin_badges · plugin_action
+#   저장 형식 키          패널 스냅샷 plugin_state · opts.json 의 plugin_opts · disabled_plugins
+# 까닭: 판이 섞인다 — 원격 페더레이션은 **판이 다른 서버끼리** 이 이름으로 말하고, 구판
+# 클라(파이썬 · Rust GUI)도 이 이름으로 붙는다. 이름의 «plugin» 은 지금 «서버가 실어 주는
+# 기능 표면/화면/셀» 을 뜻할 뿐이다.
+# ⛔ **능력 협상 없이 개명하지 말 것** — 새 이름을 더하고 능력 낱말로 협상해 옛 이름을 N 판
+# 병행하는 길(818 의 선택지 (나))이 아니면 혼합 판이 조용히 깨진다. 같은 주석이 Rust 쪽
+# `client/crates/proto/src/message.rs` 머리말에 있다.
+
 # 정본(파이썬 Textual) 클라가 hello 에 실어 광고하는 능력. 서버는 여기 있는 것만
 # 보낸다 — 광고 안 한 프레임은 한 바이트도 안 온다(§10-13 계약).
 #
 # ⛔ **그리지도 파싱하지도 않을 것을 넣지 말 것.** 이 목록은 "받고 싶다"가 아니라
 # "이미 쓰는 곳이 있다"는 선언이다.
 #
-# ★ **여기 있는 것이 전부가 아니다** — 플러그인이 `client_caps` 로 기여한 것이 여기에
-# 합쳐져 hello 에 실린다(`Registry.client_caps`). `blocks` 가 그렇게 붙는다: 그 목록은
+# ★ **여기 있는 것이 전부가 아니다** — 기능 모듈이 기여한 능력이 여기에 합쳐져 hello 에
+# 실린다(`clientfeatures.caps()` · 종전 `Registry.client_caps`). `blocks` 가 그렇게 붙는다: 그 목록은
 # 최대 500개라 안 그리는 클라에게는 순 비용인데, 그리는 코드와 그 대역폭이 **한
-# 디렉토리에 함께** 있어야 지웠을 때 둘 다 사라진다(pytmux-469).
+# 패키지에 함께** 있어야 한쪽만 남지 않는다(pytmux-469).
 #
 # cwd — 패널 셸의 작업 디렉터리. 패널 글 안의 **상대경로를 푸는 기준**이다
 #       (§10-21ⓧ2). 없으면 절대경로만 눌린다.

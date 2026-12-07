@@ -31,7 +31,7 @@ ccsl = importlib.import_module("pytmuxlib.claude.ccsl")
 usageprobe = importlib.import_module("pytmuxlib.claude.usageprobe")
 statusbadges = importlib.import_module("pytmuxlib.claude.statusbadges")
 cc_plugin = importlib.import_module("pytmuxlib.claude")
-CC = cc_plugin.PLUGIN
+CC = cc_plugin
 
 NOW = 1_800_000_000.0
 

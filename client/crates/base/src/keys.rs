@@ -168,7 +168,7 @@ impl InputMode {
     /// `i18n.py` 의 `ui.prefix_mode_badge`). 그 전에는 정본 상태줄에 그 표식이 아예
     /// 없었고, 여기 있던 *"정본에 대응하는 문구가 없다"* 는 그때의 사실이다.
     ///
-    /// `[block]` 은 정본 blocks 플러그인의 `ui.block_mode_badge`(`"[block] "`)와 같은 낱말이다
+    /// `[block]` 은 정본 blocks 기능의 `ui.block_mode_badge`(`"[block] "`)와 같은 낱말이다
     /// (pytmux-605 — 꼬리 공백은 칩 패딩이 낸다). 남은 `[scroll]` 은 아직 정본에 대응하는
     /// 문구가 없어 종전 표기를 그대로 둔다 — 지어낸 문구를 정본 문구인 척 둘 수는 없다.
     // DIVERGE([scroll]): 정본 상태줄에는 스크롤 모드 표식이 없다 — GUI 에만 있는 칩(갈림 대장 GuiOnly · pytmux-659).
@@ -1025,7 +1025,7 @@ fn binding_name(key: Key) -> Option<String> {
         // 이름이 없으면 서버가 준 `keys` 표에서 영영 안 찾아진다.
         Key::Home => "home".to_owned(),
         Key::Insert => "insert".to_owned(),
-        // `Shift+Enter` — 정본 mdir·ncd 의 「새 패널에서 열기」(pytmux-611·612)가 플러그인
+        // `Shift+Enter` — 정본 mdir·ncd 의 「새 패널에서 열기」(pytmux-611·612)가 기능
         // 스펙으로 가져간다. 우리 표(`BINDINGS`)에는 그 이름이 없어 내장 동작은 안 바뀐다.
         Key::ShiftEnter => "shift-enter".to_owned(),
         // 백스페이스·Delete — 사용자 `bind -n BSpace …`(정본 `_NAMED_KEYS` 의 `bspace`·`dc`)가
@@ -1035,7 +1035,7 @@ fn binding_name(key: Key) -> Option<String> {
         Key::Delete => "delete".to_owned(),
         Key::ShiftDelete => "shift-delete".to_owned(),
         // F1~F12 — Home 과 **같은 이유로** 이름이 있다: 우리 표(`BINDINGS`)에는 한 줄도
-        // 없지만 **플러그인 스펙이 가져간다**(mdir 의 `F10` 트리·`F5` 복사 … =
+        // 없지만 **기능 스펙이 가져간다**(mdir 의 `F10` 트리·`F5` 복사 … =
         // `pytmux-125`). 이름이 없으면 서버가 `"f10"` 을 광고해도 그 표에서 영영 안
         // 찾아지고, 증상은 "F-키만 안 먹는다"다 — 인코딩(`encode`)과 이름 읽기
         // (`from_name`)는 이미 F-키를 아는데 **되돌아가는 이름**만 없던 자리다.

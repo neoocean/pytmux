@@ -296,7 +296,7 @@ async def test_canon_popup_sends_its_own_pane_with_the_jump():
 async def test_plugin_screen_opens_and_jumps_for_the_named_pane():
     """GUI 길(pytmux-587): `plugin_open prompt-history pane=<id>` 는 그 패널의 이력을, 줄 key 는
     `<패널>:<자리>` 라 jump 도 그 패널로 간다."""
-    plugin = importlib.import_module(_PKG).PLUGIN
+    plugin = importlib.import_module(_PKG)
     a, b, sess = _two_pane_sess()
 
     class Srv:
@@ -329,7 +329,6 @@ def _prompt_history_spec_context(pane):
         _notice_msg = staticmethod(ServerRemoteMixin._notice_msg)
 
         def __init__(self):
-            self.plugins = plugins.load()
             self.broadcasts = []
             self.sent = []
 
@@ -395,7 +394,7 @@ async def test_plugin_screen_selects_the_block_for_the_chosen_history_id():
 
 
 async def test_plugin_screen_falls_back_to_text_for_restored_legacy_history():
-    plugin = importlib.import_module(_PKG).PLUGIN
+    plugin = importlib.import_module(_PKG)
     p = _claude_pane()
     plugin.pane_restore(p, {"_ph_history": ["old prompt"]})
     old_state = plugin.pane_serialize(p)
@@ -471,7 +470,7 @@ async def test_plugin_screen_copy_replies_with_entire_block_row_range():
 async def test_remote_view_switch_drops_the_local_history_table():
     """pytmux-587 ②: 로컬 ↔ 원격 보기 전이에서 표를 버린다 — 두 서버는 패널 id 가 겹쳐,
     안 버리면 원격 패널 위에 로컬 프롬프트가 고정 바로 선다."""
-    plugin = importlib.import_module(_PKG).PLUGIN
+    plugin = importlib.import_module(_PKG)
 
     class App:
         ph_panes = {}
@@ -707,7 +706,7 @@ async def test_pinned_bar_click_and_hit_via_plugin_hooks():
     """누르면 그 패널의 **턴 목록 판**을 서버에 청하고(pytmux-705 · 결정 Q1), 바 밖은 받지
     않는다. **플러그인 훅 경로**로 재서 `client_render` 에서 `draw_pinned` 호출을 지우면 이
     시험이 문다."""
-    plugin = importlib.import_module(_PKG).PLUGIN
+    plugin = importlib.import_module(_PKG)
     cells = _grid(30, 6)
     app = _pinned_app(["a\nb"])
     sent = []
@@ -753,7 +752,7 @@ async def test_popup_multiline_expands_into_rows_capped():
 def _registry_without():
     found = plugins._discover()
     return plugins.Registry([p for p in found
-                             if getattr(p, "name", "") != "claude-prompt-history"])
+                             if getattr(p, "NAME", "") != "claude-prompt-history"])
 
 
 async def test_contract_present_when_loaded():
@@ -956,7 +955,7 @@ async def test_prompt_history_ids_stay_parallel_and_survive_restore():
     assert len(entry["h"]) == len(entry["ids"]) == server._TAIL
     assert entry["ids"] == sorted(set(entry["ids"]))
     ph = next(plugin for plugin in plugins.load().plugins
-              if plugin.name == "claude-prompt-history")
+              if plugin.NAME == "claude-prompt-history")
     data = ph.pane_serialize(p)
     q = _claude_pane()
     ph.pane_restore(q, data)

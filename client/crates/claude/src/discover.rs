@@ -7,7 +7,7 @@
 //! ```
 //!
 //! 인코딩 규칙은 pytmux 서버가 이미 쓰고 있는 것과 **같아야 한다**
-//! (`plugins/claude-code/transcript.py::encode_project_dir`) — 한 글자만 달라도 폴더를
+//! (`pytmuxlib/claude/transcript.py::encode_project_dir`) — 한 글자만 달라도 폴더를
 //! 못 찾고, 그건 "기능이 조용히 안 됨"으로 나타난다. 그래서 적합성 테스트가 파이썬에서
 //! 뽑은 표와 대조한다(`tests/encode_conformance.rs`).
 //!

@@ -1801,20 +1801,20 @@ async def test_remote_token_log_relays_to_upstream():
     srvA, taskA, sockA = await server_only()     # 로컬(다운스트림)
     srvB, taskB, sockB = await server_only()     # 원격(업스트림)
     reader = writer = None
+    from pytmuxlib import claude as _cc
+    _h = _cc.handle_server_request
     try:
         srvB.ensure_default_session(80, 24)
         srvA.ensure_default_session(80, 24)
         # 토큰 로그 처리 진입점(claude 기능의 `handle_server_request` — 서버 명령표의
         # `request_token_log` 줄이 부른다 · pytmux-809 S10)을 기록기로 감싼다. 두 서버가 한
         # 프로세스라 기능 객체도 하나다 — 부른 **서버**로 A·B 를 가른다(실 DB 값 비의존).
-        from pytmuxlib import claude as _cc
         recA, recB = [], []
-        _h = _cc.PLUGIN.handle_server_request
 
         def _rec(srv, s, a, m):
             (recA if srv is srvA else recB if srv is srvB else []).append(a)
             return _h(srv, s, a, m)
-        _cc.PLUGIN.handle_server_request = _rec
+        _cc.handle_server_request = _rec
         reader, writer = await _attach_client(sockA)
         await _read_until(reader, lambda m: m.get("t") == "status",
                           what="initial status")
@@ -1844,8 +1844,7 @@ async def test_remote_token_log_relays_to_upstream():
         # 응답 token_log 가 보는 클라까지 전달되어 팝업이 채워진다(필드 구조 보존).
         assert "records" in tl and "xc_totals" in tl, tl
     finally:
-        from pytmuxlib import claude as _cc
-        _cc.PLUGIN.__dict__.pop("handle_server_request", None)   # 인스턴스 치환만 걷는다
+        _cc.handle_server_request = _h     # 모듈 함수 치환을 되돌린다(S13a — 인스턴스가 없다)
         if writer is not None:
             writer.close()
         await teardown(srvA, taskA, sockA)
@@ -2644,14 +2643,13 @@ async def test_remote_blocks_reach_advertising_viewers_only():
         await teardown(srvB, taskB, sockB)
 
 
-async def test_upstream_caps_come_from_plugins_so_deleting_disables_them():
-    """능력 광고는 플러그인이 기여한다 — `plugins/blocks/` 를 지우면 링크 hello 에서
-    사라져 ssh 링크 바이트도 종전 그대로다(delete-to-disable 이 페더레이션까지)."""
-    from pytmuxlib import plugins
-    assert "blocks" in plugins.load().upstream_caps()
-
-    assert plugins.Registry([]).upstream_caps() == [], \
-        "플러그인이 없는데도 광고했다(지워도 링크 바이트가 안 준다)"
+async def test_upstream_caps_come_from_the_features():
+    """링크 hello 의 능력 광고는 기능 쪽이 기여한다(`featurecalls_life.upstream_caps` —
+    종전 `Registry.upstream_caps`). 코어 목록(`protocol.CLIENT_CAPS`)에 박지 않는다.
+    (종전의 「레지스트리를 비우면 광고도 빈다」 단언은 플러그인 목록이 없어져 걷었다 · S13a.)"""
+    from pytmuxlib import featurecalls_life
+    caps = featurecalls_life.upstream_caps()
+    assert caps == ["blocks", "claude", "cwd"], caps
 
 
 async def test_relay_frame_shape_and_ctrl_strip():

@@ -1,6 +1,6 @@
 """REC 플러그인 클라이언트 표시(배지·흡수·팝업 탭·정보 줄). 코어 clientwidgets/
 client.py 에서 이전(REC_SCENARIO §4.2). 무게 규칙상 rec/__init__.py 는 이 모듈을
-attach_client/훅에서 **지연 import** 한다(서버 프로세스가 textual 을 안 읽게).
+init_client/훅에서 **지연 import** 한다(서버 프로세스가 textual 을 안 읽게).
 
 코어는 capture/_rec_zone/capture_path/capture_size 를 직접 두지 않고, 이 플러그인이
 client_statusbar_init 으로 status 위젯에 설치한다. 흡수(update)·배지(statusbar)·팝업

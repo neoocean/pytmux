@@ -24,7 +24,6 @@ def test_default_windows_claude_tab_installs_session_end_without_statusline(tmp_
     srv = serverpty.ServerPtyMixin()
     srv._panel_env = lambda key: {"COMSPEC": "cmd.exe", "PYTMUX_PANE_REF": key}
     srv._cc_dir_path = str(tmp_path / "cc with spaces")
-    srv.plugins = SimpleNamespace(plugins=[SimpleNamespace(name="claude-code")])
 
     with ExitStack() as stack:
         stack.enter_context(patch.object(serverpty.pty_backend, "IS_WINDOWS", True))
@@ -32,8 +31,6 @@ def test_default_windows_claude_tab_installs_session_end_without_statusline(tmp_
         argv, env = srv._shell_argv_env("claude", pane_key=REF, keep_shell=True)
         assert argv == ["cmd.exe", "/k", "claude.exe --settings %PYTMUX_CC_ISSUE_SETTINGS%"]
         assert srv._shell_argv_env("claude --settings mine.json", pane_key=REF)[0][-1] == "claude --settings mine.json"
-        srv.plugins.plugins.clear()
-        assert srv._shell_argv_env("claude", pane_key=REF)[0][-1] == "claude"
     path = Path(env["PYTMUX_CC_ISSUE_SETTINGS"].strip('"'))
     hook, = json.loads(path.read_text(encoding="utf-8"))["hooks"]["SessionEnd"][0]["hooks"]
     assert hook["command"] == ccbridge.hook_python()

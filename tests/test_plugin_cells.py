@@ -22,13 +22,13 @@ from harness import server_only, teardown
 
 
 def _clock():
-    from pytmuxlib.overlays.clock import PLUGIN
-    return PLUGIN
+    from pytmuxlib.overlays import clock as FEATURE
+    return FEATURE
 
 
 def _calendar():
-    from pytmuxlib.overlays.calendar import PLUGIN
-    return PLUGIN
+    from pytmuxlib.overlays import calendar as FEATURE
+    return FEATURE
 
 
 def _bg(w, h):
@@ -451,7 +451,7 @@ async def test_moving_the_month_produces_a_new_frame_carrying_new_zones():
 def _usage_view():
     import importlib
     return importlib.import_module(
-        "pytmuxlib.claude.usageview").PLUGIN
+        "pytmuxlib.claude.usageview")
 
 
 class _FakeServer:
@@ -758,7 +758,7 @@ async def test_the_rule_that_finds_the_footer_is_one_copy():
         "정본 렌더가 규칙을 따로 들고 있다"
     # 서버 쪽도 같은 이름을 지연 import 한다 — 소스로 못박는다(호출부까지 단언).
     import inspect
-    src = inspect.getsource(plugin._ClaudeCodePlugin.plugin_triggers)
+    src = inspect.getsource(plugin.plugin_triggers)
     assert "from .footerzones import" in src, \
         f"서버가 규칙을 다른 데서 가져온다:\n{src}"
 

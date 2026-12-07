@@ -564,7 +564,7 @@ async def running_server(allow_errors=False):
         await teardown(srv, task, sock, allow_errors=allow_errors)
 
 
-#: 기능 이름(옛 `pytmuxlib/plugins/<이름>` 디렉터리 이름 = `PLUGIN.name`) → 모듈 경로.
+#: 기능 이름(옛 `pytmuxlib/plugins/<이름>` 디렉터리 이름 = 기능 모듈의 `NAME`) → 모듈 경로.
 #: 기능이 코어 패키지로 이사하면서(pytmux-805 S06) 이름으로 모듈을 짓던 시험들이 이 표 한 곳을
 #: 본다 — 다음 이사(S07 · Claude 계열)는 이 표의 줄만 고친다.
 FEATURE_MODULES = {

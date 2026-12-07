@@ -30,7 +30,6 @@
 from __future__ import annotations
 
 import argparse
-import ast
 import html
 import io
 import os
@@ -111,7 +110,7 @@ SECTIONS: list[tuple[str, str]] = [
     ("시나리오 · 기능 설계", "기능별 시나리오 · 타당성 검토 · 설계안"),
     ("조사 · 트러블슈팅", "장애 조사 기록과 대처 절차"),
     ("세션 교훈", "세션별 LESSONS 누적 기록"),
-    ("플러그인", "pytmuxlib/plugins 하위 플러그인 문서"),
+    ("기능", "기능 패키지별 문서(pytmuxlib/<기능>/README.md)"),
     ("테스트 · 도구", "테스트 스위트 · 픽스처 · 보조 도구 · 스킬"),
     ("에이전트 메모", "에이전트 영속 메모리 색인"),
     ("기타", "위 분류에 들지 않는 문서"),
@@ -119,38 +118,34 @@ SECTIONS: list[tuple[str, str]] = [
 SECTION_ORDER = {name: i for i, (name, _) in enumerate(SECTIONS)}
 
 
-def _plugin_dirs() -> dict[str, str]:
-    """`{저장소 상대 디렉터리: 옛 플러그인 이름}` — 기능 목록 `PLUGIN_MODULES` 에서 **소스로** 읽는다.
+# 기능 목록은 한 자리(`scripts/feature_list.py`)에서 읽는다 — `FEATURE_PACKAGES` 우선, 없으면 옛
+# `PLUGIN_MODULES`(S13b 가 그 뒷길을 지운다). 문서 빌드는 정본을 import 하지 않는다.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from feature_list import feature_modules  # noqa: E402
+
+
+def _feature_dirs() -> dict[str, str]:
+    """`{저장소 상대 디렉터리: 정렬 이름}` — 기능 README·`screenshot.svg` 는 **제 패키지 옆**에 산다.
 
     기능 패키지는 `pytmuxlib/plugins/` 밖으로 이사했다(pytmux-805 S06). 디렉터리 접두로만
-    분류하면 이사한 README 가 「기타」로 샌다. 옛 이름은 정렬 순서를 지키는 데 쓴다 —
-    이사 전 이 섹션은 `plugins/` 아래 디렉터리 이름 순이었다."""
+    분류하면 이사한 README 가 「기타」로 샌다. 정렬 이름은 이사 전 차례(옛 디렉터리 이름 순)를
+    지키는 데만 쓴다 — 화면에 찍히지 않는다."""
     old_names = {"pytmuxlib.ime": "ime-indicator",
                  "pytmuxlib.p4changes": "p4-show-submitted-changelists"}
-    try:
-        with open(os.path.join(REPO, "pytmuxlib", "plugins", "__init__.py"), encoding="utf-8") as fp:
-            tree = ast.parse(fp.read())
-    except (OSError, SyntaxError):
-        return {}
-    mods = ()
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-                isinstance(t, ast.Name) and t.id == "PLUGIN_MODULES" for t in node.targets):
-            mods = ast.literal_eval(node.value)
-    return {m.replace(".", "/"): old_names.get(m, m.split(".")[-1]) for m in mods}
+    return {m.replace(".", "/"): old_names.get(m, m.split(".")[-1]) for m in feature_modules()}
 
 
-_PLUGIN_DIRS = _plugin_dirs()
+_FEATURE_DIRS = _feature_dirs()
 
 
-def _plugin_of(d: str) -> str | None:
-    """문서 디렉터리 → 그 기능의 옛 플러그인 이름(기능 문서가 아니면 `None`)."""
-    for pdir, old in _PLUGIN_DIRS.items():
-        if d == pdir or d.startswith(pdir + "/"):
-            return old
-    if d.startswith("pytmuxlib/plugins"):
-        return d[len("pytmuxlib/plugins/"):].split("/")[0]
-    return None
+def _feature_of(d: str) -> str | None:
+    """문서 디렉터리 → 그 기능의 정렬 이름(기능 문서가 아니면 `None`). 가장 깊은 패키지가 이긴다
+    (`pytmuxlib/claude/usageview` 는 `pytmuxlib/claude` 가 아니라 제 것)."""
+    best = None
+    for pdir, key in _FEATURE_DIRS.items():
+        if (d == pdir or d.startswith(pdir + "/")) and (best is None or len(pdir) > len(best[0])):
+            best = (pdir, key)
+    return best[1] if best else None
 
 
 def classify(rel: str) -> str:
@@ -165,8 +160,8 @@ def classify(rel: str) -> str:
         return "시작하기"
     if rel == "MEMORY.md" or d == "memory":
         return "에이전트 메모"
-    if _plugin_of(d) is not None:
-        return "플러그인"
+    if _feature_of(d) is not None:
+        return "기능"
     if d.startswith("tests") or d.startswith("tools") or d.startswith(".claude") or d.startswith("scripts"):
         return "테스트 · 도구"
     if d.startswith("docs/internal/benchmark"):
@@ -225,7 +220,7 @@ def sort_key_for(doc: Doc) -> tuple:
             y, mo, d, suf = m.groups()
             inv = 99999999 - int(f"{y}{mo}{d}")
             return (rank, f"{inv:08d}", suf, stem, "")
-    return (rank, stem.lower(), "", stem, _plugin_of(os.path.dirname(doc.src)) or "")
+    return (rank, stem.lower(), "", stem, _feature_of(os.path.dirname(doc.src)) or "")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

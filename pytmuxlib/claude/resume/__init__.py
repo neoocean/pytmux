@@ -71,144 +71,137 @@ def request_claude_sessions(app):
     app.send_cmd("claude_list_sessions")
 
 
-class _ClaudeResumePlugin:
-    name = "claude-resume"
-    description = "Claude Code 세션 리줌 피커(목록→새 탭에서 리줌)"
-    category = "Claude"
+NAME = "claude-resume"
 
-    # ---- 클라이언트 측 ----
-    def attach_client(self, app):
-        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
-    def handle_command(self, app, c, args):
-        if c in _ALIASES:
-            app.request_claude_sessions()
-            return True
-        return False
-
-    def handle_message(self, app, msg):
-        if msg.get("t") == "claude_sessions":
-            if not getattr(app, "_want_claude_sessions", False):
-                return True                 # 요청 안 했는데 온 응답은 무시(방어)
-            app._want_claude_sessions = False
-            from .screen import ClaudeResumeScreen
-            app.push_screen(ClaudeResumeScreen(msg.get("sessions") or []))
-            return True
-        return False
-
-    # ---- 서버 측 ----
-    def handle_server_request(self, server, sess, action, msg):
-        if action == "claude_list_sessions":
-            # ★ **executor 로** 나간다. 이 훑기는 `~/.claude/projects` 의 jsonl 을 전부
-            #   읽어 이 머신에서 실측 **5.5초**다(세션 300개) — 루프에서 하면 그 동안
-            #   모든 패널의 출력이 멎는다(단일 스레드 asyncio). 종전에는 그대로 루프에서
-            #   했고, 증상이 "리줌 목록을 열면 pytmux 가 잠깐 먹통"이라 원인이 이 훅으로
-            #   안 보였다(2026-08-02 화면 스펙을 붙이며 시간을 재다 드러났다).
-            return self._list_sessions()
-        if action == "claude_resume_session":
-            self._resume(server, sess, msg.get("session_id"), msg.get("cwd"))
-            return None
-        return None
-
-    def _list_sessions(self):
-        import asyncio
-        from . import sessions
-        return asyncio.get_event_loop().run_in_executor(
-            None, lambda: {"t": "claude_sessions",
-                           "sessions": sessions.list_sessions(limit=_LIST_LIMIT)})
-
-    def _resume(self, server, sess, session_id, cwd):
-        """그 세션의 원래 디렉토리에서 새 탭을 열고 리줌 명령을 주입한다. 했으면 True.
-
-        **정본과 네이티브 클라가 같이 부른다** — 한쪽만 고치면 "GUI 에서만 cd 가 안
-        된다" 같은 것이 생긴다(사용자 결정: cd 후 리줌)."""
-        cmd = resume_command(session_id)
-        if cmd is None:
-            return False                    # 위생 실패 — 아무것도 안 함
-        server.new_window(sess, path=cwd)
-        win = sess.active_window
-        pane = win.active_pane if win else None
-        try:
-            if pane is not None and pane.pty is not None:
-                pane.pty.write(cmd.encode("utf-8"))
-        except OSError:
-            pass
-        # 새 탭이 보이도록 세션 전 클라에 전체 동기화 방송.
-        server._broadcast_session(sess)
+# ---- 클라이언트 측 ----
+def handle_command(app, c, args):
+    if c in _ALIASES:
+        app.request_claude_sessions()
         return True
+    return False
 
-    # ---- 서버 측: 화면 스펙(Tier C) ----
-    #
-    # 정본은 위 `handle_message` 에서 자기 Textual 피커를 띄운다. 네이티브 클라는
-    # 파이썬을 못 읽으므로 **무엇을 그릴지**를 스펙으로 준다 — 목록의 자료도 리줌하는
-    # 손도 위와 **같은 함수**라, 두 클라에서 다른 세션이 보이거나 다른 디렉토리에서
-    # 열릴 자리가 없다.
-    def plugin_screen(self, server, sess, req):
-        do = req.get("do")
-        if do == "open":
-            if req.get("name") not in _ALIASES:
-                return None                 # 내 이름이 아니다
-            return self._open_spec(req.get("state") or {})
-        if req.get("id") != "claude-resume":
-            return None
-        if do == "resume":
-            sid = str(req.get("input") or "")
-            # cwd 는 **목록을 만들 때 적어 둔 것**을 쓴다(그 클라의 화면 상태 —
-            # 설계 Tier C · P5). 여기서 다시 훑으면 수백 개 jsonl 을 두 번 읽는다.
-            cwd = (((req.get("state") or {}).get("claude-resume") or {})
-                   .get("cwds") or {}).get(sid)
-            self._resume(server, sess, sid, cwd)
-            # ★ 정본 `_resume` 은 고른 뒤 「새 탭에서 세션 리줌: …」 안내를 띄운다(pytmux-614).
-            #   종전 GUI 길은 아무 말 없이 닫혀, 새 탭이 뜰 때까지 무엇이 일어나는지 몰랐다.
-            #   서버발 글이라 키+재료로 싣는다(클라가 제 로케일로 짓는다).
-            title = str((((req.get("state") or {}).get("claude-resume") or {})
-                         .get("titles") or {}).get(sid) or "")
-            text, _spec = i18n.phrase("cresume.opening", title=title)
-            return [{"t": "plugin_screen_close", "id": "claude-resume"},
-                    {"t": "notice", "sev": "info", "key": "cresume.opening",
-                     "kw": {"title": title}, "text": text}]
-        if do == "close":
-            return {"t": "plugin_screen_close", "id": "claude-resume"}
+
+def handle_message(app, msg):
+    if msg.get("t") == "claude_sessions":
+        if not getattr(app, "_want_claude_sessions", False):
+            return True                 # 요청 안 했는데 온 응답은 무시(방어)
+        app._want_claude_sessions = False
+        from .screen import ClaudeResumeScreen
+        app.push_screen(ClaudeResumeScreen(msg.get("sessions") or []))
+        return True
+    return False
+
+
+# ---- 서버 측 ----
+def handle_server_request(server, sess, action, msg):
+    if action == "claude_list_sessions":
+        # ★ **executor 로** 나간다. 이 훑기는 `~/.claude/projects` 의 jsonl 을 전부
+        #   읽어 이 머신에서 실측 **5.5초**다(세션 300개) — 루프에서 하면 그 동안
+        #   모든 패널의 출력이 멎는다(단일 스레드 asyncio). 종전에는 그대로 루프에서
+        #   했고, 증상이 "리줌 목록을 열면 pytmux 가 잠깐 먹통"이라 원인이 이 훅으로
+        #   안 보였다(2026-08-02 화면 스펙을 붙이며 시간을 재다 드러났다).
+        return _list_sessions()
+    if action == "claude_resume_session":
+        _resume(server, sess, msg.get("session_id"), msg.get("cwd"))
         return None
-
-    async def _open_spec(self, state):
-        """세션 목록 스펙. 훑기는 **executor 로** 나간다 — `~/.claude/projects` 전체를
-        읽는 일이라 루프에서 하면 그동안 모든 패널이 멎는다."""
-        import time
-        found = (await self._list_sessions())["sessions"]
-        # 고른 줄로 리줌할 때 쓸 cwd 를 적어 둔다(위 `resume` 주석).
-        mine = state.setdefault("claude-resume", {})
-        mine["cwds"] = {s["id"]: s.get("cwd") for s in found}
-        # 「여는 중」 안내에 쓸 제목도 같이(정본 `cresume.opening` 의 `title`).
-        mine["titles"] = {s["id"]: s.get("title", "") for s in found}
-
-        def when(mtime):
-            try:
-                return time.strftime("%m-%d %H:%M", time.localtime(mtime or 0))
-            except (ValueError, OSError, TypeError):
-                return ""
-
-        return {
-            "t": "plugin_screen", "id": "claude-resume", "kind": "list",
-            # ⚠ 손으로 적으면 게이트가 못 본다(2026-08-02o) — 카탈로그가 곧 영어 표다.
-            "title": i18n.t("cresume.title"),
-            "hint": i18n.t("cresume.hint"),
-            # `key` 는 그 줄의 **뜻**(세션 id)이다 — 자리로 가리키면 목록이 바뀔 때
-            # 엉뚱한 세션이 열린다.
-            # ★ 칸 차례는 정본 줄(`ClaudeResumeScreen._row`)과 같다 — `시각 · 프로젝트 · 제목`
-            #   (pytmux-614). 제목이 없으면 정본처럼 빈 칸이다(id 로 대신하지 않는다).
-            "rows": [{"key": s["id"], "label": when(s.get("mtime")),
-                      "cols": [s.get("project") or "", s.get("title") or ""]}
-                     for s in found],
-            "selected": 0,
-            "keys": {"enter": "resume"},
-            "note": "" if found else i18n.t("cresume.none"),
-        }
+    return None
 
 
-PLUGIN = _ClaudeResumePlugin()
+def _list_sessions():
+    import asyncio
+    from . import sessions
+    return asyncio.get_event_loop().run_in_executor(
+        None, lambda: {"t": "claude_sessions",
+                       "sessions": sessions.list_sessions(limit=_LIST_LIMIT)})
 
-# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
-# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
-handle_command = PLUGIN.handle_command
-handle_message = PLUGIN.handle_message
+
+def _resume(server, sess, session_id, cwd):
+    """그 세션의 원래 디렉토리에서 새 탭을 열고 리줌 명령을 주입한다. 했으면 True.
+
+    **정본과 네이티브 클라가 같이 부른다** — 한쪽만 고치면 "GUI 에서만 cd 가 안
+    된다" 같은 것이 생긴다(사용자 결정: cd 후 리줌)."""
+    cmd = resume_command(session_id)
+    if cmd is None:
+        return False                    # 위생 실패 — 아무것도 안 함
+    server.new_window(sess, path=cwd)
+    win = sess.active_window
+    pane = win.active_pane if win else None
+    try:
+        if pane is not None and pane.pty is not None:
+            pane.pty.write(cmd.encode("utf-8"))
+    except OSError:
+        pass
+    # 새 탭이 보이도록 세션 전 클라에 전체 동기화 방송.
+    server._broadcast_session(sess)
+    return True
+
+
+# ---- 서버 측: 화면 스펙(Tier C) ----
+#
+# 정본은 위 `handle_message` 에서 자기 Textual 피커를 띄운다. 네이티브 클라는
+# 파이썬을 못 읽으므로 **무엇을 그릴지**를 스펙으로 준다 — 목록의 자료도 리줌하는
+# 손도 위와 **같은 함수**라, 두 클라에서 다른 세션이 보이거나 다른 디렉토리에서
+# 열릴 자리가 없다.
+def plugin_screen(server, sess, req):
+    do = req.get("do")
+    if do == "open":
+        if req.get("name") not in _ALIASES:
+            return None                 # 내 이름이 아니다
+        return _open_spec(req.get("state") or {})
+    if req.get("id") != "claude-resume":
+        return None
+    if do == "resume":
+        sid = str(req.get("input") or "")
+        # cwd 는 **목록을 만들 때 적어 둔 것**을 쓴다(그 클라의 화면 상태 —
+        # 설계 Tier C · P5). 여기서 다시 훑으면 수백 개 jsonl 을 두 번 읽는다.
+        cwd = (((req.get("state") or {}).get("claude-resume") or {})
+               .get("cwds") or {}).get(sid)
+        _resume(server, sess, sid, cwd)
+        # ★ 정본 `_resume` 은 고른 뒤 「새 탭에서 세션 리줌: …」 안내를 띄운다(pytmux-614).
+        #   종전 GUI 길은 아무 말 없이 닫혀, 새 탭이 뜰 때까지 무엇이 일어나는지 몰랐다.
+        #   서버발 글이라 키+재료로 싣는다(클라가 제 로케일로 짓는다).
+        title = str((((req.get("state") or {}).get("claude-resume") or {})
+                     .get("titles") or {}).get(sid) or "")
+        text, _spec = i18n.phrase("cresume.opening", title=title)
+        return [{"t": "plugin_screen_close", "id": "claude-resume"},
+                {"t": "notice", "sev": "info", "key": "cresume.opening",
+                 "kw": {"title": title}, "text": text}]
+    if do == "close":
+        return {"t": "plugin_screen_close", "id": "claude-resume"}
+    return None
+
+
+async def _open_spec(state):
+    """세션 목록 스펙. 훑기는 **executor 로** 나간다 — `~/.claude/projects` 전체를
+    읽는 일이라 루프에서 하면 그동안 모든 패널이 멎는다."""
+    import time
+    found = (await _list_sessions())["sessions"]
+    # 고른 줄로 리줌할 때 쓸 cwd 를 적어 둔다(위 `resume` 주석).
+    mine = state.setdefault("claude-resume", {})
+    mine["cwds"] = {s["id"]: s.get("cwd") for s in found}
+    # 「여는 중」 안내에 쓸 제목도 같이(정본 `cresume.opening` 의 `title`).
+    mine["titles"] = {s["id"]: s.get("title", "") for s in found}
+
+    def when(mtime):
+        try:
+            return time.strftime("%m-%d %H:%M", time.localtime(mtime or 0))
+        except (ValueError, OSError, TypeError):
+            return ""
+
+    return {
+        "t": "plugin_screen", "id": "claude-resume", "kind": "list",
+        # ⚠ 손으로 적으면 게이트가 못 본다(2026-08-02o) — 카탈로그가 곧 영어 표다.
+        "title": i18n.t("cresume.title"),
+        "hint": i18n.t("cresume.hint"),
+        # `key` 는 그 줄의 **뜻**(세션 id)이다 — 자리로 가리키면 목록이 바뀔 때
+        # 엉뚱한 세션이 열린다.
+        # ★ 칸 차례는 정본 줄(`ClaudeResumeScreen._row`)과 같다 — `시각 · 프로젝트 · 제목`
+        #   (pytmux-614). 제목이 없으면 정본처럼 빈 칸이다(id 로 대신하지 않는다).
+        "rows": [{"key": s["id"], "label": when(s.get("mtime")),
+                  "cols": [s.get("project") or "", s.get("title") or ""]}
+                 for s in found],
+        "selected": 0,
+        "keys": {"enter": "resume"},
+        "note": "" if found else i18n.t("cresume.none"),
+    }

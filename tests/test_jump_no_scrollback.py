@@ -76,13 +76,13 @@ async def test_a_failed_prompt_history_jump_is_told_to_the_client():
             sent.append(msg)
         srv._send_to = fake_send
         # 정본 경로(server_command) — 실패는 «handled» 이고 알림이 따로 간다.
-        r = ph.PLUGIN.server_command(srv, object(), sess, "ph_scroll_to", {"index": 0})
+        r = ph.server_command(srv, object(), sess, "ph_scroll_to", {"index": 0})
         assert r == "handled"
         await harness.wait_for(lambda: sent)
         assert sent[-1].get("key") == "ph.jump_fail", sent
         # GUI 경로(Tier C do=jump) — 닫기와 알림을 함께 돌려준다. 대체 화면이면 그 까닭.
         pane.alt_active = True
-        resp = ph.PLUGIN.plugin_screen(srv, sess, {"id": "prompt-history", "do": "jump",
+        resp = ph.plugin_screen(srv, sess, {"id": "prompt-history", "do": "jump",
                                                    "input": "0", "state": {}})
         assert isinstance(resp, list), resp
         assert resp[0]["t"] == "plugin_screen_close"

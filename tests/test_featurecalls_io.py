@@ -26,11 +26,11 @@ from pytmuxlib.claude import exitbang, namesync, prompthistory, resume
 from pytmuxlib.model import Pane
 
 _FEATURES = {
-    "blocks": blocks.PLUGIN, "claude-code": claude.PLUGIN,
-    "claude-exit-bang": exitbang.PLUGIN, "claude-name-sync": namesync.PLUGIN,
-    "claude-prompt-history": prompthistory.PLUGIN, "claude-resume": resume.PLUGIN,
-    "ime-indicator": ime.PLUGIN, "mdir": mdir.PLUGIN, "ncd": ncd.PLUGIN,
-    "p4-show-submitted-changelists": p4changes.PLUGIN, "rec": rec.PLUGIN,
+    "blocks": blocks, "claude-code": claude,
+    "claude-exit-bang": exitbang, "claude-name-sync": namesync,
+    "claude-prompt-history": prompthistory, "claude-resume": resume,
+    "ime-indicator": ime, "mdir": mdir, "ncd": ncd,
+    "p4-show-submitted-changelists": p4changes, "rec": rec,
 }
 
 #: ★ 골든 차례표 — 종전 레지스트리가 훅마다 부르던 기능과 그 차례. 줄을 바꾸는 것은 동작을 바꾸는 것이다.
@@ -48,7 +48,7 @@ EXPECTED = {
 
 
 @contextlib.contextmanager
-def _class_patched(cls, name, value):
+def _feature_patched(cls, name, value):
     saved = cls.__dict__[name]
     setattr(cls, name, value)
     try:
@@ -75,10 +75,10 @@ async def test_call_order_matches_the_golden_table():
         log = []
         stack = []
         for name in want:
-            cls = type(_FEATURES[name])
+            cls = _FEATURES[name]
             assert hook in cls.__dict__, (hook, name, "기능이 그 훅을 안 가진다")
-            stack.append(_class_patched(
-                cls, hook, lambda self, *a, _n=name, **k: log.append(_n)))
+            stack.append(_feature_patched(
+                cls, hook, lambda *a, _n=name, **k: log.append(_n)))
         for cm in stack:
             cm.__enter__()
         try:
@@ -91,58 +91,58 @@ async def test_call_order_matches_the_golden_table():
 
 async def test_golden_table_matches_the_old_registry_order():
     """골든 표 = 종전 `Registry` 가 발견 차례대로 순회하던 결과(S13 이 레지스트리를 지울 때까지)."""
-    from pytmuxlib import plugins
-    reg = plugins.load()
+    # pytmux-812 S13a: 레지스트리 대신 기능 모듈을 `FEATURE_PACKAGES` 차례로 훑는다(레지스트리
+    # 순회와 같은 답 — 레지스트리는 S13b 에서 지운다).
+    from pytmuxlib import features
+    mods = features.import_all()
     for hook, want in EXPECTED.items():
-        got = [p.name for p in reg.plugins if getattr(p, hook, None) is not None]
+        got = [p.NAME for p in mods if getattr(p, hook, None) is not None]
         assert got == want, (hook, got, want)
     # 구현이 0 이라 호출 자리째 지운 훅 — 누가 다시 달면 여기서 운다(자리를 되살려야 한다).
     for hook in ("server_filter_rows", "server_pending"):
-        assert not [p.name for p in reg.plugins if getattr(p, hook, None)], hook
-    # 블록·꼬리 출처: claude(턴) 가 blocks(셸 통합)보다 구체적이다(종전 blocks_rank).
-    assert [p.name for p in reg._blocks_sources() if getattr(p, "blocks_wire", None)] == \
-        ["claude-code", "blocks"]
-    assert [p.name for p in reg.plugins if getattr(p, "blocks_dirty", None)] == \
-        ["blocks", "claude-code"]
-    assert [p.name for p in reg.plugins if getattr(p, "claude_tail", None)] == ["claude-code"]
-
+        assert not [p.NAME for p in mods if getattr(p, hook, None)], hook
+    # 블록·꼬리 출처: 둘 다 `blocks_wire` 를 낸다 — 차례(claude 턴 먼저)는 `fio.pane_blocks` 가
+    # 정하고 `test_pane_blocks_prefers_the_claude_turns...` 가 잰다(종전 blocks_rank).
+    assert [p.NAME for p in mods if getattr(p, "blocks_wire", None)] == ["blocks", "claude-code"]
+    assert [p.NAME for p in mods if getattr(p, "blocks_dirty", None)] == ["blocks", "claude-code"]
+    assert [p.NAME for p in mods if getattr(p, "claude_tail", None)] == ["claude-code"]
 
 async def test_return_rules():
     srv = object()
     # server_scan — 하나라도 True 면 True, 셋 다 부른다.
     calls = []
-    with _class_patched(type(claude.PLUGIN), "server_scan",
-                        lambda self, *a: calls.append("cc") or True), \
-            _class_patched(type(exitbang.PLUGIN), "server_scan",
-                           lambda self, *a: calls.append("xb") or False), \
-            _class_patched(type(namesync.PLUGIN), "server_scan",
-                           lambda self, *a: calls.append("ns") or False):
+    with _feature_patched(claude, "server_scan",
+                        lambda *a: calls.append("cc") or True), \
+            _feature_patched(exitbang, "server_scan",
+                           lambda *a: calls.append("xb") or False), \
+            _feature_patched(namesync, "server_scan",
+                           lambda *a: calls.append("ns") or False):
         assert fio.server_scan(srv, None, None) is True
     assert calls == ["cc", "xb", "ns"]
     # server_input_filter — None 이면 원본, 바이트면 그것(빈 바이트 = 삼킴).
-    with _class_patched(type(exitbang.PLUGIN), "server_input_filter", lambda self, s, p, d: None):
+    with _feature_patched(exitbang, "server_input_filter", lambda s, p, d: None):
         assert fio.server_input_filter(srv, None, b"abc") == b"abc"
-    with _class_patched(type(exitbang.PLUGIN), "server_input_filter", lambda self, s, p, d: b""):
+    with _feature_patched(exitbang, "server_input_filter", lambda s, p, d: b""):
         assert fio.server_input_filter(srv, None, b"abc") == b""
     # server_control — 첫 비-None(blocks 가 먼저).
-    with _class_patched(type(blocks.PLUGIN), "server_control", lambda self, *a: "B"), \
-            _class_patched(type(claude.PLUGIN), "server_control", lambda self, *a: "C"):
+    with _feature_patched(blocks, "server_control", lambda *a: "B"), \
+            _feature_patched(claude, "server_control", lambda *a: "C"):
         assert fio.server_control(srv, None, "x", []) == "B"
-    with _class_patched(type(blocks.PLUGIN), "server_control", lambda self, *a: None), \
-            _class_patched(type(claude.PLUGIN), "server_control", lambda self, *a: "C"):
+    with _feature_patched(blocks, "server_control", lambda *a: None), \
+            _feature_patched(claude, "server_control", lambda *a: "C"):
         assert fio.server_control(srv, None, "x", []) == "C"
     # 실물: 어느 기능도 모르는 명령은 None(코어가 unknown).
     assert fio.server_control(srv, None, "no-such-control", []) is None
     # server_status — prompthistory 에만 client= 가 간다.
     seen = {}
-    with _class_patched(type(prompthistory.PLUGIN), "server_status",
-                        lambda self, s, ss, w, m, f, client=None: seen.update(ph=client)), \
-            _class_patched(type(claude.PLUGIN), "server_status",
-                           lambda self, s, ss, w, m, f: seen.update(cc=True)), \
-            _class_patched(type(ime.PLUGIN), "server_status",
-                           lambda self, s, ss, w, m, f: seen.update(ime=True)), \
-            _class_patched(type(rec.PLUGIN), "server_status",
-                           lambda self, s, ss, w, m, f: seen.update(rec=True)):
+    with _feature_patched(prompthistory, "server_status",
+                        lambda s, ss, w, m, f, client=None: seen.update(ph=client)), \
+            _feature_patched(claude, "server_status",
+                           lambda s, ss, w, m, f: seen.update(cc=True)), \
+            _feature_patched(ime, "server_status",
+                           lambda s, ss, w, m, f: seen.update(ime=True)), \
+            _feature_patched(rec, "server_status",
+                           lambda s, ss, w, m, f: seen.update(rec=True)):
         marker = object()
         fio.server_status(srv, None, None, {}, True, client=marker)
     assert seen == {"ph": marker, "cc": True, "ime": True, "rec": True}, seen
@@ -150,13 +150,20 @@ async def test_return_rules():
 
 async def test_plugin_command_action_matches_the_registry_for_every_tool_name():
     from pytmuxlib import clientutil as cu
-    from pytmuxlib import plugins
-    reg = plugins.load()
+    from pytmuxlib import features
+    owners = [m for m in features.import_all() if hasattr(m, "plugin_command_action")]
+
+    def old_loop(name, args):          # 종전 `Registry.plugin_command_action` — 첫 비-None
+        for m in owners:
+            r = m.plugin_command_action(name, args)
+            if r is not None:
+                return r
+        return None
     names = [n for n, *_r in list(cu.COMMANDS) + list(cu.TOOL_COMMANDS)]
     mapped = 0
     for name in names:
         for args in ([], ["on"], ["off"], ["2"], ["-c"], ["make", "x"]):
-            want = reg.plugin_command_action(name, args)
+            want = old_loop(name, args)
             assert fio.plugin_command_action(name, args) == want, (name, args)
             mapped += want is not None
     assert mapped > 20, mapped        # 오라클이 헛돌지 않게(사상이 실제로 있다)
@@ -165,16 +172,16 @@ async def test_plugin_command_action_matches_the_registry_for_every_tool_name():
 async def test_pane_blocks_prefers_the_claude_turns_and_clears_both_dirty_marks():
     pane = Pane(-1, -1, 20, 5)
     with patched(blocks, blocks_wire=lambda p: [{"src": "shell"}]):
-        with _class_patched(type(claude.PLUGIN), "blocks_wire",
-                            staticmethod(lambda p: [{"src": "turn"}])):
+        with _feature_patched(claude, "blocks_wire",
+                            lambda p: [{"src": "turn"}]):
             assert fio.pane_blocks(pane) == [{"src": "turn"}]
-        with _class_patched(type(claude.PLUGIN), "blocks_wire", staticmethod(lambda p: None)):
+        with _feature_patched(claude, "blocks_wire", lambda p: None):
             assert fio.pane_blocks(pane) == [{"src": "shell"}]
     # dirty: blocks 의 표식 + claude 의 표식 — 둘 다 묻고 둘 다 내린다.
     cleared = []
-    with _class_patched(type(claude.PLUGIN), "blocks_dirty", staticmethod(lambda p: True)), \
-            _class_patched(type(claude.PLUGIN), "clear_blocks_dirty",
-                           staticmethod(lambda p: cleared.append("cc"))):
+    with _feature_patched(claude, "blocks_dirty", lambda p: True), \
+            _feature_patched(claude, "clear_blocks_dirty",
+                           lambda p: cleared.append("cc")):
         pane._blocks_dirty = True
         assert fio.pane_blocks_changed(pane) is True
         assert pane._blocks_dirty is False and cleared == ["cc"]
@@ -222,7 +229,7 @@ def _request_actions():
     gen, _root = _gen_command_fixture()
     out = {}
     for name, plugin in _FEATURES.items():
-        src_path = inspect.getsourcefile(type(plugin))
+        src_path = inspect.getsourcefile(plugin)
         text = open(src_path, encoding="utf-8").read()
         body = gen._method_source(text, "handle_server_request")
         if body is None:
@@ -245,8 +252,10 @@ async def test_every_feature_request_is_a_handled_table_row():
 async def test_relay_set_holds_the_old_feature_contributions():
     """종전 `Registry.relay_actions()`(claude 4 · mdir 4)가 정적 집합에 있다 — 원격 보기 중
     같은 명령이 계속 상류로 중계된다."""
-    from pytmuxlib import plugins, serverremote
-    old = plugins.load().relay_actions()
+    from pytmuxlib import features, serverremote
+    old = set()
+    for m in features.import_all():
+        old |= set(getattr(m, "relay_actions", None) or ())
     assert old == {"set_prompt_clear", "request_token_log", "jump_prompt", "token_sync",
                    "request_mdir_list", "request_mdir_op", "request_mdir_view",
                    "request_mdir_arc"}, old
@@ -297,17 +306,17 @@ async def test_feature_rows_answer_the_way_the_directive_said():
         assert await run("set_ime_indicator", value=False) == [("bcast",), ("full",)]
         assert srv.ime_show is False
         # send_full → full 만
-        with _class_patched(type(rec.PLUGIN), "server_command",
-                            lambda self, s, c, ss, a, m: "send_full"):
+        with _feature_patched(rec, "server_command",
+                            lambda s, c, ss, a, m: "send_full"):
             assert await run("set_capture", value=False) == [("full",)]
         # handled → 아무것도
         assert await run("set_prompt_clear_message", msg="x") == []
         # DYNAMIC(ph_scroll_to) — 기능이 고른 대로
-        with _class_patched(type(prompthistory.PLUGIN), "server_command",
-                            lambda self, s, c, ss, a, m: "broadcast"):
+        with _feature_patched(prompthistory, "server_command",
+                            lambda s, c, ss, a, m: "broadcast"):
             assert await run("ph_scroll_to", index=0) == [("bcast",), ("full",)]
-        with _class_patched(type(prompthistory.PLUGIN), "server_command",
-                            lambda self, s, c, ss, a, m: "handled"):
+        with _feature_patched(prompthistory, "server_command",
+                            lambda s, c, ss, a, m: "handled"):
             assert await run("ph_scroll_to", index=0) == []
         # 모르는 액션 → 아무것도(종전에도 훅이 아무도 안 받으면 조용히 끝났다)
         assert await run("no_such_action_s10") == []
@@ -315,8 +324,8 @@ async def test_feature_rows_answer_the_way_the_directive_said():
 
 async def test_a_directive_that_disagrees_with_the_table_raises():
     async with _captured_server() as (_srv, _client, run):
-        with _class_patched(type(ime.PLUGIN), "server_command",
-                            lambda self, s, c, ss, a, m: "send_full"):
+        with _feature_patched(ime, "server_command",
+                            lambda s, c, ss, a, m: "send_full"):
             try:
                 await run("set_ime_indicator")
             except RuntimeError as e:
@@ -330,12 +339,12 @@ async def test_request_rows_reply_to_the_requester_only():
         async def slow():
             return {"t": "nc_list", "dirs": []}
 
-        with _class_patched(type(ncd.PLUGIN), "handle_server_request",
-                            lambda self, s, ss, a, m: slow()):
+        with _feature_patched(ncd, "handle_server_request",
+                            lambda s, ss, a, m: slow()):
             got = await run("request_nc_list", _req_token=7)      # awaitable → 기다린다
         assert got == [("to", {"t": "nc_list", "dirs": [], "_req_token": 7})], got
-        with _class_patched(type(resume.PLUGIN), "handle_server_request",
-                            lambda self, s, ss, a, m: None):
+        with _feature_patched(resume, "handle_server_request",
+                            lambda s, ss, a, m: None):
             assert await run("claude_resume_session") == []        # None → 회신 없음
         got = await run("namesync_get")                            # 실물 — dict 회신
         assert len(got) == 1 and got[0][1]["t"] == "namesync_config", got
@@ -349,8 +358,8 @@ async def test_plugin_cmd_reaches_feature_rows_through_the_table():
             [("bcast",), ("full",)]
         assert srv.ime_show is False
         with patched(fio, plugin_command_action=lambda n, a: ("set_capture", {"value": None})), \
-                _class_patched(type(rec.PLUGIN), "server_command",
-                               lambda self, s, c, ss, a, m: "send_full"):
+                _feature_patched(rec, "server_command",
+                               lambda s, c, ss, a, m: "send_full"):
             assert await run("plugin_cmd", name="whatever") == [("full",)]
 
 

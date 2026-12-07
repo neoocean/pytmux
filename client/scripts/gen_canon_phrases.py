@@ -34,11 +34,15 @@ def main():
     args = ap.parse_args()
     os.environ.pop("NO_COLOR", None)
     sys.path.insert(0, os.path.abspath(args.pytmux))
-    from pytmuxlib import i18n, plugins
+    from pytmuxlib import features, i18n
     # 코어 밖에서 자기 글을 `register` 하는 정본 모듈 — `debug-stats` 판(`clientdiag`)의 `diag.*`.
     from pytmuxlib import clientdiag  # noqa: F401
+    # 정본 클라 표(`clientutil` — 명령·설정·분류 라벨)도 import 시점에 `register` 한다. 종전에는
+    # ime 기능이 그것을 최상단에서 읽어 기능 import 에 **우연히** 딸려 왔다 — ime 가 지연
+    # import 로 바뀐 뒤(rich 없는 서버 덩어리 · pytmux-812 S13a)로는 여기서 명시로 싣는다.
+    from pytmuxlib import clientutil  # noqa: F401
 
-    plugins.load()
+    features.import_all()
     ko = dict(i18n._CATALOG.get("ko", {}))
     en = dict(i18n._CATALOG.get("en", {}))
     if len(ko) < 300 or len(en) < 300:

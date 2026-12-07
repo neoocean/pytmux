@@ -45,9 +45,9 @@ pub enum TabSpot {
 /// 하단 배지 한 칸.
 ///
 /// 파이썬 상태줄의 버튼 동선(`_status_buttons`)과 **같은 자리·같은 차례**다(pytmux-604).
-/// 저쪽의 `model`·`usage`·`rec`·`perm` 은 플러그인이 채우는 칸이라 종전에는 «우리에게는
+/// 저쪽의 `model`·`usage`·`rec`·`perm` 은 기능이 채우는 칸이라 종전에는 «우리에게는
 /// 없다»고 뺐는데, 이제 서버가 자료로 준다(표식의 `nav` · 권한모드 자리의 `nav`) — 그
-/// 둘이 [`Badge::Plugin`]·[`Badge::Perm`] 이다. 무엇을 여는지는 서버 자료가 말하므로
+/// 둘이 [`Badge::ServerMark`]·[`Badge::Perm`] 이다. 무엇을 여는지는 서버 자료가 말하므로
 /// [`Badge::action`] 이 `None` 이고 뷰가 연다([`ChromeKey::Activate`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Badge {
@@ -64,7 +64,7 @@ pub enum Badge {
     /// 달력 오버레이 토글.
     Calendar,
     /// 서버가 낸 상태줄 표식 하나(`plugin_badges` 의 자리 — `nav` 인 것: 정본 model·usage·rec).
-    Plugin(u8),
+    ServerMark(u8),
     /// 활성 패널의 권한모드 footer(정본 `perm` — 서버 자리 `zones` 의 `nav`).
     Perm,
     /// 수동으로 닫는 메시지(정본 `msg` · pytmux-638 ②). 그 메시지가 떠 있으면 정본 하단 동선은
@@ -81,11 +81,11 @@ impl Badge {
             Badge::Clock => "시계",
             Badge::Calendar => "달력",
             // 글자는 서버 자료다(표식의 글 · 패널의 footer) — 뷰가 그 자리를 강조한다.
-            Badge::Plugin(_) | Badge::Perm | Badge::Message => "",
+            Badge::ServerMark(_) | Badge::Perm | Badge::Message => "",
         })
     }
 
-    /// `Enter` 가 일으키는 일. 서버 자료로 서는 칸(`Plugin`·`Perm`)은 `None` — 무엇을
+    /// `Enter` 가 일으키는 일. 서버 자료로 서는 칸(`ServerMark`·`Perm`)은 `None` — 무엇을
     /// 여는지는 그 자료가 말하고 뷰가 연다([`ChromeKey::Activate`]).
     pub fn action(self) -> Option<Action> {
         Some(match self {
@@ -97,7 +97,7 @@ impl Badge {
             Badge::Clock => Action::ToggleClock,
             Badge::Calendar => Action::ToggleCalendar,
             // 메시지 닫기는 액션이 아니라 이 클라의 한 줄을 걷는 일이다 — 뷰가 한다.
-            Badge::Plugin(_) | Badge::Perm | Badge::Message => return None,
+            Badge::ServerMark(_) | Badge::Perm | Badge::Message => return None,
         })
     }
 }
@@ -185,15 +185,15 @@ pub enum ClickTarget {
     /// 액션 표를 안 지난다 — 지우는 것은 **이 클라의 표시**이고 서버도 정본도 그런
     /// 명령을 갖지 않는다(같은 이유로 종전 `FooterFold` 도 여기 있었다).
     DismissMessage,
-    /// 플러그인이 낸 상태줄 표식 `i` 번째(pytmux-20).
+    /// 서버가 낸 상태줄 표식 `i` 번째(pytmux-20 · 자료는 와이어 `plugin_badges`).
     ///
     /// 액션 표를 안 지난다 — **무엇이 열리는지는 서버가 정한다**(그 표식의 `do` 가
-    /// 플러그인 명령 이름을 싣는다). 우리 액션 열거형에 넣으면 그 표가 서버와 갈리고,
-    /// 플러그인을 지워도 이름이 여기 남는다(INV5 가 빚이라 부르는 것).
+    /// 서버 표면 명령 이름을 싣는다). 우리 액션 열거형에 넣으면 그 표가 서버와 갈리고,
+    /// 기능을 지워도 이름이 여기 남는다(INV5 가 빚이라 부르는 것).
     ///
     /// 자리로 가리키는 이유: 이름은 `String` 이라 이 열거형의 `Copy` 를 깬다. 자리는
     /// 그린 프레임 안의 것이고, 뷰가 누른 즉시 그 프레임의 목록에서 되찾는다.
-    PluginBadge(usize),
+    ServerMark(usize),
     /// 상태줄의 세션 이름(`#S`) 자리 — 누르면 **거기가 입력칸이 된다**(pytmux-3).
     ///
     /// 액션 표를 안 지난다. 여는 것이 화면이 아니라 **이 클라의 편집 상태**라 서버에
@@ -228,7 +228,7 @@ pub fn click(target: ClickTarget, ctx: &ChromeCtx) -> Option<Action> {
         ClickTarget::SysBadge(badge) => badge.action()?,
         ClickTarget::TabScroll { .. }
         | ClickTarget::DismissMessage
-        | ClickTarget::PluginBadge(_)
+        | ClickTarget::ServerMark(_)
         | ClickTarget::SessionName
         | ClickTarget::SessionCursor(_) => return None,
     })

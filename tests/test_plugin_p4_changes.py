@@ -214,7 +214,7 @@ async def test_count_clamped():
 def _registry_without_p4():
     found = plugins._discover()
     return plugins.Registry([p for p in found
-                             if getattr(p, "name", "") != plugin_mod.PLUGIN.name])
+                             if getattr(p, "NAME", "") != plugin_mod.NAME])
 
 
 async def test_contract_present_when_loaded():

@@ -20,7 +20,7 @@ viewer 의 웹 API 경로는 쓰지 않는다). 설계 근거: docs/internal/USA
 '데이터 없음' 안내만 보인다(플러그인끼리 하드 참조 금지, getattr 가드).
 
 무게: 이 __init__ 은 textual/rich/datetime 을 최상단에서 import 하지 않는다(서버
-프로세스도 plugins.load() 로 읽는다). 화면(screen)·오버레이(overlay)·시각 파서(reset)는
+프로세스도 features.import_all() 로 읽는다). 화면(screen)·오버레이(overlay)·시각 파서(reset)는
 실제로 쓸 때 메서드 안에서 지연 import 한다."""
 from __future__ import annotations
 
@@ -100,99 +100,89 @@ def open_usage_view(app, mode="popup"):
     app.push_screen(UsageScreen(full=(mode == "tab")))
 
 
-class _UsageViewPlugin:
-    name = "claude-token-usage-view"
-    description = "Claude 사용 한도 화면 + 다음 리셋 카운트다운"
-    category = "Claude"
+NAME = "claude-token-usage-view"
 
-    # ---- 클라이언트 측 ----
-    def attach_client(self, app):
-        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
-    def handle_command(self, app, c, args):
-        if c not in _ALIASES:
-            return False
-        mode = args[0].lower() if args else "popup"
-        if mode not in _MODES:
-            mode = "popup"
-        # 최신화 시도 — claude-code 의 server_command 가 처리(없으면 무응답·무에러).
-        # 팝업/탭은 1초 틱이, 오버레이는 다음 합성이 갱신값을 자동 반영한다.
-        app.send_cmd("refresh_usage")
-        app.open_usage_view(mode)
-        return True
-
-    # ---- 클라이언트 오버레이 훅(pane 모드) — clock/calendar 와 동일 계약 ----
-    def client_overlay(self, app, cells, W, H, active):
-        """켜진 패널을 한도 막대 + 카운트다운으로 덮는다(런 생성기 `cells.py` 의 그림을
-        `overlay.py` 가 셀 격자에 얹는다). 색은 **이름으로** 내려오고 여기서 이 클라의
-        테마로 푼다 — 시계·달력과 같은 규칙."""
-        if not getattr(app, "usage_view_panes", None):
-            return
-        from pytmuxlib.clientutil import theme_color
-        from .overlay import draw_usage_overlay
-        draw_usage_overlay(
-            cells, app.layout.get("panes", []), app.usage_view_panes, W, H,
-            lambda name: theme_color(app, name),
-            getattr(app.status, "usage_limits", None),
-            age_sec=getattr(app.status, "usage_age_sec", None))
-
-    # ---- 서버 측: 셀 기여(Tier B) ----
-    #
-    # 정본과 **같은 런**이다 — 그리는 규칙이 `cells.py` 한 벌이라서다(시계 08-02e ·
-    # 달력 08-02b 와 같은 모양). 다른 것은 도착 방식뿐: 정본은 자기 프로세스에서
-    # 격자에 얹고, 네이티브 클라는 같은 런을 서버에게서 받는다.
-    #
-    # 데이터는 **서버가 든다** — claude-code 가 그림자 `/usage` 로 긁어 `server._usage`
-    # 에 두고 status 로도 싣는다. 플러그인끼리 하드 참조는 금지라 `getattr` 로 부드럽게
-    # 읽는다(claude-code 가 없으면 안내 한 줄만 그려진다 — 빈 화면 금지).
-    def plugin_cells(self, server, sess, req):
-        from .cells import usage_cells
-        panes = [p for p in req.get("panes") or []
-                 if p["id"] in (req.get("overlays") or {}).get(
-                     "claude-token-usage-view", ())]
-        if not panes:
-            return []
-        return usage_cells(panes, getattr(server, "_usage", None),
-                           age_sec=self._usage_age(server))
-
-    def plugin_dim_panes(self, server, sess, req):
-        """오버레이가 켜진 패널은 **뒤를 흐리게** 한다(정본 `dim_pane` 과 같은 뜻).
-        딤은 있는 셀을 바꾸는 일이라 화면을 든 클라만 할 수 있다 — 서버는 어느
-        패널인지만 말한다."""
-        return sorted((req.get("overlays") or {}).get(
-            "claude-token-usage-view", ()))
-
-    @staticmethod
-    def _usage_age(server):
-        """실측 경과(초). claude-code 가 안 실었으면 None(신선도 줄이 안 붙는다).
-
-        `_usage_ts` 는 claude-code 가 실측 때마다 찍는 시각이고, status 의
-        `usage_age_sec`(정본 클라가 읽는 값)도 **같은 자리에서** 나온다 — 두 경로가
-        같은 신선도를 보게 하려고 이름을 빌린다(getattr 가드 = 플러그인 하드 참조 금지)."""
-        ts = getattr(server, "_usage_ts", None)
-        if not isinstance(ts, (int, float)):
-            return None
-        import time
-        return max(0, int(time.time() - ts))
-
-    def client_tick(self, app):
-        """1초마다 오버레이가 떠 있으면 True(코어가 재합성 → 카운트다운 갱신)."""
-        return bool(getattr(app, "usage_view_panes", None))
-
-    def client_close_overlay(self, app, pane_id):
-        """해당 패널의 usage 오버레이를 닫는다(Shift+ESC/패널 클릭). 닫았으면 True."""
-        cp = getattr(app, "usage_view_panes", None)
-        if cp and pane_id in cp:
-            cp.discard(pane_id)
-            return True
+# ---- 클라이언트 측 ----
+def handle_command(app, c, args):
+    if c not in _ALIASES:
         return False
+    mode = args[0].lower() if args else "popup"
+    if mode not in _MODES:
+        mode = "popup"
+    # 최신화 시도 — claude-code 의 server_command 가 처리(없으면 무응답·무에러).
+    # 팝업/탭은 1초 틱이, 오버레이는 다음 합성이 갱신값을 자동 반영한다.
+    app.send_cmd("refresh_usage")
+    app.open_usage_view(mode)
+    return True
 
 
-PLUGIN = _UsageViewPlugin()
+# ---- 클라이언트 오버레이 훅(pane 모드) — clock/calendar 와 동일 계약 ----
+def client_overlay(app, cells, W, H, active):
+    """켜진 패널을 한도 막대 + 카운트다운으로 덮는다(런 생성기 `cells.py` 의 그림을
+    `overlay.py` 가 셀 격자에 얹는다). 색은 **이름으로** 내려오고 여기서 이 클라의
+    테마로 푼다 — 시계·달력과 같은 규칙."""
+    if not getattr(app, "usage_view_panes", None):
+        return
+    from pytmuxlib.clientutil import theme_color
+    from .overlay import draw_usage_overlay
+    draw_usage_overlay(
+        cells, app.layout.get("panes", []), app.usage_view_panes, W, H,
+        lambda name: theme_color(app, name),
+        getattr(app.status, "usage_limits", None),
+        age_sec=getattr(app.status, "usage_age_sec", None))
 
-# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
-# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
-handle_command = PLUGIN.handle_command
-client_overlay = PLUGIN.client_overlay
-client_tick = PLUGIN.client_tick
-client_close_overlay = PLUGIN.client_close_overlay
+
+# ---- 서버 측: 셀 기여(Tier B) ----
+#
+# 정본과 **같은 런**이다 — 그리는 규칙이 `cells.py` 한 벌이라서다(시계 08-02e ·
+# 달력 08-02b 와 같은 모양). 다른 것은 도착 방식뿐: 정본은 자기 프로세스에서
+# 격자에 얹고, 네이티브 클라는 같은 런을 서버에게서 받는다.
+#
+# 데이터는 **서버가 든다** — claude-code 가 그림자 `/usage` 로 긁어 `server._usage`
+# 에 두고 status 로도 싣는다. 플러그인끼리 하드 참조는 금지라 `getattr` 로 부드럽게
+# 읽는다(claude-code 가 없으면 안내 한 줄만 그려진다 — 빈 화면 금지).
+def plugin_cells(server, sess, req):
+    from .cells import usage_cells
+    panes = [p for p in req.get("panes") or []
+             if p["id"] in (req.get("overlays") or {}).get(
+                 "claude-token-usage-view", ())]
+    if not panes:
+        return []
+    return usage_cells(panes, getattr(server, "_usage", None),
+                       age_sec=_usage_age(server))
+
+
+def plugin_dim_panes(server, sess, req):
+    """오버레이가 켜진 패널은 **뒤를 흐리게** 한다(정본 `dim_pane` 과 같은 뜻).
+    딤은 있는 셀을 바꾸는 일이라 화면을 든 클라만 할 수 있다 — 서버는 어느
+    패널인지만 말한다."""
+    return sorted((req.get("overlays") or {}).get(
+        "claude-token-usage-view", ()))
+
+
+def _usage_age(server):
+    """실측 경과(초). claude-code 가 안 실었으면 None(신선도 줄이 안 붙는다).
+
+    `_usage_ts` 는 claude-code 가 실측 때마다 찍는 시각이고, status 의
+    `usage_age_sec`(정본 클라가 읽는 값)도 **같은 자리에서** 나온다 — 두 경로가
+    같은 신선도를 보게 하려고 이름을 빌린다(getattr 가드 = 플러그인 하드 참조 금지)."""
+    ts = getattr(server, "_usage_ts", None)
+    if not isinstance(ts, (int, float)):
+        return None
+    import time
+    return max(0, int(time.time() - ts))
+
+
+def client_tick(app):
+    """1초마다 오버레이가 떠 있으면 True(코어가 재합성 → 카운트다운 갱신)."""
+    return bool(getattr(app, "usage_view_panes", None))
+
+
+def client_close_overlay(app, pane_id):
+    """해당 패널의 usage 오버레이를 닫는다(Shift+ESC/패널 클릭). 닫았으면 True."""
+    cp = getattr(app, "usage_view_panes", None)
+    if cp and pane_id in cp:
+        cp.discard(pane_id)
+        return True
+    return False

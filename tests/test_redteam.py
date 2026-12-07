@@ -238,7 +238,7 @@ async def test_loop_alive_ncd_find_offloaded():
     타이핑에 누적 ~11초 전면 정지. 게다가 request_nc_find 는 `_REMOTE_RELAY_ACTIONS`
     라 하류 사용자의 타이핑이 **상류 서버 전체**를 얼렸다(신뢰경계를 넘는 DoS)."""
     import pytmuxlib.ncd.server as ncds
-    from pytmuxlib.ncd import PLUGIN
+    from pytmuxlib import ncd as FEATURE
 
     orig = ncds.nc_find_msg
     ncds.nc_find_msg = lambda *a, **k: (time.sleep(_SLOW),
@@ -246,7 +246,7 @@ async def test_loop_alive_ncd_find_offloaded():
                                          "chain": []})[1]
     try:
         gap = await harness.max_loop_gap(
-            lambda: PLUGIN.handle_server_request(
+            lambda: FEATURE.handle_server_request(
                 _FakeSrvCwd(), None, "request_nc_find",
                 {"query": "x", "root": tempfile.gettempdir()}))
         assert gap < _GAP_MAX, (
@@ -259,7 +259,7 @@ async def test_loop_alive_ncd_find_offloaded():
 async def test_loop_alive_ncd_list_offloaded():
     """[LOOP-1 회귀] ncd 목록(초기 진입·노드 펼치기)도 루프를 막지 않는다."""
     import pytmuxlib.ncd.server as ncds
-    from pytmuxlib.ncd import PLUGIN
+    from pytmuxlib import ncd as FEATURE
 
     orig = ncds.nc_list_fs
     ncds.nc_list_fs = lambda *a, **k: (time.sleep(_SLOW),
@@ -268,7 +268,7 @@ async def test_loop_alive_ncd_list_offloaded():
     try:
         for msg in ({}, {"path": tempfile.gettempdir()}):
             gap = await harness.max_loop_gap(
-                lambda m=msg: PLUGIN.handle_server_request(
+                lambda m=msg: FEATURE.handle_server_request(
                     _FakeSrvCwd(), None, "request_nc_list", m))
             assert gap < _GAP_MAX, (
                 f"ncd list{msg} 가 루프를 {gap*1000:.0f}ms 막았다(LOOP-1 회귀)")
@@ -298,7 +298,7 @@ async def test_loop_alive_p4_hooks_offloaded():
         for action, msg in (("request_p4_changes", {"count": 3}),
                             ("request_p4_describe", {"change": "1"})):
             gap = await harness.max_loop_gap(
-                lambda a=action, m=msg: p4mod.PLUGIN.handle_server_request(
+                lambda a=action, m=msg: p4mod.handle_server_request(
                     _FakeSrvCwd(), None, a, m))
             assert gap < _GAP_MAX, (
                 f"p4 {action} 가 루프를 {gap*1000:.0f}ms 막았다(LOOP-2 회귀)")
@@ -310,7 +310,7 @@ async def test_loop_alive_mdir_offloaded():
     """[LIV-1/2 회귀, 2026-07-16] mdir fs I/O 는 루프를 막지 않는다(이미 고쳐진 것을
     배터리에 편입해 되돌아가지 못하게 못박는다)."""
     import pytmuxlib.mdir.server as mds
-    from pytmuxlib.mdir import PLUGIN
+    from pytmuxlib import mdir as FEATURE
 
     orig = mds.mdir_list_fs
     mds.mdir_list_fs = lambda *a, **k: (time.sleep(_SLOW),
@@ -318,7 +318,7 @@ async def test_loop_alive_mdir_offloaded():
                                          "entries": []})[1]
     try:
         gap = await harness.max_loop_gap(
-            lambda: PLUGIN.handle_server_request(
+            lambda: FEATURE.handle_server_request(
                 _FakeSrvCwd(), None, "request_mdir_list",
                 {"path": tempfile.gettempdir()}))
         assert gap < _GAP_MAX, f"mdir list 가 루프를 {gap*1000:.0f}ms 막았다(LIV 회귀)"

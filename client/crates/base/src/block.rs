@@ -400,7 +400,7 @@ pub fn follow_prompt_delta(top: usize, height: usize, start: usize) -> Option<i6
 
 /// 세션 뷰의 블록 고르기(`[block]` 모드 · pytmux-18) 자리를 **지금 목록 안으로** 접는다.
 ///
-/// 정본 `plugins/blocks/clientside.py` `_clamp_pick` 과 같은 규칙이다(pytmux-605):
+/// 정본 `pytmuxlib/blocks/clientside.py` `_clamp_pick` 과 같은 규칙이다(pytmux-605):
 ///
 /// - 고른 패널에서 포커스가 떠났다 → `None`(모드째 나간다)
 /// - 그 패널의 목록이 비었다(스크롤백 회전·`clear-history`) → `None`

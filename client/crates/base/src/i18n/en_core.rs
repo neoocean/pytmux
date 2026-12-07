@@ -72,6 +72,7 @@ pub static EN: &[(&str, &str)] = &[
     ("원격 붙이기", "Remote attach"),
     ("원격 새 탭", "Remote new tab"),
     ("원격 떼기", "Remote detach"),
+    // 옛 원문(플러그인 관리 판 · pytmux-802 에서 걷힘) — 구판 서버가 보내는 낱말을 위해 남긴다.
     ("플러그인", "Plugins"),
     ("패널 제목 변경", "Rename pane"),
     ("패널 번호", "Pane numbers"),
@@ -472,7 +473,7 @@ pub static EN: &[(&str, &str)] = &[
     ("이 패널을 닫을까요?", "Kill this pane?"),
     // 정본 `search.all_prompt`·`menu.search_all` 의 en(pytmux-595 — 영어 판에서 한국어로 떴다).
     ("모든 탭·패널 검색", "Search all tabs/panes"),
-    ("플러그인의 물음:", "Plugin asks:"),
+    ("서버의 물음:", "Server asks:"),
     ("패널 제목:", "Pane title:"),
     ("맞바꿀 탭 번호:", "Tab number to swap with:"),
     ("출력을 흘릴 명령 (비우면 끄기):", "Command to pipe output to (empty to turn off):"),
@@ -579,7 +580,7 @@ pub static EN: &[(&str, &str)] = &[
     ("menugroup\u{0004}레이아웃", "Layout"),
     ("menugroup\u{0004}탭", "Tab"),
     ("menugroup\u{0004}도구", "Tools"),
-    // 플러그인이 낸 메뉴 줄 — 문구의 주인이 플러그인이라 정본도 그쪽에서 register 한다.
+    // 서버 표면이 낸 메뉴 줄 — 문구의 주인이 그 기능이라 정본도 그쪽에서 register 한다.
     ("달력 오버레이 토글(현재 패널 이번 달)", "Toggle calendar overlay (this month on current pane)"),
     ("시계 모드 토글(현재 패널 큰 시계)", "Toggle clock mode (big clock on current pane)"),
     ("(테마)", "(theme)"),

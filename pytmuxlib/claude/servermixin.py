@@ -5,7 +5,7 @@
 (pytmux-803 S04. 종전에는 레지스트리 `server_mixins()` 로 런타임에 합성했다).
 
 무게: 이 모듈은 `pytmuxlib.model`/`tokens`/`claude` 등 **서버측** 코드를 import 하므로
-플러그인 `__init__` 에서 module-top 으로 읽지 않는다(클라이언트도 plugins.load() 를 부르지만
+플러그인 `__init__` 에서 module-top 으로 읽지 않는다(클라이언트도 features.import_all() 를 부르지만
 서버 코드를 끌어오지 않게) — 읽는 것은 `server.py` 하나다.
 
 `ServerClaudeMixin` 의 메서드는 Server 인스턴스(self)에서만 동작하며 self.* 상태와

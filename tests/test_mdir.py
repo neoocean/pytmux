@@ -370,17 +370,17 @@ async def test_mdir_handle_server_request_offloads_to_executor():
     그 결과가 원래 빌더의 dict 와 같아야 한다(serverio 가 await 해 회신)."""
     import inspect
 
-    from pytmuxlib.mdir import PLUGIN
+    from pytmuxlib import mdir as FEATURE
     with tempfile.TemporaryDirectory() as root:
         _w(os.path.join(root, "a.txt"), "A")
-        r = PLUGIN.handle_server_request(None, None,
+        r = FEATURE.handle_server_request(None, None,
                                          "request_mdir_list", {"path": root})
         assert inspect.isawaitable(r), "fs I/O 는 awaitable 로 오프로드돼야 한다"
         resp = await r
         assert resp["t"] == "mdir_list" and resp["path"] == os.path.abspath(root)
         assert any(e["n"] == "a.txt" for e in resp["entries"]), resp
         # view/arc/op 도 동일하게 오프로드된다.
-        rv = PLUGIN.handle_server_request(
+        rv = FEATURE.handle_server_request(
             None, None, "request_mdir_view",
             {"path": os.path.join(root, "a.txt")})
         assert inspect.isawaitable(rv)
@@ -996,7 +996,7 @@ async def test_the_spec_actually_carries_the_meaning_of_every_row():
     실제 디렉터리를 열어 스펙의 줄마다 뜻이 붙었는지 본다. ⛔ 그리고 서버는 **이름만**
     싣는다 — hex 를 실으면 서버가 UI 를 알게 된다(설계 §10 위험표)."""
     import importlib, os, tempfile
-    plug = importlib.import_module("pytmuxlib.mdir").PLUGIN
+    plug = importlib.import_module("pytmuxlib.mdir")
     rt = _rowtag()
     with tempfile.TemporaryDirectory() as td:
         os.mkdir(os.path.join(td, "sub"))
@@ -1076,7 +1076,7 @@ async def test_the_spec_declares_the_canonical_sort_and_mask_keys():
     """`Alt+` 키를 그대로 광고한다 — 글자 키로 옮기면 손버릇이 갈리고, 이미 `t`(태그)가
     정렬의 `t`(시각)와 부딪힌다."""
     import importlib, tempfile
-    plug = importlib.import_module("pytmuxlib.mdir").PLUGIN
+    plug = importlib.import_module("pytmuxlib.mdir")
     with tempfile.TemporaryDirectory() as td:
         spec = plug._spec({"path": td, "tags": []}, 0, "")
         keys = spec["keys"]
@@ -1096,7 +1096,7 @@ async def test_the_spec_declares_the_canonical_function_keys():
     `c m d r k v p` 는 정본에서 빨리찾기 글자라 걷었다. 사람 결정 2026-11-13)."""
     import importlib, tempfile
     mod = importlib.import_module("pytmuxlib.mdir")
-    plug = mod.PLUGIN
+    plug = mod
     with tempfile.TemporaryDirectory() as td:
         spec = plug._spec({"path": td, "tags": []}, 0, "")
         keys = spec["keys"]
@@ -1119,7 +1119,7 @@ async def test_the_spec_declares_the_canonical_function_keys():
 async def test_sorting_actually_reorders_the_spec_rows():
     """★ **호출부 오라클** — 규칙이 맞아도 스펙이 안 쓰면 화면은 늘 이름순이다."""
     import importlib, os, tempfile
-    plug = importlib.import_module("pytmuxlib.mdir").PLUGIN
+    plug = importlib.import_module("pytmuxlib.mdir")
     with tempfile.TemporaryDirectory() as td:
         for name, size in (("big.txt", 300), ("small.txt", 1)):
             with open(os.path.join(td, name), "w", encoding="utf-8") as fh:
@@ -1172,7 +1172,7 @@ async def test_both_clients_count_the_same_directory_the_same_way():
     import os
     import shutil
     import tempfile
-    from pytmuxlib.mdir import PLUGIN
+    from pytmuxlib import mdir as FEATURE
     from pytmuxlib.mdir.server import list_entries
     with tempfile.TemporaryDirectory() as td:
         os.makedirs(os.path.join(td, "sub"))
@@ -1200,12 +1200,12 @@ async def test_both_clients_count_the_same_directory_the_same_way():
             view = app.screen._view
             shutil.disk_usage = lambda _p: _Du
             try:
-                spec = PLUGIN._spec({"path": td, "tags": []}, 0, "")
+                spec = FEATURE._spec({"path": td, "tags": []}, 0, "")
                 assert view._line_counts(200).text.strip() == spec["foot"], (
                     view._line_counts(200).text, spec["foot"])
                 # 태그를 걸어도 같다 — 열쇠만 다르다(정본은 이름, 스펙은 절대경로).
                 view._tags.add("a.txt")
-                tagged = PLUGIN._spec(
+                tagged = FEATURE._spec(
                     {"path": td, "tags": [os.path.join(td, "a.txt")]}, 0, "")
                 assert "Sel 1 (5)" in tagged["foot"], tagged["foot"]
                 assert view._line_counts(200).text.strip() == tagged["foot"], (
@@ -1252,10 +1252,10 @@ class _Sess:
 
 
 async def test_send_to_pane_actually_types_the_cd():
-    from pytmuxlib.mdir import PLUGIN
+    from pytmuxlib import mdir as FEATURE
     with tempfile.TemporaryDirectory() as td:
         pane = _PanePair()
-        resp = PLUGIN.plugin_screen(
+        resp = FEATURE.plugin_screen(
             object(), _Sess(pane),
             {"id": "mdir", "do": "cd", "row": 0, "state": {"mdir": {"path": td}}},
         )
@@ -1269,11 +1269,11 @@ async def test_send_to_pane_survives_a_pane_without_a_pty():
     """`pane.pty` 는 `None` 일 수 있다(`model.py` 의 `self.pty = None` · `reinit` 직후).
     그때 터지면 `plugin_screen_close` 가 안 나가서 **화면이 안 닫힌다** — 오타 때와
     똑같은 증상이다."""
-    from pytmuxlib.mdir import PLUGIN
+    from pytmuxlib import mdir as FEATURE
     with tempfile.TemporaryDirectory() as td:
         pane = _PanePair()
         pane.pty = None
-        resp = PLUGIN.plugin_screen(
+        resp = FEATURE.plugin_screen(
             object(), _Sess(pane),
             {"id": "mdir", "do": "cd", "row": 0, "state": {"mdir": {"path": td}}},
         )

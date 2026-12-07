@@ -59,12 +59,22 @@ class _Doll:
         return None
 
 
-def probe(registry, names):
+def _server_command(owners, server, client, sess, action, msg):
+    """종전 레지스트리의 `server_command` 순회 그대로 — `server_command` 를 가진 기능 모듈을
+    `features.FEATURE_PACKAGES` 차례로 묻고 첫 비-None 을 채택한다."""
+    for mod in owners:
+        r = mod.server_command(server, client, sess, action, msg)
+        if r is not None:
+            return r
+    return None
+
+
+def probe(owners, names):
     """이름마다 `server_command` 를 실제로 불러 아는 것만 남긴다."""
     known = []
     for name in sorted(names):
         try:
-            directive = registry.server_command(_Doll(), _Doll(), _Doll(), name, {})
+            directive = _server_command(owners, _Doll(), _Doll(), _Doll(), name, {})
         except Exception:
             # 매칭된 뒤 인형 위에서 넘어진 것 — 그 이름은 **안다**.
             known.append(name)
@@ -80,10 +90,10 @@ def candidates(root):
     import re
     out = set()
     # 기능 패키지는 한 디렉터리에 모여 있지 않다(pytmux-805 S06) — 목록의 정본
-    # `plugins.PLUGIN_MODULES` 가 가리키는 패키지 디렉터리를 훑는다.
-    from pytmuxlib import plugins  # noqa: E402
+    # `features.FEATURE_PACKAGES` 가 가리키는 패키지 디렉터리를 훑는다.
+    from pytmuxlib import features  # noqa: E402
     paths = []
-    for mod in plugins.PLUGIN_MODULES:
+    for mod in features.FEATURE_PACKAGES:
         base = os.path.join(root, *mod.split("."))
         if not os.path.isdir(base):
             sys.exit(f"기능 패키지를 못 찾았다: {base}")
@@ -106,10 +116,10 @@ def main():
     args = ap.parse_args()
 
     sys.path.insert(0, os.path.abspath(args.pytmux))
-    from pytmuxlib import plugins  # noqa: E402
+    from pytmuxlib import features  # noqa: E402
 
-    registry = plugins.load()
-    names = probe(registry, candidates(os.path.abspath(args.pytmux)))
+    owners = [m for m in features.import_all() if hasattr(m, "server_command")]
+    names = probe(owners, candidates(os.path.abspath(args.pytmux)))
     if not names:
         raise SystemExit("아무 액션도 못 찾았다 — 빈 픽스처는 오라클을 공허하게 만든다")
 

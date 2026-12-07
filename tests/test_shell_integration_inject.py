@@ -13,6 +13,7 @@ import tempfile
 import harness  # noqa: F401 (경로 설정)
 from harness import running_server, wait_for
 from run import skip
+from pytmuxlib import featurecalls_io
 from pytmuxlib.blocks import launch
 
 
@@ -196,8 +197,8 @@ async def test_non_interactive_and_other_shells_are_untouched():
 
 async def test_control_command_toggles_and_persists():
     async with running_server() as (srv, task, sock):
-        r = srv.plugins.server_control(srv, None, "shell-integration", ["off"])
+        r = featurecalls_io.server_control(srv, None, "shell-integration", ["off"])
         assert r == "off" and srv.shell_integration is False
         assert srv._load_opts()["plugin_opts"]["shell_integration"] is False
-        r = srv.plugins.server_control(srv, None, "shell-integration", [])
+        r = featurecalls_io.server_control(srv, None, "shell-integration", [])
         assert r == "on" and srv.shell_integration is True

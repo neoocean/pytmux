@@ -59,11 +59,11 @@ async def test_the_client_asks_the_server_for_blocks():
     광고했고, 그래서 서버는 프레임을 **한 바이트도** 안 보냈다 — 나머지가 다 있어도
     이 한 줄이 없으면 화면에 아무 일도 안 일어난다.
 
-    ★ 그 능력은 **플러그인이 싣는다**(`client_caps`). 코어 목록에 박으면 `blocks/` 를
-    지웠을 때 그리는 코드만 사라지고 대역폭은 남는다."""
-    from pytmuxlib import plugins, protocol
-    caps = plugins.get().client_caps()
-    assert "blocks" in caps, f"플러그인이 blocks 를 안 광고한다: {caps}"
+    ★ 그 능력은 **기능 쪽이 싣는다**(`clientfeatures.caps()` · 종전 `Registry.client_caps`).
+    코어 목록에 박으면 기능 코드와 대역폭의 소유가 갈린다."""
+    from pytmuxlib import clientfeatures, protocol
+    caps = clientfeatures.caps()
+    assert "blocks" in caps, f"기능 쪽이 blocks 를 안 광고한다: {caps}"
     assert "blocks" not in protocol.CLIENT_CAPS, (
         "코어 목록에 박으면 blocks/ 를 지워도 프레임이 계속 온다 — 플러그인이 실을 것")
 

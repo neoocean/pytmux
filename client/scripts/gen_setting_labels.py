@@ -61,11 +61,11 @@ def main():
     sys.path.insert(0, root)
     from pytmuxlib import clientutil as cu
     from pytmuxlib import i18n as py_i18n
-    from pytmuxlib import plugins as py_plugins
+    from pytmuxlib import features as py_features
 
     # ★ 이 한 줄이 도구 모듈의 i18n 등록을 카탈로그에 넣는다(import 부작용). 빼면 Claude 넷이
     #   조용히 빠진다 — 아래 교차 검사가 그것을 잡는다.
-    py_plugins.load()
+    py_features.import_all()
 
     ko = py_i18n._CATALOG["ko"]
     en = py_i18n._CATALOG["en"]
@@ -107,7 +107,7 @@ def main():
             sys.exit(f"'{key}' 가 비었다 — 정본의 카탈로그 이름이 바뀌었을 것이다")
     # ★ 플러그인 기여가 실려 있나. 이것이 이 생성기의 가장 조용한 실패 모드다.
     if "claude-settings" not in setting_ko:
-        sys.exit("플러그인 설정 라벨이 안 실렸다 — plugins.load() 가 안 돌았다")
+        sys.exit("플러그인 설정 라벨이 안 실렸다 — features.import_all() 가 안 돌았다")
     # ko/en 이 짝이 안 맞으면 en 로케일에서 한글이 샌다(정본 전수조사가 고친 부류).
     missing_en = sorted(set(setting_ko) - set(setting_en))
     if missing_en:
