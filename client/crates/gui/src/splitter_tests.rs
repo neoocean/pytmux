@@ -155,7 +155,74 @@ fn probe_overlay(rows: u16) -> SplitterOverlay {
     )
 }
 
-// ── 레터박스는 «맨 위»다 (pytmux-381) ─────────────────────────────────────────────
+// ── kitty 그림(pytmux-793 S2) ─────────────────────────────────────────────────
+
+fn one_image(x: i32, y: i32, off: (u32, u32), clip: [u16; 4]) -> crate::images::ImageDraw {
+    crate::images::ImageDraw {
+        x,
+        y,
+        cols: 4,
+        rows: 2,
+        off,
+        clip,
+        asset: std::sync::Arc::new(warpui_core::image_cache::StaticImage::from_rgba(
+            image::RgbaImage::new(2, 2),
+        )),
+    }
+}
+
+#[test]
+fn an_image_is_drawn_on_its_own_click_through_layer_clipped_to_the_pane() {
+    let overlay = probe_overlay(24).with_images(vec![one_image(3, -1, (5, 10), [2, 1, 30, 10])]);
+    let mut scene = warpui_core::Scene::new(1., warpui_core::rendering::Config::default());
+    overlay.paint_images(&mut scene, vec2f(100., 50.), CW, CH);
+    let drawn: Vec<_> = scene
+        .layers()
+        .filter(|l| !l.images.is_empty())
+        .collect();
+    assert_eq!(drawn.len(), 1, "그림이 한 층에 한 장 그려지지 않았다");
+    let layer = drawn[0];
+    // ⛔ 통과가 아니면 그 아래 패널의 마우스가 전부 죽는다(`Scene::is_covered`).
+    assert!(layer.click_through, "그림 층이 클릭을 막는다");
+    let b = layer.images[0].bounds;
+    // 칸 (3, -1) + 셀 안 오프셋 (5, 10)px 를 서버 칸(10×20) 비로 → 우리 칸(10×20) 그대로.
+    assert_eq!((b.origin_x(), b.origin_y()), (100. + 3. * CW + 5., 50. - CH + 10.));
+    assert_eq!((b.width(), b.height()), (4. * CW, 2. * CH), "cols×rows 칸으로 펴지 않았다");
+    let clip = layer.clip_bounds.expect("잘림이 없다 — 그림이 이웃 패널로 샌다");
+    assert_eq!(
+        (clip.origin_x(), clip.origin_y(), clip.width(), clip.height()),
+        (100. + 2. * CW, 50. + CH, 30. * CW, 10. * CH)
+    );
+}
+
+#[test]
+fn no_images_means_no_layers() {
+    let overlay = probe_overlay(24);
+    let mut scene = warpui_core::Scene::new(1., warpui_core::rendering::Config::default());
+    overlay.paint_images(&mut scene, vec2f(0., 0.), CW, CH);
+    assert!(scene.layers().all(|l| l.images.is_empty()));
+}
+
+#[test]
+fn paint_calls_the_image_painter() {
+    // 헤드리스 하네스는 칸 폭이 0이라 `paint` 가 가드에서 돌아간다(머리말) — 호출을 지우면
+    // 위 산수 시험은 초록으로 남는다. 그래서 `paint` 본문에 그 호출이 있는지를 잰다.
+    let src = include_str!("splitter.rs");
+    let body = src
+        .split("fn paint(&mut self, origin: Vector2F, ctx: &mut PaintContext, app: &AppContext)")
+        .nth(1)
+        .and_then(|b| b.split("fn dispatch_event(").next())
+        .expect("`paint` 를 못 찾았다");
+    let calls = body
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .filter(|l| l.contains("self.paint_images(ctx.scene"))
+        .count();
+    assert_eq!(calls, 1, "`paint` 가 그림을 안 그린다");
+    assert!(body.contains("&& self.images.is_empty()"), "그림만 있는 프레임이 일찍 돌아간다");
+}
+
+// ── 레터박스는 «맨 위»다 (pytmux-381)─────────────────────────────────────────────
 
 #[test]
 fn the_matte_is_painted_last_so_no_chrome_survives_on_the_dead_area() {

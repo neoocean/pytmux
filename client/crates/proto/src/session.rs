@@ -1824,6 +1824,8 @@ pub struct SessionState {
     content_requests: Vec<i64>,
     /// `status.windows[i]` 의 콘텐츠 종류(`kind=="content"` 일 때 `content` 칸) — 탭 index 순.
     content_tabs: Vec<Option<String>>,
+    /// kitty 그림 배치·바이트(pytmux-793 S2). `img` 를 광고했을 때만 찬다.
+    images: crate::images::ImageStore,
 }
 
 /// 콘텐츠 패널 하나의 클라 쪽 상태.
@@ -1942,6 +1944,9 @@ impl SessionState {
                 self.screens.retain(|id, _| alive.contains(id));
                 self.blocks.retain(|id, _| alive.contains(id));
                 self.cwds.retain(|id, _| alive.contains(id));
+                // 사라진 패널의 그림도 놓는다 — 다시 보이면 서버가 목록을 다시 준다
+                // (`_send_full` 이 그 연결의 배치 기억을 비운다).
+                self.images.retain_panes(&alive);
                 // 콘텐츠 패널(pytmux-746): 사라진 것은 버리고, 처음 보이는 것에 `request_content` 를 한 번 세운다.
                 self.contents.retain(|id, _| alive.contains(id));
                 for p in &layout.panes {
@@ -2166,6 +2171,14 @@ impl SessionState {
                     Some(path) => self.cwds.insert(pane, path.clone()) != Some(path),
                     None => self.cwds.remove(&pane).is_some(),
                 }
+            }
+            // kitty 그림(pytmux-793 S2). 메타만으로는 화면이 안 바뀐다 — 바이트가 다 모여야 그린다.
+            ServerMessage::ImgPut(meta) => self.images.put(meta),
+            ServerMessage::ImgPlace { pane, alt, placements } => {
+                self.images.place(pane, alt, placements)
+            }
+            ServerMessage::ImgData { hash, off, total, data } => {
+                self.images.data(&hash, off, total, &data)
             }
             ServerMessage::EnterBlockMode { pane, start, history_id } => {
                 self.pending_enter_block_mode = Some((pane, start, history_id));
@@ -2669,6 +2682,17 @@ impl SessionState {
     /// 프레임 모양은 [`crate::content::request_frame`]. 콘텐츠 패널이 **처음 보일 때만** 하나씩 선다.
     pub fn take_content_requests(&mut self) -> Vec<i64> {
         std::mem::take(&mut self.content_requests)
+    }
+
+    /// kitty 그림 상태(pytmux-793 S2) — 배치·메타·다 모인 바이트.
+    pub fn images(&self) -> &crate::images::ImageStore {
+        &self.images
+    }
+
+    /// 서버로 보낼 `img-get` 해시들(가져가면 비운다). 배치가 가리키는데 바이트가 없는 것만
+    /// 한 번씩 선다 — 프레임은 [`crate::command::Outgoing::ImgGet`].
+    pub fn take_image_requests(&mut self) -> Vec<String> {
+        self.images.take_requests()
     }
 
     /// 이 패널의 콘텐츠 상태(셸 패널이면 `None`).

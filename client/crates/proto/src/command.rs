@@ -1025,6 +1025,9 @@ pub enum Outgoing {
     /// 콘텐츠 패널의 서버 자료를 청한다(`{"t":"cmd","action":"request_content","pane":N}` · pytmux-748).
     /// 모양은 [`crate::content::request_frame`] — 명령 표에 안 싣는 와이어 한 줄이다(여는 명령 표면은 ⑧).
     RequestContent { pane: i64 },
+    /// kitty 그림 바이트를 청한다(`{"t":"img-get","hash":H}` · pytmux-793 S2). 회신은
+    /// `img-data` 조각들이고, 그 연결의 세션 패널이 가리키는 해시만 서버가 준다.
+    ImgGet { hash: String },
 }
 
 impl Outgoing {
@@ -1054,6 +1057,7 @@ impl Outgoing {
             }
             Outgoing::SetAmbig { wide } => serde_json::json!({ "t": "set_ambig", "wide": wide }),
             Outgoing::RequestContent { pane } => crate::content::request_frame(*pane),
+            Outgoing::ImgGet { hash } => serde_json::json!({ "t": "img-get", "hash": hash }),
         }
     }
 }
@@ -1249,7 +1253,7 @@ impl Input {
 
 /// 표준 base64(패딩 포함). 의존성을 늘리지 않으려고 직접 쓴다 — 입력 프레임 하나에
 /// crate 를 더 붙일 이유가 없고, 이 표는 RFC 4648 그대로다.
-fn b64_encode(raw: &[u8]) -> String {
+pub(crate) fn b64_encode(raw: &[u8]) -> String {
     const TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity((raw.len() + 2) / 3 * 4);

@@ -17632,3 +17632,75 @@ fn secure_keyboard_entry_shows_a_lock_in_the_status_bar() {
         "설정이 꺼졌는데 자물쇠가 섰다: {off:?}"
     );
 }
+
+// ── kitty 그림(pytmux-793 S2) ─────────────────────────────────────────────────
+//
+// 와이어 정본 = `serverio._append_img_frames`·`_handle_img_get`. 헤드리스 하네스는 칸 폭이 0이라
+// 실제 그리기는 `splitter_tests` 가 산수로 재고, 여기서는 **무엇을 어디에 그리라고 넘기나**와
+// **바이트를 청하나**를 잰다.
+
+fn img_msgs(top: usize, alt: bool, row: i64) -> Vec<ServerMessage> {
+    [
+        serde_json::json!({"t": "screen", "pane": 1, "alt": alt, "top": top,
+                           "rows": [[["x", {}]]], "cursor": [0, 0], "wrap": []}),
+        serde_json::json!({"t": "img-put", "hash": "h1", "fmt": 24, "w": 1, "h": 1, "size": 3}),
+        serde_json::json!({"t": "img-place", "pane": 1, "alt": false, "placements": [
+            {"hash": "h1", "row": row, "col": 2, "cols": 4, "rows": 2}]}),
+    ]
+    .into_iter()
+    .map(|v| serde_json::from_value(v).unwrap())
+    .collect()
+}
+
+/// 배치를 먹이고 → 나간 `img-get` 수 → 바이트(1×1 RGB `[1,2,3]` = `AQID`)를 먹인 뒤의 그림들.
+fn img_view(top: usize, alt: bool, row: i64) -> (usize, Vec<crate::images::ImageDraw>) {
+    let (mut view, tx, sent) = harness();
+    for m in std::iter::once(layout_one_pane()).chain(img_msgs(top, alt, row)) {
+        tx.send(LinkEvent::Message(Box::new(m))).unwrap();
+    }
+    view.pump_headless();
+    view.pump_headless();
+    let gets = sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|o| matches!(o, Outgoing::ImgGet { hash } if hash == "h1"))
+        .count();
+    let data = serde_json::json!({"t": "img-data", "hash": "h1", "off": 0, "total": 3, "data": "AQID"});
+    tx.send(LinkEvent::Message(Box::new(serde_json::from_value(data).unwrap()))).unwrap();
+    view.pump_headless();
+    (gets, view.image_draws())
+}
+
+#[test]
+fn a_placed_image_is_requested_once_and_then_drawn_at_row_minus_top() {
+    let (gets, draws) = img_view(10, false, 11);
+    assert_eq!(gets, 1, "배치가 가리키는 바이트를 한 번 청하지 않았다");
+    assert_eq!(draws.len(), 1, "바이트가 다 왔는데 그림이 안 넘어갔다");
+    let d = &draws[0];
+    // 패널 (0,0) · col 2 · 화면 줄 = row 11 - top 10 = 1.
+    assert_eq!((d.x, d.y, d.cols, d.rows, d.clip), (2, 1, 4, 2, [0, 0, 80, 4]));
+    assert_eq!((d.asset.width(), d.asset.height()), (1, 1));
+}
+
+#[test]
+fn an_image_of_the_other_screen_or_scrolled_away_is_not_drawn() {
+    // 대조군은 위 시험이다(같은 배치가 그려진다) — 여기는 화면만 바꾼다.
+    let (_, alt) = img_view(10, true, 11);
+    assert!(alt.is_empty(), "main 화면의 그림이 alt 화면 위에 그려졌다");
+    let (_, above) = img_view(10, false, 8);
+    assert!(above.is_empty(), "화면 위로 다 흘러간 그림이 그려졌다");
+}
+
+#[test]
+fn the_canvas_overlay_is_handed_the_image_draws() {
+    // 헤드리스로는 오버레이의 그리기가 칸 폭 0 가드에서 돌아가 호출을 지워도 위 시험이 초록이다 —
+    // 그래서 캔버스를 짓는 자리에 그 넘김이 있는지를 잰다(`splitter_tests` 의 `paint` 쪽과 짝).
+    let src = include_str!("session_view.rs");
+    let n = src
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .filter(|l| l.contains(".with_images(self.image_draws())"))
+        .count();
+    assert_eq!(n, 1, "캔버스 오버레이에 그림을 안 넘긴다");
+}

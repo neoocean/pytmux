@@ -261,6 +261,9 @@ class ServerPtyMixin:
     def _attach_reader(self, pane: Pane) -> None:
         """패널 PTY 의 읽기를 시작한다(on_data/on_eof 는 이벤트 루프 스레드에서 호출)."""
         self._stop_pane_feed(pane)   # 재attach 시 이전 드레인 잔여 상태 초기화
+        # kitty 그래픽 질의 정직(pytmux-793 S2): «그릴 클라가 있나»를 서버가 답한다. 출력을
+        # 읽는 패널은 전부 여기를 지나므로(spawn·host·재시작 복원·respawn) 한 자리에 꽂는다.
+        pane.gfx_display_ok = self._gfx_display_ok
         pty = pane.pty
         options = {}
         if isinstance(pty, _RemotePtyProcess):

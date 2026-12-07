@@ -39,6 +39,7 @@ mod secure_input;
 mod rtt_chart;
 mod session_view;
 mod ime;
+mod images;
 mod splitter;
 mod theme;
 mod titlebar;

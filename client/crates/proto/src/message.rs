@@ -339,6 +339,31 @@ pub enum ServerMessage {
         #[serde(default)]
         data: Option<serde_json::Value>,
     },
+    /// kitty 그림의 **메타**(pytmux-793 S2) — `caps` 에 `img` 를 광고한 클라에만 온다.
+    /// 바이트는 안 실린다(그건 `img-get` → `img-data`). 해시마다 연결당 한 번.
+    #[serde(rename = "img-put")]
+    ImgPut(crate::images::ImageMeta),
+    /// 그 패널의 그림 배치 **전체 목록**(델타 아님 · 빈 목록 = 다 지워졌다). 바뀐 때만 온다.
+    #[serde(rename = "img-place")]
+    ImgPlace {
+        pane: i64,
+        /// 그 목록이 대체 화면의 것인가(main/alt 는 층이 따로다).
+        #[serde(default)]
+        alt: bool,
+        #[serde(default)]
+        placements: Vec<crate::images::Placement>,
+    },
+    /// 우리가 `img-get` 으로 청한 그림 바이트의 조각(base64 · 64KiB 씩 차례로).
+    #[serde(rename = "img-data")]
+    ImgData {
+        hash: String,
+        #[serde(default)]
+        off: usize,
+        #[serde(default)]
+        total: usize,
+        #[serde(default)]
+        data: String,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -376,6 +401,9 @@ impl ServerMessage {
             Self::Notice { .. } => "notice",
             Self::Version { .. } => "version",
             Self::Content { .. } => "content",
+            Self::ImgPut(_) => "img-put",
+            Self::ImgPlace { .. } => "img-place",
+            Self::ImgData { .. } => "img-data",
             Self::RestartCheck { .. } => "restart_check",
             Self::Ok(_) => "ok",
             Self::Pong { .. } => "pong",
@@ -795,6 +823,10 @@ pub const CAPS: &[&str] = &[
     "claude",
     "clipboard",
     "cwd",
+    // kitty 그래픽 배치(pytmux-793 S2) — `img-put`·`img-place`·`img-data`. 픽셀을 그리는
+    // 클라만 광고한다: 정본 Textual 은 못 그려(허용 갈림 ⓑ) 광고하지 않고, 그래서 저쪽
+    // 프레임은 한 바이트도 안 바뀐다(`test_kitty_graphics` 의 S2 대조군).
+    "img",
     // **네이티브 탈출구**(Tier D · pytmux-458): 아래 [`NATIVE_OVERLAYS`] 에 적힌
     // 오버레이는 서버가 격자 런 대신 **상태**를 준다. 정본은 이것을 광고하지 않는다 —
     // 격자 안에 살아서 그릴 다른 방법이 없기 때문이고, 그래서 저쪽 프레임의 바이트는
@@ -999,6 +1031,8 @@ mod tests {
                 "claude",
                 "clipboard",
                 "cwd",
+                // kitty 그림 배치(pytmux-793 S2) — 정본은 광고하지 않는다(갈림 ⓑ).
+                "img",
                 // Tier D 탈출구(pytmux-458) — 이것을 광고하면 서버가 등록표
                 // ([`NATIVE_OVERLAYS`])의 오버레이에 대해 **런 대신 상태**를 준다.
                 // 정본은 광고하지 않는다.

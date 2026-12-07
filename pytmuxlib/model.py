@@ -1074,12 +1074,20 @@ class Pane:
     # ── kitty 그래픽(pytmux-793 S1 · 서버만 · 와이어 0) ─────────────────────
     # 엔진은 **처음 APC G 가 올 때** 만든다 — 그림을 안 쓰는 패널(거의 전부)은 비용 0.
     gfx = None
+    # S2: «지금 그림을 그릴 클라가 있나» — 서버가 패널을 만들 때 꽂는다(``Server._gfx_display_ok``).
+    # 안 꽂힌 패널(서버 밖·시험)은 늘 «없다» 다 — 질의에 정직하게 ENOTSUP(kittygfx §질의 정직).
+    gfx_display_ok = None
+
+    def _gfx_can_display(self) -> bool:
+        fn = self.gfx_display_ok
+        return bool(fn()) if fn is not None else False
 
     def _on_apc(self, body: str, cut: bool) -> None:
         from .kittygfx import Ctx, ImageEngine
         eng = self.gfx
         if eng is None:
-            eng = self.gfx = ImageEngine(reply=self._reply_to_child)
+            eng = self.gfx = ImageEngine(reply=self._reply_to_child,
+                                         display_ok=self._gfx_can_display)
         scr = self.screen
         mv = eng.handle(body, Ctx(alt=self.alt_active, x=scr.cursor.x, y=scr.cursor.y,
                                   scrolled=scr.scrolled, lines=scr.lines,
@@ -1091,6 +1099,18 @@ class Pane:
                 scr.index()
             scr.cursor.x = min(scr.cursor.x + mv.cols, scr.columns - 1)
             scr.dirty.add(scr.cursor.y)
+
+    def gfx_wire(self) -> list:
+        """S2 ``img-place`` 의 배치 목록 — 지금 보이는 화면(main/alt) 층만, ``top`` 과 같은
+        좌표계(``viewport_window`` 의 start 계열 · 마지막 ``render`` 의 ``_last_top`` 기준)."""
+        eng = self.gfx
+        if eng is None:
+            return []
+        scr = self.screen
+        h = getattr(scr, "history", None)
+        hist = len(h.top) if h is not None else 0
+        return eng.wire_placements(self.alt_active, scr.scrolled, hist,
+                                   self._last_top, scr.lines)
 
     def _gfx_prune(self) -> None:
         eng = self.gfx
@@ -1879,6 +1899,10 @@ class ClientConn:
         # {pane_id -> rows}. 다음 프레임에 바뀐 행만 screen-delta 로 보낸다(클라마다
         # 자기 상태 기준이라 다중 클라·신규 attach 도 정합 — seq/resync 불필요).
         self._sent_rows: dict[int, list] = {}
+        # kitty 그래픽 와이어(pytmux-793 S2 · caps `img` 클라만): 패널별로 마지막에 보낸 배치
+        # 목록(바뀌었을 때만 `img-place`)과 이미 메타를 알린 그림 해시(`img-put` 한 번).
+        self._img_place: dict[int, list] = {}
+        self._img_announced: set = set()
         # 死-클라 회수(_liveness_loop)용. last_seen = 이 클라에서 마지막 메시지를
         # 받은 monotonic 시각(매 수신마다 갱신; 0=아직 없음). ever_pinged = ping 을
         # 한 번이라도 보낸 적 있나(=ping 켜진 클라) — ping 끈 클라는 무응답이어도

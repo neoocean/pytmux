@@ -695,6 +695,10 @@ class ServerIOMixin:
             try:
                 await write_msg(client.writer, lay)
                 client._sent_rows.clear()
+                # 새 배치 = 클라가 사라진 패널의 그림 배치를 버린다 → 다음 틱에 다시 보낸다
+                # (pytmux-793 S2 · 광고 안 한 클라는 빈 dict 라 무동작).
+                if getattr(client, "_img_place", None):
+                    client._img_place.clear()
                 win = tab.window if redraw else sess.active_window
                 ap = win.active_pane
                 panes = sorted(win.panes(), key=lambda p: p is not ap)
@@ -1000,6 +1004,91 @@ class ServerIOMixin:
         for c in wanted:
             frames_by_client[c].append(frame)
 
+    # ── kitty 그래픽 와이어(pytmux-793 S2) ────────────────────────────────────
+    # 세 메시지(설계 SSOT = 트래커 pytmux-793 댓글 §3-3). **`caps` 에 `img` 를 광고한 클라에만**
+    # 간다 — 정본 Textual 클라는 픽셀을 못 그리므로 광고하지 않고(허용 갈림 ⓑ), 그래서 그
+    # 클라의 프레임은 한 바이트도 안 는다(`blocks` 와 같은 계약).
+    #   img-put   {pane, hash, fmt, w, h, size}  그 클라에 처음 보이는 그림의 **메타만**
+    #   img-place {pane, alt, placements:[{hash,row,col,cols,rows,z,x,y,src}]}  그 패널의
+    #             배치 목록 **전체**(델타 아님 · 바뀐 때만 · 빈 목록 = 다 지워졌다)
+    #   img-data  {hash, off, total, data}  클라가 `{"t":"img-get","hash":…}` 로 청한 바이트
+    #             (64KiB 조각 · base64). 해시 캐시라 재접속·여러 패널·반복 그림은 한 번이다.
+    # ⛔ 원격 보기 중인 클라에는 안 보낸다(S3 — 상류 pane id 를 다시 써야 한다). 접힌 패널도
+    #   S3 이다(빈 목록을 보낸다 — 접힌 표시 행과 절대 행이 안 맞는다).
+    IMG_CHUNK = 64 * 1024
+
+    def _gfx_display_ok(self) -> bool:
+        """그림을 그릴 클라가 지금 붙어 있나 — kitty 질의 정직(`kittygfx` §질의 정직)."""
+        return any("img" in getattr(c, "caps", ()) and not getattr(c, "remote_view", False)
+                   for c in self.clients)
+
+    def _append_img_frames(self, frames_by_client, clients, pane):
+        """그 패널의 배치 목록이 그 클라에 마지막으로 보낸 것과 다르면 보낸다(필요한
+        `img-put` 을 앞에 붙여). 패널이 dirty 하지 않아도 부른다 — 배치는 화면 글과 따로
+        바뀐다(``a=d`` 만 하고 글을 안 쓰는 앱)."""
+        wanted = [c for c in clients
+                  if "img" in getattr(c, "caps", ()) and not c.remote_view]
+        if not wanted:
+            return
+        placements = None
+        for c in wanted:
+            if (getattr(c, "fold", {}) or {}).get(pane.id):
+                cur = []                      # 접힌 패널 — S3
+            else:
+                if placements is None:
+                    placements = pane.gfx_wire()
+                cur = placements
+            sent = c._img_place.get(pane.id)
+            if sent == cur or (sent is None and not cur):
+                continue
+            c._img_place[pane.id] = cur
+            eng = pane.gfx
+            for pl in cur:
+                h = pl["hash"]
+                if h in c._img_announced or eng is None:
+                    continue
+                img = eng.image_by_hash(h)
+                if img is None:
+                    continue
+                c._img_announced.add(h)
+                frames_by_client[c].append(frame_msg(
+                    {"t": "img-put", "pane": pane.id, "hash": h, "fmt": img.fmt,
+                     "w": img.width, "h": img.height, "size": img.nbytes}))
+            frames_by_client[c].append(frame_msg(
+                {"t": "img-place", "pane": pane.id, "alt": bool(pane.alt_active),
+                 "placements": cur}))
+
+    def _img_lookup(self, client, h):
+        """``img-get`` 이 청한 해시의 그림 — **그 클라의 세션** 패널에서만 찾는다."""
+        sess = client.session
+        if sess is None or not isinstance(h, str):
+            return None
+        for p in self._clipboard_panes(sess):
+            eng = getattr(p, "gfx", None)
+            if eng is not None:
+                img = eng.image_by_hash(h)
+                if img is not None:
+                    return img
+        return None
+
+    async def _handle_img_get(self, client, msg):
+        """`{"t":"img-get","hash":…}` → `img-data` 조각들. 광고 안 한 클라·모르는 해시는
+        조용히 무시한다(그림이 그 사이 지워졌을 수 있다 — 클라는 다음 `img-place` 를 따른다).
+        조각마다 write_lock 을 잡고 drain 한다 — 큰 그림 한 장이 다른 클라 델타를 한 방에
+        막지 않게(단일 스레드 루프)."""
+        if "img" not in getattr(client, "caps", ()):
+            return
+        img = self._img_lookup(client, msg.get("hash"))
+        if img is None:
+            return
+        data, total, n = img.data, img.nbytes, self.IMG_CHUNK
+        for off in range(0, max(total, 1), n):
+            ok = await self._send_to(client, {
+                "t": "img-data", "hash": img.hash, "off": off, "total": total,
+                "data": base64.b64encode(data[off:off + n]).decode("ascii")})
+            if ok is False:
+                return
+
     @staticmethod
     def _clipboard_panes(sess):
         """OSC 52 를 걷을 패널 전부 — **활성 창이 아니라 세션 전체**다(검수 2026-09-05 S-3).
@@ -1242,6 +1331,9 @@ class ServerIOMixin:
                     if not kicked:
                         self._append_claude_frames(frames_by_client, clients, p)
                     self._append_cwd_frames(frames_by_client, clients, p)
+                    # kitty 그래픽 배치(pytmux-793 S2) — 화면 프레임 **뒤**라야 클라가
+                    # 같은 틱의 `top` 으로 화면 줄을 잰다. 광고 안 한 클라에는 무동작.
+                    self._append_img_frames(frames_by_client, clients, p)
                 # ⛔ 클립보드는 **활성 창 밖에서도** 걷는다(검수 2026-09-05 S-3).
                 # 위 둘과 한 줄에 있었는데, 그 셋은 뜻이 같지 않다: cwd·claude 는
                 # 멱등이라 탭을 전환할 때 따라잡아도 결과가 같지만 **클립보드는 시점이
@@ -2163,6 +2255,10 @@ class ServerIOMixin:
                                 self._log_error("send_full(set_ambig)")
                     elif mt == "cmd":
                         await self._handle_cmd(client, msg)
+                    elif mt == "img-get":
+                        # kitty 그래픽 바이트 청구(pytmux-793 S2) — 명령 표가 아니라 자기
+                        # 프레임 종류다(`scroll`·`focus` 와 같다). 조작이 아니라 `last_active` 무관.
+                        await self._handle_img_get(client, msg)
                 except Exception:
                     # 한 메시지 처리 실패가 세션을 끊지 않게 잡아 로그만 남기고 계속.
                     self._log_error(f"dispatch({msg.get('t')})")

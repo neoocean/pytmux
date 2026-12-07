@@ -1029,6 +1029,8 @@ pub struct SessionView {
     /// 캔버스가 격자 아래에 남긴 픽셀 — 바닥 테두리가 그만큼 내려간다(`SplitterOverlay`
     /// 가 레이아웃 때 적는다 · 패널을 채우는 달력이 읽는다 · pytmux-774).
     canvas_slack: std::rc::Rc<std::cell::Cell<f32>>,
+    /// 푼 kitty 그림(pytmux-793 S2) — 프레임마다 PNG 를 다시 풀지 않게.
+    decoded: crate::images::DecodedCache,
 }
 
 /// 팔레트 한 줄의 정체 — 코어 표의 자리이거나 서버 표면이 실은 자리다(설계 Tier A).
@@ -1387,6 +1389,7 @@ impl SessionView {
             mouse_log_path,
             footer_line_px: std::cell::Cell::new(0.),
             canvas_slack: std::rc::Rc::new(std::cell::Cell::new(0.)),
+            decoded: crate::images::DecodedCache::default(),
         }
     }
 
@@ -6279,6 +6282,10 @@ impl SessionView {
         // 콘텐츠 패널(pytmux-748): 처음 보이는 패널의 서버 자료를 청하고, 보이는 동안은 초마다 다시 그린다.
         for pane in self.state.take_content_requests() {
             self.pending.push(Outgoing::RequestContent { pane });
+        }
+        // kitty 그림(pytmux-793 S2): 배치가 가리키는데 바이트가 없는 그림을 한 번씩 청한다.
+        for hash in self.state.take_image_requests() {
+            self.pending.push(Outgoing::ImgGet { hash });
         }
         dirty |= self.tick_content();
         dirty |= self.poll_server_start();
@@ -14692,6 +14699,66 @@ impl SessionView {
         out
     }
 
+    /// kitty 그림 배치(pytmux-793 S2) → 캔버스 위 그림들.
+    ///
+    /// 서버의 `row` 는 `screen.top` 과 같은 좌표계(스크롤백+화면 절대 행)라 화면 줄은
+    /// `row - top` 이다 — 스크롤하면 그림도 같이 흐른다. 안 그리는 것:
+    /// - 그 패널 화면을 아직 못 받았다(`top` 을 모른다) · 접힌 화면(서버도 빈 목록을 준다)
+    /// - 목록이 지금 화면(main/alt)의 것이 아니다 — 화면이 바뀌는 사이의 한 프레임
+    /// - 패널 밖으로 다 나갔다 · 팝업과 겹친다(팝업은 캔버스 글자라 그림 층이 그 위로 뚫는다)
+    /// - 바이트가 아직 안 왔거나 못 푼다
+    fn image_draws(&self) -> Vec<crate::images::ImageDraw> {
+        let mut out = Vec::new();
+        let mut live = std::collections::HashSet::new();
+        if let Some(layout) = self.state.layout() {
+            let images = self.state.images();
+            for pane in &layout.panes {
+                let Some(placed) = images.placements(pane.id) else { continue };
+                live.extend(placed.list.iter().map(|p| p.hash.clone()));
+                if self.state.pane_fold_view(pane.id).is_some()
+                    || placed.alt != self.state.pane_alt(pane.id).unwrap_or(false)
+                {
+                    continue;
+                }
+                let Some(top) = self.state.pane_top(pane.id) else { continue };
+                for p in &placed.list {
+                    let y = p.row - top as i64;
+                    if p.cols == 0
+                        || p.rows == 0
+                        || p.col >= pane.w
+                        || y >= i64::from(pane.h)
+                        || y + i64::from(p.rows) <= 0
+                    {
+                        continue;
+                    }
+                    let (x0, y0) = (i64::from(pane.x) + i64::from(p.col), i64::from(pane.y) + y);
+                    if let Some(pop) = layout.popup.as_ref() {
+                        let (px, py) = (i64::from(pop.x), i64::from(pop.y));
+                        let overlap = x0 < px + i64::from(pop.w)
+                            && px < x0 + i64::from(p.cols)
+                            && y0 < py + i64::from(pop.h)
+                            && py < y0 + i64::from(p.rows);
+                        if overlap {
+                            continue;
+                        }
+                    }
+                    let Some(asset) = self.decoded.get(images, &p.hash, p.src) else { continue };
+                    out.push(crate::images::ImageDraw {
+                        x: x0 as i32,
+                        y: y0 as i32,
+                        cols: p.cols,
+                        rows: p.rows,
+                        off: (p.x, p.y),
+                        clip: [pane.x, pane.y, pane.w, pane.h],
+                        asset,
+                    });
+                }
+            }
+        }
+        self.decoded.retain(&live);
+        out
+    }
+
     /// **네이티브 달력 위젯들**(pytmux-460) — 서버가 준 상태를 그대로 그린다.
     ///
     /// # 무엇이 우리 것이고 무엇이 서버 것인가
@@ -15687,6 +15754,7 @@ impl View for SessionView {
                         .with_numbers(self.pane_number_badges())
                         .with_matte(self.letterbox(&canvas))
                         .with_block_bands(self.block_bands())
+                        .with_images(self.image_draws())
                         .finish(),
                     )
                     .finish(),

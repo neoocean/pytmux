@@ -613,3 +613,256 @@ def test_wiring_no_image_corpus_is_byte_identical():
     p = _wpane()
     p.feed(b"hello\r\n\x1b[31mred\x1b[0m\r\n\x1b]0;t\x07\x1bPq#0;2;0;0;0\x1b\\done")
     assert p.gfx is None and _wtext(p, 2) == "done"
+
+
+# ── S2: 와이어(caps `img` · img-put / img-place / img-get → img-data) ─────────────
+# 뮤테이션 반증(보고에 기록): ③ 광고 검사 제거 → `test_s2_only_img_clients_*` 가 운다 ·
+# flush 의 `_append_img_frames` 호출 제거 → `test_s2_flush_calls_the_img_appender`·e2e 가 운다 ·
+# `_attach_reader` 의 `gfx_display_ok` 꽂기 제거 → `test_s2_attach_reader_wires_display_ok` 가 운다.
+
+class _C:
+    """`_append_img_frames` 가 읽는 칸만 가진 클라."""
+
+    def __init__(self, caps, remote_view=False):
+        self.caps = set(caps)
+        self.remote_view = remote_view
+        self.fold = {}
+        self._img_place = {}
+        self._img_announced = set()
+
+
+def _appender():
+    from pytmuxlib.serverio import ServerIOMixin
+    return ServerIOMixin._append_img_frames
+
+
+def _frames(frames):
+    import json
+    out = []
+    for fr in frames:
+        raw = bytes(fr)
+        out.append(json.loads(raw[4:].decode("utf-8")))   # 4바이트 길이 머리 + JSON
+    return out
+
+
+def _placed_pane():
+    p = _wpane()
+    p.feed(b"\x1b[3;2H" + G(b"a=T,f=100,i=7,c=4,r=2,C=1", _wpng()))
+    p.render(True)
+    return p
+
+
+def test_s2_frame_shape_decodes():
+    """시험 보조(`_frames`)가 진짜 `frame_msg` 모양을 푸는지 — 공허한 보조면 아래가 다 빈다."""
+    from pytmuxlib.protocol import frame_msg
+    assert _frames([frame_msg({"t": "x", "a": 1})]) == [{"t": "x", "a": 1}]
+
+
+def test_s2_only_img_clients_get_frames_and_put_precedes_place():
+    p = _placed_pane()
+    from pytmuxlib import clientfeatures, protocol
+    canon = _C(set(protocol.CLIENT_CAPS) | set(clientfeatures.caps()))   # 정본 클라의 hello 그대로
+    gui = _C({"img", "cwd"})
+    remote = _C({"img"}, remote_view=True)
+    frames = {canon: [], gui: [], remote: []}
+    _appender()(object(), frames, [canon, gui, remote], p)
+    assert frames[canon] == [] and frames[remote] == [], "광고 안 한 클라·원격 보기에 그림 프레임이 갔다"
+    put, place = _frames(frames[gui])
+    img = p.gfx.images()[7]
+    assert put == {"t": "img-put", "pane": p.id, "hash": img.hash, "fmt": 100,
+                   "w": 20, "h": 40, "size": img.nbytes}
+    assert place["t"] == "img-place" and place["alt"] is False
+    [pl] = place["placements"]
+    assert (pl["hash"], pl["col"], pl["cols"], pl["rows"]) == (img.hash, 1, 4, 2)
+    assert pl["row"] - p._last_top == 2, "화면 줄 = row - top 이어야 한다"
+
+
+def test_s2_unchanged_sends_nothing_and_put_is_once():
+    p = _placed_pane()
+    c = _C({"img"})
+    frames = {c: []}
+    _appender()(object(), frames, [c], p)
+    assert len(frames[c]) == 2
+    frames[c] = []
+    _appender()(object(), frames, [c], p)
+    assert frames[c] == [], "바뀐 것이 없는데 또 보냈다"
+    # 같은 그림을 한 번 더 놓는다 → 배치는 바뀌었지만 메타는 이미 알렸다(img-put 없음).
+    p.feed(b"\x1b[6;1H" + G(b"a=p,i=7,c=1,r=1,C=1"))
+    p.render(True)
+    _appender()(object(), frames, [c], p)
+    [place] = _frames(frames[c])
+    assert place["t"] == "img-place" and len(place["placements"]) == 2
+
+
+def test_s2_delete_sends_an_empty_list_once():
+    p = _placed_pane()
+    c = _C({"img"})
+    frames = {c: []}
+    _appender()(object(), frames, [c], p)
+    frames[c] = []
+    p.feed(G(b"a=d,d=A"))
+    _appender()(object(), frames, [c], p)
+    [place] = _frames(frames[c])
+    assert place["placements"] == [], "지운 배치가 클라에 남는다"
+    frames[c] = []
+    _appender()(object(), frames, [c], p)
+    assert frames[c] == []
+
+
+def test_s2_folded_pane_sends_empty_until_s3():
+    p = _placed_pane()
+    c = _C({"img"})
+    c.fold = {p.id: [(0, 1)]}
+    frames = {c: []}
+    _appender()(object(), frames, [c], p)
+    assert frames[c] == []          # 빈 목록은 처음부터 «보낼 것 없음»
+
+
+def test_s2_wire_row_tracks_top_through_scroll_and_trim():
+    """`row - top` = 화면 줄 — 스크롤해도, 스크롤백이 maxlen 에서 잘려도(카운터만 는다)."""
+    p = _wpane(rows=5, history=3)
+    p.feed(b"\x1b[3;1H" + G(b"a=T,f=100,i=1,c=1,r=1,C=1", _wpng()))
+    p.render(True)
+    assert p.gfx_wire()[0]["row"] - p._last_top == 2
+    p.feed(b"\x1b[5;1H\n")
+    p.render(True)
+    assert p.gfx_wire()[0]["row"] - p._last_top == 1
+    hl = p._main.history.top.maxlen
+    p.feed(b"x" + b"\n" * hl)                   # 스크롤백이 가득 찬 뒤로도 민다
+    p.render(True)
+    assert len(p._main.history.top) == hl
+    rows = [pl["row"] - p._last_top for pl in p.gfx_wire()]
+    assert rows == [] or rows[0] < 0, rows      # 화면 위로 올라갔다(+여유 안이면 음수 줄)
+
+
+def test_s2_wire_is_the_visible_layer_only():
+    p = _placed_pane()
+    p.feed(b"\x1b[?1049h")
+    p.render(True)
+    assert p.gfx_wire() == [], "alt 화면에서 main 배치가 보였다"
+    p.feed(G(b"a=T,f=100,i=9,c=1,r=1,C=1", _wpng(4, 4)))
+    p.render(True)
+    [pl] = p.gfx_wire()
+    assert pl["hash"] == p.gfx.images(alt=True)[9].hash
+
+
+def test_s2_display_ok_follows_the_pane_hook():
+    p = _wpane()
+    p.gfx_display_ok = lambda: True
+    with patched(model, REPLY_TO_CHILD=True):
+        p.feed(G(b"a=q,i=31,s=1,v=1,f=24", b"\0\0\0"))
+    assert p.pty.out == b"\x1b_Gi=31;OK\x1b\\"
+    q = _wpane()                                 # 꽂지 않은 패널 = 정직하게 «없다»
+    with patched(model, REPLY_TO_CHILD=True):
+        q.feed(G(b"a=q,i=31,s=1,v=1,f=24", b"\0\0\0"))
+    assert b"ENOTSUP" in q.pty.out
+
+
+def test_s2_server_display_ok_counts_only_img_clients():
+    from pytmuxlib.serverio import ServerIOMixin
+
+    class S:
+        clients = [_C({"cwd"}), _C({"img"}, remote_view=True)]
+    assert ServerIOMixin._gfx_display_ok(S()) is False
+    S.clients = S.clients + [_C({"img"})]
+    assert ServerIOMixin._gfx_display_ok(S()) is True
+
+
+def _calls(module, attr):
+    import ast
+    import inspect
+    tree = ast.parse(inspect.getsource(module))
+    return [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute) and n.func.attr == attr]
+
+
+def test_s2_flush_calls_the_img_appender():
+    """**호출 제거** 뮤테이션: 위 단위 시험은 함수만 부른다 — flush 가 부르는 자리를 센다."""
+    from pytmuxlib import serverio
+    assert len(_calls(serverio, "_append_img_frames")) == 1
+
+
+def test_s2_attach_reader_wires_display_ok():
+    import inspect
+    from pytmuxlib.serverpty import ServerPtyMixin
+    src = inspect.getsource(ServerPtyMixin._attach_reader)
+    assert "pane.gfx_display_ok = self._gfx_display_ok" in src
+
+
+def test_s2_canon_client_does_not_advertise_img():
+    """허용 갈림 ⓑ — 정본 TUI 는 픽셀을 못 그린다. 광고하면 질의에 «지원» 이 나가 유령 그림이 된다."""
+    from pytmuxlib import clientfeatures, protocol
+    assert "img" not in set(protocol.CLIENT_CAPS) | set(clientfeatures.caps())
+
+
+async def test_s2_end_to_end_place_then_get_bytes():
+    """실 서버 flush 루프 → img-put·img-place, img-get → img-data 조각을 이어 붙이면 원래 PNG.
+    대조군: 같은 서버에 광고 없이 붙은 클라는 그림 프레임을 하나도 안 받는다."""
+    import asyncio
+    import contextlib
+    import time as _time
+
+    from pytmuxlib import ipc
+    from pytmuxlib.model import Pane as _Pane, Tab, Window
+    from pytmuxlib.protocol import PROTO_VERSION, read_msg, write_msg
+
+    png = _wpng(70, 30)
+    srv, task, sock = await harness.server_only()
+    writers = []
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        pane = _Pane(pid=0, fd=-1, cols=80, rows=24)
+        sess.tabs.append(Tab(1, "img", Window(pane)))
+        sess.active_index = len(sess.tabs) - 1
+
+        async def connect(caps):
+            r, w = await ipc.open_connection(sock)
+            writers.append(w)
+            await write_msg(w, {"t": "hello", "proto": PROTO_VERSION, "cols": 80, "rows": 24,
+                                "token": srv.auth_token, "caps": caps})
+            return r, w
+
+        r_gui, w_gui = await connect(["img"])
+        r_tui, _ = await connect(["cwd", "clipboard", "alert"])
+        pane.feed(b"\x1b[2;3H" + G(b"a=T,f=100,i=5,c=7,r=3,C=1", png))
+
+        async def collect(reader, until, budget=5.0):
+            got = []
+            end = _time.monotonic() + budget
+            while _time.monotonic() < end and not until(got):
+                try:
+                    m = await asyncio.wait_for(read_msg(reader), max(0.01, end - _time.monotonic()))
+                except asyncio.TimeoutError:
+                    break
+                if m is None:
+                    break
+                got.extend(m.get("frames") or ([m] if m.get("t") else []))
+            return got
+
+        def has(kind):
+            return lambda got: any(f.get("t") == kind for f in got)
+
+        got = await collect(r_gui, has("img-place"))
+        puts = [f for f in got if f.get("t") == "img-put"]
+        places = [f for f in got if f.get("t") == "img-place"]
+        assert puts and places, [f.get("t") for f in got]
+        h = puts[0]["hash"]
+        assert places[-1]["pane"] == pane.id and places[-1]["placements"][0]["hash"] == h
+        assert places[-1]["placements"][0]["col"] == 2
+
+        await write_msg(w_gui, {"t": "img-get", "hash": h})
+        datas = await collect(r_gui, lambda g: sum(
+            len(base64.b64decode(f["data"])) for f in g if f.get("t") == "img-data") >= len(png))
+        chunks = sorted((f["off"], base64.b64decode(f["data"]))
+                        for f in datas if f.get("t") == "img-data")
+        assert b"".join(c for _o, c in chunks) == png
+        assert all(f["total"] == len(png) for f in datas if f.get("t") == "img-data")
+
+        tui = await collect(r_tui, lambda g: False, budget=0.5)
+        assert not [f for f in tui if str(f.get("t", "")).startswith("img-")], \
+            "광고 안 한 클라에 그림 프레임이 갔다"
+    finally:
+        for w in writers:
+            with contextlib.suppress(Exception):
+                w.close()
+        await harness.teardown(srv, task, sock)

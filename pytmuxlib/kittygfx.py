@@ -40,13 +40,18 @@
    때만 · ``q`` 가 허락할 때만 보낸다. 응답 바이트는 **우리가 만든 고정 형식**(숫자 id + 고정
    오류 문구)이다 — 앱이 보낸 글을 되돌려 보내지 않는다(개행 없음 → 셸 주입 불가).
 
-S1 이 안 하는 것(설계 §5): 와이어(``img-*``) · 클라 그리기 · 셀 픽셀 크기 보고(그래서 셀 크기
+S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(``serverio``)가 불러
+``img-put``/``img-place``/``img-data`` 로 나른다. ``display_ok`` 는 이제 «``img`` 를 광고한 클라가
+붙어 있나» 다(``Pane.gfx_display_ok`` ← 서버가 꽂는다).
+
+S1·S2 가 안 하는 것(설계 §5): 셀 픽셀 크기 보고(그래서 셀 크기
 모를 때의 ``c``/``r`` 은 ``DEFAULT_CELL_PX`` 로 셈) · 애니메이션(``a=f/a/c``) · 유니코드
 플레이스홀더(``U=1``) · 상대 배치(``P/Q/H/V``) · 역스크롤(RI·SD)로 그림 끌어내리기 · 서버 재시작 영속.
 """
 from __future__ import annotations
 
 import binascii
+import hashlib
 import struct
 import weakref
 import zlib
@@ -124,6 +129,18 @@ class Image:
     @property
     def nbytes(self) -> int:
         return len(self.data)
+
+    @property
+    def hash(self) -> str:
+        """내용 해시(S2 와이어의 키) — 같은 그림은 패널·클라·재접속을 넘어 한 번만 나른다.
+        포맷·크기도 섞는다(같은 바이트가 RGB 와 RGBA 로 다른 그림일 수 있다). 처음 물을 때
+        한 번만 센다(그림은 바뀌지 않는다 — 같은 id 재전송은 새 Image 다)."""
+        h = self.__dict__.get("_hash")
+        if h is None:
+            d = hashlib.sha256(b"%d:%d:%d:" % (self.fmt, self.width, self.height))
+            d.update(self.data)
+            h = self.__dict__["_hash"] = d.hexdigest()[:32]
+        return h
 
 
 @dataclass
@@ -356,6 +373,40 @@ class ImageEngine:
             if row + p.rows > 0 and row < ctx.lines:
                 out.append((p, row))
         return out
+
+    # ── 공개: 와이어(S2) ──
+    def wire_placements(self, alt: bool, scrolled: int, history_len: int,
+                        top: int, lines: int) -> list:
+        """S2 ``img-place`` 의 ``placements`` — 보이는 창 **+ 위아래 한 화면 여유**에 걸치는 배치.
+
+        ``row`` 는 «스크롤백+화면» 절대 인덱스다 — ``screen``/``screen-delta`` 의 ``top`` 과
+        **같은 좌표계**(``Pane.viewport_window`` 의 start)라 클라가 ``row - top`` 으로 화면 줄을
+        얻는다. 스크롤 카운터 앵커(``abs_row``)를 그 계열로 옮기는 식은
+        ``abs_row - scrolled + len(history)`` 이다(스크롤백이 deque maxlen 으로 잘리면 카운터는
+        늘고 길이는 그대로라 그 차가 줄어 — 그림이 글과 함께 올라간다)."""
+        layer = self.layer(alt)
+        base = history_len - scrolled
+        lo, hi = top - lines, top + 2 * lines
+        out = []
+        for p in layer.placements:
+            img = layer.images.get(p.image_id)
+            if img is None:
+                continue
+            row = p.abs_row + base
+            if row + p.rows <= lo or row >= hi:
+                continue
+            out.append({"hash": img.hash, "row": row, "col": p.col, "cols": p.cols,
+                        "rows": p.rows, "z": p.z, "x": p.x_off, "y": p.y_off,
+                        "src": list(p.src)})
+        return out
+
+    def image_by_hash(self, h: str) -> Optional[Image]:
+        """``img-get`` 이 찾는 그림(두 층 모두). 없으면 None."""
+        for layer in (self.main, self.alt):
+            for img in layer.images.values():
+                if img.hash == h:
+                    return img
+        return None
 
     @property
     def empty(self) -> bool:

@@ -396,6 +396,13 @@ pub struct StaticImage {
 }
 
 impl StaticImage {
+    /// pytmux addition (see PROVENANCE.md): builds an image from an already-decoded RGBA
+    /// buffer, so pictures that bypass the asset cache (kitty graphics carried over the
+    /// pytmux socket, pytmux-793 S2) can go through `Scene::draw_image`.
+    pub fn from_rgba(img: image::RgbaImage) -> Self {
+        Self { img }
+    }
+
     pub fn size(&self) -> Vector2I {
         Vector2I::new(self.width() as i32, self.height() as i32)
     }

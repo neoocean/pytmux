@@ -36,6 +36,10 @@ use warpui_core::event::DispatchedEvent;
 
 use crate::theme;
 
+/// 서버가 kitty 배치를 셈하는 칸의 픽셀 크기(정본 `kittygfx.DEFAULT_CELL_PX`). 패널 앱에
+/// 진짜 칸 픽셀을 알리는 길(`TIOCSWINSZ` 픽셀 · `CSI 14t`)이 아직 없어 서버는 이 값으로 센다.
+const SERVER_CELL_PX: (f32, f32) = (10., 20.);
+
 /// 경계 하나 — 캔버스 **셀** 좌표의 사각형과 상태.
 pub struct Bar {
     /// 세로 바인가(`orient == "lr"` — 좌우 분할의 경계는 세로선이다).
@@ -541,6 +545,8 @@ pub struct SplitterOverlay {
     numbers: Vec<PaneNumber>,
     /// 레터박스 띠(없으면 안 그린다 — 내 창이 공유 격자와 같거나 작다).
     matte: Option<Matte>,
+    /// 패널 안 앱이 kitty 그래픽으로 놓은 그림들(pytmux-793 S2). 비면 아무것도 안 그린다.
+    images: Vec<crate::images::ImageDraw>,
     /// 이번 레이아웃에서 **받은** 크기. ⛔ 자식 것을 그대로 돌려주면 안 된다 — 부모
     /// `Flex` 는 이 값으로 다음 형제의 자리를 잡아, 빈 높이만큼 상태줄이 겹쳐 앉는다.
     size: Option<Vector2F>,
@@ -578,6 +584,7 @@ impl SplitterOverlay {
             clocks: Vec::new(),
             numbers: Vec::new(),
             matte: None,
+            images: Vec::new(),
             slack: 0.,
             slack_out: None,
             size: None,
@@ -682,6 +689,52 @@ impl SplitterOverlay {
                 .draw_rect_without_hit_recording(rect)
                 .with_background(Fill::Solid(color))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(radius)));
+        }
+    }
+
+    /// kitty 그림을 얹는다(pytmux-793 S2). 비면 종전 그대로다.
+    pub fn with_images(mut self, images: Vec<crate::images::ImageDraw>) -> Self {
+        self.images = images;
+        self
+    }
+
+    /// 그림마다 **제 층**을 세워 그린다.
+    ///
+    /// - 층의 잘림 = 그 패널의 내용 사각형 — 그림이 패널 밖(이웃 패널·테두리)으로 안 나간다.
+    /// - ⛔ 층을 **클릭 통과**로 둔다. `draw_image` 는 그 자리를 히트 사각형으로 남기는데,
+    ///   통과가 아니면 `Scene::is_covered` 가 그 아래 캔버스를 «덮였다» 고 보아 그 패널의
+    ///   클릭·드래그·휠이 전부 죽는다(그림은 보기만 하는 것이다).
+    /// - 층은 나중에 선 것이 위다 — 판(모달)은 뒤 형제라 이 그림 **위**에 앉는다.
+    /// - ⚠ S2 는 kitty `z` 를 안 본다: 음수(글자 아래)도 글자 **위**에 그린다(S3).
+    /// - 셀 안 픽셀 오프셋(`X`·`Y`)은 서버가 셈하는 칸 크기(`kittygfx.DEFAULT_CELL_PX` 10×20)
+    ///   기준이라 그 비로 우리 칸에 옮긴다.
+    pub(crate) fn paint_images(
+        &self,
+        scene: &mut warpui_core::Scene,
+        origin: Vector2F,
+        cw: f32,
+        ch: f32,
+    ) {
+        for img in &self.images {
+            if img.cols == 0 || img.rows == 0 {
+                continue;
+            }
+            let [cx, cy, cwid, chei] = img.clip;
+            let clip = RectF::new(
+                vec2f(origin.x() + cx as f32 * cw, origin.y() + cy as f32 * ch),
+                vec2f(cwid as f32 * cw, chei as f32 * ch),
+            );
+            let rect = RectF::new(
+                vec2f(
+                    origin.x() + img.x as f32 * cw + img.off.0 as f32 * cw / SERVER_CELL_PX.0,
+                    origin.y() + img.y as f32 * ch + img.off.1 as f32 * ch / SERVER_CELL_PX.1,
+                ),
+                vec2f(img.cols as f32 * cw, img.rows as f32 * ch),
+            );
+            scene.start_layer(warpui_core::ClipBounds::BoundedByActiveLayerAnd(clip));
+            scene.set_active_layer_click_through();
+            scene.draw_image(rect, img.asset.clone(), 1., CornerRadius::default());
+            scene.stop_layer();
         }
     }
 
@@ -1222,6 +1275,7 @@ impl Element for SplitterOverlay {
             && self.clocks.is_empty()
             && self.numbers.is_empty()
             && self.matte.is_none()
+            && self.images.is_empty()
         {
             return;
         }
@@ -1235,6 +1289,10 @@ impl Element for SplitterOverlay {
         // (레터박스는 **맨 끝**이다 — 아래 `paint_matte` 주석 참조.)
         // 블록이 맨 먼저 — 패널 **안**의 그림이라 크롬(테두리·바)이 그 위를 덮는 것이 맞다.
         self.paint_blocks(origin, cw, ch, ctx);
+        // kitty 그림(pytmux-793 S2)은 패널 **안**의 그림이다. 그림마다 제 층이라(잘림·클릭
+        // 통과) 이 차례 뒤에 부모 층에 긋는 것보다 위에 앉는다 — 잘림이 내용 사각형이라
+        // 테두리·바는 안 덮고, 커서가 그림 칸에 있으면 그 커서는 가린다(S3 의 z 와 함께).
+        self.paint_images(ctx.scene, origin, cw, ch);
         // ★ 패널 번호는 **가장 위**다(합성기에서 그랬던 자리 그대로) — 시계·달력 위에서도
         //   번호가 보여야 그 패널로 갈 수 있다. 그래서 이 호출은 아래 시계보다 **뒤**에
         //   있어야 하는데, 그리기 차례가 곧 층이라 여기 두면 안 된다 — 맨 끝으로 간다.
