@@ -31,7 +31,7 @@ from pytmuxlib.serverremote import (
 )
 
 # 플러그인 디렉토리 이름에 하이픈이 있어 평범한 import 로는 못 가져온다.
-clienttail = importlib.import_module("pytmuxlib.plugins.claude-code.clienttail")
+clienttail = importlib.import_module("pytmuxlib.claude.clienttail")
 
 
 class _FakePane:

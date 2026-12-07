@@ -29,10 +29,10 @@ import harness
 from harness import patched, server_only, teardown, wait_for
 from run import skip
 
-ccbridge = importlib.import_module("pytmuxlib.plugins.claude-code.ccbridge")
-ccsl = importlib.import_module("pytmuxlib.plugins.claude-code.ccsl")
-cc_plugin = importlib.import_module("pytmuxlib.plugins.claude-code")
-ns = importlib.import_module("pytmuxlib.plugins.claude-name-sync")
+ccbridge = importlib.import_module("pytmuxlib.claude.ccbridge")
+ccsl = importlib.import_module("pytmuxlib.claude.ccsl")
+cc_plugin = importlib.import_module("pytmuxlib.claude")
+ns = importlib.import_module("pytmuxlib.claude.namesync")
 CC = cc_plugin.PLUGIN
 NS = ns.PLUGIN
 
@@ -434,7 +434,7 @@ async def test_fresh_statusline_suppresses_the_probe_spawn():
         _drop(cc, pane.pane_key, _rec(pane.pane_key))
         before = srv._usage_probe_spawns
         # 억제가 깨져도 진짜 숨은 claude 는 안 뜨게 막아 둔다(그때는 아래 단언이 운다).
-        usageprobe = importlib.import_module("pytmuxlib.plugins.claude-code.usageprobe")
+        usageprobe = importlib.import_module("pytmuxlib.claude.usageprobe")
         with patched(usageprobe, query_usage=lambda *a, **k: None):
             u = await srv.refresh_usage()      # 즉시 다시 읽기 — 숨은 claude 를 안 띄운다
         assert u is srv._usage and u["source"] == "statusline"

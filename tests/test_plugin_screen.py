@@ -206,7 +206,7 @@ async def test_every_token_panel_reaches_every_other_one():
     부류다(pytmux-35 의 죽은 줄). 그래서 표(`_HUB`) 하나를 두고 여기서 전수로 잰다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     sids = [sid for _k, _l, sid in ss._HUB]
     assert len(sids) >= 4, sids
@@ -244,7 +244,7 @@ async def test_every_token_panel_reaches_the_scenario_settings_and_that_panel_st
     이동을 GUI 가 갖게 되고 그것이 [[pytmux-185]] 가 결함으로 세는 갈림이다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     # 정본 띠 끝 차례: `/usage`(액션 — 판 없음) 다음 `시나리오`(pytmux-617).
     assert [sid for _k, _l, sid in ss._HUB_ACTIONS] == [None, "claude-settings"], \
@@ -289,7 +289,7 @@ async def test_the_token_panels_answer_the_same_letter_keys_the_canonical_popup_
     | `s` | 시나리오(자동재개) 판 | `claude-settings` |
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     want = {"p": "claude-token-sessions", "l": "claude-usage-panel",
             "o": "claude-token-machines", "s": "claude-settings"}
@@ -320,7 +320,7 @@ async def test_the_letter_key_wins_over_whatever_row_the_cursor_sits_on():
     안 보이고, 눌러 봐도 "가끔 이상하다"로만 보이는 부류다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     spec = ss.open_spec(srv, None, "token-period")
     got = ss.action(srv, None, {"id": "claude-token-period",
@@ -341,7 +341,7 @@ async def test_the_roster_of_letter_key_actions_matches_what_the_panels_actually
     ⑵ 전수에만 있고 안 나가는 이름이 있으면 그 자는 **없는 키를 받는다고** 믿는다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     # ⚠ **글자 키만** 본다. `enter`·`right`·`left` 는 그 판 안의 조작(펼침·적용)이라
     #    탭 전환 전수와 섞으면 전수가 무엇을 말하는지 흐려진다.
@@ -366,8 +366,8 @@ async def test_the_limit_panel_carries_the_model_and_context_choosers():
     「돌릴 수 있다」를 말한다), 서버는 **지금 값**만 싣는다. 막대를 글자로 안 싣는 것과
     같은 경계다."""
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    cc = importlib.import_module("pytmuxlib.claude")
     srv = _TokenSrv()
     spec = ss.open_spec(srv, None, "limits")
     rows = spec["rows"]
@@ -392,8 +392,8 @@ async def test_turning_a_chooser_advances_and_the_client_keeps_its_place():
     누름이 또 처음 값에서 출발해 **두 칸을 연달아 못 돌린다**(pytmux-419 ④가 접힘에서
     겪은 그 자리)."""
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    cc = importlib.import_module("pytmuxlib.claude")
     srv = _TokenSrv()
     state = {}
 
@@ -429,8 +429,8 @@ async def test_applying_the_chooser_types_the_same_model_command_the_canon_does(
 
     ⚠ 정본은 팝업을 **안 닫는다**(연속 조정을 허용하려는 것) — 그 손버릇까지 옮긴다."""
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    cc = importlib.import_module("pytmuxlib.claude")
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -467,7 +467,7 @@ async def test_the_limit_panel_carries_the_reset_moment_not_a_countdown_string()
     으로 그린다(그 판정은 클라 쪽 대조군이 잰다).
     """
     import importlib, time
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     spec = ss.open_spec(srv, None, "limits")
     withts = [r for r in spec["rows"] if r.get("until")]
@@ -492,7 +492,7 @@ async def test_the_linking_rows_carry_their_words_so_the_client_can_translate_th
     같은 자리에 놓는다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     spec = ss.open_spec(srv, None, "token-period")
     links = [r for r in spec["rows"] if str(r["key"]).startswith("goto:")]
@@ -517,7 +517,7 @@ async def test_the_period_hint_does_not_advertise_an_operation_that_is_gone():
     """
     import importlib
     from pytmuxlib import i18n
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     hint = ss.open_spec(srv, None, "token-period")["hint"]
     for gone in ("기간 단위", "period unit"):
@@ -541,7 +541,7 @@ async def test_the_swallowed_letters_are_left_out_on_purpose_and_that_is_written
     「정본에 있으니 우리도」로 같은 길을 한 번 더 간다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     for _key, _label, sid in ss._HUB:
         spec = ss._open_sid(srv, None, sid, {})
@@ -555,7 +555,7 @@ async def test_the_tail_line_advertises_the_letter_keys_it_actually_answers():
     ⛔ 반대 방향도 잰다 — **안 먹는 키를 광고하면** 그것도 거짓말이다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     for _key, _label, sid in ss._HUB:
         spec = ss._open_sid(srv, None, sid, {})
@@ -578,10 +578,10 @@ async def test_the_period_panel_is_the_same_hierarchical_tree_the_canonical_popu
     나오나」이지 「트리가 맞나」가 아니다(뒤엣것은 정본 스위트가 이미 잰다).
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    ut = importlib.import_module("pytmuxlib.plugins.claude-code.usagetree")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    ut = importlib.import_module("pytmuxlib.claude.usagetree")
     # 트리 산수는 **한 벌**이고 정본 화면도 그것을 부른다 — 그 사실부터 못박는다.
-    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    scr = importlib.import_module("pytmuxlib.claude.screens")
     import inspect
     src = inspect.getsource(scr.TokenLogScreen._build_tree_rows)
     assert "usagetree.build" in src,         "정본 화면이 공용 트리를 안 부른다 — 산수가 두 벌이 됐다"
@@ -614,7 +614,7 @@ async def test_the_period_tree_expands_and_the_client_holds_which_rows_are_open(
     **「뒤집은 것」**이다. 그 뜻까지 옮겼는지를 잰다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     spec = ss.open_spec(srv, None, "token-period")
     # 정본 트리의 손이 광고돼야 한다 — Enter 토글 · → 펼침 · ← 접힘.
@@ -645,7 +645,7 @@ async def test_the_period_tree_remembers_every_row_that_was_opened_not_just_the_
     맞는지는 위 시험이 이미 잰다.
     """
     import importlib, time
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     now = time.time()
     recs = ([{"ts": now - i * 1800, "tokens": 100 + i, "account": "a"} for i in range(6)]
@@ -684,7 +684,7 @@ async def test_the_period_tree_arrows_follow_the_canon_and_not_the_toggled_set()
     안 했다**. 그리고 잎에서 ← 는 정본처럼 **부모를 접고 커서를 부모로** 가야 한다
     (`TokenLogScreen._tree_collapse_or_parent`). 결과(나가는 스펙의 줄·커서)를 잰다."""
     import importlib, time
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     now = time.time()
     recs = [{"ts": now - i * 1800, "tokens": 100 + i, "account": "a"} for i in range(6)]
@@ -722,7 +722,7 @@ async def test_the_warn_history_remembers_every_day_that_was_opened():
     같은 뿌리라 같은 회차에서 잰다(pytmux-419 ④ 는 두 판을 한 줄로 적었다).
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     spec = ss.open_spec(srv, None, "warn-history")
     heads = [(i, r) for i, r in enumerate(spec["rows"])
@@ -752,7 +752,7 @@ async def test_the_fold_survives_a_tab_hop_but_a_fresh_open_starts_folded():
     어제 편 노드가 오늘 판에 남는다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
 
     # ⑴ 잇는 줄로 [세션] 에 갔다가 다시 [기간] 으로 — **판이** 편 채로 돌아온다.
@@ -800,7 +800,7 @@ async def test_collapsing_every_warning_day_is_not_read_as_no_choice_at_all():
     되살아난다 — 사용자가 접은 것이 저 혼자 펴진다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     sess = _WarnSess("⚠ 1:23", "long_turn")
     spec = ss.open_spec(srv, sess, "warn-history")
@@ -833,8 +833,8 @@ async def test_the_period_tree_actually_builds_on_a_server_that_never_loaded_tex
     probe = textwrap.dedent('''
         import sys, os, time, importlib
         sys.path.insert(0, os.getcwd())
-        ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-        assert "pytmuxlib.plugins.claude-code.screens" not in sys.modules
+        ss = importlib.import_module("pytmuxlib.claude").screenspec
+        assert "pytmuxlib.claude.screens" not in sys.modules
         recs = [{"ts": time.time() - i * 3600, "tokens": 1000 + i, "account": "a"}
                 for i in range(30)]
         ss._payload = lambda _s, _sess=None: {"records": recs}
@@ -865,7 +865,7 @@ async def test_the_period_tree_carries_the_5h_and_1w_columns_on_hour_rows_only()
     생긴다.
     """
     import importlib, time
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     now = time.time()
     recs = [{"ts": now - i * 3600, "tokens": 1000 + i, "account": "a"}
             for i in range(6)]
@@ -899,7 +899,7 @@ async def test_the_period_tree_carries_the_5h_and_1w_columns_on_hour_rows_only()
     # pytmux-638 ① — 토큰 칸은 정본 TUI 와 같은 짧은 표기(`usagelog._fmt_tokens` — 정본
     # `_tok_aligned` 의 글). 시각 행 하나 = 기록 하나라 그 값을 그대로 견줄 수 있다.
     import re
-    ul = importlib.import_module("pytmuxlib.plugins.claude-code.usagelog")
+    ul = importlib.import_module("pytmuxlib.claude.usagelog")
     for r in rows:
         if r["cols"]:
             assert re.fullmatch(r"\d+(\.\d)?[kM]?", r["cols"][0]), r["cols"]
@@ -916,7 +916,7 @@ async def test_a_half_missing_limit_pair_keeps_its_place_instead_of_shifting_lef
     둘 다 없으면 아무것도 안 붙인다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     node = {"kind": "hour", "bk": "2026-08-31 22:00"}
     assert ss._limit_cols(node, {}, {"2026-08-31 22:00": 63}) == (["", "63%"], ["", "warn"])
     assert ss._limit_cols(node, {"2026-08-31 22:00": 9}, {}) == (["9%", ""], ["ok", ""])
@@ -944,7 +944,7 @@ async def test_the_pct_columns_carry_their_meaning_next_to_their_value():
     (설계 §10 위험표), 두 클라가 각자 임계를 적으면 갈리는 날 아무도 안 운다.
     """
     import importlib, time
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     # ⛔ 표본은 **오늘 안**에 심는다(pytmux-450). 종전에는 `time.time()` 에서 뒤로 여섯
     #    시각을 잡았는데, 자정 직후에는 그 여섯이 **날짜 둘에 걸친다**(00:15 이면 어제
     #    다섯 + 오늘 하나). [기간] 판이 내는 시각 행은 **오늘 것뿐**이라 남는 행이 하나가
@@ -1007,8 +1007,8 @@ async def test_the_pct_threshold_is_one_ruler_both_clients_read():
     한쪽만 고치는 날 같은 비율이 두 화면에서 다른 색으로 뜬다.
     """
     import importlib, inspect
-    uh = importlib.import_module("pytmuxlib.plugins.claude-code.usagehead")
-    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    uh = importlib.import_module("pytmuxlib.claude.usagehead")
+    scr = importlib.import_module("pytmuxlib.claude.screens")
     for meth in (scr.TokenLogScreen._lim5h_cell, scr.TokenLogScreen._lim_week_cell):
         src = inspect.getsource(meth)
         assert "_pct_style(" in src, (
@@ -1037,7 +1037,7 @@ async def test_every_token_panel_carries_the_same_shared_header():
     전수로 잰다: 판마다 손으로 적으면 새 판이 생길 때 어떤 판에서는 안 보인다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     # ⚠ **모델 고르개는 이 다섯이 아니다.** `_HUB` 에 있지만 정본에서 그것은 [한도] 탭이
     #   여는 **딸린 판**(`모델·컨텍스트 고르기 →`)이라 탭 띠의 칸이 아니고, 머리줄도 없다.
@@ -1061,8 +1061,8 @@ async def test_the_shared_header_is_the_same_words_the_canonical_popup_writes():
     같은 값이 두 화면에서 다른 글로 뜬다 — `usagetree` 를 뽑을 때와 같은 자리다.
     """
     import importlib, inspect
-    uh = importlib.import_module("pytmuxlib.plugins.claude-code.usagehead")
-    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    uh = importlib.import_module("pytmuxlib.claude.usagehead")
+    scr = importlib.import_module("pytmuxlib.claude.screens")
     for meth, fn in ((scr.TokenLogScreen._limit_summary, "usagehead.limit_summary"),
                      (scr.TokenLogScreen._sigma_text, "usagehead.sigma_text"),
                      (scr.TokenLogScreen._host_text, "usagehead.host_text"),
@@ -1086,7 +1086,7 @@ async def test_a_server_with_nothing_to_say_sends_no_header_instead_of_zeros():
     늘 있으면 위 전수 시험은 아무 일도 안 해도 통과한다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
 
     class _Bare:
         def _tokens_db_conn(self):
@@ -1105,7 +1105,7 @@ async def test_the_bars_are_scaled_to_the_biggest_row_not_to_the_total():
     «어느 것이 큰가»를 못 읽는다. 비중은 칸에 숫자로 함께 적어 둘이 다른 값임을 말한다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     rows = ss._bar_rows([("a", 100, 50), ("b", 50, 25), ("c", 10, 5)])
     assert [r["bar"] for r in rows] == [1000, 500, 100], rows
     assert rows[0]["cols"] == ["100", "50%"], rows[0]
@@ -1131,9 +1131,9 @@ async def test_the_warn_history_opens_the_newest_day_and_folds_the_rest():
     같은 노드로 표를 짓는지도 소스로 못박는다(두 벌 방지). 정본 ←→ = 접기/펴기다.
     """
     import importlib, inspect
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    wt = importlib.import_module("pytmuxlib.plugins.claude-code.warntree")
-    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    wt = importlib.import_module("pytmuxlib.claude.warntree")
+    scr = importlib.import_module("pytmuxlib.claude.screens")
     from pytmuxlib import i18n
     assert "warntree.build" in inspect.getsource(scr.TokenLogScreen._refresh_warn)
     srv = _TokenSrv()
@@ -1182,7 +1182,7 @@ async def test_the_limit_and_model_panels_link_to_each_other():
     영어 UI 에서 그 줄이 죽는다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
 
     class _Srv:
         _usage = {"session": {"pct": 42, "reset": "3:00 PM (KST)"}}
@@ -1212,7 +1212,7 @@ async def test_the_limit_and_model_panels_link_to_each_other():
 async def test_the_limit_panel_carries_ratios_not_glyph_bars():
     """한도 판은 **비율**을 싣는다 — `█`·`░` 를 실으면 받는 클라가 텍스트 UI 를 그린다."""
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
 
     class _Srv:
         _usage = {"session": {"pct": 42, "reset": "3:00 PM (KST)"},
@@ -1236,7 +1236,7 @@ async def test_the_machines_spec_carries_a_ratio_not_a_drawn_bar():
     막대를 몇 픽셀로 그릴지는 뷰가 안다(사용자 지시: 인터페이스는 GUI 기반).
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
 
     class _Srv:
         def _tokens_db_conn(self):
@@ -1269,7 +1269,7 @@ async def test_the_machines_spec_carries_a_ratio_not_a_drawn_bar():
 async def test_the_machines_screen_is_reachable_as_a_command():
     """팔레트에서 열 수 있어야 한다 — 화면만 있고 여는 길이 없으면 죽은 줄이다(pytmux-35)."""
     import importlib
-    mod = importlib.import_module("pytmuxlib.plugins.claude-code")
+    mod = importlib.import_module("pytmuxlib.claude")
     names = {c[0] for c in mod.COMMANDS} if hasattr(mod, "COMMANDS") else set()
     if not names:
         # 표 이름이 다르면 등록 튜플에서 직접 찾는다(이 가드가 공허해지지 않게).
@@ -1752,7 +1752,7 @@ async def test_claude_resume_lists_sessions_and_remembers_where_each_one_lives()
                   "project": "work/one", "mtime": 1_700_000_000.0},
                  {"id": "abc-2", "cwd": "/work/two", "title": "둘",
                   "project": "work/two", "mtime": 1_700_000_100.0}]
-        mod = __import__("pytmuxlib.plugins.claude-resume.sessions",
+        mod = __import__("pytmuxlib.claude.resume.sessions",
                          fromlist=["sessions"])
         state = {}
         with harness.patched(mod, list_sessions=lambda **kw: found):
@@ -2047,7 +2047,7 @@ async def test_the_permission_screen_lists_what_the_canonical_popup_lists():
     """정본 `PermModeScreen` 과 **같은 표**에서 나와야 한다 — 두 벌이면 한쪽만 모드를
     하나 더 갖거나 위험 모드를 덜 숨긴다."""
     import importlib
-    plugin = importlib.import_module("pytmuxlib.plugins.claude-code")
+    plugin = importlib.import_module("pytmuxlib.claude")
 
     srv, task, sock = await server_only()
     try:
@@ -2113,7 +2113,7 @@ async def test_the_permission_labels_travel_as_keys_not_as_korean():
     (`gen_server_strings.py` 가 네임스페이스로 고른다)에 안 걸려 **영어 사용자에게
     한국어로** 뜬다. 종전 자리(`screens.py` 클래스 속성)가 딱 그 모양이었다."""
     import importlib
-    plugin = importlib.import_module("pytmuxlib.plugins.claude-code")
+    plugin = importlib.import_module("pytmuxlib.claude")
     from pytmuxlib import i18n
 
     for _key, label in plugin.PERM_MODES + [plugin.PERM_BYPASS]:
@@ -2223,7 +2223,7 @@ async def test_a_panel_hint_does_not_promise_a_move_the_panel_cannot_make():
     조작이 어긋나면 운다. 그래야 다음에 판의 종류가 바뀔 때 힌트도 함께 움직인다.
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     scroll_words = ("스크롤", "scroll")
     move_words = ("이동", "move")
@@ -2254,7 +2254,7 @@ async def test_every_hub_panel_carries_the_tab_strip_and_only_itself_is_active()
     센다. 띠는 그 위에 얹는 자료다(`scroll_hint` 와 같은 점진 채택).
     """
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     for _key, _label, sid in ss._hub(srv):
         spec = ss._open_sid(srv, None, sid, {})
@@ -2288,7 +2288,7 @@ async def test_every_family_panel_advertises_tab_cycling_and_the_limits_arrows_c
     (←→ 에 다른 뜻이 있는 기간·모델은 `Tab` 만), 한도 판의 ←→ 는 고르개 밖의 줄에서
     **이웃 판**을 연다(정본 `TokenLogScreen.on_key` 와 같은 표)."""
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     for _key, _label, sid in ss._HUB:
         spec = ss._open_sid(srv, None, sid, {})
@@ -2319,7 +2319,7 @@ def _canon_tab_names(multi):
     """정본 `TokenLogScreen._tab_names()` 를 **정본 메서드 그대로** 부른다(Textual 화면을
     띄우지 않고 인스턴스만 — 그 메서드가 읽는 칸은 `_xc_hosts` 하나다)."""
     import importlib
-    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    scr = importlib.import_module("pytmuxlib.claude.screens")
     obj = scr.TokenLogScreen.__new__(scr.TokenLogScreen)
     obj._xc_hosts = {"<local>": 10, "a1b2": 5} if multi else {"<local>": 10}
     return obj._tab_names()
@@ -2331,7 +2331,7 @@ async def test_the_tab_strip_is_the_canon_strip_in_the_canon_order():
     GUI 전용 탭(모델·일별)은 정본 탭 **뒤**에 서고 `extra` 로 표시돼 순환에서 빠진다.
     액션은 정본 차례 그대로 `/usage` · `시나리오`."""
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     view_of = {"time": "claude-token-period", "session": "claude-token-sessions",
                "host": "claude-token-machines", "limit": "claude-usage-panel",
                "warn": "claude-warn-history"}
@@ -2361,7 +2361,7 @@ async def test_the_token_log_opens_on_the_period_tree_like_the_canon():
     """정본 `claude-token-log` 의 첫 화면은 기간 트리다(`_view = "time"`). 종전 GUI 는 정본에
     없는 일별 평면 목록으로 열었다. `model` 명령은 정본처럼 한도 판(모델·컨텍스트 고르개)."""
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     for name in ss.TOKEN_LOG:
         assert ss.open_spec(srv, None, name, state={})["id"] == "claude-token-period", name
@@ -2374,8 +2374,8 @@ async def test_the_token_log_opens_on_the_period_tree_like_the_canon():
 async def test_a_single_machine_has_no_machine_tab_row_or_key():
     """정본은 머신이 둘 이상일 때만 `[머신]` 탭과 `o` 를 둔다(`_multi_host()`). 술어는 한 벌."""
     import importlib, inspect
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    scr = importlib.import_module("pytmuxlib.claude.screens")
     assert "usagehead.multi_host" in inspect.getsource(scr.TokenLogScreen._multi_host)
     srv = _TokenSrv()
     with _multi(ss, False):
@@ -2394,7 +2394,7 @@ async def test_l_on_the_limits_tab_returns_to_the_tab_it_came_from():
     """정본 `l` 은 `_limit_mode` 만 뒤집는다 — 들어오기 전 탭으로 돌아온다(경고에서 `l` 로 왔으면
     경고로). 활성 한도·경고 탭을 다시 누르는 것도 같다(`on_click` 토글). 종전 GUI 는 늘 기간."""
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
 
     def key(state, sid, letter):
@@ -2434,7 +2434,7 @@ async def test_the_limits_panel_actions_reach_screenspec_through_the_plugin():
     ⛔ `screenspec.action` 을 직접 부르는 시험으로는 이 결함이 안 잡힌다 — 그래서 실서버가
     부르는 그 입구로 잰다. Tab(이웃 탭)·글자 키(`p`)·닫기 셋을 본다."""
     import importlib
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    cc = importlib.import_module("pytmuxlib.claude")
     ss = cc.screenspec
     srv = _TokenSrv()
     state = {}
@@ -2465,8 +2465,8 @@ async def test_the_sessions_tab_has_the_canon_order_time_column_and_active_mark(
     """정본 `[세션]` 탭(`_view_rows`)과 같은 자료로 맞댄다 — 시작 시각 내림차순 · 시각 칸 ·
     활성 세션 강조. 종전 GUI 는 토큰 많은 순 · 시각 없음 · 정본에 없는 비중% 칸."""
     import importlib, time
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    scr = importlib.import_module("pytmuxlib.claude.screens")
     now = time.time()
     # 세션 1 은 오래됐지만 토큰이 많다 · 세션 2 는 최근이고 적다 — 두 정렬이 갈리는 자료.
     recs = ([{"ts": now - 7200 + i, "tokens": 9000, "account": "a", "session": 1,
@@ -2497,8 +2497,8 @@ async def test_the_limits_tab_carries_the_window_sigma_line_the_canon_shows():
     조각은 `usagehead.window_parts` 한 벌이고 정본은 « · » 로 잇는다. 클라가 제 로케일로
     다시 짓는 재료(`i18n.label`)가 실리고 그 글이 정본 조각과 같다."""
     import importlib, time, inspect
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    scr = importlib.import_module("pytmuxlib.claude.screens")
     from pytmuxlib import i18n
     assert "usagehead.window_parts" in inspect.getsource(scr.TokenLogScreen._window_lines)
     now = time.time()
@@ -2527,8 +2527,8 @@ async def test_the_saver_values_carry_the_canon_unit():
     """정본 설정 판의 cycle 값은 `600초 이상`·`3회 이상` 이다(`saver_display`). 종전 GUI 판은
     `600` 만 실어 단위·뜻이 빠졌다. 두 클라가 같은 열쇠로 짓고 GUI 는 재료를 받는다."""
     import importlib
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    cc = importlib.import_module("pytmuxlib.claude")
     from pytmuxlib import i18n
 
     class _Srv:

@@ -13,10 +13,10 @@ from pytmuxlib.blocks import pane_osc
 from test_claude_prompt_blocks import _FakePane
 
 
-claude = importlib.import_module("pytmuxlib.plugins.claude-code.claude")
-promptblocks = importlib.import_module("pytmuxlib.plugins.claude-code.promptblocks")
-servermixin = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
-turns = importlib.import_module("pytmuxlib.plugins.claude-code.turns")
+claude = importlib.import_module("pytmuxlib.claude.claude")
+promptblocks = importlib.import_module("pytmuxlib.claude.promptblocks")
+servermixin = importlib.import_module("pytmuxlib.claude.servermixin")
+turns = importlib.import_module("pytmuxlib.claude.turns")
 
 
 def _user(content, **fields):

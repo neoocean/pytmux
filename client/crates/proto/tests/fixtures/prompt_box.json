@@ -1,5 +1,5 @@
 {
-  "_comment": "python3 scripts/gen_prompt_box_fixture.py 로 생성. 기대값은 pytmuxlib/plugins/claude-code/claude.py 의 claude_input_box 를 그대로 호출한 결과다(손으로 적은 것이 아니다). 표본 = pytmux/tests/fixtures/claude/*.txt(실화면) + 이 스크립트의 SYNTHETIC(정본 주석이 이름을 든 경계 사례).",
+  "_comment": "python3 scripts/gen_prompt_box_fixture.py 로 생성. 기대값은 pytmuxlib/claude/claude.py 의 claude_input_box 를 그대로 호출한 결과다(손으로 적은 것이 아니다). 표본 = pytmux/tests/fixtures/claude/*.txt(실화면) + 이 스크립트의 SYNTHETIC(정본 주석이 이름을 든 경계 사례).",
   "cases": [
     {
       "name": "실화면 badge_1m.txt",

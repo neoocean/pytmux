@@ -44,9 +44,9 @@ def onoff(args):
 #: 안 된다. 짧은 이름(`PLUGIN.name`)은 각 모듈이 쥐고 그대로다.
 PLUGIN_MODULES = (
     "pytmuxlib.blocks", "pytmuxlib.overlays.calendar",
-    "pytmuxlib.plugins.claude-code", "pytmuxlib.plugins.claude-exit-bang",
-    "pytmuxlib.plugins.claude-name-sync", "pytmuxlib.plugins.claude-prompt-history",
-    "pytmuxlib.plugins.claude-resume", "pytmuxlib.plugins.claude-token-usage-view",
+    "pytmuxlib.claude", "pytmuxlib.claude.exitbang",
+    "pytmuxlib.claude.namesync", "pytmuxlib.claude.prompthistory",
+    "pytmuxlib.claude.resume", "pytmuxlib.claude.usageview",
     "pytmuxlib.overlays.clock", "pytmuxlib.ime", "pytmuxlib.mdir", "pytmuxlib.ncd",
     "pytmuxlib.p4changes", "pytmuxlib.rec",
 )
@@ -210,7 +210,7 @@ class Registry:
         # 왜 순서를 못 박나 (pytmux-21)
 
         한 패널에 출처가 둘일 수 있다: 셸 통합(OSC 133 · `blocks`)과 Claude 의
-        프롬프트 마커(`plugins/claude-code`). Claude 패널에서 사용자가 고르려는 것은
+        프롬프트 마커(`claude`). Claude 패널에서 사용자가 고르려는 것은
         **턴**이지 그 패널을 띄운 `claude` 명령 하나가 아니다.
 
         ⛔ **디렉터리 이름의 사전순은 결정이 아니다.** 종전 이 자리는 발견 순서대로

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """프롬프트 바(고정 · 미리보기) 규칙 답지 생성기(pytmux-587).
 
-정본 `plugins/claude-prompt-history/render.py` 의 `draw_preview`·`draw_pinned` 를 **직접
+정본 `claude/prompthistory/render.py` 의 `draw_preview`·`draw_pinned` 를 **직접
 호출**한다 — 가짜 앱(레이아웃 · `ph_panes` · 스크롤 · 대상 패널)과 셀 격자를 주고, 정본이
 격자에 남긴 글과 바 표(`_ph_pinned`)를 답으로 뜬다. 비키는 조건 다섯과 접기·자르기·`…`·`▾`
 경계가 손으로 옮기면 조용히 어긋나는 자리라 답지는 정본이 쓴다.
@@ -27,7 +27,7 @@ from rich.style import Style  # noqa: E402
 
 from pytmuxlib.clientutil import PANE_SCOPED_CMDS  # noqa: E402
 
-render = importlib.import_module("pytmuxlib.plugins.claude-prompt-history.render")
+render = importlib.import_module("pytmuxlib.claude.prompthistory.render")
 
 
 class _App:

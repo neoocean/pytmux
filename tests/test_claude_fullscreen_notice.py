@@ -22,8 +22,8 @@ import os
 
 import harness
 
-fs = importlib.import_module("pytmuxlib.plugins.claude-code.fullscreen")
-sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+fs = importlib.import_module("pytmuxlib.claude.fullscreen")
+sm = importlib.import_module("pytmuxlib.claude.servermixin")
 
 _STANDING = ('{"numStartups": 3, "fullscreenAutoDisabled": '
              '{"version": "2.1.250", "at": 1787896926320, "strikes": 2}}')

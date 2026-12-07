@@ -332,7 +332,9 @@ fn sources() -> Vec<(String, bool, String)> {
         walk(&root.join(krate).join("src"), &mut files);
     }
     walk(&root.join("proto").join("tests"), &mut files);
-    walk(&root.join("..").join("..").join("pytmuxlib").join("plugins"), &mut files);
+    // 기능 패키지는 더는 `pytmuxlib/plugins/` 한 곳에 없다(pytmux-805 S06 · pytmux-806 S07 —
+    // `pytmuxlib/claude/` 등으로 이사). 정본 트리 전체를 걷는다.
+    walk(&root.join("..").join("..").join("pytmuxlib"), &mut files);
     assert!(files.len() > 100, "걸은 파일이 {} 개뿐이다 — 자리를 잘못 짚었다", files.len());
     let mut out = Vec::new();
     for path in files {

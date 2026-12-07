@@ -278,6 +278,8 @@ os.environ.setdefault("PYTMUX_CODE_VERSION", "test")
 # 죽은 포트 빠른 실패를 검증하는 test_ipc 는 자기 블록에서 이 override 를 걷어낸다.
 os.environ.setdefault("PYTMUX_LOOPBACK_CONNECT_TIMEOUT", "5")
 
+# S07(pytmux-806): 이 모듈들은 이제 pytmuxlib/claude/ 패키지다. `claude` 별칭은 그 패키지 자체를
+# 덮어쓰므로 뺐다 — 시험은 `from pytmuxlib.claude.claude import …` 로 부른다. 아래는 옛 설명.
 # S5c/T5: claude/tokens/usageprobe/usagedb/usagelog 는 plugins/claude-code/ 로 물리
 # 이전됐다(코어는 더는 이들을 import 하지 않는다). 기존 테스트가 `from pytmuxlib.claude
 # import …`·`from pytmuxlib import tokens, usagedb, usagelog` 로 계속 import 할 수 있게,
@@ -288,13 +290,13 @@ os.environ.setdefault("PYTMUX_LOOPBACK_CONNECT_TIMEOUT", "5")
 # 명시 등록으로 import 순서 무관하게 둘 다 별칭이 잡히게 한다.)
 try:
     import pytmuxlib as _pt
-    for _m in ("claude", "tokens", "usageprobe", "usagelog", "usagedb",
+    for _m in ("tokens", "usageprobe", "usagelog", "usagedb",
                "transcript", "syncrypto", "tokensync"):
         # per-module 격리: usageprobe 는 POSIX 전용(pty/termios)이라 Windows 에서
         # import 가 실패한다. 한 try 로 묶으면 그 실패가 뒤따르는 usagelog/usagedb
         # (Windows 호환) alias 까지 막아 `from pytmuxlib import usagedb` 가 깨진다.
         try:
-            _mod = importlib.import_module(f"pytmuxlib.plugins.claude-code.{_m}")
+            _mod = importlib.import_module(f"pytmuxlib.claude.{_m}")
         except Exception:
             continue
         sys.modules[f"pytmuxlib.{_m}"] = _mod

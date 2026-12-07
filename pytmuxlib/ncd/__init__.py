@@ -311,7 +311,7 @@ class _NcdPlugin:
         제보가 본 것이 정확히 그것이다(라이브 로그 실측 2026-08-23 17:45:08).
 
         글자를 넣는 길은 `pane.pty.write` 하나다. 가드는 정본
-        (`plugins/claude-resume/__init__.py` §`_resume`)과 같은 모양이다 —
+        (`claude/resume/__init__.py` §`_resume`)과 같은 모양이다 —
         `pane.pty` 는 `None` 일 수 있다(`model.py` 의 `self.pty = None` ·
         `reinit` 직후).
 

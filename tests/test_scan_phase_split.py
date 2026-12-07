@@ -16,7 +16,7 @@ import importlib
 
 import harness  # noqa: F401
 
-sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+sm = importlib.import_module("pytmuxlib.claude.servermixin")
 
 
 class _Pane:

@@ -1,7 +1,7 @@
 """usage-view 플러그인 테스트 — reset 파서·카운트다운 순수 함수, 오버레이 렌더 회귀,
 delete-to-disable 계약.
 
-하이픈 패키지(`pytmuxlib/plugins/claude-token-usage-view`)라 `from ... import` 문법이 안 되므로
+하이픈 패키지(`pytmuxlib/claude/usageview`)라 `from ... import` 문법이 안 되므로
 `importlib.import_module` 로 모듈을 가져온다(claude-code 계약 테스트와 동일 — PLUGIN_
 MANUAL §3.3). 설계: docs/internal/USAGE_VIEW_DESIGN.md."""
 import importlib
@@ -13,9 +13,9 @@ from rich.style import Style
 
 import pytmuxlib.plugins as plugins
 
-reset = importlib.import_module("pytmuxlib.plugins.claude-token-usage-view.reset")
-overlay = importlib.import_module("pytmuxlib.plugins.claude-token-usage-view.overlay")
-cells_mod = importlib.import_module("pytmuxlib.plugins.claude-token-usage-view.cells")
+reset = importlib.import_module("pytmuxlib.claude.usageview.reset")
+overlay = importlib.import_module("pytmuxlib.claude.usageview.overlay")
+cells_mod = importlib.import_module("pytmuxlib.claude.usageview.cells")
 
 # 의미 색 이름 → 실제 색. 정본은 `theme_color(app, name)` 을 넘긴다(클라 테마가 권위).
 _theme = {"success": "green", "foreground": "white"}.get
@@ -210,7 +210,7 @@ async def test_usage_screen_close_button_dismisses():
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause(0.4)
             screen = importlib.import_module(
-                "pytmuxlib.plugins.claude-token-usage-view.screen")
+                "pytmuxlib.claude.usageview.screen")
             app.push_screen(screen.UsageScreen())
             await wait_mounted(pilot, "UsageScreen")
             scr = app.screen_stack[-1]
@@ -252,7 +252,7 @@ async def test_usage_screen_footer_buttons_tappable():
             sent = []
             app.send_cmd = lambda c, **kw: sent.append(c)
             screen = importlib.import_module(
-                "pytmuxlib.plugins.claude-token-usage-view.screen")
+                "pytmuxlib.claude.usageview.screen")
             app.push_screen(screen.UsageScreen())
             await wait_mounted(pilot, "UsageScreen")
             scr = app.screen_stack[-1]
@@ -301,7 +301,7 @@ async def test_usage_screen_colorize_tracks_grey():
     """팝업의 _colorize_tracks: 트랙 글자('░')는 회색 '█' 막대로 치환되고(화면에 '░'
     안 보임), 채움('█')·그 외 글자는 기본색 그대로 — '막대=흰색·빈 부분=회색'(요청)."""
     screen = importlib.import_module(
-        "pytmuxlib.plugins.claude-token-usage-view.screen")
+        "pytmuxlib.claude.usageview.screen")
     UsageScreen = screen.UsageScreen
     txt = UsageScreen._colorize_tracks(["AB░░", "█░"])
     plain = txt.plain
@@ -433,7 +433,7 @@ async def test_usage_view_click_outside_closes():
         async with app.run_test(size=(100, 30)) as pilot:
             await pilot.pause(0.4)
             screen = importlib.import_module(
-                "pytmuxlib.plugins.claude-token-usage-view.screen")
+                "pytmuxlib.claude.usageview.screen")
             app.push_screen(screen.UsageScreen())
             await wait_mounted(pilot, "UsageScreen")
             scr = app.screen_stack[-1]

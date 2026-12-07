@@ -5,7 +5,6 @@ import asyncio
 import base64
 import functools
 import gc
-import importlib
 import json
 import os
 import shlex
@@ -76,16 +75,14 @@ def _strip_paste_markers(data: bytes) -> bytes:
 
 # Claude·REC 서버 믹스인 — Server 의 **정적 베이스**다(pytmux-803 S04). 종전에는 레지스트리의
 # `server_mixins()` 로 런타임에 합성해(delete-to-disable) jump-to-def 가 안 닿았다.
-# REC 는 S06(pytmux-805)에서 `pytmuxlib/rec/` 로 이사해 평범한 import 다. Claude 는 디렉터리 이름에
-# `-` 가 있어 아직 importlib 이다 — S07 에서 `from .claude.servermixin import ServerClaudeMixin`
-# 으로 바뀐다. 차례(MRO)는 종전과 같다: Claude → REC → 코어 믹스인.
-ServerClaudeMixin = importlib.import_module(
-    f"{__package__}.plugins.claude-code.servermixin").ServerClaudeMixin
+# REC 는 S06(pytmux-805)에서 `pytmuxlib/rec/`, Claude 는 S07(pytmux-806)에서 `pytmuxlib/claude/`
+# 로 이사해 둘 다 평범한 import 다. 차례(MRO)는 종전과 같다: Claude → REC → 코어 믹스인.
+from .claude.servermixin import ServerClaudeMixin  # noqa: E402
 from .rec.servermixin import ServerRecMixin  # noqa: E402
 
 
 # LLM/grep 도우미(4-2): Claude 계열 메서드(set_autoresume/_scan_claude/토큰 핸들러 등)는
-# plugins/claude-code/servermixin.py(ServerClaudeMixin), 캡처는 rec/servermixin.py
+# claude/servermixin.py(ServerClaudeMixin), 캡처는 rec/servermixin.py
 # (ServerRecMixin) 에 있다. server_scan 등 레지스트리 훅 → plugins/__init__.py
 class Server(ServerClaudeMixin, ServerRecMixin,
              ServerCaptureIdMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMixin,

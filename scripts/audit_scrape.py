@@ -29,7 +29,7 @@ from pytmuxlib.replay import render_pane_lines, read_capture  # noqa: E402
 import importlib.util                                          # noqa: E402
 
 _CLAUDE_PY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "pytmuxlib", "plugins", "claude-code", "claude.py")
+                          "pytmuxlib", "claude", "claude.py")
 _spec = importlib.util.spec_from_file_location("_claude_audit", _CLAUDE_PY)
 claude = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(claude)

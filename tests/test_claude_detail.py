@@ -45,7 +45,7 @@ _RUST_TRUTH = [
 
 
 def _mod():
-    return importlib.import_module("pytmuxlib.plugins.claude-code.detail")
+    return importlib.import_module("pytmuxlib.claude.detail")
 
 
 def _fixture_text():

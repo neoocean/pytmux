@@ -218,7 +218,7 @@ async def token_sync_enroll(app, pilot):
     # 코드는 **반드시 합성값**이다. 페어링 코드는 브라우저가 마스터 키를 감쌀 때
     # 쓴 키의 전달 통로라(TOKEN_SYNC_MULTI_MACHINE_DESIGN §5.3a) 코드를 아는 쪽이
     # 그 키를 푼다. 형제 명령 `invite` 의 안내도 "이 값이 곧 키입니다 — 채팅·
-    # 스크린샷 금지" 라고 못박고 있다(plugins/claude-code/__init__.py 의
+    # 스크린샷 금지" 라고 못박고 있다(claude/__init__.py 의
     # tsync.invite). 실제 코드가 이 컷에 들어가면 그 자체가 키 유출이다. 그래서
     # 형식만 진짜와 같은 고정 더미를 쓰고 값은 한눈에 가짜인 것으로 둔다.
     #
@@ -237,7 +237,7 @@ async def token_sync_enroll(app, pilot):
     await pilot.press("colon")         # 명령 프롬프트 열기
     await pilot.pause(0.2)
     # 실제 명령 이름은 `claude-token-sync` 이고 서브커맨드가 `enroll <코드>` 다
-    # (plugins/claude-code/__init__.py 의 cmd.claude-token-sync 도움말).
+    # (claude/__init__.py 의 cmd.claude-token-sync 도움말).
     for ch in "claude-token-sync enroll " + CODE:
         await pilot.press(keyname.get(ch, ch))
     await pilot.pause(0.4)
@@ -366,7 +366,7 @@ async def prompt_history(app, pilot):
     # 띄운다(실서버 ph_list 응답 대신). 외형(시안 라운드 보더·시간순·미리보기 행수)은
     # 실제와 동일하다.
     from importlib import import_module
-    screen = import_module("pytmuxlib.plugins.claude-prompt-history.screen")
+    screen = import_module("pytmuxlib.claude.prompthistory.screen")
     hist = [
         "이 저장소 구조를 한눈에 설명해줘",
         "tests/run.py 가 왜 실패하는지 찾아서 고쳐줘",
@@ -525,7 +525,7 @@ async def claude_resume(app, pilot):
     # 라운드 보더·[x]·안내줄)은 실제와 동일. mtime 은 결정적 로컬시각으로 고정.
     import time
     from importlib import import_module
-    screen = import_module("pytmuxlib.plugins.claude-resume.screen")
+    screen = import_module("pytmuxlib.claude.resume.screen")
     base = time.mktime((2026, 6, 20, 15, 40, 0, 0, 0, -1))
     sessions = [
         {"id": "a1b2c3", "cwd": "/work/web-dashboard", "project": "web-dashboard",
@@ -696,7 +696,7 @@ async def token_saver(app, pilot):
     # 프롬프트 단위 클리어·장기 턴/반복 루프 경고 설정행.
     # ClaudeSaverScreen 은 claude-code 플러그인으로 이전됐다(패키지명 하이픈→import_module).
     from importlib import import_module
-    screens = import_module("pytmuxlib.plugins.claude-code.screens")
+    screens = import_module("pytmuxlib.claude.screens")
     app.push_screen(screens.ClaudeSaverScreen())
     await pilot.pause(0.5)
 
@@ -787,7 +787,7 @@ async def token_log(app, pilot):
     # 가이드 §8.1 그림은 "트리를 펼친" 모습이라야 시간 흐름 계층이 보이므로, 최상위
     # 주 행을 펼치고(→) 그 첫 일 행으로 내려가 시각까지 펼친다(주→일→시각 한 갈래).
     from importlib import import_module
-    screens = import_module("pytmuxlib.plugins.claude-code.screens")
+    screens = import_module("pytmuxlib.claude.screens")
     recs, usage = _tklog_data()
     app.push_screen(screens.TokenLogScreen(recs, usage=usage))
     await pilot.pause(0.4)
@@ -804,7 +804,7 @@ async def token_log_hour(app, pilot):
     # 권위 /usage 실측을 시각 단위로 조인(hourly_pct/hourly_week_pct). initial_mode=hour.
     from importlib import import_module
     import datetime as _dt
-    screens = import_module("pytmuxlib.plugins.claude-code.screens")
+    screens = import_module("pytmuxlib.claude.screens")
     # 최근 7시간(현재 정시까지) — 기준을 굽는 날에 붙인다(_demo_now). 시각 라벨만
     # 따라 움직이고 아래 수치는 그대로다: 토큰은 **오프셋**으로 계산해(굽는 시각과
     # 무관) 같은 값이 나오게 한다 — 시계 hour 를 곱하면 구울 때마다 숫자가 흔들린다.
@@ -835,7 +835,7 @@ async def token_log_limit(app, pilot):
     # 막대+% 사용+리셋), 현재 창 추정 Σ, 다음 리셋까지 블록-숫자 카운트다운을 한 탭으로
     # 통합(2026-06-17, 옛 별도 usage-view 팝업을 흡수). initial_mode=limit.
     from importlib import import_module
-    screens = import_module("pytmuxlib.plugins.claude-code.screens")
+    screens = import_module("pytmuxlib.claude.screens")
     recs, usage = _tklog_data()
     app.push_screen(screens.TokenLogScreen(
         recs, usage=usage, initial_mode="limit"))
@@ -847,7 +847,7 @@ async def token_log_session(app, pilot):
     # 탭:패널 라벨)+타임스탬프+토큰. 닫히고 재사용되는 패널 id 대신 안정적 세션 id 로
     # 묶는다(설계 §8). 활성 세션 행은 모델 팔레트 색으로 강조.
     from importlib import import_module
-    screens = import_module("pytmuxlib.plugins.claude-code.screens")
+    screens = import_module("pytmuxlib.claude.screens")
     recs, usage = _tklog_data()
     app.push_screen(screens.TokenLogScreen(recs, usage=usage))
     await pilot.pause(0.3)
@@ -981,7 +981,7 @@ async def mdir_tree(app, pilot):
 async def namesync(app, pilot):
     # 이름 동기화 규칙 목록(:namesync) — 합성 규칙 2개로 띄운다.
     from importlib import import_module
-    scr = import_module("pytmuxlib.plugins.claude-name-sync.screen")
+    scr = import_module("pytmuxlib.claude.namesync.screen")
     rules = [
         {"path": "/home/user/projects/webapp", "keyword": "웹앱",
          "host": "host", "os": "posix"},
@@ -1030,7 +1030,7 @@ async def usage_view(app, pilot):
     # 띄운다(그 화면은 38-token-log-limit 에서 다룬다). 이 컷은 플러그인 고유 화면인
     # UsageScreen 자체를 보여주려는 것이므로 직접 띄운다(델리트-투-디세이블 폴백 경로).
     from importlib import import_module
-    uvscreen = import_module("pytmuxlib.plugins.claude-token-usage-view.screen")
+    uvscreen = import_module("pytmuxlib.claude.usageview.screen")
     app.push_screen(uvscreen.UsageScreen(full=False))
     await pilot.pause(0.4)
     app.status.usage_limits = data

@@ -13,7 +13,7 @@ import harness  # noqa: F401  (sys.path 주입)
 from harness import make_app, server_only, teardown, wait_mounted
 
 # 하이픈 디렉토리라 import_module 로 불러온다(패키지명에 '-' 포함).
-ns = importlib.import_module("pytmuxlib.plugins.claude-name-sync")
+ns = importlib.import_module("pytmuxlib.claude.namesync")
 P = ns.PLUGIN
 
 
@@ -510,7 +510,7 @@ async def test_config_opens_editor_and_add_rule_saves():
     from textual.widgets import Input
 
     async def body(app, pilot, srv):
-        scr_mod = importlib.import_module("pytmuxlib.plugins.claude-name-sync.screen")
+        scr_mod = importlib.import_module("pytmuxlib.claude.namesync.screen")
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("namesync")
@@ -545,7 +545,7 @@ async def test_form_rejects_empty_path_or_keyword():
     from textual.widgets import Input
 
     async def body(app, pilot, srv):
-        scr_mod = importlib.import_module("pytmuxlib.plugins.claude-name-sync.screen")
+        scr_mod = importlib.import_module("pytmuxlib.claude.namesync.screen")
         app.send_cmd = lambda *a, **k: None
         app._run_command("namesync")
         app._dispatch(dict(_CONFIG_MSG))
@@ -574,9 +574,9 @@ async def test_nsmsg_saved_key_registered_by_init_alone():
     R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     code = (
         "import importlib, sys;"
-        "m=importlib.import_module('pytmuxlib.plugins.claude-name-sync');"
+        "m=importlib.import_module('pytmuxlib.claude.namesync');"
         "from pytmuxlib import i18n;"
-        "scr='pytmuxlib.plugins.claude-name-sync.screen';"
+        "scr='pytmuxlib.claude.namesync.screen';"
         "assert scr not in sys.modules, 'screen.py 가 import 됨(격리 실패)';"
         "v=i18n.t('nsmsg.saved');"
         "assert v!='nsmsg.saved' and '{n}' in v, ('미등록/원시키: '+repr(v));"

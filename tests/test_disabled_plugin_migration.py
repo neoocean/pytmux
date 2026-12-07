@@ -147,8 +147,8 @@ def test_namesync_export_withdrawn_when_auto_off(tmp_path=None):
     훅이 세션 이름을 정하는 것도 자동 통일이다."""
     import importlib
     import tempfile
-    ccsl = importlib.import_module("pytmuxlib.plugins.claude-code.ccsl")
-    ccbridge = importlib.import_module("pytmuxlib.plugins.claude-code.ccbridge")
+    ccsl = importlib.import_module("pytmuxlib.claude.ccsl")
+    ccbridge = importlib.import_module("pytmuxlib.claude.ccbridge")
     d = tempfile.mkdtemp(prefix="ns801-")
 
     class _P:
@@ -180,7 +180,7 @@ def test_namesync_export_withdrawn_when_auto_off(tmp_path=None):
 def test_exit_bang_filter_respects_the_option():
     """호출부 단언: 옵션이 꺼지면 `exit!`+Enter 가 그대로 지나간다(삼키지 않는다)."""
     import importlib
-    xb = importlib.import_module("pytmuxlib.plugins.claude-exit-bang")
+    xb = importlib.import_module("pytmuxlib.claude.exitbang")
 
     class _Srv:
         exit_bang = False

@@ -10,7 +10,7 @@ from rich.style import Style
 
 import pytmuxlib.plugins as plugins
 
-_PKG = "pytmuxlib.plugins.claude-prompt-history"
+_PKG = "pytmuxlib.claude.prompthistory"
 server = importlib.import_module(_PKG + ".server")
 render = importlib.import_module(_PKG + ".render")
 

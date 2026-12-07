@@ -473,7 +473,7 @@ async def test_ctrl_a_selects_all_in_textarea():
 async def test_claude_input_box_parser():
     """라이브 입력박스 추출(best-effort): 박스 없는 한 줄·박스 한 줄·박스 멀티라인
     (하드 개행)·빈 박스·soft-wrap(개행 없이 잇기)·커서 없을 때 바닥 스캔·빈 입력 None."""
-    from pytmuxlib.claude import claude_input_box as f
+    from pytmuxlib.claude.claude import claude_input_box as f
     # 박스 없는 "> 줄"(커서 행 앵커)
     assert f(["일반", "행2", "> 타이핑 중인 줄",
               "⏵⏵ auto mode on (shift+tab)"], cursor_y=2) == "타이핑 중인 줄"
@@ -507,7 +507,7 @@ async def test_claude_input_box_queued_no_rule_block():
     한 줄만 긁어, 커서가 둘째 줄에 있으면 **커서 윗줄만/한 줄만** 인계됐다(제보
     2026-07-18: 팝업에 커서 윗줄이 옴). 이제 마커로 논리 블록 전체를 인계한다 — 실제
     캡처(captures/playground.local, 큐된 2줄 메시지) 모양으로 고정."""
-    from pytmuxlib.claude import claude_input_box as f
+    from pytmuxlib.claude.claude import claude_input_box as f
     blk = ["✢ Sublimating… (42s · ↑ 1.1k tokens)", "  ⎿  Tip: ...", "",
            "  ❯ 이 세션에서 배운 점을 recordings/rules/",
            "    하위 문서에 상세히 기입하고 서브밋.", "",

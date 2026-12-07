@@ -130,7 +130,7 @@ async def test_token_db_copy_never_shows_a_half_written_file():
         skip("os.replace 원자성 규약은 POSIX 에서 잰다(Windows 는 별도 경로)")
     import importlib
     import shutil
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
 
     with tempfile.TemporaryDirectory() as d:
         src_db = os.path.join(d, "src", "claude-tokens.db")

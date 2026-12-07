@@ -35,11 +35,11 @@ RP_ID = "pytmux-sync.woojinkim.org"
 
 
 def _screens():
-    return importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    return importlib.import_module("pytmuxlib.claude.screens")
 
 
 def _tokensync():
-    return importlib.import_module("pytmuxlib.plugins.claude-code.tokensync")
+    return importlib.import_module("pytmuxlib.claude.tokensync")
 
 
 # ── 결정 1: 호스팅(개인서버 + Cloudflare Tunnel) ────────────────────────────

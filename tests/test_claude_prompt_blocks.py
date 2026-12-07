@@ -27,8 +27,8 @@ from pytmuxlib.nativescreen import NativeScrollbackScreen
 from pytmuxlib.blocks import pane_osc
 
 # 하이픈 디렉토리라 import 문법으로는 못 부른다(다른 claude-code 테스트와 같은 관례).
-claude = importlib.import_module("pytmuxlib.plugins.claude-code.claude")
-promptblocks = importlib.import_module("pytmuxlib.plugins.claude-code.promptblocks")
+claude = importlib.import_module("pytmuxlib.claude.claude")
+promptblocks = importlib.import_module("pytmuxlib.claude.promptblocks")
 
 
 class _FakePane:

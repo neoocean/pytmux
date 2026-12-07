@@ -7,8 +7,8 @@ import re
 import time
 
 import harness  # noqa: F401  (경로 설정)
-import pytmuxlib.claude as claude_mod
-from pytmuxlib.claude import (claude_awaiting_answer, claude_account,
+import pytmuxlib.claude.claude as claude_mod
+from pytmuxlib.claude.claude import (claude_awaiting_answer, claude_account,
                               claude_context_pct, claude_input_box,
                               claude_model, claude_model_badge,
                               claude_perm_mode, claude_prompt, claude_state,
@@ -41,7 +41,7 @@ async def test_screen_text_matches_display():
     from pytmuxlib.vtparse import VTTokenizer
     # serverclaude 는 claude-code 플러그인으로 이전됨(하이픈 디렉토리 → importlib).
     screen_text = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.servermixin").screen_text
+        "pytmuxlib.claude.servermixin").screen_text
 
     s = NativeScreen(20, 3)
     VTTokenizer(s).feed("AB한글CD\r\n↑ 1.2k tokens\r\nx".encode())
@@ -61,7 +61,7 @@ async def test_the_reset_delay_parser_is_gone_with_auto_resume():
 async def test_parse_reset_ts():
     """/usage 리셋 표기 → epoch(현재 5h/주간 창 역산·남은 시간 표시용). 세션
     시각-만 표기, 주간 월·일 표기, 24시간, 연도 롤오버, 미파싱 None 을 못박는다."""
-    from pytmuxlib.claude import parse_reset_ts
+    from pytmuxlib.claude.claude import parse_reset_ts
     now = dt.datetime(2026, 6, 12, 18, 0, 0)
     # 세션: 시각만(12시간제, 분 유무) — 오늘 그 시각.
     assert parse_reset_ts("6:59pm (Asia/Seoul)", now) == \
@@ -95,7 +95,7 @@ async def test_parse_reset_ts():
 
 async def test_claude_limit_precision():
     """§3.2 정밀화: 차단 배너만 limit, 사용률 경고·사용자 입력·소스/diff 는 제외."""
-    from pytmuxlib.claude import claude_limit
+    from pytmuxlib.claude.claude import claude_limit
     # 차단 배너(여러 실제 문구)
     assert claude_limit("Claude usage limit reached. Your limit will reset at 5pm")
     assert claude_limit("You've reached your usage limit.")
@@ -125,7 +125,7 @@ async def test_claude_limit_precision():
         "when you hit a limit")
     assert not claude_limit("│ /upgrade   reached your plan limit? upgrade")
     # #9 F2: 컨텍스트 하드스톱은 usage-limit 이 아니다(claude_context_hardstop 이 다룸).
-    from pytmuxlib.claude import claude_context_hardstop
+    from pytmuxlib.claude.claude import claude_context_hardstop
     hardstop = "Context limit reached · /compact or /clear to continue"
     assert not claude_limit(hardstop)
     assert claude_context_hardstop(hardstop)   # 별도 신호로는 여전히 잡힘
@@ -135,7 +135,7 @@ async def test_claude_api_error():
     """전송 에러(API error·rate limit·overloaded) 감지(요청 2026-06-12) — 1분 뒤 "계속"
     자동 재시도 트리거. 사용량 5h 배너("usage limit reached")는 안 잡고, 사용자 입력·
     소스/diff 줄은 제외(claude_limit 과 동일 _claude_body 가드)."""
-    from pytmuxlib.claude import claude_api_error
+    from pytmuxlib.claude.claude import claude_api_error
     # 전송 에러 형태들 — 실측 4/4 가 `⏺ API Error: …` 배너였다(코퍼스 감사 2026-06-16).
     assert claude_api_error("⎿ API Error: Connection error.")
     assert claude_api_error("API Error (500 internal_server_error)")
@@ -286,7 +286,7 @@ async def test_claude_prompt():
 async def test_claude_prompt_marks():
     """제출된 프롬프트 줄 인덱스(esc ctrl+↑/↓ 점프 목표). 열 0 의 `> `/`❯ `+내용만 —
     들여쓴 인용·라이브 입력박스(테두리 `│` 선행)·마커만 있는 줄은 제외한다."""
-    from pytmuxlib.claude import claude_prompt_marks as f
+    from pytmuxlib.claude.claude import claude_prompt_marks as f
     texts = ["> 첫 프롬프트", "", "⏺ 답변 1",
              "  > 들여쓴 인용(프롬프트 아님)",
              "> 둘째 프롬프트", "  이어지는 줄(마커 없음)", "⏺ 답변 2",
@@ -332,7 +332,7 @@ async def test_claude_usage_context_badge():
 async def test_parse_usage():
     """M19: 실 /usage 패널(usage.txt)에서 세션·주간 한도 %·리셋 추출."""
     import os
-    from pytmuxlib.claude import parse_usage
+    from pytmuxlib.claude.claude import parse_usage
     fix = os.path.join(os.path.dirname(__file__), "fixtures", "claude", "usage.txt")
     u = parse_usage(open(fix, encoding="utf-8").read())  # 실 raw 레이아웃(줄 분리)
     assert u["session"] == {"pct": 2, "reset": "2pm (Asia/Seoul)"}, u
@@ -349,7 +349,7 @@ async def test_parse_usage():
 
 async def test_parse_inline_limit():
     """footer 인라인 한도("used 93% of your session limit · resets …")에서 % 추출."""
-    from pytmuxlib.claude import parse_inline_limit
+    from pytmuxlib.claude.claude import parse_inline_limit
     u = parse_inline_limit(
         "You've used 93% of your session limit · resets 1:40pm (Asia/Seoul)"
         " · /usage-credits to request more")
@@ -363,7 +363,7 @@ async def test_parse_inline_limit():
 
 async def test_screen_tail_key_and_track_repeat():
     """M17 S8: 완료 꼬리 키 + 반복 카운트."""
-    from pytmuxlib.claude import screen_tail_key, track_repeat
+    from pytmuxlib.claude.claude import screen_tail_key, track_repeat
     # 빈 줄 제거 + 우측 공백 제거(좌측 들여쓰기는 보존), 마지막 n줄.
     a = screen_tail_key("x\n\n  done line  \n\n", n=12)
     assert a == "x\n  done line"
@@ -383,7 +383,7 @@ async def test_screen_tail_key_and_track_repeat():
 async def test_fmt_unknown_update():
     """§3.7: Claude fg + 파서 미인식이 지속되면 unknown=True(가시화). 인식 성공이나
     Claude 아님이면 즉시 해제."""
-    from pytmuxlib.claude import fmt_unknown_update
+    from pytmuxlib.claude.claude import fmt_unknown_update
     AFTER = 20.0
     # 파서가 인식(recognized=True) → 의심 없음(앵커 무관)
     assert fmt_unknown_update(None, True, True, 100.0, AFTER) == (None, False)
@@ -583,7 +583,7 @@ async def test_claude_model_badge_before_anchor_rejects_body_text():
 
 
 async def test_ctx_window_tokens():
-    from pytmuxlib.claude import ctx_window_tokens
+    from pytmuxlib.claude.claude import ctx_window_tokens
     assert ctx_window_tokens("1M ctx") == 1_000_000
     assert ctx_window_tokens("200K ctx") == 200_000
     assert ctx_window_tokens("ctx:23%/1M") == 1_000_000
@@ -616,7 +616,7 @@ async def test_claude_usage_excludes_streaming_delta():
 async def test_claude_state_usage_canonical_import():
     # Claude 휴리스틱은 pytmuxlib.claude 에서 직접 가져온다(S5a 에서 protocol.py 의
     # 죽은 하위호환 re-export 를 제거 — 코어 protocol 이 더는 claude 를 import 하지 않음).
-    from pytmuxlib.claude import claude_state as cs, claude_usage as cu
+    from pytmuxlib.claude.claude import claude_state as cs, claude_usage as cu
     assert cs("Compacting… (esc to interrupt)") == "busy"
     assert cu("used 45.2k tokens") == "45.2k tok"
 
@@ -664,7 +664,7 @@ async def test_warn_info_text_classifies_warn_kinds():
     """통합 '경고' 탭 본문(TokenLogScreen._warn_info_text): **구조적 kind**(서버
     claude_warn_kind)로 종류를 판별해 제목·상황·할일을 만든다(2026-06-19 i18n 전수조사
     — 옛 한글 부분문자열 판별 대체). 첫 줄엔 현재 배지 문자열을 그대로 둔다."""
-    screens = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    screens = importlib.import_module("pytmuxlib.claude.screens")
     i18n = screens.i18n
     wit = screens.TokenLogScreen._warn_info_text
     # kind 별 제목은 i18n 키와 동치(로케일 무관 단언).
@@ -683,7 +683,7 @@ async def test_warn_info_text_localized_en_no_hangul():
     """en 로케일에서 [경고] 탭 본문·제목에 한글이 새지 않는다(i18n 전수조사 회귀).
     ko 로케일에선 한글 안내가 그대로 나온다."""
     import re
-    screens = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    screens = importlib.import_module("pytmuxlib.claude.screens")
     i18n = screens.i18n
     wit = screens.TokenLogScreen._warn_info_text
     badge = screens.TokenLogScreen._warn_badge
@@ -712,7 +712,7 @@ async def test_warn_info_text_localized_en_no_hangul():
 async def test_warn_badge_click_routes_to_token_log_warn_tab():
     """상태줄 ⚠ 경고 배지 클릭(_open_warn_info)은 통합 토큰 팝업의 '경고' 탭을 연다
     (open_token_log('warn')). 경고가 없으면 팝업을 열지 않는다(2026-06-17 통합)."""
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    cc = importlib.import_module("pytmuxlib.claude")
 
     routed = []
 
@@ -740,7 +740,7 @@ async def test_statusbar_unknown_usage_badge_when_no_measurement():
     비-Claude 패널이면 사용량 배지가 아예 안 뜬다."""
     from rich.segment import Segment  # noqa: F401
     from pytmuxlib import i18n
-    cs = importlib.import_module("pytmuxlib.plugins.claude-code.clientstatus")
+    cs = importlib.import_module("pytmuxlib.claude.clientstatus")
 
     class _S:
         pass
@@ -779,7 +779,7 @@ async def test_statusbar_ctx_follows_active_pane_switch():
     패널의 ctx 가 아직 안 잡혀(None) 와도 이전 패널 값을 유지하지 않는다(제보
     2026-06-17: 서로 다른 Claude 세션 패널을 옮겨 다녀도 같은 ctx 가 붙어 보임). 단
     **같은 패널** 내 일시적 None 엔 종전대로 마지막 값 유지(스크롤 등 깜빡임 방지)."""
-    cs = importlib.import_module("pytmuxlib.plugins.claude-code.clientstatus")
+    cs = importlib.import_module("pytmuxlib.claude.clientstatus")
 
     class _S:
         pass
@@ -815,7 +815,7 @@ async def test_statusbar_model_always_shown_when_active():
     """
     from rich.segment import Segment  # noqa: F401
     from pytmuxlib import i18n
-    cs = importlib.import_module("pytmuxlib.plugins.claude-code.clientstatus")
+    cs = importlib.import_module("pytmuxlib.claude.clientstatus")
 
     class _S:
         pass
@@ -863,7 +863,7 @@ async def test_statusbar_badge_pink_when_viewing_remote():
     """항목6(2026-06-22): 활성 탭이 원격 병합 탭이면(viewing_remote=True) 모델·사용량
     배지 배경이 탁한 분홍(REMOTE_PINK_DIM)으로 — 로컬일 땐 청색(secondary). 원격 탭의
     분홍 외곽선과 의미를 맞춰 클릭 컨텍스트를 예측 가능하게 한다."""
-    cs = importlib.import_module("pytmuxlib.plugins.claude-code.clientstatus")
+    cs = importlib.import_module("pytmuxlib.claude.clientstatus")
     from pytmuxlib.clientutil import REMOTE_PINK_DIM
 
     class _S:
@@ -918,7 +918,7 @@ async def test_managed_settings_yes_requires_affirmative_selection():
     **'Yes, I trust these settings' 줄에 있을 때만** True(SEC-1). 자동 Enter 는 화면에
     이미 선택된 항목을 확정할 뿐이라, 기본선택이 바뀌면 사람에게 화면을 남겨야 한다.
     패널 자동 통과(servermixin)와 그림자 프로브가 같은 이 함수를 공유한다."""
-    from pytmuxlib.claude import claude_managed_settings_yes as f
+    from pytmuxlib.claude.claude import claude_managed_settings_yes as f
     real = ("Managed settings require approval\n"
             "\n"
             "Your organization has configured managed settings that could allow\n"
@@ -953,7 +953,7 @@ async def test_auto_yes_ready_ignores_a_box_printed_inside_a_diff():
     화면 전체를 봐서, Claude 가 이 파일 같은 픽스처나 diff 를 띄우면 그 안의 넉 줄이
     살아 있는 상자로 오인됐다 — 그러면 `servermixin` 이 pty 에 Enter 를 넣어 **컴포저에
     반쯤 적은 프롬프트가 제출된다**. 이제 `_auto_yes_body` 가드가 걷는다."""
-    from pytmuxlib.claude import claude_auto_yes_ready as f
+    from pytmuxlib.claude.claude import claude_auto_yes_ready as f
     box = ("Do you want to proceed?\n"
            "❯ 1. Yes\n"
            "  2. No\n"
@@ -1008,7 +1008,7 @@ async def test_managed_settings_yes_ignores_resolved_leftover():
     (`_managed_ok_active`)가 영영 안 풀려, 같은 패널의 **두 번째** claude 가 승인 화면에서
     멈춘다(제보 2026-08-06). ② 잔상 아래에 새 인스턴스의 진짜 승인 화면이 이어 붙으면
     True — 판정 구간이 **마지막 머리글 이후**라 앞의 잔상은 안 본다."""
-    from pytmuxlib.claude import claude_managed_settings_yes as f
+    from pytmuxlib.claude.claude import claude_managed_settings_yes as f
     assert f(_MS_LEFTOVER) is False, "통과된 잔상만으로 True 면 래치가 안 풀린다"
     assert f(_MS_LEFTOVER + "\n" + _MS_LIVE) is True, "잔상 + 살아 있는 승인 화면"
     # 잔상이 둘 쌓여도(실측 첨부가 그 상태) 판정은 마지막 것만 본다.
@@ -1101,7 +1101,7 @@ async def test_self_retry_frame_is_not_busy_so_the_old_guard_missed_it():
     Claude 가 스스로 재시도 중인 프레임은 배너가 남아 있어 `claude_api_error` 는 True 인데
     `claude_state` 는 **`busy` 가 아니라 None** 이다 — 그래서 그 가드가 **안 막는다.**
     제보 스크린샷의 `계속` 네 번이 그 자국이고, 이 프레임이 그 화면 그대로다."""
-    from pytmuxlib.claude import claude_api_error
+    from pytmuxlib.claude.claude import claude_api_error
     assert claude_api_error(_SELF_RETRY_REAL) is True
     assert claude_state(_SELF_RETRY_REAL) is None, "busy 면 종전 가드가 이미 막았을 것이다"
 
@@ -1113,7 +1113,7 @@ async def test_claude_self_retry_needs_both_halves_on_one_line():
       · `attempt N/M` 만 → 우리 도구의 로그(`p4: submit attempt 1/3 failed`)가 걸린다.
       · `Retrying in` 만 → `No response from API … · Retrying in 2m 12s` **배너**가
         걸리는데 그쪽은 `claude_api_error` 가 다루는 **다른 것**이다."""
-    from pytmuxlib.claude import claude_self_retry as f
+    from pytmuxlib.claude.claude import claude_self_retry as f
     assert f(_SELF_RETRY_REAL) is True
     assert f("  ⎿  Retrying in 1s · attempt 1/10") is True
     assert f("✳ 529 Overloaded · Retrying in 36s · attempt 8/10") is True
@@ -1173,7 +1173,7 @@ async def test_auto_yes_ready_requires_plain_yes_already_selected():
     """`claude_auto_yes_ready` 는 SEC-1 을 잇는다 — **이미 선택돼 있는 맨 `Yes`** 일
     때만 True. 선택을 옮기는 키는 아무도 안 보내므로, 셀렉터가 다른 데 있으면 그
     화면은 사람에게 남아야 한다."""
-    from pytmuxlib.claude import claude_auto_yes_ready as f
+    from pytmuxlib.claude.claude import claude_auto_yes_ready as f
     assert f(_AUTO_YES_REAL) is True
     # 구 CLI 의 '>' 셀렉터도 같은 화면이면 True.
     assert f("Do you want to proceed?\n> 1. Yes\n  2. No\n\nEsc to cancel") is True
@@ -1191,7 +1191,7 @@ async def test_auto_yes_ready_leaves_scope_widening_yes_to_a_human():
     한 번의 Enter 가 그 세션 내내(또는 영영) 되묻지 않게 만드는 것은, SEC-1 이 막는
     「미지의 선택 확정」과 같은 종류의 위험이다. 실측 3건의 기본 셀렉터는 전부
     `❯ 1. Yes` 라 이 좁히기로 실사용에서 잃는 것이 없다."""
-    from pytmuxlib.claude import claude_auto_yes_ready as f
+    from pytmuxlib.claude.claude import claude_auto_yes_ready as f
     for widened in ("Yes, and don't ask again for: p4 status *",
                     "Yes, allow all edits during this session (shift+tab)",
                     "Yes, allow reading from /tmp during this session"):
@@ -1216,7 +1216,7 @@ async def test_auto_yes_ready_requires_a_box_that_is_still_waiting():
     거절지. 그리고 판정 구간은 **마지막** 물음 이후라, 앞서 답한 상자는 안 본다
     (claude_managed_settings_yes ①과 같은 좁히기 — 그게 없으면 재주입 방지 래치가
     영영 안 풀린다)."""
-    from pytmuxlib.claude import claude_auto_yes_ready as f
+    from pytmuxlib.claude.claude import claude_auto_yes_ready as f
     live = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel\n"
     assert f(live) is True
     # 상자 footer 가 없으면(=이미 답해 사라짐) False.
@@ -1237,7 +1237,7 @@ async def test_auto_yes_ready_requires_a_box_that_is_still_waiting():
 
 async def test_claude_interrupted_marks_only_an_unanswered_esc_turn():
     # pytmux-714: esc 로 끊긴 턴 — 표식 뒤에 새 제출 에코가 없을 때만 「멈춤」이다.
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code.claude")
+    cc = importlib.import_module("pytmuxlib.claude.claude")
     box = "────────────\n❯ \n────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)"
     stopped = ("❯ 테스트 돌려줘\n⏺ Bash(pytest)\n  ⎿  Interrupted · What should Claude do instead?\n\n"
                + box)
@@ -1253,7 +1253,7 @@ async def test_claude_interrupted_marks_only_an_unanswered_esc_turn():
 
 async def test_tab_claude_shows_interrupted_between_busy_and_idle():
     # pytmux-714: 탭 집계 — limit > busy > interrupted > idle.
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
 
     class _P:
         def __init__(self, cl, intr=False):

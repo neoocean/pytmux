@@ -2613,7 +2613,7 @@ async def test_token_log_usage_graphs():
     Sonnet 각각 라벨+막대+%+리셋). 요청: Claude /usage 의 사용률 바를 포함."""
     import importlib
     TokenLogScreen = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.screens").TokenLogScreen
+        "pytmuxlib.claude.screens").TokenLogScreen
     async def body(app, pilot, srv):
         recs = [{"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
                  "account": "me@x.org", "tokens": 100}]
@@ -2647,7 +2647,7 @@ async def test_token_amounts_aligned_by_magnitude():
     (단위 M/k 가 자릿수를 가려 우측정렬만으론 대소 비교가 어렵던 문제)."""
     import importlib
     TokenLogScreen = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.screens").TokenLogScreen
+        "pytmuxlib.claude.screens").TokenLogScreen
     # 단위 함수 단위 검증: 7.8M(7자리)=들여쓰기0, 103.1k(6자리)=1, 71.9k(5자리)=2.
     a = TokenLogScreen._tok_aligned
     assert a(7_800_000, 7) == "7.8M", repr(a(7_800_000, 7))
@@ -5924,7 +5924,7 @@ async def test_hourly_spans_staircase_and_reset():
     또는 ≥5h 공백)이면 start=0 으로 되돌린다(요청 2026-06-17)."""
     import importlib
     TokenLogScreen = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.screens").TokenLogScreen
+        "pytmuxlib.claude.screens").TokenLogScreen
     f = TokenLogScreen._hourly_spans
     data = {
         "2026-06-17 09:00": 10,   # 첫 표본 → 0 부터

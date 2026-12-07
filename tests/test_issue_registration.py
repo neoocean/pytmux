@@ -20,7 +20,7 @@ CLAIM = {"operation": "claim", "gid": "issue/first", "deviceAlias": "device", "m
 
 
 def test_default_windows_claude_tab_installs_session_end_without_statusline(tmp_path):
-    ccbridge = importlib.import_module("pytmuxlib.plugins.claude-code.ccbridge")
+    ccbridge = importlib.import_module("pytmuxlib.claude.ccbridge")
     srv = serverpty.ServerPtyMixin()
     srv._panel_env = lambda key: {"COMSPEC": "cmd.exe", "PYTMUX_PANE_REF": key}
     srv._cc_dir_path = str(tmp_path / "cc with spaces")
@@ -173,7 +173,7 @@ async def test_late_renewal_cannot_overwrite_the_registration_after_a_switch():
 
 
 async def test_process_identity_requires_claude_ancestry_and_changes_on_pid_reuse():
-    lifecycle = importlib.import_module("pytmuxlib.plugins.claude-code.issue_lifecycle")
+    lifecycle = importlib.import_module("pytmuxlib.claude.issue_lifecycle")
     table = {31: (30, "python", "p"), 30: (20, "claude", "first"), 20: (1, "shell", "s")}
     with patch.object(lifecycle, "_processes", return_value=table), \
          patch.object(lifecycle.proc, "is_alive", return_value=True), \

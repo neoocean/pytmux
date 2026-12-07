@@ -36,7 +36,7 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PYTMUX = HERE.parent
 DEFAULT_OUT = HERE / "crates" / "proto" / "tests" / "fixtures" / "pct_levels.json"
 
-SRC = ("pytmuxlib", "plugins", "claude-code", "usagehead.py")
+SRC = ("pytmuxlib", "claude", "usagehead.py")
 
 
 def collect(pytmux_root: pathlib.Path) -> dict:

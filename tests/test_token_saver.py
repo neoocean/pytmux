@@ -11,7 +11,7 @@ import os
 
 import harness  # noqa: F401  (경로 설정)
 from harness import server_only, teardown
-from pytmuxlib.claude import (claude_context_pct, claude_feedback_prompt,
+from pytmuxlib.claude.claude import (claude_context_pct, claude_feedback_prompt,
                               claude_model, claude_state, claude_usage,
                               parse_inline_limit)
 
@@ -64,7 +64,7 @@ async def test_golden_fixtures():
     # "You've used 93% of your session limit · resets 1:40pm…". ① parse_inline_limit
     # 가 세션 %·리셋을 뽑고 ② 사용률 경고라 차단(claude_limit)·전송에러(api_error)는
     # 둘 다 False 여야 한다(#9 F1/F2 회귀 — 'limit' 단어가 차단/에러로 오판되지 않음).
-    from pytmuxlib.claude import claude_api_error
+    from pytmuxlib.claude.claude import claude_api_error
     il = parse_inline_limit(_fix("inline_limit.txt"))
     assert il == {"session": {"pct": 93, "reset": "1:40pm (Asia/Seoul)"}}, il
     assert claude_state(_fix("inline_limit.txt")) == "idle"   # footer 있음 = 차단 아님
@@ -286,7 +286,7 @@ async def test_usage_probe_uses_claude_pane_cwd():
         srv._pane_cwd = lambda pane: "/trusted/proj"
         assert srv._probe_cwd() == "/trusted/proj"
         # refresh_usage 가 그 cwd 로 query_usage 를 부른다(스텁 — 실 spawn 없음)
-        up = importlib.import_module("pytmuxlib.plugins.claude-code.usageprobe")
+        up = importlib.import_module("pytmuxlib.claude.usageprobe")
         seen = {}
         orig = up.query_usage
 
@@ -550,7 +550,7 @@ async def test_model_families_externalized():
     """4-B: 모델 패밀리 화이트리스트를 환경변수(PYTMUX_CLAUDE_MODEL_FAMILIES)로 코드
     수정 없이 확장한다 — Anthropic 이 신규 계열을 내도 코드 변경 없이 대응. 기본
     화이트리스트는 Opus|Sonnet|Haiku|Fable(요청 2026-06-21, Fable 기본 인식)."""
-    from pytmuxlib.claude import _build_model_re
+    from pytmuxlib.claude.claude import _build_model_re
     assert _build_model_re().search("Opus 4.8").group(1).lower() == "opus"
     # Fable 은 이제 기본 등록 — 'Fable 5' → 'fable' 로 파싱된다.
     fab = _build_model_re().search("running Fable 5")
@@ -580,7 +580,7 @@ async def test_usage_probe_timing_is_recorded_and_logged_only_on_change():
 
     from harness import running_server
 
-    up = importlib.import_module("pytmuxlib.plugins.claude-code.usageprobe")
+    up = importlib.import_module("pytmuxlib.claude.usageprobe")
     async with running_server() as (srv, task, sock):
         logged = []
         srv._log_error = lambda where, detail="": logged.append((where, detail))
@@ -631,7 +631,7 @@ async def test_usage_probe_timing_survives_an_empty_probe():
 
     from harness import running_server
 
-    up = importlib.import_module("pytmuxlib.plugins.claude-code.usageprobe")
+    up = importlib.import_module("pytmuxlib.claude.usageprobe")
     async with running_server() as (srv, task, sock):
         srv._log_error = lambda where, detail="": None
         srv._pane_cwd = lambda pane: "/x"

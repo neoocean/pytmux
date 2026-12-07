@@ -18,9 +18,9 @@ import time
 import harness  # noqa: F401  (경로 설정 + 플러그인 별칭 등록)
 from pytmuxlib import ipc
 
-sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
-syncrypto = importlib.import_module("pytmuxlib.plugins.claude-code.syncrypto")
-usageprobe = importlib.import_module("pytmuxlib.plugins.claude-code.usageprobe")
+sm = importlib.import_module("pytmuxlib.claude.servermixin")
+syncrypto = importlib.import_module("pytmuxlib.claude.syncrypto")
+usageprobe = importlib.import_module("pytmuxlib.claude.usageprobe")
 
 
 class _Env:
@@ -387,7 +387,7 @@ async def test_automatic_usage_paths_call_the_probe_as_auto():
     """pytmux-669: 물러섬은 자동 경로가 `auto=True` 로 불러야 먹는다 — 주기 루프
     (plugin.server_usage_refresh)와 예약 발화(_fire_usage_refresh) 둘 다."""
     import inspect
-    plug = importlib.import_module("pytmuxlib.plugins.claude-code")
+    plug = importlib.import_module("pytmuxlib.claude")
     assert "refresh_usage(auto=True)" in inspect.getsource(
         sm.ServerClaudeMixin._fire_usage_refresh)
     src = inspect.getsource(plug)

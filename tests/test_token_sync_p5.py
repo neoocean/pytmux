@@ -187,7 +187,7 @@ async def test_records_carry_host_for_origin_display():
 
 def _screens():
     import importlib
-    return importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    return importlib.import_module("pytmuxlib.claude.screens")
 
 
 async def test_sigma_line_shows_host_split_only_when_multi_machine():
@@ -322,8 +322,8 @@ async def test_the_three_display_layers_resolve_the_same_machine_name():
     같은 축약. 종전에는 셋이 `[:12]`·`[:8]`·전문으로 **세 가지로** 찍었다."""
     import importlib
     S = _screens()
-    ss = importlib.import_module("pytmuxlib.plugins.claude-code").screenspec
-    uh = importlib.import_module("pytmuxlib.plugins.claude-code.usagehead")
+    ss = importlib.import_module("pytmuxlib.claude").screenspec
+    uh = importlib.import_module("pytmuxlib.claude.usagehead")
     host = "91ddca94d1f44dc281efe8b64e76cbe1"
     labels = {host: "alienware"}
     # ① 정본 머신 탭

@@ -150,7 +150,7 @@ def test_no_catalog_names_an_alias_that_nothing_dispatches():
     import importlib
 
     from pytmuxlib import i18n
-    importlib.import_module("pytmuxlib.plugins.claude-code")   # 카탈로그 등록
+    importlib.import_module("pytmuxlib.claude")   # 카탈로그 등록
     prev = i18n.get_locale()
     try:
         i18n.set_locale("en")

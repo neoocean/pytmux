@@ -9,7 +9,7 @@ import time
 
 import harness  # noqa: F401  (sys.path 주입)
 
-sessions = importlib.import_module("pytmuxlib.plugins.claude-resume.sessions")
+sessions = importlib.import_module("pytmuxlib.claude.resume.sessions")
 
 
 def _write(d, name, lines):

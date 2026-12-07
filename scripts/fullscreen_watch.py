@@ -42,7 +42,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-fullscreen = importlib.import_module("pytmuxlib.plugins.claude-code.fullscreen")
+fullscreen = importlib.import_module("pytmuxlib.claude.fullscreen")
 
 # 이 셋이 canary 회계의 전부다(정본 `jc` 의 w/next 세 칸).
 FIELDS = ("fullscreenAutoDisabled", "fullscreenBootPending",

@@ -141,11 +141,17 @@ def feature_dirs(pytmux_root: pathlib.Path) -> list[pathlib.Path]:
 
 def feature_files(pytmux_root: pathlib.Path) -> list[pathlib.Path]:
     """기능 패키지들의 `.py` 전부 — 패키지 차례대로, 패키지 안은 경로 정렬."""
+    # 기능 패키지가 다른 기능 패키지를 품을 수 있다(pytmux-806 S07 — `pytmuxlib/claude/` 아래
+    # `exitbang`·`namesync`…). 품은 쪽에서는 그 하위 패키지 파일을 빼야 한 파일이 두 번 안
+    # 읽히고, 차례도 PLUGIN_MODULES 그대로 남는다.
+    dirs = feature_dirs(pytmux_root)
     out: list[pathlib.Path] = []
-    for d in feature_dirs(pytmux_root):
+    for d in dirs:
         if not d.is_dir():
             raise SystemExit(f"기능 패키지를 못 찾았다: {d}")
-        out.extend(sorted(d.rglob("*.py")))
+        nested = [o for o in dirs if o != d and d in o.parents]
+        out.extend(p for p in sorted(d.rglob("*.py"))
+                   if not any(o in p.parents for o in nested))
     return out
 
 

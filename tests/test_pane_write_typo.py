@@ -92,7 +92,7 @@ async def test_no_production_code_calls_write_on_a_pane():
     assert not bad, (
         "`Pane` 에 없는 `write` 를 부른다 — 불리는 순간 AttributeError 다. "
         "`pane.pty.write(...)` 로 쓰고 `pane.pty is None` 가드를 같이 둔다"
-        "(정본: plugins/claude-resume/__init__.py §_resume). 걸린 것: " + " · ".join(bad)
+        "(정본: claude/resume/__init__.py §_resume). 걸린 것: " + " · ".join(bad)
     )
 
 

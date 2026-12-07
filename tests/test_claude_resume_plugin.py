@@ -6,8 +6,8 @@ import importlib
 
 import harness  # noqa: F401  (sys.path 주입)
 
-cr = importlib.import_module("pytmuxlib.plugins.claude-resume")
-sess_mod = importlib.import_module("pytmuxlib.plugins.claude-resume.sessions")
+cr = importlib.import_module("pytmuxlib.claude.resume")
+sess_mod = importlib.import_module("pytmuxlib.claude.resume.sessions")
 
 _UUID = "3c7eadab-718e-4202-ae0d-e98519c729db"
 
@@ -123,7 +123,7 @@ async def test_command_requests_list_and_message_opens_picker():
 
 async def test_picker_enter_resumes_selected_session():
     from harness import make_app, server_only, teardown
-    screen_mod = importlib.import_module("pytmuxlib.plugins.claude-resume.screen")
+    screen_mod = importlib.import_module("pytmuxlib.claude.resume.screen")
     srv, task, sock = await server_only()
     try:
         app = make_app(sock, None, None)
@@ -154,7 +154,7 @@ async def test_picker_enter_resumes_selected_session():
 
 async def test_picker_empty_list_shows_none_and_esc_closes():
     from harness import make_app, server_only, teardown
-    screen_mod = importlib.import_module("pytmuxlib.plugins.claude-resume.screen")
+    screen_mod = importlib.import_module("pytmuxlib.claude.resume.screen")
     srv, task, sock = await server_only()
     try:
         app = make_app(sock, None, None)

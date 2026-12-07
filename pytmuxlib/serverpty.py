@@ -125,7 +125,7 @@ class ServerPtyMixin:
                     and env.get(ENV_PANE_REF)):
                 reg = getattr(self, "plugins", None)
                 if reg and any(p.name == "claude-code" for p in reg.plugins):
-                    ccsl = importlib.import_module(".plugins.claude-code.ccsl", __package__)
+                    ccsl = importlib.import_module(".claude.ccsl", __package__)
                     cmd = ccsl.ccbridge.windows_issue_command(ccsl.cc_dir(self), env)
             flag = "/k" if keep_shell else "/c"
             argv = [shell, flag, cmd] if cmd else [shell]

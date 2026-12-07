@@ -24,7 +24,7 @@ async def test_teardown_takes_its_own_temp_files_with_it():
     import importlib
     import threading
     import traceback
-    udb = importlib.import_module("pytmuxlib.plugins.claude-code.usagedb")
+    udb = importlib.import_module("pytmuxlib.claude.usagedb")
     opened, orig = [], udb.connect
 
     def _spy(path):

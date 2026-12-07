@@ -285,7 +285,7 @@ async def test_token_viewer_compose_labels_use_i18n():
     import re
     from pathlib import Path
     src = (Path(__file__).resolve().parent.parent /
-           "pytmuxlib" / "plugins" / "claude-code" / "screens.py"
+           "pytmuxlib" / "claude" / "screens.py"
            ).read_text(encoding="utf-8")
     bad = re.findall(r'Label\("([가-힣][^"]*)"', src)
     assert not bad, f"i18n.t 미경유 한글 탭 라벨(compose): {bad}"
@@ -394,7 +394,7 @@ async def test_every_word_the_server_speaks_is_registered_where_the_server_reads
       서버가 실은 한국어 `text` 로 떨어져 **영어 사용자에게 한국어로** 뜬다(`msg.*`).
 
     ⛔ 사람이 지키는 규칙이 아니라 **여기서 센다**. 규칙 자체는 이미 코드 주석에 있었다
-    (`plugins/claude-code/screens.py` 가 `pscreen.perm_title` 에 대해 적어 둔 그것) —
+    (`claude/screens.py` 가 `pscreen.perm_title` 에 대해 적어 둔 그것) —
     적혀 있는데도 다섯이 새로 새어 나갔다.
 
     ⚠ **자식 프로세스에서** 잰다: 이 스위트는 전 모듈이 한 프로세스라, 앞서 도는 시험이
@@ -474,8 +474,8 @@ async def test_a_missing_weekday_catalog_does_not_kill_the_token_popup():
     _reset()
     from pytmuxlib import plugins
     plugins.load()
-    pkg = importlib.import_module("pytmuxlib.plugins.claude-code")
-    usagetree = importlib.import_module("pytmuxlib.plugins.claude-code.usagetree")
+    pkg = importlib.import_module("pytmuxlib.claude")
+    usagetree = importlib.import_module("pytmuxlib.claude.usagetree")
 
     saved = {loc: {k: i18n._CATALOG[loc].get(k)
                    for k in ("pscreen.weekdays", "pscreen.hour_suffix")}
@@ -513,8 +513,8 @@ async def test_a_missing_weekday_catalog_does_not_kill_the_token_popup():
 def usagelog_day_label(recs):
     """일 버킷 라벨 하나 — 요일이 실제로 붙는지 보려고 집계를 직접 부른다."""
     import importlib
-    pkg = importlib.import_module("pytmuxlib.plugins.claude-code")
-    usagelog = importlib.import_module("pytmuxlib.plugins.claude-code.usagelog")
+    pkg = importlib.import_module("pytmuxlib.claude")
+    usagelog = importlib.import_module("pytmuxlib.claude.usagelog")
     idx = usagelog.agg_index(recs, "day", weekdays=pkg.weekday_names(),
                              hour_suffix=pkg.hour_suffix())
     return next(iter(idx.values()))["label"]
@@ -545,7 +545,7 @@ async def test_the_weekday_names_are_split_in_exactly_one_place():
                 hits.append((fp, src[:m.start()].count("\n") + 1))
     assert len(hits) == 1, (
         f"`pscreen.weekdays` 를 쪼개는 자리가 {len(hits)}곳이다: {hits}. "
-        f"쪼개는 것은 `plugins/claude-code/__init__.py` 의 `weekday_names()` "
+        f"쪼개는 것은 `claude/__init__.py` 의 `weekday_names()` "
         f"하나뿐이어야 한다 — 그 함수만 일곱을 보장한다(pytmux-429)")
     assert hits[0][0].replace("\\", "/").endswith(
-        "pytmuxlib/plugins/claude-code/__init__.py"), hits
+        "pytmuxlib/claude/__init__.py"), hits

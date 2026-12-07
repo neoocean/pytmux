@@ -576,12 +576,12 @@ FEATURE_MODULES = {
     "ncd": "pytmuxlib.ncd",
     "p4-show-submitted-changelists": "pytmuxlib.p4changes",
     "rec": "pytmuxlib.rec",
-    "claude-code": "pytmuxlib.plugins.claude-code",
-    "claude-exit-bang": "pytmuxlib.plugins.claude-exit-bang",
-    "claude-name-sync": "pytmuxlib.plugins.claude-name-sync",
-    "claude-prompt-history": "pytmuxlib.plugins.claude-prompt-history",
-    "claude-resume": "pytmuxlib.plugins.claude-resume",
-    "claude-token-usage-view": "pytmuxlib.plugins.claude-token-usage-view",
+    "claude-code": "pytmuxlib.claude",
+    "claude-exit-bang": "pytmuxlib.claude.exitbang",
+    "claude-name-sync": "pytmuxlib.claude.namesync",
+    "claude-prompt-history": "pytmuxlib.claude.prompthistory",
+    "claude-resume": "pytmuxlib.claude.resume",
+    "claude-token-usage-view": "pytmuxlib.claude.usageview",
 }
 
 

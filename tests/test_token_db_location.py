@@ -23,7 +23,7 @@ import tempfile
 import harness
 from pytmuxlib import ipc, usagedb, usagelog
 
-sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+sm = importlib.import_module("pytmuxlib.claude.servermixin")
 
 
 class _Env:

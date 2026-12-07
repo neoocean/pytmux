@@ -15,7 +15,7 @@ import tempfile
 
 import harness  # noqa: F401 (경로 설정)
 
-panel = importlib.import_module("pytmuxlib.plugins.claude-code.turnspanel")
+panel = importlib.import_module("pytmuxlib.claude.turnspanel")
 
 
 def _line(**ev):
@@ -129,7 +129,7 @@ async def test_the_panel_says_why_it_is_empty():
 
 async def test_the_bar_click_targets_the_clicked_pane_and_the_plugin_routes_it():
     """계약 ⑤: `pane=<id>` 를 실으면 그 패널 — 활성 패널이 아니어도. 플러그인 훅 경로."""
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    cc = importlib.import_module("pytmuxlib.claude")
     fd, other = tempfile.mkstemp(suffix=".jsonl")
     os.close(fd)
     with open(other, "w", encoding="utf-8") as fh:
@@ -229,7 +229,7 @@ async def test_unresolved_path_short_names_and_empty_stub_sessions():
     ② Claude 가 cwd 의 **다른 이름**(Windows 8.3 짧은 경로)으로 폴더를 만들었어도 찾는다.
     ③ 더 새로운 **빈 세션 껍데기**(턴 0 · 작은 파일)를 집지 않는다."""
     import time
-    tx = importlib.import_module("pytmuxlib.plugins.claude-code.transcript")
+    tx = importlib.import_module("pytmuxlib.claude.transcript")
     cfg = tempfile.mkdtemp()
     work = tempfile.mkdtemp(prefix="turns long name ")
     saved = os.environ.get("CLAUDE_CONFIG_DIR")
@@ -272,7 +272,7 @@ async def test_a_folder_named_by_another_spelling_of_the_same_cwd_is_found():
     인코딩한 폴더에 기록을 남겼다. 이름 나열로는 못 잡는다 — 폴더 이름 끝이 같고 기록에
     적힌 `cwd` 가 **같은 폴더**(samefile)면 찾는다. 이름만 같은 남의 폴더는 안 잡는다."""
     import shutil
-    tx = importlib.import_module("pytmuxlib.plugins.claude-code.transcript")
+    tx = importlib.import_module("pytmuxlib.claude.transcript")
     cfg = tempfile.mkdtemp()
     work = tempfile.mkdtemp(prefix="samefile-")
     other = tempfile.mkdtemp(prefix="samefile-")       # 다른 폴더(이름 끝을 맞춰 흉내)
@@ -314,7 +314,7 @@ async def test_a_folder_named_by_another_spelling_of_the_same_cwd_is_found():
 async def test_cwd_variants_include_the_windows_short_name():
     """Windows: 공백이 든 긴 이름 폴더는 8.3 짧은 이름도 갖는다 — 둘 다 후보다(있으면)."""
     import sys
-    tx = importlib.import_module("pytmuxlib.plugins.claude-code.transcript")
+    tx = importlib.import_module("pytmuxlib.claude.transcript")
     work = tempfile.mkdtemp(prefix="turns long name ")
     try:
         v = tx.cwd_variants(work)

@@ -17,7 +17,7 @@ import tempfile
 
 import harness  # noqa: F401 (경로 설정)
 
-turns = importlib.import_module("pytmuxlib.plugins.claude-code.turns")
+turns = importlib.import_module("pytmuxlib.claude.turns")
 
 _FIXTURE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         "client", "crates", "claude", "tests", "fixtures", "session.jsonl")

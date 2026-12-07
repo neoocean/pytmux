@@ -1,5 +1,5 @@
 {
-  "_comment": "python3 scripts/gen_transcript_fixture.py 로 생성. 출처 = pytmuxlib/plugins/claude-code/transcript.py::encode_project_dir",
+  "_comment": "python3 scripts/gen_transcript_fixture.py 로 생성. 출처 = pytmuxlib/claude/transcript.py::encode_project_dir",
   "dirs": {
     "/Users/me/p4/playground/scripts": "-Users-me-p4-playground-scripts",
     "/Users/me/.config/nvim": "-Users-me--config-nvim",

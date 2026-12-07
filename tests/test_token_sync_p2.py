@@ -1103,7 +1103,7 @@ async def test_default_server_needs_no_configuration():
         skip("cryptography 미설치 — push_limits/pull 의 로컬 봉인이 NotEnrolled 판정보다 먼저 실행됨")
     keys = dict((k, (d, c)) for k, d, c in
                 __import__("importlib").import_module(
-                    "pytmuxlib.plugins.claude-code")._ClaudeCodePlugin._OPTS_KEYS)
+                    "pytmuxlib.claude")._ClaudeCodePlugin._OPTS_KEYS)
     assert keys["token_sync"][0] == "server"
     assert tokensync.default_sync_url().startswith("https://")
 

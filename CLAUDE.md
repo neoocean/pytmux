@@ -255,7 +255,7 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
 ## LLM 작업 팁(중요)
 - **거대 파일은 부분 읽기**(아래 줄수는 **규모 판단용 대략치** — 정확 행수는 `wc -l`,
   드리프트 잦아 자릿수만): `clientscreens.py`·`tests/test_client.py`·`tests/test_server.py`
-  (수천 줄대)·`plugins/claude-code/screens.py`·`plugins/claude-code/servermixin.py`(단일
+  (수천 줄대)·`claude/screens.py`·`claude/servermixin.py`(단일
   클래스)·`model.py`·`serverio.py` 등은 한 컨텍스트에 안 들어온다. `grep -n '^class \|^    def '`
   로 위치를 잡고 Read offset/limit 으로 관심 영역만 읽어 부분 수정→회귀를 피한다.
   **Rust 쪽도 같다**:
@@ -319,10 +319,10 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
   ⚠ 루트 `CLAUDE.md`·`client/CLAUDE.md`·`README.md`·`client/PROVENANCE.md` 는 **문서가 아니다**
   (진입점과 라이선스 경계 기록 — 뒤엣것은 `.gitignore` 우산 밖이라 공개 미러가 읽는 표면이다).
   여기 ⛔ 안전 규율은 저장소 안에 그대로 남는다.
-- **동적 합성 메서드**: `Server` 의 일부 메서드(`set_autoresume`·`_scan_claude` 등)는
-  `server.py` 에 없고 런타임에 플러그인 믹스인(`plugins/claude-code/servermixin.py`)으로
-  합성된다. jump-to-def 가 안 닿으면 그 파일을 grep 한다(server.py 의 `class Server` 위
-  주석 참조).
+- **믹스인 메서드**: `Server` 의 일부 메서드(`set_autoresume`·`_scan_claude` 등)는
+  `server.py` 에 없고 정적 베이스 믹스인 `pytmuxlib/claude/servermixin.py`(Claude)·
+  `pytmuxlib/rec/servermixin.py`(REC)에 있다(S04·S06·S07 — 종전의 런타임 합성은 없어졌다).
+  server.py 의 `class Server` 위 주석 참조.
 - 명령은 문자열로 핸들러를 바로 찾을 수 있다. 클라측은 명시적 if/elif —
   `grep '"split-window"'`(clientcmd.py). 서버측은 **action→핸들러 테이블** —
   `grep '@_cmd("split"'`(servercmd.py `_CMD_TABLE`). 서버 핸들러의 응답 방식은

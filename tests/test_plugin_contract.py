@@ -1,6 +1,6 @@
 """플러그인 계약(delete-to-disable) 테스트.
 
-핵심 계약: `pytmuxlib/plugins/claude-code/` 디렉토리를 통째로 지우면 Claude Code
+핵심 계약: `pytmuxlib/claude/` 디렉토리를 통째로 지우면 Claude Code
 기능이 **에러 없이** 사라진다 — 명령 검색·자동완성·디스패치·서버/클라 런타임 훅
 어디에도 나타나지 않고, 코어(server/client)는 그대로 구동된다.
 
@@ -345,7 +345,7 @@ async def test_token_db_legacy_location_migration():
     import tempfile
 
     from pytmuxlib import usagedb, usagelog
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
 
     tmp = tempfile.mkdtemp()
     old = os.path.join(tmp, "old", "claude-tokens.db")
@@ -558,7 +558,7 @@ async def test_token_sync_notices_carry_severity():
     "꺼져 있음"처럼 요청한 일을 못 한 안내는 `warn`. 이 표면이 등급 기능을 요청하게
     만든 바로 그 자리다(성공도 실패도 같은 노란색이라 실패가 실패로 안 보였다)."""
     import importlib
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    cc = importlib.import_module("pytmuxlib.claude")
     srv, task, sock = await server_only()
     try:
         sent = []

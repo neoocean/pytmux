@@ -451,7 +451,7 @@ async def test_moving_the_month_produces_a_new_frame_carrying_new_zones():
 def _usage_view():
     import importlib
     return importlib.import_module(
-        "pytmuxlib.plugins.claude-token-usage-view").PLUGIN
+        "pytmuxlib.claude.usageview").PLUGIN
 
 
 class _FakeServer:
@@ -482,7 +482,7 @@ async def test_the_usage_runs_draw_what_the_canonical_overlay_draws():
     import importlib
     from datetime import datetime
     ov = importlib.import_module(
-        "pytmuxlib.plugins.claude-token-usage-view.overlay")
+        "pytmuxlib.claude.usageview.overlay")
 
     W, H = 64, 14
     pane = {"id": 1, "x": 0, "y": 0, "w": W, "h": H}
@@ -498,7 +498,7 @@ async def test_the_usage_runs_draw_what_the_canonical_overlay_draws():
            "cols": W, "rows": H}
     # 시각은 **참조를 든 모듈**에서 언다(시계 쪽 주석 참조 — 모듈 속성을 갈면 안 듣는다).
     cells_mod = importlib.import_module(
-        "pytmuxlib.plugins.claude-token-usage-view.cells")
+        "pytmuxlib.claude.usageview.cells")
     with harness.patched(cells_mod, _datetime=_FrozenDatetime(now)):
         runs = _usage_view().plugin_cells(_FakeServer(_USAGE), None, req)
     # ★ 런을 얹는 것은 **진짜 소비자**(`paint_runs`)에게 시킨다. 종전에는 여기서 손으로
@@ -599,7 +599,7 @@ async def test_the_client_theme_actually_colours_what_gets_drawn():
     from pytmuxlib.overlays.clock.render import draw_clock_overlay
     from pytmuxlib.overlays.calendar.render import draw_calendar_overlay
     ov = importlib.import_module(
-        "pytmuxlib.plugins.claude-token-usage-view.overlay")
+        "pytmuxlib.claude.usageview.overlay")
 
     SENTINEL = {"success": "#010203", "foreground": "#040506"}
 
@@ -735,7 +735,7 @@ def _footerzones():
     """claude-code 의 `footerzones` 모듈(이름에 하이픈이 있어 import 문으로는 못 쓴다)."""
     import importlib
     return importlib.import_module(
-        "pytmuxlib.plugins.claude-code.footerzones")
+        "pytmuxlib.claude.footerzones")
 
 
 _FOOTER = [
@@ -752,8 +752,8 @@ async def test_the_rule_that_finds_the_footer_is_one_copy():
     import importlib
     fz = _footerzones()
     render = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.clientrender")
-    plugin = importlib.import_module("pytmuxlib.plugins.claude-code")
+        "pytmuxlib.claude.clientrender")
+    plugin = importlib.import_module("pytmuxlib.claude")
     assert render.scan_pane is fz.scan_pane, \
         "정본 렌더가 규칙을 따로 들고 있다"
     # 서버 쪽도 같은 이름을 지연 import 한다 — 소스로 못박는다(호출부까지 단언).
@@ -998,7 +998,7 @@ async def test_the_bytes_the_interrupt_zone_carries_are_the_ones_canon_types():
     import importlib
 
     fz = _footerzones()
-    plugin = importlib.import_module("pytmuxlib.plugins.claude-code")
+    plugin = importlib.import_module("pytmuxlib.claude")
     # ⚠ 소스 문자열이 아니라 **상수 표**를 본다. 소스로 보면 독스트링의 `\\x1b` 가
     #   걸려 "다시 적었다"로 오진한다(실제로 그렇게 한 번 틀렸다).
     raw = plugin._interrupt_pane.__code__.co_consts
@@ -1224,7 +1224,7 @@ async def test_a_scrolled_claude_pane_gets_the_zones_of_the_rows_canon_sees():
     않는지 — flush 의 빠른 경로가 그 dirty 를 먹는다."""
     import importlib
     import json
-    canon = importlib.import_module("pytmuxlib.plugins.claude-code.clientrender")
+    canon = importlib.import_module("pytmuxlib.claude.clientrender")
 
     srv, task, sock = await server_only()
     try:

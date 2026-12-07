@@ -46,7 +46,9 @@ def _plugin_tree(dst):
         if modname.startswith("pytmuxlib.plugins."):
             continue                                   # 위에서 통째로 떴다
         parts = modname.split(".")
-        shutil.copytree(harness.feature_dir(name), os.path.join(dst, *parts), ignore=ignore)
+        # 하위 기능 패키지(`claude/exitbang` 등 — S07)는 품은 쪽을 뜰 때 이미 따라왔다.
+        shutil.copytree(harness.feature_dir(name), os.path.join(dst, *parts), ignore=ignore,
+                        dirs_exist_ok=True)
     return pathlib.Path(dst)
 
 

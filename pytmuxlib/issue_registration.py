@@ -126,7 +126,7 @@ class IssueRegistrations:
 
     def _identity(self):
         return self.identity or importlib.import_module(
-            "pytmuxlib.plugins.claude-code.issue_lifecycle")
+            "pytmuxlib.claude.issue_lifecycle")
 
     def _start(self, coro):
         task = asyncio.create_task(coro)

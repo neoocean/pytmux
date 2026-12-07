@@ -3,7 +3,7 @@
 
 Claude Code 는 세션 기록을 작업 디렉터리별 폴더에 넣고, 그 폴더 이름은 절대경로를
 인코딩한 것이다(`/`·`.` → `-`). pytmux 서버는 이미 그 규칙을 쓰고 있고
-(`plugins/claude-code/transcript.py::encode_project_dir`), 네이티브 클라도 같은 규칙으로
+(`claude/transcript.py::encode_project_dir`), 네이티브 클라도 같은 규칙으로
 폴더를 찾는다(`claude::discover`).
 
 **한 글자만 달라도 폴더를 못 찾는다.** 그리고 그 실패는 조용하다 — 빈 목록은 "이 패널엔
@@ -75,7 +75,7 @@ def main():
         sys.exit(f"pytmux 저장소를 못 찾았다: {root}")
     sys.path.insert(0, root)
     import importlib
-    transcript = importlib.import_module("pytmuxlib.plugins.claude-code.transcript")
+    transcript = importlib.import_module("pytmuxlib.claude.transcript")
 
     # 두 표본군 모두 **순수 인코더**로 뽑는다 — 어느 OS 에서 돌려도 같은 값이 나오고,
     # 대조 상대인 러스트 `encode_project_dir` 이 하는 일과도 같다(위 CASES 주석 참조).
@@ -84,7 +84,7 @@ def main():
         pairs[cwd] = transcript.encode_project_name(cwd)
     payload = {
         "_comment": "python3 scripts/gen_transcript_fixture.py 로 생성. 출처 = "
-                    "pytmuxlib/plugins/claude-code/transcript.py::encode_project_dir",
+                    "pytmuxlib/claude/transcript.py::encode_project_dir",
         "dirs": pairs,
     }
     os.makedirs(os.path.dirname(args.out), exist_ok=True)

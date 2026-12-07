@@ -477,7 +477,7 @@ async def test_cancel_stops_the_probe_and_reaps_the_session():
     assert sess.killed and sess.closed, "cancel 로 나가며 숨은 claude 를 안 거뒀다"
 
     from harness import patched
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
     seen = {}
 
     def slow(cmd, cwd, timings=None, cancel=None, **kw):

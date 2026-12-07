@@ -104,7 +104,7 @@ async def test_the_three_text_panels_actually_split_their_hint():
     """
     from pytmuxlib.mdir import PLUGIN as mdir  # noqa: F401  (로드 확인)
     import importlib
-    spec = importlib.import_module("pytmuxlib.plugins.claude-code.screenspec")
+    spec = importlib.import_module("pytmuxlib.claude.screenspec")
     rc = spec._rc_spec(None, None, 7)
     assert rc["kind"] == "text"
     assert rc["scroll_hint"] == i18n.t("pscreen.rc_scroll_hint") != ""

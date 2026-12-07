@@ -166,7 +166,7 @@ async def test_the_four_popups_become_screen_specs():
     async with running_server() as (srv, _task, _sock):
         sess = srv.ensure_default_session(80, 24)
         spec_mod = importlib.import_module(
-            "pytmuxlib.plugins.claude-code.screenspec")
+            "pytmuxlib.claude.screenspec")
         # `model`·`claude-token-log` 의 첫 판은 정본과 같다 — 한도 판 · 기간 트리(pytmux-617).
         for name, kind, sid in (("claude-settings", "form", "claude-settings"),
                                 ("model", "table", "claude-usage-panel"),
@@ -185,7 +185,7 @@ async def test_the_settings_form_shows_the_live_values_and_enter_changes_them():
     async with running_server() as (srv, _task, _sock):
         sess = srv.ensure_default_session(80, 24)
         spec_mod = importlib.import_module(
-            "pytmuxlib.plugins.claude-code.screenspec")
+            "pytmuxlib.claude.screenspec")
         spec = spec_mod.open_spec(srv, sess, "claude-settings")
         rows = {r["key"]: r["cols"][0] for r in spec["rows"]}
         assert "claude_auto_yes" in rows, rows
@@ -223,7 +223,7 @@ async def test_choosing_a_model_types_it_into_the_active_pane():
         pane.pty = _FakePty()
         written = pane.pty.written
         spec_mod = importlib.import_module(
-            "pytmuxlib.plugins.claude-code.screenspec")
+            "pytmuxlib.claude.screenspec")
         # `model` 명령은 정본처럼 한도 판을 연다(pytmux-617) — 모델 목록 판은 GUI 전용 탭이다.
         spec = spec_mod._open_sid(srv, sess, "model")
         assert any(r["key"] == "opus" for r in spec["rows"]), spec["rows"][:3]
@@ -241,7 +241,7 @@ async def test_applying_a_model_without_a_pty_says_no_instead_of_dying():
         sess = srv.ensure_default_session(80, 24)
         sess.active_window.active_pane.pty = None
         spec_mod = importlib.import_module(
-            "pytmuxlib.plugins.claude-code.screenspec")
+            "pytmuxlib.claude.screenspec")
         assert spec_mod._model_apply(srv, sess, "opus 1m") is False
 
 
@@ -249,7 +249,7 @@ async def test_the_queue_screen_lists_what_is_queued_and_c_clears_it():
     async with running_server() as (srv, _task, _sock):
         sess = srv.ensure_default_session(80, 24)
         spec_mod = importlib.import_module(
-            "pytmuxlib.plugins.claude-code.screenspec")
+            "pytmuxlib.claude.screenspec")
         pane = sess.active_window.active_pane
         pane.prompt_clear_queue.extend(["첫 명령", "둘째 명령"])
         spec = spec_mod.open_spec(srv, sess, "prompt-clear-queue")
@@ -265,7 +265,7 @@ async def test_namesync_rules_can_be_read_added_edited_and_deleted():
     async with running_server() as (srv, _task, _sock):
         sess = srv.ensure_default_session(80, 24)
         spec_mod = importlib.import_module(
-            "pytmuxlib.plugins.claude-name-sync.screenspec")
+            "pytmuxlib.claude.namesync.screenspec")
         state = {}
 
         def act(**req):
@@ -278,7 +278,7 @@ async def test_namesync_rules_can_be_read_added_edited_and_deleted():
         assert spec["on_close"] == "save", spec
 
         # 더하기는 정본처럼 **폼**이다(`a`) — 네 칸(키워드·경로·호스트·OS)과 저장·취소.
-        ns = importlib.import_module("pytmuxlib.plugins.claude-name-sync")
+        ns = importlib.import_module("pytmuxlib.claude.namesync")
         form = act(id="namesync", do="add", row=0)
         assert form["id"] == "namesync-form" and form["kind"] == "form", form
         vals = {r["key"]: r["cols"][0] for r in form["rows"]}

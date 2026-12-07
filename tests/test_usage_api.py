@@ -26,11 +26,11 @@ from harness import patched, server_only, teardown
 
 from pytmuxlib import i18n
 
-usageapi = importlib.import_module("pytmuxlib.plugins.claude-code.usageapi")
-ccsl = importlib.import_module("pytmuxlib.plugins.claude-code.ccsl")
-usageprobe = importlib.import_module("pytmuxlib.plugins.claude-code.usageprobe")
-statusbadges = importlib.import_module("pytmuxlib.plugins.claude-code.statusbadges")
-cc_plugin = importlib.import_module("pytmuxlib.plugins.claude-code")
+usageapi = importlib.import_module("pytmuxlib.claude.usageapi")
+ccsl = importlib.import_module("pytmuxlib.claude.ccsl")
+usageprobe = importlib.import_module("pytmuxlib.claude.usageprobe")
+statusbadges = importlib.import_module("pytmuxlib.claude.statusbadges")
+cc_plugin = importlib.import_module("pytmuxlib.claude")
 CC = cc_plugin.PLUGIN
 
 NOW = 1_800_000_000.0

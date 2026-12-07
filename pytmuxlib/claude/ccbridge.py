@@ -404,16 +404,16 @@ def run_record(path: str, raw: bytes) -> int:
 
 # ---- SessionStart 훅(c3 §3) ----
 def load_namesync():
-    """claude-name-sync 플러그인 모듈을 **그대로** 불러온다(규칙 판정 한 벌).
+    """name-sync 모듈(`pytmuxlib/claude/namesync`)을 **그대로** 불러온다(규칙 판정 한 벌).
 
     지워졌거나 못 읽으면 None — 훅은 아무것도 안 낸다(delete-to-disable)."""
     import importlib
     root = os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__)))))
+        os.path.abspath(__file__))))
     if root not in sys.path:
         sys.path.insert(0, root)
     try:
-        return importlib.import_module("pytmuxlib.plugins.claude-name-sync")
+        return importlib.import_module("pytmuxlib.claude.namesync")
     except Exception:                     # noqa: BLE001
         return None
 
@@ -498,11 +498,11 @@ def report_issue_lifecycle(event, env=None):
     import importlib
     from pathlib import Path
 
-    root = str(Path(__file__).resolve().parents[3])
+    root = str(Path(__file__).resolve().parents[2])
     if root not in sys.path:
         sys.path.insert(0, root)
     try:
-        lifecycle = importlib.import_module("pytmuxlib.plugins.claude-code.issue_lifecycle")
+        lifecycle = importlib.import_module("pytmuxlib.claude.issue_lifecycle")
         lifecycle.report(event, env)
     except Exception:
         pass  # A hook failure must leave Claude and title handling available.

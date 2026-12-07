@@ -5,7 +5,7 @@
 
 파이썬 클라는 작성창(`esc Insert`)을 열 때 활성 패널 프롬프트에 **지금 들어 있는 글**을
 인계한다. 그 값을 만드는 것이
-`pytmuxlib/plugins/claude-code/claude.py::claude_input_box(lines, wrap, cursor_y)` 이고,
+`pytmuxlib/claude/claude.py::claude_input_box(lines, wrap, cursor_y)` 이고,
 이 스크립트는 그 함수를 **그대로 호출해** `(입력, 기대 출력)` 표를 만든다.
 
 # 왜 손으로 안 적나
@@ -158,7 +158,7 @@ def _utf8_stdout():
 def _load_canonical(root):
     """플러그인 디렉터리 이름에 `-` 가 있어 보통 import 로는 못 불러온다 — 파일 경로로
     직접 로드한다. 못 읽으면 **실패**로 떨어뜨린다(빈 픽스처는 통과가 아니라 고장이다)."""
-    path = os.path.join(root, "pytmuxlib", "plugins", "claude-code", "claude.py")
+    path = os.path.join(root, "pytmuxlib", "claude", "claude.py")
     if not os.path.isfile(path):
         sys.exit(f"정본을 못 찾았다: {path}")
     spec = importlib.util.spec_from_file_location("cc_claude", path)
@@ -237,7 +237,7 @@ def main():
 
     payload = {
         "_comment": "python3 scripts/gen_prompt_box_fixture.py 로 생성. 기대값은 "
-                    "pytmuxlib/plugins/claude-code/claude.py 의 claude_input_box 를 "
+                    "pytmuxlib/claude/claude.py 의 claude_input_box 를 "
                     "그대로 호출한 결과다(손으로 적은 것이 아니다). 표본 = "
                     "pytmux/tests/fixtures/claude/*.txt(실화면) + 이 스크립트의 "
                     "SYNTHETIC(정본 주석이 이름을 든 경계 사례).",

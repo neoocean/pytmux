@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PYTMUX = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, PYTMUX)
 
-claude = importlib.import_module("pytmuxlib.plugins.claude-code.claude")
+claude = importlib.import_module("pytmuxlib.claude.claude")
 
 
 def core_events():
