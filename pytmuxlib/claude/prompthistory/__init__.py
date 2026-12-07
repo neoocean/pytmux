@@ -156,7 +156,13 @@ class _PromptHistoryPlugin:
 
     # ---- 서버 옵션(미리보기 행수 영속) ----
     def server_opts_init(self, server, opts):
-        server._ph_max_lines = _clamp_lines(opts.get("ph_max_lines", _DEFAULT_LINES))
+        # 저장은 `plugin_opts` 밑으로 간다(serverpersist `_save_opts`) — 그것을 먼저 읽고,
+        # 그 네임스페이스가 생기기 전의 최상위 키로 폴백한다. 종전엔 최상위만 읽어 재시작
+        # 때마다 기본값으로 돌아갔다(pytmux-820).
+        po = opts.get("plugin_opts")
+        po = po if isinstance(po, dict) else {}
+        server._ph_max_lines = _clamp_lines(
+            po.get("ph_max_lines", opts.get("ph_max_lines", _DEFAULT_LINES)))
 
     def server_opts_serialize(self, server) -> dict:
         return {"ph_max_lines": getattr(server, "_ph_max_lines", _DEFAULT_LINES)}

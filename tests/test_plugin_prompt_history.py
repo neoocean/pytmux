@@ -964,3 +964,29 @@ async def test_prompt_history_ids_stay_parallel_and_survive_restore():
     assert q._ph_ids[-1] == data["_ph_next_id"]
     ph.pane_restore(q, {"_ph_history": ["legacy"]})
     assert q._ph_ids == [0]
+
+async def test_preview_line_count_survives_a_server_restart():
+    """pytmux-820: 줄 수는 opts.json 의 `plugin_opts` 밑에 저장되는데 기동 때 최상위 키만
+    읽어 재시작마다 기본값 3 으로 돌아갔다. 실 서버로 저장 → 재기동 왕복을 잰다."""
+    import json, os
+    import pytmux
+    from harness import server_only, teardown
+    srv, task, sock = await server_only()
+    try:
+        srv._ph_max_lines = 1                                   # 기본(3)과 다른 값
+        srv._save_opts()
+        saved = json.load(open(srv.opts_path, encoding="utf-8"))
+        assert saved["plugin_opts"]["ph_max_lines"] == 1, saved   # 저장 자리 전제
+        assert "ph_max_lines" not in saved
+        s2 = pytmux.Server(sock)                                   # 재기동 흉내
+        assert s2._ph_max_lines == 1, "재시작 뒤 기본값으로 돌아갔다"
+        # 옛 판(최상위 키만 있던 파일)도 그대로 읽힌다.
+        with open(srv.opts_path, "w", encoding="utf-8") as f:
+            json.dump({"ph_max_lines": 2}, f)
+        assert pytmux.Server(sock)._ph_max_lines == 2
+    finally:
+        try:
+            os.unlink(srv.opts_path)
+        except OSError:
+            pass
+        await teardown(srv, task, sock)
