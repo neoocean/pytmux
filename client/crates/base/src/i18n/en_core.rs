@@ -294,6 +294,12 @@ pub static EN: &[(&str, &str)] = &[
     // 가로 폭이라, 넷을 한 낱말로 옳게 덮는 것은 「두께」뿐이다(`Config` 머리말).
     ("setting\u{0004}커서 두께(px)", "Cursor thickness (px)"),
     ("setting\u{0004}커서 색", "Cursor color"),
+    // 캔버스 색(pytmux-786) — 테마와 그 위에 얹는 색별 덮어쓰기 넷. 정본에 짝이 없다.
+    ("setting\u{0004}색 테마", "Color theme"),
+    ("setting\u{0004}16색 덮어쓰기", "Palette overrides (16 colors)"),
+    ("setting\u{0004}기본 글자색", "Default foreground"),
+    ("setting\u{0004}기본 배경색", "Default background"),
+    ("setting\u{0004}선택 배경색", "Selection background"),
     ("setting\u{0004}커서 깜빡임", "Cursor blink"),
     ("setting\u{0004}커서 깜빡임 주기(ms)", "Cursor blink interval (ms)"),
     // ⛔ 모양의 값(`hollow`·`block`·`underline`·`bar`)은 **안 옮긴다** — 설정 파일에
@@ -509,6 +515,22 @@ pub static EN: &[(&str, &str)] = &[
         "Cursor color (e.g. blue · brightblack · #ff8800 · empty for theme):",
     ),
     (
+        "16색 덮어쓰기 (예: 1=#ff5555 9=#ff6e6e · 비우면 테마):",
+        "Palette overrides (e.g. 1=#ff5555 9=#ff6e6e · empty for theme):",
+    ),
+    (
+        "기본 글자색 (예: white · #c0caf5 · 비우면 테마):",
+        "Default foreground (e.g. white · #c0caf5 · empty for theme):",
+    ),
+    (
+        "기본 배경색 (예: black · #1a1b26 · 비우면 테마):",
+        "Default background (e.g. black · #1a1b26 · empty for theme):",
+    ),
+    (
+        "선택 배경색 (예: blue · #44475a · 비우면 반전):",
+        "Selection background (e.g. blue · #44475a · empty for reverse):",
+    ),
+    (
         "고정폭 글꼴 (예: Cascadia Mono · Consolas · 비우면 자동):",
         "Monospace font (e.g. Cascadia Mono · Consolas · empty for auto):",
     ),
@@ -588,6 +610,12 @@ pub static EN: &[(&str, &str)] = &[
     ("달력 오버레이 토글(현재 패널 이번 달)", "Toggle calendar overlay (this month on current pane)"),
     ("시계 모드 토글(현재 패널 큰 시계)", "Toggle clock mode (big clock on current pane)"),
     ("(테마)", "(theme)"),
+    // `selection-color` 의 빈 값 = 반전(종전 동작 · pytmux-786).
+    ("(반전)", "(reverse)"),
+    (
+        "palette 에서 못 읽은 조각: {bad} (N=#rrggbb · N 은 0–15)",
+        "palette: could not read {bad} (use N=#rrggbb · N is 0–15)",
+    ),
     // ⛔ 「(테마)」와 **다른 낱말**이다(pytmux-408) — 색의 빈 값은 «테마가 정한다»이고
     //    글꼴의 빈 값은 «이 상자에 있는 것에서 고른다»다.
     ("(자동)", "(auto)"),

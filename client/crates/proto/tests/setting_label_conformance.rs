@@ -82,6 +82,11 @@ const NO_CANON_LABEL: &[&str] = &[
     "font-family-cjk",
     "font-scale",
     "theme",
+    // 캔버스 팔레트 넷도 `theme` 과 같은 부류다(pytmux-786) — 정본의 색은 호스트 단말이 쥔다.
+    "palette",
+    "foreground-color",
+    "background-color",
+    "selection-color",
     "cursor-style",
     "cursor-color",
     "cursor-blink",

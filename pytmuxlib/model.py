@@ -73,6 +73,49 @@ SEARCH_REGEX_PREFIX = "re:"        # 검색어가 이것으로 시작하면 나�
 SEARCH_MAX_PATTERN = 200           # 서버 단일 루프 보호 — 너무 긴 식은 거절
 SEARCH_HL_STYLE = {"b": "yellow", "f": "black"}   # 맞은 곳 전체 강조(두 클라가 그대로 그린다)
 
+# OS 알림 재료(pytmux-788). 패널 안 앱이 보낸 글이라 길이·건수에 상한을 둔다 — 상한이
+# 없으면 OSC 9 를 쏟는 프로그램 하나가 서버 메모리와 모든 클라의 알림 창을 채운다.
+ALERT_TITLE_MAX = 128
+ALERT_BODY_MAX = 512
+ALERT_MAX_PENDING = 4
+# ConEmu 는 OSC 9 를 하위 명령(`9;4;<st>;<pr>` 진행 표시 · `9;9;<cwd>` 등)으로도 쓴다.
+# 숫자 하나 + `;`(또는 끝)으로 시작하면 알림이 아니라 그 하위 명령이다.
+_CONEMU_OSC9_RE = re.compile(r"\d+(;|$)")
+_ALERT_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _alert_text(s: str, limit: int) -> str:
+    """알림 글 다듬기 — 제어 문자(ESC·BEL·C1 포함)를 공백으로 펴고 앞뒤를 깎아 자른다.
+
+    ⛔ 이 글은 클라가 바깥 단말에 OSC 로 **다시 쓸 수 있다**(정본 TUI 패스스루). 제어 문자가
+    남으면 패널 앱이 바깥 단말에 임의 시퀀스를 밀어 넣는 통로가 된다."""
+    return _ALERT_CTRL_RE.sub(" ", s).strip()[:limit]
+
+
+def parse_osc_alert(code: str, param: str):
+    """OSC 9 / OSC 777 본문 → ``(title, body)`` 또는 None(알림이 아님).
+
+    - ``OSC 9 ; <body>`` — iTerm2 꼴. 제목은 없다(클라가 탭 이름으로 채운다).
+      ConEmu 하위 명령(``9;4;…``)은 알림이 아니다.
+    - ``OSC 777 ; notify ; <title> ; <body>`` — rxvt-unicode 꼴. 본문에는 ``;`` 가 들어올
+      수 있어 셋째 칸부터 끝까지가 본문이다. ``notify`` 가 아닌 777(우리 claude 의
+      ``pytmux;cc-title`` 표식 등)은 알림이 아니다.
+    """
+    if code == "9":
+        if _CONEMU_OSC9_RE.match(param):
+            return None
+        body = _alert_text(param, ALERT_BODY_MAX)
+        return ("", body) if body else None
+    if code == "777":
+        head, _, rest = param.partition(";")
+        if head != "notify":
+            return None
+        title, _, body = rest.partition(";")
+        title = _alert_text(title, ALERT_TITLE_MAX)
+        body = _alert_text(body, ALERT_BODY_MAX)
+        return (title, body) if (title or body) else None
+    return None
+
 
 @lru_cache(maxsize=64)
 def compile_search(query: str):
@@ -370,6 +413,12 @@ class Pane:
     #: **마지막 것만** 남긴다 — 클립보드는 하나뿐이라 중간 값은 어차피 덮인다.
     #: ⛔ 코어가 base64 를 풀지 않는다. 푸는 자리는 OS 클립보드를 가진 **클라**다.
     _clipboard_pending = None
+
+    #: OS 알림 재료(pytmux-788) — ``[(kind, title, body)]``. ``kind`` 는 ``"bell"``(실제로
+    #: **실행된** BEL — OSC 종결자 BEL 은 아니다) 또는 ``"osc"``(OSC 9 / OSC 777 notify).
+    #: 서버가 다음 flush 에 걷어(`take_alerts`) cap ``alert`` 를 광고한 클라에게 넘긴다.
+    #: 클래스 기본값이 None 이라 옛 직렬화·`__new__` 복원 경로도 빈 목록으로 읽힌다.
+    _alerts = None
 
     #: 콘텐츠 패널 표식(pytmux-742 · 콘텐츠 탭). ``{"kind": str, "args": dict}`` 이면
     #: 셸이 아니라 pytmux 가 스스로 내용을 그리는 패널이다 — ``pty=None``·``child_pid=-1``·
@@ -932,6 +981,7 @@ class Pane:
         screen = NativeScrollbackScreen(cols, rows, history=self.history_limit, ratio=0.5)
         screen.write_process_input = self._reply_to_child
         screen.on_history_cleared = self._on_history_cleared
+        screen.bell = self._on_bell
         return screen
 
     def _make_alt_screen(self, cols: int, rows: int):
@@ -939,6 +989,7 @@ class Pane:
         from .nativescreen import NativeScreen
         screen = NativeScreen(cols, rows)
         screen.write_process_input = self._reply_to_child
+        screen.bell = self._on_bell
         return screen
 
     def _on_history_cleared(self) -> None:
@@ -1067,6 +1118,13 @@ class Pane:
         볼 수 있다."""
         if code == "52":
             self._on_clipboard(param)
+        elif code in ("9", "777"):
+            # 알림(pytmux-788)도 52 와 같은 부류다 — 단말이 원래 하는 일(iTerm2·WezTerm·
+            # Ghostty 의 OSC 9 / rxvt·foot 의 OSC 777 notify)이라 관찰자 유무와 무관하게
+            # 코어가 모아 둔다. 훅에도 그대로 넘긴다(claude 의 777 cc-title 표식이 거기 산다).
+            alert = parse_osc_alert(code, param)
+            if alert is not None:
+                self._push_alert("osc", *alert)
         handler = self.osc_handler
         if handler is not None:
             handler(self, code, param)
@@ -1092,6 +1150,32 @@ class Pane:
         None — 같은 복사가 클라 수만큼 반복되지 않게 서버가 한 번만 걷는다."""
         data, self._clipboard_pending = self._clipboard_pending, None
         return data
+
+    def _on_bell(self, *_args) -> None:
+        """파서가 BEL 을 **실행했다**(pytmux-788). 화면 모델의 `bell` 자리에 꽂힌다.
+
+        serverpty 의 `_bell`(바이트에 `\\x07` 이 있었나)과 다르다 — 그쪽은 OSC 를 BEL 로
+        끝맺는 제목 설정(셸이 프롬프트마다 내는 `ESC]0;…BEL`)에도 켜진다. 알림으로
+        올리기에는 그 잡음이 너무 잦아 여기서는 파서가 실제로 실행한 BEL 만 센다.
+        걷기 전에 또 울리면 하나로 친다(알림 한 건이면 충분하다)."""
+        pending = self._alerts
+        if pending and any(a[0] == "bell" for a in pending):
+            return
+        self._push_alert("bell", "", "")
+
+    def _push_alert(self, kind: str, title: str, body: str) -> None:
+        pending = self._alerts
+        if pending is None:
+            pending = self._alerts = []
+        pending.append((kind, title, body))
+        # 앱이 알림을 쏟아도 걷기 사이에 쌓이는 것은 최근 몇 건뿐이다(자원 상한).
+        if len(pending) > ALERT_MAX_PENDING:
+            del pending[:-ALERT_MAX_PENDING]
+
+    def take_alerts(self) -> list:
+        """세워 둔 알림 재료를 **걷어** 돌려준다(없으면 빈 목록) — `take_clipboard` 와 같은 꼴."""
+        pending, self._alerts = self._alerts, None
+        return pending or []
 
     def _on_alt_transition(self, enter: bool) -> None:
         """토크나이저가 ?1049/1047/47 h|l 을 감지했을 때의 alt 라우팅

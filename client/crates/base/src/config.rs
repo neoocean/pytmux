@@ -284,6 +284,17 @@ pub struct Config {
     ///
     /// GUI 전용 줄이다(정본의 팔레트는 호스트 단말이 쥔다 — pytmux-786).
     pub theme: String,
+    /// 16색 칸 덮어쓰기(`N=#rrggbb …` · 빈 값 = 테마 그대로 · pytmux-786 3조각).
+    ///
+    /// 문법·풀이는 [`crate::color_theme::parse_palette`] 한 곳이다. 여기는 **적힌 그대로** 둔다 —
+    /// 설정 판이 사용자가 적은 글을 다시 보여야 하고, 못 읽은 조각은 거는 쪽이 알린다.
+    pub palette: String,
+    /// 캔버스 기본 전경·배경과 선택 배경(빈 값 = 테마 · 선택은 반전). 표기는 `cursor-color` 와
+    /// 같다(`blue` · `brightblack` · `#rrggbb` — `proto::status::color`). 셋 다 GUI 만의 줄이다
+    /// (정본의 팔레트는 호스트 단말이 쥔다 — `theme` 과 같은 근거).
+    pub foreground_color: String,
+    pub background_color: String,
+    pub selection_color: String,
     /// 커서 **색**. 빈 값이면 테마(포커스색)다.
     ///
     /// 표기는 상태줄 색(`status-bg`·`status-fg`)과 **같은 것**을 쓴다(`blue` ·
@@ -473,6 +484,10 @@ impl Default for Config {
             font_family_cjk: String::new(),
             cursor_style: CURSOR_STYLES[0].to_owned(),
             theme: crate::color_theme::COLOR_THEME_NAMES[0].to_owned(),
+            palette: String::new(),
+            foreground_color: String::new(),
+            background_color: String::new(),
+            selection_color: String::new(),
             cursor_color: String::new(),
             cursor_blink: false,
             secure_keyboard_entry: false,
@@ -769,6 +784,13 @@ impl Config {
                 // (`proto::status::color`)이 알고, 모르는 이름이면 테마 그대로다
                 // (`status-bg` 와 같은 규칙).
                 "cursor-color" => config.cursor_color = value.to_owned(),
+                // 캔버스 팔레트 넷(pytmux-786)도 **그대로 받는다** — 무엇이 유효한지는 거는 쪽
+                // (`color_theme::parse_palette` · `proto::status::color`)이 알고, 못 읽은 것은
+                // 테마 그대로 남는다(`cursor-color` 와 같은 규칙).
+                "palette" => config.palette = value.trim().to_owned(),
+                "foreground-color" => config.foreground_color = value.trim().to_owned(),
+                "background-color" => config.background_color = value.trim().to_owned(),
+                "selection-color" => config.selection_color = value.trim().to_owned(),
                 "cursor-blink" => config.cursor_blink = on_off(value),
                 "secure-keyboard-entry" => config.secure_keyboard_entry = on_off(value),
                 // ⚠ `u16` 이 아니라 `u32` 로 읽고 **자른다**. `u16` 으로 읽으면
@@ -913,6 +935,11 @@ pub struct SettingValues {
     pub cursor_style: String,
     /// 캔버스 색 테마(GUI 만의 줄 — pytmux-786).
     pub theme: String,
+    /// 캔버스 팔레트 색별 덮어쓰기 넷(GUI 만의 줄 — pytmux-786 3조각).
+    pub palette: String,
+    pub foreground_color: String,
+    pub background_color: String,
+    pub selection_color: String,
     pub cursor_color: String,
     pub cursor_blink: bool,
     pub secure_keyboard_entry: bool,
@@ -973,6 +1000,10 @@ impl Default for SettingValues {
             // 그건 "모르는 값"과 구분되지 않는다(`Config::default` 와 같은 기본값).
             cursor_style: CURSOR_STYLES[0].to_owned(),
             theme: crate::color_theme::COLOR_THEME_NAMES[0].to_owned(),
+            palette: String::new(),
+            foreground_color: String::new(),
+            background_color: String::new(),
+            selection_color: String::new(),
             cursor_color: String::new(),
             cursor_blink: false,
             secure_keyboard_entry: false,
@@ -1048,6 +1079,27 @@ pub const SETTINGS: &[Setting] = &[
         key: "theme",
         cat: "표시",
         kind: SettingKind::ConfigEnum(crate::color_theme::COLOR_THEME_NAMES),
+    },
+    // ★ 테마 위에 한 칸씩 얹는 넷(pytmux-786 3조각) — 같은 GUI 전용 부류 · 자유 입력.
+    Setting {
+        key: "palette",
+        cat: "표시",
+        kind: SettingKind::Text(Prompt::Palette),
+    },
+    Setting {
+        key: "foreground-color",
+        cat: "표시",
+        kind: SettingKind::Text(Prompt::ForegroundColor),
+    },
+    Setting {
+        key: "background-color",
+        cat: "표시",
+        kind: SettingKind::Text(Prompt::BackgroundColor),
+    },
+    Setting {
+        key: "selection-color",
+        cat: "표시",
+        kind: SettingKind::Text(Prompt::SelectionColor),
     },
     Setting {
         key: "cursor-style",
@@ -1414,6 +1466,11 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     // 정본에 짝이 있을 수 없는 넷(호스트 단말이 커서를 그린다) → `NO_CANON_LABEL`.
     // 정본에 짝이 없다(GUI 만의 설정 · pytmux-786) → `NO_CANON_LABEL`.
     ("theme", "색 테마"),
+    // 같은 부류(pytmux-786 3조각) → `NO_CANON_LABEL`.
+    ("palette", "16색 덮어쓰기"),
+    ("foreground-color", "기본 글자색"),
+    ("background-color", "기본 배경색"),
+    ("selection-color", "선택 배경색"),
     ("cursor-style", "커서 모양"),
     ("cursor-thickness", "커서 두께(px)"),
     ("cursor-color", "커서 색"),
@@ -1686,6 +1743,17 @@ impl Setting {
             "font-family" => auto_or(&values.font_family),
             "font-family-cjk" => auto_or(&values.font_family_cjk),
             "theme" => values.theme.clone(),
+            "palette" => theme_or(&values.palette),
+            "foreground-color" => theme_or(&values.foreground_color),
+            "background-color" => theme_or(&values.background_color),
+            // 선택의 빈 값은 「테마」가 아니라 **반전**이다 — 그 말을 그대로 보인다.
+            "selection-color" => {
+                if values.selection_color.trim().is_empty() {
+                    crate::i18n::t("(반전)").to_owned()
+                } else {
+                    values.selection_color.clone()
+                }
+            }
             "cursor-style" => values.cursor_style.clone(),
             // 빈 값은 "안 정했다" = 테마 그대로다(`status-bg` 와 같은 자리).
             "cursor-color" => theme_or(&values.cursor_color),
@@ -2176,6 +2244,10 @@ pub fn set_config(
         "status-bg" => next.status_bg = value.to_owned(),
         "status-fg" => next.status_fg = value.to_owned(),
         "theme" => next.theme = value.to_owned(),
+        "palette" => next.palette = value.trim().to_owned(),
+        "foreground-color" => next.foreground_color = value.trim().to_owned(),
+        "background-color" => next.background_color = value.trim().to_owned(),
+        "selection-color" => next.selection_color = value.trim().to_owned(),
         "cursor-style" => next.cursor_style = value.to_owned(),
         "cursor-color" => next.cursor_color = value.to_owned(),
         "font-family" => next.font_family = value.trim().to_owned(),

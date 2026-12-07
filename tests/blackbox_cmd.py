@@ -1,6 +1,7 @@
 """블랙박스 하니스 — **서버 실행 명령을 인자로 받는** 판(pytmux-780 4단계).
 
-`tests/blackbox.py`(2단계)는 서버를 `sys.executable pytmux.py` 로만 띄우고 Windows 는 건너뛴다.
+`tests/blackbox.py`(2단계)는 서버를 `sys.executable pytmux.py` 로만 띄웠고 Windows 는 건너뛰었다
+(지금은 그 `blackbox_server` 가 이 모듈의 `cmd_server` 로 접혔다 — pytmux-780 후속).
 이 모듈은 그 위에 얹어(새로 짓지 않는다 — `BlackboxServer`·`Client` 를 물려받는다) 세 가지를 더한다.
 
   ⑴ **서버 실행 명령이 인자다.** `cmd_server(server_cmd=[...])` 또는 환경변수
@@ -262,16 +263,13 @@ class CmdServer(_bb.BlackboxServer):
 
     async def connect(self, caps=None, cols=80, rows=24, endpoint=None, token=None) -> Client:
         ep = endpoint or self.endpoint
-        tok = token if token is not None else self.read_token(ep)
-        # ⛔ TCP 엔드포인트는 포트파일을 **지금 여기서** 짚어 넘긴다. `open_connection(ep)` 만
-        #    넘기면 포트파일을 코루틴이 도는 시점의 환경으로 찾는데, 그때는 `_in_env` 가 이미
-        #    풀린 뒤라 **사용자의 라이브 상태 디렉터리**의 포트로 붙는다(이 파일 첫 실측에서
+        # ⛔ 포트파일·토큰·소켓을 **지금 여기서, 이 홈의 환경으로** 짚고 스크래치 안인지 확인한다
+        #    (`BlackboxServer._guard_endpoint` 한 자리 — 고정 포트 TCP 도 거부한다).
+        #    `open_connection(ep)` 만 넘기면 포트파일을 코루틴이 도는 시점의 환경으로 찾는데,
+        #    그때는 **사용자의 라이브 상태 디렉터리**의 포트로 붙는다(이 파일 첫 실측에서
         #    그렇게 라이브 서버에 hello 가 갔다 — 토큰이 달라 auth_failed 로 끝났다).
-        pf = None
-        if _bb._wire_ipc.is_tcp(ep):
-            pf = self.portfile(ep)
-            if not _bb._inside(pf, self.home):
-                raise BlackboxError(f"격리 실패 — 포트파일이 스크래치 밖이다: {pf}")
+        pf, scoped_tok = self._guard_endpoint(ep)
+        tok = token if token is not None else scoped_tok
         reader, writer = await _bb._wire_ipc.open_connection(ep, portfile=pf)
         hello = {"t": "hello", "proto": _bb._WIRE_PROTO, "cols": cols, "rows": rows, "token": tok}
         if caps is not None:

@@ -109,9 +109,12 @@ const SPAWN_ALLOW: &[(&str, &str, &str)] = &[
     ),
     (
         "gui/src/notify_os.rs",
-        "Command::new(\"/usr/bin/osascript\")",
-        "**절대경로**이고 `#[cfg(target_os = \"macos\")]` 안이다 — PATH 탐색이 없다. 인자는 \
-         `applescript()` 가 따옴표·역슬래시를 이스케이프한 한 줄뿐이다(pytmux-788)",
+        "Command::new(program)",
+        "program 은 **바로 위 줄**의 `let Some(program) = clip::system_tool(program) else \
+         { return };` 가 낸 값이다 — Windows 의 powershell 은 %SystemRoot% 절대경로이고 못 \
+         찾으면 안 띄운다(fail-closed). macOS 는 `/usr/bin/osascript` 절대경로, 리눅스 \
+         `notify-send` 는 Windows 탐색 문제 밖이다. 인자는 이스케이프한 스크립트 · `--` 뒤 \
+         제목/본문뿐(pytmux-788)",
     ),
     (
         "proto/src/info.rs",

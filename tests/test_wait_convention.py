@@ -73,7 +73,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # 2026-12-07: pause 234→233 (pytmux-807 S08 — test_prompt_candidates_space_separator_and_plugin_cmds 의
 #   'clock m' 고정 pause 를 wait_until 로).
 # 2026-12-07: pause 233→227 (pytmux-808 S09 · pytmux-811 S12 — 고정 pause 를 폴링 대기로 바꾼 시험들).
-TOTALS = {"pause": 227, "sleep": 91, "silent_skip": 17}
+# 2026-12-07(pytmux-780): sleep 91→92. test_blackbox_safety 의 `_settle` — «가짜 라이브에 0 번 닿았다»
+# 는 부정 단언이라 시간 자체가 오라클이다(폴링하면 조건이 처음부터 참이라 공허해진다).
+TOTALS = {"pause": 227, "sleep": 92, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -82,6 +84,8 @@ CEILINGS = {
     "test_flush_fast_path": [0, 2, 0],
     # 2026-12-07(pytmux-780): 재시작 뒤 재접속 재시도 간격 0.5s(블랙박스 — 소켓 밖이라 폴링할 조건이 접속 자체).
     "test_blackbox_restart": [0, 1, 0],
+    # 2026-12-07(pytmux-780): 가짜 라이브 무접촉 부정 단언 정착(`_settle` · 위 TOTALS 주석).
+    "test_blackbox_safety": [0, 1, 0],
     "test_claude_resume": [8, 0, 0],
     # 2026-10-15: 시간이 입력인 대기 셋(위 TOTALS 주석) — 타이머 경과 1.0+0.7 · 부정 단언 0.2.
     "test_client_review34": [3, 0, 0],

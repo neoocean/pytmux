@@ -20,6 +20,7 @@ from functools import partial
 from . import featurecalls_io, featurecalls_life, foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
 from . import issue_focus, issue_pane_context, tooltable
 from . import featurecalls_screens
+from . import serveralert
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session, highlight_segs
 from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
@@ -1236,6 +1237,9 @@ class ServerIOMixin:
                 # 적고 `panes()` 는 캐시라 값도 싸다.
                 for p in self._clipboard_panes(sess):
                     self._append_clipboard_frames(frames_by_client, clients, p)
+                # 알릴 일(pytmux-788 · OSC 9/777 · 보고 있는 탭의 벨) — 클립보드와 같은
+                # 이유로 세션 전체에서 걷는다(시점이 뜻이다). 판정은 serveralert 머리말.
+                serveralert.append_frames(frames_by_client, clients, sess, frame_msg)
                 # 라이브 PTY 팝업 패널(트리 밖)도 dirty 면 스트리밍한다(동기화 출력
                 # 프레임 도중이면 일반 패널과 동일하게 송신을 미룬다).
                 pu = sess.popup

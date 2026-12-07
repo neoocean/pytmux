@@ -125,7 +125,11 @@ PROTO_VERSION = 1
 # clipboard — 패널 안 앱이 OSC 52 로 「이 글을 클립보드에 넣어라」 한 것. **OS
 #       클립보드를 가진 쪽은 클라**라 서버는 base64 를 풀지 않고 그대로 넘긴다
 #       (pytmux-420 ①). 광고 안 한 클라에는 한 바이트도 안 간다.
-CLIENT_CAPS = ("cwd", "clipboard")
+# alert — 알릴 일(pytmux-788): 패널 앱의 OSC 9 / OSC 777 notify 와 **보고 있는 탭**의
+#       BEL(뒷탭 벨은 종전대로 status 의 `bell` 칸이 나른다). 정본 TUI 는 `desktop-notify`
+#       가 켜져 있으면 그것을 바깥 단말에 BEL·OSC 로 되쓰고(`clientalert`), GUI 는 OS
+#       알림으로 띄운다.
+CLIENT_CAPS = ("cwd", "clipboard", "alert")
 
 
 async def read_msg(reader: asyncio.StreamReader, max_frame: int = MAX_FRAME):

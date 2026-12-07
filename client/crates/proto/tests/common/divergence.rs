@@ -275,6 +275,13 @@ pub static LEDGER: &[Row] = &[
     // 된다(설정해도 단말이 안 듣는다). 어긋날 값이 없으니 두 클라가 갈라지지도 않는다.
     r(
         Axis::Setting,
+        "background-color",
+        Class::Pixels,
+        "캔버스 기본 배경도 `theme` 과 같은 근거다 — 정본은 호스트 단말의 배경 위에 그린다(pytmux-786)",
+        NOTHING,
+    ),
+    r(
+        Axis::Setting,
         "cursor-blink",
         Class::Pixels,
         "깜빡임 여부는 호스트 단말의 설정이다(pytmux-161)",
@@ -319,11 +326,34 @@ pub static LEDGER: &[Row] = &[
     ),
     r(
         Axis::Setting,
+        "foreground-color",
+        Class::Pixels,
+        "캔버스 기본 전경도 `theme` 과 같은 근거다 — SGR 39 의 색은 호스트 단말이 정한다(pytmux-786)",
+        NOTHING,
+    ),
+    r(
+        Axis::Setting,
+        "palette",
+        Class::Pixels,
+        "16색 칸 덮어쓰기도 `theme` 과 같은 근거다 — 정본의 SGR 30–37·90–97 은 호스트 단말의 \
+         팔레트로 그려진다(pytmux-786)",
+        NOTHING,
+    ),
+    r(
+        Axis::Setting,
         "secure-keyboard-entry",
         Class::OsWindow,
         "macOS 보안 키보드 입력은 창 앱이 OS 에 거는 것이다 — 정본은 호스트 단말(Terminal.app·iTerm2)의 \
          메뉴가 쥔다(pytmux-794)",
         "없음 — 정본에서는 단말 쪽 설정을 쓴다",
+    ),
+    r(
+        Axis::Setting,
+        "selection-color",
+        Class::Pixels,
+        "정본의 마우스 선택은 반전 칸이다(`clientutil._REVERSE_STYLE`) — 색을 고를 자리가 \
+         저쪽에 없고, 우리도 비우면 같은 반전이다(pytmux-786)",
+        NOTHING,
     ),
     r(
         Axis::Setting,

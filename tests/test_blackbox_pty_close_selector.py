@@ -6,7 +6,7 @@
 못 읽어 `layout` 이 안 온다(원 증상: 서버는 썼는데 같은 루프 클라가 5초 타임아웃).
 """
 import harness  # noqa: F401 (경로 설정)
-from blackbox import blackbox_server
+from blackbox import ENTER, blackbox_server
 
 
 async def _ready(c):
@@ -46,6 +46,6 @@ async def test_sockets_still_read_after_shells_exit_by_themselves():
         for _ in range(3):
             await a.send({"t": "cmd", "action": "new_window"})
             await a.quiet(0.6)
-            await a.send_input("exit\n")           # 셸이 스스로 끝난다 → 서버의 EOF 정리 경로
+            await a.send_input("exit" + ENTER)     # 셸이 스스로 끝난다 → 서버의 EOF 정리 경로
             await a.quiet(0.8)
         await _probe(bb)

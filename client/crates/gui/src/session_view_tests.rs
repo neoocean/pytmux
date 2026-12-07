@@ -12991,6 +12991,62 @@ fn underline_kind_and_color_split_the_runs_pytmux_784() {
     assert_eq!(lines[2].color, ColorU { r: 255, g: 0, b: 0, a: 0xff }, "밑줄 색은 글자색과 따로");
 }
 
+/// 관문(pytmux-784) — `printf '\e[4:3mcurly\e[0m \e[58;5;196;4mred\e[0m \e[2mdim\e[0m'` 가
+/// GUI 에서 **서로 다르게 그려진다**. 스타일은 손으로 짓지 않고 **정본 서버가 그 SGR 에서 낸
+/// 와이어 값**(`styles.json` · `gen_style_fixture.py`)을 그대로 쓰고, 그 끝은 칠하기 직전의
+/// 사각형(`rule_geometry`)과 글자색(`colors`)이다 — 이 상자는 `--frame-dump` 가 안 된다.
+#[test]
+fn gate_printf_curly_red_dim_draw_distinctly_pytmux_784() {
+    use crate::splitter::{RuleAt, SplitterOverlay};
+    use proto::style::UnderlineKind as K;
+    use warpui::geometry::vector::vec2f;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../proto/tests/fixtures/styles.json")).unwrap();
+    let wire = |seq: &str| -> CellStyle {
+        let entry = fixture["sgr"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["seq"] == seq)
+            .unwrap_or_else(|| panic!("표본 SGR {seq} 가 픽스처에 없다"));
+        CellStyle::from_map(entry["style"].as_object().unwrap())
+    };
+    let (curly, red, dim) = (wire("4:3"), wire("58;5;196;4"), wire("2"));
+
+    // 화면: "curly red dim" — 칸 0..5 · 6..9 · 10..13
+    let mut canvas = proto::canvas::Canvas::new(13, 1);
+    canvas.put_text(0, 0, "curly", curly);
+    canvas.put_text(5, 0, " ", CellStyle::default());
+    canvas.put_text(6, 0, "red", red);
+    canvas.put_text(9, 0, " ", CellStyle::default());
+    canvas.put_text(10, 0, "dim", dim);
+
+    let lines = under_only(&canvas);
+    assert_eq!(lines.len(), 2, "밑줄은 curly·red 두 구간이어야 한다(dim 은 밑줄 없음): {lines:?}");
+    let (l_curly, l_red) = (&lines[0], &lines[1]);
+    assert_eq!((l_curly.x0, l_curly.x1, l_curly.kind), (0, 5, K::Curly));
+    assert_eq!((l_red.x0, l_red.x1, l_red.kind), (6, 9, K::Single));
+    let plain_fg = colors(&CellStyle::default()).0;
+    assert_eq!(l_red.color, ColorU { r: 255, g: 0, b: 0, a: 0xff }, "58;5;196 = 빨간 밑줄");
+    assert_ne!(l_red.color, plain_fg, "밑줄 색이 글자색으로 접혔다");
+    assert_eq!(l_curly.color, plain_fg, "색 없는 밑줄은 글자색");
+
+    // 칠하기 직전의 모양 — 물결은 칸마다 여러 토막이 위아래로 흔들리고, 단일은 한 막대다.
+    let geo = |l: &crate::splitter::TextRule| {
+        SplitterOverlay::rule_geometry(vec2f(0., 0.), 10., 20., l.y, l.x0, l.x1, RuleAt::Under, l.kind)
+    };
+    let (g_curly, g_red) = (geo(l_curly), geo(l_red));
+    assert_eq!(g_red.len(), 1, "단일 밑줄은 막대 하나");
+    assert!(g_curly.len() > 5, "물결이 막대 하나로 접혔다: {}", g_curly.len());
+    let ys: std::collections::BTreeSet<i32> =
+        g_curly.iter().map(|r| (r.origin_y() * 10.).round() as i32).collect();
+    assert!(ys.len() >= 3, "물결의 높이가 안 흔들린다(평평한 선): {ys:?}");
+
+    // 흐림 — 글자색이 기본과 다르다(밑줄 없이 색으로만 구분된다).
+    assert!(dim.dim && !dim.underline);
+    assert_ne!(colors(&dim).0, plain_fg, "흐림이 보통 글자와 같은 색으로 그려진다");
+}
+
 #[test]
 fn dim_blends_the_text_color_toward_the_background_pytmux_784() {
     let plain = colors(&CellStyle::default()).0;

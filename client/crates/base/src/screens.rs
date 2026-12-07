@@ -749,6 +749,14 @@ pub enum Prompt {
     FontFamily,
     /// 한글·CJK 글꼴 이름(설정 `font-family-cjk`) — 빈 값이면 자동.
     FontFamilyCjk,
+    /// 16색 칸 덮어쓰기(설정 `palette` · pytmux-786) — `N=#rrggbb` 를 늘어놓는다. 빈 값이면 테마 그대로.
+    Palette,
+    /// 캔버스 기본 전경(설정 `foreground-color`) — 커서 색과 같은 표기 · 빈 값이면 테마.
+    ForegroundColor,
+    /// 캔버스 기본 배경(설정 `background-color`) — 빈 값이면 테마.
+    BackgroundColor,
+    /// 선택 배경(설정 `selection-color`) — 빈 값이면 반전(종전 동작).
+    SelectionColor,
     /// `set <옵션> <값>` 한 줄.
     SetOption,
     /// `<이벤트> <명령>` 또는 `-u <이벤트>` — 이벤트 훅 걸기(`set-hook`).
@@ -867,6 +875,10 @@ impl Prompt {
                 Prompt::KillTabPinned => 40,
                 Prompt::DetachRemoteTab => 41,
                 Prompt::FontFamilyCjk => 42,
+                Prompt::Palette => 43,
+                Prompt::ForegroundColor => 44,
+                Prompt::BackgroundColor => 45,
+                Prompt::SelectionColor => 46,
             }
         }
         const ALL: &[Prompt] = &[
@@ -913,6 +925,10 @@ impl Prompt {
             Prompt::KillTabPinned,
             Prompt::DetachRemoteTab,
             Prompt::FontFamilyCjk,
+            Prompt::Palette,
+            Prompt::ForegroundColor,
+            Prompt::BackgroundColor,
+            Prompt::SelectionColor,
         ];
         assert!(
             ALL.iter().enumerate().all(|(i, p)| exhaustive(*p) == i),
@@ -1044,6 +1060,10 @@ impl Prompt {
             Prompt::StatusFg => "상태줄 글자색 (비우면 테마):",
             Prompt::CursorColor => "커서 색 (예: blue · brightblack · #ff8800 · 비우면 테마):",
             Prompt::FontFamily => "고정폭 글꼴 (예: Cascadia Mono · Consolas · 비우면 자동):",
+            Prompt::Palette => "16색 덮어쓰기 (예: 1=#ff5555 9=#ff6e6e · 비우면 테마):",
+            Prompt::ForegroundColor => "기본 글자색 (예: white · #c0caf5 · 비우면 테마):",
+            Prompt::BackgroundColor => "기본 배경색 (예: black · #1a1b26 · 비우면 테마):",
+            Prompt::SelectionColor => "선택 배경색 (예: blue · #44475a · 비우면 반전):",
             Prompt::FontFamilyCjk => {
                 "한글·CJK 글꼴 (예: D2Coding · Malgun Gothic · 비우면 자동 · Tab 자동완성):"
             }

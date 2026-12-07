@@ -195,6 +195,27 @@ pub enum ServerMessage {
         #[serde(default)]
         src: Option<String>,
     },
+    /// 알릴 일(pytmux-788) — 패널 앱의 `OSC 9` / `OSC 777 notify`, 또는 **보고 있는 탭**의
+    /// 실행된 BEL. 서버는 `caps` 에 `alert` 를 광고한 클라에게만 보낸다.
+    ///
+    /// 뒷탭의 벨은 여기로 안 온다 — status 의 `windows[].bell` 칸이 나르고 그 가장자리를
+    /// [`crate::notify::NotifyWatcher`] 가 잰다(둘 다 오면 같은 벨이 두 번 뜬다).
+    /// 글은 서버가 이미 제어 문자를 걷고 길이를 잘라 보낸다(`model.parse_osc_alert`).
+    #[serde(rename = "alert")]
+    Alert {
+        #[serde(default)]
+        pane: i64,
+        /// `bell` · `osc`.
+        #[serde(default)]
+        kind: String,
+        /// 그 패널이 사는 탭의 이름(팝업이면 빈 문자열) — 제목이 비면 이것을 쓴다.
+        #[serde(default)]
+        tab: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        body: String,
+    },
     /// 서버가 연결을 정상 종료한다.
     #[serde(rename = "bye")]
     Bye,
@@ -348,6 +369,7 @@ impl ServerMessage {
             Self::Claude { .. } => "claude",
             Self::Cwd { .. } => "cwd",
             Self::Clipboard { .. } => "clipboard",
+            Self::Alert { .. } => "alert",
             Self::Bye => "bye",
             Self::Restarting { .. } => "restarting",
             Self::Error { .. } => "error",
@@ -749,6 +771,8 @@ where
 /// 보이므로 기본으로 전부 광고한다. 서버가 모르는 이름은 무시하므로 구버전 서버에
 /// 붙어도 안전하다.
 pub const CAPS: &[&str] = &[
+    // 알릴 일(pytmux-788) — OSC 9/777 · 보고 있는 탭의 벨. 뷰가 OS 알림으로 띄운다.
+    "alert",
     "blocks",
     "claude",
     "clipboard",
@@ -952,6 +976,7 @@ mod tests {
         assert_eq!(
             json["caps"],
             serde_json::json!([
+                "alert",
                 "blocks",
                 "claude",
                 "clipboard",

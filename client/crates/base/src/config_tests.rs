@@ -1209,6 +1209,47 @@ fn the_cursor_color_takes_the_same_notation_as_the_status_bar() {
     }
 }
 
+/// pytmux-786 3조각: 캔버스 팔레트 넷은 **적힌 그대로** 담고(풀이는 거는 쪽), 설정 판의 값 칸과
+/// 설정 판 쓰기(`set_config`)가 같은 키를 안다. 빈 값의 표시는 색 셋이 「(테마)」, 선택은 「(반전)」.
+#[test]
+fn the_canvas_palette_keys_parse_show_and_write() {
+    let config = Config::parse(
+        "set palette 1=#ff0000 9=#ff6e6e\nset foreground-color #c0caf5\n\
+         set background-color black\nset selection-color brightblue\n",
+    );
+    assert_eq!(config.palette, "1=#ff0000 9=#ff6e6e");
+    assert_eq!(config.foreground_color, "#c0caf5");
+    assert_eq!(config.background_color, "black");
+    assert_eq!(config.selection_color, "brightblue");
+    let fresh = Config::default();
+    assert!(fresh.palette.is_empty() && fresh.foreground_color.is_empty());
+    assert!(fresh.background_color.is_empty() && fresh.selection_color.is_empty());
+
+    let value = |key: &str, values: &SettingValues| {
+        SETTINGS.iter().find(|s| s.key == key).expect(key).value(values)
+    };
+    let mut values = SettingValues::default();
+    assert_eq!(value("palette", &values), crate::i18n::t("(테마)"));
+    assert_eq!(value("background-color", &values), crate::i18n::t("(테마)"));
+    assert_eq!(value("selection-color", &values), crate::i18n::t("(반전)"));
+    values.selection_color = "#445566".into();
+    values.palette = "2=#000000".into();
+    assert_eq!(value("selection-color", &values), "#445566");
+    assert_eq!(value("palette", &values), "2=#000000");
+
+    redirect_writes(std::env::temp_dir().join(format!("pytmux-base-test-config-{}", std::process::id())));
+    for key in ["palette", "foreground-color", "background-color", "selection-color"] {
+        let (next, _) = set_config(key, "#010203", &Config::default()).expect(key);
+        let got = match key {
+            "palette" => next.palette,
+            "foreground-color" => next.foreground_color,
+            "background-color" => next.background_color,
+            _ => next.selection_color,
+        };
+        assert_eq!(got, "#010203", "{key}");
+    }
+}
+
 #[test]
 fn the_blink_period_is_clamped_not_dropped() {
     // 범위를 벗어난 값 때문에 설정 파일을 통째로 못 읽는 일은 없어야 한다

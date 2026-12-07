@@ -1009,7 +1009,29 @@ impl SplitterOverlay {
         kind: proto::style::UnderlineKind,
         ctx: &mut PaintContext,
     ) {
+        for rect in Self::rule_geometry(origin, cw, ch, y, x0, x1, at, kind) {
+            ctx.scene
+                .draw_rect_without_hit_recording(rect)
+                .with_background(Fill::Solid(color));
+        }
+    }
+
+    /// [`Self::rule_rect`] 이 칠할 사각형들 — 그리기와 갈라 둔 **순수 산수**다(pytmux-784).
+    /// 밑줄 종류가 «구분돼 그려지는가» 를 이 상자에서(`--frame-dump` 가 안 되는 Windows 에서도)
+    /// 재려면 칠하기 직전의 모양을 손에 쥐어야 한다.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn rule_geometry(
+        origin: Vector2F,
+        cw: f32,
+        ch: f32,
+        y: u16,
+        x0: u16,
+        x1: u16,
+        at: RuleAt,
+        kind: proto::style::UnderlineKind,
+    ) -> Vec<RectF> {
         use proto::style::UnderlineKind as K;
+        let mut out = Vec::new();
         let left = origin.x() + x0 as f32 * cw;
         let w = (x1.saturating_sub(x0)) as f32 * cw;
         let top = match at {
@@ -1019,9 +1041,7 @@ impl SplitterOverlay {
             RuleAt::Through => origin.y() + (y as f32 + STRIKE_AT) * ch - MARK_PX / 2.,
         };
         let mut put = |x: f32, y: f32, w: f32, h: f32| {
-            ctx.scene
-                .draw_rect_without_hit_recording(RectF::new(vec2f(x, y), vec2f(w, h)))
-                .with_background(Fill::Solid(color));
+            out.push(RectF::new(vec2f(x, y), vec2f(w, h)));
         };
         let kind = if at == RuleAt::Under { kind } else { K::Single };
         match kind {
@@ -1056,6 +1076,7 @@ impl SplitterOverlay {
                 }
             }
         }
+        out
     }
 
     /// 커서 칸을 설정된 모양으로 그린다(`cursor-style`·`cursor-color`).

@@ -24,7 +24,7 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import (cellwidth, clientclip, clientcontent, clientfeatures, clientnotices,
+from . import (cellwidth, clientalert, clientclip, clientcontent, clientfeatures, clientnotices,
                clientrender, features, i18n, ipc, proc, version)
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
@@ -1771,6 +1771,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
                         self.pane_cwds[_pid] = _cwd
                     else:
                         self.pane_cwds.pop(_pid, None)
+            elif t == "alert":
+                # 알릴 일(pytmux-788) — `desktop-notify on` 이면 바깥 단말에 BEL·OSC 9/777 로
+                # 되쓴다(패스스루). OS 알림으로 바꾸는 것은 바깥 단말의 몫이다.
+                clientalert.on_alert(self, msg)
             elif t == "clipboard":
                 # 패널 안 앱이 OSC 52 로 「이 글을 클립보드에 넣어라」 했다
                 # (pytmux-420 ①). 서버는 base64 를 안 풀고 넘긴다 — OS 클립보드를

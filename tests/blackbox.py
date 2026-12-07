@@ -14,20 +14,40 @@
     같은 길이-프리픽스 JSON 프레임을 다시 구현해 이 층만 바꾸면 된다.
   · 서버 기동/종료는 CLI(`pytmux.py start-server` / `kill-server --yes`)로 한다.
 
+# 접힘 (pytmux-780 후속)
+
+`blackbox_server()` 는 이제 `blackbox_cmd.cmd_server()` 의 얇은 별칭이다 — 하니스가 두 벌이면
+안전장치도 두 벌을 지켜야 하는데 실제로 한 벌만 지켜졌다(아래 ⑴~⑶). 이 모듈에는 두 하니스가
+**함께 쓰는 층**(격리 환경 · 와이어 · 엔드포인트 가드 · 정리)이 남는다.
+
+  ⑴ **Windows 에서도 돈다.** 종전에는 `blackbox_server` 가 Windows 를 통째로 건너뛰었다.
+  ⑵ **«살아 있나» 가 신호를 쏘지 않는다.** 종전 `_alive` 는 `os.kill(pid, 0)` 이었는데 Windows 의
+     `os.kill` 은 «묻기» 가 아니다 — 0 은 `signal.CTRL_C_EVENT` 라 그 pid 를 그룹 id 로 보고
+     콘솔 Ctrl-C 를 쏘고(`GenerateConsoleCtrlEvent`), 그 밖의 번호는 `TerminateProcess` 다.
+     실측(2026-12-07): 산 자식이 그 Ctrl-C 로 죽었고(rc 0xC000013A = STATUS_CONTROL_C_EXIT),
+     다른 회차에는 끝난 자식에게도 예외 없이 지나가 «살아 있다» 로 답했다. 이제
+     `qa/env.py` 의 `_alive`(Windows = `proc.is_alive` 정확 pid 대조)를 쓰고, 쏘기 전에는
+     `HomeSlot._still_ours`(명령줄 + 생성 시각)로 그 번호가 아직 우리 것인지 묻는다.
+  ⑶ **스크래치 밖 엔드포인트에는 붙지 않는다.** 종전 `connect` 는 토큰과 포트파일을 **이
+     프로세스의 환경**(= 사용자의 `PYTMUX_HOME`/`LOCALAPPDATA`)으로 찾아, Windows 에서는
+     사용자의 라이브 서버에 hello 를 보낼 수 있었다(직전 회차가 실제로 1회 보냈다). 이제 연결은
+     `_guard_endpoint` 를 거친다 — 포트파일·토큰·소켓이 **스크래치 안의 명시 경로**여야 하고,
+     고정 포트 TCP(스크래치 안이라고 증명할 수 없다)는 거부한다.
+
 # 격리 (사용자의 라이브 서버·실 상태를 못 건드리게)
 
 `PYTMUX_HOME`(스크래치) · `PYTMUX_CONFIG`(실제로 만든 빈 파일) · `XDG_STATE_HOME`(issue-context.key,
 pytmux-777) · `PYTMUX_NO_DB_MIGRATE` · `PYTMUX_TOKEN_SYNC_URL`(닿지 않는 주소) · `PYTMUX_TOKENS_DB`
 · `PYTMUX_CAPTURE_DIR` · `PYTMUX_PTY_HOST=0` · `ZDOTDIR`/`HISTFILE`(셸 히스토리) · `NO_COLOR` 제거.
-⛔ 띄우기 **전에** `ipc.default_state_dir()` 이 스크래치 안인지 묻는다(driver `_assert_isolated`).
-정리는 `kill-server --yes` 후 남은 것을 **상태 디렉터리의 pid 파일로만** 죽인다 — 이름 매칭 금지.
+⛔ 띄우기 **전에** `ipc.default_state_dir()` 과 기본 엔드포인트의 상태 파일이 스크래치 안인지
+묻는다(driver `_assert_isolated`). 정리는 `kill-server --yes` 후 남은 것을 **상태 디렉터리의
+pid 파일로만**, 신원을 확인한 뒤에만 죽인다 — 이름 매칭 금지.
 """
 from __future__ import annotations
 
 import asyncio
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -45,6 +65,9 @@ from pytmuxlib.protocol import (PROTO_VERSION as _WIRE_PROTO,   # noqa: E402
                                 write_msg as _wire_write)
 
 PYTMUX_PY = os.path.join(_ROOT, "pytmux.py")
+IS_WINDOWS = os.name == "nt"
+#: 셸에 한 줄을 치는 엔터. 종전 POSIX 시험은 `\n` 을 쳤고(그대로 둔다), ConPTY 의 cmd 는 `\r` 을 받는다.
+ENTER = "\r" if IS_WINDOWS else "\n"
 
 
 class BlackboxError(RuntimeError):
@@ -57,6 +80,15 @@ def _inside(path: str, root: str) -> bool:
         return os.path.commonpath([path, root]) == root
     except ValueError:
         return False
+
+
+def py_write_line(raw: str) -> str:
+    """패널의 셸이 `raw` 를 **그대로** 출력하게 하는 입력 한 줄(엔터 포함).
+
+    POSIX 시험은 `printf` 를 친다. Windows 의 셸(cmd)에는 ESC 를 내는 내장 명령이 없어 이
+    인터프리터로 쓴다 — 출력 경로(셸 → PTY → 서버 파서 → 와이어)는 같다."""
+    return '"%s" -c "import sys;sys.stdout.write(%r);sys.stdout.flush()"%s' % (
+        sys.executable, raw, ENTER)
 
 
 class Client:
@@ -127,6 +159,9 @@ class Client:
 
 class BlackboxServer:
     def __init__(self):
+        #: 이 홈에 들어선 시각 — Windows 신원 확인(`_still_ours`)이 «그 뒤에 만든 프로세스»만 우리 것으로 본다.
+        if not hasattr(self, "entered_at"):
+            self.entered_at = time.time()
         # AF_UNIX 경로 한계(104B) 때문에 짧은 /tmp 아래에 만든다(macOS TMPDIR 은 길다).
         base = "/tmp" if os.name != "nt" else None
         self.home = tempfile.mkdtemp(prefix="pbb-", dir=base)
@@ -166,23 +201,72 @@ class BlackboxServer:
     def state_dir(self) -> str:
         return os.path.join(self.home, "state")
 
-    def _assert_isolated(self):
-        """⛔ 「무엇을 세웠나」가 아니라 「어디에 쓸 것인가」를 묻는다(pytmux-508)."""
+    def _with_env(self, fn):
+        """이 홈의 환경을 잠깐 세우고 `fn()` — 경로 규약(ipc)을 **제품에게 묻는** 자리.
+        ⛔ 그 밖에서 ipc 의 경로 함수를 부르면 사용자의 라이브 상태 디렉터리를 가리킨다."""
         saved = {k: os.environ.get(k) for k in self.env}
         try:
             os.environ.update(self.env)
-            state = _wire_ipc.default_state_dir()
-            ep = _wire_ipc.default_endpoint()
+            return fn()
         finally:
             for k, v in saved.items():
                 if v is None:
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+    def _endpoint_files(self, ep: str) -> list:
+        """그 엔드포인트가 쓰는 상태 파일(포트파일·토큰·소켓) — **이 홈의 환경으로** 짚는다."""
+        def probe():
+            files = [_wire_ipc.portfile_for(ep), _wire_ipc.token_path(ep)]
+            if not _wire_ipc.is_tcp(ep):
+                files.append(ep)
+            return files
+        return self._with_env(probe)
+
+    def _assert_isolated(self):
+        """⛔ 「무엇을 세웠나」가 아니라 「어디에 쓸 것인가」를 묻는다(pytmux-508)."""
+        def probe():
+            return _wire_ipc.default_state_dir(), _wire_ipc.default_endpoint()
+        state, ep = self._with_env(probe)
         if not _inside(state, self.home):
             raise BlackboxError(f"격리 실패 — 상태 디렉터리가 스크래치 밖이다: {state} (home={self.home}). "
                                 "서버를 띄우지 않았다.")
+        for f in self._endpoint_files(ep):
+            if not _inside(f, self.home):
+                raise BlackboxError(f"격리 실패 — 엔드포인트 상태 파일이 스크래치 밖이다: {f} "
+                                    f"(home={self.home}). 서버를 띄우지 않았다.")
         return ep
+
+    def _guard_endpoint(self, ep: str):
+        """연결 **전에** 그 엔드포인트가 이 스크래치의 것인지 확인하고 `(포트파일|None, 토큰)` 을
+        돌려준다. 호출부는 그 포트파일을 `open_connection(..., portfile=)` 에 **명시로** 넘긴다 —
+        그래야 ipc 가 연결 시점의 환경(= 사용자의 것)으로 포트파일을 다시 찾지 않는다.
+
+        ⛔ 고정 포트 TCP(`tcp:…:<n>` · n≠0)는 거부한다: 그 포트가 스크래치 서버의 것이라는
+        증거가 어디에도 없다(사용자의 라이브 서버 포트와 구분되지 않는다)."""
+        if not ep:
+            raise BlackboxError("엔드포인트가 없다 — start() 전에 연결하려 했다")
+        if _wire_ipc.is_tcp(ep):
+            try:
+                port = _wire_ipc.parse_endpoint(ep)[2]
+            except ValueError as e:
+                raise BlackboxError(f"잘못된 엔드포인트: {ep!r}") from e
+            if port != 0:
+                raise BlackboxError(f"격리 실패 — 고정 포트 엔드포인트는 스크래치 안이라고 증명할 수 "
+                                    f"없다: {ep} (포트파일로 찾는 `:0` 만 받는다)")
+        files = self._endpoint_files(ep)
+        for f in files:
+            if not _inside(f, self.home):
+                raise BlackboxError(f"격리 실패 — 엔드포인트 상태 파일이 스크래치 밖이다: {f} "
+                                    f"(home={self.home}). 연결하지 않았다.")
+        portfile, token_file = files[0], files[1]
+        try:
+            with open(token_file, "r", encoding="ascii") as f:
+                token = f.read().strip() or None
+        except (OSError, ValueError):
+            token = None
+        return (portfile if _wire_ipc.is_tcp(ep) else None), token
 
     # ── 수명 ─────────────────────────────────────────────────────────────
     def _cli(self, *args, timeout=30):
@@ -197,21 +281,26 @@ class BlackboxServer:
         if r.returncode != 0:
             raise BlackboxError("start-server 실패 rc=%s\n%s\n%s" % (r.returncode, r.stdout, r.stderr))
 
-    def server_pids(self) -> list[int]:
-        """이 홈의 상태 디렉터리에 게시된 pid 들(서버·pty-host). 전역 프로세스 목록은 안 본다."""
-        pids = []
+    def _pid_entries(self) -> list:
+        """이 홈의 상태 디렉터리에 게시된 `(pid, kind)` 들. 전역 프로세스 목록은 안 본다."""
+        out = []
         try:
             names = os.listdir(self.state_dir)
         except OSError:
-            return pids
+            return out
         for n in names:
             if n.endswith(".pid"):
                 try:
                     with open(os.path.join(self.state_dir, n), encoding="ascii") as f:
-                        pids.append(int(f.read().strip()))
+                        pid = int(f.read().strip())
                 except (OSError, ValueError):
-                    pass
-        return pids
+                    continue
+                out.append((pid, "ptyhost" if n.endswith(".ptyhost.pid") else "spawned"))
+        return out
+
+    def server_pids(self) -> list[int]:
+        """이 홈의 상태 디렉터리에 게시된 pid 들(서버·pty-host). 전역 프로세스 목록은 안 본다."""
+        return [p for p, _ in self._pid_entries()]
 
     def pidfiles(self) -> list[str]:
         try:
@@ -220,8 +309,8 @@ class BlackboxServer:
             return []
 
     async def connect(self, caps=None, cols=80, rows=24) -> Client:
-        token = _wire_ipc.read_token(self.endpoint)
-        reader, writer = await _wire_ipc.open_connection(self.endpoint)
+        portfile, token = self._guard_endpoint(self.endpoint)
+        reader, writer = await _wire_ipc.open_connection(self.endpoint, portfile=portfile)
         hello = {"t": "hello", "proto": _WIRE_PROTO, "cols": cols, "rows": rows, "token": token}
         if caps is not None:
             hello["caps"] = caps if isinstance(caps, str) else list(caps)   # str = 잘못된 caps 시험용
@@ -249,34 +338,42 @@ class BlackboxServer:
         return out
 
     def stop(self) -> list[int]:
-        """`kill-server --yes` → 남은 것은 **pid 파일의 pid 로만** 죽인다. 남은 pid 목록을 돌려준다."""
+        """`kill-server --yes` → 남은 것은 **pid 파일의 pid 로만**, 그 번호가 아직 이 홈의
+        프로세스인지(`_still_ours`) 확인한 뒤에만 죽인다. 남은 pid 목록을 돌려준다."""
+        from qa.env import HomeSlot as _HomeSlot
+        from pytmuxlib import proc as _proc
         for c in self.clients:
             c.close()
+        entries = self._pid_entries()          # kill-server 가 pid 파일을 지우기 전에 적어 둔다
         try:
             self._cli("kill-server", "--yes", timeout=30)
         except Exception:
             pass
+        entries += [e for e in self._pid_entries() if e not in entries]
+        pids = [p for p, _ in entries]
         deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and self._alive(self.server_pids()):
+        while time.monotonic() < deadline and self._alive(pids):
             time.sleep(0.1)
-        for pid in self._alive(self.server_pids()):
+        kinds = dict(entries)
+        for pid in self._alive(pids):
+            # ⛔ 쏘기 전에 그 번호가 아직 우리 것인지 묻는다(qa/env.py 와 같은 판정) — 못 물으면 안 쏜다.
+            if not _HomeSlot._still_ours(self, pid, kinds.get(pid, "spawned")):
+                continue
             try:
-                os.kill(pid, signal.SIGKILL if os.name != "nt" else signal.SIGTERM)
-            except OSError:
+                _proc.terminate(pid, force=True)
+            except Exception:
                 pass
-        time.sleep(0.2)
-        return self._alive(self.server_pids())
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and self._alive(pids):
+            time.sleep(0.1)
+        return self._alive(pids)
 
     @staticmethod
     def _alive(pids):
-        out = []
-        for p in pids:
-            try:
-                os.kill(p, 0)
-                out.append(p)
-            except OSError:
-                pass
-        return out
+        """살아 있는 것만. ⛔ `os.kill(pid, 0)` 금지 — Windows 에서 그것은 묻기가 아니라 신호 발사다
+        (0 = `CTRL_C_EVENT` · 그 밖 = `TerminateProcess`)."""
+        from qa.env import _alive as _qa_alive
+        return [p for p in pids if p and _qa_alive(p)]
 
     def cleanup(self):
         for d in (self.home, self._aux):
@@ -287,25 +384,9 @@ class BlackboxServer:
 async def blackbox_server(allow_errors: bool = False):
     """`async with blackbox_server() as bb:` — 별 프로세스 서버 + 소켓 클라 팩토리.
 
-    끝에서 서버를 내리고, 남은 pid 가 있으면 실패, error.log 에 트레이스백이 있으면 실패한다
+    `blackbox_cmd.cmd_server()` 로 접었다(pytmux-780 후속 — 모듈 머리말 ⑴~⑶). 끝에서 서버를
+    내리고, 남은 pid 가 있으면 실패, error.log 에 트레이스백이 있으면 실패한다
     (`allow_errors=True` 는 의도적으로 예외를 내는 시험 전용)."""
-    if os.name == "nt":
-        from run import skip
-        skip("blackbox 하니스는 아직 Unix 전용(Windows 는 TCP 포트파일 경로 미검증)")
-    bb = BlackboxServer()
-    err = None
-    try:
-        await bb.start()
+    from blackbox_cmd import cmd_server       # 지연 import — blackbox_cmd 가 이 모듈을 import 한다
+    async with cmd_server(allow_errors=True if allow_errors else ()) as bb:
         yield bb
-    except BaseException as e:
-        err = e
-        raise
-    finally:
-        tb = bb.error_log_tracebacks()
-        left = bb.stop()
-        bb.cleanup()
-        if err is None:
-            if left:
-                raise AssertionError(f"서버 정리 뒤에도 pid 가 남았다: {left}")
-            if tb and not allow_errors:
-                raise AssertionError("서버가 예외를 로그로만 삼켰다:\n" + "\n".join(tb))

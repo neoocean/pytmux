@@ -224,6 +224,20 @@ mod tests {
         assert_eq!((old.ul_kind, old.ul_color, old.dim), (UnderlineKind::Single, None, false));
     }
 
+    /// 옛 클라 호환의 거울(pytmux-784) — 와이어는 칸을 **더하는** 쪽으로만 자란다. 그러면
+    /// 이 파서도 다음에 올 모르는 칸을 무시해야 하고, 잘못된 값은 아는 칸을 망치지 않아야 한다.
+    #[test]
+    fn unknown_keys_and_odd_values_leave_known_attributes_alone() {
+        let base = CellStyle::from_map(&map(json!({"un":1,"uk":3,"uc":"#ff0000","di":1,"f":"red"})));
+        let more = CellStyle::from_map(&map(
+            json!({"un":1,"uk":3,"uc":"#ff0000","di":1,"f":"red","zz":7,"ux":[1,2]}),
+        ));
+        assert_eq!(base, more, "모르는 칸이 해석을 바꿨다");
+        let odd = CellStyle::from_map(&map(json!({"un":1,"uk":"wavy","uc":"nope","bo":1})));
+        assert_eq!((odd.ul_kind, odd.ul_color), (UnderlineKind::Single, None));
+        assert!(odd.underline && odd.bold, "잘못된 uk/uc 가 아는 칸까지 지웠다");
+    }
+
     #[test]
     fn hex_colors_parse_to_rgb() {
         assert_eq!(
