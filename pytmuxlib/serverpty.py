@@ -770,8 +770,6 @@ class ServerPtyMixin:
         pane.feed(data)
         pane._fed_bytes += len(data)
         pane._activity = True
-        if b"\x07" in data:
-            pane._bell = True
         # bracketed paste 모드 추적(내부 앱의 DECSET 2004)
         if b"\x1b[?2004h" in data:
             pane.bracketed = True

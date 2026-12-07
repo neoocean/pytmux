@@ -312,9 +312,167 @@ pub fn ambiguous_glyph_is_wide(
     wide
 }
 
+/// 고정폭 판정에 재는 글자(pytmux-832) — 비례폭 글꼴에서 폭이 가장 크게 갈리는 좁은 쪽
+/// (`i`·`l`·`.`)과 넓은 쪽(`W`·`M`), 그리고 숫자 하나.
+pub const MONO_PROBE: &[char] = &['i', 'l', '.', 'W', 'M', '0'];
+
+/// 전진폭 차의 허용 비율. 고정폭 글꼴의 전진폭은 글꼴 단위로 **같은 정수**라 차가 0 이고,
+/// 비례폭은 `i` 대 `W` 가 두세 배라 이 값과 자릿수가 다르다 — 경계에 걸릴 글꼴이 없다.
+pub const MONO_TOLERANCE: f32 = 0.02;
+
+/// 잰 전진폭들이 «한 칸 너비»로 모이나 → `None` = 못 쟀다(잰 글자가 둘 미만이거나 폭이 0).
+///
+/// ★ 칸 격자는 «자연폭 = 칸수 × 칸너비» 를 전제로 ASCII 를 흘린다(`render_row`). 이 판정이
+/// `false` 인 글꼴은 그 전제를 깨서 커서·선택·마우스 오버레이가 남의 글자 위에 선다.
+pub fn advances_are_monospace(advances: &[f32]) -> Option<bool> {
+    if advances.len() < 2 {
+        return None;
+    }
+    let lo = advances.iter().copied().fold(f32::INFINITY, f32::min);
+    let hi = advances.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    if !(hi > 0.0) {
+        return None;
+    }
+    Some(hi - lo <= hi * MONO_TOLERANCE)
+}
+
+/// [`MONO_PROBE`] 의 글자를 `advance` 로 재서 판정한다. 측정기를 인자로 받으므로 실제 글꼴
+/// 없이 규칙을 시험할 수 있다(이 파일의 다른 규칙과 같은 모양). 글꼴에 없는 글자는 건너뛴다.
+pub fn probe_monospace(mut advance: impl FnMut(char) -> Option<f32>) -> Option<bool> {
+    let got: Vec<f32> = MONO_PROBE.iter().filter_map(|&ch| advance(ch)).collect();
+    advances_are_monospace(&got)
+}
+
+/// 깔린 글꼴이 고정폭인가 — [`ambiguous_glyph_is_wide`] 와 같은 측정 경로
+/// (`select_font` → `glyph_for_char` → `glyph_advance`)로 잰다. 보조 글꼴로는 안 떨어진다
+/// (`include_fallback_fonts = false`) — 재는 것은 **고른 그 글꼴**이다.
+pub fn family_is_monospace(
+    cache: &warpui::fonts::Cache,
+    family: warpui::fonts::FamilyId,
+) -> Option<bool> {
+    let font = cache.select_font(family, Default::default());
+    let verdict = probe_monospace(|ch| {
+        let (glyph, used) = cache.glyph_for_char(font, ch, false)?;
+        cache.glyph_advance(used, 13.0, glyph).ok().map(|v| v.x())
+    });
+    log::info!("고정폭 판정: {verdict:?}");
+    verdict
+}
+
+/// 판정 결과 → 상태줄 경고 한 줄(pytmux-832). **고정폭이 아닐 때만** 말하고, 고정폭이거나
+/// 못 쟀으면 말하지 않는다. 값은 거절하지 않는다 — 사람 결정 전까지 가장 되돌리기 쉬운 쪽.
+pub fn proportional_notice(name: &str, monospace: Option<bool>) -> Option<String> {
+    (monospace == Some(false)).then(|| {
+        base::i18n::tf(
+            "글꼴 «{name}» 은 고정폭이 아닙니다 — 글자가 칸에 안 맞아 커서·줄 끝이 어긋날 수 있습니다",
+            &[("name", name)],
+        )
+    })
+}
+
+/// 고른 글꼴(`font-family`)을 깐 직후 부른다 → 경고 한 줄 또는 `None`.
+///
+/// 빈 값(자동)은 재지 않는다 — 후보 목록은 전부 고정폭이다. 적은 글꼴이 없어 후보로
+/// 떨어졌으면(`missed`) 그쪽은 «없습니다» 가 이미 말하므로 재지 않는다.
+pub fn proportional_notice_for(
+    cache: &warpui::fonts::Cache,
+    family: warpui::fonts::FamilyId,
+    want: &str,
+    missed: bool,
+) -> Option<String> {
+    let want = want.trim();
+    if want.is_empty() || missed {
+        return None;
+    }
+    proportional_notice(want, family_is_monospace(cache, family))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 비례폭 글꼴의 실제 모양(Calibri 13pt 근사: `i`·`l` 은 좁고 `W` 는 넓다) → 경고.
+    #[test]
+    fn a_proportional_font_is_warned_about() {
+        let calibri = |ch: char| {
+            Some(match ch {
+                'i' | 'l' => 3.0,
+                '.' => 3.3,
+                'W' => 11.6,
+                'M' => 10.9,
+                _ => 6.6,
+            })
+        };
+        assert_eq!(probe_monospace(calibri), Some(false));
+        let line = proportional_notice("Calibri", probe_monospace(calibri))
+            .expect("비고정폭 글꼴을 골랐는데 아무 말도 안 했다");
+        assert!(line.contains("Calibri"), "어느 글꼴인지 안 말했다: {line}");
+    }
+
+    /// 대조군 — 고정폭(Consolas: 전부 같은 전진폭)은 **아무 반응 없음**.
+    #[test]
+    fn a_monospace_font_says_nothing() {
+        let consolas = |_: char| Some(7.15);
+        assert_eq!(probe_monospace(consolas), Some(true));
+        assert_eq!(proportional_notice("Consolas", probe_monospace(consolas)), None);
+    }
+
+    /// 못 쟀으면(글자가 없다 · 하나뿐) 말하지 않는다 — 추측으로 사용자를 탓하지 않는다.
+    #[test]
+    fn an_unmeasurable_font_says_nothing() {
+        assert_eq!(probe_monospace(|_| None), None);
+        assert_eq!(probe_monospace(|ch| (ch == 'W').then_some(9.0)), None);
+        assert_eq!(advances_are_monospace(&[0.0, 0.0]), None);
+        assert_eq!(proportional_notice("X", None), None);
+    }
+
+    /// 글꼴에 없는 글자는 빼고 판정한다 — 있는 글자만으로 비례폭이 드러나면 그것으로 족하다.
+    #[test]
+    fn missing_probe_glyphs_are_skipped_not_fatal() {
+        let partial = |ch: char| match ch {
+            'i' => Some(3.0),
+            'W' => Some(11.0),
+            _ => None,
+        };
+        assert_eq!(probe_monospace(partial), Some(false));
+    }
+
+    /// 경고에 영문 짝이 있다(i18n — `en_gui.rs`).
+    #[test]
+    fn the_warning_has_an_english_face() {
+        let en = base::i18n::with_locale("en", || proportional_notice("Calibri", Some(false)))
+            .unwrap();
+        assert!(en.starts_with("font «Calibri» is not monospaced"), "영문 짝이 없다: {en}");
+    }
+
+    /// 배선 — 글꼴을 들이는 **두 자리**가 판정을 부르고 상태줄에 건다(pytmux-832).
+    ///
+    /// 기동(`new` — 설정 파일 들이기)과 화해(`reconcile_font` — 설정 판·`:set`·
+    /// `source-file`). 한쪽만 부르면 «어떤 길로 골랐느냐에 따라» 경고가 났다 안 났다 한다.
+    /// 판정 함수만 시험하면 호출을 지워도 통과한다(루트 CLAUDE.md «표시 기능은 호출부까지»).
+    #[test]
+    fn both_font_intake_paths_call_the_monospace_check() {
+        let src = include_str!("session_view.rs");
+        let calls = src.matches("mono_font::proportional_notice_for(").count();
+        assert_eq!(
+            calls, 2,
+            "고정폭 판정을 부르는 자리가 {calls} 곳이다 — 기동과 화해 두 곳이어야 한다"
+        );
+        assert!(
+            src.contains("view.note_font_warning(line)")
+                && src.contains("self.note_font_warning(line)"),
+            "판정 결과를 상태줄에 안 건다 — 두 자리 모두 `note_font_warning` 으로 내야 한다"
+        );
+        let body = src
+            .split("fn note_font_warning(")
+            .nth(1)
+            .expect("`note_font_warning` 이 사라졌다");
+        let body = &body[..body.find("\n    }\n").unwrap_or(body.len())];
+        assert!(
+            body.contains("note_flash(") && body.contains("Severity::Warn"),
+            "경고가 상태줄 한 줄(`note_flash` Warn)로 안 나간다 — 이력에만 쌓이면 아무도 못 본다"
+        );
+    }
 
     /// core 의 키 표가 **GUI 의 문법으로 읽히는가**.
     ///

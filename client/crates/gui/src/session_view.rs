@@ -1136,13 +1136,16 @@ impl SessionView {
         let want_cjk = base::Config::load().font_family_cjk;
         let (cjk_font, missed_cjk) = warpui::fonts::Cache::handle(ctx)
             .update(ctx, |cache, _| mono_font::install_cjk(cache, &want_cjk));
-        let (font, ui_font, missed, ambig_measured) =
+        let (font, ui_font, missed, ambig_measured, proportional) =
             warpui::fonts::Cache::handle(ctx).update(ctx, |cache, _| {
                 let (mono, missed) = mono_font::install_preferred(cache, &want);
                 // `ambiguous-width auto` 의 실측(pytmux-578) — 글꼴을 깐 바로 여기, 창의 첫
                 // 레이아웃(= 미룬 hello · G6)보다 **먼저**라 첫 hello 가 이 값을 싣는다.
                 let measured = mono_font::ambiguous_glyph_is_wide(cache, mono);
-                (mono, theme::install_ui(cache).unwrap_or(mono), missed, measured)
+                // 고른 글꼴이 고정폭이 아니면 한 마디(pytmux-832 — 받아들이되 말한다).
+                let proportional =
+                    mono_font::proportional_notice_for(cache, mono, &want, missed.is_some());
+                (mono, theme::install_ui(cache).unwrap_or(mono), missed, measured, proportional)
             });
         // 키를 받으려면 포커스가 있어야 한다. 없으면 이벤트가 이 뷰까지 오지 않고,
         // 증상은 "창은 떴는데 아무 키도 안 먹는다"다(데모 뷰가 이미 같은 줄을 갖는다).
@@ -1171,6 +1174,9 @@ impl SessionView {
                 "글꼴 «{name}» 이 이 상자에 없습니다 — 기본 글꼴로 그립니다",
                 &[("name", &want)],
             ));
+        }
+        if let Some(line) = proportional {
+            view.note_font_warning(line);
         }
         if let Some(line) = Self::bind_warning_line(&view.config.bind_warnings) {
             view.state.note_notice(line);
@@ -6088,8 +6094,14 @@ impl SessionView {
             return cjk_changed;
         }
         let want = self.config.font_family.clone();
-        let (font, missed) = warpui::fonts::Cache::handle(ctx)
-            .update(ctx, |cache, _| mono_font::install_preferred(cache, &want));
+        let (font, missed, proportional) =
+            warpui::fonts::Cache::handle(ctx).update(ctx, |cache, _| {
+                let (font, missed) = mono_font::install_preferred(cache, &want);
+                // 설정 판·`:set`·`source-file` 이 전부 이리 온다 — 기동(`new`)과 같은 판정(pytmux-832).
+                let proportional =
+                    mono_font::proportional_notice_for(cache, font, &want, missed.is_some());
+                (font, missed, proportional)
+            });
         self.font = font;
         self.font_want = want;
         // 셀 크기가 글꼴을 타므로 자리표를 버린다 — 다음 프레임이 다시 잰다.
@@ -6100,7 +6112,18 @@ impl SessionView {
                 &[("name", &name)],
             ));
         }
+        if let Some(line) = proportional {
+            self.note_font_warning(line);
+        }
         true
+    }
+
+    /// 글꼴 경고(pytmux-832) — 이력에 남기고 **상태줄 한 줄**(Warn)로 띄운다. `block_notice`
+    /// 와 같은 모양이다: `note_notice` 만으로는 이력·배지 숫자에만 쌓여 아무도 못 본다.
+    /// 값은 거절하지 않는다(사람 결정 전 — 가장 되돌리기 쉬운 쪽).
+    fn note_font_warning(&mut self, line: String) {
+        self.state.note_notice(line.clone());
+        self.note_flash(line, Severity::Warn);
     }
 
     /// 한글·CJK 글꼴을 설정과 맞춘다 → 바꿨나. [`reconcile_font`](Self::reconcile_font) 와 같은

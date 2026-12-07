@@ -1054,8 +1054,21 @@ class ServerIOMixin:
         self.sync_pane_focus(sess)
 
     def _notify_no_sessions(self):
-        for c in self.clients:
-            self._spawn(self._send_to(c, {"t": "bye"}), "notify_no_sessions")
+        # ★ bye 는 **동기로** 각 writer 의 송신 버퍼에 넣고 그다음에 running=False 를 세운다
+        # (pytmux-835). 종전처럼 `_spawn(self._send_to(...))` 로 미루면, 서버를 비운 명령을
+        # 보낸 **그 클라**의 handle_client 루프(`while self.running`)가 이 호출 직후 끝나
+        # finally 에서 writer 를 닫고, 미룬 송신은 닫힌 writer 에 닿는다 — 요청 클라만 bye
+        # 없이 EOF 를 보고 «드롭» 으로 오독해 재접속을 되풀이하다 msg.server_lost 로 끝났다.
+        # write() 는 버퍼에 넣을 뿐이고 transport.close() 는 버퍼를 비운 뒤 닫는다. drain 은
+        # 안 기다리므로 write_lock 이 필요 없다 — 다른 코루틴이 같은 writer 를 drain 중이어도
+        # 프레임 하나가 통째로 버퍼 끝에 붙을 뿐 끼어들어 쪼개지지 않는다.
+        bye = frame_msg({"t": "bye"})
+        for c in list(self.clients):
+            w = getattr(c, "writer", None)
+            if w is None:
+                continue
+            with contextlib.suppress(ConnectionError, RuntimeError, AttributeError, OSError):
+                w.write(bye)
         self.running = False
         if self.loop:
             self.loop.call_later(0.2, self.shutdown)

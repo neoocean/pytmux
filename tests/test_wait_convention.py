@@ -75,7 +75,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # 2026-12-07: pause 233→227 (pytmux-808 S09 · pytmux-811 S12 — 고정 pause 를 폴링 대기로 바꾼 시험들).
 # 2026-12-07(pytmux-780): sleep 91→92. test_blackbox_safety 의 `_settle` — «가짜 라이브에 0 번 닿았다»
 # 는 부정 단언이라 시간 자체가 오라클이다(폴링하면 조건이 처음부터 참이라 공허해진다).
-TOTALS = {"pause": 227, "sleep": 92, "silent_skip": 17}
+# 2026-12-08(pytmux-833): sleep 92→94. test_bell_monitor_source 의 «뒷탭 벨 표식이 안 켜진다» 부정
+# 단언 정착 둘(activity 로 flush 가 훑은 것을 먼저 확인한 뒤 몇 틱 더) — 시간이 오라클이다.
+TOTALS = {"pause": 227, "sleep": 94, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -86,6 +88,8 @@ CEILINGS = {
     "test_blackbox_restart": [0, 1, 0],
     # 2026-12-07(pytmux-780): 가짜 라이브 무접촉 부정 단언 정착(`_settle` · 위 TOTALS 주석).
     "test_blackbox_safety": [0, 1, 0],
+    # 2026-12-08(pytmux-833): 벨 표식 부정 단언 정착 둘(위 TOTALS 주석).
+    "test_bell_monitor_source": [0, 2, 0],
     "test_claude_resume": [8, 0, 0],
     # 2026-10-15: 시간이 입력인 대기 셋(위 TOTALS 주석) — 타이머 경과 1.0+0.7 · 부정 단언 0.2.
     "test_client_review34": [3, 0, 0],

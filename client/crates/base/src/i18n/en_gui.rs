@@ -183,6 +183,11 @@ pub static EN: &[(&str, &str)] = &[
         "글꼴 «{name}» 이 이 상자에 없습니다 — 기본 글꼴로 그립니다",
         "font «{name}» is not on this box — drawing with the default",
     ),
+    // ── mono_font.rs · 고른 글꼴이 고정폭이 아닐 때(pytmux-832 — 받아들이되 말한다) ──
+    (
+        "글꼴 «{name}» 은 고정폭이 아닙니다 — 글자가 칸에 안 맞아 커서·줄 끝이 어긋날 수 있습니다",
+        "font «{name}» is not monospaced — glyphs will not fit the cells, so the cursor and line ends may drift",
+    ),
     // ── session_view.rs · 설정 파일 bind 경고가 셋을 넘을 때(pytmux-607 · 정본 `msg.config_warn_more`) ──
     (" 외 {n}건", " +{n} more"),
     // ── 명령 줄의 이번 판 켜고끄기·탭 번호(pytmux-572 · 정본 `msg.*` 카탈로그와 같은 글) ──
