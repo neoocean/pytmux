@@ -208,6 +208,13 @@ class _NativeBase:
         self.scrolled = 0
         # ED 2/3 을 패널에 알리는 훅(그림 배치를 지운다) — 안 꽂혀 있으면 무동작.
         self.on_erase_display = None
+        # 글·지우기가 덮은 사각형을 알리는 훅 ``(절대 줄0, 절대 줄1, 열0, 열1)`` — 반열린 구간 ·
+        # 절대 줄 = ``scrolled + y``(pytmux-793 후속: sixel 은 덮이면 지운다 — tmux
+        # ``image_check_area``). ⛔ 패널은 **sixel 배치가 있을 때만** 꽂는다 — ``draw`` 는 출력의
+        # 뜨거운 길이라 평소 비용은 속성 하나 읽기뿐이어야 한다.
+        self.on_overwrite = None
+        # 역스크롤(RI 가 영역 맨 윗줄에서 · SD)을 알리는 훅 ``(top, bottom, n)`` — 화면 줄.
+        self.on_scroll_down = None
         self.reset()
         self.mode = set(_DEFAULT_MODE)
         self.margins = None
@@ -390,12 +397,32 @@ class _NativeBase:
                  and time.monotonic() < self._wrap_guard_until)
         if guard:
             self.mode.discard(mo.DECAWM)
+        hook = self.on_overwrite
+        if hook is not None:
+            x0, a0 = self.cursor.x, self.scrolled + self.cursor.y
         try:
             self._draw_impl(data)
         finally:
             if guard:
                 self.mode.add(mo.DECAWM)
             self._drawing = False
+        if hook is not None:
+            self._report_drawn(hook, a0, x0, self.scrolled + self.cursor.y, self.cursor.x)
+
+    def _report_drawn(self, hook, a0: int, x0: int, a1: int, x1: int) -> None:
+        """``draw`` 한 번이 쓴 칸들(시작 커서 → 끝 커서 · 절대 줄)을 사각형 셋 이하로 알린다.
+        줄을 넘겨 쓴 경우 첫 줄은 ``x0`` 부터 끝까지 · 가운데 줄은 통째 · 마지막 줄은 ``x1`` 앞까지."""
+        cols = self.columns
+        if a1 <= a0:
+            lo, hi = min(x0, x1), max(x0, x1)
+            if hi == lo:
+                hi = lo + 1               # 끝 열에 멈춰 같은 칸을 덮어쓴 경우(DECAWM 꺼짐)
+            hook(a0, a0 + 1, lo, min(hi, cols))
+            return
+        hook(a0, a0 + 1, x0, cols)
+        if a1 - a0 > 1:
+            hook(a0 + 1, a1, 0, cols)
+        hook(a1, a1 + 1, 0, max(1, min(x1, cols)))
 
     def _base_cell(self):
         """커서 **바로 앞**의 밑글자 셀 — `(줄, x)`. 없으면 `None`.
@@ -594,6 +621,8 @@ class _NativeBase:
             for y in range(bottom, top, -1):
                 self.buffer[y] = self.buffer[y - 1]
             self.buffer.pop(top, None)
+            if self.on_scroll_down is not None:
+                self.on_scroll_down(top, bottom, 1)
         else:
             self.cursor_up()
 
@@ -808,17 +837,27 @@ class _NativeBase:
         line = self.buffer[self.cursor.y]
         self._erase_span(line, self.cursor.x, self.cursor.x + count,
                          self._erase_char())
+        self._report_erased(self.cursor.y, self.cursor.y + 1,
+                            self.cursor.x, self.cursor.x + count)
+
+    def _report_erased(self, y0: int, y1: int, x0: int, x1: int) -> None:
+        """지운 사각형(화면 줄 ``[y0, y1)`` × 열 ``[x0, x1)``)을 ``on_overwrite`` 에 알린다."""
+        hook = self.on_overwrite
+        if hook is not None and y1 > y0:
+            hook(self.scrolled + y0, self.scrolled + y1, max(0, x0), min(x1, self.columns))
 
     def erase_in_line(self, how=0, private=False) -> None:
         self.dirty.add(self.cursor.y)
         line = self.buffer[self.cursor.y]
         blank = self._erase_char()
         if how == 0:
-            self._erase_span(line, self.cursor.x, self.columns, blank)
+            span = (self.cursor.x, self.columns)
         elif how == 1:
-            self._erase_span(line, 0, self.cursor.x + 1, blank)
+            span = (0, self.cursor.x + 1)
         else:
-            self._erase_span(line, 0, self.columns, blank)
+            span = (0, self.columns)
+        self._erase_span(line, span[0], span[1], blank)
+        self._report_erased(self.cursor.y, self.cursor.y + 1, *span)
 
     def erase_in_display(self, how=0, *args, **kwargs) -> None:
         if how == 0:
@@ -836,6 +875,8 @@ class _NativeBase:
             for x in list(line):
                 line[x] = blank
         if how == 0 or how == 1:
+            if interval:
+                self._report_erased(interval.start, interval.stop, 0, self.columns)
             self.erase_in_line(how)
         elif how in (2, 3) and self.on_erase_display is not None:
             self.on_erase_display(how)
@@ -928,10 +969,13 @@ class _NativeBase:
         count = count or 1
         top, bottom = self.margins or Margins(0, self.lines - 1)
         self.dirty.update(range(self.lines))
-        for _ in range(min(count, bottom - top + 1)):
+        n = min(count, bottom - top + 1)
+        for _ in range(n):
             for y in range(bottom, top, -1):
                 self.buffer[y] = self.buffer[y - 1]
             self.buffer.pop(top, None)
+        if self.on_scroll_down is not None and n > 0:
+            self.on_scroll_down(top, bottom, n)
 
     # ── 기타 ────────────────────────────────────────────────────────────────
     def bell(self, *args) -> None:

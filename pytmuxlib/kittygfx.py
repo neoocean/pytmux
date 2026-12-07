@@ -63,14 +63,23 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
 ★ **sixel 도 이 엔진에 산다**(S4): ``sixelgfx`` 가 DCS ``q`` 를 RGBA 로 풀고 ``put_sixel`` 이 같은
    저장소·배치 목록에 넣는다 — 그래서 와이어·원격·영속·GUI 는 kitty 그림과 한 길이다.
 
-S1~S3 이 안 하는 것(설계 §5): 애니메이션(``a=f/a/c``) · 유니코드 플레이스홀더(``U=1`` — 아래
-S3 결정 참고) · 상대 배치(``P/Q/H/V``) · 역스크롤(RI·SD)로 그림 끌어내리기.
+★ **유니코드 플레이스홀더**(``U=1`` · 후속): ``U=1`` 배치는 화면에 직접 서지 않는 **가상 배치**
+   (``_Layer.virtual`` — 커서도 안 옮긴다)로만 남는다. 그림이 서는 자리는 앱이 찍은 ``U+10EEEE`` 글자
+   셀이고, 서버가 그 셀들을 읽어 보통 배치로 바꿔 와이어에 싣는다(``wire_placeholders`` ·
+   해석 규칙과 «왜 서버인가» = ``kittyplaceholder`` 머리말). 가상 배치는 화면 자리가 없으므로
+   자리로 지우는 삭제(``d=a/c/p/x/y/z``)·ED·스크롤백 밀려남에 안 지워지고 id 로 지우는 삭제
+   (``d=i/n/r``)와 그림 해제로만 사라진다(kitty 와 같다).
 
-⚠ **유니코드 플레이스홀더(``U=1`` · ``U+10EEEE``)는 S3 에서 안 했다**: 가상 배치(``U=1``)를 서버가
-   받아 두는 것은 쉽지만 그림이 실제로 서는 자리는 **글자 셀**(플레이스홀더 + 결합 분음 부호로 줄·열
-   번호 + 전경색으로 그림 id)이라 클라가 셀 글자를 읽어 그림 조각으로 바꿔야 한다 — GUI 렌더러의
-   셀 경로를 건드리는 별도 슬라이스다. 지금 ``U=1`` 배치는 일반 배치로 놓이지 않도록 거절된다
-   (``_place`` 가 ``U`` 를 모르는 채 커서 자리에 놓으면 앱이 그린 플레이스홀더 글자와 겹친다).
+★ **sixel 은 글이 덮으면 지운다**(tmux ``image_check_area`` · 후속): kitty 배치는 글을 덮어써도
+   남지만(위 원칙), sixel 은 «화면에 그린 픽셀» 이라 그 칸에 글·지우기가 오면 그 배치를 통째로
+   버린다(``clear_sixel_area`` ← ``Pane._gfx_overwrite``). 그래서 sixel 뒤 커서는 tmux 처럼 **그림
+   아래 줄 · 0열**로 간다(``Pane._on_sixel``) — 그림의 마지막 줄에 서면 다음 프롬프트가 그림을 지운다.
+
+★ **역스크롤**(RI·SD · 후속): 스크롤 카운터는 단조 증가라 내려가는 스크롤은 카운터로 못 나타낸다 —
+   영역 안에 앵커가 있는 배치의 ``abs_row`` 를 직접 내리고, 영역 아래로 나간 배치는 버린다
+   (``scroll_down``).
+
+안 하는 것(설계 §5): 애니메이션(``a=f/a/c``) · 상대 배치(``P/Q/H/V``).
 """
 from __future__ import annotations
 
@@ -205,12 +214,26 @@ class Move:
     rows: int
 
 
+@dataclass
+class Virtual:
+    """유니코드 플레이스홀더용 가상 배치(``U=1``) — 화면 자리가 없다. ``src`` 는 쓸 그림 사각형
+    (0 을 풀어 둔 픽셀 값), ``cols``×``rows`` 는 그림을 맞출 상자(칸)."""
+    image_id: int
+    pid: int
+    cols: int
+    rows: int
+    z: int = 0
+    src: tuple = (0, 0, 0, 0)
+
+
 class _Layer:
-    __slots__ = ("images", "placements")
+    __slots__ = ("images", "placements", "virtual")
 
     def __init__(self) -> None:
         self.images: "OrderedDict[int, Image]" = OrderedDict()   # LRU 순서(뒤 = 최근)
         self.placements: list = []                               # 삽입 순서
+        # 가상 배치(``U=1``) — (그림 id, 배치 id) → Virtual. 차례 = 만든 차례(뒤 = 최근).
+        self.virtual: "OrderedDict[tuple, Virtual]" = OrderedDict()
 
 
 class _Pending:
@@ -408,6 +431,24 @@ def _restored_placement(it, base: int) -> Optional[Placement]:
                      rows=rows, z=z, x_off=x, y_off=y, src=tuple(src))
 
 
+def _restored_virtual(it) -> Optional[Virtual]:
+    if not isinstance(it, dict):
+        return None
+    src = it.get("src")
+    vals = [it.get(k) for k in ("image_id", "pid", "cols", "rows", "z")]
+    if not all(type(v) is int for v in vals):
+        return None
+    iid, pid, cols, rows, z = vals
+    if (not _int_in(iid, 1, _MAX_U32) or not _int_in(pid, 0, _MAX_U32)
+            or not _int_in(cols, 1, MAX_CELLS) or not _int_in(rows, 1, MAX_CELLS)
+            or not -(1 << 31) <= z < (1 << 31)
+            or not (isinstance(src, list) and len(src) == 4
+                    and all(_int_in(v, 0, MAX_SIDE) for v in src))
+            or src[2] < 1 or src[3] < 1):
+        return None
+    return Virtual(iid, pid, cols, rows, z, tuple(src))
+
+
 # ── 엔진 ────────────────────────────────────────────────────────────────────
 class ImageEngine:
     """패널 하나의 kitty 그래픽 상태(main/alt 두 층 + 청크 조립 중인 전송 하나).
@@ -489,7 +530,61 @@ class ImageEngine:
     @property
     def empty(self) -> bool:
         return (self.used == 0 and not self.main.placements and not self.alt.placements
-                and self.pending is None)
+                and not self.main.virtual and not self.alt.virtual and self.pending is None)
+
+    # ── 공개: 유니코드 플레이스홀더(후속) ──
+    def has_virtual(self, alt: bool) -> bool:
+        return bool(self.layer(alt).virtual)
+
+    def wire_placeholders(self, alt: bool, rows, columns: int) -> list:
+        """플레이스홀더 셀 → ``img-place`` 항목(``wire_placements`` 와 같은 모양 · 한 줄짜리).
+
+        ``rows`` = ``(절대 행, 행)`` 들 — 절대 행은 ``wire_placements`` 의 ``row`` 와 같은 좌표계
+        (스크롤백+화면 인덱스)다. 가상 배치가 없으면 행을 읽지도 않는다."""
+        layer = self.layer(alt)
+        if not layer.virtual:
+            return []
+        from . import kittyplaceholder as kp
+        cell_px = self.cell_px()
+        out: list = []
+
+        def resolve(fg, ul, msb):
+            pids = kp.color_ids(ul) or (0,)
+            for low in kp.color_ids(fg):
+                iid = (msb << 24) | low
+                img = layer.images.get(iid)
+                if img is None or not iid:
+                    continue
+                vp = self._virtual_for(layer, iid, pids)
+                if vp is None:
+                    continue
+                return ((iid, vp.pid), vp.src, (vp.cols, vp.rows), cell_px)
+            return None
+
+        def emit(absrow, x, n, key, src):
+            vp = layer.virtual.get(key)
+            img = layer.images.get(key[0])
+            if vp is None or img is None:
+                return
+            out.append({"hash": img.hash, "row": absrow, "col": x, "cols": n, "rows": 1,
+                        "z": vp.z, "x": 0, "y": 0, "src": list(src)})
+
+        kp.wire_rows(rows, columns, resolve, emit)
+        return out
+
+    @staticmethod
+    def _virtual_for(layer: _Layer, iid: int, pids: tuple) -> Optional[Virtual]:
+        """그림 ``iid`` 의 가상 배치 — 배치 id 후보 중 있는 것, ``0`` 이면 가장 최근 것."""
+        for pid in pids:
+            if pid:
+                vp = layer.virtual.get((iid, pid))
+                if vp is not None:
+                    return vp
+            else:
+                for (i, _p), vp in reversed(layer.virtual.items()):
+                    if i == iid:
+                        return vp
+        return None
 
     # ── 공개: 파서가 부른다 ──
     def handle(self, body: str, ctx: Ctx, cut: bool = False) -> Optional[Move]:
@@ -632,6 +727,8 @@ class ImageEngine:
         if img is not None:
             self.used -= img.nbytes
         layer.placements = [p for p in layer.placements if p.image_id != iid]
+        for k in [k for k in layer.virtual if k[0] == iid]:
+            del layer.virtual[k]
 
     # ── 배치 ──
     def _find(self, layer: _Layer, keys: dict) -> Optional[Image]:
@@ -653,9 +750,7 @@ class ImageEngine:
 
     def _place(self, img: Image, keys: dict, ctx: Ctx) -> Optional[Move]:
         if keys.get("U", 0):
-            # 유니코드 플레이스홀더용 가상 배치(모듈 docstring ⚠) — 커서 자리에 진짜로 놓으면 앱이
-            # 뒤이어 찍는 플레이스홀더 글자와 그림이 겹친다. 정직하게 «미지원» 으로 답한다.
-            raise GfxError("ENOTSUP", "unicode placeholders not supported")
+            return self._place_virtual(img, keys, ctx)
         layer = self.layer(ctx.alt)
         layer.images.move_to_end(img.id)      # LRU: 놓인 그림은 최근에 쓴 것
         sx, sy = keys.get("x", 0), keys.get("y", 0)
@@ -684,6 +779,33 @@ class ImageEngine:
         if keys.get("C", 0) == 1:
             return None
         return Move(cols, rows)
+
+    def _place_virtual(self, img: Image, keys: dict, ctx: Ctx) -> None:
+        """``U=1`` — 가상 배치만 만든다(화면 자리 없음 · 커서 안 옮김 · 모듈 docstring ★).
+        같은 (그림, 배치 id)는 갈아 끼운다. 응답 규칙은 보통 배치와 같다(그릴 클라가 없으면
+        ENOTSUP — 앱이 플레이스홀더를 찍어 봐야 아무도 안 그린다)."""
+        from .kittyplaceholder import box_size
+        layer = self.layer(ctx.alt)
+        layer.images.move_to_end(img.id)
+        sx, sy = keys.get("x", 0), keys.get("y", 0)
+        sw = keys.get("w", 0) or max(0, img.width - sx)
+        sh = keys.get("h", 0) or max(0, img.height - sy)
+        if sw <= 0 or sh <= 0 or sx + sw > img.width or sy + sh > img.height:
+            raise GfxError("EINVAL", "bad source rectangle")
+        cols, rows = box_size(keys.get("c", 0), keys.get("r", 0), sw, sh, self.cell_px())
+        if cols > MAX_CELLS or rows > MAX_CELLS:
+            raise GfxError("EINVAL", "placement too large")
+        key = (img.id, keys.get("p", 0))
+        layer.virtual.pop(key, None)
+        layer.virtual[key] = Virtual(img.id, key[1], cols, rows, keys.get("z", 0),
+                                     (sx, sy, sw, sh))
+        while len(layer.virtual) > MAX_PLACEMENTS:
+            del layer.virtual[next(iter(layer.virtual))]
+        if self.display_ok():
+            self._respond(keys, None, img)
+        else:
+            self._respond(keys, GfxError("ENOTSUP", "no graphics capable client"), img)
+        return None
 
     # ── sixel(S4 · ``sixelgfx`` 가 푼 RGBA 를 같은 저장소·배치 목록에) ──
     def put_sixel(self, w: int, h: int, data: bytes, ctx: Ctx, clip_rows: int = 0) -> tuple:
@@ -774,6 +896,21 @@ class ImageEngine:
 
         gone = {p.image_id for p in layer.placements if hits(p)}
         layer.placements = [p for p in layer.placements if not hits(p)]
+        if lower in "inr":
+            # 가상 배치는 화면 자리가 없어 id 로 고르는 삭제만 닿는다(모듈 docstring ★ 플레이스홀더).
+            def vhits(k: tuple) -> bool:
+                iid, pid = k
+                if lower == "r":
+                    return keys.get("x", 0) <= iid <= keys.get("y", 0)
+                if lower == "i":
+                    want = keys.get("i", 0)
+                else:
+                    img = self._find(layer, {"I": keys.get("I", 0)})
+                    want = img.id if img is not None else 0
+                return iid == want and (not keys.get("p") or pid == keys["p"])
+            for k in [k for k in layer.virtual if vhits(k)]:
+                del layer.virtual[k]
+                gone.add(k[0])
         if free_data:
             # 대문자 = 배치가 하나도 안 남은 그림의 데이터까지 놓는다. d=I/N 은 배치가 없어도 놓는다.
             if lower == "i" and keys.get("i") in layer.images:
@@ -782,7 +919,8 @@ class ImageEngine:
                 img = self._find(layer, {"I": keys.get("I", 0)})
                 if img is not None:
                     gone.add(img.id)
-            still = {p.image_id for p in layer.placements}
+            still = ({p.image_id for p in layer.placements}
+                     | {k[0] for k in layer.virtual})
             for iid in gone - still:
                 self._free(layer, iid)
 
@@ -797,6 +935,56 @@ class ImageEngine:
         if dropped:
             layer.placements = keep
         return dropped
+
+    def scroll_down(self, alt: bool, scrolled: int, top: int, bottom: int, n: int) -> int:
+        """역스크롤(RI 가 영역 맨 윗줄에서 · SD) — 영역 ``[top, bottom]``(화면 줄) 안에 앵커가 있는
+        배치를 ``n`` 줄 내리고, 앵커가 영역 아래로 나간 배치는 버린다(돌려준 값 = 버린 수).
+        카운터는 단조 증가라 건드리지 않는다(모듈 docstring ★ 역스크롤)."""
+        layer = self.layer(alt)
+        if not layer.placements or n <= 0:
+            return 0
+        keep = []
+        for p in layer.placements:
+            row = p.screen_row(scrolled)
+            if top <= row <= bottom:
+                if row + n > bottom:
+                    continue
+                p.abs_row += n
+            keep.append(p)
+        dropped = len(layer.placements) - len(keep)
+        layer.placements = keep
+        if dropped:
+            self._gc_sixel(layer)
+        return dropped
+
+    def has_sixel(self, alt: bool) -> bool:
+        layer = self.layer(alt)
+        for p in layer.placements:
+            img = layer.images.get(p.image_id)
+            if img is not None and img.sixel:
+                return True
+        return False
+
+    def clear_sixel_area(self, alt: bool, r0: int, r1: int, c0: int, c1: int) -> bool:
+        """글·지우기가 덮은 사각형(절대 줄 ``[r0, r1)`` × 열 ``[c0, c1)``)에 걸친 **sixel** 배치를
+        통째로 버린다(tmux ``image_check_area`` · kitty 배치는 그대로). 돌려준 값 = 이 층에 sixel
+        배치가 아직 남았나(패널이 훅을 거둘지 정한다)."""
+        layer = self.layer(alt)
+        if r1 <= r0 or c1 <= c0:
+            return self.has_sixel(alt)
+        keep, left = [], False
+        for p in layer.placements:
+            img = layer.images.get(p.image_id)
+            if img is not None and img.sixel:
+                if (p.abs_row < r1 and r0 < p.abs_row + p.rows
+                        and p.col < c1 and c0 < p.col + p.cols):
+                    continue
+                left = True
+            keep.append(p)
+        if len(keep) != len(layer.placements):
+            layer.placements = keep
+            self._gc_sixel(layer)
+        return left
 
     def clear_display(self, alt: bool, scrolled: int, lines: int, history: bool = False) -> None:
         """ED 2(화면 지우기) — 보이는 배치를 지운다. ``history=True``(ED 3)면 스크롤백 위의
@@ -816,6 +1004,7 @@ class ImageEngine:
         for iid in list(self.alt.images):
             self._free(self.alt, iid)
         self.alt.placements = []
+        self.alt.virtual.clear()
         if self.pending is not None and self.pending.alt:
             self.pending = None
 
@@ -825,6 +1014,7 @@ class ImageEngine:
             for iid in list(layer.images):
                 self._free(layer, iid)
             layer.placements = []
+            layer.virtual.clear()
         self.pending = None
 
     close = reset          # 패널이 닫힐 때 — 공유 예산을 돌려준다
@@ -865,7 +1055,11 @@ class ImageEngine:
                        "col": p.col, "cols": p.cols, "rows": p.rows, "z": p.z,
                        "x": p.x_off, "y": p.y_off, "src": list(p.src)}
                       for p in layer.placements if p.image_id in kept]
-            out[name] = {"images": imgs, "placements": places}
+            virtual = [{"image_id": v.image_id, "pid": v.pid, "cols": v.cols, "rows": v.rows,
+                        "z": v.z, "src": list(v.src)}
+                       for v in layer.virtual.values() if v.image_id in kept]
+            out[name] = {"images": imgs, "placements": places,
+                         **({"virtual": virtual} if virtual else {})}
         return out or None
 
     def restore_state(self, d, scrolled: dict) -> int:
@@ -899,6 +1093,14 @@ class ImageEngine:
                 if p is not None and p.image_id in layer.images:
                     layer.placements.append(p)
             del layer.placements[:-MAX_PLACEMENTS]
+            for it in sub.get("virtual") or ():
+                v = _restored_virtual(it)
+                img = layer.images.get(v.image_id) if v is not None else None
+                if img is None or v.src[0] + v.src[2] > img.width or v.src[1] + v.src[3] > img.height:
+                    continue
+                layer.virtual[(v.image_id, v.pid)] = v
+            while len(layer.virtual) > MAX_PLACEMENTS:
+                del layer.virtual[next(iter(layer.virtual))]
         return n
 
     # ── 응답 ──

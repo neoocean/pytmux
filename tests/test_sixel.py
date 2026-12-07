@@ -282,7 +282,9 @@ def test_vtparse_without_hook_drops_dcs_q():
 
 # ── Pane: 배치 · 커서 ─────────────────────────────────────────────────────────
 
-def test_pane_places_sixel_at_cursor_and_cursor_goes_to_last_row_same_col():
+def test_pane_places_sixel_at_cursor_and_cursor_goes_below_the_image_col_0():
+    """커서 규칙 = tmux(``screen_write_sixelimage``): 그림 **아래 줄 · 0열**(pytmux-793 후속 —
+    글이 덮으면 sixel 을 지우므로 마지막 줄에 서면 다음 프롬프트가 그림을 지운다)."""
     p = _pane()
     p.feed(b"ab" + S(_BOX) + b"cd")
     imgs = p.gfx.images()
@@ -291,16 +293,16 @@ def test_pane_places_sixel_at_cursor_and_cursor_goes_to_last_row_same_col():
     assert img.data[:4] == RED
     [pl] = p.gfx.placements()
     assert (pl.col, pl.abs_row, pl.cols, pl.rows) == (2, 0, 2, 3)
-    assert (p.screen.cursor.x, p.screen.cursor.y) == (4, 2)
-    assert _text(p, 2) == "  cd", "커서는 그림 마지막 글자 줄 · 시작 열"
+    assert (p.screen.cursor.x, p.screen.cursor.y) == (2, 3)
+    assert _text(p, 3) == "cd", "커서는 그림 아래 줄 · 0열"
 
 
 def test_pane_sixel_at_bottom_scrolls_and_the_image_moves_with_the_text():
     p = _pane(rows=5)
     p.feed(b"\x1b[5;3H" + S(_BOX))
     [pl] = p.gfx.placements()
-    assert pl.abs_row == p.screen.scrolled + 2, "바닥에서 시작한 그림은 화면을 밀어 올린다"
-    assert p.screen.scrolled == 2 and p.screen.cursor.y == 4 and p.screen.cursor.x == 2
+    assert pl.abs_row == p.screen.scrolled + 1, "바닥에서 시작한 그림은 화면을 밀어 올린다"
+    assert p.screen.scrolled == 3 and p.screen.cursor.y == 4 and p.screen.cursor.x == 0
 
 
 def test_pane_decsdm_places_at_origin_clips_and_keeps_the_cursor():

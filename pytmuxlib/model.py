@@ -1012,6 +1012,7 @@ class Pane:
         screen.da1_reply = self._da1
         screen.on_history_cleared = self._on_history_cleared
         screen.on_erase_display = self._on_erase_display
+        screen.on_scroll_down = self._on_scroll_down
         screen.bell = self._on_bell
         return screen
 
@@ -1022,6 +1023,7 @@ class Pane:
         screen.write_process_input = self._reply_to_child
         screen.da1_reply = self._da1
         screen.on_erase_display = self._on_erase_display
+        screen.on_scroll_down = self._on_scroll_down
         screen.bell = self._on_bell
         return screen
 
@@ -1171,6 +1173,7 @@ class Pane:
         eng = self._gfx_engine()
         if eng.restore_state(d, self._gfx_scrolled()):
             self._gfx_prune()
+            self._gfx_arm_overwrite()
             self.dirty = True
 
     def _on_apc(self, body: str, cut: bool) -> None:
@@ -1228,11 +1231,41 @@ class Pane:
                 w, h, data, ctx, clip_rows=scr.lines if noscroll else 0)
         except GfxError:
             return
+        scr.on_overwrite = self._gfx_overwrite     # 이제 이 화면의 글·지우기가 sixel 을 지운다
         if noscroll:
             return
-        for _ in range(rows - 1):
-            scr.index()                   # 열은 그대로다(index 는 줄만 옮긴다) = 그림 시작 열
+        # tmux(``screen_write_sixelimage``)와 같다: 커서는 그림 **아래 줄 · 0열**. 그림의 마지막 줄에
+        # 세우면(VT340 규칙) 다음 글(프롬프트)이 그 칸을 덮어 그림을 지운다(``_gfx_overwrite``).
+        for _ in range(rows):
+            scr.index()
+        scr.carriage_return()
         scr.dirty.add(scr.cursor.y)
+
+    def _gfx_overwrite(self, r0: int, r1: int, c0: int, c1: int) -> None:
+        """화면 훅 ``on_overwrite`` — 글·지우기가 덮은 칸의 sixel 배치를 지운다(tmux
+        ``image_check_area`` · kitty 배치는 그대로). 그 화면에 sixel 이 안 남으면 훅을 거둔다
+        (``draw`` 의 뜨거운 길을 원래대로 — nativescreen ``on_overwrite`` 주석)."""
+        eng = self.gfx
+        scr = self.screen
+        if eng is None or not eng.clear_sixel_area(self.alt_active, r0, r1, c0, c1):
+            scr.on_overwrite = None
+
+    def _gfx_arm_overwrite(self) -> None:
+        """sixel 배치가 있는 화면에 ``on_overwrite`` 를 꽂는다(재시작 복원 뒤)."""
+        eng = self.gfx
+        if eng is None:
+            return
+        if eng.has_sixel(False):
+            self._main.on_overwrite = self._gfx_overwrite
+        if self.alt_active and self._alt is not None and eng.has_sixel(True):
+            self._alt.on_overwrite = self._gfx_overwrite
+
+    def _on_scroll_down(self, top: int, bottom: int, n: int) -> None:
+        """화면 훅 ``on_scroll_down`` — 역스크롤(RI·SD)에 배치를 함께 내린다(``kittygfx.scroll_down``)."""
+        eng = self.gfx
+        if eng is None:
+            return
+        eng.scroll_down(self.alt_active, self.screen.scrolled, top, bottom, n)
 
     def gfx_wire(self) -> list:
         """S2 ``img-place`` 의 배치 목록 — 지금 보이는 화면(main/alt) 층만, ``top`` 과 같은
@@ -1243,8 +1276,49 @@ class Pane:
         scr = self.screen
         h = getattr(scr, "history", None)
         hist = len(h.top) if h is not None else 0
-        return eng.wire_placements(self.alt_active, scr.scrolled, hist,
-                                   self._last_top, scr.lines)
+        out = eng.wire_placements(self.alt_active, scr.scrolled, hist,
+                                  self._last_top, scr.lines)
+        if eng.has_virtual(self.alt_active):
+            lines = scr.lines
+            out = out + self.gfx_placeholder_wire(self._last_top - lines,
+                                                  self._last_top + 2 * lines)
+        return out
+
+    _ph_cache = None
+
+    def gfx_placeholder_wire(self, lo: int, hi: int) -> list:
+        """유니코드 플레이스홀더 셀(``U+10EEEE``)이 있는 행 ``[lo, hi)``(스크롤백+화면 절대 인덱스 ·
+        ``wire_placements`` 의 ``row`` 와 같은 좌표계)을 읽어 보통 배치로 바꾼 목록(``kittygfx``
+        ``wire_placeholders`` · 해석 = ``kittyplaceholder``). 와이어는 그대로라 GUI·원격·접힘이 그대로
+        탄다. 서버는 패널이 dirty 하지 않아도 프레임마다 이것을 물으므로 결과를 **출력 차례**
+        (``_feed_seq``)·창·크기로 기억해 같은 화면을 두 번 훑지 않는다."""
+        eng = self.gfx
+        if eng is None or not eng.has_virtual(self.alt_active):
+            return []
+        scr = self.screen
+        h = getattr(scr, "history", None)
+        hist = h.top if h is not None else ()
+        live = len(hist)
+        lo, hi = max(lo, 0), min(hi, live + scr.lines)
+        key = (self._feed_seq, self.alt_active, lo, hi, live, scr.scrolled, scr.columns,
+               scr.lines, eng.cell_px(), id(scr), id(eng))
+        cached = self._ph_cache
+        if cached is not None and cached[0] == key:
+            return cached[1]
+
+        def rows():
+            if lo < live:
+                import itertools
+                for i, line in enumerate(itertools.islice(hist, lo, min(hi, live)), lo):
+                    yield i, line
+            for i in range(max(lo, live), hi):
+                line = scr.buffer.get(i - live)
+                if line is not None:
+                    yield i, line
+
+        out = eng.wire_placeholders(self.alt_active, rows(), scr.columns)
+        self._ph_cache = (key, out)
+        return out
 
     def _gfx_prune(self) -> None:
         eng = self.gfx

@@ -1611,14 +1611,14 @@ def test_s3_resume_payload_threads_one_budget():
     assert "self._serialize_resume_window(t.window, gfx_budget)" in src
 
 
-# ── 유니코드 플레이스홀더(U=1) — 지원 전까지는 정직하게 거절 ──
+# ── 유니코드 플레이스홀더(U=1) — 가상 배치만(화면 자리 없음) · 자세한 것은 test_kitty_placeholder ──
 
-def test_s3_unicode_placeholder_placement_is_refused_and_not_placed():
+def test_s3_unicode_placeholder_placement_is_virtual_and_not_placed():
     r = Rig(display=True)
     mv = r.send("a=T,f=24,s=1,v=1,i=4,U=1;" + b64(b"\x01\x02\x03"))
     assert r.eng.placements() == [] and mv is None, "가상 배치를 커서 자리에 진짜로 놓았다"
-    assert r.codes() == ["ENOTSUP"]
+    assert r.codes() == ["OK"] and list(r.eng.layer(False).virtual) == [(4, 0)]
     r.send("a=p,i=4,U=1")
-    assert r.eng.placements() == [] and r.codes()[-1] == "ENOTSUP"
+    assert r.eng.placements() == [] and r.codes()[-1] == "OK"
     r.send("a=p,i=4")                                         # 대조군: 평범한 배치는 된다
     assert len(r.eng.placements()) == 1 and r.codes()[-1] == "OK"

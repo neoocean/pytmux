@@ -1109,8 +1109,13 @@ class ServerIOMixin:
         hidden = [(a, b) for a, b in dmap if a in starts]     # 정렬돼 있다(dmap 차례)
         lo, hi = first_index - scr.lines, first_index + 2 * scr.lines
         out = []
-        # 원본 행 전체에서 고른다(접힌 뷰는 스크롤백 아무 데나 보여 줄 수 있다).
-        for pl in eng.wire_placements(False, scr.scrolled, live, 0, total):
+        # 원본 행 전체에서 고른다(접힌 뷰는 스크롤백 아무 데나 보여 줄 수 있다). 유니코드
+        # 플레이스홀더(pytmux-793 후속)는 셀을 읽어야 하므로 보이는 원본 행 ± 한 화면만 훑는다.
+        placed = eng.wire_placements(False, scr.scrolled, live, 0, total)
+        ph = getattr(pane, "gfx_placeholder_wire", None)
+        if ph is not None:
+            placed = placed + ph(mapping[0][0] - scr.lines, mapping[-1][1] + 1 + scr.lines)
+        for pl in placed:
             row, end = pl["row"], pl["row"] + pl["rows"] - 1
             i = bisect.bisect_left(hidden, row, key=lambda r: r[1])
             if i < len(hidden) and hidden[i][0] <= end:
