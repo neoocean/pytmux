@@ -1255,6 +1255,51 @@ pub fn encode(key: Key, mods: Mods) -> Option<Vec<u8>> {
     })
 }
 
+/// kitty 키보드 규약 «구별» 플래그(pytmux-785) — layout 패널 칸 `kbd` 의 비트 1.
+pub const KBD_DISAMBIGUATE: u8 = 0b1;
+
+/// [`encode`] + 그 패널의 kitty 키보드 플래그(pytmux-785 S2). 플래그가 꺼져 있으면 `encode` 와
+/// **바이트 동일**이다.
+///
+/// 앱이 `CSI > 1 u` 로 «구별»을 켠 패널에는 **모호한 키만** `CSI 코드[;N] u` 로 보낸다
+/// (<https://sw.kovidgoyal.net/kitty/keyboard-protocol/> 「Disambiguate」 · 정본
+/// `clientutil._kitty_key_bytes` 와 같은 표 — 대조는 `key_grid.json` 의 `kitty` 칸):
+///
+/// - `Esc` → `CSI 27 u`. `Shift+Esc` 는 pytmux 에서 «앱에 ESC 를 준다» 는 키라 Shift 를 뗀다.
+/// - 수식이 붙은 `Enter`·`Tab`·`Backspace` → `CSI 13|9|127;N u` — **Shift+Enter = `CSI 13;2 u`**.
+///   수식 없는 그 셋은 레거시 그대로다(스펙: 앱이 pop 없이 죽어도 셸에서 `reset` 을 칠 수 있게).
+/// - Ctrl/Alt 가 붙은 글자 → `CSI <코드포인트>;N u`(대문자는 소문자 코드 + Shift) — Ctrl+I ≠ Tab.
+/// - 화살표·Home/End·F키·Ins/Del/PgUp/PgDn 은 레거시(xterm 수식 형식은 이미 모호하지 않다).
+///
+/// ⚠ 이 크레이트의 [`Mods`] 에는 Shift 가 없다 — `Shift+Backspace`·`Ctrl+Shift+Space` 는 Shift 를
+/// 잃는다(정본은 그 칸에 Shift 비트를 싣는다 · 격자 대조의 `KITTY_SHIFT_LOST`).
+pub fn encode_kbd(key: Key, mods: Mods, kbd: u8) -> Option<Vec<u8>> {
+    if kbd & KBD_DISAMBIGUATE == 0 {
+        return encode(key, mods);
+    }
+    let n = |shift: bool| 1 + u32::from(shift) + 2 * u32::from(mods.alt) + 4 * u32::from(mods.ctrl);
+    let csi_u = |code: u32, n: u32| -> Vec<u8> {
+        if n == 1 { format!("\x1b[{code}u").into_bytes() } else { format!("\x1b[{code};{n}u").into_bytes() }
+    };
+    let modded = mods.ctrl || mods.alt;
+    Some(match key {
+        Key::Escape | Key::ShiftEscape => csi_u(27, n(false)),
+        Key::Enter if modded => csi_u(13, n(false)),
+        Key::ShiftEnter => csi_u(13, n(true)),
+        Key::Tab if modded => csi_u(9, n(false)),
+        Key::BackTab => csi_u(9, n(true)),
+        Key::Backspace if modded => csi_u(127, n(false)),
+        Key::Char(c) if modded => {
+            if c.is_control() {
+                return encode(key, mods);
+            }
+            let shift = c.is_ascii_uppercase();
+            csi_u(u32::from(c.to_ascii_lowercase()), n(shift))
+        }
+        _ => return encode(key, mods),
+    })
+}
+
 #[cfg(test)]
 #[path = "keys_tests.rs"]
 mod tests;

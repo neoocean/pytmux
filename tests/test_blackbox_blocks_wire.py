@@ -6,9 +6,9 @@
 늦게 붙은 광고 클라는 기존 블록을 받는다. 원본 9개 전부(alt 화면 전이 시험 포함)를 옮겼다.
 
 Windows 에서도 돈다(pytmux-780 후속): 셸이 cmd 라 `printf` 대신 `py_write_line` 으로 같은 바이트를
-출력하고 엔터는 `\\r` 이다. ⚠ ConPTY 는 ST(`ESC \\`)로 끝나는 OSC 가 **틈 없이 이어 오면 첫 것만**
-넘긴다(2026-12-07 실측 — A 만 오고 C·D 가 사라져 블록이 `prompt` 에 멈춘다). 그래서 Windows 는 같은
-A·C·D 를 BEL 종결로 낸다(POSIX 는 원본 그대로 ST 종결).
+출력하고 엔터는 `\\r` 이다. Windows 판이 A·C·D 를 BEL 종결로 내는 것은 무해한 잔재다 — 한때
+«ConPTY 가 ST 연속 OSC 의 첫 것만 넘긴다»고 적었지만 재현 스크립트의 리터럴 실수(ESC 가 빠진
+`\\x1b]`) 탓이었고, 바른 ST 연속은 전부 온다(pytmux-831 · test_shell_integration_osc_terminator).
 """
 import harness  # noqa: F401 (경로 설정)
 from blackbox import ENTER, IS_WINDOWS, blackbox_server, py_write_line

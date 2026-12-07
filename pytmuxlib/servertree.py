@@ -207,10 +207,12 @@ class ServerTreeMixin:
         # 연다(네이티브 클라가 소비; 파이썬 클라는 아직 팝업 마우스가 없어 무시).
         mt = self._advertised_mouse_track(pane)
         pane._mouse_sent = (mt, pane.mouse_sgr)
-        return {"id": pane.id, "x": x, "y": y, "w": w, "h": h,
-                "cx": x + 1, "cy": y + 1, "cw": cw, "ch": ch,
-                "title": pu.get("title") or "",
-                "mouse": mt, "mouse_sgr": pane.mouse_sgr}
+        msg = {"id": pane.id, "x": x, "y": y, "w": w, "h": h,
+               "cx": x + 1, "cy": y + 1, "cw": cw, "ch": ch,
+               "title": pu.get("title") or "",
+               "mouse": mt, "mouse_sgr": pane.mouse_sgr}
+        self._put_kbd(msg, pane)     # 팝업 안 앱의 kitty 키보드 플래그도(pytmux-785)
+        return msg
 
     def _pane_shell_pid(self, pane: Pane) -> int:
         """패널 셸 프로세스의 실제 pid(없으면 -1). 인프로세스 PTY 면 pane.child_pid,
@@ -906,6 +908,9 @@ class ServerTreeMixin:
             # 여기 편승 = 이미 도는 유일한 저빈도(2초) 패널 순회 루프이고, 검사는
             # 트래킹이 켜진 패널당 ioctl 1회라 `ps` 오프로드와 달리 루프를 안 막는다.
             self._sweep_stale_mouse()
+            # 같은 규칙으로 죽은 앱이 남긴 kitty 키보드 플래그도(pytmux-785) — 안 걷으면 셸
+            # 프롬프트에서 Ctrl+C 가 `CSI 99;5 u` 로 가 버린다. 플래그가 켜진 패널만 본다.
+            self._sweep_stale_kbd()
             for sess in list(self.sessions.values()):
                 clients = [c for c in self.clients if c.session is sess]
                 if not clients:

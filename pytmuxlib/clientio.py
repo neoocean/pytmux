@@ -336,7 +336,7 @@ class _InputMixin:
         # 패널로 보낼 확정 입력을 기능이 관찰하게 한다(IME 배지가 한/영 상태 추정).
         # send_input 보다 먼저 호출해 패널 부재/전송 실패와 무관하게 상태가 갱신되게 한다.
         clientfeatures.key(self, event)
-        data = key_to_bytes(event)
+        data = key_to_bytes(event, self._input_target_kbd())
         if data:
             self.send_input(data)
             # 컴포즈 '프롬프트 인계' 시드용: 활성 패널에 보낸 입력을 패널별로 누적해
@@ -491,6 +491,20 @@ class _InputMixin:
         if k.isdigit() and int(k) < len(panes):
             self.send_cmd("select_pane_id", id=panes[int(k)]["id"])
         self._exit_display()
+
+    def _input_target_kbd(self) -> int:
+        """`send_input` 이 보낼 패널(팝업이 있으면 팝업, 아니면 활성 패널)의 kitty 키보드
+        플래그(layout `kbd` · pytmux-785). 칸이 없으면(옛 서버·앱이 안 켬) 0 = 레거시 바이트.
+        ⚠ 정본 클라는 **호스트 단말이 주는 만큼**만 가른다 — 레거시 단말에서 Shift+Enter 는
+        이미 Enter 로 도착하므로 여기서 되살릴 재료가 없다(허용 갈림 ⓐ)."""
+        pu = self.layout.get("popup")
+        if pu:
+            v = pu.get("kbd", 0)
+        else:
+            aid = self.layout.get("active")
+            p = next((q for q in self.layout.get("panes", ()) if q.get("id") == aid), None)
+            v = p.get("kbd", 0) if p else 0
+        return v if isinstance(v, int) and not isinstance(v, bool) else 0
 
     def _pane_id_by_index(self, idx):
         """display-panes 오버레이의 0-based 패널 번호(문자열/None)를 현재

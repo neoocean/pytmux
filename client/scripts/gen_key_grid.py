@@ -21,6 +21,9 @@
 칸의 기준 바이트(`bytes`)는 `csiu` 가 있으면 그 결과, 없으면 `legacy` 결과다. `legacy_lost` 는 레거시
 단말에서 정본이 다른 것을 보내는 칸(«단말이 못 준다» = 허용 갈림 ⓐ)이다.
 
+`kitty` 는 같은 키 이벤트를 **패널이 kitty 구별 플래그(1)를 켰을 때**(layout 칸 `kbd` · pytmux-785) 정본
+`key_to_bytes(ev, kbd=1)` 이 보내는 바이트다 — GUI `base::keys::encode_kbd(.., 1)` 과 맞댄다.
+
 `chrome` 은 정본 `clientio.on_key` 가 **패널에 보내기 전에** 먹는 키다(esc·탭 번호·F10/F12·prefix·
 붙여넣기) — 그 칸은 바이트를 안 잰다.
 
@@ -43,12 +46,12 @@ CSI_FINAL = {"up": "A", "down": "B", "right": "C", "left": "D", "home": "H", "en
 SS3_FN = {"f1": "P", "f2": "Q", "f3": "R", "f4": "S"}
 TILDE = {"insert": 2, "delete": 3, "pageup": 5, "pagedown": 6, "f5": 15, "f6": 17, "f7": 18,
          "f8": 19, "f9": 20, "f10": 21, "f11": 23, "f12": 24}
-NAMED = ["enter", "tab", "backspace", "space"]
+NAMED = ["enter", "tab", "backspace", "space", "escape"]
 CHARS = ["a", "z", "한", "/", "-", "2", "3", "6", "[", "]", "\\", ".", "0", "=", "b", "v"]
 # xterm 의 Ctrl+구두점(레거시 바이트).
 XT_CTRL = {"/": 0x1f, "-": 0x1f, "2": 0x00, "3": 0x1b, "6": 0x1e, "[": 0x1b, "]": 0x1d,
            "\\": 0x1c}
-CODEPOINT = {"enter": 13, "tab": 9, "backspace": 127, "space": 32}
+CODEPOINT = {"enter": 13, "tab": 9, "backspace": 127, "space": 32, "escape": 27}
 
 
 def n_of(mods) -> int:
@@ -74,6 +77,8 @@ def legacy(mods, key):
         return esc + ("\x08" if ctrl else "\x7f")
     if key == "space":
         return esc + ("\x00" if ctrl else " ")
+    if key == "escape":
+        return None if ctrl or shift else esc + "\x1b"
     if key == "한":
         return None if ctrl or shift else esc + "한"
     c = key.upper() if shift and key.isalpha() else key
@@ -114,16 +119,18 @@ def chrome(mods, key) -> bool:
         return True             # prefix · 붙여넣기
     if m == {"ctrl"} and key in ("3", "["):
         return True             # 레거시 단말이 ESC 를 보낸다 → esc 모드(단말이 못 가르는 키)
+    if not m and key == "escape":
+        return True             # esc 모드 진입
     return False
 
 
-def canon_bytes(parser_cls, events, key_to_bytes, seq):
+def canon_bytes(parser_cls, events, key_to_bytes, seq, kbd=0):
     if seq is None:
         return None
     p = parser_cls(debug=False)
     toks = list(p.feed(seq)) + list(p.feed(""))
     keys = [t for t in toks if isinstance(t, events.Key)]
-    out = b"".join(key_to_bytes(k) for k in keys)
+    out = b"".join(key_to_bytes(k, kbd) for k in keys)
     return list(out), [k.key for k in keys]
 
 
@@ -146,6 +153,9 @@ def collect(root: pathlib.Path):
             legacy_out = canon_bytes(XTermParser, events, key_to_bytes, leg)
             csiu_out = canon_bytes(XTermParser, events, key_to_bytes, cu)
             target = csiu_out or legacy_out
+            # pytmux-785: 같은 키 이벤트를 «패널이 kitty 구별 플래그(1)를 켰을 때» 정본이 보내는 바이트.
+            kitty_out = canon_bytes(XTermParser, events, key_to_bytes,
+                                    cu if cu is not None else leg, kbd=1)
             name = "+".join(list(mods) + [key])
             rows.append({
                 "chord": name,
@@ -158,6 +168,7 @@ def collect(root: pathlib.Path):
                 "csiu": None if cu is None else [ord(c) for c in cu],
                 "canon_key": target[1],
                 "bytes": target[0],
+                "kitty": kitty_out[0],
                 "legacy_lost": legacy_out is not None and legacy_out[0] != target[0],
             })
     return rows

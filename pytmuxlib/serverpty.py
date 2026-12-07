@@ -688,6 +688,79 @@ class ServerPtyMixin:
         pane._rx_bytes = pane._fed_bytes = pane._coalesced_bytes = 0
         pane._switch_wait = pane._switch_arm = None
 
+    # ── kitty 키보드 플래그 → 클라(pytmux-785 S2) ──────────────────────────────────────
+    def _kbd_changed(self, pane: Pane) -> bool:
+        """패널의 유효 kitty 플래그가 클라에 마지막으로 알린 값과 다르면 layout 을 다시 보낸다.
+
+        0 → 켜짐으로 바뀌는 슬라이스에서는 그때의 전경 프로세스 그룹을 **소유자**로 적는다 —
+        앱이 pop 없이 죽으면 셸 프롬프트에서 Ctrl+C 가 `CSI 99;5 u` 로 가 버리므로(스펙이 Enter·
+        Tab·Backspace 만 레거시로 남겨 두는 까닭) 마우스 트래킹과 같은 규칙으로 걷어낸다
+        (`_reap_stale_kbd`)."""
+        flags = getattr(pane, "kbd_flags", 0)
+        sent = getattr(pane, "_kbd_sent", 0)
+        if flags == sent:
+            return False
+        if flags and not sent:
+            pgid = self._pane_fg_pgid(pane)
+            if pgid and not (pgid == getattr(pane, "child_pid", -1)
+                             and getattr(pane, "_kbd_owner_pgid", 0) > 1):
+                pane._kbd_owner_pgid = pgid
+        pane._kbd_sent = flags       # 같은 값으로 거듭 방송하지 않게(_layout_msg 도 적는다)
+        sess = self._session_of_pane(pane)
+        if sess:
+            self._broadcast_session(sess)
+        return True
+
+    def _kbd_stale(self, pane: Pane) -> bool:
+        """켠 앱이 더는 터미널을 안 읽는가 — `_mouse_tracking_stale` 과 같은 두 판정(셸 프롬프트
+        복귀 · 소유 그룹 소멸). 모르면(소유자 미기록·Windows·EPERM) False."""
+        owner = getattr(pane, "_kbd_owner_pgid", 0)
+        if pty_backend.IS_WINDOWS or not isinstance(owner, int) or owner <= 1:
+            return False
+        fg = self._pane_fg_pgid(pane)
+        if fg and fg == owner:
+            return False
+        shell = getattr(pane, "child_pid", -1)
+        if fg and isinstance(shell, int) and shell > 1 and fg == shell and owner != shell:
+            return True
+        try:
+            os.killpg(owner, 0)      # 시그널 0 = 존재 확인만
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        return False
+
+    @staticmethod
+    def _put_kbd(msg: dict, pane: Pane) -> None:
+        """layout 의 패널(또는 팝업) 항목에 `kbd` 칸을 싣는다 — **0 이면 칸 자체가 없다**(옛 서버와
+        바이트 동일 · 옛 클라는 모르는 칸을 무시). 보낸 값을 `_kbd_sent` 에 적어 `_kbd_changed` 가
+        같은 값으로 거듭 방송하지 않게 한다."""
+        flags = getattr(pane, "kbd_flags", 0)
+        pane._kbd_sent = flags
+        if flags:
+            msg["kbd"] = flags
+
+    def _sweep_stale_kbd(self) -> None:
+        """2초 주기 루프(`_autorename_loop`)가 부른다 — 플래그가 켜진 패널(팝업 포함)만 본다."""
+        for pane in self._all_panes():
+            if getattr(pane, "kbd_flags", 0):
+                self._reap_stale_kbd(pane)
+        for sess in self.sessions.values():
+            popup = getattr(sess, "popup", None)
+            pane = popup.get("pane") if popup else None
+            if pane is not None and getattr(pane, "kbd_flags", 0):
+                self._reap_stale_kbd(pane)
+
+    def _reap_stale_kbd(self, pane: Pane) -> bool:
+        """stale 이면 두 스택을 비우고 layout 을 다시 보낸다(다음 키부터 레거시). 회수했으면 True."""
+        if pane is None or not getattr(pane, "kbd_flags", 0) or not self._kbd_stale(pane):
+            return False
+        pane.kbd_main, pane.kbd_alt = [], []
+        pane._kbd_owner_pgid = 0
+        self._kbd_changed(pane)
+        return True
+
     def _ingest_slice(self, pane: Pane, data: bytes):
         """수신 바이트 한 조각을 실제로 처리한다(feed + 활동/모드 스캔). _on_pane_data
         (소량 인라인)와 _feed_drain(버스트 슬라이스) 양쪽에서 호출된다."""
@@ -726,6 +799,10 @@ class ServerPtyMixin:
             sess = self._session_of_pane(pane)
             if sess:
                 self._broadcast_session(sess)
+        # kitty 키보드 플래그(pytmux-785 S2): 앱이 `CSI > 1 u` 로 켜고 끈 것(또는 alt 화면 전환·
+        # RIS 로 바뀐 것)을 클라가 알아야 키를 CSI u 로 인코딩한다 — 마우스와 같은 길(layout
+        # 의 패널 칸 `kbd`)로 «바뀔 때만» 다시 보낸다. 기록은 `_layout_msg` 가 `_kbd_sent` 에 한다.
+        self._kbd_changed(pane)
         # 포커스 리포트(1004)를 **방금 켠** 앱에는 지금 상태를 한 번 알린다(pytmux-421).
         # 이 자리에 없으면 앱은 켠 직후부터 다음 포커스 전이까지 「모르는 채」다.
         if pane._focus_armed:

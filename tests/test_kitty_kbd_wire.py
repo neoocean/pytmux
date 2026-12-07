@@ -1,0 +1,259 @@
+"""kitty 키보드 프로토콜 S2(pytmux-785) — 서버가 플래그를 layout 칸 `kbd` 로 알리고, 클라가 그
+패널에 모호한 키를 `CSI u` 로 보낸다.
+
+S1(서버 스택 · `test_kitty_kbd_stack.py`) 위에 얹는 것:
+  ① 와이어 — layout 패널(·팝업) 항목의 `kbd` 칸(0 이면 칸 없음 = 옛 서버와 바이트 동일),
+     바뀔 때만 다시 방송, 재시작 스냅샷 · 원격 릴레이에서 살아남음.
+  ② 정본 인코더 — `clientutil.key_to_bytes(ev, kbd)` 가 kbd=0 이면 **종전과 바이트 동일**(대조군),
+     kbd=1 이면 스펙 예와 같다. GUI 와의 칸별 대조는 Rust `key_bytes_conformance.rs`(격자 `kitty` 칸).
+  ③ 클라 배선 — 정본이 키를 보낼 때 **그 패널의** `kbd` 를 읽는다(호출부 단언).
+  ④ 죽은 앱이 남긴 플래그 회수(셸 프롬프트 복귀 = 레거시로).
+  ⑤ 실 PTY 종단 — 패널 안 프로그램이 `CSI > 1 u` 를 내고 Shift+Enter 를 `ESC [ 13 ; 2 u` 로 받는다.
+"""
+import os
+import sys
+import tempfile
+
+import harness  # noqa: F401
+from harness import running_server
+from run import skip
+from textual import events
+
+from pytmuxlib import clientutil
+from pytmuxlib.clientutil import key_to_bytes
+
+
+def _ev(key, ch=None):
+    return events.Key(key, ch)
+
+
+# ── ② 정본 인코더 ──────────────────────────────────────────────────────────────
+async def test_encoder_flag_off_is_byte_identical():
+    """대조군 — kbd=0 은 종전 `key_to_bytes` 그대로(키 표 전수 회귀 0)."""
+    names = list(clientutil.SPECIAL) + [
+        "ctrl+a", "alt+a", "ctrl+i", "ctrl+enter", "alt+enter", "shift+enter", "ctrl+backspace",
+        "alt+backspace", "ctrl+slash", "alt+shift+a", "ctrl+shift+a", "a", "A", "space",
+        "ctrl+space", "ctrl+up", "alt+f5", "shift+tab",
+    ]
+    for k in names:
+        for ch in (None, "a"):
+            ev = _ev(k, ch)
+            assert key_to_bytes(ev, 0) == key_to_bytes(ev), k
+
+
+async def test_encoder_disambiguates_per_spec():
+    cases = {
+        ("shift+enter", None): b"\x1b[13;2u",        # ★ 관문
+        ("enter", "\r"): b"\r",                       # 수식 없는 Enter 는 레거시(스펙)
+        ("tab", "\t"): b"\t",
+        ("backspace", "\x7f"): b"\x7f",
+        ("shift+tab", None): b"\x1b[9;2u",
+        ("ctrl+enter", None): b"\x1b[13;5u",
+        ("alt+backspace", None): b"\x1b[127;3u",
+        ("ctrl+i", None): b"\x1b[105;5u",             # Ctrl+I ≠ Tab
+        ("ctrl+a", "\x01"): b"\x1b[97;5u",            # 레거시 단말이 준 제어 문자도 이름에서
+        ("alt+a", "a"): b"\x1b[97;3u",
+        ("ctrl+shift+a", None): b"\x1b[97;6u",
+        ("ctrl+space", None): b"\x1b[32;5u",
+        ("shift+escape", None): b"\x1b[27u",          # «앱에 ESC» — Shift 를 뗀다
+        ("a", "a"): b"a",                             # 글자는 그대로
+        ("A", "A"): b"A",
+        ("up", None): b"\x1b[A",                      # 화살표·F키는 레거시(이미 모호하지 않다)
+        ("ctrl+up", None): b"\x1b[1;5A",
+        ("f5", None): b"\x1b[15~",
+    }
+    for (k, ch), want in cases.items():
+        assert key_to_bytes(_ev(k, ch), 1) == want, (k, key_to_bytes(_ev(k, ch), 1), want)
+    # Textual 이 Alt+Backspace 를 `ctrl+w`(글자 없음)로 접는 자리 — kitty 에서도 Alt+Backspace 다.
+    assert key_to_bytes(_ev("ctrl+w", None), 1) == b"\x1b[127;3u"
+    assert key_to_bytes(_ev("ctrl+w", "\x17"), 1) == b"\x1b[119;5u"
+    # 모르는 비트만(2·8 …) 켠 패널은 레거시 — 구현한 것은 비트 1 뿐이다.
+    assert key_to_bytes(_ev("shift+enter", None), 0b1010) == b"\n"
+
+
+# ── ③ 클라 배선(호출부) ─────────────────────────────────────────────────────────
+class _App:
+    """`_input_target_kbd` 가 읽는 최소 앱(layout 만)."""
+    from pytmuxlib.clientio import _InputMixin as _M  # noqa: N814
+    _input_target_kbd = _M._input_target_kbd
+
+    def __init__(self, layout):
+        self.layout = layout
+
+
+async def test_client_reads_kbd_of_the_input_target():
+    lay = {"panes": [{"id": 1, "kbd": 1}, {"id": 2}], "active": 1}
+    assert _App(lay)._input_target_kbd() == 1
+    assert _App(dict(lay, active=2))._input_target_kbd() == 0        # 칸 없음 = 레거시
+    assert _App(dict(lay, popup={"id": 9}))._input_target_kbd() == 0  # 팝업이 입력을 가져간다
+    assert _App(dict(lay, popup={"id": 9, "kbd": 1}, active=2))._input_target_kbd() == 1
+    assert _App({"panes": [{"id": 1, "kbd": "x"}], "active": 1})._input_target_kbd() == 0
+    assert _App({"panes": [{"id": 1, "kbd": True}], "active": 1})._input_target_kbd() == 0
+
+
+async def test_on_key_passes_the_pane_flag_to_the_encoder():
+    """호출부 오라클 — `on_key` 가 `_input_target_kbd()` 를 인코더에 넘긴다(배선이 빠지면 운다)."""
+    import inspect
+
+    from pytmuxlib import clientio
+    src = inspect.getsource(clientio)
+    assert "key_to_bytes(event, self._input_target_kbd())" in src
+
+
+# ── ① 와이어 ────────────────────────────────────────────────────────────────────
+async def test_layout_carries_kbd_only_when_set_and_rebroadcasts_on_change():
+    async with running_server() as (srv, task, sock):
+        sess = srv.ensure_default_session(40, 10)
+        p = sess.active_window.active_pane
+        pm = srv._layout_msg(sess)["panes"][0]
+        assert "kbd" not in pm, pm                     # 꺼짐 = 칸 없음(옛 서버와 바이트 동일)
+        sent = []
+        orig = srv._broadcast_session
+        srv._broadcast_session = lambda s, *a, **k: sent.append(s)
+        try:
+            srv._ingest_slice(p, b"\x1b[>1u")
+            assert sent == [sess], "플래그가 켜졌는데 layout 을 다시 안 보냈다"
+            assert srv._layout_msg(sess)["panes"][0].get("kbd") == 1
+            srv._ingest_slice(p, b"hello")             # 안 바뀌면 다시 안 보낸다
+            assert len(sent) == 1
+            srv._ingest_slice(p, b"\x1b[?1049h")       # alt 화면 = 빈 스택 → 0
+            assert len(sent) == 2 and "kbd" not in srv._layout_msg(sess)["panes"][0]
+            srv._ingest_slice(p, b"\x1b[?1049l")       # 메인으로 돌아오면 다시 1
+            assert len(sent) == 3 and srv._layout_msg(sess)["panes"][0].get("kbd") == 1
+            srv._ingest_slice(p, b"\x1b[<u")
+            assert len(sent) == 4 and "kbd" not in srv._layout_msg(sess)["panes"][0]
+        finally:
+            srv._broadcast_session = orig
+
+
+async def test_popup_layout_carries_kbd():
+    async with running_server() as (srv, task, sock):
+        sess = srv.ensure_default_session(40, 10)
+        p = sess.active_window.active_pane
+        sess.popup = {"pane": p, "title": "t"}
+        try:
+            assert "kbd" not in srv._popup_layout(sess, 40, 10)
+            p.feed(b"\x1b[>1u")
+            assert srv._popup_layout(sess, 40, 10).get("kbd") == 1
+        finally:
+            sess.popup = None
+
+
+async def test_kbd_survives_restart_snapshot():
+    """세션유지 재시작 — 스택이 스냅샷에 실려(S1) 새 서버의 첫 layout 에 다시 `kbd` 가 선다."""
+    from pytmuxlib.model import Pane
+    p = Pane(-1, -1, 20, 6, vt_parser="native")
+    p.feed(b"\x1b[>1u")
+    q = Pane(-1, -1, 20, 6, vt_parser="native")
+    q.import_state(p.export_state())
+    from pytmuxlib.serverpty import ServerPtyMixin
+    msg = {}
+    ServerPtyMixin._put_kbd(msg, q)
+    assert msg == {"kbd": 1} and q._kbd_sent == 1
+
+
+async def test_remote_relay_keeps_kbd():
+    """원격 페더레이션 — 상류 layout 의 패널 칸은 그대로 중계된다(`content` 만 거른다)."""
+    from pytmuxlib.serverremote import _sanitize_layout_content
+    msg = {"t": "layout", "panes": [{"id": 1, "kbd": 1, "content": {"kind": "x"}},
+                                    {"id": 2, "kbd": 1}]}
+    out = _sanitize_layout_content(msg)
+    assert [p.get("kbd") for p in out["panes"]] == [1, 1]
+
+
+# ── ④ 죽은 앱이 남긴 플래그 ─────────────────────────────────────────────────────
+async def test_stale_kbd_is_reaped_when_the_shell_is_back():
+    async with running_server() as (srv, task, sock):
+        sess = srv.ensure_default_session(40, 10)
+        p = sess.active_window.active_pane
+        fg = {"pgid": 4242}
+        with harness.patched(type(srv), _pane_fg_pgid=lambda self, pane: fg["pgid"]), \
+                harness.patched(sys.modules["pytmuxlib.serverpty"].pty_backend, IS_WINDOWS=False):
+            p.child_pid = 1000
+            srv._ingest_slice(p, b"\x1b[>1u")
+            assert p.kbd_flags == 1 and p._kbd_owner_pgid == 4242
+            assert srv._reap_stale_kbd(p) is False       # 그 앱이 아직 전경
+            fg["pgid"] = 1000                             # 셸 프롬프트 복귀
+            srv._sweep_stale_kbd()
+            assert p.kbd_flags == 0 and p.kbd_main == []
+            assert "kbd" not in srv._layout_msg(sess)["panes"][0]
+
+
+async def test_sweep_is_wired_into_the_periodic_loop():
+    """호출부 오라클 — 2초 루프가 회수를 부른다(지우면 운다)."""
+    import inspect
+
+    from pytmuxlib import servertree
+    assert "self._sweep_stale_kbd()" in inspect.getsource(servertree)
+
+
+# ── ⑤ 실 PTY 종단 ──────────────────────────────────────────────────────────────
+_DUMP = r'''
+import os, sys, time
+out = open(sys.argv[1], "ab", buffering=0)
+if os.name == "nt":
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.SetConsoleMode(k.GetStdHandle(-10), 0x200)   # ENABLE_VIRTUAL_TERMINAL_INPUT 만(줄·에코 끔)
+else:
+    import tty
+    tty.setraw(0)
+sys.stdout.write("\x1b[>1u"); sys.stdout.flush()
+out.write(b"READY\n")
+end = time.time() + 15
+while time.time() < end:
+    data = os.read(0, 64)
+    if not data:
+        break
+    out.write(data.hex().encode() + b"\n")
+    if b"q" in data:
+        break
+sys.stdout.write("\x1b[<u"); sys.stdout.flush()
+'''
+
+
+async def _wait(cond, timeout):
+    return await harness.wait_for(cond, timeout=timeout)
+
+
+async def test_real_pty_app_receives_shift_enter_as_csi_u():
+    """관문 — 패널 안 프로그램이 `CSI > 1 u` 를 내면 서버가 그 패널에 `kbd` 를 세우고, 정본
+    인코더가 Shift+Enter 를 `ESC[13;2u` 로 내며, 그 바이트가 **프로그램의 stdin 에 그대로** 닿는다."""
+    d = tempfile.mkdtemp(prefix="pytmux-kbd-")
+    script, out = os.path.join(d, "dump.py"), os.path.join(d, "in.txt")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(_DUMP)
+    enter = "\r" if os.name == "nt" else "\n"
+    async with running_server() as (srv, task, sock):
+        sess = srv.ensure_default_session(80, 24)
+        p = sess.active_window.active_pane
+        # 셸이 떠서 무언가를 그렸을 때까지(프롬프트) — 고정 대기 대신 조건 대기.
+        await _wait(lambda: p._fed_bytes > 0, 20)
+        p.pty.write(f'"{sys.executable}" "{script}" "{out}"{enter}'.encode())
+
+        def text():
+            try:
+                with open(out, "rb") as fp:
+                    return fp.read()
+            except OSError:
+                return b""
+        assert await _wait(lambda: b"READY" in text(), 20), "덤프 프로그램이 안 떴다"
+        got_flag = await _wait(lambda: p.kbd_flags == 1, 5)
+        if not got_flag:
+            p.pty.write(b"q")
+            assert os.name == "nt", "POSIX PTY 에서 앱의 `CSI > 1 u` 가 서버에 안 닿았다"
+            skip("ConPTY 가 앱의 `CSI > 1 u` 를 서버로 통과시키지 않는다(kbd 는 0 으로 남아 레거시 — 안전)")
+            return
+        lay = srv._layout_msg(sess)
+        kbd = next(q for q in lay["panes"] if q["id"] == lay["active"]).get("kbd", 0)
+        data = key_to_bytes(_ev("shift+enter", None), kbd)
+        assert data == b"\x1b[13;2u"
+        p.pty.write(data)
+        ok = await _wait(lambda: b"1b5b31333b3275" in text(), 5)
+        p.pty.write(b"q")
+        popped = await _wait(lambda: p.kbd_flags == 0, 5)
+        got = text()
+    import shutil
+    shutil.rmtree(d, ignore_errors=True)
+    assert ok, f"앱이 받은 바이트: {got!r}"
+    assert popped, "앱의 `CSI < u` 가 서버에 안 닿았다"

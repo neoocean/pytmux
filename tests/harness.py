@@ -33,6 +33,7 @@ from pytmuxlib import ipc  # noqa: E402
 # 이미 세워져 있으면(러너가 먼저 돌았으면) 그 파일을 그대로 쓴다.
 HERMETIC_CONFIG = hermetic.isolate_config()
 HERMETIC_STATE = hermetic.isolate_state_home()  # pytmux-777 · hermetic.py 맨 아래
+HERMETIC_RUNTIME = hermetic.isolate_runtime_dir()  # pytmux-830 · 런타임 상태 디렉터리
 
 IS_WINDOWS = os.name == "nt"
 
@@ -57,7 +58,10 @@ def _isolated_tcp_state_dir():
     """이 프로세스의 TCP 상태 디렉터리(처음 필요할 때 한 번 만든다)."""
     global _tcp_state_dir
     if _tcp_state_dir is None:
-        _tcp_state_dir = tempfile.mkdtemp(prefix="pytmux-test-state-")
+        # pytmux-830 ⑶: 러너·하니스가 기동 때 세운 **그 한 벌**을 쓴다. 종전에는 여기서
+        # 따로 mkdtemp 했는데, 그러면 server_only() 전의 env(= 사용자 자리)를 저장해 뒀다가
+        # 되돌리는 시험이 토큰·포트파일 조회를 엉뚱한 자리(라이브)로 돌려놓을 수 있었다.
+        _tcp_state_dir = HERMETIC_RUNTIME
     return _tcp_state_dir
 
 

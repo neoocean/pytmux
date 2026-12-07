@@ -223,6 +223,11 @@ os.environ.pop("PYTMUX_HOME", None)
 # 읽기·쓰기 양쪽 문제인지와 Rust 쪽 선례는 `tests/hermetic.py` 머리말.
 HERMETIC_CONFIG = hermetic.isolate_config()
 HERMETIC_STATE = hermetic.isolate_state_home()  # pytmux-777 · hermetic.py 맨 아래
+# pytmux-830: 런타임 상태 디렉터리(LOCALAPPDATA·XDG_RUNTIME_DIR)도 세우고, **첫 시험 전에**
+# 기본 상태 디렉터리·엔드포인트가 그 안으로 풀리는지 잰다 — 어긋나면 여기서 RuntimeError 로
+# 러너가 죽는다(조용히 사용자의 라이브 서버 상태를 밟는 것보다 낫다).
+HERMETIC_RUNTIME = hermetic.isolate_runtime_dir()
+HERMETIC_RUNTIME_STATE = hermetic.assert_runtime_isolated(HERMETIC_RUNTIME)
 
 # 같은 위생 축(2026-08-05): 셸의 `NO_COLOR` 도 여기서 거둔다. Claude Code 툴 환경은
 # `NO_COLOR=1` 을 심는데, 그러면 Textual 이 Monochrome 필터를 물어 **색을 단언하는

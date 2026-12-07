@@ -202,6 +202,88 @@ fn the_key_grid_covers_every_modifier_class() {
     assert!(lost >= 20, "레거시 단말이 못 주는 칸(ⓐ)이 {lost}개뿐이다 — csiu 길이 빠졌다");
 }
 
+// ── kitty 키보드 규약 · 구별 플래그 1(pytmux-785) ─────────────────────────────────────────
+//
+// 같은 격자의 `kitty` 칸 = 패널이 `CSI > 1 u` 를 켰을 때(layout 칸 `kbd`) 정본 `key_to_bytes(ev, 1)` 이
+// 보내는 바이트. GUI 의 `encode_kbd(.., 1)` 이 그것과 같아야 하고, `encode_kbd(.., 0)` 은 `encode` 와
+// **바이트 동일**이어야 한다(키 표 전수 회귀 0 — 플래그를 안 켠 패널은 한 바이트도 안 바뀐다).
+
+/// GUI 의 [`Mods`] 에 Shift 가 없어(대문자·`Shift*` 키로 접는다) **Shift 비트를 잃는** 칸.
+/// 정본은 호스트가 준 Shift 를 싣는다. (칸 이름, 왜). 걸린 칸이 더는 안 갈리면 그것도 실패다.
+const KITTY_SHIFT_LOST: &[(&str, &str)] = &[
+    ("shift+backspace", "Key::Backspace 에 Shift 변형이 없다"),
+    ("ctrl+shift+backspace", "Key::Backspace 에 Shift 변형이 없다"),
+    ("alt+shift+backspace", "Key::Backspace 에 Shift 변형이 없다"),
+    ("ctrl+shift+space", "Key::Char(' ') 는 Shift 를 못 싣는다(대문자가 없다)"),
+    ("alt+shift+space", "Key::Char(' ') 는 Shift 를 못 싣는다(대문자가 없다)"),
+    ("ctrl+shift+한", "대소문자가 없는 글자는 Shift 를 못 싣는다"),
+    ("alt+shift+한", "대소문자가 없는 글자는 Shift 를 못 싣는다"),
+];
+
+#[test]
+fn kitty_flag_off_is_byte_identical_to_legacy_everywhere() {
+    // 대조군: 격자 전 칸 + 정본 이름 표 전부에서 kbd=0 은 종전 `encode` 와 같다.
+    for row in &grid() {
+        let (key, mods) = grid_key(row);
+        assert_eq!(base::keys::encode_kbd(key, mods, 0), encode(key, mods), "{}", row["chord"]);
+    }
+    for name in fixture().keys() {
+        let (key, mods) = bridge(name).unwrap();
+        assert_eq!(base::keys::encode_kbd(key, mods, 0), encode(key, mods), "{name}");
+    }
+}
+
+#[test]
+fn every_grid_chord_sends_the_canonical_kitty_bytes() {
+    let rows = grid();
+    let mut wrong = Vec::new();
+    let mut stale: Vec<&str> = KITTY_SHIFT_LOST.iter().map(|c| c.0).collect();
+    let mut measured = 0;
+    for row in &rows {
+        if row["chrome"].as_bool() == Some(true) || canon_cannot(row).is_some() {
+            continue;
+        }
+        let chord = row["chord"].as_str().unwrap();
+        let want: Vec<u8> = serde_json::from_value(row["kitty"].clone())
+            .unwrap_or_else(|_| panic!("{chord}: kitty 칸이 없다 — python3 scripts/gen_key_grid.py"));
+        let (key, mods) = grid_key(row);
+        let got = base::keys::encode_kbd(key, mods, 1).unwrap_or_default();
+        measured += 1;
+        let lost = KITTY_SHIFT_LOST.iter().any(|c| c.0 == chord);
+        match (got == want, lost) {
+            (true, _) => {}
+            (false, true) => stale.retain(|s| *s != chord),
+            (false, false) => wrong.push(format!(
+                "{chord}: 정본 {:?} · 우리 {:?}",
+                String::from_utf8_lossy(&want),
+                String::from_utf8_lossy(&got)
+            )),
+        }
+    }
+    assert!(measured >= 200, "kitty 칸을 {measured}개만 쟀다");
+    assert!(
+        wrong.is_empty(),
+        "kitty 구별 모드에서 정본과 다른 바이트({}칸):\n  {}",
+        wrong.len(),
+        wrong.join("\n  ")
+    );
+    assert!(stale.is_empty(), "KITTY_SHIFT_LOST 줄이 더는 안 갈린다 — 지울 것: {stale:?}");
+}
+
+/// 관문의 칸 — Shift+Enter 가 Enter 와 갈린다(구별 모드에서만) · Ctrl+I 가 Tab 과 갈린다.
+#[test]
+fn shift_enter_and_ctrl_i_are_disambiguated_only_when_the_pane_asks() {
+    use base::keys::encode_kbd;
+    assert_eq!(encode_kbd(Key::ShiftEnter, Mods::NONE, 1).as_deref(), Some(&b"\x1b[13;2u"[..]));
+    assert_eq!(encode_kbd(Key::Enter, Mods::NONE, 1).as_deref(), Some(&b"\r"[..]));
+    assert_eq!(encode_kbd(Key::ShiftEnter, Mods::NONE, 0).as_deref(), Some(&b"\n"[..]));
+    assert_eq!(encode_kbd(Key::Char('i'), Mods::CTRL, 1).as_deref(), Some(&b"\x1b[105;5u"[..]));
+    assert_eq!(encode_kbd(Key::Tab, Mods::NONE, 1).as_deref(), Some(&b"\t"[..]));
+    assert_eq!(encode_kbd(Key::ShiftEscape, Mods::NONE, 1).as_deref(), Some(&b"\x1b[27u"[..]));
+    // 모르는 비트(2·8 …)만 켠 패널은 레거시다 — 우리가 구현한 것은 비트 1 뿐이다.
+    assert_eq!(encode_kbd(Key::ShiftEnter, Mods::NONE, 0b1010).as_deref(), Some(&b"\n"[..]));
+}
+
 /// 제보의 칸 — Ctrl+/ 는 두 쪽 다 0x1f(종전 GUI 는 버렸다).
 #[test]
 fn ctrl_slash_sends_0x1f_on_both_sides() {

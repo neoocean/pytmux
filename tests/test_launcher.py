@@ -2,7 +2,7 @@
 import os
 import tempfile
 
-import harness  # noqa: F401  (경로 설정)
+import harness  # 경로 설정 + harness.patched
 from pytmuxlib import launcher, sshwrap
 from pytmuxlib.launcher import NEST_MARKER, main, nesting_blocked
 
@@ -288,26 +288,68 @@ async def test_server_auth_ok_detects_tokenless_zombie():
         await teardown(srv, task, sock)
 
 
+class _AttachTripwire(AssertionError):
+    """중첩 가드를 지나 attach 경로(서버 확인·기동)에 닿았다 — 가드 회귀."""
+
+
+def _nested_attach_attempt(scratch):
+    """살아있는 $PYTMUX 아래에서 `main(["attach"])` 를 부르고 종료코드를 돌려준다.
+
+    ⛔ pytmux-830 ⑴: probe 를 «살아 있다» 로 고정하므로 가드가 회귀하면 종전에는
+    `ipc.resolve_default_endpoint()` 가 **기본 엔드포인트**(= 사용자의 라이브 서버)를 돌려주고
+    attach 가 그리로 갔다. 그래서 ① 기본 엔드포인트 해석을 스크래치 엔드포인트로 고정하고
+    ② attach 경로의 첫 두 걸음(`existing_server_usable`·`spawn_server`)에 덫을 놓아
+    회귀하면 **어디에도 붙지 않고 시끄럽게** 실패하게 한다."""
+    endpoint = os.path.join(scratch, "nested-attach.sock")
+    seen = []
+
+    def trip(sock, *a, **k):
+        seen.append(sock)
+        raise _AttachTripwire(f"중첩 가드 회귀 — attach 경로에 닿았다: {sock}")
+
+    saved_env = {k: os.environ.get(k) for k in ("PYTMUX", "SSH_CONNECTION", "SSH_TTY")}
+    with harness.patched(launcher.ipc, probe=lambda *a, **k: True,
+                         resolve_default_endpoint=lambda: endpoint), \
+            harness.patched(launcher, existing_server_usable=trip, spawn_server=trip):
+        try:
+            os.environ["PYTMUX"] = "/tmp/some.sock"
+            # 원격(ssh) 갈래는 단말 질의·승격 요청을 한다 — 로컬 중첩만 잰다.
+            os.environ.pop("SSH_CONNECTION", None)
+            os.environ.pop("SSH_TTY", None)
+            try:
+                main(["attach"])
+            except SystemExit as e:
+                return e.code, seen
+            return None, seen
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
 async def test_main_refuses_nested_attach():
     # 살아있는 $PYTMUX(=로컬 패널 안)에서 attach → SystemExit(1)(ensure_server 도달
     # 전 차단). probe 를 살아있다고 고정해 마커를 권위화한다(liveness 게이트).
-    old = os.environ.get("PYTMUX")
-    real_probe = launcher.ipc.probe
-    try:
-        launcher.ipc.probe = lambda *a, **k: True
-        os.environ["PYTMUX"] = "/tmp/some.sock"
-        code = None
+    with tempfile.TemporaryDirectory() as scratch:
+        code, seen = _nested_attach_attempt(scratch)
+    assert not seen, seen
+    assert code == 1, f"중첩 attach 는 거부(exit 1), got {code}"
+
+
+async def test_nested_attach_guard_regression_cannot_reach_live():
+    """pytmux-830 ⑴ 관문 — 가드를 무력화한 뮤턴트가 라이브가 아니라 **스크래치를 향한 채
+    덫에 걸려** 시끄럽게 실패한다(위 시험이 회귀를 잡을 때 사용자 서버에 붙지 않는다)."""
+    with tempfile.TemporaryDirectory() as scratch, \
+            harness.patched(launcher, nesting_blocked=lambda: False):
         try:
-            main(["attach"])
-        except SystemExit as e:
-            code = e.code
-        assert code == 1, f"중첩 attach 는 거부(exit 1), got {code}"
-    finally:
-        launcher.ipc.probe = real_probe
-        if old is None:
-            os.environ.pop("PYTMUX", None)
+            _nested_attach_attempt(scratch)
+        except _AttachTripwire as e:
+            # 덫이 받은 엔드포인트는 스크래치 엔드포인트다(기본 엔드포인트가 아니다).
+            assert os.path.join(scratch, "nested-attach.sock") in str(e), e
         else:
-            os.environ["PYTMUX"] = old
+            raise AssertionError("가드가 꺼졌는데 attach 경로의 덫이 안 걸렸다")
 
 
 # ── 네이티브 클라 진입점(§7 P7 슬라이스 4) ────────────────────────────────────

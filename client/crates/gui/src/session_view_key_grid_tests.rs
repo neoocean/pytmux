@@ -121,3 +121,119 @@ fn altgr_with_a_printed_char_sends_the_char_not_the_chord() {
     };
     assert_eq!(base::keys::encode(key, mods).as_deref(), Some(&b"\x1b\x11"[..]));
 }
+
+// ── kitty 키보드 규약 · 구별 플래그 1(pytmux-785) — 창 이벤트에서 패널 바이트까지 ───────────────
+//
+// 서버가 layout 패널 칸 `kbd` 로 «이 패널의 앱이 `CSI > 1 u` 를 켰다» 고 알리면, 평소 모드에서 패널로
+// 가는 키는 `base::keys::encode_kbd` 를 지난다. 정본 바이트(격자 `kitty` 칸)와의 칸별 대조는
+// `proto/tests/key_bytes_conformance.rs` 가 쥐고, 여기는 **뷰가 그 칸을 실제로 읽는지**를 잰다.
+
+fn layout_kbd(kbd: Option<u8>) -> ServerMessage {
+    let mut pane = serde_json::json!({"id": 1, "x": 0, "y": 0, "w": 80, "h": 4, "title": "sh", "active": true});
+    if let Some(k) = kbd {
+        pane["kbd"] = serde_json::json!(k);
+    }
+    serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 4, "active": 1, "panes": [pane]
+    }))
+    .unwrap()
+}
+
+fn inputs(out: &[Outgoing]) -> Vec<Vec<u8>> {
+    out.iter()
+        .filter_map(|o| match o {
+            Outgoing::Input(b) => Some(b.clone()),
+            Outgoing::InputToPane { data, .. } => Some(data.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn shift_enter_reaches_a_kitty_pane_as_csi_u_and_a_legacy_pane_as_lf() {
+    // ★ 관문 — 같은 키가 패널의 플래그에 따라 갈린다. 대조군(칸 없음)은 종전 LF 그대로다.
+    let on = sent_after(vec![layout_kbd(Some(1))], &[(Key::ShiftEnter, Mods::NONE)]);
+    assert_eq!(inputs(&on), vec![b"\x1b[13;2u".to_vec()]);
+    let off = sent_after(vec![layout_kbd(None)], &[(Key::ShiftEnter, Mods::NONE)]);
+    assert_eq!(inputs(&off), vec![b"\n".to_vec()]);
+    let ctrl_i = sent_after(vec![layout_kbd(Some(1))], &[(Key::Char('i'), Mods::CTRL)]);
+    assert_eq!(inputs(&ctrl_i), vec![b"\x1b[105;5u".to_vec()], "Ctrl+I 가 Tab 과 안 갈렸다");
+    let enter = sent_after(vec![layout_kbd(Some(1))], &[(Key::Enter, Mods::NONE)]);
+    assert_eq!(inputs(&enter), vec![b"\r".to_vec()], "수식 없는 Enter 는 레거시(스펙)");
+}
+
+#[test]
+fn kitty_mode_does_not_change_what_the_chrome_keys_do() {
+    // 모드 전이는 그대로다 — ESC 는 여전히 esc 모드로 들어가고 패널로 안 간다 · prefix 두 번은
+    // 정본처럼 prefix 바이트(레거시)를 보낸다(정본 `send_input(self.prefix_bytes)`).
+    let esc = sent_after(vec![layout_kbd(Some(1))], &[(Key::Escape, Mods::NONE)]);
+    assert!(inputs(&esc).is_empty(), "ESC 가 패널로 샜다: {esc:?}");
+    let prefix = sent_after(
+        vec![layout_kbd(Some(1))],
+        &[(Key::Char('b'), Mods::CTRL), (Key::Char('b'), Mods::CTRL)],
+    );
+    assert_eq!(inputs(&prefix), vec![vec![0x02]]);
+}
+
+#[test]
+fn a_popup_uses_its_own_kitty_flag() {
+    let with_popup = |popup_kbd: u8| -> ServerMessage {
+        serde_json::from_value(serde_json::json!({
+            "t": "layout", "cols": 80, "rows": 10, "active": 1,
+            "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 10, "active": true, "kbd": 0}],
+            "popup": {"id": 9, "x": 5, "y": 2, "w": 20, "h": 5, "kbd": popup_kbd}
+        }))
+        .unwrap()
+    };
+    let on = sent_after(vec![with_popup(1)], &[(Key::ShiftEnter, Mods::NONE)]);
+    assert_eq!(
+        on.iter()
+            .filter_map(|o| match o {
+                Outgoing::InputToPane { pane: 9, data } => Some(data.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>(),
+        vec![b"\x1b[13;2u".to_vec()]
+    );
+    let off = sent_after(vec![with_popup(0)], &[(Key::ShiftEnter, Mods::NONE)]);
+    assert_eq!(inputs(&off), vec![b"\n".to_vec()]);
+}
+
+/// 격자 전 칸 — 창 이벤트(`keydown_action`) → 뷰(`handle_key`) → 패널 바이트가 kitty 패널에서 정본의
+/// `kitty` 칸과 같다. 가로채는 칸(대장)·정본이 못 받는 칸(수식 F3)·Shift 를 잃는 칸은 proto 자가 쥔다.
+#[test]
+fn every_grid_chord_reaches_a_kitty_pane_with_the_canonical_kitty_bytes() {
+    const SHIFT_LOST: &[&str] = &[
+        "shift+backspace", "ctrl+shift+backspace", "alt+shift+backspace",
+        "ctrl+shift+space", "alt+shift+space", "ctrl+shift+한", "alt+shift+한",
+    ];
+    let intercepts = intercepts();
+    let mut wrong = Vec::new();
+    let mut measured = 0;
+    for row in &grid() {
+        let chord = row["chord"].as_str().unwrap();
+        if row["chrome"].as_bool() == Some(true)
+            || row["key"] == "f3"
+            || SHIFT_LOST.contains(&chord)
+            || intercepts.iter().any(|i| i.0 == chord)
+        {
+            continue;
+        }
+        let (ks, chars) = keystroke(row);
+        let Some(ViewAction::RawKey(key, mods)) = SessionView::keydown_action(&ks, &chars) else {
+            continue;
+        };
+        let want: Vec<u8> = serde_json::from_value(row["kitty"].clone()).unwrap();
+        let got: Vec<u8> = inputs(&sent_after(vec![layout_kbd(Some(1))], &[(key, mods)])).concat();
+        measured += 1;
+        if got != want {
+            wrong.push(format!(
+                "{chord}: 정본 {:?} · 우리 {:?}",
+                String::from_utf8_lossy(&want),
+                String::from_utf8_lossy(&got)
+            ));
+        }
+    }
+    assert!(measured >= 150, "{measured}칸만 쟀다");
+    assert!(wrong.is_empty(), "kitty 패널에 정본과 다른 바이트:\n  {}", wrong.join("\n  "));
+}

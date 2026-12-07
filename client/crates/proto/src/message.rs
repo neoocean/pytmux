@@ -418,6 +418,17 @@ pub struct Layout {
     pub popup: Option<PopupLayout>,
 }
 
+impl Layout {
+    /// 키 입력이 갈 패널(팝업이 있으면 팝업, 아니면 활성 패널)의 kitty 키보드 플래그(pytmux-785).
+    /// 칸이 없으면(옛 서버·앱이 안 켬) 0 = 레거시 바이트.
+    pub fn input_kbd(&self) -> u8 {
+        if let Some(p) = &self.popup {
+            return p.kbd;
+        }
+        self.panes.iter().find(|p| p.id == self.active).map_or(0, |p| p.kbd)
+    }
+}
+
 /// 떠 있는 팝업 패널의 자리(서버 `_popup_layout`).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct PopupLayout {
@@ -445,6 +456,9 @@ pub struct PopupLayout {
     pub mouse: u8,
     #[serde(default)]
     pub mouse_sgr: bool,
+    /// 팝업 안 앱이 켠 kitty 키보드 플래그(pytmux-785 · 일반 패널의 `kbd` 와 같은 뜻).
+    #[serde(default)]
+    pub kbd: u8,
 }
 
 impl PopupLayout {
@@ -537,6 +551,10 @@ pub struct PaneLayout {
     /// 옛 서버는 칸을 안 보낸다 — 그때 `None` = 셸 패널(종전과 같다).
     #[serde(default)]
     pub content: Option<ContentSpec>,
+    /// 패널 안 앱이 `CSI > 1 u` 로 켠 kitty 키보드 플래그(pytmux-785 · 서버만 아는 값).
+    /// 옛 서버·플래그 없음 = 칸 없음 = 0 = 레거시 바이트. 비트 1(구별)만 읽는다.
+    #[serde(default)]
+    pub kbd: u8,
 }
 
 /// `layout.panes[i].content` — `{"kind":"about","args":{}}`.

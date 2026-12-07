@@ -1000,9 +1000,59 @@ def _modified_key_bytes(mods: set, base: str, character) -> bytes | None:
     return None
 
 
-def key_to_bytes(event: events.Key) -> bytes:
+# ── kitty 키보드 규약 · 구별 플래그 1(pytmux-785 S2) ──────────────────────────────────
+# 패널 안 앱이 `CSI > 1 u` 로 켜면(서버가 layout 의 패널 칸 `kbd` 로 알린다) **모호한 키**만
+# `CSI 코드[;N] u` 로 보낸다 — https://sw.kovidgoyal.net/kitty/keyboard-protocol/ 「Disambiguate」.
+#  · 수식 없는 Enter/Tab/Backspace 는 **레거시 그대로**(스펙: 앱이 pop 없이 죽어도 셸에서 `reset` 을
+#    칠 수 있게) · 화살표·Home/End·F키·Ins/Del/PgUp/PgDn 도 레거시(xterm 식이 이미 모호하지 않다).
+#  · Esc → `CSI 27 u` · 수식 붙은 Enter/Tab/Backspace → `CSI 13|9|127;N u`(Shift+Enter = `CSI 13;2 u`)
+#  · Ctrl/Alt 가 붙은 글자 → `CSI <소문자 코드포인트>;N u`(Ctrl+I ≠ Tab · Ctrl+[ ≠ Esc). Shift 만이면 글자.
+# ★ Shift+Esc 는 pytmux 에서 «앱에 ESC 를 준다» 는 키다(`e_sesc`) — 그 뜻대로 Shift 를 떼고 `CSI 27 u`.
+# GUI 는 같은 표를 `base::keys::encode_kbd` 로 든다 — 대조는 `gen_key_grid.py` 의 `kitty` 칸.
+KBD_DISAMBIGUATE = 0b1
+_KITTY_FUNC_CODE = {"escape": 27, "enter": 13, "tab": 9, "backspace": 127}
+
+
+def _kitty_key_bytes(mods: set, base: str, character) -> bytes | None:
+    """구별 플래그가 켜진 패널에 보낼 CSI u 바이트. 레거시 그대로 가야 하는 키면 None."""
+    if not mods <= _XT_MOD_BITS.keys():
+        return None
+    if base == "escape":
+        mods = mods - {"shift"}      # Shift+Esc = «앱에 ESC» (위 ★)
+    n = 1 + sum(_XT_MOD_BITS[m] for m in mods)
+    tail = "" if n == 1 else f";{n}"
+    if base in _KITTY_FUNC_CODE:
+        if base != "escape" and not mods:
+            return None
+        return f"\x1b[{_KITTY_FUNC_CODE[base]}{tail}u".encode()
+    if not mods & {"ctrl", "alt"}:
+        return None                  # 수식 없음 · Shift 만 = 글자 그대로(레거시)
+    if base == "space":
+        ch = " "
+    else:
+        if character and (ord(character[0]) < 0x20 or character == "\x7f"):
+            character = None         # Ctrl 이 접은 제어 문자 — 글자는 이름에서 찾는다
+        ch = _key_base_char(base, character)
+    if not ch or len(ch) != 1 or not ch.isprintable():
+        return None
+    if "A" <= ch <= "Z":             # 대문자로 온 글자 = Shift(코드는 스펙대로 소문자)
+        mods = mods | {"shift"}
+        n = 1 + sum(_XT_MOD_BITS[m] for m in mods)
+        tail = f";{n}"
+        ch = ch.lower()
+    return f"\x1b[{ord(ch)}{tail}u".encode()
+
+
+def key_to_bytes(event: events.Key, kbd: int = 0) -> bytes:
+    """키 이벤트 → 패널 바이트. `kbd` = 그 패널의 kitty 키보드 플래그(layout `kbd` · pytmux-785)."""
     k = event.key
     ch = event.character
+    if kbd & KBD_DISAMBIGUATE:
+        # 아래 «한 이름으로 접힌» 둘 중 Alt+Backspace 만 kitty 에서 다른 바이트를 갖는다.
+        parts = ("alt+backspace" if k == "ctrl+w" and ch is None else k).split("+")
+        data = _kitty_key_bytes(set(parts[:-1]), parts[-1], ch)
+        if data is not None:
+            return data
     # Textual 이 **두 키를 한 이름으로 접는** 자리 둘 — 글자 칸으로 되가른다(pytmux-608).
     #  · `0x08`(Ctrl+H · 대부분 단말의 Ctrl+Backspace)은 `backspace` 로 오지만 글자가 '\x08'.
     #  · `ESC DEL`(Alt+Backspace)은 `ctrl+w` 로 오지만 글자가 None(진짜 ^W 는 '\x17').
