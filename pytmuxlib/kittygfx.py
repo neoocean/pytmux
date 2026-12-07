@@ -49,8 +49,25 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
    «기준 클라» 값을 꽂는다). 아무도 안 알렸으면 ``DEFAULT_CELL_PX`` 다. ``c``/``r`` 이 없는 배치의
    셀 수가 이 값으로 셈해진다.
 
-S1·S2 가 안 하는 것(설계 §5): 애니메이션(``a=f/a/c``) · 유니코드
-플레이스홀더(``U=1``) · 상대 배치(``P/Q/H/V``) · 역스크롤(RI·SD)로 그림 끌어내리기 · 서버 재시작 영속.
+★ **재시작 영속**(S3 · 설계 §3-6 의 «2단계»를 당겼다): 세션유지 재시작(``restart-all``)은
+   ``export_state``/``restore_state`` 로 그림 **바이트까지** 상태 파일에 싣는다. 결정과 그 상한:
+   · 서버 전체 ``PERSIST_MAX_BYTES``(16MiB · 원시 바이트 — base64 로 파일은 ~21MiB)까지,
+     **최근에 쓴 그림부터** 싣는다. 넘치는 그림과 그 배치는 재시작 뒤 **사라진다**(평소 상한
+     ``MAX_TOTAL_BYTES`` 256MiB 를 다 싣지 않는 까닭: 상태 파일은 ``json.dump`` 한 방이고 재시작
+     창 안에서 쓰고 읽는다 — 그 창이 길어지면 셸 출력이 그동안 쌓인다).
+   · 배치 줄은 화면 기준(``srow``)으로 싣는다 — 복원이 스크롤백+화면 글을 같은 줄 수로 다시
+     피드하므로 같은 글 옆에 다시 선다. 청크 조립 중인 전송(``pending``)은 싣지 않는다(앱은 그
+     전송이 끝났다는 답을 못 받았다 — 다시 보낸다).
+   · 복원 값은 평소 저장 경로와 **같은 상한·검증**을 다시 지난다(상태 파일 변조 심층방어).
+
+S1~S3 이 안 하는 것(설계 §5): 애니메이션(``a=f/a/c``) · 유니코드 플레이스홀더(``U=1`` — 아래
+S3 결정 참고) · 상대 배치(``P/Q/H/V``) · 역스크롤(RI·SD)로 그림 끌어내리기.
+
+⚠ **유니코드 플레이스홀더(``U=1`` · ``U+10EEEE``)는 S3 에서 안 했다**: 가상 배치(``U=1``)를 서버가
+   받아 두는 것은 쉽지만 그림이 실제로 서는 자리는 **글자 셀**(플레이스홀더 + 결합 분음 부호로 줄·열
+   번호 + 전경색으로 그림 id)이라 클라가 셀 글자를 읽어 그림 조각으로 바꿔야 한다 — GUI 렌더러의
+   셀 경로를 건드리는 별도 슬라이스다. 지금 ``U=1`` 배치는 일반 배치로 놓이지 않도록 거절된다
+   (``_place`` 가 ``U`` 를 모르는 채 커서 자리에 놓으면 앱이 그린 플레이스홀더 글자와 겹친다).
 """
 from __future__ import annotations
 
@@ -75,6 +92,7 @@ MAX_CELLS = 1000                # 배치 한 개의 c/r 상한
 # 청크 조립 중 모으는 base64 글의 상한 — 압축 안 한 최대 그림의 base64 길이.
 MAX_ENCODED = (MAX_IMAGE_BYTES + 2) // 3 * 4
 DEFAULT_CELL_PX = (10, 20)      # 셀 픽셀 크기를 알린 클라가 없을 때(단말 클라뿐일 때)
+PERSIST_MAX_BYTES = 16 << 20    # 세션유지 재시작이 상태 파일에 싣는 그림 바이트(서버 전체 · S3)
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 # PNG 색 형식 → 허용 비트 깊이(PNG 스펙 §11.2.2)
@@ -337,6 +355,54 @@ def decode_image(keys: dict, payload_b64: str) -> tuple:
     return fmt, w, h, raw
 
 
+def _int_in(v, lo: int, hi: int) -> bool:
+    return type(v) is int and lo <= v <= hi
+
+
+def _restored_image(it) -> Optional[Image]:
+    """재시작 상태 파일의 그림 한 장 → Image(틀리면 None). 평소 저장과 같은 상한으로 다시 잰다."""
+    if not isinstance(it, dict):
+        return None
+    iid, number, fmt, w, h, data = (it.get(k) for k in ("id", "number", "fmt", "w", "h", "data"))
+    if (not _int_in(iid, 1, _MAX_U32) or not _int_in(number, 0, _MAX_U32)
+            or fmt not in (24, 32, 100) or type(fmt) is not int
+            or not _int_in(w, 1, MAX_SIDE) or not _int_in(h, 1, MAX_SIDE)
+            or not isinstance(data, str) or len(data) > MAX_ENCODED):
+        return None
+    try:
+        raw = _b64(data)
+        if fmt == 100:
+            if png_size(raw) != (w, h):
+                return None
+        elif len(raw) != w * h * _BPP[fmt]:
+            return None
+    except GfxError:
+        return None
+    if len(raw) > MAX_IMAGE_BYTES:
+        return None
+    return Image(iid, number, fmt, w, h, raw)
+
+
+def _restored_placement(it, base: int) -> Optional[Placement]:
+    if not isinstance(it, dict):
+        return None
+    src = it.get("src")
+    vals = [it.get(k) for k in ("image_id", "pid", "srow", "col", "cols", "rows", "z", "x", "y")]
+    if not all(type(v) is int for v in vals):
+        return None
+    iid, pid, srow, col, cols, rows, z, x, y = vals
+    if (not _int_in(cols, 1, MAX_CELLS) or not _int_in(rows, 1, MAX_CELLS)
+            or not _int_in(pid, 0, _MAX_U32) or not _int_in(col, 0, 1 << 16)
+            or not _int_in(srow, -(1 << 31), 1 << 16)
+            or not _int_in(x, 0, _MAX_U32) or not _int_in(y, 0, _MAX_U32)
+            or not -(1 << 31) <= z < (1 << 31)
+            or not (isinstance(src, list) and len(src) == 4
+                    and all(_int_in(v, 0, _MAX_U32) for v in src))):
+        return None
+    return Placement(image_id=iid, pid=pid, abs_row=base + srow, col=col, cols=cols,
+                     rows=rows, z=z, x_off=x, y_off=y, src=tuple(src))
+
+
 # ── 엔진 ────────────────────────────────────────────────────────────────────
 class ImageEngine:
     """패널 하나의 kitty 그래픽 상태(main/alt 두 층 + 청크 조립 중인 전송 하나).
@@ -581,6 +647,10 @@ class ImageEngine:
         return self._place(img, keys, ctx)
 
     def _place(self, img: Image, keys: dict, ctx: Ctx) -> Optional[Move]:
+        if keys.get("U", 0):
+            # 유니코드 플레이스홀더용 가상 배치(모듈 docstring ⚠) — 커서 자리에 진짜로 놓으면 앱이
+            # 뒤이어 찍는 플레이스홀더 글자와 그림이 겹친다. 정직하게 «미지원» 으로 답한다.
+            raise GfxError("ENOTSUP", "unicode placeholders not supported")
         layer = self.layer(ctx.alt)
         layer.images.move_to_end(img.id)      # LRU: 놓인 그림은 최근에 쓴 것
         sx, sy = keys.get("x", 0), keys.get("y", 0)
@@ -706,6 +776,78 @@ class ImageEngine:
         self.pending = None
 
     close = reset          # 패널이 닫힐 때 — 공유 예산을 돌려준다
+
+    # ── 공개: 서버 재시작 영속(S3) ──
+    def export_state(self, scrolled: dict, budget: list) -> Optional[dict]:
+        """세션유지 재시작(``serverpersist._resume_payload``)에 실을 그림 상태.
+
+        ``scrolled`` = ``{"main": n, "alt": m}`` 각 화면의 지금 스크롤 카운터(``alt`` 키가 없으면
+        alt 층은 안 싣는다 — alt 를 떠나 있으면 그 층은 이미 비었다). ``budget`` = ``[남은 바이트]``
+        — 서버 전체가 한 목록을 나눠 쓴다(``PERSIST_MAX_BYTES``). 그림은 **최근에 쓴 것부터**
+        담고, 남은 예산에 안 드는 그림과 그 배치는 버린다(재시작 뒤 사라진다 — 조용한 손실이 아니라
+        상한이다: 모듈 docstring §재시작 영속).
+
+        배치의 줄은 **화면 기준**(``abs_row - scrolled`` · 음수 = 스크롤백)으로 싣는다. 복원은
+        스크롤백 + 화면 글을 같은 줄 수로 다시 피드하므로 화면 기준 줄이 같은 글을 가리킨다 —
+        카운터 값 자체는 새 서버에서 달라도 된다. 실을 것이 없으면 None."""
+        out = {}
+        for name in ("main", "alt"):
+            if name not in scrolled:
+                continue
+            layer = self.layer(name == "alt")
+            base = scrolled[name]
+            imgs, kept = [], set()
+            for img in reversed(list(layer.images.values())):   # 최근에 쓴 것부터
+                if img.nbytes > budget[0]:
+                    continue
+                budget[0] -= img.nbytes
+                kept.add(img.id)
+                imgs.append({"id": img.id, "number": img.number, "fmt": img.fmt,
+                             "w": img.width, "h": img.height,
+                             "data": binascii.b2a_base64(img.data, newline=False)
+                             .decode("ascii")})
+            if not imgs:
+                continue
+            imgs.reverse()                                       # LRU 차례(뒤 = 최근)를 되살린다
+            places = [{"image_id": p.image_id, "pid": p.pid, "srow": p.abs_row - base,
+                       "col": p.col, "cols": p.cols, "rows": p.rows, "z": p.z,
+                       "x": p.x_off, "y": p.y_off, "src": list(p.src)}
+                      for p in layer.placements if p.image_id in kept]
+            out[name] = {"images": imgs, "placements": places}
+        return out or None
+
+    def restore_state(self, d, scrolled: dict) -> int:
+        """``export_state`` 가 만든 값을 되살린다 — 돌려준 값 = 되살린 그림 수.
+
+        상태 파일은 0600 이지만 **바깥에서 온 값처럼** 검증한다(``serverpersist`` 의 fd/pid 의미검증과
+        같은 심층방어): 포맷·크기·바이트 길이(PNG 는 ``png_size`` 구조 검증)·상한·패널/전체 예산을
+        평소 저장 경로와 같은 규칙으로 다시 재고, 틀린 항목은 **그 항목만** 건너뛴다."""
+        if not isinstance(d, dict):
+            return 0
+        n = 0
+        for name in ("main", "alt"):
+            sub = d.get(name)
+            if name not in scrolled or not isinstance(sub, dict):
+                continue
+            layer = self.layer(name == "alt")
+            for it in sub.get("images") or ():
+                img = _restored_image(it)
+                if (img is None or img.id in self.main.images or img.id in self.alt.images
+                        or self.used + img.nbytes > self.pane_limit
+                        or self._count() >= MAX_IMAGES or not self.budget.allows(img.nbytes)):
+                    continue
+                layer.images[img.id] = img
+                self.used += img.nbytes
+                if img.id >= 1 << 24:
+                    self._next_auto = max(self._next_auto, min(img.id + 1, _MAX_U32))
+                n += 1
+            base = scrolled[name]
+            for it in sub.get("placements") or ():
+                p = _restored_placement(it, base)
+                if p is not None and p.image_id in layer.images:
+                    layer.placements.append(p)
+            del layer.placements[:-MAX_PLACEMENTS]
+        return n
 
     # ── 응답 ──
     def _respond(self, keys: dict, err: Optional[GfxError], img: Optional[Image] = None) -> None:

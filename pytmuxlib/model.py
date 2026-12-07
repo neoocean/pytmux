@@ -742,7 +742,7 @@ class Pane:
         return [self._serialize_line(scr.buffer[y], scr.columns)
                 for y in range(scr.lines)]
 
-    def export_state(self) -> dict:
+    def export_state(self, gfx_budget: list | None = None) -> dict:
         """재시작 시 보존할 패널 상태를 JSON 가능 dict 로 직렬화한다.
 
         PTY 식별자(child_pid·master_fd 번호)·크기·마우스 모드·프롬프트 큐·화면
@@ -791,6 +791,16 @@ class Pane:
             d["alt_cursor"] = {"x": ac.x, "y": ac.y, "hidden": bool(ac.hidden)}
         for f in self._RESUME_FIELDS:
             d[f] = getattr(self, f)
+        # kitty 그림(pytmux-793 S3): 그림이 있을 때만 키를 싣는다 — 그림 없는 패널(거의 전부)의
+        # 상태는 한 바이트도 안 달라진다. ``gfx_budget`` = 서버 전체가 나눠 쓰는 ``[남은 바이트]``
+        # (``serverpersist._resume_payload``) — 안 주면 이 패널 혼자 ``PERSIST_MAX_BYTES`` 를 쓴다.
+        if self.gfx is not None:
+            if gfx_budget is None:
+                from .kittygfx import PERSIST_MAX_BYTES
+                gfx_budget = [PERSIST_MAX_BYTES]
+            g = self.gfx_export(gfx_budget)
+            if g:
+                d["gfx"] = g
         return d
 
     def import_state(self, d: dict) -> None:
@@ -862,6 +872,9 @@ class Pane:
         # 키보드 스택 복원 — alt 재진입(?1049h)이 kbd_alt 를 비우므로 **맨 끝**에서 한다.
         self.kbd_main = self._kbd_list(d.get("kbd_main"))
         self.kbd_alt = self._kbd_list(d.get("kbd_alt")) if self.alt_active else []
+        # kitty 그림(pytmux-793 S3) — 글을 다 피드한 **뒤**(alt 재진입이 alt 층을 비운다).
+        if d.get("gfx") is not None:
+            self.gfx_restore(d.get("gfx"))
 
     @classmethod
     def _kbd_list(cls, v) -> list:
@@ -1124,13 +1137,42 @@ class Pane:
         elif params[0] == 16:
             self._reply_to_child("\x1b[6;%d;%dt" % (ch, cw))
 
-    def _on_apc(self, body: str, cut: bool) -> None:
-        from .kittygfx import Ctx, ImageEngine
+    def _gfx_engine(self):
+        from .kittygfx import ImageEngine
         eng = self.gfx
         if eng is None:
             eng = self.gfx = ImageEngine(reply=self._reply_to_child,
                                          display_ok=self._gfx_can_display,
                                          cell_px=self._gfx_cell_px)
+        return eng
+
+    def _gfx_scrolled(self) -> dict:
+        """그림 층별 지금 스크롤 카운터 — alt 층은 alt 에 있을 때만(떠나 있으면 그 층은 비었다)."""
+        out = {"main": getattr(self._main, "scrolled", 0)}
+        if self.alt_active and self._alt is not None:
+            out["alt"] = getattr(self._alt, "scrolled", 0)
+        return out
+
+    def gfx_export(self, budget: list):
+        """세션유지 재시작에 실을 그림 상태(pytmux-793 S3 · ``kittygfx`` §재시작 영속). 없으면 None."""
+        eng = self.gfx
+        if eng is None or eng.empty:
+            return None
+        return eng.export_state(self._gfx_scrolled(), budget)
+
+    def gfx_restore(self, d) -> None:
+        """``gfx_export`` 값을 되살린다 — 글(스크롤백·화면·alt)을 다 피드한 **뒤**에 부른다
+        (alt 재진입 ``?1049h`` 가 alt 층을 비우므로)."""
+        if not isinstance(d, dict):
+            return
+        eng = self._gfx_engine()
+        if eng.restore_state(d, self._gfx_scrolled()):
+            self._gfx_prune()
+            self.dirty = True
+
+    def _on_apc(self, body: str, cut: bool) -> None:
+        from .kittygfx import Ctx
+        eng = self._gfx_engine()
         scr = self.screen
         mv = eng.handle(body, Ctx(alt=self.alt_active, x=scr.cursor.x, y=scr.cursor.y,
                                   scrolled=scr.scrolled, lines=scr.lines,

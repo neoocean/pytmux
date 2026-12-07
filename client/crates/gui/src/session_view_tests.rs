@@ -17823,6 +17823,25 @@ fn a_back_pane_image_under_the_popup_is_hidden_but_beside_it_is_drawn() {
 }
 
 #[test]
+fn an_image_in_a_folded_pane_is_drawn_at_its_display_row() {
+    // S3: 접힌 화면도 그린다 — 서버가 줄을 이 클라의 표시 행 좌표(`top` 계열)로 옮겨 보낸다.
+    // 표시 행 0..4 = 원본 (10)·(11..14 접힘)·(15)·(16) · top = 10. 원본 15 에 선 그림은 표시 행 2
+    // → 서버가 `row = 10 + 2 = 12` 로 보낸다 → 화면 줄 2.
+    // 서버 `_screen_frame` 접힘 갈래의 모양 그대로(`view` 칸이 있다).
+    let draws = img_view_with(vec![
+        serde_json::json!({"t": "screen", "pane": 1, "alt": false, "top": 10,
+            "rows": [[["a", {}]], [["b", {}]], [["c", {}]], [["d", {}]]],
+            "cursor": null, "wrap": [],
+            "view": {"map": [[10, 10], [11, 14], [15, 15], [16, 16]], "folded": [11]}}),
+        img_put(),
+        serde_json::json!({"t": "img-place", "pane": 1, "alt": false, "placements": [
+            {"hash": "h1", "row": 12, "col": 3, "cols": 2, "rows": 1}]}),
+    ]);
+    assert_eq!(draws.len(), 1, "접힌 패널의 그림을 안 그렸다");
+    assert_eq!((draws[0].x, draws[0].y), (3, 2), "표시 행 좌표로 안 앉았다");
+}
+
+#[test]
 fn the_canvas_overlay_is_handed_the_image_draws() {
     // 헤드리스로는 오버레이의 그리기가 칸 폭 0 가드에서 돌아가 호출을 지워도 위 시험이 초록이다 —
     // 그래서 캔버스를 짓는 자리에 그 넘김이 있는지를 잰다(`splitter_tests` 의 `paint` 쪽과 짝).

@@ -239,23 +239,23 @@ class ServerPersistMixin:
                 for p in tab.window.panes():
                     yield p
 
-    def _serialize_resume_node(self, node):
+    def _serialize_resume_node(self, node, gfx_budget=None):
         if isinstance(node, Split):
             return {"type": "split", "orient": node.orient, "ratio": node.ratio,
-                    "a": self._serialize_resume_node(node.a),
-                    "b": self._serialize_resume_node(node.b)}
+                    "a": self._serialize_resume_node(node.a, gfx_budget),
+                    "b": self._serialize_resume_node(node.b, gfx_budget)}
         if getattr(node, "content", None) is not None:
             # 콘텐츠 패널: fd·pid 가 없다 — export_state 대신 `{kind,args}` 만(복원은 spawn 없이).
             return {"type": "pane", "content": self._content_spec(node),
                     "title": node.title, "cols": node.cols, "rows": node.rows}
-        return {"type": "pane", "pane": node.export_state()}
+        return {"type": "pane", "pane": node.export_state(gfx_budget=gfx_budget)}
 
-    def _serialize_resume_window(self, w: Window) -> dict:
+    def _serialize_resume_window(self, w: Window, gfx_budget=None) -> dict:
         # 활성 패널 식별: host 모드면 host_pane_id(child_pid 는 -1), 아니면 child_pid.
         ap = w.active_pane
         active_pid = (ap.host_pane_id if (ap and ap.host_pane_id is not None)
                       else (ap.child_pid if ap else None))
-        return {"root": self._serialize_resume_node(w.root),
+        return {"root": self._serialize_resume_node(w.root, gfx_budget),
                 "active_pid": active_pid,
                 "zoomed": w.zoomed, "border_status": w.border_status,
                 "sync": w.sync, "auto_rename": w.auto_rename,
@@ -263,12 +263,18 @@ class ServerPersistMixin:
 
     def _resume_payload(self) -> dict:
         """re-exec 복원용 상태 페이로드(트리·패널·창 메타)를 만든다. save_resume_state
-        와 restart_check(드라이런)이 공유한다."""
+        와 restart_check(드라이런)이 공유한다.
+
+        kitty 그림(pytmux-793 S3)은 **서버 전체가 한 예산**(``kittygfx.PERSIST_MAX_BYTES``)을
+        나눠 쓴다 — 패널 차례(세션·탭·트리 순)로 채우고 넘치는 그림은 싣지 않는다(재시작 뒤
+        사라진다 · 결정 근거 = ``kittygfx`` 머리말 §재시작 영속). 그림 없는 패널은 키가 없다."""
+        from .kittygfx import PERSIST_MAX_BYTES
+        gfx_budget = [PERSIST_MAX_BYTES]
         return {"version": 1, "sessions": [
             {"name": s.name, "active_index": s.active_index,
              "last_index": s.last_index,
              "tabs": [{"index": t.index, "name": t.name,
-                       "window": self._serialize_resume_window(t.window),
+                       "window": self._serialize_resume_window(t.window, gfx_budget),
                        "monitor_activity": t.monitor_activity,
                        "monitor_bell": t.monitor_bell,
                        "monitor_claude": t.monitor_claude,

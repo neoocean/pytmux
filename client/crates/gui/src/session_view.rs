@@ -14732,7 +14732,8 @@ impl SessionView {
     ///
     /// 서버의 `row` 는 `screen.top` 과 같은 좌표계(스크롤백+화면 절대 행)라 화면 줄은
     /// `row - top` 이다 — 스크롤하면 그림도 같이 흐른다. 안 그리는 것:
-    /// - 그 패널 화면을 아직 못 받았다(`top` 을 모른다) · 접힌 화면(서버도 빈 목록을 준다)
+    /// - 그 패널 화면을 아직 못 받았다(`top` 을 모른다). 접힌 화면은 **그린다**(S3 — 서버가 표시
+    ///   행 좌표로 옮겨 보낸다 · 아래 갈래 주석)
     /// - 목록이 지금 화면(main/alt)의 것이 아니다 — 화면이 바뀌는 사이의 한 프레임
     /// - 패널 밖으로 다 나갔다 · **트리 패널의** 그림이 팝업과 겹친다(팝업은 캔버스 글자라 그림
     ///   층이 그 위로 뚫는다)
@@ -14770,9 +14771,11 @@ impl SessionView {
                     None if is_popup => None,
                     None => Some(false),
                 };
-                if self.state.pane_fold_view(id).is_some()
-                    || screen_alt.is_some_and(|alt| alt != placed.alt)
-                {
+                // 접힌 패널(블록 접기)도 그린다(pytmux-793 S3): 서버가 배치 줄을 **이 클라의 표시 행
+                // 좌표**로 옮겨 보내고(`serverio._fold_img_wire` — `top` 과 같은 계열) 접힌 구간에 걸친
+                // 배치는 아예 안 보낸다. 그래서 산수는 아래 `row - top` 그대로다. 옛 서버는 접힌 패널에
+                // 빈 목록을 보냈으므로 이 갈래를 지워도 옛 서버에서 그림이 새로 생기지 않는다.
+                if screen_alt.is_some_and(|alt| alt != placed.alt) {
                     continue;
                 }
                 let Some(top) = self.state.pane_top(id) else { continue };

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import bisect
 import contextlib
 import hmac
 import os
@@ -1032,8 +1033,13 @@ class ServerIOMixin:
     #             배치 목록 **전체**(델타 아님 · 바뀐 때만 · 빈 목록 = 다 지워졌다)
     #   img-data  {hash, off, total, data}  클라가 `{"t":"img-get","hash":…}` 로 청한 바이트
     #             (64KiB 조각 · base64). 해시 캐시라 재접속·여러 패널·반복 그림은 한 번이다.
-    # ⛔ 원격 보기 중인 클라에는 안 보낸다(S3 — 상류 pane id 를 다시 써야 한다). 접힌 패널도
-    #   S3 이다(빈 목록을 보낸다 — 접힌 표시 행과 절대 행이 안 맞는다).
+    # 원격 보기 중인 클라에는 **여기서** 안 보낸다 — 그 클라는 상류의 패널을 보고 있고, 상류의
+    #   `img-*` 는 `serverremote._remote_reader` 가 중계한다(S3 · id 재작성 없음 — 원격 보기의 화면
+    #   상태는 통째로 상류 것이다). 그 클라의 `img-get` 도 상류로 릴레이한다(`_req_token` 으로 회신
+    #   경로를 그 클라 하나로 좁힌다).
+    # 접힌 패널(블록 접기 · S3): 배치 줄을 그 클라의 **표시 행 좌표**로 옮겨 보낸다
+    #   (`_fold_img_wire`) — 그 클라의 `screen.top` 과 같은 계열이라 클라는 평소처럼 `row - top`.
+    #   접힌 구간에 한 줄이라도 걸친 배치는 숨긴다(설계 §3-8).
     IMG_CHUNK = 64 * 1024
 
     def _gfx_display_ok(self) -> bool:
@@ -1051,8 +1057,9 @@ class ServerIOMixin:
             return
         placements = None
         for c in wanted:
-            if (getattr(c, "fold", {}) or {}).get(pane.id):
-                cur = []                      # 접힌 패널 — S3
+            folded = (getattr(c, "fold", {}) or {}).get(pane.id)
+            if folded and not pane.alt_active:
+                cur = self._fold_img_wire(c, pane, folded)
             else:
                 if placements is None:
                     placements = pane.gfx_wire()
@@ -1077,6 +1084,49 @@ class ServerIOMixin:
                 {"t": "img-place", "pane": pane.id, "alt": bool(pane.alt_active),
                  "placements": cur}))
 
+    @staticmethod
+    def _fold_img_wire(client, pane, folded) -> list:
+        """접힌 패널의 배치 목록 — 그 클라의 표시 행 좌표로 옮긴 것(S3).
+
+        `_screen_frame` 의 접힘 갈래가 보내는 `top` 은 `mapping[0][0]`(뷰포트 첫 표시 행의 원본
+        행)이고 클라는 배치를 `row - top` 줄에 그린다. 그래서 원본 행 `r` 을
+        `top + (display_index(r) - first_index)` 로 옮겨 보내면 클라 산수는 그대로다.
+        배치가 덮는 원본 행 `[row, row+rows)` 중 하나라도 접힌 구간에 있으면 **숨긴다** — 접힌
+        구간은 요약 한 줄로 바뀌어 그림의 줄들이 이어지지 않는다(설계 §3-8 «접힌 줄의 배치는 숨김»)."""
+        eng = pane.gfx
+        if eng is None:
+            return []
+        scr = pane.screen
+        live = len(scr.history.top)
+        total = live + scr.lines
+        dmap = foldview.fold_map(total, folded)
+        first_index, mapping = foldview.viewport(dmap, scr.lines,
+                                                 client.fold_scroll.get(pane.id, 0))
+        if not mapping:
+            return []
+        top = mapping[0][0]
+        starts = {first for first, _ in folded}
+        hidden = [(a, b) for a, b in dmap if a in starts]     # 정렬돼 있다(dmap 차례)
+        lo, hi = first_index - scr.lines, first_index + 2 * scr.lines
+        out = []
+        # 원본 행 전체에서 고른다(접힌 뷰는 스크롤백 아무 데나 보여 줄 수 있다).
+        for pl in eng.wire_placements(False, scr.scrolled, live, 0, total):
+            row, end = pl["row"], pl["row"] + pl["rows"] - 1
+            i = bisect.bisect_left(hidden, row, key=lambda r: r[1])
+            if i < len(hidden) and hidden[i][0] <= end:
+                continue                                      # 접힌 구간에 걸쳤다
+            base = max(row, 0)
+            if base >= total:
+                continue
+            idx = foldview.display_index(dmap, base)
+            if idx is None:
+                continue
+            idx -= base - row                                  # 위로 잘려 나간 줄(음수 행)
+            if idx + pl["rows"] <= lo or idx >= hi:
+                continue
+            out.append(dict(pl, row=top + idx - first_index))
+        return out
+
     def _img_lookup(self, client, h):
         """``img-get`` 이 청한 해시의 그림 — **그 클라의 세션** 패널에서만 찾는다."""
         sess = client.session
@@ -1100,11 +1150,16 @@ class ServerIOMixin:
         img = self._img_lookup(client, msg.get("hash"))
         if img is None:
             return
+        # 하류 서버가 원격 보기 클라 대신 청한 것이면(S3) 그 클라의 표식을 되돌려 준다 — 하류의
+        # `_remote_reader` 가 그 클라 하나에만 넘긴다(`request_token_log` 회신과 같은 규칙). 정수만
+        # 받는다(하류는 `id(client)` 를 싣는다) — 다른 값은 싣지 않는다.
+        tok = msg.get("_req_token")
+        echo = {"_req_token": tok} if type(tok) is int else {}
         data, total, n = img.data, img.nbytes, self.IMG_CHUNK
         for off in range(0, max(total, 1), n):
             ok = await self._send_to(client, {
                 "t": "img-data", "hash": img.hash, "off": off, "total": total,
-                "data": base64.b64encode(data[off:off + n]).decode("ascii")})
+                "data": base64.b64encode(data[off:off + n]).decode("ascii"), **echo})
             if ok is False:
                 return
 
@@ -2316,6 +2371,11 @@ class ServerIOMixin:
                     elif mt == "img-get":
                         # kitty 그래픽 바이트 청구(pytmux-793 S2) — 명령 표가 아니라 자기
                         # 프레임 종류다(`scroll`·`focus` 와 같다). 조작이 아니라 `last_active` 무관.
+                        # 원격 보기 중이면 그 그림은 상류 것이다 → 상류로 릴레이(S3 ·
+                        # `serverremote.remote_relay_img_get`). 링크가 막 죽었으면 로컬로 폴백
+                        # (모르는 해시는 조용히 무시된다).
+                        if client.remote_view and self.remote_relay_img_get(client, msg):
+                            continue
                         await self._handle_img_get(client, msg)
                 except Exception:
                     # 한 메시지 처리 실패가 세션을 끊지 않게 잡아 로그만 남기고 계속.

@@ -429,6 +429,7 @@
     "pytmuxlib/serverio.py:_flush_loop",
     "pytmuxlib/serverio.py:_flush_ticks",
     "pytmuxlib/serverio.py:_flush_to_client",
+    "pytmuxlib/serverio.py:_fold_img_wire",
     "pytmuxlib/serverio.py:_hires_timer",
     "pytmuxlib/serverio.py:_install_signal_handlers",
     "pytmuxlib/serverio.py:_layout_msg",

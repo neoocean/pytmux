@@ -630,6 +630,7 @@ class _C:
         self.caps = set(caps)
         self.remote_view = remote_view
         self.fold = {}
+        self.fold_scroll = {}
         self._img_place = {}
         self._img_announced = set()
 
@@ -637,6 +638,15 @@ class _C:
 def _appender():
     from pytmuxlib.serverio import ServerIOMixin
     return ServerIOMixin._append_img_frames
+
+
+class _FoldSelf:
+    """`_append_img_frames` 가 접힌 패널에서 부르는 칸만 가진 서버(S3)."""
+
+    @staticmethod
+    def _fold_img_wire(c, pane, folded):
+        from pytmuxlib.serverio import ServerIOMixin
+        return ServerIOMixin._fold_img_wire(c, pane, folded)
 
 
 def _frames(frames):
@@ -712,12 +722,14 @@ def test_s2_delete_sends_an_empty_list_once():
     assert frames[c] == []
 
 
-def test_s2_folded_pane_sends_empty_until_s3():
+def test_s2_folded_pane_hides_a_placement_inside_the_fold():
+    # S2 는 접힌 패널에 늘 빈 목록이었다 — S3 부터는 접힌 구간에 걸친 배치만 숨긴다
+    # (`_placed_pane` 의 배치는 원본 2·3 줄 → 접힘 (0,2) 에 걸친다).
     p = _placed_pane()
     c = _C({"img"})
-    c.fold = {p.id: [(0, 1)]}
+    c.fold = {p.id: [(0, 2)]}
     frames = {c: []}
-    _appender()(object(), frames, [c], p)
+    _appender()(_FoldSelf(), frames, [c], p)
     assert frames[c] == []          # 빈 목록은 처음부터 «보낼 것 없음»
 
 
@@ -1165,3 +1177,447 @@ async def test_cell_px_end_to_end_hello_then_resize():
             with contextlib.suppress(Exception):
                 w.close()
         await harness.teardown(srv, task, sock)
+
+
+# ── S3: 접힌 패널 · 원격 중계 · 재시작 영속 · 유니코드 플레이스홀더 거절 ────────────────
+# 뮤테이션 반증(보고에 기록): `_append_img_frames` 의 `_fold_img_wire` 호출 제거 → `*_fold_*` 가
+# 운다 · 리더의 `_relay_img_frame` 호출 제거 → `*_reader_routes_*`·e2e 가 운다 · `img-get` 릴레이
+# 호출 제거 → `*_dispatch_relays_img_get` 가 운다 · `_handle_img_get` 의 표식 되돌림 제거 →
+# `*_echoes_the_req_token` 이 운다 · `export_state` 의 `gfx` 싣기/`import_state` 의 복원 호출 제거 →
+# `*_restart_*` 가 운다 · 메타 캐시 앞붙임 제거 → `*_late_viewer_*` 가 운다.
+
+def _fold_pane():
+    """10줄 패널 · 원본 5 줄 · 열 2 에 2×1 그림(이력 없음 → 원본 행 = 화면 줄)."""
+    p = _wpane()
+    p.feed(b"\x1b[6;3H" + G(b"a=T,f=100,i=7,c=2,r=1,C=1", _wpng()))
+    p.render(True)
+    return p
+
+
+def _fold_wire(p, folded, scroll=0):
+    from pytmuxlib.serverio import ServerIOMixin
+    c = _C({"img"})
+    c.fold = {p.id: folded}
+    if scroll:
+        c.fold_scroll = {p.id: scroll}
+    return ServerIOMixin._fold_img_wire(c, p, folded)
+
+
+def test_s3_fold_moves_the_row_to_display_coords():
+    p = _fold_pane()
+    [plain] = p.gfx_wire()
+    assert plain["row"] == 5
+    # 위의 (1..3) 을 접으면 표시 행은 (0)(1..3)(4)(5)… → 원본 5 는 표시 행 3. top = 0.
+    [pl] = _fold_wire(p, [(1, 3)])
+    assert pl["row"] == 3 and pl["col"] == 2 and pl["hash"] == plain["hash"]
+    # 대조군: 그림 **아래**를 접으면 줄이 그대로다.
+    [pl] = _fold_wire(p, [(7, 8)])
+    assert pl["row"] == 5
+
+
+def test_s3_fold_hides_what_the_fold_covers_or_cuts():
+    p = _fold_pane()
+    assert _fold_wire(p, [(4, 6)]) == [], "접힌 구간 안의 그림이 보였다"
+    # 두 줄짜리 그림이 접힌 구간에 **걸치면** 숨긴다(줄이 이어지지 않는다).
+    q = _wpane()
+    q.feed(b"\x1b[5;1H" + G(b"a=T,f=100,i=1,c=1,r=2,C=1", _wpng()))
+    q.render(True)
+    assert _fold_wire(q, [(5, 6)]) == []
+    assert len(_fold_wire(q, [(6, 7)])) == 1 and _fold_wire(q, [(6, 7)])[0]["row"] == 4
+
+
+def test_s3_fold_row_follows_the_viewport_with_history():
+    """스크롤백이 있는 패널: 접힌 뷰의 `top` = 뷰포트 첫 표시 행의 원본 행 — 클라 산수 `row - top`
+    이 화면 줄이 되는지(`_screen_frame` 의 접힘 갈래와 같은 뷰포트를 재는지)."""
+    from pytmuxlib import foldview
+    p = _wpane(rows=5)
+    p.feed(b"\r\n".join(b"L%d" % i for i in range(12)))      # 스크롤백 7줄 + 화면 5줄
+    p.feed(b"\x1b[4;1H" + G(b"a=T,f=100,i=1,c=1,r=1,C=1", _wpng()))
+    p.render(True)
+    live = len(p._main.history.top)
+    raw = live + 3
+    folded = [(2, 4)]
+    [pl] = _fold_wire(p, folded)
+    dmap = foldview.fold_map(live + 5, folded)
+    first, mapping = foldview.viewport(dmap, 5, 0)
+    top = mapping[0][0]
+    y = pl["row"] - top
+    assert mapping[y] == (raw, raw), (pl, mapping)       # 클라가 그릴 화면 줄 = 그 원본 행
+
+
+def test_s3_append_calls_the_fold_wire():
+    """**호출 제거** 뮤테이션: 접힌 패널 갈래가 `_fold_img_wire` 를 부르는지(빈 목록 회귀 방지)."""
+    import inspect
+    from pytmuxlib.serverio import ServerIOMixin
+    src = inspect.getsource(ServerIOMixin._append_img_frames)
+    assert "self._fold_img_wire(c, pane, folded)" in src
+    p = _fold_pane()
+    c = _C({"img"})
+    c.fold = {p.id: [(1, 3)]}
+    frames = {c: []}
+    _appender()(_FoldSelf(), frames, [c], p)
+    put, place = _frames(frames[c])
+    assert put["t"] == "img-put" and place["placements"][0]["row"] == 3
+
+
+# ── 원격 중계 ──
+
+def test_s3_relay_frame_shapes():
+    from pytmuxlib.serverremote import _REMOTE_IMG_PLACEMENTS_MAX, _relay_frame_ok
+    put = {"pane": 3, "hash": "ab12", "fmt": 100, "w": 2, "h": 2, "size": 9}
+    assert _relay_frame_ok("img-put", put)
+    for bad in ({**put, "hash": "a/b"}, {**put, "w": 0}, {**put, "w": 5000},
+                {**put, "pane": "x"}, {k: v for k, v in put.items() if k != "size"},
+                {**put, "size": True}):
+        assert not _relay_frame_ok("img-put", bad), bad
+    place = {"pane": 3, "alt": False, "placements": [{"hash": "ab12", "row": 1}]}
+    assert _relay_frame_ok("img-place", place)
+    assert not _relay_frame_ok("img-place", {**place, "placements": "x"})
+    assert not _relay_frame_ok("img-place", {**place, "placements": [{"row": 1}]})
+    assert not _relay_frame_ok("img-place", {
+        **place, "placements": [{"hash": "a"}] * (_REMOTE_IMG_PLACEMENTS_MAX + 1)})
+    data = {"hash": "ab12", "off": 0, "total": 3, "data": "AQID"}
+    assert _relay_frame_ok("img-data", data)
+    assert not _relay_frame_ok("img-data", {**data, "data": "A" * 200_000})
+    assert not _relay_frame_ok("img-data", {**data, "off": -1})
+
+
+class _Relay:
+    """`_relay_img_frame` 이 읽는 칸만 가진 하류 서버."""
+
+    def __init__(self, clients):
+        self.clients = clients
+        self.sent = {}
+
+    async def _send_frames_to(self, c, frames):
+        self.sent.setdefault(c, []).extend(_frames(frames))
+        return True
+
+
+class _Link:
+    host = "up"
+
+    def __init__(self):
+        self.img_meta = {}
+
+
+async def test_s3_relay_img_frames_go_to_img_viewers_of_that_link_only():
+    from pytmuxlib.serverremote import ServerRemoteMixin
+    relay = ServerRemoteMixin._relay_img_frame
+    viewer = _C({"img"}, remote_view="up")
+    tui = _C({"cwd"}, remote_view="up")            # 광고 안 함
+    local = _C({"img"})                            # 로컬을 본다
+    other = _C({"img"}, remote_view="elsewhere")   # 다른 링크를 본다
+    s, link = _Relay([viewer, tui, local, other]), _Link()
+    put = {"t": "img-put", "pane": 9, "hash": "h1", "fmt": 24, "w": 1, "h": 1, "size": 3}
+    await relay(s, link, "img-put", put, None)
+    assert s.sent == {viewer: [put]}
+    assert link.img_meta == {"h1": put}
+    place = {"t": "img-place", "pane": 9, "alt": False, "placements": [{"hash": "h1", "row": 0}]}
+    await relay(s, link, "img-place", place, None)
+    assert s.sent[viewer] == [put, place], "이미 알린 메타를 또 붙였다"
+    assert set(s.sent) == {viewer}
+
+
+async def test_s3_relay_late_viewer_gets_the_cached_meta_before_the_place():
+    """상류는 링크에 메타를 한 번만 보낸다 — 나중에 들어온 보는 클라는 하류 캐시로 받는다."""
+    from pytmuxlib.serverremote import ServerRemoteMixin
+    relay = ServerRemoteMixin._relay_img_frame
+    first = _C({"img"}, remote_view="up")
+    s, link = _Relay([first]), _Link()
+    put = {"t": "img-put", "pane": 9, "hash": "h1", "fmt": 24, "w": 1, "h": 1, "size": 3}
+    await relay(s, link, "img-put", put, None)
+    late = _C({"img"}, remote_view="up")
+    s.clients.append(late)
+    place = {"t": "img-place", "pane": 9, "alt": False, "placements": [{"hash": "h1", "row": 0}]}
+    await relay(s, link, "img-place", place, None)
+    assert s.sent[late] == [put, place], s.sent.get(late)
+    assert s.sent[first] == [put, place]
+
+
+async def test_s3_relay_img_data_follows_the_req_token():
+    from pytmuxlib.serverremote import ServerRemoteMixin
+    relay = ServerRemoteMixin._relay_img_frame
+    a, b = _C({"img"}, remote_view="up"), _C({"img"}, remote_view="up")
+    s, link = _Relay([a, b]), _Link()
+    data = {"t": "img-data", "hash": "h1", "off": 0, "total": 3, "data": "AQID"}
+    await relay(s, link, "img-data", data, id(b))
+    assert list(s.sent) == [b], "청하지 않은 클라에 바이트가 갔다"
+    s.sent.clear()
+    await relay(s, link, "img-data", data, None)       # 옛 상류(표식 없음) = 광고한 보는 클라 전체
+    assert set(s.sent) == {a, b}
+
+
+async def test_s3_remote_viewer_img_get_is_relayed_with_its_token():
+    from pytmuxlib.serverremote import ServerRemoteMixin
+    wrote, spawned = [], []
+
+    class S:
+        def __init__(self, link):
+            self.link = link
+
+        def _remote_link_for(self, c):
+            return self.link
+
+        async def _link_write(self, link, msg):
+            wrote.append(msg)
+
+        def _spawn(self, coro, _name):
+            spawned.append(coro)            # 시험이 직접 기다린다(고정 대기 없이)
+
+    async def drain():
+        while spawned:
+            await spawned.pop(0)
+
+    go = ServerRemoteMixin.remote_relay_img_get
+    c = _C({"img"}, remote_view="up")
+    assert go(S(_Link()), c, {"t": "img-get", "hash": "h1"}) is True
+    await drain()
+    assert wrote == [{"t": "img-get", "hash": "h1", "_req_token": id(c)}]
+    wrote.clear()
+    assert go(S(_Link()), _C({"cwd"}, remote_view="up"), {"hash": "h1"}) is True   # 광고 안 함
+    assert go(S(_Link()), c, {"hash": "../x"}) is True                              # 모양 틀림
+    await drain()
+    assert wrote == []
+    assert go(S(None), c, {"hash": "h1"}) is False       # 링크가 막 죽었다 → 로컬 폴백
+
+
+async def test_s3_upstream_echoes_the_req_token_on_img_data():
+    from pytmuxlib.serverio import ServerIOMixin
+    p = _placed_pane()
+    img = p.gfx.images()[7]
+    out = []
+
+    class S:
+        IMG_CHUNK = ServerIOMixin.IMG_CHUNK
+
+        def _img_lookup(self, c, h):
+            return img if h == img.hash else None
+
+        async def _send_to(self, c, msg):
+            out.append(msg)
+            return True
+
+    c = _C({"img"})
+    await ServerIOMixin._handle_img_get(S(), c, {"hash": img.hash, "_req_token": 4242})
+    assert out and all(m.get("_req_token") == 4242 for m in out)
+    out.clear()
+    await ServerIOMixin._handle_img_get(S(), c, {"hash": img.hash})       # 대조군: 로컬 클라
+    assert out and all("_req_token" not in m for m in out)
+    out.clear()
+    await ServerIOMixin._handle_img_get(S(), c, {"hash": img.hash, "_req_token": "x"})
+    assert out and all("_req_token" not in m for m in out), "정수 아닌 표식을 되돌려 보냈다"
+
+
+def test_s3_reader_routes_and_dispatch_relays_img_get():
+    """**호출 제거** 뮤테이션: 리더가 `img-*` 를 `_relay_img_frame` 으로 보내는 자리 · 클라 디스패치가
+    원격 보기의 `img-get` 을 릴레이하는 자리 · 링크 hello 가 `img` 를 싣는 자리."""
+    import inspect
+    from pytmuxlib import serverio
+    from pytmuxlib.serverremote import ServerRemoteMixin
+    assert "await self._relay_img_frame(link, t, msg, req_token)" in \
+        inspect.getsource(ServerRemoteMixin._remote_reader)
+    assert len(_calls(serverio, "remote_relay_img_get")) == 1
+    assert '{"img"}' in inspect.getsource(ServerRemoteMixin.remote_attach)
+
+
+async def test_s3_remote_view_end_to_end_place_then_get_bytes():
+    """실 서버 둘(A = 하류 · B = 상류, 실 소켓 직결): B 패널의 그림이 A 의 원격 보기 GUI 에
+    `img-put`·`img-place` 로 오고, `img-get` 이 B 로 릴레이돼 바이트가 그대로 돌아온다.
+    B 는 탭을 고르기 **전**에 링크에 메타를 이미 보냈다 — A 의 캐시가 그것을 붙여야 한다.
+    대조군: 같은 A 에 광고 없이 붙어 같은 원격 탭을 보는 클라는 그림 프레임을 하나도 안 받는다."""
+    import asyncio
+    import contextlib
+    import time as _time
+
+    from pytmuxlib import ipc
+    from pytmuxlib.model import Pane as _Pane, Tab, Window
+    from pytmuxlib.protocol import PROTO_VERSION, read_msg, write_msg
+
+    png = _wpng(30, 30)
+    srvA, taskA, sockA = await harness.server_only()
+    srvB, taskB, sockB = await harness.server_only()
+    writers = []
+    try:
+        sessB = srvB.ensure_default_session(80, 24)
+        pane = _Pane(pid=0, fd=-1, cols=80, rows=24)
+        sessB.tabs.append(Tab(1, "img", Window(pane)))
+        sessB.active_index = len(sessB.tabs) - 1
+        pane.feed(b"\x1b[2;3H" + G(b"a=T,f=100,i=5,c=7,r=3,C=1", png))
+        srvA.ensure_default_session(80, 24)
+
+        async def connect(caps):
+            r, w = await ipc.open_connection(sockA)
+            writers.append(w)
+            await write_msg(w, {"t": "hello", "proto": PROTO_VERSION, "cols": 80, "rows": 24,
+                                "token": srvA.auth_token, "caps": caps})
+            return r, w
+
+        async def collect(reader, until, budget=8.0):
+            got = []
+            end = _time.monotonic() + budget
+            while _time.monotonic() < end and not until(got):
+                try:
+                    m = await asyncio.wait_for(read_msg(reader), max(0.01, end - _time.monotonic()))
+                except asyncio.TimeoutError:
+                    break
+                if m is None:
+                    break
+                got.extend(m.get("frames") or ([m] if m.get("t") else []))
+            return got
+
+        def has(pred):
+            return lambda got: any(pred(f) for f in got)
+
+        r_gui, w_gui = await connect(["img"])
+        r_tui, w_tui = await connect(["cwd"])
+        st = await collect(r_gui, has(lambda f: f.get("t") == "status"))
+        n_local = len([f for f in st if f.get("t") == "status"][-1]["windows"])
+        await write_msg(w_gui, {"t": "cmd", "action": "remote_attach", "endpoint": sockB})
+        merged = await collect(r_gui, has(lambda f: f.get("t") == "status" and sum(
+            w["name"].startswith("⇄") for w in f["windows"]) == 2))
+        assert merged, "원격 탭이 병합되지 않았다"
+        link = next(iter(srvA._remotes_dict().values()))
+        # 상류는 우리(링크)를 `img` 광고 클라로 본다 — 탭을 고르기 전에 메타가 이미 왔다.
+        assert await harness.wait_for(lambda: link.img_meta, timeout=8.0), \
+            "상류가 링크에 메타를 안 보냈다(링크 hello 가 `img` 를 광고하나)"
+        target = n_local + 1                         # B 의 두 번째 탭(그림 탭)
+        for w in (w_gui, w_tui):
+            await write_msg(w, {"t": "cmd", "action": "select_window", "index": target})
+        got = await collect(r_gui, has(lambda f: f.get("t") == "img-place"
+                                       and f.get("pane") == pane.id and f["placements"]))
+        puts = [f for f in got if f.get("t") == "img-put"]
+        places = [f for f in got if f.get("t") == "img-place" and f.get("pane") == pane.id]
+        assert puts and places, [f.get("t") for f in got]
+        h = puts[0]["hash"]
+        assert places[-1]["placements"][0]["hash"] == h
+        assert places[-1]["placements"][0]["col"] == 2
+
+        await write_msg(w_gui, {"t": "img-get", "hash": h})
+        datas = await collect(r_gui, lambda g: sum(
+            len(base64.b64decode(f["data"])) for f in g if f.get("t") == "img-data") >= len(png))
+        chunks = sorted((f["off"], base64.b64decode(f["data"]))
+                        for f in datas if f.get("t") == "img-data")
+        assert b"".join(c for _o, c in chunks) == png
+        assert not any("_req_token" in f for f in datas), "라우팅 표식이 클라까지 샜다"
+
+        tui = await collect(r_tui, lambda g: False, budget=0.5)
+        assert any(f.get("t") == "layout" for f in tui), "대조군이 원격 탭을 안 봤다"
+        assert not [f for f in tui if str(f.get("t", "")).startswith("img-")], \
+            "광고 안 한 클라에 그림 프레임이 갔다"
+    finally:
+        for w in writers:
+            with contextlib.suppress(Exception):
+                w.close()
+        await harness.teardown(srvA, taskA, sockA)
+        await harness.teardown(srvB, taskB, sockB)
+
+
+# ── 재시작 영속 ──
+
+def test_s3_restart_round_trip_keeps_images_next_to_the_same_text():
+    p = _wpane(rows=5)
+    p.feed(b"\r\n".join(b"L%d" % i for i in range(9)))       # 스크롤백 4 + 화면 5
+    p.feed(b"\x1b[2;4H" + G(b"a=T,f=100,i=7,I=0,c=2,r=1,C=1,z=-1,p=3", _wpng()))
+    p.feed(b"\x1b[1;1H" + G(b"a=t,f=24,s=1,v=1,i=8", b"\x01\x02\x03"))   # 저장만 한 그림
+    p.render(True)
+    before = p.gfx.placements()[0]
+    srow = before.abs_row - p._main.scrolled
+    d = p.export_state()
+    import json
+    d = json.loads(json.dumps(d))                             # 상태 파일은 JSON 이다
+    assert "gfx" in d
+    q = _wpane(rows=5)
+    q.import_state(d)
+    assert q.gfx is not None and set(q.gfx.images()) == {7, 8}
+    assert q.gfx.images()[7].data == p.gfx.images()[7].data
+    [after] = q.gfx.placements()
+    assert after.abs_row - q._main.scrolled == srow, "화면 기준 줄이 어긋났다"
+    assert (after.col, after.cols, after.rows, after.z, after.pid) == (3, 2, 1, -1, 3)
+    # 같은 글 옆이다: 그 줄의 글이 같다.
+    y = srow
+    assert _wtext(q, y) == _wtext(p, y)
+    # 되살린 패널에서 앱이 같은 id 로 지울 수 있다(id 가 보존됐다).
+    q.feed(G(b"a=d,d=I,i=7"))
+    assert 7 not in q.gfx.images()
+
+
+def test_s3_restart_alt_layer_survives_reentry():
+    p = _wpane(rows=5)
+    p.feed(b"\x1b[?1049h\x1b[3;1H" + G(b"a=T,f=100,i=2,c=1,r=1,C=1", _wpng()))
+    d = p.export_state()
+    q = _wpane(rows=5)
+    q.import_state(d)
+    assert q.alt_active and list(q.gfx.images(alt=True)) == [2]
+    [pl] = q.gfx.placements(alt=True)
+    assert pl.abs_row - q._alt.scrolled == 2
+
+
+def test_s3_restart_no_image_pane_state_is_byte_identical():
+    """대조군: 그림이 없는 패널의 상태에는 `gfx` 키가 없다(옛 상태 파일과 같은 모양)."""
+    p = _wpane()
+    p.feed(b"hello")
+    assert "gfx" not in p.export_state()
+    q = _wpane()
+    q.feed(G(b"a=d,d=A"))                     # 엔진만 생기고 그림 없음
+    assert "gfx" not in q.export_state()
+
+
+def test_s3_restart_budget_is_shared_and_drops_the_oldest():
+    a, b = _wpane(), _wpane()
+    big = b"\x07" * (40 * 40 * 3)
+    a.feed(G(b"a=T,f=24,s=40,v=40,i=1,C=1", big))
+    b.feed(G(b"a=T,f=24,s=40,v=40,i=1,C=1", big))
+    a.feed(G(b"a=T,f=24,s=40,v=40,i=2,C=1", big))            # a 의 최근 그림 = 2
+    budget = [len(big) * 2]
+    da, db = a.export_state(gfx_budget=budget), b.export_state(gfx_budget=budget)
+    assert [i["id"] for i in da["gfx"]["main"]["images"]] == [1, 2]
+    assert "gfx" not in db, "예산을 다 쓴 뒤의 패널이 그림을 실었다"
+    budget = [len(big)]
+    da = a.export_state(gfx_budget=budget)
+    assert [i["id"] for i in da["gfx"]["main"]["images"]] == [2], "최근 그림부터 실어야 한다"
+    assert all(pl["image_id"] == 2 for pl in da["gfx"]["main"]["placements"])
+
+
+def test_s3_restart_tampered_state_is_skipped_per_item():
+    p = _wpane()
+    p.feed(G(b"a=T,f=100,i=7,c=1,r=1,C=1", _wpng()))
+    d = p.export_state()
+    g = d["gfx"]["main"]
+    good = g["images"][0]
+    g["images"] = [
+        {**good, "w": 99},                                     # IHDR 와 다른 크기
+        {**good, "id": 8, "data": "!!!"},                      # base64 아님
+        {**good, "id": 9, "fmt": 24},                          # 길이가 안 맞는 원시 픽셀
+        {**good, "id": 10, "w": 9999},                         # 한 변 상한
+        good,
+    ]
+    g["placements"] = g["placements"] + [{**g["placements"][0], "cols": 0},
+                                         {**g["placements"][0], "image_id": 99}, "x"]
+    q = _wpane()
+    q.import_state(d)
+    assert list(q.gfx.images()) == [7]
+    assert q.gfx.images()[7].width == 20, "IHDR 와 다른 크기를 적은 항목을 받아들였다"
+    assert len(q.gfx.placements()) == 1
+
+
+def test_s3_resume_payload_threads_one_budget():
+    """서버 전체가 예산 하나를 나눠 쓴다 — `_resume_payload` 가 노드마다 같은 목록을 넘기는지."""
+    import inspect
+    from pytmuxlib import serverpersist
+    src = inspect.getsource(serverpersist)
+    assert "node.export_state(gfx_budget=gfx_budget)" in src
+    assert "self._serialize_resume_window(t.window, gfx_budget)" in src
+
+
+# ── 유니코드 플레이스홀더(U=1) — 지원 전까지는 정직하게 거절 ──
+
+def test_s3_unicode_placeholder_placement_is_refused_and_not_placed():
+    r = Rig(display=True)
+    mv = r.send("a=T,f=24,s=1,v=1,i=4,U=1;" + b64(b"\x01\x02\x03"))
+    assert r.eng.placements() == [] and mv is None, "가상 배치를 커서 자리에 진짜로 놓았다"
+    assert r.codes() == ["ENOTSUP"]
+    r.send("a=p,i=4,U=1")
+    assert r.eng.placements() == [] and r.codes()[-1] == "ENOTSUP"
+    r.send("a=p,i=4")                                         # 대조군: 평범한 배치는 된다
+    assert len(r.eng.placements()) == 1 and r.codes()[-1] == "OK"
