@@ -21,13 +21,12 @@
   - 점프는 **플러그인 내부 스크롤백 텍스트 검색**으로 — 코어 model.py(앵커/hist_total)
     무수정. deque 회전으로 사라진 프롬프트는 점프 불가(graceful).
 
-delete-to-disable: 이 디렉토리를 지우면 prompt-history 명령·미리보기·팝업이 조용히
-사라지고, 히스토리 추적도 멈춘다(코어/claude-code 무에러). Claude 존재 판정은
+(종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812). Claude 존재 판정은
 claude-code 가 세우는 `pane._claude` 를 getattr 로 **약하게** 읽어, claude-code 가 없으면
 아무 프롬프트도 기록하지 않는다(하드 참조 금지).
 
-무게: 이 __init__ 은 textual 을 최상단에서 import 하지 않는다(서버도 plugins.load 로
-읽는다). 화면(screen)·렌더(render)·서버 로직(server)은 실제로 쓸 때 지연 import 한다."""
+무게: 이 __init__ 은 textual 을 최상단에서 import 하지 않는다(서버도 기동에서
+`features.import_all()` 로 읽는다). 화면(screen)·렌더(render)·서버 로직(server)은 실제로 쓸 때 지연 import 한다."""
 from __future__ import annotations
 
 from pytmuxlib import featurecalls_io, i18n

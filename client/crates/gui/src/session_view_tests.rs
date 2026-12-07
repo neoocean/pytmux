@@ -8992,7 +8992,6 @@ fn every_action_does_something_in_this_view() {
 /// 기계로 재는 이유가 그것이다.
 static NOT_OPENED_BY_AN_ACTION: &[(&str, &str)] = &[
     ("MergeRemote", "원격 탭 **목록이 와야** 고를 것이 있다(서버 회신이 연다)"),
-    ("PluginView", "플러그인이 준 스펙(`plugin_screen`)이 연다"),
     (
         "SavedLayouts",
         "`Action::LoadTabLayout` 은 `list_layouts` 를 **묻기만** 한다 — 판은 `layouts` 회신이 \
@@ -9005,6 +9004,7 @@ static NOT_OPENED_BY_AN_ACTION: &[(&str, &str)] = &[
          정본 `_want_search_all` 과 같은 게이트)",
     ),
     ("ShellOutput", "`run-shell` 의 **결과가 온 뒤에** 열린다"),
+    ("SpecView", "서버가 준 화면 스펙(와이어 `plugin_screen`)이 연다"),
 ];
 
 #[test]
@@ -9474,11 +9474,11 @@ fn the_scenario_panel_closes_back_onto_the_tab_it_was_opened_from() {
         Some("claude-token-sessions"),
         "시나리오 판을 닫았는데 연 탭으로 안 돌아왔다"
     );
-    assert_eq!(view.screens.top(), Some(Screen::PluginView), "팝업이 통째로 닫혔다");
+    assert_eq!(view.screens.top(), Some(Screen::SpecView), "팝업이 통째로 닫혔다");
     assert_eq!(view.screens.selected(), 1, "아래 판의 커서가 걷힌 판의 것으로 덮였다");
     // 둘째 Esc — 팝업이 닫힌다(기간 탭으로 물러나지 않는다).
     view.handle_key(Key::Escape, Mods::NONE);
-    assert_ne!(view.screens.top(), Some(Screen::PluginView), "탭이 쌓여 Esc 가 직전 탭으로 물러났다");
+    assert_ne!(view.screens.top(), Some(Screen::SpecView), "탭이 쌓여 Esc 가 직전 탭으로 물러났다");
 }
 
 #[test]
@@ -9792,7 +9792,7 @@ fn the_list_panel_cursor_comes_back_from_the_end_in_one_press() {
     // 까닭은 `press_list` 의 `End` 가 `usize::MAX` 를 두기 때문이다 — *"끝이 몇 번째인지는
     // 뷰가 안다"* 는 규약 위에 선 값인데(pytmux-417 ①) **그 뷰가 없었다**: 형제 셋
     // (`settle_info_tabs`·`settle_settings_cursor`·`settle_spec_scroll`) 중 어느 것도
-    // `Screen::PluginView` 의 «목록»을 안 봤다. 되돌리려면 10^19 번을 눌러야 한다.
+    // `Screen::SpecView` 의 «목록»을 안 봤다. 되돌리려면 10^19 번을 눌러야 한다.
     //
     // ⛔ 값이 아니라 **그림**을 본다(형제 오라클과 같은 이유) — 자르는 자리가 어디든
     //    사용자가 겪는 것은 「한 번 눌러 한 줄 올라가나」 하나다.
@@ -15092,7 +15092,7 @@ fn home_then_enter_picks_the_first_row() {
 /// `render_spec_view` 를 **공통 크롬**과 **모양별 갈래**로 가른다.
 ///
 /// 갈래 몸통은 깊이를 세어 자른다 — 정규식으로 긁으면 안쪽 `match` 의 갈래까지 딸려
-/// 온다(`proto/tests/plugin_screen_conformance.rs` 가 같은 자리에서 겪은 것).
+/// 온다(`proto/tests/spec_screen_conformance.rs` 가 같은 자리에서 겪은 것).
 fn plugin_view_parts() -> (String, Vec<(String, String)>) {
     let src = include_str!("session_view.rs");
     const MATCH: &str = "match spec.kind.as_str() {";
@@ -15341,7 +15341,7 @@ fn tab_and_arrows_move_to_the_neighbour_tab_of_a_tabbed_panel() {
     view.pump_headless();
     let out = sent.lock().unwrap().clone();
     assert!(goes_to(&out, "goto:sessions"), "Tab 이 다음 탭(세션)으로 안 갔다: {out:?}");
-    assert_eq!(view.screens.top(), Some(Screen::PluginView), "순환이 판을 닫았다");
+    assert_eq!(view.screens.top(), Some(Screen::SpecView), "순환이 판을 닫았다");
     // `←` — 앞 탭. 뷰 탭이 둘뿐이라 감겨서 다시 세션이고, **액션 탭(시나리오)은 건너뛴다**.
     sent.lock().unwrap().clear();
     view.handle_key(Key::Left, Mods::NONE);
@@ -16134,7 +16134,7 @@ fn an_ime_commit_goes_as_typed_input_not_as_a_paste_known_divergence() {
 //
 // 되돌리면 실패해야 하는 오라클:
 //   · `key_action` 을 종전(글자·←→·F-키·alt-글자만)으로 되돌리면 → plugin_keys_from_the_window_reach_the_plugin
-//   · `sync_plugin_find` 를 안 부르면(타이핑 찾기 미배선)       → typing_in_a_typeahead_panel_moves_the_cursor_without_a_round_trip
+//   · `sync_spec_find` 를 안 부르면(타이핑 찾기 미배선)       → typing_in_a_typeahead_panel_moves_the_cursor_without_a_round_trip
 //   · `FindMiss` 갈래를 지우면                                   → a_typeahead_miss_asks_the_server_once_with_the_query
 //   · `on_close` 갈래를 지우면                                   → escaping_a_panel_with_on_close_tells_the_server
 
@@ -16200,7 +16200,7 @@ fn plugin_keys_from_the_window_reach_the_plugin() {
             vec![((*want).to_owned(), Some("/p/alpha".to_owned()))],
             "{stroke:?}: 정본 키가 플러그인으로 안 갔다(나간 것: {out:?})"
         );
-        assert_eq!(view.screens.top(), Some(Screen::PluginView), "{stroke:?}: 판이 닫혔다");
+        assert_eq!(view.screens.top(), Some(Screen::SpecView), "{stroke:?}: 판이 닫혔다");
     }
 }
 
@@ -16285,7 +16285,7 @@ fn an_unbound_ctrl_chord_does_not_close_a_plugin_panel() {
     view.pump_headless();
     view.handle_key(Key::Char('x'), Mods::CTRL);
     view.pump_headless();
-    assert_eq!(view.screens.top(), Some(Screen::PluginView), "Ctrl+X 가 판을 닫았다");
+    assert_eq!(view.screens.top(), Some(Screen::SpecView), "Ctrl+X 가 판을 닫았다");
     assert!(sent.lock().unwrap().iter().all(|o| !matches!(o, Outgoing::Input(_))),
             "판이 떠 있는데 키가 패널로 샜다");
 }

@@ -152,10 +152,10 @@ async def test_keylist_key_column_no_hangul_in_en():
 
 
 async def test_plugin_catalog_registered_and_translated():
-    """플러그인(claude-code) 로드 시 claude.*/플러그인 cmd.* 카탈로그가 등록되고,
+    """기능(claude-code) import 시 claude.*/플러그인 cmd.* 카탈로그가 등록되고,
     core usage.* 와 함께 ko/en 대칭·번역돼야 한다(§6 ⑤)."""
-    from pytmuxlib import plugins
-    plugins.load()        # 플러그인 import → 카탈로그 등록(claude.*·cmd.<plugin>)
+    from pytmuxlib import features
+    features.import_all()  # 기능 import → 카탈로그 등록(claude.*·cmd.<기능>)
     for pfx in ("claude.", "usage."):
         ko = {k for k in i18n._CATALOG["ko"] if k.startswith(pfx)}
         en = {k for k in i18n._CATALOG["en"] if k.startswith(pfx)}
@@ -427,10 +427,9 @@ async def test_every_word_the_server_speaks_is_registered_where_the_server_reads
             for k in NS.findall(src):
                 used.setdefault(k, set()).add(fp)
         i18n = importlib.import_module("pytmuxlib.i18n")
-        # 서버가 무는 만큼만 싣는다 — 플러그인 레지스트리가 하는 그대로.
-        from pytmuxlib import plugins as _plugins
-        for name in _plugins.PLUGIN_MODULES:
-            importlib.import_module(name)
+        # 서버가 무는 만큼만 싣는다 — 서버 기동(`features.import_all()`)이 하는 그대로.
+        from pytmuxlib import features as _features
+        _features.import_all()
         leaked = [m for m in sys.modules if m.startswith("textual")]
         assert not leaked, "탐침이 Textual 을 물어 버렸다: %r" % leaked[:3]
         missing = sorted(k for k in used if i18n.t(k) == k)
@@ -472,8 +471,8 @@ async def test_a_missing_weekday_catalog_does_not_kill_the_token_popup():
     import importlib
 
     _reset()
-    from pytmuxlib import plugins
-    plugins.load()
+    from pytmuxlib import features
+    features.import_all()
     pkg = importlib.import_module("pytmuxlib.claude")
     usagetree = importlib.import_module("pytmuxlib.claude.usagetree")
 

@@ -1,39 +1,27 @@
-"""플러그인 계약(delete-to-disable) 테스트.
+"""Claude 토큰 배선 계약 — 코어는 토큰 서브시스템을 기능 모듈 함수로만 닿는다.
 
-핵심 계약: `pytmuxlib/claude/` 디렉토리를 통째로 지우면 Claude Code
-기능이 **에러 없이** 사라진다 — 명령 검색·자동완성·디스패치·서버/클라 런타임 훅
-어디에도 나타나지 않고, 코어(server/client)는 그대로 구동된다.
-
-여기서는 실제로 디렉토리를 지우는 대신 `Registry` 에서 claude-code 플러그인을
-**필터로 제외**해 부재를 시뮬레이션한다(discovery 와 동치). 모든 런타임 훅이 안전한
-기본값(no-op/False/None)을 돌려주고, 클라 앱이 Claude 클로저 없이도 구성·렌더·ESC·
-입력 경로에서 깨지지 않는지 검증한다. 이 테스트는 Phase 2 추출(2a/2b/2c)의 회귀망 —
-코어가 Claude 로직을 레지스트리 훅/`getattr` 가드로만 닿는다는 계약을 못박는다.
+종전에는 «플러그인 계약(delete-to-disable)» 시험이었다: 레지스트리에서 claude-code 를
+필터로 빼 부재를 흉내 내고 훅이 no-op 인지 쟀다. 플러그인 개념이 걷히면서(pytmux-812 S13b ·
+레지스트리 삭제) 그 «부재 시뮬» 단언은 재던 대상과 함께 사라졌고(개념 소멸 — 부활은
+`test_plugins_retired.py` 가 막는다), 남은 것은 **있는 쪽** 계약이다: 토큰 명령·설정·누계·
+로그 요청이 `featurecalls_*`·`clientfeatures` 를 거쳐 claude 기능에 닿고, 코어 모듈은 토큰
+DB 백엔드를 import 하지 않는다.
 """
 import os
 
 import harness  # noqa: F401  (sys.path 주입)
 from harness import server_only, teardown
 
-import pytmuxlib.plugins as plugins
+from pytmuxlib import clientfeatures, featurecalls_io, featurecalls_life
+from pytmuxlib.serverremote import _REMOTE_RELAY_ACTIONS
 
-# claude-code 가 코어에 노출하던 명령(이 플러그인 부재 시 전부 사라져야 함).
+# claude-code 가 코어에 노출하는 명령(도구 표에 있어야 한다 — 헛검증 방지 전제).
 _CLAUDE_CMDS = {
     "claude-settings", "auto-retry",
     "claude-token-log", "claude-usage",
     "usage-panel", "claude-token-account", "prompt-clear", "model",
     "auto-doc-clear", "auto-compact", "claude-auto-yes",
 }
-
-
-def _registry_without_claude():
-    """claude-code 플러그인을 뺀 Registry — 디렉토리 삭제(delete-to-disable)와 동치.
-
-    `_discover()`(load 가 아니라)를 직접 써서 만든다 — load 를 monkeypatch 한
-    테스트에서도 자기재귀 없이 진짜 플러그인 목록에서 claude-code 만 뺀다."""
-    found = plugins._discover()
-    return plugins.Registry([p for p in found
-                             if getattr(p, "NAME", "") != "claude-code"])
 
 
 def _sanity_claude_present():
@@ -54,14 +42,15 @@ async def test_contract_sanity_claude_present_when_loaded():
 async def test_new_hooks_present_when_loaded():
     """전제(헛검증 방지): 플러그인이 있을 때 새 훅들이 Claude 값을 기여한다 —
     relay_actions(3종)·client_tab_glyph(상태 아이콘)·settings('Claude' 카테고리+4항목)."""
-    reg = plugins.load()
+    # 릴레이 액션은 `serverremote._REMOTE_RELAY_ACTIONS` 정적 집합이다(pytmux-809 S10 —
+    # 종전 `reg.relay_actions()` 합집합), 탭 글리프는 `clientfeatures.tab_glyph`(S12).
     assert {"set_prompt_clear",
-            "request_token_log"} <= reg.relay_actions()
+            "request_token_log"} <= _REMOTE_RELAY_ACTIONS
     # 걷은 자동재개(pytmux-526)의 토글은 원격으로도 안 간다.
-    assert "set_autoresume" not in reg.relay_actions()
-    assert reg.client_tab_glyph(None, {"claude": "busy"}) == "◐"
-    assert reg.client_tab_glyph(None, {"claude": "idle"}) == "○"
-    assert reg.client_tab_glyph(None, {}) is None      # Claude 아님 → 글리프 없음
+    assert "set_autoresume" not in _REMOTE_RELAY_ACTIONS
+    assert clientfeatures.tab_glyph(None, {"claude": "busy"}) == "◐"
+    assert clientfeatures.tab_glyph(None, {"claude": "idle"}) == "○"
+    assert clientfeatures.tab_glyph(None, {}) is None      # Claude 아님 → 글리프 없음
     # 설정 줄은 도구 표다(pytmux-807 S08 · 종전 `reg.settings()` 훅).
     from pytmuxlib import clientutil as cu
     assert "Claude" in cu.TOOL_SETTINGS_CATS
@@ -69,10 +58,10 @@ async def test_new_hooks_present_when_loaded():
                                                     "claude-token-log"}
 
 
-async def test_cli_toggle_routes_through_plugin_and_survives_deletion():
+async def test_cli_toggle_goes_to_the_feature_hook():
     """① server_control: 외부 CLI(`pytmux cmd claude-auto-yes …`)가 코어 표가 아니라
-    claude-code 플러그인 훅으로 처리된다. 플러그인 있을 때 'on'/'off' 왕복이 되고,
-    부재 시엔 크래시가 아니라 'unknown'(코어 handle_control 폴백)이 나온다."""
+    claude 기능 훅(`featurecalls_io.server_control`)으로 처리된다 — 'on'/'off' 왕복.
+    (종전 끝 단언 «레지스트리에서 빼면 None» 은 개념 소멸 — pytmux-812 S13b.)"""
     srv, task, sock = await server_only()
     try:
         srv.new_session(80, 24)         # handle_control 은 세션이 있어야 진행(동기)
@@ -90,68 +79,12 @@ async def test_cli_toggle_routes_through_plugin_and_survives_deletion():
         assert "token-debug" not in srv._ONOFF_CONTROLS
     finally:
         await teardown(srv, task, sock)
-    # 부재 시뮬: Registry 훅이 None → 코어 handle_control 은 'unknown' 회신(크래시 아님).
-    assert _registry_without_claude().server_control(
-        None, None, "claude-auto-mode", ["on"]) is None
-
-
-async def test_contract_server_hooks_noop_without_plugin():
-    """서버 런타임 훅이 전부 안전한 기본값(no-op/False/None)을 돌려준다."""
-    reg = _registry_without_claude()
-    # server_status: 플러그인이 없으면 msg 에 Claude 키를 안 채운다(예외 없음).
-    msg = {"windows": [{}]}
-    reg.server_status(None, None, None, msg, True)
-    for k in ("claude_active", "panes_claude", "claude_usage", "usage_limits"):
-        assert k not in msg, f"server_status 가 {k} 를 채움(플러그인 부재인데)"
-    assert "claude" not in msg["windows"][0], "windows 항목에 claude 집계 누수"
-    # 나머지 훅: 루프 본문이 안 돌아 인자를 안 건드림 → None/None 전달도 안전.
-    assert reg.server_scan(None, None, None) is False
-    assert reg.server_pending(None, None) is None
-    assert reg.server_command(None, None, None, "set_prompt_clear", {}) is None
-    # server_control: 외부 CLI claude/token 토글이 플러그인 부재 시 None(코어가
-    # 'unknown' 회신) — 종전엔 코어 _ONOFF_CONTROLS setter 미존재로 크래시(delete-
-    # to-disable 위반). 이 훅으로 소유가 이전돼 안전해졌다.
-    for cmd in ("claude-auto-yes", "auto-yes",
-                "token-debug", "token-dbg"):
-        assert reg.server_control(None, None, cmd, ["on"]) is None, cmd
-    # relay_actions: Claude/토큰 릴레이 액션이 플러그인 부재 시 화이트리스트에서
-    # 자동 제외된다. 다른 플러그인(mdir 등)의 기여는 남는 게 정상이라 '빈 집합'이
-    # 아니라 **Claude 액션 부재**가 계약이다.
-    assert not (reg.relay_actions() & {"set_prompt_clear",
-                                       "request_token_log", "jump_prompt"}), \
-        reg.relay_actions()
-    reg.server_init(None)                 # 토큰 상태 설치 안 함(no-op, server=None 무탈)
-    reg.pane_closing(None, None)          # 패널 종료 토큰 이관 안 함(no-op)
-    reg.server_input(None, None, b"x")    # 부수효과 없음(no-op)
-    reg.server_paste(None, None, b"x")
-    reg.server_pane_overview(None, None, {})
-    await reg.server_usage_refresh(None)
-    # (서버측 Claude 믹스인은 pytmux-803 S04 부터 Server 의 **정적 베이스**라 레지스트리로
-    #  빠지지 않는다 — `test_static_plugins.py` 가 잰다.)
-
-
-async def test_contract_client_hooks_noop_without_plugin():
-    """클라 런타임 훅(오버레이/틱/명령/메시지)이 전부 안전한 기본값을 돌려준다."""
-    reg = _registry_without_claude()
-    reg.client_overlay(None, None, 0, 0, None)      # no-op
-    reg.client_unload(None)                          # no-op(자원 정리 훅 부재 안전)
-    assert reg.client_tick(None) is False
-    assert reg.client_close_overlay(None, None) is False
-    assert reg.client_overlay_key(None, None) is False
-    assert reg.handle_command(None, "model", []) is False
-    assert reg.handle_command(None, "claude-settings", []) is False
-    assert reg.handle_message(None, {"t": "token_log"}) is False
-    # client_tab_glyph: 플러그인 부재 시 탭 상태 글리프 None(코어 탭바가 접두 없이 그림).
-    assert reg.client_tab_glyph(None, {"claude": "busy"}) is None
-    # (명령·설정 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 그 자료는 레지스트리가
-    #  아니라 정적 표 `tooltable` 이다.)
 
 
 async def test_token_log_request_handled_by_plugin_hook():
     """T1(토큰 모듈화): `request_token_log` 가 코어 serverio 의 elif 분기가 아니라
-    claude-code 플러그인의 `handle_server_request` 훅으로 처리된다 — serverio 가 더는
-    usagedb 를 import 하지 않게(탈토큰) 옮긴 뒤의 회귀. 플러그인 부재 시엔 무응답
-    (None)이라 토큰 로그 요청이 조용히 사라진다(delete-to-disable)."""
+    claude 기능의 `handle_server_request`(`featurecalls_io.claude_request`)로 처리된다 —
+    serverio 가 더는 usagedb 를 import 하지 않게(탈토큰) 옮긴 뒤의 회귀."""
     import os
     import tempfile
 
@@ -173,8 +106,7 @@ async def test_token_log_request_handled_by_plugin_hook():
             def _tokens_db_conn(self):
                 return conn
 
-        reg = plugins.load()
-        resp = reg.handle_server_request(
+        resp = featurecalls_io.claude_request(
             _FakeServer(), None, "request_token_log", {"limit": 10})
         assert resp and resp["t"] == "token_log", "토큰 로그 회신이 없음"
         assert resp["total_all"] == 1234, resp
@@ -186,10 +118,6 @@ async def test_token_log_request_handled_by_plugin_hook():
         assert resp.get("hourly"), resp.keys()
         assert resp["hourly"][0]["tokens"] == 1234
         assert len(resp["hourly"][0]["hour"]) == 16, resp["hourly"]   # 'YYYY-MM-DD HH:00'
-        # 플러그인 부재(디렉토리 삭제 시뮬) → 토큰 로그 요청은 무응답(None).
-        reg2 = _registry_without_claude()
-        assert reg2.handle_server_request(
-            _FakeServer(), None, "request_token_log", {}) is None
     finally:
         # Windows: 열린 SQLite 연결이 파일을 잡고 있으면 unlink 가 WinError 32 로
         # 실패한다(POSIX 는 열린 파일도 unlink 가능). 연결을 먼저 닫는다.
@@ -208,8 +136,8 @@ async def test_core_no_longer_imports_token_db_backend():
     assert not hasattr(server, "usagedb"), "코어 server.py 가 아직 usagedb 를 import 함"
     assert not hasattr(server, "usagelog"), "코어 server.py 가 아직 usagelog 를 import 함"
     assert not hasattr(serverio, "usagedb"), "코어 serverio 가 아직 usagedb 를 import 함"
-    # server_init 레지스트리 훅이 존재한다(플러그인이 토큰 런타임 상태를 설치하는 경로).
-    assert hasattr(plugins.Registry, "server_init")
+    # 토큰 런타임 상태를 설치하는 경로는 `featurecalls_life.server_init` 이다(종전 레지스트리 훅).
+    assert callable(featurecalls_life.server_init)
 
 
 async def test_plugin_opts_namespace_and_migration_shim():
@@ -218,8 +146,8 @@ async def test_plugin_opts_namespace_and_migration_shim():
     **마이그레이션 shim**: 구 top-level 키는 폴백으로 읽고, plugin_opts 가 있으면
     그쪽을 우선한다. §7-4 deprecate shim: 구 opts.json 의 token_budget_* 키는 로드
     시 무시(속성 미설치)되고 serialize 에서 빠져 다음 저장에서 자연 소멸한다.
-    플러그인 부재 시 init no-op·serialize {}."""
-    reg = plugins.load()
+    (종전 ④ «플러그인 부재 시 init no-op·serialize {}» 는 개념 소멸 — pytmux-812 S13b.)"""
+    reg = featurecalls_life
 
     class _S:
         pass
@@ -283,24 +211,14 @@ async def _opts_namespace_body(reg, _S):
     # 기본값: claude_auto_retry ON·token_debug OFF·auto_token_on_exit ON.
     assert s4.claude_auto_retry is True and s4.auto_token_on_exit is True
     assert s4.token_debug is False
-    # ④ 플러그인 부재(디렉토리 삭제 시뮬) → init no-op(속성 안 생김), serialize {}.
-    reg2 = _registry_without_claude()
-    s3 = _S()
-    reg2.server_opts_init(s3, {"claude_auto_retry": False})
-    assert not hasattr(s3, "claude_auto_retry"), "플러그인 부재인데 설정 설치됨"
-    # claude-code 의 opts 는 사라진다(잔존 키는 다른 플러그인 소유: ph_max_lines, capture,
-    # namesync_rules, ime_show).
-    assert set(reg2.server_opts_serialize(s3)) - {
-        "ph_max_lines", "capture", "namesync_rules", "ime_show", "shell_integration"} == set()
 
 
 async def test_pane_token_accumulator_owned_by_plugin():
     """T4(토큰 모듈화): 토큰 누계(_tok_state/_session_tokens)는 코어 Pane 이 아니라
     claude-code 의 pane_init(panestate)가 설치한다. 코어 model.Pane._RESUME_FIELDS 슬롯
-    에서 빠지고(직렬화는 plugin_state 가 담당), 플러그인 부재 시 설치되지 않으며 패널 종료
-    토큰 이관(pane_closing)도 no-op 다(delete-to-disable)."""
+    에서 빠진다(직렬화는 plugin_state 가 담당)."""
     import pytmuxlib.model as model
-    reg = plugins.load()
+    reg = featurecalls_life
     # 코어 재시작 슬롯에서 빠졌다(plugin_state 가 담당).
     assert "_tok_state" not in model.Pane._RESUME_FIELDS
     assert "_session_tokens" not in model.Pane._RESUME_FIELDS
@@ -313,12 +231,6 @@ async def test_pane_token_accumulator_owned_by_plugin():
     reg.pane_init(p)
     assert p._tok_state == {"peak": 0, "total": 0}
     assert p._session_tokens == 0
-    # 플러그인 부재(디렉토리 삭제 시뮬) → 토큰 누계 미설치 + pane_closing no-op.
-    reg2 = _registry_without_claude()
-    q = _P()
-    reg2.pane_init(q)
-    assert not hasattr(q, "_tok_state"), "플러그인 부재인데 토큰 누계가 설치됨"
-    reg2.pane_closing(None, q)   # no-op(예외 없음)
 
 
 async def test_token_db_legacy_location_migration():
@@ -376,58 +288,13 @@ async def test_token_db_legacy_location_migration():
             os.environ["PYTMUX_TOKENS_DB"] = env
 
 
-async def test_token_subsystem_fully_disabled_without_plugin():
-    """T6(토큰 모듈화 계약 — 종합): claude-code 를 격리하면 토큰 서브시스템 전체 —
-    명령·조회·예산설정·DB 연결상태·패널 누계·종료 이관·DB 백엔드 import·서버 믹스인 —
-    이 코어에서 흔적 없이 사라지고 코어는 무에러다. T1~T5 가 분산 검증한 delete-to-disable
-    를 한 자리에 못박는 회귀망(토큰 결합이 코어로 되살아나면 여기서 깨진다)."""
-    import pytmuxlib.server as server
-    import pytmuxlib.serverio as serverio
-
-    reg = _registry_without_claude()
-
-    class _S:
-        pass
-
-    # ① (토큰 명령 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
-    # ② 토큰 로그 조회(request_token_log) 무응답.
-    assert reg.handle_server_request(
-        _S(), None, "request_token_log", {}) is None
-    # ③ 플러그인 소유 설정: server_opts_init no-op(속성 미설치) + serialize {}.
-    s = _S()
-    reg.server_opts_init(s, {"claude_auto_retry": False,
-                             "plugin_opts": {"claude_auto_retry": False}})
-    # claude-code 의 opts 가 사라진다(잔존 키는 다른 플러그인 소유: claude-prompt-history
-    # 의 ph_max_lines, rec 의 capture, claude-name-sync 의 namesync_rules,
-    # ime-indicator 의 ime_show).
-    assert set(reg.server_opts_serialize(s)) - {
-        "ph_max_lines", "capture", "namesync_rules", "ime_show", "shell_integration"} == set()
-    # ④ DB 연결 런타임 상태(server_init) 미설치.
-    s2 = _S()
-    reg.server_init(s2)
-    assert not hasattr(s2, "_tokens_db"), "토큰 DB 런타임 상태가 설치됨"
-    # ④-b(S6): 실측 신선도·이벤트 갱신 예약 상태(T3/T5)도 함께 사라진다.
-    assert not hasattr(s2, "_usage_ts") \
-        and not hasattr(s2, "_usage_probe_handle"), "S6 실측 런타임 상태가 설치됨"
-    # ④-c: 플러그인 소유 설정도 미설치(plugin_opts 소유 — ③과 동일 패턴).
-    assert not hasattr(s, "claude_auto_retry"), "플러그인 설정이 설치됨"
-    # ⑤ 패널 토큰 누계(pane_init) 미설치 + 종료 토큰 이관(pane_closing) no-op.
-    p = _S()
-    reg.pane_init(p)
-    assert not hasattr(p, "_tok_state") and not hasattr(p, "_session_tokens"), \
-        "패널 토큰 누계가 설치됨"
-    reg.pane_closing(_S(), p)   # 예외 없음(no-op)
-    # ⑥ 코어 모듈은 토큰 DB 백엔드(usagedb/usagelog)를 import 하지 않는다(물리 이전 T5
-    #    이후에도 유지 — 코어 탈토큰 불변식).
-    assert not hasattr(server, "usagedb") and not hasattr(server, "usagelog"), \
-        "코어 server 가 토큰 DB 백엔드를 import 함"
-    assert not hasattr(serverio, "usagedb"), "코어 serverio 가 usagedb 를 import 함"
-    # ⑦ (서버측 Claude 믹스인은 pytmux-803 S04 부터 정적 베이스 — 레지스트리로 안 빠진다.)
-
-
 # (S12 · pytmux-811) `test_contract_client_app_runs_without_claude_plugin` 은퇴 — 정본 클라는
 # 더는 레지스트리를 들지 않는다. 상태 팝업 «REC·서버» 탭 단언은
 # test_clientfeatures.test_status_popup_has_rec_and_server_tabs 로 옮겼다.
+# (S13b · pytmux-812) 레지스트리 삭제와 함께 은퇴: `test_contract_server_hooks_noop_without_plugin`
+# · `test_contract_client_hooks_noop_without_plugin`(«개념 소멸» — 기능이 없는 상태를 더는 만들 수
+# 없다) · `test_token_subsystem_fully_disabled_without_plugin`(⑥ 코어 탈토큰 불변식은
+# `test_core_no_longer_imports_token_db_backend` 가 그대로 잰다). 부활은 `test_plugins_retired.py`.
 
 
 async def test_cli_token_sync_configures_and_persists():
@@ -493,7 +360,6 @@ async def test_token_sync_is_relayed_to_remote_tab():
     """원격 탭을 보는 중 `:claude-token-sync …` 는 **그 원격 머신**이 처리해야 한다.
     릴레이 목록에 없으면 보고 있지도 않은 로컬 머신이 조용히 등록된다(jump_prompt 와
     같은 종류의 버그)."""
-    reg = plugins.get()
-    assert "token_sync" in reg.relay_actions()
+    assert "token_sync" in _REMOTE_RELAY_ACTIONS
     # 다른 활성-패널 액션들도 함께 유지된다(회귀로 같이 못박는다).
-    assert {"set_prompt_clear", "request_token_log", "jump_prompt"} <= reg.relay_actions()
+    assert {"set_prompt_clear", "request_token_log", "jump_prompt"} <= _REMOTE_RELAY_ACTIONS

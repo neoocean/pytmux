@@ -564,25 +564,33 @@ async def running_server(allow_errors=False):
         await teardown(srv, task, sock, allow_errors=allow_errors)
 
 
+def _feature_modules_from_canon():
+    """기능 이름(기능 모듈의 `NAME` — 와이어 글자) → 모듈 경로. 정본 `features.FEATURE_PACKAGES`
+    의 차례 그대로, 각 패키지 `__init__.py` 의 `NAME = "…"` 줄을 **AST 로** 읽는다(import 하지
+    않는다 — harness 가 기능을 미리 실어 두면 지연 import·무게 시험이 공허해진다).
+
+    ⛔ 한 패키지라도 `NAME` 을 못 읽으면 크게 넘어진다(빈 표로 모집단이 조용히 줄지 않게)."""
+    import ast
+    from pytmuxlib import features
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = {}
+    for mod in features.FEATURE_PACKAGES:
+        path = os.path.join(root, *mod.split("."), "__init__.py")
+        with open(path, encoding="utf-8") as fp:
+            tree = ast.parse(fp.read())
+        names = [node.value.value for node in tree.body
+                 if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                 and any(isinstance(t, ast.Name) and t.id == "NAME" for t in node.targets)]
+        if len(names) != 1:
+            raise RuntimeError(f"{path}: 모듈 최상위 `NAME = \"…\"` 를 하나 못 읽었다 ({names!r})")
+        out[names[0]] = mod
+    return out
+
+
 #: 기능 이름(옛 `pytmuxlib/plugins/<이름>` 디렉터리 이름 = 기능 모듈의 `NAME`) → 모듈 경로.
-#: 기능이 코어 패키지로 이사하면서(pytmux-805 S06) 이름으로 모듈을 짓던 시험들이 이 표 한 곳을
-#: 본다 — 다음 이사(S07 · Claude 계열)는 이 표의 줄만 고친다.
-FEATURE_MODULES = {
-    "blocks": "pytmuxlib.blocks",
-    "calendar": "pytmuxlib.overlays.calendar",
-    "clock": "pytmuxlib.overlays.clock",
-    "ime-indicator": "pytmuxlib.ime",
-    "mdir": "pytmuxlib.mdir",
-    "ncd": "pytmuxlib.ncd",
-    "p4-show-submitted-changelists": "pytmuxlib.p4changes",
-    "rec": "pytmuxlib.rec",
-    "claude-code": "pytmuxlib.claude",
-    "claude-exit-bang": "pytmuxlib.claude.exitbang",
-    "claude-name-sync": "pytmuxlib.claude.namesync",
-    "claude-prompt-history": "pytmuxlib.claude.prompthistory",
-    "claude-resume": "pytmuxlib.claude.resume",
-    "claude-token-usage-view": "pytmuxlib.claude.usageview",
-}
+#: 이름으로 모듈을 짓던 시험들이 이 표 한 곳을 본다. 정본은 `features.FEATURE_PACKAGES`
+#: 이고(플러그인 제거 S13b · pytmux-812) 이 표는 그 파생이다 — 손으로 줄을 적지 않는다.
+FEATURE_MODULES = _feature_modules_from_canon()
 
 
 def feature_dir(name) -> str:

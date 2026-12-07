@@ -22,7 +22,7 @@ import tempfile
 
 import harness  # noqa: F401 (경로 설정)
 from run import skip
-from pytmuxlib import plugins, pty_backend
+from pytmuxlib import featurecalls_io, featurecalls_life, features, pty_backend
 from pytmuxlib import blocks as blocks_pkg
 from pytmuxlib.model import Pane
 from pytmuxlib.blocks import blocks_dirty, blocks_wire, pane_osc
@@ -32,7 +32,7 @@ from pytmuxlib.blocks.segment import MAX_BLOCKS, MAX_CMD_LEN, Segmenter
 def _pane():
     """OSC 훅이 꽂힌 패널(서버가 만드는 것과 같은 상태)."""
     pane = Pane(-1, -1, 40, 10)
-    pane.osc_handler = plugins.load().pane_osc
+    pane.osc_handler = featurecalls_life.pane_osc
     return pane
 
 
@@ -595,7 +595,7 @@ async def test_pane_without_shell_integration_makes_no_blocks():
 
 
 async def test_pane_without_a_handler_ignores_osc_quietly():
-    """플러그인 디렉토리를 지운 상태(= 훅 미장착)에서도 죽지 않는다."""
+    """관찰자를 안 꽂은 패널(서버 밖에서 지은 `Pane`)에서도 OSC 에 죽지 않는다."""
     pane = Pane(-1, -1, 20, 5)          # osc_handler 를 안 꽂는다
     pane.feed(_osc("133", "A"))
     assert getattr(pane, "_blocks_segmenter", None) is None
@@ -603,14 +603,13 @@ async def test_pane_without_a_handler_ignores_osc_quietly():
 
 async def test_change_gate_falls_after_being_asked():
     """매 프레임 같은 목록을 다시 보내지 않기 위한 게이트."""
-    reg = plugins.load()
     pane = _pane()
     pane.feed(_osc("133", "A"))
-    assert reg.pane_blocks_changed(pane), "바뀌었는데 안 바뀌었다고 한다"
-    assert not reg.pane_blocks_changed(pane), "물어본 뒤에는 표식이 내려가야 한다"
+    assert featurecalls_io.pane_blocks_changed(pane), "바뀌었는데 안 바뀌었다고 한다"
+    assert not featurecalls_io.pane_blocks_changed(pane), "물어본 뒤에는 표식이 내려가야 한다"
 
     pane.feed(_osc("133", "D;0"))
-    assert reg.pane_blocks_changed(pane), "다시 바뀌면 또 알려야 한다"
+    assert featurecalls_io.pane_blocks_changed(pane), "다시 바뀌면 또 알려야 한다"
 
 
 async def test_current_blocks_are_readable_regardless_of_the_change_gate():
@@ -618,11 +617,10 @@ async def test_current_blocks_are_readable_regardless_of_the_change_gate():
 
     화면은 `_send_full` 로 받는데 블록만 안 오면 비대칭이라, 붙자마자 빈 화면처럼 보인다.
     """
-    reg = plugins.load()
     pane = _pane()
     pane.feed(_osc("133", "A"))
-    reg.pane_blocks_changed(pane)              # 게이트를 내린다
-    payload = reg.pane_blocks(pane)
+    featurecalls_io.pane_blocks_changed(pane)  # 게이트를 내린다
+    payload = featurecalls_io.pane_blocks(pane)
     assert payload, "게이트와 무관하게 현재 목록은 읽혀야 한다"
 
 
@@ -677,35 +675,32 @@ async def test_absurd_exit_code_is_unknown_not_a_number():
     assert seg2.blocks[0].exit == 3221225477
 
 
-async def test_osc_hot_path_never_scans_the_plugin_directory():
-    """OSC 는 `feed` 안에서 처리된다 — **뜨거운 경로**다. `plugins.load()` 는 호출마다
-    디렉토리를 스캔하므로 그걸 훅 안에서 부르면 OSC 를 반복 방출하는 프로그램이 그
-    스캔을 유발해 **그 자체가 자원 공격**이 된다(N1/F2 와 같은 부류).
+async def test_osc_hot_path_never_reloads_the_features():
+    """OSC 는 `feed` 안에서 처리된다 — **뜨거운 경로**다. 기능 목록 싣기(`features.import_all()`
+    — 종전에는 디렉토리를 스캔하던 `plugins.load()`)를 훅 안에서 부르면 OSC 를 반복 방출하는
+    프로그램이 그 일을 유발해 **그 자체가 자원 공격**이 된다(N1/F2 와 같은 부류).
 
     설계는 "서버가 패널 생성 시 한 번 꽂는다"인데 그 계약이 **문서에만** 있었다
-    (검수 2026-07-27g). 여기서 못박는다: 패널 하나에 OSC 를 200개 먹여도 레지스트리
-    스캔은 0회여야 한다."""
+    (검수 2026-07-27g). 여기서 못박는다: 패널 하나에 OSC 를 200개 먹여도 기능 싣기는
+    0회여야 한다(레지스트리는 S13b 에서 지워졌다 — 같은 계약을 그 후신에 건다)."""
     pane = _pane()                       # 생성 시 훅 1회 장착(서버와 같은 방식)
     calls = []
-    orig = plugins.load
+    orig = features.import_all
 
-    def counting_load(*a, **kw):
+    def counting_import_all(*a, **kw):
         calls.append(1)
         return orig(*a, **kw)
 
-    plugins.load = counting_load
-    try:
+    with harness.patched(features, import_all=counting_import_all):
         for i in range(50):
             pane.feed(_osc("133", "A"))
             pane.feed(_osc("633", f"E;echo {i}"))
             pane.feed(_osc("133", "C"))
             pane.feed(_osc("133", "D;0"))
-        assert not calls, f"핫패스에서 플러그인 디렉토리를 {len(calls)}회 스캔했다"
-        # 그래도 기능은 동작한다(스캔 0 ≠ 무동작).
+        assert not calls, f"핫패스에서 기능 목록을 {len(calls)}회 다시 실었다"
+        # 그래도 기능은 동작한다(싣기 0 ≠ 무동작).
         wire = blocks_wire(pane)
         assert wire and wire[-1]["cmd"] == "echo 49", wire
-    finally:
-        plugins.load = orig
 
 
 # ── 셸이 늘 때마다 갈릴 자리 — escape 표를 기계로 대조한다 ──────────────────────

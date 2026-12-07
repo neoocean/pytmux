@@ -476,7 +476,7 @@ class ServerCmdMixin:
             await self._send_to(client, {
                 "t": "notice", "sev": "warn",
                 "key": "msg.plugin_screen_missing", "kw": {"name": name},
-                "text": f"{name}: 이 플러그인은 화면 스펙을 제공하지 않습니다",
+                "text": f"{name}: 이 기능은 화면 스펙을 제공하지 않습니다",
             })
             return
 

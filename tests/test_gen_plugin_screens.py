@@ -1,8 +1,8 @@
-"""생성기 `client/scripts/gen_plugin_screens.py` — 픽스처가 **무관한 편집에 안 흔들리나**.
+"""생성기 `client/scripts/gen_screens.py` — 픽스처가 **무관한 편집에 안 흔들리나**.
 
 # 왜 있나 (pytmux-394)
 
-이 픽스처(`crates/proto/tests/fixtures/plugin_screens.json`)의 판정 축은 둘뿐이다:
+이 픽스처(`crates/proto/tests/fixtures/screens.json`)의 판정 축은 둘뿐이다:
 정본이 낼 수 있는 **화면 모양의 집합**(`kinds`)과 **못 푼 자리**(`unresolved`) —
 픽스처를 읽는 `crates/proto/tests/plugin_screen_conformance.rs` 가 그 둘만
 역직렬화한다. 나머지 `sites` 는 *"어느 파일이 이 모양을 내나"* 라는 **참고**다.
@@ -31,7 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GEN_DIR = os.path.join(ROOT, "client", "scripts")
 if GEN_DIR not in sys.path:
     sys.path.insert(0, GEN_DIR)
-import gen_plugin_screens  # noqa: E402
+import gen_screens as gen_plugin_screens  # noqa: E402
 
 NL = chr(10)
 

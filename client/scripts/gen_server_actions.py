@@ -24,7 +24,7 @@
 `asyncio.create_task` 를 부른다). 예외가 났다는 것은 **그 이름이 매칭됐다는 뜻**이므로
 아는 이름으로 센다 — 모르는 이름은 그 전에 `None` 으로 조용히 빠진다.
 
-    python3 scripts/gen_plugin_server_actions.py [--pytmux ..]
+    python3 scripts/gen_server_actions.py [--pytmux ..]
 """
 
 import argparse
@@ -112,7 +112,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--pytmux", default=os.path.join(".."))
     ap.add_argument("--out", default=os.path.join(
-        "crates", "proto", "tests", "fixtures", "plugin_server_actions.json"))
+        "crates", "proto", "tests", "fixtures", "server_actions.json"))
     args = ap.parse_args()
 
     sys.path.insert(0, os.path.abspath(args.pytmux))

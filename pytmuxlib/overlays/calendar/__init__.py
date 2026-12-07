@@ -1,11 +1,9 @@
 """calendar 플러그인 — 패널 전체를 이번 달 달력으로 덮는 오버레이(코드네임 calendar-mode).
 
-clock 플러그인의 미러. 기능 전체가 이 디렉토리 안에 있고, 디렉토리를 통째로 지우면
-calendar-mode/open-calendar/close-calendar(별칭 calendar·cal·open-cal·close-cal) 명령은
-검색·자동완성·디스패치 어디에도 잡히지 않고, 상태줄 날짜 클릭·ESC 동선의 'date'
-버튼은 조용히 no-op 이 된다 — 코어가 toggle_calendar 를 getattr 로만 부르고, 오버레이
-그리기/1초 틱/닫기는 plugins 레지스트리 훅(client_overlay/client_tick/
-client_close_overlay)으로만 닿기 때문이다.
+clock 플러그인의 미러. 기능 전체가 이 디렉토리 안에 있다 — calendar-mode/open-calendar/
+close-calendar(별칭 calendar·cal·open-cal·close-cal) 명령, 상태줄 날짜 클릭·ESC 동선의
+'date' 버튼. 오버레이 그리기/1초 틱/닫기는 `clientfeatures`(overlay/tick/close_overlay)가
+이 모듈 함수를 직접 부른다. (종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812).
 
 무게: 이 `__init__` 은 textual/rich 를 모듈 최상단에서 import 하지 않는다(서버
 프로세스도 features.import_all() 로 같은 코드를 읽는다). 무거운 의존은 메서드 안에서 지연

@@ -19,8 +19,8 @@
 아닌 패널(셸 프롬프트·다른 프로그램) · 입력 동기화(sync) 창(코어가 이 훅을 안 부른다) ·
 화면의 Claude 입력칸이 `exit!` 와 다른 글을 보일 때(누적 버퍼가 낡은 경우의 거부권).
 
-delete-to-disable: 이 디렉토리를 지우면 기능만 조용히 사라진다. claude-code 가 없으면
-(`pane._claude`·`server._claude_really_exited` 부재) 아무것도 하지 않는다(약한 참조).
+약한 참조: Claude 상태(`pane._claude`·`server._claude_really_exited`)가 서 있지 않은
+패널·서버에서는 아무것도 하지 않는다. (종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812).
 """
 from __future__ import annotations
 

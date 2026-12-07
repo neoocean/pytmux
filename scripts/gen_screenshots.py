@@ -694,7 +694,7 @@ async def settings(app, pilot):
     # 통합 설정 화면(:settings / config / preferences / 옵션) — 흩어진 pytmux 설정을 한 곳에.
     # 좌측 카테고리 세로 탭(표시·입력·동작·상태줄·Claude·고급·키) + 우측 전체 설정 목록.
     # 행에서 ←→(또는 클릭) = bool 토글·enum 순환·숫자 증감을 즉시 적용+영속, 문자열은
-    # Enter 입력 모달, 링크 행(Claude·플러그인)은 Enter 로 전용 화면을 연다.
+    # Enter 입력 모달, 링크 행(Claude·기능)은 Enter 로 전용 화면을 연다.
     from pytmuxlib.clientscreens import SettingsScreen
     app.push_screen(SettingsScreen(prefix_key="ctrl+b",
                                    user_bindings={"ctrl+g": "split-h",

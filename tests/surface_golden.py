@@ -18,10 +18,10 @@ plugins.commands` 등)와 같은 식, 서버가 실제로 내보내는 `status` 
 - 지금은 «코어 표 ∪ 레지스트리 기여» 가 최종 값이고,
 - 레지스트리가 사라진 뒤에는 코어 표가 그 줄을 **직접** 들고 있어야 같은 값이 나온다.
 
-`_registry()` 가 레지스트리를 못 찾으면(=S13 이 지운 뒤) 빈 기여로 취급한다. 그때 골든
-줄이 사라지면 그것이 곧 «옮기다 흘린 기능» 이다. ⚠ 레지스트리 합치기가 정적 표로 접히는
-단계(S04·S08·S10·S12)는 **이 파일의 합치기 줄도 같은 CL 에서 그 표를 읽게** 바꾼다 —
-이 수집기는 정본의 합치기 자리를 베낀 것이므로, 정본이 바뀌면 같이 바뀐다.
+레지스트리는 S13b(pytmux-812)에서 지워졌다 — 이제 최종 값은 코어 표와 기능 모듈 함수
+(`featurecalls_*`·`clientfeatures`)가 **직접** 내는 것뿐이고, 골든 줄이 사라지면 그것이 곧
+«옮기다 흘린 기능» 이다. ⚠ 이 수집기는 정본의 합치기 자리를 베낀 것이므로, 정본이 바뀌면
+같은 CL 에서 같이 바뀐다.
 
 # 판정
 
@@ -69,34 +69,11 @@ S03_PERMITTED: frozenset = frozenset({
 })
 
 
-def _registry():
-    """레지스트리가 아직 있으면 정본과 같은 방식(`load()`)으로 불러 온다. 없으면 None.
-
-    ⚠ 이 함수는 «기여를 묻는» 자리가 아니라 **정본 클라의 합치기를 재현하는** 자리에서만
-    쓴다. 레지스트리가 사라지면 None → 합치기는 코어 표만 남는다."""
-    try:
-        from pytmuxlib import plugins
-    except Exception:
-        return None
-    load = getattr(plugins, "load", None)
-    return load() if load else None
-
-
-def _seq(reg, attr):
-    if reg is None:
-        return []
-    v = getattr(reg, attr, None)
-    if callable(v):
-        v = v()
-    return v or []
-
-
 def static_surface() -> set:
     """정본 클라·서버의 **최종 표**에서 뽑는 줄(서버 기동 없이)."""
     from pytmuxlib import clientutil as cu
     from pytmuxlib import clientfeatures, featurecalls_io, featurecalls_life, protocol, serverremote
 
-    reg = _registry()
     out = set()
 
     # 명령 — clientcmd 의 `all_commands = ALL_COMMANDS`(= COMMANDS + TOOL_COMMANDS · S08)와 같은 합치기.

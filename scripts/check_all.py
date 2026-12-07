@@ -396,7 +396,7 @@ def _kill_tree(proc):
     """자식**과 그 손자**를 죽인다 — pytmux-194 가 가르친 자리.
 
     `subprocess` 의 `timeout` 은 **직접 자식**만 죽인다. 그런데 매달렸던 것은 손자였다
-    (`check_fixtures.py` → `gen_plugin_client_cmds.py`). 자식만 죽이면 손자가 그대로
+    (`check_fixtures.py` → `gen_client_cmds.py`). 자식만 죽이면 손자가 그대로
     살아 파이프의 쓰기 끝을 쥐고, `communicate()` 는 **여전히 안 돌아온다** — 시한을
     걸어 놓고도 매달리는, 가장 나쁜 모양이다.
 

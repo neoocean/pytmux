@@ -6,7 +6,7 @@
 
 자리 규칙(`cells.py`)은 앱 비의존 순수 함수라 앱·소켓 없이 직접 호출해 단언한다.
 client_key/handle_command 는 가짜 app 으로, 코어 on_key 배선은 라이브 앱으로 가드한다.
-계약(delete-to-disable): 플러그인을 Registry 에서 빼면 ime 명령/훅이 전부 사라진다.
+계약: ime 는 실리는 기능 목록·도구 표에 있다(종전 «Registry 에서 빼면 사라진다» 는 S13b 에서 은퇴).
 """
 import os
 import re
@@ -29,8 +29,6 @@ def _restore_ssh_env(saved):
     for k, v in saved.items():
         if v is not None:
             os.environ[k] = v
-
-import pytmuxlib.plugins as plugins
 
 
 def _grid(w, h):
@@ -691,22 +689,18 @@ async def test_agent_subprocess_binds_and_accepts_connection():
         shutil.rmtree(d, ignore_errors=True)
 
 
-# ---- 4) 계약(delete-to-disable) ----
+# ---- 4) 계약 — 실리는 기능·도구 표 ----
+# (S13b · pytmux-812) 레지스트리 삭제와 함께 은퇴: `test_registry_without_ime_has_no_commands_and_noop_hook`
+# (짝: `test_core_on_key_updates_ime_state` — client_key 가 실제로 도는 쪽) ·
+# `test_the_screen_badge_dies_with_the_plugin`(짝: `test_the_badge_is_not_drawn_until_a_client_reports_the_fact`
+# + `test_the_screen_badge_and_the_canvas_badge_say_the_same_thing`).
 async def test_plugin_discovered_when_loaded():
     from pytmuxlib import clientutil as cu
-    assert any(getattr(p, "NAME", "") == "ime-indicator" for p in plugins.load().plugins),         "ime-indicator 가 로드되지 않음(전제 실패)"
+    from pytmuxlib import features
+    assert "pytmuxlib.ime" in features.FEATURE_PACKAGES, "ime-indicator 가 실리는 기능 목록에 없다"
     # 명령 줄은 도구 표다(pytmux-807 S08).
     assert "ime-indicator" in {n for (n, *_rest) in cu.TOOL_COMMANDS}
     assert {"ime", "ime-indicator"} <= cu.TOOL_NOARG
-
-
-async def test_registry_without_ime_has_no_commands_and_noop_hook():
-    found = [p for p in plugins._discover()
-             if getattr(p, "NAME", "") != "ime-indicator"]
-    reg = plugins.Registry(found)
-    # (명령 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
-    # client_key 훅이 부재 시 no-op(예외 없음, app=None 도 안전).
-    reg.client_key(None, _Ev("가"))
 
 
 # ---- 5) 코어 on_key 배선(라이브) ----
@@ -1020,17 +1014,6 @@ async def test_the_badge_moves_into_every_screen_that_takes_typing():
                 await wait_until(pilot, lambda: len(app.screen_stack) == 1)
     finally:
         await teardown(srv, task, sock)
-
-
-async def test_the_screen_badge_dies_with_the_plugin():
-    """delete-to-disable — 플러그인이 없으면 판에도 배지가 **아예 안 뜬다**.
-
-    판이 문구를 갖고 있으면 이 단언이 죽는다(종전 작성창이 그랬다: `[{state}]` 와
-    색 규칙이 `clientscreens.py` 안에 있었다)."""
-    found = [p for p in plugins._discover()
-             if getattr(p, "NAME", "") != "ime-indicator"]
-    reg = plugins.Registry(found)
-    assert reg.client_input_badge(None) is None, "플러그인이 없는데 배지가 나왔다"
 
 
 async def test_the_screen_badge_and_the_canvas_badge_say_the_same_thing():

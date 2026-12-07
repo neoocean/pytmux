@@ -8,8 +8,6 @@
 import harness  # noqa: F401  (경로 설정)
 import surface_golden as sg
 
-from pytmuxlib import plugins
-
 
 async def test_current_tree_passes_the_golden():
     now = await sg.current_surface()

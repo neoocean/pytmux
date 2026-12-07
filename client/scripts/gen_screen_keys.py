@@ -443,7 +443,7 @@ def main():
                     "crates/proto/tests/screen_key_conformance.rs 가 이 표의 키를 "
                     "base::Screens 에 실제로 눌러 대조한다(pytmux-454). "
                     "플러그인이 준 판(Tier C)은 여기 없다 — 그쪽은 스펙이 키를 정하고 "
-                    "plugin_screen_conformance.rs 가 잰다.",
+                    "spec_screen_conformance.rs 가 잰다.",
         "screens": dict(sorted(screens.items())),
     }
     os.makedirs(os.path.dirname(args.out), exist_ok=True)

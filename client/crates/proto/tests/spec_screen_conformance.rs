@@ -3,7 +3,7 @@
 //! # 왜 있나 (pytmux-33 ⓖ3 · 축 ⑶ "플러그인 화면")
 //!
 //! ⓖ3(전면 1:1 대조)이 "아직 못 재는 축" 넷을 셌고, **플러그인 화면**은 자가 아예
-//! 없는 축이었다. 옆의 둘(`plugin_client_cmds`·`plugin_server_actions`)은 *"이 이름을
+//! 없는 축이었다. 옆의 둘(`client_cmds`·`server_actions`)은 *"이 이름을
 //! 치면 화면이 나오나"* 까지만 센다 — 나온 화면을 **그릴 줄 아는가**는 아무도 안
 //! 물었다.
 //!
@@ -16,7 +16,7 @@
 //! ⛔ 정본 훅의 독스트링은 아직도 `"kind": "list"|"text"` 둘이라고 적는데
 //! (`pytmuxlib/plugins/__init__.py`) 실측하면 **여섯**이다. 글로 적힌 계약이 이미
 //! 낡았다는 것이 이 자를 손으로 안 적는 이유다 — 세는 것은
-//! `scripts/gen_plugin_screens.py` 가 정본 소스에서 한다.
+//! `scripts/gen_screens.py` 가 정본 소스에서 한다.
 //!
 //! # 왜 GUI 의 **원문**을 읽나
 //!
@@ -33,7 +33,7 @@
 
 use std::collections::BTreeSet;
 
-/// 정본에서 뽑은 화면 모양들(`scripts/gen_plugin_screens.py`).
+/// 정본에서 뽑은 화면 모양들(`scripts/gen_screens.py`).
 #[derive(serde::Deserialize)]
 struct Fixture {
     kinds: Vec<String>,
@@ -41,8 +41,8 @@ struct Fixture {
 }
 
 fn fixture() -> Fixture {
-    serde_json::from_str(include_str!("fixtures/plugin_screens.json"))
-        .expect("plugin_screens.json 을 못 읽는다")
+    serde_json::from_str(include_str!("fixtures/screens.json"))
+        .expect("screens.json 을 못 읽는다")
 }
 
 /// GUI 원문. 배선을 여기서 읽는다(모듈 주석의 "왜 원문을 읽나").
@@ -153,7 +153,7 @@ fn the_gui_has_no_arm_for_a_kind_the_canon_never_sends() {
         extra.is_empty(),
         "정본이 안 내는 모양을 GUI 가 맡고 있다: {extra:?}\n\
          정본이 그 모양을 그만 냈다면 갈래도 지울 것 \
-         (`python3 client/scripts/gen_plugin_screens.py` 로 픽스처를 다시 뽑았는지 먼저 볼 것)."
+         (`python3 client/scripts/gen_screens.py` 로 픽스처를 다시 뽑았는지 먼저 볼 것)."
     );
 }
 

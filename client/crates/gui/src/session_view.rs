@@ -961,7 +961,7 @@ enum PalettePick {
     /// 코어 액션 — **액션으로 되돌려 같은 길**을 태운다(확인 화면 등을 건너뛰지 않게).
     Action(Action),
     /// 서버 표면의 명령 이름 — 이름만 서버로 보내고(`PluginCmd`) 화면이 필요한 명령은 서버가
-    /// 스펙으로 연다(`Screen::PluginView` · pytmux-35 · 종전 «실행 화면은 아직 없다»는 낡은 말 · pytmux-626).
+    /// 스펙으로 연다(`Screen::SpecView` · pytmux-35 · 종전 «실행 화면은 아직 없다»는 낡은 말 · pytmux-626).
     Feature(String),
 }
 
@@ -1829,10 +1829,10 @@ impl SessionView {
         //   뒤에 두면 우리 키가 그 판을 먼저 닫는다. 표에 있는 글자만 먹는다.
         // ★ 타이핑 찾기(pytmux-611·612)의 선언·줄 이름을 core 에 **키 직전에** 넣는다 —
         //   찾는 중의 Backspace/Esc 는 스펙 표보다 먼저 찾기의 것이다(`spec_find_owns`).
-        if self.screens.top() == Some(Screen::PluginView) {
-            self.sync_plugin_find();
+        if self.screens.top() == Some(Screen::SpecView) {
+            self.sync_spec_find();
         }
-        if self.screens.top() == Some(Screen::PluginView)
+        if self.screens.top() == Some(Screen::SpecView)
             && !self.screens.spec_find_owns(key, mods)
             && let Some((id, act)) = self.state.plugin_screen().and_then(|spec| {
                 spec.key_action(key, mods).map(|a| (spec.id.clone(), a.to_owned()))
@@ -1876,7 +1876,7 @@ impl SessionView {
             let row = self.screens.selected().min(n.saturating_sub(1));
             self.screens.select_row(row);
         }
-        if self.screens.top() == Some(Screen::PluginView) {
+        if self.screens.top() == Some(Screen::SpecView) {
             let (per_col, cols) = self.panel_grid();
             self.screens.set_spec_grid(per_col, cols);
             // 띠의 뷰 탭 수도 같은 때 넣는다(pytmux-516) — 뜻은 core 가, 띠는 스펙이.
@@ -1942,7 +1942,7 @@ impl SessionView {
                     }
                 }
                 // 서버가 준 목록에서 골랐다 — **그 줄의 뜻**을 되돌려준다(P4).
-                ScreenKey::Chosen(row) if screen_before == Some(Screen::PluginView) => {
+                ScreenKey::Chosen(row) if screen_before == Some(Screen::SpecView) => {
                     self.spec_view_chosen(row);
                 }
                 // 띠의 이웃 탭으로(pytmux-516) — 탭을 **누른 것과 같은 길**이다.
@@ -1971,7 +1971,7 @@ impl SessionView {
                         // 우리가 네이티브로 든 이름이면 그 액션을 타고(시계·달력),
                         // 아니면 팔레트와 **같은 알림**을 남긴다 — 조용히 버리면 사용자는
                         // 자기가 잘못 골랐다고 읽는다(설계 §8-5).
-                        Some(base::MenuRow::Plugin(i)) => {
+                        Some(base::MenuRow::Feature(i)) => {
                             let key = self
                                 .screens
                                 .surface()
@@ -2150,7 +2150,7 @@ impl SessionView {
                 // 스펙 화면을 `Esc` 로 닫았다 — **한 판 물러난다**(상세 → 목록).
                 // 서버에 다시 묻지 않는 이유: p4 를 또 부르면 느리고, 그 사이 목록이
                 // 달라지면 방금 보던 자리를 잃는다.
-                ScreenKey::Closed if screen_before == Some(Screen::PluginView) => {
+                ScreenKey::Closed if screen_before == Some(Screen::SpecView) => {
                     self.pending_history_block_key = None;
                     // ★ 걷는 판이 `on_close` 를 실었으면 그것을 먼저 알린다(pytmux-615 —
                     //   정본 namesync 의 `Esc` = 저장하고 닫기). 판은 이미 이 클라가 걷었다.
@@ -3073,16 +3073,16 @@ impl SessionView {
             // ★ 서버가 이미 받고 있던 기능 토글(pytmux-35). 값을 안 실으면 서버가
             //   뒤집는다 — 현재값의 권위는 서버이고, 결과는 다음 status 로 따라온다.
             //   종전에는 이 이름들이 `plugin_open` 으로 가서 "화면 스펙 없음"으로 거절됐다.
-            Action::PluginToggle { action } => {
-                self.pending.push(Outgoing::Command(Command::PluginToggle {
+            Action::FeatureToggle { action } => {
+                self.pending.push(Outgoing::Command(Command::FeatureToggle {
                     action,
                     value: None,
                 }));
                 return true;
             }
-            Action::PluginDo { action } => {
+            Action::FeatureDo { action } => {
                 self.pending
-                    .push(Outgoing::Command(Command::PluginDo { action }));
+                    .push(Outgoing::Command(Command::FeatureDo { action }));
                 return true;
             }
             // Claude 한도 오버레이도 같은 길이다(Tier B) — 그림·데이터는 서버가 든다
@@ -3678,7 +3678,7 @@ impl SessionView {
     fn enter_history_block(&mut self, pane: i64, start: usize, history_id: u64) -> bool {
         let key = format!("{pane}:h{history_id}");
         if self.pending_history_block_key.as_deref() != Some(key.as_str())
-            || self.screens.top() != Some(Screen::PluginView)
+            || self.screens.top() != Some(Screen::SpecView)
             || !self.state.plugin_screen().is_some_and(|spec| spec.id == "prompt-history")
         {
             return false;
@@ -5812,7 +5812,7 @@ impl SessionView {
     /// 값). 카운트다운이 없는 평상시에도 초당 한 번 전 세션을 다시 그릴 이유가 없다 —
     /// 그래서 그 줄이 실제로 떠 있을 때만 센다.
     fn tick_countdown(&mut self) -> bool {
-        if self.screens.top() != Some(Screen::PluginView) {
+        if self.screens.top() != Some(Screen::SpecView) {
             return false;
         }
         let now = Self::now_secs();
@@ -6355,7 +6355,7 @@ impl SessionView {
                         // 서버가 닫으라고 했으면 판도 접는다(기능이 흐름을 끝냈다).
                         if was_close
                             && self.state.plugin_screen().is_none()
-                            && self.screens.top() == Some(Screen::PluginView)
+                            && self.screens.top() == Some(Screen::SpecView)
                         {
                             self.screens.close_top();
                         }
@@ -9881,7 +9881,7 @@ impl SessionView {
     /// 지금 판의 타이핑 찾기 선언과 줄 이름을 core 에 넣는다(pytmux-611·612).
     ///
     /// 글 판이거나 선언이 없으면 `None` — core 가 친 글자를 버린다.
-    fn sync_plugin_find(&mut self) {
+    fn sync_spec_find(&mut self) {
         let found = self.state.plugin_screen().and_then(|spec| {
             let t = spec.typeahead.as_ref().filter(|_| spec.is_selectable())?;
             let cfg = base::screens::SpecFind {
@@ -9893,8 +9893,8 @@ impl SessionView {
             Some((cfg, names))
         });
         match found {
-            Some((cfg, names)) => self.screens.set_plugin_find(Some(cfg), names),
-            None => self.screens.set_plugin_find(None, Vec::new()),
+            Some((cfg, names)) => self.screens.set_spec_find(Some(cfg), names),
+            None => self.screens.set_spec_find(None, Vec::new()),
         }
     }
 
@@ -10944,7 +10944,7 @@ impl SessionView {
     }
 
     fn settle_spec_scroll(&mut self) {
-        if self.screens.top() != Some(Screen::PluginView) {
+        if self.screens.top() != Some(Screen::SpecView) {
             return;
         }
         let budget = self.panel_budget();
@@ -10962,7 +10962,7 @@ impl SessionView {
     /// # 이 자리가 비어 있었다
     ///
     /// 같은 규약의 형제가 셋인데(`settle_info_tabs` · `settle_settings_cursor` ·
-    /// `settle_spec_scroll`) **어느 것도 `Screen::PluginView` 의 목록을 안 봤다**:
+    /// `settle_spec_scroll`) **어느 것도 `Screen::SpecView` 의 목록을 안 봤다**:
     /// 윗형은 `Settings`·`Plugins`·`Cursor` 만 보고, 바로 위 글 판 형제는 제 문서에
     /// *"목록형은 `settle_settings_cursor` 계열이 접는다"* 고 적었는데 **그쪽은 이 화면을
     /// 안 받는다.** 그래서 `press_list` 의 `Down`·`PageDown`·`End` 가 두고 간 자리를
@@ -10980,7 +10980,7 @@ impl SessionView {
     /// ⚠ 목록·표·판(`list`·`table`·`panel`) 모두 자리를 `spec.rows` 로 세므로 한 줄로 접는다.
     /// 글 판(`text`)은 `rows` 가 비어 여기서 일찍 돌아간다 — 그쪽은 위 형제가 본다.
     fn settle_spec_cursor(&mut self) {
-        if self.screens.top() != Some(Screen::PluginView) {
+        if self.screens.top() != Some(Screen::SpecView) {
             return;
         }
         // 띠가 있으면 꼬리의 잇는 줄은 **커서가 못 간다**(안 그리는 줄에 커서가 서면
@@ -11889,7 +11889,7 @@ impl SessionView {
                         None => t(entry.label).to_owned(),
                     },
                     // 서버 표면 줄의 문구는 서버가 준 값을 쓴다.
-                    MenuRow::Plugin(i) => self
+                    MenuRow::Feature(i) => self
                         .screens
                         .surface()
                         .menu_items
@@ -13467,7 +13467,7 @@ impl SessionView {
         //   뒀는데 여기서 안 읽고 있었다 — P4 부터 mdir·ncd·p4changes 가 전부
         //   `스펙 화면` 이라는 한 제목으로 떴다. 어느 판을 열었는지 화면이 말해 주지
         //   않으면 스펙이 제목을 싣는 뜻이 없다). 스펙이 안 주면 종전 폴백 그대로다.
-        let spec_title = (screen == Screen::PluginView)
+        let spec_title = (screen == Screen::SpecView)
             .then(|| self.state.plugin_screen().map(|s| s.say_title()))
             .flatten()
             .filter(|t| !t.is_empty())
@@ -13496,7 +13496,7 @@ impl SessionView {
         let hint = if esc_menu { t(Screen::COMPOSE_HINT_ESC) } else { screen.hint() };
         // 안내도 같다 — 그 판에서 무슨 키가 무엇을 하는지는 기능이 안다
         // (`ncd` 의 `c`, 달력의 `‹` 처럼 판마다 다르다).
-        let spec_hint = (screen == Screen::PluginView)
+        let spec_hint = (screen == Screen::SpecView)
             .then(|| {
                 self.state
                     .plugin_screen()
@@ -13563,7 +13563,7 @@ impl SessionView {
                 .into_iter()
                 .skip(self.screens.scroll())
                 .fold(column, |c, row| c.with_child(self.text(row, 13., palette::FG))),
-            Screen::PluginView => self.render_spec_view(column),
+            Screen::SpecView => self.render_spec_view(column),
             Screen::SearchResults => self.render_search_results(column),
             Screen::Menu => unreachable!("메뉴 막대는 위에서 그린다"),
             Screen::Notices => self.render_notices(column),

@@ -70,12 +70,12 @@ fn fixture() -> Fixture {
 /// 플러그인 기여의 오라클은 전부 이것으로 잰다 — 정적 표가 아니라 **런타임 값이 화면에
 /// 서는 것**이 P2 의 요점이기 때문이다. 픽스처는 `check_fixtures.py` 가 정본과 대조해
 /// 신선도를 지키므로, 여기서 재는 것은 "정본이 지금 내는 그 목록"이 된다.
-fn surface(fx: &Fixture) -> base::PluginSurface {
-    base::PluginSurface {
+fn surface(fx: &Fixture) -> base::FeatureSurface {
+    base::FeatureSurface {
         commands: fx
             .plugin_commands
             .iter()
-            .map(|c| base::PluginCommand {
+            .map(|c| base::FeatureCommand {
                 name: c.name.clone(),
                 desc: c.desc.clone(),
                 cat: c.cat.clone(),
@@ -85,7 +85,7 @@ fn surface(fx: &Fixture) -> base::PluginSurface {
         menu_items: fx
             .plugin_menu_order
             .iter()
-            .map(|key| base::PluginMenuItem {
+            .map(|key| base::FeatureMenuItem {
                 key: key.clone(),
                 label: fx.plugin_menu_labels.get(key).cloned().unwrap_or_default(),
             })
@@ -93,7 +93,7 @@ fn surface(fx: &Fixture) -> base::PluginSurface {
         settings: fx
             .plugin_settings
             .iter()
-            .map(|s| base::PluginSetting {
+            .map(|s| base::FeatureSetting {
                 key: s.key.clone(),
                 cat: s.cat.clone(),
                 kind: s.kind.clone(),
@@ -367,7 +367,7 @@ fn the_hierarchy_reaches_every_menu_entry() {
                     }
                 }
             }
-            MenuRow::Plugin(_) | MenuRow::Separator => {}
+            MenuRow::Feature(_) | MenuRow::Separator => {}
         }
     }
     let orphans: Vec<&str> =
@@ -429,7 +429,7 @@ fn the_plugin_group_sits_where_canon_puts_it() {
     let members: Vec<(&str, &str)> = menu_rows(Some("plugin"), plugins.menu_items.len())
         .into_iter()
         .filter_map(|r| match r {
-            MenuRow::Plugin(i) => plugins
+            MenuRow::Feature(i) => plugins
                 .menu_items
                 .get(i)
                 .map(|item| (item.key.as_str(), item.label.as_str())),
@@ -458,7 +458,7 @@ fn an_empty_surface_removes_the_plugin_group_entirely() {
         "플러그인 기여가 하나도 없는데 `플러그인 ▸` 진입점이 남았다"
     );
     assert!(
-        menu_rows(Some("plugin"), 0).iter().all(|r| !matches!(r, MenuRow::Plugin(_))),
+        menu_rows(Some("plugin"), 0).iter().all(|r| !matches!(r, MenuRow::Feature(_))),
         "빈 표면인데 플러그인 서브메뉴에 줄이 있다"
     );
     // 그리고 최상위는 **그것 말고는 그대로**다(그룹 하나가 빠졌을 뿐).
@@ -665,7 +665,7 @@ fn plugin_settings_and_their_category_show_up() {
     // 그리고 **판의 사이드바 전체**(코어 · 플러그인 · 맨 끝 «키»)가 정본 차례와 **같은가**
     // (pytmux-592 — 종전엔 「부분수열이면 통과」였고, 그래서 «키» 탭이 빠진 채 초록이었다).
     let mut screens = base::Screens::new();
-    screens.set_plugins(plugins.clone());
+    screens.set_surface(plugins.clone());
     screens.open(base::Screen::Settings);
     screens.set_settings_key_rows(base::keymap::settings_key_lines(&[]));
     let want: Vec<&str> = fx.settings_cat_order.iter().map(String::as_str).collect();
@@ -744,7 +744,7 @@ fn the_settings_table_keeps_the_canon_order() {
 // 아니라 **상태를 바꾸는** 명령에는 그 경로가 통째로 틀렸고, 서버는 *"이 플러그인은
 // 화면 스펙을 제공하지 않습니다"* 로 거절한다. 사용자에게는 죽은 줄로 보인다.
 //
-// 그래서 눈으로 세지 않고 **정본에서 뽑아** 센다(`scripts/gen_plugin_client_cmds.py`):
+// 그래서 눈으로 세지 않고 **정본에서 뽑아** 센다(`scripts/gen_client_cmds.py`):
 // 광고된 이름마다 플러그인이 화면 스펙을 내는지 실제로 물어, 안 내는 것을 모은다.
 
 #[derive(Deserialize)]
@@ -759,8 +759,8 @@ struct CmdKinds {
 }
 
 fn cmd_kinds() -> CmdKinds {
-    let raw = include_str!("fixtures/plugin_client_cmds.json");
-    serde_json::from_str(raw).expect("plugin_client_cmds.json 을 못 읽는다")
+    let raw = include_str!("fixtures/client_cmds.json");
+    serde_json::from_str(raw).expect("client_cmds.json 을 못 읽는다")
 }
 
 /// **아직 죽은 줄** — 팔레트에 뜨지만 고르면 아무 일도 안 난다.
@@ -855,7 +855,7 @@ fn the_reported_two_commands_are_alive_now() {
 // 초록인데 사용자에게는 여전히 죽은 줄이다.
 //
 // 그래서 이름을 눈으로 옮기지 않고 정본에게 물어 고정한다
-// (`scripts/gen_plugin_server_actions.py` 가 `server_command` 를 이름마다 실제로 부른다).
+// (`scripts/gen_server_actions.py` 가 `server_command` 를 이름마다 실제로 부른다).
 
 #[derive(serde::Deserialize)]
 struct ServerActions {
@@ -863,7 +863,7 @@ struct ServerActions {
 }
 
 fn server_actions() -> ServerActions {
-    serde_json::from_str(include_str!("fixtures/plugin_server_actions.json"))
+    serde_json::from_str(include_str!("fixtures/server_actions.json"))
         .expect("픽스처를 읽을 수 없다")
 }
 
@@ -873,7 +873,7 @@ fn our_plugin_actions() -> Vec<&'static str> {
     base::keymap::PALETTE
         .iter()
         .filter_map(|e| match e.action {
-            Action::PluginToggle { action } | Action::PluginDo { action } => Some(action),
+            Action::FeatureToggle { action } | Action::FeatureDo { action } => Some(action),
             _ => None,
         })
         .collect()

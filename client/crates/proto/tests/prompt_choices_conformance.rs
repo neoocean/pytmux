@@ -29,18 +29,18 @@ fn fixture() -> Fixture {
 }
 
 /// 서버 표면 그대로 — 플러그인 명령 풀과 선택지 명령.
-fn surface(fx: &Fixture) -> base::PluginSurface {
-    base::PluginSurface {
+fn surface(fx: &Fixture) -> base::FeatureSurface {
+    base::FeatureSurface {
         commands: fx
             .plugin_commands
             .iter()
-            .map(|n| base::PluginCommand { name: n.clone(), ..Default::default() })
+            .map(|n| base::FeatureCommand { name: n.clone(), ..Default::default() })
             .collect(),
         command_options: fx
             .rows
             .iter()
             .filter(|r| r.plugin)
-            .map(|r| base::plugins::PluginCommandOption {
+            .map(|r| base::feature_surface::FeatureCommandOption {
                 name: r.name.clone(),
                 choices: r.choices.clone(),
                 state: String::new(),
@@ -52,7 +52,7 @@ fn surface(fx: &Fixture) -> base::PluginSurface {
 
 fn typed(fx: &Fixture, line: &str) -> Screens {
     let mut s = Screens::new();
-    s.set_plugins(surface(fx));
+    s.set_surface(surface(fx));
     s.open_palette();
     for c in line.chars() {
         s.press(Key::Char(c), Mods::NONE);

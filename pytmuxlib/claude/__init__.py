@@ -1,7 +1,7 @@
 """claude-code 플러그인 — Claude Code 관련 기능 모음.
 
-이 디렉토리를 통째로 지우면 Claude Code 관련 명령/팝업이 명령 검색·자동완성·디스패치
-어디에도 나타나지 않고 조용히 비활성화된다(코어는 plugins 레지스트리로만 호출).
+기능은 늘 실린다(`features.FEATURE_PACKAGES`). 코어는 이 패키지를 `featurecalls_*`·
+`clientfeatures` 의 모듈 함수 호출로만 닿는다. (종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812).
 
 **단계적 추출(staged)**: Claude Code 기능은 매우 방대하고 30Hz 스캔 루프·렌더·토큰
 회계·영속에 깊게 얽혀 있어 여러 단계로 나눠 옮긴다. 이 모듈은 그 첫 단계로 **명령 전용
@@ -1324,10 +1324,9 @@ def server_opts_serialize(server):
     return out
 
 
-# ---- 서버 런타임 훅(코어 serverio/server 가 레지스트리로만 호출) ----
-# 코어는 Claude 서버 로직을 이름으로 부르지 않고 이 훅들로만 닿는다. 각 훅은 동적
-# 합성된 ServerClaudeMixin 메서드(server.<method>)로 위임한다. 디렉토리를 지우면
-# 레지스트리 훅이 no-op 가 되고 코어는 그대로 동작한다(delete-to-disable).
+# ---- 서버 런타임 훅(코어 serverio/server 가 `featurecalls_*` 로 부른다) ----
+# 코어는 Claude 서버 로직을 이 모듈 함수들로 닿는다. 각 훅은 Server 의 정적 베이스
+# ServerClaudeMixin 메서드(server.<method>)로 위임한다(종전 레지스트리 훅 — pytmux-812).
 def server_scan(server, sess, win):
     """30Hz flush 스캔 — 상태/사용량/자동개입 갱신. 변화 있으면 True."""
     return server._scan_claude(sess, win)

@@ -118,8 +118,8 @@ SECTIONS: list[tuple[str, str]] = [
 SECTION_ORDER = {name: i for i, (name, _) in enumerate(SECTIONS)}
 
 
-# 기능 목록은 한 자리(`scripts/feature_list.py`)에서 읽는다 — `FEATURE_PACKAGES` 우선, 없으면 옛
-# `PLUGIN_MODULES`(S13b 가 그 뒷길을 지운다). 문서 빌드는 정본을 import 하지 않는다.
+# 기능 목록은 한 자리(`scripts/feature_list.py`)에서 읽는다 — `features.FEATURE_PACKAGES`(AST).
+# 문서 빌드는 정본을 import 하지 않는다.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from feature_list import feature_modules  # noqa: E402
 

@@ -35,7 +35,7 @@ class _Pane:
         self.pty = _Pty()
 
 
-class _Plugins:
+class _PasteRecorder:
     def __init__(self):
         self.seen = []
 
@@ -47,12 +47,12 @@ class _Srv:
     """`_write_paste` 만 떼어 부른다 — 서버 한 벌을 띄우지 않고 호출부를 단언한다."""
 
     def __init__(self):
-        self.plugins = _Plugins()
+        self.paste_hook = _PasteRecorder()
 
     def _write_paste(self, pane, text):
         # 붙여넣기 부수효과의 자리는 `featurecalls_io.server_paste` 다(pytmux-809 S10) — 이
         # 호출 동안만 기록기로 바꾼다(실 기능은 서버 한 벌을 기대한다).
-        with patched(featurecalls_io, server_paste=self.plugins.server_paste):
+        with patched(featurecalls_io, server_paste=self.paste_hook.server_paste):
             return Server._write_paste(self, pane, text)
 
 
@@ -96,8 +96,8 @@ async def test_plugin_hook_sees_the_cleaned_bytes():
     """프롬프트 추적 훅에도 마커가 안 간다 — 안 그러면 Claude 헤더에 잔해가 남는다."""
     srv, pane = _Srv(), _Pane(bracketed=True)
     srv._write_paste(pane, PAYLOAD)
-    assert srv.plugins.seen and b"\x1b[201~" not in srv.plugins.seen[0], \
-        srv.plugins.seen
+    assert srv.paste_hook.seen and b"\x1b[201~" not in srv.paste_hook.seen[0], \
+        srv.paste_hook.seen
 
 
 async def test_a_normal_paste_is_byte_identical():

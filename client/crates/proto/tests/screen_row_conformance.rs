@@ -2,7 +2,7 @@
 //!
 //! # 왜 있나 (pytmux-33 ⓖ3 · 축 ⑶ 의 마지막 조각 "화면 안의 어휘")
 //!
-//! 옆의 둘은 여기까지 온다: `plugin_screen_conformance.rs` 가 *"이 **모양**을 GUI 가
+//! 옆의 둘은 여기까지 온다: `spec_screen_conformance.rs` 가 *"이 **모양**을 GUI 가
 //! 아나"*, `tests/test_plugin_do_wiring.py`(파이썬 쪽)가 *"이 화면이 내는 `do` 를
 //! 정본이 다 받나"*. 그 다음 물음 — *"그 화면 **안**의 낱말이 갈리지 않았나"* — 은
 //! 이슈가 자리를 적어 두고 비워 둔 칸이었다.
@@ -20,7 +20,7 @@
 //!
 //! # 왜 GUI 의 **원문**을 읽나
 //!
-//! 옆 파일(`plugin_screen_conformance.rs`)의 사정 그대로다: GUI 는 그린 것을 되읽을
+//! 옆 파일(`spec_screen_conformance.rs`)의 사정 그대로다: GUI 는 그린 것을 되읽을
 //! 수 없다(`Scene` 은 글리프 id 만 들고 `pump_headless` 는 렌더를 안 돈다). 그래서
 //! *"이 칸을 읽는 배선이 그 갈래에 있나"* 까지 잰다 — pytmux-133 이 같은 벽에서 쓴
 //! 방편이고, 이 자의 질문에는 정확히 맞다.
@@ -32,7 +32,7 @@
 //! 아니라 **「안 와도 되게 해 뒀다」**여서 결함이 아니다 — 실제로 `"table"` 갈래는
 //! 정본이 그 모양에 안 싣는 `tag` 를 읽는데, 그 줄이 하는 일은 «오면 칠하고 아니면
 //! 기본색»이다. 그것을 갈림으로 세면 이 게이트는 첫날부터 붉고, 상시 적색은 진짜
-//! 갈림이 왔을 때 아무도 안 보게 만든다(`gen_plugin_screens.py` 가 `sites` 에서
+//! 갈림이 왔을 때 아무도 안 보게 만든다(`gen_screens.py` 가 `sites` 에서
 //! 줄 번호를 뺀 것과 같은 규율).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,15 +85,15 @@ const READS: &[(&str, &str)] = &[
 /// · `i18n` — 줄의 글을 우리 로케일로 다시 짓는 **재료**다. 푸는 것은 proto 안의
 ///   `say_label`/`say_cols` 이고, 갈래는 그 함수를 부르는 것으로 이미 지난다.
 /// · `find` — 타이핑 찾기가 견줄 **이름**이다(pytmux-611·612). 그림이 아니라 키 처리의
-///   재료라, 뷰가 키 직전에 core 로 넘기는 자리(`sync_plugin_find`)가 읽는다 — 그 자리가
+///   재료라, 뷰가 키 직전에 core 로 넘기는 자리(`sync_spec_find`)가 읽는다 — 그 자리가
 ///   실제로 읽는지는 아래 `the_typeahead_names_reach_the_core` 가 따로 잰다.
 const ELSEWHERE: &[&str] = &["key", "i18n", "find"];
 
 #[test]
 fn the_typeahead_names_reach_the_core() {
-    let body = match_body(GUI_SRC, "fn sync_plugin_find(&mut self) {");
+    let body = match_body(GUI_SRC, "fn sync_spec_find(&mut self) {");
     assert!(
-        body.contains("r.find.clone()") && body.contains("set_plugin_find("),
+        body.contains("r.find.clone()") && body.contains("set_spec_find("),
         "타이핑 찾기의 줄 이름(`find`)을 core 로 넘기는 자리가 사라졌다 — 그러면 글자를 쳐도 \
          아무 줄로도 안 뛴다"
     );
@@ -207,7 +207,7 @@ fn every_kind_reads_the_row_fields_the_canon_puts_in_it() {
             // 이미 걸러진다 — 여기 오면 정말로 갈래가 없는 것이다.
             panic!(
                 "정본이 `{kind}` 모양에 줄을 싣는데 GUI 에 그 갈래가 없다: {fields:?}\n\
-                 `plugin_screen_conformance.rs` 가 먼저 울어야 하는 자리이기도 하다."
+                 `spec_screen_conformance.rs` 가 먼저 울어야 하는 자리이기도 하다."
             );
         };
         for field in fields {

@@ -103,7 +103,7 @@ i18n.register({
         "pscreen.spec_warns_title": "Claude 경고 이력",
         "pscreen.spec_warns_hint": "↑↓ 이동 · Enter/←→ 펼침·접힘 · Tab 탭 · p세션 · l한도 u/usage · Esc닫기",
         "pscreen.spec_warns_empty": "쌓인 Claude 경고가 없습니다.",
-        "pscreen.spec_warns_nodb": "이 서버는 경고 이력을 안 쌓습니다(claude-code 플러그인 필요).",
+        "pscreen.spec_warns_nodb": "이 서버는 경고 이력을 안 쌓습니다(Claude 기능이 필요합니다).",
         "pscreen.spec_goto_model": "모델·컨텍스트 고르기 →",
         "pscreen.spec_goto_limits": "한도(/usage) 보기 →",
         "pscreen.spec_goto_settings": "시나리오 설정 →",
@@ -161,7 +161,7 @@ i18n.register({
         "pscreen.spec_warns_title": "Claude warning history",
         "pscreen.spec_warns_hint": "↑↓ move · Enter/←→ expand·collapse · Tab tabs · p session · l limit u /usage · Esc close",
         "pscreen.spec_warns_empty": "No Claude warnings recorded.",
-        "pscreen.spec_warns_nodb": "This server keeps no warning history (needs the claude-code plugin).",
+        "pscreen.spec_warns_nodb": "This server keeps no warning history (needs the Claude feature).",
         "pscreen.spec_goto_model": "Pick model/context →",
         "pscreen.spec_goto_limits": "Show limits (/usage) →",
         "pscreen.spec_goto_settings": "Scenario settings →",
@@ -312,7 +312,7 @@ def _detail_spec(server, sess):
     if pane is not None:
         # ⛔ **경로가 진짜 문자열일 때만 읽는다.** 이 함수는 표시용이라 어떤 입력에도
         #    죽으면 안 되고, 실제로 픽스처 생성기가 **MagicMock 서버**로 화면을 전수로
-        #    훑는다(`gen_plugin_client_cmds.py`) — 그때 `_xc_resolve_path` 는 Mock 을
+        #    훑는다(`gen_client_cmds.py`) — 그때 `_xc_resolve_path` 는 Mock 을
         #    돌려주고, 그것을 `open()` 에 넘기면 생성기가 통째로 깨진다(실측).
         try:
             path = server._xc_resolve_path(pane)

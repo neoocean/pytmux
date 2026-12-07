@@ -1,0 +1,6129 @@
+{
+  "_comment": "python3 scripts/gen_feature_surface.py 로 생성. 출처 = pytmuxlib/clientfeatures.py · featurecalls_{life,io,screens}.py(AST — 직접 호출과 S11 라우팅 표) · tests/fixtures/plugin_removal_surface.json(S01 골든) · serverio._plugin_surface.",
+  "features": [
+    "blocks",
+    "calendar",
+    "claude-code",
+    "claude-exit-bang",
+    "claude-name-sync",
+    "claude-prompt-history",
+    "claude-resume",
+    "claude-token-usage-view",
+    "clock",
+    "ime-indicator",
+    "mdir",
+    "ncd",
+    "p4-show-submitted-changelists",
+    "rec"
+  ],
+  "cells": [
+    {
+      "axis": "client",
+      "key": "band_click",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "caps",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "click",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "click",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "client",
+      "key": "close_overlay",
+      "feature": "calendar"
+    },
+    {
+      "axis": "client",
+      "key": "close_overlay",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "client",
+      "key": "close_overlay",
+      "feature": "clock"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "calendar"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "clock"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "mdir"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "ncd"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "p4-show-submitted-changelists"
+    },
+    {
+      "axis": "client",
+      "key": "handle_command",
+      "feature": "rec"
+    },
+    {
+      "axis": "client",
+      "key": "handle_message",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "handle_message",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "handle_message",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "client",
+      "key": "handle_message",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "client",
+      "key": "handle_message",
+      "feature": "mdir"
+    },
+    {
+      "axis": "client",
+      "key": "handle_message",
+      "feature": "ncd"
+    },
+    {
+      "axis": "client",
+      "key": "handle_message",
+      "feature": "p4-show-submitted-changelists"
+    },
+    {
+      "axis": "client",
+      "key": "hit",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "hit",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "calendar"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "clock"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "mdir"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "ncd"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "p4-show-submitted-changelists"
+    },
+    {
+      "axis": "client",
+      "key": "init_state",
+      "feature": "rec"
+    },
+    {
+      "axis": "client",
+      "key": "input_badge",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "key",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "mode_key",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "overlay",
+      "feature": "calendar"
+    },
+    {
+      "axis": "client",
+      "key": "overlay",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "client",
+      "key": "overlay",
+      "feature": "clock"
+    },
+    {
+      "axis": "client",
+      "key": "overlay_covers",
+      "feature": "calendar"
+    },
+    {
+      "axis": "client",
+      "key": "overlay_covers",
+      "feature": "clock"
+    },
+    {
+      "axis": "client",
+      "key": "overlay_key",
+      "feature": "calendar"
+    },
+    {
+      "axis": "client",
+      "key": "panes_changed",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "prompt_text",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "render",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "render",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "render",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "client",
+      "key": "render",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "status",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "status",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "client",
+      "key": "status",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "status_tabs",
+      "feature": "rec"
+    },
+    {
+      "axis": "client",
+      "key": "statusbar",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "statusbar_badges",
+      "feature": "blocks"
+    },
+    {
+      "axis": "client",
+      "key": "statusbar_badges",
+      "feature": "rec"
+    },
+    {
+      "axis": "client",
+      "key": "statusbar_init",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "statusbar_init",
+      "feature": "rec"
+    },
+    {
+      "axis": "client",
+      "key": "statusbar_update",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "statusbar_update",
+      "feature": "rec"
+    },
+    {
+      "axis": "client",
+      "key": "tab_glyph",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "tick",
+      "feature": "calendar"
+    },
+    {
+      "axis": "client",
+      "key": "tick",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "client",
+      "key": "tick",
+      "feature": "clock"
+    },
+    {
+      "axis": "client",
+      "key": "tick",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "unload",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "entry",
+      "key": "_apply_model_config",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "_footer_zone_at",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "_saver_action",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "_saver_display",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "_toggle_remote_control",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "_update_claude",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "calendar_nav",
+      "feature": "calendar"
+    },
+    {
+      "axis": "entry",
+      "key": "interrupt_pane",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "open_claude_warn_info",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "open_model_config",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "open_namesync",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "entry",
+      "key": "open_perm_mode",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "open_prompt_history",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "entry",
+      "key": "open_remote_control",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "open_token_log",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "open_token_saver",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "open_usage_panel",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "entry",
+      "key": "open_usage_view",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "entry",
+      "key": "request_claude_sessions",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "entry",
+      "key": "request_mdir_arc",
+      "feature": "mdir"
+    },
+    {
+      "axis": "entry",
+      "key": "request_mdir_list",
+      "feature": "mdir"
+    },
+    {
+      "axis": "entry",
+      "key": "request_mdir_op",
+      "feature": "mdir"
+    },
+    {
+      "axis": "entry",
+      "key": "request_mdir_view",
+      "feature": "mdir"
+    },
+    {
+      "axis": "entry",
+      "key": "request_nc_find",
+      "feature": "ncd"
+    },
+    {
+      "axis": "entry",
+      "key": "request_nc_list",
+      "feature": "ncd"
+    },
+    {
+      "axis": "entry",
+      "key": "request_p4_changes",
+      "feature": "p4-show-submitted-changelists"
+    },
+    {
+      "axis": "entry",
+      "key": "request_p4_describe",
+      "feature": "p4-show-submitted-changelists"
+    },
+    {
+      "axis": "entry",
+      "key": "set_calendar",
+      "feature": "calendar"
+    },
+    {
+      "axis": "entry",
+      "key": "set_clock",
+      "feature": "clock"
+    },
+    {
+      "axis": "entry",
+      "key": "show_capture_info",
+      "feature": "rec"
+    },
+    {
+      "axis": "entry",
+      "key": "toggle_calendar",
+      "feature": "calendar"
+    },
+    {
+      "axis": "entry",
+      "key": "toggle_clock",
+      "feature": "clock"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "auto-retry->set_claude_auto_retry"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "auto-token-on-exit->set_auto_token_on_exit"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "capture-output->set_capture"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "capture-toggle->set_capture"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "claude-auto-redraw->set_claude_auto_redraw"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "claude-auto-yes->set_claude_auto_yes"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "claude-token-account->set_claude_account"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "claude-token-sync->token_sync"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "claude-usage->refresh_usage"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "ime-indicator->set_ime_indicator"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "prompt-clear->set_prompt_clear"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "prompt-clear-message->set_prompt_clear_message"
+    },
+    {
+      "axis": "golden",
+      "key": "action",
+      "feature": "prompt-history-lines->set_ph_max_lines"
+    },
+    {
+      "axis": "golden",
+      "key": "client-cap",
+      "feature": "blocks"
+    },
+    {
+      "axis": "golden",
+      "key": "client-cap",
+      "feature": "clipboard"
+    },
+    {
+      "axis": "golden",
+      "key": "client-cap",
+      "feature": "cwd"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "about"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "auto-retry"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "auto-token-on-exit"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "automatic-rename"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "bind-key"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "break-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "calendar-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "capture-output"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "capture-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "capture-toggle"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "choose-buffer"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "choose-tree"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-auto-redraw"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-auto-yes"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-detail"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-settings"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-token-account"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-token-debug"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-token-log"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-token-machines"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-token-period"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-token-sessions"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-token-sync"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-usage"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "claude-warn-history"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "clear-history"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "clock-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "close-calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "close-clock"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "close-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "coalesce-repaints"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "commands"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "debug-stats"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "detach-client"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "display-message"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "display-popup"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "exit-empty"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "help"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "history-limit"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "if-shell"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "inactive-dim"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "inactive-dim-ratio"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "join-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "kill-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "kill-server"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "kill-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "lang"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "last-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "layout-list"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "layout-load"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "layout-load-new"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "layout-save"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "list-commands"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "list-keys"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "mdir"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "merge-remote-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "model"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "monitor-activity"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "monitor-bell"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "mouse-help"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "move-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "move-tab-first"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "move-tab-last"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "move-tab-left"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "move-tab-right"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "namesync"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "ncd"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "nest-auto-attach"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "new-claude-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "new-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "next-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "next-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "open-calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "open-clock"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "p4changes"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "paste-buffer"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "paste-clipboard"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "pin-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "pin-toggle"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "pipe-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "plugins"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "previous-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "prompt-clear"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "prompt-clear-message"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "prompt-clear-queue"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "prompt-history"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "prompt-history-lines"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "reconnect"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "redraw"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "remote-attach"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "remote-detach"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "remote-new-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "rename-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "rename-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "resize-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "respawn-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "restart-all"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "restart-check"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "restart-server"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "restore-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "rotate-window"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "run-shell"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "save-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "select-blocks"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "select-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "select-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "select-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "send-escape"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "send-keys"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "set"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "set-hook"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "settings"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "show-hooks"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "show-options"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "single-border"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "source-file"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "split-window"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "strip-box-drawing"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "summary"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "swap-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "swap-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "synchronize-panes"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "turns"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "unbind-key"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "unpin-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "usage-panel"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "usage-view"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "version"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "vt-parser"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "win-mouse-motion"
+    },
+    {
+      "axis": "golden",
+      "key": "command",
+      "feature": "window-size"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "about=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "auto-retry=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "auto-token-on-exit=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "automatic-rename=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "bind-key=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "break-pane=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "calendar-mode=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "capture-output=모니터"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "capture-pane=복사/버퍼"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "capture-toggle=모니터"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "choose-buffer=복사/버퍼"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "choose-tree=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-auto-redraw=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-auto-yes=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-detail=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-resume=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-settings=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-token-account=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-token-debug=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-token-log=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-token-machines=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-token-period=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-token-sessions=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-token-sync=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-usage=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "claude-warn-history=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "clear-history=복사/버퍼"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "clock-mode=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "close-calendar=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "close-clock=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "close-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "coalesce-repaints=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "commands=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "debug-stats=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "detach-client=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "display-message=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "display-popup=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "exit-empty=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "help=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "history-limit=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "if-shell=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "ime-indicator=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "inactive-dim-ratio=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "inactive-dim=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "join-pane=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "kill-pane=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "kill-server=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "kill-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "lang=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "last-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "layout-list=레이아웃"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "layout-load-new=레이아웃"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "layout-load=레이아웃"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "layout-save=레이아웃"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "list-commands=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "list-keys=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "mdir=탐색"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "merge-remote-tab=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "model=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "monitor-activity=모니터"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "monitor-bell=모니터"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "mouse-help=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "move-tab-first=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "move-tab-last=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "move-tab-left=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "move-tab-right=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "move-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "namesync=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "ncd=탐색"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "nest-auto-attach=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "new-claude-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "new-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "next-layout=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "next-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "open-calendar=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "open-clock=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "p4changes=Perforce"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "paste-buffer=복사/버퍼"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "paste-clipboard=복사/버퍼"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "pin-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "pin-toggle=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "pipe-pane=복사/버퍼"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "plugins=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "previous-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "prompt-clear-message=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "prompt-clear-queue=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "prompt-clear=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "prompt-history-lines=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "prompt-history=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "reconnect=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "redraw=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "remote-attach=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "remote-detach=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "remote-new-tab=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "rename-pane=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "rename-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "resize-pane=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "respawn-pane=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "restart-all=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "restart-check=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "restart-server=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "restore-layout=레이아웃"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "rotate-window=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "run-shell=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "save-layout=레이아웃"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "select-blocks=복사/버퍼"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "select-layout=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "select-pane=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "select-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "send-escape=복사/버퍼"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "send-keys=복사/버퍼"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "set-hook=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "set=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "settings=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "show-hooks=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "show-options=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "single-border=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "source-file=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "split-window=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "strip-box-drawing=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "summary=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "swap-pane=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "swap-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "synchronize-panes=패널"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "turns=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "unbind-key=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "unpin-tab=탭"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "usage-panel=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "usage-view=Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "version=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "vt-parser=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "win-mouse-motion=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "command-cat",
+      "feature": "window-size=설정/기타"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "about"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "auto-retry"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "auto-token-on-exit"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "automatic-rename"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "automatic-rename on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "bind-key"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "break-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "calendar-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "capture-output"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "capture-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "capture-pane -S"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "capture-toggle"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "choose-buffer"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "choose-tree"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-auto-redraw"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-auto-yes"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-detail"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-settings"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-token-account"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-token-debug"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-token-log"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-token-machines"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-token-period"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-token-sessions"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-token-sync"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-usage"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "claude-warn-history"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "clear-history"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "clock-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "close-calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "close-clock"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "close-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "coalesce-repaints"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "commands"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "debug-stats"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "detach-client"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "display-message"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "display-popup"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "exit-empty"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "help"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "history-limit"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "if-shell"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "inactive-dim"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "inactive-dim-ratio"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "join-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "join-pane -h"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "kill-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "kill-server"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "kill-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "lang"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "last-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "layout-list"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "layout-load"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "layout-load-new"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "layout-save"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "list-commands"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "list-keys"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "mdir"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "merge-remote-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "model"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "monitor-activity"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "monitor-activity on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "monitor-bell"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "monitor-bell on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "mouse-help"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "move-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "move-tab-first"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "move-tab-last"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "move-tab-left"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "move-tab-right"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "namesync"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "ncd"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "nest-auto-attach"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "new-claude-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "new-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "next-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "next-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "open-calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "open-clock"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "p4changes"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "paste-buffer"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "paste-clipboard"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "pin-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "pin-toggle"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "pipe-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "plugins"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "previous-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "prompt-clear"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "prompt-clear-message"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "prompt-clear-queue"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "prompt-history"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "prompt-history-lines"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "reconnect"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "redraw"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "remote-attach"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "remote-detach"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "remote-new-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "rename-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "rename-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "resize-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "resize-pane -D"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "resize-pane -L"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "resize-pane -R"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "resize-pane -U"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "resize-pane -Z"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "respawn-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "restart-all"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "restart-check"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "restart-server"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "restore-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "rotate-window"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "run-shell"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "save-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-blocks"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-layout even-horizontal"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-layout even-vertical"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-layout main-horizontal"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-layout main-vertical"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-layout tiled"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-pane -D"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-pane -L"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-pane -R"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-pane -U"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "select-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "send-escape"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "send-keys"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set alt-scroll"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set alt-scroll off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set alt-scroll on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set ambiguous-width"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set ambiguous-width auto"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set ambiguous-width narrow"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set ambiguous-width wide"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set claude-command"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set copy-unwrap"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set copy-unwrap off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set copy-unwrap on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set default-path"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set desktop-notify off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set desktop-notify on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mode-keys"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mode-keys emacs"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mode-keys vi"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-debug"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-debug off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-debug on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-copy"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-copy off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-copy on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-copy shift"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-threshold"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-threshold 1"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-threshold 2"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-threshold 3"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-threshold 5"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set mouse-drag-threshold 8"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set prefix"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set remote-title"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set remote-title full"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set remote-title host"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set remote-title name"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set set-clipboard"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set set-clipboard off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set set-clipboard on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set set-titles"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set set-titles off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set set-titles on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set set-titles-string"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status-bg"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status-fg"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status-format"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status-interval"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status-left"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status-position"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status-position bottom"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status-position top"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set status-right"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set strip-box-drawing"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set strip-box-drawing off"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set strip-box-drawing on"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set tab-bar"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set tab-bar always"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set tab-bar auto"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "set-hook"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "settings"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "show-hooks"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "show-options"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "single-border"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "source-file"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "split-window"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "split-window -h"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "split-window -v"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "strip-box-drawing"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "summary"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "swap-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "swap-pane -D"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "swap-pane -U"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "swap-pane -s"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "swap-pane -t"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "swap-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "synchronize-panes"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "turns"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "unbind-key"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "unpin-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "usage-panel"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "usage-view"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "version"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "vt-parser"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "win-mouse-motion"
+    },
+    {
+      "axis": "golden",
+      "key": "completion",
+      "feature": "window-size"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "break_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "calendar-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "choose_tree"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "clock-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "command"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "detach"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "join_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "kill_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "kill_server"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "kill_window"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "layout_load_new"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "layout_load_over"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "layout_save"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "merge_remote_tab"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "mouse_help"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "new_claude_window"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "new_window"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "next_layout"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "next_window"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "prev_window"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "prompt_clear"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "rename_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "rename_window"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "rotate"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "search"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "search_all"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "select_layout"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "settings"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "split_lr"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "split_tb"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "swap_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "sync"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "toggle_pin"
+    },
+    {
+      "axis": "golden",
+      "key": "menu",
+      "feature": "zoom"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "about"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "cal"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "calendar-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "capture-output"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "capture-toggle"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "choose-buffer"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "choose-tree"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-detail"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-sessions"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-settings"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-token-log"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-token-machines"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-token-period"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-token-sessions"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-turns"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-usage"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-warn-history"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "claude-warns"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "clock"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "clock-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "close-cal"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "close-calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "close-clock"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "cr"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "ime"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "last-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "limits"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "list-keys"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "m"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "mdir"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "merge-remote"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "merge-remote-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "mouse"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "mouse-help"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "move-tab-first"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "move-tab-last"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "move-tab-left"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "move-tab-right"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "namesync"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "nc"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "ncd"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "new-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "next-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "next-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "nsync"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "open-cal"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "open-calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "open-clock"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "p4-changes"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "p4changes"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "paste-clipboard"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "ph"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "plan-detail"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "previous-tab"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "prompt-history"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "prompts"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "restart-check"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "restore-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "rotate-window"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "save-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "select-blocks"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "send-escape"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "show-hooks"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "show-options"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "source-file"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "submitted"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "summary"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "token-machines"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "token-period"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "token-sessions"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "token-viewer"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "turns"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "usage"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "usage-clock"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "usage-limits"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "usage-panel"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "usage-view"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "version"
+    },
+    {
+      "axis": "golden",
+      "key": "noarg",
+      "feature": "warn-history"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "auto-retry"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "automatic-rename"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "capture-output"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "capture-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "claude-auto-redraw"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "claude-auto-yes"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "claude-token-debug"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "coalesce-repaints"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "exit-empty"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "history-limit"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "inactive-dim"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "inactive-dim-ratio"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "lang"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "monitor-activity"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "monitor-bell"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "nest-auto-attach"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "ph-lines"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "prompt-clear"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "prompt-history-lines"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "resize-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "select-layout"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "select-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "single-border"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "split-window"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "strip-box-drawing"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "synchronize-panes"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "vt-parser"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "win-mouse-motion"
+    },
+    {
+      "axis": "golden",
+      "key": "option",
+      "feature": "window-size"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "auto-retry="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "auto-retry=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "auto-retry=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "automatic-rename="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "automatic-rename=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "automatic-rename=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "capture-output="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "capture-output=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "capture-output=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "capture-pane="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "capture-pane=-S"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-auto-redraw="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-auto-redraw=corruption"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-auto-redraw=idle"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-auto-redraw=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-auto-yes="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-auto-yes=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-auto-yes=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-token-debug="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-token-debug=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "claude-token-debug=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "coalesce-repaints="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "coalesce-repaints=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "coalesce-repaints=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "exit-empty="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "exit-empty=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "exit-empty=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "history-limit=1000"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "history-limit=10000"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "history-limit=100000"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "history-limit=2000"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "history-limit=20000"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "history-limit=5000"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "history-limit=50000"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "inactive-dim-ratio=0.10"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "inactive-dim-ratio=0.18"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "inactive-dim-ratio=0.30"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "inactive-dim-ratio=0.45"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "inactive-dim="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "inactive-dim=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "inactive-dim=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "lang=en"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "lang=ko"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "monitor-activity="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "monitor-activity=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "monitor-activity=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "monitor-bell="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "monitor-bell=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "monitor-bell=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "nest-auto-attach="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "nest-auto-attach=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "nest-auto-attach=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "ph-lines=1"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "ph-lines=2"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "ph-lines=3"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "prompt-clear="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "prompt-clear=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "prompt-clear=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "prompt-history-lines=1"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "prompt-history-lines=2"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "prompt-history-lines=3"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "resize-pane=-D"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "resize-pane=-L"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "resize-pane=-R"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "resize-pane=-U"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "resize-pane=-Z"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "select-layout=even-horizontal"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "select-layout=even-vertical"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "select-layout=main-horizontal"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "select-layout=main-vertical"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "select-layout=tiled"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "select-pane=-D"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "select-pane=-L"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "select-pane=-R"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "select-pane=-U"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "single-border="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "single-border=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "single-border=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "split-window=-h"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "split-window=-v"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "strip-box-drawing="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "strip-box-drawing=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "strip-box-drawing=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "synchronize-panes="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "synchronize-panes=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "synchronize-panes=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "vt-parser=native"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "vt-parser=pyte"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "win-mouse-motion="
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "win-mouse-motion=off"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "win-mouse-motion=on"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "window-size=focused"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "window-size=largest"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "window-size=latest"
+    },
+    {
+      "axis": "golden",
+      "key": "option-choice",
+      "feature": "window-size=smallest"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "coalesce_repaints"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "disabled_plugins"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "exit_empty"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "history_limit"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "nest_auto_attach"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "plugin_opts"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "remote_allowed_hosts"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "single_border"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "usage_refresh_sec"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "vt_parser"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "win_mouse_motion"
+    },
+    {
+      "axis": "golden",
+      "key": "opts",
+      "feature": "window_size"
+    },
+    {
+      "axis": "golden",
+      "key": "overview",
+      "feature": "claude"
+    },
+    {
+      "axis": "golden",
+      "key": "overview",
+      "feature": "cmd"
+    },
+    {
+      "axis": "golden",
+      "key": "overview",
+      "feature": "id"
+    },
+    {
+      "axis": "golden",
+      "key": "overview",
+      "feature": "remote"
+    },
+    {
+      "axis": "golden",
+      "key": "overview",
+      "feature": "title"
+    },
+    {
+      "axis": "golden",
+      "key": "overview",
+      "feature": "tokens"
+    },
+    {
+      "axis": "golden",
+      "key": "overview",
+      "feature": "usage"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "break-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "cal"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "calendar-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "capture-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "clear-history"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "clock-mode"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "close-cal"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "close-calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "close-clock"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "join-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "kill-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "open-cal"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "open-calendar"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "open-clock"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "paste-buffer"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "paste-clipboard"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "ph"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "pipe-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "prompt-history"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "prompts"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "rename-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "resize-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "respawn-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "select-blocks"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "select-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "send-escape"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "send-keys"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "split-window"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "summary"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "swap-pane"
+    },
+    {
+      "axis": "golden",
+      "key": "pane-scoped",
+      "feature": "usage-view"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "auto_token_on_exit"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "capture"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "claude_auto_redraw"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "claude_auto_retry"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "claude_auto_yes"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "claude_long_turn_sec"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "claude_repeat_alert"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "claude_statusline_bridge"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "ime_show"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "namesync_rules"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "ph_max_lines"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "prompt_clear_message"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "shell_integration"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "token_debug"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "token_sync"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "token_sync_accounts"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "token_sync_encrypt"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "token_sync_sec"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-opts",
+      "feature": "token_sync_url"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "_claude"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "_claude_session_id"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "_claude_usage"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "_ph_history"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "_ph_ids"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "_ph_next_id"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "_session_tokens"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "_tok_state"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "last_prompt"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "pending_prompts"
+    },
+    {
+      "axis": "golden",
+      "key": "plugin-state",
+      "feature": "prompt_clear_mode"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "copy_range"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "cycle_layout"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "cycle_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "fold"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "jump_prompt"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "kill_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "last_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "next_window"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "paste"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "paste_buffer"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "prev_window"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "rename_window"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_buffers"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_content"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_mdir_arc"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_mdir_list"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_mdir_op"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_mdir_view"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_nc_find"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_nc_list"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_redraw"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "request_token_log"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "resize"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "resize_dir"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "respawn_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "rotate"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "select_layout"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "select_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "select_pane_id"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "set_pane_title"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "set_prompt_clear"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "set_sync"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "split"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "swap_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "swap_pane_to"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "token_sync"
+    },
+    {
+      "axis": "golden",
+      "key": "relay",
+      "feature": "zoom"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "alt-scroll"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "ambiguous-width"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "automatic-rename"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "claude-command"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "claude-settings"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "claude-token-log"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "coalesce-repaints"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "copy-unwrap"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "default-path"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "desktop-notify"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "exit-empty"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "history-limit"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "inactive-dim"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "inactive-dim-ratio"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "language"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "list-keys"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "mode-keys"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "model"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "monitor-activity"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "monitor-bell"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "mouse"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "mouse-drag-copy"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "mouse-drag-threshold"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "nest-auto-attach"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "pane-border-status"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "plugins"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "prefix"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "remote-title"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "set-clipboard"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "set-titles"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "single-border"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "status-bg"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "status-fg"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "status-interval"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "status-left"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "status-position"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "status-right"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "strip-box-drawing"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "synchronize-panes"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "tab-bar"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "vt-parser"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "win-mouse-motion"
+    },
+    {
+      "axis": "golden",
+      "key": "setting",
+      "feature": "window-size"
+    },
+    {
+      "axis": "golden",
+      "key": "setting-cat",
+      "feature": "Claude"
+    },
+    {
+      "axis": "golden",
+      "key": "setting-cat",
+      "feature": "고급"
+    },
+    {
+      "axis": "golden",
+      "key": "setting-cat",
+      "feature": "동작"
+    },
+    {
+      "axis": "golden",
+      "key": "setting-cat",
+      "feature": "상태줄"
+    },
+    {
+      "axis": "golden",
+      "key": "setting-cat",
+      "feature": "입력"
+    },
+    {
+      "axis": "golden",
+      "key": "setting-cat",
+      "feature": "키"
+    },
+    {
+      "axis": "golden",
+      "key": "setting-cat",
+      "feature": "표시"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "active_pane"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "auto_rename"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "auto_token_on_exit"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "boot_id"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "border_status"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "capture"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "capture_path"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "capture_size"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_account"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_account_full"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_active"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_auto_redraw"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_auto_retry"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_auto_yes"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_long_turn_sec"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_model"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_repeat_alert"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_retry"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_tokens"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_usage"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_warn"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_warn_kind"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "claude_warn_n"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "coalesce_repaints"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "disabled_plugins"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "exit_empty"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "history_limit"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "ime_show"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "monitor_activity"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "monitor_bell"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "nest_auto_attach"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "pane_title"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "panes_claude"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "ph_max_lines"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "ph_panes"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "plugins"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "prompt_clear"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "prompt_clear_queue"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "session"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "single_border"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "sync"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "t"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "tok5h_pct"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "tok7d_pct"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "token_debug"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "usage_age_sec"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "usage_limits"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "vt_parser"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "week_sonnet_pct"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "win_mouse_motion"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "window_size"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "windows"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "xc_totals"
+    },
+    {
+      "axis": "golden",
+      "key": "status",
+      "feature": "zoomed"
+    },
+    {
+      "axis": "golden",
+      "key": "status-window",
+      "feature": "active"
+    },
+    {
+      "axis": "golden",
+      "key": "status-window",
+      "feature": "activity"
+    },
+    {
+      "axis": "golden",
+      "key": "status-window",
+      "feature": "bell"
+    },
+    {
+      "axis": "golden",
+      "key": "status-window",
+      "feature": "claude"
+    },
+    {
+      "axis": "golden",
+      "key": "status-window",
+      "feature": "claude_done"
+    },
+    {
+      "axis": "golden",
+      "key": "status-window",
+      "feature": "index"
+    },
+    {
+      "axis": "golden",
+      "key": "status-window",
+      "feature": "name"
+    },
+    {
+      "axis": "golden",
+      "key": "status-window",
+      "feature": "pinned"
+    },
+    {
+      "axis": "golden",
+      "key": "status-window",
+      "feature": "wid"
+    },
+    {
+      "axis": "golden",
+      "key": "upstream-cap",
+      "feature": "blocks"
+    },
+    {
+      "axis": "golden",
+      "key": "upstream-cap",
+      "feature": "claude"
+    },
+    {
+      "axis": "golden",
+      "key": "upstream-cap",
+      "feature": "cwd"
+    },
+    {
+      "axis": "io",
+      "key": "claude_command",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "claude_request",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "ime_command",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "io",
+      "key": "mdir_request",
+      "feature": "mdir"
+    },
+    {
+      "axis": "io",
+      "key": "namesync_request",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "io",
+      "key": "ncd_request",
+      "feature": "ncd"
+    },
+    {
+      "axis": "io",
+      "key": "p4changes_request",
+      "feature": "p4-show-submitted-changelists"
+    },
+    {
+      "axis": "io",
+      "key": "pane_blocks",
+      "feature": "blocks"
+    },
+    {
+      "axis": "io",
+      "key": "pane_blocks",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "pane_blocks_changed",
+      "feature": "blocks"
+    },
+    {
+      "axis": "io",
+      "key": "pane_blocks_changed",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "pane_claude_tail",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "plugin_command_action",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "plugin_command_action",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "io",
+      "key": "plugin_command_action",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "io",
+      "key": "plugin_command_action",
+      "feature": "rec"
+    },
+    {
+      "axis": "io",
+      "key": "prompthistory_command",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "io",
+      "key": "rec_command",
+      "feature": "rec"
+    },
+    {
+      "axis": "io",
+      "key": "resume_request",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "io",
+      "key": "server_control",
+      "feature": "blocks"
+    },
+    {
+      "axis": "io",
+      "key": "server_control",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "server_input",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "server_input",
+      "feature": "claude-exit-bang"
+    },
+    {
+      "axis": "io",
+      "key": "server_input",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "io",
+      "key": "server_input_filter",
+      "feature": "claude-exit-bang"
+    },
+    {
+      "axis": "io",
+      "key": "server_pane_overview",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "server_paste",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "server_paste",
+      "feature": "claude-exit-bang"
+    },
+    {
+      "axis": "io",
+      "key": "server_paste",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "io",
+      "key": "server_pty_output",
+      "feature": "rec"
+    },
+    {
+      "axis": "io",
+      "key": "server_scan",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "server_scan",
+      "feature": "claude-exit-bang"
+    },
+    {
+      "axis": "io",
+      "key": "server_scan",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "io",
+      "key": "server_status",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "server_status",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "io",
+      "key": "server_status",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "io",
+      "key": "server_status",
+      "feature": "rec"
+    },
+    {
+      "axis": "life",
+      "key": "pane_closing",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "pane_cwd",
+      "feature": "blocks"
+    },
+    {
+      "axis": "life",
+      "key": "pane_env",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "pane_init",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "pane_init",
+      "feature": "claude-exit-bang"
+    },
+    {
+      "axis": "life",
+      "key": "pane_init",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "life",
+      "key": "pane_osc",
+      "feature": "blocks"
+    },
+    {
+      "axis": "life",
+      "key": "pane_osc",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "pane_reset",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "pane_reset",
+      "feature": "claude-exit-bang"
+    },
+    {
+      "axis": "life",
+      "key": "pane_reset",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "life",
+      "key": "pane_reset",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "life",
+      "key": "pane_restore",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "pane_restore",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "life",
+      "key": "pane_restore",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "life",
+      "key": "pane_serialize",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "pane_serialize",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "life",
+      "key": "pane_serialize",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "life",
+      "key": "server_background",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "server_init",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "server_init",
+      "feature": "rec"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_init",
+      "feature": "blocks"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_init",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_init",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_init",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_init",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_init",
+      "feature": "rec"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_serialize",
+      "feature": "blocks"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_serialize",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_serialize",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_serialize",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_serialize",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "life",
+      "key": "server_opts_serialize",
+      "feature": "rec"
+    },
+    {
+      "axis": "life",
+      "key": "server_shutdown",
+      "feature": "rec"
+    },
+    {
+      "axis": "life",
+      "key": "server_usage_refresh",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "life",
+      "key": "shell_launch",
+      "feature": "blocks"
+    },
+    {
+      "axis": "life",
+      "key": "upstream_caps",
+      "feature": "blocks"
+    },
+    {
+      "axis": "life",
+      "key": "upstream_caps",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "route",
+      "key": "BADGES",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "route",
+      "key": "BADGES",
+      "feature": "rec"
+    },
+    {
+      "axis": "route",
+      "key": "CELLS",
+      "feature": "calendar"
+    },
+    {
+      "axis": "route",
+      "key": "CELLS",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "route",
+      "key": "CELLS",
+      "feature": "clock"
+    },
+    {
+      "axis": "route",
+      "key": "CELLS",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "route",
+      "key": "DIM",
+      "feature": "calendar"
+    },
+    {
+      "axis": "route",
+      "key": "DIM",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "route",
+      "key": "DIM",
+      "feature": "clock"
+    },
+    {
+      "axis": "route",
+      "key": "NATIVE",
+      "feature": "calendar"
+    },
+    {
+      "axis": "route",
+      "key": "NATIVE",
+      "feature": "clock"
+    },
+    {
+      "axis": "route",
+      "key": "OVERLAY_ACTION",
+      "feature": "calendar"
+    },
+    {
+      "axis": "route",
+      "key": "SCREEN_CLOSED",
+      "feature": "mdir"
+    },
+    {
+      "axis": "route",
+      "key": "SCREEN_OWNERS",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "route",
+      "key": "SCREEN_OWNERS",
+      "feature": "claude-name-sync"
+    },
+    {
+      "axis": "route",
+      "key": "SCREEN_OWNERS",
+      "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "route",
+      "key": "SCREEN_OWNERS",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "route",
+      "key": "SCREEN_OWNERS",
+      "feature": "mdir"
+    },
+    {
+      "axis": "route",
+      "key": "SCREEN_OWNERS",
+      "feature": "ncd"
+    },
+    {
+      "axis": "route",
+      "key": "SCREEN_OWNERS",
+      "feature": "p4-show-submitted-changelists"
+    },
+    {
+      "axis": "route",
+      "key": "TRIGGERS",
+      "feature": "calendar"
+    },
+    {
+      "axis": "route",
+      "key": "TRIGGERS",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-perm-mode"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-remote-control"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-settings"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-token-log"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-token-machines"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-token-period"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-token-sessions"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-turn-detail"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-turns"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-usage-panel"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "claude-warn-history"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "model"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-code",
+      "feature": "pc-queue"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-name-sync",
+      "feature": "namesync"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-name-sync",
+      "feature": "namesync-form"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-prompt-history",
+      "feature": "prompt-history"
+    },
+    {
+      "axis": "screen",
+      "key": "claude-resume",
+      "feature": "claude-resume"
+    },
+    {
+      "axis": "screen",
+      "key": "mdir",
+      "feature": "mdir"
+    },
+    {
+      "axis": "screen",
+      "key": "mdir",
+      "feature": "mdir-arc"
+    },
+    {
+      "axis": "screen",
+      "key": "mdir",
+      "feature": "mdir-ow"
+    },
+    {
+      "axis": "screen",
+      "key": "ncd",
+      "feature": "ncd"
+    },
+    {
+      "axis": "screen",
+      "key": "p4-show-submitted-changelists",
+      "feature": "p4changes"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_badges",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_badges",
+      "feature": "rec"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_cells",
+      "feature": "calendar"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_cells",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_cells",
+      "feature": "clock"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_cells",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_dim_panes",
+      "feature": "calendar"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_dim_panes",
+      "feature": "claude-token-usage-view"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_dim_panes",
+      "feature": "clock"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_native",
+      "feature": "calendar"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_native",
+      "feature": "clock"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_overlay_action",
+      "feature": "calendar"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_screen",
+      "feature": "-"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_screen_closed",
+      "feature": "mdir"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_triggers",
+      "feature": "calendar"
+    },
+    {
+      "axis": "screens",
+      "key": "plugin_triggers",
+      "feature": "claude-code"
+    }
+  ],
+  "bridges": [
+    "plugin_surface.command_options",
+    "plugin_surface.commands",
+    "plugin_surface.menu_items",
+    "plugin_surface.noarg",
+    "plugin_surface.pane_scoped",
+    "plugin_surface.setting_cats",
+    "plugin_surface.settings",
+    "plugin_badges",
+    "plugin_cells",
+    "plugin_command_action",
+    "plugin_dim_panes",
+    "plugin_native",
+    "plugin_overlay_action",
+    "plugin_screen",
+    "plugin_screen_closed",
+    "plugin_triggers"
+  ]
+}

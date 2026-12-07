@@ -1,14 +1,9 @@
 """REC(패널 출력 캡처) 플러그인 — 각 패널 raw PTY 출력을 무손실 기록한다.
 
-코어(server/serverpty/serverio/serverpersist)는 캡처를 **이름으로 직접 부르지 않고**
-레지스트리 훅으로만 닿는다. 이 디렉토리를 지우면:
-- `server_mixin()` 이 빠져 캡처 메서드(`_capture_write`/`set_capture`/`capture_dir` 등)가
-  Server 에서 사라지고,
-- `server_pty_output` 훅이 no-op 라 코어 PTY 루프가 바이트를 그냥 흘려보내며(기록 안 함),
-- `server_status` 가 빠져 status 에 `capture*` 키가 안 실리고(클라 배지·팝업도 데이터
-  부재로 자동 비활성),
-- `capture-output`/`capture-toggle` 명령이 검색·자동완성·디스패치 어디에도 안 나타난다.
-코어는 **에러 없이** 그대로 동작한다(delete-to-disable). 참고: docs/internal/REC_SCENARIO.md.
+코어(server/serverpty/serverio/serverpersist)는 캡처를 `featurecalls_*` 의 모듈 함수
+호출(`server_pty_output`·`server_status`·`server_command` …)과 Server 의 정적 베이스
+`ServerRecMixin` 으로 닿는다. (종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812).
+참고: docs/internal/REC_SCENARIO.md.
 
 무게 규칙: 이 모듈은 `textual`/`rich` 를 import 하지 않는다(서버도 features.import_all() 로 같은
 코드를 읽는다). 서버 믹스인은 `server_mixin()` 이 지연 import 한다.
@@ -41,8 +36,7 @@ NAME = "rec"
 # ---- 서버 측 ----
 def server_init(server):
     """Server.__init__ 1회 훅 — 캡처 런타임 상태(열린 파일 핸들 맵)를 설치한다
-    (코어 server.__init__ 에서 이전). 디렉토리 삭제 시 no-op 라 코어 server 엔 이
-    상태가 안 생기고, 읽는 캡처 메서드도 함께 사라진다(delete-to-disable).
+    (코어 server.__init__ 에서 이전 · `featurecalls_life.server_init` 이 부른다).
     (계약 테스트가 server=None 을 넘기는 경우를 대비해 방어한다.)"""
     if server is None:
         return

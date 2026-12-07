@@ -3,7 +3,7 @@
 # 왜 이 자리를 재나 (pytmux-33 ⓖ3 · 축 ⑶ "플러그인 화면·클릭존" 의 남은 절반)
 
 ⓖ3(전면 1:1 대조)이 "못 재는 축" 넷을 셌고, 그중 플러그인 축은 두 걸음이다.
-첫 걸음(**화면 모양** `kind` 이 GUI 에 다 있나)은 `gen_plugin_screens.py` 가 세웠다.
+첫 걸음(**화면 모양** `kind` 이 GUI 에 다 있나)은 `gen_screens.py` 가 세웠다.
 그 다음 걸음 — *"그 화면 안에서 키를 눌렀을 때 무슨 일이 나나"* — 은 아직 아무도
 안 쟀고, 이슈가 그 자리에 적어 둔 물음이 이것이다:
 
@@ -11,7 +11,7 @@
     그러니 물을 것은 "GUI 가 그 이름을 아나"가 아니라
     **"정본이 내는 `do` 를 정본이 다 받나"** 다.
 
-선언형 화면 스펙(`Registry.plugin_screen`)의 `keys` 표는 `{키: do 이름}` 이고, 클라는
+선언형 화면 스펙(`featurecalls_screens.plugin_screen` — 종전 `Registry.plugin_screen`)의 `keys` 표는 `{키: do 이름}` 이고, 클라는
 그 표에 있는 키만 먹어 `plugin_action` 으로 **이름 그대로** 되돌려 보낸다. 받는 쪽이
 그 이름을 모르면 핸들러는 `None` 을 돌려주고 — **아무 일도 안 난다.** 알림도 없다.
 그것이 이 저장소가 "상습 결함" 이라 부르는 그 부류다(ⓡ `close-clock` · pytmux-20 ·
@@ -24,8 +24,8 @@
 
 # 어떻게 재나 — 왜 부르지 않고 읽나
 
-옆 자(`gen_plugin_server_actions.py`)는 정본을 **불러서** 판정하지만, 여기서는 그
-길이 `gen_plugin_screens.py` 머리말이 적은 것과 **같은 이유로** 막힌다:
+옆 자(`gen_server_actions.py`)는 정본을 **불러서** 판정하지만, 여기서는 그
+길이 `gen_screens.py` 머리말이 적은 것과 **같은 이유로** 막힌다:
 
  · 스펙을 내는 자리의 절반이 **비동기**다(`mdir`·`ncd`·`p4changes`·`claude-resume` 가
    코루틴/Future 를 준다). 인형에 대고 불러도 `keys` 가 든 dict 는 안 나온다.
@@ -83,7 +83,7 @@
   ⛔ 그 둘을 되돌리면 22.5초 × 오라클 셋이 된다 — 게이트가 1분 반을 더 먹는다.
 
 지금 이 자는 아무것도 안 고친다 — 값은 **다음에 갈릴 때** 나온다
-(`gen_plugin_screens.py` 가 화면 모양에서 그랬던 것과 같은 자리다).
+(`gen_screens.py` 가 화면 모양에서 그랬던 것과 같은 자리다).
 """
 
 import ast
@@ -92,9 +92,9 @@ import os
 # ⛔ `harness` 를 안 읽는다 — 이 자는 **소스만** 읽으므로 정본을 import 할 이유가 없고,
 #    import 하면 재는 쪽이 재는 대상을 띄우게 된다(pytmux-194 가 그 값을 치렀다).
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGINS = os.path.join(ROOT, "pytmuxlib", "plugins")
+FEATURES_PY = os.path.join(ROOT, "pytmuxlib", "features.py")
 
-#: 화면 스펙임을 알아보는 표식 — 정본 훅의 계약이 정한 값이다(`Registry.plugin_screen`).
+#: 화면 스펙임을 알아보는 표식 — 정본 훅의 계약이 정한 값이다(`featurecalls_screens.plugin_screen` — 종전 `Registry.plugin_screen`).
 SPEC_MARK = "plugin_screen"
 
 
@@ -165,7 +165,7 @@ def _names_of(value):
 
 def _enclosing(tree):
     """`{자식 노드: 그 노드를 품은 «가장 안쪽» 함수}` — `id`·`keys` 가 매개변수인지
-    가리려면 필요하다(`gen_plugin_screens.py` 와 같은 처방).
+    가리려면 필요하다(`gen_screens.py` 와 같은 처방).
 
     ⚠ 한 번만 내려간다. 「함수마다 그 아래를 다시 훑기」로 지으면 큰 파일에서 제곱이
     되고, 이 꾸러미에는 1,800줄짜리가 있다 — 실측으로 조사 한 번이 22.5초였다."""
@@ -355,7 +355,7 @@ def _emitters(rel, tree, consts):
 
         # 공장(스펙을 한 곳에서 짓는 함수) — **정의한 파일 안에서** 호출부를 찾는다.
         # 이름만으로 넓히면 남의 동명 함수를 끌어와 거짓 실패를 만든다
-        # (`gen_plugin_screens.py` 가 실측으로 물린 자리 그대로).
+        # (`gen_screens.py` 가 실측으로 물린 자리 그대로).
         if fn is None:
             unres.append(f"{where} — 매개변수인데 품은 함수가 없다")
             continue
@@ -595,24 +595,21 @@ _CACHE = {}
 
 
 def _package_dirs():
-    """`[(꾸러미 이름, 디렉터리)]` — **기능 목록(`PLUGIN_MODULES`) 전부** + `plugins/` 아래 디렉터리.
+    """`[(꾸러미 이름, 디렉터리)]` — **기능 목록(`features.FEATURE_PACKAGES`) 전부**.
 
-    기능 패키지는 `plugins/` 밖으로 이사했다(pytmux-805 S06). 디렉터리만 훑으면 이사한 것이
-    조용히 빠져 모집단이 줄므로 목록은 정본에서 **소스로 읽는다**(`harness`·`plugins` 를
-    import 하지 않는다 — 위 ⛔). 이름은 모듈 경로의 마지막 마디다(`pytmuxlib.rec` → `rec`)."""
-    with open(os.path.join(PLUGINS, "__init__.py"), encoding="utf-8") as fp:
+    기능 패키지는 `plugins/` 밖으로 이사했고(pytmux-805 S06) 옛 `plugins/` 레지스트리는
+    S13b(pytmux-812)에서 지워졌다. 디렉터리만 훑으면 모집단이 조용히 줄므로 목록은 정본에서
+    **소스로 읽는다**(`harness`·`features` 를 import 하지 않는다 — 위 ⛔). 이름은 모듈 경로의
+    마지막 마디다(`pytmuxlib.rec` → `rec`)."""
+    with open(FEATURES_PY, encoding="utf-8") as fp:
         tree = ast.parse(fp.read())
     mods = None
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
-                isinstance(t, ast.Name) and t.id == "PLUGIN_MODULES" for t in node.targets):
+                isinstance(t, ast.Name) and t.id == "FEATURE_PACKAGES" for t in node.targets):
             mods = ast.literal_eval(node.value)
-    assert mods, "PLUGIN_MODULES 를 못 읽었다 — 기능 목록 없이는 모집단을 못 센다"
+    assert mods, "FEATURE_PACKAGES 를 못 읽었다 — 기능 목록 없이는 모집단을 못 센다"
     found = {}
-    for name in sorted(os.listdir(PLUGINS)):
-        pkg = os.path.join(PLUGINS, name)
-        if os.path.isdir(pkg):
-            found[name] = pkg
     for mod in mods:
         parts = mod.split(".")
         found.setdefault(parts[-1], os.path.join(ROOT, *parts))

@@ -4,9 +4,9 @@
 
 기능(블록·달력·Claude·시계·IME·mdir·ncd·p4·REC …)은 코어 패키지다 — 늘 실리고, 코어는
 각 기능의 **모듈 함수**를 직접 부른다(`featurecalls_life`·`featurecalls_io`·
-`featurecalls_screens`·`clientfeatures`). 종전의 `PLUGIN` 싱글턴 객체와 그것을 훑던
-레지스트리(`pytmuxlib/plugins/__init__.py` 의 `Registry`)는 걷혔다(레지스트리 모듈 자체는
-S13b 에서 지운다).
+`featurecalls_screens`·`clientfeatures`). 종전의 `PLUGIN` 싱글턴 객체(S13a)와 그것을 훑던
+레지스트리(`pytmuxlib/plugins/__init__.py` 의 `Registry` · S13b)는 지워졌다 — 되살아나면
+`tests/test_plugins_retired.py` 가 운다.
 
 그래서 이 모듈이 하는 일은 둘뿐이다.
 

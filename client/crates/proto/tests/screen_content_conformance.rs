@@ -55,7 +55,7 @@ const COVERAGE: &[(Screen, Rows)] = &[
     (Screen::Layouts, Here),
     (Screen::Notices, By("notice_levels_conformance.rs")),
     (Screen::Menu, By("category_conformance.rs")),
-    (Screen::PluginView, PerPlugin("screen_row_conformance.rs")),
+    (Screen::SpecView, PerPlugin("screen_row_conformance.rs")),
     (Screen::Options, Here),
     (Screen::Hooks, By("hook_events_conformance.rs")),
     (Screen::InfoTabs, Here),

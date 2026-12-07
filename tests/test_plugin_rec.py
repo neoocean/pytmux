@@ -1,28 +1,16 @@
-"""REC(패널 출력 캡처) 플러그인 — 동작 + delete-to-disable 계약(docs/internal/REC_SCENARIO.md).
+"""REC(패널 출력 캡처) 기능 — 동작 + 표 계약(docs/internal/REC_SCENARIO.md).
 
-REC 서버 본체는 `plugins/rec/` 로 추출됐다. 디렉토리를 지우면(=registry 에서 제외):
-캡처 명령·서버 믹스인·PTY 출력 훅·status 필드가 전부 사라지고 코어는 바이트를 그냥
-흘려보낸다(기록 안 함). 코어 잔류는 토큰 DB 가 쓰는 `_capture_id`/`PROJECT_DIR` 뿐.
+REC 서버 본체는 기능 패키지 `pytmuxlib/rec/` 다. 코어 잔류는 토큰 DB 가 쓰는
+`_capture_id`/`PROJECT_DIR` 뿐. (종전 «디렉토리를 지우면 전부 사라진다» delete-to-disable
+단언 둘은 레지스트리와 함께 S13b · pytmux-812 에서 은퇴 — 개념 소멸.)
 """
 import json
 import os
 import tempfile
 
 from harness import server_only, teardown
-from pytmuxlib import featurecalls_io, plugins
-
-
-def _registry_without_rec():
-    """rec 플러그인을 뺀 Registry — 디렉토리 삭제(delete-to-disable)와 동치."""
-    found = plugins._discover()
-    return plugins.Registry([p for p in found
-                             if getattr(p, "NAME", "") != "rec"])
-
-
-def _registry_only_rec():
-    found = plugins._discover()
-    return plugins.Registry([p for p in found
-                             if getattr(p, "NAME", "") == "rec"])
+from pytmuxlib import featurecalls_io
+from pytmuxlib import rec as _rec   # 기능 모듈(종전 레지스트리의 `PLUGIN`)
 
 
 # ── 동작(플러그인 존재) ──────────────────────────────────────────────────────
@@ -118,11 +106,13 @@ async def test_rec_status_fields_present_when_on():
         await teardown(srv, task, sock)
 
 
-# ── delete-to-disable 계약(rec 제외) ────────────────────────────────────────
+# ── 표 계약 ─────────────────────────────────────────────────────────────────
+# (S13b · pytmux-812) 레지스트리와 함께 은퇴(«개념 소멸» — 짝 없음):
+#   `test_rec_disabled_removes_all_touchpoints` · `test_rec_disabled_client_noop`.
 async def test_rec_present_sanity():
-    """전제: 정상 상태에선 rec 가 캡처 명령·서버 믹스인을 실제로 기여한다."""
-    reg = _registry_only_rec()
-    assert any(getattr(p, "NAME", "") == "rec" for p in reg.plugins)
+    """전제: rec 가 캡처 명령·서버 믹스인을 실제로 기여한다."""
+    from pytmuxlib import features
+    assert _rec.NAME == "rec" and _rec.__name__ in features.FEATURE_PACKAGES
     from pytmuxlib import clientutil as cu       # 명령 줄은 도구 표다(pytmux-807 S08)
     names = {n for (n, *_rest) in cu.TOOL_COMMANDS}
     assert "capture-output" in names, names
@@ -131,31 +121,11 @@ async def test_rec_present_sanity():
     assert issubclass(Server, ServerRecMixin)
 
 
-async def test_rec_disabled_removes_all_touchpoints():
-    """rec 디렉토리 삭제 동치 — 캡처 명령·믹스인·PTY 훅·status 필드가 전부 사라지고
-    코어가 깨지지 않는다(예외 없음)."""
-    reg = _registry_without_rec()
-    # ① (캡처 명령 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
-    # ② (서버측 믹스인은 pytmux-803 S04 부터 정적 베이스라 레지스트리로 안 빠진다.)
-    # ③ rec 가 plugins 목록에 없으니 server_status/server_command 가 capture 를
-    #    기여할 길이 없다(이 두 훅은 claude-code 도 구현하므로 None 서버로 직접 호출하면
-    #    claude 가 실서버를 기대해 깨진다 — 부재는 목록으로 확인한다).
-    assert not any(getattr(p, "NAME", "") == "rec" for p in reg.plugins)
-    # ④ server_pty_output / server_shutdown 은 **rec 만** 구현 → rec 부재 시 빈 루프라
-    #    server=None 으로 호출해도 진짜 no-op(코어가 바이트를 그냥 흘려보냄).
-    reg.server_pty_output(None, None, b"bytes")   # 예외 없음
-    reg.server_shutdown(None)                      # 예외 없음
-    # ⑤ server_opts_serialize 에 capture 키가 빠진다(rec 소유 opt).
-    class _S:
-        pass
-    assert "capture" not in reg.server_opts_serialize(_S())
-
-
 # ── 클라 표시(배지·팝업탭·흡수) ─────────────────────────────────────────────
 async def test_rec_client_badge_init_and_tab_present():
     """rec present: client_statusbar_init 가 capture 필드를 설치하고, client_statusbar
     가 ` REC ` 배지+클릭존을 그리며, client_status_tabs 가 REC 탭(+동작)을 기여한다."""
-    reg = _registry_only_rec()   # rec 만 → claude 훅이 fake status 로 안 깨짐
+    reg = _rec   # rec 기능 모듈만 직접 — claude 훅이 fake status 로 안 깨짐
 
     class _St:
         pass
@@ -202,24 +172,6 @@ async def test_rec_client_badge_init_and_tab_present():
     assert t_en[0] == "Output capture (REC)", t_en[0]
     assert server_en == "Server", server_en
     assert server_ko == "서버", server_ko
-
-
-async def test_rec_disabled_client_noop():
-    """rec absent: 클라 표시 훅이 capture 를 안 만든다(코어 무크래시). client_status_tabs
-    는 rec 만 구현하므로 REC 탭이 통째로 빠진다."""
-    reg = _registry_without_rec()
-
-    class _St:
-        pass
-    st = _St()
-    reg.client_statusbar_init(None, st)        # 예외 없음(claude 가 자기 필드만 설치)
-    assert not hasattr(st, "capture") and not hasattr(st, "_rec_zone"), \
-        "rec 부재인데 capture 필드 설치됨"
-    # client_status_tabs 는 이제 rec 만 구현 → rec 부재 시 REC 탭 없음(None 도 무탈).
-    tabs = reg.client_status_tabs(None, {"sessions": []})
-    assert not any(t[0] == "출력 캡처(REC)" for t in tabs)
-    # rec 가 plugins 목록에 없으니 client_statusbar 배지를 그릴 길이 없다.
-    assert not any(getattr(p, "NAME", "") == "rec" for p in reg.plugins)
 
 
 # ── 상태줄 기여를 **자료로** (Tier B ③ · P6) ────────────────────────────────

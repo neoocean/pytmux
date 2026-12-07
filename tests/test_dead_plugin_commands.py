@@ -23,7 +23,7 @@ from unittest.mock import MagicMock
 
 from harness import running_server
 from pytmuxlib import featurecalls_screens
-from pytmuxlib import featurecalls_io, plugins
+from pytmuxlib import featurecalls_io
 from pytmuxlib.servercmd import _CMD_TABLE
 
 #: 이 CL 이 살린 열하나(이슈 본문의 그 목록 그대로).
@@ -50,13 +50,12 @@ def _plugin(name):
     return harness.feature_module(name)
 
 
-def _runnable(reg, name, args=()):
+def _runnable(name, args=()):
     """서버가 이 이름을 **명령으로 실행할 수 있나** — `_cmd_plugin_cmd` 와 같은 판정.
 
     이름 → 액션은 `featurecalls_io.plugin_command_action`, 그 액션을 받는 것은 `_CMD_TABLE`
     하나다(pytmux-809 S10 — 기능 액션도 표의 정식 줄이 됐다. 종전에는 표 → 플러그인
-    `server_command` 두 단계였고, 코어 표를 먼저 봐야 `set_claude_account` 가 산다).
-    `reg` 는 안 쓴다(화면 쪽 `_has_screen` 과 부르는 모양을 맞춘다)."""
+    `server_command` 두 단계였고, 코어 표를 먼저 봐야 `set_claude_account` 가 산다)."""
     got = featurecalls_io.plugin_command_action(name, list(args))
     if got is None:
         return False
@@ -64,7 +63,7 @@ def _runnable(reg, name, args=()):
     return action in _CMD_TABLE
 
 
-def _has_screen(reg, name):
+def _has_screen(name):
     resp = featurecalls_screens.plugin_screen(MagicMock(), MagicMock(),
                              {"do": "open", "name": name, "args": [], "state": {}})
     if hasattr(resp, "close"):
@@ -75,9 +74,8 @@ def _has_screen(reg, name):
 
 # ── 전수: 열하나가 전부 둘 중 한 길로 산다 ──────────────────────────────────
 async def test_the_eleven_dead_commands_are_all_alive():
-    reg = plugins.load()
     dead = [n for n in REVIVED
-            if not _runnable(reg, n) and not _has_screen(reg, n)]
+            if not _runnable(n) and not _has_screen(n)]
     assert dead == [], (
         f"아직 죽은 줄: {dead} — 이름을 액션으로 옮기거나(cmdmap) 화면 스펙을 낼 것")
 
@@ -85,11 +83,10 @@ async def test_the_eleven_dead_commands_are_all_alive():
 async def test_the_retired_names_are_neither_commands_nor_screens():
     """걷은 이름은 **두 길 다** 막혀 있어야 한다 — 광고만 빼고 디스패치·화면이 남으면
     팔레트에는 없는데 손으로 치면 옛 기능이 도는 반쪽 제거가 된다."""
-    reg = plugins.load()
     from pytmuxlib import clientutil as cu       # 광고 = 도구 표(pytmux-807 S08)
     advertised = {row[0] for row in cu.TOOL_COMMANDS}
     alive = [n for n in RETIRED
-             if n in advertised or _runnable(reg, n) or _has_screen(reg, n)]
+             if n in advertised or _runnable(n) or _has_screen(n)]
     assert alive == [], f"걷은 이름이 아직 산다: {alive}"
 
 
@@ -349,7 +346,6 @@ async def test_building_a_screen_spec_never_reaches_for_textual():
 # ── 배선이 빠지면 잡힌다(값을 만드는 표만 재면 호출을 지워도 통과한다) ────────
 async def test_the_plugin_screen_hook_actually_routes_to_the_specs():
     """`plugin_screen` 이 `screenspec` 을 안 부르면 스펙이 아무리 옳아도 죽은 줄이다."""
-    reg = plugins.load()
     for name in ("claude-settings", "model", "claude-token-log",
                  "prompt-clear-queue", "namesync"):
-        assert _has_screen(reg, name), f"{name}: 레지스트리를 통해 화면이 안 나온다"
+        assert _has_screen(name), f"{name}: 기능 화면 훅을 통해 화면이 안 나온다"

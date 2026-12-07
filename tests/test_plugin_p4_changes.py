@@ -1,5 +1,5 @@
 """p4-show-submitted-changelists 플러그인 테스트 — 서버 파싱(p4 -G 마샬), 라이브 화면
-플로(목록→Enter 상세 팝업→Esc), delete-to-disable 계약.
+플로(목록→Enter 상세 팝업→Esc), 도구 표 계약.
 
 하이픈 패키지라 `from ... import` 가 안 돼 `importlib.import_module` 로 가져온다
 (usage-view/claude-code 계약 테스트와 동일 — PLUGIN_MANUAL §3.3).
@@ -13,7 +13,7 @@ import marshal
 
 import harness  # noqa: F401  (sys.path 주입)
 
-import pytmuxlib.plugins as plugins
+from pytmuxlib import featurecalls_io
 
 _PKG = "pytmuxlib.p4changes"
 server = importlib.import_module(_PKG + ".server")
@@ -180,18 +180,17 @@ async def test_server_request_dispatch():
 
     import inspect
 
-    reg = plugins.load()
     with _patch_run(fake_run):
         # p4 서브프로세스는 executor 로 오프로드된다(LOOP-2, 2026-07-17) — 훅은
         # awaitable 을 돌리고 serverio 가 await 한다. 종전엔 dict 를 곧바로 반환해
         # describe 타임아웃(20s)이 그대로 이벤트 루프 정지 시간이었다.
-        resp = reg.handle_server_request(_FakeServer(), None,
-                                         "request_p4_changes", {"count": 3})
+        resp = featurecalls_io.p4changes_request(_FakeServer(), None,
+                                                 "request_p4_changes", {"count": 3})
         assert inspect.isawaitable(resp), "p4 서브프로세스는 awaitable 로 오프로드돼야 한다"
         resp = await resp
     assert resp and resp["t"] == "p4_changes" and resp["rows"][0]["change"] == "1"
     # 미지의 action 은 None(코어가 계속 다른 경로 탐색).
-    assert reg.handle_server_request(_FakeServer(), None, "nope", {}) is None
+    assert featurecalls_io.p4changes_request(_FakeServer(), None, "nope", {}) is None
 
 
 async def test_count_clamped():
@@ -201,37 +200,20 @@ async def test_count_clamped():
         if argv[2] == "changes":
             seen["m"] = argv[argv.index("-m") + 1]
         return _FakeCompleted(stdout=b"")
-    reg = plugins.load()
     with _patch_run(fake_run):
-        reg.handle_server_request(_FakeServer(), None,
-                                  "request_p4_changes", {"count": 99999})
+        featurecalls_io.p4changes_request(_FakeServer(), None,
+                                          "request_p4_changes", {"count": 99999})
     assert seen["m"] == "500"            # _MAX_COUNT 로 클램프
 
 
 # --------------------------------------------------------------------------- #
-# delete-to-disable 계약
+# 도구 표 계약 — (S13b · pytmux-812) `test_contract_gone_without_plugin`(레지스트리에서 빼면
+# 훅이 None) 은 레지스트리와 함께 은퇴했다. 짝: `test_live_screen_flow` + 위 서버 요청 단위 시험.
 # --------------------------------------------------------------------------- #
-def _registry_without_p4():
-    found = plugins._discover()
-    return plugins.Registry([p for p in found
-                             if getattr(p, "NAME", "") != plugin_mod.NAME])
-
-
 async def test_contract_present_when_loaded():
     from pytmuxlib import clientutil as cu
     names = {n for (n, *_rest) in cu.TOOL_COMMANDS}     # 도구 표(pytmux-807 S08)
     assert "p4changes" in names, "p4 플러그인이 로드되지 않음 — 전제 실패"
-
-
-async def test_contract_gone_without_plugin():
-    reg = _registry_without_p4()
-    # (명령·무인자·자동완성 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
-    # 서버 요청 훅도 부재 시 None.
-    assert reg.handle_server_request(_FakeServer(), None,
-                                     "request_p4_changes", {}) is None
-    # 클라 명령/메시지 훅도 no-op.
-    assert reg.handle_command(None, "p4changes", []) is False
-    assert reg.handle_message(None, {"t": "p4_changes", "rows": []}) is False
 
 
 # --------------------------------------------------------------------------- #

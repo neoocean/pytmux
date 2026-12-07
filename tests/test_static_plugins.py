@@ -20,7 +20,7 @@ import sys
 import tempfile
 
 import harness
-from pytmuxlib import features, plugins
+from pytmuxlib import features
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG_DIR = os.path.join(ROOT, "pytmuxlib")
@@ -75,8 +75,8 @@ async def test_the_static_list_is_exactly_the_feature_packages():
     # 차례는 종전 훑기(옛 디렉터리 이름 정렬)와 같다 — 생성기·픽스처 차례가 그 위에 서 있다.
     names = [m.NAME for m in features.import_all()]
     assert names == _HOOK_ORDER, names
-    # 레지스트리(S13b 에서 지운다)는 아직 같은 목록을 본다 — 둘이 갈리면 남은 시험이 딴 것을 잰다.
-    assert tuple(plugins.PLUGIN_MODULES) == tuple(features.FEATURE_PACKAGES)
+    # (옛 레지스트리 목록 `PLUGIN_MODULES` 와의 대조는 S13b · pytmux-812 에서 레지스트리와 함께
+    #  걷었다 — 목록은 이제 이것 하나다. 부활은 `test_plugins_retired.py` 가 막는다.)
 
 
 async def test_no_feature_module_exposes_a_plugin_singleton():
@@ -223,7 +223,6 @@ async def test_server_mixins_are_static_bases():
     from pytmuxlib import server
     names = [c.__name__ for c in server.Server.__mro__]
     assert names[1:3] == ["ServerClaudeMixin", "ServerRecMixin"], names[:6]
-    assert not hasattr(plugins.Registry, "server_mixins")
     assert not hasattr(server, "_PLUGIN_SERVER_MIXINS")
     for m in features.import_all():
         assert not hasattr(m, "server_mixin"), m.NAME

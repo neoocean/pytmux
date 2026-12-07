@@ -143,11 +143,11 @@ def test_the_server_never_bare_creates_a_task():
     #   절반(`servermixin`·`screenspec`)이 게이트 밖이었다 — 같은 결함이 다섯 자리에 살아
     #   있었다. 이제 **누구의** `create_task` 든 값이 안 쓰이면 문다.
     #   기능 패키지는 `plugins/` 밖으로도 이사했으니(pytmux-805 S06) 목록은 정본
-    #   `PLUGIN_MODULES`(= `harness.FEATURE_MODULES`)에서 뽑는다 — 디렉터리 glob 으로는
-    #   이사한 패키지(rec 등)가 조용히 빠진다.
-    from pytmuxlib import plugins as _plugins
-    assert sorted(harness.FEATURE_MODULES.values()) == sorted(_plugins.PLUGIN_MODULES), \
-        "harness.FEATURE_MODULES 가 PLUGIN_MODULES 와 어긋났다 — 모집단이 줄었다"
+    #   `features.FEATURE_PACKAGES`(= `harness.FEATURE_MODULES`)에서 뽑는다 — 디렉터리 glob
+    #   으로는 이사한 패키지(rec 등)가 조용히 빠진다.
+    from pytmuxlib import features as _features
+    assert sorted(harness.FEATURE_MODULES.values()) == sorted(_features.FEATURE_PACKAGES), \
+        "harness.FEATURE_MODULES 가 features.FEATURE_PACKAGES 와 어긋났다 — 모집단이 줄었다"
     feature_dirs = [pathlib.Path(harness.feature_dir(n)) for n in harness.FEATURE_MODULES]
     server_files = sorted(_ROOT.glob("pytmuxlib/server*.py"))
     feature_files = sorted(

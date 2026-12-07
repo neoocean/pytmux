@@ -1,10 +1,9 @@
 """clock 플러그인 — 패널 전체를 큰 시계로 덮는 오버레이(코드네임 clock-mode).
 
-기능 전체가 이 디렉토리 안에 있다. 디렉토리를 통째로 지우면 clock-mode/open-clock/
-close-clock 명령은 검색·자동완성·디스패치 어디에도 잡히지 않고, 상태줄 시각 클릭·
-ESC 동선의 'clock' 버튼·prefix `t` 키는 조용히 no-op 이 된다 — 코어가 toggle_clock 을
-getattr 로만 부르고, 오버레이 그리기/1초 틱/닫기는 plugins 레지스트리 훅
-(client_overlay/client_tick/client_close_overlay)으로만 닿기 때문이다.
+기능 전체가 이 디렉토리 안에 있다 — clock-mode/open-clock/close-clock 명령, 상태줄
+시각 클릭·ESC 동선의 'clock' 버튼·prefix `t` 키. 오버레이 그리기/1초 틱/닫기는
+`clientfeatures`(overlay/tick/close_overlay)가 이 모듈 함수를 직접 부른다.
+(종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812).
 
 무게: 이 `__init__` 은 textual/rich 를 모듈 최상단에서 import 하지 않는다(서버
 프로세스도 features.import_all() 로 같은 코드를 읽는다). 무거운 의존(Style·테마·렌더 헬퍼)은

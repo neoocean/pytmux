@@ -18,7 +18,7 @@ import json
 import os
 
 from harness import make_app, server_only, teardown, wait_until
-from pytmuxlib import clientscreens, clientutil, plugins
+from pytmuxlib import clientscreens, clientutil, features
 from pytmuxlib.servercmd import _CMD_TABLE
 
 #: 걷은 이름. 하나라도 명령·설정·화면으로 돌아오면 운다.
@@ -72,11 +72,16 @@ async def test_manager_screen_class_is_gone():
 
 
 async def test_registry_has_no_disable_machinery():
-    reg = plugins.load()
+    """S13b(pytmux-812) 에서 승격 — 레지스트리 자체가 없어졌다. 끌 장치는 그 후신(`features`)
+    에도 없고, 실리는 기능은 전부 켜져 있다(끌 길이 없다). 레지스트리 파일의 부재·import
+    부재는 `test_plugins_retired.py` 가 따로 잰다."""
+    assert not os.path.exists(os.path.join(os.path.dirname(features.__file__),
+                                           "plugins", "__init__.py")), \
+        "레지스트리 모듈(`pytmuxlib/plugins/__init__.py`)이 돌아왔다"
     for member in RETIRED_REGISTRY_MEMBERS:
-        assert not hasattr(reg, member), f"Registry.{member} 가 돌아왔다"
-    # 발견된 전부가 활성이다 — 끌 길이 없다.
-    found = {getattr(p, "NAME", "") for p in reg.plugins}
+        assert not hasattr(features, member), f"features.{member} 가 돌아왔다"
+    # 목록의 전부가 실린다 — 끌 길이 없다.
+    found = {getattr(m, "NAME", "") for m in features.import_all()}
     assert {"rec", "clock", "claude-code"} <= found, found
 
 

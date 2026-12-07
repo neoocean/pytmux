@@ -11,7 +11,7 @@ GUI 가 기능을 받는 길 — 서버가 화면 스펙(`plugin_screen`)·셀 �
 함수 이름은 와이어 훅 이름 그대로다(`plugin_screen` …). 와이어 메시지·액션 이름·스펙 모양은
 바꾸지 않는다(사용자 결정 D1 — 이름 정리는 S19). 그래서 코어의 호출 자리를 재는 시험
 (`test_plugin_screen` 의 «닫혔다를 흘리는 자리가 하나») 과 GUI 대장의 다리 이름
-(`client/scripts/gen_plugin_hooks.py` 가 이 파일의 최상위 `def plugin_*` 를 AST 로 읽는다)이 그대로 산다.
+(`client/scripts/gen_feature_surface.py` 가 이 파일의 최상위 `def plugin_*` 를 AST 로 읽는다)이 그대로 산다.
 
 # 화면 — «이름/id → 담당» 표
 

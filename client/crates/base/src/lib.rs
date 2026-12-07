@@ -56,12 +56,6 @@ pub use hooks::{HookEvent, HookRun, HookWatcher, Hooks, SetHook};
 pub use options::{COMMAND_OPTIONS, CommandOptions, Choice, OptionPick, OptionSpec};
 pub use feature_surface::{FeatureCommand, FeatureMenuItem, FeatureSetting, FeatureSurface,
     SettingRef, SettingsRow};
-// ⚠ 옛 이름(플러그인 개념 제거 S15a · pytmux-814) — `proto/tests/**` 가 아직 이 이름으로
-// 부른다(그 트리는 픽스처·대장과 함께 S15 후속 CL 이 옮긴다). 옮긴 뒤 이 줄들을 지운다.
-#[doc(hidden)]
-pub use feature_surface as plugins;
-#[doc(hidden)]
-pub use feature_surface::{PluginCommand, PluginMenuItem, PluginSetting, PluginSurface};
 pub use keymap::{
     Action, BINDINGS, BLOCK_BINDINGS, Binding, COMMAND_ALIASES, Dir, MENU, MENU_GROUPS,
     MENU_GROUP_LABELS,

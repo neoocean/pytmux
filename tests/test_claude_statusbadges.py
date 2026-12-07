@@ -17,9 +17,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pytmuxlib import i18n  # noqa: E402
-from pytmuxlib import plugins  # noqa: E402
+from pytmuxlib import features  # noqa: E402
 
-plugins.load()
+features.import_all()   # 기능 import → i18n 카탈로그 등록(종전 `plugins.load()` 의 부수효과)
 
 
 def _mod():
@@ -300,7 +300,7 @@ def test_the_table_never_names_an_action_the_server_does_not_accept():
     fx = json.load(io.open(os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         "client", "crates", "proto", "tests", "fixtures",
-        "plugin_server_actions.json"), encoding="utf-8"))
+        "server_actions.json"), encoding="utf-8"))
     known = set(fx["actions"]) | set(_CMD_TABLE)
     cm = _cmdmap()
     bad = []

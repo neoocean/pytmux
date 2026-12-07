@@ -29,7 +29,7 @@
 //!
 //! ⚠ **그래도 이 축이 남는다.** 저쪽은 「정본이 이름을 적은 키」와 「표 밖의 키 하나」를
 //! 재고, 이쪽은 **화면 전수**에 대해 그 결과를 사람이 읽을 표로 세우고 갈림의 근거를
-//! 요구한다. 정본에 짝이 없는 판 셋(`PluginView`·`Summary`·`Cursor`)은
+//! 요구한다. 정본에 짝이 없는 판 셋(`SpecView`·`Summary`·`Cursor`)은
 //! 저쪽이 잴 것이 없어 여기서만 판정된다.
 //!
 //! ☠ **이 표를 처음 채우면서 정본 소스를 손으로 읽어 대조했더니, 「같다」로 적으려던 여덟
@@ -258,7 +258,7 @@ static CONTRACTS: &[Contract] = &[
          그룹을 빠져나오는 것도 정본과 같다",
     ),
     c(
-        Screen::PluginView,
+        Screen::SpecView,
         Stays,
         Same("clientscreens.py 목록/폼 화면(Textual ListView/OptionList) 직접 대조 — \
          정의 안 된 키에 아무 일도 안 한다. `press_list` 를 Esc 만 닫게, 그 밖은 삼키게 \
@@ -301,7 +301,7 @@ static CONTRACTS: &[Contract] = &[
          `Home`·`End`·`space` 도 정본과 같은 팔에 뒀다. \
          `PageUp`/`PageDown` 도 정본과 같은 **5줄**이다(pytmux-539 · `INFO_TABS_PAGE`). \
          ⛔ **usage limit 팝업(pytmux-184)은 이 판이 아니다** — \
-         GUI 에서 그것은 `PluginView` 의 글 판이다(그 줄을 볼 것)",
+         GUI 에서 그것은 `SpecView` 의 글 판이다(그 줄을 볼 것)",
     ),
     c(
         Screen::Compose,

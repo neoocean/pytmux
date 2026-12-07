@@ -10,10 +10,8 @@
 이유 — p4 호출 결과는 클라가 그리고, 서버 탭은 항상 fresh 셸이라 데이터를 실을 수 없다.
 풀스크린 ModalScreen 이 곧 사용자가 보는 '탭'이고, 닫으면(Esc) 기능이 사라진다.
 
-이 디렉토리를 통째로 지우면 `p4changes` 명령은 검색·자동완성·디스패치 어디에도 안 잡히고
-(서버의 request_p4_changes/_describe 회신도 사라짐), 코어는 무에러로 그대로 동작한다 —
-코어가 이 플러그인을 직접 참조하지 않고 plugins 레지스트리를 통해서만 호출하기 때문이다
-(delete-to-disable).
+코어는 이 패키지를 `featurecalls_*`·`clientfeatures` 의 모듈 함수 호출로만 닿는다.
+(종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812).
 
 무게: 이 __init__ 은 textual 을 최상단에서 import 하지 않는다(서버 프로세스도
 features.import_all() 로 이걸 읽는다). 화면(screen)·서버 로직(server)은 실제로 쓸 때 지연

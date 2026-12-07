@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GEN_DIR = os.path.join(ROOT, "client", "scripts")
 if GEN_DIR not in sys.path:
     sys.path.insert(0, GEN_DIR)
-import gen_plugin_client_cmds as gen  # noqa: E402
+import gen_client_cmds as gen  # noqa: E402
 
 
 def _collect_watching_the_filesystem():
@@ -112,7 +112,7 @@ async def test_offload_is_stubbed_but_the_answer_is_unchanged():
 
     data = gen.collect(pathlib.Path(ROOT))
     fixture = os.path.join(ROOT, "client", "crates", "proto", "tests",
-                           "fixtures", "plugin_client_cmds.json")
+                           "fixtures", "client_cmds.json")
     if os.path.isfile(fixture):
         import json
         with open(fixture, encoding="utf-8") as fh:

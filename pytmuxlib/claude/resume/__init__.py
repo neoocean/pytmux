@@ -13,8 +13,7 @@ Enter 하면 새 탭을 열어 그 세션을 리줌한다(사용자 요청 2026-
 세션 파일이 서버 측에 있으므로 열거·리줌을 **서버에서** 수행한다(remote-attach 안전 +
 새 탭 패널 id race 회피).
 
-delete-to-disable: 이 디렉토리를 지우면 `claude-resume` 명령·서버 회신이 모두 사라지고
-코어는 그대로 동작한다. 무게: 이 모듈은 textual 을 최상단 import 하지 않는다(서버도 읽음)."""
+(종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812). 무게: 이 모듈은 textual 을 최상단 import 하지 않는다(서버도 읽음)."""
 from __future__ import annotations
 
 import re

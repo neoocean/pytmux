@@ -86,6 +86,10 @@ pub static EN: &[(&str, &str)] = &[
         "이 서버는 경고 이력을 안 쌓습니다(claude-code 플러그인 필요).",
         "This server keeps no warning history (needs the claude-code plugin).",
     ),
+    (
+        "이 서버는 경고 이력을 안 쌓습니다(Claude 기능이 필요합니다).",
+        "This server keeps no warning history (needs the Claude feature).",
+    ),
     ("머신별 총계 →", "By machine →"),
     ("일별 집계 →", "Daily totals →"),
     // ── claude-code · 계층 트리가 **글자를 지을 때** 쓰는 말들(pytmux-419) ──

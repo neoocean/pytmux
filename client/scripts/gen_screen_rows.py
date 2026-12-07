@@ -5,7 +5,7 @@
 
 ⓖ3(전면 1:1 대조)이 "못 재는 축" 넷을 셌고, 플러그인 축은 세 걸음이다.
 
- ① **화면 모양**(`kind`)을 GUI 가 다 아나 — `gen_plugin_screens.py`
+ ① **화면 모양**(`kind`)을 GUI 가 다 아나 — `gen_screens.py`
  ② 화면이 내는 **`do` 이름**을 정본이 다 받나 — `tests/test_plugin_do_wiring.py`
  ③ **화면 «안»의 어휘** — 이 파일. 이슈가 그 자리에 적어 둔 물음이 이것이다:
 
@@ -25,12 +25,12 @@
 
 # 어떻게 재나 — 왜 부르지 않고 읽나
 
-`gen_plugin_screens.py` 머리말이 적은 것과 **같은 이유**로 드라이브가 막힌다: 스펙을
+`gen_screens.py` 머리말이 적은 것과 **같은 이유**로 드라이브가 막힌다: 스펙을
 내는 자리의 절반이 비동기라 인형에 대고 불러도 dict 가 안 나오고, `prompt`·`confirm`
 판은 화면 **안**에서 물을 때만 나온다. 그래서 여기서도 **소스를 읽는다.**
 
 ⛔ **모양 판정을 여기서 다시 적지 않는다** — `kind` 를 푸는 술어(글자면 그대로,
-매개변수면 공장의 호출부를 훑는다)는 `gen_plugin_screens.py` 한 곳이 쥐고 이 파일은
+매개변수면 공장의 호출부를 훑는다)는 `gen_screens.py` 한 곳이 쥐고 이 파일은
 그 헬퍼를 **그대로 import 한다**. 두 벌이 되면 같은 질문에 두 술어가 생기고, 갈리는
 날 조용한 쪽이 믿긴다(이 저장소의 상습 결함).
 
@@ -68,7 +68,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 # ⛔ 모양(`kind`) 판정은 저쪽 한 곳이 쥔다 — 위 머리말 참조.
-import gen_plugin_screens as screens  # noqa: E402
+import gen_screens as screens  # noqa: E402
 
 DEFAULT_PYTMUX = HERE.parent.parent
 DEFAULT_OUT = HERE.parent / "crates" / "proto" / "tests" / "fixtures" / "screen_rows.json"

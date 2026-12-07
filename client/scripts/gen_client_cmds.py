@@ -25,7 +25,7 @@
 프로세스에서 돌아 이 상자의 홈을 훑었고, 그것이 게이트를 47분 매달았다(pytmux-194).
 그래서 이 파일은 오프로드를 **안 시킨다**: 아래 `no_filesystem_offload` 를 읽을 것.
 
-출력: `crates/proto/tests/fixtures/plugin_client_cmds.json`
+출력: `crates/proto/tests/fixtures/client_cmds.json`
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ from unittest.mock import MagicMock
 
 HERE = pathlib.Path(__file__).resolve().parent
 DEFAULT_PYTMUX = HERE.parent.parent
-DEFAULT_OUT = HERE.parent / "crates" / "proto" / "tests" / "fixtures" / "plugin_client_cmds.json"
+DEFAULT_OUT = HERE.parent / "crates" / "proto" / "tests" / "fixtures" / "client_cmds.json"
 
 
 class _NeverAwaited:
@@ -91,7 +91,7 @@ def no_filesystem_offload():
 
     ⛔ **결과를 위조하는 것이 아니다.** 이 생성기는 awaitable 의 값을 한 번도 안 읽는다
     (`hasattr(resp, "__await__")` 하나로 센다) — 그래서 안 돌려도 픽스처는 같다.
-    그 사실은 `tests/test_gen_plugin_client_cmds.py` 가 바이트로 잰다.
+    그 사실은 `tests/test_gen_client_cmds.py` 가 바이트로 잰다.
     """
     real = asyncio.get_event_loop
     asyncio.get_event_loop = lambda: _NoOffloadLoop()   # type: ignore[assignment]

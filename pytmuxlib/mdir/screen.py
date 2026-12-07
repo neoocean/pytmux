@@ -150,7 +150,7 @@ _BINARY = "(이진 파일 — 미리보기 없음)"
 _VIEW_TRUNC = "앞 {kb}KB 만 표시"
 _FILTER_MASK = "필터 마스크 (예: *.py;*.md — 빈 값=해제)"
 _ARC_UNSUP = "지원하지 않는 압축 형식"
-_NO_NCD = "ncd 플러그인이 없어 트리를 열 수 없습니다"
+_NO_NCD = "ncd 기능이 없어 트리를 열 수 없습니다"
 i18n.register({
     "ko": {k: k for k in (
         _STRIP, _FIND, _BARKEYS, _TRUNC, _COPY_TO, _MOVE_TO, _RENAME_TO,
@@ -179,7 +179,7 @@ i18n.register({
            _VIEW_TRUNC: "showing first {kb}KB",
            _FILTER_MASK: "Filter mask (e.g. *.py;*.md — empty=clear)",
            _ARC_UNSUP: "Unsupported archive format",
-           _NO_NCD: "ncd plugin missing — tree unavailable"},
+           _NO_NCD: "ncd feature missing — tree unavailable"},
 })
 
 # 조작 이름(결과 표시)·서버발 실패 사유 코드 번역 — 서버는 키(코드)만 운반하고

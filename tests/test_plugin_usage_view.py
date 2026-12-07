@@ -1,5 +1,5 @@
 """usage-view 플러그인 테스트 — reset 파서·카운트다운 순수 함수, 오버레이 렌더 회귀,
-delete-to-disable 계약.
+도구 표 계약.
 
 하이픈 패키지(`pytmuxlib/claude/usageview`)라 `from ... import` 문법이 안 되므로
 `importlib.import_module` 로 모듈을 가져온다(claude-code 계약 테스트와 동일 — PLUGIN_
@@ -10,8 +10,6 @@ from datetime import datetime, timedelta
 import harness  # noqa: F401  (sys.path 주입)
 from harness import wait_mounted, wait_until
 from rich.style import Style
-
-import pytmuxlib.plugins as plugins
 
 reset = importlib.import_module("pytmuxlib.claude.usageview.reset")
 overlay = importlib.import_module("pytmuxlib.claude.usageview.overlay")
@@ -328,18 +326,11 @@ async def test_overlay_no_data_message():
 
 
 # --------------------------------------------------------------------------- #
-# delete-to-disable 계약
+# 도구 표 계약 — (S13b · pytmux-812) `test_contract_client_hooks_noop_without_plugin` 은
+# 레지스트리와 함께 은퇴(«개념 소멸» — 짝 없음).
 # --------------------------------------------------------------------------- #
 
 _UV_CMDS = {"usage-view", "token-viewer", "usage-clock"}
-
-
-def _registry_without_usage_view():
-    """claude-token-usage-view 플러그인을 뺀 Registry — 디렉토리 삭제와 동치
-    (_discover 직접 사용). 필터는 플러그인 name 속성(=디렉토리명) 기준."""
-    found = plugins._discover()
-    return plugins.Registry([p for p in found
-                             if getattr(p, "NAME", "") != "claude-token-usage-view"])
 
 
 async def test_contract_sanity_usage_view_present_when_loaded():
@@ -347,15 +338,6 @@ async def test_contract_sanity_usage_view_present_when_loaded():
     from pytmuxlib import clientutil as cu
     names = {n for (n, *_rest) in cu.TOOL_COMMANDS}
     assert "usage-view" in names, "usage-view 플러그인이 로드되지 않음"
-
-
-async def test_contract_client_hooks_noop_without_plugin():
-    """클라 오버레이/틱/닫기/명령 훅이 안전한 기본값을 돌려준다."""
-    reg = _registry_without_usage_view()
-    reg.client_overlay(None, None, 0, 0, None)          # no-op
-    assert reg.client_tick(None) is False
-    assert reg.client_close_overlay(None, 1) is False
-    assert reg.handle_command(None, "usage-view", []) is False
 
 
 async def test_contract_pane_scoped_present():

@@ -10,9 +10,8 @@
   - `screen.py`   : 모달 화면·리스트 위젯(textual). 클라에서 실제로 열 때 지연 import.
   - `server.py`   : 파일시스템 나열/조작(textual 무관). 지연 import.
 
-이 디렉토리를 지우면 `mdir`/`m` 명령은 명령 검색·자동완성·디스패치 어디에도 잡히지
-않고(서버의 request_mdir_* 회신·페더레이션 릴레이도 사라짐), 코어는 아무 변경 없이
-그대로 동작한다(delete-to-disable).
+코어는 이 패키지를 `featurecalls_*`·`clientfeatures` 의 모듈 함수 호출로만 닿는다.
+(종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812).
 
 무게: 이 모듈은 textual/os/shlex 를 모듈 최상단에서 import 하지 않는다(서버
 프로세스도 features.import_all() 로 이걸 읽는다). 필요한 곳에서 지연 import 한다."""

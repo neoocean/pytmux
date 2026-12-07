@@ -385,7 +385,7 @@ register({
         "setcat.입력": "입력/키",
         "setcat.동작": "동작",
         "setcat.상태줄": "상태줄",
-        "setcat.고급": "고급/플러그인",
+        "setcat.고급": "고급/기능",
         # '키' 탭(읽기 전용 키 레퍼런스 — `_build_keys_category`). 종전엔 이 줄이 없어
         # en 로케일에서도 '키'가 그대로 샜다(pytmux-592 에서 짝을 채웠다).
         "setcat.키": "키",
@@ -502,7 +502,7 @@ register({
         "setcat.입력": "Input/Keys",
         "setcat.동작": "Behavior",
         "setcat.상태줄": "Status bar",
-        "setcat.고급": "Advanced/Plugins",
+        "setcat.고급": "Advanced/Features",
         "setcat.키": "Keys",
         "setting.inactive-dim": "Dim inactive panes",
         "setting.inactive-dim-ratio": "Dim strength",
@@ -607,7 +607,7 @@ register({
         # `plugins/__init__`). 서버발 알림이라 클라가 키로 번역한다 —
         # 종전에는 카탈로그에 줄이 없어 `t()` 가 서버의 한국어 `text` 로 떨어졌고,
         # 영어 사용자에게 그대로 한국어로 떴다(pytmux-34 전수 스윕).
-        "msg.plugin_screen_missing": "{name}: 이 플러그인은 화면 스펙을 제공하지 않습니다",
+        "msg.plugin_screen_missing": "{name}: 이 기능은 화면 스펙을 제공하지 않습니다",
         # close-tab(pytmux-727) 이 패널 일부를 셸만 끝냈을 때(서버발 알림 · 키로 번역).
         "msg.close_tab_shell_only": "탭을 닫았지만 패널 {n}개는 셸만 끝냈습니다 — 그 안의 앱·자식 프로세스가 남았을 수 있습니다",
         # 콘텐츠 탭(pytmux-742) 서버발 알림 — 키로 번역.
@@ -632,7 +632,7 @@ register({
         "msg.server_restart": "pytmux: restarting server…",
         "msg.config_warn_more": " +{n} more",
         "msg.plugin_screen_missing":
-            "{name}: this plugin provides no screen spec",
+            "{name}: this feature provides no screen spec",
         "msg.content_tab_refused": "This action is not available in a content tab",
         "msg.content_kind_unknown": "Unknown content kind: {kind}",
         "msg.search_bad_regex": "Invalid regular expression: {err}",

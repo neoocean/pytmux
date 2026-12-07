@@ -308,17 +308,3 @@ impl FeatureSurface {
         self.setting_cat_first(cats[next]).unwrap_or(row)
     }
 }
-
-// ── 옛 이름(S15a · pytmux-814) ───────────────────────────────────────────────
-// `proto/tests/**` 가 아직 이 이름으로 부른다 — 그 트리는 픽스처·대장 개명과 함께 S15 후속
-// CL 이 옮긴다. 옮긴 뒤 이 넷과 `lib.rs` 의 `plugins` 별칭을 지운다(동작은 같은 타입이다).
-#[doc(hidden)]
-pub type PluginCommand = FeatureCommand;
-#[doc(hidden)]
-pub type PluginMenuItem = FeatureMenuItem;
-#[doc(hidden)]
-pub type PluginSetting = FeatureSetting;
-#[doc(hidden)]
-pub type PluginSurface = FeatureSurface;
-#[doc(hidden)]
-pub type PluginCommandOption = FeatureCommandOption;

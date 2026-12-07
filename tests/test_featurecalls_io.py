@@ -90,9 +90,9 @@ async def test_call_order_matches_the_golden_table():
 
 
 async def test_golden_table_matches_the_old_registry_order():
-    """골든 표 = 종전 `Registry` 가 발견 차례대로 순회하던 결과(S13 이 레지스트리를 지울 때까지)."""
-    # pytmux-812 S13a: 레지스트리 대신 기능 모듈을 `FEATURE_PACKAGES` 차례로 훑는다(레지스트리
-    # 순회와 같은 답 — 레지스트리는 S13b 에서 지운다).
+    """골든 표 = 종전 `Registry` 가 발견 차례대로 순회하던 결과 — 글자로 얼린 `EXPECTED`.
+    레지스트리는 S13b(pytmux-812)에서 지워졌고, 기능 모듈을 `FEATURE_PACKAGES` 차례로 훑은
+    결과가 이 얼린 표와 같아야 한다."""
     from pytmuxlib import features
     mods = features.import_all()
     for hook, want in EXPECTED.items():

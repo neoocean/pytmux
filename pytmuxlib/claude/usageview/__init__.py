@@ -14,9 +14,7 @@ viewer 의 웹 API 경로는 쓰지 않는다). 설계 근거: docs/internal/USA
                    화면이다(데이터 일관성·delete-to-disable; DESIGN §5.3).
   * pane         — 현재 패널 오버레이(client_overlay 훅, clock/calendar 패턴).
 
-이 디렉토리를 통째로 지우면 usage-view 명령은 검색·자동완성·디스패치 어디에도 안 잡히고,
-패널 오버레이도 client_overlay 훅이 빈 루프라 안 그려진다 — 코어는 무에러로 그대로
-동작한다(delete-to-disable). claude-code 가 없어 usage_limits 가 없으면 화면/오버레이는
+(종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812). usage_limits 가 아직 없으면 화면/오버레이는
 '데이터 없음' 안내만 보인다(플러그인끼리 하드 참조 금지, getattr 가드).
 
 무게: 이 __init__ 은 textual/rich/datetime 을 최상단에서 import 하지 않는다(서버

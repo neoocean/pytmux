@@ -197,8 +197,8 @@ pub struct PluginScreen {
     #[serde(default)]
     pub id: String,
     /// 화면 모양. ⛔ **목록을 여기 적지 않는다** — 정본이 내는 것을 전수로 세는 자는
-    /// `client/scripts/gen_plugin_screens.py` 이고, 그 픽스처를 읽는 적합성 테스트가
-    /// "우리가 아는 것"과 대조한다(`tests/plugin_screen_conformance.rs`).
+    /// `client/scripts/gen_screens.py` 이고, 그 픽스처를 읽는 적합성 테스트가
+    /// "우리가 아는 것"과 대조한다(`tests/spec_screen_conformance.rs`).
     #[serde(default)]
     pub kind: String,
     #[serde(default)]

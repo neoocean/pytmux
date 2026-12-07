@@ -74,6 +74,8 @@ pub static EN: &[(&str, &str)] = &[
     ("원격 떼기", "Remote detach"),
     // 옛 원문(플러그인 관리 판 · pytmux-802 에서 걷힘) — 구판 서버가 보내는 낱말을 위해 남긴다.
     ("플러그인", "Plugins"),
+    // 새 낱말(pytmux-816 S17 · 사용자 결정 2026-12-07) — 보이는 글은 «기능» 으로 부른다.
+    ("기능", "Features"),
     ("패널 제목 변경", "Rename pane"),
     ("패널 번호", "Pane numbers"),
     ("메뉴", "Menu"),
@@ -563,7 +565,7 @@ pub static EN: &[(&str, &str)] = &[
     // 같은 이름 — `category_i18n.rs` 가 정본 카탈로그와 글자 단위로 대조한다). 평문 키가
     // 이미 같은 값인 「표시」는 폴백으로 충분해 줄을 두지 않는다.
     ("setcat\u{0004}상태줄", "Status bar"),
-    ("setcat\u{0004}고급/플러그인", "Advanced/Plugins"),
+    ("setcat\u{0004}고급/기능", "Advanced/Features"),
     // «키» 탭(pytmux-592) — 정본 `setcat.키` 와 같은 낱말.
     ("setcat\u{0004}키", "Keys"),
     // ── keymap.rs — 팔레트 탭(파이썬 `cat.<name>`) ──

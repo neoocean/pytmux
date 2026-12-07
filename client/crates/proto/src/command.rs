@@ -262,13 +262,13 @@ pub enum Command {
     /// 값을 안 실으면 서버가 토글한다 — 정본도 무인자면 `value=None` 을 보내고 서버의
     /// `set_*(value=None)` 이 뒤집는다. 켜기/끄기를 따로 두면 클라가 현재값을 알아야 하고
     /// 그 값의 권위는 서버다(`ToggleSync` 와 같은 규율).
-    PluginToggle { action: &'static str, value: Option<bool> },
+    FeatureToggle { action: &'static str, value: Option<bool> },
     /// 인자 없이 서버에 **한 번 시키는** 서버 표면 명령(`refresh_usage` 등).
     ///
     /// 위 토글의 짝이다 — 값이 없는 것이지 "토글"이 아니다. 둘을 한 변종으로 묶으면
     /// `Option<bool>` 의 `None` 이 "토글해라"와 "값이 없는 명령"을 겸하게 되어, 나중에
     /// 누가 값을 실을 때 뜻이 갈린다.
-    PluginDo { action: &'static str },
+    FeatureDo { action: &'static str },
     /// 입력을 창 안 모든 패널로 복제할지 토글한다(`synchronize-panes`).
     ///
     /// 인자를 안 실으면 서버가 토글한다 — 켜고 끄는 두 명령을 두면 클라가 상태를 알아야
@@ -545,7 +545,7 @@ impl Command {
             Command::PasteBuffer { .. } => "paste_buffer",
             Command::RequestTree => "request_tree",
             Command::RequestBuffers => "request_buffers",
-            Command::PluginToggle { action, .. } | Command::PluginDo { action } => action,
+            Command::FeatureToggle { action, .. } | Command::FeatureDo { action } => action,
             Command::PluginOpen { .. } => "plugin_open",
             Command::PluginCmd { .. } => "plugin_cmd",
             Command::PluginAction { .. } => "plugin_action",
@@ -689,8 +689,8 @@ impl Command {
             Command::RequestTree
             | Command::RequestBuffers
             // 값을 안 실으면 서버가 토글한다(`_cmd_set_sync`·`_cmd_set_auto_rename`).
-            | Command::PluginToggle { value: None, .. }
-            | Command::PluginDo { .. }
+            | Command::FeatureToggle { value: None, .. }
+            | Command::FeatureDo { .. }
             | Command::ToggleSync { value: None }
             | Command::ToggleAutoRename { value: None }
             | Command::ToggleBorderStatus
@@ -794,7 +794,7 @@ impl Command {
                 Some(on) => json!({ "which": which, "value": on }),
                 None => json!({ "which": which }),
             },
-            Command::PluginToggle { value: Some(on), .. }
+            Command::FeatureToggle { value: Some(on), .. }
             | Command::ToggleSync { value: Some(on) }
             | Command::ToggleAutoRename { value: Some(on) }
             | Command::SetOption(_, Some(on)) => json!({ "value": on }),
@@ -1480,8 +1480,8 @@ mod tests {
             Command::DebugStats => 61,
             // 기능 액션은 **이름이 곧 명령**이라 변형 하나에 여러 이름이 실린다 —
             // 자리는 하나면 충분하다(이 표는 "변형을 빠짐없이 훑었나"를 재는 것이다).
-            Command::PluginToggle { .. } => 65,
-            Command::PluginDo { .. } => 66,
+            Command::FeatureToggle { .. } => 65,
+            Command::FeatureDo { .. } => 66,
             Command::RenameSession { .. } => 70,
             Command::DetachOthers => 75,
             Command::ListLayouts => 76,
@@ -2219,8 +2219,8 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         | Action::SetOverlay { .. } => None,
         // ★ 기능 토글은 **명령이 곧 액션 이름**이다(pytmux-35) — 서버가 처음부터
         //   받고 있던 그 이름을 그대로 친다. 값을 안 실으면 서버가 뒤집는다.
-        Action::PluginToggle { action } => Some(Command::PluginToggle { action, value: None }),
-        Action::PluginDo { action } => Some(Command::PluginDo { action }),
+        Action::FeatureToggle { action } => Some(Command::FeatureToggle { action, value: None }),
+        Action::FeatureDo { action } => Some(Command::FeatureDo { action }),
         // 글자 배율은 **이 창 안의 일**이다 — 서버는 픽셀을 모른다. 다만 배율이 바뀌면
         // 격자(행·열)가 달라지고, 그것은 뷰가 자리표를 다시 재어 `Resize` 로 알린다
         // (`report_size` — 창 크기가 바뀔 때와 같은 길이라 새 명령이 필요 없다).

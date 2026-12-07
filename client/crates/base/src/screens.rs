@@ -118,7 +118,7 @@ pub enum Screen {
     ///
     /// 서버가 **무엇을 그릴지 준** 판이다(옛 플러그인 관리 화면 `Plugins` 는 pytmux-802 에서
     /// 걷었다). 내용·제목·키는 전부 서버가 준 스펙에 있고, 여기서는 "어떻게 움직이나"만 안다.
-    PluginView,
+    SpecView,
     /// 선택지가 정해진 인자를 고르는 화면(파이썬 `CommandOptionsScreen` · 패리티 G8v).
     ///
     /// 다른 목록형과 갈리는 점 둘 — **↑↓ 는 줄을, ←→ 는 값을** 옮긴다(고르는 것이 줄이
@@ -223,7 +223,7 @@ impl Screen {
                 Screen::Layouts => 11,
                 Screen::Notices => 12,
                 Screen::Menu => 13,
-                Screen::PluginView => 14,
+                Screen::SpecView => 14,
                 Screen::Options => 15,
                 Screen::Hooks => 16,
                 Screen::InfoTabs => 17,
@@ -251,7 +251,7 @@ impl Screen {
             Screen::Layouts,
             Screen::Notices,
             Screen::Menu,
-            Screen::PluginView,
+            Screen::SpecView,
             Screen::Options,
             Screen::Hooks,
             Screen::InfoTabs,
@@ -285,7 +285,7 @@ impl Screen {
             // ★ 정본 글 그대로다(pytmux-648). `{…}` 자리는 뷰가 [`Screens::panel_title`] 로 채운다.
             // 제목의 주인은 **스펙**이다(기능이 정한다) — 뷰가 그것으로 덮어 그린다.
             // 여기 값은 스펙이 제목을 안 줬을 때의 폴백이다.
-            Screen::PluginView => "서버 화면",
+            Screen::SpecView => "서버 화면",
             Screen::Menu => "메뉴",
             Screen::Notices => "알림 이력 (최근 {n})",
             Screen::Hooks => "훅",
@@ -311,7 +311,7 @@ impl Screen {
             // §10-21ⓓ — 종전 화면 아래 구역의 머리줄이 하던 말을 판 제목이 한다.
             Screen::Summary => "블록 · Claude 요약",
             // 진짜 제목(쿼리+건수)은 **회신이 준다**(같은 글 — `SearchResults::headline`) — 이건
-            // 회신 오기 전·못 받았을 때의 폴백이다(PluginView 와 같은 자리).
+            // 회신 오기 전·못 받았을 때의 폴백이다(SpecView 와 같은 자리).
             Screen::SearchResults => "전역 검색 «{q}» — {n}건 · 패널 {panes}개",
         })
     }
@@ -380,7 +380,7 @@ impl Screen {
             | Screen::Options
             | Screen::InfoTabs
             // 서버가 준 판도 **고르러 여는 판**이다(목록이든 글이든 그 흐름의 안이다).
-            | Screen::PluginView
+            | Screen::SpecView
             | Screen::Settings
             // 검색 결과도 **고르러 여는 판**이다(목록 → Enter 로 그 자리로).
             | Screen::SearchResults
@@ -508,7 +508,7 @@ impl Screen {
             Screen::Notices => "NoticeHistoryScreen",
             Screen::Menu => "MenuScreen",
             // 정본의 짝은 그 기능의 Textual 화면이라 이름이 하나로 안 정해진다.
-            Screen::PluginView => return None,
+            Screen::SpecView => return None,
             Screen::Options => "CommandOptionsScreen",
             Screen::InfoTabs => "InfoTabsScreen",
             Screen::Compose => "ComposePromptScreen",
@@ -548,7 +548,7 @@ impl Screen {
             Screen::DebugStats => "(아무 키나 닫기 · ↑↓ 스크롤)",
             // Space 도 받는 것은 파이썬 클라와 같다 — 체크박스 목록의 손버릇이다.
             // 안내도 스펙이 준다(기능이 자기 키를 안다) — 이건 폴백이다.
-            Screen::PluginView => "(↑↓ 이동 · Enter 실행 · Esc 닫기)",
+            Screen::SpecView => "(↑↓ 이동 · Enter 실행 · Esc 닫기)",
             // 막대로 열릴 때의 키다. ↑ 는 목록을 펼친 뒤에만 행을 옮긴다.
             Screen::Menu => "(←→ 메뉴 이동 · ↓/Enter 목록 열기 · Esc/F10 닫기)",
             // 알림 이력은 `Esc` 만 닫고(pytmux-273 ②) 커서·`Enter` 펼치기·`c` 복사가 있다
@@ -662,7 +662,7 @@ pub enum ScreenKey {
 
 /// 스펙 판의 **타이핑 찾기** 선언(pytmux-611·612) — 스펙의 `typeahead` 를 core 말로.
 ///
-/// core 는 스펙을 모르므로 뷰가 옮겨 담아 넘긴다([`Screens::set_plugin_find`]).
+/// core 는 스펙을 모르므로 뷰가 옮겨 담아 넘긴다([`Screens::set_spec_find`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SpecFind {
     /// 찾기로 안 먹는 글자(그 글자는 삼킨다 — 정본 mdir `_RESERVED_CHARS`).
@@ -1874,7 +1874,7 @@ impl Screens {
         //   흘려보내고 판은 그대로다. 스펙이 묶은 조합(`ctrl-o`·`alt-c`)은 뷰가 여기
         //   오기 전에 가로챈다(`key_action`). 아래 「닫는다」를 그대로 두면 Mdir 에서
         //   `Ctrl+X` 한 번에 판이 통째로 사라진다.
-        if mods != Mods::NONE && matches!(self.top(), Some(Screen::PluginView)) {
+        if mods != Mods::NONE && matches!(self.top(), Some(Screen::SpecView)) {
             self.spec_find.clear();
             return Some(ScreenKey::Consumed);
         }
@@ -1929,7 +1929,7 @@ impl Screens {
         }
         // 서버가 준 화면 — 목록이면 고르는 화면, 글이면 읽는 화면이다.
         // 그 갈림은 **스펙**에 있고 뷰가 열 때 알려 준다(core 는 스펙을 안 든다).
-        if matches!(self.top(), Some(Screen::PluginView)) {
+        if matches!(self.top(), Some(Screen::SpecView)) {
             if self.spec_list
                 && let Some(found) = self.press_spec_find(key)
             {
@@ -2739,8 +2739,8 @@ impl Screens {
     /// 선택을 0 으로 되돌리면 사용자는 자기가 보던 자리를 잃는다.
     pub fn open_spec_view(&mut self, is_list: bool) {
         self.spec_list = is_list;
-        if self.top() != Some(Screen::PluginView) {
-            self.open(Screen::PluginView);
+        if self.top() != Some(Screen::SpecView) {
+            self.open(Screen::SpecView);
         }
     }
 
@@ -2755,7 +2755,7 @@ impl Screens {
     /// 그 판의 띠에 뷰 탭이 몇인지 넣는다(pytmux-516). 띠가 없으면 `0`.
     ///
     /// `set_spec_grid` 와 같은 때(키를 먹기 직전)에 넣는다 — 띠는 판마다 다르고
-    /// 같은 `PluginView` 변형이 그 판들을 다 맡으므로 열 때 한 번으로는 낡는다.
+    /// 같은 `SpecView` 변형이 그 판들을 다 맡으므로 열 때 한 번으로는 낡는다.
     pub fn set_spec_tabs(&mut self, count: usize) {
         self.spec_tabs = count;
     }
@@ -2765,7 +2765,7 @@ impl Screens {
     ///
     /// `set_spec_grid` 와 같은 때(키를 먹기 직전)에 넣는다. 선언이 사라지면(다른 판으로
     /// 바뀌었다) 친 글자도 버린다 — 남기면 다음 판의 첫 글자가 옛 질의에 붙는다.
-    pub fn set_plugin_find(&mut self, cfg: Option<SpecFind>, names: Vec<String>) {
+    pub fn set_spec_find(&mut self, cfg: Option<SpecFind>, names: Vec<String>) {
         if cfg.is_none() {
             self.spec_find.clear();
             self.spec_find_asked.clear();
@@ -2935,19 +2935,6 @@ impl Screens {
     /// 지금 아는 기능 표면.
     pub fn surface(&self) -> &crate::feature_surface::FeatureSurface {
         &self.surface
-    }
-
-    /// 옛 이름(S15a · pytmux-814) — `proto/tests/**` 가 아직 부른다. S15 후속 CL 이 그
-    /// 트리를 옮긴 뒤 지운다.
-    #[doc(hidden)]
-    pub fn set_plugins(&mut self, surface: crate::feature_surface::FeatureSurface) {
-        self.set_surface(surface);
-    }
-
-    /// 옛 이름(S15a · pytmux-814) — `proto/tests/common/open_screen.rs` 가 아직 부른다.
-    #[doc(hidden)]
-    pub fn open_plugin_view(&mut self, is_list: bool) {
-        self.open_spec_view(is_list);
     }
 
     // ── 설정 판의 줄 전체(코어 · 기능 · «키» 탭 — pytmux-592) ────────────────
@@ -3200,7 +3187,7 @@ impl Screens {
                 let picked = self.selected;
                 let keep_open = match self.menu_rows().get(picked) {
                     Some(crate::MenuRow::Item(entry)) => crate::keymap::menu_is_toggle(entry.key),
-                    Some(crate::MenuRow::Plugin(_)) => false,
+                    Some(crate::MenuRow::Feature(_)) => false,
                     _ => return ScreenKey::Consumed,
                 };
                 if !keep_open {

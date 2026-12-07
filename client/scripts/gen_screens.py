@@ -4,7 +4,7 @@
 # 왜 이 자가 필요한가 (pytmux-33 ⓖ3 · 축 ⑶ "플러그인 화면")
 
 ⓖ3(전면 1:1 대조)이 "못 재는 축" 넷을 셌고, 그중 **플러그인 화면**은 재는 자가
-아예 없었다. 이미 있던 둘(`gen_plugin_client_cmds.py`·`gen_plugin_server_actions.py`)은
+아예 없었다. 이미 있던 둘(`gen_client_cmds.py`·`gen_server_actions.py`)은
 **명령 이름**만 센다 — *"이 이름을 치면 화면이 나오나"* 까지다. 그 다음 질문,
 *"나온 화면을 이 클라가 그릴 줄 아나"* 는 아무도 안 물었다.
 
@@ -41,7 +41,7 @@
 `unresolved` 에 자리와 함께 남기고, 적합성 테스트가 그 목록이 비었는지 단언한다 —
 비면 "전수로 셌다"가 참이고, 안 비면 **무엇을 못 셌는지가 보인다.**
 
-출력: `crates/proto/tests/fixtures/plugin_screens.json`
+출력: `crates/proto/tests/fixtures/screens.json`
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 DEFAULT_PYTMUX = HERE.parent.parent
-DEFAULT_OUT = HERE.parent / "crates" / "proto" / "tests" / "fixtures" / "plugin_screens.json"
+DEFAULT_OUT = HERE.parent / "crates" / "proto" / "tests" / "fixtures" / "screens.json"
 
 # 화면 스펙임을 알아보는 표식 — 정본 훅의 계약이 정한 값이다(`Registry.plugin_screen`).
 SPEC_MARK = "plugin_screen"
@@ -174,7 +174,7 @@ def collect(pytmux_root: pathlib.Path) -> dict:
         """이 모양을 내는 자리를 적는다. ⛔ **`where` 는 파일까지다 — 줄 번호를 담지 않는다.**
 
         판정 축은 `kinds` 와 `unresolved` 둘뿐이다(픽스처를 읽는
-        `crates/proto/tests/plugin_screen_conformance.rs` 가 그 둘만 역직렬화한다).
+        `crates/proto/tests/spec_screen_conformance.rs` 가 그 둘만 역직렬화한다).
         `sites` 는 *"어느 파일이 이 모양을 내나"* 를 사람에게 알려 주는 참고인데,
         여기에 줄 번호를 담았더니 **플러그인 파일을 한 줄만 고쳐도** 픽스처가 낡아
         게이트 둘(`check_fixtures` · `test_surface_ledger`)이 울었다 — 화면 모양의

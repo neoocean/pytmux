@@ -142,7 +142,7 @@
     "토큰 DB 를 열 수 없습니다": "Cannot open the token DB",
     "토큰 사용량(추정) · 일별": "Token usage (estimated) · by day",
     "쌓인 Claude 경고가 없습니다.": "No Claude warnings recorded.",
-    "이 서버는 경고 이력을 안 쌓습니다(claude-code 플러그인 필요).": "This server keeps no warning history (needs the claude-code plugin).",
+    "이 서버는 경고 이력을 안 쌓습니다(Claude 기능이 필요합니다).": "This server keeps no warning history (needs the Claude feature).",
     "Claude 경고 이력": "Claude warning history",
     "일별": "Daily",
     "한도": "Limit",

@@ -16,13 +16,11 @@ import time
 
 import harness  # noqa: F401  (스위트 공통 부트스트랩)
 
-import pytmuxlib.plugins as plugins
 from pytmuxlib import featurecalls_io, serverio
+from pytmuxlib.claude import exitbang as _XB   # 기능 모듈(종전 레지스트리에서 꺼내던 `PLUGIN`)
 from pytmuxlib.model import Pane
 from pytmuxlib.server import Server, ServerClaudeMixin
 
-_REG = plugins.load()
-_XB = next(p for p in _REG.plugins if p.NAME == "claude-exit-bang")
 _MIXINS = (ServerClaudeMixin,)   # Server 의 정적 베이스(pytmux-803 S04)
 
 
@@ -133,7 +131,9 @@ def _type_keys(srv, client, pane, text: str):
 
 
 def test_plugin_is_discovered():
-    assert _XB is not None and _MIXINS, "claude-exit-bang·claude-code 가 로드돼야 전제가 선다"
+    from pytmuxlib import features
+    assert _XB.NAME == "claude-exit-bang" and _MIXINS, "claude-exit-bang·claude-code 전제"
+    assert _XB.__name__ in features.FEATURE_PACKAGES, "exit-bang 이 실리는 기능 목록에 없다"
 
 
 def test_exit_bang_quits_claude_through_the_real_input_path():
@@ -299,11 +299,10 @@ def test_arm_expires():
     assert not p._xb_until
 
 
-def test_registry_without_plugin_is_identity():
-    reg = plugins.Registry([q for q in plugins._discover()
-                            if getattr(q, "name", "") != "claude-exit-bang"])
-    assert reg.server_input_filter(None, None, b"exit!\r") == b"exit!\r"
-    # claude-code 가 없으면(delete-to-disable) exit-bang 도 아무것도 안 한다
+def test_exit_bang_filter_is_identity_for_non_claude_pane():
+    # Claude 패널로 확정되지 않은 패널(서버 밖에서 지은 `Pane`)에서는 exit-bang 이 아무것도
+    # 안 한다. (종전 앞 단언 «레지스트리에서 exit-bang 을 빼면 입력이 항등» 은 레지스트리와
+    # 함께 개념 소멸 — pytmux-812 S13b.)
     p = Pane(pid=0, fd=-1, cols=80, rows=24)
     p._claude = "idle"
     assert _XB.server_input_filter(object(), p, b"exit!\r") == b"exit!\r"

@@ -5,9 +5,8 @@
   - `screen.py`   : 모달 화면·트리 위젯(textual). 클라에서 실제로 열 때 지연 import.
   - `server.py`   : 디렉토리 나열·조상 사슬 등 서버 측 로직(textual 무관). 지연 import.
 
-이 디렉토리를 지우면 `ncd`/`nc` 명령은 명령 검색·자동완성·디스패치 어디에도 잡히지
-않고(서버의 request_nc_list 회신도 사라짐), 코어는 아무 변경 없이 그대로 동작한다 —
-코어가 ncd 를 직접 참조하지 않고 plugins 레지스트리를 통해서만 호출하기 때문이다.
+코어는 이 패키지를 `featurecalls_*`·`clientfeatures` 의 모듈 함수 호출로만 닿는다.
+(종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812).
 
 무게: 이 모듈은 textual/os/shlex 를 모듈 최상단에서 import 하지 않는다(서버 프로세스도
 features.import_all() 로 이걸 읽는다). 필요한 곳에서 지연 import 한다."""

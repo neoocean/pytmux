@@ -5,12 +5,12 @@
 `/rename <키워드>` 로 통일한다. 서로 다른 머신·OS 마다 다른 경로/키워드를 `:namesync`
 TUI 편집기로 설정한다.
 
-기능 전체가 이 디렉토리 안에 있다(delete-to-disable):
+기능 전체가 이 디렉토리 안에 있다:
   - `__init__.py` : 코어와의 계약(명령 메타·훅·규칙 매칭·설정 영속). textual 무관·가벼움.
   - `screen.py`   : `:namesync` 모달 편집기(textual). 클라에서 실제로 열 때 지연 import.
 
-이 디렉토리를 지우면 `namesync`/`nsync` 명령·자동 이름 동기화가 에러 없이 사라진다 —
-코어는 이 플러그인을 직접 import 하지 않고 plugins 레지스트리 훅으로만 닿는다.
+코어는 이 패키지를 `featurecalls_*`·`clientfeatures` 의 모듈 함수 호출로만 닿는다.
+(종전 «디렉토리를 지우면 조용히 사라진다» delete-to-disable 계약은 플러그인 개념과 함께 걷혔다 — pytmux-812).
 
 **claude-code 와의 관계**: 이 플러그인은 claude-code 를 import 하지 않는다. Claude 실행
 감지는 코어 model.Pane 의 안전기본값 필드 `_claude`(claude-code 가 화면 스크랩으로
@@ -340,8 +340,8 @@ def pane_reset(pane):
     """respawn(새 셸) 시 이 플러그인의 per-pane 상태를 리셋한다 — 새 셸에서 Claude
     가 다시 뜨면 처음부터 탭/패널 이름 동기화·세션 리네임을 하도록. 이게 가드를
     푸는 **유일한** 경로다(같은 셸에서 Claude 종료→재등장은 재동기화하지 않는다).
-    (claude-code 의 panestate.reset_pane 과 독립 — Registry.pane_reset 이 두 훅을
-    모두 부른다. 훅 부재 시 no-op, delete-to-disable.)"""
+    (claude-code 의 panestate.reset_pane 과 독립 — `featurecalls_life.pane_reset` 이 두
+    훅을 모두 부른다.)"""
     pane._ns_synced = False
     pane._ns_last_kw = None
 

@@ -352,7 +352,7 @@ async def test_module_head_imports_nothing():
     assert all(getattr(n, "module", None) == "__future__" for n in tops), \
         [ast.dump(n) for n in tops]
     names = {n.name for n in ast.parse(src).body if isinstance(n, ast.FunctionDef)}
-    assert set(_HOOKS) <= names, set(_HOOKS) - names   # 이름 = 와이어 훅(gen_plugin_hooks 다리)
+    assert set(_HOOKS) <= names, set(_HOOKS) - names   # 이름 = 와이어 훅(gen_feature_surface 다리)
 
 
 #: 훅 → 그것을 부르는 코어 파일(호출부 오라클 — 이 자리를 지우면 그 기능이 GUI 에서 사라진다).

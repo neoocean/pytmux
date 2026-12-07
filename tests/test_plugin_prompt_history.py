@@ -1,5 +1,5 @@
 """claude-prompt-history 플러그인 테스트 — 서버 추적/status/스크롤백 점프, 미리보기
-렌더, 라이브 팝업 플로, delete-to-disable.
+렌더, 라이브 팝업 플로, 도구 표 계약.
 
 하이픈 패키지라 importlib.import_module 로 가져온다(다른 플러그인 테스트와 동일)."""
 import importlib
@@ -8,7 +8,6 @@ import harness  # noqa: F401  (sys.path 주입)
 from harness import wait_until
 from rich.style import Style
 
-import pytmuxlib.plugins as plugins
 from pytmuxlib import featurecalls_io   # 서버가 블록을 묻는 자리(pytmux-809 S10)
 
 _PKG = "pytmuxlib.claude.prompthistory"
@@ -185,31 +184,6 @@ async def test_status_fields_debounce_is_per_client_and_resends_after_absence():
     send(None)
     p._claude = "idle"
     assert send(None) == [{"id": p.id, "h": ["a", "b"], "ids": [0, 1]}]
-
-
-async def test_registry_passes_client_only_to_plugins_that_ask():
-    """pytmux-692: 레지스트리는 `server_status_wants_client` 를 세운 플러그인에만
-    `client=` 를 넘긴다 — 나머지 훅의 모양(인자 다섯)은 그대로다."""
-    from pytmuxlib.plugins import Registry
-    got = {}
-
-    class Old:
-        name = "old"
-
-        def server_status(self, server, sess, win, msg, full):
-            got["old"] = True
-
-    class New:
-        name = "new"
-        server_status_wants_client = True
-
-        def server_status(self, server, sess, win, msg, full, client=None):
-            got["new"] = client
-
-    reg = Registry([Old(), New()])
-    marker = object()
-    reg.server_status(None, None, None, {}, False, client=marker)
-    assert got == {"old": True, "new": marker}, got
 
 
 async def test_scroll_to_prompt_finds_and_guards():
@@ -747,28 +721,15 @@ async def test_popup_multiline_expands_into_rows_capped():
 
 
 # --------------------------------------------------------------------------- #
-# delete-to-disable 계약
+# 도구 표 계약 — (S13b · pytmux-812) 레지스트리와 함께 은퇴:
+#   `test_registry_passes_client_only_to_plugins_that_ask`(짝: test_featurecalls_io.test_return_rules — server_status 의 client= 는 prompthistory 에만)
+#   `test_contract_gone_without_plugin`(«개념 소멸» — 기능이 없는 상태를 더는 만들 수 없다).
 # --------------------------------------------------------------------------- #
-def _registry_without():
-    found = plugins._discover()
-    return plugins.Registry([p for p in found
-                             if getattr(p, "NAME", "") != "claude-prompt-history"])
-
-
 async def test_contract_present_when_loaded():
     from pytmuxlib import clientutil as cu       # 명령 줄은 도구 표다(pytmux-807 S08)
     names = {n for (n, *_rest) in cu.TOOL_COMMANDS}
     assert "prompt-history" in names
     assert "prompt-history" in cu.TOOL_PANE_SCOPED
-
-
-async def test_contract_gone_without_plugin():
-    reg = _registry_without()
-    # (명령·패널 대상 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
-    assert reg.handle_command(None, "prompt-history", []) is False
-    assert reg.server_command(None, None, None, "ph_scroll_to", {}) is None
-    # 이 플러그인의 client_status 흡수가 사라져도 코어 무에러(ph 키는 무시).
-    assert reg.handle_message(None, {"t": "ph_scroll_to"}) is False
 
 
 # --------------------------------------------------------------------------- #
@@ -778,7 +739,7 @@ async def test_live_popup_and_preview():
     from harness import make_app, server_only, teardown
 
     # (종전의 `_PLUGIN_SERVER_MIXINS` poison 가드는 pytmux-803 S04 에서 걷었다 — Server 의
-    #  베이스가 정적이라 앞 모듈이 `plugins.load` 를 갈아끼워도 Claude 믹스인이 안 빠진다.)
+    #  베이스가 정적이라 Claude 믹스인이 빠질 길이 없다.)
     srv, task, sock = await server_only()
     try:
         app = make_app(sock, None, None)
@@ -954,8 +915,7 @@ async def test_prompt_history_ids_stay_parallel_and_survive_restore():
     entry = msg["ph_panes"][0]
     assert len(entry["h"]) == len(entry["ids"]) == server._TAIL
     assert entry["ids"] == sorted(set(entry["ids"]))
-    ph = next(plugin for plugin in plugins.load().plugins
-              if plugin.NAME == "claude-prompt-history")
+    ph = importlib.import_module(_PKG)       # 기능 모듈(종전 레지스트리의 `PLUGIN`)
     data = ph.pane_serialize(p)
     q = _claude_pane()
     ph.pane_restore(q, data)

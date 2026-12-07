@@ -692,7 +692,7 @@
     "입력": "입력/키",
     "동작": "동작",
     "상태줄": "상태줄",
-    "고급": "고급/플러그인",
+    "고급": "고급/기능",
     "Claude": "Claude",
     "키": "키"
   },
@@ -701,7 +701,7 @@
     "입력": "Input/Keys",
     "동작": "Behavior",
     "상태줄": "Status bar",
-    "고급": "Advanced/Plugins",
+    "고급": "Advanced/Features",
     "Claude": "Claude",
     "키": "Keys"
   },

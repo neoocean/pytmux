@@ -1,7 +1,7 @@
 # CLAUDE.md — pytmux 에이전트 온보딩
 
 > LLM/에이전트가 이 저장소에서 작업할 때 먼저 읽는 30초 안내(LLM 친화성 4-3).
-> 사람용 상세 문서는 **GitHub 위키**(매뉴얼·갤러리·플러그인·기능비교·기여)와
+> 사람용 상세 문서는 **GitHub 위키**(매뉴얼·갤러리·기능·기능비교·기여)와
 > **이슈 트래커**(내부 산문 — 저장소에는 없다. §LLM 작업 팁 ⛔ 문서 절).
 > **Rust 클라 전용 안내는 [`client/CLAUDE.md`](client/CLAUDE.md)** — 빌드·게이트·라이브
 > 하네스가 거기 있다. 아래 ⛔ 안전 규율은 **이 파일 한 벌**이 정본이고 클라 쪽은 참조만 한다.
@@ -128,7 +128,7 @@ GUI 의 것으로 얹는다(TUI 식 텍스트 위젯을 흉내내지 않는다).
 - **테스트(커밋 전 필수)**: `python3 tests/run.py` — 헤드리스로 전체 스위트를 돌려
   `N passed, 0 failed` 를 확인한다. 특정 모듈만: `python3 tests/run.py test_server`.
   - 주의: `run.py` 는 실패해도 종료코드가 0 일 수 있으니 **요약줄(passed/failed)** 을
-    꼭 본다. **서브셋 실행은 플러그인 믹스인 poison 으로 가짜 실패**가 날 수 있어
+    꼭 본다. **서브셋 실행은 기능 믹스인 poison 으로 가짜 실패**가 날 수 있어
     권위는 항상 **전체 스위트**다.
   - **전체=적색인데 격리=녹색이면 "기존 결함"이 아니라 모듈 간 오염이다**(2026-07-26
     실측: 그 조합을 무해로 읽어 66건을 오래 방치했다 — `test_server` 56·
@@ -147,7 +147,7 @@ GUI 의 것으로 얹는다(TUI 식 텍스트 위젯을 흉내내지 않는다).
     Windows 는 그 밖에 심링크 권한(`WinError 1314`)으로 감사 배터리 2건이 상시 실패한다.
   - **`token_sync: … HTTP 530` 한 줄로 여러 건이 떨어지면 그것도 환경 실패다**(2026-09-04 실측 ·
     test_ptyshot·test_client_color_depth 7건): 실 서버를 띄우는 시험은 `PYTMUX_TOKENS_DB` 가 없으면
-    **플러그인 디렉터리의 등록된 실 토큰 DB** 를 써서 실 동기화 서버에 붙고, 그 서버는 이 맥의 Docker
+    **등록된 실 토큰 DB**(옛 플러그인 디렉터리 · 지금은 `pytmuxlib/claude/db/`) 를 써서 실 동기화 서버에 붙고, 그 서버는 이 맥의 Docker
     위라 Docker 가 내려가면 Cloudflare 530 → `SyncError` 트레이스백 → 서버 예외 가드가 무관한 시험을
     떨군다(pytmux-474 는 「못 닿음」만 조용히 처리한다). 판정은 `ls ~/.docker/run/docker.sock`,
     회계는 `--report` 로 복원하고 그 run 은 `--ingest` 하지 않는다.
@@ -240,12 +240,23 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
   `clientwidgets.py`·`clientutil.py`. 공통 = `model.py`·`protocol.py`·`ipc.py`·
   `vtparse.py`(VT 파서)·`pty_backend.py`/`conpty.py`(Windows)·`ptyhost*.py`(아웃오브
   프로세스 pty-host).
-- 플러그인: `pytmuxlib/plugins/<name>/`. **delete-to-disable**: 디렉토리를 지우면 그
-  기능이 조용히 사라진다(코어는 플러그인을 직접 import 하지 않고 레지스트리 훅으로만
-  닿는다). 훅 계약은 `pytmuxlib/plugins/__init__.py` 의 `Registry` 한 곳에 모여 있다.
-  ⚠ 오늘 클라 훅은 **파이썬/Textual 모양**(파이썬 객체를 주고받는다)이라 소켓을 못 건넌다 —
-  Rust 클라에는 손으로 옮긴 것만 있다. 선언형으로 바꿔 한 벌이 세 클라에 뜨게 하는 계획이
-  트래커 문서 `pytmux/pytmux_client_merge_plan_2026-07-31` §7(M4)다.
+- **기능(feature) = 코어 내장 패키지**(플러그인 제거 시리즈 완료 · 시나리오 = 트래커 문서
+  `pytmux/plugin_removal_scenario_2026-12-06`): `pytmuxlib/{blocks, overlays/clock,
+  overlays/calendar, ime, mdir, ncd, p4changes, rec, claude, claude/{exitbang, namesync,
+  prompthistory, resume, usageview}}`. 목록은 `pytmuxlib/features.py` 의 `FEATURE_PACKAGES`
+  한 곳이고 `import_all()` 이 서버·클라 시작 때 전부 import 한다 — ⛔ **깨진 기능은 시작이
+  시끄럽게 실패한다**(조용한 건너뜀 없음). **delete-to-disable 도 플러그인 매니저/`:plugins`
+  도 없다** — 디렉터리를 지우면 import 가 깨질 뿐이다.
+  코어는 기능에 **직접 호출**로 닿는다: `featurecalls_life.py`(서버 수명주기·pane·옵션) ·
+  `featurecalls_io.py`(입력·스캔·상태·명령) · `featurecalls_screens.py`(서버 구동 화면·셀·배지 —
+  이름/id 라우팅 표) · `clientfeatures.py`(클라 훅 + `FeatureAppMixin`). 메뉴/도구 정적 표는
+  `tooltable.py`(메뉴 그룹 «도구 / Tools»), 기능의 명령·요청은 `servercmd._CMD_TABLE` 의 행이다.
+  ⚠ 와이어 이름 `plugin_*` 과 저장 키(`plugin_opts`·`plugin_state`·`disabled_plugins` 이전)는
+  **혼합 버전 호환을 위해 남긴 역사적 이름**이다(결정 D1 · `pytmuxlib/protocol.py` 주석) —
+  능력 협상 없이 개명하지 않는다. 토큰 DB 는 `pytmuxlib/claude/db/`(또는 `<PYTMUX_HOME>/db`)이고
+  옛 `pytmuxlib/plugins/claude-code/db/` 는 첫 시작에 복사 이전된다.
+  ⚠ 클라 기능 훅은 **파이썬/Textual 모양**이라 Rust 클라에는 손으로 옮긴 것만 있다 — 「선언형으로
+  바꿔 한 벌이 세 클라에」 계획(옛 M4)은 **폐기**됐다(플러그인 제거로 대체).
 - **`client/` — Rust 클라 워크스페이스**(Cargo). `crates/base`(상태·키맵·
   명령, **UI 의존 없음** — 계층 게이트가 강제)·`_proto`(소켓 프로토콜, 서버와 동형)·
   `_tui`/`_gui`(뷰 두 벌)·`_claude`·`_clip` + `warpui`·`warpui_core`(상류 스냅샷, MIT
@@ -330,7 +341,8 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
   응답 완결 / `DYNAMIC`=핸들러가 반환값으로 결정 — `kill_pane` 뿐). 계약은 servercmd
   모듈 docstring, 전수 고정은 `test_command_table_disposition_golden`.
   `serverio._handle_cmd` 에는 페더레이션/원격 보기 **라우팅**만 남아 있고, 테이블에 없는
-  action 은 `_dispatch_plugin_cmd` 로 플러그인 훅에 넘어간다.
+  action 은 조용히 무시된다 — 기능 명령·요청도 이제 테이블의 줄이다(`_FEATURE_COMMANDS`·
+  `_FEATURE_REQUESTS` → `featurecalls_io` · pytmux-809 S10).
 
 ## 게시(이 저장소 관례)
 - 코드 변경은 **Perforce submit + git push** 양쪽(번호 CL, 내 파일만 명시 add).

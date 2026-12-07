@@ -67,7 +67,7 @@ _BLOCKS_SIDE = {
 
 
 def _expected(attrs):
-    """종전 레지스트리가 그 훅을 부르던 차례 — `PLUGIN_MODULES` 순회에서 그 훅을 가진 것."""
+    """종전 레지스트리가 그 훅을 부르던 차례 — `FEATURE_PACKAGES`(옛 `PLUGIN_MODULES`) 차례에서 그 훅을 가진 것."""
     out = []
     for attr in attrs:
         for modname in features.FEATURE_PACKAGES:
