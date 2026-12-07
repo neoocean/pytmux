@@ -70,6 +70,17 @@ DISABLED_PLUGIN_MIGRATION = {
 MIGRATED_KEY = "disabled_plugins_migrated"
 
 
+def _pixels(p, cols: int, rows: int) -> tuple:
+    """넛지·복원 ``set_winsize`` 에 덧붙일 픽셀 인자 — 셀 크기를 아는 패널만 ``(pixels,)``.
+
+    ⛔ 빼먹으면 넛지 한 번에 ``TIOCSWINSZ`` 의 픽셀 칸이 0 으로 돌아간다(pytmux-793 S2) —
+    hello 직후의 `_induce_redraw_all` 이 바로 그 자리라 GUI 가 붙자마자 지워진다. 모르면 빈
+    튜플이라 종전 두 인자 호출 그대로다(가짜 pty 도 두 인자만 받는다)."""
+    fn = getattr(p, "winsize_pixels", None)
+    pix = fn(cols, rows) if fn is not None else None
+    return (pix,) if pix else ()
+
+
 def migrate_disabled_plugins(opts: dict) -> bool:
     """`opts`(읽어 온 opts.json dict)를 제자리에서 이관한다. 바뀐 것이 있으면 True.
 
@@ -1016,7 +1027,8 @@ class ServerPersistMixin:
                 scr.history_skip = 1
                 scr.history_hold_until = time.monotonic() + win_gap + 1.0
         try:
-            pty.set_winsize(p.rows + 1 if windows else max(1, p.rows - 1), p.cols)
+            rows = p.rows + 1 if windows else max(1, p.rows - 1)
+            pty.set_winsize(rows, p.cols, *_pixels(p, p.cols, rows))
         except OSError:
             return
         key = getattr(p, "pane_key", None)
@@ -1039,9 +1051,10 @@ class ServerPersistMixin:
         if wait is not None and getattr(p, "_switch_wait", None) is not wait:
             return
         try:
+            pix = _pixels(p, p.cols, p.rows)
             if wait is not None and isinstance(pty, _RemotePtyProcess):
-                pty.set_winsize(p.rows, p.cols, switch=wait[0])
-            elif pty.set_winsize(p.rows, p.cols) is not False and wait is not None:
+                pty.set_winsize(p.rows, p.cols, *pix, switch=wait[0])
+            elif pty.set_winsize(p.rows, p.cols, *pix) is not False and wait is not None:
                 p._switch_arm = (*wait, p._rx_bytes)
         except OSError:
             pass

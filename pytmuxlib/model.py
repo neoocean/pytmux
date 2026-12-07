@@ -1069,7 +1069,7 @@ class Pane:
         from .vtparse import VTTokenizer
         return VTTokenizer(self._main, alt_hook=self._on_alt_transition,
                            osc_hook=self._on_osc, kbd_hook=self._on_kbd,
-                           apc_hook=self._on_apc)
+                           apc_hook=self._on_apc, winop_hook=self._on_winop)
 
     # ── kitty 그래픽(pytmux-793 S1 · 서버만 · 와이어 0) ─────────────────────
     # 엔진은 **처음 APC G 가 올 때** 만든다 — 그림을 안 쓰는 패널(거의 전부)은 비용 0.
@@ -1082,12 +1082,55 @@ class Pane:
         fn = self.gfx_display_ok
         return bool(fn()) if fn is not None else False
 
+    # ── 셀 픽셀 크기(pytmux-793 S2 나머지) ──────────────────────────────────
+    # GUI 클라가 hello/resize 의 ``cw``·``ch`` 로 알린 **장치 픽셀** 셀 크기. 서버가 세션의
+    # «기준 클라»(그 값을 알린 클라 중 가장 최근에 조작한 것) 값을 꽂는다(``set_cell_px`` ←
+    # ``serverio._apply_cell_px``). ``None`` = 아무도 안 알렸다(단말 클라는 셀 픽셀을 모른다):
+    #   · kitty 배치 산수는 ``kittygfx.DEFAULT_CELL_PX``(10×20)로 센다(종전 그대로)
+    #   · ``TIOCSWINSZ`` 의 픽셀 칸은 0(POSIX 의 «모른다») · ``CSI 14t/16t`` 에는 답하지 않는다
+    #     — 모르는 값을 지어내 답하면 앱이 그 값으로 그림 크기를 잡는다.
+    cell_px = None
+
+    def set_cell_px(self, px) -> None:
+        """셀 픽셀 크기를 바꾼다. 바뀌었으면 pty 크기를 다시 알린다(앱이 SIGWINCH 로 다시 잰다)."""
+        if px is not None:
+            px = (int(px[0]), int(px[1]))
+        if px == self.cell_px:
+            return
+        self.cell_px = px
+        self._notify_winsize(self.cols, self.rows)
+
+    def winsize_pixels(self, cols: int, rows: int):
+        """``TIOCSWINSZ`` 의 (xpixel, ypixel) — 셀 크기를 모르면 None(픽셀 칸 0)."""
+        px = self.cell_px
+        if px is None:
+            return None
+        return (max(0, cols) * px[0], max(0, rows) * px[1])
+
+    def _gfx_cell_px(self) -> tuple:
+        from .kittygfx import DEFAULT_CELL_PX
+        return self.cell_px or DEFAULT_CELL_PX
+
+    def _on_winop(self, params: list) -> None:
+        """XTWINOPS 크기 질의 — ``CSI 14 t`` → ``CSI 4;높이;폭 t``(글자 영역 픽셀) ·
+        ``CSI 16 t`` → ``CSI 6;높이;폭 t``(셀 픽셀). 셀 크기를 모르면 답하지 않는다(위 주석).
+        응답은 숫자뿐인 고정 형식이고 ``_reply_to_child`` 를 지난다(Windows 는 거기서 막힌다)."""
+        px = self.cell_px
+        if px is None or not params:
+            return
+        cw, ch = px
+        if params[0] == 14:
+            self._reply_to_child("\x1b[4;%d;%dt" % (self.rows * ch, self.cols * cw))
+        elif params[0] == 16:
+            self._reply_to_child("\x1b[6;%d;%dt" % (ch, cw))
+
     def _on_apc(self, body: str, cut: bool) -> None:
         from .kittygfx import Ctx, ImageEngine
         eng = self.gfx
         if eng is None:
             eng = self.gfx = ImageEngine(reply=self._reply_to_child,
-                                         display_ok=self._gfx_can_display)
+                                         display_ok=self._gfx_can_display,
+                                         cell_px=self._gfx_cell_px)
         scr = self.screen
         mv = eng.handle(body, Ctx(alt=self.alt_active, x=scr.cursor.x, y=scr.cursor.y,
                                   scrolled=scr.scrolled, lines=scr.lines,
@@ -1315,9 +1358,15 @@ class Pane:
     def _notify_winsize(self, cols: int, rows: int) -> None:
         # PTY 크기 통지는 백엔드 핸들을 통해(크로스플랫폼). 렌더 전용 패널(pty=None)은
         # 옛 fd 기반 set_winsize 로 폴백(fd=-1 이면 무해하게 실패).
+        # 셀 픽셀 크기를 알면(pytmux-793 S2) 픽셀 칸도 채운다. 모르면 종전 두 인자 호출 그대로다
+        # — 백엔드는 그때 픽셀 칸을 0 으로 둔다(시험의 가짜 pty 도 두 인자만 받는다).
+        pix = self.winsize_pixels(cols, rows)
         if self.pty is not None:
             try:
-                self.pty.set_winsize(rows, cols)
+                if pix:
+                    self.pty.set_winsize(rows, cols, pix)
+                else:
+                    self.pty.set_winsize(rows, cols)
             except OSError:
                 pass
         elif isinstance(self.master_fd, int) and self.master_fd >= 0:
@@ -1327,7 +1376,10 @@ class Pane:
             # Windows 는 set_winsize 가 fcntl/termios 를 지연 import 해 ImportError
             # 가능 — 폭만 못 알릴 뿐 무해하므로 삼킨다.
             try:
-                set_winsize(self.master_fd, rows, cols)
+                if pix:
+                    set_winsize(self.master_fd, rows, cols, *pix)
+                else:
+                    set_winsize(self.master_fd, rows, cols)
             except (OSError, ImportError, ValueError):
                 pass
 
@@ -1903,6 +1955,9 @@ class ClientConn:
         # 목록(바뀌었을 때만 `img-place`)과 이미 메타를 알린 그림 해시(`img-put` 한 번).
         self._img_place: dict[int, list] = {}
         self._img_announced: set = set()
+        # 이 클라가 hello/resize 의 ``cw``·``ch`` 로 알린 셀 픽셀 크기(장치 픽셀 · pytmux-793 S2).
+        # None = 안 알렸다(정본 TUI). 세션의 기준 값은 ``serverio._session_cell_px`` 가 고른다.
+        self.cell_px: tuple | None = None
         # 死-클라 회수(_liveness_loop)용. last_seen = 이 클라에서 마지막 메시지를
         # 받은 monotonic 시각(매 수신마다 갱신; 0=아직 없음). ever_pinged = ping 을
         # 한 번이라도 보낸 적 있나(=ping 켜진 클라) — ping 끈 클라는 무응답이어도

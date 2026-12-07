@@ -1073,6 +1073,17 @@ pub struct Resize {
     pub t: &'static str,
     pub cols: u16,
     pub rows: u16,
+    /// 셀 픽셀 크기(장치 픽셀 · pytmux-793 S2 · [`crate::message::Hello::cw`] 와 같은 뜻).
+    /// 칸이 없는 resize 는 서버가 **이미 알린 값을 지우지 않는다**.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cw: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ch: Option<u16>,
+}
+
+/// 서버 `serverio._MAX_CELL_PX` — 셀 픽셀 크기가 받을 만한 값인가(둘 다 1..=512).
+pub fn cell_px_sane(w: u16, h: u16) -> bool {
+    (1..=512).contains(&w) && (1..=512).contains(&h)
 }
 
 impl Resize {
@@ -1083,7 +1094,22 @@ impl Resize {
             t: "resize",
             cols: cols.clamp(crate::message::MIN_W, crate::message::MAX_W),
             rows: rows.clamp(crate::message::MIN_H, crate::message::MAX_H),
+            cw: None,
+            ch: None,
         }
+    }
+
+    /// 셀 픽셀 크기를 싣는다(`None`·서버가 버릴 값이면 칸 없음).
+    pub fn with_cell(mut self, cell: Option<(u16, u16)>) -> Self {
+        let cell = cell.filter(|&(w, h)| cell_px_sane(w, h));
+        self.cw = cell.map(|c| c.0);
+        self.ch = cell.map(|c| c.1);
+        self
+    }
+
+    /// 실린 셀 크기.
+    pub fn cell(&self) -> Option<(u16, u16)> {
+        self.cw.zip(self.ch)
     }
 }
 
@@ -1101,6 +1127,11 @@ impl Resize {
 #[derive(Debug, Clone)]
 pub struct SizeReporter {
     last: (u16, u16),
+    /// 마지막으로 알린 셀 픽셀 크기(pytmux-793 S2). 격자가 그대로여도 이것이 바뀌면 알린다
+    /// (배율·글꼴 크기가 바뀌면 칸 크기만 바뀌기도 한다).
+    cell: Option<(u16, u16)>,
+    /// 다음 [`update`](Self::update) 가 같은 값이어도 보내야 한다(재접속 — 새 연결은 셀 크기를 모른다).
+    stale: bool,
 }
 
 impl SizeReporter {
@@ -1109,7 +1140,26 @@ impl SizeReporter {
         let first = Resize::new(cols, rows);
         Self {
             last: (first.cols, first.rows),
+            cell: None,
+            stale: false,
         }
+    }
+
+    /// 핸드셰이크가 셀 크기도 실었다.
+    pub fn with_cell(mut self, cell: Option<(u16, u16)>) -> Self {
+        self.cell = cell.filter(|&(w, h)| cell_px_sane(w, h));
+        self
+    }
+
+    /// 마지막으로 알린 셀 크기 — 서버가 그림 배치를 셈하는 값이다(아무도 안 알렸으면 서버는 10×20).
+    pub fn cell(&self) -> Option<(u16, u16)> {
+        self.cell
+    }
+
+    /// 다음 보고를 **값이 같아도** 내보내게 한다. 재접속은 `hello` 에 셀 크기를 못 싣는 길
+    /// (`ServerLink::attach_to`)이라, 이게 없으면 서버가 다시 붙은 뒤 셀 크기를 영영 모른다.
+    pub fn forget(&mut self) {
+        self.stale = true;
     }
 
     /// **마지막으로 알린** 크기. 다시 붙을 때 핸드셰이크에 실을 값이다(`reconnect`).
@@ -1120,13 +1170,25 @@ impl SizeReporter {
         self.last
     }
 
-    /// 지금 크기를 준다. 알릴 것이 생겼으면 프레임을 돌려준다.
+    /// 지금 크기를 준다. 알릴 것이 생겼으면 프레임을 돌려준다(셀 크기는 지난번 그대로로 본다).
     pub fn update(&mut self, cols: u16, rows: u16) -> Option<Resize> {
-        let next = Resize::new(cols, rows);
-        if (next.cols, next.rows) == self.last {
+        self.update_with_cell(cols, rows, self.cell)
+    }
+
+    /// 지금 크기와 셀 픽셀 크기를 준다. 둘 중 하나라도 바뀌었으면 프레임을 돌려준다.
+    pub fn update_with_cell(
+        &mut self,
+        cols: u16,
+        rows: u16,
+        cell: Option<(u16, u16)>,
+    ) -> Option<Resize> {
+        let next = Resize::new(cols, rows).with_cell(cell);
+        if (next.cols, next.rows) == self.last && next.cell() == self.cell && !self.stale {
             return None;
         }
         self.last = (next.cols, next.rows);
+        self.cell = next.cell();
+        self.stale = false;
         Some(next)
     }
 }
@@ -1660,6 +1722,37 @@ mod tests {
         let frame = reporter.update(100, 30).expect("바뀐 크기를 안 알렸다");
         assert_eq!((frame.t, frame.cols, frame.rows), ("resize", 100, 30));
         assert_eq!(reporter.update(100, 30), None, "같은 크기를 두 번 알렸다");
+    }
+
+    #[test]
+    fn the_cell_size_rides_the_resize_and_a_change_of_it_alone_is_reported() {
+        // pytmux-793 S2: 배율·글꼴 크기가 바뀌면 격자는 그대로인데 칸 크기만 바뀔 수 있다.
+        let mut reporter = SizeReporter::new(80, 24).with_cell(Some((15, 30)));
+        assert_eq!(reporter.update_with_cell(80, 24, Some((15, 30))), None, "같은 것을 또 보냈다");
+        let frame = reporter
+            .update_with_cell(80, 24, Some((18, 36)))
+            .expect("칸 크기만 바뀐 것을 안 알렸다");
+        let json = serde_json::to_value(&frame).unwrap();
+        assert_eq!((json["cw"].as_u64(), json["ch"].as_u64()), (Some(18), Some(36)));
+        // 격자만 바뀌어도 칸 크기는 계속 실린다(서버는 칸 없는 resize 를 «모름» 으로 안 읽지만 —
+        // 실어야 다른 클라가 그 사이 기준이 됐다가 빠진 뒤에도 같은 값이 남는다).
+        let frame = reporter.update(90, 24).expect("격자가 바뀌었다");
+        assert_eq!(frame.cell(), Some((18, 36)));
+        assert_eq!(reporter.cell(), Some((18, 36)));
+        // 모르면 칸이 없다 — 정본 TUI 의 resize 와 같은 모양.
+        let bare = serde_json::to_value(Resize::new(80, 24)).unwrap();
+        assert!(bare.get("cw").is_none() && bare.get("ch").is_none(), "{bare}");
+    }
+
+    #[test]
+    fn forget_makes_the_next_report_go_out_even_if_nothing_changed() {
+        // 재접속 hello(`ServerLink::attach_to`)는 셀 크기를 못 싣는다 — 다시 알려야 한다.
+        let mut reporter = SizeReporter::new(80, 24).with_cell(Some((15, 30)));
+        reporter.forget();
+        let frame = reporter.update(80, 24).expect("잊었는데 안 보냈다");
+        assert_eq!(frame.cell(), Some((15, 30)));
+        assert!(reporter.update(80, 24).is_none(), "한 번 다시 알린 뒤에도 매번 보낸다");
+        assert_eq!(reporter.update(80, 24), None, "한 번 보낸 뒤에는 다시 조용해야 한다");
     }
 
     #[test]

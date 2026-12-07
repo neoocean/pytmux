@@ -891,6 +891,13 @@ pub struct Hello {
     /// 다른 클라가 세운 wide 까지 풀린다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ambig: Option<&'static str>,
+    /// 셀 하나의 **장치 픽셀** 크기(pytmux-793 S2) — 서버가 kitty 그림 배치의 셀 수를 셈하고
+    /// 패널 pty 의 `TIOCSWINSZ` 픽셀 칸·`CSI 14t/16t` 응답에 싣는다. 모르면 칸이 없다(정본 TUI 는
+    /// 안 싣는다 — 서버는 그때 10×20 으로 셈하고 픽셀 칸을 0 으로 둔다).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cw: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ch: Option<u16>,
 }
 
 impl Hello {
@@ -904,7 +911,17 @@ impl Hello {
             token: None,
             session: None,
             ambig: None,
+            cw: None,
+            ch: None,
         }
+    }
+
+    /// 셀 픽셀 크기를 싣는다(`None` 이면 칸 없음). 서버의 상한(`_MAX_CELL_PX`)을 넘는 값은 안 싣는다.
+    pub fn with_cell(mut self, cell: Option<(u16, u16)>) -> Self {
+        let cell = cell.filter(|&(w, h)| crate::command::cell_px_sane(w, h));
+        self.cw = cell.map(|c| c.0);
+        self.ch = cell.map(|c| c.1);
+        self
     }
 
     /// 모호폭 모드를 싣는다(wide 면 `ambig:"wide"`, 아니면 칸 없음 — 정본과 같은 모양).
@@ -1041,6 +1058,17 @@ mod tests {
                 "plugin_screen"
             ])
         );
+    }
+
+    #[test]
+    fn hello_carries_the_cell_size_only_when_known() {
+        // 서버 `_cell_px_of`: 둘 다 1..=512 의 정수여야 받는다.
+        let with = serde_json::to_value(Hello::new(80, 24).with_cell(Some((15, 30)))).unwrap();
+        assert_eq!((with["cw"].as_u64(), with["ch"].as_u64()), (Some(15), Some(30)));
+        let without = serde_json::to_value(Hello::new(80, 24).with_cell(None)).unwrap();
+        assert!(without.get("cw").is_none() && without.get("ch").is_none(), "{without}");
+        let silly = serde_json::to_value(Hello::new(80, 24).with_cell(Some((0, 30)))).unwrap();
+        assert!(silly.get("cw").is_none(), "서버가 버릴 값을 실었다: {silly}");
     }
 
     #[test]

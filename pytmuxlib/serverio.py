@@ -85,6 +85,22 @@ _MAX_PREAUTH_CONNS = 128
 # hello 의 `caps`(클라 능력 광고) 개수 상한. 정상 클라는 한두 개다 — 상한은 상대가
 # 프레임 상한(MAX_FRAME)까지 채운 목록을 서버가 집합으로 들고 있지 않게 한다.
 _MAX_CAPS = 64
+# 셀 픽셀 크기(`cw`·`ch` — pytmux-793 S2)의 상한. 장치 픽셀이라 고배율 화면의 큰 글꼴도 수십 대다.
+_MAX_CELL_PX = 512
+
+
+def _cell_px_of(msg):
+    """hello/resize 의 ``cw``·``ch``(장치 픽셀 셀 크기) → (cw, ch) 또는 None.
+
+    둘 다 1..``_MAX_CELL_PX`` 의 정수여야 한다(bool 은 정수가 아니다 — JSON true 가 1 로 새지
+    않게). 하나라도 틀리면 통째로 None 이다(반쪽 값으로 배치를 셈하지 않는다)."""
+    cw, ch = msg.get("cw"), msg.get("ch")
+    if type(cw) is not int or type(ch) is not int:
+        return None
+    if not (1 <= cw <= _MAX_CELL_PX and 1 <= ch <= _MAX_CELL_PX):
+        return None
+    return (cw, ch)
+
 
 _WINDOW_SWITCH_ACTIONS = {"select_window", "next_window", "prev_window", "last_window"}
 
@@ -350,6 +366,9 @@ class ServerIOMixin:
         # 패널이 하나뿐이면 single_border 옵션이 켜져 있을 때만 아웃라인을 그린다
         # (off 면 단일 패널이 화면 전체를 내용으로 사용 — 사용자 요청).
         bordered = len(panes) >= 2 or self.single_border
+        # 셀 픽셀 크기(pytmux-793 S2) — 뒷탭·팝업 패널까지 세션 전체에 꽂는다(새로 생긴 패널도
+        # 이 자리를 지나며 받는다). 바뀐 패널만 pty 크기를 다시 알린다.
+        self._apply_cell_px(sess)
         pane_msgs, titlebars = [], []
         for p in panes:
             cx, cy, cw, ch, box, titled = self._content_rect(
@@ -1089,6 +1108,31 @@ class ServerIOMixin:
             if ok is False:
                 return
 
+    def _session_cell_px(self, sess):
+        """세션의 셀 픽셀 크기 — 그 값을 알린 클라 중 **가장 최근에 조작한** 것(설계 §3-4 의
+        «기준 클라»). 원격 보기 중인 클라는 이 세션의 패널을 안 보므로 뺀다. 아무도 안 알렸으면
+        None(셀 픽셀을 아는 클라가 없다 — 배치 산수는 10×20 · 픽셀 칸 0)."""
+        best = None
+        for c in self.clients:
+            if c.session is not sess or getattr(c, "remote_view", None):
+                continue
+            px = getattr(c, "cell_px", None)
+            if px is None:
+                continue
+            if best is None or c.last_active > best.last_active:
+                best = c
+        return best.cell_px if best is not None else None
+
+    def _apply_cell_px(self, sess) -> None:
+        """세션의 기준 셀 크기를 그 세션의 모든 패널(뒷탭·라이브 팝업 포함)에 꽂는다."""
+        if sess is None:
+            return
+        px = self._session_cell_px(sess)
+        for p in self._clipboard_panes(sess):
+            setter = getattr(p, "set_cell_px", None)
+            if setter is not None:
+                setter(px)
+
     @staticmethod
     def _clipboard_panes(sess):
         """OSC 52 를 걷을 패널 전부 — **활성 창이 아니라 세션 전체**다(검수 2026-09-05 S-3).
@@ -1361,6 +1405,10 @@ class ServerIOMixin:
                         frames_by_client[c].append(
                             self._screen_frame(c, pp.id, rows, cursor, pp._last_wrap,
                                                pp._last_top, pp.scroll, pane=pp, with_cursor=True))
+                # 팝업 패널의 그림 배치도(pytmux-793 S2) — 트리 패널과 같이 dirty 밖이고, 화면 프레임
+                # **뒤**다(같은 틱의 `top`). 광고 안 한 클라에는 무동작.
+                if pu and pu.get("pane") is not None:
+                    self._append_img_frames(frames_by_client, clients, pu["pane"])
                 # Claude Code 상태/사용량 갱신(+ 비활성 탭 완료 감지, #22).
                 # 새 휴리스틱(프롬프트/토큰/권한모드)이 특정 화면에서 터져도 flush
                 # 루프 전체(=모든 클라 렌더)가 죽지 않게 가드한다(§10 안정성).
@@ -2143,6 +2191,8 @@ class ServerIOMixin:
         caps = first.get("caps")
         client.caps = ({c for c in caps[:_MAX_CAPS] if isinstance(c, str)}
                        if isinstance(caps, list) else set())
+        # 셀 픽셀 크기(pytmux-793 S2) — 그림을 그리는 클라(GUI)만 싣는다. 없으면 None.
+        client.cell_px = _cell_px_of(first)
         # 주의: append + 초기 _send_full 을 try 안에 둔다. 예전엔 try 밖이라
         # _send_full 이 한 번 터지면 ① 클라가 self.clients 에 남아 누수되고
         # ② 화면이 일부만 그려진 채 연결이 끊겨 클라가 즉시 종료, ③ 트레이스백도
@@ -2198,6 +2248,9 @@ class ServerIOMixin:
                         client.last_active = time.monotonic()
                         self._handle_input(client, msg)
                         await self._remirror_if_size_changed(client.session)
+                        # 기준 클라가 바뀌었을 수 있다(셀 픽셀 · pytmux-793 S2) — 같으면 무동작.
+                        if client.cell_px is not None:
+                            self._apply_cell_px(client.session)
                     elif mt == "resize":
                         # §1.7: 보는 중이면 업스트림에도 리사이즈를 알려 원격이 이
                         # 크기로 다시 렌더하게 한다(로컬 갱신도 그대로 — 돌아올 때
@@ -2210,6 +2263,11 @@ class ServerIOMixin:
                                                 MIN_W, MAX_W, 80)
                         client.rows = clamp_dim(msg.get("rows", 24),
                                                 MIN_H, MAX_H, 24)
+                        # 셀 픽셀 크기(pytmux-793 S2): 실려 왔을 때만 바꾼다 — 칸이 없는
+                        # resize(정본 TUI · 옛 GUI)가 이미 알린 값을 지우지 않게.
+                        px = _cell_px_of(msg)
+                        if px is not None:
+                            client.cell_px = px
                         # 미러링: 세션 공유 크기가 바뀌므로 모든 클라이언트 갱신
                         for c in [x for x in self.clients
                                   if x.session is client.session]:

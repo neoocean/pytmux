@@ -159,6 +159,8 @@ fn probe_overlay(rows: u16) -> SplitterOverlay {
 
 fn one_image(x: i32, y: i32, off: (u32, u32), clip: [u16; 4]) -> crate::images::ImageDraw {
     crate::images::ImageDraw {
+        server_cell: crate::images::SERVER_DEFAULT_CELL_PX,
+        z: 0,
         x,
         y,
         cols: 4,
@@ -175,7 +177,7 @@ fn one_image(x: i32, y: i32, off: (u32, u32), clip: [u16; 4]) -> crate::images::
 fn an_image_is_drawn_on_its_own_click_through_layer_clipped_to_the_pane() {
     let overlay = probe_overlay(24).with_images(vec![one_image(3, -1, (5, 10), [2, 1, 30, 10])]);
     let mut scene = warpui_core::Scene::new(1., warpui_core::rendering::Config::default());
-    overlay.paint_images(&mut scene, vec2f(100., 50.), CW, CH);
+    overlay.paint_images(&mut scene, vec2f(100., 50.), CW, CH, false);
     let drawn: Vec<_> = scene
         .layers()
         .filter(|l| !l.images.is_empty())
@@ -199,7 +201,9 @@ fn an_image_is_drawn_on_its_own_click_through_layer_clipped_to_the_pane() {
 fn no_images_means_no_layers() {
     let overlay = probe_overlay(24);
     let mut scene = warpui_core::Scene::new(1., warpui_core::rendering::Config::default());
-    overlay.paint_images(&mut scene, vec2f(0., 0.), CW, CH);
+    overlay.paint_images(&mut scene, vec2f(0., 0.), CW, CH, false);
+    overlay.paint_images(&mut scene, vec2f(0., 0.), CW, CH, true);
+    assert!(!overlay.paint_underlay_with(&mut scene, vec2f(0., 0.), CW, CH), "그림 없이 층을 세웠다");
     assert!(scene.layers().all(|l| l.images.is_empty()));
 }
 
@@ -218,8 +222,68 @@ fn paint_calls_the_image_painter() {
         .filter(|l| !l.trim_start().starts_with("//"))
         .filter(|l| l.contains("self.paint_images(ctx.scene"))
         .count();
-    assert_eq!(calls, 1, "`paint` 가 그림을 안 그린다");
+    assert_eq!(calls, 1, "`paint` 가 글자 위 그림(z>=0)을 안 그린다");
     assert!(body.contains("&& self.images.is_empty()"), "그림만 있는 프레임이 일찍 돌아간다");
+    // z<0(글자 아래) — 캔버스보다 **먼저** 깔고, 그때 세운 층을 끝에 닫는다.
+    let under = body.find("self.paint_underlay(origin, ctx)").expect("`paint` 가 글자 아래 그림을 안 깐다");
+    let canvas = body.find("self.child.paint(").expect("캔버스 그리기를 못 찾았다");
+    assert!(under < canvas, "글자 아래 그림이 캔버스 뒤에 그려진다 — 글자를 덮는다");
+    assert!(body.contains("if lifted {") && body.contains("ctx.scene.stop_layer()"), "세운 층을 안 닫는다");
+}
+
+fn z_image(z: i64) -> crate::images::ImageDraw {
+    crate::images::ImageDraw { z, ..one_image(0, 0, (0, 0), [0, 0, 40, 10]) }
+}
+
+#[test]
+fn negative_z_goes_under_the_text_layer_and_the_rest_over_it() {
+    // x 로 그림을 가른다: z -5 → x 1칸 · z -1 → 2칸 · z 0 → 3칸 · z 7 → 4칸.
+    let mut imgs = vec![z_image(7), z_image(-1), z_image(0), z_image(-5)];
+    for (img, x) in imgs.iter_mut().zip([4, 2, 3, 1]) {
+        img.x = x;
+    }
+    let overlay = probe_overlay(24).with_images(imgs);
+    let mut scene = warpui_core::Scene::new(1., warpui_core::rendering::Config::default());
+    assert!(overlay.paint_underlay_with(&mut scene, vec2f(0., 0.), CW, CH), "아래 그림이 있는데 층을 안 세웠다");
+    // 캔버스가 그 위에 글자를 얹는다 — 지금 열린 층이 그 «글자 층»이다.
+    scene.draw_rect_with_hit_recording(RectF::new(vec2f(0., 0.), vec2f(1., 1.)));
+    overlay.paint_images(&mut scene, vec2f(0., 0.), CW, CH, false);
+    scene.stop_layer();
+    let layers: Vec<_> = scene.layers().collect();
+    let text = layers.iter().position(|l| !l.rects.is_empty()).expect("글자 층이 없다");
+    let xs: Vec<(usize, f32)> = layers
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !l.images.is_empty())
+        .map(|(i, l)| (i, l.images[0].bounds.origin_x()))
+        .collect();
+    let below: Vec<f32> = xs.iter().filter(|(i, _)| *i < text).map(|(_, x)| *x).collect();
+    let above: Vec<f32> = xs.iter().filter(|(i, _)| *i > text).map(|(_, x)| *x).collect();
+    assert_eq!(below, vec![1. * CW, 2. * CW], "z<0 가 글자 층 아래에 z 차례로 깔리지 않았다");
+    assert_eq!(above, vec![3. * CW, 4. * CW], "z>=0 가 글자 층 위에 z 차례로 얹히지 않았다");
+}
+
+#[test]
+fn only_nonnegative_z_means_no_underlay_layer() {
+    let overlay = probe_overlay(24).with_images(vec![z_image(0), z_image(3)]);
+    let mut scene = warpui_core::Scene::new(1., warpui_core::rendering::Config::default());
+    let before = scene.layers().count();
+    assert!(!overlay.paint_underlay_with(&mut scene, vec2f(0., 0.), CW, CH));
+    assert_eq!(scene.layers().count(), before, "깔 것이 없는데 층이 생겼다");
+}
+
+#[test]
+fn the_in_cell_offset_scales_by_the_servers_cell_size() {
+    // 서버가 20×40 칸으로 셈한 오프셋 (10, 20)px = 반 칸 → 우리 칸(CW×CH)의 반 칸.
+    let img = crate::images::ImageDraw {
+        server_cell: (20., 40.),
+        ..one_image(1, 1, (10, 20), [0, 0, 40, 10])
+    };
+    let overlay = probe_overlay(24).with_images(vec![img]);
+    let mut scene = warpui_core::Scene::new(1., warpui_core::rendering::Config::default());
+    overlay.paint_images(&mut scene, vec2f(0., 0.), CW, CH, false);
+    let b = scene.layers().find(|l| !l.images.is_empty()).unwrap().images[0].bounds;
+    assert_eq!((b.origin_x(), b.origin_y()), (CW + CW / 2., CH + CH / 2.));
 }
 
 // ── 레터박스는 «맨 위»다 (pytmux-381)─────────────────────────────────────────────

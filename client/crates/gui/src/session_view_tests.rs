@@ -5269,6 +5269,58 @@ fn first_hello_carries_the_measured_grid_not_80x24() {
 }
 
 #[test]
+fn the_device_cell_size_rides_the_hello_the_resize_and_comes_back_after_a_reconnect() {
+    // pytmux-793 S2 — 서버의 kitty 배치 산수 · TIOCSWINSZ 픽셀 · CSI 14t/16t 가 이 값을 쓴다.
+    base::config::redirect_writes(
+        std::env::temp_dir().join(format!("pytmux-gui-test-config-{}", std::process::id())),
+    );
+    let (link, _tx, sent) = ServerLink::detached_awaiting_hello("/tmp/test.sock");
+    let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
+    // 논리 9×18.4 × 배율 1.5 → 장치 14×28(반올림).
+    view.note_device_cell(9., 18.4, 1.5);
+    view.report_grid(80, 24);
+    view.pump_headless();
+    let cells = |sent: &[Outgoing]| -> Vec<(&'static str, Option<u16>, Option<u16>)> {
+        sent.iter()
+            .filter_map(|o| match o {
+                Outgoing::Hello(h) => Some(("hello", h.cw, h.ch)),
+                Outgoing::Resize(r) => Some(("resize", r.cw, r.ch)),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        cells(&sent.lock().unwrap()),
+        vec![("hello", Some(14), Some(28)), ("resize", Some(14), Some(28))],
+        "hello·resize 에 칸 크기가 안 실렸다"
+    );
+    sent.lock().unwrap().clear();
+    // 격자는 그대로 · 칸만 바뀐다(글꼴 크기 변경) → resize 가 나간다.
+    view.note_device_cell(10., 20., 1.5);
+    view.report_grid(80, 24);
+    view.pump_headless();
+    assert_eq!(cells(&sent.lock().unwrap()), vec![("resize", Some(15), Some(30))], "칸만 바뀐 것을 안 알렸다");
+    sent.lock().unwrap().clear();
+    // 같은 값 → 아무것도 안 나간다(대조군) · 재접속 뒤 같은 값 → 다시 나간다(재접속 hello 엔 칸이 없다).
+    view.report_grid(80, 24);
+    view.pump_headless();
+    assert!(cells(&sent.lock().unwrap()).is_empty(), "바뀐 것이 없는데 resize 가 나갔다");
+    view.apply_lifecycle(Happening::Reconnected);
+    view.report_grid(80, 24);
+    view.pump_headless();
+    assert!(
+        cells(&sent.lock().unwrap()).contains(&("resize", Some(15), Some(30))),
+        "재접속 뒤 칸 크기를 다시 안 알렸다: {:?}",
+        sent.lock().unwrap()
+    );
+    // 말이 안 되는 값은 안 받는다(전 값을 지킨다).
+    view.note_device_cell(0., 20., 1.);
+    view.note_device_cell(f32::NAN, 20., 1.);
+    view.note_device_cell(400., 20., 2.);
+    assert_eq!(view.device_cell.get(), Some((15, 30)));
+}
+
+#[test]
 fn a_hello_that_never_got_a_layout_still_goes_out_before_the_server_gives_up() {
     // 서버는 hello 를 10초만 기다린다 — 첫 레이아웃이 안 오면 백스톱이 아는 크기로 보낸다.
     base::config::redirect_writes(
@@ -17690,6 +17742,84 @@ fn an_image_of_the_other_screen_or_scrolled_away_is_not_drawn() {
     assert!(alt.is_empty(), "main 화면의 그림이 alt 화면 위에 그려졌다");
     let (_, above) = img_view(10, false, 8);
     assert!(above.is_empty(), "화면 위로 다 흘러간 그림이 그려졌다");
+}
+
+/// 팝업(id 99 · 내용 (11,6) 38×8)이 뜬 판에 `msgs` 를 먹이고 바이트까지 먹인 뒤의 그림들.
+fn popup_img_layout() -> serde_json::Value {
+    serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 24, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 24, "title": "sh", "active": true}],
+        "popup": {"id": 99, "x": 10, "y": 5, "w": 40, "h": 10,
+                  "cx": 11, "cy": 6, "cw": 38, "ch": 8}
+    })
+}
+
+fn img_view_with(msgs: Vec<serde_json::Value>) -> Vec<crate::images::ImageDraw> {
+    img_view_cell(msgs, None)
+}
+
+/// `cell` = 우리가 서버에 알린 장치 픽셀 칸(논리 × 배율 1).
+fn img_view_cell(msgs: Vec<serde_json::Value>, cell: Option<(f32, f32)>) -> Vec<crate::images::ImageDraw> {
+    let (mut view, tx, _sent) = harness();
+    if let Some((w, h)) = cell {
+        view.note_device_cell(w, h, 1.);
+        view.report_grid(80, 24);
+    }
+    for v in std::iter::once(popup_img_layout()).chain(msgs) {
+        tx.send(LinkEvent::Message(Box::new(serde_json::from_value(v).unwrap()))).unwrap();
+    }
+    view.pump_headless();
+    view.pump_headless();
+    let data = serde_json::json!({"t": "img-data", "hash": "h1", "off": 0, "total": 3, "data": "AQID"});
+    tx.send(LinkEvent::Message(Box::new(serde_json::from_value(data).unwrap()))).unwrap();
+    view.pump_headless();
+    view.image_draws()
+}
+
+fn img_put() -> serde_json::Value {
+    serde_json::json!({"t": "img-put", "hash": "h1", "fmt": 24, "w": 1, "h": 1, "size": 3})
+}
+
+#[test]
+fn an_image_inside_the_popup_is_drawn_in_the_popup_content_rect() {
+    // 팝업 화면에는 `alt` 칸이 없다(서버가 안 싣는다) — 그래도 그려져야 한다.
+    let draws = img_view_with(vec![
+        serde_json::json!({"t": "screen", "pane": 99, "top": 0,
+                           "rows": [[["x", {}]]], "cursor": [0, 0], "wrap": []}),
+        img_put(),
+        serde_json::json!({"t": "img-place", "pane": 99, "alt": false, "placements": [
+            {"hash": "h1", "row": 1, "col": 2, "cols": 4, "rows": 2}]}),
+        // 다음 레이아웃(+ 서버가 뒤이어 다시 보내는 팝업 화면)이 와도 팝업(트리 밖) 패널의 배치는
+        // 놓지 않는다 — 서버는 바뀐 것이 없으면 배치 목록을 다시 안 보낸다.
+        popup_img_layout(),
+        serde_json::json!({"t": "screen", "pane": 99, "top": 0,
+                           "rows": [[["x", {}]]], "cursor": [0, 0], "wrap": []}),
+    ]);
+    assert_eq!(draws.len(), 1, "팝업 안 그림이 안 그려졌다");
+    let d = &draws[0];
+    assert_eq!((d.x, d.y, d.clip), (11 + 2, 6 + 1, [11, 6, 38, 8]), "팝업 내용 자리에 안 앉았다");
+}
+
+#[test]
+fn a_back_pane_image_under_the_popup_is_hidden_but_beside_it_is_drawn() {
+    let place = |col: u16| {
+        vec![
+            serde_json::json!({"t": "screen", "pane": 1, "alt": false, "top": 0,
+                               "rows": [[["x", {}]]], "cursor": [0, 0], "wrap": []}),
+            img_put(),
+            serde_json::json!({"t": "img-place", "pane": 1, "alt": false, "placements": [
+                {"hash": "h1", "row": 6, "col": col, "cols": 4, "rows": 2, "z": -3, "x": 5, "y": 7}]}),
+        ]
+    };
+    assert!(img_view_with(place(20)).is_empty(), "팝업 밑의 뒤 패널 그림이 팝업 위로 새어 나왔다");
+    let beside = img_view_with(place(60));
+    assert_eq!(beside.len(), 1, "팝업과 안 겹치는 뒤 패널 그림까지 지웠다");
+    // z·셀 안 오프셋·서버 칸이 그대로 넘어간다(아직 칸 크기를 안 알렸으니 서버 기본 10×20).
+    let d = &beside[0];
+    assert_eq!((d.z, d.off, d.server_cell), (-3, (5, 7), crate::images::SERVER_DEFAULT_CELL_PX));
+    // 칸 크기를 알렸으면 서버는 그 칸으로 셌다 — 오프셋을 옮기는 비도 그 값이다.
+    let told = img_view_cell(place(60), Some((14., 28.)));
+    assert_eq!(told.first().map(|d| d.server_cell), Some((14., 28.)), "알린 칸 크기를 그림에 안 넘겼다");
 }
 
 #[test]

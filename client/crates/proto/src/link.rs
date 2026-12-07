@@ -109,13 +109,22 @@ impl ServerLink {
     }
 
     /// 미룬 hello 를 보낸다(한 번만 — 이미 보냈으면 아무 일 없다).
-    pub fn send_hello(&mut self, cols: u16, rows: u16, ambig_wide: bool) -> Result<(), String> {
+    ///
+    /// `cell` = 셀 하나의 장치 픽셀 크기(pytmux-793 S2) — 잰 적이 없으면 `None`(칸 없음).
+    pub fn send_hello(
+        &mut self,
+        cols: u16,
+        rows: u16,
+        ambig_wide: bool,
+        cell: Option<(u16, u16)>,
+    ) -> Result<(), String> {
         let Some(token) = self.hello.take() else {
             return Ok(());
         };
         let hello = crate::message::Hello::new(cols, rows)
             .with_token(token)
-            .with_ambig_wide(ambig_wide);
+            .with_ambig_wide(ambig_wide)
+            .with_cell(cell);
         self.send(&Outgoing::Hello(hello))
     }
 
@@ -302,13 +311,15 @@ mod tests {
     fn a_deferred_hello_goes_out_once_with_the_size_it_was_given() {
         let (mut link, _tx, sent) = ServerLink::detached_awaiting_hello("test");
         assert!(link.hello_pending());
-        link.send_hello(132, 41, true).unwrap();
-        link.send_hello(80, 24, false).unwrap(); // 두 번째는 아무 일 없다
+        link.send_hello(132, 41, true, Some((15, 30))).unwrap();
+        link.send_hello(80, 24, false, None).unwrap(); // 두 번째는 아무 일 없다
         assert!(!link.hello_pending());
         let sent = sent.lock().unwrap();
         assert_eq!(sent.len(), 1, "{sent:?}");
         let Outgoing::Hello(hello) = &sent[0] else { panic!("{sent:?}") };
         assert_eq!((hello.cols, hello.rows, hello.ambig), (132, 41, Some("wide")));
+        // 셀 픽셀 크기도 그 hello 에 실린다(pytmux-793 S2) — 서버가 첫 배치부터 그 값으로 셈한다.
+        assert_eq!((hello.cw, hello.ch), (Some(15), Some(30)));
     }
 
     #[test]

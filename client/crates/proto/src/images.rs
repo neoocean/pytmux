@@ -74,7 +74,7 @@ pub struct Placement {
     pub col: u16,
     pub cols: u16,
     pub rows: u16,
-    /// kitty `z` — 음수면 글자 아래. ⚠ S2 의 GUI 는 전부 글자 **위**에 그린다(S3).
+    /// kitty `z` — 음수면 글자(와 칸 바탕) **아래**, 0 이상이면 위. 같은 쪽 안에서는 큰 것이 위다.
     #[serde(default)]
     pub z: i64,
     /// 셀 안 픽셀 오프셋(`X`·`Y`).

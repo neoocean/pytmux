@@ -232,12 +232,19 @@ def clamp_dim(val, lo: int, hi: int, default: int) -> int:
     return max(lo, min(hi, n))
 
 
-def set_winsize(fd: int, rows: int, cols: int) -> None:
+def pack_winsize(rows: int, cols: int, xpix: int = 0, ypix: int = 0) -> bytes:
+    """``struct winsize`` 바이트(rows, cols, xpixel, ypixel). 픽셀 칸은 셀 픽셀 크기를 아는
+    클라가 있을 때만 0 이 아니다(pytmux-793 S2 — 그림 앱이 ``TIOCGWINSZ`` 로 셀 크기를 잰다).
+    칸이 unsigned short 라 넘치는 값은 자른다."""
+    def u16(n: int, lo: int) -> int:
+        return max(lo, min(0xFFFF, int(n)))
+    return struct.pack("HHHH", u16(rows, 1), u16(cols, 1), u16(xpix, 0), u16(ypix, 0))
+
+
+def set_winsize(fd: int, rows: int, cols: int, xpix: int = 0, ypix: int = 0) -> None:
     import fcntl       # POSIX 전용 — Windows import 를 막기 위해 함수 안에서 import
     import termios
-    rows = max(1, rows)
-    cols = max(1, cols)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, pack_winsize(rows, cols, xpix, ypix))
 
 
 def conv_color(c):

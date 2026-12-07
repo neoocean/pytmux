@@ -37,7 +37,6 @@ from concurrent.futures import Future
 import contextlib
 import os
 import select
-import struct
 import threading
 import time
 from typing import Callable, Optional
@@ -155,8 +154,11 @@ class PtyProcess:
     def write(self, data: bytes) -> None:
         raise NotImplementedError
 
-    def set_winsize(self, rows: int, cols: int) -> bool | None:
-        """Resize the PTY. Return False when the size was not applied."""
+    def set_winsize(self, rows: int, cols: int, pixels=None) -> bool | None:
+        """Resize the PTY. Return False when the size was not applied.
+
+        ``pixels`` = (xpixel, ypixel) — 셀 픽셀 크기를 아는 클라가 있을 때만 온다(pytmux-793 S2).
+        POSIX 는 ``TIOCSWINSZ`` 의 픽셀 칸에 싣고, Windows(ConPTY) 는 그 칸이 없어 버린다."""
         raise NotImplementedError
 
     def terminate(self) -> None:
@@ -342,8 +344,8 @@ class PendingPty(PtyProcess):
         if data:
             self._enqueue("write", (data,), len(data))
 
-    def set_winsize(self, rows: int, cols: int) -> bool:
-        self._enqueue("set_winsize", (rows, cols))
+    def set_winsize(self, rows: int, cols: int, pixels=None) -> bool:
+        self._enqueue("set_winsize", (rows, cols, pixels) if pixels else (rows, cols))
         return False
 
     def start_reader(self, loop, on_data: OnData, on_eof: OnEof) -> None:
@@ -556,13 +558,12 @@ class _UnixPty(PtyProcess):
             except (OSError, ValueError):
                 return
 
-    def set_winsize(self, rows: int, cols: int) -> None:
+    def set_winsize(self, rows: int, cols: int, pixels=None) -> None:
         import fcntl
         import termios
-        rows = max(1, rows)
-        cols = max(1, cols)
-        fcntl.ioctl(self._fd, termios.TIOCSWINSZ,
-                    struct.pack("HHHH", rows, cols, 0, 0))
+        from .protocol import pack_winsize
+        xpix, ypix = pixels or (0, 0)
+        fcntl.ioctl(self._fd, termios.TIOCSWINSZ, pack_winsize(rows, cols, xpix, ypix))
 
     def terminate(self) -> None:
         self._signal_group(_SIGHUP)
@@ -812,8 +813,8 @@ class _WinPty(PtyProcess):
         except Exception:
             pass  # 이미 닫힘/죽음 — 무해(연결 끊긴 정상 경로)
 
-    def set_winsize(self, rows: int, cols: int) -> bool:
-        pty = self._pty
+    def set_winsize(self, rows: int, cols: int, pixels=None) -> bool:
+        pty = self._pty          # pixels: ConPTY 에는 픽셀 칸이 없다(버린다)
         if pty is None:
             return False
         try:
@@ -1054,8 +1055,8 @@ class _OwnedConPty(PtyProcess):
         except OSError:
             pass
 
-    def set_winsize(self, rows: int, cols: int) -> bool:
-        cp = self._cp
+    def set_winsize(self, rows: int, cols: int, pixels=None) -> bool:
+        cp = self._cp            # pixels: ConPTY 에는 픽셀 칸이 없다(버린다)
         if cp is None:
             return False
         try:

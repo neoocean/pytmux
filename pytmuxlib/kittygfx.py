@@ -44,8 +44,12 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
 ``img-put``/``img-place``/``img-data`` 로 나른다. ``display_ok`` 는 이제 «``img`` 를 광고한 클라가
 붙어 있나» 다(``Pane.gfx_display_ok`` ← 서버가 꽂는다).
 
-S1·S2 가 안 하는 것(설계 §5): 셀 픽셀 크기 보고(그래서 셀 크기
-모를 때의 ``c``/``r`` 은 ``DEFAULT_CELL_PX`` 로 셈) · 애니메이션(``a=f/a/c``) · 유니코드
+★ **셀 픽셀 크기**(S2 나머지): ``cell_px()`` 가 그 패널의 지금 셀 크기(장치 픽셀)를 준다 —
+   GUI 클라가 ``hello``/``resize`` 의 ``cw``·``ch`` 로 알린 값(``Pane.cell_px`` ← 서버가 세션의
+   «기준 클라» 값을 꽂는다). 아무도 안 알렸으면 ``DEFAULT_CELL_PX`` 다. ``c``/``r`` 이 없는 배치의
+   셀 수가 이 값으로 셈해진다.
+
+S1·S2 가 안 하는 것(설계 §5): 애니메이션(``a=f/a/c``) · 유니코드
 플레이스홀더(``U=1``) · 상대 배치(``P/Q/H/V``) · 역스크롤(RI·SD)로 그림 끌어내리기 · 서버 재시작 영속.
 """
 from __future__ import annotations
@@ -70,7 +74,7 @@ MAX_PLACEMENTS = 1024           # 화면당 배치 수 — 넘치면 가장 오�
 MAX_CELLS = 1000                # 배치 한 개의 c/r 상한
 # 청크 조립 중 모으는 base64 글의 상한 — 압축 안 한 최대 그림의 base64 길이.
 MAX_ENCODED = (MAX_IMAGE_BYTES + 2) // 3 * 4
-DEFAULT_CELL_PX = (10, 20)      # S1: 셀 픽셀 크기를 아직 모른다(S2 에서 클라가 알린다)
+DEFAULT_CELL_PX = (10, 20)      # 셀 픽셀 크기를 알린 클라가 없을 때(단말 클라뿐일 때)
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 # PNG 색 형식 → 허용 비트 깊이(PNG 스펙 §11.2.2)
@@ -338,14 +342,17 @@ class ImageEngine:
     """패널 하나의 kitty 그래픽 상태(main/alt 두 층 + 청크 조립 중인 전송 하나).
 
     ``reply(str)`` — 앱에게 돌려줄 응답(패널 pty 입력). ``display_ok()`` — 지금 그림을 그릴 클라가
-    있는가(S1 에선 늘 거짓). ``budget`` — 서버 전체 공유 예산(시험은 자기 것을 준다)."""
+    있는가(S1 에선 늘 거짓). ``budget`` — 서버 전체 공유 예산(시험은 자기 것을 준다).
+    ``cell_px()`` — 지금 셀 하나의 (폭, 높이) 픽셀(없으면 ``DEFAULT_CELL_PX``)."""
 
     def __init__(self, reply: Optional[Callable[[str], None]] = None,
                  display_ok: Optional[Callable[[], bool]] = None,
                  budget: Optional[ByteBudget] = None,
-                 pane_limit: int = MAX_PANE_BYTES) -> None:
+                 pane_limit: int = MAX_PANE_BYTES,
+                 cell_px: Optional[Callable[[], tuple]] = None) -> None:
         self.reply = reply
         self.display_ok = display_ok or (lambda: False)
+        self.cell_px = cell_px or (lambda: DEFAULT_CELL_PX)
         self.budget = budget if budget is not None else GLOBAL_BUDGET
         self.pane_limit = pane_limit
         self.main = _Layer()
@@ -579,7 +586,7 @@ class ImageEngine:
         sx, sy = keys.get("x", 0), keys.get("y", 0)
         sw = keys.get("w", 0) or max(0, img.width - sx)
         sh = keys.get("h", 0) or max(0, img.height - sy)
-        cw, ch = DEFAULT_CELL_PX
+        cw, ch = self.cell_px()          # 클라가 알린 셀 크기(S2 나머지) — 없으면 10×20
         cols = keys.get("c", 0) or max(1, -(-(sw + keys.get("X", 0)) // cw))
         rows = keys.get("r", 0) or max(1, -(-(sh + keys.get("Y", 0)) // ch))
         if cols > MAX_CELLS or rows > MAX_CELLS:

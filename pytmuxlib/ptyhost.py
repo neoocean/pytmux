@@ -284,8 +284,15 @@ class PtyHost:
             pe = self.panes.get(int(msg["pane"]))
             if pe is not None and pe.pty is not None:
                 pe.cols, pe.rows = int(msg["cols"]), int(msg["rows"])
+                # 셀 픽셀(pytmux-793 S2): 서버가 셀 크기를 알 때만 `px` 가 온다. 모양이 틀리면 버린다.
+                px = msg.get("px")
+                pixels = None
+                if (isinstance(px, list) and len(px) == 2
+                        and all(type(v) is int and 0 <= v <= 0xFFFF for v in px)):
+                    pixels = (px[0], px[1])
                 with contextlib.suppress(OSError):
-                    applied = pe.pty.set_winsize(pe.rows, pe.cols)
+                    applied = (pe.pty.set_winsize(pe.rows, pe.cols, pixels) if pixels
+                               else pe.pty.set_winsize(pe.rows, pe.cols))
                     switch = msg.get("switch")
                     if applied is not False and type(switch) is int and writer is self._writer:
                         self._send_resize_ack(writer, pe.pane_id, switch)

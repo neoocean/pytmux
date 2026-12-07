@@ -36,10 +36,6 @@ use warpui_core::event::DispatchedEvent;
 
 use crate::theme;
 
-/// 서버가 kitty 배치를 셈하는 칸의 픽셀 크기(정본 `kittygfx.DEFAULT_CELL_PX`). 패널 앱에
-/// 진짜 칸 픽셀을 알리는 길(`TIOCSWINSZ` 픽셀 · `CSI 14t`)이 아직 없어 서버는 이 값으로 센다.
-const SERVER_CELL_PX: (f32, f32) = (10., 20.);
-
 /// 경계 하나 — 캔버스 **셀** 좌표의 사각형과 상태.
 pub struct Bar {
     /// 세로 바인가(`orient == "lr"` — 좌우 분할의 경계는 세로선이다).
@@ -698,27 +694,72 @@ impl SplitterOverlay {
         self
     }
 
-    /// 그림마다 **제 층**을 세워 그린다.
+    /// `z < 0` 그림을 캔버스 **아래**에 깔고, 캔버스가 그 위에 앉을 새 층을 세운다. 세웠으면
+    /// `true` — 부르는 쪽(`paint`)이 끝에 그 층을 닫는다.
+    ///
+    /// 칸 크기는 **지난 프레임의 자리표**다 — 이번 자리표는 캔버스가 그려져야 생기는데, 그 전에
+    /// 깔아야 하므로. 첫 프레임(자리표 없음)은 깔지 않는다(다음 프레임에 깔린다).
+    pub(crate) fn paint_underlay(&self, origin: Vector2F, ctx: &mut PaintContext) -> bool {
+        if !self.images.iter().any(|i| i.z < 0) {
+            return false;
+        }
+        let Some(cell) = ctx.position_cache.get_position(self.probe_id) else {
+            return false;
+        };
+        self.paint_underlay_with(ctx.scene, origin, cell.width(), cell.height())
+    }
+
+    /// [`paint_underlay`](Self::paint_underlay) 의 칸 크기를 받은 절반(오라클이 창 없이 부른다).
+    pub(crate) fn paint_underlay_with(
+        &self,
+        scene: &mut warpui_core::Scene,
+        origin: Vector2F,
+        cw: f32,
+        ch: f32,
+    ) -> bool {
+        if !(cw.is_finite() && ch.is_finite()) || cw <= 0.5 || ch <= 0.5 {
+            return false;
+        }
+        if !self.images.iter().any(|i| i.z < 0) {
+            return false;
+        }
+        self.paint_images(scene, origin, cw, ch, true);
+        scene.start_layer(warpui_core::ClipBounds::ActiveLayer);
+        true
+    }
+
+    /// 그림마다 **제 층**을 세워 그린다 — `below` 면 kitty `z < 0`(글자 아래) 것만, 아니면
+    /// `z >= 0`(글자 위) 것만. 같은 쪽 안에서는 `z` 가 작은 것부터(큰 것이 위 — kitty).
     ///
     /// - 층의 잘림 = 그 패널의 내용 사각형 — 그림이 패널 밖(이웃 패널·테두리)으로 안 나간다.
     /// - ⛔ 층을 **클릭 통과**로 둔다. `draw_image` 는 그 자리를 히트 사각형으로 남기는데,
     ///   통과가 아니면 `Scene::is_covered` 가 그 아래 캔버스를 «덮였다» 고 보아 그 패널의
     ///   클릭·드래그·휠이 전부 죽는다(그림은 보기만 하는 것이다).
-    /// - 층은 나중에 선 것이 위다 — 판(모달)은 뒤 형제라 이 그림 **위**에 앉는다.
-    /// - ⚠ S2 는 kitty `z` 를 안 본다: 음수(글자 아래)도 글자 **위**에 그린다(S3).
-    /// - 셀 안 픽셀 오프셋(`X`·`Y`)은 서버가 셈하는 칸 크기(`kittygfx.DEFAULT_CELL_PX` 10×20)
-    ///   기준이라 그 비로 우리 칸에 옮긴다.
+    /// - 층은 나중에 선 것이 위다 — 판(모달)은 뒤 형제라 이 그림 **위**에 앉는다. `below` 쪽은
+    ///   [`paint`](Element::paint) 가 캔버스를 그리기 **전에** 불러 캔버스 층보다 앞에 선다.
+    /// - 셀 안 픽셀 오프셋(`X`·`Y`)은 서버가 셈한 칸 크기(`server_cell`) 기준이라 그 비로 우리
+    ///   칸에 옮긴다.
     pub(crate) fn paint_images(
         &self,
         scene: &mut warpui_core::Scene,
         origin: Vector2F,
         cw: f32,
         ch: f32,
+        below: bool,
     ) {
-        for img in &self.images {
+        let mut order: Vec<&crate::images::ImageDraw> =
+            self.images.iter().filter(|i| (i.z < 0) == below).collect();
+        order.sort_by_key(|i| i.z); // 안정 정렬 — 같은 z 는 서버가 준 차례(나중 것이 위)
+        for img in order {
             if img.cols == 0 || img.rows == 0 {
                 continue;
             }
+            let (sw, sh) = img.server_cell;
+            let (sw, sh) = if sw > 0.5 && sh > 0.5 {
+                (sw, sh)
+            } else {
+                crate::images::SERVER_DEFAULT_CELL_PX
+            };
             let [cx, cy, cwid, chei] = img.clip;
             let clip = RectF::new(
                 vec2f(origin.x() + cx as f32 * cw, origin.y() + cy as f32 * ch),
@@ -726,8 +767,8 @@ impl SplitterOverlay {
             );
             let rect = RectF::new(
                 vec2f(
-                    origin.x() + img.x as f32 * cw + img.off.0 as f32 * cw / SERVER_CELL_PX.0,
-                    origin.y() + img.y as f32 * ch + img.off.1 as f32 * ch / SERVER_CELL_PX.1,
+                    origin.x() + img.x as f32 * cw + img.off.0 as f32 * cw / sw,
+                    origin.y() + img.y as f32 * ch + img.off.1 as f32 * ch / sh,
                 ),
                 vec2f(img.cols as f32 * cw, img.rows as f32 * ch),
             );
@@ -1263,134 +1304,144 @@ impl Element for SplitterOverlay {
     }
 
     fn paint(&mut self, origin: Vector2F, ctx: &mut PaintContext, app: &AppContext) {
-        self.origin = Some(Point::from_vec2f(origin, ctx.scene.z_index()));
-        // 자식(캔버스 줄들)이 먼저 — 자리표도 이때 남는다.
-        self.child.paint(origin, ctx, app);
-        if self.bars.is_empty()
-            && self.segs.is_empty()
-            && self.blocks.is_empty()
-            && self.cursor.is_none()
-            && self.pick.is_none()
-            && self.ime.is_none()
-            && self.clocks.is_empty()
-            && self.numbers.is_empty()
-            && self.matte.is_none()
-            && self.images.is_empty()
-        {
-            return;
-        }
-        let Some(cell) = ctx.position_cache.get_position(self.probe_id) else {
-            return;
-        };
-        let (cw, ch) = (cell.width(), cell.height());
-        if !(cw.is_finite() && ch.is_finite()) || cw <= 0.5 || ch <= 0.5 {
-            return;
-        }
-        // (레터박스는 **맨 끝**이다 — 아래 `paint_matte` 주석 참조.)
-        // 블록이 맨 먼저 — 패널 **안**의 그림이라 크롬(테두리·바)이 그 위를 덮는 것이 맞다.
-        self.paint_blocks(origin, cw, ch, ctx);
-        // kitty 그림(pytmux-793 S2)은 패널 **안**의 그림이다. 그림마다 제 층이라(잘림·클릭
-        // 통과) 이 차례 뒤에 부모 층에 긋는 것보다 위에 앉는다 — 잘림이 내용 사각형이라
-        // 테두리·바는 안 덮고, 커서가 그림 칸에 있으면 그 커서는 가린다(S3 의 z 와 함께).
-        self.paint_images(ctx.scene, origin, cw, ch);
-        // ★ 패널 번호는 **가장 위**다(합성기에서 그랬던 자리 그대로) — 시계·달력 위에서도
-        //   번호가 보여야 그 패널로 갈 수 있다. 그래서 이 호출은 아래 시계보다 **뒤**에
-        //   있어야 하는데, 그리기 차례가 곧 층이라 여기 두면 안 된다 — 맨 끝으로 간다.
-        // 시계는 **패널을 덮는** 그림이라 배지·테두리보다 **먼저** 간다 — 딤 위에
-        // 얹히고, 그 위를 크롬이 덮는다(격자 글자 시계가 서던 자리와 같은 층이다).
-        self.paint_clock(origin, cw, ch, ctx);
-        // 한/영 배지는 **글자 위에** 뜬다 — 그것이 이 배지가 글자를 안 지우는 방법이다.
-        self.paint_ime(origin, cw, ch, ctx);
-        // 테두리를 **먼저** — 스플리터 바는 그 위에 얹혀야 잡는 자리가 또렷하다.
-        self.paint_frames(origin, cw, ch, ctx);
-        for bar in &self.bars {
-            // ★ 이음새 칸에서 끊어 그린다(§10-21ⓟ) — 그 칸은 테두리가 주인이다.
-            //   통짜로 덮으면 가로 테두리가 거기서 끊기고 세로선만 남아 **T 자로
-            //   튀어나온 것**처럼 보인다(제보의 스크린샷).
-            for (pos, span) in bar.runs() {
-                let cover = if bar.vertical {
-                    RectF::new(
-                        vec2f(origin.x() + bar.x as f32 * cw, origin.y() + pos as f32 * ch),
-                        vec2f(bar.w as f32 * cw, span as f32 * ch),
-                    )
-                } else {
-                    RectF::new(
-                        vec2f(origin.x() + pos as f32 * cw, origin.y() + bar.y as f32 * ch),
-                        vec2f(span as f32 * cw, bar.h as f32 * ch),
-                    )
-                };
-                // 경계 문자 칸을 바탕색으로 덮는다 — 문자와 바가 겹쳐 보이면 둘 다
-                // 지저분하다.
-                ctx.scene
-                    .draw_rect_without_hit_recording(cover)
-                    .with_background(Fill::Solid(crate::session_view::canvas_bg()));
-                // ★ 평소에는 **테두리와 같은 굵기의 선**이다(2026-08-01 사용자 지시).
-                //
-                // 종전에는 늘 `BAR_PX`(4px) 알약이라, 패널 테두리(1.5px)와 나란히 놓이면
-                // 경계만 유독 굵어 "선문자가 남은 것"처럼 보였다 — 정본은 이 자리도 한 겹
-                // 선이다. **잡을 수 있다는 신호는 잡으려 할 때 나오면 된다**: 마우스를
-                // 올리거나 끌고 있을 때만 굵은 알약으로 자란다(그때는 손가락이 목표를
-                // 찾는 중이라 굵은 편이 낫다).
-                let px = if bar.active { BAR_PX } else { FRAME_PX };
-                let thin = if bar.vertical {
-                    RectF::new(
-                        vec2f(cover.center().x() - px / 2., cover.origin_y()),
-                        vec2f(px, cover.height()),
-                    )
-                } else {
-                    RectF::new(
-                        vec2f(cover.origin_x(), cover.center().y() - px / 2.),
-                        vec2f(cover.width(), px),
-                    )
-                };
-                // 잡는 중이면 FOCUS — 그건 **조작의 신호**라 상태색(tint)을 안 탄다.
-                let color = if bar.active {
-                    theme::FOCUS
-                } else {
-                    bar.tint.unwrap_or(theme::BORDER)
-                };
-                let painted = ctx
-                    .scene
-                    .draw_rect_without_hit_recording(thin)
-                    .with_background(Fill::Solid(color));
-                // 둥근 끝은 **굵을 때만** 뜻이 있다 — 1.5px 선에 50% 반경을 주면 끝이
-                // 뭉개져 이웃 테두리와 이음새가 어긋나 보인다.
-                if bar.active {
-                    painted.with_corner_radius(CornerRadius::with_all(Radius::Percentage(50.)));
+        // kitty `z < 0` 그림(pytmux-793 S2)은 캔버스 **아래**다. 캔버스를 그리기 **전에** 제 층들로
+        // 깔고, 캔버스와 이 오버레이의 나머지는 그 위에 새로 세운 층에 그린다(층은 나중 것이
+        // 위다 — 한 층 안에서는 사각형→그림→글자 차례라, 같은 층에 넣으면 칸 바탕·커서 사각형이
+        // 그림 **밑**으로 가 커서가 가린다). 그런 그림이 없는 프레임은 종전과 층 구조가 같다.
+        let lifted = self.paint_underlay(origin, ctx);
+        'paint: {
+            self.origin = Some(Point::from_vec2f(origin, ctx.scene.z_index()));
+            // 자식(캔버스 줄들)이 먼저 — 자리표도 이때 남는다.
+            self.child.paint(origin, ctx, app);
+            if self.bars.is_empty()
+                && self.segs.is_empty()
+                && self.blocks.is_empty()
+                && self.cursor.is_none()
+                && self.pick.is_none()
+                && self.ime.is_none()
+                && self.clocks.is_empty()
+                && self.numbers.is_empty()
+                && self.matte.is_none()
+                && self.images.is_empty()
+            {
+                break 'paint;
+            }
+            let Some(cell) = ctx.position_cache.get_position(self.probe_id) else {
+                break 'paint;
+            };
+            let (cw, ch) = (cell.width(), cell.height());
+            if !(cw.is_finite() && ch.is_finite()) || cw <= 0.5 || ch <= 0.5 {
+                break 'paint;
+            }
+            // (레터박스는 **맨 끝**이다 — 아래 `paint_matte` 주석 참조.)
+            // 블록이 맨 먼저 — 패널 **안**의 그림이라 크롬(테두리·바)이 그 위를 덮는 것이 맞다.
+            self.paint_blocks(origin, cw, ch, ctx);
+            // kitty 그림(pytmux-793 S2)은 패널 **안**의 그림이다. 그림마다 제 층이라(잘림·클릭
+            // 통과) 이 차례 뒤에 부모 층에 긋는 것보다 위에 앉는다 — 잘림이 내용 사각형이라
+            // 테두리·바는 안 덮는다. `z >= 0` 만 여기다(글자 위 — kitty 처럼 그 칸의 커서도 가린다).
+            self.paint_images(ctx.scene, origin, cw, ch, false);
+            // ★ 패널 번호는 **가장 위**다(합성기에서 그랬던 자리 그대로) — 시계·달력 위에서도
+            //   번호가 보여야 그 패널로 갈 수 있다. 그래서 이 호출은 아래 시계보다 **뒤**에
+            //   있어야 하는데, 그리기 차례가 곧 층이라 여기 두면 안 된다 — 맨 끝으로 간다.
+            // 시계는 **패널을 덮는** 그림이라 배지·테두리보다 **먼저** 간다 — 딤 위에
+            // 얹히고, 그 위를 크롬이 덮는다(격자 글자 시계가 서던 자리와 같은 층이다).
+            self.paint_clock(origin, cw, ch, ctx);
+            // 한/영 배지는 **글자 위에** 뜬다 — 그것이 이 배지가 글자를 안 지우는 방법이다.
+            self.paint_ime(origin, cw, ch, ctx);
+            // 테두리를 **먼저** — 스플리터 바는 그 위에 얹혀야 잡는 자리가 또렷하다.
+            self.paint_frames(origin, cw, ch, ctx);
+            for bar in &self.bars {
+                // ★ 이음새 칸에서 끊어 그린다(§10-21ⓟ) — 그 칸은 테두리가 주인이다.
+                //   통짜로 덮으면 가로 테두리가 거기서 끊기고 세로선만 남아 **T 자로
+                //   튀어나온 것**처럼 보인다(제보의 스크린샷).
+                for (pos, span) in bar.runs() {
+                    let cover = if bar.vertical {
+                        RectF::new(
+                            vec2f(origin.x() + bar.x as f32 * cw, origin.y() + pos as f32 * ch),
+                            vec2f(bar.w as f32 * cw, span as f32 * ch),
+                        )
+                    } else {
+                        RectF::new(
+                            vec2f(origin.x() + pos as f32 * cw, origin.y() + bar.y as f32 * ch),
+                            vec2f(span as f32 * cw, bar.h as f32 * ch),
+                        )
+                    };
+                    // 경계 문자 칸을 바탕색으로 덮는다 — 문자와 바가 겹쳐 보이면 둘 다
+                    // 지저분하다.
+                    ctx.scene
+                        .draw_rect_without_hit_recording(cover)
+                        .with_background(Fill::Solid(crate::session_view::canvas_bg()));
+                    // ★ 평소에는 **테두리와 같은 굵기의 선**이다(2026-08-01 사용자 지시).
+                    //
+                    // 종전에는 늘 `BAR_PX`(4px) 알약이라, 패널 테두리(1.5px)와 나란히 놓이면
+                    // 경계만 유독 굵어 "선문자가 남은 것"처럼 보였다 — 정본은 이 자리도 한 겹
+                    // 선이다. **잡을 수 있다는 신호는 잡으려 할 때 나오면 된다**: 마우스를
+                    // 올리거나 끌고 있을 때만 굵은 알약으로 자란다(그때는 손가락이 목표를
+                    // 찾는 중이라 굵은 편이 낫다).
+                    let px = if bar.active { BAR_PX } else { FRAME_PX };
+                    let thin = if bar.vertical {
+                        RectF::new(
+                            vec2f(cover.center().x() - px / 2., cover.origin_y()),
+                            vec2f(px, cover.height()),
+                        )
+                    } else {
+                        RectF::new(
+                            vec2f(cover.origin_x(), cover.center().y() - px / 2.),
+                            vec2f(cover.width(), px),
+                        )
+                    };
+                    // 잡는 중이면 FOCUS — 그건 **조작의 신호**라 상태색(tint)을 안 탄다.
+                    let color = if bar.active {
+                        theme::FOCUS
+                    } else {
+                        bar.tint.unwrap_or(theme::BORDER)
+                    };
+                    let painted = ctx
+                        .scene
+                        .draw_rect_without_hit_recording(thin)
+                        .with_background(Fill::Solid(color));
+                    // 둥근 끝은 **굵을 때만** 뜻이 있다 — 1.5px 선에 50% 반경을 주면 끝이
+                    // 뭉개져 이웃 테두리와 이음새가 어긋나 보인다.
+                    if bar.active {
+                        painted.with_corner_radius(CornerRadius::with_all(Radius::Percentage(50.)));
+                    }
                 }
             }
+            // 스크롤 힌트는 테두리 **위**에 얹는다(§10-21ⓨ2) — 그 선을 덮는 것이 뜻이다.
+            self.paint_hints(origin, cw, ch, ctx);
+            // 글자 선(SGR 4 밑줄·SGR 9 취소선 · pytmux-123·133)이 먼저 — 범위 밑줄(우리
+            // 표시)이 그 위에 얹혀야 hover 중에 "누를 수 있다"가 글자 속성보다 또렷하다.
+            self.paint_rules(origin, cw, ch, ctx);
+            // 범위 밑줄(§10-21ⓥ2·ⓧ2) — 글자 **아래**에 긋는다(글자를 안 건드린다).
+            self.paint_marks(origin, cw, ch, ctx);
+            // 고른 블록의 상자(pytmux-18)는 커서 **바로 아래**다 — 커서와 겹치는 칸이
+            // 있어도(고른 블록 안에 커서가 있는 흔한 경우) 커서가 이긴다.
+            self.paint_block_bands(origin, cw, ch, ctx);
+            self.paint_pick(origin, cw, ch, ctx);
+            // 커서는 **맨 위**다 — 경계·바에 가리면 그 칸에 커서가 있는지 알 수 없다.
+            self.paint_cursor(origin, cw, ch, ctx);
+            // ★ 패널 번호는 **그 커서보다도 위**다(합성기에서 그랬던 자리 그대로 · pytmux-461):
+            //   시계·달력 위에서도 번호가 보여야 그 패널로 갈 수 있다.
+            self.paint_numbers(origin, cw, ch, ctx);
+            // ☠ **레터박스는 «바탕»이 아니라 «맨 위»다**(pytmux-381 · 라이브 실측 2026-09-04).
+            //
+            //   종전 주석은 *"남는 자리의 **바탕**이라 그 위에 무엇이든 얹힌다"* 였다. 그
+            //   「무엇이든」이 문제였다 — 그 자리는 **살아 있지 않은 영역**이고, 거기 얹히는
+            //   것은 전부 거짓말이다. 실측(작은 코-뷰어 40×12 + 실 GUI 창 `--frame-dump`):
+            //
+            //       라이브 격자는 x ≤ 320 · y < 226 인데
+            //       두 패널 사이 스플리터 선이 **y 77 → 764**(창 바닥)로 한 줄기였다.
+            //
+            //   즉 테두리·스플리터가 무광 위를 뚫고 지나가, 화면이 「이 패널은 여기까지다」라고
+            //   말하는데 그 안의 대부분이 죽은 영역인 **큰 빈 상자**로 보였다.
+            //
+            //   ⇒ 맨 끝으로 옮긴다. 무광은 그 영역을 **덮는 것**이 일이다. 커서·패널 번호도
+            //   덮이는데 그것이 맞다 — 죽은 영역에는 커서도 번호도 있을 수 없다.
+            self.paint_matte(origin, cw, ch, ctx);
         }
-        // 스크롤 힌트는 테두리 **위**에 얹는다(§10-21ⓨ2) — 그 선을 덮는 것이 뜻이다.
-        self.paint_hints(origin, cw, ch, ctx);
-        // 글자 선(SGR 4 밑줄·SGR 9 취소선 · pytmux-123·133)이 먼저 — 범위 밑줄(우리
-        // 표시)이 그 위에 얹혀야 hover 중에 "누를 수 있다"가 글자 속성보다 또렷하다.
-        self.paint_rules(origin, cw, ch, ctx);
-        // 범위 밑줄(§10-21ⓥ2·ⓧ2) — 글자 **아래**에 긋는다(글자를 안 건드린다).
-        self.paint_marks(origin, cw, ch, ctx);
-        // 고른 블록의 상자(pytmux-18)는 커서 **바로 아래**다 — 커서와 겹치는 칸이
-        // 있어도(고른 블록 안에 커서가 있는 흔한 경우) 커서가 이긴다.
-        self.paint_block_bands(origin, cw, ch, ctx);
-        self.paint_pick(origin, cw, ch, ctx);
-        // 커서는 **맨 위**다 — 경계·바에 가리면 그 칸에 커서가 있는지 알 수 없다.
-        self.paint_cursor(origin, cw, ch, ctx);
-        // ★ 패널 번호는 **그 커서보다도 위**다(합성기에서 그랬던 자리 그대로 · pytmux-461):
-        //   시계·달력 위에서도 번호가 보여야 그 패널로 갈 수 있다.
-        self.paint_numbers(origin, cw, ch, ctx);
-        // ☠ **레터박스는 «바탕»이 아니라 «맨 위»다**(pytmux-381 · 라이브 실측 2026-09-04).
-        //
-        //   종전 주석은 *"남는 자리의 **바탕**이라 그 위에 무엇이든 얹힌다"* 였다. 그
-        //   「무엇이든」이 문제였다 — 그 자리는 **살아 있지 않은 영역**이고, 거기 얹히는
-        //   것은 전부 거짓말이다. 실측(작은 코-뷰어 40×12 + 실 GUI 창 `--frame-dump`):
-        //
-        //       라이브 격자는 x ≤ 320 · y < 226 인데
-        //       두 패널 사이 스플리터 선이 **y 77 → 764**(창 바닥)로 한 줄기였다.
-        //
-        //   즉 테두리·스플리터가 무광 위를 뚫고 지나가, 화면이 「이 패널은 여기까지다」라고
-        //   말하는데 그 안의 대부분이 죽은 영역인 **큰 빈 상자**로 보였다.
-        //
-        //   ⇒ 맨 끝으로 옮긴다. 무광은 그 영역을 **덮는 것**이 일이다. 커서·패널 번호도
-        //   덮이는데 그것이 맞다 — 죽은 영역에는 커서도 번호도 있을 수 없다.
-        self.paint_matte(origin, cw, ch, ctx);
+        if lifted {
+            ctx.scene.stop_layer();
+        }
     }
 
     fn dispatch_event(

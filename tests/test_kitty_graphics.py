@@ -536,6 +536,9 @@ class _Pty:
     def write(self, b):
         self.out += b
 
+    def set_winsize(self, rows, cols, pixels=None):
+        pass
+
 
 def _wpane(rows=10, history=None):
     p = Pane(-1, -1, 40, rows, history_limit=history)
@@ -777,9 +780,14 @@ def _calls(module, attr):
 
 
 def test_s2_flush_calls_the_img_appender():
-    """**호출 제거** 뮤테이션: 위 단위 시험은 함수만 부른다 — flush 가 부르는 자리를 센다."""
+    """**호출 제거** 뮤테이션: 위 단위 시험은 함수만 부른다 — flush 가 부르는 자리를 센다.
+    둘이다: 활성 창의 트리 패널 · 라이브 팝업 패널(S2 나머지 ③)."""
     from pytmuxlib import serverio
-    assert len(_calls(serverio, "_append_img_frames")) == 1
+    calls = _calls(serverio, "_append_img_frames")
+    assert len(calls) == 2
+    import ast
+    targets = [ast.unparse(c.args[2]) for c in calls]
+    assert "pu['pane']" in targets, f"팝업 패널의 그림 배치를 안 보낸다: {targets}"
 
 
 def test_s2_attach_reader_wires_display_ok():
@@ -861,6 +869,297 @@ async def test_s2_end_to_end_place_then_get_bytes():
         tui = await collect(r_tui, lambda g: False, budget=0.5)
         assert not [f for f in tui if str(f.get("t", "")).startswith("img-")], \
             "광고 안 한 클라에 그림 프레임이 갔다"
+    finally:
+        for w in writers:
+            with contextlib.suppress(Exception):
+                w.close()
+        await harness.teardown(srv, task, sock)
+
+
+# ── S2 나머지: 셀 픽셀 크기 보고(hello/resize `cw`·`ch`) ──────────────────────────────
+# 뮤테이션 반증(보고에 기록): 엔진의 `self.cell_px()` 를 DEFAULT 로 되돌림 → `*_placement_math`
+# 가 운다 · `_on_winop` 훅 꽂기 제거 → `*_winop_*` 가 운다 · `_notify_winsize` 의 픽셀 인자 제거 →
+# `*_renotifies_*` 가 운다 · 넛지의 `_pixels` 제거 → `*_nudge_keeps_pixels` 가 운다 · `_layout_msg`
+# 의 `_apply_cell_px` 제거 → e2e 가 운다 · ptyhost 의 `px` 읽기 제거 → `*_ptyhost_*` 가 운다.
+
+def test_cell_px_of_takes_only_a_sane_pair():
+    from pytmuxlib.serverio import _cell_px_of
+    assert _cell_px_of({"cw": 9, "ch": 18}) == (9, 18)
+    assert _cell_px_of({}) is None                              # 정본 TUI 의 hello
+    assert _cell_px_of({"cw": 9}) is None                       # 반쪽은 통째로 버린다
+    assert _cell_px_of({"cw": True, "ch": 18}) is None          # bool 은 정수가 아니다
+    assert _cell_px_of({"cw": 9.5, "ch": 18}) is None
+    assert _cell_px_of({"cw": 0, "ch": 18}) is None
+    assert _cell_px_of({"cw": 9, "ch": 513}) is None
+    assert _cell_px_of({"cw": "9", "ch": "18"}) is None
+
+
+def test_cell_px_drives_the_placement_math():
+    """c/r 없는 배치의 셀 수 = 그림 픽셀 ÷ 셀 픽셀. 대조군: 아무도 안 알렸으면 10×20(종전)."""
+    p = _wpane()
+    p.feed(G(b"a=T,f=100,i=1,C=1", _wpng(40, 80)))
+    [pl] = p.gfx.placements()
+    assert (pl.cols, pl.rows) == (4, 4), "기본 셀(10×20) 산수가 아니다"
+    q = _wpane()
+    q.set_cell_px((20, 40))
+    q.feed(G(b"a=T,f=100,i=1,C=1", _wpng(40, 80)))
+    [pl] = q.gfx.placements()
+    assert (pl.cols, pl.rows) == (2, 2), "알린 셀 크기로 셈하지 않았다"
+
+
+def test_winop_14t_16t_answer_only_when_the_cell_size_is_known():
+    p = _wpane(rows=10)                 # 40×10
+    with patched(model, REPLY_TO_CHILD=True):
+        p.feed(b"\x1b[16t\x1b[14t")
+        assert p.pty.out == b"", "셀 크기를 모르는데 지어내 답했다"
+        p.set_cell_px((9, 18))
+        p.feed(b"\x1b[16t")
+        assert p.pty.out == b"\x1b[6;18;9t"
+        p.pty.out = b""
+        p.feed(b"\x1b[14t")
+        assert p.pty.out == b"\x1b[4;180;360t"            # 10줄×18 · 40칸×9
+        p.pty.out = b""
+        p.feed(b"\x1b[18t\x1b[?16t\x1b[8;5;5t")           # 다른 질의·사적 마커·창 조작 = 무응답
+        assert p.pty.out == b""
+    assert _wtext(p, 0) == "", "질의가 글자로 샜다"
+
+
+def test_winop_has_no_reply_on_windows_conpty():
+    """ConPTY 패널에는 답하지 않는다(`REPLY_TO_CHILD` — 응답이 타이핑으로 샌다)."""
+    p = _wpane()
+    p.set_cell_px((9, 18))
+    with patched(model, REPLY_TO_CHILD=False):
+        p.feed(b"\x1b[16t")
+    assert p.pty.out == b""
+
+
+class _SizePty(_Pty):
+    def __init__(self):
+        super().__init__()
+        self.sizes = []
+
+    def set_winsize(self, rows, cols, pixels=None):
+        self.sizes.append((rows, cols, pixels))
+
+
+def test_set_cell_px_renotifies_the_pty_with_pixels():
+    p = _wpane(rows=10)
+    p.pty = _SizePty()
+    p.set_cell_px((9, 18))
+    assert p.pty.sizes == [(10, 40, (360, 180))]
+    p.set_cell_px((9, 18))
+    assert len(p.pty.sizes) == 1, "같은 값인데 pty 를 또 흔들었다(SIGWINCH)"
+    p.resize(50, 12)
+    assert p.pty.sizes[-1] == (12, 50, (450, 216)), "크기가 바뀌면 픽셀도 따라가야 한다"
+    p.set_cell_px(None)
+    assert p.pty.sizes[-1] == (12, 50, None), "모르게 되면 픽셀 칸을 0 으로(두 인자 호출)"
+
+
+def test_pack_winsize_carries_pixels_and_clamps():
+    from pytmuxlib.protocol import pack_winsize
+    assert struct.unpack("HHHH", pack_winsize(24, 80)) == (24, 80, 0, 0)
+    assert struct.unpack("HHHH", pack_winsize(24, 80, 720, 432)) == (24, 80, 720, 432)
+    assert struct.unpack("HHHH", pack_winsize(0, 0, -5, 1 << 20)) == (1, 1, 0, 0xFFFF)
+
+
+def test_unix_pty_set_winsize_puts_pixels_into_tiocswinsz():
+    """POSIX 백엔드가 실제로 ioctl 에 픽셀을 싣는가 — fcntl/termios 를 가짜로 끼워 OS 를 안 탄다."""
+    import sys
+    import types
+    from pytmuxlib import pty_backend
+    calls = []
+    fake_fcntl = types.SimpleNamespace(ioctl=lambda fd, req, buf: calls.append((fd, req, buf)))
+    fake_termios = types.SimpleNamespace(TIOCSWINSZ=0x5414)
+    saved = {k: sys.modules.get(k) for k in ("fcntl", "termios")}
+    sys.modules["fcntl"], sys.modules["termios"] = fake_fcntl, fake_termios
+    try:
+        pty = pty_backend._UnixPty.__new__(pty_backend._UnixPty)
+        pty._fd = 7
+        pty.set_winsize(24, 80, (720, 432))
+        pty.set_winsize(24, 80)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+    assert [struct.unpack("HHHH", c[2]) for c in calls] == [(24, 80, 720, 432), (24, 80, 0, 0)]
+
+
+def test_pending_pty_replays_pixels():
+    from pytmuxlib import pty_backend
+    pend = pty_backend.PendingPty(on_overflow=None)
+    pend.set_winsize(24, 80, (720, 432))
+    target = _SizePty()
+    pend.activate(target)
+    assert target.sizes == [(24, 80, (720, 432))]
+
+
+def test_remote_pty_resize_frame_carries_px():
+    from pytmuxlib import ptyhostclient
+    sent = []
+    client = ptyhostclient.PtyHostClient.__new__(ptyhostclient.PtyHostClient)
+    client._send = lambda raw: sent.append(raw)
+    client.resize(3, 80, 24, pixels=(720, 432))
+    client.resize(3, 80, 24)
+    import json
+    msgs = [json.loads(bytes(r)[r.index(b"{"):].decode("utf-8")) for r in sent]
+    assert msgs[0]["px"] == [720, 432] and "px" not in msgs[1]
+
+
+async def test_ptyhost_resize_applies_px_and_ignores_garbage():
+    from pytmuxlib import ptyhost
+    host = ptyhost.PtyHost()
+    fake = _SizePty()
+    host.panes[1] = ptyhost._PaneEntry(1, fake, 80, 24, 0)
+    await host._on_control({"op": "resize", "pane": 1, "cols": 90, "rows": 30,
+                            "px": [810, 540]}, None)
+    await host._on_control({"op": "resize", "pane": 1, "cols": 90, "rows": 30,
+                            "px": ["x", True]}, None)
+    await host._on_control({"op": "resize", "pane": 1, "cols": 90, "rows": 30}, None)
+    assert fake.sizes == [(30, 90, (810, 540)), (30, 90, None), (30, 90, None)]
+
+
+def test_nudge_keeps_pixels():
+    """리드로 넛지(hello 직후 `_induce_redraw_all` 이 부른다)가 픽셀 칸을 0 으로 되돌리지 않는다."""
+    from pytmuxlib import pty_backend
+    from pytmuxlib.serverpersist import ServerPersistMixin
+    p = _wpane(rows=10)
+    p.pty = _SizePty()
+    p.set_cell_px((9, 18))
+    p.pty.sizes.clear()
+
+    class S(ServerPersistMixin):
+        loop = None
+    with patched(pty_backend, IS_WINDOWS=False):
+        S()._nudge_winsize(p)            # POSIX: 한 줄 줄였다가 곧바로 되돌린다
+    assert p.pty.sizes == [(9, 40, (360, 162)), (10, 40, (360, 180))], p.pty.sizes
+
+
+def test_nudge_restore_on_a_remote_pty_mid_switch_keeps_pixels():
+    """원격 pty-host 패널의 탭 전환 넛지 복원(``switch=`` 갈래)도 픽셀 칸을 싣는다."""
+    from pytmuxlib.ptyhostclient import _RemotePtyProcess
+    from pytmuxlib.serverpersist import ServerPersistMixin
+    calls = []
+
+    class _R(_RemotePtyProcess):
+        def __init__(self):
+            pass
+
+        def set_winsize(self, rows, cols, pixels=None, *, switch=None):
+            calls.append((rows, cols, pixels, switch))
+    p = _wpane(rows=10)
+    p.set_cell_px((9, 18))
+    p.pty = _R()
+    wait = (7, 0.5)
+    p._switch_wait = wait
+    ServerPersistMixin._nudge_restore(p, p.pty, None, wait)
+    assert calls == [(10, 40, (360, 180), 7)], calls
+
+
+def test_fd_fallback_carries_pixels():
+    """pty 객체가 없는 렌더 전용 패널의 fd 폴백도 픽셀 칸을 싣는다."""
+    from pytmuxlib import model
+    calls = []
+    p = _wpane(rows=10)
+    p.pty = None
+    p.master_fd = 5
+    with patched(model, set_winsize=lambda *a: calls.append(a)):
+        p.set_cell_px((9, 18))
+    p.master_fd = -1                     # 가짜 fd 를 누가 닫으려 들지 않게
+    assert calls == [(5, 10, 40, 360, 180)], calls
+
+
+class _SC:
+    """`_session_cell_px` 가 읽는 칸만 가진 클라."""
+
+    def __init__(self, sess, px, at, remote=None):
+        self.session, self.cell_px, self.last_active, self.remote_view = sess, px, at, remote
+
+
+def test_session_cell_px_is_the_latest_reporting_client_and_reaches_every_pane():
+    from pytmuxlib.model import Session, Tab, Window
+    from pytmuxlib.serverio import ServerIOMixin
+    a, b = _wpane(), _wpane()
+    sess = Session("s", a)
+    sess.tabs.append(Tab(2, "b", Window(b)))
+    pop = _wpane()
+    sess.popup = {"pane": pop}
+
+    class S(ServerIOMixin):
+        pass
+    srv = S()
+    srv.clients = [_SC(sess, None, 9.0), _SC(sess, (9, 18), 1.0), _SC(sess, (12, 24), 2.0),
+                   _SC(sess, (50, 50), 99.0, remote="up"), _SC(object(), (7, 7), 50.0)]
+    assert srv._session_cell_px(sess) == (12, 24), "기준이 «가장 최근에 조작한, 알린 클라» 가 아니다"
+    srv._apply_cell_px(sess)
+    assert a.cell_px == b.cell_px == pop.cell_px == (12, 24), "뒷탭·팝업까지 안 닿았다"
+    srv.clients = [_SC(sess, None, 9.0)]
+    assert srv._session_cell_px(sess) is None
+    srv._apply_cell_px(sess)
+    assert a.cell_px is None
+
+
+def test_layout_and_input_apply_the_cell_px():
+    """**호출 제거** 뮤테이션: 배치(새 패널·뒷탭·팝업 포함)와 입력(기준 클라가 바뀜) 두 자리."""
+    import inspect
+    from pytmuxlib.serverio import ServerIOMixin
+    assert "self._apply_cell_px(sess)" in inspect.getsource(ServerIOMixin._layout_msg)
+    from pytmuxlib import serverio
+    assert len(_calls(serverio, "_apply_cell_px")) == 2
+
+
+async def test_cell_px_end_to_end_hello_then_resize():
+    """실 서버: GUI 가 hello 에 `cw`·`ch` 를 실으면 패널이 그 크기를 받고, resize 가 바꾸고, 칸
+    없는 resize 는 안 지운다. 대조군: 광고 없는 TUI 만 붙은 세션은 None(픽셀 0)."""
+    import asyncio
+    import contextlib
+    import time as _time
+
+    from pytmuxlib import ipc
+    from pytmuxlib.model import Pane as _Pane, Tab, Window
+    from pytmuxlib.protocol import PROTO_VERSION, read_msg, write_msg
+
+    srv, task, sock = await harness.server_only()
+    writers = []
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        pane = _Pane(pid=0, fd=-1, cols=80, rows=24)
+        sess.tabs.append(Tab(1, "img", Window(pane)))
+        sess.active_index = len(sess.tabs) - 1
+
+        async def until_layout(reader, budget=5.0):
+            end = _time.monotonic() + budget
+            while _time.monotonic() < end:
+                try:
+                    m = await asyncio.wait_for(read_msg(reader), max(0.01, end - _time.monotonic()))
+                except asyncio.TimeoutError:
+                    return False
+                if m is None:
+                    return False
+                if m.get("t") == "layout":
+                    return True
+            return False
+
+        r_tui, w_tui = await ipc.open_connection(sock)
+        writers.append(w_tui)
+        await write_msg(w_tui, {"t": "hello", "proto": PROTO_VERSION, "cols": 80, "rows": 24,
+                                "token": srv.auth_token, "caps": ["cwd"]})
+        assert await until_layout(r_tui)
+        assert pane.cell_px is None, "아무도 안 알렸는데 셀 크기가 섰다"
+
+        r_gui, w_gui = await ipc.open_connection(sock)
+        writers.append(w_gui)
+        await write_msg(w_gui, {"t": "hello", "proto": PROTO_VERSION, "cols": 80, "rows": 24,
+                                "token": srv.auth_token, "caps": ["img"], "cw": 15, "ch": 30})
+        assert await until_layout(r_gui)
+        assert pane.cell_px == (15, 30)
+        await write_msg(w_gui, {"t": "resize", "cols": 80, "rows": 24, "cw": 18, "ch": 36})
+        assert await until_layout(r_gui)
+        assert pane.cell_px == (18, 36)
+        await write_msg(w_gui, {"t": "resize", "cols": 80, "rows": 24})
+        assert await until_layout(r_gui)
+        assert pane.cell_px == (18, 36), "칸 없는 resize 가 알린 값을 지웠다"
     finally:
         for w in writers:
             with contextlib.suppress(Exception):

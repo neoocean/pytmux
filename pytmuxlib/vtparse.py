@@ -162,8 +162,12 @@ class VTTokenizer:
     _RAW_MAX = 4096
 
     def __init__(self, screen, alt_hook=None, osc_hook=None, kbd_hook=None,
-                 apc_hook=None):
+                 apc_hook=None, winop_hook=None):
         self.alt_hook = alt_hook
+        # XTWINOPS 질의(pytmux-793 S2): ``winop_hook(params)`` — 사적 마커 없는 ``CSI … t``.
+        # 앱이 셀/글자 영역 픽셀 크기를 묻는다(``CSI 14 t``·``CSI 16 t``). 답은 셀 크기를 아는
+        # 호출부(Pane)가 만든다. 훅이 없으면 종전처럼 무시한다(pyte 표에 ``t`` 가 없다).
+        self.winop_hook = winop_hook
         # kitty 그래픽(pytmux-793 S1): ``apc_hook(body, cut)`` — APC 본문이 ``G`` 로 시작하면
         # 그 뒤를 넘긴다(``cut`` = 상한 `_APC_MAX` 에서 잘렸다). 훅이 없으면 종전처럼 드롭.
         self.apc_hook = apc_hook
@@ -500,6 +504,12 @@ class VTTokenizer:
 
         # 정수 파라미터 파싱(pyte 와 동일: 빈값=0, 상한 9999).
         params = [min(int(p or 0), 9999) for p in raw.split(";")] if raw else [0]
+
+        if final == "t" and not priv:
+            # XTWINOPS(pytmux-793 S2) — 창 조작은 안 하고 크기 질의만 훅이 답한다.
+            if self.winop_hook is not None:
+                self.winop_hook(params)
+            return
 
         # alt-screen 전환: **단독** ?1049/1047/47 h|l → alt_hook 로 라우팅(Screen 엔
         # 안 먹임). model._ALT_RE 가 단독 모드만 매칭하므로 동일하게 단독일 때만 잡고,

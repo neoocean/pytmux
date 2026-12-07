@@ -949,6 +949,11 @@ pub struct SessionView {
     /// 창 배율이 바뀔 때뿐이고, 그때는 다음 프레임에 곧 따라온다(첫 프레임에는 아직
     /// 없어 종전 배치로 그린다).
     cell_px: std::cell::Cell<Option<(f32, f32)>>,
+    /// 칸 하나의 **장치 픽셀** 크기(`cell_px` × 창 배율 · pytmux-793 S2) — 서버에 hello/resize 의
+    /// `cw`·`ch` 로 알린다. 서버는 그 값으로 kitty 그림 배치를 셈하고 패널 앱에 `TIOCSWINSZ`
+    /// 픽셀·`CSI 14t/16t` 로 알린다(그림 앱이 그 크기에 맞춰 그림을 만든다). 장치 픽셀인 이유:
+    /// 고배율 화면에서 논리 픽셀을 알리면 앱이 작은 그림을 보내 우리가 늘려 그리게 된다(흐려진다).
+    device_cell: std::cell::Cell<Option<(u16, u16)>>,
     /// 캔버스 왼쪽·위 여백과 창 크기(px) — 전부 **잰 값**이다(`report_size`).
     ///
     /// `cell_px` 만으로는 판을 캔버스 **안 어느 칸**에 세울 수 없다: 칸 크기는 알아도
@@ -1362,6 +1367,7 @@ impl SessionView {
             // 아직 안 쟀다 — 첫 프레임은 종전 배치로 그리고, 자리표가 남는 즉시 격자를
             // 잡는다(§10-21ⓙ).
             cell_px: std::cell::Cell::new(None),
+            device_cell: std::cell::Cell::new(None),
             canvas_px: std::cell::Cell::new(None),
             prompt_bar_drawn: Default::default(),
             countdown_secs: 0,
@@ -4342,16 +4348,19 @@ impl SessionView {
     ///   hello 가 크기를 이미 실었다며 resize 를 안 보냈고, 그래서 앞 클라(조작한 적 있는 — 아직
     ///   회수 전인 연결 포함)가 «latest» 로 남아 GUI 혼자 붙어도 격자가 그 크기에 묶였다(레터박스).
     fn send_deferred_hello(&mut self, cols: u16, rows: u16) {
-        self.size = SizeReporter::new(cols, rows);
+        let cell = self.device_cell.get();
+        self.size = SizeReporter::new(cols, rows).with_cell(cell);
         let (cols, rows) = self.size.reported();
-        if let Err(reason) = self.link.send_hello(cols, rows, self.ambig_wide) {
+        if let Err(reason) = self.link.send_hello(cols, rows, self.ambig_wide, self.size.cell()) {
             log::warn!("hello 를 못 보냈다: {reason}");
             for happening in self.supervisor.send_failed(&mut self.link, (cols, rows)) {
                 self.apply_lifecycle(happening);
             }
             return;
         }
-        self.pending.push(Outgoing::Resize(proto::command::Resize::new(cols, rows)));
+        self.pending.push(Outgoing::Resize(
+            proto::command::Resize::new(cols, rows).with_cell(self.size.cell()),
+        ));
     }
 
     /// 그 패널이 아직 활성이 아니면 포커스를 옮긴다.
@@ -5817,6 +5826,12 @@ impl SessionView {
         // (창이 너무 작다 등)에도 칸 크기는 유효하므로 **먼저** 남긴다.
         self.note_cell_size(probe.width(), probe.height());
         let window = ctx.window_id();
+        // 장치 픽셀 칸(pytmux-793 S2) — 같은 자리표에 창 배율을 곱한다(따로 재면 둘이 갈린다).
+        let scale = ctx
+            .windows()
+            .platform_window(window)
+            .map_or(1., |w| w.backing_scale_factor());
+        self.note_device_cell(probe.width(), probe.height(), scale);
         let Some(bounds) = ctx.window_bounds(&window) else {
             return;
         };
@@ -5852,8 +5867,9 @@ impl SessionView {
             self.send_deferred_hello(cols, rows);
             return;
         }
-        if let Some(frame) = self.size.update(cols, rows) {
-            log::info!("창에 맞춘 격자: {}x{}", frame.cols, frame.rows);
+        // 칸 픽셀 크기도 함께 싣는다(pytmux-793 S2) — 격자가 그대로여도 칸만 바뀌면 보낸다.
+        if let Some(frame) = self.size.update_with_cell(cols, rows, self.device_cell.get()) {
+            log::info!("창에 맞춘 격자: {}x{} (칸 {:?})", frame.cols, frame.rows, frame.cell());
             self.pending.push(Outgoing::Resize(frame));
         }
     }
@@ -5873,6 +5889,16 @@ impl SessionView {
     pub fn note_cell_size(&self, w: f32, h: f32) {
         if w.is_finite() && h.is_finite() && w > 0.5 && h > 0.5 {
             self.cell_px.set(Some((w, h)));
+        }
+    }
+
+    /// 논리 픽셀 칸 × 창 배율 → 서버에 알릴 장치 픽셀 칸(반올림). 말이 안 되는 값은 안 받는다
+    /// (`note_cell_size` 와 같은 규율 — 받으면 서버가 그림을 한 점으로 셈한다).
+    pub(crate) fn note_device_cell(&self, w: f32, h: f32, scale: f32) {
+        let scale = if scale.is_finite() && scale > 0. { scale } else { 1. };
+        let (dw, dh) = ((w * scale).round(), (h * scale).round());
+        if dw.is_finite() && dh.is_finite() && dw >= 1. && dh >= 1. && dw <= 512. && dh <= 512. {
+            self.device_cell.set(Some((dw as u16, dh as u16)));
         }
     }
 
@@ -10713,6 +10739,9 @@ impl SessionView {
             }
             // 새 연결 — 연결에 매달린 사실은 다시 알려야 한다(pytmux-392).
             Happening::Reconnected => {
+                // 재접속 hello(`ServerLink::attach_to`)에는 칸 픽셀 크기가 없다 — 다음 크기 보고가
+                // 같은 값이어도 다시 나가게 한다(pytmux-793 S2 · 서버는 그때까지 10×20 으로 센다).
+                self.size.forget();
                 self.ended = None;
                 self.gone_pick = 0;
                 self.gone_error = None;
@@ -14705,39 +14734,65 @@ impl SessionView {
     /// `row - top` 이다 — 스크롤하면 그림도 같이 흐른다. 안 그리는 것:
     /// - 그 패널 화면을 아직 못 받았다(`top` 을 모른다) · 접힌 화면(서버도 빈 목록을 준다)
     /// - 목록이 지금 화면(main/alt)의 것이 아니다 — 화면이 바뀌는 사이의 한 프레임
-    /// - 패널 밖으로 다 나갔다 · 팝업과 겹친다(팝업은 캔버스 글자라 그림 층이 그 위로 뚫는다)
+    /// - 패널 밖으로 다 나갔다 · **트리 패널의** 그림이 팝업과 겹친다(팝업은 캔버스 글자라 그림
+    ///   층이 그 위로 뚫는다)
     /// - 바이트가 아직 안 왔거나 못 푼다
+    ///
+    /// 라이브 팝업 패널(`display-popup`)의 그림은 그 팝업의 **내용 사각형**에 그린다 — 팝업은
+    /// 맨 위라 겹침으로 거르지 않는다. 팝업 화면은 `alt` 칸을 안 싣는다(서버 `_screen_frame` 의
+    /// 팝업 갈래) — 모르면 화면 대조를 건너뛴다.
     fn image_draws(&self) -> Vec<crate::images::ImageDraw> {
         let mut out = Vec::new();
         let mut live = std::collections::HashSet::new();
+        // 서버가 배치를 셈한 칸 — 우리가 알린 값(없으면 서버 기본). 오프셋을 우리 칸으로 옮긴다.
+        let server_cell = self
+            .size
+            .cell()
+            .map_or(crate::images::SERVER_DEFAULT_CELL_PX, |(w, h)| (f32::from(w), f32::from(h)));
         if let Some(layout) = self.state.layout() {
             let images = self.state.images();
-            for pane in &layout.panes {
-                let Some(placed) = images.placements(pane.id) else { continue };
+            // (패널 id, 내용 사각형, 팝업인가)
+            let mut targets: Vec<(i64, [u16; 4], bool)> = layout
+                .panes
+                .iter()
+                .map(|p| (p.id, [p.x, p.y, p.w, p.h], false))
+                .collect();
+            if let Some(pop) = layout.popup.as_ref() {
+                targets.push((pop.id, [pop.cx, pop.cy, pop.cw, pop.ch], true));
+            }
+            for (id, rect, is_popup) in targets {
+                let [px0, py0, pw, ph] = rect;
+                let Some(placed) = images.placements(id) else { continue };
                 live.extend(placed.list.iter().map(|p| p.hash.clone()));
-                if self.state.pane_fold_view(pane.id).is_some()
-                    || placed.alt != self.state.pane_alt(pane.id).unwrap_or(false)
+                // 화면이 어느 쪽(main/alt)인가 — 트리 패널은 칸이 없으면 main, 팝업은 «모름».
+                let screen_alt = match self.state.pane_alt(id) {
+                    Some(alt) => Some(alt),
+                    None if is_popup => None,
+                    None => Some(false),
+                };
+                if self.state.pane_fold_view(id).is_some()
+                    || screen_alt.is_some_and(|alt| alt != placed.alt)
                 {
                     continue;
                 }
-                let Some(top) = self.state.pane_top(pane.id) else { continue };
+                let Some(top) = self.state.pane_top(id) else { continue };
                 for p in &placed.list {
                     let y = p.row - top as i64;
                     if p.cols == 0
                         || p.rows == 0
-                        || p.col >= pane.w
-                        || y >= i64::from(pane.h)
+                        || p.col >= pw
+                        || y >= i64::from(ph)
                         || y + i64::from(p.rows) <= 0
                     {
                         continue;
                     }
-                    let (x0, y0) = (i64::from(pane.x) + i64::from(p.col), i64::from(pane.y) + y);
-                    if let Some(pop) = layout.popup.as_ref() {
-                        let (px, py) = (i64::from(pop.x), i64::from(pop.y));
-                        let overlap = x0 < px + i64::from(pop.w)
-                            && px < x0 + i64::from(p.cols)
-                            && y0 < py + i64::from(pop.h)
-                            && py < y0 + i64::from(p.rows);
+                    let (x0, y0) = (i64::from(px0) + i64::from(p.col), i64::from(py0) + y);
+                    if let (false, Some(pop)) = (is_popup, layout.popup.as_ref()) {
+                        let (qx, qy) = (i64::from(pop.x), i64::from(pop.y));
+                        let overlap = x0 < qx + i64::from(pop.w)
+                            && qx < x0 + i64::from(p.cols)
+                            && y0 < qy + i64::from(pop.h)
+                            && qy < y0 + i64::from(p.rows);
                         if overlap {
                             continue;
                         }
@@ -14749,7 +14804,9 @@ impl SessionView {
                         cols: p.cols,
                         rows: p.rows,
                         off: (p.x, p.y),
-                        clip: [pane.x, pane.y, pane.w, pane.h],
+                        server_cell,
+                        z: p.z,
+                        clip: [px0, py0, pw, ph],
                         asset,
                     });
                 }

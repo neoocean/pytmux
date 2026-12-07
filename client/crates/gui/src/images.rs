@@ -15,6 +15,9 @@ use std::sync::Arc;
 use proto::images::{ImageMeta, MAX_SIDE};
 use warpui_core::image_cache::StaticImage;
 
+/// 셀 픽셀 크기를 알린 클라가 없을 때 서버가 kitty 배치를 셈하는 칸(정본 `kittygfx.DEFAULT_CELL_PX`).
+pub const SERVER_DEFAULT_CELL_PX: (f32, f32) = (10., 20.);
+
 /// 픽셀로 푼다. 못 풀면 `None`(그 배치는 안 그려질 뿐이다).
 pub fn decode(meta: &ImageMeta, bytes: &[u8]) -> Option<image::RgbaImage> {
     let img = match meta.fmt {
@@ -101,8 +104,13 @@ pub struct ImageDraw {
     pub y: i32,
     pub cols: u16,
     pub rows: u16,
-    /// 셀 안 픽셀 오프셋(kitty `X`·`Y`).
+    /// 셀 안 픽셀 오프셋(kitty `X`·`Y`) — 서버가 셈한 셀 크기([`server_cell`](Self::server_cell)) 기준.
     pub off: (u32, u32),
+    /// 서버가 배치를 셈한 셀 픽셀 크기 — 우리가 알린 값(없으면 서버 기본 10×20 · pytmux-793 S2).
+    /// 오프셋을 우리 칸으로 옮기는 비율이다.
+    pub server_cell: (f32, f32),
+    /// kitty `z` — 음수면 캔버스 글자·칸 바탕 **아래**에 깐다(`SplitterOverlay::paint`).
+    pub z: i64,
     /// 잘라 낼 패널 내용 사각형(셀) `[x, y, w, h]` — 그 밖으로는 안 나간다.
     pub clip: [u16; 4],
     pub asset: Arc<StaticImage>,

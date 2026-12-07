@@ -1946,7 +1946,11 @@ impl SessionState {
                 self.cwds.retain(|id, _| alive.contains(id));
                 // 사라진 패널의 그림도 놓는다 — 다시 보이면 서버가 목록을 다시 준다
                 // (`_send_full` 이 그 연결의 배치 기억을 비운다).
-                self.images.retain_panes(&alive);
+                // 라이브 팝업 패널(트리 밖)의 그림은 남긴다(pytmux-793 S2) — 그 패널은 `panes` 에
+                // 없지만 화면에 있다. 지우면 서버가 목록을 다시 안 보내는 한 팝업 그림이 사라진다.
+                let mut keep = alive.clone();
+                keep.extend(layout.popup.as_ref().map(|p| p.id));
+                self.images.retain_panes(&keep);
                 // 콘텐츠 패널(pytmux-746): 사라진 것은 버리고, 처음 보이는 것에 `request_content` 를 한 번 세운다.
                 self.contents.retain(|id, _| alive.contains(id));
                 for p in &layout.panes {

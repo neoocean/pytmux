@@ -220,9 +220,12 @@ class PtyHostClient:
     def send_input(self, pane_id, data: bytes):
         self._send(proto.encode_data(int(pane_id), data))
 
-    def resize(self, pane_id, cols, rows, *, switch=None):
+    def resize(self, pane_id, cols, rows, *, switch=None, pixels=None):
         msg = {"op": "resize", "pane": int(pane_id),
                "cols": int(cols), "rows": int(rows)}
+        if pixels:
+            # 셀 픽셀 크기를 아는 클라가 있을 때만(pytmux-793 S2) — 옛 host 는 칸을 모르고 버린다.
+            msg["px"] = [int(pixels[0]), int(pixels[1])]
         if switch is not None:
             msg["switch"] = switch
         self._send(proto.encode_json(msg))
@@ -415,9 +418,9 @@ class _RemotePtyProcess(pty_backend.PtyProcess):
         self.client.send_input(self.pane_id, data)
         return len(data)
 
-    def set_winsize(self, rows: int, cols: int, *, switch=None) -> None:
+    def set_winsize(self, rows: int, cols: int, pixels=None, *, switch=None) -> None:
         self.cols, self.rows = cols, rows
-        self.client.resize(self.pane_id, cols, rows, switch=switch)
+        self.client.resize(self.pane_id, cols, rows, switch=switch, pixels=pixels)
 
     def terminate(self) -> None:
         self.client.signal(self.pane_id, "terminate")
