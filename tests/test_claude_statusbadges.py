@@ -220,7 +220,9 @@ def test_the_name_it_carries_is_one_the_plugin_actually_opens():
     mname = next(b["do"] for b in got_model if b["kind"] == "model")
     assert mname in plug._USAGE_PANEL, (mname, plug._USAGE_PANEL)
     # 정본의 명령 갈래도 같은 이름을 받는다(팔레트에서 되는 것이 여기서도 돼야 한다).
-    assert name in importlib.import_module('pytmuxlib.claude').NOARG, name
+    # (무인자 표는 도구 표 `TOOL_NOARG` 다 — pytmux-807 S08.)
+    from pytmuxlib.tooltable import TOOL_NOARG
+    assert name in TOOL_NOARG, name
 
 
 def test_the_usage_panel_hands_out_a_screen_spec():

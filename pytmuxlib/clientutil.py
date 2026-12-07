@@ -1238,8 +1238,9 @@ MENU_TOPLEVEL = [
 ]
 # 그룹 라벨(서브메뉴 진입점·헤더)의 ko 기본값. en 은 아래 카탈로그(menu.group.*)에서
 # 등록하고, 코드는 i18n.t(f"menu.group.{g}", default=MENU_GROUP_LABELS[g]) 로 읽는다.
+# `plugin` 그룹의 이름은 «도구 / Tools» 다(사람 결정 D6 · pytmux-807) — 키는 그대로 둔다.
 MENU_GROUP_LABELS = {
-    "pane": "패널", "layout": "레이아웃", "tab": "탭", "plugin": "플러그인",
+    "pane": "패널", "layout": "레이아웃", "tab": "탭", "plugin": "도구",
 }
 
 # 마우스 제스처 도움말은 list-keys 팝업("키 · 마우스" — §2.2 발견성, i18n keys.*)이
@@ -1806,9 +1807,49 @@ PANE_SCOPED_CMDS = {
     "join-pane", "respawn-pane", "kill-pane", "capture-pane", "pipe-pane",
     "clear-history", "send-keys", "send-escape", "paste-buffer",
     "paste-clipboard", "split-window",
-    # clock-mode/calendar-mode 등 오버레이 명령은 clock·calendar 플러그인이
-    # pane_scoped 로 등록한다(레지스트리 plugins.pane_scoped 로 합쳐짐).
+    # clock-mode/calendar-mode 등 오버레이 명령은 도구 표 `TOOL_PANE_SCOPED` 에 있다
+    # (아래 `ALL_PANE_SCOPED_CMDS` 로 합쳐진다).
 }
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 도구(옛 플러그인) 표 — pytmux-807 S08. 자료의 정본은 `tooltable` 한 벌이다(서버 표면도
+# 같은 것을 읽는다 — 서버가 rich 를 안 싣게 의존 없는 모듈로 뗐다). 종전에는 레지스트리의
+# 메타 멤버(`plugins.commands`·`noarg`·…·`settings()`)가 기능마다 모아 붙였다.
+#
+# ⚠ 코어 표(`COMMANDS` 등)에 **합치지 않는다** — 그 표는 표면 원장(`client_surface.json`)이
+# 실어 패리티 래칫·갈림 대장·GUI PALETTE 를 강제한다. 도구 명령은 GUI 가 서버 표면으로 받는다.
+# 소비부는 아래 `ALL_*` 를 읽는다(코어 차례 뒤에 도구 차례).
+from .tooltable import (  # noqa: E402
+    TOOL_COMMAND_OPTIONS, TOOL_COMMANDS, TOOL_MENU_ITEMS, TOOL_NOARG,
+    TOOL_OPTION_STATE_KEYS, TOOL_PANE_SCOPED, TOOL_SETTINGS, TOOL_SETTINGS_CATS,
+)
+
+#: 자동완성 후보 — 도구 명령은 이름만(옛 레지스트리 `completions` 와 같은 모양).
+TOOL_COMPLETIONS = [name for name, *_rest in TOOL_COMMANDS]
+
+ALL_COMMANDS = COMMANDS + TOOL_COMMANDS
+ALL_COMMAND_NOARG = COMMAND_NOARG | TOOL_NOARG
+ALL_COMMAND_OPTIONS = {**COMMAND_OPTIONS, **TOOL_COMMAND_OPTIONS}
+ALL_COMPLETIONS = COMPLETIONS + TOOL_COMPLETIONS
+ALL_PANE_SCOPED_CMDS = PANE_SCOPED_CMDS | TOOL_PANE_SCOPED
+ALL_MENU_ITEMS = MENU_ITEMS + TOOL_MENU_ITEMS
+
+
+def tool_option_current(app, name):
+    """도구 선택지 명령(auto-retry 등)의 지금 값을 'on'/'off' 로 — 선택지 팝업이 첫 항목 대신
+    **현재 상태**에 커서를 올리게 한다(요청). 값을 모르면 None(첫 선택지 유지).
+
+    옛 claude-code `command_option_current` 그대로다: 3-state(`claude-auto-redraw`)도 참/거짓으로
+    접어 'on'/'off' 를 낸다(그 선택지에는 on/off 값이 없어 커서는 첫 줄에 남는다 — 종전과 같다).
+    status 는 서버 full 브로드캐스트로 채워진다."""
+    attr = TOOL_OPTION_STATE_KEYS.get(name)
+    if attr is None:
+        return None
+    st = getattr(app, "status", None)
+    val = getattr(st, attr, None) if st is not None else None
+    if val is None:
+        return None
+    return "on" if val else "off"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # §6 ③ i18n: 명령 설명·카테고리·컨텍스트 메뉴 라벨의 ko/en 카탈로그.
@@ -1971,6 +2012,6 @@ i18n.register({
         "menu.group.pane": "Pane",
         "menu.group.layout": "Layout",
         "menu.group.tab": "Tab",
-        "menu.group.plugin": "Plugins",
+        "menu.group.plugin": "Tools",
     },
 })

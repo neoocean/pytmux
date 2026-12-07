@@ -39,12 +39,7 @@ import sys
 
 from pytmuxlib import proc
 
-# 명령 메타데이터 — 코어가 COMMANDS/COMPLETIONS/COMMAND_NOARG 에 합쳐 쓴다.
-COMMANDS = [
-    ("namesync", "디렉토리별 이름 동기화 규칙 — 지정 경로에서 Claude 실행 시 pytmux "
-                 "탭/패널·Claude 세션 이름을 키워드로 자동 통일(별칭 nsync)", "Claude"),
-]
-NOARG = {"namesync", "nsync"}
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 # 저장 완료 알림 i18n 키(nsmsg.saved)는 **여기 상시 로드 모듈**에서 등록한다 —
 # 소비처(handle_message)가 상시 모듈인데 등록이 지연 import 모듈(screen.py)에 있으면
@@ -275,11 +270,6 @@ class _NameSyncPlugin:
     name = "claude-name-sync"
     description = "디렉토리별 이름 동기화(지정 경로 Claude 실행 시 탭/패널·세션 이름 통일)"
     category = "Claude"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []
-    command_options = {}
-    pane_scoped = set()
 
     # ---- 설정 영속(opts.json plugin_opts) ----
     def server_opts_init(self, server, opts):

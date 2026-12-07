@@ -31,6 +31,8 @@ from textual.suggester import SuggestFromList
 from . import clientclip, clientrender, i18n, ipc, plugins, proc, version
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
+    ALL_COMMAND_NOARG, ALL_COMMAND_OPTIONS, ALL_COMMANDS, ALL_COMPLETIONS,
+    TOOL_SETTINGS, TOOL_SETTINGS_CATS,
     DEFAULT_STYLE, norm_sep,
     SETTINGS, SETTINGS_CATS,
     REMOTE_PINK, REMOTE_PINK_DIM,
@@ -202,7 +204,7 @@ class _CommandMixin:
         if purpose == "command":
             # 이력 줄(최근 우선)을 앞에 둬 'remote-attach o'→최근 호스트가 먼저 ghost.
             suggester = SepInsensitiveSuggester(
-                self._arghist_completions() + COMPLETIONS + self.plugins.completions,
+                self._arghist_completions() + ALL_COMPLETIONS,
                 case_sensitive=False)
         elif suggest:
             suggester = SuggestFromList([suggest], case_sensitive=False)
@@ -452,9 +454,10 @@ class _CommandMixin:
             # 명령 목록 선택기(#3): 옵션 스키마가 있으면 옵션 모달에서 값을 정해
             # 프롬프트 없이 바로 실행, 인자 없는 안전한 명령은 선택 즉시 실행,
             # 그 외(자유 텍스트 인자)는 기존처럼 명령 프롬프트에 채워 Enter 로 실행.
-            all_commands = COMMANDS + self.plugins.commands
-            all_options = {**COMMAND_OPTIONS, **self.plugins.command_options}
-            all_noarg = COMMAND_NOARG | self.plugins.noarg
+            # 코어 표 + 도구 표(`clientutil.ALL_*` · pytmux-807 S08).
+            all_commands = ALL_COMMANDS
+            all_options = ALL_COMMAND_OPTIONS
+            all_noarg = ALL_COMMAND_NOARG
 
             def _picked(name):
                 if not name:
@@ -709,7 +712,7 @@ class _CommandMixin:
                 prefix_key=self.prefix_key,
                 user_bindings=dict(self.bindings),
                 root_bindings=dict(self.root_bindings),
-                plugin_settings=self.plugins.settings()), _after_settings)
+                plugin_settings=(TOOL_SETTINGS, TOOL_SETTINGS_CATS)), _after_settings)
         elif c in ("detach-client", "detach"):
             if "-a" in args:
                 self.send_cmd("detach_others")

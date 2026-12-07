@@ -27,71 +27,12 @@ from . import clientstatus  # noqa: F401  (i18n claude.* 등록 부수효과)
 # 클라에 보낼 트랜스크립트 꼬리(§7 P5 ⓑ'). 파일 읽기·상한만 있고 textual 을 안 쓴다.
 from . import clienttail
 
-# ---- 명령 메타데이터(코어 COMMANDS/COMPLETIONS/COMMAND_NOARG 에 합쳐짐) ----
-COMMANDS = [
-    ("claude-settings", "Claude 설정 팝업 — 세션종료 토큰화면·"
-                        "프롬프트 단위 클리어·장기턴/반복 경고", "Claude"),
-    ("claude-token-log", "Claude 토큰 사용량 팝업 — 기간(시/일/주/월)·계정·세션 뷰 + "
-                         "실측 한도·5h창(상태줄 사용량 클릭)",
-                         "Claude"),
-    ("claude-token-period", "Claude 토큰 사용량 — 기간별(시/일/주/월) 총계·막대"
-                            "(별칭 token-period)", "Claude"),
-    ("claude-token-sessions", "Claude 토큰 사용량 — 세션별 총계·막대"
-                              "(별칭 token-sessions)", "Claude"),
-    ("claude-warn-history", "Claude 경고 이력 — 날짜별로 접었다 펴는 목록"
-                            "(별칭 claude-warns·warn-history)", "Claude"),
-    ("claude-token-machines", "Claude 토큰 사용량 — 원산지 머신별 총계·막대"
-                              "(별칭 token-machines · 동기화를 켰을 때 어디서 온 값인지)",
-                              "Claude"),
-    ("claude-usage", "그림자 /usage 질의 — 숨은 세션으로 실 세션/주간 한도 갱신"
-                     "(별칭 usage)", "Claude"),
-    ("usage-panel", "Claude 토큰 사용 한도 팝업 — /usage(세션 5h·주 전체·주 Sonnet) "
-                    "막대 그래프(별칭 usage-limits·limits)", "Claude"),
-    ("claude-token-account", "활성 패널 Claude 계정 수동 지정 "
-                             "(claude-token-account <이름>, 빈값=자동)",
-                             "Claude"),
-    ("prompt-clear", "프롬프트 단위 클리어 모드 토글(완료마다 문서화+/clear) [on|off]",
-                     "Claude"),
-    ("prompt-clear-message", "프롬프트 단위 클리어의 문서화 지시문 변경", "Claude"),
-    ("prompt-clear-queue", "프롬프트 단위 클리어 큐에 명령 쌓기(빈값=목록, -c=비움)",
-                           "Claude"),
-    ("model", "모델·컨텍스트 변경 팝업(상태줄 모델 배지 클릭으로도 열림, /model 주입; "
-              "별칭 model-config, claude-model)", "Claude"),
-    ("auto-retry", "전송 에러(API error·rate limit) 시 1분 뒤 '계속' 자동 주입 on/off "
-                   "(auto-retry on|off|toggle, 기본 on)", "Claude"),
-    ("auto-token-on-exit", "Claude 세션 종료 시 토큰 사용량 화면(한도/usage) 자동 표시 "
-                           "on/off (auto-token-on-exit on|off|toggle, 기본 on)",
-                           "Claude"),
-    ("claude-auto-redraw", "Claude 화면 깨짐 자동 완화 — off|idle(완료마다 재출력)|"
-                           "corruption(깨짐 감지 시만) (claude-auto-redraw "
-                           "off|idle|corruption|toggle, 기본 off)",
-                           "Claude"),
-    ("claude-token-sync", "여러 머신 간 Claude 토큰 사용량 동기화 — status | on <URL> | "
-                          "off | enroll <코드> | invite | adopt <코드> | now | resync",
-                          "Claude"),
-    ("claude-detail", "Claude 플랜 전문·거부 사유 판 — 마지막 플랜과 마지막 막힌 호출을 "
-                      "읽는다(별칭 plan-detail · GUI 는 esc v)", "Claude"),
-    # pytmux-705: 세션 기록에서 지난 턴을 보는 판(fullscreen 에서도 · 설계
-    # `pytmux/claude-turns-transcript-panel-design-2026-12-01`).
-    ("turns", "Claude 턴 목록 판 — 세션 기록에서 지난 턴을 보고 고른다(별칭 claude-turns)",
-              "Claude"),
-    ("claude-auto-yes", "auto mode 인 패널이 yes/no 를 물으면 «맨 Yes» 를 자동 확정 "
-                        "on/off — 이미 선택돼 있는 것만 Enter 로 확정한다 "
-                        "(claude-auto-yes on|off|toggle, 기본 off)", "Claude"),
-    ("claude-token-debug", "Claude 토큰 회계 진단 로그(<sock>.tokendbg.jsonl) on/off — §10-D 과소집계 "
-                    "원인 판정용 진단(평시 OFF) (claude-token-debug on|off|toggle, 기본 off)",
-                    "Claude"),
-]
-NOARG = {
-    "claude-settings", "claude-detail", "plan-detail", "turns", "claude-turns",
-    "claude-token-log", "claude-token-machines", "token-machines",
-    "claude-warn-history", "claude-warns", "warn-history",
-    "claude-token-period", "token-period",
-    "claude-token-sessions", "token-sessions",
-    "claude-usage", "usage", "usage-panel", "usage-limits", "limits",
-}
-# 옵션(선택지) 스키마 — 팔레트에서 on/off/토글을 키보드로 고른다(코어 COMMAND_OPTIONS 병합).
-_ONOFF = [("토글", ""), ("켜기", "on"), ("끄기", "off")]
+# ---- 명령 메타데이터 ----
+# 명령·무인자·선택지·설정 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
+# 아래 두 이름은 이 모듈이 i18n 시드(ko 원문 = 표의 설명 · 선택지 라벨)에 쓰는 몫이다.
+from pytmuxlib.tooltable import TOOL_COMMAND_OPTIONS as _TOOL_COMMAND_OPTIONS  # noqa: E402
+from pytmuxlib.tooltable import TOOL_COMMANDS_CLAUDE as COMMANDS  # noqa: E402
+
 # §10-I claude_auto_redraw 3-state: off | idle(완료마다 무조건) | corruption(깨짐 신호
 # 감지 시에만). 구 bool(True/False) opts·명령과 호환: True→idle, 그 외→off.
 REDRAW_MODES = ("off", "idle", "corruption")
@@ -106,21 +47,8 @@ def norm_redraw_mode(v):
     return "off"
 
 
-# `: claude-auto-redraw` 선택지 팝업 항목(빈 값="" = 서버가 다음 모드로 순환).
-_REDRAW_CHOICES = [("순환", ""), ("끔", "off"), ("완료마다", "idle"),
-                   ("깨짐감지", "corruption")]
-COMMAND_OPTIONS = {
-    "prompt-clear": [{"key": "state", "label": "클리어모드", "choices": _ONOFF}],
-    "auto-retry": [{"key": "state", "label": "자동재시도", "choices": _ONOFF}],
-    "claude-auto-redraw": [{"key": "state", "label": "깨짐완화",
-                            "choices": _REDRAW_CHOICES}],
-    "claude-auto-yes": [{"key": "state", "label": "자동예", "choices": _ONOFF}],
-    "claude-token-debug": [{"key": "state", "label": "토큰진단로그",
-                            "choices": _ONOFF}],
-}
-
 # §6 ⑤ 플러그인 명령 i18n: '?' 목록·힌트는 코어 CommandListScreen/_cmd_desc 가
-# t("cmd.<name>", default=원본) 으로 번역한다. ko 는 위 COMMANDS 에서 자동 시드(원본=ko),
+# t("cmd.<name>", default=원본) 으로 번역한다. ko 는 위 COMMANDS(도구 표의 Claude 줄)에서 자동 시드(원본=ko),
 # en 만 보강. 플러그인 명령이라 코어 cmd.* 키와 이름이 겹치지 않는다(delete-to-disable:
 # 디렉토리를 지우면 이 등록도 사라짐).
 i18n.register({
@@ -252,11 +180,16 @@ i18n.register({
     },
 })
 
+# 이 모듈 몫의 선택지 명령(도구 표 `TOOL_COMMAND_OPTIONS` 중 Claude 다섯 줄 — 라벨 시드 범위).
+_OPTION_LABEL_NAMES = ("prompt-clear", "auto-retry", "claude-auto-redraw", "claude-auto-yes",
+                       "claude-token-debug")
+
 # §6 ⑤ 플러그인 옵션 피커 라벨(키=원문 한국어, 코어 옵션 피커와 동일 방식). 선택지
 # (토글/켜기/끄기)는 코어 _ONOFF 와 같은 원문이라 코어 카탈로그가 이미 번역한다.
 i18n.register({
     "ko": {lab: lab for lab in
-           (s["label"] for specs in COMMAND_OPTIONS.values() for s in specs)},
+           (s["label"] for name, specs in _TOOL_COMMAND_OPTIONS.items()
+            if name in _OPTION_LABEL_NAMES for s in specs)},
     "en": {
         "클리어모드": "Clear mode",
         "자동예": "Auto-yes",
@@ -1192,35 +1125,8 @@ class _ClaudeCodePlugin:
     name = "claude-code"
     description = "Claude Code 연동 — 헤더·상태줄 토큰·시작 규칙·자동개입"
     category = "Claude"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []
-    command_options = COMMAND_OPTIONS
-
-    # 선택지 팝업이 현재값에 커서를 올릴 때, 명령 이름 → status 토글 속성 매핑.
-    _OPTION_STATE_ATTR = {
-        "prompt-clear": "prompt_clear",
-        "claude-auto-redraw": "claude_auto_redraw",
-        "claude-auto-yes": "claude_auto_yes",
-        "auto-retry": "claude_auto_retry",
-        "claude-token-debug": "token_debug",
-    }
-    # 같은 표의 공개 이름 — 서버가 GUI 표면에 «지금 값이 실리는 status 칸»으로 싣는다
-    # (`Registry.option_state_keys` · pytmux-634). 그 칸들은 status 회신의 키와 같은 이름이다.
-    option_state_keys = _OPTION_STATE_ATTR
-
-    def command_option_current(self, app, name):
-        """토글 선택지 명령(auto-retry 등)의 현재 설정값을 'on'/'off' 로 돌려준다 —
-        선택지 팝업이 첫 항목 대신 **현재 상태**에 커서를 올리도록(요청). 값을 모르면
-        None(클라가 첫 선택지 유지). status 는 서버 full 브로드캐스트로 채워진다."""
-        attr = self._OPTION_STATE_ATTR.get(name)
-        if attr is None:
-            return None
-        st = getattr(app, "status", None)
-        val = getattr(st, attr, None) if st is not None else None
-        if val is None:
-            return None
-        return "on" if val else "off"
+    # 명령·선택지(+ 지금 값이 실리는 status 칸 · `command_option_current`)·설정 줄은 정적 표
+    # `pytmuxlib/tooltable.py` 와 `clientutil.tool_option_current` 로 옮겼다(pytmux-807 S08).
 
     def server_init(self, server):
         """Server.__init__ 1회 훅 — 토큰 DB 연결 런타임 상태를 설치한다
@@ -1832,21 +1738,7 @@ class _ClaudeCodePlugin:
         return claude_input_box(lines, wrap, cy)
 
     # ---- 클라이언트 콘텐츠-레이어 렌더/상태 훅(Phase 2c) ----
-    # :settings 팝업 기여 — 'Claude' 카테고리와 전용 화면 링크(코어 clientutil.SETTINGS
-    # 에서 이전, delete-to-disable). 링크 행을 고르면 코어가 그 명령(token-saver 등)을
-    # 돌려받아 디스패치한다(플러그인 handle_command 가 처리).
-    _SETTINGS_DESCS = [
-        {"key": "claude-settings", "cat": "Claude", "type": "link",
-         "link": "claude-settings"},
-        {"key": "model", "cat": "Claude", "type": "link", "link": "model"},
-        {"key": "claude-token-log", "cat": "Claude", "type": "link",
-         "link": "claude-token-log"},
-    ]
-
-    def settings(self):
-        """:settings 팝업에 'Claude' 카테고리와 링크 항목을 기여한다(코어 SETTINGS/
-        SETTINGS_CATS 와 병합). (descriptors, extra_cats) 튜플."""
-        return (self._SETTINGS_DESCS, ["Claude"])
+    # :settings 팝업의 'Claude' 카테고리와 링크 줄은 도구 표 `TOOL_SETTINGS` 로 옮겼다(S08).
 
     # Claude Code 상태 아이콘(탭): 대기 ○ / 처리중 ◐ / esc 로 중단된 채 ⏸ / 리밋 멈춤 ⊘.
     # 코어 clientwidgets.TabBar.CLAUDE_ICON 에서 이전(delete-to-disable, 2026-07-07).

@@ -70,7 +70,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # 2026-12-06(pytmux-782 S2): sleep 88→89. 새 test_flush_fast_path 의 최소 간격 시험이 1ms 간격으로
 # 에코를 먹이는 `sleep(0.001)` 하나 — 시간 자체가 자극이라(간격이 없으면 킥이 한 번에 묶여 최소 간격
 # 뮤테이션을 못 잡는다) 폴링으로 옮길 것이 없다. 나머지 대기는 wait_for·ping/pong 순서로 썼다.
-TOTALS = {"pause": 234, "sleep": 89, "silent_skip": 17}
+# 2026-12-07: pause 234→233 (pytmux-807 S08 — test_prompt_candidates_space_separator_and_plugin_cmds 의
+#   'clock m' 고정 pause 를 wait_until 로).
+TOTALS = {"pause": 233, "sleep": 89, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {

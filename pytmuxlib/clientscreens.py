@@ -32,6 +32,8 @@ from .clientutil import (COMMAND_FREETEXT, COMMAND_NOARG, COMMAND_OPTIONS,
                          PANE_SCOPED_CMDS, PREFIX_KEYS, REMOTE_PINK,
                          REMOTE_PINK_DIM, SET_OPTION_CHOICES,
                          SETTINGS, SETTINGS_CATS,
+                         ALL_COMMANDS, ALL_COMMAND_OPTIONS, ALL_PANE_SCOPED_CMDS,
+                         TOOL_MENU_ITEMS, tool_option_current,
                          _char_cells, bar, format_option_row, has_hangul,
                          hangul_to_qwerty, norm_sep, theme_color)
 
@@ -888,8 +890,8 @@ class MenuScreen(ModalScreen):
         self._open_list = None
 
     def compose(self) -> ComposeResult:
-        plug = getattr(self.app, "plugins", None)
-        plugin_items = list(plug.menu_items) if plug else []
+        # «도구» 그룹 줄은 정적 표(`TOOL_MENU_ITEMS` · pytmux-807 S08).
+        plugin_items = list(TOOL_MENU_ITEMS)
         labels = dict(MENU_ITEMS + plugin_items)
         groups = dict(MENU_GROUPS)
         if plugin_items:
@@ -2099,20 +2101,14 @@ class PromptScreen(ModalScreen):
         return s.replace("[", r"\[")
 
     def _commands(self):
-        """후보·힌트용 명령 풀 = 코어 COMMANDS + 등록된 플러그인 명령(clock-mode·
-        auto-compact 등). 플러그인 디렉토리를 지우면 그 명령이 후보·힌트에서 조용히
-        빠진다('?' 목록이 `COMMANDS + reg.commands` 를 쓰는 것과 동일한 풀)."""
-        reg = getattr(self.app, "plugins", None)
-        return list(COMMANDS) + (list(reg.commands) if reg else [])
+        """후보·힌트용 명령 풀 = 코어 COMMANDS + 도구 명령(clock-mode 등) — '?' 목록과
+        같은 풀(`clientutil.ALL_COMMANDS` · pytmux-807 S08)."""
+        return list(ALL_COMMANDS)
 
     def _command_options(self):
-        """코어 COMMAND_OPTIONS + 플러그인 command_options(토글/선택지 인자 스키마).
-        플러그인 명령(예: auto-compact on|off)도 인자 자리서 방향키 선택 UI 를 띄운다."""
-        reg = getattr(self.app, "plugins", None)
-        opts = dict(COMMAND_OPTIONS)
-        if reg:
-            opts.update(reg.command_options or {})
-        return opts
+        """코어 COMMAND_OPTIONS + 도구 선택지(토글/선택지 인자 스키마). 도구 명령(예:
+        auto-retry on|off)도 인자 자리서 방향키 선택 UI 를 띄운다."""
+        return dict(ALL_COMMAND_OPTIONS)
 
     def _refresh_cands(self):
         """입력을 명령 이름과 부분일치시켜 후보 영역을 갱신한다. 구분자(공백·언더바·
@@ -2274,10 +2270,7 @@ class PromptScreen(ModalScreen):
             npanes = 0
         if npanes >= 2:
             return matches
-        pane_scoped = set(PANE_SCOPED_CMDS)
-        reg = getattr(self.app, "plugins", None)
-        if reg and getattr(reg, "pane_scoped", None):
-            pane_scoped |= set(reg.pane_scoped)
+        pane_scoped = ALL_PANE_SCOPED_CMDS
         return sorted(matches, key=lambda m: 1 if m[0] in pane_scoped else 0)
 
     def _relevance_rank(self, matches, qs):
@@ -2387,7 +2380,7 @@ class PromptScreen(ModalScreen):
     def _current_choice_idx(self, name, choices):
         """선택지 팝업의 초기 커서 위치: **현재 설정값과 같은 선택지**에 올린다(요청).
         현재값을 확실히 알 때만 옮기고, 모르면 0(첫 선택지)을 유지해 기존 거동을 보존한다
-        (무회귀). 값 출처: 플러그인 command_option_current(예: auto-retry 의 status 토글)
+        (무회귀). 값 출처: 도구 `tool_option_current`(예: auto-retry 의 status 토글)
         → 코어 setting_current(이름이 on/off 설정과 같은 토글) 순."""
         cur = self._option_current_value(name)
         if cur is not None:
@@ -2398,17 +2391,14 @@ class PromptScreen(ModalScreen):
         return 0
 
     def _option_current_value(self, name):
-        """토글/선택지 명령의 현재값 문자열(없으면 None). 플러그인 우선, 코어 설정 폴백."""
+        """토글/선택지 명령의 현재값 문자열(없으면 None). 도구 우선, 코어 설정 폴백."""
         app = self.app
-        reg = getattr(app, "plugins", None)
-        fn = getattr(reg, "command_option_current", None) if reg else None
-        if fn is not None:
-            try:
-                v = fn(app, name)
-            except Exception:
-                v = None
-            if v is not None:
-                return v
+        try:
+            v = tool_option_current(app, name)
+        except Exception:
+            v = None
+        if v is not None:
+            return v
         sc = getattr(app, "setting_current", None)
         if sc is not None:
             try:
@@ -2499,10 +2489,8 @@ class PromptScreen(ModalScreen):
                     inp.value = name + " "
                     inp.cursor_position = len(inp.value)
                 inp.focus()
-            # 코어 명령 + 플러그인 등록 명령(ncd·claude-code 등)을 함께 보여 준다.
-            reg = getattr(self.app, "plugins", None)
-            cmds = COMMANDS + reg.commands if reg else COMMANDS
-            self.app.push_screen(CommandListScreen(cmds, base), fill)
+            # 코어 명령 + 도구 명령(ncd·claude 등)을 함께 보여 준다.
+            self.app.push_screen(CommandListScreen(ALL_COMMANDS, base), fill)
             return
         self._refresh_cands()
         self._refresh_hint()
@@ -2511,9 +2499,7 @@ class PromptScreen(ModalScreen):
             first = (event.value.split(None, 1)[0].lower()
                      if event.value.strip() else "")
             try:
-                self.app._set_cmd_target(
-                    first in PANE_SCOPED_CMDS
-                    or first in self.app.plugins.pane_scoped)
+                self.app._set_cmd_target(first in ALL_PANE_SCOPED_CMDS)
             except Exception:
                 pass
 

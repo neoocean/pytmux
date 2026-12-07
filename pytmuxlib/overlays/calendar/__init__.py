@@ -25,16 +25,7 @@ i18n.register({
     "en": {"menu.calendar-mode": "Toggle calendar overlay (this month on current pane)"},
 })
 
-# 명령 메타데이터 — 코어가 COMMANDS/COMPLETIONS/COMMAND_NOARG/PANE_SCOPED_CMDS 에 합쳐 쓴다.
-COMMANDS = [
-    ("calendar-mode", "현재 패널을 이번 달 달력으로 덮기(토글, ←/→ 이전·다음 달, ↑/↓ 연 이동, Home 오늘)", "설정/기타"),
-    ("open-calendar", "현재 패널에 이번 달 달력 표시(이미 떠 있으면 유지)", "설정/기타"),
-    ("close-calendar", "현재 패널의 달력 닫기", "설정/기타"),
-]
-NOARG = {"calendar-mode", "calendar", "cal",
-         "open-calendar", "open-cal", "close-calendar", "close-cal"}
-PANE_SCOPED = {"calendar-mode", "calendar", "cal",
-               "open-calendar", "open-cal", "close-calendar", "close-cal"}
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 # 표시 월을 옮기는 동작들 — **이름 하나에 뜻 하나**다. 정본은 키를 직접 받아 오프셋을
 # 고치고(`client_overlay_key`), 네이티브 클라는 이름만 서버로 올린다
@@ -63,13 +54,6 @@ class _CalendarPlugin:
     name = "calendar"
     description = "달력 오버레이 — 패널을 이번 달 달력으로 덮음(calendar-mode)"
     category = "오버레이"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []            # 추가 옵션 템플릿 없음(명령 이름은 레지스트리가 자동 추가)
-    # 컨텍스트 메뉴 항목(§2.7) — key 는 명령 이름(코어가 _run_command 폴백).
-    menu_items = [("calendar-mode", "달력 오버레이 토글(현재 패널 이번 달)")]
-    command_options = {}
-    pane_scoped = PANE_SCOPED
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):

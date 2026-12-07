@@ -343,19 +343,10 @@ def _registry_without_usage_view():
 
 
 async def test_contract_sanity_usage_view_present_when_loaded():
-    """전제: 플러그인이 있으면 usage-view 명령이 노출(헛검증 방지)."""
-    reg = plugins.load()
-    names = {n for (n, *_rest) in reg.commands}
+    """전제: usage-view 명령이 노출(헛검증 방지) — 도구 표(pytmux-807 S08)."""
+    from pytmuxlib import clientutil as cu
+    names = {n for (n, *_rest) in cu.TOOL_COMMANDS}
     assert "usage-view" in names, "usage-view 플러그인이 로드되지 않음"
-
-
-async def test_contract_no_usage_view_without_plugin():
-    """플러그인 부재 시 usage-view 명령/무인자/자동완성이 전부 사라진다."""
-    reg = _registry_without_usage_view()
-    names = {n for (n, *_rest) in reg.commands}
-    assert not (_UV_CMDS & names), f"명령 누수: {_UV_CMDS & names}"
-    assert not (reg.noarg & _UV_CMDS), "noarg 누수"
-    assert not (_UV_CMDS & set(reg.completions)), "completions 누수"
 
 
 async def test_contract_client_hooks_noop_without_plugin():
@@ -367,10 +358,12 @@ async def test_contract_client_hooks_noop_without_plugin():
     assert reg.handle_command(None, "usage-view", []) is False
 
 
-async def test_contract_pane_scoped_present_then_gone():
-    """pane_scoped 에 usage-view 가 있다가 부재 시 사라진다."""
-    assert "usage-view" in plugins.load().pane_scoped
-    assert "usage-view" not in _registry_without_usage_view().pane_scoped
+async def test_contract_pane_scoped_present():
+    """usage-view 는 패널 대상 명령이다(도구 표 `TOOL_PANE_SCOPED` · pytmux-807 S08 — 종전의
+    «부재 시 사라짐» 절반은 레지스트리 메타가 걷히며 끝났다)."""
+    from pytmuxlib import clientutil as cu
+    assert "usage-view" in cu.TOOL_PANE_SCOPED
+    assert "usage-view" in cu.ALL_PANE_SCOPED_CMDS
 
 
 # --------------------------------------------------------------------------- #

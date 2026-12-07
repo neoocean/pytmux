@@ -1,5 +1,5 @@
 {
- "_comment": "python3 scripts/gen_prompt_choices.py 로 생성. 출처 = clientutil.COMMAND_OPTIONS·COMMANDS + plugins command_options·commands (정본 PromptScreen._refresh_hint 의 선택지 모드 · pytmux-634).",
+ "_comment": "python3 scripts/gen_prompt_choices.py 로 생성. 출처 = clientutil.COMMAND_OPTIONS·COMMANDS + 도구 표 TOOL_COMMAND_OPTIONS·TOOL_COMMANDS (정본 PromptScreen._refresh_hint 의 선택지 모드 · pytmux-634).",
  "rows": [
   {
    "name": "auto-retry",

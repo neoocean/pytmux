@@ -539,7 +539,10 @@ def text_of(path, _depth=0):
         body = raw.decode("utf-8")
     except UnicodeDecodeError:
         body = raw.decode("latin-1")
-    body = body.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+    # `\r+\n` 을 한 줄끝으로 접는다 — python.org 의 LICENSE.txt 처럼 CRLF 로 실린 글이 p4(`LineEnd: local`)
+    # 를 지나며 Windows 에서 `\r\r\n` 이 되기도 한다. `\r\n` 만 접으면 남은 `\r` 이 줄바꿈이 돼 빈 줄이 두 배가 되고
+    # 고지 파일이 OS 마다 달라진다(2026-12-07 실측: Windows 에서 상시 「낡았다」).
+    body = re.sub(r"\r+\n", "\n", body).replace("\r", "\n").strip("\n")
 
     target = _link_target(path, body) if _depth < 3 else None
     if target is not None:

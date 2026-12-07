@@ -15,17 +15,7 @@
 """
 from __future__ import annotations
 
-# ---- 명령 메타데이터(코어 COMMANDS/COMPLETIONS/COMMAND_OPTIONS 에 병합) ----
-COMMANDS = [
-    ("capture-output", "패널 출력 캡처 토글 [on|off] (기본 off, 영속)", "모니터"),
-    ("capture-toggle", "패널 출력 캡처 토글(별칭) [on|off]", "모니터"),
-]
-NOARG = {"capture-output", "capture-toggle"}
-# 옵션(선택지) 스키마 — 팔레트에서 on/off/토글을 키보드로 고른다.
-_ONOFF = [("토글", ""), ("켜기", "on"), ("끄기", "off")]
-COMMAND_OPTIONS = {
-    "capture-output": [{"key": "state", "label": "캡처", "choices": _ONOFF}],
-}
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 
 class _RecPlugin:
@@ -39,9 +29,6 @@ class _RecPlugin:
     # 재활성이 재시작 전까지 불완전해지는 문제도 피한다. PLUGIN_MANAGER_SCENARIO §5·§8.)
     description = "패널 출력 캡처(REC) — Claude 화면 문구 분석용 무손실 로그"
     category = "모니터"
-    commands = COMMANDS
-    noarg = NOARG
-    command_options = COMMAND_OPTIONS
 
     # ---- 서버 측 ----
     def server_init(self, server):

@@ -578,7 +578,7 @@ pub static EN: &[(&str, &str)] = &[
     ("menugroup\u{0004}패널", "Pane"),
     ("menugroup\u{0004}레이아웃", "Layout"),
     ("menugroup\u{0004}탭", "Tab"),
-    ("menugroup\u{0004}플러그인", "Plugins"),
+    ("menugroup\u{0004}도구", "Tools"),
     // 플러그인이 낸 메뉴 줄 — 문구의 주인이 플러그인이라 정본도 그쪽에서 register 한다.
     ("달력 오버레이 토글(현재 패널 이번 달)", "Toggle calendar overlay (this month on current pane)"),
     ("시계 모드 토글(현재 패널 큰 시계)", "Toggle clock mode (big clock on current pane)"),

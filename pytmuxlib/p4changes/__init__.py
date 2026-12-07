@@ -22,13 +22,7 @@ from __future__ import annotations
 
 from pytmuxlib import i18n
 
-# 명령 메타데이터 — 코어 COMMANDS/COMPLETIONS/COMMAND_NOARG 에 합쳐짐.
-COMMANDS = [
-    ("p4changes", "현재 퍼포스 서버의 submitted changelists 목록을 띄운다 "
-                  "(p4changes [N], 기본 50; ↑↓ 스크롤 · Enter 상세 · Esc 닫기; "
-                  "별칭 submitted)", "Perforce"),
-]
-NOARG = {"p4changes", "submitted", "p4-changes"}
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 _ALIASES = ("p4changes", "submitted", "p4-changes")
 _DEFAULT_COUNT = 50
@@ -69,10 +63,6 @@ class _P4ChangesPlugin:
     name = "p4-show-submitted-changelists"
     description = "Perforce submitted CL 목록 + p4 describe 상세"
     category = "Perforce"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []
-    command_options = {}
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):

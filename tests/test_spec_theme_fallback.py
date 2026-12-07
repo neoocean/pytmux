@@ -49,6 +49,6 @@ async def test_runtime_copier_ships_the_spec_but_not_other_json():
                 fp.write("{}")
         dest = os.path.join(tmp, "out")
         build_runtime.copy_source_tree(src, dest)
-        got = sorted(os.path.relpath(os.path.join(b, n), dest)
+        got = sorted(os.path.relpath(os.path.join(b, n), dest).replace(os.sep, "/")
                      for b, _, fs in os.walk(dest) for n in fs)
         assert got == ["spec/a.json", "x.py"], got

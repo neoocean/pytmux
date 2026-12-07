@@ -63,9 +63,9 @@ def main():
     from pytmuxlib import i18n as py_i18n
     from pytmuxlib import plugins as py_plugins
 
-    # ★ 이 한 줄이 플러그인 등록을 카탈로그에 넣는다(import 부작용). 빼면 Claude 넷이
+    # ★ 이 한 줄이 도구 모듈의 i18n 등록을 카탈로그에 넣는다(import 부작용). 빼면 Claude 넷이
     #   조용히 빠진다 — 아래 교차 검사가 그것을 잡는다.
-    registry = py_plugins.load()
+    py_plugins.load()
 
     ko = py_i18n._CATALOG["ko"]
     en = py_i18n._CATALOG["en"]
@@ -76,7 +76,7 @@ def main():
     setval_en = _pick(en, "setval.")
 
     # 설정 표가 실제로 화면에 내보내는 값들(bool 은 on/off 고정 — `_val_display`).
-    plugin_settings, _extra_cats = registry.settings()
+    plugin_settings = cu.TOOL_SETTINGS     # 도구 설정 줄(pytmux-807 S08 · 종전 `registry.settings()`)
     used_values = set()
     for s in list(cu.SETTINGS) + list(plugin_settings):
         if s.get("type") == "bool":

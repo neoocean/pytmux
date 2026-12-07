@@ -105,12 +105,12 @@ def collect(pytmux_root: pathlib.Path) -> dict:
     sys.path.insert(0, str(pytmux_root))
     from pytmuxlib import plugins as py_plugins
 
+    from pytmuxlib.clientutil import TOOL_COMMANDS
+
     reg = py_plugins.load()
 
-    advertised: list[str] = []
-    for plugin in reg.plugins:
-        advertised.extend(row[0] for row in (getattr(plugin, "commands", None) or []))
-    advertised = sorted(set(advertised))
+    # 광고되는 도구 명령 = 정적 표(pytmux-807 S08 · 종전에는 기능 객체의 `commands`).
+    advertised: list[str] = sorted({row[0] for row in TOOL_COMMANDS})
 
     # 그 이름으로 **화면 스펙이 나오나** — GUI 의 `plugin_open` 경로가 살아 있는 이름이다.
     #

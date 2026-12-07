@@ -693,18 +693,18 @@ async def test_agent_subprocess_binds_and_accepts_connection():
 
 # ---- 4) 계약(delete-to-disable) ----
 async def test_plugin_discovered_when_loaded():
-    reg = plugins.load()
-    names = {n for (n, *_rest) in reg.commands}
-    assert "ime-indicator" in names, "ime-indicator 플러그인이 로드되지 않음(전제 실패)"
+    from pytmuxlib import clientutil as cu
+    assert any(getattr(p, "name", "") == "ime-indicator" for p in plugins.load().plugins),         "ime-indicator 가 로드되지 않음(전제 실패)"
+    # 명령 줄은 도구 표다(pytmux-807 S08).
+    assert "ime-indicator" in {n for (n, *_rest) in cu.TOOL_COMMANDS}
+    assert {"ime", "ime-indicator"} <= cu.TOOL_NOARG
 
 
 async def test_registry_without_ime_has_no_commands_and_noop_hook():
     found = [p for p in plugins._discover()
              if getattr(p, "name", "") != "ime-indicator"]
     reg = plugins.Registry(found)
-    names = {n for (n, *_rest) in reg.commands}
-    assert "ime-indicator" not in names
-    assert "ime" not in reg.noarg and "ime-indicator" not in reg.noarg
+    # (명령 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
     # client_key 훅이 부재 시 no-op(예외 없음, app=None 도 안전).
     reg.client_key(None, _Ev("가"))
 

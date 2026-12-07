@@ -50,22 +50,13 @@ def _is_ssh_remote() -> bool:
     return bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
 
 
-# 명령 메타데이터 — 코어가 COMMANDS/COMPLETIONS/COMMAND_NOARG 에 합쳐 쓴다.
-COMMANDS = [
-    ("ime-indicator", "화면 우상단 IME(한/영) 상태 배지 표시 토글", "설정/기타"),
-]
-NOARG = {"ime-indicator", "ime"}
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 
 class _ImeIndicatorPlugin:
     name = "ime-indicator"
     description = "IME 한/영 상태 배지(화면 우상단)"
     category = "입력"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []            # 추가 옵션 템플릿 없음(명령 이름은 레지스트리가 자동 추가)
-    command_options = {}
-    pane_scoped = set()         # 화면 전역 배지라 패널 한정 아님
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):

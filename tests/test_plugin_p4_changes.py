@@ -218,16 +218,14 @@ def _registry_without_p4():
 
 
 async def test_contract_present_when_loaded():
-    names = {n for (n, *_rest) in plugins.load().commands}
+    from pytmuxlib import clientutil as cu
+    names = {n for (n, *_rest) in cu.TOOL_COMMANDS}     # 도구 표(pytmux-807 S08)
     assert "p4changes" in names, "p4 플러그인이 로드되지 않음 — 전제 실패"
 
 
 async def test_contract_gone_without_plugin():
     reg = _registry_without_p4()
-    names = {n for (n, *_rest) in reg.commands}
-    assert not (_P4_CMDS & names), f"명령 누수: {_P4_CMDS & names}"
-    assert not (reg.noarg & _P4_CMDS), "noarg 누수"
-    assert not (_P4_CMDS & set(reg.completions)), "completions 누수"
+    # (명령·무인자·자동완성 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
     # 서버 요청 훅도 부재 시 None.
     assert reg.handle_server_request(_FakeServer(), None,
                                      "request_p4_changes", {}) is None

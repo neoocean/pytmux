@@ -47,12 +47,11 @@ def _unlink(path):
 
 # ── 표면: 명령 · 설정 · 화면 · 서버 액션 ─────────────────────────────────────
 async def test_management_commands_are_gone_from_every_table():
-    reg = plugins.load()
-    names = {n for (n, *_r) in clientutil.COMMANDS} | {n for (n, *_r) in reg.commands}
+    names = {n for (n, *_r) in clientutil.ALL_COMMANDS}      # 코어 + 도구 표(pytmux-807 S08)
     for name in RETIRED_COMMANDS:
         assert name not in names, f"걷은 명령 `{name}` 이 명령 표로 돌아왔다"
-        assert name not in clientutil.COMPLETIONS, name
-        assert name not in clientutil.COMMAND_NOARG, name
+        assert name not in clientutil.ALL_COMPLETIONS, name
+        assert name not in clientutil.ALL_COMMAND_NOARG, name
     # 번역 카탈로그에서도 빠졌다(남으면 표 밖 유령 줄이다).
     from pytmuxlib import i18n
     for loc, cat in i18n._CATALOG.items():
@@ -121,7 +120,9 @@ async def test_client_ignores_disabled_plugins_from_an_old_server():
         msg = srv._status_msg(sess, full=True)
         msg["disabled_plugins"] = ["clock", "rec"]   # 구판 서버의 모양
         app._dispatch(msg)   # 동기 처리 — 종전 `set_disabled` 도 이 안에서 바로 돌았다
-        names = {n for (n, *_r) in app.plugins.commands}
+        from pytmuxlib import clientutil as cu   # 명령 줄은 도구 표다(pytmux-807 S08)
+        assert {"clock", "rec"} <= {getattr(p, "name", "") for p in app.plugins.plugins}
+        names = {n for (n, *_r) in cu.ALL_COMMANDS}
         assert "clock-mode" in names and "capture-output" in names, sorted(names)[:20]
     await _with_app(body)
 
@@ -137,7 +138,8 @@ async def test_boot_with_legacy_disabled_plugins_keeps_everything_on():
         srv2 = pytmux.Server(sock)
         names = {getattr(p, "name", "") for p in srv2.plugins.plugins}
         assert {"clock", "ncd", "rec"} <= names, "옛 끄기 값이 플러그인을 껐다"
-        cmds = {n for (n, *_r) in srv2.plugins.commands}
+        # 서버 표면(GUI 의 정본)이 그 명령들을 그대로 싣는다(pytmux-807 S08 — 자료는 정적 표).
+        cmds = {c["name"] for c in srv2._plugin_surface()["commands"]}
         assert {"clock-mode", "ncd", "capture-output"} <= cmds
         srv2._save_opts()
         saved = json.load(open(opts_path, encoding="utf-8"))

@@ -21,12 +21,8 @@ import re
 
 from pytmuxlib import i18n
 
-# 명령 메타데이터 — 코어가 COMMANDS/COMPLETIONS/COMMAND_NOARG 에 합쳐 쓴다.
-COMMANDS = [
-    ("claude-resume", "이 머신의 Claude Code 세션 목록 — ↑↓ 탐색·Enter 새 탭에서 리줌 "
-                      "(별칭 claude-sessions·cr)", "Claude"),
-]
-NOARG = {"claude-resume", "claude-sessions", "cr"}
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
+from pytmuxlib.tooltable import TOOL_COMMANDS_CLAUDE_RESUME as COMMANDS  # noqa: E402
 _ALIASES = ("claude-resume", "claude-sessions", "cr")
 
 # 세션 id 위생 — 셸로 주입하므로 영숫자/.-_ 만 허용(uuid 형식). 그 외면 리줌 거부.
@@ -44,7 +40,7 @@ def resume_command(session_id, enter: str = "\r"):
     return f"claude --resume {sid}{enter}"
 
 
-# cmd.<name> 번역 — ko 는 COMMANDS 에서 자동 시드(원본=ko), en 보강 + 피커 화면 문자열.
+# cmd.<name> 번역 — ko 는 도구 표 줄(COMMANDS)에서 자동 시드(원본=ko), en 보강 + 피커 화면 문자열.
 i18n.register({
     "ko": dict(
         [(f"cmd.{n}", d) for n, d, *_ in COMMANDS]
@@ -67,10 +63,6 @@ class _ClaudeResumePlugin:
     name = "claude-resume"
     description = "Claude Code 세션 리줌 피커(목록→새 탭에서 리줌)"
     category = "Claude"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []            # 명령 이름은 레지스트리가 자동 추가
-    command_options = {}
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):

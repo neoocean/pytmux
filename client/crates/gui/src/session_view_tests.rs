@@ -8803,10 +8803,10 @@ fn plugin_menu_rows_come_from_the_server() {
     let mut keys = vec![(Key::Char('b'), Mods::CTRL), (Key::Enter, Mods::NONE)];
     let messages = || vec![layout_one_pane(), status_with_plugin_surface()];
     let painted = painted_after(messages(), &keys);
-    assert!(painted.iter().any(|text| text == "플러그인"), "{painted:?}");
+    assert!(painted.iter().any(|text| text == "도구"), "{painted:?}");
     assert!(!painted_contains(&painted, "파일 관리자 ▤"));
 
-    // 패널 → 레이아웃 → 탭 → 플러그인. 목록을 펴면 서버가 준 문구가 보인다.
+    // 패널 → 레이아웃 → 탭 → 도구(옛 «플러그인» · D6). 목록을 펴면 서버가 준 문구가 보인다.
     keys.extend([(Key::Right, Mods::NONE); 3]);
     keys.push((Key::Down, Mods::NONE));
     let inside = painted_after(messages(), &keys);
@@ -8831,7 +8831,7 @@ fn plugin_menu_rows_come_from_the_server() {
 #[test]
 fn no_plugin_contributions_means_no_plugin_group() {
     let painted = painted_after(vec![layout_one_pane()], &[(Key::Function(10), Mods::NONE)]);
-    assert!(!painted.iter().any(|text| text == "플러그인"), "{painted:?}");
+    assert!(!painted.iter().any(|text| text == "도구"), "{painted:?}");
     assert!(painted.iter().any(|text| text == "탭"), "{painted:?}");
 }
 

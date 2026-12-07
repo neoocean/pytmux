@@ -89,8 +89,8 @@ async def test_the_retired_names_are_neither_commands_nor_screens():
     """걷은 이름은 **두 길 다** 막혀 있어야 한다 — 광고만 빼고 디스패치·화면이 남으면
     팔레트에는 없는데 손으로 치면 옛 기능이 도는 반쪽 제거가 된다."""
     reg = plugins.load()
-    advertised = {row[0] for p in reg.plugins
-                  for row in (getattr(p, "commands", None) or [])}
+    from pytmuxlib import clientutil as cu       # 광고 = 도구 표(pytmux-807 S08)
+    advertised = {row[0] for row in cu.TOOL_COMMANDS}
     alive = [n for n in RETIRED
              if n in advertised or _runnable(reg, n) or _has_screen(reg, n)]
     assert alive == [], f"걷은 이름이 아직 산다: {alive}"
@@ -98,9 +98,8 @@ async def test_the_retired_names_are_neither_commands_nor_screens():
 
 async def test_every_advertised_command_is_advertised_by_someone_alive():
     """오라클이 **헛돌지 않는가**: 광고 목록이 비면 위 단언은 무엇을 해도 통과한다."""
-    reg = plugins.load()
-    advertised = {row[0] for p in reg.plugins
-                  for row in (getattr(p, "commands", None) or [])}
+    from pytmuxlib import clientutil as cu       # 광고 = 도구 표(pytmux-807 S08)
+    advertised = {row[0] for row in cu.TOOL_COMMANDS}
     assert len(advertised) >= 30, f"광고 목록이 너무 적다({len(advertised)})"
     assert set(REVIVED) <= advertised, "살렸다는 이름이 광고에 없다 — 목록이 낡았다"
 

@@ -43,15 +43,16 @@ async def test_baseline_counts_are_recorded():
 
 
 async def test_dropping_a_plugin_bites():
-    """뮤테이션: clock 플러그인을 빼고 다시 뽑으면 판정이 그 줄들을 이름으로 짚는다."""
-    real = plugins.load
+    """뮤테이션: 도구 표에서 clock 줄들을 빼고 다시 뽑으면 판정이 그 줄들을 이름으로 짚는다.
 
-    def without_clock():
-        reg = real()
-        return plugins.Registry([p for p in reg.plugins
-                                 if getattr(p, "name", "") != "clock"])
-
-    with harness.patched(plugins, load=without_clock):
+    (pytmux-807 S08 — 명령·메뉴 줄의 출처가 레지스트리에서 정적 표 `TOOL_*` 로 옮겼다. 종전에는
+    레지스트리에서 clock 플러그인을 빼는 것이 같은 뮤테이션이었다.)"""
+    from pytmuxlib import clientutil as cu
+    clock = {"clock-mode", "open-clock", "close-clock"}
+    cmds = [c for c in cu.TOOL_COMMANDS if c[0] not in clock]
+    menu = [m for m in cu.TOOL_MENU_ITEMS if m[0] not in clock]
+    assert len(cmds) == len(cu.TOOL_COMMANDS) - 3 and len(menu) == len(cu.TOOL_MENU_ITEMS) - 1
+    with harness.patched(cu, TOOL_COMMANDS=cmds, TOOL_MENU_ITEMS=menu):
         now = sg.static_surface()
     golden = [x for x in sg.load_golden()["lines"]
               if not x.startswith(("status", "opts", "plugin-", "overview"))]

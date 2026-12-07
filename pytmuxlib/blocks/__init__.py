@@ -104,20 +104,10 @@ def clear_blocks_dirty(pane):
     pane._blocks_dirty = False
 
 
-#: 팔레트에 뜨는 이름. 네이티브 클라의 같은 줄(`base::PALETTE` 의 `select-blocks`)과
-#: **같은 이름·같은 분류**라야 한다 — 갈림 대장이 그 자리를 실제로 찾아본다.
-_SELECT_BLOCKS_HELP = ("블록 고르기(↑↓ 이동 · Shift+↑↓ 범위 · y/Ctrl+C 전체 복사 · "
-                       "p 프롬프트 복사 · r 응답 복사 · z 접기/펼치기 · Z 모두 펼치기)")
-COMMANDS = [
-    ("select-blocks", _SELECT_BLOCKS_HELP, "복사/버퍼"),
-    # 네이티브 클라의 `summary`(`base::PALETTE` · 분류 `설정/기타`)와 같은 이름·같은
-    # 분류다(pytmux-538 · 449 ⑴ 의 «판은 뒤 CL»). 저쪽은 블록에 Claude 항목(Tier D
-    # 트랜스크립트)을 더해 보이는데 그 항목은 정본에 짝이 없어 **블록 목록만** 낸다.
-    ("summary", "블록 요약 판 — 활성 패널의 블록 목록(↑↓ 스크롤 · 아무 키나 닫기)",
-     "설정/기타"),
-]
-NOARG = {"select-blocks", "summary"}
-PANE_SCOPED = {"select-blocks", "summary"}
+#: 팔레트 줄(`select-blocks`·`summary`)은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807
+#: S08). 네이티브 클라의 같은 줄(`base::PALETTE`)과 **같은 이름·같은 분류**라야 한다 — 갈림
+#: 대장이 그 자리를 실제로 찾아본다. 설명 문구는 블록 고르기 도움말(`clientside`)과 한 벌이다.
+from pytmuxlib.tooltable import SELECT_BLOCKS_HELP as _SELECT_BLOCKS_HELP  # noqa: E402
 
 
 class _BlocksPlugin:
@@ -126,10 +116,6 @@ class _BlocksPlugin:
     name = "blocks"
     description = "셸 통합(OSC 133)으로 명령 경계를 감지해 블록을 클라에 보낸다"
     category = "복사/버퍼"
-    commands = COMMANDS
-    noarg = NOARG
-    pane_scoped = PANE_SCOPED
-    completions = []
 
     #: 페더레이션: 이 서버가 업스트림에 붙을 때 광고할 능력. 이게 있어야 업스트림이
     #: 블록을 내려보내고, 원격 탭을 보는 클라도 블록을 받는다. `cwd` 도 여기서 나온다 —
@@ -219,7 +205,6 @@ class _BlocksPlugin:
 PLUGIN = _BlocksPlugin()
 
 __all__ = [
-    "COMMANDS",
     "MAX_BLOCKS",
     "PLUGIN",
     "blocks_dirty",

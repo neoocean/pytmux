@@ -6,8 +6,8 @@
 인자 자리에 선택지를 띄운다(`_refresh_hint`). ←→/↑↓ 가 돌고 Enter 가 `이름 값`(값이 비면
 `이름`)을 실행한다(`_run_choice`).
 
-여기서는 정본 표(`COMMAND_OPTIONS` + 플러그인 `command_options`)와 명령 풀(`COMMANDS` +
-플러그인 `commands`)을 **직접 import** 해 명령마다 «선택지 모드에 들어가나 · 선택지 · 고른
+여기서는 정본 표(`COMMAND_OPTIONS` + 도구 `TOOL_COMMAND_OPTIONS`)와 명령 풀(`COMMANDS` +
+도구 `TOOL_COMMANDS` · pytmux-807 S08)을 **직접 import** 해 명령마다 «선택지 모드에 들어가나 · 선택지 · 고른
 자리마다 실행 줄»을 뽑는다. 게이트 산수(부분일치 풀)는 정본 `_refresh_cands` 의 그것이고,
 그 답이 실제 정본 프롬프트와 같은지는 정본 시험
 `tests/test_prompt_choice_mode.py` 가 헤드리스 프롬프트에 이 답지를 그대로 쳐서 잰다.
@@ -34,13 +34,13 @@ def _pairs(choices):
 
 
 def build():
-    from pytmuxlib import plugins as py_plugins
-    from pytmuxlib.clientutil import COMMAND_OPTIONS, COMMANDS, norm_sep
-    reg = py_plugins.load()
-    pool = [n for (n, *_rest) in COMMANDS] + [n for (n, *_rest) in reg.commands]
-    opts = dict(COMMAND_OPTIONS)
-    plugin_names = set((reg.command_options or {}).keys())
-    opts.update(reg.command_options or {})
+    # 정본 PromptScreen 의 풀 = `clientutil.ALL_COMMANDS`·`ALL_COMMAND_OPTIONS`(코어 + 도구 표 ·
+    # pytmux-807 S08). `plugin` 칸·`plugin_commands` 는 도구 몫(GUI 는 서버 표면으로 받는다).
+    from pytmuxlib.clientutil import (ALL_COMMAND_OPTIONS, ALL_COMMANDS, TOOL_COMMAND_OPTIONS,
+                                      TOOL_COMMANDS, norm_sep)
+    pool = [n for (n, *_rest) in ALL_COMMANDS]
+    opts = dict(ALL_COMMAND_OPTIONS)
+    plugin_names = set(TOOL_COMMAND_OPTIONS)
     rows = []
     for name in sorted(opts):
         specs = opts[name]
@@ -64,11 +64,11 @@ def build():
         sys.exit(f"선택지 명령이 {len(rows)} 개뿐이다 — 정본 표를 못 읽었다")
     return {
         "_comment": "python3 scripts/gen_prompt_choices.py 로 생성. 출처 = "
-                    "clientutil.COMMAND_OPTIONS·COMMANDS + plugins command_options·commands "
+                    "clientutil.COMMAND_OPTIONS·COMMANDS + 도구 표 TOOL_COMMAND_OPTIONS·TOOL_COMMANDS "
                     "(정본 PromptScreen._refresh_hint 의 선택지 모드 · pytmux-634).",
         "rows": rows,
         # 플러그인 명령 풀 — GUI 는 이것을 서버 표면(`plugin_surface.commands`)으로 받는다.
-        "plugin_commands": sorted(n for (n, *_rest) in reg.commands),
+        "plugin_commands": sorted(n for (n, *_rest) in TOOL_COMMANDS),
     }
 
 

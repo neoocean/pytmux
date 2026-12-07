@@ -42,20 +42,11 @@
     "client_tab_glyph",
     "client_tick",
     "client_unload",
-    "command_option_current",
-    "command_options",
-    "commands",
-    "completions",
     "handle_command",
-    "handle_message",
-    "noarg",
-    "pane_scoped",
-    "settings"
+    "handle_message"
   ],
   "server_hooks": [
     "handle_server_request",
-    "menu_items",
-    "option_state_keys",
     "pane_blocks",
     "pane_blocks_changed",
     "pane_claude_tail",
@@ -313,74 +304,6 @@
       "plugin": "ime-indicator"
     },
     {
-      "hook": "command_option_current",
-      "plugin": "claude-code"
-    },
-    {
-      "hook": "command_options",
-      "plugin": "claude-code"
-    },
-    {
-      "hook": "command_options",
-      "plugin": "claude-prompt-history"
-    },
-    {
-      "hook": "command_options",
-      "plugin": "rec"
-    },
-    {
-      "hook": "commands",
-      "plugin": "blocks"
-    },
-    {
-      "hook": "commands",
-      "plugin": "calendar"
-    },
-    {
-      "hook": "commands",
-      "plugin": "claude-code"
-    },
-    {
-      "hook": "commands",
-      "plugin": "claude-name-sync"
-    },
-    {
-      "hook": "commands",
-      "plugin": "claude-prompt-history"
-    },
-    {
-      "hook": "commands",
-      "plugin": "claude-resume"
-    },
-    {
-      "hook": "commands",
-      "plugin": "claude-token-usage-view"
-    },
-    {
-      "hook": "commands",
-      "plugin": "clock"
-    },
-    {
-      "hook": "commands",
-      "plugin": "ime-indicator"
-    },
-    {
-      "hook": "commands",
-      "plugin": "mdir"
-    },
-    {
-      "hook": "commands",
-      "plugin": "ncd"
-    },
-    {
-      "hook": "commands",
-      "plugin": "p4-show-submitted-changelists"
-    },
-    {
-      "hook": "commands",
-      "plugin": "rec"
-    },
-    {
       "hook": "handle_command",
       "plugin": "blocks"
     },
@@ -459,82 +382,6 @@
     {
       "hook": "handle_message",
       "plugin": "p4-show-submitted-changelists"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "blocks"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "calendar"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "claude-code"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "claude-name-sync"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "claude-prompt-history"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "claude-resume"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "claude-token-usage-view"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "clock"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "ime-indicator"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "mdir"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "ncd"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "p4-show-submitted-changelists"
-    },
-    {
-      "hook": "noarg",
-      "plugin": "rec"
-    },
-    {
-      "hook": "pane_scoped",
-      "plugin": "blocks"
-    },
-    {
-      "hook": "pane_scoped",
-      "plugin": "calendar"
-    },
-    {
-      "hook": "pane_scoped",
-      "plugin": "claude-prompt-history"
-    },
-    {
-      "hook": "pane_scoped",
-      "plugin": "claude-token-usage-view"
-    },
-    {
-      "hook": "pane_scoped",
-      "plugin": "clock"
-    },
-    {
-      "hook": "settings",
-      "plugin": "claude-code"
     }
   ],
   "bridges": [

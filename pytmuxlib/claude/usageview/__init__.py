@@ -24,14 +24,7 @@ viewer 의 웹 API 경로는 쓰지 않는다). 설계 근거: docs/internal/USA
 실제로 쓸 때 메서드 안에서 지연 import 한다."""
 from __future__ import annotations
 
-# 명령 메타데이터 — 코어 COMMANDS/COMPLETIONS/COMMAND_NOARG/PANE_SCOPED_CMDS 에 합쳐짐.
-COMMANDS = [
-    ("usage-view", "Claude 사용 한도 + 다음 리셋 카운트다운 화면 "
-                   "(usage-view [popup|tab|pane], 기본 popup; 별칭 token-viewer·usage-clock)",
-     "Claude"),
-]
-NOARG = {"usage-view", "token-viewer", "usage-clock"}
-PANE_SCOPED = {"usage-view"}        # pane 모드 대상(활성) 패널을 프롬프트서 밝게 표시
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 _ALIASES = ("usage-view", "token-viewer", "usage-clock")
 _MODES = ("popup", "tab", "pane")
@@ -81,11 +74,6 @@ class _UsageViewPlugin:
     name = "claude-token-usage-view"
     description = "Claude 사용 한도 화면 + 다음 리셋 카운트다운"
     category = "Claude"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []
-    command_options = {}
-    pane_scoped = PANE_SCOPED
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):

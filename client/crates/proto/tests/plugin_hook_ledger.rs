@@ -36,7 +36,9 @@ fn cells(fx: &Value) -> Vec<(String, String)> {
 fn every_canon_hook_cell_is_classified() {
     let fx = fixture();
     let all = cells(&fx);
-    assert!(all.len() >= 100, "정본 칸이 {} 개뿐이다 — 생성기를 의심할 것", all.len());
+    // 하한은 «생성기가 통째로 못 읽었다»를 잡는 자리다. 자료 훅 여섯(36칸)이 pytmux-807 S08 에서
+    // 정적 표로 빠져 110 → 74 가 됐다.
+    assert!(all.len() >= 70, "정본 칸이 {} 개뿐이다 — 생성기를 의심할 것", all.len());
     let unclassified: Vec<String> = all
         .iter()
         .filter(|(h, p)| cell_of(h, p).is_none())

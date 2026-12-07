@@ -28,22 +28,23 @@ def _surface(srv):
 
 
 async def test_the_surface_matches_what_the_canonical_client_would_call():
-    """서버가 부는 표면 == 정본이 훅을 직접 불러 얻는 것."""
+    """서버가 부는 표면 == 정본 클라가 읽는 도구 표(`clientutil.TOOL_*` · pytmux-807 S08)."""
+    from pytmuxlib import clientutil as cu
     srv, task, sock = await server_only()
     try:
         surface = _surface(srv)
-        reg = srv.plugins
-        # 명령: 이름 집합이 같아야 한다(설명·범주는 아래에서 값까지 본다).
-        assert {c["name"] for c in surface["commands"]} == {n for n, _d, _c in reg.commands}
-        # 값까지 — 설명이 갈리면 팔레트에서 다른 글이 보인다.
-        assert {(c["name"], c["desc"], c["cat"]) for c in surface["commands"]} == {
-            (n, d, c) for n, d, c in reg.commands
-        }
-        assert set(surface["noarg"]) == set(reg.noarg)
-        assert {(m["key"], m["label"]) for m in surface["menu_items"]} == set(reg.menu_items)
-        descs, cats = reg.settings()
-        assert surface["settings"] == list(descs)
-        assert surface["setting_cats"] == list(cats)
+        # 명령: 차례까지 같아야 한다 — 팔레트·`?` 목록의 줄 차례가 그 위에 선다.
+        assert [(c["name"], c["desc"], c["cat"]) for c in surface["commands"]] == [
+            (n, d, c) for n, d, c in cu.TOOL_COMMANDS
+        ]
+        assert set(surface["noarg"]) == set(cu.TOOL_NOARG)
+        assert set(surface["pane_scoped"]) == set(cu.TOOL_PANE_SCOPED)
+        assert [(m["key"], m["label"]) for m in surface["menu_items"]] == list(cu.TOOL_MENU_ITEMS)
+        assert surface["settings"] == list(cu.TOOL_SETTINGS)
+        assert surface["setting_cats"] == list(cu.TOOL_SETTINGS_CATS)
+        assert {o["name"] for o in surface["command_options"]} == set(cu.TOOL_COMMAND_OPTIONS)
+        assert {o["name"]: o["state"] for o in surface["command_options"]
+                if o["state"]} == dict(cu.TOOL_OPTION_STATE_KEYS)
     finally:
         await teardown(srv, task, sock)
 

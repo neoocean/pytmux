@@ -1077,7 +1077,8 @@ pub static MENU_GROUP_LABELS: &[(&str, &str)] = &[
     ("pane", "패널"),
     ("layout", "레이아웃"),
     ("tab", "탭"),
-    ("plugin", "플러그인"),
+    // 키는 `plugin` 그대로, 이름은 «도구»(사람 결정 D6 · pytmux-807).
+    ("plugin", "도구"),
 ];
 
 /// 지금 on/off 를 옆에 적는 항목(파이썬 `MENU_TOGGLES`). 고른 뒤에도 메뉴를 안 닫는다 —

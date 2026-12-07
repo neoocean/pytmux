@@ -32,26 +32,12 @@ from __future__ import annotations
 
 from pytmuxlib import i18n
 
-COMMANDS = [
-    ("prompt-history", "Claude 프롬프트 히스토리 팝업(`:`서 작성 중엔 직전 프롬프트 "
-                       "미리보기; 별칭 prompts·ph)", "Claude"),
-    ("prompt-history-lines", "프롬프트 미리보기 패널 최대 행수 설정 "
-                             "(prompt-history-lines <1-3>; 별칭 ph-lines)", "Claude"),
-]
-NOARG = {"prompt-history", "prompts", "ph"}
-PANE_SCOPED = {"prompt-history", "prompts", "ph"}   # 작성 중 대상 패널에 미리보기
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 _OPEN_ALIASES = ("prompt-history", "prompts", "ph")
 _LINES_ALIASES = ("prompt-history-lines", "ph-lines")
 _DEFAULT_LINES = 3
 _MIN_LINES, _MAX_LINES = 1, 3
-
-# 미리보기 행수 picker(옵션 모달) — ←→ 로 1~3 선택.
-COMMAND_OPTIONS = {
-    "prompt-history-lines": [{"key": "n", "label": "행수",
-                              "choices": ["1", "2", "3"]}],
-    "ph-lines": [{"key": "n", "label": "행수", "choices": ["1", "2", "3"]}],
-}
 
 i18n.register({
     "ko": {
@@ -104,11 +90,6 @@ class _PromptHistoryPlugin:
     name = "claude-prompt-history"
     description = "Claude 프롬프트 히스토리 — 미리보기·팝업·스크롤백 점프"
     category = "Claude"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []
-    command_options = COMMAND_OPTIONS
-    pane_scoped = PANE_SCOPED
 
     # ---- Pane 상태(서버·재시작 직렬화) ----
     def pane_init(self, pane):

@@ -26,27 +26,13 @@ i18n.register({
     "en": {"menu.clock-mode": "Toggle clock mode (big clock on current pane)"},
 })
 
-# 명령 메타데이터 — 코어가 COMMANDS/COMPLETIONS/COMMAND_NOARG/PANE_SCOPED_CMDS 에 합쳐 쓴다.
-COMMANDS = [
-    ("clock-mode", "현재 패널을 큰 시계로 덮기(토글, 패널 클릭/Shift+ESC 로 닫기)", "설정/기타"),
-    ("open-clock", "현재 패널에 큰 시계 표시(이미 떠 있으면 유지)", "설정/기타"),
-    ("close-clock", "현재 패널의 큰 시계 닫기", "설정/기타"),
-]
-NOARG = {"clock-mode", "clock", "open-clock", "close-clock"}
-PANE_SCOPED = {"clock-mode", "open-clock", "close-clock"}
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 
 class _ClockPlugin:
     name = "clock"
     description = "시계 오버레이 — 패널을 큰 시계로 덮음(clock-mode)"
     category = "오버레이"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []            # 추가 옵션 템플릿 없음(명령 이름은 레지스트리가 자동 추가)
-    # 컨텍스트 메뉴 항목(§2.7) — key 는 명령 이름(코어가 _run_command 폴백).
-    menu_items = [("clock-mode", "시계 모드 토글(현재 패널 큰 시계)")]
-    command_options = {}
-    pane_scoped = PANE_SCOPED
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):

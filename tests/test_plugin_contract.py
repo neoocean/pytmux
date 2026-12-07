@@ -39,10 +39,10 @@ def _registry_without_claude():
 
 
 def _sanity_claude_present():
-    """전제 확인: 정상(플러그인 존재) 상태에선 Claude 명령이 실제로 노출된다 —
-    필터 테스트가 '원래도 없던 것'을 검증하는 헛검증이 되지 않게 한다."""
-    reg = plugins.load()
-    names = {n for (n, *_rest) in reg.commands}
+    """전제 확인: Claude 명령이 실제로 노출된다(도구 표 `TOOL_COMMANDS` · pytmux-807 S08) —
+    아래 시험들이 '원래도 없던 것'을 검증하는 헛검증이 되지 않게 한다."""
+    from pytmuxlib import clientutil as cu
+    names = {n for (n, *_rest) in cu.TOOL_COMMANDS}
     return _CLAUDE_CMDS & names
 
 
@@ -64,10 +64,11 @@ async def test_new_hooks_present_when_loaded():
     assert reg.client_tab_glyph(None, {"claude": "busy"}) == "◐"
     assert reg.client_tab_glyph(None, {"claude": "idle"}) == "○"
     assert reg.client_tab_glyph(None, {}) is None      # Claude 아님 → 글리프 없음
-    descs, cats = reg.settings()
-    assert "Claude" in cats
-    assert {d["key"] for d in descs} == {"claude-settings", "model",
-                                         "claude-token-log"}
+    # 설정 줄은 도구 표다(pytmux-807 S08 · 종전 `reg.settings()` 훅).
+    from pytmuxlib import clientutil as cu
+    assert "Claude" in cu.TOOL_SETTINGS_CATS
+    assert {d["key"] for d in cu.TOOL_SETTINGS} == {"claude-settings", "model",
+                                                    "claude-token-log"}
 
 
 async def test_cli_toggle_routes_through_plugin_and_survives_deletion():
@@ -94,18 +95,6 @@ async def test_cli_toggle_routes_through_plugin_and_survives_deletion():
     # 부재 시뮬: Registry 훅이 None → 코어 handle_control 은 'unknown' 회신(크래시 아님).
     assert _registry_without_claude().server_control(
         None, None, "claude-auto-mode", ["on"]) is None
-
-
-async def test_contract_no_claude_commands_without_plugin():
-    """플러그인 부재 시 Claude 명령/무인자/옵션 메타데이터가 전부 사라진다."""
-    reg = _registry_without_claude()
-    names = {n for (n, *_rest) in reg.commands}
-    leaked = _CLAUDE_CMDS & names
-    assert not leaked, f"플러그인 부재인데 명령에 남음: {leaked}"
-    # 무인자(noarg)·자동완성·옵션에도 Claude 흔적이 없어야.
-    assert not (reg.noarg & _CLAUDE_CMDS), f"noarg 누수: {reg.noarg & _CLAUDE_CMDS}"
-    assert not (set(reg.command_options) & _CLAUDE_CMDS), "command_options 누수"
-    assert not (_CLAUDE_CMDS & set(reg.completions)), "completions 누수"
 
 
 async def test_contract_server_hooks_noop_without_plugin():
@@ -156,9 +145,8 @@ async def test_contract_client_hooks_noop_without_plugin():
     assert reg.handle_message(None, {"t": "token_log"}) is False
     # client_tab_glyph: 플러그인 부재 시 탭 상태 글리프 None(코어 탭바가 접두 없이 그림).
     assert reg.client_tab_glyph(None, {"claude": "busy"}) is None
-    # settings: 플러그인 부재 시 :settings 팝업에 'Claude' 카테고리/항목 기여 없음.
-    descs, cats = reg.settings()
-    assert descs == [] and "Claude" not in cats, (descs, cats)
+    # (명령·설정 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 그 자료는 레지스트리가
+    #  아니라 정적 표 `tooltable` 이다.)
 
 
 async def test_token_log_request_handled_by_plugin_hook():
@@ -403,10 +391,7 @@ async def test_token_subsystem_fully_disabled_without_plugin():
     class _S:
         pass
 
-    # ① 토큰 명령(조회/설정/팝업 진입점)이 전부 사라진다.
-    names = {n for (n, *_rest) in reg.commands}
-    assert not ({"claude-token-log", "claude-token-account", "claude-settings",
-                 "usage-panel"} & names), f"토큰 명령 누수: {names}"
+    # ① (토큰 명령 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
     # ② 토큰 로그 조회(request_token_log) 무응답.
     assert reg.handle_server_request(
         _S(), None, "request_token_log", {}) is None

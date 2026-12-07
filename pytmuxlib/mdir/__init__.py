@@ -169,12 +169,7 @@ i18n.register({
     },
 })
 
-# 명령 메타데이터 — 코어가 COMMANDS/COMPLETIONS/COMMAND_NOARG 에 합쳐 쓴다.
-COMMANDS = [
-    ("mdir", "Mdir III 풍 파일 관리자 — 다열 리스트·태그·복사/이동/삭제·"
-             "정렬/필터·뷰어·압축 보기·F10 트리·F4 패널 cd(별칭 m)", "탐색"),
-]
-NOARG = {"mdir", "m"}
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 
 # ---- 선언형 화면 스펙(Tier C · P6)의 어휘 ----
@@ -361,10 +356,6 @@ class _MdirPlugin:
     name = "mdir"
     description = "Mdir III 풍 파일 관리자 모달(다열 리스트·파일 조작)"
     category = "탐색"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []
-    command_options = {}
     # 원격 보기(federation) 중 업스트림으로 릴레이할 액션 — 원격 패널이면 원격
     # 머신의 파일시스템을 보고 조작해야 한다(코어 화이트리스트와 합집합).
     relay_actions = {"request_mdir_list", "request_mdir_op",

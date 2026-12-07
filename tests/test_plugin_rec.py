@@ -122,7 +122,9 @@ async def test_rec_status_fields_present_when_on():
 async def test_rec_present_sanity():
     """전제: 정상 상태에선 rec 가 캡처 명령·서버 믹스인을 실제로 기여한다."""
     reg = _registry_only_rec()
-    names = {n for (n, *_rest) in reg.commands}
+    assert any(getattr(p, "name", "") == "rec" for p in reg.plugins)
+    from pytmuxlib import clientutil as cu       # 명령 줄은 도구 표다(pytmux-807 S08)
+    names = {n for (n, *_rest) in cu.TOOL_COMMANDS}
     assert "capture-output" in names, names
     # 서버 믹스인은 pytmux-803 S04 부터 Server 의 정적 베이스다.
     from pytmuxlib.server import Server, ServerRecMixin
@@ -133,11 +135,7 @@ async def test_rec_disabled_removes_all_touchpoints():
     """rec 디렉토리 삭제 동치 — 캡처 명령·믹스인·PTY 훅·status 필드가 전부 사라지고
     코어가 깨지지 않는다(예외 없음)."""
     reg = _registry_without_rec()
-    # ① 캡처 명령이 검색·자동완성·옵션 어디에도 없다.
-    names = {n for (n, *_rest) in reg.commands}
-    assert not ({"capture-output", "capture-toggle"} & names), names
-    assert not ({"capture-output", "capture-toggle"} & reg.noarg)
-    assert "capture-output" not in reg.command_options
+    # ① (캡처 명령 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
     # ② (서버측 믹스인은 pytmux-803 S04 부터 정적 베이스라 레지스트리로 안 빠진다.)
     # ③ rec 가 plugins 목록에 없으니 server_status/server_command 가 capture 를
     #    기여할 길이 없다(이 두 훅은 claude-code 도 구현하므로 None 서버로 직접 호출하면

@@ -19,7 +19,7 @@ import traceback
 from functools import partial
 
 from . import foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
-from . import issue_focus, issue_pane_context
+from . import issue_focus, issue_pane_context, tooltable
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session, highlight_segs
 from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
@@ -407,20 +407,21 @@ class ServerIOMixin:
     def _plugin_surface(self) -> dict:
         """플러그인이 기여한 **데이터 표면**을 소켓이 나를 수 있는 모양으로.
 
-        정본 클라가 `plugins.commands`·`menu_items`·`settings()` 를 직접 불러 얻는 것과
-        **같은 자료**다. 그래서 이 함수가 두 클라의 공통 원본이 된다 — 한쪽만 늘어나는
-        일이 구조적으로 안 생긴다(적합성 테스트가 그 동치를 잰다).
+        정본 클라가 `clientutil.TOOL_*`(= `tooltable`)로 읽는 것과 **같은 표**다(pytmux-807 S08 —
+        종전에는 레지스트리 메타 멤버가 기능마다 모았다). 그래서 이 함수가 두 클라의 공통
+        원본이 된다 — 한쪽만 늘어나는 일이 구조적으로 안 생긴다(적합성 테스트가 그 동치를
+        잰다). 와이어 모양·칸 이름(`plugin_*`)은 그대로다(사람 결정 D1).
 
         모양은 정본 훅의 튜플을 이름 붙인 dict 로 편 것뿐이다. 이름을 새로 짓지 않는다:
         `name`·`desc`·`cat` 은 `clientutil.COMMANDS` 의 세 칸과 같은 뜻이다.
         """
         commands = [{"name": name, "desc": desc, "cat": cat}
-                    for name, desc, cat in self.plugins.commands]
+                    for name, desc, cat in tooltable.TOOL_COMMANDS]
         # 인자를 안 받는 명령(팔레트가 곧장 실행할지, 인자를 물을지 가른다).
-        noarg = sorted(self.plugins.noarg)
+        noarg = sorted(tooltable.TOOL_NOARG)
         menu_items = [{"key": key, "label": label}
-                      for key, label in self.plugins.menu_items]
-        descs, cats = self.plugins.settings()
+                      for key, label in tooltable.TOOL_MENU_ITEMS]
+        descs, cats = tooltable.TOOL_SETTINGS, tooltable.TOOL_SETTINGS_CATS
         return {
             "commands": commands,
             "noarg": noarg,
@@ -433,7 +434,7 @@ class ServerIOMixin:
             # 패널 대상 명령(플러그인 몫 · pytmux-587). 정본 PromptScreen 은 `:` 첫 낱말이
             # 코어 `PANE_SCOPED_CMDS` ∪ 이것이면 대상 패널을 세우고, 프롬프트 이력 미리보기가
             # 그 패널 위에 선다 — GUI 가 같은 판정을 하려면 같은 표가 필요하다.
-            "pane_scoped": sorted(self.plugins.pane_scoped),
+            "pane_scoped": sorted(tooltable.TOOL_PANE_SCOPED),
             # 선택지 인자 명령(플러그인 몫 · pytmux-634) — 정본 PromptScreen 은 `:` 에 그 이름만
             # 치면 인자 자리에 `‹ a  b ›` 를 띄우고 ←→ 로 고른다(첫 인자 스펙만 쓴다 · 정본과
             # 같다). `state` 는 지금 값이 실리는 status 칸 이름(정본 `command_option_current`
@@ -442,11 +443,11 @@ class ServerIOMixin:
         }
 
     def _plugin_command_options(self) -> list:
-        """`plugins.command_options` 를 소켓 모양으로(pytmux-634). 선택지는 `[보임, 값]` 쌍으로
+        """`tooltable.TOOL_COMMAND_OPTIONS` 를 소켓 모양으로(pytmux-634). 선택지는 `[보임, 값]` 쌍으로
         편다 — 플러그인이 낱 문자열로 적은 선택지(`ph-lines` 의 `"1"`)는 보임 = 값이다."""
-        keys = self.plugins.option_state_keys
+        keys = tooltable.TOOL_OPTION_STATE_KEYS
         out = []
-        for name, specs in sorted((self.plugins.command_options or {}).items()):
+        for name, specs in sorted(tooltable.TOOL_COMMAND_OPTIONS.items()):
             if not specs:
                 continue
             choices = []

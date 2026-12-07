@@ -181,10 +181,6 @@ class _ExitBangPlugin:
     name = "claude-exit-bang"
     description = "Claude 패널에서 exit! — Claude 를 끝내고 셸까지 exit 해 패널(탭)을 닫는다"
     category = "Claude"
-    commands = []
-    noarg = set()
-    completions = []
-    command_options = {}
 
     def pane_init(self, pane):
         pane._xb_until = 0.0

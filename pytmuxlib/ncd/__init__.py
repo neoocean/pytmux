@@ -43,12 +43,7 @@ i18n.register({
     },
 })
 
-# 명령 메타데이터 — 코어가 COMMANDS/COMPLETIONS/COMMAND_NOARG 에 합쳐 쓴다.
-COMMANDS = [
-    ("ncd", "디렉토리 트리(Norton Change Directory 풍) — 루트→cwd 펼침·↑↓ 탐색·"
-            "타이핑 찾기·Enter cd·⇧Enter/^O 새 패널(별칭 nc)", "탐색"),
-]
-NOARG = {"ncd", "nc"}
+# 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 
 def _visible(text: str) -> str:
@@ -102,10 +97,6 @@ class _NcdPlugin:
     name = "ncd"
     description = "디렉토리 트리 이동 모달(Norton Change Directory 풍)"
     category = "탐색"
-    commands = COMMANDS
-    noarg = NOARG
-    completions = []            # 추가 옵션 템플릿 없음(명령 이름은 레지스트리가 자동 추가)
-    command_options = {}
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):

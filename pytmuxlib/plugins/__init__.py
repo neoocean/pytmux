@@ -1,8 +1,9 @@
 """선택적 플러그인 로더/레지스트리.
 
 `pytmuxlib/plugins/` 하위의 각 **서브패키지**(디렉토리+__init__.py)를 불러와
-`PLUGIN` 객체를 모은다. 플러그인은 명령(이름·설명·카테고리)·자동완성·무인자 표시·
-명령 디스패치·메시지 처리(클라)·요청 처리(서버)를 기여한다.
+`PLUGIN` 객체를 모은다. 플러그인은 명령 디스패치·메시지 처리(클라)·요청 처리(서버)를
+기여한다(명령 이름·설명·분류·선택지·메뉴·설정 줄은 정적 표 `pytmuxlib/tooltable.py` 다 —
+pytmux-807 S08).
 
 핵심 계약: **디렉토리를 통째로 지우면 그 기능은 조용히 사라진다.** 코어(client/
 server)는 플러그인을 직접 import 하지 않고 오직 이 레지스트리를 통해서만 호출하므로,
@@ -77,83 +78,11 @@ class Registry:
         # `disabled_plugins` 상태가 함께 사라졌다. 모든 훅 디스패치는 이 목록을 순회한다.
         self.plugins = list(plugins)
 
-    # ---- 명령 메타데이터(코어 COMMANDS/COMPLETIONS/COMMAND_NOARG 에 합쳐짐) ----
-    @property
-    def commands(self):
-        out = []
-        for p in self.plugins:
-            out.extend(getattr(p, "commands", None) or [])
-        return out
-
-    @property
-    def noarg(self):
-        out = set()
-        for p in self.plugins:
-            out |= set(getattr(p, "noarg", None) or ())
-        return out
-
-    @property
-    def command_options(self):
-        out = {}
-        for p in self.plugins:
-            out.update(getattr(p, "command_options", None) or {})
-        return out
-
-    @property
-    def option_state_keys(self):
-        """선택지 명령 이름 → 그 명령의 지금 값이 실리는 **status 칸 이름**(pytmux-634).
-
-        정본 클라의 `command_option_current` 는 그 칸을 앱 상태에서 읽는다 — GUI 는 앱 상태가
-        없으니 서버가 표면(`plugin_surface.command_options[].state`)에 칸 이름을 실어 준다."""
-        out = {}
-        for p in self.plugins:
-            out.update(getattr(p, "option_state_keys", None) or {})
-        return out
-
-    def command_option_current(self, app, name):
-        """토글/선택지 명령의 현재 설정값(예: 'on'/'off')을 플러그인에서 조회한다 —
-        선택지 팝업이 첫 항목 대신 현재 상태에 커서를 올리는 데 쓴다. 각 플러그인의
-        command_option_current(app, name) 를 순회해 첫 비-None 을 채택, 없으면 None."""
-        for p in self.plugins:
-            fn = getattr(p, "command_option_current", None)
-            if fn is None:
-                continue
-            try:
-                v = fn(app, name)
-            except Exception:
-                v = None
-            if v is not None:
-                return v
-        return None
-
-    @property
-    def completions(self):
-        out = []
-        for p in self.plugins:
-            out.extend(getattr(p, "completions", None) or [])
-            # 명령 이름도 자동완성 후보로(코어가 COMMANDS 로부터 하던 것과 동일).
-            out.extend(n for (n, *_rest) in (getattr(p, "commands", None) or []))
-        return out
-
-    @property
-    def pane_scoped(self):
-        """활성 패널에 적용되는 플러그인 명령 이름 집합(코어 PANE_SCOPED_CMDS 에 합쳐짐).
-        명령 프롬프트에서 이 명령을 작성 중이면 대상(활성) 패널을 밝게 표시한다."""
-        out = set()
-        for p in self.plugins:
-            out |= set(getattr(p, "pane_scoped", None) or ())
-        return out
-
-    @property
-    def menu_items(self):
-        """컨텍스트 메뉴에 합쳐질 플러그인 항목 [(key, 라벨)] (§2.7). key 는
-        **그 플러그인의 명령 이름** — 코어 _run_menu_action 이 자기 키가 아니면
-        `_run_command(key)` 로 폴백 디스패치하므로 별도 배선이 필요 없다. 디렉토리를
-        지우면 메뉴 항목과 명령 디스패치가 함께 사라진다(delete-to-disable)."""
-        out = []
-        for p in self.plugins:
-            out.extend(getattr(p, "menu_items", None) or [])
-        return out
+    # ---- 명령 메타데이터 ----
+    # `commands`·`noarg`·`command_options`·`option_state_keys`·`command_option_current`·
+    # `completions`·`pane_scoped`·`menu_items`·`settings()` 아홉은 pytmux-807 S08 에서 걷었다 —
+    # 자료는 정적 표 `pytmuxlib/tooltable.py` 한 벌이고 정본 클라(`clientutil.ALL_*`)와 서버
+    # 표면(`serverio._plugin_surface`)이 그것을 읽는다. 기능 객체는 그 멤버를 더는 안 든다.
 
     # ---- 클라이언트 훅 ----
     def attach_client(self, app):
@@ -1237,24 +1166,6 @@ class Registry:
                 if g:
                     return g
         return None
-
-    def settings(self):
-        """`:settings` 팝업에 플러그인이 설정 항목을 기여한다 — (descriptors, extra_cats)
-        튜플을 반환한다. descriptors 는 코어 clientutil.SETTINGS 와 같은 스키마의 dict
-        목록(key/cat/type/link/…), extra_cats 는 코어 SETTINGS_CATS 에 없던 카테고리
-        이름 목록(좌측 세로탭 순서에 추가). 종전엔 'Claude' 카테고리와 token-saver/
-        claude-rules/token-log 항목이 코어 SETTINGS 에 하드코딩돼 있었다 — 이 훅으로
-        이전해 플러그인 부재 시 그 카테고리/항목이 통째로 사라진다(delete-to-disable)."""
-        descs, cats = [], []
-        for p in self.plugins:
-            fn = getattr(p, "settings", None)
-            if fn is not None:
-                d, c = fn()
-                descs.extend(d or [])
-                for cat in (c or []):
-                    if cat not in cats:
-                        cats.append(cat)
-        return descs, cats
 
 
 def load():

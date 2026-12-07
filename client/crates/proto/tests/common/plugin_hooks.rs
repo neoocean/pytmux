@@ -10,7 +10,7 @@
 //!
 //! 칸 전수는 생성기가 정본에서 뽑는다(`scripts/gen_plugin_hooks.py` → `plugin_hooks.json`) — 정본 플러그인이 훅을
 //! 하나 더 쓰기 시작하면 `plugin_hook_ledger.rs` 가 운다. 플러그인 이름 `*` 은 «그 훅을 등록한 플러그인 전부» 다
-//! (같은 다리로 건너는 칸이 열셋씩 되는 훅 — `commands` 등). 구체 줄이 `*` 보다 먼저다.
+//! (같은 다리로 건너는 칸이 여럿인 훅 — `handle_message` 등). 구체 줄이 `*` 보다 먼저다.
 //!
 //! ⚠ «옮겼다» 는 «같게 군다» 가 아니다 — `Ported` 칸의 동작 일치는 칸마다의 적합성 자가 잰다.
 
@@ -28,13 +28,9 @@ use Cell::{Declared, NotClient, Ported};
 
 /// (훅, 플러그인 또는 `*`, 칸, 근거).
 pub static HOOKS: &[(&str, &str, Cell, &str)] = &[
-    // ── 자료 훅 — 서버의 `plugin_surface` 가 같은 자료를 나른다(serverio._plugin_surface) ──
-    ("commands", "*", Declared("plugin_surface.commands"), "팔레트 줄 — `base::plugins::PluginSurface::palette_rows`"),
-    ("noarg", "*", Declared("plugin_surface.noarg"), "인자 없는 명령 표"),
-    ("pane_scoped", "*", Declared("plugin_surface.pane_scoped"), "패널 대상 명령(pytmux-587)"),
-    ("settings", "*", Declared("plugin_surface.settings"), "설정 줄 + `setting_cats`"),
-    ("command_options", "*", Declared("plugin_surface.command_options"), "선택지 판(pytmux-634)"),
-    ("command_option_current", "*", Declared("plugin_surface.command_options"), "선택지의 지금 값 — 같은 칸에 실린다(pytmux-634)"),
+    // ── 자료 훅(commands·noarg·pane_scoped·settings·command_options·command_option_current)은
+    //    pytmux-807 S08 에서 훅이 아니게 됐다 — 정적 표 `pytmuxlib/tooltable.py` 를 정본 클라와
+    //    서버 표면(`plugin_surface`)이 같이 읽는다. 그래서 이 대장에 칸이 없다.
     // ── 글루 설치 — 그 글루가 닿는 다리로 센다 ─────────────────────────────────
     ("attach_client", "blocks", Ported("proto/src/blocks.rs::caps"), "블록 상태 — `blocks` 메시지를 받는 쪽"),
     ("attach_client", "calendar", Declared("plugin_native"), "달력 상태는 서버가 쥐고 셀·자료로 준다"),

@@ -15,9 +15,12 @@
 //! 우리는 그 자료를 소켓으로 받아 같은 자리에 끼워야 하는데, 두 경로가 생기는 순간
 //! 갈라질 수 있다. 갈라지는 모양은 셋이고 전부 실제로 났다:
 //!
-//! 1. **두 번 선다** — `clock-mode`·`calendar-mode`·`auto-resume`·`prompt-clear` 는 우리가
-//!    이미 네이티브로 든 이름인데(`PALETTE`) 서버 목록에도 있어 팔레트에 두 줄이 됐다.
-//!    [`PluginSurface::palette_rows`] 가 그 넷을 걸러 낸다.
+//! 1. **두 번 선다** — `clock-mode`·`calendar-mode`·`prompt-clear` 셋은 우리가 이미
+//!    네이티브로 든 이름인데(`PALETTE`) 서버 목록에도 있어 팔레트에 두 줄이 됐다(그 넷째
+//!    `auto-resume` 은 pytmux-526 에서 걷혔다). [`PluginSurface::palette_rows`] 가 `PALETTE` 에
+//!    든 이름을 걸러 낸다 — 그런 이름의 전수(지금 열넷)는 `category_conformance` 의
+//!    `NATIVE_PLUGIN_COMMANDS` 가 정확히 잰다. 서버 표면은 여전히 GUI 의 정본이다
+//!    (pytmux-807 S08 — 정본 클라는 같은 자료를 정적 표 `tooltable` 로 읽는다).
 //! 2. **탭이 없어 안 보인다** — 플러그인이 낸 분류(`탐색`·`Perforce`)는 정적 탭 표에 없어
 //!    그 명령들이 `전체` 탭에서만 보였다. [`PluginSurface::palette_cats`] 가 이어 붙인다.
 //! 3. **지워도 남는다** — 메뉴의 플러그인 줄이 정적 표라, 서버가 그 플러그인을 안 실어도

@@ -8093,13 +8093,12 @@ async def test_prompt_candidates_space_separator_and_plugin_cmds():
         await wait_until(pilot, lambda: "move-tab-left" in [n for n, _ in scr._cand])
         assert "move-tab-left" in [n for n, _ in scr._cand], scr._cand
 
-        # 공백으로 친 플러그인 명령: 'clock m' → clock-mode(clock 플러그인이 등록).
+        # 공백으로 친 도구 명령: 'clock m' → clock-mode(도구 표 `TOOL_COMMANDS` · S08).
         inp.value = "clock m"
         scr._refresh_cands()
-        await pilot.pause(0.05)
+        await wait_until(pilot, lambda: "clock-mode" in [n for n, _ in scr._cand])
         names = [n for n, _ in scr._cand]
-        if app.plugins and any("clock-mode" == n for n, *_ in app.plugins.commands):
-            assert "clock-mode" in names, names
+        assert "clock-mode" in names, names
 
         # 완성된 명령 + 실제 인자 → 정규화 입력이 어떤 명령 이름의 부분문자열도
         # 아니게 되어 후보가 사라지고(인자 입력 단계), 힌트가 대신 뜬다.

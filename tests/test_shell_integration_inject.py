@@ -7,6 +7,7 @@
 import contextlib
 import os
 import shutil
+import sys
 import tempfile
 
 import harness  # noqa: F401 (경로 설정)
@@ -47,6 +48,10 @@ def _seg(pane):
 
 async def _run_in(shell_name, home, *, off=False, extra_env=None, run_cmd=True):
     """진짜 셸을 띄워 (cwd 관찰 여부, 블록 목록)을 돌려준다."""
+    if run_cmd and sys.platform == "win32":
+        # 명령을 치려면 POSIX master_fd 에 써야 한다 — Windows 패널엔 없다(os.write 가 EBADF).
+        # 끈 설정을 재는 갈래(run_cmd=False)는 쓰지 않으니 Windows 에서도 돈다.
+        skip("POSIX pty 와 bash/zsh 가 필요하다(Windows 패널엔 master_fd 가 없다)")
     shell = shutil.which(shell_name)
     if shell is None:
         skip(f"{shell_name} 이 없다")
@@ -180,7 +185,9 @@ async def test_non_interactive_and_other_shells_are_untouched():
     async with running_server() as (srv, task, sock):
         with _env(SHELL=shutil.which("zsh") or "/bin/sh", PYTMUX_SHELL_INTEGRATION=None):
             argv, e = srv._shell_argv_env("echo hi")
-            assert argv[1:] == ["-c", "echo hi"] and "PYTMUX_SHELL_INTEGRATION_SH" not in e
+            # Windows 분기는 `<COMSPEC|cmd.exe> /c <cmd>` (POSIX 는 `<SHELL> -c <cmd>`).
+            flag = "/c" if sys.platform == "win32" else "-c"
+            assert argv[1:] == [flag, "echo hi"] and "PYTMUX_SHELL_INTEGRATION_SH" not in e
             argv, e = srv._shell_argv_env(None)
             if os.path.basename(argv[0]) == "zsh":
                 assert e["PYTMUX_SHELL_INTEGRATION_SH"] == launch.SCRIPT

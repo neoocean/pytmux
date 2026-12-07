@@ -756,15 +756,15 @@ def _registry_without():
 
 
 async def test_contract_present_when_loaded():
-    names = {n for (n, *_rest) in plugins.load().commands}
+    from pytmuxlib import clientutil as cu       # 명령 줄은 도구 표다(pytmux-807 S08)
+    names = {n for (n, *_rest) in cu.TOOL_COMMANDS}
     assert "prompt-history" in names
+    assert "prompt-history" in cu.TOOL_PANE_SCOPED
 
 
 async def test_contract_gone_without_plugin():
     reg = _registry_without()
-    names = {n for (n, *_rest) in reg.commands}
-    assert not (_CMDS & names), f"명령 누수: {_CMDS & names}"
-    assert "prompt-history" not in reg.pane_scoped
+    # (명령·패널 대상 줄의 «부재 시 사라짐»은 pytmux-807 S08 에서 끝났다 — 정적 표다.)
     assert reg.handle_command(None, "prompt-history", []) is False
     assert reg.server_command(None, None, None, "ph_scroll_to", {}) is None
     # 이 플러그인의 client_status 흡수가 사라져도 코어 무에러(ph 키는 무시).

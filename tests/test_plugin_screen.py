@@ -1270,11 +1270,10 @@ async def test_the_machines_screen_is_reachable_as_a_command():
     """팔레트에서 열 수 있어야 한다 — 화면만 있고 여는 길이 없으면 죽은 줄이다(pytmux-35)."""
     import importlib
     mod = importlib.import_module("pytmuxlib.claude")
-    names = {c[0] for c in mod.COMMANDS} if hasattr(mod, "COMMANDS") else set()
-    if not names:
-        # 표 이름이 다르면 등록 튜플에서 직접 찾는다(이 가드가 공허해지지 않게).
-        names = {n for n in mod.NOARG}
-    assert "claude-token-machines" in mod.NOARG, mod.NOARG
+    from pytmuxlib import clientutil as cu       # 명령 줄은 도구 표다(pytmux-807 S08)
+    names = {c[0] for c in cu.TOOL_COMMANDS}
+    assert "claude-token-machines" in names, sorted(names)
+    assert "claude-token-machines" in cu.TOOL_NOARG, sorted(cu.TOOL_NOARG)
     # 그리고 그 이름이 **실제로 화면을 내는** 이름이라야 한다.
     ss = mod.screenspec
     assert "claude-token-machines" in ss.MACHINES and "claude-token-machines" in ss.IDS

@@ -99,32 +99,34 @@ def static_surface() -> set:
     reg = _registry()
     out = set()
 
-    # 명령 — clientcmd 의 `all_commands = COMMANDS + self.plugins.commands` 와 같은 합치기.
-    for name, _desc, cat in list(cu.COMMANDS) + list(_seq(reg, "commands")):
+    # 명령 — clientcmd 의 `all_commands = ALL_COMMANDS`(= COMMANDS + TOOL_COMMANDS · S08)와 같은 합치기.
+    # (조각 표 둘을 여기서 잇는다 — `ALL_*` 의 정의 그대로. 조각을 따로 갈아끼우는 뮤테이션이
+    #  코어 쪽·도구 쪽 어느 줄을 빼도 물게 하려고 파생본이 아니라 조각을 읽는다.)
+    for name, _desc, cat in list(cu.COMMANDS) + list(cu.TOOL_COMMANDS):
         out.add(f"command:{name}")
         out.add(f"command-cat:{name}={cat}")
-    # 무인자 — `COMMAND_NOARG | self.plugins.noarg`.
-    for name in set(cu.COMMAND_NOARG) | set(_seq(reg, "noarg")):
+    # 무인자 — `ALL_COMMAND_NOARG`(= COMMAND_NOARG | TOOL_NOARG).
+    for name in set(cu.COMMAND_NOARG) | set(cu.TOOL_NOARG):
         out.add(f"noarg:{name}")
-    # 선택지 — `{**COMMAND_OPTIONS, **self.plugins.command_options}`.
-    opts = {**cu.COMMAND_OPTIONS, **(dict(_seq(reg, "command_options")) if reg else {})}
+    # 선택지 — `ALL_COMMAND_OPTIONS`(= {**COMMAND_OPTIONS, **TOOL_COMMAND_OPTIONS}).
+    opts = {**cu.COMMAND_OPTIONS, **cu.TOOL_COMMAND_OPTIONS}
     for name, specs in opts.items():
         out.add(f"option:{name}")
         for spec in specs or ():
             for c in (spec.get("choices") or ()):
                 val = c[1] if isinstance(c, (list, tuple)) and len(c) >= 2 else c
                 out.add(f"option-choice:{name}={val}")
-    # 자동완성 — clientcmd 의 `COMPLETIONS + self.plugins.completions`(이력 제외).
-    for c in list(cu.COMPLETIONS) + list(_seq(reg, "completions")):
+    # 자동완성 — clientcmd 의 `ALL_COMPLETIONS`(이력 제외).
+    for c in list(cu.COMPLETIONS) + [n for n, *_r in cu.TOOL_COMMANDS]:
         out.add(f"completion:{c}")
-    # 패널 범위 — `PANE_SCOPED_CMDS ∪ plugins.pane_scoped`.
-    for name in set(cu.PANE_SCOPED_CMDS) | set(_seq(reg, "pane_scoped")):
+    # 패널 범위 — `ALL_PANE_SCOPED_CMDS`(= PANE_SCOPED_CMDS ∪ TOOL_PANE_SCOPED).
+    for name in set(cu.PANE_SCOPED_CMDS) | set(cu.TOOL_PANE_SCOPED):
         out.add(f"pane-scoped:{name}")
-    # 메뉴 줄 — clientscreens 의 `MENU_ITEMS` + `plug.menu_items`.
-    for key, _label in list(cu.MENU_ITEMS) + list(_seq(reg, "menu_items")):
+    # 메뉴 줄 — clientscreens 의 `MENU_ITEMS` + `TOOL_MENU_ITEMS`.
+    for key, _label in list(cu.MENU_ITEMS) + list(cu.TOOL_MENU_ITEMS):
         out.add(f"menu:{key}")
-    # 설정 줄 — clientcmd 의 `SETTINGS` + `plugins.settings()`(descs, cats).
-    descs, cats = (reg.settings() if reg is not None else ([], []))
+    # 설정 줄 — clientcmd 의 `SETTINGS` + `TOOL_SETTINGS`(descs) · `TOOL_SETTINGS_CATS`(cats).
+    descs, cats = cu.TOOL_SETTINGS, cu.TOOL_SETTINGS_CATS
     for d in list(cu.SETTINGS) + list(descs):
         out.add(f"setting:{d.get('key')}")
     for cat in list(cu.SETTINGS_CATS) + list(cats):
@@ -140,7 +142,7 @@ def static_surface() -> set:
         out.add(f"upstream-cap:{c}")
     # 서버 액션 사상 — 팔레트 명령 이름이 서버의 어느 액션으로 가는가(pytmux-35).
     if reg is not None and hasattr(reg, "plugin_command_action"):
-        for name, _d, _c in list(cu.COMMANDS) + list(_seq(reg, "commands")):
+        for name, _d, _c in list(cu.COMMANDS) + list(cu.TOOL_COMMANDS):
             r = reg.plugin_command_action(name, [])
             if r is not None:
                 out.add(f"action:{name}->{r[0]}")

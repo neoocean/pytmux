@@ -16,15 +16,17 @@
 
 | 키 | 출처 | 뜻 |
 |---|---|---|
-| `command_cats` · `command_cat_order` | `clientutil.COMMANDS` + 플러그인 `commands` | 팔레트 탭 그룹 |
-| `setting_cats` · `settings_cat_order` | `clientutil.SETTINGS`/`SETTINGS_CATS` + 플러그인 `settings()` | 설정 사이드바 |
+| `command_cats` · `command_cat_order` | `clientutil.COMMANDS` + 도구 `TOOL_COMMANDS` | 팔레트 탭 그룹 |
+| `setting_cats` · `settings_cat_order` | `clientutil.SETTINGS`/`SETTINGS_CATS` + 도구 `TOOL_SETTINGS`/`TOOL_SETTINGS_CATS` | 설정 사이드바 |
 | `menu_labels` · `menu_order` · `menu_toggles` | `clientutil.MENU_ITEMS`/`MENU_TOGGLES` | 메뉴 낱줄 |
 | `menu_groups` · `menu_toplevel` · `menu_group_labels` | `clientutil.MENU_*` | 메뉴 계층 |
 | `cat_en` · `setcat_en` · `menu_group_en` | `i18n._CATALOG["en"]` | 같은 분류의 영어 표기 |
 
-**플러그인 기여를 함께 싣는다.** 정본의 팔레트는 `COMMANDS + plugins.commands` 를 보고,
-설정 화면은 코어 `SETTINGS` 에 `plugins.settings()` 를 병합한다 — 코어만 뽑으면 `Claude`
-카테고리가 통째로 빠져, "우리에겐 그 탭이 없다"가 아니라 "정본에도 없다"로 잘못 적힌다.
+**도구(옛 플러그인) 표를 함께 싣는다.** 정본의 팔레트는 `clientutil.ALL_COMMANDS`(= `COMMANDS +
+TOOL_COMMANDS`)를 보고, 설정 화면은 코어 `SETTINGS` 에 `TOOL_SETTINGS` 를 병합한다(pytmux-807
+S08 — 종전에는 레지스트리 메타 멤버였다) — 코어만 뽑으면 `Claude` 카테고리가 통째로 빠져,
+"우리에겐 그 탭이 없다"가 아니라 "정본에도 없다"로 잘못 적힌다. `plugin_*` 칸 이름은 와이어
+(`plugin_surface`)의 이름이라 그대로 둔다(D1).
 
 # 왜 import 로 뽑나
 
@@ -75,12 +77,14 @@ def main():
     from pytmuxlib import i18n as py_i18n
     from pytmuxlib import plugins as py_plugins
 
-    registry = py_plugins.load()
+    # 도구 모듈을 싣는다 — 자료는 `cu.TOOL_*` 정적 표지만, `menu.<key>` 등 번역은 각 기능이
+    # import 될 때 등록한다(아래 `plugin_menu_en` 이 그것을 읽는다).
+    py_plugins.load()
 
     # ── 명령 카테고리 ────────────────────────────────────────────────────────
-    # 정본 `clientcmd.py`: all_commands = COMMANDS + self.plugins.commands.
+    # 정본 `clientcmd.py`: all_commands = ALL_COMMANDS(= COMMANDS + TOOL_COMMANDS).
     # 탭 순서는 그 목록의 **카테고리 등장 순서**다(CommandListScreen.__init__).
-    all_commands = list(cu.COMMANDS) + list(registry.commands)
+    all_commands = list(cu.ALL_COMMANDS)
     command_cats = {}
     for name, _desc, cat in all_commands:
         command_cats.setdefault(name, cat)      # 코어가 먼저 — 플러그인이 덮지 않는다
@@ -90,7 +94,7 @@ def main():
     # 정본 `SettingsScreen._build`: 코어 SETTINGS 뒤에 플러그인 항목을, SETTINGS_CATS 의
     # '키' **앞**에 플러그인 카테고리를 끼운다. '키'는 항목 표가 아니라 런타임에 만드는
     # 읽기 전용 레퍼런스라 setting_cats 에는 안 실린다(탭 순서에만 있다).
-    plugin_settings, extra_cats = registry.settings()
+    plugin_settings, extra_cats = cu.TOOL_SETTINGS, cu.TOOL_SETTINGS_CATS
     setting_cats = {s["key"]: s["cat"] for s in cu.SETTINGS}
     for s in plugin_settings:
         setting_cats.setdefault(s["key"], s["cat"])
@@ -107,11 +111,10 @@ def main():
     menu_labels = {key: label for key, label in cu.MENU_ITEMS}
     menu_order = [key for key, _label in cu.MENU_ITEMS]
 
-    # ★ 플러그인 메뉴 기여. 정본은 `MENU_GROUPS` 에 `plugin` 을 **안 두고**
-    # `MenuScreen._toplevel_entries` 가 런타임에 `group:tab` 뒤로 끼운다(플러그인
-    # 디렉토리를 지우면 그 그룹이 통째로 사라지는 delete-to-disable 규약). 그래서
-    # 그룹 멤버가 정적 표에 없고, 여기서 따로 떠야 한다.
-    plugin_menu = list(registry.menu_items)
+    # ★ 도구 메뉴 줄(«도구» 그룹 · 키 `plugin`). 정본은 `MENU_GROUPS` 에 `plugin` 을 **안 두고**
+    # `MenuScreen._toplevel_entries` 가 런타임에 `group:tab` 뒤로 끼운다. 그래서 그룹 멤버가
+    # `MENU_GROUPS` 에 없고, 도구 표(`TOOL_MENU_ITEMS`)에서 따로 떠야 한다.
+    plugin_menu = list(cu.TOOL_MENU_ITEMS)
     plugin_menu_order = [key for key, _label in plugin_menu]
     plugin_menu_labels = {key: label for key, label in plugin_menu}
     plugin_menu_en = {key: py_i18n._CATALOG["en"].get(f"menu.{key}")
@@ -120,7 +123,7 @@ def main():
 
     payload = {
         "_comment": "python3 scripts/gen_categories.py 로 생성. 출처 = "
-                    "pytmuxlib/clientutil.py 의 분류 표 + plugins 레지스트리 기여. "
+                    "pytmuxlib/clientutil.py 의 분류 표 + 도구 표(TOOL_*). "
                     "화면을 나누는 기준(카테고리·그룹)의 정본이다 — 세는 단위는 "
                     "client_surface.json 쪽이고 여기는 배치다.",
         "command_cats": {k: command_cats[k] for k in sorted(command_cats)},
@@ -144,8 +147,8 @@ def main():
         # 서버가 런타임에 부는 목록이 바로 이것이고, 우리 화면이 그것을 빠짐없이(그리고
         # 두 번 세지 않고) 세우는가를 재려면 목록 원본이 있어야 한다.
         "plugin_commands": [{"name": n, "desc": d, "cat": c}
-                            for n, d, c in registry.commands],
-        "plugin_noarg": sorted(registry.noarg),
+                            for n, d, c in cu.TOOL_COMMANDS],
+        "plugin_noarg": sorted(cu.TOOL_NOARG),
         "plugin_settings": [{"key": s["key"], "cat": s["cat"],
                              "type": s.get("type", ""),
                              "values": list(s.get("values", []))}
