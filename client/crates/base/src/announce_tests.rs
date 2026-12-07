@@ -9,6 +9,7 @@ fn snap(idx: usize, name: &str, count: usize, pane: i64) -> UiSnapshot {
         pane: Some(pane),
         mode: None,
         notice: None,
+        ..Default::default()
     }
 }
 
@@ -87,5 +88,45 @@ fn new_notice_is_read_and_errors_are_marked() {
     });
     with_locale("en", || {
         assert_eq!(announcements(Some(&info), &err), ["Error: 연결 끊김"]);
+    });
+}
+
+/// 포커스 라벨(pytmux-795) — 표 한 벌로 조각마다 빠지고 들어가는 것을 잰다.
+#[test]
+fn focus_label_table() {
+    let full = UiSnapshot {
+        session: "main".into(),
+        pane_pos: Some((1, 3)),
+        ..snap(1, "vim", 3, 7)
+    };
+    let mut no_session = full.clone();
+    no_session.session.clear();
+    let mut no_layout = full.clone();
+    no_layout.pane_pos = None;
+    let mut in_mode = full.clone();
+    in_mode.mode = Some("설정".into());
+    let empty = UiSnapshot::default();
+    let rows: [(&str, &UiSnapshot, &str, &str); 5] = [
+        ("전부", &full, "세션 main · 탭 2/3: vim · 패널 1/3", "Session main · Tab 2 of 3: vim · Pane 1 of 3"),
+        ("세션 모름", &no_session, "탭 2/3: vim · 패널 1/3", "Tab 2 of 3: vim · Pane 1 of 3"),
+        ("배치 전", &no_layout, "세션 main · 탭 2/3: vim", "Session main · Tab 2 of 3: vim"),
+        ("판 열림", &in_mode, "세션 main · 탭 2/3: vim · 패널 1/3 · 설정 열림", "Session main · Tab 2 of 3: vim · Pane 1 of 3 · 설정 opened"),
+        ("연결 전", &empty, "pytmux", "pytmux"),
+    ];
+    for (what, s, ko, en) in rows {
+        with_locale("ko", || assert_eq!(focus_label(s), ko, "{what}"));
+        with_locale("en", || assert_eq!(focus_label(s), en, "{what}"));
+    }
+}
+
+/// 라벨은 방송과 **같은 탭 문구**를 쓴다 — 귀에 들리는 이름이 둘이면 안 된다.
+#[test]
+fn focus_label_shares_the_tab_phrase_with_announcements() {
+    let prev = snap(0, "a", 3, 1);
+    let now = snap(1, "vim", 3, 7);
+    with_locale("ko", || {
+        let spoken = announcements(Some(&prev), &now);
+        assert_eq!(spoken.len(), 1);
+        assert!(focus_label(&now).contains(&spoken[0]), "{:?} vs {}", spoken, focus_label(&now));
     });
 }

@@ -23,6 +23,45 @@ pub struct UiSnapshot {
     pub mode: Option<String>,
     /// 가장 새 알림 `(시각, 글, 오류인가)`. 시각+글이 같으면 같은 알림으로 본다.
     pub notice: Option<(String, String, bool)>,
+    /// 세션 이름(모르면 빈 문자열). 방송([`announcements`])은 안 쓰고 포커스 라벨
+    /// ([`focus_label`])만 쓴다.
+    pub session: String,
+    /// 활성 패널의 탭 안 자리 `(1부터 센 위치, 패널 수)` — 배치를 못 받았으면 `None`.
+    pub pane_pos: Option<(usize, usize)>,
+}
+
+/// 포커스된 요소의 접근성 라벨(pytmux-795) — 화면 낭독기가 「지금 어디인가」를 물을 때
+/// (VoiceOver 가 요소에 닿을 때) 읽는 한 줄. 예: `세션 main · 탭 2/3: vim · 패널 1/3`.
+///
+/// 방송([`announcements`])과 **같은 문구**를 쓴다(탭·모드) — 귀에 들리는 이름이 둘이면
+/// 안 된다. 모르는 조각은 빼고, 아무것도 모르면(연결 전) 앱 이름만 준다 — 빈 문자열은
+/// 낭독기가 「빈 텍스트 영역」 으로 읽는다(그게 이 함수가 생긴 이유다).
+pub fn focus_label(now: &UiSnapshot) -> String {
+    let mut parts = Vec::new();
+    if !now.session.is_empty() {
+        parts.push(tf("세션 {name}", &[("name", &now.session)]));
+    }
+    if let Some(i) = now.tab_index {
+        let pos = (i + 1).to_string();
+        let total = now.tab_count.to_string();
+        parts.push(tf(
+            "탭 {pos}/{total}: {name}",
+            &[("pos", &pos), ("total", &total), ("name", &now.tab_name)],
+        ));
+    }
+    if let Some((pos, total)) = now.pane_pos {
+        parts.push(tf(
+            "패널 {pos}/{total}",
+            &[("pos", &pos.to_string()), ("total", &total.to_string())],
+        ));
+    }
+    if let Some(title) = &now.mode {
+        parts.push(tf("{mode} 열림", &[("mode", title)]));
+    }
+    if parts.is_empty() {
+        return "pytmux".to_owned();
+    }
+    parts.join(" · ")
 }
 
 /// `prev` → `now` 에서 읽어 줄 문장들. `prev` 가 `None`(첫 스냅샷·재접속 직후의 전체

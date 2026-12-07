@@ -17324,6 +17324,38 @@ fn a_tab_switch_is_announced_to_the_screen_reader() {
     });
 }
 
+/// pytmux-795 — 포커스된 요소의 접근성 라벨이 **상류가 실제로 묻는 길**
+/// (`AppContext::focused_view_accessibility_data` — macOS 호스트 뷰의 `accessibilityValue`
+/// 가 부르는 그 함수)로 나온다. 종전에는 `None` 이라 VoiceOver 가 빈 텍스트 영역을 읽었다.
+/// 뮤테이션: `impl View for SessionView` 의 `accessibility_data` 오버라이드를 지우거나 그
+/// 안의 `focus_label` 호출을 빈 문자열로 바꾸면 이 시험이 떨어진다.
+/// ⚠ VoiceOver 가 실제로 읽는지는 여기서 못 잰다(사람 몫).
+#[test]
+fn the_focused_view_reports_session_tab_and_pane_to_the_screen_reader() {
+    use warpui::platform::WindowStyle;
+
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        let status = serde_json::from_value(serde_json::json!({"t": "status", "session": "main",
+            "windows": [
+                {"index": 0, "name": "하나", "wid": 10},
+                {"index": 1, "name": "vim", "wid": 20, "active": true},
+            ]}))
+        .unwrap();
+        tx.send(LinkEvent::Message(Box::new(status))).unwrap();
+        view.pump_headless();
+        let (window_id, _handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        let label = app
+            .update(move |ctx| ctx.focused_view_accessibility_data(window_id))
+            .map(|d| d.content);
+        let label = label.expect("세션 뷰가 접근성 데이터를 안 준다(빈 텍스트 영역으로 읽힌다)");
+        // 문구(한/영)는 `base` 표 시험이 잰다 — 여기는 세 조각이 실제로 실려 오는가만.
+        assert!(label.contains("main") && label.contains("vim"), "라벨: {label}");
+        assert!(label.contains("1/1") || label.contains("1 of 1"), "패널 자리 없음: {label}");
+    });
+}
+
 /// pytmux-786: 내장 테마표의 첫 줄(기본)은 종전에 박혀 있던 팔레트와 **같은 값**이라야 한다 —
 /// 기본을 쓰는 사람의 화면이 말없이 달라지면 안 된다. (전역 테마를 바꾸는 시험은 두지 않는다:
 /// 병렬 시험의 색을 흔든다. 바뀐 색은 frame-dump 로 본다.)

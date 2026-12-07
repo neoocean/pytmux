@@ -6214,6 +6214,11 @@ impl SessionView {
             notice: self.state.notices().next().map(|n| {
                 (n.at.clone(), n.text.clone(), n.severity == proto::session::Severity::Error)
             }),
+            session: tabs.session.clone(),
+            pane_pos: self.state.active_pane().and_then(|id| {
+                let panes = self.state.panes();
+                panes.iter().position(|p| p.id == id).map(|i| (i + 1, panes.len()))
+            }),
         }
     }
 
@@ -15696,6 +15701,19 @@ impl Entity for SessionView {
 impl View for SessionView {
     fn ui_name() -> &'static str {
         "SessionView"
+    }
+
+    /// 포커스된 요소의 접근성 라벨(pytmux-795) — 상류 `focused_view_accessibility_data` 가
+    /// 포커스 체인에서 처음 `Some` 을 준 뷰의 이 값을 macOS 호스트 뷰의 `accessibilityValue`
+    /// 로 넘긴다. 없으면(종전) VoiceOver 가 빈 텍스트 영역을 읽었다. 문장은
+    /// [`base::announce::focus_label`] 한 벌(방송과 같은 문구).
+    fn accessibility_data(
+        &self,
+        _ctx: &mut ViewContext<Self>,
+    ) -> Option<warpui_core::AccessibilityData> {
+        Some(warpui_core::AccessibilityData {
+            content: base::announce::focus_label(&self.a11y_snapshot()),
+        })
     }
 
     fn render(&self, _: &AppContext) -> Box<dyn Element> {
