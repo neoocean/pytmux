@@ -79,15 +79,21 @@ def candidates(root):
     후보를 넓게 잡는 것은 안전하다(진짜 판정은 위 `probe` 가 한다)."""
     import re
     out = set()
-    base = os.path.join(root, "pytmuxlib", "plugins")
-    for dirpath, _dirs, files in os.walk(base):
-        for fn in files:
-            if not fn.endswith(".py"):
-                continue
-            with open(os.path.join(dirpath, fn), encoding="utf-8") as fp:
-                src = fp.read()
-            out.update(re.findall(r'action\s*==\s*"([a-z][a-z0-9_]*)"', src))
-            out.update(re.findall(r'send_cmd\(\s*"([a-z][a-z0-9_]*)"', src))
+    # 기능 패키지는 한 디렉터리에 모여 있지 않다(pytmux-805 S06) — 목록의 정본
+    # `plugins.PLUGIN_MODULES` 가 가리키는 패키지 디렉터리를 훑는다.
+    from pytmuxlib import plugins  # noqa: E402
+    paths = []
+    for mod in plugins.PLUGIN_MODULES:
+        base = os.path.join(root, *mod.split("."))
+        if not os.path.isdir(base):
+            sys.exit(f"기능 패키지를 못 찾았다: {base}")
+        for dirpath, _dirs, files in os.walk(base):
+            paths.extend(os.path.join(dirpath, fn) for fn in files if fn.endswith(".py"))
+    for path in paths:
+        with open(path, encoding="utf-8") as fp:
+            src = fp.read()
+        out.update(re.findall(r'action\s*==\s*"([a-z][a-z0-9_]*)"', src))
+        out.update(re.findall(r'send_cmd\(\s*"([a-z][a-z0-9_]*)"', src))
     return out
 
 

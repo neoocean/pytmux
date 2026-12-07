@@ -18,7 +18,7 @@ unix 소켓으로 게시하고, `ssh -R <원격소켓>:<로컬소켓>` 로 역�
 판정하므로 별도 인코딩이 필요 없다. 새 클라가 붙으면 현재 상태를 **즉시 1줄** 보낸다.
 
 사용법(로컬 머신에서):
-    python <pytmux>/pytmuxlib/plugins/ime-indicator/imeagent.py --sock /tmp/pytmux-ime.sock
+    python <pytmux>/pytmuxlib/ime/imeagent.py --sock /tmp/pytmux-ime.sock
     ssh -R /tmp/pytmux-ime.sock:/tmp/pytmux-ime.sock remote   # StreamLocalBindUnlink yes
     # 원격에서: export PYTMUX_IME_SOCK=/tmp/pytmux-ime.sock && pytmux
 

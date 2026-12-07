@@ -45,7 +45,8 @@ RETIRED = (
 
 
 def _plugin(name):
-    return importlib.import_module(f"pytmuxlib.plugins.{name}").PLUGIN
+    import harness
+    return harness.feature_module(name).PLUGIN
 
 
 def _runnable(reg, name, args=()):
@@ -116,7 +117,7 @@ async def test_rec_maps_capture_names_to_the_action_the_server_takes():
 async def test_the_canon_client_uses_the_same_table_as_the_server():
     """정본이 표를 거치지 않고 자기 규칙을 갖고 있으면 **두 표가 갈린다** — 갈리는
     순간 명령은 조용히 아무 일도 안 한다(이 결함이 생긴 경위 그대로)."""
-    from pytmuxlib.plugins.rec import clientside
+    from pytmuxlib.rec import clientside
     app = MagicMock()
     assert clientside.handle_command(app, "capture-output", ["on"]) is True
     app.send_cmd.assert_called_once_with("set_capture", value=True)
@@ -327,12 +328,13 @@ async def test_building_a_screen_spec_never_reaches_for_textual():
     돈다). 실제로 이 규칙은 한 번 깨져 있었다 — 모델 후보를 `screens.py` 의 클래스
     속성에서 읽고 있었다(pytmux-35)."""
     import os
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    import harness
     bad = []
     for rel in ("claude-code/screenspec.py", "claude-code/cmdmap.py",
                 "claude-name-sync/screenspec.py", "rec/cmdmap.py",
                 "claude-prompt-history/cmdmap.py", "ime-indicator/cmdmap.py"):
-        src = open(os.path.join(root, "pytmuxlib", "plugins", rel),
+        feat, fname = rel.split("/")
+        src = open(os.path.join(harness.feature_dir(feat), fname),
                    encoding="utf-8").read()
         for line in src.splitlines():
             s = line.strip()

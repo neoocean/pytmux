@@ -45,7 +45,7 @@ def _text_rows(cells):
 # 하이픈 디렉토리(ime-indicator)라 일반 import 불가 — importlib 로 모듈을 가져온다.
 import importlib  # noqa: E402
 
-_pkg = importlib.import_module("pytmuxlib.plugins.ime-indicator")
+_pkg = importlib.import_module("pytmuxlib.ime")
 PLUGIN = _pkg.PLUGIN
 
 
@@ -80,7 +80,7 @@ class _Ev:
 # 그 함수가 지키던 규칙을 **자리 셈 쪽에서** 그대로 잰다. 규칙을 지운 것이 아니라
 # 사는 곳이 바뀌었다.
 
-_cells = importlib.import_module("pytmuxlib.plugins.ime-indicator.cells")
+_cells = importlib.import_module("pytmuxlib.ime.cells")
 
 
 async def test_badge_is_right_aligned_and_counts_wide_chars():
@@ -245,7 +245,7 @@ class _NoSession:
 
 
 # ---- 3.5) §10-B OS 실측(macOS TIS) 경로 — 전부 스텁(환경 비의존) ----
-_oskbd = importlib.import_module("pytmuxlib.plugins.ime-indicator.oskbd")
+_oskbd = importlib.import_module("pytmuxlib.ime.oskbd")
 
 
 def _stub_source(sid):
@@ -394,7 +394,7 @@ async def test_the_two_clients_poll_the_ime_at_the_same_rate():
     두면 그 셋이 갈릴 뿐이다.
     """
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    canon = os.path.join(root, "pytmuxlib", "plugins", "ime-indicator", "__init__.py")
+    canon = os.path.join(root, "pytmuxlib", "ime", "__init__.py")
     with open(canon, encoding="utf-8") as fh:
         canon_src = fh.read()
     # 정본은 `si = getattr(app, "set_interval", None)` 로 한 번 감싼 뒤 부른다 —
@@ -656,7 +656,7 @@ async def test_agent_subprocess_binds_and_accepts_connection():
     import subprocess
     import sys as _sys
     import tempfile
-    agent = importlib.import_module("pytmuxlib.plugins.ime-indicator.imeagent")
+    agent = importlib.import_module("pytmuxlib.ime.imeagent")
     d = tempfile.mkdtemp()
     path = os.path.join(d, "ime.sock")
     proc = subprocess.Popen(
@@ -815,7 +815,7 @@ import shutil          # noqa: E402
 import socket          # noqa: E402
 import tempfile        # noqa: E402
 
-_imeagent = importlib.import_module("pytmuxlib.plugins.ime-indicator.imeagent")
+_imeagent = importlib.import_module("pytmuxlib.ime.imeagent")
 
 
 async def test_imeagent_unlink_stale_guards_squat():
@@ -882,12 +882,12 @@ async def test_oskbd_drain_parses_line_after_newline():
 
 def _ime():
     import importlib
-    return importlib.import_module("pytmuxlib.plugins.ime-indicator").PLUGIN
+    return importlib.import_module("pytmuxlib.ime").PLUGIN
 
 
 def _cells_mod():
     import importlib
-    return importlib.import_module("pytmuxlib.plugins.ime-indicator.cells")
+    return importlib.import_module("pytmuxlib.ime.cells")
 
 
 _PANE = {"id": 1, "x": 0, "y": 0, "w": 40, "h": 10}

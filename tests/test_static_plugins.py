@@ -2,8 +2,9 @@
 
 # 무엇을 재나
 
-- **정적 목록**: `plugins.PLUGIN_NAMES` 가 실리는 것의 전부이고, 디렉터리에 있는 기능 패키지와
-  정확히 같다(새 디렉터리를 만들고 목록에 안 적으면 운다 — 조용히 안 실리는 길을 막는다).
+- **정적 목록**: `plugins.PLUGIN_MODULES` 가 실리는 것의 전부이고, `pytmuxlib` 아래에서 `PLUGIN` 을
+  정의하는 패키지와 정확히 같다(새 기능 패키지를 만들고 목록에 안 적으면 운다 — 조용히 안 실리는
+  길을 막는다). 기능이 `pytmuxlib/<이름>/` 으로 이사한 뒤(pytmux-805 S06)로 값은 모듈 경로다.
 - **시끄러운 실패**: 목록에 적힌 기능의 import 가 깨지면(문법 오류) `load()` 가 예외를 올린다.
   종전 `_discover()` 는 그것을 삼켜 그 기능만 조용히 빠졌다.
 - **정적 상속**: `Server` 의 베이스에 Claude·REC 믹스인이 이름으로 서 있고, 레지스트리를 갈아끼워도
@@ -20,20 +21,39 @@ import harness
 from pytmuxlib import plugins
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUGIN_DIR = os.path.join(ROOT, "pytmuxlib", "plugins")
+PKG_DIR = os.path.join(ROOT, "pytmuxlib")
+
+#: S04 가 굳힌 훅 순회 차례(옛 `plugins/` 디렉터리 이름 정렬). 이사(S06·S07)는 이 차례를 못 바꾼다.
+_HOOK_ORDER = [
+    "blocks", "calendar", "claude-code", "claude-exit-bang", "claude-name-sync",
+    "claude-prompt-history", "claude-resume", "claude-token-usage-view", "clock",
+    "ime-indicator", "mdir", "ncd", "p4-show-submitted-changelists", "rec",
+]
+
+
+def _feature_packages_on_disk():
+    """`pytmuxlib` 아래에서 모듈 최상위에 `PLUGIN =` 을 둔 패키지의 모듈 경로."""
+    found = []
+    for dirpath, dirnames, filenames in os.walk(PKG_DIR):
+        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        if "__init__.py" not in filenames:
+            continue
+        with open(os.path.join(dirpath, "__init__.py"), encoding="utf-8") as f:
+            if not any(line.startswith(("PLUGIN =", "PLUGIN=")) for line in f):
+                continue
+        rel = os.path.relpath(dirpath, ROOT)
+        found.append(rel.replace(os.sep, "."))
+    return sorted(found)
 
 
 async def test_the_static_list_is_exactly_the_feature_packages():
-    on_disk = sorted(
-        name for name in os.listdir(PLUGIN_DIR)
-        if os.path.isfile(os.path.join(PLUGIN_DIR, name, "__init__.py")))
-    assert list(plugins.PLUGIN_NAMES) == on_disk, (
-        "정적 목록과 디렉터리가 갈렸다 — 새 기능이면 PLUGIN_NAMES 에 적을 것",
-        plugins.PLUGIN_NAMES, on_disk)
-    # 차례는 종전 훑기(이름 정렬)와 같다 — 훅 순회 차례가 그 위에 서 있다.
-    assert list(plugins.PLUGIN_NAMES) == sorted(plugins.PLUGIN_NAMES)
+    on_disk = _feature_packages_on_disk()
+    assert sorted(plugins.PLUGIN_MODULES) == on_disk, (
+        "정적 목록과 기능 패키지가 갈렸다 — 새 기능이면 PLUGIN_MODULES 에 적을 것",
+        plugins.PLUGIN_MODULES, on_disk)
+    # 차례는 종전 훑기(옛 디렉터리 이름 정렬)와 같다 — 훅 순회 차례가 그 위에 서 있다.
     names = [getattr(p, "name", "") for p in plugins.load().plugins]
-    assert names == list(plugins.PLUGIN_NAMES), names
+    assert names == _HOOK_ORDER, names
 
 
 async def test_the_loader_no_longer_scans_the_directory():
@@ -55,7 +75,8 @@ async def test_a_broken_feature_fails_loudly():
         try:
             plugins.__path__.append(tmp)
             with harness.patched(plugins,
-                                 PLUGIN_NAMES=plugins.PLUGIN_NAMES + ("zz-broken",)):
+                                 PLUGIN_MODULES=plugins.PLUGIN_MODULES
+                                 + ("pytmuxlib.plugins.zz-broken",)):
                 try:
                     plugins.load()
                 except SyntaxError:
@@ -68,7 +89,8 @@ async def test_a_broken_feature_fails_loudly():
 
 
 async def test_a_listed_name_without_a_package_fails_loudly():
-    with harness.patched(plugins, PLUGIN_NAMES=plugins.PLUGIN_NAMES + ("no-such-feature",)):
+    with harness.patched(plugins, PLUGIN_MODULES=plugins.PLUGIN_MODULES
+                         + ("pytmuxlib.no_such_feature",)):
         try:
             plugins.load()
         except ImportError:

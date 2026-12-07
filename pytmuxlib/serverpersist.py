@@ -1087,7 +1087,7 @@ class ServerPersistMixin:
         for c in list(self.clients):
             self._spawn(self._send_to(c, dict(note)), "persist_notice")
         # 비-PTY fd(캡처 파일 등) 정리 — 새 이미지가 다시 연다. master fd 는 보존.
-        self.plugins.server_shutdown(self)   # REC 캡처 파일 닫기 등(plugins/rec)
+        self.plugins.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
         argv = proc.server_argv(self.sock_path) + ["--resume",
                                                    self.resume_state_path]
         # write_msg 가 flush 될 짧은 틈을 준 뒤 execv(같은 이벤트 루프 틱이 아님).

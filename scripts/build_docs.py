@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import html
 import io
 import os
@@ -118,6 +119,40 @@ SECTIONS: list[tuple[str, str]] = [
 SECTION_ORDER = {name: i for i, (name, _) in enumerate(SECTIONS)}
 
 
+def _plugin_dirs() -> dict[str, str]:
+    """`{저장소 상대 디렉터리: 옛 플러그인 이름}` — 기능 목록 `PLUGIN_MODULES` 에서 **소스로** 읽는다.
+
+    기능 패키지는 `pytmuxlib/plugins/` 밖으로 이사했다(pytmux-805 S06). 디렉터리 접두로만
+    분류하면 이사한 README 가 「기타」로 샌다. 옛 이름은 정렬 순서를 지키는 데 쓴다 —
+    이사 전 이 섹션은 `plugins/` 아래 디렉터리 이름 순이었다."""
+    old_names = {"pytmuxlib.ime": "ime-indicator",
+                 "pytmuxlib.p4changes": "p4-show-submitted-changelists"}
+    try:
+        with open(os.path.join(REPO, "pytmuxlib", "plugins", "__init__.py"), encoding="utf-8") as fp:
+            tree = ast.parse(fp.read())
+    except (OSError, SyntaxError):
+        return {}
+    mods = ()
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "PLUGIN_MODULES" for t in node.targets):
+            mods = ast.literal_eval(node.value)
+    return {m.replace(".", "/"): old_names.get(m, m.split(".")[-1]) for m in mods}
+
+
+_PLUGIN_DIRS = _plugin_dirs()
+
+
+def _plugin_of(d: str) -> str | None:
+    """문서 디렉터리 → 그 기능의 옛 플러그인 이름(기능 문서가 아니면 `None`)."""
+    for pdir, old in _PLUGIN_DIRS.items():
+        if d == pdir or d.startswith(pdir + "/"):
+            return old
+    if d.startswith("pytmuxlib/plugins"):
+        return d[len("pytmuxlib/plugins/"):].split("/")[0]
+    return None
+
+
 def classify(rel: str) -> str:
     """저장소 상대 경로 → 섹션 이름. 규칙 순서가 곧 우선순위다."""
     base = os.path.basename(rel)
@@ -130,7 +165,7 @@ def classify(rel: str) -> str:
         return "시작하기"
     if rel == "MEMORY.md" or d == "memory":
         return "에이전트 메모"
-    if d.startswith("pytmuxlib/plugins"):
+    if _plugin_of(d) is not None:
         return "플러그인"
     if d.startswith("tests") or d.startswith("tools") or d.startswith(".claude") or d.startswith("scripts"):
         return "테스트 · 도구"
@@ -189,8 +224,8 @@ def sort_key_for(doc: Doc) -> tuple:
         if m:
             y, mo, d, suf = m.groups()
             inv = 99999999 - int(f"{y}{mo}{d}")
-            return (rank, f"{inv:08d}", suf, stem)
-    return (rank, stem.lower(), "", stem)
+            return (rank, f"{inv:08d}", suf, stem, "")
+    return (rank, stem.lower(), "", stem, _plugin_of(os.path.dirname(doc.src)) or "")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

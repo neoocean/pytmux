@@ -19,7 +19,7 @@ import harness  # noqa: F401  (sys.path 주입)
 from pytmuxlib import proc
 from run import skip
 
-_pkg = importlib.import_module("pytmuxlib.plugins.ncd")
+_pkg = importlib.import_module("pytmuxlib.ncd")
 PLUGIN = _pkg.PLUGIN
 
 
@@ -373,7 +373,7 @@ async def test_ncd_never_wears_a_colour_its_own_screen_does_not_have():
         from run import skip
         skip("client/scripts/gen_row_tags.py 가 없다 — 정본 색표를 뽑을 자리가 없는 트리")
         return
-    screen = os.path.join(root, "pytmuxlib", "plugins", "ncd", "screen.py")
+    screen = os.path.join(root, "pytmuxlib", "ncd", "screen.py")
     with open(screen, encoding="utf-8") as f:
         src = f.read()
     palette = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{6}", src)}
@@ -423,7 +423,7 @@ def _windows(drives=("C:\\", "D:\\"), seen=None):
     `seen` 을 주면 `_list_dirs` 가 받은 경로를 거기 적는다 — **안 읽었다**를 재는 데
     쓴다(연결 안 된 드라이브를 잎 판정 하나 때문에 열면 화면이 멎는다)."""
     import ntpath
-    server = importlib.import_module("pytmuxlib.plugins.ncd.server")
+    server = importlib.import_module("pytmuxlib.ncd.server")
 
     def _list(p):
         # 진짜 `scandir` 처럼 굴어야 한다: Windows 파일시스템은 **대소문자를 안 가리고**,

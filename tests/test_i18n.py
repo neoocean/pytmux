@@ -235,7 +235,7 @@ async def test_en_catalog_has_no_hangul_leak():
               "claude-token-usage-view", "p4-show-submitted-changelists"):
         for sub in ("", "clientstatus", "screens", "render", "__init__",
                     "clientside", "overlay", "screen"):
-            name = f"pytmuxlib.plugins.{p}" + (f".{sub}" if sub else "")
+            name = harness.feature_modname(p, sub or None)
             try:
                 importlib.import_module(name)
             except Exception:
@@ -266,7 +266,7 @@ async def test_every_ko_key_has_en_entry():
               "claude-token-usage-view", "p4-show-submitted-changelists"):
         for sub in ("", "clientstatus", "screens", "render", "__init__",
                     "clientside", "overlay", "screen"):
-            name = f"pytmuxlib.plugins.{p}" + (f".{sub}" if sub else "")
+            name = harness.feature_modname(p, sub or None)
             try:
                 importlib.import_module(name)
             except Exception:
@@ -428,10 +428,9 @@ async def test_every_word_the_server_speaks_is_registered_where_the_server_reads
                 used.setdefault(k, set()).add(fp)
         i18n = importlib.import_module("pytmuxlib.i18n")
         # 서버가 무는 만큼만 싣는다 — 플러그인 레지스트리가 하는 그대로.
-        for name in sorted(os.listdir(os.path.join("pytmuxlib", "plugins"))):
-            d = os.path.join("pytmuxlib", "plugins", name)
-            if os.path.isdir(d) and os.path.exists(os.path.join(d, "__init__.py")):
-                importlib.import_module("pytmuxlib.plugins." + name)
+        from pytmuxlib import plugins as _plugins
+        for name in _plugins.PLUGIN_MODULES:
+            importlib.import_module(name)
         leaked = [m for m in sys.modules if m.startswith("textual")]
         assert not leaked, "탐침이 Textual 을 물어 버렸다: %r" % leaked[:3]
         missing = sorted(k for k in used if i18n.t(k) == k)

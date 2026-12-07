@@ -12,6 +12,7 @@
     python/python312.zip!<모듈>       stdlib 압축본 안의 모듈 (Windows embeddable)
     python/<파일>.pyd · .dll          확장·DLL (Windows)
     pytmux/<최상위>                    pytmux 자체·서버 의존
+    pytmux/pytmuxlib/<하위 패키지>      기능 패키지(mdir·ncd·…) — 최상위 모듈은 pytmux/pytmuxlib
     그 밖                              첫 두 경로 마디
 
     python3 client/scripts/runtime_inventory.py client/target/runtime/macos-arm64.bin
@@ -75,6 +76,10 @@ def group_of(rel: str) -> str:
         return f"win-native/{parts[-1]}"
     if rel.startswith("pytmux/pytmuxlib/plugins/") and len(parts) > 4:
         return f"pytmux/plugins/{parts[3]}"
+    # 기능 패키지는 `pytmuxlib/<이름>/` 으로도 산다(pytmux-805 S06 — mdir·ncd·blocks·…).
+    # 하위 패키지는 따로 세고, 최상위 모듈만 `pytmux/pytmuxlib` 한 덩어리로 묶는다.
+    if rel.startswith("pytmux/pytmuxlib/") and len(parts) > 3:
+        return f"pytmux/pytmuxlib/{parts[2]}"
     if rel.startswith("pytmux/") and len(parts) > 2:
         return f"pytmux/{parts[1]}"
     return "/".join(parts[:2])

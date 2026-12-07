@@ -133,7 +133,7 @@ def canon_rows(scratch):
     import asyncio
     from pytmuxlib import clientscreens as cs, clientcmd, keymap
     from pytmuxlib.client import build_client_app
-    from pytmuxlib.plugins.blocks import clientside as blocks_side
+    from pytmuxlib.blocks import clientside as blocks_side
 
     cfg = os.path.join(scratch, "config")
     from pytmuxlib import i18n

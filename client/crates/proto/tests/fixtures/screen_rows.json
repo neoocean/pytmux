@@ -47,16 +47,16 @@
       "pytmuxlib/plugins/claude-name-sync/screenspec.py"
     ],
     "list": [
+      "pytmuxlib/mdir/__init__.py",
+      "pytmuxlib/ncd/__init__.py",
+      "pytmuxlib/p4changes/__init__.py",
       "pytmuxlib/plugins/claude-code/screenspec.py",
       "pytmuxlib/plugins/claude-code/turnspanel.py",
       "pytmuxlib/plugins/claude-prompt-history/__init__.py",
-      "pytmuxlib/plugins/claude-resume/__init__.py",
-      "pytmuxlib/plugins/mdir/__init__.py",
-      "pytmuxlib/plugins/ncd/__init__.py",
-      "pytmuxlib/plugins/p4-show-submitted-changelists/__init__.py"
+      "pytmuxlib/plugins/claude-resume/__init__.py"
     ],
     "panel": [
-      "pytmuxlib/plugins/mdir/__init__.py"
+      "pytmuxlib/mdir/__init__.py"
     ],
     "table": [
       "pytmuxlib/plugins/claude-code/screenspec.py",

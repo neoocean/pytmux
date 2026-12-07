@@ -31,7 +31,7 @@ def enabled(server) -> bool:
 def shell_launch(server, argv, env, is_windows=None):
     """argv(셸 하나, 대화형)·env 를 통합이 실린 모양으로. 해당 없으면 argv 를 그대로 돌려준다."""
     if is_windows is None:
-        from ... import pty_backend
+        from .. import pty_backend
         is_windows = pty_backend.IS_WINDOWS
     if is_windows or len(argv) != 1 or not enabled(server):
         return argv

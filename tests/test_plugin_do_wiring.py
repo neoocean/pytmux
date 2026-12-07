@@ -594,15 +594,39 @@ def _takes(accepts, sid, do):
 _CACHE = {}
 
 
+def _package_dirs():
+    """`[(꾸러미 이름, 디렉터리)]` — **기능 목록(`PLUGIN_MODULES`) 전부** + `plugins/` 아래 디렉터리.
+
+    기능 패키지는 `plugins/` 밖으로 이사했다(pytmux-805 S06). 디렉터리만 훑으면 이사한 것이
+    조용히 빠져 모집단이 줄므로 목록은 정본에서 **소스로 읽는다**(`harness`·`plugins` 를
+    import 하지 않는다 — 위 ⛔). 이름은 모듈 경로의 마지막 마디다(`pytmuxlib.rec` → `rec`)."""
+    with open(os.path.join(PLUGINS, "__init__.py"), encoding="utf-8") as fp:
+        tree = ast.parse(fp.read())
+    mods = None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "PLUGIN_MODULES" for t in node.targets):
+            mods = ast.literal_eval(node.value)
+    assert mods, "PLUGIN_MODULES 를 못 읽었다 — 기능 목록 없이는 모집단을 못 센다"
+    found = {}
+    for name in sorted(os.listdir(PLUGINS)):
+        pkg = os.path.join(PLUGINS, name)
+        if os.path.isdir(pkg):
+            found[name] = pkg
+    for mod in mods:
+        parts = mod.split(".")
+        found.setdefault(parts[-1], os.path.join(ROOT, *parts))
+    for mod in mods:
+        assert os.path.isdir(os.path.join(ROOT, *mod.split("."))),             f"{mod} 의 디렉터리가 없다 — 목록과 트리가 어긋났다"
+    return sorted(found.items())
+
+
 def _packages():
     """`{꾸러미 이름: [(상대경로, 트리, 모듈상수), …]}` — 파싱 실패는 삼키지 않는다."""
     if "pkgs" in _CACHE:
         return _CACHE["pkgs"]
     out = {}
-    for name in sorted(os.listdir(PLUGINS)):
-        pkg = os.path.join(PLUGINS, name)
-        if not os.path.isdir(pkg):
-            continue
+    for name, pkg in _package_dirs():
         trees = []
         for dirpath, _dirs, files in os.walk(pkg):
             for fn in sorted(files):

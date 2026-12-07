@@ -285,7 +285,7 @@ class ServerTreeMixin:
 
     # ---- ncd (Norton Change Directory 풍 디렉토리 트리) ----
     # ncd 디렉토리 나열·조상 사슬·응답 메시지 로직은 모두 플러그인으로 옮겼다
-    # (pytmuxlib/plugins/ncd/server.py). 서버는 알 수 없는 action(request_nc_list)을
+    # (pytmuxlib/ncd/server.py). 서버는 알 수 없는 action(request_nc_list)을
     # plugins.handle_server_request 로 위임하고, 플러그인은 여기 남은 범용 헬퍼
     # (_resolve_start_cwd→_pane_cwd)만 빌린다. 플러그인 디렉토리를 지우면 이 기능은
     # 조용히 사라진다(서버는 그 action 에 회신하지 않는다).

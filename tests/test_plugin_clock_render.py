@@ -14,7 +14,7 @@ from datetime import datetime
 import harness  # noqa: F401  (경로 설정)
 from rich.style import Style
 
-from pytmuxlib.plugins.clock.render import draw_clock_overlay
+from pytmuxlib.overlays.clock.render import draw_clock_overlay
 
 # 의미 색 이름 → 실제 색. 정본은 `theme_color(app, name)` 을 넘긴다(클라 테마가 권위).
 _theme = {"success": "green", "foreground": "white"}.get

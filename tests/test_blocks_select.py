@@ -16,7 +16,7 @@ from textual.events import Key
 
 import harness
 from harness import make_app, server_only, teardown, wait_until
-from pytmuxlib.plugins.blocks.segment import row_span
+from pytmuxlib.blocks.segment import row_span
 
 
 async def _with_app(coro, size=(60, 20)):
@@ -495,7 +495,7 @@ async def test_deleting_the_plugin_leaves_no_stranded_mode():
 # 정본에도 없던 표면이라 **정본에 먼저**(pytmux-185 · INV1) — GUI 는 같은 CL 에서
 # 같은 규칙(`proto::blocks::sticky_at`)으로 선다.
 
-from pytmuxlib.plugins.blocks.segment import sticky_at  # noqa: E402
+from pytmuxlib.blocks.segment import sticky_at  # noqa: E402
 
 _TWO = [{"cmd": "ls", "state": "done", "exit": 0, "start": 0, "end": 3},
         {"cmd": "make", "state": "running", "start": 4}]
@@ -608,7 +608,7 @@ async def test_summary_opens_a_read_panel_listing_the_blocks_with_the_same_badge
     """`summary` 는 활성 패널의 블록을 **읽는 판**(InfoScreen)으로 띄운다 — 네이티브 클라의
     `Screen::Summary` 와 같은 손(아무 키나 닫기 · ↑↓ 굴리기)이고 표식도 같은 표다
     (`proto::blocks::badge` — ok · err · ?? · ··· · … · ❯)."""
-    from pytmuxlib.plugins.blocks.clientside import _badge, summary_lines
+    from pytmuxlib.blocks.clientside import _badge, summary_lines
     assert _badge({"state": "done", "exit": 0}) == "ok"
     assert _badge({"state": "done", "exit": 2}) == "err"
     assert _badge({"state": "done"}) == "??"
@@ -643,7 +643,7 @@ async def test_summary_opens_a_read_panel_listing_the_blocks_with_the_same_badge
 
 async def test_blocks_message_normalizes_only_invalid_turn_fields():
     from types import SimpleNamespace
-    from pytmuxlib.plugins.blocks import clientside
+    from pytmuxlib.blocks import clientside
 
     app = SimpleNamespace()
     clientside.attach_client(app)
@@ -803,7 +803,7 @@ async def test_sticky_and_pinned_prompt_bars_win_over_block_bands():
         assert (pane, y) in app._block_bands or pane in app._block_sticky
         # 스티키 판정에 같은 시작 행이 걸치면 바가 비킨다. 바가 실제로 덮는
         # 행의 우선순위는 같은 프레임에 그린 바 표를 기준으로 잰다.
-        with patch("pytmuxlib.plugins.blocks.clientside.sticky_at", return_value=0):
+        with patch("pytmuxlib.blocks.clientside.sticky_at", return_value=0):
             app._composite()
         assert (pane, y) not in app._block_bands and (pane, y + 4) in app._block_bands
         assert "▲" in "".join(ch for ch, _ in app.view._cells[y][x:x + rect["w"]])

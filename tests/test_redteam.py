@@ -237,8 +237,8 @@ async def test_loop_alive_ncd_find_offloaded():
     루프에서 돌았다. 스피드서치는 **키스트로크마다** 요청하므로 'documents' 한 번
     타이핑에 누적 ~11초 전면 정지. 게다가 request_nc_find 는 `_REMOTE_RELAY_ACTIONS`
     라 하류 사용자의 타이핑이 **상류 서버 전체**를 얼렸다(신뢰경계를 넘는 DoS)."""
-    import pytmuxlib.plugins.ncd.server as ncds
-    from pytmuxlib.plugins.ncd import PLUGIN
+    import pytmuxlib.ncd.server as ncds
+    from pytmuxlib.ncd import PLUGIN
 
     orig = ncds.nc_find_msg
     ncds.nc_find_msg = lambda *a, **k: (time.sleep(_SLOW),
@@ -258,8 +258,8 @@ async def test_loop_alive_ncd_find_offloaded():
 
 async def test_loop_alive_ncd_list_offloaded():
     """[LOOP-1 회귀] ncd 목록(초기 진입·노드 펼치기)도 루프를 막지 않는다."""
-    import pytmuxlib.plugins.ncd.server as ncds
-    from pytmuxlib.plugins.ncd import PLUGIN
+    import pytmuxlib.ncd.server as ncds
+    from pytmuxlib.ncd import PLUGIN
 
     orig = ncds.nc_list_fs
     ncds.nc_list_fs = lambda *a, **k: (time.sleep(_SLOW),
@@ -283,9 +283,9 @@ async def test_loop_alive_p4_hooks_offloaded():
     서버가 최대 20초 정지했다(list 는 8초×2)."""
     import importlib
     p4mod = importlib.import_module(
-        "pytmuxlib.plugins.p4-show-submitted-changelists")
+        "pytmuxlib.p4changes")
     p4srv = importlib.import_module(
-        "pytmuxlib.plugins.p4-show-submitted-changelists.server")
+        "pytmuxlib.p4changes.server")
 
     o_list, o_desc = p4srv.list_changes_msg, p4srv.describe_msg
     p4srv.list_changes_msg = lambda *a, **k: (time.sleep(_SLOW),
@@ -309,8 +309,8 @@ async def test_loop_alive_p4_hooks_offloaded():
 async def test_loop_alive_mdir_offloaded():
     """[LIV-1/2 회귀, 2026-07-16] mdir fs I/O 는 루프를 막지 않는다(이미 고쳐진 것을
     배터리에 편입해 되돌아가지 못하게 못박는다)."""
-    import pytmuxlib.plugins.mdir.server as mds
-    from pytmuxlib.plugins.mdir import PLUGIN
+    import pytmuxlib.mdir.server as mds
+    from pytmuxlib.mdir import PLUGIN
 
     orig = mds.mdir_list_fs
     mds.mdir_list_fs = lambda *a, **k: (time.sleep(_SLOW),

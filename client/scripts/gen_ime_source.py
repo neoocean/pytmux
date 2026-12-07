@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """입력 소스 ID → 한/영 판정 답지 생성기(pytmux-590).
 
-정본 `plugins/ime-indicator/oskbd.py` 의 `is_korean`·`parse_fcitx5`·`parse_ibus` 를 **직접
+정본 `pytmuxlib/ime/oskbd.py` 의 `is_korean`·`parse_fcitx5`·`parse_ibus` 를 **직접
 호출**한다. GUI 는 같은 판정을 `base::ime_source` 로 하고(OS 에 묻는 것만 gui `ime.rs`),
 둘이 같은 답을 내는지 `proto/tests/ime_source_conformance.rs` 가 잰다.
 
@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PYTMUX = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, PYTMUX)
 
-oskbd = importlib.import_module("pytmuxlib.plugins.ime-indicator.oskbd")
+oskbd = importlib.import_module("pytmuxlib.ime.oskbd")
 
 SOURCE_IDS = [
     "com.apple.keylayout.ABC",

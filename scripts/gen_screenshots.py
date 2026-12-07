@@ -461,7 +461,7 @@ def _blocks_shell_zdot():
         os.chmod(p, os.stat(p).st_mode | _stat.S_IXUSR)
     zdot = os.path.join(root, "zdot")
     os.makedirs(zdot)
-    integ = os.path.join(_UNIT, "pytmuxlib", "plugins", "blocks", "shell-integration.sh")
+    integ = os.path.join(_UNIT, "pytmuxlib", "blocks", "shell-integration.sh")
     with open(os.path.join(zdot, ".zshrc"), "w", encoding="utf-8") as f:
         f.write("PROMPT='user@host %1~ %# '\nRPROMPT=''\nunset HISTFILE\n"
                 f"source '{integ}'\n"
@@ -496,7 +496,7 @@ async def blocks_summary(app, pilot):
     """블록 요약 판(`summary` · pytmux-538) — 활성 패널의 블록 목록(표식 · 명령 · cwd)."""
     from importlib import import_module
     await _blocks_session(app, pilot)
-    import_module("pytmuxlib.plugins.blocks.clientside").open_summary(app)
+    import_module("pytmuxlib.blocks.clientside").open_summary(app)
     await pilot.pause(0.6)
 
 
@@ -547,7 +547,7 @@ async def p4_changes(app, pilot):
     # p4 changes 응답 대신). 외형(풀스크린·CL/시각/사용자/설명 열·시안 보더)은 동일.
     from importlib import import_module
     screen = import_module(
-        "pytmuxlib.plugins.p4-show-submitted-changelists.screen")
+        "pytmuxlib.p4changes.screen")
     rows = [
         {"change": "58694", "when": "2026/06/13", "user": "dev",
          "desc": "docs: IMPROVEMENT stale 헤딩 5건 정정"},
@@ -571,7 +571,7 @@ async def p4_describe(app, pilot):
     # 경로)로 채운다. 외형(목록 위 중앙 모달·이중 보더·@CL 제목·스크롤 본문)은 동일.
     from importlib import import_module
     screen = import_module(
-        "pytmuxlib.plugins.p4-show-submitted-changelists.screen")
+        "pytmuxlib.p4changes.screen")
     rows = [
         {"change": "58694", "when": "2026/06/13", "user": "dev",
          "desc": "docs: IMPROVEMENT stale 헤딩 5건 정정"},
@@ -866,7 +866,7 @@ async def ncd(app, pilot):
     # 경로·디렉토리 이름이 노출되지 않도록, 실서버 nc_list 응답 대신 **합성 트리**
     # (가상의 /home/user/…)를 직접 NcdScreen 에 넣어 띄운다. 기능·외형(DOS 블루 패널·
     # 시안 선택 막대·루트→cwd 펼침·찾기 안내줄)은 실제와 동일하다.
-    from pytmuxlib.plugins.ncd.screen import NcdScreen
+    from pytmuxlib.ncd.screen import NcdScreen
     cwd = "/home/user/projects/webapp"
     chain = [
         ("/", ["/home", "/etc", "/opt", "/usr", "/var"]),
@@ -908,7 +908,7 @@ def _mdir_msg():
 
 def _mdir_screen():
     from importlib import import_module
-    return import_module("pytmuxlib.plugins.mdir.screen")
+    return import_module("pytmuxlib.mdir.screen")
 
 
 async def _mdir_cursor_to(app, pilot, name: str):
@@ -962,7 +962,7 @@ async def mdir_archive(app, pilot):
 
 async def mdir_tree(app, pilot):
     # mdir F10 → ncd 트리 연동 — 트리에서 고른 디렉토리로 mdir 이 이동한다.
-    from pytmuxlib.plugins.ncd.screen import NcdScreen
+    from pytmuxlib.ncd.screen import NcdScreen
     scr = _mdir_screen()
     app.push_screen(scr.MdirScreen(_mdir_msg()))
     await pilot.pause(0.3)

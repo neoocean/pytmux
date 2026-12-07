@@ -9,7 +9,7 @@ from datetime import datetime
 import harness  # noqa: F401  (경로 설정)
 from rich.style import Style
 
-from pytmuxlib.plugins.calendar.render import draw_calendar_overlay
+from pytmuxlib.overlays.calendar.render import draw_calendar_overlay
 
 
 def _grid(w, h):
@@ -135,7 +135,7 @@ async def test_calendar_overlay_key_home_returns_to_current_month():
     가 ctrl+v·shift+esc 다음, 스크롤백/패스스루보다 **앞**에서 디스패치) 이를 고정하는
     가드 — 라이브에서 안 되면 이 디스패치 순서/활성 패널 매칭을 점검."""
     import importlib
-    cal = importlib.import_module("pytmuxlib.plugins.calendar")
+    cal = importlib.import_module("pytmuxlib.overlays.calendar")
 
     class _Ev:
         def __init__(self, key, character=None):

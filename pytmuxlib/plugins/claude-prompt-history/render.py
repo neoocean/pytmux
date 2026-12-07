@@ -210,7 +210,7 @@ def draw_pinned(app, cells, W, H):
     # 왜 pytmux 가 그리나
 
     claude 자신의 스티키 바(fullscreen 렌더러)는 뷰포트가 위로 굴러 있을 때만 서고,
-    블록 스티키 바(`plugins/blocks`)도 pytmux 스크롤 중에만 선다. 「항상」은 앱이 줄 수
+    블록 스티키 바(`blocks`)도 pytmux 스크롤 중에만 선다. 「항상」은 앱이 줄 수
     없어 여기서 낸다. 재료는 이미 status 로 와 있는 `ph_panes`(입력 추적 이력)다.
 
     # 비키는 조건 — 같은 것을 두 번 보이지 않게, 더 맞는 바를 가리지 않게

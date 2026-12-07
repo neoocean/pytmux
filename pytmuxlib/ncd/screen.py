@@ -11,7 +11,7 @@ Ctrl+O = 그 디렉토리를 연 새 패널 분할. 결과는 dismiss(("cd"|"new
 빠르고, 위젯 레이아웃 비용이 없다(MultiplexerView 와 같은 방식). 색은 세그먼트 스타일로
 과거 NCD 팔레트(DOS 블루 패널·시안 선택 막대)를 입힌다.
 
-ncd 기능은 플러그인(pytmuxlib/plugins/ncd)으로 분리돼 있다 — 이 디렉토리를 지우면
+ncd 기능은 플러그인(pytmuxlib/ncd)으로 분리돼 있다 — 이 디렉토리를 지우면
 ncd/nc 명령은 프롬프트에서 조용히 사라진다(레지스트리 경유 디스패치)."""
 from __future__ import annotations
 

@@ -1488,9 +1488,9 @@ class _ClaudeCodePlugin:
 
     #: 페더레이션: 이 서버가 업스트림에 붙을 때 광고할 능력. 이게 없으면 업스트림이
     #: 트랜스크립트 꼬리를 안 보내고, 원격 탭을 보는 네이티브 클라는 Claude 뷰가 로컬
-    #: 탭에서만 보이는 비대칭을 겪는다(blocks 와 같은 구조 — `plugins/blocks`).
+    #: 탭에서만 보이는 비대칭을 겪는다(blocks 와 같은 구조 — `blocks`).
     #: `blocks` 도 함께 광고한다 — 원격 탭의 Claude 패널도 턴 경계를 받아야 한다
-    #: (`promptblocks`). 셸 블록만 쓰던 때는 `plugins/blocks` 가 그 자리를 대신했지만,
+    #: (`promptblocks`). 셸 블록만 쓰던 때는 `blocks` 가 그 자리를 대신했지만,
     #: 그 디렉터리를 지우면 Claude 턴까지 조용히 사라졌을 것이다.
     upstream_caps = ("claude", "blocks")
 

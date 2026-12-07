@@ -37,10 +37,16 @@ NL = chr(10)
 
 
 def _plugin_tree(dst):
-    """정본 플러그인만 떠 온 가짜 루트. 생성기는 `<루트>/pytmuxlib/plugins` 만 읽는다."""
+    """정본 기능 패키지만 떠 온 가짜 루트. 생성기는 `<루트>/pytmuxlib/plugins` 와 코어로
+    이사한 기능 패키지(`PLUGIN_MODULES` — pytmux-805 S06)를 읽는다."""
+    ignore = shutil.ignore_patterns("__pycache__")
     src = os.path.join(ROOT, "pytmuxlib", "plugins")
-    shutil.copytree(src, os.path.join(dst, "pytmuxlib", "plugins"),
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(src, os.path.join(dst, "pytmuxlib", "plugins"), ignore=ignore)
+    for name, modname in harness.FEATURE_MODULES.items():
+        if modname.startswith("pytmuxlib.plugins."):
+            continue                                   # 위에서 통째로 떴다
+        parts = modname.split(".")
+        shutil.copytree(harness.feature_dir(name), os.path.join(dst, *parts), ignore=ignore)
     return pathlib.Path(dst)
 
 
@@ -94,6 +100,9 @@ async def test_a_hole_we_could_not_resolve_still_names_its_line():
             "",
         ])
         (pdir / "__init__.py").write_text(src, encoding="utf-8")
+        # 생성기는 기능 목록을 정본 `plugins/__init__.py` 의 `PLUGIN_MODULES` 에서 읽는다.
+        (root / "pytmuxlib" / "plugins" / "__init__.py").write_text(
+            'PLUGIN_MODULES = ("pytmuxlib.plugins.probe",)' + NL, encoding="utf-8")
 
         data = gen_plugin_screens.collect(root)
 

@@ -8,8 +8,8 @@ import tempfile
 
 from harness import make_app, server_only, teardown, wait_until
 
-import pytmuxlib.plugins.mdir.server as mds
-from pytmuxlib.plugins.mdir import _cd_command
+import pytmuxlib.mdir.server as mds
+from pytmuxlib.mdir import _cd_command
 
 
 # ---- 서버: 목록 ----
@@ -370,7 +370,7 @@ async def test_mdir_handle_server_request_offloads_to_executor():
     그 결과가 원래 빌더의 dict 와 같아야 한다(serverio 가 await 해 회신)."""
     import inspect
 
-    from pytmuxlib.plugins.mdir import PLUGIN
+    from pytmuxlib.mdir import PLUGIN
     with tempfile.TemporaryDirectory() as root:
         _w(os.path.join(root, "a.txt"), "A")
         r = PLUGIN.handle_server_request(None, None,
@@ -445,7 +445,7 @@ async def test_mdir_command_requests_list():
 
 async def test_mdir_opens_with_sorted_items_hidden_filtered():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         app.send_cmd = lambda *a, **k: None
         app._run_command("mdir")
         app._dispatch(_msg())
@@ -464,7 +464,7 @@ async def test_mdir_cursor_bar_inverts_item_color():
     막대 배경 == 그 항목의 전경색인지 확인한다.
     """
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         app.send_cmd = lambda *a, **k: None
         app._run_command("mdir")
         app._dispatch(_msg(entries=[_e("sub", d=True), _e("a.txt", s=5),
@@ -492,7 +492,7 @@ async def test_mdir_cursor_bar_inverts_item_color():
 
 async def test_mdir_enter_dir_navigates_and_applies():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -513,7 +513,7 @@ async def test_mdir_enter_dir_navigates_and_applies():
 
 async def test_mdir_dot_parent_selects_child_dir():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -532,7 +532,7 @@ async def test_mdir_dot_parent_selects_child_dir():
 
 async def test_mdir_backspace_parent_and_backslash_root():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -549,7 +549,7 @@ async def test_mdir_backspace_parent_and_backslash_root():
 
 async def test_mdir_f4_cds_pane_and_closes():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         app.send_cmd = lambda *a, **k: None
         inp = []
         app.send_input = lambda data: inp.append(data)
@@ -565,7 +565,7 @@ async def test_mdir_f4_cds_pane_and_closes():
 
 async def test_mdir_shift_enter_splits_at_cursor_dir():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -582,7 +582,7 @@ async def test_mdir_shift_enter_splits_at_cursor_dir():
 
 async def test_mdir_esc_cancels_without_side_effect():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         app.send_cmd = lambda *a, **k: None
         inp = []
         app.send_input = lambda data: inp.append(data)
@@ -598,7 +598,7 @@ async def test_mdir_esc_cancels_without_side_effect():
 
 async def test_mdir_speed_search_and_esc_clears_find_first():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         app.send_cmd = lambda *a, **k: None
         app._run_command("mdir")
         app._dispatch(_msg())
@@ -618,7 +618,7 @@ async def test_mdir_speed_search_and_esc_clears_find_first():
 
 async def test_mdir_space_tags_and_all_toggle():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         app.send_cmd = lambda *a, **k: None
         app._run_command("mdir")
         app._dispatch(_msg())
@@ -641,7 +641,7 @@ async def test_mdir_space_tags_and_all_toggle():
 
 async def test_mdir_copy_flow_prompt_sends_op():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen, MdirPrompt
+        from pytmuxlib.mdir.screen import MdirScreen, MdirPrompt
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -664,7 +664,7 @@ async def test_mdir_copy_flow_prompt_sends_op():
 
 async def test_mdir_delete_confirm_defaults_to_cancel():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen, MdirConfirm
+        from pytmuxlib.mdir.screen import MdirScreen, MdirConfirm
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -689,7 +689,7 @@ async def test_mdir_delete_confirm_defaults_to_cancel():
 
 async def test_mdir_conflict_confirm_resends_with_policy():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen, MdirConfirm
+        from pytmuxlib.mdir.screen import MdirScreen, MdirConfirm
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -712,7 +712,7 @@ async def test_mdir_conflict_confirm_resends_with_policy():
 
 async def test_mdir_result_notice_and_refresh():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -735,7 +735,7 @@ async def test_mdir_result_notice_and_refresh():
 
 async def test_mdir_rename_prompt_prefill_and_mkdir():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen, MdirPrompt
+        from pytmuxlib.mdir.screen import MdirScreen, MdirPrompt
         from textual.widgets import Input
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
@@ -764,7 +764,7 @@ async def test_mdir_rename_prompt_prefill_and_mkdir():
 
 async def test_mdir_sort_hidden_filter_cols():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen, MdirPrompt
+        from pytmuxlib.mdir.screen import MdirScreen, MdirPrompt
         app.send_cmd = lambda *a, **k: None
         app._run_command("mdir")
         ents = [_e("sub", d=True), _e("big.txt", s=100, m=50),
@@ -806,7 +806,7 @@ async def test_mdir_sort_hidden_filter_cols():
 
 async def test_mdir_enter_file_opens_viewer_or_archive():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -825,7 +825,7 @@ async def test_mdir_enter_file_opens_viewer_or_archive():
 
 async def test_mdir_viewer_opens_and_closes():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen, MdirViewer
+        from pytmuxlib.mdir.screen import MdirScreen, MdirViewer
         app.send_cmd = lambda *a, **k: None
         app._run_command("mdir")
         app._dispatch(_msg())
@@ -841,7 +841,7 @@ async def test_mdir_viewer_opens_and_closes():
 
 async def test_mdir_archive_mode_hierarchy_and_readonly():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -875,8 +875,8 @@ async def test_mdir_archive_mode_hierarchy_and_readonly():
 
 async def test_mdir_f10_opens_ncd_tree_and_navigates_mdir():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
-        from pytmuxlib.plugins.ncd.screen import NcdScreen
+        from pytmuxlib.mdir.screen import MdirScreen
+        from pytmuxlib.ncd.screen import NcdScreen
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -903,7 +903,7 @@ async def test_mdir_f10_opens_ncd_tree_and_navigates_mdir():
 
 async def test_mdir_f10_without_ncd_flashes_notice():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         app.send_cmd = lambda *a, **k: None
         app._run_command("mdir")
         app._dispatch(_msg())
@@ -919,7 +919,7 @@ async def test_mdir_f10_without_ncd_flashes_notice():
 async def test_ncd_standalone_flow_unaffected_by_hook():
     # 회귀 방지: 콜백 훅을 안 심은 평범한 ncd 흐름은 종전대로 패널 cd 를 주입한다.
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.ncd.screen import NcdScreen
+        from pytmuxlib.ncd.screen import NcdScreen
         app.send_cmd = lambda *a, **k: None
         inp = []
         app.send_input = lambda data: inp.append(data)
@@ -935,7 +935,7 @@ async def test_ncd_standalone_flow_unaffected_by_hook():
 
 async def test_mdir_drive_entry_enter_changes_drive():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.mdir.screen import MdirScreen
+        from pytmuxlib.mdir.screen import MdirScreen
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
         app._run_command("mdir")
@@ -958,7 +958,7 @@ async def test_mdir_drive_entry_enter_changes_drive():
 
 def _rowtag():
     import importlib
-    return importlib.import_module("pytmuxlib.plugins.mdir.rowtag")
+    return importlib.import_module("pytmuxlib.mdir.rowtag")
 
 
 def test_the_row_meaning_is_decided_once_for_both_clients():
@@ -984,7 +984,7 @@ def test_the_canonical_screen_can_paint_every_name_this_rule_makes():
     """이름을 냈는데 정본이 그 색을 모르면 **KeyError 로 화면이 죽는다**.
 
     전수로 잰다 — 새 이름을 더하면서 표를 잊는 것이 이 부류의 사고다."""
-    from pytmuxlib.plugins.mdir.screen import _TAG_STYLES
+    from pytmuxlib.mdir.screen import _TAG_STYLES
     rt = _rowtag()
     missing = [t for t in rt.TAGS if t not in _TAG_STYLES and t != "cwd"]
     assert not missing, f"정본 표에 색이 없는 이름: {missing}"
@@ -996,7 +996,7 @@ async def test_the_spec_actually_carries_the_meaning_of_every_row():
     실제 디렉터리를 열어 스펙의 줄마다 뜻이 붙었는지 본다. ⛔ 그리고 서버는 **이름만**
     싣는다 — hex 를 실으면 서버가 UI 를 알게 된다(설계 §10 위험표)."""
     import importlib, os, tempfile
-    plug = importlib.import_module("pytmuxlib.plugins.mdir").PLUGIN
+    plug = importlib.import_module("pytmuxlib.mdir").PLUGIN
     rt = _rowtag()
     with tempfile.TemporaryDirectory() as td:
         os.mkdir(os.path.join(td, "sub"))
@@ -1026,7 +1026,7 @@ async def test_the_spec_actually_carries_the_meaning_of_every_row():
 
 def _listing():
     import importlib
-    return importlib.import_module("pytmuxlib.plugins.mdir.listing")
+    return importlib.import_module("pytmuxlib.mdir.listing")
 
 
 def test_the_arrangement_rule_is_one_copy():
@@ -1076,7 +1076,7 @@ async def test_the_spec_declares_the_canonical_sort_and_mask_keys():
     """`Alt+` 키를 그대로 광고한다 — 글자 키로 옮기면 손버릇이 갈리고, 이미 `t`(태그)가
     정렬의 `t`(시각)와 부딪힌다."""
     import importlib, tempfile
-    plug = importlib.import_module("pytmuxlib.plugins.mdir").PLUGIN
+    plug = importlib.import_module("pytmuxlib.mdir").PLUGIN
     with tempfile.TemporaryDirectory() as td:
         spec = plug._spec({"path": td, "tags": []}, 0, "")
         keys = spec["keys"]
@@ -1095,7 +1095,7 @@ async def test_the_spec_declares_the_canonical_function_keys():
     F-키가 없는 자판의 손은 정본과 같은 **Alt+글자**다(pytmux-611 — 종전 글자 별칭
     `c m d r k v p` 는 정본에서 빨리찾기 글자라 걷었다. 사람 결정 2026-11-13)."""
     import importlib, tempfile
-    mod = importlib.import_module("pytmuxlib.plugins.mdir")
+    mod = importlib.import_module("pytmuxlib.mdir")
     plug = mod.PLUGIN
     with tempfile.TemporaryDirectory() as td:
         spec = plug._spec({"path": td, "tags": []}, 0, "")
@@ -1119,7 +1119,7 @@ async def test_the_spec_declares_the_canonical_function_keys():
 async def test_sorting_actually_reorders_the_spec_rows():
     """★ **호출부 오라클** — 규칙이 맞아도 스펙이 안 쓰면 화면은 늘 이름순이다."""
     import importlib, os, tempfile
-    plug = importlib.import_module("pytmuxlib.plugins.mdir").PLUGIN
+    plug = importlib.import_module("pytmuxlib.mdir").PLUGIN
     with tempfile.TemporaryDirectory() as td:
         for name, size in (("big.txt", 300), ("small.txt", 1)):
             with open(os.path.join(td, name), "w", encoding="utf-8") as fh:
@@ -1143,7 +1143,7 @@ def test_the_counts_rule_is_one_copy():
     `free` 는 **번역 대상이 아니다**(색과 같은 부류 — 제품의 정체성). 한 칸이라도
     바뀌면 정본을 쓰던 사람이 다른 화면을 보게 된다.
     """
-    from pytmuxlib.plugins.mdir.listing import counts
+    from pytmuxlib.mdir.listing import counts
     dirs = [_e("sub", d=True)]
     files = [_e("a.txt", s=5), _e("b.txt", s=10)]
     assert counts(dirs, files, free=500, total=1000) == (
@@ -1172,8 +1172,8 @@ async def test_both_clients_count_the_same_directory_the_same_way():
     import os
     import shutil
     import tempfile
-    from pytmuxlib.plugins.mdir import PLUGIN
-    from pytmuxlib.plugins.mdir.server import list_entries
+    from pytmuxlib.mdir import PLUGIN
+    from pytmuxlib.mdir.server import list_entries
     with tempfile.TemporaryDirectory() as td:
         os.makedirs(os.path.join(td, "sub"))
         for name, body_ in (("a.txt", "12345"), ("b.txt", "0123456789")):
@@ -1188,7 +1188,7 @@ async def test_both_clients_count_the_same_directory_the_same_way():
             free, total = 500, 1000
 
         async def body(app, pilot, srv):
-            from pytmuxlib.plugins.mdir.screen import MdirScreen
+            from pytmuxlib.mdir.screen import MdirScreen
             app.send_cmd = lambda *a, **k: None
             app._run_command("mdir")
             app._dispatch({"t": "mdir_list", "path": td, "entries": ents,
@@ -1252,7 +1252,7 @@ class _Sess:
 
 
 async def test_send_to_pane_actually_types_the_cd():
-    from pytmuxlib.plugins.mdir import PLUGIN
+    from pytmuxlib.mdir import PLUGIN
     with tempfile.TemporaryDirectory() as td:
         pane = _PanePair()
         resp = PLUGIN.plugin_screen(
@@ -1269,7 +1269,7 @@ async def test_send_to_pane_survives_a_pane_without_a_pty():
     """`pane.pty` 는 `None` 일 수 있다(`model.py` 의 `self.pty = None` · `reinit` 직후).
     그때 터지면 `plugin_screen_close` 가 안 나가서 **화면이 안 닫힌다** — 오타 때와
     똑같은 증상이다."""
-    from pytmuxlib.plugins.mdir import PLUGIN
+    from pytmuxlib.mdir import PLUGIN
     with tempfile.TemporaryDirectory() as td:
         pane = _PanePair()
         pane.pty = None

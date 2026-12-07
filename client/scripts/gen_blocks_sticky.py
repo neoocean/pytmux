@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """스티키 바 규칙 픽스처 생성기(pytmux-520).
 
-정본 `plugins/blocks/segment.sticky_at` 을 **직접 호출**해 (블록 목록 · 첫 줄 · 스크롤 ·
+정본 `pytmuxlib/blocks/segment.sticky_at` 을 **직접 호출**해 (블록 목록 · 첫 줄 · 스크롤 ·
 라이브 하단) → 답(블록 번호 또는 없음)의 짝을 뽑는다. 규칙은 짧지만 경계가 셋이다
 (라이브 · 시작 줄 자체 · 마지막 줄) — 손으로 옮겨 적으면 그 경계가 조용히 어긋난다.
 GUI 의 `proto::blocks::sticky_at` 이 같은 답을 내는지 `blocks_sticky_conformance.rs` 가 잰다.
@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PYTMUX = os.path.join(HERE, "..", "..")
 sys.path.insert(0, PYTMUX)
 
-from pytmuxlib.plugins.blocks.segment import sticky_at  # noqa: E402
+from pytmuxlib.blocks.segment import sticky_at  # noqa: E402
 
 TWO = [{"cmd": "ls", "state": "done", "exit": 0, "start": 0, "end": 3},
        {"cmd": "make", "state": "running", "start": 4}]

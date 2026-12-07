@@ -12,7 +12,7 @@ from textual.events import Key
 
 # ncd 서버 측 로직은 플러그인으로 옮겼다(pytmuxlib/plugins/ncd/server.py). 예전엔
 # Server 의 메서드(srv._list_dirs 등)였던 것을 이제 모듈 함수로 직접 부른다.
-import pytmuxlib.plugins.ncd.server as ncds
+import pytmuxlib.ncd.server as ncds
 
 
 def _make_tree(root):
@@ -309,7 +309,7 @@ async def test_ncd_command_requests_list():
 
 async def test_ncd_opens_expanded_to_cwd_and_enter_cds():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.ncd.screen import NcdScreen
+        from pytmuxlib.ncd.screen import NcdScreen
         app.send_cmd = lambda *a, **k: None
         inp = []
         app.send_input = lambda data: inp.append(data)
@@ -335,7 +335,7 @@ async def test_ncd_marks_current_dir():
     # 커서를 다른 행으로 옮겨도 cwd 행은 계속 강조돼 어디가 현재 위치인지 보인다.
     async def body(app, pilot, srv):
         from rich.color import ColorTriplet
-        from pytmuxlib.plugins.ncd.screen import _CWD
+        from pytmuxlib.ncd.screen import _CWD
         app.send_cmd = lambda *a, **k: None
         app._run_command("ncd")
         app._dispatch(dict(_CHAIN_MSG))
@@ -357,7 +357,7 @@ async def test_ncd_marks_current_dir():
 async def test_cd_command_windows_neutralizes_quote_break():
     # M4(SECURITY_REVIEW §8): Windows `cd /d "..."` 가 임베드 따옴표·제어문자를 제거해
     # 따옴표 탈출 후 명령 분리(`" & calc`)를 못 하게 한다. raw 보간 회귀 방지.
-    from pytmuxlib.plugins.ncd import _cd_command
+    from pytmuxlib.ncd import _cd_command
     out = _cd_command('a" & calc &"b', nt=True)
     # &·따옴표 모두 제거(아래 CD-1 확장). 명령 분리 불가.
     assert '"' not in out[len('cd /d "'):-2] and "&" not in out, out
@@ -379,8 +379,8 @@ async def test_cd_command_windows_neutralizes_powershell_injection():
 
     종전 테스트(neutralizes_quote_break)는 코드와 **같은 cmd.exe 가정**(`&` 는 큰따옴표
     안 리터럴)을 인코딩해 이 클래스를 못 봤다 — 초록불 위장. 이 테스트가 그 갭을 닫는다."""
-    from pytmuxlib.plugins.ncd import _cd_command as ncd_cd
-    from pytmuxlib.plugins.mdir import _cd_command as mdir_cd
+    from pytmuxlib.ncd import _cd_command as ncd_cd
+    from pytmuxlib.mdir import _cd_command as mdir_cd
     DANGEROUS = '"$`%!&|<>^()'
     for cd in (ncd_cd, mdir_cd):
         for attack in (r"C:\a$(calc.exe)b", "C:\\x`nfoo", 'C:\\a" & calc & "b',
@@ -417,7 +417,7 @@ async def test_ncd_cd_quotes_spaces():
 
 async def test_ncd_shift_enter_and_ctrl_o_split_with_path():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.ncd.screen import NcdScreen
+        from pytmuxlib.ncd.screen import NcdScreen
         # Ctrl+O (폴백)
         sent = []
         app.send_cmd = lambda action, **kw: sent.append((action, kw))
@@ -526,7 +526,7 @@ async def test_ncd_uses_norton_blue_palette():
     """과거 NCD/Norton 팔레트: 패널 DOS 블루(#0000aa), 현재 항목 시안 막대."""
     async def body(app, pilot, srv):
         from rich.color import ColorTriplet
-        from pytmuxlib.plugins.ncd.screen import _BG, _SEL
+        from pytmuxlib.ncd.screen import _BG, _SEL
         app.send_cmd = lambda *a, **k: None
         app._run_command("ncd")
         app._dispatch(dict(_CHAIN_MSG))
@@ -575,7 +575,7 @@ async def test_ncd_windows_drives_at_top_and_switch():
 
 async def test_ncd_cd_command_windows_uses_slash_d():
     """Windows(cmd.exe)에선 cd /d 로 드라이브까지 전환, 그 외엔 POSIX cd+인용."""
-    from pytmuxlib.plugins.ncd import _cd_command as _ncd_cd_command
+    from pytmuxlib.ncd import _cd_command as _ncd_cd_command
     assert _ncd_cd_command("D:\\Users", nt=True) == 'cd /d "D:\\Users"\n'
     assert _ncd_cd_command("/r/a b", nt=False) == "cd '/r/a b'\n"
 
@@ -601,7 +601,7 @@ async def test_ncd_enter_uses_server_shell_dialect_not_client():
     # 알려준 nt 를 써야 셸 방언이 맞는다. posix 러너에서 서버발 nt 를 주입해 방언이
     # 클라 os.name 이 아니라 서버발 nt 를 따르는지 확인.
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.ncd.screen import NcdScreen
+        from pytmuxlib.ncd.screen import NcdScreen
         app.send_cmd = lambda *a, **k: None
         for nt_flag, want in ((True, b'cd /d "/r/sub"\n'), (False, b"cd /r/sub\n")):
             inp = []
@@ -620,7 +620,7 @@ async def test_ncd_enter_uses_server_shell_dialect_not_client():
 
 async def test_ncd_esc_closes():
     async def body(app, pilot, srv):
-        from pytmuxlib.plugins.ncd.screen import NcdScreen
+        from pytmuxlib.ncd.screen import NcdScreen
         app.send_cmd = lambda *a, **k: None
         app._run_command("ncd")
         app._dispatch(dict(_CHAIN_MSG))
@@ -721,7 +721,7 @@ async def test_ncd_mouse_wheel_scrolls_list():
 async def test_nc_path_key_folds_windows_only():
     """경로 키: Windows 면 대소문자·세퍼레이터·말미 구분자를 흡수하고, POSIX 면
     대소문자를 **접지 않는다**(접으면 서로 다른 디렉토리를 같은 것으로 합친다)."""
-    from pytmuxlib.plugins.ncd.screen import _path_key
+    from pytmuxlib.ncd.screen import _path_key
     assert _path_key(r"C:\Users\Me", nt=True) == _path_key(r"c:\users\me\\", nt=True)
     assert _path_key(r"C:\Users\Me", nt=True) == _path_key("C:/Users/Me", nt=True)
     assert _path_key("/r/Sub", nt=False) != _path_key("/r/sub", nt=False)
@@ -744,7 +744,7 @@ _WIN_CASE_MSG = {
 async def test_ncd_marks_current_dir_despite_windows_case():
     """제보 재현: cwd 표기가 노드와 대소문자·말미 구분자만 달라도 **강조·◀·커서**가
     붙어야 한다. 수정 전에는 세 신호가 전부 사라졌다(문자열 비교)."""
-    from pytmuxlib.plugins.ncd.screen import NcdScreen, _CWD
+    from pytmuxlib.ncd.screen import NcdScreen, _CWD
 
     async def body(app, pilot, srv):
         app.send_cmd = lambda *a, **k: None
@@ -770,7 +770,7 @@ async def test_ncd_windows_paths_on_posix_client_name_and_parent():
     """POSIX 클라가 Windows 패널의 트리를 볼 때(페더레이션): 표시명은 **basename**
     이어야 하고 ← 는 부모 행으로 가야 한다. `os.path`(클라 OS)로 자르면 표시칸에
     전체 경로가 나오고 ← 가 죽는다."""
-    from pytmuxlib.plugins.ncd.screen import NcdScreen
+    from pytmuxlib.ncd.screen import NcdScreen
 
     async def body(app, pilot, srv):
         app.send_cmd = lambda *a, **k: None
@@ -819,7 +819,7 @@ async def test_ncd_tree_expands_when_upstream_spells_nodes_differently():
     """사슬 노드 표기와 하위 목록 표기가 서로 다른 경우(정본화 안 하는 **구버전/상류**
     서버 — 페더레이션에서 실제로 섞인다)에도 트리는 cwd 까지 펼쳐져야 한다. 클라가
     `_children`/`_expanded` 를 정규화된 키로 들기 때문에 흡수된다."""
-    from pytmuxlib.plugins.ncd.screen import NcdScreen
+    from pytmuxlib.ncd.screen import NcdScreen
 
     async def body(app, pilot, srv):
         app.send_cmd = lambda *a, **k: None

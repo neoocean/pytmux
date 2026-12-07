@@ -564,6 +564,44 @@ async def running_server(allow_errors=False):
         await teardown(srv, task, sock, allow_errors=allow_errors)
 
 
+#: 기능 이름(옛 `pytmuxlib/plugins/<이름>` 디렉터리 이름 = `PLUGIN.name`) → 모듈 경로.
+#: 기능이 코어 패키지로 이사하면서(pytmux-805 S06) 이름으로 모듈을 짓던 시험들이 이 표 한 곳을
+#: 본다 — 다음 이사(S07 · Claude 계열)는 이 표의 줄만 고친다.
+FEATURE_MODULES = {
+    "blocks": "pytmuxlib.blocks",
+    "calendar": "pytmuxlib.overlays.calendar",
+    "clock": "pytmuxlib.overlays.clock",
+    "ime-indicator": "pytmuxlib.ime",
+    "mdir": "pytmuxlib.mdir",
+    "ncd": "pytmuxlib.ncd",
+    "p4-show-submitted-changelists": "pytmuxlib.p4changes",
+    "rec": "pytmuxlib.rec",
+    "claude-code": "pytmuxlib.plugins.claude-code",
+    "claude-exit-bang": "pytmuxlib.plugins.claude-exit-bang",
+    "claude-name-sync": "pytmuxlib.plugins.claude-name-sync",
+    "claude-prompt-history": "pytmuxlib.plugins.claude-prompt-history",
+    "claude-resume": "pytmuxlib.plugins.claude-resume",
+    "claude-token-usage-view": "pytmuxlib.plugins.claude-token-usage-view",
+}
+
+
+def feature_dir(name) -> str:
+    """기능 이름 → 그 패키지 디렉터리(절대 경로). `plugins/` 밖으로 이사한 기능도 맞는다."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, *FEATURE_MODULES[name].split("."))
+
+
+def feature_modname(name, sub=None) -> str:
+    """기능 이름(+ 하위 모듈) → import 경로."""
+    return FEATURE_MODULES[name] + (f".{sub}" if sub else "")
+
+
+def feature_module(name, sub=None):
+    """기능 이름(+ 하위 모듈) → import 한 모듈."""
+    import importlib
+    return importlib.import_module(feature_modname(name, sub))
+
+
 @contextlib.contextmanager
 def patched(mod, **attrs):
     """모듈 전역을 **이 블록 동안만** 갈아끼운다(끝나면 예외가 나도 되돌린다).

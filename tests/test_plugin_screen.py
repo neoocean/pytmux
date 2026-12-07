@@ -1369,7 +1369,7 @@ async def test_ncd_walks_with_state_and_cd_closes_the_screen():
 
 async def test_a_path_with_spaces_survives_the_shell():
     """공백·따옴표가 든 경로가 셸에서 쪼개지지 않는다."""
-    from pytmuxlib.plugins.ncd import _quote
+    from pytmuxlib.ncd import _quote
     assert _quote("/a b/c") == '"/a b/c"'
     assert _quote("/plain") == "/plain"
 
@@ -1377,7 +1377,7 @@ async def test_a_path_with_spaces_survives_the_shell():
 # ── P6 — `mdir`: 되돌릴 수 없는 조작이 있는 첫 시민 ──────────────────────────────
 
 def _mdir():
-    from pytmuxlib.plugins.mdir import PLUGIN
+    from pytmuxlib.mdir import PLUGIN
     return PLUGIN
 
 
@@ -1858,7 +1858,7 @@ def test_ncd_into_includes_the_chosen_path_for_mdir_update():
         sub = os.path.join(tmp, "sub")
         state = {}
         # ncd 의 "into"(Enter) 응답은 경로를 담아 돌려준다
-        from pytmuxlib.plugins.ncd import PLUGIN as ncd_plugin
+        from pytmuxlib.ncd import PLUGIN as ncd_plugin
         resp = ncd_plugin.plugin_screen(None, None, {
             "id": "ncd", "do": "into", "input": sub, "state": state,
         })

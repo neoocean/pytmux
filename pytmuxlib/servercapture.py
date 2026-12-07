@@ -1,4 +1,4 @@
-"""캡처 식별 유틸(코어 잔류분). REC(패널 출력 캡처) **본체**는 `plugins/rec/` 로 추출
+"""캡처 식별 유틸(코어 잔류분). REC(패널 출력 캡처) **본체**는 `rec/` 로 추출
 됐으나(docs/internal/REC_SCENARIO.md), 소켓별 격리 id(`_capture_id`)와 프로젝트 루트
 (`PROJECT_DIR`)는 **토큰 DB**(claude-code 플러그인)가 빌려 쓰므로 코어에 남는다
 (REC_SCENARIO §10 ①). REC 플러그인의 `capture_dir`/`_capture_subdir` 도 이 둘을 참조한다.

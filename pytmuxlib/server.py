@@ -76,17 +76,16 @@ def _strip_paste_markers(data: bytes) -> bytes:
 
 # Claude·REC 서버 믹스인 — Server 의 **정적 베이스**다(pytmux-803 S04). 종전에는 레지스트리의
 # `server_mixins()` 로 런타임에 합성해(delete-to-disable) jump-to-def 가 안 닿았다.
-# 디렉터리 이름에 `-` 가 있어 평범한 import 문을 못 쓴다 — 이사(S06·S07)에서
-# `from .claude.servermixin import ServerClaudeMixin` 같은 줄로 바뀐다. 차례(MRO)는 종전과
-# 같다: Claude → REC → 코어 믹스인.
+# REC 는 S06(pytmux-805)에서 `pytmuxlib/rec/` 로 이사해 평범한 import 다. Claude 는 디렉터리 이름에
+# `-` 가 있어 아직 importlib 이다 — S07 에서 `from .claude.servermixin import ServerClaudeMixin`
+# 으로 바뀐다. 차례(MRO)는 종전과 같다: Claude → REC → 코어 믹스인.
 ServerClaudeMixin = importlib.import_module(
     f"{__package__}.plugins.claude-code.servermixin").ServerClaudeMixin
-ServerRecMixin = importlib.import_module(
-    f"{__package__}.plugins.rec.servermixin").ServerRecMixin
+from .rec.servermixin import ServerRecMixin  # noqa: E402
 
 
 # LLM/grep 도우미(4-2): Claude 계열 메서드(set_autoresume/_scan_claude/토큰 핸들러 등)는
-# plugins/claude-code/servermixin.py(ServerClaudeMixin), 캡처는 plugins/rec/servermixin.py
+# plugins/claude-code/servermixin.py(ServerClaudeMixin), 캡처는 rec/servermixin.py
 # (ServerRecMixin) 에 있다. server_scan 등 레지스트리 훅 → plugins/__init__.py
 class Server(ServerClaudeMixin, ServerRecMixin,
              ServerCaptureIdMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMixin,
@@ -230,7 +229,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         # Claude 세션 일련번호(#7 토큰 로깅): 패널의 claude None→비None 전이마다 +1.
         self._claude_session_seq = 0
         self.buffers: list[str] = []   # 페이스트 버퍼(최신이 앞)
-        # 패널 출력 캡처(REC)는 plugins/rec/ 로 추출됐다(docs/internal/REC_SCENARIO.md). 상태
+        # 패널 출력 캡처(REC)는 rec/ 로 추출됐다(docs/internal/REC_SCENARIO.md). 상태
         # (_capfiles/_cappaths)·capture 플래그·opts 로드는 rec 플러그인의 server_init/
         # server_opts_init 훅이 설치한다(아래 plugins.server_*). 디렉토리 삭제 시 no-op.
         _opts = self._load_opts()
@@ -685,7 +684,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
     # bool(현재 상태)을 돌려준다. single-border 는 레이아웃(박스 유무)이 바뀌어
     # broadcast 가 필요하므로 이 표가 아니라 별도 분기로 둔다.
     _ONOFF_CONTROLS = {
-        # capture-output/capture-toggle 는 plugins/rec 로 이전(server_command).
+        # capture-output/capture-toggle 는 rec 로 이전(server_command).
         # token-debug 등
         # Claude·토큰 토글도 claude-code 플러그인 소유로 이전됐다 — 이제 코어 표엔
         # 없고, handle_control 이 아래 else 에서 plugins.server_control 훅으로 넘긴다.

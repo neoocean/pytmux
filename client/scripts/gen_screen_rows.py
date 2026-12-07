@@ -328,12 +328,11 @@ class Rows:
 
 
 def collect(pytmux_root: pathlib.Path) -> dict:
-    root = pytmux_root / "pytmuxlib" / "plugins"
     per: dict[str, set[str]] = {}
     sites: dict[str, set[str]] = {}
     unresolved: list[str] = []
 
-    for path in sorted(root.rglob("*.py")):
+    for path in screens.feature_files(pytmux_root):   # 기능 패키지 전부(PLUGIN_MODULES)
         rel = path.relative_to(pytmux_root).as_posix()
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"), str(path))

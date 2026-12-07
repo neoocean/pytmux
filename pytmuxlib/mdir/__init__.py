@@ -672,7 +672,7 @@ class _MdirPlugin:
         """활성 패널에 글자를 넣는다(정본 F4 와 같은 결과).
 
         ☠ **`pane.write` 가 아니다**(pytmux-173) — 까닭과 실측은
-        `plugins/ncd/__init__.py` §`_send_to_pane` **한 곳**이 쥔다.
+        `ncd/__init__.py` §`_send_to_pane` **한 곳**이 쥔다.
         """
         win = sess.active_window if sess else None
         pane = win.active_pane if win else None

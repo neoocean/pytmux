@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import harness  # noqa: F401 (경로 설정)
 from pytmuxlib import plugins
-from pytmuxlib.plugins.blocks import pane_osc
+from pytmuxlib.blocks import pane_osc
 from test_claude_prompt_blocks import _FakePane
 
 

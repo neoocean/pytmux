@@ -12,7 +12,7 @@ import tempfile
 import harness  # noqa: F401 (경로 설정)
 from harness import running_server, wait_for
 from run import skip
-from pytmuxlib.plugins.blocks import launch
+from pytmuxlib.blocks import launch
 
 
 @contextlib.contextmanager

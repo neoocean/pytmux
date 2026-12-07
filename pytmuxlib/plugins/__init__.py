@@ -39,24 +39,30 @@ def onoff(args):
 #: 훑었고 import 가 깨진 것은 조용히 건너뛰었다 — 깨진 기능이 오류가 아니라 침묵으로 빠졌다.
 #: 차례는 그 훑기가 내던 차례(이름 정렬) 그대로다: 훅 순회 차례가 그 위에 서 있다.
 #: 이름을 더하거나 빼는 것은 이 줄을 고치는 것이다(디렉터리를 지워 끄는 계약은 S03 에서 끝났다).
-PLUGIN_NAMES = (
-    "blocks", "calendar", "claude-code", "claude-exit-bang", "claude-name-sync",
-    "claude-prompt-history", "claude-resume", "claude-token-usage-view", "clock",
-    "ime-indicator", "mdir", "ncd", "p4-show-submitted-changelists", "rec",
+#: 값은 **모듈 경로**다(pytmux-805 S06): 기능이 `pytmuxlib/<이름>/` 으로 이사하면서 이 디렉터리
+#: 밖에 산다. 차례는 S04 의 것(옛 디렉터리 이름 정렬) 그대로 둔다 — 이사가 훅 순회 차례를 바꾸면
+#: 안 된다. 짧은 이름(`PLUGIN.name`)은 각 모듈이 쥐고 그대로다.
+PLUGIN_MODULES = (
+    "pytmuxlib.blocks", "pytmuxlib.overlays.calendar",
+    "pytmuxlib.plugins.claude-code", "pytmuxlib.plugins.claude-exit-bang",
+    "pytmuxlib.plugins.claude-name-sync", "pytmuxlib.plugins.claude-prompt-history",
+    "pytmuxlib.plugins.claude-resume", "pytmuxlib.plugins.claude-token-usage-view",
+    "pytmuxlib.overlays.clock", "pytmuxlib.ime", "pytmuxlib.mdir", "pytmuxlib.ncd",
+    "pytmuxlib.p4changes", "pytmuxlib.rec",
 )
 
 
 def _discover():
-    """`PLUGIN_NAMES` 를 차례대로 import 해 `PLUGIN` 객체 목록을 만든다.
+    """`PLUGIN_MODULES` 를 차례대로 import 해 `PLUGIN` 객체 목록을 만든다.
 
     ⛔ import 실패를 **삼키지 않는다** — 문법 오류·빠진 의존은 기동을 시끄럽게 넘어뜨린다.
     `PLUGIN` 이 없는 모듈도 같다(목록에 적힌 것은 반드시 실린다)."""
     found = []
-    for name in PLUGIN_NAMES:
-        mod = importlib.import_module(f"{__name__}.{name}")
+    for modname in PLUGIN_MODULES:
+        mod = importlib.import_module(modname)
         plugin = getattr(mod, "PLUGIN", None)
         if plugin is None:
-            raise ImportError(f"pytmuxlib.plugins.{name} 에 PLUGIN 이 없다")
+            raise ImportError(f"{modname} 에 PLUGIN 이 없다")
         found.append(plugin)
     return found
 
@@ -203,7 +209,7 @@ class Registry:
 
         # 왜 순서를 못 박나 (pytmux-21)
 
-        한 패널에 출처가 둘일 수 있다: 셸 통합(OSC 133 · `plugins/blocks`)과 Claude 의
+        한 패널에 출처가 둘일 수 있다: 셸 통합(OSC 133 · `blocks`)과 Claude 의
         프롬프트 마커(`plugins/claude-code`). Claude 패널에서 사용자가 고르려는 것은
         **턴**이지 그 패널을 띄운 `claude` 명령 하나가 아니다.
 

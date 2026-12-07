@@ -29,7 +29,11 @@ import types
 import harness  # noqa: F401  (경로 설정)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLUG = os.path.join(ROOT, "pytmuxlib", "plugins")
+
+
+def _feature_dir(pkg):
+    """기능 이름 → 그 패키지 디렉터리(pytmux-805 S06 이사 뒤로 `plugins/` 밖에도 산다)."""
+    return os.path.join(ROOT, *harness.feature_modname(pkg).split("."))
 
 #: core(목록 판)가 쥐는 키 — 스펙이 못 가져가고(`key_action` 의 예약) 판마다 뜻이 같다.
 _CORE = {"up", "down", "home", "end", "pageup", "pagedown", "escape", "tab"}
@@ -60,7 +64,7 @@ def _const_strs(node):
 
 def _canon(pkg, fname, cls):
     """`(키 이름들, 글자들, 타이핑 찾기가 있나, 목록 선택(Enter)을 받나)`."""
-    with open(os.path.join(PLUG, pkg, fname), encoding="utf-8") as f:
+    with open(os.path.join(_feature_dir(pkg), fname), encoding="utf-8") as f:
         tree = ast.parse(f.read())
     klass = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls)
     on_key = next(n for n in klass.body
@@ -109,8 +113,7 @@ def _spec_name(textual: str) -> str:
 
 # ── 스펙 쪽: 실제로 짓는다 ─────────────────────────────────────────────────────
 def _mod(pkg, sub=None):
-    name = f"pytmuxlib.plugins.{pkg}" + (f".{sub}" if sub else "")
-    return importlib.import_module(name)
+    return harness.feature_module(pkg, sub)
 
 
 async def _specs():
@@ -205,11 +208,13 @@ def test_no_canon_plugin_screen_closes_on_a_key_it_does_not_know():
     **무시**한다 — GUI 의 플러그인 판(`PluginView`)이 표에 없는 키를 삼키는 것과 같다(pytmux-181·273 ·
     Rust `interaction` 의 stray 칸이 잰다). 종전에는 토큰 로그 판(`TokenLogScreen`)이 «그 외 키는
     닫는다» 폴백이라 오타 하나로 판이 닫혔다. 닫는 키(`escape` 등)를 **고른 갈래**는 괜찮다 — 무조건
-    닫는 **마지막 갈래**만 센다. 모집단 = `plugins/*/screen(s).py` 의 `on_key` 전부."""
+    닫는 **마지막 갈래**만 센다. 모집단 = 기능 패키지 전부(`harness.FEATURE_MODULES`)의 `screen(s).py` 의 `on_key`."""
     import glob
 
     seen, wrong = 0, []
-    paths = glob.glob(os.path.join(PLUG, "*", "screen.py")) + glob.glob(os.path.join(PLUG, "*", "screens.py"))
+    paths = [os.path.join(_feature_dir(pkg), f)
+             for pkg in harness.FEATURE_MODULES for f in ("screen.py", "screens.py")
+             if os.path.isfile(os.path.join(_feature_dir(pkg), f))]
     for path in sorted(paths):
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())

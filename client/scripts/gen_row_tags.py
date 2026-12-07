@@ -10,7 +10,7 @@
 색**이었다: 판정이 Textual 화면 안에 있어 서버가 못 불렀고, 스펙의 줄에는 실을 칸도
 없었다.
 
-이제 **판정**은 `plugins/mdir/rowtag.py`(UI 무의존) 한 벌이고 서버가 이름을 스펙에
+이제 **판정**은 `pytmuxlib/mdir/rowtag.py`(UI 무의존) 한 벌이고 서버가 이름을 스펙에
 싣는다. 남은 것은 그 이름을 **같은 색**으로 푸는 일이고, 그 값의 주인은 정본이다.
 
 # 왜 클라 테마로 안 푸나
@@ -83,9 +83,9 @@ def _resolve(val: str, consts: dict) -> str | None:
 
 
 def collect(pytmux_root: pathlib.Path) -> dict:
-    mdir = (pytmux_root / "pytmuxlib" / "plugins" / "mdir" / "screen.py").read_text(
+    mdir = (pytmux_root / "pytmuxlib" / "mdir" / "screen.py").read_text(
         encoding="utf-8")
-    ncd = (pytmux_root / "pytmuxlib" / "plugins" / "ncd" / "screen.py").read_text(
+    ncd = (pytmux_root / "pytmuxlib" / "ncd" / "screen.py").read_text(
         encoding="utf-8")
     consts = _consts(mdir)
     # `Style(color=_EXT_COLORS["exe"], …)` 를 위 사전 키로 정규화한다.

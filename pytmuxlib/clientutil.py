@@ -1287,7 +1287,7 @@ COMMANDS = [
     ("rename-tab", "탭 이름 변경", "탭"),
     ("automatic-rename", "탭 자동 이름 [on|off]", "탭"),
     ("choose-tree", "탭/패널 트리(전환·종료, 실행 앱·로컬/원격 표시. d/x=종료)", "탭"),
-    # ncd 는 플러그인(pytmuxlib/plugins/ncd)이 등록한다 — 디렉토리를 지우면 명령
+    # ncd 는 플러그인(pytmuxlib/ncd)이 등록한다 — 디렉토리를 지우면 명령
     # 검색·자동완성에서 조용히 사라진다(코어 목록엔 없음).
     ("capture-pane", "패널 내용을 버퍼로 캡처 (-S 전체)", "복사/버퍼"),
     ("pipe-pane", "패널 출력을 외부 명령으로 파이프", "복사/버퍼"),
@@ -1310,7 +1310,7 @@ COMMANDS = [
      "레이아웃"),
     ("monitor-activity", "활동 모니터링 [on|off]", "모니터"),
     ("monitor-bell", "벨 모니터링 [on|off]", "모니터"),
-    # capture-output 은 plugins/rec 로 이전(레지스트리 commands 로 병합).
+    # capture-output 은 rec 로 이전(레지스트리 commands 로 병합).
     ("settings", "통합 설정 화면(모든 설정을 한 곳에서)", "설정/기타"),
     ("inactive-dim", "비활성 패널 흐리게 토글 [on|off]", "설정/기타"),
     ("inactive-dim-ratio", "비활성 패널 흐리게 세기 [0~0.8]", "설정/기타"),
@@ -1323,7 +1323,7 @@ COMMANDS = [
     ("source-file", "설정 파일 다시 불러오기", "설정/기타"),
     ("display-message", "상태줄에 메시지 표시", "설정/기타"),
     ("display-popup", "명령 실행 결과를 팝업으로", "설정/기타"),
-    # clock-mode/open-clock/close-clock 은 clock 플러그인(pytmuxlib/plugins/clock),
+    # clock-mode/open-clock/close-clock 은 clock 플러그인(pytmuxlib/overlays/clock),
     # calendar-mode/open-calendar/close-calendar 는 calendar 플러그인이 등록한다.
     ("single-border", "패널이 하나뿐일 때 테두리 표시 on/off (single-border on|off|toggle)", "설정/기타"),
     ("coalesce-repaints", "대량 출력 시 alt-screen 풀스크린 리페인트 합치기 on/off — ssh 반응성(coalesce-repaints on|off|toggle)", "설정/기타"),
@@ -1452,7 +1452,7 @@ COMMAND_OPTIONS = {
     "synchronize-panes": [{"key": "state", "label": "동기화", "choices": _ONOFF}],
     "monitor-activity": [{"key": "state", "label": "활동", "choices": _ONOFF}],
     "monitor-bell": [{"key": "state", "label": "벨", "choices": _ONOFF}],
-    # capture-output 옵션 스키마는 plugins/rec 가 command_options 로 기여.
+    # capture-output 옵션 스키마는 rec 가 command_options 로 기여.
     "inactive-dim": [{"key": "state", "label": "비활성흐리게", "choices": _ONOFF}],
     "strip-box-drawing": [{"key": "state", "label": "테두리제거", "choices": _ONOFF}],
     "inactive-dim-ratio": [{"key": "ratio", "label": "흐리게세기", "choices": [
@@ -1753,7 +1753,7 @@ COMMAND_NOARG = {
     "next-tab", "previous-tab", "last-tab",
     "move-tab-left", "move-tab-right", "move-tab-first", "move-tab-last",
     "next-layout", "rotate-window", "new-tab", "choose-tree",
-    # ncd/nc 는 플러그인(pytmuxlib/plugins/ncd)이 무인자 명령으로 등록한다.
+    # ncd/nc 는 플러그인(pytmuxlib/ncd)이 무인자 명령으로 등록한다.
     "choose-buffer", "paste-clipboard", "save-layout", "restore-layout",
     "show-options", "show-hooks", "source-file",
     # clock-mode/open-clock/close-clock 은 clock 플러그인, calendar-mode/calendar/

@@ -3,7 +3,7 @@
 # 왜 셸 블록과 따로인가 (제보 §10-21ⓤ2 / pytmux-21)
 
 블록 선택(pytmux-18)은 「명령 하나 + 그 출력」을 한 덩이로 골라 복사한다. 그 경계는
-셸이 **OSC 133** 으로 알려 주는데(`plugins/blocks`), **Claude 는 OSC 를 안 보낸다** —
+셸이 **OSC 133** 으로 알려 주는데(`blocks`), **Claude 는 OSC 를 안 보낸다** —
 그래서 Claude 패널에서는 그 기능이 통째로 죽어 있었다.
 
 열 0 의 `> `/`❯ ` 행이 화면 후보를 이룬다(`claude.claude_prompt_marks` 와 같은 판정).
@@ -32,7 +32,7 @@
 # 좌표계는 셸 블록과 같다
 
 행 번호는 `히스토리 + 화면 버퍼` 를 이어 붙인 목록의 인덱스다. 서버가 `screen` 메시지에
-싣는 `top`(`model.Pane.render` 의 `start`)과 `plugins/blocks` 의 `_absolute_row` 가 같은
+싣는 `top`(`model.Pane.render` 의 `start`)과 `blocks` 의 `_absolute_row` 가 같은
 좌표를 쓴다 — 셋이 갈리면 **강조한 자리와 복사되는 자리가 어긋난다.**
 """
 from bisect import bisect_left
@@ -44,7 +44,7 @@ from pytmuxlib.model import line_text
 from .claude import (PROMPT_MARK_FIRST, _SELECT_CURSOR_RE, _SELECT_LOOKAHEAD,
                      _is_box_rule, is_prompt_mark_line, is_selection_cursor)
 
-#: 패널당 보관할 턴 수 상한. 셸 블록(`plugins/blocks.MAX_BLOCKS`)과 같은 값이고 같은
+#: 패널당 보관할 턴 수 상한. 셸 블록(`blocks.MAX_BLOCKS`)과 같은 값이고 같은
 #: 이유다 — 상한 없는 목록은 이 저장소가 이미 클라 프리즈로 물린 부류다.
 MAX_BLOCKS = 500
 
@@ -224,7 +224,7 @@ class _HistoryMarks:
 def _fold_ctrl(text):
     """C0/DEL/C1 을 공백으로 접는다 — 클라가 이 글자를 그대로 그린다.
 
-    지우지 않고 공백으로 바꾸는 것은 `plugins/blocks.segment._sanitize_cmd` 와 같은
+    지우지 않고 공백으로 바꾸는 것은 `blocks.segment._sanitize_cmd` 와 같은
     규율이다(글자가 서로 붙지 않게).
     """
     return "".join(

@@ -23,10 +23,10 @@ import tempfile
 import harness  # noqa: F401 (경로 설정)
 from run import skip
 from pytmuxlib import plugins, pty_backend
-from pytmuxlib.plugins import blocks as blocks_pkg
+from pytmuxlib import blocks as blocks_pkg
 from pytmuxlib.model import Pane
-from pytmuxlib.plugins.blocks import blocks_dirty, blocks_wire, pane_osc
-from pytmuxlib.plugins.blocks.segment import MAX_BLOCKS, MAX_CMD_LEN, Segmenter
+from pytmuxlib.blocks import blocks_dirty, blocks_wire, pane_osc
+from pytmuxlib.blocks.segment import MAX_BLOCKS, MAX_CMD_LEN, Segmenter
 
 
 def _pane():
@@ -653,7 +653,7 @@ async def test_control_chars_cannot_ride_into_the_cwd():
 
 
 async def test_cwd_is_bounded():
-    from pytmuxlib.plugins.blocks.segment import MAX_CWD_LEN
+    from pytmuxlib.blocks.segment import MAX_CWD_LEN
     seg = Segmenter()
     seg.on_osc("133", "A", row=0)
     seg.on_osc("7", "file://host/" + "d" * (MAX_CWD_LEN * 3))
@@ -749,7 +749,7 @@ async def test_every_shell_escapes_the_same_set_and_the_server_can_undo_it():
     빠지면 그 글자가 든 명령에서만 조용히 틀리고(BEL 이 정확히 그랬다 — 검수
     2026-07-30), 그 셸이 없는 상자에서는 스위트가 **초록인 채로** 지나간다.
     """
-    from pytmuxlib.plugins.blocks.segment import _unescape
+    from pytmuxlib.blocks.segment import _unescape
     d = os.path.dirname(blocks_pkg.__file__)
     sh = _escape_table(os.path.join(d, "shell-integration.sh"),
                        r's=\$\{s//"([^"]+)"/"([^"]+)"\}',

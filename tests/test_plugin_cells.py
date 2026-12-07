@@ -22,12 +22,12 @@ from harness import server_only, teardown
 
 
 def _clock():
-    from pytmuxlib.plugins.clock import PLUGIN
+    from pytmuxlib.overlays.clock import PLUGIN
     return PLUGIN
 
 
 def _calendar():
-    from pytmuxlib.plugins.calendar import PLUGIN
+    from pytmuxlib.overlays.calendar import PLUGIN
     return PLUGIN
 
 
@@ -60,7 +60,7 @@ async def test_the_runs_draw_the_same_clock_the_canonical_overlay_draws():
     (`test_plugin_clock_render.test_the_drawn_clock_is_pinned_to_a_golden`).
     달력도 같은 이유로 짝이 되는 테스트를 남겨 뒀다(아래)."""
     from datetime import datetime
-    from pytmuxlib.plugins.clock.render import draw_clock_overlay
+    from pytmuxlib.overlays.clock.render import draw_clock_overlay
 
     W, H = 60, 20
     pane = {"id": 1, "x": 0, "y": 0, "w": W, "h": H}
@@ -77,7 +77,7 @@ async def test_the_runs_draw_the_same_clock_the_canonical_overlay_draws():
     #   datetime` 을 모듈 최상단에서 하므로, `datetime` **모듈의 속성**을 갈아 봐야
     #   이미 붙잡은 이름은 안 바뀐다 — 그렇게 얼리면 벽시계가 그대로 흘러 이 오라클이
     #   초 단위로 깜빡이는 플레이크가 된다(통합 직후 실측).
-    from pytmuxlib.plugins.clock import cells as clock_cells_mod
+    from pytmuxlib.overlays.clock import cells as clock_cells_mod
     with harness.patched(clock_cells_mod, _datetime=_FrozenDatetime(now)):
         runs = _clock().plugin_cells(None, None, req)
     # ★ 런을 얹는 것은 **진짜 소비자**(`paint_runs`)에게 시킨다. 종전에는 여기서 손으로
@@ -292,7 +292,7 @@ async def test_the_calendar_runs_draw_what_the_canonical_overlay_draws():
     같은가"가 아니라 **배선**이다 — `plugin_cells` 가 엉뚱한 오버레이 이름을 읽거나
     오프셋을 안 넘겨도 여기서 죽는다."""
     from datetime import datetime
-    from pytmuxlib.plugins.calendar.render import draw_calendar_overlay
+    from pytmuxlib.overlays.calendar.render import draw_calendar_overlay
 
     W, H = 40, 16
     pane = {"id": 7, "x": 0, "y": 0, "w": W, "h": H}
@@ -309,7 +309,7 @@ async def test_the_calendar_runs_draw_what_the_canonical_overlay_draws():
     #   모듈의 속성을 갈아 **아무것도 안 얼고 있었고**, 그래서 이 테스트는 실제로는
     #   벽시계의 지난달을 그리고 있었다 — 아래 `"2026-07"` 단언은 **2026년 8월에만**
     #   맞는다(9월이 되면 적색). 얼려야 이 판이 날짜와 무관해진다.
-    from pytmuxlib.plugins.calendar import cells as cal_cells_mod
+    from pytmuxlib.overlays.calendar import cells as cal_cells_mod
     with harness.patched(cal_cells_mod, _datetime=_FrozenDatetime(now)):
         runs = _calendar().plugin_cells(None, None, req)
     # ★ 런을 얹는 것은 **진짜 소비자**(`paint_runs`)에게 시킨다. 종전에는 여기서 손으로
@@ -360,7 +360,7 @@ async def test_the_arrows_carry_a_name_the_client_cannot_read():
                and z["x"] <= r["x"] + len(r["text"]) - 1]
         assert hit, f"{glyph} 없는 자리에 클릭존: {z}"
     # 키도 같은 어휘다 — 정본이 쓰는 표 그대로 내려간다(두 경로가 갈리지 않게).
-    from pytmuxlib.plugins.calendar import KEYS
+    from pytmuxlib.overlays.calendar import KEYS
     assert {(k["key"], k["do"]) for k in trig["keys"]} == set(KEYS)
     assert all(k["pane"] == 3 for k in trig["keys"])
 
@@ -596,8 +596,8 @@ async def test_the_client_theme_actually_colours_what_gets_drawn():
     끼워 넣는가**(끼우는 줄을 지우면 ②가 죽는다)."""
     import importlib
     from pytmuxlib.clientrender import run_style
-    from pytmuxlib.plugins.clock.render import draw_clock_overlay
-    from pytmuxlib.plugins.calendar.render import draw_calendar_overlay
+    from pytmuxlib.overlays.clock.render import draw_clock_overlay
+    from pytmuxlib.overlays.calendar.render import draw_calendar_overlay
     ov = importlib.import_module(
         "pytmuxlib.plugins.claude-token-usage-view.overlay")
 
@@ -1113,7 +1113,7 @@ async def test_the_clock_hand_moves_for_the_native_client_too():
         pane = win.active_pane.id
         c = _NativeClient(pane)
 
-        from pytmuxlib.plugins.clock import cells as clock_cells_mod
+        from pytmuxlib.overlays.clock import cells as clock_cells_mod
         ticks = iter(["01:02:03", "01:02:04"])
         real = clock_cells_mod.clock_time
         clock_cells_mod.clock_time = lambda now=None: next(ticks)
@@ -1205,7 +1205,7 @@ async def test_the_month_the_client_gets_back_is_the_one_the_server_moved():
         assert cal["offset"] == -2, f"서버가 옮긴 달이 안 돌아왔다: {cal}"
         # 그리고 제목도 그 달이다(상태와 그림이 한 자리에서 나온다).
         from datetime import datetime
-        from pytmuxlib.plugins.calendar.cells import month_of
+        from pytmuxlib.overlays.calendar.cells import month_of
         yr, mo, _ = month_of(datetime.now(), -2)
         assert cal["title"] == f"{yr}-{mo:02d}", cal
     finally:

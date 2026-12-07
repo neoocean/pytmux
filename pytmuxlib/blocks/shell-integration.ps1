@@ -7,7 +7,10 @@
 # 복사해 주지는 않는다(`.sh` 쪽도 마찬가지다 — 그 파일 머리말의 `~/.pytmux/…` 는 아직
 # 그렇게 배포되지 않는다). 저장소를 옮기면 이 줄도 고쳐야 한다.
 #
-#     '. "<저장소>\pytmuxlib\plugins\blocks\shell-integration.ps1"' | Add-Content $PROFILE
+#     '. "<저장소>\pytmuxlib\blocks\shell-integration.ps1"' | Add-Content $PROFILE
+#
+# ⚠ pytmux-805(S06)에서 이 파일이 `pytmuxlib\plugins\blocks\` 에서 이 자리로 옮겼다 — 옛 줄을
+# $PROFILE 에 넣어 둔 사람은 경로를 고쳐야 한다(옛 경로는 없어 PowerShell 이 기동 때 오류를 낸다).
 #
 # pytmux 밖에서 열린 PowerShell 에서도 무해하다 — OSC 를 이해 못 하는 터미널은 그냥
 # 무시하고, 이해하는 터미널(WT·VSCode)은 자기 블록 기능에 쓴다.

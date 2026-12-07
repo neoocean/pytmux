@@ -548,7 +548,7 @@ class ServerIOMixin:
             #   불리지 않는다(`blocks` 프레임과 같은 규칙).
             if client is not None and "plugin_surface" in getattr(client, "caps", ()):
                 msg["plugin_surface"] = self._plugin_surface()
-        # REC capture/capture_path/capture_size 는 plugins/rec 의 server_status 훅이
+        # REC capture/capture_path/capture_size 는 rec 의 server_status 훅이
         # 채운다(아래 plugins.server_status). 플러그인 부재 시 키가 빠진다.
         # Claude 필드(패널별 상태·history·토큰·사용량·예산·팝업·full-only 옵션 12개와
         # windows[].claude 탭 집계)는 플러그인이 server_status 훅으로 in-place 로 채운다.
@@ -2374,7 +2374,7 @@ class ServerIOMixin:
     def shutdown(self):
         self.running = False
         self.remote_shutdown()   # §1.7: 링크/ssh/보류 재연결 동기 정리
-        self.plugins.server_shutdown(self)   # REC 캡처 파일 닫기 등(plugins/rec)
+        self.plugins.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
         for sess in self.sessions.values():
             for tab in sess.tabs:
                 for p in tab.window.panes():

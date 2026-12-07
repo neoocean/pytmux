@@ -465,7 +465,7 @@ def _model_apply(server, sess, arg):
     서버가 치는 이유는 mdir 의 `cd` 와 같다: 그 패널을 들고 있는 것이 서버다.
 
     ☠ **`pane.write` 가 아니다**(pytmux-173) — 까닭과 실측은
-    `plugins/ncd/__init__.py` §`_send_to_pane` **한 곳**이 쥔다. 여기만 다른 것은
+    `ncd/__init__.py` §`_send_to_pane` **한 곳**이 쥔다. 여기만 다른 것은
     돌려주는 값이다: 못 쳤으면 `False` 라야 부르는 쪽이 「먹었다」로 안 읽는다.
     """
     pane = _active_pane(sess)

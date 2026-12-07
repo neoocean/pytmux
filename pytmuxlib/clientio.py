@@ -741,7 +741,7 @@ class _InputMixin:
             # esc b: 블록(명령 + 그 출력) 하나를 골라 복사하는 모드(pytmux-469 · 449 ⑴).
             # GUI 의 같은 키와 **같은 자리**다(`base::BINDINGS` 의 `b`).
             #
-            # ⛔ 이 키가 여는 것은 **플러그인 소유 표면**이다(`plugins/blocks`). 그
+            # ⛔ 이 키가 여는 것은 **플러그인 소유 표면**이다(`blocks`). 그
             #    디렉토리가 없으면 `_run_command` 가 모르는 이름을 조용히 무시하므로
             #    키는 무동작이 되고 모드만 빠진다 — esc ctrl+↑/↓(jump_prompt)가 이미
             #    선 자리와 같은 규약이다(delete-to-disable).
@@ -966,7 +966,7 @@ class _RenderMixin:
     # clientrender.put_cell(...) 로 직접 한다(과거 self._put_cell). 시계/달력
     # 오버레이 그리기는 clock·calendar 플러그인의 client_overlay 훅으로 옮겼고,
     # 그리기 자유함수(draw_clock_overlay/draw_calendar_overlay)도 각 플러그인의
-    # render.py(plugins/clock·calendar)로 옮겨 디렉토리째 지우면 함께 사라진다.
+    # render.py(overlays/clock·calendar)로 옮겨 디렉토리째 지우면 함께 사라진다.
     def _composite(self):
         W = self.layout.get("cols", self.size.width)
         H = self.layout.get("rows", max(1, self.size.height - 1))

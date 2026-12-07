@@ -55,6 +55,24 @@ def _utf8_stdout():
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
+def _feature_dirs(root):
+    """기능 패키지 디렉터리들 — 정본 `pytmuxlib.plugins.PLUGIN_MODULES` 의 차례 그대로.
+
+    import 하지 않고 AST 로 읽는다(정본을 실행하지 않는 이 스크립트의 관례). 모듈 경로
+    `pytmuxlib.overlays.clock` → `<root>/pytmuxlib/overlays/clock`."""
+    import ast
+    path = os.path.join(root, "pytmuxlib", "plugins", "__init__.py")
+    with open(path, encoding="utf-8") as fp:
+        tree = ast.parse(fp.read(), path)
+    for node in tree.body:
+        if (isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "PLUGIN_MODULES"
+                        for t in node.targets)):
+            return [os.path.join(root, *m.split("."))
+                    for m in ast.literal_eval(node.value)]
+    sys.exit(f"{path} 에서 PLUGIN_MODULES 를 못 찾았다")
+
+
 def _dispatched_in_io(root):
     """`serverio.py` 가 표를 거치지 않고 직접 처리하는 action 이름들.
 
@@ -156,14 +174,13 @@ def _plugin_commands(root):
     `server_command` 훅의 몸통만 본다. 같은 파일의 `handle_server_request` 는 회신
     dict 를 돌려주는 **다른 계약**이라(disposition 이 없다) 여기 섞지 않는다.
     """
-    root_dir = os.path.join(root, "pytmuxlib", "plugins")
-    if not os.path.isdir(root_dir):
-        sys.exit(f"플러그인 디렉토리를 못 찾았다: {root_dir}")
+    # 기능 패키지는 더는 한 디렉터리에 모여 있지 않다(pytmux-805 S06 — `pytmuxlib/<이름>/`
+    # 으로 이사). 목록의 정본 `plugins.PLUGIN_MODULES` 를 AST 로 읽어 그 차례대로 훑는다.
     dispositions, keys = {}, {}
-    for name in sorted(os.listdir(root_dir)):
-        path = os.path.join(root_dir, name, "__init__.py")
+    for pkg_dir in _feature_dirs(root):
+        path = os.path.join(pkg_dir, "__init__.py")
         if not os.path.isfile(path):
-            continue
+            sys.exit(f"기능 패키지를 못 찾았다: {path}")
         with open(path, encoding="utf-8") as fp:
             text = fp.read()
         hook = _method_source(text, "server_command")

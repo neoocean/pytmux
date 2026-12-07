@@ -15,7 +15,7 @@ import harness  # noqa: F401  (sys.path 주입)
 
 import pytmuxlib.plugins as plugins
 
-_PKG = "pytmuxlib.plugins.p4-show-submitted-changelists"
+_PKG = "pytmuxlib.p4changes"
 server = importlib.import_module(_PKG + ".server")
 plugin_mod = importlib.import_module(_PKG)
 
@@ -214,7 +214,7 @@ async def test_count_clamped():
 def _registry_without_p4():
     found = plugins._discover()
     return plugins.Registry([p for p in found
-                             if getattr(p, "name", "") != _PKG.split(".")[-1]])
+                             if getattr(p, "name", "") != plugin_mod.PLUGIN.name])
 
 
 async def test_contract_present_when_loaded():

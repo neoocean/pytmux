@@ -122,9 +122,35 @@ def _literal(node) -> str | None:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
+def feature_dirs(pytmux_root: pathlib.Path) -> list[pathlib.Path]:
+    """기능 패키지 디렉터리들 — 정본 `pytmuxlib.plugins.PLUGIN_MODULES` 의 차례 그대로.
+
+    기능은 더는 `pytmuxlib/plugins/` 한 곳에 모여 있지 않다(pytmux-805 S06 — 여럿이
+    `pytmuxlib/<이름>/` 으로 이사했다). 그래서 디렉터리를 훑지 않고 목록의 정본을 **AST 로**
+    읽는다(import 하지 않는다). `pytmuxlib.overlays.clock` → `pytmuxlib/overlays/clock`."""
+    path = pytmux_root / "pytmuxlib" / "plugins" / "__init__.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+    for node in tree.body:
+        if (isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "PLUGIN_MODULES"
+                        for t in node.targets)):
+            return [pytmux_root.joinpath(*m.split("."))
+                    for m in ast.literal_eval(node.value)]
+    raise SystemExit(f"{path} 에서 PLUGIN_MODULES 를 못 찾았다")
+
+
+def feature_files(pytmux_root: pathlib.Path) -> list[pathlib.Path]:
+    """기능 패키지들의 `.py` 전부 — 패키지 차례대로, 패키지 안은 경로 정렬."""
+    out: list[pathlib.Path] = []
+    for d in feature_dirs(pytmux_root):
+        if not d.is_dir():
+            raise SystemExit(f"기능 패키지를 못 찾았다: {d}")
+        out.extend(sorted(d.rglob("*.py")))
+    return out
+
+
 def collect(pytmux_root: pathlib.Path) -> dict:
-    root = pytmux_root / "pytmuxlib" / "plugins"
-    files = sorted(root.rglob("*.py"))
+    files = feature_files(pytmux_root)
     trees: list[tuple[pathlib.Path, ast.AST]] = []
     for path in files:
         try:
