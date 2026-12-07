@@ -8,7 +8,7 @@
 
 `client_overlay` 훅에서만 지연 import 되므로(서버 프로세스는 이 모듈을 읽지 않는다)
 clientrender/clientutil 의 헬퍼를 모듈 최상단에서 import 해도 안전하다. 회귀는
-`tests/test_plugin_calendar_render.py` 가 셀 그리드 출력 불변으로 가드한다."""
+`tests/test_calendar_render.py` 가 셀 그리드 출력 불변으로 가드한다."""
 from __future__ import annotations
 
 from pytmuxlib.clientrender import dim_panes, paint_runs

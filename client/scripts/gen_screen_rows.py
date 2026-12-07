@@ -6,7 +6,7 @@
 ⓖ3(전면 1:1 대조)이 "못 재는 축" 넷을 셌고, 플러그인 축은 세 걸음이다.
 
  ① **화면 모양**(`kind`)을 GUI 가 다 아나 — `gen_screens.py`
- ② 화면이 내는 **`do` 이름**을 정본이 다 받나 — `tests/test_plugin_do_wiring.py`
+ ② 화면이 내는 **`do` 이름**을 정본이 다 받나 — `tests/test_screen_do_wiring.py`
  ③ **화면 «안»의 어휘** — 이 파일. 이슈가 그 자리에 적어 둔 물음이 이것이다:
 
      `rows` 의 `tag`·`depth`·`expand`·`cols` … 모양은 맞는데 **안의 낱말이 갈리면**

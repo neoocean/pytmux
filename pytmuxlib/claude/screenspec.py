@@ -923,16 +923,16 @@ _DO_USAGE = "refresh-usage"
 
 #: `_hub_keys()` 가 낼 수 있는 `do` **전수**.
 #:
-#: ⛔ 왜 표를 또 두나: 죽은 `do` 를 잡는 자(`tests/test_plugin_do_wiring.py`)는 이 파일을
+#: ⛔ 왜 표를 또 두나: 죽은 `do` 를 잡는 자(`tests/test_screen_do_wiring.py`)는 이 파일을
 #:    **부르지 않고 읽는다**(그 모듈 머리말 §"왜 부르지 않고 읽나" — 스펙을 내는 자리의
 #:    절반이 비동기이고, `do` 를 실제로 던져 보는 판정은 `delete`·`apply` 를 진짜로
 #:    던진다). 그래서 함수가 만드는 표는 그 자에게 안 보이고, 안 보이면 그 자는
 #:    「못 읽었다」로 운다 — 조용히 통과하지 않는 것이 이 게이트의 값이다.
-#: ★ 드리프트는 `tests/test_plugin_screen.py` 의 전수 시험이 막는다(실제로 만든 표의
+#: ★ 드리프트는 `tests/test_screen_specs.py` 의 전수 시험이 막는다(실제로 만든 표의
 #:   값이 이 전수 안에 있는지, 그리고 이 전수가 남는 것 없이 쓰이는지 **양쪽으로** 잰다).
 #: ⚠ **글자로 적는다**(위 `_GOTO_*` 를 참조하지 않는다): 읽는 쪽은 `ast.literal_eval`
 #:    로 이 줄을 풀기 때문에 이름이 섞이면 못 푼다. 그래서 두 벌이 되는데, 갈리지
-#:    않게 `tests/test_plugin_screen.py` 가 두 표를 맞대 본다.
+#:    않게 `tests/test_screen_specs.py` 가 두 표를 맞대 본다.
 _HUB_KEY_DOS = ("goto:sessions", "goto:limits", "goto:machines", "goto:settings",
                 "goto:period", "goto:back", "refresh-usage")
 
@@ -987,7 +987,7 @@ def _hub_keys(current_sid, extra=None, server=None):
     keys[_KEY_USAGE] = _DO_USAGE
     # ⛔ 여기서 낸 것이 `_HUB_KEY_DOS` 밖이면 **죽은 키**다(정적 조사기가 그 전수를 읽어
     #    「정본이 받나」를 재므로, 전수 밖 이름은 아무도 안 재게 된다). 그 어긋남은
-    #    **시험이 양방향으로** 잡는다 — `tests/test_plugin_screen.py` 의
+    #    **시험이 양방향으로** 잡는다 — `tests/test_screen_specs.py` 의
     #    `test_the_roster_of_letter_key_actions_matches_what_the_panels_actually_emit`.
     #    ⚠ 여기 `assert` 를 두지 않는다: 어긋나면 그때는 **판이 안 뜬다**(팝업 하나를
     #    죽이는 값을 개발용 검사에 치르는 셈이고, `-O` 에서는 그나마도 사라진다).
@@ -1108,7 +1108,7 @@ def _hub_tabs(current_sid, server=None):
     없다.
 
     ⛔ **잇는 줄(`_hub_rows`)은 그대로 둔다.** 그 줄은 ⑴ 이 칸을 모르는 클라(구버전)의
-    길이고 ⑵ `tests/test_plugin_screen.py` 가 전수로 재는 자리다. 띠를 그리는 클라가
+    길이고 ⑵ `tests/test_screen_specs.py` 가 전수로 재는 자리다. 띠를 그리는 클라가
     그 꼬리 줄을 **숨기는** 것이지 서버가 빼는 것이 아니다(점진 채택 · `scroll_hint` 와
     같은 규약).
 
@@ -1724,7 +1724,7 @@ def action(server, sess, req):
         #
         #    ⚠ `_HUB_KEY_DOS` 로 **먼저 거른다**. 두 가지를 얻는다: ⓐ 아무 `do` 나
         #    목적지 열쇠로 넘겨보지 않고 ⓑ 죽은 `do` 를 잡는 자
-        #    (`tests/test_plugin_do_wiring.py`)가 «이 이름들을 여기서 받는다»를
+        #    (`tests/test_screen_do_wiring.py`)가 «이 이름들을 여기서 받는다»를
         #    **읽어서** 알 수 있다 — 그 자는 부르지 않고 읽으므로, 여기서 이름이
         #    글자로 안 보이면 이 판의 키가 통째로 그 게이트 밖으로 나간다.
         state = req.get("state")

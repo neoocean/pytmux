@@ -810,7 +810,7 @@ pub struct PluginBadge {
     /// 되돌려 보낸다(claude-code 의 `model`·`usage-panel` — 오버레이의 `do` 와 같은
     /// 규약 · 설계 §4.4: 행동은 서버가 정한다). 서버는 **그 이름을 받는 자리가 실제로
     /// 있을 때만** 싣는다: 안 그러면 눌리는 것처럼 보이고 아무 일도 안 나는 칸이 생긴다
-    /// (`tests/test_plugin_do_wiring.py` 가 잰다).
+    /// (`tests/test_screen_do_wiring.py` 가 잰다).
     #[serde(default, rename = "do")]
     pub open: String,
     /// 정본 esc 모드 **하단 동선**(`client._status_buttons`)에 드는 배지인가(pytmux-604) —

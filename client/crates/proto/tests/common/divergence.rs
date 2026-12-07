@@ -349,7 +349,7 @@ pub static LEDGER: &[Row] = &[
         "정본도 플러그인 화면을 그린다 — 다만 저쪽은 **플러그인마다 다른 Textual 클래스**라 \
          이름이 하나로 안 정해진다(우리는 한 판이 여러 모양을 다 그린다). 모양·`do` 배선·\
          줄의 어휘를 재는 자는 따로 셋이다(`spec_screen_conformance` · \
-         `tests/test_plugin_do_wiring.py` · `screen_row_conformance`)",
+         `tests/test_screen_do_wiring.py` · `screen_row_conformance`)",
         "판마다 빠지던 키·항목은 pytmux-611~618 이 고쳤다(전부 닫힘 2026-11-13) — 남은 것은 판의 \
          그림 차이(ⓑ)와 아래 `판의 항목` 줄들",
     ),

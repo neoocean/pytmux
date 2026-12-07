@@ -265,7 +265,7 @@ const CLAUDE_DONE_AMBER: ColorU = ColorU { r: 0xfe, g: 0xa6, b: 0x2b, a: 0xff };
 /// 창 밖 질의를 50ms 로 이미 하고 있고**(그쪽은 ctypes 왕복이라 더 비싸다) 문제가 없다.
 /// 그래서 「우리가 정한 값」이 아니라 **정본의 값**을 쓴다: 이 배지는 두 클라가 같은 사실을
 /// 같은 속도로 말해야 하는 자리이고, 값이 갈리면 그 갈림이 곧 제보가 된다.
-/// 두 클라가 갈리지 않는지는 `tests/test_plugin_ime_indicator.py` 가 두 파일을 대조해 잰다.
+/// 두 클라가 갈리지 않는지는 `tests/test_ime_indicator.py` 가 두 파일을 대조해 잰다.
 const IME_PERIOD: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// 이 뷰가 [`BorderTint`](base::tint::BorderTint) 를 그리는 색.

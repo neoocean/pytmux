@@ -217,7 +217,7 @@ _ARC_KEYS = {
     "enter": "arc-into", "backspace": "arc-up", ".": "arc-up", "\\": "arc-root",
     "f4": "cd", "ctrl-enter": "cd",
     # 조작 키 — 정본 `_ro()` 가 「읽기전용」을 말하는 그 키들(리터럴로 적는다: 스펙을
-    # 소스에서 읽는 자 `test_plugin_do_wiring` 이 컴프리헨션은 못 푼다).
+    # 소스에서 읽는 자 `test_screen_do_wiring` 이 컴프리헨션은 못 푼다).
     "space": "ro", "alt-u": "ro", "+": "ro", "-": "ro", "*": "ro",
     "alt-c": "ro", "f5": "ro", "insert": "ro", "alt-m": "ro", "f6": "ro",
     "alt-d": "ro", "delete": "ro", "f8": "ro", "alt-r": "ro", "f2": "ro",

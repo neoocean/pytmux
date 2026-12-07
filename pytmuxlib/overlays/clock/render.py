@@ -8,7 +8,7 @@
 
 2026-08-02d 이전에는 여기가 **두 번째 규칙**이었다(서버 `plugin_cells` 가 같은 판정을
 다시 적고 있었다). 합치기 직전 두 경로의 그림이 세 크기에서 칸 단위로 같음을 확인했고,
-합친 뒤로는 **모양 자체**를 `tests/test_plugin_clock_render.py` 의 그림 골든이 지킨다.
+합친 뒤로는 **모양 자체**를 `tests/test_clock_render.py` 의 그림 골든이 지킨다.
 
 `client_overlay` 훅에서만 지연 import 되므로(서버 프로세스는 이 모듈을 읽지 않는다)
 clientrender/clientutil 의 헬퍼를 모듈 최상단에서 import 해도 안전하다."""
