@@ -1,0 +1,21 @@
+{
+ "_comment": "줄의 의미 태그 → 색(hex). mdir/screen.py 의 _TAG_STYLES·_EXT_COLORS·_ARC_COLOR, ncd/screen.py 의 _CWD, claude/screens.py 의 _ACTIVE_SESSION_COLOR 의 원천. rich_names = 정본이 hex 대신 Rich 색 이름으로 쓰는 칸(그 이름을 Rich 가 푼 값이 tags 의 hex 와 같아야 한다).",
+ "tags": {
+  "active": "#ffaf00",
+  "archive": "#ff55ff",
+  "com": "#55ffff",
+  "cwd": "#ffff55",
+  "dir": "#ff5555",
+  "drive": "#ffaa00",
+  "exe": "#55ff55",
+  "exec": "#55ff55",
+  "hidden": "#aa00aa",
+  "script": "#ffff55",
+  "tagged": "#ffff55",
+  "text": "#aaaaaa",
+  "updir": "#ffffff"
+ },
+ "rich_names": {
+  "active": "orange1"
+ }
+}

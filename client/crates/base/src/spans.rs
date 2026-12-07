@@ -64,8 +64,11 @@ pub fn is_openable(url: &str) -> bool {
 
 /// 한 줄에서 링크를 찾는다.
 ///
-/// 눈에 보이는 주소만 잡는다 — OSC 8(하이퍼링크 이스케이프)은 지금 우리가 안 받는다
-/// (받으려면 서버 vtparse 까지 손대야 한다. 그건 따로 정할 일이다).
+/// 눈에 보이는 주소만 잡는다. OSC 8(하이퍼링크 이스케이프 · pytmux-783)은 글이 아니라
+/// **셀의 속성**으로 온다(와이어 스타일 키 `ln` → `proto::canvas::Cell::link`) — 그 판정은
+/// `SessionState::span_at` 이 이 함수보다 **먼저** 하고, 여는 허용 목록은 같은
+/// [`is_openable`] 한 벌이다(정본 TUI 의 동형 = `pytmuxlib/links.py` · 대조 =
+/// `proto/tests/links_conformance.rs`).
 pub fn urls(line: &str) -> Vec<Span> {
     let chars: Vec<char> = line.chars().collect();
     let mut out = Vec::new();

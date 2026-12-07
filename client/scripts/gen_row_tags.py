@@ -22,11 +22,17 @@
 ⚠ **서버는 여전히 이름만 싣는다** — hex 는 소켓을 안 건넌다(설계 §10 위험표 그대로).
 이 표는 클라 안에서 이름을 값으로 바꾸는 사전일 뿐이다.
 
-# 왜 정규식으로 읽나
+# 무엇을 읽나 (pytmux-779)
 
-`mdir/screen.py`·`ncd/screen.py` 는 Textual 을 요구해 import 할 수 없다
-(`gen_screen_anchor_fixture.py` 와 같은 사정). 표는 리터럴이라 정규식으로 정확히 잡히고,
-**잡힌 것이 0이면 실패로 떨어뜨린다** — 빈 결과를 통과로 두면 안 우는 게이트가 된다
+언어 중립 스펙 `pytmuxlib/spec/row_tags.json` 의 `tags` **만** 읽는다 — 정본 소스를
+정규식으로 걷지도, import 하지도 않는다. 정본(`mdir/screen.py` 의 `_TAG_STYLES`·
+`_EXT_COLORS`·`_ARC_COLOR` · `ncd/screen.py` 의 `_CWD` · `claude/screens.py` 의
+`_ACTIVE_SESSION_COLOR`)이 같은 파일을 읽어 색을 만든다. 정본이 명세와 갈리지 않는지는
+`tests/test_spec_tables.py::test_row_tags_canon_equals_spec` 가 정본의 Style 을 직접 풀어
+잰다(종전 정규식이 잡던 «표가 옮겨졌다» 도 거기서 운다). Rich 색 이름(`orange1`)은 명세가
+hex 와 함께 들고, 그 둘이 같은지도 그 시험이 잰다 — 그래서 이 생성기는 rich 도 안 문다.
+
+**뽑힌 것이 10 미만이면 실패로 떨어뜨린다** — 빈 결과를 통과로 두면 안 우는 게이트가 된다
 (`check_licenses.sh` 가 한 번 밟은 자리).
 
     python3 scripts/gen_row_tags.py [--pytmux ..]
@@ -43,82 +49,18 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PYTMUX = HERE.parent
 DEFAULT_OUT = HERE / "crates" / "proto" / "tests" / "fixtures" / "row_tags.json"
 
-#: `_TAG_STYLES` 한 줄의 모양 — `"이름": _CONST` 또는 `"이름": Style(color="#hex", …)`.
-_ENTRY = re.compile(r'"(?P<tag>[a-z]+)":\s*(?P<val>_[A-Z_]+|Style\([^)]*\))')
-#: 스타일 상수 한 줄 — `_NAME = Style(color="#hex", …)`.
-_CONST = re.compile(r'^(?P<name>_[A-Z_]+)\s*=\s*Style\(color="(?P<hex>#[0-9a-fA-F]{6})"',
-                    re.M)
-#: `Style(color=_ARC_COLOR, …)` 처럼 색이 **다른 상수**인 경우.
-_COLOR_REF = re.compile(r'color=(?P<ref>_[A-Z_]+\[[a-z]+\]|_[A-Z_]+|"#[0-9a-fA-F]{6}")')
-#: `_EXT_COLORS = {...}` 안의 `"ext": "#hex"`.
-_HEXCONST = re.compile(r'^(?P<name>_[A-Z_]+)\s*=\s*"(?P<hex>#[0-9a-fA-F]{6})"', re.M)
-_EXTMAP = re.compile(r'"(?P<ext>[a-z]+)":\s*"(?P<hex>#[0-9a-fA-F]{6})"')
-
-
-def _consts(src: str) -> dict:
-    """이 파일이 정의한 `_NAME → #hex`(Style 상수 + 색 상수 + 확장자 표)."""
-    out = {}
-    for m in _CONST.finditer(src):
-        out[m.group("name")] = m.group("hex")
-    for m in _HEXCONST.finditer(src):
-        out[m.group("name")] = m.group("hex")
-    ext = re.search(r"_EXT_COLORS = \{(.*?)\}", src, re.S)
-    if ext:
-        for m in _EXTMAP.finditer(ext.group(1)):
-            out[f"_EXT_COLORS[{m.group('ext')}]"] = m.group("hex")
-    return out
-
-
-def _resolve(val: str, consts: dict) -> str | None:
-    """표의 값 하나를 hex 로. 못 풀면 None(부르는 쪽이 실패로 센다)."""
-    if val.startswith("Style("):
-        m = _COLOR_REF.search(val)
-        if not m:
-            return None
-        ref = m.group("ref")
-        if ref.startswith('"'):
-            return ref.strip('"')
-        return consts.get(ref)
-    return consts.get(val)
+SPEC = ("pytmuxlib", "spec", "row_tags.json")
+_HEX = re.compile(r"#[0-9a-f]{6}")
 
 
 def collect(pytmux_root: pathlib.Path) -> dict:
-    mdir = (pytmux_root / "pytmuxlib" / "mdir" / "screen.py").read_text(
-        encoding="utf-8")
-    ncd = (pytmux_root / "pytmuxlib" / "ncd" / "screen.py").read_text(
-        encoding="utf-8")
-    consts = _consts(mdir)
-    # `Style(color=_EXT_COLORS["exe"], …)` 를 위 사전 키로 정규화한다.
-    table = re.search(r"_TAG_STYLES = \{(.*?)\n\}", mdir, re.S)
-    if not table:
-        raise SystemExit("mdir/screen.py 에서 _TAG_STYLES 를 못 찾았다 — 표가 옮겨졌나?")
-    body = re.sub(r'_EXT_COLORS\["([a-z]+)"\]', r"_EXT_COLORS[\1]", table.group(1))
-
-    tags: dict[str, str] = {}
-    for m in _ENTRY.finditer(body):
-        hexv = _resolve(m.group("val"), consts)
-        if hexv is None:
-            raise SystemExit(f"{m.group('tag')}: 색을 못 풀었다 ({m.group('val')})")
-        tags[m.group("tag")] = hexv
-
-    # ncd 의 현재 디렉터리 강조 — 같은 어휘의 한 칸이다(그 화면에만 있다).
-    cwd = re.search(r'^_CWD = Style\(color="(#[0-9a-fA-F]{6})"', ncd, re.M)
-    if not cwd:
-        raise SystemExit("ncd/screen.py 에서 _CWD 를 못 찾았다")
-    tags["cwd"] = cwd.group(1)
-    # 토큰 팝업 `[세션]` 의 지금 활성 세션(pytmux-618) — 정본은 Rich 색 **이름**을 쓴다
-    # (`_ACTIVE_SESSION_COLOR = "orange1"`). 값은 Rich 가 푼다(Textual 은 안 문다).
-    cc = (pytmux_root / "pytmuxlib" / "claude" / "screens.py").read_text(
-        encoding="utf-8")
-    act = re.search(r'^_ACTIVE_SESSION_COLOR = "([a-z0-9_]+)"', cc, re.M)
-    if not act:
-        raise SystemExit("claude/screens.py 에서 _ACTIVE_SESSION_COLOR 를 못 찾았다")
-    from rich.color import Color as _RichColor
-    r, g, b = _RichColor.parse(act.group(1)).get_truecolor()
-    tags["active"] = f"#{r:02x}{g:02x}{b:02x}"
-
+    path = pytmux_root.joinpath(*SPEC)
+    tags = json.loads(path.read_text(encoding="utf-8")).get("tags") or {}
+    bad = {k: v for k, v in tags.items() if not isinstance(v, str) or not _HEX.fullmatch(v)}
+    if bad:
+        raise SystemExit(f"{path.name}: hex(#rrggbb 소문자)가 아닌 값: {bad}")
     if len(tags) < 10:
-        raise SystemExit(f"뽑힌 태그가 너무 적다({len(tags)}) — 정규식이 헛돌았다")
+        raise SystemExit(f"{path.name}: 태그가 너무 적다({len(tags)}) — 표가 비었나?")
     return {"tags": dict(sorted(tags.items()))}
 
 

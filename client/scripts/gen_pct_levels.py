@@ -13,12 +13,14 @@
 `pytmux-16`(ime 배지가 `primary` 를 몰라 안 보였다)이 정확히 그 부류였다. 그래서
 어휘를 여기서 뽑아 `crates/proto/src/celltag_tests.rs` 가 전수를 잰다.
 
-# 왜 import 하지 않고 읽나
+# 무엇을 읽나 (pytmux-779)
 
-플러그인 디렉터리 이름이 `claude-code` 라 파이썬 식별자가 아니다(형제 생성기들이
-소스를 읽는 것과 같은 사정). AST 로 읽되 **선언(`PCT_LEVELS`)만 믿지 않는다** —
-`pct_level` 이 실제로 돌려주는 이름을 함께 모아 둘이 어긋나면 떨어뜨린다. 선언만
-보면 함수에 갈래가 늘어도 조용히 지나간다.
+언어 중립 스펙 `pytmuxlib/spec/pct_levels.json` **만** 읽는다 — 정본(`usagehead`)을
+import 하지도, 그 소스를 AST 로 걷지도 않는다. 정본 `usagehead.PCT_LEVELS`·`PCT_WARN`·
+`PCT_CRIT` 도 같은 파일을 읽어 만든다. 종전에 여기 있던 「선언과 `pct_level` 이 실제로
+내는 이름이 어긋나면 떨어뜨린다」 가드는 정본 쪽 시험으로 옮겼다 —
+`tests/test_spec_tables.py::test_pct_levels_canon_equals_spec` 가 `pct_level` 을 **실제로
+돌려** 낸 이름·눈금이 스펙과 같은지 잰다(소스 걷기보다 강하다: 갈래를 어떻게 적든 잡힌다).
 
 ⛔ **0건이면 실패**다. 빈 표를 내면 소비자 쪽 오라클이 "빈 것 == 빈 것"으로 통과한다.
 
@@ -26,7 +28,6 @@
 """
 
 import argparse
-import ast
 import json
 import os
 import pathlib
@@ -36,50 +37,22 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PYTMUX = HERE.parent
 DEFAULT_OUT = HERE / "crates" / "proto" / "tests" / "fixtures" / "pct_levels.json"
 
-SRC = ("pytmuxlib", "claude", "usagehead.py")
+SPEC = ("pytmuxlib", "spec", "pct_levels.json")
 
 
 def collect(pytmux_root: pathlib.Path) -> dict:
-    path = pytmux_root.joinpath(*SRC)
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-
-    consts: dict[str, object] = {}
-    fn = None
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            t = node.targets[0]
-            if isinstance(t, ast.Name):
-                try:
-                    consts[t.id] = ast.literal_eval(node.value)
-                except ValueError:
-                    pass
-        elif isinstance(node, ast.FunctionDef) and node.name == "pct_level":
-            fn = node
-    if fn is None:
-        raise SystemExit(f"{path.name}: pct_level 을 못 찾았다 — 판정이 옮겨졌나?")
-
-    declared = list(consts.get("PCT_LEVELS") or ())
-    # 함수가 **실제로** 돌려주는 이름(빈 문자열 = 「값이 없다」라 등급이 아니다).
-    returned = [
-        n.value.value
-        for n in ast.walk(fn)
-        if isinstance(n, ast.Return)
-        and isinstance(n.value, ast.Constant)
-        and isinstance(n.value.value, str)
-        and n.value.value
-    ]
-    if not declared:
-        raise SystemExit(f"{path.name}: PCT_LEVELS 가 비었다")
-    if sorted(declared) != sorted(set(returned)):
-        raise SystemExit(
-            f"{path.name}: 선언({declared})과 pct_level 이 내는 이름({sorted(set(returned))})이"
-            " 어긋난다 — 한쪽만 고쳤나?"
-        )
-    warn, crit = consts.get("PCT_WARN"), consts.get("PCT_CRIT")
+    path = pytmux_root.joinpath(*SPEC)
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    levels = list(doc.get("levels") or ())
+    if not levels:
+        raise SystemExit(f"{path.name}: levels 가 비었다")
+    if len(set(levels)) != len(levels):
+        raise SystemExit(f"{path.name}: levels 에 겹치는 이름이 있다({levels})")
+    warn, crit = doc.get("warn_at"), doc.get("crit_at")
     if not isinstance(warn, int) or not isinstance(crit, int) or not 0 < warn < crit:
-        raise SystemExit(f"{path.name}: 눈금을 못 읽었다(PCT_WARN={warn} PCT_CRIT={crit})")
+        raise SystemExit(f"{path.name}: 눈금을 못 읽었다(warn_at={warn} crit_at={crit})")
     # 차례는 **낮은 것부터**다 — 소비자가 등급의 대소를 이 차례로 잰다.
-    return {"levels": declared, "warn_at": warn, "crit_at": crit}
+    return {"levels": levels, "warn_at": warn, "crit_at": crit}
 
 
 def main() -> int:

@@ -16,7 +16,7 @@ import tempfile
 
 import harness  # noqa: F401 (경로 설정)
 
-FLOOR = 8
+FLOOR = 12      # 2026-12-07: 8 → 12 (safety · attach_snapshot · broadcast · session_end)
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

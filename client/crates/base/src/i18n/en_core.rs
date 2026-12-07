@@ -770,4 +770,8 @@ pub static EN: &[(&str, &str)] = &[
     ("{mode} 열림", "{mode} opened"),
     ("일반 모드", "Normal mode"),
     ("오류: {text}", "Error: {text}"),
+    // ── announce_text.rs — 패널 본문 낭독(pytmux-795 S2) ──
+    ("출력 {n}줄 — 마지막 줄: {last}", "{n} lines of output — last line: {last}"),
+    ("패널 낭독 일시중지", "Pane reading paused"),
+    ("패널 낭독 재개", "Pane reading resumed"),
 ];

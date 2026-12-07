@@ -53,6 +53,33 @@ _CSI = ctrl.CSI_TABLE       # CSI … final → 메서드명
 # 가질 때만 self._csi 에 S/T 를 바인딩한다(공용 테이블은 안 건드림). final byte.
 _SU_SD = {"S": "scroll_up", "T": "scroll_down"}
 
+# ── OSC 8 하이퍼링크(pytmux-783) ────────────────────────────────────────────────
+# 형식: `OSC 8 ; <params> ; <URI> ST` — params 는 `k=v` 를 `:` 로 이은 것(id= 만 정의돼
+# 있다). URI 가 비면 링크 **끝**이다. 명세 = egmontkob/eb114294efbcd5adb1944c9f3cb5feda.
+#
+# 여기서 거르는 것은 «모양»뿐이다 — 길이 상한 · 제어 문자 · 스킴 유무. **어느 스킴을 여나**는
+# 서버가 좁히지 않는다: 여는 자리가 클라이고, 허용 목록(pytmux-22 `http`/`https`)은 거기 한
+# 곳(`base::spans::is_openable` · `pytmuxlib/links.is_openable`)에 산다. 서버까지 목록을
+# 들면 두 벌이 되고 갈린다.
+# ⚠ id= 는 싣지 않는다 — 같은 URL 이면 같은 링크로 본다. 그래서 페더레이션에서 상류마다
+#   제멋대로인 id 가 섞여도 **충돌할 키가 없다**(이슈 «못 잰 것» 의 답).
+OSC8_URI_MAX = 2048
+_OSC8_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:")
+_OSC8_BAD = re.compile(r"[\x00-\x20\x7f-\x9f]")
+
+
+def osc8_uri(param: str):
+    """OSC 8 본문(`8;` 뒤) → 걸 링크 주소. 링크를 끝내거나 못 거는 값이면 ``None``.
+
+    못 거는 값도 **글은 그대로 그려진다** — 링크만 안 붙는다."""
+    _params, sep, uri = param.partition(";")
+    if not sep or not uri or len(uri) > OSC8_URI_MAX:
+        return None
+    if _OSC8_BAD.search(uri) or not _OSC8_SCHEME.match(uri):
+        return None
+    return uri
+
+
 # alt-screen 전환 DECSET 모드(model._ALT_RE 와 동일 집합).
 _ALT_MODES = frozenset((1049, 1047, 47))
 
@@ -359,6 +386,14 @@ class VTTokenizer:
             # 잘린 base64 는 **반쪽 글이 아니라 쓰레기**다 — 길이가 우연히 4의 배수면
             # 디코드까지 성공해 «다른 글»이 클립보드에 앉는다. 조용히 틀린 클립보드는
             # 못 쓰는 것보다 나쁘므로 여기서 버린다(pytmux-420 ①).
+            return
+        if code == "8":
+            # OSC 8 하이퍼링크(pytmux-783) — 링크는 **펜**의 속성이다(SGR 처럼 다음에 찍는
+            # 글자들에 붙는다). 잘린 본문은 주소가 반쪽이라 링크를 **닫는다**(이어 그리면
+            # 앞 링크가 엉뚱한 글자까지 번진다).
+            set_link = getattr(self.screen, "set_link", None)
+            if set_link is not None:
+                set_link(None if self._osc_cut else osc8_uri(param))
             return
         if code in ("0", "1"):
             self.screen.set_icon_name(param)

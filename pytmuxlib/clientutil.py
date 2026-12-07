@@ -14,7 +14,7 @@ from functools import lru_cache
 from rich.style import Style
 from rich.terminal_theme import DEFAULT_TERMINAL_THEME, TerminalTheme
 
-from . import i18n, proc
+from . import i18n, links, proc
 from .keymap import DRAG_COPY_VALUES
 from .cellwidth import attaches, char_advance, char_cells
 
@@ -918,12 +918,15 @@ def make_style(d: dict) -> Style:
                      underline2=ul and d.get("uk") == 2,
                      dim=bool(d.get("di")), reverse=bool(d.get("rv")),
                      strike=bool(d.get("st")))
+        # pytmux-783: OSC 8 링크 — Textual 이 이 값을 호스트 단말에 OSC 8 로 내보내므로
+        # 제어 문자를 막는 `safe_link` 를 반드시 거친다.
+        link = links.safe_link(d.get("ln"))
         try:
             st = Style(color=_rich_color(d.get("f")),
-                       bgcolor=_rich_color(d.get("b")), **attrs)
+                       bgcolor=_rich_color(d.get("b")), link=link, **attrs)
         except Exception:
             # 색은 이미 걸러 냈으므로 여기 오는 건 예상 밖이다. 그래도 속성은 지킨다.
-            st = Style(**attrs)
+            st = Style(link=link, **attrs)
         _style_cache[key] = st
     return st
 

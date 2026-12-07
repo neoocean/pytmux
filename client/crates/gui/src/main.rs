@@ -235,6 +235,11 @@ fn app_callbacks() -> platform::AppCallbacks {
         on_should_close_window: Some(Box::new(|_window_id, _ctx| quit_now())),
         // OS 라이트/다크가 바뀌면 `theme auto` 의 캔버스가 따라간다(pytmux-786 2조각).
         on_os_appearance_changed: Some(Box::new(os_appearance_changed)),
+        // 보안 키보드 입력(pytmux-794 S1)은 앞에 있을 때만 쥔다 — 뒤에서 쥐면 다른 앱의
+        // 핫키·텍스트 확장이 막힌다. 맥만 이 알림을 낸다(다른 OS 는 백엔드가 무동작).
+        on_become_active: Some(Box::new(|_ctx| secure_input::app_activated())),
+        on_resigned_active: Some(Box::new(|_ctx| secure_input::app_resigned())),
+        on_will_terminate: Some(Box::new(|_ctx| secure_input::release_all())),
         ..Default::default()
     }
 }

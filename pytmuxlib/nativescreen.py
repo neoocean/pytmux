@@ -24,7 +24,7 @@ import re
 import time
 import unicodedata
 from collections import defaultdict, deque
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 # 색/모드/charset 룩업 테이블·wcwidth 는 자작 인라인 모듈(vtconst)에서 가져온다
 # (M4b: pyte 완전 은퇴). cs/g/mo 는 한 상수 네임스페이스(vtconst)를 세 갈래로 별칭한
@@ -140,6 +140,9 @@ class Char(NamedTuple):
     ul_kind: int = 0
     ul_color: str = "default"
     dim: bool = False
+    # pytmux-783: OSC 8 하이퍼링크 주소(없으면 None). 와이어 키 `ln`. SGR 과 **독립**이다 —
+    # SGR 0 이 지우지 않고(`select_graphic_rendition`), 소거 셀은 물려받지 않는다(`_erase_char`).
+    link: Optional[str] = None
 
 
 class Cursor:
@@ -711,7 +714,12 @@ class _NativeBase:
         return self.cursor.attrs._replace(
             data=" ", bold=False, italics=False, underscore=False,
             strikethrough=False, blink=False, ul_kind=0, ul_color="default",
-            dim=False)
+            dim=False, link=None)   # 지운 칸은 링크가 아니다(pytmux-783)
+
+    def set_link(self, url) -> None:
+        """OSC 8 — 펜에 링크를 건다(``None`` = 끝). 다음에 찍는 글자부터 붙는다(pytmux-783)."""
+        if self.cursor.attrs.link != url:
+            self.cursor.attrs = self.cursor.attrs._replace(link=url)
 
     def _break_wide_pair(self, line, x: int) -> None:
         """열 ``x`` 를 건드리기 **전에**, 그 자리를 물고 있는 폭 2 문자 쌍을 공백
@@ -927,14 +935,19 @@ class _NativeBase:
 
     def select_graphic_rendition(self, *attrs: int) -> None:
         replace: dict = {}
+        # ⚠ SGR 0 은 링크를 **안 지운다**(OSC 8 은 SGR 과 독립 — xterm·VTE·kitty 동일).
+        #   `ls --hyperlink` 가 링크 안에서 색을 리셋한다.
+        link = self.cursor.attrs.link
         if not attrs or attrs == (0,):
-            self.cursor.attrs = self.default_char
+            self.cursor.attrs = (self.default_char if link is None
+                                 else self.default_char._replace(link=link))
             return
         attrs_list = list(reversed(attrs))
         while attrs_list:
             attr = attrs_list.pop()
             if attr == 0:
                 replace.update(self.default_char._asdict())
+                replace["link"] = link
             elif attr in g.FG_ANSI:
                 replace["fg"] = g.FG_ANSI[attr]
             elif attr in g.BG:

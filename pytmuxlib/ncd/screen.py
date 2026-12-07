@@ -15,6 +15,7 @@ ncd 기능은 플러그인(pytmuxlib/ncd)으로 분리돼 있다 — 이 디렉�
 ncd/nc 명령은 프롬프트에서 조용히 사라진다(레지스트리 경유 디스패치)."""
 from __future__ import annotations
 
+import json
 import os
 
 from rich.segment import Segment
@@ -35,7 +36,11 @@ _SEL = Style(color="#000000", bgcolor="#00aaaa", bold=True)
 _SEL_BLUR = Style(color="#ffffff", bgcolor="#008b8b")
 # 현재 디렉토리(cwd) 행 — 커서를 옮겨도 어디가 현재 위치인지 보이도록 밝은 노랑으로
 # 강조한다(커서가 그 위에 있으면 선택 막대가 우선). 행 끝엔 ◀ 마커도 붙인다.
-_CWD = Style(color="#ffff55", bgcolor="#0000aa", bold=True)
+# 값 정본 = 언어 중립 스펙 pytmuxlib/spec/row_tags.json (pytmux-779) — 생성기는 그 파일을 읽는다.
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       "spec", "row_tags.json"), encoding="utf-8") as _fp:
+    _ROW = json.load(_fp)["tags"]
+_CWD = Style(color=_ROW["cwd"], bgcolor="#0000aa", bold=True)
 _CWD_MARK = " ◀"
 
 # 한글 원문을 i18n 키로 쓰고(코드베이스 관례) en 번역을 등록한다. 렌더 시점에

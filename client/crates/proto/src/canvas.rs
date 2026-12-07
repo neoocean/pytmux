@@ -20,6 +20,7 @@
 use crate::compose::char_cells;
 use crate::message::Row;
 use crate::style::CellStyle;
+use std::sync::Arc;
 
 /// 경계 문자 ↔ 변 비트(U=8, D=4, L=2, R=1).
 ///
@@ -194,6 +195,14 @@ pub struct Cell {
     pub style: CellStyle,
     /// 넓은 글자가 차지한 뒤쪽 칸인가. 줄을 만들 때 건너뛴다.
     pub continuation: bool,
+    /// 이 칸에 걸린 OSC 8 하이퍼링크 주소(와이어 스타일 키 `ln` · pytmux-783). 없으면 `None`.
+    ///
+    /// ★ 스타일(`CellStyle`)에 안 넣은 이유: 그 타입은 `Copy` 이고 그리기 경로 전체가 값으로
+    /// 넘긴다 — 링크는 **그림이 아니라 뜻**이라 그리는 쪽이 알 필요가 없다. 읽는 곳은
+    /// 범위 판정(`SessionState::span_at`) 한 곳이다.
+    /// ⛔ 와이어 값을 **믿지 않는다**(페더레이션 상류는 신뢰 경계 밖) — 범위를 만들 때와
+    /// 열 때 둘 다 `base::spans::is_openable` 을 본다.
+    pub link: Option<Arc<str>>,
 }
 
 impl Cell {
@@ -218,6 +227,7 @@ impl Default for Cell {
             marks: String::new(),
             style: CellStyle::default(),
             continuation: false,
+            link: None,
         }
     }
 }
@@ -281,6 +291,7 @@ impl Canvas {
             cell.marks.clear();
             cell.style = style;
             cell.continuation = false;
+            cell.link = None;   // 오버레이 글자는 밑에 깔린 링크가 아니다(pytmux-783)
         }
     }
 
@@ -297,6 +308,10 @@ impl Canvas {
             let mut cx = 0usize;
             for run in row {
                 let style = CellStyle::from_map(&run.style);
+                // OSC 8 링크(pytmux-783) — 런 하나에 한 번만 짓고 칸들은 `Arc` 를 나눠 쥔다.
+                // 문자열이 아니면(모양이 틀린 상류) 링크가 없는 것으로 본다.
+                let link: Option<Arc<str>> =
+                    run.style.get("ln").and_then(serde_json::Value::as_str).map(Arc::from);
                 for ch in run.text.chars() {
                     // ★ **얹히는 글자는 칸을 안 먹는다**(pytmux-407 · 389).
                     //   두 갈래다 — 폭 0(변이 선택자·ZWJ·결합 표시)과 **군집의 다음
@@ -325,12 +340,14 @@ impl Canvas {
                                 let tx = x + cx;
                                 if at + 1 == tx && cx < w && tx < self.cols {
                                     let style = self.cells[ty][at].style;
+                                    let link = self.cells[ty][at].link.clone();
                                     self.cells[ty][at].marks.push(ch);
                                     self.cells[ty][tx] = Cell {
                                         ch: ' ',
                                         marks: String::new(),
                                         style,
                                         continuation: true,
+                                        link,
                                     };
                                     cx += 1;
                                 }
@@ -356,6 +373,7 @@ impl Canvas {
                         marks: String::new(),
                         style,
                         continuation: false,
+                        link: link.clone(),
                     };
                     if wide && cx + 1 < w && tx + 1 < self.cols {
                         self.cells[ty][tx + 1] = Cell {
@@ -363,6 +381,7 @@ impl Canvas {
                             marks: String::new(),
                             style,
                             continuation: true,
+                            link: link.clone(),
                         };
                         cx += 2;
                     } else {
@@ -408,6 +427,7 @@ impl Canvas {
             marks: String::new(),
             style,
             continuation: false,
+            link: None,   // 덧그린 글자는 패널 글이 아니다 — 밑의 링크를 물려받지 않는다
         };
         if char_cells(ch) == 2 && x + 1 < self.cols {
             self.cells[y][x + 1] = Cell {
@@ -415,6 +435,7 @@ impl Canvas {
                 marks: String::new(),
                 style,
                 continuation: true,
+                link: None,
             };
         }
     }
@@ -480,6 +501,7 @@ impl Canvas {
                                 marks: String::new(),
                                 style,
                                 continuation: true,
+                                link: None,
                             };
                             cx += 1;
                         }
@@ -498,6 +520,7 @@ impl Canvas {
                 marks: String::new(),
                 style,
                 continuation: false,
+                link: None,
             };
             cx += 1;
             if wide && cx < self.cols {
@@ -506,6 +529,7 @@ impl Canvas {
                     marks: String::new(),
                     style,
                     continuation: true,
+                    link: None,
                 };
                 cx += 1;
             }

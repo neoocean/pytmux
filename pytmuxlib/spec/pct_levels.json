@@ -1,0 +1,10 @@
+{
+ "_comment": "비율의 의미 등급 눈금. usagehead.PCT_LEVELS·PCT_WARN·PCT_CRIT 의 원천(levels 차례 = 낮은 것부터). pct_level(p) = p>=crit_at → crit, p>=warn_at → warn, 그 밖 ok.",
+ "levels": [
+  "ok",
+  "warn",
+  "crit"
+ ],
+ "warn_at": 50,
+ "crit_at": 80
+}

@@ -1,0 +1,136 @@
+{
+ "_comment": "python3 scripts/gen_links_fixture.py 로 생성. 출처 = pytmuxlib/model.Pane.render · pytmuxlib/links.is_openable. 손으로 고치지 말 것.",
+ "wire": [
+  {
+   "name": "gate_printf",
+   "cols": 20,
+   "row": [
+    [
+     "a",
+     {}
+    ],
+    [
+     "x",
+     {
+      "ln": "https://example.com"
+     }
+    ],
+    [
+     "b                 ",
+     {}
+    ]
+   ]
+  },
+  {
+   "name": "sgr_reset_inside",
+   "cols": 20,
+   "row": [
+    [
+     "R",
+     {
+      "f": "red",
+      "ln": "https://x.dev/a"
+     }
+    ],
+    [
+     "N",
+     {
+      "ln": "https://x.dev/a"
+     }
+    ],
+    [
+     " z                ",
+     {}
+    ]
+   ]
+  },
+  {
+   "name": "wide_and_neighbour",
+   "cols": 20,
+   "row": [
+    [
+     "한b",
+     {
+      "ln": "https://x.dev/k"
+     }
+    ],
+    [
+     "c",
+     {
+      "ln": "https://x.dev/o"
+     }
+    ],
+    [
+     "                ",
+     {}
+    ]
+   ]
+  },
+  {
+   "name": "refused_scheme",
+   "cols": 20,
+   "row": [
+    [
+     "https://x.dev/v",
+     {
+      "ln": "file:///etc/passwd"
+     }
+    ],
+    [
+     "     ",
+     {}
+    ]
+   ]
+  }
+ ],
+ "openable": [
+  {
+   "url": "https://example.com",
+   "ok": true
+  },
+  {
+   "url": "http://x.dev/a",
+   "ok": true
+  },
+  {
+   "url": "https://",
+   "ok": false
+  },
+  {
+   "url": "http://",
+   "ok": false
+  },
+  {
+   "url": "file:///etc/passwd",
+   "ok": false
+  },
+  {
+   "url": "javascript:alert(1)",
+   "ok": false
+  },
+  {
+   "url": "vscode://x/y",
+   "ok": false
+  },
+  {
+   "url": "mailto:a@b.c",
+   "ok": false
+  },
+  {
+   "url": "ftp://h/f",
+   "ok": false
+  },
+  {
+   "url": "HTTPS://x.dev",
+   "ok": false
+  },
+  {
+   "url": "x.dev",
+   "ok": false
+  },
+  {
+   "url": "",
+   "ok": false
+  }
+ ]
+}

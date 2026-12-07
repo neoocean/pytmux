@@ -3298,6 +3298,28 @@ impl SessionState {
             return None;
         }
         let canvas = self.composite()?;
+        // ★ OSC 8 링크가 먼저다(pytmux-783) — 앱이 「여기는 이 주소」라고 **선언한** 것이
+        //   글에서 추측한 것보다 낫다. 범위는 같은 주소가 이어진 칸들이다(그 패널 안 · 그 행).
+        //   ⛔ 허용 목록 밖이면 **존을 안 만들고 글 추측으로도 안 내려간다** — 보이는 글이
+        //   `https://…` 인데 링크가 `file:` 인 칸에서 보이는 글을 열면, 앱이 선언한 것과
+        //   다른 것을 여는 셈이다. 그 칸은 그냥 글이다.
+        if let Some(link) = canvas.cell(x as usize, y as usize).and_then(|c| c.link.clone()) {
+            if !base::spans::is_openable(&link) {
+                return None;
+            }
+            let same = |cx: u16| {
+                canvas.cell(cx as usize, y as usize).and_then(|c| c.link.as_ref()) == Some(&link)
+            };
+            let mut x0 = x;
+            while x0 > px && same(x0 - 1) {
+                x0 -= 1;
+            }
+            let mut x1 = x + 1;
+            while x1 < px + w && same(x1) {
+                x1 += 1;
+            }
+            return Some(SpanHit { pane, kind: base::spans::SpanKind::Url, text: link.to_string(), y, x0, x1 });
+        }
         // 칸 → 글자. 넓은 글자의 뒤 칸(`continuation`)은 앞 글자에 붙는다.
         let mut text = String::new();
         let mut cell_of_char: Vec<u16> = Vec::new();

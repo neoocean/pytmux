@@ -29,7 +29,7 @@ REPLY_TO_CHILD = os.name != "nt"
 
 @lru_cache(maxsize=8192)
 def _style_key(fg, bg, bold, italics, underscore, reverse, strike,
-               ul_kind=0, ul_color="default", dim=False):
+               ul_kind=0, ul_color="default", dim=False, link=None):
     """Char 스타일 필드 → 직렬화 런 키(정렬된 튜플). render 핫루프가 셀마다
     dict 생성+sort 하던 것을 메모이즈한다(B3) — 대부분 셀이 같은 스타일이라 적중률
     높음. 키에서 `dict(key)` 로 스타일 dict 를 복원한다(클라 _darken_style lru_cache 선례)."""
@@ -57,6 +57,11 @@ def _style_key(fg, bg, bold, italics, underscore, reverse, strike,
         d["rv"] = 1
     if strike:
         d["st"] = 1
+    if link:
+        # pytmux-783 OSC 8 — 링크는 런을 가르는 단위라 스타일과 같은 자리에 싣는다(새 메시지·
+        # id 표 없음 → 델타·full·재접속·페더레이션 중계가 값 비교로 그대로 맞는다). 옛 클라는
+        # 모르는 키라 무시한다. 여는 허용 목록은 클라 한 곳(`links.is_openable`)이 쥔다.
+        d["ln"] = link
     return tuple(sorted(d.items()))
 
 
@@ -682,11 +687,17 @@ class Pane:
         if last < 0:
             return ""
         # cur_sgr="" = 기본(reset) 상태 기준. 색→기본 전이는 명시적 reset 으로 닫는다.
-        parts, cur_sgr = [], ""
+        # pytmux-783: OSC 8 링크도 같은 식으로 전이마다 열고 닫는다(SGR 0 은 링크를 안 끊으므로
+        # 둘은 따로 센다). 줄 끝에서 닫아 다음 줄로 번지지 않게 한다.
+        parts, cur_sgr, cur_link = [], "", None
         for x in range(last + 1):
             ch = line[x]
             if ch.data == "":
                 continue
+            link = getattr(ch, "link", None)
+            if link != cur_link:
+                parts.append("\x1b]8;;%s\x1b\\" % (link or ""))
+                cur_link = link
             sgr = _cell_sgr_for(ch)
             if sgr != cur_sgr:
                 parts.append(sgr if sgr else "\x1b[0m")
@@ -694,6 +705,8 @@ class Pane:
             parts.append(ch.data)
         if cur_sgr:
             parts.append("\x1b[0m")
+        if cur_link:
+            parts.append("\x1b]8;;\x1b\\")
         return "".join(parts)
 
     def _export_screen(self) -> list[str]:
@@ -1364,7 +1377,8 @@ class Pane:
                              getattr(ch, "strikethrough", False),
                              getattr(ch, "ul_kind", 0),
                              getattr(ch, "ul_color", "default"),
-                             getattr(ch, "dim", False))
+                             getattr(ch, "dim", False),
+                             getattr(ch, "link", None))
             if key != cur_key:
                 if cur_text:
                     segs.append(["".join(cur_text), _key_to_style(cur_key)])

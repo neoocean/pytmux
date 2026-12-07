@@ -164,9 +164,21 @@ pub fn open_capture_dir(path: &str) -> bool {
 ///
 /// 열지 못한 것과 안 여는 것은 다르다 — 둘 다 `false` 지만 부르는 쪽이 알림으로 가른다.
 pub fn open_link(url: &str) -> bool {
+    open_link_with(url, system_open)
+}
+
+/// [`open_link`] 의 판정부 — 여는 동작(`opener`)만 갈아 끼운다(pytmux-783 «OS 호출 대역»).
+///
+/// 허용 목록을 보는 자리가 **여기 한 곳**이라, 시험이 가짜 오프너를 꽂아도 그 판정은 제품과
+/// 같은 길을 지난다. 오프너는 허용된 주소에만, 그것도 한 번만 불린다.
+pub fn open_link_with(url: &str, opener: impl FnOnce(&str) -> bool) -> bool {
     if !base::spans::is_openable(url) {
         return false;
     }
+    opener(url)
+}
+
+fn system_open(url: &str) -> bool {
     #[cfg(target_os = "macos")]
     let opener = "open";
     #[cfg(target_os = "windows")]
@@ -432,6 +444,43 @@ fn session_lines(state: &SessionState) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// pytmux-783 관문 — OSC 8 칸을 누른 자리에서 **실제로 여는 길**을 OS 호출 대역으로 잰다.
+    /// 범위 판정(`span_at`)이 내 준 주소가 오프너에 그대로 가고, 허용 목록 밖 주소는 오프너가
+    /// **한 번도** 안 불린다(양성 · 음성 짝).
+    #[test]
+    fn an_osc8_link_reaches_the_opener_and_a_refused_one_never_does() {
+        let mut state = SessionState::new();
+        state.apply(
+            serde_json::from_value(serde_json::json!({
+                "t": "layout", "cols": 20, "rows": 2, "active": 1,
+                "panes": [{"id": 1, "x": 0, "y": 0, "w": 20, "h": 2, "active": true}]
+            }))
+            .unwrap(),
+        );
+        state.apply(
+            serde_json::from_value(serde_json::json!({
+                "t": "screen", "pane": 1, "cursor": [0, 0], "wrap": [], "top": 0,
+                "rows": [[["x", {"ln": "https://example.com"}], ["y", {"ln": "file:///etc/passwd"}]]]
+            }))
+            .unwrap(),
+        );
+        let hit = state.span_at(0, 0).expect("OSC 8 링크가 존이 아니다");
+        let mut opened = Vec::new();
+        assert!(open_link_with(&hit.text, |u| {
+            opened.push(u.to_string());
+            true
+        }));
+        assert_eq!(opened, ["https://example.com"]);
+        // 허용 목록 밖: 존이 없고, 여는 자리에 억지로 넣어도 오프너가 안 불린다.
+        assert!(state.span_at(1, 0).is_none());
+        let mut called = 0;
+        assert!(!open_link_with("file:///etc/passwd", |_| {
+            called += 1;
+            true
+        }));
+        assert_eq!(called, 0, "허용 목록 밖 주소가 오프너까지 갔다");
+    }
 
     #[test]
     fn a_url_never_reaches_explorer_with_a_comma_or_a_quote() {

@@ -2039,6 +2039,75 @@ fn a_path_in_a_pane_is_found_too() {
     assert_eq!(hit.x0, 7);
 }
 
+// ---- OSC 8 하이퍼링크(pytmux-783) ------------------------------------------
+
+fn state_with_runs(runs: serde_json::Value) -> SessionState {
+    let mut state = SessionState::new();
+    state.apply(
+        serde_json::from_value(serde_json::json!({
+            "t": "layout", "cols": 60, "rows": 5, "active": 1,
+            "panes": [{"id": 1, "x": 0, "y": 0, "w": 60, "h": 5, "active": true}]
+        }))
+        .unwrap(),
+    );
+    state.apply(
+        serde_json::from_value(serde_json::json!({
+            "t": "screen", "pane": 1, "rows": [runs], "cursor": [0, 0], "wrap": [], "top": 0
+        }))
+        .unwrap(),
+    );
+    state
+}
+
+/// 관문의 표본 그대로 — `printf '\e]8;;https://example.com\e\\x\e]8;;\e\\'` 를 서버가 실어 보낸
+/// 모양(`x` 한 글자에 `ln`). **보이는 글은 주소가 아닌데** 링크다.
+#[test]
+fn an_osc8_cell_is_a_link_to_its_declared_address() {
+    let state = state_with_runs(serde_json::json!([
+        ["a ", {}], ["x", {"ln": "https://example.com"}], [" b", {}]
+    ]));
+    let hit = state.span_at(2, 0).expect("OSC 8 칸이 링크가 아니다");
+    assert_eq!(hit.kind, base::spans::SpanKind::Url);
+    assert_eq!(hit.text, "https://example.com", "열 주소는 보이는 글이 아니라 선언된 주소다");
+    assert_eq!((hit.x0, hit.x1), (2, 3), "범위는 그 링크가 걸린 칸들이다");
+    assert!(state.span_at(1, 0).is_none() && state.span_at(3, 0).is_none(), "링크 밖 칸");
+}
+
+/// 범위는 **같은 주소가 이어진 칸** 전부다 — 스타일이 바뀌어 런이 갈려도(`ls --hyperlink`
+/// 가 링크 안에서 색을 바꾼다) 한 링크다. 넓은 글자도 두 칸을 다 먹는다.
+#[test]
+fn an_osc8_range_spans_style_changes_and_wide_characters() {
+    let state = state_with_runs(serde_json::json!([
+        ["한", {"ln": "https://x.dev/a", "f": "red"}],
+        ["b", {"ln": "https://x.dev/a", "bo": 1}],
+        ["c", {"ln": "https://x.dev/other"}]
+    ]));
+    let hit = state.span_at(1, 0).expect("넓은 글자의 뒤 칸");
+    assert_eq!((hit.x0, hit.x1, hit.text.as_str()), (0, 3, "https://x.dev/a"));
+    let other = state.span_at(3, 0).expect("이웃 링크");
+    assert_eq!((other.x0, other.x1), (3, 4), "다른 주소는 다른 링크다");
+}
+
+/// ★ **허용 목록 밖은 안 연다** — 존 자체를 안 만들고, 보이는 글이 주소처럼 보여도 그리로
+/// 내려가지 않는다(앱이 선언한 것과 다른 것을 열게 된다).
+#[test]
+fn an_osc8_link_outside_the_allowlist_makes_no_span() {
+    for bad in ["file:///etc/passwd", "javascript:alert(1)", "vscode://x/y", "https://"] {
+        let state = state_with_runs(serde_json::json!([["https://x.dev/a", {"ln": bad}]]));
+        assert!(state.span_at(3, 0).is_none(), "{bad} 에 존을 만들었다");
+    }
+    // 대조군: 같은 줄인데 링크가 없으면 보이는 주소가 링크다(종전 그대로).
+    let plain = state_with_runs(serde_json::json!([["https://x.dev/a", {}]]));
+    assert_eq!(plain.span_at(3, 0).expect("대조군").text, "https://x.dev/a");
+}
+
+/// 옛 서버(키 없음)·모양이 틀린 상류(문자열이 아닌 `ln`)는 링크가 없는 것이다.
+#[test]
+fn a_malformed_ln_is_ignored() {
+    let state = state_with_runs(serde_json::json!([["xyz", {"ln": 7}]]));
+    assert!(state.span_at(1, 0).is_none());
+}
+
 // ---- 패널 cwd(§10-21ⓧ2 / pytmux-24) ----------------------------------------
 
 fn cwd_msg(pane: i64, cwd: serde_json::Value) -> ServerMessage {

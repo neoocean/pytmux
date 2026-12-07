@@ -5,6 +5,9 @@ textual 의존이 있어 이 모듈은 **실제로 팝업을 열 때** 지연 im
 은 가벼움 — 서버 프로세스도 features.import_all() 로 읽기 때문)."""
 from __future__ import annotations
 
+import json as _json
+import os as _os
+
 from textual.screen import ModalScreen
 from textual import events
 from textual.app import ComposeResult
@@ -444,7 +447,11 @@ _MODEL_LABELS = {
 
 # [세션] 뷰에서 **현재 활성 세션** 행을 알리는 색(요청 2026-06-21) — 모델 팔레트
 # (green/cyan/magenta/yellow)와 겹치지 않는 밝은 오렌지(테마 accent 와 같은 계열).
-_ACTIVE_SESSION_COLOR = "orange1"
+# 값 정본 = 언어 중립 스펙 pytmuxlib/spec/row_tags.json 의 rich_names.active (pytmux-779) —
+# GUI 픽스처 생성기는 그 파일의 hex(tags.active)를 읽는다(Rich 가 이 이름을 푼 값과 같다).
+with open(_os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
+                        "spec", "row_tags.json"), encoding="utf-8") as _fp:
+    _ACTIVE_SESSION_COLOR = _json.load(_fp)["rich_names"]["active"]
 
 # 비율 **의미 이름** → 이 화면의 색(pytmux-419 ⑥). 눈금(≥50 주의·≥80 위험)은 여기
 # 없다 — `usagehead.pct_level` 한 벌이고, GUI 는 같은 이름을 제 크롬 의미색으로 푼다
