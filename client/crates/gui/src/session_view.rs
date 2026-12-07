@@ -1874,7 +1874,9 @@ impl SessionView {
             && self.mode.mode() == InputMode::Normal
             && let Some(popup) = self.state.popup().map(|p| p.id)
             && (key, mods) != self.mode.prefix()
-            && let Some(bytes) = base::keys::encode(key, mods)
+            // 팝업 안 앱이 켠 kitty 키보드 플래그를 따른다(pytmux-785).
+            && let Some(bytes) =
+                base::keys::encode_kbd(key, mods, self.state.popup().map_or(0, |p| p.kbd))
         {
             self.pending
                 .push(Outgoing::InputToPane { pane: popup, data: bytes });
@@ -2431,6 +2433,15 @@ impl SessionView {
                 if mode_before == InputMode::Normal && self.active_content_pane().is_some() {
                     return self.content_key(key, mods);
                 }
+                // ★ 평소 모드에서 패널로 가는 키는 그 패널의 kitty 키보드 플래그(layout `kbd` ·
+                //   pytmux-785)를 따른다 — 앱이 `CSI > 1 u` 를 켰으면 Shift+Enter 가 `CSI 13;2 u`.
+                //   prefix 두 번·esc 모드의 Shift+ESC 는 정본처럼 레거시 바이트 그대로다.
+                let bytes = if mode_before == InputMode::Normal {
+                    let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
+                    base::keys::encode_kbd(key, mods, kbd).unwrap_or(bytes)
+                } else {
+                    bytes
+                };
                 self.pending.push(Outgoing::Input(bytes));
                 true
             }
@@ -2451,6 +2462,23 @@ impl SessionView {
                     if on { "ON" } else { "OFF (중첩)" }
                 ));
                 true
+            }
+            // 평소 모드의 `Ignored` = 레거시에 바이트가 없는 조합(Ctrl+. · Ctrl+한 …). kitty 패널은
+            // 그것도 `CSI u` 로 받는다(pytmux-785 · 정본 `_kitty_key_bytes` 가 레거시보다 먼저 본다).
+            KeyOutcome::Ignored
+                if mode_before == InputMode::Normal && self.active_content_pane().is_none() =>
+            {
+                let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
+                if kbd & base::keys::KBD_DISAMBIGUATE == 0 {
+                    return false;
+                }
+                match base::keys::encode_kbd(key, mods, kbd) {
+                    Some(bytes) => {
+                        self.pending.push(Outgoing::Input(bytes));
+                        true
+                    }
+                    None => false,
+                }
             }
             KeyOutcome::Block(_) | KeyOutcome::Ignored => false,
         }
