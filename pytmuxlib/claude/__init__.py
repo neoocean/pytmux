@@ -1121,6 +1121,36 @@ async def _token_sync_cmd(server, client, sub: str, arg: str):
         await note(key, ko, severity="error", why=str(e)[:160])
 
 
+# ---- 정본 클라 측 상태와 진입점(pytmux-811 S12) ----
+# 종전에는 `attach_client` 가 앱 인스턴스에 람다 열넷을 붙였고 코어는 그것을 `getattr` 로만
+# 불렀다(«플러그인이 없으면 메서드도 없다»). 이제 상태는 `init_client` 가 세우고, 진입점은
+# 앱 클래스의 `FeatureAppMixin`(`pytmuxlib/clientfeatures.py`)이 같은 이름의 메서드로
+# 아래 함수들을 부른다.
+
+
+def init_client(app):
+    """앱 인스턴스마다 1회 — Claude 헤더/상태 렌더 상태를 세운다."""
+    # M16 토큰 절감 에스컬레이션 훅의 직전 전이 상태(상승 에지 1회 발화용, §8).
+    # client_status 훅이 status 전이를 보고 _fire_hook 을 발화한다.
+    app._saver_prev = {"pending_kind": None, "limit": False}
+    app.pane_claude = {}            # id -> {"claude","prompt",…}
+    app._perm_zone = {}             # id -> (x0,x1,y) 권한모드 footer 클릭존
+    app._remote_zone = {}           # id -> (x0,x1,y) 원격제어 표시 클릭존
+    app._interrupt_zone = {}        # id -> (x0,x1,y) busy footer 'esc to interrupt' 클릭존
+    app._tokens_zone = {}           # id -> (x0,x1,y) '/clear to save N tokens' 토큰 수치 클릭존
+
+
+def footer_zone_at(app, x, y):
+    from .clientrender import footer_zone_at as _at
+    return _at(app, x, y)
+
+
+def open_token_saver(app):
+    """token-saver 명령 → 설정 팝업(ClaudeSaverScreen)."""
+    from .screens import ClaudeSaverScreen
+    app.push_screen(ClaudeSaverScreen())
+
+
 class _ClaudeCodePlugin:
     name = "claude-code"
     description = "Claude Code 연동 — 헤더·상태줄 토큰·시작 규칙·자동개입"
@@ -1630,44 +1660,7 @@ class _ClaudeCodePlugin:
         return "unknown sub: %s" % sub
 
     def attach_client(self, app):
-        # ClaudeSaverScreen 이 self.app._saver_display/_saver_action 를 부르므로 설치.
-        app._saver_display = lambda key: saver_display(app, key)
-        app._saver_action = lambda key: saver_action(app, key)
-        # M16 토큰 절감 에스컬레이션 훅의 직전 전이 상태(상승 에지 1회 발화용, §8) —
-        # 코어 client.__init__ 에서 이리로 이전(S5a). client_status 훅이 status 전이를
-        # 보고 _fire_hook 을 발화하므로, 그 상태도 플러그인이 소유한다. 디렉토리 삭제 시
-        # 이 속성이 없어 코어는 절감 훅을 전혀 발화하지 않는다(delete-to-disable).
-        app._saver_prev = {"pending_kind": None, "limit": False}
-        # ---- Claude 헤더/상태 렌더 상태(Phase 2c) — 코어 __init__ 에서 이리로 이전 ----
-        # 코어는 이 속성들을 직접 만들지 않고, 헤더 렌더(client_render 훅)·ESC nav·
-        # 클릭 핸들러에서 getattr(app, ..., 기본값)으로만 읽는다 → 디렉토리 삭제 시
-        # 속성이 없어 Claude 헤더/클릭존이 전혀 나타나지 않는다(delete-to-disable).
-        app.pane_claude = {}            # id -> {"claude","prompt",…}
-        app._perm_zone = {}             # id -> (x0,x1,y) 권한모드 footer 클릭존
-        app._remote_zone = {}           # id -> (x0,x1,y) 원격제어 표시 클릭존
-        app._interrupt_zone = {}        # id -> (x0,x1,y) busy footer 'esc to interrupt' 클릭존
-        app._tokens_zone = {}           # id -> (x0,x1,y) '/clear to save N tokens' 토큰 수치 클릭존
-        # 헤더 상태/클릭존 글루(코어/clientwidgets 가 getattr 로 호출 — 없으면 no-op).
-        app._update_claude = lambda pc: _update_claude(app, pc)
-        app.interrupt_pane = lambda pid: _interrupt_pane(app, pid)
-        app._toggle_remote_control = lambda pid: _toggle_remote_control(app, pid)
-        app.open_remote_control = lambda pid: _open_remote_control(app, pid)
-        from .clientrender import footer_zone_at
-        app._footer_zone_at = lambda x, y: footer_zone_at(app, x, y)
-        # Claude 팝업(Phase 2a) — 코어에서 이리로 이전. 인스턴스 메서드로 설치한다
-        # (PytmuxApp 은 build_client_app 팩토리 안 지역 클래스라 동적 베이스 믹스인을
-        # 못 써 ncd/_saver_* 와 같은 클로저 설치 패턴을 쓴다). 코어 클릭/ESC/자동팝업
-        # 콜러는 getattr 가드로 호출하므로, 디렉토리 삭제 시 이 속성들이 없어 no-op.
-        app.open_model_config = lambda: _open_model_config(app)
-        app._apply_model_config = lambda res: _apply_model_config(app, res)
-        app.open_perm_mode = lambda pane_id: _open_perm_mode(app, pane_id)
-        app.open_usage_panel = lambda: _open_usage_panel(app)
-        app.open_token_log = lambda initial=None: _open_token_log(app, initial)
-        app.open_claude_warn_info = lambda: _open_warn_info(app)
-        app.open_token_saver = lambda: self._open_saver(app)  # token-saver 명령 → 설정 팝업
-        # (open_claude_usage_tree/_open_usage_tree 설치는 token-usage→token-log 통합
-        #  (2026-06-12)으로 제거 — 상태줄 사용량 클릭·esc 포커스 Enter 는 이미
-        #  open_token_log 를 부른다.)
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def pane_closing(self, server, pane):
         """패널 종료 직전(코어 servertree → pane_closing 훅) — 닫히는 Claude 패널의 확정
@@ -2038,11 +2031,22 @@ class _ClaudeCodePlugin:
         app.push_screen(InfoScreen(lines, title=i18n.t("ccmsg.pc_queue_title")))
 
     def _open_saver(self, app):
-        from .screens import ClaudeSaverScreen
-        app.push_screen(ClaudeSaverScreen())
+        open_token_saver(app)
 
 
 PLUGIN = _ClaudeCodePlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_message = PLUGIN.handle_message
+handle_command = PLUGIN.handle_command
+client_prompt_text = PLUGIN.client_prompt_text
+client_tab_glyph = PLUGIN.client_tab_glyph
+client_render = PLUGIN.client_render
+client_status = PLUGIN.client_status
+client_statusbar_init = PLUGIN.client_statusbar_init
+client_statusbar_update = PLUGIN.client_statusbar_update
+client_statusbar = PLUGIN.client_statusbar
 
 # ★ 화면 스펙 모듈을 **로드 시점에** 물린다(지연 import 가 아니다). 스펙을 짓는 것은
 #   화면을 열 때지만 그 안의 `i18n.register` 는 **그때 처음 돌면 늦다**: 정본 카탈로그를

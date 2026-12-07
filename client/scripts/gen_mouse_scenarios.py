@@ -225,12 +225,6 @@ def scenarios():
     return out
 
 
-class _Plugins:
-    @staticmethod
-    def client_click(app, x, y, button):
-        return False
-
-
 class _TabBar:
     tabs = [{"index": 0, "active": True}]
 
@@ -253,7 +247,12 @@ class _FakeApp:
         self.pane_top = {1: 0, 2: 0}
         self._tab_close_zone = None
         self.mouse_captured = None
-        self.plugins = _Plugins()
+        # 기능 클릭존(달력 ‹/› · Claude footer) — 실 앱은 `clientfeatures.init_state` 가 세운다.
+        self._calendar_nav_zones = {}
+        self._interrupt_zone = {}
+        self._perm_zone = {}
+        self._remote_zone = {}
+        self._tokens_zone = {}
         self.tabbar = _TabBar()
         self.wire = []
         self.ui = []
@@ -358,7 +357,12 @@ def main():
     sys.path.insert(0, root)
     from textual import events
     from textual._context import active_app
-    from pytmuxlib import clientwidgets
+    from pytmuxlib import clientfeatures, clientwidgets
+    # 기능(블록 스티키 바·시작 띠·프롬프트 고정 바)이 캔버스 위에 세운 누르는 자리는 이 자의
+    # 범위 밖이다 — 코어 마우스 갈래만 잰다. 종전에는 가짜 앱의 레지스트리가 «아무도 안
+    # 받는다» 를 냈고, S12(pytmux-811) 뒤로 정본은 `clientfeatures` 를 직접 부른다.
+    for name in ("click", "band_click", "hit"):
+        setattr(clientfeatures, name, lambda *a, **k: False)
 
     cases = []
     for sc in scenarios():

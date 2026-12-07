@@ -72,7 +72,8 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # 뮤테이션을 못 잡는다) 폴링으로 옮길 것이 없다. 나머지 대기는 wait_for·ping/pong 순서로 썼다.
 # 2026-12-07: pause 234→233 (pytmux-807 S08 — test_prompt_candidates_space_separator_and_plugin_cmds 의
 #   'clock m' 고정 pause 를 wait_until 로).
-TOTALS = {"pause": 233, "sleep": 89, "silent_skip": 17}
+# 2026-12-07: pause 233→227 (pytmux-808 S09 · pytmux-811 S12 — 고정 pause 를 폴링 대기로 바꾼 시험들).
+TOTALS = {"pause": 227, "sleep": 89, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {

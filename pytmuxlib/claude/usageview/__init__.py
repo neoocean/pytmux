@@ -70,6 +70,36 @@ i18n.register({
 })
 
 
+# ---- 정본 클라 측(pytmux-811 S12) — `clientfeatures.FeatureAppMixin` 이 부른다 ----
+def init_client(app):
+    """앱 인스턴스마다 1회 — pane 모드 오버레이가 켜진 패널 id 집합을 세운다."""
+    app.usage_view_panes = set()
+
+
+def open_usage_view(app, mode="popup"):
+    """popup/tab 화면을 띄우거나 pane 오버레이를 토글한다."""
+    if mode not in _MODES:
+        mode = "popup"
+    if mode == "pane":
+        pid = app.layout.get("active")
+        if pid is None:
+            return
+        if pid in app.usage_view_panes:
+            app.usage_view_panes.discard(pid)
+        else:
+            app.usage_view_panes.add(pid)
+        app._composite()
+        return
+    if mode == "popup":
+        # 통합(2026-06-17, 사용자 결정): popup 은 별도 모달 대신 token-log 의
+        # '한도'(/usage) 탭을 활성인 채로 연다 — 한도 막대·리셋 카운트다운을 그
+        # 통합 팝업이 보인다.
+        app.open_token_log("limit")
+        return
+    from .screen import UsageScreen
+    app.push_screen(UsageScreen(full=(mode == "tab")))
+
+
 class _UsageViewPlugin:
     name = "claude-token-usage-view"
     description = "Claude 사용 한도 화면 + 다음 리셋 카운트다운"
@@ -77,37 +107,7 @@ class _UsageViewPlugin:
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):
-        """인스턴스 글루를 설치한다(clock 의 toggle_clock/clock_panes 패턴):
-          * app.usage_view_panes — pane 모드 오버레이가 켜진 패널 id 집합.
-          * app.open_usage_view(mode) — popup/tab 화면을 띄우거나 pane 오버레이 토글."""
-        app.usage_view_panes = set()
-
-        def open_usage_view(mode="popup"):
-            if mode not in _MODES:
-                mode = "popup"
-            if mode == "pane":
-                pid = app.layout.get("active")
-                if pid is None:
-                    return
-                if pid in app.usage_view_panes:
-                    app.usage_view_panes.discard(pid)
-                else:
-                    app.usage_view_panes.add(pid)
-                app._composite()
-                return
-            if mode == "popup":
-                # 통합(2026-06-17, 사용자 결정): popup 은 별도 모달 대신 token-log 의
-                # '한도'(/usage) 탭을 활성인 채로 연다 — 한도 막대·리셋 카운트다운을 그
-                # 통합 팝업이 보인다. claude-code 가 있으면 그리로, 없으면(델리트-투-
-                # 디세이블) 기존 UsageScreen 으로 폴백한다(하드 참조 금지·getattr 가드).
-                fn = getattr(app, "open_token_log", None)
-                if fn is not None:
-                    fn("limit")
-                    return
-            from .screen import UsageScreen
-            app.push_screen(UsageScreen(full=(mode == "tab")))
-
-        app.open_usage_view = open_usage_view
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_command(self, app, c, args):
         if c not in _ALIASES:
@@ -189,3 +189,10 @@ class _UsageViewPlugin:
 
 
 PLUGIN = _UsageViewPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+client_overlay = PLUGIN.client_overlay
+client_tick = PLUGIN.client_tick
+client_close_overlay = PLUGIN.client_close_overlay

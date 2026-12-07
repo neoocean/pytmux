@@ -29,6 +29,43 @@ i18n.register({
 # 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 
+# ---- 정본 클라 측(pytmux-811 S12) ----
+# 상태는 `init_client` 가 세우고, 동작은 모듈 함수다 — 앱 클래스의 `FeatureAppMixin`
+# (`pytmuxlib/clientfeatures.py`)이 같은 이름의 메서드로 이것을 부른다. 종전에는
+# `attach_client` 가 인스턴스에 클로저를 붙였고, 코어는 그것을 `getattr` 로만 불렀다.
+
+
+def init_client(app):
+    """앱 인스턴스마다 1회 — 시계 상태를 세운다."""
+    app.clock_panes = set()   # clock-mode 가 켜진 패널 id 집합
+
+
+def toggle_clock(app, pane_id):
+    if pane_id is None:
+        return
+    if pane_id in app.clock_panes:
+        app.clock_panes.discard(pane_id)
+    else:
+        app.clock_panes.add(pane_id)
+        # 한 패널엔 한 오버레이만 — 달력을 닫는다.
+        app.calendar_panes.discard(pane_id)
+    app._composite()
+
+
+def set_clock(app, pane_id, on):
+    """시계 오버레이를 명시적으로 켜거나(open-clock) 끈다(close-clock).
+    토글이 아니라 멱등 — 이미 원하는 상태면 그대로. open 시 같은 패널의
+    달력은 닫는다(한 패널엔 한 오버레이)."""
+    if pane_id is None:
+        return
+    if on:
+        app.clock_panes.add(pane_id)
+        app.calendar_panes.discard(pane_id)
+    else:
+        app.clock_panes.discard(pane_id)
+    app._composite()
+
+
 class _ClockPlugin:
     name = "clock"
     description = "시계 오버레이 — 패널을 큰 시계로 덮음(clock-mode)"
@@ -36,41 +73,7 @@ class _ClockPlugin:
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):
-        """app 인스턴스에 시계 상태/토글 글루를 설치한다(상태줄 시각 클릭·ESC 동선·
-        prefix `t`·테스트가 app.clock_panes / app.toggle_clock / app.set_clock 을
-        직접 부른다 — ncd 의 app.request_nc_list 설치와 같은 패턴)."""
-        app.clock_panes = set()   # clock-mode 가 켜진 패널 id 집합
-
-        def toggle_clock(pane_id):
-            if pane_id is None:
-                return
-            if pane_id in app.clock_panes:
-                app.clock_panes.discard(pane_id)
-            else:
-                app.clock_panes.add(pane_id)
-                # 한 패널엔 한 오버레이만 — 달력(있으면)을 닫는다.
-                cp = getattr(app, "calendar_panes", None)
-                if cp is not None:
-                    cp.discard(pane_id)
-            app._composite()
-
-        def set_clock(pane_id, on):
-            """시계 오버레이를 명시적으로 켜거나(open-clock) 끈다(close-clock).
-            토글이 아니라 멱등 — 이미 원하는 상태면 그대로. open 시 같은 패널의
-            달력은 닫는다(한 패널엔 한 오버레이)."""
-            if pane_id is None:
-                return
-            if on:
-                app.clock_panes.add(pane_id)
-                cp = getattr(app, "calendar_panes", None)
-                if cp is not None:
-                    cp.discard(pane_id)
-            else:
-                app.clock_panes.discard(pane_id)
-            app._composite()
-
-        app.toggle_clock = toggle_clock
-        app.set_clock = set_clock
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_command(self, app, c, args):
         if c in ("clock-mode", "clock"):
@@ -160,3 +163,11 @@ class _ClockPlugin:
 
 
 PLUGIN = _ClockPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+client_overlay = PLUGIN.client_overlay
+client_tick = PLUGIN.client_tick
+client_overlay_covers = PLUGIN.client_overlay_covers
+client_close_overlay = PLUGIN.client_close_overlay

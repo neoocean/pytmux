@@ -291,7 +291,8 @@ async def test_reconnect_hello_carries_plugin_caps_and_closes_old_writer():
     from pytmuxlib.protocol import CLIENT_CAPS
 
     async def body(app, pilot, srv):
-        plugin_caps = set(app.plugins.client_caps())
+        from pytmuxlib import clientfeatures
+        plugin_caps = set(clientfeatures.caps())
         assert plugin_caps - set(CLIENT_CAPS), \
             "플러그인 caps 가 없어 이 시험이 공허하다(blocks 플러그인이 있어야 한다)"
         hellos = []

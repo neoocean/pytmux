@@ -31,7 +31,7 @@ import re
 import time
 
 from . import content as _content
-from . import ipc, sshwrap
+from . import featurecalls_life, ipc, sshwrap
 from .protocol import PROTO_VERSION, frame_msg, read_msg, write_frames, write_msg
 
 
@@ -965,7 +965,7 @@ class ServerRemoteMixin:
         # `blocks/` 를 지우면 이 키가 사라져 링크 바이트도 종전 그대로다
         # (delete-to-disable 이 ssh 링크까지 간다). 값이 비면 키를 안 싣는다 —
         # 구 업스트림은 모르는 키를 무시하지만, 안 싣는 편이 계약이 더 또렷하다.
-        caps = self.plugins.upstream_caps()
+        caps = featurecalls_life.upstream_caps()
         if caps:
             hello["caps"] = caps
         if tok:

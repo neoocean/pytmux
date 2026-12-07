@@ -93,6 +93,25 @@ def _cd_command(path: str, nt: bool | None = None) -> str:
     return f"cd {shlex.quote(path)}\n"
 
 
+# ---- 정본 클라 측(pytmux-811 S12) — `clientfeatures.FeatureAppMixin` 이 부른다 ----
+def init_client(app):
+    """세울 상태가 없다 — 진입점은 앱 클래스의 메서드다(`request_nc_*`)."""
+
+
+def request_nc_list(app, path=None):
+    """_NcdView 가 `self.app.request_nc_list(path)` 를 부른다. path=None → 활성 패널 cwd
+    루트(화면 열기), path=<dir> → 그 노드 자식(지연 펼치기). 응답은 t==nc_list 로 와
+    handle_message 가 처리한다."""
+    app._want_nc = True
+    app.send_cmd("request_nc_list", path=path)
+
+
+def request_nc_find(app, query, root=None):
+    """트리에 안 열린 디렉토리까지 재귀 검색(speed search 가 보이는 트리에서 못 찾을 때).
+    응답 t==nc_found → handle_message 가 화면에 적용(펼침·선택)."""
+    app.send_cmd("request_nc_find", query=query, root=root)
+
+
 class _NcdPlugin:
     name = "ncd"
     description = "디렉토리 트리 이동 모달(Norton Change Directory 풍)"
@@ -100,19 +119,7 @@ class _NcdPlugin:
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):
-        """_NcdView 가 self.app.request_nc_list(path) 를 부르므로 인스턴스에 설치한다.
-        path=None → 활성 패널 cwd 루트(화면 열기), path=<dir> → 그 노드 자식(지연 펼치기).
-        응답은 t==nc_list 로 와 handle_message 가 처리한다."""
-        def request_nc_list(path=None):
-            app._want_nc = True
-            app.send_cmd("request_nc_list", path=path)
-        app.request_nc_list = request_nc_list
-
-        # 트리에 안 열린 디렉토리까지 재귀 검색(speed search 가 보이는 트리에서 못
-        # 찾을 때 호출). 응답 t==nc_found → handle_message 가 화면에 적용(펼침·선택).
-        def request_nc_find(query, root=None):
-            app.send_cmd("request_nc_find", query=query, root=root)
-        app.request_nc_find = request_nc_find
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_command(self, app, c, args):
         if c in ("ncd", "nc"):
@@ -622,3 +629,8 @@ def _quote(path: str) -> str:
 
 
 PLUGIN = _NcdPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+handle_message = PLUGIN.handle_message

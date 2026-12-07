@@ -10,7 +10,7 @@ import os
 import time
 
 from . import content as _content
-from . import ipc, proc, ptyhostmgr, pty_backend, version
+from . import featurecalls_life, ipc, proc, ptyhostmgr, pty_backend, version
 from .model import Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
 from .ptyhostclient import _RemotePtyProcess
@@ -785,7 +785,7 @@ class ServerPersistMixin:
                         vt_parser=getattr(self, "vt_parser", "native"),
                         history_limit=getattr(self, "history_limit", None))
             # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
-            pane.osc_handler = self.plugins.pane_osc
+            pane.osc_handler = featurecalls_life.pane_osc
             pane.host_pane_id = hpid
             pane.pty = proc
             pane.import_state(ps)
@@ -816,7 +816,7 @@ class ServerPersistMixin:
                         vt_parser=getattr(self, "vt_parser", "native"),
                         history_limit=getattr(self, "history_limit", None))
             # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
-            pane.osc_handler = self.plugins.pane_osc
+            pane.osc_handler = featurecalls_life.pane_osc
             pane.pty = proc
             pane.import_state(ps)
             self._attach_reader(pane)
@@ -1087,7 +1087,7 @@ class ServerPersistMixin:
         for c in list(self.clients):
             self._spawn(self._send_to(c, dict(note)), "persist_notice")
         # 비-PTY fd(캡처 파일 등) 정리 — 새 이미지가 다시 연다. master fd 는 보존.
-        self.plugins.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
+        featurecalls_life.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
         argv = proc.server_argv(self.sock_path) + ["--resume",
                                                    self.resume_state_path]
         # write_msg 가 flush 될 짧은 틈을 준 뒤 execv(같은 이벤트 루프 틱이 아님).
@@ -1133,7 +1133,7 @@ class ServerPersistMixin:
         끊는다(host 는 미전송 출력을 버퍼링→후속 서버가 flush)."""
         self.running = False
         self.remote_shutdown()
-        self.plugins.server_shutdown(self)        # REC 캡처 파일 닫기 등(패널 보존)
+        featurecalls_life.server_shutdown(self)        # REC 캡처 파일 닫기 등(패널 보존)
         for p in self._all_panes():
             if p.pty is not None:
                 try:
@@ -1308,7 +1308,7 @@ class ServerPersistMixin:
                 # (코어는 키 의미 모름). 디렉토리 삭제 시 {} → 설정이 사라진다.
                 data["plugin_opts"] = {
                     **(getattr(self, "_plugin_opts_carry", None) or {}),
-                    **self.plugins.server_opts_serialize(self)}
+                    **featurecalls_life.server_opts_serialize(self)}
                 json.dump(data, f)
         except OSError:
             pass

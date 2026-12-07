@@ -28,7 +28,7 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import clientclip, clientrender, i18n, ipc, plugins, proc, version
+from . import clientclip, clientfeatures, clientrender, i18n, ipc, proc, version
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
     ALL_COMMAND_NOARG, ALL_COMMAND_OPTIONS, ALL_COMMANDS, ALL_COMPLETIONS,
@@ -302,8 +302,7 @@ class _CommandMixin:
 
         작성창 open_compose 가 시드(표시)와 비우기(백스페이스 개수)에 같은 값을 쓴다 —
         둘이 일치해야 '인계 후 통째 투입' 이 중복/잔여 없이 맞아떨어진다."""
-        plugins = getattr(self, "plugins", None)
-        scraped = plugins.client_prompt_text(self, pane_id) if plugins else None
+        scraped = clientfeatures.prompt_text(self, pane_id)
         if scraped is not None:      # "" 도 유효(=입력박스가 비어 있음)
             return scraped
         buf = getattr(self, "_prompt_buf", None) or {}
@@ -478,10 +477,10 @@ class _CommandMixin:
                     self.open_prompt("command", "", initial=name + " ")
             self.push_screen(CommandListScreen(all_commands), _picked)
             return
-        # 코어 명령 디스패치 전에 플러그인에 기회를 준다(ncd 등). 플러그인 명령은
-        # 코어와 이름이 겹치지 않으므로 우선순위 충돌은 없다. 디렉토리를 지우면
-        # 여기서 아무도 처리하지 않아 명령은 조용히 무시된다.
-        if self.plugins.handle_command(self, c, args):
+        # 코어 명령 디스패치 전에 기능에 기회를 준다(ncd 등 — 차례는 종전 레지스트리
+        # 순회 그대로 · 첫 처리자가 먹는다). 기능 명령은 코어와 이름이 겹치지 않으므로
+        # 우선순위 충돌은 없다.
+        if clientfeatures.handle_command(self, c, args):
             return
         if c in ("run-shell", "run"):
             # tmux 의 `-b`(백그라운드) 깃발은 이제 늘 그렇다 — 명령으로 읽지 않는다.

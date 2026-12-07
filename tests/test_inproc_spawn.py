@@ -54,12 +54,10 @@ def _server():
     srv.clients = []
     srv.exit_empty = False
     srv.errors = []
+    # pane_osc·pane_closing·shell_launch 는 코어가 기능을 직접 부른다(pytmux-808 S09).
     srv.plugins = SimpleNamespace(
-        pane_osc=None,
-        pane_closing=lambda *_: None,
         server_input_filter=lambda _srv, _pane, data: data,
         server_input=lambda *_: None,
-        shell_launch=lambda _srv, argv, _env: argv,   # pytmux-791 훅(주입 없음)
     )
     return srv
 

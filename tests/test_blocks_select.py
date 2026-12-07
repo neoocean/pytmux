@@ -16,6 +16,7 @@ from textual.events import Key
 
 import harness
 from harness import make_app, server_only, teardown, wait_until
+from pytmuxlib import clientfeatures
 from pytmuxlib.blocks.segment import row_span
 
 
@@ -80,7 +81,7 @@ async def test_esc_b_enters_the_mode_and_the_status_bar_says_so():
         assert app.mode == "block", "esc b 가 블록 모드를 안 세웠다"
         assert app._block_pick is not None
         segs = []
-        app.plugins.client_statusbar_badges(app, app.status, segs, 60, 0)
+        clientfeatures.statusbar_badges(app, app.status, segs, 60, 0)
         assert any("[block]" in s.text for s in segs), f"배지가 없다: {segs}"
         # 나가는 키 셋. ⚠ 재진입은 **팔레트 쪽 입구**로 한다 — `esc b` 를 다시 쓰면
         #    방금 나가며 누른 ESC 와 붙어 ESC 오토리핏 디바운스(`_ESC_DEBOUNCE`)에
@@ -481,7 +482,7 @@ async def test_deleting_the_plugin_leaves_no_stranded_mode():
         assert app.mode == "block"
         sent = []
         app.send_input = lambda data: sent.append(data)
-        with harness.patched(app.plugins, client_mode_key=lambda a, e: False):
+        with harness.patched(clientfeatures, mode_key=lambda a, e: False):
             await pilot.press("x")
         assert app.mode == "normal", "아무도 안 받았는데 모드가 남았다"
         assert sent == [], "모드를 푸는 그 키까지 셸에 찍혔다"
@@ -550,10 +551,10 @@ async def test_clicking_the_sticky_bar_scrolls_to_that_prompt():
         app._composite()
         sent = []
         app.send_scroll = lambda pid, **kw: sent.append((pid, kw))
-        assert app.plugins.client_click(app, rect["x"] + 1, rect["y"], 1), "바 위 클릭을 안 먹었다"
+        assert clientfeatures.click(app, rect["x"] + 1, rect["y"], 1), "바 위 클릭을 안 먹었다"
         assert sent == [(pane, {"delta": 10 - 4})], sent
-        assert not app.plugins.client_click(app, rect["x"] + 1, rect["y"] + 1, 1), "바 밖을 먹었다"
-        assert not app.plugins.client_click(app, rect["x"] + 1, rect["y"], 3), "오른쪽 버튼을 먹었다"
+        assert not clientfeatures.click(app, rect["x"] + 1, rect["y"] + 1, 1), "바 밖을 먹었다"
+        assert not clientfeatures.click(app, rect["x"] + 1, rect["y"], 3), "오른쪽 버튼을 먹었다"
         # 코어 캔버스가 그 훅을 부른다 — 훅만 재면 배선을 지워도 통과한다(공허 통과).
         sent.clear()
         from textual import events
@@ -583,11 +584,8 @@ async def test_clicking_the_command_text_on_the_bar_scrolls_instead_of_copying()
         x = rect["x"] + text.index("build")
         # 대조군: 플러그인이 그 칸을 안 받는다고 치면 그 글자는 경로로 풀린다 — 이 장면이
         # 정말 밑줄 갈래를 밟는다는 증거다(안 밟으면 아래 단언은 공허하다).
-        app.plugins.client_hit = lambda *a: False
-        try:
+        with harness.patched(clientfeatures, hit=lambda *a: False):
             assert app.view._span_at(x, row) is not None, "장면이 경로 갈래를 못 밟는다"
-        finally:
-            del app.plugins.client_hit
         # 바 위는 밑줄 후보가 아니다(hover 밑줄도 같은 함수를 읽는다).
         assert app.view._span_at(x, row) is None, "바 글자에 경로 밑줄이 선다"
         sent, copied = [], []
@@ -646,7 +644,7 @@ async def test_blocks_message_normalizes_only_invalid_turn_fields():
     from pytmuxlib.blocks import clientside
 
     app = SimpleNamespace()
-    clientside.attach_client(app)
+    clientside.init_client(app)
     valid = {"cmd": "a", "start": 0, "body": 1, "state": "turn",
              "turn_state": "responding", "clear_before": True, "history_id": 0}
     invalid = {"cmd": "b", "start": 2, "end": 5, "body": 5, "state": "turn",
@@ -722,7 +720,7 @@ async def test_band_press_picks_the_clicked_block_without_scrolling_or_copying()
         rect = next(p for p in app.layout["panes"] if p["id"] == pane)
         x, y = rect["x"] + 2, rect["y"]
         app._composite()
-        with patch.object(app.plugins, "client_hit", return_value=False):
+        with patch.object(clientfeatures, "hit", return_value=False):
             assert app.view._span_at(x, y) is not None
         assert app.view._span_at(x, y) is None
 

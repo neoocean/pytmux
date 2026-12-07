@@ -59,6 +59,18 @@ i18n.register({
 })
 
 
+# ---- 정본 클라 측(pytmux-811 S12) — `clientfeatures.FeatureAppMixin` 이 부른다 ----
+def init_client(app):
+    """세울 상태가 없다 — 진입점은 앱 클래스의 메서드다(`request_claude_sessions`)."""
+
+
+def request_claude_sessions(app):
+    """피커를 여는 진입점 — 명령/메뉴가 호출한다. 서버에 목록을 요청하고, 응답
+    (t==claude_sessions)이 오면 handle_message 가 화면을 연다."""
+    app._want_claude_sessions = True
+    app.send_cmd("claude_list_sessions")
+
+
 class _ClaudeResumePlugin:
     name = "claude-resume"
     description = "Claude Code 세션 리줌 피커(목록→새 탭에서 리줌)"
@@ -66,18 +78,11 @@ class _ClaudeResumePlugin:
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):
-        """피커를 여는 진입점 — 명령/메뉴가 호출한다. 서버에 목록을 요청하고, 응답
-        (t==claude_sessions)이 오면 handle_message 가 화면을 연다."""
-        def request_claude_sessions():
-            app._want_claude_sessions = True
-            app.send_cmd("claude_list_sessions")
-        app.request_claude_sessions = request_claude_sessions
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_command(self, app, c, args):
         if c in _ALIASES:
-            req = getattr(app, "request_claude_sessions", None)
-            if req is not None:
-                req()
+            app.request_claude_sessions()
             return True
         return False
 
@@ -202,3 +207,8 @@ class _ClaudeResumePlugin:
 
 
 PLUGIN = _ClaudeResumePlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+handle_message = PLUGIN.handle_message

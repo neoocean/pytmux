@@ -18,6 +18,16 @@ from __future__ import annotations
 # 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 
+# ---- 정본 클라 측(pytmux-811 S12) — `clientfeatures` 가 부른다 ----
+def init_client(app):
+    """세울 상태가 없다 — `show_capture_info` 는 앱 클래스의 메서드다(코어 클릭/ESC nav)."""
+
+
+def show_capture_info(app, path=None, size=None):
+    from .clientside import show_capture_info as _show
+    _show(app, path, size)
+
+
 class _RecPlugin:
     name = "rec"
     # REC 의 "깃헙 배포 기본 OFF"(SECURITY_REVIEW §F4)는 **플러그인 비활성**이 아니라
@@ -161,11 +171,15 @@ class _RecPlugin:
         return handle_command(app, c, args)
 
     def attach_client(self, app):
-        """클라 앱에 REC 글루(show_capture_info)를 설치한다 — 코어 클릭/ESC nav 가
-        getattr 로 호출한다(없으면 no-op). 코어 client.show_capture_info 에서 이전."""
-        from .clientside import show_capture_info
-        app.show_capture_info = lambda path=None, size=None: \
-            show_capture_info(app, path, size)
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
 
 PLUGIN = _RecPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+client_statusbar_init = PLUGIN.client_statusbar_init
+client_statusbar_update = PLUGIN.client_statusbar_update
+client_statusbar_badges = PLUGIN.client_statusbar_badges
+client_status_tabs = PLUGIN.client_status_tabs
+handle_command = PLUGIN.handle_command

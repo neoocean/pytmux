@@ -10,12 +10,10 @@
 입력 경로에서 깨지지 않는지 검증한다. 이 테스트는 Phase 2 추출(2a/2b/2c)의 회귀망 —
 코어가 Claude 로직을 레지스트리 훅/`getattr` 가드로만 닿는다는 계약을 못박는다.
 """
-import asyncio
 import os
 
 import harness  # noqa: F401  (sys.path 주입)
-from harness import make_app, server_only, teardown, wait_mounted, wait_until
-from textual.events import Key
+from harness import server_only, teardown
 
 import pytmuxlib.plugins as plugins
 
@@ -427,81 +425,9 @@ async def test_token_subsystem_fully_disabled_without_plugin():
     # ⑦ (서버측 Claude 믹스인은 pytmux-803 S04 부터 정적 베이스 — 레지스트리로 안 빠진다.)
 
 
-async def test_contract_client_app_runs_without_claude_plugin(monkeypatch=None):
-    """클라 앱을 claude-code 플러그인 없이 구성·렌더·ESC·입력해도 깨지지 않는다.
-
-    `plugins.load` 를 필터된 Registry 로 바꿔치기해 디렉토리 삭제를 시뮬레이션한
-    뒤, 실제 Textual 앱을 띄운다. 코어가 Claude 팝업/오버레이/상태에 `getattr` 가드·
-    레지스트리 훅으로만 닿으므로, 클로저가 설치되지 않아도 렌더·ESC·키 입력 경로가
-    예외 없이 돈다(설치되지 않은 open_* 는 호출되지 않거나 no-op)."""
-    orig_load = plugins.load
-    plugins.load = lambda: _registry_without_claude()
-    srv, task, sock = await server_only()
-    try:
-        app = make_app(sock, None, None)
-        async with app.run_test(size=(100, 30)) as pilot:
-            await pilot.pause(0.4)
-            # 1) Claude 팝업·헤더 클로저·상태가 설치되지 않았다(delete-to-disable).
-            for attr in ("open_model_config", "open_perm_mode", "open_token_log",
-                         "open_usage_panel",
-                         "open_remote_control", "_toggle_remote_control",
-                         "_update_claude",
-                         "_footer_zone_at",
-                         # Phase 2c 클릭존 상태도 코어가 만들지 않는다.
-                         "pane_claude",
-                         "_perm_zone", "_remote_zone", "_tokens_zone"):
-                assert getattr(app, attr, None) is None, \
-                    f"{attr} 가 설치됨(플러그인 부재인데)"
-            # status 메시지에 Claude 필드가 와도 흡수기(client_status 훅)가 없어 무시.
-            app._dispatch({"t": "status", "windows": [],
-                           "panes_claude": [
-                               {"id": 1, "claude": "idle", "prompt": "x"}],
-                           "usage_shown_seq": 5})
-            await pilot.pause(0.05)
-            assert getattr(app, "pane_claude", None) is None, \
-                "client_status 훅 부재인데 pane_claude 가 생김"
-            assert app.view._cells, "Claude status 후 렌더 깨짐"
-            # 하단 상태줄도 Claude 필드를 흡수하지 않는다. client_statusbar_init 훅
-            # 부재라 claude_* 속성이 위젯에 아예 설치되지 않고(코어 __init__ 이 더 이상
-            # 두지 않음), update_status 의 흡수 위임도 no-op → 속성이 끝내 안 생긴다.
-            app.status.update_status({"claude_active": True, "claude_tokens": 9999,
-                                      "claude_model": "opus"})
-            await pilot.pause(0.05)
-            assert not hasattr(app.status, "claude_active"), \
-                "client_statusbar_init 훅 부재인데 claude_active 속성이 설치됨"
-            assert app.status._usage_zone is None and \
-                app.status._model_zone is None, "Claude 상태줄 클릭존이 등록됨"
-            # 2) 기본 렌더가 성공했다(프레임 합성 — client_render 훅 등 코어 경로 포함).
-            assert app.view._cells, "프레임 합성 실패"
-            # 3) ESC 모드 진입·이동·해제가 예외 없이 돈다(Claude ESC nav 가드 포함).
-            await pilot.press("escape")
-            await pilot.pause(0.1)
-            for key in ("left", "right", "up", "down", "tab"):
-                await app._on_key(Key(key, None))
-            await pilot.press("escape")
-            await pilot.pause(0.1)
-            # 4) Claude 관련 명령을 쳐도 무해(핸들러 없음 → 코어가 조용히 무시).
-            app._run_command("model")
-            app._run_command("claude-settings")
-            await wait_until(pilot, lambda: app.view._cells)
-            assert app.view._cells, "Claude 명령 후 렌더 깨짐"
-            # 5) 통합 상태 팝업: REC·서버 두 탭(토큰 탭은 2026-06-12 token-log 로
-            # 통합·제거 — 플러그인 유무와 무관하게 동일 구성).
-            app._status_cap_lines = ["파일: /tmp/x/pane-1.log"]
-            app._status_tab_initial = 2          # host 클릭 = 서버 탭 의도
-            app._open_status_tabs({"sessions": []})
-            await wait_mounted(pilot, "InfoTabsScreen")
-            scr = app.screen_stack[-1]
-            assert scr.__class__.__name__ == "InfoTabsScreen"
-            names = [t[0] for t in scr._tabs]
-            assert names == ["출력 캡처(REC)", "서버"], \
-                f"토큰 탭이 사라지고 REC·서버만 남아야: {names}"
-            assert scr._ti == 1, "initial=2 가 마지막 탭=서버(인덱스 1)로 클램프"
-            await pilot.press("escape")
-            await pilot.pause(0.05)
-    finally:
-        plugins.load = orig_load
-        await teardown(srv, task, sock)
+# (S12 · pytmux-811) `test_contract_client_app_runs_without_claude_plugin` 은퇴 — 정본 클라는
+# 더는 레지스트리를 들지 않는다. 상태 팝업 «REC·서버» 탭 단언은
+# test_clientfeatures.test_status_popup_has_rec_and_server_tabs 로 옮겼다.
 
 
 async def test_cli_token_sync_configures_and_persists():

@@ -16,7 +16,7 @@ import secrets
 import shlex
 import time
 
-from . import ipc, proc, pty_backend, sshwrap
+from . import featurecalls_life, ipc, proc, pty_backend, sshwrap
 from .issue_pane_context import ENV_DEVICE_ID, ENV_PANE_REF
 from .model import Pane, Session, coalesce_alt_repaints
 from .protocol import ECHO_WINDOW, FEED_SLICE, MIN_H, MIN_W
@@ -133,10 +133,8 @@ class ServerPtyMixin:
             shell = env.get("SHELL", "/bin/sh")
             argv = [shell, "-c", cmd] if cmd else [shell]
             if not cmd:
-                # 셸 통합(OSC 133/7) 자동 주입(pytmux-791) — 대화형 셸만. 플러그인이 없으면 무동작.
-                reg = getattr(self, "plugins", None)
-                if reg is not None:
-                    argv = reg.shell_launch(self, argv, env)
+                # 셸 통합(OSC 133/7) 자동 주입(pytmux-791) — 대화형 셸만(blocks · 직접 호출 S09).
+                argv = featurecalls_life.shell_launch(self, argv, env)
         return argv, env
 
     def _cmd_then_shell(self, cmd: str) -> str:
@@ -180,8 +178,8 @@ class ServerPtyMixin:
                     vt_parser=getattr(self, "vt_parser", "native"),
                     history_limit=getattr(self, "history_limit", None))
         pane.pane_key = key
-        # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
-        pane.osc_handler = self.plugins.pane_osc
+        # 셸 통합(OSC 133/7) 관찰자(blocks → claude · 직접 호출 pytmux-808 S09).
+        pane.osc_handler = featurecalls_life.pane_osc
         pane.host_pane_id = pane_id
         pane.pty = proc
         self._attach_reader(pane)                  # client.register(pane_id, …) 선행
@@ -244,11 +242,9 @@ class ServerPtyMixin:
         # 들어간 원격에서도 pytmux 중첩이 막히게 한다(docs/internal/HANDOFF.md §10). 로컬
         # 중첩은 위 $PYTMUX 가 담당한다.
         sshwrap.panel_env(env, ipc.default_state_dir())
-        # 플러그인 PATH/env 기여(pytmux-527 §D1) — sshwrap 과 같은 자리. 플러그인이
-        # 없으면 무동작(delete-to-disable).
-        reg = getattr(self, "plugins", None)
-        if reg is not None:
-            reg.pane_env(self, env, pane_key)
+        # 기능 PATH/env 기여(pytmux-527 §D1) — sshwrap 과 같은 자리(claude · 직접 호출 S09 ·
+        # 실패는 삼키고 로그 `pane_env`).
+        featurecalls_life.pane_env(self, env, pane_key)
         # The issue reference is core-owned and independent of statusline hooks.
         env.pop(ENV_DEVICE_ID, None)
         env.pop(ENV_PANE_REF, None)
@@ -291,7 +287,7 @@ class ServerPtyMixin:
             pane = Pane(-1, -1, cols, rows,
                         vt_parser=getattr(self, "vt_parser", "native"),
                         history_limit=getattr(self, "history_limit", None))
-            pane.osc_handler = self.plugins.pane_osc
+            pane.osc_handler = featurecalls_life.pane_osc
             self._start_local_spawn(pane, key, cwd, cmd, keep_shell)
             return pane
         proc = self._fork_shell(cols, rows, cwd, cmd, keep_shell, pane_key=key)
@@ -300,8 +296,8 @@ class ServerPtyMixin:
                     vt_parser=getattr(self, "vt_parser", "native"),
                     history_limit=getattr(self, "history_limit", None))
         pane.pane_key = key
-        # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
-        pane.osc_handler = self.plugins.pane_osc
+        # 셸 통합(OSC 133/7) 관찰자(blocks → claude · 직접 호출 pytmux-808 S09).
+        pane.osc_handler = featurecalls_life.pane_osc
         pane.pty = proc
         self._attach_reader(pane)
         return pane

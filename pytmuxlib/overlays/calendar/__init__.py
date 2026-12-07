@@ -50,6 +50,61 @@ def apply_action(off, do):
     return 0 if delta is None else off + delta
 
 
+# ---- 정본 클라 측(pytmux-811 S12) ----
+# 상태는 `init_client` 가 세우고, 동작은 모듈 함수다 — 앱 클래스의 `FeatureAppMixin`
+# (`pytmuxlib/clientfeatures.py`)이 같은 이름의 메서드로 이것을 부른다(상태줄 날짜 클릭·
+# ESC 동선·‹/› 클릭존·시험이 `app.toggle_calendar`·`app.set_calendar`·`app.calendar_nav`).
+
+
+def init_client(app):
+    """앱 인스턴스마다 1회 — 달력 상태를 세운다."""
+    app.calendar_panes = set()   # 달력 오버레이가 켜진 패널 id 집합
+    # 패널별 표시 월 오프셋(이번 달=0; -1=지난달, +1=다음달 …). 달력을 켤 때마다
+    # 이번 달(0)에서 시작하고, 닫으면 항목을 지운다.
+    app.calendar_offset = {}
+    # ‹/› 클릭존: 패널 id → [(x0, x1, y, delta), …]. client_overlay 가 매 렌더마다
+    # 다시 채우고, 코어 마우스 핸들러가 읽어 클릭을 calendar_nav 로 보낸다.
+    app._calendar_nav_zones = {}
+
+
+def toggle_calendar(app, pane_id):
+    if pane_id is None:
+        return
+    if pane_id in app.calendar_panes:
+        app.calendar_panes.discard(pane_id)
+        app.calendar_offset.pop(pane_id, None)
+    else:
+        app.calendar_panes.add(pane_id)
+        app.calendar_offset[pane_id] = 0      # 항상 이번 달부터
+        # 한 패널엔 한 오버레이만 — 시계를 닫는다.
+        app.clock_panes.discard(pane_id)
+    app._composite()
+
+
+def set_calendar(app, pane_id, on):
+    """달력 오버레이를 명시적으로 켜거나(open-calendar) 끈다(close-calendar).
+    멱등 — open 시 같은 패널의 시계는 닫는다."""
+    if pane_id is None:
+        return
+    if on:
+        app.calendar_panes.add(pane_id)
+        app.calendar_offset.setdefault(pane_id, 0)
+        app.clock_panes.discard(pane_id)
+    else:
+        app.calendar_panes.discard(pane_id)
+        app.calendar_offset.pop(pane_id, None)
+    app._composite()
+
+
+def calendar_nav(app, pane_id, delta):
+    """표시 월을 delta(±1=달, ±12=해) 만큼 옮긴다 — ‹/› 클릭존이 부르는 글루.
+    해당 패널에 달력이 떠 있을 때만 동작."""
+    if pane_id is None or pane_id not in app.calendar_panes:
+        return
+    app.calendar_offset[pane_id] = app.calendar_offset.get(pane_id, 0) + delta
+    app._composite()
+
+
 class _CalendarPlugin:
     name = "calendar"
     description = "달력 오버레이 — 패널을 이번 달 달력으로 덮음(calendar-mode)"
@@ -57,60 +112,7 @@ class _CalendarPlugin:
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):
-        """app 인스턴스에 달력 상태/토글 글루를 설치한다(상태줄 날짜 클릭·ESC 동선·
-        테스트가 app.calendar_panes / app.toggle_calendar / app.set_calendar 을
-        직접 부른다 — clock 플러그인과 같은 패턴)."""
-        app.calendar_panes = set()   # 달력 오버레이가 켜진 패널 id 집합
-        # 패널별 표시 월 오프셋(이번 달=0; -1=지난달, +1=다음달 …). 달력을 켤 때마다
-        # 이번 달(0)에서 시작하고, 닫으면 항목을 지운다.
-        app.calendar_offset = {}
-
-        def toggle_calendar(pane_id):
-            if pane_id is None:
-                return
-            if pane_id in app.calendar_panes:
-                app.calendar_panes.discard(pane_id)
-                app.calendar_offset.pop(pane_id, None)
-            else:
-                app.calendar_panes.add(pane_id)
-                app.calendar_offset[pane_id] = 0      # 항상 이번 달부터
-                # 한 패널엔 한 오버레이만 — 시계(있으면)를 닫는다.
-                cp = getattr(app, "clock_panes", None)
-                if cp is not None:
-                    cp.discard(pane_id)
-            app._composite()
-
-        def set_calendar(pane_id, on):
-            """달력 오버레이를 명시적으로 켜거나(open-calendar) 끈다(close-calendar).
-            멱등 — open 시 같은 패널의 시계는 닫는다."""
-            if pane_id is None:
-                return
-            if on:
-                app.calendar_panes.add(pane_id)
-                app.calendar_offset.setdefault(pane_id, 0)
-                cp = getattr(app, "clock_panes", None)
-                if cp is not None:
-                    cp.discard(pane_id)
-            else:
-                app.calendar_panes.discard(pane_id)
-                app.calendar_offset.pop(pane_id, None)
-            app._composite()
-
-        def calendar_nav(pane_id, delta):
-            """표시 월을 delta(±1=달, ±12=해) 만큼 옮긴다 — ‹/› 클릭존이 부르는 글루.
-            해당 패널에 달력이 떠 있을 때만 동작."""
-            if pane_id is None or pane_id not in app.calendar_panes:
-                return
-            app.calendar_offset[pane_id] = \
-                app.calendar_offset.get(pane_id, 0) + delta
-            app._composite()
-
-        app.toggle_calendar = toggle_calendar
-        app.set_calendar = set_calendar
-        app.calendar_nav = calendar_nav
-        # ‹/› 클릭존: 패널 id → [(x0, x1, y, delta), …]. client_overlay 가 매 렌더마다
-        # 다시 채우고, 코어 마우스 핸들러가 getattr 로 읽어 클릭을 calendar_nav 로 보낸다.
-        app._calendar_nav_zones = {}
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_command(self, app, c, args):
         if c in ("calendar-mode", "calendar", "cal"):
@@ -278,3 +280,12 @@ class _CalendarPlugin:
 
 
 PLUGIN = _CalendarPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+client_overlay = PLUGIN.client_overlay
+client_overlay_key = PLUGIN.client_overlay_key
+client_tick = PLUGIN.client_tick
+client_overlay_covers = PLUGIN.client_overlay_covers
+client_close_overlay = PLUGIN.client_close_overlay

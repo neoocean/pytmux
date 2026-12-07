@@ -70,7 +70,7 @@ _STICKY = "_block_sticky"
 
 
 # ---- 상태 ────────────────────────────────────────────────────────────────────
-def attach_client(app):
+def init_client(app):
     """클라 인스턴스에 블록 상태를 설치한다(clock 플러그인의 `clock_panes` 와 같은 자리).
 
     ⚠ **패널마다 따로**여야 한다. 활성 패널의 목록으로 남의 패널을 강조하면 밝은 데와
@@ -488,7 +488,8 @@ def _bands_visible(app):
 
 
 def _band_pane_visible(app, pane, rect):
-    if app.pane_alt.get(pane) is not False or app.plugins.client_overlay_covers(app, pane):
+    from pytmuxlib import clientfeatures
+    if app.pane_alt.get(pane) is not False or clientfeatures.overlay_covers(app, pane):
         return False
     popup = app.layout.get("popup")
     if popup:
@@ -540,10 +541,8 @@ def _render_bands(app, cells, W, H):
 
 
 def _pinned_bars(app):
-    # 플러그인이 꺼졌으면 직전 프레임의 고정 바 표도 효력이 없다.
-    if any(p.name == "claude-prompt-history" for p in app.plugins.plugins):
-        return getattr(app, "_ph_pinned", {})
-    return {}
+    # 프롬프트 히스토리의 고정 바 표(직전 프레임) — 그 줄에는 시작 띠를 안 얹는다.
+    return getattr(app, "_ph_pinned", {})
 
 
 def _pending_pick(app):

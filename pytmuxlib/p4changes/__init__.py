@@ -59,6 +59,24 @@ i18n.register({
 })
 
 
+# ---- 정본 클라 측(pytmux-811 S12) — `clientfeatures.FeatureAppMixin` 이 부른다 ----
+def init_client(app):
+    """세울 상태가 없다 — 진입점은 앱 클래스의 메서드다(`request_p4_*`)."""
+
+
+def request_p4_changes(app, count=_DEFAULT_COUNT):
+    """submitted 목록 요청(응답은 t==p4_changes)."""
+    app._want_p4_changes = True
+    app.send_cmd("request_p4_changes", count=count)
+
+
+def request_p4_describe(app, change):
+    """CL 상세 요청 + 팝업 즉시 푸시(응답 t==p4_describe 가 오면 팝업을 채운다)."""
+    from .screen import DescribeScreen
+    app.send_cmd("request_p4_describe", change=str(change))
+    app.push_screen(DescribeScreen(str(change)))
+
+
 class _P4ChangesPlugin:
     name = "p4-show-submitted-changelists"
     description = "Perforce submitted CL 목록 + p4 describe 상세"
@@ -66,20 +84,7 @@ class _P4ChangesPlugin:
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):
-        """인스턴스 글루를 설치한다(ncd 의 request_nc_list 패턴):
-          * app.request_p4_changes(count) — submitted 목록 요청(응답은 t==p4_changes).
-          * app.request_p4_describe(change) — CL 상세 요청 + 팝업 즉시 푸시(응답 t==p4_describe
-            가 오면 팝업을 채운다). _want_p4_changes 가드로 요청 안 한 응답엔 화면을 안 연다."""
-        def request_p4_changes(count=_DEFAULT_COUNT):
-            app._want_p4_changes = True
-            app.send_cmd("request_p4_changes", count=count)
-        app.request_p4_changes = request_p4_changes
-
-        def request_p4_describe(change):
-            from .screen import DescribeScreen
-            app.send_cmd("request_p4_describe", change=str(change))
-            app.push_screen(DescribeScreen(str(change)))
-        app.request_p4_describe = request_p4_describe
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_command(self, app, c, args):
         if c not in _ALIASES:
@@ -264,3 +269,8 @@ class _P4ChangesPlugin:
 
 
 PLUGIN = _P4ChangesPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+handle_message = PLUGIN.handle_message

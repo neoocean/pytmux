@@ -13,7 +13,7 @@ import time
 import traceback
 import uuid
 
-from . import ipc, plugins, proc, pty_backend, sshwrap
+from . import featurecalls_life, ipc, plugins, proc, pty_backend, sshwrap
 from .model import (ClientConn, Pane, Session, Split, Tab, Window,
                     coalesce_alt_repaints, compile_search, line_text,
                     search_spans)
@@ -350,7 +350,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
                                      if isinstance(_allow, (list, tuple))]
         # Claude 전용 옵션(prompt_clear_message·claude_long_turn_sec·
         # claude_repeat_alert 등)은 claude-code 플러그인이
-        # 소유한다 — 아래 plugins.server_opts_init 이 plugin_opts 네임스페이스로 설치·영속
+        # 소유한다 — 아래 featurecalls_life.server_opts_init 이 plugin_opts 네임스페이스로 설치·영속
         # 한다(코어는 키 의미를 모름). 디렉토리 삭제 시 이 속성들이 안 생긴다(delete-to-disable).
         # M19 그림자 /usage 질의 결과(세션·주간 한도 %·리셋·계정). dict|None.
         # (M18-B 의 5h 분모 학습 _learned_5h_cap 은 S6 T3 분모 근사 폐기로 제거 —
@@ -366,16 +366,16 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         # (플러그인 단위 끄기 `disabled_plugins` 는 pytmux-802 S03 에서 걷었다 — 플러그인은
         #  늘 전부 켜져 있다. 그 키는 위 `migrate_disabled_plugins` 가 개별 옵션으로 옮길
         #  때만 읽고 더는 쓰지 않는다.)
-        # 플러그인 소유 설정 로드 훅(S5 토큰 모듈화 T3). claude-code 가 자기 설정
+        # 기능 소유 설정 로드(S5 토큰 모듈화 T3 · 직접 호출 = pytmux-808 S09). claude-code 가 자기 설정
         # (claude_auto_retry 등)을 opts.json 의 plugin_opts 네임스페이스(+구 top-level
         # 키 하위호환 shim)에서 읽어 server 속성으로 설치한다 — 코어 __init__ 은 더는
         # 이 설정을 직접 읽지 않는다. 디렉토리 삭제 시 no-op(코어는 의미 모름).
-        self.plugins.server_opts_init(self, _opts)
-        # 플러그인 서버측 1회 초기화 훅(S5 토큰 모듈화 T2). claude-code 가 토큰 DB 연결
+        featurecalls_life.server_opts_init(self, _opts)
+        # 기능 서버측 1회 초기화(S5 토큰 모듈화 T2 · 직접 호출 = pytmux-808 S09). claude-code 가 토큰 DB 연결
         # 런타임 상태(_tokens_db)를 설치한다 — 코어
         # __init__ 은 더는 이 상태를 두지 않는다. 디렉토리 삭제 시 no-op 라 이 속성들이
         # 안 생기고, 읽는 코드(서버 믹스인 토큰 메서드)도 함께 사라진다(delete-to-disable).
-        self.plugins.server_init(self)
+        featurecalls_life.server_init(self)
         if _migrated_now:
             self._save_opts()
 

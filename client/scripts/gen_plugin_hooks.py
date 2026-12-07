@@ -13,7 +13,8 @@
 - 훅 이름: `pytmuxlib/plugins/__init__.py` 의 `Registry` 를 **AST 로** 읽어 메서드마다 그 안의
   `getattr(p, "<이름>")`·`hasattr(p, "<이름>")` 문자열을 모은다(그 문자열이 플러그인 쪽 훅 이름이다).
 - 클라 훅 판정: 정본 클라 모듈(`pytmuxlib/client*.py`)이 `.plugins.<메서드>` 로 부르는 메서드 ∪ 첫 인자가
-  `app` 인 메서드(`client_overlay_covers` 처럼 렌더 모듈에서 부르는 것). 나머지는 `server_hooks` 로 따로 싣는다.
+  `app` 인 메서드(`client_overlay_covers` 처럼 렌더 모듈에서 부르는 것) ∪ `client_` 접두(`client_caps` —
+  S12 뒤로 정본 클라는 레지스트리를 안 부른다). 나머지는 `server_hooks` 로 따로 싣는다.
 - 칸: `_discover()` 의 PLUGIN 마다 그 훅이 **있나** — 호출 가능하면 등록, 자료(`commands` 등)는 비어 있지 않을
   때만, `settings` 는 불러서 비어 있지 않을 때만.
 - 다리 이름: 서버 `serverio._plugin_surface` 가 싣는 칸(`plugin_surface.<칸>`) ∪ `Registry` 의 `plugin_*` 메서드
@@ -81,7 +82,11 @@ def main():
     called = set()
     for path in glob.glob(os.path.join(lib, "client*.py")):
         called |= set(re.findall(r"\.plugins\.(\w+)", open(path, encoding="utf-8").read()))
-    client = {m: v for m, v in methods.items() if m in called or v["app_arg"]}
+    # `client_` 접두는 그 자체로 클라 훅이다(pytmux-811 S12): 정본 클라가 레지스트리를 안 거치고
+    # `clientfeatures` 로 기능을 직접 부르면서 `.plugins.client_caps` 호출이 사라졌다 — 그 이름만
+    # 첫 인자가 `app` 이 아니라, 접두가 없으면 서버 훅으로 잘못 갈린다.
+    client = {m: v for m, v in methods.items()
+              if m in called or v["app_arg"] or m.startswith("client_")}
     server = sorted(m for m in methods if m not in client)
 
     from pytmuxlib import plugins as P

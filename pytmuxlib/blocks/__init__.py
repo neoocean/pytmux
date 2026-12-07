@@ -110,6 +110,13 @@ def clear_blocks_dirty(pane):
 from pytmuxlib.tooltable import SELECT_BLOCKS_HELP as _SELECT_BLOCKS_HELP  # noqa: E402
 
 
+def init_client(app):
+    """정본 클라 인스턴스마다 1회 — 블록 상태를 세운다(pytmux-811 S12 ·
+    `clientfeatures.init_state`). ⛔ `clientside` 는 rich/Textual 을 건드려 지연 import 다."""
+    from .clientside import init_client as _init
+    _init(app)
+
+
 class _BlocksPlugin:
     """레지스트리가 훅을 찾아가는 객체. 실제 로직은 위 모듈 함수들에 있다."""
 
@@ -162,8 +169,7 @@ class _BlocksPlugin:
     client_caps = ("blocks",)
 
     def attach_client(self, app):
-        from .clientside import attach_client
-        attach_client(app)
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_message(self, app, msg):
         from .clientside import handle_message

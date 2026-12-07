@@ -266,6 +266,18 @@ async def _wait_cc_title(server, pane, t0) -> bool:
     return False
 
 
+# ---- 정본 클라 측(pytmux-811 S12) — `clientfeatures.FeatureAppMixin` 이 부른다 ----
+def init_client(app):
+    """세울 상태가 없다 — 진입점은 앱 클래스의 메서드다(`open_namesync`)."""
+
+
+def open_namesync(app):
+    """편집기 진입점(handle_command 가 호출). 서버에 현재 규칙+호스트/OS+활성 패널
+    cwd 를 요청하고, 회신(namesync_config)이 오면 handle_message 가 편집기를 연다."""
+    app._want_namesync = True
+    app.send_cmd("namesync_get")
+
+
 class _NameSyncPlugin:
     name = "claude-name-sync"
     description = "디렉토리별 이름 동기화(지정 경로 Claude 실행 시 탭/패널·세션 이름 통일)"
@@ -476,13 +488,7 @@ class _NameSyncPlugin:
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):
-        """편집기 진입점을 인스턴스에 설치한다(handle_command 가 호출). 서버에 현재
-        규칙+호스트/OS+활성 패널 cwd 를 요청하고, 회신(namesync_config)이 오면
-        handle_message 가 편집기를 연다."""
-        def open_namesync():
-            app._want_namesync = True
-            app.send_cmd("namesync_get")
-        app.open_namesync = open_namesync
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_command(self, app, c, args):
         if c in ("namesync", "nsync"):
@@ -518,6 +524,11 @@ class _NameSyncPlugin:
 
 
 PLUGIN = _NameSyncPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+handle_message = PLUGIN.handle_message
 
 # ★ 화면 스펙 모듈을 **로드 시점에** 물린다 — 그 안의 `i18n.register` 가 화면을 처음
 #   열 때 돈다면 ko→en 짝을 뽑는 자(`gen_server_strings.py`)의 눈에 안 띈다. 위

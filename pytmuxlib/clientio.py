@@ -28,7 +28,7 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import clientclip, clientcontent, clientrender, i18n, ipc, plugins, proc, version
+from . import clientclip, clientcontent, clientfeatures, clientrender, i18n, ipc, proc, version
 from .cellwidth import widens as _widens
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
@@ -198,12 +198,11 @@ class _InputMixin:
             # 코어가 모르는 모드 = **플러그인이 세운 것**이고, 그 모드의 키는 전부
             # 그 플러그인 것이다(blocks 의 `block` 모드 — pytmux-469).
             #
-            # ⛔ 아무도 안 받으면 **여기서 모드를 푼다.** 플러그인 디렉토리를 지운
-            #    뒤에도 그 모드가 남아 있으면 클라가 키를 하나도 안 먹는 상태로
-            #    갇힌다 — delete-to-disable 이 「조용히 사라진다」가 아니라 「조용히
-            #    망가진다」가 되는 자리다. 키는 그래도 안 흘린다(그 한 번은 삼킨다):
-            #    삼키지 않으면 사용자가 못 본 모드의 마지막 키가 셸에 찍힌다.
-            if not self.plugins.client_mode_key(self, event):
+            # ⛔ 아무도 안 받으면 **여기서 모드를 푼다.** 코어가 모르는 모드가 남아
+            #    있으면 클라가 키를 하나도 안 먹는 상태로 갇힌다. 키는 그래도 안
+            #    흘린다(그 한 번은 삼킨다): 삼키지 않으면 사용자가 못 본 모드의 마지막
+            #    키가 셸에 찍힌다.
+            if not clientfeatures.mode_key(self, event):
                 self.mode = "normal"
                 self.status.refresh()
             event.prevent_default()
@@ -312,10 +311,10 @@ class _InputMixin:
             event.prevent_default()
             event.stop()
             return
-        # 활성 패널에 플러그인 오버레이(달력 등)가 떠 있으면 네비게이션 키를
-        # 플러그인이 가로챈다(예: 달력 ←/→ 이전·다음 달). 소비되면 그 키는 패널로
-        # 보내지 않는다. 플러그인이 없으면 False → 아래 일반 입력 경로로 흐른다.
-        if self.plugins.client_overlay_key(self, event):
+        # 활성 패널에 오버레이(달력 등)가 떠 있으면 네비게이션 키를 그 기능이
+        # 가로챈다(예: 달력 ←/→ 이전·다음 달). 소비되면 그 키는 패널로 보내지 않는다.
+        # 안 먹으면 False → 아래 일반 입력 경로로 흐른다.
+        if clientfeatures.overlay_key(self, event):
             event.prevent_default()
             event.stop()
             return
@@ -334,10 +333,9 @@ class _InputMixin:
                 event.prevent_default()
                 event.stop()
                 return
-        # 패널로 보낼 확정 입력을 플러그인이 관찰하게 한다(ime-indicator 가 한/영
-        # 상태 추정). send_input 보다 먼저 호출해 패널 부재/전송 실패와 무관하게
-        # 상태가 갱신되게 한다. 플러그인 없으면 no-op(delete-to-disable).
-        self.plugins.client_key(self, event)
+        # 패널로 보낼 확정 입력을 기능이 관찰하게 한다(IME 배지가 한/영 상태 추정).
+        # send_input 보다 먼저 호출해 패널 부재/전송 실패와 무관하게 상태가 갱신되게 한다.
+        clientfeatures.key(self, event)
         data = key_to_bytes(event)
         if data:
             self.send_input(data)
@@ -425,8 +423,7 @@ class _InputMixin:
             self.open_prompt("rename_pane", cur or "set pane title",
                              suggest=cur)   # 현재 패널 제목=ghost
         elif k == "t":
-            fn = getattr(self, "toggle_clock", None)  # clock 플러그인 설치
-            fn and fn(self.layout.get("active"))
+            self.toggle_clock(self.layout.get("active"))
         elif k == "r":
             # prefix r: 화면 전체 강제 재그리기(§2.12) — 깨진/잔상 화면 회복.
             self._run_command("redraw")
@@ -907,7 +904,7 @@ class _InputMixin:
             self.send_cmd("jump_prompt",
                           direction="up" if k == "ctrl+up" else "down")
         elif k == "b":
-            self.plugins.client_mode_key(self, events.Key(k, ch))
+            clientfeatures.mode_key(self, events.Key(k, ch))
         elif k == "up" or (vi and k == "k") or (emacs and k == "ctrl+p"):
             self.send_scroll(aid, delta=1)
         elif k == "down" or (vi and k == "j") or (emacs and k == "ctrl+n"):
@@ -1272,14 +1269,13 @@ class _RenderMixin:
                            bgcolor="green" if p["id"] == active else "yellow")
                 for j, chh in enumerate(label):
                     clientrender.put_cell(cells, cx0 + j, cy0, chh, st, W, H)
-        # Claude Code 콘텐츠-레이어 장식(footer 클릭존 스캔)·플러그인 오버레이는
-        # client_render 훅이 그린다(없으면 no-op — delete-to-disable).
-        self.plugins.client_render(self, cells, W, H)
+        # 콘텐츠-레이어 장식(Claude footer 클릭존 스캔·프롬프트 히스토리·IME 배지·
+        # 블록 띠)은 기능이 그린다(`clientfeatures.render`).
+        clientfeatures.render(self, cells, W, H)
         # 현재 탭 닫기 [x]: 활성 패널 상단 테두리 행 우측(2026-06-13 한 칸 위로)
         self._draw_tab_close(cells, W, H)
-        # 패널 오버레이(시계/달력 등, 패널 전체 덮기·뒤 화면 dim) — clock·calendar
-        # 플러그인이 client_overlay 훅으로 그린다(플러그인 없으면 no-op).
-        self.plugins.client_overlay(self, cells, W, H, active)
+        # 패널 오버레이(시계/달력/한도 화면, 패널 전체 덮기·뒤 화면 dim).
+        clientfeatures.overlay(self, cells, W, H, active)
         # 경계선(divider) 호버/드래그 강조: 그 칸의 글자는 두고 배경만 살짝
         # 입혀 리사이즈 가능함을 알린다(#27).
         hov = self.view._hover_divider
@@ -1298,8 +1294,8 @@ class _RenderMixin:
         # on"(perm) 키보드 포커스 시에만 그 줄 배경을 한 톤 입힌다(글자색 유지).
         # **마우스 호버로는 배경을 바꾸지 않는다**(요청 — 호버 강조 폐지). 클릭존은
         # 위에서 막 재계산됐으므로 대상이 아직 유효할 때만 칠한다(떨림 없음).
-        _perm_zone = getattr(self, "_perm_zone", {})
-        _remote_zone = getattr(self, "_remote_zone", {})
+        _perm_zone = self._perm_zone
+        _remote_zone = self._remote_zone
         _fh = None
         if self._status_focus == "perm":
             _act = self.layout.get("active")

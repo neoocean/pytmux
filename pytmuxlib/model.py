@@ -8,10 +8,19 @@ import time
 from collections import deque
 from functools import lru_cache
 
-from . import plugins, sshwrap, vtconst
+from . import sshwrap, vtconst
 from .protocol import (HISTORY, MIN_H, MIN_W, SYNC_OUTPUT_MAX_DEFER,
                        SYNC_OUTPUT_MAX_HOLD, clamp_history_limit, conv_color,
                        set_winsize)
+
+def _featurecalls():
+    """패널 생성·리셋·직렬화·복원에서 기능을 직접 부르는 차례표(pytmux-808 S09).
+
+    지연 import 다 — 기능 패키지(`claude` 등)가 이 모듈을 읽으므로 머리에서 읽으면 순환이 된다.
+    종전 `plugins.get()` 싱글턴(레지스트리 훅 순회)을 대신한다."""
+    from . import featurecalls_life
+    return featurecalls_life
+
 
 # 단말 질의(CPR/DSR/DA) 응답을 자식 stdin 으로 되돌릴지 — **Windows(ConPTY)에서는 끈다**
 # (Pane._reply_to_child 주석 참조). 모듈 상수라 테스트가 monkeypatch 로 양쪽을 다 돈다.
@@ -546,7 +555,7 @@ class Pane:
         # 읽기 지점(serverpty 자동재개·servertree 리네임·
         # _log_tokens)은 getattr(…, 기본값)으로 안전하게 동작한다(delete-to-disable).
         self.plugin_state = {}
-        plugins.get().pane_init(self)
+        _featurecalls().pane_init(self)
 
     def reinit(self, pid: int, fd: int, cols: int, rows: int) -> None:
         """respawn: 새 PTY/셸로 화면 버퍼를 초기화한다."""
@@ -577,14 +586,14 @@ class Pane:
         self._row_cache = None       # 행 재직렬화 캐시 리셋(#8; 새 화면 객체)
         self._row_cache_key = None
         # 계정 리셋 — 새 셸이므로 미지정에서 시작. (토큰 누계 _tok_state/_session_tokens
-        # 리셋은 S5 T4 에서 plugins.pane_reset → panestate 로 이전.)
+        # 리셋은 S5 T4 에서 pane_reset → panestate 로 이전.)
         self._claude_account = None
         self._claude_account_full = None
         self._claude_account_manual = False
         self.prompt_clear_queue = []  # 새 셸이므로 쌓인 명령 큐도 버린다(#4)
         # Claude 거동 필드(스캔버퍼·자동재개·자동정리·세션id·권한모드·done 디바운스·
         # 헤더 디바운스 등)의 새 셸 리셋은 claude-code 플러그인이 pane_reset 으로 한다(S4).
-        plugins.get().pane_reset(self)
+        _featurecalls().pane_reset(self)
         self.search_query = ""
         self._match_abs = None
         self.bracketed = False
@@ -695,7 +704,7 @@ class Pane:
             # Claude 보존 필드(프롬프트 대기큐·상태/세션 등)는 플러그인이
             # 직렬화한다(S4). 코어는 내용을 해석하지 않고 불투명 dict 로 담는다 —
             # 플러그인 부재 시 {} 라 복원도 no-op(delete-to-disable).
-            "plugin_state": plugins.get().pane_serialize(self),
+            "plugin_state": _featurecalls().pane_serialize(self),
             # 스크롤백(연속성·하위호환) + 정확 뷰포트/커서(메인 화면 TUI 정합, B/C/D).
             "screen": self._export_screen(),          # 하위호환(구 이미지 읽기)
             "history": self._export_history(),         # 스크롤백만
@@ -744,7 +753,7 @@ class Pane:
         ps = d.get("plugin_state")
         if ps is None and "pending_prompts" in d:
             ps = {"pending_prompts": d.get("pending_prompts", [])}
-        plugins.get().pane_restore(self, ps or {})
+        _featurecalls().pane_restore(self, ps or {})
         view = d.get("viewport")
         if view is not None:
             # 정확 복원(B/C/D): 스크롤백 + **현재 화면(트림 없음)** 을 한 번에 피드하되

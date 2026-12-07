@@ -53,6 +53,47 @@ def _is_ssh_remote() -> bool:
 # 명령·무인자·선택지·메뉴 줄은 정적 표 `pytmuxlib/tooltable.py` 에 있다(pytmux-807 S08).
 
 
+# ---- 정본 클라 측(pytmux-811 S12) — `clientfeatures.init_state` 가 부른다 ----
+def init_client(app):
+    """app 인스턴스에 배지 상태를 설치한다(코어는 이 attr 들을 직접 읽지 않는다 —
+    오직 이 플러그인의 client_render/client_key/client_tick 훅이 getattr 로
+    읽는다). 기본 ON. §10-B: OS 입력소스 질의(macOS TIS)가 가능하면 그 실측이
+    초기·이후 상태의 권위값(_ime_os=True, 폴링 타이머는 첫 client_tick 에서
+    지연 설치 — 이 시점엔 앱이 아직 안 돌아 set_interval 불가). 불가하면 'EN'
+    에서 시작해 확정 입력 휴리스틱으로 추정한다."""
+    app.ime_show = True
+    # §9.1: plain ssh 원격이면 로컬 OS 질의는 원격 박스 키보드를 봐 틀리다. 전송로
+    # ②(ssh -R 역포워드 unix 소켓, imeagent.py)가 깔려 있으면(PYTMUX_IME_SOCK) 그
+    # 소켓으로 **로컬 머신**의 한/영을 받아 권위값으로 쓰고, 없으면 확정 입력
+    # 휴리스틱으로 폴백한다(Layer A). 네이티브 remote-attach(클라=로컬)는 ssh 신호가
+    # 없어 종전대로 로컬 OS 실측을 쓴다.
+    remote = _is_ssh_remote()
+    # 에이전트 소켓(연결 실패/미가동이면 None → 휴리스틱). 경로는 client_tick 이
+    # 늦게 뜬 에이전트를 위해 보관해 두고 재연결한다.
+    app._ime_agent_path = (os.environ.get("PYTMUX_IME_SOCK") or None) \
+        if remote else None
+    app._ime_sock = (oskbd.connect_agent(app._ime_agent_path)
+                     if app._ime_agent_path else None)
+    app._ime_sock_buf = b""
+    # 소켓이 권위면 OS 질의 경로는 끈다(소켓 끊기면 client_key 휴리스틱이 재개).
+    sid = (None if (remote or app._ime_sock is not None)
+           else oskbd.current_source_id())
+    app._ime_os = sid is not None
+    app._ime_os_timer = None
+    # macOS 입력소스 변경 감시 헬퍼 자식 프로세스(첫 client_tick 에서 지연 기동)와
+    # 그 stdout 누적 버퍼. macOS 는 장수명 프로세스에서 TIS 가 freeze 되므로
+    # 인프로세스 폴링 대신 이 헬퍼가 흘리는 줄을 읽는다(oskbd 모듈 docstring).
+    # Windows·폴백 경로에선 헬퍼가 없어(None) 종전 인프로세스 질의를 쓴다.
+    app._ime_watch = None
+    app._ime_buf = b""
+    app.ime_state = ("한" if oskbd.is_korean(sid) else "EN") \
+        if app._ime_os else "EN"
+    # 배지가 첫 행에 차지한 칸 범위 (x0, x_end, y=0) 또는 None(미표시). 활성 패널
+    # 테두리 강조 검사가 [x](_tab_close_zone)처럼 이 구간을 예외로 둔다 — 배지는
+    # 의도된 상단 테두리 오버레이라 그 칸이 파랑이 아닌 게 정상이다.
+    app._ime_zone = None
+
+
 class _ImeIndicatorPlugin:
     name = "ime-indicator"
     description = "IME 한/영 상태 배지(화면 우상단)"
@@ -60,43 +101,7 @@ class _ImeIndicatorPlugin:
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):
-        """app 인스턴스에 배지 상태를 설치한다(코어는 이 attr 들을 직접 읽지 않는다 —
-        오직 이 플러그인의 client_render/client_key/client_tick 훅이 getattr 로
-        읽는다). 기본 ON. §10-B: OS 입력소스 질의(macOS TIS)가 가능하면 그 실측이
-        초기·이후 상태의 권위값(_ime_os=True, 폴링 타이머는 첫 client_tick 에서
-        지연 설치 — 이 시점엔 앱이 아직 안 돌아 set_interval 불가). 불가하면 'EN'
-        에서 시작해 확정 입력 휴리스틱으로 추정한다."""
-        app.ime_show = True
-        # §9.1: plain ssh 원격이면 로컬 OS 질의는 원격 박스 키보드를 봐 틀리다. 전송로
-        # ②(ssh -R 역포워드 unix 소켓, imeagent.py)가 깔려 있으면(PYTMUX_IME_SOCK) 그
-        # 소켓으로 **로컬 머신**의 한/영을 받아 권위값으로 쓰고, 없으면 확정 입력
-        # 휴리스틱으로 폴백한다(Layer A). 네이티브 remote-attach(클라=로컬)는 ssh 신호가
-        # 없어 종전대로 로컬 OS 실측을 쓴다.
-        remote = _is_ssh_remote()
-        # 에이전트 소켓(연결 실패/미가동이면 None → 휴리스틱). 경로는 client_tick 이
-        # 늦게 뜬 에이전트를 위해 보관해 두고 재연결한다.
-        app._ime_agent_path = (os.environ.get("PYTMUX_IME_SOCK") or None) \
-            if remote else None
-        app._ime_sock = (oskbd.connect_agent(app._ime_agent_path)
-                         if app._ime_agent_path else None)
-        app._ime_sock_buf = b""
-        # 소켓이 권위면 OS 질의 경로는 끈다(소켓 끊기면 client_key 휴리스틱이 재개).
-        sid = (None if (remote or app._ime_sock is not None)
-               else oskbd.current_source_id())
-        app._ime_os = sid is not None
-        app._ime_os_timer = None
-        # macOS 입력소스 변경 감시 헬퍼 자식 프로세스(첫 client_tick 에서 지연 기동)와
-        # 그 stdout 누적 버퍼. macOS 는 장수명 프로세스에서 TIS 가 freeze 되므로
-        # 인프로세스 폴링 대신 이 헬퍼가 흘리는 줄을 읽는다(oskbd 모듈 docstring).
-        # Windows·폴백 경로에선 헬퍼가 없어(None) 종전 인프로세스 질의를 쓴다.
-        app._ime_watch = None
-        app._ime_buf = b""
-        app.ime_state = ("한" if oskbd.is_korean(sid) else "EN") \
-            if app._ime_os else "EN"
-        # 배지가 첫 행에 차지한 칸 범위 (x0, x_end, y=0) 또는 None(미표시). 활성 패널
-        # 테두리 강조 검사가 [x](_tab_close_zone)처럼 이 구간을 예외로 둔다 — 배지는
-        # 의도된 상단 테두리 오버레이라 그 칸이 파랑이 아닌 게 정상이다.
-        app._ime_zone = None
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     # ---- 서버 측: 배지를 보일까 말까(옵션 · pytmux-35) ----
     #
@@ -405,3 +410,13 @@ class _ImeIndicatorPlugin:
 
 
 PLUGIN = _ImeIndicatorPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+client_status = PLUGIN.client_status
+client_tick = PLUGIN.client_tick
+client_unload = PLUGIN.client_unload
+client_key = PLUGIN.client_key
+client_render = PLUGIN.client_render
+client_input_badge = PLUGIN.client_input_badge

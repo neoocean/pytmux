@@ -323,6 +323,13 @@ class Registry:
         return changed
 
     # ---- 서버 훅 ----
+    #
+    # ⛔ 코어는 아래 훅 중 서버 수명·패널·옵션 열여섯(`server_init`·`server_shutdown`·
+    # `server_opts_init`·`server_opts_serialize`·`server_background`·`server_usage_refresh`·
+    # `pane_init`·`pane_reset`·`pane_closing`·`pane_serialize`·`pane_restore`·`pane_env`·
+    # `pane_osc`·`pane_cwd`·`shell_launch`·`upstream_caps`)을 **더는 레지스트리로 안 부른다** —
+    # 차례가 적힌 직접 호출 `pytmuxlib/featurecalls_life.py` 를 부른다(pytmux-808 S09). 메서드는
+    # 레지스트리 계약 시험·훅 대장 픽스처가 읽어 S13 까지 남는다.
 
     def server_init(self, server):
         """`Server.__init__` 마지막에 1회 — 플러그인이 서버측 런타임 상태를 설치한다

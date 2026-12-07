@@ -25,7 +25,7 @@ from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 
-from . import clientnotices, i18n
+from . import clientfeatures, clientnotices, i18n
 from .clientutil import (COMMAND_FREETEXT, COMMAND_NOARG, COMMAND_OPTIONS,
                          COMMANDS, ESC_MODE_KEYS, MENU_GROUP_LABELS, MENU_GROUPS,
                          MENU_ITEMS, MENU_TOGGLES, MENU_TOPLEVEL,
@@ -45,10 +45,9 @@ from .clientutil import (COMMAND_FREETEXT, COMMAND_NOARG, COMMAND_OPTIONS,
 # 입력줄로 가므로 **그 줄**이다. 셀에 그린 배지는 판 뒤에 깔려 안 보인다 — 그래서 판
 # 쪽은 위젯으로 붙이고, 자리를 아는 판이 자리를 낸다.
 #
-# ⛔ 문구·색은 **여기서 정하지 않는다**. `plugins.client_input_badge` 가 준 것을 그린다 —
-#    `ime-indicator` 를 지우면 배지가 화면 어디에도 없어야 하는데(delete-to-disable),
-#    `[한]` 이 이 파일에 있으면 남는다. 종전 작성창(`#cime`)이 문구와 색 규칙을 손으로
-#    갖고 있었고, 그래서 규칙이 두 벌이었다 — 이 헬퍼가 그 두 벌을 없앤다.
+# ⛔ 문구·색은 **여기서 정하지 않는다**. `clientfeatures.input_badge`(IME 기능)가 준 것을
+#    그린다 — 종전 작성창(`#cime`)이 문구와 색 규칙을 손으로 갖고 있었고, 그래서 규칙이
+#    두 벌이었다 — 이 헬퍼가 그 두 벌을 없앤다.
 
 IME_BADGE_ID = "imebadge"
 
@@ -73,7 +72,7 @@ def refresh_ime_badge(screen) -> None:
         return                      # 이 판에 배지 자리가 없다 — 정상(대상이 아닌 판)
     app = screen.app
     try:
-        badge = app.plugins.client_input_badge(app)
+        badge = clientfeatures.input_badge(app)
     except Exception:
         badge = None                # 배지 하나 때문에 판이 죽으면 안 된다
     if getattr(screen, "_ime_badge_last", _UNSET) == badge:

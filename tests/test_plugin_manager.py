@@ -121,7 +121,8 @@ async def test_client_ignores_disabled_plugins_from_an_old_server():
         msg["disabled_plugins"] = ["clock", "rec"]   # 구판 서버의 모양
         app._dispatch(msg)   # 동기 처리 — 종전 `set_disabled` 도 이 안에서 바로 돌았다
         from pytmuxlib import clientutil as cu   # 명령 줄은 도구 표다(pytmux-807 S08)
-        assert {"clock", "rec"} <= {getattr(p, "name", "") for p in app.plugins.plugins}
+        # 기능은 늘 실린다(S12 · pytmux-811 — 정본 클라는 레지스트리를 안 든다): 진입점이 그대로다.
+        assert callable(app.toggle_clock) and callable(app.show_capture_info)
         names = {n for (n, *_r) in cu.ALL_COMMANDS}
         assert "clock-mode" in names and "capture-output" in names, sorted(names)[:20]
     await _with_app(body)

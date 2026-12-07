@@ -86,6 +86,21 @@ def _clamp_lines(n) -> int:
         return _DEFAULT_LINES
 
 
+# ---- 정본 클라 측(pytmux-811 S12) — `clientfeatures.FeatureAppMixin` 이 부른다 ----
+def init_client(app):
+    """앱 인스턴스마다 1회 — 프롬프트 히스토리 상태를 세운다."""
+    app.ph_panes = {}                       # id -> {"id","h":[프롬프트…]}
+    app.ph_max_lines = _DEFAULT_LINES
+
+
+def open_prompt_history(app, pane_id=None):
+    from .screen import PromptHistoryScreen
+    pid = pane_id if pane_id is not None else app.layout.get("active")
+    entry = app.ph_panes.get(pid) or {}
+    hist = list(entry.get("h") or [])
+    app.push_screen(PromptHistoryScreen(pid, hist, app.ph_max_lines, entry.get("ids")))
+
+
 class _PromptHistoryPlugin:
     name = "claude-prompt-history"
     description = "Claude 프롬프트 히스토리 — 미리보기·팝업·스크롤백 점프"
@@ -326,16 +341,7 @@ class _PromptHistoryPlugin:
 
     # ---- 클라이언트 ----
     def attach_client(self, app):
-        app.ph_panes = {}                       # id -> {"id","h":[프롬프트…]}
-        app.ph_max_lines = _DEFAULT_LINES
-
-        def open_prompt_history(pane_id=None):
-            from .screen import PromptHistoryScreen
-            pid = pane_id if pane_id is not None else app.layout.get("active")
-            entry = app.ph_panes.get(pid) or {}
-            hist = list(entry.get("h") or [])
-            app.push_screen(PromptHistoryScreen(pid, hist, app.ph_max_lines, entry.get("ids")))
-        app.open_prompt_history = open_prompt_history
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_command(self, app, c, args):
         if c in _OPEN_ALIASES:
@@ -413,6 +419,14 @@ class _PromptHistoryPlugin:
 
 
 PLUGIN = _PromptHistoryPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+client_status = PLUGIN.client_status
+client_render = PLUGIN.client_render
+client_click = PLUGIN.client_click
+client_hit = PLUGIN.client_hit
 
 
 def _pane_arg(args):

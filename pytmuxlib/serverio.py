@@ -18,7 +18,7 @@ import time
 import traceback
 from functools import partial
 
-from . import foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
+from . import featurecalls_life, foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
 from . import issue_focus, issue_pane_context, tooltable
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session, highlight_segs
@@ -707,7 +707,7 @@ class ServerIOMixin:
                 # 값이 없는 패널은 건너뛴다 — 모른다는 것이 기본값이라 알릴 것이 없다.
                 if "cwd" in getattr(client, "caps", ()):
                     for p in panes:
-                        cwd = self.plugins.pane_cwd(p)
+                        cwd = featurecalls_life.pane_cwd(p)
                         if cwd:
                             p._cwd_sent = cwd
                             await write_msg(client.writer,
@@ -931,7 +931,7 @@ class ServerIOMixin:
                   if "cwd" in getattr(c, "caps", ()) and not c.remote_view]
         if not wanted:
             return              # 표식을 안 내린다 — 새로 붙는 클라는 _send_full 로 받는다
-        cwd = self.plugins.pane_cwd(pane)
+        cwd = featurecalls_life.pane_cwd(pane)
         if cwd == getattr(pane, "_cwd_sent", None):
             return              # 처음부터 모르는 패널에 빈 프레임을 흘리지 않는다
         pane._cwd_sent = cwd
@@ -1567,7 +1567,7 @@ class ServerIOMixin:
         await asyncio.sleep(min(20.0, interval))
         while self.running:
             # 그림자 /usage 갱신 1회(플러그인 없으면 no-op → 루프는 그냥 sleep 만 돈다).
-            await self.plugins.server_usage_refresh(self)
+            await featurecalls_life.server_usage_refresh(self)
             await asyncio.sleep(interval)
 
     async def _liveness_loop(self):
@@ -2375,7 +2375,7 @@ class ServerIOMixin:
     def shutdown(self):
         self.running = False
         self.remote_shutdown()   # §1.7: 링크/ssh/보류 재연결 동기 정리
-        self.plugins.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
+        featurecalls_life.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
         for sess in self.sessions.values():
             for tab in sess.tabs:
                 for p in tab.window.panes():
@@ -2639,7 +2639,7 @@ class ServerIOMixin:
             keeper = asyncio.create_task(self._endpoint_keeper_loop())
             # 플러그인 소유 장기 작업(주기·의미는 플러그인이 안다 — 토큰 동기화 워커
             # 등). 코어는 태스크 하나를 띄우고 종료 시 취소하는 것만 한다.
-            background = asyncio.create_task(self.plugins.server_background(self))
+            background = asyncio.create_task(featurecalls_life.server_background(self))
             # 코드 버전(p4 CL) 캡처를 listen **이후** 백그라운드로 미룬다 — __init__
             # 에서 동기로 부르면 `p4 changes` 왕복(~수백 ms)이 클라 접속 임계경로에
             # 올라 콜드 기동이 느려졌다(server.__init__ 주석 참조). executor 로 돌려

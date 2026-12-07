@@ -94,7 +94,7 @@ def _seq(reg, attr):
 def static_surface() -> set:
     """정본 클라·서버의 **최종 표**에서 뽑는 줄(서버 기동 없이)."""
     from pytmuxlib import clientutil as cu
-    from pytmuxlib import protocol, serverremote
+    from pytmuxlib import clientfeatures, featurecalls_life, protocol, serverremote
 
     reg = _registry()
     out = set()
@@ -134,11 +134,11 @@ def static_surface() -> set:
     # 중계 액션 — serverio 의 `_REMOTE_RELAY_ACTIONS or plugins.relay_actions()`.
     for a in set(serverremote._REMOTE_RELAY_ACTIONS) | set(_seq(reg, "relay_actions")):
         out.add(f"relay:{a}")
-    # 능력 — clientconn hello 의 `CLIENT_CAPS ∪ plugins.client_caps()` ·
-    # serverremote 링크 hello 의 `plugins.upstream_caps()`.
-    for c in set(protocol.CLIENT_CAPS) | set(_seq(reg, "client_caps")):
+    # 능력 — clientconn hello 의 `CLIENT_CAPS ∪ clientfeatures.caps()`(pytmux-811 S12) ·
+    # serverremote 링크 hello 의 `featurecalls_life.upstream_caps()`(pytmux-808 S09 · 레지스트리 밖).
+    for c in set(protocol.CLIENT_CAPS) | set(clientfeatures.caps()):
         out.add(f"client-cap:{c}")
-    for c in _seq(reg, "upstream_caps"):
+    for c in featurecalls_life.upstream_caps():
         out.add(f"upstream-cap:{c}")
     # 서버 액션 사상 — 팔레트 명령 이름이 서버의 어느 액션으로 가는가(pytmux-35).
     if reg is not None and hasattr(reg, "plugin_command_action"):

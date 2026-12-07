@@ -352,6 +352,36 @@ def _cd_command(path: str, nt: bool | None = None) -> str:
     return f"cd {shlex.quote(path)}\n"
 
 
+# ---- 정본 클라 측(pytmux-811 S12) — `clientfeatures.FeatureAppMixin` 이 부른다 ----
+def init_client(app):
+    """세울 상태가 없다 — 진입점은 앱 클래스의 메서드다(`request_mdir_*`)."""
+
+
+def request_mdir_list(app, path=None):
+    """스크린이 `self.app.request_mdir_list(path)` 로 탐색한다. path=None → 활성 패널
+    cwd(팝업 열기·초기 진입), path=<dir> → 그 디렉토리 나열(진입/상위/드라이브 전환).
+    응답은 t==mdir_list 로 와 handle_message 가 처리한다(화면이 떠 있으면 갱신, 아니면 열기)."""
+    if path is None:
+        app._want_mdir = True
+    app.send_cmd("request_mdir_list", path=path)
+
+
+def request_mdir_op(app, **kw):
+    """파일 조작(copy/move/delete/rename/mkdir). 응답 t==mdir_result — 충돌이면 화면이
+    [덮어쓰기/건너뛰기/취소]를 물어 overwrite=all|skip 으로 재요청한다."""
+    app.send_cmd("request_mdir_op", **kw)
+
+
+def request_mdir_view(app, path):
+    """내장 뷰어(파일 앞부분)."""
+    app.send_cmd("request_mdir_view", path=path)
+
+
+def request_mdir_arc(app, path):
+    """압축파일 내부 목록."""
+    app.send_cmd("request_mdir_arc", path=path)
+
+
 class _MdirPlugin:
     name = "mdir"
     description = "Mdir III 풍 파일 관리자 모달(다열 리스트·파일 조작)"
@@ -363,30 +393,7 @@ class _MdirPlugin:
 
     # ---- 클라이언트 측 ----
     def attach_client(self, app):
-        """스크린이 self.app.request_mdir_list(path) 로 탐색하므로 인스턴스에 설치.
-        path=None → 활성 패널 cwd(팝업 열기·초기 진입), path=<dir> → 그 디렉토리
-        나열(진입/상위/드라이브 전환). 응답은 t==mdir_list 로 와 handle_message 가
-        처리한다(화면이 떠 있으면 갱신, 아니면 열기)."""
-        def request_mdir_list(path=None):
-            if path is None:
-                app._want_mdir = True
-            app.send_cmd("request_mdir_list", path=path)
-        app.request_mdir_list = request_mdir_list
-
-        # 파일 조작(copy/move/delete/rename/mkdir). 응답 t==mdir_result — 충돌이면
-        # 화면이 [덮어쓰기/건너뛰기/취소]를 물어 overwrite=all|skip 으로 재요청한다.
-        def request_mdir_op(**kw):
-            app.send_cmd("request_mdir_op", **kw)
-        app.request_mdir_op = request_mdir_op
-
-        # 내장 뷰어(파일 앞부분) / 압축파일 내부 목록.
-        def request_mdir_view(path):
-            app.send_cmd("request_mdir_view", path=path)
-        app.request_mdir_view = request_mdir_view
-
-        def request_mdir_arc(path):
-            app.send_cmd("request_mdir_arc", path=path)
-        app.request_mdir_arc = request_mdir_arc
+        init_client(app)    # S13 에서 걷는다 — 정본 클라는 `clientfeatures.init_state` 로 부른다
 
     def handle_command(self, app, c, args):
         if c in ("mdir", "m"):
@@ -1152,3 +1159,8 @@ class _MdirPlugin:
 
 
 PLUGIN = _MdirPlugin()
+
+# 정본 클라 훅 — `pytmuxlib/clientfeatures.py` 가 이 이름으로 **직접** 부른다(pytmux-811 S12 ·
+# 종전 `Registry.client_*` 순회). 본문은 아직 PLUGIN 메서드다 — S13 이 PLUGIN 을 걷을 때 모듈 함수가 된다.
+handle_command = PLUGIN.handle_command
+handle_message = PLUGIN.handle_message
