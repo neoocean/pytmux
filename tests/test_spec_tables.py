@@ -1,5 +1,5 @@
 """언어 중립 스펙 `pytmuxlib/spec/{box_bits,key_bytes,notice_levels,pct_levels,row_tags,i18n_core,
-i18n_modules,setting_values}.json` (pytmux-779 슬라이스 3·4·5·6).
+i18n_modules,setting_values,categories}.json` (pytmux-779 슬라이스 3·4·5·6·7).
 
 정본 모듈 상수가 스펙 JSON 과 같고(값·순서), GUI 픽스처 이름·값이 스펙에서 나온다는 것을 잰다.
 """
@@ -203,3 +203,53 @@ async def test_setting_values_canon_equals_spec():
                                                 "python3 scripts/sync_spec_i18n.py --write")
     assert doc["restart_keys"] == sorted(s["key"] for s in rows if s.get("restart"))
     assert {"on", "off"} <= used and doc["restart_keys"]
+
+
+# ── 분류 표(슬라이스 7) ─────────────────────────────────────────────────────
+async def test_categories_canon_equals_spec():
+    """정본 분류 표(`clientutil` 의 COMMANDS·SETTINGS·SETTINGS_CATS·MENU_* + `tooltable` 의
+    TOOL_*) 투영 == `spec/categories.json` — 값과 **차례** 모두.
+
+    생성기(`gen_categories.py`)는 명세만 읽으므로, 정본 표에서 줄 하나의 카테고리·차례·라벨만
+    바꿔도 여기서 운다. 투영은 다시 뜨는 스크립트와 **같은 함수**를 쓰지 않고 여기서 따로
+    짓는다 — 같은 함수면 그 함수의 실수가 양쪽에 똑같이 들어가 대조가 공허해진다.
+    """
+    from pytmuxlib import clientutil as cu
+    doc = _spec("categories.json")
+    assert doc["commands"] == [[n, c] for n, _d, c in cu.COMMANDS]
+    assert doc["tool_commands"] == [list(r) for r in cu.TOOL_COMMANDS]
+    assert doc["tool_noarg"] == sorted(cu.TOOL_NOARG)
+    assert doc["settings"] == [[s["key"], s["cat"]] for s in cu.SETTINGS]
+    assert doc["settings_cats"] == list(cu.SETTINGS_CATS)
+    assert doc["tool_settings"] == [
+        {"key": s["key"], "cat": s["cat"], "type": s.get("type", ""),
+         "values": list(s.get("values", []))} for s in cu.TOOL_SETTINGS]
+    assert doc["tool_settings_cats"] == list(cu.TOOL_SETTINGS_CATS)
+    assert doc["menu_items"] == [list(r) for r in cu.MENU_ITEMS]
+    assert doc["menu_toggles"] == sorted(cu.MENU_TOGGLES)
+    assert list(doc["menu_groups"]) == list(cu.MENU_GROUPS)
+    assert doc["menu_groups"] == {g: list(k) for g, k in cu.MENU_GROUPS.items()}
+    assert doc["menu_toplevel"] == list(cu.MENU_TOPLEVEL)
+    assert list(doc["menu_group_labels"].items()) == list(cu.MENU_GROUP_LABELS.items())
+    assert doc["tool_menu_items"] == [list(r) for r in cu.TOOL_MENU_ITEMS]
+    # 투영이 실제로 실려 있다(빈 표는 통과가 아니라 고장).
+    assert len(doc["commands"]) >= 50 and len(doc["settings"]) >= 20
+    assert doc["tool_commands"] and doc["tool_settings"]
+    # 다시 뜨는 스크립트와 이 대조가 같은 투영을 말한다(스크립트 쪽 칸이 빠지면 운다).
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    try:
+        import sync_spec_i18n
+    finally:
+        sys.path.remove(os.path.join(ROOT, "scripts"))
+    assert sync_spec_i18n.categories(cu) == doc
+
+
+async def test_categories_fixture_follows_spec():
+    """픽스처 `categories.json` 의 날 표 칸이 명세에서 나온다(파생 칸은 check_fixtures 가 바이트로 잰다)."""
+    doc, fx = _spec("categories.json"), _fx("categories.json")
+    assert fx["menu_toplevel"] == doc["menu_toplevel"]
+    assert fx["menu_order"] == [k for k, _l in doc["menu_items"]]
+    assert fx["plugin_commands"] == [{"name": n, "desc": d, "cat": c}
+                                     for n, d, c in doc["tool_commands"]]
+    assert fx["settings_order"] == ([k for k, _c in doc["settings"]]
+                                    + [s["key"] for s in doc["tool_settings"]])
