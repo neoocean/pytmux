@@ -21,6 +21,11 @@
   — GUI 의 런타임 `set` 은 설정 파일에 쓰고 `Config::parse` 로 다시 읽기 때문에, 그 줄을
   `Config::parse` 가 읽나가 곧 GUI 가 그 옵션을 받나다.
 
+이름 키 표(`keymap._NAMED_KEYS` — ⓔ 의 토큰 재료이자 `named_key_table`)는 그 정본 표의 투영인
+언어 중립 명세 `pytmuxlib/spec/surface_tables.json` 의 `named_keys` 에서 읽는다(`spec_tables()` ·
+pytmux-779 슬라이스 8 — `tests/test_spec_tables.py` 가 «명세 ↔ 정본» 을 대조한다). 철자를 접는
+`_tmux_key_to_textual`·`load_config` 는 그대로 정본을 부른다(행동 탐침).
+
 ⚠ 손으로 적는 것은 **입력**(옵션마다 먹일 값 · `SAMPLES`)뿐이다. 기대값은 전부 정본이 낸다.
 AST 가 새 옵션을 찾았는데 `SAMPLES` 에 값이 없으면 **실패로 떨어진다** — 조용히 모집단 밖에
 남는 길을 막는다.
@@ -146,6 +151,14 @@ def _jsonable(value):
     return value
 
 
+def spec_tables(root):
+    """표 몫 — `pytmuxlib/spec/surface_tables.json` 만 읽는다(정본 import 없음 · pytmux-779)."""
+    with open(os.path.join(root, "pytmuxlib", "spec", "surface_tables.json"),
+              encoding="utf-8") as fp:
+        doc = json.load(fp)
+    return {"named_key_table": sorted(doc["named_keys"])}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pytmux", default=os.path.join(".."))
@@ -227,17 +240,18 @@ def main() -> int:
             return {k: _jsonable(v) for k, v in sorted(got.items()) if base.get(k) != v}
 
         # ⓔ 이름 키 — 정본 `_tmux_key_to_textual` 이 접는 철자 전수(pytmux-600). 토큰은 정본 표
-        #    `_NAMED_KEYS` 의 열쇠마다 낙타·대문자 철자 + F-키 + 수정키 조합이다. 기대값은 정본이 낸다.
+        #    `_NAMED_KEYS`(의 명세 투영)의 열쇠마다 낙타·대문자 철자 + F-키 + 수정키 조합이다.
+        #    기대값은 정본이 낸다.
         from pytmuxlib import keymap as _km  # noqa: E402
+        named_table = spec_tables(root)["named_key_table"]
         tokens = []
-        for k in sorted(_km._NAMED_KEYS):
+        for k in named_table:
             tokens += [k.capitalize(), k.upper()]
         tokens += ["F1", "F5", "f12", "C-Left", "M-PageUp", "C-M-Home", "C-F5", "S-Tab",
                    "C-S-Tab", "M-Enter", "C-x", "M-q", "q", "G"]
         named_keys = []
         for tok in dict.fromkeys(tokens):
             named_keys.append({"token": tok, "canon": _km._tmux_key_to_textual(tok)})
-        named_table = sorted(_km._NAMED_KEYS)
 
         cases = []
         seen_directives = set()

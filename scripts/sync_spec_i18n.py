@@ -11,6 +11,10 @@
   · `pytmuxlib/spec/categories.json` — 화면을 나누는 분류 표(명령·설정의 카테고리, 메뉴
     낱줄·그룹·최상위 차례 + 도구 표 `TOOL_*`). 이름은 i18n 이 아니지만 «정본이 아직 파이썬인
     명세 투영» 을 한 자리에서 다시 뜨려고 여기 둔다(슬라이스 7).
+  · `pytmuxlib/spec/surface_tables.json` — **혼합 생성기**(표 + 행동 탐침/소스 걷기)의 표 몫:
+    명령 팔레트 줄 · prefix/esc 키 표 · 설정 표 전 칸 · `set` 옵션 이름·고르개 · 인자 이력 ·
+    인자 폼 · 자모/Option 숫자 줄 · 이름 키 · 콘텐츠 탭 키 · 서버 명령표의 disposition
+    (슬라이스 8 · 사용자 결정 2026-12-08). 생성기의 탐침·AST 몫은 그대로 정본을 본다.
 
 모듈 쪽 글이나 분류 표를 고쳤으면 `tests/test_spec_tables.py` 가 운다 — 그때 이것을 `--write` 로 돌리고
 `python3 client/scripts/check_fixtures.py --write` 로 픽스처를 따라 맞춘다.
@@ -63,11 +67,53 @@ def categories(cu):
     }
 
 
+SURFACE_COMMENT = (
+    "pytmux-779 · 혼합 생성기(gen_client_surface_fixture·gen_command_fixture·gen_content_keys·"
+    "gen_prompt_args·gen_setting_effects·gen_config_grammar_fixture·gen_session_keys_fixture·"
+    "gen_screen_contents)가 픽스처에 싣는 **표 몫**의 투영 — clientutil·keymap·clientcontent·"
+    "servercmd 의 표(차례 그대로). 정본은 아직 파이썬 표이고 tests/test_spec_tables.py 가 대조한다. "
+    "생성기의 행동 탐침·소스 걷기 몫은 이 명세 밖이다.")
+
+
+def _jsonish(v):
+    """튜플 → 리스트(깊이 전부). JSON 왕복에서 같은 값이 되게."""
+    if isinstance(v, (list, tuple)):
+        return [_jsonish(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _jsonish(x) for k, x in v.items()}
+    return v
+
+
+def surface_tables(cu, keymap, clientcontent, servercmd):
+    """혼합 생성기의 표 몫 투영 — 정본의 차례 그대로(정렬·파생은 생성기 몫)."""
+    return {
+        "_comment": SURFACE_COMMENT,
+        "commands": [[n, d, c] for n, d, c in cu.COMMANDS],
+        "prefix_keys": _jsonish(cu.PREFIX_KEYS),
+        "esc_mode_keys": _jsonish(cu.ESC_MODE_KEYS),
+        "settings": [_jsonish(dict(s)) for s in cu.SETTINGS],
+        "set_option_names": list(cu._SET_OPTION_NAMES),
+        "set_option_choices": {k: list(v) for k, v in cu.SET_OPTION_CHOICES.items()},
+        "command_arghist": dict(cu.COMMAND_ARGHIST),
+        "command_options": {cmd: [_jsonish(dict(s)) for s in specs]
+                            for cmd, specs in cu.COMMAND_OPTIONS.items()},
+        "jamo": dict(cu._JAMO),
+        "mac_opt_number_row": dict(cu.MAC_OPT_NUMBER_ROW),
+        "named_keys": dict(keymap._NAMED_KEYS),
+        "content_keys": {k: list(v) for k, v in clientcontent.CONTENT_KEYS.items()},
+        "content_wheel_lines": clientcontent.WHEEL_LINES,
+        "content_glyph": clientcontent.CONTENT_GLYPH,
+        "disposition_kinds": [servercmd.FULL, servercmd.HANDLED, servercmd.DYNAMIC],
+        "command_dispositions": {a: d for a, (_fn, d) in sorted(servercmd._CMD_TABLE.items())},
+    }
+
+
 def build():
     os.environ.pop("NO_COLOR", None)
     sys.path.insert(0, ROOT)
     from pytmuxlib import i18n
     from pytmuxlib import clientdiag, clientutil, features  # noqa: F401 (import 때 register)
+    from pytmuxlib import clientcontent, keymap, servercmd
     features.import_all()
     with open(os.path.join(SPEC, "i18n_core.json"), encoding="utf-8") as fp:
         core = json.load(fp)
@@ -84,7 +130,8 @@ def build():
     values = {"_comment": VALUES_COMMENT, "used_values": sorted(used),
               "restart_keys": sorted(s["key"] for s in rows if s.get("restart"))}
     return {"i18n_modules.json": mods, "setting_values.json": values,
-            "categories.json": categories(clientutil)}
+            "categories.json": categories(clientutil),
+            "surface_tables.json": surface_tables(clientutil, keymap, clientcontent, servercmd)}
 
 
 def render(doc):
@@ -108,7 +155,7 @@ def render_rows(doc):
     return "{\n" + ",\n".join(parts) + "\n}\n"
 
 
-RENDER = {"categories.json": render_rows}
+RENDER = {"categories.json": render_rows, "surface_tables.json": render_rows}
 
 
 def main():

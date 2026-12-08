@@ -29,6 +29,15 @@ action 을 조용히 버린다(종전에는 플러그인 훅 `_dispatch_plugin_c
 때 **픽스처 diff 에 보인다**. 클라가 안 쓰는 이름이 사라지는 것은 오류가 아니므로 Rust 쪽
 단언은 "클라가 부르는 이름이 표에 있는가" 한 방향만 본다.
 
+# 표 몫은 언어 중립 명세에서 읽는다 (pytmux-779 슬라이스 8)
+
+표의 **이름과 disposition**(그리고 disposition 어휘 `full/handled/dynamic`)은 정본 표의 투영
+`pytmuxlib/spec/surface_tables.json` 의 `command_dispositions`·`disposition_kinds` 에서 읽는다
+(`spec_tables()` · `tests/test_spec_tables.py` 가 «명세 ↔ `_CMD_TABLE`» 을 대조한다).
+`servercmd` 를 아직 import 하는 까닭은 **핸들러 소스**(`payload_keys` — `inspect.getsource`)
+뿐이다: 그것은 표가 아니라 소스 걷기라 이 이슈 밖이다. 그래서 `_CMD_TABLE` 은 「이름 → 핸들러
+함수」 조회(`[action][0]`)로만 쓴다 — disposition 을 거기서 다시 읽으면 래칫이 운다.
+
     python3 scripts/gen_command_fixture.py [--pytmux ..]
 """
 
@@ -53,6 +62,17 @@ def _utf8_stdout():
     """
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
+def spec_tables(root):
+    """표 몫 — `pytmuxlib/spec/surface_tables.json` 만 읽는다(정본 import 없음 · pytmux-779).
+
+    돌려주는 것: (`_CMD_TABLE` 의 action → disposition · 이름순, disposition 어휘).
+    """
+    path = os.path.join(root, "pytmuxlib", "spec", "surface_tables.json")
+    with open(path, encoding="utf-8") as fp:
+        doc = json.load(fp)
+    return dict(sorted(doc["command_dispositions"].items())), tuple(doc["disposition_kinds"])
 
 
 def _feature_dirs(root):
@@ -244,7 +264,7 @@ def _plugin_request_keys(root):
     return keys
 
 
-def _payload_keys(table, root):
+def _payload_keys(handlers, root):
     """명령마다 서버 핸들러가 **실제로 읽는 칸 이름**.
 
     # 왜 필요한가 (2026-07-29 에 값을 증명한 자리)
@@ -259,7 +279,7 @@ def _payload_keys(table, root):
     **소스를 잘라** 긁는다 — 그쪽도 `host`·`index` 같은 칸을 읽는다.
     """
     keys = {}
-    for action, (fn, _disp) in table.items():
+    for action, fn in handlers.items():
         try:
             keys[action] = _keys_in(inspect.getsource(fn))
         except (OSError, TypeError):
@@ -293,16 +313,16 @@ def main():
     root = os.path.abspath(args.pytmux)
     if not os.path.isdir(root):
         sys.exit(f"pytmux 저장소를 못 찾았다: {root}")
-    sys.path.insert(0, root)
-    from pytmuxlib import servercmd
-
-    table = servercmd._CMD_TABLE
-    if not table:
-        sys.exit("_CMD_TABLE 이 비었다 — import 만으로 채워지지 않는다면 뽑는 방법이 틀렸다")
-
     # 등록 순서가 아니라 이름순으로 적는다. 소스에서 핸들러를 옮기는 것만으로 픽스처가
     # 바뀌면 diff 가 잡음이 되고, 진짜 변경(이름·disposition)이 묻힌다.
-    dispositions = {action: disp for action, (_fn, disp) in sorted(table.items())}
+    dispositions, kinds = spec_tables(root)
+    if not dispositions:
+        sys.exit("명세의 command_dispositions 가 비었다 — 투영이 빠졌다")
+
+    # 핸들러 소스(소스 걷기)만 정본에서 — 이름은 명세의 것을 그대로 쓴다.
+    sys.path.insert(0, root)
+    from pytmuxlib import servercmd
+    handlers = {action: servercmd._CMD_TABLE[action][0] for action in dispositions}
 
     # ★ 표가 전부가 아니다 — `serverio._handle_cmd` 는 `_CMD_TABLE` 을 보기 **전에**
     # 몇 개를 `if action == "…"` 로 직접 처리하고 돌아간다(페더레이션 진입/해제·릴레이).
@@ -321,8 +341,7 @@ def main():
         dispositions.setdefault(name, disp)
     dispositions = dict(sorted(dispositions.items()))
 
-    unknown = sorted(set(dispositions.values())
-                     - {servercmd.FULL, servercmd.HANDLED, servercmd.DYNAMIC})
+    unknown = sorted(set(dispositions.values()) - set(kinds))
     if unknown:
         sys.exit(f"모르는 disposition 이 생겼다: {unknown} — 계약이 늘었으면 "
                  f"command_conformance.rs 도 같이 고칠 것")
@@ -334,7 +353,7 @@ def main():
                     "플러그인 server_command 훅이 소유한 action 들. "
                     "disposition 계약(full/handled/dynamic)은 그 모듈 docstring 참조.",
         "dispositions": dispositions,
-        "payload_keys": _payload_keys(table, root),
+        "payload_keys": _payload_keys(handlers, root),
     }
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fp:

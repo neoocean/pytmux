@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """콘텐츠 탭 키 표·스크롤 **답지** 생성기(pytmux-748).
 
-정본 `pytmuxlib/clientcontent.py` 의 `CONTENT_KEYS`·`WHEEL_LINES`·`CONTENT_GLYPH` 와
-`ContentState.apply` 를 **직접 import** 해 뜬다. Rust `proto::content` 의 같은 표·같은 스크롤
-산수가 정본과 같은지 `crates/proto/tests/content_keys_conformance.rs` 가 잰다.
+키 표(`CONTENT_KEYS`·`WHEEL_LINES`·`CONTENT_GLYPH`)는 그 정본 표의 투영인 언어 중립 명세
+`pytmuxlib/spec/surface_tables.json` 에서 읽고(`spec_tables()` · pytmux-779 슬라이스 8 —
+`tests/test_spec_tables.py` 가 «명세 ↔ `clientcontent`» 을 대조한다), 스크롤 답지만 정본
+`pytmuxlib/clientcontent.py` 의 `ContentState.apply` 를 **직접 불러** 뜬다(행동 탐침). Rust
+`proto::content` 의 같은 표·같은 스크롤 산수가 정본과 같은지
+`crates/proto/tests/content_keys_conformance.rs` 가 잰다.
 
 사용: python3 scripts/gen_content_keys.py [--out 경로]
 출력: crates/proto/tests/fixtures/content_keys.json
@@ -23,11 +26,22 @@ from pytmuxlib import clientcontent  # noqa: E402
 SHAPES = [(0, 5, 0), (3, 5, 0), (40, 10, 0), (40, 10, 15), (40, 10, 30), (40, 10, 31), (7, 1, 3)]
 
 
+def spec_tables(root=PYTMUX):
+    """표 몫 — `pytmuxlib/spec/surface_tables.json` 만 읽는다(정본 import 없음 · pytmux-779)."""
+    with open(os.path.join(root, "pytmuxlib", "spec", "surface_tables.json"),
+              encoding="utf-8") as fp:
+        doc = json.load(fp)
+    return {"keys": {k: list(v) for k, v in doc["content_keys"].items()},
+            "wheel_lines": doc["content_wheel_lines"],
+            "glyph": doc["content_glyph"]}
+
+
 def build():
-    keys = {k: list(v) for k, v in clientcontent.CONTENT_KEYS.items()}
+    tables = spec_tables()
+    keys = tables["keys"]
     cases = []
     for total, rows, start in SHAPES:
-        for key, (action, arg) in clientcontent.CONTENT_KEYS.items():
+        for key, (action, arg) in keys.items():
             st = clientcontent.ContentState("about")
             st.lines = [[("x", "text")]] * total
             st.rows = rows
@@ -41,8 +55,8 @@ def build():
         "_comment": "python3 scripts/gen_content_keys.py 로 생성. 출처 = "
                     "pytmuxlib/clientcontent.py CONTENT_KEYS · ContentState.apply (pytmux-748).",
         "keys": keys,
-        "wheel_lines": clientcontent.WHEEL_LINES,
-        "glyph": clientcontent.CONTENT_GLYPH,
+        "wheel_lines": tables["wheel_lines"],
+        "glyph": tables["glyph"],
         "cases": cases,
     }
 

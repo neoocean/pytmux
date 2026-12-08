@@ -16,6 +16,10 @@
   · 기대는 형제 생성기를 `import gen_X` 하면 기댄다(전이).
 
 스펙만 읽게 옮겼으면 `CEILING` 을 새 수로 **내린다**.
+
+★ **혼합 생성기**(표 + 행동 탐침/소스 걷기)는 위 수로는 안 줄어든다 — 탐침·AST 몫이 정본에 계속
+기댄다. 그 생성기들의 **표 몫**이 명세를 읽는다는 것은 `TABLES_FROM_SPEC` 이 따로 잰다(슬라이스 8 ·
+사용자 결정 2026-12-08: 혼합의 표 몫까지 옮기면 이슈를 닫는다 · 행동 탐침·소스 걷기는 범위 밖).
 """
 import ast
 import glob
@@ -36,6 +40,37 @@ _GEN = os.path.join(_ROOT, "client", "scripts")
 SPEC_ONLY = ("gen_theme_names", "gen_box_fixture", "gen_key_bytes",
              "gen_notice_levels", "gen_pct_levels", "gen_row_tags",
              "gen_canon_phrases", "gen_setting_labels", "gen_categories")
+
+
+#: 혼합 생성기 → 표 몫으로 **정본에서 읽으면 안 되는** 표 이름. 그 생성기는
+#:   ⓐ 최상위 `def spec_tables(...)` 를 갖고, 그 함수 소스는 정본에 기대지 않으며(위 판정 그대로)
+#:      `spec` 을 읽고, 그 함수를 실제로 부른다.
+#:   ⓑ 아래 이름을 정본 모듈의 속성·이름·`from … import`·`getattr(…, "이름")` 으로 쓰지 않는다
+#:      (탐침·AST 몫이 그 정본 모듈을 계속 import 하더라도).
+#: 이 목록은 줄지 않는다(되돌아가면 운다). 표 몫이 없는 혼합은 `MIXED_WITHOUT_TABLES` 에 사유와 함께.
+TABLES_FROM_SPEC = {
+    "gen_client_surface_fixture": ("COMMANDS", "PREFIX_KEYS", "ESC_MODE_KEYS", "MENU_ITEMS",
+                                   "SETTINGS", "_SET_OPTION_NAMES", "_CATALOG"),
+    "gen_command_fixture": ("FULL", "HANDLED", "DYNAMIC"),
+    "gen_content_keys": ("CONTENT_KEYS", "WHEEL_LINES", "CONTENT_GLYPH"),
+    "gen_prompt_args": ("COMMAND_ARGHIST", "SET_OPTION_CHOICES"),
+    "gen_setting_effects": ("SETTINGS",),
+    "gen_config_grammar_fixture": ("_NAMED_KEYS",),
+    "gen_session_keys_fixture": ("_JAMO", "MAC_OPT_NUMBER_ROW"),
+    "gen_screen_contents": ("COMMAND_OPTIONS", "_CATALOG"),
+}
+
+#: 표 이름이지만 탐침이 **이름 → 함수** 조회로만 쓰는 것: `X.<이름>[…][0]` 모양만 허락한다.
+#: (`gen_command_fixture` 는 `_CMD_TABLE` 에서 핸들러를 꺼내 `inspect.getsource` 로 읽는다 —
+#: disposition(`[1]`)을 거기서 다시 읽으면 운다.)
+HANDLER_LOOKUP_ONLY = {"gen_command_fixture": ("_CMD_TABLE",)}
+
+#: 1단계 분류 표의 «혼합» 중 표 몫이 없는 것 — 옮길 것이 없어 TABLES_FROM_SPEC 밖이다.
+MIXED_WITHOUT_TABLES = {
+    "gen_hook_events": "`_fire_hook` 리터럴 AST 전수 + `saver_hook_events` 호출 — 표가 없다",
+    "gen_command_line_fixture": "표 몫은 이미 픽스처 `client_surface.json`(명세에서 뽑힘)을 읽는다 · "
+                                "`TAB_SWITCH_ACTIONS` 는 정본 `send_cmd` 를 흉내 내는 스텁의 일부(탐침)",
+}
 
 
 def _docstring_starts(src):
@@ -115,6 +150,103 @@ def classify(gen_dir=_GEN):
                     res[n] = f"형제 {dep} 를 import"
                     changed = True
     return res
+
+
+def _table_violations(src, banned, handler_only=()):
+    """혼합 생성기 하나의 표 몫 위반 목록(빈 목록 = 지킨다)."""
+    tree = ast.parse(src)
+    out = []
+    fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "spec_tables"),
+              None)
+    if fn is None:
+        out.append("최상위 spec_tables() 가 없다")
+    else:
+        body = ast.get_source_segment(src, fn)
+        reason, _sibs = _own_dependency(body)
+        if reason:
+            out.append(f"spec_tables() 가 정본에 기댄다: {reason}")
+        if not any(isinstance(n, ast.Constant) and n.value in ("spec", "pytmuxlib/spec")
+                   or isinstance(n, ast.Constant) and isinstance(n.value, str)
+                   and n.value.replace("\\", "/").startswith("pytmuxlib/spec/")
+                   for n in ast.walk(fn)):
+            out.append("spec_tables() 가 pytmuxlib/spec 를 안 읽는다")
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Name) and n.func.id == "spec_tables"]
+        if not calls:
+            out.append("spec_tables() 를 아무도 안 부른다")
+    parents = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+    for node in ast.walk(tree):
+        name = None
+        if isinstance(node, ast.Attribute):
+            name = node.attr
+        elif isinstance(node, ast.Name):
+            name = node.id
+        elif isinstance(node, ast.alias):
+            name = node.name.rsplit(".", 1)[-1]
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+              and node.func.id == "getattr" and len(node.args) >= 2
+              and isinstance(node.args[1], ast.Constant)):
+            name = node.args[1].value
+        if name in banned:
+            out.append(f"{getattr(node, 'lineno', '?')}행: 정본 표 {name} 를 읽는다")
+        if name in handler_only and isinstance(node, ast.Attribute):
+            sub = parents.get(node)
+            top = parents.get(sub)
+            ok = (isinstance(sub, ast.Subscript) and sub.value is node
+                  and isinstance(top, ast.Subscript) and top.value is sub
+                  and isinstance(top.slice, ast.Constant) and top.slice.value == 0)
+            if not ok:
+                out.append(f"{node.lineno}행: {name} 를 «이름 → 핸들러»([…][0]) 밖으로 읽는다")
+    return out
+
+
+def test_mixed_generators_read_tables_from_spec():
+    """혼합 생성기의 표 몫이 명세를 읽는다(행동 탐침·소스 걷기 몫은 그대로 정본)."""
+    bad = {}
+    for name, banned in TABLES_FROM_SPEC.items():
+        path = os.path.join(_GEN, name + ".py")
+        if not os.path.exists(path):
+            bad[name] = ["파일이 없다"]
+            continue
+        with open(path, encoding="utf-8") as fp:
+            got = _table_violations(fp.read(), banned, HANDLER_LOOKUP_ONLY.get(name, ()))
+        if got:
+            bad[name] = got
+    assert not bad, f"혼합 생성기가 표를 다시 정본에서 읽는다: {bad}"
+    assert not set(TABLES_FROM_SPEC) & set(SPEC_ONLY) & set(MIXED_WITHOUT_TABLES)
+    assert len(TABLES_FROM_SPEC) >= 8
+
+
+def test_table_rule_bites():
+    """오라클 자가검사 — 합성 생성기로 `_table_violations` 가 무는지 잰다."""
+    head = "import json, os\n"
+    ok_fn = ('def spec_tables(root):\n'
+             '    return json.load(open(os.path.join(root, "pytmuxlib", "spec", "s.json")))\n')
+    use = "t = spec_tables('.')\n"
+    cases = {
+        "ok": (head + ok_fn + use + "from pytmuxlib import clientutil as cu\nx = cu.ContentState\n",
+               ()),
+        "attr": (head + ok_fn + use + "from pytmuxlib import clientutil as cu\nx = cu.COMMANDS\n",
+                 ()),
+        "fromimp": (head + ok_fn + use + "from pytmuxlib.clientutil import COMMANDS\n", ()),
+        "getattr": (head + ok_fn + use + "import m\nx = getattr(m, 'COMMANDS')\n", ()),
+        "no_fn": (head + "x = 1\n", ()),
+        "fn_canon": (head + 'def spec_tables(root):\n    from pytmuxlib import clientutil\n'
+                     '    return clientutil.X\n' + use, ()),
+        "fn_nospec": (head + 'def spec_tables(root):\n    return {}\n' + use, ()),
+        "uncalled": (head + ok_fn, ()),
+        "handler_ok": (head + ok_fn + use + "import s\nf = s._CMD_TABLE[a][0]\n", ("_CMD_TABLE",)),
+        "handler_bad": (head + ok_fn + use + "import s\nd = s._CMD_TABLE[a][1]\n", ("_CMD_TABLE",)),
+        "handler_iter": (head + ok_fn + use + "import s\nd = list(s._CMD_TABLE.items())\n",
+                         ("_CMD_TABLE",)),
+    }
+    got = {n: bool(_table_violations(src, ("COMMANDS",), ho)) for n, (src, ho) in cases.items()}
+    assert got == {"ok": False, "attr": True, "fromimp": True, "getattr": True, "no_fn": True,
+                   "fn_canon": True, "fn_nospec": True, "uncalled": True, "handler_ok": False,
+                   "handler_bad": True, "handler_iter": True}, got
 
 
 def test_generator_canon_dependency_does_not_grow():

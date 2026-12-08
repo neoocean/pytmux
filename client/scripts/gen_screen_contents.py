@@ -16,6 +16,11 @@
 - `options` — 정본 `clientutil.COMMAND_OPTIONS`(인자 폼 판 `CommandOptionsScreen` 의 줄)를 명령마다
   (칸 이름, [(낱말, 값)…]) 차례 그대로. GUI `base::COMMAND_OPTIONS` 가 같은 줄을 같은 차례로 갖는지 잰다.
 
+표 몫 — `options`(`COMMAND_OPTIONS`)와 제목·꼬리줄 **글**(i18n 카탈로그)은 그 정본 표의 투영인 언어
+중립 명세(`pytmuxlib/spec/surface_tables.json` · `i18n_core.json` 위에 `i18n_modules.json`)에서 읽는다
+(`spec_tables()` · pytmux-779 슬라이스 8 — `tests/test_spec_tables.py` 가 «명세 ↔ 정본» 을 대조한다).
+어느 열쇠가 제목·꼬리줄인가는 AST(소스 걷기), `rows` 는 정본 판을 지어 돌린 값(행동 탐침)이다.
+
     python3 scripts/gen_screen_contents.py [--pytmux ..]
 """
 
@@ -223,6 +228,36 @@ def canon_rows(scratch):
     return out
 
 
+def spec_tables(root):
+    """표 몫 — `pytmuxlib/spec/*.json` 만 읽는다(정본 import 없음 · pytmux-779).
+
+    `options` 와, 열쇠를 로케일 둘로 푸는 `both(key)`(정본 `i18n.t` 와 같은 폴백 — 그 로케일 →
+    ko → 열쇠 자체)를 돌려준다.
+    """
+    spec_dir = os.path.join(root, "pytmuxlib", "spec")
+
+    def load(name):
+        with open(os.path.join(spec_dir, name), encoding="utf-8") as fp:
+            return json.load(fp)
+
+    catalog = {"ko": {}, "en": {}}
+    for name in ("i18n_core.json", "i18n_modules.json"):
+        doc = load(name)
+        for loc in catalog:
+            catalog[loc].update(doc[loc])
+
+    def both(key):
+        if key is None:
+            return None
+        return {loc: catalog[loc].get(key, catalog["ko"].get(key, key)) for loc in ("ko", "en")}
+
+    options = {}
+    for cmd, specs in load("surface_tables.json")["command_options"].items():
+        options[cmd] = [{"label": s["label"], "choices": [[lab, val] for lab, val in s["choices"]]}
+                        for s in specs]
+    return {"options": options, "both": both}
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -240,20 +275,12 @@ def main():
     args = ap.parse_args()
     root = os.path.abspath(args.pytmux)
     sys.path.insert(0, root)
-    from pytmuxlib import i18n, clientutil as cu
+    from pytmuxlib import i18n
+    tables = spec_tables(root)
+    both = tables["both"]
 
     src = open(os.path.join(root, "pytmuxlib", "clientscreens.py"), encoding="utf-8").read()
     by_class = keys_by_class(src)
-
-    def both(key):
-        if key is None:
-            return None
-        out = {}
-        for loc in ("ko", "en"):
-            i18n.set_locale(loc)
-            out[loc] = i18n.t(key)
-        i18n.set_locale("ko")
-        return out
 
     screens = {}
     for name, keys in sorted(by_class.items()):
@@ -264,10 +291,7 @@ def main():
     if len(screens) < 15:
         sys.exit(f"정본 판이 {len(screens)} 개만 잡혔다 — clientscreens 모양이 바뀌었다")
 
-    options = {}
-    for cmd, specs in cu.COMMAND_OPTIONS.items():
-        options[cmd] = [{"label": s["label"], "choices": [[lab, val] for lab, val in s["choices"]]}
-                        for s in specs]
+    options = tables["options"]
 
     payload = {
         "_comment": "python3 scripts/gen_screen_contents.py 로 생성. 출처 = pytmuxlib/clientscreens.py 판 클래스의 "

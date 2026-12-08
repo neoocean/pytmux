@@ -1,4 +1,6 @@
-//! 경량 다국어화(i18n) — 한국어(ko)·영어(en). 파이썬 정본은 `pytmuxlib/i18n.py`.
+//! 경량 다국어화(i18n) — 한국어(ko)·영어(en). 정본 카탈로그는 언어 중립 명세
+//! `pytmuxlib/spec/i18n_core.json`(파이썬 `pytmuxlib/i18n.py` 가 import 때 읽는다) 위에
+//! `i18n_modules.json`(기능·클라 모듈의 `register` 몫)을 덮은 것이다(pytmux-779).
 //!
 //! # 파이썬과 무엇이 같고(호환 표면) 무엇이 다른가(내부 표현)
 //!

@@ -14,6 +14,11 @@
   같은 dict 를 내는지 Rust 시험이 JSON 그대로 맞댄다.
 - `rows` — SETTINGS 38줄의 키·종류·backend(모집단).
 
+설정 표(`rows` 와 탐침이 도는 줄·값)는 정본 `clientutil.SETTINGS` 의 투영인 언어 중립 명세
+`pytmuxlib/spec/surface_tables.json` 의 `settings` 에서 읽는다(`spec_tables()` · pytmux-779
+슬라이스 8 — `tests/test_spec_tables.py` 가 «명세 ↔ 정본» 을 대조한다). `setting_current`·
+`apply_setting` 은 그대로 정본 앱에 대고 부른다(행동 탐침).
+
 재구현이 아니라 호출이라 정본이 기본값이나 명령을 바꾸면 이 픽스처가 따라 바뀌고 GUI 시험이 운다.
 앱은 **띄우지 않는다** — `build_client_app(...)` 로 짓기만 해도 `setting_current`·`apply_setting` 이 답한다
 (스크래치 `PYTMUX_HOME` · 빈 `PYTMUX_CONFIG` · `LANG=C` 를 이 프로세스가 스스로 세운다).
@@ -28,6 +33,14 @@ import sys
 import tempfile
 
 OUT = os.path.join("crates", "proto", "tests", "fixtures", "setting_effects.json")
+
+
+def spec_tables(root):
+    """표 몫 — `pytmuxlib/spec/surface_tables.json` 만 읽는다(정본 import 없음 · pytmux-779)."""
+    with open(os.path.join(root, "pytmuxlib", "spec", "surface_tables.json"),
+              encoding="utf-8") as fp:
+        doc = json.load(fp)
+    return doc["settings"]
 
 
 def main():
@@ -50,18 +63,19 @@ def main():
     for var in ("LANG", "LC_ALL", "LC_MESSAGES"):
         os.environ[var] = "C"
     sys.path.insert(0, root)
-    from pytmuxlib import clientutil as cu, keymap
+    settings = spec_tables(root)
+    from pytmuxlib import keymap
     from pytmuxlib.client import build_client_app
 
     app = build_client_app(os.path.join(scratch, "x.sock"), keymap.load_config(cfg_path))
-    defaults = {d["key"]: app.setting_current(d["key"]) for d in cu.SETTINGS}
+    defaults = {d["key"]: app.setting_current(d["key"]) for d in settings}
 
     sent = []
     app.send_cmd = lambda action, **kw: sent.append({"action": action, **kw})
     app.display_message = lambda *a, **k: None
     app._config_path = os.path.join(scratch, "written")
     frames = {}
-    for desc in cu.SETTINGS:
+    for desc in settings:
         if desc.get("backend") != "server":
             continue
         values = ["on", "off"] if desc["type"] == "bool" else list(desc.get("choices") or [])
@@ -81,7 +95,7 @@ def main():
                     "pytmuxlib/client.py PytmuxApp.setting_current · apply_setting 을 빈 설정으로 지은 "
                     "앱에 대고 직접 부른 값(서버 줄은 send_cmd 를 기록).",
         "rows": [{"key": d["key"], "type": d["type"], "backend": d.get("backend", "")}
-                 for d in cu.SETTINGS],
+                 for d in settings],
         "defaults": defaults,
         "server_frames": frames,
     }

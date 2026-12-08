@@ -26,6 +26,10 @@ GUI 는 그 키를 전부 패널로 흘리고 있었다(pytmux-606). 같은 자�
 | `mode_normalize` | 각 모드 핸들러가 부르는 정규화 | 모드마다 자모·Option 글자를 푸나 |
 | `jamo` · `mac_opt_number_row` | `clientutil._JAMO` · `MAC_OPT_NUMBER_ROW` | 정규화 표 그대로 |
 
+마지막 줄의 두 표는 정본 표의 투영인 언어 중립 명세 `pytmuxlib/spec/surface_tables.json` 에서
+읽는다(`spec_tables()` · pytmux-779 슬라이스 8 — `tests/test_spec_tables.py` 가 «명세 ↔ 정본» 을
+대조한다). 나머지는 정본 소스를 AST 로 걷는다(소스 걷기 — 이 생성기는 정본을 import 하지 않는다).
+
     python3 scripts/gen_session_keys_fixture.py [--pytmux ..] [--out …]
 """
 
@@ -215,6 +219,15 @@ def mode_normalize(tree):
     return out
 
 
+def spec_tables(root):
+    """표 몫 — `pytmuxlib/spec/surface_tables.json` 만 읽는다(정본 import 없음 · pytmux-779)."""
+    with open(os.path.join(root, "pytmuxlib", "spec", "surface_tables.json"),
+              encoding="utf-8") as fp:
+        doc = json.load(fp)
+    return {"jamo": dict(sorted(doc["jamo"].items())),
+            "mac_opt_number_row": dict(sorted(doc["mac_opt_number_row"].items()))}
+
+
 def main():
     _utf8_stdout()
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -223,9 +236,6 @@ def main():
     ap.add_argument("--out", default=os.path.join(here, OUT))
     args = ap.parse_args()
     root = os.path.abspath(args.pytmux)
-    sys.path.insert(0, root)
-    from pytmuxlib import clientutil as cu
-
     _io_src, io_tree = _parse(root, "pytmuxlib", "clientio.py")
     client_src, _ = _parse(root, "pytmuxlib", "client.py")
     keys, alt_digit, root_after = normal_keys(io_tree)
@@ -240,8 +250,7 @@ def main():
         "display_secs": display_secs(io_tree),
         "esc_debounce_secs": esc_debounce(client_src),
         "mode_normalize": mode_normalize(io_tree),
-        "jamo": dict(sorted(cu._JAMO.items())),
-        "mac_opt_number_row": dict(sorted(cu.MAC_OPT_NUMBER_ROW.items())),
+        **spec_tables(root),
     }
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fp:

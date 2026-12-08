@@ -2,7 +2,9 @@
 """정본 `:` 줄의 **인자 자리 후보**(`PromptScreen._arg_candidates`)를 픽스처로 뽑는다
 (pytmux-621).
 
-표 둘(`COMMAND_ARGHIST`·`SET_OPTION_CHOICES`)을 그대로 싣고, 고정 이력 위에서 줄마다
+표 둘(`COMMAND_ARGHIST`·`SET_OPTION_CHOICES`)을 그대로 싣고(그 정본 표의 투영인 언어 중립 명세
+`pytmuxlib/spec/surface_tables.json` 에서 읽는다 — `spec_tables()` · pytmux-779 슬라이스 8),
+고정 이력 위에서 줄마다
 `_arg_candidates` 를 **직접 불러** 「인자 자리인가 · 후보 · 줄 재조립에 쓸 명령 토큰」을 적는다.
 Rust 시험(`prompt_args_conformance.rs`)이 `base::promptargs` 가 같은 답을 내는지 맞댄다.
 
@@ -28,6 +30,15 @@ LINES = ["", "remote-attach", "remote-attach ", "remote-attach o", "remote-attac
          "set ", "set ambiguous-width", "set ambiguous-width ", "set ambiguous-width n",
          "set ambiguous-width narrow", "set-option mouse ", "set mouse_drag_copy s",
          "set status-left ", "set ambiguous-width narrow x", "kill-pane"]
+
+
+def spec_tables(root):
+    """표 몫 — `pytmuxlib/spec/surface_tables.json` 만 읽는다(정본 import 없음 · pytmux-779)."""
+    with open(os.path.join(root, "pytmuxlib", "spec", "surface_tables.json"),
+              encoding="utf-8") as fp:
+        doc = json.load(fp)
+    return {"command_arghist": doc["command_arghist"],
+            "set_option_choices": {k: list(v) for k, v in doc["set_option_choices"].items()}}
 
 
 def main():
@@ -79,8 +90,7 @@ def main():
     payload = {
         "_comment": "python3 scripts/gen_prompt_args.py 로 생성. 출처 = 정본 "
                     "PromptScreen._arg_candidates 를 직접 부른 값 + clientutil 의 두 표.",
-        "command_arghist": cu.COMMAND_ARGHIST,
-        "set_option_choices": {k: list(v) for k, v in cu.SET_OPTION_CHOICES.items()},
+        **spec_tables(os.path.abspath(args.pytmux)),
         "history": HIST,
         "cases": cases,
     }

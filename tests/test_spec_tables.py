@@ -1,5 +1,5 @@
 """언어 중립 스펙 `pytmuxlib/spec/{box_bits,key_bytes,notice_levels,pct_levels,row_tags,i18n_core,
-i18n_modules,setting_values,categories}.json` (pytmux-779 슬라이스 3·4·5·6·7).
+i18n_modules,setting_values,categories,surface_tables}.json` (pytmux-779 슬라이스 3·4·5·6·7·8).
 
 정본 모듈 상수가 스펙 JSON 과 같고(값·순서), GUI 픽스처 이름·값이 스펙에서 나온다는 것을 잰다.
 """
@@ -253,3 +253,112 @@ async def test_categories_fixture_follows_spec():
                                      for n, d, c in doc["tool_commands"]]
     assert fx["settings_order"] == ([k for k, _c in doc["settings"]]
                                     + [s["key"] for s in doc["tool_settings"]])
+
+
+# ── 혼합 생성기의 표 몫(슬라이스 8 · 사용자 결정 2026-12-08) ────────────────────
+async def test_surface_tables_canon_equals_spec():
+    """정본 표(`clientutil`·`keymap`·`clientcontent`·`servercmd`) 투영 == `spec/surface_tables.json`
+    — 값과 **차례** 모두. 혼합 생성기 여덟이 표 몫을 이 명세에서 읽으므로, 정본 표에서 줄 하나만
+    바꿔도 여기서 운다. 투영은 다시 뜨는 스크립트와 따로 짓는다(같은 함수면 대조가 공허하다).
+    """
+    from pytmuxlib import clientcontent, clientutil as cu, keymap, servercmd
+    doc = _spec("surface_tables.json")
+
+    def lists(v):  # 튜플 → 리스트(깊이 전부) — JSON 이 튜플을 모른다
+        if isinstance(v, (list, tuple)):
+            return [lists(x) for x in v]
+        if isinstance(v, dict):
+            return {k: lists(x) for k, x in v.items()}
+        return v
+
+    assert doc["commands"] == [list(r) for r in cu.COMMANDS]
+    assert doc["prefix_keys"] == [list(r) for r in cu.PREFIX_KEYS]
+    assert doc["esc_mode_keys"] == [list(r) for r in cu.ESC_MODE_KEYS]
+    assert doc["settings"] == [lists(dict(s)) for s in cu.SETTINGS]
+    assert [list(r) for r in doc["settings"]] == [list(s) for s in cu.SETTINGS], "칸 차례"
+    assert doc["set_option_names"] == list(cu._SET_OPTION_NAMES)
+    assert list(doc["set_option_choices"].items()) == [
+        (k, list(v)) for k, v in cu.SET_OPTION_CHOICES.items()]
+    assert list(doc["command_arghist"].items()) == list(cu.COMMAND_ARGHIST.items())
+    assert list(doc["command_options"]) == list(cu.COMMAND_OPTIONS)
+    assert doc["command_options"] == lists({c: [dict(s) for s in v]
+                                            for c, v in cu.COMMAND_OPTIONS.items()})
+    assert list(doc["jamo"].items()) == list(cu._JAMO.items())
+    assert list(doc["mac_opt_number_row"].items()) == list(cu.MAC_OPT_NUMBER_ROW.items())
+    assert list(doc["named_keys"].items()) == list(keymap._NAMED_KEYS.items())
+    assert list(doc["content_keys"].items()) == [
+        (k, list(v)) for k, v in clientcontent.CONTENT_KEYS.items()]
+    assert doc["content_wheel_lines"] == clientcontent.WHEEL_LINES
+    assert doc["content_glyph"] == clientcontent.CONTENT_GLYPH
+    assert doc["disposition_kinds"] == [servercmd.FULL, servercmd.HANDLED, servercmd.DYNAMIC]
+    assert doc["command_dispositions"] == {a: d for a, (_f, d) in servercmd._CMD_TABLE.items()}
+    assert list(doc["command_dispositions"]) == sorted(doc["command_dispositions"])
+    # 투영이 실제로 실려 있다(빈 표는 통과가 아니라 고장).
+    for key in ("commands", "prefix_keys", "esc_mode_keys", "settings", "set_option_names",
+                "set_option_choices", "command_arghist", "command_options", "jamo",
+                "mac_opt_number_row", "named_keys", "content_keys", "command_dispositions"):
+        assert doc[key], key
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    try:
+        import sync_spec_i18n
+    finally:
+        sys.path.remove(os.path.join(ROOT, "scripts"))
+    assert sync_spec_i18n.surface_tables(cu, keymap, clientcontent, servercmd) == doc, (
+        "python3 scripts/sync_spec_i18n.py --write")
+
+
+def _gen(name):
+    """`client/scripts/<name>.py` 를 모듈로 싣는다(`main()` 은 안 돈다)."""
+    import importlib.util
+    path = os.path.join(ROOT, "client", "scripts", name + ".py")
+    spec = importlib.util.spec_from_file_location("_spec_gen_" + name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+async def test_surface_tables_fixtures_follow_spec():
+    """혼합 생성기마다 `spec_tables()`(명세만 읽는 표 몫)가 낸 값 == 픽스처의 그 칸.
+
+    정본 ↔ 명세는 위 시험이, 생성기가 그 몫을 정본 대신 `spec_tables()` 로 짓는지는
+    `test_spec_generator_ratchet.TABLES_FROM_SPEC` 가 잰다 — 여기는 그 사이(명세 ↔ 픽스처)다.
+    """
+    cs = _gen("gen_client_surface_fixture").spec_tables(ROOT)
+    fx = _fx("client_surface.json")
+    assert cs and all(fx[k] == v for k, v in cs.items()), [k for k, v in cs.items() if fx[k] != v]
+
+    disp, kinds = _gen("gen_command_fixture").spec_tables(ROOT)
+    fx = _fx("commands.json")["dispositions"]
+    assert disp and all(fx[a] == d for a, d in disp.items())
+    assert set(fx.values()) <= set(kinds)
+
+    ck = _gen("gen_content_keys").spec_tables(ROOT)
+    fx = _fx("content_keys.json")
+    assert {k: fx[k] for k in ck} == ck and {c["key"] for c in fx["cases"]} == set(ck["keys"])
+
+    pa = _gen("gen_prompt_args").spec_tables(ROOT)
+    fx = _fx("prompt_args.json")
+    assert {k: fx[k] for k in pa} == pa
+
+    rows = _gen("gen_setting_effects").spec_tables(ROOT)
+    fx = _fx("setting_effects.json")
+    assert fx["rows"] == [{"key": d["key"], "type": d["type"], "backend": d.get("backend", "")}
+                          for d in rows]
+    assert set(fx["defaults"]) == {d["key"] for d in rows}
+
+    cg = _gen("gen_config_grammar_fixture").spec_tables(ROOT)
+    assert _fx("config_grammar.json")["named_key_table"] == cg["named_key_table"]
+
+    sk = _gen("gen_session_keys_fixture").spec_tables(ROOT)
+    fx = _fx("session_keys.json")
+    assert {k: fx[k] for k in sk} == sk
+
+    sc = _gen("gen_screen_contents").spec_tables(ROOT)
+    fx = _fx("screen_contents.json")
+    assert fx["options"] == sc["options"]
+    titled = 0
+    for row in fx["screens"].values():
+        for kind in ("title", "hint"):
+            assert row[kind] == sc["both"](row[kind + "_key"]), row
+            titled += row[kind + "_key"] is not None
+    assert titled >= 10

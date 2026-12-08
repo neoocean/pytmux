@@ -70,7 +70,7 @@ pub static EN: &[(&str, &str)] = &[
     ("설정 형식이 아닙니다: {line}", "Not a config line: {line}"),
     ("읽을 수 없는 키 표기: {answer}", "Unreadable key notation: {answer}"),
     // ── session_view.rs · OS 클립보드 붙여넣기(pytmux-159·363·364) ──
-    // ⛔ 영어는 **정본이 이미 적은 것 그대로**다(`pytmuxlib/i18n.py` 의 `msg.paste_*`
+    // ⛔ 영어는 **정본이 이미 적은 것 그대로**다(`pytmuxlib/spec/i18n_core.json` 의 `msg.paste_*`
     //    ·`msg.clipboard_empty`). 같은 일이 두 클라에서 다른 말로 보고되면 그것도 갈림이다.
     ("클립보드 이미지 → 경로 붙여넣기: {path}", "Clipboard image → pasted path: {path}"),
     ("이미지 붙여넣기 → 내부 앱(Alt+V)", "Image paste → inner app (Alt+V)"),

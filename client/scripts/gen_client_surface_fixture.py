@@ -32,11 +32,17 @@ HANDOFF §10 머리말이 경고하는 바로 그 패턴이고, 이 저장소도
 **세는 단위를 바꾸지 말 것.** 이 파일이 정하는 것은 "패리티를 무엇으로 세는가"이고, 그
 단위가 흔들리면 진행률이 의미를 잃는다.
 
-# 왜 import 로 뽑나
+# 표 몫은 언어 중립 명세에서 읽는다 (pytmux-779 슬라이스 8)
 
-`clientutil` 은 Textual 을 안 끌어온다(순수 데이터 표라서). 화면 목록만은 소스를 정규식으로
-읽는다 — `clientscreens` 는 import 하는 순간 Textual 을 요구하고, 그건 이 저장소의
-의존이 아니다.
+위 표의 **표 몫**(`commands`·`command_help`·`command_help_en`·`prefix_keys`·`esc_keys`·
+`menu_items`·`mouse_gestures`·`settings`·`set_options`)은 파이썬 정본을 import 하지 않고
+`pytmuxlib/spec/` 의 명세에서 읽는다 — `surface_tables.json`(명령 줄·키 표·설정 표·`set`
+옵션) · `categories.json`(메뉴 낱줄) · `i18n_core.json` 위에 `i18n_modules.json` 을 덮은
+카탈로그. 명세는 정본 표의 투영이고 `tests/test_spec_tables.py` 가 «명세 ↔ 파이썬» 을
+대조한다(`spec_tables()` 한 함수가 그 몫 전부다 — 래칫이 그 함수가 정본에 안 기대는지 잰다).
+
+나머지(화면 이름 · 분기 이름 · 모드 효과)는 **소스 걷기**라 정본 소스를 그대로 읽는다 —
+화면 목록은 정규식, 분기는 AST(`clientscreens` 는 import 하는 순간 Textual 을 요구한다).
 
     python3 scripts/gen_client_surface_fixture.py [--pytmux ..]
 """
@@ -56,6 +62,53 @@ def _utf8_stdout():
     """cp949 콘솔에서 요약 print 가 죽지 않게(생성기 공통 — gen_command_fixture 참조)."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
+def spec_tables(root):
+    """표 몫 — `pytmuxlib/spec/*.json` 만 읽는다(정본 import 없음 · pytmux-779).
+
+    값·차례는 종전 «`clientutil` 을 import 해 읽던 것» 과 같다(픽스처 바이트 불변).
+    """
+    spec_dir = os.path.join(root, "pytmuxlib", "spec")
+
+    def load(name):
+        with open(os.path.join(spec_dir, name), encoding="utf-8") as fp:
+            return json.load(fp)
+
+    surf, cats = load("surface_tables.json"), load("categories.json")
+    ko, en = {}, {}
+    for name in ("i18n_core.json", "i18n_modules.json"):
+        doc = load(name)
+        ko.update(doc["ko"])
+        en.update(doc["en"])
+    commands = sorted(tuple(r) for r in surf["commands"])
+    return {
+        "commands": {name: cat for name, _desc, cat in commands},
+        # 팔레트가 이름 옆에 보여 줄 **설명**(G9q). 범주와 갈라 둔 이유: commands 의
+        # 값(범주)을 바꾸면 세는 단위가 흔들린다 — 위 머리말의 금지 조항.
+        "command_help": {name: desc for name, desc, _cat in commands},
+        # 설명의 **영어 번역**(정본 clientutil 의 i18n.register en 블록, `cmd.<name>`).
+        # 네이티브는 ko 원문이 msgid 라 (ko→en) 표로 접어 쓴다 — 적합성 테스트
+        # (`help_i18n.rs`)가 이 값과 en_proto.rs 표의 동치를 강제한다.
+        "command_help_en": {name: en[f"cmd.{name}"]
+                            for name, _desc, _cat in commands if f"cmd.{name}" in en},
+        "prefix_keys": {ident: key for ident, key, _ko, _en
+                        in sorted(tuple(r) for r in surf["prefix_keys"])},
+        "esc_keys": {ident: key for ident, key, _ko, _en
+                     in sorted(tuple(r) for r in surf["esc_mode_keys"])},
+        "menu_items": sorted({item[0] for item in cats["menu_items"]}),
+        # `list-keys`(= `mouse-help`) 가 먼저 보여 주는 **마우스 제스처** 절의 항목들
+        # (`clientcmd.py` 의 `keys.g_*` 카탈로그 키). 정본 주석이 이 절을 만든 이유를
+        # 적어 둔다 — "구현된 제스처가 명령에도 메뉴에도 안 떠 사장돼 있었다".
+        # 문구가 아니라 **몇 가지를 보여 주는가**를 센다: 우리는 같은 제스처를 다르게
+        # 묶어 적기도 해서(클릭을 휠 줄에) 글자 대조는 거짓 실패를 낳는다.
+        "mouse_gestures": sorted(key for key in ko if key.startswith("keys.g_")),
+        # 설정 항목은 dict 다 — 키 이름과 **어디에 저장되나**(config/서버 옵션)를
+        # 함께 적는다. G5 에서 "설정의 권위"를 가르는 값이 이것이다.
+        "settings": {s["key"]: s.get("backend", "?") for s in
+                     sorted(surf["settings"], key=lambda s: s["key"])},
+        "set_options": sorted(surf["set_option_names"]),
+    }
 
 
 def _screens(root):
@@ -315,45 +368,16 @@ def main():
     root = os.path.abspath(args.pytmux)
     if not os.path.isdir(root):
         sys.exit(f"pytmux 저장소를 못 찾았다: {root}")
-    sys.path.insert(0, root)
-    from pytmuxlib import clientutil as cu
-    from pytmuxlib import i18n as py_i18n
+    tables = spec_tables(root)
 
     # 이름순으로 적는다 — 소스에서 항목을 옮기는 것만으로 픽스처가 바뀌면 diff 가 잡음이
     # 되고 진짜 변경(추가·삭제·이름)이 묻힌다(gen_command_fixture 와 같은 규칙).
+    # `_comment` 글은 명세 이관 전 그대로 둔다 — 픽스처 바이트가 같아야 한다(pytmux-779 관문).
     payload = {
         "_comment": "python3 scripts/gen_client_surface_fixture.py 로 생성. 출처 = "
                     "pytmuxlib/clientutil.py 의 카탈로그 + clientscreens.py 의 화면 "
                     "클래스. 이 픽스처가 패리티(로드맵 G0)의 세는 단위다.",
-        "commands": {name: cat for name, _desc, cat in sorted(cu.COMMANDS)},
-        # 팔레트가 이름 옆에 보여 줄 **설명**(G9q). 범주와 갈라 둔 이유: commands 의
-        # 값(범주)을 바꾸면 세는 단위가 흔들린다 — 위 머리말의 금지 조항.
-        "command_help": {name: desc for name, desc, _cat in sorted(cu.COMMANDS)},
-        # 설명의 **영어 번역**(정본 clientutil 의 i18n.register en 블록, `cmd.<name>`).
-        # 네이티브는 ko 원문이 msgid 라 (ko→en) 표로 접어 쓴다 — 적합성 테스트
-        # (`help_i18n.rs`)가 이 값과 en_proto.rs 표의 동치를 강제한다. import 시점에
-        # clientutil 이 register 를 이미 마쳤으므로 카탈로그에서 바로 읽는다.
-        "command_help_en": {name: py_i18n._CATALOG["en"][f"cmd.{name}"]
-                            for name, _desc, _cat in sorted(cu.COMMANDS)
-                            if f"cmd.{name}" in py_i18n._CATALOG["en"]},
-        "prefix_keys": {ident: key for ident, key, _ko, _en
-                        in sorted(cu.PREFIX_KEYS)},
-        "esc_keys": {ident: key for ident, key, _ko, _en
-                     in sorted(cu.ESC_MODE_KEYS)},
-        "menu_items": sorted({item[0] for item in cu.MENU_ITEMS}),
-        # `list-keys`(= `mouse-help`) 가 먼저 보여 주는 **마우스 제스처** 절의 항목들
-        # (`clientcmd.py` 의 `keys.g_*` 카탈로그 키). 정본 주석이 이 절을 만든 이유를
-        # 적어 둔다 — "구현된 제스처가 명령에도 메뉴에도 안 떠 사장돼 있었다".
-        # 문구가 아니라 **몇 가지를 보여 주는가**를 센다: 우리는 같은 제스처를 다르게
-        # 묶어 적기도 해서(클릭을 휠 줄에) 글자 대조는 거짓 실패를 낳는다.
-        "mouse_gestures": sorted(
-            key for key in py_i18n._CATALOG["ko"] if key.startswith("keys.g_")
-        ),
-        # 설정 항목은 dict 다 — 키 이름과 **어디에 저장되나**(config/서버 옵션)를
-        # 함께 적는다. G5 에서 "설정의 권위"를 가르는 값이 이것이다.
-        "settings": {s["key"]: s.get("backend", "?") for s in
-                     sorted(cu.SETTINGS, key=lambda s: s["key"])},
-        "set_options": sorted(cu._SET_OPTION_NAMES),
+        **tables,
         "screens": _screens(root),
         # ── 「표가 아니라 분기」에서 뽑는 둘 ────────────────────────────────
         # 정본 팔레트(`COMMANDS`)는 **보여 주는 목록**이고, 실제로 받는 이름은 그보다

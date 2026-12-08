@@ -4,7 +4,7 @@
 //!
 //! 다른 `en_*.rs` 는 그 크레이트가 **자기 문자열**을 번역한 표다. 여기 있는 것은
 //! 우리 문자열이 아니라 **서버가 지어 보낸 것**이고, 두 언어의 값이 이미 정본
-//! 카탈로그(`pytmuxlib/i18n.py` + 기능 모듈 `register`)에 있다. 여기서 다시 번역하면
+//! 카탈로그(`pytmuxlib/spec/i18n_core.json` + 기능 모듈 `register` 몫 `i18n_modules.json`)에 있다. 여기서 다시 번역하면
 //! 그 순간 두 벌이 되고, 갈리는 순간 증상은 "한 화면만 한국어"다 — 그래서 값은
 //! `scripts/gen_server_strings.py` 가 뽑은 픽스처와 **글자 단위로 같아야** 하고
 //! `tests/server_strings_conformance.rs` 가 그것을 잰다.

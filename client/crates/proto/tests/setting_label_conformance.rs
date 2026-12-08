@@ -63,7 +63,7 @@ fn plugin_setting_keys() -> Vec<String> {
 /// 바로잡아 적는다. 교훈은 ⑫ 때와 같다: **"정본에 없다"를 적기 전에 정본을 본다.**
 ///
 /// ★ 2026-11-13(pytmux-660): 그 셋(`ambiguous-width`·`win-mouse-motion`·`window-size`)은 **정본
-/// 카탈로그에 실렸다**(`pytmuxlib/i18n.py` `setting.*` — GUI 가 쓰던 글 그대로). 그래서 이 목록에서
+/// 카탈로그에 실렸다**(`pytmuxlib/spec/i18n_core.json` `setting.*` — GUI 가 쓰던 글 그대로). 그래서 이 목록에서
 /// 뺐다 — 이제 정본 라벨과 글자까지 같은지를 위 시험이 잰다.
 ///
 /// 목록으로 **박아 두는** 이유: 새 설정을 넣으면서 이름을 안 지으면 조용히 여기로
