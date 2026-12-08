@@ -85,9 +85,44 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
    그 줄에 걸친 **sixel** 만 지운다(tmux ``screen_write_insertcharacter``/``deletecharacter`` 의
    ``image_redraw_area(ctx, 0, s->cy, screen_size_x(s), 1)``). kitty 배치는 그대로다 — kitty 스펙
    «Interaction with other terminal actions» 는 글을 지우는 명령이 그림에 영향을 주지 않는다고
-   하고 글자 삽입/삭제는 따로 말하지 않는다.
+   하고 글자 삽입/삭제는 따로 말하지 않는다. kitty 소스도 같다(``screen.c`` 의
+   ``insert_characters``·``remove_characters`` 는 ``grman_*`` 를 안 부른다).
+   ⚠ IL/DL 의 «옮긴다» 는 우리 선택이다(설계 지시 — RI/SD 와 한 규칙): kitty 는 IL/DL 에 배치를
+   **안 옮긴다**(``screen_insert_lines``/``screen_delete_lines_impl`` 는 ``screen_dirty_line_graphics``
+   만 부른다 — 플레이스홀더 칸 그림을 다시 셀 뿐이고, 그 칸은 글과 함께 움직이므로 우리의 «글을
+   따라간다» 와 같은 결과다). tmux 는 ``[cy, rlower]`` 에 걸친 그림을 지운다(``image_redraw_area``).
+   ★ **sixel 은 글이 갈라지면 지운다**(후속 3회차): 밀리는 범위 ``[top, bottom]`` 에 걸치되 그 안에
+   통째로 들지 않는 sixel(앵커가 범위 위 · 꼬리가 범위 밖 · 밀린 뒤 꼬리가 범위를 넘음)은 그 아래
+   글의 일부만 움직이므로 «글이 덮었다» 와 같다고 보아 버린다(tmux 쪽 규칙). kitty 배치는 종전대로
+   앵커만 본다.
 
-안 하는 것(설계 §5): 애니메이션(``a=f/a/c``) · 상대 배치(``P/Q/H/V``).
+★ **부분 영역 스크롤**(후속 4회차): 영역(DECSTBM)이 화면 전체가 아니면 LF·SU 가 카운터를 올려도
+   영역 밖 줄은 안 움직인다 — 그래서 ``region_scroll_up`` 이 영역 밖 앵커를 되돌려 세우고, 영역 위로
+   나간 배치는 버린다(kitty 의 margins 스크롤 규칙 · 영역 top 이 0 이면 스크롤백과 이어지므로 그대로
+   스크롤백으로 간다). sixel 은 위와 같은 «갈라지면 지운다» 다.
+
+★ **상대 배치**(``P``/``Q``/``H``/``V`` · 후속 4회차 · 스펙 «Relative placements» · kitty
+   ``graphics.c`` 와 대조): ``a=p``/``a=T`` 에 ``P=<부모 그림>``(``Q=<부모 배치>``)가 있으면 그 배치는
+   **자기 자리를 갖지 않는다** — 자리는 언제나 «부모 자리 + (``H``, ``V``) 칸» 이고 부모가 움직이면
+   (스크롤·IL/DL·다시 놓기) 함께 움직인다. 그래서 위치를 읽는 곳(와이어·자리로 지우기·ED)은 전부
+   ``_anchor`` 로 사슬을 풀어 읽고, 배치를 옮기는 곳(``_shift_region``·``region_scroll_up``·``prune``)은
+   상대 배치를 **건너뛴다**. 규칙:
+   · 부모는 **만든 순간의 배치에 묶인다**(``uid`` — kitty 의 내부 ref id). ``Q`` 를 안 주면 그 그림의
+     **가장 오래된** 배치다(kitty ``vt_first(refs_by_internal_id)``). 같은 ``(i, p)`` 다시 놓기는 같은
+     ``uid`` 를 이어받으므로 자식이 따라온다.
+   · 부모가 사라지면 자식도 사라지고, 그래서 배치가 하나도 안 남은 자식의 그림도 놓는다(스펙 —
+     ``_sweep``). 사슬은 8 단까지(kitty ``PARENT_DEPTH_LIMIT``) — 넘으면 ``ETOODEEP``, 고리면
+     ``ECYCLE``, 부모가 없으면 ``ENOPARENT``, 자기 자신이면 ``EINVAL``. sixel 그림은 부모가 못 된다
+     (앱이 부를 id 가 없다 — ``ENOPARENT``).
+   · 커서는 ``C`` 와 무관하게 **안 움직인다**(스펙). ``U=1`` 가상 배치는 상대가 될 수 없고(``EINVAL``)
+     부모는 될 수 있다 — 그때 부모 자리는 그 가상 배치로 풀리는 플레이스홀더 칸들의 **최소 행·최소 열**
+     이다(스펙). 그 칸은 와이어를 낼 때만 알므로 그런 자식은 ``wire_placeholders`` 가 함께 내고, 자리로
+     지우기·ED·스크롤에는 (가상 배치처럼) 안 닿는다. ⚠ 최소값은 서버가 훑는 창(보이는 화면 ± 한 화면)
+     안의 칸으로만 잰다.
+   · ``H`` 가 음수라 화면 왼쪽 밖으로 나간 자식은 와이어에서 왼쪽을 잘라 낸다(``_clip_left`` —
+     GUI 의 ``col`` 은 ``u16`` 이다).
+
+안 하는 것(설계 §5): 애니메이션(``a=f/a/c``).
 """
 from __future__ import annotations
 
@@ -113,6 +148,8 @@ MAX_CELLS = 1000                # 배치 한 개의 c/r 상한
 MAX_ENCODED = (MAX_IMAGE_BYTES + 2) // 3 * 4
 DEFAULT_CELL_PX = (10, 20)      # 셀 픽셀 크기를 알린 클라가 없을 때(단말 클라뿐일 때)
 PERSIST_MAX_BYTES = 16 << 20    # 세션유지 재시작이 상태 파일에 싣는 그림 바이트(서버 전체 · S3)
+MAX_REL_DEPTH = 8               # 상대 배치 사슬의 단 수(kitty ``PARENT_DEPTH_LIMIT``)
+_MAX_WIRE_COL = 0xFFFF          # GUI 의 ``Placement.col`` 은 u16 이다(넘는 자리는 안 싣는다)
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 # PNG 색 형식 → 허용 비트 깊이(PNG 스펙 §11.2.2)
@@ -122,6 +159,7 @@ _BPP = {24: 3, 32: 4}
 
 _INT_KEYS = set("sSvOixyIpXYcrzCUmqwhHVPQ")    # 값이 정수인 키
 _CHAR_KEYS = set("atodf")                       # 값이 한 글자인 키(f 는 정수지만 아래서 처리)
+_SIGNED_KEYS = set("zHV")                       # 부호 있는 32비트(z = 층 · H/V = 상대 배치 칸 오프셋)
 _MAX_U32 = (1 << 32) - 1
 
 
@@ -199,6 +237,9 @@ class Placement:
     x_off: int = 0       # X= 셀 안 픽셀 오프셋
     y_off: int = 0
     src: tuple = (0, 0, 0, 0)   # x,y,w,h (0 = 전체)
+    uid: int = 0         # 엔진 안에서 유일한 배치 번호(상대 배치의 부모 고리 — 모듈 docstring ★)
+    parent: int = 0      # 상대 배치면 부모의 uid(0 = 보통 배치 — abs_row/col 이 진짜 자리)
+    rel: tuple = (0, 0)  # 상대 배치의 (H, V) 칸 오프셋
 
     def screen_row(self, scrolled: int) -> int:
         return self.abs_row - scrolled
@@ -232,6 +273,7 @@ class Virtual:
     rows: int
     z: int = 0
     src: tuple = (0, 0, 0, 0)
+    uid: int = 0         # ``Placement.uid`` 와 한 계열(상대 배치의 부모가 될 수 있다)
 
 
 class _Layer:
@@ -276,7 +318,7 @@ def parse_command(body: str) -> tuple:
                 n = int(v, 10)
             except ValueError:
                 raise GfxError("EINVAL", "malformed control data") from None
-            if k == "z":
+            if k in _SIGNED_KEYS:
                 if not -(1 << 31) <= n < (1 << 31):
                     raise GfxError("EINVAL", "value out of range")
             elif not 0 <= n <= _MAX_U32:
@@ -435,8 +477,47 @@ def _restored_placement(it, base: int) -> Optional[Placement]:
             or not (isinstance(src, list) and len(src) == 4
                     and all(_int_in(v, 0, _MAX_U32) for v in src))):
         return None
+    rel = _restored_rel(it)
+    if rel is None:
+        return None
+    uid, parent, h, v = rel
     return Placement(image_id=iid, pid=pid, abs_row=base + srow, col=col, cols=cols,
-                     rows=rows, z=z, x_off=x, y_off=y, src=tuple(src))
+                     rows=rows, z=z, x_off=x, y_off=y, src=tuple(src),
+                     uid=uid, parent=parent, rel=(h, v))
+
+
+_MAX_UID = (1 << 62) - 1
+
+
+def _restored_rel(it: dict) -> Optional[tuple]:
+    """배치 번호·상대 배치 칸(재시작 상태 파일) → (uid, parent, H, V). 옛 파일(칸 없음)은 0 들이다
+    (uid 0 = 복원이 새로 붙인다). 틀리면 None."""
+    uid, parent = it.get("uid", 0), it.get("parent", 0)
+    h, v = it.get("h", 0), it.get("v", 0)
+    if (not _int_in(uid, 0, _MAX_UID) or not _int_in(parent, 0, _MAX_UID)
+            or not _int_in(h, -(1 << 31), (1 << 31) - 1)
+            or not _int_in(v, -(1 << 31), (1 << 31) - 1)
+            or (parent and parent == uid)):
+        return None
+    return uid, parent, h, v
+
+
+def _clip_left(e: dict) -> Optional[dict]:
+    """와이어 항목의 열이 GUI 가 받는 범위(``0..=u16``) 밖이면 고친다 — 상대 배치의 음수 ``H`` 로
+    왼쪽 밖에 선 그림은 밖으로 나간 칸만큼 원본을 잘라 0열에 세우고(셀 안 ``X`` 오프셋은 버린다 —
+    근사), 다 나갔거나 오른쪽으로 너무 멀면 None(안 싣는다)."""
+    col, cols = e["col"], e["cols"]
+    if col > _MAX_WIRE_COL:
+        return None
+    if col >= 0:
+        return e
+    k = -col
+    if k >= cols:
+        return None
+    sx, sy, sw, sh = e["src"]
+    dx = sw * k // cols
+    e.update(col=0, cols=cols - k, x=0, src=[sx + dx, sy, sw - dx, sh])
+    return e
 
 
 def _restored_virtual(it) -> Optional[Virtual]:
@@ -454,7 +535,10 @@ def _restored_virtual(it) -> Optional[Virtual]:
                     and all(_int_in(v, 0, MAX_SIDE) for v in src))
             or src[2] < 1 or src[3] < 1):
         return None
-    return Virtual(iid, pid, cols, rows, z, tuple(src))
+    uid = it.get("uid", 0)
+    if not _int_in(uid, 0, _MAX_UID):
+        return None
+    return Virtual(iid, pid, cols, rows, z, tuple(src), uid)
 
 
 # ── 엔진 ────────────────────────────────────────────────────────────────────
@@ -480,7 +564,105 @@ class ImageEngine:
         self.pending: Optional[_Pending] = None
         self.used = 0
         self._next_auto = 1 << 24     # 이름 없는 그림·I= 그림에 우리가 붙이는 id
+        self._next_uid = 1            # 배치 번호(``Placement.uid`` · 상대 배치의 부모 고리)
         self.budget.register(self)
+
+    def _new_uid(self) -> int:
+        uid = self._next_uid
+        self._next_uid += 1
+        return uid
+
+    # ── 상대 배치(P/Q/H/V · 모듈 docstring ★) ──
+    @staticmethod
+    def _index(layer: _Layer) -> dict:
+        """uid → 배치(보통·가상) — 부모 고리를 푸는 색인."""
+        idx = {p.uid: p for p in layer.placements}
+        for v in layer.virtual.values():
+            idx[v.uid] = v
+        return idx
+
+    @staticmethod
+    def _chain(idx: dict, p: Placement) -> Optional[tuple]:
+        """상대 배치의 사슬을 뿌리까지 푼다 → (뿌리, 줄 오프셋 합, 열 오프셋 합). 뿌리는 보통 배치나
+        가상 배치다. 고리가 끊겼거나(부모가 사라짐) ``MAX_REL_DEPTH`` 단을 넘으면 None."""
+        dv = dh = 0
+        node = p
+        for _ in range(MAX_REL_DEPTH + 1):
+            if not (isinstance(node, Placement) and node.parent):
+                return node, dv, dh
+            dh += node.rel[0]
+            dv += node.rel[1]
+            node = idx.get(node.parent)
+            if node is None:
+                return None
+        return None
+
+    def _anchor(self, idx: Optional[dict], p: Placement) -> Optional[tuple]:
+        """배치의 지금 자리 → (abs_row, col). 상대 배치는 부모 자리 + 오프셋이고, 뿌리가 가상
+        배치이거나 사슬이 끊겼으면 None(화면 자리가 없다)."""
+        if not p.parent:
+            return p.abs_row, p.col
+        got = self._chain(idx or {}, p)
+        if got is None or not isinstance(got[0], Placement):
+            return None
+        root, dv, dh = got
+        return root.abs_row + dv, root.col + dh
+
+    @staticmethod
+    def _has_relative(layer: _Layer) -> bool:
+        return any(p.parent for p in layer.placements)
+
+    def _sweep(self, layer: _Layer) -> None:
+        """부모가 사라진(또는 사슬이 단 수 상한을 넘는) 상대 배치를 지운다. 그래서 배치가 하나도 안
+        남은 그 그림도 놓는다(스펙 «If the image … has no more placements, the image is deleted as
+        well» · kitty ``grman_update_layers``). 끊긴 고리 뒤의 자손은 같은 끊김을 지나므로 한 번에
+        다 걸린다."""
+        if not self._has_relative(layer):
+            return
+        idx = self._index(layer)
+        dead = [p for p in layer.placements if p.parent and self._chain(idx, p) is None]
+        if not dead:
+            return
+        gone = {id(p) for p in dead}
+        layer.placements = [p for p in layer.placements if id(p) not in gone]
+        live = {p.image_id for p in layer.placements} | {k[0] for k in layer.virtual}
+        for iid in {p.image_id for p in dead} - live:
+            self._free(layer, iid)
+
+    def _after_drop(self, layer: _Layer) -> None:
+        """배치를 버린 뒤 — 고아가 된 상대 배치와 배치 없는 sixel 그림을 치운다."""
+        self._sweep(layer)
+        self._gc_sixel(layer)
+
+    def _parent_uid(self, layer: _Layer, keys: dict, uid: int) -> int:
+        """``P``/``Q`` → 부모 배치의 uid. ``uid`` = 다시 놓기라 이어받을 번호(새 배치면 0) — 고리
+        검사에 쓴다. 틀리면 GfxError(kitty 의 errno 이름)."""
+        pimg = layer.images.get(keys["P"])
+        if pimg is None or pimg.sixel:
+            raise GfxError("ENOPARENT", "parent image not found")
+        q = keys.get("Q", 0)
+        cands = [p for p in layer.placements if p.image_id == pimg.id]
+        cands += [v for v in layer.virtual.values() if v.image_id == pimg.id]
+        if q:
+            cands = [c for c in cands if c.pid == q]
+        if not cands:
+            raise GfxError("ENOPARENT", "parent placement not found")
+        par = min(cands, key=lambda c: c.uid)        # Q 없음 = 가장 오래된 배치(kitty)
+        if uid and par.uid == uid:
+            raise GfxError("EINVAL", "placement refers to itself as its own parent")
+        idx = self._index(layer)
+        node, depth = par, 0
+        while True:
+            if uid and node.uid == uid:
+                raise GfxError("ECYCLE", "parent reference creates a cycle")
+            depth += 1
+            if depth > MAX_REL_DEPTH:
+                raise GfxError("ETOODEEP", "too many levels of parent references")
+            if not (isinstance(node, Placement) and node.parent):
+                return par.uid
+            node = idx.get(node.parent)
+            if node is None:
+                raise GfxError("ENOPARENT", "parent placement not found")
 
     # ── 공개: 상태 보기 ──
     def layer(self, alt: bool) -> _Layer:
@@ -494,9 +676,14 @@ class ImageEngine:
 
     def visible(self, ctx: Ctx) -> list:
         """화면에 걸치는 배치 → [(Placement, 화면 줄)]."""
+        layer = self.layer(ctx.alt)
+        idx = self._index(layer) if self._has_relative(layer) else None
         out = []
-        for p in self.layer(ctx.alt).placements:
-            row = p.screen_row(ctx.scrolled)
+        for p in layer.placements:
+            at = self._anchor(idx, p)
+            if at is None:
+                continue
+            row = at[0] - ctx.scrolled
             if row + p.rows > 0 and row < ctx.lines:
                 out.append((p, row))
         return out
@@ -514,17 +701,23 @@ class ImageEngine:
         layer = self.layer(alt)
         base = history_len - scrolled
         lo, hi = top - lines, top + 2 * lines
+        idx = self._index(layer) if self._has_relative(layer) else None
         out = []
         for p in layer.placements:
             img = layer.images.get(p.image_id)
             if img is None:
                 continue
-            row = p.abs_row + base
+            at = self._anchor(idx, p)            # 상대 배치 = 부모 자리 + 오프셋(가상 뿌리는 None)
+            if at is None:
+                continue
+            row = at[0] + base
             if row + p.rows <= lo or row >= hi:
                 continue
-            out.append({"hash": img.hash, "row": row, "col": p.col, "cols": p.cols,
-                        "rows": p.rows, "z": p.z, "x": p.x_off, "y": p.y_off,
-                        "src": list(p.src)})
+            e = _clip_left({"hash": img.hash, "row": row, "col": at[1], "cols": p.cols,
+                            "rows": p.rows, "z": p.z, "x": p.x_off, "y": p.y_off,
+                            "src": list(p.src)})
+            if e is not None:
+                out.append(e)
         return out
 
     def image_by_hash(self, h: str) -> Optional[Image]:
@@ -562,6 +755,8 @@ class ImageEngine:
                 return None
             return ((vp.image_id, vp.pid), vp.src, (vp.cols, vp.rows), cell_px)
 
+        corner: dict = {}             # 가상 배치 uid → (최소 행, 최소 열) — 상대 배치의 부모 자리
+
         def emit(absrow, x, n, key, src):
             vp = layer.virtual.get(key)
             img = layer.images.get(key[0])
@@ -569,8 +764,29 @@ class ImageEngine:
                 return
             out.append({"hash": img.hash, "row": absrow, "col": x, "cols": n, "rows": 1,
                         "z": vp.z, "x": 0, "y": 0, "src": list(src)})
+            r0, c0 = corner.get(vp.uid, (absrow, x))
+            corner[vp.uid] = (min(r0, absrow), min(c0, x))
 
         kp.wire_rows(rows, columns, resolve, emit)
+        if corner and self._has_relative(layer):
+            # 뿌리가 가상 배치인 상대 배치 — 부모 자리 = 그 플레이스홀더 칸들의 최소 행·최소 열(스펙).
+            idx = self._index(layer)
+            for p in layer.placements:
+                if not p.parent:
+                    continue
+                got = self._chain(idx, p)
+                img = layer.images.get(p.image_id)
+                if got is None or img is None or not isinstance(got[0], Virtual):
+                    continue
+                root, dv, dh = got
+                at = corner.get(root.uid)
+                if at is None:
+                    continue
+                e = _clip_left({"hash": img.hash, "row": at[0] + dv, "col": at[1] + dh,
+                                "cols": p.cols, "rows": p.rows, "z": p.z, "x": p.x_off,
+                                "y": p.y_off, "src": list(p.src)})
+                if e is not None:
+                    out.append(e)
         return out
 
     def _resolve_placeholder(self, layer: _Layer, fg, ul, msb) -> Optional[Virtual]:
@@ -746,6 +962,8 @@ class ImageEngine:
         while self.used + n > self.pane_limit or self._count() >= MAX_IMAGES:
             if not self._evict_one():
                 raise GfxError("EFBIG", "image too large")
+        for lyr in (self.main, self.alt):
+            self._sweep(lyr)                  # 갈아 끼우기·축출이 부모를 지웠으면 자식도(상대 배치)
         if not self.budget.allows(n):
             raise GfxError("ENOSPC", "graphics memory exhausted")
         img = Image(iid, number, fmt, w, h, data)
@@ -800,6 +1018,8 @@ class ImageEngine:
 
     def _place(self, img: Image, keys: dict, ctx: Ctx) -> Optional[Move]:
         if keys.get("U", 0):
+            if keys.get("P", 0):
+                raise GfxError("EINVAL", "virtual placement cannot be relative")
             return self._place_virtual(img, keys, ctx)
         layer = self.layer(ctx.alt)
         layer.images.move_to_end(img.id)      # LRU: 놓인 그림은 최근에 쓴 것
@@ -812,22 +1032,30 @@ class ImageEngine:
         if cols > MAX_CELLS or rows > MAX_CELLS:
             raise GfxError("EINVAL", "placement too large")
         pid = keys.get("p", 0)
+        # 다시 놓기(같은 i·p)는 같은 배치다 — uid 를 이어받아 그 자식(상대 배치)이 따라온다.
+        old = (next((p for p in layer.placements if p.image_id == img.id and p.pid == pid), None)
+               if pid else None)
+        uid = old.uid if old is not None else 0
+        parent = self._parent_uid(layer, keys, uid) if keys.get("P", 0) else 0
         if pid:
             layer.placements = [p for p in layer.placements
                                 if not (p.image_id == img.id and p.pid == pid)]
         layer.placements.append(Placement(
             image_id=img.id, pid=pid,
-            abs_row=ctx.scrolled + ctx.y,     # ★ 스크롤 카운터 앵커(모듈 docstring)
+            abs_row=ctx.scrolled + ctx.y,     # ★ 스크롤 카운터 앵커(모듈 docstring) — 상대 배치는 안 쓴다
             col=ctx.x, cols=cols, rows=rows, z=keys.get("z", 0),
-            x_off=keys.get("X", 0), y_off=keys.get("Y", 0), src=(sx, sy, sw, sh)))
+            x_off=keys.get("X", 0), y_off=keys.get("Y", 0), src=(sx, sy, sw, sh),
+            uid=uid or self._new_uid(), parent=parent,
+            rel=(keys.get("H", 0), keys.get("V", 0)) if parent else (0, 0)))
         if len(layer.placements) > MAX_PLACEMENTS:
             del layer.placements[0]
+        self._sweep(layer)                    # 축출·다시 놓기로 끊기거나 깊어진 사슬
         if self.display_ok():
             self._respond(keys, None, img)
         else:
             self._respond(keys, GfxError("ENOTSUP", "no graphics capable client"), img)
-        if keys.get("C", 0) == 1:
-            return None
+        if parent or keys.get("C", 0) == 1:
+            return None                       # 상대 배치는 C 와 무관하게 커서를 안 옮긴다(스펙)
         return Move(cols, rows)
 
     def _place_virtual(self, img: Image, keys: dict, ctx: Ctx) -> None:
@@ -846,11 +1074,13 @@ class ImageEngine:
         if cols > MAX_CELLS or rows > MAX_CELLS:
             raise GfxError("EINVAL", "placement too large")
         key = (img.id, keys.get("p", 0))
-        layer.virtual.pop(key, None)
+        old = layer.virtual.pop(key, None)
+        # 다시 놓기는 같은 배치다 — uid 를 이어받아 이 가상 배치를 부모로 둔 상대 배치가 따라온다.
         layer.virtual[key] = Virtual(img.id, key[1], cols, rows, keys.get("z", 0),
-                                     (sx, sy, sw, sh))
+                                     (sx, sy, sw, sh), old.uid if old else self._new_uid())
         while len(layer.virtual) > MAX_PLACEMENTS:
             del layer.virtual[next(iter(layer.virtual))]
+        self._sweep(layer)
         if self.display_ok():
             self._respond(keys, None, img)
         else:
@@ -885,17 +1115,17 @@ class ImageEngine:
 
         def covered(p: Placement) -> bool:
             old = layer.images.get(p.image_id)
-            return (old is not None and old.sixel and left <= p.col
+            return (not p.parent and old is not None and old.sixel and left <= p.col
                     and p.col + p.cols <= left + cols and top <= p.abs_row
                     and p.abs_row + p.rows <= top + rows)
 
         layer.placements = [p for p in layer.placements if not covered(p)]
         layer.placements.append(Placement(
             image_id=img.id, pid=0, abs_row=top, col=left, cols=cols, rows=rows,
-            src=(0, 0, w, sh)))
+            src=(0, 0, w, sh), uid=self._new_uid()))
         if len(layer.placements) > MAX_PLACEMENTS:
             del layer.placements[0]
-        self._gc_sixel(layer)
+        self._after_drop(layer)
         return cols, rows
 
     def _gc_sixel(self, layer: _Layer) -> None:
@@ -913,9 +1143,15 @@ class ImageEngine:
 
         if lower not in "aincpxyzr":
             raise GfxError("EINVAL", "unsupported delete")
+        idx = self._index(layer) if self._has_relative(layer) else None
 
         def hits(p: Placement) -> bool:
-            row = p.screen_row(ctx.scrolled)
+            if lower not in "inzr":
+                # 자리로 고르는 삭제 — 상대 배치는 부모 자리 + 오프셋에서 잰다(가상 뿌리면 자리 없음).
+                at = self._anchor(idx, p)
+                if at is None:
+                    return False
+                row, pcol = at[0] - ctx.scrolled, at[1]
             if lower == "a":
                 return row + p.rows > 0 and row < ctx.lines        # 화면에 보이는 것
             if lower == "i":
@@ -928,13 +1164,13 @@ class ImageEngine:
             if lower in ("c", "p"):
                 cx, cy = ((ctx.x, ctx.y) if lower == "c"
                           else (keys.get("x", 1) - 1, keys.get("y", 1) - 1))
-                hit = p.col <= cx < p.col + p.cols and row <= cy < row + p.rows
+                hit = pcol <= cx < pcol + p.cols and row <= cy < row + p.rows
                 if lower == "p" and "z" in keys:
                     hit = hit and p.z == keys["z"]
                 return hit
             if lower == "x":
                 cx = keys.get("x", 1) - 1
-                return p.col <= cx < p.col + p.cols
+                return pcol <= cx < pcol + p.cols
             if lower == "y":
                 cy = keys.get("y", 1) - 1
                 return row <= cy < row + p.rows
@@ -973,6 +1209,8 @@ class ImageEngine:
                      | {k[0] for k in layer.virtual})
             for iid in gone - still:
                 self._free(layer, iid)
+        # 지운 배치의 자식(상대 배치)도 지우고(스펙), 배치를 잃은 sixel 그림도 놓는다.
+        self._after_drop(layer)
 
     # ── 공개: 패널이 화면 사건을 알린다 ──
     def prune(self, alt: bool, scrolled: int, history_len: int) -> int:
@@ -980,52 +1218,111 @@ class ImageEngine:
         alt 화면은 스크롤백이 없으므로 history_len=0 으로 부른다."""
         layer = self.layer(alt)
         floor = scrolled - history_len
-        keep = [p for p in layer.placements if p.abs_row + p.rows > floor]
+        # 상대 배치는 자기 자리가 없다 — 부모가 밀려나면 ``_after_drop`` 이 함께 치운다.
+        keep = [p for p in layer.placements if p.parent or p.abs_row + p.rows > floor]
         dropped = len(layer.placements) - len(keep)
         if dropped:
             layer.placements = keep
+            self._after_drop(layer)
         return dropped
 
     def scroll_down(self, alt: bool, scrolled: int, top: int, bottom: int, n: int) -> int:
         """역스크롤(RI 가 영역 맨 윗줄에서 · SD) — 영역 ``[top, bottom]``(화면 줄) 안에 앵커가 있는
         배치를 ``n`` 줄 내리고, 앵커가 영역 아래로 나간 배치는 버린다(돌려준 값 = 버린 수).
-        카운터는 단조 증가라 건드리지 않는다(모듈 docstring ★ 역스크롤)."""
-        layer = self.layer(alt)
-        if not layer.placements or n <= 0:
+        카운터는 단조 증가라 건드리지 않는다(모듈 docstring ★ 역스크롤). sixel 은 글이 갈라지면
+        버린다(``_shift_region``)."""
+        if n <= 0:
             return 0
-        keep = []
-        for p in layer.placements:
-            row = p.screen_row(scrolled)
-            if top <= row <= bottom:
-                if row + n > bottom:
-                    continue
-                p.abs_row += n
-            keep.append(p)
-        dropped = len(layer.placements) - len(keep)
-        layer.placements = keep
-        if dropped:
-            self._gc_sixel(layer)
-        return dropped
+        return self._shift_region(alt, scrolled, top, bottom, n)
 
     def scroll_up_region(self, alt: bool, scrolled: int, top: int, bottom: int, n: int) -> int:
         """영역 안 위로 밀기 중 **카운터가 안 느는** 것(DL — 커서 줄부터 영역 바닥까지가 ``n`` 줄
         올라간다) — 영역 ``[top, bottom]``(화면 줄) 안에 앵커가 있는 배치를 ``n`` 줄 올리고, 앵커가
         영역 위로 나간 배치는 버린다(돌려준 값 = 버린 수). ``scroll_down`` 의 거울."""
-        layer = self.layer(alt)
-        if not layer.placements or n <= 0:
+        if n <= 0:
             return 0
+        return self._shift_region(alt, scrolled, top, bottom, -n)
+
+    def region_scroll_up(self, alt: bool, scrolled: int, top: int, bottom: int, n: int) -> int:
+        """**화면 전체가 아닌** 영역 ``[top, bottom]`` 이 위로 ``n`` 줄 스크롤했다(LF·SU — 카운터는
+        이미 ``n`` 늘어 ``scrolled`` 다). 카운터만으로는 «모든 줄이 올라갔다» 가 되므로 고친다
+        (모듈 docstring ★ 부분 영역 스크롤 · 돌려준 값 = 버린 수):
+
+        · 앵커가 영역 밖 화면 줄(위 ``[0, top)`` · 아래 ``(bottom, …)``) → 제자리(``abs_row += n``).
+        · 앵커가 스크롤백 → 그대로(스크롤백 끝에 ``n`` 줄이 붙어 함께 올라간다).
+        · 앵커가 영역 안 → 그대로(글과 함께 올라간다). 영역 위로 나가면 ``top > 0`` 일 때 버린다 —
+          그 글은 스크롤백으로 갔지만 화면 줄 ``[0, top)`` 이 사이에 끼어 자리를 이을 수 없다(kitty
+          margins 스크롤도 버린다). ``top == 0`` 이면 스크롤백과 이어지므로 그대로 간다.
+        · **sixel** 은 그림이 걸친 줄이 한 덩어리로 움직이지 않으면(위 둘 중 갈라짐) 버린다.
+        · 상대 배치는 부모를 따른다(건너뜀)."""
+        if n <= 0:
+            return 0
+        layer = self.layer(alt)
+        if not layer.placements:
+            return 0
+        before = scrolled - n
         keep = []
         for p in layer.placements:
-            row = p.screen_row(scrolled)
-            if top <= row <= bottom:
-                if row - n < top:
-                    continue
-                p.abs_row -= n
+            if p.parent:
+                keep.append(p)
+                continue
+            row = p.abs_row - before
+            last = row + p.rows - 1
+            img = layer.images.get(p.image_id)
+            if img is not None and img.sixel:
+                static = (0 <= row and last < top) or row > bottom
+                moving = (last <= bottom if top == 0 else
+                          last < 0 or (top <= row - n and last <= bottom))
+                if static:
+                    p.abs_row += n
+                elif not moving:
+                    continue                                    # sixel 아래 글이 갈라진다
+                keep.append(p)
+                continue
+            if 0 <= row < top or row > bottom:
+                p.abs_row += n                                  # 영역 밖 — 제자리
+            elif top > 0 and top <= row < top + n:
+                continue                                        # 영역 위로 나갔다
             keep.append(p)
         dropped = len(layer.placements) - len(keep)
         layer.placements = keep
         if dropped:
-            self._gc_sixel(layer)
+            self._after_drop(layer)
+        return dropped
+
+    def _shift_region(self, alt: bool, scrolled: int, top: int, bottom: int, d: int) -> int:
+        """화면 줄 ``[top, bottom]`` 의 글이 ``d`` 줄(양수 = 아래) 밀릴 때 배치를 함께 옮긴다.
+
+        · 앵커가 범위 안 → ``d`` 만큼 옮기고, 앵커가 범위를 떠나면 버린다(kitty·sixel 공통).
+        · 범위에 걸치지 않는 배치는 그대로다.
+        · **sixel** 은 범위에 걸치되 통째로 들지 않으면(앵커가 범위 위 · 꼬리가 범위 밖 · 밀린 뒤
+          꼬리가 바닥을 넘음) 그 아래 글의 일부만 움직이므로 버린다(모듈 docstring ★ IL/DL ·
+          tmux 는 그 범위의 그림을 지운다). kitty 배치는 앵커만 본다(종전 규칙).
+        돌려준 값 = 버린 수."""
+        layer = self.layer(alt)
+        if not layer.placements:
+            return 0
+        keep = []
+        for p in layer.placements:
+            row = p.screen_row(scrolled)
+            last = row + p.rows - 1
+            if p.parent or last < top or row > bottom:
+                keep.append(p)                          # 범위에 안 걸친다 · 상대 배치는 부모를 따른다
+                continue
+            inside = top <= row
+            if inside and not top <= row + d <= bottom:
+                continue                                # 앵커가 범위를 떠났다
+            img = layer.images.get(p.image_id)
+            if (img is not None and img.sixel
+                    and not (inside and last + max(d, 0) <= bottom)):
+                continue                                # sixel 아래 글이 갈라진다
+            if inside:
+                p.abs_row += d
+            keep.append(p)
+        dropped = len(layer.placements) - len(keep)
+        layer.placements = keep
+        if dropped:
+            self._after_drop(layer)
         return dropped
 
     def has_sixel(self, alt: bool) -> bool:
@@ -1046,7 +1343,7 @@ class ImageEngine:
         keep, left = [], False
         for p in layer.placements:
             img = layer.images.get(p.image_id)
-            if img is not None and img.sixel:
+            if img is not None and img.sixel and not p.parent:
                 if (p.abs_row < r1 and r0 < p.abs_row + p.rows
                         and p.col < c1 and c0 < p.col + p.cols):
                     continue
@@ -1054,21 +1351,30 @@ class ImageEngine:
             keep.append(p)
         if len(keep) != len(layer.placements):
             layer.placements = keep
-            self._gc_sixel(layer)
+            self._after_drop(layer)
         return left
 
     def clear_display(self, alt: bool, scrolled: int, lines: int, history: bool = False) -> None:
         """ED 2(화면 지우기) — 보이는 배치를 지운다. ``history=True``(ED 3)면 스크롤백 위의
-        배치까지 지운다. 그림 데이터는 남는다(kitty — 다시 ``a=p`` 할 수 있다)."""
+        배치까지 지운다. 그림 데이터는 남는다(kitty — 다시 ``a=p`` 할 수 있다) — 단 sixel 그림(앱이
+        다시 부를 id 가 없다)과 부모를 따라 사라진 상대 배치의 외톨이 그림은 놓는다(``_after_drop``)."""
         layer = self.layer(alt)
+        idx = self._index(layer) if self._has_relative(layer) else None
 
         def gone(p: Placement) -> bool:
-            row = p.screen_row(scrolled)
+            at = self._anchor(idx, p)
+            if at is None:
+                return False                    # 가상 배치가 뿌리인 상대 배치 — 화면 자리가 없다
+            row = at[0] - scrolled
             if history and row < lines:
                 return True
             return row + p.rows > 0 and row < lines
 
-        layer.placements = [p for p in layer.placements if not gone(p)]
+        keep = [p for p in layer.placements if not gone(p)]
+        if len(keep) != len(layer.placements):
+            layer.placements = keep
+            # 지운 배치의 자식과, 배치를 잃은 sixel 그림(앱이 다시 부를 id 가 없다)을 치운다.
+            self._after_drop(layer)
 
     def drop_alt(self) -> None:
         """alt 화면에 들어가거나 떠날 때 — alt 층 전체(그림·배치)를 버린다."""
@@ -1122,12 +1428,16 @@ class ImageEngine:
             if not imgs:
                 continue
             imgs.reverse()                                       # LRU 차례(뒤 = 최근)를 되살린다
+            # 상대 배치는 uid 고리(``parent``)와 오프셋을 싣는다 — 부모가 예산 밖으로 빠졌으면 복원의
+            # ``_sweep`` 이 그 자식을 함께 버린다(평소 «부모가 사라지면 자식도» 와 같다).
             places = [{"image_id": p.image_id, "pid": p.pid, "srow": p.abs_row - base,
                        "col": p.col, "cols": p.cols, "rows": p.rows, "z": p.z,
-                       "x": p.x_off, "y": p.y_off, "src": list(p.src)}
+                       "x": p.x_off, "y": p.y_off, "src": list(p.src), "uid": p.uid,
+                       **({"parent": p.parent, "h": p.rel[0], "v": p.rel[1]}
+                          if p.parent else {})}
                       for p in layer.placements if p.image_id in kept]
             virtual = [{"image_id": v.image_id, "pid": v.pid, "cols": v.cols, "rows": v.rows,
-                        "z": v.z, "src": list(v.src)}
+                        "z": v.z, "src": list(v.src), "uid": v.uid}
                        for v in layer.virtual.values() if v.image_id in kept]
             out[name] = {"images": imgs, "placements": places,
                          **({"virtual": virtual} if virtual else {})}
@@ -1142,6 +1452,20 @@ class ImageEngine:
         if not isinstance(d, dict):
             return 0
         n = 0
+        seen = {p.uid for lyr in (self.main, self.alt) for p in lyr.placements}
+        seen |= {v.uid for lyr in (self.main, self.alt) for v in lyr.virtual.values()}
+
+        def take_uid(obj) -> bool:
+            """복원한 배치의 uid — 파일의 값을 그대로 쓴다(상대 배치의 고리가 그것을 가리킨다).
+            없으면(옛 파일) 새로 붙이고, 겹치면 그 항목을 버린다."""
+            if not obj.uid:
+                obj.uid = self._new_uid()
+            elif obj.uid in seen:
+                return False
+            seen.add(obj.uid)
+            self._next_uid = max(self._next_uid, obj.uid + 1)
+            return True
+
         for name in ("main", "alt"):
             sub = d.get(name)
             if name not in scrolled or not isinstance(sub, dict):
@@ -1161,7 +1485,7 @@ class ImageEngine:
             base = scrolled[name]
             for it in sub.get("placements") or ():
                 p = _restored_placement(it, base)
-                if p is not None and p.image_id in layer.images:
+                if p is not None and p.image_id in layer.images and take_uid(p):
                     layer.placements.append(p)
             del layer.placements[:-MAX_PLACEMENTS]
             for it in sub.get("virtual") or ():
@@ -1169,9 +1493,13 @@ class ImageEngine:
                 img = layer.images.get(v.image_id) if v is not None else None
                 if img is None or v.src[0] + v.src[2] > img.width or v.src[1] + v.src[3] > img.height:
                     continue
+                if not take_uid(v):
+                    continue
                 layer.virtual[(v.image_id, v.pid)] = v
             while len(layer.virtual) > MAX_PLACEMENTS:
                 del layer.virtual[next(iter(layer.virtual))]
+            # 고리가 끊긴(부모가 예산 밖으로 빠졌거나 변조된 · 고리를 이룬) 상대 배치를 버린다.
+            self._sweep(layer)
         return n
 
     # ── 응답 ──

@@ -821,7 +821,7 @@ pub struct SessionView {
     ///
     /// `fullscreen_requested` 와 같은 모양·같은 이유다: 창을 열려면 앱 문맥이 있어야 하는데
     /// `apply_action` 에는 없다. 팔레트·메뉴·조합키 어느 입구든 이 칸에 모였다가 창을 쥔 자리에서
-    /// `multi_window::open_new` **한 함수**로 끝난다(맥 Dock «새 윈도우» 와 같은 함수).
+    /// `multi_window::open_new_from` **한 함수**로 끝난다(맥 Dock «새 윈도우» 와 같은 길).
     new_window_requested: bool,
     /// 이번 펌프에서 **OS 클립보드를 읽어 붙여넣을까**(`paste-clipboard` · pytmux-159).
     ///
@@ -9587,6 +9587,18 @@ impl SessionView {
         self.live_flash()
     }
 
+    /// 바닥 줄의 글과 등급 — 모듈 밖 시험용(`Flash` 는 이 모듈 안의 타입이다 · pytmux-794 S5).
+    #[cfg(test)]
+    pub(crate) fn live_flash_line_for_test(&self) -> Option<(String, Severity)> {
+        self.live_flash().map(|f| (f.text, f.severity))
+    }
+
+    /// 이 창 밖에서 생긴 오류 한 줄을 이 창의 바닥 줄에 띄운다 — 새 OS 창의 접속 실패
+    /// (pytmux-794 S5 · `multi_window::arrived`). 창을 안 세운 실패라 그 글을 보일 곳이 청한 창뿐이다.
+    pub(crate) fn note_error_line(&mut self, text: String) {
+        self.note_flash(text, Severity::Error);
+    }
+
     /// 하단 한 줄에 한 마디를 띄운다(시한 시작).
     fn note_flash(&mut self, text: String, severity: Severity) {
         self.flash = Some(Flash { text, severity, at: Some(std::time::Instant::now()) });
@@ -16777,9 +16789,11 @@ impl TypedActionView for SessionView {
             ctx.notify();
         }
         // ★ 새 OS 창(pytmux-794 S4) — 전체 화면과 **같은 자리**다(앱 문맥을 쥔 곳). 접속·창·새 탭은
-        //   `multi_window::open_new` 한 곳이 한다(맥 Dock «새 윈도우» 와 같은 함수 · 데모면 무동작).
+        //   `multi_window::open_new_from` 한 곳이 한다(맥 Dock «새 윈도우» 와 같은 길 · 데모면 무동작).
+        //   청한 창 = **이 창**(S5 — 접속 실패 글이 이 창 바닥 줄에 뜬다).
         if std::mem::take(&mut self.new_window_requested) {
-            crate::multi_window::open_new(ctx);
+            let requester = ctx.window_id();
+            crate::multi_window::open_new_from(ctx, requester);
         }
         // ★ 창 버튼(`pytmux-1`) — 전체 화면과 **같은 자리**다(창을 쥔 곳이 여기뿐이다).
         //

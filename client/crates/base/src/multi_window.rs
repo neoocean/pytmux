@@ -21,6 +21,11 @@
 //! 등록부만 믿고 세면 놓친 닫힘 하나가 유령을 만든다 — gui 쪽은 등록부를 상류의 살아 있는 창
 //! 목록과 **교차**해 센다([`others_alive`]).
 //!
+//! # 새 창의 접속 ([`on_arrival`] · S5)
+//!
+//! 새 창의 접속은 UI 스레드 밖에서 돌고, 창은 접속이 끝난 뒤에 선다. 끝났을 때 무엇을 할지는
+//! [`on_arrival`] 의 표 하나다 — 실패 글은 첫 창과 같은 [`attach_failed`] 다.
+//!
 //! # 창 순번 ([`Slots`] · [`place_file`])
 //!
 //! 창 자리 기억(pytmux-690)은 창마다 따로 적는다. 열쇠는 창 순번이다 — 지금 열린 창 중 가장
@@ -120,6 +125,46 @@ pub fn place_ordinal(name: &str) -> Option<u32> {
         return None;
     }
     digits.parse().ok()
+}
+
+/// 새 창의 접속이 끝났을 때 무엇을 하나 (pytmux-794 S5).
+///
+/// 새 창의 접속(`proto::boot::connect_or_start_at` — 서버가 없으면 띄우기까지 한다)은 **UI 스레드
+/// 밖에서** 돈다. 종전에는 그 자리에서 동기로 붙어, 서버가 느리거나 대답이 없으면 새 창을 여는
+/// 동안 **모든 창**의 이벤트 루프가 멎었다(좀비 판정 `list` 왕복 · 서버 기동 대기 최대 30초).
+/// 창은 접속이 끝난 **뒤에** 선다 — «접속 중» 인 창을 따로 두지 않으므로 새 화면 상태도 없다
+/// (상호작용 계약 표 `interaction.rs` 에 실을 줄이 생기지 않는다).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrival {
+    /// 붙었다 — 창을 세운다(같은 세션의 새 탭).
+    OpenWindow,
+    /// 못 붙었다 — 창은 안 세우고, 새 창을 청한 창의 바닥 줄에 [`attach_failed`] 를 띄운다.
+    /// 첫 창이 못 붙으면 창 없이 그 글을 보이고 끝나는 것(`main` 의 `Plan::AttachTo`)과 같은
+    /// 규칙이다 — 빈 창·데모 창을 띄우면 «붙었다» 로 읽힌다. 앱은 안 끝낸다(다른 창이 살아 있다).
+    TellRequester,
+    /// 못 붙었는데 청한 창이 없다(맥 Dock «새 윈도우» · 그 사이 닫혔다) — 콘솔·로그로만 남긴다.
+    TellConsole,
+}
+
+/// [`Arrival`] 판정 표 — `connected` 는 접속 성공, `requester_alive` 는 새 창을 청한 우리 창이
+/// 아직 살아 있나.
+///
+/// | 접속 | 청한 창 | 답 |
+/// |---|---|---|
+/// | 성공 | (무관) | [`Arrival::OpenWindow`] — 청한 창이 그 사이 닫혔어도 사용자가 청한 창이다 |
+/// | 실패 | 있음 | [`Arrival::TellRequester`] |
+/// | 실패 | 없음 | [`Arrival::TellConsole`] |
+pub fn on_arrival(connected: bool, requester_alive: bool) -> Arrival {
+    match (connected, requester_alive) {
+        (true, _) => Arrival::OpenWindow,
+        (false, true) => Arrival::TellRequester,
+        (false, false) => Arrival::TellConsole,
+    }
+}
+
+/// 지목한 곳에 못 붙었을 때의 글 — 첫 창(`main` 의 `Plan::AttachTo`)과 새 창이 **같은 글**을 쓴다.
+pub fn attach_failed(spec: &str, why: &str) -> String {
+    format!("pytmux-gui: {spec} 에 붙지 못했습니다: {why}")
 }
 
 /// 새 창 조합키인가(pytmux-794 S4) — **맥 `Cmd+N`** · **모든 OS `Ctrl+Shift+N`**.

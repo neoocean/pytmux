@@ -328,10 +328,12 @@ def test_pane_partial_overlap_keeps_both():
     assert len(p.gfx.placements()) == 2
 
 
-def test_pane_cleared_sixels_are_freed_at_the_next_sixel():
+def test_pane_cleared_sixels_are_freed_at_once():
+    """ED 2 로 배치를 잃은 sixel 그림은 그 자리에서 놓는다(후속 4회차 — 종전엔 다음 sixel 이 올
+    때까지 쓰레기로 패널·전체 예산과 재시작 영속 예산을 쥐고 있었다. 앱이 다시 부를 id 가 없다)."""
     p = _pane()
     p.feed(S(_BOX) + b"\x1b[2J")
-    assert p.gfx.placements() == [] and len(p.gfx.images()) == 1
+    assert p.gfx.placements() == [] and p.gfx.images() == {}
     p.feed(b"\x1b[5;10H" + S(_BOX))
     assert len(p.gfx.images()) == 1, "배치 없는 sixel 그림(쓰레기)이 남았다"
 

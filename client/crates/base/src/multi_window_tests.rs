@@ -133,3 +133,27 @@ fn the_new_window_entries_exist_and_new_window_stays_new_tab() {
     assert_eq!(resolve_command_name("new-os-window"), "new-os-window");
     assert_eq!(crate::Action::NewOsWindow.label(), crate::i18n::t("새 창"));
 }
+
+/// 새 창의 접속이 끝났을 때(S5) — 붙었으면 청한 창이 닫혔어도 연다(사용자가 청한 창이다),
+/// 못 붙었으면 창을 안 세우고 청한 창에, 그 창도 없으면 콘솔에 남긴다.
+#[test]
+fn arrival_decision_table() {
+    let table: &[(bool, bool, Arrival)] = &[
+        (true, true, Arrival::OpenWindow),
+        (true, false, Arrival::OpenWindow),
+        (false, true, Arrival::TellRequester),
+        (false, false, Arrival::TellConsole),
+    ];
+    for &(connected, requester, want) in table {
+        assert_eq!(on_arrival(connected, requester), want, "접속 {connected} · 청한 창 {requester}");
+    }
+}
+
+/// 실패 글은 첫 창(`main` 의 `Plan::AttachTo`)의 글과 같은 모양이다 — 지목한 곳과 사유가 다 들어간다.
+#[test]
+fn attach_failed_names_the_endpoint_and_the_reason() {
+    assert_eq!(
+        attach_failed("tcp:127.0.0.1:0", "연결 거부"),
+        "pytmux-gui: tcp:127.0.0.1:0 에 붙지 못했습니다: 연결 거부"
+    );
+}

@@ -57,23 +57,48 @@ _REMOTE_START_POLLS = 500
 # 100*0.02 = 2s. 거절 한 번이 서버의 자가 점검을 부르고(serverio.handle_client), 그 점검은
 # 어긋남을 다시 보기 전에 0.3s 숨을 고른다(serverpersist._ENDPOINT_RECHECK_DELAY).
 _HEAL_WAIT_POLLS = 100
+# 방금 띄운 서버가 **아직 살아 있으면**(= 부팅 중) 기본 예산(4s) 뒤에도 기다리는 상한(초)
+# (pytmux-839). 고정 4초는 「서버가 4초 안에 선다」에 거는 내기였고, 부하가 걸린 상자에서
+# 그 내기에 졌다 — 실측(2026-12-08 · CPU 100 개 부하): `start-server` 가 4초에 rc=1 ·
+# 사유 0줄(「서버 기동 실패」)을 찍고 나간 **3.5초 뒤** 그 서버가 멀쩡히 인증을 받았다.
+# 실패라고 보고한 서버가 살아서 남은 것이다. 이제 판정은 시계가 아니라 **그 프로세스**다:
+# 살아 있으면 이 상한까지 기다리고, 죽으면 예산이 남았어도 바로 사유와 함께 실패한다.
+_BOOT_ALIVE_CAP = 30.0
 
 
-def wait_server(sock_path: str, *, polls: int = 200, interval: float = 0.02) -> bool:
+def _poll_until(check, *, polls: int, interval: float, pid=None, alive_cap=None) -> bool:
+    """`check()` 가 참이 될 때까지 백오프 폴링(wait_server·wait_server_authed 의 공통 몸통).
+
+    기본 예산은 `polls*interval` 이다. `pid`(방금 띄운 서버)를 주면 ⑴ 그 프로세스가 죽으면
+    예산이 남았어도 그만 기다리고(마지막으로 한 번 더 묻는다 — 다른 주인이 섰을 수 있다)
+    ⑵ `alive_cap` 을 함께 주면 예산이 다 돼도 **살아 있는 동안** 그 상한(초)까지 더 기다린다.
+    생사를 모르면(`proc.spawned_alive` 가 None) 종전 그대로 예산에서 끝난다."""
+    start = time.monotonic()
+    deadline = start + polls * interval
+    hard = start + max(alive_cap or 0.0, polls * interval)
+    delay = _WAIT_POLL_INITIAL
+    while True:
+        if check():
+            return True
+        alive = proc.spawned_alive(pid) if pid else None
+        if alive is False:
+            return bool(check())
+        now = time.monotonic()
+        if now >= deadline and not (alive and now < hard):
+            return False
+        time.sleep(min(delay, interval))
+        delay *= _WAIT_POLL_BACKOFF
+
+
+def wait_server(sock_path: str, *, polls: int = 200, interval: float = 0.02,
+                pid=None, alive_cap=None) -> bool:
     """서버가 listen 떠 접속 가능해질 때까지 폴링. 성공이면 True, 시간 초과면 False.
 
     A2: 초기엔 촘촘히(2ms~) 지수 백오프 후 `interval`(20ms) 상한으로 폴 — 서버가
     빨리(<20ms) 뜬 경우의 체감 지연을 줄인다(고정 20ms 면 최대 20ms 허비). 총 예산은
-    기존과 동일(polls*interval ≈ 4s)으로 유지."""
-    deadline = time.monotonic() + polls * interval
-    delay = _WAIT_POLL_INITIAL
-    while True:
-        if ipc.probe(sock_path):
-            return True
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(min(delay, interval))
-        delay *= _WAIT_POLL_BACKOFF
+    기존과 동일(polls*interval ≈ 4s)으로 유지. `pid`·`alive_cap` 은 `_poll_until`."""
+    return _poll_until(lambda: ipc.probe(sock_path), polls=polls, interval=interval,
+                       pid=pid, alive_cap=alive_cap)
 
 
 def server_auth_ok(sock_path: str) -> bool:
@@ -92,21 +117,15 @@ def server_auth_ok(sock_path: str) -> bool:
 
 
 def wait_server_authed(sock_path: str, *, polls: int = 200,
-                       interval: float = 0.02) -> bool:
+                       interval: float = 0.02, pid=None, alive_cap=None) -> bool:
     """server_auth_ok 가 True 가 될 때까지 폴링(wait_server 의 auth 판정판).
 
     좀비를 교체하려 새 서버를 띄운 직후엔 connectability(probe)만으로는 부족하다
     — 경로가 새 서버로 교체되기 전 짧은 창엔 probe 가 좀비를 맞혀 True 가 되기
-    때문. auth 를 기다려야 새 서버를 정확히 본다. 백오프 예산은 wait_server 와 동일."""
-    deadline = time.monotonic() + polls * interval
-    delay = _WAIT_POLL_INITIAL
-    while True:
-        if server_auth_ok(sock_path):
-            return True
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(min(delay, interval))
-        delay *= _WAIT_POLL_BACKOFF
+    때문. auth 를 기다려야 새 서버를 정확히 본다. 백오프 예산은 wait_server 와 동일.
+    `pid`·`alive_cap`(방금 띄운 서버의 생사로 대기를 늘리고 줄인다)은 `_poll_until`."""
+    return _poll_until(lambda: server_auth_ok(sock_path), polls=polls, interval=interval,
+                       pid=pid, alive_cap=alive_cap)
 
 
 def existing_server_usable(sock_path: str) -> bool:
@@ -137,8 +156,9 @@ def server_boot_log(sock_path: str) -> str:
     return ipc.state_base(sock_path) + ".boot.log"
 
 
-def spawn_server(sock_path: str) -> None:
-    """서버 데몬을 분리 기동한다(부팅 stderr 는 진단용으로 boot.log 에 남긴다).
+def spawn_server(sock_path: str):
+    """서버 데몬을 분리 기동하고 그 pid 를 돌려준다(부팅 stderr 는 진단용으로 boot.log 에 남긴다).
+    호출부는 그 pid 를 `wait_server_authed(..., pid=)` 에 넘겨 «부팅 중» 과 «죽음» 을 가른다.
 
     모든 자동 기동 지점(attach·stdio-proxy·ensure_server·start-server)이 이 한
     곳을 지나 실패 사유가 항상 회수 가능하게 한다.
@@ -155,8 +175,8 @@ def spawn_server(sock_path: str) -> None:
             os.chmod(d, 0o700)          # 토큰/소켓이 사는 곳 — 소유자 전용
     except OSError:
         pass                            # 만들지 못해도 기동은 시도(사유는 아래서 보고)
-    proc.spawn_detached(proc.server_argv(sock_path),
-                        stderr_path=server_boot_log(sock_path))
+    return proc.spawn_detached(proc.server_argv(sock_path),
+                               stderr_path=server_boot_log(sock_path))
 
 
 # requirements.txt 의 배포 이름 → import 이름이 다른 것(그 밖은 소문자·`-`→`_` 로 같다).
@@ -241,10 +261,27 @@ def server_boot_error(sock_path: str, *, tail: int = 4096) -> str:
     return ""
 
 
-def report_server_start_failure(sock_path: str, headline: str) -> None:
+def server_process_state(pid, waited: float | None = None) -> str:
+    """boot.log 가 비었을 때 붙일 마지막 단서 — 띄운 서버 프로세스의 생사(pytmux-839).
+
+    종전 실패 문구는 사유 0줄(「서버 기동 실패」)이라 «부팅이 느려 시한을 넘겼다» 와
+    «조용히 죽었다» 가 구분되지 않았다. 생사를 모르면 ""(없는 원인을 지어내지 않는다)."""
+    alive = proc.spawned_alive(pid) if pid else None
+    if alive is None:
+        return ""
+    if alive:
+        took = f"{waited:.0f}초 기다려도 " if waited else ""
+        return (f"{took}인증 응답이 없습니다 — 서버 프로세스(pid {pid})는 아직 살아 있습니다"
+                f"(부팅이 끝나지 않았거나 멎었습니다)")
+    return f"서버 프로세스(pid {pid})가 인증 전에 종료됐습니다(boot.log 에 사유 없음)"
+
+
+def report_server_start_failure(sock_path: str, headline: str, *, pid=None,
+                                waited: float | None = None) -> None:
     """기동 실패를 stderr 로 보고한다 — 가능하면 boot.log 의 진짜 사유를 붙여서.
+    boot.log 가 비었으면 `pid`(띄운 서버)의 생사라도 붙인다(`server_process_state`).
     (원격 stdio-proxy 의 stderr 는 ssh 를 타고 로컬 notice 로 그대로 표시된다.)"""
-    detail = server_boot_error(sock_path)
+    detail = server_boot_error(sock_path) or server_process_state(pid, waited)
     print(f"{headline}: {detail}" if detail else headline, file=sys.stderr)
 
 
@@ -252,10 +289,12 @@ def ensure_server(sock_path: str):
     if ipc.probe(sock_path):
         return
     # 부모 생애와 무관하게 살아남는 분리 서버 프로세스를 띄운다(Unix setsid /
-    # Windows DETACHED_PROCESS). 그 뒤 listen 이 떠 접속 가능해질 때까지 대기.
-    spawn_server(sock_path)
-    if not wait_server(sock_path):
-        report_server_start_failure(sock_path, "pytmux: 서버 기동 실패")
+    # Windows DETACHED_PROCESS). 그 뒤 listen 이 떠 접속 가능해질 때까지 대기 —
+    # 그 프로세스가 살아 있는 동안은 기본 예산 뒤에도(pytmux-839).
+    pid = spawn_server(sock_path)
+    if not wait_server(sock_path, pid=pid, alive_cap=_BOOT_ALIVE_CAP):
+        report_server_start_failure(sock_path, "pytmux: 서버 기동 실패",
+                                    pid=pid, waited=_BOOT_ALIVE_CAP)
         sys.exit(1)
 
 
@@ -598,7 +637,7 @@ def run_stdio_proxy(sock_path: str) -> int:
             print("pytmux: 실행 중인 서버 없음", file=sys.stderr)
             return 1
         try:
-            spawn_server(sock_path)
+            pid = spawn_server(sock_path)
         except Exception as e:                       # 기동 자체 실패(권한·실행파일 등)
             print(f"pytmux: 서버 자동 기동 실패: {e}", file=sys.stderr)
             return 1
@@ -607,12 +646,14 @@ def run_stdio_proxy(sock_path: str) -> int:
         # 예산은 로컬(4s)보다 넉넉한 _REMOTE_START_POLLS: 원격은 콜드 부팅(인터프리터
         # 시작+pyte/model import)이 로컬보다 느린데, 실패하면 원격 탭이 통째로 날아가고
         # 사용자는 다시 시도해야 한다. 로컬 측 핸드셰이크 타임아웃(15s) 안에 든다.
-        if not wait_server_authed(sock_path, polls=_REMOTE_START_POLLS):
+        # `pid` 는 «죽으면 바로 사유와 함께 끝» 에만 쓴다 — 여기는 `alive_cap` 을 안 준다:
+        # 로컬 측 핸드셰이크 타임아웃(15s)이 이 예산(10s) 위에 있다(pytmux-839).
+        if not wait_server_authed(sock_path, polls=_REMOTE_START_POLLS, pid=pid):
             # 종전엔 '인증 대기 시한 초과' 만 찍어 원인이 사라졌다 — 데몬 stderr 가
             # /dev/null 이었기 때문. 이제 boot.log 의 실제 사유를 실어 보낸다(이 stderr
             # 는 ssh 를 타고 로컬 pytmux 의 notice 로 그대로 뜬다).
             report_server_start_failure(
-                sock_path, "pytmux: 서버 자동 기동 실패(인증 대기 시한 초과)")
+                sock_path, "pytmux: 서버 자동 기동 실패(인증 대기 시한 초과)", pid=pid)
             return 1
     elif not server_auth_ok(sock_path):
         # 떠 있는데 인증이 안 된다 — 토큰 파일이 정리 작업에 지워졌을 수 있다(pytmux-543).
@@ -874,12 +915,15 @@ def run_start_server(sock_path: str) -> int:
         print("pytmux: 기존 서버가 인증을 거부하고 스스로 복구하지도 못했습니다"
               "(좀비 서버로 추정) — 새 서버로 교체합니다.", file=sys.stderr)
     try:
-        spawn_server(sock_path)
+        pid = spawn_server(sock_path)
     except Exception as e:                   # 실행파일/권한 등 spawn 자체 실패
         print(f"pytmux: 서버 기동 실패: {e}", file=sys.stderr)
         return 1
-    if not wait_server_authed(sock_path):
-        report_server_start_failure(sock_path, "pytmux: 서버 기동 실패")
+    # 띄운 프로세스가 살아 있는 동안은 기본 예산(4s) 뒤에도 기다리고, 죽으면 바로 사유와
+    # 함께 끝낸다(pytmux-839 — 고정 4초가 부하 아래서 «살아서 남는 실패» 를 만들었다).
+    if not wait_server_authed(sock_path, pid=pid, alive_cap=_BOOT_ALIVE_CAP):
+        report_server_start_failure(sock_path, "pytmux: 서버 기동 실패",
+                                    pid=pid, waited=_BOOT_ALIVE_CAP)
         return 1
     print(f"pytmux: 서버 기동됨: {sock_path}")
     return 0
@@ -1105,8 +1149,7 @@ def main(argv=None):
                   "(좀비 서버로 추정) — 새 서버로 교체합니다. 기존 서버의 탭은 이 "
                   "경로로 다시 붙을 수 없습니다.", file=sys.stderr)
             need_spawn = True
-    if need_spawn:
-        spawn_server(sock_path)
+    pid = spawn_server(sock_path) if need_spawn else None
     try:
         from .client import run_client   # 지연 import: 서버 부팅과 병렬로 textual 로드
     except ModuleNotFoundError as e:
@@ -1127,8 +1170,10 @@ def main(argv=None):
         sys.exit(1)
     # 새로 띄웠다면 connectability(probe)가 아니라 auth 까지 기다린다 — 좀비를
     # 교체하는 경우 경로가 새 서버로 바뀌기 전 probe 가 좀비를 맞힐 수 있어서다.
-    if need_spawn and not wait_server_authed(sock_path):
-        report_server_start_failure(sock_path, "pytmux: 서버 기동 실패")
+    # 띄운 서버가 살아 있는 동안은 기본 예산 뒤에도 기다린다(pytmux-839 · run_start_server 와 같다).
+    if need_spawn and not wait_server_authed(sock_path, pid=pid, alive_cap=_BOOT_ALIVE_CAP):
+        report_server_start_failure(sock_path, "pytmux: 서버 기동 실패",
+                                    pid=pid, waited=_BOOT_ALIVE_CAP)
         sys.exit(1)
     run_client(sock_path, None)
 

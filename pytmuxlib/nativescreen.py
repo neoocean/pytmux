@@ -218,6 +218,10 @@ class _NativeBase:
         # 카운터를 안 올리는 영역 안 위로 밀기(DL — 커서 줄 ~ 영역 바닥)를 알리는 훅
         # ``(top, bottom, n)`` — 화면 줄. IL 은 같은 범위의 역스크롤이라 ``on_scroll_down`` 을 탄다.
         self.on_scroll_up_region = None
+        # **화면 전체가 아닌** 영역이 위로 한 줄 스크롤했음(LF·SU — 카운터는 이미 올랐다)을
+        # 알리는 훅 ``(top, bottom, 1)`` — 영역 밖 줄은 안 움직였으니 그림 배치를 되돌려 세운다
+        # (pytmux-793 후속 4회차 · kittygfx ``region_scroll_up``).
+        self.on_region_scroll_up = None
         self.reset()
         self.mode = set(_DEFAULT_MODE)
         self.margins = None
@@ -614,6 +618,8 @@ class _NativeBase:
                 self.buffer[y] = self.buffer[y + 1]
             self.buffer.pop(bottom, None)
             self.scrolled += 1
+            if self.on_region_scroll_up is not None and (top or bottom != self.lines - 1):
+                self.on_region_scroll_up(top, bottom, 1)
         else:
             self.cursor_down()
 
@@ -977,6 +983,8 @@ class _NativeBase:
             self.buffer[y] = self.buffer[y + 1]
         self.buffer.pop(bottom, None)
         self.scrolled += 1
+        if self.on_region_scroll_up is not None and (top or bottom != self.lines - 1):
+            self.on_region_scroll_up(top, bottom, 1)
 
     def scroll_down(self, count=None) -> None:
         count = count or 1

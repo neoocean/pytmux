@@ -36,7 +36,7 @@ _CREATE_NEW_PROCESS_GROUP = 0x00000200
 # 경유 등)에서 콘솔 창이 깜빡이거나 그대로 남는 사례가 있어 함께 건다.
 _CREATE_NO_WINDOW = 0x08000000
 
-__all__ = ["IS_WINDOWS", "spawn_detached", "terminate", "is_alive",
+__all__ = ["IS_WINDOWS", "spawn_detached", "terminate", "is_alive", "spawned_alive",
            "server_argv", "shell_argv", "no_window_kwargs",
            "open_in_file_manager", "process_cwd", "long_path",
            "foreground_command", "tree_command_names"]
@@ -158,6 +158,52 @@ def spawn_detached(argv: List[str], *, cwd: Optional[str] = None,
         if errf is not None:       # 자식이 dup 해 갔으니 부모 쪽 fd 는 닫는다
             errf.close()
     return proc.pid
+
+
+def spawned_alive(pid) -> Optional[bool]:
+    """**내가 방금 띄운** 자식(`spawn_detached` 의 pid)이 아직 살아 있나 — 싸고 정확하게.
+
+    런처가 «부팅 중인 서버를 더 기다릴까 / 죽었으니 바로 사유를 보고할까» 를 폴마다 묻는
+    자리다(pytmux-839). 모르면 None(호출부는 종전 고정 예산으로 돌아간다).
+
+    `is_alive` 를 쓰지 않는 이유: ⑴ POSIX 에서 우리는 그 자식의 **부모**라, 죽은 자식은
+    거두기 전까지 좀비로 남아 `kill(pid, 0)` 이 살아 있다고 답한다 — 그래서 여기서
+    `waitpid(WNOHANG)` 로 거둔다. ⑵ Windows 의 `is_alive` 는 `tasklist` 를 띄운다 — 폴마다
+    프로세스 하나에 부하가 높으면 그 5초 시한이 넘어 «죽었다» 로 답한다. 여기서는
+    OpenProcess + GetExitCodeProcess 한 번이다.
+    """
+    if not isinstance(pid, int) or pid <= 0:      # ⛔ pid 0 은 «자기 그룹» 이다(2026-07-26 교훈)
+        return None
+    if IS_WINDOWS:
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            k32.GetExitCodeProcess.restype = wintypes.BOOL
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            h = k32.OpenProcess(0x1000, False, pid)      # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                # 87 = ERROR_INVALID_PARAMETER: 그런 프로세스가 없다. 그 밖(권한 등)은 모른다.
+                return False if ctypes.get_last_error() == 87 else None
+            try:
+                code = wintypes.DWORD()
+                if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                    return None
+                return code.value == 259                  # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(h)
+        except (OSError, AttributeError, ValueError):
+            return None
+    try:
+        done, _status = os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:                        # 내 자식이 아니거나 이미 거뒀다
+        return is_alive(pid)
+    except OSError:
+        return None
+    return done == 0
 
 
 def is_alive(pid: int) -> bool:

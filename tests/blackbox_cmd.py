@@ -44,6 +44,7 @@ WIRE_PROTO = _bb._WIRE_PROTO
 
 from qa.env import HomeSlot as _HomeSlot      # 신원 확인(명령줄 + 생성 시각)의 정본
 from qa.env import _alive as _qa_alive        # Windows 에서도 안전한 «살아 있나»
+from pytmuxlib.proc import spawned_alive as _exact_alive  # 정확한 «살아 있나»(모르면 None · pytmux-839 ③)
 
 #: 서버 실행 명령을 바꾸는 환경변수. 값은 JSON 배열(`["python", "x/pytmux.py"]`) 또는
 #: 셸 낱말(`python x/pytmux.py`).
@@ -254,8 +255,9 @@ class CmdServer(_bb.BlackboxServer):
         ep = self.endpoint_named(name)
         r = await self.cli("start-server", endpoint=ep)
         if r.returncode != 0:
-            raise BlackboxError("start-server(%s) 실패 rc=%s\n%s\n%s"
-                                % (name, r.returncode, r.stdout, r.stderr))
+            raise BlackboxError("start-server(%s) 실패 rc=%s\n%s\n%s%s"
+                                % (name, r.returncode, r.stdout, r.stderr,
+                                   self.start_failure_context()))
         self.peers[name] = ep
         self.note_pids()
         return ep
@@ -354,7 +356,21 @@ class CmdServer(_bb.BlackboxServer):
 
     @staticmethod
     def alive(pid) -> bool:
-        return bool(pid) and _qa_alive(pid)
+        """그 pid 가 살아 있나 — 정확한 답(`proc.spawned_alive`)을 먼저 묻고, 모를 때만(None)
+        `qa/env._alive` 로 물러선다(pytmux-839 ③).
+
+        종전에는 `_qa_alive` 만 물었는데 Windows 에서 그것은 `tasklist` 를 띄우고 그 5초 시한이
+        넘으면 «죽었다» 로 답한다(`proc._win_is_alive`). 부하가 크면 산 서버를 죽었다고 봐
+        `kill_hard` 가 쏘지 않고 0 을 돌려준다(크래시 흉내 시험이 엉뚱하게 운다).
+        `spawned_alive` 는 Windows 에서 OpenProcess + GetExitCodeProcess 한 번이다(우리 자식이
+        아니어도 된다 — 서버는 `start-server` CLI 가 띄운 손자다). POSIX 에서 남의 자식이면
+        `is_alive`(kill 0)로 답한다."""
+        if not pid:
+            return False
+        known = _exact_alive(pid)
+        if known is not None:
+            return known
+        return _qa_alive(pid)
 
     def left_pids(self) -> list:
         return [p for p in self._seen_pids if self.alive(p)]

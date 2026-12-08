@@ -485,9 +485,11 @@ async def test_spawn_server_routes_daemon_stderr_to_the_boot_log():
     with tempfile.TemporaryDirectory() as d:
         sock = os.path.join(d, "s.sock")
         with harness.patched(L.proc,
-                             spawn_detached=lambda argv, **kw: seen.update(kw)):
-            L.spawn_server(sock)
+                             spawn_detached=lambda argv, **kw: seen.update(kw) or 4242):
+            pid = L.spawn_server(sock)
         assert seen.get("stderr_path") == L.server_boot_log(sock), seen
+        # pytmux-839: 띄운 pid 를 돌려줘야 호출부가 «부팅 중» 과 «죽음» 을 가른다.
+        assert pid == 4242, pid
 
 
 async def test_stdio_proxy_autostart_failure_reports_the_real_reason():
@@ -560,6 +562,144 @@ async def test_start_server_reports_failure_reason():
                 with contextlib.redirect_stderr(err):
                     assert L.run_start_server(sock) == 1
         assert "textual" in err.getvalue(), err.getvalue()
+
+
+# ── pytmux-839: 기동 대기는 시계가 아니라 «띄운 프로세스» 로 판정한다 ─────────────────
+# 실측(2026-12-08 · 부하 아래): `start-server` 가 고정 4초에 rc=1 · 사유 0줄을 찍고 나간
+# 3.5초 뒤 그 서버가 멀쩡히 인증을 받았다(블랙박스 federation 시험의 첫 시도 실패).
+
+def _clock_check(after: float):
+    """`after` 초가 지나야 참이 되는 check — «부팅이 기본 예산보다 느린 서버» 흉내."""
+    import time
+    t0 = time.monotonic()
+    calls = []
+
+    def check():
+        calls.append(1)
+        return time.monotonic() - t0 >= after
+    return check, calls
+
+
+async def test_boot_wait_keeps_waiting_while_the_spawned_server_is_alive():
+    """살아 있는(=부팅 중) 서버는 기본 예산 뒤에도 `alive_cap` 까지 기다려 성공한다.
+    뮤테이션 반증: 연장 조건(`alive and now < hard`)을 지우면 기본 예산(0.1s)에서 False."""
+    from pytmuxlib import launcher as L
+    check, _ = _clock_check(0.4)
+    with harness.patched(L.proc, spawned_alive=lambda pid: True):
+        assert L._poll_until(check, polls=5, interval=0.02, pid=4242, alive_cap=5.0) is True
+    # 생사를 모르면(pid 없음) 종전 그대로 기본 예산에서 끝난다.
+    check, _ = _clock_check(0.4)
+    assert L._poll_until(check, polls=5, interval=0.02, pid=None, alive_cap=5.0) is False
+
+
+async def test_boot_wait_stops_at_once_when_the_spawned_server_died():
+    """죽은 서버는 예산이 남았어도 바로 끝낸다 — 단 끝내기 전에 한 번 더 묻는다(다른 주인이
+    그 엔드포인트에 섰을 수 있다)."""
+    import time
+    from pytmuxlib import launcher as L
+    check, calls = _clock_check(999)
+    t0 = time.monotonic()
+    with harness.patched(L.proc, spawned_alive=lambda pid: False):
+        assert L._poll_until(check, polls=500, interval=0.02, pid=4242, alive_cap=30.0) is False
+    assert time.monotonic() - t0 < 2.0, "죽은 서버를 예산 끝까지 기다렸다"
+    assert len(calls) == 2, calls
+    answers = iter([False, True])
+    with harness.patched(L.proc, spawned_alive=lambda pid: False):
+        assert L._poll_until(lambda: next(answers), polls=500, interval=0.02, pid=4242) is True
+
+
+async def test_start_server_waits_on_the_spawned_pid_and_names_it_on_failure():
+    """호출부 단언: `run_start_server` 가 띄운 pid 와 상한을 대기에 넘기고, 실패하면 boot.log 가
+    비었어도 그 프로세스의 생사를 사유로 싣는다(종전 = 「서버 기동 실패」 한 줄)."""
+    import io
+    import contextlib
+    from pytmuxlib import launcher as L
+    seen = {}
+
+    def wait(sp, **kw):
+        seen.update(kw)
+        return False
+    with tempfile.TemporaryDirectory() as d:
+        sock = os.path.join(d, "s.sock")
+        for alive, needle in ((True, "아직 살아 있습니다"), (False, "인증 전에 종료됐습니다")):
+            seen.clear()
+            err = io.StringIO()
+            with harness.patched(L, spawn_server=lambda sp: 4242,
+                                 server_auth_ok=lambda *a, **k: False, wait_server_authed=wait):
+                with harness.patched(L.proc, spawned_alive=lambda pid: alive):
+                    with harness.patched(L.ipc, probe=lambda *a, **k: False):
+                        with contextlib.redirect_stderr(err):
+                            assert L.run_start_server(sock) == 1
+            assert seen.get("pid") == 4242 and seen.get("alive_cap") == L._BOOT_ALIVE_CAP, seen
+            assert "pid 4242" in err.getvalue() and needle in err.getvalue(), err.getvalue()
+
+
+async def test_other_autostart_paths_pass_the_spawned_pid_to_the_wait():
+    """호출부 단언(pytmux-839): `ensure_server` 는 pid 와 상한을, 원격 `stdio-proxy` 는 pid 만
+    (상한 없이 — 로컬 측 핸드셰이크 15s 가 그 예산 위에 있다) 대기에 넘기고, 실패 문구에
+    그 프로세스의 생사를 싣는다."""
+    import io
+    import contextlib
+    from pytmuxlib import launcher as L
+    seen = {}
+
+    def wait(sp, **kw):
+        seen.update(kw)
+        return False
+    old_env = os.environ.pop("PYTMUX_NO_REMOTE_AUTOSTART", None)
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            sock = os.path.join(d, "s.sock")
+            err = io.StringIO()
+            with harness.patched(L, spawn_server=lambda sp: 4242, wait_server=wait):
+                with harness.patched(L.proc, spawned_alive=lambda pid: False):
+                    with harness.patched(L.ipc, probe=lambda *a, **k: False):
+                        with contextlib.redirect_stderr(err):
+                            try:
+                                L.ensure_server(sock)
+                            except SystemExit as e:
+                                assert e.code == 1, e.code
+                            else:
+                                raise AssertionError("ensure_server 가 실패에 나가지 않았다")
+            assert seen.get("pid") == 4242 and seen.get("alive_cap") == L._BOOT_ALIVE_CAP, seen
+            assert "pid 4242" in err.getvalue(), err.getvalue()
+            seen.clear()
+            err = io.StringIO()
+            with harness.patched(L, spawn_server=lambda sp: 4242, wait_server_authed=wait):
+                with harness.patched(L.proc, spawned_alive=lambda pid: False):
+                    with harness.patched(L.ipc, probe=lambda *a, **k: False):
+                        with contextlib.redirect_stderr(err):
+                            assert L.run_stdio_proxy(sock) == 1
+            assert seen.get("pid") == 4242 and not seen.get("alive_cap"), seen
+            assert "pid 4242" in err.getvalue(), err.getvalue()
+    finally:
+        if old_env is not None:
+            os.environ["PYTMUX_NO_REMOTE_AUTOSTART"] = old_env
+
+
+async def test_spawned_alive_tracks_a_real_child_and_reaps_it():
+    """`proc.spawned_alive` 를 진짜 자식으로 잰다: 살아 있으면 True, 끝나면 False.
+    POSIX 에서 거두지 않은 자식은 좀비라 `is_alive`(kill 0)는 끝난 뒤에도 True 다 — 그 함정을
+    여기서 잰다(그러면 죽은 서버를 상한 30초 내내 기다린다)."""
+    import sys
+    import time
+    from pytmuxlib import proc
+    assert proc.spawned_alive(None) is None and proc.spawned_alive(0) is None
+    pid = proc.spawn_detached([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert proc.spawned_alive(pid) is True
+    finally:
+        proc.terminate(pid, force=True)          # 방금 내가 띄운 pid 하나만
+    deadline = time.monotonic() + 15
+    while proc.spawned_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert proc.spawned_alive(pid) is False, "끝난 자식을 살아 있다고 본다"
+    # 스스로 곧 끝나는 자식(좀비가 되는 쪽)
+    pid = proc.spawn_detached([sys.executable, "-c", "pass"])
+    deadline = time.monotonic() + 15
+    while proc.spawned_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert proc.spawned_alive(pid) is False, "스스로 끝난 자식을 살아 있다고 본다(좀비?)"
 
 
 async def test_start_server_is_wired_into_the_cli():

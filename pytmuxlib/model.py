@@ -1025,6 +1025,7 @@ class Pane:
         screen.on_erase_display = self._on_erase_display
         screen.on_scroll_down = self._on_scroll_down
         screen.on_scroll_up_region = self._on_scroll_up_region
+        screen.on_region_scroll_up = self._on_region_scroll_up
         screen.bell = self._on_bell
         return screen
 
@@ -1037,6 +1038,7 @@ class Pane:
         screen.on_erase_display = self._on_erase_display
         screen.on_scroll_down = self._on_scroll_down
         screen.on_scroll_up_region = self._on_scroll_up_region
+        screen.on_region_scroll_up = self._on_region_scroll_up
         screen.bell = self._on_bell
         return screen
 
@@ -1286,6 +1288,14 @@ class Pane:
         if eng is None:
             return
         eng.scroll_up_region(self.alt_active, self.screen.scrolled, top, bottom, n)
+
+    def _on_region_scroll_up(self, top: int, bottom: int, n: int) -> None:
+        """화면 훅 ``on_region_scroll_up`` — 화면 전체가 아닌 영역의 LF·SU 에 영역 밖 배치를 제자리에
+        둔다(``kittygfx.region_scroll_up``)."""
+        eng = self.gfx
+        if eng is None or eng.empty:
+            return
+        eng.region_scroll_up(self.alt_active, self.screen.scrolled, top, bottom, n)
 
     def gfx_wire(self) -> list:
         """S2 ``img-place`` 의 배치 목록 — 지금 보이는 화면(main/alt) 층만, ``top`` 과 같은

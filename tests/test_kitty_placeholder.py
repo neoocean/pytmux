@@ -5,7 +5,11 @@
 **기존 와이어**의 보통 배치(한 줄짜리 · ``src`` = 그 칸들의 그림 조각)로 나간다 — 줄/열 분음 부호 ·
 왼쪽 잇기 · 전경색(24비트·256색) = 그림 id · 셋째 분음 부호 = 최상위 바이트 · 밑줄색 = 배치 id ·
 맞춤(종횡비·가운데) ③ 스크롤·스크롤백·접힘·영속이 글과 함께 맞는다 ④ 분음 부호 표가 규칙을 지킨다
-⑤ sixel 은 글·지우기가 덮으면 지워지고(kitty 는 그대로) ⑥ RI·SD 는 배치를 함께 내린다.
+⑤ sixel 은 글·지우기가 덮으면 지워지고(kitty 는 그대로) ⑥ RI·SD 는 배치를 함께 내린다
+⑦ 풀리는 플레이스홀더 글리프는 빈칸으로 나간다 ⑧ tmux 통과 봉투를 벗긴다 ⑨ IL/DL·ICH/DCH
+⑩ IL/DL·RI/SD 가 그 아래 글을 가르는 sixel 은 지운다(kitty 는 앵커 규칙 그대로)
+⑪ 배치를 잃은 sixel 은 그 자리에서 놓고, 부분 영역 스크롤은 영역 밖 배치를 제자리에 둔다
+⑫ 상대 배치(P/Q/H/V) — 부모 자리 + 오프셋 · 부모를 따라 움직이고 사라진다 · kitty 오류 이름.
 
 뮤테이션 반증(실측 · 보고에 기록): ``_place`` 의 ``U`` 갈래 제거 · ``gfx_wire`` 의 플레이스홀더 합치기
 제거 · ``_fold_img_wire`` 의 플레이스홀더 합치기 제거 · ``_on_sixel`` 의 훅 꽂기 제거 · 지우기 훅 제거 ·
@@ -318,7 +322,7 @@ def test_virtual_survives_restart_export():
     _put_virtual(p)
     d = p.gfx_export([kittygfx.PERSIST_MAX_BYTES])
     assert d["main"]["virtual"] == [{"image_id": 42, "pid": 0, "cols": 4, "rows": 2, "z": 0,
-                                     "src": [0, 0, 40, 40]}]
+                                     "src": [0, 0, 40, 40], "uid": 1}]
     q = _pane()
     q.gfx_restore(d)
     assert q.gfx.layer(False).virtual[(42, 0)].rows == 2
@@ -675,3 +679,379 @@ def test_ich_dch_elsewhere_keep_sixel_and_never_touch_kitty():
     _kitty_at(p, 2, 3)
     p.feed(b"[2;1H[3@[2;1H[5P")
     assert len(p.gfx.placements()) == 1, "kitty 배치는 ICH/DCH 에 그대로"
+
+
+# ── ⑩ 후속 3회차: 남은 뮤테이션 메우기 · IL/DL 이 가르는 sixel ────────────────
+
+def test_tmux_passthrough_junk_after_a_split_intro_is_still_dropped():
+    """봉투 머리 ``tmux;`` 가 조각 경계에 갈려 와도 그 뒤 글자를 알맹이로 센다 — 알맹이 앞의
+    잡글자(``zzz``)를 머리 몫으로 잘라 먹으면 잡글자 붙은 봉투가 그림으로 통과한다."""
+    data = b"ab" + T(b"zzz" + _kitty_img()) + b"cd"
+    for cut in range(1, len(data)):
+        p = _pane()
+        p.feed(data[:cut])
+        p.feed(data[cut:])
+        assert p.gfx is None or p.gfx.placements() == [], cut
+        assert _row_text(p).startswith("abcd"), cut
+
+
+def test_tmux_passthrough_needs_only_the_apc_hook_for_kitty():
+    """DCS 머리는 ``dcs_hook`` 이 없어도 ``apc_hook`` 만 있으면 본다(봉투 안 kitty 는 APC 다).
+    sixel 알맹이는 그때 조용히 버려진다(받을 훅이 없다)."""
+    p = _pane()
+    p._tok.dcs_hook = None
+    p.feed(b"ab" + T(_kitty_img()) + b"cd")
+    assert len(p.gfx.placements()) == 1
+    q = _pane()
+    q._tok.dcs_hook = None
+    q.feed(b"ab" + T(S()) + b"cd")
+    assert q.gfx is None or q.gfx.placements() == []
+    assert _row_text(q).startswith("abcd")
+
+
+def test_hidden_placeholder_keeps_its_link():
+    """빈칸으로 보내도 OSC 8 링크는 칸의 성질이라 남는다(``_ph_blank_key``)."""
+    p = _pane()
+    _put_virtual(p)
+    p.feed(("\x1b]8;;https://example.com/\x1b\\\x1b[38;5;42m" + cells(0, 4)
+            + "\x1b[m\x1b]8;;\x1b\\").encode())
+    rows, _ = p.render(True)
+    t, st = rows[0][0]
+    assert t == "    " and st.get("ln"), "링크가 빈칸에서 빠졌다"
+
+
+def test_dl_that_deletes_a_sixel_frees_its_pixels():
+    p = _sixel_pane()                                # 화면 줄 1-3
+    p.feed(b"\x1b[2;1H\x1b[M")                       # 앵커 줄을 지운다 → 앵커가 영역 위로
+    assert p.gfx.placements() == [] and p.gfx.images() == {}, "버린 sixel 의 픽셀이 남았다"
+
+
+def test_il_dl_drop_a_sixel_whose_text_they_split():
+    """sixel 은 «글이 덮으면 지운다» — IL/DL 이 그 아래 글의 일부만 밀면 같은 일이다(tmux 는
+    ``[cy, rlower]`` 의 그림을 지운다). 통째로 범위 안이면 종전대로 옮긴다."""
+    for seq in (b"\x1b[3;1H\x1b[L",                 # 커서가 그림 가운데 줄 — 위쪽 줄은 그대로
+                b"\x1b[3;1H\x1b[M",
+                b"\x1b[1;3r\x1b[1;1H\x1b[L",          # 영역 바닥(화면 2)이 그림을 가른다
+                b"\x1b[1;3r\x1b[1;1H\x1b[M"):              # 같은 갈림을 DL 로
+        p = _sixel_pane()
+        p.feed(seq)
+        assert p.gfx.placements() == [] and p.gfx.images() == {}, seq
+    p = _sixel_pane(rows=5)                          # 그림 1-3 · 바닥 4
+    p.feed(b"\x1b[1;1H\x1b[L")                       # 꼬리가 바닥(4)까지 — 통째로 남는다
+    assert _rows(p) and _rows(p)[0][1] == 2
+    p = _sixel_pane(rows=5)
+    p.feed(b"\x1b[1;1H\x1b[2L")                      # 꼬리(3+2)가 바닥을 넘는다 — 글이 밀려 나갔다
+    assert p.gfx.placements() == []
+
+
+def test_reverse_scroll_also_drops_a_sixel_pushed_past_the_bottom():
+    p = _sixel_pane(rows=5)
+    p.feed(b"\x1b[1;1H\x1b[2T")                      # SD 2 — 꼬리가 바닥을 넘는다
+    assert p.gfx.placements() == []
+    p = _sixel_pane(rows=5)
+    p.feed(b"\x1b[1;1H\x1bM")                        # RI 1 — 꼬리가 바닥에 닿을 뿐
+    assert [r for _i, r in _rows(p)] == [2]
+
+
+def test_split_rule_is_sixel_only_kitty_keeps_its_anchor_rule():
+    p = _pane(rows=8)
+    p.feed(b"\x1b[2;1H" + G(b"a=T,f=100,i=5,c=1,r=3,C=1,q=2", _png()))   # 화면 1-3
+    p.feed(b"\x1b[3;1H\x1b[L")                       # 앵커 위 · 가운데 줄에서 IL
+    assert _rows(p) == [(5, 1)], "kitty 는 앵커가 범위 밖이면 그대로"
+    p.feed(b"\x1b[1;1H\x1b[6L")                      # 앵커는 범위 안 · 꼬리는 바닥을 넘는다
+    assert _rows(p) == [(5, 7)], "kitty 는 앵커만 본다(종전 규칙)"
+
+
+# ── ⑪ 후속 4회차 검수: 배치를 잃은 sixel 은 그 자리에서 놓는다 · 부분 영역 스크롤 ─────────
+
+def test_every_drop_path_frees_the_orphan_sixel_pixels():
+    """sixel 그림은 앱이 다시 부를 id 가 없다 — 배치를 잃는 즉시 쓰레기다. ED 2 · ``a=d`` 소문자 ·
+    스크롤백 밖 prune 이 다음 sixel 을 기다리지 않고 놓는지(종전엔 셋 다 남았다)."""
+    for seq in (b"\x1b[2J", G(b"a=d,d=a,q=2")):
+        p = _sixel_pane()
+        p.feed(seq)
+        assert p.gfx.placements() == [] and p.gfx.images() == {} and p.gfx.used == 0, seq
+    eng = ImageEngine(budget=ByteBudget())
+    eng.put_sixel(20, 40, b"\x00" * (20 * 40 * 4), Ctx(y=0, scrolled=0))
+    assert eng.prune(False, scrolled=50, history_len=10) == 1
+    assert eng.images() == {} and eng.used == 0
+
+
+def _screen_rows(p):
+    p.render(True)
+    return sorted((x["row"] - p._last_top) for x in p.gfx_wire())
+
+
+def test_partial_region_lf_and_su_keep_placements_outside_the_region():
+    """영역(DECSTBM 3-8 줄 = 화면 2-7)만 스크롤하면 영역 밖(머리 0 줄 · 바닥 9 줄) 배치는 제자리다 —
+    카운터 앵커만으로는 전부 한 줄 올라갔다(종전 결함)."""
+    for scroll in (b"\x1b[8;1H\n", b"\x1b[1S"):
+        p = _pane(rows=10)
+        for r in (1, 5, 10):
+            _kitty_at(p, r)
+        p.feed(b"\x1b[3;8r" + scroll)
+        assert _rows(p) == [(1, 0), (5, 3), (10, 9)], scroll
+        assert _screen_rows(p) == [0, 3, 9], scroll
+
+
+def test_partial_region_drops_what_leaves_its_top_unless_top_is_the_screen_top():
+    p = _pane(rows=10)
+    _kitty_at(p, 3)                                  # 영역 맨 윗줄(화면 2)
+    p.feed(b"\x1b[3;8r\x1b[1S")
+    assert p.gfx.placements() == [], "영역 위로 나갔다 — 머리 줄 자리에 서면 안 된다"
+    p = _pane(rows=10, history=100)
+    _kitty_at(p, 1)
+    _kitty_at(p, 10)
+    p.feed(b"\x1b[1;8r\x1b[1S")                     # 영역 위가 화면 위 — 스크롤백과 이어진다
+    assert _rows(p) == [(1, -1), (10, 9)], "스크롤백으로 · 바닥(영역 밖)은 제자리"
+
+
+def test_partial_region_drops_a_sixel_it_splits_and_keeps_one_it_moves_whole():
+    p = _sixel_pane(rows=10)                         # 화면 1-3
+    p.feed(b"\x1b[3;8r\x1b[1S")                     # 영역 2-7 — 그림 머리(1)는 영역 밖
+    assert p.gfx.placements() == [] and p.gfx.images() == {}
+    p = _pane(rows=10)
+    p.feed(b"\x1b[4;3H" + S())                       # 화면 3-5 — 통째로 영역 2-7 안
+    p.feed(b"\x1b[3;8r\x1b[1S")
+    assert [r for _i, r in _rows(p)] == [2]
+    p = _sixel_pane(rows=10)                         # 화면 1-3 — 통째로 영역 밖(위)
+    p.feed(b"\x1b[5;9r\x1b[2S")
+    assert [r for _i, r in _rows(p)] == [1]
+
+
+def test_partial_region_on_the_alt_screen_too():
+    p = _pane(rows=10)
+    p.feed(b"\x1b[?1049h")
+    _kitty_at(p, 1)
+    p.feed(b"\x1b[3;8r\x1b[8;1H\n")
+    [pl] = p.gfx.placements(alt=True)
+    assert pl.abs_row - p.screen.scrolled == 0
+
+
+# ── ⑫ 상대 배치(P/Q/H/V — 스펙 «Relative placements» · kitty graphics.c) ─────────
+
+def _replies():
+    """응답(kitty ``_G…``)을 패널 pty 로 — 이 상자(Windows)에서는 기본으로 막혀 있다."""
+    from harness import patched
+    from pytmuxlib import model
+    return patched(model, REPLY_TO_CHILD=True)
+
+
+def _parent(p, at=b"\x1b[3;4H", keys=b"a=T,f=100,i=1,p=1,c=2,r=2,C=1,q=2"):
+    p.feed(at + G(keys, _png()))
+
+
+def _child_img(p, iid=2):
+    p.feed(G(b"a=t,f=100,i=%d,q=2" % iid, _png(20, 20)))
+
+
+def _at(p):
+    """화면 (그림 id, 화면 줄, 열) — 와이어에서 읽는다(상대 배치는 와이어에서만 자리가 풀린다)."""
+    ids = {img.hash: iid for iid, img in p.gfx.images().items()}
+    return sorted((ids[x["hash"]], x["row"] - p._last_top, x["col"]) for x in wire(p))
+
+
+def test_relative_placement_sits_at_parent_plus_offset_and_never_moves_the_cursor():
+    with _replies():
+        p = _pane()
+        _parent(p)                                       # 화면 (2, 3)
+        _child_img(p)
+        p.feed(b"\x1b[7;9H" + G(b"a=p,i=2,p=7,P=1,Q=1,H=5,V=-1,c=1,r=1"))   # C 없음
+        assert (p.screen.cursor.y, p.screen.cursor.x) == (6, 8), "상대 배치는 커서를 안 옮긴다"
+        assert _at(p) == [(1, 2, 3), (2, 1, 8)]
+        assert b"i=2,p=7;OK" in p.pty.out
+
+
+def test_relative_placement_follows_its_parent():
+    p = _pane(rows=10)
+    _parent(p)
+    _child_img(p)
+    p.feed(b"\x1b[10;1H" + G(b"a=p,i=2,p=7,P=1,Q=1,H=1,V=4,c=1,r=1,q=2"))   # 화면 (6, 4)
+    p.feed(b"\x1b[5;1H\x1b[L")                       # IL 은 부모 아래 — 부모도 자식도 그대로
+    #   (자식이 생길 때 커서는 바닥 줄 — 그 줄을 자식 «자기 자리» 로 밀면 바닥 밖으로 나가 버려진다)
+    assert _at(p) == [(1, 2, 3), (2, 6, 4)], "자식은 자기 자리로 밀리지 않는다(부모를 따른다)"
+    p.feed(b"\x1b[1;1H\x1b[2L")                      # 부모가 두 줄 내려간다
+    assert _at(p) == [(1, 4, 3), (2, 8, 4)]
+    p.feed(b"\x1b[10;1H\n\n")                       # 스크롤
+    assert _at(p) == [(1, 2, 3), (2, 6, 4)]
+    p.feed(b"\x1b[1;20H" + G(b"a=p,i=1,p=1,c=2,r=2,C=1,q=2"))   # 부모를 다시 놓는다
+    assert _at(p) == [(1, 0, 19), (2, 4, 20)], "다시 놓은 부모 = 같은 배치 — 자식이 따라온다"
+
+
+def test_deleting_the_parent_deletes_the_child_and_its_lonely_image():
+    p = _pane()
+    _parent(p)
+    _child_img(p)
+    p.feed(G(b"a=p,i=2,p=7,P=1,Q=1,c=1,r=1,q=2"))
+    p.feed(G(b"a=d,d=i,i=1,q=2"))
+    assert p.gfx.placements() == [] and 2 not in p.gfx.images(), "자식 · 그 그림(배치가 없다)"
+    assert 1 in p.gfx.images(), "부모 그림은 소문자 d=i 라 남는다"
+    _parent(p)
+    _child_img(p)
+    p.feed(G(b"a=p,i=2,p=7,P=1,Q=1,c=1,r=1,q=2") + G(b"a=p,i=2,p=8,c=1,r=1,C=1,q=2"))
+    p.feed(G(b"a=d,d=i,i=1,q=2"))
+    assert [pl.pid for pl in p.gfx.placements()] == [8] and 2 in p.gfx.images(), \
+        "자식 그림은 다른 배치가 있으면 남는다"
+
+
+def test_parent_lost_by_retransmit_or_eviction_takes_the_child_at_once():
+    p = _pane()
+    _parent(p)
+    _child_img(p)
+    p.feed(G(b"a=p,i=2,p=7,P=1,Q=1,c=1,r=1,q=2"))
+    p.feed(G(b"a=t,f=100,i=1,q=2", _png()))          # 같은 id 재전송 = 옛 배치가 사라진다
+    assert p.gfx.placements() == [] and 2 not in p.gfx.images()
+    from harness import patched
+    with patched(kittygfx, MAX_PLACEMENTS=3):
+        q = _pane()
+        _parent(q)
+        _child_img(q)
+        q.feed(G(b"a=p,i=2,p=7,P=1,Q=1,c=1,r=1,q=2"))
+        q.feed(G(b"a=p,i=2,p=8,c=1,r=1,C=1,q=2") + G(b"a=p,i=2,p=9,c=1,r=1,C=1,q=2"))
+        assert sorted(pl.pid for pl in q.gfx.placements()) == [8, 9], \
+            "가장 오래된 배치(부모)가 밀려나면 그 자식도"
+
+
+def test_ed2_clears_a_child_on_screen_whose_parent_is_in_scrollback():
+    p = _pane(rows=6, history=100)
+    _parent(p, at=b"\x1b[1;1H")                      # 화면 0
+    _child_img(p)
+    p.feed(G(b"a=p,i=2,p=7,P=1,Q=1,V=5,c=1,r=1,q=2"))  # 화면 5
+    p.feed(b"\x1b[6;1H\n\n\n")                       # 부모 → 스크롤백 -3 · 자식 → 화면 2
+    p.feed(b"\x1b[2J")
+    assert [pl.image_id for pl in p.gfx.placements()] == [1], "자식은 화면에 보였다 — 지운다"
+
+
+def test_chain_follows_and_cascades():
+    p = _pane()
+    _parent(p)
+    _child_img(p)
+    p.feed(G(b"a=p,i=2,p=1,P=1,Q=1,H=2,c=1,r=1,q=2"))
+    p.feed(G(b"a=p,i=2,p=2,P=2,Q=1,V=1,c=1,r=1,q=2"))
+    assert _at(p) == [(1, 2, 3), (2, 2, 5), (2, 3, 5)]
+    p.feed(b"\x1b[1;1H\x1b[2J")                      # ED 2 — 부모가 지워지면 사슬 전체
+    assert p.gfx.placements() == []
+
+
+def test_relative_errors_are_kittys():
+    def reply(p, keys):
+        p.pty.out = b""
+        with _replies():
+            p.feed(G(keys))
+        return p.pty.out
+
+    p = _pane()
+    _child_img(p)
+    assert b"ENOPARENT" in reply(p, b"a=p,i=2,p=7,P=1,c=1,r=1"), "부모 그림이 없다"
+    p.feed(G(b"a=t,f=100,i=1,q=2", _png()))
+    assert b"ENOPARENT" in reply(p, b"a=p,i=2,p=7,P=1,c=1,r=1"), "부모 그림에 배치가 없다"
+    _parent(p)
+    assert b"ENOPARENT" in reply(p, b"a=p,i=2,p=7,P=1,Q=9,c=1,r=1"), "그런 부모 배치가 없다"
+    assert b"EINVAL" in reply(p, b"a=p,i=1,p=1,P=1,Q=1"), "자기 자신"
+    assert b"i=2,p=7;OK" in reply(p, b"a=p,i=2,p=7,P=1,Q=1,c=1,r=1")
+    out = reply(p, b"a=p,i=1,p=1,P=2,Q=7,c=1,r=1")
+    assert b"ECYCLE" in out, out
+    assert _at(p)[0] == (1, 2, 3), "거절한 다시 놓기는 부모를 안 건드린다"
+    assert b"EINVAL" in reply(p, b"a=p,i=2,p=9,U=1,P=1,Q=1"), "가상 배치는 상대가 못 된다"
+    assert p.gfx.layer(False).virtual == {}
+    p.feed(S())
+    [six] = [i for i, img in p.gfx.images().items() if img.sixel]
+    assert b"ENOPARENT" in reply(p, b"a=p,i=2,p=9,P=%d" % six), "sixel 은 부모가 못 된다"
+
+
+def test_relative_chain_depth_is_eight():
+    with _replies():
+        p = _pane()
+        _parent(p)
+        _child_img(p)
+        p.feed(G(b"a=p,i=2,p=1,P=1,Q=1,c=1,r=1,q=2"))
+        for k in range(2, 9):
+            p.feed(G(b"a=p,i=2,p=%d,P=2,Q=%d,c=1,r=1,q=2" % (k, k - 1)))
+        assert len(p.gfx.placements()) == 9, "부모 하나 + 8 단"
+        p.pty.out = b""
+        p.feed(G(b"a=p,i=2,p=9,P=2,Q=8,c=1,r=1"))
+        assert b"ETOODEEP" in p.pty.out and len(p.gfx.placements()) == 9
+
+
+def test_relative_without_Q_binds_to_the_oldest_placement():
+    p = _pane()
+    _parent(p, at=b"\x1b[2;2H", keys=b"a=T,f=100,i=1,p=5,c=1,r=1,C=1,q=2")
+    _parent(p, at=b"\x1b[6;6H", keys=b"a=p,i=1,p=3,c=1,r=1,C=1,q=2")
+    _child_img(p)
+    p.feed(G(b"a=p,i=2,p=7,P=1,V=1,c=1,r=1,q=2"))
+    assert (2, 2, 1) in _at(p), "Q 없음 = 그 그림의 가장 오래된 배치(kitty vt_first)"
+
+
+def test_negative_offset_is_clipped_at_the_left_edge_and_range_checked():
+    with _replies():
+        p = _pane()
+        _parent(p, at=b"\x1b[3;2H")                      # 열 1
+        _child_img(p)
+        p.feed(G(b"a=p,i=2,p=7,P=1,Q=1,H=-2,c=4,r=1,q=2"))   # 열 -1 · 4칸 → 0열부터 3칸
+        [w] = [x for x in wire(p) if x["hash"] == p.gfx.images()[2].hash]
+        assert (w["col"], w["cols"], w["src"]) == (0, 3, [5, 0, 15, 20])
+        p.feed(G(b"a=p,i=2,p=8,P=1,Q=1,H=-9,c=4,r=1,q=2"))   # 통째로 왼쪽 밖
+        assert len([x for x in wire(p) if x["hash"] == p.gfx.images()[2].hash]) == 1
+        p.feed(G(b"a=p,i=2,p=9,P=1,Q=1,H=-2147483649,c=1,r=1,q=2"))   # 32비트 밖 = 깨진 명령
+        p.feed(G(b"a=p,i=2,p=10,P=1,Q=1,V=-2147483648,c=1,r=1,q=2"))  # 32비트 안 = 받는다
+        assert sorted(pl.pid for pl in p.gfx.placements() if pl.image_id == 2) == [7, 8, 10]
+        assert len([x for x in wire(p) if x["hash"] == p.gfx.images()[2].hash]) == 1, \
+            "창 밖으로 먼 자식은 와이어에 안 싣는다"
+
+
+def test_virtual_parent_positions_the_child_at_the_placeholders_corner():
+    p = _pane()
+    _put_virtual(p)                                  # i=42 · 4×2 칸
+    p.feed(("\x1b[3;6H\x1b[38;5;42m" + cells(0, 4) + "\x1b[4;6H" + cells(1, 4)
+            + "\x1b[m").encode())
+    _child_img(p)
+    p.feed(b"\x1b[9;1H" + G(b"a=p,i=2,p=7,P=42,H=1,V=2,c=1,r=1,q=2"))
+    assert (2, 4, 6) in _at(p), "부모 자리 = 플레이스홀더 칸들의 최소 행·열"
+    _put_virtual(p, b"a=p,i=42,U=1,c=4,r=2,q=2")      # 가상 부모를 다시 놓는다 = 같은 배치
+    assert (2, 4, 6) in _at(p), "다시 놓은 가상 부모의 자식은 남는다"
+    assert p.gfx.visible(Ctx(lines=10, scrolled=p.screen.scrolled)) == [], \
+        "화면 자리로는 안 잡힌다(가상 뿌리)"
+    p.feed(G(b"a=d,d=a,q=2"))
+    assert (2, 4, 6) in _at(p), "d=a(자리로 지우기)는 가상 뿌리 자식에 안 닿는다"
+    p.feed(G(b"a=d,d=i,i=42,q=2"))
+    assert all(i != 2 for i, _r, _c in _at(p)) and 2 not in p.gfx.images()
+
+
+def test_relative_survives_restart_and_an_orphan_does_not():
+    p = _pane()
+    _parent(p)
+    _child_img(p)
+    p.feed(G(b"a=p,i=2,p=7,P=1,Q=1,H=3,V=1,c=1,r=1,q=2"))
+    d = p.gfx_export([kittygfx.PERSIST_MAX_BYTES])
+    q = _pane()
+    q.gfx_restore(d)
+    q.feed(b"\x1b[1;1H\x1b[L")
+    assert _at(q) == [(1, 3, 3), (2, 4, 6)], "고리째 되살아나 부모를 따른다"
+    bad = json.loads(json.dumps(d))
+    bad["main"]["placements"] = [x for x in bad["main"]["placements"] if x["image_id"] != 1]
+    r = _pane()
+    r.gfx_restore(bad)
+    assert r.gfx.placements() == [], "부모가 빠진 자식은 복원하지 않는다"
+    cyc = json.loads(json.dumps(d))
+    root = [x for x in cyc["main"]["placements"] if x["image_id"] == 1][0]
+    kid = [x for x in cyc["main"]["placements"] if x["image_id"] == 2][0]
+    root.update(parent=kid["uid"], h=0, v=0)
+    s = _pane()
+    s.gfx_restore(cyc)
+    assert s.gfx.placements() == [], "변조로 만든 고리는 버린다"
+
+
+def test_prune_and_far_right_children_follow_the_parent_not_their_own_cursor():
+    """상대 배치는 «자기 자리» 가 없다 — 만들 때의 커서 줄로 스크롤백 밖 판정을 하면 부모가 남았는데
+    자식만 사라진다. 오른쪽으로 너무 먼(u16 밖) 자식은 와이어에 안 싣는다."""
+    eng = ImageEngine(budget=ByteBudget(), display_ok=lambda: True)
+    png = base64.b64encode(_png()).decode()
+    eng.handle("a=T,f=100,i=1,p=1,c=1,r=1,C=1,q=2;" + png, Ctx(y=5, lines=6))
+    eng.handle("a=t,f=100,i=2,q=2;" + png, Ctx())
+    eng.handle("a=p,i=2,p=7,P=1,Q=1,V=-1,c=1,r=1,q=2", Ctx(y=0, lines=6))
+    eng.prune(False, scrolled=3, history_len=2)       # 바닥 = 절대 줄 1 — 자식 자리는 4
+    assert sorted(pl.image_id for pl in eng.placements()) == [1, 2]
+    eng.handle("a=p,i=2,p=8,P=1,Q=1,H=70000,c=1,r=1,q=2", Ctx(lines=6))
+    w = eng.wire_placements(False, 3, 2, 2, 6)
+    assert sorted(x["col"] for x in w) == [0, 0], "u16 밖 열은 안 싣는다"
+

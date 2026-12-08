@@ -7,11 +7,12 @@
 //! # 창 하나의 일생
 //!
 //! 1. **연다** — 첫 창은 `main` 이 세우고 [`adopt`] 로 등록한다. 둘째부터는 [`open_new`] 가
-//!    같은 엔드포인트에 **새 접속**을 열고(서버는 다중 클라라 서버 변경 없음) 창을 세운 뒤,
+//!    같은 엔드포인트에 **새 접속**을 열고(서버는 다중 클라라 서버 변경 없음 · 접속은 UI 스레드
+//!    밖에서 — S5) 붙은 뒤에 창을 세우고,
 //!    그 창이 hello 를 보내자마자 **같은 세션의 새 탭**을 연다(사용자 결정 —
 //!    `SessionView::with_new_tab`). 입구는 넷이다(S4): 맥 Dock «새 윈도우» · 팔레트
 //!    `new-os-window` · 메뉴 «pytmux» 막대 `new_os_window` · 맥 `Cmd+N`/모든 OS `Ctrl+Shift+N`
-//!    (뒤의 셋은 `Action::NewOsWindow` → 세션 뷰의 창 문맥 자리에서 [`open_new`]).
+//!    (뒤의 셋은 `Action::NewOsWindow` → 세션 뷰의 창 문맥 자리에서 [`open_new_from`] — 제 창 id 로).
 //! 2. **깨움** — 창마다 **제 채널**을 제 링크에 건다(`main::wake_for` · S3). 서버가 그 창의
 //!    링크에 보낸 프레임은 그 창만 깨운다 — 한 채널을 나눠 쥐면 신호 하나가 창 하나만 깨운다.
 //! 3. **닫기 요청** — Alt+F4·작업 표시줄 «창 닫기»·맥 신호등은 상류가 `on_should_close_window`
@@ -35,6 +36,7 @@
 use std::cell::RefCell;
 
 use base::multi_window::{self as mw, CloseAction, Slots};
+use proto::ServerLink;
 use warpui::{AppContext, WindowId};
 use warpui_core::ClosedWindowData;
 use warpui_core::platform::app::ApproveTerminateResult;
@@ -166,25 +168,149 @@ pub(crate) fn window_closed(data: Option<ClosedWindowData>, ctx: &mut AppContext
     }
 }
 
+/// 새 창의 접속자 — 이름 하나로 붙는다. 기본은 [`connect_default`]이고 시험이 바꿔 끼운다
+/// (`proto::supervise::Connector` 와 같은 모양의 주입 — 시험이 지나는 길과 창이 지나는 길이 같다).
+pub(crate) type Connect = Box<dyn FnOnce(&str) -> Result<ServerLink, String> + Send>;
+
+/// 붙은 링크로 창을 세우고 그 창의 id 를 돌려준다. 기본은 [`build_window`] — 시험은 글꼴 없이
+/// 서는 뷰(`SessionView::with_font`)로 바꿔 끼운다(`SessionView::new` 는 실 글꼴 캐시를 부른다).
+pub(crate) type Build = fn(&mut AppContext, ServerLink) -> WindowId;
+
+/// 접속 스레드가 결과 없이 끝났을 때의 사유(패닉 · 스레드를 못 세웠다).
+const NO_RESULT: &str = "접속 스레드가 결과 없이 끝났다";
+
+/// 기본 접속 — 첫 창과 같은 함수다(없으면 그 자리에 띄우고 붙는다 · pytmux-586 G2).
+///
+/// 새 창 접속은 **한 줄로 선다**(S5). 종전에는 UI 스레드에서 돌아 저절로 하나씩이었는데 스레드로
+/// 옮기면 겹칠 수 있다 — 서버가 죽은 뒤 새 창을 연달아 청하면 둘이 **같은 자리에 서버를 동시에
+/// 띄우려 든다**(정본 `start-server` 둘이 겹친다 — 어느 쪽이 남는지가 겹친 차례에 달린다). 하나씩이면 둘째는 첫째가 띄운 서버에 그냥 붙는다.
+/// 기다림은 접속 스레드끼리의 일이라 창은 안 멎는다.
+fn connect_default(origin: &str) -> Result<ServerLink, String> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    proto::boot::connect_or_start_at(origin).map_err(|e| e.to_string())
+}
+
 /// 새 창을 연다 — 같은 엔드포인트에 **새 접속**, 그 창은 같은 세션의 **새 탭**을 연다.
 ///
 /// 맥의 Dock «새 윈도우»(`on_new_window_requested`)와 `Action::NewOsWindow`(팔레트·메뉴·조합키 —
-/// 세션 뷰의 창 문맥 자리 · S4)가 부른다. 데모 창(링크 없음)이면 붙을
-/// 곳이 없어 아무 일도 안 한다. 접속에 실패하면 로그에 남기고 창을 안 띄운다 — 빈 창이나
-/// 데모 창을 띄우면 «붙었다» 로 읽힌다(`main` 의 `Plan::FindOrStart` 와 같은 규칙).
+/// 세션 뷰의 창 문맥 자리 · S4)가 부른다. 데모 창(링크 없음)이면 붙을 곳이 없어 아무 일도 안 한다.
+///
+/// # ⛔ 접속은 UI 스레드 밖에서 (S5)
+///
+/// 접속은 **스레드에서** 돌고 이 함수는 곧장 돌아온다. 종전에는 여기서 동기로 붙어, 서버가
+/// 느리거나 대답이 없으면(좀비 판정 `list` 왕복 · 서버 기동 대기 최대 30초) 그동안 **모든 창**이
+/// 멎었다 — 이벤트 루프가 하나라서다. 재접속(`proto::supervise` 의 `spawn`)이 이미 같은 이유로
+/// 스레드에서 붙는다. 결과는 채널로 이 루프에 돌아오고([`arrived`]), 무엇을 할지는 `base` 의 표
+/// ([`mw::on_arrival`]) 하나다: 붙었으면 창을 세우고, 못 붙었으면 창 없이 **새 창을 청한 창의 바닥
+/// 줄**에 첫 창과 같은 글([`mw::attach_failed`])을 띄운다.
+///
+/// # 링크가 새지 않는다
+///
+/// 결과를 받을 쪽이 사라졌으면(앱이 끝나는 중 · 받는 작업이 드롭됐다) 스레드의 `send` 가
+/// 실패하며 결과를 돌려주고, 그 링크는 스레드에서 드롭된다 — `ServerLink` 의 Drop 이 소켓을
+/// 닫는다(`proto::link`). 서버에 유령 클라가 안 남는다.
 pub(crate) fn open_new(ctx: &mut AppContext) {
+    // 청한 창을 모르는 입구(맥 Dock «새 윈도우») — 앞에 있는 창을 청한 창으로 본다. 앞 창이
+    // 없으면(앱이 비활성) 실패 글은 콘솔·로그로만 간다(`Arrival::TellConsole`).
+    let requester = ctx.windows().active_window();
+    open_new_with(ctx, requester, Box::new(connect_default), build_window);
+}
+
+/// 청한 창을 **아는** 입구 — `Action::NewOsWindow`(팔레트·메뉴·조합키)는 세션 뷰의 창 문맥
+/// 자리에서 온다. 그 창 id 를 그대로 넘긴다: «앞 창» 을 OS 에 되물으면 펌프가 한 박자 늦게
+/// 도는 사이에 앞 창이 바뀌었거나(다른 창을 눌렀다) 앱이 비활성이라 `None` 이면 실패 글이
+/// 엉뚱한 창으로 가거나 아무 데도 안 보인다.
+pub(crate) fn open_new_from(ctx: &mut AppContext, requester: WindowId) {
+    open_new_with(ctx, Some(requester), Box::new(connect_default), build_window);
+}
+
+/// [`open_new`] 의 주입판 — 청한 창·접속자·창 세우기를 바꿔 끼운다(시험 — 시험 창 관리자는
+/// 앞 창을 모른다).
+pub(crate) fn open_new_with(
+    ctx: &mut AppContext,
+    requester: Option<WindowId>,
+    connect: Connect,
+    build: Build,
+) {
     let origin = REG.with(|r| r.borrow().origin.clone());
     let Some(origin) = origin else {
         log::info!("multi-window: 붙은 서버가 없다(데모) — 새 창을 열지 않는다");
         return;
     };
-    let link = match proto::boot::connect_or_start_at(&origin) {
-        Ok(link) => link,
-        Err(e) => {
-            log::warn!("multi-window: 새 창의 접속 실패 ({origin}): {e}");
+    let rx = spawn_connect(origin.clone(), connect);
+    let weak = ctx.weak_app();
+    ctx.foreground_executor()
+        .spawn(async move {
+            // 보낸 쪽이 결과 없이 사라졌다(접속 스레드 패닉 · 스레드를 못 세웠다) — 그것도
+            // 실패다. 조용히 끝내면 사용자에게는 «눌렀는데 아무 일도 안 일어났다» 다.
+            let result = rx
+                .recv()
+                .await
+                .unwrap_or_else(|_| Err(NO_RESULT.to_owned()));
+            // 앱이 이미 없다 — 결과(링크)는 여기서 드롭되고 Drop 이 소켓을 닫는다.
+            let Some(mut app) = weak.upgrade() else { return };
+            app.update(move |ctx| arrived(ctx, &origin, requester, result, build));
+        })
+        .detach();
+}
+
+/// 접속을 스레드에서 한다 — 결과는 돌려주는 채널로 한 번 온다.
+///
+/// 받는 쪽이 이미 사라졌으면 `send_blocking` 이 결과를 돌려주며 실패하고, 그 결과(링크)는 이
+/// 스레드에서 드롭된다 — 소켓이 닫힌다([`open_new`] 문서 «링크가 새지 않는다»).
+pub(crate) fn spawn_connect(
+    origin: String,
+    connect: Connect,
+) -> async_channel::Receiver<Result<ServerLink, String>> {
+    let (tx, rx) = async_channel::bounded(1);
+    let spawned = std::thread::Builder::new().name("pytmux-new-window".to_owned()).spawn(move || {
+        let result = connect(&origin);
+        // 실패 = 받는 쪽이 없다. 돌려받은 결과는 이 줄 끝에서 드롭된다(링크면 소켓이 닫힌다).
+        let _ = tx.send_blocking(result);
+    });
+    if let Err(e) = spawned {
+        // 스레드를 못 세웠다 — 보낸 쪽(`tx`)은 클로저와 함께 이미 드롭됐다. 받는 쪽은 결과 없이
+        // 끝나고([`open_new_with`] 의 `recv` 가 `Err` → 실패로 청한 창에 뜬다), 여기 사유를 남긴다.
+        log::warn!("multi-window: 새 창의 접속 스레드를 못 세웠다: {e}");
+    }
+    rx
+}
+
+/// 접속 결과가 이 루프에 돌아왔다 — 판정은 `base` 의 표([`mw::on_arrival`]) 하나다.
+fn arrived(
+    ctx: &mut AppContext,
+    origin: &str,
+    requester: Option<WindowId>,
+    result: Result<ServerLink, String>,
+    build: Build,
+) {
+    let view = requester.and_then(|w| ctx.root_view::<crate::session_view::SessionView>(w));
+    let verdict = mw::on_arrival(result.is_ok(), view.is_some());
+    let why = match result {
+        Ok(link) => {
+            // 표는 성공에 늘 `OpenWindow` 를 준다(`base` 시험이 잰다).
+            debug_assert_eq!(verdict, mw::Arrival::OpenWindow);
+            let window_id = build(ctx, link);
+            adopt(ctx, window_id);
             return;
         }
+        Err(why) => why,
     };
+    let line = mw::attach_failed(origin, &why);
+    log::warn!("multi-window: {line}");
+    match (verdict, view) {
+        (mw::Arrival::TellRequester, Some(view)) => view.update(ctx, |view, ctx| {
+            view.note_error_line(line);
+            ctx.notify();
+        }),
+        // `TellConsole` — 청한 창이 없다(맥 Dock · 그 사이 닫혔다). 콘솔 없이 띄웠으면 로그뿐이다.
+        _ => crate::console::say(&format!("{line}\n"), true),
+    }
+}
+
+/// 붙은 링크로 새 창을 세운다 — 첫 창(`main`)과 같은 깨움·펌프, 그리고 같은 세션의 **새 탭**.
+fn build_window(ctx: &mut AppContext, link: ServerLink) -> WindowId {
     // 이 창만의 깨움(S3) — 첫 창과 같은 함수다(`main::wake_for`).
     let wake = crate::wake_for(&link);
     let font_scale = base::Config::load().font_scale;
@@ -193,14 +319,13 @@ pub(crate) fn open_new(ctx: &mut AppContext) {
         crate::session_view::SessionView::new(link, ctx).with_issue_focus().with_new_tab()
     });
     crate::tell_window_the_band(ctx, window_id, font_scale);
-    adopt(ctx, window_id);
+    window_id
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::session_view::SessionView;
-    use proto::ServerLink;
     use warpui::platform::WindowStyle;
     use warpui_core::platform::app::{AppCallbackDispatcher, AppCallbacks};
 
@@ -381,8 +506,217 @@ mod tests {
         );
     }
 
-    /// S4 배선 원문 — `Action::NewOsWindow` 가 세션 뷰의 창 문맥 자리에서 **실제로 [`open_new`]** 를
-    /// 부르고, 창 조합키가 `base` 의 판정 한 곳을 지난다(맥 여부는 컴파일 대상이 정한다).
+    /// 시험 창 세우기 — 글꼴 없이 서는 뷰(`SessionView::new` 는 실 글꼴 캐시를 부른다). 나머지는
+    /// 본 [`build_window`] 와 같다: 창을 세우고 그 id 를 돌려준다(등록은 [`arrived`] 가 한다).
+    fn build_for_test(ctx: &mut AppContext, link: ServerLink) -> WindowId {
+        let (id, _) = ctx.add_window(crate::window_options(), move |_| {
+            SessionView::with_font(link, warpui::fonts::FamilyId(0))
+        });
+        id
+    }
+
+    /// 조건이 설 때까지 이 루프를 돌린다(앞의 작업 — 접속 결과를 받는 작업 — 이 그동안 돈다).
+    async fn until(app: &warpui::App, limit: std::time::Duration, cond: impl Fn(&AppContext) -> bool) -> bool {
+        let deadline = std::time::Instant::now() + limit;
+        loop {
+            if app.read(|ctx| cond(ctx)) {
+                return true;
+            }
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            warpui::r#async::Timer::after(std::time::Duration::from_millis(5)).await;
+        }
+    }
+
+    /// ★ S5 — 서버가 대답을 안 하는 동안에도 **새 창 열기는 곧장 돌아온다**, 그리고 나중에 붙으면
+    ///   **그 창이 선다**(같은 링크를 쥔 세션 뷰).
+    ///
+    /// 접속자는 시험이 문을 열 때까지 막혀 있다(응답 없는 서버). 동기 접속으로 되돌리면 첫 단언이
+    /// 영영 안 돌아오거나(문을 열 사람이 이 스레드다) 시한을 넘는다 — 그래서 문은 **시한 뒤에도**
+    /// 스스로 열린다(2초): 되돌린 판은 «2초 걸렸다» 로 빨개진다. 결과 반영 호출(`arrived` 의
+    /// `build`·`adopt`)을 지우면 둘째 단언이 빨개진다.
+    #[test]
+    fn a_new_window_does_not_freeze_the_loop_while_the_server_is_silent() {
+        warpui::App::test((), |mut app| async move {
+            let (w1, _s1) = window_with_link(&mut app);
+            register(w1);
+            set_origin(Some("/tmp/slow.sock".to_owned()));
+            let (gate_tx, gate_rx) = std::sync::mpsc::channel::<()>();
+            let (link, _tx, sent) = ServerLink::detached("/tmp/slow.sock");
+            let connect: Connect = Box::new(move |origin| {
+                assert_eq!(origin, "/tmp/slow.sock", "새 창은 첫 창의 origin 으로 붙는다");
+                // 응답 없는 서버 — 시험이 문을 열거나 2초가 지날 때까지.
+                let _ = gate_rx.recv_timeout(std::time::Duration::from_secs(2));
+                Ok(link)
+            });
+
+            let started = std::time::Instant::now();
+            app.update(|ctx| open_new_with(ctx, Some(w1), connect, build_for_test));
+            let took = started.elapsed();
+            assert!(
+                took < std::time::Duration::from_millis(200),
+                "새 창 열기가 접속을 기다렸다({took:?}) — 그동안 모든 창의 이벤트 루프가 멎는다"
+            );
+            assert_eq!(registered(), 1, "접속이 끝나기 전에 창이 섰다");
+            assert_eq!(std::sync::Arc::strong_count(&sent), 2, "링크는 아직 접속 스레드에 있다");
+
+            gate_tx.send(()).unwrap();
+            assert!(
+                until(&app, std::time::Duration::from_secs(5), |_| registered() == 2).await,
+                "접속이 끝났는데 새 창이 안 섰다 — 결과가 루프에 반영되지 않았다"
+            );
+            let w2 = app.read(|ctx| ctx.window_ids().find(|w| *w != w1)).expect("새 창");
+            assert!(
+                app.read(|ctx| ctx.root_view::<SessionView>(w2).is_some()),
+                "새 창이 세션 뷰를 안 그린다"
+            );
+            assert_eq!(
+                std::sync::Arc::strong_count(&sent),
+                2,
+                "붙은 링크가 새 창 안에 살아 있지 않다(드롭됐거나 새었다)"
+            );
+            // 새 창은 등록부에 들어가 닫기 판정의 셈에 든다 — 이제 어느 창을 닫아도 그 창만 닫힌다.
+            assert_eq!(app.read(|ctx| decide(w1, ctx)), CloseAction::CloseWindow);
+            assert_eq!(app.read(|ctx| decide(w2, ctx)), CloseAction::CloseWindow);
+        });
+    }
+
+    /// S5 — 못 붙으면 창을 **안 세우고**, 새 창을 청한 창의 바닥 줄에 첫 창과 같은 글이 뜬다.
+    #[test]
+    fn a_failed_new_window_tells_the_requesting_window_and_opens_nothing() {
+        warpui::App::test((), |mut app| async move {
+            let (w1, _s1) = window_with_link(&mut app);
+            register(w1);
+            set_origin(Some("/tmp/gone.sock".to_owned()));
+            let connect: Connect = Box::new(|_| Err("연결 거부".to_owned()));
+            app.update(|ctx| open_new_with(ctx, Some(w1), connect, build_for_test));
+            let want = mw::attach_failed("/tmp/gone.sock", "연결 거부");
+            // 바닥 줄의 한 마디 — 글과 등급.
+            let shown = |ctx: &AppContext| {
+                ctx.root_view::<SessionView>(w1)
+                    .and_then(|v| v.read(ctx, |v, _| v.live_flash_line_for_test()))
+            };
+            assert!(
+                until(&app, std::time::Duration::from_secs(5), |ctx| shown(ctx).is_some()).await,
+                "접속 실패가 청한 창에 안 보인다 — 사용자에게는 «아무 일도 안 일어났다» 다"
+            );
+            assert_eq!(
+                app.read(shown),
+                Some((want, proto::session::Severity::Error)),
+                "첫 창과 같은 글이 오류 등급으로 떠야 한다"
+            );
+            assert_eq!(registered(), 1, "못 붙었는데 창이 섰다 — 빈 창은 «붙었다» 로 읽힌다");
+            assert_eq!(app.read(|ctx| ctx.window_ids().count()), 1);
+        });
+    }
+
+    /// S5 — 접속 스레드가 **결과 없이** 죽어도(패닉) 실패로 청한 창에 뜬다. 조용히 끝내면
+    /// 사용자에게는 «눌렀는데 아무 일도 안 일어났다» 다.
+    #[test]
+    fn a_connect_thread_that_dies_is_still_reported() {
+        warpui::App::test((), |mut app| async move {
+            let (w1, _s1) = window_with_link(&mut app);
+            register(w1);
+            set_origin(Some("/tmp/panic.sock".to_owned()));
+            let connect: Connect = Box::new(|_| panic!("시험: 접속 스레드가 죽는다"));
+            app.update(|ctx| open_new_with(ctx, Some(w1), connect, build_for_test));
+            let shown = |ctx: &AppContext| {
+                ctx.root_view::<SessionView>(w1)
+                    .and_then(|v| v.read(ctx, |v, _| v.live_flash_line_for_test()))
+            };
+            assert!(
+                until(&app, std::time::Duration::from_secs(5), |ctx| shown(ctx).is_some()).await,
+                "접속 스레드가 죽었는데 청한 창에 아무것도 안 뜬다"
+            );
+            assert_eq!(
+                app.read(shown),
+                Some((mw::attach_failed("/tmp/panic.sock", NO_RESULT), proto::session::Severity::Error))
+            );
+            assert_eq!(registered(), 1, "결과 없이 창이 섰다");
+        });
+    }
+
+    /// S5 — 청한 창이 없으면(맥 Dock · 그 사이 닫혔다) 실패는 콘솔·로그로만 간다: 창도 안 서고,
+    /// **청하지 않은 창**의 바닥 줄에도 안 뜬다(엉뚱한 창의 글은 그 창의 일로 읽힌다).
+    #[test]
+    fn a_failed_new_window_without_a_requester_touches_no_window() {
+        warpui::App::test((), |mut app| async move {
+            let (w1, _s1) = window_with_link(&mut app);
+            register(w1);
+            set_origin(Some("/tmp/gone.sock".to_owned()));
+            let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+            let connect: Connect = Box::new(move |_| {
+                let _ = done_tx.send(());
+                Err("연결 거부".to_owned())
+            });
+            app.update(|ctx| open_new_with(ctx, None, connect, build_for_test));
+            done_rx.recv_timeout(std::time::Duration::from_secs(5)).expect("접속자가 안 불렸다");
+            // 결과가 루프에 닿을 틈을 준다 — 닿아도 아무 창도 안 바뀌어야 한다.
+            let _ = until(&app, std::time::Duration::from_millis(200), |_| false).await;
+            assert_eq!(
+                app.read(|ctx| ctx
+                    .root_view::<SessionView>(w1)
+                    .and_then(|v| v.read(ctx, |v, _| v.live_flash_line_for_test()))),
+                None,
+                "청하지 않은 창에 실패 글이 떴다"
+            );
+            assert_eq!(registered(), 1);
+            assert_eq!(app.read(|ctx| ctx.window_ids().count()), 1);
+        });
+    }
+
+    /// S5 — 결과를 받을 쪽이 사라졌으면(앱이 끝나는 중) 붙은 링크는 접속 스레드에서 **놓인다**
+    /// — 서버에 유령 클라가 안 남는다(`ServerLink` 의 Drop 이 소켓을 닫는다 · `tests/link_drop.rs`).
+    #[test]
+    fn a_link_that_arrives_after_the_receiver_is_gone_is_dropped() {
+        let (link, _tx, sent) = ServerLink::detached("/tmp/late.sock");
+        let (gate_tx, gate_rx) = std::sync::mpsc::channel::<()>();
+        let rx = spawn_connect(
+            "/tmp/late.sock".to_owned(),
+            Box::new(move |_| {
+                let _ = gate_rx.recv();
+                Ok(link)
+            }),
+        );
+        drop(rx); // 받는 쪽이 사라졌다
+        gate_tx.send(()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::sync::Arc::strong_count(&sent) > 1 && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            std::sync::Arc::strong_count(&sent),
+            1,
+            "받을 쪽이 없는데 링크가 살아 있다 — 그 소켓이 서버에 유령 클라로 남는다"
+        );
+    }
+
+    /// S5 배선 원문 — 본 [`open_new`] 가 **앞 창을 청한 창으로** 넘기고, 기본 접속자·창 세우기가
+    /// 첫 창과 같은 함수이며, 첫 창의 실패 글이 [`mw::attach_failed`] 와 같은 모양이다.
+    #[test]
+    fn the_real_open_new_wires_the_requester_and_the_first_window_wording() {
+        let mine = production(include_str!("multi_window.rs")).replace("\r\n", "\n");
+        for needle in [
+            "let requester = ctx.windows().active_window();\n    open_new_with(ctx, requester, Box::new(connect_default), build_window);",
+            "open_new_with(ctx, Some(requester), Box::new(connect_default), build_window);",
+            ".unwrap_or_else(|_| Err(NO_RESULT.to_owned()));",
+            "proto::boot::connect_or_start_at(origin)",
+            // 접속이 겹치면 서버를 둘이 동시에 띄운다 — 줄을 세운다.
+            "let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());\n    proto::boot::connect_or_start_at(origin)",
+            "app.update(move |ctx| arrived(ctx, &origin, requester, result, build));",
+            "let _ = tx.send_blocking(result);",
+        ] {
+            assert!(mine.contains(needle), "새 창 배선이 빠졌다: `{needle}`");
+        }
+        // 첫 창(`main` 의 `Plan::AttachTo`)의 글 — 새 창의 글과 같은 모양이어야 한다.
+        let main = production(include_str!("main.rs"));
+        assert!(main.contains("format!(\"pytmux-gui: {spec} 에 붙지 못했습니다: {e}\")"));
+        assert_eq!(mw::attach_failed("{spec}", "{e}"), "pytmux-gui: {spec} 에 붙지 못했습니다: {e}");
+    }
+
+    /// S4 배선 원문 — `Action::NewOsWindow` 가 세션 뷰의 창 문맥 자리에서 **실제로 [`open_new_from`]**
+    /// 을 **제 창 id 로** 부르고(S5), 창 조합키가 `base` 의 판정 한 곳을 지난다(맥 여부는 컴파일 대상이 정한다).
     #[test]
     fn the_new_window_action_really_opens_a_window() {
         // 세션 뷰는 본문 중간에도 `#[cfg(test)]` 손잡이가 있어 `production` 으로 자르면 짧아진다 —
@@ -390,7 +724,7 @@ mod tests {
         let view = include_str!("session_view.rs").replace("\r\n", "\n");
         for needle in [
             "Action::NewOsWindow => {\n                self.new_window_requested = true;\n                return true;",
-            "if std::mem::take(&mut self.new_window_requested) {\n            crate::multi_window::open_new(ctx);",
+            "if std::mem::take(&mut self.new_window_requested) {\n            let requester = ctx.window_id();\n            crate::multi_window::open_new_from(ctx, requester);",
             "base::multi_window::is_new_window_chord(",
             "cfg!(target_os = \"macos\"),\n        ) {\n            return Some(ViewAction::Act(base::Action::NewOsWindow));",
         ] {
