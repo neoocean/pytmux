@@ -491,6 +491,13 @@ pub static LEDGER: &[Row] = &[
     ),
     r(
         Axis::Cli,
+        "--quick",
+        Class::OsWindow,
+        "퀵 터미널 상주(pytmux-790 S1) — 전역 핫키로 화면 위에서 항상-위 창을 내린다. 정본은 남의 단말 창 안의 앱이라 OS 창도 전역 조합도 쥘 수 없다. 설정 파일 줄 `quick-terminal-hotkey`(기본 꺼짐)· `-height`·`-autohide` 도 이 모드만 읽는다(설정 판 줄이 아니라 이 대장의 설정 축에는 안 선다 — 정본 파서는 모르는 줄로 넘긴다 · 선례 `secure-keyboard-entry`)",
+        "없음 — 더하기만 한다(정본 사용자는 단말 쪽 퀘이크 기능을 쓴다)",
+    ),
+    r(
+        Axis::Cli,
         "demo",
         Class::OsWindow,
         "서버 없이 데모 화면을 띄운다(스크린샷·개발 손잡이)",

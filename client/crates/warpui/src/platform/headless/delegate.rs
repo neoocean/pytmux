@@ -184,8 +184,9 @@ impl platform::Delegate for AppDelegate {
         // Unsupported.
     }
 
-    fn register_global_shortcut(&self, _shortcut: crate::keymap::Keystroke) {
-        // Unsupported.
+    fn register_global_shortcut(&self, _shortcut: crate::keymap::Keystroke) -> anyhow::Result<()> {
+        // Unsupported -- say so instead of pretending it worked (pytmux: PROVENANCE.md section 1).
+        anyhow::bail!("global shortcuts are not supported by the headless platform")
     }
 
     fn unregister_global_shortcut(&self, _shortcut: &crate::keymap::Keystroke) {

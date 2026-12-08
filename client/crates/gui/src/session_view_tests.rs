@@ -7237,6 +7237,25 @@ fn each_window_button_does_its_own_thing() {
 }
 
 #[test]
+fn the_quick_window_close_button_hides_instead_of_quitting() {
+    // pytmux-790: 퀵 창의 × 는 숨김이다 — 창 조작 표식으로 가고, 꼬리
+    // (`quick_window::close_requested`)가 Alt+F4 와 같은 판정으로 숨긴다.
+    // 뮤테이션: `press_window_button` 의 `if !self.close_hides` 가드를 지우면 떨어진다.
+    use crate::titlebar::Button;
+
+    let (view, _tx, _sent) = harness();
+    let mut view = view.with_close_hides();
+    view.press_window_button(Button::Close);
+    assert!(!view.quit_requested(), "퀵 창의 × 가 프로세스를 끝내는 길로 샜다");
+    assert_eq!(view.window_op_for_test(), Some(Button::Close), "× 가 숨김 길로 안 갔다");
+
+    // 대조군(pytmux-163): 보통 창의 × 는 여전히 종료다.
+    let (mut view, _tx, _sent) = harness();
+    view.press_window_button(Button::Close);
+    assert!(view.quit_requested(), "보통 창의 × 가 종료를 잃었다");
+}
+
+#[test]
 fn the_tab_chrome_and_status_line_are_painted() {
     let painted = painted_after(three_tabs(), &[]);
     // 네이티브 탭바(N1): `[+]`·`[x]` 가 + 버튼과 활성 탭 안 × 로 바뀌었다.

@@ -34,6 +34,7 @@ mod crash_hook;
 mod issue_focus;
 mod mono_font;
 mod notify_os;
+mod quick_window;
 mod root_view;
 mod secure_input;
 mod rtt_chart;
@@ -100,6 +101,8 @@ enum Args {
     Demo,
     /// `Some` 이면 **그 엔드포인트로만** 붙는다(자동 탐색 안 함).
     Attach(Option<String>),
+    /// `--quick` — 퀵 터미널 전용 상주(pytmux-790 S1 · A′). 붙는 곳은 `Attach` 와 같은 규칙.
+    Quick(Option<String>),
     Usage,
     Bad(String),
 }
@@ -112,6 +115,9 @@ pytmux 네이티브 클라이언트(GUI)
   pytmux-gui --socket <경로>  그 엔드포인트로만 붙습니다(`tcp:[NAME@]HOST:PORT` 도 됩니다)
                               서버가 없으면 **그 자리에** 띄우고 붙습니다(정본과 같습니다)
   pytmux-gui demo             서버 없이 블록 데모
+  pytmux-gui --quick          퀵 터미널: 창 없이 상주하다가 전역 핫키로 화면 위에서 내려옵니다
+                              (설정 `quick-terminal-hotkey` 가 있어야 켜집니다 — 기본은 꺼짐.
+                              `--socket` 과 함께 쓸 수 있습니다. 지금은 Windows 에서만 잰 것입니다)
   pytmux-gui --frame-dump=<png>  몇 초 뒤 첫 화면을 PNG 로 덤프하고 끝냅니다(확인용)
   pytmux-gui --frame-keys=<키들>  덤프 전에 키를 넣습니다(예: esc,:,s,p,l — 확인용)
                               `wait` 를 끼우면 거기서 서버 왕복을 기다립니다
@@ -139,6 +145,9 @@ enum Plan {
     AttachTo(String),
     /// 찾아 붙고, 없으면 **띄우고** 붙는다(정본 `attach` 와 같은 모델).
     FindOrStart,
+    /// 퀵 터미널 상주(pytmux-790) — `Some` 이면 그 엔드포인트, `None` 이면 찾거나 띄운다.
+    /// 창은 **첫 핫키에서** 만든다(`quick_window` 모듈 문서).
+    Quick(Option<String>),
 }
 
 /// 창을 만들 때 쓰는 선택지 한 벌.
@@ -231,9 +240,26 @@ pub(crate) fn quit_now() -> ! {
 ///
 /// ⚠ 서버(파이썬 데몬)는 여기서 안 건드린다. tmux 와 같은 모델이라 **클라가 빠져도
 /// 세션은 산다** — 다시 띄우면 그 세션에 도로 붙는다.
+///
+/// # 퀵 창만 예외다 (pytmux-790)
+///
+/// 퀵 터미널 창의 닫기(Alt+F4 · 작업 표시줄 «창 닫기»)는 **숨김**이다 — 핫키로 다시 불러올
+/// 창이라 프로세스를 끝내면 안 된다. 판정은 `base` 의 `close_verdict` 한 곳이고, 퀵 창이
+/// 아닌 창은 **종전 그대로 `quit_now`** 다(그 대조를 `quick_terminal` 시험이 잰다).
+/// 앱이 스스로 끝내는 길(`quit_requested` → `quit_now` — 분리·앱 종료·재시작)은 이 콜백을
+/// 안 기다리고 끝내므로 퀵 프로세스도 그 길로는 깨끗이 끝난다.
 fn app_callbacks() -> platform::AppCallbacks {
     platform::AppCallbacks {
-        on_should_close_window: Some(Box::new(|_window_id, _ctx| quit_now())),
+        on_should_close_window: Some(Box::new(|window_id, ctx| {
+            match quick_window::close_requested(window_id, ctx) {
+                base::quick_terminal::CloseVerdict::Hide => {
+                    warpui_core::platform::app::ApproveTerminateResult::Cancel
+                }
+                base::quick_terminal::CloseVerdict::Quit => quit_now(),
+            }
+        })),
+        // 퀵 창의 자동 숨김(pytmux-790) — 퀵 모드가 아니면 아무 일도 안 한다.
+        on_active_window_changed: Some(Box::new(quick_window::active_window_changed)),
         // OS 라이트/다크가 바뀌면 `theme auto` 의 캔버스가 따라간다(pytmux-786 2조각).
         on_os_appearance_changed: Some(Box::new(os_appearance_changed)),
         // 보안 키보드 입력(pytmux-794 S1)은 앞에 있을 때만 쥔다 — 뒤에서 쥐면 다른 앱의
@@ -251,6 +277,72 @@ fn os_appearance_changed(ctx: &mut warpui::AppContext) {
     ctx.invalidate_all_views();
 }
 
+/// 기동 실패를 사용자에게 남기고 끝낸다. 콘솔이 있으면 글로, 없으면(탐색기로 띄웠다)
+/// 대화상자로 — **어느 쪽이든 사라지지는 않게**(`console::show_fatal` 문서).
+pub(crate) fn fatal(has_console: bool, message: &str, code: i32) -> ! {
+    console::say(&format!("{message}\n"), true);
+    if !has_console {
+        console::show_fatal(message);
+    }
+    secure_input::release_all();
+    std::process::exit(code)
+}
+
+/// 로케일은 **첫 렌더 전에** 정해져 있어야 한다(영속 `.lang` > 설정 `lang` > 환경 —
+/// `base::i18n` 모듈 문서). 영속 파일 자리는 붙은 엔드포인트에서 나온다: 데모(링크
+/// 없음)면 영속 없이 설정·환경만 본다.
+pub(crate) fn init_locale(socket: Option<&str>) {
+    let lang_path = socket.map(|s| proto::endpoint::parse(s).lang_file());
+    let config_lang = base::Config::load().lang;
+    base::i18n::init(
+        lang_path,
+        (!config_lang.is_empty()).then_some(config_lang.as_str()),
+    );
+}
+
+/// 읽기 스레드 → 이 루프 깨움(pytmux-782 S3). 용량 1 + try_send 라 연달아 온 메시지는
+/// 신호 하나로 합쳐진다(메시지마다 훑으면 반쪽 프레임). 프로세스에 한 자리라 재접속으로
+/// 링크가 새로 서도 그대로 깨운다 — 퀵 창(pytmux-790)의 펌프도 같은 신호로 깬다.
+pub(crate) fn install_wake() -> async_channel::Receiver<()> {
+    let (wake_tx, wake_rx) = async_channel::bounded::<()>(1);
+    proto::link::set_wake(Some(std::sync::Arc::new(move || {
+        let _ = wake_tx.try_send(());
+    })));
+    wake_rx
+}
+
+/// 서버 메시지를 주기적으로 퍼올린다. GUI 에는 TUI 의 `run_until` 에 해당하는 자리가
+/// 없어, 대신 주기 작업이 뷰로 돌아온다. 본 창과 퀵 창(pytmux-790)이 **같은 한 벌**을 쓴다.
+pub(crate) fn start_pump(
+    ctx: &mut warpui::ViewContext<session_view::SessionView>,
+    wake_rx: async_channel::Receiver<()>,
+) {
+    let spawner = ctx.spawner();
+    ctx.spawn(
+        async move {
+            loop {
+                wait_for_pump(&wake_rx, PUMP, WAKE_SETTLE).await;
+                let go = spawner
+                    .spawn(|view: &mut session_view::SessionView, ctx| {
+                        if view.pump(ctx) {
+                            ctx.notify();
+                        }
+                        // 끊겨도 **멈추지 않는다**(pytmux-585). 종전에는
+                        // 끊긴 화면을 한 번 보이고 이 루프를 끝냈는데, 그러면
+                        // 감독자의 자동 재접속도 수동 `reconnect` 도 결과를
+                        // 영영 못 줍는다. 비용은 33ms 타이머 하나다.
+                        true
+                    })
+                    .await;
+                if !matches!(go, Ok(true)) {
+                    break;
+                }
+            }
+        },
+        |_, _, _| {},
+    );
+}
+
 fn plan_for(args: Args) -> Plan {
     match args {
         Args::Usage => Plan::Usage,
@@ -258,6 +350,7 @@ fn plan_for(args: Args) -> Plan {
         Args::Demo => Plan::Demo,
         Args::Attach(Some(spec)) => Plan::AttachTo(spec),
         Args::Attach(None) => Plan::FindOrStart,
+        Args::Quick(spec) => Plan::Quick(spec),
     }
 }
 
@@ -357,6 +450,7 @@ fn parse_args(argv: impl IntoIterator<Item = String>) -> Args {
     let mut socket = None;
     let mut demo = false;
     let mut attach = false;
+    let mut quick = false;
     let mut it = argv.into_iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -364,6 +458,8 @@ fn parse_args(argv: impl IntoIterator<Item = String>) -> Args {
             // 정본 `pytmux attach` — 인자 없음과 같은 뜻이다(정본 서브파서에도 인자가 없다 ·
             // pytmux-586 G1). 서브커맨드는 `pytmux` 의 것이고 GUI 는 붙는 낱말만 받는다.
             "attach" => attach = true,
+            // 퀵 터미널 상주(pytmux-790) — GUI 만의 낱말이다(갈림 대장 `Axis::Cli` 줄).
+            "--quick" => quick = true,
             "-h" | "--help" => return Args::Usage,
             "--socket" => match it.next() {
                 Some(value) => socket = Some(value),
@@ -376,10 +472,16 @@ fn parse_args(argv: impl IntoIterator<Item = String>) -> Args {
         }
     }
     if demo {
+        if quick {
+            return Args::Bad("demo 는 서버에 붙지 않습니다 — --quick 과 함께 쓸 수 없습니다".into());
+        }
         if attach || socket.is_some() {
             return Args::Bad("demo 는 서버에 붙지 않습니다 — attach·--socket 과 함께 쓸 수 없습니다".into());
         }
         return Args::Demo;
+    }
+    if quick {
+        return Args::Quick(socket);
     }
     Args::Attach(socket)
 }
@@ -414,14 +516,7 @@ fn main() -> Result<()> {
     }
     // 시동 실패를 사용자에게 남긴다. 콘솔이 있으면 글로, 없으면(탐색기로 띄웠다)
     // 대화상자로 — **어느 쪽이든 사라지지는 않게**(`console::show_fatal` 문서).
-    let die = |message: String, code: i32| -> ! {
-        console::say(&format!("{message}\n"), true);
-        if !has_console {
-            console::show_fatal(&message);
-        }
-        secure_input::release_all();
-        std::process::exit(code)
-    };
+    let die = |message: String, code: i32| -> ! { fatal(has_console, &message, code) };
     // 크래시 자가 재기동(pytmux-639 G10 · 정본 `run_client`) — 붙기 **전에** 건다(붙다가 죽어도
     // 같은 규칙이다). 규칙은 `base::crash`, 잇는 것은 `crash_hook`.
     crash_hook::install(has_console);
@@ -433,7 +528,9 @@ fn main() -> Result<()> {
     let argv: Vec<String> = argv.into_iter().filter(|a| a != "--crash-probe").collect();
     let plan = plan_for(parse_args(argv));
     match &plan {
-        Plan::AttachTo(spec) => crash_hook::set_endpoint(&proto::endpoint::parse(spec)),
+        Plan::AttachTo(spec) | Plan::Quick(Some(spec)) => {
+            crash_hook::set_endpoint(&proto::endpoint::parse(spec))
+        }
         _ => {
             if let Some(endpoint) = proto::endpoint::resolve()
                 .or_else(|| proto::endpoint::candidates().into_iter().next())
@@ -454,6 +551,8 @@ fn main() -> Result<()> {
         }
         Plan::Bad(reason) => die(format!("pytmux-gui: {reason}\n\n{USAGE}"), 2),
         Plan::Demo => None,
+        // 퀵 터미널 상주는 창·접속의 차례가 달라 따로 간다(창은 첫 핫키에서 선다).
+        Plan::Quick(spec) => return quick_window::run(spec, has_console),
         // 지목받은 곳에 서버가 없으면 **그 자리에** 띄우고 붙는다(정본 `main` 의 `need_spawn`
         // · pytmux-586 G2). 다른 서버·데모로는 여전히 안 간다.
         // ★ 여기서는 **연결만** 한다 — hello 는 창이 서고 첫 레이아웃이 격자를 잰 뒤 그 크기로
@@ -470,36 +569,21 @@ fn main() -> Result<()> {
         },
     };
 
-    // 로케일은 **첫 렌더 전에** 정해져 있어야 한다(영속 `.lang` > 설정 `lang` > 환경 —
-    // `base::i18n` 모듈 문서). 영속 파일 자리는 붙은 엔드포인트에서 나온다: 데모(링크
-    // 없음)면 영속 없이 설정·환경만 본다.
-    let lang_path = link
-        .as_ref()
-        .map(|l| proto::endpoint::parse(l.socket()).lang_file());
     // 붙은 뒤의 크래시는 **붙은 곳**의 기록 파일로(정본 `state_base(sock_path)`).
     if let Some(l) = link.as_ref() {
         crash_hook::set_endpoint(&proto::endpoint::parse(l.socket()));
     }
-    let config_lang = base::Config::load().lang;
+    // 로케일은 첫 렌더 전에(`init_locale` 문서).
+    init_locale(link.as_ref().map(|l| l.socket()));
     // 머리줄 높이는 글자 배율을 탄다(§10-21ⓐ) — 창에게 알릴 띠 높이도 그렇다.
     // 세션 뷰는 배율이 바뀔 때마다 다시 말한다(`SessionView::pump`); 여기는 첫 값이다.
     let font_scale = base::Config::load().font_scale;
-    base::i18n::init(
-        lang_path,
-        (!config_lang.is_empty()).then_some(config_lang.as_str()),
-    );
 
     // ⛔ `AppCallbacks::default()` 를 넣지 않는다 — 그러면 OS 가 닫는 길(Alt+F4)이
     //    끝까지 안 가고 프로세스가 남는다(`app_callbacks` 문서 · `pytmux/pytmux-163`).
     let app_builder = platform::AppBuilder::new(app_callbacks(), Box::new(NoAssets), None);
 
-    // 읽기 스레드 → 이 루프 깨움(pytmux-782 S3). 용량 1 + try_send 라 연달아 온 메시지는
-    // 신호 하나로 합쳐진다(메시지마다 훑으면 반쪽 프레임). 프로세스에 한 자리라 재접속으로
-    // 링크가 새로 서도 그대로 깨운다.
-    let (wake_tx, wake_rx) = async_channel::bounded::<()>(1);
-    proto::link::set_wake(Some(std::sync::Arc::new(move || {
-        let _ = wake_tx.try_send(());
-    })));
+    let wake_rx = install_wake();
 
     let _ = app_builder.run(move |ctx| {
         // `theme auto` 의 첫 값 — 뷰를 만들기 전에 OS 외관을 읽는다(pytmux-786 2조각).
@@ -510,33 +594,7 @@ fn main() -> Result<()> {
             Some(link) => {
                 let frame_dump = frame_dump.clone();
                 let (window_id, _) = ctx.add_window(window_options(), move |ctx| {
-                    // 서버 메시지를 주기적으로 퍼올린다. GUI 에는 TUI 의 `run_until` 에
-                    // 해당하는 자리가 없어, 대신 주기 작업이 뷰로 돌아온다.
-                    let spawner = ctx.spawner();
-                    let wake_rx = wake_rx.clone();
-                    ctx.spawn(
-                        async move {
-                            loop {
-                                wait_for_pump(&wake_rx, PUMP, WAKE_SETTLE).await;
-                                let go = spawner
-                                    .spawn(|view: &mut session_view::SessionView, ctx| {
-                                        if view.pump(ctx) {
-                                            ctx.notify();
-                                        }
-                                        // 끊겨도 **멈추지 않는다**(pytmux-585). 종전에는
-                                        // 끊긴 화면을 한 번 보이고 이 루프를 끝냈는데, 그러면
-                                        // 감독자의 자동 재접속도 수동 `reconnect` 도 결과를
-                                        // 영영 못 줍는다. 비용은 33ms 타이머 하나다.
-                                        true
-                                    })
-                                    .await;
-                                if !matches!(go, Ok(true)) {
-                                    break;
-                                }
-                            }
-                        },
-                        |_, _, _| {},
-                    );
+                    start_pump(ctx, wake_rx.clone());
                     // 라이브 확인 하네스(`take_frame_dump` 문서) — 첫 프레임들이 붙은
                     // 뒤 드로어블을 뜨고 끝낸다.
                     if let Some(path) = frame_dump.clone() {
@@ -733,6 +791,22 @@ mod tests {
         // 제목은 계속 준다 — 창에는 안 뜨지만 작업 표시줄·`Alt+Tab` 이 그 이름을 쓴다
         // (안 주면 winit 기본값 `winit window` 가 거기 뜬다 — §10-20ⓐ 실측).
         assert_eq!(options.title.as_deref(), Some("pytmux"));
+    }
+
+    #[test]
+    fn quick_is_its_own_plan_and_keeps_the_endpoint_rule() {
+        // pytmux-790 S1 — `--quick` 은 붙는 곳 규칙(지목 = 그곳만 · 없음 = 찾거나 띄움)을 그대로
+        // 이고 창의 차례만 다르다. demo 와는 모순이다(붙지 않는 판).
+        assert_eq!(plan_for(args(&["--quick"])), Plan::Quick(None));
+        assert_eq!(
+            plan_for(args(&["--quick", "--socket", "/tmp/p.sock"])),
+            Plan::Quick(Some("/tmp/p.sock".into()))
+        );
+        assert_eq!(plan_for(args(&["--socket=/tmp/p.sock", "--quick"])), Plan::Quick(Some("/tmp/p.sock".into())));
+        assert!(matches!(args(&["--quick", "demo"]), Args::Bad(_)));
+        // 대조군: `--quick` 이 없으면 종전 그대로다.
+        assert_eq!(plan_for(args(&[])), Plan::FindOrStart);
+        assert!(USAGE.contains("pytmux-gui --quick"), "{USAGE}");
     }
 
     #[test]

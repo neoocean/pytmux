@@ -525,9 +525,10 @@ impl platform::Delegate for AppDelegate {
         // TODO(wasm): Implement this.
     }
 
-    fn register_global_shortcut(&self, shortcut: keymap::Keystroke) {
-        if let Some(handler) = &self.global_hotkey_handler {
-            handler.register(shortcut);
+    fn register_global_shortcut(&self, shortcut: keymap::Keystroke) -> Result<()> {
+        match &self.global_hotkey_handler {
+            Some(handler) => handler.register(shortcut),
+            None => Err(anyhow::anyhow!("no global hotkey handler on this platform")),
         }
     }
 
@@ -677,7 +678,7 @@ impl platform::Delegate for IntegrationTestDelegate {
         // no-op
     }
 
-    fn register_global_shortcut(&self, shortcut: keymap::Keystroke) {
+    fn register_global_shortcut(&self, shortcut: keymap::Keystroke) -> Result<()> {
         self.app_delegate.register_global_shortcut(shortcut)
     }
 

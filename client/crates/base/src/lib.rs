@@ -44,6 +44,7 @@ pub mod options;
 pub mod feature_surface;
 pub mod promptargs;
 pub mod keys;
+pub mod quick_terminal;
 pub mod restart;
 pub mod screens;
 pub mod scrollbar;

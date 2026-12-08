@@ -1191,14 +1191,19 @@ impl AppContext {
         self.platform_delegate.unregister_global_shortcut(shortcut);
     }
 
+    /// Registers a system-wide shortcut that dispatches `action` with `arg`.
+    ///
+    /// Returns an error when the platform refused the registration (e.g. another app already
+    /// owns the combination, or Wayland, which has no global shortcuts). On error nothing is
+    /// left registered. (pytmux: the error used to be dropped — see `PROVENANCE.md` §1.)
     pub fn register_global_shortcut<T: 'static + Any>(
         &mut self,
         mut shortcut: Keystroke,
         action: &'static str,
         arg: T,
-    ) {
+    ) -> anyhow::Result<()> {
         if self.is_wayland() {
-            return;
+            anyhow::bail!("global shortcuts are not available on Wayland");
         }
         // Note that for global hotkey we don't support registering the meta key so
         // we will treat meta key as alt.
@@ -1215,7 +1220,11 @@ impl AppContext {
             },
         );
 
-        self.platform_delegate.register_global_shortcut(shortcut);
+        let result = self.platform_delegate.register_global_shortcut(shortcut.clone());
+        if result.is_err() {
+            self.global_shortcuts.remove(&shortcut);
+        }
+        result
     }
 
     /// Show or hide the Dock icon (macOS only — no-op elsewhere).

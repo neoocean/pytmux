@@ -797,11 +797,15 @@ pub struct SessionView {
     /// 한 프레임 실어 나른다 — 액션 처리에는 창이 없다.
     ///
     /// **닫기는 여기 안 온다** — 그건 `quit_requested` 와 같은 길을 탄다(뒤처리가 이미
-    /// 그쪽 한 곳에 있다). 그래서 이 값에 남는 것은 최소화·최대화 둘뿐이다.
+    /// 그쪽 한 곳에 있다). 그래서 이 값에 남는 것은 최소화·최대화 둘뿐이다 — 예외는
+    /// 퀵 창(`close_hides` · pytmux-790)의 닫기 하나로, 꼬리에서 숨김으로 접힌다.
     window_op: Option<titlebar::Button>,
     /// 서버에 마지막으로 알린 창 포커스(None=아직 안 알렸다 · pytmux-421).
     window_focus: Option<bool>,
     quit_requested: bool,
+    /// 닫기(×)가 종료가 아니라 **숨김**인 창인가 — 퀵 터미널 창(pytmux-790)만 켠다.
+    /// 켜져 있으면 × 는 `window_op` 로 가고 꼬리에서 `quick_window::close_requested` 가 숨긴다.
+    close_hides: bool,
     /// 이번 펌프에서 창을 전체 화면으로 넣었다 뺄까(§10-21ⓘ3).
     ///
     /// 액션 처리(`apply_action`)에는 창이 없다 — `ViewContext` 를 쥔 자리에서 해야 해서
@@ -1138,6 +1142,12 @@ impl SessionView {
         self
     }
 
+    /// 퀵 터미널 창으로 세운다(pytmux-790) — × 가 종료 대신 숨김이 된다.
+    pub(crate) fn with_close_hides(mut self) -> Self {
+        self.close_hides = true;
+        self
+    }
+
     pub fn new(link: ServerLink, ctx: &mut ViewContext<Self>) -> Self {
         // 고정폭 + 보조 글꼴. 규칙은 `mono_font` 한 곳이다(데모 뷰와 같은 것을 부른다).
         // 크롬 글꼴(가변폭)은 같은 캐시에 더 깐다 — 없으면 고정폭으로 그린다.
@@ -1336,6 +1346,7 @@ impl SessionView {
             window_focus: None,
             issue_focus: None,
             quit_requested: false,
+            close_hides: false,
             fullscreen_requested: false,
             paste_requested: false,
             dragging: None,
@@ -8075,7 +8086,8 @@ impl SessionView {
     /// 꼬리의 주석). 그 뒤처리가 이미 한 곳에 있으므로 갈래를 둘로 늘리지 않는다.
     pub(crate) fn press_window_button(&mut self, button: titlebar::Button) -> bool {
         match button {
-            titlebar::Button::Close => self.quit_requested = true,
+            // 퀵 창(pytmux-790)의 × 는 종료가 아니라 숨김 — 꼬리의 `window_op` 로 넘긴다.
+            titlebar::Button::Close if !self.close_hides => self.quit_requested = true,
             other => self.window_op = Some(other),
         }
         // 다시 그릴 것은 없다 — 창이 바뀌면 창이 알린다(리사이즈·최소화 모두).
@@ -16550,8 +16562,13 @@ impl TypedActionView for SessionView {
         match self.window_op.take() {
             Some(titlebar::Button::Minimize) => ctx.minimize_window(),
             Some(titlebar::Button::Maximize) => ctx.toggle_maximized_window(),
-            // 닫기는 여기 안 온다(`press_window_button` 이 `quit_requested` 로 접는다).
-            Some(titlebar::Button::Close) | None => {}
+            // 닫기는 보통 여기 안 온다(`press_window_button` 이 `quit_requested` 로 접는다).
+            // 퀵 창(`close_hides`)만 온다 — Alt+F4 와 같은 판정(숨김)을 지난다.
+            Some(titlebar::Button::Close) => {
+                let id = ctx.window_id();
+                crate::quick_window::close_requested(id, ctx);
+            }
+            None => {}
         }
         // 큐에 쌓인 것은 다음 펌프가 보낸다. 여기서 바로 보내지 않는 이유는 실패 처리와
         // 순서가 핸들러마다 흩어지지 않게 하려는 것이다(`flush_outgoing`).

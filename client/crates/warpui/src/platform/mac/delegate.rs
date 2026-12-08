@@ -158,7 +158,7 @@ impl platform::Delegate for IntegrationTestDelegate {
         self.app_delegate.dispatch_delegate()
     }
 
-    fn register_global_shortcut(&self, shortcut: Keystroke) {
+    fn register_global_shortcut(&self, shortcut: Keystroke) -> anyhow::Result<()> {
         self.app_delegate.register_global_shortcut(shortcut)
     }
 
@@ -382,12 +382,16 @@ impl platform::Delegate for AppDelegate {
         }
     }
 
-    fn register_global_shortcut(&self, shortcut: Keystroke) {
+    fn register_global_shortcut(&self, shortcut: Keystroke) -> anyhow::Result<()> {
+        // pytmux: the Carbon side (`objc/app.m` registerGlobalHotkey) still swallows a refused
+        // registration, so this reports success either way (PROVENANCE.md section 1 -- macOS
+        // is not yet measured).
         unsafe {
             for shortcut_key in Keycode::keycodes_from_key_name(&shortcut.key) {
                 registerGlobalHotkey(shortcut_key.0.into(), modifier_code(&shortcut).into());
             }
         }
+        Ok(())
     }
 
     fn unregister_global_shortcut(&self, shortcut: &Keystroke) {

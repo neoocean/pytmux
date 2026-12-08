@@ -253,7 +253,9 @@ pub trait Delegate: 'static {
     /// Sets the passed string as the content available for a11y tools (such as screen readers).
     fn set_accessibility_contents(&self, content: AccessibilityContent);
 
-    fn register_global_shortcut(&self, shortcut: Keystroke);
+    /// Registers a system-wide shortcut. Returns an error when the platform refused it (for
+    /// example, another app already owns the combination) so callers can tell the user.
+    fn register_global_shortcut(&self, shortcut: Keystroke) -> Result<()>;
     fn unregister_global_shortcut(&self, shortcut: &Keystroke);
 
     /// Show or hide the application's Dock icon (macOS only).

@@ -278,8 +278,9 @@ impl platform::Delegate for AppDelegate {
         Arc::new(DispatchDelegate)
     }
 
-    fn register_global_shortcut(&self, _: Keystroke) {
+    fn register_global_shortcut(&self, _: Keystroke) -> anyhow::Result<()> {
         // no-op for tests
+        Ok(())
     }
 
     fn unregister_global_shortcut(&self, _: &Keystroke) {
@@ -393,8 +394,9 @@ impl platform::Delegate for IntegrationTestDelegate {
         Arc::new(DispatchDelegate)
     }
 
-    fn register_global_shortcut(&self, _: Keystroke) {
+    fn register_global_shortcut(&self, _: Keystroke) -> anyhow::Result<()> {
         // no-op for tests
+        Ok(())
     }
 
     fn unregister_global_shortcut(&self, _: &Keystroke) {

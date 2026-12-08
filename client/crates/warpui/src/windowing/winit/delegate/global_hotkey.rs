@@ -33,16 +33,14 @@ impl GlobalHotKeyHandler {
         })
     }
 
-    pub fn register(&self, shortcut: keymap::Keystroke) {
-        let hotkey = match hotkey_for_keystroke(&shortcut) {
-            Ok(hotkey) => hotkey,
-            Err(e) => {
-                report_error!(e.context("invalid global hotkey"));
-                return;
-            }
-        };
-        self.platform_manager().register(hotkey);
-        self.hotkey_map.lock().insert(hotkey.id(), shortcut);
+    /// Registers `shortcut` with the OS.
+    ///
+    /// pytmux: this used to drop the `Result` of the platform registration and insert into the
+    /// map anyway, so a combination already owned by another app failed with no trace at all
+    /// (`AlreadyRegistered` on Windows). It now returns the error and leaves the map untouched
+    /// (PROVENANCE.md section 1).
+    pub fn register(&self, shortcut: keymap::Keystroke) -> anyhow::Result<()> {
+        register_on(self.platform_manager(), &self.hotkey_map, shortcut)
     }
 
     pub fn unregister(&self, shortcut: &keymap::Keystroke) {
@@ -93,6 +91,21 @@ impl GlobalHotKeyHandler {
             platform_manager
         })
     }
+}
+
+/// The body of [`GlobalHotKeyHandler::register`], split out so it can be tested against a
+/// plain [`GlobalHotKeyManager`] without an event loop.
+fn register_on(
+    manager: &GlobalHotKeyManager,
+    hotkey_map: &Mutex<HashMap<u32, keymap::Keystroke>>,
+    shortcut: keymap::Keystroke,
+) -> anyhow::Result<()> {
+    let hotkey = hotkey_for_keystroke(&shortcut).map_err(|e| e.context("invalid global hotkey"))?;
+    manager
+        .register(hotkey)
+        .map_err(|e| anyhow::Error::new(e).context("the OS refused the global hotkey"))?;
+    hotkey_map.lock().insert(hotkey.id(), shortcut);
+    Ok(())
 }
 
 fn hotkey_for_keystroke(
@@ -193,4 +206,35 @@ fn hotkey_for_keystroke(
     };
 
     Ok(HotKey::new(Some(mods), key))
+}
+
+// pytmux: the refused registration must come back as an error (PROVENANCE.md section 1).
+// Windows only: `RegisterHotKey` is process-free and needs no display; X11 needs a server.
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_combination_someone_else_owns_is_reported_not_swallowed() {
+        // A combination no real app uses, so the test does not steal anything from the desktop.
+        let shortcut = keymap::Keystroke {
+            ctrl: true,
+            alt: true,
+            shift: true,
+            cmd: false,
+            meta: false,
+            key: "f19".to_owned(),
+        };
+        let first = GlobalHotKeyManager::new().expect("first manager");
+        let second = GlobalHotKeyManager::new().expect("second manager");
+        let first_map = Mutex::new(HashMap::new());
+        let second_map = Mutex::new(HashMap::new());
+        register_on(&first, &first_map, shortcut.clone()).expect("the first owner registers");
+        let refused = register_on(&second, &second_map, shortcut.clone());
+        assert!(refused.is_err(), "a second owner of the same combination must be refused");
+        assert!(second_map.lock().is_empty(), "a refused combination must not enter the map");
+        assert_eq!(first_map.lock().len(), 1);
+        let hotkey = hotkey_for_keystroke(&shortcut).unwrap();
+        let _ = first.unregister(hotkey);
+    }
 }
