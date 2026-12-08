@@ -616,6 +616,12 @@ pub trait WindowManager {
 
     /// Returns the display bound for the current active display.
     fn active_display_bounds(&self) -> geometry::rect::RectF;
+    /// pytmux(pytmux-790 S4): the **work area** of the display `active_display_bounds` returns —
+    /// that display minus the Windows taskbar / the macOS menu bar and Dock — in the same
+    /// coordinate space. `None` when the platform does not know (the default).
+    fn active_display_work_area(&self) -> Option<geometry::rect::RectF> {
+        None
+    }
     /// Returns the unique identifier for the current active display.
     fn active_display_id(&self) -> DisplayId;
     fn display_count(&self) -> usize;

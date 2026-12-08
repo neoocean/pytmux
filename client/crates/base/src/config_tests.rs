@@ -1592,6 +1592,29 @@ fn the_quick_rows_show_their_values_and_pick_the_next_one() {
     assert_eq!(SETTINGS[row(KEY_AUTOHIDE)].value(&fresh), "on");
 }
 
+/// S4 — 가장자리 넷이 **모두** 사람 말로 펼쳐진다(정본 `setval.*` · pytmux-790). 종전에는
+/// 위·아래만 옮겨져 한 줄에 `위 · 아래 · left · right` 가 섞였다. 지금 값 강조도 그 자리다.
+#[test]
+fn every_quick_edge_word_is_labelled_on_the_settings_row() {
+    use crate::quick_terminal::{Edge, QuickSettings, KEY_POSITION, POSITIONS};
+    let _ko = crate::i18n::locale_guard("ko");
+    let row = SETTINGS.iter().find(|s| s.key == KEY_POSITION).expect("가장자리 줄");
+    let values = SettingValues {
+        quick: QuickSettings { position: Edge::Right, ..Default::default() },
+        ..Default::default()
+    };
+    match row.display(&values) {
+        ValueDisplay::Choices { labels, cur } => {
+            assert_eq!(labels, ["위", "아래", "왼쪽", "오른쪽"]);
+            assert_eq!(cur, Some(3), "지금 값(오른쪽)을 강조해야 한다");
+        }
+        other => panic!("고르는 줄이 아니다: {other:?}"),
+    }
+    for word in POSITIONS {
+        assert_ne!(setting_value_label(word), *word, "{word} 가 원값 그대로 보인다");
+    }
+}
+
 /// 판이 고른 값이 **이번 판의 `Config`** 에 실제로 든다 — 위 전수 게이트(`every_setting_row_reaches_…`)
 /// 는 파일 → 파서 왕복만 재서, `flip_config`·`set_config`·`set_number` 의 팔이 값을 안 바꿔도 초록이다
 /// (뮤테이션 «자동 숨김 뒤집기 팔에서 대입을 지움» 이 그렇게 살아남았다).

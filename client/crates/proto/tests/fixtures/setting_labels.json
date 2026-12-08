@@ -110,8 +110,10 @@
     "bottom": "아래",
     "en": "English",
     "ko": "한국어",
+    "left": "왼쪽",
     "off": "꺼짐",
     "on": "켜짐",
+    "right": "오른쪽",
     "shift": "Shift 로",
     "top": "위"
   },
@@ -121,8 +123,10 @@
     "bottom": "bottom",
     "en": "English",
     "ko": "Korean",
+    "left": "left",
     "off": "off",
     "on": "on",
+    "right": "right",
     "shift": "on Shift",
     "top": "top"
   },

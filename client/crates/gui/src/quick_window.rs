@@ -20,6 +20,10 @@
 //!   **보일 때마다** 설정 파일을 다시 읽어 그 답대로 놓는다 — 설정 판에서 가장자리·크기·자동
 //!   숨김을 바꾸면 다음 핫키부터 먹고(핫키만은 기동 때 한 번 등록이라 다시 띄워야 한다), 창은
 //!   그때 활성 화면을 따라간다.
+//! - **화면은 작업 영역이다**(S4 · [`active_area`]). 모니터 전체에 놓으면 Windows 작업 표시줄 ·
+//!   macOS 메뉴바·Dock 과 겹친다. 상류 `active_display_work_area`(우리가 더한 칸 —
+//!   `client/PROVENANCE.md` §1)가 같은 화면의 작업 영역을 주고, 못 믿을 답(없다 · 비었다 ·
+//!   모니터 밖)이면 `base::quick_terminal::usable_area` 가 모니터 전체로 떨어뜨린다.
 //! - **작업 표시줄·Dock 에 안 나온다**(S3). 맥은 이 프로세스를 Dock 아이콘 없는 액세서리 앱으로
 //!   돌리고(`set_dock_icon_visible(false)` — 상류 그대로), Windows 는 상류 winit 판이 `Pin` 창을
 //!   작업 표시줄에서 뺀다(`client/PROVENANCE.md` §1 · `with_skip_taskbar`). X11 은 아직 나온다.
@@ -117,10 +121,30 @@ fn refresh_settings() -> Option<QuickSettings> {
     })
 }
 
+/// 상류 사각형 → `base` 의 `(x, y, 폭, 높이)`.
+fn rect_tuple(r: RectF) -> (f32, f32, f32, f32) {
+    (r.origin_x(), r.origin_y(), r.width(), r.height())
+}
+
+/// 모니터 전체 + OS 가 말한 작업 영역 → 퀵 창이 쓸 화면(S4). 판정(못 믿으면 모니터 전체)은
+/// `base` 의 [`qt::usable_area`] 한 곳이다 — 여기서는 상류 사각형으로 옮기기만 한다.
+fn usable(display: RectF, work: Option<RectF>) -> RectF {
+    use warpui::geometry::vector::vec2f;
+    let (x, y, w, h) = qt::usable_area(rect_tuple(display), work.map(rect_tuple));
+    RectF::new(vec2f(x, y), vec2f(w, h))
+}
+
+/// 지금 활성 화면에서 퀵 창이 쓸 사각형 — 작업 표시줄·메뉴바·Dock 을 뺀 작업 영역(S4 ·
+/// 상류 `active_display_work_area` · `client/PROVENANCE.md` §1), 모르면 모니터 전체.
+fn active_area(ctx: &AppContext) -> RectF {
+    let windows = ctx.windows();
+    usable(windows.active_display_bounds(), windows.active_display_work_area())
+}
+
 /// 보이기 직전 — 지금 설정·지금 활성 화면으로 자리를 다시 놓는다.
 fn place(ctx: &mut AppContext, id: WindowId) {
     let Some(settings) = refresh_settings() else { return };
-    let display = ctx.windows().active_display_bounds();
+    let display = active_area(ctx);
     ctx.windows().set_window_bounds(id, placement(&settings, display));
 }
 
@@ -264,7 +288,7 @@ fn create(ctx: &mut AppContext) {
         }
     };
     let Some(settings) = refresh_settings() else { return };
-    let display = ctx.windows().active_display_bounds();
+    let display = active_area(ctx);
     let (window_id, _) = ctx.add_window(window_options(placement(&settings, display)), move |ctx| {
         crate::start_pump(ctx, wake_rx);
         SessionView::new(link, ctx).with_close_hides()
@@ -307,12 +331,29 @@ mod tests {
 
     /// 원문에서 시험 자리를 잘라낸 본문 — 자기 문자열을 찾아 통과하는 거짓 초록을 막는다
     /// (`main.rs` 의 `the_app_is_built_with_our_callbacks` 와 같은 방법).
+    ///
+    /// 줄끝은 **LF 로 접는다** — 바늘에 `\n` 이 든 것이 있는데, CRLF 체크아웃(git
+    /// `core.autocrlf=true` · CI windows-latest · p4 워크스페이스)의 `include_str!` 원문은 `\r\n`
+    /// 이라 접지 않으면 배선이 멀쩡해도 «빠졌다» 로 운다(2026-12-08 rust-client Windows 실측).
     fn production(source: &str) -> String {
         source
+            .replace("\r\n", "\n")
             .split("#[cfg(test)]")
             .next()
             .expect("본문은 늘 한 토막 있다")
             .to_owned()
+    }
+
+    /// 대조군 — CRLF 원문에서도 여러 줄 바늘을 찾는다(위 접기를 지우면 여기서 운다).
+    #[test]
+    fn production_folds_crlf_so_multiline_needles_match_on_any_checkout() {
+        let crlf = "fn a() {\r\n    place(ctx, id);\r\n    show(id)\r\n}\r\n#[cfg(test)]\r\nmod tests {}\r\n";
+        let body = production(crlf);
+        assert!(body.contains("place(ctx, id);\n    show(id)"), "CRLF 원문에서 여러 줄 바늘을 못 찾았다");
+        assert!(!body.contains('\r'), "CR 이 남았다");
+        assert!(!body.contains("mod tests"), "시험 자리를 잘라내지 않았다");
+        // 이 파일 자체가 어느 줄끝으로 체크아웃됐든 접힌 본문에는 CR 이 없다.
+        assert!(!production(include_str!("quick_window.rs")).contains('\r'));
     }
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> RectF {
@@ -389,6 +430,8 @@ mod tests {
             "ctx.add_window(window_options(placement(&settings, display))",
             "ctx.windows().set_window_bounds(id, placement(&settings, display))",
             "place(ctx, id);\n            ctx.windows().show_window_and_focus_app(id)",
+            // S4 — 그 «화면» 은 작업 영역이다(만들 때·보일 때 둘 다 `active_area` 를 지난다).
+            "usable(windows.active_display_bounds(), windows.active_display_work_area())",
             // 자동 숨김 값은 설정에서 온다(박은 `true`/`false` 가 아니다).
             "q.window.map(|w| (w, q.settings.autohide))",
             // 퀵 전용 프로세스는 Dock 에 안 나온다(맥).
@@ -402,6 +445,33 @@ mod tests {
         assert!(!src.contains(".with_issue_focus()"), "퀵 창에 이슈 포커스 손잡이가 붙었다");
         // 자리 계산을 여기서 따로 하면 `base` 의 기하 표가 재는 것과 실제 창이 갈린다.
         assert_eq!(src.matches("qt::bounds(").count(), 1, "자리 계산이 `placement` 밖에 또 있다");
+        // S4 — 화면을 모니터 전체로 직접 받는 자리가 남으면 그 창은 작업 표시줄과 겹친다.
+        // 모니터 전체는 `active_area` 안에서 작업 영역과 **함께** 한 번만 묻는다.
+        assert_eq!(
+            src.matches("active_display_bounds()").count(),
+            1,
+            "작업 영역을 거치지 않고 모니터 전체를 쓰는 자리가 있다"
+        );
+        assert_eq!(src.matches("let display = active_area(ctx);").count(), 2, "만들 때·보일 때 둘 다");
+    }
+
+    /// S4 — 상류가 준 작업 영역이 창 자리까지 간다. 작업 표시줄이 아래에 있으면 아래 가장자리
+    /// 퀵 창은 그 위에 붙고, 위 가장자리 창은 모니터 꼭대기 그대로다. 못 믿을 답은 모니터 전체.
+    #[test]
+    fn the_work_area_reaches_the_placement_and_bad_answers_fall_back() {
+        let monitor = rect(-1920., 0., 1920., 1080.);
+        let work = rect(-1920., 0., 1920., 1032.); // 작업 표시줄 48 아래
+        let area = usable(monitor, Some(work));
+        assert_eq!(xywh(area), xywh(work));
+        let at = |position| {
+            xywh(placement(&QuickSettings { position, size_pct: 50, ..Default::default() }, area))
+        };
+        assert_eq!(at(qt::Edge::Bottom), (-1920., 516., 1920., 516.), "작업 표시줄 위에 붙어야 한다");
+        assert_eq!(at(qt::Edge::Top), (-1920., 0., 1920., 516.));
+        assert_eq!(at(qt::Edge::Left), (-1920., 0., 960., 1032.), "옆 가장자리도 작업 표시줄까지만");
+        // 모른다 · 다른 모니터의 답 → 모니터 전체(S3 와 같은 자리).
+        assert_eq!(xywh(usable(monitor, None)), xywh(monitor));
+        assert_eq!(xywh(usable(monitor, Some(rect(0., 0., 1920., 1032.)))), xywh(monitor));
     }
 
     /// 상류 winit 판이 `Pin` 창(= 퀵 창)을 Windows 작업 표시줄에서 뺀다(S3 · PROVENANCE §1).
@@ -414,6 +484,50 @@ mod tests {
                 "if window_options.style == WindowStyle::Pin {\n            window_attributes = window_attributes.with_skip_taskbar(true);"
             ),
             "상류 winit 판에서 `Pin` 창의 작업 표시줄 빼기가 사라졌다"
+        );
+    }
+
+    /// 상류의 작업 영역 칸(S4 · PROVENANCE §1)이 실제로 OS 에 묻는다 — 트레이트 기본값(`None`)만
+    /// 남으면 퀵 창은 조용히 모니터 전체로 돌아가 작업 표시줄과 다시 겹친다. 그것을 잴 하네스가
+    /// 없어(맥은 이 상자에서 컴파일도 안 된다) 원문으로 잰다.
+    #[test]
+    fn the_upstream_asks_the_os_for_the_work_area() {
+        let fold = |s: &str| s.replace("\r\n", "\n");
+        let winit = fold(include_str!("../../warpui/src/windowing/winit/window.rs"));
+        assert!(
+            winit.contains("self.get_active_monitor_logical_work_area()"),
+            "winit 판이 Windows 작업 영역을 안 묻는다"
+        );
+        assert!(
+            winit.contains(
+                "fn active_display_work_area(&self) -> Option<geometry::rect::RectF> {\n        self.window_manager.active_display_work_area()"
+            ),
+            "통합 시험 창 관리자가 작업 영역을 안 넘긴다"
+        );
+        let wm = fold(include_str!("../../warpui/src/windowing/winit/window/windows_wm.rs"));
+        for needle in [
+            "let active_monitor = self.get_active_monitor()?;\n        let mut info = MONITORINFO",
+            "GetMonitorInfoW(hmonitor, &mut info)",
+            "let work = info.rcWork;",
+            ".to_logical::<f32>(scale_factor)",
+        ] {
+            assert!(wm.contains(needle), "windows_wm.rs 에서 빠졌다: `{needle}`");
+        }
+        let mac = fold(include_str!("../../warpui/src/platform/mac/window.rs"));
+        for needle in [
+            "let rect = NSScreen::mainScreen(mtm)?.visibleFrame();",
+            "fn active_display_work_area(&self) -> Option<RectF> {\n        self.window_manager.active_display_work_area()",
+        ] {
+            assert!(mac.contains(needle), "맥 판에서 빠졌다: `{needle}`");
+        }
+        // 맥은 `active_display_bounds` 와 **같은 뒤집기**로 넘겨야 한 좌표계가 된다.
+        let after = mac.split("fn active_display_work_area(&self) -> Option<RectF> {\n        // SAFETY").nth(1);
+        assert!(
+            after.is_some_and(|body| body
+                .split("fn active_display_id")
+                .next()
+                .is_some_and(|b| b.contains("transform_origin_from_frame_coord_to_rect_coord(point, size)"))),
+            "맥 작업 영역이 화면 사각형과 같은 식으로 뒤집히지 않는다"
         );
     }
 

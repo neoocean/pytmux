@@ -4,7 +4,9 @@
 //! 답한다(계층 규칙 — `base` 에는 UI 의존이 없다):
 //!
 //! - 설정 줄 넷 — [`QuickSettings`] (`quick-terminal-hotkey`·`-position`·`-size`·`-autohide`).
-//! - 창 자리 — [`bounds`]: 화면 사각형 + 가장자리 + 크기(%) → 창 사각형(S3).
+//! - 창 자리 — [`bounds`]: 화면 사각형 + 가장자리 + 크기(%) → 창 사각형(S3). 그 «화면» 은
+//!   모니터 전체가 아니라 **작업 영역**이다 — [`usable_area`] 가 OS 의 답을 재고 못 믿으면
+//!   모니터 전체로 떨어진다(S4 · 작업 표시줄·메뉴바·Dock 과 안 겹친다).
 //! - 핫키 글 → 조합 — [`parse_hotkey`]. 받는 키 집합은 상류 전역 핫키 감싸개
 //!   (`warpui/src/windowing/winit/delegate/global_hotkey.rs` 의 `hotkey_for_keystroke`)가
 //!   OS 에 넘길 수 있는 것과 **같다** — 여기서 받고 저기서 못 넘기면 «설정은 받았는데 안
@@ -411,6 +413,44 @@ pub fn close_verdict(is_quick_window: bool) -> CloseVerdict {
     if is_quick_window { CloseVerdict::Hide } else { CloseVerdict::Quit }
 }
 
+/// [`usable_area`] 가 «작업 영역이 모니터 안에 있다» 를 잴 때 봐주는 폭(논리 픽셀). Windows 는
+/// 물리 픽셀을 배율로 나눠 논리로 옮기므로(150% 면 1/3 픽셀 끝수) 모니터와 작업 영역의 같은
+/// 끝이 소수점 아래에서 갈릴 수 있다 — 그것을 «밖» 으로 읽지 않는다.
+const AREA_SLACK: f32 = 0.5;
+
+/// 퀵 창이 쓸 화면 사각형(S4) — OS 가 알려 준 **작업 영역**(Windows 작업 표시줄 · macOS
+/// 메뉴바·Dock 을 뺀 자리)이 믿을 만하면 그것, 아니면 모니터 전체 `display` 다.
+///
+/// `display`·`work` 는 둘 다 같은 화면 · 같은 좌표계(논리 · 원점 왼쪽 위 — [`bounds`] 와
+/// 같다)여야 한다. 상류가 같은 화면을 골라 주지만, 그 약속을 여기서 다시 잰다:
+///
+/// - `work` 가 없다(그 OS 가 모른다 · 물어보다 실패했다) → `display`.
+/// - 유한하지 않은 값이 있다 · 폭이나 높이가 0 이하다 → `display`(창이 점이 되거나 사라진다).
+/// - `work` 가 `display` 밖으로 [`AREA_SLACK`] 보다 더 나간다 → `display`. 작업 영역은 정의상
+///   모니터 안이다 — 밖이면 **다른 화면**의 작업 영역을 받은 것이고, 그대로 쓰면 창이 엉뚱한
+///   모니터로 간다.
+/// - 그 밖에는 `work` 를 `display` 안으로 자른 것(봐준 끝수를 걷어낸다).
+pub fn usable_area(
+    display: (f32, f32, f32, f32),
+    work: Option<(f32, f32, f32, f32)>,
+) -> (f32, f32, f32, f32) {
+    let Some((wx, wy, ww, wh)) = work else { return display };
+    if ![wx, wy, ww, wh].iter().all(|v| v.is_finite()) || ww <= 0. || wh <= 0. {
+        return display;
+    }
+    let (dx, dy, dw, dh) = display;
+    let inside = wx >= dx - AREA_SLACK
+        && wy >= dy - AREA_SLACK
+        && wx + ww <= dx + dw + AREA_SLACK
+        && wy + wh <= dy + dh + AREA_SLACK;
+    if !inside {
+        return display;
+    }
+    let (left, top) = (wx.max(dx), wy.max(dy));
+    let (right, bottom) = ((wx + ww).min(dx + dw), (wy + wh).min(dy + dh));
+    (left, top, (right - left).max(0.), (bottom - top).max(0.))
+}
+
 /// 퀵 창 자리 — 화면(`x, y, 폭, 높이` · 논리 좌표 · **원점은 왼쪽 위**, 상류 `RectF` 와
 /// 같다)의 `edge` 가장자리에 붙고, 가장자리에서 잰 크기가 `size_pct`% 인 사각형.
 ///
@@ -674,5 +714,71 @@ mod tests {
         // 화면이 0 이어도 창은 1 논리 픽셀 아래로 안 내려가고 음수 크기도 없다.
         assert_eq!(bounds((0., 0., 0., 0.), Edge::Top, 40), (0., 0., 0., 1.));
         assert_eq!(bounds((0., 0., -5., -5.), Edge::Left, 40), (0., 0., 1., 0.));
+    }
+
+    /// ★ S4 — 작업 영역 표. 화면은 원점이 0 이 아닌 둘째 모니터 꼴(왼쪽 위가 음수)이다.
+    /// 작업 표시줄을 네 가장자리에 하나씩 둔 작업 영역은 **그대로** 쓰인다.
+    #[test]
+    fn a_work_area_inside_the_monitor_is_used_as_is() {
+        let display = (-1920., 0., 1920., 1080.);
+        for work in [
+            (-1920., 0., 1920., 1032.),  // 작업 표시줄 아래(Windows 기본 48)
+            (-1920., 48., 1920., 1032.), // 위
+            (-1872., 0., 1872., 1080.),  // 왼쪽
+            (-1920., 0., 1872., 1080.),  // 오른쪽
+            display,                     // 작업 표시줄 자동 숨김 — 작업 영역 = 모니터
+        ] {
+            assert_eq!(usable_area(display, Some(work)), work, "{work:?}");
+        }
+    }
+
+    /// 못 믿는 답은 전부 모니터 전체로 떨어진다 — 창이 점이 되거나 다른 모니터로 가지 않는다.
+    #[test]
+    fn an_unusable_work_area_falls_back_to_the_whole_monitor() {
+        let display = (0., 0., 1920., 1080.);
+        for work in [
+            None,                                  // OS 가 모른다(X11 · 물어보다 실패)
+            Some((0., 0., 0., 1032.)),             // 폭 0
+            Some((0., 0., 1920., -10.)),           // 음수 높이
+            Some((f32::NAN, 0., 1920., 1032.)),    // 유한하지 않다
+            Some((0., 0., f32::INFINITY, 1032.)),
+            Some((1920., 0., 1920., 1032.)),       // 오른쪽 모니터의 작업 영역 — 다른 화면이다
+            Some((-1., 0., 1920., 1032.)),         // 왼쪽으로 한 픽셀 삐져나간다
+            Some((0., 0., 1920., 1081.)),          // 아래로 한 픽셀 삐져나간다
+            Some((0., -100., 1920., 1080.)),       // 위 모니터와 걸친다
+        ] {
+            assert_eq!(usable_area(display, work), display, "{work:?}");
+        }
+    }
+
+    /// 물리 → 논리 끝수(150% 배율)는 «밖» 이 아니다 — 봐주고, 모니터 안으로 잘라 돌려준다.
+    #[test]
+    fn rounding_slack_is_forgiven_and_trimmed() {
+        let display = (0., 0., 1706.6666, 960.);
+        let work = (0., 0., 1706.9, 928.);
+        assert_eq!(usable_area(display, Some(work)), (0., 0., 1706.6666, 928.));
+        // 봐주는 폭은 반 픽셀까지다 — 그 너머는 다른 화면으로 읽는다.
+        assert_eq!(usable_area(display, Some((0., 0., 1707.5, 928.))), display);
+    }
+
+    /// macOS — 상류는 Cocoa 의 **왼쪽 아래 원점 · 위로 느는 y** 사각형을
+    /// `transform_origin_from_frame_coord_to_rect_coord`(`y' = -(y + h)`)로 뒤집어 넘긴다.
+    /// `frame` 과 `visibleFrame` 을 **같은 식**으로 뒤집으면 작업 영역이 메뉴바 아래 · Dock
+    /// 위에 정확히 선다(그 식을 여기 그대로 옮겨 잰다 — 한쪽만 뒤집으면 위아래가 바뀐다).
+    #[test]
+    fn a_flipped_cocoa_visible_frame_sits_below_the_menu_bar_and_above_the_dock() {
+        let flip = |(x, y, w, h): (f32, f32, f32, f32)| (x, -(y + h), w, h);
+        // 1440×900 · 메뉴바 25 · 아래 Dock 70 → visibleFrame = (0, 70, 1440, 805).
+        let frame = (0., 0., 1440., 900.);
+        let visible = (0., 70., 1440., 805.);
+        let (display, work) = (flip(frame), flip(visible));
+        let (x, y, w, h) = usable_area(display, Some(work));
+        assert_eq!((x, w, h), (0., 1440., 805.));
+        assert_eq!(y - display.1, 25., "위 끝이 메뉴바 높이만큼 내려와야 한다");
+        assert_eq!((display.1 + display.3) - (y + h), 70., "아래 끝이 Dock 높이만큼 올라와야 한다");
+        // 위 가장자리 퀵 창은 메뉴바 바로 아래, 아래 가장자리 퀵 창은 Dock 바로 위에 붙는다.
+        assert_eq!(bounds((x, y, w, h), Edge::Top, 40).1, display.1 + 25.);
+        let (_, by, _, bh) = bounds((x, y, w, h), Edge::Bottom, 40);
+        assert_eq!(by + bh, display.1 + display.3 - 70.);
     }
 }

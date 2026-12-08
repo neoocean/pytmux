@@ -176,6 +176,21 @@ impl platform::WindowManager for WindowManager {
         )
     }
 
+    // pytmux(pytmux-790 S4): `visibleFrame` of the same screen `active_display_bounds` reads
+    // (`[NSScreen mainScreen]` — `screenFrame()` in objc/app.m), i.e. without the menu bar and the
+    // Dock, flipped with the same transform so both rects share one coordinate space.
+    fn active_display_work_area(&self) -> Option<RectF> {
+        // SAFETY: `WindowManager` methods run on the main thread.
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let rect = NSScreen::mainScreen(mtm)?.visibleFrame();
+        let point = Vector2F::new(rect.origin.x as f32, rect.origin.y as f32);
+        let size = Vector2F::new(rect.size.width as f32, rect.size.height as f32);
+        Some(RectF::new(
+            transform_origin_from_frame_coord_to_rect_coord(point, size),
+            size,
+        ))
+    }
+
     fn active_display_id(&self) -> DisplayId {
         let id = unsafe { activeScreenId() };
         (id as usize).into()
@@ -350,6 +365,10 @@ impl platform::WindowManager for IntegrationTestWindowManager {
 
     fn active_display_bounds(&self) -> RectF {
         self.window_manager.active_display_bounds()
+    }
+
+    fn active_display_work_area(&self) -> Option<RectF> {
+        self.window_manager.active_display_work_area()
     }
 
     fn active_display_id(&self) -> DisplayId {

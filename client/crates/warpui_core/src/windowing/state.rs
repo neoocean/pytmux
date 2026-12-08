@@ -160,6 +160,12 @@ impl WindowManager {
         self.platform.active_display_bounds()
     }
 
+    /// pytmux(pytmux-790 S4): the work area of the same display (taskbar / menu bar / Dock
+    /// removed), or `None` when the platform does not know.
+    pub fn active_display_work_area(&self) -> Option<geometry::rect::RectF> {
+        self.platform.active_display_work_area()
+    }
+
     pub fn active_display_id(&self) -> DisplayId {
         self.platform.active_display_id()
     }

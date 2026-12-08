@@ -3,8 +3,12 @@ use std::sync::Arc;
 use anyhow::Result;
 use itertools::Itertools as _;
 use pathfinder_geometry::rect::RectF;
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+use pathfinder_geometry::vector::Vector2F;
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::monitor::MonitorHandle;
 use winit::platform::windows::MonitorHandleExtWindows;
 use winit::window::Window as WinitWindow;
@@ -118,5 +122,32 @@ impl WindowManager {
     pub(super) fn get_active_monitor_logical_bounds(&self) -> Result<RectF> {
         let active_monitor = self.get_active_monitor()?;
         Ok(get_monitor_logical_bounds(&active_monitor))
+    }
+
+    /// pytmux(pytmux-790 S4): the work area (`rcWork` — the monitor minus the taskbar) of the
+    /// **same** monitor `get_active_monitor_logical_bounds` uses, scaled to logical pixels the same
+    /// way (`get_monitor_logical_bounds` divides position and size by the monitor's scale).
+    pub(super) fn get_active_monitor_logical_work_area(&self) -> Result<RectF> {
+        let active_monitor = self.get_active_monitor()?;
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let hmonitor = HMONITOR(active_monitor.hmonitor() as *mut core::ffi::c_void);
+        if !unsafe { GetMonitorInfoW(hmonitor, &mut info) }.as_bool() {
+            anyhow::bail!("GetMonitorInfoW failed for the active monitor");
+        }
+        let scale_factor = active_monitor.scale_factor();
+        let work = info.rcWork;
+        let position = PhysicalPosition::new(work.left, work.top).to_logical::<f32>(scale_factor);
+        let size = PhysicalSize::new(
+            (work.right - work.left).max(0) as u32,
+            (work.bottom - work.top).max(0) as u32,
+        )
+        .to_logical::<f32>(scale_factor);
+        Ok(RectF::new(
+            Vector2F::new(position.x, position.y),
+            Vector2F::new(size.width, size.height),
+        ))
     }
 }

@@ -1619,8 +1619,12 @@ pub static SETTING_VALUE_LABELS: &[(&str, &str)] = &[
     ("bottom", "아래"),
     ("en", "English"),
     ("ko", "한국어"),
+    // `quick-terminal-position` 의 옆 가장자리 둘(pytmux-790 S4) — 위·아래만 옮기고 좌우를
+    // 원값으로 두면 한 줄 안에서 `위 · 아래 · left · right` 로 낱말이 섞였다.
+    ("left", "왼쪽"),
     ("off", "꺼짐"),
     ("on", "켜짐"),
+    ("right", "오른쪽"),
     // `mouse-drag-copy shift` — 평드래그는 앱에, 복사는 Shift 로(pytmux-422).
     ("shift", "Shift 로"),
     ("top", "위"),

@@ -341,6 +341,20 @@ impl platform::WindowManager for WindowManager {
         }
     }
 
+    // pytmux(pytmux-790 S4): the work area of the monitor `active_display_bounds` picks
+    // (Windows `rcWork` — the taskbar removed). Other platforms do not answer yet.
+    fn active_display_work_area(&self) -> Option<RectF> {
+        cfg_if::cfg_if! {
+            if #[cfg(windows)] {
+                self.get_active_monitor_logical_work_area()
+                    .map_err(|err| log::warn!("Error getting active display work area: {err:?}"))
+                    .ok()
+            } else {
+                None
+            }
+        }
+    }
+
     fn active_display_id(&self) -> DisplayId {
         cfg_if::cfg_if! {
             if #[cfg(any(target_os = "linux", target_os = "freebsd"))] {
@@ -619,6 +633,10 @@ impl platform::WindowManager for IntegrationTestWindowManager {
 
     fn active_display_bounds(&self) -> geometry::rect::RectF {
         self.window_manager.active_display_bounds()
+    }
+
+    fn active_display_work_area(&self) -> Option<geometry::rect::RectF> {
+        self.window_manager.active_display_work_area()
     }
 
     fn active_display_id(&self) -> DisplayId {
