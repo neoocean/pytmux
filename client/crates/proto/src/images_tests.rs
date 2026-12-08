@@ -132,3 +132,57 @@ fn a_layout_without_the_pane_drops_its_placements() {
     st.apply(serde_json::from_str(r#"{"t":"layout","cols":80,"rows":24,"panes":[{"id":4,"x":0,"y":0,"w":80,"h":24}],"active":4}"#).unwrap());
     assert!(st.images().placements(3).is_none());
 }
+
+fn raw(hash: &str, w: u32, h: u32) -> ImageMeta {
+    ImageMeta { hash: hash.into(), fmt: 32, w, h, size: w as usize * h as usize * 4 }
+}
+
+/// 받아 둔 바이트 — `put` → `place` → 청구 → `data` 까지. 돌려준 값 = 바이트 수.
+fn load(s: &mut ImageStore, pane: i64, hash: &str, w: u32, h: u32) -> usize {
+    let m = raw(hash, w, h);
+    let size = m.size;
+    s.put(m);
+    s.place(pane, false, vec![pl(hash, 0)]);
+    assert_eq!(s.take_requests(), vec![hash.to_owned()]);
+    assert!(s.data(hash, 0, size, &b64(&vec![7u8; size])));
+    size
+}
+
+#[test]
+fn animation_frames_come_back_without_a_second_request() {
+    // 서버 자동 재생(pytmux-793 후속 6회차): 지금 프레임이 바뀌면 배치의 hash 만 바뀐다. 한 바퀴
+    // 돈 뒤 같은 프레임이 다시 오면 쥐고 있던 바이트로 곧바로 그린다 — 다시 청하지 않는다.
+    let mut s = ImageStore::default();
+    load(&mut s, 3, "f1", 2, 1);
+    load(&mut s, 3, "f2", 2, 1);
+    assert_eq!(s.unplaced_bytes(), 8, "배치를 잃은 f1 을 쥐지 않았다");
+    assert!(s.place(3, false, vec![pl("f1", 0)]), "프레임이 바뀌었는데 변화가 아니라고 했다");
+    assert!(s.take_requests().is_empty(), "반복 재생이 쥐고 있던 프레임을 다시 청했다");
+    assert!(s.image("f1").is_some() && s.image("f2").is_some());
+    assert_eq!(s.unplaced_bytes(), 8, "다시 가리킨 f1 이 LRU 에 남았거나 f2 를 안 쥐었다");
+}
+
+#[test]
+fn unplaced_bytes_are_capped_oldest_first() {
+    let mut s = ImageStore::default();
+    // 한 장 = 상한의 절반 — 둘까지는 쥐고 셋째에서 가장 오래된 것을 놓는다.
+    let (w, h) = (4096, (KEEP_UNPLACED_BYTES / 2 / 4 / 4096) as u32);
+    load(&mut s, 3, "a", w, h);
+    load(&mut s, 3, "b", w, h);
+    load(&mut s, 3, "c", w, h);
+    load(&mut s, 3, "d", 1, 1);
+    assert!(s.image("a").is_none(), "상한을 넘었는데 가장 오래된 것을 안 놓았다");
+    assert!(s.image("b").is_some() && s.image("c").is_some());
+    assert!(s.unplaced_bytes() <= KEEP_UNPLACED_BYTES);
+    // 다시 가리키면 LRU 의 끝으로 간다 — 다음에 놓일 차례가 뒤로 밀린다.
+    s.place(3, false, vec![pl("b", 0)]);
+    s.place(3, false, vec![pl("d", 0)]);
+    load(&mut s, 3, "e", w, h);
+    assert!(s.image("c").is_none() && s.image("b").is_some(), "최근에 쓴 것을 먼저 놓았다");
+    // 상한보다 큰 한 장은 쥐지 않는다(종전처럼 다시 청한다).
+    let mut t = ImageStore::default();
+    let n = load(&mut t, 1, "huge", 4096, h * 2 + 1);
+    assert!(n > KEEP_UNPLACED_BYTES);
+    t.place(1, false, vec![]);
+    assert!(t.image("huge").is_none() && t.unplaced_bytes() == 0);
+}

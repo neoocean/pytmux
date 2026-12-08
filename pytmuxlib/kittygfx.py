@@ -149,11 +149,28 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
    ⚠ **서버는 PNG 픽셀을 풀지 않는다**(위 ★ PNG) — PNG 프레임 데이터와, PNG 뿌리의 픽셀을 읽어야
      하는 동작(``c=1``·``r=1``·``a=c`` 의 1 번 프레임)은 ``ENOTSUP`` 이다. PNG 뿌리 위에 ``Y=`` 배경으로
      새 프레임을 쌓는 것은 된다. ``kitten icat`` 은 움직이는 그림을 원시 RGBA 로 보낸다.
-   ⚠ **자동 재생(``s=2/3`` 의 타이머)은 아직 없다** — 상태·간격·반복 수는 저장하지만 프레임을
-     넘기는 것은 앱의 ``a=a,c=`` 뿐이다(다음 슬라이스: 서버 타이머 + GUI 의 프레임 바이트 보존).
-   ⚠ 재시작 영속은 뿌리 프레임만 싣는다(재시작 뒤 1 번 프레임이 보인다).
+   · 재시작 영속(후속 6회차): 프레임·간격·재생 상태를 함께 싣는다 — 프레임까지(``held``) 서버 전체
+     ``PERSIST_MAX_BYTES`` 에 들 때만이고, 안 들면 종전처럼 뿌리 프레임만 싣는다. 복원은 ``a=f`` 와 같은
+     상한을 다시 재고(틀리면 뿌리만 산다) 재생 중이던 그림은 서버가 패널을 다시 붙일 때 시계에 오른다.
 
-안 하는 것: 애니메이션 자동 재생(위 ⚠) · 프레임 지우기(``d=f/F`` → ``EINVAL``) · 기능 질의 ``e=``.
+★ **자동 재생**(``s=3`` 재생 · ``s=2`` 로딩 · 후속 6회차 · kitty ``scan_active_animations`` 와 대조):
+   서버에 시계가 **하나**(``AnimTimer`` · 타이머 핸들 하나)다. 패널은 APC 를 받을 때 그 엔진에
+   애니메이션이 있으면 시계를 깨운다(``Pane.gfx_anim_wake`` ← 서버가 꽂는다). 시계는 깰 때마다
+   보이는 패널의 ``anim_step`` 을 불러 차례가 온 그림을 **한 프레임** 넘기고(간격 0 프레임은 건너뜀 ·
+   끝에서 처음으로 갈 때 로딩이면 마지막 프레임에서 기다림 · 재생이면 반복 수를 세어 ``v`` 를 다 돌면
+   멈춤), 가장 이른 다음 차례에 다시 깬다. 프레임이 바뀌면 와이어의 ``hash`` 만 바뀐다 — 서버
+   flush 는 패널이 dirty 하지 않아도 매 틱 배치를 견주므로(``_append_img_frames``) 패널을 dirty 로
+   만들지 않는다(그러면 바뀌지 않은 글 줄까지 다시 렌더한다). 화면에 닿는 정밀도는 flush 박자(30Hz)다.
+   · 상한(단일 스레드 루프): 간격 하한 ``MIN_ANIM_GAP``(그보다 짧은 간격은 느리게 돈다 — kitty 도
+     그리기 박자보다 빨리 못 넘긴다) · 한 번에 넘기는 그림 ``MAX_LIVE_ANIMS``(서버 전체).
+   · 안 그려지는 그림은 안 넘긴다(kitty ``is_drawn``): 배치 없는 그림 · 지금 안 보이는 층 · 그림을
+     그릴 클라(``img`` 광고)가 보고 있지 않은 패널(뒷탭 등 — ``ANIM_IDLE_POLL`` 마다 다시 본다).
+   · 해제: 패널이 트리에서 사라지거나 엔진이 없어지거나 더 돌릴 그림이 없으면 시계가 그 패널을
+     놓고, 빈 시계는 타이머를 안 건다.
+   ⚠ 로딩이 마지막 프레임에서 멈춘 그림·멈춘(``s=1``) 그림은 시계를 붙잡지 않는다 — 다시 깨우는
+     것은 앱의 다음 APC(새 프레임 ``a=f`` · ``a=a``)다.
+
+안 하는 것: 프레임 지우기(``d=f/F`` → ``EINVAL``) · 기능 질의 ``e=``.
 """
 from __future__ import annotations
 
@@ -161,6 +178,7 @@ import binascii
 import hashlib
 import re
 import struct
+import time
 import weakref
 import zlib
 from collections import OrderedDict
@@ -185,6 +203,10 @@ _MAX_WIRE_COL = 0xFFFF          # GUI 의 ``Placement.col`` 은 u16 이다(넘�
 MAX_FRAMES = 512                # 그림 한 장의 애니메이션 프레임 수(뿌리 포함)
 DEFAULT_GAP = 40                # 새 프레임의 간격(ms) — kitty ``DEFAULT_GAP``
 MAX_BLEND_PIXELS = 1 << 20      # 명령 하나가 하나씩 섞는 반투명 픽셀 수(단일 스레드 루프 보호 · ``_blit``)
+# 자동 재생(``AnimTimer`` · 모듈 docstring ★ 자동 재생) — 단일 스레드 루프를 묶는 상한.
+MIN_ANIM_GAP = 20               # 프레임 간격 하한(ms) — 이보다 짧은 간격은 이 값으로 늘어난다(느리게 돈다)
+MAX_LIVE_ANIMS = 32             # 시계 한 번이 넘기는 그림 수(서버 전체) — 넘는 그림은 그 차례에 멈춰 있다
+ANIM_IDLE_POLL = 0.5            # 안 보이는 패널·차례를 못 받은 그림을 다시 보는 간격(초)
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 # PNG 색 형식 → 허용 비트 깊이(PNG 스펙 §11.2.2)
@@ -289,10 +311,41 @@ class Anim:
     state: int = 0           # 0 = 아직 안 정함 · 1 정지 · 2 로딩 · 3 재생(``a=a,s=``)
     max_loops: int = 0       # 0 = 끝없음(``v=1``) · n = n 번(``v=n+1``)
     loop: int = 0            # 지금까지 돈 횟수(정지·상태 바꾸기가 0 으로)
+    shown_at: float = 0.0    # 지금 프레임이 보이기 시작한 때(엔진 ``clock`` · kitty ``current_frame_shown_at``)
 
     @property
     def count(self) -> int:
         return 1 + len(self.frames)
+
+    def running(self) -> bool:
+        """자동 재생 대상인가(kitty ``image_is_animatable`` 에서 «그려졌나» 를 뺀 것) — 재생·로딩
+        상태 · 프레임 둘 이상 · 간격 있는 프레임이 있다 · 반복 수를 다 안 돌았다."""
+        return (self.state in (2, 3) and bool(self.frames)
+                and not (self.max_loops and self.loop >= self.max_loops) and any(self.gaps))
+
+    def advance(self) -> Optional[int]:
+        """다음에 보일 프레임 번호(kitty ``scan_active_animations`` 의 do-while) — 간격 0 인 프레임은
+        건너뛴다. 끝에서 처음으로 넘어갈 때: 로딩(``s=2``)이면 마지막 프레임에서 기다리고(None),
+        재생이면 반복 수를 하나 올려 다 돌았으면 멈춘다(None). ``running()`` 이 참일 때만 부른다."""
+        k, n = self.current, self.count
+        for _ in range(n):
+            nk = k % n + 1
+            if nk == 1:
+                if self.state == 2:
+                    return None
+                self.loop += 1
+                if self.max_loops and self.loop >= self.max_loops:
+                    return None
+            k = nk
+            if self.gaps[k - 1]:
+                return k
+        return None
+
+
+def _gap_s(ms: int) -> float:
+    """프레임 간격(ms) → 시계 초. 하한(``MIN_ANIM_GAP``)은 시계가 깨는 간격에 한 자리로 건다
+    (``AnimTimer._fire``) — 깨지 않으면 넘기지도 않으므로 그것으로 넘기는 빈도도 묶인다."""
+    return ms / 1000.0
 
 
 # 반투명 섞기의 구간 — 불투명(0xFF) 줄기 · 반투명(1..254) 줄기. 투명(0)은 안 잡힌다(건너뜀).
@@ -602,6 +655,47 @@ def _restored_image(it) -> Optional[Image]:
     return Image(iid, number, fmt, w, h, raw, sixel=it.get("sixel") == 1 and fmt == 32)
 
 
+def _export_anim(a: Anim) -> dict:
+    """재시작 상태 파일에 싣는 애니메이션(뿌리 밖의 프레임 · 간격 · 재생 상태). ``shown_at`` 은 시계가
+    프로세스마다 달라 안 싣는다 — 복원이 그때 시각으로 다시 세운다."""
+    return {"frames": [binascii.b2a_base64(f.data, newline=False).decode("ascii") for f in a.frames],
+            "gaps": list(a.gaps), "current": a.current, "state": a.state,
+            "max_loops": a.max_loops, "loop": a.loop}
+
+
+def _restored_anim(d, img: Image, room: int) -> Optional[Anim]:
+    """``_export_anim`` 값 → Anim(틀리면 None — 그때 그림은 뿌리 프레임만 산다). 평소 ``a=f`` 와 같은
+    상한(``MAX_FRAMES`` · 프레임 = 뿌리 크기의 RGBA)을 다시 재고, 프레임 바이트 합이 ``room`` 을
+    넘으면 **디코드하기 전에** 거절한다(변조된 상태 파일이 메모리를 못 부풀리게)."""
+    if not isinstance(d, dict):
+        return None
+    frames, gaps = d.get("frames"), d.get("gaps")
+    if (not isinstance(frames, list) or not frames or len(frames) + 1 > MAX_FRAMES
+            or not isinstance(gaps, list) or len(gaps) != len(frames) + 1
+            or not all(_int_in(g, 0, _MAX_U32) for g in gaps)):
+        return None
+    cur, state, max_loops, loop = (d.get(k) for k in ("current", "state", "max_loops", "loop"))
+    if (not _int_in(cur, 1, len(gaps)) or not _int_in(state, 0, 3)
+            or not _int_in(max_loops, 0, _MAX_U32) or not _int_in(loop, 0, _MAX_U32)):
+        return None
+    size = img.width * img.height * 4
+    if size * len(frames) > room:
+        return None
+    out = []
+    for f in frames:
+        if not isinstance(f, str) or len(f) > MAX_ENCODED:
+            return None
+        try:
+            raw = _b64(f)
+        except GfxError:
+            return None
+        if len(raw) != size:
+            return None
+        out.append(Image(img.id, img.number, 32, img.width, img.height, raw))
+    return Anim(frames=out, gaps=list(gaps), current=cur, state=state, max_loops=max_loops,
+                loop=loop)
+
+
 def _restored_placement(it, base: int) -> Optional[Placement]:
     if not isinstance(it, dict):
         return None
@@ -694,8 +788,13 @@ class ImageEngine:
                  display_ok: Optional[Callable[[], bool]] = None,
                  budget: Optional[ByteBudget] = None,
                  pane_limit: int = MAX_PANE_BYTES,
-                 cell_px: Optional[Callable[[], tuple]] = None) -> None:
+                 cell_px: Optional[Callable[[], tuple]] = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.reply = reply
+        # 자동 재생의 시계(``Anim.shown_at``) — 서버 ``AnimTimer`` 와 같은 것이어야 한다(시험은 가짜를 준다).
+        self.clock = clock
+        # 애니메이션을 한 번이라도 받았나 — 패널이 APC 마다 서버 시계를 깨울지 싸게 가른다(``Pane._on_apc``).
+        self.has_anim = False
         self.display_ok = display_ok or (lambda: False)
         self.cell_px = cell_px or (lambda: DEFAULT_CELL_PX)
         self.budget = budget if budget is not None else GLOBAL_BUDGET
@@ -1250,10 +1349,10 @@ class ImageEngine:
             raise GfxError("ENOENT", "animation command refers to non-existent image")
         return img
 
-    @staticmethod
-    def _anim(img: Image) -> Anim:
+    def _anim(self, img: Image) -> Anim:
         if img.anim is None:
             img.anim = Anim()
+            self.has_anim = True
         return img.anim
 
     @staticmethod
@@ -1336,6 +1435,8 @@ class ImageEngine:
         anim = self._anim(img)
         s = keys.get("s", 0)
         if s in (1, 2, 3):
+            if s != 1 and anim.state in (0, 1):
+                anim.shown_at = self.clock()   # 멈춤 → 재생·로딩: 지금 프레임은 지금부터 보인다(kitty)
             anim.state = s
             anim.loop = 0
         r, z = keys.get("r", 0), keys.get("z", 0)
@@ -1347,6 +1448,57 @@ class ImageEngine:
         c = keys.get("c", 0)
         if 1 <= c <= anim.count:
             anim.current = c
+            anim.shown_at = self.clock()
+
+    # ── 자동 재생(서버 ``AnimTimer`` 가 부른다 · 모듈 docstring ★ 자동 재생) ──
+    def _playing(self, alt: bool):
+        """그 층에서 자동 재생할 그림들 — 최근에 쓴 것부터. 배치(보통·가상)가 없는 그림은 안
+        그려지므로 빠진다(kitty ``is_drawn``)."""
+        layer = self.layer(alt)
+        if not self.has_anim:
+            return
+        drawn = None
+        for img in reversed(layer.images.values()):
+            a = img.anim
+            if a is None or not a.running():
+                continue
+            if drawn is None:
+                drawn = {p.image_id for p in layer.placements} | {k[0] for k in layer.virtual}
+            if img.id in drawn:
+                yield img
+
+    def anim_live(self, alt: bool) -> bool:
+        """그 층에 자동 재생할 그림이 있나(시간은 안 본다 — 안 보이는 패널을 계속 볼지 가른다)."""
+        return next(self._playing(alt), None) is not None
+
+    def anim_step(self, alt: bool, now: float, budget: list) -> tuple:
+        """자동 재생 한 걸음 → ``(바뀌었나, 다음 차례까지 초 | None)``. None = 이 층에 더 돌릴 것이 없다
+        (로딩이 마지막 프레임에서 기다림 · 반복을 다 돎 · 정지 — 다시 깨우는 것은 앱의 다음 APC 다).
+
+        차례가 온 그림(``now ≥ shown_at + 간격``)은 **한 프레임만** 넘긴다 — 늦게 깨어도 밀린 프레임을
+        몰아 넘기지 않는다(kitty 와 같다 · 안 보이던 패널이 돌아와도 폭주 없음). ``shown_at`` 은 넘긴
+        시각으로 다시 선다. ``budget`` = ``[남은 그림 수]`` — 서버 전체가 한 목록을 나눠 쓴다
+        (``MAX_LIVE_ANIMS``). 차례를 못 받은 그림은 넘기지 않고 ``ANIM_IDLE_POLL`` 뒤에 다시 본다.
+        프레임이 바뀌면 와이어의 그 배치 ``hash`` 가 바뀐다(``Image.shown``) — 서버 flush 가 패널이
+        dirty 하지 않아도 매 틱 배치를 견주므로(``serverio._append_img_frames``) 따로 깨울 것이 없다."""
+        changed, nxt = False, None
+        for img in self._playing(alt):
+            if budget[0] <= 0:
+                nxt = ANIM_IDLE_POLL if nxt is None else min(nxt, ANIM_IDLE_POLL)
+                break
+            budget[0] -= 1
+            a = img.anim
+            if now >= a.shown_at + _gap_s(a.gaps[a.current - 1]):
+                k = a.advance()
+                if k is None:
+                    continue                     # 로딩 끝·반복 다함 — 이 그림은 여기서 멈춘다
+                if k != a.current:
+                    a.current = k
+                    changed = True
+                a.shown_at = now
+            wait = max(0.0, a.shown_at + _gap_s(a.gaps[a.current - 1]) - now)
+            nxt = wait if nxt is None else min(nxt, wait)
+        return changed, nxt
 
     def _compose(self, keys: dict, ctx: Ctx) -> None:
         """``a=c`` — ``r`` 프레임의 사각형을 ``c`` 프레임에 섞는다(오류는 kitty ``handle_compose_command``
@@ -1681,8 +1833,9 @@ class ImageEngine:
             layer.placements = []
             layer.virtual.clear()
         self.pending = None
+        self.has_anim = False
 
-    close = reset          # 패널이 닫힐 때 — 공유 예산을 돌려준다
+    close = reset         # 패널이 닫힐 때 — 공유 예산을 돌려준다
 
     # ── 공개: 서버 재시작 영속(S3) ──
     def export_state(self, scrolled: dict, budget: list) -> Optional[dict]:
@@ -1705,14 +1858,18 @@ class ImageEngine:
             base = scrolled[name]
             imgs, kept = [], set()
             for img in reversed(list(layer.images.values())):   # 최근에 쓴 것부터
-                if img.nbytes > budget[0]:
+                # 애니메이션은 프레임까지(``held``) 예산에 들면 통째로, 아니면 뿌리 프레임만 싣는다.
+                full = img.anim is not None and bool(img.anim.frames) and img.held <= budget[0]
+                cost = img.held if full else img.nbytes
+                if cost > budget[0]:
                     continue
-                budget[0] -= img.nbytes
+                budget[0] -= cost
                 kept.add(img.id)
                 imgs.append({"id": img.id, "number": img.number, "fmt": img.fmt,
                              "w": img.width, "h": img.height,
                              "data": binascii.b2a_base64(img.data, newline=False)
-                             .decode("ascii"), **({"sixel": 1} if img.sixel else {})})
+                             .decode("ascii"), **({"sixel": 1} if img.sixel else {}),
+                             **({"anim": _export_anim(img.anim)} if full else {})})
             if not imgs:
                 continue
             imgs.reverse()                                       # LRU 차례(뒤 = 최근)를 되살린다
@@ -1765,8 +1922,16 @@ class ImageEngine:
                         or self.used + img.nbytes > self.pane_limit
                         or self._count() >= MAX_IMAGES or not self.budget.allows(img.nbytes)):
                     continue
+                if "anim" in it:                  # 프레임까지 — 틀리거나 예산에 안 들면 뿌리만 산다
+                    room = min(self.pane_limit - self.used,
+                               self.budget.limit - self.budget.used) - img.nbytes
+                    anim = _restored_anim(it["anim"], img, room)
+                    if anim is not None:
+                        anim.shown_at = self.clock()
+                        img.anim = anim
+                        self.has_anim = True
                 layer.images[img.id] = img
-                self.used += img.nbytes
+                self.used += img.held
                 if img.id >= 1 << 24:
                     self._next_auto = max(self._next_auto, min(img.id + 1, _MAX_U32))
                 n += 1
@@ -1812,3 +1977,82 @@ class ImageEngine:
             head.append("p=%d" % keys["p"])
         msg = "OK" if err is None else "%s:%s" % (err.code, err.msg)
         self.reply("\x1b_G%s;%s\x1b\\" % (",".join(head), msg))
+
+
+class AnimTimer:
+    """자동 재생 시계(모듈 docstring ★ 자동 재생) — 서버 전체에 **하나**, 타이머 핸들도 **하나**다.
+
+    루프에 묶이지 않는다: ``call_later(초, fn) → 핸들(.cancel())`` · ``scope() → (살아 있는 패널 id
+    집합, 보이는 패널 id 집합)`` · ``clock()`` 을 받는다(서버 = ``loop.call_later`` · ``time.monotonic`` ·
+    시험 = 가짜 시계). 패널은 ``wake(pane)`` 로 들어오고(``Pane._on_apc`` — 애니메이션 명령·프레임·배치가
+    올 때), 다음 경우에 **스스로 빠진다** — 그래서 따로 «해제» 를 부를 자리가 없다(누수 없음):
+    · 패널이 트리에서 사라졌다(``scope`` 의 살아 있는 집합에 없음) · 엔진이 사라졌다(``pane.gfx`` 없음)
+    · 그 패널에 더 돌릴 그림이 없다(``anim_step``/``anim_live`` 가 None·거짓).
+    빈 시계는 타이머를 걸지 않는다. 상한: 깨어나는 간격 ≥ ``MIN_ANIM_GAP``(ms · 프레임 수와 무관하게
+    루프를 초당 50번 넘게 안 깨운다) · 한 번에 넘기는 그림 ``MAX_LIVE_ANIMS``(서버 전체) · 안 보이는
+    패널(그림을 그릴 클라가 그 패널을 안 보고 있다)은 넘기지 않고 ``ANIM_IDLE_POLL`` 마다 다시 본다."""
+
+    def __init__(self, call_later: Callable, scope: Callable[[], tuple],
+                 clock: Callable[[], float] = time.monotonic,
+                 on_change: Optional[Callable] = None) -> None:
+        self._call_later = call_later
+        self._scope = scope
+        self.clock = clock
+        self.on_change = on_change
+        self._panes: dict = {}        # id(pane) → pane(강한 참조 — 다음 차례에 살아 있나를 보고 놓는다)
+        self._handle = None
+        self._due = 0.0               # 걸린 타이머가 깨는 시각(clock)
+        self._last: Optional[float] = None    # 마지막으로 깬 시각 — 하한의 기준
+
+    @property
+    def armed(self) -> bool:
+        return self._handle is not None
+
+    def __len__(self) -> int:
+        return len(self._panes)
+
+    def wake(self, pane) -> None:
+        """그 패널을 보게 한다 — 걸린 타이머가 더 늦으면 당긴다(하한 안에서)."""
+        self._panes[id(pane)] = pane
+        now = self.clock()
+        at = now if self._last is None else max(now, self._last + MIN_ANIM_GAP / 1000.0)
+        if self._handle is not None:
+            if self._due <= at:
+                return
+            self._handle.cancel()
+        self._arm(at, now)
+
+    def close(self) -> None:
+        if self._handle is not None:
+            self._handle.cancel()
+            self._handle = None
+        self._panes.clear()
+
+    def _arm(self, at: float, now: float) -> None:
+        self._due = at
+        self._handle = self._call_later(max(0.0, at - now), self._fire)
+
+    def _fire(self) -> None:
+        self._handle = None
+        now = self._last = self.clock()
+        alive, visible = self._scope()
+        budget = [MAX_LIVE_ANIMS]
+        nxt = None
+        for key, pane in list(self._panes.items()):
+            eng = getattr(pane, "gfx", None)
+            if key not in alive or eng is None:
+                del self._panes[key]
+                continue
+            alt = bool(getattr(pane, "alt_active", False))
+            if key in visible:
+                changed, wait = eng.anim_step(alt, now, budget)
+                if changed and self.on_change is not None:
+                    self.on_change(pane)
+            else:
+                wait = ANIM_IDLE_POLL if eng.anim_live(alt) else None
+            if wait is None:
+                del self._panes[key]
+                continue
+            nxt = wait if nxt is None else min(nxt, wait)
+        if nxt is not None:
+            self._arm(now + max(nxt, MIN_ANIM_GAP / 1000.0), now)

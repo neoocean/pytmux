@@ -77,6 +77,9 @@ HOST_RECONNECT_MAX_BURST = 6         # 연속 급속 끊김 한계 → 경쟁 �
 # 감싸 영구 hang 을 끊는다(백스톱).
 _CLIENT_WRITE_HIGH_WATER = 8 * 1024 * 1024   # 8MiB 송신버퍼 백로그
 _CLIENT_WRITE_TIMEOUT = 5.0                   # 한 배치 write+drain 상한(초)
+# serve 가 내려갈 때 자기 루프들(flush·liveness…)이 취소를 끝내기를 기다리는 상한(초 · pytmux-838).
+# 시험 하니스의 거두기 시한(2초 · `tests/harness._reap_serve`)보다 짧아야 한다.
+_LOOP_REAP_TIMEOUT = 1.0
 # 보안검수 2026-07-04 S1(레드팀 M2-c): 인증 전(핸드셰이크) 동시 연결수 상한. Windows
 # 제어채널은 tcp:127.0.0.1 루프백이라 비인가 로컬 사용자가 토큰 없이 connect() 가능 —
 # 각 연결이 최대 HANDSHAKE_TIMEOUT(10초) 동안 상주하므로 수천 개를 동시에 열어 단일스레드
@@ -1047,6 +1050,43 @@ class ServerIOMixin:
         return any("img" in getattr(c, "caps", ()) and not getattr(c, "remote_view", False)
                    for c in self.clients)
 
+    def _gfx_anim_wake(self, pane):
+        """kitty 애니메이션 자동 재생 시계를 깨운다(``Pane.gfx_anim_wake`` · `kittygfx` ★ 자동 재생).
+        시계는 서버에 하나 · 처음 부를 때 만든다. 루프가 아직 없으면(기동 전·시험 스텁) 아무것도
+        안 한다 — 그 패널은 다음 APC 에 다시 깨운다."""
+        timer = getattr(self, "_gfx_anim", None)
+        if timer is None:
+            loop = getattr(self, "loop", None)
+            if loop is None:
+                return
+            from .kittygfx import AnimTimer
+            # 시계 = 루프의 시각(``call_later`` 와 같은 자 · asyncio 기본은 엔진의 ``time.monotonic`` 과 같다).
+            timer = self._gfx_anim = AnimTimer(loop.call_later, self._gfx_anim_scope, clock=loop.time)
+        timer.wake(pane)
+
+    def _gfx_anim_scope(self):
+        """시계가 깰 때마다 묻는다 → (살아 있는 패널 id 집합, 보이는 패널 id 집합).
+
+        살아 있다 = 어느 세션의 트리(전 탭)나 라이브 팝업에 있다 — 아니면 시계가 그 패널을 놓는다.
+        보인다 = 그림을 그릴 클라(``img`` 광고 · 원격 보기 아님)가 붙은 세션의 **활성 창** 패널과
+        팝업 — flush 가 `_append_img_frames` 를 부르는 바로 그 집합이다. 서버가 멈췄으면 둘 다 비어
+        시계가 전부 놓고 다시 안 건다(종료 경로를 따로 건드리지 않는다)."""
+        alive, visible = set(), set()
+        if not getattr(self, "running", False):
+            return alive, visible
+        for sess in list(self.sessions.values()):
+            alive.update(id(p) for p in self._clipboard_panes(sess))
+            if not any(c.session is sess and "img" in getattr(c, "caps", ())
+                       and not getattr(c, "remote_view", False) for c in self.clients):
+                continue
+            win = sess.active_window
+            if win:
+                visible.update(id(p) for p in win.panes())
+            pu = sess.popup
+            if pu and pu.get("pane") is not None:
+                visible.add(id(pu["pane"]))
+        return alive, visible
+
     def _append_img_frames(self, frames_by_client, clients, pane):
         """그 패널의 배치 목록이 그 클라에 마지막으로 보낸 것과 다르면 보낸다(필요한
         `img-put` 을 앞에 붙여). 패널이 dirty 하지 않아도 부른다 — 배치는 화면 글과 따로
@@ -1335,7 +1375,7 @@ class ServerIOMixin:
         if exc is None:
             return
         self._log_error("flush_loop", repr(exc))
-        new = asyncio.create_task(self._flush_loop())
+        self._flush_task = new = asyncio.create_task(self._flush_loop())
         new.add_done_callback(self._on_flush_done)
 
     def _kick_flush(self):
@@ -1344,19 +1384,36 @@ class ServerIOMixin:
         `_ingest_slice` 가 「방금 키를 받은 패널에 출력이 왔다」고 볼 때 부른다. 직전
         flush 로부터 FAST_MIN_GAP 이 안 지났으면 그만큼 뒤로 미뤄 **묶는다**(자동 반복
         키여도 ≤~125Hz · 에코가 두 읽기로 쪼개져 와도 한 flush). 루프가 아직 없으면
-        (기동 전·테스트 스텁) 아무것도 안 한다 — 틱이 그대로 받친다."""
+        (기동 전·테스트 스텁) 아무것도 안 한다 — 틱이 그대로 받친다.
+
+        ☠ 간격은 **`perf_counter` 로 재고, 타이머가 일찍 울리면 남은 만큼 다시 건다**
+        (pytmux-838 · CI windows 3.11·3.12 「15ms 에 10프레임(상한 3)」). 3.13 미만 Windows
+        의 `time.monotonic`(= 이벤트 루프 시계)은 GetTickCount64 라 눈금이 ~15.6ms 다 —
+        ⓐ 눈금 안에서는 「직전 flush 뒤 0ms」로 보여 늘 8ms 를 기다리려 하고 ⓑ 그
+        `call_later(8ms)` 는 루프가 **다른 일로 깨는 순간** 울린다(`_run_once` 가 시계
+        해상도 안의 타이머를 전부 「이미 됐다」로 친다). 그래서 이 상한이 통째로 꺼져
+        있었다. 다시 거는 것은 헛돌기가 아니다 — 다음 select 가 남은 시간만큼 기다린다."""
         ev = getattr(self, "_flush_kick", None)
         if ev is None or ev.is_set() or getattr(self, "_kick_timer", None) is not None:
             return
-        wait = FAST_MIN_GAP - (time.monotonic() - self._last_flush_at)
+        wait = FAST_MIN_GAP - (time.perf_counter() - self._last_flush_at)
         if wait <= 0:
             ev.set()
             return
+        loop = asyncio.get_running_loop()
+        armed_after = self._last_flush_at
 
         def fire():
+            if self._last_flush_at != armed_after:    # 그새 틱이 이미 실어 보냈다
+                self._kick_timer = None
+                return
+            left = FAST_MIN_GAP - (time.perf_counter() - self._last_flush_at)
+            if left > 0:
+                self._kick_timer = loop.call_later(left, fire)
+                return
             self._kick_timer = None
             ev.set()
-        self._kick_timer = asyncio.get_running_loop().call_later(wait, fire)
+        self._kick_timer = loop.call_later(wait, fire)
 
     async def _flush_loop(self):
         # 루프가 도는 동안만 타이머 해상도를 올린다(위 `_hires_timer` · pytmux-782). 예외로
@@ -1381,7 +1438,7 @@ class ServerIOMixin:
             except asyncio.TimeoutError:
                 kicked = False
             kick.clear()
-            self._last_flush_at = time.monotonic()
+            self._last_flush_at = time.perf_counter()    # 킥 간격의 기준(`_kick_flush` ☠)
             for c in self.clients:
                 if c.session is None:
                     c.preview_wid = None
@@ -2860,7 +2917,7 @@ class ServerIOMixin:
             # 복원/선생성이 끝난 뒤, host 에만 남아 있고 이 서버의 어떤 패널도 참조하지
             # 않는 패널(=죽은 서버가 남긴 고아 셸)을 회수한다(R5).
             self._prune_unknown_host_panes()
-            flush = asyncio.create_task(self._flush_loop())
+            self._flush_task = flush = asyncio.create_task(self._flush_loop())
             flush.add_done_callback(self._on_flush_done)
             autoname = asyncio.create_task(self._autorename_loop())
             usage = asyncio.create_task(self._usage_loop())
@@ -2883,13 +2940,21 @@ class ServerIOMixin:
                     await server.serve_forever()
                 except asyncio.CancelledError:
                     pass
-            flush.cancel()
-            autoname.cancel()
-            usage.cancel()
-            liveness.cancel()
-            issue_liveness.cancel()
-            keeper.cancel()
+            # flush 는 예외로 죽으면 `_on_flush_done` 이 새 태스크로 다시 세운다 — 지금 도는 것을 거둔다.
+            flush = getattr(self, "_flush_task", None) or flush
+            loops = (flush, autoname, usage, liveness, issue_liveness, keeper)
+            for t in loops:
+                t.cancel()
             background.cancel()
+            # ☠ 취소를 **청하고 끝내지 않고 거둔다**(pytmux-838 · CI ubuntu 3.11 「서버 루프가
+            # 살아남았다: ['ServerIOMixin._flush_loop']」). `cancel()` 은 청할 뿐이라 serve 가
+            # 먼저 끝나고 루프는 몇 바퀴 뒤에 죽는다 — 3.11 의 `wait_for` 는 안쪽 태스크의 취소를
+            # 따로 기다려(`_cancel_and_wait`) 그 몇 바퀴가 더 길다. 그 사이 «serve 가 끝났다» 를
+            # 본 쪽(같은 루프에서 서버를 다시 띄우는 시험 · pytmux-453)은 앞 서버의 루프를 이고
+            # 간다. 시한을 거는 것은 못 거두는 형상이 있어도 종료가 매달리지 않게다(그때는 종전과
+            # 같다). `background`(토큰 동기화)는 진행 중인 스레드 한 바퀴를 최대 5초 기다리므로
+            # 여기서 기다리지 않는다 — 그쪽은 `_token_sync_inflight` 로 거두는 쪽이 따로 본다.
+            await asyncio.wait(loops, timeout=_LOOP_REAP_TIMEOUT)
         finally:
             # 기동이 중간에 실패해도 붙잡힌 연결을 풀어 준다(그들은 running 을 보고 끊는다).
             self._open_resume_gate()

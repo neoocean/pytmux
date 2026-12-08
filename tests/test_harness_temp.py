@@ -183,3 +183,51 @@ async def test_teardown_actually_reaps_the_server(harness_mod=None):
                                "_autorename_loop"))]
     assert not alive, "서버 루프가 살아남았다: %r" % [
         t.get_coro().__qualname__ for t in alive]
+
+
+async def test_serve_waits_for_its_loops_to_finish_cancelling():
+    """serve 는 자기 루프를 **취소만 청하고 먼저 끝나지 않는다**(pytmux-838).
+
+    위 시험은 루프가 한두 바퀴 안에 죽는 형상에서만 이빨이 있다 — CI ubuntu 3.11 에서
+    `_flush_loop` 가 살아남아 붉어졌는데(3.11 의 `wait_for` 는 안쪽 태스크의 취소를 따로
+    기다려 그 몇 바퀴가 더 길다) 3.13 상자에서는 같은 코드가 늘 초록이었다. 그래서 여기서는
+    취소를 끝내는 데 **여러 바퀴가 걸리는 루프**를 심어 «serve 가 끝났다 ⇒ 루프도 끝났다» 를
+    어느 파이썬에서나 잰다 — serve 끝의 거두기(`asyncio.wait(loops …)`)를 지우면 운다."""
+    import asyncio
+    from unittest.mock import patch
+
+    from harness import server_only, teardown
+    from pytmuxlib import serverio
+
+    finished = []
+
+    async def _usage_loop(self):
+        # 3.11 `wait_for` 의 꼴 그대로: 안쪽 태스크를 기다리다 취소되면 **그 안쪽의 취소를
+        # 따로 기다린다**(`_cancel_and_wait`) — 그래서 취소가 끝나는 데 여러 바퀴가 걸린다.
+        inner = asyncio.ensure_future(asyncio.Event().wait())
+        try:
+            await asyncio.wait({inner})
+        except asyncio.CancelledError:
+            inner.cancel()
+            await asyncio.wait({inner})
+            finished.append(True)
+            raise
+
+    # «serve 가 돌아온 그 순간» 에 루프가 끝나 있었나를 잰다. 나중에 보면 못 가른다 —
+    # teardown 의 뒤쪽 대기(토큰 동기화 한 바퀴)와 Windows `Server.serve` 의 수신기 거두기
+    # (`server.py`)가 바퀴를 벌어 줘서다(그래서 CI 에서도 windows 3.11 은 초록 · ubuntu 3.11 만
+    # 붉었다 — 뮤테이션 실측). 그래서 루프를 띄우고 거두는 `ServerIOMixin.serve` 의 출구에서 본다.
+    at_serve_done = []
+    orig_serve = serverio.ServerIOMixin.serve
+
+    async def serve(self):
+        try:
+            await orig_serve(self)
+        finally:
+            at_serve_done.append(bool(finished))
+
+    with patch.object(serverio.ServerIOMixin, "_usage_loop", _usage_loop),             patch.object(serverio.ServerIOMixin, "serve", serve):
+        srv, task, sock = await server_only()
+        await teardown(srv, task, sock)
+    assert task.done(), "teardown 이 serve 태스크를 안 거뒀다"
+    assert at_serve_done == [True],         "serve 가 자기 루프의 취소가 끝나기 전에 먼저 끝났다 — 루프를 이고 간다"

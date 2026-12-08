@@ -64,6 +64,11 @@ _OWNED_READ_CHUNK = FEED_SLICE
 # 깨운다. WaitForSingleObject 타임아웃이라 유휴 CPU 0(폴링이 아니라 대기).
 _OWNED_EXIT_POLL_MS = 200
 
+# 셸이 스스로 끝난 패널의 Job 핸들을 쥐고 있는 시간(초 · pytmux-727 갈래 2). 서버가 그
+# 종료를 아직 못 본 채 close-tab 을 보내는 경합 창(실측 수~수십 ms)을 넉넉히 덮는다.
+# Job 에 KILL_ON_JOB_CLOSE 가 없어 쥐고 있는 동안에도 놓은 뒤에도 아무것도 안 죽는다.
+REAPED_TREE_GRACE = 10.0
+
 # Unix 시그널 상수(Windows 에는 SIGHUP 이 없어 자리표시자). 메서드 본문에서
 # 전역으로 참조하므로 호출 시점(=Unix 런타임)에만 의미를 가진다.
 try:
@@ -910,6 +915,9 @@ class _OwnedConPty(PtyProcess):
     _close_done = None
     _close_tree = False
     _reader = None
+    # 셸이 스스로 끝난 해체가 Job 핸들을 남긴 의사 콘솔(pytmux-727 갈래 2) — 유예 동안만.
+    _kept_cp = None
+    tree_result = None
 
     def __init__(self, argv, *, cols: int, rows: int, cwd, env):
         from . import conpty
@@ -1075,19 +1083,33 @@ class _OwnedConPty(PtyProcess):
         if cp is not None:
             cp.terminate()   # Windows 엔 graceful/force 구분이 없음
 
-    def tree_capable(self) -> bool:
+    def _tree_cp(self):
+        """tree 닫기에 쓸 의사 콘솔 — 살아 있는 것, 없으면 셸이 스스로 끝난 해체가 Job
+        핸들을 남겨 둔 것(pytmux-727 갈래 2 · 유예 동안만)."""
         cp = self._cp
+        return cp if cp is not None else self._kept_cp
+
+    def tree_capable(self) -> bool:
+        cp = self._tree_cp()
         try:
             return bool(cp is not None and cp.has_job())
         except Exception:
             return False
 
     def kill_tree(self) -> Optional[bool]:
-        cp = self._cp
+        cp = self._tree_cp()
         if cp is None:
             return None
         self.tree_result = cp.kill_tree()
         return self.tree_result
+
+    def release_kept_job(self) -> None:
+        """자연 해체가 남긴 Job 핸들을 놓는다(유예 타이머 · tree 격상 뒤 · pytmux-727)."""
+        with self._close_lock:
+            cp, self._kept_cp = self._kept_cp, None
+        if cp is not None:
+            with contextlib.suppress(Exception):
+                cp.release_job()
 
     def reap(self, *, block: bool = False) -> Optional[int]:
         cp = self._cp
@@ -1111,22 +1133,31 @@ class _OwnedConPty(PtyProcess):
                 # Job 종료를 수행한다(핸들 닫기는 _proc_lock 아래라 kill_tree 와 직렬).
                 self._close_tree = True
                 done = self._close_done = Future()
-                cp = self._cp
+                # 자연 해체가 이미 끝났으면 `_cp` 는 없고 남겨 둔 Job 이 있다(갈래 2).
+                cp = self._tree_cp()
             else:
                 self._close_tree = tree
                 done = self._close_done = Future()
                 self._resume_evt.set()
                 first = cp = None
         if first is None:
-            _start_close_worker(done, lambda: self._close(terminate, tree),
+            _start_close_worker(done, lambda: self._close(terminate, tree, natural),
                                 "owned-conpty-close")
             return done
 
         def escalate():
+            # ★ 결과는 언제나 bool 이다(pytmux-727): 끝낼 Job 이 없거나(유예 지남 · Job
+            #   배정 실패) 확인을 못 하면 False = «셸만 끝났다» — None 으로 두면 host 가
+            #   «확인 못 함» 으로 회신해 서버가 알림 없이 넘어간다(조용한 강등).
+            r = None
             if cp is not None:
                 with contextlib.suppress(Exception):
-                    self.tree_result = cp.kill_tree()
-            first.result()
+                    r = cp.kill_tree()
+            self.tree_result = r if isinstance(r, bool) else False
+            try:
+                first.result()
+            finally:
+                self.release_kept_job()   # 끝냈으니 더 쥘 까닭이 없다
 
         _start_close_worker(done, escalate, "owned-conpty-close-tree")
         return done
@@ -1135,8 +1166,14 @@ class _OwnedConPty(PtyProcess):
         self.begin_close().result()
         self._reader = self._watcher = None
 
-    def _close(self, terminate: bool, tree: bool = False) -> None:
+    def _close(self, terminate: bool, tree: bool = False, natural: bool = False) -> None:
         cp = self._cp
+        # 셸이 스스로 끝난 해체(natural)는 Job 핸들을 유예 동안 남긴다(pytmux-727 갈래 2) —
+        # 서버가 그 종료를 보기 전에 보낸 close-tab 이 뒤늦게 와도 손자까지 끝내게.
+        keep = False
+        if natural and not tree and cp is not None and hasattr(cp, "release_job"):
+            with contextlib.suppress(Exception):
+                keep = bool(cp.has_job())
         if tree and cp is not None:
             # 앱·셸·손자 전부(패널 Job) — 그 뒤 의사 콘솔 해체는 종전 길 그대로.
             with contextlib.suppress(Exception):
@@ -1159,7 +1196,10 @@ class _OwnedConPty(PtyProcess):
             if cp is None:
                 join_io()
             elif hasattr(cp, "close_with_reader"):
-                cp.close_with_reader(join_io)
+                if keep:
+                    cp.close_with_reader(join_io, keep_job=True)
+                else:
+                    cp.close_with_reader(join_io)
             else:
                 # Lightweight backends can close their pipe without native handles.
                 try:
@@ -1169,4 +1209,10 @@ class _OwnedConPty(PtyProcess):
         finally:
             if cp is not None and self._exit is None:
                 self._exit = getattr(cp, "_exit", None)
+            if keep:
+                # `_cp` 를 비우기 **전에** 남긴다 — 그 사이에 오는 격상이 둘 다 못 보는 틈이 없게.
+                self._kept_cp = cp
+                timer = threading.Timer(REAPED_TREE_GRACE, self.release_kept_job)
+                timer.daemon = True
+                timer.start()
             self._cp = None

@@ -68,8 +68,12 @@ async def test_restart_keeps_the_same_shell_and_screen():
     async with cmd_server(pty_host=IS_WINDOWS) as bb:
         c = await bb.connect(cols=80, rows=24)
         await ready(c)
-        await type_line(c, "set PBBV=kept" if IS_WINDOWS else "PBBV=kept")
-        await type_line(c, "echo " + MARK)
+        # ☠ **한 줄로 친다**(pytmux-838 · CI ubuntu 3.12): 두 줄을 연달아 치면 느린 러너에서 둘째
+        # 줄이 셸의 다음 프롬프트보다 먼저 닿는다 — tty 가 그 줄을 미리 메아리하고, 셸은 그 뒤에
+        # 찍은 `$ ` 바로 옆에 출력을 내서 출력 줄이 `$ PBB_BEFORE_RESTART` 가 된다(실측 화면).
+        # 그러면 「그 낱말만 있는 행」을 기다리는 아래가 영영 못 찾는다. 한 줄이면 앞 명령이
+        # 끝나기를 기다릴 일이 없다(`ready` 가 첫 프롬프트까지는 기다린다).
+        await type_line(c, ("set PBBV=kept& echo " if IS_WINDOWS else "PBBV=kept; echo ") + MARK)
         # 명령줄(`echo PBB_…`)이 아니라 **출력 줄**(그 낱말만 있는 행)을 기다린다.
         out_line = await _wait_row(c, MARK)
         assert out_line, "재시작 전 표식이 화면에 안 떴다(시험이 공허):\n" + screen_text(c.seen)

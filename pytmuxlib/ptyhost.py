@@ -124,6 +124,12 @@ class PtyHost:
         self._idle_since: float | None = None
         self._watchdog: asyncio.Task | None = None
         self._published_pid: int | None = None             # pidfile 에 게시한 pid
+        # 셸이 스스로 끝나 `exit` 를 보내고 거둔 패널(pytmux-727 갈래 2): pane -> (pty, 기한).
+        # 서버가 그 exit 를 처리하기 **전에** close-tab 을 정했으면 `signal tree` 가 이미 없는
+        # 패널로 온다 — 그때 «이미 없음(ok=None)» 으로 답하면 서버가 알림 없이 넘어가고
+        # 분리된 손자가 남았다(Windows 실기 재현 2026-12-08). 유예 동안 pty 를 쥐어 그 요청을
+        # 집행하거나(남겨 둔 Job) 못 하면 «셸만 끝났다(ok=False)» 로 답한다.
+        self._reaped: dict[int, tuple] = {}
 
     # ---- 연결 처리 ----
     async def _authenticate(self, reader: asyncio.StreamReader,
@@ -305,6 +311,8 @@ class PtyHost:
         elif op == "signal":
             self._signal(int(msg["pane"]), msg.get("how", "terminate"))
         elif op == "close":
+            # 서버가 패널을 은퇴시켰다 — 스스로 끝난 패널이면 남겨 둔 것도 놓는다(727).
+            self._forget_reaped(int(msg["pane"]))
             self._close_pane(int(msg["pane"]))
         elif op == "owner":
             # 능력 목록(pytmux-727): 서버가 인증 뒤 곧바로 보내는 owner 에 답해 알린다.
@@ -368,6 +376,8 @@ class PtyHost:
         패널의 첫 입력)을 읽는 순간 대기열이 아직 없어 입력이 `_on_input` 에서 조용히
         버려진다(패널이 아직 `panes` 에 없으므로)."""
         pane_id = int(msg["pane"])
+        # 같은 id 로 새 패널이 온다 = 서버가 옛 패널을 은퇴시켰다 — 남겨 둔 것을 놓는다(727).
+        self._forget_reaped(pane_id)
         if pane_id in self.panes:
             self._track(self._reply_spawned(pane_id))   # 멱등 — 이미 있으면 다시 알린다
             return
@@ -559,7 +569,53 @@ class PtyHost:
             with contextlib.suppress(Exception):
                 w.write(proto.encode_json(
                     {"op": "exit", "pane": pane_id, "status": status}))
+        pty = pe.pty
         self._close_pane(pane_id, reaped=True)
+        if pty is not None:
+            self._remember_reaped(pane_id, pty)
+
+    def _remember_reaped(self, pane_id: int, pty) -> None:
+        """스스로 끝난 패널의 pty 를 유예 동안 쥔다(pytmux-727 갈래 2). 기한 지난 것은 버린다."""
+        now = self.loop.time()
+        for pid, (_p, until) in list(self._reaped.items()):
+            if until <= now:
+                self._reaped.pop(pid, None)
+        self._reaped[pane_id] = (pty, now + pty_backend.REAPED_TREE_GRACE)
+
+    def _forget_reaped(self, pane_id: int) -> None:
+        ent = self._reaped.pop(pane_id, None)
+        if ent is not None:
+            rel = getattr(ent[0], "release_kept_job", None)
+            if rel is not None:
+                with contextlib.suppress(Exception):
+                    rel()
+
+    def _take_reaped(self, pane_id: int):
+        # `__new__` 로 만든 대역(test_close_tab)에는 칸이 없다.
+        ent = getattr(self, "_reaped", {}).pop(pane_id, None)
+        if ent is None or ent[1] <= self.loop.time():
+            return None
+        return ent[0]
+
+    def _tree_after_reap(self, pane_id: int, pty) -> None:
+        """서버가 exit 를 보기 전에 정한 close-tab 이 스스로 끝난 패널로 왔다(pytmux-727 갈래 2).
+
+        남겨 둔 Job 으로 손자까지 끝내고 그 결과를 답한다. 그럴 길이 없으면(POSIX · pywinpty ·
+        Job 없음 · 유예 지남) **ok=False** — 셸은 스스로 끝났지만 tree 는 안 걸렸다. ⛔ None
+        («이미 없음») 으로 답하지 않는다: 서버는 None 을 알림 없이 넘긴다.
+        ⛔ POSIX 에서 거둔 pid 로 그룹 시그널을 쏘지 않는다(PID 재사용) — Job 핸들만 안전하다."""
+        if not (pty_backend.IS_WINDOWS and self._pty_tree_capable(pty)):
+            self._send_tree_closed(pane_id, False)
+            return
+        try:
+            done = pty_backend.begin_pty_close(pty, reap=False, tree=True)
+            fut = pty_backend.track_pty_close(self.loop, self._closes, done)
+        except Exception:
+            self._send_tree_closed(pane_id, False)
+            return
+        fut.add_done_callback(
+            lambda f, p=pane_id, t=pty: self._send_tree_closed(
+                p, self._tree_ok(f, t) is True))
 
     def _signal(self, pane_id: int, how: str):
         if how == "tree":
@@ -569,10 +625,15 @@ class PtyHost:
             had = pane_id in self.panes
             pe0 = self.panes.get(pane_id)
             pty0 = pe0.pty if pe0 is not None else None
-            res = self._close_pane(pane_id, tree=True)
             if not had:
-                self._send_tree_closed(pane_id, None)   # 이미 없는 패널 — 미확인 집합을 비운다
-            elif res is not None and hasattr(res, "add_done_callback"):
+                reaped = self._take_reaped(pane_id)
+                if reaped is not None:
+                    self._tree_after_reap(pane_id, reaped)   # 셸이 막 스스로 끝났다(727 갈래 2)
+                else:
+                    self._send_tree_closed(pane_id, None)   # 이미 없는 패널 — 미확인 집합을 비운다
+                return
+            res = self._close_pane(pane_id, tree=True)
+            if res is not None and hasattr(res, "add_done_callback"):
                 res.add_done_callback(
                     lambda f, p=pane_id, t=pty0: self._send_tree_closed(
                         p, self._tree_ok(f, t)))

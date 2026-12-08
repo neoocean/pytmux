@@ -1031,8 +1031,22 @@ class _ConPty:
     def close(self) -> None:
         self.close_with_reader()
 
-    def close_with_reader(self, join_io=None) -> None:
-        """Hang up while the reader drains, then release the pipe and process handles."""
+    def release_job(self) -> None:
+        """`close_with_reader(keep_job=True)` 가 남겨 둔 패널 Job 핸들을 닫는다(pytmux-727).
+        Job 에 KILL_ON_JOB_CLOSE 가 없으니 닫아도 아무것도 안 죽는다 — 핸들만 놓는다."""
+        with self._proc_lock:
+            job = getattr(self, "_job", None)
+            if job:
+                with contextlib.suppress(OSError):
+                    _k32.CloseHandle(job)
+                self._job = _HANDLE()
+
+    def close_with_reader(self, join_io=None, keep_job: bool = False) -> None:
+        """Hang up while the reader drains, then release the pipe and process handles.
+
+        keep_job=True(pytmux-727 갈래 2): 셸이 **스스로** 끝난 해체는 패널 Job 핸들만 남긴다 —
+        서버가 아직 그 종료를 못 본 채 보낸 close-tab 이 뒤늦게 와도 `kill_tree()` 가 그 Job
+        으로 분리된 손자까지 끝낼 수 있게. 놓는 것은 부른 쪽의 `release_job()` 몫이다."""
         with self._resize_lock:
             if self._closed:
                 return
@@ -1061,7 +1075,8 @@ class _ConPty:
                     self.exit_code()
                 finally:
                     with self._proc_lock:
-                        for attr in ("_write", "_read", "_proc", "_job"):
+                        for attr in (("_write", "_read", "_proc") if keep_job
+                                     else ("_write", "_read", "_proc", "_job")):
                             # `_job` 은 722 에서 생겼다 — __init__ 을 안 거친 대역에는 없다.
                             handle = getattr(self, attr, None)
                             if handle:

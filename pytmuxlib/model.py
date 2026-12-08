@@ -1110,6 +1110,9 @@ class Pane:
     # S2: «지금 그림을 그릴 클라가 있나» — 서버가 패널을 만들 때 꽂는다(``Server._gfx_display_ok``).
     # 안 꽂힌 패널(서버 밖·시험)은 늘 «없다» 다 — 질의에 정직하게 ENOTSUP(kittygfx §질의 정직).
     gfx_display_ok = None
+    # 자동 재생(pytmux-793 후속 6회차): 그 패널을 서버 시계(``kittygfx.AnimTimer``)에 올린다 — 서버가 꽂는다
+    # (``Server._gfx_anim_wake``). 안 꽂힌 패널(서버 밖·시험)은 앱의 ``a=a,c=`` 로만 프레임이 넘어간다.
+    gfx_anim_wake = None
 
     def _gfx_can_display(self) -> bool:
         fn = self.gfx_display_ok
@@ -1198,6 +1201,8 @@ class Pane:
         mv = eng.handle(body, Ctx(alt=self.alt_active, x=scr.cursor.x, y=scr.cursor.y,
                                   scrolled=scr.scrolled, lines=scr.lines,
                                   columns=scr.columns), cut)
+        if eng.has_anim and self.gfx_anim_wake is not None:
+            self.gfx_anim_wake(self)    # 프레임·상태·배치가 바뀌었을 수 있다 — 시계가 다시 잰다(싸다)
         if mv is not None:
             # kitty: 놓은 뒤 커서는 그림 오른쪽 · 마지막 줄로(``C=1`` 이면 안 옮긴다 — 엔진이 None).
             # 아래로는 index 로 내려가 바닥이면 스크롤한다(그림도 카운터로 함께 밀린다).

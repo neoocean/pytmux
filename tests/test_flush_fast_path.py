@@ -5,6 +5,7 @@
 """
 import asyncio
 import base64
+import math
 import time
 
 import harness
@@ -175,13 +176,15 @@ async def test_kicks_are_spaced_by_the_minimum_gap():
         srv, task, sock, p, reader, writer = await _setup()
         try:
             await _just_after_tick(srv)
-            t0 = time.monotonic()
+            # 간격은 perf_counter 로 잰다(pytmux-838): 3.13 미만 Windows 의 monotonic 은 ~15.6ms 눈금이라
+            # 20번의 자극이 «0ms» 로 재져 상한이 실제보다 좁아진다.
+            t0 = time.perf_counter()
             for i in range(20):
                 p._input_at = time.monotonic()
                 srv._ingest_slice(p, b"%d" % (i % 10))
                 # 시간이 입력이다(1ms 간격 자극) — 폴링으로 바꿀 대기가 아니다(대기 규약 상한 1).
                 await asyncio.sleep(0.001)
-            span = time.monotonic() - t0
+            span = time.perf_counter() - t0
             got = _screens(await _collect(reader, FAST), p)
             assert got, "킥이 하나도 안 나갔다"
             cap = int(span / 0.008) + 2      # 설계값 8ms(상수를 0 으로 되돌리는 뮤테이션도 잡게 고정)
@@ -190,6 +193,28 @@ async def test_kicks_are_spaced_by_the_minimum_gap():
             writer.close()
         finally:
             await teardown(srv, task, sock)
+
+
+async def test_kicks_are_spaced_even_on_a_coarse_loop_clock():
+    """위 시험을 **3.13 미만 Windows 의 시계**에서 다시 잰다(pytmux-838).
+
+    그 파이썬들의 `time.monotonic`(= 이벤트 루프 시계)은 GetTickCount64 라 눈금이 15.625ms 다.
+    CI windows 3.11·3.12 에서 위 시험이 「15ms 에 10프레임(상한 3)」으로 붉었다 — 눈금 안에서는
+    간격이 늘 0 으로 보이고, `call_later(8ms)` 는 루프가 다른 일로 깨는 순간 울린다(루프는
+    시계 해상도 안의 타이머를 전부 「이미 됐다」로 친다). 그 시계를 흉내내 어느 상자에서나
+    잰다 — `_kick_flush` 의 조기 울림 재무장(`fire` 의 `left > 0`)을 지우면 운다(뮤테이션 실측 ·
+    `perf_counter` 를 monotonic 으로 되돌리는 것만으로는 이 시험이 못 가른다 — 재무장이 눈금
+    단위로라도 간격을 지켜 주기 때문이다)."""
+    tick = 0.015625
+    real = time.monotonic
+    loop = asyncio.get_running_loop()
+    old_res = loop._clock_resolution
+    loop._clock_resolution = tick
+    try:
+        with harness.patched(time, monotonic=lambda: math.floor(real() / tick) * tick):
+            await test_kicks_are_spaced_by_the_minimum_gap()
+    finally:
+        loop._clock_resolution = old_res
 
 
 class _FakeWinmm:

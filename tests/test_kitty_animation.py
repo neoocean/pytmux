@@ -8,7 +8,11 @@
 ``x``/``y`` 자리 · 캔버스 밖 잘림) 과 간격(``z``) ② 섞기(스트레이트 알파 over · ``X=1`` 덮어쓰기 ·
 RGB 원본은 불투명) ③ ``a=c`` 와 kitty 오류 이름 ④ ``a=a`` 상태·반복·간격·지금 프레임 · 성공엔
 무응답 ⑤ 상한(프레임 수 · 패널/전체 예산 · 해제) ⑥ 와이어가 지금 프레임을 싣고 ``img-get`` 이
-프레임 바이트를 준다(진짜 Pane + 진짜 ``_append_img_frames``) ⑦ PNG 는 픽셀을 안 푼다(ENOTSUP).
+프레임 바이트를 준다(진짜 Pane + 진짜 ``_append_img_frames``) ⑦ PNG 는 픽셀을 안 푼다(ENOTSUP)
+⑧ 자동 재생(후속 6회차 · ``anim_step`` + ``AnimTimer`` · 가짜 시계/루프로 결정적): 간격대로 한 프레임씩 ·
+``v`` 반복 수 · 로딩은 마지막 프레임에서 기다림 · 정지 · 간격 0 건너뜀 · 하한 · 서버 전체 동시 재생 상한 ·
+안 보이는 패널은 안 넘김(돌아와도 몰아치기 없음) · 닫힌 패널/엔진/배치 없는 그림은 놓음 · 진짜 서버 배선
+(``Pane._on_apc`` → ``_gfx_anim_wake`` → ``_gfx_anim_scope`` → ``_append_img_frames``)과 재시작 복원 깨우기.
 
 뮤테이션 반증(실측 · 보고에 기록): 와이어의 ``img.shown`` → ``img`` · ``image_by_hash`` 의 프레임 훑기
 제거 · ``_free`` 의 ``held`` → ``nbytes`` · ``_blit`` 반투명 섞기 → 덮어쓰기 · ``_make_room`` 의
@@ -46,12 +50,23 @@ def pixels(data: bytes) -> list:
     return [tuple(data[i:i + 4]) for i in range(0, len(data), 4)]
 
 
+class Clock:
+    """가짜 시계(초) — 시험이 손으로 넘긴다."""
+
+    def __init__(self, t=100.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
 class Rig:
-    def __init__(self, display=True, budget=None, pane_limit=kittygfx.MAX_PANE_BYTES):
+    def __init__(self, display=True, budget=None, pane_limit=kittygfx.MAX_PANE_BYTES, clock=None):
         self.replies = []
         self.budget = budget or ByteBudget()
         self.eng = ImageEngine(reply=self.replies.append, display_ok=lambda: display,
-                               budget=self.budget, pane_limit=pane_limit)
+                               budget=self.budget, pane_limit=pane_limit,
+                               **({"clock": clock} if clock is not None else {}))
         self.ctx = Ctx(alt=False, x=0, y=0, scrolled=0, lines=24, columns=80)
 
     def send(self, body: str, **ctx):
@@ -375,17 +390,52 @@ def test_chunked_frame_and_alt_layer():
     assert r.codes() == ["OK"] and r.frame(2) == [GREEN, BLUE]
 
 
-def test_restart_export_carries_only_the_root_frame():
+def test_restart_carries_frames_gaps_and_play_state():
+    """재시작 영속(후속 6회차): 프레임·간격·재생 상태가 함께 간다 — 복원한 그림은 같은 프레임을 보이고
+    시계(``shown_at``)는 새 프로세스의 것으로 다시 선다."""
+    r = Rig()
+    r.root(px(RED), 1)
+    r.send("a=f,i=1,f=32,s=1,v=1,z=70;" + b64(px(GREEN)))
+    r.send("a=a,i=1,c=2,s=3,v=3")
+    a = r.img().anim
+    a.loop = 1
+    st = r.eng.export_state({"main": 0}, [kittygfx.PERSIST_MAX_BYTES])
+    [it] = st["main"]["images"]
+    assert base64.b64decode(it["data"]) == px(RED)
+    clock = Clock(500.0)
+    r2 = Rig(clock=clock)
+    assert r2.eng.restore_state(st, {"main": 0}) == 1
+    b = r2.img().anim
+    assert b is not None and r2.eng.has_anim, "프레임을 싣지 않았다"
+    assert (b.gaps, b.current, b.state, b.max_loops, b.loop, b.shown_at) == ([0, 70], 2, 3, 2, 1, 500.0)
+    assert pixels(b.frames[0].data) == [GREEN] and r2.wire_hashes() == [b.frames[0].hash]
+    assert r2.eng.used == r2.img().held == 8, "프레임 바이트가 예산에 안 들었다"
+
+
+def test_restart_falls_back_to_the_root_frame_when_frames_do_not_fit_or_are_tampered():
     r = Rig()
     r.root(px(RED), 1)
     r.send("a=f,i=1,f=32,s=1,v=1;" + b64(px(GREEN)))
     r.send("a=a,i=1,c=2")
-    st = r.eng.export_state({"main": 0}, [kittygfx.PERSIST_MAX_BYTES])
+    st = r.eng.export_state({"main": 0}, [4])          # 뿌리(4)만 든다
     [it] = st["main"]["images"]
-    assert base64.b64decode(it["data"]) == px(RED)
+    assert "anim" not in it and base64.b64decode(it["data"]) == px(RED)
     r2 = Rig()
     assert r2.eng.restore_state(st, {"main": 0}) == 1
     assert r2.img().anim is None and r2.wire_hashes() == [r2.img().hash]
+    good = r.eng.export_state({"main": 0}, [kittygfx.PERSIST_MAX_BYTES])
+    bad = [("frames", ["AAAA"]),                       # 프레임 크기가 뿌리와 다르다
+           ("gaps", [0]),                              # 간격 수가 프레임 수와 다르다
+           ("current", 3), ("state", 4), ("gaps", [0, -1]), ("frames", [])]
+    for key, val in bad:
+        st = json.loads(json.dumps(good))
+        st["main"]["images"][0]["anim"][key] = val
+        r3 = Rig()
+        assert r3.eng.restore_state(st, {"main": 0}) == 1, key
+        assert r3.img().anim is None and r3.eng.used == 4, "변조된 애니메이션을 받았다: %s" % key
+    r4 = Rig(pane_limit=6)                             # 프레임까지는 패널 예산에 안 든다
+    assert r4.eng.restore_state(good, {"main": 0}) == 1
+    assert r4.img().anim is None and r4.eng.used == 4
 
 
 # ── ⑥ 와이어 ────────────────────────────────────────────────────────────────
@@ -502,3 +552,357 @@ async def test_real_pane_flush_announces_the_frame_and_img_get_sends_its_bytes()
     await ServerIOMixin._handle_img_get(S(), c, {"hash": f2.hash})
     assert [(m["hash"], m["total"]) for m in out] == [(f2.hash, 8)]
     assert base64.b64decode(out[0]["data"]) == px(GREEN, (4, 5, 6, 255))
+
+
+# ── ⑧ 자동 재생(후속 6회차 · ``anim_step`` + ``AnimTimer``) ────────────────────
+# 시계와 루프는 가짜다 — ``Loop.run(초)`` 가 걸린 타이머를 시각 차례대로 부르며 시계를 넘긴다(고정 sleep 없음).
+
+class _Handle:
+    def __init__(self, at, fn):
+        self.at, self.fn, self.cancelled = at, fn, False
+
+    def cancel(self):
+        self.cancelled = True
+
+
+class Loop:
+    def __init__(self, clock):
+        self.clock = clock
+        self.handles = []
+        self.delays = []                   # call_later 가 받은 지연 — 하한을 잰다
+
+    def call_later(self, delay, fn):
+        self.delays.append(delay)
+        h = _Handle(self.clock.t + delay, fn)
+        self.handles.append(h)
+        return h
+
+    def time(self):
+        return self.clock.t
+
+    def pending(self):
+        return [h for h in self.handles if not h.cancelled]
+
+    def run(self, secs):
+        end = self.clock.t + secs
+        while True:
+            due = [h for h in self.pending() if h.at <= end + 1e-9]
+            if not due:
+                break
+            h = min(due, key=lambda h: h.at)
+            self.handles.remove(h)
+            self.clock.t = max(self.clock.t, h.at)
+            h.fn()
+        self.clock.t = end
+
+
+class _P:
+    """시계가 보는 패널의 모양 — ``gfx`` 와 ``alt_active`` 뿐."""
+
+    def __init__(self, eng):
+        self.gfx = eng
+        self.alt_active = False
+
+
+class Play:
+    """엔진 + 패널 + 시계 + 가짜 루프. ``visible``/``alive`` 를 시험이 바꾼다."""
+
+    def __init__(self, frames=3, gap=40, n_images=1):
+        self.clock = Clock()
+        self.loop = Loop(self.clock)
+        self.r = Rig(clock=self.clock)
+        for i in range(1, n_images + 1):
+            self.r.root(px(RED), 1, keys="a=T,i=%d" % i)
+            for k in range(2, frames + 1):
+                self.r.send("a=f,i=%d,f=32,s=1,v=1,z=%d,c=1;" % (i, gap)
+                            + b64(px((k, 0, 0, 255))))
+            self.r.send("a=a,i=%d,r=1,z=%d" % (i, gap))     # 뿌리 간격(kitty 도 앱이 정한다)
+        self.r.codes()
+        self.pane = _P(self.r.eng)
+        self.alive = self.visible = True
+        self.changes = []
+        self.timer = kittygfx.AnimTimer(self.loop.call_later, self.scope, clock=self.clock,
+                                        on_change=self.changes.append)
+
+    def scope(self):
+        k = {id(self.pane)}
+        return (k if self.alive else set()), (k if self.alive and self.visible else set())
+
+    def ctl(self, body, i=1):
+        self.r.send("a=a,i=%d,%s" % (i, body))
+        self.timer.wake(self.pane)          # 진짜 서버에서는 ``Pane._on_apc`` 가 부른다
+
+    def cur(self, i=1):
+        return self.r.img(i).anim.current
+
+    def trace(self, steps, dt=0.010, i=1):
+        out = []
+        for _ in range(steps):
+            self.loop.run(dt)
+            out.append(self.cur(i))
+        return out
+
+
+def test_playing_advances_one_frame_per_gap_and_loops_forever():
+    pl = Play()
+    pl.ctl("s=3,v=1")
+    seen = pl.trace(30)                     # 10ms 씩 300ms — 간격 40ms
+    assert seen[3] == 2 and seen[7] == 3 and seen[11] == 1, seen
+    assert seen.count(1) >= 8 and pl.r.img().anim.loop >= 2, "끝없는 반복(v=1)이 멈췄다"
+    assert pl.timer.armed and len(pl.timer) == 1
+    assert len(pl.changes) >= 6 and pl.changes[0] is pl.pane, "프레임이 바뀌었다고 알리지 않았다"
+
+
+def test_loop_count_v_plays_n_minus_one_times_then_stops_and_releases():
+    pl = Play()
+    pl.ctl("s=3,v=3")                       # kitty: v=n → n-1 번
+    seen = pl.trace(60)
+    assert seen[-1] == 3 and pl.r.img().anim.loop == 2
+    wraps = sum(1 for a, b in zip(seen, seen[1:]) if (a, b) == (3, 1))
+    assert wraps == 1, "v=3 인데 %d 번 처음으로 돌아갔다: %s" % (wraps, seen)
+    assert not pl.timer.armed and len(pl.timer) == 0, "다 돈 그림이 시계를 붙잡고 있다"
+
+
+def test_loading_waits_on_the_last_frame_and_a_new_frame_resumes_it():
+    pl = Play()
+    pl.ctl("s=2")
+    seen = pl.trace(20)
+    assert seen[-1] == 3 and 1 not in seen[seen.index(3):], "로딩인데 처음으로 돌아갔다"
+    assert not pl.timer.armed, "마지막 프레임에서 기다리는 그림이 시계를 붙잡고 있다"
+    pl.r.send("a=f,i=1,f=32,s=1,v=1,c=1;" + b64(px(BLUE)))
+    pl.timer.wake(pl.pane)
+    pl.loop.run(0.001)
+    assert pl.cur() == 4, "새 프레임이 왔는데 로딩이 이어지지 않았다"
+
+
+def test_stopped_or_unset_state_does_not_play():
+    for body in ("s=1", "v=1"):            # 정지 · 상태를 안 정함(kitty 기본 = 정지)
+        pl = Play()
+        pl.ctl(body)
+        assert pl.trace(10) == [1] * 10 and not pl.timer.armed and len(pl.timer) == 0, body
+    pl = Play()
+    pl.ctl("s=3,v=1")
+    pl.trace(5)
+    pl.ctl("s=1")
+    at = pl.cur()
+    assert pl.trace(10) == [at] * 10 and not pl.timer.armed, "멈춘 그림이 계속 넘어갔다"
+
+
+def test_zero_gap_frames_are_skipped_and_an_all_zero_animation_never_arms():
+    pl = Play()
+    pl.r.send("a=a,i=1,r=2,z=-1")           # 2 번 = 간격 없는 프레임
+    pl.ctl("s=3,v=1")
+    assert 2 not in pl.trace(30), "간격 0 프레임을 보였다"
+    pl = Play(gap=40)
+    for k in (1, 2, 3):
+        pl.r.send("a=a,i=1,r=%d,z=-1" % k)
+    pl.ctl("s=3,v=1")
+    pl.loop.run(0.001)                      # 깨우기는 한 번 걸린다 — 첫 차례에 놓아야 한다
+    assert not pl.timer.armed and len(pl.timer) == 0, "돌 것이 없는 그림이 타이머를 붙잡았다"
+    assert pl.cur() == 1 and pl.r.img().anim.loop == 0, "간격 없는 애니메이션의 반복을 셌다(kitty: 길이 0 = 재생 안 함)"
+
+
+def test_gap_floor_bounds_the_wakeups():
+    pl = Play(frames=4, gap=1)              # 1ms 간격을 달라고 해도
+    pl.ctl("s=3,v=1")
+    pl.loop.run(0.2)
+    assert len(pl.changes) <= 0.2 / (kittygfx.MIN_ANIM_GAP / 1000) + 1, len(pl.changes)
+    assert len(pl.changes) >= 5, "하한이 아니라 멈춤이다"
+    assert min(pl.loop.delays[1:]) >= kittygfx.MIN_ANIM_GAP / 1000 - 1e-9, "하한보다 짧게 깨었다"
+    # APC 폭주(깨우기)도 하한 안에서만 당긴다 — 늦춰 둔(안 보이는) 시계를 깬 직후에 당겨도.
+    pl.visible = False
+    pl.loop.run(0.5)
+    fired = pl.timer._last
+    pl.clock.t = fired + 0.001
+    for _ in range(50):
+        pl.timer.wake(pl.pane)
+    assert len(pl.loop.pending()) == 1, "타이머가 둘 이상 걸렸다"
+    assert pl.loop.pending()[0].at >= fired + kittygfx.MIN_ANIM_GAP / 1000 - 1e-9, "깨우기가 하한을 넘어 당겼다"
+
+
+def test_live_animation_cap_is_shared_across_one_wakeup():
+    with patched(kittygfx, MAX_LIVE_ANIMS=2):
+        pl = Play(n_images=3)
+        for i in (1, 2, 3):
+            pl.ctl("s=3,v=1", i=i)
+        pl.loop.run(0.045)
+        moved = [pl.cur(i) != 1 for i in (1, 2, 3)]
+    assert moved.count(True) == 2, moved
+    assert moved == [False, True, True], "최근에 쓴 그림부터 차례를 주지 않았다"
+
+
+def test_invisible_pane_is_not_advanced_and_resumes_without_a_burst():
+    pl = Play()
+    pl.visible = False
+    pl.ctl("s=3,v=1")
+    assert pl.trace(100) == [1] * 100, "안 보이는 패널의 그림이 넘어갔다"
+    assert pl.timer.armed and pl.loop.delays[-1] >= kittygfx.ANIM_IDLE_POLL - 1e-9, "안 보일 때 늦추지 않았다"
+    pl.visible = True
+    pl.loop.run(kittygfx.ANIM_IDLE_POLL + 0.030)   # 첫 차례 + 간격(40ms)보다 짧은 꼬리
+    assert pl.cur() == 2 and len(pl.changes) == 1, "다시 보였는데 밀린 프레임을 몰아 넘겼다"
+
+
+def test_timer_lets_go_of_dead_panes_and_dropped_engines():
+    pl = Play()
+    pl.ctl("s=3,v=1")
+    pl.trace(5)
+    pl.alive = False
+    pl.loop.run(0.1)
+    assert len(pl.timer) == 0 and not pl.timer.armed and not pl.loop.pending(), "닫힌 패널을 놓지 않았다"
+    pl.alive = True
+    pl.ctl("s=3,v=1")
+    pl.pane.gfx = None                      # respawn — 엔진이 사라졌다
+    pl.loop.run(0.1)
+    assert len(pl.timer) == 0 and not pl.timer.armed
+    pl = Play()
+    pl.ctl("s=3,v=1")
+    pl.r.send("a=d,d=a")                     # 배치만 다 지우면(그림은 남음) 안 그려지므로 안 돈다(kitty is_drawn)
+    assert 1 in pl.r.eng.images()
+    pl.loop.run(0.1)
+    assert len(pl.timer) == 0 and not pl.timer.armed
+
+
+def test_alt_screen_plays_only_its_own_layer():
+    pl = Play()
+    pl.ctl("s=3,v=1")
+    pl.pane.alt_active = True                # main 층은 지금 안 보인다
+    pl.loop.run(0.2)
+    assert pl.cur() == 1 and len(pl.timer) == 0
+
+
+class _Tab:
+    def __init__(self, panes):
+        self.window = _Win(panes)
+
+
+class _Win:
+    def __init__(self, panes):
+        self._panes = panes
+
+    def panes(self):
+        return list(self._panes)
+
+
+class _Sess:
+    def __init__(self, *tabs):
+        self.tabs = list(tabs)
+        self.active_window = self.tabs[0].window
+        self.popup = None
+
+
+class _Srv:
+    """`_gfx_anim_wake`/`_gfx_anim_scope`/`_attach_reader` 가 읽는 서버의 모양."""
+
+    def __init__(self, loop):
+        from pytmuxlib.serverio import ServerIOMixin
+        from pytmuxlib.serverpty import ServerPtyMixin
+        self.loop = loop
+        self.running = True
+        self.sessions = {}
+        self.clients = []
+        self._clipboard_panes = ServerIOMixin._clipboard_panes
+        self._gfx_anim_wake = lambda p: ServerIOMixin._gfx_anim_wake(self, p)
+        self._gfx_anim_scope = lambda: ServerIOMixin._gfx_anim_scope(self)
+        self._gfx_display_ok = lambda: True
+        self.attach = lambda p: ServerPtyMixin._attach_reader(self, p)
+
+    def _stop_pane_feed(self, pane):
+        pass
+
+
+class _ReaderPty(_Pty):
+    def start_reader(self, loop, on_data, on_eof, **kw):
+        pass
+
+
+def _anim_pane(clock):
+    p = Pane(-1, -1, 20, 5)
+    p.pty = _ReaderPty()
+    p._gfx_engine().clock = clock
+    return p
+
+
+G = lambda k, d=b"": b"\x1b_G" + k + b";" + base64.b64encode(d) + b"\x1b\\"
+
+
+async def test_real_server_wiring_plays_and_the_flush_carries_each_frame():
+    """진짜 Pane(APC → ``gfx_anim_wake``) + 진짜 ``_attach_reader`` 배선 + 진짜 ``_gfx_anim_wake``/
+    ``_gfx_anim_scope`` + 진짜 ``_append_img_frames`` — 앱이 ``s=3`` 만 보내면 시계가 프레임을 넘기고
+    flush 가 바뀐 해시를 ``img-put``/``img-place`` 로 싣는다(패널을 dirty 로 안 만들어도)."""
+    from pytmuxlib.serverio import ServerIOMixin
+    clock = Clock()
+    loop = Loop(clock)
+    srv = _Srv(loop)
+    p = _anim_pane(clock)
+    srv.attach(p)
+    assert p.gfx_anim_wake is not None, "_attach_reader 가 시계 훅을 안 꽂았다"
+    c = _C()
+    c.session = sess = _Sess(_Tab([p]))
+    srv.sessions = {"s": sess}
+    srv.clients = [c]
+    p.feed(G(b"a=T,f=32,s=1,v=1,i=5,q=2", px(RED)))
+    p.feed(G(b"a=f,f=32,s=1,v=1,i=5,z=50,q=2", px(GREEN)))
+    p.feed(G(b"a=a,i=5,r=1,z=50") + G(b"a=a,i=5,s=3,v=1"))
+    p.render(True)
+    assert srv._gfx_anim.armed, "s=3 APC 가 서버 시계를 깨우지 않았다"
+    img = p.gfx.images()[5]
+    hashes = []
+    for _ in range(12):                      # 30Hz flush 를 흉내 — dirty 는 안 건드린다
+        loop.run(1 / 30)
+        frames = {c: []}
+        ServerIOMixin._append_img_frames(object(), frames, [c], p)
+        for m in _decode(frames[c]):
+            if m["t"] == "img-place":
+                hashes.append(m["placements"][0]["hash"])
+    f2 = img.anim.frames[0].hash
+    assert hashes[:3] == [img.hash, f2, img.hash], hashes
+    assert len(hashes) >= 6, "프레임이 바뀔 때마다 배치를 안 실었다"
+    assert set(c._img_announced) == {img.hash, f2}
+    # 그림을 그릴 클라가 떠나면(남은 클라는 ``img`` 를 광고 안 함) 넘기지 않는다 — 시계는 늦춰 둔다.
+    plain = _C()
+    plain.caps, plain.session = set(), sess
+    srv.clients = [plain]
+    at = img.anim.current
+    seen = []
+    for _ in range(20):
+        loop.run(1 / 30)
+        seen.append(img.anim.current)
+    assert seen == [at] * 20 and srv._gfx_anim.armed, seen
+    # 서버가 멈추면 시계는 다 놓고 다시 안 건다(종료 경로를 안 건드린다).
+    srv.running = False
+    loop.run(1.0)
+    assert not srv._gfx_anim.armed and len(srv._gfx_anim) == 0 and not loop.pending()
+
+
+def test_attach_reader_wakes_a_restored_animation():
+    """재시작 복원은 APC 없이 애니메이션을 되살린다 — ``_attach_reader`` 가 시계에 올린다."""
+    clock = Clock()
+    src = _anim_pane(clock)
+    src.feed(G(b"a=T,f=32,s=1,v=1,i=5,q=2", px(RED)))
+    src.feed(G(b"a=f,f=32,s=1,v=1,i=5,q=2", px(GREEN)) + G(b"a=a,i=5,r=1,z=40,s=3,v=1"))
+    st = src.gfx_export([kittygfx.PERSIST_MAX_BYTES])
+    loop = Loop(clock)
+    srv = _Srv(loop)
+    p = _anim_pane(clock)
+    p.gfx_restore(st)
+    assert p.gfx.has_anim
+    c = _C()
+    c.session = sess = _Sess(_Tab([p]))
+    srv.sessions, srv.clients = {"s": sess}, [c]
+    srv.attach(p)
+    assert srv._gfx_anim.armed, "복원한 애니메이션을 시계에 안 올렸다"
+    loop.run(0.05)
+    assert p.gfx.images()[5].anim.current == 2
+
+
+def test_jumping_to_a_frame_with_c_restarts_its_gap():
+    """kitty: ``a=a,c=`` 로 고른 프레임은 그 순간부터 제 간격만큼 보인다(``current_frame_shown_at``)."""
+    pl = Play()
+    pl.ctl("s=3,v=1")
+    pl.loop.run(0.035)
+    assert pl.cur() == 1
+    pl.ctl("c=3")
+    pl.loop.run(0.030)
+    assert pl.cur() == 3, "고른 프레임을 제 간격만큼 보이지 않았다"
+    pl.loop.run(0.015)
+    assert pl.cur() == 1

@@ -10,10 +10,15 @@
 //! 이 모듈은 **순수 상태**다: 디코드(PNG → RGBA)는 그림을 그리는 뷰가 한다(`gui::images`).
 //! 여기서는 무엇이 어디 놓였나 · 어떤 바이트가 모였나 · 무엇을 청해야 하나만 안다.
 //!
+//! 배치를 잃은 바이트는 곧바로 버리지 않고 [`KEEP_UNPLACED_BYTES`] 안에서 LRU 로 쥔다(pytmux-793
+//! 후속 6회차): 서버는 애니메이션의 «지금 프레임» 을 보통 그림처럼 싣고 프레임이 바뀌면 배치의
+//! `hash` 만 바꾼다(정본 `kittygfx` ★ 자동 재생) — 바로 버리면 반복마다 같은 프레임 바이트를 다시
+//! 청한다. 사라진 패널의 그림은 종전대로 곧바로 놓는다(다시 올 일이 없다).
+//!
 //! ⛔ 서버가 준 값을 그대로 믿지 않는다(검수 2026-09-05 G-1 과 같은 경계): 크기·바이트 수에
 //! 서버와 같은 상한을 걸고, 넘는 메타는 버린다 — 그 해시를 가리키는 배치는 안 그려질 뿐이다.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -26,6 +31,10 @@ pub const MAX_IMAGE_BYTES: usize = 64 << 20;
 pub const MAX_METAS: usize = 4096;
 /// 패널 하나의 배치 수 상한 — 서버 `kittygfx.MAX_PLACEMENTS` 와 같다.
 pub const MAX_PLACEMENTS: usize = 1024;
+/// 배치를 잃은(살아 있는 패널의 배치가 바뀌어 안 가리키게 된) 바이트를 쥐는 총량 — 넘치면 가장
+/// 오래 전에 놓인 것부터 버린다. 애니메이션 프레임을 반복마다 다시 청하지 않게 하는 몫이다
+/// (300×300 RGBA 프레임 ≈ 0.35MiB → 아흔 장쯤). 이보다 큰 한 장은 쥐지 않는다(종전처럼 다시 청한다).
+pub const KEEP_UNPLACED_BYTES: usize = 32 << 20;
 
 /// `img-put` — 그림 하나의 메타.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -111,6 +120,8 @@ pub struct ImageStore {
     /// 뷰가 아직 안 가져간 청구.
     requests: Vec<String>,
     panes: HashMap<i64, PanePlacements>,
+    /// 배치를 잃었지만 아직 쥔 바이트의 해시 — 앞이 가장 오래 전에 놓인 것(LRU · `gc`).
+    unplaced: VecDeque<String>,
 }
 
 impl ImageStore {
@@ -186,9 +197,22 @@ impl ImageStore {
         self.referenced(hash)
     }
 
-    /// 새 배치에 없는 패널을 버린다(`layout` 이 올 때).
+    /// 새 배치에 없는 패널을 버린다(`layout` 이 올 때). 그 패널만 가리키던 바이트는 LRU 에
+    /// 두지 않고 곧바로 놓는다 — 패널이 사라졌으니 그 프레임이 다시 올 일이 없다.
     pub fn retain_panes(&mut self, alive: &[i64]) {
+        let gone: Vec<String> = self
+            .panes
+            .iter()
+            .filter(|(id, _)| !alive.contains(id))
+            .flat_map(|(_, p)| p.list.iter().map(|pl| pl.hash.clone()))
+            .collect();
         self.panes.retain(|id, _| alive.contains(id));
+        let live = self.live();
+        for h in gone {
+            if !live.contains(&h) {
+                self.bytes.remove(&h);
+            }
+        }
         self.gc();
     }
 
@@ -219,17 +243,39 @@ impl ImageStore {
         }
     }
 
-    /// 어느 배치도 안 가리키는 바이트는 놓는다 — 다시 보이면 다시 청한다(서버는 해시 캐시다).
+    fn live(&self) -> HashSet<String> {
+        self.panes.values().flat_map(|p| p.list.iter().map(|pl| pl.hash.clone())).collect()
+    }
+
+    /// 어느 배치도 안 가리키는 바이트는 [`KEEP_UNPLACED_BYTES`] 안에서만 쥐고(LRU — 다시 가리키면
+    /// 청하지 않고 곧바로 그린다) 넘치는 것은 놓는다 — 다시 보이면 다시 청한다(서버는 해시 캐시다).
+    /// 모으던 조각·청구는 종전대로 곧바로 놓는다.
     fn gc(&mut self) {
-        let live: HashSet<&str> = self
-            .panes
-            .values()
-            .flat_map(|p| p.list.iter().map(|pl| pl.hash.as_str()))
+        let live = self.live();
+        self.partial.retain(|h, _| live.contains(h));
+        self.requested.retain(|h| live.contains(h));
+        self.requests.retain(|h| live.contains(h));
+        // 다시 가리키게 된 것은 LRU 에서 빼고, 새로 배치를 잃은 것은 끝(가장 최근)에 붙인다.
+        let bytes = &self.bytes;
+        self.unplaced.retain(|h| !live.contains(h) && bytes.contains_key(h));
+        let queued: HashSet<&String> = self.unplaced.iter().collect();
+        let mut fresh: Vec<String> = bytes
+            .keys()
+            .filter(|h| !live.contains(*h) && !queued.contains(h))
+            .cloned()
             .collect();
-        self.bytes.retain(|h, _| live.contains(h.as_str()));
-        self.partial.retain(|h, _| live.contains(h.as_str()));
-        self.requested.retain(|h| live.contains(h.as_str()));
-        self.requests.retain(|h| live.contains(h.as_str()));
+        fresh.sort(); // 한 번에 놓인 것끼리의 차례는 정해 둔다(HashMap 차례는 매번 다르다)
+        self.unplaced.extend(fresh);
+        let mut kept: usize = self.unplaced.iter().map(|h| self.bytes[h].len()).sum();
+        while kept > KEEP_UNPLACED_BYTES {
+            let Some(h) = self.unplaced.pop_front() else { break };
+            kept -= self.bytes.remove(&h).map_or(0, |b| b.len());
+        }
+    }
+
+    /// 배치 없이 쥐고 있는 바이트 총량(시험·진단).
+    pub fn unplaced_bytes(&self) -> usize {
+        self.unplaced.iter().filter_map(|h| self.bytes.get(h)).map(|b| b.len()).sum()
     }
 }
 

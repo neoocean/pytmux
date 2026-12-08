@@ -264,6 +264,11 @@ class ServerPtyMixin:
         # kitty 그래픽 질의 정직(pytmux-793 S2): «그릴 클라가 있나»를 서버가 답한다. 출력을
         # 읽는 패널은 전부 여기를 지나므로(spawn·host·재시작 복원·respawn) 한 자리에 꽂는다.
         pane.gfx_display_ok = self._gfx_display_ok
+        # 자동 재생 시계(pytmux-793 후속 6회차) — 같은 이유로 여기 한 자리. 재시작 복원으로 이미
+        # 애니메이션을 쥔 패널은 곧바로 올린다(복원 뒤엔 APC 가 안 와 깨울 자리가 없다).
+        pane.gfx_anim_wake = self._gfx_anim_wake
+        if pane.gfx is not None and pane.gfx.has_anim:
+            self._gfx_anim_wake(pane)
         pty = pane.pty
         options = {}
         if isinstance(pty, _RemotePtyProcess):
