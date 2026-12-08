@@ -206,15 +206,22 @@
       <p>
         Rust 를 깔지 않아도 됩니다 — <strong>미리 빌드한 실행 파일</strong>을 OS 별로 받습니다:
         <a href="/download/pytmux-gui-windows-x64.zip" download>Windows (x64)</a> ·
-        <a href="/download/pytmux-gui-macos-arm64.zip" download>macOS (Apple Silicon)</a>
-        (<a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a>). zip 마다 실행 파일과 서드파티 저작권 고지 · 라이선스가 들어 있습니다.
+        <a href="/download/pytmux-gui-macos-arm64.app.zip" download>macOS (Apple Silicon) 앱</a> ·
+        <a href="/download/pytmux-gui-macos-arm64.zip" download>macOS 낱 실행 파일</a>
+        (<a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a>). zip 마다 실행 파일과 서드파티 저작권 고지 · 라이선스가 들어 있습니다
+        (앱은 <code>pytmux-gui.app/Contents/Resources/</code> 안).
         실행 파일 안에 <strong>서버용 파이썬 런타임</strong>이 들어 있어, 파이썬을 깔지 않은 컴퓨터에서도 GUI 를 열면 서버를 띄우고 붙습니다.
         리눅스용은 없으니 아래처럼 직접 빌드합니다.
         이 파일들은 굽는 스크립트가 <strong>빌드한 컴퓨터의 소스 경로를 지우고</strong>, 실행 파일에 그 경로가 남지 않았는지 검사한 뒤에만 넣습니다.
       </p>
-      <div class="code">unzip pytmux-gui-macos-arm64.zip && cd pytmux-gui-macos-arm64
-xattr -d com.apple.quarantine pytmux-gui-macos-arm64   # 서명·공증 없는 파일 — 처음 한 번
-./pytmux-gui-macos-arm64                               # 떠 있는 서버에 붙는다(없으면 띄우고 붙는다)</div>
+      <p>
+        macOS 는 <strong>앱(<code>pytmux-gui.app</code>)</strong> 을 받아 압축을 풀고 «응용 프로그램» 폴더로 옮겨 두 번 누르면 됩니다.
+        Apple 공증을 받지 않은 앱이라 처음 한 번은 막힙니다 — Finder 에서 <strong>우클릭 → 열기</strong>,
+        macOS 15 이상은 막힌 뒤 <strong>시스템 설정 → 개인정보 보호 및 보안 → «그래도 열기»</strong>. 터미널로 푸셔도 됩니다:
+      </p>
+      <div class="code">unzip pytmux-gui-macos-arm64.app.zip && mv pytmux-gui.app /Applications/
+xattr -dr com.apple.quarantine /Applications/pytmux-gui.app   # 서명·공증 없는 앱 — 처음 한 번
+open /Applications/pytmux-gui.app                              # 떠 있는 서버에 붙는다(없으면 띄우고 붙는다)</div>
       <p>쓰는 법(화면 구성 · 키 · 메뉴 · 팔레트 · GUI 전용 설정 · 문제 해결)은 상세 가이드의 <a href="/guide/gui">16. GUI 클라이언트</a> 장에 있습니다.</p>
       <p>직접 빌드하시려면:</p>
       <div class="code">cd client

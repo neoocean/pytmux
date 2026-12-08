@@ -29,10 +29,12 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 use warpui::{AssetProvider, platform};
 
+mod a11y_text_area;
 mod console;
 mod crash_hook;
 mod issue_focus;
 mod mono_font;
+mod multi_window;
 mod notify_os;
 mod quick_window;
 mod root_view;
@@ -197,9 +199,9 @@ fn tell_window_the_band(ctx: &warpui::AppContext, window_id: warpui::WindowId, f
 
 /// 이 클라를 **지금** 끝낸다 — 끝내는 자리는 이 한 곳이다.
 ///
-/// GUI 에서는 창 하나가 곧 앱이라 "창을 닫는다 = 프로세스가 끝난다"이고, 그 뜻을 두
-/// 군데에 적으면 한쪽만 고쳐진다. 실제로 그랬다(`pytmux/pytmux-163` — 아래
-/// [`app_callbacks`]).
+/// **마지막 창**을 닫는 것이 곧 앱을 끝내는 것이고(창이 여럿이면 그 밖의 창은 그 창만 닫힌다 —
+/// [`multi_window`] · pytmux-794 S2), 그 뜻을 두 군데에 적으면 한쪽만 고쳐진다. 실제로
+/// 그랬다(`pytmux/pytmux-163` — 아래 [`app_callbacks`]).
 ///
 /// ⛔ 상류의 정상 종료(`window_target.exit()` → `LoopExiting`)를 기다리지 않는다:
 /// 그 길은 **창이 실제로 드롭될 때만** 열리는데(§`app_callbacks`) 이 앱은 그 자리를
@@ -241,6 +243,14 @@ pub(crate) fn quit_now() -> ! {
 /// ⚠ 서버(파이썬 데몬)는 여기서 안 건드린다. tmux 와 같은 모델이라 **클라가 빠져도
 /// 세션은 산다** — 다시 띄우면 그 세션에 도로 붙는다.
 ///
+/// # 창이 여럿이면 (pytmux-794 S2)
+///
+/// 「되묻지 않고 끝낸다」는 **마지막 창**일 때만이다. 판정은 `base::multi_window` 의 표 한
+/// 곳이고 [`multi_window::close_requested`] 가 묻는다 — 남은 창이 있으면 그 창만 닫으라고
+/// 상류에 답한다. 그 창이 **실제로 놓이려면** `on_window_will_close` 가 `Some` 이라야 한다
+/// (위 문단: 콜백이 없으면 `handle_window_closed` 를 아무도 안 부른다 — 창이 여럿이면 그것이
+/// 곧 창 누수다). 놓인 창의 링크는 드롭될 때 소켓을 닫는다(`proto::link` 의 Drop).
+///
 /// # 퀵 창만 예외다 (pytmux-790)
 ///
 /// 퀵 터미널 창의 닫기(Alt+F4 · 작업 표시줄 «창 닫기»)는 **숨김**이다 — 핫키로 다시 불러올
@@ -255,9 +265,18 @@ fn app_callbacks() -> platform::AppCallbacks {
                 base::quick_terminal::CloseVerdict::Hide => {
                     warpui_core::platform::app::ApproveTerminateResult::Cancel
                 }
-                base::quick_terminal::CloseVerdict::Quit => quit_now(),
+                // 퀵 창이 아니면 다중 창 판정(pytmux-794 S2) — 마지막 창이면 `quit_now`(종전
+                // 그대로), 다른 창이 남았으면 이 창만 닫는다.
+                base::quick_terminal::CloseVerdict::Quit => {
+                    multi_window::close_requested(window_id, ctx)
+                }
             }
         })),
+        // 창이 놓일 때 상류가 `handle_window_closed` 를 부르게 한다 — 없으면 창이 놓이지
+        // 않는다(위 문서). 등록부를 맞추고 그 창의 뷰·링크를 놓는다(pytmux-794 S2).
+        on_window_will_close: Some(Box::new(multi_window::window_closed)),
+        // 맥 Dock «새 윈도우» — 같은 세션의 새 탭으로 새 창을 연다(pytmux-794 S2).
+        on_new_window_requested: Some(Box::new(multi_window::open_new)),
         // 퀵 창의 자동 숨김(pytmux-790) — 퀵 모드가 아니면 아무 일도 안 한다.
         on_active_window_changed: Some(Box::new(quick_window::active_window_changed)),
         // OS 라이트/다크가 바뀌면 `theme auto` 의 캔버스가 따라간다(pytmux-786 2조각).
@@ -584,6 +603,8 @@ fn main() -> Result<()> {
     let app_builder = platform::AppBuilder::new(app_callbacks(), Box::new(NoAssets), None);
 
     let wake_rx = install_wake();
+    // 새 창이 붙을 곳(pytmux-794 S2) — 재접속과 같은 이름(`origin`)이다. 데모면 없다.
+    multi_window::set_origin(link.as_ref().map(|l| l.origin().to_owned()), wake_rx.clone());
 
     let _ = app_builder.run(move |ctx| {
         // `theme auto` 의 첫 값 — 뷰를 만들기 전에 OS 외관을 읽는다(pytmux-786 2조각).
@@ -642,7 +663,8 @@ fn main() -> Result<()> {
                 // 창이 생긴 **뒤에** 말한다 — 이 값이 없으면 상류 기본값 35px 이 남는다.
                 tell_window_the_band(ctx, window_id, font_scale);
                 // 지난번 자리로(pytmux-690). 첫 프레임 전이라 옮기는 모습이 안 보인다.
-                window_place::adopt(ctx, window_id);
+                // 등록부에 넣어 순번을 받고 그 순번의 자리로 간다(pytmux-794 S2).
+                multi_window::adopt(ctx, window_id);
             }
             None => {
                 let frame_dump = frame_dump.clone();
@@ -670,7 +692,7 @@ fn main() -> Result<()> {
                     root_view::RootView::new(ctx)
                 });
                 tell_window_the_band(ctx, window_id, font_scale);
-                window_place::adopt(ctx, window_id);
+                multi_window::adopt(ctx, window_id);
             }
         }
     });
@@ -861,7 +883,38 @@ mod tests {
         let callbacks = app_callbacks();
         assert!(callbacks.on_os_appearance_changed.is_some(), "OS 외관 따라가기 배선");
         assert!(callbacks.on_should_terminate_app.is_none());
-        assert!(callbacks.on_window_will_close.is_none());
+        // ★ pytmux-794 S2 — 창이 여럿이면 «이 창만 닫기» 가 생긴다. 이 콜백이 없으면 상류가
+        //   `handle_window_closed` 를 안 불러 닫힌 창이 놓이지 않는다(창 누수 · 유령 접속).
+        assert!(
+            callbacks.on_window_will_close.is_some(),
+            "창을 놓는 콜백이 없으면 닫힌 창과 그 접속이 남는다"
+        );
+        assert!(callbacks.on_new_window_requested.is_some(), "맥 Dock «새 윈도우» 배선");
+    }
+
+    #[test]
+    fn the_close_path_consults_the_window_count() {
+        // pytmux-794 S2 — OS 닫기 요청은 퀵 판정 다음에 **다중 창 판정**을 묻는다(창 수를 보는
+        // 것은 `multi_window::decide` — 그 원문 오라클은 그 모듈 시험에 있다). 종전처럼 곧장
+        // `quit_now` 로 가면 창이 둘일 때 하나를 닫아도 둘 다 사라진다.
+        let source = include_str!("main.rs").replace("\r\n", "\n");
+        let production = source.split("#[cfg(test)]").next().expect("본문은 늘 한 토막 있다");
+        for needle in [
+            "base::quick_terminal::CloseVerdict::Quit => {\n                    multi_window::close_requested(window_id, ctx)\n                }",
+            "on_window_will_close: Some(Box::new(multi_window::window_closed)),",
+            "on_new_window_requested: Some(Box::new(multi_window::open_new)),",
+            "multi_window::set_origin(link.as_ref().map(|l| l.origin().to_owned()), wake_rx.clone());",
+        ] {
+            assert!(production.contains(needle), "main.rs 배선이 빠졌다: `{needle}`");
+        }
+        assert!(
+            !production.contains("CloseVerdict::Quit => quit_now()"),
+            "닫기 요청이 창 수를 안 보고 곧장 앱을 끝낸다"
+        );
+        // 두 창 갈래(링크 · 데모)가 모두 등록부를 지난다 — 순번 없이 자리 기억으로 곧장 가면
+        // 두 번째 창이 첫 창의 자리 파일을 덮는다.
+        assert_eq!(production.matches("multi_window::adopt(ctx, window_id);").count(), 2);
+        assert!(!production.contains("window_place::adopt("), "창 등록을 건너뛰는 길이 돌아왔다");
     }
 
     #[test]

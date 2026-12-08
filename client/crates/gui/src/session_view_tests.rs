@@ -3269,6 +3269,56 @@ fn render_row_cuts_pieces_with_row_pieces_and_guards_ascii_with_grid_run() {
     );
 }
 
+// ── pytmux-792 S2: font-features 가 셰이퍼까지 · 폭 안전판의 다시 셰이핑 ──────────────────
+//
+// 셰이퍼 쪽(묶음이 plan 에 실리는가 · 번갈아도 따라가는가)은 `warpui` 의 winit
+// `text_layout_tests.rs` 가 실제 글꼴로 잰다. 여기서 재는 것은 GUI 의 몫 — 설정이 묶음으로
+// 바뀌는가, 버린 항목을 말하는가, 그리고 **호출부**가 그 묶음을 ASCII 조각에 싣는가.
+
+#[test]
+fn font_features_setting_becomes_the_shaping_sets_and_bad_items_are_told() {
+    let (link, _tx, _sent) = ServerLink::detached("/tmp/test.sock");
+    let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
+    // 기본(빈 값) = 셰이퍼 기본 — 회귀 0. 안전판의 판은 그래도 리가처 넷을 끈다.
+    assert!(!view.reconcile_font_features(), "빈 설정인데 다시 읽었다");
+    assert_eq!(view.font_features, FeatureSetId::NONE);
+    assert_eq!(view.font_features_flat, intern_features(&base::font_features::ligatures_off(&[])));
+
+    view.config.font_features = "-liga, ss01, toolong".to_owned();
+    assert!(view.reconcile_font_features(), "설정이 바뀌었는데 다시 안 읽었다");
+    let parsed = base::font_features::parse("-liga, ss01");
+    assert_eq!(view.font_features, intern_features(&parsed.features));
+    assert_eq!(
+        view.font_features_flat,
+        intern_features(&base::font_features::ligatures_off(&parsed.features))
+    );
+    assert_ne!(view.font_features, view.font_features_flat);
+    let said: Vec<String> = view.state.notices().map(|n| n.text.clone()).collect();
+    assert!(said.iter().any(|t| t.contains("«toolong»")), "버린 항목을 말하지 않았다: {said:?}");
+    // 같은 값이면 다시 안 읽는다(매 프레임 부른다).
+    assert!(!view.reconcile_font_features());
+}
+
+#[test]
+fn render_row_puts_font_features_on_ascii_pieces_and_grid_run_reshapes_flat() {
+    // 호출부 가드 — 묶음을 만드는 쪽만 재면 싣는 호출을 지워도 통과한다.
+    let body = source_after("fn render_row(", 9000);
+    assert!(
+        body.contains("cell = cell.with_font_features(self.font_features);"),
+        "render_row 가 ASCII 조각에 font-features 를 안 싣는다"
+    );
+    assert!(body.contains(".with_font_features(flat)"), "다시 셰이핑 판이 리가처 끈 묶음이 아니다");
+    assert!(
+        body.contains("GridRun::new(cell, cells, w).with_reshape(reshape)"),
+        "안전판에 다시 셰이핑 판을 안 넘긴다"
+    );
+    let guard = source_after("impl Element for GridRun {", 1400);
+    assert!(guard.contains("self.reshape.take()"), "GridRun 이 어긋날 때 다시 셰이핑하지 않는다: {guard}");
+    // 프레임 진입의 화해 자리가 feature 도 맞춘다(설정 판·`:set` 이 먹는 길).
+    let reconcile = source_after("fn reconcile_font(&mut self", 400);
+    assert!(reconcile.contains("self.reconcile_font_features()"), "{reconcile}");
+}
+
 // ── 글자 크기 배율(§10-21ⓐ) ──────────────────────────────────────────────────
 //
 // 제보가 "패널 캔버스만이 아니라 **앱 전체**"라고 못박았다. 그래서 재는 것 둘이다:
@@ -7224,15 +7274,15 @@ fn each_window_button_does_its_own_thing() {
     assert_eq!(view.window_op_for_test(), Some(Button::Maximize));
     assert!(!view.quit_requested(), "최대화가 종료로 샜다");
 
-    // 닫기만 `quit_requested` 로 접힌다 — 상류 `close_window` 가 이 백엔드에서 창을
-    // 안 닫는다는 실측(2026-07-30)의 뒤처리가 그 길에 있다.
+    // 닫기(×)는 창 조작 표식으로 가서 꼬리의 다중 창 판정(`multi_window::close_from_view`)을
+    // 지난다(pytmux-794 S2) — 마지막 창이면 거기서 `quit_now`, 다른 창이 남았으면 이 창만 닫는다.
+    // `quit_requested` 로 접으면 창이 둘일 때 × 하나로 **둘 다** 사라진다.
     let (mut view, _tx, _sent) = harness();
     view.press_window_button(Button::Close);
-    assert!(view.quit_requested(), "닫기가 종료 경로를 안 탔다");
-    assert_eq!(
-        view.window_op_for_test(),
-        None,
-        "닫기는 창 조작 표식에 남지 않는다(두 길을 다 타면 두 번 처리된다)"
+    assert_eq!(view.window_op_for_test(), Some(Button::Close), "× 가 다중 창 판정 길로 안 갔다");
+    assert!(
+        !view.quit_requested(),
+        "× 가 창 수를 안 보는 종료 길을 함께 탔다(두 길을 다 타면 다른 창까지 끝난다)"
     );
 }
 
@@ -7249,10 +7299,58 @@ fn the_quick_window_close_button_hides_instead_of_quitting() {
     assert!(!view.quit_requested(), "퀵 창의 × 가 프로세스를 끝내는 길로 샜다");
     assert_eq!(view.window_op_for_test(), Some(Button::Close), "× 가 숨김 길로 안 갔다");
 
-    // 대조군(pytmux-163): 보통 창의 × 는 여전히 종료다.
+    // 대조군: 보통 창의 × 도 같은 표식으로 가지만 꼬리에서 **다중 창 판정**을 지난다
+    // (pytmux-794 S2 — 창이 하나면 거기서 종전대로 `quit_now` · pytmux-163). 갈래는 꼬리의
+    // `close_hides` 하나이고, 그 원문은 `quick_window` 시험(`the_drawn_close_button_reaches_this_module`)
+    // 이 잰다.
     let (mut view, _tx, _sent) = harness();
     view.press_window_button(Button::Close);
-    assert!(view.quit_requested(), "보통 창의 × 가 종료를 잃었다");
+    assert_eq!(view.window_op_for_test(), Some(Button::Close));
+    assert!(!view.quit_requested());
+}
+
+/// pytmux-794 S2 — 다중 창의 새 창은 붙자마자(hello 직후) **같은 세션의 새 탭**을 연다(사용자
+/// 결정). 키로 여는 새 탭과 같은 명령(`new_window`)이고, 한 번만 간다(재접속의 hello 는 안 연다).
+/// 대조군: 첫 창(`with_new_tab` 없음)은 서버의 지금 탭에 붙기만 한다.
+/// 뮤테이션: `send_deferred_hello` 의 `apply_action(Action::NewTab)` 호출을 지우면 떨어진다.
+#[test]
+fn a_new_window_opens_a_new_tab_right_after_its_hello() {
+    let new_tabs = |sent: &[Outgoing]| {
+        sent.iter()
+            .filter(|o| matches!(o, Outgoing::Command(Command::NewWindow { .. })))
+            .count()
+    };
+
+    let (link, _tx, sent) = ServerLink::detached_awaiting_hello("/tmp/test.sock");
+    let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0)).with_new_tab();
+    view.pump_headless();
+    assert_eq!(new_tabs(&sent.lock().unwrap()), 0, "hello 전에 새 탭을 보냈다 — 서버는 아직 이 클라를 모른다");
+    view.report_grid(100, 30);
+    view.pump_headless();
+    {
+        let sent = sent.lock().unwrap();
+        assert!(matches!(sent.first(), Some(Outgoing::Hello(_))), "첫 프레임이 hello 가 아니다: {sent:?}");
+        assert_eq!(new_tabs(&sent), 1, "새 창이 새 탭을 안 열었다: {sent:?}");
+        let hello_at = sent.iter().position(|o| matches!(o, Outgoing::Hello(_))).unwrap();
+        let tab_at = sent
+            .iter()
+            .position(|o| matches!(o, Outgoing::Command(Command::NewWindow { .. })))
+            .unwrap();
+        assert!(hello_at < tab_at, "새 탭이 hello 보다 먼저 나갔다: {sent:?}");
+    }
+    // 한 번뿐이다 — 격자가 다시 바뀌어도(리사이즈) 새 탭을 또 열지 않는다.
+    view.report_grid(120, 40);
+    view.pump_headless();
+    assert_eq!(new_tabs(&sent.lock().unwrap()), 1, "새 탭이 두 번 열렸다");
+
+    // 대조군: 첫 창은 지금 탭에 붙기만 한다.
+    let (link, _tx, sent) = ServerLink::detached_awaiting_hello("/tmp/test.sock");
+    let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
+    view.report_grid(100, 30);
+    view.pump_headless();
+    let sent = sent.lock().unwrap();
+    assert!(matches!(sent.first(), Some(Outgoing::Hello(_))));
+    assert_eq!(new_tabs(&sent), 0, "첫 창이 새 탭을 열었다: {sent:?}");
 }
 
 #[test]
@@ -18206,4 +18304,55 @@ fn the_canvas_overlay_is_handed_the_image_draws() {
         .filter(|l| l.contains(".with_images(self.image_draws())"))
         .count();
     assert_eq!(n, 1, "캔버스 오버레이에 그림을 안 넘긴다");
+}
+
+// ── pytmux-795 S3 · 맥 텍스트 영역 모형 배선 ─────────────────────────────────────
+
+/// pytmux-795 S3 — `pump` 가 활성 패널의 보이는 글을 텍스트 영역 모형으로 내놓는다(맥 호스트
+/// 뷰가 `accessibilityValue`·줄 ↔ 위치를 거기서 답한다). 판이 뜨면 거둬들인다(`None` → 상류 동작).
+/// 뮤테이션: `pump` 의 `publish` 호출을 지우면 · `text_area_model` 의 판 판정을 지우면 · 커서를 안 넘기면 떨어진다.
+/// ⚠ ObjC 쪽과 VoiceOver 실제 낭독은 여기서 못 잰다(이 상자는 Windows · 사람 몫).
+#[test]
+fn pump_publishes_the_active_pane_text_area() {
+    use warpui::platform::WindowStyle;
+
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        crate::a11y_text_area::publish(None);
+        // 커서는 (열 0, 행 1) — 삽입점이 글 머리(0)도 끝(19)도 아닌 둘째 줄 머리(5)여야 한다.
+        let screen: ServerMessage = serde_json::from_value(serde_json::json!({
+            "t": "screen", "pane": 1,
+            "rows": [[["$ ls", {}]], [["a.txt  b.txt", {}]], [["$ ", {}]]],
+            "cursor": [0, 1], "wrap": [], "top": 0
+        }))
+        .unwrap();
+        for msg in [layout_one_pane(), screen] {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        let (_window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        app.update(move |ctx| {
+            handle.update(ctx, |view, vctx| {
+                view.pump(vctx);
+                assert_eq!(
+                    crate::a11y_text_area::current_text().as_deref(),
+                    Some("$ ls\na.txt  b.txt\n$"),
+                    "pump 가 활성 패널 글을 텍스트 영역으로 내놓지 않았다"
+                );
+                assert_eq!(
+                    crate::a11y_text_area::current_insertion(),
+                    Some(5),
+                    "커서(열 0, 행 1)가 삽입점으로 이어지지 않았다"
+                );
+                // 판이 뜨면 패널 글을 거둔다 — 그때 키와 눈은 판에 있다.
+                view.screens.open(base::screens::Screen::Keys);
+                view.pump(vctx);
+                assert_eq!(
+                    crate::a11y_text_area::current_text(),
+                    None,
+                    "판이 떠 있는데 패널 글을 텍스트 영역으로 내놓았다"
+                );
+            });
+        });
+    });
 }

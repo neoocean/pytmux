@@ -2,6 +2,8 @@ name: Deploy landing to GitHub Pages
 
 # docs/landing/ (자기완결 정적 사이트)를 GitHub Pages 사이트 루트로 배포한다 — /download/ 에는
 # client/build/ 의 GUI 선빌드를 OS 별 zip 으로 묶어 함께 싣는다(scripts/landing_downloads.py).
+# macOS 는 낱 이진 말고 **실행 가능한 .app 번들** zip 도 싣는다(pytmux-836) — 서명(codesign)이 맥에서만
+# 되므로 `app` 잡이 macOS 러너에서 굽고, 배포 잡이 그것을 받아 /download/ 에 둔다.
 # 커스텀 도메인 pytmux.woojinkim.org (docs/landing/CNAME).
 on:
   push:
@@ -12,6 +14,8 @@ on:
       # GUI 선빌드를 다시 구우면 사이트의 내려받기 파일도 따라간다(pytmux-769).
       - 'client/build/**'
       - 'scripts/landing_downloads.py'
+      - 'client/scripts/make_app_bundle.sh'
+      - 'client/crates/gui/assets/pytmux.icns'
       - 'LICENSE'
   workflow_dispatch:
 
@@ -26,7 +30,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # macOS 앱 번들(pytmux-836): client/build/ 의 맥 선빌드를 pytmux-gui.app 으로 감싸 ad-hoc 서명하고
+  # `codesign --verify --deep --strict` 로 검증한 ditto zip 을 낸다. 권한은 읽기뿐(id-token 없음).
+  # ⛔ 번들을 git 에 커밋하지 않는다(client/build/README.md) — 배포 순간에 조립하는 파생물이다.
+  app:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      - name: Build pytmux-gui.app
+        run: sh client/scripts/make_app_bundle.sh _app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: macos-app
+          path: _app/pytmux-gui-macos-arm64.app.zip
+          if-no-files-found: error
+          retention-days: 1
+
   deploy:
+    needs: app
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -37,13 +60,17 @@ jobs:
       # 쥐므로 공급망 위험이 크다. 주석의 버전은 사람 참고용(업데이트 시 SHA·주석 동시 갱신).
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: macos-app
+          path: _app
       # 사이트 = docs/landing 그대로 + /download/ 의 OS 별 GUI zip(pytmux-769). 이진은 이미 git 에
       # 있는 client/build/ 의 것을 배포 순간에 묶는다 — 사본을 더 커밋하지 않는다.
       - name: Stage site + GUI downloads
         run: |
           cp -R docs/landing _site
           rm -rf _site/_dist
-          python3 scripts/landing_downloads.py _site/download
+          python3 scripts/landing_downloads.py _site/download --app-zip _app/pytmux-gui-macos-arm64.app.zip
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
         with:
           path: _site

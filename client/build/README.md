@@ -128,6 +128,16 @@ Textual TUI 와 이 GUI 둘), 퇴역한 제품의 이진을 두면 다음 사람
 (`Contents/MacOS` 이진 · `Info.plist`(번들 id `org.woojinkim.pytmux-gui` · 버전 · `NSHighResolutionCapable`) ·
 `Resources/pytmux.icns`)로 감싸 ad-hoc 서명(`codesign -s -`)하고 `--deep --strict` 로 검증한 뒤 `ditto` zip 을 낸다.
 ⛔ **`.app` 은 `build/` 에 커밋하지 않는다**(공개 git 에 23MB blob 이 개정마다 한 벌 더 쌓인다) — 이진에서 조립되는 파생물이다.
+번들에는 재배포 고지(`THIRD-PARTY-NOTICES.md`·`LICENSE`)가 `Contents/Resources/` 로 들어가고, 스크립트는 `CFBundleExecutable` 이
+실재·실행 가능·arm64 인지 본 뒤 서명한다.
+
+**배포(pytmux-836)**: 웹 내려받기 `/download/pytmux-gui-macos-arm64.app.zip` 이 이것이다 — Pages 워크플로
+(`.github/workflows/pages.yml`)의 `app` 잡이 macOS 러너에서 이 스크립트를 돌리고, 배포 잡이 그 zip 을
+`scripts/landing_downloads.py --app-zip` 으로 받아 SHA256SUMS 와 함께 싣는다. 이 파일의 맥 이진이 바뀌면(`build/**` 경로 트리거)
+번들도 따라 다시 굽힌다. 웹에서 받은 번들은 ad-hoc 서명이라 첫 실행에 Gatekeeper 가 한 번 막는다 — Finder 우클릭 → 열기,
+macOS 15 이상은 «시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기», 또는 `xattr -dr com.apple.quarantine pytmux-gui.app`.
+p4/git 으로 받은 맥에서는 `sh client/scripts/make_app_bundle.sh` 한 줄로 같은 번들을 `client/target/app/` 에 굽는다
+(이 경로로 받은 파일에는 격리 표시가 없어 바로 열린다).
 내장 런타임은 이진 안에 있고 `~/Library/Application Support/pytmux/runtime/` 로 풀려 번들 위치와 무관하다(실측: 번들 안 이진으로
 `--frame-dump` rc 0, 서버 자동 기동 확인).
 

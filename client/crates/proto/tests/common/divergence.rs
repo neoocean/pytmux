@@ -463,6 +463,20 @@ pub static LEDGER: &[Row] = &[
         "없음 — 정본 띠의 차례·첫 화면·순환을 안 흐트러뜨린다(`session_tests::\
          the_tab_cycle_skips_the_tabs_the_canon_strip_does_not_have`)",
     ),
+    // ── 수명 ──────────────────────────────────────────────────────────────────
+    //
+    // GUI 만의 수명 줄은 코드 옆 표식 `DIVERGE(<이름>)` 을 요구한다(`needs_marker`) — 셀 전수 표가
+    // 따로 없는 축이라 표식이 «그 줄이 실재한다» 의 증거다.
+    r(
+        Axis::Lifecycle,
+        "multi-window",
+        Class::OsWindow,
+        "한 프로세스에 창 여럿(pytmux-794 S2) — 창마다 서버 접속 하나, 닫기(Alt+F4·×)는 **마지막 창만** \
+         앱을 끝내고 그 밖에는 그 창과 접속만 닫는다. 새 창은 같은 세션의 새 탭으로 연다. 정본은 남의 단말 \
+         창 하나 안의 앱이라 창을 더 여는 것은 그 단말의 몫이다(사용자 결정 2026-12-08: GUI 전용 · ⓒ). \
+         표식은 `gui/src/multi_window.rs`",
+        "없음 — 더하기만 한다(정본 사용자는 단말 창을 하나 더 열어 `pytmux attach` 한다)",
+    ),
     // ── 명령줄 ────────────────────────────────────────────────────────────────
     //
     // 하네스 손잡이 — 창을 찍고 입력기를 재는 자리라 정본(단말 안의 앱)에 짝이 있을 수 없다.
@@ -677,9 +691,12 @@ pub fn marker_names() -> Vec<&'static str> {
     LEDGER.iter().filter(|row| needs_marker(row) || row.dir == Dir::GuiOnly).map(|row| row.name).collect()
 }
 
-/// 코드 옆 표식을 **요구하는** 줄 — 정본과 다른 쪽 전부 + 크롬 표식(주석에만 선언되던 부류 · pytmux-659).
+/// 코드 옆 표식을 **요구하는** 줄 — 정본과 다른 쪽 전부 + 크롬 표식(주석에만 선언되던 부류 · pytmux-659)
+/// + 수명 축(pytmux-794 S2).
 pub fn needs_marker(row: &Row) -> bool {
-    row.dir == Dir::CanonDiffers || row.axis == Axis::Chrome
+    // 수명 축은 GUI 만의 줄도 표식을 요구한다(pytmux-794 S2 · `multi-window`) — 축마다 세는 전수
+    // 표(census)가 없는 축이라, 표식이 없으면 그 줄이 코드에 실재하는지 아무도 안 잰다.
+    row.dir == Dir::CanonDiffers || row.axis == Axis::Chrome || row.axis == Axis::Lifecycle
 }
 
 /// 한 축의 `CanonDiffers` 이름(예: 창 조합키 — gui 격자 자가 읽는다).

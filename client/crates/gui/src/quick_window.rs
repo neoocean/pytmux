@@ -333,8 +333,9 @@ mod tests {
         assert!(!src.contains(".with_issue_focus()"), "퀵 창에 이슈 포커스 손잡이가 붙었다");
     }
 
-    /// `main.rs` 쪽 배선 — 닫기 콜백이 판정을 묻고, 퀵이 아니면 **여전히 `quit_now`** 다
-    /// (pytmux-163 대조군). `--quick` 이 실제로 이 모듈로 간다.
+    /// `main.rs` 쪽 배선 — 닫기 콜백이 판정을 묻고, 퀵이 아니면 **다중 창 판정**으로 간다
+    /// (pytmux-794 S2 — 마지막 창이면 거기서 `quit_now` · pytmux-163 대조군은
+    /// `multi_window::tests::a_single_window_still_quits_the_app`). `--quick` 이 실제로 이 모듈로 간다.
     #[test]
     fn main_routes_close_and_focus_through_this_module_and_still_quits_otherwise() {
         let main = production(include_str!("main.rs"));
@@ -342,7 +343,7 @@ mod tests {
             "match quick_window::close_requested(window_id, ctx)",
             "CloseVerdict::Hide => {",
             "ApproveTerminateResult::Cancel",
-            "CloseVerdict::Quit => quit_now()",
+            "multi_window::close_requested(window_id, ctx)",
             "on_active_window_changed: Some(Box::new(quick_window::active_window_changed))",
             "Plan::Quick(spec) => return quick_window::run(spec, has_console)",
             "\"--quick\" => quick = true",
@@ -351,17 +352,19 @@ mod tests {
         }
     }
 
-    /// `session_view.rs` 쪽 배선 — 우리가 그린 × 가 퀵 창에서는 꼬리에서 이 모듈의 판정으로
-    /// 간다. 뷰 시험(`the_quick_window_close_button_hides_instead_of_quitting`)은 표식까지만
-    /// 재므로, 꼬리의 호출을 지우는 뮤테이션은 여기서 잡는다.
+    /// `session_view.rs` 쪽 배선 — 우리가 그린 × 가 퀵 창에서는 꼬리에서 이 모듈의 판정으로,
+    /// 보통 창에서는 다중 창 판정(pytmux-794 S2)으로 간다. 뷰 시험
+    /// (`the_quick_window_close_button_hides_instead_of_quitting`)은 표식까지만 재므로, 꼬리의
+    /// 호출을 지우는 뮤테이션은 여기서 잡는다.
     #[test]
     fn the_drawn_close_button_reaches_this_module() {
         // `production()` 을 쓰지 않는다 — 이 파일은 머리 쪽에 이미 `#[cfg(test)]` 항목이 있어
         // 거기서 자르면 본문 대부분이 빠진다. 시험 본문은 `session_view_tests.rs` 라 섞이지 않는다.
         let view = include_str!("session_view.rs");
         for needle in [
-            "titlebar::Button::Close if !self.close_hides => self.quit_requested = true",
+            "if self.close_hides {",
             "crate::quick_window::close_requested(id, ctx);",
+            "crate::multi_window::close_from_view(id, ctx);",
         ] {
             assert!(view.contains(needle), "session_view.rs 배선이 빠졌다: `{needle}`");
         }

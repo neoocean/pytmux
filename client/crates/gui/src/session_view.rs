@@ -46,6 +46,7 @@ use warpui::elements::{
     XAxisAnchor, YAxisAnchor,
 };
 use warpui::fonts::{FamilyId, Properties, Style as FontStyle, Weight};
+use warpui_core::text_layout::{FeatureSetId, FontFeatureSetting, intern_font_features};
 use warpui::geometry::vector::{Vector2F, vec2f};
 use warpui::{
     AfterLayoutContext, AppContext, Element, Entity, EventContext, LayoutContext, PaintContext,
@@ -796,16 +797,20 @@ pub struct SessionView {
     /// 이번 펌프에서 창에게 시킬 일(`pytmux-1`). `fullscreen_requested` 와 같은 모양으로
     /// 한 프레임 실어 나른다 — 액션 처리에는 창이 없다.
     ///
-    /// **닫기는 여기 안 온다** — 그건 `quit_requested` 와 같은 길을 탄다(뒤처리가 이미
-    /// 그쪽 한 곳에 있다). 그래서 이 값에 남는 것은 최소화·최대화 둘뿐이다 — 예외는
-    /// 퀵 창(`close_hides` · pytmux-790)의 닫기 하나로, 꼬리에서 숨김으로 접힌다.
+    /// **닫기(×)도 여기 온다**(pytmux-794 S2 · 다중 창). 종전에는 `quit_requested` 로 접혔는데
+    /// 창이 여럿이면 × 는 **이 창만** 닫아야 한다 — 꼬리에서 Alt+F4 와 같은 판정
+    /// (`multi_window::close_from_view` · 마지막 창이면 앱 끝)으로 간다. 퀵 창(`close_hides` ·
+    /// pytmux-790)의 닫기는 꼬리에서 숨김으로 접힌다.
     window_op: Option<titlebar::Button>,
     /// 서버에 마지막으로 알린 창 포커스(None=아직 안 알렸다 · pytmux-421).
     window_focus: Option<bool>,
     quit_requested: bool,
     /// 닫기(×)가 종료가 아니라 **숨김**인 창인가 — 퀵 터미널 창(pytmux-790)만 켠다.
-    /// 켜져 있으면 × 는 `window_op` 로 가고 꼬리에서 `quick_window::close_requested` 가 숨긴다.
+    /// 켜져 있으면 × 는 꼬리에서 `quick_window::close_requested` 가 숨긴다.
     close_hides: bool,
+    /// hello 를 보내자마자 **새 탭**을 열까(pytmux-794 S2) — 다중 창의 둘째 창부터 켠다
+    /// (사용자 결정: 새 창 = 같은 세션의 새 탭). 한 번 쓰면 꺼진다 — 재접속의 hello 는 안 연다.
+    new_tab_on_attach: bool,
     /// 이번 펌프에서 창을 전체 화면으로 넣었다 뺄까(§10-21ⓘ3).
     ///
     /// 액션 처리(`apply_action`)에는 창이 없다 — `ViewContext` 를 쥔 자리에서 해야 해서
@@ -987,6 +992,15 @@ pub struct SessionView {
     cjk_font: Option<FamilyId>,
     /// 지금 깔린 CJK 글꼴의 설정 값(빈 값 = 자동). `font_want` 와 같은 화해 규칙이다.
     cjk_font_want: String,
+    /// 지금 셰이퍼에 실린 `font-features` 원문(pytmux-792 S2). 설정이 이것과 갈리면
+    /// [`reconcile_font_features`](Self::reconcile_font_features) 가 다시 읽는다 — `font_want` 와
+    /// 같은 화해 규칙이라 기동·설정 판·`:set`·`source-file` 이 한 길로 먹는다.
+    font_features_want: String,
+    /// ASCII 조각을 셰이핑할 feature 묶음. 빈 설정 = `NONE` = 셰이퍼 기본(회귀 0).
+    font_features: FeatureSetId,
+    /// 폭 안전판(`GridRun`)이 어긋난 조각을 **다시 셰이핑**할 묶음 — 위 목록 + 리가처 넷 끔
+    /// (`base::font_features::ligatures_off`). 설정이 비어도 넷은 실린다(기본 셰이핑의 병합도 푼다).
+    font_features_flat: FeatureSetId,
     /// 이 상자에 깔린 글꼴 family 이름 — 글꼴 물음의 자동완성 후보. 처음 물을 때 한 번 훑는다.
     font_names: Option<Vec<String>>,
     /// 탭 전환 붙잡기를 지켜보는 자리 — `(붙잡은 수, 시작, 그 수가 마지막으로 바뀐 때)`.
@@ -1148,6 +1162,13 @@ impl SessionView {
         self
     }
 
+    /// 다중 창의 새 창으로 세운다(pytmux-794 S2) — 붙자마자(hello 직후) 같은 세션에 **새 탭**을
+    /// 연다. 첫 창은 안 켠다(종전 그대로 서버의 지금 탭에 붙는다).
+    pub(crate) fn with_new_tab(mut self) -> Self {
+        self.new_tab_on_attach = true;
+        self
+    }
+
     pub fn new(link: ServerLink, ctx: &mut ViewContext<Self>) -> Self {
         // 고정폭 + 보조 글꼴. 규칙은 `mono_font` 한 곳이다(데모 뷰와 같은 것을 부른다).
         // 크롬 글꼴(가변폭)은 같은 캐시에 더 깐다 — 없으면 고정폭으로 그린다.
@@ -1158,19 +1179,6 @@ impl SessionView {
         let want = base::Config::load().font_family;
         // 한글·CJK 글꼴도 같은 자리에서 한 번 — 첫 프레임부터 먹어야 한다(같은 이유).
         let want_cjk = base::Config::load().font_family_cjk;
-        // feature 목록(pytmux-792 S1) — 해석·버린 항목만 말한다. 셰이퍼에 싣는 자리는 아직 없다
-        // (cosmic-text 포크의 `ShapePlan::new(.., &[])` — S2 패치 대기). 그래서 로그로만 남긴다:
-        // 화면에 「적용됨」 처럼 보이는 것은 아무것도 내지 않는다.
-        let features = base::font_features::parse(&base::Config::load().font_features);
-        if !features.rejected.is_empty() {
-            log::warn!("font-features: 읽지 못한 항목을 버렸다 {:?}", features.rejected);
-        }
-        if !features.features.is_empty() {
-            log::warn!(
-                "font-features «{}» 은 아직 글꼴 엔진에 실리지 않는다(pytmux-792 S2)",
-                features.canonical()
-            );
-        }
         let (cjk_font, missed_cjk) = warpui::fonts::Cache::handle(ctx)
             .update(ctx, |cache, _| mono_font::install_cjk(cache, &want_cjk));
         let (font, ui_font, missed, ambig_measured, proportional) =
@@ -1215,6 +1223,8 @@ impl SessionView {
         if let Some(line) = proportional {
             view.note_font_warning(line);
         }
+        // feature 목록(pytmux-792 S2) — 첫 프레임부터 셰이퍼에 실린다. 버린 항목은 여기서 한 줄.
+        view.reconcile_font_features();
         if let Some(line) = Self::bind_warning_line(&view.config.bind_warnings) {
             view.state.note_notice(line);
         }
@@ -1347,6 +1357,7 @@ impl SessionView {
             issue_focus: None,
             quit_requested: false,
             close_hides: false,
+            new_tab_on_attach: false,
             fullscreen_requested: false,
             paste_requested: false,
             dragging: None,
@@ -1404,6 +1415,9 @@ impl SessionView {
             font_want: String::new(),
             cjk_font: None,
             cjk_font_want: String::new(),
+            font_features_want: String::new(),
+            font_features: FeatureSetId::NONE,
+            font_features_flat: intern_features(&base::font_features::ligatures_off(&[])),
             font_names: None,
             switch_hold: None,
             ambig_auto_wide: false,
@@ -4405,6 +4419,11 @@ impl SessionView {
         self.pending.push(Outgoing::Resize(
             proto::command::Resize::new(cols, rows).with_cell(self.size.cell()),
         ));
+        // 다중 창의 새 창(pytmux-794 S2)은 붙자마자 새 탭 — 키로 여는 새 탭과 **같은 길**
+        // (`apply_action` → `action_to_command_with_tabs`)이라 기본 경로 규칙도 같다.
+        if std::mem::take(&mut self.new_tab_on_attach) {
+            self.apply_action(Action::NewTab);
+        }
     }
 
     /// 그 패널이 아직 활성이 아니면 포커스를 옮긴다.
@@ -6168,7 +6187,8 @@ impl SessionView {
     ///
     /// 비교는 문자열 하나라 매 프레임 돌아도 값이 없다시피 하고, 같으면 캐시를 안 건드린다.
     fn reconcile_font(&mut self, ctx: &mut ViewContext<Self>) -> bool {
-        let cjk_changed = self.reconcile_cjk_font(ctx);
+        // `|` (단락 없음) — 둘 다 돈다.
+        let cjk_changed = self.reconcile_cjk_font(ctx) | self.reconcile_font_features();
         if self.config.font_family == self.font_want {
             return cjk_changed;
         }
@@ -6192,6 +6212,27 @@ impl SessionView {
             ));
         }
         if let Some(line) = proportional {
+            self.note_font_warning(line);
+        }
+        true
+    }
+
+    /// 설정 `font-features` 를 셰이퍼 묶음과 맞춘다 → 바꿨나(pytmux-792 S2).
+    ///
+    /// 글꼴 등록이 아니라 `ctx` 가 필요 없지만 **같은 화해 자리**(프레임 진입의
+    /// [`reconcile_font`](Self::reconcile_font) · 기동)에서 부른다 — 값 바꾸는 길이 셋이라도
+    /// 먹는 길은 하나다. 읽지 못한 항목은 버리되 **말한다**(`font-family` 와 같은 규약).
+    /// 칸 크기는 안 바뀐다(자리표는 리가처와 무관한 한 글자로 잰다) — 자리표를 안 버린다.
+    fn reconcile_font_features(&mut self) -> bool {
+        if self.config.font_features == self.font_features_want {
+            return false;
+        }
+        let want = self.config.font_features.clone();
+        let parsed = base::font_features::parse(&want);
+        self.font_features = intern_features(&parsed.features);
+        self.font_features_flat = intern_features(&base::font_features::ligatures_off(&parsed.features));
+        self.font_features_want = want;
+        if let Some(line) = base::font_features::rejected_notice(&parsed) {
             self.note_font_warning(line);
         }
         true
@@ -6299,11 +6340,39 @@ impl SessionView {
         self.a11y_text.poll(now_ms)
     }
 
+    /// 활성 패널의 보이는 글을 화면 낭독기용 텍스트 영역 모형으로(pytmux-795 S3).
+    ///
+    /// macOS 호스트 뷰(`host_view.m` 의 위임 훅 — PROVENANCE §1)가 이것으로
+    /// `accessibilityValue`·글자 수·줄 ↔ 위치·삽입점을 답한다. 판이 떠 있으면(그때 눈과
+    /// 귀는 판에 있다 — S2 `pane_text_line` 과 같은 판정) 또는 활성 패널 화면이 없으면
+    /// `None` — 호스트 뷰는 상류 그대로(포커스 라벨 한 줄) 군다. 행 → 글 규칙과 칸 → UTF-16
+    /// 변환은 전부 [`base::a11y_text::TextArea`] 다.
+    fn text_area_model(&self) -> Option<base::a11y_text::TextArea> {
+        if self.screens.top().is_some() {
+            return None;
+        }
+        let pane = self.state.active_pane()?;
+        let rows = self.state.pane_lines(pane)?;
+        let cursor = self
+            .state
+            .pane_cursor(pane)
+            .map(|(col, row)| (usize::from(col), usize::from(row)));
+        Some(base::a11y_text::TextArea::from_rows(
+            &rows,
+            cursor,
+            proto::compose::char_cells,
+        ))
+    }
+
     pub fn pump(&mut self, ctx: &mut ViewContext<Self>) -> bool {
         let font_changed = self.reconcile_font(ctx);
         let (dirty, clip) = self.pump_messages();
         self.announce_changes(ctx);
         self.read_pane_text(ctx);
+        // 맥 호스트 뷰의 텍스트 영역(pytmux-795 S3) — 키 창일 때만(창이 여럿이면 덮어쓴다).
+        if crate::a11y_text_area::should_publish(ctx.windows().active_window(), ctx.window_id()) {
+            crate::a11y_text_area::publish(self.text_area_model());
+        }
         // 클립보드 쓰기는 창 계층의 일이라 여기 남는다(아래 절반이 창을 모르는 이유).
         if let Some(text) = clip {
             let mut content = warpui::clipboard::ClipboardContent::default();
@@ -8081,15 +8150,12 @@ impl SessionView {
     /// 하거나 한 버튼이 아무 일도 안 하는 회귀는 **화면으로는 안 보인다** — 눌러 봐야
     /// 알고, 눌러 보는 것은 라이브뿐이다.
     ///
-    /// 닫기가 [`quit_requested`](Self::quit_requested) 로 접히는 이유: 상류
-    /// `close_window` 는 이 백엔드에서 창을 안 닫는다(2026-07-30 실측 — `handle_action`
-    /// 꼬리의 주석). 그 뒤처리가 이미 한 곳에 있으므로 갈래를 둘로 늘리지 않는다.
+    /// 닫기도 [`quit_requested`](Self::quit_requested) 로 접지 **않는다**(pytmux-794 S2) —
+    /// 창이 여럿이면 × 는 이 창만 닫는다. 꼬리가 Alt+F4 와 같은 판정
+    /// (`multi_window::close_from_view`)으로 넘기고, 마지막 창이면 거기서 종전대로 `quit_now` 다.
     pub(crate) fn press_window_button(&mut self, button: titlebar::Button) -> bool {
-        match button {
-            // 퀵 창(pytmux-790)의 × 는 종료가 아니라 숨김 — 꼬리의 `window_op` 로 넘긴다.
-            titlebar::Button::Close if !self.close_hides => self.quit_requested = true,
-            other => self.window_op = Some(other),
-        }
+        // 퀵 창(pytmux-790)의 × 는 꼬리에서 숨김으로, 보통 창의 × 는 다중 창 판정으로 간다.
+        self.window_op = Some(button);
         // 다시 그릴 것은 없다 — 창이 바뀌면 창이 알린다(리사이즈·최소화 모두).
         false
     }
@@ -15742,6 +15808,28 @@ impl SessionView {
                     .with_color(fg)
                     // 굵게·기울임(pytmux-133). 조각이 보조 글꼴로 갈 것이면 기울임을 뺀다.
                     .with_style(fallback_safe(props, boxed));
+                // `font-features`(pytmux-792 S2)는 **ASCII 조각에만** 싣는다 — 비-ASCII 조각은
+                // `CellBox` 에 갇힌 한두 칸이라 리가처·스타일 세트가 뜻이 없고, 보조 글꼴에 주
+                // 글꼴의 feature 를 거는 것은 kitty 도 안 한다.
+                if !boxed {
+                    cell = cell.with_font_features(self.font_features);
+                }
+                // 폭 안전판의 둘째 수(pytmux-792 S2): 자연폭이 격자와 어긋나면 그 조각을 리가처
+                // 넷을 끈 묶음으로 **다시 셰이핑**한다. 짓는 것은 어긋났을 때만이다(평시 비용 0).
+                let (flat, font_size, font_style) =
+                    (self.font_features_flat, self.scaled(13.), fallback_safe(props, boxed));
+                let reshape: Option<Reshape> = (!boxed).then(move || {
+                    Box::new(move || {
+                        let mut text = Text::new_inline(piece, family, font_size)
+                            .with_color(fg)
+                            .with_style(font_style)
+                            .with_font_features(flat);
+                        if let Some(index) = mark {
+                            text = text.with_saved_char_position(index, Self::CELL_PROBE.to_owned());
+                        }
+                        text.finish()
+                    }) as Reshape
+                });
                 if let Some(index) = mark {
                     *probed = true;
                     cell = cell.with_saved_char_position(index, Self::CELL_PROBE.to_owned());
@@ -15754,7 +15842,7 @@ impl SessionView {
                 } else if let Some(w) = cell_w {
                     // ASCII 조각은 자연폭으로 흐르되, 그 폭이 `칸수 × 칸너비` 에서 벗어나면
                     // (리가처 병합 · 비고정폭 글꼴) 그 조각만 격자에 못박는다(pytmux-792 안전판).
-                    cell = GridRun::new(cell, cells, w).finish();
+                    cell = GridRun::new(cell, cells, w).with_reshape(reshape).finish();
                 }
                 row = row.with_child(match bg {
                     Some(bg) => Container::new(cell).with_background_color(bg).finish(),
@@ -16562,11 +16650,15 @@ impl TypedActionView for SessionView {
         match self.window_op.take() {
             Some(titlebar::Button::Minimize) => ctx.minimize_window(),
             Some(titlebar::Button::Maximize) => ctx.toggle_maximized_window(),
-            // 닫기는 보통 여기 안 온다(`press_window_button` 이 `quit_requested` 로 접는다).
-            // 퀵 창(`close_hides`)만 온다 — Alt+F4 와 같은 판정(숨김)을 지난다.
+            // 닫기(×) — Alt+F4 와 **같은 판정**을 지난다. 퀵 창(`close_hides`)이면 숨김,
+            // 보통 창이면 다중 창 판정(pytmux-794 S2): 마지막 창이면 `quit_now`, 아니면 이 창만.
             Some(titlebar::Button::Close) => {
                 let id = ctx.window_id();
-                crate::quick_window::close_requested(id, ctx);
+                if self.close_hides {
+                    crate::quick_window::close_requested(id, ctx);
+                } else {
+                    crate::multi_window::close_from_view(id, ctx);
+                }
             }
             None => {}
         }
@@ -16736,18 +16828,45 @@ fn grid_pin(natural: f32, cells: usize, cell_w: f32) -> Option<f32> {
 ///
 /// 어긋남을 처음 본 한 번만 로그 한 줄을 남긴다. 비고정폭 글꼴은 이미 사용자에게 한 마디가
 /// 간다(`mono_font::proportional_notice_for` · pytmux-832).
+///
+/// # 다시 셰이핑 (S2)
+///
+/// 어긋난 조각은 못박기 **전에** 한 번 [`with_reshape`](Self::with_reshape) 가 준 판(리가처 넷
+/// `calt`·`liga`·`clig`·`dlig` 를 끈 묶음)으로 다시 짓는다. 원인이 병합 리가처면 그 판은
+/// 한 글자 = 한 글리프라 격자와 맞아 **못박을 것도 없이** 제자리로 돌아온다 — 못박기는 글자를
+/// 그대로 둔 채 상자만 고치므로 조각 안의 글자 간격은 여전히 틀린 채였다. 다시 지어도 안 맞으면
+/// (비고정폭 글꼴) 그 판을 그대로 못박는다.
 struct GridRun {
     child: Box<dyn Element>,
     cells: usize,
     cell_w: f32,
+    /// 어긋났을 때 갈아 끼울 리가처 없는 판을 짓는 함수(한 번만 쓴다 · 없으면 못박기만).
+    reshape: Option<Reshape>,
     size: Option<Vector2F>,
     origin: Option<Point>,
 }
 
+/// [`GridRun`] 의 다시 셰이핑 판을 짓는 함수.
+type Reshape = Box<dyn FnOnce() -> Box<dyn Element>>;
+
 impl GridRun {
     fn new(child: Box<dyn Element>, cells: usize, cell_w: f32) -> Self {
-        Self { child, cells, cell_w, size: None, origin: None }
+        Self { child, cells, cell_w, reshape: None, size: None, origin: None }
     }
+
+    fn with_reshape(mut self, reshape: Option<Reshape>) -> Self {
+        self.reshape = reshape;
+        self
+    }
+}
+
+/// 설정의 feature 목록 → 글꼴 엔진의 묶음 id(같은 목록은 같은 id — 레이아웃 캐시를 나눠 쓴다).
+fn intern_features(features: &[base::font_features::Feature]) -> FeatureSetId {
+    let settings: Vec<FontFeatureSetting> = features
+        .iter()
+        .map(|f| FontFeatureSetting { tag: f.tag, value: f.value })
+        .collect();
+    intern_font_features(&settings)
 }
 
 impl Element for GridRun {
@@ -16759,7 +16878,15 @@ impl Element for GridRun {
     ) -> Vector2F {
         // ⛔ 한도는 **받은 그대로** 내려보낸다 — 지금(상자 없음)과 같은 레이아웃이어야 맞는
         //    경우의 회귀가 0 이다(행 Flex 는 비유연 아이에게 가로 무한을 준다).
-        let child = self.child.layout(constraint, ctx, app);
+        let mut child = self.child.layout(constraint, ctx, app);
+        if grid_pin(child.x(), self.cells, self.cell_w).is_some()
+            && let Some(reshape) = self.reshape.take()
+        {
+            // 리가처 없는 판으로 갈아 끼운다(위 «다시 셰이핑»). 같은 한도로 짓는다.
+            let mut flat = reshape();
+            child = flat.layout(constraint, ctx, app);
+            self.child = flat;
+        }
         let size = match grid_pin(child.x(), self.cells, self.cell_w) {
             Some(width) => {
                 static ONCE: std::sync::Once = std::sync::Once::new();

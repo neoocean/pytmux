@@ -20,6 +20,11 @@
 //!
 //! `<상태 디렉터리>/gui-window.json` — 상태 디렉터리는 소켓·포트파일과 같은 자리라
 //! `PYTMUX_HOME` 격리를 그대로 따른다(격리 실험 GUI 가 사용자의 자리를 덮지 않는다).
+//!
+//! **창마다 따로 적는다**(pytmux-794 S2 · 다중 창). 열쇠는 창 순번이고 이름은
+//! `base::multi_window::place_file` 한 곳이 정한다 — 순번 0(첫 창)은 종전 이름
+//! `gui-window.json` 그대로라 창 하나만 쓰던 사용자의 기억이 이어진다. 둘째 창부터
+//! `gui-window-<n>.json` 이다.
 
 use std::path::PathBuf;
 
@@ -155,27 +160,41 @@ pub fn from_json(text: &str) -> Option<Placement> {
     Some(Placement { rect, maximized })
 }
 
-/// 저장 파일 자리.
-pub fn state_file() -> PathBuf {
-    proto::endpoint::Rules::from_env().state_dir().join("gui-window.json")
+/// 순번 `ordinal` 창의 저장 파일 자리(순번 0 = 종전 `gui-window.json`).
+pub fn state_file(ordinal: u32) -> PathBuf {
+    proto::endpoint::Rules::from_env()
+        .state_dir()
+        .join(base::multi_window::place_file(ordinal))
 }
 
-/// 갓 만든 창을 받아 둔다: 핸들을 기억하고(끌 때 [`save_now`] 가 쓴다), 저장값이 있으면
-/// 그 자리로 옮긴다. 창은 아직 첫 프레임 전이라(상류가 첫 프레임까지 «cloak» 해 둔다)
-/// 옮기는 모습이 안 보인다.
-pub fn adopt(ctx: &warpui::AppContext, window_id: warpui::WindowId) {
-    native::adopt(ctx, window_id);
+/// 갓 만든 창을 받아 둔다: 핸들을 그 순번으로 기억하고(끌 때 [`save_now`] 가 쓴다), 그
+/// 순번의 저장값이 있으면 그 자리로 옮긴다. 창은 아직 첫 프레임 전이라(상류가 첫 프레임까지
+/// «cloak» 해 둔다) 옮기는 모습이 안 보인다.
+pub fn adopt(ctx: &warpui::AppContext, window_id: warpui::WindowId, ordinal: u32) {
+    native::adopt(ctx, window_id, ordinal);
 }
 
-/// 지금 창 배치를 적는다. 끝내는 자리([`crate::quit_now`])가 부른다 — 실패해도 끝내기를
-/// 막지 않는다.
+/// 지금 열린 **모든** 창의 배치를 적는다. 끝내는 자리([`crate::quit_now`])가 부른다 —
+/// 실패해도 끝내기를 막지 않는다.
 pub fn save_now() {
     native::save_now();
 }
 
+/// 순번 `ordinal` 창 하나만 적는다 — 다른 창이 남은 채 이 창만 닫을 때
+/// (`multi_window::close_requested`). 그 뒤 [`forget`] 으로 핸들을 놓는다.
+pub fn save_one(ordinal: u32) {
+    native::save_one(ordinal);
+}
+
+/// 순번 `ordinal` 의 핸들을 놓는다(창이 닫혔다). 파일은 남긴다 — 다음에 그 순번을 받는 창이
+/// 그 자리에 뜬다.
+pub fn forget(ordinal: u32) {
+    native::forget(ordinal);
+}
+
 #[cfg(windows)]
 mod native {
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::Mutex;
 
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
     use windows::Win32::Graphics::Gdi::{
@@ -191,11 +210,14 @@ mod native {
 
     use super::{Placement, Rect, fit, from_json, state_file, to_json};
 
-    /// 끌 때 물을 창. 0 이면 아직 없다.
-    static HWND_SLOT: AtomicIsize = AtomicIsize::new(0);
+    /// 끌 때 물을 창들 — `(순번, HWND)`. 창마다 한 칸(pytmux-794 S2).
+    static SLOTS: Mutex<Vec<(u32, isize)>> = Mutex::new(Vec::new());
 
-    fn hwnd() -> Option<HWND> {
-        let raw = HWND_SLOT.load(Ordering::SeqCst);
+    fn slots() -> std::sync::MutexGuard<'static, Vec<(u32, isize)>> {
+        SLOTS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn live(raw: isize) -> Option<HWND> {
         if raw == 0 {
             return None;
         }
@@ -203,7 +225,7 @@ mod native {
         unsafe { IsWindow(Some(h)) }.as_bool().then_some(h)
     }
 
-    pub(super) fn adopt(ctx: &warpui::AppContext, window_id: warpui::WindowId) {
+    pub(super) fn adopt(ctx: &warpui::AppContext, window_id: warpui::WindowId, ordinal: u32) {
         let Some(window) = ctx.windows().platform_window(window_id) else {
             return;
         };
@@ -211,8 +233,12 @@ mod native {
             log::warn!("window-place: 창 핸들을 못 얻었다 — 자리를 기억하지 않는다");
             return;
         };
-        HWND_SLOT.store(raw, Ordering::SeqCst);
-        let Ok(text) = std::fs::read_to_string(state_file()) else {
+        {
+            let mut slots = slots();
+            slots.retain(|&(n, _)| n != ordinal);
+            slots.push((ordinal, raw));
+        }
+        let Ok(text) = std::fs::read_to_string(state_file(ordinal)) else {
             return; // 처음 켰다 — 기본 자리
         };
         let Some(saved) = from_json(&text) else {
@@ -227,13 +253,31 @@ mod native {
     }
 
     pub(super) fn save_now() {
-        let Some(h) = hwnd() else {
+        let all: Vec<(u32, isize)> = slots().clone();
+        for (ordinal, raw) in all {
+            save(ordinal, raw);
+        }
+    }
+
+    pub(super) fn save_one(ordinal: u32) {
+        let raw = slots().iter().find(|&&(n, _)| n == ordinal).map(|&(_, raw)| raw);
+        if let Some(raw) = raw {
+            save(ordinal, raw);
+        }
+    }
+
+    pub(super) fn forget(ordinal: u32) {
+        slots().retain(|&(n, _)| n != ordinal);
+    }
+
+    fn save(ordinal: u32, raw: isize) {
+        let Some(h) = live(raw) else {
             return;
         };
         let Some(p) = read(h) else {
             return;
         };
-        if let Err(e) = base::atomicfile::write(&state_file(), &to_json(&p)) {
+        if let Err(e) = base::atomicfile::write(&state_file(ordinal), &to_json(&p)) {
             log::warn!("window-place: 저장 실패: {e}");
         }
     }
@@ -343,8 +387,10 @@ mod native {
 
 #[cfg(not(windows))]
 mod native {
-    pub(super) fn adopt(_ctx: &warpui::AppContext, _window_id: warpui::WindowId) {}
+    pub(super) fn adopt(_ctx: &warpui::AppContext, _window_id: warpui::WindowId, _ordinal: u32) {}
     pub(super) fn save_now() {}
+    pub(super) fn save_one(_ordinal: u32) {}
+    pub(super) fn forget(_ordinal: u32) {}
 }
 
 #[cfg(test)]
@@ -412,6 +458,22 @@ mod tests {
     fn placement_round_trips_through_json() {
         let p = Placement { rect: Rect::new(-1500, 30, -300, 900), maximized: true };
         assert_eq!(from_json(&to_json(&p)), Some(p));
+    }
+
+    #[test]
+    fn each_window_ordinal_has_its_own_file_and_the_first_keeps_the_old_name() {
+        // pytmux-794 S2 — 창마다 따로 적는다. 순번 0 이 종전 파일을 그대로 써야 창 하나만 쓰던
+        // 사용자의 기억(pytmux-690)이 이어진다.
+        let first = state_file(0);
+        assert_eq!(first.file_name().and_then(|n| n.to_str()), Some("gui-window.json"));
+        let second = state_file(1);
+        assert_eq!(second.file_name().and_then(|n| n.to_str()), Some("gui-window-1.json"));
+        assert_eq!(first.parent(), second.parent(), "같은 상태 디렉터리라야 한다");
+        // 이름에서 순번이 되돌아온다(같은 표 한 곳 — `base::multi_window`).
+        for n in [0u32, 1, 5] {
+            let name = state_file(n).file_name().unwrap().to_str().unwrap().to_owned();
+            assert_eq!(base::multi_window::place_ordinal(&name), Some(n));
+        }
     }
 
     #[test]

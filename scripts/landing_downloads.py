@@ -7,6 +7,15 @@
     pytmux-gui-macos-arm64.zip   pytmux-gui-macos-arm64/{pytmux-gui-macos-arm64, THIRD-PARTY-NOTICES.md, LICENSE}
     SHA256SUMS.txt               zip 과 그 안의 이진의 sha256
 
+macOS 는 낱 이진 zip 말고 **실행 가능한 앱 번들** zip 도 싣는다(pytmux-836):
+
+    pytmux-gui-macos-arm64.app.zip   pytmux-gui.app (ad-hoc 서명 · 고지·라이선스는 Contents/Resources)
+
+번들은 서명(`codesign`)이 맥에서만 되므로 이 스크립트가 만들지 않는다 — Pages 배포의 macOS 잡이
+`client/scripts/make_app_bundle.sh` 로 굽고 ``--app-zip <경로>`` 로 건네면 이름 그대로 옮겨 싣고
+SHA256SUMS 에 담는다. 웹의 1순위 macOS 링크가 이 파일이라 **배포에서 빠지면 실패한다**
+(`--app-zip` 없이 부르면 그 줄만 안 생긴다 — 로컬 미리보기용).
+
 Pages 배포(`.github/workflows/pages.yml`)가 사이트를 올리기 직전에 부른다 — 이진은 이미 git 에
 있으니 사본을 더 커밋하지 않는다. 로컬 미리보기는 ``docs/landing/build.sh`` 가 같은 것을 부른다.
 
@@ -16,12 +25,14 @@ Pages 배포(`.github/workflows/pages.yml`)가 사이트를 올리기 직전에 
 - 같은 입력이면 **같은 바이트** — 항목 시각을 고정하고 차례를 정한다(재배포마다 해시가 안 흔들린다).
 
     python3 scripts/landing_downloads.py docs/landing/_dist/download
+    python3 scripts/landing_downloads.py _site/download --app-zip _app/pytmux-gui-macos-arm64.app.zip
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import sys
 import zipfile
 
@@ -38,6 +49,9 @@ EXTRAS = (
     (os.path.join(REPO, "LICENSE"), "LICENSE"),
 )
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)
+# 맥 번들 zip 의 이름 — make_app_bundle.sh 가 내는 이름 · pages.yml · 웹 링크와 한 글자도 같아야 한다
+# (tests/test_mac_app_bundle.py 가 넷을 맞춰 본다).
+APP_ZIP = "pytmux-gui-macos-arm64.app.zip"
 
 
 def die(msg: str) -> None:
@@ -62,10 +76,42 @@ def add(z: zipfile.ZipFile, src: str, arcname: str, mode: int) -> None:
         z.writestr(info, f.read(), compresslevel=9)
 
 
+def stage_app_zip(src: str, out: str) -> list[tuple[str, str]]:
+    """맥에서 구운 번들 zip 을 ``out`` 에 옮겨 싣고 SHA256SUMS 줄을 돌려준다.
+
+    zip 인지·번들을 품었는지만 본다 — 서명 검증은 굽는 쪽(`codesign --verify --deep --strict`)의
+    몫이고 여기(리눅스)서는 할 수 없다.
+    """
+    if os.path.basename(src) != APP_ZIP:
+        die(f"번들 zip 의 이름이 {APP_ZIP} 가 아니다: {src}")
+    if not os.path.isfile(src):
+        die(f"번들 zip 이 없다: {src} — Pages 의 macOS 잡(make_app_bundle.sh)이 실패했나")
+    with zipfile.ZipFile(src) as z:
+        names = z.namelist()
+    exe = "pytmux-gui.app/Contents/MacOS/pytmux-gui"
+    for need in (exe, "pytmux-gui.app/Contents/Info.plist"):
+        if need not in names:
+            die(f"번들 zip 에 {need} 가 없다: {src}")
+    dest = os.path.join(out, APP_ZIP)
+    if os.path.abspath(src) != os.path.abspath(dest):
+        shutil.copyfile(src, dest + ".part")
+        os.replace(dest + ".part", dest)
+    print(f"landing_downloads: {dest} ({os.path.getsize(dest)} bytes)")
+    return [(sha256(dest), APP_ZIP)]
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 1:
-        die("쓰는 법: landing_downloads.py <출력 디렉터리>")
-    out = argv[0]
+    app_zip = None
+    args = list(argv)
+    if "--app-zip" in args:
+        i = args.index("--app-zip")
+        if i + 1 >= len(args):
+            die("--app-zip 뒤에 경로가 없다")
+        app_zip = args[i + 1]
+        del args[i:i + 2]
+    if len(args) != 1:
+        die("쓰는 법: landing_downloads.py <출력 디렉터리> [--app-zip <번들 zip>]")
+    out = args[0]
     os.makedirs(out, exist_ok=True)
     sums = []
     for stem, binary in TARGETS:
@@ -84,6 +130,8 @@ def main(argv: list[str]) -> int:
         sums.append((sha256(dest), f"{stem}.zip"))
         sums.append((sha256(src), f"{stem}/{binary}"))
         print(f"landing_downloads: {dest} ({os.path.getsize(dest)} bytes)")
+    if app_zip is not None:
+        sums.extend(stage_app_zip(app_zip, out))
     with open(os.path.join(out, "SHA256SUMS.txt"), "w", encoding="ascii", newline="\n") as f:
         for digest, name in sums:
             f.write(f"{digest}  {name}\n")
