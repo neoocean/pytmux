@@ -170,7 +170,34 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
    ⚠ 로딩이 마지막 프레임에서 멈춘 그림·멈춘(``s=1``) 그림은 시계를 붙잡지 않는다 — 다시 깨우는
      것은 앱의 다음 APC(새 프레임 ``a=f`` · ``a=a``)다.
 
-안 하는 것: 프레임 지우기(``d=f/F`` → ``EINVAL``) · 기능 질의 ``e=``.
+★ **프레임 지우기**(``a=d,d=f``/``d=F`` · 후속 7회차 · kitty ``graphics.c`` 의
+   ``handle_delete_frame_command`` 와 대조 — 스펙 표는 «Delete animation frames» 한 줄뿐이라 규칙은
+   소스가 정본이다): ``i``/``I`` 그림의 ``r`` 번 프레임을 지운다.
+   · 번호 = ``min(프레임 수, r)`` · ``r`` 이 없거나 0 이면 **1 번(뿌리)**(kitty ``if (!frame_number)
+     frame_number = 1``). 뿌리를 지우면 2 번이 새 뿌리가 된다(RGBA · 같은 id).
+   · 프레임이 뿌리 하나뿐이면 ``d=f`` 는 아무것도 안 하고, ``d=F`` 는 **그림을 통째로** 지운다(배치·
+     자식 상대 배치까지 — kitty ``remove_image``). 프레임이 둘 이상이면 ``f``/``F`` 는 같다.
+   · 지금 프레임: 지운 번호보다 뒤면 하나 당기고, 지운 것이 지금 프레임이면(그 자리에 다음 프레임이
+     온다) 또는 끝을 넘으면 마지막으로 당기고 그 프레임의 간격을 그 순간부터 다시 잰다(kitty
+     ``update_current_frame`` 의 ``current_frame_shown_at = monotonic()``).
+   · 응답은 없다 — kitty 는 삭제에 답하지 않고, 그림이 없거나 ``i``/``I`` 가 없으면 로그만 남긴다
+     (``REPORT_ERROR``). sixel 그림은 앱이 부를 id 가 없으므로 없는 것으로 본다(``_anim_target`` 과 같다).
+   · kitty 의 «지운 프레임에 기대는 프레임을 키프레임으로 올리기»(``promote_dependents_to_keyframes``)
+     는 우리에게 없다 — 프레임이 늘 **완성된 RGBA 한 장**이라 다른 프레임에 기대지 않는다.
+
+★ **기능 질의**(``a=q,e=<동작>`` · 후속 7회차 · 스펙 «Querying support for protocol features» ·
+   kitty 0.50 · kitty ``supported_keys_for_query`` 와 대조): 질의에 실린 키 중 **기본값이 아니고 우리가
+   그 동작에서 실제로 받는 값**만 ``e=`` 와 함께 되돌려 준다(``i=31,e=T,C=1,U=1;OK``). 모르는 동작이면
+   ``e`` 없이 ``OK``(스펙 — «``e`` 가 없으면 그 동작은 미지원»). 본문은 안 읽고 그림·진행 중인 청크
+   조립에 **손대지 않는다**(스펙 — 그래서 ``pending`` 검사보다 먼저 가른다). ``i`` 가 없으면 답하지
+   않는다(kitty «Query graphics command without image id»). 그릴 클라가 없으면 보통 ``a=q`` 와 같이
+   ``ENOTSUP``(★ 질의 정직). ``e`` 는 질의가 아닌 동작에서는 무시한다(kitty 도 ``is_query`` 일 때만 본다).
+   «받는 값» 은 kitty 의 목록을 우리 구현으로 좁힌 것이다(``feature_keys``): 매체는 ``t=d`` 만 ·
+   포맷은 24/32/100(``a=f`` 는 24/32 — PNG 프레임은 ``ENOTSUP``) · 색인 포맷(``f=8/16``)·``S``/``O``
+   (파일 매체용) 없음 · 지우기 모드는 우리가 아는 것만.
+
+안 하는 것: PNG 프레임(``a=f,f=100`` → ``ENOTSUP`` — 서버는 PNG 픽셀을 안 푼다 · ★ PNG) · 색인 포맷
+``f=8``/``f=16``(kitty 0.50).
 """
 from __future__ import annotations
 
@@ -215,7 +242,7 @@ _PNG_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8),
 _BPP = {24: 3, 32: 4}
 
 _INT_KEYS = set("sSvOixyIpXYcrzCUmqwhHVPQ")    # 값이 정수인 키
-_CHAR_KEYS = set("atodf")                       # 값이 한 글자인 키(f 는 정수지만 아래서 처리)
+_CHAR_KEYS = set("atodfe")                      # 값이 한 글자인 키(f 는 정수지만 아래서 처리 · e = 기능 질의)
 _SIGNED_KEYS = set("zHV")                       # 부호 있는 32비트(z = 층 · H/V = 상대 배치 칸 오프셋)
 _MAX_U32 = (1 << 32) - 1
 
@@ -625,6 +652,60 @@ def decode_image(keys: dict, payload_b64: str) -> tuple:
     if len(raw) > expected:
         raise GfxError("EINVAL", "too much image data")
     return fmt, w, h, raw
+
+
+_DELETE_MODES = "aincpxyzrf"    # ``a=d`` 가 아는 ``d=`` 값(소문자 · 대문자는 «데이터까지»)
+
+
+def feature_keys(keys: dict) -> str:
+    """기능 질의(``a=q,e=<동작>``)의 답에 붙일 키 — ``,e=T,C=1,U=1`` 꼴(모듈 docstring ★ 기능 질의).
+
+    kitty ``supported_keys_for_query`` 의 동작별 목록·순서를 따르되 **우리가 그 값을 실제로 받는
+    것**만 남긴다. 기본값(0·없음)은 안 싣는다. ``a``·``i``·``I``·``m``·``q`` 는 스펙대로 안 싣고,
+    ``p`` 는 응답 머리(``_respond``)가 이미 싣는다. 모르는 동작이면 빈 글(= ``e`` 없음 = 미지원)."""
+    act = keys.get("e")
+    if not act or act not in "tTqpdfac":
+        return ""
+    out = [("e", act)]
+
+    def add(k: str, ok=None) -> None:
+        v = keys.get(k)
+        if v and (ok is None or ok(v)):
+            out.append((k, v))
+
+    side = lambda v: v <= MAX_SIDE                                  # noqa: E731
+    one = lambda v: v == 1                                          # noqa: E731
+    if act in "tTqf":
+        add("t", lambda v: v == "d")              # ⛔ 파일·공유메모리 매체는 EPERM 이다
+        add("o", lambda v: v == "z")
+        add("f", lambda v: v in ((24, 32) if act == "f" else (24, 32, 100)))
+        add("s", side)
+        add("v", side)
+        add("N", one)                             # 사용 힌트(transient) — 스펙: 무시해도 된다
+        if act == "f":
+            for k in "xycrzY":
+                add(k)
+            add("X", one)
+    if act in "Tp":
+        for k in "xywhXYcr":
+            add(k)
+        add("C", one)
+        add("U", one)
+        for k in "zPQHV":
+            add(k)
+    elif act == "d":
+        add("d", lambda v: v.lower() in _DELETE_MODES)
+        for k in "xyz":
+            add(k)
+    elif act == "a":
+        add("s", lambda v: v <= 3)
+        for k in "vrcz":
+            add(k)
+    elif act == "c":
+        for k in "rcxywhXY":
+            add(k)
+        add("C", one)
+    return "".join(",%s=%s" % kv for kv in out)
 
 
 def _int_in(v, lo: int, hi: int) -> bool:
@@ -1109,6 +1190,10 @@ class ImageEngine:
                 pend, self.pending = self.pending, None
                 self._respond(pend.keys, e)
             return None
+        if keys.get("a") == "q" and "e" in keys:
+            # 기능 질의 — 본문도 진행 중인 청크 조립도 안 건드린다(스펙 · 모듈 docstring ★ 기능 질의).
+            self._feature_query(keys)
+            return None
         if self.pending is not None:
             return self._continue(keys, payload, ctx, cut)
         if cut:
@@ -1133,6 +1218,16 @@ class ImageEngine:
         except GfxError as e:
             self._respond(keys, e)
             return None
+
+    def _feature_query(self, keys: dict) -> None:
+        """``a=q,e=<동작>`` → ``i=…,e=…,<받는 키>;OK``(``feature_keys``). ``i`` 가 없으면 답하지 않는다
+        (kitty) · 그릴 클라가 없으면 ``ENOTSUP``(``e`` 없음 = 미지원)."""
+        if not keys.get("i"):
+            return
+        if not self.display_ok():
+            self._respond(keys, GfxError("ENOTSUP", "no graphics capable client"))
+            return
+        self._respond(keys, None, extra=feature_keys(keys))
 
     # ── 전송 ──
     def _transmit(self, keys: dict, payload: str, ctx: Ctx, action: str) -> Optional[Move]:
@@ -1581,8 +1676,11 @@ class ImageEngine:
         lower = what.lower()
         free_data = what.isupper()
 
-        if lower not in "aincpxyzr":
+        if lower not in _DELETE_MODES:
             raise GfxError("EINVAL", "unsupported delete")
+        if lower == "f":
+            self._delete_frame(layer, keys, free_data)
+            return
         idx = self._index(layer) if self._has_relative(layer) else None
 
         def hits(p: Placement) -> bool:
@@ -1651,6 +1749,38 @@ class ImageEngine:
                 self._free(layer, iid)
         # 지운 배치의 자식(상대 배치)도 지우고(스펙), 배치를 잃은 sixel 그림도 놓는다.
         self._after_drop(layer)
+
+    def _delete_frame(self, layer: _Layer, keys: dict, whole: bool) -> None:
+        """``d=f``/``d=F`` — ``r`` 번 프레임을 지운다(모듈 docstring ★ 프레임 지우기 · kitty
+        ``handle_delete_frame_command``). 답하지 않는다. ``whole`` = ``F`` — 뿌리뿐인 그림이면 그림을 지운다."""
+        img = self._find(layer, keys) if (keys.get("i") or keys.get("I")) else None
+        if img is None or img.sixel:
+            return                                # kitty: 로그만(REPORT_ERROR) — 삭제엔 답이 없다
+        a = img.anim
+        if a is None or not a.frames:
+            if whole:
+                self._free(layer, img.id)
+                self._after_drop(layer)           # 그 그림을 부모로 둔 상대 배치도 함께(kitty remove_image)
+            return
+        k = min(a.count, keys.get("r", 0)) or 1   # kitty: MIN(extra+1, r) · 0 이면 뿌리
+        before = img.held
+        if k == 1:
+            root = a.frames.pop(0)                # 2 번이 새 뿌리 — 같은 id·크기의 RGBA 한 장
+            root.anim = a
+            layer.images[img.id] = root           # 자리(LRU 순서)는 그대로
+            img = root
+        else:
+            del a.frames[k - 2]
+        del a.gaps[k - 1]
+        self.used += img.held - before            # 지운 프레임의 바이트만큼 준다
+        cur = a.current
+        if cur > a.count:                         # 끝을 넘었다 → 마지막으로(kitty 순서 그대로)
+            a.current = a.count
+            a.shown_at = self.clock()
+        elif cur > k:
+            a.current = cur - 1                   # 같은 그림이 한 칸 당겨졌다 — 보이는 그림은 그대로
+        elif cur == k:
+            a.shown_at = self.clock()             # 그 자리에 다음 프레임이 왔다 — 그 간격을 지금부터
 
     # ── 공개: 패널이 화면 사건을 알린다 ──
     def prune(self, alt: bool, scrolled: int, history_len: int) -> int:
@@ -1956,8 +2086,10 @@ class ImageEngine:
         return n
 
     # ── 응답 ──
-    def _respond(self, keys: dict, err: Optional[GfxError], img: Optional[Image] = None) -> None:
-        """스펙: ``i``/``I`` 가 있을 때만 답한다. ``q=1`` 은 OK 를, ``q=2`` 는 전부 끈다."""
+    def _respond(self, keys: dict, err: Optional[GfxError], img: Optional[Image] = None,
+                 extra: str = "") -> None:
+        """스펙: ``i``/``I`` 가 있을 때만 답한다. ``q=1`` 은 OK 를, ``q=2`` 는 전부 끈다. ``extra`` =
+        머리 뒤에 붙일 키(``,e=T,…`` — 기능 질의 · ``feature_keys`` 가 우리가 만든 고정 형식으로 짓는다)."""
         if self.reply is None:
             return
         iid, number = keys.get("i", 0), keys.get("I", 0)
@@ -1976,7 +2108,7 @@ class ImageEngine:
         if keys.get("p"):
             head.append("p=%d" % keys["p"])
         msg = "OK" if err is None else "%s:%s" % (err.code, err.msg)
-        self.reply("\x1b_G%s;%s\x1b\\" % (",".join(head), msg))
+        self.reply("\x1b_G%s%s;%s\x1b\\" % (",".join(head), extra, msg))
 
 
 class AnimTimer:

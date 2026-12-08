@@ -13,6 +13,12 @@ RGB 원본은 불투명) ③ ``a=c`` 와 kitty 오류 이름 ④ ``a=a`` 상태�
 ``v`` 반복 수 · 로딩은 마지막 프레임에서 기다림 · 정지 · 간격 0 건너뜀 · 하한 · 서버 전체 동시 재생 상한 ·
 안 보이는 패널은 안 넘김(돌아와도 몰아치기 없음) · 닫힌 패널/엔진/배치 없는 그림은 놓음 · 진짜 서버 배선
 (``Pane._on_apc`` → ``_gfx_anim_wake`` → ``_gfx_anim_scope`` → ``_append_img_frames``)과 재시작 복원 깨우기.
+⑨ 프레임 지우기(후속 7회차 · ``a=d,d=f/F`` · kitty ``handle_delete_frame_command``): ``r`` 번(없으면 뿌리 ·
+넘으면 마지막) · 뿌리를 지우면 2 번이 뿌리 · 간격·바이트 함께 · 지금 프레임 당기기와 간격 다시 재기 · 뿌리뿐이면
+``f`` 는 그대로 ``F`` 는 그림째(자식 상대 배치까지) · 실패는 무응답 · 진짜 Pane → 와이어 해시와 시계 놓기.
+⑩ 기능 질의(후속 7회차 · ``a=q,e=`` · kitty 0.50 ``supported_keys_for_query``): 받는 키만 되돌림 · 거절하는
+값(파일 매체·색인 포맷·PNG 프레임 등)은 빼기 · 모르는 동작은 ``e`` 없음 · 정직(ENOTSUP)·``i`` 필수·``q`` ·
+청크 조립을 안 깸 · 진짜 Pane → pty 응답.
 
 뮤테이션 반증(실측 · 보고에 기록): 와이어의 ``img.shown`` → ``img`` · ``image_by_hash`` 의 프레임 훑기
 제거 · ``_free`` 의 ``held`` → ``nbytes`` · ``_blit`` 반투명 섞기 → 덮어쓰기 · ``_make_room`` 의
@@ -906,3 +912,222 @@ def test_jumping_to_a_frame_with_c_restarts_its_gap():
     assert pl.cur() == 3, "고른 프레임을 제 간격만큼 보이지 않았다"
     pl.loop.run(0.015)
     assert pl.cur() == 1
+
+
+# ── ⑨ 프레임 지우기(``a=d,d=f``/``d=F`` · 후속 7회차 · kitty ``handle_delete_frame_command``) ──────
+
+def _four_frames(clock=None, budget=None):
+    """2×1 그림 · 프레임 4장(뿌리 빨강 · 2 초록 · 3 파랑 · 4 투명) · 간격 10/20/30/40."""
+    r = Rig(clock=clock, budget=budget)
+    r.root(px(RED, RED), 2)
+    for color, z in ((GREEN, 20), (BLUE, 30), (CLEAR, 40)):
+        r.send("a=f,i=1,f=32,s=2,v=1,X=1,z=%d;" % z + b64(px(color, color)))
+    r.send("a=a,i=1,r=1,z=10")
+    r.codes()
+    return r
+
+
+def test_delete_frame_r_drops_that_frame_and_its_gap_and_frees_its_bytes():
+    budget = ByteBudget()
+    r = _four_frames(budget=budget)
+    img = r.img()
+    used, total = r.eng.used, budget.used
+    r.send("a=d,d=f,i=1,r=2")
+    assert r.codes() == [], "프레임 지우기에 답했다(kitty 는 안 한다)"
+    a = r.img().anim
+    assert a.count == 3 and a.gaps == [10, 30, 40], a.gaps
+    assert [r.frame(k)[0] for k in (1, 2, 3)] == [RED, BLUE, CLEAR], "다른 프레임이 바뀌었다"
+    assert r.eng.used == used - 8 and budget.used == total - 8, "지운 프레임의 바이트를 안 놓았다"
+    assert r.img() is img, "뿌리가 아닌 프레임을 지웠는데 뿌리가 갈렸다"
+
+
+def test_delete_frame_without_r_drops_the_root_and_promotes_frame_two():
+    r = Rig()
+    r.root(b"\x01\x02\x03\x04\x05\x06", 2, fmt=24)        # RGB 뿌리(6 바이트)
+    r.send("a=f,i=1,f=32,s=2,v=1,z=70;" + b64(px(GREEN, BLUE)))
+    r.send("a=f,i=1,f=32,s=2,v=1;" + b64(px(BLUE, BLUE)))
+    r.codes()
+    f2 = r.img().anim.frames[0]
+    used = r.eng.used
+    r.send("a=d,d=f,i=1")                                  # r 없음 = 1 번(뿌리 · kitty)
+    img = r.img()
+    assert img is f2 and img.anim is not None and img.anim.count == 2, "2 번이 새 뿌리가 되지 않았다"
+    assert (img.id, img.fmt, r.frame(1)) == (1, 32, [GREEN, BLUE])
+    assert img.anim.gaps == [70, kittygfx.DEFAULT_GAP], "뿌리의 간격을 안 지웠다"
+    assert r.eng.used == used - 6, "옛 뿌리 바이트를 놓지 않았다"
+    assert r.wire_hashes() == [f2.hash], "와이어가 새 뿌리를 안 실었다"
+    assert r.eng.image_by_hash(f2.hash) is f2
+    r.send("a=d,d=f,i=1,r=99")                             # 넘는 번호 = 마지막(kitty MIN)
+    assert img.anim.count == 1 and r.frame(1) == [GREEN, BLUE]
+    assert r.eng.used == 8 and r.codes() == []
+
+
+def test_delete_frame_moves_the_current_frame_like_kitty():
+    def at(cur, k):
+        clock = Clock()
+        r = _four_frames(clock)
+        r.send("a=a,i=1,c=%d" % cur)
+        shown = r.img().shown
+        clock.t += 5
+        r.send("a=d,d=f,i=1,r=%d" % k)
+        a = r.img().anim
+        return a.current, a.shown_at == clock.t, r.img().shown is shown
+
+    # 지운 것보다 뒤 → 한 칸 당김(같은 그림 · 간격 시계는 그대로)
+    assert at(3, 2) == (2, False, True)
+    # 지운 것보다 앞 → 그대로
+    assert at(1, 3) == (1, False, True)
+    # 지금 프레임을 지움 → 그 자리에 다음 프레임 · 간격을 지금부터
+    cur, reset, same = at(2, 2)
+    assert (cur, reset, same) == (2, True, False)
+    # 마지막(지금)을 지움 → 새 마지막으로 · 간격을 지금부터
+    cur, reset, same = at(4, 4)
+    assert (cur, reset, same) == (3, True, False)
+    # 뿌리가 지금이고 뿌리를 지움 → 1 번(= 옛 2 번)
+    cur, reset, same = at(1, 1)
+    assert (cur, reset, same) == (1, True, False)
+
+
+def test_delete_frame_on_a_lone_root_f_keeps_it_and_F_removes_the_image_and_its_children():
+    r = Rig()
+    r.root(px(RED), 1)                                     # 배치 있는 그림(프레임 없음)
+    r.root(px(BLUE), 1, keys="a=t,i=2")
+    r.send("a=p,i=2,P=1,H=2,V=0")                          # 1 번을 부모로 둔 상대 배치
+    r.codes()
+    r.send("a=d,d=f,i=1")
+    assert 1 in r.eng.images() and len(r.eng.placements()) == 2, "d=f 가 뿌리뿐인 그림을 건드렸다"
+    r.send("a=d,d=F,i=1")
+    assert 1 not in r.eng.images(), "d=F 가 뿌리뿐인 그림을 안 지웠다(kitty remove_image)"
+    assert r.eng.placements() == [], "지운 그림의 배치·자식 상대 배치가 남았다"
+    assert r.codes() == []
+    # 프레임이 있으면 F 도 프레임 하나만 지운다.
+    r = _four_frames()
+    r.send("a=d,d=F,i=1,r=2")
+    assert 1 in r.eng.images() and r.img().anim.count == 3
+    # I= 로도 고른다 · 프레임이 다 지워지면 뿌리만 남은 그림이다.
+    r = Rig()
+    r.root(px(RED), 1, keys="a=T,I=77")
+    r.send("a=f,I=77,f=32,s=1,v=1;" + b64(px(GREEN)))
+    img = next(iter(r.eng.images().values()))
+    r.send("a=d,d=f,I=77,r=2")
+    assert img.anim.count == 1 and not img.anim.running()
+
+
+def test_delete_frame_misses_are_silent_and_touch_nothing():
+    r = _four_frames()
+    before = [r.frame(k) for k in (1, 2, 3, 4)]
+    r.eng.put_sixel(1, 1, px(RED), r.ctx)
+    six = next(i for i, im in r.eng.images().items() if im.sixel)
+    for body in ("a=d,d=f,i=9,r=2", "a=d,d=f,r=2", "a=d,d=F,i=%d" % six, "a=d,d=F,I=5"):
+        r.send(body)
+    assert r.codes() == [], "kitty 는 프레임 지우기 실패에 답하지 않는다"
+    assert [r.frame(k) for k in (1, 2, 3, 4)] == before
+    assert six in r.eng.images(), "sixel 그림을 id 로 지웠다(앱이 부를 id 가 없다)"
+
+
+def test_real_pane_delete_frame_changes_the_wire_and_releases_the_timer():
+    """진짜 Pane(vtparse APC) → ``a=d,d=f`` → 진짜 ``_append_img_frames`` 가 새 지금 프레임의 해시를 싣고,
+    프레임이 다 지워진 그림은 자동 재생 시계를 놓는다(진짜 ``_attach_reader``/``_gfx_anim_wake`` 배선)."""
+    from pytmuxlib.serverio import ServerIOMixin
+    from pytmuxlib import model
+    clock = Clock()
+    loop = Loop(clock)
+    srv = _Srv(loop)
+    p = _anim_pane(clock)
+    srv.attach(p)
+    c = _C()
+    c.session = sess = _Sess(_Tab([p]))
+    srv.sessions, srv.clients = {"s": sess}, [c]
+    p.feed(G(b"a=T,f=32,s=1,v=1,i=5,q=2", px(RED)))
+    p.feed(G(b"a=f,f=32,s=1,v=1,i=5,z=50,q=2", px(GREEN)) + G(b"a=a,i=5,r=1,z=50,c=2"))
+    p.render(True)
+    frames = {c: []}
+    ServerIOMixin._append_img_frames(object(), frames, [c], p)
+    img = p.gfx.images()[5]
+    green = img.anim.frames[0]
+    assert [m["placements"][0]["hash"] for m in _decode(frames[c]) if m["t"] == "img-place"] == [green.hash]
+    with patched(model, REPLY_TO_CHILD=True):
+        p.feed(G(b"a=d,d=f,i=5,r=2"))                     # 지금(초록) 프레임을 지운다 → 끝을 넘어 뿌리로
+    p.render(True)
+    frames = {c: []}
+    ServerIOMixin._append_img_frames(object(), frames, [c], p)
+    assert [m["placements"][0]["hash"] for m in _decode(frames[c]) if m["t"] == "img-place"] == [img.hash]
+    assert p.pty.out == b"", "프레임 지우기에 답했다(종전 EINVAL 이 남았나)"
+    # 돌던 애니메이션에서 프레임을 다 지우면 시계가 그 그림(과 패널)을 놓는다.
+    p.feed(G(b"a=f,f=32,s=1,v=1,i=5,z=50,q=2", px(BLUE)) + G(b"a=a,i=5,s=3,v=1"))
+    loop.run(0.06)
+    assert srv._gfx_anim.armed, "재생을 시작하지 않았다(대조군)"
+    p.feed(G(b"a=d,d=f,i=5,r=2"))
+    loop.run(0.2)
+    assert img.anim.count == 1 and img.anim.current == 1
+    assert not srv._gfx_anim.armed and len(srv._gfx_anim) == 0, "프레임 없는 그림이 시계를 붙잡았다"
+
+
+# ── ⑩ 기능 질의(``a=q,e=`` · 후속 7회차 · 스펙 «Querying support for protocol features») ─────────────
+
+def _fq(body, display=True):
+    r = Rig(display=display)
+    r.send(body)
+    return r.replies
+
+
+def test_feature_query_echoes_the_supported_non_default_keys():
+    # 스펙의 두 예 — 자리표시자·커서 정책 / 애니메이션 고치기·덮어쓰기(우리는 X=1 도 받는다).
+    assert _fq("a=q,i=31,e=T,U=1,C=1") == ["\x1b_Gi=31,e=T,C=1,U=1;OK\x1b\\"]
+    assert _fq("a=q,i=31,e=f,r=1,X=1") == ["\x1b_Gi=31,e=f,r=1,X=1;OK\x1b\\"]
+    # 기본값(0)은 안 싣는다 · 상대 배치(음수 H) · 층(음수 z).
+    assert _fq("a=q,i=7,e=p,C=0,P=3,H=-2,z=-1") == ["\x1b_Gi=7,e=p,z=-1,P=3,H=-2;OK\x1b\\"]
+    # 지우기 · 재생 · 합성.
+    assert _fq("a=q,i=7,e=d,d=F") == ["\x1b_Gi=7,e=d,d=F;OK\x1b\\"]
+    assert _fq("a=q,i=7,e=a,s=3,v=1,c=2") == ["\x1b_Gi=7,e=a,s=3,v=1,c=2;OK\x1b\\"]
+    assert _fq("a=q,i=7,e=c,r=1,c=2,C=1") == ["\x1b_Gi=7,e=c,r=1,c=2,C=1;OK\x1b\\"]
+    assert _fq("a=q,i=7,e=t,f=100,o=z,t=d,N=1") == ["\x1b_Gi=7,e=t,t=d,o=z,f=100,N=1;OK\x1b\\"]
+
+
+def test_feature_query_leaves_out_what_we_refuse():
+    # 파일·공유메모리 매체(EPERM) · 색인 포맷 · PNG 프레임(ENOTSUP) · 너무 큰 변 · 모르는 지우기 모드 ·
+    # 정지/재생 밖의 s · X=2(덮어쓰기는 1 뿐) · 파일용 S/O · 모르는 압축 · 정의 안 된 사용 힌트.
+    assert _fq("a=q,i=1,e=T,t=f,f=8") == ["\x1b_Gi=1,e=T;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=t,t=s,f=16,S=9,O=3,o=x,N=2") == ["\x1b_Gi=1,e=t;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=f,f=100") == ["\x1b_Gi=1,e=f;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=f,f=24") == ["\x1b_Gi=1,e=f,f=24;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=t,s=%d,v=4" % (kittygfx.MAX_SIDE + 1)) == ["\x1b_Gi=1,e=t,v=4;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=d,d=q") == ["\x1b_Gi=1,e=d;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=a,s=4") == ["\x1b_Gi=1,e=a;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=f,X=2") == ["\x1b_Gi=1,e=f;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=T,C=2,U=2") == ["\x1b_Gi=1,e=T;OK\x1b\\"]
+    # 모르는 동작 → e 없이 OK(스펙: e 가 없으면 미지원).
+    assert _fq("a=q,i=1,e=x,U=1") == ["\x1b_Gi=1;OK\x1b\\"]
+
+
+def test_feature_query_honesty_id_and_quiet():
+    assert _fq("a=q,i=31,e=T,U=1", display=False) == [
+        "\x1b_Gi=31;ENOTSUP:no graphics capable client\x1b\\"], "그릴 클라가 없는데 지원한다고 답했다"
+    assert _fq("a=q,e=T,U=1") == [], "i 없는 질의에 답했다(kitty)"
+    assert _fq("a=q,I=5,e=T,U=1") == [], "I 만 있는 질의에 답했다(kitty 는 i 를 요구한다)"
+    assert _fq("a=q,i=31,e=T,q=1") == [] and _fq("a=q,i=31,e=T,q=2") == []
+    assert _fq("a=q,i=31,e=T,p=4,U=1") == ["\x1b_Gi=31,p=4,e=T,U=1;OK\x1b\\"]
+
+
+def test_feature_query_stores_nothing_and_does_not_break_a_chunked_load():
+    r = Rig()
+    whole = b64(px(RED, GREEN))
+    r.send("a=T,i=3,f=32,s=2,v=1,m=1;" + whole[:4])
+    r.send("a=q,i=31,e=T,U=1;" + b64(px(BLUE)))           # 본문은 무시 · 조립 중인 전송은 그대로
+    r.send("m=0;" + whole[4:])
+    assert r.codes() == ["OK", "OK"]
+    assert list(r.eng.images()) == [3] and pixels(r.img(3).data) == [RED, GREEN], "질의가 조립을 깼다"
+    r.send("a=T,i=31,e=T,f=32,s=1,v=1;" + b64(px(BLUE)))  # 질의가 아닌 동작의 e 는 무시(kitty)
+    assert r.codes() == ["OK"] and 31 in r.eng.images()
+
+
+def test_real_pane_feature_query_reaches_the_pty():
+    """진짜 Pane(vtparse APC) → 엔진 → ``Pane._reply_to_child`` → pty 로 기능 질의 답이 나간다."""
+    from pytmuxlib import model
+    p = Pane(-1, -1, 20, 5)
+    p.pty = _Pty()
+    p.gfx_display_ok = lambda: True
+    with patched(model, REPLY_TO_CHILD=True):
+        p.feed(G(b"a=q,i=31,e=f,r=1,X=1,f=100"))
+    assert p.pty.out == b"\x1b_Gi=31,e=f,r=1,X=1;OK\x1b\\"
+    assert p.gfx.images() == {}, "기능 질의가 그림을 저장했다"
