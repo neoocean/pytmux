@@ -1801,18 +1801,20 @@ async def test_remote_token_log_relays_to_upstream():
     srvA, taskA, sockA = await server_only()     # 로컬(다운스트림)
     srvB, taskB, sockB = await server_only()     # 원격(업스트림)
     reader = writer = None
+    from pytmuxlib import claude as _cc
+    _h = _cc.handle_server_request
     try:
         srvB.ensure_default_session(80, 24)
         srvA.ensure_default_session(80, 24)
-        # 양 서버의 토큰 로그 처리 진입점(레지스트리 훅)을 기록기로 감싼다 — 어느
-        # 서버가 request_token_log 를 처리했는지로 릴레이를 판정(실 DB 값 비의존).
+        # 토큰 로그 처리 진입점(claude 기능의 `handle_server_request` — 서버 명령표의
+        # `request_token_log` 줄이 부른다 · pytmux-809 S10)을 기록기로 감싼다. 두 서버가 한
+        # 프로세스라 기능 객체도 하나다 — 부른 **서버**로 A·B 를 가른다(실 DB 값 비의존).
         recA, recB = [], []
-        _hA = srvA.plugins.handle_server_request
-        _hB = srvB.plugins.handle_server_request
-        srvA.plugins.handle_server_request = (
-            lambda srv, s, a, m, _o=_hA, _r=recA: (_r.append(a), _o(srv, s, a, m))[1])
-        srvB.plugins.handle_server_request = (
-            lambda srv, s, a, m, _o=_hB, _r=recB: (_r.append(a), _o(srv, s, a, m))[1])
+
+        def _rec(srv, s, a, m):
+            (recA if srv is srvA else recB if srv is srvB else []).append(a)
+            return _h(srv, s, a, m)
+        _cc.handle_server_request = _rec
         reader, writer = await _attach_client(sockA)
         await _read_until(reader, lambda m: m.get("t") == "status",
                           what="initial status")
@@ -1841,9 +1843,8 @@ async def test_remote_token_log_relays_to_upstream():
             f"로컬 A 는 토큰 로그를 처리하지 않음(섞임 금지): {recA!r}"
         # 응답 token_log 가 보는 클라까지 전달되어 팝업이 채워진다(필드 구조 보존).
         assert "records" in tl and "xc_totals" in tl, tl
-        srvA.plugins.handle_server_request = _hA
-        srvB.plugins.handle_server_request = _hB
     finally:
+        _cc.handle_server_request = _h     # 모듈 함수 치환을 되돌린다(S13a — 인스턴스가 없다)
         if writer is not None:
             writer.close()
         await teardown(srvA, taskA, sockA)
@@ -2642,14 +2643,13 @@ async def test_remote_blocks_reach_advertising_viewers_only():
         await teardown(srvB, taskB, sockB)
 
 
-async def test_upstream_caps_come_from_plugins_so_deleting_disables_them():
-    """능력 광고는 플러그인이 기여한다 — `plugins/blocks/` 를 지우면 링크 hello 에서
-    사라져 ssh 링크 바이트도 종전 그대로다(delete-to-disable 이 페더레이션까지)."""
-    from pytmuxlib import plugins
-    assert "blocks" in plugins.load().upstream_caps()
-
-    assert plugins.Registry([]).upstream_caps() == [], \
-        "플러그인이 없는데도 광고했다(지워도 링크 바이트가 안 준다)"
+async def test_upstream_caps_come_from_the_features():
+    """링크 hello 의 능력 광고는 기능 쪽이 기여한다(`featurecalls_life.upstream_caps` —
+    종전 `Registry.upstream_caps`). 코어 목록(`protocol.CLIENT_CAPS`)에 박지 않는다.
+    (종전의 「레지스트리를 비우면 광고도 빈다」 단언은 플러그인 목록이 없어져 걷었다 · S13a.)"""
+    from pytmuxlib import featurecalls_life
+    caps = featurecalls_life.upstream_caps()
+    assert caps == ["blocks", "claude", "cwd"], caps
 
 
 async def test_relay_frame_shape_and_ctrl_strip():
@@ -2979,7 +2979,6 @@ async def test_remote_status_override_keeps_local_opt_and_plugin_authority():
     try:
         sess = srv.ensure_default_session(80, 24)
         srv.vt_parser = "native"
-        srv.plugins.disabled = set()
         link = RemoteLink("hostX", object(), object())
         srv._remotes_dict()["hostX"] = link
 
@@ -2996,7 +2995,8 @@ async def test_remote_status_override_keeps_local_opt_and_plugin_authority():
         out = srv._remote_status_override(sess, _C())
 
         # 로컬 권위: 상류 값이 새면 안 된다.
-        assert out["disabled_plugins"] == sorted(srv.plugins.disabled) == [], out["disabled_plugins"]
+        # (S03 뒤 로컬 값은 늘 빈 목록 — 구판 상류의 끄기 목록이 하류로 새면 안 된다.)
+        assert out["disabled_plugins"] == [], out["disabled_plugins"]
         assert out["vt_parser"] == "native", out["vt_parser"]
         assert out["window_size"] == srv.window_size, out["window_size"]
         assert out["monitor_activity"] is False, out["monitor_activity"]
@@ -3831,3 +3831,66 @@ async def test_read_until_both_does_not_assume_order():
         pass
     else:
         raise AssertionError("옛 모양이 뒤집힌 순서에서 통과했다 — 대조군이 죽었다")
+
+
+async def test_permission_denied_for_the_local_login_name_says_which_user():
+    """pytmux-797: 목적지에 사용자가 없고 ssh config 에도 `User` 가 없으면 ssh 는 **로컬
+    로그인 이름**으로 붙는다(alienware 의 `wjkim` → 플레이그라운드 맥의 `neoocean`). 그때
+    «키 미설정» 안내는 엉뚱한 곳을 가리킨다 — 거부 줄이 알려 준 사용자를 실어 말한다.
+    목적지에 사용자가 있거나 다중홉이거나 거부 줄에 사용자가 없으면 종전 키 그대로."""
+    import pytmuxlib.serverremote as sr
+    srv, task, sock = await server_only()
+
+    def _fake_transport(stderr_text: str):
+        async def fake_exec(*argv, **kw):
+            class _P:
+                returncode = None
+
+                class stdout:
+                    @staticmethod
+                    async def readline():
+                        return b""
+
+                class stderr:
+                    @staticmethod
+                    async def read(n):
+                        return stderr_text.encode()
+
+                async def wait(self):
+                    return 0
+
+                def kill(self):
+                    pass
+            return _P()
+        return fake_exec
+
+    denied = ("wjkim@playground-host: Permission denied "
+              "(publickey,password,keyboard-interactive).")
+    cases = [
+        # (host, via, stderr, 기대 키, 기대 kw 일부)
+        ("playground-host", None, denied, "rerr.handshake_perm_user",
+         {"user": "wjkim", "host": "playground-host"}),
+        # 사용자를 직접 줬으면 사용자가 틀린 게 아니다 — 키 쪽 안내가 맞다.
+        ("neoocean@playground-host", None,
+         "neoocean@playground-host: Permission denied (publickey).",
+         "rerr.handshake_perm", {}),
+        # 거부 줄에 사용자가 없으면 지어내지 않는다.
+        ("playground-host", None, "Permission denied (publickey).",
+         "rerr.handshake_perm", {}),
+        # 다중홉은 ssh 가 붙은 상대가 via 라 이 안내가 틀린다.
+        ("C", "B", "wjkim@B: Permission denied (publickey).",
+         "rerr.handshake_perm", {}),
+    ]
+    try:
+        for host, via, text, want_key, want_kw in cases:
+            with harness.patched(sr.asyncio,
+                                 create_subprocess_exec=_fake_transport(text)):
+                try:
+                    await srv._remote_transport(host=host, endpoint=None, via=via)
+                    assert False, f"기대: RemoteError({want_key})"
+                except sr.RemoteError as e:
+                    assert e.err_key == want_key, (host, text, e.err_key, want_key)
+                    for k, v in want_kw.items():
+                        assert e.err_kw.get(k) == v, (k, e.err_kw)
+    finally:
+        await teardown(srv, task, sock)

@@ -2,7 +2,7 @@
 
 # 왜 코어에 있나 (pytmux-611·612)
 
-정본 mdir(`plugins/mdir/screen.py:_MdirView._jump`)과 ncd(`plugins/ncd/screen.py:
+정본 mdir(`mdir/screen.py:_MdirView._jump`)과 ncd(`ncd/screen.py:
 _NcdView._jump`)가 같은 규칙을 각자 들고 있었다. 두 플러그인은 서로를 import 못 한다
 (delete-to-disable — 한쪽을 지우면 남은 쪽이 죽는다). 그리고 GUI 클라(Rust)가 같은
 규칙을 한 벌 더 든다(`base::screens::typeahead_jump`). 세 벌이 조용히 갈리지 않게 규칙을

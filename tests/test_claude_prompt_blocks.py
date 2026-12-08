@@ -21,14 +21,14 @@ import importlib
 import random
 
 import harness  # noqa: F401 (경로 설정)
-from pytmuxlib import plugins
+from pytmuxlib import featurecalls_io, featurecalls_life
 from pytmuxlib.model import line_text
 from pytmuxlib.nativescreen import NativeScrollbackScreen
-from pytmuxlib.plugins.blocks import pane_osc
+from pytmuxlib.blocks import pane_osc
 
 # 하이픈 디렉토리라 import 문법으로는 못 부른다(다른 claude-code 테스트와 같은 관례).
-claude = importlib.import_module("pytmuxlib.plugins.claude-code.claude")
-promptblocks = importlib.import_module("pytmuxlib.plugins.claude-code.promptblocks")
+claude = importlib.import_module("pytmuxlib.claude.claude")
+promptblocks = importlib.import_module("pytmuxlib.claude.promptblocks")
 
 
 class _FakePane:
@@ -280,7 +280,7 @@ async def test_the_same_screen_is_not_resent_every_frame():
     assert promptblocks.dirty(pane), "새 턴이 생겼는데 조용하다"
 
 
-# ---- 레지스트리 순서 -------------------------------------------------------
+# ---- 출처 순서 --------------------------------------------------------------
 
 async def test_the_claude_source_wins_in_a_claude_pane():
     """계약 ⑥: 같은 패널에 출처가 둘이면 **더 구체적인 쪽**이 이긴다.
@@ -288,17 +288,15 @@ async def test_the_claude_source_wins_in_a_claude_pane():
     ⛔ 디렉터리 이름의 사전순은 결정이 아니다 — `blocks` < `claude-code` 라서 종전
     순회는 셸 블록(대개 `claude` 명령 한 덩이)만 보냈을 것이다.
     """
-    reg = plugins.load()
-    names = [getattr(p, "name", "") for p in reg._blocks_sources()
-             if getattr(p, "blocks_wire", None) is not None]
-    assert names.index("claude-code") < names.index("blocks"), names
+    # (종전에는 레지스트리의 출처 순회 차례도 여기서 쟀다 — 이제 차례는
+    #  `featurecalls_io.pane_blocks` 의 글자 차례(claude → blocks)이고 아래 결과가 그것을 잰다.)
 
     pane = _FakePane().write("> 프롬프트 하나", "⏺ 답")
-    pane.osc_handler = reg.pane_osc
+    pane.osc_handler = featurecalls_life.pane_osc
     # 이 패널을 띄운 셸도 통합이 걸려 있어 자기 블록을 만든다(`claude` 명령 한 덩이).
     for code, param in (("133", "A"), ("633", "E;claude;n"), ("133", "C")):
         pane_osc(pane, code, param)
-    payload = reg.pane_blocks(pane)
+    payload = featurecalls_io.pane_blocks(pane)
     assert [b["state"] for b in payload] == ["turn"], payload
     assert payload[0]["cmd"] == "프롬프트 하나"
 
@@ -310,13 +308,12 @@ async def test_the_registry_dirty_protocol_reaches_this_source():
     가져간다. 이 왕복을 여기서 재지 않으면 위 단위 테스트가 전부 초록인데 화면에는
     턴이 하나도 안 뜨는 상태가 성립한다.
     """
-    reg = plugins.load()
     pane = _FakePane().write("> 첫 프롬프트", "⏺ 답")
-    assert reg.pane_blocks_changed(pane), "새 턴을 보낼 것으로 안 쳤다"
-    assert reg.pane_blocks(pane), "가져갈 것이 없다"
-    assert not reg.pane_blocks_changed(pane), "물어본 뒤에도 표식이 안 내려갔다"
+    assert featurecalls_io.pane_blocks_changed(pane), "새 턴을 보낼 것으로 안 쳤다"
+    assert featurecalls_io.pane_blocks(pane), "가져갈 것이 없다"
+    assert not featurecalls_io.pane_blocks_changed(pane), "물어본 뒤에도 표식이 안 내려갔다"
     pane.write("> 다음 프롬프트")
-    assert reg.pane_blocks_changed(pane)
+    assert featurecalls_io.pane_blocks_changed(pane)
 
 
 async def test_turn_details_find_the_first_response_head_within_the_turn():

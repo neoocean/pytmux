@@ -119,10 +119,21 @@ async def test_reopening_a_modal_screen_saturates_instead_of_accumulating():
                 await _cycle(pilot)
             after = await _live_objects()
             after_types = _type_counts()
+            # 창을 **둘** 잰다(pytmux-773). 한 창만 재면 그 창 안에서 한 번 터진 일(타이머가
+            # 한 번 돌아 레이아웃을 새로 짓는 등)도 「사이클당」으로 나뉘어 누적처럼 읽힌다 —
+            # 실측: 로컬과 CI ubuntu 3.13 이 **같은 값**(+28,34x · Fraction +4091)으로 떨어졌다.
+            # 누적이면 두 창 다 자라고, 한 번의 터짐이면 한 창만 자란다 → 작은 쪽을 잰다.
+            for _ in range(WINDOW):
+                await _cycle(pilot)
+            after2 = await _live_objects()
+            after2_types = _type_counts()
     finally:
         await teardown(srv, task, sock)
 
-    per_cycle = (after - warm) / WINDOW
+    grow1, grow2 = after - warm, after2 - after
+    if grow2 < grow1:
+        warm, after, warm_types, after_types = after, after2, after_types, after2_types
+    per_cycle = min(grow1, grow2) / WINDOW
     assert per_cycle <= MAX_GROWTH_PER_CYCLE, (
         f"준비운동 {WARMUP}회 뒤에도 판을 여닫을수록 산 객체가 는다 — 포화가 아니라 "
         f"누적이다. 다음 {WINDOW}회에 +{after - warm}개 = 사이클당 {per_cycle:.0f}개 "

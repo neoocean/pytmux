@@ -16,10 +16,10 @@ import secrets
 import shlex
 import time
 
-from . import ipc, proc, pty_backend, sshwrap
+from . import featurecalls_io, featurecalls_life, ipc, proc, pty_backend, sshwrap
 from .issue_pane_context import ENV_DEVICE_ID, ENV_PANE_REF
 from .model import Pane, Session, coalesce_alt_repaints
-from .protocol import FEED_SLICE, MIN_H, MIN_W
+from .protocol import ECHO_WINDOW, FEED_SLICE, MIN_H, MIN_W
 from .ptyhostclient import _RemotePtyProcess
 
 
@@ -123,15 +123,19 @@ class ServerPtyMixin:
             #   같고, 셸 경로에 공백이 있어도 인자가 하나라 따옴표가 아예 안 생긴다.
             if (cmd == "claude" and ntpath.basename(shell).lower() == "cmd.exe"
                     and env.get(ENV_PANE_REF)):
-                reg = getattr(self, "plugins", None)
-                if reg and any(p.name == "claude-code" for p in reg.plugins):
-                    ccsl = importlib.import_module(".plugins.claude-code.ccsl", __package__)
-                    cmd = ccsl.ccbridge.windows_issue_command(ccsl.cc_dir(self), env)
+                ccsl = importlib.import_module(".claude.ccsl", __package__)
+                cmd = ccsl.ccbridge.windows_issue_command(ccsl.cc_dir(self), env)
             flag = "/k" if keep_shell else "/c"
             argv = [shell, flag, cmd] if cmd else [shell]
+            if not cmd:
+                # 셸 통합 자동 주입(pytmux-791) — PowerShell·Git Bash 대화형 셸만(cmd.exe 는 그대로).
+                argv = featurecalls_life.shell_launch(self, argv, env)
         else:
             shell = env.get("SHELL", "/bin/sh")
             argv = [shell, "-c", cmd] if cmd else [shell]
+            if not cmd:
+                # 셸 통합(OSC 133/7) 자동 주입(pytmux-791) — 대화형 셸만(blocks · 직접 호출 S09).
+                argv = featurecalls_life.shell_launch(self, argv, env)
         return argv, env
 
     def _cmd_then_shell(self, cmd: str) -> str:
@@ -172,10 +176,11 @@ class ServerPtyMixin:
         pane_id = self._next_pane_id()
         proc = self._pty_host.make_pane(pane_id, cols, rows)
         pane = Pane(-1, -1, cols, rows,
-                    vt_parser=getattr(self, "vt_parser", "native"))
+                    vt_parser=getattr(self, "vt_parser", "native"),
+                    history_limit=getattr(self, "history_limit", None))
         pane.pane_key = key
-        # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
-        pane.osc_handler = self.plugins.pane_osc
+        # 셸 통합(OSC 133/7) 관찰자(blocks → claude · 직접 호출 pytmux-808 S09).
+        pane.osc_handler = featurecalls_life.pane_osc
         pane.host_pane_id = pane_id
         pane.pty = proc
         self._attach_reader(pane)                  # client.register(pane_id, …) 선행
@@ -238,11 +243,9 @@ class ServerPtyMixin:
         # 들어간 원격에서도 pytmux 중첩이 막히게 한다(docs/internal/HANDOFF.md §10). 로컬
         # 중첩은 위 $PYTMUX 가 담당한다.
         sshwrap.panel_env(env, ipc.default_state_dir())
-        # 플러그인 PATH/env 기여(pytmux-527 §D1) — sshwrap 과 같은 자리. 플러그인이
-        # 없으면 무동작(delete-to-disable).
-        reg = getattr(self, "plugins", None)
-        if reg is not None:
-            reg.pane_env(self, env, pane_key)
+        # 기능 PATH/env 기여(pytmux-527 §D1) — sshwrap 과 같은 자리(claude · 직접 호출 S09 ·
+        # 실패는 삼키고 로그 `pane_env`).
+        featurecalls_life.pane_env(self, env, pane_key)
         # The issue reference is core-owned and independent of statusline hooks.
         env.pop(ENV_DEVICE_ID, None)
         env.pop(ENV_PANE_REF, None)
@@ -283,17 +286,19 @@ class ServerPtyMixin:
         cols, rows = max(MIN_W, cols), max(MIN_H, rows)
         if pty_backend.IS_WINDOWS:
             pane = Pane(-1, -1, cols, rows,
-                        vt_parser=getattr(self, "vt_parser", "native"))
-            pane.osc_handler = self.plugins.pane_osc
+                        vt_parser=getattr(self, "vt_parser", "native"),
+                        history_limit=getattr(self, "history_limit", None))
+            pane.osc_handler = featurecalls_life.pane_osc
             self._start_local_spawn(pane, key, cwd, cmd, keep_shell)
             return pane
         proc = self._fork_shell(cols, rows, cwd, cmd, keep_shell, pane_key=key)
         fd = proc.fileno() if hasattr(proc, "fileno") else -1
         pane = Pane(proc.pid, fd, cols, rows,
-                    vt_parser=getattr(self, "vt_parser", "native"))
+                    vt_parser=getattr(self, "vt_parser", "native"),
+                    history_limit=getattr(self, "history_limit", None))
         pane.pane_key = key
-        # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
-        pane.osc_handler = self.plugins.pane_osc
+        # 셸 통합(OSC 133/7) 관찰자(blocks → claude · 직접 호출 pytmux-808 S09).
+        pane.osc_handler = featurecalls_life.pane_osc
         pane.pty = proc
         self._attach_reader(pane)
         return pane
@@ -683,12 +688,85 @@ class ServerPtyMixin:
         pane._rx_bytes = pane._fed_bytes = pane._coalesced_bytes = 0
         pane._switch_wait = pane._switch_arm = None
 
+    # ── kitty 키보드 플래그 → 클라(pytmux-785 S2) ──────────────────────────────────────
+    def _kbd_changed(self, pane: Pane) -> bool:
+        """패널의 유효 kitty 플래그가 클라에 마지막으로 알린 값과 다르면 layout 을 다시 보낸다.
+
+        0 → 켜짐으로 바뀌는 슬라이스에서는 그때의 전경 프로세스 그룹을 **소유자**로 적는다 —
+        앱이 pop 없이 죽으면 셸 프롬프트에서 Ctrl+C 가 `CSI 99;5 u` 로 가 버리므로(스펙이 Enter·
+        Tab·Backspace 만 레거시로 남겨 두는 까닭) 마우스 트래킹과 같은 규칙으로 걷어낸다
+        (`_reap_stale_kbd`)."""
+        flags = getattr(pane, "kbd_flags", 0)
+        sent = getattr(pane, "_kbd_sent", 0)
+        if flags == sent:
+            return False
+        if flags and not sent:
+            pgid = self._pane_fg_pgid(pane)
+            if pgid and not (pgid == getattr(pane, "child_pid", -1)
+                             and getattr(pane, "_kbd_owner_pgid", 0) > 1):
+                pane._kbd_owner_pgid = pgid
+        pane._kbd_sent = flags       # 같은 값으로 거듭 방송하지 않게(_layout_msg 도 적는다)
+        sess = self._session_of_pane(pane)
+        if sess:
+            self._broadcast_session(sess)
+        return True
+
+    def _kbd_stale(self, pane: Pane) -> bool:
+        """켠 앱이 더는 터미널을 안 읽는가 — `_mouse_tracking_stale` 과 같은 두 판정(셸 프롬프트
+        복귀 · 소유 그룹 소멸). 모르면(소유자 미기록·Windows·EPERM) False."""
+        owner = getattr(pane, "_kbd_owner_pgid", 0)
+        if pty_backend.IS_WINDOWS or not isinstance(owner, int) or owner <= 1:
+            return False
+        fg = self._pane_fg_pgid(pane)
+        if fg and fg == owner:
+            return False
+        shell = getattr(pane, "child_pid", -1)
+        if fg and isinstance(shell, int) and shell > 1 and fg == shell and owner != shell:
+            return True
+        try:
+            os.killpg(owner, 0)      # 시그널 0 = 존재 확인만
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        return False
+
+    @staticmethod
+    def _put_kbd(msg: dict, pane: Pane) -> None:
+        """layout 의 패널(또는 팝업) 항목에 `kbd` 칸을 싣는다 — **0 이면 칸 자체가 없다**(옛 서버와
+        바이트 동일 · 옛 클라는 모르는 칸을 무시). 보낸 값을 `_kbd_sent` 에 적어 `_kbd_changed` 가
+        같은 값으로 거듭 방송하지 않게 한다."""
+        flags = getattr(pane, "kbd_flags", 0)
+        pane._kbd_sent = flags
+        if flags:
+            msg["kbd"] = flags
+
+    def _sweep_stale_kbd(self) -> None:
+        """2초 주기 루프(`_autorename_loop`)가 부른다 — 플래그가 켜진 패널(팝업 포함)만 본다."""
+        for pane in self._all_panes():
+            if getattr(pane, "kbd_flags", 0):
+                self._reap_stale_kbd(pane)
+        for sess in self.sessions.values():
+            popup = getattr(sess, "popup", None)
+            pane = popup.get("pane") if popup else None
+            if pane is not None and getattr(pane, "kbd_flags", 0):
+                self._reap_stale_kbd(pane)
+
+    def _reap_stale_kbd(self, pane: Pane) -> bool:
+        """stale 이면 두 스택을 비우고 layout 을 다시 보낸다(다음 키부터 레거시). 회수했으면 True."""
+        if pane is None or not getattr(pane, "kbd_flags", 0) or not self._kbd_stale(pane):
+            return False
+        pane.kbd_main, pane.kbd_alt = [], []
+        pane._kbd_owner_pgid = 0
+        self._kbd_changed(pane)
+        return True
+
     def _ingest_slice(self, pane: Pane, data: bytes):
         """수신 바이트 한 조각을 실제로 처리한다(feed + 활동/모드 스캔). _on_pane_data
         (소량 인라인)와 _feed_drain(버스트 슬라이스) 양쪽에서 호출된다."""
-        # REC 캡처: 코어가 self.capture/_capture_write 를 이름으로 직접 부르지 않고
-        # 훅으로만 닿는다(plugins/rec). 플러그인 부재 시 no-op → 바이트를 그냥 흘려보냄.
-        self.plugins.server_pty_output(self, pane, data)
+        # REC 캡처(`featurecalls_io.server_pty_output` → rec · pytmux-809 S10). 캡처가 꺼져
+        # 있으면 rec 이 바로 돌아가 바이트를 그냥 흘려보낸다.
+        featurecalls_io.server_pty_output(self, pane, data)
         pane.feed(data)
         pane._fed_bytes += len(data)
         pane._activity = True
@@ -702,12 +780,29 @@ class ServerPtyMixin:
         # 동기화 출력(DEC 2026, BSU/ESU) 추적: 프레임 도중 flush 가 반쪽 화면을
         # 보내 무작위 깨짐이 나지 않게 _flush_loop 가 이 플래그로 송신을 미룬다.
         pane.update_sync_output(data)
+        # 입력 빠른 길(pytmux-782 S2): 방금 키를 받은 패널의 출력(=에코)이면 다음 30Hz
+        # 틱을 기다리지 않고 flush 를 당긴다. ⛔ 드레인 중(대량 출력)·버스트·동기화
+        # 프레임 도중에는 안 당긴다 — `cat 큰파일` 중 키를 눌러도 빈도는 지금과 같고,
+        # DEC 2026 프레임은 ESU 가 온 그 슬라이스에서야 당겨진다(반쪽 화면 없음).
+        # (flush 본문도 같은 sync_holding 을 다시 본다 — 여기 조건은 헛깨움을 막는 것이고
+        #  반쪽 화면을 막는 권위는 본문이다. 뮤테이션으로 이 줄만 지우면 시험이 안 운다.)
+        if pane._input_at >= 0:
+            now = time.monotonic()
+            if (now - pane._input_at <= ECHO_WINDOW
+                    and pane._feed_task is None
+                    and pane._burst_run < BURST_RUN
+                    and not pane.sync_holding(now)):
+                self._kick_flush()
         # 마우스 트래킹 모드 추적(DECSET 1000/1002/1003/1006). 바뀌면 클라이언트가
         # 패스스루 여부를 알도록 레이아웃(패널별 mouse 플래그 포함)을 다시 보낸다.
         if pane.update_mouse_modes(data):
             sess = self._session_of_pane(pane)
             if sess:
                 self._broadcast_session(sess)
+        # kitty 키보드 플래그(pytmux-785 S2): 앱이 `CSI > 1 u` 로 켜고 끈 것(또는 alt 화면 전환·
+        # RIS 로 바뀐 것)을 클라가 알아야 키를 CSI u 로 인코딩한다 — 마우스와 같은 길(layout
+        # 의 패널 칸 `kbd`)로 «바뀔 때만» 다시 보낸다. 기록은 `_layout_msg` 가 `_kbd_sent` 에 한다.
+        self._kbd_changed(pane)
         # 포커스 리포트(1004)를 **방금 켠** 앱에는 지금 상태를 한 번 알린다(pytmux-421).
         # 이 자리에 없으면 앱은 켠 직후부터 다음 포커스 전이까지 「모르는 채」다.
         if pane._focus_armed:

@@ -415,7 +415,7 @@ async def test_ime_badge_inside_popup_follows_state():
     async def body(app, pilot, srv):
         # OS 실측 폴링(Windows IMM32 의 50ms 틱)이 테스트가 수동 설정한 ime_state 를
         # 덮어쓰지 않게 끈다 — 이 테스트는 배지가 app.ime_state 를 따르는지만 본다
-        # (한/영 OS 왕복은 test_plugin_ime_indicator 영역). 끄지 않으면 Windows 에선
+        # (한/영 OS 왕복은 test_ime_indicator 영역). 끄지 않으면 Windows 에선
         # current_source_id() 가 권위값을 매 틱 재적용해 'EN' 설정이 되돌려진다.
         app._ime_os = False
         app._ime_sock = None
@@ -473,7 +473,7 @@ async def test_ctrl_a_selects_all_in_textarea():
 async def test_claude_input_box_parser():
     """라이브 입력박스 추출(best-effort): 박스 없는 한 줄·박스 한 줄·박스 멀티라인
     (하드 개행)·빈 박스·soft-wrap(개행 없이 잇기)·커서 없을 때 바닥 스캔·빈 입력 None."""
-    from pytmuxlib.claude import claude_input_box as f
+    from pytmuxlib.claude.claude import claude_input_box as f
     # 박스 없는 "> 줄"(커서 행 앵커)
     assert f(["일반", "행2", "> 타이핑 중인 줄",
               "⏵⏵ auto mode on (shift+tab)"], cursor_y=2) == "타이핑 중인 줄"
@@ -507,7 +507,7 @@ async def test_claude_input_box_queued_no_rule_block():
     한 줄만 긁어, 커서가 둘째 줄에 있으면 **커서 윗줄만/한 줄만** 인계됐다(제보
     2026-07-18: 팝업에 커서 윗줄이 옴). 이제 마커로 논리 블록 전체를 인계한다 — 실제
     캡처(captures/playground.local, 큐된 2줄 메시지) 모양으로 고정."""
-    from pytmuxlib.claude import claude_input_box as f
+    from pytmuxlib.claude.claude import claude_input_box as f
     blk = ["✢ Sublimating… (42s · ↑ 1.1k tokens)", "  ⎿  Tip: ...", "",
            "  ❯ 이 세션에서 배운 점을 recordings/rules/",
            "    하위 문서에 상세히 기입하고 서브밋.", "",

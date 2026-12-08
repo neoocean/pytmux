@@ -64,7 +64,7 @@ def test_the_token_panel_paints_hex_not_ansi_names():
     from rich.color import ColorType
     from rich.style import Style
     import importlib
-    scr = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+    scr = importlib.import_module("pytmuxlib.claude.screens")
     for pct in (10, 60, 97):
         color, style = scr._pct_style(pct)
         st = Style.parse(style)
@@ -83,7 +83,7 @@ def test_the_usage_view_urgency_is_hex():
     import importlib
     from rich.color import ColorType
     from rich.style import Style
-    scr = importlib.import_module("pytmuxlib.plugins.claude-token-usage-view.screen")
+    scr = importlib.import_module("pytmuxlib.claude.usageview.screen")
     for token, style in scr._URGENCY_STYLE.items():
         assert Style.parse(style).color.type == ColorType.TRUECOLOR, (token, style)
 

@@ -10,6 +10,8 @@
 """
 from __future__ import annotations
 
+import json
+import os
 import time as _time
 from collections import deque
 
@@ -22,18 +24,13 @@ from collections import deque
 # · sym = 색맹·모노크롬 터미널 대비 기호(G5). CJK 폭 문제를 피해 **폭 1** 글자만.
 # · secs/dismissable = 호출부가 매번 정하지 않게 두는 등급 기본값. error 는 길게
 #   남기고 수동 닫기 — 놓치면 안 되는 알림이 전부 여기 해당한다.
-_SPEC = {
-    "ok":    {"sym": "✓", "theme": "success", "fg": "black",
-              "secs": 2.0, "dismissable": False, "rank": 1},
-    "info":  {"sym": "·", "theme": "primary", "fg": "white",
-              "secs": 2.0, "dismissable": False, "rank": 0},
-    "warn":  {"sym": "!", "theme": "warning", "fg": "black",
-              "secs": 3.0, "dismissable": False, "rank": 2},
-    "error": {"sym": "✕", "theme": "error", "fg": "white",
-              "secs": 5.0, "dismissable": True, "rank": 3},
-}
-SEVERITIES = ("ok", "info", "warn", "error")
-DEFAULT_SEVERITY = "info"
+# 값 정본 = 언어 중립 스펙 pytmuxlib/spec/notice_levels.json (pytmux-779).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spec", "notice_levels.json"),
+          encoding="utf-8") as _fp:
+    _DOC = json.load(_fp)
+_SPEC = _DOC["levels"]
+SEVERITIES = tuple(_DOC["severities"])
+DEFAULT_SEVERITY = _DOC["default"]
 
 # 이력 링 버퍼 크기(클라 메모리·비영속). 하루치 디버깅을 덮으면서 수십 KB 수준.
 HISTORY_LIMIT = 200

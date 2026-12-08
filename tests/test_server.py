@@ -11,7 +11,7 @@ import harness
 import pytmux
 from harness import first_session, pane_text, server_only, teardown, wait_for
 from run import skip
-from pytmuxlib import ipc
+from pytmuxlib import featurecalls_io, featurecalls_life, ipc
 
 
 async def test_pane_tree_ops():
@@ -418,7 +418,7 @@ async def test_inactive_tab_claude_done_flag():
     # 안정돼야 완료로 친다(§10 #18 플리커 방지).
     import importlib
     _DONE_IDLE_FRAMES = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.servermixin")._DONE_IDLE_FRAMES
+        "pytmuxlib.claude.servermixin")._DONE_IDLE_FRAMES
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -500,7 +500,7 @@ async def test_model_badge_debounce_absorbs_transient_haiku():
     (Haiku 서브에이전트/Task 출력·모델명 언급·/model 메뉴 잔상) 배지가 즉시 안 바뀐다.
     첫 확정은 즉시, 그 뒤 *변경*은 같은 새 값이 _MODEL_DEBOUNCE 회 연속 관측될 때만."""
     import importlib
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
     N = sm._MODEL_DEBOUNCE
     assert N >= 2, "디바운스가 1이면 흡수가 안 됨"
     srv, task, sock = await server_only()
@@ -548,7 +548,7 @@ async def test_model_change_settles_without_further_output():
     줄이 뜬 그 한 프레임에서 후보가 1 로 서고 정적 화면에선 재스캔이 끊겨 영영 얼었다
     (사용자가 뭔가 입력해 출력이 다시 흐를 때까지 안 고쳐짐)."""
     import importlib
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -748,15 +748,13 @@ async def test_warn_history_records_onset_once_via_scan():
 async def test_auto_token_on_exit_toggle_and_persist():
     """§10-F set_auto_token_on_exit: 기본 ON, 토글 반전·명시 지정이 server 속성을
     바꾸고 plugin_opts(server_opts_serialize)로 영속된다."""
-    from pytmuxlib import plugins
     srv, task, sock = await server_only()
     try:
-        reg = plugins.load()
         assert srv.auto_token_on_exit is True, "기본 ON"
         assert srv.set_auto_token_on_exit() is False        # 반전 → off
         assert srv.set_auto_token_on_exit() is True          # 반전 → on
         assert srv.set_auto_token_on_exit(False) is False    # 명시 off
-        out = reg.server_opts_serialize(srv)
+        out = featurecalls_life.server_opts_serialize(srv)
         assert out["auto_token_on_exit"] is False
     finally:
         await teardown(srv, task, sock)
@@ -766,10 +764,8 @@ async def test_claude_auto_redraw_toggle_and_persist():
     """§10-I set_claude_auto_redraw: 기본 off, 무인자 순환(off→idle→corruption→off)·
     명시 지정·구 bool 마이그레이션이 server 속성을 바꾸고 plugin_opts(server_opts_
     serialize)로 영속된다."""
-    from pytmuxlib import plugins
     srv, task, sock = await server_only()
     try:
-        reg = plugins.load()
         assert srv.claude_auto_redraw == "off", "기본 off"
         assert srv.set_claude_auto_redraw() == "idle"          # 순환 off→idle
         assert srv.set_claude_auto_redraw() == "corruption"    # idle→corruption
@@ -778,7 +774,7 @@ async def test_claude_auto_redraw_toggle_and_persist():
         assert srv.set_claude_auto_redraw(True) == "idle"      # 구 bool True→idle
         assert srv.set_claude_auto_redraw(False) == "off"      # 구 bool False→off
         srv.set_claude_auto_redraw("idle")
-        out = reg.server_opts_serialize(srv)
+        out = featurecalls_life.server_opts_serialize(srv)
         assert out["claude_auto_redraw"] == "idle"
     finally:
         await teardown(srv, task, sock)
@@ -789,7 +785,7 @@ async def test_claude_auto_redraw_triggers_at_done_boundary():
     _auto_redraw_pane 이 **1회** 불린다. 기본 off 면 무동작, idle 이 정적으로 머물러도
     반복 안 함, 디바운스 내 재완료도 재유발 안 함."""
     import importlib
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
     _DONE = sm._DONE_IDLE_FRAMES
     srv, task, sock = await server_only()
     try:
@@ -850,7 +846,7 @@ async def test_claude_auto_redraw_corruption_mode_gates_on_signal():
     """§10-I corruption 모드: 완료 경계라도 **깨짐 신호가 보일 때만** redraw. 깨끗한
     idle 완료는 무동작(idle 모드와 다름), 테두리 찢긴 idle 완료는 1회 유발."""
     import importlib
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
     _DONE = sm._DONE_IDLE_FRAMES
     srv, task, sock = await server_only()
     try:
@@ -886,7 +882,7 @@ async def test_auto_token_on_exit_emits_on_session_end():
     (_hdr_claude True→False 확정) _emit_auto_token_log 가 **1회** 발화한다. 디바운스
     동안엔 발화하지 않고, 토글이 off 면 발화하지 않는다."""
     import importlib
-    smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    smod = importlib.import_module("pytmuxlib.claude.servermixin")
     MISS = smod._HDR_CLAUDE_MISS
     srv, task, sock = await server_only()
     try:
@@ -921,7 +917,7 @@ async def test_auto_token_on_exit_emits_on_session_end():
 async def test_auto_token_on_exit_off_no_emit():
     """§10-F: 토글 off 면 세션 종료 확정에도 _emit_auto_token_log 가 발화하지 않는다."""
     import importlib
-    smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    smod = importlib.import_module("pytmuxlib.claude.servermixin")
     MISS = smod._HDR_CLAUDE_MISS
     srv, task, sock = await server_only()
     try:
@@ -949,7 +945,7 @@ async def test_auto_token_on_exit_skips_when_fg_still_claude():
     살아있는 TUI 한가운데 주입으로 화면이 깨지던 버그를 막는다. 진짜 종료(fg=셸)는
     test_auto_token_on_exit_emits_on_session_end 가 가드한다."""
     import importlib
-    smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    smod = importlib.import_module("pytmuxlib.claude.servermixin")
     MISS = smod._HDR_CLAUDE_MISS
     srv, task, sock = await server_only()
     try:
@@ -988,7 +984,7 @@ async def test_auto_token_on_exit_defers_while_user_typing():
     (_emit_auto_token_log)가 사용자가 치던 부분 명령을 그대로 제출하기 때문. 사용자가
     제출/클리어해 _inbuf 가 비면 재시도 창 안에서 발동한다."""
     import importlib
-    smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    smod = importlib.import_module("pytmuxlib.claude.servermixin")
     MISS = smod._HDR_CLAUDE_MISS
     srv, task, sock = await server_only()
     try:
@@ -1049,7 +1045,7 @@ async def test_auto_token_on_exit_injects_usage_into_pane():
     feed 해 스크롤백에 보이게 한다(클라 메시지/모달 없음). 한도 데이터 없으면 무동작.
     (Unix 스트림 경로 검증 — Windows CI 에서도 같은 경로를 보도록 _IS_WINDOWS 고정.)"""
     import importlib
-    smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    smod = importlib.import_module("pytmuxlib.claude.servermixin")
     screen_text = smod.screen_text
     saved_win = smod._IS_WINDOWS
     smod._IS_WINDOWS = False
@@ -1084,7 +1080,7 @@ async def test_auto_token_on_exit_falls_back_to_session_tokens():
     가용)을 대신 보여 '표시될 때도 안 될 때도' 하던 불안정을 없앤다. 스냅샷이 있으면 토큰
     라인 + 한도 막대 둘 다. 토큰도 0·스냅샷도 없으면(무활동) 무동작."""
     import importlib
-    smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    smod = importlib.import_module("pytmuxlib.claude.servermixin")
     screen_text = smod.screen_text
     saved_win = smod._IS_WINDOWS
     smod._IS_WINDOWS = False                 # Unix 스트림 경로 고정(Windows CI 포함)
@@ -1118,7 +1114,7 @@ async def test_auto_token_on_exit_preserves_tokens_across_reset():
     직전 값(_exit_tokens)을 보존해 표시하므로, 실제 스캔 경로에서도 요약이 비지 않는다
     (직접 호출 테스트가 못 잡는 리셋 타이밍 상호작용 가드)."""
     import importlib
-    smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    smod = importlib.import_module("pytmuxlib.claude.servermixin")
     screen_text = smod.screen_text
     MISS = smod._HDR_CLAUDE_MISS
     saved_win = smod._IS_WINDOWS
@@ -1152,7 +1148,7 @@ async def test_auto_token_on_exit_windows_places_block_above_prompt():
     그린다(커서 보존) — 프롬프트·커서가 블록 아래라 이후 Enter 가 요약을 안 덮는다."""
     import asyncio
     import importlib
-    smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    smod = importlib.import_module("pytmuxlib.claude.servermixin")
     screen_text = smod.screen_text
     saved_win = smod._IS_WINDOWS
     smod._IS_WINDOWS = True                  # Windows 경로 강제(POSIX 헤드리스에서 검증)
@@ -1199,7 +1195,7 @@ async def test_auto_token_on_exit_retries_until_shell_confirmed():
     (_fg_command→None, tcgetpgrp/ps 일시 실패) _EXIT_TOKEN_RETRY 창 동안 재시도해 셸
     복귀가 잡히는 순간 1회 주입한다 — 일회성 발화가 fg 일시 실패로 영영 유실되던 것을 방지."""
     import importlib
-    smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    smod = importlib.import_module("pytmuxlib.claude.servermixin")
     MISS = smod._HDR_CLAUDE_MISS
     srv, task, sock = await server_only()
     try:
@@ -1265,7 +1261,7 @@ async def test_exit_summary_not_fooled_by_claude_spawned_shell():
             assert srv._claude_really_exited(pane) is True
         # ⑤ 종단: `!` 셸 실행으로 화면에서 Claude 가 사라져도 요약을 주입하지 않는다.
         import importlib
-        smod = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+        smod = importlib.import_module("pytmuxlib.claude.servermixin")
         win = sess.active_window
         calls = []
         srv._emit_auto_token_log = lambda s, p=None: calls.append((s, p))
@@ -1319,18 +1315,18 @@ async def test_retired_startup_rules_are_not_injected_but_preserved():
     ② 그 글은 키가 빠져 다음 `_save_opts` 에 지워지므로, 그 전에 옆 파일로 보존된다.
        이미 있으면 덮지 않는다(첫 보존본이 원본)."""
     import importlib
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    cc = importlib.import_module("pytmuxlib.claude")
     srv, task, sock = await server_only()
     try:
         keep = ipc.state_base(srv.sock_path) + cc.RETIRED_RULES_SUFFIX
         assert not os.path.exists(keep)
-        srv.plugins.server_opts_init(
+        featurecalls_life.server_opts_init(
             srv, {"plugin_opts": {"claude_rules": "always do X\nand Y"}})
         assert getattr(srv, "claude_rules", None) is None, "옛 키가 서버 속성으로 되살아났다"
         with open(keep, encoding="utf-8") as f:
             assert f.read() == "always do X\nand Y\n"
         # 두 번째 기동(다른 글)은 첫 보존본을 덮지 않는다.
-        srv.plugins.server_opts_init(srv, {"claude_rules": "다른 글"})
+        featurecalls_life.server_opts_init(srv, {"claude_rules": "다른 글"})
         with open(keep, encoding="utf-8") as f:
             assert f.read() == "always do X\nand Y\n"
         # 저장하면 opts.json 에서 사라진다(보존본은 남는다).
@@ -1364,7 +1360,7 @@ async def test_feedback_prompt_no_key_injection():
     # 피드백 프롬프트는 더 이상 **어떤 키도 주입하지 않는다** — 비모달이라 안 닫아도 작업을
     # 막지 않는다. 아예 안 띄우는 길은 CLI 설정 `feedbackSurveyRate: 0` 이다(pytmux-523).
     import importlib
-    from pytmuxlib.claude import claude_feedback_prompt
+    from pytmuxlib.claude.claude import claude_feedback_prompt
     # serverclaude 는 claude-code 플러그인으로 이전됨(하이픈 디렉토리 → importlib).
     assert claude_feedback_prompt("x How is Claude doing this session? (optional)")
     assert not claude_feedback_prompt("just normal output")
@@ -1397,7 +1393,7 @@ async def test_new_claude_session_gets_no_rc_and_no_mode_cycling():
     메뉴가 떠도 pty 로 **아무 키도 안 간다**."""
     srv, task, sock = await server_only()
     try:
-        srv.plugins.server_opts_init(srv, {"plugin_opts": {
+        featurecalls_life.server_opts_init(srv, {"plugin_opts": {
             "claude_auto_launch": True, "claude_auto_mode": True}})
         assert getattr(srv, "claude_auto_launch", None) is None
         assert getattr(srv, "claude_auto_mode", None) is None
@@ -1426,7 +1422,7 @@ async def test_auto_confirm_managed_settings_screen():
     these settings" 를 Enter 로 자동 확정해 통과시킨다. 화면 인스턴스당 딱 1회
     (재주입 = 승인 뒤 컴포저에 빈 프롬프트 제출)."""
     import importlib
-    _sc = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    _sc = importlib.import_module("pytmuxlib.claude.servermixin")
     assert _sc._MANAGED_SETTINGS_ACCEPT_KEY == b"\r"
     _MANAGED = (b"\x1b[2J\x1b[HManaged settings require approval\r\n"
                 b"\r\n"
@@ -1499,7 +1495,7 @@ async def test_auto_yes_confirms_the_plain_yes_once_per_box():
     있는 맨 `Yes`** 를 Enter 로 확정한다. 상자 인스턴스당 딱 1회(재주입 = 확정 뒤
     컴포저에 빈 프롬프트 제출)."""
     import importlib
-    _sc = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    _sc = importlib.import_module("pytmuxlib.claude.servermixin")
     assert _sc._AUTO_YES_ACCEPT_KEY == b"\r"
     srv, task, sock = await server_only()
     try:
@@ -2083,13 +2079,31 @@ async def test_command_table_disposition_golden():
         "rename_window": FULL, "set_auto_rename": FULL, "set_monitor": FULL,
         "set_single_border": FULL, "set_window_size": FULL,
         "set_win_mouse_motion": FULL, "set_coalesce": FULL,
-        "set_nest_auto_attach": FULL, "set_exit_empty": FULL, "set_vt_parser": FULL,
-        "set_plugin_enabled": HANDLED,
+        "set_nest_auto_attach": FULL, "set_exit_empty": FULL, "set_exit_bang": FULL,
+        "set_prompt_history_bar": FULL, "set_namesync_auto": FULL, "set_history_limit": FULL, "set_vt_parser": FULL,
         # 윈도우/세션 종료
         "kill_window": HANDLED, "close_window": HANDLED, "rename_session": FULL, "new_session": HANDLED,
         "switch_session": HANDLED, "detach_others": HANDLED,
         "kill_session": HANDLED, "kill_server": HANDLED,
         "restart_server": HANDLED,
+        # 기능 명령(pytmux-809 S10) — 종전에는 표 밖에서 `_dispatch_plugin_cmd` 가 플러그인
+        # 훅의 지시 문자열로 정했다(send_full → FULL · broadcast → 세션 방송 + FULL ·
+        # handled → HANDLED). 지시는 기능 소스의 그 갈래가 돌려주던 값 그대로다.
+        "set_claude_perm_mode": HANDLED, "token_sync": HANDLED,
+        "set_auto_token_on_exit": FULL, "set_claude_auto_redraw": FULL,
+        "set_claude_auto_retry": FULL, "set_claude_auto_yes": FULL,
+        "set_claude_turn_warn": FULL, "refresh_usage": FULL, "set_token_debug": FULL,
+        "jump_prompt": FULL, "set_prompt_clear": FULL, "set_prompt_clear_message": HANDLED,
+        "pc_queue_add": FULL, "pc_queue_clear": FULL,
+        "set_ph_max_lines": FULL, "ph_scroll_to": DYNAMIC,
+        "set_ime_indicator": FULL, "set_capture": FULL, "set_shell_integration": FULL,
+        # 회신형 기능 요청(종전 `handle_server_request`) — 요청 클라에게만 회신하고 끝난다.
+        "request_token_log": HANDLED, "namesync_get": HANDLED, "namesync_set": HANDLED,
+        "claude_list_sessions": HANDLED, "claude_resume_session": HANDLED,
+        "request_mdir_list": HANDLED, "request_mdir_op": HANDLED,
+        "request_mdir_view": HANDLED, "request_mdir_arc": HANDLED,
+        "request_nc_list": HANDLED, "request_nc_find": HANDLED,
+        "request_p4_changes": HANDLED, "request_p4_describe": HANDLED,
     }
     live = {action: disp for action, (_fn, disp) in _CMD_TABLE.items()}
 
@@ -2117,8 +2131,11 @@ async def test_command_table_disposition_golden():
     #                 명령이면 **그 액션의 disposition 을 물려받고**, 못 알아들으면
     #                 화면 경로(HANDLED)로 간다. 무엇이 될지는 이름이 정하므로 표에
     #                 못 적는다.
+    #   ph_scroll_to — 프롬프트 이력 점프(pytmux-809 S10 에서 표에 올라왔다). 점프가 되면
+    #                 스크롤이 공유 상태라 세션 방송 + FULL, 못 하면 실패 알림만 보내고
+    #                 HANDLED. 종전 플러그인 훅도 같은 둘로 갈렸다.
     dyn = sorted(a for a, d in live.items() if d == DYNAMIC)
-    assert dyn == ["kill_pane", "plugin_cmd"], f"DYNAMIC 이 달라졌다: {dyn}"
+    assert dyn == ["kill_pane", "ph_scroll_to", "plugin_cmd"], f"DYNAMIC 이 달라졌다: {dyn}"
 
 
 # ── _scan_claude 상태 골든(§10-4⑨ 분할 등가 오라클) ─────────────────────────
@@ -2288,7 +2305,7 @@ async def test_scan_model_probe_never_overrides_live():
     금방 채웠기 때문. 프로브 모델은 패널이 아니라 사용자 **기본** 모델이라, 패널이
     기본 아닌 모델로 돌면(/model 변경·`--model` 기동) 구조적으로 틀린다."""
     import importlib
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -2543,10 +2560,10 @@ async def test_token_debug_env_migration_and_status():
         old = os.environ.get("PYTMUX_TOKEN_DEBUG")
         os.environ["PYTMUX_TOKEN_DEBUG"] = "1"
         try:
-            srv.plugins.server_opts_init(srv, {})    # plugin_opts·top-level 모두 없음
+            featurecalls_life.server_opts_init(srv, {})    # plugin_opts·top-level 모두 없음
             assert srv.token_debug is True
             # opts.json 이 권위: 키가 있으면 env 와 무관하게 그 값을 쓴다.
-            srv.plugins.server_opts_init(srv, {"plugin_opts": {"token_debug": False}})
+            featurecalls_life.server_opts_init(srv, {"plugin_opts": {"token_debug": False}})
             assert srv.token_debug is False
         finally:
             if old is None:
@@ -2853,7 +2870,7 @@ async def test_limit_screen_injects_nothing_now_that_auto_resume_is_gone():
     안 실린다. 한도 **상태** 판정은 남는다(배지·`claude-limit` 훅이 쓴다)."""
     srv, task, sock = await server_only()
     try:
-        srv.plugins.server_opts_init(srv, {"plugin_opts": {"claude_resume_verify": "strict"}})
+        featurecalls_life.server_opts_init(srv, {"plugin_opts": {"claude_resume_verify": "strict"}})
         assert getattr(srv, "claude_resume_verify", None) is None
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
@@ -2869,7 +2886,8 @@ async def test_limit_screen_injects_nothing_now_that_auto_resume_is_gone():
         assert writes == [], writes
         st = srv._status_msg(sess, full=True)
         assert "claude_pending" not in st and "autoresume" not in st, sorted(st)
-        assert srv.plugins.server_pending(srv, p) is None
+        # (종전 `server_pending` 훅 단언은 pytmux-809 S10 에서 걷었다 — 구현이 0 이라 호출
+        #  자리째 지웠다. 무장된 자동 재개가 없다는 것은 위 status 단언이 잰다.)
     finally:
         await teardown(srv, task, sock)
 
@@ -2939,7 +2957,7 @@ async def test_auto_retry_cancelled_on_respawn():
     타이머가 새 셸로 "계속" 을 발화하고, _retry_pending 잔류로 새 에러의 재무장이 막힌다."""
     import importlib
     import types
-    ps = importlib.import_module("pytmuxlib.plugins.claude-code.panestate")
+    ps = importlib.import_module("pytmuxlib.claude.panestate")
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -3089,7 +3107,7 @@ async def test_auto_retry_holds_while_claude_retries_itself():
 def _screen(pane):
     """지금 화면의 글(스캔 phase 가 받는 것과 같은 값)."""
     import importlib
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
     return sm.screen_text(pane.screen)
 
 
@@ -3132,7 +3150,7 @@ async def test_auto_retry_cancelled_on_pane_close():
         cancelled = []
         hr = types.SimpleNamespace(cancel=lambda: cancelled.append("retry"))
         p._retry_handle, p._retry_pending = hr, True
-        srv.plugins.pane_closing(srv, p)
+        featurecalls_life.pane_closing(srv, p)
         assert cancelled == ["retry"], cancelled
         assert p._retry_handle is None and p._retry_pending is False
     finally:
@@ -3146,7 +3164,7 @@ async def test_scan_claude_gating_skips_settled_pane():
     import importlib
     # _scan_claude 은 이제 claude-code 플러그인의 servermixin 에서 돈다 — 그 모듈의
     # claude_state 참조를 패치해야 스캔이 본다(코어 serverclaude 패치는 무효).
-    sc = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sc = importlib.import_module("pytmuxlib.claude.servermixin")
     srv, task, sock = await server_only()
     orig = sc.claude_state
     calls = []
@@ -3228,7 +3246,7 @@ async def test_perm_drive_closed_loop_reaches_target_and_caps():
     토글을 걷었으므로(CLI 2.1.284 가 auto 로 시작한다) 남은 쓰임인 팝업 목표로 잰다."""
     import importlib
     _CAM_MAX = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.servermixin")._CAM_MAX
+        "pytmuxlib.claude.servermixin")._CAM_MAX
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -3567,11 +3585,9 @@ class _SwitchRedrawWriter:
 
 
 def _switch_redraw_fixture():
-    from pytmuxlib import plugins
     from pytmuxlib.model import ClientConn, Pane, Session, Split, Tab, Window
 
-    with harness.patched(plugins, load=lambda: plugins.Registry([])):
-        srv = pytmux.Server("switch-redraw-test")
+    srv = pytmux.Server("switch-redraw-test")
     sess = Session("test", Pane(-1, -1, 80, 24))
     a, b = Pane(-1, -1, 40, 24), Pane(-1, -1, 40, 24)
     root = Split("lr", a, b, 0.5)
@@ -4058,7 +4074,7 @@ async def test_claude_presence_debounce_no_flicker():
     제거됐지만 신호는 다른 소비자가 그대로 쓴다.)"""
     import importlib
     _HDR_CLAUDE_MISS = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.servermixin")._HDR_CLAUDE_MISS
+        "pytmuxlib.claude.servermixin")._HDR_CLAUDE_MISS
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -6341,7 +6357,7 @@ async def test_token_log_reply_includes_daily():
         A = "me@woojinkim.org"
         usagedb.insert(conn, {"ts": 200.0, "tab": 0, "pane": 1, "session": 1,
                               "account": A, "tokens": 300})
-        resp = srv.plugins.handle_server_request(
+        resp = featurecalls_io.claude_request(
             srv, sess, "request_token_log", {"limit": 100})
         assert resp and resp["t"] == "token_log"
         # 버킷 전체 이력 집계용 일자별 합성 레코드가 실린다(cap 무관 일/주/월).
@@ -6369,7 +6385,7 @@ async def test_token_log_reply_includes_xc_totals():
                 "session_uuid": "s1", "model": "claude-opus-4-8",
                 "input": 10, "output": 5, "cache_create": 0,
                 "cache_read": 985, "is_sidechain": 0})
-        resp = srv.plugins.handle_server_request(
+        resp = featurecalls_io.claude_request(
             srv, sess, "request_token_log", {"limit": 100})
         assert resp and resp["t"] == "token_log"
         xc = resp.get("xc_totals")
@@ -6559,7 +6575,7 @@ async def test_fmt_unrecognized_logs_footer_tail():
     어느 것도 못 잡은 화면의 footer tail 을 _fmt_unrecognized_detail 이 추출하고,
     _log_error(detail) 이 error.log 에 남긴다 — 다음에 Claude footer 형식이 또 바뀌어도
     이 로그만 보고 새 형식을 파악해 claude.py _IDLE_ANCHORS 를 갱신할 수 있다."""
-    from pytmuxlib import ipc
+    from pytmuxlib import featurecalls_io, featurecalls_life, ipc
     from pytmuxlib.nativescreen import NativeScreen
     from pytmuxlib.vtparse import VTTokenizer
     srv, task, sock = await server_only()
@@ -6930,9 +6946,10 @@ async def test_opts_load_save_symmetry():
     loaded = set(re.findall(r'_opts\.get\(\s*"([a-z_0-9]+)"',
                             (root / "server.py").read_text(encoding="utf-8")))
     persisted = set(ServerPersistMixin._PERSISTED_OPT_KEYS)
-    # _save_opts 가 명시적으로 다루는 특수 키(단일소스 튜플 밖): disabled_plugins(플러그인
-    # 매니저 소유)·remote_allowed_hosts(리스트 방어복사).
-    specials = {"disabled_plugins", "remote_allowed_hosts"}
+    # _save_opts 가 명시적으로 다루는 특수 키(단일소스 튜플 밖): remote_allowed_hosts(리스트
+    # 방어복사). plugin_opts 는 읽어 온 dict 를 저장 때 이어받는다(pytmux-801 · _plugin_opts_carry).
+    # (disabled_plugins 는 pytmux-802 S03 부터 server.py 가 안 읽는다 — 이관만 읽는다.)
+    specials = {"remote_allowed_hosts", "plugin_opts"}
     missing = loaded - persisted - specials
     assert not missing, (
         f"_opts.get 로 로드하나 저장 안 되는 옵션(드리프트): {missing} — "

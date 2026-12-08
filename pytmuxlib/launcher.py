@@ -130,8 +130,11 @@ def server_boot_log(sock_path: str) -> str:
     """서버 데몬의 **부팅 stderr** 를 받아 두는 파일 경로(<sock>.boot.log).
 
     서버가 여는 `<sock>.error.log` 는 서버가 살아난 **뒤**의 예외만 담는다 — 그
-    앞에서 죽으면(import 실패·구문 오류·권한) 아무 흔적도 남지 않았다."""
-    return f"{sock_path}.boot.log"
+    앞에서 죽으면(import 실패·구문 오류·권한) 아무 흔적도 남지 않았다.
+
+    ⛔ 프리픽스는 `ipc.state_base()` 다 — TCP 엔드포인트("tcp:127.0.0.1:0")를 그대로
+    붙이면 Windows 에서 못 만드는 이름이 되어 사유가 통째로 사라졌다(pytmux-827)."""
+    return ipc.state_base(sock_path) + ".boot.log"
 
 
 def spawn_server(sock_path: str) -> None:
@@ -145,7 +148,7 @@ def spawn_server(sock_path: str) -> None:
     죽고 **error.log 도 같은 없는 디렉터리라 못 써서** 흔적 없이 rc=0 으로 사라졌다
     (런처는 사유 0줄의 '서버 기동 실패'만 출력). 디렉터리가 있어야 boot.log 도
     쓸 수 있다 — 진단의 전제 조건이다."""
-    d = os.path.dirname(os.path.abspath(sock_path))
+    d = os.path.dirname(os.path.abspath(server_boot_log(sock_path)))
     try:
         os.makedirs(d, exist_ok=True)
         if os.name != "nt":
@@ -154,6 +157,49 @@ def spawn_server(sock_path: str) -> None:
         pass                            # 만들지 못해도 기동은 시도(사유는 아래서 보고)
     proc.spawn_detached(proc.server_argv(sock_path),
                         stderr_path=server_boot_log(sock_path))
+
+
+# requirements.txt 의 배포 이름 → import 이름이 다른 것(그 밖은 소문자·`-`→`_` 로 같다).
+_DIST_TO_IMPORT = {"pywinpty": "winpty"}
+# 파일을 못 읽을 때(설치본 등)의 바닥값 + textual 이 끌고 오는 직접 의존(rich).
+_EXTERNAL_FALLBACK = frozenset({"textual", "rich", "wcwidth", "winpty"})
+
+
+def external_requirement_modules() -> frozenset:
+    """requirements.txt 의 **외부 의존성**을 import 최상위 이름 집합으로 돌려준다(pytmux-828).
+
+    파일은 패키지 옆(저장소 루트)의 것을 읽고, 못 읽으면 바닥값만 쓴다. 주석·마커·버전
+    지정은 떼어 낸다."""
+    names = set(_EXTERNAL_FALLBACK)
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "requirements.txt")
+    try:
+        with open(path, encoding="utf-8") as f:
+            for ln in f:
+                m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", ln.split("#", 1)[0])
+                if m:
+                    dist = m.group(1).lower()
+                    names.add(_DIST_TO_IMPORT.get(dist, dist.replace("-", "_")))
+    except OSError:
+        pass
+    return frozenset(names)
+
+
+def is_external_dependency(module: str) -> bool:
+    """`No module named '<module>'` 가 **pip 로 고칠 외부 의존성** 누락인가.
+
+    아니면(`pytmuxlib.*` 기능 모듈·저장소 안 모듈 오타 등) pip 안내는 거짓 처방이다 —
+    그 경우는 코드/기능 import 결함으로 보고한다."""
+    return (module or "").split(".", 1)[0] in external_requirement_modules()
+
+
+def missing_module_hint(module: str, py: str, *, detail_at: str) -> str:
+    """누락 모듈 한 줄 안내 — 외부 의존성이면 설치 명령, 아니면 코드 결함 + 자세히 볼 곳."""
+    if is_external_dependency(module):
+        return (f"필수 의존성 '{module}' 이(가) 없습니다 "
+                f"({py}) — `{py} -m pip install -r requirements.txt`")
+    return (f"기능/코드 import 결함 — 모듈 '{module}' 을(를) 찾지 못했습니다"
+            f"(외부 의존성이 아니라 pip 설치로 고쳐지지 않습니다). 자세히: {detail_at}")
 
 
 def server_boot_error(sock_path: str, *, tail: int = 4096) -> str:
@@ -178,8 +224,9 @@ def server_boot_error(sock_path: str, *, tail: int = 4096) -> str:
     m = re.search(r"ModuleNotFoundError: No module named '([^']+)'", text)
     if m:
         py = proc.server_argv(sock_path)[0]
-        return (f"서버 인터프리터에 필수 의존성 '{m.group(1)}' 이(가) 없습니다 "
-                f"({py}) — `{py} -m pip install -r requirements.txt`")
+        hint = missing_module_hint(m.group(1), py,
+                                   detail_at=server_boot_log(sock_path))
+        return f"서버 인터프리터: {hint}"
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     if lines:
         return lines[-1][:300]
@@ -946,7 +993,17 @@ def main(argv=None):
             ptyhostmgr.prespawn_host(sock_path)
         except Exception:
             pass
-        from .server import run_server   # 지연 import: 서버 데몬 경로에서만 model/pyte 로드
+        try:
+            from .server import run_server   # 지연 import: 서버 데몬 경로에서만 model/pyte 로드
+        except BaseException:
+            # pytmux-829: `import pytmuxlib.server` 가 claude·rec 기능을 먼저 읽는다 — 여기서
+            # 깨지면 run_server 의 거두기에 닿지 못하므로, 위에서 미리 띄운 host 를 여기서 거둔다.
+            try:
+                from . import ptyhostmgr
+                ptyhostmgr.reap_unused_prespawned_host(sock_path)
+            except Exception:
+                pass
+            raise
         run_server(sock_path, resume_path=getattr(args, "resume", None))
         return
     if args.command in ("record", "replay"):
@@ -1055,6 +1112,14 @@ def main(argv=None):
     except ModuleNotFoundError as e:
         # client 는 textual/pyte/wcwidth 등 requirements.txt 의 서드파티에 의존한다.
         # 미설치면 raw traceback 대신 설치 방법을 안내한다(Windows 사용자가 자주 겪음).
+        # 단 저장소 안 기능 모듈이 깨진 것이면 pip 는 거짓 처방이다(pytmux-828).
+        if not is_external_dependency(e.name or ""):
+            import traceback
+            traceback.print_exc()
+            print("pytmux: " + missing_module_hint(
+                e.name or "?", os.path.basename(sys.executable),
+                detail_at="위 트레이스백"), file=sys.stderr)
+            sys.exit(1)
         print(f"pytmux: 필수 의존성 '{e.name}' 이(가) 설치돼 있지 않습니다.\n"
               "        다음으로 의존성을 설치한 뒤 다시 실행하세요:\n"
               f"          {os.path.basename(sys.executable)} -m pip install -r requirements.txt",

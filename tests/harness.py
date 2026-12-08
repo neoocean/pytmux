@@ -32,6 +32,8 @@ from pytmuxlib import ipc  # noqa: E402
 # **하니스를 직접 import 하는 경로**(임시 진단 스크립트·에디터 러너)까지 덮기 위해서다.
 # 이미 세워져 있으면(러너가 먼저 돌았으면) 그 파일을 그대로 쓴다.
 HERMETIC_CONFIG = hermetic.isolate_config()
+HERMETIC_STATE = hermetic.isolate_state_home()  # pytmux-777 · hermetic.py 맨 아래
+HERMETIC_RUNTIME = hermetic.isolate_runtime_dir()  # pytmux-830 · 런타임 상태 디렉터리
 
 IS_WINDOWS = os.name == "nt"
 
@@ -56,7 +58,10 @@ def _isolated_tcp_state_dir():
     """이 프로세스의 TCP 상태 디렉터리(처음 필요할 때 한 번 만든다)."""
     global _tcp_state_dir
     if _tcp_state_dir is None:
-        _tcp_state_dir = tempfile.mkdtemp(prefix="pytmux-test-state-")
+        # pytmux-830 ⑶: 러너·하니스가 기동 때 세운 **그 한 벌**을 쓴다. 종전에는 여기서
+        # 따로 mkdtemp 했는데, 그러면 server_only() 전의 env(= 사용자 자리)를 저장해 뒀다가
+        # 되돌리는 시험이 토큰·포트파일 조회를 엉뚱한 자리(라이브)로 돌려놓을 수 있었다.
+        _tcp_state_dir = HERMETIC_RUNTIME
     return _tcp_state_dir
 
 
@@ -250,6 +255,13 @@ def cleanup(srv, endpoint):
                         # 크로스플랫폼: pty_backend 가 OS 별 종료를 추상화(Unix
                         # SIGKILL / Windows TerminateProcess).
                         p.pty.kill()
+                        # ☠ 닫기 전에 리더를 뗀다(pytmux-776). 안 떼면 루프 selector 맵에
+                        # **닫힌 fd 의 키**가 남는다 — 커널(kqueue/epoll)은 close 와 함께
+                        # 등록을 지우지만 asyncio 는 모른다. 같은 루프에서 다음에 그 번호를
+                        # 받은 소켓은 `add_reader` 가 events 가 같다고 콜백만 갈아 끼우고
+                        # 커널에는 등록하지 않아 **영원히 못 읽는다**(서버는 답을 썼는데
+                        # 클라가 5초 타임아웃 — test_issue_pane_context 실측).
+                        p.pty.stop_reader()
                         p.pty.close()
                         # ⛔ SIGKILL 만 쏘고 안 거두면 좀비로 남는다 — 프로덕션 킬
                         # 경로(servertree.py·serverpty.py)는 전부 kill 직후
@@ -374,13 +386,45 @@ def _discard_temp(path, prefix):
     if not path or prefix not in os.path.basename(path):
         return
     for p in (path, path + "-wal", path + "-shm"):
-        try:
-            if os.path.isdir(p):
-                shutil.rmtree(p, ignore_errors=True)
-            elif os.path.exists(p):
-                os.remove(p)
-        except OSError:
-            pass                      # 지워지지 않는 잔여는 sweep_stale_temp 가 나중에 본다
+        _remove_or_defer(p)
+
+
+# Windows 는 열린 파일을 못 지운다(WinError 32). 서버가 내려간 직후에도 SQLite 연결이 아직
+# 거둬지지 않아 쥐고 있을 수 있다(CI windows 3.13 · pytmux-773). ⛔ 그 자리에서 기다리지 않는다 —
+# 한때 teardown 마다 gc.collect + 20×50ms 를 기다리게 했더니, 서버 객체를 테스트가 끝까지 쥐는
+# test_client 에서는 **매번** 상한까지 기다려 시험 하나가 0.5→3.5초가 됐고 Windows 스위트가
+# 15분 상한에 잘렸다. 못 지운 것은 여기 적어 두고 다음 teardown·프로세스 끝에 다시 친다.
+_DEFERRED_TEMP: list = []
+
+
+def _remove_or_defer(p) -> None:
+    try:
+        if os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+        elif os.path.exists(p):
+            os.remove(p)
+    except PermissionError:
+        if os.name == "nt" and p not in _DEFERRED_TEMP:
+            _DEFERRED_TEMP.append(p)   # 나중에 다시 — 그래도 남으면 sweep_stale_temp 가 본다
+    except OSError:
+        pass
+
+
+def flush_deferred_temp(collect: bool = False) -> None:
+    """미뤄 둔 임시물을 다시 친다. `collect` 면 먼저 가비지를 한 번 거둔다(프로세스 끝·측정용)."""
+    if not _DEFERRED_TEMP:
+        return
+    if collect:
+        import gc
+        gc.collect()
+    pending = list(_DEFERRED_TEMP)
+    _DEFERRED_TEMP.clear()
+    for p in pending:
+        _remove_or_defer(p)
+
+
+import atexit  # noqa: E402
+atexit.register(flush_deferred_temp, True)
 
 
 def sweep_stale_temp(hours: float = 24.0) -> int:
@@ -486,6 +530,23 @@ async def teardown(srv, task, sock, allow_errors=False):
     # 등)에 새지 않게 한다.
     # ⛔ 값을 버리지 말고 **그 자리에서 거둔다** — 종전엔 환경변수만 풀어서 파일이
     #    상자에 영구히 쌓였다(`_discard_temp` 주석의 실측 5240건).
+    # 서버가 쥔 토큰 DB 연결을 **닫고** 지운다 — Windows 는 열린 파일을 못 지운다. 종전엔
+    # 연결이 가비지로 거둬지길 기다렸는데, 3.13 에서는 gc.collect 뒤에도 남아 매번
+    # 「임시 토큰 DB 가 남았다」였다(pytmux-773 · CI windows 3.13).
+    # 취소가 못 멈춘 토큰 동기화 한 바퀴(스레드)가 아직 돌면 끝나기를 기다린다 — 그 바퀴가 연
+    # DB 연결은 바퀴 끝에서 닫힌다(pytmux-776 · CI windows 3.13 「임시 토큰 DB 가 남았다」).
+    # `_reap_serve` 의 2초 시한보다 그 바퀴가 길 수 있다.
+    inflight = getattr(srv, "_token_sync_inflight", None)
+    if inflight is not None:
+        await asyncio.wait({inflight}, timeout=20.0)
+    db = getattr(srv, "_tokens_db", None)
+    if db is not None and hasattr(db, "close"):
+        try:
+            db.close()
+        except Exception:
+            pass
+        srv._tokens_db = None
+    flush_deferred_temp()              # 앞 회차가 못 지운 것(Windows) — 기다리지 않고 한 번만
     _discard_temp(os.environ.pop("PYTMUX_CAPTURE_DIR", None), "pytmux-cap-")
     _discard_temp(os.environ.pop("PYTMUX_TOKENS_DB", None), "pytmux-db-")
     os.environ.pop("PYTMUX_PTY_HOST", None)
@@ -505,6 +566,52 @@ async def running_server(allow_errors=False):
         yield srv, task, sock
     finally:
         await teardown(srv, task, sock, allow_errors=allow_errors)
+
+
+def _feature_modules_from_canon():
+    """기능 이름(기능 모듈의 `NAME` — 와이어 글자) → 모듈 경로. 정본 `features.FEATURE_PACKAGES`
+    의 차례 그대로, 각 패키지 `__init__.py` 의 `NAME = "…"` 줄을 **AST 로** 읽는다(import 하지
+    않는다 — harness 가 기능을 미리 실어 두면 지연 import·무게 시험이 공허해진다).
+
+    ⛔ 한 패키지라도 `NAME` 을 못 읽으면 크게 넘어진다(빈 표로 모집단이 조용히 줄지 않게)."""
+    import ast
+    from pytmuxlib import features
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = {}
+    for mod in features.FEATURE_PACKAGES:
+        path = os.path.join(root, *mod.split("."), "__init__.py")
+        with open(path, encoding="utf-8") as fp:
+            tree = ast.parse(fp.read())
+        names = [node.value.value for node in tree.body
+                 if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                 and any(isinstance(t, ast.Name) and t.id == "NAME" for t in node.targets)]
+        if len(names) != 1:
+            raise RuntimeError(f"{path}: 모듈 최상위 `NAME = \"…\"` 를 하나 못 읽었다 ({names!r})")
+        out[names[0]] = mod
+    return out
+
+
+#: 기능 이름(옛 `pytmuxlib/plugins/<이름>` 디렉터리 이름 = 기능 모듈의 `NAME`) → 모듈 경로.
+#: 이름으로 모듈을 짓던 시험들이 이 표 한 곳을 본다. 정본은 `features.FEATURE_PACKAGES`
+#: 이고(플러그인 제거 S13b · pytmux-812) 이 표는 그 파생이다 — 손으로 줄을 적지 않는다.
+FEATURE_MODULES = _feature_modules_from_canon()
+
+
+def feature_dir(name) -> str:
+    """기능 이름 → 그 패키지 디렉터리(절대 경로). `plugins/` 밖으로 이사한 기능도 맞는다."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, *FEATURE_MODULES[name].split("."))
+
+
+def feature_modname(name, sub=None) -> str:
+    """기능 이름(+ 하위 모듈) → import 경로."""
+    return FEATURE_MODULES[name] + (f".{sub}" if sub else "")
+
+
+def feature_module(name, sub=None):
+    """기능 이름(+ 하위 모듈) → import 한 모듈."""
+    import importlib
+    return importlib.import_module(feature_modname(name, sub))
 
 
 @contextlib.contextmanager

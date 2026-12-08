@@ -8,15 +8,15 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import harness  # noqa: F401 (경로 설정)
-from pytmuxlib import plugins
-from pytmuxlib.plugins.blocks import pane_osc
+from pytmuxlib import featurecalls_io, featurecalls_life
+from pytmuxlib.blocks import pane_osc
 from test_claude_prompt_blocks import _FakePane
 
 
-claude = importlib.import_module("pytmuxlib.plugins.claude-code.claude")
-promptblocks = importlib.import_module("pytmuxlib.plugins.claude-code.promptblocks")
-servermixin = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
-turns = importlib.import_module("pytmuxlib.plugins.claude-code.turns")
+claude = importlib.import_module("pytmuxlib.claude.claude")
+promptblocks = importlib.import_module("pytmuxlib.claude.promptblocks")
+servermixin = importlib.import_module("pytmuxlib.claude.servermixin")
+turns = importlib.import_module("pytmuxlib.claude.turns")
 
 
 def _user(content, **fields):
@@ -178,17 +178,16 @@ async def test_even_a_matching_live_input_line_is_not_a_block():
 
 async def test_confirmed_empty_payload_overrides_shell_blocks_and_clears_old_boundaries():
     pane = _FakePane().write("❯ 화면 후보", "⏺ 답")
-    reg = plugins.load()
-    pane.osc_handler = reg.pane_osc
+    pane.osc_handler = featurecalls_life.pane_osc
     for code, param in (("133", "A"), ("633", "E;claude;n"), ("133", "C")):
         pane_osc(pane, code, param)
-    assert reg.pane_blocks_changed(pane)
-    assert reg.pane_blocks(pane)[0]["state"] == "turn"
+    assert featurecalls_io.pane_blocks_changed(pane)
+    assert featurecalls_io.pane_blocks(pane)[0]["state"] == "turn"
     _connect(pane)
     assert pane.dirty
-    assert reg.pane_blocks_changed(pane)
-    assert reg.pane_blocks(pane) == []
-    assert not reg.pane_blocks_changed(pane)
+    assert featurecalls_io.pane_blocks_changed(pane)
+    assert featurecalls_io.pane_blocks(pane) == []
+    assert not featurecalls_io.pane_blocks_changed(pane)
 
 
 async def test_path_resolution_discards_a_result_for_a_replaced_shell():

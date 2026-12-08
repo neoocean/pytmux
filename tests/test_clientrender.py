@@ -2,8 +2,8 @@
 
 `put_cell` 은 앱 상태 비의존 범용 그리드 프리미티브(코어 client 와 시계·달력
 플러그인이 공유)라 앱·소켓 없이 직접 호출해 셀 그리드 출력을 단언한다. 시계·달력
-오버레이 그리기는 각 플러그인 render.py 로 옮겼고 회귀는 test_plugin_clock_render.py /
-test_plugin_calendar_render.py 가 가드한다.
+오버레이 그리기는 각 플러그인 render.py 로 옮겼고 회귀는 test_clock_render.py /
+test_calendar_render.py 가 가드한다.
 """
 import harness  # noqa: F401  (경로 설정)
 from rich.style import Style

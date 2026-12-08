@@ -14,7 +14,7 @@ CLAUDE.md 가 경고하는 *"값을 만드는 헬퍼만 테스트하면 공허 �
 # 이 오라클이 «처음 돌 때» 실제로 잡은 것 (CL 73668 · 2026-08-24)
 
 가짜는 **넷**이었다 — `tests/test_ncd_tree.py`(클래스 정의) ·
-`tests/test_dead_plugin_commands.py`(대입) · `tests/test_plugin_screen.py` **둘**
+`tests/test_dead_commands.py`(대입) · `tests/test_screen_specs.py` **둘**
 (`patched(type(pane), write=…)` — 프로덕션 클래스 자체에 심는 꼴이라 제일 나쁘다).
 
 ⚠ **뒤의 둘은 좁힌 회차로는 안 보였다.** 이슈가 지목한 프로덕션 셋을 고치고 관련 모듈
@@ -92,7 +92,7 @@ async def test_no_production_code_calls_write_on_a_pane():
     assert not bad, (
         "`Pane` 에 없는 `write` 를 부른다 — 불리는 순간 AttributeError 다. "
         "`pane.pty.write(...)` 로 쓰고 `pane.pty is None` 가드를 같이 둔다"
-        "(정본: plugins/claude-resume/__init__.py §_resume). 걸린 것: " + " · ".join(bad)
+        "(정본: claude/resume/__init__.py §_resume). 걸린 것: " + " · ".join(bad)
     )
 
 
@@ -113,7 +113,7 @@ async def test_no_test_fake_invents_write_on_a_pane():
             # ② 진짜 클래스에 심는 꼴 — `patched(type(pane), write=…)`
             #    ☠ 이것이 제일 나쁘다: 가짜가 **프로덕션 클래스 자체**에 없는 이름을
             #    달아 주므로, 그 블록 안에서는 오타가 «진짜로 동작한다». 이 파일의 첫
-            #    판이 이 꼴을 못 봐서 `tests/test_plugin_screen.py` 의 두 시험이
+            #    판이 이 꼴을 못 봐서 `tests/test_screen_specs.py` 의 두 시험이
             #    남아 있었다(전량에서 붉어져서야 드러났다).
             if (isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Attribute)

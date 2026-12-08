@@ -1,0 +1,79 @@
+"""플러그인 제거 S01 — 표면 골든이 «빠짐» 을 무는지 (pytmux-800).
+
+수집기·판정은 `surface_golden.py` 한 벌이다. 여기서는 ① 지금 트리가 골든을 지나가는지
+② 골든이 플러그인 기여를 실제로 담았는지(공허한 골든이 아닌지) ③ 줄 하나를 빼는 진짜
+변경에 판정이 우는지(뮤테이션) ④ 허용 목록이 S03 몫을 넘지 않는지를 잰다.
+"""
+
+import harness  # noqa: F401  (경로 설정)
+import surface_golden as sg
+
+
+async def test_current_tree_passes_the_golden():
+    now = await sg.current_surface()
+    gone = sg.missing(sg.load_golden()["lines"], now)
+    assert not gone, (
+        "플러그인 제거 골든에서 줄이 빠졌다(허용 목록 밖) — 기능을 옮기다 흘렸거나 지웠다.\n"
+        "  정말 빼려는 것이면 사람 결정 뒤 surface_golden.ALLOWED_REMOVALS 에 올린다.\n"
+        + "\n".join("  - " + x for x in gone))
+
+
+async def test_golden_holds_plugin_contributions_not_just_core():
+    lines = set(sg.load_golden()["lines"])
+    # 플러그인마다 하나씩 — 레지스트리를 거쳐서만 나오는 줄들(공허 통과 방지).
+    must = {
+        "command:clock-mode", "menu:clock-mode", "menu:calendar-mode",
+        "command:capture-output", "command:mdir", "command:ncd",
+        "client-cap:blocks", "upstream-cap:blocks", "upstream-cap:claude",
+        "relay:set_prompt_clear", "action:prompt-clear->set_prompt_clear",
+        "plugin-opts:capture", "plugin-opts:ph_max_lines",
+        "plugin-state:pending_prompts", "status:claude_usage", "overview:tokens",
+        "setting-cat:Claude",
+    }
+    assert must <= lines, f"골든에 플러그인 기여가 빠졌다: {sorted(must - lines)}"
+    assert len(lines) >= 900, len(lines)
+
+
+async def test_baseline_counts_are_recorded():
+    base = sg.load_golden().get("baseline") or {}
+    for k in ("python_passed", "rust_passed"):
+        assert isinstance(base.get(k), int) and base[k] > 0, (k, base)
+
+
+async def test_dropping_a_plugin_bites():
+    """뮤테이션: 도구 표에서 clock 줄들을 빼고 다시 뽑으면 판정이 그 줄들을 이름으로 짚는다.
+
+    (pytmux-807 S08 — 명령·메뉴 줄의 출처가 레지스트리에서 정적 표 `TOOL_*` 로 옮겼다. 종전에는
+    레지스트리에서 clock 플러그인을 빼는 것이 같은 뮤테이션이었다.)"""
+    from pytmuxlib import clientutil as cu
+    clock = {"clock-mode", "open-clock", "close-clock"}
+    cmds = [c for c in cu.TOOL_COMMANDS if c[0] not in clock]
+    menu = [m for m in cu.TOOL_MENU_ITEMS if m[0] not in clock]
+    assert len(cmds) == len(cu.TOOL_COMMANDS) - 3 and len(menu) == len(cu.TOOL_MENU_ITEMS) - 1
+    with harness.patched(cu, TOOL_COMMANDS=cmds, TOOL_MENU_ITEMS=menu):
+        now = sg.static_surface()
+    golden = [x for x in sg.load_golden()["lines"]
+              if not x.startswith(("status", "opts", "plugin-", "overview"))]
+    gone = sg.missing(golden, now)
+    assert "command:clock-mode" in gone and "menu:clock-mode" in gone, gone
+    # 허용 목록에 올리면 지나간다 — 판정이 허용 목록을 실제로 읽는다.
+    assert not sg.missing(golden, now, allowed=frozenset(gone) | sg.ALLOWED_REMOVALS)
+
+
+async def test_dropping_a_core_line_bites():
+    """뮤테이션: 코어 표에서 명령 하나를 지우는 변경도 운다(플러그인만 재는 자가 아니다)."""
+    from pytmuxlib import clientutil as cu
+    victim = "settings"   # (종전 `plugins` 는 S03 이 걷었다)
+    cmds = [c for c in cu.COMMANDS if c[0] != victim]
+    assert len(cmds) == len(cu.COMMANDS) - 1
+    with harness.patched(cu, COMMANDS=cmds):
+        now = sg.static_surface()
+    assert f"command:{victim}" in sg.missing(sg.load_golden()["lines"], now)
+
+
+async def test_allowlist_is_only_s03s_lines():
+    assert sg.ALLOWED_REMOVALS <= sg.S03_PERMITTED, sorted(
+        sg.ALLOWED_REMOVALS - sg.S03_PERMITTED)
+    # 와이어 이름(D1)은 허용 후보조차 아니다.
+    assert not any(x.startswith(("plugin-opts:", "plugin-state:", "opts:plugin_opts"))
+                   for x in sg.S03_PERMITTED)

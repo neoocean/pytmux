@@ -27,8 +27,8 @@ import os
 
 import harness  # noqa: F401 (경로 설정)
 
-cc = importlib.import_module("pytmuxlib.plugins.claude-code.claude")
-sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+cc = importlib.import_module("pytmuxlib.claude.claude")
+sm = importlib.import_module("pytmuxlib.claude.servermixin")
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "claude")
 

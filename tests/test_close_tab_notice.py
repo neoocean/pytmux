@@ -69,7 +69,7 @@ def _server():
     srv.sessions = {}
     srv.clients = []
     srv.exit_empty = False
-    srv.plugins = SimpleNamespace(pane_closing=lambda *_: None)
+    # 패널 닫기의 기능 몫(pane_closing)은 코어가 직접 부른다(pytmux-808 S09) — 스텁 자리가 없다.
     return srv
 
 

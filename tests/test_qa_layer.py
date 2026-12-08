@@ -104,8 +104,8 @@ def test_fingerprint_survives_a_traceback_longer_than_the_display_cap():
     from qa import session as qa_session
 
     frames = "".join(
-        '  File "/Users/x/p4/playground/scripts/pytmux/pytmuxlib/plugins/'
-        'claude-code/tokensync.py", line %d, in some_function_name\n'
+        '  File "/Users/x/p4/playground/scripts/pytmux/pytmuxlib/'
+        'claude/tokensync.py", line %d, in some_function_name\n'
         '    up = client.push_limits()\n'
         '         ~~~~~~~~~~~~~~^^^^^^\n' % (800 + i) for i in range(12))
     rest = ":\n" + frames + "sqlite3.DatabaseError: database disk image is malformed\n"

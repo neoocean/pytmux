@@ -44,6 +44,11 @@ _ENV_KEYS = ("PYTMUX_HOME", "LOCALAPPDATA", "XDG_RUNTIME_DIR")
 
 def _load_driver():
     """스킬의 `driver.py` 를 파일 경로로 들인다(패키지가 아니라 스크립트다)."""
+    if not os.path.isfile(DRIVER):
+        # `.claude/` 는 gitignore 라 **git 미러(=CI)에는 없다** — p4 워크스페이스에서만 잰다
+        # (pytmux-773). 조용한 통과가 아니라 사유를 남긴 건너뜀이다.
+        from run import skip
+        skip("run-pytmux 스킬(.claude/)이 없는 트리 — git 미러는 .claude/ 를 안 싣는다")
     spec = importlib.util.spec_from_file_location("_rp_driver", DRIVER)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

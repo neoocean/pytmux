@@ -19,7 +19,9 @@ LC_* 를 못 받는(드문) sshd 면 표식이 전파되지 않아 원격 거부
 **Windows(#1.4 → pytmux-34 #8)**: 예전에는 `.cmd` 배치 래퍼를 깔았지만 cmd.exe 가
 `%*` 를 다시 파싱해 인자 안의 `&`·`|`·`%VAR%` 가 **로컬에서** 실행됐다(BatBadBut
 부류). 배치로는 인자를 재해석 없이 넘길 수 없어 Windows 는 래퍼를 깔지 않고 표식
-env 만 심는다 — 원격 중첩 거부의 전파만 열화한다.
+env 만 심는다 — 원격 중첩 거부의 전파만 열화한다. 자동 승격의 목적지(`pane._ssh_dest`)는
+래퍼 대신 서버가 **패널 셸 자손 ssh.exe 의 명령줄**(PEB)에서 얻는다(pytmux-796 ·
+`proc.ssh_argvs_in_tree` · `serverremote._nest_tree_dest`).
 
 표식 이름은 launcher.NEST_MARKER 와 동일해야 한다(여기 import 하면 순환이라 상수만 공유).
 """

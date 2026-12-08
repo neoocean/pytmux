@@ -2,14 +2,14 @@
 하이라이트 키 이동(사용자 요청 2026-06-18).
 
 claude-code 는 하이픈 패키지라 importlib 로 모듈을 가져온다(다른 플러그인 계약 테스트와
-동일 — test_plugin_usage_view 패턴). 헤드리스 Textual run_test 로 실제 화면을 띄워
+동일 — test_usage_view 패턴). 헤드리스 Textual run_test 로 실제 화면을 띄워
 위젯 region/렌더 줄을 검사한다."""
 import importlib
 
 import harness  # noqa: F401  (sys.path 주입)
 from harness import wait_until
 
-screens = importlib.import_module("pytmuxlib.plugins.claude-code.screens")
+screens = importlib.import_module("pytmuxlib.claude.screens")
 
 
 async def _wait_tklog(pilot, app, probe="#tklogtitle"):
@@ -682,7 +682,7 @@ async def test_xc_totals_shown_as_primary_sigma_with_cache():
     P6b: 캐시는 읽기(read)/쓰기(creation)를 **분리** 표기한다(의미·단가 상이)."""
     import importlib
     from harness import make_app, server_only, teardown
-    usagelog = importlib.import_module("pytmuxlib.plugins.claude-code.usagelog")
+    usagelog = importlib.import_module("pytmuxlib.claude.usagelog")
 
     xc = {"full": 9_900_000_000, "footer": 21000, "cache_read": 6_000_000,
           "cache_create": 2_000_000, "ratio": 471428.0}
@@ -715,7 +715,7 @@ async def test_no_xc_totals_falls_back_to_scrape_sigma():
     """구버전 서버/빈 usage_xc(xc_totals 없음) → 종전 스크랩 ~Σ 폴백(회귀 안전)."""
     import importlib
     from harness import make_app, server_only, teardown
-    usagelog = importlib.import_module("pytmuxlib.plugins.claude-code.usagelog")
+    usagelog = importlib.import_module("pytmuxlib.claude.usagelog")
     srv, task, sock = await server_only()
     try:
         app = make_app(sock, None, None)
@@ -738,7 +738,7 @@ async def test_remote_token_log_timeout_notice_only_when_pending():
     (want False) 더 새 요청이 떠 seq 가 어긋나면 무동작(옛 타이머가 새 요청/정상 응답을
     오염시키지 않음). _open_token_log 가 원격일 때만 set_timer 로 이 콜백을 건다."""
     from types import SimpleNamespace
-    cc = importlib.import_module("pytmuxlib.plugins.claude-code")
+    cc = importlib.import_module("pytmuxlib.claude")
     msgs = []
 
     def app(seq=5, want=True):
@@ -896,7 +896,7 @@ def test_the_gui_spec_titles_and_hints_are_the_canon_panels_words():
     (`screens.py` `pscreen.tklog_title2`·`pscreen.tklog_hint`)의 글과 **글자까지** 같다(두 로케일).
     종전에는 «(추정)» 이 빠졌고 꼬리줄의 차례(Esc 자리)가 갈렸다."""
     from pytmuxlib import i18n
-    importlib.import_module("pytmuxlib.plugins.claude-code.screenspec")   # 스펙 글 등록
+    importlib.import_module("pytmuxlib.claude.screenspec")   # 스펙 글 등록
     before = i18n.get_locale()
     wrong = []
     try:

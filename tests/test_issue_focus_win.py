@@ -152,8 +152,14 @@ def _redirect_origin(events):
     class Handler(http.server.BaseHTTPRequestHandler):
         def redirect(self):
             events.append((self.command, self.path))
+            # Drain the request body before replying. Closing a socket with unread
+            # received bytes aborts it (RST); on Windows that RST can reach the client
+            # before it reads the 302 and surfaces as WinError 10053 instead of the
+            # redirect this probe is about (~20% of runs before this read).
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self.send_response(302)
             self.send_header("Location", "/unexpected")
+            self.send_header("Content-Length", "0")
             self.end_headers()
 
         do_POST = redirect

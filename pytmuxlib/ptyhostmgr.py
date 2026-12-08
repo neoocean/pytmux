@@ -56,6 +56,11 @@ _CONNECT_POLL_CAP = 0.1
 # 실패해도 여기 있으면 다시 spawn 하지 않고 폴링으로 넘어간다 — host 하나만 뜬다.
 _spawned_hosts: set[str] = set()
 
+# sock_path → 이 프로세스가 **실제로** spawn_detached 로 띄운 host 의 pid(pytmux-829).
+# `_spawned_hosts` 는 「남이 띄우는 중이라 기다린다」(락 실패)일 때도 들어가므로 «내 것»
+# 판정에 못 쓴다. 부팅 실패 경로(`reap_unused_prespawned_host`)가 **내가 띄운 것만** 거둔다.
+_own_spawned_pid: dict[str, int] = {}
+
 
 def host_enabled() -> bool:
     v = (os.environ.get("PYTMUX_PTY_HOST") or "").strip().lower()
@@ -255,8 +260,10 @@ def _spawn_host(sock_path: str) -> bool:
         _spawned_hosts.add(sock_path)
         return True
     try:
-        proc.spawn_detached(argv, stderr_path=host_stderrfile(sock_path))
+        pid = proc.spawn_detached(argv, stderr_path=host_stderrfile(sock_path))
         _spawned_hosts.add(sock_path)
+        if isinstance(pid, int) and pid > 0:
+            _own_spawned_pid[sock_path] = pid
         return True
     except Exception as e:
         _release_spawn_lock(sock_path)
@@ -290,6 +297,77 @@ def prespawn_host(sock_path: str) -> None:
     if host_running(sock_path):
         return
     _spawn_host(sock_path)
+
+
+_REAP_PUBLISH_WAIT = 5.0     # 막 띄운 host 가 pidfile 을 게시할 때까지(인터프리터 기동 ~0.4s)
+_REAP_EXIT_WAIT = 3.0        # shutdown 을 보낸 뒤 실제로 내려갈 때까지
+
+
+def _wait_gone(pid: int, timeout: float) -> bool:
+    """내 자식 pid 가 timeout 안에 사라지면 True(timeout 0 = 지금 사라졌나).
+
+    Windows 는 핸들 대기(`_win_wait_dead`)로 잰다 — `is_alive` 는 tasklist 왕복이라 폴링에
+    못 쓴다. POSIX 는 좀비로 남으면 `kill(pid, 0)` 이 계속 살아 있다고 답하므로 내 자식인
+    김에 거둔다(WNOHANG)."""
+    if pty_backend.IS_WINDOWS:
+        return proc._win_wait_dead(pid, timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        with contextlib.suppress(ChildProcessError, OSError):
+            if os.waitpid(pid, os.WNOHANG)[0] == pid:
+                return True
+        if not proc.is_alive(pid):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+def reap_unused_prespawned_host(sock_path: str, *,
+                                publish_wait: float = _REAP_PUBLISH_WAIT,
+                                exit_wait: float = _REAP_EXIT_WAIT) -> bool:
+    """서버 부팅이 host 에 붙기도 전에 실패했을 때, **이 프로세스가 띄운** host 를 거둔다
+    (pytmux-829). 거뒀으면 True.
+
+    launcher 는 콜드 스타트를 겹치려고 `Server()` 를 만들기 **전에** host 를 띄운다(레버 H ·
+    `prespawn_host`). 그 뒤 `Server.__init__` 이 실패하면(예: `features.import_all()` 이 깨진
+    기능에서 터짐) 아무도 그 host 에 안 붙어, 고아 워치독 grace(60s) 또는 `kill-server --yes`
+    가 올 때까지 남았다.
+
+    ⛔ 겨냥은 **pid 로만**, 그것도 내가 `spawn_detached` 로 받은 pid 이고 그 host 가 pidfile
+    에 **같은 pid** 를 게시했을 때만이다. 이미 떠 있던 host(재시작 경로 — 사용자의 셸을 쥐고
+    있다)는 prespawn 이 건너뛰므로 여기 기록이 없어 손대지 않는다. 그 host 에 패널이 있으면
+    (누가 붙어 쓰는 중 · `idle_only`) 내리지 않는다."""
+    pid = _own_spawned_pid.pop(sock_path, None)
+    _spawned_hosts.discard(sock_path)
+    if pid is None:
+        return False
+    try:
+        deadline = time.monotonic() + publish_wait
+        while read_host_pid(sock_path) != pid:
+            if _wait_gone(pid, 0) or time.monotonic() >= deadline:
+                # 이미 죽었거나 끝내 «내 host» 임을 게시하지 않았다 — 확인 못 한 pid 는
+                # 죽이지 않는다(워치독 grace 가 남은 몫을 거둔다).
+                return False
+            time.sleep(0.05)
+        # 게시는 listen 뒤에 하므로(ptyhost.serve) 여기서는 붙을 수 있다. 질서 종료가 우선 —
+        # host 가 자기 port/token/pid 파일을 스스로 지운다.
+        sent = shutdown_host_sync(sock_path, idle_only=True)
+        if sent and _wait_gone(pid, exit_wait):
+            return True
+        if read_host_pid(sock_path) != pid:
+            return sent              # 그새 다른 host 가 게시했다 — 남의 것은 안 건드린다
+        if not sent:
+            return False             # 패널이 있다(누가 붙었다) — 쓰는 중인 host 는 안 죽인다
+        proc.terminate(pid, force=True)
+        if _wait_gone(pid, exit_wait):
+            with contextlib.suppress(OSError):   # 강제 종료는 제 pidfile 을 못 지운다
+                if read_host_pid(sock_path) == pid:
+                    os.unlink(host_pidfile(sock_path))
+            return True
+        return False
+    finally:
+        _release_spawn_lock(sock_path)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -446,6 +524,7 @@ async def ensure_connected(loop, sock_path: str
         # (_on_host_lost)로 이 함수가 다시 불릴 때 죽은 host 를 새로 띄울 수 있다
         # (가드가 남아 있으면 _spawn_host 가 no-op → 죽은 host 재기동 불가·회귀).
         _spawned_hosts.discard(sock_path)
+        _own_spawned_pid.pop(sock_path, None)   # 붙었다 = 더는 «안 쓴» host 가 아니다
         _release_spawn_lock(sock_path)
         return client
     # 2) 없으면 새로 띄우고(이미 prespawn 됐으면 재-spawn 안 함), 리슨이 뜰 때까지
@@ -478,4 +557,5 @@ async def ensure_connected(loop, sock_path: str
         # 성공/타임아웃 무관하게 가드 해제 — 다음 host-loss 재연결이 죽은 host 를
         # 새로 띄울 수 있게(가드는 prespawn→직후 콜드스타트 connect 의 1회 중복만 막는 용도).
         _spawned_hosts.discard(sock_path)
+        _own_spawned_pid.pop(sock_path, None)
         _release_spawn_lock(sock_path)      # spawn 직렬화 락도 여기서 푼다(R3)

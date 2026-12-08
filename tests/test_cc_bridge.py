@@ -29,12 +29,12 @@ import harness
 from harness import patched, server_only, teardown, wait_for
 from run import skip
 
-ccbridge = importlib.import_module("pytmuxlib.plugins.claude-code.ccbridge")
-ccsl = importlib.import_module("pytmuxlib.plugins.claude-code.ccsl")
-cc_plugin = importlib.import_module("pytmuxlib.plugins.claude-code")
-ns = importlib.import_module("pytmuxlib.plugins.claude-name-sync")
-CC = cc_plugin.PLUGIN
-NS = ns.PLUGIN
+ccbridge = importlib.import_module("pytmuxlib.claude.ccbridge")
+ccsl = importlib.import_module("pytmuxlib.claude.ccsl")
+cc_plugin = importlib.import_module("pytmuxlib.claude")
+ns = importlib.import_module("pytmuxlib.claude.namesync")
+CC = cc_plugin
+NS = ns
 
 
 def _tmp():
@@ -434,7 +434,7 @@ async def test_fresh_statusline_suppresses_the_probe_spawn():
         _drop(cc, pane.pane_key, _rec(pane.pane_key))
         before = srv._usage_probe_spawns
         # 억제가 깨져도 진짜 숨은 claude 는 안 뜨게 막아 둔다(그때는 아래 단언이 운다).
-        usageprobe = importlib.import_module("pytmuxlib.plugins.claude-code.usageprobe")
+        usageprobe = importlib.import_module("pytmuxlib.claude.usageprobe")
         with patched(usageprobe, query_usage=lambda *a, **k: None):
             u = await srv.refresh_usage()      # 즉시 다시 읽기 — 숨은 claude 를 안 띄운다
         assert u is srv._usage and u["source"] == "statusline"
@@ -466,16 +466,16 @@ async def test_old_session_observation_is_dropped_at_a_new_claude():
         shutil.rmtree(cc, ignore_errors=True)
 
 
-async def test_namesync_rules_export_follows_the_plugin():
+async def test_namesync_rules_export_follows_the_auto_switch():
     srv, task, sock, cc, sess, pane = await _bridged_server()
     try:
         srv._namesync_rules = [{"host": "", "os": "", "path": "/p", "keyword": "kw"}]
         ccsl.tick(srv)
         p = ccbridge.namesync_path(cc)
         assert json.load(open(p, encoding="utf-8")) == srv._namesync_rules
-        # 플러그인이 꺼지면(목록에서 빠지면) 파일을 지운다 — 훅은 아무것도 안 낸다.
-        with patched(srv.plugins, plugins=[x for x in srv.plugins.plugins
-                                           if x.name != "claude-name-sync"]):
+        # 자동 이름 동기가 꺼지면 파일을 지운다 — 훅은 아무것도 안 낸다(S13a: 종전의
+        # 「레지스트리 목록에서 빠지면」 갈래는 플러그인 목록이 없어져 이 스위치 하나로 모였다).
+        with patched(srv, namesync_auto=False):
             ccsl.tick(srv)
             assert not os.path.exists(p)
     finally:

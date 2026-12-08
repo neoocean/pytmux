@@ -198,7 +198,13 @@ async def test_version_command_opens_popup():
         #    `wait_mounted` 문서가 적어 둔 그 함정인데 이 호출부가 안 쓰고 있었다.
         scr = await wait_mounted(pilot, InfoScreen, child="#info ListItem")
         assert isinstance(scr, InfoScreen)
-        joined = " ".join(str(lbl.render()) for lbl in scr.query(Label))
+
+        def _joined():
+            return " ".join(str(lbl.render()) for lbl in scr.query(Label))
+        # 첫 줄이 아니라 **마지막 줄까지** 기다린다(pytmux-773 · CI windows 3.12: 줄은 차례로
+        # 붙는다 — `child` 하나가 보인 직후는 아직 `"version [x]"` 였다).
+        await wait_until(pilot, lambda: "서버 pid 42" in _joined() and "Textual" in _joined())
+        joined = _joined()
         assert "99999" in joined, joined          # 서버 CL 번호
         assert "p4:" not in joined, joined         # 접두사 제거
         assert "폴백" not in joined and "동기화된" not in joined, joined
@@ -210,10 +216,14 @@ async def test_version_command_opens_popup():
         # 업타임은 tick_cb 로 매 초 갱신된다 — 강제 tick 이 줄 수를 보존하며 라벨을
         # in-place 갱신(에러 없이 동작)하는지 확인. tick_cb 는 호출마다 현재 시각으로
         # 재계산하므로 줄 형식이 유지된다.
-        n0 = len(list(scr.query_one(ListView).children))
+        def _rows():
+            return len(list(scr.query_one(ListView).children))
+        n0 = _rows()
         scr._tick()
-        await pilot.pause(0.05)
-        n1 = len(list(scr.query_one(ListView).children))
+        # 고정 pause 대신 줄 수가 돌아오길 기다린다 — 같은 CI 회차에서 (7, 16) 이었다(갱신이
+        # 한 프레임 안에 안 끝난 창). 끝내 다르면 아래 단언이 그 값을 싣는다.
+        await wait_until(pilot, lambda: _rows() == n0)
+        n1 = _rows()
         assert n0 == n1, (n0, n1)
         joined2 = " ".join(str(lbl.render()) for lbl in scr.query(Label))
         assert "서버 pid 42" in joined2 and "p4:" not in joined2, joined2
@@ -2603,7 +2613,7 @@ async def test_token_log_usage_graphs():
     Sonnet 각각 라벨+막대+%+리셋). 요청: Claude /usage 의 사용률 바를 포함."""
     import importlib
     TokenLogScreen = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.screens").TokenLogScreen
+        "pytmuxlib.claude.screens").TokenLogScreen
     async def body(app, pilot, srv):
         recs = [{"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
                  "account": "me@x.org", "tokens": 100}]
@@ -2637,7 +2647,7 @@ async def test_token_amounts_aligned_by_magnitude():
     (단위 M/k 가 자릿수를 가려 우측정렬만으론 대소 비교가 어렵던 문제)."""
     import importlib
     TokenLogScreen = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.screens").TokenLogScreen
+        "pytmuxlib.claude.screens").TokenLogScreen
     # 단위 함수 단위 검증: 7.8M(7자리)=들여쓰기0, 103.1k(6자리)=1, 71.9k(5자리)=2.
     a = TokenLogScreen._tok_aligned
     assert a(7_800_000, 7) == "7.8M", repr(a(7_800_000, 7))
@@ -3209,20 +3219,30 @@ async def test_context_menu_pulldown_anchors_and_scrolls():
         await pilot.press("down")
         pane = menu.query_one("#menu-pane")
         bar = menu.query_one("#menu-bar")
-        assert pane.region.x == menu.query_one("#g_pane").region.x
-        assert pane.region.y == bar.region.bottom
-        assert pane.region.bottom <= app.size.height
+        g_pane = menu.query_one("#g_pane")
+        # 영역은 다음 배치가 끝나야 맞는다 — 읽기 전에 기다린다(pytmux-773 · CI windows 3.11·3.12
+        # 에서 빈 메시지로 붉었다). 실패하면 아래 단언이 잰 값을 싣는다.
+        await wait_until(pilot, lambda: pane.region.x == g_pane.region.x
+                         and pane.region.y == bar.region.bottom)
+        assert pane.region.x == g_pane.region.x, (pane.region, g_pane.region)
+        assert pane.region.y == bar.region.bottom, (pane.region, bar.region)
+        assert pane.region.bottom <= app.size.height, (pane.region, app.size)
         await pilot.press(*(["down"] * 9))
-        assert pane.highlighted_child.id == "m_kill_pane"
-        assert pane.scroll_y > 0
+        await wait_until(pilot, lambda: pane.highlighted_child is not None
+                         and pane.highlighted_child.id == "m_kill_pane" and pane.scroll_y > 0)
+        assert pane.highlighted_child.id == "m_kill_pane", pane.highlighted_child
+        assert pane.scroll_y > 0, pane.scroll_y
 
         await pilot.press("right", "right", "right", "right")
         lv = menu.query_one("#menu-pytmux")
+        g_pytmux = menu.query_one("#g_pytmux")
+        await wait_until(pilot, lambda: lv.display and lv.region.y == bar.region.bottom
+                         and lv.region.right == app.size.width)
         assert lv.display
-        assert lv.region.y == bar.region.bottom
-        assert lv.region.x < menu.query_one("#g_pytmux").region.x
-        assert lv.region.right == app.size.width
-        assert lv.region.bottom <= app.size.height
+        assert lv.region.y == bar.region.bottom, (lv.region, bar.region)
+        assert lv.region.x < g_pytmux.region.x, (lv.region, g_pytmux.region)
+        assert lv.region.right == app.size.width, (lv.region, app.size)
+        assert lv.region.bottom <= app.size.height, (lv.region, app.size)
     await _with_app(body, size=(48, 9))
 
 
@@ -5904,7 +5924,7 @@ async def test_hourly_spans_staircase_and_reset():
     또는 ≥5h 공백)이면 start=0 으로 되돌린다(요청 2026-06-17)."""
     import importlib
     TokenLogScreen = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.screens").TokenLogScreen
+        "pytmuxlib.claude.screens").TokenLogScreen
     f = TokenLogScreen._hourly_spans
     data = {
         "2026-06-17 09:00": 10,   # 첫 표본 → 0 부터
@@ -8073,13 +8093,12 @@ async def test_prompt_candidates_space_separator_and_plugin_cmds():
         await wait_until(pilot, lambda: "move-tab-left" in [n for n, _ in scr._cand])
         assert "move-tab-left" in [n for n, _ in scr._cand], scr._cand
 
-        # 공백으로 친 플러그인 명령: 'clock m' → clock-mode(clock 플러그인이 등록).
+        # 공백으로 친 도구 명령: 'clock m' → clock-mode(도구 표 `TOOL_COMMANDS` · S08).
         inp.value = "clock m"
         scr._refresh_cands()
-        await pilot.pause(0.05)
+        await wait_until(pilot, lambda: "clock-mode" in [n for n, _ in scr._cand])
         names = [n for n, _ in scr._cand]
-        if app.plugins and any("clock-mode" == n for n, *_ in app.plugins.commands):
-            assert "clock-mode" in names, names
+        assert "clock-mode" in names, names
 
         # 완성된 명령 + 실제 인자 → 정규화 입력이 어떤 명령 이름의 부분문자열도
         # 아니게 되어 후보가 사라지고(인자 입력 단계), 힌트가 대신 뜬다.

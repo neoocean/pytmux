@@ -27,10 +27,11 @@ from __future__ import annotations
 import asyncio
 import hmac
 import os
+import re
 import time
 
 from . import content as _content
-from . import ipc, sshwrap
+from . import featurecalls_life, ipc, sshwrap
 from .protocol import PROTO_VERSION, frame_msg, read_msg, write_frames, write_msg
 
 
@@ -155,10 +156,15 @@ _REMOTE_RELAY_ACTIONS = {
     # 이미 위에 있다. 업스트림이 자기 active 탭/패널을 리네임하고 status/layout 으로
     # 되돌아와 병합 탭바·패널 테두리에 반영된다.
     "rename_window",
-    # (Claude 토글 set_prompt_clear 과 토큰 조회 request_token_log 는
-    #  claude-code 플러그인 소유로 이전 — plugins.relay_actions() 로 기여한다. 코어는
-    #  아래 _remote_relay_actions() 에서 이 집합과 합집합한다. delete-to-disable:
-    #  플러그인 부재 시 그 액션들은 릴레이 목록에서 자동으로 빠진다.)
+    # 기능 액션(pytmux-809 S10 — 종전에는 기능이 `relay_actions` 로 기여하고 serverio 가
+    # 이 집합과 합집합했다. 기능은 늘 실리므로 그 간접을 걷고 여기 적는다 · 집합 내용 불변):
+    # claude — 활성 패널 단위 Claude 토글(set_prompt_clear) · 원격 토큰 팝업 조회
+    # (request_token_log · 원격 머신의 누계를 회신) · 프롬프트 점프(jump_prompt · 보이지도 않는
+    # 로컬 패널이 조용히 스크롤되는 §1.7-c 동형 버그 방지) · 토큰 동기화 등록(token_sync ·
+    # 보고 있는 원격 머신을 등록해야 한다 — 로컬을 대상으로 하려면 로컬 탭이나 셸 CLI).
+    "set_prompt_clear", "request_token_log", "jump_prompt", "token_sync",
+    # mdir — 원격 패널이면 원격 머신의 파일시스템을 보고 조작해야 한다.
+    "request_mdir_list", "request_mdir_op", "request_mdir_view", "request_mdir_arc",
     # ncd(Norton Change Directory) 디렉토리 트리 요청 — 원격 탭을 보는 중엔 그 **원격**
     # 머신의 cwd/디렉토리가 나와야 한다(제보 2026-06-17). 안 그러면 로컬 서버가
     # 자기 fs 의 cwd 를 회신해 "원격 보는데 로컬 디렉토리 트리" 버그가 난다. 업스트림이
@@ -249,6 +255,16 @@ def _link_name(host: str | None, endpoint: str | None,
     if not target:
         return None
     return f"{via}>{target}" if via else target
+
+
+_DENIED_USER_RE = re.compile(r"^([^@\s]+)@\S+?: Permission denied\b")
+
+
+def _denied_user(detail: str) -> str | None:
+    """ssh 거부 줄 `<user>@<host>: Permission denied (…)` 에서 **ssh 가 시도한 사용자**를
+    읽는다(pytmux-797). 그 꼴이 아니면 None — 사용자를 지어내지 않는다."""
+    m = _DENIED_USER_RE.match(detail.strip())
+    return m.group(1) if m else None
 
 
 def _pick_detail_line(text: str) -> str:
@@ -342,7 +358,7 @@ def _sanitize_claude_tail(text: str) -> str:
     return "\n".join(lines)
 
 
-# 상류 블록의 개별 필드 상한. 로컬 세그멘터(plugins/blocks)가 자기 값으로 자르지만
+# 상류 블록의 개별 필드 상한. 로컬 세그멘터(blocks)가 자기 값으로 자르지만
 # **그 상한은 상류를 구속하지 않는다** — 코어가 플러그인 상수를 import 하지 않도록
 # (delete-to-disable) 여기 따로 둔다. 값이 갈리면 상류가 더 큰 것을 보낼 뿐이므로
 # 여기가 더 관대해선 안 된다(플러그인 = 1024).
@@ -535,7 +551,46 @@ def _nest_host_match(dest: str, selfreport: str) -> bool:
     "그 패널의 ssh 1단 목적지 ≠ pytmux 를 친 머신"일 수 있다는 신호 — ack 하지 않아
     자동화만 포기한다(원격은 현행 거부 폴백, 오어태치 위험 0)."""
     h1, h2 = _nest_host_part(dest), _nest_host_part(selfreport)
-    return bool(h1) and bool(h2) and (h1.startswith(h2) or h2.startswith(h1))
+    if not h1 or not h2:
+        return False
+    if h1.startswith(h2) or h2.startswith(h1):
+        return True
+    # pytmux-796 실측: 목적지 `playground-host`(DNS 이름) vs 원격 `playground.local` — 접두가
+    # 안 맞아 ack 가 안 나갔다. 도메인을 뗀 **첫 마디**끼리 견주고, 한쪽이 다른 쪽에 `-`·`_` 로
+    # 이어진 꼴(`playground` ↔ `playground-host`)도 같은 호스트로 본다. 숫자 마디(IP)는 이
+    # 규칙을 안 탄다(`100.x` 목적지가 `100-…` 이름과 맞지 않게). 잘못 맞아도 붙는 곳은 이미 그
+    # 패널이 ssh 로 들어간 목적지다(attach 인자는 여전히 self-report 가 아니다 · §7).
+    l1, l2 = h1.split(".", 1)[0], h2.split(".", 1)[0]
+    if not l1 or not l2 or l1.isdigit() or l2.isdigit() or ":" in h1 or ":" in h2:
+        return False
+    if l1 == l2:
+        return True
+    short, long_ = sorted((l1, l2), key=len)
+    return long_.startswith(short) and long_[len(short)] in "-_"
+
+
+def _nest_tree_dest(argvs) -> tuple:
+    """패널 자손 ssh 들의 argv(`proc.ssh_argvs_in_tree`)에서 승격 목적지 `(dest, jump)` 를
+    고른다(pytmux-796 · Windows 에는 래퍼가 없어 `pane._ssh_dest` 가 빈다).
+
+    - `-W`(stdio 포워딩)가 붙은 ssh 는 **중계 도우미**다 — `ssh -J B C` 가 스스로 띄우는
+      `ssh -W C:22 B` 같은 것이라 목적지 후보에서 뺀다.
+    - 남은 후보의 `(dest, jump)` 가 **하나로 모일 때만** 그 값을 준다. 둘 이상으로 갈리면
+      (한 패널에서 ssh 를 겹쳐 띄운 경우 등) 고르지 않고 `("", "")` — 승격을 포기하고 원격은
+      종전 거부로 떨어진다(fail-closed · 오어태치 위험 0).
+    순수 함수 — 시험이 플랫폼과 무관하게 잰다."""
+    picks = set()
+    for argv in argvs or ():
+        if not argv:
+            continue
+        if any(str(x).startswith("-W") for x in argv[1:]):
+            continue
+        dest, jump = sshwrap.parse_dest_jump([str(x) for x in argv])
+        if dest:
+            picks.add((dest, jump))
+    if len(picks) != 1:
+        return "", ""
+    return next(iter(picks))
 
 
 # NEST 자동 승격에서 endpoint **직결**(ssh 미경유)을 허용할 로컬 목적지 판정.
@@ -764,6 +819,20 @@ class ServerRemoteMixin:
                             "rerr.relay_no_pytmux",
                             "중계 상자 {via} 에서 pytmux 를 찾지 못했습니다: {detail}",
                             via=via, detail=detail)
+                # 다중홉(via)이면 ssh 가 붙은 상대는 host 가 아니라 via 라 이 안내가 틀린다.
+                tried = (_denied_user(detail)
+                         if not via and "@" not in host else None)
+                if tried:
+                    # pytmux-797: 목적지에 사용자가 없고 ssh config 에도 `User` 가 없으면 ssh 는
+                    # **로컬 로그인 이름**으로 붙는다(Windows 상자의 `wjkim` → 맥의 `neoocean`).
+                    # 키는 멀쩡하고 사용자가 틀린 것이라 아래 «키 미설정» 안내는 엉뚱한 곳을
+                    # 가리킨다 — 거부 줄이 알려 준 사용자를 실어 고칠 길을 말한다.
+                    raise RemoteError(
+                        "rerr.handshake_perm_user",
+                        "stdio-proxy 핸드셰이크 실패: ssh 가 사용자 {user} 로 "
+                        "{host} 에 붙었다가 거부됐습니다 — `사용자@{host}` 로 "
+                        "지정하거나 ssh config 에 `Host {host}` 와 `User` 를 두세요",
+                        user=tried, host=host)
                 if "Permission denied" in detail:
                     # 비대화 ssh(BatchMode)는 비밀번호를 못 묻는다 — 패스워드 전용
                     # 호스트는 ControlMaster 로 인증된 연결을 공유하면 된다(§5). 키에
@@ -898,10 +967,10 @@ class ServerRemoteMixin:
         # 능력 광고(§10-13 페더레이션): 우리는 업스트림의 **클라이언트**다. 광고하지
         # 않으면 업스트림이 `blocks` 를 안 보내고, 원격 탭을 보는 네이티브 클라는
         # 로컬 탭에서만 블록이 보이는 비대칭을 겪는다. 광고는 **플러그인이 기여**하므로
-        # `plugins/blocks/` 를 지우면 이 키가 사라져 링크 바이트도 종전 그대로다
+        # `blocks/` 를 지우면 이 키가 사라져 링크 바이트도 종전 그대로다
         # (delete-to-disable 이 ssh 링크까지 간다). 값이 비면 키를 안 싣는다 —
         # 구 업스트림은 모르는 키를 무시하지만, 안 싣는 편이 계약이 더 또렷하다.
-        caps = self.plugins.upstream_caps()
+        caps = featurecalls_life.upstream_caps()
         if caps:
             hello["caps"] = caps
         if tok:
@@ -1867,7 +1936,7 @@ class ServerRemoteMixin:
 
     # ---- 전역 검색 팬아웃(pytmux-27 ②) ----
     # ⛔ **기다리는 쪽이 시한을 쥔다.** 옛 버전 상류는 `search_all` 을 몰라 테이블에서
-    # 떨어져 `_dispatch_plugin_cmd` 로 흐르고, 거기서 아무도 안 받으면 **회신이 아예
+    # 떨어져 무시되고(종전 `_dispatch_plugin_cmd` · 지금은 `_handle_cmd` 의 표 밖 갈래) **회신이 아예
     # 없다** — ①이 이 단계를 미룬 이유가 그것이었다. 무한 대기는 "검색을 쳤는데
     # 결과 판이 영영 안 열린다"가 되므로, 시한을 넘긴 상류는 결과에 **무응답으로
     # 적어서** 돌려준다(루트 CLAUDE.md 의 no silent caps). 시험이 이 값을 낮춰 쓴다.
@@ -2168,16 +2237,24 @@ class ServerRemoteMixin:
         보안 원칙(시나리오 §7): 패널 출력은 신뢰 경계 밖이다 — attach 인자는 절대
         self-report 를 쓰지 않고 **ssh 래퍼가 기록한 pane._ssh_dest 만** 쓴다(위조
         REQ 의 최대 피해 = 이미 신뢰·접속한 호스트로의 원치 않는 시점 attach).
+        래퍼가 없는 Windows 는 **그 패널 셸의 실제 자식 ssh.exe 명령줄**(OS 가 준 값)을
+        같은 등급의 출처로 쓴다(pytmux-796 · `_nest_tree_dest`).
         ack 가 가면 원격 launcher 는 위임 안내 후 exit 0, 어떤 가드에서든 무 ack 면
         원격은 타임아웃 후 현행 거부 메시지로 폴백한다(열화 없음)."""
         if not getattr(self, "nest_auto_attach", True):
             return                                   # 기능 OFF(㉢) → 무 ack
-        dest = getattr(pane, "_ssh_dest", "")
-        if not dest or not _nest_host_match(dest, selfreport):
-            return                                   # 목적지 미기록/2단 ssh 의심(㉣)
         now = time.monotonic()
         if now - getattr(pane, "_nest_req_ts", 0.0) < self._NEST_REQ_DEBOUNCE:
-            return
+            return                                   # 연타 — 프로세스 표도 안 훑는다
+        dest = getattr(pane, "_ssh_dest", "")
+        jump = getattr(pane, "_ssh_jump", "") or ""
+        if not dest:
+            # pytmux-796: 래퍼가 없는 Windows — 패널 셸 자손 ssh.exe 의 명령줄(OS 가 준
+            # 값이라 패널 출력으로 위조 불가)에서 목적지를 얻는다. 래퍼 기록이 있으면
+            # 그쪽이 이긴다(위 getattr). POSIX 에서는 ssh_argvs_in_tree 가 None 이다.
+            dest, jump = _nest_tree_dest(self._nest_tree_argvs(pane))
+        if not dest or not _nest_host_match(dest, selfreport):
+            return                                   # 목적지 미기록/2단 ssh 의심(㉣)
         pane._nest_req_ts = now
         sess = self._nest_pane_session(pane)
         if sess is None:
@@ -2187,10 +2264,18 @@ class ServerRemoteMixin:
                 pane.pty.write(sshwrap.NEST_ACK)     # "접수" — 결과는 notice
             except OSError:
                 pass
-        # `-J` 는 래퍼가 기록한 것만 쓴다(_ssh_dest 와 같은 provenance 게이트를 이미
-        # 통과한 값) — self-report 는 여기서도 안 믿는다.
-        self._spawn(self._nest_do_attach(
-            sess, dest, getattr(pane, "_ssh_jump", "") or None), "nest_attach")
+        # `-J` 는 래퍼가 기록한 것(또는 Windows 자식 ssh 명령줄의 것)만 쓴다 — 목적지와
+        # 같은 provenance 게이트를 이미 통과한 값. self-report 는 여기서도 안 믿는다.
+        self._spawn(self._nest_do_attach(sess, dest, jump or None), "nest_attach")
+
+    def _nest_tree_argvs(self, pane):
+        """패널 셸 자손 ssh 들의 argv(Windows 만 · 그 밖은 None). 시험이 갈아 끼우는 자리."""
+        try:
+            from . import proc
+            pid = self._pane_shell_pid(pane)
+            return proc.ssh_argvs_in_tree(pid) if pid >= 0 else None
+        except Exception:
+            return None
 
     def _nest_pane_session(self, pane):
         for sess in self.sessions.values():

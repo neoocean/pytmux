@@ -10,7 +10,7 @@ import os
 import time
 
 from . import content as _content
-from . import ipc, proc, ptyhostmgr, pty_backend, version
+from . import featurecalls_life, ipc, proc, ptyhostmgr, pty_backend, version
 from .model import Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
 from .ptyhostclient import _RemotePtyProcess
@@ -37,6 +37,68 @@ _ENDPOINT_HEAL_MIN_GAP = 1.0
 #: 토큰이 어긋나 보일 때 다시 보기 전의 숨 고르기(초). 새 주인은 `write_token` → bind →
 #: `os.replace` 차례로 엔드포인트를 가져가므로, 그 사이에 본 «어긋남»은 내 것이 아니다.
 _ENDPOINT_RECHECK_DELAY = 0.3
+
+# ── 플러그인 끄기 → 개별 옵션 이관 (pytmux-801 · 플러그인 제거 S02 · 요구 R5·R4) ──
+#
+# 플러그인 관리 팝업으로 끄던 «부르지 않아도 도는 동작» 을, 팝업이 사라진 뒤(S03)에도
+# 끈 채로 두기 위해 그 기능의 **개별 옵션**을 한 번 꺼 둔다. 결정 D2: 상시 동작만 이관하고,
+# Claude 연동 통째 끄기 옵션은 두지 않는다 — claude-code 는 패널에 무언가를 **써 넣는**
+# 개입 넷만 끈다(스캔·상태줄은 남는다). 불러야 뜨는 기능(ncd·mdir·clock …)은 이관할 것이
+# 없다 — S03 뒤로 명령이 다시 보이는 것은 릴리스 노트(S20) 몫이다.
+#
+# 값의 자리: 코어 키는 opts 최상위, 플러그인 소유 키는 `plugin_opts` 밑(그 플러그인의
+# server_opts_init 이 거기를 먼저 읽는다).
+#
+# 표에 없는 이름은 이관하지 않고 «이관함» 목록에도 안 올린다 — 표에 한 줄을 더하면 그
+# 이름은 다음 기동에 그때 이관된다(목록이 이름별이라서). 슬라이스 2 가 claude-prompt-history
+# (고정 바 `prompt_history_bar`)와 claude-name-sync(자동 통일 `namesync_auto`)를 더했다 —
+# 그래서 슬라이스 1 판으로 이미 한 번 기동한 사용자도 이 두 이름은 다음 기동에 이관된다.
+DISABLED_PLUGIN_MIGRATION = {
+    "claude-exit-bang": {"exit_bang": False},
+    "claude-prompt-history": {"prompt_history_bar": False},
+    "claude-name-sync": {"namesync_auto": False},
+    "ime-indicator": {"plugin_opts": {"ime_show": False}},
+    "blocks": {"plugin_opts": {"shell_integration": False}},
+    "rec": {"plugin_opts": {"capture": False}},
+    "claude-code": {"plugin_opts": {"claude_auto_retry": False,
+                                    "auto_token_on_exit": False,
+                                    "claude_auto_yes": False,
+                                    "claude_auto_redraw": "off"}},
+}
+
+#: opts.json 에서 «이미 이관한 플러그인 이름» 을 적는 키.
+MIGRATED_KEY = "disabled_plugins_migrated"
+
+
+def migrate_disabled_plugins(opts: dict) -> bool:
+    """`opts`(읽어 온 opts.json dict)를 제자리에서 이관한다. 바뀐 것이 있으면 True.
+
+    **멱등**: 이관한 이름은 `MIGRATED_KEY` 에 남고 다시는 손대지 않는다 — 사용자가 그 뒤
+    개별 옵션으로 다시 켠 값을 두 번째 기동이 덮지 않는다. `disabled_plugins` 는 읽기만
+    한다 — 이 함수가 그 키의 유일한 독자다(S03 부터 저장은 그 키를 떨군다)."""
+    disabled = opts.get("disabled_plugins")
+    if not isinstance(disabled, (list, tuple)):
+        return False
+    done = opts.get(MIGRATED_KEY)
+    done = [str(x) for x in done] if isinstance(done, (list, tuple)) else []
+    changed = False
+    for name in sorted({str(x) for x in disabled}):
+        spec = DISABLED_PLUGIN_MIGRATION.get(name)
+        if spec is None or name in done:
+            continue
+        for k, v in spec.items():
+            if k == "plugin_opts":
+                po = opts.get("plugin_opts")
+                if not isinstance(po, dict):
+                    po = opts["plugin_opts"] = {}
+                po.update(v)
+            else:
+                opts[k] = v
+        done.append(name)
+        changed = True
+    if changed:
+        opts[MIGRATED_KEY] = sorted(done)
+    return changed
 
 
 class ServerPersistMixin:
@@ -720,9 +782,10 @@ class ServerPersistMixin:
                 return None
             proc = self._pty_host.make_pane(hpid, cols, rows)
             pane = Pane(-1, -1, cols, rows,
-                        vt_parser=getattr(self, "vt_parser", "native"))
+                        vt_parser=getattr(self, "vt_parser", "native"),
+                        history_limit=getattr(self, "history_limit", None))
             # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
-            pane.osc_handler = self.plugins.pane_osc
+            pane.osc_handler = featurecalls_life.pane_osc
             pane.host_pane_id = hpid
             pane.pty = proc
             pane.import_state(ps)
@@ -750,9 +813,10 @@ class ServerPersistMixin:
             # 작업 보존 재시작으로 복원되는 패널도 현재 opts 의 VT 파서 백엔드를 따른다
             # (spawn_pane 과 동일 — 그러지 않으면 재시작 후 기존 패널만 pyte 로 남는다).
             pane = Pane(ps["child_pid"], fd, cols, rows,
-                        vt_parser=getattr(self, "vt_parser", "native"))
+                        vt_parser=getattr(self, "vt_parser", "native"),
+                        history_limit=getattr(self, "history_limit", None))
             # 셸 통합(OSC 133/7) 관찰자. 플러그인이 없으면 훅이 무동작이다.
-            pane.osc_handler = self.plugins.pane_osc
+            pane.osc_handler = featurecalls_life.pane_osc
             pane.pty = proc
             pane.import_state(ps)
             self._attach_reader(pane)
@@ -1023,7 +1087,7 @@ class ServerPersistMixin:
         for c in list(self.clients):
             self._spawn(self._send_to(c, dict(note)), "persist_notice")
         # 비-PTY fd(캡처 파일 등) 정리 — 새 이미지가 다시 연다. master fd 는 보존.
-        self.plugins.server_shutdown(self)   # REC 캡처 파일 닫기 등(plugins/rec)
+        featurecalls_life.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
         argv = proc.server_argv(self.sock_path) + ["--resume",
                                                    self.resume_state_path]
         # write_msg 가 flush 될 짧은 틈을 준 뒤 execv(같은 이벤트 루프 틱이 아님).
@@ -1069,7 +1133,7 @@ class ServerPersistMixin:
         끊는다(host 는 미전송 출력을 버퍼링→후속 서버가 flush)."""
         self.running = False
         self.remote_shutdown()
-        self.plugins.server_shutdown(self)        # REC 캡처 파일 닫기 등(패널 보존)
+        featurecalls_life.server_shutdown(self)        # REC 캡처 파일 닫기 등(패널 보존)
         for p in self._all_panes():
             if p.pty is not None:
                 try:
@@ -1212,7 +1276,7 @@ class ServerPersistMixin:
     # 저장 안 돼 다음 기동에 기본값으로 리셋되는 드리프트 버그가 났다(1-3 usage_refresh_sec).
     # 이제 save 는 이 튜플만 순회한다 — 여기에 추가하는 것이 곧 영속이다(load↔save 대칭은
     # test_server 의 라운드트립 테스트가 전 키에 대해 강제). 특수 처리가 필요한 키
-    # (disabled_plugins·remote_allowed_hosts·plugin_opts)는 아래에서 명시적으로 다룬다.
+    # (remote_allowed_hosts·plugin_opts)는 아래에서 명시적으로 다룬다.
     # Claude 전용 옵션(prompt_clear_message·claude_long_turn_sec·
     # claude_repeat_alert 등)은 코어에서 제거됐다 —
     # claude-code 플러그인이 server_opts_serialize 로 plugin_opts 밑에 영속한다(아래
@@ -1220,15 +1284,20 @@ class ServerPersistMixin:
     _PERSISTED_OPT_KEYS = (
         "single_border", "win_mouse_motion", "coalesce_repaints",
         "nest_auto_attach", "usage_refresh_sec", "vt_parser",
-        "window_size", "exit_empty",
+        "window_size", "exit_empty", "history_limit", "exit_bang",
+        "prompt_history_bar", "namesync_auto",
     )
 
     def _save_opts(self):
         try:
             with ipc.private_atomic(self.opts_path) as f:   # 0600(F5) + 원자교체(M5)
-                # 플러그인 관리(PLUGIN_MANAGER_SCENARIO): 비활성 플러그인 집합. 키가 한 번
-                # 생기면 default_enabled 시드 대신 이 값이 권위.
-                data = {"disabled_plugins": sorted(self.plugins.disabled)}
+                # `disabled_plugins` 는 더 쓰지 않는다(pytmux-802 S03 — 플러그인 단위 끄기
+                # 제거). 옛 파일에 있던 값은 기동 때 개별 옵션으로 이관됐고 여기서 떨어진다.
+                data = {}
+                # S02 이관 기록(pytmux-801) — 한 번 이관한 이름을 다시 이관하지 않게.
+                migrated = getattr(self, "_migrated_disabled_plugins", None)
+                if migrated:
+                    data[MIGRATED_KEY] = list(migrated)
                 for k in self._PERSISTED_OPT_KEYS:      # 단일 소스에서 자동 미러
                     data[k] = getattr(self, k)
                 # 리스트 값은 방어적 복사(외부에서 opts dict 를 재사용해도 안전).
@@ -1237,7 +1306,9 @@ class ServerPersistMixin:
                 # 플러그인 소유 설정(S5 토큰 모듈화 T3): claude-code 가 돌려준 설정
                 # (claude_auto_retry 등)을 plugin_opts 네임스페이스에 불투명하게 저장한다
                 # (코어는 키 의미 모름). 디렉토리 삭제 시 {} → 설정이 사라진다.
-                data["plugin_opts"] = self.plugins.server_opts_serialize(self)
+                data["plugin_opts"] = {
+                    **(getattr(self, "_plugin_opts_carry", None) or {}),
+                    **featurecalls_life.server_opts_serialize(self)}
                 json.dump(data, f)
         except OSError:
             pass

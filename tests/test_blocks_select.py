@@ -16,7 +16,8 @@ from textual.events import Key
 
 import harness
 from harness import make_app, server_only, teardown, wait_until
-from pytmuxlib.plugins.blocks.segment import row_span
+from pytmuxlib import clientfeatures
+from pytmuxlib.blocks.segment import row_span
 
 
 async def _with_app(coro, size=(60, 20)):
@@ -58,11 +59,11 @@ async def test_the_client_asks_the_server_for_blocks():
     광고했고, 그래서 서버는 프레임을 **한 바이트도** 안 보냈다 — 나머지가 다 있어도
     이 한 줄이 없으면 화면에 아무 일도 안 일어난다.
 
-    ★ 그 능력은 **플러그인이 싣는다**(`client_caps`). 코어 목록에 박으면 `blocks/` 를
-    지웠을 때 그리는 코드만 사라지고 대역폭은 남는다."""
-    from pytmuxlib import plugins, protocol
-    caps = plugins.get().client_caps()
-    assert "blocks" in caps, f"플러그인이 blocks 를 안 광고한다: {caps}"
+    ★ 그 능력은 **기능 쪽이 싣는다**(`clientfeatures.caps()` · 종전 `Registry.client_caps`).
+    코어 목록에 박으면 기능 코드와 대역폭의 소유가 갈린다."""
+    from pytmuxlib import clientfeatures, protocol
+    caps = clientfeatures.caps()
+    assert "blocks" in caps, f"기능 쪽이 blocks 를 안 광고한다: {caps}"
     assert "blocks" not in protocol.CLIENT_CAPS, (
         "코어 목록에 박으면 blocks/ 를 지워도 프레임이 계속 온다 — 플러그인이 실을 것")
 
@@ -80,7 +81,7 @@ async def test_esc_b_enters_the_mode_and_the_status_bar_says_so():
         assert app.mode == "block", "esc b 가 블록 모드를 안 세웠다"
         assert app._block_pick is not None
         segs = []
-        app.plugins.client_statusbar_badges(app, app.status, segs, 60, 0)
+        clientfeatures.statusbar_badges(app, app.status, segs, 60, 0)
         assert any("[block]" in s.text for s in segs), f"배지가 없다: {segs}"
         # 나가는 키 셋. ⚠ 재진입은 **팔레트 쪽 입구**로 한다 — `esc b` 를 다시 쓰면
         #    방금 나가며 누른 ESC 와 붙어 ESC 오토리핏 디바운스(`_ESC_DEBOUNCE`)에
@@ -481,7 +482,7 @@ async def test_deleting_the_plugin_leaves_no_stranded_mode():
         assert app.mode == "block"
         sent = []
         app.send_input = lambda data: sent.append(data)
-        with harness.patched(app.plugins, client_mode_key=lambda a, e: False):
+        with harness.patched(clientfeatures, mode_key=lambda a, e: False):
             await pilot.press("x")
         assert app.mode == "normal", "아무도 안 받았는데 모드가 남았다"
         assert sent == [], "모드를 푸는 그 키까지 셸에 찍혔다"
@@ -495,7 +496,7 @@ async def test_deleting_the_plugin_leaves_no_stranded_mode():
 # 정본에도 없던 표면이라 **정본에 먼저**(pytmux-185 · INV1) — GUI 는 같은 CL 에서
 # 같은 규칙(`proto::blocks::sticky_at`)으로 선다.
 
-from pytmuxlib.plugins.blocks.segment import sticky_at  # noqa: E402
+from pytmuxlib.blocks.segment import sticky_at  # noqa: E402
 
 _TWO = [{"cmd": "ls", "state": "done", "exit": 0, "start": 0, "end": 3},
         {"cmd": "make", "state": "running", "start": 4}]
@@ -550,10 +551,10 @@ async def test_clicking_the_sticky_bar_scrolls_to_that_prompt():
         app._composite()
         sent = []
         app.send_scroll = lambda pid, **kw: sent.append((pid, kw))
-        assert app.plugins.client_click(app, rect["x"] + 1, rect["y"], 1), "바 위 클릭을 안 먹었다"
+        assert clientfeatures.click(app, rect["x"] + 1, rect["y"], 1), "바 위 클릭을 안 먹었다"
         assert sent == [(pane, {"delta": 10 - 4})], sent
-        assert not app.plugins.client_click(app, rect["x"] + 1, rect["y"] + 1, 1), "바 밖을 먹었다"
-        assert not app.plugins.client_click(app, rect["x"] + 1, rect["y"], 3), "오른쪽 버튼을 먹었다"
+        assert not clientfeatures.click(app, rect["x"] + 1, rect["y"] + 1, 1), "바 밖을 먹었다"
+        assert not clientfeatures.click(app, rect["x"] + 1, rect["y"], 3), "오른쪽 버튼을 먹었다"
         # 코어 캔버스가 그 훅을 부른다 — 훅만 재면 배선을 지워도 통과한다(공허 통과).
         sent.clear()
         from textual import events
@@ -583,11 +584,8 @@ async def test_clicking_the_command_text_on_the_bar_scrolls_instead_of_copying()
         x = rect["x"] + text.index("build")
         # 대조군: 플러그인이 그 칸을 안 받는다고 치면 그 글자는 경로로 풀린다 — 이 장면이
         # 정말 밑줄 갈래를 밟는다는 증거다(안 밟으면 아래 단언은 공허하다).
-        app.plugins.client_hit = lambda *a: False
-        try:
+        with harness.patched(clientfeatures, hit=lambda *a: False):
             assert app.view._span_at(x, row) is not None, "장면이 경로 갈래를 못 밟는다"
-        finally:
-            del app.plugins.client_hit
         # 바 위는 밑줄 후보가 아니다(hover 밑줄도 같은 함수를 읽는다).
         assert app.view._span_at(x, row) is None, "바 글자에 경로 밑줄이 선다"
         sent, copied = [], []
@@ -608,7 +606,7 @@ async def test_summary_opens_a_read_panel_listing_the_blocks_with_the_same_badge
     """`summary` 는 활성 패널의 블록을 **읽는 판**(InfoScreen)으로 띄운다 — 네이티브 클라의
     `Screen::Summary` 와 같은 손(아무 키나 닫기 · ↑↓ 굴리기)이고 표식도 같은 표다
     (`proto::blocks::badge` — ok · err · ?? · ··· · … · ❯)."""
-    from pytmuxlib.plugins.blocks.clientside import _badge, summary_lines
+    from pytmuxlib.blocks.clientside import _badge, summary_lines
     assert _badge({"state": "done", "exit": 0}) == "ok"
     assert _badge({"state": "done", "exit": 2}) == "err"
     assert _badge({"state": "done"}) == "??"
@@ -643,10 +641,10 @@ async def test_summary_opens_a_read_panel_listing_the_blocks_with_the_same_badge
 
 async def test_blocks_message_normalizes_only_invalid_turn_fields():
     from types import SimpleNamespace
-    from pytmuxlib.plugins.blocks import clientside
+    from pytmuxlib.blocks import clientside
 
     app = SimpleNamespace()
-    clientside.attach_client(app)
+    clientside.init_client(app)
     valid = {"cmd": "a", "start": 0, "body": 1, "state": "turn",
              "turn_state": "responding", "clear_before": True, "history_id": 0}
     invalid = {"cmd": "b", "start": 2, "end": 5, "body": 5, "state": "turn",
@@ -722,7 +720,7 @@ async def test_band_press_picks_the_clicked_block_without_scrolling_or_copying()
         rect = next(p for p in app.layout["panes"] if p["id"] == pane)
         x, y = rect["x"] + 2, rect["y"]
         app._composite()
-        with patch.object(app.plugins, "client_hit", return_value=False):
+        with patch.object(clientfeatures, "hit", return_value=False):
             assert app.view._span_at(x, y) is not None
         assert app.view._span_at(x, y) is None
 
@@ -803,7 +801,7 @@ async def test_sticky_and_pinned_prompt_bars_win_over_block_bands():
         assert (pane, y) in app._block_bands or pane in app._block_sticky
         # 스티키 판정에 같은 시작 행이 걸치면 바가 비킨다. 바가 실제로 덮는
         # 행의 우선순위는 같은 프레임에 그린 바 표를 기준으로 잰다.
-        with patch("pytmuxlib.plugins.blocks.clientside.sticky_at", return_value=0):
+        with patch("pytmuxlib.blocks.clientside.sticky_at", return_value=0):
             app._composite()
         assert (pane, y) not in app._block_bands and (pane, y + 4) in app._block_bands
         assert "▲" in "".join(ch for ch, _ in app.view._cells[y][x:x + rect["w"]])

@@ -32,26 +32,36 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import importlib  # noqa: E402
-
-# claude-code 는 하이픈 디렉터리라 import 문법으론 못 부른다 — run.py 와 동일하게
-# importlib 로 로드(플러그인 물리 이전, S5 T5).
-transcript = importlib.import_module("pytmuxlib.plugins.claude-code.transcript")
-usagedb = importlib.import_module("pytmuxlib.plugins.claude-code.usagedb")
+from pytmuxlib.claude import transcript, usagedb  # noqa: E402
 
 
 def _resolve_db_path() -> str:
-    """서버와 동일 규칙으로 기본 DB 경로 해석(PYTMUX_TOKENS_DB > PYTMUX_HOME/db > 플러그인 db/)."""
+    """서버와 동일 규칙으로 기본 DB 경로 해석
+    (PYTMUX_TOKENS_DB > PYTMUX_HOME/db > 코드 옆 `ipc.TOKENS_DB_DIR` · pytmux-804)."""
     override = os.environ.get("PYTMUX_TOKENS_DB")
     if override:
         return override
     from pytmuxlib import ipc
     home = ipc.pytmux_home()
-    plugin_db = os.path.join(
-        os.path.dirname(transcript.__file__), "db", "claude-tokens.db")
     if home:
         return os.path.join(home, "db", "claude-tokens.db")
-    return plugin_db
+    return os.path.join(ipc.TOKENS_DB_DIR, "claude-tokens.db")
+
+
+def _migrate_like_server(db_path: str) -> None:
+    """기본 자리를 쓸 때는 서버와 **같은 이주**를 먼저 돈다(pytmux-804).
+
+    서버보다 이 스크립트가 먼저 새 자리(`ipc.TOKENS_DB_DIR`)에 빈 DB 를 만들면, 서버의
+    이주는 «이미 있다» 를 보고 건너뛰어 옛 자리의 이력이 영영 안 따라온다(오류 없이 둘로
+    갈라진다). 그래서 서버의 그 함수를 그대로 부른다 — 규칙은 한 벌이다."""
+    from pytmuxlib import ipc
+    from pytmuxlib.claude import servermixin as sm
+
+    class _Migrator(sm.ServerClaudeMixin):
+        def __init__(self):
+            self.sock_path = ipc.default_endpoint()     # 파일명 = claude-tokens.db
+
+    _Migrator()._migrate_legacy_db(db_path)
 
 
 def discover(args) -> list[str]:
@@ -82,6 +92,8 @@ def main() -> int:
         sys.stderr.write("[warn] 대상 트랜스크립트 없음 (--all 또는 --project 확인)\n")
         return 1
     db_path = args.db or _resolve_db_path()
+    if not args.db:
+        _migrate_like_server(db_path)
 
     conn = usagedb.connect(db_path if args.apply else ":memory:")
     before = usagedb.xc_count(conn)

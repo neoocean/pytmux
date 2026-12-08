@@ -24,15 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from pytmuxlib.model import Pane                              # noqa: E402
 from pytmuxlib.replay import render_pane_lines, read_capture  # noqa: E402
-
-# claude.py 는 플러그인 디렉토리(하이픈 포함)라 일반 import 불가 → 경로로 로드.
-import importlib.util                                          # noqa: E402
-
-_CLAUDE_PY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "pytmuxlib", "plugins", "claude-code", "claude.py")
-_spec = importlib.util.spec_from_file_location("_claude_audit", _CLAUDE_PY)
-claude = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(claude)
+from pytmuxlib.claude import claude                            # noqa: E402
 
 SYNC_END = b"\x1b[?2026l"
 SNAP_EVERY = 8192   # 2026 없는 로그: 이 바이트마다 스냅샷
@@ -182,7 +174,7 @@ def main():
         if (i + 1) % 25 == 0:
             print(f"  ... {i + 1}/{len(paths)}", file=sys.stderr)
 
-    with open(args.out, "w") as f:
+    with open(args.out, "w", encoding="utf-8") as f:   # Windows 기본 cp1252 로는 한글 스니펫에서 죽는다
         json.dump({"totals": totals, "kind_counts": kind_counts,
                    "results": results}, f, ensure_ascii=False, indent=1)
     print(f"files={totals['files']} claude_files={totals['claude_files']} "

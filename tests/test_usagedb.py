@@ -964,7 +964,7 @@ def _sweeper():
     """스윕 메서드만 빌려 쓰는 최소 객체 — 실 서버를 세우지 않는다."""
     import importlib
     mix = importlib.import_module(
-        "pytmuxlib.plugins.claude-code.servermixin").ServerClaudeMixin
+        "pytmuxlib.claude.servermixin").ServerClaudeMixin
 
     class _S(mix):
         def __init__(self):
@@ -1045,7 +1045,7 @@ async def test_the_cap_counts_what_it_reaps_not_what_it_looks_at():
     아래는 그 모양을 작게 재현한다 — 이름순 **앞**을 못 지우는 것으로 채우고,
     지울 것을 **뒤**에 둔다. 상한이 「본 개수」면 붉다."""
     import importlib
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
     d = tempfile.mkdtemp()
     old = time.time() - 30 * 86400
     try:
@@ -1139,7 +1139,7 @@ async def test_the_cap_still_bounds_the_work():
     """대조군 — 상한은 여전히 **한 회차가 태우는 일**을 묶는다(위 시험이 「상한을
     지웠다」로도 통과하지 않게)."""
     import importlib
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
     d = tempfile.mkdtemp()
     old = time.time() - 30 * 86400
     try:

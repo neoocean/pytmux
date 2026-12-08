@@ -79,8 +79,13 @@ def _sgr_params_from_raw(raw: str) -> list[int] | None:
         if head == "4":
             # 밑줄 스타일: 4:0 = 끄기(=24), 그 외(곱슬/이중 등) = 켜기(=4).
             val = sub[1] if len(sub) > 1 else ""
-            out.append(24 if val in ("0", "") else 4)
-        elif head in ("38", "48"):
+            if val in ("0", ""):
+                out.append(24)
+            elif val in ("1", "2", "3", "4", "5"):
+                out.append(ctrl.UL_KIND_BASE + int(val))   # 종류 보존(pytmux-784)
+            else:
+                out.append(4)
+        elif head in ("38", "48", "58"):
             kind = sub[1] if len(sub) > 1 else ""
             nums = [p for p in sub[2:] if p != ""]
             if kind == "5" and nums:
@@ -89,7 +94,6 @@ def _sgr_params_from_raw(raw: str) -> list[int] | None:
                 # 38:2:<colorspace>:r:g:b — colorspace 가 비어도 마지막 3개가 r,g,b.
                 out += [int(head), 2] + [min(int(n), 9999) for n in nums[-3:]]
             # 형식 불명 → 버림(잔해 방지).
-        # 58:(밑줄색) 등 pyte 미지원 → 버림.
     return out or None
 
 
@@ -130,8 +134,12 @@ class VTTokenizer:
     # 정상 CSI 는 SGR 체인을 포함해도 수백 B 이므로 4096 이면 자르지 않는다.
     _RAW_MAX = 4096
 
-    def __init__(self, screen, alt_hook=None, osc_hook=None):
+    def __init__(self, screen, alt_hook=None, osc_hook=None, kbd_hook=None):
         self.alt_hook = alt_hook
+        # kitty 키보드 프로토콜(pytmux-785 S1): ``kbd_hook(op, params)`` — op 는
+        # "push"|"pop"|"set"|"query"|"ris". 상태는 호출부(Pane)가 쥔다(메인/대체 화면
+        # 스택이 화면 객체가 아니라 패널 소유라서). 훅이 없으면 종전처럼 통째로 버린다.
+        self.kbd_hook = kbd_hook
         self.osc_hook = osc_hook
         self.use_utf8 = True
         self._dec = codecs.getincrementaldecoder("utf-8")("replace")
@@ -248,6 +256,8 @@ class VTTokenizer:
             # 흘리지만, 여기선 NEST DCS 누수 방지를 위해 삼킨다.
             self.state, self._str_esc = self._STRING, False
         else:
+            if ch == "c" and self.kbd_hook is not None:
+                self.kbd_hook("ris", [])   # RIS 는 키보드 모드 스택도 비운다
             self._escape.get(ch, self._noop)()
             self.state = self._GROUND
 
@@ -393,6 +403,15 @@ class VTTokenizer:
         if priv in ("<", ">", "=") and final == "m":
             return
         if priv in ("<", ">", "=", "?") and final == "u":
+            # kitty 키보드 프로토콜(https://sw.kovidgoyal.net/kitty/keyboard-protocol/):
+            # `CSI > f u` push · `CSI < n u` pop · `CSI = f ; m u` set · `CSI ? u` query.
+            hook = self.kbd_hook
+            if hook is not None:
+                try:
+                    args = [min(int(p or 0), 9999) for p in raw.split(";")] if raw else []
+                except ValueError:
+                    return   # 콜론 등 비정상 파라미터 — 통째로 버린다(글자로 새지 않게)
+                hook({">": "push", "<": "pop", "=": "set", "?": "query"}[priv], args)
             return
 
         # ① SGR(`m`): 콜론 서브파라미터를 직접 해석.

@@ -31,7 +31,10 @@ import os
 import time
 
 from . import content as _content
+from . import featurecalls_screens
+from . import featurecalls_io as _fio
 from . import foldview, issue_focus
+from .model import compile_search
 
 FULL = "full"
 HANDLED = "handled"
@@ -184,8 +187,27 @@ class ServerCmdMixin:
     async def _cmd_search(self, client, sess, msg):
         y0, y1 = msg.get("y0"), msg.get("y1")
         rows = (y0, y1) if type(y0) is int and type(y1) is int and y0 <= y1 else None
+        if await self._refuse_bad_search(client, msg.get("query")):
+            return
         self.search_pane(sess, msg.get("query"), msg.get("direction", "up"),
                          rows=rows, client=client)
+
+    async def _refuse_bad_search(self, client, q) -> bool:
+        """잘못된 정규식이면 죽지 않고 요청 클라에게 문구로 알리고 True(pytmux-789).
+
+        패널 검색(`search`)과 전역 검색(`search_all`)이 **같은 규칙·같은 문구**를 쓴다 —
+        한쪽만 정규식을 알면 같은 `re:…` 가 n/N 과 목록에서 다르게 읽힌다.
+        `_notice_msg` 로 짓는 까닭: 네이티브 클라는 `key` 를 못 읽고 **`i18n` 재료**로
+        자기 로케일 문구를 다시 짓는다(로케일 ⓑ) — 그 칸이 없으면 영어 GUI 에 한국어가 뜬다."""
+        if not (isinstance(q, str) and q):
+            return False
+        err = compile_search(q)[1]
+        if not err:
+            return False
+        await self._send_to(client, self._notice_msg(
+            "msg.search_bad_regex", "잘못된 정규식입니다: {err}",
+            severity="warn", err=err[:80]))
+        return True
 
     @_cmd("search_all", HANDLED)
     async def _cmd_search_all(self, client, sess, msg):
@@ -203,8 +225,16 @@ class ServerCmdMixin:
         받으므로(그때 `client` 는 그 페더레이션 링크다) 캐스케이드가 저절로 된다 —
         `hops` 가 고리에서 무한히 번지는 것을 막고, `_req_token` 은 물어본 쪽이
         자기 회신을 알아보는 표식이라 **그대로 돌려준다**(§4.1 릴레이 라우팅 규약.
-        테이블 디스패치에는 `_dispatch_plugin_cmd` 의 echo 가 없어 여기서 한다)."""
+        코어 줄의 테이블 디스패치에는 echo 가 없어 여기서 한다 — 회신형 기능 줄은 공용
+        `_send_request_reply` 가 같은 일을 한다)."""
         q = str(msg.get("query", ""))
+        # 잘못된 정규식은 훑지도 중계하지도 않는다 — 알림 한 줄로 끝(`search_all_panes`
+        # 가 strip 한 것과 같은 글로 잰다). ⚠ 다운스트림이 **중계한** 요청(`_req_token`)
+        # 은 예외다: 저쪽은 회신을 기다리고 있으니 알림 대신 빈 목록으로 답한다(새 버전
+        # 다운스트림은 같은 판정으로 애초에 안 보낸다 — 구버전만 여기 닿는다).
+        if msg.get("_req_token") is None and await self._refuse_bad_search(
+                client, q.strip()):
+            return
         limit = _int(msg.get("limit"), 0)
         res = await (self.search_all_panes(sess, q, limit=limit) if limit > 0
                      else self.search_all_panes(sess, q))
@@ -354,7 +384,7 @@ class ServerCmdMixin:
                  .get(name) or {}).get(pane)
         if state is None:
             return          # 안 켜진 오버레이 — 늦게 온 클릭이다(조용히 버린다)
-        self.plugins.plugin_overlay_action(
+        featurecalls_screens.plugin_overlay_action(
             self, sess, {"name": name, "pane": pane,
                          "do": msg.get("do"), "state": state})
         client._cells_at = 0.0
@@ -378,8 +408,9 @@ class ServerCmdMixin:
         고른 이름을 그냥 보내고, 서버가 순서대로 시도한다:
 
         1. `plugin_command_action` — 플러그인이 이름을 **액션과 인자로 옮긴다**.
-        2. 그 액션을 평소 길로 디스패치한다: **코어 표 먼저**, 없으면 플러그인
-           `server_command`.
+        2. 그 액션을 평소 길로 디스패치한다: `_CMD_TABLE`. 기능이 받는 액션도 이제 이 표의
+           줄이다(pytmux-809 S10 · 파일 끝 「기능 명령」) — 종전의 「표 → 플러그인
+           `server_command`」 두 단계가 표 하나가 됐다.
         3. 그래도 아니면 `plugin_open` 과 **같은 길** — 화면 스펙을 묻는다(없으면
            그쪽이 알림으로 알린다. 조용한 누락은 상습 결함이다 · 설계 §8-5).
 
@@ -389,7 +420,7 @@ class ServerCmdMixin:
         """
         name = str(msg.get("name", ""))
         args = [a for a in (msg.get("args") or []) if a != ""]
-        got = self.plugins.plugin_command_action(name, args)
+        got = _fio.plugin_command_action(name, args)
         if got is not None:
             action, kw = got
             entry = _CMD_TABLE.get(action)
@@ -397,12 +428,6 @@ class ServerCmdMixin:
                 handler, disp = entry
                 r = await handler(self, client, sess, kw)
                 return r if disp == DYNAMIC else disp
-            disp = self.plugins.server_command(self, client, sess, action, kw)
-            if disp is not None:
-                if disp == "broadcast":
-                    self._broadcast_session(sess)
-                    return FULL
-                return FULL if disp == "send_full" else HANDLED
         await self._plugin_screen_reply(client, sess, {
             "do": "open", "name": name, "args": args,
         })
@@ -459,7 +484,7 @@ class ServerCmdMixin:
         if req["state"] is None:
             # 옛 판 클라 객체(테스트 스텁 등) — 상태 없는 화면은 그대로 돈다.
             req["state"] = {}
-        resp = self.plugins.plugin_screen(self, sess, req)
+        resp = featurecalls_screens.plugin_screen(self, sess, req)
         if inspect.isawaitable(resp):
             resp = await resp
         if not isinstance(resp, (dict, list)):
@@ -468,7 +493,7 @@ class ServerCmdMixin:
             await self._send_to(client, {
                 "t": "notice", "sev": "warn",
                 "key": "msg.plugin_screen_missing", "kw": {"name": name},
-                "text": f"{name}: 이 플러그인은 화면 스펙을 제공하지 않습니다",
+                "text": f"{name}: 이 기능은 화면 스펙을 제공하지 않습니다",
             })
             return
 
@@ -487,7 +512,7 @@ class ServerCmdMixin:
             if not (isinstance(r, dict) and r.get("t") == "plugin_screen_close"
                     and r.get("input")):
                 continue
-            for extra in self.plugins.plugin_screen_closed(self, sess, req, r):
+            for extra in featurecalls_screens.plugin_screen_closed(self, sess, req, r):
                 # 느린 일(파일시스템)은 awaitable 로 온다 — `plugin_screen` 과 같은 규약.
                 try:
                     if inspect.isawaitable(extra):
@@ -520,7 +545,7 @@ class ServerCmdMixin:
             start, enabled = msg.get("start"), msg.get("folded")
             if type(start) is not int or type(enabled) is not bool:
                 return
-            blocks = self.plugins.pane_blocks(pane) or []
+            blocks = _fio.pane_blocks(pane) or []
             block = next((r for r in foldview.block_ranges(blocks, total)
                           if r[0] == start), None)
             if block is None:
@@ -896,20 +921,34 @@ class ServerCmdMixin:
         # 없음. value=None 이면 반전(클라 toggle).
         self.set_exit_empty(msg.get("value"))
 
+    @_cmd("set_exit_bang", FULL)
+    async def _cmd_set_exit_bang(self, client, sess, msg):
+        # Claude 입력칸 `exit!` 처리 토글(pytmux-801) — 서버 입력 경로의 동작이라 렌더
+        # 변화 없음. FULL 재동기는 설정 화면 현재값(status.exit_bang)을 위해서다.
+        self.set_exit_bang(msg.get("value"))
+
+    @_cmd("set_prompt_history_bar", FULL)
+    async def _cmd_set_prompt_history_bar(self, client, sess, msg):
+        # Claude 패널 고정 프롬프트 바(pytmux-801) — 클라가 그리는 바라 FULL 재동기가 곧
+        # 반영이다(status.prompt_history_bar).
+        self.set_prompt_history_bar(msg.get("value"))
+
+    @_cmd("set_namesync_auto", FULL)
+    async def _cmd_set_namesync_auto(self, client, sess, msg):
+        # 디렉터리별 이름 자동 통일(pytmux-801) — 서버 스캔의 동작이라 렌더 변화 없음.
+        # FULL 재동기는 설정 화면 현재값(status.namesync_auto)을 위해서다.
+        self.set_namesync_auto(msg.get("value"))
+
+    @_cmd("set_history_limit", FULL)
+    async def _cmd_set_history_limit(self, client, sess, msg):
+        # tmux history-limit 동형(pytmux-789) — 새 패널부터 발효, 서버가 접어 영속한다.
+        self.set_history_limit(msg.get("value"))
+
     @_cmd("set_vt_parser", FULL)
     async def _cmd_set_vt_parser(self, client, sess, msg):
         # VT 파서 백엔드("pyte"|"native") 선택. 재시작 시 발효(라이브 패널 즉시
         # 변화 없음) — 서버가 opts.json 영속. 클라가 발효 시점을 안내한다.
         self.set_vt_parser(msg.get("value"))
-
-    @_cmd("set_plugin_enabled", HANDLED)
-    async def _cmd_set_plugin_enabled(self, client, sess, msg):
-        # 플러그인 관리 팝업 토글(PLUGIN_MANAGER_SCENARIO). disabled 갱신·영속 후
-        # 전 클라에 새 status(disabled_plugins) 방송 — 각 클라가 자기 레지스트리에
-        # 반영해 명령/훅이 즉시 빠지거나 돌아온다.
-        self.set_plugin_enabled(str(msg.get("name", "")), msg.get("on"))
-        self._broadcast_session(sess)
-        await self._send_full(client)
 
     # ── 윈도우 / 세션 종료 ───────────────────────────────────────────────
     @_cmd("kill_window", HANDLED)
@@ -989,3 +1028,123 @@ class ServerCmdMixin:
     async def _cmd_restart_server(self, client, sess, msg):
         # 작업 보존 재시작(re-exec). 셸/PTY 보존(docs/internal/RESTART_SCENARIO.md).
         self.restart_server()
+
+
+# ── 기능 명령(pytmux-809 S10) ─────────────────────────────────────────────────
+#
+# 종전에는 표에 없는 action 이 `serverio._dispatch_plugin_cmd` 로 떨어져 레지스트리 훅 둘
+# (`server_command` → `handle_server_request`)을 탔고, 응답 방식은 훅이 돌려준 **지시 문자열**이
+# 정했다 — 표가 데이터로 선언하는 코어 명령과 같은 일을 하는 길이 둘이었다. 이제 기능 액션도 이
+# 표의 정식 줄이고 응답 방식을 **여기서 선언한다**(주인 함수는 `featurecalls_io`):
+#
+#   'handled'   → HANDLED
+#   'send_full' → FULL
+#   'broadcast' → FULL + 핸들러가 먼저 `_broadcast_session(sess)` (종전 `_dispatch_plugin_cmd`
+#                 와 같은 차례 — 세션 전 클라에 새 권위값 status, 그다음 요청 클라 full)
+#   DYNAMIC     → 기능이 실행 시점에 위 셋 중 하나를 정한다(`ph_scroll_to`: 점프 성공이면
+#                 broadcast, 실패면 알림만 보내고 handled)
+#
+# 기능 쪽 `server_command` 는 여전히 지시를 돌려준다(그 모양은 S13 에서 걷는다). 핸들러는 그
+# 지시가 표의 선언과 **같은지** 잰다 — 어긋나면 DYNAMIC 의 잘못된 반환과 같은 이유로 던진다
+# (조용히 넘기면 "응답을 아예 안 보냄"이라는 새 침묵 경로가 된다 · handle_client 가 잡아
+# error.log 에 남기고 세션은 유지된다).
+#
+# 회신형(종전 `handle_server_request`)은 HANDLED 이고 회신을 `_send_request_reply` 로 보낸다.
+# 원격 보기에서 상류로 중계되는 기능 액션(8개)은 `serverremote._REMOTE_RELAY_ACTIONS` 에 적혀
+# 있다 — 중계 판정은 표보다 **먼저**(serverio `_handle_cmd`) 일어난다.
+
+_DIRECTIVE_DISP = {"handled": HANDLED, "send_full": FULL, "broadcast": FULL}
+
+#: (action, 선언한 지시 또는 DYNAMIC, 주인 함수 `featurecalls_io.*_command`)
+_FEATURE_COMMANDS = (
+    # claude — 권한모드 팝업·토큰 동기화·자동 개입 토글·프롬프트 점프·/clear 큐
+    ("set_claude_perm_mode", "handled", _fio.claude_command),
+    ("token_sync", "handled", _fio.claude_command),
+    ("set_auto_token_on_exit", "send_full", _fio.claude_command),
+    ("set_claude_auto_redraw", "send_full", _fio.claude_command),
+    ("set_claude_auto_retry", "send_full", _fio.claude_command),
+    ("set_claude_auto_yes", "send_full", _fio.claude_command),
+    ("set_claude_turn_warn", "broadcast", _fio.claude_command),
+    ("refresh_usage", "send_full", _fio.claude_command),
+    ("set_token_debug", "broadcast", _fio.claude_command),
+    ("jump_prompt", "send_full", _fio.claude_command),
+    ("set_prompt_clear", "send_full", _fio.claude_command),
+    ("set_prompt_clear_message", "handled", _fio.claude_command),
+    ("pc_queue_add", "send_full", _fio.claude_command),
+    ("pc_queue_clear", "send_full", _fio.claude_command),
+    # prompthistory — 미리보기 줄 수 · 이력 점프
+    ("set_ph_max_lines", "broadcast", _fio.prompthistory_command),
+    ("ph_scroll_to", DYNAMIC, _fio.prompthistory_command),
+    # ime — 한/영 배지 토글
+    ("set_ime_indicator", "broadcast", _fio.ime_command),
+    # blocks — 셸 통합 자동 주입 끄기(pytmux-791)
+    ("set_shell_integration", "broadcast", _fio.blocks_command),
+    # rec — PTY 출력 캡처 토글
+    ("set_capture", "send_full", _fio.rec_command),
+)
+
+#: (action, 주인 함수 `featurecalls_io.*_request`) — 회신 dict · awaitable · None(회신 없음).
+_FEATURE_REQUESTS = (
+    ("request_token_log", _fio.claude_request),
+    ("namesync_get", _fio.namesync_request),
+    ("namesync_set", _fio.namesync_request),
+    ("claude_list_sessions", _fio.resume_request),
+    ("claude_resume_session", _fio.resume_request),
+    ("request_mdir_list", _fio.mdir_request),
+    ("request_mdir_op", _fio.mdir_request),
+    ("request_mdir_view", _fio.mdir_request),
+    ("request_mdir_arc", _fio.mdir_request),
+    ("request_nc_list", _fio.ncd_request),
+    ("request_nc_find", _fio.ncd_request),
+    ("request_p4_changes", _fio.p4changes_request),
+    ("request_p4_describe", _fio.p4changes_request),
+)
+
+
+async def _send_request_reply(self, client, msg, resp):
+    """회신형 기능 요청의 회신을 요청 클라에게 보낸다(종전 `_dispatch_plugin_cmd` 뒷절 그대로).
+
+    - awaitable(코루틴/Future)이면 여기서 기다린다 — mdir·ncd·p4 는 파일시스템·서브프로세스를
+      executor 로 넘겨 단일 asyncio 루프가 멎지 않게 한다.
+    - None 이면 보내지 않는다(`claude_resume_session` 처럼 부수효과만 있는 요청).
+    - 원격 페더레이션 §4.1: 릴레이된 요청이 `_req_token` 을 실어 왔으면 회신에 echo 한다 —
+      다운스트림 `_remote_reader` 가 요청한 그 클라에만 전달한다."""
+    import inspect
+    if inspect.isawaitable(resp):
+        resp = await resp
+    if resp is None:
+        return
+    if isinstance(resp, dict) and msg.get("_req_token") is not None:
+        resp["_req_token"] = msg["_req_token"]
+    await self._send_to(client, resp)
+
+
+def _feature_command(action, declared, call):
+    disp = DYNAMIC if declared == DYNAMIC else _DIRECTIVE_DISP[declared]
+
+    async def handler(self, client, sess, msg):
+        directive = call(self, client, sess, action, msg)
+        if directive not in _DIRECTIVE_DISP or (declared != DYNAMIC and directive != declared):
+            raise RuntimeError(
+                f"기능 명령 {action} 이 표의 선언 {declared!r} 와 다른 지시 {directive!r} 반환")
+        if directive == "broadcast":
+            self._broadcast_session(sess)   # 세션 전 클라에 새 권위값 status
+        return _DIRECTIVE_DISP[directive]   # DYNAMIC 일 때만 디스패처가 읽는다
+
+    handler.__name__ = handler.__qualname__ = f"_cmd_{action}"
+    _cmd(action, disp)(handler)
+
+
+def _feature_request(action, call):
+    async def handler(self, client, sess, msg):
+        await _send_request_reply(self, client, msg, call(self, sess, action, msg))
+
+    handler.__name__ = handler.__qualname__ = f"_cmd_{action}"
+    _cmd(action, HANDLED)(handler)
+
+
+for _action, _declared, _call in _FEATURE_COMMANDS:
+    _feature_command(_action, _declared, _call)
+for _action, _call in _FEATURE_REQUESTS:
+    _feature_request(_action, _call)
+del _action, _declared, _call

@@ -142,9 +142,20 @@ def test_the_server_never_bare_creates_a_task():
     #   `self.loop.create_task(...)`(serverpty·serverio·serverremote 넷)와 플러그인의 서버
     #   절반(`servermixin`·`screenspec`)이 게이트 밖이었다 — 같은 결함이 다섯 자리에 살아
     #   있었다. 이제 **누구의** `create_task` 든 값이 안 쓰이면 문다.
-    paths = sorted(_ROOT.glob("pytmuxlib/server*.py")) + sorted(
-        _ROOT.glob("pytmuxlib/plugins/*/servermixin.py")) + sorted(
-        _ROOT.glob("pytmuxlib/plugins/*/screenspec.py"))
+    #   기능 패키지는 `plugins/` 밖으로도 이사했으니(pytmux-805 S06) 목록은 정본
+    #   `features.FEATURE_PACKAGES`(= `harness.FEATURE_MODULES`)에서 뽑는다 — 디렉터리 glob
+    #   으로는 이사한 패키지(rec 등)가 조용히 빠진다.
+    from pytmuxlib import features as _features
+    assert sorted(harness.FEATURE_MODULES.values()) == sorted(_features.FEATURE_PACKAGES), \
+        "harness.FEATURE_MODULES 가 features.FEATURE_PACKAGES 와 어긋났다 — 모집단이 줄었다"
+    feature_dirs = [pathlib.Path(harness.feature_dir(n)) for n in harness.FEATURE_MODULES]
+    server_files = sorted(_ROOT.glob("pytmuxlib/server*.py"))
+    feature_files = sorted(
+        d / fn for d in feature_dirs for fn in ("servermixin.py", "screenspec.py")
+        if (d / fn).exists())
+    assert any(p.parent.name == "rec" for p in feature_files), \
+        "이사한 패키지(rec)의 서버 파일을 못 찾았다 — 오라클이 공허하다"
+    paths = server_files + feature_files
     for path in paths:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):

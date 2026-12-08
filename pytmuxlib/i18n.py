@@ -290,8 +290,6 @@ register({
         "dialog.restart_yes": "재시작",
         "dialog.status_title": "상태",
         "dialog.status_tab_server": "서버",
-        "plugins.title": "플러그인 관리",
-        "plugins.hint": "Space/Enter 토글 · Esc 닫기 · 서버 기여 플러그인은 재시작에 완전 반영",
     },
     "en": {
         "dialog.kill_pytmux_msg": "Closing this tab will quit pytmux (all shells end). Close?",
@@ -310,8 +308,6 @@ register({
         "dialog.restart_yes": "Restart",
         "dialog.status_title": "Status",
         "dialog.status_tab_server": "Server",
-        "plugins.title": "Plugin manager",
-        "plugins.hint": "Space/Enter toggle · Esc close · server-contributed plugins fully apply on restart",
     },
 })
 
@@ -389,7 +385,7 @@ register({
         "setcat.입력": "입력/키",
         "setcat.동작": "동작",
         "setcat.상태줄": "상태줄",
-        "setcat.고급": "고급/플러그인",
+        "setcat.고급": "고급/기능",
         # '키' 탭(읽기 전용 키 레퍼런스 — `_build_keys_category`). 종전엔 이 줄이 없어
         # en 로케일에서도 '키'가 그대로 샜다(pytmux-592 에서 짝을 채웠다).
         "setcat.키": "키",
@@ -414,6 +410,7 @@ register({
         "setting.default-path": "새 패널 시작 경로",
         "setting.claude-command": "Claude 탭 실행 명령(esc c)",
         "setting.set-titles": "터미널 제목 설정",
+        "setting.desktop-notify": "OS 알림(벨·Claude 턴 끝)",
         "setting.status-interval": "상태줄 갱신 주기(초)",
         "setting.automatic-rename": "탭 자동 이름",
         "setting.monitor-activity": "활동 모니터",
@@ -422,18 +419,22 @@ register({
         "setting.coalesce-repaints": "리페인트 합치기",
         "setting.nest-auto-attach": "중첩 자동 승격",
         "setting.exit-empty": "세션 0개 시 종료",
+        "setting.exit-bang": "Claude exit! 로 탭 닫기",
+        "setting.shell-integration": "셸 통합 자동 주입",
+        "setting.prompt-history-bar": "Claude 최근 프롬프트 고정 바",
+        "setting.namesync-auto": "Claude 이름 자동 통일(namesync)",
         "setting.vt-parser": "VT 파서 백엔드",
         # 종전에는 이 셋이 없어 설정 판이 옵션 키 그대로 떴다(pytmux-660) — GUI 가 쓰던 글을 정본에 싣는다.
         "setting.ambiguous-width": "모호폭 문자 처리",
         "setting.win-mouse-motion": "Windows 마우스 이동 추적",
         "setting.window-size": "창 크기 규칙",
+        "setting.history-limit": "스크롤백 행 수(새 패널부터)",
         "setting.status-left": "상태줄 왼쪽 포맷",
         "setting.status-right": "상태줄 오른쪽 포맷",
         "setting.status-bg": "상태줄 배경색",
         "setting.status-fg": "상태줄 글자색",
         # (setting.token-saver/model/token-log 는 claude-code 플러그인이
         #  i18n.register 로 등록 — 'Claude' 설정 카테고리 이전, delete-to-disable.)
-        "setting.plugins": "플러그인 관리…",
         "setting.list-keys": "키 바인딩 목록…",
     },
     "en": {
@@ -502,7 +503,7 @@ register({
         "setcat.입력": "Input/Keys",
         "setcat.동작": "Behavior",
         "setcat.상태줄": "Status bar",
-        "setcat.고급": "Advanced/Plugins",
+        "setcat.고급": "Advanced/Features",
         "setcat.키": "Keys",
         "setting.inactive-dim": "Dim inactive panes",
         "setting.inactive-dim-ratio": "Dim strength",
@@ -524,6 +525,7 @@ register({
         "setting.default-path": "New-pane start path",
         "setting.claude-command": "Claude tab command (esc c)",
         "setting.set-titles": "Set terminal title",
+        "setting.desktop-notify": "Desktop notifications (bell, Claude turn end)",
         "setting.status-interval": "Status update interval (s)",
         "setting.automatic-rename": "Tab auto-rename",
         "setting.monitor-activity": "Activity monitor",
@@ -532,17 +534,21 @@ register({
         "setting.coalesce-repaints": "Coalesce repaints",
         "setting.nest-auto-attach": "Nested auto-attach",
         "setting.exit-empty": "Exit on empty",
+        "setting.exit-bang": "Close tab on Claude exit!",
+        "setting.shell-integration": "Auto shell integration",
+        "setting.prompt-history-bar": "Pin latest Claude prompt",
+        "setting.namesync-auto": "Auto-unify Claude names (namesync)",
         "setting.vt-parser": "VT parser backend",
         "setting.ambiguous-width": "Ambiguous-width chars",
         "setting.win-mouse-motion": "Windows mouse motion",
         "setting.window-size": "Window size rule",
+        "setting.history-limit": "Scrollback rows (new panes)",
         "setting.status-left": "Status-left format",
         "setting.status-right": "Status-right format",
         "setting.status-bg": "Status background",
         "setting.status-fg": "Status foreground",
         # (setting.token-saver/model/token-log registered by the
         #  claude-code plugin via i18n.register — 'Claude' settings category moved.)
-        "setting.plugins": "Manage plugins…",
         "setting.list-keys": "Key bindings…",
     },
 })
@@ -603,12 +609,13 @@ register({
         # `plugins/__init__`). 서버발 알림이라 클라가 키로 번역한다 —
         # 종전에는 카탈로그에 줄이 없어 `t()` 가 서버의 한국어 `text` 로 떨어졌고,
         # 영어 사용자에게 그대로 한국어로 떴다(pytmux-34 전수 스윕).
-        "msg.plugin_screen_missing": "{name}: 이 플러그인은 화면 스펙을 제공하지 않습니다",
+        "msg.plugin_screen_missing": "{name}: 이 기능은 화면 스펙을 제공하지 않습니다",
         # close-tab(pytmux-727) 이 패널 일부를 셸만 끝냈을 때(서버발 알림 · 키로 번역).
         "msg.close_tab_shell_only": "탭을 닫았지만 패널 {n}개는 셸만 끝냈습니다 — 그 안의 앱·자식 프로세스가 남았을 수 있습니다",
         # 콘텐츠 탭(pytmux-742) 서버발 알림 — 키로 번역.
         "msg.content_tab_refused": "콘텐츠 탭에서는 이 조작을 할 수 없습니다",
         "msg.content_kind_unknown": "알 수 없는 콘텐츠 종류입니다: {kind}",
+        "msg.search_bad_regex": "잘못된 정규식입니다: {err}",
         "word.toggle": "토글",
     },
     "en": {
@@ -627,9 +634,10 @@ register({
         "msg.server_restart": "pytmux: restarting server…",
         "msg.config_warn_more": " +{n} more",
         "msg.plugin_screen_missing":
-            "{name}: this plugin provides no screen spec",
+            "{name}: this feature provides no screen spec",
         "msg.content_tab_refused": "This action is not available in a content tab",
         "msg.content_kind_unknown": "Unknown content kind: {kind}",
+        "msg.search_bad_regex": "Invalid regular expression: {err}",
         "msg.close_tab_shell_only":
             "Tab closed, but {n} pane(s) only had their shell ended — apps or child processes inside may still be running",
         "msg.paste_in_progress": "Pasting clipboard… please wait (ESC to abort)",
@@ -871,6 +879,11 @@ register({
         "rerr.handshake_perm": "stdio-proxy 핸드셰이크 실패: {detail} — 키 미설정. "
                                "패스워드 호스트는 ssh config 에 ControlMaster 설정 후 "
                                "패널에서 한 번 로그인(REMOTE_ATTACH_SCENARIO §5)",
+        # pytmux-797: 목적지에 사용자가 없어 ssh 가 **로컬 로그인 이름**으로 붙었다가 거부됨 —
+        # 키가 아니라 사용자가 틀렸다(ssh 거부 줄 `<user>@<host>: Permission denied` 에서 읽는다).
+        "rerr.handshake_perm_user": "stdio-proxy 핸드셰이크 실패: ssh 가 사용자 {user} 로 "
+                                    "{host} 에 붙었다가 거부됐습니다 — `사용자@{host}` 로 "
+                                    "지정하거나 ssh config 에 `Host {host}` 와 `User` 를 두세요",
         # 다중홉(remote-attach <C> via <B>) — 실패한 **홉**이 드러나야 한다(설계 §4.5)
         "rerr.relay_hop_denied": "중계 상자 {via} 가 {host} 로의 중계를 거부했습니다"
                                  " (그 상자의 remote_allowed_hosts)",
@@ -908,6 +921,9 @@ register({
         "rerr.handshake_perm": "stdio-proxy handshake failed: {detail} — no key configured. "
                                "For password hosts, set ControlMaster in ssh config then "
                                "log in once from a pane (REMOTE_ATTACH_SCENARIO §5)",
+        "rerr.handshake_perm_user": "stdio-proxy handshake failed: ssh logged in to {host} "
+                                    "as {user} and was refused — use `user@{host}`, or add "
+                                    "`Host {host}` with a `User` line to your ssh config",
         "rerr.relay_hop_denied": "relay host {via} refused to relay to {host}"
                                  " (its own remote_allowed_hosts)",
         "rerr.relay_no_pytmux": "pytmux not found on relay host {via}: {detail}",

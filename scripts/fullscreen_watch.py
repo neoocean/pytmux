@@ -33,7 +33,6 @@ pid 를 열쇠로 갖는 표인데 트립하는 순간 **비워진다**(정본 `
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 import subprocess
@@ -42,7 +41,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-fullscreen = importlib.import_module("pytmuxlib.plugins.claude-code.fullscreen")
+from pytmuxlib.claude import fullscreen  # noqa: E402
 
 # 이 셋이 canary 회계의 전부다(정본 `jc` 의 w/next 세 칸).
 FIELDS = ("fullscreenAutoDisabled", "fullscreenBootPending",

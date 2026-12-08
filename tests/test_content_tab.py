@@ -162,11 +162,13 @@ async def test_input_to_a_content_pane_is_dropped():
     _content.register("fake", _fake_provider())
     srv, task, sock = await server_only()
     seen = []
-    real_in, real_paste = srv.plugins.server_input, srv.plugins.server_paste
+    # 입력 부수효과의 자리는 `featurecalls_io` 다(pytmux-809 S10 — 서버가 부르는 곳).
+    from pytmuxlib import featurecalls_io as fio
+    real_in, real_paste = fio.server_input, fio.server_paste
     try:
         sess, client, w = await _setup(srv)
-        srv.plugins.server_input = lambda *a, **k: seen.append("input")
-        srv.plugins.server_paste = lambda *a, **k: seen.append("paste")
+        fio.server_input = lambda *a, **k: seen.append("input")
+        fio.server_paste = lambda *a, **k: seen.append("paste")
         srv.open_content_tab(sess, "fake")
         pane = sess.active_window.root
         writes = []
@@ -182,7 +184,7 @@ async def test_input_to_a_content_pane_is_dropped():
                                    "pane": sess.tabs[0].window.active_pane.id})
         assert seen == ["input"], seen
     finally:
-        srv.plugins.server_input, srv.plugins.server_paste = real_in, real_paste
+        fio.server_input, fio.server_paste = real_in, real_paste
         _content.unregister("fake")
         await teardown(srv, task, sock)
 

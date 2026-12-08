@@ -20,6 +20,7 @@ green 으로 유지한다(스텁이 아니라 실동작 — 설계 §2 "스텁�
 from __future__ import annotations
 
 import copy
+import re
 import time
 import unicodedata
 from collections import defaultdict, deque
@@ -41,6 +42,41 @@ from .protocol import HISTORY
 from .cellwidth import joins_previous as _joins
 from .cellwidth import vs16_wide as _vs16_wide
 from .cellwidth import widens as _widens
+
+#: 인쇄 가능 ASCII 연속 구간 — `_draw_impl` 의 빠른 길(pytmux-781)이 줄 단위로 쓴다.
+_ASCII_RUN = re.compile(r"[ -~]+")
+
+
+class _CellsFor(dict):
+    """한 속성(`Char`)으로 찍은 글자 셀 캐시 — 글자 → 셀. 없으면 만들어 담는다.
+
+    `Char` 는 불변(NamedTuple)이라 같은 값의 셀을 여러 칸·여러 패널이 **같은 객체로**
+    나눠 가져도 안전하다(셀을 고치는 길은 전부 `_replace` 로 새 셀을 만든다)."""
+
+    __slots__ = ("attrs",)
+
+    def __init__(self, attrs) -> None:
+        super().__init__()
+        self.attrs = attrs
+
+    def __missing__(self, ch: str):
+        cell = self[ch] = self.attrs._replace(data=ch)
+        return cell
+
+
+#: 속성 → `_CellsFor`. 값으로 찾으므로 SGR 이 같은 속성을 새 객체로 다시 만들어도 맞는다.
+#: 상한을 넘으면 통째로 비운다(색이 무척 많은 출력에서도 메모리가 자라지 않게).
+_CELL_CACHE: dict = {}
+_CELL_CACHE_MAX = 512
+
+
+def _cells_for(attrs) -> _CellsFor:
+    cells = _CELL_CACHE.get(attrs)
+    if cells is None:
+        if len(_CELL_CACHE) >= _CELL_CACHE_MAX:
+            _CELL_CACHE.clear()
+        cells = _CELL_CACHE[attrs] = _CellsFor(attrs)
+    return cells
 
 # 폭 축소 직후 autowrap 을 잠깐 끄는 전환 윈도우(model.WRAP_GUARD_SEC 와 동일값). 순환
 # import 를 피하려 상수만 복제한다(값이 갈리면 안 됨 — 둘 다 0.4).
@@ -99,6 +135,11 @@ class Char(NamedTuple):
     strikethrough: bool = False
     reverse: bool = False
     blink: bool = False
+    # pytmux-784: 밑줄 종류·밑줄 색·흐림. 와이어 키 uk/uc/di 로 나간다.
+    # ul_kind: 0=기본(단일) 2=이중 3=물결 4=점선 5=파선 (underscore 가 켜졌을 때만 뜻이 있다).
+    ul_kind: int = 0
+    ul_color: str = "default"
+    dim: bool = False
 
 
 class Cursor:
@@ -408,6 +449,59 @@ class _NativeBase:
     def _draw_impl(self, data: str) -> None:
         data = data.translate(
             self.g1_charset if self.charset else self.g0_charset)
+        # ★ 빠른 길(pytmux-781): 서버 처리량 0.5 MB/s 의 거의 전부가 아래 글자당 루프였다
+        #   (cProfile — feed 시간의 ~90%). 출력 대부분인 **인쇄 가능 ASCII 연속 구간**은
+        #   폭이 1 이고 앞 군집에 이어질 수 없으므로(`cellwidth.joins_previous` 세 갈래가
+        #   전부 비ASCII) 줄 단위로 한 번에 쓴다. 자동 줄바꿈이 꺼졌거나 삽입 모드면
+        #   글자당 길 그대로다. 등가는 `tests/test_native_ascii_fast_path.py` 가 잰다.
+        if mo.DECAWM in self.mode and mo.IRM not in self.mode:
+            if data.isascii() and data.isprintable():
+                self._draw_ascii(data)
+                return
+            pos = 0
+            for m in _ASCII_RUN.finditer(data):
+                if m.start() > pos:
+                    self._draw_chars(data[pos:m.start()])
+                self._draw_ascii(m.group())
+                pos = m.end()
+            if pos < len(data):
+                self._draw_chars(data[pos:])
+            return
+        self._draw_chars(data)
+
+    def _draw_ascii(self, data: str) -> None:
+        """인쇄 가능 ASCII 만 든 `data` 를 그린다 — `_draw_chars` 와 **같은 격자**를
+        낸다(DECAWM 켜짐 · IRM 꺼짐일 때만 부른다).
+
+        글자당 길과 같은 이유로 같다:
+        - 폭 2 쌍 끊기는 **구간의 양 끝**만 본다. 안쪽 칸의 쌍은 끊겨도 곧바로 이 구간의
+          글자로 덮이므로 결과가 같다.
+        - 줄 끝에 닿으면 다음 글자를 쓰기 **직전에** 줄을 넘긴다(그 줄을 dirty 로 찍고
+          CR+LF) — 글자당 길의 `cursor.x == columns` 갈래와 같은 순서다.
+        """
+        cell = _cells_for(self.cursor.attrs).__getitem__
+        n = len(data)
+        i = 0
+        cols = self.columns
+        while i < n:
+            if self.cursor.x >= cols:
+                self.dirty.add(self.cursor.y)
+                self.carriage_return()
+                self.linefeed()
+            x0 = self.cursor.x
+            take = min(cols - x0, n - i)
+            line = self.buffer[self.cursor.y]
+            self._break_wide_pair(line, x0)
+            last = x0 + take - 1
+            if last != x0:
+                self._break_wide_pair(line, last)
+            line.update(zip(range(x0, x0 + take), map(cell, data[i:i + take])))
+            self.cursor.x = x0 + take
+            i += take
+        self.dirty.add(self.cursor.y)
+
+    def _draw_chars(self, data: str) -> None:
+        """글자당 그리기(넓은 글자·군집·결합 문자·IRM·DECAWM 꺼짐까지 다 다룬다)."""
         for char in data:
             char_width = _wcwidth(char)
             # ★ **군집이 이어지면 앞 셀에 붙이고 칸을 안 쓴다**(pytmux-407 ⓐ · 사람이
@@ -616,7 +710,8 @@ class _NativeBase:
     def _erase_char(self) -> Char:
         return self.cursor.attrs._replace(
             data=" ", bold=False, italics=False, underscore=False,
-            strikethrough=False, blink=False)
+            strikethrough=False, blink=False, ul_kind=0, ul_color="default",
+            dim=False)
 
     def _break_wide_pair(self, line, x: int) -> None:
         """열 ``x`` 를 건드리기 **전에**, 그 자리를 물고 있는 폭 2 문자 쌍을 공백
@@ -631,12 +726,15 @@ class _NativeBase:
         """
         if not 0 <= x < self.columns:
             return
-        blank = self._erase_char()
+        # 공백 셀은 **끊을 때만** 만든다(pytmux-781) — 그리기마다 이 함수를 지나는데
+        # 쌍이 걸리는 일은 드물어, 미리 만들면 글자당 `_replace` 한 번이 그냥 버려졌다.
         if line[x].data == "":                      # x 는 뒤칸
+            blank = self._erase_char()
             if x and line[x - 1].data != "":
                 line[x - 1] = blank
             line[x] = blank
         elif x + 1 < self.columns and line[x + 1].data == "":
+            blank = self._erase_char()
             line[x] = blank                         # x 는 앞칸
             line[x + 1] = blank
 
@@ -841,6 +939,39 @@ class _NativeBase:
                 replace["fg"] = g.FG_ANSI[attr]
             elif attr in g.BG:
                 replace["bg"] = g.BG_ANSI[attr]
+            elif attr == 2:
+                replace["dim"] = True
+            elif attr == 22:
+                replace["bold"] = False
+                replace["dim"] = False
+            elif attr == 21:
+                replace["underscore"] = True
+                replace["ul_kind"] = 2
+            elif attr == 4:
+                replace["underscore"] = True
+                replace["ul_kind"] = 0
+            elif attr == 24:
+                replace["underscore"] = False
+                replace["ul_kind"] = 0
+            elif g.UL_KIND_BASE <= attr <= g.UL_KIND_BASE + 5:
+                # vtparse 가 `4:N` 을 옮겨 준 내부 코드(10040+N). N=1 은 단일.
+                replace["underscore"] = True
+                n = attr - g.UL_KIND_BASE
+                replace["ul_kind"] = 0 if n == 1 else n
+            elif attr == 59:
+                replace["ul_color"] = "default"
+            elif attr == 58:
+                try:
+                    n = attrs_list.pop()
+                    if n == 5:
+                        m = attrs_list.pop()
+                        replace["ul_color"] = g.FG_BG_256[m]
+                    elif n == 2:
+                        replace["ul_color"] = "{0:02x}{1:02x}{2:02x}".format(
+                            attrs_list.pop(), attrs_list.pop(),
+                            attrs_list.pop())
+                except IndexError:
+                    pass
             elif attr in g.TEXT:
                 attr_str = g.TEXT[attr]
                 replace[attr_str[1:]] = attr_str.startswith("+")

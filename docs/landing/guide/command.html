@@ -39,7 +39,7 @@
         <h2 style="border-top:none;">메뉴 (<code>prefix Enter</code> · <code>F10</code>)</h2>
         <p>
           <kbd>prefix</kbd> <kbd>Enter</kbd> · <kbd>F10</kbd> · <code>:menu</code> 로 화면 맨 위에
-          <strong>풀다운 메뉴 막대</strong>(패널 | 레이아웃 | 탭 | 플러그인 | pytmux)를 엽니다. 막대는 첫 항목에 커서를 둔 채
+          <strong>풀다운 메뉴 막대</strong>(패널 | 레이아웃 | 탭 | 도구 | pytmux)를 엽니다. 막대는 첫 항목에 커서를 둔 채
           닫힌 모습으로 열리고, <kbd>←</kbd><kbd>→</kbd> 로 막대를 따라 옮기고 <kbd>↓</kbd>·<kbd>Enter</kbd> 로 목록을 펼친 뒤
           <kbd>↑</kbd><kbd>↓</kbd>(구분선은 건너뜀)·<kbd>Enter</kbd> 로 실행합니다. <kbd>Esc</kbd>·<kbd>F10</kbd> 은 한 단계씩 닫고(목록 → 막대 → 닫힘),
           마우스로는 막대를 누르거나 올려 두고, 바깥을 누르면 한 단계 물러납니다. 오른쪽 클릭 메뉴는 없습니다.
@@ -50,7 +50,7 @@
         </p>
         <p>
           토글 항목(줌·입력 동기화·프롬프트 클리어·핀)은 on/off 를 보여주고, 눌러도 메뉴가
-          닫히지 않아 연속 조작할 수 있습니다. 플러그인 항목은 <strong>플러그인</strong> 목록에 모입니다.
+          닫히지 않아 연속 조작할 수 있습니다. 곁들여진 기능의 항목은 <strong>도구</strong> 목록에 모입니다.
           파이썬·GUI 클라이언트가 같은 막대와 같은 키를 씁니다.
         </p>
         <figure>
@@ -93,7 +93,7 @@
             <tr><td>레이아웃</td><td><code>save-layout</code> · <code>restore-layout</code> · <code>layout-save</code> · <code>layout-load</code> · <code>layout-list</code></td></tr>
             <tr><td>세션·서버</td><td><code>detach-client</code> · <code>kill-server</code> · <code>restart-server</code> · <code>restart-all</code> · <code>restart-check</code> · <code>reconnect</code></td></tr>
             <tr><td>원격</td><td><code>remote-attach</code> · <code>remote-new-tab</code> · <code>remote-detach</code> · <code>merge-remote-tab</code></td></tr>
-            <tr><td>설정·기타</td><td><code>settings</code> · <code>set</code> · <code>bind-key</code> · <code>list-keys</code> · <code>display-popup</code> · <code>plugins</code> · <code>lang</code> · <code>version</code> · <code>about</code></td></tr>
+            <tr><td>설정·기타</td><td><code>settings</code> · <code>set</code> · <code>bind-key</code> · <code>list-keys</code> · <code>display-popup</code> · <code>lang</code> · <code>version</code> · <code>about</code></td></tr>
           </tbody>
         </table>
         <figure>
@@ -169,7 +169,7 @@
             <tr><td><kbd>n</kbd> / <kbd>p</kbd> / <kbd>P</kbd></td><td>새 탭 / 상하 분할 / 탭 핀 토글</td></tr>
             <tr><td><kbd>c</kbd></td><td>지금 디렉토리에서 <strong>Claude Code 가 도는 새 탭</strong>(실행할 명령은 <code class="nb">claude-command</code> 설정)</td></tr>
             <tr><td><kbd>f</kbd></td><td><strong>모든 탭·패널 검색</strong> — 결과 목록에서 고르면 그 자리로 갑니다</td></tr>
-            <tr><td><kbd>b</kbd></td><td>블록 고르기(명령 + 그 출력 · <kbd>↑↓</kbd> 이동 · <kbd>Ctrl+C</kbd> 복사 · <kbd>Esc</kbd>/<kbd>q</kbd>/<kbd>Enter</kbd> 끝) — <a href="/guide/plugin/blocks">blocks 플러그인</a></td></tr>
+            <tr><td><kbd>b</kbd></td><td>블록 고르기(명령 + 그 출력 · <kbd>↑↓</kbd> 이동 · <kbd>Ctrl+C</kbd> 복사 · <kbd>Esc</kbd>/<kbd>q</kbd>/<kbd>Enter</kbd> 끝) — <a href="/guide/feature/blocks">blocks 기능</a></td></tr>
             <tr><td><kbd>e</kbd></td><td>활성 패널에 ESC 전송</td></tr>
             <tr><td><kbd>Shift+ESC</kbd></td><td>활성 패널에 시계·달력 오버레이가 떠 있으면 그것을 닫고, 없으면 패널에 ESC 를 보낸 뒤 모드 종료</td></tr>
             <tr><td><kbd>`</kbd></td><td>패널에 백틱(<code>`</code>) 한 글자를 보내고 모드 종료 — 백틱으로 들어왔다면 <kbd>`</kbd> 두 번이 곧 백틱 입력</td></tr>
@@ -256,7 +256,7 @@
           <code class="nb">hook claude-limit run-shell "notify.sh $PYTMUX_ACCOUNT"</code> 한 줄로 적어 두면 됩니다.
           명령 프롬프트의 <code class="nb">set-hook claude-limit run-shell "notify.sh $PYTMUX_ACCOUNT"</code> 로 걸어도
           따옴표가 지켜져 같은 명령으로 돕니다.
-          Claude 훅은 <a href="/guide/plugins">claude-code 플러그인</a>이 있을 때만 발화합니다(디렉토리를 지우면 함께 사라집니다).
+          Claude 훅은 <a href="/guide/feature/claude-code">claude-code 기능</a>에서 발화합니다.
         </p>
       </section>
 

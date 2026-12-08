@@ -19,7 +19,7 @@ from textual.suggester import SuggestFromList
 from rich.segment import Segment
 from rich.style import Style
 
-from . import clientcontent, clientnotices, i18n
+from . import clientcontent, clientfeatures, clientnotices, i18n
 from .cellwidth import cluster_cells
 from .clientutil import (_DATE_STRFTIME, _TIME_STRFTIME, REMOTE_PINK,
                          _char_cells, _deemoji_text, norm_sep, path_at,
@@ -372,9 +372,9 @@ class MultiplexerView(Widget):
         없으면 그 밑줄이 거짓말이다."""
         if not (0 <= y < len(self._cells)):
             return None
-        # 플러그인이 그 위에 누를 것을 그린 칸(스티키 바)은 밑줄 후보가 아니다 — 거기
-        # 그어 놓으면 누를 때 다른 일이 일어난다(pytmux-541 · `Registry.client_hit`).
-        if self.app.plugins.client_hit(self.app, x, y):
+        # 기능이 그 위에 누를 것을 그린 칸(스티키 바)은 밑줄 후보가 아니다 — 거기
+        # 그어 놓으면 누를 때 다른 일이 일어난다(pytmux-541 · `clientfeatures.hit`).
+        if clientfeatures.hit(self.app, x, y):
             return None
         pane = self._pane_at(x, y)
         if not pane:
@@ -587,21 +587,19 @@ class MultiplexerView(Widget):
             #   **맨 먼저**다 — 밑줄보다도 앞(pytmux-541). 바는 밑줄 탐지가 읽는 셀 위에
             #   그려져서, 뒤에 두면 바 글자(`./build.sh`)가 경로로 잡혀 스크롤 대신 복사가
             #   일어났다. GUI(`handle_mouse_down` 의 `sticky_bar_at`)와 같은 순서다.
-            #   자리는 플러그인이 이번 프레임에 그린 그 값이다(`Registry.client_click`).
+            #   자리는 기능이 이번 프레임에 그린 그 값이다(`clientfeatures.click`).
             if (self.app.mode in ("normal", "scroll")
-                    and self.app.plugins.client_click(self.app, event.x, event.y, 1)):
+                    and clientfeatures.click(self.app, event.x, event.y, 1)):
                 event.stop()
                 return
-            band_click = getattr(self.app.plugins, "client_band_click", None)
-            if (band_click is not None
-                    and not any(getattr(event, k, False) for k in ("shift", "ctrl", "meta"))):
+            if not any(getattr(event, k, False) for k in ("shift", "ctrl", "meta")):
                 if self._folded_band_drag(event.x, event.y, drag_pol):
                     self._sel_pending = (event.x, event.y)
                     self._sel_pending_band = True
                     self.capture_mouse()
                     event.stop()
                     return
-                if band_click(self.app, event.x, event.y, 1):
+                if clientfeatures.band_click(self.app, event.x, event.y, 1):
                     event.stop()
                     return
             span = self._span_at(event.x, event.y)
@@ -678,14 +676,12 @@ class MultiplexerView(Widget):
             event.stop()
             return
         # 달력 ‹/› 화살표 클릭 → 이전/다음 달(아래 '패널 클릭=닫기' 보다 먼저 가로챈다
-        # — 안 그러면 달력 패널 클릭이 곧 닫기라 화살표를 누를 수 없다). 존은 calendar
-        # 플러그인이 client_overlay 훅으로 채운다(없으면 빈 dict → no-op, calendar_nav
-        # 도 getattr 가드 — delete-to-disable).
-        for pid, zs in getattr(self.app, "_calendar_nav_zones", {}).items():
+        # — 안 그러면 달력 패널 클릭이 곧 닫기라 화살표를 누를 수 없다). 존은 달력
+        # 오버레이가 매 렌더 다시 채운다(달력이 없으면 빈 dict).
+        for pid, zs in self.app._calendar_nav_zones.items():
             for (zx0, zx1, zy, delta) in zs:
                 if zy == event.y and zx0 <= event.x < zx1:
-                    fn = getattr(self.app, "calendar_nav", None)
-                    fn and fn(pid, delta)
+                    self.app.calendar_nav(pid, delta)
                     event.stop()
                     return
         # 시계/달력 오버레이가 켜진 패널을 클릭하면 닫는다([x] 버튼 폐지).
@@ -693,40 +689,35 @@ class MultiplexerView(Widget):
         if op and self.app._close_overlay(op["id"]):
             event.stop()
             return
-        # Claude 클릭존(권한모드 footer/원격제어)은 claude-code 플러그인이
-        # client_render 훅으로 채운다(없으면 빈 dict → 아래 루프 no-op, 팝업도 getattr
-        # 가드로 호출 안 됨 — delete-to-disable).
+        # Claude 클릭존(권한모드 footer/원격제어)은 Claude 렌더가 매 프레임 채운다
+        # (Claude 패널이 없으면 빈 dict → 아래 루프 no-op).
         # Claude busy footer 의 'esc to interrupt' 클릭 → 그 패널에 ESC 주입. perm 존
         # 과 겹칠 수 있어(폭 잘림 fallback 시 perm=줄 전체) **perm 보다 먼저** 가로챈다
         # (없으면 빈 dict).
-        for pid, (zx0, zx1, zy) in getattr(self.app, "_interrupt_zone", {}).items():
+        for pid, (zx0, zx1, zy) in self.app._interrupt_zone.items():
             if zy == event.y and zx0 <= event.x < zx1:
-                fn = getattr(self.app, "interrupt_pane", None)  # 플러그인 설치
-                fn and fn(pid)
+                self.app.interrupt_pane(pid)
                 event.stop()
                 return
         # Claude 권한모드 footer 클릭 → 권한모드 선택 팝업(§10 item 2). 패스스루
         # 보다 먼저 가로채 마우스 모드 앱 위에서도 동작한다.
-        for pid, (zx0, zx1, zy) in getattr(self.app, "_perm_zone", {}).items():
+        for pid, (zx0, zx1, zy) in self.app._perm_zone.items():
             if zy == event.y and zx0 <= event.x < zx1:
-                fn = getattr(self.app, "open_perm_mode", None)  # 플러그인 설치
-                fn and fn(pid)
+                self.app.open_perm_mode(pid)
                 event.stop()
                 return
         # Claude 'Remote Control active' 클릭 → 원격제어 정보 팝업(§10 item 3)
-        for pid, (zx0, zx1, zy) in getattr(self.app, "_remote_zone", {}).items():
+        for pid, (zx0, zx1, zy) in self.app._remote_zone.items():
             if zy == event.y and zx0 <= event.x < zx1:
-                fn = getattr(self.app, "open_remote_control", None)  # 플러그인 설치
-                fn and fn(pid)
+                self.app.open_remote_control(pid)
                 event.stop()
                 return
         # Claude 컨텍스트 footer 의 토큰 수치('… /clear to save 386.8k tokens') 클릭
         # → 토큰 사용량 팝업(pytmux-23). 상태줄 Σ 배지와 **같은 팝업**이다 — 같은 수를
         # 두 자리에서 눌러 서로 다른 판이 뜨면 그게 더 이상하다.
-        for pid, (zx0, zx1, zy) in getattr(self.app, "_tokens_zone", {}).items():
+        for pid, (zx0, zx1, zy) in self.app._tokens_zone.items():
             if zy == event.y and zx0 <= event.x < zx1:
-                fn = getattr(self.app, "open_token_log", None)  # 플러그인 설치
-                fn and fn()
+                self.app.open_token_log()
                 event.stop()
                 return
         # 현재 탭 닫기 버튼([x]) 클릭(콘텐츠 오른쪽 위)
@@ -974,7 +965,7 @@ class MultiplexerView(Widget):
                 pass
             if self._sel_pending_band:
                 self._sel_pending_band = False
-                if self.app.plugins.client_band_click(self.app, psx, psy, 1):
+                if clientfeatures.band_click(self.app, psx, psy, 1):
                     event.stop()
                     return
             tp = self._mouse_target(psx, psy)
@@ -1323,7 +1314,7 @@ class TabBar(Widget):
                     or isinstance(t.get("index"), bool):
                 continue
             flag = "!" if t.get("bell") else ("#" if t.get("activity") else "")
-            ic = self.app.plugins.client_tab_glyph(self.app, t)
+            ic = clientfeatures.tab_glyph(self.app, t)
             ic = (ic + " ") if ic else ""
             pin = (self.PIN_GLYPH + " ") if t.get("pinned") else ""  # 항목7 핀 글리프
             if t.get("kind") == "content":                           # 콘텐츠 탭 표식(pytmux-745)
@@ -1383,7 +1374,7 @@ class TabBar(Widget):
         sig = (w, self.sel, self._scroll, self._remote_title_mode(),
                tuple((t["index"], t["name"], t.get("bell"),
                       t.get("activity"),
-                      self.app.plugins.client_tab_glyph(self.app, t),
+                      clientfeatures.tab_glyph(self.app, t),
                       t.get("pinned"), t.get("kind")) for t in self.tabs))
         if sig == self._entries_sig:
             self._scroll = self._entries_scroll
@@ -1963,10 +1954,9 @@ class StatusBar(Widget):
         self.prompt_clear = msg.get("prompt_clear", False)
         self.prompt_clear_queue = msg.get("prompt_clear_queue", [])
         # Claude 필드(claude_active/usage/tokens/model/warn/budget 등)와 REC capture*
-        # 필드는 각 플러그인의 client_statusbar_update 훅이 이 위젯에 흡수한다(claude-code·
-        # rec). 플러그인이 없으면 no-op → 속성이 __init__ 기본값(또는 미설치) 그대로라
-        # _render_main 의 해당 세그먼트가 비활성(delete-to-disable). self.app 은 마운트 후.
-        self.app.plugins.client_statusbar_update(self.app, self, msg)
+        # 필드는 기능이 이 위젯에 흡수한다(`clientfeatures.statusbar_update` — Claude·REC).
+        # self.app 은 마운트 후.
+        clientfeatures.statusbar_update(self.app, self, msg)
         self.refresh()
 
     def render_line(self, y: int) -> Strip:
@@ -2088,7 +2078,7 @@ class StatusBar(Widget):
         # rec 플러그인의 client_statusbar_badges 훅이 여기서 그린다 — 좌하단 정보 클러스터
         # (client_statusbar, 아래)보다 **앞**이라 종전과 같은 위치(시스템 배지 옆)를
         # 유지한다. 플러그인 부재면 acc 그대로(배지·클릭존 없음, delete-to-disable).
-        acc = self.app.plugins.client_statusbar_badges(self.app, self, segs, w, acc)
+        acc = clientfeatures.statusbar_badges(self.app, self, segs, w, acc)
         self._usage_zone = None
         self._model_zone = None   # 모델 배지 클릭존(모델·컨텍스트 변경 팝업, 요청)
         self._warn_zone = None    # Claude 경고 배지 클릭존(상황·할일 팝업, 요청)
@@ -2098,7 +2088,7 @@ class StatusBar(Widget):
         # P6: 누적 폭 acc 를 훅에 w0 로 넘기고, 훅이 자기 세그먼트를 그린 뒤의 새 누적
         # 폭을 돌려받는다 — 플러그인이 ux0/left 를 segs 전수합산으로 다시 구하지 않고,
         # 코어도 추가분을 재순회하지 않는다. 플러그인 부재면 acc 가 그대로 돌아온다.
-        acc = self.app.plugins.client_statusbar(self.app, self, segs, w, acc)
+        acc = clientfeatures.statusbar(self.app, self, segs, w, acc)
         if self.prefix_off:
             segs.append(Segment("NEST ", Style(color="white",
                                                bgcolor=tc("secondary"), bold=True)))
@@ -2213,12 +2203,10 @@ class StatusBar(Widget):
             self.app._dismiss_message()
             event.stop()
             return
-        rz = getattr(self, "_rec_zone", None)   # rec 플러그인 부재 시 None(no-op)
+        rz = getattr(self, "_rec_zone", None)   # 녹화 중이 아니면 None
         if rz and rz[0] <= event.x < rz[1]:
-            fn = getattr(self.app, "show_capture_info", None)
-            if fn:
-                fn(getattr(self, "capture_path", None),
-                   getattr(self, "capture_size", 0))
+            self.app.show_capture_info(getattr(self, "capture_path", None),
+                                       getattr(self, "capture_size", 0))
             event.stop()
             return
         sz = self._session_zone
@@ -2234,42 +2222,36 @@ class StatusBar(Widget):
             return
         z = self._clock_zone
         if z and z[0] <= event.x < z[1]:
-            # 시각 클릭 → clock-mode 토글(clock 플러그인 설치; 없으면 no-op).
-            fn = getattr(self.app, "toggle_clock", None)
-            fn and fn(self.app.layout.get("active"))
+            # 시각 클릭 → clock-mode 토글.
+            self.app.toggle_clock(self.app.layout.get("active"))
             event.stop()
             return
         dz = self._date_zone
         if dz and dz[0] <= event.x < dz[1]:
-            # 날짜 클릭 → calendar-mode 토글(calendar 플러그인 설치; 없으면 no-op).
-            fn = getattr(self.app, "toggle_calendar", None)
-            fn and fn(self.app.layout.get("active"))
+            # 날짜 클릭 → calendar-mode 토글.
+            self.app.toggle_calendar(self.app.layout.get("active"))
             event.stop()
             return
         mz = self._model_zone
         if mz and mz[0] <= event.x < mz[1]:
-            # 모델 배지 클릭 → 모델·컨텍스트 변경 팝업(claude-code 플러그인 설치).
-            fn = getattr(self.app, "open_model_config", None)
-            fn and fn()
+            # 모델 배지 클릭 → 모델·컨텍스트 변경 팝업.
+            self.app.open_model_config()
             event.stop()
             return
         wz = self._warn_zone
         if wz and wz[0] <= event.x < wz[1]:
-            # Claude 경고 배지(⚠) 클릭 → 상황 설명 + 할일 팝업(claude-code 플러그인
-            # 설치). 포맷 미인식·장기 턴·반복 루프 종류별 안내를 띄운다.
-            fn = getattr(self.app, "open_claude_warn_info", None)
-            if fn:
-                fn()
-                event.stop()
-                return
+            # Claude 경고 배지(⚠) 클릭 → 상황 설명 + 할일 팝업. 포맷 미인식·장기 턴·
+            # 반복 루프 종류별 안내를 띄운다.
+            self.app.open_claude_warn_info()
+            event.stop()
+            return
         uz = self._usage_zone
         if uz and uz[0] <= event.x < uz[1]:
             # 토큰 사용량("N%/5h used") 클릭 → 영속 통계 팝업(모든 세션 합계 포함, pytmux
-            # 재시작 후에도 유지). claude-code 플러그인 설치. 이 세그먼트는 5h% 가 핵심이라
+            # 재시작 후에도 유지). 이 세그먼트는 5h% 가 핵심이라
             # 계층 타임라인 뷰로 연다 — 오늘 행이 시각까지 기본 펼쳐져 시각별 5h% 막대가
             # 바로 보인다(2026-06-21 계층 트리; 옛 hour 버킷 대체).
-            fn = getattr(self.app, "open_token_log", None)
-            fn and fn("hour")
+            self.app.open_token_log("hour")
             event.stop()
             return
         hz = self._host_zone

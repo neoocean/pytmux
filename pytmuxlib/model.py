@@ -8,9 +8,19 @@ import time
 from collections import deque
 from functools import lru_cache
 
-from . import plugins, sshwrap, vtconst
+from . import sshwrap, vtconst
 from .protocol import (HISTORY, MIN_H, MIN_W, SYNC_OUTPUT_MAX_DEFER,
-                       SYNC_OUTPUT_MAX_HOLD, conv_color, set_winsize)
+                       SYNC_OUTPUT_MAX_HOLD, clamp_history_limit, conv_color,
+                       set_winsize)
+
+def _featurecalls():
+    """패널 생성·리셋·직렬화·복원에서 기능을 직접 부르는 차례표(pytmux-808 S09).
+
+    지연 import 다 — 기능 패키지(`claude` 등)가 이 모듈을 읽으므로 머리에서 읽으면 순환이 된다.
+    종전 `plugins.get()` 싱글턴(레지스트리 훅 순회 · pytmux-812 에서 삭제)을 대신한다."""
+    from . import featurecalls_life
+    return featurecalls_life
+
 
 # 단말 질의(CPR/DSR/DA) 응답을 자식 stdin 으로 되돌릴지 — **Windows(ConPTY)에서는 끈다**
 # (Pane._reply_to_child 주석 참조). 모듈 상수라 테스트가 monkeypatch 로 양쪽을 다 돈다.
@@ -18,7 +28,8 @@ REPLY_TO_CHILD = os.name != "nt"
 
 
 @lru_cache(maxsize=8192)
-def _style_key(fg, bg, bold, italics, underscore, reverse, strike):
+def _style_key(fg, bg, bold, italics, underscore, reverse, strike,
+               ul_kind=0, ul_color="default", dim=False):
     """Char 스타일 필드 → 직렬화 런 키(정렬된 튜플). render 핫루프가 셀마다
     dict 생성+sort 하던 것을 메모이즈한다(B3) — 대부분 셀이 같은 스타일이라 적중률
     높음. 키에서 `dict(key)` 로 스타일 dict 를 복원한다(클라 _darken_style lru_cache 선례)."""
@@ -35,6 +46,13 @@ def _style_key(fg, bg, bold, italics, underscore, reverse, strike):
         d["it"] = 1
     if underscore:
         d["un"] = 1
+        if ul_kind:
+            d["uk"] = ul_kind        # 2=이중 3=물결 4=점선 5=파선 (없으면 단일)
+        uc = conv_color(ul_color)
+        if uc:
+            d["uc"] = uc
+    if dim:
+        d["di"] = 1
     if reverse:
         d["rv"] = 1
     if strike:
@@ -49,6 +67,106 @@ def _key_to_style(key):
     적중률 높음. 반환 dict 는 **공유**되므로 호출측은 읽기전용으로만 다룬다 — match
     하이라이트는 `{**st,'rv':1}` 로 복사하고, serverio 는 `==` 비교·JSON 인코딩만 한다."""
     return dict(key)
+
+
+SEARCH_REGEX_PREFIX = "re:"        # 검색어가 이것으로 시작하면 나머지는 정규식(pytmux-789)
+SEARCH_MAX_PATTERN = 200           # 서버 단일 루프 보호 — 너무 긴 식은 거절
+SEARCH_HL_STYLE = {"b": "yellow", "f": "black"}   # 맞은 곳 전체 강조(두 클라가 그대로 그린다)
+
+# OS 알림 재료(pytmux-788). 패널 안 앱이 보낸 글이라 길이·건수에 상한을 둔다 — 상한이
+# 없으면 OSC 9 를 쏟는 프로그램 하나가 서버 메모리와 모든 클라의 알림 창을 채운다.
+ALERT_TITLE_MAX = 128
+ALERT_BODY_MAX = 512
+ALERT_MAX_PENDING = 4
+# ConEmu 는 OSC 9 를 하위 명령(`9;4;<st>;<pr>` 진행 표시 · `9;9;<cwd>` 등)으로도 쓴다.
+# 숫자 하나 + `;`(또는 끝)으로 시작하면 알림이 아니라 그 하위 명령이다.
+_CONEMU_OSC9_RE = re.compile(r"\d+(;|$)")
+_ALERT_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _alert_text(s: str, limit: int) -> str:
+    """알림 글 다듬기 — 제어 문자(ESC·BEL·C1 포함)를 공백으로 펴고 앞뒤를 깎아 자른다.
+
+    ⛔ 이 글은 클라가 바깥 단말에 OSC 로 **다시 쓸 수 있다**(정본 TUI 패스스루). 제어 문자가
+    남으면 패널 앱이 바깥 단말에 임의 시퀀스를 밀어 넣는 통로가 된다."""
+    return _ALERT_CTRL_RE.sub(" ", s).strip()[:limit]
+
+
+def parse_osc_alert(code: str, param: str):
+    """OSC 9 / OSC 777 본문 → ``(title, body)`` 또는 None(알림이 아님).
+
+    - ``OSC 9 ; <body>`` — iTerm2 꼴. 제목은 없다(클라가 탭 이름으로 채운다).
+      ConEmu 하위 명령(``9;4;…``)은 알림이 아니다.
+    - ``OSC 777 ; notify ; <title> ; <body>`` — rxvt-unicode 꼴. 본문에는 ``;`` 가 들어올
+      수 있어 셋째 칸부터 끝까지가 본문이다. ``notify`` 가 아닌 777(우리 claude 의
+      ``pytmux;cc-title`` 표식 등)은 알림이 아니다.
+    """
+    if code == "9":
+        if _CONEMU_OSC9_RE.match(param):
+            return None
+        body = _alert_text(param, ALERT_BODY_MAX)
+        return ("", body) if body else None
+    if code == "777":
+        head, _, rest = param.partition(";")
+        if head != "notify":
+            return None
+        title, _, body = rest.partition(";")
+        title = _alert_text(title, ALERT_TITLE_MAX)
+        body = _alert_text(body, ALERT_BODY_MAX)
+        return (title, body) if (title or body) else None
+    return None
+
+
+@lru_cache(maxsize=64)
+def compile_search(query: str):
+    """검색어 → `(컴파일된 정규식, 오류문구)`. 대소문자 무시.
+
+    `re:` 접두는 정규식, 그 밖은 글자 그대로(`re.escape`)다. 잘못된 식은 예외 대신
+    `(None, 사유)` 로 돌려준다(호출부가 알림으로 말한다)."""
+    if query.startswith(SEARCH_REGEX_PREFIX):
+        pat = query[len(SEARCH_REGEX_PREFIX):]
+        if not pat:
+            return None, "empty"
+        if len(pat) > SEARCH_MAX_PATTERN:
+            return None, "too long"
+        try:
+            return re.compile(pat, re.IGNORECASE), ""
+        except re.error as e:
+            return None, str(e)
+        except RecursionError:
+            return None, "too complex"
+    return re.compile(re.escape(query), re.IGNORECASE), ""
+
+
+def search_spans(rx, text: str):
+    """text 안 맞은 곳 `(시작, 끝)` 목록. 빈 일치(`a*` 등)는 버린다."""
+    return [(m.start(), m.end()) for m in rx.finditer(text) if m.end() > m.start()]
+
+
+def highlight_segs(segs, rx):
+    """직렬화된 행 런 `[[text, style], …]` 에서 rx 가 맞은 글자에 강조 스타일을 덧씌운다."""
+    text = "".join(t for t, _ in segs)
+    spans = search_spans(rx, text) if text else []
+    if not spans:
+        return segs
+    out, pos, si = [], 0, 0
+    for t, st in segs:
+        a, b = pos, pos + len(t)
+        pos = b
+        cut = a
+        while si < len(spans) and spans[si][1] <= a:
+            si += 1
+        j = si
+        while j < len(spans) and spans[j][0] < b:
+            s0, s1 = max(spans[j][0], a), min(spans[j][1], b)
+            if s0 > cut:
+                out.append([t[cut - a:s0 - a], st])
+            out.append([t[s0 - a:s1 - a], {**st, **SEARCH_HL_STYLE}])
+            cut = s1
+            j += 1
+        if cut < b:
+            out.append([t[cut - a:], st])
+    return out
 
 
 def line_text(line, sx: int, ex: int) -> str:
@@ -180,20 +298,26 @@ def _sgr_color(c, is_bg: bool):
 
 
 @lru_cache(maxsize=8192)
-def _cell_sgr(fg, bg, bold, italics, underscore, reverse, strike) -> str:
+def _cell_sgr(fg, bg, bold, italics, underscore, reverse, strike,
+              ul_kind=0, ul_color="default", dim=False) -> str:
     """셀 속성 → SGR 이스케이프 문자열(기본 속성이면 빈 문자열). _export_screen 이
     런 경계마다 끼워 색/굵기/밑줄 등을 복원 feed 에 실어 보낸다. 캐시 적중률 높음."""
     codes = []
     if bold:
         codes.append(1)
+    if dim:
+        codes.append(2)
     if italics:
         codes.append(3)
     if underscore:
-        codes.append(4)
+        codes.append(f"4:{ul_kind or 1}")   # 콜론 밑줄 종류(파서가 읽는다)
     if reverse:
         codes.append(7)
     if strike:
         codes.append(9)
+    uc = _sgr_color(ul_color, False)
+    if uc:
+        codes += [58] + uc[1:]
     codes += _sgr_color(fg, False)
     codes += _sgr_color(bg, True)
     if not codes:
@@ -205,7 +329,9 @@ def _cell_sgr(fg, bg, bold, italics, underscore, reverse, strike) -> str:
 def _cell_sgr_for(ch) -> str:
     """pyte Char 셀에서 _cell_sgr 캐시 키를 뽑아 SGR 문자열을 얻는다."""
     return _cell_sgr(ch.fg, ch.bg, ch.bold, ch.italics, ch.underscore,
-                     ch.reverse, ch.strikethrough)
+                     ch.reverse, ch.strikethrough,
+                     getattr(ch, "ul_kind", 0), getattr(ch, "ul_color", "default"),
+                     getattr(ch, "dim", False))
 
 
 # 대체 화면 버퍼(alternate screen) 전환 시퀀스. pyte 가 직접 지원하지 않아
@@ -279,11 +405,20 @@ class Pane:
     #: 안 꽂히면(테스트·클라·플러그인 부재) OSC 훅이 아무 일도 하지 않는다.
     osc_handler = None
 
+    #: 스크롤백 한도 기본(`__init__` 이 만든 시점 값으로 덮는다 — `__new__` 복원 경로 대비).
+    history_limit = HISTORY
+
     #: OSC 52 로 앱이 «클립보드에 이것을 넣어라» 한 base64 본문. 서버가 다음 flush 에
     #: 걷어(`take_clipboard`) 광고한 클라에게 넘기고 None 으로 돌린다. 여러 번 와도
     #: **마지막 것만** 남긴다 — 클립보드는 하나뿐이라 중간 값은 어차피 덮인다.
     #: ⛔ 코어가 base64 를 풀지 않는다. 푸는 자리는 OS 클립보드를 가진 **클라**다.
     _clipboard_pending = None
+
+    #: OS 알림 재료(pytmux-788) — ``[(kind, title, body)]``. ``kind`` 는 ``"bell"``(실제로
+    #: **실행된** BEL — OSC 종결자 BEL 은 아니다) 또는 ``"osc"``(OSC 9 / OSC 777 notify).
+    #: 서버가 다음 flush 에 걷어(`take_alerts`) cap ``alert`` 를 광고한 클라에게 넘긴다.
+    #: 클래스 기본값이 None 이라 옛 직렬화·`__new__` 복원 경로도 빈 목록으로 읽힌다.
+    _alerts = None
 
     #: 콘텐츠 패널 표식(pytmux-742 · 콘텐츠 탭). ``{"kind": str, "args": dict}`` 이면
     #: 셸이 아니라 pytmux 가 스스로 내용을 그리는 패널이다 — ``pty=None``·``child_pid=-1``·
@@ -302,8 +437,12 @@ class Pane:
         return pane
 
     def __init__(self, pid: int, fd: int, cols: int, rows: int,
-                 vt_parser: str = "native", screen_impl: str | None = None):
+                 vt_parser: str = "native", screen_impl: str | None = None,
+                 history_limit: int | None = None):
         self.id = pid_counter()
+        # 이 패널의 스크롤백 한도(tmux history-limit — **만든 시점에** 고정, pytmux-789).
+        # 옵션을 바꿔도 이미 있는 패널은 제 값을 지킨다(tmux 동형). None=기본 HISTORY.
+        self.history_limit = clamp_history_limit(history_limit)
         self.master_fd = fd
         self.child_pid = pid
         self.cols = cols
@@ -332,6 +471,8 @@ class Pane:
         # 자작 증분 토크나이저(vtparse.VTTokenizer)를 패널에 상주시켜 native 화면에 직접
         # 디스패치한다(콜론SGR·XTMODKEYS·kitty·alt·partial-CSI 를 1급 처리 — feed 전
         # 정규식 우회 불필요). alt 전환은 _on_alt_transition 콜백으로 라우팅한다.
+        self.kbd_main = []   # kitty 키보드 프로토콜 플래그 스택(메인 화면) — pytmux-785
+        self.kbd_alt = []    # 대체 화면 스택(스펙: 두 화면은 각자 독립 스택)
         self._tok = self._make_tokenizer()
         # §1.7 중첩 능동 감지: XTVERSION 질의(ESC[>0q)가 read 경계에 걸쳐 쪼개져도
         # 놓치지 않게 직전 청크 꼬리(질의 길이-1 바이트)를 보관(serverpty 스캔용).
@@ -361,6 +502,9 @@ class Pane:
         # 드레인 경로(pause 백프레셔·repaint coalesce·슬라이스 양보)로 돌리는 데 쓴다.
         self._burst_run = 0
         self._burst_ts = 0.0
+        # 입력 빠른 길(pytmux-782 S2): 마지막으로 키(마우스 아님)를 이 패널 PTY 에 쓴
+        # 시각(monotonic). ECHO_WINDOW 안의 출력이면 서버가 flush 를 당긴다.
+        self._input_at = -1.0
         self.scroll = 0          # 0 = live(맨 아래), 양수 = 위로 N 행
         self.dirty = True
         # 행 단위 재직렬화 캐시(#8): 직전 render 의 행 직렬화 결과(라이브 뷰 한정).
@@ -460,7 +604,7 @@ class Pane:
         # 읽기 지점(serverpty 자동재개·servertree 리네임·
         # _log_tokens)은 getattr(…, 기본값)으로 안전하게 동작한다(delete-to-disable).
         self.plugin_state = {}
-        plugins.get().pane_init(self)
+        _featurecalls().pane_init(self)
 
     def reinit(self, pid: int, fd: int, cols: int, rows: int) -> None:
         """respawn: 새 PTY/셸로 화면 버퍼를 초기화한다."""
@@ -475,6 +619,7 @@ class Pane:
         self.screen = self._main
         self._child_wrote = False     # 새 셸 = 새로 빈 화면(pytmux-418)
         # 새 셸용으로 토크나이저 재생성(증분 상태/디코더 초기화).
+        self.kbd_main, self.kbd_alt = [], []   # 새 셸 = 키보드 모드 없음(pytmux-785)
         self._tok = self._make_tokenizer()
         # NESTED_ATTACH: 새 셸이므로 NEST carry/ssh 목적지 기록도 무효(이전 셸의
         # 목적지로 자동 승격하지 않게 — 다음 ssh 가 다시 기록한다).
@@ -490,14 +635,14 @@ class Pane:
         self._row_cache = None       # 행 재직렬화 캐시 리셋(#8; 새 화면 객체)
         self._row_cache_key = None
         # 계정 리셋 — 새 셸이므로 미지정에서 시작. (토큰 누계 _tok_state/_session_tokens
-        # 리셋은 S5 T4 에서 plugins.pane_reset → panestate 로 이전.)
+        # 리셋은 S5 T4 에서 pane_reset → panestate 로 이전.)
         self._claude_account = None
         self._claude_account_full = None
         self._claude_account_manual = False
         self.prompt_clear_queue = []  # 새 셸이므로 쌓인 명령 큐도 버린다(#4)
         # Claude 거동 필드(스캔버퍼·자동재개·자동정리·세션id·권한모드·done 디바운스·
         # 헤더 디바운스 등)의 새 셸 리셋은 claude-code 플러그인이 pane_reset 으로 한다(S4).
-        plugins.get().pane_reset(self)
+        _featurecalls().pane_reset(self)
         self.search_query = ""
         self._match_abs = None
         self.bracketed = False
@@ -561,7 +706,7 @@ class Pane:
         out = [self._serialize_line(line, scr.columns) for line in lines]
         while out and not out[-1]:
             out.pop()
-        return out[-HISTORY:]
+        return out[-self.history_limit:]
 
     def _export_history(self) -> list[str]:
         """스크롤백(화면 밖으로 밀린 줄)만 SGR 포함으로. 뒤 빈 줄 제거·HISTORY 캡."""
@@ -571,7 +716,7 @@ class Pane:
         out = [self._serialize_line(line, scr.columns) for line in hist]
         while out and not out[-1]:
             out.pop()
-        return out[-HISTORY:]
+        return out[-self.history_limit:]
 
     def _export_viewport(self) -> list[str]:
         """현재 화면(보이는 scr.lines 행)을 **빈 줄 트림 없이 그대로** SGR 포함으로.
@@ -596,6 +741,10 @@ class Pane:
             "rows": self.rows,
             "mouse_modes": sorted(self._mouse_modes),
             "mouse_sgr": self.mouse_sgr,
+            # kitty 키보드 프로토콜 스택(pytmux-785) — 안 넘기면 재시작 뒤 앱은 켠 줄
+            # 아는데 서버는 0 이라 키가 레거시로 간다(마우스 모드를 넘기는 것과 같은 이유).
+            "kbd_main": list(self.kbd_main),
+            "kbd_alt": list(self.kbd_alt),
             # 트래킹 소유 프로세스 그룹도 넘긴다 — PTY/셸은 재시작을 가로질러 살아
             # 있으므로 pgid 도 그대로 유효하고, 안 넘기면 복원된 플래그의 stale 여부를
             # 새 이미지가 영영 판정 못 한다(앱이 다음 켜기를 낼 때까지).
@@ -604,7 +753,7 @@ class Pane:
             # Claude 보존 필드(프롬프트 대기큐·상태/세션 등)는 플러그인이
             # 직렬화한다(S4). 코어는 내용을 해석하지 않고 불투명 dict 로 담는다 —
             # 플러그인 부재 시 {} 라 복원도 no-op(delete-to-disable).
-            "plugin_state": plugins.get().pane_serialize(self),
+            "plugin_state": _featurecalls().pane_serialize(self),
             # 스크롤백(연속성·하위호환) + 정확 뷰포트/커서(메인 화면 TUI 정합, B/C/D).
             "screen": self._export_screen(),          # 하위호환(구 이미지 읽기)
             "history": self._export_history(),         # 스크롤백만
@@ -653,7 +802,7 @@ class Pane:
         ps = d.get("plugin_state")
         if ps is None and "pending_prompts" in d:
             ps = {"pending_prompts": d.get("pending_prompts", [])}
-        plugins.get().pane_restore(self, ps or {})
+        _featurecalls().pane_restore(self, ps or {})
         view = d.get("viewport")
         if view is not None:
             # 정확 복원(B/C/D): 스크롤백 + **현재 화면(트림 없음)** 을 한 번에 피드하되
@@ -694,6 +843,17 @@ class Pane:
             self.feed(f"\x1b[{acy};{acx}H".encode("ascii"))
             if ac.get("hidden"):
                 self.feed(b"\x1b[?25l")
+        # 키보드 스택 복원 — alt 재진입(?1049h)이 kbd_alt 를 비우므로 **맨 끝**에서 한다.
+        self.kbd_main = self._kbd_list(d.get("kbd_main"))
+        self.kbd_alt = self._kbd_list(d.get("kbd_alt")) if self.alt_active else []
+
+    @classmethod
+    def _kbd_list(cls, v) -> list:
+        if not isinstance(v, list):
+            return []
+        out = [x & cls._KBD_ALL_BITS for x in v if isinstance(x, int)
+               and not isinstance(x, bool)]
+        return out[-cls.KBD_STACK_MAX:]
 
     def reset_mouse_modes(self) -> None:
         """마우스 트래킹 상태를 전부 끈다(새 셸 respawn·stale 회수 공용).
@@ -818,9 +978,10 @@ class Pane:
     def _make_main_screen(self, cols: int, rows: int):
         """메인(스크롤백) 화면 = 자작 nativescreen.NativeScrollbackScreen."""
         from .nativescreen import NativeScrollbackScreen
-        screen = NativeScrollbackScreen(cols, rows, history=HISTORY, ratio=0.5)
+        screen = NativeScrollbackScreen(cols, rows, history=self.history_limit, ratio=0.5)
         screen.write_process_input = self._reply_to_child
         screen.on_history_cleared = self._on_history_cleared
+        screen.bell = self._on_bell
         return screen
 
     def _make_alt_screen(self, cols: int, rows: int):
@@ -828,6 +989,7 @@ class Pane:
         from .nativescreen import NativeScreen
         screen = NativeScreen(cols, rows)
         screen.write_process_input = self._reply_to_child
+        screen.bell = self._on_bell
         return screen
 
     def _on_history_cleared(self) -> None:
@@ -888,25 +1050,81 @@ class Pane:
         """native VT 토크나이저 생성(현재 _main 을 가리키게)."""
         from .vtparse import VTTokenizer
         return VTTokenizer(self._main, alt_hook=self._on_alt_transition,
-                           osc_hook=self._on_osc)
+                           osc_hook=self._on_osc, kbd_hook=self._on_kbd)
+
+    # ── kitty 키보드 프로토콜 플래그 스택(pytmux-785 S1) ─────────────────────
+    # 스펙: https://sw.kovidgoyal.net/kitty/keyboard-protocol/ — push `CSI > f u`(f 생략=0,
+    # 가득 차면 가장 오래된 것을 밀어낸다) · pop `CSI < n u`(n 생략=1, 비우면 플래그 전부
+    # 리셋) · set `CSI = f ; m u`(m 1=교체 2=OR 3=AND-NOT, 생략=1) · query `CSI ? u` →
+    # `CSI ? flags u`. 메인/대체 화면은 각자 독립 스택이다.
+    # ⚠ 스펙이 말하지 않는 것(대체 화면 이탈·RIS 때 스택)은 우리가 정한다: 대체 화면
+    # 스택은 이탈 시 비우고, RIS 는 둘 다 비운다(앱이 pop 없이 죽어도 셸에 kbd 가 안 남게).
+    KBD_STACK_MAX = 100
+    KBD_SUPPORTED = 0b1          # 1단계: disambiguate(1)만 지원. 질의 응답은 이 비트로 마스킹.
+    _KBD_ALL_BITS = 0b11111
+
+    @property
+    def kbd_stack(self) -> list:
+        return self.kbd_alt if self.alt_active else self.kbd_main
+
+    @property
+    def kbd_flags(self) -> int:
+        """현재 화면 스택 맨 위 플래그에서 **우리가 지원하는 비트만** 남긴 값."""
+        st = self.kbd_stack
+        return (st[-1] & self.KBD_SUPPORTED) if st else 0
+
+    def _on_kbd(self, op: str, args: list) -> None:
+        if op == "ris":
+            self.kbd_main, self.kbd_alt = [], []
+            return
+        st = self.kbd_stack
+        if op == "push":
+            f = (args[0] if args else 0) & self._KBD_ALL_BITS
+            st.append(f)
+            if len(st) > self.KBD_STACK_MAX:
+                del st[0]                      # 가장 오래된 것을 밀어낸다
+        elif op == "pop":
+            n = args[0] if args and args[0] > 0 else 1
+            del st[max(0, len(st) - n):]       # 빈 스택이면 무시 · 비우면 플래그 0
+        elif op == "set":
+            f = (args[0] if args else 0) & self._KBD_ALL_BITS
+            mode = args[1] if len(args) > 1 else 1
+            if mode == 0:
+                mode = 1
+            if mode not in (1, 2, 3):
+                return
+            if not st:
+                st.append(0)
+            cur = st[-1]
+            st[-1] = (f if mode == 1 else cur | f if mode == 2 else cur & ~f)
+        elif op == "query":
+            self._reply_to_child("\x1b[?%du" % self.kbd_flags)
 
     def _on_osc(self, code: str, param: str) -> None:
         """타이틀 밖의 OSC 를 관찰자에게 넘긴다(셸 통합 = OSC 133/7).
 
-        코어는 **해석하지 않는다** — 무엇을 할지는 플러그인이 정한다. 관찰자를 아무도
-        안 꽂으면 조용히 버린다(플러그인 디렉토리를 지운 경우 = delete-to-disable).
+        코어는 **해석하지 않는다** — 무엇을 할지는 기능(blocks·claude)이 정한다. 관찰자를
+        아무도 안 꽂으면(서버 밖에서 지은 `Pane`) 조용히 버린다.
 
-        관찰자를 **여기서 찾지 않고 꽂아 두는** 이유: 이 경로는 feed 안이라 뜨겁고,
-        `plugins.load()` 는 호출마다 디렉토리를 스캔한다. OSC 를 반복 방출하는 프로그램이
-        그 스캔을 유발하면 그 자체가 자원 공격이 된다(보안검수 계열 N1/F2 와 같은 부류).
-        서버가 패널을 만들 때 한 번 꽂는다.
+        관찰자를 **여기서 찾지 않고 꽂아 두는** 이유: 이 경로는 feed 안이라 뜨겁다. 훅 안에서
+        기능을 찾거나 싣는 일(종전에는 호출마다 디렉토리를 스캔하던 `plugins.load()` — 레지스트리는
+        pytmux-812 에서 지워졌다)을 하면 OSC 를 반복 방출하는 프로그램이 그 일을 유발해 그 자체가
+        자원 공격이 된다(보안검수 계열 N1/F2 와 같은 부류). 서버가 패널을 만들 때
+        `featurecalls_life.pane_osc` 를 한 번 꽂는다.
 
-        ⛔ **딱 하나 예외가 52(클립보드)다.** 그것은 플러그인 관심사가 아니라 단말이
-        원래 하는 일이고(tmux 의 `set-clipboard`), 플러그인을 지웠다고 복사가 죽으면
-        안 된다. 그래서 코어가 **모아만 두고**(해석·디코드는 안 한다) 훅에도 그대로
-        넘긴다 — 보고 싶은 플러그인은 계속 볼 수 있다."""
+        ⛔ **딱 하나 예외가 52(클립보드)다.** 그것은 기능의 관심사가 아니라 단말이 원래 하는
+        일이고(tmux 의 `set-clipboard`), 관찰자가 없다고 복사가 죽으면 안 된다. 그래서 코어가
+        **모아만 두고**(해석·디코드는 안 한다) 훅에도 그대로 넘긴다 — 보고 싶은 기능은 계속
+        볼 수 있다."""
         if code == "52":
             self._on_clipboard(param)
+        elif code in ("9", "777"):
+            # 알림(pytmux-788)도 52 와 같은 부류다 — 단말이 원래 하는 일(iTerm2·WezTerm·
+            # Ghostty 의 OSC 9 / rxvt·foot 의 OSC 777 notify)이라 관찰자 유무와 무관하게
+            # 코어가 모아 둔다. 훅에도 그대로 넘긴다(claude 의 777 cc-title 표식이 거기 산다).
+            alert = parse_osc_alert(code, param)
+            if alert is not None:
+                self._push_alert("osc", *alert)
         handler = self.osc_handler
         if handler is not None:
             handler(self, code, param)
@@ -932,6 +1150,32 @@ class Pane:
         None — 같은 복사가 클라 수만큼 반복되지 않게 서버가 한 번만 걷는다."""
         data, self._clipboard_pending = self._clipboard_pending, None
         return data
+
+    def _on_bell(self, *_args) -> None:
+        """파서가 BEL 을 **실행했다**(pytmux-788). 화면 모델의 `bell` 자리에 꽂힌다.
+
+        serverpty 의 `_bell`(바이트에 `\\x07` 이 있었나)과 다르다 — 그쪽은 OSC 를 BEL 로
+        끝맺는 제목 설정(셸이 프롬프트마다 내는 `ESC]0;…BEL`)에도 켜진다. 알림으로
+        올리기에는 그 잡음이 너무 잦아 여기서는 파서가 실제로 실행한 BEL 만 센다.
+        걷기 전에 또 울리면 하나로 친다(알림 한 건이면 충분하다)."""
+        pending = self._alerts
+        if pending and any(a[0] == "bell" for a in pending):
+            return
+        self._push_alert("bell", "", "")
+
+    def _push_alert(self, kind: str, title: str, body: str) -> None:
+        pending = self._alerts
+        if pending is None:
+            pending = self._alerts = []
+        pending.append((kind, title, body))
+        # 앱이 알림을 쏟아도 걷기 사이에 쌓이는 것은 최근 몇 건뿐이다(자원 상한).
+        if len(pending) > ALERT_MAX_PENDING:
+            del pending[:-ALERT_MAX_PENDING]
+
+    def take_alerts(self) -> list:
+        """세워 둔 알림 재료를 **걷어** 돌려준다(없으면 빈 목록) — `take_clipboard` 와 같은 꼴."""
+        pending, self._alerts = self._alerts, None
+        return pending or []
 
     def _on_alt_transition(self, enter: bool) -> None:
         """토크나이저가 ?1049/1047/47 h|l 을 감지했을 때의 alt 라우팅
@@ -964,6 +1208,7 @@ class Pane:
         if self.alt_active:
             return
         self._alt = self._make_alt_screen(self.cols, self.rows)   # LNM 은 안 켠다(§__init__)
+        self.kbd_alt = []      # 새 대체 화면 = 빈 키보드 스택(pytmux-785)
         # 토크나이저를 alt 화면으로 재지정한다(FSM 상태는 보존).
         self._tok.set_screen(self._alt)
         self.screen = self._alt
@@ -975,6 +1220,7 @@ class Pane:
         if not self.alt_active:
             return
         self._alt = None
+        self.kbd_alt = []      # 대체 화면을 떠나면 그 스택은 버린다(pytmux-785)
         self.screen = self._main
         self._tok.set_screen(self._main)
         self.alt_active = False
@@ -1087,6 +1333,17 @@ class Pane:
                     parts.append("\n")
         return "".join(parts)
 
+    def search_rx(self):
+        """강조에 쓸 현재 검색어의 정규식 — **검색 위치가 살아 있을 때만**(없거나 잘못된 식이면 None).
+
+        ⛔ `search_query` 는 셸이 새로 뜰 때까지 안 지워진다. 그것만 보면 검색을 끝내고 라이브로
+        돌아온 뒤에도 노란 강조가 화면에 남는다. 라이브 복귀(`Server._reset_view`)·대체 화면
+        전환·스크롤백 비우기는 `_match_abs` 를 지우므로 그것을 «검색 중» 의 신호로 쓴다."""
+        q = self.search_query
+        if not q or self._match_abs is None:
+            return None
+        return compile_search(q)[0]
+
     def _serialize_row(self, line, cols):
         """한 줄(line)을 [text, style] 런(run) 목록으로 직렬화한다(매치 하이라이트
         제외). render 의 빠른 경로/전체 경로가 공유한다(#8)."""
@@ -1104,7 +1361,10 @@ class Pane:
                 data = " "
             key = _style_key(ch.fg, ch.bg, ch.bold, ch.italics,
                              ch.underscore, ch.reverse,
-                             getattr(ch, "strikethrough", False))
+                             getattr(ch, "strikethrough", False),
+                             getattr(ch, "ul_kind", 0),
+                             getattr(ch, "ul_color", "default"),
+                             getattr(ch, "dim", False))
             if key != cur_key:
                 if cur_text:
                     segs.append(["".join(cur_text), _key_to_style(cur_key)])
@@ -1222,11 +1482,14 @@ class Pane:
 
         # 전체 경로(스크롤/검색/alt전환/리사이즈/콜드캐시).
         rows = []
+        search_rx = self.search_rx()
         for ry, line in enumerate(window):
             segs = self._serialize_row(line, cols)
             # 검색 매치 라인 전체 하이라이트
             if self._match_abs is not None and (start + ry) == self._match_abs:
                 segs = [[t, {**st, "rv": 1}] for t, st in segs]
+            if search_rx is not None:
+                segs = highlight_segs(segs, search_rx)   # 보이는 맞은 곳 전부(pytmux-789)
             rows.append(segs)
         # 뷰포트가 화면보다 짧으면(스크롤 초기) 빈 줄로 채움
         while len(rows) < lines:
@@ -1483,9 +1746,6 @@ class Session:
         self.tabs = [Tab(0, "win", Window(root))]
         self.active_index = 0
         self.last_index = 0    # 직전 활성 탭(prefix l)
-        # M14 카운트다운 디바운스: 직전에 status 로 보낸 무장 자동액션 (kind, eta초).
-        # flush 루프가 ETA 변동 때만 status 를 재전송하도록 비교에 쓴다(휘발성).
-        self._pending_key = None
         # 라이브 PTY 팝업(display-popup): 트리에 속하지 않는 떠 있는 PTY 패널 1개.
         # None 이면 닫힌 상태. 열리면 {"pane", "title", "want_w", "want_h"} 를 담고,
         # 표시 geometry 는 매 레이아웃 계산 때 세션 크기에 맞춰 중앙 정렬로 산출한다.
@@ -1507,7 +1767,6 @@ class Session:
         self.tabs = tabs
         self.active_index = active_index
         self.last_index = last_index
-        self._pending_key = None   # M14 카운트다운 디바운스(휘발성)
         self.popup = None
         return self
 

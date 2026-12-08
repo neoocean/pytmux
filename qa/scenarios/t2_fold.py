@@ -134,7 +134,7 @@ def _shell_blocks(ctx, step, frames):
             step.skip("QA 패널에서 Bash 프롬프트를 확인하지 못해 셸 블록을 만들 수 없다")
         return False
 
-    integration = Path(ROOT) / "pytmuxlib/plugins/blocks/shell-integration.sh"
+    integration = Path(ROOT) / "pytmuxlib/blocks/shell-integration.sh"
     # 체크아웃 줄바꿈에 관계없이 배포하는 통합 스크립트를 패널의 Bash 에서 읽는다.
     # ⛔ 명령을 한 번에 몰아 보내지 않는다 — 앞 명령이 도는 동안 친 줄은 터미널 에코가
     #    출력 사이에 끼어 화면이 뒤섞인다(macOS 실측 2026-12-03). 하나씩 보내고 끝나기를 기다린다.

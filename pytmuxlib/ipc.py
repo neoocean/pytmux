@@ -203,6 +203,19 @@ def pytmux_home() -> Optional[str]:
     return os.path.abspath(os.path.expanduser(h))
 
 
+# ── 토큰 DB 의 기본 자리(pytmux-804 · 플러그인 제거 S05 · 사람 결정 D5) ──────────
+# `PYTMUX_TOKENS_DB`·`PYTMUX_HOME` 이 없을 때 토큰 DB 가 사는 디렉터리. **코드 옆**에 두되
+# (D5) 그 자리를 «DB 를 여는 모듈의 `__file__`» 에서 고르지 않는다 — 그렇게 묶여 있던
+# 동안에는 모듈을 옮기는 순간 서버가 오류 없이 빈 새 DB 를 만들고 옛 이력은 옛 디렉터리에
+# 남았다. 이제 자리는 이 상수 하나이고, 코드 디렉터리를 옮겨도(S07) 그대로다.
+_PKG_DIR = os.path.dirname(os.path.abspath(__file__))
+TOKENS_DB_DIR = os.path.join(_PKG_DIR, "claude", "db")
+#: 옛 기본 자리 — S5 T5(2026-06) 부터 S05 전까지 DB 와 동기화 신원 파일이 살던 곳.
+#: 첫 기동에 `TOKENS_DB_DIR`(또는 `<PYTMUX_HOME>/db`)로 **복사**해 온다(원본 보존).
+#: ⛔ 지우지 말 것 — 오래 안 켠 머신은 몇 달 뒤에도 이 자리에서 이력을 가져온다.
+TOKENS_DB_OLD_DIR = os.path.join(_PKG_DIR, "plugins", "claude-code", "db")
+
+
 def default_state_dir() -> str:
     """런타임 상태(소켓/포트파일/슬롯·옵션 캐시)의 기본 디렉터리.
 
@@ -625,7 +638,13 @@ def verify_private_dir(path: str) -> tuple[bool, str]:
         grantee = _win_current_user_grantee()
         if not grantee.startswith("*S-"):
             return False, "Current user SID is unavailable"
-        allowed = {grantee[1:], "S-1-5-18", "S-1-5-32-544"}
+        # S-1-3-4 = OWNER RIGHTS — 「이 객체의 소유자」. 파이썬 3.12.4+/3.13 의 Windows
+        # `os.mkdir(mode=0o700)`·`tempfile.mkdtemp` 가 보호 DACL(SY·BA·OW)로 디렉터리를 만든다
+        # (CVE-2024-4030 수정). 소유자는 만든 사용자(또는 이미 허용한 Administrators)이고 소유권을
+        # 바꿀 권한도 그 둘뿐이라 허용해도 넓어지지 않는다. 안 받으면 그 판에서 상태 디렉터리가
+        # 「비공개 아님」이 되어 이슈 연동 키를 못 만든다(pytmux-773 · CI windows 3.12/3.13 ·
+        # office1 3.12.4 실측 「unexpected SID S-1-3-4」).
+        allowed = {grantee[1:], "S-1-5-18", "S-1-5-32-544", "S-1-3-4"}
 
         advapi = ctypes.WinDLL("advapi32", use_last_error=True)
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)

@@ -13,10 +13,12 @@ import time
 import traceback
 import uuid
 
-from . import ipc, plugins, proc, pty_backend, sshwrap
+from . import featurecalls_io, featurecalls_life, features, ipc, proc, pty_backend, sshwrap
 from .model import (ClientConn, Pane, Session, Split, Tab, Window,
-                    coalesce_alt_repaints, line_text)
-from .protocol import (FEED_SLICE, FLUSH_HZ, MIN_H, MIN_W, read_msg, write_msg)
+                    coalesce_alt_repaints, compile_search, line_text,
+                    search_spans)
+from .protocol import (FEED_SLICE, FLUSH_HZ, MIN_H, MIN_W, clamp_history_limit,
+                       read_msg, write_msg)
 from .servercapture import ServerCaptureIdMixin
 from .issue_focus_remote import receive_issue_focus
 from .issue_registration import IssueRegistrations
@@ -71,23 +73,20 @@ def _strip_paste_markers(data: bytes) -> bytes:
     return data
 
 
-# 선택적 플러그인이 기여하는 서버측 믹스인(plugins/claude-code 의 ServerClaudeMixin 등)
-# 을 Server 의 **동적 베이스**로 합성한다. 코어는 그 믹스인을 직접 import 하지 않고
-# 오직 plugins 레지스트리로만 가져오므로, 디렉토리를 지우면 목록이 비어 해당 서버
-# 로직(예: Claude 스캔/자동개입)이 Server 에서 통째로 빠진다(delete-to-disable). 원래
-# MRO 처럼 플러그인 믹스인을 코어 믹스인보다 앞에 둔다(추가 메서드라 충돌은 없다).
-_PLUGIN_SERVER_MIXINS = tuple(plugins.load().server_mixins())
-_SERVER_BASES = _PLUGIN_SERVER_MIXINS + (
-    ServerCaptureIdMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMixin,
-    ServerIOMixin, ServerRemoteMixin, ServerTreeMixin)
+# Claude·REC 서버 믹스인 — Server 의 **정적 베이스**다(pytmux-803 S04). 종전에는 레지스트리의
+# `server_mixins()` 로 런타임에 합성해(delete-to-disable) jump-to-def 가 안 닿았다.
+# REC 는 S06(pytmux-805)에서 `pytmuxlib/rec/`, Claude 는 S07(pytmux-806)에서 `pytmuxlib/claude/`
+# 로 이사해 둘 다 평범한 import 다. 차례(MRO)는 종전과 같다: Claude → REC → 코어 믹스인.
+from .claude.servermixin import ServerClaudeMixin  # noqa: E402
+from .rec.servermixin import ServerRecMixin  # noqa: E402
 
 
-# LLM/grep 도우미(4-2): Server 의 일부 메서드는 이 파일에 없다 — 런타임에 베이스로
-# 합성되는 플러그인 믹스인이 제공한다. jump-to-definition 이 안 닿으면 아래를 grep:
-#   set_autoresume/_scan_claude/토큰 핸들러 등 → plugins/claude-code/servermixin.py
-#                                                 (ServerClaudeMixin)
-#   server_scan/server_pending/server_filter_rows 등 레지스트리 훅 → plugins/__init__.py
-class Server(*_SERVER_BASES):
+# LLM/grep 도우미(4-2): Claude 계열 메서드(set_autoresume/_scan_claude/토큰 핸들러 등)는
+# claude/servermixin.py(ServerClaudeMixin), 캡처는 rec/servermixin.py
+# (ServerRecMixin) 에 있다. server_scan 등 기능 호출 → featurecalls_life.py·featurecalls_io.py
+class Server(ServerClaudeMixin, ServerRecMixin,
+             ServerCaptureIdMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMixin,
+             ServerIOMixin, ServerRemoteMixin, ServerTreeMixin):
     # 지연 생성(pytmux-751): 시험은 흔히 `Server.__new__(Server)` 로 `__init__` 을 건너뛰고
     # 필요한 칸만 세운다. 그런데 shutdown·kill_window·_destroy_pane_proc 가 이 칸을 읽어
     # 그 시험 열셋이 AttributeError 로 넘어졌다. `__init__` 이 부르면 거기서 만들어지고,
@@ -163,9 +162,11 @@ class Server(*_SERVER_BASES):
 
         self.issue_device_id: str | None = None
         self._issue_context_key: bytes | None = None
-        # 선택적 플러그인(pytmuxlib/plugins/*). 알 수 없는 action 회신을 플러그인에
-        # 넘긴다(ncd 의 request_nc_list 등). 디렉토리를 지우면 해당 기능은 조용히 사라진다.
-        self.plugins = plugins.load()
+        # 기능 패키지를 기동에서 전부 읽는다(pytmux-812 S13 · SC9) — 호출 자리는 기능을 필요할
+        # 때 지연 import 하므로, 여기서 읽지 않으면 깨진 기능이 첫 호출까지 숨는다. ⛔ 실패를
+        # 삼키지 않는다. 기능은 `featurecalls_*` 가 모듈 함수로 직접 부른다(종전 `self.plugins`
+        # 레지스트리는 걷혔다).
+        features.import_all()
         # 작업 보존 재시작(re-exec) 후 부트: 이 경로의 상태 파일로 상속된 PTY 를
         # 채택해 셸을 살린 채 복원한다(serve()). None 이면 평소 부트.
         self._resume_path = resume_path
@@ -227,10 +228,20 @@ class Server(*_SERVER_BASES):
         # Claude 세션 일련번호(#7 토큰 로깅): 패널의 claude None→비None 전이마다 +1.
         self._claude_session_seq = 0
         self.buffers: list[str] = []   # 페이스트 버퍼(최신이 앞)
-        # 패널 출력 캡처(REC)는 plugins/rec/ 로 추출됐다(docs/internal/REC_SCENARIO.md). 상태
+        # 패널 출력 캡처(REC)는 rec/ 로 추출됐다(docs/internal/REC_SCENARIO.md). 상태
         # (_capfiles/_cappaths)·capture 플래그·opts 로드는 rec 플러그인의 server_init/
-        # server_opts_init 훅이 설치한다(아래 plugins.server_*). 디렉토리 삭제 시 no-op.
+        # server_opts_init 이 설치한다(아래 featurecalls_life.server_*).
         _opts = self._load_opts()
+        # 플러그인 끄기 → 개별 옵션 이관(pytmux-801 S02). 아래 모든 옵션 읽기보다 **앞**이어야
+        # 이관한 값이 그대로 설치된다. 바뀌었으면 훅 초기화 뒤에 한 번 저장한다.
+        from .serverpersist import MIGRATED_KEY, migrate_disabled_plugins
+        _migrated_now = migrate_disabled_plugins(_opts)
+        self._migrated_disabled_plugins = list(_opts.get(MIGRATED_KEY) or ())
+        # 읽어 온 plugin_opts 를 저장 때 이어받는다(pytmux-801): 꺼진 플러그인은
+        # server_opts_serialize 를 안 내므로, 이것이 없으면 이관해 둔 그 기능의 값(ime_show
+        # 등)이 첫 저장에서 사라진다 — 그러면 S03 이 플러그인을 다시 켤 때 기본값(on)으로 선다.
+        _po = _opts.get("plugin_opts")
+        self._plugin_opts_carry = dict(_po) if isinstance(_po, dict) else {}
         # (Claude 프롬프트 헤더 claude_header 옵션은 완전 제거됨 — 2026-06-13.
         #  프롬프트 UI 는 claude-prompt-history 플러그인의 transient 미리보기가 맡는다.
         #  구 opts.json 의 claude_header 키는 무시되고 다음 _save_opts 에서 사라진다.)
@@ -312,6 +323,20 @@ class Server(*_SERVER_BASES):
         # kill-server·재시작 실패 폴백은 옵션 무관 항상 종료(server.py 의
         # `_ONOFF_CONTROLS`·servercmd.py `_CMD_TABLE` 참조).
         self.exit_empty = bool(_opts.get("exit_empty", True))
+        # Claude 입력칸의 `exit!` 처리(pytmux-679 · claude-exit-bang). 기본 ON(종전 동작).
+        # 플러그인 단위 끄기를 대신하는 개별 옵션이다(pytmux-801 S02 — 관리 팝업이 사라져도
+        # 끌 길). `exit-bang on|off`, opts.json 영속.
+        self.exit_bang = bool(_opts.get("exit_bang", True))
+        # Claude 패널 첫 줄의 «가장 최근 프롬프트» 고정 바(pytmux-560 · claude-prompt-history)
+        # 와 디렉터리별 이름 자동 통일(claude-name-sync). 둘 다 기본 ON(종전 동작)이고 플러그인
+        # 끄기를 대신하는 개별 옵션이다(pytmux-801 S02 슬라이스 2). 고정 바는 클라가 그리므로
+        # 값은 status 로 실려 가고(`prompt_history_bar`), 자동 통일은 서버 스캔이 읽는다.
+        self.prompt_history_bar = bool(_opts.get("prompt_history_bar", True))
+        self.namesync_auto = bool(_opts.get("namesync_auto", True))
+        # tmux history-limit 동형(pytmux-789): **새로 만드는 패널부터** 이 스크롤백 한도를
+        # 쓴다(이미 있는 패널은 제 값을 지킨다 — Pane.history_limit). [HISTORY_MIN,
+        # HISTORY_MAX] 로 접는다(상한 = 메모리 안전선). opts.json 영속.
+        self.history_limit = clamp_history_limit(_opts.get("history_limit"))
         # 연합 ssh egress 허용목록(S2 후속, 특권 설정). remote_attach/remote_new_window
         # 의 host 는 cmd 프레임을 보낼 수 있는 클라가 정하는 **비신뢰** 문자열이라(이미
         # 옵션 인젝션은 _remote_transport 에서 차단) 데몬의 ssh 목적지를 임의로 조종할
@@ -327,7 +352,7 @@ class Server(*_SERVER_BASES):
                                      if isinstance(_allow, (list, tuple))]
         # Claude 전용 옵션(prompt_clear_message·claude_long_turn_sec·
         # claude_repeat_alert 등)은 claude-code 플러그인이
-        # 소유한다 — 아래 plugins.server_opts_init 이 plugin_opts 네임스페이스로 설치·영속
+        # 소유한다 — 아래 featurecalls_life.server_opts_init 이 plugin_opts 네임스페이스로 설치·영속
         # 한다(코어는 키 의미를 모름). 디렉토리 삭제 시 이 속성들이 안 생긴다(delete-to-disable).
         # M19 그림자 /usage 질의 결과(세션·주간 한도 %·리셋·계정). dict|None.
         # (M18-B 의 5h 분모 학습 _learned_5h_cap 은 S6 T3 분모 근사 폐기로 제거 —
@@ -340,27 +365,21 @@ class Server(*_SERVER_BASES):
         self.usage_refresh_sec = int(_opts.get("usage_refresh_sec", 600))
         # (인패널 /usage 자동 팝업 신호 _usage_shown_seq 는 2026-06-17 제거 — §3.9.
         #  사용자가 보고 있는 /usage 패널을 전용 모달로 덮는 게 불필요·방해라서.)
-        # 플러그인 관리(docs/internal/PLUGIN_MANAGER_SCENARIO.md): 비활성 플러그인 집합을 적용한다.
-        # opts.json 의 `disabled_plugins` 키가 있으면 그 값(사용자 선택)을, 없으면(새 설치)
-        # `default_enabled=False` 플러그인을 시드(깃헙 배포 기본 OFF, 예: rec). set_disabled
-        # 가 self.plugins 를 활성 부분집합으로 만들어 **아래 server_opts_init/server_init
-        # 훅과 이후 모든 훅·명령이 비활성 플러그인을 자동으로 건너뛴다**. 따라서 이 줄은
-        # 반드시 플러그인 훅 호출보다 **앞**에 둔다.
-        if "disabled_plugins" in _opts:
-            disabled = set(_opts.get("disabled_plugins") or ())
-        else:
-            disabled = self.plugins.default_disabled()
-        self.plugins.set_disabled(disabled)
-        # 플러그인 소유 설정 로드 훅(S5 토큰 모듈화 T3). claude-code 가 자기 설정
+        # (플러그인 단위 끄기 `disabled_plugins` 는 pytmux-802 S03 에서 걷었다 — 플러그인은
+        #  늘 전부 켜져 있다. 그 키는 위 `migrate_disabled_plugins` 가 개별 옵션으로 옮길
+        #  때만 읽고 더는 쓰지 않는다.)
+        # 기능 소유 설정 로드(S5 토큰 모듈화 T3 · 직접 호출 = pytmux-808 S09). claude-code 가 자기 설정
         # (claude_auto_retry 등)을 opts.json 의 plugin_opts 네임스페이스(+구 top-level
         # 키 하위호환 shim)에서 읽어 server 속성으로 설치한다 — 코어 __init__ 은 더는
         # 이 설정을 직접 읽지 않는다. 디렉토리 삭제 시 no-op(코어는 의미 모름).
-        self.plugins.server_opts_init(self, _opts)
-        # 플러그인 서버측 1회 초기화 훅(S5 토큰 모듈화 T2). claude-code 가 토큰 DB 연결
+        featurecalls_life.server_opts_init(self, _opts)
+        # 기능 서버측 1회 초기화(S5 토큰 모듈화 T2 · 직접 호출 = pytmux-808 S09). claude-code 가 토큰 DB 연결
         # 런타임 상태(_tokens_db)를 설치한다 — 코어
         # __init__ 은 더는 이 상태를 두지 않는다. 디렉토리 삭제 시 no-op 라 이 속성들이
         # 안 생기고, 읽는 코드(서버 믹스인 토큰 메서드)도 함께 사라진다(delete-to-disable).
-        self.plugins.server_init(self)
+        featurecalls_life.server_init(self)
+        if _migrated_now:
+            self._save_opts()
 
     # ---- 데몬 부트스트랩 세션 ----
     def ensure_default_session(self, cols: int, rows: int) -> Session:
@@ -438,10 +457,10 @@ class Server(*_SERVER_BASES):
             return                  # 콘텐츠 패널은 입력을 받지 않는다(pytmux-742)
         data = _strip_paste_markers(text.encode("utf-8"))
         # 붙여넣기(모바일 받아쓰기·자동완성 포함)도 프롬프트 추적에 반영한다(Claude
-        # 헤더용 — server_paste 훅, 플러그인 없으면 no-op). 이게 없으면 붙여넣은 Claude
+        # 헤더용 — `featurecalls_io.server_paste` · claude → exitbang → prompthistory). 이게 없으면 붙여넣은 Claude
         # 프롬프트는 last_prompt 에 안 잡혀 헤더가 셸 실행 명령("claude")에 머문다.
         # 이후 사용자가 Enter(\r) 를 누르면 누적 본문이 last_prompt 로 확정된다.
-        self.plugins.server_paste(self, pane, data)
+        featurecalls_io.server_paste(self, pane, data)
         if pane.bracketed:
             data = b"\x1b[200~" + data + b"\x1b[201~"
         try:
@@ -562,12 +581,45 @@ class Server(*_SERVER_BASES):
         self._save_opts()
         return self.nest_auto_attach
 
+    def set_history_limit(self, value=None):
+        """tmux history-limit 동형(pytmux-789). value 는 정수(문자열 가능) — [HISTORY_MIN,
+        HISTORY_MAX] 로 접는다. 숫자가 아니거나 None 이면 현행 유지. **새 패널부터** 발효
+        (이미 있는 패널은 그대로). opts.json 영속. 접힌 값을 돌려준다."""
+        if value is not None and not isinstance(value, bool):
+            try:
+                int(str(value).strip())
+            except (TypeError, ValueError):
+                return self.history_limit
+            self.history_limit = clamp_history_limit(value)
+            self._save_opts()
+        return self.history_limit
+
     def set_exit_empty(self, value=None):
         """tmux exit-empty 동형 토글. value 미지정 시 반전. opts.json 영속.
         off(False)=세션 0개여도 서버 상주(원격 federation 링크 보존용)."""
         self.exit_empty = (not self.exit_empty) if value is None else bool(value)
         self._save_opts()
         return self.exit_empty
+
+    def set_exit_bang(self, value=None):
+        """Claude 입력칸 `exit!` 처리 토글(pytmux-801). value 미지정 시 반전. opts.json 영속."""
+        self.exit_bang = (not self.exit_bang) if value is None else bool(value)
+        self._save_opts()
+        return self.exit_bang
+
+    def set_prompt_history_bar(self, value=None):
+        """Claude 패널 고정 프롬프트 바 토글(pytmux-801). value 미지정 시 반전. opts.json 영속."""
+        self.prompt_history_bar = (not self.prompt_history_bar) if value is None else bool(value)
+        self._save_opts()
+        return self.prompt_history_bar
+
+    def set_namesync_auto(self, value=None):
+        """디렉터리별 이름 자동 통일 토글(pytmux-801). value 미지정 시 반전. opts.json 영속.
+        끄면 새로 뜨는 Claude 패널부터 탭·패널·세션 이름을 건드리지 않는다(이미 바꾼 이름은
+        그대로) — `:namesync` 규칙은 지우지 않고 남는다."""
+        self.namesync_auto = (not self.namesync_auto) if value is None else bool(value)
+        self._save_opts()
+        return self.namesync_auto
 
     def set_vt_parser(self, value):
         """VT 파서 백엔드 선택("pyte"|"native"). 다른 값은 무시(현행 유지). opts.json
@@ -579,24 +631,6 @@ class Server(*_SERVER_BASES):
         self.vt_parser = value
         self._save_opts()
         return self.vt_parser
-
-    def set_plugin_enabled(self, name, on=None):
-        """플러그인 관리 팝업 토글: 이름의 플러그인을 켜고/끈다(on=None 이면 반전).
-        disabled 집합을 갱신·영속(opts.json `disabled_plugins`)하고 self.plugins 를 활성
-        부분집합으로 다시 만든다 — 런타임 훅/명령은 즉시 빠지고, 이미 합성된 서버 믹스인·
-        attach 상태의 완전 정리는 재시작 경계에서 이뤄진다(PLUGIN_MANAGER_SCENARIO §5).
-        반환: 토글 후 활성 여부(True=켜짐). docs/internal/PLUGIN_MANAGER_SCENARIO.md."""
-        if not name:
-            return None
-        disabled = set(self.plugins.disabled)
-        on = (name in disabled) if on is None else bool(on)
-        if on:
-            disabled.discard(name)
-        else:
-            disabled.add(name)
-        self.plugins.set_disabled(disabled)
-        self._save_opts()
-        return name not in self.plugins.disabled
 
     def list_tab_layouts(self) -> list[str]:
         return sorted(self._load_slots().keys())
@@ -649,10 +683,10 @@ class Server(*_SERVER_BASES):
     # bool(현재 상태)을 돌려준다. single-border 는 레이아웃(박스 유무)이 바뀌어
     # broadcast 가 필요하므로 이 표가 아니라 별도 분기로 둔다.
     _ONOFF_CONTROLS = {
-        # capture-output/capture-toggle 는 plugins/rec 로 이전(server_command).
+        # capture-output/capture-toggle 는 rec 로 이전(server_command).
         # token-debug 등
         # Claude·토큰 토글도 claude-code 플러그인 소유로 이전됐다 — 이제 코어 표엔
-        # 없고, handle_control 이 아래 else 에서 plugins.server_control 훅으로 넘긴다.
+        # 없고, handle_control 이 아래 else 에서 `featurecalls_io.server_control` 로 넘긴다.
         # (종전엔 여기 엔트리가 플러그인 소유 setter 를 가리켜, 플러그인 부재 시
         #  getattr 무가드로 AttributeError 가 났다 — delete-to-disable 위반 수정.)
         "coalesce-repaints": "set_coalesce_repaints",
@@ -660,6 +694,9 @@ class Server(*_SERVER_BASES):
         "nest-auto-attach": "set_nest_auto_attach",
         "nest-attach": "set_nest_auto_attach",
         "exit-empty": "set_exit_empty",
+        "exit-bang": "set_exit_bang",
+        "prompt-history-bar": "set_prompt_history_bar",
+        "namesync-auto": "set_namesync_auto",
     }
 
     def handle_control(self, line: str):
@@ -754,17 +791,19 @@ class Server(*_SERVER_BASES):
             # 광고 mouse 레벨(any-motion 캡)이 바뀌므로 single-border 와 같이
             # broadcast 분기로 처리(HANDOFF §10-H). `pytmux cmd win-mouse-motion on`.
             self.set_win_mouse_motion(self._arg_onoff(args))
+        elif c == "history-limit":
+            # `pytmux cmd history-limit 20000` — 새 패널부터(tmux 동형). 인자 없으면 현재값만.
+            self.set_history_limit(args[0] if args else None)
         elif c in ("window-size", "winsize"):
             # 세션 공유 격자 크기 규칙(smallest|latest|largest). 인자 없으면 순환 토글.
             # 공유 크기가 바뀌므로 아래 broadcast(_send_full)로 전 클라 재-미러링.
             # `pytmux cmd window-size latest`.
             self.set_window_size(args[0] if args else None)
         else:
-            # 코어 표에 없는 명령 → 플러그인(claude-code 등)에 마지막 기회를 준다.
-            # 처리한 플러그인이 결과 문자열(예: 'on'/'off')을 주면 그대로 회신하고,
-            # 아무도 처리 안 하면 'unknown'. 플러그인 부재 시 훅이 None → unknown
-            # (종전 AttributeError 대신 깨끗한 무처리, delete-to-disable).
-            r = self.plugins.server_control(self, sess, c, args)
+            # 코어 표에 없는 명령 → 기능(blocks: shell-integration · claude: 토글·토큰 동기화)
+            # 에 마지막 기회를 준다(`featurecalls_io.server_control` · pytmux-809 S10). 처리한
+            # 기능이 결과 문자열(예: 'on'/'off')을 주면 그대로 회신하고, 아무도 아니면 'unknown'.
+            r = featurecalls_io.server_control(self, sess, c, args)
             return r if r is not None else f"unknown: {c}"
         for cl in list(self.clients):
             self._spawn(self._send_full(cl), "control_broadcast")
@@ -851,10 +890,15 @@ class Server(*_SERVER_BASES):
             return
         p = win.active_pane
         if query:  # 새 검색어 → 현재 뷰부터 다시
+            if compile_search(query)[0] is None:
+                return   # 잘못된 식 — 호출부(_cmd_search)가 알림으로 말했다. 이전 검색 유지
             p.search_query = query
             p._match_abs = None
         q = p.search_query
         if not q:
+            return
+        rx = compile_search(q)[0]
+        if rx is None:
             return
         texts = self._pane_text_lines(p)
         total = len(texts)
@@ -869,10 +913,9 @@ class Server(*_SERVER_BASES):
             cur = hi + 1 if direction == "up" else lo - 1
         else:
             cur = (total - p.scroll) - 1  # 현재 뷰 하단
-        ql = q.lower()
         rng = (range(min(cur - 1, hi), lo - 1, -1) if direction == "up"
                else range(max(cur + 1, lo), hi + 1))
-        found = next((i for i in rng if ql in texts[i].lower()), None)
+        found = next((i for i in rng if search_spans(rx, texts[i])), None)
         if found is None:
             return
         p._match_abs = found
@@ -896,19 +939,22 @@ class Server(*_SERVER_BASES):
         if not n:
             return 0
         clamped = max(0, min(n - 1, line))
-        if not query:
+        # 패널 검색(n/N)과 **같은 규칙**으로 맞춘다(`re:` = 정규식 · pytmux-789) — 점프한
+        # 뒤 그 검색어가 `search_query` 로 남아 n/N 이 이어 쓰므로, 여기서만 글자 그대로
+        # 보면 목록이 가리킨 줄과 n/N 이 찾는 줄이 갈린다.
+        rx = compile_search(query)[0] if query else None
+        if rx is None:
             return clamped
-        ql = query.lower()
-        if 0 <= line < n and ql in texts[line].lower():
+        if 0 <= line < n and search_spans(rx, texts[line]):
             return line
         best = None
         for i, t in enumerate(texts):
-            if ql in t.lower() and (best is None
-                                    or abs(i - line) < abs(best - line)):
+            if search_spans(rx, t) and (best is None
+                                        or abs(i - line) < abs(best - line)):
                 best = i
         return clamped if best is None else best
 
-    def _search_scan_pane(self, out, widx, tab, pane, ql, limit, per_pane) -> bool:
+    def _search_scan_pane(self, out, widx, tab, pane, rx, limit, per_pane) -> bool:
         """패널 하나를 훑어 `out["items"]` 에 담는다. **전체 상한**에 걸렸으면 True.
 
         검색 한 번이 서버 메모리를 영구히 부풀리지 않게, 원래 캐시가 없던 패널은 훑은
@@ -921,7 +967,7 @@ class Server(*_SERVER_BASES):
         hits = 0
         try:
             for i, text in enumerate(self._pane_text_lines(pane)):
-                if ql not in text.lower():
+                if not search_spans(rx, text):
                     continue
                 if hits >= per_pane:
                     out["capped_panes"] += 1
@@ -977,13 +1023,18 @@ class Server(*_SERVER_BASES):
                "cap": limit, "per_pane": per_pane}
         if not q:
             return out
-        ql = q.lower()
+        # 패널 검색과 같은 규칙(`re:` = 정규식, 그 밖은 글자 그대로 · 대소문자 무시 —
+        # pytmux-789). 잘못된 식은 빈 결과다 — 사람에게 말하는 것은 호출부
+        # (`_cmd_search_all`)가 한다.
+        rx = compile_search(q)[0]
+        if rx is None:
+            return out
         for widx, tab in enumerate(sess.tabs):
             for pane in tab.window.panes():
                 # 단일 스레드 루프에 숨 쉴 틈 — 패널 경계마다 한 번(위 ⚠).
                 await asyncio.sleep(0)
                 out["panes"] += 1
-                if self._search_scan_pane(out, widx, tab, pane, ql,
+                if self._search_scan_pane(out, widx, tab, pane, rx,
                                           limit, per_pane):
                     return out           # 전체 상한 — 여기서 멈춘다
         return out
@@ -1123,7 +1174,19 @@ class Server(*_SERVER_BASES):
         return (max(MIN_W, cols), max(MIN_H, rows))
 
 def run_server(sock_path: str, resume_path: str | None = None):
-    srv = Server(sock_path, resume_path)
+    try:
+        srv = Server(sock_path, resume_path)
+    except BaseException:
+        # 부팅 실패(예: `features.import_all()` 이 깨진 기능에서 터짐 — SC9)는 그대로 시끄럽게
+        # 올려 보낸다(트레이스백 → boot.log). 다만 launcher 가 `Server()` **앞에서** 띄운
+        # pty-host(레버 H prespawn)는 아무도 안 붙은 채 고아로 남으므로, 그것만 pid 로 거둔다
+        # (pytmux-829). 이미 떠 있던 host(재시작 — 사용자의 셸)는 기록이 없어 손대지 않는다.
+        try:
+            from . import ptyhostmgr
+            ptyhostmgr.reap_unused_prespawned_host(sock_path)
+        except Exception:
+            pass
+        raise
     # 프로덕션 데몬에서만 외부 종료 시그널(SIGTERM/SIGHUP)을 핸들링한다(serve 가
     # 이 플래그를 보고 설치). 테스트 harness 는 serve() 를 직접 호출하므로 켜지지
     # 않아 시그널 핸들러의 프로세스 전역 자원이 루프 간 누수되지 않는다.

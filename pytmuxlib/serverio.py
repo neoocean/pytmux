@@ -10,7 +10,6 @@ import base64
 import binascii
 import contextlib
 import hmac
-import inspect
 import os
 import secrets
 import signal
@@ -18,15 +17,50 @@ import time
 import traceback
 from functools import partial
 
-from . import foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
-from . import issue_focus, issue_pane_context
+from . import featurecalls_io, featurecalls_life, foldview, ipc, pty_backend, ptyhostmgr, serverremote, version
+from . import issue_focus, issue_pane_context, tooltable
+from . import featurecalls_screens
+from . import serveralert
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
-from .model import ClientConn, Pane, Session
-from .protocol import (FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
+from .model import ClientConn, Pane, Session, highlight_segs
+from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
                        MAX_W, MIN_H, MIN_W, PROTO_VERSION,
                        clamp_dim, frame_msg, read_msg, write_frames, write_msg)
 from .servercmd import DYNAMIC, FULL, HANDLED, _CMD_TABLE
 from .serverremote import _REMOTE_BLOCK_ACTIONS, _REMOTE_RELAY_ACTIONS
+
+# 입력 빠른 길의 Windows 꼬리(pytmux-782 · 2026-12-07 실측): Windows 의 기본 타이머 해상도는
+# ~15.6ms 라 `call_later(≤8ms)`(킥 최소 간격 FAST_MIN_GAP)와 `wait_for(…, 1/30)`(30Hz 틱)이
+# **다음 15.6ms 눈금까지** 밀린다. 격리 서버 E1(키→screen 프레임, cmd.exe · N=600)에서 킥
+# 켠 서버의 38% 가 12~20ms 덩어리에 몰렸고(p95 16.4ms), 해상도를 1ms 로 올리자 p95 7.5ms ·
+# 평균 6.7→2.0ms 가 됐다. 그래서 flush 루프가 도는 동안만 이 프로세스의 해상도를 1ms 로
+# 올린다(Windows 10 2004+ 는 프로세스 단위다 — 사용자의 다른 프로그램은 안 바뀐다).
+# 다른 OS 는 아무것도 안 한다(그쪽 타이머는 이미 ms 미만이다).
+HIRES_TIMER_MS = 1
+
+
+def _winmm():
+    """Windows 의 winmm(timeBeginPeriod/timeEndPeriod). 다른 OS·실패면 None.
+    시험이 이 자리를 갈아끼워 «flush 루프가 실제로 부른다» 를 잰다."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        return ctypes.windll.winmm
+    except (ImportError, OSError, AttributeError):
+        return None
+
+
+def _hires_timer(on: bool) -> None:
+    """flush 루프 수명 동안 타이머 해상도를 1ms 로 올린다/되돌린다(짝을 맞춰 부른다)."""
+    mm = _winmm()
+    if mm is None:
+        return
+    try:
+        (mm.timeBeginPeriod if on else mm.timeEndPeriod)(HIRES_TIMER_MS)
+    except Exception:
+        pass
+
 
 # host 재연결 폭주 가드(옵션 C). host 가 '새 연결이 옛 연결을 대체'하므로 두 서버가 같은
 # host 를 두고 다투면 백오프 없는 즉시 재연결이 무한 ping-pong → PTY 출력이 안 흐른다(빈
@@ -331,6 +365,7 @@ class ServerIOMixin:
                   "title": p.title, "box": box,
                   "active": p is win.active_pane,
                   "mouse": mt, "mouse_sgr": p.mouse_sgr}
+            self._put_kbd(pm, p)   # kitty 키보드 플래그(pytmux-785) — 0 이면 칸 없음
             if getattr(p, "content", None) is not None:
                 # 콘텐츠 패널(pytmux-742): 셸 패널은 이 칸 자체가 없다(옛 서버와 바이트 동일).
                 pm["content"] = {"kind": p.content.get("kind"),
@@ -356,13 +391,13 @@ class ServerIOMixin:
 
     def _pane_overview(self, pane):
         """트리/개요용 패널 1건 정보: id·제목·fg 앱·로컬/원격. Claude 상태/사용량/토큰은
-        플러그인이 server_pane_overview 훅으로 덧붙인다(플러그인 없으면 생략)."""
+        claude 기능이 덧붙인다(`featurecalls_io.server_pane_overview` · pytmux-809 S10)."""
         # 표시용이라 캐시본을 쓴다 — `ps` 서브프로세스를 패널마다 루프에서 돌리면
         # 그동안 전 클라가 얼어붙는다(servertree._fg_command_cached).
         cmd = self._fg_command_cached(pane) or ""
         info = {"id": pane.id, "title": (pane.title or "").strip(),
                 "cmd": cmd, "remote": cmd.lower() in self._REMOTE_CMDS}
-        self.plugins.server_pane_overview(self, pane, info)
+        featurecalls_io.server_pane_overview(self, pane, info)
         return info
 
     def _switcher_panes(self, tab):
@@ -407,20 +442,21 @@ class ServerIOMixin:
     def _plugin_surface(self) -> dict:
         """플러그인이 기여한 **데이터 표면**을 소켓이 나를 수 있는 모양으로.
 
-        정본 클라가 `plugins.commands`·`menu_items`·`settings()` 를 직접 불러 얻는 것과
-        **같은 자료**다. 그래서 이 함수가 두 클라의 공통 원본이 된다 — 한쪽만 늘어나는
-        일이 구조적으로 안 생긴다(적합성 테스트가 그 동치를 잰다).
+        정본 클라가 `clientutil.TOOL_*`(= `tooltable`)로 읽는 것과 **같은 표**다(pytmux-807 S08 —
+        종전에는 레지스트리 메타 멤버가 기능마다 모았다). 그래서 이 함수가 두 클라의 공통
+        원본이 된다 — 한쪽만 늘어나는 일이 구조적으로 안 생긴다(적합성 테스트가 그 동치를
+        잰다). 와이어 모양·칸 이름(`plugin_*`)은 그대로다(사람 결정 D1).
 
         모양은 정본 훅의 튜플을 이름 붙인 dict 로 편 것뿐이다. 이름을 새로 짓지 않는다:
         `name`·`desc`·`cat` 은 `clientutil.COMMANDS` 의 세 칸과 같은 뜻이다.
         """
         commands = [{"name": name, "desc": desc, "cat": cat}
-                    for name, desc, cat in self.plugins.commands]
+                    for name, desc, cat in tooltable.TOOL_COMMANDS]
         # 인자를 안 받는 명령(팔레트가 곧장 실행할지, 인자를 물을지 가른다).
-        noarg = sorted(self.plugins.noarg)
+        noarg = sorted(tooltable.TOOL_NOARG)
         menu_items = [{"key": key, "label": label}
-                      for key, label in self.plugins.menu_items]
-        descs, cats = self.plugins.settings()
+                      for key, label in tooltable.TOOL_MENU_ITEMS]
+        descs, cats = tooltable.TOOL_SETTINGS, tooltable.TOOL_SETTINGS_CATS
         return {
             "commands": commands,
             "noarg": noarg,
@@ -433,7 +469,7 @@ class ServerIOMixin:
             # 패널 대상 명령(플러그인 몫 · pytmux-587). 정본 PromptScreen 은 `:` 첫 낱말이
             # 코어 `PANE_SCOPED_CMDS` ∪ 이것이면 대상 패널을 세우고, 프롬프트 이력 미리보기가
             # 그 패널 위에 선다 — GUI 가 같은 판정을 하려면 같은 표가 필요하다.
-            "pane_scoped": sorted(self.plugins.pane_scoped),
+            "pane_scoped": sorted(tooltable.TOOL_PANE_SCOPED),
             # 선택지 인자 명령(플러그인 몫 · pytmux-634) — 정본 PromptScreen 은 `:` 에 그 이름만
             # 치면 인자 자리에 `‹ a  b ›` 를 띄우고 ←→ 로 고른다(첫 인자 스펙만 쓴다 · 정본과
             # 같다). `state` 는 지금 값이 실리는 status 칸 이름(정본 `command_option_current`
@@ -442,11 +478,11 @@ class ServerIOMixin:
         }
 
     def _plugin_command_options(self) -> list:
-        """`plugins.command_options` 를 소켓 모양으로(pytmux-634). 선택지는 `[보임, 값]` 쌍으로
+        """`tooltable.TOOL_COMMAND_OPTIONS` 를 소켓 모양으로(pytmux-634). 선택지는 `[보임, 값]` 쌍으로
         편다 — 플러그인이 낱 문자열로 적은 선택지(`ph-lines` 의 `"1"`)는 보임 = 값이다."""
-        keys = self.plugins.option_state_keys
+        keys = tooltable.TOOL_OPTION_STATE_KEYS
         out = []
-        for name, specs in sorted((self.plugins.command_options or {}).items()):
+        for name, specs in sorted(tooltable.TOOL_COMMAND_OPTIONS.items()):
             if not specs:
                 continue
             choices = []
@@ -511,29 +547,29 @@ class ServerIOMixin:
             # exit-empty 도 같은 이유(설정 화면 현재값)로 싣는다 — 이 칸만 빠져 있어
             # 두 클라 모두 '미상'을 보였다(2026-07-30). 추가 필드라 범프 불요.
             "exit_empty": bool(self.exit_empty),
+            # Claude `exit!` 처리(pytmux-801) — 설정 화면 현재값. 추가 필드라 범프 불요.
+            "exit_bang": bool(getattr(self, "exit_bang", True)),
+            # 고정 프롬프트 바 · 이름 자동 통일(pytmux-801 슬라이스 2) — 앞은 두 클라가 바를
+            # 그릴지의 근거, 둘 다 설정 화면 현재값. 추가 필드라 범프 불요.
+            "prompt_history_bar": bool(getattr(self, "prompt_history_bar", True)),
+            "namesync_auto": bool(getattr(self, "namesync_auto", True)),
+            # tmux history-limit 현재값(pytmux-789) — 새 패널부터 발효. 추가 필드라 범프 불요.
+            "history_limit": int(self.history_limit),
             "auto_rename": bool(win.auto_rename) if win else True,
             "border_status": bool(win.border_status) if win else False,
             "monitor_activity": bool(atab.monitor_activity) if atab else False,
             "monitor_bell": bool(atab.monitor_bell) if atab else True,
-            # 플러그인 관리(PLUGIN_MANAGER_SCENARIO): 비활성 플러그인 이름 목록. 클라가
-            # 자기 레지스트리에 set_disabled 로 반영해 명령/훅을 거른다.
-            "disabled_plugins": sorted(self.plugins.disabled),
+            # 옛 플러그인 관리 칸 — 플러그인 단위 끄기는 pytmux-802 S03 에서 걷었다. 구판
+            # 클라가 붙어도 깨지지 않게 **빈 목록으로** 한동안 싣는다(시나리오 R8 · 칸을
+            # 걷는 것은 S19). 구판 클라는 이것을 「아무것도 안 꺼짐」 으로 읽는다.
+            "disabled_plugins": [],
         }
-        # 플러그인 관리 화면(:plugins)용 **전체 개요**. 파이썬 클라는 자기 프로세스 안의
-        # 레지스트리(plugin_overview)를 그대로 읽어 이 목록을 만들지만, 네이티브 클라
-        # (pytmux-gui, Rust)는 파이썬 패키지를 못 읽고 pytmux 트리가 어디 있는지도
-        # 모른다(소켓만 안다). 위 disabled_plugins 는 **꺼진 것의 이름**뿐이라 "설치된
-        # 것 전부"를 복원할 수 없다 — 그 클라에서는 관리 화면 자체가 성립하지 않았다.
-        # full 에만 싣는 이유: 목록은 서버가 도는 동안 안 변한다(켜짐/꺼짐만 매 status
-        # 의 disabled_plugins 로 온다). 매번 실으면 설명 문자열이 틱마다 흐른다.
-        # 추가 필드라 PROTO_VERSION 범프 불요 — 파이썬 클라는 이 키를 안 읽는다.
         if full:
             if client is not None and "native_overlay" in getattr(client, "caps", ()):
                 msg[issue_focus.GUI_COMMAND] = True
-            msg["plugins"] = [
-                {"name": n, "description": d, "category": c, "enabled": e}
-                for n, d, c, e in self.plugins.plugin_overview()
-            ]
+            # 옛 관리 화면의 전체 개요 칸 — 위 `disabled_plugins` 와 같은 까닭으로 빈 목록
+            # (R8 · S19 에서 걷는다). 구판 GUI 의 관리 화면은 빈 목록을 그린다.
+            msg["plugins"] = []
             # ★ 플러그인 **표면**(명령·메뉴·설정) — 광고한 클라에게만
             #   (PLUGIN_COMPAT_TEXTUAL_GUI_2026-08-01.md Tier A).
             #
@@ -543,26 +579,24 @@ class ServerIOMixin:
             #   플러그인은 GUI 에서 입구조차 없었다. 서버는 어차피 플러그인을 로드하고
             #   있으니, 그 자료를 그대로 실어 준다.
             #
-            #   full 에만 · caps 광고한 클라에만: 목록은 서버가 도는 동안 안 변하고
-            #   (켜짐/꺼짐만 disabled_plugins 로 매번 온다), 안 읽는 클라의 프레임을
+            #   full 에만 · caps 광고한 클라에만: 목록은 서버가 도는 동안 안 변하고,
+            #   안 읽는 클라의 프레임을
             #   불리지 않는다(`blocks` 프레임과 같은 규칙).
             if client is not None and "plugin_surface" in getattr(client, "caps", ()):
                 msg["plugin_surface"] = self._plugin_surface()
-        # REC capture/capture_path/capture_size 는 plugins/rec 의 server_status 훅이
-        # 채운다(아래 plugins.server_status). 플러그인 부재 시 키가 빠진다.
+        # 기능 칸을 in-place 로 채운다(`featurecalls_io.server_status` · pytmux-809 S10 —
+        # 차례 claude → prompthistory → ime → rec 는 종전 레지스트리 순회 그대로):
         # Claude 필드(패널별 상태·history·토큰·사용량·예산·팝업·full-only 옵션 12개와
-        # windows[].claude 탭 집계)는 플러그인이 server_status 훅으로 in-place 로 채운다.
-        # 플러그인이 없으면 status 에 Claude 키가 빠지고, 클라(역시 플러그인 부재)는
-        # 그 키를 읽지 않는다(delete-to-disable). 채워질 키/값은 플러그인이 있을 때
-        # 종전과 동일하다(서버 테스트가 claude_tokens 등 키를 그대로 검증).
-        self.plugins.server_status(self, sess, win, msg, full, client=client)
+        # windows[].claude 탭 집계) · 프롬프트 이력 · ime_show · REC capture/capture_path/
+        # capture_size. 키/값은 종전과 같다(서버 테스트가 claude_tokens 등 키를 그대로 검증).
+        featurecalls_io.server_status(self, sess, win, msg, full, client=client)
         # 상태줄 표식(Tier B ③ · P6) — **자료로** 준다. 정본은 자기 프로세스에서
         # `client_statusbar_badges` 훅으로 그리지만, 네이티브 클라는 파이썬을 못 읽어
         # 같은 칸을 못 만든다(그래서 REC 배지가 GUI 에 아예 없었다). 위 server_status
         # 가 채워 둔 값을 플러그인이 그대로 다시 읽어 배지 목록을 만든다.
         # 빈 목록이면 키를 안 싣는다 — 플러그인 부재 시 status 가 종전과 한 바이트도
         # 다르지 않아야 한다(delete-to-disable · 추가 필드라 PROTO_VERSION 범프 불요).
-        badges = self.plugins.plugin_badges(self, sess, msg)
+        badges = featurecalls_screens.plugin_badges(self, sess, msg)
         if badges:
             msg["plugin_badges"] = badges
         # 탭 스위처 하위행용 경량 패널 요약(≥2 패널 탭만) — 원격 탭 스위처가 상류
@@ -696,7 +730,7 @@ class ServerIOMixin:
                 # full 로 받는데 블록만 안 오는 비대칭).
                 if "blocks" in getattr(client, "caps", ()):
                     for p in panes:
-                        payload = self.plugins.pane_blocks(p)
+                        payload = featurecalls_io.pane_blocks(p)
                         if payload:
                             await write_msg(client.writer,
                                             {"t": "blocks", "pane": p.id,
@@ -706,7 +740,7 @@ class ServerIOMixin:
                 # 값이 없는 패널은 건너뛴다 — 모른다는 것이 기본값이라 알릴 것이 없다.
                 if "cwd" in getattr(client, "caps", ()):
                     for p in panes:
-                        cwd = self.plugins.pane_cwd(p)
+                        cwd = featurecalls_life.pane_cwd(p)
                         if cwd:
                             p._cwd_sent = cwd
                             await write_msg(client.writer,
@@ -717,7 +751,7 @@ class ServerIOMixin:
                 # 붙은 클라는 다음 응답이 올 때까지 빈 구역을 본다.
                 if "claude" in getattr(client, "caps", ()):
                     for p in panes:
-                        tail = self.plugins.pane_claude_tail(self, p, force=True)
+                        tail = featurecalls_io.pane_claude_tail(self, p, force=True)
                         if tail:
                             await write_msg(client.writer,
                                             {"t": "claude", "pane": p.id,
@@ -798,7 +832,7 @@ class ServerIOMixin:
             history = screen.history.top
             live = len(history)
             total = live + screen.lines
-            blocks = self.plugins.pane_blocks(pane) or []
+            blocks = featurecalls_io.pane_blocks(pane) or []
             folded = foldview.invalidate(folded, blocks, total)
             if folded:
                 client.fold[pane_id] = folded
@@ -834,6 +868,8 @@ class ServerIOMixin:
                         segs = pane._serialize_row(line, screen.columns)
                         if first == pane._match_abs:
                             segs = [[t, {**st, "rv": 1}] for t, st in segs]
+                        if pane.search_rx() is not None:
+                            segs = highlight_segs(segs, pane.search_rx())
                         display.append(segs)
                         wrapped = (getattr(line, "wrapped", False)
                                    and line[screen.columns - 1].data != " ")
@@ -894,13 +930,13 @@ class ServerIOMixin:
         플러그인이 없으면 훅이 None 을 돌려줘 여기도 무동작이다(delete-to-disable)."""
         # 바뀌었는지는 **클라 유무와 무관하게** 먼저 물어 표식을 내린다 — 안 그러면
         # 광고한 클라가 없는 동안 표식이 쌓였다가 나중에 한꺼번에 나간다.
-        if not self.plugins.pane_blocks_changed(pane):
+        if not featurecalls_io.pane_blocks_changed(pane):
             return
         wanted = [c for c in clients
                   if "blocks" in getattr(c, "caps", ()) and not c.remote_view]
         if not wanted:
             return
-        payload = self.plugins.pane_blocks(pane)
+        payload = featurecalls_io.pane_blocks(pane)
         if payload is None:
             return
         frame = frame_msg({"t": "blocks", "pane": pane.id, "blocks": payload})
@@ -928,7 +964,7 @@ class ServerIOMixin:
                   if "cwd" in getattr(c, "caps", ()) and not c.remote_view]
         if not wanted:
             return              # 표식을 안 내린다 — 새로 붙는 클라는 _send_full 로 받는다
-        cwd = self.plugins.pane_cwd(pane)
+        cwd = featurecalls_life.pane_cwd(pane)
         if cwd == getattr(pane, "_cwd_sent", None):
             return              # 처음부터 모르는 패널에 빈 프레임을 흘리지 않는다
         pane._cwd_sent = cwd
@@ -999,7 +1035,7 @@ class ServerIOMixin:
                   if "claude" in getattr(c, "caps", ()) and not c.remote_view]
         if not wanted:
             return
-        tail = self.plugins.pane_claude_tail(self, pane)
+        tail = featurecalls_io.pane_claude_tail(self, pane)
         if not tail:
             return
         frame = frame_msg({"t": "claude", "pane": pane.id, "tail": tail})
@@ -1096,10 +1132,50 @@ class ServerIOMixin:
         new = asyncio.create_task(self._flush_loop())
         new.add_done_callback(self._on_flush_done)
 
+    def _kick_flush(self):
+        """입력 빠른 길(pytmux-782 S2): 다음 30Hz 틱을 기다리지 않고 flush 를 한 번 당긴다.
+
+        `_ingest_slice` 가 「방금 키를 받은 패널에 출력이 왔다」고 볼 때 부른다. 직전
+        flush 로부터 FAST_MIN_GAP 이 안 지났으면 그만큼 뒤로 미뤄 **묶는다**(자동 반복
+        키여도 ≤~125Hz · 에코가 두 읽기로 쪼개져 와도 한 flush). 루프가 아직 없으면
+        (기동 전·테스트 스텁) 아무것도 안 한다 — 틱이 그대로 받친다."""
+        ev = getattr(self, "_flush_kick", None)
+        if ev is None or ev.is_set() or getattr(self, "_kick_timer", None) is not None:
+            return
+        wait = FAST_MIN_GAP - (time.monotonic() - self._last_flush_at)
+        if wait <= 0:
+            ev.set()
+            return
+
+        def fire():
+            self._kick_timer = None
+            ev.set()
+        self._kick_timer = asyncio.get_running_loop().call_later(wait, fire)
+
     async def _flush_loop(self):
+        # 루프가 도는 동안만 타이머 해상도를 올린다(위 `_hires_timer` · pytmux-782). 예외로
+        # 죽어 `_on_flush_done` 이 새 루프를 세워도 finally 가 먼저 짝을 맞춘다.
+        _hires_timer(True)
+        try:
+            await self._flush_ticks()
+        finally:
+            _hires_timer(False)
+
+    async def _flush_ticks(self):
         interval = 1.0 / FLUSH_HZ
+        # 틱(하한 박자)과 킥(입력 빠른 길) 둘 다 같은 본문을 지난다. 킥은 틱을 앞당길
+        # 뿐이라, 킥 뒤의 다음 틱은 다시 한 interval 뒤다(빈도 상한 = 킥 + 30Hz).
+        self._flush_kick = kick = asyncio.Event()
+        self._kick_timer = None
+        self._last_flush_at = 0.0
         while self.running:
-            await asyncio.sleep(interval)
+            try:
+                await asyncio.wait_for(kick.wait(), interval)
+                kicked = True
+            except asyncio.TimeoutError:
+                kicked = False
+            kick.clear()
+            self._last_flush_at = time.monotonic()
             for c in self.clients:
                 if c.session is None:
                     c.preview_wid = None
@@ -1132,9 +1208,6 @@ class ServerIOMixin:
                     if p.sync_holding(now):
                         continue
                     rows, cursor = p.render(p is win.active_pane)
-                    # 전송 전 플러그인 행 필터(claude-code 가 '/feedback 팁' 줄을 가림).
-                    # 변형 시 새 리스트를 받으므로 render 캐시는 안 건드린다(plugins 계약).
-                    rows = self.plugins.server_filter_rows(self, p, rows)
                     p.dirty = False
                     for c in clients:
                         if c.remote_view:   # §1.7 원격 보기 중 — 로컬 화면 미전송
@@ -1151,7 +1224,10 @@ class ServerIOMixin:
                 # 끝난 직후가 정확히 그 순간이고, 화면 변경에 묶으면 마지막 항목이
                 # 영영 안 간다. 빈도는 플러그인의 프레임 카운터가 줄인다.
                 for p in win.panes():
-                    self._append_claude_frames(frames_by_client, clients, p)
+                    # 킥 flush 는 Claude 쪽 프레임을 건너뛴다 — 그 디바운스가 **프레임
+                    # 수**로 세어져(_XC_TAIL_FRAMES 등) 킥이 벽시계를 당기면 안 된다.
+                    if not kicked:
+                        self._append_claude_frames(frames_by_client, clients, p)
                     self._append_cwd_frames(frames_by_client, clients, p)
                 # ⛔ 클립보드는 **활성 창 밖에서도** 걷는다(검수 2026-09-05 S-3).
                 # 위 둘과 한 줄에 있었는데, 그 셋은 뜻이 같지 않다: cwd·claude 는
@@ -1162,6 +1238,9 @@ class ServerIOMixin:
                 # 적고 `panes()` 는 캐시라 값도 싸다.
                 for p in self._clipboard_panes(sess):
                     self._append_clipboard_frames(frames_by_client, clients, p)
+                # 알릴 일(pytmux-788 · OSC 9/777 · 보고 있는 탭의 벨) — 클립보드와 같은
+                # 이유로 세션 전체에서 걷는다(시점이 뜻이다). 판정은 serveralert 머리말.
+                serveralert.append_frames(frames_by_client, clients, sess, frame_msg)
                 # 라이브 PTY 팝업 패널(트리 밖)도 dirty 면 스트리밍한다(동기화 출력
                 # 프레임 도중이면 일반 패널과 동일하게 송신을 미룬다).
                 pu = sess.popup
@@ -1169,7 +1248,6 @@ class ServerIOMixin:
                         and not pu["pane"].sync_holding(now)):
                     pp = pu["pane"]
                     rows, cursor = pp.render(True)
-                    rows = self.plugins.server_filter_rows(self, pp, rows)
                     pp.dirty = False
                     for c in clients:
                         if c.remote_view:   # §1.7
@@ -1181,19 +1259,14 @@ class ServerIOMixin:
                 # Claude Code 상태/사용량 갱신(+ 비활성 탭 완료 감지, #22).
                 # 새 휴리스틱(프롬프트/토큰/권한모드)이 특정 화면에서 터져도 flush
                 # 루프 전체(=모든 클라 렌더)가 죽지 않게 가드한다(§10 안정성).
+                # 킥 flush 에서는 건너뛴다(pytmux-782 S2): 스캔의 안정 판정은 **프레임
+                # 수**다(_DONE_IDLE_FRAMES 등 — 30Hz 를 전제로 한 시간). 스캔은 dirty 가
+                # 아니라 _feed_seq 로 게이트하므로 다음 틱이 놓친 것을 그대로 줍는다.
                 try:
-                    if self.plugins.server_scan(self, sess, win):
+                    if not kicked and featurecalls_io.server_scan(self, sess, win):
                         status_changed = True
                 except Exception:
                     self._log_error("scan_claude")
-                # M14 카운트다운 틱: 무장된 자동 액션의 ETA(정수 초)나 종류가 바뀌면
-                # status 를 재전송한다(출력 변화가 없어도 1초마다 카운트다운 갱신).
-                # 무장/해제 전이도 여기서 잡혀 배지가 즉시 뜨고 사라진다.
-                pend = self.plugins.server_pending(self, win.active_pane if win else None)
-                pkey = (pend["kind"], pend["eta"]) if pend else None
-                if pkey != sess._pending_key:
-                    sess._pending_key = pkey
-                    status_changed = True
                 # 활동/벨 모니터링: 비활성 윈도우의 출력/BEL 을 플래그로
                 for t in sess.tabs:
                     w = t.window
@@ -1334,7 +1407,7 @@ class ServerIOMixin:
                 # 자리도 움직인다. 1초를 기다리면 그 사이 사용자가 누른 곳이 **낡은
                 # 자리**다. 달력 화살표는 종전대로 오버레이 상태에서 나오므로 이 경로가
                 # 더 자주 돌아도 답이 같다.
-                trig = self.plugins.plugin_triggers(self, sess, req)
+                trig = featurecalls_screens.plugin_triggers(self, sess, req)
             except Exception:
                 # 한 플러그인의 예외가 flush 루프 전체(=모든 클라 렌더)를 죽이지 않게
                 # 가드한다(server_scan 과 같은 규율).
@@ -1356,12 +1429,12 @@ class ServerIOMixin:
             c._cells_at = now
             c._cells_shape = shape
             try:
-                c._cells_runs = self.plugins.plugin_cells(self, sess, req)
-                c._cells_dim = self.plugins.plugin_dim_panes(self, sess, req)
+                c._cells_runs = featurecalls_screens.plugin_cells(self, sess, req)
+                c._cells_dim = featurecalls_screens.plugin_dim_panes(self, sess, req)
                 # 네이티브 상태도 런과 **같은 주기**로 만든다 — 시계의 초가 그 주기에
                 # 걸려 있고, 둘을 다른 주기에 두면 같은 프레임에서 서로 다른 시각을
                 # 말하게 된다.
-                c._cells_native = (self.plugins.plugin_native(self, sess, req)
+                c._cells_native = (featurecalls_screens.plugin_native(self, sess, req)
                                    if native_ok else {})
             except Exception:
                 self._log_error("plugin_cells")
@@ -1527,7 +1600,7 @@ class ServerIOMixin:
         await asyncio.sleep(min(20.0, interval))
         while self.running:
             # 그림자 /usage 갱신 1회(플러그인 없으면 no-op → 루프는 그냥 sleep 만 돈다).
-            await self.plugins.server_usage_refresh(self)
+            await featurecalls_life.server_usage_refresh(self)
             await asyncio.sleep(interval)
 
     async def _liveness_loop(self):
@@ -1713,10 +1786,9 @@ class ServerIOMixin:
                 window_switch = False
             elif client.remote_view:
                 client.remote_view = None   # 로컬 탭 복귀(아래 평소 경로)
-        elif client.remote_view and (action in _REMOTE_RELAY_ACTIONS
-                                     or action in self.plugins.relay_actions()):
-            # 코어 릴레이 화이트리스트 ∪ 플러그인 기여(claude-code:
-            # set_prompt_clear·request_token_log). 플러그인 부재 시 후자는 빈 집합.
+        elif client.remote_view and action in _REMOTE_RELAY_ACTIONS:
+            # 릴레이 화이트리스트(기능 액션 8개 포함 — 종전 플러그인 기여분을 pytmux-809 S10
+            # 에서 정적 집합으로 옮겼다 · serverremote 참조).
             # A lost link must not apply a remote pane ID to the local session.
             if self.remote_relay(client, msg) or action == "fold":
                 return
@@ -1763,7 +1835,9 @@ class ServerIOMixin:
         # 선언**한다 — 계약·근거는 servercmd 모듈 docstring 참조.
         entry = _CMD_TABLE.get(action)
         if entry is None:
-            await self._dispatch_plugin_cmd(client, sess, action, msg)
+            # 모르는 action — 무시한다. 기능이 받는 액션도 이제 표의 줄이다(pytmux-809 S10:
+            # 종전 `_dispatch_plugin_cmd` 가 레지스트리 훅 둘에 묻던 자리. 아무도 안 받으면
+            # 그때도 조용히 끝났다).
             return
         handler, disp = entry
         if disp == FULL and window_switch:
@@ -1782,39 +1856,6 @@ class ServerIOMixin:
             disp = decided
         if disp == FULL:
             await self._send_full(client)
-
-    async def _dispatch_plugin_cmd(self, client, sess, action: str, msg: dict):
-        """테이블에 없는 action → 플러그인 훅(체인 시절 `else:` 블록과 등가)."""
-        # 먼저 플러그인 명령 훅(Claude set_claude_*/token/pc/refresh_usage 등).
-        # 후속 지시를 반환하면 그대로 따른다 — 'broadcast'/'send_full' 은 원래
-        # _handle_cmd 가 하던 _broadcast_session+_send_full 동작을 그대로 재현한다.
-        directive = self.plugins.server_command(self, client, sess, action, msg)
-        if directive == "handled":
-            return
-        if directive == "send_full":
-            await self._send_full(client)
-            return
-        if directive == "broadcast":
-            self._broadcast_session(sess)   # 세션 전 클라에 새 권위값 status
-            await self._send_full(client)
-            return
-        # 그 외 알 수 없는 action → 플러그인 요청 핸들러에 위임. 회신 메시지(dict)를
-        # 반환하면 그대로 클라로 보낸다(ncd 의 request_nc_list 등). 없으면 무시.
-        resp = self.plugins.handle_server_request(self, sess, action, msg)
-        # 훅이 awaitable(코루틴/Future)을 반환하면 여기서 await 한다 — 순수 파일시스템
-        # I/O(mdir 복사/이동/삭제·대형 압축 목록·특수파일 뷰)를 executor 로 넘겨 단일
-        # asyncio 루프가 다중 GB 트리 조작에 멎지 않게 하는 하위호환 확장. dict 를
-        # 곧바로 반환하는 훅(ncd 등)은 그대로 동작한다.
-        if inspect.isawaitable(resp):
-            resp = await resp
-        if resp is not None:
-            # 원격 페더레이션 §4.1: 릴레이된 요청이 요청 클라 식별자(_req_token)를
-            # 실어 왔으면 회신에 그대로 echo 한다 — 다운스트림 _remote_reader 가
-            # 요청한 그 클라에만 응답을 전달해 다른 뷰어에 새지 않게 한다. 로컬
-            # (비릴레이) 요청엔 _req_token 이 없어 무영향.
-            if isinstance(resp, dict) and msg.get("_req_token") is not None:
-                resp["_req_token"] = msg["_req_token"]
-            await self._send_to(client, resp)
 
     def _log_error(self, where: str, detail: str = "", exc: bool = True):
         """방금 처리 중인 예외의 트레이스백을 `<sock>.error.log` 에 append 한다.
@@ -2166,6 +2207,8 @@ class ServerIOMixin:
             try:
                 if pp.pty is not None:
                     pp.pty.write(data)
+                    if not msg.get("mouse"):
+                        pp._input_at = time.monotonic()   # pytmux-782 S2
             except OSError:
                 pass
             return
@@ -2187,19 +2230,19 @@ class ServerIOMixin:
             except OSError:
                 pass
             return
-        # 입력 재작성(플러그인 server_input_filter · pytmux-679): 플러그인이 이 입력을
-        # 바꾸거나(빈 바이트면 삼킴) 그대로 둔다 — 예: claude-exit-bang 이 Claude 패널의
-        # `exit!`+Enter 를 입력칸 지우기로 바꾸고 종료를 예약한다. 파이썬·Rust 클라가 같은
-        # `input` 프레임으로 여기를 지나므로 한 자리로 둘 다 덮는다. 입력 동기화 창은 한
-        # 패널의 입력칸으로 여러 패널을 판정할 수 없어 부르지 않는다. 플러그인 없으면 원본.
+        # 입력 재작성(`featurecalls_io.server_input_filter` · pytmux-679): exitbang 이 이 입력을
+        # 바꾸거나(빈 바이트면 삼킴) 그대로 둔다 — Claude 패널의 `exit!`+Enter 를 입력칸
+        # 지우기로 바꾸고 종료를 예약한다. 파이썬·Rust 클라가 같은 `input` 프레임으로 여기를
+        # 지나므로 한 자리로 둘 다 덮는다. 입력 동기화 창은 한 패널의 입력칸으로 여러 패널을
+        # 판정할 수 없어 부르지 않는다.
         if not win.sync:
-            data = self.plugins.server_input_filter(self, p, data)
+            data = featurecalls_io.server_input_filter(self, p, data)
             if not data:
                 return
-        # 사용자 입력 1건의 Claude 부수효과(플러그인 server_input): 마지막 프롬프트
-        # 추적(헤더용)·자동 doc→/clear·자동 /compact·자동재개 예약 해제(사용자가 키를
-        # 쳤다 = 작업 이어받음 → 자동 개입/중복 주입 방지). 플러그인 없으면 no-op.
-        self.plugins.server_input(self, p, data)
+        # 사용자 입력 1건의 부수효과(`featurecalls_io.server_input` — claude → exitbang →
+        # prompthistory): 마지막 프롬프트 추적(헤더용)·자동재개 예약 해제(사용자가 키를
+        # 쳤다 = 작업 이어받음 → 자동 개입/중복 주입 방지)·exit! 예약 해제·프롬프트 이력.
+        featurecalls_io.server_input(self, p, data)
         # 입력 동기화 시 윈도우 내 모든 패널에 동일 입력 전달
         targets = win.panes() if win.sync else [p]
         for t in targets:
@@ -2210,6 +2253,7 @@ class ServerIOMixin:
             try:
                 if t.pty is not None:
                     t.pty.write(data)
+                    t._input_at = time.monotonic()   # 입력 빠른 길 창(pytmux-782 S2)
             except OSError:
                 pass
 
@@ -2309,7 +2353,7 @@ class ServerIOMixin:
                 return
             height = p.screen.lines
             total = len(p.screen.history.top) + height
-            folded = foldview.invalidate(folded, self.plugins.pane_blocks(p) or [], total)
+            folded = foldview.invalidate(folded, featurecalls_io.pane_blocks(p) or [], total)
             if folded:
                 max_scroll = max(0, len(foldview.fold_map(total, folded)) - height)
                 offset = min(client.fold_scroll.get(p.id, 0), max_scroll)
@@ -2332,7 +2376,7 @@ class ServerIOMixin:
     def shutdown(self):
         self.running = False
         self.remote_shutdown()   # §1.7: 링크/ssh/보류 재연결 동기 정리
-        self.plugins.server_shutdown(self)   # REC 캡처 파일 닫기 등(plugins/rec)
+        featurecalls_life.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
         for sess in self.sessions.values():
             for tab in sess.tabs:
                 for p in tab.window.panes():
@@ -2596,7 +2640,7 @@ class ServerIOMixin:
             keeper = asyncio.create_task(self._endpoint_keeper_loop())
             # 플러그인 소유 장기 작업(주기·의미는 플러그인이 안다 — 토큰 동기화 워커
             # 등). 코어는 태스크 하나를 띄우고 종료 시 취소하는 것만 한다.
-            background = asyncio.create_task(self.plugins.server_background(self))
+            background = asyncio.create_task(featurecalls_life.server_background(self))
             # 코드 버전(p4 CL) 캡처를 listen **이후** 백그라운드로 미룬다 — __init__
             # 에서 동기로 부르면 `p4 changes` 왕복(~수백 ms)이 클라 접속 임계경로에
             # 올라 콜드 기동이 느려졌다(server.__init__ 주석 참조). executor 로 돌려

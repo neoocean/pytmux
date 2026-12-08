@@ -5,6 +5,7 @@ client.py 의 거대 클로저(build_client_app)에서 분리한, 클로저 상�
 그대로 import 해 쓰므로 동작은 불변이다."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -255,9 +256,10 @@ _TB_ACTIVE_STYLE = Style(color="black", bgcolor="cyan")    # pane-border-status 
 _TB_INACTIVE_STYLE = Style(color="black", bgcolor="white")  # 비활성
 _TB_BORDER_STYLE = Style(color="grey50")        # 제목줄 채움선(라벨 뒤 ─)
 # 박스 문자 ↔ 변 비트(U=8,D=4,L=2,R=1): 겹치는 경계를 합쳐 ┬┴├┤┼ 로 연결.
-_BOX_BITS = {"─": 0b0011, "│": 0b1100, "┌": 0b0101, "┐": 0b0110,
-             "└": 0b1001, "┘": 0b1010, "├": 0b1101, "┤": 0b1110,
-             "┬": 0b0111, "┴": 0b1011, "┼": 0b1111}
+# 값 정본 = 언어 중립 스펙 pytmuxlib/spec/box_bits.json (pytmux-779).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spec", "box_bits.json"),
+          encoding="utf-8") as _fp:
+    _BOX_BITS = json.load(_fp)["bits"]
 _BOX_REV = {v: k for k, v in _BOX_BITS.items()}
 
 
@@ -672,14 +674,13 @@ ANSI_PALETTE_THEME = TerminalTheme(
 
 
 # p4v-tui 와 동일한 textual-dark 테마 색을 따른다(없으면 폴백).
-_THEME_FALLBACK = {
-    "primary": "#0178D4", "secondary": "#004578", "accent": "#FEA62B",
-    "background": "#121212", "surface": "#1E1E1E", "panel": "#242F38",
-    "foreground": "#E0E0E0", "success": "#4EBF71", "warning": "#FEA62B",
-    "error": "#B93C5B",
-    "primary-darken-2": "#0053AA",   # Claude 헤더 배경(진한 파랑)
-    "primary-darken-3": "#004295",   # 명령 프롬프트 명령어 배경(옅은 진파랑)
-}
+# 값 정본은 언어 중립 스펙 `pytmuxlib/spec/theme_fallback.json` 이다(pytmux-779 슬라이스 2):
+# 키 순서·값은 종전 리터럴 그대로이고, GUI 픽스처 생성기도 같은 파일을 읽는다.
+# 주석 모음(종전 리터럴 옆 주석): primary-darken-2 = Claude 헤더 배경(진한 파랑),
+# primary-darken-3 = 명령 프롬프트 명령어 배경(옅은 진파랑).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spec",
+                       "theme_fallback.json"), encoding="utf-8") as _fp:
+    _THEME_FALLBACK = json.load(_fp)["colors"]
 
 # P5: (테마이름, 변수명) → 해석색 캐시. theme_color 는 _composite·상태바·clientstatus
 # 가 프레임/세그먼트마다 호출하는데, 매번 try/except + 이중 dict.get 였다. 활성 테마가
@@ -909,8 +910,13 @@ def make_style(d: dict) -> Style:
     if st is None:
         if len(_style_cache) >= _STYLE_CACHE_MAX:
             _style_cache.clear()
+        # pytmux-784: 호스트 단말이 주는 만큼만 — 이중 밑줄은 SGR 21(underline2), 물결·점·
+        # 파선은 단일 밑줄로 접고, 밑줄 색(uc)은 Rich 가 못 내보내 버린다. 흐림(di)은 SGR 2.
+        ul = bool(d.get("un"))
         attrs = dict(bold=bool(d.get("bo")), italic=bool(d.get("it")),
-                     underline=bool(d.get("un")), reverse=bool(d.get("rv")),
+                     underline=ul and d.get("uk") != 2,
+                     underline2=ul and d.get("uk") == 2,
+                     dim=bool(d.get("di")), reverse=bool(d.get("rv")),
                      strike=bool(d.get("st")))
         try:
             st = Style(color=_rich_color(d.get("f")),
@@ -921,26 +927,12 @@ def make_style(d: dict) -> Style:
         _style_cache[key] = st
     return st
 
-SPECIAL = {
-    "enter": b"\r", "tab": b"\t", "backspace": b"\x7f", "escape": b"\x1b",
-    "space": b" ", "up": b"\x1b[A", "down": b"\x1b[B", "right": b"\x1b[C",
-    "left": b"\x1b[D", "home": b"\x1b[H", "end": b"\x1b[F",
-    "pageup": b"\x1b[5~", "pagedown": b"\x1b[6~", "delete": b"\x1b[3~",
-    "insert": b"\x1b[2~", "f1": b"\x1bOP", "f2": b"\x1bOQ", "f3": b"\x1bOR",
-    "f4": b"\x1bOS", "f5": b"\x1b[15~", "f6": b"\x1b[17~", "f7": b"\x1b[18~",
-    "f8": b"\x1b[19~", "f9": b"\x1b[20~", "f10": b"\x1b[21~",
-    "f11": b"\x1b[23~", "f12": b"\x1b[24~",
-    "shift+tab": b"\x1b[Z",   # backtab(CSI Z) — Claude 권한 모드 순환 등
-    "shift+enter": b"\n",     # LF — Claude 등 입력 줄바꿈(Enter=CR 제출과 구분)
-    "shift+escape": b"\x1b",  # 앱으로 ESC 전달(ESC 단독은 esc 모드 진입)
-    # 수정자 포함 커서 키(표준 xterm CSI 1;mod 시퀀스)를 패널 앱에 그대로 전달한다.
-    # 예전엔 매핑이 없어 b"" 로 버려졌다. Shift+Home/End 로 줄 선택 → Del(\x1b[3~)로
-    # 삭제 같은 동작이 가능해진다(지원 여부는 패널 앱에 달림 — Claude Code 등). #14
-    "shift+home": b"\x1b[1;2H", "shift+end": b"\x1b[1;2F",
-    "shift+left": b"\x1b[1;2D", "shift+right": b"\x1b[1;2C",
-    "shift+up": b"\x1b[1;2A", "shift+down": b"\x1b[1;2B",
-    "ctrl+home": b"\x1b[1;5H", "ctrl+end": b"\x1b[1;5F",
-}
+# 값 정본 = 언어 중립 스펙 pytmuxlib/spec/key_bytes.json (pytmux-779; 바이트는 숫자 배열).
+# 종전 리터럴의 주석: shift+tab=backtab(CSI Z), shift+enter=LF(Enter=CR 제출과 구분),
+# shift+escape=앱으로 ESC 전달, 수정자 포함 커서 키=xterm CSI 1;mod (#14).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spec", "key_bytes.json"),
+          encoding="utf-8") as _fp:
+    SPECIAL = {_k: bytes(_v) for _k, _v in json.load(_fp)["keys"].items()}
 
 # ── 수식 키 → 패널 바이트(pytmux-608) ─────────────────────────────────────────────
 # xterm ctlseqs 「PC-Style Function Keys」 그대로다: 수식 매개변수 N = 1 + shift + 2·alt + 4·ctrl.
@@ -1008,9 +1000,59 @@ def _modified_key_bytes(mods: set, base: str, character) -> bytes | None:
     return None
 
 
-def key_to_bytes(event: events.Key) -> bytes:
+# ── kitty 키보드 규약 · 구별 플래그 1(pytmux-785 S2) ──────────────────────────────────
+# 패널 안 앱이 `CSI > 1 u` 로 켜면(서버가 layout 의 패널 칸 `kbd` 로 알린다) **모호한 키**만
+# `CSI 코드[;N] u` 로 보낸다 — https://sw.kovidgoyal.net/kitty/keyboard-protocol/ 「Disambiguate」.
+#  · 수식 없는 Enter/Tab/Backspace 는 **레거시 그대로**(스펙: 앱이 pop 없이 죽어도 셸에서 `reset` 을
+#    칠 수 있게) · 화살표·Home/End·F키·Ins/Del/PgUp/PgDn 도 레거시(xterm 식이 이미 모호하지 않다).
+#  · Esc → `CSI 27 u` · 수식 붙은 Enter/Tab/Backspace → `CSI 13|9|127;N u`(Shift+Enter = `CSI 13;2 u`)
+#  · Ctrl/Alt 가 붙은 글자 → `CSI <소문자 코드포인트>;N u`(Ctrl+I ≠ Tab · Ctrl+[ ≠ Esc). Shift 만이면 글자.
+# ★ Shift+Esc 는 pytmux 에서 «앱에 ESC 를 준다» 는 키다(`e_sesc`) — 그 뜻대로 Shift 를 떼고 `CSI 27 u`.
+# GUI 는 같은 표를 `base::keys::encode_kbd` 로 든다 — 대조는 `gen_key_grid.py` 의 `kitty` 칸.
+KBD_DISAMBIGUATE = 0b1
+_KITTY_FUNC_CODE = {"escape": 27, "enter": 13, "tab": 9, "backspace": 127}
+
+
+def _kitty_key_bytes(mods: set, base: str, character) -> bytes | None:
+    """구별 플래그가 켜진 패널에 보낼 CSI u 바이트. 레거시 그대로 가야 하는 키면 None."""
+    if not mods <= _XT_MOD_BITS.keys():
+        return None
+    if base == "escape":
+        mods = mods - {"shift"}      # Shift+Esc = «앱에 ESC» (위 ★)
+    n = 1 + sum(_XT_MOD_BITS[m] for m in mods)
+    tail = "" if n == 1 else f";{n}"
+    if base in _KITTY_FUNC_CODE:
+        if base != "escape" and not mods:
+            return None
+        return f"\x1b[{_KITTY_FUNC_CODE[base]}{tail}u".encode()
+    if not mods & {"ctrl", "alt"}:
+        return None                  # 수식 없음 · Shift 만 = 글자 그대로(레거시)
+    if base == "space":
+        ch = " "
+    else:
+        if character and (ord(character[0]) < 0x20 or character == "\x7f"):
+            character = None         # Ctrl 이 접은 제어 문자 — 글자는 이름에서 찾는다
+        ch = _key_base_char(base, character)
+    if not ch or len(ch) != 1 or not ch.isprintable():
+        return None
+    if "A" <= ch <= "Z":             # 대문자로 온 글자 = Shift(코드는 스펙대로 소문자)
+        mods = mods | {"shift"}
+        n = 1 + sum(_XT_MOD_BITS[m] for m in mods)
+        tail = f";{n}"
+        ch = ch.lower()
+    return f"\x1b[{ord(ch)}{tail}u".encode()
+
+
+def key_to_bytes(event: events.Key, kbd: int = 0) -> bytes:
+    """키 이벤트 → 패널 바이트. `kbd` = 그 패널의 kitty 키보드 플래그(layout `kbd` · pytmux-785)."""
     k = event.key
     ch = event.character
+    if kbd & KBD_DISAMBIGUATE:
+        # 아래 «한 이름으로 접힌» 둘 중 Alt+Backspace 만 kitty 에서 다른 바이트를 갖는다.
+        parts = ("alt+backspace" if k == "ctrl+w" and ch is None else k).split("+")
+        data = _kitty_key_bytes(set(parts[:-1]), parts[-1], ch)
+        if data is not None:
+            return data
     # Textual 이 **두 키를 한 이름으로 접는** 자리 둘 — 글자 칸으로 되가른다(pytmux-608).
     #  · `0x08`(Ctrl+H · 대부분 단말의 Ctrl+Backspace)은 `backspace` 로 오지만 글자가 '\x08'.
     #  · `ESC DEL`(Alt+Backspace)은 `ctrl+w` 로 오지만 글자가 None(진짜 ^W 는 '\x17').
@@ -1246,8 +1288,9 @@ MENU_TOPLEVEL = [
 ]
 # 그룹 라벨(서브메뉴 진입점·헤더)의 ko 기본값. en 은 아래 카탈로그(menu.group.*)에서
 # 등록하고, 코드는 i18n.t(f"menu.group.{g}", default=MENU_GROUP_LABELS[g]) 로 읽는다.
+# `plugin` 그룹의 이름은 «도구 / Tools» 다(사람 결정 D6 · pytmux-807) — 키는 그대로 둔다.
 MENU_GROUP_LABELS = {
-    "pane": "패널", "layout": "레이아웃", "tab": "탭", "plugin": "플러그인",
+    "pane": "패널", "layout": "레이아웃", "tab": "탭", "plugin": "도구",
 }
 
 # 마우스 제스처 도움말은 list-keys 팝업("키 · 마우스" — §2.2 발견성, i18n keys.*)이
@@ -1295,7 +1338,7 @@ COMMANDS = [
     ("rename-tab", "탭 이름 변경", "탭"),
     ("automatic-rename", "탭 자동 이름 [on|off]", "탭"),
     ("choose-tree", "탭/패널 트리(전환·종료, 실행 앱·로컬/원격 표시. d/x=종료)", "탭"),
-    # ncd 는 플러그인(pytmuxlib/plugins/ncd)이 등록한다 — 디렉토리를 지우면 명령
+    # ncd 는 플러그인(pytmuxlib/ncd)이 등록한다 — 디렉토리를 지우면 명령
     # 검색·자동완성에서 조용히 사라진다(코어 목록엔 없음).
     ("capture-pane", "패널 내용을 버퍼로 캡처 (-S 전체)", "복사/버퍼"),
     ("pipe-pane", "패널 출력을 외부 명령으로 파이프", "복사/버퍼"),
@@ -1318,29 +1361,34 @@ COMMANDS = [
      "레이아웃"),
     ("monitor-activity", "활동 모니터링 [on|off]", "모니터"),
     ("monitor-bell", "벨 모니터링 [on|off]", "모니터"),
-    # capture-output 은 plugins/rec 로 이전(레지스트리 commands 로 병합).
+    # capture-output 은 rec 로 이전(레지스트리 commands 로 병합).
     ("settings", "통합 설정 화면(모든 설정을 한 곳에서)", "설정/기타"),
     ("inactive-dim", "비활성 패널 흐리게 토글 [on|off]", "설정/기타"),
     ("inactive-dim-ratio", "비활성 패널 흐리게 세기 [0~0.8]", "설정/기타"),
     ("strip-box-drawing",
      "붙여넣기 시 패널 테두리(박스드로잉) 제거 토글 [on|off]", "설정/기타"),
     ("set", "옵션 설정 (prefix/mouse/status-*/mode-keys 등)", "설정/기타"),
-    ("plugins", "플러그인 관리 — 설치된 플러그인 켜고/끄기(별칭 plugin-manager)",
-                "설정/기타"),
     ("show-options", "현재 옵션 보기", "설정/기타"),
     ("set-hook", "이벤트 훅 설정 (<event> <cmd>)", "설정/기타"),
     ("show-hooks", "훅 목록 보기", "설정/기타"),
     ("source-file", "설정 파일 다시 불러오기", "설정/기타"),
     ("display-message", "상태줄에 메시지 표시", "설정/기타"),
     ("display-popup", "명령 실행 결과를 팝업으로", "설정/기타"),
-    # clock-mode/open-clock/close-clock 은 clock 플러그인(pytmuxlib/plugins/clock),
+    # clock-mode/open-clock/close-clock 은 clock 플러그인(pytmuxlib/overlays/clock),
     # calendar-mode/open-calendar/close-calendar 는 calendar 플러그인이 등록한다.
     ("single-border", "패널이 하나뿐일 때 테두리 표시 on/off (single-border on|off|toggle)", "설정/기타"),
     ("coalesce-repaints", "대량 출력 시 alt-screen 풀스크린 리페인트 합치기 on/off — ssh 반응성(coalesce-repaints on|off|toggle)", "설정/기타"),
     ("nest-auto-attach", "원격에서 pytmux 실행 시 거부 대신 자동 remote-attach 승격 on/off (nest-auto-attach on|off|toggle)", "설정/기타"),
     ("exit-empty", "세션이 0개여도 서버 종료 on/off — tmux exit-empty 동형, off=원격 federation 링크 보존용 상주(exit-empty on|off|toggle)", "설정/기타"),
+    # pytmux-801(플러그인 제거 S02): 관리 팝업 없이도 `exit!` 처리를 끌 개별 옵션.
+    ("exit-bang", "Claude 입력칸 exit! 로 Claude 와 셸을 함께 끝내 탭 닫기 on/off(exit-bang on|off|toggle)", "설정/기타"),
+    # pytmux-791: 새 패널 셸(bash·zsh·PowerShell)에 셸 통합(OSC 133/7)을 자동으로 싣기.
+    ("shell-integration", "새 패널 셸(bash·zsh·PowerShell)에 셸 통합(OSC 133 블록·OSC 7 cwd) 자동 주입 on/off — 새 패널부터 발효(shell-integration on|off|toggle)", "설정/기타"),
+    ("prompt-history-bar", "Claude 패널 첫 줄에 가장 최근 프롬프트 고정 바 on/off(prompt-history-bar on|off|toggle)", "설정/기타"),
+    ("namesync-auto", "namesync 규칙 경로에서 Claude 가 뜨면 탭·패널·세션 이름 자동 통일 on/off(namesync-auto on|off|toggle)", "설정/기타"),
     ("win-mouse-motion", "Windows 마우스 모션(any-motion) 패스스루 on/off — 기본 on(끄면 hover 계열이 안 산다 · pytmux-423) (win-mouse-motion on|off|toggle)", "설정/기타"),
     ("vt-parser", "VT 파서 백엔드 선택 pyte|native (재시작 시 발효 · vt-parser pyte|native)", "설정/기타"),
+    ("history-limit", "패널당 스크롤백 행 수 100~100000 — tmux history-limit 동형, 새 패널부터 발효(history-limit <행수>)", "설정/기타"),
     ("window-size", "다중 클라 미러링 시 공유 크기 규칙 smallest|latest|largest|focused — focused=포커스를 얻었거나 마지막 조작한 창 크기(window-size smallest|latest|largest|focused)", "설정/기타"),
     # Claude Code 명령(token-log·
     # claude-usage·usage-panel·token-account·prompt-clear*·model·auto-doc-clear·
@@ -1411,6 +1459,7 @@ SET_OPTION_CHOICES = {
     "remote-title": REMOTE_TITLE_CHOICES,
     "status": ("on", "off"),
     "set-titles": ("on", "off"),
+    "desktop-notify": ("on", "off"),
     "strip-box-drawing": ("on", "off"),
 }
 
@@ -1456,7 +1505,7 @@ COMMAND_OPTIONS = {
     "synchronize-panes": [{"key": "state", "label": "동기화", "choices": _ONOFF}],
     "monitor-activity": [{"key": "state", "label": "활동", "choices": _ONOFF}],
     "monitor-bell": [{"key": "state", "label": "벨", "choices": _ONOFF}],
-    # capture-output 옵션 스키마는 plugins/rec 가 command_options 로 기여.
+    # capture-output 옵션 스키마는 rec 가 command_options 로 기여.
     "inactive-dim": [{"key": "state", "label": "비활성흐리게", "choices": _ONOFF}],
     "strip-box-drawing": [{"key": "state", "label": "테두리제거", "choices": _ONOFF}],
     "inactive-dim-ratio": [{"key": "ratio", "label": "흐리게세기", "choices": [
@@ -1467,12 +1516,18 @@ COMMAND_OPTIONS = {
     "coalesce-repaints": [{"key": "state", "label": "리페인트합치기", "choices": _ONOFF}],
     "nest-auto-attach": [{"key": "state", "label": "중첩자동승격", "choices": _ONOFF}],
     "exit-empty": [{"key": "state", "label": "세션0개시종료", "choices": _ONOFF}],
+    "exit-bang": [{"key": "state", "label": "exit!처리", "choices": _ONOFF}],
+    "shell-integration": [{"key": "state", "label": "셸통합", "choices": _ONOFF}],
+    "prompt-history-bar": [{"key": "state", "label": "고정프롬프트바", "choices": _ONOFF}],
+    "namesync-auto": [{"key": "state", "label": "이름자동통일", "choices": _ONOFF}],
     "win-mouse-motion": [{"key": "state", "label": "윈도우모션", "choices": _ONOFF}],
     "vt-parser": [{"key": "backend", "label": "VT파서",
                    "choices": [("pyte", "pyte"), ("native", "native")]}],
     "window-size": [{"key": "mode", "label": "공유크기",
                      "choices": [("smallest", "smallest"), ("latest", "latest"),
                                  ("largest", "largest"), ("focused", "focused")]}],
+    "history-limit": [{"key": "rows", "label": "스크롤백행",
+                       "choices": [(c, c) for c in ['1000', '2000', '5000', '10000', '20000', '50000', '100000']]}],
     "lang": [{"key": "lang", "label": "언어",
               "choices": [("한국어", "ko"), ("English", "en")]}],
     # prompt-clear·auto-doc-clear
@@ -1545,6 +1600,8 @@ SETTINGS = [
      "cmd": "set claude-command", "backend": "config"},
     {"key": "set-titles", "cat": "동작", "type": "bool",
      "cmd": "set set-titles", "backend": "config"},
+    {"key": "desktop-notify", "cat": "동작", "type": "bool",
+     "cmd": "set desktop-notify", "backend": "config"},
     {"key": "status-interval", "cat": "동작", "type": "int",
      "lo": 1, "hi": 60, "step": 1, "cmd": "set status-interval",
      "backend": "config"},
@@ -1562,6 +1619,15 @@ SETTINGS = [
      "cmd": "nest-auto-attach", "backend": "server"},
     {"key": "exit-empty", "cat": "동작", "type": "bool",
      "cmd": "exit-empty", "backend": "server"},
+    {"key": "exit-bang", "cat": "동작", "type": "bool",
+     "cmd": "exit-bang", "backend": "server"},
+    # 셸 통합 자동 주입(pytmux-791) — 새 패널부터 발효(이미 뜬 셸은 그대로).
+    {"key": "shell-integration", "cat": "동작", "type": "bool",
+     "cmd": "shell-integration", "backend": "server"},
+    {"key": "prompt-history-bar", "cat": "동작", "type": "bool",
+     "cmd": "prompt-history-bar", "backend": "server"},
+    {"key": "namesync-auto", "cat": "동작", "type": "bool",
+     "cmd": "namesync-auto", "backend": "server"},
     {"key": "win-mouse-motion", "cat": "동작", "type": "bool",
      "cmd": "win-mouse-motion", "backend": "server"},
     {"key": "vt-parser", "cat": "동작", "type": "enum",
@@ -1569,6 +1635,11 @@ SETTINGS = [
      "restart": True},
     {"key": "window-size", "cat": "동작", "type": "enum",
      "choices": ["smallest", "latest", "largest", "focused"], "cmd": "window-size",
+     "backend": "server"},
+    # tmux history-limit 동형 — 새 패널부터 발효(이미 있는 패널은 제 한도를 지킨다). 고르는
+    # 값 일곱은 흔한 값이고, 임의 정수는 `history-limit <행수>` 명령으로 [100,100000] 안에서.
+    {"key": "history-limit", "cat": "동작", "type": "enum",
+     "choices": ['1000', '2000', '5000', '10000', '20000', '50000', '100000'], "cmd": "history-limit",
      "backend": "server"},
     # 상태줄
     {"key": "status-left", "cat": "상태줄", "type": "str",
@@ -1582,8 +1653,7 @@ SETTINGS = [
     # (Claude 전용 화면 링크 token-saver/model/token-log 와 'Claude'
     #  카테고리는 claude-code 플러그인이 settings() 훅으로 기여한다 — SettingsScreen 이
     #  코어 SETTINGS/SETTINGS_CATS 와 병합. delete-to-disable: 부재 시 통째로 사라진다.)
-    # 고급/플러그인(링크)
-    {"key": "plugins", "cat": "고급", "type": "link", "link": "plugins"},
+    # 고급(링크) — 옛 `plugins` 관리 링크는 pytmux-802 S03 에서 걷었다.
     {"key": "list-keys", "cat": "고급", "type": "link", "link": "list-keys"},
 ]
 
@@ -1709,13 +1779,19 @@ i18n.register({
         "보통 0.30": "Medium 0.30", "진하게 0.45": "Strong 0.45",
         "리페인트합치기": "Coalesce repaints", "언어": "Language",
         "중첩자동승격": "Nested auto-attach", "세션0개시종료": "Exit on empty",
+        "exit!처리": "Claude exit!",
+        "셸통합": "Shell integration",
+        "고정프롬프트바": "Pinned prompt bar", "이름자동통일": "Name auto-sync",
         "VT파서": "VT parser",
         "윈도우모션": "Windows mouse motion", "공유크기": "Shared size",
+        "스크롤백행": "Scrollback rows",
         # 선택지
         # VT 파서 백엔드·window-size 모드 이름은 로케일 무관(고유명사) — 양쪽 그대로.
         "pyte": "pyte", "native": "native",
         "smallest": "smallest", "latest": "latest", "largest": "largest",
         "focused": "focused",
+        # history-limit 행 수 선택지(pytmux-789) — 숫자는 로케일 무관.
+        **{n: n for n in ("1000", "2000", "5000", "10000", "20000", "50000", "100000")},
         "좌우 분할 │ (-h)": "Split L/R │ (-h)", "상하 분할 ─ (-v)": "Split T/B ─ (-v)",
         "◀ 왼쪽": "◀ Left", "▶ 오른쪽": "▶ Right", "▲ 위": "▲ Up", "▼ 아래": "▼ Down",
         "줌 토글 ⛶": "Zoom toggle ⛶",
@@ -1735,7 +1811,7 @@ COMMAND_NOARG = {
     "next-tab", "previous-tab", "last-tab",
     "move-tab-left", "move-tab-right", "move-tab-first", "move-tab-last",
     "next-layout", "rotate-window", "new-tab", "choose-tree",
-    # ncd/nc 는 플러그인(pytmuxlib/plugins/ncd)이 무인자 명령으로 등록한다.
+    # ncd/nc 는 플러그인(pytmuxlib/ncd)이 무인자 명령으로 등록한다.
     "choose-buffer", "paste-clipboard", "save-layout", "restore-layout",
     "show-options", "show-hooks", "source-file",
     # clock-mode/open-clock/close-clock 은 clock 플러그인, calendar-mode/calendar/
@@ -1788,9 +1864,49 @@ PANE_SCOPED_CMDS = {
     "join-pane", "respawn-pane", "kill-pane", "capture-pane", "pipe-pane",
     "clear-history", "send-keys", "send-escape", "paste-buffer",
     "paste-clipboard", "split-window",
-    # clock-mode/calendar-mode 등 오버레이 명령은 clock·calendar 플러그인이
-    # pane_scoped 로 등록한다(레지스트리 plugins.pane_scoped 로 합쳐짐).
+    # clock-mode/calendar-mode 등 오버레이 명령은 도구 표 `TOOL_PANE_SCOPED` 에 있다
+    # (아래 `ALL_PANE_SCOPED_CMDS` 로 합쳐진다).
 }
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 도구(옛 플러그인) 표 — pytmux-807 S08. 자료의 정본은 `tooltable` 한 벌이다(서버 표면도
+# 같은 것을 읽는다 — 서버가 rich 를 안 싣게 의존 없는 모듈로 뗐다). 종전에는 레지스트리의
+# 메타 멤버(`plugins.commands`·`noarg`·…·`settings()`)가 기능마다 모아 붙였다.
+#
+# ⚠ 코어 표(`COMMANDS` 등)에 **합치지 않는다** — 그 표는 표면 원장(`client_surface.json`)이
+# 실어 패리티 래칫·갈림 대장·GUI PALETTE 를 강제한다. 도구 명령은 GUI 가 서버 표면으로 받는다.
+# 소비부는 아래 `ALL_*` 를 읽는다(코어 차례 뒤에 도구 차례).
+from .tooltable import (  # noqa: E402
+    TOOL_COMMAND_OPTIONS, TOOL_COMMANDS, TOOL_MENU_ITEMS, TOOL_NOARG,
+    TOOL_OPTION_STATE_KEYS, TOOL_PANE_SCOPED, TOOL_SETTINGS, TOOL_SETTINGS_CATS,
+)
+
+#: 자동완성 후보 — 도구 명령은 이름만(옛 레지스트리 `completions` 와 같은 모양).
+TOOL_COMPLETIONS = [name for name, *_rest in TOOL_COMMANDS]
+
+ALL_COMMANDS = COMMANDS + TOOL_COMMANDS
+ALL_COMMAND_NOARG = COMMAND_NOARG | TOOL_NOARG
+ALL_COMMAND_OPTIONS = {**COMMAND_OPTIONS, **TOOL_COMMAND_OPTIONS}
+ALL_COMPLETIONS = COMPLETIONS + TOOL_COMPLETIONS
+ALL_PANE_SCOPED_CMDS = PANE_SCOPED_CMDS | TOOL_PANE_SCOPED
+ALL_MENU_ITEMS = MENU_ITEMS + TOOL_MENU_ITEMS
+
+
+def tool_option_current(app, name):
+    """도구 선택지 명령(auto-retry 등)의 지금 값을 'on'/'off' 로 — 선택지 팝업이 첫 항목 대신
+    **현재 상태**에 커서를 올리게 한다(요청). 값을 모르면 None(첫 선택지 유지).
+
+    옛 claude-code `command_option_current` 그대로다: 3-state(`claude-auto-redraw`)도 참/거짓으로
+    접어 'on'/'off' 를 낸다(그 선택지에는 on/off 값이 없어 커서는 첫 줄에 남는다 — 종전과 같다).
+    status 는 서버 full 브로드캐스트로 채워진다."""
+    attr = TOOL_OPTION_STATE_KEYS.get(name)
+    if attr is None:
+        return None
+    st = getattr(app, "status", None)
+    val = getattr(st, attr, None) if st is not None else None
+    if val is None:
+        return None
+    return "on" if val else "off"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # §6 ③ i18n: 명령 설명·카테고리·컨텍스트 메뉴 라벨의 ko/en 카탈로그.
@@ -1868,8 +1984,6 @@ i18n.register({
         "cmd.strip-box-drawing":
             "Toggle stripping pane borders (box-drawing) on paste [on|off]",
         "cmd.set": "Set option (prefix/mouse/status-*/mode-keys etc.)",
-        "cmd.plugins": "Manage plugins — enable/disable installed plugins "
-                       "(alias plugin-manager)",
         "cmd.show-options": "Show current options",
         "cmd.set-hook": "Set event hook (<event> <cmd>)",
         "cmd.show-hooks": "Show hook list",
@@ -1884,8 +1998,13 @@ i18n.register({
         "cmd.coalesce-repaints": "Coalesce alt-screen full repaints on heavy output on/off — ssh responsiveness (coalesce-repaints on|off|toggle)",
         "cmd.nest-auto-attach": "Auto-promote remote pytmux run to remote-attach instead of rejecting on/off (nest-auto-attach on|off|toggle)",
         "cmd.exit-empty": "Exit server when session count hits 0 on/off — tmux exit-empty equivalent, off=stay resident for remote federation links (exit-empty on|off|toggle)",
+        "cmd.exit-bang": "Claude prompt exit! ends Claude and the shell to close the tab on/off (exit-bang on|off|toggle)",
+        "cmd.shell-integration": "Auto-inject shell integration (OSC 133 blocks, OSC 7 cwd) into new pane shells (bash, zsh, PowerShell) on/off — applies to new panes (shell-integration on|off|toggle)",
+        "cmd.prompt-history-bar": "Pin the latest prompt on the first row of Claude panes on/off (prompt-history-bar on|off|toggle)",
+        "cmd.namesync-auto": "Auto-unify tab, pane and session names when Claude starts in a namesync rule path on/off (namesync-auto on|off|toggle)",
         "cmd.win-mouse-motion": "Windows mouse motion (any-motion) passthrough on/off — default on (off kills hover-driven UI · pytmux-423) (win-mouse-motion on|off|toggle)",
         "cmd.vt-parser": "Select VT parser backend pyte|native (takes effect on restart · vt-parser pyte|native)",
+        "cmd.history-limit": "Scrollback rows per pane 100-100000 — tmux history-limit equivalent, applies to new panes only (history-limit <rows>)",
         "cmd.window-size": "Shared grid sizing rule for multi-client mirroring smallest|latest|largest|focused — focused=size of the client that last gained focus or was operated (window-size smallest|latest|largest|focused)",
         "cmd.version": "Client/server version (p4 CL)·uptime popup",
         "cmd.about": "pytmux info tab — version, site, author, licenses",
@@ -1951,6 +2070,6 @@ i18n.register({
         "menu.group.pane": "Pane",
         "menu.group.layout": "Layout",
         "menu.group.tab": "Tab",
-        "menu.group.plugin": "Plugins",
+        "menu.group.plugin": "Tools",
     },
 })

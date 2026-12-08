@@ -22,7 +22,7 @@ import tempfile
 
 import harness  # noqa: F401 (경로 설정)
 from harness import running_server
-from pytmuxlib import ipc, plugins
+from pytmuxlib import featurecalls_life, ipc
 from pytmuxlib.protocol import PROTO_VERSION, read_msg, write_msg
 from pytmuxlib.serverremote import (
     _REMOTE_CLAUDE_LINES_MAX,
@@ -31,7 +31,7 @@ from pytmuxlib.serverremote import (
 )
 
 # 플러그인 디렉토리 이름에 하이픈이 있어 평범한 import 로는 못 가져온다.
-clienttail = importlib.import_module("pytmuxlib.plugins.claude-code.clienttail")
+clienttail = importlib.import_module("pytmuxlib.claude.clienttail")
 
 
 class _FakePane:
@@ -169,9 +169,7 @@ async def test_the_frame_counter_keeps_the_server_off_the_filesystem():
 
 async def test_the_capability_is_advertised_upstream_so_remote_tabs_get_it():
     """다운스트림 서버는 업스트림에게 그냥 클라 하나다 — 광고 안 하면 안 온다."""
-    assert "claude" in plugins.load().upstream_caps()
-    assert plugins.Registry([]).upstream_caps() == [], \
-        "플러그인을 지웠는데 능력이 남았다(delete-to-disable 이 깨졌다)"
+    assert "claude" in featurecalls_life.upstream_caps()
 
 
 async def test_a_client_without_caps_never_receives_the_transcript():

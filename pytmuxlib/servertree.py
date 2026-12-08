@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from . import content as _content
-from . import proc, pty_backend
+from . import featurecalls_life, proc, pty_backend
 from .model import ClientConn, Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
 
@@ -94,7 +94,7 @@ class ServerTreeMixin:
                 # #20 계정 합계 유지: 닫히는 Claude 패널의 확정 토큰을 같은 계정 생존
                 # 패널로 이관. 토큰 누계는 플러그인 소유(S5 T4)라 코어는 pane_closing 훅으로
                 # 위임한다 — 플러그인 부재 시 no-op(토큰 기능 자체가 없음, delete-to-disable).
-                self.plugins.pane_closing(self, pane)
+                featurecalls_life.pane_closing(self, pane)
                 parent = pane.parent
                 if parent is None:
                     # 윈도우의 마지막 패널 → 탭 제거
@@ -207,10 +207,12 @@ class ServerTreeMixin:
         # 연다(네이티브 클라가 소비; 파이썬 클라는 아직 팝업 마우스가 없어 무시).
         mt = self._advertised_mouse_track(pane)
         pane._mouse_sent = (mt, pane.mouse_sgr)
-        return {"id": pane.id, "x": x, "y": y, "w": w, "h": h,
-                "cx": x + 1, "cy": y + 1, "cw": cw, "ch": ch,
-                "title": pu.get("title") or "",
-                "mouse": mt, "mouse_sgr": pane.mouse_sgr}
+        msg = {"id": pane.id, "x": x, "y": y, "w": w, "h": h,
+               "cx": x + 1, "cy": y + 1, "cw": cw, "ch": ch,
+               "title": pu.get("title") or "",
+               "mouse": mt, "mouse_sgr": pane.mouse_sgr}
+        self._put_kbd(msg, pane)     # 팝업 안 앱의 kitty 키보드 플래그도(pytmux-785)
+        return msg
 
     def _pane_shell_pid(self, pane: Pane) -> int:
         """패널 셸 프로세스의 실제 pid(없으면 -1). 인프로세스 PTY 면 pane.child_pid,
@@ -285,7 +287,7 @@ class ServerTreeMixin:
 
     # ---- ncd (Norton Change Directory 풍 디렉토리 트리) ----
     # ncd 디렉토리 나열·조상 사슬·응답 메시지 로직은 모두 플러그인으로 옮겼다
-    # (pytmuxlib/plugins/ncd/server.py). 서버는 알 수 없는 action(request_nc_list)을
+    # (pytmuxlib/ncd/server.py). 서버는 알 수 없는 action(request_nc_list)을
     # plugins.handle_server_request 로 위임하고, 플러그인은 여기 남은 범용 헬퍼
     # (_resolve_start_cwd→_pane_cwd)만 빌린다. 플러그인 디렉토리를 지우면 이 기능은
     # 조용히 사라진다(서버는 그 action 에 회신하지 않는다).
@@ -906,6 +908,9 @@ class ServerTreeMixin:
             # 여기 편승 = 이미 도는 유일한 저빈도(2초) 패널 순회 루프이고, 검사는
             # 트래킹이 켜진 패널당 ioctl 1회라 `ps` 오프로드와 달리 루프를 안 막는다.
             self._sweep_stale_mouse()
+            # 같은 규칙으로 죽은 앱이 남긴 kitty 키보드 플래그도(pytmux-785) — 안 걷으면 셸
+            # 프롬프트에서 Ctrl+C 가 `CSI 99;5 u` 로 가 버린다. 플래그가 켜진 패널만 본다.
+            self._sweep_stale_kbd()
             for sess in list(self.sessions.values()):
                 clients = [c for c in self.clients if c.session is sess]
                 if not clients:

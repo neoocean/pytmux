@@ -62,3 +62,86 @@ def isolate_config() -> str:
     os.environ["PYTMUX_CONFIG"] = path
     os.environ[_MARK] = "1"
     return path
+
+
+# 같은 모양의 두 번째 자리(pytmux/pytmux-777): Unix 에서 `issue_pane_context._key_path()` 는
+# `PYTMUX_HOME` 이 없으면 `$XDG_STATE_HOME`(없으면 `~/.local/state`)/pytmux 로 간다. 위생이
+# `PYTMUX_HOME` 을 거두므로 시험 서버가 **사용자의 진짜 `issue-context.key`** 를 읽고, 없으면
+# 만들었다(serverio 기동의 `load_install_key(create=True)`). 그 변수를 쓰는 곳은 그 함수
+# 하나뿐이라 세워도 다른 경로를 안 바꾼다.
+_STATE_MARK = "PYTMUX_TEST_STATE_ISOLATED"
+
+
+def isolate_state_home() -> str:
+    """`XDG_STATE_HOME` 을 **빈 임시 디렉터리로 세운다**. 규칙은 `isolate_config` 와 같다 —
+    멱등(부모가 세웠으면 그대로) · 셸이 export 한 값도 덮어쓴다."""
+    cur = os.environ.get("XDG_STATE_HOME")
+    if os.environ.get(_STATE_MARK) == "1" and cur and os.path.isdir(cur):
+        return cur
+    path = tempfile.mkdtemp(prefix="pytmux-test-state-")
+    os.environ["XDG_STATE_HOME"] = path
+    os.environ[_STATE_MARK] = "1"
+    return path
+
+
+# 셋째 자리(pytmux/pytmux-830): **런타임 상태 디렉터리**. `ipc.default_state_dir()` 는
+# `PYTMUX_HOME` 이 없으면 Windows `%LOCALAPPDATA%\pytmux`, POSIX `$XDG_RUNTIME_DIR`(없으면
+# `/tmp/pytmux-<uid>`)로 간다 — 위생이 `PYTMUX_HOME` 을 거두므로 그 자리가 곧 **사용자의
+# 라이브 서버 상태 디렉터리**다(포트·토큰 파일). 종전에는 `harness.server_only()` 가
+# **부를 때마다** env 를 돌려 막았을 뿐이라, 그 전에 기본 엔드포인트를 푸는 시험(중첩 attach
+# 가드 · `Server(ipc.default_endpoint())` · 토큰 DB 자리)이 라이브 자리를 보고 만들고 ACL 을
+# 조였다. 두 변수를 **같은 스크래치 한 벌**로 기동 때 세운다(설정해도 무해한 쪽까지 둘 다 —
+# `PYTMUX_TEST_TCP=1` 리허설처럼 플랫폼과 다른 축을 타는 시험이 있다).
+_RUNTIME_MARK = "PYTMUX_TEST_RUNTIME_ISOLATED"
+RUNTIME_KEYS = ("LOCALAPPDATA", "XDG_RUNTIME_DIR")
+#: 이 프로세스가 처음 덮기 **직전**의 값(= 사용자의 진짜 자리). 시험이 «겹치지 않는다» 를 잰다.
+REAL_RUNTIME = {}
+
+
+def isolate_runtime_dir() -> str:
+    """`LOCALAPPDATA`·`XDG_RUNTIME_DIR` 를 **같은 빈 임시 디렉터리로 세운다**. 규칙은
+    `isolate_config` 와 같다 — 멱등(부모가 세웠으면 그대로) · 셸이 export 한 값도 덮어쓴다."""
+    cur = os.environ.get("XDG_RUNTIME_DIR")
+    if (os.environ.get(_RUNTIME_MARK) == "1" and cur and os.path.isdir(cur)
+            and all(os.environ.get(k) == cur for k in RUNTIME_KEYS)):
+        return cur
+    for k in RUNTIME_KEYS:
+        REAL_RUNTIME.setdefault(k, os.environ.get(k))
+    path = tempfile.mkdtemp(prefix="pytmux-test-runtime-")
+    for k in RUNTIME_KEYS:
+        os.environ[k] = path
+    os.environ[_RUNTIME_MARK] = "1"
+    return path
+
+
+def _inside(path, root):
+    path, root = os.path.realpath(path), os.path.realpath(root)
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def assert_runtime_isolated(scratch: str) -> str:
+    """기본 상태 디렉터리·엔드포인트가 `scratch` 안으로 풀리는지 **시끄럽게** 단언한다
+    (어긋나면 RuntimeError — 러너는 첫 시험 전에 죽는다). 풀린 상태 디렉터리를 돌려준다.
+
+    ⛔ 순서가 요점이다: `default_state_dir()` 는 디렉터리를 **만들고 ACL 을 조이는**
+    부작용이 있어, 그것을 불러 놓고 «밖이었다» 를 알면 이미 라이브 자리를 만진 뒤다.
+    그래서 env 만 보는 사전 점검을 먼저 하고, 통과했을 때만 실제 해석을 부른다."""
+    def fail(why):
+        raise RuntimeError(f"pytmux-830 시험 격리 실패 — {why} (스크래치 {scratch}). "
+                           "사용자의 라이브 서버 상태 디렉터리를 밟을 수 있어 멈춘다.")
+    if os.environ.get("PYTMUX_HOME"):
+        fail(f"PYTMUX_HOME={os.environ['PYTMUX_HOME']} 이 서 있다(그러면 아래 변수는 안 읽힌다)")
+    for k in RUNTIME_KEYS:
+        v = os.environ.get(k)
+        if not v or not _inside(v, scratch):
+            fail(f"{k}={v!r} 가 스크래치 밖")
+    from pytmuxlib import ipc      # 지연 import — 이 모듈은 무거운 것을 안 문다(머리말)
+    if ipc.pytmux_home() is not None:
+        fail("ipc.pytmux_home() 이 None 이 아니다")
+    state = ipc.default_state_dir()
+    if not _inside(state, scratch):
+        fail(f"default_state_dir()={state}")
+    tok = ipc.token_path(ipc.default_endpoint())
+    if not _inside(tok, scratch):
+        fail(f"기본 엔드포인트 토큰 자리={tok}")
+    return state

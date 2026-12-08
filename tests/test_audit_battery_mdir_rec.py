@@ -20,8 +20,8 @@ import tempfile
 
 import harness  # noqa: F401
 
-mserver = importlib.import_module("pytmuxlib.plugins.mdir.server")
-recmix = importlib.import_module("pytmuxlib.plugins.rec.servermixin")
+mserver = importlib.import_module("pytmuxlib.mdir.server")
+recmix = importlib.import_module("pytmuxlib.rec.servermixin")
 
 
 def _op(**kw):
@@ -231,7 +231,7 @@ async def test_mdir_entries_from_hostile_upstream_are_capped_and_shaped():
     않는다** — 종전엔 ①무제한 길이(정렬·렌더로 UI 프리즈) ②모양 무검증(`e["n"]`
     부재/비-dict → 정렬에서 예외 → Textual fatal 로 클라 사망)이었다. F-A(상류
     windows[] wedge)·CLI-1(스위처 크래시)과 같은 클래스."""
-    mscreen = importlib.import_module("pytmuxlib.plugins.mdir.screen")
+    mscreen = importlib.import_module("pytmuxlib.mdir.screen")
     hostile = ([{"n": "f%d" % i} for i in range(50_000)]
                + ["문자열", 42, None, {}, {"n": ""}, {"n": 7},
                   {"n": "ok", "s": "많이", "m": {"a": 1}}])
@@ -249,7 +249,7 @@ async def test_mdir_entries_from_hostile_upstream_are_capped_and_shaped():
 
 async def test_ncd_children_from_hostile_upstream_are_capped():
     """ncd 트리도 같은 처방(상한 + 문자열만)."""
-    nscreen = importlib.import_module("pytmuxlib.plugins.ncd.screen")
+    nscreen = importlib.import_module("pytmuxlib.ncd.screen")
     view = nscreen._NcdView.__new__(nscreen._NcdView)
     view._children = {}
     view._pending = None

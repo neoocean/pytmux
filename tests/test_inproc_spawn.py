@@ -54,12 +54,8 @@ def _server():
     srv.clients = []
     srv.exit_empty = False
     srv.errors = []
-    srv.plugins = SimpleNamespace(
-        pane_osc=None,
-        pane_closing=lambda *_: None,
-        server_input_filter=lambda _srv, _pane, data: data,
-        server_input=lambda *_: None,
-    )
+    # 레지스트리를 안 세운다: pane_osc·pane_closing·shell_launch(pytmux-808 S09)와 입력
+    # 거르기·부수효과(pytmux-809 S10 · `featurecalls_io`)는 코어가 기능을 직접 부른다.
     return srv
 
 

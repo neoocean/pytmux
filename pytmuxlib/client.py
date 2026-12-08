@@ -24,8 +24,8 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import (cellwidth, clientclip, clientcontent, clientnotices, clientrender, i18n, ipc,
-               plugins, proc, version)
+from . import (cellwidth, clientalert, clientclip, clientcontent, clientfeatures, clientnotices,
+               clientrender, features, i18n, ipc, proc, version)
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
     ANSI_PALETTE_THEME, DEFAULT_STYLE, norm_sep,
@@ -45,7 +45,7 @@ from .clientscreens import (  # noqa: F401  (클로저에서 push_screen 으로 
     CommandListScreen, CommandOptionsScreen, ComposePromptScreen, ConfirmScreen,
     InfoScreen, InfoTabsScreen, MenuScreen, MergeRemoteTabScreen,
     NoticeHistoryScreen,
-    PluginManagerScreen, PromptScreen, SearchResultsScreen, SettingsScreen,
+    PromptScreen, SearchResultsScreen, SettingsScreen,
     TabSwitcherScreen)
 from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     MultiplexerView, SepInsensitiveSuggester, StatusBar, TabBar,
@@ -523,9 +523,9 @@ class _StatusFocusMixin:
         if getattr(sb, "_date_zone", None):
             btns.append("date")
         # 활성 패널의 권한모드 footer("auto mode on")도 같은 동선에 편입(요청).
-        # _perm_zone 은 claude-code 플러그인이 채운다(없으면 빈 dict → perm 미편입).
+        # _perm_zone 은 Claude 렌더가 채운다(`claude.init_client` 가 세운 dict).
         act = self.layout.get("active")
-        if act is not None and act in getattr(self, "_perm_zone", {}):
+        if act is not None and act in self._perm_zone:
             btns.append("perm")
         return btns
 
@@ -572,29 +572,22 @@ class _StatusFocusMixin:
             elif cur == "notices":
                 self.open_notice_history()   # §10-8 지나간 알림 다시 보기
             elif cur == "model":
-                # 모델 팝업은 claude-code 플러그인이 설치(없으면 no-op).
-                fn = getattr(self, "open_model_config", None)
-                fn and fn()
+                self.open_model_config()
             elif cur == "usage":
                 # 마우스 클릭(clientwidgets _usage_zone)과 동일하게 시간(hour) 뷰로 연다
                 # — "N%/5h used" 세그먼트라 5h% 막대가 핵심(사용자 요청 2026-06-18).
-                fn = getattr(self, "open_token_log", None)  # 플러그인 설치
-                fn and fn("hour")
+                self.open_token_log("hour")
             elif cur == "rec":
-                fn = getattr(self, "show_capture_info", None)  # rec 플러그인 설치
-                fn and fn(getattr(self.status, "capture_path", None),
-                          getattr(self.status, "capture_size", 0))
+                self.show_capture_info(getattr(self.status, "capture_path", None),
+                                       getattr(self.status, "capture_size", 0))
             elif cur == "host":
                 self.show_status_tabs(initial=2)   # 서버 탭(#12, host 클릭과 동일)
             elif cur == "clock":
-                fn = getattr(self, "toggle_clock", None)  # clock 플러그인 설치
-                fn and fn(act)                     # 시계 오버레이 토글
+                self.toggle_clock(act)             # 시계 오버레이 토글
             elif cur == "date":
-                fn = getattr(self, "toggle_calendar", None)  # calendar 플러그인 설치
-                fn and fn(act)                     # 달력 오버레이 토글
+                self.toggle_calendar(act)          # 달력 오버레이 토글
             elif cur == "perm":
-                fn = getattr(self, "open_perm_mode", None)  # 플러그인 설치
-                fn and fn(act)                     # 권한모드 선택 팝업
+                self.open_perm_mode(act)           # 권한모드 선택 팝업
         elif k in ("up", "escape"):
             self._exit_status_focus()   # 패널로 복귀(esc 모드 유지)
             if k == "escape":
@@ -624,7 +617,7 @@ class _ChooseScreensMixin:
         # InfoTabsScreen 에 전달한다. rec 디렉토리 삭제 시 REC 탭·동작이 통째로 빠진다.
         tabs = []
         actions = {}
-        for t in self.plugins.client_status_tabs(self, tree):
+        for t in clientfeatures.status_tabs(self, tree):
             tabs.append((t[0], t[1]))
             if len(t) > 2 and t[2]:
                 actions[len(tabs) - 1] = t[2]
@@ -903,7 +896,8 @@ class _ChooseScreensMixin:
 
 
 _PytmuxAppMixins = (_ClipboardMixin, _NetReconnectMixin, _RestartVersionMixin,
-                    _StatusFocusMixin, _ChooseScreensMixin, _CommandMixin, _InputMixin, _RenderMixin)
+                    _StatusFocusMixin, _ChooseScreensMixin, _CommandMixin, _InputMixin, _RenderMixin,
+                    clientfeatures.FeatureAppMixin)
 
 
 def build_client_app(sock_path: str, config: dict | None = None,
@@ -950,11 +944,13 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self.session_name = session_name
             self.reader = None
             self.writer = None
-            # 선택적 플러그인(pytmuxlib/plugins/*). 명령 검색·자동완성·디스패치·메시지
-            # 처리를 기여한다(ncd 등). attach_client 로 인스턴스 글루(app.request_nc_list
-            # 등)를 설치한다. 디렉토리를 지우면 해당 명령은 프롬프트에서 조용히 사라진다.
-            self.plugins = plugins.load()
-            self.plugins.attach_client(self)
+            # 기능 패키지(blocks·시계·달력·Claude·mdir …)의 클라 상태를 세운다. 진입점
+            # (`toggle_clock`·`request_mdir_list` …)은 앱 클래스의 메서드다
+            # (`clientfeatures.FeatureAppMixin` · pytmux-811 S12 — 종전 `attach_client`).
+            # 그 전에 기능 패키지를 전부 읽는다(pytmux-812 S13 · SC9) — 깨진 기능은 여기서
+            # 크게 넘어진다(⛔ 삼키지 않는다 · 서버 `Server.__init__` 과 같은 자리).
+            features.import_all()
+            clientfeatures.init_state(self)
             # version 명령 팝업용(이 클라가 로드한 코드 버전·런치 시각). 버전 캡처는
             # ~수십 ms p4 호출이라 startup(첫 페인트) 핫패스를 막지 않게 on_mount 에서
             # executor 로 비동기 계산해 채운다(그 전까진 "…"). 업타임은 런치 시각 기준.
@@ -1024,10 +1020,6 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self._debug_server_stats = None  # `debug_stats` 회신(pytmux-382) — 판이 읽는다
             self._want_layouts = None  # 레이아웃 목록 응답 대기(모드: "new"/"over")
             self._want_token_log = False  # 토큰 로그 집계 팝업 응답 대기(#7)
-            # 시계/달력 오버레이 상태(clock_panes/calendar_panes)와 토글
-            # (toggle_clock/set_clock/toggle_calendar/set_calendar)은 clock·calendar
-            # 플러그인이 attach_client(위 96줄)에서 이 인스턴스에 설치한다. 디렉토리를
-            # 지우면 그 상태/메서드가 없고, 코어는 getattr·레지스트리 훅으로만 닿아 no-op.
             self._menu_pane = None  # 컨텍스트 메뉴가 열린 대상 패널 id(배경 강조용)
             self._menu_open = False  # 컨텍스트 메뉴 표시 중(배경 dim 합성용)
             self.single_border_on = True  # 단일 패널 테두리 표시(single-border on|off)
@@ -1036,10 +1028,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # border_status·monitor_activity·monitor_bell(활성 윈도우/탭).
             self.server_opts = {}
             # Claude Code 클릭존 상태(pane_claude·_perm_zone·_remote_zone)는
-            # claude-code 플러그인이 attach_client 로 이 인스턴스에 설치한다(Phase 2c).
-            # 코어는 클릭 핸들러에서 getattr 로만
-            # 읽으므로, 디렉토리를 지우면 클릭존이 전혀 나타나지 않는다
-            # (delete-to-disable). (프롬프트 스티키 헤더는 2026-06-13 완전 제거.)
+            # `claude.init_client` 가 위 `init_state` 에서 세운다.
             self._close_focus = False   # ESC 모드 닫기 [x] 버튼 포커스(#31 동선)
             # ESC 모드에서 최하단 패널 ↓ → 하단 상태바 버튼 포커스(요청). 값은 현재
             # 포커스된 버튼 키(None=비활성). ←→ 로 버튼 순환, Enter 로 실행, ↑/Esc 복귀.
@@ -1171,6 +1160,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self.status_interval = config.get("status_interval", 15)
             self._status_timer = None
             self.set_titles = config.get("set_titles", False)
+            # pytmux-788: GUI 가 창이 뒤일 때 OS 알림을 보낸다. TUI 는 바깥 단말이 벨을
+            # 알림으로 바꾸므로 값만 들고 있다(설정 파일·:settings 이름을 맞추려는 것).
+            self.desktop_notify = config.get("desktop_notify", False)
             self.title_fmt = config.get("title_fmt", "#S:#I:#W")
             # 비활성 패널 dim(§2.9, 요청): 한 탭에 패널이 둘 이상일 때 비활성 패널을
             # 활성 대비 한 톤 옅게 그려 외곽선 없이도 활성 패널을 구분한다. config 로
@@ -1216,10 +1208,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 left=config.get("status_left", " "),
                 right=config.get("status_right",
                                  " #{pane_title}#h %H:%M %Y-%m-%d "))
-            # Claude 상태 속성(claude_active/tokens/예산 등)은 claude-code 플러그인이
-            # 위젯에 설치한다(client_statusbar_init). 플러그인 부재 시 no-op — 코어
-            # _render_main 은 이 속성을 읽지 않아 안전(delete-to-disable).
-            self.plugins.client_statusbar_init(self, self.status)
+            # Claude·REC 상태 속성(claude_active/tokens/예산·capture 등)은 기능이 위젯에
+            # 세운다(`clientfeatures.statusbar_init`).
+            clientfeatures.statusbar_init(self, self.status)
 
         def compose(self) -> ComposeResult:
             yield self.tabbar
@@ -1358,9 +1349,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # 종료 시점의 60분 RTT 이력을 확정 저장(재시작 후 그래프 유지). 디바운스
             # 미저장분(_RTT_SAVE_EVERY 미만)까지 마지막으로 디스크에 남긴다.
             self._save_rtt_hist()
-            # attach_client 의 짝 — 플러그인이 띄운 인스턴스 자원(예: ime-indicator
-            # 입력소스 감시 헬퍼 프로세스)을 종료 시 정리한다(없으면 no-op).
-            self.plugins.client_unload(self)
+            # init_state 의 짝 — 기능이 띄운 인스턴스 자원(예: IME 입력소스 감시 헬퍼
+            # 프로세스)을 종료 시 정리한다.
+            clientfeatures.unload(self)
 
         def _tabdrop_at(self, cx, cy):
             """탭을 끌어 내린 콘텐츠 좌표(cx,cy)의 패널과, 커서가 그 패널의 어느 쪽에
@@ -1756,9 +1747,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
                         for _pid in [k for k in _cache if k not in _declared]:
                             del _cache[_pid]
                     self._delta_no_base &= _declared
-                    # 패널별 캐시를 든 플러그인도 같은 걸음에 정리한다(blocks 의
+                    # 패널별 캐시를 든 기능도 같은 걸음에 정리한다(blocks 의
                     # 블록 목록 — 같은 무한 증가를 그쪽에서 다시 만들지 않게).
-                    self.plugins.client_panes_changed(self, _declared)
+                    clientfeatures.panes_changed(self, _declared)
                 # ESC 모드 방향키로 패널 전환을 요청했고(active 가 실제로 바뀜) 깜빡임이
                 # 예약돼 있으면 새 활성 패널을 깜빡인다(요청 — 선택 패널 가시화).
                 if (self._flash_pending and new_active is not None
@@ -1780,6 +1771,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
                         self.pane_cwds[_pid] = _cwd
                     else:
                         self.pane_cwds.pop(_pid, None)
+            elif t == "alert":
+                # 알릴 일(pytmux-788) — `desktop-notify on` 이면 바깥 단말에 BEL·OSC 9/777 로
+                # 되쓴다(패스스루). OS 알림으로 바꾸는 것은 바깥 단말의 몫이다.
+                clientalert.on_alert(self, msg)
             elif t == "clipboard":
                 # 패널 안 앱이 OSC 52 로 「이 글을 클립보드에 넣어라」 했다
                 # (pytmux-420 ①). 서버는 base64 를 안 풀고 넘긴다 — OS 클립보드를
@@ -1844,27 +1839,20 @@ def build_client_app(sock_path: str, config: dict | None = None,
                         self.pane_scroll[pid] = _wire_int(msg.get("scr"))
                     self._request_composite()
             elif t == "status":
-                # 플러그인 관리(PLUGIN_MANAGER_SCENARIO): 서버가 보낸 비활성 집합을 이
-                # 클라 레지스트리에 반영한다(바뀔 때만). set_disabled 가 self.plugins 를
-                # 활성 부분집합으로 다시 만들어 명령 자동완성·클라 훅(오버레이/배지/탭)이
-                # 비활성 플러그인을 즉시 거른다.
-                dp = msg.get("disabled_plugins")
-                if dp is not None and set(dp) != self.plugins.disabled:
-                    self.plugins.set_disabled(dp)
-                    scr = getattr(self, "_plugin_screen", None)
-                    if scr is not None:
-                        scr.refresh_labels()   # 관리 팝업 열려 있으면 라벨 확정
+                # (`disabled_plugins` 칸은 읽지 않는다 — 플러그인 단위 끄기는 pytmux-802
+                #  S03 에서 걷었다. 구판 서버가 비어 있지 않은 목록을 보내도 무시한다.)
                 self.status.update_status(msg)
-                # Claude 상태(claude_rules 동기화, pane_claude 갱신,
-                # /usage 자동 팝업)는 claude-code 플러그인이 client_status 훅으로 흡수
-                # 한다(없으면 no-op — delete-to-disable). 코어는 호출만 한다.
-                self.plugins.client_status(self, msg)
+                # Claude 상태(pane_claude 갱신 등)·프롬프트 히스토리·IME 표시 여부는
+                # 기능이 흡수한다(`clientfeatures.status`). 코어는 호출만 한다.
+                clientfeatures.status(self, msg)
                 # single-border 전역 상태도 서버 권위값으로 반영(opts.json 영속)
                 if "single_border" in msg:
                     self.single_border_on = bool(msg["single_border"])
                 # 나머지 서버 옵션 현재값(:settings 표시용)도 권위값으로 갱신.
                 for _k in ("coalesce_repaints", "nest_auto_attach", "vt_parser",
-                           "window_size", "exit_empty", "auto_rename",
+                           "window_size", "exit_empty", "exit_bang", "shell_integration",
+                           "prompt_history_bar",
+                           "namesync_auto", "history_limit", "auto_rename",
                            "border_status", "monitor_activity", "monitor_bell"):
                     if _k in msg:
                         self.server_opts[_k] = msg[_k]
@@ -1964,7 +1952,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     if getattr(top, "pending_block_key", None) == f"{pane}:h{hist_id}":
                         top.pending_block_key = None
                         top.dismiss()
-                        if not self.plugins.handle_message(self, msg):
+                        if not clientfeatures.handle_message(self, msg):
                             self.display_message(i18n.t("ph.block_missing"), severity="warn")
             elif t == "plugin_screen_close":
                 self._close_plugin_list(str(msg.get("id") or ""))
@@ -2038,35 +2026,27 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     text = i18n.t("msg.auth_failed")
                 self.exit(message=text)
             else:
-                # 코어가 모르는 메시지(t)는 플러그인에 위임한다(ncd 의 nc_list 등).
-                self.plugins.handle_message(self, msg)
+                # 코어가 모르는 메시지(t)는 기능에 위임한다(ncd 의 nc_list 등).
+                clientfeatures.handle_message(self, msg)
 
-        # Claude Code 상태 메서드(_update_claude)는 claude-code 플러그인
-        # attach_client 가 인스턴스 클로저로 설치한다(Phase 2c). 코어는 client_status
-        # 훅·getattr 로만 닿는다(delete-to-disable).
-        # REC(출력 캡처) 정보 줄·show_capture_info 는 rec 플러그인 clientside 로 이전
-        # (attach_client 가 app.show_capture_info 설치). REC 탭 자체도 client_status_tabs
-        # 훅이 기여한다. 코어는 getattr 로만 닿는다(delete-to-disable).
+        # Claude Code 상태 메서드(_update_claude)·REC 정보(show_capture_info)는
+        # `clientfeatures.FeatureAppMixin` 의 메서드다(pytmux-811 S12). REC 탭은
+        # `clientfeatures.status_tabs` 가 기여한다.
         def show_status_tabs(self, initial=0):
             # 통합 상태 팝업(서버 탭 등)을 연다. REC 탭은 플러그인이 기여한다(있으면).
             self._status_tab_initial = initial
             self.request_tree(purpose="status_tabs")
 
-        # 원격제어 토글/팝업(_toggle_remote_control·open_remote_control)은 claude-code
-        # 플러그인 attach_client 가 설치한다(Phase 2c). clientwidgets 의 'Remote Control
-        # active' 클릭은 getattr(app,"open_remote_control") 가드로 호출(없으면 no-op).
-        # ---- 패널 오버레이(시계/달력) — clock·calendar 플러그인 ----
-        # toggle_clock/set_clock/toggle_calendar/set_calendar 와 clock_panes/
-        # calendar_panes 는 플러그인이 attach_client 로 이 인스턴스에 설치한다(없으면
-        # 아래 코어 호출부가 getattr 로 no-op). 1초 틱·오버레이 닫기는 레지스트리
-        # 훅으로만 닿아, 플러그인 디렉토리를 지우면 조용히 비활성화된다.
+        # 원격제어 토글/팝업(_toggle_remote_control·open_remote_control)과 시계·달력
+        # 토글(toggle_clock/set_clock/toggle_calendar/set_calendar)은
+        # `clientfeatures.FeatureAppMixin` 의 메서드다. 1초 틱·오버레이 닫기는
+        # `clientfeatures.tick`·`close_overlay` 가 기능을 차례로 부른다.
         def _close_overlay(self, pane_id):
-            """해당 패널의 플러그인 오버레이(시계/달력 등)를 닫는다(패널 클릭/Shift+ESC
+            """해당 패널의 오버레이(시계/달력/한도 화면)를 닫는다(패널 클릭/Shift+ESC
             공용 경로 — clientwidgets 의 패널 클릭이 모든 클릭마다 이걸 부른다). 닫은
-            플러그인이 있으면 재합성하고 True(코어가 입력을 소비), 없으면 False(코어가
-            기본 동작 수행). 플러그인이 하나도 없으면 항상 False라 코어에 얇은 위임자로
-            남겨 둔다."""
-            if self.plugins.client_close_overlay(self, pane_id):
+            것이 있으면 재합성하고 True(코어가 입력을 소비), 없으면 False(코어가
+            기본 동작 수행)."""
+            if clientfeatures.close_overlay(self, pane_id):
                 self._composite()
                 return True
             return False
@@ -2080,7 +2060,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # 있으면 재합성한다(없으면 idle — 아무 일도 안 함). 시계는 초, 달력은
             # 자정 넘김 '오늘' 강조 이동을 위해 갱신된다.
             # 콘텐츠 탭이 떠 있으면 업타임 줄이 늘도록 초마다 다시 그린다(pytmux-745).
-            if self.plugins.client_tick(self) or clientcontent.tick(self):
+            if clientfeatures.tick(self) or clientcontent.tick(self):
                 self._composite()
 
         # ---- 네트워크 응답성 측정(§10): ping/pong RTT + 히스테리시스 ----
@@ -2565,6 +2545,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     pass
             elif name == "set-titles":
                 self.set_titles = val.lower() in ("on", "true", "1", "yes")
+            elif name == "desktop-notify":
+                self.desktop_notify = val.lower() in ("on", "true", "1", "yes")
             elif name == "set-titles-string":
                 self.title_fmt = val
             elif name in ("tab-bar", "tabbar"):
@@ -2650,6 +2632,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 return getattr(self, "claude_command", "claude")
             if key == "set-titles":
                 return "on" if self.set_titles else "off"
+            if key == "desktop-notify":
+                return "on" if self.desktop_notify else "off"
             if key == "status-interval":
                 return str(self.status_interval)
             if key == "status-left":
@@ -2669,6 +2653,11 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     "vt-parser": "vt_parser",
                     "window-size": "window_size",
                     "exit-empty": "exit_empty",
+                    "exit-bang": "exit_bang",
+                    "shell-integration": "shell_integration",
+                    "prompt-history-bar": "prompt_history_bar",
+                    "namesync-auto": "namesync_auto",
+                    "history-limit": "history_limit",
                     "automatic-rename": "auto_rename",
                     "pane-border-status": "border_status",
                     "monitor-activity": "monitor_activity",
@@ -2679,6 +2668,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     return None
                 if key in ("vt-parser", "window-size"):  # enum: 값 그대로
                     return v
+                if key == "history-limit":   # 숫자: 문자열로
+                    return str(v)
                 return "on" if v else "off"
             return None   # 링크 등
 

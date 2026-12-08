@@ -2,7 +2,7 @@
 import os
 import tempfile
 
-import harness  # noqa: F401  (경로 설정)
+import harness  # 경로 설정 + harness.patched
 from pytmuxlib import launcher, sshwrap
 from pytmuxlib.launcher import NEST_MARKER, main, nesting_blocked
 
@@ -288,26 +288,68 @@ async def test_server_auth_ok_detects_tokenless_zombie():
         await teardown(srv, task, sock)
 
 
+class _AttachTripwire(AssertionError):
+    """중첩 가드를 지나 attach 경로(서버 확인·기동)에 닿았다 — 가드 회귀."""
+
+
+def _nested_attach_attempt(scratch):
+    """살아있는 $PYTMUX 아래에서 `main(["attach"])` 를 부르고 종료코드를 돌려준다.
+
+    ⛔ pytmux-830 ⑴: probe 를 «살아 있다» 로 고정하므로 가드가 회귀하면 종전에는
+    `ipc.resolve_default_endpoint()` 가 **기본 엔드포인트**(= 사용자의 라이브 서버)를 돌려주고
+    attach 가 그리로 갔다. 그래서 ① 기본 엔드포인트 해석을 스크래치 엔드포인트로 고정하고
+    ② attach 경로의 첫 두 걸음(`existing_server_usable`·`spawn_server`)에 덫을 놓아
+    회귀하면 **어디에도 붙지 않고 시끄럽게** 실패하게 한다."""
+    endpoint = os.path.join(scratch, "nested-attach.sock")
+    seen = []
+
+    def trip(sock, *a, **k):
+        seen.append(sock)
+        raise _AttachTripwire(f"중첩 가드 회귀 — attach 경로에 닿았다: {sock}")
+
+    saved_env = {k: os.environ.get(k) for k in ("PYTMUX", "SSH_CONNECTION", "SSH_TTY")}
+    with harness.patched(launcher.ipc, probe=lambda *a, **k: True,
+                         resolve_default_endpoint=lambda: endpoint), \
+            harness.patched(launcher, existing_server_usable=trip, spawn_server=trip):
+        try:
+            os.environ["PYTMUX"] = "/tmp/some.sock"
+            # 원격(ssh) 갈래는 단말 질의·승격 요청을 한다 — 로컬 중첩만 잰다.
+            os.environ.pop("SSH_CONNECTION", None)
+            os.environ.pop("SSH_TTY", None)
+            try:
+                main(["attach"])
+            except SystemExit as e:
+                return e.code, seen
+            return None, seen
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
 async def test_main_refuses_nested_attach():
     # 살아있는 $PYTMUX(=로컬 패널 안)에서 attach → SystemExit(1)(ensure_server 도달
     # 전 차단). probe 를 살아있다고 고정해 마커를 권위화한다(liveness 게이트).
-    old = os.environ.get("PYTMUX")
-    real_probe = launcher.ipc.probe
-    try:
-        launcher.ipc.probe = lambda *a, **k: True
-        os.environ["PYTMUX"] = "/tmp/some.sock"
-        code = None
+    with tempfile.TemporaryDirectory() as scratch:
+        code, seen = _nested_attach_attempt(scratch)
+    assert not seen, seen
+    assert code == 1, f"중첩 attach 는 거부(exit 1), got {code}"
+
+
+async def test_nested_attach_guard_regression_cannot_reach_live():
+    """pytmux-830 ⑴ 관문 — 가드를 무력화한 뮤턴트가 라이브가 아니라 **스크래치를 향한 채
+    덫에 걸려** 시끄럽게 실패한다(위 시험이 회귀를 잡을 때 사용자 서버에 붙지 않는다)."""
+    with tempfile.TemporaryDirectory() as scratch, \
+            harness.patched(launcher, nesting_blocked=lambda: False):
         try:
-            main(["attach"])
-        except SystemExit as e:
-            code = e.code
-        assert code == 1, f"중첩 attach 는 거부(exit 1), got {code}"
-    finally:
-        launcher.ipc.probe = real_probe
-        if old is None:
-            os.environ.pop("PYTMUX", None)
+            _nested_attach_attempt(scratch)
+        except _AttachTripwire as e:
+            # 덫이 받은 엔드포인트는 스크래치 엔드포인트다(기본 엔드포인트가 아니다).
+            assert os.path.join(scratch, "nested-attach.sock") in str(e), e
         else:
-            os.environ["PYTMUX"] = old
+            raise AssertionError("가드가 꺼졌는데 attach 경로의 덫이 안 걸렸다")
 
 
 # ── 네이티브 클라 진입점(§7 P7 슬라이스 4) ────────────────────────────────────
@@ -343,6 +385,78 @@ async def test_server_boot_error_names_the_missing_dependency():
         with contextlib.redirect_stderr(err):
             L.report_server_start_failure(sock, "pytmux: 서버 기동 실패")
         assert "wcwidth" in err.getvalue(), err.getvalue()
+
+
+async def test_server_boot_error_in_tree_module_is_not_a_pip_problem():
+    """저장소 안 기능 모듈의 import 결함에 pip 를 처방하지 않는다(pytmux-828).
+
+    종전에는 `No module named` 면 무엇이든 «필수 의존성 … pip install» 이었다 — 기능
+    패키지가 깨진 것을 사용자가 설치 문제로 오인한다. 대조군: requirements 의 'textual'
+    은 여전히 pip 안내. (뮤테이션: `missing_module_hint` 의 분류 호출을 지워 무조건 pip
+    문구를 내면 첫 단언이, 무조건 결함 문구를 내면 대조군이 떨어진다.)"""
+    import io
+    import contextlib
+    from pytmuxlib import launcher as L
+    with tempfile.TemporaryDirectory() as d:
+        sock = os.path.join(d, "s.sock")
+        log = L.server_boot_log(sock)
+        for mod in ("pytmuxlib.overlays.nosuchfeature", "nosuch_intree_mod"):
+            with open(log, "w") as f:
+                f.write("Traceback (most recent call last):\n"
+                        f"ModuleNotFoundError: No module named '{mod}'\n")
+            detail = L.server_boot_error(sock)
+            assert "pip install" not in detail, f"코드 결함에 pip 처방: {detail}"
+            assert mod in detail and log in detail, detail
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                L.report_server_start_failure(sock, "pytmux: 서버 기동 실패")
+            assert mod in err.getvalue() and "pip install" not in err.getvalue(), \
+                err.getvalue()
+        # 대조군 — 진짜 외부 의존성(점 붙은 하위 모듈 포함)은 pip 안내가 남는다.
+        for mod in ("textual", "textual.app", "rich"):
+            with open(log, "w") as f:
+                f.write(f"ModuleNotFoundError: No module named '{mod}'\n")
+            detail = L.server_boot_error(sock)
+            assert "pip install" in detail and mod in detail, detail
+
+
+async def test_external_requirement_modules_reads_requirements_txt():
+    """외부 의존성 집합은 requirements.txt 에서 온다(배포→import 이름 매핑 포함)."""
+    from pytmuxlib import launcher as L
+    mods = L.external_requirement_modules()
+    for name in ("textual", "wcwidth", "winpty"):
+        assert name in mods, mods
+    assert "pytmuxlib" not in mods and "pywinpty" not in mods, mods
+    assert L.is_external_dependency("textual.widgets")
+    assert not L.is_external_dependency("pytmuxlib.blocks")
+
+
+async def test_tcp_endpoint_boot_log_lives_in_the_state_dir():
+    """TCP 엔드포인트의 boot.log 는 상태 디렉터리에 **쓸 수 있는 이름**으로 간다(pytmux-827).
+
+    종전 `f"{sock}.boot.log"` 는 `tcp:127.0.0.1:0.boot.log` 라 Windows 에서 못 만들었고,
+    그래서 기동 실패 사유가 사라진 채 «서버 기동 실패» 한 줄만 남았다(S20 리허설 SC9)."""
+    import io
+    import contextlib
+    from pytmuxlib import launcher as L
+    with tempfile.TemporaryDirectory() as d:
+        with harness.patched(L.ipc, default_state_dir=lambda: d):
+            sock = "tcp:127.0.0.1:0"
+            path = L.server_boot_log(sock)
+            assert os.path.dirname(os.path.abspath(path)) == os.path.abspath(d), path
+            assert ":" not in os.path.basename(path), path
+            # 실제로 쓸 수 있고, 써 둔 사유가 보고까지 닿는다(호출부 단언).
+            with open(path, "w") as f:
+                f.write("ModuleNotFoundError: No module named 'wcwidth'\n")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                L.report_server_start_failure(sock, "pytmux: 서버 기동 실패")
+            assert "wcwidth" in err.getvalue(), err.getvalue()
+            # spawn_server 도 같은 경로로 stderr 를 돌린다.
+            seen = {}
+            with harness.patched(L.proc, spawn_detached=lambda argv, **kw: seen.update(kw) or 0):
+                L.spawn_server(sock)
+            assert seen.get("stderr_path") == path, seen
 
 
 async def test_server_boot_error_is_empty_without_a_log():

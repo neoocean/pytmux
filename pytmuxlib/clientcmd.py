@@ -28,9 +28,11 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import clientclip, clientrender, i18n, ipc, plugins, proc, version
+from . import clientclip, clientfeatures, clientrender, i18n, ipc, proc, version
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
+    ALL_COMMAND_NOARG, ALL_COMMAND_OPTIONS, ALL_COMMANDS, ALL_COMPLETIONS,
+    TOOL_SETTINGS, TOOL_SETTINGS_CATS,
     DEFAULT_STYLE, norm_sep,
     SETTINGS, SETTINGS_CATS,
     REMOTE_PINK, REMOTE_PINK_DIM,
@@ -44,7 +46,7 @@ from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
 from .clientscreens import (  # noqa: F401  (클로저에서 push_screen 으로 사용)
     ChooseBufferScreen, ChooseLayoutScreen, ChooseTreeScreen,
     CommandListScreen, CommandOptionsScreen, ComposePromptScreen, ConfirmScreen,
-    InfoScreen, InfoTabsScreen, MenuScreen, PluginManagerScreen, PromptScreen,
+    InfoScreen, InfoTabsScreen, MenuScreen, PromptScreen,
     SettingsScreen)
 from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     MultiplexerView, SepInsensitiveSuggester, StatusBar, TabBar)
@@ -202,7 +204,7 @@ class _CommandMixin:
         if purpose == "command":
             # 이력 줄(최근 우선)을 앞에 둬 'remote-attach o'→최근 호스트가 먼저 ghost.
             suggester = SepInsensitiveSuggester(
-                self._arghist_completions() + COMPLETIONS + self.plugins.completions,
+                self._arghist_completions() + ALL_COMPLETIONS,
                 case_sensitive=False)
         elif suggest:
             suggester = SuggestFromList([suggest], case_sensitive=False)
@@ -300,8 +302,7 @@ class _CommandMixin:
 
         작성창 open_compose 가 시드(표시)와 비우기(백스페이스 개수)에 같은 값을 쓴다 —
         둘이 일치해야 '인계 후 통째 투입' 이 중복/잔여 없이 맞아떨어진다."""
-        plugins = getattr(self, "plugins", None)
-        scraped = plugins.client_prompt_text(self, pane_id) if plugins else None
+        scraped = clientfeatures.prompt_text(self, pane_id)
         if scraped is not None:      # "" 도 유효(=입력박스가 비어 있음)
             return scraped
         buf = getattr(self, "_prompt_buf", None) or {}
@@ -448,17 +449,14 @@ class _CommandMixin:
         if c == "menu":
             self.open_menu()
             return
-        if c in ("plugins", "plugin-manager"):
-            # 플러그인 관리 팝업(PLUGIN_MANAGER_SCENARIO) — 설치된 플러그인 on/off.
-            self.push_screen(PluginManagerScreen())
-            return
         if c in ("help", "commands", "?", "list-commands"):
             # 명령 목록 선택기(#3): 옵션 스키마가 있으면 옵션 모달에서 값을 정해
             # 프롬프트 없이 바로 실행, 인자 없는 안전한 명령은 선택 즉시 실행,
             # 그 외(자유 텍스트 인자)는 기존처럼 명령 프롬프트에 채워 Enter 로 실행.
-            all_commands = COMMANDS + self.plugins.commands
-            all_options = {**COMMAND_OPTIONS, **self.plugins.command_options}
-            all_noarg = COMMAND_NOARG | self.plugins.noarg
+            # 코어 표 + 도구 표(`clientutil.ALL_*` · pytmux-807 S08).
+            all_commands = ALL_COMMANDS
+            all_options = ALL_COMMAND_OPTIONS
+            all_noarg = ALL_COMMAND_NOARG
 
             def _picked(name):
                 if not name:
@@ -479,10 +477,10 @@ class _CommandMixin:
                     self.open_prompt("command", "", initial=name + " ")
             self.push_screen(CommandListScreen(all_commands), _picked)
             return
-        # 코어 명령 디스패치 전에 플러그인에 기회를 준다(ncd 등). 플러그인 명령은
-        # 코어와 이름이 겹치지 않으므로 우선순위 충돌은 없다. 디렉토리를 지우면
-        # 여기서 아무도 처리하지 않아 명령은 조용히 무시된다.
-        if self.plugins.handle_command(self, c, args):
+        # 코어 명령 디스패치 전에 기능에 기회를 준다(ncd 등 — 차례는 종전 레지스트리
+        # 순회 그대로 · 첫 처리자가 먹는다). 기능 명령은 코어와 이름이 겹치지 않으므로
+        # 우선순위 충돌은 없다.
+        if clientfeatures.handle_command(self, c, args):
             return
         if c in ("run-shell", "run"):
             # tmux 의 `-b`(백그라운드) 깃발은 이제 늘 그렇다 — 명령으로 읽지 않는다.
@@ -713,7 +711,7 @@ class _CommandMixin:
                 prefix_key=self.prefix_key,
                 user_bindings=dict(self.bindings),
                 root_bindings=dict(self.root_bindings),
-                plugin_settings=self.plugins.settings()), _after_settings)
+                plugin_settings=(TOOL_SETTINGS, TOOL_SETTINGS_CATS)), _after_settings)
         elif c in ("detach-client", "detach"):
             if "-a" in args:
                 self.send_cmd("detach_others")
@@ -884,6 +882,37 @@ class _CommandMixin:
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None
             self.send_cmd("set_exit_empty", value=val)
+        elif c == "exit-bang":
+            # exit-bang [on|off|toggle] — Claude 입력칸 `exit!` 처리(pytmux-801 S02).
+            # 서버 입력 경로의 동작이라 렌더 변화 없음. opts.json 영속, 인자 없으면 toggle.
+            arg = args[0].lower() if args else "toggle"
+            val = (arg == "on") if arg in ("on", "off") else None
+            self.send_cmd("set_exit_bang", value=val)
+        elif c == "shell-integration":
+            # shell-integration [on|off|toggle] — 새 패널 셸에 셸 통합 자동 주입(pytmux-791).
+            # 이미 뜬 셸은 그대로라 렌더 변화 없음. 서버가 plugin_opts 에 영속, 인자 없으면 toggle.
+            arg = args[0].lower() if args else "toggle"
+            val = (arg == "on") if arg in ("on", "off") else None
+            self.send_cmd("set_shell_integration", value=val)
+        elif c in ("prompt-history-bar", "namesync-auto"):
+            # prompt-history-bar / namesync-auto [on|off|toggle] — Claude 패널 고정 프롬프트 바 ·
+            # 디렉터리별 이름 자동 통일(pytmux-801 S02 슬라이스 2). opts.json 영속, 인자 없으면 toggle.
+            arg = args[0].lower() if args else "toggle"
+            val = (arg == "on") if arg in ("on", "off") else None
+            self.send_cmd("set_" + c.replace("-", "_"), value=val)
+        elif c == "history-limit":
+            # history-limit [행수] — tmux history-limit 동형(pytmux-789). **새 패널부터** 발효.
+            # 서버가 [100,100000] 으로 접어 opts.json 에 영속한다. 인자 없으면 현재값을 알린다.
+            raw = args[0] if args else ""
+            if raw and not raw.isdigit():
+                self.display_message(i18n.t(
+                    "msg.history_limit_usage",
+                    default="사용법: history-limit <행수 100~100000>"))
+            elif raw:
+                self.send_cmd("set_history_limit", value=int(raw))
+            else:
+                cur = self.server_opts.get("history_limit")
+                self.display_message(f"history-limit {cur if cur is not None else '?'}")
         elif c in ("window-size", "winsize"):
             # window-size [smallest|latest|largest|focused] — 다중 클라 미러링 시 세션
             # 공유 격자 크기 규칙(tmux window-size 동형). 인자 없으면 순환 토글(서버가 반전).

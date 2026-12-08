@@ -396,7 +396,7 @@ def _kill_tree(proc):
     """자식**과 그 손자**를 죽인다 — pytmux-194 가 가르친 자리.
 
     `subprocess` 의 `timeout` 은 **직접 자식**만 죽인다. 그런데 매달렸던 것은 손자였다
-    (`check_fixtures.py` → `gen_plugin_client_cmds.py`). 자식만 죽이면 손자가 그대로
+    (`check_fixtures.py` → `gen_client_cmds.py`). 자식만 죽이면 손자가 그대로
     살아 파이프의 쓰기 끝을 쥐고, `communicate()` 는 **여전히 안 돌아온다** — 시한을
     걸어 놓고도 매달리는, 가장 나쁜 모양이다.
 
@@ -502,6 +502,9 @@ def child_env():
 
     env = dict(os.environ)
     env.pop("NO_COLOR", None)
+    # pytmux-799: Rust 스위트가 띄우는 파이썬 서버가 사용자의 실 Claude Code 토큰으로
+    # Anthropic 사용량 API 를 부르지 않게 한다(파이썬 스위트는 tests/run.py 가 같은 일을 한다).
+    env["PYTMUX_CLAUDE_USAGE_API"] = "0"
 
     cargo_dir = find_cargo()
     if cargo_dir and cargo_dir not in env.get("PATH", "").split(os.pathsep):

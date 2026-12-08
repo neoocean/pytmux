@@ -19,8 +19,8 @@ import harness  # noqa: F401  (sys.path 주입)
 from pytmuxlib import proc
 from run import skip
 
-_pkg = importlib.import_module("pytmuxlib.plugins.ncd")
-PLUGIN = _pkg.PLUGIN
+_pkg = importlib.import_module("pytmuxlib.ncd")
+FEATURE = _pkg
 
 
 @contextlib.contextmanager
@@ -39,7 +39,7 @@ def _tmpdir():
 def _tree(td, cwd=None):
     """`td` 아래에서 연 트리의 스펙(state 는 그 클라 것 — 여기선 우리가 든다)."""
     mine = {"path": cwd or td, "cwd": cwd or td}
-    return PLUGIN._open_tree(mine), mine
+    return FEATURE._open_tree(mine), mine
 
 
 def _labels(spec):
@@ -94,10 +94,10 @@ async def test_expanding_shows_the_children_and_collapsing_hides_them():
         a = _row(spec, "a")["key"]
         assert _row(spec, "a")["expand"] == "shut", _labels(spec)
         assert not any(r["label"] == "b" for r in spec["rows"]), "안 폈는데 자식이 보인다"
-        spec = PLUGIN._expand(mine, a)
+        spec = FEATURE._expand(mine, a)
         assert _row(spec, "a")["expand"] == "open", _labels(spec)
         assert any(r["label"] == "b" for r in spec["rows"]), _labels(spec)
-        spec = PLUGIN._collapse(mine, a)
+        spec = FEATURE._collapse(mine, a)
         assert _row(spec, "a")["expand"] == "shut", _labels(spec)
         assert not any(r["label"] == "b" for r in spec["rows"]), _labels(spec)
 
@@ -111,7 +111,7 @@ async def test_collapsing_an_already_closed_row_goes_to_its_parent():
         here = os.path.join(td, "a")
         spec, mine = _tree(td, cwd=here)
         b = _row(spec, "b")["key"]
-        spec = PLUGIN._collapse(mine, b)          # `b` 는 잎 → 부모로
+        spec = FEATURE._collapse(mine, b)          # `b` 는 잎 → 부모로
         assert spec["rows"][spec["selected"]]["key"] == here, _labels(spec)
 
 
@@ -183,7 +183,7 @@ async def test_enter_actually_types_the_cd_into_the_active_pane():
         _mktree(td)
         target = os.path.join(td, "a")
         pane = _Pane()
-        resp = PLUGIN.plugin_screen(
+        resp = FEATURE.plugin_screen(
             object(), _Sess(pane),
             {"id": "ncd", "do": "into", "row": 0, "input": target, "state": {}},
         )
@@ -202,7 +202,7 @@ async def test_an_into_without_a_path_does_not_pretend_it_worked():
 
     여기서는 그 사실을 못박아 둔다: 빈 경로로는 아무것도 안 쓴다."""
     pane = _Pane()
-    resp = PLUGIN.plugin_screen(
+    resp = FEATURE.plugin_screen(
         object(), _Sess(pane),
         {"id": "ncd", "do": "into", "row": 0, "input": "", "state": {}},
     )
@@ -217,7 +217,7 @@ async def test_the_c_key_types_a_cd_too():
         _mktree(td)
         target = os.path.join(td, "a")
         pane = _Pane()
-        PLUGIN.plugin_screen(
+        FEATURE.plugin_screen(
             object(), _Sess(pane),
             {"id": "ncd", "do": "cd", "row": 0, "input": target, "state": {}},
         )
@@ -254,7 +254,7 @@ async def test_a_swallowed_send_says_why_instead_of_going_quiet():
                 ("write 가 거절한다", _pane_with(_Boom()), "EIO"),
         ):
             server = _Server()
-            resp = PLUGIN.plugin_screen(
+            resp = FEATURE.plugin_screen(
                 server, _Sess(pane),
                 {"id": "ncd", "do": "into", "row": 0, "input": target, "state": {}},
             )
@@ -270,7 +270,7 @@ async def test_a_swallowed_send_says_why_instead_of_going_quiet():
     with _tmpdir() as td:
         _mktree(td)
         server = _Server()
-        PLUGIN.plugin_screen(
+        FEATURE.plugin_screen(
             server, _Sess(_Pane()),
             {"id": "ncd", "do": "into", "row": 0,
              "input": os.path.join(td, "a"), "state": {}},
@@ -298,7 +298,7 @@ async def test_an_into_survives_a_pane_without_a_pty():
         _mktree(td)
         pane = _Pane()
         pane.pty = None
-        resp = PLUGIN.plugin_screen(
+        resp = FEATURE.plugin_screen(
             object(), _Sess(pane),
             {"id": "ncd", "do": "into", "row": 0,
              "input": os.path.join(td, "a"), "state": {}},
@@ -327,7 +327,7 @@ async def test_a_cut_tree_says_so_and_keeps_the_path_visible():
         deep = os.path.join(td, "zzz-mine")
         os.mkdir(deep)
         # 상한을 넘기는 형제를 만든다(이름순 정렬이라 `zzz-mine` 은 맨 뒤로 밀린다).
-        for i in range(PLUGIN._MAX_KIDS + 20):
+        for i in range(FEATURE._MAX_KIDS + 20):
             os.mkdir(os.path.join(td, f"sib{i:05d}"))
         spec, _mine = _tree(td, cwd=deep)
         labels = [r["label"] for r in spec["rows"]]
@@ -373,7 +373,7 @@ async def test_ncd_never_wears_a_colour_its_own_screen_does_not_have():
         from run import skip
         skip("client/scripts/gen_row_tags.py 가 없다 — 정본 색표를 뽑을 자리가 없는 트리")
         return
-    screen = os.path.join(root, "pytmuxlib", "plugins", "ncd", "screen.py")
+    screen = os.path.join(root, "pytmuxlib", "ncd", "screen.py")
     with open(screen, encoding="utf-8") as f:
         src = f.read()
     palette = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{6}", src)}
@@ -423,7 +423,7 @@ def _windows(drives=("C:\\", "D:\\"), seen=None):
     `seen` 을 주면 `_list_dirs` 가 받은 경로를 거기 적는다 — **안 읽었다**를 재는 데
     쓴다(연결 안 된 드라이브를 잎 판정 하나 때문에 열면 화면이 멎는다)."""
     import ntpath
-    server = importlib.import_module("pytmuxlib.plugins.ncd.server")
+    server = importlib.import_module("pytmuxlib.ncd.server")
 
     def _list(p):
         # 진짜 `scandir` 처럼 굴어야 한다: Windows 파일시스템은 **대소문자를 안 가리고**,
@@ -452,7 +452,7 @@ async def test_windows_lists_every_drive_as_a_sibling_at_the_top():
     종전엔 셸이 선 드라이브 하나만 뿌리였고, 다른 드라이브로 갈 항목이 트리에 없었다."""
     with _windows():
         mine = {"path": "C:\\Users\\me", "cwd": "C:\\Users\\me"}
-        spec = PLUGIN._open_tree(mine)
+        spec = FEATURE._open_tree(mine)
         assert _tops(spec) == ["C:\\", "D:\\"], _labels(spec)
         # 뿌리는 basename 이 비므로 경로 그대로 이름이 된다(`C:` 가 아니다 — 그건
         # Windows 에서 «그 드라이브의 현재 디렉터리»라는 전혀 다른 자리다).
@@ -470,7 +470,7 @@ async def test_windows_does_not_read_a_drive_before_it_is_opened():
     seen = []
     with _windows(seen=seen):
         mine = {"path": "C:\\Users\\me", "cwd": "C:\\Users\\me"}
-        spec = PLUGIN._open_tree(mine)
+        spec = FEATURE._open_tree(mine)
         assert "D:\\" not in seen, seen
         # 그래도 **열 수 있는 줄**로 보여야 한다(안 읽었다고 잎으로 그리면 거짓말이다).
         assert next(r for r in spec["rows"] if r["key"] == "D:\\")["expand"] == "shut"
@@ -480,8 +480,8 @@ async def test_windows_can_move_to_another_drive():
     r"""제보의 요구 그대로: `D:\` 로 **옮겨갈 수 있어야** 한다."""
     with _windows():
         mine = {"path": "C:\\Users\\me", "cwd": "C:\\Users\\me"}
-        PLUGIN._open_tree(mine)
-        spec = PLUGIN._expand(mine, "D:\\")
+        FEATURE._open_tree(mine)
+        spec = FEATURE._expand(mine, "D:\\")
         d = next(r for r in spec["rows"] if r["key"] == "D:\\")
         assert d["expand"] == "open", _labels(spec)
         work = next(r for r in spec["rows"] if r["key"] == "D:\\work")
@@ -498,9 +498,9 @@ async def test_collapsing_keeps_the_cursor_where_you_pressed_it():
     """접기도 같은 규약이다 — `←→` 를 번갈아 눌러도 자리가 안 흔들려야 한다."""
     with _windows():
         mine = {"path": "C:\\Users\\me", "cwd": "C:\\Users\\me"}
-        PLUGIN._open_tree(mine)
-        PLUGIN._expand(mine, "D:\\")
-        spec = PLUGIN._collapse(mine, "D:\\")
+        FEATURE._open_tree(mine)
+        FEATURE._expand(mine, "D:\\")
+        spec = FEATURE._collapse(mine, "D:\\")
         assert next(r for r in spec["rows"] if r["key"] == "D:\\")["expand"] == "shut"
         assert spec["rows"][spec["selected"]]["key"] == "D:\\", (
             "접은 줄에 커서가 안 남았다: "
@@ -512,9 +512,9 @@ async def test_collapsing_a_shut_row_climbs_to_the_parent():
     커서 규약을 고치면서 이 뜻이 깨지지 않았는지 함께 잰다."""
     with _windows():
         mine = {"path": "C:\\Users\\me", "cwd": "C:\\Users\\me"}
-        PLUGIN._open_tree(mine)
+        FEATURE._open_tree(mine)
         # `C:\\Windows` 는 이미 접혀 있는 줄(자식이 없다) — 거기서 `←` 는 부모로 간다.
-        spec = PLUGIN._collapse(mine, "C:\\Windows")
+        spec = FEATURE._collapse(mine, "C:\\Windows")
         assert spec["rows"][spec["selected"]]["key"] == "C:\\", _labels(spec)
 
 
@@ -537,7 +537,7 @@ async def test_windows_drive_row_uses_the_canonical_spelling():
     맞추지 않으면 같은 드라이브가 **두 줄**로 뜬다(하나는 최상위 목록, 하나는 사슬 머리)."""
     with _windows():
         mine = {"path": "c:\\users\\me", "cwd": "c:\\users\\me"}
-        spec = PLUGIN._open_tree(mine)
+        spec = FEATURE._open_tree(mine)
         assert _tops(spec) == ["C:\\", "D:\\"], _labels(spec)
         assert spec["rows"][spec["selected"]]["key"].lower() == "c:\\users\\me"
 
@@ -547,7 +547,7 @@ async def test_windows_keeps_the_drive_we_stand_on_even_if_the_listing_misses_it
     트리에 없으면 사슬이 통째로 끊긴다(`server._build_chain` 이 치르는 같은 값)."""
     with _windows(drives=("D:\\",)):
         mine = {"path": "C:\\Users", "cwd": "C:\\Users"}
-        spec = PLUGIN._open_tree(mine)
+        spec = FEATURE._open_tree(mine)
         assert _tops(spec) == ["C:\\", "D:\\"], _labels(spec)
 
 
@@ -565,5 +565,5 @@ async def test_posix_still_has_exactly_one_root():
     with _tmpdir() as td:
         _mktree(td)
         spec, mine = _tree(td)
-        assert mine["root"] == PLUGIN._chain(td)[0] != "", mine["root"]
+        assert mine["root"] == FEATURE._chain(td)[0] != "", mine["root"]
         assert len([r for r in spec["rows"] if r["depth"] == 0]) == 1, _labels(spec)

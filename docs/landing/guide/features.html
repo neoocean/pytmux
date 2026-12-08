@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>기능 — pytmux 가이드 15</title>
+<meta name="description" content="pytmux 의 곁들인 기능 전체 목록 — Claude 통합·세션 재개·프롬프트 히스토리·시계·달력·ncd·mdir·IME 배지·REC·Perforce·블록과 기능별 상세 페이지.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-topic="features">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc">
+
+      <header style="margin-bottom:8px;">
+        <span class="kicker">상세 가이드 · 15 / 16</span>
+        <h1 style="font-size:36px;letter-spacing:-1px;margin:6px 0 10px;">기능 · 도구</h1>
+        <p style="font-size:18px;">
+          코어 명령 말고도 pytmux 에는 Claude Code 통합·시계·달력·디렉토리 트리·파일 관리자·IME 배지처럼
+          곁들여진 기능이 많습니다. 메뉴 막대에서는 «도구» 항목에 모입니다. 아래 표에서 이름을 누르면 개별 상세 페이지로 갑니다.
+        </p>
+      </header>
+
+      <section>
+        <h2 style="border-top:none;">기본 포함 기능</h2>
+        <p>
+          기능 이름을 클릭하면 <strong>스크린샷과 키까지 담은 개별 상세 페이지</strong>로 갑니다.
+        </p>
+        <table>
+          <thead><tr><th>이름</th><th>설명</th><th>대표 명령</th></tr></thead>
+          <tbody>
+            <tr><td><a href="/guide/feature/claude-code">claude-code</a></td><td>Claude Code 통합(토큰·상태·전송 에러 재시도·권한모드·모델)</td><td><code>claude-token-log</code> · <code>auto-retry</code> · <code>model</code></td></tr>
+            <tr><td><a href="/guide/feature/claude-resume">claude-resume</a></td><td>이 머신의 Claude 세션 목록·재개</td><td><code>claude-resume</code> (<code>cr</code>)</td></tr>
+            <tr><td><a href="/guide/feature/claude-name-sync">claude-name-sync</a></td><td>디렉토리별 탭/패널·세션 이름 자동 통일</td><td><code>namesync</code></td></tr>
+            <tr><td><a href="/guide/feature/claude-prompt-history">claude-prompt-history</a></td><td>보낸 프롬프트 미리보기·검색·점프</td><td><code>prompt-history</code> (<code>ph</code>)</td></tr>
+            <tr><td><a href="/guide/feature/claude-usage-view">claude-token-usage-view</a></td><td>사용 한도·다음 리셋 카운트다운 화면</td><td><code>usage-view</code></td></tr>
+            <tr><td><a href="/guide/feature/clock">clock</a></td><td>패널 위 큰 시계 오버레이</td><td><code>clock-mode</code> (prefix <kbd>t</kbd>)</td></tr>
+            <tr><td><a href="/guide/feature/calendar">calendar</a></td><td>월 달력 오버레이</td><td><code>calendar-mode</code></td></tr>
+            <tr><td><a href="/guide/feature/ncd">ncd</a></td><td>디렉토리 트리(Norton Change Directory 스타일)</td><td><code>ncd</code> (<code>nc</code>)</td></tr>
+            <tr><td><a href="/guide/feature/mdir">mdir</a></td><td>Mdir III 풍 파일 관리자(태그·복사/이동/삭제·정렬/필터·뷰어·압축 보기)</td><td><code>mdir</code> (<code>m</code>)</td></tr>
+            <tr><td><a href="/guide/feature/rec">rec</a></td><td>패널 원시 출력 무손실 캡처(REC)</td><td><code>capture-output</code></td></tr>
+            <tr><td><a href="/guide/feature/ime-indicator">ime-indicator</a></td><td>한/영 IME 배지</td><td><code>ime-indicator</code></td></tr>
+            <tr><td><a href="/guide/feature/p4changes">p4-show-submitted-changelists</a></td><td>Perforce 서브밋 CL 목록</td><td><code>p4changes</code></td></tr>
+            <tr><td><a href="/guide/feature/blocks">blocks</a></td><td>셸 통합(OSC 133)으로 명령 경계·종료코드·작업 디렉토리를 받아, 블록(명령 + 그 출력)을 골라 강조하고 복사(<kbd>↑↓</kbd> 이동 · <kbd>Ctrl+C</kbd> 복사). 위로 굴리면 첫 줄에 지금 보는 출력의 명령이 <strong>스티키 바</strong>로 붙고(누르면 그 프롬프트로), <code>summary</code> 판이 블록 목록을 결과 표식과 함께 보여 줍니다. 셸 블록은 셸 통합 설정이 있어야 생깁니다</td><td><code>select-blocks</code> (ESC <kbd>b</kbd>) · <code>summary</code></td></tr>
+          </tbody>
+        </table>
+        <figure>
+          <img src="../image/40-settings.svg" alt="통합 설정 팝업">
+          <figcaption>통합 설정 팝업(<code>:settings</code>).</figcaption>
+        </figure>
+      </section>
+
+      <section>
+        <h2>더 알아보기</h2>
+        <div class="callout">
+          더 깊은 내용은 저장소 위키의 <strong>User Manual</strong> 을 참고하세요.
+        </div>
+        <div class="banner" style="margin-top:40px;">
+          <h2>여기까지 왔습니다 🎉</h2>
+          <p>이제 pytmux 의 모든 기능을 둘러봤습니다. 설치는 한 줄, 실행도 한 줄입니다.</p>
+          <div class="cta">
+            <a class="btn btn-primary" href="/#download">내려받아 시작하기</a>
+            <a class="btn btn-ghost" href="/guide">가이드 개요로</a>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+<script src="../guide-nav.js" defer></script>
+<script src="../lightbox.js" defer></script>
+</body>
+</html>

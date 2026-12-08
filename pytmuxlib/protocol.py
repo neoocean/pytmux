@@ -22,6 +22,13 @@ MIN_H = 3       # 패널 최소 높이(행) — 테두리(상/하) + 내용 1칸
 MAX_W = 2000
 MAX_H = 2000
 FLUSH_HZ = 30   # 서버 화면 push 주기
+# 입력 빠른 길(pytmux-782 S2): 키(`input` 프레임 · 마우스 제외)를 받은 패널에 이 창(초)
+# 안에 출력이 오면 다음 30Hz 틱을 기다리지 않고 flush 를 당긴다 — 에코가 평균 16ms ·
+# 최악 33ms 를 틱 대기로 버리던 것을 없앤다. 30Hz 틱은 하한 박자로 그대로 남는다.
+ECHO_WINDOW = 0.15
+# 당긴 flush 사이의 최소 간격(초). 자동 반복 키여도 flush 는 ≤~125Hz 이고, 에코가 두
+# 읽기로 쪼개져 와도 같은 flush 에 묶인다(반쯤 쓴 줄이 한 프레임 보이는 것을 줄인다).
+FAST_MIN_GAP = 0.008
 # 동기화 출력(DEC private 2026, BSU/ESU) 중인 패널의 flush 를 미루는 최대 시간(초).
 # 한 프레임(?2026h…?2026l)을 원자적으로 보내려 그 사이엔 송신을 미루되, 먹통 앱이
 # ESU 를 안 보내 패널이 영구히 묶이지 않게 이 시간이 지나면 강제로 보낸다(≈30 flush).
@@ -43,7 +50,20 @@ SYNC_OUTPUT_MAX_DEFER = 1.0
 # 깨진 것으로 보고 다음 BSU 전이까지 평소처럼 보낸다. 값은 부하 중의 큰 프레임
 # (test_sync_output_active_feed_does_not_time_out 가 2.1초까지 지킨다)보다 넉넉히 크게.
 SYNC_OUTPUT_MAX_HOLD = 3.0
-HISTORY = 10000 # 패널당 스크롤백 보관 행 수
+HISTORY = 10000 # 패널당 스크롤백 보관 행 수(history-limit 기본값 — 새 패널부터 옵션이 덮는다)
+HISTORY_MIN = 100      # history-limit 하한
+HISTORY_MAX = 100000   # history-limit 상한(메모리 안전선 — 패널당 행×열 셀을 파이썬 객체로 쥔다)
+
+
+def clamp_history_limit(value) -> int:
+    """history-limit 값을 [HISTORY_MIN, HISTORY_MAX] 로 접는다. None·숫자 아님·bool → 기본 HISTORY."""
+    if value is None or isinstance(value, bool):
+        return HISTORY
+    try:
+        n = int(str(value).strip())
+    except (TypeError, ValueError):
+        return HISTORY
+    return max(HISTORY_MIN, min(HISTORY_MAX, n))
 # 대량 출력(빌드 로그·cat 등) 시 PTY 한 읽기(최대 64KB)를 이 크기 슬라이스로 쪼개
 # pyte 에 먹이고 슬라이스마다 이벤트 루프에 양보한다(server._feed_drain). pyte feed 는
 # 순수 파이썬이라 64KB 를 한 번에 먹이면 ~50ms 동안 루프가 막혀 입력·flush 가 지연된다.
@@ -72,23 +92,44 @@ HANDSHAKE_TIMEOUT = 10.0
 # 없으면(구버전 클라) 호환으로 간주해 받아들인다(점진 롤아웃 — docs IMPROVEMENT §5.3).
 PROTO_VERSION = 1
 
+# ── 와이어의 `plugin_*` 이름은 **역사적 이름**이다(S19 · pytmux/pytmux-818 · 결정 D1) ──
+# 플러그인 개념은 2026-12 에 걷혔다(`pytmux/plugin_removal_scenario_2026-12-06`) — 기능은
+# 코어 패키지이고 직접 호출이다. 그래도 소켓에 실리는 아래 이름은 **그대로 둔다**:
+#   서버→클라 메시지·칸   plugin_surface · plugin_screen · plugin_screen_close · plugin_cells ·
+#                          plugin_native · plugin_triggers · plugin_badges · plugin_dim_panes ·
+#                          plugin_reopen · status 의 plugins · disabled_plugins(빈 칸 유지)
+#   클라→서버 액션        plugin_cmd · plugin_open · plugin_action · plugin_overlay ·
+#                          plugin_overlay_action
+#   능력 낱말(hello caps) plugin_surface · plugin_screen · plugin_badges · plugin_action
+#   저장 형식 키          패널 스냅샷 plugin_state · opts.json 의 plugin_opts · disabled_plugins
+# 까닭: 판이 섞인다 — 원격 페더레이션은 **판이 다른 서버끼리** 이 이름으로 말하고, 구판
+# 클라(파이썬 · Rust GUI)도 이 이름으로 붙는다. 이름의 «plugin» 은 지금 «서버가 실어 주는
+# 기능 표면/화면/셀» 을 뜻할 뿐이다.
+# ⛔ **능력 협상 없이 개명하지 말 것** — 새 이름을 더하고 능력 낱말로 협상해 옛 이름을 N 판
+# 병행하는 길(818 의 선택지 (나))이 아니면 혼합 판이 조용히 깨진다. 같은 주석이 Rust 쪽
+# `client/crates/proto/src/message.rs` 머리말에 있다.
+
 # 정본(파이썬 Textual) 클라가 hello 에 실어 광고하는 능력. 서버는 여기 있는 것만
 # 보낸다 — 광고 안 한 프레임은 한 바이트도 안 온다(§10-13 계약).
 #
 # ⛔ **그리지도 파싱하지도 않을 것을 넣지 말 것.** 이 목록은 "받고 싶다"가 아니라
 # "이미 쓰는 곳이 있다"는 선언이다.
 #
-# ★ **여기 있는 것이 전부가 아니다** — 플러그인이 `client_caps` 로 기여한 것이 여기에
-# 합쳐져 hello 에 실린다(`Registry.client_caps`). `blocks` 가 그렇게 붙는다: 그 목록은
+# ★ **여기 있는 것이 전부가 아니다** — 기능 모듈이 기여한 능력이 여기에 합쳐져 hello 에
+# 실린다(`clientfeatures.caps()` · 종전 `Registry.client_caps`). `blocks` 가 그렇게 붙는다: 그 목록은
 # 최대 500개라 안 그리는 클라에게는 순 비용인데, 그리는 코드와 그 대역폭이 **한
-# 디렉토리에 함께** 있어야 지웠을 때 둘 다 사라진다(pytmux-469).
+# 패키지에 함께** 있어야 한쪽만 남지 않는다(pytmux-469).
 #
 # cwd — 패널 셸의 작업 디렉터리. 패널 글 안의 **상대경로를 푸는 기준**이다
 #       (§10-21ⓧ2). 없으면 절대경로만 눌린다.
 # clipboard — 패널 안 앱이 OSC 52 로 「이 글을 클립보드에 넣어라」 한 것. **OS
 #       클립보드를 가진 쪽은 클라**라 서버는 base64 를 풀지 않고 그대로 넘긴다
 #       (pytmux-420 ①). 광고 안 한 클라에는 한 바이트도 안 간다.
-CLIENT_CAPS = ("cwd", "clipboard")
+# alert — 알릴 일(pytmux-788): 패널 앱의 OSC 9 / OSC 777 notify 와 **보고 있는 탭**의
+#       BEL(뒷탭 벨은 종전대로 status 의 `bell` 칸이 나른다). 정본 TUI 는 `desktop-notify`
+#       가 켜져 있으면 그것을 바깥 단말에 BEL·OSC 로 되쓰고(`clientalert`), GUI 는 OS
+#       알림으로 띄운다.
+CLIENT_CAPS = ("cwd", "clipboard", "alert")
 
 
 async def read_msg(reader: asyncio.StreamReader, max_frame: int = MAX_FRAME):

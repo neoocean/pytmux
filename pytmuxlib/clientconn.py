@@ -28,7 +28,7 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import cellwidth, clientclip, clientrender, i18n, ipc, plugins, proc, version
+from . import cellwidth, clientclip, clientfeatures, clientrender, i18n, ipc, proc, version
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
     DEFAULT_STYLE, norm_sep,
@@ -44,7 +44,7 @@ from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
 from .clientscreens import (  # noqa: F401  (클로저에서 push_screen 으로 사용)
     ChooseBufferScreen, ChooseLayoutScreen, ChooseTreeScreen,
     CommandListScreen, CommandOptionsScreen, ComposePromptScreen, ConfirmScreen,
-    InfoScreen, InfoTabsScreen, MenuScreen, PluginManagerScreen, PromptScreen,
+    InfoScreen, InfoTabsScreen, MenuScreen, PromptScreen,
     SettingsScreen)
 from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     MultiplexerView, SepInsensitiveSuggester, StatusBar, TabBar)
@@ -201,12 +201,12 @@ class _NetReconnectMixin:
         종전에는 두 자리가 따로 조립했고 재접속 쪽에는 플러그인 caps 가 빠져 있었다
         (검수 pytmux-34 #6): 서버는 광고한 것만 보내므로 `restart-server`·백프레셔 드롭·
         degraded 회복 한 번 뒤로 `blocks` 프레임이 영영 안 왔다.
-        능력은 코어 + 플러그인이다 — 플러그인 디렉토리를 지우면 그 기능의 프레임이 한
-        바이트도 안 오게 된다(`Registry.client_caps`)."""
+        능력은 코어 + 기능이 싣는 것이다(`clientfeatures.caps` — 블록). 거기 없는 기능은
+        프레임이 한 바이트도 안 온다."""
         cols, rows = self._content_size()
         hello = {"t": "hello", "proto": PROTO_VERSION, "cols": cols,
                  "rows": rows,
-                 "caps": sorted(set(CLIENT_CAPS) | set(self.plugins.client_caps()))}
+                 "caps": sorted(set(CLIENT_CAPS) | set(clientfeatures.caps()))}
         if cellwidth.ambiguous_wide():    # 서버 pyte 격자도 모호폭=2 로 맞추도록
             hello["ambig"] = "wide"
         tok = ipc.read_token(self.sock_path)   # 연결 인증(F1)

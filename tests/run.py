@@ -222,6 +222,12 @@ os.environ.pop("PYTMUX_HOME", None)
 # 열었다. 그래서 설정만은 **거두지 말고 세운다**(거두면 또 떨어진다). 왜 이것이
 # 읽기·쓰기 양쪽 문제인지와 Rust 쪽 선례는 `tests/hermetic.py` 머리말.
 HERMETIC_CONFIG = hermetic.isolate_config()
+HERMETIC_STATE = hermetic.isolate_state_home()  # pytmux-777 · hermetic.py 맨 아래
+# pytmux-830: 런타임 상태 디렉터리(LOCALAPPDATA·XDG_RUNTIME_DIR)도 세우고, **첫 시험 전에**
+# 기본 상태 디렉터리·엔드포인트가 그 안으로 풀리는지 잰다 — 어긋나면 여기서 RuntimeError 로
+# 러너가 죽는다(조용히 사용자의 라이브 서버 상태를 밟는 것보다 낫다).
+HERMETIC_RUNTIME = hermetic.isolate_runtime_dir()
+HERMETIC_RUNTIME_STATE = hermetic.assert_runtime_isolated(HERMETIC_RUNTIME)
 
 # 같은 위생 축(2026-08-05): 셸의 `NO_COLOR` 도 여기서 거둔다. Claude Code 툴 환경은
 # `NO_COLOR=1` 을 심는데, 그러면 Textual 이 Monochrome 필터를 물어 **색을 단언하는
@@ -248,6 +254,17 @@ os.environ.pop("NO_COLOR", None)
 #   pytmux-546 이 따로 쫓는다.
 os.environ["PYTMUX_TOKEN_SYNC_URL"] = "https://127.0.0.1:9"
 
+# 같은 위생 축(pytmux-799): 서버가 Claude 패널을 보면 **Anthropic OAuth 사용량 API** 를 사용자의
+# 실 Claude Code 토큰으로 부른다. 시험 서버가 그 토큰을 읽고 바깥으로 나가지 않게 끈다 —
+# 그 경로를 재는 시험은 `usageapi` 함수를 주입 인자(opener·keychain·cfg_dir)로 직접 부른다.
+os.environ["PYTMUX_CLAUDE_USAGE_API"] = "0"
+
+# 같은 위생 축(pytmux-791): 서버가 띄우는 셸에 셸 통합(OSC 133·7)을 **기본으로** 싣게 됐다.
+# 시험 패널의 실 셸이 그것을 내면 블록·cwd·접기 시험의 「셸이 아무 표시도 안 낸다」 전제가
+# 깨진다(실측: 전체 스위트 14건). 그래서 스위트는 기본을 끄고, 주입을 재는
+# test_shell_integration_inject 는 시험마다 이 변수를 **제 손으로** 지우거나 세운다.
+os.environ.setdefault("PYTMUX_SHELL_INTEGRATION", "0")
+
 # 같은 위생 축(2026-07-31): 코드 버전 조회를 **서브프로세스 없이** 고정한다. 서버·클라는
 # 기동 때마다 `version.code_version()`(p4 `#have` → git → unknown)을 부르는데, p4/git 이
 # 느리거나 불통인 워크스테이션에선 호출당 4.5~5.2초(둘 다 1.5s 타임아웃 + 프로세스 생성)를
@@ -266,23 +283,21 @@ os.environ.setdefault("PYTMUX_CODE_VERSION", "test")
 # 죽은 포트 빠른 실패를 검증하는 test_ipc 는 자기 블록에서 이 override 를 걷어낸다.
 os.environ.setdefault("PYTMUX_LOOPBACK_CONNECT_TIMEOUT", "5")
 
-# S5c/T5: claude/tokens/usageprobe/usagedb/usagelog 는 plugins/claude-code/ 로 물리
-# 이전됐다(코어는 더는 이들을 import 하지 않는다). 기존 테스트가 `from pytmuxlib.claude
-# import …`·`from pytmuxlib import tokens, usagedb, usagelog` 로 계속 import 할 수 있게,
-# 플러그인 서브모듈을 pytmuxlib.<name> 별칭으로 sys.modules·패키지 속성에 등록한다(테스트
-# 편의 — 코어 코드는 이 경로를 쓰지 않는다). 하이픈 디렉토리라 import 문법으론 못 부르므로
-# importlib 로 로드. 플러그인이 없으면(delete-to-disable) 조용히 건너뛴다 — 해당 모듈
-# 테스트는 어차피 대상 부재다. (usagedb 는 `from . import usagelog` 라 자동 동반 로드되나,
-# 명시 등록으로 import 순서 무관하게 둘 다 별칭이 잡히게 한다.)
+# 옛 경로 별칭(테스트 편의 — 코어 코드는 이 경로를 쓰지 않는다): 토큰·사용량 모듈은
+# `pytmuxlib/claude/` 패키지의 서브모듈이다(S07 · pytmux-806). 기존 테스트가
+# `from pytmuxlib import tokens, usagedb, usagelog` 로 계속 import 할 수 있게 `pytmuxlib.<name>`
+# 별칭으로 sys.modules·패키지 속성에 등록한다. `claude` 별칭은 그 패키지 자체를 덮어쓰므로 뺐다 —
+# 시험은 `from pytmuxlib.claude.claude import …` 로 부른다. (usagedb 는 `from . import usagelog`
+# 라 자동 동반 로드되나, 명시 등록으로 import 순서 무관하게 둘 다 별칭이 잡히게 한다.)
 try:
     import pytmuxlib as _pt
-    for _m in ("claude", "tokens", "usageprobe", "usagelog", "usagedb",
+    for _m in ("tokens", "usageprobe", "usagelog", "usagedb",
                "transcript", "syncrypto", "tokensync"):
         # per-module 격리: usageprobe 는 POSIX 전용(pty/termios)이라 Windows 에서
         # import 가 실패한다. 한 try 로 묶으면 그 실패가 뒤따르는 usagelog/usagedb
         # (Windows 호환) alias 까지 막아 `from pytmuxlib import usagedb` 가 깨진다.
         try:
-            _mod = importlib.import_module(f"pytmuxlib.plugins.claude-code.{_m}")
+            _mod = importlib.import_module(f"pytmuxlib.claude.{_m}")
         except Exception:
             continue
         sys.modules[f"pytmuxlib.{_m}"] = _mod

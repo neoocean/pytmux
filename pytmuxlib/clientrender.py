@@ -7,7 +7,7 @@ client.py 의 거대 클로저(build_client_app)에 갇혀 있던 그리기 헬�
 
 여기 남은 `put_cell` 은 시계/달력뿐 아니라 코어 client 도 쓰는 범용 그리드
 프리미티브다. 시계·달력 전용 오버레이 그리기(`draw_clock_overlay`/
-`draw_calendar_overlay`)는 각 플러그인의 `render.py`(plugins/clock·calendar)로 옮겼다
+`draw_calendar_overlay`)는 각 플러그인의 `render.py`(overlays/clock·calendar)로 옮겼다
 — 디렉토리를 지우면 그 그리기 코드도 함께 사라지는 완전한 delete-to-disable."""
 from __future__ import annotations
 

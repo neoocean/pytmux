@@ -245,7 +245,7 @@ async def test_window_scope_uses_shorter_windows_nudge_and_history_hold():
 
 def test_plugin_auto_redraw_delegates_to_core():
     """플러그인 자동 완화가 코어 한 자리를 쓴다 — 자기 사본(즉시 토글)으로 돌아가면 운다."""
-    mixin = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    mixin = importlib.import_module("pytmuxlib.claude.servermixin")
     calls = []
 
     class _S(mixin.ServerClaudeMixin):

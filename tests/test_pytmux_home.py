@@ -130,7 +130,7 @@ async def test_token_db_copy_never_shows_a_half_written_file():
         skip("os.replace 원자성 규약은 POSIX 에서 잰다(Windows 는 별도 경로)")
     import importlib
     import shutil
-    sm = importlib.import_module("pytmuxlib.plugins.claude-code.servermixin")
+    sm = importlib.import_module("pytmuxlib.claude.servermixin")
 
     with tempfile.TemporaryDirectory() as d:
         src_db = os.path.join(d, "src", "claude-tokens.db")
@@ -186,6 +186,8 @@ async def test_token_db_migrates_plugin_to_home_preserving_original():
             with open(src + "-wal", "wb") as f:   # WAL 사이드카도 따라와야
                 f.write(b"WAL")
             srv._plugin_tokens_db_path = lambda: src
+            # 코드 옆 실 자리(ipc.TOKENS_DB_DIR · pytmux-804)는 원본 후보에서 뺀다.
+            srv._code_tokens_db_path = lambda: os.path.join(d, "nocode", "claude-tokens.db")
             with _Env(PYTMUX_HOME=home, PYTMUX_TOKENS_DB=None):
                 new_path = srv.tokens_db_path           # <home>/db/<파일명>
                 assert new_path.startswith(

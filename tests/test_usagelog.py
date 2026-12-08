@@ -4,7 +4,7 @@ import tempfile
 
 import harness  # noqa: F401  (경로 설정)
 from pytmuxlib import usagelog
-from pytmuxlib.claude import claude_account
+from pytmuxlib.claude.claude import claude_account
 
 
 async def test_append_and_read_roundtrip():
@@ -393,7 +393,7 @@ async def test_usagedb_files_owner_only_incl_wal_shm():
         return  # POSIX 모드비트만 의미(Windows 는 per-user 영역)
     import importlib
     import stat
-    usagedb = importlib.import_module("pytmuxlib.plugins.claude-code.usagedb")
+    usagedb = importlib.import_module("pytmuxlib.claude.usagedb")
     d = tempfile.mkdtemp()
     path = os.path.join(d, "tokens.db")
     conn = usagedb.connect(path)

@@ -2,7 +2,7 @@
 """PoC: Claude Code 트랜스크립트(`~/.claude/projects/<proj>/*.jsonl`) 토큰 회계 파서.
 
 목적(§10-D 과소집계 진단): pytmux 의 토큰 누계는 busy 푸터의 `↑/↓ N tokens` 를
-스크랩해 만든다(plugins/claude-code/tokens.py). 그 화살표 값은 본질적으로
+스크랩해 만든다(claude/tokens.py). 그 화살표 값은 본질적으로
 **비캐시 input + output** 근사라, API usage 의 네 항목 중 `cache_read_input_tokens`
 와 `cache_creation_input_tokens` 를 통째로 빠뜨린다. 에이전트형 코딩 세션에선 캐시
 read 가 토큰 볼륨의 대다수라, 다른 도구(ccusage·`/usage`·API usage)가 트랜스크립트

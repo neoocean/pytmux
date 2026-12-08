@@ -794,6 +794,14 @@ class PtyHost:
 
 
 def main(argv=None) -> int:
+    # 파이프/파일로 물린 stdio 가 로캘 코덱(cp1252 등)이면 한국어 --help·오류 메시지를 쓰다
+    # UnicodeEncodeError 로 죽는다(pytmux-822). launcher 와 같은 처방 — 진짜 콘솔은 건드리지 않는다.
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            if not _stream.isatty():
+                _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, ValueError, OSError):
+            pass
     ap = argparse.ArgumentParser(description="pytmux PTY host 데몬")
     ap.add_argument("--endpoint", required=True,
                     help="리슨 엔드포인트(unix 경로 또는 tcp:host:port)")

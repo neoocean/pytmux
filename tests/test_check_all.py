@@ -113,7 +113,7 @@ async def test_a_hanging_step_is_killed_with_its_grandchildren():
     """매달린 스텝을 **손자까지** 걷고 FAIL 로 적는가.
 
     이 시험이 손자를 보는 이유가 사고의 모양 그대로다: 그날 매달린 것은 자식
-    (`check_fixtures.py`)이 아니라 **손자**(`gen_plugin_client_cmds.py`)였다. 자식만
+    (`check_fixtures.py`)이 아니라 **손자**(`gen_client_cmds.py`)였다. 자식만
     죽이면 손자가 파이프의 쓰기 끝을 쥐고 있어 `communicate()` 가 여전히 안 돌아온다 —
     시한을 걸어 놓고도 매달리는, 가장 나쁜 모양이다.
     """

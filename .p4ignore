@@ -18,9 +18,9 @@ __pycache__/
 # **docs/internal/ 은 depot 추적 대상이라** 이 규칙이 없으면 reconcile 이 20MB+ 를 빨아들인다.
 # (실제 강제는 중앙 playground/p4ignore.txt — 이 줄은 문서용 미러. P4IGNORE 단일파일 모델)
 docs/internal/html/
-# 토큰 사용량 SQLite DB. 런타임 생성·호스트 로컬이라 depot 제외. S5 T5 부터 DB 는
-# claude-code 플러그인 하위 db/ 에 산다(루트 db/ 는 레거시 위치). 상대 패턴 db/ 가
-# 양쪽(어느 깊이든)을 덮는다. (실제 강제는 중앙 playground/p4ignore.txt — 이 줄은 문서용
+# 토큰 사용량 SQLite DB. 런타임 생성·호스트 로컬이라 depot 제외. pytmux-804(S05) 부터 DB 는
+# 코드 옆 pytmuxlib/claude/db/ 에 산다(옛 자리 pytmuxlib/plugins/claude-code/db/ · 루트 db/ 는
+# 이주 원본). 상대 패턴 db/ 가 셋 다(어느 깊이든) 덮는다. (실제 강제는 중앙 playground/p4ignore.txt — 이 줄은 문서용
 # 미러. P4IGNORE 단일파일 모델)
 db/
 # OS별 벤치마크 결과(docs/benchmark/)는 CI(GitHub Actions)가 git 미러에 생성·커밋하는

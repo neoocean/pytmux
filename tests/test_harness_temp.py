@@ -19,15 +19,99 @@ import harness  # noqa: F401  (sys.path 주입)
 
 async def test_teardown_takes_its_own_temp_files_with_it():
     """서버 한 바퀴가 끝나면 그 서버가 쓰던 임시 DB·캡처 디렉터리가 **없어야** 한다."""
+    # 진단(pytmux-773): 누가 그 DB 를 열었나 — 스레드·호출 자리. CI windows 3.13 에서만
+    # 남는데 거기서 쥔 프로세스가 **이 프로세스 자신**이었다(Restart Manager 실측).
+    import importlib
+    import threading
+    import traceback
+    udb = importlib.import_module("pytmuxlib.claude.usagedb")
+    opened, orig = [], udb.connect
+
+    def _spy(path):
+        c = orig(path)
+        opened.append((threading.current_thread().name, c,
+                       "".join(traceback.format_stack(limit=7)[:-1])))
+        return c
+    udb.connect = _spy
+    try:
+        await _run_and_check(opened)
+    finally:
+        udb.connect = orig
+
+
+def _opened_report(opened):
+    rows = []
+    for thread, conn, stack in opened:
+        try:
+            conn.close()
+            state = "close 됨"
+        except Exception as e:
+            state = f"close 실패 {e!r}"
+        rows.append(f"[{thread} · {state}]\n{stack}")
+    return f"연 연결 {len(opened)}개:\n" + "\n".join(rows)
+
+
+async def _run_and_check(opened):
     async with harness.running_server() as (_srv, _task, _sock):
         db = os.environ["PYTMUX_TOKENS_DB"]
         cap = os.environ["PYTMUX_CAPTURE_DIR"]
         assert os.path.isdir(cap), cap
         # DB 는 서버가 토큰을 적을 때 생긴다 — 있으면 있고 없으면 없다. 재는 것은
         # 「끝난 뒤에 남았나」이므로 여기서는 경로만 쥔다.
+    # Windows 는 아직 쥔 파일을 teardown 이 미뤄 둔다(harness `_DEFERRED_TEMP`) — 서버 객체를
+    # 놓은 뒤 미룬 것을 거두는 데까지가 하네스의 몫이다. 거기까지 하고 「남았나」를 잰다.
+    _srv = None
+    harness.flush_deferred_temp(collect=True)
     assert not os.path.exists(cap), f"캡처 디렉터리가 남았다: {cap}"
     for suffix in ("", "-wal", "-shm"):
-        assert not os.path.exists(db + suffix), f"임시 토큰 DB 가 남았다: {db + suffix}"
+        assert not os.path.exists(db + suffix), (
+            f"임시 토큰 DB 가 남았다: {db + suffix} — {_why_held(db + suffix)}\n"
+            f"{_opened_report(opened)}")
+
+
+def _why_held(path):
+    """남은 파일을 **누가** 쥐었나(Windows Restart Manager) + 지우기 시도의 오류.
+
+    CI windows 3.13 에서만 남는다(pytmux-773) — 그 상자가 이 맥에 없어서 실패 메시지가
+    증거를 싣게 했다. 다른 OS·API 실패면 아는 만큼만 말한다."""
+    out = []
+    try:
+        os.remove(path)
+        return "다시 지우니 지워졌다(늦게 놓임)"
+    except OSError as e:
+        out.append(f"remove: {e!r}")
+    if os.name != "nt":
+        return "; ".join(out)
+    try:
+        import ctypes
+        from ctypes import wintypes
+        rm = ctypes.WinDLL("rstrtmgr")
+
+        class _PU(ctypes.Structure):
+            _fields_ = [("pid", wintypes.DWORD), ("start", wintypes.FILETIME)]
+
+        class _INFO(ctypes.Structure):
+            _fields_ = [("proc", _PU), ("app", ctypes.c_wchar * 256),
+                        ("svc", ctypes.c_wchar * 64), ("type", ctypes.c_int),
+                        ("status", ctypes.c_ulong), ("session", wintypes.DWORD),
+                        ("restartable", wintypes.BOOL)]
+        h = wintypes.DWORD()
+        key = ctypes.create_unicode_buffer(64)
+        if rm.RmStartSession(ctypes.byref(h), 0, key):
+            return "; ".join(out + ["RmStartSession 실패"])
+        try:
+            files = (ctypes.c_wchar_p * 1)(path)
+            rm.RmRegisterResources(h, 1, files, 0, None, 0, None)
+            need, n, why = wintypes.UINT(0), wintypes.UINT(16), wintypes.DWORD()
+            infos = (_INFO * 16)()
+            rc = rm.RmGetList(h, ctypes.byref(need), ctypes.byref(n), infos, ctypes.byref(why))
+            held = [f"{infos[i].proc.pid}:{infos[i].app}" for i in range(n.value)]
+            out.append(f"쥔 프로세스(rc={rc}) {held} · 나={os.getpid()}")
+        finally:
+            rm.RmEndSession(h)
+    except Exception as e:                 # 진단이 시험을 넘어뜨리지 않는다
+        out.append(f"진단 실패: {e!r}")
+    return "; ".join(out)
 
 
 async def test_teardown_does_not_take_a_file_the_test_itself_named():

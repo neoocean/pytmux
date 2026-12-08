@@ -25,13 +25,15 @@ from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 
-from . import clientnotices, i18n
+from . import clientfeatures, clientnotices, i18n
 from .clientutil import (COMMAND_FREETEXT, COMMAND_NOARG, COMMAND_OPTIONS,
                          COMMANDS, ESC_MODE_KEYS, MENU_GROUP_LABELS, MENU_GROUPS,
                          MENU_ITEMS, MENU_TOGGLES, MENU_TOPLEVEL,
                          PANE_SCOPED_CMDS, PREFIX_KEYS, REMOTE_PINK,
                          REMOTE_PINK_DIM, SET_OPTION_CHOICES,
                          SETTINGS, SETTINGS_CATS,
+                         ALL_COMMANDS, ALL_COMMAND_OPTIONS, ALL_PANE_SCOPED_CMDS,
+                         TOOL_MENU_ITEMS, tool_option_current,
                          _char_cells, bar, format_option_row, has_hangul,
                          hangul_to_qwerty, norm_sep, theme_color)
 
@@ -43,10 +45,9 @@ from .clientutil import (COMMAND_FREETEXT, COMMAND_NOARG, COMMAND_OPTIONS,
 # 입력줄로 가므로 **그 줄**이다. 셀에 그린 배지는 판 뒤에 깔려 안 보인다 — 그래서 판
 # 쪽은 위젯으로 붙이고, 자리를 아는 판이 자리를 낸다.
 #
-# ⛔ 문구·색은 **여기서 정하지 않는다**. `plugins.client_input_badge` 가 준 것을 그린다 —
-#    `ime-indicator` 를 지우면 배지가 화면 어디에도 없어야 하는데(delete-to-disable),
-#    `[한]` 이 이 파일에 있으면 남는다. 종전 작성창(`#cime`)이 문구와 색 규칙을 손으로
-#    갖고 있었고, 그래서 규칙이 두 벌이었다 — 이 헬퍼가 그 두 벌을 없앤다.
+# ⛔ 문구·색은 **여기서 정하지 않는다**. `clientfeatures.input_badge`(IME 기능)가 준 것을
+#    그린다 — 종전 작성창(`#cime`)이 문구와 색 규칙을 손으로 갖고 있었고, 그래서 규칙이
+#    두 벌이었다 — 이 헬퍼가 그 두 벌을 없앤다.
 
 IME_BADGE_ID = "imebadge"
 
@@ -71,7 +72,7 @@ def refresh_ime_badge(screen) -> None:
         return                      # 이 판에 배지 자리가 없다 — 정상(대상이 아닌 판)
     app = screen.app
     try:
-        badge = app.plugins.client_input_badge(app)
+        badge = clientfeatures.input_badge(app)
     except Exception:
         badge = None                # 배지 하나 때문에 판이 죽으면 안 된다
     if getattr(screen, "_ime_badge_last", _UNSET) == badge:
@@ -888,8 +889,8 @@ class MenuScreen(ModalScreen):
         self._open_list = None
 
     def compose(self) -> ComposeResult:
-        plug = getattr(self.app, "plugins", None)
-        plugin_items = list(plug.menu_items) if plug else []
+        # «도구» 그룹 줄은 정적 표(`TOOL_MENU_ITEMS` · pytmux-807 S08).
+        plugin_items = list(TOOL_MENU_ITEMS)
         labels = dict(MENU_ITEMS + plugin_items)
         groups = dict(MENU_GROUPS)
         if plugin_items:
@@ -1046,154 +1047,6 @@ class MenuScreen(ModalScreen):
             return
         event.stop()
         event.prevent_default()
-
-
-class PluginManagerScreen(ModalScreen):
-    """플러그인 관리 팝업(docs/internal/PLUGIN_MANAGER_SCENARIO.md) — 설치된(레지스트리 발견)
-    플러그인을 이름·설명·상태([x]켜짐/[ ]꺼짐)로 나열하고, Space/Enter 로 토글한다.
-    글자를 치면 플러그인 이름으로 즉시 필터링된다(명령목록과 동일한 타이핑 찾기).
-
-    토글은 set_plugin_enabled cmd 를 서버에 보내 opts.json 에 영속하고, 서버가 전 클라에
-    새 disabled 집합을 방송해 명령/훅이 즉시 빠지거나 돌아온다. 발효 안내: 좌하단 정보
-    클러스터·서버 믹스인 기여 플러그인은 완전 정리에 서버 재시작이 필요(§5)."""
-    CSS = """
-    PluginManagerScreen { align: center middle; }
-    #plgbox { width: 76; max-width: 92%; height: auto; max-height: 90%;
-              border: round $accent; background: $panel; padding: 0 1; }
-    #plgtitle { width: 100%; height: 1; content-align: center middle;
-                text-style: bold; }
-    #plgsearch { width: 1fr; height: 1; border: round $accent;
-                 background: $panel-darken-1; padding: 0 1; }
-    #plglist { height: auto; max-height: 20; }
-    #plghint { width: 100%; height: auto; padding: 1 0 0 0; color: $text-muted; }
-    """
-
-    def compose(self) -> ComposeResult:
-        # 전체 플러그인 목록을 보관 — 검색은 런타임 필터
-        plug = getattr(self.app, "plugins", None)
-        self._all_plugins = plug.plugin_overview() if plug else []
-        self._query = ""
-        # name -> (Label, description)
-        self._rows = {}
-        # (name, desc, category, enabled) 의 필터된 목록
-        self._filtered = []
-
-        with Vertical(id="plgbox"):
-            yield Label(i18n.t("plugins.title"), id="plgtitle")
-            yield Input(placeholder=i18n.t("ui.search"), id="plgsearch")
-            yield ListView(id="plglist")
-            yield Label(i18n.t("plugins.hint"), id="plghint", markup=False)
-
-    def _enabled(self, name):
-        plug = getattr(self.app, "plugins", None)
-        return bool(plug) and name not in plug.disabled
-
-    def _fmt(self, name, desc, enabled=None):
-        if enabled is None:
-            enabled = self._enabled(name)
-        box = "[x]" if enabled else "[ ]"
-        return f"{box} {name:<24}{('— ' + desc) if desc else ''}"
-
-    def _matches(self, items):
-        """이름·설명 부분일치(대소문자 무시)."""
-        q = self._query.strip().lower()
-        if not q:
-            return list(items)
-        # 한영 오타 복원: 검색어에 한글이 섞이면 QWERTY 로 되돌려 매칭
-        qn = hangul_to_qwerty(q).lower() if has_hangul(q) else q
-        qs = norm_sep(qn)
-        return [item for item in items
-                if qs in norm_sep(item[0].lower()) or q in (item[1] or "").lower()]
-
-    async def _rebuild(self):
-        """검색 필터 적용 후 ListView 갱신."""
-        self._filtered = self._matches(self._all_plugins)
-        lv = self.query_one(ListView)
-        await lv.clear()
-        self._rows.clear()
-        if self._filtered:
-            for name, desc, _cat, enabled in self._filtered:
-                lab = Label(self._fmt(name, desc, enabled), markup=False)
-                self._rows[name] = (lab, desc)
-                await lv.append(ListItem(lab, id=f"plg_{name}"))
-            lv.index = 0
-        else:
-            await lv.append(ListItem(Label(
-                f"[dim]{i18n.t('screen.no_search_results')}[/]", markup=True)))
-
-    def on_mount(self):
-        self.query_one("#plgsearch", Input).can_focus = False
-        self.query_one("#plgsearch", Input).value = self._query
-        # 비동기이므로 별도 호출 — ⛔ 반환된 태스크를 **든다**(검수 2026-09-05 T-3 · pytmux-410
-        # 부류): 안 들면 `await lv.clear()` 사이에서 GC 가 거둘 수 있고, 증상은 「관리자 판이
-        # 빈 목록으로 뜬다」가 간헐적이다. Textual 의 워커는 앱이 수명을 든다.
-        self.run_worker(self._rebuild_and_focus(), exclusive=True)
-        self.app._plugin_screen = self   # status 회신 시 라벨 확정용
-
-    async def _rebuild_and_focus(self):
-        await self._rebuild()
-        self.query_one(ListView).focus()
-
-    def on_unmount(self):
-        if getattr(self.app, "_plugin_screen", None) is self:
-            self.app._plugin_screen = None
-
-    def refresh_labels(self):
-        """서버 status(새 disabled 집합) 도착 시 호출 — 라벨을 실제 상태로 확정."""
-        for name, (lab, desc) in getattr(self, "_rows", {}).items():
-            lab.update(self._fmt(name, desc))
-
-    def _toggle(self, name):
-        if name not in self._rows:
-            return
-        new_on = not self._enabled(name)
-        self.app.send_cmd("set_plugin_enabled", name=name, on=new_on)
-        # 낙관적 즉시 반영(서버 status 회신 시 refresh_labels 가 확정).
-        lab, desc = self._rows[name]
-        lab.update(self._fmt(name, desc, new_on))
-
-    def on_list_view_selected(self, event):
-        if event.item is not None and event.item.id:
-            self._toggle(event.item.id[len("plg_"):])
-
-    def on_click(self, event: events.Click):
-        # 박스(#plgbox) 바깥(백드롭)을 클릭/터치하면 팝업을 닫는다(InfoScreen·토큰
-        # 팝업과 동일한 inside-box 판정). 박스 안(목록 항목 등) 클릭은 그대로 두어
-        # on_list_view_selected 토글이 동작한다.
-        w = getattr(event, "widget", None)
-        inside_box = False
-        while w is not None:
-            if getattr(w, "id", None) == "plgbox":
-                inside_box = True
-                break
-            w = w.parent
-        if not inside_box:
-            event.stop()
-            self.dismiss(None)
-
-    async def on_key(self, event: events.Key):
-        key = event.key
-        if key == "escape":
-            event.stop()
-            self.dismiss(None)
-        elif key == "space":
-            lv = self.query_one(ListView)
-            item = lv.highlighted_child
-            if item is not None and item.id:
-                event.stop()
-                self._toggle(item.id[len("plg_"):])
-        elif key == "backspace":
-            event.stop()
-            if self._query:
-                self._query = self._query[:-1]
-                self.query_one("#plgsearch", Input).value = self._query
-                await self._rebuild()
-        elif (event.character and len(event.character) == 1
-              and event.character.isprintable()):
-            event.stop()
-            self._query += event.character
-            self.query_one("#plgsearch", Input).value = self._query
-            await self._rebuild()
 
 
 class ChooseTreeScreen(ModalScreen):
@@ -2247,20 +2100,14 @@ class PromptScreen(ModalScreen):
         return s.replace("[", r"\[")
 
     def _commands(self):
-        """후보·힌트용 명령 풀 = 코어 COMMANDS + 등록된 플러그인 명령(clock-mode·
-        auto-compact 등). 플러그인 디렉토리를 지우면 그 명령이 후보·힌트에서 조용히
-        빠진다('?' 목록이 `COMMANDS + reg.commands` 를 쓰는 것과 동일한 풀)."""
-        reg = getattr(self.app, "plugins", None)
-        return list(COMMANDS) + (list(reg.commands) if reg else [])
+        """후보·힌트용 명령 풀 = 코어 COMMANDS + 도구 명령(clock-mode 등) — '?' 목록과
+        같은 풀(`clientutil.ALL_COMMANDS` · pytmux-807 S08)."""
+        return list(ALL_COMMANDS)
 
     def _command_options(self):
-        """코어 COMMAND_OPTIONS + 플러그인 command_options(토글/선택지 인자 스키마).
-        플러그인 명령(예: auto-compact on|off)도 인자 자리서 방향키 선택 UI 를 띄운다."""
-        reg = getattr(self.app, "plugins", None)
-        opts = dict(COMMAND_OPTIONS)
-        if reg:
-            opts.update(reg.command_options or {})
-        return opts
+        """코어 COMMAND_OPTIONS + 도구 선택지(토글/선택지 인자 스키마). 도구 명령(예:
+        auto-retry on|off)도 인자 자리서 방향키 선택 UI 를 띄운다."""
+        return dict(ALL_COMMAND_OPTIONS)
 
     def _refresh_cands(self):
         """입력을 명령 이름과 부분일치시켜 후보 영역을 갱신한다. 구분자(공백·언더바·
@@ -2422,10 +2269,7 @@ class PromptScreen(ModalScreen):
             npanes = 0
         if npanes >= 2:
             return matches
-        pane_scoped = set(PANE_SCOPED_CMDS)
-        reg = getattr(self.app, "plugins", None)
-        if reg and getattr(reg, "pane_scoped", None):
-            pane_scoped |= set(reg.pane_scoped)
+        pane_scoped = ALL_PANE_SCOPED_CMDS
         return sorted(matches, key=lambda m: 1 if m[0] in pane_scoped else 0)
 
     def _relevance_rank(self, matches, qs):
@@ -2535,7 +2379,7 @@ class PromptScreen(ModalScreen):
     def _current_choice_idx(self, name, choices):
         """선택지 팝업의 초기 커서 위치: **현재 설정값과 같은 선택지**에 올린다(요청).
         현재값을 확실히 알 때만 옮기고, 모르면 0(첫 선택지)을 유지해 기존 거동을 보존한다
-        (무회귀). 값 출처: 플러그인 command_option_current(예: auto-retry 의 status 토글)
+        (무회귀). 값 출처: 도구 `tool_option_current`(예: auto-retry 의 status 토글)
         → 코어 setting_current(이름이 on/off 설정과 같은 토글) 순."""
         cur = self._option_current_value(name)
         if cur is not None:
@@ -2546,17 +2390,14 @@ class PromptScreen(ModalScreen):
         return 0
 
     def _option_current_value(self, name):
-        """토글/선택지 명령의 현재값 문자열(없으면 None). 플러그인 우선, 코어 설정 폴백."""
+        """토글/선택지 명령의 현재값 문자열(없으면 None). 도구 우선, 코어 설정 폴백."""
         app = self.app
-        reg = getattr(app, "plugins", None)
-        fn = getattr(reg, "command_option_current", None) if reg else None
-        if fn is not None:
-            try:
-                v = fn(app, name)
-            except Exception:
-                v = None
-            if v is not None:
-                return v
+        try:
+            v = tool_option_current(app, name)
+        except Exception:
+            v = None
+        if v is not None:
+            return v
         sc = getattr(app, "setting_current", None)
         if sc is not None:
             try:
@@ -2647,10 +2488,8 @@ class PromptScreen(ModalScreen):
                     inp.value = name + " "
                     inp.cursor_position = len(inp.value)
                 inp.focus()
-            # 코어 명령 + 플러그인 등록 명령(ncd·claude-code 등)을 함께 보여 준다.
-            reg = getattr(self.app, "plugins", None)
-            cmds = COMMANDS + reg.commands if reg else COMMANDS
-            self.app.push_screen(CommandListScreen(cmds, base), fill)
+            # 코어 명령 + 도구 명령(ncd·claude 등)을 함께 보여 준다.
+            self.app.push_screen(CommandListScreen(ALL_COMMANDS, base), fill)
             return
         self._refresh_cands()
         self._refresh_hint()
@@ -2659,9 +2498,7 @@ class PromptScreen(ModalScreen):
             first = (event.value.split(None, 1)[0].lower()
                      if event.value.strip() else "")
             try:
-                self.app._set_cmd_target(
-                    first in PANE_SCOPED_CMDS
-                    or first in self.app.plugins.pane_scoped)
+                self.app._set_cmd_target(first in ALL_PANE_SCOPED_CMDS)
             except Exception:
                 pass
 
