@@ -21,7 +21,7 @@
 
 격리는 `BlackboxServer` 와 같다 — `PYTMUX_HOME` 까지 세우고 **띄우기 전에**
 `ipc.default_state_dir()` 이 스크래치 안인지 묻는다(`_assert_isolated`). 여기에
-`PYTMUX_CLAUDE_USAGE_API=0`(qa/env.py 와 같은 줄)을 더한다.
+`PYTMUX_CLAUDE_USAGE_API=0`·`PYTMUX_CLAUDE_USAGE_PROBE=0`(qa/env.py 와 같은 줄 · pytmux-841)을 더한다.
 정리는 `kill-server --yes`(엔드포인트마다) → 남은 것은 **이 홈의 pid 파일에서 본 적이 있는 pid**
 만, 그것도 `_still_ours` 로 신원을 확인한 뒤에만 죽인다. 이름 매칭은 한 줄도 없다.
 판정도 스코프 안에서 한다 — `left_pids()` 는 우리가 본 pid 중 살아 있는 것뿐이다.
@@ -185,6 +185,7 @@ class CmdServer(_bb.BlackboxServer):
     def _make_env(self) -> dict:
         e = super()._make_env()
         e["PYTMUX_CLAUDE_USAGE_API"] = "0"
+        e["PYTMUX_CLAUDE_USAGE_PROBE"] = "0"     # pytmux-841: 숨은 실 claude 프로브도 끈다
         # 세션 유지 재시작은 Windows 에서 pty-host 가 있어야 한다(serverpersist.restart_server).
         e["PYTMUX_PTY_HOST"] = "1" if self.pty_host else "0"
         return e

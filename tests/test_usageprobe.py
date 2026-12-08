@@ -558,6 +558,8 @@ async def test_windows_probe_spawns_conpty_outside_the_server_process():
     with patched(usageprobe, IS_WINDOWS=True, _WinHostSession=_Host,
                  _WinSession=_InProc):
         old = os.environ.pop("PYTMUX_USAGEPROBE_INPROC", None)
+        # 러너는 실 프로브를 끄고 돈다(pytmux-841) — 여기 백엔드는 둘 다 가짜라 잠깐 연다.
+        old_off = os.environ.pop(usageprobe.ENV_DISABLE, None)
         try:
             s = usageprobe._open_session(["claude"], None, {}, 80, 24)
             assert type(s) is _Host, "기본이 서버 안 spawn 으로 돌아갔다: %r" % s
@@ -568,6 +570,8 @@ async def test_windows_probe_spawns_conpty_outside_the_server_process():
             os.environ.pop("PYTMUX_USAGEPROBE_INPROC", None)
             if old is not None:
                 os.environ["PYTMUX_USAGEPROBE_INPROC"] = old
+            if old_off is not None:
+                os.environ[usageprobe.ENV_DISABLE] = old_off
         win = usageprobe.worst_case_seconds()
     with patched(usageprobe, IS_WINDOWS=False):
         posix = usageprobe.worst_case_seconds()
