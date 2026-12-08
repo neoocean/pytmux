@@ -267,7 +267,8 @@ def test_bad_inputs_are_refused_with_codes():
         ("a=t,f=100,i=1;" + b64(make_png()[:-6]), "EINVAL"),      # 잘린 PNG
         ("a=t,f=100,i=1,o=x;" + b64(make_png()), "EINVAL"),       # 모르는 압축
         ("a=t,i=1,I=2,f=100;" + b64(make_png()), "EINVAL"),       # i 와 I 동시
-        ("a=f,i=1;", "EINVAL"),                                   # 애니메이션(S1 밖)
+        ("a=f,i=1;", "EINVAL"),                                   # 프레임인데 크기(s/v) 없음
+        ("a=x,i=1;", "EINVAL"),                                   # 모르는 동작
         ("a=t,ii=1;", None),                                      # 키 두 글자 → 무응답(i 를 못 읽음)
     ]
     for body, code in cases:

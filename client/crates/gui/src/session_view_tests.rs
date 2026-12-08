@@ -14761,6 +14761,46 @@ fn right_click_outside_the_block_rows_does_not_open_a_copy_menu() {
     assert!(take_block_copies(&sent).is_empty());
 }
 
+/// 상호작용 계약(pytmux-185)의 «제 것 아닌 키» — 블록 복사 메뉴는 `Screen` 이 아니라
+/// 뷰의 덧층이라 `proto/tests/interaction.rs` 가 못 잰다. 그래서 여기서 직접 눌러 잰다.
+/// 짝은 F10 메뉴의 줄(`Screen::Menu` · `Stays`)이다: 제 것 아닌 키·확정 글자는 메뉴를 안
+/// 닫고, 고른 줄을 안 옮기고, **아무 데도 안 간다** — 블록 모드의 `y`·`Ctrl+C` 복사로도,
+/// 패널로도 새지 않는다(메뉴가 떠 있는 동안 키는 메뉴 것이다).
+#[test]
+fn stray_keys_while_the_block_menu_is_open_keep_it_and_leak_nowhere() {
+    let (mut view, sent) = view_with_blocks(&[(0, Some(2))], 0);
+    view.config.mouse = true;
+    assert!(view.handle_right_mouse_down(Some((10, 0))));
+    assert!(view.handle_key(Key::Down, Mods::NONE));
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+
+    for (key, mods) in [
+        (Key::Char('a'), Mods::NONE),
+        (Key::Char('y'), Mods::NONE),
+        (Key::Char('p'), Mods::NONE),
+        (Key::Char('c'), Mods::CTRL),
+        (Key::Left, Mods::NONE),
+        (Key::Tab, Mods::NONE),
+        (Key::Function(5), Mods::NONE),
+        (Key::Function(10), Mods::NONE),
+    ] {
+        view.handle_key(key, mods);
+        view.pump_headless();
+        let menu = view.block_copy_menu.as_ref().unwrap_or_else(|| panic!("{key:?} 가 메뉴를 닫았다"));
+        assert_eq!(menu.selected, 1, "{key:?} 가 고른 줄을 옮겼다");
+        assert_eq!(view.screens.top(), None, "{key:?} 가 판을 열었다");
+        let out = std::mem::take(&mut *sent.lock().unwrap());
+        assert!(out.is_empty(), "{key:?} 가 무언가를 보냈다: {out:?}");
+    }
+    view.handle_typed("가");
+    view.pump_headless();
+    assert!(view.block_copy_menu.is_some(), "확정 글자가 메뉴를 닫았다");
+    let out = std::mem::take(&mut *sent.lock().unwrap());
+    assert!(out.is_empty(), "확정 글자가 새어 나갔다: {out:?}");
+    assert_eq!(view.mode.mode(), InputMode::Block);
+}
+
 #[test]
 fn the_block_copy_menu_waits_until_its_pane_is_focused() {
     let (mut view, tx, sent) = harness();

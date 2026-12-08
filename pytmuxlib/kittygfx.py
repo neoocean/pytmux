@@ -122,17 +122,49 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
    · ``H`` 가 음수라 화면 왼쪽 밖으로 나간 자식은 와이어에서 왼쪽을 잘라 낸다(``_clip_left`` —
      GUI 의 ``col`` 은 ``u16`` 이다).
 
-안 하는 것(설계 §5): 애니메이션(``a=f/a/c``).
+★ **애니메이션**(``a=f``/``a=a``/``a=c`` · 후속 5회차 · 스펙 «Animation» · kitty ``graphics.c`` 와 대조):
+   **서버가 프레임을 저장·합성하고, 와이어에는 «지금 프레임» 을 보통 그림처럼 싣는다**(설계 A).
+   프레임마다 완성된 RGBA 한 장(``Image`` · 같은 id)이고 내용 해시도 따로라, 지금 프레임이 바뀌면
+   배치의 ``hash`` 만 바뀐다 — ``img-put``/``img-place``/``img-get`` 와 GUI·원격 중계·접힘은 그대로
+   탄다(정본 Textual 은 종전대로 광고 안 함 · 갈림 ⓑ). 왜 와이어에 프레임 목록을 싣는 설계(B)가
+   아닌가: 와이어·GUI 그림 경로·원격 중계를 다 바꿔야 하고, 프레임 합성 규칙(기준 프레임·배경색·
+   섞기)을 클라마다 한 벌씩 다시 짜야 한다. A 는 합성을 **요청 때 한 번**(``a=f``·``a=c``) 서버에서
+   하고, 재생은 «보여 줄 프레임 번호를 바꾸기» 뿐이라 루프 부하가 배치 수에 비례한다.
+   · 프레임 번호는 1 부터(1 = 뿌리 = 원래 그림 바이트). 2 번째부터는 ``Anim.frames`` 의 RGBA 다.
+   · ``a=f``: 캔버스 = ``r=``(있는 프레임 고치기) · ``c=``(기준 프레임 복사) · 아니면 ``Y=`` 색 채움 →
+     그 위에 데이터 사각형을 ``x``/``y`` 에 섞어 얹는다(``X=1`` 은 덮어쓰기 · 캔버스 밖은 잘림).
+     ``r=`` 가 없는 번호면 새 프레임이다(kitty 가 끝으로 당긴다). ``z>0`` 간격 · ``z<0`` 간격 없는
+     프레임(재생이 건너뜀) · ``z=0`` 은 없는 것(새 프레임은 ``DEFAULT_GAP``). 뿌리의 간격은 0 이다.
+   · ``a=a``: ``s`` 상태(1 정지 · 2 로딩 · 3 재생) · ``v`` 반복(1 = 끝없음 · n = n-1 번) · ``r``+``z``
+     간격 바꾸기 · ``c`` 지금 프레임. 없는 프레임 번호는 조용히 무시한다(kitty). 성공엔 답하지 않는다.
+   · ``a=c``: ``r`` 원본 프레임의 (``X``,``Y``,``w``,``h``) 를 ``c`` 프레임의 (``x``,``y``)에 섞는다
+     (``C=1`` 덮어쓰기). 없는 프레임 ``ENOENT`` · 사각형이 그림 밖 ``EINVAL`` · 같은 프레임에서
+     겹침 ``EINVAL``.
+   · 섞기는 스트레이트 알파 «over» 다(정수 반올림 — kitty 는 float · 끝자리 1 차이는 근사). 줄마다
+     불투명 구간은 통째 복사 · 투명 구간은 건너뛰기(``_RUN`` 정규식) · 반투명 픽셀만 하나씩 센다 —
+     GIF 프레임(알파 0/255)은 픽셀 루프를 안 탄다.
+   · 상한: 그림당 ``MAX_FRAMES`` · 프레임 바이트는 패널/전체 예산에 든다(넘치면 다른 그림을 LRU 로
+     비우고, 그래도 안 되면 ``ENOSPC``) · 명령 하나의 반투명 픽셀 ``MAX_BLEND_PIXELS``(넘으면
+     ``EFBIG`` — 4096² 반투명 한 장을 섞으면 루프가 수 초 멈춘다).
+   ⚠ **서버는 PNG 픽셀을 풀지 않는다**(위 ★ PNG) — PNG 프레임 데이터와, PNG 뿌리의 픽셀을 읽어야
+     하는 동작(``c=1``·``r=1``·``a=c`` 의 1 번 프레임)은 ``ENOTSUP`` 이다. PNG 뿌리 위에 ``Y=`` 배경으로
+     새 프레임을 쌓는 것은 된다. ``kitten icat`` 은 움직이는 그림을 원시 RGBA 로 보낸다.
+   ⚠ **자동 재생(``s=2/3`` 의 타이머)은 아직 없다** — 상태·간격·반복 수는 저장하지만 프레임을
+     넘기는 것은 앱의 ``a=a,c=`` 뿐이다(다음 슬라이스: 서버 타이머 + GUI 의 프레임 바이트 보존).
+   ⚠ 재시작 영속은 뿌리 프레임만 싣는다(재시작 뒤 1 번 프레임이 보인다).
+
+안 하는 것: 애니메이션 자동 재생(위 ⚠) · 프레임 지우기(``d=f/F`` → ``EINVAL``) · 기능 질의 ``e=``.
 """
 from __future__ import annotations
 
 import binascii
 import hashlib
+import re
 import struct
 import weakref
 import zlib
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 # ── 상한 ────────────────────────────────────────────────────────────────────
@@ -150,6 +182,9 @@ DEFAULT_CELL_PX = (10, 20)      # 셀 픽셀 크기를 알린 클라가 없을 �
 PERSIST_MAX_BYTES = 16 << 20    # 세션유지 재시작이 상태 파일에 싣는 그림 바이트(서버 전체 · S3)
 MAX_REL_DEPTH = 8               # 상대 배치 사슬의 단 수(kitty ``PARENT_DEPTH_LIMIT``)
 _MAX_WIRE_COL = 0xFFFF          # GUI 의 ``Placement.col`` 은 u16 이다(넘는 자리는 안 싣는다)
+MAX_FRAMES = 512                # 그림 한 장의 애니메이션 프레임 수(뿌리 포함)
+DEFAULT_GAP = 40                # 새 프레임의 간격(ms) — kitty ``DEFAULT_GAP``
+MAX_BLEND_PIXELS = 1 << 20      # 명령 하나가 하나씩 섞는 반투명 픽셀 수(단일 스레드 루프 보호 · ``_blit``)
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 # PNG 색 형식 → 허용 비트 깊이(PNG 스펙 §11.2.2)
@@ -207,10 +242,27 @@ class Image:
     data: bytes          # 24/32 = 원시 픽셀 · 100 = PNG 파일 바이트 그대로
     # sixel 로 온 그림(S4 · ``put_sixel``) — 앱이 부를 id 가 없어 배치가 다 사라지면 쓰레기다.
     sixel: bool = False
+    # 애니메이션(``a=f``/``a=a`` 를 한 번이라도 받은 그림) — 모듈 docstring ★ 애니메이션.
+    anim: Optional["Anim"] = None
 
     @property
     def nbytes(self) -> int:
+        """이 한 장(와이어의 ``img-data`` 총량)의 바이트 — 프레임은 안 센다(``held`` 를 볼 것)."""
         return len(self.data)
+
+    @property
+    def held(self) -> int:
+        """예산이 세는 바이트 — 뿌리 + 2 번째부터의 프레임."""
+        a = self.anim
+        return len(self.data) + (sum(f.nbytes for f in a.frames) if a is not None else 0)
+
+    @property
+    def shown(self) -> "Image":
+        """지금 보이는 프레임(와이어가 싣는 그림) — 애니메이션이 아니거나 1 번이면 자기 자신."""
+        a = self.anim
+        if a is None or a.current <= 1:
+            return self
+        return a.frames[a.current - 2]
 
     @property
     def hash(self) -> str:
@@ -223,6 +275,95 @@ class Image:
             d.update(self.data)
             h = self.__dict__["_hash"] = d.hexdigest()[:32]
         return h
+
+
+@dataclass
+class Anim:
+    """그림 한 장의 애니메이션 상태(모듈 docstring ★ 애니메이션). 프레임 번호는 1 부터이고
+    1 번 = 뿌리(``Image`` 자신)다."""
+    # 2 번째부터의 프레임 — 각자 RGBA(``fmt=32``) 완성 한 장 · 뿌리와 같은 id·크기.
+    frames: list = field(default_factory=list)
+    # ``gaps[k-1]`` = k 번 프레임 간격(ms) · 0 = 간격 없는 프레임(재생이 건너뛴다). 뿌리는 0 으로 난다.
+    gaps: list = field(default_factory=lambda: [0])
+    current: int = 1         # 지금 보이는 프레임
+    state: int = 0           # 0 = 아직 안 정함 · 1 정지 · 2 로딩 · 3 재생(``a=a,s=``)
+    max_loops: int = 0       # 0 = 끝없음(``v=1``) · n = n 번(``v=n+1``)
+    loop: int = 0            # 지금까지 돈 횟수(정지·상태 바꾸기가 0 으로)
+
+    @property
+    def count(self) -> int:
+        return 1 + len(self.frames)
+
+
+# 반투명 섞기의 구간 — 불투명(0xFF) 줄기 · 반투명(1..254) 줄기. 투명(0)은 안 잡힌다(건너뜀).
+_RUN = re.compile(rb"\xff+|[\x01-\xfe]+")
+
+
+def _rgb_to_rgba(rgb: bytes) -> bytes:
+    n = len(rgb) // 3
+    out = bytearray(n * 4)
+    out[0::4] = rgb[0::3]
+    out[1::4] = rgb[1::3]
+    out[2::4] = rgb[2::3]
+    out[3::4] = b"\xff" * n
+    return bytes(out)
+
+
+def _fill(w: int, h: int, rgba: int) -> bytearray:
+    """``Y=`` 배경(32비트 ``0xRRGGBBAA``)으로 채운 캔버스."""
+    return bytearray(rgba.to_bytes(4, "big") * (w * h))
+
+
+def _blit(dst: bytearray, dw: int, dh: int, src: bytes, sw: int, sbpp: int,
+          sx: int, sy: int, dx: int, dy: int, w: int, h: int, blend: bool) -> None:
+    """``src``(폭 ``sw`` · 픽셀당 ``sbpp`` 바이트)의 사각형 (``sx``,``sy``,``w``,``h``)를 RGBA 캔버스
+    ``dst``(``dw``×``dh``)의 (``dx``,``dy``)에 얹는다. 캔버스 밖은 잘린다. 원본 사각형은 원본 안이라고
+    부르는 쪽이 보장한다. ``blend`` 면 스트레이트 알파 over(모듈 docstring ★ 애니메이션)."""
+    w = min(w, dw - dx)
+    h = min(h, dh - dy)
+    if w <= 0 or h <= 0:
+        return
+    opaque = sbpp == 3 or not blend
+    full = b"\xff" * w
+    n = w * 4
+    if not opaque:
+        # 반투명 픽셀은 파이썬 루프로 하나씩 센다(이 상자 실측 ≈ 0.5µs/픽셀) — 서버는 단일 스레드
+        # 루프이므로 그 수를 **쓰기 전에** 세어 ``MAX_BLEND_PIXELS`` 를 넘으면 거절한다(캔버스 불변).
+        semi = 0
+        for j in range(h):
+            so = ((sy + j) * sw + sx) * 4
+            alpha = src[so + 3:so + n:4]
+            semi += w - alpha.count(0xFF) - alpha.count(0)
+        if semi > MAX_BLEND_PIXELS:
+            raise GfxError("EFBIG", "too many translucent pixels to blend")
+    for j in range(h):
+        so = ((sy + j) * sw + sx) * sbpp
+        row = src[so:so + w * sbpp]
+        if sbpp == 3:
+            row = _rgb_to_rgba(row)
+        do = ((dy + j) * dw + dx) * 4
+        if opaque:
+            dst[do:do + n] = row
+            continue
+        alpha = row[3::4]
+        if alpha == full:
+            dst[do:do + n] = row
+            continue
+        for m in _RUN.finditer(alpha):
+            a, b = m.span()
+            if alpha[a] == 0xFF:
+                dst[do + 4 * a:do + 4 * b] = row[4 * a:4 * b]
+                continue
+            for i in range(a, b):
+                p, q = do + 4 * i, 4 * i
+                sa, da = row[q + 3], dst[p + 3]
+                oa = sa * 255 + da * (255 - sa)          # 결과 알파 × 255
+                k = da * (255 - sa)
+                half = oa // 2
+                dst[p] = (row[q] * sa * 255 + dst[p] * k + half) // oa
+                dst[p + 1] = (row[q + 1] * sa * 255 + dst[p + 1] * k + half) // oa
+                dst[p + 2] = (row[q + 2] * sa * 255 + dst[p + 2] * k + half) // oa
+                dst[p + 3] = (oa + 127) // 255
 
 
 @dataclass
@@ -713,7 +854,7 @@ class ImageEngine:
             row = at[0] + base
             if row + p.rows <= lo or row >= hi:
                 continue
-            e = _clip_left({"hash": img.hash, "row": row, "col": at[1], "cols": p.cols,
+            e = _clip_left({"hash": img.shown.hash, "row": row, "col": at[1], "cols": p.cols,
                             "rows": p.rows, "z": p.z, "x": p.x_off, "y": p.y_off,
                             "src": list(p.src)})
             if e is not None:
@@ -721,11 +862,15 @@ class ImageEngine:
         return out
 
     def image_by_hash(self, h: str) -> Optional[Image]:
-        """``img-get`` 이 찾는 그림(두 층 모두). 없으면 None."""
+        """``img-get`` 이 찾는 그림(두 층 모두 · 애니메이션 프레임 포함). 없으면 None."""
         for layer in (self.main, self.alt):
             for img in layer.images.values():
                 if img.hash == h:
                     return img
+                if img.anim is not None:
+                    for f in img.anim.frames:
+                        if f.hash == h:
+                            return f
         return None
 
     @property
@@ -762,7 +907,7 @@ class ImageEngine:
             img = layer.images.get(key[0])
             if vp is None or img is None:
                 return
-            out.append({"hash": img.hash, "row": absrow, "col": x, "cols": n, "rows": 1,
+            out.append({"hash": img.shown.hash, "row": absrow, "col": x, "cols": n, "rows": 1,
                         "z": vp.z, "x": 0, "y": 0, "src": list(src)})
             r0, c0 = corner.get(vp.uid, (absrow, x))
             corner[vp.uid] = (min(r0, absrow), min(c0, x))
@@ -782,7 +927,7 @@ class ImageEngine:
                 at = corner.get(root.uid)
                 if at is None:
                     continue
-                e = _clip_left({"hash": img.hash, "row": at[0] + dv, "col": at[1] + dh,
+                e = _clip_left({"hash": img.shown.hash, "row": at[0] + dv, "col": at[1] + dh,
                                 "cols": p.cols, "rows": p.rows, "z": p.z, "x": p.x_off,
                                 "y": p.y_off, "src": list(p.src)})
                 if e is not None:
@@ -872,12 +1017,18 @@ class ImageEngine:
             return None
         action = keys.get("a", "t")
         try:
-            if action in ("t", "T", "q"):
+            if action in ("t", "T", "q", "f"):
                 return self._transmit(keys, payload, ctx, action)
             if action == "p":
                 return self._put(keys, ctx)
             if action == "d":
                 self._delete(keys, ctx)
+                return None
+            if action == "a":
+                self._control(keys, ctx)
+                return None
+            if action == "c":
+                self._compose(keys, ctx)
                 return None
             raise GfxError("EINVAL", "unsupported action")
         except GfxError as e:
@@ -941,6 +1092,9 @@ class ImageEngine:
                 raise GfxError("ENOTSUP", "no graphics capable client")
             self._respond(keys, None)
             return None
+        if action == "f":
+            self._frame(keys, fmt, w, h, data, ctx)
+            return None
         img = self._store(keys, fmt, w, h, data, ctx.alt)
         if action == "T":
             return self._place(img, keys, ctx)
@@ -993,7 +1147,7 @@ class ImageEngine:
     def _free(self, layer: _Layer, iid: int) -> None:
         img = layer.images.pop(iid, None)
         if img is not None:
-            self.used -= img.nbytes
+            self.used -= img.held              # 애니메이션 프레임까지(``Image.held``)
         layer.placements = [p for p in layer.placements if p.image_id != iid]
         for k in [k for k in layer.virtual if k[0] == iid]:
             del layer.virtual[k]
@@ -1086,6 +1240,140 @@ class ImageEngine:
         else:
             self._respond(keys, GfxError("ENOTSUP", "no graphics capable client"), img)
         return None
+
+    # ── 애니메이션(a=f / a=a / a=c · 모듈 docstring ★ 애니메이션) ──
+    def _anim_target(self, layer: _Layer, keys: dict) -> Image:
+        """애니메이션 명령이 가리키는 그림(``i``/``I``). 없으면 ENOENT(kitty «Animation command refers
+        to non-existent image»). sixel 그림은 앱이 부를 id 가 없으므로 없는 것으로 본다."""
+        img = self._find(layer, keys) if (keys.get("i") or keys.get("I")) else None
+        if img is None or img.sixel:
+            raise GfxError("ENOENT", "animation command refers to non-existent image")
+        return img
+
+    @staticmethod
+    def _anim(img: Image) -> Anim:
+        if img.anim is None:
+            img.anim = Anim()
+        return img.anim
+
+    @staticmethod
+    def _pixels(img: Image, k: int) -> bytes:
+        """k 번 프레임의 RGBA. 뿌리가 PNG 면 ENOTSUP(서버는 PNG 픽셀을 풀지 않는다)."""
+        if k >= 2:
+            return img.anim.frames[k - 2].data
+        if img.fmt == 100:
+            raise GfxError("ENOTSUP", "PNG root frame pixels are not available")
+        return img.data if img.fmt == 32 else _rgb_to_rgba(img.data)
+
+    def _make_room(self, n: int, layer: _Layer, keep: int) -> None:
+        """``n`` 바이트가 더 든다 — 패널 예산은 **다른** 그림을 LRU 로 비워 만들고, 그래도 안 되거나
+        서버 전체 예산이 모자라면 ENOSPC(``_store`` 와 같은 규칙 · 애니메이션 중인 그림은 안 비운다)."""
+        if n <= 0:
+            return
+        while self.used + n > self.pane_limit:
+            victim = next(((lyr, iid) for lyr in (self.alt, self.main) for iid in lyr.images
+                           if not (lyr is layer and iid == keep)), None)
+            if victim is None:
+                raise GfxError("ENOSPC", "graphics memory exhausted")
+            self._free(*victim)
+            for lyr in (self.main, self.alt):
+                self._sweep(lyr)
+        if not self.budget.allows(n):
+            raise GfxError("ENOSPC", "graphics memory exhausted")
+
+    def _set_frame(self, layer: _Layer, img: Image, k: int, rgba: bytes) -> None:
+        """k 번 프레임을 ``rgba`` 로 갈아 끼운다(새 ``Image`` — 해시는 내용마다 새로 센다). 뿌리를
+        고치면 뿌리가 RGBA 가 된다(RGB 뿌리면 바이트가 는다 — 예산을 다시 잰다)."""
+        if k >= 2:
+            img.anim.frames[k - 2] = Image(img.id, img.number, 32, img.width, img.height, rgba)
+            return
+        self._make_room(len(rgba) - img.nbytes, layer, img.id)
+        self.used += len(rgba) - img.nbytes
+        layer.images[img.id] = Image(img.id, img.number, 32, img.width, img.height, rgba,
+                                     anim=img.anim)
+
+    def _frame(self, keys: dict, fmt: int, w: int, h: int, data: bytes, ctx: Ctx) -> None:
+        """``a=f`` — 프레임 하나를 만들거나(``r`` 없음) 고친다(``r`` = 있는 프레임)."""
+        layer = self.layer(ctx.alt)
+        img = self._anim_target(layer, keys)
+        if fmt == 100:
+            raise GfxError("ENOTSUP", "PNG animation frames are not supported")
+        W, H = img.width, img.height
+        if w > W or h > H:
+            raise GfxError("EINVAL", "frame data larger than image")
+        count = img.anim.count if img.anim is not None else 1
+        r = keys.get("r", 0)
+        edit = 1 <= r <= count                 # 없는 번호는 새 프레임이다(kitty 가 끝으로 당긴다)
+        if edit:
+            canvas = bytearray(self._pixels(img, r))
+        else:
+            if count >= MAX_FRAMES:
+                raise GfxError("ENOSPC", "too many animation frames")
+            c = keys.get("c", 0)
+            if c > count:
+                raise GfxError("EINVAL", "no such base frame")
+            canvas = bytearray(self._pixels(img, c)) if c else _fill(W, H, keys.get("Y", 0))
+        _blit(canvas, W, H, data, w, _BPP[fmt], 0, 0, keys.get("x", 0), keys.get("y", 0), w, h,
+              blend=keys.get("X", 0) != 1)
+        z = keys.get("z", 0)
+        anim = self._anim(img)
+        if edit:
+            self._set_frame(layer, img, r, bytes(canvas))
+            if z:
+                anim.gaps[r - 1] = max(z, 0)
+        else:
+            self._make_room(len(canvas), layer, img.id)
+            anim.frames.append(Image(img.id, img.number, 32, W, H, bytes(canvas)))
+            anim.gaps.append(max(z, 0) if z else DEFAULT_GAP)
+            self.used += len(canvas)
+        layer.images.move_to_end(img.id)       # LRU: 프레임을 받은 그림은 최근에 쓴 것
+        self._respond(keys, None, img)
+
+    def _control(self, keys: dict, ctx: Ctx) -> None:
+        """``a=a`` — 상태·반복·간격·지금 프레임. 성공엔 답하지 않는다(kitty). 없는 프레임 번호는
+        조용히 무시한다(kitty ``handle_animation_control_command``)."""
+        img = self._anim_target(self.layer(ctx.alt), keys)
+        anim = self._anim(img)
+        s = keys.get("s", 0)
+        if s in (1, 2, 3):
+            anim.state = s
+            anim.loop = 0
+        r, z = keys.get("r", 0), keys.get("z", 0)
+        if z and 1 <= r <= anim.count:
+            anim.gaps[r - 1] = max(z, 0)
+        v = keys.get("v", 0)
+        if v:
+            anim.max_loops = v - 1
+        c = keys.get("c", 0)
+        if 1 <= c <= anim.count:
+            anim.current = c
+
+    def _compose(self, keys: dict, ctx: Ctx) -> None:
+        """``a=c`` — ``r`` 프레임의 사각형을 ``c`` 프레임에 섞는다(오류는 kitty ``handle_compose_command``
+        와 같은 errno)."""
+        layer = self.layer(ctx.alt)
+        img = self._anim_target(layer, keys)
+        count = img.anim.count if img.anim is not None else 1
+        r, c = keys.get("r", 0), keys.get("c", 0)
+        if not 1 <= r <= count:
+            raise GfxError("ENOENT", "no such source frame")
+        if not 1 <= c <= count:
+            raise GfxError("ENOENT", "no such destination frame")
+        W, H = img.width, img.height
+        w, h = keys.get("w", 0) or W, keys.get("h", 0) or H
+        dx, dy, sx, sy = keys.get("x", 0), keys.get("y", 0), keys.get("X", 0), keys.get("Y", 0)
+        if dx + w > W or dy + h > H:
+            raise GfxError("EINVAL", "the destination rectangle is out of bounds")
+        if sx + w > W or sy + h > H:
+            raise GfxError("EINVAL", "the source rectangle is out of bounds")
+        if r == c and dx < sx + w and sx < dx + w and dy < sy + h and sy < dy + h:
+            raise GfxError("EINVAL", "source and destination rectangles overlap in one frame")
+        src = self._pixels(img, r)
+        dst = bytearray(self._pixels(img, c))
+        _blit(dst, W, H, src, W, 4, sx, sy, dx, dy, w, h, blend=keys.get("C", 0) != 1)
+        self._set_frame(layer, img, c, bytes(dst))
+        layer.images.move_to_end(img.id)
+        self._respond(keys, None, img)
 
     # ── sixel(S4 · ``sixelgfx`` 가 푼 RGBA 를 같은 저장소·배치 목록에) ──
     def put_sixel(self, w: int, h: int, data: bytes, ctx: Ctx, clip_rows: int = 0) -> tuple:
