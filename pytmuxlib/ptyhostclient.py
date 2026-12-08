@@ -58,6 +58,11 @@ class PtyHostClient:
         self._endpoint = None
         # 서버가 알림용으로 거는 콜백: on_tree_closed(pane_id, ok)  (ok: True/False/None)
         self.on_tree_closed = None
+        # tree 를 요청한 패널 중 host 가 `exit` 를 먼저 보낸 것(pytmux-727 갈래 2). host 는 한
+        # 패널에 대해 tree 닫기와 자연 종료 `exit` 중 **하나만** 낸다 — exit 가 보였다면 그
+        # 패널은 tree 전에 스스로 끝났다. 옛(727 시기) host 는 그때 ok=None 으로 답하므로
+        # 여기서 False(«셸만 끝났다»)로 읽어 알림을 낸다. 새 host 는 bool 로 답한다.
+        self._exit_before_tree: set[int] = set()
         self.prev_owner_alive = None             # 직전 host 소유자 생존(list_reply, R5)
 
     async def connect(self, endpoint: str, token: str | None = None):
@@ -154,16 +159,24 @@ class PtyHostClient:
         elif op == "tree_closed":
             pane = int(msg["pane"])
             _UNCONFIRMED_TREE.get(self._endpoint, {}).pop(pane, None)
+            ok = msg.get("ok")
+            if pane in self._exit_before_tree:
+                self._exit_before_tree.discard(pane)
+                if ok is None:
+                    ok = False
             cb = self.on_tree_closed
             if cb is not None:
-                cb(pane, msg.get("ok"))
+                cb(pane, ok)
         elif op == "spawned":
             pane = int(msg["pane"])
+            self._exit_before_tree.discard(pane)
             self._tree_pane[pane] = bool(msg.get("tree", False))
             self._pid[pane] = int(msg.get("pid", -1))
             self._alive.add(pane)
         elif op == "exit":
             pane = int(msg["pane"])
+            if pane in _UNCONFIRMED_TREE.get(self._endpoint, {}):
+                self._exit_before_tree.add(pane)     # tree 요청이 이 exit 와 엇갈렸다(727)
             self._exit[pane] = msg.get("status")
             self._alive.discard(pane)
             cb = self._cb.get(pane)
@@ -220,9 +233,12 @@ class PtyHostClient:
     def send_input(self, pane_id, data: bytes):
         self._send(proto.encode_data(int(pane_id), data))
 
-    def resize(self, pane_id, cols, rows, *, switch=None):
+    def resize(self, pane_id, cols, rows, *, switch=None, pixels=None):
         msg = {"op": "resize", "pane": int(pane_id),
                "cols": int(cols), "rows": int(rows)}
+        if pixels:
+            # 셀 픽셀 크기를 아는 클라가 있을 때만(pytmux-793 S2) — 옛 host 는 칸을 모르고 버린다.
+            msg["px"] = [int(pixels[0]), int(pixels[1])]
         if switch is not None:
             msg["switch"] = switch
         self._send(proto.encode_json(msg))
@@ -239,6 +255,9 @@ class PtyHostClient:
         미확인 집합은 **엔드포인트별 모듈 전역**이다 — host 링크가 끊기면 서버가 새
         PtyHostClient 를 만들므로 인스턴스에 두면 재연결에서 사라진다."""
         pane_id = int(pane_id)
+        if pane_id in self._exit and pane_id not in self._alive:
+            # exit 는 이미 받았는데 서버가 아직 그 패널을 은퇴시키기 전에 close-tab 이 왔다(727).
+            self._exit_before_tree.add(pane_id)
         _UNCONFIRMED_TREE.setdefault(self._endpoint, {})[pane_id] = time.monotonic()
         self.signal(pane_id, "tree")
 
@@ -415,9 +434,9 @@ class _RemotePtyProcess(pty_backend.PtyProcess):
         self.client.send_input(self.pane_id, data)
         return len(data)
 
-    def set_winsize(self, rows: int, cols: int, *, switch=None) -> None:
+    def set_winsize(self, rows: int, cols: int, pixels=None, *, switch=None) -> None:
         self.cols, self.rows = cols, rows
-        self.client.resize(self.pane_id, cols, rows, switch=switch)
+        self.client.resize(self.pane_id, cols, rows, switch=switch, pixels=pixels)
 
     def terminate(self) -> None:
         self.client.signal(self.pane_id, "terminate")

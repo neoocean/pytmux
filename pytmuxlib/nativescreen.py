@@ -24,7 +24,7 @@ import re
 import time
 import unicodedata
 from collections import defaultdict, deque
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 # 색/모드/charset 룩업 테이블·wcwidth 는 자작 인라인 모듈(vtconst)에서 가져온다
 # (M4b: pyte 완전 은퇴). cs/g/mo 는 한 상수 네임스페이스(vtconst)를 세 갈래로 별칭한
@@ -140,6 +140,9 @@ class Char(NamedTuple):
     ul_kind: int = 0
     ul_color: str = "default"
     dim: bool = False
+    # pytmux-783: OSC 8 하이퍼링크 주소(없으면 None). 와이어 키 `ln`. SGR 과 **독립**이다 —
+    # SGR 0 이 지우지 않고(`select_graphic_rendition`), 소거 셀은 물려받지 않는다(`_erase_char`).
+    link: Optional[str] = None
 
 
 class Cursor:
@@ -199,6 +202,26 @@ class _NativeBase:
         # BCE draw/linefeed 소프트랩 태깅·폭축소 autowrap 가드 상태.
         self._drawing = False
         self._wrap_guard_until = 0.0
+        # 이 화면이 **위로 스크롤한 줄 수**(단조 증가 — pytmux-793). 그림 배치가 이 값을
+        # 앵커로 쓴다(kittygfx 모듈 docstring). 스크롤백 deque 의 길이는 maxlen 에서 멈추므로
+        # 그 대신 쓸 수 없다.
+        self.scrolled = 0
+        # ED 2/3 을 패널에 알리는 훅(그림 배치를 지운다) — 안 꽂혀 있으면 무동작.
+        self.on_erase_display = None
+        # 글·지우기가 덮은 사각형을 알리는 훅 ``(절대 줄0, 절대 줄1, 열0, 열1)`` — 반열린 구간 ·
+        # 절대 줄 = ``scrolled + y``(pytmux-793 후속: sixel 은 덮이면 지운다 — tmux
+        # ``image_check_area``). ⛔ 패널은 **sixel 배치가 있을 때만** 꽂는다 — ``draw`` 는 출력의
+        # 뜨거운 길이라 평소 비용은 속성 하나 읽기뿐이어야 한다.
+        self.on_overwrite = None
+        # 역스크롤(RI 가 영역 맨 윗줄에서 · SD)을 알리는 훅 ``(top, bottom, n)`` — 화면 줄.
+        self.on_scroll_down = None
+        # 카운터를 안 올리는 영역 안 위로 밀기(DL — 커서 줄 ~ 영역 바닥)를 알리는 훅
+        # ``(top, bottom, n)`` — 화면 줄. IL 은 같은 범위의 역스크롤이라 ``on_scroll_down`` 을 탄다.
+        self.on_scroll_up_region = None
+        # **화면 전체가 아닌** 영역이 위로 한 줄 스크롤했음(LF·SU — 카운터는 이미 올랐다)을
+        # 알리는 훅 ``(top, bottom, 1)`` — 영역 밖 줄은 안 움직였으니 그림 배치를 되돌려 세운다
+        # (pytmux-793 후속 4회차 · kittygfx ``region_scroll_up``).
+        self.on_region_scroll_up = None
         self.reset()
         self.mode = set(_DEFAULT_MODE)
         self.margins = None
@@ -381,12 +404,32 @@ class _NativeBase:
                  and time.monotonic() < self._wrap_guard_until)
         if guard:
             self.mode.discard(mo.DECAWM)
+        hook = self.on_overwrite
+        if hook is not None:
+            x0, a0 = self.cursor.x, self.scrolled + self.cursor.y
         try:
             self._draw_impl(data)
         finally:
             if guard:
                 self.mode.add(mo.DECAWM)
             self._drawing = False
+        if hook is not None:
+            self._report_drawn(hook, a0, x0, self.scrolled + self.cursor.y, self.cursor.x)
+
+    def _report_drawn(self, hook, a0: int, x0: int, a1: int, x1: int) -> None:
+        """``draw`` 한 번이 쓴 칸들(시작 커서 → 끝 커서 · 절대 줄)을 사각형 셋 이하로 알린다.
+        줄을 넘겨 쓴 경우 첫 줄은 ``x0`` 부터 끝까지 · 가운데 줄은 통째 · 마지막 줄은 ``x1`` 앞까지."""
+        cols = self.columns
+        if a1 <= a0:
+            lo, hi = min(x0, x1), max(x0, x1)
+            if hi == lo:
+                hi = lo + 1               # 끝 열에 멈춰 같은 칸을 덮어쓴 경우(DECAWM 꺼짐)
+            hook(a0, a0 + 1, lo, min(hi, cols))
+            return
+        hook(a0, a0 + 1, x0, cols)
+        if a1 - a0 > 1:
+            hook(a0 + 1, a1, 0, cols)
+        hook(a1, a1 + 1, 0, max(1, min(x1, cols)))
 
     def _base_cell(self):
         """커서 **바로 앞**의 밑글자 셀 — `(줄, x)`. 없으면 `None`.
@@ -574,6 +617,9 @@ class _NativeBase:
             for y in range(top, bottom):
                 self.buffer[y] = self.buffer[y + 1]
             self.buffer.pop(bottom, None)
+            self.scrolled += 1
+            if self.on_region_scroll_up is not None and (top or bottom != self.lines - 1):
+                self.on_region_scroll_up(top, bottom, 1)
         else:
             self.cursor_down()
 
@@ -584,6 +630,8 @@ class _NativeBase:
             for y in range(bottom, top, -1):
                 self.buffer[y] = self.buffer[y - 1]
             self.buffer.pop(top, None)
+            if self.on_scroll_down is not None:
+                self.on_scroll_down(top, bottom, 1)
         else:
             self.cursor_up()
 
@@ -654,6 +702,9 @@ class _NativeBase:
                 if y + count <= bottom and y in self.buffer:
                     self.buffer[y + count] = self.buffer[y]
                 self.buffer.pop(y, None)
+            if self.on_scroll_down is not None:      # 그림 배치도 함께 내린다(pytmux-793)
+                self.on_scroll_down(self.cursor.y, bottom,
+                                    min(count, bottom - self.cursor.y + 1))
             self.carriage_return()
 
     def delete_lines(self, count=None) -> None:
@@ -674,6 +725,9 @@ class _NativeBase:
                     #    `insert_lines` 는 내림차순이라 대상 행을 먼저 pop 하고
                     #    지나가므로 같은 손이 없다.
                     self.buffer.pop(y, None)
+            if self.on_scroll_up_region is not None:  # 그림 배치도 함께 올린다(pytmux-793)
+                self.on_scroll_up_region(self.cursor.y, bottom,
+                                         min(count, bottom - self.cursor.y + 1))
             self.carriage_return()
 
     # ── 삽입/삭제/소거(문자) ────────────────────────────────────────────────
@@ -689,6 +743,9 @@ class _NativeBase:
                 line[x + count] = line[x]
             line.pop(x, None)
         self._break_row_edge(line)   # 화면 밖으로 뒤칸이 밀려난 앞칸
+        # 그 줄 전체를 덮인 것으로 알린다(tmux 의 ICH 는 ``image_redraw_area(0, cy, sx, 1)`` —
+        # 그 줄에 걸친 sixel 을 지운다 · kitty 배치는 훅이 안 건드린다 · pytmux-793).
+        self._report_erased(self.cursor.y, self.cursor.y + 1, 0, self.columns)
 
     def delete_characters(self, count=None) -> None:
         self.dirty.add(self.cursor.y)
@@ -705,13 +762,19 @@ class _NativeBase:
             else:
                 line.pop(x, None)
         self._break_row_edge(line)   # 오른쪽이 비면서 뒤칸을 잃은 앞칸
+        self._report_erased(self.cursor.y, self.cursor.y + 1, 0, self.columns)   # ICH 와 같다
 
     # BCE: 소거 셀 속성은 배경/전경/반전만 보존(글자 장식은 버림) — model._BCEMixin.
     def _erase_char(self) -> Char:
         return self.cursor.attrs._replace(
             data=" ", bold=False, italics=False, underscore=False,
             strikethrough=False, blink=False, ul_kind=0, ul_color="default",
-            dim=False)
+            dim=False, link=None)   # 지운 칸은 링크가 아니다(pytmux-783)
+
+    def set_link(self, url) -> None:
+        """OSC 8 — 펜에 링크를 건다(``None`` = 끝). 다음에 찍는 글자부터 붙는다(pytmux-783)."""
+        if self.cursor.attrs.link != url:
+            self.cursor.attrs = self.cursor.attrs._replace(link=url)
 
     def _break_wide_pair(self, line, x: int) -> None:
         """열 ``x`` 를 건드리기 **전에**, 그 자리를 물고 있는 폭 2 문자 쌍을 공백
@@ -793,17 +856,27 @@ class _NativeBase:
         line = self.buffer[self.cursor.y]
         self._erase_span(line, self.cursor.x, self.cursor.x + count,
                          self._erase_char())
+        self._report_erased(self.cursor.y, self.cursor.y + 1,
+                            self.cursor.x, self.cursor.x + count)
+
+    def _report_erased(self, y0: int, y1: int, x0: int, x1: int) -> None:
+        """지운 사각형(화면 줄 ``[y0, y1)`` × 열 ``[x0, x1)``)을 ``on_overwrite`` 에 알린다."""
+        hook = self.on_overwrite
+        if hook is not None and y1 > y0:
+            hook(self.scrolled + y0, self.scrolled + y1, max(0, x0), min(x1, self.columns))
 
     def erase_in_line(self, how=0, private=False) -> None:
         self.dirty.add(self.cursor.y)
         line = self.buffer[self.cursor.y]
         blank = self._erase_char()
         if how == 0:
-            self._erase_span(line, self.cursor.x, self.columns, blank)
+            span = (self.cursor.x, self.columns)
         elif how == 1:
-            self._erase_span(line, 0, self.cursor.x + 1, blank)
+            span = (0, self.cursor.x + 1)
         else:
-            self._erase_span(line, 0, self.columns, blank)
+            span = (0, self.columns)
+        self._erase_span(line, span[0], span[1], blank)
+        self._report_erased(self.cursor.y, self.cursor.y + 1, *span)
 
     def erase_in_display(self, how=0, *args, **kwargs) -> None:
         if how == 0:
@@ -821,7 +894,11 @@ class _NativeBase:
             for x in list(line):
                 line[x] = blank
         if how == 0 or how == 1:
+            if interval:
+                self._report_erased(interval.start, interval.stop, 0, self.columns)
             self.erase_in_line(how)
+        elif how in (2, 3) and self.on_erase_display is not None:
+            self.on_erase_display(how)
 
     # ── 탭스톱 ──────────────────────────────────────────────────────────────
     def set_tab_stop(self) -> None:
@@ -905,15 +982,21 @@ class _NativeBase:
         for y in range(top, bottom):
             self.buffer[y] = self.buffer[y + 1]
         self.buffer.pop(bottom, None)
+        self.scrolled += 1
+        if self.on_region_scroll_up is not None and (top or bottom != self.lines - 1):
+            self.on_region_scroll_up(top, bottom, 1)
 
     def scroll_down(self, count=None) -> None:
         count = count or 1
         top, bottom = self.margins or Margins(0, self.lines - 1)
         self.dirty.update(range(self.lines))
-        for _ in range(min(count, bottom - top + 1)):
+        n = min(count, bottom - top + 1)
+        for _ in range(n):
             for y in range(bottom, top, -1):
                 self.buffer[y] = self.buffer[y - 1]
             self.buffer.pop(top, None)
+        if self.on_scroll_down is not None and n > 0:
+            self.on_scroll_down(top, bottom, n)
 
     # ── 기타 ────────────────────────────────────────────────────────────────
     def bell(self, *args) -> None:
@@ -927,14 +1010,19 @@ class _NativeBase:
 
     def select_graphic_rendition(self, *attrs: int) -> None:
         replace: dict = {}
+        # ⚠ SGR 0 은 링크를 **안 지운다**(OSC 8 은 SGR 과 독립 — xterm·VTE·kitty 동일).
+        #   `ls --hyperlink` 가 링크 안에서 색을 리셋한다.
+        link = self.cursor.attrs.link
         if not attrs or attrs == (0,):
-            self.cursor.attrs = self.default_char
+            self.cursor.attrs = (self.default_char if link is None
+                                 else self.default_char._replace(link=link))
             return
         attrs_list = list(reversed(attrs))
         while attrs_list:
             attr = attrs_list.pop()
             if attr == 0:
                 replace.update(self.default_char._asdict())
+                replace["link"] = link
             elif attr in g.FG_ANSI:
                 replace["fg"] = g.FG_ANSI[attr]
             elif attr in g.BG:
@@ -994,9 +1082,14 @@ class _NativeBase:
                     pass
         self.cursor.attrs = self.cursor.attrs._replace(**replace)
 
+    # DA1 응답 글을 고르는 훅 — 패널이 꽂는다(pytmux-793 S4 · ``Pane._da1``: sixel 을 그릴 클라가
+    # 붙어 있을 때만 ``;4`` 를 광고한다). 안 꽂힌 화면(시험·리플레이)은 종전 그대로 VT102.
+    da1_reply = None
+
     def report_device_attributes(self, mode=0, **kwargs) -> None:
         if mode == 0 and not kwargs.get("private"):
-            self.write_process_input("\x1b[?6c")
+            fn = self.da1_reply
+            self.write_process_input(fn() if fn is not None else "\x1b[?6c")
 
     def report_device_status(self, mode) -> None:
         if mode == 5:

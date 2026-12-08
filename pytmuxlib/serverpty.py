@@ -261,6 +261,14 @@ class ServerPtyMixin:
     def _attach_reader(self, pane: Pane) -> None:
         """패널 PTY 의 읽기를 시작한다(on_data/on_eof 는 이벤트 루프 스레드에서 호출)."""
         self._stop_pane_feed(pane)   # 재attach 시 이전 드레인 잔여 상태 초기화
+        # kitty 그래픽 질의 정직(pytmux-793 S2): «그릴 클라가 있나»를 서버가 답한다. 출력을
+        # 읽는 패널은 전부 여기를 지나므로(spawn·host·재시작 복원·respawn) 한 자리에 꽂는다.
+        pane.gfx_display_ok = self._gfx_display_ok
+        # 자동 재생 시계(pytmux-793 후속 6회차) — 같은 이유로 여기 한 자리. 재시작 복원으로 이미
+        # 애니메이션을 쥔 패널은 곧바로 올린다(복원 뒤엔 APC 가 안 와 깨울 자리가 없다).
+        pane.gfx_anim_wake = self._gfx_anim_wake
+        if pane.gfx is not None and pane.gfx.has_anim:
+            self._gfx_anim_wake(pane)
         pty = pane.pty
         options = {}
         if isinstance(pty, _RemotePtyProcess):
@@ -770,8 +778,6 @@ class ServerPtyMixin:
         pane.feed(data)
         pane._fed_bytes += len(data)
         pane._activity = True
-        if b"\x07" in data:
-            pane._bell = True
         # bracketed paste 모드 추적(내부 앱의 DECSET 2004)
         if b"\x1b[?2004h" in data:
             pane.bracketed = True

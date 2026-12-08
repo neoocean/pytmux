@@ -116,6 +116,12 @@ class RemoteLink:
         self._status_push_at: float = 0.0
         self._status_push_task = None
         self._status_pending = None      # None | "v"(보는 클라) | "b"(전체 방송)
+        # kitty 그림 메타 캐시(pytmux-793 S3): 해시 → 상류가 보낸 `img-put` 메시지. 상류는 이 링크를
+        # **클라 하나**로 보고 메타를 해시당 한 번만 보낸다 — 그런데 링크 하나가 하류 클라 여럿을
+        # 먹이고, 나중에 원격 보기로 들어온 클라는 그 한 번을 못 받았다. 그래서 하류가 메타를 쥐고
+        # `img-place` 를 넘길 때 그 클라가 아직 모르는 해시의 `img-put` 을 앞에 붙인다
+        # (`_relay_img_frames`). 상한 `_REMOTE_IMG_META_MAX`(오래된 것부터 버린다).
+        self.img_meta: dict = {}
 
 
 # 원격 탭을 보는 동안 업스트림으로 릴레이하는 cmd action 화이트리스트.
@@ -324,7 +330,51 @@ def _relay_frame_ok(t, msg: dict) -> bool:
     if t == "content":
         pane = msg.get("pane")
         return isinstance(pane, int) and not isinstance(pane, bool)
+    if t in _IMG_FRAMES:
+        return _img_frame_ok(t, msg)
     return True
+
+
+# kitty 그림 중계(pytmux-793 S3) — 상류 `img-*` 의 모양 상한. 상류는 신뢰불가라(위 머리말)
+# 클라가 쓰는 칸을 경계에서 잰다. 값은 정본 상한(`kittygfx`)과 같은 자릿수로 두되 **코어가
+# kittygfx 를 import 하지 않게** 여기 따로 적는다(블록 상한과 같은 관례): 해시는 우리 형식이
+# 32자 hex 다(여유 64) · 그림 한 변 4096 · 한 장 64MiB · 화면당 배치 1024 · 조각 64KiB 의 base64.
+_IMG_FRAMES = ("img-put", "img-place", "img-data")
+_REMOTE_IMG_HASH_MAX = 64
+_REMOTE_IMG_SIDE_MAX = 4096
+_REMOTE_IMG_BYTES_MAX = 64 << 20
+_REMOTE_IMG_PLACEMENTS_MAX = 1024
+_REMOTE_IMG_CHUNK_B64_MAX = (64 * 1024 + 2) // 3 * 4
+_REMOTE_IMG_META_MAX = 1024
+
+
+def _is_int(v, lo: int, hi: int) -> bool:
+    return type(v) is int and lo <= v <= hi
+
+
+def _img_hash_ok(h) -> bool:
+    return isinstance(h, str) and 0 < len(h) <= _REMOTE_IMG_HASH_MAX and h.isascii() \
+        and h.isalnum()
+
+
+def _img_frame_ok(t, msg: dict) -> bool:
+    if t == "img-data":
+        data = msg.get("data")
+        return (_img_hash_ok(msg.get("hash"))
+                and _is_int(msg.get("total"), 0, _REMOTE_IMG_BYTES_MAX)
+                and _is_int(msg.get("off"), 0, _REMOTE_IMG_BYTES_MAX)
+                and isinstance(data, str) and len(data) <= _REMOTE_IMG_CHUNK_B64_MAX)
+    if not _is_int(msg.get("pane"), -(1 << 62), 1 << 62):
+        return False
+    if t == "img-put":
+        return (_img_hash_ok(msg.get("hash"))
+                and _is_int(msg.get("w"), 1, _REMOTE_IMG_SIDE_MAX)
+                and _is_int(msg.get("h"), 1, _REMOTE_IMG_SIDE_MAX)
+                and _is_int(msg.get("size"), 0, _REMOTE_IMG_BYTES_MAX)
+                and type(msg.get("fmt")) is int)
+    pls = msg.get("placements")
+    return (isinstance(pls, list) and len(pls) <= _REMOTE_IMG_PLACEMENTS_MAX
+            and all(isinstance(p, dict) and _img_hash_ok(p.get("hash")) for p in pls))
 
 
 # 상류가 보내는 트랜스크립트 꼬리의 상한. **상류를 믿고 그대로 흘리면 안 된다** —
@@ -968,11 +1018,18 @@ class ServerRemoteMixin:
         # 않으면 업스트림이 `blocks` 를 안 보내고, 원격 탭을 보는 네이티브 클라는
         # 로컬 탭에서만 블록이 보이는 비대칭을 겪는다. 광고는 **플러그인이 기여**하므로
         # `blocks/` 를 지우면 이 키가 사라져 링크 바이트도 종전 그대로다
-        # (delete-to-disable 이 ssh 링크까지 간다). 값이 비면 키를 안 싣는다 —
-        # 구 업스트림은 모르는 키를 무시하지만, 안 싣는 편이 계약이 더 또렷하다.
+        # (delete-to-disable 이 ssh 링크까지 간다). 코어의 `img` 가 늘 실리므로(아래)
+        # 키도 늘 있다 — 구 업스트림은 모르는 능력 낱말을 무시한다.
         caps = featurecalls_life.upstream_caps()
-        if caps:
-            hello["caps"] = caps
+        # kitty 그림(pytmux-793 S3): 원격 보기의 그림은 상류가 보내고 우리가 중계한다
+        # (`_relay_img_frame`). 코어 기능이라 기능 기여가 아니라 여기서 싣는다. 셀 픽셀 크기도
+        # 알면 싣는다 — 상류가 배치 셀 수·`TIOCSWINSZ` 픽셀을 이 세션의 GUI 값으로 센다(보는 클라의
+        # resize 릴레이가 이후 값을 고친다).
+        caps = sorted(set(caps) | {"img"})
+        hello["caps"] = caps
+        px = self._session_cell_px(sess)
+        if px is not None:
+            hello["cw"], hello["ch"] = px
         if tok:
             hello["token"] = tok
         try:
@@ -1421,6 +1478,10 @@ class ServerRemoteMixin:
                     # 악성/침해 원격이 relay 하는 손상 프레임(누락 pane/rows 등)을
                     # 다운스트림 클라가 무가드로 소비하면 KeyError→reader 워커 종료→
                     # 클라 앱 크래시(M1). 신뢰경계에서 필수 shape 를 검증해 드롭한다.
+                    continue
+                if t in _IMG_FRAMES:
+                    # kitty 그림(pytmux-793 S3) — 클라별 메타 알림이 필요해 따로 간다.
+                    await self._relay_img_frame(link, t, msg, req_token)
                     continue
                 if t == "blocks":
                     # shape 통과 뒤 **항목 안**까지 정규화한다(_sanitize_blocks docstring).
@@ -1902,6 +1963,69 @@ class ServerRemoteMixin:
             msg = dict(msg, _req_token=id(client))
         try:
             self._spawn(self._link_write(link, msg), "link_write")
+        except (OSError, ConnectionError):
+            return False
+        return True
+
+    # ---- kitty 그림 중계(pytmux-793 S3) ----
+    # 원격 보기 클라는 상류의 패널을 본다(id 재작성 없음 — 모듈 머리말). 그래서 상류의 `img-*` 를
+    # 그대로 넘기면 클라 산수(`row - top`)도 그대로 맞는다. 하류가 더하는 것은 둘이다:
+    #   ① 메타 알림을 **클라별로** — 상류는 링크를 클라 하나로 보고 해시당 한 번만 `img-put` 을
+    #      보낸다. 하류는 그것을 `link.img_meta` 에 쥐고, `img-place` 를 넘길 때 그 클라가 아직 모르는
+    #      해시의 메타를 앞에 붙인다(나중에 들어온 클라·두 번째 클라도 그림을 청할 수 있게).
+    #   ② `img-get` 회신 경로 — 클라의 청구를 `_req_token=id(client)` 를 실어 상류로 보내고, 상류가
+    #      되돌려 준 표식으로 `img-data` 를 그 클라 하나에만 넘긴다(옛 상류가 표식을 안 돌려주면
+    #      광고한 보는 클라 전체로 간다 — 클라는 자기가 안 청한 조각을 버린다).
+    # ⚠ 링크는 상류에 `img` 를 **늘** 광고한다(`remote_attach`). 그래서 상류의 kitty 질의 정직은
+    #   «하류에 그릴 클라가 실제로 보고 있나» 까지는 모른다 — 링크가 붙어 있으면 «그릴 수 있다» 로
+    #   답한다(능력을 hello 뒤에 바꾸는 메시지가 없다 · 알려진 틈 — pytmux-793 S3 보고).
+    async def _relay_img_frame(self, link: RemoteLink, t: str, msg: dict, req_token) -> None:
+        if t == "img-put":
+            meta = link.img_meta
+            meta.pop(msg["hash"], None)
+            meta[msg["hash"]] = msg
+            while len(meta) > _REMOTE_IMG_META_MAX:
+                meta.pop(next(iter(meta)))
+        for c in list(self.clients):
+            if c.remote_view != link.host or "img" not in getattr(c, "caps", ()):
+                continue
+            if req_token is not None and id(c) != req_token:
+                continue
+            announced = c._img_announced
+            frames = []
+            if t == "img-put":
+                if msg["hash"] in announced:
+                    continue
+                announced.add(msg["hash"])
+                frames.append(frame_msg(msg))
+            elif t == "img-place":
+                for pl in msg["placements"]:
+                    h = pl["hash"]
+                    if h not in announced and h in link.img_meta:
+                        announced.add(h)
+                        frames.append(frame_msg(link.img_meta[h]))
+                frames.append(frame_msg(msg))
+            else:
+                frames.append(frame_msg(msg))
+            try:
+                await self._send_frames_to(c, frames)
+            except (OSError, ConnectionError):
+                pass
+
+    def remote_relay_img_get(self, client, msg) -> bool:
+        """원격 보기 클라의 `img-get` 을 상류로(회신 표식을 실어). 광고 안 한 클라는 아무것도
+        안 보낸다(True — 로컬 처리로 폴백할 일도 없다). 링크가 없으면 False(호출부가 로컬 처리)."""
+        if "img" not in getattr(client, "caps", ()):
+            return True
+        link = self._remote_link_for(client)
+        if link is None:
+            return False
+        h = msg.get("hash")
+        if not _img_hash_ok(h):
+            return True
+        try:
+            self._spawn(self._link_write(
+                link, {"t": "img-get", "hash": h, "_req_token": id(client)}), "link_write")
         except (OSError, ConnectionError):
             return False
         return True

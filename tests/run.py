@@ -258,6 +258,11 @@ os.environ["PYTMUX_TOKEN_SYNC_URL"] = "https://127.0.0.1:9"
 # 실 Claude Code 토큰으로 부른다. 시험 서버가 그 토큰을 읽고 바깥으로 나가지 않게 끈다 —
 # 그 경로를 재는 시험은 `usageapi` 함수를 주입 인자(opener·keychain·cfg_dir)로 직접 부른다.
 os.environ["PYTMUX_CLAUDE_USAGE_API"] = "0"
+# 그 스위치는 API 만 끈다 — 그러면 서버는 **숨은 실 `claude` 프로브**(usageprobe)로 폴백해
+# 사용자의 실 계정을 불렀다(pytmux-841 · 블랙박스 서버 기동 ~20초 뒤). 그 프로브도 끈다.
+# 프로브를 재는 시험은 `usageprobe._open_session`/`query_usage` 를 가짜로 갈아 끼워 잰다
+# (가짜 백엔드로 진짜 `_open_session` 을 부르는 시험만 그 자리에서 이 스위치를 잠깐 연다).
+os.environ["PYTMUX_CLAUDE_USAGE_PROBE"] = "0"
 
 # 같은 위생 축(pytmux-791): 서버가 띄우는 셸에 셸 통합(OSC 133·7)을 **기본으로** 싣게 됐다.
 # 시험 패널의 실 셸이 그것을 내면 블록·cwd·접기 시험의 「셸이 아무 표시도 안 낸다」 전제가

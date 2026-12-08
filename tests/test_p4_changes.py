@@ -237,7 +237,8 @@ async def test_live_screen_flow():
                            "err": None,
                            "rows": [
                                {"change": "58585", "when": "2026/06/12 23:23",
-                                "user": "woojinkim", "client": "o", "desc": "첫째"},
+                                "user": "woojinkim", "client": "o",
+                                "desc": "첫째\t탭"},
                                {"change": "58584", "when": "2026/06/12 23:17",
                                 "user": "woojinkim", "client": "o", "desc": "둘째"}]})
             top = await wait_mounted(pilot, "ChangesScreen")
@@ -245,6 +246,14 @@ async def test_live_screen_flow():
             assert app.view._cells, "목록 화면 합성 실패"
             view = top._view
             assert view._sel == 0
+            # 설명의 탭은 **칸 기준으로 펴서** 그린다(35-p4-describe 결함 · 2026-12-08).
+            # 탭을 남기면 앱의 제어문자 필터가 `␉` 로 그린다 — 그리는 줄 그 자체를 잰다.
+            from pytmuxlib.clientutil import neutralize_controls
+            row0 = "".join(s.text for s in view.render_line(0))
+            assert "\t" not in row0, repr(row0)
+            assert "\u2409" not in neutralize_controls(row0), repr(row0)
+            # `첫째`(4칸) 뒤 탭은 다음 8칸 정지까지 4칸 — 글자 수로 세면 6칸이 된다.
+            assert "첫째    탭" in row0, repr(row0)
             # ② ↓ 이동 — 하이라이트가 둘째 행으로.
             await pilot.press("down")
             await wait_until(pilot, lambda: view._sel == 1)
@@ -268,6 +277,13 @@ async def test_live_screen_flow():
             at = next(i for i, ln in enumerate(lines)
                       if ln.startswith("Affected files"))
             assert set(lines[at - 1]) == {"─"}, lines[max(0, at - 3):at + 1]
+            # `p4 describe` 는 설명 줄마다 탭을 붙인다 — 그 탭이 `␉` 로 찍히면 안 된다
+            # (35-p4-describe 결함). 메시지 → fill → 뷰 → **그리는 줄**까지 잰다.
+            assert not any("\t" in ln for ln in lines), lines
+            assert " " * 8 + "둘째 상세" in lines, lines
+            drawn = ["".join(s.text for s in pop._view.render_line(y))
+                     for y in range(len(lines))]
+            assert not any("\u2409" in neutralize_controls(d) for d in drawn), drawn
             # ⑤ Esc → 팝업만 닫히고 목록으로.
             await pilot.press("escape")
             await wait_until(

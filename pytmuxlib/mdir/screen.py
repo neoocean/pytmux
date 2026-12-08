@@ -20,6 +20,7 @@ Mdir III 3.10(1998, 최정한) 실물 재현(archive.org 원본 배포판·스�
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import time
 
@@ -79,13 +80,19 @@ def _sane_entries(entries) -> list:
 # #00aaaa**. 확장자색은 매뉴얼·BLACK.COL 과 동일(EXE 밝은초록·COM 밝은하늘·
 # BAT 노랑·압축 밝은자홍). 커서 선택막대는 고정색이 아니라 **항목 본래 색의
 # 반전**(_cursor_style) — 디렉토리 위에선 붉은 막대, 태그 위에선 노란 막대.
+# 값 정본 = 언어 중립 스펙 pytmuxlib/spec/row_tags.json (pytmux-779). GUI 픽스처 생성기
+# (`client/scripts/gen_row_tags.py`)는 이 모듈이 아니라 그 파일을 읽는다.
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       "spec", "row_tags.json"), encoding="utf-8") as _fp:
+    _ROW_SPEC = json.load(_fp)
+_ROW = _ROW_SPEC["tags"]
 _CYAN = "#00aaaa"                                            # Mdir 시그니처 크롬색
-_TXT = Style(color="#aaaaaa", bgcolor="#000000")            # 일반 파일(회백)
-_DIR = Style(color="#ff5555", bgcolor="#000000", bold=True)  # 디렉토리(붉은색)
-_UP = Style(color="#ffffff", bgcolor="#000000", bold=True)   # [ Up-Dir ]
-_HID = Style(color="#aa00aa", bgcolor="#000000")             # 숨은파일(보라)
-_DRIVE = Style(color="#ffaa00", bgcolor="#000000", bold=True)  # [-C-] 드라이브 항목
-_TAG = Style(color="#ffff55", bgcolor="#000000", bold=True)  # 태그(선택)된 항목
+_TXT = Style(color=_ROW["text"], bgcolor="#000000")            # 일반 파일(회백)
+_DIR = Style(color=_ROW["dir"], bgcolor="#000000", bold=True)  # 디렉토리(붉은색)
+_UP = Style(color=_ROW["updir"], bgcolor="#000000", bold=True)   # [ Up-Dir ]
+_HID = Style(color=_ROW["hidden"], bgcolor="#000000")             # 숨은파일(보라)
+_DRIVE = Style(color=_ROW["drive"], bgcolor="#000000", bold=True)  # [-C-] 드라이브 항목
+_TAG = Style(color=_ROW["tagged"], bgcolor="#000000", bold=True)  # 태그(선택)된 항목
 _BAR = Style(color="#ffffff", bgcolor=_CYAN)                 # 상/하단 시안 바(실측)
 _BAR_HI = Style(color="#ffff55", bgcolor=_CYAN, bold=True)   # 바 위 강조(시계·키)
 _SEP = Style(color=_CYAN, bgcolor="#000000")                 # 구분선·열 구분 │(시안)
@@ -94,11 +101,11 @@ _ERR = Style(color="#ff5555", bgcolor="#000000", bold=True)
 
 # 확장자별 색(원조: EXE=밝은초록 COM=밝은하늘 BAT/BTM=노랑 압축=밝은자홍).
 _EXT_COLORS = {
-    "exe": "#55ff55", "com": "#55ffff",
-    "bat": "#ffff55", "btm": "#ffff55", "cmd": "#ffff55", "sh": "#ffff55",
+    "exe": _ROW["exe"], "com": _ROW["com"],
+    "bat": _ROW["script"], "btm": _ROW["script"], "cmd": _ROW["script"], "sh": _ROW["script"],
 }
 from .listing import ARCHIVE_EXTS as _ARCHIVE_EXTS   # 한 벌(pytmux-611 — GUI 판도 쓴다)
-_ARC_COLOR = "#ff55ff"
+_ARC_COLOR = _ROW["archive"]
 
 from .rowtag import row_tag        # 판정 한 벌(UI 무의존)
 
@@ -119,7 +126,7 @@ _TAG_STYLES = {
     "exe": Style(color=_EXT_COLORS["exe"], bgcolor="#000000"),
     "com": Style(color=_EXT_COLORS["com"], bgcolor="#000000"),
     "script": Style(color=_EXT_COLORS["bat"], bgcolor="#000000"),
-    "exec": Style(color="#55ff55", bgcolor="#000000"),
+    "exec": Style(color=_ROW["exec"], bgcolor="#000000"),
 }
 
 # 한글 원문을 i18n 키로 쓰고 en 번역을 등록(코드베이스 관례). 렌더 시점 i18n.t().

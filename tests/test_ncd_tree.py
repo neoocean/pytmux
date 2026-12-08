@@ -367,6 +367,7 @@ async def test_ncd_never_wears_a_colour_its_own_screen_does_not_have():
     팔레트에 있는 색뿐이다」**다 — 후자라야 다음에 다른 이름(`drive`·`tagged` …)이 같은
     길로 들어와도 운다. 뜻이 없는 줄은 이름을 안 달고, 그 줄은 각 클라의 기본 글자색으로
     그려진다(정본이 `_BG` 로 하는 일)."""
+    import json
     import re
     tags, root = _canon_tag_colours()
     if tags is None:
@@ -377,6 +378,10 @@ async def test_ncd_never_wears_a_colour_its_own_screen_does_not_have():
     with open(screen, encoding="utf-8") as f:
         src = f.read()
     palette = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{6}", src)}
+    # 명세에서 오는 색(`_ROW["cwd"]` — pytmux-779 · `pytmuxlib/spec/row_tags.json`)도 이 화면의 팔레트다.
+    with open(os.path.join(root, "pytmuxlib", "spec", "row_tags.json"), encoding="utf-8") as f:
+        spec_tags = json.load(f)["tags"]
+    palette |= {spec_tags[n].lower() for n in re.findall(r'_ROW\["([a-z]+)"\]', src)}
     assert len(palette) >= 4, f"ncd 팔레트를 못 읽었다({palette}) — 정규식이 헛돌았다"
 
     with _tmpdir() as td:

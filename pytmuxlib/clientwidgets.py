@@ -19,7 +19,7 @@ from textual.suggester import SuggestFromList
 from rich.segment import Segment
 from rich.style import Style
 
-from . import clientcontent, clientfeatures, clientnotices, i18n
+from . import clientcontent, clientfeatures, clientnotices, i18n, links
 from .cellwidth import cluster_cells
 from .clientutil import (_DATE_STRFTIME, _TIME_STRFTIME, REMOTE_PINK,
                          _char_cells, _deemoji_text, norm_sep, path_at,
@@ -383,6 +383,27 @@ class MultiplexerView(Widget):
         if not (px <= x < px + pw and py <= y < py + ph):
             return None                     # 테두리는 글이 아니다
         row = self._cells[y]
+        # ★ OSC 8 링크가 먼저다(pytmux-783) — 앱이 «여기는 이 주소» 라고 선언한 칸이다. 링크는
+        #   셀 스타일의 `link` 로 온다(`clientutil.make_style` 이 와이어 `ln` 을 허용 목록으로
+        #   걸러 얹은 것). 범위는 같은 주소가 이어진 칸들이고, 네이티브 클라의
+        #   `SessionState::span_at` 과 같은 판정이다.
+        #   ⛔ 허용 목록 밖이면 존도 없고 글 추측으로도 안 내려간다(앱이 선언한 것과 다른 것을
+        #   열게 된다) — `make_style` 이 이미 안 얹지만, 여기서 **다시 본다**(찾는 자리와 여는
+        #   자리가 같은 표를 본다).
+        link = getattr(row[x][1], "link", None) if x < len(row) else None
+        if link:
+            if links.safe_link(link) is None:
+                return None
+
+            def same(cx):
+                return cx < len(row) and getattr(row[cx][1], "link", None) == link
+            x0 = x
+            while x0 > px and same(x0 - 1):
+                x0 -= 1
+            x1 = x + 1
+            while x1 < px + pw and same(x1):
+                x1 += 1
+            return (y, x0, x1, link, "link")
         text, cell_of_char, hit = [], [], None
         for cx in range(px, min(px + pw, len(row))):
             ch = row[cx][0]
@@ -405,7 +426,7 @@ class MultiplexerView(Widget):
             return None
         x0 = cell_of_char[start]
         x1 = cell_of_char[end] if end < len(cell_of_char) else px + pw
-        return (y, x0, x1, full)
+        return (y, x0, x1, full, "path")
 
     def _resolve_path(self, word: str, pane_id=None):
         """상대 경로를 전체 경로로. 기준은 **그 패널의** 작업 디렉터리다.
@@ -604,9 +625,15 @@ class MultiplexerView(Widget):
                     return
             span = self._span_at(event.x, event.y)
             if span is not None:
-                self.app.copy_text(span[3])
-                self.app.display_message(
-                    i18n.t("span.copied", path=span[3]))
+                if span[4] == "link":
+                    # pytmux-783: 여는 자리에서 허용 목록을 **다시 본다**(`links.open_link`).
+                    # 결과는 알림으로 — 눌렀는데 아무 일도 없으면 안 눌린 것과 구분이 안 된다.
+                    key = "span.link_opened" if links.open_link(span[3]) else "span.link_failed"
+                    self.app.display_message(i18n.t(key, url=span[3]))
+                else:
+                    self.app.copy_text(span[3])
+                    self.app.display_message(
+                        i18n.t("span.copied", path=span[3]))
                 event.stop()
                 return
         # copy-mode(스크롤 모드): 왼쪽 끌기로 선택 — **평소 모드와 같은 미결 + 임계**다

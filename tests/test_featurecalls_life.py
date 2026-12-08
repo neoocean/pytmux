@@ -360,7 +360,8 @@ async def test_link_hello_advertises_the_upstream_caps():
             ok = await srv.remote_attach(sess, endpoint="tcp:127.0.0.1:1")
     assert ok is False
     hello = next(m for m in sent if m.get("t") == "hello")
-    assert hello.get("caps") == fc.upstream_caps(), hello
+    # 기능 능력 + 코어의 `img`(kitty 그림 중계 · pytmux-793 S3 — 기능 기여가 아니라 링크가 싣는다).
+    assert hello.get("caps") == sorted(set(fc.upstream_caps()) | {"img"}), hello
 
 
 async def test_server_shutdown_runs_the_feature_shutdown_step():

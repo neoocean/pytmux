@@ -180,6 +180,7 @@ def _hygiene():
     sys.path.insert(0, ROOT)
     os.environ.pop("NO_COLOR", None)
     os.environ.setdefault("PYTMUX_CLAUDE_USAGE_API", "0")
+    os.environ.setdefault("PYTMUX_CLAUDE_USAGE_PROBE", "0")     # pytmux-841
     if not os.environ.get("PYTMUX_CONFIG"):
         import tempfile
         fd, path = tempfile.mkstemp(prefix="pytmux-golden-cfg-")

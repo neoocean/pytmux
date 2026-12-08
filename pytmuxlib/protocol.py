@@ -129,6 +129,10 @@ PROTO_VERSION = 1
 #       BEL(뒷탭 벨은 종전대로 status 의 `bell` 칸이 나른다). 정본 TUI 는 `desktop-notify`
 #       가 켜져 있으면 그것을 바깥 단말에 BEL·OSC 로 되쓰고(`clientalert`), GUI 는 OS
 #       알림으로 띄운다.
+#
+# ⛔ `img`(kitty 그래픽 배치 · pytmux-793 S2 · `serverio._append_img_frames`)는 **일부러 없다** —
+#       이 클라는 픽셀을 못 그린다(허용 갈림 ⓑ). 광고하면 서버가 `a=q` 에 «지원» 으로 답해 앱이
+#       그림을 보내고 아무도 안 그리는 유령 그림이 된다(설계 §3-9). Rust GUI 만 광고한다.
 CLIENT_CAPS = ("cwd", "clipboard", "alert")
 
 
@@ -228,12 +232,19 @@ def clamp_dim(val, lo: int, hi: int, default: int) -> int:
     return max(lo, min(hi, n))
 
 
-def set_winsize(fd: int, rows: int, cols: int) -> None:
+def pack_winsize(rows: int, cols: int, xpix: int = 0, ypix: int = 0) -> bytes:
+    """``struct winsize`` 바이트(rows, cols, xpixel, ypixel). 픽셀 칸은 셀 픽셀 크기를 아는
+    클라가 있을 때만 0 이 아니다(pytmux-793 S2 — 그림 앱이 ``TIOCGWINSZ`` 로 셀 크기를 잰다).
+    칸이 unsigned short 라 넘치는 값은 자른다."""
+    def u16(n: int, lo: int) -> int:
+        return max(lo, min(0xFFFF, int(n)))
+    return struct.pack("HHHH", u16(rows, 1), u16(cols, 1), u16(xpix, 0), u16(ypix, 0))
+
+
+def set_winsize(fd: int, rows: int, cols: int, xpix: int = 0, ypix: int = 0) -> None:
     import fcntl       # POSIX 전용 — Windows import 를 막기 위해 함수 안에서 import
     import termios
-    rows = max(1, rows)
-    cols = max(1, cols)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, pack_winsize(rows, cols, xpix, ypix))
 
 
 def conv_color(c):

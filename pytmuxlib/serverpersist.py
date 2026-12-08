@@ -70,6 +70,17 @@ DISABLED_PLUGIN_MIGRATION = {
 MIGRATED_KEY = "disabled_plugins_migrated"
 
 
+def _pixels(p, cols: int, rows: int) -> tuple:
+    """넛지·복원 ``set_winsize`` 에 덧붙일 픽셀 인자 — 셀 크기를 아는 패널만 ``(pixels,)``.
+
+    ⛔ 빼먹으면 넛지 한 번에 ``TIOCSWINSZ`` 의 픽셀 칸이 0 으로 돌아간다(pytmux-793 S2) —
+    hello 직후의 `_induce_redraw_all` 이 바로 그 자리라 GUI 가 붙자마자 지워진다. 모르면 빈
+    튜플이라 종전 두 인자 호출 그대로다(가짜 pty 도 두 인자만 받는다)."""
+    fn = getattr(p, "winsize_pixels", None)
+    pix = fn(cols, rows) if fn is not None else None
+    return (pix,) if pix else ()
+
+
 def migrate_disabled_plugins(opts: dict) -> bool:
     """`opts`(읽어 온 opts.json dict)를 제자리에서 이관한다. 바뀐 것이 있으면 True.
 
@@ -228,23 +239,23 @@ class ServerPersistMixin:
                 for p in tab.window.panes():
                     yield p
 
-    def _serialize_resume_node(self, node):
+    def _serialize_resume_node(self, node, gfx_budget=None):
         if isinstance(node, Split):
             return {"type": "split", "orient": node.orient, "ratio": node.ratio,
-                    "a": self._serialize_resume_node(node.a),
-                    "b": self._serialize_resume_node(node.b)}
+                    "a": self._serialize_resume_node(node.a, gfx_budget),
+                    "b": self._serialize_resume_node(node.b, gfx_budget)}
         if getattr(node, "content", None) is not None:
             # 콘텐츠 패널: fd·pid 가 없다 — export_state 대신 `{kind,args}` 만(복원은 spawn 없이).
             return {"type": "pane", "content": self._content_spec(node),
                     "title": node.title, "cols": node.cols, "rows": node.rows}
-        return {"type": "pane", "pane": node.export_state()}
+        return {"type": "pane", "pane": node.export_state(gfx_budget=gfx_budget)}
 
-    def _serialize_resume_window(self, w: Window) -> dict:
+    def _serialize_resume_window(self, w: Window, gfx_budget=None) -> dict:
         # 활성 패널 식별: host 모드면 host_pane_id(child_pid 는 -1), 아니면 child_pid.
         ap = w.active_pane
         active_pid = (ap.host_pane_id if (ap and ap.host_pane_id is not None)
                       else (ap.child_pid if ap else None))
-        return {"root": self._serialize_resume_node(w.root),
+        return {"root": self._serialize_resume_node(w.root, gfx_budget),
                 "active_pid": active_pid,
                 "zoomed": w.zoomed, "border_status": w.border_status,
                 "sync": w.sync, "auto_rename": w.auto_rename,
@@ -252,12 +263,18 @@ class ServerPersistMixin:
 
     def _resume_payload(self) -> dict:
         """re-exec 복원용 상태 페이로드(트리·패널·창 메타)를 만든다. save_resume_state
-        와 restart_check(드라이런)이 공유한다."""
+        와 restart_check(드라이런)이 공유한다.
+
+        kitty 그림(pytmux-793 S3)은 **서버 전체가 한 예산**(``kittygfx.PERSIST_MAX_BYTES``)을
+        나눠 쓴다 — 패널 차례(세션·탭·트리 순)로 채우고 넘치는 그림은 싣지 않는다(재시작 뒤
+        사라진다 · 결정 근거 = ``kittygfx`` 머리말 §재시작 영속). 그림 없는 패널은 키가 없다."""
+        from .kittygfx import PERSIST_MAX_BYTES
+        gfx_budget = [PERSIST_MAX_BYTES]
         return {"version": 1, "sessions": [
             {"name": s.name, "active_index": s.active_index,
              "last_index": s.last_index,
              "tabs": [{"index": t.index, "name": t.name,
-                       "window": self._serialize_resume_window(t.window),
+                       "window": self._serialize_resume_window(t.window, gfx_budget),
                        "monitor_activity": t.monitor_activity,
                        "monitor_bell": t.monitor_bell,
                        "monitor_claude": t.monitor_claude,
@@ -1016,7 +1033,8 @@ class ServerPersistMixin:
                 scr.history_skip = 1
                 scr.history_hold_until = time.monotonic() + win_gap + 1.0
         try:
-            pty.set_winsize(p.rows + 1 if windows else max(1, p.rows - 1), p.cols)
+            rows = p.rows + 1 if windows else max(1, p.rows - 1)
+            pty.set_winsize(rows, p.cols, *_pixels(p, p.cols, rows))
         except OSError:
             return
         key = getattr(p, "pane_key", None)
@@ -1039,9 +1057,10 @@ class ServerPersistMixin:
         if wait is not None and getattr(p, "_switch_wait", None) is not wait:
             return
         try:
+            pix = _pixels(p, p.cols, p.rows)
             if wait is not None and isinstance(pty, _RemotePtyProcess):
-                pty.set_winsize(p.rows, p.cols, switch=wait[0])
-            elif pty.set_winsize(p.rows, p.cols) is not False and wait is not None:
+                pty.set_winsize(p.rows, p.cols, *pix, switch=wait[0])
+            elif pty.set_winsize(p.rows, p.cols, *pix) is not False and wait is not None:
                 p._switch_arm = (*wait, p._rx_bytes)
         except OSError:
             pass

@@ -135,21 +135,86 @@ if [ -n "${ZSH_VERSION:-}" ]; then
 	}
 elif [ -n "${BASH_VERSION:-}" ]; then
 	# ── bash ───────────────────────────────────────────────────────────────
-	# bash 에는 preexec 이 없어 DEBUG 트랩으로 흉내 낸다. PROMPT_COMMAND 가 도는
-	# 동안에는 트랩이 명령마다 불리므로 플래그로 한 번만 처리한다.
+	# bash 에는 preexec 이 없어 DEBUG 트랩으로 흉내 낸다(bash-preexec 식 가드 · pytmux-834).
+	#
+	# ⛔ DEBUG 트랩은 **PROMPT_COMMAND 의 명령에도** 걸린다. 종전에는 「프롬프트 뒤 첫 명령」
+	# 플래그 하나만 봐서, 트랩이 안 걸리는 줄(서브셸 `(exit 3)` 같은 복합 명령)이나 빈 Enter
+	# 뒤에 오는 PROMPT_COMMAND 의 `__pytmux_prompt` 를 사용자의 명령으로 찍었다 — 그래서
+	# `(exit 3)` 블록의 명령이 `__pytmux_prompt` 가 되고, 빈 Enter 마다 직전 exit 값을 실은
+	# 유령 블록이 생겼다(Git Bash 실측). 그래서 셋을 지킨다.
+	#   ⑴ 트랩은 PROMPT_COMMAND 의 원소(우리 것 · 사용자 것)를 명령으로 안 본다.
+	#   ⑵ 프롬프트는 「한 줄이 실제로 돌았나」를 **명령 번호**(`\#`)로 잰다 — 빈 Enter 는
+	#      번호를 안 올리므로 블록이 없다.
+	#   ⑶ 번호는 올랐는데 트랩이 못 본 줄(서브셸 등)은 프롬프트에서 사후로 한 블록을 세운다.
+	#      명령 글은 히스토리 마지막 줄이고, 그 줄이 히스토리에 안 들었으면(ignorespace ·
+	#      `set +o history`) 엉뚱한 글을 대는 대신 비워 둔다.
+	__pytmux_cmdno() {
+		# `\#` = 이 셸의 명령 번호. `${x@P}` 는 bash 4.4+ 라 그 밑에서는 HISTCMD 로 갈음한다.
+		if [ -n "${__pytmux_has_atp:-}" ]; then
+			local f='\#'
+			__pytmux_cmdno_out=${f@P}
+		else
+			__pytmux_cmdno_out=${HISTCMD:-}
+		fi
+	}
+	if [ "${BASH_VERSINFO[0]:-0}" -gt 4 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 4 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 4 ]; }; then
+		__pytmux_has_atp=1
+	fi
 	__pytmux_prompt() {
 		local exit_code=$?
+		unset __pytmux_at_prompt
+		__pytmux_cmdno
+		local no=$__pytmux_cmdno_out hc=${HISTCMD:-}
 		if [ -n "${__pytmux_running:-}" ]; then
 			__pytmux_osc "133;D;${exit_code}"
 			unset __pytmux_running
+		elif [ -n "${__pytmux_last_no:-}" ] && [ "$no" != "$__pytmux_last_no" ]; then
+			# ⑶ 트랩이 못 본 줄 — 사후에 E→C→D 를 한 번에 낸다.
+			local line=
+			if [ -n "$hc" ] && [ "$hc" != "${__pytmux_last_hc:-}" ]; then
+				line=$(HISTTIMEFORMAT= builtin history 1)
+				line=${line#"${line%%[![:space:]]*}"}   # 앞 공백
+				line=${line#"${line%%[![:digit:]]*}"}   # 히스토리 번호
+				line=${line#"${line%%[![:space:]]*}"}   # 번호 뒤 공백
+			fi
+			__pytmux_report_cmd "$line"
+			__pytmux_osc "133;C"
+			__pytmux_osc "133;D;${exit_code}"
+		elif [ -n "${__pytmux_last_no:-}" ]; then
+			# ⑵ 빈 Enter — 아무것도 안 돌았다. 프롬프트(A)를 다시 내면 서버는 지금 열린
+			# 프롬프트 블록을 빈 블록으로 닫고 새로 연다(블록이 는다). 그래서 아무것도 안 낸다.
+			__pytmux_at_prompt=1
+			return 0
 		fi
+		__pytmux_last_no=$no
+		__pytmux_last_hc=$hc
 		__pytmux_report_cwd
 		__pytmux_osc "133;A"
 		__pytmux_at_prompt=1
 	}
+	# ⑴ 지금 트랩에 걸린 명령이 PROMPT_COMMAND 의 원소인가(문자열 · bash 5.1+ 배열 둘 다).
+	__pytmux_in_prompt_command() {
+		local pc el
+		for pc in "${PROMPT_COMMAND[@]}"; do
+			while [ -n "$pc" ]; do
+				el=${pc%%;*}
+				[ "$el" = "$pc" ] && pc= || pc=${pc#*;}
+				el=${el#"${el%%[![:space:]]*}"}
+				el=${el%"${el##*[![:space:]]}"}
+				[ -n "$el" ] && [ "$el" = "$BASH_COMMAND" ] && return 0
+			done
+		done
+		return 1
+	}
 	__pytmux_debug() {
 		# 프롬프트가 뜬 뒤 첫 명령만 "실행 시작"으로 본다.
 		if [ -n "${__pytmux_at_prompt:-}" ]; then
+			# 자동완성 함수(COMP_LINE)와 PROMPT_COMMAND 는 사용자의 명령이 아니다.
+			[ -n "${COMP_LINE:-}" ] && return
+			case "$BASH_COMMAND" in
+			__pytmux_prompt|__pytmux_prompt\;*) return ;;
+			esac
+			__pytmux_in_prompt_command && return
 			unset __pytmux_at_prompt
 			# bash 에는 preexec 이 없어 명령줄도 DEBUG 트랩의 `$BASH_COMMAND` 로
 			# 받는다 — 사용자가 친 줄이 아니라 **실행 직전의 단순명령**이라 별칭·

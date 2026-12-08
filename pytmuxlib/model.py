@@ -29,7 +29,7 @@ REPLY_TO_CHILD = os.name != "nt"
 
 @lru_cache(maxsize=8192)
 def _style_key(fg, bg, bold, italics, underscore, reverse, strike,
-               ul_kind=0, ul_color="default", dim=False):
+               ul_kind=0, ul_color="default", dim=False, link=None):
     """Char 스타일 필드 → 직렬화 런 키(정렬된 튜플). render 핫루프가 셀마다
     dict 생성+sort 하던 것을 메모이즈한다(B3) — 대부분 셀이 같은 스타일이라 적중률
     높음. 키에서 `dict(key)` 로 스타일 dict 를 복원한다(클라 _darken_style lru_cache 선례)."""
@@ -57,6 +57,11 @@ def _style_key(fg, bg, bold, italics, underscore, reverse, strike,
         d["rv"] = 1
     if strike:
         d["st"] = 1
+    if link:
+        # pytmux-783 OSC 8 — 링크는 런을 가르는 단위라 스타일과 같은 자리에 싣는다(새 메시지·
+        # id 표 없음 → 델타·full·재접속·페더레이션 중계가 값 비교로 그대로 맞는다). 옛 클라는
+        # 모르는 키라 무시한다. 여는 허용 목록은 클라 한 곳(`links.is_openable`)이 쥔다.
+        d["ln"] = link
     return tuple(sorted(d.items()))
 
 
@@ -69,7 +74,18 @@ def _key_to_style(key):
     return dict(key)
 
 
-SEARCH_REGEX_PREFIX = "re:"        # 검색어가 이것으로 시작하면 나머지는 정규식(pytmux-789)
+def _ph_blank_key(ch):
+    """빈칸으로 보내는 플레이스홀더 칸(pytmux-793 후속)의 스타일 키 — **바탕만** 지킨다.
+
+    전경색·밑줄색은 플레이스홀더에서 «그림 id·배치 id» 라는 부호일 뿐 칠할 색이 아니고, 밑줄·
+    취소선은 빈칸 위에도 그려지므로 뺀다. 반전(``rv``)이면 보이는 바탕이 전경색이라 그때만
+    전경색을 함께 남긴다. 링크는 칸의 성질이라 남긴다."""
+    rev = bool(ch.reverse)
+    return _style_key(ch.fg if rev else "default", ch.bg, False, False, False, rev, False,
+                      0, "default", False, getattr(ch, "link", None))
+
+
+SEARCH_REGEX_PREFIX = "re:"       # 검색어가 이것으로 시작하면 나머지는 정규식(pytmux-789)
 SEARCH_MAX_PATTERN = 200           # 서버 단일 루프 보호 — 너무 긴 식은 거절
 SEARCH_HL_STYLE = {"b": "yellow", "f": "black"}   # 맞은 곳 전체 강조(두 클라가 그대로 그린다)
 
@@ -620,6 +636,9 @@ class Pane:
         self._child_wrote = False     # 새 셸 = 새로 빈 화면(pytmux-418)
         # 새 셸용으로 토크나이저 재생성(증분 상태/디코더 초기화).
         self.kbd_main, self.kbd_alt = [], []   # 새 셸 = 키보드 모드 없음(pytmux-785)
+        if self.gfx is not None:
+            self.gfx.close()      # 새 셸 = 그림 없음(pytmux-793)
+            self.gfx = None
         self._tok = self._make_tokenizer()
         # NESTED_ATTACH: 새 셸이므로 NEST carry/ssh 목적지 기록도 무효(이전 셸의
         # 목적지로 자동 승격하지 않게 — 다음 ssh 가 다시 기록한다).
@@ -682,11 +701,17 @@ class Pane:
         if last < 0:
             return ""
         # cur_sgr="" = 기본(reset) 상태 기준. 색→기본 전이는 명시적 reset 으로 닫는다.
-        parts, cur_sgr = [], ""
+        # pytmux-783: OSC 8 링크도 같은 식으로 전이마다 열고 닫는다(SGR 0 은 링크를 안 끊으므로
+        # 둘은 따로 센다). 줄 끝에서 닫아 다음 줄로 번지지 않게 한다.
+        parts, cur_sgr, cur_link = [], "", None
         for x in range(last + 1):
             ch = line[x]
             if ch.data == "":
                 continue
+            link = getattr(ch, "link", None)
+            if link != cur_link:
+                parts.append("\x1b]8;;%s\x1b\\" % (link or ""))
+                cur_link = link
             sgr = _cell_sgr_for(ch)
             if sgr != cur_sgr:
                 parts.append(sgr if sgr else "\x1b[0m")
@@ -694,6 +719,8 @@ class Pane:
             parts.append(ch.data)
         if cur_sgr:
             parts.append("\x1b[0m")
+        if cur_link:
+            parts.append("\x1b]8;;\x1b\\")
         return "".join(parts)
 
     def _export_screen(self) -> list[str]:
@@ -726,7 +753,7 @@ class Pane:
         return [self._serialize_line(scr.buffer[y], scr.columns)
                 for y in range(scr.lines)]
 
-    def export_state(self) -> dict:
+    def export_state(self, gfx_budget: list | None = None) -> dict:
         """재시작 시 보존할 패널 상태를 JSON 가능 dict 로 직렬화한다.
 
         PTY 식별자(child_pid·master_fd 번호)·크기·마우스 모드·프롬프트 큐·화면
@@ -775,6 +802,16 @@ class Pane:
             d["alt_cursor"] = {"x": ac.x, "y": ac.y, "hidden": bool(ac.hidden)}
         for f in self._RESUME_FIELDS:
             d[f] = getattr(self, f)
+        # kitty 그림(pytmux-793 S3): 그림이 있을 때만 키를 싣는다 — 그림 없는 패널(거의 전부)의
+        # 상태는 한 바이트도 안 달라진다. ``gfx_budget`` = 서버 전체가 나눠 쓰는 ``[남은 바이트]``
+        # (``serverpersist._resume_payload``) — 안 주면 이 패널 혼자 ``PERSIST_MAX_BYTES`` 를 쓴다.
+        if self.gfx is not None:
+            if gfx_budget is None:
+                from .kittygfx import PERSIST_MAX_BYTES
+                gfx_budget = [PERSIST_MAX_BYTES]
+            g = self.gfx_export(gfx_budget)
+            if g:
+                d["gfx"] = g
         return d
 
     def import_state(self, d: dict) -> None:
@@ -846,6 +883,9 @@ class Pane:
         # 키보드 스택 복원 — alt 재진입(?1049h)이 kbd_alt 를 비우므로 **맨 끝**에서 한다.
         self.kbd_main = self._kbd_list(d.get("kbd_main"))
         self.kbd_alt = self._kbd_list(d.get("kbd_alt")) if self.alt_active else []
+        # kitty 그림(pytmux-793 S3) — 글을 다 피드한 **뒤**(alt 재진입이 alt 층을 비운다).
+        if d.get("gfx") is not None:
+            self.gfx_restore(d.get("gfx"))
 
     @classmethod
     def _kbd_list(cls, v) -> list:
@@ -980,7 +1020,12 @@ class Pane:
         from .nativescreen import NativeScrollbackScreen
         screen = NativeScrollbackScreen(cols, rows, history=self.history_limit, ratio=0.5)
         screen.write_process_input = self._reply_to_child
+        screen.da1_reply = self._da1
         screen.on_history_cleared = self._on_history_cleared
+        screen.on_erase_display = self._on_erase_display
+        screen.on_scroll_down = self._on_scroll_down
+        screen.on_scroll_up_region = self._on_scroll_up_region
+        screen.on_region_scroll_up = self._on_region_scroll_up
         screen.bell = self._on_bell
         return screen
 
@@ -989,6 +1034,11 @@ class Pane:
         from .nativescreen import NativeScreen
         screen = NativeScreen(cols, rows)
         screen.write_process_input = self._reply_to_child
+        screen.da1_reply = self._da1
+        screen.on_erase_display = self._on_erase_display
+        screen.on_scroll_down = self._on_scroll_down
+        screen.on_scroll_up_region = self._on_scroll_up_region
+        screen.on_region_scroll_up = self._on_region_scroll_up
         screen.bell = self._on_bell
         return screen
 
@@ -1050,7 +1100,276 @@ class Pane:
         """native VT 토크나이저 생성(현재 _main 을 가리키게)."""
         from .vtparse import VTTokenizer
         return VTTokenizer(self._main, alt_hook=self._on_alt_transition,
-                           osc_hook=self._on_osc, kbd_hook=self._on_kbd)
+                           osc_hook=self._on_osc, kbd_hook=self._on_kbd,
+                           apc_hook=self._on_apc, winop_hook=self._on_winop,
+                           dcs_hook=self._on_dcs)
+
+    # ── kitty 그래픽(pytmux-793 S1 · 서버만 · 와이어 0) ─────────────────────
+    # 엔진은 **처음 APC G 가 올 때** 만든다 — 그림을 안 쓰는 패널(거의 전부)은 비용 0.
+    gfx = None
+    # S2: «지금 그림을 그릴 클라가 있나» — 서버가 패널을 만들 때 꽂는다(``Server._gfx_display_ok``).
+    # 안 꽂힌 패널(서버 밖·시험)은 늘 «없다» 다 — 질의에 정직하게 ENOTSUP(kittygfx §질의 정직).
+    gfx_display_ok = None
+    # 자동 재생(pytmux-793 후속 6회차): 그 패널을 서버 시계(``kittygfx.AnimTimer``)에 올린다 — 서버가 꽂는다
+    # (``Server._gfx_anim_wake``). 안 꽂힌 패널(서버 밖·시험)은 앱의 ``a=a,c=`` 로만 프레임이 넘어간다.
+    gfx_anim_wake = None
+
+    def _gfx_can_display(self) -> bool:
+        fn = self.gfx_display_ok
+        return bool(fn()) if fn is not None else False
+
+    # ── 셀 픽셀 크기(pytmux-793 S2 나머지) ──────────────────────────────────
+    # GUI 클라가 hello/resize 의 ``cw``·``ch`` 로 알린 **장치 픽셀** 셀 크기. 서버가 세션의
+    # «기준 클라»(그 값을 알린 클라 중 가장 최근에 조작한 것) 값을 꽂는다(``set_cell_px`` ←
+    # ``serverio._apply_cell_px``). ``None`` = 아무도 안 알렸다(단말 클라는 셀 픽셀을 모른다):
+    #   · kitty 배치 산수는 ``kittygfx.DEFAULT_CELL_PX``(10×20)로 센다(종전 그대로)
+    #   · ``TIOCSWINSZ`` 의 픽셀 칸은 0(POSIX 의 «모른다») · ``CSI 14t/16t`` 에는 답하지 않는다
+    #     — 모르는 값을 지어내 답하면 앱이 그 값으로 그림 크기를 잡는다.
+    cell_px = None
+
+    def set_cell_px(self, px) -> None:
+        """셀 픽셀 크기를 바꾼다. 바뀌었으면 pty 크기를 다시 알린다(앱이 SIGWINCH 로 다시 잰다)."""
+        if px is not None:
+            px = (int(px[0]), int(px[1]))
+        if px == self.cell_px:
+            return
+        self.cell_px = px
+        self._notify_winsize(self.cols, self.rows)
+
+    def winsize_pixels(self, cols: int, rows: int):
+        """``TIOCSWINSZ`` 의 (xpixel, ypixel) — 셀 크기를 모르면 None(픽셀 칸 0)."""
+        px = self.cell_px
+        if px is None:
+            return None
+        return (max(0, cols) * px[0], max(0, rows) * px[1])
+
+    def _gfx_cell_px(self) -> tuple:
+        from .kittygfx import DEFAULT_CELL_PX
+        return self.cell_px or DEFAULT_CELL_PX
+
+    def _on_winop(self, params: list) -> None:
+        """XTWINOPS 크기 질의 — ``CSI 14 t`` → ``CSI 4;높이;폭 t``(글자 영역 픽셀) ·
+        ``CSI 16 t`` → ``CSI 6;높이;폭 t``(셀 픽셀). 셀 크기를 모르면 답하지 않는다(위 주석).
+        응답은 숫자뿐인 고정 형식이고 ``_reply_to_child`` 를 지난다(Windows 는 거기서 막힌다)."""
+        px = self.cell_px
+        if px is None or not params:
+            return
+        cw, ch = px
+        if params[0] == 14:
+            self._reply_to_child("\x1b[4;%d;%dt" % (self.rows * ch, self.cols * cw))
+        elif params[0] == 16:
+            self._reply_to_child("\x1b[6;%d;%dt" % (ch, cw))
+
+    def _gfx_engine(self):
+        from .kittygfx import ImageEngine
+        eng = self.gfx
+        if eng is None:
+            eng = self.gfx = ImageEngine(reply=self._reply_to_child,
+                                         display_ok=self._gfx_can_display,
+                                         cell_px=self._gfx_cell_px)
+        return eng
+
+    def _gfx_scrolled(self) -> dict:
+        """그림 층별 지금 스크롤 카운터 — alt 층은 alt 에 있을 때만(떠나 있으면 그 층은 비었다)."""
+        out = {"main": getattr(self._main, "scrolled", 0)}
+        if self.alt_active and self._alt is not None:
+            out["alt"] = getattr(self._alt, "scrolled", 0)
+        return out
+
+    def gfx_export(self, budget: list):
+        """세션유지 재시작에 실을 그림 상태(pytmux-793 S3 · ``kittygfx`` §재시작 영속). 없으면 None."""
+        eng = self.gfx
+        if eng is None or eng.empty:
+            return None
+        return eng.export_state(self._gfx_scrolled(), budget)
+
+    def gfx_restore(self, d) -> None:
+        """``gfx_export`` 값을 되살린다 — 글(스크롤백·화면·alt)을 다 피드한 **뒤**에 부른다
+        (alt 재진입 ``?1049h`` 가 alt 층을 비우므로)."""
+        if not isinstance(d, dict):
+            return
+        eng = self._gfx_engine()
+        if eng.restore_state(d, self._gfx_scrolled()):
+            self._gfx_prune()
+            self._gfx_arm_overwrite()
+            self.dirty = True
+
+    def _on_apc(self, body: str, cut: bool) -> None:
+        from .kittygfx import Ctx
+        eng = self._gfx_engine()
+        scr = self.screen
+        mv = eng.handle(body, Ctx(alt=self.alt_active, x=scr.cursor.x, y=scr.cursor.y,
+                                  scrolled=scr.scrolled, lines=scr.lines,
+                                  columns=scr.columns), cut)
+        if eng.has_anim and self.gfx_anim_wake is not None:
+            self.gfx_anim_wake(self)    # 프레임·상태·배치가 바뀌었을 수 있다 — 시계가 다시 잰다(싸다)
+        if mv is not None:
+            # kitty: 놓은 뒤 커서는 그림 오른쪽 · 마지막 줄로(``C=1`` 이면 안 옮긴다 — 엔진이 None).
+            # 아래로는 index 로 내려가 바닥이면 스크롤한다(그림도 카운터로 함께 밀린다).
+            for _ in range(mv.rows - 1):
+                scr.index()
+            scr.cursor.x = min(scr.cursor.x + mv.cols, scr.columns - 1)
+            scr.dirty.add(scr.cursor.y)
+
+    # ── sixel(pytmux-793 S4 · ``sixelgfx`` → 같은 엔진·같은 와이어) ──────────────
+    # DA1 이 ``;4``(sixel)를 광고하는 것은 **그림을 그릴 클라가 붙어 있을 때만**이다 — kitty ``a=q`` 의
+    # 정직 규칙(``gfx_display_ok``)과 같은 판정이다. 안 그러면 앱이 sixel 을 보내고 아무도 안 그린다.
+    # 광고할 때는 VT220 등급(``62``)으로 답한다 — 기능 번호는 6x 등급의 DA1 에만 붙는다.
+    DA1_PLAIN = "[?6c"
+    DA1_SIXEL = "[?62;4c"
+
+    def _da1(self) -> str:
+        return self.DA1_SIXEL if self._gfx_can_display() else self.DA1_PLAIN
+
+    def _on_dcs(self, params: list):
+        """vtparse 가 DCS ``q`` 머리를 봤다 — 본문을 받을 sixel 디코더를 돌려준다."""
+        from .sixelgfx import SixelDecoder
+        return SixelDecoder(params, done=self._on_sixel)
+
+    def _on_sixel(self, dec) -> None:
+        """sixel 본문이 끝났다(ST) — 풀린 그림을 커서 자리에 놓고 커서를 옮긴다.
+
+        커서 규칙(foot·VT340 과 같다): 스크롤 모드(DECSDM ``?80`` 꺼짐 · 기본)면 그림 왼쪽 위 = 커서,
+        끝나면 커서는 **그림의 마지막 글자 줄 · 그림이 시작한 열**로 간다(바닥이면 스크롤 — 그림도
+        카운터로 함께 밀린다). DECSDM 이 켜져 있으면 화면 왼쪽 위(0,0)에 놓고 화면 높이에서 자르며
+        커서는 안 움직인다. 실패(상한)한 그림·칠한 것 없는 본문은 조용히 버린다(응답 통로가 없다)."""
+        from .kittygfx import Ctx, GfxError
+        try:
+            res = dec.result()
+        except GfxError:
+            return
+        if res is None:
+            return
+        w, h, data = res
+        scr = self.screen
+        noscroll = (80 << 5) in scr.mode
+        ctx = Ctx(alt=self.alt_active, x=0 if noscroll else scr.cursor.x,
+                  y=0 if noscroll else scr.cursor.y, scrolled=scr.scrolled,
+                  lines=scr.lines, columns=scr.columns)
+        try:
+            _cols, rows = self._gfx_engine().put_sixel(
+                w, h, data, ctx, clip_rows=scr.lines if noscroll else 0)
+        except GfxError:
+            return
+        scr.on_overwrite = self._gfx_overwrite     # 이제 이 화면의 글·지우기가 sixel 을 지운다
+        if noscroll:
+            return
+        # tmux(``screen_write_sixelimage``)와 같다: 커서는 그림 **아래 줄 · 0열**. 그림의 마지막 줄에
+        # 세우면(VT340 규칙) 다음 글(프롬프트)이 그 칸을 덮어 그림을 지운다(``_gfx_overwrite``).
+        for _ in range(rows):
+            scr.index()
+        scr.carriage_return()
+        scr.dirty.add(scr.cursor.y)
+
+    def _gfx_overwrite(self, r0: int, r1: int, c0: int, c1: int) -> None:
+        """화면 훅 ``on_overwrite`` — 글·지우기가 덮은 칸의 sixel 배치를 지운다(tmux
+        ``image_check_area`` · kitty 배치는 그대로). 그 화면에 sixel 이 안 남으면 훅을 거둔다
+        (``draw`` 의 뜨거운 길을 원래대로 — nativescreen ``on_overwrite`` 주석)."""
+        eng = self.gfx
+        scr = self.screen
+        if eng is None or not eng.clear_sixel_area(self.alt_active, r0, r1, c0, c1):
+            scr.on_overwrite = None
+
+    def _gfx_arm_overwrite(self) -> None:
+        """sixel 배치가 있는 화면에 ``on_overwrite`` 를 꽂는다(재시작 복원 뒤)."""
+        eng = self.gfx
+        if eng is None:
+            return
+        if eng.has_sixel(False):
+            self._main.on_overwrite = self._gfx_overwrite
+        if self.alt_active and self._alt is not None and eng.has_sixel(True):
+            self._alt.on_overwrite = self._gfx_overwrite
+
+    def _on_scroll_down(self, top: int, bottom: int, n: int) -> None:
+        """화면 훅 ``on_scroll_down`` — 역스크롤(RI·SD)에 배치를 함께 내린다(``kittygfx.scroll_down``)."""
+        eng = self.gfx
+        if eng is None:
+            return
+        eng.scroll_down(self.alt_active, self.screen.scrolled, top, bottom, n)
+
+    def _on_scroll_up_region(self, top: int, bottom: int, n: int) -> None:
+        """화면 훅 ``on_scroll_up_region`` — DL 에 배치를 함께 올린다(``kittygfx.scroll_up_region``)."""
+        eng = self.gfx
+        if eng is None:
+            return
+        eng.scroll_up_region(self.alt_active, self.screen.scrolled, top, bottom, n)
+
+    def _on_region_scroll_up(self, top: int, bottom: int, n: int) -> None:
+        """화면 훅 ``on_region_scroll_up`` — 화면 전체가 아닌 영역의 LF·SU 에 영역 밖 배치를 제자리에
+        둔다(``kittygfx.region_scroll_up``)."""
+        eng = self.gfx
+        if eng is None or eng.empty:
+            return
+        eng.region_scroll_up(self.alt_active, self.screen.scrolled, top, bottom, n)
+
+    def gfx_wire(self) -> list:
+        """S2 ``img-place`` 의 배치 목록 — 지금 보이는 화면(main/alt) 층만, ``top`` 과 같은
+        좌표계(``viewport_window`` 의 start 계열 · 마지막 ``render`` 의 ``_last_top`` 기준)."""
+        eng = self.gfx
+        if eng is None:
+            return []
+        scr = self.screen
+        h = getattr(scr, "history", None)
+        hist = len(h.top) if h is not None else 0
+        out = eng.wire_placements(self.alt_active, scr.scrolled, hist,
+                                  self._last_top, scr.lines)
+        if eng.has_virtual(self.alt_active):
+            lines = scr.lines
+            out = out + self.gfx_placeholder_wire(self._last_top - lines,
+                                                  self._last_top + 2 * lines)
+        return out
+
+    _ph_cache = None
+
+    def gfx_placeholder_wire(self, lo: int, hi: int) -> list:
+        """유니코드 플레이스홀더 셀(``U+10EEEE``)이 있는 행 ``[lo, hi)``(스크롤백+화면 절대 인덱스 ·
+        ``wire_placements`` 의 ``row`` 와 같은 좌표계)을 읽어 보통 배치로 바꾼 목록(``kittygfx``
+        ``wire_placeholders`` · 해석 = ``kittyplaceholder``). 와이어는 그대로라 GUI·원격·접힘이 그대로
+        탄다. 서버는 패널이 dirty 하지 않아도 프레임마다 이것을 물으므로 결과를 **출력 차례**
+        (``_feed_seq``)·창·크기로 기억해 같은 화면을 두 번 훑지 않는다."""
+        eng = self.gfx
+        if eng is None or not eng.has_virtual(self.alt_active):
+            return []
+        scr = self.screen
+        h = getattr(scr, "history", None)
+        hist = h.top if h is not None else ()
+        live = len(hist)
+        lo, hi = max(lo, 0), min(hi, live + scr.lines)
+        key = (self._feed_seq, self.alt_active, lo, hi, live, scr.scrolled, scr.columns,
+               scr.lines, eng.cell_px(), id(scr), id(eng))
+        cached = self._ph_cache
+        if cached is not None and cached[0] == key:
+            return cached[1]
+
+        def rows():
+            if lo < live:
+                import itertools
+                for i, line in enumerate(itertools.islice(hist, lo, min(hi, live)), lo):
+                    yield i, line
+            for i in range(max(lo, live), hi):
+                line = scr.buffer.get(i - live)
+                if line is not None:
+                    yield i, line
+
+        out = eng.wire_placeholders(self.alt_active, rows(), scr.columns)
+        self._ph_cache = (key, out)
+        return out
+
+    def _gfx_prune(self) -> None:
+        eng = self.gfx
+        if eng is None or eng.empty:
+            return
+        main = self._main
+        eng.prune(False, main.scrolled, len(main.history.top))
+        if self.alt_active and self._alt is not None:
+            eng.prune(True, self._alt.scrolled, 0)
+
+    def _on_erase_display(self, how: int) -> None:
+        eng = self.gfx
+        if eng is None:
+            return
+        scr = self.screen
+        eng.clear_display(self.alt_active, scr.scrolled, scr.lines, history=(how == 3))
 
     # ── kitty 키보드 프로토콜 플래그 스택(pytmux-785 S1) ─────────────────────
     # 스펙: https://sw.kovidgoyal.net/kitty/keyboard-protocol/ — push `CSI > f u`(f 생략=0,
@@ -1076,6 +1395,8 @@ class Pane:
     def _on_kbd(self, op: str, args: list) -> None:
         if op == "ris":
             self.kbd_main, self.kbd_alt = [], []
+            if self.gfx is not None:
+                self.gfx.reset()          # RIS 는 그림도 전부 버린다(kitty) — pytmux-793
             return
         st = self.kbd_stack
         if op == "push":
@@ -1154,10 +1475,11 @@ class Pane:
     def _on_bell(self, *_args) -> None:
         """파서가 BEL 을 **실행했다**(pytmux-788). 화면 모델의 `bell` 자리에 꽂힌다.
 
-        serverpty 의 `_bell`(바이트에 `\\x07` 이 있었나)과 다르다 — 그쪽은 OSC 를 BEL 로
-        끝맺는 제목 설정(셸이 프롬프트마다 내는 `ESC]0;…BEL`)에도 켜진다. 알림으로
-        올리기에는 그 잡음이 너무 잦아 여기서는 파서가 실제로 실행한 BEL 만 센다.
+        serverpty 의 `_bell` 도 이제 여기서만 선다(pytmux-833) — 종전에는 바이트에 BEL 이
+        있는지만 보고 세워 OSC 를 BEL 로 끝맺는 제목 설정(셸이 프롬프트마다 내는
+        `ESC]0;…BEL`)에도 켜졌다. 이제 알림과 뒷탭 표식 모두 파서가 실제로 실행한 BEL 만 센다.
         걷기 전에 또 울리면 하나로 친다(알림 한 건이면 충분하다)."""
+        self._bell = True        # 뒷탭 status 벨 표식(pytmux-833)
         pending = self._alerts
         if pending and any(a[0] == "bell" for a in pending):
             return
@@ -1197,6 +1519,8 @@ class Pane:
         track = self.screen is main and self.scroll > 0
         before = len(main.history.top) if track else 0
         self._tok.feed(data)
+        if self.gfx is not None:
+            self._gfx_prune()             # 스크롤백 밖으로 밀려난 배치 해제(pytmux-793)
         if track and self.screen is main:
             after = len(main.history.top)
             if after > before:
@@ -1209,6 +1533,8 @@ class Pane:
             return
         self._alt = self._make_alt_screen(self.cols, self.rows)   # LNM 은 안 켠다(§__init__)
         self.kbd_alt = []      # 새 대체 화면 = 빈 키보드 스택(pytmux-785)
+        if self.gfx is not None:
+            self.gfx.drop_alt()   # 새 대체 화면 = 빈 그림 층(pytmux-793)
         # 토크나이저를 alt 화면으로 재지정한다(FSM 상태는 보존).
         self._tok.set_screen(self._alt)
         self.screen = self._alt
@@ -1221,6 +1547,8 @@ class Pane:
             return
         self._alt = None
         self.kbd_alt = []      # 대체 화면을 떠나면 그 스택은 버린다(pytmux-785)
+        if self.gfx is not None:
+            self.gfx.drop_alt()   # 대체 화면의 그림도 버린다(pytmux-793)
         self.screen = self._main
         self._tok.set_screen(self._main)
         self.alt_active = False
@@ -1230,9 +1558,15 @@ class Pane:
     def _notify_winsize(self, cols: int, rows: int) -> None:
         # PTY 크기 통지는 백엔드 핸들을 통해(크로스플랫폼). 렌더 전용 패널(pty=None)은
         # 옛 fd 기반 set_winsize 로 폴백(fd=-1 이면 무해하게 실패).
+        # 셀 픽셀 크기를 알면(pytmux-793 S2) 픽셀 칸도 채운다. 모르면 종전 두 인자 호출 그대로다
+        # — 백엔드는 그때 픽셀 칸을 0 으로 둔다(시험의 가짜 pty 도 두 인자만 받는다).
+        pix = self.winsize_pixels(cols, rows)
         if self.pty is not None:
             try:
-                self.pty.set_winsize(rows, cols)
+                if pix:
+                    self.pty.set_winsize(rows, cols, pix)
+                else:
+                    self.pty.set_winsize(rows, cols)
             except OSError:
                 pass
         elif isinstance(self.master_fd, int) and self.master_fd >= 0:
@@ -1242,7 +1576,10 @@ class Pane:
             # Windows 는 set_winsize 가 fcntl/termios 를 지연 import 해 ImportError
             # 가능 — 폭만 못 알릴 뿐 무해하므로 삼킨다.
             try:
-                set_winsize(self.master_fd, rows, cols)
+                if pix:
+                    set_winsize(self.master_fd, rows, cols, *pix)
+                else:
+                    set_winsize(self.master_fd, rows, cols)
             except (OSError, ImportError, ValueError):
                 pass
 
@@ -1346,10 +1683,17 @@ class Pane:
 
     def _serialize_row(self, line, cols):
         """한 줄(line)을 [text, style] 런(run) 목록으로 직렬화한다(매치 하이라이트
-        제외). render 의 빠른 경로/전체 경로가 공유한다(#8)."""
+        제외). render 의 빠른 경로/전체 경로가 공유한다(#8).
+
+        kitty 유니코드 플레이스홀더(pytmux-793 후속): 살아 있는 가상 배치로 풀리는 칸은
+        **빈칸**으로 보낸다 — 그 자리는 그림이 서므로(``gfx_wire``) 사설 영역 글리프가 투명 그림·
+        ``z<0`` 그림 아래로 비치면 안 된다. 바탕은 지킨다(``_ph_blank_key``)."""
         segs = []
         cur_text = []
         cur_key = None
+        eng = self.gfx
+        blanks = (eng.placeholder_blanks(self.alt_active, line, cols)
+                  if eng is not None else None)
         for x in range(cols):
             ch = line[x]
             data = ch.data
@@ -1359,12 +1703,17 @@ class Pane:
                 continue
             if not data:
                 data = " "
-            key = _style_key(ch.fg, ch.bg, ch.bold, ch.italics,
-                             ch.underscore, ch.reverse,
-                             getattr(ch, "strikethrough", False),
-                             getattr(ch, "ul_kind", 0),
-                             getattr(ch, "ul_color", "default"),
-                             getattr(ch, "dim", False))
+            if blanks is not None and x in blanks:
+                data = " "
+                key = _ph_blank_key(ch)
+            else:
+                key = _style_key(ch.fg, ch.bg, ch.bold, ch.italics,
+                                 ch.underscore, ch.reverse,
+                                 getattr(ch, "strikethrough", False),
+                                 getattr(ch, "ul_kind", 0),
+                                 getattr(ch, "ul_color", "default"),
+                                 getattr(ch, "dim", False),
+                                 getattr(ch, "link", None))
             if key != cur_key:
                 if cur_text:
                     segs.append(["".join(cur_text), _key_to_style(cur_key)])
@@ -1468,7 +1817,11 @@ class Pane:
         sdirty = getattr(screen, "dirty", None)
         live = (self.scroll == 0 and self._match_abs is None
                 and not self.search_query and len(window) == lines)
-        cache_key = (cols, lines, id(screen))
+        # 플레이스홀더 글리프 숨김(``_serialize_row``)은 셀 밖 상태(가상 배치)에 기댄다 — 그
+        # 지문이 바뀌면(``a=d``·그림 해제) 셀이 그대로여도 행을 다시 만든다.
+        eng = self.gfx
+        cache_key = (cols, lines, id(screen),
+                     eng.placeholder_sig(self.alt_active) if eng is not None else ())
         # 빠른 경로: dirty 행만 재직렬화하고 나머지는 캐시 재사용.
         if (live and sdirty is not None and self._row_cache is not None
                 and self._row_cache_key == cache_key):
@@ -1813,6 +2166,13 @@ class ClientConn:
         # {pane_id -> rows}. 다음 프레임에 바뀐 행만 screen-delta 로 보낸다(클라마다
         # 자기 상태 기준이라 다중 클라·신규 attach 도 정합 — seq/resync 불필요).
         self._sent_rows: dict[int, list] = {}
+        # kitty 그래픽 와이어(pytmux-793 S2 · caps `img` 클라만): 패널별로 마지막에 보낸 배치
+        # 목록(바뀌었을 때만 `img-place`)과 이미 메타를 알린 그림 해시(`img-put` 한 번).
+        self._img_place: dict[int, list] = {}
+        self._img_announced: set = set()
+        # 이 클라가 hello/resize 의 ``cw``·``ch`` 로 알린 셀 픽셀 크기(장치 픽셀 · pytmux-793 S2).
+        # None = 안 알렸다(정본 TUI). 세션의 기준 값은 ``serverio._session_cell_px`` 가 고른다.
+        self.cell_px: tuple | None = None
         # 死-클라 회수(_liveness_loop)용. last_seen = 이 클라에서 마지막 메시지를
         # 받은 monotonic 시각(매 수신마다 갱신; 0=아직 없음). ever_pinged = ping 을
         # 한 번이라도 보낸 적 있나(=ping 켜진 클라) — ping 끈 클라는 무응답이어도

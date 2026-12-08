@@ -38,7 +38,8 @@
 
 `PYTMUX_HOME`(스크래치) · `PYTMUX_CONFIG`(실제로 만든 빈 파일) · `XDG_STATE_HOME`(issue-context.key,
 pytmux-777) · `PYTMUX_NO_DB_MIGRATE` · `PYTMUX_TOKEN_SYNC_URL`(닿지 않는 주소) · `PYTMUX_TOKENS_DB`
-· `PYTMUX_CAPTURE_DIR` · `PYTMUX_PTY_HOST=0` · `ZDOTDIR`/`HISTFILE`(셸 히스토리) · `NO_COLOR` 제거.
+· `PYTMUX_CAPTURE_DIR` · `PYTMUX_PTY_HOST=0` · `PYTMUX_CLAUDE_USAGE_API=0`·`PYTMUX_CLAUDE_USAGE_PROBE=0`
+(실 Claude 계정 무접촉 · pytmux-841) · `ZDOTDIR`/`HISTFILE`(셸 히스토리) · `NO_COLOR` 제거.
 ⛔ 띄우기 **전에** `ipc.default_state_dir()` 과 기본 엔드포인트의 상태 파일이 스크래치 안인지
 묻는다(driver `_assert_isolated`). 정리는 `kill-server --yes` 후 남은 것을 **상태 디렉터리의
 pid 파일로만**, 신원을 확인한 뒤에만 죽인다 — 이름 매칭 금지.
@@ -189,6 +190,10 @@ class BlackboxServer:
             "PYTMUX_TOKENS_DB": os.path.join(self._aux, "tokens.db"),
             "PYTMUX_CAPTURE_DIR": os.path.join(self._aux, "captures"),
             "PYTMUX_PTY_HOST": "0",
+            # 실 Claude 계정에 안 닿는다 — OAuth 사용량 API(pytmux-799)와 숨은 실 `claude`
+            # 프로브(pytmux-841) 둘 다. 러너가 이미 세웠어도 이 하니스를 따로 쓸 때를 위해 명시.
+            "PYTMUX_CLAUDE_USAGE_API": "0",
+            "PYTMUX_CLAUDE_USAGE_PROBE": "0",
             "ZDOTDIR": self._aux, "HISTFILE": os.devnull, "SAVEHIST": "0",
             "SHELL": "/bin/sh", "PS1": "$ ",
         })
@@ -279,7 +284,30 @@ class BlackboxServer:
         r = await asyncio.get_running_loop().run_in_executor(
             None, lambda: self._cli("start-server", timeout=60))
         if r.returncode != 0:
-            raise BlackboxError("start-server 실패 rc=%s\n%s\n%s" % (r.returncode, r.stdout, r.stderr))
+            raise BlackboxError("start-server 실패 rc=%s\n%s\n%s%s" % (
+                r.returncode, r.stdout, r.stderr, self.start_failure_context()))
+
+    def start_failure_context(self) -> str:
+        """`start-server` 가 rc≠0 일 때 실패 메시지에 덧붙일 증거(pytmux-839).
+
+        실패 뒤에는 `cmd_server` 의 정리가 홈을 지우므로 그 자리에서 찍지 않으면 사라진다 —
+        종전 메시지는 `pytmux: 서버 기동 실패` 한 줄뿐이라 «느려서 시한 초과» 와 «죽음» 과
+        «엔드포인트 잔재» 를 가를 수 없었다. 이 홈의 상태 디렉터리 목록과 `*.boot.log`·
+        `*.error.log` 꼬리를 싣는다(이 홈 밖은 안 본다)."""
+        try:
+            names = sorted(os.listdir(self.state_dir))
+        except OSError as e:
+            return f"\n[상태 디렉터리 없음: {e}]"
+        out = [f"\n[상태 디렉터리 {self.state_dir}: {names}]"]
+        for n in names:
+            if n.endswith((".boot.log", ".error.log")):
+                try:
+                    with open(os.path.join(self.state_dir, n), encoding="utf-8", errors="replace") as f:
+                        txt = f.read()
+                except OSError:
+                    continue
+                out.append(f"[{n} 꼬리]\n{txt[-1500:]}" if txt.strip() else f"[{n}: 비었음]")
+        return "\n".join(out)
 
     def _pid_entries(self) -> list:
         """이 홈의 상태 디렉터리에 게시된 `(pid, kind)` 들. 전역 프로세스 목록은 안 본다."""

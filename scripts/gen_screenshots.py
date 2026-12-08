@@ -57,6 +57,14 @@ os.environ["PS1"] = r"user@host \W \$ "
 # 확인하지 않으면 못 잡는다 — 이 저장소를 고치는 손이 대개 에이전트 셸이라 "그림 다시
 # 떠라"는 회차는 기본적으로 이 함정을 밟는다. 촬영 프로세스 한정으로 걷는다.
 os.environ.pop("NO_COLOR", None)
+# ⛔ 셸 통합 **자동 주입**(pytmux-791 · `blocks/launch.py`)을 촬영 서버에서 끈다
+# (2026-12-08 playground 실측). 켜 두면 모든 장면의 패널 셸이 OSC 133/7 을 보내
+# ① 15-scrollback 처럼 위로 굴린 장면에 스티키 프롬프트 바(`▲ for i in …`)가 서고
+# ② 54-blocks-summary 가 셸을 갈아타는 `exec env ZDOTDIR=… zsh` 줄까지 블록으로 세며
+#    그 블록의 cwd 로 **실행 머신의 실 경로**(`/Users/<user>/…` — 사용자명만 가려진 홈
+#    구조·작업 디렉터리)를 공개 그림에 굽는다. 블록 장면은 제 셸의 .zshrc 에서 통합을
+#    손으로 싣고(`_blocks_shell_zdot`) cwd 도 합성값으로 덮으므로 이 스위치와 무관하다.
+os.environ["PYTMUX_SHELL_INTEGRATION"] = "0"
 
 OUT_DIR = os.path.join(_UNIT, "docs", "internal", "image")
 SIZE = (90, 26)
@@ -91,6 +99,46 @@ async def _type(pilot, text):
         await pilot.press("space" if ch == " " else ch)
 
 
+_KEYNAME = {"-": "minus", " ": "space"}
+
+
+async def _open_command_prompt(pilot, app, tries=100):
+    """ESC → : 로 명령 프롬프트를 열고, 모달의 입력칸이 포커스를 잡을 때까지 기다린다.
+
+    종전에는 고정 pause(0.2초)뿐이라, 부하(load≈10)에서 모달이 늦게 뜨면 첫 글자가 명령
+    모드 키로 먹힐 수 있었다. 그 창을 닫는다. (2026-12-08 52 컷의 `: laude-token-sync …`
+    는 처음에 이것으로 의심했으나 실제 원인은 입력칸 가로 스크롤이었다 — 입력값은 온전했다.
+    그쪽은 `token_sync_enroll` 의 scroll_x 검사가 맡는다.)"""
+    from pytmuxlib.clientscreens import PromptScreen
+    await pilot.press("escape")        # 명령 모드(ESC)
+    await pilot.pause(0.2)
+    await pilot.press("colon")         # 명령 프롬프트 열기
+    for _ in range(tries):
+        scr = app.screen
+        if isinstance(scr, PromptScreen):
+            try:
+                if scr.query_one("#pinput").has_focus:
+                    return
+            except Exception:  # noqa: BLE001  아직 compose 전
+                pass
+        await pilot.pause(0.05)
+    raise RuntimeError("명령 프롬프트가 뜨지 않았다")
+
+
+async def _type_command(pilot, app, text, tries=60):
+    """열린 명령 프롬프트에 `text` 를 실제 키로 치고, 입력칸 값이 그대로인지 확인한다.
+
+    어긋나면 예외 — `shoot` 이 그 장면을 다시 찍는다(잘린 명령이 조용히 구워지지 않게)."""
+    for ch in text:
+        await pilot.press(_KEYNAME.get(ch, ch))
+    inp = app.screen.query_one("#pinput")
+    for _ in range(tries):
+        if inp.value == text:
+            return
+        await pilot.pause(0.05)
+    raise RuntimeError(f"명령 입력이 어긋났다: {inp.value!r} ≠ {text!r}")
+
+
 def _aid(app):
     return app.layout.get("active")
 
@@ -115,7 +163,12 @@ async def _launch_claude(pilot, app):
     await pilot.press("enter")
     for _ in range(250):                       # TUI 기동 대기(단축키 힌트/입력박스)
         await pilot.pause(0.1)
-        if "shortcuts" in _pane_text(app).lower():
+        # 바닥줄 힌트가 둘 중 하나다 — 기본 모드는 `? for shortcuts`, 권한 모드가
+        # 켜진 채 뜨면(auto·accept edits…) 그 자리를 `⏵⏵ auto mode on (shift+tab to
+        # cycle)` 가 차지해 `shortcuts` 가 아예 안 뜬다(2026-12-08 playground 실측 ·
+        # Claude Code 2.1.339 — 그 판에서 이 대기가 25초를 다 쓰고 4회 모두 실패했다).
+        t = _pane_text(app).lower()
+        if "shortcuts" in t or "shift+tab to cycle" in t:
             return True
     raise RuntimeError("claude TUI 기동 실패")
 
@@ -202,12 +255,8 @@ async def kill_pane_prompt(app, pilot):
     app.send_cmd("split", orient="lr")
     await _settle(pilot, app, want_panes=2)
     await _wait_painted(pilot, app)
-    await pilot.press("escape")        # 명령 모드(ESC)
-    await pilot.pause(0.2)
-    await pilot.press("colon")         # 명령 프롬프트 열기
-    await pilot.pause(0.2)
-    for ch in "kill-pane":             # 명령 입력
-        await pilot.press("minus" if ch == "-" else ch)
+    await _open_command_prompt(pilot, app)
+    await _type_command(pilot, app, "kill-pane")
     await pilot.pause(0.4)
 
 
@@ -229,17 +278,19 @@ async def token_sync_enroll(app, pilot):
     # 밀려 **명령 이름이 화면에서 사라진다**. 독자가 봐야 할 것은 어떤 명령에 코드를
     # 넣는가이므로 명령이 보이는 쪽을 택했다.
     CODE = "0000"
-    keyname = {"-": "minus", " ": "space"}
 
     await _wait_painted(pilot, app)
-    await pilot.press("escape")        # 명령 모드(ESC)
-    await pilot.pause(0.2)
-    await pilot.press("colon")         # 명령 프롬프트 열기
-    await pilot.pause(0.2)
+    await _open_command_prompt(pilot, app)
     # 실제 명령 이름은 `claude-token-sync` 이고 서브커맨드가 `enroll <코드>` 다
     # (claude/__init__.py 의 cmd.claude-token-sync 도움말).
-    for ch in "claude-token-sync enroll " + CODE:
-        await pilot.press(keyname.get(ch, ch))
+    await _type_command(pilot, app, "claude-token-sync enroll " + CODE)
+    # 명령 이름이 입력칸 왼쪽으로 밀려 잘리면(가로 스크롤) 이 컷의 요점이 사라진다 —
+    # 조용히 굽지 말고 실패시킨다. 입력 줄 오른쪽 끝에 입력기 배지(pytmux-14)가 들어오며
+    # 90칸에서는 입력칸이 29칸이 돼 `: laude-token-sync …` 로 구워졌다(2026-12-08 실측) —
+    # 그래서 이 장면만 SCENES 에서 폭을 넓힌다.
+    inp = app.screen.query_one("#pinput")
+    if inp.scroll_x:
+        raise RuntimeError(f"입력칸이 가로로 밀렸다(scroll_x={inp.scroll_x}) — 명령 이름이 잘린다")
     await pilot.pause(0.4)
 
 
@@ -588,10 +639,14 @@ async def p4_describe(app, pilot):
         "\n"
         "\tp4changes — submitted CL 목록 풀스크린 뷰\n"
         "\n"
-        "\t현재 패널 cwd 의 퍼포스 설정(P4PORT/P4CLIENT) 그대로 `p4 changes -s\n"
-        "\tsubmitted` 를 돌려 CL 목록을 풀스크린으로 띄운다. ↑↓ 스크롤, Enter 로\n"
-        "\t`p4 describe` 상세, Esc 로 닫기. 서버측은 cwd 환경에서 subprocess argv\n"
-        "\t로 실행(셸 미경유)하고 출력 길이를 상한해 과대 응답을 막는다.\n"
+        # 줄 길이: 상세 팝업은 탭을 8칸으로 편다(screen._untab · 35 의 ␉ 결함 수정).
+        # 종전 줄들은 탭이 ␉ 한 칸이던 때의 길이라 펴면 오른쪽이 잘린다 — 8칸 들여쓰기
+        # 뒤로 팝업 본문 폭(90칸 화면에서 73칸) 안에 들게 다시 접었다.
+        "\t현재 패널 cwd 의 퍼포스 설정(P4PORT/P4CLIENT) 그대로\n"
+        "\t`p4 changes -s submitted` 를 돌려 CL 목록을 풀스크린으로\n"
+        "\t띄운다. ↑↓ 스크롤, Enter 로 `p4 describe` 상세, Esc 로 닫기.\n"
+        "\t서버측은 cwd 환경에서 subprocess argv 로 실행(셸 미경유)하고\n"
+        "\t출력 길이를 상한해 과대 응답을 막는다.\n"
         "\n"
         "Affected files ...\n"
         "\n"
@@ -1103,7 +1158,7 @@ SCENES = [
     ("07-kill-pane-prompt", "패널 닫기 — ESC : 명령 프롬프트에 kill-pane 입력", kill_pane_prompt),
     ("52-token-sync-enroll",
      "토큰 동기화 기기 등록 — ESC : 에 claude-token-sync enroll <코드>(합성값)",
-     token_sync_enroll),
+     token_sync_enroll, (96, 26)),  # 90칸이면 입력칸이 29칸이라 명령 이름 첫 글자가 밀린다
     ("08-tabs-multi", "탭 여러 개 + 이름변경", tabs_multi),
     ("49-tab-switcher", "탭 스위처(esc Tab) — 원격 분홍·핀 경고색·패널 하위행·항해 키",
      tab_switcher),

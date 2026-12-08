@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import bisect
 import contextlib
 import hmac
 import os
@@ -76,6 +77,9 @@ HOST_RECONNECT_MAX_BURST = 6         # 연속 급속 끊김 한계 → 경쟁 �
 # 감싸 영구 hang 을 끊는다(백스톱).
 _CLIENT_WRITE_HIGH_WATER = 8 * 1024 * 1024   # 8MiB 송신버퍼 백로그
 _CLIENT_WRITE_TIMEOUT = 5.0                   # 한 배치 write+drain 상한(초)
+# serve 가 내려갈 때 자기 루프들(flush·liveness…)이 취소를 끝내기를 기다리는 상한(초 · pytmux-838).
+# 시험 하니스의 거두기 시한(2초 · `tests/harness._reap_serve`)보다 짧아야 한다.
+_LOOP_REAP_TIMEOUT = 1.0
 # 보안검수 2026-07-04 S1(레드팀 M2-c): 인증 전(핸드셰이크) 동시 연결수 상한. Windows
 # 제어채널은 tcp:127.0.0.1 루프백이라 비인가 로컬 사용자가 토큰 없이 connect() 가능 —
 # 각 연결이 최대 HANDSHAKE_TIMEOUT(10초) 동안 상주하므로 수천 개를 동시에 열어 단일스레드
@@ -85,6 +89,22 @@ _MAX_PREAUTH_CONNS = 128
 # hello 의 `caps`(클라 능력 광고) 개수 상한. 정상 클라는 한두 개다 — 상한은 상대가
 # 프레임 상한(MAX_FRAME)까지 채운 목록을 서버가 집합으로 들고 있지 않게 한다.
 _MAX_CAPS = 64
+# 셀 픽셀 크기(`cw`·`ch` — pytmux-793 S2)의 상한. 장치 픽셀이라 고배율 화면의 큰 글꼴도 수십 대다.
+_MAX_CELL_PX = 512
+
+
+def _cell_px_of(msg):
+    """hello/resize 의 ``cw``·``ch``(장치 픽셀 셀 크기) → (cw, ch) 또는 None.
+
+    둘 다 1..``_MAX_CELL_PX`` 의 정수여야 한다(bool 은 정수가 아니다 — JSON true 가 1 로 새지
+    않게). 하나라도 틀리면 통째로 None 이다(반쪽 값으로 배치를 셈하지 않는다)."""
+    cw, ch = msg.get("cw"), msg.get("ch")
+    if type(cw) is not int or type(ch) is not int:
+        return None
+    if not (1 <= cw <= _MAX_CELL_PX and 1 <= ch <= _MAX_CELL_PX):
+        return None
+    return (cw, ch)
+
 
 _WINDOW_SWITCH_ACTIONS = {"select_window", "next_window", "prev_window", "last_window"}
 
@@ -124,6 +144,13 @@ CLIENT_LIVENESS_SWEEP_SEC = 5.0     # 死-클라 회수 점검 주기(초)
 # pytmux-663: resume 기동에서 연결을 붙잡는 상한(초). host 목록 조회가 멎어도 클라가
 # 영영 매달리지 않게 — 넘기면 종전처럼 그냥 처리한다.
 RESUME_GATE_TIMEOUT = 30.0
+# 콜드 기동에서 pty-host 연결이 끝날 때까지 **패널을 만들 수 있는 연결**(hello·control)을
+# 붙잡는 상한(초). 그 창에 온 attach 가 기본 세션을 만들면 첫 패널이 host 가 아니라
+# in-process 로 떠서, 세션 유지 재시작(Windows)이 그 셸을 조용히 잃는다(2026-12-09
+# test_blackbox_restart 실측: 단독 7회 중 6회). 실측 창은 70~80ms 다. 상한은 attach 기동 예산
+# (`launcher.wait_server_authed` 4.0초)의 절반 — host 가 그보다 늦으면 종전처럼 in-process 로
+# 간다(host 기동 예산 20초를 attach 에 물리지 않는다). `list`·`kill-server` 는 안 붙잡는다.
+HOST_GATE_TIMEOUT = 2.0
 
 
 def _scr_field(scroll):
@@ -350,6 +377,9 @@ class ServerIOMixin:
         # 패널이 하나뿐이면 single_border 옵션이 켜져 있을 때만 아웃라인을 그린다
         # (off 면 단일 패널이 화면 전체를 내용으로 사용 — 사용자 요청).
         bordered = len(panes) >= 2 or self.single_border
+        # 셀 픽셀 크기(pytmux-793 S2) — 뒷탭·팝업 패널까지 세션 전체에 꽂는다(새로 생긴 패널도
+        # 이 자리를 지나며 받는다). 바뀐 패널만 pty 크기를 다시 알린다.
+        self._apply_cell_px(sess)
         pane_msgs, titlebars = [], []
         for p in panes:
             cx, cy, cw, ch, box, titled = self._content_rect(
@@ -695,6 +725,10 @@ class ServerIOMixin:
             try:
                 await write_msg(client.writer, lay)
                 client._sent_rows.clear()
+                # 새 배치 = 클라가 사라진 패널의 그림 배치를 버린다 → 다음 틱에 다시 보낸다
+                # (pytmux-793 S2 · 광고 안 한 클라는 빈 dict 라 무동작).
+                if getattr(client, "_img_place", None):
+                    client._img_place.clear()
                 win = tab.window if redraw else sess.active_window
                 ap = win.active_pane
                 panes = sorted(win.panes(), key=lambda p: p is not ap)
@@ -1000,6 +1034,212 @@ class ServerIOMixin:
         for c in wanted:
             frames_by_client[c].append(frame)
 
+    # ── kitty 그래픽 와이어(pytmux-793 S2) ────────────────────────────────────
+    # 세 메시지(설계 SSOT = 트래커 pytmux-793 댓글 §3-3). **`caps` 에 `img` 를 광고한 클라에만**
+    # 간다 — 정본 Textual 클라는 픽셀을 못 그리므로 광고하지 않고(허용 갈림 ⓑ), 그래서 그
+    # 클라의 프레임은 한 바이트도 안 는다(`blocks` 와 같은 계약).
+    #   img-put   {pane, hash, fmt, w, h, size}  그 클라에 처음 보이는 그림의 **메타만**
+    #   img-place {pane, alt, placements:[{hash,row,col,cols,rows,z,x,y,src}]}  그 패널의
+    #             배치 목록 **전체**(델타 아님 · 바뀐 때만 · 빈 목록 = 다 지워졌다)
+    #   img-data  {hash, off, total, data}  클라가 `{"t":"img-get","hash":…}` 로 청한 바이트
+    #             (64KiB 조각 · base64). 해시 캐시라 재접속·여러 패널·반복 그림은 한 번이다.
+    # 원격 보기 중인 클라에는 **여기서** 안 보낸다 — 그 클라는 상류의 패널을 보고 있고, 상류의
+    #   `img-*` 는 `serverremote._remote_reader` 가 중계한다(S3 · id 재작성 없음 — 원격 보기의 화면
+    #   상태는 통째로 상류 것이다). 그 클라의 `img-get` 도 상류로 릴레이한다(`_req_token` 으로 회신
+    #   경로를 그 클라 하나로 좁힌다).
+    # 접힌 패널(블록 접기 · S3): 배치 줄을 그 클라의 **표시 행 좌표**로 옮겨 보낸다
+    #   (`_fold_img_wire`) — 그 클라의 `screen.top` 과 같은 계열이라 클라는 평소처럼 `row - top`.
+    #   접힌 구간에 한 줄이라도 걸친 배치는 숨긴다(설계 §3-8).
+    IMG_CHUNK = 64 * 1024
+
+    def _gfx_display_ok(self) -> bool:
+        """그림을 그릴 클라가 지금 붙어 있나 — kitty 질의 정직(`kittygfx` §질의 정직)."""
+        return any("img" in getattr(c, "caps", ()) and not getattr(c, "remote_view", False)
+                   for c in self.clients)
+
+    def _gfx_anim_wake(self, pane):
+        """kitty 애니메이션 자동 재생 시계를 깨운다(``Pane.gfx_anim_wake`` · `kittygfx` ★ 자동 재생).
+        시계는 서버에 하나 · 처음 부를 때 만든다. 루프가 아직 없으면(기동 전·시험 스텁) 아무것도
+        안 한다 — 그 패널은 다음 APC 에 다시 깨운다."""
+        timer = getattr(self, "_gfx_anim", None)
+        if timer is None:
+            loop = getattr(self, "loop", None)
+            if loop is None:
+                return
+            from .kittygfx import AnimTimer
+            # 시계 = 루프의 시각(``call_later`` 와 같은 자 · asyncio 기본은 엔진의 ``time.monotonic`` 과 같다).
+            timer = self._gfx_anim = AnimTimer(loop.call_later, self._gfx_anim_scope, clock=loop.time)
+        timer.wake(pane)
+
+    def _gfx_anim_scope(self):
+        """시계가 깰 때마다 묻는다 → (살아 있는 패널 id 집합, 보이는 패널 id 집합).
+
+        살아 있다 = 어느 세션의 트리(전 탭)나 라이브 팝업에 있다 — 아니면 시계가 그 패널을 놓는다.
+        보인다 = 그림을 그릴 클라(``img`` 광고 · 원격 보기 아님)가 붙은 세션의 **활성 창** 패널과
+        팝업 — flush 가 `_append_img_frames` 를 부르는 바로 그 집합이다. 서버가 멈췄으면 둘 다 비어
+        시계가 전부 놓고 다시 안 건다(종료 경로를 따로 건드리지 않는다)."""
+        alive, visible = set(), set()
+        if not getattr(self, "running", False):
+            return alive, visible
+        for sess in list(self.sessions.values()):
+            alive.update(id(p) for p in self._clipboard_panes(sess))
+            if not any(c.session is sess and "img" in getattr(c, "caps", ())
+                       and not getattr(c, "remote_view", False) for c in self.clients):
+                continue
+            win = sess.active_window
+            if win:
+                visible.update(id(p) for p in win.panes())
+            pu = sess.popup
+            if pu and pu.get("pane") is not None:
+                visible.add(id(pu["pane"]))
+        return alive, visible
+
+    def _append_img_frames(self, frames_by_client, clients, pane):
+        """그 패널의 배치 목록이 그 클라에 마지막으로 보낸 것과 다르면 보낸다(필요한
+        `img-put` 을 앞에 붙여). 패널이 dirty 하지 않아도 부른다 — 배치는 화면 글과 따로
+        바뀐다(``a=d`` 만 하고 글을 안 쓰는 앱)."""
+        wanted = [c for c in clients
+                  if "img" in getattr(c, "caps", ()) and not c.remote_view]
+        if not wanted:
+            return
+        placements = None
+        for c in wanted:
+            folded = (getattr(c, "fold", {}) or {}).get(pane.id)
+            if folded and not pane.alt_active:
+                cur = self._fold_img_wire(c, pane, folded)
+            else:
+                if placements is None:
+                    placements = pane.gfx_wire()
+                cur = placements
+            sent = c._img_place.get(pane.id)
+            if sent == cur or (sent is None and not cur):
+                continue
+            c._img_place[pane.id] = cur
+            eng = pane.gfx
+            for pl in cur:
+                h = pl["hash"]
+                if h in c._img_announced or eng is None:
+                    continue
+                img = eng.image_by_hash(h)
+                if img is None:
+                    continue
+                c._img_announced.add(h)
+                frames_by_client[c].append(frame_msg(
+                    {"t": "img-put", "pane": pane.id, "hash": h, "fmt": img.fmt,
+                     "w": img.width, "h": img.height, "size": img.nbytes}))
+            frames_by_client[c].append(frame_msg(
+                {"t": "img-place", "pane": pane.id, "alt": bool(pane.alt_active),
+                 "placements": cur}))
+
+    @staticmethod
+    def _fold_img_wire(client, pane, folded) -> list:
+        """접힌 패널의 배치 목록 — 그 클라의 표시 행 좌표로 옮긴 것(S3).
+
+        `_screen_frame` 의 접힘 갈래가 보내는 `top` 은 `mapping[0][0]`(뷰포트 첫 표시 행의 원본
+        행)이고 클라는 배치를 `row - top` 줄에 그린다. 그래서 원본 행 `r` 을
+        `top + (display_index(r) - first_index)` 로 옮겨 보내면 클라 산수는 그대로다.
+        배치가 덮는 원본 행 `[row, row+rows)` 중 하나라도 접힌 구간에 있으면 **숨긴다** — 접힌
+        구간은 요약 한 줄로 바뀌어 그림의 줄들이 이어지지 않는다(설계 §3-8 «접힌 줄의 배치는 숨김»)."""
+        eng = pane.gfx
+        if eng is None:
+            return []
+        scr = pane.screen
+        live = len(scr.history.top)
+        total = live + scr.lines
+        dmap = foldview.fold_map(total, folded)
+        first_index, mapping = foldview.viewport(dmap, scr.lines,
+                                                 client.fold_scroll.get(pane.id, 0))
+        if not mapping:
+            return []
+        top = mapping[0][0]
+        starts = {first for first, _ in folded}
+        hidden = [(a, b) for a, b in dmap if a in starts]     # 정렬돼 있다(dmap 차례)
+        lo, hi = first_index - scr.lines, first_index + 2 * scr.lines
+        out = []
+        # 원본 행 전체에서 고른다(접힌 뷰는 스크롤백 아무 데나 보여 줄 수 있다). 유니코드
+        # 플레이스홀더(pytmux-793 후속)는 셀을 읽어야 하므로 보이는 원본 행 ± 한 화면만 훑는다.
+        placed = eng.wire_placements(False, scr.scrolled, live, 0, total)
+        ph = getattr(pane, "gfx_placeholder_wire", None)
+        if ph is not None:
+            placed = placed + ph(mapping[0][0] - scr.lines, mapping[-1][1] + 1 + scr.lines)
+        for pl in placed:
+            row, end = pl["row"], pl["row"] + pl["rows"] - 1
+            i = bisect.bisect_left(hidden, row, key=lambda r: r[1])
+            if i < len(hidden) and hidden[i][0] <= end:
+                continue                                      # 접힌 구간에 걸쳤다
+            base = max(row, 0)
+            if base >= total:
+                continue
+            idx = foldview.display_index(dmap, base)
+            if idx is None:
+                continue
+            idx -= base - row                                  # 위로 잘려 나간 줄(음수 행)
+            if idx + pl["rows"] <= lo or idx >= hi:
+                continue
+            out.append(dict(pl, row=top + idx - first_index))
+        return out
+
+    def _img_lookup(self, client, h):
+        """``img-get`` 이 청한 해시의 그림 — **그 클라의 세션** 패널에서만 찾는다."""
+        sess = client.session
+        if sess is None or not isinstance(h, str):
+            return None
+        for p in self._clipboard_panes(sess):
+            eng = getattr(p, "gfx", None)
+            if eng is not None:
+                img = eng.image_by_hash(h)
+                if img is not None:
+                    return img
+        return None
+
+    async def _handle_img_get(self, client, msg):
+        """`{"t":"img-get","hash":…}` → `img-data` 조각들. 광고 안 한 클라·모르는 해시는
+        조용히 무시한다(그림이 그 사이 지워졌을 수 있다 — 클라는 다음 `img-place` 를 따른다).
+        조각마다 write_lock 을 잡고 drain 한다 — 큰 그림 한 장이 다른 클라 델타를 한 방에
+        막지 않게(단일 스레드 루프)."""
+        if "img" not in getattr(client, "caps", ()):
+            return
+        img = self._img_lookup(client, msg.get("hash"))
+        if img is None:
+            return
+        # 하류 서버가 원격 보기 클라 대신 청한 것이면(S3) 그 클라의 표식을 되돌려 준다 — 하류의
+        # `_remote_reader` 가 그 클라 하나에만 넘긴다(`request_token_log` 회신과 같은 규칙). 정수만
+        # 받는다(하류는 `id(client)` 를 싣는다) — 다른 값은 싣지 않는다.
+        tok = msg.get("_req_token")
+        echo = {"_req_token": tok} if type(tok) is int else {}
+        data, total, n = img.data, img.nbytes, self.IMG_CHUNK
+        for off in range(0, max(total, 1), n):
+            ok = await self._send_to(client, {
+                "t": "img-data", "hash": img.hash, "off": off, "total": total,
+                "data": base64.b64encode(data[off:off + n]).decode("ascii"), **echo})
+            if ok is False:
+                return
+
+    def _session_cell_px(self, sess):
+        """세션의 셀 픽셀 크기 — 그 값을 알린 클라 중 **가장 최근에 조작한** 것(설계 §3-4 의
+        «기준 클라»). 원격 보기 중인 클라는 이 세션의 패널을 안 보므로 뺀다. 아무도 안 알렸으면
+        None(셀 픽셀을 아는 클라가 없다 — 배치 산수는 10×20 · 픽셀 칸 0)."""
+        best = None
+        for c in self.clients:
+            if c.session is not sess or getattr(c, "remote_view", None):
+                continue
+            px = getattr(c, "cell_px", None)
+            if px is None:
+                continue
+            if best is None or c.last_active > best.last_active:
+                best = c
+        return best.cell_px if best is not None else None
+
+    def _apply_cell_px(self, sess) -> None:
+        """세션의 기준 셀 크기를 그 세션의 모든 패널(뒷탭·라이브 팝업 포함)에 꽂는다."""
+        if sess is None:
+            return
+        px = self._session_cell_px(sess)
+        for p in self._clipboard_panes(sess):
+            setter = getattr(p, "set_cell_px", None)
+            if setter is not None:
+                setter(px)
+
     @staticmethod
     def _clipboard_panes(sess):
         """OSC 52 를 걷을 패널 전부 — **활성 창이 아니라 세션 전체**다(검수 2026-09-05 S-3).
@@ -1054,8 +1294,21 @@ class ServerIOMixin:
         self.sync_pane_focus(sess)
 
     def _notify_no_sessions(self):
-        for c in self.clients:
-            self._spawn(self._send_to(c, {"t": "bye"}), "notify_no_sessions")
+        # ★ bye 는 **동기로** 각 writer 의 송신 버퍼에 넣고 그다음에 running=False 를 세운다
+        # (pytmux-835). 종전처럼 `_spawn(self._send_to(...))` 로 미루면, 서버를 비운 명령을
+        # 보낸 **그 클라**의 handle_client 루프(`while self.running`)가 이 호출 직후 끝나
+        # finally 에서 writer 를 닫고, 미룬 송신은 닫힌 writer 에 닿는다 — 요청 클라만 bye
+        # 없이 EOF 를 보고 «드롭» 으로 오독해 재접속을 되풀이하다 msg.server_lost 로 끝났다.
+        # write() 는 버퍼에 넣을 뿐이고 transport.close() 는 버퍼를 비운 뒤 닫는다. drain 은
+        # 안 기다리므로 write_lock 이 필요 없다 — 다른 코루틴이 같은 writer 를 drain 중이어도
+        # 프레임 하나가 통째로 버퍼 끝에 붙을 뿐 끼어들어 쪼개지지 않는다.
+        bye = frame_msg({"t": "bye"})
+        for c in list(self.clients):
+            w = getattr(c, "writer", None)
+            if w is None:
+                continue
+            with contextlib.suppress(ConnectionError, RuntimeError, AttributeError, OSError):
+                w.write(bye)
         self.running = False
         if self.loop:
             self.loop.call_later(0.2, self.shutdown)
@@ -1129,7 +1382,7 @@ class ServerIOMixin:
         if exc is None:
             return
         self._log_error("flush_loop", repr(exc))
-        new = asyncio.create_task(self._flush_loop())
+        self._flush_task = new = asyncio.create_task(self._flush_loop())
         new.add_done_callback(self._on_flush_done)
 
     def _kick_flush(self):
@@ -1138,19 +1391,36 @@ class ServerIOMixin:
         `_ingest_slice` 가 「방금 키를 받은 패널에 출력이 왔다」고 볼 때 부른다. 직전
         flush 로부터 FAST_MIN_GAP 이 안 지났으면 그만큼 뒤로 미뤄 **묶는다**(자동 반복
         키여도 ≤~125Hz · 에코가 두 읽기로 쪼개져 와도 한 flush). 루프가 아직 없으면
-        (기동 전·테스트 스텁) 아무것도 안 한다 — 틱이 그대로 받친다."""
+        (기동 전·테스트 스텁) 아무것도 안 한다 — 틱이 그대로 받친다.
+
+        ☠ 간격은 **`perf_counter` 로 재고, 타이머가 일찍 울리면 남은 만큼 다시 건다**
+        (pytmux-838 · CI windows 3.11·3.12 「15ms 에 10프레임(상한 3)」). 3.13 미만 Windows
+        의 `time.monotonic`(= 이벤트 루프 시계)은 GetTickCount64 라 눈금이 ~15.6ms 다 —
+        ⓐ 눈금 안에서는 「직전 flush 뒤 0ms」로 보여 늘 8ms 를 기다리려 하고 ⓑ 그
+        `call_later(8ms)` 는 루프가 **다른 일로 깨는 순간** 울린다(`_run_once` 가 시계
+        해상도 안의 타이머를 전부 「이미 됐다」로 친다). 그래서 이 상한이 통째로 꺼져
+        있었다. 다시 거는 것은 헛돌기가 아니다 — 다음 select 가 남은 시간만큼 기다린다."""
         ev = getattr(self, "_flush_kick", None)
         if ev is None or ev.is_set() or getattr(self, "_kick_timer", None) is not None:
             return
-        wait = FAST_MIN_GAP - (time.monotonic() - self._last_flush_at)
+        wait = FAST_MIN_GAP - (time.perf_counter() - self._last_flush_at)
         if wait <= 0:
             ev.set()
             return
+        loop = asyncio.get_running_loop()
+        armed_after = self._last_flush_at
 
         def fire():
+            if self._last_flush_at != armed_after:    # 그새 틱이 이미 실어 보냈다
+                self._kick_timer = None
+                return
+            left = FAST_MIN_GAP - (time.perf_counter() - self._last_flush_at)
+            if left > 0:
+                self._kick_timer = loop.call_later(left, fire)
+                return
             self._kick_timer = None
             ev.set()
-        self._kick_timer = asyncio.get_running_loop().call_later(wait, fire)
+        self._kick_timer = loop.call_later(wait, fire)
 
     async def _flush_loop(self):
         # 루프가 도는 동안만 타이머 해상도를 올린다(위 `_hires_timer` · pytmux-782). 예외로
@@ -1175,7 +1445,7 @@ class ServerIOMixin:
             except asyncio.TimeoutError:
                 kicked = False
             kick.clear()
-            self._last_flush_at = time.monotonic()
+            self._last_flush_at = time.perf_counter()    # 킥 간격의 기준(`_kick_flush` ☠)
             for c in self.clients:
                 if c.session is None:
                     c.preview_wid = None
@@ -1229,6 +1499,9 @@ class ServerIOMixin:
                     if not kicked:
                         self._append_claude_frames(frames_by_client, clients, p)
                     self._append_cwd_frames(frames_by_client, clients, p)
+                    # kitty 그래픽 배치(pytmux-793 S2) — 화면 프레임 **뒤**라야 클라가
+                    # 같은 틱의 `top` 으로 화면 줄을 잰다. 광고 안 한 클라에는 무동작.
+                    self._append_img_frames(frames_by_client, clients, p)
                 # ⛔ 클립보드는 **활성 창 밖에서도** 걷는다(검수 2026-09-05 S-3).
                 # 위 둘과 한 줄에 있었는데, 그 셋은 뜻이 같지 않다: cwd·claude 는
                 # 멱등이라 탭을 전환할 때 따라잡아도 결과가 같지만 **클립보드는 시점이
@@ -1256,6 +1529,10 @@ class ServerIOMixin:
                         frames_by_client[c].append(
                             self._screen_frame(c, pp.id, rows, cursor, pp._last_wrap,
                                                pp._last_top, pp.scroll, pane=pp, with_cursor=True))
+                # 팝업 패널의 그림 배치도(pytmux-793 S2) — 트리 패널과 같이 dirty 밖이고, 화면 프레임
+                # **뒤**다(같은 틱의 `top`). 광고 안 한 클라에는 무동작.
+                if pu and pu.get("pane") is not None:
+                    self._append_img_frames(frames_by_client, clients, pu["pane"])
                 # Claude Code 상태/사용량 갱신(+ 비활성 탭 완료 감지, #22).
                 # 새 휴리스틱(프롬프트/토큰/권한모드)이 특정 화면에서 터져도 flush
                 # 루프 전체(=모든 클라 렌더)가 죽지 않게 가드한다(§10 안정성).
@@ -1969,7 +2246,8 @@ class ServerIOMixin:
         # 생존 목록을 기다려 resume 한다. 그 사이에 (자동 재접속하는) 클라의 hello 가
         # 처리되면 기본 세션이 먼저 생겨 `not self.sessions` 로 resume 이 통째로
         # 건너뛰어진다 — 탭·패널이 새 패널 하나로 줄었다. resume 이 걸린 기동에서만
-        # 복원이 끝날 때까지 기다린다(콜드 기동은 안 막는다 — 부트 예산).
+        # 복원이 끝날 때까지 기다린다(콜드 기동은 안 막는다 — 부트 예산). 콜드 기동의
+        # pty-host 연결 창은 아래 `_wait_host_gate` 가 패널을 만드는 요청만 짧게 붙잡는다.
         gate = getattr(self, "_resume_gate", None)
         if gate is not None and not gate.is_set():
             with contextlib.suppress(asyncio.TimeoutError):
@@ -2006,6 +2284,9 @@ class ServerIOMixin:
             writer.close()
             self._notify_no_sessions()
             return
+        if t in ("control", "hello") and not await self._wait_host_gate():
+            writer.close()
+            return
         if t == "control":
             result = self.handle_control(first.get("line", ""))
             await write_msg(writer, {"t": "ok", "result": result})
@@ -2038,6 +2319,8 @@ class ServerIOMixin:
         caps = first.get("caps")
         client.caps = ({c for c in caps[:_MAX_CAPS] if isinstance(c, str)}
                        if isinstance(caps, list) else set())
+        # 셀 픽셀 크기(pytmux-793 S2) — 그림을 그리는 클라(GUI)만 싣는다. 없으면 None.
+        client.cell_px = _cell_px_of(first)
         # 주의: append + 초기 _send_full 을 try 안에 둔다. 예전엔 try 밖이라
         # _send_full 이 한 번 터지면 ① 클라가 self.clients 에 남아 누수되고
         # ② 화면이 일부만 그려진 채 연결이 끊겨 클라가 즉시 종료, ③ 트레이스백도
@@ -2093,6 +2376,9 @@ class ServerIOMixin:
                         client.last_active = time.monotonic()
                         self._handle_input(client, msg)
                         await self._remirror_if_size_changed(client.session)
+                        # 기준 클라가 바뀌었을 수 있다(셀 픽셀 · pytmux-793 S2) — 같으면 무동작.
+                        if client.cell_px is not None:
+                            self._apply_cell_px(client.session)
                     elif mt == "resize":
                         # §1.7: 보는 중이면 업스트림에도 리사이즈를 알려 원격이 이
                         # 크기로 다시 렌더하게 한다(로컬 갱신도 그대로 — 돌아올 때
@@ -2105,6 +2391,11 @@ class ServerIOMixin:
                                                 MIN_W, MAX_W, 80)
                         client.rows = clamp_dim(msg.get("rows", 24),
                                                 MIN_H, MAX_H, 24)
+                        # 셀 픽셀 크기(pytmux-793 S2): 실려 왔을 때만 바꾼다 — 칸이 없는
+                        # resize(정본 TUI · 옛 GUI)가 이미 알린 값을 지우지 않게.
+                        px = _cell_px_of(msg)
+                        if px is not None:
+                            client.cell_px = px
                         # 미러링: 세션 공유 크기가 바뀌므로 모든 클라이언트 갱신
                         for c in [x for x in self.clients
                                   if x.session is client.session]:
@@ -2150,6 +2441,15 @@ class ServerIOMixin:
                                 self._log_error("send_full(set_ambig)")
                     elif mt == "cmd":
                         await self._handle_cmd(client, msg)
+                    elif mt == "img-get":
+                        # kitty 그래픽 바이트 청구(pytmux-793 S2) — 명령 표가 아니라 자기
+                        # 프레임 종류다(`scroll`·`focus` 와 같다). 조작이 아니라 `last_active` 무관.
+                        # 원격 보기 중이면 그 그림은 상류 것이다 → 상류로 릴레이(S3 ·
+                        # `serverremote.remote_relay_img_get`). 링크가 막 죽었으면 로컬로 폴백
+                        # (모르는 해시는 조용히 무시된다).
+                        if client.remote_view and self.remote_relay_img_get(client, msg):
+                            continue
+                        await self._handle_img_get(client, msg)
                 except Exception:
                     # 한 메시지 처리 실패가 세션을 끊지 않게 잡아 로그만 남기고 계속.
                     self._log_error(f"dispatch({msg.get('t')})")
@@ -2536,6 +2836,11 @@ class ServerIOMixin:
             # 연결을 붙잡는다(handle_client 의 게이트). listen **전에** 세운다.
             if self._resume_path and os.path.exists(self._resume_path):
                 self._resume_gate = asyncio.Event()
+            # host 모드면 pty-host 연결이 끝날 때까지 패널을 만드는 연결을 붙잡는다
+            # (`HOST_GATE_TIMEOUT` 머리말). 이것도 listen **전에** 세운다 — listen 과
+            # `ensure_connected` 사이에 온 attach 가 in-process 패널을 만들었다.
+            if ptyhostmgr.host_enabled():
+                self._host_gate = asyncio.Event()
             # 한 엔드포인트에는 서버가 **하나**다(pytmux-435). 이 자리에서 앞 주인을
             # 거둔다 — bind 는 어차피 성공하므로(unix=임시 경로 후 `os.replace` ·
             # TCP=에페메럴 포트) 그 뒤에 부르면 앞엣것은 **도달 불가인 채 영생**한다.
@@ -2593,6 +2898,9 @@ class ServerIOMixin:
                             await self._pty_host.list_panes())
                     except Exception:
                         self._host_resume_alive = set()
+            # host 연결 시도가 끝났다(붙었든 폴백이든) — 붙잡아 둔 연결을 풀어 준다. 그들은
+            # 다음 루프 차례에 돈다: 아래 복원·선생성은 await 없이 이어지므로 그보다 늦다.
+            self._open_host_gate()
             # 작업 보존 재시작(re-exec) 후: 상속된 PTY 를 채택해 셸을 살린 채 복원.
             # 성공 시 상태 파일을 지워(다음 평범한 재시작이 stale 채택을 안 하게).
             resumed = False
@@ -2628,7 +2936,7 @@ class ServerIOMixin:
             # 복원/선생성이 끝난 뒤, host 에만 남아 있고 이 서버의 어떤 패널도 참조하지
             # 않는 패널(=죽은 서버가 남긴 고아 셸)을 회수한다(R5).
             self._prune_unknown_host_panes()
-            flush = asyncio.create_task(self._flush_loop())
+            self._flush_task = flush = asyncio.create_task(self._flush_loop())
             flush.add_done_callback(self._on_flush_done)
             autoname = asyncio.create_task(self._autorename_loop())
             usage = asyncio.create_task(self._usage_loop())
@@ -2651,16 +2959,25 @@ class ServerIOMixin:
                     await server.serve_forever()
                 except asyncio.CancelledError:
                     pass
-            flush.cancel()
-            autoname.cancel()
-            usage.cancel()
-            liveness.cancel()
-            issue_liveness.cancel()
-            keeper.cancel()
+            # flush 는 예외로 죽으면 `_on_flush_done` 이 새 태스크로 다시 세운다 — 지금 도는 것을 거둔다.
+            flush = getattr(self, "_flush_task", None) or flush
+            loops = (flush, autoname, usage, liveness, issue_liveness, keeper)
+            for t in loops:
+                t.cancel()
             background.cancel()
+            # ☠ 취소를 **청하고 끝내지 않고 거둔다**(pytmux-838 · CI ubuntu 3.11 「서버 루프가
+            # 살아남았다: ['ServerIOMixin._flush_loop']」). `cancel()` 은 청할 뿐이라 serve 가
+            # 먼저 끝나고 루프는 몇 바퀴 뒤에 죽는다 — 3.11 의 `wait_for` 는 안쪽 태스크의 취소를
+            # 따로 기다려(`_cancel_and_wait`) 그 몇 바퀴가 더 길다. 그 사이 «serve 가 끝났다» 를
+            # 본 쪽(같은 루프에서 서버를 다시 띄우는 시험 · pytmux-453)은 앞 서버의 루프를 이고
+            # 간다. 시한을 거는 것은 못 거두는 형상이 있어도 종료가 매달리지 않게다(그때는 종전과
+            # 같다). `background`(토큰 동기화)는 진행 중인 스레드 한 바퀴를 최대 5초 기다리므로
+            # 여기서 기다리지 않는다 — 그쪽은 `_token_sync_inflight` 로 거두는 쪽이 따로 본다.
+            await asyncio.wait(loops, timeout=_LOOP_REAP_TIMEOUT)
         finally:
             # 기동이 중간에 실패해도 붙잡힌 연결을 풀어 준다(그들은 running 을 보고 끊는다).
             self._open_resume_gate()
+            self._open_host_gate()
             self._remove_signal_handlers(signals)
 
     def _open_resume_gate(self) -> None:
@@ -2668,3 +2985,28 @@ class ServerIOMixin:
         gate = getattr(self, "_resume_gate", None)
         if gate is not None:
             gate.set()
+
+    def _open_host_gate(self) -> None:
+        """콜드 기동 host 연결 게이트를 연다(없거나 이미 열렸으면 무동작)."""
+        gate = getattr(self, "_host_gate", None)
+        if gate is not None:
+            gate.set()
+
+    async def _wait_host_gate(self) -> bool:
+        """host 연결 창이면 끝날 때까지(상한 `HOST_GATE_TIMEOUT`) 기다린다. 계속해도 되면 True.
+
+        ⛔ 이 창에 hello 를 처리하면 `spawn_pane` 이 `_pty_host is None` 을 보고 첫 패널을
+        **in-process** 로 띄운다. 그 서버는 곧 host 에 붙으므로 재시작은 host 경로로 가는데,
+        그 패널은 host_pane_id 가 없어 후속 서버가 다시 못 붙고(`_build_resume_node` 가 조용히
+        건너뛴다) 앞 서버와 함께 셸이 죽는다 — 사용자는 새 셸 하나를 받는다."""
+        gate = getattr(self, "_host_gate", None)
+        if gate is None or gate.is_set():
+            return True
+        try:
+            await asyncio.wait_for(gate.wait(), HOST_GATE_TIMEOUT)
+        except asyncio.TimeoutError:
+            # 종전 동작(in-process 폴백)으로 간다 — 이 기동의 첫 패널은 재시작을 못 견딘다.
+            self._log_error("host_gate_timeout",
+                            f"pty-host not connected within {HOST_GATE_TIMEOUT:g}s;"
+                            " this attach spawns in-process", exc=False)
+        return self.running

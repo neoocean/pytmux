@@ -505,6 +505,8 @@ def child_env():
     # pytmux-799: Rust 스위트가 띄우는 파이썬 서버가 사용자의 실 Claude Code 토큰으로
     # Anthropic 사용량 API 를 부르지 않게 한다(파이썬 스위트는 tests/run.py 가 같은 일을 한다).
     env["PYTMUX_CLAUDE_USAGE_API"] = "0"
+    # pytmux-841: API 를 끄면 서버는 숨은 실 `claude` 프로브로 폴백한다 — 그것도 끈다.
+    env["PYTMUX_CLAUDE_USAGE_PROBE"] = "0"
 
     cargo_dir = find_cargo()
     if cargo_dir and cargo_dir not in env.get("PATH", "").split(os.pathsep):

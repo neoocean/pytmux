@@ -21,7 +21,7 @@
 
 격리는 `BlackboxServer` 와 같다 — `PYTMUX_HOME` 까지 세우고 **띄우기 전에**
 `ipc.default_state_dir()` 이 스크래치 안인지 묻는다(`_assert_isolated`). 여기에
-`PYTMUX_CLAUDE_USAGE_API=0`(qa/env.py 와 같은 줄)을 더한다.
+`PYTMUX_CLAUDE_USAGE_API=0`·`PYTMUX_CLAUDE_USAGE_PROBE=0`(qa/env.py 와 같은 줄 · pytmux-841)을 더한다.
 정리는 `kill-server --yes`(엔드포인트마다) → 남은 것은 **이 홈의 pid 파일에서 본 적이 있는 pid**
 만, 그것도 `_still_ours` 로 신원을 확인한 뒤에만 죽인다. 이름 매칭은 한 줄도 없다.
 판정도 스코프 안에서 한다 — `left_pids()` 는 우리가 본 pid 중 살아 있는 것뿐이다.
@@ -39,8 +39,12 @@ from contextlib import asynccontextmanager
 import blackbox as _bb
 from blackbox import BlackboxError, Client, PYTMUX_PY  # noqa: F401  (재노출)
 
+#: 이 하니스가 hello 에 싣는 와이어 프로토콜 버전(교체 대상 층의 값 — 핸드셰이크 시험이 «다른 버전» 을 만들 때 쓴다).
+WIRE_PROTO = _bb._WIRE_PROTO
+
 from qa.env import HomeSlot as _HomeSlot      # 신원 확인(명령줄 + 생성 시각)의 정본
 from qa.env import _alive as _qa_alive        # Windows 에서도 안전한 «살아 있나»
+from pytmuxlib.proc import spawned_alive as _exact_alive  # 정확한 «살아 있나»(모르면 None · pytmux-839 ③)
 
 #: 서버 실행 명령을 바꾸는 환경변수. 값은 JSON 배열(`["python", "x/pytmux.py"]`) 또는
 #: 셸 낱말(`python x/pytmux.py`).
@@ -181,6 +185,7 @@ class CmdServer(_bb.BlackboxServer):
     def _make_env(self) -> dict:
         e = super()._make_env()
         e["PYTMUX_CLAUDE_USAGE_API"] = "0"
+        e["PYTMUX_CLAUDE_USAGE_PROBE"] = "0"     # pytmux-841: 숨은 실 claude 프로브도 끈다
         # 세션 유지 재시작은 Windows 에서 pty-host 가 있어야 한다(serverpersist.restart_server).
         e["PYTMUX_PTY_HOST"] = "1" if self.pty_host else "0"
         return e
@@ -251,8 +256,9 @@ class CmdServer(_bb.BlackboxServer):
         ep = self.endpoint_named(name)
         r = await self.cli("start-server", endpoint=ep)
         if r.returncode != 0:
-            raise BlackboxError("start-server(%s) 실패 rc=%s\n%s\n%s"
-                                % (name, r.returncode, r.stdout, r.stderr))
+            raise BlackboxError("start-server(%s) 실패 rc=%s\n%s\n%s%s"
+                                % (name, r.returncode, r.stdout, r.stderr,
+                                   self.start_failure_context()))
         self.peers[name] = ep
         self.note_pids()
         return ep
@@ -275,6 +281,18 @@ class CmdServer(_bb.BlackboxServer):
         if caps is not None:
             hello["caps"] = caps if isinstance(caps, str) else list(caps)
         await _bb._wire_write(writer, hello)
+        c = QClient(reader, writer)
+        self.clients.append(c)
+        return c
+
+    async def connect_raw(self, first, endpoint=None) -> "QClient":
+        """hello 를 **만들지 않고** `first` 를 첫 프레임으로 그대로 보낸다(핸드셰이크 계약 시험 ·
+        단발 요청 `control`/`list`). 토큰을 실을지는 호출부가 정한다 — 그래서 «토큰 없음» 도 잰다.
+        ⛔ 엔드포인트 가드(`_guard_endpoint`)는 `connect` 와 같다 — 스크래치 밖에는 안 붙는다."""
+        ep = endpoint or self.endpoint
+        pf, _tok = self._guard_endpoint(ep)
+        reader, writer = await _bb._wire_ipc.open_connection(ep, portfile=pf)
+        await _bb._wire_write(writer, first)
         c = QClient(reader, writer)
         self.clients.append(c)
         return c
@@ -339,7 +357,21 @@ class CmdServer(_bb.BlackboxServer):
 
     @staticmethod
     def alive(pid) -> bool:
-        return bool(pid) and _qa_alive(pid)
+        """그 pid 가 살아 있나 — 정확한 답(`proc.spawned_alive`)을 먼저 묻고, 모를 때만(None)
+        `qa/env._alive` 로 물러선다(pytmux-839 ③).
+
+        종전에는 `_qa_alive` 만 물었는데 Windows 에서 그것은 `tasklist` 를 띄우고 그 5초 시한이
+        넘으면 «죽었다» 로 답한다(`proc._win_is_alive`). 부하가 크면 산 서버를 죽었다고 봐
+        `kill_hard` 가 쏘지 않고 0 을 돌려준다(크래시 흉내 시험이 엉뚱하게 운다).
+        `spawned_alive` 는 Windows 에서 OpenProcess + GetExitCodeProcess 한 번이다(우리 자식이
+        아니어도 된다 — 서버는 `start-server` CLI 가 띄운 손자다). POSIX 에서 남의 자식이면
+        `is_alive`(kill 0)로 답한다."""
+        if not pid:
+            return False
+        known = _exact_alive(pid)
+        if known is not None:
+            return known
+        return _qa_alive(pid)
 
     def left_pids(self) -> list:
         return [p for p in self._seen_pids if self.alive(p)]

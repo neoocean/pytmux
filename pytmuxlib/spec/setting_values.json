@@ -1,0 +1,37 @@
+{
+ "_comment": "pytmux-779 · 설정 표(clientutil.SETTINGS + TOOL_SETTINGS)의 투영 — 화면에 오는 값 낱말 전부(bool 은 on/off)와 재시작 발효 줄. 정본은 아직 설정 표이고 tests/test_spec_tables.py 가 대조한다.",
+ "used_values": [
+  "1000",
+  "10000",
+  "100000",
+  "2000",
+  "20000",
+  "5000",
+  "50000",
+  "always",
+  "auto",
+  "bottom",
+  "emacs",
+  "en",
+  "focused",
+  "full",
+  "host",
+  "ko",
+  "largest",
+  "latest",
+  "name",
+  "narrow",
+  "native",
+  "off",
+  "on",
+  "pyte",
+  "shift",
+  "smallest",
+  "top",
+  "vi",
+  "wide"
+ ],
+ "restart_keys": [
+  "vt-parser"
+ ]
+}

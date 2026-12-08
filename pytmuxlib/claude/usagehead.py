@@ -17,6 +17,9 @@
 ⚠ 이 모듈은 **Textual 을 안 문다.** 물는 순간 서버가 이것을 못 읽고 처음 자리로 돌아간다
 (`tests/test_i18n.py` 의 카탈로그 게이트가 그 부류를 센다).
 """
+import json
+import os
+
 from pytmuxlib import i18n
 
 from . import usagedb, usagelog
@@ -24,12 +27,18 @@ from . import usagedb, usagelog
 #: 원산지가 이 머신인 적재분에 `usagedb` 가 다는 이름표(`host` 칸이 NULL 인 줄).
 LOCAL_HOST = "<local>"
 
+# 값 정본 = 언어 중립 스펙 pytmuxlib/spec/pct_levels.json (pytmux-779). GUI 픽스처
+# 생성기(`client/scripts/gen_pct_levels.py`)는 이 모듈이 아니라 그 파일을 읽는다.
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       "spec", "pct_levels.json"), encoding="utf-8") as _fp:
+    _PCT_SPEC = json.load(_fp)
+
 #: 비율이 「주의」로 넘어가는 눈금(%). 정본 상태줄의 한도 배지와 **같은 임계**다.
-PCT_WARN = 50
+PCT_WARN = _PCT_SPEC["warn_at"]
 #: 비율이 「위험」으로 넘어가는 눈금(%).
-PCT_CRIT = 80
+PCT_CRIT = _PCT_SPEC["crit_at"]
 #: `pct_level` 이 낼 수 있는 이름 전부 — 낮은 것부터. 소비자(클라)가 전수를 잰다.
-PCT_LEVELS = ("ok", "warn", "crit")
+PCT_LEVELS = tuple(_PCT_SPEC["levels"])
 
 
 def pct_level(pct):

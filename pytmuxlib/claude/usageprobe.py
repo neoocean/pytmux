@@ -393,10 +393,45 @@ class _ProbeCancelled(Exception):
     """`query_usage` 의 `cancel` 이 섰다 — 펌프를 빠져나가는 표지."""
 
 
+# ── 끄는 스위치(pytmux-841) ─────────────────────────────────────────────────
+# `PYTMUX_CLAUDE_USAGE_PROBE=0` 이면 이 모듈은 **실 `claude` 를 한 번도 띄우지 않는다**
+# (`query_usage` 는 곧장 None — 표시는 «미확인» 폴백이다).
+#
+# 왜 있나: 시험 하니스는 `PYTMUX_CLAUDE_USAGE_API=0`(usageapi · OAuth API 경로)만 세웠고,
+# 그러면 `refresh_usage` 가 이 프로브로 **폴백**한다 — 사용자가 이 상자에서 Claude 를 쓰는
+# 중이면(`_usage_probe_allowed` 가 실 `~/.claude` 트랜스크립트 활동을 본다) 격리된 시험 서버도
+# 기동 ~20초 뒤 실 `claude.EXE --strict-mcp-config` 를 띄워 **사용자의 실 계정**을 불렀다
+# (2026-12-09 재현: 블랙박스 서버 기동 23.2초 뒤 spawn).
+#
+# 왜 `PYTMUX_CLAUDE_USAGE_API=0` 의 뜻을 넓히지 않았나: 그 스위치는 실제 사용자에게
+# «pytmux 가 내 OAuth 토큰 파일을 읽지 말라» 로 문서화돼 있다(usageapi 머리말). 그것을 세운
+# 사용자도 종전 경로(자기 CLI 로그인으로 도는 이 프로브)로 한도 표시는 계속 받고 있었다 —
+# 뜻을 넓히면 그 사용자의 한도 표시가 **말없이** 사라진다. 그래서 둘은 따로 끈다: 시험은
+# 둘 다 세우고, 실사용 기본(둘 다 안 세움)은 그대로다.
+#
+# 왜 `_open_session` 에 두나: 그것이 **실 프로세스를 만드는 유일한 자리**다. 여기서 막으면
+# 부르는 길(주기 루프 · 예약 발화 · 사용자 `claude-usage` · 앞으로 생길 호출부)이 무엇이든
+# 새지 않는다. 시험이 `_open_session`·`query_usage` 를 가짜로 갈아 끼우는 자리는 애초에 실
+# 프로세스를 안 만드므로 이 스위치와 무관하게 그대로 돈다.
+ENV_DISABLE = "PYTMUX_CLAUDE_USAGE_PROBE"
+
+
+def disabled() -> bool:
+    """숨은 `claude` 프로브가 꺼져 있나(`PYTMUX_CLAUDE_USAGE_PROBE=0`)."""
+    return os.environ.get(ENV_DISABLE, "").strip() == "0"
+
+
+class ProbeDisabled(RuntimeError):
+    """`PYTMUX_CLAUDE_USAGE_PROBE=0` — 실 `claude` 를 띄우지 않는다(`query_usage` 가 None 으로 흡수)."""
+
+
 def _open_session(argv, cwd, env, cols, rows, cancel=None):
     """플랫폼별 `_Session` 을 연다(실패 시 예외 — 호출부가 None 으로 흡수).
     테스트는 이 함수를 몽키패치해 실 `claude` 없이 캔드 패널을 재생한다.
-    `cancel`(threading.Event) 은 자식 호스트의 READY 대기를 끊는다."""
+    `cancel`(threading.Event) 은 자식 호스트의 READY 대기를 끊는다.
+    ⛔ 스위치가 꺼져 있으면 어떤 백엔드도 만들지 않는다(위 §끄는 스위치)."""
+    if disabled():
+        raise ProbeDisabled(ENV_DISABLE + "=0")
     if IS_WINDOWS:
         if os.environ.get("PYTMUX_USAGEPROBE_INPROC") == "1":
             return _WinSession(argv, cwd, env, cols, rows)

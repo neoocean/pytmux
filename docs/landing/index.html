@@ -433,17 +433,19 @@ python3 pytmux.py</div>
         <span>pytmux-gui-windows-x64.exe · 저작권 고지 · 라이선스 (zip 약 23MB)</span>
         <span class="dl-link">pytmux-gui-windows-x64.zip ⬇</span>
       </a>
-      <a class="dl-card" href="/download/pytmux-gui-macos-arm64.zip" download>
+      <a class="dl-card" href="/download/pytmux-gui-macos-arm64.app.zip" download>
         <div class="dl-ic">🍎</div>
-        <b>macOS (Apple Silicon)</b>
-        <span>pytmux-gui-macos-arm64 · 저작권 고지 · 라이선스 (zip 약 24MB)</span>
-        <span class="dl-link">pytmux-gui-macos-arm64.zip ⬇</span>
+        <b>macOS (Apple Silicon) — 앱</b>
+        <span>pytmux-gui.app · 압축을 풀어 «응용 프로그램» 으로 옮기고 두 번 누릅니다 (zip 약 24MB)</span>
+        <span class="dl-link">pytmux-gui-macos-arm64.app.zip ⬇</span>
       </a>
     </div>
     <p style="margin-top:16px;">
       서명·공증을 받지 않은 파일이라 처음 실행할 때 OS 가 한 번 막습니다 —
-      macOS 는 압축을 푼 폴더에서 <span class="inline-code nb">xattr -d com.apple.quarantine pytmux-gui-macos-arm64</span> 뒤에
-      <span class="inline-code nb">./pytmux-gui-macos-arm64</span>, Windows 는 SmartScreen 경고가 뜨면 «추가 정보 → 실행».
+      macOS 앱은 Finder 에서 <b>우클릭 → 열기</b>(macOS 15 이상은 막힌 뒤 <b>시스템 설정 → 개인정보 보호 및 보안 → «그래도 열기»</b>,
+      또는 <span class="inline-code nb">xattr -dr com.apple.quarantine pytmux-gui.app</span>),
+      Windows 는 SmartScreen 경고가 뜨면 «추가 정보 → 실행».
+      터미널에서 쓰는 낱 실행 파일은 <a href="/download/pytmux-gui-macos-arm64.zip" download>pytmux-gui-macos-arm64.zip</a> 입니다.
       리눅스용은 없으니 소스로 빌드합니다. 받은 파일은 <a href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a> 로 확인할 수 있고,
       쓰는 법은 <a href="/guide/gui">상세 가이드 16장</a>, 목표와 지금 화면은 <a href="gui">GUI 클라이언트 소개</a>에 있습니다.
     </p>

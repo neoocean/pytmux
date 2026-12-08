@@ -5,8 +5,11 @@
   ⑴ `blackbox_server` 에 Windows skip 을 되살리면 → `test_blackbox_server_runs_on_this_platform`
   ⑵ `_alive` 를 `os.kill(pid, 0)` 으로 되돌리면 → `test_alive_asks_without_killing`(Windows)
      `stop` 의 신원 확인을 지우면 → `test_stop_does_not_shoot_a_pid_that_is_not_ours`
+     `CmdServer.alive` 를 `_qa_alive` 하나로 되돌리면 → `test_cmd_alive_does_not_take_a_slow_tasklist_for_death`
+     (pytmux-839 ③ — 부하로 tasklist 가 시한을 넘기면 `kill_hard` 가 산 서버를 쏘지 않았다)
   ⑶ `_guard_endpoint`(두 하니스의 `connect` 가 함께 부른다)를 지우면 → `test_connect_ignores_the_live_home_in_this_process_env`
      (Windows) · `test_connect_refuses_endpoints_outside_scratch`
+     · `test_connect_raw_refuses_endpoints_outside_scratch`(hello 없이 첫 프레임을 보내는 `connect_raw`)
      `_assert_isolated` 를 지우면 → `test_start_refuses_when_state_would_land_outside_scratch`
 
 ⛔ 여기서 «라이브» 는 전부 **이 시험이 만든 가짜**다(스크래치 디렉터리 + 이 프로세스의 리스너).
@@ -125,6 +128,36 @@ async def test_connect_refuses_endpoints_outside_scratch():
             bb.cleanup()
 
 
+async def test_connect_raw_refuses_endpoints_outside_scratch():
+    """⑶ hello 를 만들지 않는 `CmdServer.connect_raw`(핸드셰이크·단발 요청 시험용)도 같은 가드를
+    지난다 — 기본 엔드포인트(이 프로세스 환경의 홈을 보지 않는다)와 스크래치 밖 명시 엔드포인트 둘 다."""
+    from blackbox_cmd import CmdServer
+    bb = CmdServer()
+    try:
+        async with _FakeLive() as live:
+            bb.endpoint = bb._assert_isolated()
+            try:
+                c = await bb.connect_raw({"t": "list"})
+            except (OSError, ConnectionError, BlackboxError):
+                c = None
+            if c is not None:
+                c.close()
+            for ep in ("tcp:127.0.0.1:%d" % live.port, os.path.join(live.state, "default.sock")):
+                try:
+                    c2 = await bb.connect_raw({"t": "list"}, endpoint=ep)
+                except BlackboxError:
+                    continue
+                except (OSError, ConnectionError):
+                    raise AssertionError("connect_raw: 가드 없이 연결을 시도했다: %s" % ep)
+                c2.close()
+                raise AssertionError("connect_raw: 스크래치 밖 엔드포인트에 연결했다: %s" % ep)
+            await _settle()
+            assert live.hits == 0, "connect_raw 가 가짜 라이브에 %d 번 닿았다" % live.hits
+            assert c is None, "connect_raw: 스크래치에 서버가 없는데 연결이 섰다: %s" % bb.endpoint
+    finally:
+        bb.cleanup()
+
+
 async def test_start_refuses_when_state_would_land_outside_scratch():
     """⑶ `start()` 는 상태가 스크래치 밖에 쓰일 환경이면 CLI 를 **부르기 전에** 멈춘다.
     (`_cli` 를 갈아 끼워 둬서 가드가 없어도 실제 서버는 안 뜬다 — 반증이 안전하다.)"""
@@ -158,6 +191,42 @@ def test_alive_asks_without_killing():
         p.kill()
         p.wait(10)
     assert BlackboxServer._alive([p.pid]) == [], "끝난 프로세스를 살아 있다고 봤다"
+
+
+def test_cmd_alive_does_not_take_a_slow_tasklist_for_death():
+    """⑵ pytmux-839 ③: `CmdServer.alive` 는 정확한 답(`_exact_alive` = `proc.spawned_alive`)을
+    먼저 쓰고, 모를 때만 `qa/env._alive` 로 물러선다. 폴백을 «죽었다» 로 고정해 «부하로
+    tasklist 가 5초 시한을 넘긴» 상자를 흉내 낸다 — 종전에는 그때 `kill_hard` 가 산 서버를 쏘지 않고 0 을 돌려줬다."""
+    import blackbox_cmd
+    from blackbox_cmd import CmdServer
+    bb = CmdServer()
+    p = subprocess.Popen(_SLEEPER, stdin=subprocess.DEVNULL)
+    try:
+        with harness.patched(blackbox_cmd, _qa_alive=lambda pid: False):
+            assert CmdServer.alive(p.pid) is True, "느린 폴백의 «죽었다» 를 믿었다"
+            # 호출부: kill_hard 가 그 판정으로 실제로 쏜다(신원 확인은 이 시험의 대상이 아니다 —
+            # 그 장치는 `test_stop_does_not_shoot_a_pid_that_is_not_ours` 가 잰다).
+            os.makedirs(bb.state_dir, exist_ok=True)
+            with open(bb.pidfile(bb.endpoint_named("default")), "w", encoding="ascii") as f:
+                f.write(str(p.pid))
+            with harness.patched(blackbox_cmd._HomeSlot, _still_ours=lambda self, pid, kind: True):
+                assert bb.kill_hard(bb.endpoint_named("default")) == p.pid, "산 서버를 쏘지 않았다"
+        p.wait(15)
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait(10)
+        bb.cleanup()
+    # 끝난 프로세스는 폴백이 «살아 있다» 라 해도 정확한 답(죽음)을 쓴다.
+    with harness.patched(blackbox_cmd, _qa_alive=lambda pid: True):
+        assert CmdServer.alive(p.pid) is False, "끝난 프로세스를 살아 있다고 봤다"
+    # 정확한 답을 모르면(None) 종전 판정 그대로.
+    with harness.patched(blackbox_cmd, _exact_alive=lambda pid: None):
+        with harness.patched(blackbox_cmd, _qa_alive=lambda pid: True):
+            assert CmdServer.alive(12345) is True
+        with harness.patched(blackbox_cmd, _qa_alive=lambda pid: False):
+            assert CmdServer.alive(12345) is False
+    assert CmdServer.alive(0) is False and CmdServer.alive(None) is False
 
 
 def test_stop_does_not_shoot_a_pid_that_is_not_ours():

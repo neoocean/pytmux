@@ -51,7 +51,10 @@ jobs:
     # 아래 스위트 스텝 8→10 상향에 맞춰 후속 스텝(validate/perf) 몫을 보존.
     # 15→22(2026-07-28): 스위트 스텝 10→15 에 맞춰 같은 몫(≈7분)을 앞뒤 스텝에 남긴다
     # — 잡 상한이 스텝 상한보다 빠듯하면 스위트가 안 잘리고도 잡이 잘려 요약이 유실된다.
-    timeout-minutes: 22
+    # 22→45(2026-12-08 · pytmux-838): 스위트를 둘로 갈랐다(아래 「Headless test suite」 25분 +
+    # 「… blackbox」 10분 = 35분). 같은 원칙으로 앞뒤 스텝 몫(≈10분 — 보안 E2E·레드팀 둘·
+    # owned-ConPTY 둘·perf)을 더한다. 행은 여전히 run.py 의 시험별 90s 타임아웃이 1차로 끊는다.
+    timeout-minutes: 45
     env:
       # Windows 콘솔에서 한글 출력이 cp1252 로 깨져 러너가 UnicodeEncodeError 로 죽던
       # 것 방지(러너의 stdout reconfigure 와 함께 이중 방어). 파이썬 전 출력 UTF-8.
@@ -127,8 +130,40 @@ jobs:
         # 그걸 고치고 나서 처음 돈 결과가 win-3.11 **9분48초** — 여유 12초다. 3.12·3.13
         # 은 그대로 10분에 잘렸다(행이 아니라 **길이**다: 잘린 쪽도 잘리기 전까지 실패
         # 없이 진행 중이었다). 스위트가 6~7분이던 시절의 값이라 지금 규모에 안 맞는다.
-        timeout-minutes: 15
-        run: python -u tests/run.py   # -u: 버퍼링 없이 진행 즉시 출력(행 지점 식별)
+        #
+        # 15→25 + 블랙박스 분리(2026-12-08 · pytmux-838): 마지막 초록(git a3630ac7 ·
+        # 12-06)의 이 스텝은 ubuntu 663~750s · windows 719~838s 였고, 그 뒤 시험 모듈이
+        # 201→253 개로 늘면서 12-07 11:13Z(git 46544e6d · 블랙박스 모듈 일곱이 처음 들어온
+        # 회차)부터 6셀 전부 900s 한도에 잘렸다. **행이 아니라 길이다** — 같은 트리를 로컬
+        # Windows 에서 끝까지 돌리면 TIMEOUT 0건 · 시험 합 1064s(1089s 벽시계)이고, 그중
+        # 12-06 이후 새 모듈이 388s, 그 가운데 `test_blackbox_*` 15모듈이 306s(55건 · 건마다
+        # 별 프로세스 서버를 start-server/kill-server 로 띄우고 내려 2~10s)다.
+        # 그래서 ⑴ 블랙박스를 아래 별 스텝으로 떼어 **제 예산**을 준다 — 블랙박스 층은
+        # 래칫(test_blackbox_ratchet)으로 계속 자라는 층이라 한 예산에 두면 그 성장이
+        # 단위 스위트 몫을 조용히 먹는다. ⑵ 남은 것(로컬 758s → CI 추정 ≈870~900s)에
+        # 25분을 준다(≈1.7배 여유). 전 모듈이 한 프로세스에서 도는 오염 검출(루트
+        # CLAUDE.md)은 블랙박스가 별 프로세스 서버만 쓰고 프로덕션 전역을 안 갈아끼워 잃지 않는다.
+        # 모듈 목록은 매번 디렉터리에서 다시 읽는다 — 새 모듈이 어느 스텝에서도 빠지지 않게.
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          mods=$(cd tests && ls test_*.py | grep -v '^test_blackbox_' | sed 's/\.py$//')
+          python -u tests/run.py $mods   # -u: 버퍼링 없이 진행 즉시 출력(행 지점 식별)
+
+      - name: Headless test suite — blackbox (별 프로세스 서버)
+        # 위 스텝에서 뗀 `tests/test_blackbox_*`(pytmux-780 · 실 서버를 소켓으로만 재는 층).
+        # 로컬 Windows 306s → CI 추정 ≈350s 에 10분. 리포트는 따로 적는다(같은 경로면 위
+        # 스텝의 리포트를 덮는다 — run.py 의 Reporter 는 새 run 마다 파일을 새로 연다).
+        # ☠ `!cancelled()` — 묵시적 `success()` 면 위 스텝이 붉을 때 이 층이 통째로
+        # skipped(=「안 쟀다」)된다(아래 owned-ConPTY 스텝 주석과 같은 함정).
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: bash
+        env:
+          PYTMUX_TEST_REPORT: reports/testrun-blackbox.jsonl
+        run: |
+          mods=$(cd tests && ls test_blackbox_*.py | sed 's/\.py$//')
+          python -u tests/run.py $mods
 
       - name: Test run report (절단된 run 회계 복원)
         # 위 스텝이 timeout-minutes 로 잘리면 GitHub 이 프로세스를 죽여 run.py 말미
@@ -136,9 +171,16 @@ jobs:
         # 없이 알 수 없었다. run.py 는 결과를 나오는 즉시 reports/testrun.jsonl 에
         # flush 하므로, 잘린 뒤에도 `--report` 가 회계와 **물려 있던 모듈**을 복원한다.
         # if: always() — 실패·절단일 때가 정확히 이게 필요한 때다.
+        # 스위트가 두 스텝이라 리포트도 둘이다(pytmux-838) — 각각 복원한다.
         if: always()
         timeout-minutes: 2
-        run: python -u tests/run.py --report
+        shell: bash
+        # GHA 의 bash 는 -e 라 첫 복원이 rc≠0(=절단)이면 둘째가 안 돈다 — rc 를 모아 끝에 낸다.
+        run: |
+          rc=0
+          python -u tests/run.py --report || rc=$?
+          python -u tests/run.py --report reports/testrun-blackbox.jsonl || rc=$?
+          exit $rc
         continue-on-error: true    # 진단 출력이라 잡 판정을 바꾸지 않는다
 
       - name: Upload test run report
@@ -146,7 +188,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: testrun-${{ matrix.os }}-py${{ matrix.python }}
-          path: reports/testrun.jsonl
+          path: |
+            reports/testrun.jsonl
+            reports/testrun-blackbox.jsonl
           if-no-files-found: warn
 
       - name: owned-ConPTY byte round-trip + CJK flood — §1.1② (Windows only)

@@ -448,7 +448,8 @@ async def test_every_word_the_server_speaks_is_registered_where_the_server_reads
         f"서버가 쓰는 키 {len(missing)}개가 서버 카탈로그에 없다: "
         f"{ {k: where[k] for k in missing} }. Textual 을 무는 파일의 "
         f"`i18n.register` 에만 적으면 서버는 못 읽는다 — 서버도 읽는 모듈"
-        f"(플러그인 `__init__.py` · `pytmuxlib/i18n.py`)로 옮길 것(pytmux-34)")
+        f"(기능 패키지 `__init__.py` · 코어는 `pytmuxlib/spec/i18n_core.json` — "
+        f"`i18n.py` 가 import 때 읽는다)로 옮길 것(pytmux-34 · pytmux-779)")
 
 
 async def test_a_missing_weekday_catalog_does_not_kill_the_token_popup():

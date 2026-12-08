@@ -205,7 +205,10 @@ async def test_the_harness_only_calls_methods_the_owned_backend_actually_has():
     # ★ 뒤집힌 인자 순서가 이 결함의 나머지 반쪽이다 — 서명을 못박아 둔다.
     import inspect
     params = list(inspect.signature(pty_backend._OwnedConPty.set_winsize).parameters)
-    assert params == ["self", "rows", "cols"], (
+    # 앞 세 자리만 못박는다 — 기본값 있는 뒤 인자(pixels · pytmux-793)는 위치 호출을 안 깨뜨린다.
+    assert params[:3] == ["self", "rows", "cols"] and all(
+        inspect.signature(pty_backend._OwnedConPty.set_winsize).parameters[n].default
+        is not inspect.Parameter.empty for n in params[3:]), (
         "set_winsize 의 인자 순서가 바뀌었다: %s — 하네스 [5] 의 호출을 함께 고쳐라"
         % params)
 
