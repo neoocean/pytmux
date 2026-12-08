@@ -9,7 +9,7 @@
 //! 걸고, 메타와 실제 크기가 다르면 버린다.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use proto::images::{ImageMeta, MAX_SIDE};
@@ -65,13 +65,57 @@ pub fn crop(img: &image::RgbaImage, src: [u32; 4]) -> Option<image::RgbaImage> {
     Some(image::imageops::crop_imm(img, x, y, w, h).to_image())
 }
 
-/// 푼 그림의 캐시 — (해시, 자르기)마다 한 장. 그릴 때마다 PNG 를 다시 풀면 프레임마다 수 ms 다.
+/// 배치를 잃은 **푼 그림**(RGBA)을 쥐는 총량 — 넘치면 가장 오래 전에 놓인 것부터 버린다
+/// (pytmux-793 후속 · 바이트 쪽 [`proto::images::KEEP_UNPLACED_BYTES`] 의 짝).
+///
+/// 서버는 애니메이션의 «지금 프레임» 을 보통 그림처럼 싣고 프레임이 바뀌면 배치의 `hash` 만
+/// 바꾼다 — 화면에서 사라진 해시의 RGBA 를 곧바로 버리면 반복마다 같은 프레임을 다시 푼다(PNG 면
+/// 프레임마다 수 ms · 새 `Arc` 라 GPU 텍스처도 다시 올린다). 몫을 바이트 LRU 와 **같은 32MiB** 로
+/// 둔 까닭: 자동 재생 프레임은 RGBA(fmt 32) 완성본이라 푼 크기 = 바이트 크기이고, 이 캐시는
+/// 바이트가 남은 해시만 쥔다(아래 «바이트보다 오래 살지 않는다») — 더 크면 바이트가 이미 떠난
+/// 프레임 몫이라 쓸모가 없고, 더 작으면 바이트는 쥐었는데 다시 푸는 프레임이 생긴다.
+/// 300×300 프레임 ≈ 0.35MiB → 아흔 장쯤. 이보다 큰 한 장은 쥐지 않는다(종전처럼 다시 푼다).
+pub const KEEP_UNPLACED_DECODED: usize = proto::images::KEEP_UNPLACED_BYTES;
+
+type DecodedKey = (String, [u32; 4]);
+
 #[derive(Default)]
+struct DecodedInner {
+    map: HashMap<DecodedKey, Option<Arc<StaticImage>>>,
+    /// 배치를 잃었지만 아직 쥔 키 — 앞이 가장 오래 전에 놓인 것(LRU · [`DecodedCache::retain`]).
+    unplaced: VecDeque<DecodedKey>,
+    /// 실제로 푼 횟수(시험·진단 — 반복 재생이 다시 푸는지 잰다).
+    decodes: usize,
+}
+
+/// 푼 그림의 캐시 — (해시, 자르기)마다 한 장. 그릴 때마다 PNG 를 다시 풀면 프레임마다 수 ms 다.
+///
+/// 해시는 **내용 해시**라 같은 키의 픽셀은 늘 같다. 그래도 이 캐시는 ⛔ **바이트보다 오래 살지
+/// 않는다**: 저장소(`ImageStore`)가 그 해시의 바이트를 놓았으면(사라진 패널 · 바이트 LRU 넘침 ·
+/// 재접속) 여기 쥔 픽셀도 내주지 않고 버린다 — 저장소가 모르는 해시로 옛 그림이 그려지는 길을
+/// 막고, 메모리 상한이 바이트 쪽 정책을 그대로 따르게 한다.
 pub struct DecodedCache {
-    map: RefCell<HashMap<(String, [u32; 4]), Option<Arc<StaticImage>>>>,
+    inner: RefCell<DecodedInner>,
+    /// 배치 없이 쥐는 푼 그림 총량(바이트) — 기본 [`KEEP_UNPLACED_DECODED`]. 시험은 작게 준다.
+    budget: usize,
+}
+
+impl Default for DecodedCache {
+    fn default() -> Self {
+        Self::with_budget(KEEP_UNPLACED_DECODED)
+    }
+}
+
+/// 한 항목이 쥔 RGBA 바이트(못 푼 표식은 0).
+fn asset_bytes(a: &Option<Arc<StaticImage>>) -> usize {
+    a.as_ref().map_or(0, |a| a.rgba_bytes().len())
 }
 
 impl DecodedCache {
+    pub fn with_budget(budget: usize) -> Self {
+        Self { inner: RefCell::default(), budget }
+    }
+
     /// 그 배치에 쓸 그림. 바이트가 아직 없거나 못 풀면 `None`.
     pub fn get(
         &self,
@@ -80,20 +124,59 @@ impl DecodedCache {
         src: [u32; 4],
     ) -> Option<Arc<StaticImage>> {
         let key = (hash.to_owned(), src);
-        if let Some(hit) = self.map.borrow().get(&key) {
+        // ⛔ 저장소가 바이트를 놓은 해시는 쥔 픽셀이 있어도 안 내준다(위 «바이트보다 오래 살지 않는다»).
+        let Some((meta, bytes)) = store.image(hash) else {
+            self.inner.borrow_mut().map.remove(&key); // LRU 줄은 다음 `retain` 이 걷는다
+            return None;
+        };
+        if let Some(hit) = self.inner.borrow().map.get(&key) {
             return hit.clone();
         }
-        let (meta, bytes) = store.image(hash)?;
         let asset = decode(meta, &bytes)
             .and_then(|img| crop(&img, src))
             .map(|img| Arc::new(StaticImage::from_rgba(img)));
-        self.map.borrow_mut().insert(key, asset.clone());
+        let mut inner = self.inner.borrow_mut();
+        inner.decodes += 1;
+        inner.map.insert(key, asset.clone());
         asset
     }
 
-    /// 지금 쓰는 해시만 남긴다(메모리 — 그림이 화면에서 사라지면 놓는다).
-    pub fn retain(&self, live: &std::collections::HashSet<String>) {
-        self.map.borrow_mut().retain(|(h, _), _| live.contains(h));
+    /// 화면이 지금 쓰는 해시(`live`)는 쥐고, 배치를 잃은 것은 [`budget`](Self::with_budget) 안에서만
+    /// LRU 로 쥔다 — 다시 가리키면(애니메이션 반복) 다시 풀지 않고 같은 `Arc` 를 내준다. 저장소가
+    /// 바이트를 놓은 해시는 곧바로 버린다(사라진 패널의 그림은 그렇게 바로 놓인다).
+    pub fn retain(&self, store: &proto::images::ImageStore, live: &HashSet<String>) {
+        let mut guard = self.inner.borrow_mut();
+        let inner = &mut *guard;
+        inner.map.retain(|(h, _), _| store.image(h).is_some());
+        // 다시 가리키게 된 것은 LRU 에서 빼고, 새로 배치를 잃은 것은 끝(가장 최근)에 붙인다.
+        let map = &inner.map;
+        inner.unplaced.retain(|k| !live.contains(&k.0) && map.contains_key(k));
+        let queued: HashSet<&DecodedKey> = inner.unplaced.iter().collect();
+        let mut fresh: Vec<DecodedKey> = map
+            .keys()
+            .filter(|k| !live.contains(&k.0) && !queued.contains(k))
+            .cloned()
+            .collect();
+        fresh.sort(); // 한 번에 놓인 것끼리의 차례는 정해 둔다(HashMap 차례는 매번 다르다)
+        inner.unplaced.extend(fresh);
+        let mut kept: usize = inner.unplaced.iter().map(|k| asset_bytes(&inner.map[k])).sum();
+        while kept > self.budget {
+            let Some(k) = inner.unplaced.pop_front() else { break };
+            kept -= inner.map.remove(&k).as_ref().map_or(0, asset_bytes);
+        }
+    }
+
+    /// 지금까지 실제로 푼 횟수(시험·진단).
+    #[cfg_attr(not(test), allow(dead_code))] // 제품 경로는 안 읽는다 — 시험이 재는 자
+    pub fn decodes(&self) -> usize {
+        self.inner.borrow().decodes
+    }
+
+    /// 배치 없이 쥐고 있는 푼 그림 총량(시험·진단).
+    #[cfg_attr(not(test), allow(dead_code))] // 제품 경로는 안 읽는다 — 시험이 재는 자
+    pub fn unplaced_bytes(&self) -> usize {
+        let inner = self.inner.borrow();
+        inner.unplaced.iter().filter_map(|k| inner.map.get(k)).map(asset_bytes).sum()
     }
 }
 

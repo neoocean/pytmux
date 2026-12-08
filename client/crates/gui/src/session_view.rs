@@ -15087,7 +15087,7 @@ impl SessionView {
                 }
             }
         }
-        self.decoded.retain(&live);
+        self.decoded.retain(self.state.images(), &live);
         out
     }
 

@@ -18571,6 +18571,43 @@ fn the_canvas_overlay_is_handed_the_image_draws() {
     assert_eq!(n, 1, "캔버스 오버레이에 그림을 안 넘긴다");
 }
 
+#[test]
+fn an_animation_frame_that_comes_back_is_neither_refetched_nor_redecoded() {
+    // 서버의 자동 재생 = 배치의 `hash` 만 바뀐 `img-place`(정본 `kittygfx` ★ 자동 재생). 뷰를 끝까지
+    // 몰아 h1 → h2 → h1 → h2 로 돌린다 — 두 바퀴째는 바이트도(`proto` LRU) RGBA 도(`DecodedCache`)
+    // 다시 만들지 않는다. 프레임 끝의 `retain` 호출을 지우면 배치 잃은 h1 이 LRU 에 안 오른다.
+    let (mut view, tx, sent) = harness();
+    let feed = |v: serde_json::Value| tx.send(LinkEvent::Message(Box::new(serde_json::from_value(v).unwrap()))).unwrap();
+    let place = |h: &str| {
+        serde_json::json!({"t": "img-place", "pane": 1, "alt": false, "placements": [
+            {"hash": h, "row": 0, "col": 0, "cols": 2, "rows": 1}]})
+    };
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    feed(serde_json::json!({"t": "screen", "pane": 1, "alt": false, "top": 0,
+                            "rows": [[["x", {}]]], "cursor": [0, 0], "wrap": []}));
+    for (h, b64) in [("h1", "AQID"), ("h2", "BAUG")] {
+        feed(serde_json::json!({"t": "img-put", "hash": h, "fmt": 24, "w": 1, "h": 1, "size": 3}));
+        feed(place(h));
+        view.pump_headless();
+        view.pump_headless();
+        feed(serde_json::json!({"t": "img-data", "hash": h, "off": 0, "total": 3, "data": b64}));
+        view.pump_headless();
+        assert_eq!(view.image_draws().len(), 1, "{h} 가 안 그려졌다");
+    }
+    assert_eq!(view.decoded.decodes(), 2);
+    assert_eq!(view.decoded.unplaced_bytes(), 4, "배치 잃은 h1 의 RGBA 를 LRU 에 안 쥐었다");
+    for (h, px) in [("h1", [1, 2, 3, 255]), ("h2", [4, 5, 6, 255]), ("h1", [1, 2, 3, 255])] {
+        feed(place(h));
+        view.pump_headless();
+        let draws = view.image_draws();
+        assert_eq!(draws.len(), 1, "돌아온 {h} 가 안 그려졌다");
+        assert_eq!(draws[0].asset.rgba_bytes(), px, "{h} 자리에 다른 프레임 픽셀이 그려졌다");
+    }
+    assert_eq!(view.decoded.decodes(), 2, "반복 재생이 프레임을 다시 풀었다");
+    let gets = sent.lock().unwrap().iter().filter(|o| matches!(o, Outgoing::ImgGet { .. })).count();
+    assert_eq!(gets, 2, "돌아온 프레임 바이트를 다시 청했다");
+}
+
 // ── pytmux-795 S3 · 맥 텍스트 영역 모형 배선 ─────────────────────────────────────
 
 /// pytmux-795 S4 — ★ 호출부 오라클: `pump` 가 글이 바뀌면 낭독기에 값 통지를, 삽입점만
