@@ -23,7 +23,9 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
   상류에서 가져온 것과 자체 구현의 경계는 `client/PROVENANCE.md`.
 - **소스 입수처**: 표의 «출처» 칸이 말한다. `crates.io` 인 것은
   `https://crates.io/crates/<이름>/<버전>` 에서 그 버전의 소스를 그대로 받을 수 있고,
-  git 인 것은 그 칸의 주소·rev 가 곧 소스다. (MPL-2.0 의 소스 제공 의무는 이것으로
+  git 인 것은 그 칸의 주소·rev 가 곧 소스다. `client/crates/…` 로 시작하는 것은 **트리에
+  벤더링한 서드파티 사본**이다 — 소스가 이 저장소에 있고 `←` 뒤가 상류 rev 다(우리가 가한
+  수정은 `client/PROVENANCE.md` §1). (MPL-2.0 의 소스 제공 의무는 이것으로
   충족한다 — 우리는 그 크레이트를 **고치지 않고** 링크만 한다.)
 - 같은 라이선스 전문은 **한 번만** 싣고 적용받는 크레이트를 옆에 적는다. 크레이트 수만큼
   같은 글을 반복하면 3.79MB 인데 그렇게 해서 늘어나는 정보가 없다.
@@ -181,7 +183,7 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 | `core-graphics-types` | 0.2.0 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L035](#l035) |
 | `core-text` | 21.1.0 | `https://github.com/servo/core-foundation-rs?rev=6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff#6f844cf1` | `MIT OR Apache-2.0` | `MIT` | [L034](#l034) [L035](#l035) |
 | `core_maths` | 0.1.0 | `crates.io` | `MIT` | `MIT` | — (배포에 전문을 안 실었다) |
-| `cosmic-text` | 0.12.0 | `https://github.com/warpdotdev/cosmic-text.git?rev=15198beba692162201c0ea8b15222cf5643ea068#15198beb` | `MIT OR Apache-2.0` | `MIT` | [L037](#l037) |
+| `cosmic-text` | 0.12.0 | `client/crates/cosmic-text ← https://github.com/warpdotdev/cosmic-text.git?rev=15198beba692162201c0ea8b15222cf5643ea068` | `MIT OR Apache-2.0` | `MIT` | [L037](#l037) |
 | `crc32fast` | 1.5.0 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L038](#l038) |
 | `crossbeam-channel` | 0.5.8 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L039](#l039) [L040](#l040) |
 | `crossbeam-deque` | 0.8.3 | `crates.io` | `MIT OR Apache-2.0` | `MIT` | [L039](#l039) |
@@ -2371,7 +2373,7 @@ SOFTWARE.
 
 *파일*: LICENSE-MIT
 
-*적용*: `cosmic-text v0.12.0 (https://github.com/warpdotdev/cosmic-text.git?rev=15198beba692162201c0ea8b15222cf5643ea068#15198beb)`
+*적용*: `cosmic-text v0.12.0 (client/crates/cosmic-text ← https://github.com/warpdotdev/cosmic-text.git?rev=15198beba692162201c0ea8b15222cf5643ea068)`
 
 ````text
 The MIT License (MIT)
