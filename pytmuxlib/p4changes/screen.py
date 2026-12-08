@@ -32,6 +32,34 @@ _SEL_BLUR = Style(color="#ffffff", bgcolor="#2a6a6a")
 _DIM = Style(color="#8a93a6", bgcolor="#1c2230")
 _CHANGE = Style(color="#ffd866", bgcolor="#1c2230", bold=True)         # CL 번호 강조(비선택)
 
+# 탭 폭 — 패널 단말의 기본 탭 정지(8칸)와 같다. `p4 describe` 를 패널에서 직접 쳤을 때의
+# 들여쓰기가 이 팝업에서도 같게 보인다.
+_TAB_WIDTH = 8
+
+
+def _untab(text: str) -> str:
+    """한 줄의 탭을 **칸 기준**으로 공백으로 편다(35-p4-describe 결함 · 2026-12-08).
+
+    `p4 describe` 는 설명 줄마다 탭을 앞에 붙인다. 그 탭이 그대로 `Segment` 에 실리면
+    앱의 제어문자 무력화 필터(`clientutil.install_control_char_filter` · 검수 2026-09-04)가
+    그것을 같은 폭의 기호 `␉` 로 바꿔 줄마다 `␉` 가 찍혔다. 필터는 보안 장치라 약하게
+    하지 않는다 — 정당한 탭은 **그리기 전에 여기서** 편다.
+
+    `str.expandtabs` 는 글자 수로 세서 한글(2칸) 뒤의 탭 정지가 어긋난다 — 그리는 쪽과
+    같은 `cell_len` 으로 센다."""
+    if not text or "\t" not in text:
+        return text
+    from rich.cells import cell_len
+    parts = text.split("\t")
+    out = [parts[0]]
+    col = cell_len(parts[0])
+    for part in parts[1:]:
+        pad = _TAB_WIDTH - col % _TAB_WIDTH
+        out.append(" " * pad)
+        out.append(part)
+        col += pad + cell_len(part)
+    return "".join(out)
+
 
 class _ChangesView(Widget):
     """submitted CL 목록을 한 줄 단위로 그리는 뷰(스크롤·커서 자체 관리). 행 형식:
@@ -64,7 +92,8 @@ class _ChangesView(Widget):
         같은 열에 선다(실 터미널은 본래 정렬됨 — 이건 SVG 정렬 교정)."""
         # 규칙은 `server.row_parts` 한 벌이다(GUI 판도 같은 함수 — pytmux-613).
         from .server import row_parts
-        return row_parts(row)
+        head, mid, desc = row_parts(row)
+        return head, mid, _untab(desc)            # 설명의 탭도 ␉ 가 되지 않게 편다
 
     def render_line(self, y: int) -> Strip:
         width = self.size.width
@@ -215,7 +244,8 @@ class _TextView(Widget):
         self.focus()
 
     def set_lines(self, lines):
-        self._lines = list(lines) or [i18n.t("p4cl.no_detail")]
+        # 탭은 여기서 편다 — 남겨 두면 제어문자 필터가 줄마다 ␉ 로 그린다(`_untab`).
+        self._lines = [_untab(ln) for ln in lines] or [i18n.t("p4cl.no_detail")]
         self._top = 0
         self.refresh()
 

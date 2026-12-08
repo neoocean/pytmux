@@ -163,7 +163,12 @@ async def _launch_claude(pilot, app):
     await pilot.press("enter")
     for _ in range(250):                       # TUI 기동 대기(단축키 힌트/입력박스)
         await pilot.pause(0.1)
-        if "shortcuts" in _pane_text(app).lower():
+        # 바닥줄 힌트가 둘 중 하나다 — 기본 모드는 `? for shortcuts`, 권한 모드가
+        # 켜진 채 뜨면(auto·accept edits…) 그 자리를 `⏵⏵ auto mode on (shift+tab to
+        # cycle)` 가 차지해 `shortcuts` 가 아예 안 뜬다(2026-12-08 playground 실측 ·
+        # Claude Code 2.1.339 — 그 판에서 이 대기가 25초를 다 쓰고 4회 모두 실패했다).
+        t = _pane_text(app).lower()
+        if "shortcuts" in t or "shift+tab to cycle" in t:
             return True
     raise RuntimeError("claude TUI 기동 실패")
 
@@ -634,10 +639,14 @@ async def p4_describe(app, pilot):
         "\n"
         "\tp4changes — submitted CL 목록 풀스크린 뷰\n"
         "\n"
-        "\t현재 패널 cwd 의 퍼포스 설정(P4PORT/P4CLIENT) 그대로 `p4 changes -s\n"
-        "\tsubmitted` 를 돌려 CL 목록을 풀스크린으로 띄운다. ↑↓ 스크롤, Enter 로\n"
-        "\t`p4 describe` 상세, Esc 로 닫기. 서버측은 cwd 환경에서 subprocess argv\n"
-        "\t로 실행(셸 미경유)하고 출력 길이를 상한해 과대 응답을 막는다.\n"
+        # 줄 길이: 상세 팝업은 탭을 8칸으로 편다(screen._untab · 35 의 ␉ 결함 수정).
+        # 종전 줄들은 탭이 ␉ 한 칸이던 때의 길이라 펴면 오른쪽이 잘린다 — 8칸 들여쓰기
+        # 뒤로 팝업 본문 폭(90칸 화면에서 73칸) 안에 들게 다시 접었다.
+        "\t현재 패널 cwd 의 퍼포스 설정(P4PORT/P4CLIENT) 그대로\n"
+        "\t`p4 changes -s submitted` 를 돌려 CL 목록을 풀스크린으로\n"
+        "\t띄운다. ↑↓ 스크롤, Enter 로 `p4 describe` 상세, Esc 로 닫기.\n"
+        "\t서버측은 cwd 환경에서 subprocess argv 로 실행(셸 미경유)하고\n"
+        "\t출력 길이를 상한해 과대 응답을 막는다.\n"
         "\n"
         "Affected files ...\n"
         "\n"
