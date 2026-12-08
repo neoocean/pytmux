@@ -1,6 +1,6 @@
 # ime-indicator — 한/영 입력 상태 배지
 
-현재 키보드 입력소스(IME) 상태를 **`[한]` / `[EN]` 배지**로 표시하는 플러그인. 배지는 커서가 있는 줄의 오른쪽 끝(preedit 과 같은 높이)에 그려져 시선 이동을 최소화한다.
+현재 키보드 입력소스(IME) 상태를 **`[한]` / `[EN]` 배지**로 표시하는 기능. 배지는 커서가 있는 줄의 오른쪽 끝(preedit 과 같은 높이)에 그려져 시선 이동을 최소화한다.
 
 **감지 3계층(권위 우선순위 ①>②>③):**
 - **① macOS 로컬 OS 실측** — HIToolbox TIS(장수명 freeze 회피용 감시 헬퍼 자식 프로세스, 진짜 CFRunLoop)·Windows IMM 으로 OS 입력소스를 읽어 입력이 없어도 모드 전환을 즉시 반영(권위값).
@@ -18,7 +18,7 @@
 - 배지 색: `[한]` = 초록(success), `[EN]` = 파랑(primary) 배경.
 - `y=0`(첫 줄) 커서일 땐 탭 닫기 `[x]` 와 겹치지 않게 우측 4칸을 비운다.
 
-옵션(plugin_opts) 없음 — 표시 토글만.
+옵션은 표시 토글 하나다 — 켜고 끈 값은 서버 `opts.json` 에 영속된다(`plugin_opts.ime_show` — 구판 호환을 위해 남긴 옛 키 이름).
 
 ### ssh 원격에서 로컬 한/영 정확히 보기 (전송로 ②)
 
@@ -26,7 +26,7 @@ plain `ssh remote` 로 들어가 원격에서 pytmux 를 실행하면 배지는 
 
 ```sh
 # ① 로컬 머신에서 에이전트 실행(백그라운드)
-python <pytmux>/pytmuxlib/plugins/ime-indicator/imeagent.py --sock /tmp/pytmux-ime.sock &
+python <pytmux>/pytmuxlib/ime/imeagent.py --sock /tmp/pytmux-ime.sock &
 
 # ② 소켓을 역포워드해 ssh 접속(~/.ssh/config 에 RemoteForward 로 상시화 가능)
 ssh -R /tmp/pytmux-ime.sock:/tmp/pytmux-ime.sock remote
@@ -41,10 +41,8 @@ pytmux
 
 ## 동작 방식
 
-화면 자체는 없고 `client_render`(프레임 합성) 훅에서 `render.py: draw_ime_indicator` 가 `app.ime_state` 를 읽어 배지를 그린다. macOS 실측은 `oskbd.current_source_id()`/`is_korean()` 이 담당한다. preedit(조합 중) 글자는 OS 오버레이라 확정 글자만 관찰된다.
+화면 자체는 없고 코어가 프레임을 합성할 때 부르는 `client_render` 가 `app.ime_state` 를 읽어 배지를 그린다(자리 규칙은 `cells.py` 한 벌 — 네이티브 GUI 도 같은 규칙을 쓴다). macOS 실측은 `oskbd.current_source_id()`/`is_korean()` 이 담당한다. preedit(조합 중) 글자는 OS 오버레이라 확정 글자만 관찰된다.
 
-## delete-to-disable
+## 끄기
 
-이 디렉토리를 지우면 `ime`/`ime-indicator` 명령과 `client_render` 배지 렌더가 사라진다. 상태(`app.ime_show`/`ime_state`)는 `attach_client` 가 설치하므로 플러그인이 없으면 코어가 직접 읽지 않는다 — 무에러로 계속 동작한다.
-
-지우지 않고 끄기: `:plugins`(별칭 `plugin-manager`) 로 여는 **플러그인 관리 팝업**에서도 이 플러그인을 토글로 끌 수 있다. 가역적이며 `opts.json` 의 `disabled_plugins` 에 영속되고, 같은 팝업에서 다시 켜면 돌아온다(서버가 새 비활성 집합을 전 클라에 방송해 명령·훅이 즉시 빠짐). 파일을 지우는 delete-to-disable 과 달리 되돌릴 수 있다.
+배지는 `ime-indicator off`(별칭 `ime`)로 끈다. 그 값이 서버에 영속되므로 다시 붙어도 꺼진 채다.

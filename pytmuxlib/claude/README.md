@@ -1,6 +1,6 @@
 # claude-code — Claude Code 통합 (토큰 모니터링·표시·보조 자동화)
 
-pytmux 안에서 돌아가는 [Claude Code](https://claude.com/claude-code) 세션을 **감시·보조**하는 종합 플러그인. 화면을 스크랩해 상태를 읽고, 상태줄에 토큰/모델/사용량을 표기하며, 전송 에러 자동 재시도·세션 종료 토큰 화면 같은 보조 자동화를 (옵트인) 제공한다. 자동 액션은 안전 기본값이며 `token-saver` 팝업에서 토글한다.
+pytmux 안에서 돌아가는 [Claude Code](https://claude.com/claude-code) 세션을 **감시·보조**하는 종합 기능. 화면을 스크랩해 상태를 읽고, 상태줄에 토큰/모델/사용량을 표기하며, 전송 에러 자동 재시도·세션 종료 토큰 화면 같은 보조 자동화를 (옵트인) 제공한다. 자동 액션은 안전 기본값이며 `token-saver` 팝업에서 토글한다.
 
 ![Claude 설정 팝업](screenshot.svg)
 
@@ -32,7 +32,7 @@ pytmux 안에서 돌아가는 [Claude Code](https://claude.com/claude-code) 세�
 
 세션 종료 시 토큰 사용량 화면 자동 표시 · 프롬프트 단위 클리어 · 장기 턴 경고(초) · 반복 루프 경고(회).
 
-**영속 옵션(`plugin_opts`):** `claude_auto_retry`(기본 True) · `token_debug`(기본 False) · `auto_token_on_exit`(기본 True) · `claude_auto_redraw`(기본 False — §10-I 화면 깨짐 완화: claude 패널 busy→idle 완료 경계마다 전체 재출력 1회).
+**영속 옵션**(서버 `opts.json` 의 `plugin_opts` 아래 — 키 이름은 구판 호환을 위해 남긴 옛 이름이다): `claude_auto_retry`(기본 True) · `token_debug`(기본 False) · `auto_token_on_exit`(기본 True) · `claude_auto_redraw`(기본 False — §10-I 화면 깨짐 완화: claude 패널 busy→idle 완료 경계마다 전체 재출력 1회).
 
 ## 상태줄·마우스
 
@@ -40,8 +40,6 @@ pytmux 안에서 돌아가는 [Claude Code](https://claude.com/claude-code) 세�
 - **footer 권한모드 클릭** → 권한모드 선택 팝업(`bypass` 는 명시 사용자 의도 — 자동으로 안 건드림).
 - 임계 80%/100% 도달 시 노랑/빨강 `⚠`.
 
-## delete-to-disable
+## 끄기
 
-이 디렉토리를 통째로 지우면 모든 Claude 명령·팝업·상태줄 배지·자동개입·토큰 추적이 사라지고, 서버엔 `ServerClaudeMixin` 이 합성되지 않는다. 코어는 플러그인 레지스트리로만 닿으므로 무에러로 계속 동작한다(delete-to-disable). 관련 설계는 [`docs/TOKEN_SAVING_SCENARIO.md`](../../../docs/TOKEN_SAVING_SCENARIO.md)·`TOKEN_ACCOUNTING_ACCURACY_SCENARIO.md` 참고.
-
-지우지 않고 끄기: `:plugins`(별칭 `plugin-manager`) 로 여는 **플러그인 관리 팝업**에서도 이 플러그인을 토글로 끌 수 있다. 가역적이며 `opts.json` 의 `disabled_plugins` 에 영속되고, 같은 팝업에서 다시 켜면 돌아온다(서버가 새 비활성 집합을 전 클라에 방송해 명령·훅이 즉시 빠짐). 다만 서버측 `ServerClaudeMixin` 메서드는 import 시 이미 합성돼 있어, 런타임 비활성은 그 동작을 구동하는 훅(`server_scan` 등)이 안 불려 무동작이 되는 방식이다 — 메서드까지 완전히 빼려면 서버 재시작이 필요하다(`docs/PLUGIN_MANAGER_SCENARIO.md` §5).
+Claude 연동 전체를 한 번에 끄는 스위치는 없다. Claude 패널에 무언가를 써 넣는 보조 자동화는 저마다 토글로 끈다 — `auto-retry` · `auto-token-on-exit` · `prompt-clear` · `claude-auto-yes` · `claude-auto-redraw off`. 상태 감시와 상태줄 배지는 늘 돈다. 관련 설계는 트래커 문서 `pytmux/token_saving_scenario`·`pytmux/token_accounting_accuracy_scenario` 참고.
