@@ -21,8 +21,8 @@ use crate::platform::{Cursor, LineStyle};
 use crate::text::word_boundaries::WordBoundariesPolicy;
 use crate::text::{IsRect, SelectionDirection, SelectionType, TextBuffer};
 use crate::text_layout::{
-    ClipConfig, ComputeBaselinePositionFn, DEFAULT_TOP_BOTTOM_RATIO, Line, StyleAndFont, TextFrame,
-    TextStyle,
+    ClipConfig, ComputeBaselinePositionFn, DEFAULT_TOP_BOTTOM_RATIO, FeatureSetId, Line,
+    StyleAndFont, TextFrame, TextStyle,
 };
 use crate::text_selection_utils::{
     NewlineTickParams, calculate_tick_width, create_newline_tick_rect,
@@ -145,6 +145,8 @@ pub struct Text {
     compute_baseline_position_fn: Option<ComputeBaselinePositionFn>,
     /// Whether the text is selectable when rendered as a descendant of a [`SelectableArea`].
     is_selectable: bool,
+    /// OpenType feature settings applied to every run of this text (pytmux-792 local addition).
+    font_features: FeatureSetId,
     #[cfg(debug_assertions)]
     /// Captures the location of the constructor call site. This is used for debugging purposes.
     constructor_location: Option<&'static std::panic::Location<'static>>,
@@ -289,9 +291,18 @@ impl Text {
             saved_char_positions: vec![],
             compute_baseline_position_fn: None,
             is_selectable: true,
+            font_features: FeatureSetId::NONE,
             #[cfg(debug_assertions)]
             constructor_location: Some(std::panic::Location::caller()),
         }
+    }
+
+    /// Shape every run of this text with the given OpenType feature settings (see
+    /// [`crate::text_layout::intern_font_features`]). pytmux-792 local addition; the winit
+    /// (cosmic-text) backend honors it, CoreText does not yet.
+    pub fn with_font_features(mut self, font_features: FeatureSetId) -> Self {
+        self.font_features = font_features;
+        self
     }
 
     /// Set how to clip the text with both direction and style
@@ -936,6 +947,12 @@ impl Element for Text {
                 prev_index..text_len,
                 StyleAndFont::new(self.family_id, self.font_properties, TextStyle::new()),
             ));
+        }
+
+        if !self.font_features.is_none() {
+            for (_, style_and_font) in styles.iter_mut() {
+                style_and_font.font_features = self.font_features;
+            }
         }
 
         let max_width = constraint.max_along(Axis::Horizontal);

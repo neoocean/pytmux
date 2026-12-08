@@ -588,6 +588,9 @@ pub struct StyleAndFont {
     pub font_family: FamilyId,
     pub properties: Properties,
     pub style: TextStyle,
+    /// OpenType feature settings to shape this run with (pytmux-792 local addition).
+    /// [`FeatureSetId::NONE`] = the shaper's defaults, i.e. upstream behavior.
+    pub font_features: FeatureSetId,
 }
 
 impl StyleAndFont {
@@ -596,8 +599,69 @@ impl StyleAndFont {
             font_family,
             properties,
             style,
+            font_features: FeatureSetId::NONE,
         }
     }
+
+    pub fn with_font_features(mut self, font_features: FeatureSetId) -> Self {
+        self.font_features = font_features;
+        self
+    }
+}
+
+/// One OpenType feature setting (`tag` = 4-byte feature tag, `value` 0 = off, 1 = on,
+/// n = alternate index), applied to a whole style run. pytmux-792 local addition.
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct FontFeatureSetting {
+    pub tag: [u8; 4],
+    pub value: u32,
+}
+
+/// Interned handle to a list of [`FontFeatureSetting`]s (pytmux-792 local addition).
+///
+/// [`StyleAndFont`] is `Copy` and is part of the text layout cache key, so it carries this
+/// small id instead of the list itself; [`intern_font_features`] maps equal lists to the
+/// same id, so equal settings share cache entries and different settings never do.
+#[derive(Debug, Default, Copy, Clone, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FeatureSetId(u32);
+
+impl FeatureSetId {
+    /// No explicit settings: shape with the shaper's default features.
+    pub const NONE: FeatureSetId = FeatureSetId(0);
+
+    pub fn is_none(self) -> bool {
+        self == Self::NONE
+    }
+}
+
+/// Registry behind [`FeatureSetId`]: index `i` holds the list for id `i + 1`. It only grows by
+/// one entry per *distinct* list ever interned (a settings change), never per frame.
+static FEATURE_SETS: Mutex<Vec<Arc<[FontFeatureSetting]>>> = Mutex::new(Vec::new());
+
+/// Returns the id for `features`, registering the list on first use. An empty list is
+/// [`FeatureSetId::NONE`].
+pub fn intern_font_features(features: &[FontFeatureSetting]) -> FeatureSetId {
+    if features.is_empty() {
+        return FeatureSetId::NONE;
+    }
+    let mut sets = FEATURE_SETS.lock();
+    if let Some(i) = sets.iter().position(|set| &set[..] == features) {
+        return FeatureSetId(i as u32 + 1);
+    }
+    sets.push(Arc::from(features));
+    FeatureSetId(sets.len() as u32)
+}
+
+/// The list behind `id` (empty for [`FeatureSetId::NONE`] or an unknown id).
+pub fn font_features_of(id: FeatureSetId) -> Arc<[FontFeatureSetting]> {
+    if id.is_none() {
+        return Arc::from([]);
+    }
+    FEATURE_SETS
+        .lock()
+        .get(id.0 as usize - 1)
+        .cloned()
+        .unwrap_or_else(|| Arc::from([]))
 }
 
 impl TextStyle {

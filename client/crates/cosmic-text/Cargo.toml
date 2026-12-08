@@ -1,0 +1,67 @@
+# pytmux 벤더링 사본 (pytmux-792 S2 · 2026-12-08) — 출처 warpdotdev/cosmic-text@15198be
+# (`15198beba692162201c0ea8b15222cf5643ea068`, MIT OR Apache-2.0 · 원 저작권은 LICENSE-* 그대로).
+# 상류 매니페스트에서 뺀 것: `[[bench]]`·`[dev-dependencies]`·`[profile.test]`·`[workspace]`
+# (benches·examples·tests·fonts 를 안 가져왔다). 소스 변경은 `src/{attrs,shape,shape_plan_cache}.rs`
+# 의 font-feature 배관뿐이고 목록은 client/PROVENANCE.md §1 이 쥔다.
+[package]
+name = "cosmic-text"
+description = "Pure Rust multi-line text handling"
+version = "0.12.0"
+authors = ["Jeremy Soller <jeremy@system76.com>"]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+documentation = "https://docs.rs/cosmic-text/latest/cosmic_text/"
+repository = "https://github.com/pop-os/cosmic-text"
+rust-version = "1.65"
+
+[dependencies]
+bitflags = "2.4.1"
+cosmic_undo_2 = { version = "0.2.0", optional = true }
+fontdb = { version = "0.23", default-features = false }
+hashbrown = { version = "0.14.1", optional = true, default-features = false }
+libm = { version = "0.2.8", optional = true }
+log = "0.4.20"
+modit = { version = "0.1.4", optional = true }
+rangemap = "1.4.0"
+rustc-hash = { version = "1.1.0", default-features = false }
+rustybuzz = { version = "0.20.1", default-features = false }
+self_cell = "1.0.1"
+swash = { version = "0.1.17", optional = true }
+syntect = { version = "5.1.0", optional = true }
+sys-locale = { version = "0.3.1", optional = true }
+ttf-parser = { version = "0.25.1", default-features = false, features = ["opentype-layout"] }
+unicode-linebreak = "0.1.5"
+unicode-script = "0.5.5"
+unicode-segmentation = "1.10.1"
+rayon = { version = "1", optional = true }
+
+[dependencies.unicode-bidi]
+version = "0.3.13"
+default-features = false
+features = ["hardcoded-data"]
+
+[features]
+default = ["std", "swash", "fontconfig"]
+fontconfig = ["fontdb/fontconfig", "std"]
+no_std = ["hashbrown", "dep:libm"]
+shape-run-cache = []
+std = [
+    "fontdb/memmap",
+    "fontdb/std",
+    "rustybuzz/std",
+    "sys-locale",
+    "ttf-parser/std",
+    "unicode-bidi/std",
+    "rayon"
+]
+vi = ["modit", "syntect", "cosmic_undo_2"]
+wasm-web = ["sys-locale?/js"]
+warn_on_missing_glyphs = []
+
+[package.metadata.docs.rs]
+features = ["vi"]
+
+# pytmux 추가: git 의존일 때는 cargo 가 상류 경고를 `--cap-lints` 로 숨겼는데 경로 의존이 되며
+# 드러났다. 상류 소스를 안 고치려고 그 한 종류만 끈다(소스 무변경 · 경고 5건 모두 이 린트).
+[lints.rust]
+mismatched_lifetime_syntaxes = "allow"

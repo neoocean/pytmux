@@ -264,6 +264,16 @@ BUNDLED = [
     },
 ]
 
+# ── 트리 안에 벤더링한 서드파티 크레이트 ─────────────────────────────────────
+#
+# 경로(path) 의존은 보통 «우리 크레이트»라 고지에서 빠진다. 그런데 **사본을 트리에 들여온
+# 서드파티**는 경로 의존이어도 남의 저작물이다 — 그대로 두면 git 의존일 때 실리던 고지가
+# 벤더링하는 순간 **조용히 사라진다**. 그래서 이름으로 적어 두고 서드파티처럼 싣는다.
+# 값 = 표의 «출처» 칸(소스 자리 + 상류 rev). 벤더링 경위는 `PROVENANCE.md` §1.
+VENDORED = {
+    "cosmic-text": "client/crates/cosmic-text ← https://github.com/warpdotdev/cosmic-text.git?rev=15198beba692162201c0ea8b15222cf5643ea068",
+}
+
 # 우리가 만든 것이라 고지 대상이 아닌 `include_bytes!` 대상. **패턴이 아니라 이유를 적는다.**
 OURS_EMBEDDED = {
     "shaders.metallib": "우리 셰이더를 build.rs 가 굽는다(OUT_DIR) — 상류에서 온 바이트가 아니다",
@@ -350,7 +360,9 @@ def dep_lines(cargo_bin, target):
         if not m:
             raise RuntimeError(f"cargo tree 줄을 못 읽었다: {raw!r}")
         kind, where = _origin(m["extra"])
-        key = f"{m['name']} v{m['ver']}" + (f" ({where})" if kind == "git" else "")
+        if kind == "path" and m["name"] in VENDORED:   # 트리 안 서드파티 사본(VENDORED)
+            kind, where = "vendored", VENDORED[m["name"]]
+        key = f"{m['name']} v{m['ver']}" + (f" ({where})" if kind in ("git", "vendored") else "")
         out[key] = (m["lic"].strip(), (kind, where))
     if not out:
         raise RuntimeError(f"{target or '호스트'} 의존이 0건이다 — 통과가 아니라 고장이다")
@@ -670,7 +682,9 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
   상류에서 가져온 것과 자체 구현의 경계는 `client/PROVENANCE.md`.
 - **소스 입수처**: 표의 «출처» 칸이 말한다. `crates.io` 인 것은
   `https://crates.io/crates/<이름>/<버전>` 에서 그 버전의 소스를 그대로 받을 수 있고,
-  git 인 것은 그 칸의 주소·rev 가 곧 소스다. (MPL-2.0 의 소스 제공 의무는 이것으로
+  git 인 것은 그 칸의 주소·rev 가 곧 소스다. `client/crates/…` 로 시작하는 것은 **트리에
+  벤더링한 서드파티 사본**이다 — 소스가 이 저장소에 있고 `←` 뒤가 상류 rev 다(우리가 가한
+  수정은 `client/PROVENANCE.md` §1). (MPL-2.0 의 소스 제공 의무는 이것으로
   충족한다 — 우리는 그 크레이트를 **고치지 않고** 링크만 한다.)
 - 같은 라이선스 전문은 **한 번만** 싣고 적용받는 크레이트를 옆에 적는다. 크레이트 수만큼
   같은 글을 반복하면 3.79MB 인데 그렇게 해서 늘어나는 정보가 없다.
@@ -794,7 +808,7 @@ def collect(cargo_bin):
             nlocal += 1
             continue
         name, version = key.split(" v", 1)[0], key.split(" v", 1)[1].split(" (")[0]
-        pkg = pkg_for(md, name, version, kind)
+        pkg = pkg_for(md, name, version, "path" if kind == "vendored" else kind)
         spdx = (lic or "").strip()
         if not spdx:
             blocked.append((key, "(license 칸이 비었다)"))
@@ -810,7 +824,7 @@ def collect(cargo_bin):
             "key": key,
             "name": pkg["name"],
             "version": pkg["version"],
-            "origin": "crates.io" if kind == "registry" else where,
+            "origin": "crates.io" if kind == "registry" else where,   # git·vendored = 소스 자리
             "spdx": spdx,
             "picked": picked,
             "texts": for_picked(found, picked),

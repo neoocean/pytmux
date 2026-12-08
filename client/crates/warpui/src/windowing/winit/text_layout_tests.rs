@@ -738,3 +738,129 @@ fn test_softwrap_caret_positions_multi_paragraph() -> Result<()> {
 
     Ok(())
 }
+
+// ── pytmux-792 S2: font-feature settings reach the shaper (vendored cosmic-text patch) ──
+//
+// Roboto (the bundled test font) forms `fi`/`ffi`/`ff` ligatures through `liga`, the
+// shaper's default — so «liga on» merges glyphs and `liga=0` gives one glyph per char.
+// What these pin, and what turns them red:
+//   G1 `font_features_turn_ligatures_off` — the setting is applied at all
+//      (dropping `Attrs.font_features` in `fonts.rs` · passing `&[]` to `ShapePlan::new`).
+//   G2 `alternating_font_feature_settings_follow_each_call` — the shape plan cache is keyed
+//      by the settings (dropping `features` from `ShapePlanKey` — a single-setting test cannot
+//      see that: the first plan is reused for the other setting).
+//   G3 `font_features_do_not_change_text_without_ligatures` — no ligature, no change.
+
+const LIGATURE_TEXT: &str = "office fifty afflict";
+
+fn liga_off() -> crate::text_layout::FeatureSetId {
+    crate::text_layout::intern_font_features(&[crate::text_layout::FontFeatureSetting {
+        tag: *b"liga",
+        value: 0,
+    }])
+}
+
+/// `(glyph count, line width)` of `text` shaped in `family` with `features`.
+fn shape_with_features(
+    font_db: &FontDB,
+    family: FamilyId,
+    text: &str,
+    features: crate::text_layout::FeatureSetId,
+) -> (usize, f32) {
+    let line = font_db.text_layout_system().layout_line(
+        text,
+        LineStyle {
+            font_size: FONT_SIZE,
+            line_height_ratio: DEFAULT_UI_LINE_HEIGHT_RATIO,
+            baseline_ratio: DEFAULT_TOP_BOTTOM_RATIO,
+            fixed_width_tab_size: None,
+        },
+        &[(
+            0..text.chars().count(),
+            StyleAndFont::new(family, Properties::default(), TextStyle::new())
+                .with_font_features(features),
+        )],
+        f32::MAX,
+        crate::text_layout::ClipConfig::default(),
+    );
+    (line.runs.iter().map(|r| r.glyphs.len()).sum(), line.width)
+}
+
+#[test]
+fn font_features_turn_ligatures_off() {
+    let (font_db, roboto) = init_fonts();
+    let chars = LIGATURE_TEXT.chars().count();
+    let (default_glyphs, _) = shape_with_features(
+        &font_db,
+        roboto,
+        LIGATURE_TEXT,
+        crate::text_layout::FeatureSetId::NONE,
+    );
+    let (off_glyphs, _) = shape_with_features(&font_db, roboto, LIGATURE_TEXT, liga_off());
+    assert!(
+        default_glyphs < chars,
+        "precondition: the default shaping must form ligatures ({default_glyphs} glyphs for {chars} chars)"
+    );
+    assert_eq!(
+        off_glyphs, chars,
+        "liga=0 must give one glyph per char (default gave {default_glyphs})"
+    );
+}
+
+#[test]
+fn alternating_font_feature_settings_follow_each_call() {
+    let (font_db, roboto) = init_fonts();
+    let off = liga_off();
+    let none = crate::text_layout::FeatureSetId::NONE;
+    let seq: Vec<usize> = [none, off, none, off, none, off]
+        .into_iter()
+        .map(|f| shape_with_features(&font_db, roboto, LIGATURE_TEXT, f).0)
+        .collect();
+    let chars = LIGATURE_TEXT.chars().count();
+    assert!(seq[0] < chars, "default must ligate: {seq:?}");
+    let expected: Vec<usize> = (0..6)
+        .map(|i| if i % 2 == 0 { seq[0] } else { chars })
+        .collect();
+    assert_eq!(seq, expected, "each call must shape with its own settings");
+}
+
+#[test]
+fn font_features_do_not_change_text_without_ligatures() {
+    let (font_db, roboto) = init_fonts();
+    let text = "abc xyz 0123 ->";
+    let none = crate::text_layout::FeatureSetId::NONE;
+    let (g_def, w_def) = shape_with_features(&font_db, roboto, text, none);
+    let (g_off, w_off) = shape_with_features(&font_db, roboto, text, liga_off());
+    assert_eq!(g_def, g_off);
+    assert!((w_def - w_off).abs() < 1e-3, "{w_def} vs {w_off}");
+}
+
+#[test]
+fn interned_font_feature_sets_are_shared_by_value() {
+    use crate::text_layout::{FeatureSetId, FontFeatureSetting, font_features_of, intern_font_features};
+    let a = [FontFeatureSetting { tag: *b"calt", value: 0 }];
+    let b = [FontFeatureSetting { tag: *b"ss01", value: 1 }];
+    assert_eq!(intern_font_features(&[]), FeatureSetId::NONE);
+    assert_eq!(intern_font_features(&a), intern_font_features(&a));
+    assert_ne!(intern_font_features(&a), intern_font_features(&b));
+    assert_eq!(&font_features_of(intern_font_features(&b))[..], &b[..]);
+    assert!(font_features_of(FeatureSetId::NONE).is_empty());
+}
+
+/// The S1 measurement, in tree: Windows' system Calibri ligates `ff`/`fi`/`ffi`/`fl` (14
+/// glyphs for these 20 chars) and Consolas does not (same glyphs, same width either way).
+#[cfg(windows)]
+#[test]
+fn font_features_on_windows_system_fonts() -> Result<()> {
+    let (mut font_db, _) = init_fonts();
+    let calibri = font_db.load_from_system("Calibri")?;
+    let consolas = font_db.load_from_system("Consolas")?;
+    let none = crate::text_layout::FeatureSetId::NONE;
+    assert_eq!(shape_with_features(&font_db, calibri, LIGATURE_TEXT, none).0, 14);
+    assert_eq!(shape_with_features(&font_db, calibri, LIGATURE_TEXT, liga_off()).0, 20);
+    let (c_def, cw_def) = shape_with_features(&font_db, consolas, LIGATURE_TEXT, none);
+    let (c_off, cw_off) = shape_with_features(&font_db, consolas, LIGATURE_TEXT, liga_off());
+    assert_eq!((c_def, c_off), (20, 20));
+    assert!((cw_def - cw_off).abs() < 1e-3, "{cw_def} vs {cw_off}");
+    Ok(())
+}

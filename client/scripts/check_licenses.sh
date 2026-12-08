@@ -34,7 +34,10 @@ cd "$(dirname "$0")/.."
 # 나머지 여섯은 AGPL 원본을 대체한 자체 구현(PROVENANCE.md §2).
 # base·proto·gui·tui·claude·clip = 우리가 새로 쓴 클라이언트 코드
 # (2026-08-01 에 `pytmux_client_` 접두를 벗겼다 — 경로가 이미 pytmux/client 아래다).
+# cosmic-text = 벤더링한 **서드파티**(MIT OR Apache-2.0 · warpdotdev/cosmic-text@15198be ·
+# pytmux-792 S2). 우리 것이 아니므로 고지는 `third_party_notices.py` 의 VENDORED 가 싣는다.
 ALLOWED="command
+cosmic-text
 markdown_parser
 claude
 clip

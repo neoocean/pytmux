@@ -785,4 +785,9 @@ pub static EN: &[(&str, &str)] = &[
     ("보안 키보드 입력", "Secure keyboard entry"),
     ("화면 낭독 일시중지", "Pause screen reader"),
     ("화면 낭독 일시중지/재개", "Pause/resume screen reader"),
+    // ── font_features.rs (pytmux-792 S2) ──
+    (
+        "font-features: 읽지 못한 항목을 버렸습니다 — {items}",
+        "font-features: ignored unreadable items — {items}",
+    ),
 ];

@@ -31,8 +31,10 @@
 //! 빈 값은 빈 목록이고, 빈 목록은 셰이퍼의 기본 feature(HarfBuzz 기본 = `calt`·`liga`·`clig`·
 //! `kern` 켜짐) 그대로다. 그래서 이 설정을 안 적은 사람의 화면은 한 픽셀도 안 바뀐다(회귀 0).
 //!
-//! 이 모듈은 **해석만** 한다(UI 무의존 — 계층 게이트). 셰이퍼에 싣는 일은 `warpui` 의 winit
-//! 글꼴 경로가 하고, 그 자리는 cosmic-text 포크 패치를 기다린다(pytmux-792 S2).
+//! 이 모듈은 **해석만** 한다(UI 무의존 — 계층 게이트). 셰이퍼에 싣는 일은 GUI 가 ASCII 조각의
+//! `Text::with_font_features` 로 하고, winit 글꼴 경로가 그것을 트리 안 cosmic-text 사본
+//! (`client/crates/cosmic-text` · 패치 목록은 `client/PROVENANCE.md` §1)의 shape plan 에 싣는다
+//! (pytmux-792 S2). ⚠ macOS(CoreText)는 아직 안 싣는다 — 그 판은 셰이퍼 기본 그대로다.
 
 /// OpenType feature 하나 — 4바이트 태그와 값.
 ///
@@ -155,6 +157,42 @@ impl Feature {
     }
 }
 
+/// 리가처를 만드는 feature 넷 — 끄면 «한 글자 = 한 글리프» 로 돌아온다(pytmux-792 S2).
+///
+/// `calt`(문맥 대체 · 프로그래밍 글꼴의 `->`·`!=`) · `liga`(표준 리가처 · `fi`) · `clig`(문맥
+/// 리가처) · `dlig`(재량 리가처). WezTerm 문서의 «리가처 끄기» 관용구(`calt=0,clig=0,liga=0`)에
+/// `dlig` 를 더한 것이다 — `dlig` 는 HarfBuzz 기본이 꺼짐이지만 사용자가 켰을 수 있다.
+pub const LIGATURE_TAGS: [[u8; 4]; 4] = [*b"calt", *b"liga", *b"clig", *b"dlig"];
+
+/// `features` 에 [`LIGATURE_TAGS`] 넷을 0 으로 **덧붙인** 목록 — 뒤가 이기므로 사용자가 무엇을
+/// 켰든 리가처는 꺼지고, 나머지(`ss01`·`zero`·`cv05`…)는 그대로 남는다.
+///
+/// 쓰는 자리: GUI 의 폭 안전판(`GridRun`)이 «자연폭 ≠ 칸수 × 칸너비» 인 ASCII 조각을 이 목록으로
+/// **다시 셰이핑**한다. 병합 리가처가 원인이면 그것으로 격자에 돌아오고, 글자 모양(스타일
+/// 세트)은 사용자가 고른 대로 남는다.
+pub fn ligatures_off(features: &[Feature]) -> Vec<Feature> {
+    let mut out: Vec<Feature> = features
+        .iter()
+        .filter(|f| !LIGATURE_TAGS.contains(&f.tag))
+        .copied()
+        .collect();
+    out.extend(LIGATURE_TAGS.iter().map(|&tag| Feature { tag, value: 0 }));
+    out
+}
+
+/// 버린 항목을 사용자에게 알리는 한 줄(없으면 `None`). 문장은 이 한 곳이다 — 기동과 설정
+/// 변경(`:set`·`source-file`)이 같은 말을 한다.
+pub fn rejected_notice(parsed: &Parsed) -> Option<String> {
+    if parsed.rejected.is_empty() {
+        return None;
+    }
+    let items = parsed.rejected.iter().map(|r| format!("«{r}»")).collect::<Vec<_>>().join(", ");
+    Some(crate::i18n::tf(
+        "font-features: 읽지 못한 항목을 버렸습니다 — {items}",
+        &[("items", &items)],
+    ))
+}
+
 fn unquote(tag: &str) -> &str {
     for q in ['"', '\''] {
         if let Some(inner) = tag.strip_prefix(q).and_then(|t| t.strip_suffix(q)) {
@@ -266,6 +304,25 @@ mod tests {
         // 안 적으면 빈 값 = 셰이퍼 기본(회귀 0).
         assert_eq!(crate::Config::parse("set font-family Consolas\n").font_features, "");
         assert_eq!(crate::Config::default().font_features, "");
+    }
+
+    #[test]
+    fn ligatures_off_forces_the_four_ligature_tags_off_and_keeps_the_rest() {
+        let got = ligatures_off(&parse("calt, ss01, liga=1, cv05=2").features);
+        assert_eq!(
+            got,
+            vec![f("ss01", 1), f("cv05", 2), f("calt", 0), f("liga", 0), f("clig", 0), f("dlig", 0)]
+        );
+        // 빈 목록(기본)이어도 넷은 실린다 — 안전판은 기본 셰이핑의 병합도 풀어야 한다.
+        assert_eq!(ligatures_off(&[]).len(), 4);
+    }
+
+    #[test]
+    fn rejected_items_become_one_notice_line() {
+        assert_eq!(rejected_notice(&parse("-calt, ss01")), None);
+        let line = rejected_notice(&parse("-calt, toolong, x")).expect("버린 항목이 있으면 알린다");
+        assert!(line.contains("«toolong»") && line.contains("«x»"), "{line}");
+        assert!(!line.contains("calt"), "받은 항목까지 버렸다고 말한다: {line}");
     }
 
     #[test]

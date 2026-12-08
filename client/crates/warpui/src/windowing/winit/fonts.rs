@@ -757,6 +757,18 @@ impl TextLayoutSystem {
 
             let style_index = text_styles_map.insert(style_and_font.style);
 
+            // pytmux-792: the run's OpenType feature settings go to the shaper (vendored
+            // cosmic-text patch, see client/PROVENANCE.md section 1). `NONE` = empty =
+            // upstream behavior.
+            let font_features: Vec<cosmic_text::FontFeature> =
+                crate::text_layout::font_features_of(style_and_font.font_features)
+                    .iter()
+                    .map(|f| cosmic_text::FontFeature {
+                        tag: f.tag,
+                        value: f.value,
+                    })
+                    .collect();
+
             attrs_list.add_span(
                 start_byte_index..end_byte_index,
                 Attrs {
@@ -768,6 +780,7 @@ impl TextLayoutSystem {
                     metadata: style_index,
                     cache_key_flags: cosmic_text::CacheKeyFlags::empty(),
                     metrics_opt: None,
+                    font_features: &font_features,
                 },
             );
         }

@@ -31,6 +31,10 @@ members = [
     "crates/proto",
     "crates/gui",
 ]
+# 벤더링한 서드파티 크레이트(PROVENANCE.md §1) — 워크스페이스 멤버가 아니라 아래
+# `[patch]` 가 가리키는 **경로 의존**이다. 멤버로 두면 `cargo test` 가 상류의 시험·문서
+# 시험까지 돌리는데, 그 입력(fonts/·dev-의존)은 안 가져왔다.
+exclude = ["crates/cosmic-text"]
 
 [workspace.package]
 authors = ["pytmux contributors"]
@@ -220,3 +224,11 @@ core-graphics = { git = "https://github.com/servo/core-foundation-rs", rev = "6f
 core-text = { git = "https://github.com/servo/core-foundation-rs", rev = "6f844cf1a1a18e25b70fcdf1bcdc458555bd2eff" }
 objc = { git = "https://github.com/warpdotdev/rust-objc.git", rev = "5b656827fa9f863ef0eb22e444a3fedac009e78a" }
 pathfinder_simd = { git = "https://github.com/warpdotdev/pathfinder.git", rev = "34128a129ca6aee168fbc5060a4f21b4f7e486a9" }
+
+# ★ cosmic-text 는 **트리 안 사본**을 쓴다(pytmux-792 S2 · 사용자 결정 2026-12-08).
+# `warpui/Cargo.toml` 의 git 핀(warpdotdev/cosmic-text@15198be)은 그대로 두고 여기서 경로로
+# 갈아 끼운다 — 그래야 상류 스냅샷(warpui)의 매니페스트를 안 건드리고, 사본을 걷을 때
+# 이 블록 하나만 지우면 원래 의존으로 돌아간다. 사본에 가한 수정(font-feature 배관)은
+# PROVENANCE.md §1 의 수정 목록이 쥔다.
+[patch."https://github.com/warpdotdev/cosmic-text.git"]
+cosmic-text = { path = "crates/cosmic-text" }
