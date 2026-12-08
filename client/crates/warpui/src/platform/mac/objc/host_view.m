@@ -404,16 +404,128 @@ void warp_marked_text_cleared(WarpHostView *);
     return YES;
 }
 
+// pytmux-795 S3 -- text-area delegation hook (client/PROVENANCE.md section 1; keep it
+// on re-import -- oracle `host_view_keeps_the_pytmux_text_area_hook` in
+// crates/gui/src/a11y_text_area.rs). The app registers the focused pane's visible
+// text once through `pytmux_set_a11y_text_area`, and this view answers the
+// NSAccessibility text-area protocol from it (positions are UTF-16 units). While
+// nothing is registered, or the app has no text to offer (`text` returns NULL),
+// the view behaves exactly as upstream: the value is the focused view's
+// accessibility contents and the text area is empty.
+static const unichar *(*pytmuxA11yText)(NSUInteger *) = NULL;
+static NSUInteger (*pytmuxA11yInsertion)(void) = NULL;
+static NSUInteger (*pytmuxA11yLineForIndex)(NSUInteger) = NULL;
+static NSRange (*pytmuxA11yRangeForLine)(NSUInteger) = NULL;
+static const unichar *(*pytmuxA11yStringForRange)(NSUInteger, NSUInteger, NSUInteger *) = NULL;
+
+void pytmux_set_a11y_text_area(const unichar *(*text)(NSUInteger *),
+                               NSUInteger (*insertion)(void),
+                               NSUInteger (*lineForIndex)(NSUInteger),
+                               NSRange (*rangeForLine)(NSUInteger),
+                               const unichar *(*stringForRange)(NSUInteger, NSUInteger, NSUInteger *)) {
+    pytmuxA11yText = text;
+    pytmuxA11yInsertion = insertion;
+    pytmuxA11yLineForIndex = lineForIndex;
+    pytmuxA11yRangeForLine = rangeForLine;
+    pytmuxA11yStringForRange = stringForRange;
+}
+
+static BOOL pytmux_a11y_has_text(void) {
+    NSUInteger length = 0;
+    return pytmuxA11yText != NULL && pytmuxA11yText(&length) != NULL;
+}
+
+static NSString *pytmux_a11y_string(void) {
+    if (pytmuxA11yText == NULL) {
+        return nil;
+    }
+    NSUInteger length = 0;
+    const unichar *chars = pytmuxA11yText(&length);
+    if (chars == NULL) {
+        return nil;
+    }
+    return [NSString stringWithCharacters:chars length:length];
+}
+
 - (id)accessibilityValue {
+    NSString *text = pytmux_a11y_string();
+    if (text != nil) {
+        return text;
+    }
     return warp_get_accessibility_contents(self);
 }
 
+- (NSString *)accessibilityLabel {
+    // With a text model the value is the pane text, so the focused view's
+    // contents (where am I: tab / pane) become the label.
+    if (pytmux_a11y_has_text()) {
+        return warp_get_accessibility_contents(self);
+    }
+    return nil;
+}
+
 - (NSInteger)accessibilityNumberOfCharacters {
-    return 0;
+    NSUInteger length = 0;
+    if (pytmuxA11yText == NULL || pytmuxA11yText(&length) == NULL) {
+        return 0;
+    }
+    return (NSInteger)length;
+}
+
+- (NSRange)accessibilityVisibleCharacterRange {
+    return NSMakeRange(0, (NSUInteger)[self accessibilityNumberOfCharacters]);
 }
 
 - (NSInteger)accessibilityInsertionPointLineNumber {
-    return 0;
+    if (!pytmux_a11y_has_text()) {
+        return 0;
+    }
+    return (NSInteger)pytmuxA11yLineForIndex(pytmuxA11yInsertion());
+}
+
+- (NSRange)accessibilitySelectedTextRange {
+    if (!pytmux_a11y_has_text()) {
+        return NSMakeRange(0, 0);
+    }
+    return NSMakeRange(pytmuxA11yInsertion(), 0);
+}
+
+- (NSString *)accessibilitySelectedText {
+    return pytmux_a11y_has_text() ? @"" : nil;
+}
+
+- (NSInteger)accessibilityLineForIndex:(NSInteger)index {
+    if (!pytmux_a11y_has_text() || index < 0) {
+        return 0;
+    }
+    return (NSInteger)pytmuxA11yLineForIndex((NSUInteger)index);
+}
+
+- (NSRange)accessibilityRangeForLine:(NSInteger)line {
+    if (!pytmux_a11y_has_text() || line < 0) {
+        return NSMakeRange(NSNotFound, 0);
+    }
+    return pytmuxA11yRangeForLine((NSUInteger)line);
+}
+
+- (NSString *)accessibilityStringForRange:(NSRange)range {
+    if (pytmuxA11yStringForRange == NULL) {
+        return nil;
+    }
+    NSUInteger length = 0;
+    const unichar *chars = pytmuxA11yStringForRange(range.location, range.length, &length);
+    if (chars == NULL) {
+        return nil;
+    }
+    return [NSString stringWithCharacters:chars length:length];
+}
+
+- (NSAttributedString *)accessibilityAttributedStringForRange:(NSRange)range {
+    NSString *text = [self accessibilityStringForRange:range];
+    if (text == nil) {
+        return nil;
+    }
+    return [[[NSAttributedString alloc] initWithString:text] autorelease];
 }
 
 - (NSString *)accessibilityDocument {
