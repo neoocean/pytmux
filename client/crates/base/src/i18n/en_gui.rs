@@ -4,6 +4,11 @@
 //! (중복 키 금지 — 첫 등장 파일에만 둔다). 여기에는 GUI 에만 있는 원문이 남는다.
 
 pub static EN: &[(&str, &str)] = &[
+    // ── 퀵 창의 새 OS 창 거절(pytmux-790 · `quick_terminal::new_window_refused_line`) ──
+    (
+        "퀵 창에서는 새 창을 열지 않습니다 — 새 창은 보통 pytmux-gui 창에서 엽니다",
+        "The quick terminal does not open new windows — open one from a regular pytmux-gui window",
+    ),
     // ── 서버가 없을 때의 판(pytmux-798) ──
     ("서버에 연결되어 있지 않습니다", "Not connected to a server"),
     ("서버 시작", "Start server"),

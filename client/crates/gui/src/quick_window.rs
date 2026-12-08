@@ -36,6 +36,14 @@
 //!   한 자리라 붙이면 본 창 자리를 덮어쓴다.
 //! - **이슈 포커스 손잡이(`with_issue_focus`)를 안 단다.** 서버가 «이 창을 앞으로» 를 청하는
 //!   길이라, 핫키로만 보여야 할 창이 서버 쪽 사정으로 튀어나오면 안 된다.
+//! - **새 OS 창은 안 연다**(맥 `Cmd+N` 등 — `base::quick_terminal::new_window_verdict`). 이
+//!   프로세스는 창이 퀵 창 하나뿐이라, 보통 창을 열었다 닫으면 마지막 창 규칙이 상주까지 끝낸다.
+//!   그래서 [`run`] 은 `multi_window::set_origin` 을 부르지 않고, 세션 뷰가 까닭을 바닥 줄에 띄운다.
+//! - 맥은 **보일 때마다** 앱을 활성화한다(상류 `show_window_and_focus_app` · PROVENANCE §1 ·
+//!   `tests::the_upstream_activates_the_app_on_every_show`) — 퀵 창은 비활성 패널이라 키 창이
+//!   되는 순간 `[NSApp isActive]` 가 YES 로 서서, 상류의 `!isActive` 조건으로는 둘째 표시부터
+//!   활성 앱이 안 바뀌었다(키는 패널로 갔지만 활성 앱·메뉴바는 앞 앱에 남았다 · 자동 숨김은 키
+//!   창이 바뀌는 신호라 그 상태에서도 섰다 — 2026-12-09 실측).
 //! - 전역 핫키 등록 실패(다른 앱이 이미 쥔 조합)는 **기동 실패로 보인다** — 상류가 그 `Result`
 //!   를 버리던 것을 고쳤다(`client/PROVENANCE.md` §1).
 
@@ -587,5 +595,43 @@ mod tests {
             !m.contains("isEqualToString:[[NSBundle mainBundle] bundleIdentifier]"),
             "번들 id 비교가 돌아왔다 — 번들 없는 이진에서 퀵 창을 숨겨도 포커스가 안 돌아간다"
         );
+    }
+
+    /// 맥 판이 퀵 창을 **보일 때마다** 앱을 활성화한다(PROVENANCE §1 · 2026-12-09 맥 실기). 퀵 창은
+    /// `NSWindowStyleMaskNonactivatingPanel` 이라 `makeKeyAndOrderFront` 가 `[NSApp isActive]` 를
+    /// YES 로 세우면서도 앞 앱은 그대로 둔다(실측: 0 → 1 · frontmost pid 그대로). 상류는 `!isActive`
+    /// 일 때만 활성화해, 첫 표시(`positionPinnedPanel` 이 무조건 활성화)만 퀵 앱이 앞 앱이 되고 둘째
+    /// 부터는 키만 패널로 가고 활성 앱·메뉴바는 앞 앱에 남았다. 판정은 **창을 들이기
+    /// 전에** 프로세스 id 로 묻는다. 앞 앱을 재는 하네스가 시험에는 없어 원문으로 잰다.
+    /// 뮤테이션: `else if (!wasFrontmost)` 갈래를 지우면 · 판정을 창을 들인 뒤로 옮기면 · 그 갈래에
+    /// 관찰자를 달면(나중의 활성화가 숨긴 창을 다시 끌어낸다) 운다.
+    #[test]
+    fn the_upstream_activates_the_app_on_every_show() {
+        let m = include_str!("../../warpui/src/platform/mac/objc/window.m").replace("\r\n", "\n");
+        let body = m
+            .split("void show_window_and_focus_app(WarpWindow<WarpWindowProtocol> *window, bool bringToFront) {")
+            .nth(1)
+            .and_then(|rest| rest.split("void hide_window(").next())
+            .expect("window.m 에 show_window_and_focus_app 이 없다");
+        let asked = body
+            .find("BOOL wasFrontmost = pytmux_is_current_app([[NSWorkspace sharedWorkspace] frontmostApplication]);")
+            .expect("앞 앱이 우리인가를 프로세스 id 로 안 묻는다");
+        let ordered = body.find("[window makeKeyAndOrderFront:nil];").expect("창을 들이는 줄이 없다");
+        assert!(asked < ordered, "판정을 창을 들인 뒤에 한다 — 비활성 패널이 키가 되면 그때는 이미 «활성» 으로 읽힌다");
+        assert!(
+            body.contains("} else if (!wasFrontmost) {\n"),
+            "앞 앱이 아닌데 AppKit 이 «활성» 이라고 믿는 갈래가 없다 — 둘째 표시부터 활성 앱이 안 바뀐다"
+        );
+        let tail = body.split("} else if (!wasFrontmost) {\n").nth(1).unwrap_or("");
+        assert!(
+            tail.contains("[[NSApplication sharedApplication] activateIgnoringOtherApps:YES];"),
+            "그 갈래가 앱을 활성화하지 않는다"
+        );
+        assert!(!tail.contains("addObserverForName"), "그 갈래에 관찰자가 달렸다 — 나중 활성화가 숨긴 창을 끌어낸다");
+        assert_eq!(body.matches("addObserverForName").count(), 1, "관찰자는 `!isActive` 갈래 하나뿐이다");
+        // 대조군: 첫 표시(`positionPinnedPanel`)는 상류 그대로 무조건 활성화한다.
+        assert!(m.contains(
+            "[self setMovable:NO];\n    [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];\n    [self makeKeyAndOrderFront:nil];"
+        ));
     }
 }

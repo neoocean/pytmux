@@ -13080,6 +13080,31 @@ fn the_new_os_window_palette_entry_leaves_a_request() {
     assert!(view.new_window_requested_for_test(), "팔레트에서 골랐는데 새 창 요청이 안 남았다");
 }
 
+/// pytmux-790 — 퀵 창에서 새 창을 청하면(맥 `Cmd+N` · `Ctrl+Shift+N` · 팔레트 `new-os-window` · 메뉴 —
+/// 입구는 모두 `apply_action` 의 `NewOsWindow`) **열지 않고 까닭을 바닥 줄에** 띄운다. 종전에는 다중
+/// 창 길까지 가서 «붙은 서버가 없다(데모)» 로그만 남기고 화면에는 아무 일도 없었다(2026-12-09 맥 실기).
+/// 대조군은 위 시험(보통 창은 요청 한 번을 남긴다).
+/// 뮤테이션: `NewOsWindow` 갈래의 판정을 지우면(늘 요청) · 거절 줄을 안 띄우면 떨어진다.
+#[test]
+fn the_quick_window_refuses_a_new_os_window_and_says_why() {
+    let (view, tx, _sent) = harness();
+    let mut view = view.with_close_hides();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    let mut keys = colon_typed("new-os-window");
+    keys.push((Key::Enter, Mods::NONE));
+    for (key, mods) in keys {
+        view.handle_key(key, mods);
+    }
+    assert!(
+        !view.new_window_requested_for_test(),
+        "퀵 창이 새 창을 청했다 — 그 창을 닫는 순간 마지막 창 규칙이 퀵 프로세스까지 끝낸다"
+    );
+    let (text, severity) = view.live_flash_line_for_test().expect("거절했는데 바닥 줄에 아무 말이 없다");
+    assert_eq!(text, base::quick_terminal::new_window_refused_line());
+    assert_eq!(severity, proto::session::Severity::Warn);
+}
+
 // ── 우클릭은 메뉴를 열지 않는다(pytmux-689 · 사용자 지시 2026-12-01) ─────────────
 //
 // 종전에는 메뉴로 가는 두 번째 입구였다(§10-21ⓕ3). 지금 메뉴는 F10 · `prefix Enter` 로만 열리고,

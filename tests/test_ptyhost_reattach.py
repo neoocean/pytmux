@@ -226,6 +226,142 @@ async def test_resume_gate_holds_hello_until_restore_done():
         await teardown(srv, task, sock)
 
 
+# ── 콜드 기동의 host 연결 창(2026-12-09 · test_blackbox_restart 플레이크의 원인) ──────────
+# 서버는 listen 을 연 **뒤에** pty-host 에 붙는다(`ensure_connected` · 실측 70~80ms). 그 창에
+# 온 attach 가 기본 세션을 만들면 `spawn_pane` 이 `_pty_host is None` 을 보고 첫 패널을
+# in-process 로 띄웠고, 그 서버는 곧 host 에 붙어 재시작을 host 경로로 했다 — host_pane_id 가
+# 없는 그 패널은 후속 서버가 못 붙어 셸이 죽었다(사용자는 새 셸 하나를 받는다).
+# 아래 시험은 host 연결을 «대역이 풀어 줄 때까지» 멈춰 그 창을 결정적으로 연다.
+
+class _UnwiredHost(PtyHostClient):
+    """소켓 없는 host 대역 — 서버가 보낸 spawn 을 세기만 한다(셸은 안 뜬다)."""
+
+    def __init__(self, loop):
+        super().__init__(loop)
+        self.spawned = []
+
+    def spawn(self, pane_id, argv, cols, rows, cwd=None, env=None):
+        self.spawned.append(int(pane_id))
+
+    async def list_panes(self):
+        return []
+
+
+async def _cold_boot_with_a_slow_host():
+    """host 연결이 `release` 될 때까지 멈춘 콜드 기동 서버. (srv, task, sock, release, box)."""
+    from pytmuxlib import ptyhostmgr
+    release = asyncio.Event()
+    box = {}
+
+    async def slow_connect(loop, sock_path):
+        await release.wait()
+        box["host"] = _UnwiredHost(loop)
+        return box["host"]
+
+    with harness.patched(ptyhostmgr, host_enabled=lambda: True,
+                         ensure_connected=slow_connect):
+        srv, task, sock = await server_only()
+    return srv, task, sock, release, box
+
+
+async def _send_first(sock, frame):
+    from pytmuxlib import ipc
+    from pytmuxlib.protocol import write_msg
+    reader, writer = await ipc.open_connection(sock)
+    await write_msg(writer, frame)
+    return reader, writer
+
+
+def _hello(srv):
+    from pytmuxlib.protocol import PROTO_VERSION
+    return {"t": "hello", "proto": PROTO_VERSION, "cols": 80, "rows": 24,
+            "token": srv.auth_token}
+
+
+def _held_at_host_gate(srv) -> bool:
+    gate = getattr(srv, "_host_gate", None)
+    return gate is not None and bool(getattr(gate, "_waiters", None))
+
+
+def _all_panes(srv):
+    return [p for s in srv.sessions.values() for t in s.tabs for p in t.window.panes()]
+
+
+async def test_cold_boot_attach_waits_for_the_host_and_spawns_there():
+    """host 연결 창에 온 attach 는 연결이 끝날 때까지 기다리고, 첫 패널은 host 에 뜬다.
+
+    되돌리면: 게이트가 없으면 hello 가 곧장 세션(in-process 패널)을 만든다 → 첫 단언.
+    게이트를 여는 호출(`_open_host_gate`)이 빠지면 상한(여기서는 30초)까지 안 풀린다 → 둘째."""
+    from pytmuxlib import serverio
+    with harness.patched(serverio, HOST_GATE_TIMEOUT=30.0):
+        srv, task, sock, release, box = await _cold_boot_with_a_slow_host()
+        writer = None
+        try:
+            assert srv._pty_host is None          # 아직 host 에 붙는 중이다
+            _reader, writer = await _send_first(sock, _hello(srv))
+            # 서버가 그 hello 를 붙잡았거나(고친 뒤) 이미 세션을 만들었거나(결함) — 둘 중 하나까지.
+            assert await wait_for(lambda: srv.sessions or _held_at_host_gate(srv),
+                                  timeout=10.0), "서버가 hello 를 읽지 않았다"
+            assert not srv.sessions, (
+                "host 연결 창에 온 attach 가 세션을 만들었다 — 첫 패널이 in-process 다: "
+                f"{[type(p.pty).__name__ for p in _all_panes(srv)]}")
+            release.set()
+            assert await wait_for(lambda: srv.sessions, timeout=10.0), \
+                "host 가 붙은 뒤에도 붙잡힌 attach 가 풀리지 않았다"
+            panes = _all_panes(srv)
+            assert panes and all(p.host_pane_id is not None for p in panes), \
+                [(p.host_pane_id, type(p.pty).__name__) for p in panes]
+            assert box["host"].spawned == [p.host_pane_id for p in panes], box["host"].spawned
+        finally:
+            release.set()
+            if writer is not None:
+                writer.close()
+            await teardown(srv, task, sock)
+
+
+async def test_cold_boot_list_is_not_held_by_the_host_gate():
+    """`list`(start-server·attach 의 인증 폴)은 host 를 기다리지 않는다 — attach 기동 예산.
+
+    되돌리면(게이트가 모든 요청을 붙잡으면): 상한 30초 동안 답이 없다 → 5초 시한에 걸린다."""
+    from pytmuxlib import serverio
+    from pytmuxlib.protocol import read_msg
+    with harness.patched(serverio, HOST_GATE_TIMEOUT=30.0):
+        srv, task, sock, release, _box = await _cold_boot_with_a_slow_host()
+        writer = None
+        try:
+            reader, writer = await _send_first(sock, {"t": "list", "token": srv.auth_token})
+            msg = await asyncio.wait_for(read_msg(reader), 5)
+            assert msg and msg.get("t") == "list", msg
+            assert srv._pty_host is None          # 그동안 host 연결은 여전히 멈춰 있었다
+        finally:
+            if writer is not None:
+                writer.close()
+            await teardown(srv, task, sock)
+
+
+async def test_cold_boot_attach_falls_back_after_the_host_gate_limit():
+    """host 가 상한 안에 안 붙으면 종전처럼 in-process 로 간다(attach 가 매달리지 않는다).
+
+    그 사실은 진단 줄(`host_gate_timeout` · 트레이스백 없음)로 남는다."""
+    from pytmuxlib import ipc, serverio
+    # 상한 자체가 입력이다(시간이 지나야 일어나는 일) — 폴링으로 바꿀 대기가 아니다.
+    with harness.patched(serverio, HOST_GATE_TIMEOUT=0.2):
+        srv, task, sock, _release, _box = await _cold_boot_with_a_slow_host()
+        writer = None
+        try:
+            _reader, writer = await _send_first(sock, _hello(srv))
+            assert await wait_for(lambda: srv.sessions, timeout=10.0), \
+                "상한이 지나도 attach 가 풀리지 않았다"
+            assert all(p.host_pane_id is None for p in _all_panes(srv))
+            with open(ipc.state_base(sock) + ".error.log", encoding="utf-8") as f:
+                text = f.read()
+            assert "[host_gate_timeout]" in text and "Traceback" not in text, text
+        finally:
+            if writer is not None:
+                writer.close()
+            await teardown(srv, task, sock)
+
+
 async def test_host_resume_skips_dead_pane():
     """갭 중 죽은(host 가 안 들고 있는) 패널은 복원에서 건너뛴다(_host_resume_alive 부재)."""
     if pty_backend.IS_WINDOWS:

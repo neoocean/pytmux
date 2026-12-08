@@ -144,6 +144,13 @@ CLIENT_LIVENESS_SWEEP_SEC = 5.0     # 死-클라 회수 점검 주기(초)
 # pytmux-663: resume 기동에서 연결을 붙잡는 상한(초). host 목록 조회가 멎어도 클라가
 # 영영 매달리지 않게 — 넘기면 종전처럼 그냥 처리한다.
 RESUME_GATE_TIMEOUT = 30.0
+# 콜드 기동에서 pty-host 연결이 끝날 때까지 **패널을 만들 수 있는 연결**(hello·control)을
+# 붙잡는 상한(초). 그 창에 온 attach 가 기본 세션을 만들면 첫 패널이 host 가 아니라
+# in-process 로 떠서, 세션 유지 재시작(Windows)이 그 셸을 조용히 잃는다(2026-12-09
+# test_blackbox_restart 실측: 단독 7회 중 6회). 실측 창은 70~80ms 다. 상한은 attach 기동 예산
+# (`launcher.wait_server_authed` 4.0초)의 절반 — host 가 그보다 늦으면 종전처럼 in-process 로
+# 간다(host 기동 예산 20초를 attach 에 물리지 않는다). `list`·`kill-server` 는 안 붙잡는다.
+HOST_GATE_TIMEOUT = 2.0
 
 
 def _scr_field(scroll):
@@ -2239,7 +2246,8 @@ class ServerIOMixin:
         # 생존 목록을 기다려 resume 한다. 그 사이에 (자동 재접속하는) 클라의 hello 가
         # 처리되면 기본 세션이 먼저 생겨 `not self.sessions` 로 resume 이 통째로
         # 건너뛰어진다 — 탭·패널이 새 패널 하나로 줄었다. resume 이 걸린 기동에서만
-        # 복원이 끝날 때까지 기다린다(콜드 기동은 안 막는다 — 부트 예산).
+        # 복원이 끝날 때까지 기다린다(콜드 기동은 안 막는다 — 부트 예산). 콜드 기동의
+        # pty-host 연결 창은 아래 `_wait_host_gate` 가 패널을 만드는 요청만 짧게 붙잡는다.
         gate = getattr(self, "_resume_gate", None)
         if gate is not None and not gate.is_set():
             with contextlib.suppress(asyncio.TimeoutError):
@@ -2275,6 +2283,9 @@ class ServerIOMixin:
             await write_msg(writer, {"t": "ok"})
             writer.close()
             self._notify_no_sessions()
+            return
+        if t in ("control", "hello") and not await self._wait_host_gate():
+            writer.close()
             return
         if t == "control":
             result = self.handle_control(first.get("line", ""))
@@ -2825,6 +2836,11 @@ class ServerIOMixin:
             # 연결을 붙잡는다(handle_client 의 게이트). listen **전에** 세운다.
             if self._resume_path and os.path.exists(self._resume_path):
                 self._resume_gate = asyncio.Event()
+            # host 모드면 pty-host 연결이 끝날 때까지 패널을 만드는 연결을 붙잡는다
+            # (`HOST_GATE_TIMEOUT` 머리말). 이것도 listen **전에** 세운다 — listen 과
+            # `ensure_connected` 사이에 온 attach 가 in-process 패널을 만들었다.
+            if ptyhostmgr.host_enabled():
+                self._host_gate = asyncio.Event()
             # 한 엔드포인트에는 서버가 **하나**다(pytmux-435). 이 자리에서 앞 주인을
             # 거둔다 — bind 는 어차피 성공하므로(unix=임시 경로 후 `os.replace` ·
             # TCP=에페메럴 포트) 그 뒤에 부르면 앞엣것은 **도달 불가인 채 영생**한다.
@@ -2882,6 +2898,9 @@ class ServerIOMixin:
                             await self._pty_host.list_panes())
                     except Exception:
                         self._host_resume_alive = set()
+            # host 연결 시도가 끝났다(붙었든 폴백이든) — 붙잡아 둔 연결을 풀어 준다. 그들은
+            # 다음 루프 차례에 돈다: 아래 복원·선생성은 await 없이 이어지므로 그보다 늦다.
+            self._open_host_gate()
             # 작업 보존 재시작(re-exec) 후: 상속된 PTY 를 채택해 셸을 살린 채 복원.
             # 성공 시 상태 파일을 지워(다음 평범한 재시작이 stale 채택을 안 하게).
             resumed = False
@@ -2958,6 +2977,7 @@ class ServerIOMixin:
         finally:
             # 기동이 중간에 실패해도 붙잡힌 연결을 풀어 준다(그들은 running 을 보고 끊는다).
             self._open_resume_gate()
+            self._open_host_gate()
             self._remove_signal_handlers(signals)
 
     def _open_resume_gate(self) -> None:
@@ -2965,3 +2985,28 @@ class ServerIOMixin:
         gate = getattr(self, "_resume_gate", None)
         if gate is not None:
             gate.set()
+
+    def _open_host_gate(self) -> None:
+        """콜드 기동 host 연결 게이트를 연다(없거나 이미 열렸으면 무동작)."""
+        gate = getattr(self, "_host_gate", None)
+        if gate is not None:
+            gate.set()
+
+    async def _wait_host_gate(self) -> bool:
+        """host 연결 창이면 끝날 때까지(상한 `HOST_GATE_TIMEOUT`) 기다린다. 계속해도 되면 True.
+
+        ⛔ 이 창에 hello 를 처리하면 `spawn_pane` 이 `_pty_host is None` 을 보고 첫 패널을
+        **in-process** 로 띄운다. 그 서버는 곧 host 에 붙으므로 재시작은 host 경로로 가는데,
+        그 패널은 host_pane_id 가 없어 후속 서버가 다시 못 붙고(`_build_resume_node` 가 조용히
+        건너뛴다) 앞 서버와 함께 셸이 죽는다 — 사용자는 새 셸 하나를 받는다."""
+        gate = getattr(self, "_host_gate", None)
+        if gate is None or gate.is_set():
+            return True
+        try:
+            await asyncio.wait_for(gate.wait(), HOST_GATE_TIMEOUT)
+        except asyncio.TimeoutError:
+            # 종전 동작(in-process 폴백)으로 간다 — 이 기동의 첫 패널은 재시작을 못 견딘다.
+            self._log_error("host_gate_timeout",
+                            f"pty-host not connected within {HOST_GATE_TIMEOUT:g}s;"
+                            " this attach spawns in-process", exc=False)
+        return self.running

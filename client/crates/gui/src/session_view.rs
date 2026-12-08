@@ -806,7 +806,8 @@ pub struct SessionView {
     window_focus: Option<bool>,
     quit_requested: bool,
     /// 닫기(×)가 종료가 아니라 **숨김**인 창인가 — 퀵 터미널 창(pytmux-790)만 켠다.
-    /// 켜져 있으면 × 는 꼬리에서 `quick_window::close_requested` 가 숨긴다.
+    /// 켜져 있으면 × 는 꼬리에서 `quick_window::close_requested` 가 숨기고, 새 OS 창 요청은
+    /// 열지 않고 까닭을 말한다(`base::quick_terminal::new_window_verdict`).
     close_hides: bool,
     /// hello 를 보내자마자 **새 탭**을 열까(pytmux-794 S2) — 다중 창의 둘째 창부터 켠다
     /// (사용자 결정: 새 창 = 같은 세션의 새 탭). 한 번 쓰면 꺼진다 — 재접속의 hello 는 안 연다.
@@ -2922,8 +2923,16 @@ impl SessionView {
                 return true;
             }
             // 새 OS 창(pytmux-794 S4)도 창 일이다 — 같은 모양으로 창을 쥔 자리에 넘긴다.
+            // 퀵 창(pytmux-790)은 열지 않고 까닭을 바닥 줄에 띄운다 — 판정은 `base` 한 곳
+            // (퀵 프로세스에 보통 창을 열면 그 창을 닫는 순간 마지막 창 규칙이 퀵 프로세스까지 끝낸다).
             Action::NewOsWindow => {
-                self.new_window_requested = true;
+                match base::quick_terminal::new_window_verdict(self.close_hides) {
+                    base::quick_terminal::NewWindowVerdict::Open => self.new_window_requested = true,
+                    base::quick_terminal::NewWindowVerdict::Refuse => self.note_flash(
+                        base::quick_terminal::new_window_refused_line().to_owned(),
+                        Severity::Warn,
+                    ),
+                }
                 return true;
             }
             // 화면 낭독기의 패널 본문 읽기를 멈췄다 켰다(pytmux-795). 규칙(멈춘 동안 쌓인 것은

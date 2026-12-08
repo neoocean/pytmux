@@ -14,6 +14,8 @@
 //! - 토글 상태 기계 — [`step`]. 보임/숨김/아직 없음 셋과, 핫키·닫기·포커스 잃음 셋.
 //! - 닫기 판정 — [`close_verdict`]. 퀵 창의 «닫기»는 **숨김**이고 그 밖의 창은 종전대로
 //!   프로세스를 끝낸다(pytmux-163 의 계약을 깨지 않는다).
+//! - 새 창 판정 — [`new_window_verdict`]. 퀵 창의 «새 OS 창»(맥 `Cmd+N` 등)은 **열지 않고
+//!   까닭을 말한다**([`new_window_refused_line`]) · 그 밖의 창은 종전대로 연다(pytmux-794 S4).
 //!
 //! # GUI 만의 것이다 (갈림 ⓒ OS 창 통합)
 //!
@@ -413,6 +415,34 @@ pub fn close_verdict(is_quick_window: bool) -> CloseVerdict {
     if is_quick_window { CloseVerdict::Hide } else { CloseVerdict::Quit }
 }
 
+/// 새 OS 창 요청(`Action::NewOsWindow` — 맥 `Cmd+N` · 모든 OS `Ctrl+Shift+N` · 팔레트
+/// `new-os-window` · 메뉴)에 어떻게 답하나.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewWindowVerdict {
+    /// 다중 창 길로 연다(`gui` 의 `multi_window::open_new_from` · pytmux-794 S4).
+    Open,
+    /// 열지 않고 까닭을 바닥 줄에 띄운다([`new_window_refused_line`]) — 퀵 창.
+    Refuse,
+}
+
+/// 새 창 판정 — 퀵 창에서만 거절이고 나머지는 전부 종전대로 연다.
+///
+/// 퀵 전용 프로세스(형태 A′ · 설계 문서 `pytmux/quick_terminal_design_2026-12-07` §2)는 **창이
+/// 퀵 창 하나뿐**이다. 거기서 보통 창을 열면 그 창이 다중 창 등록부의 유일한 창이 되어(퀵 창은
+/// 등록부에 안 든다 — 닫기가 숨김이라서) 그 창을 닫는 순간 마지막 창 규칙(`multi_window` 의
+/// `close_action` → `quit_now`)이 **상주하던 퀵 프로세스까지** 끝낸다. 그래서 열지 않고 말한다.
+/// 종전에는 이 갈래가 없어 퀵 창의 `Cmd+N` 이 다중 창 길까지 가서 «붙은 서버가 없다(데모)»
+/// 로그 한 줄만 남기고 화면에는 아무 일도 없었다(퀵 프로세스는 등록부의 붙을 곳을 안 세운다 —
+/// 실제로는 서버에 붙어 있는데도 · 2026-12-09 맥 실기).
+pub fn new_window_verdict(is_quick_window: bool) -> NewWindowVerdict {
+    if is_quick_window { NewWindowVerdict::Refuse } else { NewWindowVerdict::Open }
+}
+
+/// 퀵 창에서 새 창을 청했을 때 바닥 줄에 띄우는 한 마디(영어 짝은 `i18n/en_gui.rs`).
+pub fn new_window_refused_line() -> &'static str {
+    crate::i18n::t("퀵 창에서는 새 창을 열지 않습니다 — 새 창은 보통 pytmux-gui 창에서 엽니다")
+}
+
 /// [`usable_area`] 가 «작업 영역이 모니터 안에 있다» 를 잴 때 봐주는 폭(논리 픽셀). Windows 는
 /// 물리 픽셀을 배율로 나눠 논리로 옮기므로(150% 면 1/3 픽셀 끝수) 모니터와 작업 영역의 같은
 /// 끝이 소수점 아래에서 갈릴 수 있다 — 그것을 «밖» 으로 읽지 않는다.
@@ -669,6 +699,22 @@ mod tests {
         // pytmux-163 대조군: 일반 창의 닫기는 **여전히 프로세스를 끝낸다**.
         assert_eq!(close_verdict(true), CloseVerdict::Hide);
         assert_eq!(close_verdict(false), CloseVerdict::Quit);
+    }
+
+    /// 퀵 창만 새 창을 거절하고 까닭을 두 언어로 말한다. 대조군: 보통 창은 종전대로 연다
+    /// (pytmux-794 S4). 뮤테이션: 판정을 늘 `Open` 으로 · 늘 `Refuse` 로 바꾸면 각각 운다.
+    #[test]
+    fn only_the_quick_window_refuses_a_new_window_and_says_why() {
+        assert_eq!(new_window_verdict(true), NewWindowVerdict::Refuse);
+        assert_eq!(new_window_verdict(false), NewWindowVerdict::Open);
+        let ko = crate::i18n::with_locale("ko", new_window_refused_line);
+        assert!(ko.contains("퀵 창") && ko.contains("새 창"), "{ko}");
+        // «붙은 서버가 없다» 류 — 실제로는 붙어 있는데 그 말을 하면 거짓이다(종전 로그의 결함).
+        assert!(!ko.contains("서버"), "{ko}");
+        let en = crate::i18n::with_locale("en", new_window_refused_line);
+        assert_ne!(en, ko, "영어 짝이 없다");
+        assert!(!en.chars().any(|c| ('가'..='힣').contains(&c)), "{en}");
+        assert!(en.contains("quick terminal"), "{en}");
     }
 
     /// ★ 기하 표 — 가장자리 넷 × 크기(하한·기본·상한·범위 밖). 화면은 원점이 0 이 아닌

@@ -723,7 +723,8 @@ mod tests {
         // 원문 전체를 본다(바늘은 이 파일에만 있으므로 자기 문자열을 찾는 거짓 초록은 없다).
         let view = include_str!("session_view.rs").replace("\r\n", "\n");
         for needle in [
-            "Action::NewOsWindow => {\n                self.new_window_requested = true;\n                return true;",
+            "Action::NewOsWindow => {\n                match base::quick_terminal::new_window_verdict(self.close_hides) {",
+            "base::quick_terminal::NewWindowVerdict::Open => self.new_window_requested = true,",
             "if std::mem::take(&mut self.new_window_requested) {\n            let requester = ctx.window_id();\n            crate::multi_window::open_new_from(ctx, requester);",
             "base::multi_window::is_new_window_chord(",
             "cfg!(target_os = \"macos\"),\n        ) {\n            return Some(ViewAction::Act(base::Action::NewOsWindow));",

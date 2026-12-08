@@ -1079,6 +1079,17 @@ void show_window_and_focus_app(WarpWindow<WarpWindowProtocol> *window, bool brin
     // requires explicit registration in the window list).
     [NSApp addWindowsItem:window title:[window title] filename:NO];
 
+    // pytmux (client/PROVENANCE.md section 1 -- pytmux-790): ask "are we the frontmost app?" by
+    // process id, and ask it *before* ordering the window in. The quick terminal is a
+    // `WarpPanel` (`NSWindowStyleMaskNonactivatingPanel`): making it key flips `[NSApp isActive]`
+    // to YES while the window server still has the previous app frontmost (measured on a real
+    // Mac 2026-12-09: isActive 0 -> 1 across `makeKeyAndOrderFront`, frontmost pid unchanged).
+    // Upstream only activated when `!isActive`, so from the second hotkey on the panel took the
+    // keys but our app never became the active app (menu bar, Cmd+Tab) -- that stayed with the
+    // previous app. The first show worked only because `positionPinnedPanel` activates
+    // unconditionally.
+    BOOL wasFrontmost = pytmux_is_current_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
+
     if (bringToFront) {
         [window makeKeyAndOrderFront:nil];
     } else {
@@ -1102,6 +1113,11 @@ void show_window_and_focus_app(WarpWindow<WarpWindowProtocol> *window, bool brin
                       [[NSNotificationCenter defaultCenter] removeObserver:observer];
                     }];
 
+        [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
+    } else if (!wasFrontmost) {
+        // AppKit already believes we are active (the nonactivating panel above), so no
+        // `NSApplicationDidBecomeActiveNotification` would come -- no observer here, or it would
+        // fire on some later activation and pull the (by then hidden) window back in.
         [[NSApplication sharedApplication] activateIgnoringOtherApps:YES];
     }
 }
