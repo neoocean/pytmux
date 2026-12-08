@@ -106,7 +106,8 @@ $scenes = [ordered]@{
   "tree"        = @("^bw")
   "buffers"     = @("^b=")
   "keys"        = @("^b:", "list-keys{ENTER}")
-  "plugins"     = @("^b:", "plugins{ENTER}")
+  # `plugins`(플러그인 관리 팝업) 장면은 걷었다 — `:plugins` 명령이 정본·GUI 양쪽에서
+  # 사라졌다(pytmux-802 S03). 남겨 두면 없는 명령을 쳐서 빈 컷을 찍는다(pytmux-815).
   "tabswitch"   = @("^bc", "{ESC}", "{TAB}")
   "compose"     = @("{ESC}", "{INSERT}")
   "confirm-tab" = @("^b&")
