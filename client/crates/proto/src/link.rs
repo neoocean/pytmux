@@ -31,8 +31,10 @@ pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
 /// GUI 는 33ms 타이머로만 채널을 훑었다 — 입력 직후 서버가 바로 밀어도(S2) 그 프레임은
 /// 다음 타이머까지 앉아 있었다(평균 16ms · 최악 33ms). 이 훅으로 앱의 이벤트 루프를 깨운다.
 ///
-/// ★ **링크마다가 아니라 프로세스 하나에 한 자리**다 — 감독자가 다시 붙으면 링크가 새로
-/// 서는데(pytmux-585), 깨움을 링크에 달면 재접속 뒤의 링크는 깨울 줄 모른다.
+/// 이것은 **프로세스 한 자리의 폴백**이다. 링크가 제 훅([`ServerLink::set_wake_hook`])을 가졌으면
+/// 그쪽만 부르고 여기는 안 부른다 — 창이 여럿이면(pytmux-794 S3) 창마다 제 링크의 깨움을 받아야
+/// 한다(한 자리를 나눠 쥐면 신호 하나가 **창 하나만** 깨우고 나머지는 33ms 타이머로 밀린다).
+/// 제 훅이 없는 링크(퀵 창 · TUI · 시험)는 종전대로 이 자리를 본다.
 /// 이미 세운 스레드도 다음 메시지부터 새 훅을 본다. `None` 이면 아무것도 안 부른다
 /// (TUI·시험 — 타이머로 훑는 쪽은 그대로다).
 ///
@@ -44,10 +46,34 @@ pub fn set_wake(wake: Option<Wake>) {
 
 static WAKE: std::sync::Mutex<Option<Wake>> = std::sync::Mutex::new(None);
 
-fn wake() {
-    let hook = WAKE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+/// 링크 하나의 깨움 자리(pytmux-794 S3) — 읽기 스레드와 링크가 나눠 쥔다.
+///
+/// 링크 안에 두는 이유: 창이 여럿이면 **이 링크의 창**만 깨워야 한다. 재접속은 링크를 새로
+/// 세우므로(`supervise` 의 `*link = fresh`) 감독자가 옛 링크의 훅을 새 링크로 옮긴다 —
+/// 그래서 «재접속 뒤의 링크는 깨울 줄 모른다» 는 종전 걱정이 이 자리에서는 안 생긴다.
+type WakeSlot = std::sync::Arc<std::sync::Mutex<Option<Wake>>>;
+
+/// 읽기 스레드가 무언가를 넣은 뒤 부르는 것 — 링크의 훅이 있으면 그것만, 없으면 프로세스 폴백.
+fn wake(slot: &WakeSlot) {
+    let own = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let hook = own.or_else(|| WAKE.lock().unwrap_or_else(|e| e.into_inner()).clone());
     if let Some(hook) = hook {
         hook();
+    }
+}
+
+/// 읽기 스레드가 부르는 그 깨움을 **밖에서** 한 번 부르는 손잡이([`ServerLink::waker`]).
+///
+/// 소켓 없는 기록판(`detached`)에는 읽기 스레드가 없다 — 창 둘을 한 프로세스에 세운 시험이
+/// «이 링크에 메시지가 왔다» 를 이 손잡이로 흉내 낸다. 같은 [`wake`] 를 지나므로 시험이 지나는
+/// 길과 읽기 스레드가 지나는 길이 같다.
+#[derive(Clone)]
+pub struct Waker(WakeSlot);
+
+impl Waker {
+    /// 읽기 스레드가 메시지를 넣은 직후와 똑같이 깨운다.
+    pub fn wake(&self) {
+        wake(&self.0);
     }
 }
 
@@ -76,6 +102,8 @@ pub struct ServerLink {
     /// **아직 안 보낸** hello 의 토큰(pytmux-639 G6 · [`ServerLink::connect_to`]). `Some` 이면
     /// 연결만 됐고 서버는 아직 이 클라를 모른다 — [`ServerLink::send_hello`] 가 비운다.
     hello: Option<Option<String>>,
+    /// 이 링크의 깨움(pytmux-794 S3) — 읽기 스레드와 나눠 쥔다. 비어 있으면 프로세스 폴백.
+    wake: WakeSlot,
 }
 
 impl ServerLink {
@@ -159,6 +187,8 @@ impl ServerLink {
         // 쓰기 절반을 먼저 떼어 낸다 — 아래에서 conn 을 스레드로 넘기기 때문이다.
         let sink = conn.split_sink().ok();
         let (tx, events) = channel();
+        let wake_slot = WakeSlot::default();
+        let slot = wake_slot.clone();
         thread::spawn(move || {
             loop {
                 match conn.next_message() {
@@ -168,14 +198,14 @@ impl ServerLink {
                         if tx.send(LinkEvent::Message(Box::new(msg))).is_err() {
                             break; // 메인이 끝났다
                         }
-                        wake(); // 넣은 **뒤에** 깨운다 — 깬 쪽이 훑으면 이미 있다
+                        wake(&slot); // 넣은 **뒤에** 깨운다 — 깬 쪽이 훑으면 이미 있다
                     }
                     Err(e) => {
                         // ⚠ 로그는 **뷰가 남긴다**(pytmux-171 · `handle_ended`). 이
                         //   크레이트는 프로토콜이라 `log` 의존이 없고, 진단을 어디에
                         //   남길지는 앱의 정책이다.
                         let _ = tx.send(LinkEvent::Ended(e.to_string()));
-                        wake(); // 끊김도 곧장 보이게(감독자의 재접속이 한 박자 일찍 돈다)
+                        wake(&slot); // 끊김도 곧장 보이게(감독자의 재접속이 한 박자 일찍 돈다)
                         break;
                     }
                 }
@@ -188,6 +218,7 @@ impl ServerLink {
             sink,
             record: None,
             hello: None,
+            wake: wake_slot,
         }
     }
 
@@ -213,6 +244,7 @@ impl ServerLink {
                 sink: None,
                 record: Some(record.clone()),
                 hello: None,
+                wake: WakeSlot::default(),
             },
             tx,
             record,
@@ -245,6 +277,24 @@ impl ServerLink {
     /// 다시 붙을 때 쓸 이름(포트 미확정). [`ServerLink`] 의 `origin` 칸 문서.
     pub fn origin(&self) -> &str {
         &self.origin
+    }
+
+    /// 이 링크만의 깨움을 건다(pytmux-794 S3) — 읽기 스레드가 메시지를 넣을 때마다 부른다.
+    ///
+    /// 걸면 프로세스 폴백([`set_wake`])은 이 링크에서 안 불린다. 창마다 제 링크에 제 채널을
+    /// 걸어야 신호가 **그 창**에 간다. `None` 이면 다시 폴백을 본다.
+    pub fn set_wake_hook(&self, hook: Option<Wake>) {
+        *self.wake.lock().unwrap_or_else(|e| e.into_inner()) = hook;
+    }
+
+    /// 지금 걸린 이 링크만의 깨움 — 재접속이 새 링크로 옮길 때 쓴다(`supervise`).
+    pub fn wake_hook(&self) -> Option<Wake> {
+        self.wake.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// 읽기 스레드와 **같은 깨움**을 밖에서 부르는 손잡이([`Waker`] 문서 — 시험용 손잡이다).
+    pub fn waker(&self) -> Waker {
+        Waker(self.wake.clone())
     }
 
     /// 소켓 없이 만든 기록판인가([`ServerLink::detached`]).
@@ -325,6 +375,7 @@ mod tests {
             sink: None,
             record: None,
             hello: None,
+            wake: WakeSlot::default(),
         }
     }
 

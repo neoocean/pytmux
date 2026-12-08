@@ -3,6 +3,9 @@
 //!
 //! 훅은 프로세스에 한 자리라 이 파일은 따로 이진이다 — 다른 시험의 링크가 같은 훅을 부르면
 //! 「누가 깨웠나」가 섞인다.
+//!
+//! 창이 여럿이면(pytmux-794 S3) 링크마다 **제 훅**을 건다 — 그 훅이 있는 링크는 프로세스 폴백을
+//! 안 부르고 제 창만 깨운다(아래 `each_link_wakes_only_its_own_window`).
 
 use std::io::{BufReader, BufWriter};
 use std::net::TcpListener;
@@ -94,4 +97,47 @@ fn a_message_from_the_server_wakes_the_pump_and_is_already_queued() {
     }
     set_wake(None);
     assert!(ended, "연결이 끊겼는데 깨움이 없었다");
+}
+
+/// 실 소켓 둘 — 창 둘이 각자 제 링크에 제 깨움을 걸었다. 서버가 **A 에만** 보내면 A 만 깨고
+/// B 는 조용하다(그 반대도). 종전처럼 프로세스 한 자리를 나눠 쥐면 신호 하나가 어느 창을 깨울지
+/// 모른다 — 용량 1 채널을 둘이 쥐면 하나만 깨고 다른 창은 33ms 타이머로 밀린다.
+#[test]
+fn each_link_wakes_only_its_own_window() {
+    let scratch = Scratch::new("two");
+    let listener = scratch.listen();
+    let connect = || {
+        let link = ServerLink::from_connection(
+            Connection::attach_to_endpoint(&scratch.endpoint(), 80, 24).unwrap(),
+        );
+        let (sock, _) = listener.accept().unwrap();
+        let _hello =
+            read_frame(&mut BufReader::new(sock.try_clone().unwrap()), HANDSHAKE_MAX_FRAME).unwrap();
+        (link, sock)
+    };
+    let (link_a, sock_a) = connect();
+    let (link_b, sock_b) = connect();
+    let (woke_tx, woke_rx) = channel::<char>();
+    for (link, name) in [(&link_a, 'A'), (&link_b, 'B')] {
+        let tx = woke_tx.clone();
+        link.set_wake_hook(Some(Arc::new(move || {
+            let _ = tx.send(name);
+        })));
+    }
+    let layout = serde_json::json!({"t":"layout","cols":80,"rows":24,
+        "panes":[{"id":7,"x":0,"y":0,"w":80,"h":24}],"active":7});
+
+    write_frame(&mut BufWriter::new(sock_a.try_clone().unwrap()), &layout).unwrap();
+    assert_eq!(woke_rx.recv_timeout(Duration::from_secs(5)), Ok('A'), "A 의 메시지가 A 를 안 깨웠다");
+    assert!(link_a.drain().len() >= 1);
+    write_frame(&mut BufWriter::new(sock_b.try_clone().unwrap()), &layout).unwrap();
+    assert_eq!(woke_rx.recv_timeout(Duration::from_secs(5)), Ok('B'), "B 의 메시지가 B 를 안 깨웠다");
+    assert!(link_b.drain().len() >= 1);
+    // 각 메시지는 **제 창 하나만** 깨웠다 — 남의 창을 깨운 신호가 줄에 남아 있으면 안 된다.
+    assert!(
+        woke_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "한 링크의 메시지가 남의 창까지 깨웠다"
+    );
+    // 훅을 비우지 않는다 — 비우면 링크가 닫히며 내는 `Ended` 깨움이 프로세스 폴백으로 새어 옆
+    // 시험(`set_wake` 를 쓰는)의 「누가 깨웠나」 를 흐린다.
 }

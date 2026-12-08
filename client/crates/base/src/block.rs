@@ -366,6 +366,7 @@ impl BlockList {
             | Action::ToggleFullscreen
             | Action::ToggleScreenReaderPause
             | Action::ToggleSecureKeyboardEntry
+            | Action::NewOsWindow
             | Action::RestartAll
             | Action::ToggleAutoRename => false,
             Action::SelectLast => {

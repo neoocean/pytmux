@@ -779,8 +779,9 @@ fn pytmux_bar_keeps_the_nine_standalone_items_in_order() {
             [
                 "search", "search_all", "command", "settings", "mouse_help", "sync",
                 "prompt_clear",
-                // GUI 만의 토글 둘(`MENU_NATIVE` · pytmux-794·795) — 정본 토글 무리 뒤, 구분선 앞.
-                "secure_keyboard_entry", "screen_reader_pause",
+                // GUI 만의 줄(`MENU_NATIVE` · pytmux-794·795) — 정본 토글 무리 뒤, 구분선 앞.
+                // 토글 둘 + 새 OS 창(794 S4 · 토글 아님).
+                "secure_keyboard_entry", "screen_reader_pause", "new_os_window",
                 "--", "detach", "kill_server",
             ]
         );
@@ -795,7 +796,7 @@ fn native_menu_toggles_mark_their_state_and_keep_the_menu_open() {
     let on = MenuToggles { secure_keyboard_entry: true, screen_reader_paused: false, ..Default::default() };
     assert_eq!(menu_toggle_mark("secure_keyboard_entry", &on), Some("●"));
     assert_eq!(menu_toggle_mark("screen_reader_pause", &on), Some("○"));
-    for entry in MENU_NATIVE {
+    for entry in MENU_NATIVE.iter().filter(|e| e.key != "new_os_window") {
         assert!(crate::menu_is_toggle(entry.key), "{} 이 토글로 안 잡힌다", entry.key);
     }
 
@@ -2120,4 +2121,28 @@ fn completion_mode_does_not_leak_into_the_next_history_prompt() {
     screens.set_prompt_history(vec!["Box1".into()]);
     screens.press(Key::Char('b'), Mods::NONE);
     assert!(screens.prompt_matches().is_empty(), "이력 물음이 대소문자를 무시했다");
+}
+
+/// 메뉴 «pytmux» 막대의 **새 창**(pytmux-794 S4)은 토글이 아니다 — 고르면 `Chosen` 을 내고 메뉴가
+/// **닫힌다**(정본 낱개 항목과 같은 손). 고른 줄이 실제로 `Action::NewOsWindow` 를 든다.
+/// 뮤테이션: `menu_is_toggle` 이 `MENU_NATIVE` 줄을 전부 토글로 치면(종전 모양) 메뉴가 안 닫혀 빨개진다.
+#[test]
+fn the_new_window_menu_row_runs_the_action_and_closes_the_menu() {
+    use crate::keymap::{MENU_NATIVE, MenuToggles, menu_toggle_mark};
+    let entry = MENU_NATIVE.iter().find(|e| e.key == "new_os_window").expect("MENU_NATIVE 에 새 창 줄이 없다");
+    assert_eq!(entry.action, crate::Action::NewOsWindow);
+    assert!(!crate::menu_is_toggle("new_os_window"), "새 창이 토글로 잡힌다 — 골라도 메뉴가 안 닫힌다");
+    assert_eq!(menu_toggle_mark("new_os_window", &MenuToggles::default()), None, "새 창 줄에 ●/○ 가 붙는다");
+
+    let mut screens = Screens::new();
+    screens.open(Screen::Menu);
+    screens.panel_click(PanelTarget::MenuBar(screens.menu_bar_labels().len() - 1));
+    let rows = screens.menu_rows();
+    let at = rows
+        .iter()
+        .position(|r| matches!(r, crate::MenuRow::Item(e) if e.key == "new_os_window"))
+        .expect("«pytmux» 막대에 새 창 줄이 없다");
+    assert_eq!(screens.panel_click(PanelTarget::Row(at)), PanelEffect::Enter);
+    assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Chosen(at)));
+    assert_eq!(screens.top(), None, "새 창을 골랐는데 메뉴가 남았다");
 }

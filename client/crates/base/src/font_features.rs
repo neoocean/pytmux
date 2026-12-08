@@ -34,7 +34,13 @@
 //! 이 모듈은 **해석만** 한다(UI 무의존 — 계층 게이트). 셰이퍼에 싣는 일은 GUI 가 ASCII 조각의
 //! `Text::with_font_features` 로 하고, winit 글꼴 경로가 그것을 트리 안 cosmic-text 사본
 //! (`client/crates/cosmic-text` · 패치 목록은 `client/PROVENANCE.md` §1)의 shape plan 에 싣는다
-//! (pytmux-792 S2). ⚠ macOS(CoreText)는 아직 안 싣는다 — 그 판은 셰이퍼 기본 그대로다.
+//! (pytmux-792 S2). macOS(CoreText)는 같은 묶음을 글꼴 서술자의 `kCTFontFeatureSettingsAttribute`
+//! (OpenType 태그·값 사전)로 싣는다(pytmux-792 S3 · `warpui/src/platform/mac/text_layout.rs`).
+//!
+//! # 커서 아래 리가처 — 설정 `disable-ligatures` (S3)
+//!
+//! [`LigaturePolicy`] 와 [`run_shaping`] 이 «이 스타일 런을 리가처 없이 셰이핑하나 · 커서 칸을
+//! 어떻게 칠하나» 를 정하는 **한 표**다. GUI 의 `render_row` 는 그 답을 옮기기만 한다.
 
 /// OpenType feature 하나 — 4바이트 태그와 값.
 ///
@@ -180,6 +186,106 @@ pub fn ligatures_off(features: &[Feature]) -> Vec<Feature> {
     out
 }
 
+/// 설정 `disable-ligatures` 의 어휘(kitty `disable_ligatures` 와 같은 셋). **첫 값이 기본**이다.
+///
+/// # 왜 기본이 `cursor` 인가
+///
+/// 오늘의 실제 동작이 그것이다 — 채운 네모 커서는 반전을 칠하려고 그 칸을 제 조각으로 떼어
+/// 내고(`isolate_cell` · pytmux-161), 그 부수 효과로 커서가 선 리가처가 풀린다. 기본을 `never`
+/// 로 두면 이름(«커서 아래에서도 리가처 유지»)과 그 동작이 어긋난다. 그래서 오늘 동작에 이름을
+/// 붙여 기본으로 굳히고, `never` 는 그 이름대로 새로 만든다([`CursorCut::InPlace`]).
+pub static DISABLE_LIGATURES: &[&str] = &["cursor", "never", "always"];
+
+/// 리가처를 언제 끄나(설정 `disable-ligatures` · pytmux-792 S3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LigaturePolicy {
+    /// 커서 아래에서도 리가처를 그린다 — 채운 네모 커서는 리가처를 풀지 않고 **그 칸 몫만** 반전한다.
+    Never,
+    /// 커서가 놓인 스타일 런만 리가처 없이 셰이핑한다(모양과 무관 · 기본).
+    Cursor,
+    /// 어디서나 리가처를 끈다([`ligatures_off`] 묶음).
+    Always,
+}
+
+impl LigaturePolicy {
+    /// 설정값 → 정책. 모르는 값은 **기본**(`cursor`)이다 — 파서가 이미 거르지만 `set` 한 줄·
+    /// 설정 판 등 입구가 여럿이라 여기서 한 번 더 접는다(`cursor-style` 과 같은 규율).
+    pub fn parse(name: &str) -> Self {
+        match name.trim() {
+            "never" => Self::Never,
+            "always" => Self::Always,
+            _ => Self::Cursor,
+        }
+    }
+
+    /// 설정 파일·설정 판에 적는 이름([`DISABLE_LIGATURES`] 의 한 값).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Cursor => "cursor",
+            Self::Always => "always",
+        }
+    }
+}
+
+/// 채운 네모 커서 칸을 어떻게 칠하나.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CursorCut {
+    /// 이 런에 칠할 커서 칸이 없다.
+    None,
+    /// 그 칸을 **제 조각으로 떼어** 반전해 칠한다(종전 동작 · 그 칸에서 리가처가 끊긴다).
+    Split,
+    /// 떼지 않고 런을 그대로 셰이핑한 뒤 **그 칸의 사각형 안만** 반전 판을 덧칠한다 — 리가처
+    /// 글리프가 유지되고 그 칸에 걸친 몫만 뒤집힌다(Ghostty·WezTerm 의 그림과 같은 모양).
+    InPlace,
+}
+
+/// 한 스타일 런을 어떻게 셰이핑하고 칠하나 — [`run_shaping`] 의 답.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunShaping {
+    /// ASCII 조각을 리가처 넷을 끈 묶음([`ligatures_off`])으로 셰이핑하나.
+    pub flat: bool,
+    /// 채운 네모 커서 칸의 처리.
+    pub cursor: CursorCut,
+}
+
+/// **정책 표**: 정책 × «커서가 이 런에 있나» × «그 커서가 반전으로 칠할 채운 네모인가».
+///
+/// - `cursor_in_run` — 커서 자리가 이 런의 칸 범위 안인가. **깜빡임과 무관**하게 준다: 깜빡임의
+///   «안 보임» 반주기마다 리가처가 풀렸다 묶였다 하면 글자 모양이 깜빡인다.
+/// - `block_in_run` — 이 프레임에 반전으로 칠할 채운 네모 커서가 이 런에 있나(깜빡임·포커스를 탄
+///   값). 막대·밑줄·속 빈 네모는 오버레이가 칸 위에 그리므로 글리프를 쪼갤 일이 없다.
+///
+/// | 정책 | 커서가 런에 | 채운 네모 | `flat` | `cursor` |
+/// |---|---|---|---|---|
+/// | `always` | – | 아니오 | 예 | `None` |
+/// | `always` | 예 | 예 | 예 | `Split` |
+/// | `cursor` | 아니오 | – | 아니오 | `None` |
+/// | `cursor` | 예 | 아니오 | **예** | `None` |
+/// | `cursor` | 예 | 예 | 예 | `Split` |
+/// | `never` | – | 아니오 | 아니오 | `None` |
+/// | `never` | 예 | 예 | 아니오 | **`InPlace`** |
+///
+/// `always`·`cursor` 의 채운 네모가 `Split` 인 이유: 그 런은 이미 리가처가 없어(한 글자 = 한
+/// 글리프) 떼어도 모양이 안 바뀌고, 떼는 길이 종전에 검증된 그림이다.
+pub fn run_shaping(policy: LigaturePolicy, cursor_in_run: bool, block_in_run: bool) -> RunShaping {
+    let block = block_in_run && cursor_in_run;
+    match policy {
+        LigaturePolicy::Always => RunShaping {
+            flat: true,
+            cursor: if block { CursorCut::Split } else { CursorCut::None },
+        },
+        LigaturePolicy::Cursor => RunShaping {
+            flat: cursor_in_run,
+            cursor: if block { CursorCut::Split } else { CursorCut::None },
+        },
+        LigaturePolicy::Never => RunShaping {
+            flat: false,
+            cursor: if block { CursorCut::InPlace } else { CursorCut::None },
+        },
+    }
+}
+
 /// 버린 항목을 사용자에게 알리는 한 줄(없으면 `None`). 문장은 이 한 곳이다 — 기동과 설정
 /// 변경(`:set`·`source-file`)이 같은 말을 한다.
 pub fn rejected_notice(parsed: &Parsed) -> Option<String> {
@@ -323,6 +429,72 @@ mod tests {
         let line = rejected_notice(&parse("-calt, toolong, x")).expect("버린 항목이 있으면 알린다");
         assert!(line.contains("«toolong»") && line.contains("«x»"), "{line}");
         assert!(!line.contains("calt"), "받은 항목까지 버렸다고 말한다: {line}");
+    }
+
+    // ── S3: 커서 정책 표(`disable-ligatures`) ─────────────────────────────────────
+
+    #[test]
+    fn the_policy_table_row_by_row() {
+        use CursorCut::{InPlace, None as NoCut, Split};
+        use LigaturePolicy::{Always, Cursor, Never};
+        let rs = |flat, cursor| RunShaping { flat, cursor };
+        // (정책, 커서가 런에, 채운 네모가 런에) → 답. 표의 줄 전부 + 커서 없는 런.
+        let table = [
+            ((Always, false, false), rs(true, NoCut)),
+            ((Always, true, false), rs(true, NoCut)),
+            ((Always, true, true), rs(true, Split)),
+            ((Cursor, false, false), rs(false, NoCut)),
+            ((Cursor, true, false), rs(true, NoCut)),
+            ((Cursor, true, true), rs(true, Split)),
+            ((Never, false, false), rs(false, NoCut)),
+            ((Never, true, false), rs(false, NoCut)),
+            ((Never, true, true), rs(false, InPlace)),
+        ];
+        for ((policy, cursor_in_run, block_in_run), want) in table {
+            assert_eq!(
+                run_shaping(policy, cursor_in_run, block_in_run),
+                want,
+                "{policy:?} · 커서 {cursor_in_run} · 채운 네모 {block_in_run}"
+            );
+        }
+        // 채운 네모가 «다른 런» 에 있다는 모순된 입력(커서가 이 런에 없는데 네모만 있다)은
+        // 칠할 칸이 없는 것으로 읽는다 — 남의 런의 칸을 떼지 않는다.
+        assert_eq!(run_shaping(Never, false, true), rs(false, NoCut));
+        assert_eq!(run_shaping(Cursor, false, true), rs(false, NoCut));
+    }
+
+    #[test]
+    fn only_cursor_and_always_differ_on_a_run_without_the_cursor() {
+        // `cursor` 와 `always` 를 가르는 칸은 «커서가 없는 런» 하나다 — 이 칸이 같으면 두 정책이
+        // 뒤바뀌어도 아무 시험도 안 운다(뮤테이션 «cursor/always 맞바꿈» 의 표적).
+        assert!(!run_shaping(LigaturePolicy::Cursor, false, false).flat);
+        assert!(run_shaping(LigaturePolicy::Always, false, false).flat);
+        // `never` 와 `cursor` 를 가르는 칸은 «커서가 선 런» 이다.
+        assert!(run_shaping(LigaturePolicy::Cursor, true, false).flat);
+        assert!(!run_shaping(LigaturePolicy::Never, true, false).flat);
+    }
+
+    #[test]
+    fn the_vocabulary_parses_and_unknown_falls_back_to_the_default() {
+        assert_eq!(DISABLE_LIGATURES[0], "cursor", "기본은 오늘 동작(`cursor`)이다");
+        for name in DISABLE_LIGATURES {
+            assert_eq!(LigaturePolicy::parse(name).name(), *name);
+        }
+        assert_eq!(LigaturePolicy::parse(" always "), LigaturePolicy::Always);
+        for bad in ["", "nevr", "on", "off", "true"] {
+            assert_eq!(LigaturePolicy::parse(bad), LigaturePolicy::Cursor, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_config_file_line_reaches_the_policy() {
+        for name in DISABLE_LIGATURES {
+            let config = crate::Config::parse(&format!("set disable-ligatures {name}\n"));
+            assert_eq!(config.disable_ligatures, *name);
+        }
+        // 안 적으면 기본 · 모르는 값은 버린다(기본으로 남는다 — `cursor-style` 과 같은 판정).
+        assert_eq!(crate::Config::default().disable_ligatures, DISABLE_LIGATURES[0]);
+        assert_eq!(crate::Config::parse("set disable-ligatures nevr\n").disable_ligatures, "cursor");
     }
 
     #[test]

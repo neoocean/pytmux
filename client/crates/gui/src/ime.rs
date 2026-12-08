@@ -16,7 +16,9 @@
 //!
 //! # 범위 (pytmux-590 · 사람 결정 2026-11-12: 맥과 리눅스도 낸다)
 //!
-//! - **Windows** — 전경 창의 IMM 변환 모드(`IME_CMODE_NATIVE`).
+//! - **Windows** — 전경 창의 IMM **열림 상태 + 변환 모드**(`IME_CMODE_NATIVE`). 판정은
+//!   `base::ime_source::windows_is_hangul`(정본 `oskbd.win32_source_id` 와 답지로 맞댄다).
+//!   ☠ NATIVE 비트만 보면 틀린다 — 아래 `imm_status` 주석(pytmux-837).
 //! - **macOS** — 현재 입력 소스(TIS `kTISPropertyInputSourceID`) — 정본 `oskbd._current_darwin`
 //!   과 같은 호출. 판정은 `base::ime_source::is_korean`(정본 `is_korean` 과 답지로 맞댄다).
 //!   ⚠ **메인 스레드에서만** 부른다(macOS 14+ 의 HIToolbox 는 다른 스레드에서 부르면 단언으로
@@ -32,10 +34,40 @@
 /// 지금 한글 조합 모드인가. 못 알아내면 `None`(배지를 안 그린다).
 #[cfg(target_os = "windows")]
 pub fn hangul_mode() -> Option<bool> {
+    imm_status().map(|(open, conversion)| base::ime_source::windows_is_hangul(open, conversion))
+}
+
+/// 전경 창(우리 창 · 우리 스레드일 때만)의 IMM `(열림, 변환 모드)`. 못 읽으면 `None`.
+///
+/// # 왜 열림 상태까지 읽나 (pytmux-837 · 실측 2026-12-08)
+///
+/// 종전에는 변환 모드의 NATIVE 비트만 봤다. 그런데 입력기가 **닫히면**(open 0) 변환 모드는
+/// NATIVE 를 쥔 채 남고 자판은 영문으로 들어간다 — Alt+Tab 으로 우리 창에 돌아온 직후에
+/// `열림 0 · 변환 0x9` 가 됐고, 배지는 `[한]` 인데 패널에는 `r` 이 찍혔다(실 VK 입력 · 새
+/// Microsoft 한국어 IME). 같은 순간 아래 세 질의가 **모두 같은 값**을 돌려줬다:
+///
+/// | 질의 | 그 순간의 값 |
+/// |---|---|
+/// | (a) `ImmGetContext(fg)` → `ImmGetConversionStatus`/`ImmGetOpenStatus` | `0x9` · 닫힘 |
+/// | (b) `ImmGetDefaultIMEWnd` 에 `WM_IME_CONTROL`(`IMC_GETCONVERSIONMODE`/`IMC_GETOPENSTATUS`) | `0x9` · 닫힘 |
+/// | (c) TSF 스레드 구획 `GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION`/`…_OPENCLOSE` | `0xfbb` · 닫힘 |
+///
+/// 즉 질의 방법이 낡은 값을 준 것이 아니라 **판정이 열림을 빠뜨린 것**이다(시나리오 25회 중
+/// (a)≡(b) 가 매번 같았다). 그래서 방법은 (a) 그대로 두고 열림을 함께 읽는다.
+///
+/// # 왜 정본처럼 (b) 로 안 가나
+///
+/// 정본은 콘솔 앱이라 전경 창이 **남의 프로세스**(터미널)다 — 남의 스레드의 HIMC 는
+/// `ImmGetContext` 로 못 읽으니 IME 창에 메시지로 묻는 수밖에 없다. 우리는 전경 창이 우리
+/// 스레드일 때만 읽고, 그때 기본 IME 창도 **우리 스레드 소유**다(실측) — `SendMessageW` 는
+/// 창 프로시저를 그 자리에서 직접 부르는 재진입 호출이 되고 `SendMessageTimeoutW` 의 시한도
+/// 안 먹는다(pytmux-665 가 의심한 자리). 같은 값을 그 재진입 없이 읽는 것이 (a) 다.
+#[cfg(target_os = "windows")]
+fn imm_status() -> Option<(bool, u32)> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::Ime::{
-        ImmGetContext, ImmGetConversionStatus, ImmReleaseContext, IME_CMODE_NATIVE,
+        ImmGetContext, ImmGetConversionStatus, ImmGetOpenStatus, ImmReleaseContext,
         IME_CONVERSION_MODE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
@@ -56,18 +88,19 @@ pub fn hangul_mode() -> Option<bool> {
     }
 
     // ★ 같은 큐의 `SendMessageTimeoutW` 는 창 프로시저를 직접 불러 타임아웃이 안 먹는다.
-    //   그래서 호출 스레드의 전경 창에서 IMM 컨텍스트로 변환 모드를 읽는다(pytmux-665).
+    //   그래서 호출 스레드의 전경 창에서 IMM 컨텍스트로 읽는다(pytmux-665 · 위 문서).
     let ctx = unsafe { ImmGetContext(fg) };
     if ctx.0.is_null() {
         return None;
     }
     let mut mode = IME_CONVERSION_MODE::default();
-    let ok = unsafe {
+    let (ok, open) = unsafe {
         let ok = ImmGetConversionStatus(ctx, Some(&mut mode), None);
+        let open = ImmGetOpenStatus(ctx);
         let _ = ImmReleaseContext(fg, ctx);
-        ok
+        (ok, open)
     };
-    ok.as_bool().then_some(mode.contains(IME_CMODE_NATIVE))
+    ok.as_bool().then_some((open.as_bool(), mode.0))
 }
 
 /// 전경 창의 소유 프로세스가 우리인가 — 아니면 그 입력기 상태는 우리 것이 아니다.
@@ -86,6 +119,33 @@ mod tests {
         assert!(is_ours(4242, 4242));
         assert!(!is_ours(1111, 4242), "남의 전경 창의 한/영을 우리 배지로 그리면 안 된다");
         assert!(!is_ours(0, 4242), "소유자를 못 읽으면 우리 것이 아니다");
+    }
+
+    /// 윈도 질의 자리의 원문 오라클(pytmux-837) — 판정은 `base` 의 시험이 재지만, 그 판정에
+    /// **열림 상태를 실제로 넘기는지**는 OS 를 타야 해서 시험이 값을 정할 수 없다. 그래서
+    /// 호출부를 원문으로 잰다(운영 코드 구간만 — 이 시험 자신의 글은 빼고).
+    #[test]
+    fn the_windows_query_reads_the_open_status_and_decides_in_base() {
+        let src = include_str!("ime.rs").replace("\r\n", "\n");
+        let start = src.find("pub fn hangul_mode() -> Option<bool> {\n    imm_status()").expect("윈도 hangul_mode");
+        let end = src[start..].find("\nfn is_ours(").expect("is_ours") + start;
+        let body = &src[start..end];
+        let code: String = body.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+        for needle in [
+            "ImmGetContext(fg)",
+            "ImmGetConversionStatus(ctx",
+            "ImmGetOpenStatus(ctx)",
+            "then_some((open.as_bool(), mode.0))",
+            "base::ime_source::windows_is_hangul(open, conversion)",
+            "is_ours(owner, std::process::id())",
+            "thread != unsafe { GetCurrentThreadId() }",
+        ] {
+            assert!(code.contains(needle), "윈도 질의에서 `{needle}` 이 빠졌다");
+        }
+        assert!(
+            !code.contains("IME_CMODE_NATIVE"),
+            "NATIVE 비트를 여기서 직접 읽으면 열림 상태가 빠진다 — 판정은 base 한 자리다"
+        );
     }
 }
 
@@ -106,7 +166,7 @@ pub fn hangul_mode() -> Option<bool> {
 /// 정본과 맞대는 값이다.
 #[cfg(target_os = "windows")]
 pub fn source_id() -> Option<String> {
-    hangul_mode().map(|on| if on { "windows.ime.hangul" } else { "windows.ime.latin" }.to_owned())
+    imm_status().map(|(open, conversion)| base::ime_source::windows_source_id(open, conversion).to_owned())
 }
 
 /// macOS — HIToolbox `TISCopyCurrentKeyboardInputSource` 의 `kTISPropertyInputSourceID`.

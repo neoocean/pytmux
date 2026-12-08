@@ -88,3 +88,48 @@ fn foreign_or_ambiguous_names_are_not_ordinals() {
         assert_eq!(place_ordinal(name), None, "{name:?}");
     }
 }
+
+/// 새 창 조합키(pytmux-794 S4) — 맥 `Cmd+N` · 모든 OS `Ctrl+Shift+N`. 대조군이 절반이다: 이웃 조합은
+/// **패널로 가야** 한다(넓게 잡으면 패널의 `^N`·`ESC n` 이 조용히 사라진다).
+#[test]
+fn the_new_window_chord_is_cmd_n_on_mac_and_ctrl_shift_n_everywhere() {
+    // (키, ctrl, shift, alt, cmd, mac, 답)
+    let table: &[(&str, bool, bool, bool, bool, bool, bool)] = &[
+        ("n", false, false, false, true, true, true),   // 맥 Cmd+N
+        ("N", true, true, false, false, false, true),   // Ctrl+Shift+N (Shift 가 글자를 접어 대문자로 온다)
+        ("n", true, true, false, false, false, true),
+        ("N", true, true, false, false, true, true),    // 맥에서도 별칭
+        // ── 대조군 — 패널로 간다 ──
+        ("n", false, false, false, true, false, false), // 맥 밖의 Super+N(= Alt+N 으로 패널)
+        ("n", true, false, false, false, false, false), // Ctrl+N = ^N
+        ("n", true, false, false, false, true, false),
+        ("n", false, false, true, false, false, false), // Alt+N
+        ("N", true, true, true, false, false, false),   // Ctrl+Alt+Shift+N
+        ("N", false, true, false, true, true, false),   // 맥 Cmd+Shift+N
+        ("n", true, false, false, true, true, false),   // 맥 Ctrl+Cmd+N
+        ("m", true, true, false, false, false, false),
+        ("n", false, false, false, false, false, false),
+    ];
+    for &(key, ctrl, shift, alt, cmd, mac, want) in table {
+        assert_eq!(
+            is_new_window_chord(key, ctrl, shift, alt, cmd, mac),
+            want,
+            "{key} ctrl={ctrl} shift={shift} alt={alt} cmd={cmd} mac={mac}"
+        );
+    }
+}
+
+/// 새 창의 **입구 줄**(pytmux-794 S4) — 팔레트 `new-os-window` 와 메뉴 «pytmux» 막대 `new_os_window` 가
+/// 같은 [`crate::Action::NewOsWindow`] 를 든다. 그리고 `new-window` 는 **여전히 새 탭**이다(정본
+/// `clientcmd.py` 의 tmux 별칭 — 그 낱말을 OS 창에 주면 tmux 손버릇이 조용히 다른 일을 한다).
+#[test]
+fn the_new_window_entries_exist_and_new_window_stays_new_tab() {
+    use crate::keymap::{MENU_NATIVE, PALETTE, resolve_command_name};
+    let palette = PALETTE.iter().find(|e| e.name == "new-os-window").expect("팔레트에 `new-os-window` 가 없다");
+    assert_eq!(palette.action, crate::Action::NewOsWindow);
+    let menu = MENU_NATIVE.iter().find(|e| e.key == "new_os_window").expect("메뉴에 `new_os_window` 가 없다");
+    assert_eq!(menu.action, crate::Action::NewOsWindow);
+    assert_eq!(resolve_command_name("new-window"), "new-tab", "tmux 별칭 `new-window` 가 새 탭이 아니게 됐다");
+    assert_eq!(resolve_command_name("new-os-window"), "new-os-window");
+    assert_eq!(crate::Action::NewOsWindow.label(), crate::i18n::t("새 창"));
+}

@@ -652,3 +652,58 @@ fn test_layout_text_last_line_clipped_ligatures() -> Result<()> {
 
     Ok(())
 }
+
+/// pytmux-792 S3 (local addition): a run's OpenType feature settings go on a *copy* of the
+/// cached run font (`with_font_features`) that keeps its size and face; `NONE` keeps the
+/// cached font itself (upstream behavior). Menlo has no ligatures, so a line shaped with
+/// ligatures switched off still has one glyph per character and lays out without panicking.
+#[test]
+fn font_features_go_on_a_copy_of_the_run_font_and_keep_its_size() -> Result<()> {
+    use warpui_core::text_layout::{FontFeatureSetting, intern_font_features};
+
+    let mut font_db = FontDB::new();
+    let menlo = font_db.load_from_system("Menlo")?;
+    let font_id = font_db.select_font(menlo, Properties::default());
+    let cached = font_db.native_font(font_id, 16.0);
+
+    let same = with_font_features(cached.clone(), FeatureSetId::NONE);
+    assert_eq!(same.as_concrete_TypeRef(), cached.as_concrete_TypeRef());
+
+    let set = intern_font_features(&[
+        FontFeatureSetting {
+            tag: *b"calt",
+            value: 0,
+        },
+        FontFeatureSetting {
+            tag: *b"liga",
+            value: 0,
+        },
+    ]);
+    let copy = with_font_features(cached.clone(), set);
+    assert_ne!(copy.as_concrete_TypeRef(), cached.as_concrete_TypeRef());
+    assert_eq!(copy.pt_size(), cached.pt_size());
+    assert_eq!(copy.postscript_name(), cached.postscript_name());
+
+    let text = "a->b != c";
+    let line = layout_line(
+        text,
+        LineStyle {
+            font_size: 16.0,
+            line_height_ratio: 1.2,
+            baseline_ratio: DEFAULT_TOP_BOTTOM_RATIO,
+            fixed_width_tab_size: None,
+        },
+        &[(
+            0..text.chars().count(),
+            StyleAndFont::new(menlo, Properties::default(), TextStyle::new())
+                .with_font_features(set),
+        )],
+        &font_db,
+        ClipConfig::default(),
+    );
+    assert_eq!(
+        line.runs.iter().map(|run| run.glyphs.len()).sum::<usize>(),
+        text.chars().count()
+    );
+    Ok(())
+}

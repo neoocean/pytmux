@@ -2242,6 +2242,9 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         // 화면 낭독(pytmux-795)·보안 키보드 입력(pytmux-794)도 **이 클라의** 일이다 — 서버는
         // 낭독기도 키보드 보안도 모른다(ⓒ OS 창 통합). 뒤엣것의 값은 설정 파일이 쥔다.
         Action::ToggleScreenReaderPause | Action::ToggleSecureKeyboardEntry => None,
+        // 새 OS 창(pytmux-794 S4)은 **접속을 하나 더** 여는 일이다 — 지금 접속에 보낼 명령이 없다.
+        // 새 창이 hello 뒤에 여는 새 탭은 그 창의 링크가 보낸다(`SessionView::with_new_tab`).
+        Action::NewOsWindow => None,
         Action::Quit => None,
         // ── prefix 모드(패리티 G1) ──────────────────────────────────────────
         //

@@ -404,43 +404,84 @@ void warp_marked_text_cleared(WarpHostView *);
     return YES;
 }
 
-// pytmux-795 S3 -- text-area delegation hook (client/PROVENANCE.md section 1; keep it
+// pytmux-795 S3/S4 -- text-area delegation hook (client/PROVENANCE.md section 1; keep it
 // on re-import -- oracle `host_view_keeps_the_pytmux_text_area_hook` in
-// crates/gui/src/a11y_text_area.rs). The app registers the focused pane's visible
-// text once through `pytmux_set_a11y_text_area`, and this view answers the
-// NSAccessibility text-area protocol from it (positions are UTF-16 units). While
-// nothing is registered, or the app has no text to offer (`text` returns NULL),
-// the view behaves exactly as upstream: the value is the focused view's
-// accessibility contents and the text area is empty.
-static const unichar *(*pytmuxA11yText)(NSUInteger *) = NULL;
-static NSUInteger (*pytmuxA11yInsertion)(void) = NULL;
-static NSUInteger (*pytmuxA11yLineForIndex)(NSUInteger) = NULL;
-static NSRange (*pytmuxA11yRangeForLine)(NSUInteger) = NULL;
-static const unichar *(*pytmuxA11yStringForRange)(NSUInteger, NSUInteger, NSUInteger *) = NULL;
+// crates/gui/src/a11y_text_area.rs). The app registers its text-area model once
+// through `pytmux_set_a11y_text_area`, and this view answers the NSAccessibility
+// text-area protocol from it (positions are UTF-16 units). Every callback takes this
+// view's window as an opaque key, so each window answers from its own model (S4).
+// While nothing is registered, or the app has no text for this window (`text` returns
+// NULL), the view behaves exactly as upstream: the value is the focused view's
+// accessibility contents and the text area is empty. The app tells the view that its
+// text or insertion point changed through `pytmux_a11y_text_area_changed` (S4).
+static const unichar *(*pytmuxA11yText)(const void *, NSUInteger *) = NULL;
+static NSUInteger (*pytmuxA11yInsertion)(const void *) = NULL;
+static NSUInteger (*pytmuxA11yLineForIndex)(const void *, NSUInteger) = NULL;
+static NSRange (*pytmuxA11yRangeForLine)(const void *, NSUInteger) = NULL;
+static const unichar *(*pytmuxA11yStringForRange)(const void *, NSUInteger, NSUInteger,
+                                                  NSUInteger *) = NULL;
+static NSRect (*pytmuxA11yFrameForRange)(const void *, NSUInteger, NSUInteger) = NULL;
 
-void pytmux_set_a11y_text_area(const unichar *(*text)(NSUInteger *),
-                               NSUInteger (*insertion)(void),
-                               NSUInteger (*lineForIndex)(NSUInteger),
-                               NSRange (*rangeForLine)(NSUInteger),
-                               const unichar *(*stringForRange)(NSUInteger, NSUInteger, NSUInteger *)) {
+void pytmux_set_a11y_text_area(const unichar *(*text)(const void *, NSUInteger *),
+                               NSUInteger (*insertion)(const void *),
+                               NSUInteger (*lineForIndex)(const void *, NSUInteger),
+                               NSRange (*rangeForLine)(const void *, NSUInteger),
+                               const unichar *(*stringForRange)(const void *, NSUInteger,
+                                                                NSUInteger, NSUInteger *),
+                               NSRect (*frameForRange)(const void *, NSUInteger, NSUInteger)) {
     pytmuxA11yText = text;
     pytmuxA11yInsertion = insertion;
     pytmuxA11yLineForIndex = lineForIndex;
     pytmuxA11yRangeForLine = rangeForLine;
     pytmuxA11yStringForRange = stringForRange;
+    pytmuxA11yFrameForRange = frameForRange;
 }
 
-static BOOL pytmux_a11y_has_text(void) {
+static void pytmux_a11y_post_changes(NSWindow *window, NSUInteger changes) {
+    NSView *view = [window contentView];
+    if (![view isKindOfClass:[WarpHostView class]]) {
+        return;
+    }
+    if (changes & 1) {
+        NSAccessibilityPostNotification(view, NSAccessibilityValueChangedNotification);
+    }
+    if (changes & 2) {
+        NSAccessibilityPostNotification(view, NSAccessibilitySelectedTextChangedNotification);
+    }
+}
+
+// `changes`: 1 = the text changed, 2 = the insertion point moved. Notifications are
+// posted on the main thread (the app calls this from its main-thread loop; any other
+// caller is re-dispatched to the main queue).
+void pytmux_a11y_text_area_changed(const void *window, NSUInteger changes) {
+    if (window == NULL || changes == 0) {
+        return;
+    }
+    NSWindow *target = (NSWindow *)window;
+    if ([NSThread isMainThread]) {
+        pytmux_a11y_post_changes(target, changes);
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          pytmux_a11y_post_changes(target, changes);
+        });
+    }
+}
+
+static const void *pytmux_a11y_key(NSView *view) {
+    return (const void *)[view window];
+}
+
+static BOOL pytmux_a11y_has_text(const void *key) {
     NSUInteger length = 0;
-    return pytmuxA11yText != NULL && pytmuxA11yText(&length) != NULL;
+    return key != NULL && pytmuxA11yText != NULL && pytmuxA11yText(key, &length) != NULL;
 }
 
-static NSString *pytmux_a11y_string(void) {
-    if (pytmuxA11yText == NULL) {
+static NSString *pytmux_a11y_string(const void *key) {
+    if (key == NULL || pytmuxA11yText == NULL) {
         return nil;
     }
     NSUInteger length = 0;
-    const unichar *chars = pytmuxA11yText(&length);
+    const unichar *chars = pytmuxA11yText(key, &length);
     if (chars == NULL) {
         return nil;
     }
@@ -448,7 +489,7 @@ static NSString *pytmux_a11y_string(void) {
 }
 
 - (id)accessibilityValue {
-    NSString *text = pytmux_a11y_string();
+    NSString *text = pytmux_a11y_string(pytmux_a11y_key(self));
     if (text != nil) {
         return text;
     }
@@ -458,7 +499,7 @@ static NSString *pytmux_a11y_string(void) {
 - (NSString *)accessibilityLabel {
     // With a text model the value is the pane text, so the focused view's
     // contents (where am I: tab / pane) become the label.
-    if (pytmux_a11y_has_text()) {
+    if (pytmux_a11y_has_text(pytmux_a11y_key(self))) {
         return warp_get_accessibility_contents(self);
     }
     return nil;
@@ -466,7 +507,8 @@ static NSString *pytmux_a11y_string(void) {
 
 - (NSInteger)accessibilityNumberOfCharacters {
     NSUInteger length = 0;
-    if (pytmuxA11yText == NULL || pytmuxA11yText(&length) == NULL) {
+    if (!pytmux_a11y_has_text(pytmux_a11y_key(self)) ||
+        pytmuxA11yText(pytmux_a11y_key(self), &length) == NULL) {
         return 0;
     }
     return (NSInteger)length;
@@ -477,43 +519,48 @@ static NSString *pytmux_a11y_string(void) {
 }
 
 - (NSInteger)accessibilityInsertionPointLineNumber {
-    if (!pytmux_a11y_has_text()) {
+    const void *key = pytmux_a11y_key(self);
+    if (!pytmux_a11y_has_text(key)) {
         return 0;
     }
-    return (NSInteger)pytmuxA11yLineForIndex(pytmuxA11yInsertion());
+    return (NSInteger)pytmuxA11yLineForIndex(key, pytmuxA11yInsertion(key));
 }
 
 - (NSRange)accessibilitySelectedTextRange {
-    if (!pytmux_a11y_has_text()) {
+    const void *key = pytmux_a11y_key(self);
+    if (!pytmux_a11y_has_text(key)) {
         return NSMakeRange(0, 0);
     }
-    return NSMakeRange(pytmuxA11yInsertion(), 0);
+    return NSMakeRange(pytmuxA11yInsertion(key), 0);
 }
 
 - (NSString *)accessibilitySelectedText {
-    return pytmux_a11y_has_text() ? @"" : nil;
+    return pytmux_a11y_has_text(pytmux_a11y_key(self)) ? @"" : nil;
 }
 
 - (NSInteger)accessibilityLineForIndex:(NSInteger)index {
-    if (!pytmux_a11y_has_text() || index < 0) {
+    const void *key = pytmux_a11y_key(self);
+    if (!pytmux_a11y_has_text(key) || index < 0) {
         return 0;
     }
-    return (NSInteger)pytmuxA11yLineForIndex((NSUInteger)index);
+    return (NSInteger)pytmuxA11yLineForIndex(key, (NSUInteger)index);
 }
 
 - (NSRange)accessibilityRangeForLine:(NSInteger)line {
-    if (!pytmux_a11y_has_text() || line < 0) {
+    const void *key = pytmux_a11y_key(self);
+    if (!pytmux_a11y_has_text(key) || line < 0) {
         return NSMakeRange(NSNotFound, 0);
     }
-    return pytmuxA11yRangeForLine((NSUInteger)line);
+    return pytmuxA11yRangeForLine(key, (NSUInteger)line);
 }
 
 - (NSString *)accessibilityStringForRange:(NSRange)range {
-    if (pytmuxA11yStringForRange == NULL) {
+    const void *key = pytmux_a11y_key(self);
+    if (key == NULL || pytmuxA11yStringForRange == NULL) {
         return nil;
     }
     NSUInteger length = 0;
-    const unichar *chars = pytmuxA11yStringForRange(range.location, range.length, &length);
+    const unichar *chars = pytmuxA11yStringForRange(key, range.location, range.length, &length);
     if (chars == NULL) {
         return nil;
     }
@@ -526,6 +573,22 @@ static NSString *pytmux_a11y_string(void) {
         return nil;
     }
     return [[[NSAttributedString alloc] initWithString:text] autorelease];
+}
+
+- (NSRect)accessibilityFrameForRange:(NSRange)range {
+    const void *key = pytmux_a11y_key(self);
+    if (pytmuxA11yFrameForRange == NULL || !pytmux_a11y_has_text(key)) {
+        return NSZeroRect;
+    }
+    // The app answers in view points with a top-left origin (y grows down). This view
+    // is not flipped, so mirror y, then convert to window and screen coordinates.
+    NSRect rect = pytmuxA11yFrameForRange(key, range.location, range.length);
+    if (NSIsEmptyRect(rect)) {
+        return NSZeroRect;
+    }
+    rect.origin.y = NSHeight(self.bounds) - NSMaxY(rect);
+    NSRect inWindow = [self convertRect:rect toView:nil];
+    return [self.window convertRectToScreen:inWindow];
 }
 
 - (NSString *)accessibilityDocument {

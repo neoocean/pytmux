@@ -63,15 +63,21 @@ public class WinIme {
 
   public const uint WM_IME_CONTROL = 0x0283;
   public const int IMC_GETCONVERSIONMODE = 0x0001, IMC_SETCONVERSIONMODE = 0x0002;
+  public const int IMC_GETOPENSTATUS = 0x0005;
   public const int IME_CMODE_NATIVE = 0x0001;
 
   /// 지금 한글 조합 모드인가. **토글(VK_HANGUL)로는 상태를 알 수 없어** 물어봐야 한다 —
   /// 앞선 실행이 켜 둔 채 끝났으면 토글이 오히려 영문으로 되돌린다(실측 2026-07-28).
+  /// ☠ **열림 상태도 본다**(pytmux-837 실측 2026-12-08): 입력기가 닫히면 변환모드는 NATIVE 를
+  /// 쥔 채 남는데(Alt+Tab 직후 `0x9`·열림 0) 자판은 영문으로 들어간다 — NATIVE 만 보면 "이미
+  /// 켜져 있다"고 읽고 토글을 건너뛰어 로마자가 들어간다. 판정은 GUI·정본과 같은 규칙
+  /// (`base::ime_source::windows_is_hangul` · `oskbd.win32_source_id`).
   public static bool IsHangulMode(IntPtr hwnd) {
     IntPtr ime = ImmGetDefaultIMEWnd(hwnd);
     if (ime == IntPtr.Zero) return false;
+    IntPtr open = SendMessage(ime, WM_IME_CONTROL, (IntPtr)IMC_GETOPENSTATUS, IntPtr.Zero);
     IntPtr mode = SendMessage(ime, WM_IME_CONTROL, (IntPtr)IMC_GETCONVERSIONMODE, IntPtr.Zero);
-    return (mode.ToInt64() & IME_CMODE_NATIVE) != 0;
+    return open != IntPtr.Zero && (mode.ToInt64() & IME_CMODE_NATIVE) != 0;
   }
 
   // ☠ **`IMC_SETCONVERSIONMODE` 로 켜지 말 것**(2026-08-03 실측). 그 쓰기는 성공을

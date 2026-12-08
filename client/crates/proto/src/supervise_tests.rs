@@ -182,3 +182,25 @@ fn one_link_ends_once_even_though_drain_repeats_its_backstop() {
     }
     assert_eq!(seen.lock().unwrap().len(), Budget::Drop.attempts() as usize, "{all:?}");
 }
+
+/// 재접속은 링크를 새로 세운다 — 그 창의 깨움(pytmux-794 S3)이 **새 링크로 옮겨 가야** 한다.
+/// 안 옮기면 재접속한 창은 제 메시지에 안 깨고 33ms 타이머로만 그린다(창이 여럿이면 남의 창도
+/// 안 깨운다 — 제 훅이 없으면 프로세스 폴백을 보는데 다중 창에서는 그 자리가 비어 있다).
+/// 뮤테이션: `supervise.rs` 의 `fresh.set_wake_hook(link.wake_hook())` 줄을 지우면 빨개진다.
+#[test]
+fn a_reconnected_link_keeps_the_windows_wake_hook() {
+    let (connect, _seen, _p) = recording_connector(true);
+    let (mut link, tx, _sent) = ServerLink::detached("/tmp/sup-wake.sock");
+    let woke = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let w = woke.clone();
+    link.set_wake_hook(Some(Arc::new(move || {
+        w.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    })));
+    let mut sup = Supervisor::with_connector(true, connect);
+    tx.send(LinkEvent::Ended("닫혔다".into())).unwrap();
+    until(&mut sup, &mut link, |h| matches!(h, Happening::Reconnected));
+    assert!(link.wake_hook().is_some(), "재접속한 링크에 그 창의 깨움이 없다");
+    // 새 링크의 읽기 스레드가 부를 그 길(`Waker`)로 깨워 본다 — 옛 창의 훅이 불려야 한다.
+    link.waker().wake();
+    assert_eq!(woke.load(std::sync::atomic::Ordering::SeqCst), 1, "새 링크가 그 창을 안 깨운다");
+}

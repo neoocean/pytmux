@@ -9,12 +9,16 @@
 //! 1. **연다** — 첫 창은 `main` 이 세우고 [`adopt`] 로 등록한다. 둘째부터는 [`open_new`] 가
 //!    같은 엔드포인트에 **새 접속**을 열고(서버는 다중 클라라 서버 변경 없음) 창을 세운 뒤,
 //!    그 창이 hello 를 보내자마자 **같은 세션의 새 탭**을 연다(사용자 결정 —
-//!    `SessionView::with_new_tab`).
-//! 2. **닫기 요청** — Alt+F4·작업 표시줄 «창 닫기»·맥 신호등은 상류가 `on_should_close_window`
+//!    `SessionView::with_new_tab`). 입구는 넷이다(S4): 맥 Dock «새 윈도우» · 팔레트
+//!    `new-os-window` · 메뉴 «pytmux» 막대 `new_os_window` · 맥 `Cmd+N`/모든 OS `Ctrl+Shift+N`
+//!    (뒤의 셋은 `Action::NewOsWindow` → 세션 뷰의 창 문맥 자리에서 [`open_new`]).
+//! 2. **깨움** — 창마다 **제 채널**을 제 링크에 건다(`main::wake_for` · S3). 서버가 그 창의
+//!    링크에 보낸 프레임은 그 창만 깨운다 — 한 채널을 나눠 쥐면 신호 하나가 창 하나만 깨운다.
+//! 3. **닫기 요청** — Alt+F4·작업 표시줄 «창 닫기»·맥 신호등은 상류가 `on_should_close_window`
 //!    로 묻고(`main::app_callbacks` → [`close_requested`]), 우리가 그린 × 는 꼬리에서
 //!    [`close_from_view`] 로 온다. **둘 다 같은 [`decide`]** 를 지난다:
 //!    마지막 창이면 `quit_now`(종전 그대로), 아니면 그 창만 닫는다.
-//! 3. **닫힘** — 상류가 창을 놓으면 `on_window_will_close` → [`window_closed`] 가 등록부에서
+//! 4. **닫힘** — 상류가 창을 놓으면 `on_window_will_close` → [`window_closed`] 가 등록부에서
 //!    빼고 순번을 돌려준다. 그 콜백이 있어야 상류가 `handle_window_closed` 를 부른다
 //!    (`main::app_callbacks` 문서 — 없으면 창이 **놓이지 않는다**). 놓인 창의 `SessionView` 가
 //!    드롭되면서 그 링크도 드롭되고, 링크는 드롭될 때 소켓을 닫는다(`proto::link` 의
@@ -41,8 +45,6 @@ struct Registry {
     /// 새 창이 붙을 곳 — 첫 창 링크의 `origin`(포트 미확정 이름 · 재접속과 같은 이름).
     /// 데모(링크 없음)면 `None` 이고 새 창을 열지 않는다.
     origin: Option<String>,
-    /// 읽기 스레드 깨움(`main::install_wake`) — 새 창의 펌프도 같은 신호를 받는다.
-    wake: Option<async_channel::Receiver<()>>,
     slots: Slots,
     /// 등록된 창과 그 순번.
     windows: Vec<(WindowId, u32)>,
@@ -52,13 +54,12 @@ thread_local! {
     static REG: RefCell<Registry> = RefCell::new(Registry::default());
 }
 
-/// 새 창이 붙을 곳과 깨움 신호를 적어 둔다(`main` 이 첫 창을 세우기 전에 한 번).
-pub(crate) fn set_origin(origin: Option<String>, wake: async_channel::Receiver<()>) {
-    REG.with(|r| {
-        let mut r = r.borrow_mut();
-        r.origin = origin;
-        r.wake = Some(wake);
-    });
+/// 새 창이 붙을 곳을 적어 둔다(`main` 이 첫 창을 세우기 전에 한 번).
+///
+/// 깨움은 여기 없다 — 창마다 제 링크에 제 채널을 건다(`main::wake_for` · S3). 종전에는 첫 창의
+/// 수신자를 여기 두고 새 창이 **복제해** 쥐었는데, 그러면 신호 하나가 두 창 중 하나만 깨웠다.
+pub(crate) fn set_origin(origin: Option<String>) {
+    REG.with(|r| r.borrow_mut().origin = origin);
 }
 
 /// 창을 등록부에 넣고 순번을 받는다(OS 호출 없음 — 시험이 이 문으로 들어온다).
@@ -167,14 +168,12 @@ pub(crate) fn window_closed(data: Option<ClosedWindowData>, ctx: &mut AppContext
 
 /// 새 창을 연다 — 같은 엔드포인트에 **새 접속**, 그 창은 같은 세션의 **새 탭**을 연다.
 ///
-/// 맥의 Dock «새 윈도우»(`on_new_window_requested`)가 부른다. 데모 창(링크 없음)이면 붙을
+/// 맥의 Dock «새 윈도우»(`on_new_window_requested`)와 `Action::NewOsWindow`(팔레트·메뉴·조합키 —
+/// 세션 뷰의 창 문맥 자리 · S4)가 부른다. 데모 창(링크 없음)이면 붙을
 /// 곳이 없어 아무 일도 안 한다. 접속에 실패하면 로그에 남기고 창을 안 띄운다 — 빈 창이나
 /// 데모 창을 띄우면 «붙었다» 로 읽힌다(`main` 의 `Plan::FindOrStart` 와 같은 규칙).
 pub(crate) fn open_new(ctx: &mut AppContext) {
-    let (origin, wake) = REG.with(|r| {
-        let r = r.borrow();
-        (r.origin.clone(), r.wake.clone())
-    });
+    let origin = REG.with(|r| r.borrow().origin.clone());
     let Some(origin) = origin else {
         log::info!("multi-window: 붙은 서버가 없다(데모) — 새 창을 열지 않는다");
         return;
@@ -186,8 +185,8 @@ pub(crate) fn open_new(ctx: &mut AppContext) {
             return;
         }
     };
-    // 깨움 신호가 아직 없으면(있을 수 없지만) 타이머만 도는 수신자를 준다 — 펌프는 그래도 돈다.
-    let wake = wake.unwrap_or_else(|| async_channel::bounded::<()>(1).1);
+    // 이 창만의 깨움(S3) — 첫 창과 같은 함수다(`main::wake_for`).
+    let wake = crate::wake_for(&link);
     let font_scale = base::Config::load().font_scale;
     let (window_id, _) = ctx.add_window(crate::window_options(), move |ctx| {
         crate::start_pump(ctx, wake);
@@ -316,5 +315,86 @@ mod tests {
             2,
             "두 닫기 길이 모두 마지막 창에서 앱을 끝내야 한다"
         );
+    }
+
+    /// ★ S3 — 창 둘을 한 프로세스에 세우고 **각자 제 링크의 메시지에만 깬다**를 잰다.
+    ///
+    /// 기록판 링크에는 읽기 스레드가 없어, 그 스레드가 메시지를 넣은 직후 부르는 **같은 깨움**
+    /// (`ServerLink::waker`)으로 «이 링크에 메시지가 왔다» 를 낸다. 종전 모양(프로세스 한 채널을
+    /// 창마다 복제해 쥔다)으로 되돌리면: A 의 신호를 B 가 가져가거나, 둘이 함께 오면 용량 1 이라
+    /// 하나가 버려져 **한 창만** 깬다 — 둘 다 여기서 빨개진다.
+    #[test]
+    fn each_window_is_woken_by_its_own_link_only() {
+        warpui::App::test((), |mut app| async move {
+            let (link_a, _ta, _sa) = ServerLink::detached("/tmp/wake-a.sock");
+            let (link_b, _tb, _sb) = ServerLink::detached("/tmp/wake-b.sock");
+            let rx_a = crate::wake_for(&link_a);
+            let rx_b = crate::wake_for(&link_b);
+            let (fire_a, fire_b) = (link_a.waker(), link_b.waker());
+            let (wa, _) = app.add_window(WindowStyle::NotStealFocus, move |_| {
+                SessionView::with_font(link_a, warpui::fonts::FamilyId(0))
+            });
+            let (wb, _) = app.add_window(WindowStyle::NotStealFocus, move |_| {
+                SessionView::with_font(link_b, warpui::fonts::FamilyId(0))
+            });
+            assert_ne!(wa, wb, "전제: 창이 둘이다");
+
+            // A 의 링크에 메시지가 왔다 — B 를 **먼저** 본다(나눠 쥔 채널이면 B 가 그 신호를 가져간다).
+            fire_a.wake();
+            assert!(rx_b.try_recv().is_err(), "A 의 메시지가 B 창을 깨웠다");
+            assert!(rx_a.try_recv().is_ok(), "A 의 메시지가 A 창을 안 깨웠다");
+            fire_b.wake();
+            assert!(rx_a.try_recv().is_err(), "B 의 메시지가 A 창을 깨웠다");
+            assert!(rx_b.try_recv().is_ok(), "B 의 메시지가 B 창을 안 깨웠다");
+            // 둘이 한꺼번에 — 둘 다 깬다(한 채널 · 용량 1 이면 두 번째가 버려져 한 창이 33ms 를 기다린다).
+            fire_a.wake();
+            fire_b.wake();
+            assert!(rx_a.try_recv().is_ok(), "함께 온 메시지에 A 창이 안 깼다");
+            assert!(rx_b.try_recv().is_ok(), "함께 온 메시지에 B 창이 안 깼다");
+            // 연달아 온 메시지는 한 신호로 합친다(반쪽 프레임 방지 — 종전 계약 그대로).
+            fire_a.wake();
+            fire_a.wake();
+            assert!(rx_a.try_recv().is_ok());
+            assert!(rx_a.try_recv().is_err(), "연달아 온 메시지가 신호 둘이 됐다");
+        });
+    }
+
+    /// S3 배선 원문 — 첫 창(`main`)과 새 창(`open_new`)이 **제 링크로** 깨움을 받아 펌프에 넘기고,
+    /// 본 모드는 더는 프로세스 한 채널(`install_wake`)을 안 부른다(퀵 창만 쓴다).
+    #[test]
+    fn every_window_pumps_on_its_own_wake_channel() {
+        let main = production(include_str!("main.rs")).replace("\r\n", "\n");
+        let mine = production(include_str!("multi_window.rs")).replace("\r\n", "\n");
+        for (src, needle) in [
+            (&main, "let wake_rx = wake_for(&link);"),
+            (&main, "start_pump(ctx, wake_rx.clone());"),
+            (&main, "link.set_wake_hook(Some(std::sync::Arc::new(move || {\n        let _ = wake_tx.try_send(());"),
+            (&mine, "let wake = crate::wake_for(&link);"),
+            (&mine, "crate::start_pump(ctx, wake);"),
+        ] {
+            assert!(src.contains(needle), "배선이 빠졌다: `{needle}`");
+        }
+        assert_eq!(
+            main.matches("install_wake()").count(),
+            1,
+            "본 모드가 프로세스 한 채널(`install_wake`)을 다시 부른다 — 창 하나만 깬다(정의 한 번만 있어야 한다)"
+        );
+    }
+
+    /// S4 배선 원문 — `Action::NewOsWindow` 가 세션 뷰의 창 문맥 자리에서 **실제로 [`open_new`]** 를
+    /// 부르고, 창 조합키가 `base` 의 판정 한 곳을 지난다(맥 여부는 컴파일 대상이 정한다).
+    #[test]
+    fn the_new_window_action_really_opens_a_window() {
+        // 세션 뷰는 본문 중간에도 `#[cfg(test)]` 손잡이가 있어 `production` 으로 자르면 짧아진다 —
+        // 원문 전체를 본다(바늘은 이 파일에만 있으므로 자기 문자열을 찾는 거짓 초록은 없다).
+        let view = include_str!("session_view.rs").replace("\r\n", "\n");
+        for needle in [
+            "Action::NewOsWindow => {\n                self.new_window_requested = true;\n                return true;",
+            "if std::mem::take(&mut self.new_window_requested) {\n            crate::multi_window::open_new(ctx);",
+            "base::multi_window::is_new_window_chord(",
+            "cfg!(target_os = \"macos\"),\n        ) {\n            return Some(ViewAction::Act(base::Action::NewOsWindow));",
+        ] {
+            assert!(view.contains(needle), "새 창 배선이 빠졌다: `{needle}`");
+        }
     }
 }

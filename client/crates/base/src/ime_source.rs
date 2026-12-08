@@ -2,7 +2,7 @@
 //!
 //! OS 에 묻는 것(맥 TIS · 윈도 IMM · 리눅스 입력기 CLI)은 gui `ime.rs` 의 몫이고, **물어서
 //! 받은 글을 무슨 뜻으로 읽나**는 여기 한 자리다 — 정본 `pytmuxlib/ime/oskbd.py` 의
-//! `is_korean`·`parse_fcitx5`·`parse_ibus` 와 같은 답을 낸다(답지 = `scripts/gen_ime_source.py`
+//! `is_korean`·`parse_fcitx5`·`parse_ibus`·`win32_source_id` 와 같은 답을 낸다(답지 = `scripts/gen_ime_source.py`
 //! → `proto/tests/fixtures/ime_source.json`, 대조 = `proto/tests/ime_source_conformance.rs`).
 //!
 //! # 리눅스의 한계(정본과 같다)
@@ -38,6 +38,29 @@ pub fn parse_fcitx5(out: &str) -> Option<String> {
 /// `ibus engine` 출력 → 합성 ID `ibus:<엔진>`(정본 `parse_ibus`).
 pub fn parse_ibus(out: &str) -> Option<String> {
     first_line(out).map(|n| format!("ibus:{n}"))
+}
+
+/// `IME_CMODE_NATIVE` — 변환모드의 「한글(고유 문자)」 비트(imm.h).
+pub const IME_CMODE_NATIVE: u32 = 0x0001;
+
+/// 윈도 IMM 두 값 → 한글 조합 모드인가(pytmux-837).
+///
+/// ☠ **NATIVE 비트만 보면 틀린다.** 입력기가 **닫히면**(open status 0) 변환모드는 NATIVE 를
+/// 쥔 채 남는데 자판은 영문으로 들어간다 — 실측(2026-12-08 · 새 Microsoft 한국어 IME):
+/// Alt+Tab 으로 우리 창에 돌아온 직후 HIMC·`WM_IME_CONTROL`·TSF 구획이 **셋 다** 변환모드
+/// `0x9`(NATIVE|FULLSHAPE)·열림 0 을 돌려줬고, 배지는 `[한]` 인데 `r` 이 그대로 찍혔다.
+/// 그래서 **열림과 NATIVE 가 둘 다** 참일 때만 한글이다.
+pub fn windows_is_hangul(open: bool, conversion: u32) -> bool {
+    open && conversion & IME_CMODE_NATIVE != 0
+}
+
+/// 윈도 합성 소스 ID(정본 `win32_source_id` 와 같은 답 — 답지 `gen_ime_source.py`).
+pub fn windows_source_id(open: bool, conversion: u32) -> &'static str {
+    if windows_is_hangul(open, conversion) {
+        "windows.ime.hangul"
+    } else {
+        "windows.ime.latin"
+    }
 }
 
 /// 배지 낱말(번역하지 않는다 — 정본과 같은 `한`/`EN`).

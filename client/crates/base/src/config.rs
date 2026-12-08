@@ -278,6 +278,10 @@ pub struct Config {
     /// 아직 없어서, 판에 올리면 «바꿔도 안 듣는» 줄이 된다. 그 패치와 함께 설정 표·라벨·
     /// 갈림 대장(ⓑ)에 오른다(pytmux-792 S2).
     pub font_features: String,
+    /// 커서 아래 리가처 정책([`crate::font_features::DISABLE_LIGATURES`] 중 하나 · 기본 `cursor` ·
+    /// pytmux-792 S3). 뜻과 기본값의 근거는 그 상수와 [`crate::font_features::run_shaping`] 표가 쥔다.
+    /// `font-family` 와 같은 GUI 전용 줄이다(파이썬 파서가 모르는 줄로 넘긴다 · 갈림 ⓑ).
+    pub disable_ligatures: String,
     /// 커서의 **모양**([`CURSOR_STYLES`] 중 하나 · 기본 `hollow`).
     ///
     /// # 왜 설정이 필요했나 (제보 2026-08-08 · `pytmux/pytmux-161`)
@@ -317,6 +321,11 @@ pub struct Config {
     /// macOS 보안 키보드 입력(`EnableSecureEventInput`) — 기본 꺼짐(pytmux-794).
     /// GUI 만의 줄이다(정본은 호스트 단말이 처리). 파이썬 파서는 모르는 줄로 넘긴다.
     pub secure_keyboard_entry: bool,
+    /// 퀵 터미널 줄 넷(`quick-terminal-hotkey`·`-position`·`-size`·`-autohide` · pytmux-790).
+    /// GUI 만의 줄이다 — 정본은 남의 단말 창 안의 앱이라 전역 핫키도 OS 창도 쥐지 않는다.
+    /// 한 줄 풀이는 [`crate::quick_terminal::QuickSettings::apply`] 한 곳(퀵 프로세스의 기동
+    /// 읽기와 같은 함수)이다.
+    pub quick: crate::quick_terminal::QuickSettings,
     /// 깜빡임 반주기(밀리초 · [`CURSOR_BLINK_LO`]~[`CURSOR_BLINK_HI`], 기본 500).
     ///
     /// ⚠ **반주기다** — 이 시간마다 보임/안 보임이 뒤집힌다(한 바퀴는 그 두 배).
@@ -494,6 +503,7 @@ impl Default for Config {
             font_family: String::new(),
             font_family_cjk: String::new(),
             font_features: String::new(),
+            disable_ligatures: crate::font_features::DISABLE_LIGATURES[0].to_owned(),
             cursor_style: CURSOR_STYLES[0].to_owned(),
             theme: crate::color_theme::COLOR_THEME_NAMES[0].to_owned(),
             palette: String::new(),
@@ -505,6 +515,7 @@ impl Default for Config {
             secure_keyboard_entry: false,
             cursor_blink_ms: 500,
             cursor_thickness: 2.,
+            quick: crate::quick_terminal::QuickSettings::default(),
         }
     }
 }
@@ -789,6 +800,12 @@ impl Config {
                         config.font_features.push_str(value);
                     }
                 }
+                // 모르는 값은 버린다(기본 `cursor` 로 남는다 — `cursor-style` 과 같은 판정).
+                "disable-ligatures" => {
+                    if crate::font_features::DISABLE_LIGATURES.contains(&value.trim()) {
+                        config.disable_ligatures = value.trim().to_owned();
+                    }
+                }
                 // 모르는 모양은 **버린다**(기본 `hollow` 로 남는다) — 오타 하나로
                 // 커서가 사라지면 무엇이 잘못됐는지 알 수 없다(`remote-title` 과 같은
                 // 판정이다).
@@ -834,7 +851,11 @@ impl Config {
                             px.clamp(CURSOR_THICKNESS_LO, CURSOR_THICKNESS_HI);
                     }
                 }
-                _ => {}
+                // 퀵 터미널 줄(pytmux-790) — 풀이는 `QuickSettings::apply` 한 곳이다(퀵 프로세스의
+                // 기동 읽기와 같은 함수). 퀵 줄이 아니면 무동작 — 모르는 줄은 조용히 넘긴다.
+                other => {
+                    config.quick.apply(other, value);
+                }
             }
         }
     }
@@ -953,6 +974,8 @@ pub struct SettingValues {
     pub font_family: String,
     /// 한글·CJK 글꼴 이름(설정 파일 — GUI 만의 줄). 빈 값 = 자동.
     pub font_family_cjk: String,
+    /// 커서 아래 리가처 정책(설정 파일 — GUI 만의 줄 · pytmux-792 S3).
+    pub disable_ligatures: String,
     /// 커서 모양·두께·색·깜빡임(설정 파일 — GUI 만의 다섯,
     /// `pytmux/pytmux-161` + 두께는 `pytmux/pytmux-375`).
     pub cursor_style: String,
@@ -968,6 +991,9 @@ pub struct SettingValues {
     pub secure_keyboard_entry: bool,
     pub cursor_blink_ms: u16,
     pub cursor_thickness: f32,
+    /// 퀵 터미널 줄(설정 파일 — GUI 만의 줄 · pytmux-790 S3). 판에 서는 것은 가장자리·크기·
+    /// 자동 숨김 셋이고 핫키는 파일에만 적는다.
+    pub quick: crate::quick_terminal::QuickSettings,
     pub mode_keys: String,
     pub mouse_drag_threshold: u16,
     pub ambiguous_width: String,
@@ -1019,6 +1045,7 @@ impl Default for SettingValues {
             font_scale: 1.0,
             font_family: String::new(),
             font_family_cjk: String::new(),
+            disable_ligatures: crate::font_features::DISABLE_LIGATURES[0].to_owned(),
             // 모양은 **빈 값으로 두지 않는다** — 설정 화면의 값 칸이 비면 `?` 로 보이고,
             // 그건 "모르는 값"과 구분되지 않는다(`Config::default` 와 같은 기본값).
             cursor_style: CURSOR_STYLES[0].to_owned(),
@@ -1032,6 +1059,7 @@ impl Default for SettingValues {
             secure_keyboard_entry: false,
             cursor_blink_ms: 500,
             cursor_thickness: 2.,
+            quick: crate::quick_terminal::QuickSettings::default(),
             mode_keys: String::new(),
             mouse_drag_threshold: 3,
             ambiguous_width: String::new(),
@@ -1091,6 +1119,13 @@ pub const SETTINGS: &[Setting] = &[
         key: "font-family-cjk",
         cat: "표시",
         kind: SettingKind::Text(Prompt::FontFamilyCjk),
+    },
+    // ★ GUI 만의 줄(pytmux-792 S3) — 커서 아래 리가처. 셰이핑은 호스트 단말의 몫이라 정본에
+    //   짝이 없다(갈림 ⓑ — `proto/tests/common/divergence.rs`).
+    Setting {
+        key: "disable-ligatures",
+        cat: "표시",
+        kind: SettingKind::ConfigEnum(crate::font_features::DISABLE_LIGATURES),
     },
     // ★ **GUI 만의 넷이다**(`pytmux/pytmux-161`) — 정본의 커서는 **호스트 단말의
     //   하드웨어 커서**라 모양·색·깜빡임을 그 단말이 정한다(파이썬 클라는 자리만
@@ -1356,6 +1391,28 @@ pub const SETTINGS: &[Setting] = &[
         cat: "동작",
         kind: SettingKind::Enum(EnumOpt::HistoryLimit),
     },
+    // ★ GUI 만의 줄 셋(pytmux-790 S3) — 퀵 터미널(`pytmux-gui --quick`)의 가장자리·크기·자동 숨김.
+    // 퀵 창은 보일 때마다 파일을 다시 읽으므로 여기서 바꾼 값이 다음 핫키부터 먹는다.
+    // 핫키(`quick-terminal-hotkey`)는 줄로 안 세운다 — 기동 때 한 번 OS 에 등록하는 값이다.
+    Setting {
+        key: crate::quick_terminal::KEY_POSITION,
+        cat: "동작",
+        kind: SettingKind::ConfigEnum(crate::quick_terminal::POSITIONS),
+    },
+    Setting {
+        key: crate::quick_terminal::KEY_SIZE,
+        cat: "동작",
+        kind: SettingKind::Number {
+            lo: crate::quick_terminal::SIZE_LO as f32,
+            hi: crate::quick_terminal::SIZE_HI as f32,
+            step: crate::quick_terminal::SIZE_STEP as f32,
+        },
+    },
+    Setting {
+        key: crate::quick_terminal::KEY_AUTOHIDE,
+        cat: "동작",
+        kind: SettingKind::ConfigToggle,
+    },
     // 상태줄 — 파이썬 `SETTINGS` 의 「상태줄」 묶음과 같은 넷이다.
     Setting {
         key: "status-left",
@@ -1486,6 +1543,8 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("font-family", "고정폭 글꼴"),
     // 이것도 정본에 없다(GUI 만의 설정 — 한글·CJK 글꼴) → `NO_CANON_LABEL`.
     ("font-family-cjk", "한글·CJK 글꼴"),
+    // 이것도 정본에 없다(GUI 만의 설정 · pytmux-792 S3) → `NO_CANON_LABEL`.
+    ("disable-ligatures", "리가처 끄기"),
     // 정본에 짝이 있을 수 없는 넷(호스트 단말이 커서를 그린다) → `NO_CANON_LABEL`.
     // 정본에 짝이 없다(GUI 만의 설정 · pytmux-786) → `NO_CANON_LABEL`.
     ("theme", "색 테마"),
@@ -1529,6 +1588,10 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("vt-parser", "VT 파서 백엔드"),
     ("window-size", "창 크기 규칙"),
     ("history-limit", "스크롤백 행 수(새 패널부터)"),
+    // 정본에 줄 자체가 없다(GUI 만의 퀵 터미널 · pytmux-790) → `NO_CANON_LABEL`.
+    ("quick-terminal-position", "퀵 터미널 위치"),
+    ("quick-terminal-size", "퀵 터미널 크기(%)"),
+    ("quick-terminal-autohide", "퀵 터미널 자동 숨김"),
     ("synchronize-panes", "입력 동기화"),
     ("monitor-activity", "활동 모니터"),
     ("monitor-bell", "벨 모니터"),
@@ -1765,6 +1828,7 @@ impl Setting {
             // 빈 값은 "안 정했다" = 후보에서 자동으로 고른다(`cursor-color` 와 같은 결).
             "font-family" => auto_or(&values.font_family),
             "font-family-cjk" => auto_or(&values.font_family_cjk),
+            "disable-ligatures" => values.disable_ligatures.clone(),
             "theme" => values.theme.clone(),
             "palette" => theme_or(&values.palette),
             "foreground-color" => theme_or(&values.foreground_color),
@@ -1793,6 +1857,10 @@ impl Setting {
             "vt-parser" => values.vt_parser.clone(),
             "window-size" => values.window_size.clone(),
             "history-limit" => values.history_limit.clone(),
+            crate::quick_terminal::KEY_POSITION => values.quick.position.as_str().to_owned(),
+            // 단위를 붙여도 된다 — 걸음은 `number_value` 가 날 값에서 뗀다(pytmux-393).
+            crate::quick_terminal::KEY_SIZE => format!("{}%", values.quick.size_pct),
+            crate::quick_terminal::KEY_AUTOHIDE => on(values.quick.autohide),
             "synchronize-panes" => on(values.sync),
             "monitor-activity" => on(values.monitor_activity),
             "monitor-bell" => on(values.monitor_bell),
@@ -1988,6 +2056,10 @@ pub fn flip_config(key: &str, now: &Config) -> Option<(Config, std::io::Result<P
             next.secure_keyboard_entry = !now.secure_keyboard_entry;
             next.secure_keyboard_entry
         }
+        crate::quick_terminal::KEY_AUTOHIDE => {
+            next.quick.autohide = !now.quick.autohide;
+            next.quick.autohide
+        }
         _ => return None,
     };
     let written = Config::write_option(key, if value { "on" } else { "off" });
@@ -2006,7 +2078,10 @@ pub fn flip_config(key: &str, now: &Config) -> Option<(Config, std::io::Result<P
 pub fn number_text(key: &str, value: f32) -> String {
     if matches!(
         key,
-        "mouse-drag-threshold" | "status-interval" | "cursor-blink-interval"
+        "mouse-drag-threshold"
+            | "status-interval"
+            | "cursor-blink-interval"
+            | crate::quick_terminal::KEY_SIZE
     ) {
         format!("{}", value as i64)
     } else {
@@ -2064,6 +2139,7 @@ pub fn number_value(key: &str, values: &SettingValues) -> Option<f32> {
         "status-interval" => f32::from(values.status_interval),
         "cursor-blink-interval" => f32::from(values.cursor_blink_ms),
         "cursor-thickness" => values.cursor_thickness,
+        crate::quick_terminal::KEY_SIZE => f32::from(values.quick.size_pct),
         _ => return None,
     })
 }
@@ -2085,6 +2161,12 @@ pub fn set_number(
         }
         "cursor-thickness" => {
             next.cursor_thickness = value.clamp(CURSOR_THICKNESS_LO, CURSOR_THICKNESS_HI)
+        }
+        crate::quick_terminal::KEY_SIZE => {
+            next.quick.size_pct = value.round().clamp(
+                f32::from(crate::quick_terminal::SIZE_LO),
+                f32::from(crate::quick_terminal::SIZE_HI),
+            ) as u8
         }
         _ => return None,
     }
@@ -2275,6 +2357,12 @@ pub fn set_config(
         "cursor-color" => next.cursor_color = value.to_owned(),
         "font-family" => next.font_family = value.trim().to_owned(),
         "font-family-cjk" => next.font_family_cjk = value.trim().to_owned(),
+        // 모르는 가장자리는 **안 쓴다** — 파일에 남으면 로더가 버려 «설정했는데 안 먹는다» 가 된다.
+        crate::quick_terminal::KEY_POSITION => match crate::quick_terminal::Edge::parse(value) {
+            Some(edge) => next.quick.position = edge,
+            None => return None,
+        },
+        "disable-ligatures" => next.disable_ligatures = value.trim().to_owned(),
         _ => return None,
     }
     Some((next, Config::write_option(key, value)))
@@ -2314,6 +2402,8 @@ const OPT_ALIASES: &[(&str, &[&str])] = &[
     ("mouse-drag-threshold", &["mouse_drag_threshold"]),
     ("strip-box-drawing", &["strip_box_drawing"]),
     ("lang", &["language"]),
+    // pytmux-790 S3 — S1 의 «높이» 가 가장자리 넷의 «크기» 가 됐다(`quick_terminal::KEY_SIZE_OLD`).
+    ("quick-terminal-size", &["quick-terminal-height"]),
 ];
 
 /// 옵션 이름 비교용 정규형(`_`→`-`, 소문자).

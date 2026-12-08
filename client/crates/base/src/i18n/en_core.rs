@@ -287,6 +287,8 @@ pub static EN: &[(&str, &str)] = &[
     ("setting\u{0004}고정폭 글꼴", "Monospace font"),
     // 같은 부류 — 한글·CJK 글자만 그리는 글꼴(2026-11-30).
     ("setting\u{0004}한글·CJK 글꼴", "Korean/CJK font"),
+    // 같은 부류(pytmux-792 S3) — 커서 아래 리가처(kitty `disable_ligatures`).
+    ("setting\u{0004}리가처 끄기", "Disable ligatures"),
     // 커서 넷도 GUI 만의 줄이다(`pytmux/pytmux-161`) — 정본의 커서는 호스트 단말의 것이라
     // 저쪽에 짝이 없다.
     ("setting\u{0004}커서 모양", "Cursor shape"),
@@ -338,6 +340,11 @@ pub static EN: &[(&str, &str)] = &[
     ("setting\u{0004}VT 파서 백엔드", "VT parser backend"),
     ("setting\u{0004}창 크기 규칙", "Window size rule"),
     ("setting\u{0004}스크롤백 행 수(새 패널부터)", "Scrollback rows (new panes)"),
+    // 퀵 터미널 셋(pytmux-790 S3) — GUI 만의 줄이라 정본에 짝이 없다. 가장자리 값
+    //   (`top`·`bottom`·`left`·`right`)은 정본 `setval` 낱말 표가 정한다(`SETTING_VALUE_LABELS`).
+    ("setting\u{0004}퀵 터미널 위치", "Quick terminal position"),
+    ("setting\u{0004}퀵 터미널 크기(%)", "Quick terminal size (%)"),
+    ("setting\u{0004}퀵 터미널 자동 숨김", "Quick terminal auto-hide"),
     ("setting\u{0004}입력 동기화", "Synchronize input"),
     ("setting\u{0004}활동 모니터", "Activity monitor"),
     ("setting\u{0004}벨 모니터", "Bell monitor"),
@@ -785,6 +792,8 @@ pub static EN: &[(&str, &str)] = &[
     ("보안 키보드 입력", "Secure keyboard entry"),
     ("화면 낭독 일시중지", "Pause screen reader"),
     ("화면 낭독 일시중지/재개", "Pause/resume screen reader"),
+    // 새 OS 창(pytmux-794 S4) — 액션 라벨·메뉴 줄·팔레트 설명이 같은 낱말이다.
+    ("새 창", "New Window"),
     // ── font_features.rs (pytmux-792 S2) ──
     (
         "font-features: 읽지 못한 항목을 버렸습니다 — {items}",

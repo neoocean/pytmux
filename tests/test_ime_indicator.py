@@ -1071,3 +1071,50 @@ async def test_oskbd_linux_asks_fcitx5_then_ibus_and_gives_none_when_both_fail()
         assert _oskbd._current_linux(libs) is None and calls == [], calls
     finally:
         _oskbd._run_linux, _oskbd._linux_cache = orig_run, orig_cache
+
+
+async def test_oskbd_win32_needs_open_status_and_native_bit():
+    """pytmux-837 — 닫힌 입력기는 NATIVE 를 쥔 채 남아도 자판을 영문으로 넘긴다(실측: Alt+Tab
+    직후 열림 0 · 변환 0x9 인데 `r` 이 찍혔다). 판정은 둘 다 참일 때만 한글이다."""
+    assert _oskbd.win32_source_id(1, 0x1) == "windows.ime.hangul"
+    assert _oskbd.win32_source_id(1, 0x0) == "windows.ime.latin"
+    assert _oskbd.win32_source_id(0, 0x9) == "windows.ime.latin"
+    assert _oskbd.win32_source_id(1, 0xfbb) == "windows.ime.hangul"
+    assert _oskbd.win32_source_id(0, 0x0) == "windows.ime.latin"
+
+
+async def test_oskbd_current_win32_asks_the_ime_window_for_open_and_mode():
+    """호출부까지 잰다 — `_current_win32` 가 IME 창에 열림·변환모드를 **둘 다** 묻고 그 답을
+    `win32_source_id` 로 읽는지(판정 함수만 재면 호출부에서 열림을 빼도 통과한다)."""
+    import ctypes
+
+    asked = []
+
+    class _User32:
+        answers = {}
+
+        def GetForegroundWindow(self):
+            return 0x1234
+
+        def SendMessageTimeoutW(self, hwnd, msg, wparam, lparam, flags, timeout, ref):
+            assert hwnd == 0x5678 and msg == 0x0283, (hwnd, msg)
+            asked.append(wparam)
+            value = self.answers.get(wparam)
+            if value is None:
+                return 0                     # 시한 초과/실패
+            ref._obj.value = value
+            return 1
+
+    class _Imm32:
+        def ImmGetDefaultIMEWnd(self, hwnd):
+            return 0x5678
+
+    user32 = _User32()
+    libs = ("win32", ctypes, user32, _Imm32())
+    user32.answers = {0x0005: 0, 0x0001: 0x9}           # 닫힘 + NATIVE 잔존(837 의 그 순간)
+    assert _oskbd._current_win32(libs) == "windows.ime.latin"
+    assert sorted(asked) == [0x0001, 0x0005], asked
+    user32.answers = {0x0005: 1, 0x0001: 0x1}
+    assert _oskbd._current_win32(libs) == "windows.ime.hangul"
+    user32.answers = {0x0001: 0x1}                       # 열림을 못 읽으면 모른다
+    assert _oskbd._current_win32(libs) is None

@@ -235,6 +235,13 @@ pub static LEDGER: &[Row] = &[
         "없음 — `prefix Enter`·`F10` 도 GUI 에 있다",
     ),
     p(
+        "new-os-window",
+        "설정/기타",
+        Class::OsWindow,
+        "OS 창을 하나 더 연다(pytmux-794 S4 · 같은 서버에 접속 하나 더 · 같은 세션의 새 탭). 정본은 남의 단말 창 하나 안의 앱이라 창을 더 여는 것은 그 단말의 몫이다(사용자 결정 2026-12-08: GUI 전용 · ⓒ). 이름이 `new-window` 가 아닌 것은 그 낱말이 정본·우리 별칭표에서 이미 **새 탭**(tmux 의 window)이기 때문이다(kitty `new_os_window` 와 같은 구별)",
+        "없음 — 더하기만 한다(정본 사용자는 단말 창을 하나 더 열어 `pytmux attach` 한다)",
+    ),
+    p(
         "notice-history",
         "설정/기타",
         Class::SameFeature("screens:NoticeHistoryScreen"),
@@ -318,6 +325,14 @@ pub static LEDGER: &[Row] = &[
     ),
     r(
         Axis::Setting,
+        "disable-ligatures",
+        Class::Pixels,
+        "커서 아래 리가처를 그리나(pytmux-792 S3 · kitty `disable_ligatures`) — 정본의 글자 셰이핑은 \
+         호스트 단말이 한다. 설정 파일 줄 `font-features`(설정 판 줄이 아니다)도 같은 근거다",
+        NOTHING,
+    ),
+    r(
+        Axis::Setting,
         "font-family",
         Class::Pixels,
         "정본의 고정폭 글꼴도 호스트 단말이 정한다 — 우리만 캔버스를 직접 그린다(pytmux-408)",
@@ -351,6 +366,29 @@ pub static LEDGER: &[Row] = &[
         "16색 칸 덮어쓰기도 `theme` 과 같은 근거다 — 정본의 SGR 30–37·90–97 은 호스트 단말의 \
          팔레트로 그려진다(pytmux-786)",
         NOTHING,
+    ),
+    r(
+        Axis::Setting,
+        "quick-terminal-autohide",
+        Class::OsWindow,
+        "퀵 터미널(`--quick` · pytmux-790 S3)이 포커스를 잃으면 숨긴다 — 그 창은 OS 창이고 정본은 \
+         남의 단말 창 안의 앱이라 전역 핫키도 OS 창도 쥐지 않는다(정본 파서는 모르는 줄로 넘긴다)",
+        "없음 — 더하기만 한다(정본 사용자는 단말 쪽 퀘이크 기능을 쓴다)",
+    ),
+    r(
+        Axis::Setting,
+        "quick-terminal-position",
+        Class::OsWindow,
+        "퀵 터미널 창이 붙는 화면 가장자리(top·bottom·left·right · pytmux-790 S3) — 같은 근거",
+        "없음 — 더하기만 한다(정본 사용자는 단말 쪽 퀘이크 기능을 쓴다)",
+    ),
+    r(
+        Axis::Setting,
+        "quick-terminal-size",
+        Class::OsWindow,
+        "퀵 터미널 창의 크기(가장자리에서 잰 화면의 % · S1 철자 `quick-terminal-height` 는 별칭 · \
+         pytmux-790 S3) — 같은 근거",
+        "없음 — 더하기만 한다(정본 사용자는 단말 쪽 퀘이크 기능을 쓴다)",
     ),
     r(
         Axis::Setting,
@@ -439,7 +477,7 @@ pub static LEDGER: &[Row] = &[
         "legacy-lost",
         Class::TerminalKey,
         "레거시 단말(kitty 키보드 규약 없음)이 **못 주는 칸** — 격자 `key_grid.json` 의 \
-         `legacy_lost` 칸 전부(실측 39). GUI 는 창 이벤트에서 그 조합을 직접 받는다",
+         `legacy_lost` 칸 전부(실측 40). GUI 는 창 이벤트에서 그 조합을 직접 받는다",
         "없음 — 정본도 그 단말에서는 못 받는다(받는 단말에서는 같은 바이트다)",
     ),
     // ── 마우스 ────────────────────────────────────────────────────────────────
@@ -474,7 +512,7 @@ pub static LEDGER: &[Row] = &[
         "한 프로세스에 창 여럿(pytmux-794 S2) — 창마다 서버 접속 하나, 닫기(Alt+F4·×)는 **마지막 창만** \
          앱을 끝내고 그 밖에는 그 창과 접속만 닫는다. 새 창은 같은 세션의 새 탭으로 연다. 정본은 남의 단말 \
          창 하나 안의 앱이라 창을 더 여는 것은 그 단말의 몫이다(사용자 결정 2026-12-08: GUI 전용 · ⓒ). \
-         표식은 `gui/src/multi_window.rs`",
+         입구는 Dock «새 윈도우»·팔레트 `new-os-window`·메뉴 `new_os_window`·`Cmd+N`/`Ctrl+Shift+N`(S4), 창마다 제 링크의 깨움 채널(S3). 표식은 `gui/src/multi_window.rs`",
         "없음 — 더하기만 한다(정본 사용자는 단말 창을 하나 더 열어 `pytmux attach` 한다)",
     ),
     // ── 명령줄 ────────────────────────────────────────────────────────────────
@@ -507,7 +545,7 @@ pub static LEDGER: &[Row] = &[
         Axis::Cli,
         "--quick",
         Class::OsWindow,
-        "퀵 터미널 상주(pytmux-790 S1) — 전역 핫키로 화면 위에서 항상-위 창을 내린다. 정본은 남의 단말 창 안의 앱이라 OS 창도 전역 조합도 쥘 수 없다. 설정 파일 줄 `quick-terminal-hotkey`(기본 꺼짐)· `-height`·`-autohide` 도 이 모드만 읽는다(설정 판 줄이 아니라 이 대장의 설정 축에는 안 선다 — 정본 파서는 모르는 줄로 넘긴다 · 선례 `secure-keyboard-entry`)",
+        "퀵 터미널 상주(pytmux-790 S1·S3) — 전역 핫키로 화면 가장자리에서 항상-위 창을 내린다. 정본은 남의 단말 창 안의 앱이라 OS 창도 전역 조합도 쥘 수 없다. 설정 줄 `quick-terminal-hotkey`(기본 꺼짐 · 파일에만 적는다)와 판에 서는 `-position`·`-size`·`-autohide`(이 대장의 설정 축 줄 셋)를 이 모드가 읽는다 — 정본 파서는 모르는 줄로 넘긴다 · 선례 `secure-keyboard-entry`. 퀵 창은 작업 표시줄·Dock 에 안 나온다",
         "없음 — 더하기만 한다(정본 사용자는 단말 쪽 퀘이크 기능을 쓴다)",
     ),
     r(
@@ -543,6 +581,13 @@ pub static LEDGER: &[Row] = &[
     //
     // 정본 `MENU_ITEMS`·`MENU_TOPLEVEL` 의 거울(`MENU`·`MENU_TOPLEVEL`)에는 손대지 않는다 — 그 표들은
     // `category_conformance` 가 줄·차례·문구를 정본과 맞대므로, GUI 만의 줄은 따로 서고 여기서 센다.
+    r(
+        Axis::Menu,
+        "new_os_window",
+        Class::OsWindow,
+        "팔레트 `new-os-window` 와 같은 액션의 메뉴 입구(pytmux-794 S4) — 토글이 아니라 고르면 메뉴가 닫힌다. 정본에서는 단말이 창을 연다",
+        "없음 — 정본에 짝이 없다(창은 호스트 단말의 것)",
+    ),
     r(
         Axis::Menu,
         "screen_reader_pause",
@@ -587,6 +632,13 @@ pub static LEDGER: &[Row] = &[
     ),
     d(Axis::WindowChord, "ctrl+0", Class::OsWindow, "글자 크기 되돌리기(`font_scale_chord`)", CHORD_LOSES),
     d(Axis::WindowChord, "ctrl+=", Class::OsWindow, "글자 크기 키우기(`font_scale_chord`)", CHORD_LOSES),
+    d(
+        Axis::WindowChord,
+        "ctrl+shift+n",
+        Class::OsWindow,
+        "새 OS 창(`base::multi_window::is_new_window_chord` · pytmux-794 S4) — Windows Terminal·gnome-terminal 의 관례. 맥의 주 입구는 `Cmd+N` 이고(격자 밖 — Cmd 칸이 없다) 이 칸은 모든 OS 에서 같게 가로챈다(격자 자가 OS 마다 같은 칸을 누른다). 정본에서는 단말이 그 키를 먹거나 패널로 준다",
+        "`Ctrl+Shift+N` 이 패널에 `^N` 으로 가던 것(레거시 단말) · 그 키에 건 `bind -n` 이 GUI 에서 발화하지 않는다 — `^N` 자체는 `Ctrl+N` 으로 그대로 간다",
+    ),
     d(
         Axis::WindowChord,
         "ctrl+shift+tab",

@@ -122,6 +122,33 @@ pub fn place_ordinal(name: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// 새 창 조합키인가(pytmux-794 S4) — **맥 `Cmd+N`** · **모든 OS `Ctrl+Shift+N`**.
+///
+/// 판정은 이 한 곳이고, 창 이벤트를 받는 쪽(`gui` 의 `SessionView::keydown_action`)은 상류 키의
+/// 칸을 옮겨 담아 묻기만 한다(계층 규칙 — 키 판정이 뷰에 흩어지면 갈라진다). `cmd` 는 맥의
+/// `Cmd` 와 다른 OS 의 `Super` 를 함께 뜻한다(붙여넣기 `is_paste_chord` 와 같은 접기).
+///
+/// # 왜 `Ctrl+Shift+N` 이 맥에서도인가
+///
+/// 창 조합키 자(`session_view_key_grid_tests.rs`)는 격자 칸을 **모든 OS 에서 같게** 누른다 —
+/// OS 마다 가로채는 칸이 다르면 갈림 대장의 한 줄이 한 OS 에서는 «더는 안 가로채진다» 로 운다.
+/// 붙여넣기 별칭 `Ctrl+Shift+V` 가 맥에서도 붙여넣기인 것과 같은 판단이다. 맥의 주 입구는
+/// `Cmd+N`(OS 관례 · Terminal.app·iTerm2 와 같다)이다.
+///
+/// # 고른 키가 비어 있었나 (2026-12-08 실측)
+///
+/// 정본 클라는 평소 모드에 `ctrl+shift+n` 도 `super+n` 도 안 건다(`clientio.py` 의 `ctrl+n` 은
+/// emacs 스크롤 모드의 «아래로» 하나다). `base` 의 키 표(`BINDINGS`·`PREFIX_BINDINGS`)에도
+/// 없다. 맥 `Cmd` 는 패널에 `Alt` 로 갔으므로(`cmd-as-alt`) `Cmd+N` 은 종전에 `ESC n` 이었다.
+// DIVERGE(ctrl+shift+n): ⓒ OS 창 통합 — 정본은 단말이 준 `Ctrl+Shift+N` 을 패널에 `^N` 으로 보낸다
+//   (레거시 단말). GUI 는 새 창으로 가로챈다 — 패널의 `^N` 은 `Ctrl+N` 으로 그대로 간다.
+pub fn is_new_window_chord(key: &str, ctrl: bool, shift: bool, alt: bool, cmd: bool, mac: bool) -> bool {
+    if !key.eq_ignore_ascii_case("n") || alt {
+        return false;
+    }
+    (ctrl && shift && !cmd) || (mac && cmd && !ctrl && !shift)
+}
+
 #[cfg(test)]
 #[path = "multi_window_tests.rs"]
 mod tests;

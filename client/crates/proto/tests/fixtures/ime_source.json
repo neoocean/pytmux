@@ -108,5 +108,47 @@
    "id": null,
    "korean": false
   }
+ ],
+ "win32": [
+  {
+   "conversion": 0,
+   "id": "windows.ime.latin",
+   "open": false
+  },
+  {
+   "conversion": 0,
+   "id": "windows.ime.latin",
+   "open": true
+  },
+  {
+   "conversion": 1,
+   "id": "windows.ime.hangul",
+   "open": true
+  },
+  {
+   "conversion": 1,
+   "id": "windows.ime.latin",
+   "open": false
+  },
+  {
+   "conversion": 9,
+   "id": "windows.ime.latin",
+   "open": false
+  },
+  {
+   "conversion": 9,
+   "id": "windows.ime.hangul",
+   "open": true
+  },
+  {
+   "conversion": 4027,
+   "id": "windows.ime.hangul",
+   "open": true
+  },
+  {
+   "conversion": 4027,
+   "id": "windows.ime.latin",
+   "open": false
+  }
  ]
 }

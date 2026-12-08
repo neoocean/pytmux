@@ -817,6 +817,12 @@ pub struct SessionView {
     /// `quit_requested` 와 같은 모양으로 한 프레임 실어 나른다. **상태를 드는 것이
     /// 아니다**(전체 화면인지의 진실은 창에 있다) — 이건 "해 달라"는 요청 한 번이다.
     fullscreen_requested: bool,
+    /// 이번 펌프에서 **OS 창을 하나 더** 열까(pytmux-794 S4 · `Action::NewOsWindow`).
+    ///
+    /// `fullscreen_requested` 와 같은 모양·같은 이유다: 창을 열려면 앱 문맥이 있어야 하는데
+    /// `apply_action` 에는 없다. 팔레트·메뉴·조합키 어느 입구든 이 칸에 모였다가 창을 쥔 자리에서
+    /// `multi_window::open_new` **한 함수**로 끝난다(맥 Dock «새 윈도우» 와 같은 함수).
+    new_window_requested: bool,
     /// 이번 펌프에서 **OS 클립보드를 읽어 붙여넣을까**(`paste-clipboard` · pytmux-159).
     ///
     /// `fullscreen_requested` 와 같은 모양·같은 이유다: 클립보드를 읽으려면 `ViewContext`
@@ -1359,6 +1365,7 @@ impl SessionView {
             close_hides: false,
             new_tab_on_attach: false,
             fullscreen_requested: false,
+            new_window_requested: false,
             paste_requested: false,
             dragging: None,
             sb_drag: None,
@@ -1496,6 +1503,18 @@ impl SessionView {
         //   모양의 미배선).
         if Self::is_fullscreen_chord(keystroke) {
             return Some(ViewAction::Act(base::Action::ToggleFullscreen));
+        }
+        // ★ 새 OS 창(pytmux-794 S4) — 맥 `Cmd+N` · 모든 OS `Ctrl+Shift+N`. 판정은 base 한 곳이다.
+        // DIVERGE(ctrl+shift+n): 정본은 그 조합을 패널에 `^N` 으로 보낸다 — 대장 줄이 잃는 것을 적는다.
+        if base::multi_window::is_new_window_chord(
+            &keystroke.key,
+            keystroke.ctrl,
+            keystroke.shift,
+            keystroke.alt,
+            keystroke.cmd || keystroke.meta,
+            cfg!(target_os = "macos"),
+        ) {
+            return Some(ViewAction::Act(base::Action::NewOsWindow));
         }
         // ★ AltGr 로 친 글자(검수 pytmux-34 #4).
         //   글자 하나면 **수정키 없는 그 글자 키**로 보낸다 — US 배열에서 `Shift+2` 로 친
@@ -2805,6 +2824,12 @@ impl SessionView {
         self.fullscreen_requested
     }
 
+    /// 새 OS 창 요청이 남아 있나(pytmux-794 S4) — 창 없이 물을 수 있는 관측점.
+    #[cfg(test)]
+    pub(crate) fn new_window_requested_for_test(&self) -> bool {
+        self.new_window_requested
+    }
+
     #[cfg(test)]
     pub(crate) fn apply_action_for_test(&mut self, action: Action) -> bool {
         self.apply_action(action)
@@ -2894,6 +2919,11 @@ impl SessionView {
             // 창 일이라 여기서 못 한다 — `ViewContext` 를 쥔 자리로 한 프레임 넘긴다.
             Action::ToggleFullscreen => {
                 self.fullscreen_requested = true;
+                return true;
+            }
+            // 새 OS 창(pytmux-794 S4)도 창 일이다 — 같은 모양으로 창을 쥔 자리에 넘긴다.
+            Action::NewOsWindow => {
+                self.new_window_requested = true;
                 return true;
             }
             // 화면 낭독기의 패널 본문 읽기를 멈췄다 켰다(pytmux-795). 규칙(멈춘 동안 쌓인 것은
@@ -6340,14 +6370,15 @@ impl SessionView {
         self.a11y_text.poll(now_ms)
     }
 
-    /// 활성 패널의 보이는 글을 화면 낭독기용 텍스트 영역 모형으로(pytmux-795 S3).
+    /// 활성 패널의 보이는 글을 화면 낭독기용 텍스트 영역 모형으로(pytmux-795 S3·S4).
     ///
     /// macOS 호스트 뷰(`host_view.m` 의 위임 훅 — PROVENANCE §1)가 이것으로
     /// `accessibilityValue`·글자 수·줄 ↔ 위치·삽입점을 답한다. 판이 떠 있으면(그때 눈과
     /// 귀는 판에 있다 — S2 `pane_text_line` 과 같은 판정) 또는 활성 패널 화면이 없으면
     /// `None` — 호스트 뷰는 상류 그대로(포커스 라벨 한 줄) 군다. 행 → 글 규칙과 칸 → UTF-16
-    /// 변환은 전부 [`base::a11y_text::TextArea`] 다.
-    fn text_area_model(&self) -> Option<base::a11y_text::TextArea> {
+    /// 변환은 전부 [`base::a11y_text::TextArea`] 다. 칸 자리([`text_area_geometry`](Self::text_area_geometry))도
+    /// 함께 싣는다 — 범위 → 화면 사각형(`accessibilityFrameForRange:`, S4)의 재료다.
+    fn text_area_model(&self) -> Option<crate::a11y_text_area::Published> {
         if self.screens.top().is_some() {
             return None;
         }
@@ -6357,11 +6388,40 @@ impl SessionView {
             .state
             .pane_cursor(pane)
             .map(|(col, row)| (usize::from(col), usize::from(row)));
-        Some(base::a11y_text::TextArea::from_rows(
-            &rows,
-            cursor,
-            proto::compose::char_cells,
-        ))
+        Some(crate::a11y_text_area::Published {
+            area: base::a11y_text::TextArea::from_rows(&rows, cursor, proto::compose::char_cells),
+            geometry: self.text_area_geometry(pane),
+        })
+    }
+
+    /// 그 패널 첫 칸의 뷰 안 자리와 칸 크기(pytmux-795 S4) — 마지막으로 잰 칸(`cell_px`)·캔버스
+    /// 자리(`canvas_px`)와 서버 배치의 패널 안쪽 자리에서. 첫 프레임 전이라 못 쟀으면 `None` —
+    /// 짐작하지 않는다([`pane_cursor_box`](Self::pane_cursor_box) 와 같은 규칙).
+    fn text_area_geometry(&self, pane: i64) -> Option<base::a11y_text::CellGeometry> {
+        let (cell_w, cell_h) = self.cell_px.get()?;
+        let cv = self.canvas_px.get()?;
+        let (px, py, _, _) = self.state.pane_rect(pane)?;
+        Some(base::a11y_text::CellGeometry {
+            left: f64::from(cv.left + f32::from(px) * cell_w),
+            top: f64::from(cv.top + f32::from(py) * cell_h),
+            cell_w: f64::from(cell_w),
+            cell_h: f64::from(cell_h),
+        })
+    }
+
+    /// 제 창의 텍스트 영역 모형을 내놓는다(pytmux-795 S4) — 창마다 제 모형을 쥐고, 키 창이면
+    /// 바뀐 것을 낭독기에 알린다(같으면 아무것도 · 박자에 한 번). 판정은 전부
+    /// [`crate::a11y_text_area::publish_window`] 다. 시각의 원점은 S2 와 같은 `a11y_clock`.
+    fn publish_text_area(&self, ctx: &mut ViewContext<Self>) {
+        let now_ms = u64::try_from(self.a11y_clock.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let alive: Vec<warpui::WindowId> = ctx.window_ids().collect();
+        crate::a11y_text_area::publish_window(
+            ctx.window_id(),
+            ctx.windows().active_window(),
+            &alive,
+            self.text_area_model(),
+            now_ms,
+        );
     }
 
     pub fn pump(&mut self, ctx: &mut ViewContext<Self>) -> bool {
@@ -6369,10 +6429,8 @@ impl SessionView {
         let (dirty, clip) = self.pump_messages();
         self.announce_changes(ctx);
         self.read_pane_text(ctx);
-        // 맥 호스트 뷰의 텍스트 영역(pytmux-795 S3) — 키 창일 때만(창이 여럿이면 덮어쓴다).
-        if crate::a11y_text_area::should_publish(ctx.windows().active_window(), ctx.window_id()) {
-            crate::a11y_text_area::publish(self.text_area_model());
-        }
+        // 맥 호스트 뷰의 텍스트 영역(pytmux-795 S3·S4) — 창마다 제 모형 · 바뀌면 낭독기에 알림.
+        self.publish_text_area(ctx);
         // 클립보드 쓰기는 창 계층의 일이라 여기 남는다(아래 절반이 창을 모르는 이유).
         if let Some(text) = clip {
             let mut content = warpui::clipboard::ClipboardContent::default();
@@ -11721,6 +11779,7 @@ impl SessionView {
             font_scale: self.config.font_scale,
             font_family: self.config.font_family.clone(),
             font_family_cjk: self.config.font_family_cjk.clone(),
+            disable_ligatures: self.config.disable_ligatures.clone(),
             cursor_style: self.config.cursor_style.clone(),
             theme: self.config.theme.clone(),
             palette: self.config.palette.clone(),
@@ -11732,6 +11791,7 @@ impl SessionView {
             secure_keyboard_entry: self.config.secure_keyboard_entry,
             cursor_blink_ms: self.config.cursor_blink_ms,
             cursor_thickness: self.config.cursor_thickness,
+            quick: self.config.quick.clone(),
             mode_keys: self.config.mode_keys.clone(),
             status_left: self.config.status_left.clone(),
             status_right: self.config.status_right.clone(),
@@ -14579,6 +14639,22 @@ impl SessionView {
         segments
     }
 
+    /// 칸 `[run_x0, run_end)` 를 차지한 스타일 런 하나의 셰이핑 계획(pytmux-792 S3).
+    ///
+    /// «커서가 이 런에 있나» 를 칸 범위로 재서 base 의 정책 표([`base::font_features::run_shaping`])에
+    /// 넘긴다. `lig_cursor_x` 는 깜빡임과 무관한 커서 칸(정책이 보는 자리), `block_x` 는 이 프레임에
+    /// 반전으로 칠할 채운 네모 칸이다. 런 경계(끝 칸은 **안** 든다)를 여기 한 곳에서 정한다.
+    fn run_plan(
+        policy: base::font_features::LigaturePolicy,
+        run_x0: usize,
+        run_end: usize,
+        lig_cursor_x: Option<u16>,
+        block_x: Option<u16>,
+    ) -> base::font_features::RunShaping {
+        let in_run = |at: Option<u16>| at.is_some_and(|at| run_x0 <= at as usize && (at as usize) < run_end);
+        base::font_features::run_shaping(policy, in_run(lig_cursor_x), in_run(block_x))
+    }
+
     /// 조각들에서 자리표가 앉을 칸 — 첫 **인쇄 가능 ASCII** 글자가 놓인 칸(없으면 `None`).
     /// `render_row` 의 `mark`(조각 안 첫 ASCII 의 글자 위치)와 같은 글자를 가리킨다.
     fn probe_col(segments: &[(String, usize)], base: usize) -> Option<usize> {
@@ -14779,10 +14855,18 @@ impl SessionView {
     /// 판정을 **여기 한 곳**에 두는 값: 커서를 그리는 자리가 둘이다(오버레이의 선,
     /// 캔버스의 반전 칸). 각자 깜빡임을 보면 두 모양이 엇갈려 깜빡인다.
     fn cursor_cell(&self) -> Option<crate::splitter::Cursor> {
-        if self.screens.top().is_some() {
+        if !self.blink_on {
             return None;
         }
-        if !self.blink_on {
+        self.cursor_place()
+    }
+
+    /// [`cursor_cell`](Self::cursor_cell) 에서 **깜빡임만 뺀** 커서 자리(pytmux-792 S3).
+    ///
+    /// 리가처 정책(`disable-ligatures cursor`)이 «커서가 선 런» 을 이것으로 정한다 — 깜빡임을
+    /// 타면 «안 보임» 반주기마다 그 런의 리가처가 묶였다 풀렸다 해서 **글자 모양이 깜빡인다**.
+    fn cursor_place(&self) -> Option<crate::splitter::Cursor> {
+        if self.screens.top().is_some() {
             return None;
         }
         // ★ 팝업이 떠 있으면 **팝업 안**이다(pytmux-602 · `cursor_focus` 문서) — 뒤 활성
@@ -15740,6 +15824,7 @@ impl SessionView {
         frame: &std::collections::BTreeSet<(u16, u16)>,
         blocks: &std::collections::BTreeSet<(u16, u16)>,
         cursor_x: Option<u16>,
+        lig_cursor_x: Option<u16>,
         probed: &mut bool,
     ) -> Box<dyn Element> {
         let mut row = Flex::row().with_main_axis_size(MainAxisSize::Min);
@@ -15747,6 +15832,8 @@ impl SessionView {
         let cursor_color = proto::status::color(&self.config.cursor_color)
             .map(convert)
             .unwrap_or(crate::theme::FOCUS);
+        // 커서 아래 리가처 정책(`disable-ligatures` · pytmux-792 S3) — 줄마다 한 번 읽는다.
+        let policy = base::font_features::LigaturePolicy::parse(&self.config.disable_ligatures);
         let mut cx = 0usize;
         for (text, style) in runs {
             // 이 런이 시작하는 칸 — 아래에서 커서 칸을 찾을 때 쓴다(`cx` 는 곧 런 전체를
@@ -15767,16 +15854,35 @@ impl SessionView {
             }
             let (fg, bg) = colors(&style);
             let props = font_properties(&style);
+            // ★ 이 런을 어떻게 셰이핑하고 커서 칸을 어떻게 칠하나 — 표는 base 한 곳이다
+            //   (`font_features::run_shaping` · pytmux-792 S3). `lig_cursor_x` 는 깜빡임과 무관한
+            //   커서 자리, `cursor_x` 는 이 프레임에 반전으로 칠할 채운 네모 칸이다.
+            let shaping = Self::run_plan(policy, run_x0, cx, lig_cursor_x, cursor_x);
+            let features = if shaping.flat { self.font_features_flat } else { self.font_features };
+            // `never` 의 제자리 반전은 칸 사각형을 잰 칸너비로 짓는다 — 아직 못 쟀으면(첫
+            // 프레임) 종전처럼 떼어 칠한다(한 프레임 뒤에 제자리 반전으로 온다).
+            let in_place = shaping.cursor == base::font_features::CursorCut::InPlace && cell_w.is_some();
             // ★ 채운 네모 커서(`cursor-style block`)는 그 **칸을 반전**해 그린다
             //   (`pytmux/pytmux-161`). 오버레이가 위에서 칠하면 그 글자를 덮으므로,
             //   터미널이 하는 대로 여기서 색만 뒤집는다 — 글자는 그대로 읽힌다.
-            //   반전할 칸은 자기 조각으로 떼어 낸다(안 떼면 그 런 전체가 뒤집힌다).
-            let segments = Self::row_pieces(&text2, run_x0, cursor_x, *probed);
+            //   반전할 칸은 자기 조각으로 떼어 낸다(안 떼면 그 런 전체가 뒤집힌다) — 단
+            //   `never` 는 떼지 않는다(떼면 그 칸에서 리가처가 풀린다 · 아래 `CursorInPlace`).
+            let cut_at = if in_place { None } else { cursor_x };
+            let segments = Self::row_pieces(&text2, run_x0, cut_at, *probed);
             let mut seg_x = run_x0;
             for (piece, cells) in segments {
-                let inverted = cursor_x
+                let piece_x0 = seg_x;
+                let has_cursor = cursor_x
                     .is_some_and(|at| seg_x <= at as usize && (at as usize) < seg_x + cells);
                 seg_x += cells;
+                // 제자리 반전은 **여러 글자짜리 ASCII 조각**에만 뜻이 있다 — 한 글자짜리(비-ASCII
+                // 조각 · 자리표 조각)는 조각째 뒤집는 종전 그림과 같다.
+                let in_place_col = (in_place
+                    && has_cursor
+                    && piece.chars().count() > 1
+                    && piece.chars().all(|c| c.is_ascii() && !c.is_ascii_control()))
+                .then(|| cursor_x.map_or(0, |at| at as usize - piece_x0));
+                let inverted = has_cursor && in_place_col.is_none();
                 // 반전 칸의 글자색은 **바탕색**이다 — SGR 반전(`colors`)과 같은 규칙이라
                 // 두 자리가 갈리지 않는다. 그 칸에 앱이 칠한 배경이 있으면 그 색이 글자가
                 // 된다(없으면 캔버스 바탕).
@@ -15811,13 +15917,34 @@ impl SessionView {
                 // `font-features`(pytmux-792 S2)는 **ASCII 조각에만** 싣는다 — 비-ASCII 조각은
                 // `CellBox` 에 갇힌 한두 칸이라 리가처·스타일 세트가 뜻이 없고, 보조 글꼴에 주
                 // 글꼴의 feature 를 거는 것은 kitty 도 안 한다.
+                // 묶음은 정책 표가 고른다(`always`·커서가 선 런이면 리가처 넷을 끈 묶음 · S3).
                 if !boxed {
-                    cell = cell.with_font_features(self.font_features);
+                    cell = cell.with_font_features(features);
                 }
                 // 폭 안전판의 둘째 수(pytmux-792 S2): 자연폭이 격자와 어긋나면 그 조각을 리가처
                 // 넷을 끈 묶음으로 **다시 셰이핑**한다. 짓는 것은 어긋났을 때만이다(평시 비용 0).
                 let (flat, font_size, font_style) =
                     (self.font_features_flat, self.scaled(13.), fallback_safe(props, boxed));
+                // `never` 의 제자리 반전 판(S3) — **같은 글자·같은 묶음**을 반전 색으로 한 벌 더
+                // 짓는다. 같은 입력이라 글리프 자리가 같고, 그것을 커서 칸 사각형으로 잘라 덧칠하면
+                // 리가처 글리프의 그 칸 몫만 뒤집힌다. 안전판도 같은 판정이라 두 벌이 함께 움직인다.
+                let in_place_overlay = in_place_col.zip(cell_w).map(|(col, w)| {
+                    let ink = bg.unwrap_or_else(canvas_bg);
+                    let again = piece.clone();
+                    let text = Text::new_inline(piece.clone(), family, font_size)
+                        .with_color(ink)
+                        .with_style(font_style)
+                        .with_font_features(features)
+                        .finish();
+                    let reshape: Reshape = Box::new(move || {
+                        Text::new_inline(again, family, font_size)
+                            .with_color(ink)
+                            .with_style(font_style)
+                            .with_font_features(flat)
+                            .finish()
+                    });
+                    (GridRun::new(text, cells, w).with_reshape(Some(reshape)).finish(), col as f32 * w, w)
+                });
                 let reshape: Option<Reshape> = (!boxed).then(move || {
                     Box::new(move || {
                         let mut text = Text::new_inline(piece, family, font_size)
@@ -15844,8 +15971,12 @@ impl SessionView {
                     // (리가처 병합 · 비고정폭 글꼴) 그 조각만 격자에 못박는다(pytmux-792 안전판).
                     cell = GridRun::new(cell, cells, w).with_reshape(reshape).finish();
                 }
-                row = row.with_child(match bg {
+                let cell = match bg {
                     Some(bg) => Container::new(cell).with_background_color(bg).finish(),
+                    None => cell,
+                };
+                row = row.with_child(match in_place_overlay {
+                    Some((inverted, x, w)) => CursorInPlace::new(cell, inverted, x, w, cursor_color).finish(),
                     None => cell,
                 });
             }
@@ -15944,6 +16075,8 @@ impl View for SessionView {
                 // 다시 물으면 같은 판정을 행 수만큼 돌린다(위 `frame`·`blocks` 와 같은
                 // 규율).
                 let cursor_cell = self.cursor_block_cell();
+                // 리가처 정책이 보는 커서 자리(깜빡임 무관 · pytmux-792 S3) — 같은 규율로 한 번.
+                let lig_cursor = self.cursor_place().map(|c| (c.x, c.y));
                 for y in 0..height {
                     rows = rows.with_child(self.render_row(
                         y,
@@ -15951,6 +16084,7 @@ impl View for SessionView {
                         &frame,
                         &block_at,
                         cursor_cell.filter(|(_, cy)| *cy as usize == y).map(|(cx, _)| cx),
+                        lig_cursor.filter(|(_, cy)| *cy as usize == y).map(|(cx, _)| cx),
                         &mut probed,
                     ));
                 }
@@ -16642,6 +16776,11 @@ impl TypedActionView for SessionView {
             }
             ctx.notify();
         }
+        // ★ 새 OS 창(pytmux-794 S4) — 전체 화면과 **같은 자리**다(앱 문맥을 쥔 곳). 접속·창·새 탭은
+        //   `multi_window::open_new` 한 곳이 한다(맥 Dock «새 윈도우» 와 같은 함수 · 데모면 무동작).
+        if std::mem::take(&mut self.new_window_requested) {
+            crate::multi_window::open_new(ctx);
+        }
         // ★ 창 버튼(`pytmux-1`) — 전체 화면과 **같은 자리**다(창을 쥔 곳이 여기뿐이다).
         //
         //   ⛔ 뜻을 우리가 다시 적지 않는다: 상류 `ViewContext` 가 셋을 그대로 준다.
@@ -16857,6 +16996,91 @@ impl GridRun {
     fn with_reshape(mut self, reshape: Option<Reshape>) -> Self {
         self.reshape = reshape;
         self
+    }
+}
+
+/// `disable-ligatures never` 의 채운 네모 커서(pytmux-792 S3) — 리가처를 **풀지 않고** 커서 칸만
+/// 반전한다.
+///
+/// 런을 떼지 않고 그대로 그린 다음(`child`), 같은 글자·같은 묶음을 반전 색으로 지은 판
+/// (`inverted`)을 **커서 칸 사각형으로 잘라**(새 층 · `ClipBounds::BoundedBy`) 커서 색 바탕 위에
+/// 덧칠한다. 두 판은 입력이 같아 글리프 자리가 같으므로, 리가처 글리프 하나가 그 칸에 걸친 몫만
+/// 뒤집혀 보인다 — Ghostty·WezTerm 이 그리는 모양이다.
+///
+/// ⚠ 못 하는 것: **리가처 전체**를 뒤집기. 그 글리프가 몇 칸에 걸치는지는 셰이핑이 끝나야 알고
+/// (글리프 군집은 레이아웃 안쪽 값이다), 렌더가 조각을 짓는 시점에는 그 경계가 없다. 그래서 칸
+/// 몫만 뒤집는다(보고·설계 문서에 갈림으로 적는다).
+struct CursorInPlace {
+    child: Box<dyn Element>,
+    inverted: Box<dyn Element>,
+    /// 조각 원점에서 커서 칸 왼쪽까지(픽셀).
+    cell_x: f32,
+    cell_w: f32,
+    fill: ColorU,
+    size: Option<Vector2F>,
+    origin: Option<Point>,
+}
+
+impl CursorInPlace {
+    fn new(child: Box<dyn Element>, inverted: Box<dyn Element>, cell_x: f32, cell_w: f32, fill: ColorU) -> Self {
+        Self { child, inverted, cell_x, cell_w, fill, size: None, origin: None }
+    }
+}
+
+impl Element for CursorInPlace {
+    fn layout(
+        &mut self,
+        constraint: SizeConstraint,
+        ctx: &mut LayoutContext,
+        app: &AppContext,
+    ) -> Vector2F {
+        // 두 판을 **같은 한도로** 짓는다 — 안전판(`GridRun`)의 판정도 같아 함께 움직인다.
+        let size = self.child.layout(constraint, ctx, app);
+        self.inverted.layout(constraint, ctx, app);
+        self.size = Some(size);
+        size
+    }
+
+    fn after_layout(&mut self, ctx: &mut AfterLayoutContext, app: &AppContext) {
+        self.child.after_layout(ctx, app);
+        self.inverted.after_layout(ctx, app);
+    }
+
+    fn paint(&mut self, origin: Vector2F, ctx: &mut PaintContext, app: &AppContext) {
+        use warpui::elements::Fill;
+        use warpui::geometry::rect::RectF;
+
+        self.origin = Some(Point::from_vec2f(origin, ctx.scene.z_index()));
+        self.child.paint(origin, ctx, app);
+        let Some(size) = self.size else { return };
+        let at = origin + vec2f(self.cell_x, 0.);
+        let cell = vec2f(self.cell_w, size.y());
+        // 지금 층의 자르기를 존중한다(`Clipped` 와 같은 길) — 밖이면 아무것도 안 칠한다.
+        if let Some(bounds) = ctx.scene.visible_rect(Point::from_vec2f(at, ctx.scene.z_index()), cell) {
+            ctx.scene.start_layer(warpui_core::ClipBounds::BoundedBy(bounds));
+            ctx.scene
+                .draw_rect_without_hit_recording(RectF::new(at, cell))
+                .with_background(Fill::Solid(self.fill));
+            self.inverted.paint(origin, ctx, app);
+            ctx.scene.stop_layer();
+        }
+    }
+
+    fn size(&self) -> Option<Vector2F> {
+        self.size
+    }
+
+    fn origin(&self) -> Option<Point> {
+        self.origin
+    }
+
+    fn dispatch_event(
+        &mut self,
+        event: &DispatchedEvent,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) -> bool {
+        self.child.dispatch_event(event, ctx, app)
     }
 }
 

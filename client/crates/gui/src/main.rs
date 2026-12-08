@@ -321,10 +321,31 @@ pub(crate) fn init_locale(socket: Option<&str>) {
 
 /// 읽기 스레드 → 이 루프 깨움(pytmux-782 S3). 용량 1 + try_send 라 연달아 온 메시지는
 /// 신호 하나로 합쳐진다(메시지마다 훑으면 반쪽 프레임). 프로세스에 한 자리라 재접속으로
-/// 링크가 새로 서도 그대로 깨운다 — 퀵 창(pytmux-790)의 펌프도 같은 신호로 깬다.
+/// 링크가 새로 서도 그대로 깨운다 — **퀵 창(pytmux-790)** 이 쓴다(창이 하나다).
+///
+/// ⛔ 창이 여럿인 본 모드에서는 쓰지 않는다 — [`wake_for`] 를 쓴다(pytmux-794 S3).
 pub(crate) fn install_wake() -> async_channel::Receiver<()> {
     let (wake_tx, wake_rx) = async_channel::bounded::<()>(1);
     proto::link::set_wake(Some(std::sync::Arc::new(move || {
+        let _ = wake_tx.try_send(());
+    })));
+    wake_rx
+}
+
+/// 창 하나의 깨움 채널 — **그 창의 링크**에 건다(pytmux-794 S3).
+///
+/// # 왜 창마다인가
+///
+/// 종전에는 프로세스에 채널이 하나([`install_wake`])였고 창마다 그 수신자를 **복제해** 쥐었다.
+/// `async_channel` 의 수신자 복제는 같은 줄을 나눠 먹는 것이라, 신호 하나는 **창 하나만** 깨운다
+/// — 서버가 B 창에 보낸 프레임에 A 창이 깨어 빈손으로 훑고, B 는 33ms 타이머까지 앉아 있었다.
+/// 이제 창마다 제 채널을 제 링크에 걸어, 그 링크의 읽기 스레드가 **그 창만** 깨운다. 재접속으로
+/// 링크가 새로 서도 감독자가 훅을 옮긴다(`proto::supervise` 의 `set_wake_hook`).
+///
+/// 용량 1 + try_send 로 신호를 합치는 것은 [`install_wake`] 와 같다(반쪽 프레임을 막는다).
+pub(crate) fn wake_for(link: &proto::ServerLink) -> async_channel::Receiver<()> {
+    let (wake_tx, wake_rx) = async_channel::bounded::<()>(1);
+    link.set_wake_hook(Some(std::sync::Arc::new(move || {
         let _ = wake_tx.try_send(());
     })));
     wake_rx
@@ -602,9 +623,8 @@ fn main() -> Result<()> {
     //    끝까지 안 가고 프로세스가 남는다(`app_callbacks` 문서 · `pytmux/pytmux-163`).
     let app_builder = platform::AppBuilder::new(app_callbacks(), Box::new(NoAssets), None);
 
-    let wake_rx = install_wake();
     // 새 창이 붙을 곳(pytmux-794 S2) — 재접속과 같은 이름(`origin`)이다. 데모면 없다.
-    multi_window::set_origin(link.as_ref().map(|l| l.origin().to_owned()), wake_rx.clone());
+    multi_window::set_origin(link.as_ref().map(|l| l.origin().to_owned()));
 
     let _ = app_builder.run(move |ctx| {
         // `theme auto` 의 첫 값 — 뷰를 만들기 전에 OS 외관을 읽는다(pytmux-786 2조각).
@@ -614,6 +634,8 @@ fn main() -> Result<()> {
         match link {
             Some(link) => {
                 let frame_dump = frame_dump.clone();
+                // 이 창만의 깨움(pytmux-794 S3) — 새 창도 같은 함수로 제 것을 받는다(`multi_window::open_new`).
+                let wake_rx = wake_for(&link);
                 let (window_id, _) = ctx.add_window(window_options(), move |ctx| {
                     start_pump(ctx, wake_rx.clone());
                     // 라이브 확인 하네스(`take_frame_dump` 문서) — 첫 프레임들이 붙은
@@ -903,7 +925,8 @@ mod tests {
             "base::quick_terminal::CloseVerdict::Quit => {\n                    multi_window::close_requested(window_id, ctx)\n                }",
             "on_window_will_close: Some(Box::new(multi_window::window_closed)),",
             "on_new_window_requested: Some(Box::new(multi_window::open_new)),",
-            "multi_window::set_origin(link.as_ref().map(|l| l.origin().to_owned()), wake_rx.clone());",
+            // 깨움은 더는 여기 안 싣는다 — 창마다 제 링크에 건다(S3 · `wake_for`).
+            "multi_window::set_origin(link.as_ref().map(|l| l.origin().to_owned()));",
         ] {
             assert!(production.contains(needle), "main.rs 배선이 빠졌다: `{needle}`");
         }

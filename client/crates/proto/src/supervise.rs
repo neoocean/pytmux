@@ -137,6 +137,9 @@ impl Supervisor {
         if let Some(rx) = self.worker.as_ref() {
             let done = match rx.try_recv() {
                 Ok(Ok(fresh)) => {
+                    // 깨움은 **창을 따라간다**(pytmux-794 S3) — 새 링크는 제 훅 없이 서므로 옛
+                    // 링크의 것을 옮긴다. 안 옮기면 재접속한 창만 33ms 타이머로 밀린다.
+                    fresh.set_wake_hook(link.wake_hook());
                     *link = fresh;
                     self.saw_end = false;
                     out.push(Happening::Reconnected);

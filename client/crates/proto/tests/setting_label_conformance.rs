@@ -80,6 +80,8 @@ const NO_CANON_LABEL: &[&str] = &[
     "font-family",
     // 한글·CJK 글꼴도 같다 — 정본의 한글도 호스트 단말이 그린다.
     "font-family-cjk",
+    // 리가처도 같다(pytmux-792 S3) — 정본의 셰이핑은 호스트 단말이 한다.
+    "disable-ligatures",
     "font-scale",
     "theme",
     // 캔버스 팔레트 넷도 `theme` 과 같은 부류다(pytmux-786) — 정본의 색은 호스트 단말이 쥔다.
@@ -91,6 +93,11 @@ const NO_CANON_LABEL: &[&str] = &[
     "cursor-color",
     "cursor-blink",
     "secure-keyboard-entry",
+    // 퀵 터미널 셋(pytmux-790 S3)도 정본에 **줄 자체가 없다** — 정본은 남의 단말 창 안의 앱이라
+    // 전역 핫키로 뜨는 OS 창을 가질 수 없다(갈림 ⓒ).
+    "quick-terminal-position",
+    "quick-terminal-size",
+    "quick-terminal-autohide",
     "cursor-blink-interval",
     "cursor-thickness",
 ];

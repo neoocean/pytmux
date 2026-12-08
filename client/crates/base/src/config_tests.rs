@@ -1530,3 +1530,87 @@ fn the_color_theme_defaults_and_ignores_unknown_names() {
     // 오타 하나로 팔레트가 사라지면 안 된다 — 기본으로 남는다.
     assert_eq!(Config::parse("set theme nope").theme, "default");
 }
+
+// ── 퀵 터미널 줄(pytmux-790 S3) ─────────────────────────────────────────────────
+//
+// 「닿기는 하나」(판 → 파일 → 파서 왕복)·「숫자 줄이 제 값에서 걷나」 는 위 전수 게이트가 셋 다
+// 이미 잰다. 여기서 재는 것은 그 축이 못 보는 것 — 퀵 프로세스의 기동 읽기와 설정 판의 읽기가
+// **같은 답**인가, 옛 철자가 어떻게 접히나, 판의 값 칸이 무엇을 보이나다.
+
+#[test]
+fn the_config_and_the_quick_process_read_the_quick_lines_alike() {
+    use crate::quick_terminal::{Edge, QuickSettings};
+    let text = "set quick-terminal-hotkey ctrl+backtick\nset quick-terminal-position right\n\
+                set quick-terminal-size 30\nset quick-terminal-autohide off\nset prefix C-a\n";
+    let config = Config::parse(text);
+    assert_eq!(config.quick, QuickSettings::parse(text), "두 읽기가 갈렸다");
+    assert_eq!(config.quick.position, Edge::Right);
+    assert_eq!(config.quick.size_pct, 30);
+    assert!(!config.quick.autohide);
+    assert_eq!(config.prefix, (Key::Char('a'), Mods::CTRL), "퀵 줄이 남의 줄을 먹었다");
+    assert_eq!(Config::default().quick, QuickSettings::default());
+}
+
+#[test]
+fn the_old_quick_height_spelling_is_an_alias_of_the_size() {
+    // S1(p4 88413) 철자로 적어 둔 줄을 읽고, 판이 쓸 때는 **그 줄을 갈아 끼운다**(두 줄이 되면
+    // 로더가 나중 것을 써 사용자가 적어 둔 줄이 조용히 죽는다 — `OPT_ALIASES` 머리말).
+    assert_eq!(Config::parse("set quick-terminal-height 55").quick.size_pct, 55);
+    let edited = edit_option("set quick-terminal-height 55\n", "quick-terminal-size", "70");
+    assert_eq!(edited, "set quick-terminal-size 70\n");
+}
+
+#[test]
+fn the_quick_rows_show_their_values_and_pick_the_next_one() {
+    use crate::quick_terminal::{Edge, QuickSettings, KEY_AUTOHIDE, KEY_POSITION, KEY_SIZE};
+    let values = SettingValues {
+        quick: QuickSettings { position: Edge::Left, size_pct: 40, autohide: false, ..Default::default() },
+        ..Default::default()
+    };
+    let row = |key: &str| SETTINGS.iter().position(|s| s.key == key).expect(key);
+    assert_eq!(SETTINGS[row(KEY_POSITION)].value(&values), "left");
+    assert_eq!(SETTINGS[row(KEY_SIZE)].value(&values), "40%");
+    assert_eq!(SETTINGS[row(KEY_AUTOHIDE)].value(&values), "off");
+    // 앞으로는 다음 가장자리, 크기는 한 걸음(5%), 자동 숨김은 뒤집기.
+    assert!(matches!(
+        setting_pick(row(KEY_POSITION), &values),
+        Some(SettingPick::Set(k, "right")) if k == KEY_POSITION
+    ));
+    match setting_pick(row(KEY_SIZE), &values) {
+        Some(SettingPick::SetNumber(k, v)) => assert_eq!((k, v), (KEY_SIZE, 45.0)),
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        setting_pick(row(KEY_AUTOHIDE), &values),
+        Some(SettingPick::Flip(k)) if k == KEY_AUTOHIDE
+    ));
+    // 크기는 **정수로** 적는다 — `40.00` 은 파서가 못 읽어 그 줄이 조용히 죽는다.
+    assert_eq!(number_text(KEY_SIZE, 45.0), "45");
+    // 기본값의 판: 위 · 켜짐(가장자리 첫 값 = 기본).
+    let fresh = SettingValues::default();
+    assert_eq!(SETTINGS[row(KEY_POSITION)].value(&fresh), "top");
+    assert_eq!(SETTINGS[row(KEY_AUTOHIDE)].value(&fresh), "on");
+}
+
+/// 판이 고른 값이 **이번 판의 `Config`** 에 실제로 든다 — 위 전수 게이트(`every_setting_row_reaches_…`)
+/// 는 파일 → 파서 왕복만 재서, `flip_config`·`set_config`·`set_number` 의 팔이 값을 안 바꿔도 초록이다
+/// (뮤테이션 «자동 숨김 뒤집기 팔에서 대입을 지움» 이 그렇게 살아남았다).
+#[test]
+fn the_quick_rows_change_the_live_config_too() {
+    use crate::quick_terminal::{Edge, KEY_AUTOHIDE, KEY_POSITION, KEY_SIZE};
+    // 쓰기는 런마다 제 몫의 사물함으로(`redirect_writes` 머리말 · pytmux-424).
+    redirect_writes(std::env::temp_dir().join(format!(
+        "pytmux-base-test-config-{}",
+        std::process::id()
+    )));
+    let now = Config::default();
+    let (next, _) = flip_config(KEY_AUTOHIDE, &now).expect("자동 숨김은 뒤집는 줄이다");
+    assert_ne!(next.quick.autohide, now.quick.autohide, "뒤집었는데 값이 그대로다");
+    let (next, _) = set_config(KEY_POSITION, "bottom", &now).expect("가장자리는 값으로 놓는 줄이다");
+    assert_eq!(next.quick.position, Edge::Bottom);
+    assert!(set_config(KEY_POSITION, "center", &now).is_none(), "모르는 가장자리를 썼다");
+    let (next, _) = set_number(KEY_SIZE, 65.0, &now).expect("크기는 숫자 줄이다");
+    assert_eq!(next.quick.size_pct, 65);
+    let (next, _) = set_number(KEY_SIZE, 400.0, &now).expect("크기는 숫자 줄이다");
+    assert_eq!(next.quick.size_pct, crate::quick_terminal::SIZE_HI, "범위 밖은 자른다");
+}

@@ -18,7 +18,11 @@
 - **Windows** 는 우리 콘솔이 포그라운드 창이라, `GetForegroundWindow → ImmGetDefaultIMEWnd`
   로 그 창의 IME 기본창을 얻어 `WM_IME_CONTROL(IMC_GETCONVERSIONMODE)` 를 보내면 현재
   변환모드를 돌려준다. `IME_CMODE_NATIVE` 비트가 곧 한글(켜짐)/영문(꺼짐)이며 한/영 키가
-  바로 이 비트를 토글한다 — **입력 없이** 모드만 바꿔도 폴링이 따라온다. 메시지가
+  바로 이 비트를 토글한다 — **입력 없이** 모드만 바꿔도 폴링이 따라온다.
+  ☠ 단 **NATIVE 비트만으로는 모자란다**(pytmux-837 실측 2026-12-08): 입력기가 **닫히면**
+  (`IMC_GETOPENSTATUS`=0) 변환모드는 NATIVE 를 쥔 채 남는데(실측 `0x9`) 자판은 영문으로
+  들어간다 — Alt+Tab 으로 돌아온 직후에 그렇게 됐고, 배지는 `[한]` 인데 `r` 이 그대로
+  찍혔다. 그래서 **열림 상태도 함께 묻고** 둘 다 참일 때만 한글이다(`win32_source_id`). 메시지가
   포그라운드 창의 다른 스레드(터미널 프로세스)로 가 블록될 수 있어 `SendMessageTimeoutW`
   (ABORTIFHUNG, 50ms)로 보내 이벤트 루프가 멈추지 않게 한다.
 
@@ -43,6 +47,7 @@ _kCFStringEncodingUTF8 = 0x08000100
 # Windows IMM 질의 상수.
 _WM_IME_CONTROL = 0x0283
 _IMC_GETCONVERSIONMODE = 0x0001
+_IMC_GETOPENSTATUS = 0x0005
 _IME_CMODE_NATIVE = 0x0001
 _SMTO_ABORTIFHUNG = 0x0002
 
@@ -123,10 +128,18 @@ def _current_darwin(libs) -> str | None:
         return None
 
 
+def win32_source_id(open_status, conversion) -> str:
+    """IMM 두 값 → 합성 입력소스 ID. **입력기가 열려 있고(open) 변환모드에 NATIVE 가
+    있을 때만** 한글이다(pytmux-837) — 닫힌 입력기는 NATIVE 를 쥔 채 남아도 자판을 영문으로
+    넘긴다. GUI(`base::ime_source::windows_source_id`)와 같은 답을 낸다(답지 =
+    `client/scripts/gen_ime_source.py`)."""
+    return ("windows.ime.hangul" if (open_status and (conversion & _IME_CMODE_NATIVE))
+            else "windows.ime.latin")
+
+
 def _current_win32(libs) -> str | None:
-    """포그라운드 창의 IME 변환모드를 질의해 합성 입력소스 ID 를 만든다 —
-    한글(NATIVE)이면 'windows.ime.hangul', 아니면 'windows.ime.latin'. 포그라운드
-    창/IME 창 부재나 SendMessage 타임아웃은 None(폴백)."""
+    """포그라운드 창의 IME 열림 상태와 변환모드를 질의해 합성 입력소스 ID 를 만든다
+    (`win32_source_id`). 포그라운드 창/IME 창 부재나 SendMessage 타임아웃은 None(폴백)."""
     _tag, ctypes, user32, imm32 = libs
     try:
         hwnd = user32.GetForegroundWindow()
@@ -135,14 +148,19 @@ def _current_win32(libs) -> str | None:
         ime = imm32.ImmGetDefaultIMEWnd(hwnd)
         if not ime:
             return None
-        res = ctypes.c_size_t(0)
-        ok = user32.SendMessageTimeoutW(
-            ime, _WM_IME_CONTROL, _IMC_GETCONVERSIONMODE, 0,
-            _SMTO_ABORTIFHUNG, 50, ctypes.byref(res))
-        if not ok:                       # 타임아웃/실패 — 직전 상태 유지
+
+        def ask(what):
+            res = ctypes.c_size_t(0)
+            ok = user32.SendMessageTimeoutW(
+                ime, _WM_IME_CONTROL, what, 0,
+                _SMTO_ABORTIFHUNG, 50, ctypes.byref(res))
+            return res.value if ok else None
+
+        open_status = ask(_IMC_GETOPENSTATUS)
+        conversion = ask(_IMC_GETCONVERSIONMODE)
+        if open_status is None or conversion is None:   # 타임아웃/실패 — 직전 상태 유지
             return None
-        return ("windows.ime.hangul" if (res.value & _IME_CMODE_NATIVE)
-                else "windows.ime.latin")
+        return win32_source_id(open_status, conversion)
     except Exception:
         return None
 

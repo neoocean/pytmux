@@ -3,7 +3,8 @@
 //! OS 를 부르는 쪽은 `gui/src/quick_window.rs` 한 곳이고, 여기는 그쪽이 묻는 것에 값으로만
 //! 답한다(계층 규칙 — `base` 에는 UI 의존이 없다):
 //!
-//! - 설정 줄 셋 — [`QuickSettings`] (`quick-terminal-hotkey`·`-height`·`-autohide`).
+//! - 설정 줄 넷 — [`QuickSettings`] (`quick-terminal-hotkey`·`-position`·`-size`·`-autohide`).
+//! - 창 자리 — [`bounds`]: 화면 사각형 + 가장자리 + 크기(%) → 창 사각형(S3).
 //! - 핫키 글 → 조합 — [`parse_hotkey`]. 받는 키 집합은 상류 전역 핫키 감싸개
 //!   (`warpui/src/windowing/winit/delegate/global_hotkey.rs` 의 `hotkey_for_keystroke`)가
 //!   OS 에 넘길 수 있는 것과 **같다** — 여기서 받고 저기서 못 넘기면 «설정은 받았는데 안
@@ -16,26 +17,70 @@
 //!
 //! 정본 Textual 클라는 남의 단말 창 안에서 돌아 OS 창도 전역 조합도 쥐지 않는다. 설정 줄은
 //! 같은 파일에 적히지만 정본 파서는 모르는 줄을 넘긴다(`config.rs` 머리말) — 선례는
-//! `secure-keyboard-entry`(pytmux-794). 갈림 대장의 줄은 명령줄 `--quick` 하나다.
+//! `secure-keyboard-entry`(pytmux-794). 갈림 대장에는 명령줄 `--quick` 과 설정 판 줄 셋
+//! (`-position`·`-size`·`-autohide`)이 선다.
 //!
-//! # 왜 설정을 `Config` 가 아니라 여기서 읽나 (S1 임시)
+//! # 한 줄 풀이는 [`QuickSettings::apply`] 한 곳 (S3)
 //!
-//! 이 조각을 만든 날 `config.rs` 를 병렬 작업이 쥐고 있었다. 그래서 같은 `set <이름> <값>`
-//! 문법을 **이 세 줄에 한해** 여기서 읽는다(BOM·주석·빈 값 규칙은 `Config::apply_text` 와
-//! 같게). 퀵 프로세스는 이 값을 **기동 때 한 번** 읽으므로 런타임 `set`·`source-file` 이
-//! 못 닿는 것은 지금 손해가 없다. 설정 판 줄로 올릴 때(S2) `Config` 의 필드로 옮긴다.
+//! 설정 판(`Config` 의 `quick` 칸 · `config.rs` 의 `apply_text`)과 퀵 프로세스의 기동 읽기
+//! ([`QuickSettings::parse`])가 **같은 함수**로 한 줄을 푼다 — 둘이 따로 풀면 설정 판에서
+//! 고친 값을 퀵 창이 다르게 읽는다. 퀵 프로세스는 창을 **보일 때마다** 파일을 다시 읽어
+//! 자리·크기·자동 숨김을 고친다(설정 판에서 바꾼 것이 재시작 없이 먹는다). 핫키만은 기동 때
+//! 한 번 등록하므로 바꾸면 다시 띄워야 한다.
 
-/// 퀵 창 높이(화면 높이의 %) — 기본·하한·상한.
-pub const HEIGHT_DEFAULT: u8 = 40;
-pub const HEIGHT_LO: u8 = 10;
-pub const HEIGHT_HI: u8 = 100;
+/// 퀵 창 크기(가장자리에서 잰 화면의 %) — 기본·하한·상한·설정 판 한 걸음.
+pub const SIZE_DEFAULT: u8 = 40;
+pub const SIZE_LO: u8 = 10;
+pub const SIZE_HI: u8 = 100;
+pub const SIZE_STEP: u8 = 5;
 
-/// 설정 줄 이름 셋(설정 파일에 적는 철자 그대로).
+/// 설정 줄 이름(설정 파일에 적는 철자 그대로).
 pub const KEY_HOTKEY: &str = "quick-terminal-hotkey";
-pub const KEY_HEIGHT: &str = "quick-terminal-height";
+pub const KEY_POSITION: &str = "quick-terminal-position";
+pub const KEY_SIZE: &str = "quick-terminal-size";
+/// S1(p4 88413)의 철자 — 그때는 위 가장자리뿐이라 «높이» 였다. 좌우 가장자리가 생기며
+/// 「가장자리에서 잰 크기」 가 되어 [`KEY_SIZE`] 로 옮겼고, 옛 철자는 **별칭**으로 읽는다
+/// (`config.rs` 의 `OPT_ALIASES` — 설정 판이 쓸 때 옛 줄을 갈아 끼운다).
+pub const KEY_SIZE_OLD: &str = "quick-terminal-height";
 pub const KEY_AUTOHIDE: &str = "quick-terminal-autohide";
 
-/// 퀵 터미널 설정 세 줄.
+/// `quick-terminal-position` 이 받는 값 — **첫 값이 기본**이다(Ghostty 의
+/// `quick-terminal-position` 과 같은 낱말 · `center` 는 안 받는다).
+pub const POSITIONS: &[&str] = &["top", "bottom", "left", "right"];
+
+/// 퀵 창이 붙는 화면 가장자리.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Edge {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl Edge {
+    /// 설정 파일 철자([`POSITIONS`]). 모르는 값은 `None`.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "top" => Some(Edge::Top),
+            "bottom" => Some(Edge::Bottom),
+            "left" => Some(Edge::Left),
+            "right" => Some(Edge::Right),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Edge::Top => "top",
+            Edge::Bottom => "bottom",
+            Edge::Left => "left",
+            Edge::Right => "right",
+        }
+    }
+}
+
+/// 퀵 터미널 설정 넷.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickSettings {
     /// 핫키 글 그대로(빈 값 = **꺼짐**, 기본). 풀이는 [`parse_hotkey`].
@@ -44,20 +89,57 @@ pub struct QuickSettings {
     /// `ctrl+backtick` 은 VS Code 의 터미널 토글과 정면으로 겹치고 `win+backtick` 은
     /// Windows Terminal 의 퀘이크 모드와 겹친다 — 사용자가 고르게 둔다(설계 §6 ③).
     pub hotkey: String,
-    /// 화면 높이의 % ([`HEIGHT_LO`]~[`HEIGHT_HI`], 기본 [`HEIGHT_DEFAULT`]).
-    pub height_pct: u8,
+    /// 붙는 가장자리(기본 위).
+    pub position: Edge,
+    /// 가장자리에서 잰 크기 — 위·아래면 화면 높이의, 왼쪽·오른쪽이면 화면 폭의 %
+    /// ([`SIZE_LO`]~[`SIZE_HI`], 기본 [`SIZE_DEFAULT`]).
+    pub size_pct: u8,
     /// 포커스를 잃으면 숨길까(기본 켜짐 — Ghostty·iTerm2 핫키 창의 기본과 같다).
     pub autohide: bool,
 }
 
 impl Default for QuickSettings {
     fn default() -> Self {
-        Self { hotkey: String::new(), height_pct: HEIGHT_DEFAULT, autohide: true }
+        Self {
+            hotkey: String::new(),
+            position: Edge::Top,
+            size_pct: SIZE_DEFAULT,
+            autohide: true,
+        }
     }
 }
 
 impl QuickSettings {
-    /// 설정 파일 글에서 세 줄을 읽는다. 모르는 줄은 넘기고, 못 읽는 값은 기본 그대로다.
+    /// `set <option> <value>` 한 줄을 먹인다. `option` 이 퀵 터미널 줄이면 `true`(값을 못
+    /// 읽었어도 — 그때는 그 칸이 그대로 남는다), 아니면 아무것도 안 하고 `false`.
+    ///
+    /// `option` 은 `_`↔`-`·대소문자를 가리지 않고, 옛 철자 [`KEY_SIZE_OLD`] 도 받는다 —
+    /// `Config` 는 별칭을 접은 뒤 부르지만 [`QuickSettings::parse`] 는 날 줄을 준다.
+    pub fn apply(&mut self, option: &str, value: &str) -> bool {
+        let option = option.replace('_', "-").to_ascii_lowercase();
+        let value = value.trim();
+        match option.as_str() {
+            KEY_HOTKEY => self.hotkey = value.to_owned(),
+            // 모르는 가장자리는 **버린다**(그 칸이 그대로 남는다) — `cursor-style` 과 같은 판정.
+            KEY_POSITION => {
+                if let Some(edge) = Edge::parse(value) {
+                    self.position = edge;
+                }
+            }
+            KEY_SIZE | KEY_SIZE_OLD => {
+                // 범위 밖은 **자른다**(버리지 않는다) — `inactive-dim-ratio` 와 같은 규칙.
+                if let Ok(n) = value.trim_end_matches('%').trim().parse::<u32>() {
+                    self.size_pct = n.clamp(SIZE_LO as u32, SIZE_HI as u32) as u8;
+                }
+            }
+            KEY_AUTOHIDE => self.autohide = on_off(value),
+            _ => return false,
+        }
+        true
+    }
+
+    /// 설정 파일 글에서 퀵 줄만 읽는다. 모르는 줄은 넘기고, 못 읽는 값은 기본 그대로다.
+    /// (BOM·주석·빈 값·«값은 줄의 나머지 전부» 규칙은 `Config::apply_text` 와 같다.)
     pub fn parse(text: &str) -> Self {
         let mut out = Self::default();
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -71,22 +153,11 @@ impl QuickSettings {
                 continue;
             }
             let Some(option) = words.next() else { continue };
-            // 값은 줄의 나머지 전부(`Config::apply_text` 와 같다). 빈 값은 그 줄을 넘긴다.
             let value = words.collect::<Vec<_>>().join(" ");
             if value.is_empty() {
                 continue;
             }
-            match option.replace('_', "-").to_ascii_lowercase().as_str() {
-                KEY_HOTKEY => out.hotkey = value.trim().to_owned(),
-                KEY_HEIGHT => {
-                    // 범위 밖은 **자른다**(버리지 않는다) — `inactive-dim-ratio` 와 같은 규칙.
-                    if let Ok(n) = value.trim().trim_end_matches('%').parse::<u32>() {
-                        out.height_pct = n.clamp(HEIGHT_LO as u32, HEIGHT_HI as u32) as u8;
-                    }
-                }
-                KEY_AUTOHIDE => out.autohide = on_off(&value),
-                _ => {}
-            }
+            out.apply(option, &value);
         }
         out
     }
@@ -340,11 +411,30 @@ pub fn close_verdict(is_quick_window: bool) -> CloseVerdict {
     if is_quick_window { CloseVerdict::Hide } else { CloseVerdict::Quit }
 }
 
-/// 퀵 창 자리 — 화면(`x, y, 폭, 높이` · 논리 좌표) 위 가장자리에 폭 100% · 높이 `pct`%.
-pub fn bounds(display: (f32, f32, f32, f32), height_pct: u8) -> (f32, f32, f32, f32) {
+/// 퀵 창 자리 — 화면(`x, y, 폭, 높이` · 논리 좌표 · **원점은 왼쪽 위**, 상류 `RectF` 와
+/// 같다)의 `edge` 가장자리에 붙고, 가장자리에서 잰 크기가 `size_pct`% 인 사각형.
+///
+/// 위·아래는 폭 100%·높이 `size_pct`%, 왼쪽·오른쪽은 높이 100%·폭 `size_pct`% 다. 크기는
+/// [`SIZE_LO`]~[`SIZE_HI`] 로 자르고 1 논리 픽셀 아래로 안 내려간다(설정 읽기가 이미
+/// 자르지만 부르는 쪽이 다른 값을 줄 수 있다). 아래·오른쪽은 **화면의 끝에 맞춰** 원점을
+/// 옮긴다 — 크기를 반올림한 뒤에 옮겨야 화면 끝과 1픽셀 틈이 안 생긴다.
+pub fn bounds(display: (f32, f32, f32, f32), edge: Edge, size_pct: u8) -> (f32, f32, f32, f32) {
     let (x, y, w, h) = display;
-    let pct = height_pct.clamp(HEIGHT_LO, HEIGHT_HI) as f32 / 100.0;
-    (x, y, w, (h * pct).round().max(1.0))
+    let (w, h) = (w.max(0.), h.max(0.));
+    let pct = f32::from(size_pct.clamp(SIZE_LO, SIZE_HI)) / 100.0;
+    let along = |full: f32| (full * pct).round().max(1.0);
+    match edge {
+        Edge::Top => (x, y, w, along(h)),
+        Edge::Bottom => {
+            let hh = along(h);
+            (x, y + h - hh, w, hh)
+        }
+        Edge::Left => (x, y, along(w), h),
+        Edge::Right => {
+            let ww = along(w);
+            (x + w - ww, y, ww, h)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -418,25 +508,73 @@ mod tests {
     }
 
     #[test]
-    fn settings_read_their_three_lines_and_nothing_else() {
+    fn settings_read_their_four_lines_and_nothing_else() {
         let text = "\u{feff}set quick-terminal-hotkey ctrl+backtick\n\
-                    # set quick-terminal-height 90\n\
-                    set quick-terminal-height 55\n\
+                    # set quick-terminal-size 90\n\
+                    set quick-terminal-size 55\n\
+                    set quick-terminal-position Bottom\n\
                     set quick_terminal_autohide off\n\
                     set prefix C-a\n\
                     bind x kill-pane\n";
         let got = QuickSettings::parse(text);
         assert_eq!(
             got,
-            QuickSettings { hotkey: "ctrl+backtick".into(), height_pct: 55, autohide: false }
+            QuickSettings {
+                hotkey: "ctrl+backtick".into(),
+                position: Edge::Bottom,
+                size_pct: 55,
+                autohide: false,
+            }
         );
         // 범위 밖은 자르고, 못 읽는 값은 기본으로 남는다.
-        assert_eq!(QuickSettings::parse("set quick-terminal-height 5").height_pct, HEIGHT_LO);
-        assert_eq!(QuickSettings::parse("set quick-terminal-height 400").height_pct, HEIGHT_HI);
-        assert_eq!(QuickSettings::parse("set quick-terminal-height 30%").height_pct, 30);
-        assert_eq!(QuickSettings::parse("set quick-terminal-height tall").height_pct, HEIGHT_DEFAULT);
+        assert_eq!(QuickSettings::parse("set quick-terminal-size 5").size_pct, SIZE_LO);
+        assert_eq!(QuickSettings::parse("set quick-terminal-size 400").size_pct, SIZE_HI);
+        assert_eq!(QuickSettings::parse("set quick-terminal-size 30%").size_pct, 30);
+        assert_eq!(QuickSettings::parse("set quick-terminal-size tall").size_pct, SIZE_DEFAULT);
         assert_eq!(QuickSettings::parse(""), QuickSettings::default());
-        assert!(QuickSettings::default().autohide, "자동 숨김 기본은 켜짐");
+        let fresh = QuickSettings::default();
+        assert!(fresh.autohide, "자동 숨김 기본은 켜짐");
+        assert_eq!(fresh.position, Edge::Top, "가장자리 기본은 위");
+        assert_eq!(fresh.size_pct, SIZE_DEFAULT);
+        assert!(fresh.hotkey.is_empty(), "핫키 기본은 꺼짐");
+    }
+
+    #[test]
+    fn every_position_word_round_trips_and_an_unknown_one_keeps_the_old_edge() {
+        assert_eq!(POSITIONS[0], Edge::default().as_str(), "첫 값이 기본이라야 한다(설정 판 차례)");
+        for word in POSITIONS {
+            let edge = Edge::parse(word).expect(word);
+            assert_eq!(edge.as_str(), *word);
+            assert_eq!(QuickSettings::parse(&format!("set quick-terminal-position {word}")).position, edge);
+        }
+        // 오타 하나로 창이 엉뚱한 데 붙지 않는다 — 그 칸은 그대로다(`cursor-style` 과 같은 판정).
+        let mut q = QuickSettings { position: Edge::Left, ..Default::default() };
+        assert!(q.apply(KEY_POSITION, "center"), "자기 줄이면 값을 못 읽어도 참이다");
+        assert_eq!(q.position, Edge::Left);
+    }
+
+    #[test]
+    fn the_old_height_spelling_still_reads_as_the_size() {
+        // S1(p4 88413)에 적어 둔 사람의 줄이 조용히 죽지 않는다.
+        assert_eq!(QuickSettings::parse("set quick-terminal-height 55").size_pct, 55);
+        let mut q = QuickSettings::default();
+        assert!(q.apply("QUICK_TERMINAL_HEIGHT", "70"));
+        assert_eq!(q.size_pct, 70);
+    }
+
+    #[test]
+    fn apply_claims_only_quick_lines() {
+        let mut q = QuickSettings::default();
+        for (key, value) in [("prefix", "C-a"), ("cursor-style", "bar"), ("quick-terminal", "on")] {
+            assert!(!q.apply(key, value), "{key} 는 퀵 줄이 아니다");
+        }
+        assert_eq!(q, QuickSettings::default(), "남의 줄이 퀵 칸을 바꿨다");
+        assert!(q.apply(KEY_AUTOHIDE, "off"));
+        assert!(!q.autohide, "자동 숨김 값을 버렸다");
+        assert!(q.apply(KEY_AUTOHIDE, "on"));
+        assert!(q.autohide);
+        assert!(q.apply(KEY_HOTKEY, "  f13 "));
+        assert_eq!(q.hotkey, "f13");
     }
 
     #[test]
@@ -493,11 +631,48 @@ mod tests {
         assert_eq!(close_verdict(false), CloseVerdict::Quit);
     }
 
+    /// ★ 기하 표 — 가장자리 넷 × 크기(하한·기본·상한·범위 밖). 화면은 원점이 0 이 아닌
+    /// 둘째 모니터 꼴로 둔다(왼쪽 위가 음수 — 원점을 빼먹은 뮤테이션을 잡는다).
     #[test]
-    fn the_window_hangs_from_the_top_edge_full_width() {
-        assert_eq!(bounds((0., 0., 1920., 1080.), 40), (0., 0., 1920., 432.));
-        assert_eq!(bounds((-1280., 100., 1280., 1000.), 100), (-1280., 100., 1280., 1000.));
-        // 범위 밖 값도 자른다(설정 읽기가 이미 자르지만 부르는 쪽이 다른 값을 줄 수 있다).
-        assert_eq!(bounds((0., 0., 1000., 1000.), 0), (0., 0., 1000., 100.));
+    fn the_geometry_table_each_edge_times_each_size() {
+        let display = (-1280., 100., 1280., 1000.);
+        let (x, y, w, h) = display;
+        let cases: &[(Edge, u8, (f32, f32, f32, f32))] = &[
+            (Edge::Top, 40, (x, y, w, 400.)),
+            (Edge::Top, 100, (x, y, w, h)),
+            (Edge::Top, 10, (x, y, w, 100.)),
+            (Edge::Bottom, 40, (x, y + 600., w, 400.)),
+            (Edge::Bottom, 100, (x, y, w, h)),
+            (Edge::Bottom, 25, (x, y + 750., w, 250.)),
+            (Edge::Left, 40, (x, y, 512., h)),
+            (Edge::Left, 100, (x, y, w, h)),
+            (Edge::Left, 10, (x, y, 128., h)),
+            (Edge::Right, 40, (x + 768., y, 512., h)),
+            (Edge::Right, 100, (x, y, w, h)),
+            (Edge::Right, 25, (x + 960., y, 320., h)),
+        ];
+        for (edge, pct, want) in cases {
+            assert_eq!(bounds(display, *edge, *pct), *want, "{edge:?} {pct}%");
+        }
+    }
+
+    #[test]
+    fn the_size_is_clamped_and_the_far_edges_stay_flush() {
+        let display = (0., 0., 1000., 1000.);
+        // 범위 밖은 자른다 — 0 은 하한(10%), 255 는 상한(100%).
+        assert_eq!(bounds(display, Edge::Top, 0), (0., 0., 1000., 100.));
+        assert_eq!(bounds(display, Edge::Left, 255), (0., 0., 1000., 1000.));
+        assert_eq!(bounds(display, Edge::Right, 0), (900., 0., 100., 1000.));
+        // 반올림 뒤에 원점을 옮기므로 아래·오른쪽 끝이 화면 끝과 딱 맞는다(1픽셀 틈 없음).
+        let odd = (0., 0., 1366., 767.);
+        for pct in [SIZE_LO, 33, SIZE_DEFAULT, 67, SIZE_HI] {
+            let (_, by, _, bh) = bounds(odd, Edge::Bottom, pct);
+            assert_eq!(by + bh, 767., "아래 {pct}%");
+            let (rx, _, rw, _) = bounds(odd, Edge::Right, pct);
+            assert_eq!(rx + rw, 1366., "오른쪽 {pct}%");
+        }
+        // 화면이 0 이어도 창은 1 논리 픽셀 아래로 안 내려가고 음수 크기도 없다.
+        assert_eq!(bounds((0., 0., 0., 0.), Edge::Top, 40), (0., 0., 0., 1.));
+        assert_eq!(bounds((0., 0., -5., -5.), Edge::Left, 40), (0., 0., 1., 0.));
     }
 }

@@ -6,13 +6,21 @@
 //! 것은 **받은 글을 무슨 뜻으로 읽나**이고, 그것이 여기서 갈리면 같은 입력기에서 한쪽만
 //! `[한]` 을 띄운다.
 
-use base::ime_source::{is_korean, parse_fcitx5, parse_ibus};
+use base::ime_source::{is_korean, parse_fcitx5, parse_ibus, windows_source_id};
 
 #[derive(serde::Deserialize)]
 struct Fixture {
     is_korean: Vec<Korean>,
     fcitx5: Vec<Parsed>,
     ibus: Vec<Parsed>,
+    win32: Vec<Imm>,
+}
+
+#[derive(serde::Deserialize)]
+struct Imm {
+    open: bool,
+    conversion: u32,
+    id: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -48,5 +56,19 @@ fn linux_input_method_outputs_parse_the_same() {
     }
     for case in &fx.ibus {
         assert_eq!(parse_ibus(&case.out), case.id, "ibus {:?}", case.out);
+    }
+}
+
+/// 윈도 IMM 두 값(열림 · 변환모드)을 두 클라가 같은 뜻으로 읽나(pytmux-837). 닫힌 입력기의
+/// NATIVE 를 한쪽만 한글로 읽으면 같은 창에서 한쪽만 `[한]` 이 뜬다.
+#[test]
+fn windows_imm_values_read_the_same() {
+    let fx = fixture();
+    assert!(
+        fx.win32.iter().any(|c| !c.open && c.conversion & 1 != 0),
+        "답지에 «닫혔는데 NATIVE» 줄이 없다 — 837 의 바로 그 경우다"
+    );
+    for case in &fx.win32 {
+        assert_eq!(windows_source_id(case.open, case.conversion), case.id, "{}/{:#x}", case.open, case.conversion);
     }
 }

@@ -299,7 +299,7 @@ impl Text {
 
     /// Shape every run of this text with the given OpenType feature settings (see
     /// [`crate::text_layout::intern_font_features`]). pytmux-792 local addition; the winit
-    /// (cosmic-text) backend honors it, CoreText does not yet.
+    /// (cosmic-text) backend and the macOS CoreText backend (S3) honor it.
     pub fn with_font_features(mut self, font_features: FeatureSetId) -> Self {
         self.font_features = font_features;
         self

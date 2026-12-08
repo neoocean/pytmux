@@ -454,6 +454,23 @@ pub enum Action {
     /// 설정 판의 같은 줄과 **같은 쓰기 길**(`flip_config`)이다. 정본은 호스트 단말의 메뉴가
     /// 쥔다(ⓒ OS 창 통합 · 대장의 설정·메뉴 줄).
     ToggleSecureKeyboardEntry,
+    /// **OS 창을 하나 더** 연다(pytmux-794 S4 · 팔레트 `new-os-window` · 메뉴 `new_os_window` ·
+    /// 맥 `Cmd+N` · 모든 OS `Ctrl+Shift+N`).
+    ///
+    /// 새 창은 같은 서버에 **접속을 하나 더** 열고 같은 세션의 새 탭을 비춘다(사용자 결정 —
+    /// `gui` 의 `multi_window::open_new` 한 곳). 서버에 보낼 명령이 아니다.
+    ///
+    /// # 이름이 `new-window` 가 아닌 이유
+    ///
+    /// `new-window` 는 정본(`clientcmd.py`)과 우리 별칭표([`COMMAND_ALIASES`])에서 이미
+    /// **새 탭**이다(tmux 의 window = pytmux 의 탭). 그 낱말을 OS 창에 주면 tmux 손버릇이 조용히
+    /// 다른 일을 한다. kitty 의 `new_os_window` 처럼 «OS 창» 을 이름에 박았다.
+    ///
+    /// # 이것은 허용되는 갈림이다 (ⓒ OS 창 통합)
+    ///
+    /// 정본은 남의 단말 창 하나 안의 앱이라 창을 더 여는 것은 그 단말의 몫이다(갈림 대장의
+    /// 팔레트·메뉴·창 조합키 줄).
+    NewOsWindow,
     /// 서버 재시작 + **이 클라 자신의 재기동**(`restart-all`).
     ///
     /// 둘 다 드라이런([`crate::restart`])을 먼저 지난다 — 되돌릴 수 없는 동작이다.
@@ -605,6 +622,7 @@ impl Action {
             Action::ToggleFullscreen => "전체 화면",
             Action::ToggleScreenReaderPause => "화면 낭독 일시중지/재개",
             Action::ToggleSecureKeyboardEntry => "보안 키보드 입력",
+            Action::NewOsWindow => "새 창",
             Action::RestartAll => "전체 재시작",
             Action::Quit => "종료",
         })
@@ -1113,11 +1131,14 @@ pub static MENU_TOGGLES: &[&str] = &["prompt_clear", "sync", "toggle_pin", "zoom
 /// ([`menu_bar_rows`])에만 정본 토글(`sync`·`prompt_clear`) 바로 뒤에 끼운다 — 서버 표면 줄을
 /// 정적 표 밖에서 끼우는 것([`menu_rows`] 의 `plugin` 그룹)과 같은 방식이다.
 ///
-/// 전부 **토글**이다 — 옆에 ●/○ 를 달고([`menu_toggle_mark`]), 고른 뒤에도 메뉴를 안 닫는다.
+/// 토글(보안 입력·낭독)은 옆에 ●/○ 를 달고([`menu_toggle_mark`]) 고른 뒤에도 메뉴를 안 닫는다.
+/// **토글이 아닌 줄**(`new_os_window` · pytmux-794 S4)은 정본 낱개 항목처럼 고르면 닫힌다 —
+/// 토글인가는 [`menu_toggle_mark`] 가 그 키를 아는가 한 곳이 정한다([`menu_is_toggle`]).
 /// 갈림 대장(`proto/tests/common/divergence.rs` 의 `메뉴` 축)이 이 표를 전수로 센다.
 pub static MENU_NATIVE: &[MenuEntry] = &[
     me("secure_keyboard_entry", "보안 키보드 입력 (macOS)", Action::ToggleSecureKeyboardEntry),
     me("screen_reader_pause", "화면 낭독 일시중지", Action::ToggleScreenReaderPause),
+    me("new_os_window", "새 창", Action::NewOsWindow),
 ];
 
 /// 메뉴 최상위 한 줄(파이썬 `MENU_TOPLEVEL` 의 `"group:<g>"` · `"--"` · 낱개 키).
@@ -1193,7 +1214,9 @@ pub fn menu_group_label(group: &str) -> &'static str {
 
 /// 그 항목이 on/off 를 옆에 다는 토글인가.
 pub fn menu_is_toggle(key: &str) -> bool {
-    MENU_TOGGLES.contains(&key) || MENU_NATIVE.iter().any(|e| e.key == key)
+    MENU_TOGGLES.contains(&key)
+        || (MENU_NATIVE.iter().any(|e| e.key == key)
+            && menu_toggle_mark(key, &MenuToggles::default()).is_some())
 }
 
 /// 메뉴 토글의 **지금 값**. 뷰가 채운다 — core 는 서버 어휘를 모른다
@@ -1588,6 +1611,9 @@ pub static PALETTE: &[PaletteEntry] = &[
     // ★ GUI 만의 명령(pytmux-795) — 화면 낭독기의 패널 본문 읽기를 멈췄다 켰다. 정본의 낭독은
     //   호스트 단말이 쥔다(갈림 대장 팔레트 줄 · ⓒ). 메뉴 «pytmux» 막대에도 같은 액션이 선다.
     pe("screen-reader-pause", "설정/기타", Action::ToggleScreenReaderPause),
+    // ★ GUI 만의 명령(pytmux-794 S4) — OS 창을 하나 더 연다. `new-window` 는 정본에서 **새 탭**의
+    //   별칭이라 못 쓴다([`Action::NewOsWindow`] 문서). 메뉴 «pytmux» 막대에도 같은 액션이 선다.
+    pe("new-os-window", "설정/기타", Action::NewOsWindow),
     pe("restart-all", "설정/기타", Action::RestartAll),
     pe("restart-check", "설정/기타", Action::RequestRestartCheck),
     pe("merge-remote-tab", "설정/기타", Action::MergeRemoteTab),
@@ -2231,10 +2257,11 @@ fn variant_index(action: Action) -> usize {
         Action::CloseTab => 120,
         Action::ToggleScreenReaderPause => 121,
         Action::ToggleSecureKeyboardEntry => 122,
+        Action::NewOsWindow => 123,
     }
 }
 
-const ACTION_COUNT: usize = 123;
+const ACTION_COUNT: usize = 124;
 
 /// **전수 목록** — 액션 하나도 빠지지 않는다(위 `variant_index` 의 와일드카드 없는 match 가
 /// 빠짐을 막고, 아래 개수 단언이 중복·누락을 막는다).
@@ -2359,6 +2386,7 @@ pub fn all_actions() -> Vec<Action> {
         Action::ToggleFullscreen,
         Action::ToggleScreenReaderPause,
         Action::ToggleSecureKeyboardEntry,
+        Action::NewOsWindow,
         Action::RestartAll,
         Action::SetLang("ko"),
         Action::TogglePromptClear,

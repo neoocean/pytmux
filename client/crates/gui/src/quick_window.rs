@@ -1,8 +1,9 @@
-//! 퀵 터미널 창 — 전역 핫키로 화면 위에서 내려오는 창(pytmux-790 S1 · 형태 A′).
+//! 퀵 터미널 창 — 전역 핫키로 화면 가장자리에서 내려오는 창(pytmux-790 S1·S3 · 형태 A′).
 //!
 //! `pytmux-gui --quick` 으로 띄운 프로세스는 **창 없이 상주**하다가 설정
-//! `quick-terminal-hotkey` 의 조합이 눌리면 화면 위 가장자리에 항상-위(`WindowStyle::Pin`)
-//! 창을 내린다. 다시 누르면 숨긴다. 창 안은 기존 [`SessionView`] 그대로다(자기 접속 하나 ·
+//! `quick-terminal-hotkey` 의 조합이 눌리면 설정 `quick-terminal-position` 의 가장자리
+//! (기본 위)에 `quick-terminal-size`% 크기의 항상-위(`WindowStyle::Pin`) 창을 내린다. 다시
+//! 누르면 숨긴다. 창 안은 기존 [`SessionView`] 그대로다(자기 접속 하나 ·
 //! 서버는 원래 다중 클라라 와이어 변경 없음).
 //!
 //! # 판정은 `base`, OS 호출은 여기
@@ -15,6 +16,13 @@
 //!
 //! # 지키는 것
 //!
+//! - **자리는 `base::quick_terminal::bounds` 한 곳이 정한다**([`placement`]). 창을 만들 때와
+//!   **보일 때마다** 설정 파일을 다시 읽어 그 답대로 놓는다 — 설정 판에서 가장자리·크기·자동
+//!   숨김을 바꾸면 다음 핫키부터 먹고(핫키만은 기동 때 한 번 등록이라 다시 띄워야 한다), 창은
+//!   그때 활성 화면을 따라간다.
+//! - **작업 표시줄·Dock 에 안 나온다**(S3). 맥은 이 프로세스를 Dock 아이콘 없는 액세서리 앱으로
+//!   돌리고(`set_dock_icon_visible(false)` — 상류 그대로), Windows 는 상류 winit 판이 `Pin` 창을
+//!   작업 표시줄에서 뺀다(`client/PROVENANCE.md` §1 · `with_skip_taskbar`). X11 은 아직 나온다.
 //! - **창은 첫 핫키에서 만든다.** 상류에는 «숨긴 채 만든다» 칸이 없다 — 기동 때 만들고 곧장
 //!   숨기면 한 프레임 번쩍인다. 접속도 그때 연다: 서버는 hello 를 10초 안에 안 받으면 연결을
 //!   끊는다(`protocol.HANDSHAKE_TIMEOUT`). 기동 때는 서버가 있는지(없으면 띄워서)만 확인한다.
@@ -32,6 +40,7 @@ use std::cell::RefCell;
 use base::quick_terminal::{
     self as qt, CloseVerdict, Hotkey, QuickEffect, QuickEvent, QuickSettings, QuickState,
 };
+use warpui::geometry::rect::RectF;
 use warpui::{AppContext, WindowId};
 
 use crate::session_view::SessionView;
@@ -73,21 +82,46 @@ fn keystroke(hotkey: &Hotkey) -> warpui::keymap::Keystroke {
     }
 }
 
-/// 퀵 창 하나의 창 선택지 — 항상 위 · 우리 크롬 · 화면 위 가장자리.
-fn window_options(bounds: (f32, f32, f32, f32)) -> warpui::AddWindowOptions {
-    use warpui::geometry::rect::RectF;
+/// 설정 + 화면 → 퀵 창 자리. 판정은 `base` 의 [`qt::bounds`] 한 곳이다 — 여기서는 상류
+/// 사각형으로 옮기기만 한다(창을 만들 때와 보일 때 둘 다 이것을 지난다).
+fn placement(settings: &QuickSettings, display: RectF) -> RectF {
     use warpui::geometry::vector::vec2f;
-    let (x, y, w, h) = bounds;
+    let (x, y, w, h) = qt::bounds(
+        (display.origin_x(), display.origin_y(), display.width(), display.height()),
+        settings.position,
+        settings.size_pct,
+    );
+    RectF::new(vec2f(x, y), vec2f(w, h))
+}
+
+/// 퀵 창 하나의 창 선택지 — 항상 위 · 우리 크롬 · 설정이 정한 가장자리.
+fn window_options(bounds: RectF) -> warpui::AddWindowOptions {
     warpui::AddWindowOptions {
         title_bar: warpui::TitleBar::Hidden,
         title: Some(TITLE.to_owned()),
         window_style: warpui_core::platform::WindowStyle::Pin,
-        window_bounds: warpui_core::platform::WindowBounds::ExactPosition(RectF::new(
-            vec2f(x, y),
-            vec2f(w, h),
-        )),
+        window_bounds: warpui_core::platform::WindowBounds::ExactPosition(bounds),
         ..Default::default()
     }
+}
+
+/// 설정 파일을 다시 읽어 퀵 칸을 고친다 — **핫키만은 기동 때 것**을 남긴다(이미 OS 에 등록한
+/// 조합이라 글만 바꾸면 알림 문구와 실제가 갈린다). 고친 설정을 돌려준다.
+fn refresh_settings() -> Option<QuickSettings> {
+    let fresh = QuickSettings::load();
+    QUICK.with(|q| {
+        let mut q = q.borrow_mut();
+        let q = q.as_mut()?;
+        q.settings = QuickSettings { hotkey: std::mem::take(&mut q.settings.hotkey), ..fresh };
+        Some(q.settings.clone())
+    })
+}
+
+/// 보이기 직전 — 지금 설정·지금 활성 화면으로 자리를 다시 놓는다.
+fn place(ctx: &mut AppContext, id: WindowId) {
+    let Some(settings) = refresh_settings() else { return };
+    let display = ctx.windows().active_display_bounds();
+    ctx.windows().set_window_bounds(id, placement(&settings, display));
 }
 
 /// `pytmux-gui --quick` 의 몸(`main` 이 부른다). 돌아오지 않거나 실패로 끝난다.
@@ -139,6 +173,9 @@ pub(crate) fn run(spec: Option<String>, has_console: bool) -> anyhow::Result<()>
             ctx.system_theme() == warpui::platform::SystemTheme::Dark,
         );
         crate::root_view::init(ctx);
+        // 퀵 전용 프로세스라 Dock 아이콘이 없어도 된다(맥 — 다른 OS 에서는 상류가 무동작).
+        // 창은 상류 `Pin`(NSPanel) 이 스스로 앞으로 오므로 액세서리 앱이어도 키를 받는다.
+        ctx.set_dock_icon_visible(false);
         QUICK.with(|q| {
             *q.borrow_mut() = Some(Quick {
                 state: QuickState::Absent,
@@ -190,7 +227,10 @@ fn apply(ctx: &mut AppContext, event: QuickEvent) {
     let Some((effect, window)) = decided else { return };
     match (effect, window) {
         (QuickEffect::Create, _) => create(ctx),
-        (QuickEffect::Show, Some(id)) => ctx.windows().show_window_and_focus_app(id),
+        (QuickEffect::Show, Some(id)) => {
+            place(ctx, id);
+            ctx.windows().show_window_and_focus_app(id)
+        }
         (QuickEffect::Hide, Some(id)) => ctx.windows().hide_window(id),
         _ => {}
     }
@@ -198,10 +238,10 @@ fn apply(ctx: &mut AppContext, event: QuickEvent) {
 
 /// 첫 핫키 — 서버에 붙고 창을 세운다.
 fn create(ctx: &mut AppContext) {
-    let Some((origin, height, wake_rx, font_scale, has_console)) = QUICK.with(|q| {
-        q.borrow().as_ref().map(|q| {
-            (q.origin.clone(), q.settings.height_pct, q.wake_rx.clone(), q.font_scale, q.has_console)
-        })
+    let Some((origin, wake_rx, font_scale, has_console)) = QUICK.with(|q| {
+        q.borrow()
+            .as_ref()
+            .map(|q| (q.origin.clone(), q.wake_rx.clone(), q.font_scale, q.has_console))
     }) else {
         return;
     };
@@ -223,12 +263,9 @@ fn create(ctx: &mut AppContext) {
             return;
         }
     };
+    let Some(settings) = refresh_settings() else { return };
     let display = ctx.windows().active_display_bounds();
-    let bounds = qt::bounds(
-        (display.origin_x(), display.origin_y(), display.width(), display.height()),
-        height,
-    );
-    let (window_id, _) = ctx.add_window(window_options(bounds), move |ctx| {
+    let (window_id, _) = ctx.add_window(window_options(placement(&settings, display)), move |ctx| {
         crate::start_pump(ctx, wake_rx);
         SessionView::new(link, ctx).with_close_hides()
     });
@@ -278,9 +315,17 @@ mod tests {
             .to_owned()
     }
 
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> RectF {
+        RectF::new(warpui::geometry::vector::vec2f(x, y), warpui::geometry::vector::vec2f(w, h))
+    }
+
+    fn xywh(r: RectF) -> (f32, f32, f32, f32) {
+        (r.origin_x(), r.origin_y(), r.width(), r.height())
+    }
+
     #[test]
-    fn the_quick_window_is_a_pinned_top_edge_window_with_our_chrome() {
-        let options = window_options((0., 0., 1000., 400.));
+    fn the_quick_window_is_a_pinned_window_with_our_chrome() {
+        let options = window_options(rect(0., 0., 1000., 400.));
         assert_eq!(options.window_style, warpui_core::platform::WindowStyle::Pin, "항상 위가 아니다");
         assert_eq!(options.title_bar, warpui::TitleBar::Hidden);
         assert_eq!(options.title.as_deref(), Some(TITLE), "하네스가 제목으로 가른다");
@@ -290,6 +335,22 @@ mod tests {
             }
             other => panic!("자리를 정하지 않았다: {other:?}"),
         }
+    }
+
+    /// 설정의 가장자리·크기가 상류 사각형까지 그대로 간다 — 가장자리 넷 모두 다른 답이라
+    /// `placement` 가 가장자리를 버리거나(늘 위) 바꿔 끼우면(위↔아래) 여기서 운다.
+    #[test]
+    fn placement_follows_the_configured_edge_and_size() {
+        let display = rect(-1920., 0., 1920., 1080.);
+        let at = |position, size_pct| {
+            xywh(placement(&QuickSettings { position, size_pct, ..Default::default() }, display))
+        };
+        assert_eq!(at(qt::Edge::Top, 40), (-1920., 0., 1920., 432.));
+        assert_eq!(at(qt::Edge::Bottom, 40), (-1920., 648., 1920., 432.));
+        assert_eq!(at(qt::Edge::Left, 25), (-1920., 0., 480., 1080.));
+        assert_eq!(at(qt::Edge::Right, 25), (-480., 0., 480., 1080.));
+        // 기본 설정 = 위 가장자리 40%(S1 과 같은 자리 — 설정을 안 고친 사람의 화면이 안 바뀐다).
+        assert_eq!(xywh(placement(&QuickSettings::default(), display)), at(qt::Edge::Top, 40));
     }
 
     #[test]
@@ -324,6 +385,14 @@ mod tests {
             "crate::start_pump(ctx, wake_rx)",
             ".with_close_hides()",
             "crate::tell_window_the_band(ctx, window_id, font_scale)",
+            // S3 — 자리는 설정·활성 화면으로, 만들 때와 보일 때 **둘 다** 같은 함수로 정한다.
+            "ctx.add_window(window_options(placement(&settings, display))",
+            "ctx.windows().set_window_bounds(id, placement(&settings, display))",
+            "place(ctx, id);\n            ctx.windows().show_window_and_focus_app(id)",
+            // 자동 숨김 값은 설정에서 온다(박은 `true`/`false` 가 아니다).
+            "q.window.map(|w| (w, q.settings.autohide))",
+            // 퀵 전용 프로세스는 Dock 에 안 나온다(맥).
+            "ctx.set_dock_icon_visible(false);",
         ] {
             assert!(src.contains(needle), "배선이 빠졌다: `{needle}`");
         }
@@ -331,6 +400,21 @@ mod tests {
         assert!(!src.contains("window_place::adopt("),"퀵 창이 창 자리 기억을 가져갔다");
         // 이슈 포커스 손잡이를 달면 서버가 숨은 퀵 창을 앞으로 끌어낼 수 있다.
         assert!(!src.contains(".with_issue_focus()"), "퀵 창에 이슈 포커스 손잡이가 붙었다");
+        // 자리 계산을 여기서 따로 하면 `base` 의 기하 표가 재는 것과 실제 창이 갈린다.
+        assert_eq!(src.matches("qt::bounds(").count(), 1, "자리 계산이 `placement` 밖에 또 있다");
+    }
+
+    /// 상류 winit 판이 `Pin` 창(= 퀵 창)을 Windows 작업 표시줄에서 뺀다(S3 · PROVENANCE §1).
+    /// 상류 쪽 줄이 사라지면 퀵 창이 작업 표시줄에 다시 나오는데, 그것을 잴 하네스가 없어 원문으로 잰다.
+    #[test]
+    fn the_upstream_keeps_pinned_windows_off_the_taskbar() {
+        let up = include_str!("../../warpui/src/windowing/winit/window.rs").replace("\r\n", "\n");
+        assert!(
+            up.contains(
+                "if window_options.style == WindowStyle::Pin {\n            window_attributes = window_attributes.with_skip_taskbar(true);"
+            ),
+            "상류 winit 판에서 `Pin` 창의 작업 표시줄 빼기가 사라졌다"
+        );
     }
 
     /// `main.rs` 쪽 배선 — 닫기 콜백이 판정을 묻고, 퀵이 아니면 **다중 창 판정**으로 간다

@@ -14,13 +14,14 @@ use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::CFDictionary;
 use core_foundation::mach_port::CFIndex;
 use core_foundation::number::CFNumber;
-use core_foundation::string::CFString;
+use core_foundation::string::{CFString, CFStringRef};
 use core_foundation::{declare_TCFType, impl_TCFType};
 use core_graphics::base::CGFloat;
 use core_graphics::color::CGColor;
 use core_graphics::display::{CGPoint, CGRect, CGSize};
 use core_graphics::path::CGPath;
-use core_text::font::CTFont;
+use core_text::font::{CTFont, CTFontRef};
+use core_text::font_descriptor::{CTFontDescriptorRef, kCTFontFeatureSettingsAttribute};
 use core_text::framesetter::CTFramesetter;
 use core_text::line::{CTLine, CTLineRef};
 use core_text::run::{CTRun, CTRunRef};
@@ -34,8 +35,8 @@ use vec1::Vec1;
 use warpui_core::fonts::GlyphId;
 use warpui_core::platform::LineStyle;
 use warpui_core::text_layout::{
-    CaretPosition, ClipConfig, Glyph, Line, Run, StyleAndFont, TextAlignment, TextBorder,
-    TextFrame, TextStyle,
+    CaretPosition, ClipConfig, FeatureSetId, Glyph, Line, Run, StyleAndFont, TextAlignment,
+    TextBorder, TextFrame, TextStyle, font_features_of,
 };
 
 use super::fonts::FontDB;
@@ -189,6 +190,72 @@ unsafe extern "C" {
     fn CTRunGetGlyphCount(run: CTRunRef) -> CFIndex;
     fn CTRunGetAdvancesPtr(run: CTRunRef) -> *const CGSize;
     fn CTRunGetAdvances(run: CTRunRef, range: CFRange, buffer: *mut CGSize);
+
+    // pytmux-792 S3 (local addition): OpenType feature settings on the run font. The
+    // `core-text` crate keeps `CTFontCreateCopyWithAttributes` private and does not declare
+    // the two OpenType keys (CTFontDescriptor.h, macOS 10.10+). `matrix` is
+    // `const CGAffineTransform *`; we only ever pass NULL (keep the font's matrix).
+    fn CTFontCreateCopyWithAttributes(
+        font: CTFontRef,
+        size: CGFloat,
+        matrix: *const c_void,
+        attributes: CTFontDescriptorRef,
+    ) -> CTFontRef;
+    static kCTFontOpenTypeFeatureTag: CFStringRef;
+    static kCTFontOpenTypeFeatureValue: CFStringRef;
+}
+
+/// pytmux-792 S3 (local addition): returns `font` carrying the run's OpenType feature
+/// settings (`font-features` / `disable-ligatures`), or `font` itself for
+/// [`FeatureSetId::NONE`] (= upstream behavior, CoreText's default features).
+///
+/// The settings go on a font descriptor as `kCTFontFeatureSettingsAttribute`: an array of
+/// `{ kCTFontOpenTypeFeatureTag: "calt", kCTFontOpenTypeFeatureValue: 0 }` dictionaries.
+/// OpenType tags (not AAT type/selector pairs) keep one vocabulary with the winit/HarfBuzz
+/// path; CoreText maps them for AAT fonts itself. Size 0.0 keeps the font's size.
+fn with_font_features(font: CTFont, features: FeatureSetId) -> CTFont {
+    if features.is_none() {
+        return font;
+    }
+    let settings = font_features_of(features);
+    if settings.is_empty() {
+        return font;
+    }
+    let (tag_key, value_key, settings_key) = unsafe {
+        (
+            CFString::wrap_under_get_rule(kCTFontOpenTypeFeatureTag),
+            CFString::wrap_under_get_rule(kCTFontOpenTypeFeatureValue),
+            CFString::wrap_under_get_rule(kCTFontFeatureSettingsAttribute),
+        )
+    };
+    let entries: Vec<CFDictionary<CFString, CFType>> = settings
+        .iter()
+        .map(|setting| {
+            let tag = CFString::new(std::str::from_utf8(&setting.tag).unwrap_or_default());
+            let value = CFNumber::from(i64::from(setting.value));
+            CFDictionary::from_CFType_pairs(&[
+                (tag_key.clone(), tag.as_CFType()),
+                (value_key.clone(), value.as_CFType()),
+            ])
+        })
+        .collect();
+    let attributes: CFDictionary<CFString, CFType> = CFDictionary::from_CFType_pairs(&[(
+        settings_key,
+        CFArray::from_CFTypes(&entries).as_CFType(),
+    )]);
+    let descriptor = core_text::font_descriptor::new_from_attributes(&attributes);
+    unsafe {
+        let copy = CTFontCreateCopyWithAttributes(
+            font.as_concrete_TypeRef(),
+            0.0,
+            std::ptr::null(),
+            descriptor.as_concrete_TypeRef(),
+        );
+        if copy.is_null() {
+            return font;
+        }
+        CTFont::wrap_under_create_rule(copy)
+    }
 }
 
 const FOREGROUND_COLOR_KEY: &str = "foreground-color";
@@ -513,6 +580,9 @@ fn create_attributed_string(
         let cf_range = CFRange::init(utf16_start as isize, (utf16_end - utf16_start) as isize);
         let font_id = font_db.select_font(style_and_font.font_family, style_and_font.properties);
         let native_font = font_db.native_font(font_id, line_style.font_size);
+        // pytmux-792 S3 (local addition): the run's OpenType feature settings, see
+        // `with_font_features`. `NONE` returns the cached font untouched (upstream behavior).
+        let native_font = with_font_features(native_font, style_and_font.font_features);
 
         let attributes_pairs = text_style_as_cf_type_pairs(&style_and_font.style);
         unsafe {

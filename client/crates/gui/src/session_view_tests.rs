@@ -3249,10 +3249,15 @@ fn g3_a_merged_ligature_pins_the_piece_back_onto_the_grid() {
 #[test]
 fn render_row_cuts_pieces_with_row_pieces_and_guards_ascii_with_grid_run() {
     // 위 순수 함수들이 **호출부에서** 쓰이는지 — 헬퍼만 재면 호출을 지워도 통과한다.
-    let body = source_after("fn render_row(", 6000);
+    let body = source_after("fn render_row(", 12000);
+    // 떼는 칸은 정책이 정한다(`never` 의 제자리 반전이면 안 뗀다 — pytmux-792 S3 · `cut_at`).
     assert!(
-        body.contains("Self::row_pieces(&text2, run_x0, cursor_x, *probed)"),
+        body.contains("Self::row_pieces(&text2, run_x0, cut_at, *probed)"),
         "render_row 가 조각을 row_pieces 로 안 가른다 — 커서/자리표 떼기가 빠진다"
+    );
+    assert!(
+        body.contains("let cut_at = if in_place { None } else { cursor_x };"),
+        "커서 칸을 떼는 판정이 정책(제자리 반전)을 안 본다"
     );
     assert!(
         body.contains("GridRun::new(cell, cells, w)"),
@@ -3302,9 +3307,10 @@ fn font_features_setting_becomes_the_shaping_sets_and_bad_items_are_told() {
 #[test]
 fn render_row_puts_font_features_on_ascii_pieces_and_grid_run_reshapes_flat() {
     // 호출부 가드 — 묶음을 만드는 쪽만 재면 싣는 호출을 지워도 통과한다.
-    let body = source_after("fn render_row(", 9000);
+    let body = source_after("fn render_row(", 12000);
+    // 싣는 묶음은 S3 부터 정책 표가 고른다(`features` — 아래 «커서 정책» 절이 그 고르기를 잰다).
     assert!(
-        body.contains("cell = cell.with_font_features(self.font_features);"),
+        body.contains("cell = cell.with_font_features(features);"),
         "render_row 가 ASCII 조각에 font-features 를 안 싣는다"
     );
     assert!(body.contains(".with_font_features(flat)"), "다시 셰이핑 판이 리가처 끈 묶음이 아니다");
@@ -3317,6 +3323,145 @@ fn render_row_puts_font_features_on_ascii_pieces_and_grid_run_reshapes_flat() {
     // 프레임 진입의 화해 자리가 feature 도 맞춘다(설정 판·`:set` 이 먹는 길).
     let reconcile = source_after("fn reconcile_font(&mut self", 400);
     assert!(reconcile.contains("self.reconcile_font_features()"), "{reconcile}");
+}
+
+#[test]
+fn the_mac_core_text_path_puts_font_features_on_the_run_font() {
+    // ★ macOS(CoreText) 배관(pytmux-792 S3)은 이 상자(Windows)에서 컴파일되지 않는다 — 맥 파일은
+    //   `cfg(target_os = "macos")` 안이다. 그래서 **어느 OS 에서나** 원문으로 배선을 잰다: 묶음이
+    //   글꼴 서술자의 `kCTFontFeatureSettingsAttribute`(OpenType 태그·값 사전)로 가고, 그 글꼴이
+    //   런의 글꼴 자리(`kCTFontAttributeName`)에 앉는가. 실제 셰이핑은 맥 CI 의
+    //   `font_features_go_on_a_copy_of_the_run_font_and_keep_its_size` 가 잰다.
+    const MAC: &str = include_str!("../../warpui/src/platform/mac/text_layout.rs");
+    let at = MAC.find("fn with_font_features(").expect("맥 경로에 with_font_features 가 없다");
+    let body: String = MAC[at..].chars().take(2600).collect();
+    for want in [
+        "font_features_of(features)",
+        "kCTFontOpenTypeFeatureTag",
+        "kCTFontOpenTypeFeatureValue",
+        "kCTFontFeatureSettingsAttribute",
+        "core_text::font_descriptor::new_from_attributes(&attributes)",
+        "CTFontCreateCopyWithAttributes(",
+    ] {
+        assert!(body.contains(want), "맥 with_font_features 에 «{want}» 가 없다");
+    }
+    // 호출부 — 런 글꼴을 고른 바로 그 자리에서 묶음을 싣고, 그 글꼴을 속성으로 단다.
+    let at = MAC.find("fn create_attributed_string(").expect("create_attributed_string 이 없다");
+    let call: String = MAC[at..].chars().take(4000).collect();
+    let wired = "let native_font = with_font_features(native_font, style_and_font.font_features);";
+    assert!(call.contains(wired), "맥 create_attributed_string 이 런의 font-features 를 안 싣는다");
+    let set = call.find(wired).unwrap();
+    let attach = call.find("set_attribute(cf_range, kCTFontAttributeName, &native_font)").expect("글꼴 속성");
+    assert!(set < attach, "묶음을 실은 글꼴이 아니라 실기 전 글꼴을 런에 단다");
+}
+
+// ── pytmux-792 S3: 커서 아래 리가처(`disable-ligatures never|cursor|always`) ──────────────
+//
+// 정책 표 자체는 base(`font_features::run_shaping`)가 잰다. 여기서 재는 것은 GUI 의 몫 셋 —
+// ⑴ 런의 칸 범위로 «커서가 이 런에 있나» 를 옳게 가르나(`run_plan`) ⑵ **호출부**가 그 답으로
+// 묶음을 고르고 떼기를 정하나(원문) ⑶ 그린 프레임에서 `cursor` 는 커서 칸을 떼고 `never` 는
+// 안 떼고 제자리 반전 판을 한 벌 더 칠하나(양성 — 그림의 조각).
+
+#[test]
+fn the_cursor_run_is_the_one_shaped_flat_under_cursor() {
+    use base::font_features::{CursorCut, LigaturePolicy};
+    // 한 줄에 런 셋: [0,4) · [4,9) · [9,12). 커서(깜빡임 무관 자리)는 6 — 가운데 런.
+    let runs = [(0, 4), (4, 9), (9, 12)];
+    let plan = |policy, lig: Option<u16>, block: Option<u16>| -> Vec<(bool, CursorCut)> {
+        runs.iter()
+            .map(|&(a, b)| {
+                let s = SessionView::run_plan(policy, a, b, lig, block);
+                (s.flat, s.cursor)
+            })
+            .collect()
+    };
+    // `cursor`: 커서가 선 런**만** 리가처 없이 — 모양이 막대·밑줄이어도(채운 네모가 아니어도).
+    assert_eq!(
+        plan(LigaturePolicy::Cursor, Some(6), None),
+        vec![(false, CursorCut::None), (true, CursorCut::None), (false, CursorCut::None)]
+    );
+    // 채운 네모면 그 런의 칸을 뗀다(종전 반전 그림).
+    assert_eq!(plan(LigaturePolicy::Cursor, Some(6), Some(6))[1], (true, CursorCut::Split));
+    // 런 경계: 끝 칸은 **다음** 런의 것이다(4 는 둘째 런 · 9 는 셋째 런).
+    assert_eq!(plan(LigaturePolicy::Cursor, Some(4), None)[0].0, false);
+    assert_eq!(plan(LigaturePolicy::Cursor, Some(4), None)[1].0, true);
+    assert_eq!(plan(LigaturePolicy::Cursor, Some(9), None)[2].0, true);
+    // 깜빡임의 «안 보임» 반주기(채운 네모 칸이 없다)에도 그 런은 여전히 리가처 없이 — 모양이 안 깜빡인다.
+    assert_eq!(plan(LigaturePolicy::Cursor, Some(6), None)[1].0, true);
+    // `always`: 모든 런. `never`: 아무 런도 아니고, 채운 네모는 제자리 반전.
+    assert!(plan(LigaturePolicy::Always, None, None).iter().all(|(flat, _)| *flat));
+    assert!(plan(LigaturePolicy::Never, Some(6), Some(6)).iter().all(|(flat, _)| !*flat));
+    assert_eq!(plan(LigaturePolicy::Never, Some(6), Some(6))[1].1, CursorCut::InPlace);
+    // 커서가 이 줄에 없으면 `cursor` 는 아무것도 안 끈다(회귀 0 — 커서 없는 줄은 종전 그대로).
+    assert!(plan(LigaturePolicy::Cursor, None, None).iter().all(|(flat, cut)| !*flat && *cut == CursorCut::None));
+}
+
+#[test]
+fn render_row_takes_the_feature_set_and_the_cut_from_the_policy_table() {
+    // 호출부 가드 — 표·`run_plan` 만 재면 그 답을 버리는 호출부가 초록으로 지나간다.
+    let body = source_after("fn render_row(", 12000);
+    for want in [
+        "base::font_features::LigaturePolicy::parse(&self.config.disable_ligatures)",
+        "Self::run_plan(policy, run_x0, cx, lig_cursor_x, cursor_x)",
+        "let features = if shaping.flat { self.font_features_flat } else { self.font_features };",
+        "cell = cell.with_font_features(features);",
+        "shaping.cursor == base::font_features::CursorCut::InPlace",
+        "CursorInPlace::new(cell, inverted, x, w, cursor_color)",
+    ] {
+        assert!(body.contains(want), "render_row 에 «{want}» 가 없다");
+    }
+    // 정책이 보는 커서 자리는 **깜빡임 무관**(`cursor_place`)이고 줄마다 그 줄의 칸만 넘긴다.
+    let call = source_after("let lig_cursor = ", 700);
+    assert!(call.contains("self.cursor_place()"), "{call}");
+    assert!(call.contains("lig_cursor.filter(|(_, cy)| *cy as usize == y)"), "{call}");
+    let blink = source_after("fn cursor_cell(&self)", 300);
+    assert!(blink.contains("self.cursor_place()"), "깜빡임 판정이 자리 판정과 갈라졌다: {blink}");
+    // 제자리 반전 판은 커서 칸 사각형으로 잘린 층에 칠한다.
+    let paint = source_after("impl Element for CursorInPlace {", 2400);
+    assert!(paint.contains("ClipBounds::BoundedBy(bounds)"), "{paint}");
+    assert!(paint.contains("self.inverted.paint(origin, ctx, app)"), "{paint}");
+}
+
+/// `a->b` 한 줄 + 채운 네모 커서를 `>` 칸에 두고 그린 조각(글자, 색).
+fn painted_ligature_row(policy: &'static str) -> Vec<(String, ColorU)> {
+    let screen: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "screen", "pane": 1,
+        "rows": [[["x a->b", {}]]], "cursor": [4, 0], "wrap": [], "top": 0
+    }))
+    .unwrap();
+    painted_scene_setup(
+        vec![layout_one_pane(), screen],
+        &[],
+        move |view| {
+            view.config.cursor_style = "block".into();
+            view.config.disable_ligatures = policy.into();
+            // 칸너비를 잰 뒤의 프레임(제자리 반전은 잰 칸너비로 칸 사각형을 짓는다).
+            view.cell_px.set(Some((8.0, 16.0)));
+        },
+        |scene| scene.painted_texts().map(|t| (t.text.clone(), t.color)).collect(),
+    )
+}
+
+#[test]
+fn cursor_policy_cuts_the_cursor_cell_and_never_paints_it_in_place() {
+    // `cursor`(기본)·`always`: 커서 칸 `>` 가 제 조각 — 그 칸에서 리가처가 끊긴다(종전 그림).
+    for policy in ["cursor", "always"] {
+        let painted = painted_ligature_row(policy);
+        assert!(
+            painted.iter().any(|(t, _)| t == ">"),
+            "{policy}: 커서 칸이 제 조각이 아니다: {:?}",
+            painted.iter().map(|(t, _)| t).collect::<Vec<_>>()
+        );
+    }
+    // `never`: 안 뗀다 — `->` 가 한 조각에 남고(리가처 문맥 유지), **같은 조각이 두 번** 칠해진다
+    // (평소 색 + 커서 칸으로 잘린 반전 판). 반전 판의 글자색은 바탕색이다(SGR 반전과 같은 규칙).
+    let painted = painted_ligature_row("never");
+    let texts: Vec<&String> = painted.iter().map(|(t, _)| t).collect();
+    assert!(!painted.iter().any(|(t, _)| t == ">"), "never 인데 커서 칸을 뗐다: {texts:?}");
+    let whole: Vec<&(String, ColorU)> = painted.iter().filter(|(t, _)| t.contains("a->b")).collect();
+    assert_eq!(whole.len(), 2, "never 의 제자리 반전 판이 한 벌 더 안 칠해졌다: {texts:?}");
+    assert_ne!(whole[0].1, whole[1].1, "두 벌이 같은 색이다 — 반전 판이 아니다");
+    assert_eq!(whole[1].1, canvas_bg(), "반전 판의 글자색이 바탕색이 아니다");
 }
 
 // ── 글자 크기 배율(§10-21ⓐ) ──────────────────────────────────────────────────
@@ -12880,6 +13025,61 @@ fn the_fullscreen_action_leaves_a_request_not_a_state() {
     assert!(view.fullscreen_requested_for_test(), "요청이 안 남았다");
 }
 
+// ── 새 OS 창(pytmux-794 S4) ────────────────────────────────────────────────────
+
+/// 창 조합키 — 모든 OS `Ctrl+Shift+N`(맥은 `Cmd+N` 도)이 `NewOsWindow` 가 되고, 이웃 조합은 **패널로**
+/// 간다(`Ctrl+N` = ^N · `Alt+N`). 판정은 `base::multi_window::is_new_window_chord` 한 곳이다.
+/// 뮤테이션: `keydown_action` 의 그 갈래를 지우면 첫 단언이 떨어진다.
+#[test]
+fn ctrl_shift_n_asks_for_a_new_os_window_and_its_neighbours_reach_the_pane() {
+    use warpui::keymap::Keystroke;
+    let ks = |key: &str, ctrl: bool, shift: bool, alt: bool, cmd: bool| Keystroke {
+        ctrl,
+        alt,
+        shift,
+        cmd,
+        meta: false,
+        key: key.to_owned(),
+    };
+    for key in ["N", "n"] {
+        assert!(
+            matches!(
+                SessionView::keydown_action(&ks(key, true, true, false, false), ""),
+                Some(ViewAction::Act(base::Action::NewOsWindow))
+            ),
+            "Ctrl+Shift+{key} 가 새 창이 아니다"
+        );
+    }
+    let cmd_n = SessionView::keydown_action(&ks("n", false, false, false, true), "");
+    if cfg!(target_os = "macos") {
+        assert!(matches!(cmd_n, Some(ViewAction::Act(base::Action::NewOsWindow))), "맥 Cmd+N 이 새 창이 아니다");
+    } else {
+        // 맥 밖의 Super+N 은 종전대로 Alt 로 패널에 간다(`cmd-as-alt`).
+        assert!(matches!(cmd_n, Some(ViewAction::RawKey(Key::Char('n'), m)) if m.alt), "{cmd_n:?}");
+    }
+    for (key, ctrl, alt) in [("n", true, false), ("n", false, true), ("N", true, true)] {
+        let got = SessionView::keydown_action(&ks(key, ctrl, key == "N", alt, false), "");
+        assert!(matches!(got, Some(ViewAction::RawKey(..))), "{key} ctrl={ctrl} alt={alt} 가 패널로 안 갔다: {got:?}");
+    }
+}
+
+/// 팔레트 `new-os-window` 가 **새 창 요청 한 번**을 남긴다 — 창을 쥔 자리(`handle_action`)가 그 요청을
+/// `multi_window::open_new` 로 연다(그 배선은 `multi_window::tests` 의 원문 오라클이 쥔다).
+/// 뮤테이션: `apply_action` 의 `NewOsWindow` 갈래를 지우면 떨어진다.
+#[test]
+fn the_new_os_window_palette_entry_leaves_a_request() {
+    let (mut view, tx, _sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    assert!(!view.new_window_requested_for_test());
+    let mut keys = colon_typed("new-os-window");
+    keys.push((Key::Enter, Mods::NONE));
+    for (key, mods) in keys {
+        view.handle_key(key, mods);
+    }
+    assert!(view.new_window_requested_for_test(), "팔레트에서 골랐는데 새 창 요청이 안 남았다");
+}
+
 // ── 우클릭은 메뉴를 열지 않는다(pytmux-689 · 사용자 지시 2026-12-01) ─────────────
 //
 // 종전에는 메뉴로 가는 두 번째 입구였다(§10-21ⓕ3). 지금 메뉴는 F10 · `prefix Enter` 로만 열리고,
@@ -18308,6 +18508,92 @@ fn the_canvas_overlay_is_handed_the_image_draws() {
 
 // ── pytmux-795 S3 · 맥 텍스트 영역 모형 배선 ─────────────────────────────────────
 
+/// pytmux-795 S4 — ★ 호출부 오라클: `pump` 가 글이 바뀌면 낭독기에 값 통지를, 삽입점만
+/// 움직이면 선택 통지를 보내고, **같은 화면이면 아무것도** 안 보낸다. 칸 자리
+/// (`accessibilityFrameForRange:` 의 재료)도 패널 안쪽 자리에서 싣는다.
+/// 시험 판에는 키 창이 없다(`active_window() == None`) — 그때는 각 창이 알린다(`should_publish`).
+/// 박자(250ms)는 `a11y_clock` 을 1초씩 뒤로 밀어 넘긴다 — «안 보냈다» 가 박자 탓이 아니게.
+/// 뮤테이션: `pump` 의 `publish_text_area` 호출을 지우면 · `text_area_geometry` 가 `None` 을 주면 ·
+/// 패널 자리(`pane_rect`)를 빼면 · 변화 비교 없이 늘 알리면 떨어진다.
+/// ⚠ AppKit 에 실제로 가는 길(`host_view.m`)과 VoiceOver 청취는 여기서 못 잰다.
+#[test]
+fn pump_notifies_the_screen_reader_only_when_the_text_area_changes() {
+    use warpui::platform::WindowStyle;
+
+    let screen = |rows: serde_json::Value, cursor: [u16; 2]| -> ServerMessage {
+        serde_json::from_value(serde_json::json!({
+            "t": "screen", "pane": 1, "rows": rows, "cursor": cursor, "wrap": [], "top": 0
+        }))
+        .unwrap()
+    };
+    // 패널을 (2, 1) 에 둔다 — 칸 자리가 패널 안쪽 자리를 더하는지 보이게.
+    let layout: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 6, "active": 1,
+        "panes": [{"id": 1, "x": 2, "y": 1, "w": 70, "h": 4, "title": "sh", "active": true}]
+    }))
+    .unwrap();
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        crate::a11y_text_area::clear_for_test();
+        for msg in [layout, screen(serde_json::json!([[["$ l", {}]]]), [3, 0])] {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        let (_window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        app.update(move |ctx| {
+            handle.update(ctx, |view, vctx| {
+                let me = vctx.window_id();
+                let both = base::a11y_text::Change { value: true, selection: true };
+                view.pump(vctx);
+                assert_eq!(
+                    crate::a11y_text_area::take_posted(),
+                    vec![(me, both)],
+                    "첫 모형을 낭독기에 알리지 않았다"
+                );
+                // 같은 화면 — 박자가 지나도 아무것도 안 보낸다.
+                view.note_cell_size(8.0, 16.0);
+                view.note_canvas_for_test(4.0, 30.0, 800.0, 600.0);
+                view.a11y_clock -= std::time::Duration::from_secs(1);
+                view.pump(vctx);
+                assert_eq!(crate::a11y_text_area::take_posted(), vec![], "같은 화면인데 또 알렸다");
+                // 칸 자리 = 캔버스 자리 + 패널 안쪽 자리(2, 1) × 칸.
+                let (cw, ch) = view.cell_px.get().expect("칸 크기");
+                let cv = view.canvas_px.get().expect("캔버스 자리");
+                assert_eq!(
+                    crate::a11y_text_area::current_geometry(),
+                    Some(base::a11y_text::CellGeometry {
+                        left: f64::from(cv.left + 2.0 * cw),
+                        top: f64::from(cv.top + ch),
+                        cell_w: f64::from(cw),
+                        cell_h: f64::from(ch),
+                    }),
+                    "칸 자리가 패널 첫 칸이 아니다"
+                );
+                // 글이 바뀌었다 → 값(과 삽입점).
+                tx.send(LinkEvent::Message(Box::new(screen(serde_json::json!([[["$ ls", {}]]]), [4, 0]))))
+                    .unwrap();
+                view.a11y_clock -= std::time::Duration::from_secs(1);
+                view.pump(vctx);
+                assert_eq!(
+                    crate::a11y_text_area::take_posted(),
+                    vec![(me, both)],
+                    "글이 바뀌었는데 알리지 않았다"
+                );
+                // 삽입점만 움직였다 → 선택 통지만.
+                tx.send(LinkEvent::Message(Box::new(screen(serde_json::json!([[["$ ls", {}]]]), [1, 0]))))
+                    .unwrap();
+                view.a11y_clock -= std::time::Duration::from_secs(1);
+                view.pump(vctx);
+                assert_eq!(
+                    crate::a11y_text_area::take_posted(),
+                    vec![(me, base::a11y_text::Change { value: false, selection: true })],
+                    "삽입점만 움직였는데 값까지 알렸다(또는 안 알렸다)"
+                );
+            });
+        });
+    });
+}
+
 /// pytmux-795 S3 — `pump` 가 활성 패널의 보이는 글을 텍스트 영역 모형으로 내놓는다(맥 호스트
 /// 뷰가 `accessibilityValue`·줄 ↔ 위치를 거기서 답한다). 판이 뜨면 거둬들인다(`None` → 상류 동작).
 /// 뮤테이션: `pump` 의 `publish` 호출을 지우면 · `text_area_model` 의 판 판정을 지우면 · 커서를 안 넘기면 떨어진다.
@@ -18318,7 +18604,7 @@ fn pump_publishes_the_active_pane_text_area() {
 
     warpui::App::test((), |mut app| async move {
         let (mut view, tx, _sent) = harness();
-        crate::a11y_text_area::publish(None);
+        crate::a11y_text_area::clear_for_test();
         // 커서는 (열 0, 행 1) — 삽입점이 글 머리(0)도 끝(19)도 아닌 둘째 줄 머리(5)여야 한다.
         let screen: ServerMessage = serde_json::from_value(serde_json::json!({
             "t": "screen", "pane": 1,

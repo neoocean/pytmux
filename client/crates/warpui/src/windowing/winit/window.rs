@@ -1497,6 +1497,12 @@ fn create_window(
         window_attributes.window_icon = icon.as_ref().ok().cloned();
         window_attributes = window_attributes.with_taskbar_icon(icon.ok());
 
+        // pytmux-790 S3 (PROVENANCE §1): a pinned window is the quick terminal's drop-down —
+        // keep it off the taskbar like the macOS `Pin` panel is kept out of the Dock's window list.
+        if window_options.style == WindowStyle::Pin {
+            window_attributes = window_attributes.with_skip_taskbar(true);
+        }
+
         // This is to make sure the bounds the caller is requesting intersects with any of the
         // monitors. We only do this on Windows b/c Windows happily renders a window outside of any
         // monitor, whereas Linux window managers automatically correct this.
