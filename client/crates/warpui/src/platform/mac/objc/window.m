@@ -90,11 +90,20 @@ NSNumber *previouslyActiveAppPID;
 @interface PreviousStateHelper : NSObject
 @end
 
+// pytmux (client/PROVENANCE.md section 1 -- pytmux-790): "is the frontmost app us?" is asked by
+// process id, not bundle id. Upstream compared `bundleIdentifier`s, but an unbundled binary (the
+// bare `pytmux-gui` from the release zip, run as `pytmux-gui --quick`) has none, and
+// `[nil isEqualToString:nil]` is NO -- so hiding the quick panel never handed focus back to the
+// app the user came from: our windowless accessory app stayed frontmost and keystrokes went
+// nowhere (measured on a real Mac 2026-12-08; inside a .app bundle it worked).
+static BOOL pytmux_is_current_app(NSRunningApplication *app) {
+    return app != nil && app.processIdentifier == [[NSProcessInfo processInfo] processIdentifier];
+}
+
 @implementation PreviousStateHelper
 + (NSNumber *)storePreviousState {
     NSRunningApplication *runningApp = [[NSWorkspace sharedWorkspace] frontmostApplication];
-    NSString *bundleIdentifier = runningApp.bundleIdentifier;
-    if ([bundleIdentifier isEqualToString:[[NSBundle mainBundle] bundleIdentifier]]) {
+    if (runningApp == nil || pytmux_is_current_app(runningApp)) {
         return nil;
     } else {
         return @(runningApp.processIdentifier);
@@ -1105,8 +1114,7 @@ void hide_window(WarpWindow<WarpWindowProtocol> *window) {
     //    We only want to focus the previous app if the window was hidden while our app is active.
     // 2. The window was hidden because a modal popped up. We don't want to hide the modal.
     NSWindow *activeWindow = [[NSApplication sharedApplication] keyWindow];
-    if ([runningApp.bundleIdentifier isEqualToString:[[NSBundle mainBundle] bundleIdentifier]] &&
-        ![activeWindow isModalPanel]) {
+    if (pytmux_is_current_app(runningApp) && ![activeWindow isModalPanel]) {
         [PreviousStateHelper activatePreviousState:previouslyActiveAppPID];
     }
     previouslyActiveAppPID = nil;

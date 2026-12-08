@@ -33,6 +33,24 @@ async def test_importing_pops_no_color_so_capture_stays_colored():
         os.environ.pop("NO_COLOR", None)
 
 
+async def test_importing_turns_off_auto_shell_integration():
+    # 촬영 서버의 패널 셸에 통합이 자동으로 실리면(pytmux-791) 위로 굴린 장면마다
+    # 스티키 바가 서고, 블록 요약 컷이 셸 갈아타기 줄을 블록으로 세며 실행 머신의
+    # 실 경로를 공개 그림에 굽는다(2026-12-08 playground 실측).
+    old = os.environ.get("PYTMUX_SHELL_INTEGRATION")
+    os.environ["PYTMUX_SHELL_INTEGRATION"] = "1"
+    try:
+        sys.modules.pop("gen_screenshots", None)
+        importlib.import_module("gen_screenshots")
+        from pytmuxlib.blocks import launch
+        assert not launch.enabled(object()), "촬영 서버에 셸 통합 자동 주입이 켜져 있다"
+    finally:
+        if old is None:
+            os.environ.pop("PYTMUX_SHELL_INTEGRATION", None)
+        else:
+            os.environ["PYTMUX_SHELL_INTEGRATION"] = old
+
+
 async def test_a_real_color_survives_the_chrome_exclusion():
     gen_screenshots = importlib.import_module("gen_screenshots")
     path = _write_svg('<svg><rect fill="#0178d4"/><text fill="#ff5f57">x</text></svg>')

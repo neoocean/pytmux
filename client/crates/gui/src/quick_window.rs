@@ -567,4 +567,25 @@ mod tests {
             assert!(view.contains(needle), "session_view.rs 배선이 빠졌다: `{needle}`");
         }
     }
+
+    /// 맥 판이 퀵 창을 숨길 때 «앞 앱이 우리인가» 를 **프로세스 id** 로 묻는다(PROVENANCE §1 ·
+    /// 2026-12-08 맥 실기 확인). 상류는 번들 id 를 견줬는데, 번들 없는 낱 이진은 그것이 `nil` 이라
+    /// `[nil isEqualToString:nil]` = NO — 숨겨도 원래 앱에 포커스가 안 돌아가 키가 허공으로 갔다
+    /// (실측: Finder → 보이기 → 숨기기 뒤에도 frontmost 가 `pytmux-gui`). 앞 앱을 재는 하네스가 시험에는
+    /// 없어 원문으로 잰다. 뮤테이션: `hide_window` 의 조건을 상류 줄로 되돌리면 운다.
+    #[test]
+    fn the_upstream_hands_focus_back_by_process_id() {
+        let m = include_str!("../../warpui/src/platform/mac/objc/window.m").replace("\r\n", "\n");
+        for needle in [
+            "static BOOL pytmux_is_current_app(NSRunningApplication *app) {\n    return app != nil && app.processIdentifier == [[NSProcessInfo processInfo] processIdentifier];",
+            "if (runningApp == nil || pytmux_is_current_app(runningApp)) {\n        return nil;",
+            "if (pytmux_is_current_app(runningApp) && ![activeWindow isModalPanel]) {\n        [PreviousStateHelper activatePreviousState:previouslyActiveAppPID];",
+        ] {
+            assert!(m.contains(needle), "window.m 에서 빠졌다: `{needle}`");
+        }
+        assert!(
+            !m.contains("isEqualToString:[[NSBundle mainBundle] bundleIdentifier]"),
+            "번들 id 비교가 돌아왔다 — 번들 없는 이진에서 퀵 창을 숨겨도 포커스가 안 돌아간다"
+        );
+    }
 }

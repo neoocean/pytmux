@@ -345,6 +345,16 @@ pub static EN: &[(&str, &str)] = &[
     ("setting\u{0004}퀵 터미널 위치", "Quick terminal position"),
     ("setting\u{0004}퀵 터미널 크기(%)", "Quick terminal size (%)"),
     ("setting\u{0004}퀵 터미널 자동 숨김", "Quick terminal auto-hide"),
+    // 보안 키보드 입력(pytmux-794 S1) — GUI 만의 줄(정본에 짝이 없다 · `NO_CANON_LABEL`). 설정 판의
+    //   줄 이름은 `SETTING_LABELS` 의 글 그대로라 메뉴 줄(«보안 키보드 입력 (macOS)» · 띄어쓰기 있음)과
+    //   열쇠가 다르다 — 그 줄만 있고 이 줄이 없어서 영어 화면의 설정 판에 한국어로 남았다(2026-12-08 맥 실측).
+    ("setting\u{0004}보안 키보드 입력(macOS)", "Secure Keyboard Entry (macOS)"),
+    // Claude 범주의 «열기» 줄 셋 — 정본 영어는 `pytmuxlib/spec/i18n_modules.json` 의 `setting.*` 에 있다
+    //   (기능 카탈로그라 `i18n_core.json` 만 읽는 정본 대조 픽스처가 못 본다). 영어 화면에서 한국어로
+    //   남던 것을 `config::tests::every_setting_label_has_an_english_name` 이 잡았다(2026-12-08).
+    ("setting\u{0004}Claude 설정…", "Claude settings…"),
+    ("setting\u{0004}Claude 모델/컨텍스트…", "Claude model/context…"),
+    ("setting\u{0004}Claude 토큰 사용량…", "Claude token usage…"),
     ("setting\u{0004}입력 동기화", "Synchronize input"),
     ("setting\u{0004}활동 모니터", "Activity monitor"),
     ("setting\u{0004}벨 모니터", "Bell monitor"),

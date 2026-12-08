@@ -1637,3 +1637,26 @@ fn the_quick_rows_change_the_live_config_too() {
     let (next, _) = set_number(KEY_SIZE, 400.0, &now).expect("크기는 숫자 줄이다");
     assert_eq!(next.quick.size_pct, crate::quick_terminal::SIZE_HI, "범위 밖은 자른다");
 }
+
+/// 설정 판의 줄 이름은 **전부** 영어 이름이 있다 — 정본에 짝이 없는 GUI 만의 줄까지(pytmux-794).
+///
+/// 정본 대조(`proto/tests/setting_label_conformance.rs` 의 `the_english_side_matches_canon_too`)는
+/// 정본에 영어 이름이 있는 줄만 잰다 — `NO_CANON_LABEL` 줄(글꼴·커서·퀵 터미널·보안 키보드 입력 …)은
+/// 거기서 건너뛰므로, 그 줄의 번역이 빠져도 아무 시험도 안 울었다. 실제로 `secure-keyboard-entry`
+/// 가 영어 화면의 설정 판에 «보안 키보드 입력(macOS)» 로 남았다(2026-12-08 맥 실측). 여기서는 표의
+/// **모든** 줄을 영어 로케일로 비춰 한글이 남은 줄을 센다. 뮤테이션: `en_core.rs` 에서 그 줄의
+/// `setting\u{0004}…` 번역을 지우면 운다.
+#[test]
+fn every_setting_label_has_an_english_name() {
+    let is_hangul =
+        |c: char| ('\u{AC00}'..='\u{D7A3}').contains(&c) || ('\u{3131}'..='\u{318E}').contains(&c);
+    // 이 스레드에만 건다 — 전역을 뒤집으면 형제 시험이 남의 로케일에서 단언한다.
+    let en = crate::i18n::locale_guard("en");
+    let untranslated: Vec<String> = SETTING_LABELS
+        .iter()
+        .filter(|(key, _)| setting_label(key).chars().any(is_hangul))
+        .map(|(key, ko)| format!("{key} ({ko})"))
+        .collect();
+    drop(en);
+    assert!(untranslated.is_empty(), "영어 화면에 한국어로 남는 설정 줄: {}", untranslated.join(", "));
+}

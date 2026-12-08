@@ -707,3 +707,45 @@ fn font_features_go_on_a_copy_of_the_run_font_and_keep_its_size() -> Result<()> 
     );
     Ok(())
 }
+
+/// pytmux-792 S3 (local addition, measured on a real Mac 2026-12-08): the feature settings
+/// actually reach CoreText. The Menlo test above cannot show that — Menlo has no ligatures, so
+/// "one glyph per character" holds whether or not the settings are applied. Helvetica ships with
+/// every macOS and ligates "fi" by default, so switching `liga` off must split it into two glyphs.
+/// Mutation (run on the Mac): send every setting value as 1 in `with_font_features` — a copy is
+/// still made, so the Menlo test above stays green, and the second assertion here fails.
+#[test]
+fn font_features_reach_core_text_and_switch_a_real_ligature_off() -> Result<()> {
+    use warpui_core::text_layout::{FontFeatureSetting, intern_font_features};
+
+    let mut font_db = FontDB::new();
+    let helvetica = font_db.load_from_system("Helvetica")?;
+    let glyphs = |features: FeatureSetId| {
+        let text = "fi";
+        let line = layout_line(
+            text,
+            LineStyle {
+                font_size: 16.0,
+                line_height_ratio: 1.2,
+                baseline_ratio: DEFAULT_TOP_BOTTOM_RATIO,
+                fixed_width_tab_size: None,
+            },
+            &[(
+                0..text.chars().count(),
+                StyleAndFont::new(helvetica, Properties::default(), TextStyle::new())
+                    .with_font_features(features),
+            )],
+            &font_db,
+            ClipConfig::default(),
+        );
+        line.runs.iter().map(|run| run.glyphs.len()).sum::<usize>()
+    };
+    // Control: without settings CoreText ligates (otherwise this font proves nothing here).
+    assert_eq!(glyphs(FeatureSetId::NONE), 1, "Helvetica no longer ligates \"fi\" by default");
+    let liga_off = intern_font_features(&[FontFeatureSetting {
+        tag: *b"liga",
+        value: 0,
+    }]);
+    assert_eq!(glyphs(liga_off), 2, "`liga=0` did not reach CoreText");
+    Ok(())
+}
