@@ -215,6 +215,9 @@ class _NativeBase:
         self.on_overwrite = None
         # 역스크롤(RI 가 영역 맨 윗줄에서 · SD)을 알리는 훅 ``(top, bottom, n)`` — 화면 줄.
         self.on_scroll_down = None
+        # 카운터를 안 올리는 영역 안 위로 밀기(DL — 커서 줄 ~ 영역 바닥)를 알리는 훅
+        # ``(top, bottom, n)`` — 화면 줄. IL 은 같은 범위의 역스크롤이라 ``on_scroll_down`` 을 탄다.
+        self.on_scroll_up_region = None
         self.reset()
         self.mode = set(_DEFAULT_MODE)
         self.margins = None
@@ -693,6 +696,9 @@ class _NativeBase:
                 if y + count <= bottom and y in self.buffer:
                     self.buffer[y + count] = self.buffer[y]
                 self.buffer.pop(y, None)
+            if self.on_scroll_down is not None:      # 그림 배치도 함께 내린다(pytmux-793)
+                self.on_scroll_down(self.cursor.y, bottom,
+                                    min(count, bottom - self.cursor.y + 1))
             self.carriage_return()
 
     def delete_lines(self, count=None) -> None:
@@ -713,6 +719,9 @@ class _NativeBase:
                     #    `insert_lines` 는 내림차순이라 대상 행을 먼저 pop 하고
                     #    지나가므로 같은 손이 없다.
                     self.buffer.pop(y, None)
+            if self.on_scroll_up_region is not None:  # 그림 배치도 함께 올린다(pytmux-793)
+                self.on_scroll_up_region(self.cursor.y, bottom,
+                                         min(count, bottom - self.cursor.y + 1))
             self.carriage_return()
 
     # ── 삽입/삭제/소거(문자) ────────────────────────────────────────────────
@@ -728,6 +737,9 @@ class _NativeBase:
                 line[x + count] = line[x]
             line.pop(x, None)
         self._break_row_edge(line)   # 화면 밖으로 뒤칸이 밀려난 앞칸
+        # 그 줄 전체를 덮인 것으로 알린다(tmux 의 ICH 는 ``image_redraw_area(0, cy, sx, 1)`` —
+        # 그 줄에 걸친 sixel 을 지운다 · kitty 배치는 훅이 안 건드린다 · pytmux-793).
+        self._report_erased(self.cursor.y, self.cursor.y + 1, 0, self.columns)
 
     def delete_characters(self, count=None) -> None:
         self.dirty.add(self.cursor.y)
@@ -744,6 +756,7 @@ class _NativeBase:
             else:
                 line.pop(x, None)
         self._break_row_edge(line)   # 오른쪽이 비면서 뒤칸을 잃은 앞칸
+        self._report_erased(self.cursor.y, self.cursor.y + 1, 0, self.columns)   # ICH 와 같다
 
     # BCE: 소거 셀 속성은 배경/전경/반전만 보존(글자 장식은 버림) — model._BCEMixin.
     def _erase_char(self) -> Char:

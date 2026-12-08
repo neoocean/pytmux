@@ -20,8 +20,10 @@
    · GUI 클라는 **바뀌지 않는다**(와이어·픽스처·패리티 래칫 불변 — 옛 GUI 도 그대로 그린다).
    · 원격 보기는 상류 서버가 이미 풀어 보낸 배치를 중계하므로 하류도 그대로다.
    · 접힌 패널은 원본 행 좌표의 배치라 ``serverio._fold_img_wire`` 의 숨김·옮김을 그대로 탄다.
-   대가: 셀 글자(``U+10EEEE``)는 글 행에 그대로 실린다 — GUI 는 그림을 글 **위에**(``z >= 0``)
-   그리므로 불투명 그림이면 가려진다(투명 픽셀 아래로는 글리프가 비칠 수 있다 — 남은 일).
+   글리프: 살아 있는 가상 배치로 풀리는 칸은 서버가 클라에 **빈칸**(바탕은 그대로)으로 보낸다
+   (``Pane._serialize_row`` ← ``ImageEngine.placeholder_blanks``) — 투명 그림·``z<0`` 그림 아래로
+   사설 영역 글리프가 비치지 않는다. 격자(스크롤백·재시작 영속·``capture-pane``)의 셀은 그대로다.
+   원격 보기는 상류가 이미 비운 행을 중계하고, 접힘은 같은 ``_serialize_row`` 를 탄다.
 
 ★ **맞춤(fit)**: 가상 배치의 상자(``cols × rows`` 칸) 안에 그림을 **종횡비를 지켜 맞추고 가운데에**
    둔다(kitty 와 같다). 칸 경계를 그림 픽셀로 옮긴 값을 반올림해 쓰므로 이웃 구간 사이에 틈이 없다.
@@ -137,7 +139,8 @@ def scan_line(line, columns: int) -> list:
 
     ``line`` = 열 → 셀(``.data``·``.fg``·``.ul_color``) 매핑(격자의 희소 dict). 플레이스홀더가 없는
     행은 값들을 한 번 훑고 빈 목록이다."""
-    xs = sorted(x for x, c in line.items()
+    items = line.items() if hasattr(line, "items") else enumerate(line)   # 목록 행(미리보기 빈 행)
+    xs = sorted(x for x, c in items
                 if 0 <= x < columns and c.data.startswith(PLACEHOLDER))
     out = []
     prev = None                       # 바로 왼쪽 칸의 결과(이어질 때만 쓴다)

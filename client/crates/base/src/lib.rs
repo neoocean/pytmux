@@ -33,6 +33,7 @@ pub mod crash;
 pub mod diag;
 pub mod editor;
 pub mod edge_scroll;
+pub mod font_features;
 pub mod hooks;
 pub mod i18n;
 pub mod ime_badge;

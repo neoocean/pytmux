@@ -26,6 +26,8 @@ ESCAPE/SHARP/CSI_TABLE — 구 pyte.Stream 테이블과 바이트 동일)을 쓴
 내보내, 호출부(Pane 류)가 메인/대체 Screen 객체를 스왑하게 한다(model._ALT_RE 라우팅
 대체). DCS(`ESC P … ST`)는 pyte 가 본문을 출력으로 흘리는 것과 달리 **소비(드롭)**한다. 예외: ``dcs_hook`` 이 꽂혀 있으면 sixel(DCS ``q``)
 본문만 그 훅의 sink 로 흘린다(pytmux-793 S4 — 화면에는 여전히 아무것도 안 찍힌다).
+tmux 통과 봉투(``ESC P tmux; … ST``)는 알맹이가 그림 시퀀스(APC ``G``·DCS ``q``)일 때만 벗겨
+이 파서에 다시 먹인다(``_PT_INTRO`` 주석 · pytmux-793 후속).
 
 PoC 범위 주의: 마우스 트래킹/bracketed-paste 추적은 model 에서 feed 와 별개로 raw
 데이터를 보므로 여기 대상이 아니다. **2026-06-16 이후 이 토크나이저가 라이브 feed
@@ -220,6 +222,9 @@ class VTTokenizer:
         self._apc_cut = False
         self._dcs_head = None   # DCS 머리(매개변수) 모으는 중일 때만 str — pytmux-793 S4
         self._dcs_sink = None   # DCS q 본문을 받는 sink(sixel 디코더)
+        self._pt = None         # tmux 통과(`DCS tmux;`) 본문 조각(모으는 중일 때만 list)
+        self._pt_size = 0
+        self._pt_cut = False
 
     # ── 공개 API ────────────────────────────────────────────────────────────
     def feed(self, data: bytes) -> None:
@@ -306,9 +311,11 @@ class VTTokenizer:
             # APC(`_`)만, 훅이 있을 때만 본문을 모은다(DCS/SOS/PM 은 종전대로 드롭).
             self._apc = [] if (ch == "_" and self.apc_hook is not None) else None
             self._apc_size, self._apc_cut = 0, False
-            # DCS(`P`)는 dcs_hook 이 있을 때만 머리를 본다(sixel `q` 만 넘긴다).
-            self._dcs_head = "" if (ch == "P" and self.dcs_hook is not None) else None
+            # DCS(`P`)는 dcs_hook/apc_hook 이 있을 때만 머리를 본다(sixel `q` 와 tmux 통과만).
+            self._dcs_head = "" if (ch == "P" and (self.dcs_hook is not None
+                                                   or self.apc_hook is not None)) else None
             self._dcs_sink = None
+            self._pt = None
         else:
             if ch == "c" and self.kbd_hook is not None:
                 self.kbd_hook("ris", [])   # RIS 는 키보드 모드 스택도 비운다
@@ -418,26 +425,65 @@ class VTTokenizer:
     # DCS 머리(``P1;P2;P3``) 길이 상한 — sixel 매개변수는 몇 글자다. 넘으면 sixel 이 아니다.
     _DCS_HEAD_MAX = 32
 
+    # ── tmux 통과(`ESC P tmux; <ESC 를 두 겹으로 쓴 본문> ESC \`) ── pytmux-793 후속
+    # 그래픽 앱은 «tmux 안이다» 라고 믿으면(또는 `kitten icat --passthrough=tmux` 처럼 강제되면)
+    # 그림 시퀀스를 이 봉투에 싸서 보낸다. tmux 라면 봉투를 벗겨 바깥 단말에 그대로 흘리지만
+    # 우리는 그림을 **이해**하는 쪽이므로(설계 §3-2) 봉투를 벗겨 알맹이를 **이 파서에 다시 먹인다**.
+    # ⛔ 알맹이는 그림 시퀀스만 받는다 — APC ``G``(kitty)와 DCS ``q``(sixel) 한 개 이상이 빈틈없이
+    #    이어진 것. 글·CSI·OSC·다른 DCS 가 하나라도 섞이면 **통째로 버린다**(봉투는 바깥 단말에
+    #    임의 바이트를 넣는 통로라 그것을 우리 격자에 흘릴 까닭이 없다).
+    # ⛔ 중첩 통과(알맹이 안의 `DCS tmux;`)는 버린다 — 다시 벗길 깊이 상한 = 1(`_PT_ITEM` 이
+    #    `tmux;` 를 안 받으므로 다시 먹인 알맹이가 봉투를 또 열 수 없다).
+    # ⛔ 본문 상한 `_PT_MAX` — sixel 본문 상한(`sixelgfx.MAX_INPUT` 4Mi 글자)에 봉투 몫을 얹은 값.
+    #    넘으면 반쪽 그림을 그리지 않고 통째로 버린다.
+    # 알맹이의 마지막 ST 를 두 겹으로 안 쓴 앱(봉투 ST 가 알맹이 ST 를 겸한다)도 받는다.
+    _PT_INTRO = "tmux;"
+    _PT_MAX = (4 << 20) + 4096
+    _PT_ITEM = re.compile(r"\x1b(?:_G|P[0-9;]*q)")
+
     def _str_add(self, s: str) -> None:
-        """문자열 본문 조각 하나 — APC 면 모으고, DCS q 면 sink 로 흘리고, 그 밖은 버린다."""
+        """문자열 본문 조각 하나 — APC 면 모으고, DCS q 면 sink 로 흘리고, tmux 통과면 모으고,
+        그 밖은 버린다."""
         if self._apc is not None:
             self._apc_add(s)
         elif self._dcs_sink is not None:
             if s:
                 self._dcs_sink.feed(s)
+        elif self._pt is not None:
+            self._pt_add(s)
         elif self._dcs_head is not None:
             self._dcs_intro(s)
+
+    def _pt_add(self, s: str) -> None:
+        if self._pt_cut or not s:
+            return
+        if self._pt_size + len(s) > self._PT_MAX:
+            self._pt_cut = True
+            self._pt = []                       # 이미 모은 것도 놓는다(어차피 버린다)
+            return
+        self._pt.append(s)
+        self._pt_size += len(s)
 
     def _dcs_intro(self, s: str) -> None:
         old = len(self._dcs_head)               # 앞 조각들이 모은 머리(전부 매개변수 글자)
         head = self._dcs_head + s[:self._DCS_HEAD_MAX + 1]
+        intro = self._PT_INTRO
+        if head[:1] == "t":
+            if len(head) < len(intro) and intro.startswith(head):
+                self._dcs_head = head           # 아직 `tmux;` 중(조각 경계)
+                return
+            self._dcs_head = None
+            if head.startswith(intro):
+                self._pt, self._pt_size, self._pt_cut = [], 0, False
+                self._pt_add(s[len(intro) - old:])
+            return
         m = _DCS_PARAMS.match(head)
         j = m.end()
         if j == len(head):                      # 아직 머리 중(조각 경계)
             self._dcs_head = head if j <= self._DCS_HEAD_MAX else None
             return
         self._dcs_head = None
-        if head[j] != "q" or j > self._DCS_HEAD_MAX:
+        if head[j] != "q" or j > self._DCS_HEAD_MAX or self.dcs_hook is None:
             return                              # sixel 아님 — 종전대로 드롭
         params = [int(p) if p else 0 for p in head[:j].split(";")]
         sink = self.dcs_hook(params)
@@ -464,12 +510,41 @@ class VTTokenizer:
         sink, self._dcs_sink, self._dcs_head = self._dcs_sink, None, None
         if sink is not None:
             sink.finish()
+        pt, self._pt = self._pt, None
+        if pt is not None:
+            if not self._pt_cut:
+                self._passthrough("".join(pt).replace("\x1b\x1b", "\x1b"))
+            return
         parts, self._apc = self._apc, None
         if parts is None:
             return
         body = "".join(parts)
         if body.startswith("G"):
             self.apc_hook(body[1:], self._apc_cut)
+
+    def _passthrough(self, inner: str) -> None:
+        """tmux 통과 알맹이(ESC 를 한 겹으로 되돌린 것)를 그림 시퀀스로 잘라 이 파서에 다시
+        먹인다(위 `_PT_INTRO` 주석). 하나라도 규칙 밖이면 아무것도 안 먹인다."""
+        items = []
+        i, n = 0, len(inner)
+        while i < n:
+            m = self._PT_ITEM.match(inner, i)
+            if m is None:
+                return
+            end = inner.find("\x1b", m.end())
+            if end == -1:                       # 마지막 ST 를 안 겹친 앱 — 봉투 ST 가 겸한다
+                body, i = inner[m.end():], n
+            elif inner.startswith("\x1b\\", end):
+                body, i = inner[m.end():end], end + 2
+            else:
+                return                          # 본문 안에 다른 ESC — 그림 시퀀스가 아니다
+            if ctrl.ST_C1 in body:
+                return
+            items.append(m.group() + body + "\x1b\\")
+        if not items:
+            return
+        for item in items:              # 각 알맹이는 ST 로 끝나므로 GROUND 로 돌아온다
+            self._feed_str(item)
 
     def _finish_osc(self) -> None:
         body = self._osc

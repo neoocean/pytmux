@@ -1148,6 +1148,19 @@ impl SessionView {
         let want = base::Config::load().font_family;
         // 한글·CJK 글꼴도 같은 자리에서 한 번 — 첫 프레임부터 먹어야 한다(같은 이유).
         let want_cjk = base::Config::load().font_family_cjk;
+        // feature 목록(pytmux-792 S1) — 해석·버린 항목만 말한다. 셰이퍼에 싣는 자리는 아직 없다
+        // (cosmic-text 포크의 `ShapePlan::new(.., &[])` — S2 패치 대기). 그래서 로그로만 남긴다:
+        // 화면에 「적용됨」 처럼 보이는 것은 아무것도 내지 않는다.
+        let features = base::font_features::parse(&base::Config::load().font_features);
+        if !features.rejected.is_empty() {
+            log::warn!("font-features: 읽지 못한 항목을 버렸다 {:?}", features.rejected);
+        }
+        if !features.features.is_empty() {
+            log::warn!(
+                "font-features «{}» 은 아직 글꼴 엔진에 실리지 않는다(pytmux-792 S2)",
+                features.canonical()
+            );
+        }
         let (cjk_font, missed_cjk) = warpui::fonts::Cache::handle(ctx)
             .update(ctx, |cache, _| mono_font::install_cjk(cache, &want_cjk));
         let (font, ui_font, missed, ambig_measured, proportional) =
@@ -14459,6 +14472,52 @@ impl SessionView {
         out
     }
 
+    /// 런 하나를 **그릴 조각**으로 — [`grid_segments`](Self::grid_segments) 위에 떼어 낼 칸
+    /// 둘을 얹는다(pytmux-792). `probed` 는 이 프레임에 칸 자리표를 이미 남겼나다.
+    ///
+    /// ① **채운 네모 커서 칸**(`pytmux-161`) — 반전을 칠하려고 뗀다. 부수 효과로 커서가 선
+    ///   리가처는 **풀린다**(kitty 의 `disable_ligatures cursor` 와 같은 모양). 이 동작은
+    ///   지금 명세다 — 리가처 글리프의 일부 칸만 반전해 그리는 길이 `Text` 에 없다.
+    /// ② **칸 자리표 글자**([`CELL_PROBE`](Self::CELL_PROBE)) — 그 글자를 **자기 한 글자짜리
+    ///   조각**으로 뗀다. 자리표의 폭은 `width_for_index` 가 «다음 글리프의 x − 이 글리프의 x»
+    ///   로 재는데, 그 글자가 리가처에 먹히면 이웃 글리프가 없어 `None`(칸 크기를 못 잼)이거나
+    ///   **두 칸 폭**(격자가 반으로 접힌다)이 된다. 한 글자짜리 `Text` 안에는 리가처가 생길
+    ///   문맥이 없으므로 칸너비가 언제나 «글자 하나의 전진폭» 이다. 떼어도 폭의 합은 같다
+    ///   (고정폭 ASCII — `isolate_cell` 머리말). 자리표가 앉을 글자는 렌더가 고르는 규칙
+    ///   그대로(이 런의 첫 인쇄 가능 ASCII)다.
+    fn row_pieces(
+        text: &str,
+        run_x0: usize,
+        cursor_x: Option<u16>,
+        probed: bool,
+    ) -> Vec<(String, usize)> {
+        let mut segments = Self::grid_segments(text);
+        if let Some(at) = cursor_x {
+            segments = Self::isolate_cell(segments, run_x0, at as usize);
+        }
+        if !probed && let Some(at) = Self::probe_col(&segments, run_x0) {
+            segments = Self::isolate_cell(segments, run_x0, at);
+        }
+        segments
+    }
+
+    /// 조각들에서 자리표가 앉을 칸 — 첫 **인쇄 가능 ASCII** 글자가 놓인 칸(없으면 `None`).
+    /// `render_row` 의 `mark`(조각 안 첫 ASCII 의 글자 위치)와 같은 글자를 가리킨다.
+    fn probe_col(segments: &[(String, usize)], base: usize) -> Option<usize> {
+        let mut col = base;
+        for (piece, cells) in segments {
+            let mut at = col;
+            for ch in piece.chars() {
+                if ch.is_ascii() && !ch.is_ascii_control() {
+                    return Some(at);
+                }
+                at += proto::compose::char_advance(ch);
+            }
+            col += cells;
+        }
+        None
+    }
+
     /// `at` 칸에 놓인 **글자 하나**를 자기 조각으로 떼어 낸다(`pytmux/pytmux-161`).
     ///
     /// `base` 는 첫 조각이 시작하는 칸 번호다. `at` 이 이 조각들 밖이면 **그대로**
@@ -15634,10 +15693,7 @@ impl SessionView {
             //   (`pytmux/pytmux-161`). 오버레이가 위에서 칠하면 그 글자를 덮으므로,
             //   터미널이 하는 대로 여기서 색만 뒤집는다 — 글자는 그대로 읽힌다.
             //   반전할 칸은 자기 조각으로 떼어 낸다(안 떼면 그 런 전체가 뒤집힌다).
-            let mut segments = Self::grid_segments(&text2);
-            if let Some(at) = cursor_x {
-                segments = Self::isolate_cell(segments, run_x0, at as usize);
-            }
+            let segments = Self::row_pieces(&text2, run_x0, cursor_x, *probed);
             let mut seg_x = run_x0;
             for (piece, cells) in segments {
                 let inverted = cursor_x
@@ -15683,6 +15739,10 @@ impl SessionView {
                     // ⛔ `ConstrainedBox` 가 아니다 — 그것은 한도를 아이에게 내려보내
                     //    `Text` 가 그 폭에서 **페이드**한다(pytmux-270 · `CellBox` 문서).
                     cell = CellBox::new(cell, w * cells as f32).finish();
+                } else if let Some(w) = cell_w {
+                    // ASCII 조각은 자연폭으로 흐르되, 그 폭이 `칸수 × 칸너비` 에서 벗어나면
+                    // (리가처 병합 · 비고정폭 글꼴) 그 조각만 격자에 못박는다(pytmux-792 안전판).
+                    cell = GridRun::new(cell, cells, w).finish();
                 }
                 row = row.with_child(match bg {
                     Some(bg) => Container::new(cell).with_background_color(bg).finish(),
@@ -16590,6 +16650,116 @@ impl Element for CellBox {
         let child = self.child.layout(inner, ctx, app);
         // 아이가 얼마나 넓든 이 칸이 격자에서 차지하는 폭은 우리가 정한 값이다.
         let size = vec2f(self.width, child.y());
+        self.size = Some(size);
+        size
+    }
+
+    fn after_layout(&mut self, ctx: &mut AfterLayoutContext, app: &AppContext) {
+        self.child.after_layout(ctx, app);
+    }
+
+    fn paint(&mut self, origin: Vector2F, ctx: &mut PaintContext, app: &AppContext) {
+        self.origin = Some(Point::from_vec2f(origin, ctx.scene.z_index()));
+        self.child.paint(origin, ctx, app);
+    }
+
+    fn size(&self) -> Option<Vector2F> {
+        self.size
+    }
+
+    fn origin(&self) -> Option<Point> {
+        self.origin
+    }
+
+    fn dispatch_event(
+        &mut self,
+        event: &DispatchedEvent,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) -> bool {
+        self.child.dispatch_event(event, ctx, app)
+    }
+}
+
+/// ASCII 조각의 자연폭이 격자에서 이만큼(px) 넘게 벗어나면 못박는다(pytmux-792 안전판).
+///
+/// 부동소수 반올림 한 톨(고정폭 글꼴의 정상 상태)은 이 안에 든다 — 그때는 **지금 그대로**
+/// 자연폭을 돌려준다(회귀 0). 리가처 병합은 글리프 하나 폭(≥ 칸너비의 절반)만큼 어긋난다.
+const GRID_SLACK_PX: f32 = 0.5;
+
+/// ASCII 조각을 격자에 못박아야 하나 — 못박을 폭(`칸수 × 칸너비`)을 돌려준다(아니면 `None`).
+///
+/// 순수 함수라 글꼴 없이 잰다([`GridRun`] 이 layout 에서 부른다).
+fn grid_pin(natural: f32, cells: usize, cell_w: f32) -> Option<f32> {
+    let want = cells as f32 * cell_w;
+    let measurable = natural.is_finite() && want.is_finite() && cell_w > 0.;
+    (measurable && (natural - want).abs() > GRID_SLACK_PX).then_some(want)
+}
+
+/// ASCII 조각 상자 — **자연폭이 격자와 맞으면 아무것도 안 하고**, 어긋나면 그 조각만
+/// `칸수 × 칸너비` 로 못박는다(pytmux-792 S1 안전판).
+///
+/// # 왜 필요한가
+///
+/// `render_row` 는 ASCII 조각의 폭을 안 못박는다 — 고정폭 글꼴이면 자연폭이 곧
+/// `칸수 × 칸너비` 라서다(위 `font_properties`·`grid_segments` 머리말의 전제). 그런데 셰이퍼
+/// (HarfBuzz)는 **기본으로 `liga`·`calt` 를 켠다**. 프로그래밍 글꼴의 `calt` 리가처는 글리프
+/// 수·전진폭을 보존해 그 전제를 안 깨지만, `liga` 식 **병합 글리프**(`fi`→`ﬁ`)는 두 글자를
+/// 글리프 하나로 만들어 폭이 준다. 그러면 그 줄 뒤쪽 글자가 전부 밀리고, 격자 산수로 그리는
+/// 커서·선택·밑줄·마우스가 엉뚱한 글자 위에 선다(설계 문서 그림 03 — 비고정폭 글꼴로 같은
+/// 증상을 재현했다).
+///
+/// # 무엇을 하나
+///
+/// [`CellBox`] 와 같은 처방이다 — 아이는 받은 한도 그대로 자연폭으로 그리게 두고(자르지
+/// 않는다), **돌려주는 폭만** 고친다. 다른 점은 **어긋날 때만** 고친다는 것: 맞으면 아이의
+/// 크기를 그대로 돌려줘서 지금과 한 픽셀도 다르지 않다. 그래서 고정폭 글꼴 + 리가처 없는
+/// 흔한 경우는 회귀가 0 이고, 병합이 생긴 조각 하나만 격자로 돌아온다(그 조각 안의 글자는
+/// 여전히 셰이퍼 자리다 — 칸 붙이기는 둘째 슬라이스).
+///
+/// 어긋남을 처음 본 한 번만 로그 한 줄을 남긴다. 비고정폭 글꼴은 이미 사용자에게 한 마디가
+/// 간다(`mono_font::proportional_notice_for` · pytmux-832).
+struct GridRun {
+    child: Box<dyn Element>,
+    cells: usize,
+    cell_w: f32,
+    size: Option<Vector2F>,
+    origin: Option<Point>,
+}
+
+impl GridRun {
+    fn new(child: Box<dyn Element>, cells: usize, cell_w: f32) -> Self {
+        Self { child, cells, cell_w, size: None, origin: None }
+    }
+}
+
+impl Element for GridRun {
+    fn layout(
+        &mut self,
+        constraint: SizeConstraint,
+        ctx: &mut LayoutContext,
+        app: &AppContext,
+    ) -> Vector2F {
+        // ⛔ 한도는 **받은 그대로** 내려보낸다 — 지금(상자 없음)과 같은 레이아웃이어야 맞는
+        //    경우의 회귀가 0 이다(행 Flex 는 비유연 아이에게 가로 무한을 준다).
+        let child = self.child.layout(constraint, ctx, app);
+        let size = match grid_pin(child.x(), self.cells, self.cell_w) {
+            Some(width) => {
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| {
+                    log::warn!(
+                        "캔버스 글자 조각의 자연폭 {:.2}px 가 격자 {}칸 × {:.2}px = {:.2}px 와 \
+                         어긋나 그 조각을 격자에 못박는다(리가처 병합 또는 비고정폭 글꼴 — pytmux-792)",
+                        child.x(),
+                        self.cells,
+                        self.cell_w,
+                        width
+                    )
+                });
+                vec2f(width, child.y())
+            }
+            None => child,
+        };
         self.size = Some(size);
         size
     }

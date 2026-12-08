@@ -1636,7 +1636,7 @@ fn the_mode_badge_sits_in_the_bottom_status_bar_not_the_tab_bar() {
     // 바뀌었다) — 리터럴을 박아 두면 그 자리를 옮길 때마다 이 오라클이 낡는다.
     let badge = InputMode::Command.badge().expect("표식이 없다");
     let mode_at = painted.iter().position(|t| t == badge);
-    let canvas_at = painted.iter().position(|t| t.contains("HELLO-ORACLE"));
+    let canvas_at = piece_position(&painted, "HELLO-ORACLE");
     assert!(mode_at.is_some(), "esc 모드 표식이 프레임에 없다: {painted:?}");
     assert!(canvas_at.is_some(), "캔버스가 없다 — 단언이 공허해진다: {painted:?}");
     assert!(
@@ -3135,6 +3135,140 @@ fn only_the_first_matching_cell_is_isolated() {
     );
 }
 
+// ── 리가처와 격자(pytmux-792 S1) ─────────────────────────────────────────────
+//
+// 셰이퍼(HarfBuzz)는 지금도 기본 feature(`calt`·`liga`·`clig`)로 리가처를 만든다. 셰이핑
+// 단위는 `render_row` 의 조각 하나(= `Text` 하나)라서, **조각을 어떻게 가르냐가 곧 리가처가
+// 어디서 끊기냐**다. 아래는 지금 동작을 명세로 굳힌다(종전엔 부수 효과일 뿐 아무 시험도 «리가처가
+// 풀린다/유지된다» 를 단언하지 않았다). 글꼴 없이 재는 순수 함수 층이다.
+
+#[test]
+fn g4_a_block_cursor_inside_a_ligature_splits_it_into_before_cell_after() {
+    // `a->b` 의 `>` 에 채운 네모 커서 — `->` 가 [`-`][`>`] 로 갈려 리가처가 풀린다(kitty 의
+    // `disable_ligatures cursor` 와 같은 모양). 반전을 칠하려면 그 칸이 제 조각이어야 한다.
+    assert_eq!(
+        SessionView::row_pieces("a->b", 0, Some(2), true),
+        vec![("a-".to_string(), 2), (">".to_string(), 1), ("b".to_string(), 1)]
+    );
+}
+
+#[test]
+fn g4_a_cursor_outside_the_ligature_leaves_it_in_one_piece() {
+    // 커서가 다른 칸이면 `->`·`!=` 는 한 조각 안에 남는다 = 셰이퍼가 리가처를 만들 문맥이 있다.
+    let pieces = SessionView::row_pieces("x -> != y", 0, Some(0), true);
+    assert_eq!(pieces, vec![("x".to_string(), 1), (" -> != y".to_string(), 8)]);
+    // 커서가 아예 다른 런이면 그대로다.
+    assert_eq!(
+        SessionView::row_pieces("-> !=", 10, Some(3), true),
+        vec![("-> !=".to_string(), 5)]
+    );
+}
+
+#[test]
+fn g4_a_selection_edge_is_a_run_edge() {
+    // 선택은 칸 스타일을 바꾼다(`overlay_selection` — 반전 또는 `selection-color` 배경). 스타일이
+    // 바뀌는 칸에서 런이 갈리고(`row_runs`), 런마다 따로 `Text` 다 ⇒ 선택 가장자리에서 리가처가
+    // 끊긴다 — 리가처 글리프가 반쯤 칠해지는 일은 없다. 색·굵기 경계도 같은 규칙이다.
+    let mut canvas = proto::canvas::Canvas::new(4, 1);
+    canvas.put_text(0, 0, "a->b", CellStyle::default());
+    canvas.cell_mut(2, 0).unwrap().style.reverse = true;
+    let runs: Vec<String> = canvas.row_runs(0).into_iter().map(|(t, _)| t).collect();
+    assert_eq!(runs, vec!["a-", ">", "b"]);
+}
+
+#[test]
+fn the_cell_probe_letter_gets_a_piece_of_its_own() {
+    // ★ 자리표(칸너비의 원천)는 `width_for_index` 로 «다음 글리프 x − 이 글리프 x» 를 잰다.
+    //   그 글자가 리가처에 먹히면 `None`(칸 크기를 못 잼) 또는 **두 칸 폭**(격자가 반으로
+    //   접힌다)이 된다. 한 글자짜리 조각 안에는 리가처가 생길 문맥이 없다.
+    assert_eq!(
+        SessionView::row_pieces("->x", 0, None, false),
+        vec![("-".to_string(), 1), (">x".to_string(), 2)]
+    );
+    // 이미 이 프레임에 남겼으면 손대지 않는다(조각이 공연히 늘지 않게).
+    assert_eq!(SessionView::row_pieces("->x", 0, None, true), vec![("->x".to_string(), 3)]);
+    // 자리표는 **첫 인쇄 가능 ASCII** 에 앉는다 — 앞의 넓은 글자를 건너뛴 그 칸이다.
+    assert_eq!(
+        SessionView::row_pieces("가fi", 4, None, false),
+        vec![("가".to_string(), 2), ("f".to_string(), 1), ("i".to_string(), 1)]
+    );
+    // ASCII 가 없는 런은 그대로(자리표를 남길 글자가 없다).
+    assert_eq!(SessionView::row_pieces("가나", 0, None, false), SessionView::grid_segments("가나"));
+}
+
+#[test]
+fn the_cell_probe_letter_reaches_the_frame_as_its_own_piece() {
+    // 위 순수 함수가 **그려진 프레임까지** 닿나(양성) — 첫 ASCII 글자 `H` 가 제 조각이다.
+    let screen: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "screen", "pane": 1,
+        "rows": [[["HELLO-ORACLE", {}]]], "cursor": [0, 0], "wrap": [], "top": 0
+    }))
+    .unwrap();
+    let painted = painted_after(vec![layout_one_pane(), screen], &[]);
+    let at = painted.iter().position(|t| t == "H").unwrap_or_else(|| panic!("자리표 글자가 제 조각이 아니다: {painted:?}"));
+    assert!(painted[at + 1].starts_with("ELLO-ORACLE"), "자리표 뒤 조각이 그 줄의 나머지가 아니다: {painted:?}");
+}
+
+#[test]
+fn the_probe_column_is_the_letter_render_row_marks() {
+    // `render_row` 의 `mark`(조각 안 첫 인쇄 가능 ASCII)와 같은 글자를 가리켜야 한다 — 갈리면
+    // 뗀 조각과 자리표를 붙인 글자가 다르다.
+    let segs = SessionView::grid_segments("가나ab");
+    assert_eq!(SessionView::probe_col(&segs, 3), Some(7));
+    assert_eq!(SessionView::probe_col(&SessionView::grid_segments("가나"), 0), None);
+}
+
+#[test]
+fn the_cursor_and_the_probe_can_both_be_cut_from_one_run() {
+    // 둘 다 같은 런이면 둘 다 뗀다 — 순서는 커서가 먼저(반전 칸) · 자리표가 다음.
+    assert_eq!(
+        SessionView::row_pieces("abcd", 0, Some(2), false),
+        vec![("a".to_string(), 1), ("b".to_string(), 1), ("c".to_string(), 1), ("d".to_string(), 1)]
+    );
+}
+
+#[test]
+fn g3_an_ascii_piece_whose_width_matches_the_grid_is_left_alone() {
+    // ★ 회귀 0: 고정폭 글꼴의 정상 상태(자연폭 = 칸수 × 칸너비, 반올림 한 톨)는 그대로 둔다.
+    assert_eq!(grid_pin(80.0, 10, 8.0), None);
+    assert_eq!(grid_pin(80.3, 10, 8.0), None);
+    assert_eq!(grid_pin(79.6, 10, 8.0), None);
+}
+
+#[test]
+fn g3_a_merged_ligature_pins_the_piece_back_onto_the_grid() {
+    // `fi`→`ﬁ` 같은 병합은 글리프 하나 폭만큼 줄인다 — 그 조각만 `칸수 × 칸너비` 로.
+    assert_eq!(grid_pin(72.0, 10, 8.0), Some(80.0));
+    // 비고정폭 글꼴(넓게 흐른 경우)도 같다 — 줄 뒤쪽이 밀리지 않는다.
+    assert_eq!(grid_pin(91.5, 10, 8.0), Some(80.0));
+    // 잴 수 없으면(칸너비 모름 · NaN) 못박지 않는다 — 모르는 값으로 격자를 짓지 않는다.
+    assert_eq!(grid_pin(72.0, 10, 0.0), None);
+    assert_eq!(grid_pin(f32::NAN, 10, 8.0), None);
+}
+
+#[test]
+fn render_row_cuts_pieces_with_row_pieces_and_guards_ascii_with_grid_run() {
+    // 위 순수 함수들이 **호출부에서** 쓰이는지 — 헬퍼만 재면 호출을 지워도 통과한다.
+    let body = source_after("fn render_row(", 6000);
+    assert!(
+        body.contains("Self::row_pieces(&text2, run_x0, cursor_x, *probed)"),
+        "render_row 가 조각을 row_pieces 로 안 가른다 — 커서/자리표 떼기가 빠진다"
+    );
+    assert!(
+        body.contains("GridRun::new(cell, cells, w)"),
+        "render_row 가 ASCII 조각을 GridRun 으로 안 감싼다 — 리가처 병합이 줄을 민다"
+    );
+    let guard = source_after("impl Element for GridRun {", 900);
+    assert!(
+        guard.contains("self.child.layout(constraint, ctx, app)"),
+        "GridRun 이 받은 한도를 그대로 안 내려보낸다 — 맞는 경우에도 레이아웃이 달라진다: {guard}"
+    );
+    assert!(
+        guard.contains("grid_pin(child.x(), self.cells, self.cell_w)"),
+        "GridRun 이 자연폭을 격자와 안 견준다: {guard}"
+    );
+}
+
 // ── 글자 크기 배율(§10-21ⓐ) ──────────────────────────────────────────────────
 //
 // 제보가 "패널 캔버스만이 아니라 **앱 전체**"라고 못박았다. 그래서 재는 것 둘이다:
@@ -3873,7 +4007,7 @@ fn system_badges_sit_in_the_bottom_status_bar_not_the_tab_bar() {
     .unwrap();
     let painted = painted_after(vec![layout_one_pane(), screen, prompt_clear_on()], &[]);
     let badge_at = painted.iter().position(|t| t.contains("[프롬프트클리어]"));
-    let canvas_at = painted.iter().position(|t| t.contains("HELLO-ORACLE"));
+    let canvas_at = piece_position(&painted, "HELLO-ORACLE");
     let badge_at =
         badge_at.unwrap_or_else(|| panic!("[프롬프트클리어] 표식이 프레임에 없다: {painted:?}"));
     let canvas_at = canvas_at.unwrap_or_else(|| panic!("캔버스가 없다: {painted:?}"));
@@ -6514,13 +6648,30 @@ fn painted_boxes(messages: Vec<ServerMessage>, keys: &[(Key, Mods)]) -> Vec<(Str
     })
 }
 
-/// 그 글자가 그려진 세로 자리(여럿이면 첫 것).
+/// 그 글자가 그려진 세로 자리(여럿이면 첫 것). 이웃한 두 조각에 걸친 글도 찾는다
+/// ([`piece_position`] 과 같은 까닭).
 fn painted_y(boxes: &[(String, f32)], needle: &str) -> Option<f32> {
-    boxes.iter().find(|(t, _)| t.contains(needle)).map(|(_, y)| *y)
+    let texts: Vec<String> = boxes.iter().map(|(t, _)| t.clone()).collect();
+    piece_position(&texts, needle).map(|i| boxes[i].1)
 }
 
 fn painted_contains(painted: &[String], needle: &str) -> bool {
-    painted.iter().any(|t| t.contains(needle))
+    piece_position(painted, needle).is_some()
+}
+
+/// 그 글이 **시작하는 조각**의 번호(여럿이면 첫 것) — 한 조각 안이거나 **이웃한 두 조각에
+/// 걸쳐** 있어도 찾는다.
+///
+/// 왜 걸친 것까지 보나: 캔버스의 첫 인쇄 가능 ASCII 글자(칸 자리표)는 **제 조각으로 떨어져**
+/// 그려진다(pytmux-792 — 리가처가 자리표를 못 먹게). 그래서 첫 줄 `HELLO-ORACLE` 은 프레임에
+/// `"H"`·`"ELLO-ORACLE…"` 두 조각으로 온다. 한 조각만 보면 「캔버스가 없다」로 오독한다.
+fn piece_position(painted: &[String], needle: &str) -> Option<usize> {
+    (0..painted.len()).find(|&i| {
+        painted[i].contains(needle)
+            || painted
+                .get(i + 1)
+                .is_some_and(|next| !next.contains(needle) && format!("{}{next}", painted[i]).contains(needle))
+    })
 }
 
 /// **상태줄이 그려진 자리**를 짚는 표식 — 날짜 run(`%Y-%m-%d`)이다.
@@ -6599,7 +6750,8 @@ fn painted_height_at_scale(scale: f32, needle: &str) -> Option<f32> {
             let scene = presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
             scene
                 .painted_texts()
-                .find(|t| t.text.contains(&needle))
+                // 첫 줄의 첫 ASCII 글자(칸 자리표)는 제 조각이다(pytmux-792) — 그 조각도 같은 줄이다.
+                .find(|t| t.text.contains(&needle) || (!t.text.is_empty() && needle.starts_with(t.text.as_str())))
                 .map(|t| t.bounds.height())
         })
     })
@@ -6637,7 +6789,7 @@ fn monitor_badges_sit_in_the_bottom_status_bar_not_the_tab_bar() {
     .unwrap();
     let painted = painted_after(vec![layout_one_pane(), screen, flags], &[]);
     let bell_at = painted.iter().position(|t| t.contains("[활동감시]"));
-    let canvas_at = painted.iter().position(|t| t.contains("HELLO-ORACLE"));
+    let canvas_at = piece_position(&painted, "HELLO-ORACLE");
     assert!(bell_at.is_some(), "[활동감시] 표식이 프레임에 없다: {painted:?}");
     assert!(canvas_at.is_some(), "캔버스가 없다: {painted:?}");
     assert!(
@@ -6670,7 +6822,7 @@ fn set_status_two_draws_the_format_line_just_above_the_main_status() {
         })
     };
     let two = paint("2");
-    let at = |p: &[String], s: &str| p.iter().position(|t| t.contains(s));
+    let at = |p: &[String], s: &str| piece_position(p, s);
     let (canvas, extra, main) = (at(&two, "HELLO-ORACLE"), at(&two, "EXTRA-ORACLE"), at(&two, "MAIN-ORACLE"));
     assert!(extra.is_some() && main.is_some() && canvas.is_some(), "두 줄이 다 안 그려졌다: {two:?}");
     assert!(canvas < extra && extra < main, "줄 1 은 캔버스 아래 · 주 상태 위다: {two:?}");
@@ -6749,7 +6901,7 @@ fn the_disconnect_message_sits_below_the_status_bar_and_opens_the_notice_history
         view.ended = Some("서버가 닫았다".into())
     });
     let msg_at = painted.iter().position(|t| t.contains("연결 종료"));
-    let canvas_at = painted.iter().position(|t| t.contains("HELLO-ORACLE"));
+    let canvas_at = piece_position(&painted, "HELLO-ORACLE");
     // 상태줄이 그려진 자리는 **날짜 run** 이 짚는다(`looks_like_a_date` 문서).
     let status_at = painted.iter().position(|t| looks_like_a_date(t));
     assert!(msg_at.is_some(), "끊김 메시지가 프레임에 없다: {painted:?}");
@@ -7174,7 +7326,7 @@ fn a_screen_floats_over_the_canvas_in_the_frame() {
         vec![layout_one_pane(), screen],
         &[(Key::Char('b'), Mods::CTRL), (Key::Char(':'), Mods::NONE)],
     );
-    let canvas_at = painted.iter().position(|t| t.contains("HELLO-ORACLE"));
+    let canvas_at = piece_position(&painted, "HELLO-ORACLE");
     let title_at = painted.iter().position(|t| t.contains("명령"));
     assert!(canvas_at.is_some(), "캔버스가 팝업 밑에서 사라졌다: {painted:?}");
     assert!(title_at.is_some(), "팔레트 제목이 없다: {painted:?}");

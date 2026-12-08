@@ -79,6 +79,14 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
    영역 안에 앵커가 있는 배치의 ``abs_row`` 를 직접 내리고, 영역 아래로 나간 배치는 버린다
    (``scroll_down``).
 
+★ **IL/DL·ICH/DCH**(후속 2회차): IL 은 «커서 줄 ~ 영역 바닥» 의 역스크롤이라 ``scroll_down`` 을,
+   DL 은 같은 범위의 위로 밀기라 ``scroll_up_region`` 을 탄다(카운터는 안 는다 — 스크롤백에 안
+   들어간다). 영역을 떠난 배치는 버린다. ICH/DCH 는 tmux 처럼 **커서 줄 전체**를 덮인 것으로 보아
+   그 줄에 걸친 **sixel** 만 지운다(tmux ``screen_write_insertcharacter``/``deletecharacter`` 의
+   ``image_redraw_area(ctx, 0, s->cy, screen_size_x(s), 1)``). kitty 배치는 그대로다 — kitty 스펙
+   «Interaction with other terminal actions» 는 글을 지우는 명령이 그림에 영향을 주지 않는다고
+   하고 글자 삽입/삭제는 따로 말하지 않는다.
+
 안 하는 것(설계 §5): 애니메이션(``a=f/a/c``) · 상대 배치(``P/Q/H/V``).
 """
 from __future__ import annotations
@@ -549,17 +557,10 @@ class ImageEngine:
         out: list = []
 
         def resolve(fg, ul, msb):
-            pids = kp.color_ids(ul) or (0,)
-            for low in kp.color_ids(fg):
-                iid = (msb << 24) | low
-                img = layer.images.get(iid)
-                if img is None or not iid:
-                    continue
-                vp = self._virtual_for(layer, iid, pids)
-                if vp is None:
-                    continue
-                return ((iid, vp.pid), vp.src, (vp.cols, vp.rows), cell_px)
-            return None
+            vp = self._resolve_placeholder(layer, fg, ul, msb)
+            if vp is None:
+                return None
+            return ((vp.image_id, vp.pid), vp.src, (vp.cols, vp.rows), cell_px)
 
         def emit(absrow, x, n, key, src):
             vp = layer.virtual.get(key)
@@ -571,6 +572,55 @@ class ImageEngine:
 
         kp.wire_rows(rows, columns, resolve, emit)
         return out
+
+    def _resolve_placeholder(self, layer: _Layer, fg, ul, msb) -> Optional[Virtual]:
+        """플레이스홀더 칸의 색(전경 = 그림 id 아래 24비트 · 밑줄 = 배치 id)과 최상위 바이트 →
+        그 칸이 가리키는 **살아 있는** 가상 배치(그림도 있어야 한다). 없으면 None.
+        와이어(``wire_placeholders``)와 글리프 숨김(``placeholder_blanks``)이 같은 판정을 쓴다."""
+        from . import kittyplaceholder as kp
+        pids = kp.color_ids(ul) or (0,)
+        for low in kp.color_ids(fg):
+            iid = (msb << 24) | low
+            if not iid or iid not in layer.images:
+                continue
+            vp = self._virtual_for(layer, iid, pids)
+            if vp is not None:
+                return vp
+        return None
+
+    def placeholder_sig(self, alt: bool) -> tuple:
+        """글리프 숨김 판정이 기대는 상태의 지문 — 그림이 있는 가상 배치의 키들. 행 캐시
+        (``Pane.render`` 빠른 길)가 이 값이 바뀌면 행을 다시 만든다(셀은 그대로인데 ``a=d`` 로
+        배치가 사라지면 글리프가 다시 보여야 한다)."""
+        layer = self.layer(alt)
+        if not layer.virtual:
+            return ()
+        return tuple(k for k in layer.virtual if k[0] in layer.images)
+
+    def placeholder_blanks(self, alt: bool, line, columns: int) -> Optional[set]:
+        """한 행에서 살아 있는 가상 배치로 풀리는 플레이스홀더 칸의 열 집합(없으면 None).
+
+        그 칸은 그림이 서는 자리라 클라에 글리프(``U+10EEEE`` — 사설 영역)를 보내지 않는다
+        (``Pane._serialize_row`` 가 빈칸으로 바꾼다). 그림이 투명하거나 ``z<0`` 이면 그 아래 글리프가
+        비치기 때문이다 — kitty 도 풀린 플레이스홀더의 글리프는 안 그린다. 판정은 와이어와 같은
+        ``_resolve_placeholder`` 이고 상자 여백 칸(그림이 안 닿는 칸)도 포함한다(kitty 도 그 칸에
+        글리프를 그리지 않는다). 풀리지 않는 칸(그림·배치 없음)은 그대로 둔다."""
+        layer = self.layer(alt)
+        if not layer.virtual:
+            return None
+        from . import kittyplaceholder as kp
+        cells = kp.scan_line(line, columns)
+        if not cells:
+            return None
+        out: set = set()
+        cache: dict = {}
+        for x, fg, ul, _row, _col, msb in cells:
+            k = (fg, ul, msb)
+            if k not in cache:
+                cache[k] = self._resolve_placeholder(layer, fg, ul, msb) is not None
+            if cache[k]:
+                out.add(x)
+        return out or None
 
     @staticmethod
     def _virtual_for(layer: _Layer, iid: int, pids: tuple) -> Optional[Virtual]:
@@ -950,6 +1000,27 @@ class ImageEngine:
                 if row + n > bottom:
                     continue
                 p.abs_row += n
+            keep.append(p)
+        dropped = len(layer.placements) - len(keep)
+        layer.placements = keep
+        if dropped:
+            self._gc_sixel(layer)
+        return dropped
+
+    def scroll_up_region(self, alt: bool, scrolled: int, top: int, bottom: int, n: int) -> int:
+        """영역 안 위로 밀기 중 **카운터가 안 느는** 것(DL — 커서 줄부터 영역 바닥까지가 ``n`` 줄
+        올라간다) — 영역 ``[top, bottom]``(화면 줄) 안에 앵커가 있는 배치를 ``n`` 줄 올리고, 앵커가
+        영역 위로 나간 배치는 버린다(돌려준 값 = 버린 수). ``scroll_down`` 의 거울."""
+        layer = self.layer(alt)
+        if not layer.placements or n <= 0:
+            return 0
+        keep = []
+        for p in layer.placements:
+            row = p.screen_row(scrolled)
+            if top <= row <= bottom:
+                if row - n < top:
+                    continue
+                p.abs_row -= n
             keep.append(p)
         dropped = len(layer.placements) - len(keep)
         layer.placements = keep

@@ -329,6 +329,168 @@ def test_virtual_survives_restart_export():
     assert r.gfx.layer(False).virtual == {}
 
 
+# ── ⑦ 글리프 숨김: 풀리는 플레이스홀더는 클라에 빈칸(바탕 유지)으로 ─────────
+
+def _row_text(p, y=0):
+    rows, _ = p.render(True)
+    return "".join(t for t, _st in rows[y])
+
+
+def test_resolved_placeholder_cells_go_out_blank_keeping_the_background():
+    p = _pane()
+    _put_virtual(p, b"a=T,f=100,i=42,U=1,p=3,c=4,r=2,q=2")
+    p.feed(("ab\x1b[38;5;42;48;5;21;58;5;3m" + cells(0, 4) + "\x1b[mcd").encode())
+    rows, _ = p.render(True)
+    text = "".join(t for t, _ in rows[0])
+    assert text.startswith("ab    cd") and PH not in text
+    [blank] = [st for t, st in rows[0] if t == "    "]
+    assert set(blank) == {"b"} and blank["b"], \
+        "바탕만 남는다(전경=그림 id · 밑줄색=배치 id 는 빠진다)"
+    assert p.screen.buffer[0][2].data.startswith(PH), "격자 셀은 그대로(영속·capture)"
+    assert len(wire(p)) == 1, "그림은 여전히 그 자리에 선다"
+
+
+def test_reverse_placeholder_keeps_the_visible_background():
+    p = _pane()
+    _put_virtual(p)
+    p.feed(("\x1b[7;38;5;42m" + cells(0, 4) + "\x1b[m").encode())
+    rows, _ = p.render(True)
+    t, st = rows[0][0]
+    assert t == "    " and st.get("rv") == 1 and st.get("f"), "반전이면 보이는 바탕 = 전경색"
+
+
+def test_unresolved_placeholder_cells_keep_their_glyph():
+    p = _pane()
+    p.feed(("\x1b[38;5;42m" + cells(0, 2) + "\x1b[m").encode())   # 가상 배치 없음(엔진도 없음)
+    assert _row_text(p).startswith(PH)
+    _put_virtual(p, b"a=T,f=100,i=43,U=1,c=4,r=2,q=2")           # 다른 그림의 배치뿐
+    p.feed(b"\x1b[2J\x1b[1;1H" + ("\x1b[38;5;42m" + cells(0, 2) + "\x1b[m").encode())
+    assert _row_text(p).startswith(PH), "id 42 의 배치가 없으면 글리프 그대로"
+
+
+def test_deleting_the_virtual_placement_brings_the_glyph_back_on_the_fast_path():
+    """셀은 그대로인데 ``a=d`` 로 배치만 사라진다 — 행 캐시(빠른 길)가 그것을 알아야 한다."""
+    p = _pane()
+    _put_virtual(p)
+    p.feed(("\x1b[38;5;42m" + cells(0, 4) + "\x1b[m").encode())
+    assert PH not in _row_text(p)
+    p.feed(G(b"a=d,d=i,i=42,q=2"))
+    assert _row_text(p).startswith(PH)
+    _put_virtual(p, b"a=p,i=42,U=1,c=4,r=2,q=2")
+    assert PH not in _row_text(p), "다시 놓으면 다시 숨는다"
+
+
+def test_folded_fallback_rows_and_preview_also_hide_the_glyph():
+    """접힘 갈래(``serverio`` 가 원본 버퍼 행을 ``_serialize_row`` 로 직접 읽는다)와 미리보기도
+    같은 함수를 탄다."""
+    p = _pane()
+    _put_virtual(p)
+    p.feed(("\x1b[38;5;42m" + cells(0, 4) + "\x1b[m").encode())
+    segs = p._serialize_row(p.screen.buffer[0], p.screen.columns)
+    assert PH not in "".join(t for t, _ in segs)
+    assert PH not in "".join(t for t, _ in p.preview_rows(40, 2)[0])
+
+
+def test_alt_screen_uses_its_own_virtual_layer_for_hiding():
+    p = _pane()
+    _put_virtual(p)                                                  # main 층에만 배치
+    p.feed(("\x1b[?1049h\x1b[38;5;42m" + cells(0, 4) + "\x1b[m").encode())
+    assert _row_text(p).startswith(PH), "alt 층엔 배치가 없다"
+    _put_virtual(p)
+    assert PH not in _row_text(p)
+
+
+# ── ⑧ tmux 통과 봉투(`ESC P tmux; … ST`) — 그림 알맹이만 벗겨 다시 먹인다 ────
+
+def T(inner: bytes, double_last=True) -> bytes:
+    body = inner.replace(b"\x1b", b"\x1b\x1b")
+    if not double_last:                              # 알맹이 마지막 ST 를 안 겹친 앱
+        assert body.endswith(b"\x1b\x1b\\")
+        body = body[:-3]
+    return b"\x1bPtmux;" + body + b"\x1b\\"
+
+
+def _kitty_img():
+    return G(b"a=T,f=100,i=7,c=2,r=1,q=2", _png())
+
+
+def test_tmux_passthrough_kitty_is_unwrapped_and_placed():
+    p = _pane()
+    p.feed(b"ab" + T(_kitty_img()) + b"cd")
+    [pl] = p.gfx.placements()
+    assert (pl.image_id, pl.abs_row, pl.col, pl.cols) == (7, 0, 2, 2)
+    assert _row_text(p).startswith("ab  cd"), "봉투 앞뒤 글은 그대로 · 커서는 그림 옆으로"
+
+
+def test_tmux_passthrough_sixel_is_unwrapped_and_placed():
+    p = _pane()
+    p.feed(b"\x1b[2;3H" + T(S()))
+    [pl] = p.gfx.placements()
+    assert (pl.col, pl.abs_row, pl.cols, pl.rows) == (2, 1, 2, 3)
+
+
+def test_tmux_passthrough_survives_any_feed_boundary():
+    data = b"x" + T(_kitty_img()) + b"y"
+    for cut in range(1, len(data)):
+        p = _pane()
+        p.feed(data[:cut])
+        p.feed(data[cut:])
+        assert len(p.gfx.placements()) == 1, cut
+        assert _row_text(p).startswith("x  y"), cut
+
+
+def test_tmux_passthrough_chunked_transfer_and_query_reply():
+    raw = base64.b64encode(_png()).decode()
+    a, b = raw[:40], raw[40:]
+    from harness import patched
+    from pytmuxlib import model
+    p = _pane()
+    with patched(model, REPLY_TO_CHILD=True):
+        p.feed(T(b"\x1b_Ga=T,f=100,i=9,m=1,c=1,r=1;" + a.encode() + b"\x1b\\"
+                 + b"\x1b_Gm=0;" + b.encode() + b"\x1b\\"))   # 한 봉투에 조각 둘
+    assert [pl.image_id for pl in p.gfx.placements()] == [9]
+    assert p.pty.out == b"\x1b_Gi=9;OK\x1b\\", "질의 응답도 알맹이대로"
+
+
+def test_tmux_passthrough_accepts_an_undoubled_final_st():
+    p = _pane()
+    p.feed(T(_kitty_img(), double_last=False) + b"z")
+    assert len(p.gfx.placements()) == 1 and _row_text(p).startswith("  z")
+
+
+def test_tmux_passthrough_drops_anything_but_graphics():
+    for inner in (b"hello", b"\x1b[2J", b"\x1b]0;title\x07", b"\x1bP$qm\x1b\\",
+                  _kitty_img() + b"text", b"\x1b[31m" + _kitty_img(),
+                  T(_kitty_img()),                       # 중첩 통과(깊이 상한 1)
+                  b"\x1b_Ga=T,f=100,i=7;\x1b[2J\x1b\\",   # 알맹이 본문 안의 다른 ESC
+                  _kitty_img()[:-2] + b"\x1bZ" + _kitty_img()):   # ST 대신 다른 ESC 로 끊긴 알맹이
+        p = _pane()
+        p.feed(b"ab" + T(inner) + b"cd")
+        assert p.gfx is None or p.gfx.placements() == [], inner
+        assert _row_text(p).startswith("abcd "), inner
+        assert p.screen.title in ("", None), inner
+
+
+def test_tmux_passthrough_over_the_cap_is_dropped_whole():
+    p = _pane()
+    p._tok._PT_MAX = 64                                 # 이 파서 한 개만(클래스는 그대로)
+    p.feed(b"ab" + T(_kitty_img()) + b"cd")
+    assert p.gfx is None or p.gfx.placements() == []
+    assert _row_text(p).startswith("abcd")
+    p.feed(T(_kitty_img()))                             # 상한은 봉투마다 새로 센다
+    assert p.gfx is None or p.gfx.placements() == []
+    p._tok._PT_MAX = 1 << 20
+    p.feed(T(_kitty_img()))
+    assert len(p.gfx.placements()) == 1
+
+
+def test_tmux_passthrough_cap_covers_the_largest_sixel_body():
+    from pytmuxlib import sixelgfx
+    from pytmuxlib.vtparse import VTTokenizer
+    assert VTTokenizer._PT_MAX >= sixelgfx.MAX_INPUT + 64
+    assert VTTokenizer._PT_MAX >= kittygfx.MAX_APC_BODY + 64
+
+
 # ── ⑤ sixel: 글·지우기가 덮으면 지운다(tmux image_check_area) ──────────────
 
 _BOX = b'"1;1;20;40#1;2;100;0;0' + b"-".join([b"!20~"] * 7)   # 2칸 × 3줄
@@ -450,3 +612,66 @@ def test_sixel_moves_down_on_reverse_scroll():
     p.feed(b"\x1b[1;1H\x1bM")
     [pl] = p.gfx.placements()
     assert pl.abs_row - p.screen.scrolled == 2
+
+# ── ⑨ IL/DL 은 배치를 함께 옮기고, ICH/DCH 는 그 줄의 sixel 만 지운다 ──────────
+
+def _rows(p):
+    return sorted((pl.image_id, pl.abs_row - p.screen.scrolled) for pl in p.gfx.placements())
+
+
+def test_il_moves_placements_below_the_cursor_down_and_drops_the_pushed_out():
+    p = _pane(rows=6)
+    for r in (1, 3, 6):
+        _kitty_at(p, r)
+    scrolled = p.screen.scrolled
+    p.feed(b"[3;1H[2L")                    # 3줄(화면 2)에서 2줄 삽입
+    assert _rows(p) == [(1, 0), (3, 4)], "커서 위는 그대로 · 아래는 2줄 아래 · 바닥은 밀려 나갔다"
+    assert p.screen.scrolled == scrolled, "카운터는 안 는다(스크롤백에 안 들어간다)"
+
+
+def test_dl_moves_placements_below_the_cursor_up_and_drops_the_deleted():
+    p = _pane(rows=6)
+    for r in (1, 3, 4, 6):
+        _kitty_at(p, r)
+    p.feed(b"[3;1H[1M")                    # 3줄(화면 2) 삭제
+    assert _rows(p) == [(1, 0), (4, 2), (6, 4)], "지운 줄의 배치는 버리고 아래는 한 줄 위로"
+
+
+def test_il_dl_respect_the_scroll_region_and_ignore_a_cursor_outside_it():
+    p = _pane(rows=6)
+    for r in (2, 4, 6):
+        _kitty_at(p, r)
+    p.feed(b"[2;4r[2;1H[1L")          # 영역 2-4 줄 · 커서 2줄
+    assert _rows(p) == [(2, 2), (6, 5)], "4줄 배치는 영역 밖으로 · 6줄(영역 밖)은 그대로"
+    p.feed(b"[6;1H[3M")                    # 영역 밖 커서 — IL/DL 무시
+    assert _rows(p) == [(2, 2), (6, 5)]
+    p.feed(b"[2;1H[9M")                    # 영역 높이보다 큰 수
+    assert _rows(p) == [(6, 5)]
+
+
+def test_il_dl_move_sixel_too():
+    p = _sixel_pane()                                # 화면 줄 1-3 · 열 2-3
+    p.feed(b"[1;1H[L")
+    [pl] = p.gfx.placements()
+    assert pl.abs_row - p.screen.scrolled == 2
+    p.feed(b"[1;1H[M")
+    [pl] = p.gfx.placements()
+    assert pl.abs_row - p.screen.scrolled == 1
+
+
+def test_ich_dch_on_a_sixel_row_remove_it_like_tmux():
+    for seq in (b"[3;9H[@", b"[2;30H[2P", b"[4;1H[P"):
+        p = _sixel_pane()
+        p.feed(seq)
+        assert p.gfx.placements() == [], seq
+
+
+def test_ich_dch_elsewhere_keep_sixel_and_never_touch_kitty():
+    for seq in (b"[1;3H[@", b"[5;3H[P"):
+        p = _sixel_pane()
+        p.feed(seq)
+        assert len(p.gfx.placements()) == 1, seq
+    p = _pane()
+    _kitty_at(p, 2, 3)
+    p.feed(b"[2;1H[3@[2;1H[5P")
+    assert len(p.gfx.placements()) == 1, "kitty 배치는 ICH/DCH 에 그대로"

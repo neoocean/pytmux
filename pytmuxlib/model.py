@@ -74,7 +74,18 @@ def _key_to_style(key):
     return dict(key)
 
 
-SEARCH_REGEX_PREFIX = "re:"        # 검색어가 이것으로 시작하면 나머지는 정규식(pytmux-789)
+def _ph_blank_key(ch):
+    """빈칸으로 보내는 플레이스홀더 칸(pytmux-793 후속)의 스타일 키 — **바탕만** 지킨다.
+
+    전경색·밑줄색은 플레이스홀더에서 «그림 id·배치 id» 라는 부호일 뿐 칠할 색이 아니고, 밑줄·
+    취소선은 빈칸 위에도 그려지므로 뺀다. 반전(``rv``)이면 보이는 바탕이 전경색이라 그때만
+    전경색을 함께 남긴다. 링크는 칸의 성질이라 남긴다."""
+    rev = bool(ch.reverse)
+    return _style_key(ch.fg if rev else "default", ch.bg, False, False, False, rev, False,
+                      0, "default", False, getattr(ch, "link", None))
+
+
+SEARCH_REGEX_PREFIX = "re:"       # 검색어가 이것으로 시작하면 나머지는 정규식(pytmux-789)
 SEARCH_MAX_PATTERN = 200           # 서버 단일 루프 보호 — 너무 긴 식은 거절
 SEARCH_HL_STYLE = {"b": "yellow", "f": "black"}   # 맞은 곳 전체 강조(두 클라가 그대로 그린다)
 
@@ -1013,6 +1024,7 @@ class Pane:
         screen.on_history_cleared = self._on_history_cleared
         screen.on_erase_display = self._on_erase_display
         screen.on_scroll_down = self._on_scroll_down
+        screen.on_scroll_up_region = self._on_scroll_up_region
         screen.bell = self._on_bell
         return screen
 
@@ -1024,6 +1036,7 @@ class Pane:
         screen.da1_reply = self._da1
         screen.on_erase_display = self._on_erase_display
         screen.on_scroll_down = self._on_scroll_down
+        screen.on_scroll_up_region = self._on_scroll_up_region
         screen.bell = self._on_bell
         return screen
 
@@ -1266,6 +1279,13 @@ class Pane:
         if eng is None:
             return
         eng.scroll_down(self.alt_active, self.screen.scrolled, top, bottom, n)
+
+    def _on_scroll_up_region(self, top: int, bottom: int, n: int) -> None:
+        """화면 훅 ``on_scroll_up_region`` — DL 에 배치를 함께 올린다(``kittygfx.scroll_up_region``)."""
+        eng = self.gfx
+        if eng is None:
+            return
+        eng.scroll_up_region(self.alt_active, self.screen.scrolled, top, bottom, n)
 
     def gfx_wire(self) -> list:
         """S2 ``img-place`` 의 배치 목록 — 지금 보이는 화면(main/alt) 층만, ``top`` 과 같은
@@ -1648,10 +1668,17 @@ class Pane:
 
     def _serialize_row(self, line, cols):
         """한 줄(line)을 [text, style] 런(run) 목록으로 직렬화한다(매치 하이라이트
-        제외). render 의 빠른 경로/전체 경로가 공유한다(#8)."""
+        제외). render 의 빠른 경로/전체 경로가 공유한다(#8).
+
+        kitty 유니코드 플레이스홀더(pytmux-793 후속): 살아 있는 가상 배치로 풀리는 칸은
+        **빈칸**으로 보낸다 — 그 자리는 그림이 서므로(``gfx_wire``) 사설 영역 글리프가 투명 그림·
+        ``z<0`` 그림 아래로 비치면 안 된다. 바탕은 지킨다(``_ph_blank_key``)."""
         segs = []
         cur_text = []
         cur_key = None
+        eng = self.gfx
+        blanks = (eng.placeholder_blanks(self.alt_active, line, cols)
+                  if eng is not None else None)
         for x in range(cols):
             ch = line[x]
             data = ch.data
@@ -1661,13 +1688,17 @@ class Pane:
                 continue
             if not data:
                 data = " "
-            key = _style_key(ch.fg, ch.bg, ch.bold, ch.italics,
-                             ch.underscore, ch.reverse,
-                             getattr(ch, "strikethrough", False),
-                             getattr(ch, "ul_kind", 0),
-                             getattr(ch, "ul_color", "default"),
-                             getattr(ch, "dim", False),
-                             getattr(ch, "link", None))
+            if blanks is not None and x in blanks:
+                data = " "
+                key = _ph_blank_key(ch)
+            else:
+                key = _style_key(ch.fg, ch.bg, ch.bold, ch.italics,
+                                 ch.underscore, ch.reverse,
+                                 getattr(ch, "strikethrough", False),
+                                 getattr(ch, "ul_kind", 0),
+                                 getattr(ch, "ul_color", "default"),
+                                 getattr(ch, "dim", False),
+                                 getattr(ch, "link", None))
             if key != cur_key:
                 if cur_text:
                     segs.append(["".join(cur_text), _key_to_style(cur_key)])
@@ -1771,7 +1802,11 @@ class Pane:
         sdirty = getattr(screen, "dirty", None)
         live = (self.scroll == 0 and self._match_abs is None
                 and not self.search_query and len(window) == lines)
-        cache_key = (cols, lines, id(screen))
+        # 플레이스홀더 글리프 숨김(``_serialize_row``)은 셀 밖 상태(가상 배치)에 기댄다 — 그
+        # 지문이 바뀌면(``a=d``·그림 해제) 셀이 그대로여도 행을 다시 만든다.
+        eng = self.gfx
+        cache_key = (cols, lines, id(screen),
+                     eng.placeholder_sig(self.alt_active) if eng is not None else ())
         # 빠른 경로: dirty 행만 재직렬화하고 나머지는 캐시 재사용.
         if (live and sdirty is not None and self._row_cache is not None
                 and self._row_cache_key == cache_key):

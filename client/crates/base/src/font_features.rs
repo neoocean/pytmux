@@ -1,0 +1,277 @@
+//! **글꼴 feature 목록** — 설정 `font-features` 의 구문과 해석(pytmux-792 S1).
+//!
+//! # 무엇인가
+//!
+//! OpenType feature(`calt`·`liga`·`ss01`·`zero`·`cv05` …)를 켜고 끄는 목록이다. 프로그래밍
+//! 글꼴의 리가처(`->`·`!=`·`===`)를 끄거나 스타일 세트를 고르는 데 쓴다. 정본(파이썬 TUI)에는
+//! 짝이 없다 — 글꼴과 셰이핑의 주인이 **호스트 단말**이라 저쪽에 이 줄이 있으면 «설정해도
+//! 단말이 안 듣는» 거짓말이 된다(`font-family` 와 같은 GUI 전용 부류 · 허용 갈림 ⓑ 픽셀 그림).
+//!
+//! # 구문 — Ghostty `font-feature` / CSS `font-feature-settings` 호환
+//!
+//! | 적은 것 | 뜻 |
+//! |---|---|
+//! | `calt` · `+calt` · `calt=1` · `calt on` · `"calt" 1` | 켬(값 1) |
+//! | `-calt` · `calt=0` · `calt off` · `'calt' 0` | 끔(값 0) |
+//! | `cv05=2` · `"cv05" 2` | 값 지정 |
+//!
+//! 항목은 **쉼표**로 가른다. 쉼표 없이 공백으로 늘어놓아도(`-calt -liga ss01`) 낱낱의 항목으로
+//! 읽는다 — 단 CSS 꼴 `태그 값`(`liga 0` · `liga on`)은 한 항목이다. 같은 태그가 여러 번 오면
+//! **뒤가 이긴다**(HarfBuzz 의 «나중 feature 가 앞을 덮는다» 와 같은 뜻 · 목록에는 한 번만 남긴다).
+//!
+//! # 잘못된 항목은 버리되 **말한다**
+//!
+//! 태그가 네 글자가 아니거나 · 인쇄 가능한 ASCII 가 아니거나 · 값이 음수·숫자가 아니면 그 항목만
+//! 버리고 [`Parsed::rejected`] 에 원문 그대로 남긴다. Ghostty 는 조용히 무시하지만 이 저장소는
+//! `font-family` 와 같은 규약(«없는 이름이면 떨어지고 그 사실을 말한다»)을 따른다 — 조용한
+//! 무시는 「적었는데 왜 안 먹지」를 남긴다.
+//!
+//! # 기본값 = 지금 동작
+//!
+//! 빈 값은 빈 목록이고, 빈 목록은 셰이퍼의 기본 feature(HarfBuzz 기본 = `calt`·`liga`·`clig`·
+//! `kern` 켜짐) 그대로다. 그래서 이 설정을 안 적은 사람의 화면은 한 픽셀도 안 바뀐다(회귀 0).
+//!
+//! 이 모듈은 **해석만** 한다(UI 무의존 — 계층 게이트). 셰이퍼에 싣는 일은 `warpui` 의 winit
+//! 글꼴 경로가 하고, 그 자리는 cosmic-text 포크 패치를 기다린다(pytmux-792 S2).
+
+/// OpenType feature 하나 — 4바이트 태그와 값.
+///
+/// 모양이 `rustybuzz::Feature`(전역 범위)와 같다 — 셰이퍼 쪽 변환은 필드를 옮기기만 한다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Feature {
+    pub tag: [u8; 4],
+    pub value: u32,
+}
+
+impl Feature {
+    /// 태그를 글자로(언제나 인쇄 가능한 ASCII 넷 — 해석이 그것만 받는다).
+    pub fn tag_str(&self) -> &str {
+        std::str::from_utf8(&self.tag).unwrap_or("????")
+    }
+
+    /// 표준 꼴 한 항목(`calt=0`). 로그·캐시 키·되쓰기에 쓴다.
+    pub fn canonical(&self) -> String {
+        format!("{}={}", self.tag_str(), self.value)
+    }
+}
+
+/// 해석 결과 — 받은 것과 버린 것.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Parsed {
+    /// 받은 feature(태그당 하나 · 마지막에 적은 값 · 마지막으로 적힌 자리 차례).
+    pub features: Vec<Feature>,
+    /// 버린 항목의 **원문**(앞뒤 공백만 걷어 낸 것). 비어 있지 않으면 알려야 한다.
+    pub rejected: Vec<String>,
+}
+
+impl Parsed {
+    /// 받은 목록의 표준 꼴(`calt=0,ss01=1`). 빈 목록이면 빈 문자열.
+    pub fn canonical(&self) -> String {
+        self.features.iter().map(Feature::canonical).collect::<Vec<_>>().join(",")
+    }
+}
+
+/// 설정값 한 줄을 해석한다. 실패하지 않는다 — 못 읽은 항목은 [`Parsed::rejected`] 로 간다.
+pub fn parse(spec: &str) -> Parsed {
+    let mut out = Parsed::default();
+    // 설정 파일의 `set` 은 줄의 나머지를 **따옴표째** 넘긴다(`config.rs` — 정본과 같은 규칙).
+    // 값 전체를 감싼 따옴표 한 쌍은 벗긴다(`set font-features "-calt, -liga"`).
+    let spec = spec.trim();
+    let spec = ['"', '\'']
+        .into_iter()
+        .find_map(|q| {
+            spec.strip_prefix(q)
+                .and_then(|s| s.strip_suffix(q))
+                .filter(|inner| !inner.contains(q))
+        })
+        .unwrap_or(spec);
+    for chunk in spec.split(',') {
+        let mut words = chunk.split_whitespace().peekable();
+        while let Some(word) = words.next() {
+            // CSS 꼴 `태그 값` — 맨 태그(부호·`=` 없음) 바로 뒤가 값 낱말이면 한 항목이다.
+            let bare = !word.contains('=') && !word.starts_with(['+', '-']);
+            if bare && let Some(value) = words.next_if(|next| value_word(next).is_some()) {
+                push(&mut out, &format!("{word} {value}"), item_tag_value(word, value));
+            } else {
+                push(&mut out, word, item(word));
+            }
+        }
+    }
+    out
+}
+
+/// 받은 것은 목록에(같은 태그는 앞의 것을 지우고 뒤에), 못 읽은 것은 원문으로.
+fn push(out: &mut Parsed, raw: &str, parsed: Option<Feature>) {
+    match parsed {
+        Some(feature) => {
+            out.features.retain(|f| f.tag != feature.tag);
+            out.features.push(feature);
+        }
+        None => out.rejected.push(raw.trim().to_owned()),
+    }
+}
+
+/// 공백 없는 한 항목: `feat` · `+feat` · `-feat` · `feat=N`.
+fn item(word: &str) -> Option<Feature> {
+    if let Some((tag, value)) = word.split_once('=') {
+        // `+feat=1`·`-feat=0` 처럼 부호와 값을 둘 다 적은 것은 뜻이 겹친다 — 버린다.
+        return Feature::new(tag, value_word(value)?);
+    }
+    match word.as_bytes().first() {
+        Some(b'+') => Feature::new(&word[1..], 1),
+        Some(b'-') => Feature::new(&word[1..], 0),
+        _ => Feature::new(word, 1),
+    }
+}
+
+/// CSS 꼴 `태그 값`(값은 이미 값 낱말로 확인됐다).
+fn item_tag_value(tag: &str, value: &str) -> Option<Feature> {
+    Feature::new(tag, value_word(value)?)
+}
+
+/// 값 낱말: `on`·`off`·음 아닌 정수.
+fn value_word(word: &str) -> Option<u32> {
+    match word {
+        "on" => Some(1),
+        "off" => Some(0),
+        _ if !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()) => word.parse().ok(),
+        _ => None,
+    }
+}
+
+impl Feature {
+    /// 따옴표(`"`·`'`)를 벗기고 태그를 확인한다 — 정확히 네 글자 · 인쇄 가능한 ASCII.
+    fn new(tag: &str, value: u32) -> Option<Self> {
+        let tag = unquote(tag);
+        let bytes = tag.as_bytes();
+        if bytes.len() != 4 || !bytes.iter().all(|b| (0x20..=0x7e).contains(b)) || tag.contains(' ') {
+            return None;
+        }
+        // 부호가 태그 안에 남아 있으면(`+-calt`·`--liga`) 오타다.
+        if bytes[0] == b'+' || bytes[0] == b'-' {
+            return None;
+        }
+        Some(Self { tag: [bytes[0], bytes[1], bytes[2], bytes[3]], value })
+    }
+}
+
+fn unquote(tag: &str) -> &str {
+    for q in ['"', '\''] {
+        if let Some(inner) = tag.strip_prefix(q).and_then(|t| t.strip_suffix(q)) {
+            return inner;
+        }
+    }
+    tag
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn f(tag: &str, value: u32) -> Feature {
+        let b = tag.as_bytes();
+        Feature { tag: [b[0], b[1], b[2], b[3]], value }
+    }
+
+    // ── G5: Ghostty 문서의 예 + CSS 꼴 — 전부 같은 뜻으로 읽힌다 ────────────────
+
+    #[test]
+    fn every_spelling_of_on_reads_as_one() {
+        for spec in ["calt", "+calt", "calt=1", "calt on", "\"calt\" 1", "'calt' on", "\"calt\""] {
+            assert_eq!(parse(spec), Parsed { features: vec![f("calt", 1)], rejected: vec![] }, "{spec}");
+        }
+    }
+
+    #[test]
+    fn every_spelling_of_off_reads_as_zero() {
+        for spec in ["-calt", "calt=0", "calt off", "\"calt\" 0", "'calt' off"] {
+            assert_eq!(parse(spec), Parsed { features: vec![f("calt", 0)], rejected: vec![] }, "{spec}");
+        }
+    }
+
+    #[test]
+    fn a_value_other_than_one_is_kept() {
+        assert_eq!(parse("cv05=2").features, vec![f("cv05", 2)]);
+        assert_eq!(parse("\"cv05\" 3").features, vec![f("cv05", 3)]);
+    }
+
+    #[test]
+    fn commas_and_spaces_both_separate_items() {
+        let want = vec![f("calt", 0), f("liga", 0), f("ss01", 1)];
+        assert_eq!(parse("-calt,-liga,ss01").features, want);
+        assert_eq!(parse("-calt, -liga , ss01").features, want);
+        assert_eq!(parse("-calt -liga ss01").features, want);
+        assert_eq!(parse("calt=0 liga off, ss01").features, vec![f("calt", 0), f("liga", 0), f("ss01", 1)]);
+    }
+
+    #[test]
+    fn quotes_around_the_whole_value_are_peeled() {
+        // `set font-features "-calt, -liga"` — 설정 파일은 따옴표째 넘긴다.
+        let want = vec![f("calt", 0), f("liga", 0)];
+        assert_eq!(parse("\"-calt, -liga\"").features, want);
+        assert_eq!(parse("'-calt -liga'").features, want);
+        // 항목마다 감싼 따옴표(CSS 꼴)는 벗기는 대상이 아니다 — 그대로 항목 규칙이 읽는다.
+        assert_eq!(parse("\"calt\" 0, \"liga\" 0").features, want);
+    }
+
+    #[test]
+    fn the_later_item_for_a_tag_wins_and_appears_once() {
+        assert_eq!(parse("calt, ss01, -calt").features, vec![f("ss01", 1), f("calt", 0)]);
+    }
+
+    #[test]
+    fn the_empty_value_is_the_empty_list() {
+        // ★ 회귀 0 — 안 적은 사람(빈 값)은 셰이퍼 기본 그대로다.
+        for spec in ["", "   ", ",", " , ,"] {
+            assert_eq!(parse(spec), Parsed::default(), "{spec:?}");
+        }
+    }
+
+    // ── G5: 잘못된 입력은 버리되 **원문으로 남는다**(양성 단언) ─────────────────
+
+    #[test]
+    fn bad_items_are_dropped_and_reported_verbatim() {
+        let got = parse("-calt, ligat, cal, +-liga, zero=-1, ss01=x, 리가처, +, -, =1, liga=, ss02");
+        assert_eq!(got.features, vec![f("calt", 0), f("ss02", 1)]);
+        assert_eq!(
+            got.rejected,
+            vec!["ligat", "cal", "+-liga", "zero=-1", "ss01=x", "리가처", "+", "-", "=1", "liga="],
+            "버린 항목이 원문 그대로 남아야 알림이 무엇을 버렸는지 말할 수 있다"
+        );
+    }
+
+    #[test]
+    fn a_sign_and_a_value_together_are_rejected() {
+        assert_eq!(parse("+calt=1").rejected, vec!["+calt=1"]);
+        assert_eq!(parse("-liga=0").rejected, vec!["-liga=0"]);
+    }
+
+    #[test]
+    fn a_word_after_a_tag_that_is_not_a_value_is_its_own_item() {
+        // `liga ss01` 은 CSS 꼴 `태그 값` 이 아니다(둘째가 값이 아니다) — 두 항목.
+        assert_eq!(parse("liga ss01").features, vec![f("liga", 1), f("ss01", 1)]);
+        // `liga maybe` — 둘째가 값도 태그도 아니다. 앞은 받고 뒤는 버린다.
+        let got = parse("liga maybe");
+        assert_eq!(got.features, vec![f("liga", 1)]);
+        assert_eq!(got.rejected, vec!["maybe"]);
+    }
+
+    // ── 설정 파일에서 이 해석까지 ─────────────────────────────────────────────────
+
+    #[test]
+    fn the_config_file_line_reaches_the_parser_and_repeats_accumulate() {
+        let config = crate::Config::parse("set font-features -calt, -liga\nset font-features \"ss01\" on\n");
+        assert_eq!(config.font_features, "-calt, -liga, \"ss01\" on");
+        assert_eq!(parse(&config.font_features).features, vec![f("calt", 0), f("liga", 0), f("ss01", 1)]);
+        // 안 적으면 빈 값 = 셰이퍼 기본(회귀 0).
+        assert_eq!(crate::Config::parse("set font-family Consolas\n").font_features, "");
+        assert_eq!(crate::Config::default().font_features, "");
+    }
+
+    #[test]
+    fn canonical_form_round_trips() {
+        let got = parse("-calt, \"ss01\" on, cv05=2");
+        assert_eq!(got.canonical(), "calt=0,ss01=1,cv05=2");
+        assert_eq!(parse(&got.canonical()), Parsed { features: got.features.clone(), rejected: vec![] });
+    }
+}

@@ -267,6 +267,17 @@ pub struct Config {
     /// 라틴 고정폭으로 잰다** — 이 글꼴의 글자는 그 격자의 두 칸에 못박혀 그려진다.
     /// `font-family` 와 같은 GUI 전용 · 자유 입력 키다(파이썬 파서가 모르는 줄로 넘긴다).
     pub font_family_cjk: String,
+    /// 주 고정폭 글꼴의 OpenType feature 목록(설정 `font-features` · pytmux-792) — 원문.
+    ///
+    /// 해석은 [`crate::font_features::parse`] 한 곳이다(Ghostty/CSS 호환 구문 · 잘못된
+    /// 항목은 버리되 말한다). **빈 값 = 셰이퍼 기본 = 지금 동작**(회귀 0). 여러 줄로 적으면
+    /// 이어 붙인다(Ghostty 의 반복 키와 같은 뜻 — 뒤 항목이 이긴다).
+    ///
+    /// `font-family` 와 같은 GUI 전용 · 자유 입력 키다(파이썬 파서가 모르는 줄로 넘긴다).
+    /// ⚠ S1 에서는 **설정 판에 안 싣는다** — 셰이퍼에 싣는 자리(cosmic-text 포크 패치)가
+    /// 아직 없어서, 판에 올리면 «바꿔도 안 듣는» 줄이 된다. 그 패치와 함께 설정 표·라벨·
+    /// 갈림 대장(ⓑ)에 오른다(pytmux-792 S2).
+    pub font_features: String,
     /// 커서의 **모양**([`CURSOR_STYLES`] 중 하나 · 기본 `hollow`).
     ///
     /// # 왜 설정이 필요했나 (제보 2026-08-08 · `pytmux/pytmux-161`)
@@ -482,6 +493,7 @@ impl Default for Config {
             font_scale: 1.0,
             font_family: String::new(),
             font_family_cjk: String::new(),
+            font_features: String::new(),
             cursor_style: CURSOR_STYLES[0].to_owned(),
             theme: crate::color_theme::COLOR_THEME_NAMES[0].to_owned(),
             palette: String::new(),
@@ -766,6 +778,17 @@ impl Config {
                 // 같은 규칙: 유효성은 푸는 쪽이 안다).
                 "font-family" => config.font_family = value.trim().to_owned(),
                 "font-family-cjk" => config.font_family_cjk = value.trim().to_owned(),
+                // feature 목록은 **원문 그대로 이어 붙인다**(pytmux-792) — 해석과 «버린 항목
+                // 알림» 은 거는 쪽(`font_features::parse`)이 한다. 반복 줄은 Ghostty 처럼 쌓인다.
+                "font-features" => {
+                    let value = value.trim();
+                    if !value.is_empty() {
+                        if !config.font_features.is_empty() {
+                            config.font_features.push_str(", ");
+                        }
+                        config.font_features.push_str(value);
+                    }
+                }
                 // 모르는 모양은 **버린다**(기본 `hollow` 로 남는다) — 오타 하나로
                 // 커서가 사라지면 무엇이 잘못됐는지 알 수 없다(`remote-title` 과 같은
                 // 판정이다).
