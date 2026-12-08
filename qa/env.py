@@ -390,8 +390,11 @@ def _alive(pid: int) -> bool:
 
 def _p4(args: list[str], timeout: float = 12.0) -> str | None:
     try:
+        # ⛔ `encoding` 을 준다(pytmux-842) — `changes` 는 CL 설명(한국어)을 싣는다. 로캘
+        #    코덱(Windows cp1252)으로 읽으면 stdout 이 None 이 되어 빌드 스탬프가 빈다.
         r = subprocess.run(["p4"] + args, cwd=ROOT, capture_output=True,
-                           text=True, timeout=timeout)
+                           text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
