@@ -150,6 +150,36 @@ def python_suite_verdict(out, rc):
     return None
 
 
+class Skipped(str):
+    """판정 함수가 돌려주는 **실행 뒤 SKIP**(사유 문자열). `needs()` 는 띄우기 전에 묻는
+    SKIP 이고, 이것은 자식이 돌아 본 뒤에야 아는 SKIP 이다 — 예: 성능 관문은 기준값·
+    기준 상자·부하를 자식이 스스로 판정한다(rc 3). 요약의 `건너뜀` 줄에 사유와 함께 남는다."""
+
+
+def srvperf_verdict(out, rc):
+    """`srvperf.py check` — rc 0 통과 · 1 회귀 · 3 SKIP(사유는 `srvperf check: SKIP — …` 줄).
+
+    회귀는 이미 **확인 재측정**을 거친 판정이다(한 번 튄 소음으로는 안 붉다 — pytmux-897).
+    붉으면 원인 줄로 RED 칸들을 함께 낸다."""
+    lines = [l.strip() for l in (out or "").splitlines() if l.strip()]
+    if rc == 3:
+        why = next((l.split("SKIP — ", 1)[1] for l in lines
+                    if l.startswith("srvperf check: SKIP — ")), "사유 줄이 없다")
+        return Skipped(why)
+    if rc == 0:
+        if not any(l.startswith("srvperf check: PASS") for l in lines):
+            return "rc 0 인데 PASS 줄이 없다 — 아무것도 안 잰 것이다"
+        return None
+    # 확인 재측정이 있었으면 **그 뒤의 판정**만 본다(앞의 FAIL 은 재측정 전 것이다).
+    cut = max((i for i, l in enumerate(lines) if "확인 재측정 1회" in l), default=-1)
+    lines = lines[cut + 1:]
+    head = next((l for l in reversed(lines) if l.startswith("srvperf check: FAIL")), None)
+    if head:
+        reds = [l.split()[1] for l in lines if l.startswith("RED ")]
+        return head + (f" — 붉은 칸: {', '.join(dict.fromkeys(reds))}" if reds else "")
+    return rc_verdict(out, rc)
+
+
 def cargo_verdict(out, rc):
     """`cargo test` 는 rc 가 정직하다. 다만 **한 건도 안 돌았으면** 고장이다."""
     if rc != 0:
@@ -341,6 +371,18 @@ def steps():
             "파이썬 스위트", [sys.executable, os.path.join("tests", "run.py")], ROOT,
             "정본(서버 + Textual 클라) 전체 — **요약줄**로 판정한다",
             check=python_suite_verdict, slow=True,
+        ),
+        Step(
+            "성능 회귀",
+            [sys.executable, os.path.join("scripts", "srvperf.py"), "check", "--quick", "--gate"],
+            ROOT,
+            "서버 핫패스(feed·render·키 에코)가 기준 상자의 기준값보다 20% 넘게 느려지지 않았나"
+            "(pytmux-897 — 수 초 · 붉으면 확인 재측정)",
+            check=srvperf_verdict,
+            # ★ 이 SKIP 도 정당하다(사람 결정 2026-12-10): 성능은 **기준 상자에서만** 판정한다.
+            #   다른 상자 · 기준값 없음 · 고부하는 잴 것이 없는 자리지 못 잰 자리가 아니다 —
+            #   그것을 rc 3 으로 올리면 기준 상자 밖의 모든 합본 게이트가 영영 노랗다.
+            skip_ok=True,
         ),
         Step(
             "미러 위생", [sys.executable, os.path.join("scripts", "check_mirror.py")], ROOT,
@@ -549,6 +591,10 @@ def main():
         print(f"  ..  {step.name:<14} 도는 중"
               + ("" if secs_cap is None else f" (시한 {secs_cap:.0f}초)"), flush=True)
         out, verdict, secs = run(step, env, timeout=secs_cap)
+        if isinstance(verdict, Skipped):      # 자식이 돌아 보고서야 안 SKIP(성능 관문)
+            skipped.append((step.name, str(verdict), step.skip_ok))
+            print(f"  … {step.name:<14} SKIP  ({verdict}) {secs:6.1f}s", flush=True)
+            continue
         mark = "OK  " if verdict is None else "FAIL"
         print(f"  {mark} {step.name:<14} {secs:6.1f}s"
               + ("" if verdict is None else f"  — {verdict}"), flush=True)

@@ -275,8 +275,11 @@ class BlackboxServer:
 
     # ── 수명 ─────────────────────────────────────────────────────────────
     def _cli(self, *args, timeout=30):
+        # UTF-8 로 읽는다 — `text=True` 만 주면 Windows 는 로케일(cp1252)로 읽다가 CLI 의 한글
+        # 출력에서 리더 스레드가 UnicodeDecodeError 로 죽는다(pytmux-897 끝단 벤치 실측).
         return subprocess.run([sys.executable, PYTMUX_PY, *args], env=self.env,
-                              capture_output=True, text=True, timeout=timeout,
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout,
                               stdin=subprocess.DEVNULL)
 
     async def start(self):

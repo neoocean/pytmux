@@ -271,3 +271,107 @@ async def test_cli_selftest():
     r = _cli("selftest")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "srvperf selftest: PASS" in r.stdout, r.stdout
+
+
+# ---------------------------------------------------------------- ⑥ 목표 · 기준 상자
+async def test_targets_are_reported_not_gated():
+    """목표 표(사람 결정 2026-12-10)는 리포트 칸이다 — 미달이어도 관문은 기준값 비교만 한다."""
+    assert srvperf.TARGETS == {
+        "feed.color-256": (">=", 3.0), "feed.color-truecolor": (">=", 2.1),
+        "render.plain": ("<=", 2.0), "render.color-256": ("<=", 2.0),
+        "render.claude_busy": ("<=", 2.0)}
+    metrics = {"feed.color-256": {"unit": "MB/s", "better": "higher", "median": 2.0, "best": 2.4},
+               "render.plain": {"unit": "ms/frame", "better": "lower", "median": 3.0, "best": 1.9}}
+    rows = {r["metric"]: r for r in srvperf.target_rows(metrics)}
+    assert set(rows) == {"feed.color-256", "render.plain"}      # 없는 칸은 건너뛴다
+    assert rows["feed.color-256"]["met"] is False and rows["feed.color-256"]["value"] == 2.4
+    assert rows["render.plain"]["met"] is True
+    # 합성 리포트의 render.plain(3.0 ms)은 목표 미달이지만 같은 값끼리의 관문은 통과다.
+    fake = srvperf._fake_report()
+    assert not srvperf.target_rows(fake["metrics"])[0]["met"]
+    assert srvperf.compare(srvperf._fake_report(), fake)["verdict"] == "pass", \
+        "목표 미달이 관문을 붉혔다"
+    rep = srvperf.measure("quick", only={"color-256"}, **_TINY)
+    assert [t["metric"] for t in rep["targets"]] == ["feed.color-256", "render.color-256"]
+    s = srvperf.summarize(rep)
+    assert "목표(보고만 · 관문 아님)" in s and ("달성" in s or "미달" in s), s
+
+
+async def test_gate_preflight_only_judges_on_the_reference_box():
+    base = srvperf._fake_report(box="af586bd1dd")
+    assert "af586bd1dd" in srvperf.REFERENCE_BOXES
+    assert srvperf.gate_preflight(base, "af586bd1dd", gate=True) is None
+    why = srvperf.gate_preflight(srvperf._fake_report(box="other"), "other", gate=True)
+    assert why and "기준 상자가 아니다" in why, why
+    # --gate 가 없으면 어느 상자든 제 기준값으로 판정한다.
+    assert srvperf.gate_preflight(srvperf._fake_report(box="other"), "other", gate=False) is None
+    assert "기준값 없음" in srvperf.gate_preflight(None, "af586bd1dd", gate=True)
+    assert "다른 상자" in srvperf.gate_preflight(base, "zzz", gate=False)
+    saved = os.environ.get("PYTMUX_PERF_GATE_ANY_BOX")
+    os.environ["PYTMUX_PERF_GATE_ANY_BOX"] = "1"
+    try:
+        assert srvperf.gate_preflight(srvperf._fake_report(box="o"), "o", gate=True) is None
+    finally:
+        if saved is None:
+            os.environ.pop("PYTMUX_PERF_GATE_ANY_BOX", None)
+        else:
+            os.environ["PYTMUX_PERF_GATE_ANY_BOX"] = saved
+
+
+async def test_cli_gate_skips_without_measuring_when_no_baseline():
+    with tempfile.TemporaryDirectory() as d:
+        t0 = time.time()
+        r = _cli("check", "--quick", "--gate", "--baseline", os.path.join(d, "none.json"))
+        assert r.returncode == 3, (r.returncode, r.stdout, r.stderr)
+        assert "srvperf check: SKIP — " in r.stdout, r.stdout
+        assert "rep 1/" not in r.stdout, "SKIP 할 것을 먼저 쟀다"
+        assert time.time() - t0 < 60
+
+
+# ---------------------------------------------------------------- ⑦ 끝단 하니스의 부품
+async def test_flood_child_writes_markers_and_result():
+    flood = os.path.join(_ROOT, "scripts", "poc", "perf_flood.py")
+    with tempfile.TemporaryDirectory() as d:
+        res = os.path.join(d, "r.json")
+        r = subprocess.run([sys.executable, flood, "color-256", "0.1", res, "T9"],
+                           capture_output=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        out = r.stdout
+        assert b"FLOODBEGINT9" in out and out.rstrip().endswith(b"FLOODENDT9"), out[-60:]
+        assert b"\x1b[38;5;" in out
+        with open(res, encoding="utf-8") as f:
+            got = json.load(f)
+        assert got["bytes"] >= 65536 and got["write_s"] >= 0 and got["wall0"] > 0
+
+
+async def test_e2e_parts():
+    e2e = importlib.import_module("srvperf_e2e")
+    assert e2e.cpu_seconds(os.getpid()) > 0
+    m = {"t": "screen-delta", "pane": 3, "rows": [[0, [["xxx", {}]]]]}
+    assert "xxx" in e2e.frame_text(m) and "xxx" in e2e.frame_text(m, 3)
+    assert e2e.frame_text(m, 4) == "" and e2e.frame_text({"t": "layout"}) == ""
+    assert e2e._lat([3.0, 1.0, 2.0])["p50"] == 2.0 and e2e._lat([]) == {"n": 0}
+    rep = {"env": {"os": "X", "os_release": "1", "processor": "p", "python": "3"},
+           "isolation": {"state_dir_inside_home": True, "pty_host": "제품 기본"},
+           "results": {"W5_idle_e1_ms": {"n": 2, "p50": 1.0, "p95": 1.2, "p99": 1.3},
+                       "W1_plain": [{"mb_s": 6.0}], "W2_color256": [{"mb_s": 2.0}],
+                       "W7_color256_by_clients": {"1": {"mb_s": 2.0}},
+                       "W6b_flood_e1_ms": {"n": 5, "p50": 9.0, "p95": 20.0, "p99": 30.0,
+                                           "flood_still_running_at_end": True},
+                       "W4_idle_20panes": {"panes_created": 20, "cpu_pct": {"spawned:1": 1.0},
+                                           "frames_per_s": 0.0}},
+           "cleanup_left_pids": [], "leftover_endpoints": [],
+           "unmeasured": {"W6a": "같은 패널 — 사유", "loop_p95": "루프 — 사유"}}
+    s = e2e.summarize_e2e(rep)
+    for word in ("W5", "W1", "W2", "W7", "W6b", "W4", "남은 pid []", "못 잰 것"):
+        assert word in s, (word, s)
+
+
+async def test_e2e_never_kills_by_name():
+    """끝단 하니스는 이름으로 프로세스를 죽이지 않는다(root CLAUDE.md ⛔) — 정리는 blackbox 의
+    `stop()`(kill-server --yes + 홈의 pid 파일) 한 길이다."""
+    with open(os.path.join(_ROOT, "scripts", "srvperf_e2e.py"), encoding="utf-8") as f:
+        src = f.read()
+    for bad in ("taskkill", "pkill", "killall", "Stop-Process", "os.kill(", "/IM "):
+        assert bad not in src, bad
+    assert "bb.stop()" in src and "BlackboxServer" in src

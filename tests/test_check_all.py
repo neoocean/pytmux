@@ -73,8 +73,10 @@ async def test_a_skip_we_could_not_measure_is_not_a_pass():
 
     # ★ 그리고 **면제는 하나뿐**이라야 한다 — 새 스텝이 조용히 면제를 달면 이 규칙이
     #   구멍만 남는다(면제를 늘리는 것은 값을 치르는 결정이라 여기서 보인다).
+    # 둘째 면제(사람 결정 2026-12-10 · pytmux-897): 성능은 **기준 상자에서만** 판정한다 —
+    # 다른 상자·기준값 없음·고부하는 잴 것이 없는 자리다.
     exempt = [s.name for s in check_all.steps() if s.skip_ok]
-    assert exempt == ["미러 드리프트"], exempt
+    assert exempt == ["성능 회귀", "미러 드리프트"], exempt
 
 
 async def test_every_step_says_why_it_exists():
@@ -157,3 +159,31 @@ async def test_a_hanging_step_is_killed_with_its_grandchildren():
             time.sleep(0.1)
         else:
             raise AssertionError("손자가 살아남았다 — 프로세스 그룹째 안 걷었다")
+
+
+async def test_perf_gate_verdict_maps_srvperf_exit_codes():
+    """성능 회귀 스텝(pytmux-897) — rc 3 은 **사유가 붙은 SKIP**, rc 1 은 붉은 칸 이름을 단 실패,
+    rc 0 은 PASS 줄이 있어야만 통과다(빈 출력 rc 0 = 아무것도 안 잰 것)."""
+    v = check_all.srvperf_verdict(
+        "기준값: x\nsrvperf check: SKIP — 기준 상자가 아니다(box abc)\n", 3)
+    assert isinstance(v, check_all.Skipped) and "기준 상자가 아니다" in v, v
+    ok = "…\nsrvperf check: PASS — 10칸 중 붉음 0 · 최저 속도비 0.95 · 문턱 0.80\n"
+    assert check_all.srvperf_verdict(ok, 0) is None
+    assert check_all.srvperf_verdict("", 0), "PASS 줄 없는 rc 0 이 통과로 접혔다"
+    # 확인 재측정 전의 FAIL·RED 는 판정에 안 쓴다 — 재측정 뒤의 것만.
+    out = ("  RED feed.plain  …\nsrvperf check: FAIL — 10칸 중 붉음 1\n"
+           "붉은 칸이 있다 — 확인 재측정 1회(두 측정의 최선값으로 다시 판정)\n"
+           "  ok  feed.plain …\n  RED render.plain …\n"
+           "srvperf check: FAIL — 10칸 중 붉음 1 · 확인 재측정 뒤\n")
+    v = check_all.srvperf_verdict(out, 1)
+    assert not isinstance(v, check_all.Skipped)
+    assert "확인 재측정 뒤" in v and "render.plain" in v and "feed.plain" not in v, v
+
+
+async def test_perf_gate_runs_in_fast_and_only_judges_on_the_reference_box():
+    """빠른 게이트에도 들어간다(수 초) · `--gate` 로 부른다(기준 상자 밖은 측정 없이 SKIP)."""
+    step = next(s for s in check_all.steps() if s.name == "성능 회귀")
+    assert not step.slow, "성능 회귀가 --fast 에서 빠졌다"
+    assert step.argv[-3:] == ["check", "--quick", "--gate"], step.argv
+    assert step.check is check_all.srvperf_verdict
+

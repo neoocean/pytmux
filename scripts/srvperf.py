@@ -27,14 +27,20 @@ P/E 코어 혼합(12세대)이라 같은 코드가 한 반복 통째로 30% 느�
   python scripts/srvperf.py run --json out.json     # + JSON(`-` 면 표준출력에 JSON 만)
   python scripts/srvperf.py baseline --quick        # 이 상자의 기준값을 쓴다(저장소 밖)
   python scripts/srvperf.py check --quick           # 기준값 대비 회귀 판정(rc 0/1/3)
+  python scripts/srvperf.py check --quick --gate    # 합본 게이트 모드(기준 상자에서만 판정)
   python scripts/srvperf.py check --quick --inject-slowdown 1.5   # 관문이 무는지 본다
+  python scripts/srvperf.py run --e2e               # + 서버를 격리해 띄워 끝단 W1·W2·W4~W7(1~2분)
   python scripts/srvperf.py selftest                # 하니스 자기 검사(수 초)
   python scripts/srvperf.py profile color-256       # cProfile + 제거 실험(맞춰 본다)
 
-종료코드(check): 0 통과 · 1 회귀(붉음) · 3 SKIP(기준값 없음·부하·상자/파이썬/인자 불일치 —
-사유를 요약 줄에 낸다) · 2 사용 오류. 기준값 파일은 상자별로 **저장소 밖**에 둔다
+종료코드(check): 0 통과 · 1 회귀(붉음) · 3 SKIP(기준값 없음·기준 상자 아님·부하·상자/파이썬/인자
+불일치 — 사유를 요약 줄에 낸다) · 2 사용 오류. 기준값 파일은 상자별로 **저장소 밖**에 둔다
 (`PYTMUX_PERF_BASELINE` 또는 Windows `%LOCALAPPDATA%\\pytmux-perf\\` · 그 밖 `~/.cache/pytmux-perf/`).
-`check_all.py` 에는 아직 안 묶었다(사람이 정할 열린 질문).
+합본 게이트(`check_all.py` 「성능 회귀」 스텝 · `--fast` 포함)가 `check --quick --gate` 를 부른다 —
+사람 결정 2026-12-10: 기준 상자는 `REFERENCE_BOXES` 의 Windows 상자 하나, 그 밖·기준값 없음·고부하는
+사유와 함께 SKIP(게이트 실패 아님). 목표(`TARGETS`)는 리포트에 칸으로만 보이고 관문이 아니다.
+⚠ 기준값은 **코드가 빨라지면 다시 쓴다** — 빨라진 뒤에도 옛 기준값이면 관문이 그만큼 느슨해진다
+(pytmux-888 의 SGR 메모·`_serialize_row` 지름길이 통합되면 `baseline --quick` 을 다시 친다).
 
 탐지 하한(이 상자 실측 2026-12-10 · 문턱 −20%): `--inject-slowdown 1.5` 는 10칸 전부 붉고
 (최저 속도비 0.67), 1.25 는 속도비 0.81 로 **통과한다** — 관문이 잡는 것은 대략 ×1.3 이상이다.
@@ -76,12 +82,43 @@ MODES = {
     "full": {"mb": 2.0, "reps": 5, "echo": 2000, "render_frames": 40},
 }
 
-UNMEASURED = {
-    "W4": "유휴 다패널 CPU — 서버 틱이 있어야 잰다(끝단 벤치 · 서버 띄움)",
-    "W5-e2e": "유휴 타이핑 E1 끝단 — 소켓·클라 왕복이 있어야 잰다(여기 값은 서버 일만)",
-    "W6-e2e": "폭주 중 타이핑 E1 끝단 — 여기 값은 슬라이스 한 조각의 상한 대용",
-    "W7-e2e": "클라 1·2·4 끝단 MB/s — 여기 값은 frame_msg 다시 인코딩 비용만",
+#: 목표(사람이 정함 2026-12-10 · 문서 §5.3). **보고만 한다** — 관문은 기준값 대비 회귀 비교이고
+#: 목표 미달로는 붉어지지 않는다. 값은 최선값과 비교한다.
+TARGETS = {
+    "feed.color-256": (">=", 3.0),
+    "feed.color-truecolor": (">=", 2.1),
+    "render.plain": ("<=", 2.0),
+    "render.color-256": ("<=", 2.0),
+    "render.claude_busy": ("<=", 2.0),
 }
+
+#: 관문을 판정하는 **기준 상자**(사람 결정 2026-12-10). box id 는 `box_id()` 의 해시다.
+#: 다른 상자에서 `check --gate` 는 측정 없이 SKIP 한다(그 상자의 기준값을 써 두었어도).
+#: 다른 상자에서 일부러 판정하려면 `PYTMUX_PERF_GATE_ANY_BOX=1`.
+REFERENCE_BOXES = {
+    "af586bd1dd": "Windows 11 · Intel 12세대(Family 6 Model 151) 20코어 · CPython 3.13",
+}
+
+UNMEASURED = {
+    "W4": "유휴 다패널 CPU — 서버 틱이 있어야 잰다(`run --e2e`)",
+    "W5-e2e": "유휴 타이핑 E1 끝단 — 여기 값은 서버 일만(`run --e2e` 가 끝단을 잰다)",
+    "W6-e2e": "폭주 중 타이핑 E1 끝단 — 여기 값은 슬라이스 한 조각의 상한 대용(`run --e2e`)",
+    "W7-e2e": "클라 1·2·4 끝단 MB/s — 여기 값은 frame_msg 다시 인코딩 비용만(`run --e2e`)",
+}
+
+
+def target_rows(metrics: dict) -> list:
+    """목표 표 대비 칸(보고용). 이번 측정에 없는 칸은 건너뛴다."""
+    out = []
+    for k, (op, goal) in TARGETS.items():
+        m = metrics.get(k)
+        if m is None:
+            continue
+        v = m.get("best", m["median"])
+        met = v >= goal if op == ">=" else v <= goal
+        out.append({"metric": k, "op": op, "target": goal, "value": v, "unit": m["unit"],
+                    "met": met, "gap": round(v / goal, 3)})
+    return out
 
 
 # ------------------------------------------------------------------ 통계
@@ -381,6 +418,7 @@ def measure(mode: str = "quick", *, mb=None, reps=None, echo=None, render_frames
         "info": info,
         "unmeasured": UNMEASURED,
         "noise_max": max((m["noise"] for m in metrics.values()), default=0.0),
+        "targets": target_rows(metrics),
     }
 
 
@@ -394,10 +432,17 @@ def summarize(rep: dict) -> str:
     if rep.get("injected_slowdown"):
         L.append(f"⚠ 느려짐 주입 ×{rep['injected_slowdown']} (뮤테이션 — 이 값을 기준값으로 쓰지 말 것)")
     L.append(f"{'지표':28s} {'최선':>10s} {'중앙값':>10s} {'단위':9s} {'최소':>9s} {'최대':>9s} "
-             f"{'소음':>6s}")
+             f"{'소음':>6s}  목표")
+    goals = {t["metric"]: t for t in rep.get("targets", [])}
     for k, m in rep["metrics"].items():
+        g = goals.get(k)
+        gtxt = (f"  {'≥' if g['op'] == '>=' else '≤'}{g['target']} "
+                f"{'달성' if g['met'] else '미달'}(×{g['gap']})" if g else "")
         L.append(f"{m['workload']} {k:25s} {m['best']:10.3f} {m['median']:10.3f} {m['unit']:9s} "
-                 f"{m['min']:9.3f} {m['max']:9.3f} {m['noise'] * 100:5.1f}%")
+                 f"{m['min']:9.3f} {m['max']:9.3f} {m['noise'] * 100:5.1f}%{gtxt}")
+    if goals:
+        hit = sum(1 for t in goals.values() if t["met"])
+        L.append(f"목표(보고만 · 관문 아님): {hit}/{len(goals)} 달성")
     info = rep["info"]
     for n, s in info["slices"].items():
         L.append(f"  slice {n:16s} p50 {s['p50_ms']:.3f} · p99 {s['p99_ms']:.3f} · "
@@ -452,6 +497,18 @@ def read_baseline(path: str):
 def _comparable_params(p):
     return {k: p.get(k) for k in ("mb", "reps", "echo", "render_frames", "cols", "rows",
                                   "feed_slice", "render_every", "only")}
+
+
+def gate_preflight(base, box: str, gate: bool):
+    """측정 **전에** 알 수 있는 SKIP 사유(없으면 None) — 재 봐야 버릴 측정을 안 한다."""
+    if gate and box not in REFERENCE_BOXES and os.environ.get("PYTMUX_PERF_GATE_ANY_BOX") != "1":
+        return (f"기준 상자가 아니다(box {box}) — 성능 관문은 기준 상자"
+                f"({', '.join(REFERENCE_BOXES)})에서만 판정한다")
+    if base is None:
+        return "기준값 없음 — `srvperf.py baseline --quick` 으로 이 상자의 기준값을 먼저 쓴다"
+    if base.get("env", {}).get("box") != box:
+        return f"다른 상자의 기준값이다(box {base.get('env', {}).get('box')} ≠ {box})"
+    return None
 
 
 def skip_reason(base, cur):
@@ -685,10 +742,17 @@ def main(argv=None) -> int:
         if name in ("run", "check"):
             sp.add_argument("--inject-slowdown", type=float, default=1.0,
                             help="Pane.feed/render 를 이 배수로 느리게(뮤테이션)")
+        if name == "run":
+            sp.add_argument("--e2e", action="store_true",
+                            help="서버를 격리해 띄워 W1·W2·W4·W5·W6(b)·W7 끝단도 잰다(1~2분)")
+            sp.add_argument("--e2e-small", action="store_true",
+                            help="끝단을 작게(스모크 · 수십 초)")
         if name == "check":
             sp.add_argument("--tolerance", type=float, default=DEFAULT_TOLERANCE)
             sp.add_argument("--no-confirm", action="store_true",
                             help="붉어도 확인 재측정을 안 한다(한 번의 측정으로 판정)")
+            sp.add_argument("--gate", action="store_true",
+                            help="합본 게이트 모드 — 기준 상자에서만 판정(다른 상자는 측정 없이 SKIP)")
     sub.add_parser("selftest")
     pp = sub.add_parser("profile")
     pp.add_argument("workload")
@@ -708,18 +772,38 @@ def main(argv=None) -> int:
             print(profile(args.workload, args.mb))
             return 0
         mode = "quick" if args.quick else "full"
+        if args.cmd == "check":
+            path = args.baseline or default_baseline_path(mode)
+            pre = gate_preflight(read_baseline(path), box_id(), args.gate)
+            if pre:
+                print(f"기준값: {path}")
+                print(format_verdict({"verdict": "skip", "reason": pre}))
+                return 3
         quiet = args.json == "-"
         prog = None if quiet else (lambda s: print(f"  … {s}", flush=True))
         rep = measure(mode, mb=args.mb, reps=args.reps,
                       slowdown=getattr(args, "inject_slowdown", 1.0), progress=prog)
+        if getattr(args, "e2e", False) or getattr(args, "e2e_small", False):
+            import srvperf_e2e
+            small = {"echo": 30, "plain_mb": 3, "color_mb": 2, "reps": 1, "fanout_mb": 1,
+                     "w6_mb": 4, "w6_echo": 20, "idle_s": 3}
+            rep["e2e"] = srvperf_e2e.run_e2e(small if args.e2e_small else None,
+                                             log=prog or (lambda s: None))
         if args.json == "-":
             print(json.dumps(rep, ensure_ascii=False, indent=1))
         else:
             print(summarize(rep))
+            if rep.get("e2e"):
+                import srvperf_e2e
+                print(srvperf_e2e.summarize_e2e(rep["e2e"]))
             if args.json:
                 with open(args.json, "w", encoding="utf-8") as f:
                     json.dump(rep, f, ensure_ascii=False, indent=1)
         if args.cmd == "run":
+            e2e = rep.get("e2e")
+            if e2e and (e2e.get("error") or e2e.get("cleanup_left_pids")
+                        or e2e.get("leftover_endpoints")):
+                return 1
             return 0
         path = args.baseline or default_baseline_path(mode, rep["env"]["box"])
         if args.cmd == "baseline":
