@@ -26,6 +26,7 @@ T0 가 잡는 것은 첫째다 — 진짜 데몬 · 진짜 셸 PTY · **진짜 T
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -406,6 +407,46 @@ class Session:
             binary=binary, rc=p.returncode, stdout=(out or "").strip(),
             stderr=(err or "").strip(), path=path, timed_out=timed_out,
             said=(int(m.group("w")), int(m.group("h"))) if m else None)
+
+    # ── 가짜 Claude 입력기 (T4 · pytmux/pytmux-856) ───────────────────────────
+    def drive_fake_claude(self, state: str, out: str, timeout: float = 240.0) -> dict:
+        """정본 클라로 가짜 Claude 입력기를 운전하고 관측 리포트를 돌려준다.
+
+        ★ 운전수(`qa/fake_claude_pilot.py`)는 **자식 프로세스**다 — Textual 앱을 이
+        러너 안에서 돌리면 그 루프·전역이 뒤 시나리오에 샌다. 판정은 안 한다(시나리오 몫).
+        ⛔ 실패를 던지지 않는다 — 못 돌았으면 그 사유가 든 리포트를 돌려준다(시나리오가
+           `fake/launch` 로 적는다). ⛔ pid 를 우리가 쥔다(안전 규율 ⑵ · `gui_frame` 과 같다).
+        ⚠ 바이트로 받는다 — 코덱 함정(pytmux-842)을 아예 안 밟는다.
+        """
+        endpoint = self.endpoint or self.slot.endpoint
+        argv = [self.python, os.path.join(ROOT, "qa", "fake_claude_pilot.py"),
+                "--endpoint", endpoint, "--state", state, "--out", out,
+                "--cols", str(self.cols), "--rows", str(self.rows)]
+        env = dict(os.environ, PYTMUX_HOME=self.slot.home)
+        p = subprocess.Popen(argv, cwd=ROOT, env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.slot.spawned.append(p.pid)
+        timed_out = False
+        try:
+            o, e = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.terminate(p.pid, force=True)
+            o, e = p.communicate(timeout=10)
+            timed_out = True
+        try:
+            with open(out, encoding="utf-8") as fh:
+                report = json.load(fh)
+        except (OSError, ValueError) as err:
+            report = {"ok": False, "error": f"운전수 리포트를 못 읽었다: {err}"}
+        report["rc"] = p.returncode
+        report["timed_out"] = timed_out
+        tail = (e or b"").decode("utf-8", "replace").strip()
+        if tail:
+            report["stderr"] = tail[-3000:]
+        if timed_out:
+            report["error"] = f"운전수가 {timeout:.0f}초 안에 안 끝나 죽였다 · " + \
+                str(report.get("error") or "")
+        return report
 
     def error_blocks(self) -> list[str]:
         """서버·클라 로그에 남은 **트레이스백** 블록.

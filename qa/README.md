@@ -22,7 +22,7 @@ node ../issue/bin/issue.mjs doc-history pytmux/qa-system  # 판 이력 (같은 �
 ## 돌린다
 
 ```sh
-python3 qa/run.py                          # 전 시나리오 (T0 · T1 · T2 · T3 · 실측 약 190초)
+python3 qa/run.py                          # 전 시나리오 (T0 · T1 · T2 · T3 · T4 · 실측 약 190초)
 python3 qa/run.py --list                   # 무엇이 등록돼 있나
 python3 qa/run.py --scenario T0-core-loop
 python3 qa/run.py --tier T1                # 명령 표 전수 + 커버리지 원장
@@ -100,6 +100,39 @@ PowerShell 이라 Windows 밖에서 통째로 못 돈다. 대신 제품이 자�
 맥·리눅스에 없다. 조용히 덮지 않고 **사유 붙은 SKIP**(rc 3 = 미검증)으로 회계한다.
 
 ★ 프레임은 `qa/out/<runId>/frames/*.png` 에 남는다 — 결함 본문이 그 경로를 가리킨다.
+
+## T4 — 가짜 Claude 입력기 (⛔ 세 번째 사각지대 · `pytmux/pytmux-856`)
+
+실 Claude 패널은 자동 검증 밖이다. 그래서 Claude 입력칸을 흉내 내면서 **자기 진짜 버퍼를
+털어놓는** 대역 `qa/fake_claude.py`(표준 라이브러리만)를 격리 슬롯의 실 PTY(Windows 는
+ConPTY) 패널에 띄우고, 정본 클라로 사람이 치는 그대로 친다(`qa/fake_claude_pilot.py` ·
+헤드리스 Textual — `ptyshot` 이 POSIX 전용이라 세 OS 에서 같은 길을 타려고 고른 것이다).
+**판정 재료는 화면이 아니라 대역이 쓴 state JSON** 이다 — 화면 긁기는 판정 *대상*이다.
+
+```sh
+python3 qa/run.py --tier T4                          # 실측 약 20초(Windows)
+python3 qa/fake_claude.py --selftest                 # 대역의 readline 적합성 표만
+PYTMUX_FAKE_CLAUDE_IGNORE_KEY=backspace python3 qa/run.py --tier T4   # 고장 주입(오라클이 무나)
+```
+
+| 스텝 | 무엇을 | 오라클 |
+| --- | --- | --- |
+| `launch` | 새 탭(`new_window` cmd)에 대역이 뜨나 | `fake/launch` · `fake/pilot` |
+| `keys-reach-child` | 친 키가 그대로 닿나(대역의 오프라인 모형과 대조) | `fake/keys_reach_child` |
+| `scrape-vs-truth` | 클라가 긁은 글 · 받은 화면 · 패널 커서가 진짜와 같나 | `fake/scrape_matches_truth` · `fake/screen_matches_frame` · `fake/hardware_cursor` |
+| `compose-at-end` | **대조군** — 커서가 끝일 때 esc Ins → Ctrl+S 뒤 진짜 버퍼 == 작성한 글 | `compose/replace_exact` |
+| `compose-mid-line` | **실험군** — 커서를 가운데로 옮긴 뒤 같은 것(pytmux-854 의 자리) | `compose/replace_exact` |
+| `submit` | Enter 가 닿아 그 글이 제출되나 | `fake/submit` |
+| `kill-server` | 슬롯에 남는 것이 없나 | `lifecycle/clean_exit` |
+
+고장 주입 손잡이는 인자와 `PYTMUX_FAKE_CLAUDE_*` 환경변수 둘 다다(러너의 환경이 서버를
+거쳐 패널까지 내려간다): `DROP_EVERY=N`(N 번째 키마다 버림) · `ECHO_DELAY_MS=N`(화면만
+늦게) · `SOFT_CURSOR=1`(하드웨어 커서 대신 반전 칸) · `PASTE_COLLAPSE=N`(줄바꿈 N 개 이상
+붙여넣기를 `[Pasted text #k +M lines]` 로 접음 — 화면 손실) · `IGNORE_KEY=ctrl-u,…` ·
+`NO_FOOTER=1`(서버가 Claude 로 못 알아본다 → 긁기 스텝은 사유 붙은 SKIP).
+
+⚠ **미검증: 실 Claude Code 와의 충실도.** 상자는 긁기 파서가 받는 «구 UI»(`╭│╰`) 모양이고,
+단어 경계·Home/End·자리표시자 줄 수는 문서 범위 안의 추정이다(`qa/fake_claude.py` 머리말).
 
 ## 커버리지 원장 — ⛔ 미커버는 통과가 아니다
 

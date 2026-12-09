@@ -1561,3 +1561,266 @@ def test_a_slow_control_line_is_named_not_just_timed_out():
     # 원장이 거짓 구멍을 신고한다(위 시험과 같은 뿌리).
     assert "EnvBroken(" in src.split("except subprocess.TimeoutExpired:")[1][:600], \
         "시한 초과가 환경 실패로 안 적힌다"
+
+
+# ── ⑹ 가짜 Claude 입력기 (pytmux/pytmux-856) ──────────────────────────────────
+#
+# 대역이 거짓말을 하면 그 위의 오라클은 전부 공허하다. 그래서 둘을 잰다 — ⑴ 대역 자신이
+# readline 표를 지키고, 그 표가 **고장을 실제로 잡는다**(Ctrl+U 를 부러뜨리면 붉다) ⑵
+# 시나리오의 판정이 **854 의 모양**(커서가 가운데인데 백스페이스 N 번)을 실제로 문다.
+# 리포트는 실 데몬 없이 대역의 오프라인 모형으로 짓는다 — 실 런이 짓는 것과 같은 모양이다.
+
+def _fake():
+    from qa import fake_claude
+    return fake_claude
+
+
+def test_fake_claude_keeps_its_readline_table():
+    """대역의 키 동작이 적합성 표와 같다. ⛔ 여기가 붉으면 T4 의 판정은 뜻이 없다."""
+    assert _fake().conformance() == [], _fake().conformance()
+
+
+def test_fake_claude_table_bites_when_ctrl_u_breaks():
+    """⛔ 표 자체를 변이로 검증한다 — 대역의 Ctrl+U 를 부러뜨리면 표가 그 이름을 대야 한다.
+
+    두 길로 부러뜨린다: 고장 주입(`--ignore-key ctrl-u`)과 처리기 바꿔치기. 앞엣것만 재면
+    「고장 주입 손잡이가 표를 깬다」는 것만 확인되고, 처리기가 틀렸을 때 표가 무는지는
+    모른다."""
+    f = _fake()
+    bad = f.conformance(f.Faults(ignore=("ctrl-u",)))
+    assert [b.split(":")[0] for b in bad] == ["ctrl-u", "ctrl-u-multiline"], bad
+    saved = f._KEYS["ctrl-u"]
+    f._KEYS["ctrl-u"] = f.Editor.k_ctrl_k                 # 엉뚱한 방향으로 지운다
+    try:
+        mutated = f.conformance()
+    finally:
+        f._KEYS["ctrl-u"] = saved
+    assert any(b.startswith("ctrl-u") for b in mutated), mutated
+    assert f.conformance() == []
+
+
+def test_fake_claude_fault_knobs_do_what_they_say():
+    f = _fake()
+    ed = f.run_keys("abcdef", f.Faults(drop_every=2))
+    assert (ed.text, ed.dropped, ed.keys) == ("ace", 3, 6)
+    ed = f.run_keys("x\x1b[200~a\nb\nc\x1b[201~", f.Faults(paste_collapse=2))
+    assert ed.text == "x[Pasted text #1 +2 lines]", ed.text
+    assert ed.expanded() == "xa\nb\nc", "자리표시자가 진짜 내용을 잃었다"
+    ed.handle(("key", "backspace"))
+    assert ed.text == "x", "자리표시자는 한 덩어리로 지워진다"
+    ed = f.run_keys("abc", f.Faults(ignore=("ctrl-a",)))
+    f.run_keys("\x01Z", editor=ed)
+    assert (ed.text, ed.ignored) == ("abcZ", 1)
+    # 소프트 커서 — 하드웨어 커서를 숨기고 그 칸을 반전으로 그린다.
+    frame = f.render(f.run_keys("hi"), 40, 10)
+    soft, hard = f.paint(frame, True, 40), f.paint(frame, False, 40)
+    assert "\x1b[7m" in soft and "\x1b[?25h" not in soft
+    assert "\x1b[7m" not in hard and hard.endswith("\x1b[?25h")
+    assert f.FOOTER not in "\n".join(f.render(f.run_keys(""), 40, 10, footer=False).lines)
+    assert f._norm_key("Ctrl+U") == f._norm_key("C-u") == "ctrl-u"
+
+
+def test_fake_claude_never_erases_its_own_right_border():
+    """폭을 꽉 채운 줄 뒤에 EL 을 내면 «줄바꿈 대기» 자리의 마지막 글자가 지워진다
+    (실측 2026-12-09 첫 런: `╮`·`│` 가 사라졌다). 그린 판이 화면과 같아야 대조가 선다."""
+    f = _fake()
+    frame = f.render(f.run_keys("hello"), 30, 10)
+    out = f.paint(frame, False, 30)
+    full = [ln for ln in frame.lines if f.text_width(ln) >= 30]
+    assert full, "꽉 찬 줄(상자 테두리)이 없다 — 이 시험이 재는 것이 사라졌다"
+    for line in full:
+        assert line + "\x1b[K" not in out, "꽉 찬 줄 뒤에 EL 을 냈다: " + line
+    assert "\x1b[K" in out, "짧은 줄의 꼬리는 여전히 지워야 한다"
+
+
+def test_fake_claude_wraps_by_cells_and_keeps_the_cursor_on_the_edit_point():
+    f = _fake()
+    rows, pos = f.layout("ab한글", 3, 4)        # 'ab' + '한'(2칸) 이 4칸을 채운다
+    assert rows == ["ab한", "글"] and pos == (1, 0), (rows, pos)
+    rows, pos = f.layout("abcd", 4, 4)          # 꽉 찬 행의 끝 → 다음 행의 처음
+    assert rows == ["abcd", ""] and pos == (1, 0), (rows, pos)
+    rows, pos = f.layout("ab\ncd", 4, 10)
+    assert rows == ["ab", "cd"] and pos == (1, 1)
+    frame = f.render(f.run_keys("hello 세계\x1b[D"), 40, 10)
+    assert frame.cursor == (frame.box_top + 1, 4 + f.text_width("hello 세")), frame.cursor
+
+
+def test_pytmux_scraper_reads_the_fake_box():
+    """대역의 그림이 pytmux 의 입력칸 긁기가 받는 모양이다 — 아니면 T4 의 긁기 오라클은
+    대역의 그림을 재는 것이 된다. 여러 줄(하드 개행)까지 읽혀야 한다."""
+    from pytmuxlib.claude.claude import claude_input_box
+    f = _fake()
+    for typed, want in (("hello 세계", "hello 세계"), ("one\x1b\rtwo", "one\ntwo"),
+                        ("", "")):
+        frame = f.render(f.run_keys(typed), 60, 20)
+        got = claude_input_box(frame.lines, (), frame.cursor[0])
+        assert got == want, (typed, got, frame.lines)
+
+
+def _t4():
+    from qa.scenarios import t4_fake_claude
+    return t4_fake_claude
+
+
+def _apply_today(scraped, composed):
+    """정본 `open_compose` 의 적용(`clientcmd.py` done): 긁은 길이만큼 DEL → bracketed paste."""
+    f = _fake()
+    return "\x7f" * len(scraped) + f.PASTE_START + composed + f.PASTE_END
+
+
+def _apply_at_end(scraped, composed):
+    """§5.4 의 순서(끝으로 간 뒤 Ctrl+U) — 커서 위치에 무관해야 하는 적용."""
+    f = _fake()
+    return "\x1b[F\x15" + f.PASTE_START + composed + f.PASTE_END
+
+
+def _snap(ed, cols=60, rows=20):
+    f = _fake()
+    frame = f.render(ed, cols, rows)
+    frame.seq = ed.seq
+    return f.snapshot(ed, frame, (cols, rows))
+
+
+def _simulated_report(apply=_apply_today, faults=None, claude_seen=True, mangle=None):
+    """T4 운전수가 내는 리포트를 **대역의 오프라인 모형**으로 짓는다(실 데몬 없음).
+
+    `mangle(name, rec)` 이 뮤테이션 손잡이다 — 긁은 글·화면·커서를 비튼다."""
+    f, t4 = _fake(), _t4()
+    cases = []
+    ed = f.Editor(faults=faults or f.Faults())
+    for case in t4.CASES:
+        rec = {"name": case.name, "typed": case.typed, "moves": list(case.moves),
+               "composed": case.composed}
+        m = f.run_keys(case.typed)
+        rec["model_typed"] = {"buffer": m.text, "cursor": m.cur}
+        f.run_keys(case.typed, editor=ed)
+        rec["truth_typed"] = _snap(ed)
+        moves = "".join(t4.MOVE_BYTES[k] for k in case.moves)
+        m = f.run_keys(case.typed + moves)
+        rec["model_moved"] = {"buffer": m.text, "cursor": m.cur}
+        f.run_keys(moves, editor=ed)
+        truth = rec["truth_moved"] = _snap(ed)
+        rec["claude_seen"] = claude_seen
+        rec["scraped"] = truth["buffer"]
+        rec["tracked"] = truth["buffer"]
+        rec["client_cursor"] = truth["cursor_cell"][::-1]
+        rec["screen_before"] = list(truth["frame"])
+        rec["seed"] = rec["scraped"]
+        f.run_keys(apply(rec["scraped"], case.composed), editor=ed)
+        rec["truth_after"] = _snap(ed)
+        f.run_keys("\r", editor=ed)
+        rec["truth_submitted"] = _snap(ed)
+        if mangle:
+            mangle(case.name, rec)
+        cases.append(rec)
+    return {"ok": True, "ready": True, "claude_seen": claude_seen, "cases": cases}
+
+
+def _judge_t4(report):
+    ctx = _RecCtx(scenario=_t4().NAME)
+    if _t4().judge_launch(ctx, report):
+        _t4().judge(ctx, report)
+    return ctx
+
+
+def test_t4_is_quiet_when_the_apply_does_not_care_where_the_cursor_is():
+    """⛔ 위양성이 최대의 적이다 — 커서 위치에 무관한 적용이면 두 사례 다 조용해야 한다."""
+    ctx = _judge_t4(_simulated_report(_apply_at_end))
+    assert ctx.findings == [] and ctx.skips == [], (ctx.findings, ctx.skips)
+
+
+def test_t4_compose_oracle_bites_on_the_854_shape():
+    """★ 받아들임 기준 — 정본의 지금 적용(백스페이스 N 번)은 **커서가 가운데일 때만** 틀린다.
+
+    대조군(`at-end`)이 조용하고 실험군(`mid-line`)만 물어야 한다 — 둘 다 물면 오라클이
+    적용과 무관한 것을 재는 것이고, 둘 다 조용하면 공허하다."""
+    ctx = _judge_t4(_simulated_report(_apply_today))
+    got = [(o, s, k) for o, s, k, _a in ctx.findings]
+    assert got == [("compose/replace_exact", "S2", "mid-line")], ctx.findings
+    actual = ctx.findings[0][3]
+    assert "pytmux-854" in actual and "' 세계'" in actual, actual
+
+
+def test_t4_compose_oracle_reads_the_fakes_truth_not_the_apply():
+    """⛔ 판정이 **대역의 진짜 버퍼**에 걸려 있다 — 대역의 Ctrl+U 가 부러지면 커서에 무관한
+    적용도 붉어야 한다(오라클이 적용 바이트를 보고 «맞았겠지» 하지 않는다는 증거)."""
+    f = _fake()
+    ctx = _judge_t4(_simulated_report(_apply_at_end, faults=f.Faults(ignore=("ctrl-u",))))
+    keys = sorted(k for o, _s, k, _a in ctx.findings if o == "compose/replace_exact")
+    assert keys == ["at-end", "mid-line"], ctx.findings
+
+
+def test_t4_scrape_and_screen_oracles_bite():
+    def mangle(name, rec):
+        if name == "at-end":
+            rec["scraped"] = rec["scraped"][:-1]                     # 한 글자 덜 긁었다
+            rec["screen_before"] = [r[:-1] for r in rec["screen_before"]]  # 오른쪽 끝 칸 유실
+            rec["client_cursor"] = [0, 0]
+
+    ctx = _judge_t4(_simulated_report(_apply_at_end, mangle=mangle))
+    got = sorted((o, k) for o, _s, k, _a in ctx.findings)
+    assert got == [("fake/hardware_cursor", "at-end"), ("fake/scrape_matches_truth", "at-end"),
+                   ("fake/screen_matches_frame", "at-end")], ctx.findings
+
+
+def test_t4_keys_oracle_bites_when_the_path_eats_a_key():
+    """길이 키 하나를 먹으면(대역에 drop 고장을 걸어 흉내) 모형과 진짜가 갈려야 한다."""
+    f = _fake()
+    ctx = _judge_t4(_simulated_report(_apply_at_end, faults=f.Faults(drop_every=5)))
+    assert any(o == "fake/keys_reach_child" for o, _s, _k, _a in ctx.findings), ctx.findings
+
+
+def test_t4_reports_the_scrape_as_unverified_when_the_pane_is_not_claude():
+    ctx = _judge_t4(_simulated_report(_apply_at_end, claude_seen=False))
+    assert ctx.findings == [] and [n for n, _r in ctx.skips] == ["scrape-vs-truth"], \
+        (ctx.findings, ctx.skips)
+
+
+class _FakeDriver:
+    """`drive_fake_claude` 만 있는 가짜 세션 — T4 의 `run` 배선을 실 데몬 없이 잰다."""
+
+    def __init__(self, report):
+        self.report = report
+        self.calls = []
+
+    def drive_fake_claude(self, state, out, timeout=None):
+        self.calls.append((os.path.basename(state), os.path.basename(out)))
+        return self.report
+
+    def stop(self):
+        self.calls.append("stop")
+
+
+def _run_t4(report):
+    with tempfile.TemporaryDirectory() as d:
+        ctx = _GuiCtx(_FakeDriver(report), d)
+        ctx.scenario = _t4().NAME
+        ctx.home = d
+        _t4().run(ctx)
+        return ctx
+
+
+def test_t4_run_wires_every_step_and_the_compose_oracle():
+    """호출부까지 단언한다(루트 CLAUDE.md «표시 기능은 호출부까지») — 판정 함수가 물어도
+    `run` 이 그것을 안 부르면 실 런은 조용하다."""
+    ctx = _run_t4(_simulated_report(_apply_today))
+    assert ctx.session.calls[0] == ("fake-claude.state.json", "fake-claude.pilot.json")
+    assert ctx.session.calls[-1] == "stop"
+    assert [(o, k) for o, _s, k, _a in ctx.findings] == [("compose/replace_exact", "mid-line")]
+
+
+def test_t4_launch_failure_is_a_defect_and_the_rest_is_unverified():
+    ctx = _run_t4({"ok": False, "ready": False, "error": "준비 신호 없음"})
+    assert [(o, s) for o, s, _k, _a in ctx.findings] == [("fake/launch", "S2")]
+    assert [n for n, _r in ctx.skips] == list(_t4().STEPS[1:-1]), ctx.skips
+
+
+def test_t4_pilot_launches_the_fake_with_its_state_file():
+    from qa import fake_claude_pilot as pilot
+    cmd = pilot.fake_command(os.path.join(tempfile.gettempdir(), "s.json"))
+    assert "fake_claude.py" in cmd and "--state" in cmd and "s.json" in cmd, cmd
+    t4 = _t4()
+    for case in t4.CASES:
+        assert all(m in t4.MOVE_BYTES for m in case.moves), case
+    names = [c.name for c in t4.CASES]
+    assert "at-end" in names and "mid-line" in names, "대조군과 실험군이 둘 다 있어야 한다"

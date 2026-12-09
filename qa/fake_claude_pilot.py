@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""qa/fake_claude_pilot.py — 정본 클라로 가짜 Claude 입력기를 운전한다(pytmux/pytmux-856).
+
+`qa/session.py` `Session.drive_fake_claude` 가 **자식 프로세스로** 부른다. 하는 일은
+셋이다: ⑴ 격리 슬롯의 서버에 정본 Textual 클라(`build_client_app`)를 붙이고 ⑵ 새 탭에
+`qa/fake_claude.py` 를 띄워 ⑶ 시나리오의 각 사례를 **사람이 치는 키 그대로**(esc → Insert
+→ 작성창 → Ctrl+S) 친 뒤, 매 단계의 관측(가짜의 진짜 버퍼 · 클라가 긁은 글 · 클라가 본
+커서)을 JSON 리포트로 남긴다. **판정은 하지 않는다** — 오라클은 시나리오
+(`qa/scenarios/t4_fake_claude.py`)에 있다.
+
+⚠ **클라는 헤드리스(Textual `run_test`)다.** 실 단말 아래 클라를 운전하는 `ptyshot` 은
+POSIX 전용이라 Windows 에서는 그 길이 통째로 SKIP 이다(`Session.capture_client`). 이
+시나리오가 재려는 것은 «작성창 적용 경로가 자식의 진짜 버퍼를 맞추나» 이고 그 경로는
+정본 클라의 **키 처리 · 작성창 · 서버 왕복 · 실 PTY/ConPTY · 자식** 을 그대로 지난다 —
+빠지는 것은 호스트 단말의 키 해독 하나뿐이다. 그 대신 세 OS 에서 같은 코드로 돈다.
+
+⛔ 이 프로세스는 슬롯의 `PYTMUX_HOME` 을 물려받아야 한다(부르는 쪽이 세운다). 엔드포인트는
+   인자로 받는다 — 자동 발견에 맡기면 슬롯 밖 라이브 서버에 붙을 수 있다.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import time
+import traceback
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from qa import fake_claude                                    # noqa: E402
+from qa.scenarios import t4_fake_claude as plan               # noqa: E402
+
+#: 조건 하나를 기다리는 상한(초). 기다림이 아니라 상한이다(폴링).
+WAIT = float(os.environ.get("PYTMUX_QA_PILOT_WAIT") or 20.0)
+#: 적용 뒤 «가짜의 버퍼가 더 안 바뀐다» 로 볼 조용한 시간(초).
+QUIET = 1.0
+STEP = 0.05
+
+
+def fake_command(state: str, extra=()) -> str:
+    """새 탭에서 돌릴 명령 한 줄. 서버는 이것을 셸에 넘긴다(`new_window` 의 `cmd`)."""
+    argv = [sys.executable, os.path.join(ROOT, "qa", "fake_claude.py"),
+            "--state", state, *extra]
+    if os.name == "nt":
+        return subprocess.list2cmdline(argv)
+    import shlex
+    return " ".join(shlex.quote(a) for a in argv)
+
+
+def _key_names(text: str) -> list[str]:
+    """글을 Textual 키 이름으로 — 공백만 이름이 따로 있다."""
+    return ["space" if ch == " " else ch for ch in text]
+
+
+class Pilot:
+    def __init__(self, app, pilot, state: str):
+        self.app = app
+        self.pilot = pilot
+        self.state = state
+
+    async def until(self, cond, timeout=WAIT) -> bool:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                if cond():
+                    return True
+            except Exception:                               # noqa: BLE001
+                pass
+            await self.pilot.pause(STEP)
+        try:
+            return bool(cond())
+        except Exception:                                   # noqa: BLE001
+            return False
+
+    def truth(self) -> dict:
+        return fake_claude.read_state(self.state)
+
+    async def settle(self, timeout=WAIT) -> dict:
+        """가짜의 버퍼가 `QUIET` 초 동안 안 바뀔 때까지(상한 `timeout`)."""
+        end = time.monotonic() + timeout
+        last, since = None, time.monotonic()
+        while time.monotonic() < end:
+            st = self.truth()
+            key = (st.get("seq"), st.get("rendered_seq"))
+            if key != last:
+                last, since = key, time.monotonic()
+            elif time.monotonic() - since >= QUIET:
+                return st
+            await self.pilot.pause(STEP)
+        return self.truth()
+
+    @property
+    def active(self):
+        return self.app.layout.get("active")
+
+    def claude_seen(self) -> bool:
+        info = (getattr(self.app, "pane_claude", None) or {}).get(self.active) or {}
+        return bool(info.get("claude"))
+
+    def scraped(self):
+        from pytmuxlib import clientfeatures
+        return clientfeatures.prompt_text(self.app, self.active)
+
+    def tracked(self):
+        return (getattr(self.app, "_prompt_buf", None) or {}).get(self.active)
+
+    def client_cursor(self):
+        content = (getattr(self.app, "pane_content", None) or {}).get(self.active)
+        if not content:
+            return None
+        cur = content[1]
+        return list(cur) if cur else None
+
+    def screen(self) -> list[str]:
+        content = (getattr(self.app, "pane_content", None) or {}).get(self.active)
+        if not content:
+            return []
+        return ["".join(seg[0] for seg in row).rstrip() for row in content[0]]
+
+    def compose_screen(self):
+        from pytmuxlib.clientscreens import ComposePromptScreen
+        scr = self.app.screen_stack[-1]
+        return scr if isinstance(scr, ComposePromptScreen) else None
+
+    def compose_area(self):
+        from textual.widgets import TextArea
+        scr = self.compose_screen()
+        return scr.query_one(TextArea) if scr is not None else None
+
+
+async def run_case(p: Pilot, case) -> dict:
+    """사례 하나 — 치고 · 옮기고 · 작성창으로 통째 대체하고 · 제출한다."""
+    rec = {"name": case.name, "typed": case.typed, "moves": list(case.moves),
+           "composed": case.composed}
+    model = fake_claude.run_keys(case.typed)
+    rec["model_typed"] = {"buffer": model.text, "cursor": model.cur}
+    await p.pilot.press(*_key_names(case.typed))
+    await p.until(lambda: p.truth().get("buffer") == model.text)
+    rec["truth_typed"] = await p.settle()
+
+    seq_bytes = case.typed + "".join(plan.MOVE_BYTES[m] for m in case.moves)
+    model = fake_claude.run_keys(seq_bytes)
+    rec["model_moved"] = {"buffer": model.text, "cursor": model.cur}
+    if case.moves:
+        await p.pilot.press(*case.moves)
+        await p.until(lambda: p.truth().get("cursor") == model.cur)
+    truth = rec["truth_moved"] = await p.settle()
+
+    # 클라가 그 화면을 받았을 때까지 — 긁은 글이 진짜와 같아지거나 상한까지.
+    await p.until(lambda: p.client_cursor() == truth.get("cursor_cell")[::-1]
+                  if truth.get("cursor_cell") else False, timeout=5.0)
+    await p.until(lambda: p.scraped() == truth.get("buffer"), timeout=5.0)
+    rec["claude_seen"] = p.claude_seen()
+    rec["scraped"] = p.scraped()
+    rec["tracked"] = p.tracked()
+    rec["client_cursor"] = p.client_cursor()
+    rec["screen_before"] = p.screen()
+
+    # ── 작성창(esc → Insert) → 글을 갈고 → Ctrl+S ─────────────────────────────
+    await p.pilot.press("escape")
+    await p.pilot.press("insert")
+    opened = await p.until(lambda: p.compose_area() is not None)
+    rec["compose_opened"] = opened
+    if not opened:
+        rec["error"] = "작성창이 안 떴다(esc → Insert)"
+        return rec
+    ta = p.compose_area()
+    rec["seed"] = ta.text
+    ta.text = case.composed
+    await p.until(lambda: p.compose_area() is not None
+                  and p.compose_area().text == case.composed)
+    await p.pilot.press("ctrl+s")
+    await p.until(lambda: p.compose_screen() is None)
+    await p.until(lambda: p.truth().get("expanded") == case.composed, timeout=5.0)
+    rec["truth_after"] = await p.settle()
+    rec["screen_after"] = p.screen()
+
+    # ── 제출 — 다음 사례를 빈 칸에서 시작하고, Enter 가 자식에 닿는지도 본다 ───
+    before = len(rec["truth_after"].get("submitted") or [])
+    await p.pilot.press("enter")
+    await p.until(lambda: len(p.truth().get("submitted") or []) > before)
+    rec["truth_submitted"] = await p.settle()
+    return rec
+
+
+async def drive(endpoint: str, state: str, cols: int, rows: int) -> dict:
+    from pytmuxlib.client import build_client_app
+    report: dict = {"ok": False, "endpoint": endpoint, "state": state, "cases": []}
+    app = build_client_app(endpoint, {"lang": "ko"}, None)
+    async with app.run_test(size=(cols, rows)) as pilot:
+        p = Pilot(app, pilot, state)
+        if not await p.until(lambda: p.active is not None):
+            report["error"] = "클라가 서버 레이아웃을 못 받았다(활성 패널 없음)"
+            return report
+        cmd = fake_command(state)
+        report["fake_command"] = cmd
+        first = p.active
+        app.send_cmd("new_window", cmd=cmd)
+        await p.until(lambda: p.active is not None and p.active != first)
+        report["ready"] = await p.until(lambda: p.truth().get("ready") is True)
+        if not report["ready"]:
+            report["error"] = "가짜 입력기가 준비 신호(state.ready)를 안 냈다"
+            report["truth"] = p.truth()
+            report["screen"] = p.screen()
+            return report
+        report["claude_seen"] = await p.until(p.claude_seen, timeout=10.0)
+        for case in plan.CASES:
+            report["cases"].append(await run_case(p, case))
+        report["ok"] = True
+        report["final_truth"] = p.truth()
+    return report
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="가짜 Claude 입력기 운전수(QA)")
+    ap.add_argument("--endpoint", required=True)
+    ap.add_argument("--state", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--cols", type=int, default=100)
+    ap.add_argument("--rows", type=int, default=30)
+    args = ap.parse_args(argv)
+    try:
+        report = asyncio.run(drive(args.endpoint, args.state, args.cols, args.rows))
+    except Exception as e:                                  # noqa: BLE001
+        report = {"ok": False, "error": "%s: %s" % (type(e).__name__, e),
+                  "traceback": traceback.format_exc()}
+    with open(args.out, "w", encoding="utf-8") as fh:
+        json.dump(report, fh, ensure_ascii=False, indent=1)
+    return 0 if report.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
