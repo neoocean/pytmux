@@ -109,7 +109,17 @@ def _attaches_to_previous(char: str) -> bool:
 
     ⛔ 폭 0 이라고 전부 얹지는 않는다 — 그 밖의 것(제어 문자 등)은 건너뛴다. 얹으면
     셀의 글이 화면에 없는 글자를 물고 다니고, 그것을 복사·검색이 그대로 집는다.
+
+    ★ **한글 첫가끝의 중성·종성도 얹는다**(pytmux-905). U+1160–U+11FF 와 U+D7B0–U+D7FF
+    는 폭 0 인데 범주가 `Lo`(글자)라 위 세 범주에 안 든다 — 그래서 조합형(NFD) `각`
+    (U+1100 U+1161 U+11A8)이 `ᄀ` 만 남기고 나머지를 **버렸다**(macOS `ls` 의 파일명이 그
+    꼴이다). 얹을 때 NFC 로 합치므로 현대 한글은 음절 한 글자(`각`)가 되고, NFC 로 안
+    합쳐지는 옛한글은 자모째 한 셀에 든다. 클라의 재배치(`cellwidth.attaches` ·
+    러스트 `compose::attaches`)는 이미 폭 0 이면 얹으므로 두 클라가 같은 칸을 본다.
     """
+    o = ord(char)
+    if 0x1160 <= o <= 0x11FF or 0xD7B0 <= o <= 0xD7FF:
+        return True
     return unicodedata.category(char) in ("Mn", "Me", "Cf")
 
 
