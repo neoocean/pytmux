@@ -356,8 +356,12 @@ async def test_shift_arrows_extend_and_shrink_the_copied_block_range():
             x, y = rect["x"], rect["y"]
             return [row for row in range(12) if app.view._cells[y + row][x][1].reverse]
 
+        # ⚠ 반전 셀은 키 처리 뒤 **다음 그리기**에서 칠해진다 — `_block_pick` 이 맞는 순간에
+        # 화면은 아직 옛 프레임일 수 있다(pytmux-838 · win 3.11 러너에서 결정론적으로 밟음).
+        # 그래서 화면 단언은 전부 그 그림이 올 때까지 기다린 뒤 한다.
         await pilot.press("escape", "b", "up", "up", "shift+down", "shift+down")
         assert app._block_pick == (pane, 2)
+        await wait_until(pilot, lambda: reversed_rows() == list(range(11)))
         assert reversed_rows() == list(range(11)), "처음부터 마지막 블록 끝까지 밝아야 한다"
         with (patch.object(app, "send_cmd") as send,
               patch.object(app, "display_message") as notice):
@@ -374,9 +378,11 @@ async def test_shift_arrows_extend_and_shrink_the_copied_block_range():
 
             await pilot.press("shift+up")
             assert app._block_pick == (pane, 1)
+            await wait_until(pilot, lambda: reversed_rows() == list(range(7)))
             assert reversed_rows() == list(range(7)), "앵커는 두고 커서 쪽만 줄인다"
             await pilot.press("down")
             assert app._block_pick == (pane, 2)
+            await wait_until(pilot, lambda: reversed_rows() == [8, 9, 10])
             assert reversed_rows() == [8, 9, 10], "그냥 화살표는 한 블록만 고른다"
             await pilot.press("p")
             send.assert_called_once_with("copy_range", pane=pane, y0=8, x0=0,
