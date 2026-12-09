@@ -183,6 +183,10 @@ pub struct ImeBadge {
     pub track: ColorU,
     /// 손잡이.
     pub knob: ColorU,
+    /// 한/영 자동 전환 피드백 낱말(`EN→한` · `한?` · `↶` … · pytmux-869) — 그림은 색과 손잡이 쪽으로만
+    /// 말하고(글자를 안 쓴다), 이 칸은 시험이 «무엇을 알렸나» 를 재는 자리다.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub feedback: Option<&'static str>,
 }
 
 /// **네이티브 시계 한 판**(pytmux-459) — 캔버스 셀 좌표의 패널 사각형과 보일 글자.

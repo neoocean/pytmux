@@ -86,6 +86,8 @@ class _InputMixin:
             # 라이브 팝업이 떠 있으면 **팝업 패널**로(키의 `send_input` 팝업 갈래와 같은 규칙 · pytmux-640).
             # 팝업이 없으면 종전 그대로 `pane` 을 안 싣는다(서버가 활성 패널에 쓴다).
             pu = self.layout.get("popup")
+            # 한/영 자동 전환(pytmux-868): 붙여넣기는 낱말 버퍼를 비운다(IME 확정분 모양은 친 글).
+            clientfeatures.autoswitch_paste(self, event.text)
             if pu:
                 self.send_cmd("paste", text=event.text, pane=pu["id"])
             else:
@@ -118,6 +120,7 @@ class _InputMixin:
         await self._send_focus(True)
 
     async def on_app_blur(self, event):
+        clientfeatures.autoswitch_reset(self)      # 포커스를 잃으면 낱말 버퍼를 비운다(pytmux-868)
         await self._send_focus(False)
 
     async def on_resize(self, event):
@@ -134,6 +137,9 @@ class _InputMixin:
         # 진단: 어떤 가드/모드 분기보다 먼저 — 휠이 화살표로 새는지 본다
         # (mouse-debug 켜진 경우에만, 내비게이션 키만 기록).
         self._log_key(event.key)
+        # 키 번호(pytmux-868): 한/영 자동 전환이 «패스스루 자리를 안 지난 키»(모드·판·바인딩이
+        # 먹은 키)를 알아채는 자 — 그 사이가 비면 낱말 버퍼를 비운다(`ime/autoswitch_client`).
+        self._key_seq = getattr(self, "_key_seq", 0) + 1
         # 메뉴/프롬프트 등 모달이 떠 있으면 그 스크린이 처리
         if len(self.screen_stack) > 1:
             return
@@ -352,7 +358,10 @@ class _InputMixin:
             event.stop()
             return
         if data:
-            self.send_input(data)
+            # 한/영 자동 전환(pytmux-868): 켜져 있으면 낱말 버퍼에 먹이고 그쪽이 보낸다(스페이스는
+            # `ime-fix` 로 나갈 수 있다). 꺼져 있으면 False — 종전 그대로 보낸다(I5).
+            if not clientfeatures.autoswitch_key(self, src, data):
+                self.send_input(data)
             # 컴포즈 '프롬프트 인계' 시드용: 활성 패널에 보낸 입력을 패널별로 누적해
             # 현재 프롬프트 텍스트를 추정한다(open_compose 가 시드+비우기에 사용).
             self._compose_track_input(self.layout.get("active"), data)
@@ -1537,6 +1546,7 @@ class _RenderMixin:
         # view.refresh() 호출 → 다음 프레임에 표시), 마운트 후 레이아웃 안정화를 위해
         # call_after_refresh 도 한 번 더 둔다(둘 다 캐시된 _darken_style 로 경량).
         r = super().push_screen(*args, **kwargs)
+        clientfeatures.autoswitch_reset(self)      # 판이 열리면 낱말 버퍼를 비운다(pytmux-868)
         if getattr(self, "view", None) is not None:
             self._composite()
             self.call_after_refresh(self._composite)

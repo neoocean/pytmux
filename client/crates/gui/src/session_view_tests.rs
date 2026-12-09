@@ -19241,3 +19241,247 @@ fn pump_publishes_the_active_pane_text_area() {
         });
     });
 }
+
+// ── 한/영 자동 전환(pytmux-869 · 정본 `tests/test_ime_autoswitch_client.py` 의 짝) ─────────────────
+//
+// 상태 기계의 답은 `proto/tests/ime_autoswitch_conformance.rs` 가 정본 답지로 잰다. 여기서 재는 것은
+// **배선**이다 — 키·확정분이 상태 기계에 닿는가, 나온 일이 실제로 서버로 나가는가, 꺼져 있으면 한
+// 바이트도 안 다른가(I5), 피드백이 배지 자리에 서는가(호출부까지).
+
+fn autoswitch_view(mode: &str, knows_fix: bool) -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
+    let (mut view, tx, sent) = harness();
+    let actions: Vec<&str> = if knows_fix { vec!["input", "ime-fix"] } else { vec!["input"] };
+    let caps: ServerMessage =
+        serde_json::from_value(serde_json::json!({"t": "server_caps", "actions": actions})).unwrap();
+    let status: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "status", "windows": [{"index": 0, "name": "a", "active": true}], "ime_autoswitch": mode,
+    }))
+    .unwrap();
+    for msg in [caps, layout_one_pane(), status] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    (view, tx, sent)
+}
+
+fn type_chars(view: &mut SessionView, s: &str) {
+    for c in s.chars() {
+        view.handle_key(Key::Char(c), Mods::NONE);
+    }
+}
+
+/// 나간 것 — 평소 입력 바이트는 이어 붙이고, `ime-fix` 는 따로 모은다.
+fn autoswitch_out(view: &mut SessionView, sent: &Sent) -> (Vec<u8>, Vec<Command>) {
+    view.pump_headless();
+    let mut bytes = Vec::new();
+    let mut fixes = Vec::new();
+    for o in sent.lock().unwrap().drain(..) {
+        match o {
+            Outgoing::Input(b) => bytes.extend(b),
+            Outgoing::Command(c @ Command::ImeFix { .. }) => fixes.push(c),
+            _ => {}
+        }
+    }
+    (bytes, fixes)
+}
+
+fn bs_bytes() -> Vec<u8> {
+    base::keys::encode_kbd(Key::Backspace, Mods::NONE, 0).expect("Backspace 바이트")
+}
+
+#[test]
+fn a_space_after_a_wrong_layout_word_sends_ime_fix_not_a_space() {
+    let (mut view, _tx, sent) = autoswitch_view("on", true);
+    type_chars(&mut view, "dkssud ");
+    let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+    assert_eq!(bytes, b"dkssud", "글자는 평소대로 가고, 스페이스는 평소 입력으로 안 간다");
+    assert_eq!(
+        fixes,
+        vec![Command::ImeFix {
+            pane: 1,
+            expect: "dkssud".into(),
+            replace: "안녕".into(),
+            then: " ".into(),
+            wait_ms: 150,
+            fallback: None,
+            id: 1,
+        }],
+        "스페이스가 `ime-fix` 로 안 나갔다"
+    );
+}
+
+#[test]
+fn off_is_byte_identical_and_an_old_server_gets_a_plain_space() {
+    // I5 — 꺼져 있으면 키마다 종전과 같은 바이트. 켜져 있어도 서버가 `ime-fix` 를 모르면(옛 서버)
+    // 스페이스는 평소 입력이다 — 그 갈래의 바이트도 꺼진 것과 **한 바이트도 안 다르다**.
+    let keys = "dkssud gksrmf hello ";
+    let mut outs = Vec::new();
+    for (mode, knows) in [("off", true), ("on", false), ("suggest", true)] {
+        let (mut view, _tx, sent) = autoswitch_view(mode, knows);
+        type_chars(&mut view, keys);
+        view.handle_key(Key::Backspace, Mods::NONE);
+        let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+        assert!(fixes.is_empty(), "{mode}/{knows}: 교정이 나갔다 {fixes:?}");
+        outs.push(bytes);
+    }
+    let mut want = keys.as_bytes().to_vec();
+    want.extend(bs_bytes());
+    for out in &outs {
+        assert_eq!(out, &want);
+    }
+}
+
+#[test]
+fn backspace_right_after_a_fix_undoes_it_with_the_backspace_as_fallback() {
+    let (mut view, _tx, sent) = autoswitch_view("on", true);
+    type_chars(&mut view, "dkssud ");
+    view.handle_key(Key::Backspace, Mods::NONE);
+    let (_, fixes) = autoswitch_out(&mut view, &sent);
+    let bs = String::from_utf8(bs_bytes()).unwrap();
+    assert_eq!(
+        fixes.last(),
+        Some(&Command::ImeFix {
+            pane: 1,
+            expect: "안녕 ".into(),
+            replace: "dkssud".into(),
+            then: " ".into(),
+            wait_ms: 150,
+            fallback: Some(bs),
+            id: 2,
+        }),
+        "되돌리기가 안 나갔다(또는 거절 갈래의 Backspace 가 실리지 않았다)"
+    );
+    // 다음 Backspace 는 평소대로다 — 창은 «다음 입력 하나» 뿐이다.
+    view.handle_key(Key::Backspace, Mods::NONE);
+    let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+    assert!(fixes.is_empty() && bytes == bs_bytes(), "{bytes:?} {fixes:?}");
+}
+
+#[test]
+fn a_stray_key_in_the_undo_window_passes_through_and_closes_it() {
+    for stray in [Key::Left, Key::Char('a'), Key::Enter, Key::Function(5)] {
+        let (mut view, _tx, sent) = autoswitch_view("on", true);
+        type_chars(&mut view, "dkssud ");
+        autoswitch_out(&mut view, &sent);
+        view.handle_key(stray, Mods::NONE);
+        let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+        let want = base::keys::encode_kbd(stray, Mods::NONE, 0).unwrap_or_default();
+        assert!(fixes.is_empty(), "{stray:?}: 엉뚱한 키가 교정을 냈다");
+        assert_eq!(bytes, want, "{stray:?}: 창 안의 엉뚱한 키가 평소와 다르게 갔다");
+        view.handle_key(Key::Backspace, Mods::NONE);
+        let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+        assert!(fixes.is_empty(), "{stray:?}: 창이 안 닫혀 Backspace 가 되돌리기가 됐다");
+        assert_eq!(bytes, bs_bytes());
+    }
+}
+
+#[test]
+fn ime_commits_feed_the_word_and_a_chunk_splits_at_the_space() {
+    let (mut view, _tx, sent) = autoswitch_view("on", true);
+    // 한글 자판으로 영어를 쳤다 — 확정분은 `handle_typed` 로 온다(§8.1: 덩어리에 스페이스가 끼면 거기서 가른다).
+    view.handle_typed("ㅗ디ㅣㅐ 가");
+    let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+    assert_eq!(String::from_utf8(bytes).unwrap(), "ㅗ디ㅣㅐ가");
+    assert!(
+        matches!(&fixes[..], [Command::ImeFix { expect, replace, .. }] if expect == "ㅗ디ㅣㅐ" && replace == "hello"),
+        "{fixes:?}"
+    );
+}
+
+#[test]
+fn a_space_while_composing_or_after_a_reset_is_a_plain_space() {
+    // 조합 중(preedit)의 스페이스는 판정하지 않는다.
+    let (mut view, _tx, sent) = autoswitch_view("on", true);
+    type_chars(&mut view, "dkssud");
+    view.handle_preedit("ㅎ");
+    view.handle_key(Key::Char(' '), Mods::NONE);
+    let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+    assert!(fixes.is_empty() && bytes == b"dkssud ", "{bytes:?} {fixes:?}");
+    // 마우스 · 붙여넣기 · 판이 먹은 키(키 번호가 끊김)는 버퍼를 비운다(§8.3).
+    let resets: [(&str, fn(&mut SessionView)); 3] = [
+        ("mouse", |v| {
+            v.handle_mouse_down((1, 1), false);
+        }),
+        ("paste", |v| {
+            v.handle_paste("x");
+        }),
+        ("screen", |v| {
+            v.screens.open(base::screens::Screen::Commands);
+            v.handle_key(Key::Char('q'), Mods::NONE);
+            v.handle_key(Key::Escape, Mods::NONE);
+        }),
+    ];
+    for (name, reset) in resets {
+        let (mut view, _tx, sent) = autoswitch_view("on", true);
+        type_chars(&mut view, "dkssud");
+        reset(&mut view);
+        assert!(view.screens.top().is_none(), "{name}: 판이 남았다");
+        view.handle_key(Key::Char(' '), Mods::NONE);
+        let (_, fixes) = autoswitch_out(&mut view, &sent);
+        assert!(fixes.is_empty(), "{name}: 비워야 할 버퍼로 판정했다 {fixes:?}");
+    }
+}
+
+#[test]
+fn a_popup_takes_keys_without_the_word_buffer() {
+    let (mut view, tx, sent) = autoswitch_view("on", true);
+    let popup: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 4, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 4, "title": "sh", "active": true}],
+        "popup": {"id": 99, "x": 10, "y": 1, "w": 40, "h": 3, "cx": 11, "cy": 2, "cw": 38, "ch": 1},
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(popup))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    type_chars(&mut view, "dkssud ");
+    let (_, fixes) = autoswitch_out(&mut view, &sent);
+    assert!(fixes.is_empty(), "팝업 PTY 에 교정을 보냈다 {fixes:?}");
+}
+
+#[test]
+fn the_fix_reply_paints_feedback_on_the_badge_spot_even_without_a_badge() {
+    // §9.3 — 회신이 통과면 `[EN→한]` 이 배지 자리에 선다. 입력기를 몰라도(배지 없음) 선다.
+    let (mut view, tx, sent) = autoswitch_view("on", true);
+    type_chars(&mut view, "dkssud ");
+    autoswitch_out(&mut view, &sent);
+    let canvas = view.composite_for_paint().expect("캔버스가 없다");
+    assert!(view.ime_overlay(&canvas).is_none(), "회신 전에 피드백이 섰다(입력기도 모른다)");
+    let reply: ServerMessage =
+        serde_json::from_value(serde_json::json!({"t": "ime_fix", "ok": true, "why": "ok", "pane": 1, "id": 1}))
+            .unwrap();
+    tx.send(LinkEvent::Message(Box::new(reply))).unwrap();
+    view.pump_headless();
+    let canvas = view.composite_for_paint().expect("캔버스가 없다");
+    let pill = view.ime_overlay(&canvas).expect("교정 회신 뒤 피드백이 배지 자리에 없다");
+    assert_eq!(pill.feedback, Some("EN→한"));
+    assert!(pill.left, "한글로 갔는데 손잡이가 영문 쪽이다");
+    // 거절 회신은 피드백이 없고 되돌리기 창을 닫는다.
+    let (mut view, tx, sent) = autoswitch_view("on", true);
+    type_chars(&mut view, "dkssud ");
+    let refused: ServerMessage = serde_json::from_value(
+        serde_json::json!({"t": "ime_fix", "ok": false, "why": "noecho", "pane": 1, "id": 1}),
+    )
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(refused))).unwrap();
+    view.pump_headless();
+    let canvas = view.composite_for_paint().expect("캔버스가 없다");
+    assert!(view.ime_overlay(&canvas).is_none(), "거절인데 피드백이 섰다");
+    autoswitch_out(&mut view, &sent);
+    view.handle_key(Key::Backspace, Mods::NONE);
+    let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+    assert!(fixes.is_empty() && bytes == bs_bytes(), "거절된 교정을 되돌리려 했다 {fixes:?}");
+}
+
+#[test]
+fn a_suggest_verdict_shows_until_the_next_word_boundary() {
+    let (mut view, _tx, sent) = autoswitch_view("suggest", true);
+    type_chars(&mut view, "dkssud ");
+    autoswitch_out(&mut view, &sent);
+    let canvas = view.composite_for_paint().expect("캔버스가 없다");
+    assert_eq!(view.ime_overlay(&canvas).and_then(|p| p.feedback), Some("한?"));
+    type_chars(&mut view, "x ");
+    let canvas = view.composite_for_paint().expect("캔버스가 없다");
+    assert!(view.ime_overlay(&canvas).is_none(), "다음 낱말 경계가 지났는데 제안이 남았다");
+}

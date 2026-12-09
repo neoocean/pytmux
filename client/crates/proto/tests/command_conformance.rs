@@ -155,6 +155,9 @@ fn only_the_two_known_commands_skip_the_full_resync() {
             // 핸들러가 **요청한 연결에만** 자기 손으로 full 을 보낸다(`_cmd_fold` · pytmux-699)
             // — 접힘은 연결별 뷰라 다른 클라는 다시 그릴 것이 없다.
             ("fold", "handled"),
+            // 한/영 교정(pytmux-867 · 869) — 회신이 **화면이 아니라** `{"t":"ime_fix"}` 한 줄이다
+            // (요청한 클라에게만). 고친 글은 PTY 에 쓴 것이라 평소의 dirty→screen 방송을 탄다(`paste` 와 같은 결).
+            ("ime-fix", "handled"),
             // 패널을 실제로 죽였을 때만 broadcast 에 맡기고 HANDLED 를 반환한다.
             // 죽일 패널이 없으면 no-op 이라 FULL 로 떨어진다.
             ("kill_pane", "dynamic"),

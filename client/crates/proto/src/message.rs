@@ -323,6 +323,20 @@ pub enum ServerMessage {
     /// 옛 서버는 안 보낸다(그때는 «새것을 하나도 모른다»). 계약 = [`crate::server_caps`].
     #[serde(rename = "server_caps")]
     ServerCaps(crate::server_caps::ServerCaps),
+    /// 한/영 교정 `ime-fix` 의 회신(pytmux-867 계약 · 요청한 클라에게만). `ok` 가 거짓이면 서버가
+    /// `fallback`(없으면 `then`)을 평소 입력으로 이미 보냈다 — 클라는 되돌리기 창을 닫고 피드백을
+    /// 안 띄운다(pytmux-869). 종전에는 모르는 `t` 로 버려졌다.
+    #[serde(rename = "ime_fix")]
+    ImeFix {
+        #[serde(default)]
+        ok: bool,
+        #[serde(default)]
+        why: String,
+        #[serde(default)]
+        pane: Option<i64>,
+        #[serde(default)]
+        id: Option<u64>,
+    },
     #[serde(rename = "ok")]
     Ok(serde_json::Value),
     #[serde(rename = "pong")]
@@ -416,6 +430,7 @@ impl ServerMessage {
             Self::EnterBlockMode { .. } => "enter_block_mode",
             Self::PluginCells(_) => "plugin_cells",
             Self::SearchResults(_) => "search_results",
+            Self::ImeFix { .. } => "ime_fix",
             Self::DebugStats { .. } => "debug_stats",
             Self::Blocks { .. } => "blocks",
             Self::Selection { .. } => "selection",

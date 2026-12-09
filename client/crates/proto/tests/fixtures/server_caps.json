@@ -104,6 +104,7 @@
       "set_exit_bang",
       "set_exit_empty",
       "set_history_limit",
+      "set_ime_autoswitch",
       "set_ime_indicator",
       "set_monitor",
       "set_namesync_auto",

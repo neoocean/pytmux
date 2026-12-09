@@ -602,6 +602,16 @@ fn judge_hangul(word: &str, w: &str, tail: &str, user_keep: &[&str], lex: &Lexic
     Verdict { kind: Kind::Suggest, text, to_mode: Some("en"), why: why::E_UNCERTAIN }
 }
 
+// ---------------------------------------------------------------------------
+// M1·M2 — 낱말 버퍼 · 되돌리기 상태 기계(pytmux-868 · 869)
+// ---------------------------------------------------------------------------
+#[path = "ime_autoswitch_tracker.rs"]
+mod tracker;
+pub use tracker::{
+    ACTION_FIX, Action, FEEDBACK_LABELS, FIX_THEN, FIX_WAIT_MS, Fix, KeyEvent, Mode, PENDING_MAX, Tracker,
+    classify_key, feedback_label, is_control,
+};
+
 #[cfg(test)]
 #[path = "ime_autoswitch_tests.rs"]
 mod tests;

@@ -211,7 +211,8 @@ async def test_server_owns_whether_the_badge_shows():
 
 async def test_status_and_opts_carry_the_flag():
     server = _FakeServer(show=False)
-    assert FEATURE.server_opts_serialize(server) == {"ime_show": False}
+    # `ime_autoswitch` 는 한/영 자동 전환 값(pytmux-868 · 기본 off) — 같은 기능의 서버 옵션이다.
+    assert FEATURE.server_opts_serialize(server) == {"ime_show": False, "ime_autoswitch": "off"}
     # 정적 옵션이라 **full 일 때만** 싣는다(C4) — 주기 프레임에 없다고 꺼진 게 아니다.
     msg = {}
     FEATURE.server_status(server, None, None, msg, False)

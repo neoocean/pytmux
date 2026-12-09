@@ -101,6 +101,11 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "key", "ime-indicator", Ported("gui/src/ime.rs::current_source_id"), "확정 키 휴리스틱이 메우던 «지금 입력기» 를 OS 질의로 낸다(창 앱은 늘 묻을 수 있다)"),
     ("client", "input_badge", "ime-indicator", Ported("gui/src/session_view.rs::fn ime_chip"), "판 안 입력줄 배지(pytmux-14·392)"),
     ("client", "status", "ime-indicator", Ported("proto/src/session.rs::fn absorb_ime_show"), "status 의 `ime_show` → 판 안 배지가 끄기를 따른다(pytmux-646)"),
+    // 한/영 자동 전환(pytmux-868 · 869) — 상태 기계는 `base::ime_autoswitch::Tracker` 한 벌(답지로 묶인다).
+    ("client", "autoswitch_key", "ime-indicator", Ported("gui/src/session_view.rs::fn autoswitch_key"), "패널 패스스루 키 → 낱말 버퍼 · 스페이스에 `ime-fix`(확정분은 `autoswitch_typed`)"),
+    ("client", "autoswitch_paste", "ime-indicator", Ported("gui/src/session_view.rs::fn autoswitch_paste"), "붙여넣기는 버퍼를 비운다 — GUI 의 입력기 확정분은 붙여넣기가 아니라 `handle_typed` 로 온다"),
+    ("client", "autoswitch_reset", "ime-indicator", Ported("gui/src/session_view.rs::fn autoswitch_reset"), "판 · 마우스 · 포커스 잃음 · 재접속이 버퍼를 비운다(§8.3)"),
+    ("client", "autoswitch_reply", "ime-indicator", Ported("gui/src/session_view.rs::fn autoswitch_reply"), "`ime_fix` 회신 → 배지 피드백 · 거절이면 되돌리기 창을 닫는다"),
     // ── claude-code · claude-prompt-history · rec ─────────────────────────────
     ("client", "status", "claude-code", Ported("base/src/hooks.rs::claude-limit"), "`claude-limit` 훅(pytmux-588)"),
     ("client", "status", "claude-prompt-history", Ported("proto/src/session.rs::ph_panes"), "`ph_panes`·`ph_max_lines`"),

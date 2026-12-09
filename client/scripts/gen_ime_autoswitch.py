@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""한/영 자동 전환 M0 답지 생성기(pytmux-866).
+"""한/영 자동 전환 M0 답지 생성기(pytmux-866) + M1 상태 기계 답지(pytmux-868 · 869).
 
 정본 `pytmuxlib/ime/autoswitch.py` 의 `to_hangul`·`to_qwerty`·`restore_qwerty`·`judge` 를 **직접
 호출**한다. GUI 는 같은 판정을 `base::ime_autoswitch` 로 하고, 둘이 같은 답을 내는지
@@ -117,6 +117,91 @@ GOLDEN = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# M1 — 낱말 버퍼 · 되돌리기 상태 기계(pytmux-868 · 869) 사건 열 → 출력 열
+# ---------------------------------------------------------------------------
+# (id, 설정, 사건 열). 사건: ("t", 글[, preedit[, can_fix]]) · ("bs"[, can_fix]) · ("o",) ·
+# ("r", id, ok) · ("cfg", mode, undo). 정본 `Tracker` 를 **실제로 돌려** 출력 열을 적는다 —
+# 기대값은 `tests/test_ime_autoswitch_tracker.py` 가 손으로 적은 표로 따로 잰다.
+BS = ""
+
+
+def _typed(word):
+    return [("t", c) for c in word]
+
+
+TRACKER = [
+    ("off-passthrough", ("off", True, ()), _typed("dkssud ") + [("bs",), ("r", 1, True), ("t", "ㅗ디ㅣㅐ 가")]),
+    ("fix-ko", ("on", True, ()), _typed("dkssud ")),
+    ("fix-then-undo", ("on", True, ()), _typed("dkssud ") + [("bs",), ("bs",)]),
+    ("undo-closed-by-other", ("on", True, ()), _typed("dkssud ") + [("o",), ("bs",)]),
+    ("undo-closed-by-text", ("on", True, ()), _typed("dkssud ") + [("t", "a"), ("bs",), ("bs",)]),
+    ("undo-closed-by-space", ("on", True, ()), _typed("dkssud ") + [("t", " "), ("bs",)]),
+    ("result-ok-notes", ("on", True, ()), _typed("dkssud ") + [("r", 1, True), ("r", 1, True), ("r", 9, True)]),
+    ("result-refused-closes", ("on", True, ()), _typed("dkssud ") + [("r", 1, False), ("bs",)]),
+    ("undo-result-note", ("on", True, ()), _typed("dkssud ") + [("bs",), ("r", 1, True), ("r", 2, True)]),
+    ("late-result-other-window", ("on", True, ()), _typed("dkssud ") + _typed("gksrmf ") + [("r", 1, False), ("bs",)]),
+    ("suggest-mode", ("suggest", True, ()), _typed("dkssud ") + [("bs",)]),
+    ("suggest-verdict", ("on", True, ()), _typed("thek ")),
+    ("cannot-fix", ("on", True, ()), [("t", c, False, False) for c in "dkssud "] + [("bs", False)]),
+    ("cannot-undo", ("on", True, ()), _typed("dkssud ") + [("bs", False)]),
+    ("preedit-chunk", ("on", True, ()), [("t", "ㅗ디ㅣㅐ ", True)]),
+    ("chunk-splits", ("on", True, ()), [("t", "ㅗ디ㅣㅐ 가")]),
+    ("chunk-two-words", ("on", True, ()), [("t", "dkssud gksrmf ")]),
+    ("keep-english", ("on", True, ()), _typed("hello world ")),
+    ("keep-chat", ("on", True, ()), [("t", "ㅋㅋㅋ ")]),
+    ("user-keep", ("on", True, ("dkssud",)), _typed("dkssud ")),
+    ("trail-punct", ("on", True, ()), _typed("dkssud! ")),
+    ("overflow", ("on", True, ()), _typed("a" * 64 + "dkssud ") + _typed("dkssud ")),
+    ("bs-mid-word", ("on", True, ()), _typed("dkssudx") + [("bs",)] + _typed(" ")),
+    ("bs-into-previous-word", ("on", True, ()), _typed("dkssud") + [("o",)] + [("bs",)] + _typed("gktpdy ") + _typed("dkssud ")),
+    ("control-in-chunk", ("on", True, ()), [("t", "ab	dkssud ")]),
+    ("undo-off", ("on", False, ()), _typed("dkssud ") + [("bs",)]),
+    ("configure-resets", ("on", True, ()), _typed("dks") + [("cfg", "suggest", None)] + _typed("sud ")
+     + [("cfg", "on", None)] + _typed("dkssud ") + [("cfg", None, False), ("bs",)]),
+    ("off-to-on", ("off", True, ()), _typed("dks") + [("cfg", "on", None)] + _typed("sud ") + _typed("dkssud ")),
+    ("empty-and-double-space", ("on", True, ()), _typed("  ") + [("bs",)] + _typed("x ")),
+    ("en-direction", ("on", True, ()), [("t", "ㅣㄴ"), ("t", " ")] + [("bs",)]),
+]
+
+
+def _run_tracker(cfg, events):
+    mode, undo, keep = cfg
+    t = autoswitch.Tracker(mode, undo, keep)
+    steps = []
+    for ev in events:
+        kind = ev[0]
+        if kind == "t":
+            pre = ev[2] if len(ev) > 2 else False
+            can = ev[3] if len(ev) > 3 else True
+            out = t.text(ev[1], preedit=pre, can_fix=can)
+            rec = {"ev": "text", "s": ev[1], "preedit": pre, "can_fix": can}
+        elif kind == "bs":
+            can = ev[1] if len(ev) > 1 else True
+            out = t.backspace(BS, can_fix=can)
+            rec = {"ev": "bs", "bs": BS, "can_fix": can}
+        elif kind == "o":
+            out = t.other()
+            rec = {"ev": "other"}
+        elif kind == "r":
+            out = t.result(ev[1], ev[2])
+            rec = {"ev": "result", "id": ev[1], "ok": ev[2]}
+        elif kind == "cfg":
+            t.configure(mode=ev[1], undo=ev[2])
+            out = []
+            rec = {"ev": "configure", "mode": ev[1], "undo": ev[2]}
+        else:
+            raise ValueError(ev)
+        rec["out"] = out
+        steps.append(rec)
+    return steps
+
+
+def tracker_rows():
+    return [{"id": tid, "mode": cfg[0], "undo": cfg[1], "user_keep": list(cfg[2]),
+             "steps": _run_tracker(cfg, events)} for tid, cfg, events in TRACKER]
+
+
 def _row(gid, word, user_keep, v):
     return {"id": gid, "word": word, "user_keep": list(user_keep), "kind": v.kind,
             "text": v.text, "to_mode": v.to_mode, "why": v.why}
@@ -193,6 +278,11 @@ def build():
         "to_qwerty": to_qwerty_rows,
         "restore": restore_rows,
         "plausibility": plaus_rows,
+        # M1(pytmux-868 · 869) — 상태 기계 답지 · 피드백 낱말 · 상수.
+        "tracker": tracker_rows(),
+        "tracker_consts": {"modes": list(a.MODES), "then": a.FIX_THEN, "wait_ms": a.FIX_WAIT_MS,
+                           "pending_max": a.PENDING_MAX, "action": a.ACTION_FIX},
+        "feedback_labels": [[w, m, label] for w, m, label in a.FEEDBACK_LABELS],
     }
 
 

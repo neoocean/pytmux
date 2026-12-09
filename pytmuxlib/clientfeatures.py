@@ -158,6 +158,32 @@ def key(app, event):
     ime.client_key(app, event)
 
 
+def autoswitch_key(app, event, data):
+    """한/영 자동 전환(pytmux-868): 평소 모드에서 패널로 갈 키 한 건(`data` = 보낼 바이트). 켜져
+    있으면 낱말 버퍼에 먹이고 **그쪽이 보낸다**(True) — 호출부는 안 보낸다. 꺼져 있으면 False
+    (호출부가 종전 그대로 보낸다 — I5)."""
+    from .ime import autoswitch_client
+    return bool(autoswitch_client.key(app, event, data))
+
+
+def autoswitch_paste(app, text):
+    """한/영 자동 전환: 단말 붙여넣기 한 건 — 버퍼를 비운다(IME 확정분 모양이면 친 글로 본다)."""
+    from .ime import autoswitch_client
+    autoswitch_client.paste(app, text)
+
+
+def autoswitch_reset(app):
+    """한/영 자동 전환: 그 밖의 사건(판 열림 · 포커스 잃음 · 재접속) — 버퍼와 되돌리기 창을 비운다."""
+    from .ime import autoswitch_client
+    autoswitch_client.reset(app)
+
+
+def autoswitch_reply(app, msg):
+    """한/영 자동 전환: 서버 회신 `ime_fix`(요청한 클라에게만 온다) → 배지 피드백."""
+    from .ime import autoswitch_client
+    autoswitch_client.reply(app, msg)
+
+
 def mode_key(app, event):
     """기능 입력 모드(`block`)의 키와 코어가 위임한 키(스크롤 모드 `b`). 먹었으면 True."""
     return bool(_blocks().client_mode_key(app, event))

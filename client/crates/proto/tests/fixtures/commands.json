@@ -102,6 +102,7 @@
     "set_exit_bang": "full",
     "set_exit_empty": "full",
     "set_history_limit": "full",
+    "set_ime_autoswitch": "full",
     "set_ime_indicator": "full",
     "set_monitor": "full",
     "set_namesync_auto": "full",
@@ -448,6 +449,9 @@
       "value"
     ],
     "set_history_limit": [
+      "value"
+    ],
+    "set_ime_autoswitch": [
       "value"
     ],
     "set_ime_indicator": [

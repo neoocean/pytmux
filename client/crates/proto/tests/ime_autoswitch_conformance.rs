@@ -164,3 +164,107 @@ fn plausibility_scores_match() {
         assert_eq!(lex.e_plausible(&p.word), p.plausible, "그럴듯 {:?}", p.word);
     }
 }
+
+// ---------------------------------------------------------------------------
+// M1·M2 — 낱말 버퍼 · 되돌리기 상태 기계(pytmux-868 · 869) — 사건 열 → 출력 열
+// ---------------------------------------------------------------------------
+// 정본 `autoswitch.Tracker` 를 **실제로 돌려** 뽑은 답지(`tracker` 칸)를 `base::ime_autoswitch::Tracker`
+// 에 같은 차례로 먹여, 사건마다 나온 일이 **한 칸도 빠짐없이** 같은지 잰다. 두 클라의 「키 반응 · 취소
+// 조건 · 결과 바이트」(시나리오 §10.3 · pytmux-185)가 이 표 하나로 묶인다.
+
+use base::ime_autoswitch::{Action, FEEDBACK_LABELS, Mode, Tracker, feedback_label};
+
+#[derive(serde::Deserialize)]
+struct TrackerFixture {
+    tracker: Vec<TrackerCase>,
+    tracker_consts: TrackerConsts,
+    feedback_labels: Vec<(String, Option<String>, String)>,
+}
+
+#[derive(serde::Deserialize)]
+struct TrackerConsts {
+    modes: Vec<String>,
+    then: String,
+    wait_ms: u32,
+    pending_max: usize,
+    action: String,
+}
+
+#[derive(serde::Deserialize)]
+struct TrackerCase {
+    id: String,
+    mode: String,
+    undo: bool,
+    user_keep: Vec<String>,
+    steps: Vec<serde_json::Value>,
+}
+
+fn tracker_fixture() -> TrackerFixture {
+    serde_json::from_str(include_str!("fixtures/ime_autoswitch.json")).expect("답지를 읽을 수 없다")
+}
+
+/// 출력 한 줄을 정본 dict 모양(JSON)으로 — 대조는 JSON 값끼리 한다(칸 이름까지 맞댄다).
+fn action_json(a: &Action) -> serde_json::Value {
+    match a {
+        Action::Send(text) => serde_json::json!({"do": "send", "text": text}),
+        Action::Fix(f) => serde_json::json!({
+            "do": "fix", "id": f.id, "expect": f.expect, "replace": f.replace, "then": f.then,
+            "fallback": f.fallback, "undo": f.undo, "to_mode": f.to_mode,
+        }),
+        Action::Note { what, to_mode } => serde_json::json!({"do": "note", "what": what, "to_mode": to_mode}),
+    }
+}
+
+#[test]
+fn tracker_event_sequences_match_the_python_canonical() {
+    let fx = tracker_fixture();
+    assert!(fx.tracker.len() >= 25, "답지의 사건 열이 너무 적다 — 생성기가 비었나");
+    let mut bad = Vec::new();
+    let mut fixes = 0;
+    for case in &fx.tracker {
+        let keep: Vec<&str> = case.user_keep.iter().map(String::as_str).collect();
+        let mut t = Tracker::new(Mode::parse(&case.mode), case.undo, &keep);
+        for (i, step) in case.steps.iter().enumerate() {
+            let got: Vec<Action> = match step["ev"].as_str().unwrap() {
+                "text" => t.text(
+                    step["s"].as_str().unwrap(),
+                    step["preedit"].as_bool().unwrap(),
+                    step["can_fix"].as_bool().unwrap(),
+                ),
+                "bs" => t.backspace(step["bs"].as_str().unwrap(), step["can_fix"].as_bool().unwrap()),
+                "other" => t.other(),
+                "result" => t.result(step["id"].as_u64(), step["ok"].as_bool().unwrap()),
+                "configure" => {
+                    t.configure(step["mode"].as_str().map(Mode::parse), step["undo"].as_bool());
+                    Vec::new()
+                }
+                ev => panic!("모르는 사건 {ev}"),
+            };
+            fixes += got.iter().filter(|a| matches!(a, Action::Fix(_))).count();
+            let got = serde_json::Value::Array(got.iter().map(action_json).collect());
+            if got != step["out"] {
+                bad.push(format!("{} #{i} {}: 정본 {} · Rust {}", case.id, step["ev"], step["out"], got));
+            }
+        }
+    }
+    assert!(fixes >= 10, "답지에 교정 줄이 너무 적다({fixes}) — 공허한 대조다");
+    assert!(bad.is_empty(), "상태 기계가 정본과 갈렸다 {}건:\n{}", bad.len(), bad.join("\n"));
+}
+
+#[test]
+fn tracker_constants_and_feedback_words_match() {
+    let fx = tracker_fixture();
+    assert_eq!(fx.tracker_consts.modes, Mode::ALL.iter().map(|m| m.as_str().to_string()).collect::<Vec<_>>());
+    assert_eq!(fx.tracker_consts.then, base::ime_autoswitch::FIX_THEN);
+    assert_eq!(fx.tracker_consts.wait_ms, base::ime_autoswitch::FIX_WAIT_MS);
+    assert_eq!(fx.tracker_consts.pending_max, base::ime_autoswitch::PENDING_MAX);
+    assert_eq!(fx.tracker_consts.action, base::ime_autoswitch::ACTION_FIX);
+    let ours: Vec<(String, Option<String>, String)> = FEEDBACK_LABELS
+        .iter()
+        .map(|(w, m, l)| (w.to_string(), m.map(str::to_string), l.to_string()))
+        .collect();
+    assert_eq!(fx.feedback_labels, ours, "배지 피드백 낱말이 정본과 다르다(§9.3)");
+    for (w, m, l) in &fx.feedback_labels {
+        assert_eq!(feedback_label(w, m.as_deref()), Some(l.as_str()));
+    }
+}

@@ -588,6 +588,8 @@ class MultiplexerView(Widget):
 
     def on_mouse_down(self, event: events.MouseDown):
         self.app._log_mouse("down", event.x, event.y, event.button)
+        # 마우스는 낱말 버퍼를 비운다(한/영 자동 전환 · pytmux-868 · §8.3).
+        clientfeatures.autoswitch_reset(self.app)
         if not self.app.mouse_enabled:
             return
         # 팝업이 떠 있으면 캔버스 마우스는 팝업 것이다(pytmux-633) — 플러그인 클릭·밑줄·

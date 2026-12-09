@@ -1767,6 +1767,10 @@ pub struct SessionState {
     /// 갈아 끼운다** — 스펙 화면처럼 스택으로 쌓지 않는다(전역 검색은 상세로
     /// 들어가는 화면이 없어 되짚을 이전 판이 없다).
     search_results: Option<SearchResults>,
+    /// 한/영 교정 회신 `(id, ok)` 의 줄(pytmux-869) — 뷰가 [`SessionState::take_ime_fix_replies`] 로 비운다.
+    ime_fix_replies: Vec<(Option<u64>, bool)>,
+    /// 서버 옵션 `ime-autoswitch`(pytmux-868 · 기본 off) — status 의 `ime_autoswitch` 를 흡수한다.
+    ime_autoswitch: base::ime_autoswitch::Mode,
     /// 서버가 알려 준 세션 이름(`status.session`). 상태줄 `#S` 가 쓴다.
     session: String,
     /// **켠 사실**만 우리 것이다 — `{오버레이 이름: 켠 패널 집합}`.
@@ -2049,6 +2053,11 @@ impl SessionState {
                 self.search_results = Some(sr);
                 true
             }
+            // 한/영 교정 회신(pytmux-869) — 피드백·되돌리기 창은 상태 기계를 쥔 뷰의 몫이다.
+            ServerMessage::ImeFix { ok, id, .. } => {
+                self.ime_fix_replies.push((id, ok));
+                false
+            }
             ServerMessage::PluginScreenClose { id } => {
                 let before = self.plugin_screens.len();
                 self.plugin_screens.retain(|s| s.id != id);
@@ -2106,7 +2115,9 @@ impl SessionState {
                         .filter_map(|entry| entry.get("id").and_then(serde_json::Value::as_i64))
                         .collect();
                 }
-                let ph_changed = self.absorb_prompt_history(&status) | self.absorb_ime_show(&status);
+                let ph_changed = self.absorb_prompt_history(&status)
+                    | self.absorb_ime_show(&status)
+                    | self.absorb_ime_autoswitch(&status);
                 // 상태줄 표식(Tier B ③) — ★ **안 오면 「없음」이다.** 위 이웃들과
                 // 반대 규칙이라 적어 둔다: 저것들은 델타에 안 실릴 수 있어 "안 왔으면
                 // 지킨다"가 맞지만, 배지는 서버가 **매 status 마다 다시 만들고 비면
@@ -3155,6 +3166,28 @@ impl SessionState {
         let changed = self.ime_hidden == show;
         self.ime_hidden = !show;
         changed
+    }
+
+    /// 한/영 자동 전환 값(pytmux-868 · 서버 옵션 `ime-autoswitch` · 기본 off).
+    pub fn ime_autoswitch(&self) -> base::ime_autoswitch::Mode {
+        self.ime_autoswitch
+    }
+
+    /// status 의 `ime_autoswitch` 를 흡수한다 — 정본 `ime.client_status` 와 같은 규칙(키가 없으면 지킨다 ·
+    /// 모르는 낱말은 off).
+    fn absorb_ime_autoswitch(&mut self, status: &crate::message::Status) -> bool {
+        let Some(mode) = status.fields.get("ime_autoswitch").and_then(serde_json::Value::as_str) else {
+            return false;
+        };
+        let mode = base::ime_autoswitch::Mode::parse(mode);
+        let changed = self.ime_autoswitch != mode;
+        self.ime_autoswitch = mode;
+        changed
+    }
+
+    /// 들어온 한/영 교정 회신 `(id, ok)` 를 비워 돌려준다(pytmux-869 — 뷰가 상태 기계에 먹인다).
+    pub fn take_ime_fix_replies(&mut self) -> Vec<(Option<u64>, bool)> {
+        std::mem::take(&mut self.ime_fix_replies)
     }
 
     /// status 의 `ph_panes`·`ph_max_lines`·`plugin_surface.pane_scoped` 를 흡수한다(pytmux-587).

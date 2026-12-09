@@ -43,6 +43,7 @@
     "help": "설정/기타",
     "history-limit": "설정/기타",
     "if-shell": "설정/기타",
+    "ime-autoswitch": "설정/기타",
     "ime-indicator": "설정/기타",
     "inactive-dim": "설정/기타",
     "inactive-dim-ratio": "설정/기타",
@@ -532,6 +533,11 @@
       "cat": "설정/기타"
     },
     {
+      "name": "ime-autoswitch",
+      "desc": "한/영 자동 전환 — 스페이스 때 잘못된 자판으로 친 낱말을 고친다 [on|suggest|off] (인자 없으면 켜기/끄기 토글, 기본 off)",
+      "cat": "설정/기타"
+    },
+    {
       "name": "mdir",
       "desc": "Mdir III 풍 파일 관리자 — 다열 리스트·태그·복사/이동/삭제·정렬/필터·뷰어·압축 보기·F10 트리·F4 패널 cd(별칭 m)",
       "cat": "탐색"
@@ -582,6 +588,7 @@
     "close-clock",
     "cr",
     "ime",
+    "ime-autoswitch",
     "ime-indicator",
     "limits",
     "m",

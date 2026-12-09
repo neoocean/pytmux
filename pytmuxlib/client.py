@@ -1755,6 +1755,12 @@ def build_client_app(sock_path: str, config: dict | None = None,
             if t == "server_caps":
                 if first:
                     self.server_caps = parse_server_caps(msg)
+                    # 새 연결(재접속) — 한/영 자동 전환의 낱말 버퍼를 비운다(pytmux-868 · §8.3).
+                    clientfeatures.autoswitch_reset(self)
+                return
+            if t == "ime_fix":
+                # 한/영 교정 회신(pytmux-867 계약 · 요청한 클라에게만) → 배지 피드백(pytmux-868).
+                clientfeatures.autoswitch_reply(self, msg)
                 return
             if t == "layout":
                 prev_active = self.layout.get("active")

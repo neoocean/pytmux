@@ -2104,7 +2104,7 @@ async def test_command_table_disposition_golden():
         "jump_prompt": FULL, "set_prompt_clear": FULL, "set_prompt_clear_message": HANDLED,
         "pc_queue_add": FULL, "pc_queue_clear": FULL,
         "set_ph_max_lines": FULL, "ph_scroll_to": DYNAMIC,
-        "set_ime_indicator": FULL, "set_capture": FULL, "set_shell_integration": FULL,
+        "set_ime_indicator": FULL, "set_ime_autoswitch": FULL, "set_capture": FULL, "set_shell_integration": FULL,
         # 회신형 기능 요청(종전 `handle_server_request`) — 요청 클라에게만 회신하고 끝난다.
         "request_token_log": HANDLED, "namesync_get": HANDLED, "namesync_set": HANDLED,
         "claude_list_sessions": HANDLED, "claude_resume_session": HANDLED,

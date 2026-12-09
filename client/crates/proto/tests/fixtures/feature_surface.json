@@ -19,6 +19,26 @@
   "cells": [
     {
       "axis": "client",
+      "key": "autoswitch_key",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "autoswitch_paste",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "autoswitch_reply",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
+      "key": "autoswitch_reset",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
       "key": "band_click",
       "feature": "blocks"
     },

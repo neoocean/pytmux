@@ -36,7 +36,15 @@ from __future__ import annotations
 
 import os
 
+from pytmuxlib import i18n
+
 from . import oskbd
+
+# 한/영 자동 전환(pytmux-868)의 알림 한 줄. i18n 은 순수 모듈이라 서버가 읽어도 무겁지 않다.
+i18n.register({
+    "ko": {"ime.autoswitch.now": "한/영 자동 전환: {mode}"},
+    "en": {"ime.autoswitch.now": "IME auto-switch: {mode}"},
+})
 
 
 def _is_ssh_remote() -> bool:
@@ -61,6 +69,9 @@ def init_client(app):
     지연 설치 — 이 시점엔 앱이 아직 안 돌아 set_interval 불가). 불가하면 'EN'
     에서 시작해 확정 입력 휴리스틱으로 추정한다."""
     app.ime_show = True
+    # 한/영 자동 전환(pytmux-868) — 서버 status 의 `ime_autoswitch` 가 권위값이다(기본 off).
+    app.ime_autoswitch = "off"
+    app._ime_feedback = None
     # §9.1: plain ssh 원격이면 로컬 OS 질의는 원격 박스 키보드를 봐 틀리다. 전송로
     # ②(ssh -R 역포워드 unix 소켓, imeagent.py)가 깔려 있으면(PYTMUX_IME_SOCK) 그
     # 소켓으로 **로컬 머신**의 한/영을 받아 권위값으로 쓰고, 없으면 확정 입력
@@ -107,10 +118,16 @@ def server_opts_init(server, opts):
     po = opts.get("plugin_opts")
     po = po if isinstance(po, dict) else {}
     server.ime_show = bool(po.get("ime_show", True))    # 기본 ON(종전 동작)
+    # 한/영 자동 전환(pytmux-868 · 시나리오 §9.2) — 기본 `off`. 모르는 값도 `off` 다(입력을
+    # 고쳐 쓰는 기능은 「모르면 안 켠다」).
+    from .cmdmap import AUTOSWITCH_MODES
+    mode = po.get("ime_autoswitch", "off")
+    server.ime_autoswitch = mode if mode in AUTOSWITCH_MODES else "off"
 
 
 def server_opts_serialize(server):
-    return {"ime_show": bool(getattr(server, "ime_show", True))}
+    return {"ime_show": bool(getattr(server, "ime_show", True)),
+            "ime_autoswitch": getattr(server, "ime_autoswitch", "off")}
 
 
 def server_status(server, sess, win, msg, full):
@@ -118,6 +135,17 @@ def server_status(server, sess, win, msg, full):
     에서 빠져도 클라가 직전 값을 유지한다)."""
     if full:
         msg["ime_show"] = bool(getattr(server, "ime_show", True))
+        msg["ime_autoswitch"] = getattr(server, "ime_autoswitch", "off")
+
+
+def next_autoswitch(cur, value):
+    """`set_ime_autoswitch` 의 값 규칙 한 줄 — `None` 이면 토글(`off` ↔ `on` · `suggest` 는 `off`
+    로), 모르는 값이면 지금 값 그대로. 정본 클라의 낙관적 반영도 이 함수를 쓴다(규칙이 두 벌이면
+    갈린다). GUI 는 낙관적 반영 없이 서버 broadcast 를 기다린다."""
+    from .cmdmap import AUTOSWITCH_MODES
+    if value is None:
+        return "on" if cur == "off" else "off"
+    return value if value in AUTOSWITCH_MODES else cur
 
 
 def server_command(server, client, sess, action, msg):
@@ -130,6 +158,14 @@ def server_command(server, client, sess, action, msg):
         except Exception:
             pass        # 영속 실패로 토글 자체가 죽지 않게(값은 이미 섰다)
         return "broadcast"          # 붙어 있는 모든 클라가 같은 상태를 본다
+    if action == "set_ime_autoswitch":
+        server.ime_autoswitch = next_autoswitch(getattr(server, "ime_autoswitch", "off"),
+                                                msg.get("value"))
+        try:
+            server._save_opts()
+        except Exception:
+            pass
+        return "broadcast"
     return None
 
 
@@ -144,6 +180,9 @@ def client_status(app, msg):
     직전 값을 유지한다 — 없는 것을 '꺼짐'으로 읽으면 배지가 깜빡인다."""
     if "ime_show" in msg:
         app.ime_show = bool(msg["ime_show"])
+    if "ime_autoswitch" in msg:
+        from . import autoswitch_client
+        autoswitch_client.set_mode(app, msg["ime_autoswitch"])
 
 
 def handle_command(app, c, args):
@@ -153,6 +192,16 @@ def handle_command(app, c, args):
     if got is None:
         return False
     action, kw = got
+    if action == "set_ime_autoswitch":
+        from . import autoswitch_client
+        autoswitch_client.set_mode(app, next_autoswitch(
+            getattr(app, "ime_autoswitch", "off"), kw.get("value")))
+        app.send_cmd(action, **kw)
+        fn = getattr(app, "display_message", None)
+        if fn:
+            from pytmuxlib.i18n import t
+            fn(t("ime.autoswitch.now", mode=app.ime_autoswitch))
+        return True
     # 낙관적 즉시 반영(서버 broadcast 가 권위값으로 확정) — 정본 설정 팝업의
     # `saver_action` 과 같은 손버릇이다.
     app.ime_show = (not getattr(app, "ime_show", True)) \
@@ -307,13 +356,17 @@ def client_render(app, cells, W, H):
     경계 없으면 화면 폭 W 로 폴백. 탭 닫기 [x] 와 같은 행이면 우측 4칸을 비운다
     ([x] 는 활성 패널 우상단이라 같은 우측 경계를 공유). '한'=success 색,
     'EN'=primary 색 배경의 검은 글자(테마 해석은 호출 시점)."""
-    if not getattr(app, "ime_show", False):
+    # 한/영 자동 전환의 피드백(pytmux-868 · §9.3)은 배지가 꺼져 있어도 **그 순간** 뜬다 — 입력이
+    # 고쳐 쓰였다는 사실은 숨길 수 없다. 자리·모양은 평소 배지와 같고 낱말만 바뀐다.
+    from .autoswitch_client import current_feedback
+    feedback = current_feedback(app)
+    if not getattr(app, "ime_show", False) and feedback is None:
         app._ime_zone = None
         return
     from pytmuxlib.clientrender import paint_runs
     from pytmuxlib.clientutil import theme_color
     from .cells import RESERVE_FOR_TAB_CLOSE, badge_row, ime_cells
-    state = getattr(app, "ime_state", "EN")
+    state = feedback or getattr(app, "ime_state", "EN")
     # ── 이 클라만 아는 것(Tier D 의 ⑤): 한/영 · 커서 자리 · 탭 닫기 [x] 행 ──
     cxy = getattr(app, "_active_cursor_xy", None)
     lay = getattr(app, "layout", None)

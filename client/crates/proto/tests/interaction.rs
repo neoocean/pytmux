@@ -601,6 +601,99 @@ fn a_paste_lands_in_the_compose_buffer_while_it_is_open() {
     );
 }
 
+// ── 한/영 자동 전환의 되돌리기 창(pytmux-868 · 869) ─────────────────────────────────────────────
+//
+// 화면이 아니라 **상태**라 위 표(`Screen::all()`)에 줄이 없다. 그래도 계약은 같다 — 「제 것 아닌
+// 키」가 어떻게 되나를 **실제로 눌러** 잰다(시나리오 §11.6). 상태 기계는 두 클라가 한 벌을 답지로
+// 묶어 쓰므로(`ime_autoswitch_conformance.rs`) 여기서 잰 것이 정본의 반응이기도 하다(`canon` = 같다 —
+// 답지의 `undo-closed-by-other` · `-text` · `-space` 줄이 그 근거다).
+
+use base::ime_autoswitch::{Action, KeyEvent, Mode, Tracker, classify_key};
+
+/// 되돌리기 창 안에서 누를 «제 것 아닌 키» — 글자 · 방향 · 기능 · 제어 · 수식 조합.
+const UNDO_STRAYS: &[(Key, Mods)] = &[
+    (Key::Char('a'), Mods::NONE),
+    (Key::Char('가'), Mods::NONE),
+    (Key::Char(' '), Mods::NONE),
+    (Key::Left, Mods::NONE),
+    (Key::Up, Mods::NONE),
+    (Key::Home, Mods::NONE),
+    (Key::Enter, Mods::NONE),
+    (Key::Tab, Mods::NONE),
+    (Key::Escape, Mods::NONE),
+    (Key::Delete, Mods::NONE),
+    (Key::Function(5), Mods::NONE),
+    (Key::Char('c'), Mods::CTRL),
+    (Key::Char('b'), Mods::ALT),
+    (Key::Backspace, Mods::CTRL),
+];
+
+/// 키 한 건을 뷰처럼 먹인다 — `(상태 기계가 낸 일, 뷰가 따로 보낼 바이트)`.
+fn feed(t: &mut Tracker, key: Key, mods: Mods) -> (Vec<Action>, Option<Vec<u8>>) {
+    let bytes = base::keys::encode_kbd(key, mods, 0).unwrap_or_default();
+    match classify_key(key, mods, &bytes) {
+        KeyEvent::Text(c) => (t.text(&c.to_string(), false, true), None),
+        KeyEvent::Backspace(bs) => (t.backspace(&bs, true), None),
+        KeyEvent::Other => (t.other(), Some(bytes)),
+    }
+}
+
+/// 평소 입력으로 나간 바이트(뷰가 보낸 것 포함) — 교정이 섞였으면 `None`.
+fn plain_bytes(acts: &[Action], view_sends: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    let mut out = view_sends.unwrap_or_default();
+    for a in acts {
+        match a {
+            Action::Send(s) => out.extend(s.as_bytes()),
+            Action::Fix(_) => return None,
+            Action::Note { .. } => {}
+        }
+    }
+    Some(out)
+}
+
+#[test]
+fn a_stray_key_in_the_autoswitch_undo_window_passes_through_and_closes_it() {
+    let bs = base::keys::encode_kbd(Key::Backspace, Mods::NONE, 0).unwrap();
+    let mut wrong = Vec::new();
+    for &(key, mods) in UNDO_STRAYS {
+        let mut t = Tracker::new(Mode::On, true, &[]);
+        for c in "dkssud ".chars() {
+            feed(&mut t, Key::Char(c), Mods::NONE);
+        }
+        assert!(t.undo_window_open(), "교정 뒤 되돌리기 창이 안 열렸다 — 이 자가 공허하다");
+        let (acts, view) = feed(&mut t, key, mods);
+        let want = base::keys::encode_kbd(key, mods, 0).unwrap_or_default();
+        // 스페이스는 빈 낱말이라 판정 없이 스페이스다 — 그것도 «그대로 지나간다» 다.
+        if plain_bytes(&acts, view) != Some(want) {
+            wrong.push(format!("{key:?}+{mods:?}: 평소와 다르게 갔다 {acts:?}"));
+        }
+        if t.undo_window_open() {
+            wrong.push(format!("{key:?}+{mods:?}: 창을 안 닫았다"));
+        }
+        let (acts, view) = feed(&mut t, Key::Backspace, Mods::NONE);
+        if plain_bytes(&acts, view) != Some(bs.clone()) {
+            wrong.push(format!("{key:?}+{mods:?}: 다음 Backspace 가 되돌리기가 됐다 {acts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "되돌리기 창의 «제 것 아닌 키» 계약이 깨졌다:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn with_autoswitch_off_every_key_passes_through_unchanged() {
+    // I5 — 꺼져 있으면 상태 기계가 무엇을 받든 그 바이트 그대로다(뷰는 그때 상태 기계를 아예 안 부른다 —
+    // 이 자는 그 바깥 규칙이 무너져도 상태 기계 스스로 무해하다는 둘째 선이다).
+    let mut t = Tracker::new(Mode::Off, true, &[]);
+    let mut keys: Vec<(Key, Mods)> = "dkssud gksrmf ".chars().map(|c| (Key::Char(c), Mods::NONE)).collect();
+    keys.extend_from_slice(UNDO_STRAYS);
+    keys.push((Key::Backspace, Mods::NONE));
+    for (key, mods) in keys {
+        let (acts, view) = feed(&mut t, key, mods);
+        let want = base::keys::encode_kbd(key, mods, 0).unwrap_or_default();
+        assert_eq!(plain_bytes(&acts, view), Some(want), "{key:?}+{mods:?}: 꺼져 있는데 바이트가 달라졌다");
+        assert!(!t.undo_window_open());
+    }
+}
+
 #[test]
 fn print_the_contract_score() {
     // 게이트가 아니라 **자**다(`parity.rs` 의 `print_the_score` 와 같은 자리).

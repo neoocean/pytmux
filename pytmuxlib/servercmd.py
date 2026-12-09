@@ -1110,6 +1110,8 @@ _FEATURE_COMMANDS = (
     ("ph_scroll_to", DYNAMIC, _fio.prompthistory_command),
     # ime — 한/영 배지 토글
     ("set_ime_indicator", "broadcast", _fio.ime_command),
+    # ime — 한/영 자동 전환 모드(pytmux-868 · off/suggest/on)
+    ("set_ime_autoswitch", "broadcast", _fio.ime_command),
     # blocks — 셸 통합 자동 주입 끄기(pytmux-791)
     ("set_shell_integration", "broadcast", _fio.blocks_command),
     # rec — PTY 출력 캡처 토글

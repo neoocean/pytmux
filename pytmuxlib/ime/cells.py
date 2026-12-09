@@ -33,7 +33,11 @@ from pytmuxlib.cellwidth import char_cells
 # 배지 두 상태의 의미 색. 한글은 강조(success), 영문은 기본 강조색(primary).
 # 글자색은 리터럴 `black` 이다 — 강조색 바탕 위에서 읽히기만 하면 되는 자리라
 # 테마가 아니라 모양의 일부다(달력 '오늘'과 같은 판단).
-_THEME = {"한": "success", "EN": "primary"}
+_THEME = {"한": "success", "EN": "primary",
+          # 한/영 자동 전환 피드백(pytmux-868 · §9.3) — 교정·되돌림은 경고색(입력이 고쳐 쓰였다),
+          # 제안은 강조색. 낱말 = `autoswitch.FEEDBACK_LABELS`.
+          "EN→한": "warning", "한→EN": "warning", "↶": "warning",
+          "한?": "accent", "EN?": "accent"}
 
 # 탭 닫기 `[x]` 와 같은 행일 때 오른쪽으로 비켜 줄 칸 수([x] 가 배지 뒤에 그려진다).
 RESERVE_FOR_TAB_CLOSE = 4

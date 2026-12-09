@@ -634,6 +634,216 @@ def _judge_hangul(word, w, tail, user_keep, lex, layout) -> Verdict:
 
 
 # ---------------------------------------------------------------------------
+# M1 — 낱말 버퍼 · 되돌리기 창의 **순수 상태 기계**(pytmux-868 정본 · pytmux-869 GUI)
+# ---------------------------------------------------------------------------
+# 시나리오 §8.1(조합과 스페이스) · §8.3(낱말 버퍼의 수명) · §10.1(되돌리기) · §10.3(두 클라의 동일성).
+# 입력 사건을 받아 「보낼 것」의 목록을 돌려준다 — 소켓도 화면도 시계도 모른다. 두 클라(정본
+# `ime/autoswitch_client.py` · GUI `session_view.rs`)는 키를 사건으로 옮기고 나온 것을 보내기만 한다.
+# Rust `base::ime_autoswitch::Tracker` 가 같은 사건 열에 같은 출력 열을 내는지는 답지
+# (`client/scripts/gen_ime_autoswitch.py` 의 `tracker` 칸)가 잰다.
+#
+# 출력(dict 하나가 한 가지 일):
+#   {"do": "send", "text": s}                 평소 입력으로 보낸다(이어진 send 는 하나로 합친다)
+#   {"do": "fix", "id", "expect", "replace", "then", "fallback", "undo", "to_mode"}
+#                                             서버 `ime-fix` 한 줄(계약 = `ime/fix.py` 머리말)
+#   {"do": "note", "what", "to_mode"}         배지 피드백만(`suggest` · 회신 뒤 `fix`/`undo`)
+#
+# ★ I5 — `off` 면 상태를 하나도 안 갖고 받은 것을 그대로 `send` 한다(기능이 없을 때와 바이트가 같다).
+# ★ I3 — 교정 줄의 사용자 스페이스는 `then` 에 실린다(따로 `send` 하지 않는다). 되돌리기 줄의
+#   사용자 Backspace 는 `fallback` 에 실린다(거절이면 그것이 평소대로 간다).
+# ★ 되돌리기 창은 **교정을 보낸 순간** 연다(회신을 안 기다린다) — 회신 전에 Backspace 가 와도
+#   서버가 같은 클라의 입력을 줄 세워 교정 뒤에 대조하므로(`fix.py` X8), 교정이 거절됐으면 그
+#   되돌리기의 에코 대조가 실패해 Backspace 하나가 평소대로 간다. 회신이 거절이면 창을 닫는다.
+MODE_OFF, MODE_SUGGEST, MODE_ON = "off", "suggest", "on"
+MODES = (MODE_OFF, MODE_SUGGEST, MODE_ON)
+#: 서버 명령 이름(`ime/fix.py` 의 `ACTION` — 이 모듈은 서버 모듈을 안 읽는다).
+ACTION_FIX = "ime-fix"
+#: 교정 뒤에 붙는 사용자의 키 — 스페이스 하나(I3).
+FIX_THEN = " "
+#: 에코를 기다릴 상한(ms) — 서버 기본값과 같다(`fix.WAIT_DEFAULT_MS` · §6.5).
+FIX_WAIT_MS = 150
+#: 회신을 기다리는 교정의 수 상한 — 회신이 안 오는 옛 경로에서도 장부가 자라지 않게.
+PENDING_MAX = 32
+
+#: 배지 피드백 낱말(§9.3) — 두 클라가 **같은 낱말**을 쓴다(답지에 고정). 그림은 클라의 것이다.
+FEEDBACK_LABELS = (
+    ("fix", "ko", "EN→한"),
+    ("fix", "en", "한→EN"),
+    ("suggest", "ko", "한?"),
+    ("suggest", "en", "EN?"),
+    ("undo", None, "↶"),
+)
+
+
+def feedback_label(what: str, to_mode: Optional[str]) -> Optional[str]:
+    """피드백 낱말 — 모르는 짝이면 None(안 그린다)."""
+    for w, m, label in FEEDBACK_LABELS:
+        if w == what and (m == to_mode or w == "undo"):
+            return label
+    return None
+
+
+def is_control(c: str) -> bool:
+    """C0 · DEL · C1 제어 문자 — 낱말을 끊고 버퍼를 비운다(Tab · Enter · ESC …)."""
+    o = ord(c)
+    return o < 0x20 or o == 0x7F or 0x80 <= o <= 0x9F
+
+
+def classify_key(key: str, character: Optional[str], data: Optional[bytes]) -> Tuple[str, str]:
+    """패널로 가는 키 한 건 → 상태 기계 사건 `(종류, 값)`. 종류는 `text` · `bs` · `other`.
+
+    - `text` — 글자 한 개이고, 보낼 바이트가 **그 글자의 UTF-8 그대로**일 때만(kitty 패널이 CSI u 로
+      바꾼 키 · 편집 키 번역이 바꾼 키는 `other`).
+    - `bs` — 수식 없는 Backspace(값 = 보낼 바이트를 latin-1 로 편 글 — 거절 갈래가 그것을 그대로 보낸다).
+    - `other` — 그 밖 전부(버퍼를 비운다).
+
+    키 이름은 정본(Textual) 표기다. GUI 는 같은 판정을 `base::ime_autoswitch::classify_key` 로 한다."""
+    if not data:
+        return ("other", "")
+    if key == "backspace":
+        return ("bs", data.decode("latin-1"))
+    if character and len(character) == 1 and not is_control(character) \
+            and data == character.encode("utf-8"):
+        return ("text", character)
+    return ("other", "")
+
+
+class Tracker:
+    """낱말 버퍼 + 되돌리기 창(§8.3 · §10.1). 패널 하나가 아니라 **클라 하나**에 하나다 — 패널이
+    바뀌면 클라가 `reset` 한다(「의심스러우면 비운다」)."""
+
+    def __init__(self, mode: str = MODE_OFF, undo: bool = True, user_keep: Iterable[str] = (),
+                 *, lex: Optional[Lexicon] = None):
+        self.mode = mode if mode in MODES else MODE_OFF
+        self.undo = bool(undo)
+        self.user_keep = tuple(user_keep)
+        self._lex = lex
+        self.buf = ""
+        #: 버퍼가 화면의 낱말과 같다고 장담할 수 없다(64자 넘침 · 빈 버퍼에서 지움) — 다음
+        #: 스페이스까지 판정하지 않는다.
+        self.blind = False
+        #: 되돌리기 창 `(id, 원문, 교정 글)` — 다음 입력 하나 동안만 산다.
+        self.window: Optional[Tuple[int, str, str]] = None
+        self.next_id = 1
+        #: 회신을 기다리는 교정 `id → (what, to_mode)` — `reset` 과 무관하다(회신은 늦게 온다).
+        self.pending: Dict[int, Tuple[str, Optional[str]]] = {}
+
+    # ---- 설정 ----------------------------------------------------------
+    def configure(self, mode: Optional[str] = None, undo: Optional[bool] = None) -> None:
+        if mode is not None:
+            mode = mode if mode in MODES else MODE_OFF
+            if mode != self.mode:
+                self.mode = mode
+                self.reset()
+        if undo is not None:
+            self.undo = bool(undo)
+            if not self.undo:
+                self.window = None
+
+    def reset(self) -> None:
+        """버퍼 · 넘침 · 되돌리기 창을 비운다(그 밖의 키 · 마우스 · 포커스 · 패널 전환 · 붙여넣기 ·
+        모드 전환 · 재접속 — §8.3)."""
+        self.buf = ""
+        self.blind = False
+        self.window = None
+
+    # ---- 사건 ----------------------------------------------------------
+    def text(self, s: str, preedit: bool = False, can_fix: bool = True) -> List[dict]:
+        """확정 글자열(키 한 개의 글자 또는 IME 확정 덩어리). `preedit` = 조합이 아직 남았다(§8.1 ④ —
+        그 덩어리의 스페이스는 교정하지 않는다). `can_fix` = 지금 `ime-fix` 를 보낼 수 있다(서버가
+        안다 · 대상이 평범한 패널이다) — 거짓이면 교정 판정은 제안으로 내려간다."""
+        if self.mode == MODE_OFF:
+            return [_send(s)] if s else []
+        out: List[dict] = []
+        for c in s:
+            if c == " ":
+                self._space(out, preedit, can_fix)
+            elif is_control(c):
+                self.reset()
+                _push_send(out, c)
+            else:
+                self.window = None
+                if self.blind or len(self.buf) >= MAX_WORD:
+                    self.blind = True
+                else:
+                    self.buf += c
+                _push_send(out, c)
+        return out
+
+    def backspace(self, bs: str, can_fix: bool = True) -> List[dict]:
+        """수식 없는 Backspace. `bs` = 평소 경로가 보낼 바이트(글)."""
+        if self.mode == MODE_OFF:
+            return [_send(bs)]
+        win, self.window = self.window, None
+        if win is not None and self.undo and can_fix and self.mode == MODE_ON:
+            _, orig, fixed = win
+            self.buf, self.blind = "", False
+            return [self._fix(fixed + FIX_THEN, orig, bs, True, None, "undo")]
+        if self.buf:
+            self.buf = self.buf[:-1]
+        else:
+            # 빈 버퍼에서 지우면 화면의 앞 낱말로 들어간다 — 버퍼가 그 낱말을 모른다.
+            self.blind = True
+        return [_send(bs)]
+
+    def other(self) -> List[dict]:
+        """그 밖의 키 — 버퍼를 비운다. 키 자체는 클라가 평소대로 보낸다(여기서는 아무것도 안 낸다)."""
+        self.reset()
+        return []
+
+    def result(self, fid, ok: bool) -> List[dict]:
+        """`ime_fix` 회신. 통과면 피드백 한 줄(`fix`/`undo`), 거절이면 그 교정의 되돌리기 창을 닫는다."""
+        meta = self.pending.pop(fid, None) if isinstance(fid, int) else None
+        if meta is None:
+            return []
+        if not ok:
+            if self.window is not None and self.window[0] == fid:
+                self.window = None
+            return []
+        what, to_mode = meta
+        return [{"do": "note", "what": what, "to_mode": to_mode}]
+
+    # ---- 안 --------------------------------------------------------------
+    def _space(self, out: List[dict], preedit: bool, can_fix: bool) -> None:
+        word, blind = self.buf, self.blind
+        self.reset()
+        if preedit or blind or not word:
+            _push_send(out, FIX_THEN)
+            return
+        v = judge(word, self.user_keep, lex=self._lex or lexicon())
+        if v.kind == FIX and self.mode == MODE_ON and can_fix:
+            fix = self._fix(word, v.text, None, False, v.to_mode, "fix")
+            out.append(fix)
+            if self.undo:
+                self.window = (fix["id"], word, v.text)
+            return
+        _push_send(out, FIX_THEN)
+        if v.kind != KEEP:
+            out.append({"do": "note", "what": "suggest", "to_mode": v.to_mode})
+
+    def _fix(self, expect, replace, fallback, undo, to_mode, what) -> dict:
+        fid = self.next_id
+        self.next_id += 1
+        self.pending[fid] = (what, to_mode)
+        while len(self.pending) > PENDING_MAX:
+            self.pending.pop(next(iter(self.pending)))
+        return {"do": "fix", "id": fid, "expect": expect, "replace": replace, "then": FIX_THEN,
+                "fallback": fallback, "undo": undo, "to_mode": to_mode}
+
+
+def _send(s: str) -> dict:
+    return {"do": "send", "text": s}
+
+
+def _push_send(out: List[dict], s: str) -> None:
+    """이어진 `send` 를 하나로 합친다 — 한 덩어리로 온 입력이 한 덩어리로 나가게."""
+    if out and out[-1]["do"] == "send":
+        out[-1]["text"] += s
+    else:
+        out.append(_send(s))
+
+
+# ---------------------------------------------------------------------------
 # 파생 데이터 갱신 — `python -m pytmuxlib.ime.autoswitch --write-data`
 # ---------------------------------------------------------------------------
 def write_data(data_dir: str = DATA_DIR) -> List[str]:

@@ -248,6 +248,19 @@ pub enum Command {
     /// 기능이 정하고, 우리는 "그 자리를 눌렀다"만 말한다(설계 §4.4). 회신은 없다:
     /// 다음 `plugin_cells` 프레임이 곧 답이다.
     PluginOverlayAction { name: String, pane: i64, act: String },
+    /// 한/영 교정(pytmux-867 계약 · 869 소비자) — 화면의 입력 줄 끝이 `expect` 이면 그만큼 지우고
+    /// `replace` + `then` 을 보낸다. 거절이면 서버가 `fallback`(없으면 `then`)을 평소 입력으로 보내고
+    /// `ime_fix` 로 회신한다(요청한 클라에게만). 옛 서버는 이 action 을 모르므로 **`server_knows`
+    /// 가 참일 때만** 보낸다 — 모르는 서버에 보내면 스페이스가 사라진다.
+    ImeFix {
+        pane: i64,
+        expect: String,
+        replace: String,
+        then: String,
+        wait_ms: u32,
+        fallback: Option<String>,
+        id: u64,
+    },
     /// **이 클라만 아는 사실**을 서버에 알린다(설계 Tier D · §4.4 · P7).
     ///
     /// 오늘 목록은 입력기 한/영 하나다 — OS 가 그 상태를 **우리 창에만** 알려 주므로
@@ -577,6 +590,7 @@ impl Command {
             Command::PluginAction { .. } => "plugin_action",
             Command::PluginOverlay { .. } => "plugin_overlay",
             Command::PluginOverlayAction { .. } => "plugin_overlay_action",
+            Command::ImeFix { .. } => "ime-fix",
             Command::ClientFact { .. } => "client_fact",
             Command::ToggleSync { .. } => "set_sync",
             Command::ToggleMonitor { .. } => "set_monitor",
@@ -725,6 +739,16 @@ impl Command {
             }
             Command::PluginOverlayAction { name, pane, act } => {
                 json!({ "name": name, "pane": pane, "do": act })
+            }
+            Command::ImeFix { pane, expect, replace, then, wait_ms, fallback, id } => {
+                let mut v = json!({
+                    "pane": pane, "expect": expect, "replace": replace, "then": then,
+                    "wait_ms": wait_ms, "id": id,
+                });
+                if let Some(fb) = fallback {
+                    v["fallback"] = json!(fb);
+                }
+                v
             }
             Command::ClientFact { name, value } => json!({ "name": name, "value": value }),
             Command::RequestTree
@@ -1019,6 +1043,15 @@ impl Command {
                 act: "prev".into(),
             },
             Command::ClientFact { name: "ime".into(), value: Some("한".into()) },
+            Command::ImeFix {
+                pane: 1,
+                expect: "x ".into(),
+                replace: "y".into(),
+                then: " ".into(),
+                wait_ms: 150,
+                fallback: Some(char::from(0x7f_u8).to_string()),
+                id: 2,
+            },
         ]
     }
 }
@@ -1612,11 +1645,12 @@ mod tests {
             Command::CloseWindow => 84,
             // 37 은 pytmux-802 가 걷은 `SetPluginEnabled` 의 자리였다 — 맨 끝(86)을 옮겼다.
             Command::SetHistoryLimit { .. } => 37,
+            Command::ImeFix { .. } => 88,
         }
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 88;
+    const VARIANT_COUNT: usize = 89;
 
     #[test]
     fn claude_exact_carries_text_and_expect_only_when_writing() {

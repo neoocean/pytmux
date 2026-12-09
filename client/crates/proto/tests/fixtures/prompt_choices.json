@@ -286,6 +286,35 @@
    ]
   },
   {
+   "name": "ime-autoswitch",
+   "plugin": true,
+   "choice_mode": true,
+   "choices": [
+    [
+     "토글",
+     ""
+    ],
+    [
+     "켜기",
+     "on"
+    ],
+    [
+     "제안만",
+     "suggest"
+    ],
+    [
+     "끄기",
+     "off"
+    ]
+   ],
+   "lines": [
+    "ime-autoswitch",
+    "ime-autoswitch on",
+    "ime-autoswitch suggest",
+    "ime-autoswitch off"
+   ]
+  },
+  {
    "name": "inactive-dim",
    "plugin": false,
    "choice_mode": false,
@@ -857,6 +886,7 @@
   "clock-mode",
   "close-calendar",
   "close-clock",
+  "ime-autoswitch",
   "ime-indicator",
   "mdir",
   "model",

@@ -184,7 +184,9 @@ async def _opts_namespace_body(reg, _S):
     # claude_rules·claude_long_turn_sec·claude_repeat_alert 6종을 코어에서 plugin_opts 로
     # 이전(완전분리). claude_rules 는 pytmux-524, claude_auto_mode·claude_auto_launch 는
     # pytmux-525 에서 걷었다(CLI 의 SessionStart 훅 · 기본 auto 모드가 대신한다).
-    assert set(out) - {"ph_max_lines", "capture", "namesync_rules", "ime_show", "shell_integration"} == {
+    # ime_autoswitch(ime-indicator, pytmux-868 — 한/영 자동 전환 값도 서버 옵션이다)도 같은 부류다.
+    assert set(out) - {"ph_max_lines", "capture", "namesync_rules", "ime_show", "ime_autoswitch",
+                       "shell_integration"} == {
         "claude_auto_retry", "token_debug", "auto_token_on_exit",
         "claude_auto_redraw", "prompt_clear_message",
         # (F3 옵션A 자동재개 대역외 확인 claude_resume_verify 는 pytmux-526 에서 걷었다.)

@@ -755,6 +755,16 @@ pub struct SessionView {
     painted_cells: std::cell::Cell<usize>,
     /// 입력기 배지(`한`/`EN`) — OS 에 물어본 값. 모르면 `None`(배지를 안 그린다).
     ime_badge: Option<&'static str>,
+    /// 한/영 자동 전환(pytmux-869) — 낱말 버퍼 · 되돌리기 창의 상태 기계(정본 `autoswitch.Tracker` 와
+    /// 답지로 묶인다). 값(off/suggest/on)은 서버 옵션이고 키마다 [`SessionState::ime_autoswitch`] 를 먹인다.
+    autoswitch: base::ime_autoswitch::Tracker,
+    /// 키 번호 — `route_key`·`handle_typed` 맨 위에서 하나 올린다(정본 `app._key_seq`). 상태 기계가
+    /// 본 마지막 번호의 **바로 다음**이 아니면 그 사이의 키는 모드·판·바인딩이 먹은 것이다 → 비운다.
+    autoswitch_seq: u64,
+    /// 상태 기계가 마지막으로 본 `(키 번호, 활성 패널)`.
+    autoswitch_seen: Option<(u64, Option<i64>)>,
+    /// 배지 피드백 `(what, to_mode, 끝나는 시각)`(§9.3) — `suggest` 는 시각 없이 다음 낱말 경계까지.
+    autoswitch_feedback: Option<(&'static str, Option<&'static str>, Option<Instant>)>,
     /// 배지가 마지막으로 본 **커서 줄** — `(활성 패널 id, 패널 안 줄)`. 정본 `badge_row` 의
     /// 둘째 갈래(`_ime_last_cursor`)와 같은 것이다: 커서가 숨은 프레임에는 이 줄을 쓴다
     /// (pytmux-848). `ime_overlay(&self)` 가 적으므로 `Cell`.
@@ -1386,6 +1396,10 @@ impl SessionView {
             key_echo: std::cell::RefCell::new(base::diag::KeyEcho::default()),
             painted_cells: std::cell::Cell::new(0),
             ime_badge: None,
+            autoswitch: base::ime_autoswitch::Tracker::new(base::ime_autoswitch::Mode::Off, true, &[]),
+            autoswitch_seq: 0,
+            autoswitch_seen: None,
+            autoswitch_feedback: None,
             ime_last_cursor: std::cell::Cell::new(None),
             preedit: String::new(),
             last_ime: Instant::now(),
@@ -1920,6 +1934,8 @@ impl SessionView {
         // 진단(`mouse-debug`): 정본 `_log_key` 처럼 **어떤 가드·모드 분기보다 먼저** 내비게이션
         // 키를 남긴다(pytmux-630) — 휠이 화살표로 새는지 가르는 신호다.
         self.log_key(key, mods);
+        // 키 번호(pytmux-869 · 정본 `on_key` 의 `_key_seq`) — 한/영 자동 전환이 놓친 키를 센다.
+        self.autoswitch_seq += 1;
         // 서버가 없다(pytmux-798) — 판이 키를 모두 먹는다. 패널·화면·메뉴 어디로도 안 샌다.
         if self.ended.is_some() {
             return self.server_gone_key(key, mods);
@@ -2570,12 +2586,14 @@ impl SessionView {
                 // ★ 평소 모드에서 패널로 가는 키는 그 패널의 kitty 키보드 플래그(layout `kbd` ·
                 //   pytmux-785)를 따른다 — 앱이 `CSI > 1 u` 를 켰으면 Shift+Enter 가 `CSI 13;2 u`.
                 //   prefix 두 번·esc 모드의 Shift+ESC 는 정본처럼 레거시 바이트 그대로다.
+                let mut sent = (key, mods);
                 let bytes = if mode_before == InputMode::Normal {
                     let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
                     // Claude 프롬프트 편집 키 번역(pytmux-851 · 정본 `clientio.on_key` 의 같은 자리):
                     // Claude 패널이 프롬프트 입력 상태일 때만 키를 Claude 가 아는 키로 **바꿔** 같은
                     // 인코더에 태운다(kitty 패널은 그 키의 CSI u). 그 밖에는 종전 키 그대로.
                     let (key, mods) = self.claude_edit_key(key, mods).unwrap_or((key, mods));
+                    sent = (key, mods);
                     base::keys::encode_kbd(key, mods, kbd).unwrap_or(bytes)
                 } else {
                     bytes
@@ -2590,6 +2608,12 @@ impl SessionView {
                 // `_compose_track_input`) — 적용 직후 Enter 로 제출하면 입력칸이 비는데, 그것을
                 // «잔여»로 알리면 거짓 경보다.
                 self.prompt_verify = None;
+                // 한/영 자동 전환(pytmux-869 · 정본 `clientio.on_key` 의 같은 자리): 켜져 있으면 낱말
+                // 버퍼에 먹이고 그쪽이 큐에 싣는다(스페이스는 `ime-fix` 로 나갈 수 있다). 꺼져 있으면
+                // false — 종전 그대로 보낸다(I5).
+                if mode_before == InputMode::Normal && self.autoswitch_key(sent.0, sent.1, &bytes) {
+                    return true;
+                }
                 self.pending.push(Outgoing::Input(bytes));
                 true
             }
@@ -3592,6 +3616,8 @@ impl SessionView {
         if self.ended.is_some() {
             return false;
         }
+        // 키 번호(pytmux-869) — 확정 글자도 키 한 번이다(판으로 가면 낱자마다 `route_key` 가 또 올린다).
+        self.autoswitch_seq += 1;
         match Self::typed_target(
             self.mode.mode(),
             self.screens.top().is_some(),
@@ -3610,6 +3636,11 @@ impl SessionView {
                 }
                 // 라이브 팝업이 떠 있으면 IME 확정분도 **팝업 PTY 로** — 키(`handle_key` 의 팝업 갈래)와
                 // 같은 규칙이다. 종전에는 pane 없는 `input` 이 뒤 활성 패널로 갔다(pytmux-640).
+                // 한/영 자동 전환(pytmux-869): 확정분도 낱말 버퍼에 먹인다(덩어리에 스페이스가 끼면
+                // 거기서 가른다 — 시나리오 §8.1). 꺼져 있거나 팝업이면 false — 종전 그대로(I5).
+                if self.autoswitch_typed(text) {
+                    return true;
+                }
                 let data = text.as_bytes().to_vec();
                 match self.state.popup().map(|p| p.id) {
                     Some(popup) => self.pending.push(Outgoing::InputToPane { pane: popup, data }),
@@ -3658,6 +3689,164 @@ impl SessionView {
         log::debug!("조합 중: {:?}({}자)", text, text.chars().count());
         text.clone_into(&mut self.preedit);
         true
+    }
+
+    // ── 한/영 자동 전환(pytmux-869 · 정본 `pytmuxlib/ime/autoswitch_client.py` 의 짝) ─────────────
+    //
+    // 판정과 상태는 `base::ime_autoswitch::Tracker` 의 것이고(정본과 답지로 묶인다), 여기는 키를 사건으로
+    // 옮기고 나온 일을 큐에 싣는 일만 한다. 「놓친 키」는 키 번호로 센다 — 정본과 같은 규칙이다.
+
+    /// 이 키를 상태 기계에 먹일까. `false` 면 호출부가 종전 그대로 보낸다(I5 · 팝업 · 콘텐츠 패널 ·
+    /// 보안 입력). 번호가 끊겼거나 활성 패널이 바뀌었으면 버퍼를 먼저 비운다.
+    fn autoswitch_engaged(&mut self) -> bool {
+        let mode = self.state.ime_autoswitch();
+        self.autoswitch.configure(Some(mode), None);
+        if mode == base::ime_autoswitch::Mode::Off {
+            self.autoswitch_feedback = None;
+            return false;
+        }
+        let active = self.state.active_pane();
+        let here = (self.autoswitch_seq, active);
+        if self.autoswitch_seen.is_none_or(|(seq, pane)| seq + 1 != here.0 || pane != here.1) {
+            self.autoswitch.reset();
+        }
+        self.autoswitch_seen = Some(here);
+        // 팝업 PTY 는 낱말 버퍼 대상이 아니다(정본 `key` 의 popup 갈래). 콘텐츠 패널엔 셸이 없다.
+        // 보안 입력(허용 갈림 ⓒ OS 창 통합)을 쥐고 있으면 사용자의 글을 버퍼에 두지 않는다.
+        let secure = self.config.secure_keyboard_entry && crate::secure_input::is_held();
+        if self.state.popup().is_some() || active.is_some_and(|p| self.is_content_pane(p)) || secure {
+            self.autoswitch.reset();
+            return false;
+        }
+        true
+    }
+
+    /// 지금 `ime-fix` 를 보낼 수 있나 — 서버가 알고(옛 서버는 모르는 action 을 버려 스페이스가 사라진다)
+    /// · 팝업이 없고 · 활성 패널이 있다(정본 `_can_fix`).
+    fn autoswitch_can_fix(&self) -> bool {
+        self.state.popup().is_none()
+            && self.state.active_pane().is_some()
+            && self.state.server_knows(base::ime_autoswitch::ACTION_FIX)
+    }
+
+    /// 평소 모드의 패널 패스스루 한 건(키 경로). `true` = 여기서 큐에 실었다.
+    fn autoswitch_key(&mut self, key: Key, mods: Mods, bytes: &[u8]) -> bool {
+        use base::ime_autoswitch::KeyEvent;
+        if !self.autoswitch_engaged() {
+            return false;
+        }
+        let can = self.autoswitch_can_fix();
+        // 조합 중에 친 스페이스는 판정하지 않는다(시나리오 §8.1 — 화면의 글이 아직 확정 전이다).
+        let preedit = !self.preedit.is_empty();
+        let acts = match base::ime_autoswitch::classify_key(key, mods, bytes) {
+            KeyEvent::Text(c) => self.autoswitch.text(c.encode_utf8(&mut [0u8; 4]), preedit, can),
+            KeyEvent::Backspace(bs) => self.autoswitch.backspace(&bs, can),
+            KeyEvent::Other => {
+                self.autoswitch.reset();
+                self.autoswitch_end_suggest();
+                return false;
+            }
+        };
+        self.autoswitch_run(acts);
+        true
+    }
+
+    /// 입력기 확정분 한 덩어리(`handle_typed` 의 패널 갈래). `true` = 여기서 큐에 실었다.
+    fn autoswitch_typed(&mut self, text: &str) -> bool {
+        if text.is_empty() || !self.autoswitch_engaged() {
+            return false;
+        }
+        let can = self.autoswitch_can_fix();
+        let acts = self.autoswitch.text(text, false, can);
+        self.autoswitch_run(acts);
+        true
+    }
+
+    /// 붙여넣기(GUI 는 클립보드뿐이다 — 입력기 확정분은 `handle_typed` 로 따로 온다) · 판 · 마우스 ·
+    /// 포커스 잃음 · 재접속 — 버퍼와 되돌리기 창을 비운다(§8.3).
+    fn autoswitch_reset(&mut self) {
+        self.autoswitch.reset();
+        self.autoswitch_seen = None;
+    }
+
+    /// 붙여넣기 한 건 — 비우고 앞 낱말의 제안 표시도 끝낸다(정본 `paste` 의 «IME 확정분이 아닌» 갈래).
+    fn autoswitch_paste(&mut self) {
+        self.autoswitch_reset();
+        self.autoswitch_end_suggest();
+    }
+
+    /// 서버 회신 `ime_fix` 한 줄 → 피드백 · 거절이면 되돌리기 창을 닫는다.
+    fn autoswitch_reply(&mut self, id: Option<u64>, ok: bool) -> bool {
+        let acts = self.autoswitch.result(id, ok);
+        let any = !acts.is_empty();
+        self.autoswitch_run(acts);
+        any
+    }
+
+    /// 상태 기계가 낸 일을 큐에 싣는다 — `Send` 는 평소 입력, `Fix` 는 서버 명령, `Note` 는 배지.
+    fn autoswitch_run(&mut self, acts: Vec<base::ime_autoswitch::Action>) {
+        use base::ime_autoswitch::Action as A;
+        let pane = self.state.active_pane();
+        for act in acts {
+            match act {
+                A::Send(text) => {
+                    if text.contains(' ') {
+                        self.autoswitch_end_suggest(); // 낱말 경계 — 앞 낱말의 제안 표시는 끝났다
+                    }
+                    if !text.is_empty() {
+                        self.pending.push(Outgoing::Input(text.into_bytes()));
+                    }
+                }
+                A::Fix(f) => {
+                    self.autoswitch_end_suggest();
+                    let Some(pane) = pane else { continue };
+                    self.pending.push(Outgoing::Command(Command::ImeFix {
+                        pane,
+                        expect: f.expect,
+                        replace: f.replace,
+                        then: f.then.to_owned(),
+                        wait_ms: base::ime_autoswitch::FIX_WAIT_MS,
+                        fallback: f.fallback,
+                        id: f.id,
+                    }));
+                }
+                A::Note { what, to_mode } => {
+                    let secs = match what {
+                        "fix" => Some(Duration::from_millis(1500)),
+                        "undo" => Some(Duration::from_millis(1000)),
+                        _ => None,
+                    };
+                    self.autoswitch_feedback = Some((what, to_mode, secs.map(|d| Instant::now() + d)));
+                }
+            }
+        }
+    }
+
+    fn autoswitch_end_suggest(&mut self) {
+        if self.autoswitch_feedback.is_some_and(|(what, _, _)| what == "suggest") {
+            self.autoswitch_feedback = None;
+        }
+    }
+
+    /// 시간이 다 된 피드백을 걷는다 — 걷었으면 다시 그린다(퍼올리기 자리에서 잰다).
+    fn tick_autoswitch_feedback(&mut self) -> bool {
+        if self
+            .autoswitch_feedback
+            .is_some_and(|(_, _, until)| until.is_some_and(|t| t <= Instant::now()))
+        {
+            self.autoswitch_feedback = None;
+            return true;
+        }
+        false
+    }
+
+    /// 지금 배지 자리에 띄울 피드백 `(낱말, what, to_mode)` — 없거나 지났으면 `None`.
+    pub(crate) fn autoswitch_feedback_now(&self) -> Option<(&'static str, &'static str, Option<&'static str>)> {
+        let (what, to_mode, until) = self.autoswitch_feedback?;
+        if until.is_some_and(|t| t <= Instant::now()) {
+            return None;
+        }
+        Some((base::ime_autoswitch::feedback_label(what, to_mode)?, what, to_mode))
     }
 
     /// **화면에 실제로 그려질** 캔버스 — 서버 합성 위에 클라가 얹는 것까지 포함한다.
@@ -4326,6 +4515,8 @@ impl SessionView {
         if self.ended.is_some() {
             return false;
         }
+        // 붙여넣기는 낱말 버퍼를 비운다(한/영 자동 전환 · pytmux-869 · §8.3).
+        self.autoswitch_paste();
         if self.block_copy_menu.is_some() {
             return false;
         }
@@ -4882,6 +5073,8 @@ impl SessionView {
         // 정본 Shift 넘김은 왼쪽 전용이다 — 다른 버튼의 Shift 는 평누름과 같다.
         let shift = mods.shift && left;
         self.pointer_signed = None;
+        // 마우스는 낱말 버퍼를 비운다(한/영 자동 전환 · pytmux-869 · §8.3).
+        self.autoswitch_reset();
         // 진단 로그는 관문보다 먼저다(정본 `PaneView.on_mouse_down` 의 첫 줄).
         self.log_mouse(base::config::mouse_log::DOWN, i64::from(at.0), i64::from(at.1), button, "");
         self.last_mouse_cell = Some(at);
@@ -6761,6 +6954,8 @@ impl SessionView {
         dirty |= self.tick_autoscroll(Instant::now());
         // 입력기 배지는 서버 메시지와 무관하게 바뀐다 — 시계와 같은 자리에서 잰다.
         dirty |= self.tick_ime();
+        // 한/영 자동 전환 피드백(pytmux-869)이 시간이 다 되면 걷는다.
+        dirty |= self.tick_autoswitch_feedback();
         let mut arrived = 0usize;
         // 링크는 감독자를 지나 읽는다(pytmux-585) — 끊김·`restarting`·`bye`·핸드셰이크 거절은
         // 정본 상태기계(`base::lifecycle`)가 받아 스스로 다시 붙거나 끝낸다.
@@ -6903,6 +7098,10 @@ impl SessionView {
                         // `handle_message`/`forget_panes` → `_clamp_pick`) — 빈 `blocks` 나
                         // 사라진 패널이면 `[block]` 모드째 나간다.
                         self.reconcile_block_pick(was_layout && changed);
+                        // 한/영 교정 회신(pytmux-869 · 요청한 클라에게만) → 피드백 · 거절이면 창을 닫는다.
+                        for (id, ok) in self.state.take_ime_fix_replies() {
+                            dirty |= self.autoswitch_reply(id, ok);
+                        }
                         if let Some((pane, start, history_id)) = self.state.take_enter_block_mode() {
                             dirty |= self.enter_history_block(pane, start, history_id);
                         }
@@ -11166,6 +11365,8 @@ impl SessionView {
             Happening::Reconnected => {
                 // 새 연결 — 들은 서버 능력은 그 연결 것이다(pytmux-865). 다음 첫 프레임을 다시 듣는다.
                 self.state.forget_server_caps();
+                // 한/영 자동 전환의 낱말 버퍼도 그 연결 것이다(pytmux-869 · §8.3).
+                self.autoswitch_reset();
                 // 재접속 hello(`ServerLink::attach_to`)에는 칸 픽셀 크기가 없다 — 다음 크기 보고가
                 // 같은 값이어도 다시 나가게 한다(pytmux-793 S2 · 서버는 그때까지 10×20 으로 센다).
                 self.size.forget();
@@ -11303,6 +11504,9 @@ impl SessionView {
             return false;
         }
         self.window_focus = Some(on);
+        if !on {
+            self.autoswitch_reset(); // 포커스를 잃으면 낱말 버퍼를 비운다(pytmux-869)
+        }
         self.pending.push(Outgoing::Focus { on });
         true
     }
@@ -16157,7 +16361,13 @@ impl SessionView {
         if self.screens.top().is_some() {
             return None;
         }
-        let label = self.ime_badge?;
+        // 한/영 자동 전환 피드백(pytmux-869 · §9.3)은 입력기를 몰라도 · 배지를 꺼 두어도 **그 순간** 뜬다 —
+        // 입력이 고쳐 쓰였다는 사실은 숨길 수 없다(정본 `ime.client_render` 와 같은 규칙).
+        let feedback = self.autoswitch_feedback_now();
+        let label = match feedback {
+            Some(_) => self.ime_badge.unwrap_or("EN"),
+            None => self.ime_badge?,
+        };
         let pane = self.state.active_pane()?;
         if self.is_content_pane(pane) {
             return None; // 입력이 없는 패널엔 입력기 배지도 없다(pytmux-748)
@@ -16192,7 +16402,13 @@ impl SessionView {
         )?;
         // 색은 정본이 정한 **의미 이름**을 이 클라의 표에서 푼다(pytmux-16 의 그 자리 —
         // 표에 없는 이름이면 안 그린다. 검은 글자만 남는 것이 그때의 증상이었다).
-        let name = if label == "한" { "success" } else { "primary" };
+        // 피드백은 정본 `cells._THEME` 의 그 이름 — 교정·되돌림은 경고색, 제안은 강조색.
+        let name = match feedback {
+            Some((_, "suggest", _)) => "accent",
+            Some(_) => "warning",
+            None if label == "한" => "success",
+            None => "primary",
+        };
         let track = match proto::session::theme::resolve(name) {
             proto::session::theme::Resolution::Color(c) => to_gui_color(&c),
             _ => return None,
@@ -16201,10 +16417,14 @@ impl SessionView {
             x: spot.col as u16,
             y: spot.row as u16,
             cells: CELLS as u16,
-            // 손잡이가 **왼쪽이면 한글**이다(토글 어휘 — 왼쪽이 «모국어» 쪽).
-            left: label == "한",
+            // 손잡이가 **왼쪽이면 한글**이다(토글 어휘 — 왼쪽이 «모국어» 쪽). 피드백은 **간 쪽**이다.
+            left: match feedback {
+                Some((_, _, Some(to))) => to == "ko",
+                _ => label == "한",
+            },
             track,
             knob: palette::BLACK,
+            feedback: feedback.map(|(word, _, _)| word),
         })
     }
 
