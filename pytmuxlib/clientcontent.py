@@ -14,12 +14,12 @@ import time
 
 from rich.style import Style
 
-from . import about, clientrender, i18n
+from . import about, clientrender, i18n, releasenotes
 from .cellwidth import char_advance
 from .clientutil import DEFAULT_STYLE, _char_cells
 
 # kind → 문서 지음새(`about.doc(data, client_info, t)` 와 같은 모양). 새 kind 는 여기 한 줄.
-DOC_BUILDERS = {"about": about.doc}
+DOC_BUILDERS = {"about": about.doc, releasenotes.KIND: releasenotes.doc}
 
 # 키 → (동작, 인자). 동작: line(±줄) · page(±쪽) · top · bottom · close(탭 닫기).
 # 키 이름은 Textual 의 `event.key`(없으면 `event.character`)다.
@@ -36,6 +36,7 @@ WHEEL_LINES = 3          # 마우스 휠 한 칸
 CONTENT_GLYPH = "i"      # 탭 띠·탭 전환기 표식(ASCII — 핀 글리프 `*` 와 같은 이유)
 
 _MAX_BLOCKS = 5000       # 불신 입력 상한(서버 회신은 상류가 릴레이한 것일 수 있다)
+_TICKING_KINDS = {"about"}   # 문서에 시각이 드는(매초 다시 짓는) kind
 
 
 def known(content) -> bool:
@@ -250,8 +251,11 @@ def _client_info(app, data) -> dict:
 
 
 def build_lines(app, st: ContentState, width: int) -> list:
-    """상태의 자료로 문서를 짓고 접는다. 업타임이 들어 있어 초가 바뀌면 다시 짓는다."""
-    sig = (width, int(time.time()), id(st.data), i18n.get_locale())
+    """상태의 자료로 문서를 짓고 접는다. 업타임이 든 kind 는 초가 바뀌면 다시 짓는다."""
+    # 시각을 서명에 넣는 것은 업타임 줄이 있는 kind 뿐이다 — release-note 는 접기 한 번이 수십 ms
+    # (피드 전체 · 2026-12-09 실측 31ms)라 매초 다시 지으면 1초 틱마다 그만큼 UI 를 붙잡는다.
+    tick = int(time.time()) if st.kind in _TICKING_KINDS else 0
+    sig = (width, tick, id(st.data), i18n.get_locale())
     if sig == st._sig:
         return st.lines
     st._sig = sig

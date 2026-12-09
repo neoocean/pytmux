@@ -627,6 +627,102 @@ def test_the_fixed_wait_gate_actually_bites():
             "심은 고정 대기를 게이트가 못 봤거나, 폴링하는 자리까지 셌다"
 
 
+def _text_mode_without_codec(path):
+    """텍스트 모드(`text=`/`universal_newlines=`)로 부르면서 `encoding`·`errors` 를
+    **둘 다** 주지 않은 호출(줄 번호) — pytmux-842.
+
+    ⚠ `encoding` 이 없으면 로캘 코덱(Windows cp1252)으로 읽어 한국어 한 줄에 stdout 이
+    통째로 None 이 된다(reader 스레드 안에서 예외가 죽는다). `errors` 가 없으면 UTF-8 이
+    아닌 바이트 하나에 같은 일이 난다. 그래서 둘 다 센다. `**kw` 로 넘기면 무엇이
+    들어가는지 못 보므로 그것도 센다 — 못 재는 것을 통과로 접지 않는다.
+    호출 이름을 안 본다: `subprocess` 를 어떤 이름으로 들여오든 같은 함정이다.
+    """
+    import ast
+    out = []
+    for node in ast.walk(ast.parse(open(path, encoding="utf-8").read())):
+        if not isinstance(node, ast.Call):
+            continue
+        kws = {kw.arg: kw.value for kw in node.keywords}
+        text = [kws.get(k) for k in ("text", "universal_newlines") if k in kws]
+        if not any(not (isinstance(v, ast.Constant) and not v.value) for v in text):
+            continue                             # 텍스트 모드가 아니다(없음 · False)
+        if None in kws or "encoding" not in kws or "errors" not in kws:
+            out.append(node.lineno)
+    return out
+
+
+def test_qa_subprocess_text_mode_always_names_its_codec():
+    """⛔ QA 층의 텍스트 모드 subprocess 는 **코덱을 이름으로 준다**(pytmux-842).
+
+    실측 2026-12-09(alienware · cp1252): 한 바퀴에 reader 스레드 `UnicodeDecodeError` 가
+    8회 — 전부 `Session.stop()` 의 `kill-server --yes`(`서버 종료됨`·`실행 중인 서버
+    없음`)였고 그 반환값이 None 이 되었다. 판정이 안 읽는 자리라 이번엔 무사했지만
+    `ls`·`cmd` 가 한국어를 내는 날 그 판정이 거짓이 된다.
+    """
+    bad = []
+    for path in _qa_sources():
+        for line in _text_mode_without_codec(path):
+            bad.append(f"{os.path.relpath(path, ROOT)}:{line}")
+    assert not bad, ("QA 층에 코덱 없는 텍스트 모드 subprocess 가 생겼다 — "
+                     "encoding=\"utf-8\", errors=\"replace\" 를 준다: " + ", ".join(bad))
+
+
+def test_the_codec_gate_actually_bites():
+    """⛔ 게이트 자체를 변이로 검증한다 — 안 무는 게이트는 초록을 파는 장식이다."""
+    with tempfile.TemporaryDirectory() as d:
+        planted = os.path.join(d, "mutant.py")
+        with open(planted, "w", encoding="utf-8") as fh:
+            fh.write('"""subprocess.run(text=True) 를 설명만 하는 독스트링."""\n'
+                     'import subprocess as sp\n'
+                     'def go(kw):\n'
+                     '    a = sp.run(["x"], capture_output=True, text=True)\n'
+                     '    b = sp.Popen(["x"], universal_newlines=True, encoding="utf-8")\n'
+                     '    c = sp.run(["x"], text=True, **kw)\n'
+                     '    d = sp.run(["x"], text=True, encoding="utf-8", errors="replace")\n'
+                     '    e = sp.run(["x"], capture_output=True)\n'
+                     '    f = sp.run(["x"], text=False)\n'
+                     '    return a, b, c, d, e, f\n')
+        assert _text_mode_without_codec(planted) == [4, 5, 6], (
+            "심은 코덱 누락(4: 없음 · 5: errors 없음 · 6: **kw)을 게이트가 못 봤거나, "
+            "코덱을 준 자리·바이트 모드까지 셌다: %r" % _text_mode_without_codec(planted))
+
+
+def test_korean_cli_output_survives_a_cp1252_locale():
+    """한국어 CLI 출력이 **cp1252 로캘에서도** `Session._run` 을 온전히 지난다(pytmux-842).
+
+    실 CLI(`pytmux ls` · 서버 없는 격리 슬롯 → `실행 중인 서버 없음`)를 실제로 띄운다.
+    로캘은 `subprocess.run` 을 감싸 **코덱을 안 준 호출에만** cp1252 를 물리는 것으로
+    흉내 낸다 — 그게 Windows(en-US)에서 `text=True` 단독이 하는 일 그대로다. 그래서
+    `_run` 이 `encoding` 을 잃으면 어느 OS 에서든 여기서 붉어진다(POSIX 는 예외로,
+    Windows 는 reader 스레드가 삼켜 None 으로).
+    ★ 덤으로 자식 쪽 절반도 잰다: CLI 가 파이프에 UTF-8 로 쓰지 않으면(`launcher.py`
+    머리의 reconfigure 가 빠지면) cp1252 상자에서는 자식이 죽어 `EnvBroken` 이 난다.
+    """
+    import subprocess
+    from harness import patched
+    from qa.session import Session
+
+    real_run = subprocess.run
+    seen = []
+
+    def cp1252_locale_run(*a, **kw):
+        seen.append(kw.get("encoding"))
+        if kw.get("text") or kw.get("universal_newlines"):
+            kw.setdefault("encoding", "cp1252")  # «로캘 코덱» — 이름을 안 주면 이것을 탄다
+        return real_run(*a, **kw)
+
+    slot = _slot()
+    try:
+        with slot, patched(subprocess, run=cp1252_locale_run):
+            out = Session(slot)._run(["ls"])
+        assert seen, "_run 이 subprocess.run 을 안 지났다 — 이 시험이 아무것도 안 쟀다"
+        assert isinstance(out, str), (
+            f"한국어 출력에 stdout 을 잃었다(={out!r}) — `_run` 이 코덱을 안 준다")
+        assert "실행 중인 서버 없음" in out, f"한국어가 깨져서 왔다: {out!r}"
+    finally:
+        slot.wipe()
+
+
 def test_capture_client_refuses_a_fixed_wait():
     """게이트를 지나쳐도 **런타임이 한 번 더 막는다** — 새 호출부가 잊는 자리다."""
     from qa.session import Session

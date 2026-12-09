@@ -957,6 +957,9 @@ class _CommandMixin:
             # 콘텐츠 탭(셸 없는 정보 탭) — 팝업이 아니다(pytmux-749). 원격 탭을 보는
             # 중에도 로컬 탭이 열린다(서버가 new_window 와 같은 쪽으로 라우팅).
             self.send_cmd("open_content", kind="about")
+        elif c == "release-note":
+            # 릴리스 노트 콘텐츠 탭(pytmux-843) — 판(날짜)별 변경 내역, 최신이 위. about 과 같은 길.
+            self.send_cmd("open_content", kind="release-note")
         elif c in ("display-popup", "popup"):
             # 라이브 PTY 팝업(#10-1): tmux display-popup 처럼 화면 중앙에 떠 있는 PTY
             # 패널 1개에서 **대화형** 명령/셸을 실행한다(서버 servertree.popup_open —

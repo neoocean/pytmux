@@ -230,9 +230,19 @@ class Session:
     def _run(self, args: list[str], timeout: float | None = None) -> str:
         t0 = time.time()
         try:
+            # ⛔ **`encoding` 을 반드시 준다**(pytmux-842). `text=True` 만 주면 로캘 코덱으로
+            #    읽는데 Windows 에서 그것은 cp1252 다. CLI 는 파이프로 나갈 때 UTF-8 로 쓰므로
+            #    (`pytmuxlib/launcher.py` 머리의 reconfigure) 한국어 문구(`서버 종료됨`·
+            #    `실행 중인 서버 없음`)가 reader 스레드에서 디코드에 실패하고 — 예외는 그
+            #    스레드 안에서 죽어 **`r.stdout` 이 조용히 None 이 된다.** 실측 2026-12-09:
+            #    한 바퀴에 8회, 전부 `stop()` 의 `kill-server --yes` 였다(반환값을 안 보는
+            #    자리라 판정은 안 탔다). 판정이 읽는 `ls`·`cmd` 가 한국어를 내는 날 그 판정이
+            #    거짓이 된다. ⚠ 자식 쪽에 `PYTHONUTF8` 을 심지 않는다 — 그러면 제품의
+            #    reconfigure 가 빠져도 QA 가 모른다. `tests/test_qa_layer.py` 가 AST 로 센다.
             r = subprocess.run(
                 [self.python, os.path.join(ROOT, "pytmux.py")] + args,
                 cwd=ROOT, capture_output=True, text=True,
+                encoding="utf-8", errors="replace",
                 timeout=CLI_TIMEOUT if timeout is None else timeout)
         except subprocess.TimeoutExpired:
             # ⛔ **시한 초과를 그냥 위로 던지지 않는다.** 종전에는 `TimeoutExpired` 가
@@ -378,7 +388,10 @@ class Session:
         env = dict(os.environ, PYTMUX_HOME=self.slot.home)
         # ⛔ pid 를 우리가 쥔다(안전 규율 ⑵) — `run()` 은 시간이 넘쳤을 때 죽일 대상을
         #    이름으로 찾게 만든다. Popen 이라야 우리가 판 pid 하나만 겨냥할 수 있다.
+        # ⛔ `encoding` 을 준다(pytmux-842 · `_run` 머리말) — 로캘 코덱(Windows cp1252)으로
+        #    읽으면 한국어 한 줄에 `out` 이 통째로 None 이 되고 `said` 판정이 그것을 읽는다.
         p = subprocess.Popen(argv, cwd=ROOT, env=env, text=True,
+                             encoding="utf-8", errors="replace",
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.slot.spawned.append(p.pid)
         try:

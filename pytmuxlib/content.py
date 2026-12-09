@@ -19,7 +19,7 @@ import importlib
 import re
 
 #: 내장 kind → 그 kind 를 등록하는 모듈. 모듈이 없으면 그 kind 만 없는 것이다.
-_BUILTIN = {"about": "pytmuxlib.about"}
+_BUILTIN = {"about": "pytmuxlib.about", "release-note": "pytmuxlib.releasenotes"}
 
 _PROVIDERS: dict = {}
 
