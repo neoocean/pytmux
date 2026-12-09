@@ -485,9 +485,9 @@ async def test_claude_input_box_parser():
              cursor_y=2) == "line one\nline two"
     # 빈 박스 → ""(못 찾음 아님)
     assert f(["╭───╮", "│ > │", "╰───╯"], cursor_y=1) == ""
-    # soft-wrap(연속원 행은 wrap 집합) — 개행 없이 이어 붙임
+    # soft-wrap(wrap 집합 = 다음 행으로 넘어가는 행 · 서버 규약) — 개행 없이 이어 붙임
     assert f(["╭───╮", "│ > aaaa │", "│   bbbb │", "╰───╯"],
-             wrap={2}, cursor_y=1) == "aaaabbbb"
+             wrap={1}, cursor_y=1) == "aaaabbbb"
     # 커서 미상 → 아래에서부터 박스/footer/빈 줄 건너뛴 첫 줄 앵커
     assert f(["⏺ 출력", "", "╭───╮", "│ > hi there │", "╰───╯",
               "? for shortcuts"]) == "hi there"

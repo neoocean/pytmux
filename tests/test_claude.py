@@ -512,9 +512,10 @@ async def test_claude_input_box_rule_delimited_current_ui():
     assert claude_input_box(old, (), 2) == "첫 줄\n둘째 줄"
     # 빈 박스는 ""(=박스가 실제로 빔) — None(긁기 실패)과 구분돼야 폴백이 안 튄다.
     assert claude_input_box([" ─────", " ❯", " ─────"], (), 1) == ""
-    # soft-wrap 연속행은 개행 없이 잇는다(자동 줄바꿈=한 논리 줄).
+    # soft-wrap 은 개행 없이 잇는다(자동 줄바꿈=한 논리 줄). wrap 은 서버 규약 —
+    # **다음 행으로 넘어가는** 행(여기서는 1)이다(pytmux-852).
     assert claude_input_box([" ─────", " ❯\xa0abc", "   def", " ─────"],
-                            (2,), 1) == "abcdef"
+                            (1,), 1) == "abcdef"
     # 정렬 들여쓰기만 떼고 **사용자가 친 들여쓰기는 보존**(붙여넣은 코드 블록).
     assert claude_input_box([" ─────", " ❯\xa0def f():", "       return 1",
                             " ─────"], (), 1) == "def f():\n    return 1"

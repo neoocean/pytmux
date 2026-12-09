@@ -267,7 +267,7 @@
         "────────────"
       ],
       "wrap": [
-        2
+        1
       ],
       "cursor": 1,
       "expected": "앞부분뒤부분"
@@ -373,6 +373,21 @@
       "wrap": [],
       "cursor": null,
       "expected": null
+    },
+    {
+      "name": "서버 렌더 길 · 오토랩으로 넘어간 프롬프트(model.render._last_wrap)",
+      "lines": [
+        "───────── ",
+        " ❯ abcdefg",
+        "hijk      ",
+        "───────── ",
+        "? help    "
+      ],
+      "wrap": [
+        1
+      ],
+      "cursor": 2,
+      "expected": "abcdefghijk"
     }
   ]
 }

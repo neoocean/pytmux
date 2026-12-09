@@ -162,21 +162,49 @@ def _rule_screen(cols, rows):
 
 
 async def test_screen_input_map_autowrap_joins_rows():
-    """서버 입구 — 화면 줄의 soft-wrap 태그(「다음 줄로 넘어간다」)를 `claude_input_map` 의
-    규약(「윗줄에 이어 붙는다」)으로 **한 칸 내려** 넘긴다. 안 내리면 개행이 끼거나
-    엉뚱한 줄이 붙는다."""
+    """서버 입구 — 화면 줄의 soft-wrap 태그(「다음 줄로 넘어간다」)를 **그대로** 넘긴다.
+    파서의 `wrap` 규약이 서버 규약과 같기 때문이다(pytmux-852)."""
     scr = _rule_screen(8, 5)
     scr.cursor_position(2, 1)
     scr.draw(" ❯\xa0abcdefgh")          # 8칸 폭 — "fgh" 가 오토랩으로 다음 줄에 간다
     assert getattr(scr.buffer[1], "wrapped", False)
+    assert servermixin.screen_wrap_rows(scr) == [1]
     m = servermixin.screen_input_map(scr)
     assert m.text == "abcdefgh", m
     assert list(m.cells) == [(1, c, 1) for c in range(3, 8)] + [(2, c, 1) for c in range(3)]
     assert (scr.cursor.x, scr.cursor.y) == (3, 2)
     assert m.cursor == 8 and not m.lossy
-    # 대조군 — 태그를 그대로(내리지 않고) 넘기면 이어 붙지 않는다.
+    # 대조군 — 종전 읽기(「윗줄에 붙는 행」= 한 칸 내린 값)로 넘기면 이어 붙지 않는다.
     rows = [[scr.buffer[y][x] for x in range(8)] for y in range(5)]
-    assert claude_input_map(rows, [1], (3, 2)).text == "abcde\nfgh"
+    assert claude_input_map(rows, [2], (3, 2)).text == "abcde\nfgh"
+    # `/rename` 게이트 입구(`_claude_composer_text`)도 같은 태그를 쓴다.
+    mixin = servermixin.ServerClaudeMixin
+    assert mixin._claude_composer_text(None, types.SimpleNamespace(screen=scr)) == "abcdefgh"
+
+
+async def test_wrap_from_the_real_server_render_path_joins():
+    """회귀 오라클(pytmux-852) — **실제 서버 렌더 길**(`Pane.feed` → `Pane.render` 의
+    `_last_wrap`, 클라에 `screen` 프레임 `wrap` 으로 그대로 가는 값)로 만든 soft-wrap 프롬프트가
+    정본 파서에서 한 줄로 이어진다. 두 클라는 이 값을 그대로 넘긴다(정본 `client_prompt_text`
+    · GUI `Session::prompt_text`). 종전 읽기(`ri in wrap`)로 되돌리면 넘어간 자리에 개행이
+    끼어 `"abcdefg\\nhijk"` 가 된다."""
+    from pytmuxlib.claude import client_prompt_text
+    from pytmuxlib.model import Pane
+
+    pane = Pane(0, -1, 10, 5)
+    pane.feed("\x1b[H─────────\r\n ❯\xa0abcdefghijk\r\n─────────\r\n"
+              "? help\x1b[3;5H".encode("utf-8"))   # footer 는 폭 안에(넘치면 화면이 스크롤)
+    rows, cursor = pane.render(True)
+    wrap = list(pane._last_wrap)
+    assert wrap == [1], wrap                      # 서버 규약: 1행이 2행으로 넘어간다
+    lines = ["".join(seg[0] for seg in row) for row in rows]
+    assert lines[2].startswith("hijk"), lines
+    assert claude_input_box(lines, wrap, cursor[1]) == "abcdefghijk"
+    # 정본 클라 입구 — 서버 프레임을 받은 그대로(pane_content · pane_wrap)를 넘긴다.
+    app = types.SimpleNamespace(pane_claude={7: {"claude": True}},
+                                pane_content={7: (rows, cursor)},
+                                pane_wrap={7: set(wrap)})
+    assert client_prompt_text(app, 7) == "abcdefghijk"
 
 
 async def test_screen_input_map_hidden_cursor_and_reverse_fallback():

@@ -61,6 +61,25 @@ fn every_case_matches_the_python_canonical() {
     );
 }
 
+/// 회귀 오라클(pytmux-852) — **실제 서버 렌더 길**(`Pane.render` 의 `_last_wrap`, 즉
+/// `screen` 프레임 `wrap`)로 뽑은 soft-wrap 프롬프트가 **한 줄로 이어진다.**
+///
+/// 위 대조만으로는 못 잡는다: 정본과 우리가 `wrap` 을 **같이** 「윗줄에 붙는 행」으로
+/// 읽고 있어 서버 값과 한 칸 어긋났는데도 초록이었다. 그래서 기대 글을 정본에 맡기지 않고
+/// 여기 손으로 적는다(생성기도 같은 글로 막는다 — `SERVER_WRAP_TEXT`). 종전 읽기
+/// (`wrap.contains(&ri)`)로 되돌리면 `"abcdefg\nhijk"` 가 되어 운다.
+#[test]
+fn server_render_wrap_joins_in_one_line() {
+    let cases = fixture().cases;
+    let case = cases
+        .iter()
+        .find(|c| c.name.starts_with("서버 렌더 길"))
+        .expect("서버 렌더 길 표본이 없다 — gen_prompt_box_fixture.py 로 다시 뽑을 것");
+    assert!(!case.wrap.is_empty(), "서버가 wrap 을 안 실었다 — 표본이 soft-wrap 을 안 잰다");
+    let got = proto::prompt_box::input_text(&case.lines, &case.wrap, case.cursor);
+    assert_eq!(got.as_deref(), Some("abcdefghijk"), "넘어간 줄이 개행으로 갈렸다");
+}
+
 /// 픽스처가 **세 가지 결과를 다 담고 있는지** 본다.
 ///
 /// 한 종류만 들어 있으면 위 대조는 그 종류만 지킨다. 특히 `null`(긁기 불가)과 `""`(빈

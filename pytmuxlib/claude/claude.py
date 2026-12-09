@@ -1353,9 +1353,9 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
     rows: 패널 행(위→아래). 행마다 ⑴ 문자열(`screen_text` 의 한 줄 · 클라 pane_content
       를 이은 것) 또는 ⑵ 셀 목록(`screen.buffer[y]` 의 `Char` 들 · 셀 data 문자열 목록 —
       폭 2 글자 뒤 연속 칸은 `""`). ⑵가 권위다 — 폭이 격자에서 곧장 온다.
-    wrap: `claude_input_box` 와 **같은 뜻** — 윗행과 개행 없이 이어 붙이는 행 인덱스.
-      ⚠ 서버 `screen` 프레임의 `wrap`(=다음 행으로 넘어가는 행)과 한 칸 어긋난 규약이다 —
-      서버에서 부를 때는 `servermixin.screen_input_map` 이 바꿔 준다.
+    wrap: 서버 `screen` 프레임의 `wrap` **그대로** — 자동 줄바꿈으로 **다음 행으로 넘어가는**
+      행 인덱스(`model.render._last_wrap`). 행 `i` 가 들어 있으면 행 `i+1` 을 개행 없이 잇는다.
+      규약은 이 하나다(`claude_input_box` · 러스트 `proto::prompt_box::input_text` 도 같다).
     cursor_xy: `(x, y)` 하드웨어 커서(패널 좌표). `x` 가 None 이면 행만 앵커로 쓰고 인덱스는
       안 낸다. None 이면 아래에서부터 앵커를 찾는다(`claude_input_box` 와 같다).
     reverse_cursor: 커서가 박스 밖(또는 모름)일 때 박스 안의 **유일한 역상 셀**을 커서로
@@ -1425,11 +1425,15 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
         else:
             # 연속 줄: 첫 줄 아래 정렬용 들여쓰기(indent 칸까지)를 떼고 잇는다. 그 이상의
             # 들여쓰기는 사용자가 친 것이므로 보존한다(붙여넣은 코드 블록 등). soft-wrap
-            # (wrap 집합)은 개행 없이, 하드 개행(Shift+Enter)은 "\n" 으로 잇는다.
+            # (윗행이 wrap 집합 = 윗행이 이 행으로 넘어왔다)은 개행 없이, 하드 개행
+            # (Shift+Enter)은 "\n" 으로 잇는다.
+            # ★ 묻는 것은 **윗행**이다(pytmux-852): 서버 `wrap` 은 「다음 행으로 넘어가는
+            # 행」이다. 종전엔 `ri in wrap`(이 행이 윗행에 붙는다)으로 읽어, 서버 값을 그대로
+            # 받는 두 클라에서 넘어간 줄 다음에 개행이 끼고 엉뚱한 줄이 붙었다.
             p = s
             while p - s < indent and p < e and line[p] == " ":
                 p += 1
-            if ri not in wrap:
+            if ri - 1 not in wrap:
                 clusters.append("\n")
                 cells.append((prev[0], prev[1], 0))
         first = len(clusters)
@@ -1482,13 +1486,14 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
 def claude_input_box(lines, wrap=(), cursor_y=None):
     """패널 화면 행 문자열 목록에서 라이브 입력박스의 현재 텍스트를 추출(best-effort).
 
-    lines: 패널 콘텐츠 행 문자열(위→아래). wrap: soft-wrap 연속원 행 인덱스 집합 —
-    그 행은 윗행과 **개행 없이** 이어 붙인다(자동 줄바꿈이라 한 논리 줄). cursor_y:
-    하드웨어 커서 행(있으면 그 행이 입력박스 안이므로 앵커로 쓴다). 반환: 입력 텍스트
-    (빈 박스면 ""), 입력박스를 못 찾으면 None.
+    lines: 패널 콘텐츠 행 문자열(위→아래). wrap: 서버 `screen` 프레임의 `wrap` 그대로 —
+    자동 줄바꿈으로 **다음 행으로 넘어가는** 행 인덱스 집합. 그 다음 행은 **개행 없이**
+    이어 붙인다(한 논리 줄). cursor_y: 하드웨어 커서 행(있으면 그 행이 입력박스 안이므로
+    앵커로 쓴다). 반환: 입력 텍스트(빈 박스면 ""), 입력박스를 못 찾으면 None.
 
     `claude_input_map` 의 얇은 껍질이다(pytmux-852) — 커서 열을 안 주므로 줄 끝 공백
-    복원도 커서 인덱스도 없고, 글은 종전과 글자 단위로 같다."""
+    복원도 커서 인덱스도 없다. ⚠ wrap 규약은 pytmux-852 에서 서버 규약으로 고쳤다 — 종전엔
+    「윗행에 붙는 행」으로 읽어 서버 값과 한 칸 어긋났다."""
     return claude_input_map(
         lines, wrap, None if cursor_y is None else (None, cursor_y)).text
 

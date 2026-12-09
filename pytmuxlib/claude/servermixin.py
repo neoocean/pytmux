@@ -91,19 +91,26 @@ def screen_input_map(screen, *, reverse_cursor=False):
     - 행은 **셀 객체**(`screen.buffer[y][x]`)로 넘긴다 — 폭 2 글자의 연속 칸(`""`)이 격자에서
       곧장 오므로 열이 정확하고, `reverse_cursor` 가 볼 `.reverse` 도 함께 간다.
     - `wrap` 은 화면 줄의 soft-wrap 태그(`.wrapped` + 마지막 칸이 아직 참 — `model.render`
-      와 같은 판정)에서 짓되 **한 칸 내려** 준다: 태그는 「다음 줄로 넘어가는 줄」이고
-      `claude_input_map` 의 `wrap` 은 「윗줄에 이어 붙는 줄」이다.
+      와 같은 판정)를 그대로 준다 — 「다음 줄로 넘어가는 줄」이고 `claude_input_map` 의
+      규약도 그것이다.
     - 커서가 숨김(DECTCEM off)이면 열을 안 준다 — 행은 앵커로만 쓰고 인덱스는 `cursor_off`.
       숨긴 커서의 자리가 입력 위치라는 근거가 없다."""
     cols, n = screen.columns, screen.lines
     buf = screen.buffer
     rows = [[buf[y][x] for x in range(cols)] for y in range(n)]
-    last = cols - 1
-    wrap = [y + 1 for y in range(n - 1)
-            if getattr(buf[y], "wrapped", False) and buf[y][last].data != " "]
     cur = screen.cursor
     xy = (None if cur.hidden else cur.x, cur.y)
-    return claude_input_map(rows, wrap, xy, reverse_cursor=reverse_cursor)
+    return claude_input_map(rows, screen_wrap_rows(screen), xy,
+                            reverse_cursor=reverse_cursor)
+
+
+def screen_wrap_rows(screen) -> list:
+    """화면 줄 중 자동 줄바꿈으로 **다음 줄로 넘어가는** 줄의 인덱스 — `model.render` 의
+    `_last_wrap` 과 같은 판정(태그 + 마지막 칸이 아직 참)이고, 입력박스 파서의 `wrap`
+    규약 그대로다(pytmux-852)."""
+    buf, last = screen.buffer, screen.columns - 1
+    return [y for y in range(screen.lines - 1)
+            if getattr(buf[y], "wrapped", False) and buf[y][last].data != " "]
 
 
 # Claude 헤더 행 예약(#1)을 풀기 전, 패널이 연속으로 non-Claude 로 보여야 하는
@@ -1135,9 +1142,10 @@ class ServerClaudeMixin:
         try:
             lines = screen_text(p.screen).split("\n")
             cy = p.screen.cursor.y
+            wrap = screen_wrap_rows(p.screen)   # pytmux-852: 종전엔 () — 넘어간 줄이 개행으로 갈렸다
         except Exception:
             return None
-        return claude_input_box(lines, (), cy)
+        return claude_input_box(lines, wrap, cy)
 
     def _claude_composer_map(self, p, *, reverse_cursor=False):
         """`_claude_composer_text` 의 **셀 지도판**(pytmux-852) — 글 + 셀 지도 + 커서 인덱스 +

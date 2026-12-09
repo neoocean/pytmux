@@ -83,7 +83,9 @@ SYNTHETIC = [
         # soft-wrap 은 **개행 없이** 이어 붙는다 — 하드 개행과 갈리는 유일한 자리다.
         "name": "현행 UI · soft-wrap 은 개행 없이 잇는다",
         "lines": ["────────────", "❯ 앞부분", "  뒤부분", "────────────"],
-        "wrap": [2],
+        # `wrap` 은 서버 `screen` 프레임 규약 — **다음 행으로 넘어가는** 행(여기서는 1)이다
+        # (pytmux-852: 종전엔 「윗줄에 붙는 행」= 2 로 적어 서버 값과 한 칸 어긋났다).
+        "wrap": [1],
         "cursor": 1,
     },
     {
@@ -186,6 +188,28 @@ def _live_sample(here):
              "lines": cap["lines"], "wrap": cap["wrap"], "cursor": cap["cursor"]}]
 
 
+#: 서버 렌더 길 표본의 이름과 **손으로 적은** 기대 글 — 정본에 맡기지 않는다(pytmux-852).
+#: 정본과 우리가 **같이** 틀리면 대조만으로는 초록이다(실제로 그랬다: 둘 다 `wrap` 을
+#: 「윗줄에 붙는 행」으로 읽어 서버 값과 한 칸 어긋나 있었다). 그래서 이 표본은 생성 때도
+#: 러스트 시험(`server_render_wrap_joins_in_one_line`)에서도 이 글과 맞춰 본다.
+SERVER_WRAP_NAME = "서버 렌더 길 · 오토랩으로 넘어간 프롬프트(model.render._last_wrap)"
+SERVER_WRAP_TEXT = "abcdefghijk"
+
+
+def _server_render_sample(root):
+    """**실제 서버 렌더 길**로 뽑은 soft-wrap 표본 — `Pane.feed` 로 10칸 폭 화면에 긴
+    프롬프트를 그리고 `Pane.render` 가 내는 행과 `_last_wrap`(클라에 `screen` 프레임
+    `wrap` 으로 그대로 가는 값)을 담는다."""
+    from pytmuxlib.model import Pane
+    pane = Pane(0, -1, 10, 5)
+    pane.feed("\x1b[H─────────\r\n ❯\xa0abcdefghijk\r\n─────────\r\n"
+              "? help\x1b[3;5H".encode("utf-8"))   # footer 는 폭 안에(넘치면 화면이 스크롤)
+    rows, cursor = pane.render(True)
+    return {"name": SERVER_WRAP_NAME,
+            "lines": ["".join(seg[0] for seg in row) for row in rows],
+            "wrap": list(pane._last_wrap), "cursor": cursor[1]}
+
+
 def _screen_samples(root):
     """실제 Claude 화면 표본. 커서 행은 **프롬프트 마커 줄**로 잡는다(라이브에서 커서가
     거기 있다). 마커가 없으면 `None` 으로 두고 정본의 앵커 탐색을 그대로 태운다."""
@@ -222,9 +246,13 @@ def main():
     canonical = _load_canonical(root)
 
     cases = []
-    for sample in _screen_samples(root) + _live_sample(here) + SYNTHETIC:
+    for sample in (_screen_samples(root) + _live_sample(here) + SYNTHETIC
+                   + [_server_render_sample(root)]):
         expected = canonical.claude_input_box(
             sample["lines"], tuple(sample["wrap"]), sample["cursor"])
+        if sample["name"] == SERVER_WRAP_NAME and expected != SERVER_WRAP_TEXT:
+            sys.exit(f"정본이 서버 렌더 길의 soft-wrap 을 못 잇는다: {expected!r} "
+                     f"(기대 {SERVER_WRAP_TEXT!r}) — wrap 규약이 서버와 어긋났다(pytmux-852)")
         cases.append({
             "name": sample["name"],
             "lines": sample["lines"],

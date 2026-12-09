@@ -233,9 +233,13 @@ fn box_bounds(lines: &[String], cursor_y: usize) -> (Option<usize>, Option<usize
 
 /// 패널 화면 행에서 **라이브 입력박스의 지금 텍스트**를 뽑는다(best-effort).
 ///
-/// `wrap` 은 **윗줄과 개행 없이 이어지는**(자동 줄바꿈) 행 인덱스다 — 서버가 `screen`
-/// 프레임에 실어 보낸다. 하드 개행(`Shift+Enter`)과 갈리는 유일한 자리이므로 이 값이
-/// 없으면 붙여넣은 코드 블록이 통째로 한 줄이 된다.
+/// `wrap` 은 서버가 `screen` 프레임에 실어 보내는 값 **그대로**다 — 자동 줄바꿈으로
+/// **다음 행으로 넘어가는** 행 인덱스(서버 `model.render._last_wrap`). 행 `i` 가 들어
+/// 있으면 행 `i+1` 을 개행 없이 잇는다. 하드 개행(`Shift+Enter`)과 갈리는 유일한
+/// 자리다.
+///
+/// ★ 종전에는 「윗줄에 이어 붙는 행」으로 읽었다(정본도 같았다) — 서버 값과 한 칸
+/// 어긋나 넘어간 자리에 개행이 끼었다(pytmux-852). 지금은 정본과 함께 서버 규약 하나다.
 ///
 /// 반환값 세 가지의 뜻은 모듈 문서 참조.
 pub fn input_text(lines: &[String], wrap: &[usize], cursor_y: Option<usize>) -> Option<String> {
@@ -291,7 +295,8 @@ pub fn input_text(lines: &[String], wrap: &[usize], cursor_y: Option<usize>) -> 
         }
         let body: String = chars[j..].iter().collect();
         let body = body.trim_end();
-        parts.push(if wrap.contains(&ri) {
+        // 묻는 것은 **윗행**이다 — 윗행이 이 행으로 넘어왔으면 개행 없이 잇는다.
+        parts.push(if ri > 0 && wrap.contains(&(ri - 1)) {
             body.to_owned()
         } else {
             format!("\n{body}")
