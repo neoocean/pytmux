@@ -56,7 +56,7 @@ from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual,
                      normalize_binding_key, set_config_option,
                      textual_key_to_tmux)
 from .protocol import (CLIENT_CAPS, MIN_H, MIN_W, PROTO_VERSION,
-                       read_msg, write_msg)
+                       parse_server_caps, read_msg, write_msg)
 from .clientconn import (  # noqa: F401  (PytmuxApp 믹스인 — 4-1 파일 분할)
     _NetReconnectMixin, _RestartVersionMixin)
 from .clientcmd import _CommandMixin  # noqa: F401
@@ -1027,6 +1027,12 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # coalesce_repaints·nest_auto_attach·vt_parser(전역) + auto_rename·
             # border_status·monitor_activity·monitor_bell(활성 윈도우/탭).
             self.server_opts = {}
+            # 서버가 아는 action·능력(pytmux-865 `server_caps` · protocol.py «서버 능력 광고»).
+            # None = 이 연결에서 광고를 못 들었다 = 옛 서버 — `server_knows` 가 전부 False 다.
+            # `_caps_first` = 다음에 오는 프레임이 이 연결의 첫 프레임인가(광고는 그때만 믿는다).
+            # 둘 다 hello 를 보낼 때마다 `_hello_msg` 가 다시 세운다.
+            self.server_caps = None
+            self._caps_first = False
             # Claude Code 클릭존 상태(pane_claude·_perm_zone·_remote_zone)는
             # `claude.init_client` 가 위 `init_state` 에서 세운다.
             self._close_focus = False   # ESC 모드 닫기 [x] 버튼 포커스(#31 동선)
@@ -1725,6 +1731,14 @@ def build_client_app(sock_path: str, config: dict | None = None,
 
         def _dispatch(self, msg):
             t = msg.get("t")
+            # 서버 능력 광고(pytmux-865)는 **연결의 첫 프레임일 때만** 받는다 — 그 자리여야 hello 를
+            # 받은 그 서버의 것이다(옛 중간 서버가 흘린 상류의 광고를 우리 서버 것으로 안 읽게 ·
+            # protocol.py «서버 능력 광고»). 첫 프레임이 아니면 그냥 버린다.
+            first, self._caps_first = getattr(self, "_caps_first", False), False
+            if t == "server_caps":
+                if first:
+                    self.server_caps = parse_server_caps(msg)
+                return
             if t == "layout":
                 prev_active = self.layout.get("active")
                 msg = _sane_layout(msg)       # 검수 2026-09-04 S2 — 기하를 믿기 전에

@@ -1826,6 +1826,13 @@ pub struct SessionState {
     content_tabs: Vec<Option<String>>,
     /// kitty 그림 배치·바이트(pytmux-793 S2). `img` 를 광고했을 때만 찬다.
     images: crate::images::ImageStore,
+    /// 서버가 아는 action·능력(pytmux-865 · [`crate::server_caps`]). `None` = 이 연결에서 광고를
+    /// 못 들었다 = 옛 서버 — [`server_knows`](Self::server_knows) 가 전부 `false` 다.
+    server_caps: Option<crate::server_caps::ServerCaps>,
+    /// 이 연결의 첫 프레임을 이미 봤나 — 광고는 첫 프레임일 때만 믿는다. 기본값(`false`)이
+    /// «아직 못 봤다» 라 새 상태는 그대로 첫 연결을 맞는다. 재접속은
+    /// [`forget_server_caps`](Self::forget_server_caps) 가 되돌린다.
+    caps_window_closed: bool,
 }
 
 /// 콘텐츠 패널 하나의 클라 쪽 상태.
@@ -1853,6 +1860,13 @@ impl SessionState {
     /// 반환값으로 다시 그릴지 정한다 — 서버는 조용할 때도 `pong` 같은 것을 보내므로
     /// 모든 메시지에 repaint 를 걸면 낭비다.
     pub fn apply(&mut self, msg: ServerMessage) -> bool {
+        // 서버 능력 광고(pytmux-865)는 화면이 아니다 — 첫 프레임 판정만 하고 끝낸다. 다른 메시지도
+        // 이 문을 지나며 «첫 프레임» 창을 닫는다(뷰가 apply 앞에서 가로채는 메시지는 뷰가 먼저
+        // [`observe_frame`](Self::observe_frame) 을 부른다 — 두 번 불러도 같다).
+        self.observe_frame(&msg);
+        if matches!(msg, ServerMessage::ServerCaps(_)) {
+            return false;
+        }
         // ★ 탭 전환 붙잡기 — 다른 패널 묶음의 `layout` 이 오면 그 뒤의 화면 메시지를 바로
         //   먹이지 않고 모은다. 화면에는 **옛 탭이 그대로** 남고, 뷰가 새 탭의 다시 그리기가
         //   잦아들었다고 볼 때 한꺼번에 먹여 한 프레임으로 바꾼다(`release_hold`).
@@ -3266,6 +3280,43 @@ impl SessionState {
     }
 
     /// 같은 회신의 날 값 — 버전 판이 서버 줄과 클라 줄을 나눠 적을 때 쓴다.
+    /// 지금 붙은 서버가 `name`(action 이름 또는 능력 낱말)을 아는가(pytmux-865).
+    ///
+    /// 서버가 광고를 안 했으면(옛 서버) 무엇이든 `false` 다 — 새 action 을 보내는 조작은 이것으로
+    /// 먼저 묻고 `false` 면 **종전 거동**으로 떨어진다. 정본 = `clientconn.server_knows`.
+    pub fn server_knows(&self, name: &str) -> bool {
+        self.server_caps.as_ref().is_some_and(|caps| caps.knows(name))
+    }
+
+    /// 들은 서버 광고(진단·시험). `None` = 못 들음.
+    pub fn server_caps(&self) -> Option<&crate::server_caps::ServerCaps> {
+        self.server_caps.as_ref()
+    }
+
+    /// 서버 프레임 하나를 «첫 프레임» 판정에 먹인다 — 연결의 첫 프레임이 `server_caps` 면 담는다.
+    /// 그 뒤로 오는 `server_caps`(옛 중간 서버가 흘린 상류의 것일 수 있다)는 버린다.
+    /// 담았으면 `true`. [`apply`](Self::apply) 가 스스로 부르므로 apply 를 지나는 메시지는 따로
+    /// 부를 필요가 없다 — apply 앞에서 가로채는 뷰만 부른다(두 번 불러도 결과가 같다).
+    pub fn observe_frame(&mut self, msg: &ServerMessage) -> bool {
+        if std::mem::replace(&mut self.caps_window_closed, true) {
+            return false;
+        }
+        match msg {
+            ServerMessage::ServerCaps(caps) => {
+                self.server_caps = Some(caps.clone());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// 새 연결 — 들은 서버 광고를 버리고 다음 첫 프레임을 다시 기다린다(재시작한 서버는 다른
+    /// 판일 수 있다). 정본은 hello 를 지을 때 같은 일을 한다(`clientconn._hello_msg`).
+    pub fn forget_server_caps(&mut self) {
+        self.server_caps = None;
+        self.caps_window_closed = false;
+    }
+
     pub fn version_reply(&self) -> Option<&VersionReply> {
         self.version_reply.as_ref()
     }

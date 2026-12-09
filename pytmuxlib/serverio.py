@@ -25,7 +25,7 @@ from . import serveralert
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session, highlight_segs
 from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
-                       MAX_W, MIN_H, MIN_W, PROTO_VERSION,
+                       MAX_W, MIN_H, MIN_W, PROTO_VERSION, SERVER_CAPS, SERVER_DIRECT_ACTIONS,
                        clamp_dim, frame_msg, read_msg, write_frames, write_msg)
 from .servercmd import DYNAMIC, FULL, HANDLED, _CMD_TABLE
 from .serverremote import _REMOTE_BLOCK_ACTIONS, _REMOTE_RELAY_ACTIONS
@@ -89,6 +89,25 @@ _MAX_PREAUTH_CONNS = 128
 # hello 의 `caps`(클라 능력 광고) 개수 상한. 정상 클라는 한두 개다 — 상한은 상대가
 # 프레임 상한(MAX_FRAME)까지 채운 목록을 서버가 집합으로 들고 있지 않게 한다.
 _MAX_CAPS = 64
+# `_handle_cmd` 가 `_CMD_TABLE` 을 보기 **전에** 직접 받고 돌아가는 action(페더레이션 진입/해제 ·
+# 원격 새 탭). 표에 줄이 없으므로 서버 능력 광고(`server_caps_msg`)에 따로 더한다 — 빠뜨리면 새
+# 클라가 «이 서버는 remote_attach 를 모른다» 로 읽는다. `_handle_cmd` 에 action 이름을 직접 비교하는
+# 갈래를 더하면 여기도 더한다(`tests/test_server_caps.py` 가 소스를 긁어 표 ∪ 이 목록에 다 있는지 잰다).
+# 값 정본은 스펙 `pytmuxlib/spec/server_caps.json` 의 `direct_actions`(`protocol.SERVER_DIRECT_ACTIONS`).
+_DIRECT_ACTIONS = SERVER_DIRECT_ACTIONS
+
+
+def server_caps_msg() -> dict:
+    """서버 능력 광고 한 통(pytmux-865 · 와이어 계약 = `protocol.py` 의 «서버 능력 광고» 주석).
+
+    `actions` 는 손으로 적지 않는다 — 지금 `_CMD_TABLE` 과 `_DIRECT_ACTIONS` 에서 뽑는다(이름순 —
+    같은 서버면 같은 바이트). hello 한 번에 한 통이라 매번 지어도 싸다(캐시하면 늦게 등록된 줄을
+    놓칠 길만 생긴다)."""
+    return {"t": "server_caps",
+            "actions": sorted(set(_CMD_TABLE) | set(_DIRECT_ACTIONS)),
+            "caps": sorted(SERVER_CAPS)}
+
+
 # 셀 픽셀 크기(`cw`·`ch` — pytmux-793 S2)의 상한. 장치 픽셀이라 고배율 화면의 큰 글꼴도 수십 대다.
 _MAX_CELL_PX = 512
 
@@ -820,6 +839,11 @@ class ServerIOMixin:
                 await self._send_full(c)
             except Exception:
                 self._log_error("send_full(remirror)")
+
+    async def _advertise_server_caps(self, c: ClientConn) -> bool:
+        """hello 직후 첫 프레임 — 서버가 아는 action·능력(pytmux-865 · `server_caps_msg`).
+        시험은 이 메서드를 무동작으로 바꿔 «광고를 안 하는 옛 서버» 를 흉내 낸다."""
+        return await self._send_to(c, server_caps_msg())
 
     async def _send_to(self, c: ClientConn, obj) -> bool:
         """단일 클라에 메시지 1건을 c.write_lock 하에 송신한다(H-1 확장). flush 루프의
@@ -2321,6 +2345,10 @@ class ServerIOMixin:
                        if isinstance(caps, list) else set())
         # 셀 픽셀 크기(pytmux-793 S2) — 그림을 그리는 클라(GUI)만 싣는다. 없으면 None.
         client.cell_px = _cell_px_of(first)
+        # 서버 능력 광고(pytmux-865) — **이 연결의 첫 프레임**이다. 클라는 첫 프레임일 때만 믿으므로
+        # (protocol.py «서버 능력 광고») 아래에서 이 클라를 `self.clients` 에 넣기 **전에** 보낸다 —
+        # 넣고 나면 방송·flush 가 먼저 끼어들 수 있다. 실패(끊긴 연결)는 다음 읽기의 EOF 가 정리한다.
+        await self._advertise_server_caps(client)
         # 주의: append + 초기 _send_full 을 try 안에 둔다. 예전엔 try 밖이라
         # _send_full 이 한 번 터지면 ① 클라가 self.clients 에 남아 누수되고
         # ② 화면이 일부만 그려진 채 연결이 끊겨 클라가 즉시 종료, ③ 트레이스백도

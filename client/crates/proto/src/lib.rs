@@ -55,6 +55,7 @@ pub mod prompt_bar;
 /// 스펙 화면 줄의 **의미 태그 → 색**(pytmux-11·12 A).
 pub mod rowtag;
 pub mod rtt;
+pub mod server_caps;
 pub mod session;
 pub mod supervise;
 pub mod info;

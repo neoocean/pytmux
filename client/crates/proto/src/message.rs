@@ -319,6 +319,10 @@ pub enum ServerMessage {
         #[serde(default)]
         stats: crate::diag::ServerStats,
     },
+    /// 서버가 아는 action·능력 낱말(pytmux-865) — hello 직후 **연결의 첫 프레임**으로 한 번 온다.
+    /// 옛 서버는 안 보낸다(그때는 «새것을 하나도 모른다»). 계약 = [`crate::server_caps`].
+    #[serde(rename = "server_caps")]
+    ServerCaps(crate::server_caps::ServerCaps),
     #[serde(rename = "ok")]
     Ok(serde_json::Value),
     #[serde(rename = "pong")]
@@ -405,6 +409,7 @@ impl ServerMessage {
             Self::ImgPlace { .. } => "img-place",
             Self::ImgData { .. } => "img-data",
             Self::RestartCheck { .. } => "restart_check",
+            Self::ServerCaps(_) => "server_caps",
             Self::Ok(_) => "ok",
             Self::Pong { .. } => "pong",
             // ★ 이 값이 로그에 보이면 **서버가 우리가 모르는 종류를 보내고 있다**는

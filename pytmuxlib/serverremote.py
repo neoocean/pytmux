@@ -32,7 +32,8 @@ import time
 
 from . import content as _content
 from . import featurecalls_life, ipc, sshwrap
-from .protocol import PROTO_VERSION, frame_msg, read_msg, write_frames, write_msg
+from .protocol import (PROTO_VERSION, frame_msg, parse_server_caps, read_msg, write_frames,
+                       write_msg)
 
 
 class RemoteError(ConnectionError):
@@ -73,6 +74,12 @@ class RemoteLink:
         # 읽지 않고 latch 하는 이유: last_status 는 update() 라 한 번 온 boot_id 가
         # 이후 프레임에서 빠져도 남는다(F-C) — 그럼 "안 바뀐 것"으로 오인한다.
         self.boot_id: str | None = None
+        # 상류 서버가 아는 action·능력(pytmux-865 `server_caps` · protocol.py «서버 능력 광고»).
+        # None = 아직 못 들음(옛 상류 · 또는 hello 직후). 상류의 광고는 **흡수만** 하고 보는 클라에
+        # 흘리지 않는다 — 흘리면 그 클라가 자기 서버(우리)의 능력을 상류의 것으로 덮는다.
+        # ⚠ 지금은 담아 두기만 한다: 원격 보기 중 릴레이하는 action 을 상류가 아는지 이것으로
+        # 가르는 일(그리고 보는 클라에게 그 사실을 알리는 일)은 아직 없다(pytmux-865 미검증).
+        self.server_caps: frozenset | None = None
         # 캐스케이드(2단) 탭에 우리가 발급한 **합성 안정 키** — 상류 키(_win_key) →
         # 음수 id. 우리 status 의 windows 에는 로컬 탭(양수 Tab.wid)과 이 링크의 원격
         # 탭(_remote_tabs)이 **함께** 실리는데, 원격 탭엔 wid 가 없어 하류가 위치값
@@ -1412,6 +1419,11 @@ class ServerRemoteMixin:
                     # 무한 재연결 churn(L1)이었다. 링크는 유지한다.
                     continue
                 t = msg.get("t")
+                if t == "server_caps":
+                    # 상류의 능력 광고(pytmux-865) — 링크에 담고 **흘리지 않는다**(RemoteLink
+                    # .server_caps 주석). _relay_frame_ok 는 미지 t 를 통과시키므로 여기서 막는다.
+                    link.server_caps = parse_server_caps(msg)
+                    continue
                 if t == "pong":
                     # keepalive ping(_remote_ping_loop)의 회신 — RTT 관심 없음.
                     # 소비만 하고 보는 클라에 릴레이하지 않는다(_relay_frame_ok 는

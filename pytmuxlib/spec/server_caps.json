@@ -1,0 +1,10 @@
+{
+ "_comment": "서버 능력 광고(server_caps · pytmux-865)의 손 몫. 와이어 계약 = pytmuxlib/protocol.py «서버 능력 광고». 광고의 actions 는 명령표(surface_tables.json 의 command_dispositions = servercmd._CMD_TABLE) ∪ direct_actions 이고, caps 는 action 이 아닌 능력 낱말이다. 정본 protocol.SERVER_CAPS · protocol.SERVER_DIRECT_ACTIONS 가 이 파일을 읽는다.",
+ "type": "server_caps",
+ "direct_actions": [
+  "remote_attach",
+  "remote_detach",
+  "remote_new_window"
+ ],
+ "caps": []
+}

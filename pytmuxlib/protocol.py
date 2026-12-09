@@ -135,6 +135,75 @@ PROTO_VERSION = 1
 #       그림을 보내고 아무도 안 그리는 유령 그림이 된다(설계 §3-9). Rust GUI 만 광고한다.
 CLIENT_CAPS = ("cwd", "clipboard", "alert")
 
+# ── 서버 능력 광고(server_caps · pytmux/pytmux-865) — 위 `CLIENT_CAPS` 의 **반대 방향** ──
+# 클라 → 서버 광고(hello `caps`)는 있었지만 서버 → 클라는 없었다. 그런데 `servercmd._CMD_TABLE`
+# 에 없는 action 은 서버가 **조용히 버린다** — 새 클라가 새 action(계획: 한/영 자동 전환의
+# `ime-fix` · Claude 프롬프트 직접 편집 `prompt_edit`)을 옛 서버에 보내면 사용자의 키(예: Space)가
+# 소리 없이 사라진다. 그래서 서버가 «내가 아는 것» 을 한 번 알린다:
+#
+#   {"t": "server_caps", "actions": [...], "caps": [...]}
+#
+#   · 언제   hello 를 받은 **직후, 다른 어떤 프레임보다 먼저** 한 번(`serverio.server_caps_msg`).
+#            연결당 한 번이다 — status 처럼 매 full 마다 싣지 않는다(목록이 2KB 쯤이라).
+#   · actions  서버가 받는 action 이름 전부 = `_CMD_TABLE` ∪ `_handle_cmd` 가 표 앞에서 직접 받는
+#            것(`serverio._DIRECT_ACTIONS`). **손으로 적지 않는다** — 표에서 뽑는다. 그래서 새
+#            action 을 표에 더하면 광고에 저절로 실린다.
+#   · caps   action 이 아닌 능력 낱말(새 메시지 종류·칸의 새 뜻 등) — 아래 `SERVER_CAPS`. 지금은
+#            비어 있다. action 이름과 **한 이름공간**이다(겹치지 않게 시험이 잰다).
+#
+# 클라는 이 둘을 합친 집합 하나로 `server_knows(이름)` 한 가지만 묻는다(정본
+# `clientconn.server_knows` · Rust `proto::SessionState::server_knows`).
+#
+# ⛔ **없으면 «옛 서버 — 새것은 하나도 모른다»** 다. 이 프레임을 안 보내는 옛 서버에서
+# `server_knows` 는 모든 이름에 False 다 — 새 조작은 거기서 **새 action 을 보내지 말고 종전
+# 거동**(예: 키를 그대로 패널로)을 해야 한다. 옛 클라는 모르는 `t` 를 버린다(정본 `_dispatch` →
+# 기능 훅 → 아무도 안 집음 · Rust `ServerMessage::Unknown`) — 그래서 PROTO_VERSION 범프가 필요 없다.
+#
+# ⛔ **연결의 첫 프레임일 때만 믿는다.** 그 연결이 hello 를 보낸 그 서버의 것이라는 보증이 그
+# 자리뿐이다 — 판이 옛 중간 서버(페더레이션)는 상류의 이 프레임을 모르는 `t` 로 보고 보는
+# 클라에게 그대로 흘릴 수 있는데(`serverremote._relay_frame_ok` 는 미지 t 를 통과시킨다), 그걸
+# 받아들이면 로컬 서버의 능력이 상류의 것으로 바뀐다. 새 서버는 상류의 것을 흡수만 하고
+# 안 흘린다(`serverremote._remote_reader` → `RemoteLink.server_caps`).
+# 재접속(hello 를 새로 보낸 연결)마다 들은 것을 버리고 다시 듣는다 — 재시작한 서버는 다른 판일 수 있다.
+#
+# 손 몫(`caps` 와 표 앞 직접 action)의 값 정본은 언어 중립 스펙 `pytmuxlib/spec/server_caps.json` 이다
+# (pytmux-779 결 — GUI 픽스처 생성기가 정본 import 없이 같은 값을 읽는다).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spec", "server_caps.json"),
+          encoding="utf-8") as _fh:
+    _SERVER_CAPS_SPEC = json.load(_fh)
+SERVER_CAPS: tuple = tuple(_SERVER_CAPS_SPEC["caps"])
+# `serverio._handle_cmd` 가 `_CMD_TABLE` 을 보기 **전에** 직접 받고 돌아가는 action(페더레이션
+# 진입/해제 · 원격 새 탭). 표에 줄이 없으므로 광고에 따로 더한다(`serverio.server_caps_msg`).
+SERVER_DIRECT_ACTIONS: tuple = tuple(_SERVER_CAPS_SPEC["direct_actions"])
+
+# 클라가 받아들이는 광고 낱말 수의 상한 — 정상 서버는 action 백수십 개다. 상대가 보낸 큰 목록을
+# 통째로 들고 있지 않기 위한 것(hello `caps` 의 `_MAX_CAPS` 와 같은 부류).
+SERVER_CAPS_MAX = 4096
+
+
+def parse_server_caps(msg) -> frozenset:
+    """`server_caps` 프레임 → 서버가 아는 이름의 집합(actions ∪ caps).
+
+    상대가 준 값이라 모양을 믿지 않는다: 목록이 아니면 빈 것, 문자열이 아닌 항목은 버리고,
+    `SERVER_CAPS_MAX` 를 넘는 꼬리는 자른다. 예외를 내지 않는다(리더 보호)."""
+    if not isinstance(msg, dict):
+        return frozenset()
+    out = set()
+    for key in ("actions", "caps"):
+        items = msg.get(key)
+        if not isinstance(items, list):
+            continue
+        for item in items[:SERVER_CAPS_MAX]:
+            if isinstance(item, str):
+                out.add(item)
+    return frozenset(out)
+
+
+def server_caps_known(caps, name) -> bool:
+    """`server_knows` 의 판정 한 줄 — `caps` 가 None(= 이 연결에서 광고를 못 들음 = 옛 서버)
+    이면 무엇이든 False 다."""
+    return caps is not None and name in caps
+
 
 async def read_msg(reader: asyncio.StreamReader, max_frame: int = MAX_FRAME):
     """길이-프리픽스(4바이트 빅엔디언) + JSON 한 프레임을 읽는다. EOF·비정상 프레임이면

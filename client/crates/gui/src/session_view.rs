@@ -6566,6 +6566,12 @@ impl SessionView {
         let size = self.size.reported();
         for event in self.supervisor.pump(&mut self.link, size) {
             arrived += 1;
+            // 서버 능력 광고(pytmux-865)는 **연결의 첫 프레임**일 때만 믿는다 — 아래에서 apply 앞에
+            // 가로채는 메시지(상태 포커스·미리보기·pong …)도 그 «첫 프레임» 창을 닫아야 하므로
+            // 갈래를 가르기 전에 먼저 먹인다(apply 가 또 불러도 결과가 같다).
+            if let Happening::Message(msg) = &event {
+                self.state.observe_frame(msg);
+            }
             match event {
                 // 상류 트랜스크립트 꼬리는 상태 누적기가 아니라 여기서 받는다 — 이건
                 // 화면 상태가 아니라 **패널마다 따로 파싱해 두는 원문**이다.
@@ -10948,6 +10954,8 @@ impl SessionView {
             }
             // 새 연결 — 연결에 매달린 사실은 다시 알려야 한다(pytmux-392).
             Happening::Reconnected => {
+                // 새 연결 — 들은 서버 능력은 그 연결 것이다(pytmux-865). 다음 첫 프레임을 다시 듣는다.
+                self.state.forget_server_caps();
                 // 재접속 hello(`ServerLink::attach_to`)에는 칸 픽셀 크기가 없다 — 다음 크기 보고가
                 // 같은 값이어도 다시 나가게 한다(pytmux-793 S2 · 서버는 그때까지 10×20 으로 센다).
                 self.size.forget();
