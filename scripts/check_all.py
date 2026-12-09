@@ -331,6 +331,18 @@ def steps():
             check=cargo_verdict,
             needs=lambda: None if have_cargo else "cargo 를 못 찾았다(PATH·~/.cargo/bin 둘 다)",
         ),
+        # 같은 계약의 **GUI 절반**(pytmux-858 «패널 입력 상태»). 세션 뷰는 `gui` 이진 안에 있어
+        # 위 스텝(`proto` 크레이트)에서 안 보인다 — 정본 답지를 창 이벤트로 눌러 대조하는 시험은
+        # 그 이진의 단위 시험이라 여기서 따로 돈다. 이름 거르개가 한 건도 못 잡으면
+        # `cargo_verdict` 가 「한 건도 안 돌았다」로 떨어뜨린다(시험 이름을 바꾸면 운다).
+        Step(
+            "상호작용 계약(패널 입력)",
+            ["cargo", "test", "-p", "gui", "--bin", "pytmux-gui", "pane_input_state"], CLIENT,
+            "Claude 프롬프트 선택이 선 동안 «제 것 아닌 키» 가 GUI 에서도 정본처럼 «선택 해제 +"
+            " 평소 길» 로 가나 — 정본 on_key 로 뽑은 답지를 창 이벤트로 눌러 잰다(pytmux-858)",
+            check=cargo_verdict,
+            needs=lambda: None if have_cargo else "cargo 를 못 찾았다(PATH·~/.cargo/bin 둘 다)",
+        ),
         Step(
             "화면 키 적합성",
             ["cargo", "test", "-p", "proto", "--test", "screen_key_conformance"], CLIENT,

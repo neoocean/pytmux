@@ -34,7 +34,9 @@ import harness  # noqa: F401 (경로 설정)
 #: 2026-12-09 · +1 = `gen_ime_autoswitch`(pytmux-866). ⚠ 래칫을 올린 유일한 예외다 — 옮길 «표»가
 #: 없다: 판정의 데이터는 처음부터 언어 중립 파일(`pytmuxlib/ime/data/*.txt`)이라 Rust 가 그대로 읽고,
 #: 그 생성기가 정본에 기대는 몫은 **순수 함수의 행동**(to_hangul·judge 의 답)뿐이다(사용자 승인 2026-12-09).
-CEILING = 47
+#: 2026-12-10 · +1 = `gen_pane_input_state`(pytmux-858). 두 번째 예외 — 이것도 옮길 «표»가 없다: 정본
+#: `on_key` 를 실제로 눌러 «선택 중 제 것 아닌 키» 의 반응을 뽑는 **행동 탐침**이다(사용자 승인 2026-12-10).
+CEILING = 48
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GEN = os.path.join(_ROOT, "client", "scripts")

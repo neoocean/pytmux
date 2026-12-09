@@ -1,0 +1,1173 @@
+{
+ "_comment": "생성물 — client/scripts/gen_pane_input_state.py 가 정본 on_key 를 실제로 불러 뽑는다(pytmux-858). 손으로 고치지 말 것.",
+ "pane": 1,
+ "size": [
+  80,
+  8
+ ],
+ "settings": {
+  "select": "on",
+  "ctrl_a": "select-all"
+ },
+ "server_caps": {
+  "actions": [
+   "prompt_sel"
+  ],
+  "caps": [
+   "prompt_edit"
+  ]
+ },
+ "states": {
+  "selecting": {
+   "label": "claude-prompt/선택 있음",
+   "lines": [
+    "● 이전 대답",
+    "",
+    "────────────────────────────────────────",
+    "❯ fix teh bug",
+    "────────────────────────────────────────",
+    "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   ],
+   "cursor": [
+    13,
+    3
+   ],
+   "psel": [
+    [
+     3,
+     2,
+     5
+    ]
+   ],
+   "engine": null
+  },
+  "idle": {
+   "label": "claude-prompt/선택 없음",
+   "lines": [
+    "● 이전 대답",
+    "",
+    "────────────────────────────────────────",
+    "❯ fix teh bug",
+    "────────────────────────────────────────",
+    "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   ],
+   "cursor": [
+    13,
+    3
+   ],
+   "psel": null,
+   "engine": "select"
+  },
+  "lossy": {
+   "label": "claude-prompt/선택 흉내 꺼짐(lossy)",
+   "lines": [
+    "● 이전 대답",
+    "",
+    "────────────────────────────────────────",
+    "❯ [Pasted text #1 +20 lines]",
+    "────────────────────────────────────────",
+    "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   ],
+   "cursor": [
+    29,
+    3
+   ],
+   "psel": null,
+   "engine": "refused:placeholder"
+  },
+  "vim": {
+   "label": "claude-prompt/선택 흉내 꺼짐(vim)",
+   "lines": [
+    "● 이전 대답",
+    "",
+    "────────────────────────────────────────",
+    "❯ fix teh bug",
+    "────────────────────────────────────────",
+    "  -- INSERT --"
+   ],
+   "cursor": [
+    13,
+    3
+   ],
+   "psel": null,
+   "engine": "refused:vim"
+  }
+ },
+ "keys": [
+  {
+   "key": "escape",
+   "keystroke": {
+    "key": "escape",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "esc 모드 진입"
+  },
+  {
+   "key": "grave_accent",
+   "keystroke": {
+    "key": "`",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "`",
+   "why": "esc 모드의 다른 입구"
+  },
+  {
+   "key": "left",
+   "keystroke": {
+    "key": "left",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "평범한 방향키"
+  },
+  {
+   "key": "right",
+   "keystroke": {
+    "key": "right",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "평범한 방향키"
+  },
+  {
+   "key": "up",
+   "keystroke": {
+    "key": "up",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "평범한 방향키"
+  },
+  {
+   "key": "down",
+   "keystroke": {
+    "key": "down",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "평범한 방향키"
+  },
+  {
+   "key": "home",
+   "keystroke": {
+    "key": "home",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "편집 키 번역(pytmux-851)을 지나는 키"
+  },
+  {
+   "key": "f10",
+   "keystroke": {
+    "key": "f10",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "메뉴"
+  },
+  {
+   "key": "f12",
+   "keystroke": {
+    "key": "f12",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "명령 프롬프트"
+  },
+  {
+   "key": "f5",
+   "keystroke": {
+    "key": "f5",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "아무도 안 먹는 F 키"
+  },
+  {
+   "key": "ctrl+b",
+   "keystroke": {
+    "key": "b",
+    "ctrl": true,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "프리픽스"
+  },
+  {
+   "key": "alt+1",
+   "keystroke": {
+    "key": "1",
+    "ctrl": false,
+    "alt": true,
+    "shift": false
+   },
+   "chars": "",
+   "why": "있는 탭 번호"
+  },
+  {
+   "key": "alt+9",
+   "keystroke": {
+    "key": "9",
+    "ctrl": false,
+    "alt": true,
+    "shift": false
+   },
+   "chars": "",
+   "why": "없는 탭 번호(깜빡임)"
+  },
+  {
+   "key": "x",
+   "keystroke": {
+    "key": "x",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "x",
+   "why": "글자"
+  },
+  {
+   "key": "한",
+   "keystroke": {
+    "key": "한",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "한",
+   "why": "한글 글자"
+  },
+  {
+   "key": "enter",
+   "keystroke": {
+    "key": "enter",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "제출"
+  },
+  {
+   "key": "backspace",
+   "keystroke": {
+    "key": "backspace",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "지우기"
+  },
+  {
+   "key": "tab",
+   "keystroke": {
+    "key": "tab",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "탭 키"
+  },
+  {
+   "key": "ctrl+c",
+   "keystroke": {
+    "key": "c",
+    "ctrl": true,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "선택이 있으면 복사 · 없으면 ^C"
+  },
+  {
+   "key": "ctrl+x",
+   "keystroke": {
+    "key": "x",
+    "ctrl": true,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "잘라내기 자리(M1 에서는 선택 문법 밖)"
+  },
+  {
+   "key": "ctrl+v",
+   "keystroke": {
+    "key": "v",
+    "ctrl": true,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "붙여넣기(크롬 키)"
+  },
+  {
+   "key": "ctrl+a",
+   "keystroke": {
+    "key": "a",
+    "ctrl": true,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "전체 선택(기본 select-all)"
+  },
+  {
+   "key": "shift+left",
+   "keystroke": {
+    "key": "left",
+    "ctrl": false,
+    "alt": false,
+    "shift": true
+   },
+   "chars": "",
+   "why": "선택 걸음"
+  },
+  {
+   "key": "shift+up",
+   "keystroke": {
+    "key": "up",
+    "ctrl": false,
+    "alt": false,
+    "shift": true
+   },
+   "chars": "",
+   "why": "선택 걸음(☠ 패널로 가면 effort 가 바뀐다)"
+  },
+  {
+   "key": "ctrl+shift+right",
+   "keystroke": {
+    "key": "right",
+    "ctrl": true,
+    "alt": false,
+    "shift": true
+   },
+   "chars": "",
+   "why": "단어 선택 걸음"
+  },
+  {
+   "key": "shift+end",
+   "keystroke": {
+    "key": "end",
+    "ctrl": false,
+    "alt": false,
+    "shift": true
+   },
+   "chars": "",
+   "why": "줄 끝 선택 걸음"
+  },
+  {
+   "key": "ctrl+shift+home",
+   "keystroke": {
+    "key": "home",
+    "ctrl": true,
+    "alt": false,
+    "shift": true
+   },
+   "chars": "",
+   "why": "처음까지 선택 걸음"
+  }
+ ],
+ "rows": [
+  {
+   "state": "selecting",
+   "key": "escape",
+   "effects": [
+    "clear",
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "grave_accent",
+   "effects": [
+    "clear",
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "left",
+   "effects": [
+    "clear",
+    "pane:1b5b44"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "right",
+   "effects": [
+    "clear",
+    "pane:1b5b43"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "up",
+   "effects": [
+    "clear",
+    "pane:1b5b41"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "down",
+   "effects": [
+    "clear",
+    "pane:1b5b42"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "home",
+   "effects": [
+    "clear",
+    "pane:01"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "f10",
+   "effects": [
+    "clear",
+    "screen:menu"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "f12",
+   "effects": [
+    "clear",
+    "screen:command"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "f5",
+   "effects": [
+    "clear",
+    "pane:1b5b31357e"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "ctrl+b",
+   "effects": [
+    "clear",
+    "mode:prefix"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "alt+1",
+   "effects": [
+    "clear",
+    "cmd:select_window"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "alt+9",
+   "effects": [
+    "clear",
+    "blink"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "x",
+   "effects": [
+    "clear",
+    "pane:78"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "한",
+   "effects": [
+    "clear",
+    "pane:ed959c"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "enter",
+   "effects": [
+    "clear",
+    "pane:0d"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "backspace",
+   "effects": [
+    "clear",
+    "pane:7f"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "tab",
+   "effects": [
+    "clear",
+    "pane:09"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "ctrl+c",
+   "effects": [
+    "sel:copy"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "ctrl+x",
+   "effects": [
+    "clear",
+    "pane:18"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "ctrl+v",
+   "effects": [
+    "clear",
+    "cmd:paste"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "ctrl+a",
+   "effects": [
+    "sel:select_all/01"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "shift+left",
+   "effects": [
+    "sel:left/1b5b313b3244"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "shift+up",
+   "effects": [
+    "sel:up/1b5b313b3241"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "ctrl+shift+right",
+   "effects": [
+    "sel:word_right/1b5b313b3643"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "shift+end",
+   "effects": [
+    "sel:line_end/1b5b313b3246"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "ctrl+shift+home",
+   "effects": [
+    "sel:start/1b5b313b3648"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "escape",
+   "effects": [
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "grave_accent",
+   "effects": [
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "left",
+   "effects": [
+    "pane:1b5b44"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "right",
+   "effects": [
+    "pane:1b5b43"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "up",
+   "effects": [
+    "pane:1b5b41"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "down",
+   "effects": [
+    "pane:1b5b42"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "home",
+   "effects": [
+    "pane:01"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "f10",
+   "effects": [
+    "screen:menu"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "f12",
+   "effects": [
+    "screen:command"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "f5",
+   "effects": [
+    "pane:1b5b31357e"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "ctrl+b",
+   "effects": [
+    "mode:prefix"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "alt+1",
+   "effects": [
+    "cmd:select_window"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "alt+9",
+   "effects": [
+    "blink"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "x",
+   "effects": [
+    "pane:78"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "한",
+   "effects": [
+    "pane:ed959c"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "enter",
+   "effects": [
+    "pane:0d"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "backspace",
+   "effects": [
+    "pane:7f"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "tab",
+   "effects": [
+    "pane:09"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "ctrl+c",
+   "effects": [
+    "pane:03"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "ctrl+x",
+   "effects": [
+    "pane:18"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "ctrl+v",
+   "effects": [
+    "cmd:paste"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "ctrl+a",
+   "effects": [
+    "sel:select_all/01"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "shift+left",
+   "effects": [
+    "sel:left/1b5b313b3244"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "shift+up",
+   "effects": [
+    "sel:up/1b5b313b3241"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "ctrl+shift+right",
+   "effects": [
+    "sel:word_right/1b5b313b3643"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "shift+end",
+   "effects": [
+    "sel:line_end/1b5b313b3246"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "ctrl+shift+home",
+   "effects": [
+    "sel:start/1b5b313b3648"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "escape",
+   "effects": [
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "grave_accent",
+   "effects": [
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "left",
+   "effects": [
+    "pane:1b5b44"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "right",
+   "effects": [
+    "pane:1b5b43"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "up",
+   "effects": [
+    "pane:1b5b41"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "down",
+   "effects": [
+    "pane:1b5b42"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "home",
+   "effects": [
+    "pane:01"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "f10",
+   "effects": [
+    "screen:menu"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "f12",
+   "effects": [
+    "screen:command"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "f5",
+   "effects": [
+    "pane:1b5b31357e"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "ctrl+b",
+   "effects": [
+    "mode:prefix"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "alt+1",
+   "effects": [
+    "cmd:select_window"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "alt+9",
+   "effects": [
+    "blink"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "x",
+   "effects": [
+    "pane:78"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "한",
+   "effects": [
+    "pane:ed959c"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "enter",
+   "effects": [
+    "pane:0d"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "backspace",
+   "effects": [
+    "pane:7f"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "tab",
+   "effects": [
+    "pane:09"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "ctrl+c",
+   "effects": [
+    "pane:03"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "ctrl+x",
+   "effects": [
+    "pane:18"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "ctrl+v",
+   "effects": [
+    "cmd:paste"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "ctrl+a",
+   "effects": [
+    "sel:select_all/01"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "shift+left",
+   "effects": [
+    "sel:left/1b5b313b3244"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "shift+up",
+   "effects": [
+    "sel:up/1b5b313b3241"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "ctrl+shift+right",
+   "effects": [
+    "sel:word_right/1b5b313b3643"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "shift+end",
+   "effects": [
+    "sel:line_end/1b5b313b3246"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "ctrl+shift+home",
+   "effects": [
+    "sel:start/1b5b313b3648"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "escape",
+   "effects": [
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "grave_accent",
+   "effects": [
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "left",
+   "effects": [
+    "pane:1b5b44"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "right",
+   "effects": [
+    "pane:1b5b43"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "up",
+   "effects": [
+    "pane:1b5b41"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "down",
+   "effects": [
+    "pane:1b5b42"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "home",
+   "effects": [
+    "pane:01"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "f10",
+   "effects": [
+    "screen:menu"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "f12",
+   "effects": [
+    "screen:command"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "f5",
+   "effects": [
+    "pane:1b5b31357e"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "ctrl+b",
+   "effects": [
+    "mode:prefix"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "alt+1",
+   "effects": [
+    "cmd:select_window"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "alt+9",
+   "effects": [
+    "blink"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "x",
+   "effects": [
+    "pane:78"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "한",
+   "effects": [
+    "pane:ed959c"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "enter",
+   "effects": [
+    "pane:0d"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "backspace",
+   "effects": [
+    "pane:7f"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "tab",
+   "effects": [
+    "pane:09"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "ctrl+c",
+   "effects": [
+    "pane:03"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "ctrl+x",
+   "effects": [
+    "pane:18"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "ctrl+v",
+   "effects": [
+    "cmd:paste"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "ctrl+a",
+   "effects": [
+    "sel:select_all/01"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "shift+left",
+   "effects": [
+    "sel:left/1b5b313b3244"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "shift+up",
+   "effects": [
+    "sel:up/1b5b313b3241"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "ctrl+shift+right",
+   "effects": [
+    "sel:word_right/1b5b313b3643"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "shift+end",
+   "effects": [
+    "sel:line_end/1b5b313b3246"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "ctrl+shift+home",
+   "effects": [
+    "sel:start/1b5b313b3648"
+   ]
+  }
+ ]
+}

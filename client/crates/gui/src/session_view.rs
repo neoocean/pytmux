@@ -1683,6 +1683,39 @@ impl SessionView {
         })
     }
 
+    /// 붙여넣기 조합(`ViewAction::PasteRequest`)을 받는다 — `read` 는 창 계층의 클립보드 읽기.
+    ///
+    /// GUI 에는 bracketed paste 를 대신 해 줄 바깥 터미널이 없다. 창 계층이 아는 클립보드를 읽어
+    /// 흘린다 — 마커를 감쌀지는 여전히 서버가 정한다. 무엇을 어떻게 붙일지는 **팔레트로 들어온 것과
+    /// 같은 함수**가 정한다(입구가 둘이어도 경로는 하나 — pytmux-159·363·364). 창 없이 부를 수 있게
+    /// 함수로 뺐다 — 상호작용 계약 «패널 입력 상태» 축(pytmux-858)이 창 이벤트 길 그대로 누른다.
+    pub(crate) fn paste_request(
+        &mut self,
+        entry: PasteEntry,
+        read: impl FnOnce() -> ClipboardContent,
+    ) -> bool {
+        match self.paste_route(entry) {
+            PasteRoute::Paste => {
+                // Claude 프롬프트 직접 선택(pytmux-853 · 858): `Ctrl+V` 는 정본에서 **평소 모드의 키**라
+                // `on_key` 평소 갈래 맨 앞의 `prompt_sel_release` 를 지난다 — 선택이 서 있으면 `clear`
+                // 가 붙여넣기보다 **먼저** 나간다. 우리는 이 조합을 창 계층에서 가로채 `handle_key` 를
+                // 안 지나므로 같은 자리를 여기서 지난다. 종전에는 서버가 붙여넣기 입력으로 선택을 풀어
+                // 주길 기대했는데, 클립보드가 비면 아무것도 안 나가 **선택이 남았다**(상호작용 계약
+                // «패널 입력 상태» 축의 첫 측정이 잡은 갈림). 단말 붙여넣기 입구(`Terminal` — 정본
+                // `on_paste`)는 키가 아니라 정본도 이 자리를 안 지난다.
+                if entry == PasteEntry::Clipboard
+                    && self.mode.mode() == InputMode::Normal
+                    && self.screens.top().is_none()
+                {
+                    self.prompt_sel_release(Key::Char('v'), Mods { ctrl: true, alt: false });
+                }
+                self.paste_from_clipboard_as(read(), entry)
+            }
+            PasteRoute::AsKey => self.handle_key(Key::Char('v'), Mods { ctrl: true, alt: false }),
+            PasteRoute::Ignore => false,
+        }
+    }
+
     /// 붙여넣기 요청의 갈래(pytmux-609). 판이 떠 있으면 종전대로 붙인다(작성창 버퍼 등 —
     /// 정본은 그 판의 위젯이 제 붙여넣기를 한다).
     pub(crate) fn paste_route(&self, entry: PasteEntry) -> PasteRoute {
@@ -17427,20 +17460,7 @@ impl TypedActionView for SessionView {
             ViewAction::Paste(text) => self.handle_paste(text),
             ViewAction::Typed(text) => self.handle_typed(text),
             ViewAction::Preedit(text) => self.handle_preedit(text),
-            ViewAction::PasteRequest(entry) => {
-                // GUI 에는 bracketed paste 를 대신 해 줄 바깥 터미널이 없다. 창 계층이
-                // 아는 클립보드를 읽어 흘린다 — 마커를 감쌀지는 여전히 서버가 정한다.
-                // 무엇을 어떻게 붙일지는 **팔레트로 들어온 것과 같은 함수**가 정한다
-                // (입구가 둘이어도 경로는 하나 — pytmux-159·363·364).
-                match self.paste_route(*entry) {
-                    PasteRoute::Paste => {
-                        let content = ctx.clipboard().read();
-                        self.paste_from_clipboard_as(content, *entry)
-                    }
-                    PasteRoute::AsKey => self.handle_key(Key::Char('v'), Mods { ctrl: true, alt: false }),
-                    PasteRoute::Ignore => false,
-                }
-            }
+            ViewAction::PasteRequest(entry) => self.paste_request(*entry, || ctx.clipboard().read()),
         };
         self.discard_stale_block_pick();
         if dirty {

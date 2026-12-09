@@ -708,3 +708,12 @@ fn print_the_contract_score() {
     }
     println!();
 }
+
+// ── 패널 입력 상태(pytmux-858) ─────────────────────────────────────────────────────────────
+//
+// 화면이 아니라 **패널의 입력 상태**(Claude 프롬프트에 직접 선택이 섰나)가 열쇠인 줄들이다 — 열쇠가
+// 달라 위 `CONTRACTS` 에 섞지 않고 한 파일로 뺐다(화면 축을 `parity.rs` 에 안 넣은 것과 같은 이유).
+// 표·규칙·정본 답지 대조는 그 파일이, GUI 가 답지와 같게 구나는 `gui` 의
+// `session_view_pane_input_state_tests` 가 잰다(합본 게이트 「상호작용 계약(패널 입력)」 스텝).
+#[path = "common/pane_input_contract.rs"]
+mod pane_input_contract;
