@@ -1,0 +1,4 @@
+# macOS 선빌드 번들(pytmux-849): 번들 안 파일은 코드 서명(_CodeSignature/CodeResources)이 바이트로
+# 봉인한다 — 줄끝 변환이 한 글자라도 바꾸면 서명이 깨지고 Finder 가 «손상됨» 이라며 안 연다.
+# Info.plist·LICENSE·고지(.md)도 글자 파일처럼 보이지만 변환하면 안 된다.
+client/build/pytmux-gui-macos-arm64.app/** binary

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """웹사이트에 싣는 GUI 내려받기 파일을 OS 별로 묶는다 (pytmux-769).
 
-`client/build/` 의 선빌드 이진을 OS 마다 따로 zip 으로 묶어 ``<out>/`` 에 둔다:
+`client/build/` 의 선빌드 이진을 OS 마다 따로 zip 으로 묶어 ``<out>/`` 에 둔다(맥 선빌드는 `.app`
+번들이라 낱 이진 zip 에는 번들 안 실행 파일을 그 이름으로 담는다 — 터미널에서 쓰는 사람의 몫):
 
     pytmux-gui-windows-x64.zip   pytmux-gui-windows-x64/{pytmux-gui-windows-x64.exe, THIRD-PARTY-NOTICES.md, LICENSE}
     pytmux-gui-macos-arm64.zip   pytmux-gui-macos-arm64/{pytmux-gui-macos-arm64, THIRD-PARTY-NOTICES.md, LICENSE}
@@ -9,10 +10,11 @@
 
 macOS 는 낱 이진 zip 말고 **실행 가능한 앱 번들** zip 도 싣는다(pytmux-836):
 
-    pytmux-gui-macos-arm64.app.zip   pytmux-gui.app (ad-hoc 서명 · 고지·라이선스는 Contents/Resources)
+    pytmux-gui-macos-arm64.app.zip   pytmux-gui-macos-arm64.app (ad-hoc 서명 · 고지·라이선스는 Contents/Resources)
 
-번들은 서명(`codesign`)이 맥에서만 되므로 이 스크립트가 만들지 않는다 — Pages 배포의 macOS 잡이
-`client/scripts/make_app_bundle.sh` 로 굽고 ``--app-zip <경로>`` 로 건네면 이름 그대로 옮겨 싣고
+번들은 client/build 에 서명된 채 있다(pytmux-849) — 검증과 ditto zip 은 맥에서만 되므로 이 스크립트가
+만들지 않는다. Pages 배포의 macOS 잡이 `client/scripts/make_app_bundle.sh zip` 으로 묶어
+``--app-zip <경로>`` 로 건네면 이름 그대로 옮겨 싣고
 SHA256SUMS 에 담는다. 웹의 1순위 macOS 링크가 이 파일이라 **배포에서 빠지면 실패한다**
 (`--app-zip` 없이 부르면 그 줄만 안 생긴다 — 로컬 미리보기용).
 
@@ -39,10 +41,14 @@ import zipfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(REPO, "client", "build")
 
-# 사이트에 싣는 것 = 이 표. 선빌드가 늘거나 줄면 여기와 웹의 내려받기 버튼을 같이 고친다.
+# 맥 선빌드 번들(pytmux-849) — client/build 에 서명된 채 있다.
+APP = "pytmux-gui-macos-arm64.app"
+APP_EXE = f"{APP}/Contents/MacOS/pytmux-gui"
+# 사이트에 싣는 것 = 이 표 `(zip 이름, client/build 안 원본, zip 안 이진 이름)`.
+# 선빌드가 늘거나 줄면 여기와 웹의 내려받기 버튼을 같이 고친다.
 TARGETS = (
-    ("pytmux-gui-windows-x64", "pytmux-gui-windows-x64.exe"),
-    ("pytmux-gui-macos-arm64", "pytmux-gui-macos-arm64"),
+    ("pytmux-gui-windows-x64", "pytmux-gui-windows-x64.exe", "pytmux-gui-windows-x64.exe"),
+    ("pytmux-gui-macos-arm64", APP_EXE, "pytmux-gui-macos-arm64"),
 )
 EXTRAS = (
     (os.path.join(BUILD, "THIRD-PARTY-NOTICES.md"), "THIRD-PARTY-NOTICES.md"),
@@ -88,8 +94,7 @@ def stage_app_zip(src: str, out: str) -> list[tuple[str, str]]:
         die(f"번들 zip 이 없다: {src} — Pages 의 macOS 잡(make_app_bundle.sh)이 실패했나")
     with zipfile.ZipFile(src) as z:
         names = z.namelist()
-    exe = "pytmux-gui.app/Contents/MacOS/pytmux-gui"
-    for need in (exe, "pytmux-gui.app/Contents/Info.plist"):
+    for need in (APP_EXE, f"{APP}/Contents/Info.plist", f"{APP}/Contents/_CodeSignature/CodeResources"):
         if need not in names:
             die(f"번들 zip 에 {need} 가 없다: {src}")
     dest = os.path.join(out, APP_ZIP)
@@ -114,8 +119,8 @@ def main(argv: list[str]) -> int:
     out = args[0]
     os.makedirs(out, exist_ok=True)
     sums = []
-    for stem, binary in TARGETS:
-        src = os.path.join(BUILD, binary)
+    for stem, rel, binary in TARGETS:
+        src = os.path.join(BUILD, *rel.split("/"))
         if not os.path.isfile(src):
             die(f"선빌드가 없다: {src} — 표(TARGETS)와 client/build/ 가 어긋났다")
         for path, _ in EXTRAS:

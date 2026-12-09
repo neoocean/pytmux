@@ -51,10 +51,12 @@ jobs:
       fail-fast: false           # 한 OS 가 깨져도 나머지 둘의 결과는 본다
       matrix:
         include:
+          # 맥 선빌드는 `.app` 번들이다(pytmux-849). 디렉터리를 아티팩트로 올리면 맨 위 이름과
+          # 실행 권한을 잃으므로 `ditto` zip 한 장으로 올리고 publish 가 풀어 놓는다.
           - os: macos-latest
-            out: pytmux-gui-macos-arm64
+            upload: _app/pytmux-gui-macos-arm64.app.zip
           - os: windows-latest
-            out: pytmux-gui-windows-x64.exe
+            upload: client/build/pytmux-gui-windows-x64.exe
     runs-on: ${{ matrix.os }}
     # 릴리스 빌드는 워크스페이스 전체 최적화라 디버그보다 훨씬 길다. 캐시가 비는 첫
     # run 몫까지 두되, 매달리면 여기서 끊는다.
@@ -96,11 +98,15 @@ jobs:
         shell: pwsh
         run: client\scripts\build_release.ps1 --locked
 
+      - name: Zip the app bundle (macOS)
+        if: runner.os == 'macOS'
+        run: sh client/scripts/make_app_bundle.sh zip client/build/pytmux-gui-macos-arm64.app _app
+
       - name: Upload binary
         uses: actions/upload-artifact@v7
         with:
           name: gui-${{ matrix.os }}
-          path: client/build/${{ matrix.out }}
+          path: ${{ matrix.upload }}
           if-no-files-found: error   # 없으면 통과가 아니라 고장이다
 
   publish:
@@ -124,7 +130,16 @@ jobs:
           set -eu
           found=0
           for f in $(find _gui_artifacts -type f); do
-            cp "$f" "client/build/$(basename "$f")"
+            case "$f" in
+            *.app.zip)
+              # 맥 번들(pytmux-849): 옛 번들을 걷고 그 자리에 푼다. zip 은 `ditto` 가 지어
+              # 유닉스 모드를 품는다(아래 「Restore exec bit」 가 그래도 한 번 더 세운다).
+              rm -rf client/build/pytmux-gui-macos-arm64.app
+              unzip -q "$f" -d client/build
+              rm -rf client/build/__MACOSX ;;   # 확장속성 갈래(--sequesterRsrc)가 실렸으면 걷는다
+            *)
+              cp "$f" "client/build/$(basename "$f")" ;;
+            esac
             found=$((found + 1))
           done
           rm -rf _gui_artifacts
@@ -139,7 +154,7 @@ jobs:
       # 않으면 git 이 100644 로 싣고, 받은 사람은 `chmod +x` 를 손으로 해야 한다 —
       # 미러에 이진을 싣는 이유가 "받을 길"인데 받아서 못 돌리면 뜻이 없다.
       - name: Restore exec bit
-        run: chmod +x client/build/pytmux-gui-macos-arm64
+        run: chmod +x client/build/pytmux-gui-macos-arm64.app/Contents/MacOS/pytmux-gui
 
       # 고지를 이진 옆에 맞춰 둔다(pytmux-193). 굽는 잡도 `build_release.*` 안에서 같은
       # 복사를 하지만 **그 결과는 아티팩트에 안 실린다**(아티팩트 경로가 이진 하나다) —
@@ -156,7 +171,7 @@ jobs:
       - name: Mirror hygiene gate
         run: |
           python scripts/check_mirror.py --scan \
-            client/build/pytmux-gui-macos-arm64 \
+            client/build/pytmux-gui-macos-arm64.app/Contents/MacOS/pytmux-gui \
             client/build/pytmux-gui-windows-x64.exe
 
       - name: Commit & push

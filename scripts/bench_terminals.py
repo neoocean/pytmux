@@ -23,7 +23,7 @@
   python3 scripts/bench_terminals.py                       # 설치된 것 전부, 50MB, 2회
   python3 scripts/bench_terminals.py --mb 20 --reps 1 --only server,gui
   python3 scripts/bench_terminals.py --json out.json       # 결과 JSON 도 저장
-대상: server · gui(client/build/pytmux-gui-macos-arm64 또는 --gui-bin) · terminal-app ·
+대상: server · gui(client/build/pytmux-gui-macos-arm64.app 안 이진 또는 --gui-bin) · terminal-app ·
       iterm2 / ghostty / warp / wezterm / kitty / alacritty (설치 여부만 확인 — 자동 조종은 AppleScript 가
       되는 Terminal.app 뿐이다. 나머지는 «설치됨·조종 미구현» 으로 보고).
 """
@@ -374,7 +374,8 @@ def main():
     ap.add_argument("--rows", type=int, default=60)
     ap.add_argument("--timeout", type=int, default=400)
     ap.add_argument("--only", default="server,gui,terminal-app")
-    ap.add_argument("--gui-bin", default=os.path.join(_ROOT, "client", "build", "pytmux-gui-macos-arm64"))
+    ap.add_argument("--gui-bin", default=os.path.join(_ROOT, "client", "build", "pytmux-gui-macos-arm64.app",
+                                                    "Contents", "MacOS", "pytmux-gui"))
     ap.add_argument("--json")
     args = ap.parse_args()
     if platform.system() != "Darwin":

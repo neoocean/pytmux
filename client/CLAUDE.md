@@ -130,7 +130,9 @@ cargo test                              # 워크스페이스 전체
   못 풀었다. `CARGO_INCREMENTAL=0` 이 코드젠을 바꿔 다른 산출물이 나오면 바로 돈다.
   **앱이나 테스트를 의심하기 전에 이걸 먼저 해 볼 것** — 20분을 썼다.
 - 배포용 이진 스냅샷 자리는 `build/` 다. **지금은 GUI 선빌드가 둘**이다 —
-  `pytmux-gui-macos-arm64`(2026-08-01) 과 `pytmux-gui-windows-x64.exe`(2026-08-01).
+  `pytmux-gui-macos-arm64.app`(번들 · 2026-12-09 pytmux-849 — 그 전에는 맨 Mach-O 라 Finder 가
+  터미널 안에서 띄웠다) 과 `pytmux-gui-windows-x64.exe`(2026-08-01).
+  ⛔ 번들 안 파일은 서명이 봉인한다 — p4 `binary`·git `binary` 로 담는다(`build/README.md`).
   ⚠ **크로스 컴파일은 안 된다**(창·GPU 백엔드를 실제로 링크한다) — 각 이진은 그 OS 의
   상자에서 굽는다(사유·갱신 레시피 = `build/README.md`).
 

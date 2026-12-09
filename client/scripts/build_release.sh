@@ -152,11 +152,31 @@ if ! "$PY" scripts/third_party_notices.py --covers; then
     exit 1
 fi
 
-cp "$BIN" "build/$OUT"
-# ⚠ `cp` 는 **대상이 이미 있으면 대상의 모드를 유지한다** — 갱신할 때마다 실행 권한이
-# 조용히 사라진다(실제로 그랬다: depot filetype 이 `binary` 라 받은 사람이 chmod 를 손으로
-# 해야 했다. 이제 `binary+x` 이고 git 도 100755 로 싣는다). 굽는 자리에서 못박는다.
-chmod +x "build/$OUT"
+case "$OUT" in
+pytmux-gui-macos-*)
+    # ★ 맥 선빌드는 맨 이진이 아니라 **`.app` 번들**이다(pytmux-849 · 사용자 지시 2026-12-09).
+    #   번들 없는 Mach-O 는 Finder 가 «Unix 실행 파일» 로 보고 Terminal.app 안에서 띄운다 —
+    #   두 번 누르면 터미널이 먼저 떴다. 조립·ad-hoc 서명·엄격 검증은 `make_app_bundle.sh` 한 자리다.
+    sh scripts/make_app_bundle.sh build "$BIN" build
+    SHIP="build/$OUT.app"
+    SHIP_BIN="$SHIP/Contents/MacOS/pytmux-gui"
+    # 서명이 이진을 고쳐 썼다(코드 서명 블록) — 실리는 그 바이트를 같은 자로 한 번 더 잰다.
+    if ! "$PY" "$REPO/scripts/check_mirror.py" --scan "$CLIENT/$SHIP_BIN"; then
+        echo "build_release: 번들 안 이진에 이 상자의 경로가 남았다 — 지운다." >&2
+        rm -rf "$SHIP"
+        exit 1
+    fi
+    ;;
+*)
+    cp "$BIN" "build/$OUT"
+    # ⚠ `cp` 는 **대상이 이미 있으면 대상의 모드를 유지한다** — 갱신할 때마다 실행 권한이
+    # 조용히 사라진다(실제로 그랬다: depot filetype 이 `binary` 라 받은 사람이 chmod 를 손으로
+    # 해야 했다. 이제 `binary+x` 이고 git 도 100755 로 싣는다). 굽는 자리에서 못박는다.
+    chmod +x "build/$OUT"
+    SHIP="build/$OUT"
+    SHIP_BIN="$SHIP"
+    ;;
+esac
 
 # 고지를 이진 옆에 둔다. 정본은 `client/THIRD-PARTY-NOTICES.md` 한 벌이고 이것은 그
 # 사본이다 — 이진과 **같은 순간에** 놓이므로 배포 디렉터리 안에서 둘의 짝이 맞는다.
@@ -164,5 +184,8 @@ chmod +x "build/$OUT"
 # 합집합을 담아 상자와 무관하게 같은 파일을 낸다 — 그래서 서로의 커밋을 안 덮는다).
 cp THIRD-PARTY-NOTICES.md build/THIRD-PARTY-NOTICES.md
 
-echo "build_release: build/$OUT ($(wc -c < "build/$OUT" | tr -d ' ') bytes) — p4 edit/add 후 제출할 것"
+echo "build_release: $SHIP ($(wc -c < "$SHIP_BIN" | tr -d ' ') bytes) — p4 edit/add 후 제출할 것"
+case "$SHIP" in
+*.app) echo "build_release: 번들 안 파일은 서명이 봉인한다 — p4 는 binary(실행 파일은 binary+x)로 담을 것" ;;
+esac
 echo "build_release: build/THIRD-PARTY-NOTICES.md 도 함께 갱신했다 — 같이 제출할 것"

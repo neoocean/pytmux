@@ -30,17 +30,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # macOS 앱 번들(pytmux-836): client/build/ 의 맥 선빌드를 pytmux-gui.app 으로 감싸 ad-hoc 서명하고
-  # `codesign --verify --deep --strict` 로 검증한 ditto zip 을 낸다. 권한은 읽기뿐(id-token 없음).
-  # ⛔ 번들을 git 에 커밋하지 않는다(client/build/README.md) — 배포 순간에 조립하는 파생물이다.
+  # macOS 앱 번들(pytmux-836 · pytmux-849): client/build/ 의 맥 선빌드는 이미 서명된 `.app` 이다 —
+  # 이 잡은 그것을 `codesign --verify --deep --strict` 로 검증하고 ditto zip 으로 묶는다(다시 조립하지
+  # 않는다 — 웹으로 나가는 것이 저장소의 그 번들과 같은 바이트다). 권한은 읽기뿐(id-token 없음).
   app:
     runs-on: macos-latest
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
-      - name: Build pytmux-gui.app
-        run: sh client/scripts/make_app_bundle.sh _app
+      - name: Verify and zip pytmux-gui-macos-arm64.app
+        run: sh client/scripts/make_app_bundle.sh zip client/build/pytmux-gui-macos-arm64.app _app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: macos-app

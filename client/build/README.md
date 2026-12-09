@@ -9,7 +9,7 @@
 
 | 파일 | 무엇 | 굽는 러너 |
 |---|---|---|
-| `pytmux-gui-macos-arm64` | macOS(Apple Silicon) GUI 릴리스 빌드 · Mach-O arm64 | `macos-latest` |
+| `pytmux-gui-macos-arm64.app` | macOS(Apple Silicon) GUI 릴리스 빌드 · `.app` 번들(ad-hoc 서명 · 안에 Mach-O arm64) | `macos-latest` |
 | `pytmux-gui-windows-x64.exe` | Windows(x86_64-pc-windows-msvc) GUI 릴리스 빌드 · PE32+ | `windows-latest` |
 | `THIRD-PARTY-NOTICES.md` | **이진들이 지고 있는 서드파티 저작권 고지** | 둘 다(같은 바이트) |
 
@@ -50,7 +50,7 @@ ls -la client/build/          # 파일·크기·날짜
 
 ## 내장 서버 런타임 (pytmux-739 · macOS pytmux-741)
 
-`pytmux-gui-windows-x64.exe` 와 `pytmux-gui-macos-arm64` 는 **서버 런타임을 품고 있다** —
+`pytmux-gui-windows-x64.exe` 와 `pytmux-gui-macos-arm64.app` 은 **서버 런타임을 품고 있다** —
 파이썬 런타임 + `pytmux.py`·`pytmuxlib`(소스 확장자 허용 목록으로만) + 서버 의존(wcwidth ·
 Windows 는 pywinpty). 파이썬은 Windows 가 python.org 의 embeddable CPython 3.12, macOS 가
 python-build-standalone 의 CPython 3.12(가지치기)다. pytmux·파이썬이 없는 상자에서 다른 런처가
@@ -122,30 +122,34 @@ Textual TUI 와 이 GUI 둘), 퇴역한 제품의 이진을 두면 다음 사람
 `check_mirror.py` ① 이 이름으로 가리키던 규칙도 같이 지웠다(없는 파일을 재는 규칙은
 아무것도 안 재면서 재는 척을 한다).
 
-## macOS `.app` 번들 (pytmux-787)
+## macOS `.app` 번들 (pytmux-787 · pytmux-849)
 
-`sh client/scripts/make_app_bundle.sh [out]` 이 `build/pytmux-gui-macos-arm64` 를 `pytmux-gui.app`
-(`Contents/MacOS` 이진 · `Info.plist`(번들 id `org.woojinkim.pytmux-gui` · 버전 · `NSHighResolutionCapable`) ·
-`Resources/pytmux.icns`)로 감싸 ad-hoc 서명(`codesign -s -`)하고 `--deep --strict` 로 검증한 뒤 `ditto` zip 을 낸다.
-⛔ **`.app` 은 `build/` 에 커밋하지 않는다**(공개 git 에 23MB blob 이 개정마다 한 벌 더 쌓인다) — 이진에서 조립되는 파생물이다.
-번들에는 재배포 고지(`THIRD-PARTY-NOTICES.md`·`LICENSE`)가 `Contents/Resources/` 로 들어가고, 스크립트는 `CFBundleExecutable` 이
-실재·실행 가능·arm64 인지 본 뒤 서명한다.
+★ **맥 선빌드는 맨 이진이 아니라 `pytmux-gui-macos-arm64.app` 번들이다**(pytmux-849 · 사용자 지시 2026-12-09).
+종전의 맨 Mach-O(`pytmux-gui-macos-arm64`)는 Finder 가 «Unix 실행 파일» 로 보고 **Terminal.app 안에서** 띄웠다 —
+두 번 누르면 터미널이 먼저 떴다. 번들은 LaunchServices 가 GUI 앱으로 바로 띄운다(실측: `open` → 부모가 launchd · 새
+Terminal 없음). 종전 결정(«`.app` 은 커밋하지 않는다 — 사본이 두 벌 쌓인다»)은 **맨 이진을 갈아 끼우는 것**으로 풀었다:
+이진은 여전히 한 벌이고, 그 자리가 `Contents/MacOS/pytmux-gui` 로 옮겨졌을 뿐이다.
+
+- 조립·서명: `sh client/scripts/make_app_bundle.sh build [이진] [출력]` — `Contents/MacOS` 이진 · `Info.plist`(번들 id
+  `org.woojinkim.pytmux-gui` · 버전 · `NSHighResolutionCapable`) · `Resources/pytmux.icns` · 재배포 고지(`THIRD-PARTY-NOTICES.md`·
+  `LICENSE`)로 감싸 ad-hoc 서명(`codesign -s -`)하고 `--deep --strict` 로 검증한다. `build_release.sh` 가 맥에서 굽자마자 이것을 부른다.
+- ⛔ **번들 안 파일은 서명(`_CodeSignature/CodeResources`)이 바이트로 봉인한다** — 줄끝이 한 글자 바뀌어도 서명이 깨진다.
+  depot 은 `binary`(실행 파일은 `binary+x`), git 은 `.gitattributes` 의 `binary` 로 싣는다. Windows 에서 git 에 담을 때는
+  실행 비트를 `git update-index --chmod=+x` 로 세운다(core.filemode 가 꺼져 있다).
 
 **배포(pytmux-836)**: 웹 내려받기 `/download/pytmux-gui-macos-arm64.app.zip` 이 이것이다 — Pages 워크플로
-(`.github/workflows/pages.yml`)의 `app` 잡이 macOS 러너에서 이 스크립트를 돌리고, 배포 잡이 그 zip 을
-`scripts/landing_downloads.py --app-zip` 으로 받아 SHA256SUMS 와 함께 싣는다. 이 파일의 맥 이진이 바뀌면(`build/**` 경로 트리거)
-번들도 따라 다시 굽힌다. 웹에서 받은 번들은 ad-hoc 서명이라 첫 실행에 Gatekeeper 가 한 번 막는다 — Finder 우클릭 → 열기,
-macOS 15 이상은 «시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기», 또는 `xattr -dr com.apple.quarantine pytmux-gui.app`.
-p4/git 으로 받은 맥에서는 `sh client/scripts/make_app_bundle.sh` 한 줄로 같은 번들을 `client/target/app/` 에 굽는다
-(이 경로로 받은 파일에는 격리 표시가 없어 바로 열린다).
-내장 런타임은 이진 안에 있고 `~/Library/Application Support/pytmux/runtime/` 로 풀려 번들 위치와 무관하다(실측: 번들 안 이진으로
-`--frame-dump` rc 0, 서버 자동 기동 확인).
+(`.github/workflows/pages.yml`)의 `app` 잡이 macOS 러너에서 `make_app_bundle.sh zip` 으로 이 번들을 엄격 검증하고 `ditto` zip 으로
+묶고, 배포 잡이 그 zip 을 `scripts/landing_downloads.py --app-zip` 으로 받아 SHA256SUMS 와 함께 싣는다(다시 조립하지 않는다 —
+웹으로 나가는 것이 이 디렉터리의 그 바이트다). 웹에서 받은 번들은 ad-hoc 서명이라 첫 실행에 Gatekeeper 가 한 번 막는다 —
+Finder 우클릭 → 열기, macOS 15 이상은 «시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기», 또는
+`xattr -dr com.apple.quarantine pytmux-gui-macos-arm64.app`. p4/git 으로 받은 번들에는 격리 표시가 없어 바로 열린다.
+내장 런타임은 이진 안에 있고 `~/Library/Application Support/pytmux/runtime/` 로 풀려 번들 위치와 무관하다.
 
 사람이 결정/실행해야 하는 것(Apple 계정 필요 — 시도하지 않았다):
 1. Apple Developer Program 가입, "Developer ID Application" 인증서를 키체인에 설치.
-2. 서명: `codesign --force --deep --options runtime --timestamp -s "Developer ID Application: <이름> (<TEAMID>)" pytmux-gui.app`
+2. 서명: `codesign --force --deep --options runtime --timestamp -s "Developer ID Application: <이름> (<TEAMID>)" pytmux-gui-macos-arm64.app`
    (hardened runtime 에서 내장 런타임 python 실행에 entitlement 가 필요한지 시험: `com.apple.security.cs.allow-unsigned-executable-memory` · `disable-library-validation`).
 3. 공증: `xcrun notarytool store-credentials pytmux --apple-id <id> --team-id <TEAMID> --password <앱 암호>` →
-   `ditto -c -k --keepParent pytmux-gui.app n.zip && xcrun notarytool submit n.zip --keychain-profile pytmux --wait` → `xcrun stapler staple pytmux-gui.app`.
+   `ditto -c -k --keepParent pytmux-gui-macos-arm64.app n.zip && xcrun notarytool submit n.zip --keychain-profile pytmux --wait` → `xcrun stapler staple pytmux-gui-macos-arm64.app`.
 4. Pages 단계(`scripts/landing_downloads.py`, 리눅스 러너)는 서명할 수 없다 — 서명·공증된 zip 을 맥에서 만들어 릴리스 자산(GitHub Release)에 올리고 사이트는 그것을 링크할지 결정.
-5. Homebrew cask: 별도 tap 저장소 `homebrew-pytmux` 에 `Casks/pytmux-gui.rb`(`url` = 릴리스 zip · `sha256` · `app "pytmux-gui.app"`) — 공증 뒤에만 의미 있다.
+5. Homebrew cask: 별도 tap 저장소 `homebrew-pytmux` 에 `Casks/pytmux-gui.rb`(`url` = 릴리스 zip · `sha256` · `app "pytmux-gui-macos-arm64.app"`) — 공증 뒤에만 의미 있다.
