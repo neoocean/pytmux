@@ -1,0 +1,273 @@
+"""scripts/srvperf.py — 서버 성능 하니스와 로컬 회귀 관문(pytmux-897) 자체를 잰다.
+
+수치(상자 의존)는 보지 않는다. 보는 것:
+  ① 워크로드가 결정적이다(같은 인자 = 같은 바이트) · 크기 · 각자의 신호(SGR 꼴)가 있다.
+  ② 리포트 모양(칸 · 단위 · 방향 · 환경 · JSON 직렬화 · 사람용 요약).
+  ③ 비교기 — 같음 pass · 문턱 안 pass · 문턱 밖 fail · 방향(작을수록 좋은 칸) · SKIP 사유.
+  ④ **뮤테이션** — 실제 코드에 느려짐을 넣으면 관문이 붉어지고, 빼면(되돌리면) 초록이다.
+  ⑤ CLI — 격리(PYTMUX_HOME 스크래치) · 기준값 없으면 rc 3 과 SKIP 사유 · 기준값 왕복.
+"""
+import importlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+import harness
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for _p in (os.path.join(_ROOT, "scripts"), os.path.join(_ROOT, "scripts", "poc")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+srvperf = importlib.import_module("srvperf")
+wl = importlib.import_module("perf_workloads")
+
+_TINY = dict(mb=0.05, reps=1, echo=20, render_frames=2)
+
+
+# ---------------------------------------------------------------- ① 워크로드
+async def test_workloads_are_deterministic_and_sized():
+    for name in wl.STREAMS:
+        a = wl.generate(name, 30000)
+        b = wl.generate(name, 30000)
+        assert a == b, f"{name}: 같은 인자인데 바이트가 다르다"
+        assert wl.digest(a) == wl.digest(b)
+        assert len(a) >= 30000, (name, len(a))
+        # 목표를 크게 넘지 않는다(한 줄/한 프레임 이내).
+        assert len(a) < 30000 + 40000, (name, len(a))
+    digests = {wl.digest(wl.generate(n, 30000)) for n in wl.STREAMS}
+    assert len(digests) == len(wl.STREAMS), "서로 다른 워크로드가 같은 바이트다"
+
+
+async def test_workloads_carry_their_signature():
+    g = lambda n: wl.generate(n, 20000)   # noqa: E731
+    assert b"\x1b[" not in g("plain"), "plain 에 이스케이프가 있다"
+    assert b"\x1b[38;5;" in g("color-256") and b"\x1b[38;2;" not in g("color-256")
+    assert b"\x1b[38;2;" in g("color-truecolor")
+    assert b"\x1b[32m" in g("color-ansi16") and b"38;5;" not in g("color-ansi16")
+    dense = g("color-dense")
+    assert dense.count(b"\x1b[38;5;") >= dense.count(b"\r\n") * 100   # 글자마다 SGR
+    busy = g("claude_busy")
+    assert busy.startswith(b"\x1b[?1049h") and busy.endswith(b"\x1b[?1049l")
+    for n in ("plain", "color-ansi16", "color-256", "color-truecolor", "color-dense"):
+        assert g(n).endswith(b"\r\n"), f"{n}: 줄 경계에서 끊지 않았다"
+    # 워크로드 번호가 문서 §5.1 과 같다.
+    assert {n: wl.STREAMS[n][0] for n in wl.STREAMS} == {
+        "plain": "W1", "color-ansi16": "W2", "color-256": "W2", "color-truecolor": "W2",
+        "color-dense": "W2", "claude_busy": "W3"}
+
+
+# ---------------------------------------------------------------- ② 리포트 모양
+async def test_report_shape():
+    rep = srvperf.measure("quick", **_TINY)
+    json.loads(json.dumps(rep, ensure_ascii=False))       # 직렬화 가능
+    assert rep["schema"] == srvperf.SCHEMA and rep["mode"] == "quick"
+    for k in ("box", "os", "python", "impl", "processor", "cpu_count", "calib_ms"):
+        assert k in rep["env"], k
+    assert rep["env"]["calib_ms"] > 0
+    m = rep["metrics"]
+    want = ({f"feed.{n}" for n in wl.STREAMS}
+            | {f"render.{n}" for n in srvperf.RENDER_STREAMS} | {"echo.p50"})
+    assert set(m) == want, set(m) ^ want
+    for k, v in m.items():
+        assert v["median"] > 0, k
+        assert v["better"] == ("higher" if k.startswith("feed.") else "lower"), k
+        assert v["min"] <= v["median"] <= v["max"], k
+        assert v["noise"] >= 0 and v["n"] == 1, k
+    for n, w in rep["workloads"].items():
+        assert w["sha"] == wl.digest(wl.generate(n, int(_TINY["mb"] * 1e6))), n
+    assert set(rep["info"]["fanout_frame_msg_ms"]) == {"1", "2", "4"}
+    assert rep["info"]["echo"]["p99_us"] >= rep["info"]["echo"]["p50_us"] > 0
+    assert "W4" in rep["unmeasured"], "못 잰 것이 리포트에서 사라졌다"
+    s = srvperf.summarize(rep)
+    for n in wl.STREAMS:
+        assert f"feed.{n}" in s, n
+    assert "못 잰 것" in s and "소음" in s and rep["env"]["python"] in s
+
+
+# ---------------------------------------------------------------- ③ 비교기
+async def test_compare_verdicts():
+    base = srvperf._fake_report()
+    assert srvperf.compare(base, srvperf._fake_report())["verdict"] == "pass"
+    assert srvperf.compare(base, srvperf._fake_report(1.10))["verdict"] == "pass"
+    v = srvperf.compare(base, srvperf._fake_report(1.5))
+    assert v["verdict"] == "fail"
+    # 두 방향 다 붉다 — 클수록 좋은 MB/s 도, 작을수록 좋은 ms 도.
+    assert {r["metric"] for r in v["rows"] if not r["ok"]} == {"feed.plain", "render.plain"}
+    # 빨라진 것은 붉지 않다.
+    assert srvperf.compare(base, srvperf._fake_report(0.5))["verdict"] == "pass"
+    # 문턱은 인자로 바뀐다.
+    assert srvperf.compare(base, srvperf._fake_report(1.10), tolerance=0.05)["verdict"] == "fail"
+    out = srvperf.format_verdict(v)
+    assert "FAIL" in out and "RED" in out
+
+
+async def test_compare_one_direction_only():
+    base = srvperf._fake_report()
+    cur = srvperf._fake_report()
+    cur["metrics"]["render.plain"]["best"] = 3.0 * 1.5       # ms 만 느려짐
+    v = srvperf.compare(base, cur)
+    assert v["verdict"] == "fail"
+    assert [r["metric"] for r in v["rows"] if not r["ok"]] == ["render.plain"]
+    cur = srvperf._fake_report()
+    del cur["metrics"]["feed.plain"]                          # 칸이 사라짐 = 붉음
+    assert srvperf.compare(base, cur)["verdict"] == "fail"
+
+
+async def test_gate_uses_best_not_median():
+    """관문은 최선값을 본다 — 중앙값만 느린(한두 반복이 방해받은) 측정은 붉지 않다."""
+    base = srvperf._fake_report()
+    cur = srvperf._fake_report()
+    cur["metrics"]["feed.plain"]["median"] = 10.0 / 1.6       # 중앙값은 크게 느림
+    assert srvperf.compare(base, cur)["verdict"] == "pass"
+    cur["metrics"]["feed.plain"]["best"] = 10.0 / 1.6         # 최선값도 느리면 붉다
+    assert srvperf.compare(base, cur)["verdict"] == "fail"
+
+
+async def test_confirm_merge_clears_noise_but_keeps_regression():
+    base = srvperf._fake_report()
+    noisy = srvperf._fake_report(1.5)            # 첫 측정만 튐
+    clean = srvperf._fake_report(1.02)
+    assert srvperf.compare(base, noisy)["verdict"] == "fail"
+    merged = srvperf.merge_confirm(noisy, clean)
+    assert merged["confirmed"] is True
+    assert srvperf.compare(base, merged)["verdict"] == "pass"
+    # 진짜 회귀는 두 번 다 느리다 → 합쳐도 붉다.
+    merged = srvperf.merge_confirm(srvperf._fake_report(1.5), srvperf._fake_report(1.45))
+    assert srvperf.compare(base, merged)["verdict"] == "fail"
+    # 방향: ms 칸은 작은 쪽을 고른다.
+    assert merged["metrics"]["render.plain"]["best"] == 3.0 * 1.45
+
+
+async def test_compare_skip_reasons():
+    cur = srvperf._fake_report()
+    cases = {
+        "기준값 없음": None,
+        "다른 상자": srvperf._fake_report(box="other"),
+        "측정 인자": srvperf._fake_report(mode="full"),
+    }
+    for word, base in cases.items():
+        v = srvperf.compare(base, cur)
+        assert v["verdict"] == "skip" and word in v["reason"], (word, v)
+        assert "SKIP" in srvperf.format_verdict(v)
+    base = srvperf._fake_report()
+    base["env"]["python"] = "3.12.1"
+    assert "파이썬" in srvperf.compare(base, cur)["reason"]
+    busy = srvperf._fake_report()
+    busy["env"]["calib_ms"] = 5.0 * 2                          # 상자가 두 배 느리게 돈다
+    assert "느리게" in srvperf.compare(srvperf._fake_report(), busy)["reason"]
+    loaded = srvperf._fake_report()
+    loaded["env"]["load1"] = 50.0
+    assert "바쁘다" in srvperf.compare(srvperf._fake_report(), loaded)["reason"]
+    base = srvperf._fake_report()
+    base["schema"] = "old/0"
+    assert "형식" in srvperf.compare(base, cur)["reason"]
+
+
+async def test_injected_baseline_is_refused():
+    rep = srvperf._fake_report()
+    rep["injected_slowdown"] = 2.0
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            srvperf.write_baseline(rep, os.path.join(d, "b.json"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("느려짐 주입 측정이 기준값으로 써졌다")
+
+
+# ---------------------------------------------------------------- ④ 뮤테이션
+async def test_gate_bites_on_injected_slowdown_and_restores():
+    from pytmuxlib.model import Pane
+    feed0, render0 = Pane.feed, Pane.render
+    only = {"plain", "color-256"}
+    base = srvperf.measure("quick", only=only, **_TINY)
+    slow = srvperf.measure("quick", only=only, slowdown=3.0, **_TINY)
+    assert slow["injected_slowdown"] == 3.0
+    v = srvperf.compare(base, slow)
+    assert v["verdict"] == "fail", srvperf.format_verdict(v)
+    assert Pane.feed is feed0 and Pane.render is render0, "주입이 되돌려지지 않았다"
+
+
+async def test_gate_bites_on_slow_sgr_code():
+    """실제 코드 한 곳(SGR 적용)에 느린 코드를 넣으면 색 워크로드가 붉고 plain 은 아니다 —
+    관문이 «어디가» 느려졌는지 가린다. 블록이 끝나면 되돌아가 다시 초록이다."""
+    from pytmuxlib import nativescreen
+    cls = nativescreen._NativeBase
+    orig = cls.select_graphic_rendition
+
+    def slow_sgr(self, *attrs, **kw):
+        srvperf._busy_wait(40e-6)
+        return orig(self, *attrs, **kw)
+
+    only = {"plain", "color-256"}
+    kw = dict(only=only, mb=0.1, reps=3, echo=0, render_frames=2)
+    base = srvperf.measure("quick", **kw)
+    with harness.patched(cls, select_graphic_rendition=slow_sgr):
+        slow = srvperf.measure("quick", **kw)
+    after = srvperf.measure("quick", **kw)
+    v = srvperf.compare(base, slow)
+    red = {r["metric"] for r in v["rows"] if not r["ok"]}
+    assert "feed.color-256" in red, srvperf.format_verdict(v)
+    assert "feed.plain" not in red, srvperf.format_verdict(v)
+    assert cls.select_graphic_rendition is orig
+    v2 = srvperf.compare(base, after, tolerance=0.5)   # 아주 작은 측정이라 문턱을 넉넉히
+    assert "feed.color-256" not in {r["metric"] for r in v2["rows"] if not r["ok"]}, \
+        srvperf.format_verdict(v2)
+
+
+async def test_selftest_passes():
+    assert srvperf.selftest() == []
+
+
+# ---------------------------------------------------------------- ⑤ CLI · 격리
+def _cli(*args, env_extra=None, timeout=120):
+    env = dict(os.environ)
+    env.pop("NO_COLOR", None)
+    env.update(env_extra or {})
+    return subprocess.run([sys.executable, os.path.join(_ROOT, "scripts", "srvperf.py"), *args],
+                          capture_output=True, text=True, encoding="utf-8", env=env,
+                          timeout=timeout)
+
+
+async def test_isolated_home_points_state_into_scratch():
+    before = os.environ.get("PYTMUX_HOME")
+    from pytmuxlib import ipc
+    with srvperf.isolated_home() as scratch:
+        sd = os.path.realpath(ipc.default_state_dir())
+        assert os.path.commonpath([sd, os.path.realpath(scratch)]) == os.path.realpath(scratch)
+        assert os.path.getsize(os.environ["PYTMUX_CONFIG"]) == 0
+    assert os.environ.get("PYTMUX_HOME") == before, "PYTMUX_HOME 을 되돌리지 않았다"
+    assert not os.path.exists(scratch), "스크래치를 안 지웠다"
+
+
+async def test_cli_check_without_baseline_is_skip_with_reason():
+    with tempfile.TemporaryDirectory() as d:
+        missing = os.path.join(d, "nope.json")
+        r = _cli("check", "--quick", "--mb", "0.03", "--reps", "1", "--baseline", missing)
+        assert r.returncode == 3, (r.returncode, r.stdout, r.stderr)
+        assert "SKIP" in r.stdout and "기준값 없음" in r.stdout, r.stdout
+
+
+async def test_cli_baseline_roundtrip_and_mutation():
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "base.json")
+        common = ("--quick", "--mb", "0.05", "--reps", "1", "--baseline", path)
+        r = _cli("baseline", *common)
+        assert r.returncode == 0, r.stdout + r.stderr
+        rep = srvperf.read_baseline(path)
+        assert rep["schema"] == srvperf.SCHEMA and rep["metrics"]
+        t0 = time.time()
+        r = _cli("check", *common, "--inject-slowdown", "3")
+        assert r.returncode == 1, (r.returncode, r.stdout, r.stderr)
+        assert "FAIL" in r.stdout and "RED" in r.stdout, r.stdout
+        assert "확인 재측정 뒤" in r.stdout, "붉은 판정이 확인 재측정을 안 거쳤다"
+        assert time.time() - t0 < 120
+
+
+async def test_cli_selftest():
+    r = _cli("selftest")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "srvperf selftest: PASS" in r.stdout, r.stdout
