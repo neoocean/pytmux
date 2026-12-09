@@ -4,7 +4,9 @@ DA1 정직 · kitty 와 같은 와이어/영속 길.
 관문: ① DCS ``q`` 만 sixel 로 간다(``$q``·``tmux;``·훅 없음은 종전대로 드롭) ② 픽셀이 스펙대로 풀린다
 (비트 순서 · 반복 · ``$`` ``-`` · 색 정의 RGB/HLS · 투명/불투명 · 종횡비) ③ 커서 규칙(스크롤 모드 /
 DECSDM) ④ 같은 저장소·배치 목록 → ``gfx_wire``·``img-*`` 프레임·영속이 그대로 나른다 ⑤ DA1 의 ``;4``
-는 그릴 클라가 있을 때만 ⑥ 병적 입력(거대한 래스터·반복·띠·숫자·본문·일)은 실패로 끊긴다.
+는 그릴 클라가 있을 때만 ⑥ 병적 입력(거대한 래스터·반복·띠·숫자·본문·일)은 실패로 끊긴다
+⑦ 퍼즈(시드 고정): 같은 본문은 조각 경계와 무관하게 같은 결과이고, 실 Pane 에서 본문은 한 글자도
+화면에 새지 않으며 뒤따르는 글은 그대로다(pytmux-793 sixel 후속 슬라이스).
 
 뮤테이션 반증(실측 · 보고에 기록): Pane 의 ``dcs_hook=`` 제거 · ``da1_reply`` 꽂기 제거 ·
 ``put_sixel`` 의 덮인 배치 지우기 제거 · ``_gc_sixel`` 제거 · 커서 이동 제거 · 각 상한 제거.
@@ -215,6 +217,58 @@ def test_register_number_wraps():
     assert px(res, 0, 0) == RED
 
 
+def test_a_command_too_long_to_be_one_fails_however_it_is_split():
+    """명령 하나(``#``·``"`` 의 매개변수 글)의 길이 상한은 조각 경계와 무관하다(이 슬라이스 · 퍼즈가
+    찾음). 종전엔 이월(조각 끝)만 길이를 쟀다 — 그래서 ``#`` + 세미콜론 500 개는 통째로 오면 받고
+    7 글자씩 오면 EFBIG 였고, 자릿수 9 를 지킨 다섯 매개변수(50 글자)는 그 반대였다. pty 가 읽는
+    경계는 앱이 고르지 않으니 같은 바이트가 다른 그림이 되면 안 된다."""
+    full = "#" + ";".join(["000000001", "000000002", "000000100", "000000000", "000000000"])
+    assert len(full) == 50
+    for step in (None, 7, len(full)):
+        assert _fails(full + "@", step=step) is None, step
+        assert _fails("#" + ";" * 500 + "@", step=step) == "EFBIG", step
+        assert _fails(full + ";@", step=step) == "EFBIG", step
+        # 데이터 글자 없이 끝나는 반복도 자릿수를 잰다(이월은 그 글자가 올지 모른 채 쥐고 있다).
+        assert _fails("#1!" + "1" * 20 + "$@", step=step) == "EFBIG", step
+        assert _fails("#1!5$@", step=step) is None, step
+
+
+# ── 퍼즈(시드 고정) — 아무 본문 · 아무 조각 경계 ─────────────────────────────
+
+_FUZZ_TOKENS = ["#1", "#2;2;100;0;0", "#3;1;120;50;100", "#999", '"1;1;30;12', '"2;1',
+                "!3~", "!0@", "!40N", "!", "$", "-", "~", "@", "?", "A", "o", ";", "1", "99",
+                "\r\n", "\x07", "\x18", "é", "٣", "#", '"', "#;;;", "#1;2;300;300;300",
+                ";" * 12, "000000001;"]
+
+
+def _fuzz_body(rnd) -> str:
+    return "".join(rnd.choice(_FUZZ_TOKENS) for _ in range(rnd.randrange(0, 60)))
+
+
+def _outcome(body, params, step):
+    try:
+        return decode(body, params, step)
+    except GfxError as e:
+        return e.code
+
+
+def test_fuzz_decoder_never_raises_and_does_not_depend_on_chunking():
+    """같은 본문은 어떻게 쪼개 와도 같은 결과(그림 또는 같은 오류 코드)다. 그림이면 크기 상한 안이고
+    바이트 길이가 맞다. GfxError 밖의 예외는 그대로 시험을 떨군다(서버 루프로 새는 것과 같다)."""
+    import random
+    rnd = random.Random(793)
+    for _ in range(400):
+        body = _fuzz_body(rnd)
+        params = (rnd.choice((0, 1, 2, 7, 9, 12345)), rnd.choice((0, 1, 2)))
+        whole = _outcome(body, params, None)
+        if isinstance(whole, tuple):
+            w, h, data = whole
+            assert 0 < w <= kittygfx.MAX_SIDE and 0 < h <= kittygfx.MAX_SIDE
+            assert len(data) == w * h * 4
+        for step in (1, rnd.randrange(2, 9)):
+            assert _outcome(body, params, step) == whole, (body, params, step)
+
+
 # ── vtparse: DCS q 만 sixel ──────────────────────────────────────────────────
 
 class _Sink:
@@ -369,6 +423,45 @@ def test_pane_alt_screen_sixel_lives_in_the_alt_layer():
     assert len(p.gfx.images(alt=True)) == 1 and p.gfx.images() == {}
     p.feed(b"\x1b[?1049l")
     assert p.gfx.images(alt=True) == {}
+
+
+def test_fuzz_pane_stream_never_leaks_text_and_text_after_survives():
+    """퍼즈(시드 고정) — 실 Pane 에 sixel·다른 DCS·tmux 통과를 섞은 바이트를 아무 경계로 쪼개 먹인다.
+    본문 글자는 한 칸도 화면에 새면 안 되고(화면의 글 = 우리가 쓴 표지뿐), 뒤따르는 표지는 그대로
+    남아야 하며, 예외는 하나도 Pane 밖으로 나오면 안 된다. 배치는 늘 그림을 가리킨다."""
+    import random
+    rnd = random.Random(7930)
+    for n in range(120):
+        p = _pane(rows=12, cols=40)
+        parts = []
+        for _ in range(rnd.randrange(1, 4)):
+            kind = rnd.randrange(4)
+            body = _fuzz_body(rnd).encode("utf-8")
+            if kind == 0:
+                parts.append(S(body, rnd.choice((b"", b"0;1", b"9;0", b"2;1;0", b"7"))))
+            elif kind == 1:
+                parts.append(b"\x1bP$q" + body + b"\x1b\\")            # DECRQSS — 드롭
+            elif kind == 2:
+                parts.append(b"\x1bPtmux;" + S(body).replace(b"\x1b", b"\x1b\x1b") + b"\x1b\\")
+            else:
+                parts.append(b"\x1bP+q544e\x1b\\")                     # XTGETTCAP — 드롭
+        tag = ("Z%dQ" % n).encode()
+        data = b"".join(parts) + b"\x1b[1;30H" + tag
+        i = 0
+        while i < len(data):
+            k = rnd.randrange(1, 40)
+            p.feed(data[i:i + k])
+            i += k
+        text = "".join(_text(p, y) for y in range(p.rows)).replace(" ", "")
+        assert text == tag.decode(), (n, text, data[:200])
+        if p.gfx is not None:
+            for alt in (False, True):
+                imgs = p.gfx.images(alt=alt)
+                for pl in p.gfx.placements(alt=alt):
+                    assert pl.image_id in imgs
+                for img in imgs.values():
+                    assert len(img.data) == img.width * img.height * 4
+            p.gfx.close()
 
 
 def test_control_no_image_corpus_never_builds_an_engine():

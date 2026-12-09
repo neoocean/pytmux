@@ -46,13 +46,19 @@ MAX_INPUT = 4 << 20             # DCS q 본문 한 개의 글자 수 상한
 MAX_WORK = 6_000_000            # 그림 한 장의 칠하기 일(픽셀 줄 조각 쓰기 + 데이터 글자) 상한
 MAX_REGISTERS = 256
 _MAX_DIGITS = 9
+# 명령 하나(``#``·``"`` 뒤)의 매개변수 글 길이 상한 — 9자리 숫자 다섯과 세미콜론 넷(색 정의가 가장
+# 길다). 통째로 온 명령(``_nums``)과 조각 끝에 걸린 이월(``feed``)이 **같은 값**을 잰다: 종전엔
+# 이월만 재서 같은 본문이 pty 읽기 경계에 따라 받히기도 하고 거절되기도 했다(퍼즈가 찾음).
+_MAX_PARAM_TEXT = 5 * _MAX_DIGITS + 4
 
 # VT340 기본 팔레트(0..15 · RGB 백분율) — 스펙 표 2-3.
 _VT340 = ((0, 0, 0), (20, 20, 80), (80, 13, 13), (20, 80, 20), (80, 20, 80), (20, 80, 80),
           (80, 80, 20), (53, 53, 53), (26, 26, 26), (33, 33, 60), (60, 26, 26), (33, 60, 33),
           (60, 33, 60), (33, 60, 60), (60, 60, 33), (80, 80, 80))
 
-_TOKEN = re.compile(r'!(\d*)([?-~])|#([\d;]*)|"([\d;]*)|([?-~]+)|([$-])')
+# ``!`` 뒤 데이터 글자는 선택이다 — 글자 없는 ``!<숫자>`` 도 한 토큰으로 읽어 자릿수 상한을 잰다(그래야
+# 이월이 쥔 ``!<숫자>`` 와 통째로 온 것이 같은 판정을 받는다). 글자가 없으면 반복할 것이 없어 무시.
+_TOKEN = re.compile(r'!(\d*)([?-~]?)|#([\d;]*)|"([\d;]*)|([?-~]+)|([$-])')
 # 조각 끝에 걸린 미완성 명령(다음 조각과 이어 읽는다) — 숫자·세미콜론만 남은 ``#`` ``"`` ``!``.
 _TAIL = re.compile(r'(?:[#"][\d;]*|!\d*)\Z')
 _BITS = [tuple(b for b in range(6) if v >> b & 1) for v in range(64)]
@@ -92,7 +98,9 @@ def _hls(h: int, l: int, s: int) -> bytes:
 
 
 def _nums(text: str) -> list:
-    """``1;2;;3`` → [1, 2, 0, 3]. 9자리를 넘는 숫자는 GfxError(EFBIG)."""
+    """``1;2;;3`` → [1, 2, 0, 3]. 9자리를 넘는 숫자 · ``_MAX_PARAM_TEXT`` 를 넘는 글은 GfxError(EFBIG)."""
+    if len(text) > _MAX_PARAM_TEXT:
+        raise GfxError("EFBIG", "sixel parameter too large")
     out = []
     for p in text.split(";"):
         if len(p) > _MAX_DIGITS:
@@ -142,7 +150,7 @@ class SixelDecoder:
         m = _TAIL.search(s)
         if m is not None:
             self.carry, s = s[m.start():], s[:m.start()]
-            if len(self.carry) > 4 * _MAX_DIGITS + 8:      # 숫자만 끝없이 — 명령이 아니다
+            if len(self.carry) > 1 + _MAX_PARAM_TEXT:      # 숫자만 끝없이 — 명령이 아니다
                 self._fail(GfxError("EFBIG", "sixel parameter too large"))
                 return
         try:
@@ -182,6 +190,8 @@ class SixelDecoder:
                 n = m.group(1)
                 if len(n) > _MAX_DIGITS:
                     raise GfxError("EFBIG", "sixel repeat too large")
+                if not rep:
+                    continue
                 self._sixel(ord(rep) - 0x3F, max(1, int(n) if n else 1))
                 continue
             col = m.group(3)
