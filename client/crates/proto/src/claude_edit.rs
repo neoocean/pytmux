@@ -9,7 +9,10 @@
 //!
 //! 정본 스펙 `pytmuxlib/spec/claude_edit_keys.json` 의 사본(`tests/fixtures/claude_edit_keys.json` —
 //! `scripts/gen_claude_edit_keys.py` 가 옮기고 `check_fixtures.py` 가 낡음을 잰다)을 **런타임에**
-//! 읽는다. 목적지를 바꾸는 자리는 스펙 하나다(M0-측정 pytmux-850).
+//! 읽는다. 목적지를 바꾸는 자리는 스펙 하나다. 여덟 줄 전부 M0-측정(pytmux-850 · v2.1.337 ·
+//! Windows ConPTY)이 확인했다(`measured`). 뜻이 바뀌는 줄은 Ctrl+Delete(원래 한 글자 삭제) 하나이고,
+//! Home/End → Ctrl+A/E 는 줄 가장자리의 윗/아랫줄 넘어감을 없앤다(정본 `editkeys` 문서).
+//! ⛔ Shift+↑/↓ 는 Claude 의 effort 를 바꾸므로 이 표에 넣지 않는다.
 //!
 //! # «프롬프트 입력 상태» — 정본과 같은 세 조건 ([`prompt_ready`])
 //!
@@ -180,6 +183,11 @@ mod tests {
         let n = raw["rows"].as_array().unwrap().len();
         assert!(n >= 7, "표가 너무 작다({n})");
         assert_eq!(table().len(), n, "스펙 줄 중 이름을 못 옮긴 것이 있다: {:?}", table());
+        // pytmux-850 실측이 여덟 줄을 다 확인했다 — 사본이 낡으면(잠정 줄) 여기서 운다.
+        let unmeasured: Vec<_> = table().iter().filter(|r| !r.measured).map(|r| &r.from_name).collect();
+        assert!(unmeasured.is_empty(), "잠정 줄: {unmeasured:?}");
+        // Shift+↑/↓ 는 Claude 의 effort 를 바꾼다 — 목적지에 있으면 안 된다.
+        assert!(table().iter().all(|r| !r.to_name.starts_with("shift+")), "{:?}", table());
     }
 
     #[test]

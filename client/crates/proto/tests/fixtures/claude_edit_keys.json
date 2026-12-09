@@ -10,49 +10,49 @@
    "from": "ctrl+left",
    "to": "alt+b",
    "group": "edit",
-   "measured": false
+   "measured": true
   },
   {
    "from": "ctrl+right",
    "to": "alt+f",
    "group": "edit",
-   "measured": false
+   "measured": true
   },
   {
    "from": "home",
    "to": "ctrl+a",
    "group": "edit",
-   "measured": false
+   "measured": true
   },
   {
    "from": "end",
    "to": "ctrl+e",
    "group": "edit",
-   "measured": false
+   "measured": true
   },
   {
    "from": "ctrl+backspace",
    "to": "alt+backspace",
    "group": "edit",
-   "measured": false
+   "measured": true
   },
   {
    "from": "ctrl+h",
    "to": "alt+backspace",
    "group": "edit",
-   "measured": false
+   "measured": true
   },
   {
    "from": "ctrl+delete",
    "to": "alt+d",
    "group": "edit",
-   "measured": false
+   "measured": true
   },
   {
    "from": "ctrl+z",
    "to": "ctrl+underscore",
    "group": "undo",
-   "measured": false
+   "measured": true
   }
  ]
 }

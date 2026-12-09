@@ -180,6 +180,40 @@ async def test_the_table_is_the_spec_and_names_reach_the_encoder():
     assert editkeys.EDIT_SETTING in keys and editkeys.UNDO_SETTING in keys
 
 
+async def test_every_row_was_measured_and_the_defaults_stay_as_decided():
+    """pytmux-850 실측(`pytmux/claude-prompt-edit-keys-measurement-2026-12-09` · v2.1.337)이 표의
+    목적지 여덟 줄을 전부 확인했다 — 잠정 줄이 남으면 그 줄은 아직 근거가 없다는 뜻이다.
+    기본값(번역 on · Ctrl+Z→Ctrl+_ off)은 사람 결정이라 실측과 함께 안 바뀐다."""
+    rows = editkeys.SPEC["rows"]
+    assert [r["from"] for r in rows if r.get("measured") is not True] == []
+    # 뜻이 바뀌는 유일한 줄(Ctrl+Delete 는 원래 한 글자 삭제) — 그 사실이 줄 설명에 남아 있다.
+    note = {r["from"]: r["note"] for r in rows}
+    assert "한 글자" in note["ctrl+delete"]
+    # Home/End ↔ Ctrl+A/E 의 줄 가장자리 차이를 적어 두었다(번역을 둔 근거).
+    assert "윗줄" in note["home"] and "아랫줄" in note["end"]
+    from test_client import _with_app
+
+    async def body(app, pilot, srv):
+        assert app.claude_edit_keys is True
+        assert app.claude_edit_undo_key == "off"
+    await _with_app(body)
+
+
+async def test_no_editing_path_sends_shift_up_or_down():
+    """⛔ 실측: Claude 의 Shift+↑/↓ 는 입력 편집이 아니라 **추론 노력(effort) 단계**를 바꾼다.
+    번역 표의 목적지에도, 합성 편집(통째 대체 · pytmux-854)의 바이트에도 그 키가 없어야 한다."""
+    from pytmuxlib import promptreplace
+    shift_vert = {"shift+up", "shift+down"}
+    for r in editkeys.SPEC["rows"]:
+        assert r["to"] not in shift_vert and r["from"] not in shift_vert, r
+        sent = key_to_bytes(events.Key(r["to"], None))
+        assert b"\x1b[1;2A" not in sent and b"\x1b[1;2B" not in sent, (r, sent)
+    for old in ("", "a", "a\nb\nc", "첫 줄\n\n셋째 줄", "x" * 300):
+        data = promptreplace.clear_bytes(old)
+        assert b"\x1b[1;2A" not in data and b"\x1b[1;2B" not in data, old
+        assert b"\x1b[A" not in data and b"\x1b[B" not in data, old   # 방향키 묶음도 안 쓴다(휠 오인)
+
+
 async def test_on_key_sends_the_translated_bytes_only_in_a_claude_prompt():
     """② **호출부**: 실제 앱의 `on_key` 가 패널로 싣는 바이트. 번역 호출을 지우면 양성 단언이,
     Claude 판정을 지우면 대조군 단언이 운다."""

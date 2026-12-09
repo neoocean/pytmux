@@ -7,8 +7,20 @@ pytmux 가 지금 xterm 바이트(`CSI 1;5D` …) 그대로 보내고, 그것을
 바이트를 여기서 짓지 않으므로 kitty 구별 플래그가 켜진 패널은 목적지 키의 `CSI u` 꼴이 저절로 나간다.
 
 표는 `pytmuxlib/spec/claude_edit_keys.json` 한 벌이다(GUI 는 그 사본 픽스처를 런타임에 읽는다 —
-`client/crates/proto/src/claude_edit.rs`). 목적지는 M0-측정(pytmux-850)이 확정할 때까지 잠정이고,
-고치는 자리는 그 JSON 하나다.
+`client/crates/proto/src/claude_edit.rs`). 목적지 여덟 줄은 M0-측정(pytmux-850 · 트래커 문서
+`pytmux/claude-prompt-edit-keys-measurement-2026-12-09` · Claude Code v2.1.337 · Windows ConPTY)이
+전부 확인했다(`measured: true`) — 버전이 바뀌어 다시 재면 고치는 자리는 그 JSON 하나다.
+
+실측이 더한 것 셋:
+
+- **뜻이 바뀌는 줄은 Ctrl+Delete 하나다** — 원래 바이트(`CSI 3;5~`)는 한 글자 삭제였다. 나머지
+  (Ctrl+←/→ · Ctrl+Backspace/^H)는 v2.1.337 에서 원래 바이트도 같은 동작이었고, 번역은 문서로
+  약속된 키로 보내는 안전망이다.
+- **Home/End ↔ Ctrl+A/E 는 줄 가장자리에서 다르다** — 원래 Home/End 는 이미 줄 처음/끝이면
+  윗/아랫줄로 넘어가고, Ctrl+A/E 는 그 줄에 머문다. 번역은 그 넘어감을 없앤다(편집기의 «그 줄에
+  머무는 Home/End» 를 문서로 약속된 키로 고정한다). 넘어감이 필요한 합성 편집(pytmux-854 통째
+  대체의 End 반복)은 이 번역을 거치지 않고 바이트를 직접 보낸다.
+- ⛔ Shift+↑/↓ 는 Claude 의 추론 노력(effort)을 바꾼다 — 이 표에도 합성 편집에도 넣지 않는다.
 
 # «Claude 패널이 프롬프트 입력 상태» 의 판정 — 새로 짓지 않고 있는 신호를 겹친다
 
