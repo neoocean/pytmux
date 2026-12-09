@@ -1427,6 +1427,18 @@
       ]
     },
     {
+      "key": "release-note",
+      "line": "release-note",
+      "effects": [
+        {
+          "wire": {
+            "action": "open_content",
+            "kind": "release-note"
+          }
+        }
+      ]
+    },
+    {
       "key": "killp",
       "line": "killp",
       "effects": [

@@ -104,6 +104,7 @@ pub static EN: &[(&str, &str)] = &[
     ("패널 합치기", "Join pane"),
     ("버전", "Version"),
     ("재시작 점검", "Restart check"),
+    ("릴리스 노트 탭", "Release notes tab"),
     ("원격 탭 머지", "Merge remote tab"),
     ("팝업", "Popup"),
     ("팝업 닫기", "Close popup"),

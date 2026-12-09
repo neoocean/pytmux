@@ -265,6 +265,8 @@ pub enum Action {
     RequestVersion,
     /// 콘텐츠 탭(`about`)을 연다.
     OpenAbout,
+    /// 릴리스 노트 콘텐츠 탭(`release-note` · pytmux-843)을 연다.
+    OpenReleaseNotes,
     /// 재시작이 안전한지 **실행 없이** 점검한다(`restart-check`).
     RequestRestartCheck,
     /// 같은 원격의 다른 탭을 지금 탭에 패널로 합친다(`merge-remote-tab` — 피커).
@@ -570,6 +572,7 @@ impl Action {
             Action::JoinPane => "패널 합치기",
             Action::RequestVersion => "버전",
             Action::OpenAbout => "pytmux 정보 탭",
+            Action::OpenReleaseNotes => "릴리스 노트 탭",
             Action::RequestRestartCheck => "재시작 점검",
             Action::MergeRemoteTab => "원격 탭 머지",
             Action::DisplayPopup => "팝업",
@@ -1583,6 +1586,7 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("join-pane", "패널", Action::JoinPane),
     pe("version", "설정/기타", Action::RequestVersion),
     pe("about", "설정/기타", Action::OpenAbout),
+    pe("release-note", "설정/기타", Action::OpenReleaseNotes),
     // 파이썬 팔레트에는 없는 이름이다(저쪽 입구는 상태줄 버튼뿐). 배지 동선을 모르는
     // 사람에게 입구를 하나 더 두는 것이라, 우리 쪽에만 있는 것이 낫다고 봤다.
     pe("status", "설정/기타", Action::ShowInfoTabs),
@@ -2258,10 +2262,11 @@ fn variant_index(action: Action) -> usize {
         Action::ToggleScreenReaderPause => 121,
         Action::ToggleSecureKeyboardEntry => 122,
         Action::NewOsWindow => 123,
+        Action::OpenReleaseNotes => 124,
     }
 }
 
-const ACTION_COUNT: usize = 124;
+const ACTION_COUNT: usize = 125;
 
 /// **전수 목록** — 액션 하나도 빠지지 않는다(위 `variant_index` 의 와일드카드 없는 match 가
 /// 빠짐을 막고, 아래 개수 단언이 중복·누락을 막는다).
@@ -2349,6 +2354,7 @@ pub fn all_actions() -> Vec<Action> {
         Action::JoinPane,
         Action::RequestVersion,
         Action::OpenAbout,
+        Action::OpenReleaseNotes,
         Action::RequestRestartCheck,
         Action::MergeRemoteTab,
         Action::DisplayPopup,

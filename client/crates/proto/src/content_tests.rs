@@ -98,3 +98,31 @@ fn missing_server_data_renders_dashes_not_a_crash() {
     let DocBlock::Kv { value, .. } = &blocks[4] else { panic!() };
     assert_eq!(value, "-");
 }
+
+#[test]
+fn release_note_items_survive_the_sanitizer_at_every_depth() {
+    // pytmux-843: 항목을 트리가 아니라 평평한 목록 + depth 로 싣는 까닭 — `sanitize_data` 의 깊이 상한
+    // (MAX_DEPTH)이 트리의 맨 아래 겹을 Null 로 바꿔 글이 사라진다. 평평하면 세 겹 다 산다.
+    let data = json!({"versions": [{"date": "2026-10-02", "label": "금요일", "items": [
+        {"text": "맨 위", "depth": 0}, {"text": "하위", "depth": 1}, {"text": "하위의 하위", "depth": 2}]}]});
+    let clean = sanitize_data(&data).expect("sanitize");
+    let texts: Vec<String> = release_notes_doc(&clean)
+        .into_iter()
+        .filter_map(|b| if let DocBlock::Text(t) = b { Some(t) } else { None })
+        .collect();
+    assert_eq!(texts, ["• 맨 위", "  – 하위", "    – 하위의 하위"]);
+    // 같은 내용을 중첩 트리로 실으면 맨 아래 겹이 깎인다(위 설계의 대조군).
+    let tree = json!({"versions": [{"items": [{"children": [{"children": [{"text": "x"}]}]}]}]});
+    let t = sanitize_data(&tree).unwrap();
+    assert!(t["versions"][0]["items"][0]["children"][0]["children"][0].is_null());
+}
+
+#[test]
+fn the_cap_holds_a_release_note_feed_of_several_hundred_kilobytes() {
+    // 실제 피드 자료가 2026-12-09 에 220 KB — 종전 상한(256 KiB)이었으면 곧 통째로 버려졌다.
+    let item = json!({"text": "가".repeat(300), "depth": 0});
+    let v = json!({"date": "2026-01-01", "items": vec![item; 100]});
+    let data = json!({"versions": vec![v; 8]});
+    assert!(serde_json::to_string(&data).unwrap().len() > 600 * 1024);
+    assert!(sanitize_data(&data).is_some());
+}

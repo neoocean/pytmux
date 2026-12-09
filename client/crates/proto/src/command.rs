@@ -316,7 +316,8 @@ pub enum Command {
     PopupClose,
     /// 서버 버전·업타임을 묻는다(`version`).
     RequestVersion,
-    /// 콘텐츠 탭을 연다(`about` → kind "about" · 서버 `open_content`). 이미 있으면 그 탭으로.
+    /// 콘텐츠 탭을 연다(`about` → kind "about" · `release-note` → kind "release-note" · 서버
+    /// `open_content`). 이미 있으면 그 탭으로.
     OpenContent { kind: &'static str },
     /// 작업 보존 재시작이 안전한지 **실행 없이** 점검한다(`restart-check`).
     RequestRestartCheck,
@@ -2391,6 +2392,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         Action::CapturePane(full) => Some(Command::CapturePane { full }),
         Action::RequestVersion => Some(Command::RequestVersion),
         Action::OpenAbout => Some(Command::OpenContent { kind: "about" }),
+        Action::OpenReleaseNotes => Some(Command::OpenContent { kind: crate::content::KIND_RELEASE_NOTE }),
         Action::RequestRestartCheck => Some(Command::RequestRestartCheck),
         Action::PopupClose => Some(Command::PopupClose),
         // 명령 문자열을 화면에서 받아야 한다.

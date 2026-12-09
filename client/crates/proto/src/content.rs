@@ -1,8 +1,11 @@
-//! 콘텐츠 탭(셸 없는 탭)의 와이어 보조와 **about 문서 지음새**(pytmux-746).
+//! 콘텐츠 탭(셸 없는 탭)의 와이어 보조와 **문서 지음새** — `about`(pytmux-746) · `release-note`(pytmux-843).
 //!
 //! 설계 정본 = 트래커 문서 `pytmux/info-tab-scenario-2026-12-05` §3.4(와이어)·§3.5(문서 모형).
 //! 문서 짓는 규칙의 권위는 정본 `pytmuxlib/about.py` 의 `doc()` 이고, 이 모듈은 **같은 블록 목록**을 짓는다.
 //! `tests/about_conformance.rs` 가 정본 생성기(`client/scripts/gen_about.py`)의 픽스처와 맞댄다.
+//! 릴리스 노트는 정본 `pytmuxlib/releasenotes.py` 의 `doc()` 이 권위이고 [`release_notes_doc`] 이 같은
+//! 블록을 짓는다(`tests/release_notes_conformance.rs` ↔ `client/scripts/gen_about.py`).
+//! 뷰는 kind 를 몰라도 되게 [`doc_for`] 한 자리로 고른다.
 //!
 //! # 뷰는 얇게
 //!
@@ -18,7 +21,11 @@ use base::i18n::t;
 use serde_json::{Value, json};
 
 /// 서버 자료 한 통의 상한(직렬화 바이트). 넘으면 통째로 버린다(크기 폭탄 방어).
-pub const MAX_DATA_BYTES: usize = 256 * 1024;
+///
+/// 2 MiB 인 까닭(pytmux-843): `release-note` 자료는 공개 변경 피드 전체라 날마다 자란다 — 2026-12-09
+/// 실측 220 KB 로 종전 상한(256 KiB)에 붙어 있었다. 넘는 날 GUI 의 탭이 **통째로 빈다**. 정본
+/// `tests/test_release_notes.py` 가 실제 피드 자료가 이 상한의 반 아래인지 잰다(여기서 이 줄을 읽는다).
+pub const MAX_DATA_BYTES: usize = 2 * 1024 * 1024;
 const MAX_DEPTH: usize = 8;
 const MAX_ARRAY: usize = 1000;
 const MAX_STR: usize = 20_000;
@@ -147,6 +154,93 @@ fn field(v: Option<&Value>, limit: usize) -> String {
 
 fn dict(v: Option<&Value>) -> Option<&serde_json::Map<String, Value>> {
     v.and_then(Value::as_object)
+}
+
+// ── release-note(pytmux-843) ──────────────────────────────────────────────────────
+
+/// `about` 콘텐츠 탭의 kind.
+pub const KIND_ABOUT: &str = "about";
+/// 릴리스 노트 콘텐츠 탭의 kind(= 명령 이름 `release-note`).
+pub const KIND_RELEASE_NOTE: &str = "release-note";
+/// 자료에 사이트 주소가 없을 때 쓰는 값(정본 `releasenotes.SITE`).
+pub const RELEASE_NOTES_SITE: &str = "https://pytmux.woojinkim.org/changes";
+
+// 정본 `releasenotes._MAX_*` 와 같은 상한.
+const RN_MAX_VERSIONS: usize = 1000;
+const RN_MAX_ITEMS: usize = 500;
+const RN_MAX_DEPTH: i64 = 3;
+const RN_MAX_LINKS: usize = 8;
+const RN_MAX_NOTES: usize = 20;
+const RN_MAX_TEXT: usize = 4000;
+const RN_MAX_LABEL: usize = 120;
+const RN_MAX_URL: usize = 500;
+
+fn list(v: Option<&Value>) -> &[Value] {
+    v.and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+/// 항목 머리 — 맨 위는 `• `, 중첩은 두 칸씩 들여 `– `(정본 `releasenotes._bullet`).
+fn bullet(depth: i64) -> String {
+    format!("{}{}", "  ".repeat(depth as usize), if depth == 0 { "• " } else { "– " })
+}
+
+/// 불신 depth — 정수(불 제외)만, `0..=RN_MAX_DEPTH` 로 자른다. 그 밖은 0(정본 `releasenotes._depth`).
+fn item_depth(v: Option<&Value>) -> i64 {
+    match v {
+        Some(Value::Number(n)) => match (n.as_i64(), n.as_u64()) {
+            (Some(i), _) => i.clamp(0, RN_MAX_DEPTH),
+            (None, Some(_)) => RN_MAX_DEPTH,
+            _ => 0, // 실수 — 정본도 int 만 받는다
+        },
+        _ => 0,
+    }
+}
+
+/// 릴리스 노트 문서의 블록 목록 — 판마다 `날짜  이름표` 제목 · 내려받기 링크 · 항목(•, 중첩 –) · 덧말,
+/// 판 사이 빈 줄. 차례는 **자료 그대로**다(서버가 최신이 위로 정렬해 보낸다). 판이 없으면 안내 한 줄과
+/// 사이트 링크. 정본 `pytmuxlib/releasenotes.py::doc` 과 같은 블록을 낸다.
+pub fn release_notes_doc(data: &Value) -> Vec<DocBlock> {
+    let mut b: Vec<DocBlock> = Vec::new();
+    let versions = list(data.get("versions"));
+    let site = match field(data.get("site"), RN_MAX_URL) {
+        s if s.is_empty() => RELEASE_NOTES_SITE.to_owned(),
+        s => s,
+    };
+    if versions.is_empty() {
+        b.push(DocBlock::Text(clean(t("릴리스 노트를 찾지 못했습니다"), MAX_FIELD)));
+        b.push(DocBlock::Link { text: clean(t("웹에서 보기"), MAX_FIELD), url: site });
+        return b;
+    }
+    for (i, v) in versions.iter().take(RN_MAX_VERSIONS).enumerate() {
+        let v = dict(Some(v));
+        let get = |k: &str| v.and_then(|m| m.get(k));
+        if i > 0 {
+            b.push(DocBlock::Blank);
+        }
+        let date = field(get("date"), 20);
+        let label = field(get("label"), RN_MAX_LABEL);
+        b.push(DocBlock::Heading(if label.is_empty() { date } else { format!("{date}  {label}") }));
+        for ln in list(get("links")).iter().take(RN_MAX_LINKS) {
+            let ln = dict(Some(ln));
+            b.push(DocBlock::Link {
+                text: field(ln.and_then(|m| m.get("text")), RN_MAX_LABEL),
+                url: field(ln.and_then(|m| m.get("url")), RN_MAX_URL),
+            });
+        }
+        for it in list(get("items")).iter().take(RN_MAX_ITEMS) {
+            let it = dict(Some(it));
+            let depth = item_depth(it.and_then(|m| m.get("depth")));
+            b.push(DocBlock::Text(format!(
+                "{}{}",
+                bullet(depth),
+                field(it.and_then(|m| m.get("text")), RN_MAX_TEXT)
+            )));
+        }
+        for n in list(get("notes")).iter().take(RN_MAX_NOTES) {
+            b.push(DocBlock::Text(field(Some(n), RN_MAX_TEXT)));
+        }
+    }
+    b
 }
 
 /// 서버 자료를 상태에 넣기 전에 거른다. 객체가 아니거나 상한을 넘으면 `None`.
@@ -394,7 +488,16 @@ pub fn key_action(key: base::Key, mods: base::Mods) -> Option<ContentAction> {
 
 /// 이 클라가 그릴 줄 아는 kind 인가(모르면 폴백 셀을 보통 패널처럼 그린다).
 pub fn known_kind(kind: &str) -> bool {
-    kind == "about"
+    kind == KIND_ABOUT || kind == KIND_RELEASE_NOTE
+}
+
+/// kind 에 맞는 문서 지음새를 고른다(정본 `clientcontent.DOC_BUILDERS`). 모르는 kind 는 빈 목록.
+pub fn doc_for(kind: &str, data: &Value, client: &ClientInfo) -> Vec<DocBlock> {
+    match kind {
+        KIND_ABOUT => doc(data, client),
+        KIND_RELEASE_NOTE => release_notes_doc(data),
+        _ => Vec::new(),
+    }
 }
 
 /// 스크롤 동작을 적용한 새 자리(정본 `ContentState.apply`). `rows` = 뷰포트 높이, `total` = 접은 줄 수.

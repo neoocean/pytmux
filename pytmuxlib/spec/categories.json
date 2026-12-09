@@ -76,6 +76,7 @@
   ["window-size", "설정/기타"],
   ["version", "설정/기타"],
   ["about", "설정/기타"],
+  ["release-note", "설정/기타"],
   ["debug-stats", "설정/기타"],
   ["lang", "설정/기타"],
   ["run-shell", "설정/기타"],

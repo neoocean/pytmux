@@ -14,6 +14,8 @@
   · `NEVER_DIRS` 에서 `db` 를 빼면(실 토큰 DB 가 실린다) → test_no_data_or_docs_are_copied
   · 인벤토리가 중첩 패키지를 첫 마디로 접으면 → test_inventory_groups_by_the_deepest_package
   · 기능 패키지가 모듈 수준에서 Textual/rich 를 물면 → test_features_import_without_textual_or_rich
+  · `stage_pytmux` 에서 `copy_extra_assets` 를 빼거나 `EXTRA_ASSETS` 에서 변경 피드를 빼면(pytmux-843 ·
+    release-note 탭이 덩어리에서 «찾지 못했습니다» 로만 뜬다) → test_release_note_feed_is_staged_where_the_server_reads_it
 """
 import importlib.util
 import os
@@ -75,6 +77,25 @@ def test_shell_integration_assets_are_copied():
                 "blocks/shellinteg/bash/rcfile.sh", "blocks/shellinteg/zsh/.zshenv",
                 "blocks/launch.py"):
         assert rel in got, ("셸 통합 자산이 덩어리에서 빠졌다", rel)
+
+
+def test_release_note_feed_is_staged_where_the_server_reads_it():
+    """`pytmux/` 가 덩어리 안의 `PROJECT_DIR` 이다 — 서버(`releasenotes.feed_path`)가 읽는 상대 경로에
+    변경 피드가 서야 하고, 그 자리를 읽으면 실제로 판이 나와야 한다(양성)."""
+    from pytmuxlib import releasenotes
+    br = _load("build_runtime")
+    root = tempfile.mkdtemp(prefix="pytmux-rt-feed-")
+    try:
+        br.stage_pytmux(root, [])
+        staged = os.path.join(root, "pytmux", *releasenotes.FEED_REL)
+        assert os.path.isfile(staged), ("변경 피드가 덩어리에 안 실렸다", staged)
+        src = os.path.join(_ROOT, *releasenotes.FEED_REL)
+        with open(staged, "rb") as a, open(src, "rb") as b:
+            assert a.read() == b.read()
+        vs = releasenotes.load_versions(staged)
+        assert len(vs) >= 2 and vs[-1]["date"] == "2026-06-02", [v["date"] for v in vs[-2:]]
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def test_every_feature_package_is_copied():

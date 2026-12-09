@@ -17512,6 +17512,45 @@ fn the_about_action_sends_open_content_and_not_the_version_request() {
 }
 
 #[test]
+fn the_release_note_palette_entry_sends_open_content_release_note() {
+    // pytmux-843 — 팔레트 이름 `release-note` → `OpenContent { kind: "release-note" }`(정본 `:release-note`).
+    let entry = base::PALETTE.iter().find(|e| e.name == "release-note").expect("팔레트에 release-note 가 없다");
+    assert_eq!(entry.cat, "설정/기타");
+    let (mut view, _tx, sent) = content_view();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    view.apply_action_for_test(entry.action);
+    view.pump_headless();
+    let s = sent.lock().unwrap();
+    assert!(
+        s.iter().any(|o| matches!(o, Outgoing::Command(Command::OpenContent { kind: "release-note" }))),
+        "release-note 가 open_content 로 안 나갔다: {s:?}"
+    );
+}
+
+#[test]
+fn a_release_note_pane_paints_the_newest_version_on_top() {
+    let f: serde_json::Value =
+        serde_json::from_str(include_str!("../../proto/tests/fixtures/release_notes.json")).unwrap();
+    let layout: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 12, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 12, "title": "release-note", "active": true,
+                   "content": {"kind": "release-note", "args": {}}}]
+    }))
+    .unwrap();
+    let reply: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "content", "pane": 1, "kind": "release-note", "data": f["data"].clone()
+    }))
+    .unwrap();
+    let painted = painted_after_setup(vec![layout, content_fallback_screen(), reply], &[], measured);
+    let newest = piece_position(&painted, "2026-12-07  월요일").expect("가장 최근 판 제목이 안 그려졌다");
+    let next = piece_position(&painted, "2026-06-03").expect("둘째 판 제목이 안 그려졌다");
+    assert!(newest < next, "최신 판이 위가 아니다: {painted:?}");
+    assert!(painted_contains(&painted, "• [구조] 첫 항목"), "{painted:?}");
+    assert!(!painted_contains(&painted, "FALLBACK"), "폴백 셀이 그려졌다: {painted:?}");
+}
+
+#[test]
 fn about_is_no_longer_an_alias_of_version() {
     assert!(base::COMMAND_ALIASES.iter().all(|(a, _)| *a != "about"));
 }

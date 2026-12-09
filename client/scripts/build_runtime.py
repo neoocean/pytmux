@@ -6,7 +6,8 @@ pytmux-gui 가 **pytmux·파이썬이 없는 상자에서도** 서버를 띄우�
 
     python/   파이썬 런타임 (Windows = python.org 의 embeddable 패키지 ·
               macOS = python-build-standalone + 정적 링크 고지 ``python/licenses/``)
-    pytmux/   pytmux.py · pytmuxlib/ · LICENSE  + 서버 의존(wcwidth · Windows 는 pywinpty)
+    pytmux/   pytmux.py · pytmuxlib/ · LICENSE · docs/landing/changes.html(`EXTRA_ASSETS`)
+              + 서버 의존(wcwidth · Windows 는 pywinpty)
 
 서버 의존을 ``pytmux/`` 안에 함께 두는 이유: 그 자리가 곧 ``pytmuxlib`` 의 부모라 서버도
 pty-host(``ptyhostmgr.host_argv`` 가 그 자리를 ``sys.path`` 앞에 얹는다)도 따로 경로를
@@ -236,6 +237,7 @@ def stage_pytmux(root: str, wheels: list[bytes]) -> None:
     shutil.copy2(os.path.join(REPO, "pytmux.py"), dest)
     shutil.copy2(os.path.join(REPO, "LICENSE"), dest)
     copy_source_tree(os.path.join(REPO, "pytmuxlib"), os.path.join(dest, "pytmuxlib"))
+    copy_extra_assets(dest)
     for blob in wheels:
         with zipfile.ZipFile(io.BytesIO(blob)) as z:
             z.extractall(dest)
@@ -260,6 +262,25 @@ DOC_ONLY_EXT = (".md", ".svg")
 SPEC_DIR = "spec"
 SPEC_EXT = (".json",)
 MAX_SOURCE_BYTES = 1 << 20   # 1MB 넘는 «소스»는 소스가 아니다 — 멈춘다
+
+
+# pytmuxlib 밖이지만 서버가 **읽는** 저장소 파일 — 저장소 뿌리와 같은 상대 경로로 싣는다(`pytmux/` 가
+# 곧 `PROJECT_DIR` 이다). `release-note` 콘텐츠 탭(pytmux-843 · `pytmuxlib/releasenotes.py`)은 공개 변경
+# 피드를 읽어 판별 노트를 짓는다 — 빠지면 그 탭이 «찾지 못했습니다» 로만 뜬다. 재는 것은
+# `tests/test_runtime_assets.py`.
+EXTRA_ASSETS = (("docs", "landing", "changes.html"),)
+
+
+def copy_extra_assets(dest: str) -> None:
+    for parts in EXTRA_ASSETS:
+        src = os.path.join(REPO, *parts)
+        if not os.path.isfile(src):
+            die(f"런타임 자산이 없다: {os.path.relpath(src, REPO)}")
+        if os.path.getsize(src) > MAX_SOURCE_BYTES * 4:
+            die(f"런타임 자산이 너무 크다: {os.path.relpath(src, REPO)}")
+        out = os.path.join(dest, *parts)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        shutil.copy2(src, out)
 
 
 def copy_source_tree(src: str, dest: str) -> None:

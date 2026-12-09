@@ -326,7 +326,9 @@
   "about.deps_server": "서버(파이썬)",
   "about.deps_client": "이 클라이언트",
   "content.loading": "불러오는 중…",
-  "content.unavailable": "내용을 불러오지 못했습니다"
+  "content.unavailable": "내용을 불러오지 못했습니다",
+  "relnote.empty": "릴리스 노트를 찾지 못했습니다",
+  "relnote.site": "웹에서 보기"
  },
  "en": {
   "lang.changed": "Language: {name}",
@@ -654,7 +656,9 @@
   "about.deps_server": "Server (Python)",
   "about.deps_client": "This client",
   "content.loading": "Loading…",
-  "content.unavailable": "Could not load the content"
+  "content.unavailable": "Could not load the content",
+  "relnote.empty": "No release notes found",
+  "relnote.site": "View on the web"
  },
  "notes": {
   "span.copied": "§10-21ⓧ2 — 패널 글의 경로를 눌러 전체 경로를 복사했을 때.",

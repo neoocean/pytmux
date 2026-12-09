@@ -3180,6 +3180,13 @@ impl SessionView {
                     .push(Outgoing::Command(Command::OpenContent { kind: "about" }));
                 return true;
             }
+            // 릴리스 노트 콘텐츠 탭(pytmux-843) — about 과 같은 길.
+            Action::OpenReleaseNotes => {
+                self.pending.push(Outgoing::Command(Command::OpenContent {
+                    kind: proto::content::KIND_RELEASE_NOTE,
+                }));
+                return true;
+            }
             Action::BindKey => {
                 self.screens.ask(Prompt::BindKey, "");
                 return true;
@@ -15165,7 +15172,7 @@ impl SessionView {
 
     /// 패널의 문서를 지어 접는다(서버 업타임은 회신 이후 경과로 외삽한다).
     pub(crate) fn content_lines(&self, pane: &proto::message::PaneLayout) -> Vec<proto::content::DocLine> {
-        use proto::content::{ClientInfo, DocBlock, Role, Seg, doc, fold};
+        use proto::content::{ClientInfo, DocBlock, Role, Seg, doc_for, fold};
         let width = usize::from(pane.w).saturating_sub(1).max(8);
         let Some(c) = self.state.content(pane.id) else { return Vec::new() };
         let Some(data) = c.data.as_ref() else {
@@ -15184,7 +15191,8 @@ impl SessionView {
             ..Default::default()
         }
         .with_embedded_crates();
-        let blocks: Vec<DocBlock> = doc(&data, &info);
+        // kind 마다 지음새가 다르다(`about` · `release-note`) — 고르는 자리는 proto 한 곳이다.
+        let blocks: Vec<DocBlock> = doc_for(&c.kind, &data, &info);
         fold(&blocks, width)
     }
 

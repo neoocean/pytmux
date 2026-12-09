@@ -230,6 +230,7 @@ pub static EN: &[(&str, &str)] = &[
     ("cmd\u{0004}직전 탭", "Last (previous) tab"),
     ("클라/서버 버전(p4 CL)·업타임 팝업", "Client/server version (p4 CL)·uptime popup"),
     ("pytmux 정보 탭 — 버전·사이트·만든 사람·라이선스", "pytmux info tab — version, site, author, licenses"),
+    ("릴리스 노트 탭 — 판(날짜)별 변경 내역, 최신이 위", "Release notes tab — changes per version (date), newest first"),
     ("키 바인딩 해제 (unbind-key <key> | -n <key> | -a)", "Unbind key (unbind-key <key> | -n <key> | -a)"),
     ("탭 고정 토글 (별칭 pin)", "Toggle tab pin (alias pin)"),
     ("탭 고정(오른쪽 구역으로·실수 닫기 방지)", "Pin tab (move to right zone · prevent accidental close)"),
@@ -306,4 +307,7 @@ pub static EN: &[(&str, &str)] = &[
     ("서버(파이썬)", "Server (Python)"),
     ("이 클라이언트", "This client"),
     ("전문은 이진 옆의 {file} 에 있습니다", "Full texts are in {file} next to the binary"),
+    // ── content.rs — release-note 콘텐츠 탭(정본 pytmuxlib/releasenotes.py · i18n relnote.* 와 같은 영어) ──
+    ("릴리스 노트를 찾지 못했습니다", "No release notes found"),
+    ("웹에서 보기", "View on the web"),
 ];

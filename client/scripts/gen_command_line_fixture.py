@@ -164,6 +164,7 @@ CASES = [
     ("if-shell", "if-shell 'test -f x' 'display-message yes' 'display-message no'"),
     ("if-shell then", "if-shell true 'send-keys foo'"),
     ("version alias", "about"),
+    ("release-note", "release-note"),
     ("killp", "killp"),
     ("killw", "killw"),
     ("detach-client", "detach-client"),

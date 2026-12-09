@@ -1399,6 +1399,7 @@ COMMANDS = [
     # (pytmuxlib/plugins/claude-code — 디렉토리 삭제 시 명령 검색·자동완성·디스패치에서 사라짐).
     ("version", "클라/서버 버전(p4 CL)·업타임 팝업", "설정/기타"),
     ("about", "pytmux 정보 탭 — 버전·사이트·만든 사람·라이선스", "설정/기타"),
+    ("release-note", "릴리스 노트 탭 — 판(날짜)별 변경 내역, 최신이 위", "설정/기타"),
     ("debug-stats", "클라 런타임 계측 팝업 — 산 객체·GC 세대·판 깊이·Timer 수"
      "(-c 면 전체 수거까지 재고 그만큼 멎는다). pytmux-382 「수 일 두면 느려진다」"
      "를 그 자리에서 재는 자", "설정/기타"),
@@ -1820,7 +1821,7 @@ COMMAND_NOARG = {
     # clock-mode/open-clock/close-clock 은 clock 플러그인, calendar-mode/calendar/
     # cal/open-calendar/open-cal/close-calendar/close-cal 은 calendar 플러그인이
     # 무인자 명령으로 등록한다.
-    "list-keys", "send-escape", "version", "about",
+    "list-keys", "send-escape", "version", "about", "release-note",
     "mouse-help", "mouse",
     "merge-remote-tab", "merge-remote",
     "restart-check",
@@ -2011,6 +2012,7 @@ i18n.register({
         "cmd.window-size": "Shared grid sizing rule for multi-client mirroring smallest|latest|largest|focused — focused=size of the client that last gained focus or was operated (window-size smallest|latest|largest|focused)",
         "cmd.version": "Client/server version (p4 CL)·uptime popup",
         "cmd.about": "pytmux info tab — version, site, author, licenses",
+        "cmd.release-note": "Release notes tab — changes per version (date), newest first",
         "cmd.lang": "Switch UI language (lang ko|en) — Korean/English",
         "cmd.run-shell": "Run shell command",
         "cmd.if-shell": "Conditional shell run",

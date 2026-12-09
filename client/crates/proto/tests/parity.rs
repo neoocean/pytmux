@@ -223,6 +223,7 @@ static COMMANDS: &[Item] = &[
     i("unpin-tab", Done, "팔레트 - 끄기"),
     i("version", Done, "팔레트 - 서버 버전·가동 시간"),
     i("about", Done, "팔레트 → 콘텐츠 탭(서버 open_content · pytmux-749)"),
+    i("release-note", Done, "팔레트 → 콘텐츠 탭(서버 open_content kind=release-note · pytmux-843)"),
     i("vt-parser", Done, "설정 화면 → 다음 값 · 팔레트"),
     i("win-mouse-motion", Done, "팔레트 · 효과 = 서버 광고 캡(3→2) · GUI 는 1003 앱에 move(pytmux-581)"),
     i("window-size", Done, "설정 화면 → 다음 값 · 팔레트"),
@@ -465,7 +466,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 94 → 96: `prompt-history-bar` · `namesync-auto`(pytmux-801 슬라이스 2).
     // 96 → 95: `plugins`(관리 화면)를 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
     // 95 → 96: `shell-integration`(pytmux-791 · 셸 통합 자동 주입 끄기).
-    ("commands", 96, 0),
+    // 96 → 97: `release-note`(pytmux-843 · 릴리스 노트 콘텐츠 탭).
+    ("commands", 97, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
     // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).
@@ -866,7 +868,8 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     // 199 → 201: `prompt-history-bar` · `namesync-auto`(pytmux-801 슬라이스 2).
     // 201 → 199: `plugins` · `plugin-manager` 를 정본 실행기에서 걷었다(pytmux-802 S03).
     // 199 → 200: `shell-integration`(pytmux-791).
-    ("client_cmds", 200, 200),
+    // 200 → 201: `release-note`(pytmux-843 · 릴리스 노트 콘텐츠 탭).
+    ("client_cmds", 201, 201),
     // ★ **첫 회차에 여덟이 공백으로 보였는데 오라클이 틀린 것이었다**(pytmux-455).
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시
