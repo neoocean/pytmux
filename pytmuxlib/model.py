@@ -521,6 +521,9 @@ class Pane:
         # 입력 빠른 길(pytmux-782 S2): 마지막으로 키(마우스 아님)를 이 패널 PTY 에 쓴
         # 시각(monotonic). ECHO_WINDOW 안의 출력이면 서버가 flush 를 당긴다.
         self._input_at = -1.0
+        # 그 키를 쓴 클라(`id(ClientConn)` · None = 아직 없음). 한/영 교정 `ime-fix` 가 「다른 클라가
+        # 방금 이 패널에 쳤나」(G9)를 본다(pytmux-867 · `pytmuxlib/ime/fix.py`).
+        self._input_by = None
         self.scroll = 0          # 0 = live(맨 아래), 양수 = 위로 N 행
         self.dirty = True
         # 행 단위 재직렬화 캐시(#8): 직전 render 의 행 직렬화 결과(라이브 뷰 한정).

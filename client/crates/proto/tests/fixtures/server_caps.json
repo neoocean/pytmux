@@ -16,6 +16,7 @@
       "debug_stats",
       "detach_others",
       "fold",
+      "ime-fix",
       "join_pane",
       "jump_prompt",
       "kill_pane",

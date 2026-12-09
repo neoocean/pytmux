@@ -23,8 +23,9 @@ from pytmuxlib.protocol import (PROTO_VERSION, SERVER_CAPS, SERVER_CAPS_MAX, fra
                                 parse_server_caps, read_msg, server_caps_known, write_msg)
 from pytmuxlib.servercmd import _CMD_TABLE
 
-#: 아직 어디에도 없는 action(계획만 있는 이름) — «모른다» 쪽 대조군.
-FUTURE = "ime-fix"
+#: 아직 어디에도 없는 action — «모른다» 쪽 대조군. (종전 값 `ime-fix` 는 pytmux-867 에서 표에 들어왔다 ·
+#: 그 줄은 아래 `test_ime_fix_is_advertised` 가 잰다.)
+FUTURE = "zz_not_a_server_action"
 
 
 # ── 프레임 모양 ──────────────────────────────────────────────────────────────
@@ -35,6 +36,12 @@ def test_advert_is_derived_from_the_command_table():
     assert set(msg["actions"]) == set(_CMD_TABLE) | set(serverio._DIRECT_ACTIONS)
     assert msg["caps"] == sorted(SERVER_CAPS)
     assert FUTURE not in msg["actions"]
+
+
+def test_ime_fix_is_advertised():
+    """한/영 교정(pytmux-867)은 새 클라가 `server_knows("ime-fix")` 로 확인한 뒤에만 보낸다 —
+    광고에 없으면 클라는 스페이스를 평소 입력으로 보낸다(옛 서버 폴백)."""
+    assert "ime-fix" in serverio.server_caps_msg()["actions"]
 
 
 def test_advert_follows_a_new_table_row():

@@ -2537,6 +2537,7 @@ class ServerIOMixin:
                     pp.pty.write(data)
                     if not msg.get("mouse"):
                         pp._input_at = time.monotonic()   # pytmux-782 S2
+                        pp._input_by = id(client)         # 누가 쳤나(ime-fix G9 · pytmux-867)
             except OSError:
                 pass
             return
@@ -2582,6 +2583,7 @@ class ServerIOMixin:
                 if t.pty is not None:
                     t.pty.write(data)
                     t._input_at = time.monotonic()   # 입력 빠른 길 창(pytmux-782 S2)
+                    t._input_by = id(client)          # 누가 쳤나(ime-fix G9 · pytmux-867)
             except OSError:
                 pass
 

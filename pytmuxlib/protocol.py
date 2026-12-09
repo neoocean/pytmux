@@ -176,6 +176,25 @@ SERVER_CAPS: tuple = tuple(_SERVER_CAPS_SPEC["caps"])
 # 진입/해제 · 원격 새 탭). 표에 줄이 없으므로 광고에 따로 더한다(`serverio.server_caps_msg`).
 SERVER_DIRECT_ACTIONS: tuple = tuple(_SERVER_CAPS_SPEC["direct_actions"])
 
+# ── 한/영 교정 `ime-fix`(pytmux/pytmux-867 · 위 광고로 확인한 뒤에만 쓰는 첫 새 action) ──
+# 클라가 스페이스 시점에 판정(`ime.autoswitch.judge`)이 `교정`이면, 스페이스를 `input` 으로 보내는
+# 대신 명령 하나를 보낸다. 서버가 화면의 에코를 대조하고 게이트를 본 뒤 한 번에 쓴다:
+#
+#   클라 → {"t":"cmd","action":"ime-fix","pane":<id>,"expect":"dkssud","replace":"안녕",
+#           "then":" ","wait_ms":150,["fallback":<str>],["id":<int|str>]}
+#   서버 → 패널: 통과 = BS×len(expect) + replace + then  /  거절 = fallback(없으면 then)
+#   서버 → 요청 클라: {"t":"ime_fix","ok":bool,"why":<낱말>,"pane":<id>,["id":…]}   (언제나 한 번)
+#
+#   · 사용자의 키(스페이스)는 **어느 갈래에서든 정확히 한 번** 간다 — 클라는 그것을 따로 보내지
+#     않는다. 거절 갈래의 결과는 «기능이 없을 때 그 키를 `input` 으로 보낸 것» 과 바이트 단위로 같다.
+#   · 응답 방식 HANDLED — full 재동기 없음. 에코를 기다리는 동안(최대 wait_ms, 상한 500) 이 클라의
+#     뒤따르는 프레임은 줄을 선다(읽기 루프가 핸들러를 await 한다).
+#   · why 어휘·게이트 순서·되돌리기(`fallback` = 백스페이스)의 정본 = `pytmuxlib/ime/fix.py` 머리말.
+#
+# ⛔ **옛 서버 폴백**: `server_knows("ime-fix")` 가 False(광고가 없거나 표에 없다)면 이 명령을 보내지
+# 않고 스페이스를 평소 `input` 으로 보낸다 — 옛 서버는 모르는 action 을 조용히 버려 스페이스가
+# 사라진다(I3 위반). 회신 `ime_fix` 를 모르는 옛 클라는 그 `t` 를 버린다(PROTO_VERSION 범프 없음).
+
 # 클라가 받아들이는 광고 낱말 수의 상한 — 정상 서버는 action 백수십 개다. 상대가 보낸 큰 목록을
 # 통째로 들고 있지 않기 위한 것(hello `caps` 의 `_MAX_CAPS` 와 같은 부류).
 SERVER_CAPS_MAX = 4096

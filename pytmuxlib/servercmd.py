@@ -34,6 +34,7 @@ from . import content as _content
 from . import featurecalls_screens
 from . import featurecalls_io as _fio
 from . import foldview, issue_focus
+from .ime import fix as _imefix
 from .model import compile_search
 
 FULL = "full"
@@ -130,6 +131,21 @@ class ServerCmdMixin:
             # 원격 릴레이(pytmux-747): 요청한 다운스트림 클라에게만 가도록 echo 한다.
             resp["_req_token"] = msg["_req_token"]
         await self._send_to(client, resp)
+
+    # ── 한/영 자동 전환 교정(pytmux-867 · 계약 = `pytmuxlib/ime/fix.py` 머리말) ──
+    @_cmd(_imefix.ACTION, HANDLED)
+    async def _cmd_ime_fix(self, client, sess, msg):
+        # 에코 대조 → (통과) BS×len(expect)+replace+then / (거절) then 만 — 어느 갈래든 `then` 은
+        # 정확히 한 번 간다(I3). 회신은 요청 클라에게만 `{"t":"ime_fix",...}` 한 프레임이고 full
+        # 재동기는 없다(화면 변화는 패널 출력으로 평소처럼 흐른다) — 그래서 HANDLED.
+        # 에코를 기다리는 동안 읽기 루프가 이 await 에 서 있어 이 클라의 뒤 입력이 줄을 선다.
+        # 칸을 여기서 **글자 그대로** 꺼낸다 — 이것이 와이어 칸 목록이다(GUI 픽스처 생성기
+        # `gen_command_fixture._payload_keys` 가 이 소스를 긁는다). None = 안 실림.
+        await _imefix.serve(self, client, sess, {
+            "pane": msg.get("pane"), "expect": msg.get("expect"),
+            "replace": msg.get("replace"), "then": msg.get("then"),
+            "fallback": msg.get("fallback"), "wait_ms": msg.get("wait_ms"),
+            "id": msg.get("id")})
 
     # ── 패널 ──────────────────────────────────────────────────────────────
     @_cmd("split", FULL)

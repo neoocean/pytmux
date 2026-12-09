@@ -14,6 +14,7 @@
     "debug_stats": "handled",
     "detach_others": "handled",
     "fold": "handled",
+    "ime-fix": "handled",
     "join_pane": "full",
     "jump_prompt": "full",
     "kill_pane": "dynamic",
@@ -158,6 +159,15 @@
       "op",
       "pane",
       "start"
+    ],
+    "ime-fix": [
+      "expect",
+      "fallback",
+      "id",
+      "pane",
+      "replace",
+      "then",
+      "wait_ms"
     ],
     "join_pane": [
       "orient",
