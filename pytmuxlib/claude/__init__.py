@@ -1185,8 +1185,9 @@ def pane_env(server, env, pane_key=None):
     """패널 셸 env 에 statusline 심 PATH + `PYTMUX_PANE_KEY` 를 얹는다(pytmux-527
     §D1·D2). opt `claude_statusline_bridge` 가 꺼져 있거나 Windows 면 **아무것도 안
     한다**(Windows 는 BatBadBut 때문에 심을 안 깐다 — ccbridge 모듈 머리말)."""
-    from . import ccsl
+    from . import ccsl, exactedit
     ccsl.pane_env(server, env, pane_key)
+    exactedit.pane_env(server, env, pane_key)
 
 
 def pane_osc(pane, code, param):
@@ -1270,7 +1271,12 @@ _OPTS_KEYS = (
               # 기본 OFF(사용자 결정 2026-10-15 — 기본 on 은 실측 뒤 따로 정한다).
               # off 면 PATH·env 에 흔적 0, 서버도 sl 파일을 안 읽는다(= 종전).
               # 토글: `pytmux cmd claude-statusline-bridge on|off`.
-              ("claude_statusline_bridge", False, bool))
+              ("claude_statusline_bridge", False, bool),
+              # pytmux-857: Claude 프롬프트 정확 채널 — 새 패널 셸에 `VISUAL=<도우미>` 를 심어
+              # 작성창 인계·적용이 Ctrl+G 외부 편집기로 정확한 버퍼를 읽고 통째로 바꾼다.
+              # 기본 OFF — 사용자 환경(`VISUAL`)을 바꾸는 일이라 켤지는 사람이 정한다.
+              # 토글: `pytmux cmd claude-edit-exact on|off`.
+              ("claude_edit_exact", False, bool))
 
 
 def server_opts_init(server, opts):
@@ -1608,6 +1614,8 @@ _CLI_TOGGLES = {
     # pytmux-527 S1: statusline 다리(기본 off). 헤드리스 CLI 토글만 둔다 — 클라 명령
     # 표면(COMMANDS·픽스처)은 안 늘린다.
     "claude-statusline-bridge": "set_claude_statusline_bridge",
+    # pytmux-857: 정확 채널(기본 off) — 같은 결로 헤드리스 CLI 토글만 둔다.
+    "claude-edit-exact": "set_claude_edit_exact",
 }
 
 # 원격 보기(federation) 릴레이 액션(Registry.relay_actions 가 코어 화이트리스트와

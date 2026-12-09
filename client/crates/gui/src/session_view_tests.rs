@@ -6305,6 +6305,211 @@ fn an_emptied_compose_clears_the_prompt_without_pasting() {
     assert_eq!(out, vec![Outgoing::Input(want)], "실제: {out:?}");
 }
 
+// ── 정확 채널(pytmux-857) — 정본 `tests/test_claude_exact.py` 의 작성창 시험과 같은 차례 ──────
+
+/// 서버가 `claude_exact` 를 알고(첫 프레임 광고) 레이아웃이 그 패널에 `exact` 를 적은 Claude 패널.
+/// `exact`·`knows` 를 끄면 대조군이 된다.
+fn exact_pane_messages(exact: bool, knows: bool) -> Vec<ServerMessage> {
+    let mut actions = vec!["paste"];
+    if knows {
+        actions.push(proto::prompt_replace::EXACT_ACTION);
+    }
+    let mut msgs: Vec<ServerMessage> = vec![
+        serde_json::from_value(serde_json::json!({"t": "server_caps", "actions": actions})).unwrap(),
+        serde_json::from_value(serde_json::json!({
+            "t": "layout", "cols": 80, "rows": 4, "active": 1,
+            "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 4, "title": "sh", "active": true,
+                       "exact": exact}]
+        }))
+        .unwrap(),
+    ];
+    let mut rest = claude_pane_messages();
+    rest.remove(0); // 셸 레이아웃 대신 위의 것
+    msgs.extend(rest);
+    msgs
+}
+
+fn exact_reply(req: i64, op: &str, ok: bool, reason: &str, text: Option<&str>) -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": proto::prompt_replace::EXACT_MSG, "req": req, "op": op, "pane": 1,
+        "ok": ok, "reason": reason, "text": text,
+    }))
+    .unwrap()
+}
+
+fn exact_cmds(sent: &Sent) -> Vec<(&'static str, i64, Option<String>, Option<String>)> {
+    sent.lock()
+        .unwrap()
+        .iter()
+        .filter_map(|o| match o {
+            Outgoing::Command(Command::ClaudeExact { op, req, text, expect, .. }) => {
+                Some((*op, *req, text.clone(), expect.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// 무장된 패널: 열기 = 정확한 버퍼를 읽은 **뒤에야** 뜬다(끝 공백·화면 밖 줄 그대로) · 적용 = 키
+/// 합성 없이 `write`(기대 = 읽은 글) · ok 면 화면 확인만 건다. 회신은 서버 프레임 펌프로 먹인다
+/// (호출부까지 — `ServerMessage::ClaudeExact` 갈래를 지우면 작성창이 안 뜬다).
+#[test]
+fn compose_reads_the_exact_buffer_and_writes_it_back_whole() {
+    let (mut view, tx, sent) = harness();
+    for msg in exact_pane_messages(true, true) {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    for key in [Key::Escape, Key::Insert] {
+        view.handle_key(key, Mods::NONE);
+        view.pump_headless();
+    }
+    assert_eq!(exact_cmds(&sent), vec![("read", 1, None, None)]);
+    assert_ne!(view.screens.top(), Some(Screen::Compose), "회신 전에 작성창이 떴다");
+    // 읽는 중 두 번째 열기는 무시한다.
+    for key in [Key::Escape, Key::Insert] {
+        view.handle_key(key, Mods::NONE);
+        view.pump_headless();
+    }
+    assert_eq!(exact_cmds(&sent).len(), 1);
+    let exact = "hello  \n화면 밖 둘째 줄";
+    tx.send(LinkEvent::Message(Box::new(exact_reply(1, "read", true, "ok", Some(exact))))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.screens.top(), Some(Screen::Compose));
+    assert_eq!(view.screens.editor().unwrap().text(), exact);
+    sent.lock().unwrap().clear();
+    for key in [Key::Char('!'), Key::Enter] {
+        view.handle_key(key, Mods::NONE);
+        view.pump_headless();
+    }
+    let want = format!("{exact}!");
+    assert_eq!(
+        exact_cmds(&sent),
+        vec![("write", 2, Some(want.clone()), Some(exact.to_owned()))]
+    );
+    let other: Vec<Outgoing> = sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|o| !matches!(o, Outgoing::Command(Command::ClaudeExact { .. })))
+        .cloned()
+        .collect();
+    assert!(
+        !other.iter().any(|o| matches!(o, Outgoing::Input(_) | Outgoing::Command(Command::Paste { .. }))),
+        "키 합성이 섞였다: {other:?}"
+    );
+    tx.send(LinkEvent::Message(Box::new(exact_reply(2, "write", true, "ok", Some(&want))))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.prompt_verify.as_ref().map(|v| v.1.as_str()), Some(want.as_str()));
+    // 늦은 회신 · 남의 회신은 버린다.
+    assert!(!view.on_claude_exact(None));
+}
+
+/// read 실패 → 긁기 시드로 열고 적용은 키 합성 · write `changed` → 안 덮고 알림 · write 그 밖의
+/// 실패(timeout) → 키 합성 통째 대체로 떨어진다 · 보호 기한이 지나면 스스로 긁기 시드로 연다.
+#[test]
+fn compose_exact_falls_back_and_stops_on_changed() {
+    let (mut view, tx, sent) = harness();
+    for msg in exact_pane_messages(true, true) {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    let open = |view: &mut SessionView| {
+        for key in [Key::Escape, Key::Insert] {
+            view.handle_key(key, Mods::NONE);
+            view.pump_headless();
+        }
+    };
+    let apply = |view: &mut SessionView| {
+        for key in [Key::Char('!'), Key::Enter] {
+            view.handle_key(key, Mods::NONE);
+            view.pump_headless();
+        }
+    };
+    let clear = proto::prompt_replace::clear_bytes("한글넷");
+    // ⑴ read not_armed → 긁기 시드 · 적용은 종전 키 합성(write 를 안 보낸다).
+    open(&mut view);
+    tx.send(LinkEvent::Message(Box::new(exact_reply(1, "read", false, "not_armed", None)))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.screens.editor().unwrap().text(), "한글넷");
+    sent.lock().unwrap().clear();
+    apply(&mut view);
+    assert!(exact_cmds(&sent).is_empty());
+    assert_eq!(sent.lock().unwrap().first(), Some(&Outgoing::Input(clear.clone())));
+    view.prompt_verify = None;
+    // ⑵ read ok · write changed → 아무것도 안 보내고 알린다.
+    open(&mut view);
+    tx.send(LinkEvent::Message(Box::new(exact_reply(2, "read", true, "ok", Some("한글넷"))))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    apply(&mut view);
+    assert_eq!(exact_cmds(&sent).len(), 1);
+    tx.send(LinkEvent::Message(Box::new(exact_reply(
+        3,
+        "write",
+        false,
+        proto::prompt_replace::EXACT_CHANGED,
+        Some("남이 바꾼 글"),
+    ))))
+    .unwrap();
+    view.pump_headless();
+    let changed = t(Screen::COMPOSE_EXACT_CHANGED);
+    assert_eq!(view.state.notices().filter(|n| n.text == changed).count(), 1);
+    assert!(
+        !sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Input(_) | Outgoing::Command(Command::Paste { .. }))),
+        "changed 인데 덮었다"
+    );
+    assert!(view.prompt_verify.is_none());
+    // ⑶ write timeout → 키 합성 폴백.
+    open(&mut view);
+    tx.send(LinkEvent::Message(Box::new(exact_reply(4, "read", true, "ok", Some("한글넷"))))).unwrap();
+    view.pump_headless();
+    view.screens.editor().unwrap();
+    sent.lock().unwrap().clear();
+    apply(&mut view);
+    tx.send(LinkEvent::Message(Box::new(exact_reply(5, "write", false, "timeout", None)))).unwrap();
+    view.pump_headless();
+    let out = sent.lock().unwrap().clone();
+    assert!(out.contains(&Outgoing::Input(clear.clone())), "폴백 비우기가 없다: {out:?}");
+    assert!(
+        out.iter().any(|o| matches!(o, Outgoing::Command(Command::Paste { .. }))),
+        "폴백 붙여넣기가 없다: {out:?}"
+    );
+    view.prompt_verify = None;
+    // ⑷ 보호 기한(회신 없음) → 긁기 시드로 연다 · 그 뒤의 진짜 회신은 버린다.
+    open(&mut view);
+    assert_ne!(view.screens.top(), Some(Screen::Compose));
+    let late = Instant::now() + proto::prompt_replace::EXACT_GUARD + Duration::from_secs(1);
+    assert!(view.tick_exact_guard(late));
+    assert_eq!(view.screens.top(), Some(Screen::Compose));
+    assert_eq!(view.screens.editor().unwrap().text(), "한글넷");
+    assert!(!view.on_claude_exact(Some(proto::message::ClaudeExactReply {
+        req: Some(6),
+        ok: true,
+        text: Some("늦음".into()),
+        ..Default::default()
+    })));
+}
+
+/// 대조군 — 레이아웃에 `exact` 칸이 없거나(기본 off) 서버가 action 을 모르면(옛 서버) 한 번도
+/// 묻지 않고 곧바로 연다(종전과 같다).
+#[test]
+fn compose_without_the_exact_column_or_capability_never_asks() {
+    for (exact, knows) in [(false, true), (true, false)] {
+        let (mut view, tx, sent) = harness();
+        for msg in exact_pane_messages(exact, knows) {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        for key in [Key::Escape, Key::Insert] {
+            view.handle_key(key, Mods::NONE);
+            view.pump_headless();
+        }
+        assert_eq!(view.screens.top(), Some(Screen::Compose), "exact={exact} knows={knows}");
+        assert!(exact_cmds(&sent).is_empty(), "exact={exact} knows={knows}");
+    }
+}
+
 #[test]
 fn the_gui_does_not_scrape_a_shell_pane() {
     let out = sent_after(

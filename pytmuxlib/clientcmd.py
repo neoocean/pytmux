@@ -376,7 +376,96 @@ class _CommandMixin:
         self._prompt_verify_later()
         return got
 
+    # ── 정확 채널(pytmux-857) ──────────────────────────────────────────────
+    # 설정 `claude-edit-exact on` 으로 띄운 Claude 패널은 셸 `VISUAL` 에 pytmux 도우미가 있다.
+    # 그 패널이면 작성창 인계는 Ctrl+G 로 **정확한 버퍼**를 읽고(줄 끝 공백 · 펼친 붙여넣기 ·
+    # 화면 밖으로 넘친 줄까지), 적용은 백스페이스 없이 **통째로** 바꾼다. 실패(`not_armed` ·
+    # `timeout` · …)면 클라는 종전 경로로 간다.
+    # 서버는 무장된 패널에만 레이아웃 `exact` 칸을 싣는다 — 클라는 그 칸이 있을 때만 묻는다
+    # (기본 off 사용자는 왕복도 없다). GUI 는 `session_view::exact_send`·`on_claude_exact` 가 같은 차례다.
+
+    def _pane_exact(self, pane_id) -> bool:
+        """서버가 레이아웃에 «정확 채널이 선다»(`exact`)고 적은 패널인가. 기본 off 면 칸이 없다."""
+        for p in (getattr(self, "layout", None) or {}).get("panes", ()) or ():
+            if isinstance(p, dict) and p.get("id") == pane_id:
+                return p.get("exact") is True
+        return False
+
+    def _exact_send(self, op, pane_id, on_done, **fields) -> bool:
+        """정확 채널 요청을 건다 → 걸었으면 True(회신 때 ``on_done(msg 또는 None)``).
+
+        걸지 않는 자리(전부 종전 경로): 서버가 이 action 을 모른다(옛 서버) · 레이아웃이 그
+        패널에 `exact` 를 안 적었다(설정 off · 켜기 전에 뜬 패널) · 활성 패널을 못 긁는다(Claude 패널이 아니다 · 권한 상자·선택 메뉴 — 키 번역과 같은 게이트) ·
+        이미 기다리는 요청이 있다."""
+        if (pane_id is None or getattr(self, "_exact_wait", None)
+                or not self.server_knows(promptreplace.EXACT_ACTION)
+                or not self._pane_exact(pane_id)
+                or clientfeatures.prompt_text(self, pane_id) is None):
+            return False
+        req = self._exact_seq = getattr(self, "_exact_seq", 0) + 1
+        self._exact_wait = {"req": req, "op": op, "pane": pane_id, "on_done": on_done}
+        self.send_cmd(promptreplace.EXACT_ACTION, op=op, pane=pane_id, req=req, **fields)
+        try:
+            # 서버 회신이 끝내 안 오면(연결이 끊겼다 등) 스스로 종전 경로로 떨어진다.
+            self.set_timer(promptreplace.EXACT_GUARD, lambda: self._exact_reply(None, req=req))
+        except Exception:
+            pass             # 앱이 안 떠 있다(단위 시험) — 시험이 직접 민다
+        return True
+
+    def _exact_reply(self, msg, req=None) -> bool:
+        """정확 채널 회신(또는 보호 기한이 지남 = ``msg`` None) — 기다리던 그 요청일 때만
+        ``on_done`` 을 부른다. 뒤늦은 회신·남의 회신은 버린다."""
+        w = getattr(self, "_exact_wait", None)
+        if not w:
+            return False
+        got = msg.get("req") if isinstance(msg, dict) else req
+        if got != w["req"]:
+            return False
+        self._exact_wait = None
+        w["on_done"](msg if isinstance(msg, dict) else None)
+        return True
+
+    def _exact_written(self, pane_id, text, msg):
+        """정확 채널 쓰기의 회신 → ``ok`` · ``changed``(멈추고 알림) · ``fallback``(키 합성)."""
+        if msg and msg.get("ok"):
+            buf = getattr(self, "_prompt_buf", None)
+            if isinstance(buf, dict):
+                buf[pane_id] = text
+            # Claude 가 파일을 정말 다시 읽었는지는 화면으로 한 번 더 본다(종전 확인과 같은 자).
+            self._prompt_verify = {
+                "pane": pane_id, "expect": text,
+                "deadline": time.monotonic() + promptreplace.VERIFY_DEADLINE}
+            self._prompt_verify_later()
+            return "ok"
+        if msg and msg.get("reason") == promptreplace.EXACT_CHANGED:
+            # 연 뒤로 프롬프트가 바뀌었다 — 덮지 않는다(초안은 `_compose_draft` 에 남았다).
+            self.display_message(i18n.t("compose.exact_changed"))
+            return "changed"
+        self._prompt_replace(pane_id, text)
+        return "fallback"
+
+    def _compose_apply(self, pane_id, text, exact):
+        """작성창 적용 — 정확 채널로 연 작성창이면 그 길로 쓰고, 아니면 키 합성 통째 대체."""
+        if exact and exact.get("pane") == pane_id and self._exact_send(
+                "write", pane_id, lambda msg: self._exact_written(pane_id, text, msg),
+                text=text, expect=exact.get("expect")):
+            return
+        self._prompt_replace(pane_id, text)
+
     def open_compose(self, initial=None):
+        """작성창을 연다 — 정확 채널이 서는 패널이면 먼저 정확한 버퍼를 읽고 그 글로 연다
+        (회신이 와야 뜬다 · 실패면 종전 긁기 시드로). 본문 = :meth:`_open_compose_now`."""
+        active = self.layout.get("active")
+        if initial is None:
+            w = getattr(self, "_exact_wait", None)
+            if w and w.get("op") == "read":
+                return       # 이미 읽는 중 — 두 번째 작성창을 띄우지 않는다
+            if self._exact_send("read", active,
+                                lambda msg: self._open_compose_now(active, None, msg)):
+                return
+        self._open_compose_now(active, initial, None)
+
+    def _open_compose_now(self, active, initial=None, exact_msg=None):
         """블록 선택 편집이 되는 멀티라인 작성창(ComposePromptScreen)을 연다.
 
         Claude Code 등 자식 프롬프트 입력기는 Shift+방향키 범위 선택 편집을
@@ -395,10 +484,16 @@ class _CommandMixin:
         화면 기준으로 깨끗이 지워지고, Esc 취소 시엔 프롬프트가 그대로 보존된다. 친 게
         없으면 직전 **초안**(`_compose_draft`)을 시드로 쓰고, Esc 로 닫아도 초안에 남아
         다음에 다시 시드된다."""
-        active = self.layout.get("active")
-        # 시드 우선순위: ① 프롬프트에 현재 들어 있는 텍스트(화면 긁기 1차→못 긁으면 추적치)
+        # 시드 우선순위: ⓪ 정확 채널이 읽은 버퍼(pytmux-857)
+        #                ① 프롬프트에 현재 들어 있는 텍스트(화면 긁기 1차→못 긁으면 추적치)
         #                ② 없으면 저장된 초안(취소해도 보존)
-        current = self._current_prompt_text(active)
+        exact = None
+        if (isinstance(exact_msg, dict) and exact_msg.get("ok")
+                and isinstance(exact_msg.get("text"), str)):
+            current = exact_msg["text"]
+            exact = {"pane": active, "expect": current}
+        else:
+            current = self._current_prompt_text(active)
         seed = initial if initial is not None else (
             current if current else getattr(self, "_compose_draft", ""))
 
@@ -410,8 +505,9 @@ class _CommandMixin:
             if not injected:                  # Esc 취소 — 프롬프트 그대로 둔다
                 return
             # 적용(Ctrl+S): 프롬프트를 다시 읽어 **통째 대체**한다(pytmux-854 —
-            # `_prompt_replace`). 빈 글이면 비우기만 하고 알린다(pytmux-712).
-            self._prompt_replace(active, text)
+            # `_prompt_replace`). 정확 채널로 연 작성창이면 그 길로(pytmux-857 ·
+            # `_compose_apply`). 빈 글이면 비우기만 하고 알린다(pytmux-712).
+            self._compose_apply(active, text, exact)
             if not text:
                 self.display_message(i18n.t("compose.empty"))
         # 작성창 입력 줄을 활성 패널 프롬프트 줄(하드웨어 커서 행)보다 한 칸 아래에

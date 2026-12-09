@@ -1030,6 +1030,17 @@ class ServerClaudeMixin:
         self._save_opts()
         return self.claude_statusline_bridge
 
+    def set_claude_edit_exact(self, value=None):
+        """정확 채널(pytmux-857) 토글. value 미지정 시 반전. opts.json 영속(기본 OFF).
+
+        켜면 **다음에 뜨는 패널 셸**부터 `VISUAL` 에 도우미가 심긴다(떠 있는 셸의 env 는 못
+        바꾼다 — 그런 패널은 종전 키 합성으로 간다). 끄면 서버가 새 일을 안 건다 — 이미 심은
+        셸의 도우미는 걸린 일이 없으니 원래 편집기를 그대로 띄운다."""
+        cur = bool(getattr(self, "claude_edit_exact", False))
+        self.claude_edit_exact = (not cur) if value is None else bool(value)
+        self._save_opts()
+        return self.claude_edit_exact
+
     def _cc_pane_bridged(self, p) -> bool:
         """이 패널 셸이 statusline 심을 PATH 에 받았나(pytmux-529 — name-sync 가 SessionStart
         표식을 기다릴지 정하는 데 쓴다). 심이 없는 패널은 기다릴 이유가 없다."""

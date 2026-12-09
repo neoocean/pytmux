@@ -313,6 +313,15 @@ class ServerCmdMixin:
             self._reset_fold_view(win.active_pane)
         self.paste_text(sess, text, pane=pane)
 
+    @_cmd("claude_exact", HANDLED)
+    async def _cmd_claude_exact(self, client, sess, msg):
+        # Claude 프롬프트 정확 채널(pytmux-857) — 그 패널에 일을 걸고 Ctrl+G 를 쓴다. 회신
+        # (`{"t":"claude_exact",…}`)은 곧바로(걸 수 없을 때) 또는 도우미가 끝난 뒤 이 클라에게만.
+        # 칸은 여기서 이름으로 읽는다 — 서버가 읽는 칸의 정본 목록(클라 적합성 픽스처가 긁는다).
+        await _fio.claude_exact(self, client, sess, {
+            "op": msg.get("op"), "pane": msg.get("pane"), "req": msg.get("req"),
+            "text": msg.get("text"), "expect": msg.get("expect")})
+
     @_cmd("request_buffers", HANDLED)
     async def _cmd_request_buffers(self, client, sess, msg):
         resp = self._buffers_msg()

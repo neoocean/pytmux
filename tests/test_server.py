@@ -2032,6 +2032,8 @@ async def test_command_table_disposition_golden():
         # 버퍼/붙여넣기/캡처
         "set_buffer": HANDLED, "paste_buffer": HANDLED, "paste": HANDLED,
         "request_buffers": HANDLED, "clear_history": HANDLED,
+        # pytmux-857: 정확 채널 — 회신은 그 클라에게만(곧바로 또는 도우미가 끝난 뒤).
+        "claude_exact": HANDLED,
         "capture_pane": HANDLED, "pipe_pane": HANDLED,
         # 플러그인 화면 스펙(Tier C · 2026-08-01 P4) — 회신이 **화면 스펙**이라
         # (`{"t":"plugin_screen"}`) 세션 상태를 안 바꾼다. 재동기할 캔버스가 없고,

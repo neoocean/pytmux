@@ -157,6 +157,11 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "blocks_command", "*", Ported("proto/src/command.rs::ServerOption::ShellIntegration"), "셸 통합 끄기 — GUI 설정 화면·팔레트가 `set_shell_integration` 을 보낸다(pytmux-791)"),
     ("io", "rec_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "claude_request", "*", Declared("plugin_screen"), "판 요청의 주인 — 회신이 판 스펙"),
+    // pytmux-857 정확 채널 — 클라 반쪽은 명령·회신·레이아웃 칸이고, 나머지 셋은 서버 안의 일이다.
+    ("io", "claude_exact", "*", Ported("proto/src/command.rs::ClaudeExact"), "작성창 정확 채널 요청(`claude_exact`)"),
+    ("io", "claude_exact_armed", "*", Ported("proto/src/message.rs::pub exact: bool"), "레이아웃 `exact` 칸"),
+    ("io", "claude_exact_request", "*", NotClient("VISUAL 도우미의 claim/done — 클라를 안 지난다"), "도우미 IPC"),
+    ("io", "claude_exact_forget", "*", NotClient("끊긴 클라의 일 거두기 — 서버 연결 정리"), "연결 정리"),
     ("io", "namesync_request", "*", Declared("plugin_screen"), "판 요청의 주인"),
     ("io", "resume_request", "*", Declared("plugin_screen"), "판 요청의 주인"),
     ("io", "mdir_request", "*", Declared("plugin_screen"), "판 요청의 주인"),

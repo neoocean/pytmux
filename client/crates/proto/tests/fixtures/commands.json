@@ -3,6 +3,7 @@
   "dispositions": {
     "break_pane": "full",
     "capture_pane": "handled",
+    "claude_exact": "handled",
     "claude_list_sessions": "handled",
     "claude_resume_session": "handled",
     "clear_history": "handled",
@@ -131,6 +132,13 @@
     "break_pane": [],
     "capture_pane": [
       "full"
+    ],
+    "claude_exact": [
+      "expect",
+      "op",
+      "pane",
+      "req",
+      "text"
     ],
     "claude_list_sessions": [],
     "claude_resume_session": [

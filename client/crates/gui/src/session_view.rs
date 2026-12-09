@@ -1020,6 +1020,14 @@ pub struct SessionView {
     /// 통째 대체의 재긁기 확인(pytmux-854) — `(패널, 기대 글, 기한)`. 정본 `_prompt_verify`.
     /// 기한까지 화면이 기대 글과 안 맞으면 한 번 알리고 거둔다([`Self::tick_prompt_verify`]).
     prompt_verify: Option<(i64, String, Instant)>,
+    /// 정확 채널(pytmux-857) 요청 번호 — 회신의 `req` 와 짝짓는다(정본 `_exact_seq`).
+    exact_seq: i64,
+    /// 기다리는 정확 채널 요청(정본 `_exact_wait`). 회신 또는 보호 기한([`proto::prompt_replace::EXACT_GUARD`])
+    /// 에 거둔다 — [`Self::on_claude_exact`].
+    exact_wait: Option<ExactWait>,
+    /// 지금 떠 있는 작성창이 정확 채널로 연 것이면 `(패널, 읽은 글)` — 적용이 그 길로 쓴다(정본
+    /// `_open_compose_now` 의 `exact`). 긁기 시드로 열었으면 `None`.
+    compose_exact: Option<(i64, String)>,
     /// 기동 때 **글꼴을 재서** 얻은 모호폭(`ambiguous-width auto` 의 값 · pytmux-578). 정본
     /// `_ambig_auto_wide` 와 같은 자리 — 런타임 `set ambiguous-width auto` 는 다시 재지 않고 이 값을 쓴다.
     ambig_auto_wide: bool,
@@ -1158,6 +1166,18 @@ const SWITCH_SETTLED_QUIET: std::time::Duration = std::time::Duration::from_mill
 
 /// 붙잡기의 상한 — 앱이 쉬지 않고 그려도(진행 표시줄) 전환은 이 안에 보인다.
 pub(crate) const SWITCH_MAX: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// 기다리는 정확 채널 요청 하나(pytmux-857 · 정본 `_exact_wait`).
+#[derive(Debug, Clone)]
+pub(crate) struct ExactWait {
+    pub(crate) req: i64,
+    /// [`proto::prompt_replace::EXACT_READ`] 또는 `EXACT_WRITE`.
+    pub(crate) op: &'static str,
+    pub(crate) pane: i64,
+    /// 쓰기면 쓴 글 — 실패했을 때 키 합성 통째 대체로 떨어질 글이다.
+    pub(crate) text: Option<String>,
+    pub(crate) deadline: Instant,
+}
 
 /// 통째 대체 확인 한 걸음의 결과(pytmux-854 · 정본 `_prompt_verify_tick` 의 돌려주는 값).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1450,6 +1470,9 @@ impl SessionView {
             font_names: None,
             switch_hold: None,
             prompt_verify: None,
+            exact_seq: 0,
+            exact_wait: None,
+            compose_exact: None,
             ambig_auto_wide: false,
             ambig_wide,
             hello_since: std::time::Instant::now(),
@@ -2308,7 +2331,7 @@ impl SessionView {
                     // 다 지우고 Enter = 「프롬프트를 비워라」). 붙여넣을 것이 없다는 사실은
                     // 알림으로 남긴다 — 안 보이면 "키가 안 먹었다"로 읽힌다.
                     let empty = text.is_empty();
-                    self.replace_prompt(text);
+                    self.compose_apply(text);
                     if empty {
                         self.state.note_notice(t(Screen::COMPOSE_EMPTY));
                     }
@@ -3191,9 +3214,20 @@ impl SessionView {
                 return true;
             }
             // ★ **프롬프트 인계**(패리티 G9c) — TUI 와 같은 값을 쓴다(판정은 proto).
+            // 정확 채널이 서는 패널이면(pytmux-857) 먼저 정확한 버퍼를 읽고 **회신이 와야** 연다 —
+            // 정본 `open_compose` 와 같은 차례. 읽는 중의 두 번째 열기는 무시한다.
             Action::ShowCompose => {
-                let seed = self.current_prompt_text();
-                self.screens.open_compose(&seed);
+                if self.exact_wait.as_ref().is_some_and(|w| w.op == proto::prompt_replace::EXACT_READ)
+                {
+                    return true;
+                }
+                let active = self.state.tabs().active_pane;
+                if active.is_some_and(|pane| {
+                    self.exact_send(proto::prompt_replace::EXACT_READ, pane, None, None)
+                }) {
+                    return true;
+                }
+                self.open_compose_now(None);
                 return true;
             }
             Action::ShowSettings => {
@@ -6755,6 +6789,11 @@ impl SessionView {
                     ServerMessage::Claude { pane, tail } => {
                         self.remote.apply(pane, &tail);
                     }
+                    // 정확 채널 회신(pytmux-857) — 화면 상태가 아니라 **이 뷰가 물은 것의 답**이다
+                    // (`debug_stats` 와 같은 결). 기다리던 요청이 아니면 버린다.
+                    ServerMessage::ClaudeExact(reply) => {
+                        dirty |= self.on_claude_exact(Some(reply));
+                    }
                     // `debug-stats` 판의 서버 절반(pytmux-382) — 화면 상태가 아니라 **이 뷰가
                     // 물은 것의 답**이라 상태 누적기 밖에서 받는다(위 트랜스크립트와 같은 결).
                     ServerMessage::DebugStats { stats } => {
@@ -7030,6 +7069,8 @@ impl SessionView {
         dirty |= self.tick_switch_hold(Instant::now());
         // 통째 대체의 재긁기 확인(pytmux-854) — 방금 반영한 화면으로 잰다(그래서 펌프 끝이다).
         dirty |= self.tick_prompt_verify(Instant::now()).is_some_and(|v| v == PromptCheck::Mismatch);
+        // 정확 채널 보호 기한(pytmux-857) — 회신이 끝내 안 오면 스스로 종전 경로로 떨어진다.
+        dirty |= self.tick_exact_guard(Instant::now());
         if arrived > 0 {
             log::debug!("펌프: 메시지 {arrived}개 · 다시 그림={dirty}");
         }
@@ -11325,6 +11366,131 @@ impl SessionView {
             let paste = self.paste_command(text);
             self.pending.push(Outgoing::Command(paste));
         }
+    }
+
+// ── 정확 채널(pytmux-857) ─────────────────────────────────────────────
+    // 설정 `claude-edit-exact on` 으로 띄운 Claude 패널은 셸 `VISUAL` 에 pytmux 도우미가 있다 —
+    // 서버는 그런 패널에만 레이아웃 `exact` 칸을 싣는다. 그 패널이면 작성창 인계는 Ctrl+G 로
+    // **정확한 버퍼**를 읽고(줄 끝 공백 · 펼친 붙여넣기 · 화면 밖으로 넘친 줄까지), 적용은 키
+    // 합성 없이 **통째로** 바꾼다. 정본 `clientcmd._exact_send`·`_exact_reply`·`_exact_written`·
+    // `_compose_apply` 와 한 차례다(pytmux-185 — 같은 기능은 같게 군다).
+
+    /// 서버가 레이아웃에 «정확 채널이 선다»(`exact`)고 적은 패널인가(정본 `_pane_exact`).
+    fn pane_exact(&self, pane: i64) -> bool {
+        self.state
+            .layout()
+            .is_some_and(|l| l.panes.iter().any(|p| p.id == pane && p.exact))
+    }
+
+    /// 정확 채널 요청을 건다 → 걸었으면 `true`(정본 `_exact_send`).
+    ///
+    /// 걸지 않는 자리(전부 종전 경로): 이미 기다리는 요청이 있다 · 서버가 이 action 을 모른다(옛
+    /// 서버) · 레이아웃이 그 패널에 `exact` 를 안 적었다(설정 off · 켜기 전에 뜬 패널) · 그 패널을
+    /// 못 긁는다(Claude 입력칸이 아니다 — 키 번역과 같은 게이트).
+    pub(crate) fn exact_send(
+        &mut self,
+        op: &'static str,
+        pane: i64,
+        text: Option<String>,
+        expect: Option<String>,
+    ) -> bool {
+        if self.exact_wait.is_some()
+            || !self.state.server_knows(proto::prompt_replace::EXACT_ACTION)
+            || !self.pane_exact(pane)
+            || self.state.prompt_text(pane).is_none()
+        {
+            return false;
+        }
+        self.exact_seq += 1;
+        let req = self.exact_seq;
+        self.exact_wait = Some(ExactWait {
+            req,
+            op,
+            pane,
+            text: text.clone(),
+            deadline: Instant::now() + proto::prompt_replace::EXACT_GUARD,
+        });
+        self.pending
+            .push(Outgoing::Command(Command::ClaudeExact { op, pane, req, text, expect }));
+        true
+    }
+
+    /// 정확 채널 회신(또는 보호 기한이 지남 = `None`) — 기다리던 그 요청일 때만 처리한다
+    /// (정본 `_exact_reply`). 뒤늦은 회신·남의 회신은 버린다. 화면이 바뀌었으면 `true`.
+    pub(crate) fn on_claude_exact(
+        &mut self,
+        reply: Option<proto::message::ClaudeExactReply>,
+    ) -> bool {
+        let Some(wait) = self.exact_wait.as_ref() else {
+            return false;
+        };
+        if let Some(r) = &reply
+            && r.req != Some(wait.req)
+        {
+            return false;
+        }
+        let Some(wait) = self.exact_wait.take() else {
+            return false;
+        };
+        let ok_text = reply.as_ref().filter(|r| r.ok).and_then(|r| r.text.clone());
+        if wait.op == proto::prompt_replace::EXACT_READ {
+            // 읽기 — ok 면 그 글로 · 아니면 종전 긁기 시드로 연다(정본 `_open_compose_now`).
+            self.open_compose_now(ok_text.map(|text| (wait.pane, text)));
+            return true;
+        }
+        let text = wait.text.unwrap_or_default();
+        if reply.as_ref().is_some_and(|r| r.ok) {
+            // Claude 가 파일을 정말 다시 읽었는지는 화면으로 한 번 더 본다(종전 확인과 같은 자).
+            self.prompt_verify =
+                Some((wait.pane, text, Instant::now() + proto::prompt_replace::VERIFY_DEADLINE));
+            return false;
+        }
+        if reply.as_ref().is_some_and(|r| r.reason == proto::prompt_replace::EXACT_CHANGED) {
+            // 연 뒤로 프롬프트가 바뀌었다 — 덮지 않는다(초안은 작성창 초안에 남았다).
+            let note = t(Screen::COMPOSE_EXACT_CHANGED);
+            self.state.note_notice(note);
+            self.note_flash(note.to_owned(), Severity::Warn);
+            return true;
+        }
+        self.replace_prompt(text);
+        false
+    }
+
+    /// 보호 기한이 지난 정확 채널 요청을 «회신 없음» 으로 거둔다 → 화면이 바뀌었나.
+    pub(crate) fn tick_exact_guard(&mut self, now: Instant) -> bool {
+        if self.exact_wait.as_ref().is_some_and(|w| now >= w.deadline) {
+            return self.on_claude_exact(None);
+        }
+        false
+    }
+
+    /// 작성창을 지금 연다 — `exact` 가 있으면 그 글이 시드이고 적용이 정확 채널로 간다(정본
+    /// `_open_compose_now`). 없으면 종전 긁기 시드(빈 글이면 초안 — `Screens::open_compose`).
+    fn open_compose_now(&mut self, exact: Option<(i64, String)>) {
+        let seed = match &exact {
+            Some((_, text)) => text.clone(),
+            None => self.current_prompt_text(),
+        };
+        self.compose_exact = exact;
+        self.screens.open_compose(&seed);
+    }
+
+    /// 작성창 적용 — 정확 채널로 연 작성창이면 그 길로 쓰고, 아니면 키 합성 통째 대체(정본
+    /// `_compose_apply`).
+    fn compose_apply(&mut self, text: String) {
+        let active = self.state.tabs().active_pane;
+        if let Some((pane, expect)) = self.compose_exact.take()
+            && active == Some(pane)
+            && self.exact_send(
+                proto::prompt_replace::EXACT_WRITE,
+                pane,
+                Some(text.clone()),
+                Some(expect),
+            )
+        {
+            return;
+        }
+        self.replace_prompt(text);
     }
 
     /// 통째 대체의 확인 한 걸음 — 재긁기해 기대 글과 대조한다(정본 `_prompt_verify_tick`).

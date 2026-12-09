@@ -135,6 +135,9 @@ fn only_the_two_known_commands_skip_the_full_resync() {
             // 회신이 **화면이 아니라 캡처한 글자 수**다(`{"t":"captured"}`) — 버퍼에
             // 담을 뿐이라 재동기할 화면이 없다.
             ("capture_pane", "handled"),
+            // 회신은 화면이 아니라 정확 채널 결과다(`{"t":"claude_exact"}` · pytmux-857) — 요청
+            // 클라에게만 가고 세션 상태를 안 바꾼다. 패널 글은 Claude 가 다시 그린 screen 으로 온다.
+            ("claude_exact", "handled"),
             // 핸들러가 **자기 손으로** full 을 보낸다(`_cmd_clear_history`) — 표의
             // FULL 을 안 쓸 뿐이지 전체 재동기는 온다.
             ("clear_history", "handled"),

@@ -15,6 +15,29 @@
  "verify_deadline_ms": 2000,
  "paste_placeholder": "[Pasted text #",
  "ws": " \t\u00a0",
+ "exact": {
+  "action": "claude_exact",
+  "msg": "claude_exact",
+  "ops": [
+   "read",
+   "write"
+  ],
+  "ok": "ok",
+  "changed": "changed",
+  "reasons": [
+   "ok",
+   "not_armed",
+   "remote",
+   "no_pane",
+   "busy",
+   "bad",
+   "timeout",
+   "changed",
+   "failed",
+   "too_large"
+  ],
+  "guard_ms": 8000
+ },
  "clear_cases": [
   {
    "old": "",

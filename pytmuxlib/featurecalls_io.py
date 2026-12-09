@@ -233,3 +233,40 @@ def ncd_request(server, sess, action, msg):
 def p4changes_request(server, sess, action, msg):
     from . import p4changes
     return p4changes.handle_server_request(server, sess, action, msg)
+
+
+# ── Claude 프롬프트 정확 채널(pytmux-857 · `claude/exactedit.py`) ──
+#: 도우미(Claude 의 `VISUAL`)가 서버에 거는 한 방 요청의 `t`. serverio 가 인증 전 갈래에서
+#: 이 이름을 봐야 하므로 기능 모듈을 import 하지 않고 여기 적는다(같은 글자인지는 시험이 잰다).
+CLAUDE_EXACT_REQUEST = "claude-exact-edit"
+
+
+def claude_exact(server, client, sess, msg):
+    """클라 action `claude_exact` — 일을 걸고 Ctrl+G 를 쓴다(회신은 나중에 그 클라에게)."""
+    from .claude import exactedit
+    return exactedit.start(server, client, sess, msg)
+
+
+def claude_exact_armed(server, pane) -> bool:
+    """이 패널에 정확 채널이 서나(레이아웃 `exact` 칸). 설정이 꺼져 있으면 언제나 False."""
+    if not getattr(server, "claude_edit_exact", False):
+        return False          # 기본 off — 레이아웃 한 장마다 기능 모듈을 타지 않는다
+    from .claude import exactedit
+    return exactedit.armed(server, pane)
+
+
+def claude_exact_request(server, ref, first):
+    """도우미의 claim/done (인증 뒤) → 회신 본문."""
+    from .claude import exactedit
+    return exactedit.handle_request(server, ref, first)
+
+
+def claude_exact_forget(server, client):
+    """끊긴 클라의 걸린 일을 거둔다. ⛔ 실패가 연결 정리를 막지 않는다."""
+    try:
+        from .claude import exactedit
+        exactedit.forget_client(server, client)
+    except Exception:
+        log = getattr(server, "_log_error", None)
+        if callable(log):
+            log("claude_exact_forget")

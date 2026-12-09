@@ -114,6 +114,18 @@ pub enum Command {
     /// 같은 `paste` 를 **그 패널로** — 라이브 팝업이 떠 있을 때 붙여넣기·IME 확정분이 팝업 PTY 로 가게
     /// 팝업 id 를 싣는다(정본 `on_paste` 의 팝업 갈래 · 서버 `paste_text(pane=)` · pytmux-640).
     PasteToPane { pane: i64, text: String },
+    /// 정확 채널(pytmux-857 · 서버 `claude/exactedit.py`) — 무장된 Claude 패널의 입력 버퍼를
+    /// Ctrl+G 외부 편집기 도우미로 **정확히** 읽거나(`read`) 통째로 바꾼다(`write` · `expect` =
+    /// 읽었던 글 — 그 사이 바뀌었으면 서버가 안 덮고 `changed`). 회신은
+    /// [`ServerMessage::ClaudeExact`](crate::message::ServerMessage::ClaudeExact) — `req` 로 짝짓는다.
+    /// `text`·`expect` 는 **쓰기에만** 싣는다(정본 `_exact_send` 의 `**fields`).
+    ClaudeExact {
+        op: &'static str,
+        pane: i64,
+        req: i64,
+        text: Option<String>,
+        expect: Option<String>,
+    },
     /// 드래그로 고른 범위의 텍스트를 **서버에게 뽑아 달라고** 한다. 회신은
     /// [`ServerMessage::Selection`](crate::message::ServerMessage::Selection) 이다.
     ///
@@ -539,6 +551,7 @@ impl Command {
             Command::KillPane => "kill_pane",
             Command::ResizeSplit { .. } => "resize",
             Command::Paste { .. } | Command::PasteToPane { .. } => "paste",
+            Command::ClaudeExact { .. } => crate::prompt_replace::EXACT_ACTION,
             Command::CopyRange { .. } => "copy_range",
             Command::Fold { .. } => "fold",
             Command::SetBuffer { .. } => "set_buffer",
@@ -656,6 +669,16 @@ impl Command {
             }
             Command::Paste { text } => json!({ "text": text }),
             Command::PasteToPane { pane, text } => json!({ "text": text, "pane": pane }),
+            Command::ClaudeExact { op, pane, req, text, expect } => {
+                let mut v = json!({ "op": op, "pane": pane, "req": req });
+                if let Some(text) = text {
+                    v["text"] = json!(text);
+                }
+                if let Some(expect) = expect {
+                    v["expect"] = json!(expect);
+                }
+                v
+            }
             Command::CopyRange {
                 pane,
                 y0,
@@ -891,6 +914,13 @@ impl Command {
             Command::PasteToPane {
                 pane: 9,
                 text: "x".into(),
+            },
+            Command::ClaudeExact {
+                op: crate::prompt_replace::EXACT_WRITE,
+                pane: 9,
+                req: 1,
+                text: Some("x".into()),
+                expect: Some("y".into()),
             },
             Command::CopyRange {
                 pane: 4,
@@ -1575,6 +1605,7 @@ mod tests {
             Command::CycleWindowSize => 78,
             Command::JoinPreviousTab { .. } => 79,
             Command::PasteToPane { .. } => 80,
+            Command::ClaudeExact { .. } => 87,
             Command::RequestRedrawWindow => 81,
             Command::Fold { .. } => 82,
             Command::TabPreview { .. } => 83,
@@ -1585,7 +1616,38 @@ mod tests {
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 87;
+    const VARIANT_COUNT: usize = 88;
+
+    #[test]
+    fn claude_exact_carries_text_and_expect_only_when_writing() {
+        // pytmux-857 — 정본 `_exact_send(op, pane, req, **fields)` 와 같은 칸.
+        let read = Command::ClaudeExact {
+            op: crate::prompt_replace::EXACT_READ,
+            pane: 3,
+            req: 7,
+            text: None,
+            expect: None,
+        }
+        .to_frame();
+        assert_eq!(read["action"], "claude_exact");
+        assert_eq!(
+            (read["op"].as_str(), read["pane"].as_i64(), read["req"].as_i64()),
+            (Some("read"), Some(3), Some(7))
+        );
+        assert!(read.get("text").is_none() && read.get("expect").is_none(), "{read}");
+        let write = Command::ClaudeExact {
+            op: crate::prompt_replace::EXACT_WRITE,
+            pane: 3,
+            req: 8,
+            text: Some("새 글  ".into()),
+            expect: Some("옛 글".into()),
+        }
+        .to_frame();
+        assert_eq!(
+            (write["text"].as_str(), write["expect"].as_str()),
+            (Some("새 글  "), Some("옛 글"))
+        );
+    }
 
     #[test]
     fn all_covers_every_variant() {

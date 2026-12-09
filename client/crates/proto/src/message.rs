@@ -368,8 +368,32 @@ pub enum ServerMessage {
         #[serde(default)]
         data: String,
     },
+    /// 정확 채널 회신(pytmux-857 · 서버 `claude/exactedit.py`) — 우리가 보낸
+    /// [`Command::ClaudeExactRead`](crate::command::Command::ClaudeExactRead)·`Write` 의 결과.
+    /// 요청한 클라만 받는다. `req` 로 기다리던 요청인지 가른다(여는 판단은 뷰의 몫).
+    #[serde(rename = "claude_exact")]
+    ClaudeExact(ClaudeExactReply),
     #[serde(other)]
     Unknown,
+}
+
+/// `{"t":"claude_exact","req","op","pane","ok","reason","text"}` — 와이어 글자 정본은 스펙
+/// `pytmuxlib/spec/prompt_replace.json` 의 `exact` 칸([`crate::prompt_replace`] 이 대조된다).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ClaudeExactReply {
+    #[serde(default)]
+    pub req: Option<i64>,
+    #[serde(default)]
+    pub op: Option<String>,
+    #[serde(default)]
+    pub pane: Option<i64>,
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub reason: String,
+    /// 읽기 ok = 정확한 버퍼 · 쓰기 ok = 쓴 글 · `changed` = 지금 버퍼. 그 밖에는 `None`.
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 impl ServerMessage {
@@ -412,6 +436,7 @@ impl ServerMessage {
             Self::ServerCaps(_) => "server_caps",
             Self::Ok(_) => "ok",
             Self::Pong { .. } => "pong",
+            Self::ClaudeExact(_) => "claude_exact",
             // ★ 이 값이 로그에 보이면 **서버가 우리가 모르는 종류를 보내고 있다**는
             // 뜻이다. 그 메시지는 화면을 못 바꾸므로 증상은 "가끔 화면이 멎는다"가 된다.
             Self::Unknown => "unknown",
@@ -492,6 +517,10 @@ pub struct PopupLayout {
     /// 팝업 안 앱이 켠 kitty 키보드 플래그(pytmux-785 · 일반 패널의 `kbd` 와 같은 뜻).
     #[serde(default)]
     pub kbd: u8,
+    /// 정확 채널이 서는 패널(pytmux-857) — 설정 `claude-edit-exact` 가 켜져 있고 그 셸에
+    /// `VISUAL` 도우미가 심겼다. 옛 서버·기본 off = 칸 없음 = `false` → 작성창은 종전 경로다.
+    #[serde(default)]
+    pub exact: bool,
 }
 
 impl PopupLayout {
@@ -593,6 +622,10 @@ pub struct PaneLayout {
     /// 모양이 틀린 줄은 버린다([`crate::prompt_sel::parse_psel`]) — 레이아웃 전체를 못 읽게 두지 않는다.
     #[serde(default, deserialize_with = "crate::prompt_sel::de_psel")]
     pub psel: Vec<(u16, u16, u16)>,
+    /// 정확 채널이 서는 패널(pytmux-857) — 설정 `claude-edit-exact` 가 켜져 있고 그 셸에
+    /// `VISUAL` 도우미가 심겼다. 옛 서버·기본 off = 칸 없음 = `false` → 작성창은 종전 경로다.
+    #[serde(default)]
+    pub exact: bool,
 }
 
 /// `layout.panes[i].content` — `{"kind":"about","args":{}}`.

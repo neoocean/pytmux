@@ -61,6 +61,8 @@ const LINE_TWINS: &[&str] = &[
     "msg.clipboard_suffix",
     "msg.setting_save_failed",
     "klist.p_d",
+    // pytmux-857 — 정확 채널 쓰기가 `changed` 로 멈췄을 때(정본 `_exact_written`).
+    "compose.exact_changed",
 ];
 
 #[test]

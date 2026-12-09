@@ -79,6 +79,18 @@ PASTE_PLACEHOLDER = SPEC["paste_placeholder"]
 # 갈리는 자리를 피하려고 집합을 못박는다).
 _WS = SPEC["ws"]
 
+# ── 정확 채널(pytmux-857) ── 작성창 인계·적용이 Claude 의 Ctrl+G 외부 편집기에 심은 도우미로
+# 정확한 버퍼를 읽고 통째로 바꾼다(서버 `claude/exactedit.py` · 클라 `clientcmd.open_compose`).
+# 와이어 글자와 클라 보호 기한은 스펙 `exact` 칸 한 벌이다(GUI 는 픽스처로 대조한다).
+_EXACT = SPEC["exact"]
+EXACT_ACTION = _EXACT["action"]        # 클라 → 서버 action
+EXACT_MSG = _EXACT["msg"]              # 서버 → 클라 회신 `t`
+EXACT_OPS = tuple(_EXACT["ops"])       # ("read", "write")
+EXACT_OK = _EXACT["ok"]
+EXACT_CHANGED = _EXACT["changed"]      # 쓰기 직전 버퍼가 기대와 달라 안 덮었다 → 멈추고 알린다
+EXACT_REASONS = tuple(_EXACT["reasons"])
+EXACT_GUARD = _EXACT["guard_ms"] / 1000.0
+
 OK = "ok"            # 화면 글 == 기대 글
 PENDING = "pending"  # 아직 다르다(화면이 덜 따라왔거나 잔여가 있다)
 UNKNOWN = "unknown"  # 화면으로는 잴 수 없다(긁기 불가 · 자리표시자)

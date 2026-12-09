@@ -5,6 +5,7 @@
     "actions": [
       "break_pane",
       "capture_pane",
+      "claude_exact",
       "claude_list_sessions",
       "claude_resume_session",
       "clear_history",

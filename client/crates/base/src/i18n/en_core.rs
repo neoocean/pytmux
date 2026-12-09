@@ -505,6 +505,10 @@ pub static EN: &[(&str, &str)] = &[
         "작성창 적용 확인 실패 — 프롬프트가 작성한 글과 다릅니다(esc Ins 로 다시 고치세요)",
         "Compose apply not confirmed — the prompt differs from the composed text (esc Ins to fix)",
     ),
+    (
+        "작성창 적용 안 함 — 연 뒤로 프롬프트가 바뀌었습니다(초안은 남았습니다 · esc Ins 로 다시 여세요)",
+        "Compose not applied — the prompt changed after it was opened (draft kept · esc Ins to reopen)",
+    ),
     // ── screens.rs — Prompt::question ──
     ("탭 이름:", "Tab name:"),
     ("옮길 자리(번호):", "Destination (number):"),

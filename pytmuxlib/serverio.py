@@ -416,6 +416,11 @@ class ServerIOMixin:
                   "mouse": mt, "mouse_sgr": p.mouse_sgr}
             self._put_kbd(pm, p)   # kitty 키보드 플래그(pytmux-785) — 0 이면 칸 없음
             featurecalls_io.server_layout_pane(self, pm, p)   # Claude 프롬프트 선택 `psel`(pytmux-853)
+            if featurecalls_io.claude_exact_armed(self, p):
+                # 정확 채널이 서는 패널(pytmux-857) — 셸에 도우미가 심겼고 설정이 켜져 있다.
+                # 아니면 칸 자체가 없다(옛 서버·기본 off 와 바이트 동일). 클라는 이 칸이 있을
+                # 때만 `claude_exact` 를 보낸다 — 무장 안 된 패널에서 왕복을 안 쓴다.
+                pm["exact"] = True
             if getattr(p, "content", None) is not None:
                 # 콘텐츠 패널(pytmux-742): 셸 패널은 이 칸 자체가 없다(옛 서버와 바이트 동일).
                 pm["content"] = {"kind": p.content.get("kind"),
@@ -2233,7 +2238,8 @@ class ServerIOMixin:
         # (구·신 버전 혼용 시 조용한 오작동 대신 명시적 실패). 필드가 없으면(구버전 클라)
         # 호환으로 간주해 통과시킨다 — 점진 롤아웃.
         t = first.get("t")
-        pane_lookup = t in (issue_pane_context.REQUEST_TYPE, ISSUE_LIFECYCLE_REQUEST)
+        pane_lookup = t in (issue_pane_context.REQUEST_TYPE, ISSUE_LIFECYCLE_REQUEST,
+                            featurecalls_io.CLAUDE_EXACT_REQUEST)
         cproto = first.get("proto")
         if cproto is not None and cproto != PROTO_VERSION:
             try:
@@ -2275,7 +2281,9 @@ class ServerIOMixin:
                 return
         if pane_lookup and not issue_pane_context.authorized(self, first, writer):
             response = ({"result": {"act": "skipped", "code": "context_unavailable"}}
-                        if t == ISSUE_LIFECYCLE_REQUEST else {"context": None})
+                        if t == ISSUE_LIFECYCLE_REQUEST else
+                        {"job": None, "ok": False} if t == featurecalls_io.CLAUDE_EXACT_REQUEST
+                        else {"context": None})
             with contextlib.suppress(OSError):
                 await write_msg(writer, {"t": t, **response})
             writer.close()
@@ -2304,6 +2312,9 @@ class ServerIOMixin:
             ref = first["pane_ref"]
             if t == ISSUE_LIFECYCLE_REQUEST:
                 response = {"result": await self.issue_registrations.request(ref, first)}
+            elif t == featurecalls_io.CLAUDE_EXACT_REQUEST:
+                # Claude 의 Ctrl+G 가 띄운 도우미(pytmux-857) — 같은 설치 키 증명을 지났다.
+                response = featurecalls_io.claude_exact_request(self, ref, first)
             else:
                 response = {"context": issue_pane_context.resolve_pane_context(self, ref)}
             with contextlib.suppress(OSError):
@@ -2500,6 +2511,7 @@ class ServerIOMixin:
         finally:
             sess = client.session
             issue_focus.gui_disconnected(client)
+            featurecalls_io.claude_exact_forget(self, client)
             if client in self.clients:
                 self.clients.remove(client)
             try:

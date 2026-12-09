@@ -54,6 +54,29 @@ pub const PASTE_PLACEHOLDER: &str = "[Pasted text #";
 /// 갈리는 자리를 피하려고 집합을 못박는다).
 pub const WS: [char; 3] = [' ', '\t', '\u{a0}'];
 
+// ── 정확 채널(pytmux-857) ─────────────────────────────────────────────────
+// 작성창 인계·적용이 Claude 의 Ctrl+G 외부 편집기에 심은 pytmux 도우미로 **정확한 버퍼**를
+// 읽고 통째로 바꾼다(서버 `pytmuxlib/claude/exactedit.py`). 값의 원천은 스펙의 `exact` 칸.
+
+/// 클라 → 서버 action(정본 `EXACT_ACTION`).
+pub const EXACT_ACTION: &str = "claude_exact";
+/// 서버 → 클라 회신의 `t`(정본 `EXACT_MSG`).
+pub const EXACT_MSG: &str = "claude_exact";
+/// 읽기 · 쓰기(정본 `EXACT_OPS`).
+pub const EXACT_READ: &str = "read";
+pub const EXACT_WRITE: &str = "write";
+/// 성공 사유(정본 `EXACT_OK`).
+pub const EXACT_OK: &str = "ok";
+/// 쓰기 직전 버퍼가 기대와 달라 안 덮었다 → 적용을 멈추고 알린다(정본 `EXACT_CHANGED`).
+pub const EXACT_CHANGED: &str = "changed";
+/// 서버가 낼 수 있는 사유 전부(정본 `EXACT_REASONS` — 적합성 대조용).
+pub const EXACT_REASONS: [&str; 10] = [
+    "ok", "not_armed", "remote", "no_pane", "busy", "bad", "timeout", "changed", "failed",
+    "too_large",
+];
+/// 서버 회신이 끝내 안 올 때 스스로 종전 경로로 떨어지는 기한(정본 `EXACT_GUARD`).
+pub const EXACT_GUARD: Duration = Duration::from_millis(8000);
+
 /// 재긁기 한 번의 판정.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {

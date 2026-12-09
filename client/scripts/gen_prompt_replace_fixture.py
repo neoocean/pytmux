@@ -34,6 +34,8 @@ SPEC = ("pytmuxlib", "spec", "prompt_replace.json")
 KEYS = ("end", "ctrl_u", "del", "ends_extra", "max_ends", "kills_per_line", "kills_extra",
         "max_kills", "verify_deadline_ms", "paste_placeholder", "ws")
 
+EXACT_KEYS = ("action", "msg", "ops", "ok", "changed", "reasons", "guard_ms")   # pytmux-857
+
 
 def collect(pytmux_root: pathlib.Path) -> dict:
     path = pytmux_root.joinpath(*SPEC)
@@ -45,7 +47,11 @@ def collect(pytmux_root: pathlib.Path) -> dict:
     verdict = list(doc.get("verdict_cases") or ())
     if not clear or not verdict:
         raise SystemExit(f"{path.name}: 사례가 비었다(clear {len(clear)} · verdict {len(verdict)})")
+    exact = doc.get("exact")
+    if not isinstance(exact, dict) or not exact.get("reasons"):
+        raise SystemExit(f"{path.name}: 정확 채널(exact) 칸이 없다 — pytmux-857")
     out = {k: doc[k] for k in KEYS}
+    out["exact"] = {k: exact[k] for k in EXACT_KEYS}
     out["clear_cases"] = clear
     out["verdict_cases"] = verdict
     return out

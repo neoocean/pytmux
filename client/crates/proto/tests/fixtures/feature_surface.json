@@ -5464,6 +5464,26 @@
     },
     {
       "axis": "io",
+      "key": "claude_exact",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "claude_exact_armed",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "claude_exact_forget",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
+      "key": "claude_exact_request",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
       "key": "claude_request",
       "feature": "claude-code"
     },

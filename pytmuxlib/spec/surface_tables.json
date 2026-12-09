@@ -363,6 +363,7 @@
  "command_dispositions": {
   "break_pane": "full",
   "capture_pane": "handled",
+  "claude_exact": "handled",
   "claude_list_sessions": "handled",
   "claude_resume_session": "handled",
   "clear_history": "handled",

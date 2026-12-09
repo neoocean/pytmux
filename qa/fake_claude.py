@@ -15,6 +15,13 @@
   Alt+B/F · Alt+D · Ctrl+U/K/W/Y · Alt+Backspace · Ctrl+H(=Windows Ctrl+Backspace) ·
   Ctrl+D · Ctrl+C · Ctrl+J/Alt+Enter(줄바꿈) · bracketed paste · Enter(제출 — 상자 위에
   `SUBMITTED:<글>` 을 찍고 비운다).
+- **Ctrl+G 외부 편집기**(pytmux-857) — 실측(`pytmux/claude-prompt-edit-keys-measurement-2026-12-09`
+  §5)한 꼴 그대로: `<임시>/claude/claude-prompt-<UUID>.md` 에 **펼친** 버퍼를 쓰고(UTF-8 · LF ·
+  끝 줄바꿈 없음) `$VISUAL`(없으면 `$EDITOR`)을 공백으로 나눈 토큰 + 경로로 돌린다. 종료 코드
+  ≠ 0 이면 적용 안 함 · 그대로면 버퍼·커서 무변 · 바뀌었으면 끝 줄바꿈 하나를 떼고 통째 대체,
+  커서는 끝, 붙여넣기 본문이 그대로 남았으면 같은 자리표시자로 다시 접는다 · 파일은 지운다.
+  편집기가 도는 동안 화면을 비운다(실 Claude 의 빈 화면). 고장 `--ignore-key ctrl-g` 는
+  «Ctrl+G 를 못 받은 Claude»(권한 상자 등)다.
 - **진짜 버퍼를 털어놓는다** — `--state <경로>` 에 JSON 을 원자적으로 쓴다(키 하나마다).
   오라클은 그것을 «화면에서 긁은 것» 과 대조한다. 그것이 이 대역의 존재 이유다.
 
@@ -44,10 +51,13 @@ import codecs
 import json
 import os
 import queue
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
+import uuid
 from collections import deque
 from dataclasses import asdict, dataclass, field
 
@@ -234,6 +244,12 @@ class Editor:
     ignored: int = 0
     seq: int = 0
     log: deque = field(default_factory=lambda: deque(maxlen=200))
+    #: Ctrl+G 를 받았다 — 본체 루프가 외부 편집기를 돌린다(해독기·편집기는 순수하게 둔다).
+    want_editor: bool = False
+    #: 외부 편집기를 돌린 횟수 · 마지막 종료 코드 · 마지막 결과(`applied`/`unchanged`/`rc`/`none`).
+    editor_runs: int = 0
+    editor_rc: int | None = None
+    editor_result: str = ""
 
     # ── 사건 ─────────────────────────────────────────────────────────────────
     def handle(self, ev) -> None:
@@ -448,6 +464,68 @@ class Editor:
         self.text, self.cur = "", 0
         self.pastes = {}
 
+    def k_ctrl_g(self):
+        self.want_editor = True
+
+
+def editor_tokens(env=None) -> list:
+    """Claude 처럼 `VISUAL` → `EDITOR` 를 **공백으로** 나눈다(실측 §5 호출 꼴). 없으면 빈 목록."""
+    env = os.environ if env is None else env
+    for name in ("VISUAL", "EDITOR"):
+        v = (env.get(name) or "").strip()
+        if v:
+            return v.split()
+    return []
+
+
+def external_edit(ed: Editor, tokens, tmpdir=None, run=None) -> str:
+    """Ctrl+G 한 번 — 실측 §5 의 규칙대로 편집기를 돌리고 버퍼에 반영한다. 결과 낱말을 돌려준다.
+
+    `run(argv) -> 종료 코드` 를 주면 그것으로 돌린다(시험) · 없으면 `subprocess.call`."""
+    ed.want_editor = False
+    if not tokens:
+        ed.editor_result = "none"
+        return ed.editor_result
+    d = os.path.join(tmpdir or tempfile.gettempdir(), "claude")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, "claude-prompt-%s.md" % uuid.uuid4())
+    original = ed.expanded()
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(original)
+    ed.editor_runs += 1
+    try:
+        argv = list(tokens) + [path]
+        try:
+            rc = (run or subprocess.call)(argv)
+        except OSError:
+            rc = 127
+        ed.editor_rc = rc
+        if rc != 0:
+            ed.editor_result = "rc"
+            return ed.editor_result
+        with open(path, encoding="utf-8", newline="") as fh:
+            new = fh.read()
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    if new == original:
+        ed.editor_result = "unchanged"
+        return ed.editor_result
+    if new.endswith("\n"):
+        new = new[:-1]
+    # 붙여넣기 본문이 그대로 남아 있으면 같은 자리표시자로 다시 접는다(실측 §5).
+    pastes = {}
+    for token, body in ed.pastes.items():
+        if body and body in new:
+            new = new.replace(body, token, 1)
+            pastes[token] = body
+    ed.text, ed.cur, ed.pastes = new, len(new), pastes
+    ed.seq += 1
+    ed.editor_result = "applied"
+    return ed.editor_result
+
 
 def _log_name(kind, val) -> str:
     if kind == "text":
@@ -470,6 +548,7 @@ _KEYS = {
     "ctrl-y": Editor.k_yank, "ctrl-d": Editor.k_ctrl_d, "ctrl-c": Editor.k_ctrl_c,
     "ctrl-j": Editor.k_newline, "alt-enter": Editor.k_newline,
     "up": Editor.k_up, "down": Editor.k_down, "enter": Editor.k_enter,
+    "ctrl-g": Editor.k_ctrl_g,
 }
 
 
@@ -604,6 +683,8 @@ def snapshot(ed: Editor, frame: Frame | None, size, ready=True, error="") -> dic
         "frame": list(frame.lines) if frame else None,
         "cols": size[0], "rows": size[1],
         "faults": asdict(ed.faults), "error": error,
+        "editor_runs": ed.editor_runs, "editor_rc": ed.editor_rc,
+        "editor_result": ed.editor_result,
     }
 
 
@@ -887,6 +968,12 @@ def main(argv=None) -> int:
                 events = dec.flush()
             for ev in events:
                 ed.handle(ev)
+                if ed.want_editor:
+                    # 실 Claude 처럼 편집기가 도는 동안 화면을 비우고, 끝나면 통째로 다시 그린다.
+                    term.write("\x1b[2J\x1b[H")
+                    external_edit(ed, editor_tokens())
+                    term.write("\x1b[2J")
+                    render_at = render_at or time.monotonic()
             if events:
                 # ★ 진짜 버퍼는 **곧바로** 쓴다 — 화면이 늦는(echo 지연) 고장에서도
                 #   오라클은 진실을 본다. 화면은 아래에서 따로 그린다.

@@ -598,6 +598,11 @@ impl Screen {
     /// `compose.verify_failed` · pytmux-854).
     pub const COMPOSE_VERIFY_FAILED: &'static str =
         "작성창 적용 확인 실패 — 프롬프트가 작성한 글과 다릅니다(esc Ins 로 다시 고치세요)";
+
+    /// 정확 채널 쓰기가 «연 뒤로 프롬프트가 바뀌었다»(`changed`)로 멈췄을 때의 알림(파이썬
+    /// `compose.exact_changed` · pytmux-857). 덮지 않는다 — 초안은 남는다.
+    pub const COMPOSE_EXACT_CHANGED: &'static str =
+        "작성창 적용 안 함 — 연 뒤로 프롬프트가 바뀌었습니다(초안은 남았습니다 · esc Ins 로 다시 여세요)";
 }
 
 /// 키 하나를 화면이 어떻게 처리했나.

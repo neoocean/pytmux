@@ -1956,6 +1956,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 if self._want_buffers:
                     self._want_buffers = False
                     self._open_choose_buffer(msg.get("items", []))
+            elif t == "claude_exact":
+                # 정확 채널 회신(pytmux-857 · `promptreplace.EXACT_MSG`) — 기다리던 요청일 때만 쓴다.
+                self._exact_reply(msg)
             elif t == "search_results":
                 if self._want_search_all:
                     self._want_search_all = False

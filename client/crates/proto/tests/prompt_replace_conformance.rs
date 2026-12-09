@@ -29,6 +29,19 @@ struct Fixture {
     ws: String,
     clear_cases: Vec<ClearCase>,
     verdict_cases: Vec<VerdictCase>,
+    exact: Exact,
+}
+
+/// 정확 채널(pytmux-857)의 와이어 낱말.
+#[derive(Deserialize)]
+struct Exact {
+    action: String,
+    msg: String,
+    ops: Vec<String>,
+    ok: String,
+    changed: String,
+    reasons: Vec<String>,
+    guard_ms: u64,
 }
 
 #[derive(Deserialize)]
@@ -97,4 +110,15 @@ fn every_verdict_case_matches_the_spec() {
         })
         .collect();
     assert!(wrong.is_empty(), "정본과 다른 판정 {}개:\n  - {}", wrong.len(), wrong.join("\n  - "));
+}
+
+#[test]
+fn the_exact_channel_words_match_the_spec() {
+    // pytmux-857 — 두 클라가 같은 action·사유 낱말로 같은 서버에 묻는다.
+    let e = fixture().exact;
+    assert_eq!((pr::EXACT_ACTION, pr::EXACT_MSG), (e.action.as_str(), e.msg.as_str()));
+    assert_eq!(vec![pr::EXACT_READ, pr::EXACT_WRITE], e.ops);
+    assert_eq!((pr::EXACT_OK, pr::EXACT_CHANGED), (e.ok.as_str(), e.changed.as_str()));
+    assert_eq!(pr::EXACT_REASONS.to_vec(), e.reasons);
+    assert_eq!(pr::EXACT_GUARD, Duration::from_millis(e.guard_ms));
 }

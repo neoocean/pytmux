@@ -199,7 +199,9 @@ async def _opts_namespace_body(reg, _S):
         "token_sync_accounts", "token_sync_encrypt",
         # pytmux-527 S1: statusline 다리(기본 끔). plugin_opts 소유 — 플러그인을 지우면
         # 키째 사라진다(아래 ④).
-        "claude_statusline_bridge"}
+        "claude_statusline_bridge",
+        # pytmux-857: 정확 채널(Ctrl+G 도우미 · 기본 끔). plugin_opts 소유.
+        "claude_edit_exact"}
     # (과사용 완화 설정 usage_gate_*·claude_model_hint 는 2026-06-22 제거됨.)
     # §7-4 deprecate shim: 구 opts.json 에 남은 token_budget_* 는 무시(속성 미설치).
     s4 = _S()
