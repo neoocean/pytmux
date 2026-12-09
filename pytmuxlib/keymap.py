@@ -257,9 +257,11 @@ def load_config(path: str | None = None) -> dict:
         set claude-edit-undo-key off|ctrl+z  # Claude 프롬프트의 Ctrl+Z 를 입력 실행 취소
                                   #   (Ctrl+_)로(기본 off — Unix 의 일시정지를 덮는다)
         set claude-edit-select off|copy|on  # Claude 프롬프트에서 Shift+방향키로 고르고
-                                  #   Ctrl+C 로 복사(기본 copy · pytmux-853 · on 은 M2 편집까지)
+                                  #   Ctrl+C 로 복사(기본 on · pytmux-853). 지금은 on = copy,
+                                  #   pytmux-855(지우기·바꾸기 합성)가 들어오면 on 이 그것까지 켠다
         set claude-edit-ctrl-a line|smart|select-all  # Claude 프롬프트의 Ctrl+A —
-                                  #   smart(기본)=연달아 두 번째가 전체 선택
+                                  #   select-all(기본)=한 번에 프롬프트 전체 선택(줄 처음은 Home) ·
+                                  #   smart=연달아 두 번째가 전체 선택 · line=종전(줄 처음)
         set ambiguous-width auto|narrow|wide  # East Asian Ambiguous 폭(→·— 등)
                                   #   auto(기본)=기동 시 단말 자동감지, wide=강제 2칸
                                   #   (CJK 로케일 단말), narrow=1칸

@@ -9,7 +9,7 @@
     "copy",
     "on"
    ],
-   "default": "copy"
+   "default": "on"
   },
   "ctrl_a": {
    "name": "claude-edit-ctrl-a",
@@ -18,7 +18,7 @@
     "smart",
     "select-all"
    ],
-   "default": "smart"
+   "default": "select-all"
   }
  },
  "keys": [

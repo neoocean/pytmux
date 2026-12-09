@@ -280,10 +280,10 @@
     },
     {
       "key": "set claude-edit-ctrl-a",
-      "line": "set claude-edit-ctrl-a select-all",
+      "line": "set claude-edit-ctrl-a smart",
       "why": "정본 파일 파서가 받는 옵션",
       "read": {
-        "claude_edit_ctrl_a": "select-all"
+        "claude_edit_ctrl_a": "smart"
       }
     },
     {
@@ -296,10 +296,10 @@
     },
     {
       "key": "set claude-edit-select",
-      "line": "set claude-edit-select on",
+      "line": "set claude-edit-select copy",
       "why": "정본 파일 파서가 받는 옵션",
       "read": {
-        "claude_edit_select": "on"
+        "claude_edit_select": "copy"
       }
     },
     {
@@ -320,10 +320,10 @@
     },
     {
       "key": "set claude_edit_ctrl_a",
-      "line": "set claude_edit_ctrl_a select-all",
+      "line": "set claude_edit_ctrl_a smart",
       "why": "정본 파일 파서가 받는 옵션",
       "read": {
-        "claude_edit_ctrl_a": "select-all"
+        "claude_edit_ctrl_a": "smart"
       }
     },
     {
@@ -336,10 +336,10 @@
     },
     {
       "key": "set claude_edit_select",
-      "line": "set claude_edit_select on",
+      "line": "set claude_edit_select copy",
       "why": "정본 파일 파서가 받는 옵션",
       "read": {
-        "claude_edit_select": "on"
+        "claude_edit_select": "copy"
       }
     },
     {

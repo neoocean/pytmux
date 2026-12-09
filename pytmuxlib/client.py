@@ -1149,12 +1149,14 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self.claude_edit_keys = bool(config.get("claude_edit_keys", True))
             self.claude_edit_undo_key = claude_edit_undo_value(
                 config.get("claude_edit_undo_key", "off"))
-            # Claude 프롬프트 직접 선택(pytmux-853 · `claude/promptsel.py`) — 기본 copy(고르고 복사만)
-            # · Ctrl+A 는 smart(연달아 두 번째가 전체 선택).
+            # Claude 프롬프트 직접 선택(pytmux-853 · `claude/promptsel.py`) — 기본 on(사용자 결정
+            # 2026-12-09 · M1 에서는 copy 와 같은 동작, pytmux-855 가 들어오면 편집 합성까지) · Ctrl+A 는
+            # select-all(한 번 = 프롬프트 전체 선택 · 줄 처음은 Home). 기본값의 정본은 스펙 한 곳이다.
+            from .claude.promptsel import CTRL_A_DEFAULT, SELECT_DEFAULT
             self.claude_edit_select = claude_edit_select_value(
-                config.get("claude_edit_select", "copy"))
+                config.get("claude_edit_select", SELECT_DEFAULT))
             self.claude_edit_ctrl_a = claude_edit_ctrl_a_value(
-                config.get("claude_edit_ctrl_a", "smart"))
+                config.get("claude_edit_ctrl_a", CTRL_A_DEFAULT))
             # copy_range 회신(selection)에 쓸 (선택 패널 폭, 첫 줄 시작 열).
             self._copy_unwrap_geom = (0, 0)
             # 마우스 이벤트 진단 로그(원격 SSH 휠 스크롤 미동작 등 환경 의존 문제용).

@@ -103,6 +103,12 @@ pub fn motion_for(key: Key, mods: Mods, ctrl_a_mode: &str, selecting: bool) -> O
     None
 }
 
+/// 스펙의 설정 기본값(`select`·`ctrl_a`) — GUI `base::Config` 의 기본이 이것과 같은지 시험이 대조한다.
+pub fn spec_default(setting: &str) -> Option<String> {
+    let doc: serde_json::Value = serde_json::from_str(TABLE_JSON).ok()?;
+    doc["settings"][setting]["default"].as_str().map(str::to_owned)
+}
+
 /// 거절 때 서버가 패널에 쓸 종전 바이트(`fallback`) — base64(정본 `promptsel.client_key`).
 pub fn fallback_b64(bytes: &[u8]) -> String {
     crate::command::b64_encode(bytes)

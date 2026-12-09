@@ -172,6 +172,18 @@ def test_copy_without_selection_does_nothing():
     assert acts == [] and st == ps.Sel()
 
 
+def test_default_ctrl_a_selects_all_at_once_without_passing():
+    """기본 `claude-edit-ctrl-a`(select-all · 사용자 결정 2026-12-09) — 정본 클라가 기본 설정으로 만드는
+    걸음을 엔진에 먹이면 첫 Ctrl+A 에 전체가 골라지고 `pass` 가 없다(자식은 ^A 를 못 받는다)."""
+    fp = FakePrompt("one two\nthree", 3)
+    motion = ps.motion_for("ctrl+a", ps.ctrl_a_value(ps.CTRL_A_DEFAULT), False)
+    assert motion == "select_all", motion
+    st, log = _drive(fp, [motion, "copy"])
+    assert ("pass",) not in log and b"\x01" not in fp.received, (log, fp.received)
+    assert _copied(log) == ["one two\nthree"]
+    assert st.psel == ((ROW, COL, COL + 7), (ROW + 1, COL, COL + 5))
+
+
 def test_smart_ctrl_a_second_press_selects_all():
     fp = FakePrompt("one two", 3)
     st, acts = ps.step(ps.Sel(), ("motion", "ctrl_a", _view(fp), 0.0))
@@ -229,7 +241,8 @@ def test_empty_after_submit_clears_without_passing():
 
 # ── 정규화 · 표 ─────────────────────────────────────────────────────────────
 def test_spec_values_and_normalizers():
-    assert ps.SELECT_DEFAULT == "copy" and ps.CTRL_A_DEFAULT == "smart"
+    # 사용자 결정 2026-12-09 — 기본은 on · select-all(Ctrl+A 한 번 = 전체 선택 · 줄 처음은 Home).
+    assert ps.SELECT_DEFAULT == "on" and ps.CTRL_A_DEFAULT == "select-all"
     assert ps.select_value("bogus") == "off" and ps.select_value("ON") == "on"
     assert ps.ctrl_a_value("bogus") == "line"
     assert ps.motion_for("shift+up", "smart", False) == "up"
@@ -470,7 +483,7 @@ async def test_on_key_routes_selection_keys_to_the_engine():
 
     async def body(app, pilot, srv):
         assert app.server_knows(ps.CAP), "새 서버는 prompt_edit 을 광고한다"
-        assert app.claude_edit_select == "copy" and app.claude_edit_ctrl_a == "smart", "기본값"
+        assert app.claude_edit_select == "on" and app.claude_edit_ctrl_a == "select-all", "기본값"
         sent, cmds = [], []
         app.send_input = lambda data: sent.append(data)
         app.send_cmd = lambda action, **kw: cmds.append((action, kw))
@@ -490,7 +503,12 @@ async def test_on_key_routes_selection_keys_to_the_engine():
         assert press("shift+up") == ([], [(ps.ACTION, "up")]), "Shift+↑ 는 패널로 안 간다"
         assert press("ctrl+shift+right") == ([], [(ps.ACTION, "word_right")])
         assert press("ctrl+shift+end") == ([], [(ps.ACTION, "end")])
+        # ★ 기본(select-all): 첫 Ctrl+A 가 곧 전체 선택이고 Claude 로 **통과하지 않는다**(fallback 은
+        #   거절될 때만 쓰인다). 기본을 smart 로 되돌리면 이 줄이 운다.
+        assert press("ctrl+a", "\x01") == ([], [(ps.ACTION, "select_all")])
+        app.claude_edit_ctrl_a = "smart"
         assert press("ctrl+a", "\x01") == ([], [(ps.ACTION, "ctrl_a")])
+        app.claude_edit_ctrl_a = "select-all"
         # 선택이 없으면 Ctrl+C 는 종전 뜻(패널로 ^C)
         assert press("ctrl+c", "\x03") == ([b"\x03"], [])
         # 선택이 섰다(서버가 psel 을 방송) — Ctrl+C 는 복사, 다른 키는 먼저 선택을 지운다

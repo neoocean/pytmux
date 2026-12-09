@@ -105,10 +105,26 @@ fn selection_keys_go_to_the_engine_not_the_pane() {
     assert_eq!(p(Key::ShiftRight, Mods::CTRL).1[0].0, "word_right");
     assert_eq!(p(Key::ShiftHome, Mods::NONE).1[0].0, "line_start");
     assert_eq!(p(Key::ShiftEnd, Mods::CTRL).1[0].0, "end");
-    // smart Ctrl+A(기본) — 서버가 첫 번째는 통과시키고 두 번째를 전체 선택으로 한다.
-    assert_eq!(p(Key::Char('a'), Mods::CTRL), (vec![], vec![sel("ctrl_a", &[0x01])]));
+    // ★ 기본 Ctrl+A(select-all · 사용자 결정 2026-12-09) — 한 번에 전체 선택이고 패널로 안 간다.
+    //   기본을 smart 로 되돌리면 이 줄이 운다.
+    assert_eq!(p(Key::Char('a'), Mods::CTRL), (vec![], vec![sel("select_all", &[0x01])]));
+    // smart — 서버가 첫 번째는 통과시키고 두 번째를 전체 선택으로 한다.
+    let smart = |v: &mut SessionView| v.config.claude_edit_ctrl_a = "smart".into();
+    assert_eq!(
+        press(scene(true, None), smart, Key::Char('a'), Mods::CTRL),
+        (vec![], vec![sel("ctrl_a", &[0x01])])
+    );
     // 선택이 없으면 Ctrl+C 는 종전 뜻
     assert_eq!(p(Key::Char('c'), Mods::CTRL), (vec![vec![0x03]], vec![]));
+}
+
+/// GUI 의 기본값이 정본 스펙(사본 픽스처)의 기본과 같다 — on · select-all(사용자 결정 2026-12-09).
+#[test]
+fn defaults_match_the_canonical_spec() {
+    let c = base::Config::default();
+    assert_eq!(c.claude_edit_select, proto::prompt_sel::spec_default("select").unwrap());
+    assert_eq!(c.claude_edit_ctrl_a, proto::prompt_sel::spec_default("ctrl_a").unwrap());
+    assert_eq!((c.claude_edit_select.as_str(), c.claude_edit_ctrl_a.as_str()), ("on", "select-all"));
 }
 
 #[test]
