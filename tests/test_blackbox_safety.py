@@ -31,6 +31,17 @@ from run import SkipTest
 _SLEEPER = [sys.executable, "-c", "import time; time.sleep(60)"]
 
 
+def _spawn_sleeper():
+    """시험용 «서버 대역» — **진짜 서버처럼 제 세션에서** 띄운다(`proc.spawn_detached` 와 같다).
+
+    ☠ pytmux-838: 같은 그룹에 띄우면 그것을 «쏘는» 시험(`kill_hard`)이 POSIX 에서
+    `killpg(getpgid(pid))` 로 **러너의 그룹 전체**(러너 · CI 스텝 셸)를 SIGKILL 했다 —
+    ubuntu 세 칸이 출력 없이 45분 시한까지 멎었다. 제품 쪽 `proc.terminate` 도 이제 내 그룹을
+    안 쏘지만, 대역은 대상의 모양을 흉내 내야 하므로 여기서도 세션을 나눈다."""
+    return subprocess.Popen(_SLEEPER, stdin=subprocess.DEVNULL,
+                            start_new_session=(os.name != "nt"))
+
+
 class _FakeLive:
     """«사용자의 라이브 서버» 흉내 — 이 프로세스의 TCP 리스너 + 그 포트를 게시한 가짜 홈.
     붙은 연결 수를 센다(0 이어야 한다)."""
@@ -182,7 +193,7 @@ async def test_start_refuses_when_state_would_land_outside_scratch():
 def test_alive_asks_without_killing():
     """⑵ «살아 있나» 가 그 프로세스에 신호를 쏘지 않고 바르게 답한다(Windows 의 `os.kill(pid, 0)` 은
     `CTRL_C_EVENT` 발사이고, 끝난 프로세스에도 예외 없이 지나가 «살아 있다» 로 답한다 — 실측)."""
-    p = subprocess.Popen(_SLEEPER, stdin=subprocess.DEVNULL)
+    p = _spawn_sleeper()
     try:
         assert BlackboxServer._alive([p.pid]) == [p.pid], "산 프로세스를 죽었다고 봤다"
         time.sleep(0.5)
@@ -200,7 +211,7 @@ def test_cmd_alive_does_not_take_a_slow_tasklist_for_death():
     import blackbox_cmd
     from blackbox_cmd import CmdServer
     bb = CmdServer()
-    p = subprocess.Popen(_SLEEPER, stdin=subprocess.DEVNULL)
+    p = _spawn_sleeper()
     try:
         with harness.patched(blackbox_cmd, _qa_alive=lambda pid: False):
             assert CmdServer.alive(p.pid) is True, "느린 폴백의 «죽었다» 를 믿었다"
@@ -232,7 +243,7 @@ def test_cmd_alive_does_not_take_a_slow_tasklist_for_death():
 def test_stop_does_not_shoot_a_pid_that_is_not_ours():
     """⑵ pid 파일에 적힌 번호라도 이 홈의 프로세스가 아니면(재사용된 번호) 쏘지 않는다."""
     bb = BlackboxServer()
-    p = subprocess.Popen(_SLEEPER, stdin=subprocess.DEVNULL)
+    p = _spawn_sleeper()
     try:
         os.makedirs(bb.state_dir, exist_ok=True)
         with open(os.path.join(bb.state_dir, "default.server.pid"), "w", encoding="ascii") as f:

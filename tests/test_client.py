@@ -8793,9 +8793,15 @@ async def test_the_canonical_client_draws_a_tier_c_text_panel():
                        "note": "", "rows": [], "keys": {}})
         from textual.widgets import Label
         scr = await wait_mounted(pilot, "InfoScreen", child="#info")
-        await wait_until(pilot, lambda: any(
-            "플랜" in str(lbl.render()) for lbl in scr.query(Label)))
-        shown = " ".join(str(lbl.render()) for lbl in scr.query(Label))
+
+        def _shown():
+            return " ".join(str(lbl.render()) for lbl in scr.query(Label))
+        # ⚠ 기다리는 조건은 **본문**이다 — 종전 조건(「플랜」이 어느 라벨에든)은 제목
+        #    「플랜 · 거부」에도 맞아, `_rewrap`(마운트 뒤 폭에 맞춰 목록을 다시 짓는다)이
+        #    끝나기 전에 단언이 돌았다(os-compat windows 3.11 · run 48232632250 실측).
+        await wait_until(pilot, lambda: "플랜 [ok]" in _shown()
+                         and "2. 그다음 고친다" in _shown())
+        shown = _shown()
         assert "플랜 [ok]" in shown, f"서버가 보낸 글이 안 뜬다: {shown!r}"
         assert "2. 그다음 고친다" in shown, shown
         # 힌트도 붙는다 — 안 붙이면 무엇을 눌러 닫는지 화면이 안 말한다.

@@ -150,6 +150,27 @@ async def test_terminate_bogus_pid_noop():
     proc.terminate(0)
 
 
+def test_terminate_never_signals_the_callers_own_group():
+    """☠ pytmux-838: 대상이 **내 프로세스 그룹**에 있으면(setsid 안 한 자식) `terminate` 는
+    그룹이 아니라 그 pid 하나만 쏜다. 종전에는 `killpg(getpgid(pid))` 가 호출자의 그룹 전체 —
+    러너와 그 부모 셸 — 를 SIGKILL 해 os-compat ubuntu 세 칸이 출력 없이 45분 시한까지 멎었다.
+
+    시그널은 실제로 보내지 않는다(그 실험이 곧 러너 자살이다) — `os.kill`·`os.killpg` 를 갈아
+    끼워 «어디로 겨눴나» 만 잰다."""
+    if proc.IS_WINDOWS:
+        skip("POSIX 프로세스 그룹 의미 — Windows 는 taskkill 경로")
+    import signal
+    shots = []
+    me = os.getpgrp()
+    with harness.patched(proc.os, kill=lambda p, s: shots.append(("kill", p, s)),
+                         killpg=lambda g, s: shots.append(("killpg", g, s)),
+                         getpgid=lambda p: me if p == 4242 else 9999):
+        proc.terminate(4242, force=True)       # 내 그룹의 자식
+        proc.terminate(5353, force=True)       # 제 그룹을 가진 데몬(setsid)
+    assert ("killpg", me, signal.SIGKILL) not in shots, f"내 그룹을 쐈다: {shots}"
+    assert shots == [("kill", 4242, signal.SIGKILL), ("killpg", 9999, signal.SIGKILL)], shots
+
+
 async def test_foreground_command():
     """foreground_command(#7): POSIX 는 None(servertree 가 직접), Windows 는 자손 추정.
 

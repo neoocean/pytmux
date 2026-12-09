@@ -921,7 +921,16 @@ def terminate(pid: int, *, force: bool = False, grace: float = 3.0) -> None:
     import signal
     sig = signal.SIGKILL if force else signal.SIGTERM
     try:
-        os.killpg(os.getpgid(pid), sig)
+        pgid = os.getpgid(pid)
+        if pgid == os.getpgrp():
+            # ☠ **내 그룹은 쏘지 않는다**(pytmux-838 · `pty_backend._signal_group` 과 같은 처방).
+            #    대상이 setsid 를 안 한 자식이면 그 pgid 가 곧 **호출자의 그룹**이고, killpg 는
+            #    호출자와 그 부모 셸까지 죽인다 — 실측: 블랙박스 시험의 sleeper 를 `kill_hard`
+            #    가 쏘자 러너와 CI 스텝 셸이 SIGKILL 을 맞아 ubuntu 세 칸이 45분 시한까지 멎었다.
+            #    그때는 그 pid 하나만 겨눈다.
+            os.kill(pid, sig)
+            return
+        os.killpg(pgid, sig)
     except (OSError, ProcessLookupError):
         # 그룹을 못 찾으면 단일 프로세스라도 시도.
         try:
