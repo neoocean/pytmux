@@ -1033,6 +1033,26 @@ def _is_box_rule(line: str) -> bool:
     return len(s) >= _BOX_RULE_MIN and all(c in _BOX_RULE_CHARS for c in s)
 
 
+# fullscreen 렌더러는 입력이 박스 높이를 넘으면 **박스 안에서 스크롤**하고, 가려진 쪽을
+# 구획선 위에 적는다 — `─── ↑ 19 more ───` / `─── ↓ 10 more ───`(실측 `pytmux/claude-prompt-
+# edit-keys-measurement-2026-12-09` §4). 글자가 섞여 `_is_box_rule` 은 이 줄을 구획선으로
+# 못 본다 — 그러면 탐색이 구획을 지나쳐 대화 이력의 `❯` 를 프롬프트로 집을 수 있었다.
+_MORE_RULE_RE = re.compile(
+    "^[" + re.escape(_BOX_RULE_CHARS) + r"]{2,}\s*[↑↓]\s*[0-9]+\s+more\s*["
+    + re.escape(_BOX_RULE_CHARS) + "]*$")
+
+
+def _is_more_rule(line: str) -> bool:
+    """가려진 줄 수를 적은 구획선(`─── ↑ 19 more ───`)인가 — 경계는 경계인데 **그 너머에
+    글이 더 있다**. 긁기는 이 경계를 만나면 `clipped` 로 본다(보이는 조각만 글로 내지 않는다)."""
+    return bool(_MORE_RULE_RE.match((line or "").strip()))
+
+
+def _is_edge_rule(line: str) -> bool:
+    """입력 구획의 가로 경계 — 맨 구획선이거나 «N more» 구획선."""
+    return _is_box_rule(line) or _is_more_rule(line)
+
+
 def _box_inner(line: str) -> str:
     """박스 한 줄에서 좌우 세로 테두리(│)와 바깥 패딩 한 칸을 떼고 안쪽 내용을
     돌려준다. 테두리가 없으면(박스 없는 입력 줄) 줄 전체를 우측 공백만 떼고 돌려준다.
@@ -1135,14 +1155,14 @@ def _prompt_block_rows(lines, anchor):
         if lines[i].lstrip("\xa0 ")[:1] in _PROMPT_MARK:
             start = i
             break
-        if _is_box_rule(lines[i]) or _FOOTER_HINT_RE.search(s):
+        if _is_edge_rule(lines[i]) or _FOOTER_HINT_RE.search(s):
             break                    # 구획선/footer 를 먼저 만남 = 입력 블록 밖
     if start is None:
         return None
     rows = [start]
     for i in range(start + 1, n):
         s = lines[i].strip()
-        if not s or _is_box_rule(lines[i]) or _FOOTER_HINT_RE.search(s):
+        if not s or _is_edge_rule(lines[i]) or _FOOTER_HINT_RE.search(s):
             break
         if lines[i].lstrip("\xa0 ")[:1] in _PROMPT_MARK:
             break                    # 다음 프롬프트 블록 시작
@@ -1175,8 +1195,11 @@ def _input_box_scan(lines, cursor_y):
     반환 `(rows, how)`:
       - `("box")`     — 위아래 경계(가로줄/모서리) 쌍 사이. `rows` 가 빈 목록일 수 있다.
       - `("block")`   — 경계를 못 찾아 프롬프트 마커로 논리 블록을 찾았다(busy·큐 대기).
-      - `("clipped")` — `rows=None`. 아래 경계는 있는데 위 경계가 화면 위로 넘어갔다
-                        (입력이 패널보다 길다). 커서에서 패널 맨 윗줄까지 경계·마커가 없다.
+      - `("clipped")` — `rows=None`. 입력이 보이는 것보다 길다(실측 §4 — 두 렌더러가 다르다):
+                        ⑴ default 렌더러 — 박스가 끝없이 자라 **위 경계가 화면 위로** 밀렸다
+                        (아래 경계는 보이는데 위 경계가 없다). 이때 하드웨어 커서는 논리 커서가
+                        화면 위에 있으면 0행에 걸린 채 같은 열에 선다 — 커서도 글도 못 믿는다.
+                        ⑵ fullscreen — 박스 안에서 스크롤하고 경계에 `↑/↓ N more` 를 적는다.
       - `("none")`    — `rows=None`. 입력박스를 못 찾았다."""
     n = len(lines)
     if not n:
@@ -1188,7 +1211,7 @@ def _input_box_scan(lines, cursor_y):
             s = lines[i].strip()
             if not s:
                 continue
-            if s[0] in _BOX_TOP or s[0] in _BOX_BOTTOM or _is_box_rule(s):
+            if s[0] in _BOX_TOP or s[0] in _BOX_BOTTOM or _is_edge_rule(s):
                 continue
             if _FOOTER_HINT_RE.search(s):
                 continue
@@ -1207,7 +1230,7 @@ def _input_box_scan(lines, cursor_y):
     # 밟아 거짓 top 이 잡혔다(→ 커서 줄만 인계, 2026-07-16).
     top = bottom = None
     for i in range(cursor_y, -1, -1):
-        if i != cursor_y and _is_box_rule(lines[i]):
+        if i != cursor_y and _is_edge_rule(lines[i]):
             top = i
             break
         c = lines[i].lstrip()[:1]
@@ -1217,7 +1240,7 @@ def _input_box_scan(lines, cursor_y):
         if c and c in _BOX_BOTTOM and i != cursor_y:
             break
     for i in range(cursor_y, n):
-        if i != cursor_y and _is_box_rule(lines[i]):
+        if i != cursor_y and _is_edge_rule(lines[i]):
             bottom = i
             break
         c = lines[i].lstrip()[:1]
@@ -1227,34 +1250,25 @@ def _input_box_scan(lines, cursor_y):
         if c and c in _BOX_TOP and i != cursor_y:
             break
     if top is not None and bottom is not None and top < bottom:
+        if _is_more_rule(lines[top]) or _is_more_rule(lines[bottom]):
+            # fullscreen 박스 안 스크롤 — 보이는 것은 글의 조각이다(실측 §4).
+            return None, "clipped", None
         return list(range(top + 1, bottom)), "box", (top, bottom)
+    if top is None and bottom is not None:
+        # 아래 경계는 보이는데 위 경계가 없다 — 입력이 패널보다 길어 박스 윗부분(위 구획선 ·
+        # 대개 `❯` 줄까지)이 스크롤백으로 밀렸다(default 렌더러 · 실측 §4). `❯` 줄이 마침
+        # 0행에 걸려 보여도 그 위 구획선이 안 보이면 같다 — 위 경계가 안 보이는 화면에서는
+        # 하드웨어 커서가 0행에 걸려 논리 커서와 어긋날 수 있다(실측: 0행 `line 11` 에 선
+        # 커서가 실제로는 `line 00`). 종전엔 마커 블록 탐색으로 떨어져, 마커가 보이면 빈 줄
+        # 앞까지만 긁고 마커가 위에 보이는 대화 이력 줄이면 그것을 집었다.
+        return None, "clipped", None
     # 박스(가로줄/모서리)를 못 찾음 — busy·큐 대기 중 현행 Claude 는 입력 구획선을
     # 안 그린다. 그땐 프롬프트 마커(❯/>)로 **논리 프롬프트 블록**을 찾아 전체를
     # 인계한다(커서 줄 + 이웃 줄). 마커를 못 찾으면(입력줄 아님) None → 추적치 폴백.
     rows = _prompt_block_rows(lines, cursor_y)
     if rows is not None:
         return rows, "block", (rows[0], rows[-1])
-    if top is None and bottom is not None and _clipped_above(lines, cursor_y):
-        return None, "clipped", None
     return None, "none", None
-
-
-def _clipped_above(lines, anchor) -> bool:
-    """앵커에서 위로 **패널 맨 윗줄까지** 경계(구획선·모서리)도 프롬프트 마커도 footer
-    도 없는가 — 입력이 패널보다 길어 박스 윗부분(위 구획선과 `❯` 줄)이 스크롤백으로
-    밀려난 모양이다. 빈 줄은 건너뛴다(여러 줄 입력의 중간 빈 줄일 수 있다)."""
-    for i in range(anchor, -1, -1):
-        ln = lines[i]
-        if i != anchor and _is_box_rule(ln):
-            return False
-        c = ln.lstrip()[:1]
-        if c and (c in _BOX_TOP or c in _BOX_BOTTOM):
-            return False
-        if ln.lstrip("\xa0 ")[:1] in _PROMPT_MARK:
-            return False
-        if _FOOTER_HINT_RE.search(ln.strip()):
-            return False
-    return True
 
 
 def _box_inner_span(line):
@@ -1377,8 +1391,21 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
     cursor_xy: `(x, y)` 하드웨어 커서(패널 좌표). `x` 가 None 이면 행만 앵커로 쓰고 인덱스는
       안 낸다. None 이면 아래에서부터 앵커를 찾는다(`claude_input_box` 와 같다).
     reverse_cursor: 커서가 박스 밖(또는 모름)일 때 박스 안의 **유일한 역상 셀**을 커서로
-      쓴다. ⚠ 기본 꺼짐 — Claude 가 하드웨어 커서를 숨기고 역상 셀로 커서를 그리는지는
-      M0 실측(pytmux-850)이 아직 확인하지 못했다. 셀 객체 행(⑵의 `Char`)에서만 뜻이 있다.
+      쓴다. ⚠ **기본 꺼짐이고 꺼 둔다** — M0 실측(pytmux-850 · `pytmux/claude-prompt-edit-keys-
+      measurement-2026-12-09` §2.2 · v2.1.337 · 두 렌더러 약 385 장)에서 박스 안 역상 셀은
+      **한 장도 없었고** 프롬프트 커서는 언제나 하드웨어 커서였다(그리는 동안 `?25l/h` 로 감쌀
+      뿐). 켜면 근거 없는 신호를 커서로 믿게 된다 — 이 폴백은 다른 그림(버전·고장 주입 대역
+      `qa/fake_claude.py --soft-cursor`)을 위한 자리로만 남긴다. 셀 객체 행(⑵의 `Char`)에서만
+      뜻이 있다.
+
+    넘침(`clipped`) — 입력이 보이는 것보다 길면 글도 커서도 내지 않는다(`text=None` ·
+    `cursor=None`). 두 렌더러가 다르게 넘친다(실측 §4): default 는 박스가 자라 **위 경계가 화면
+    위로** 밀리고(아래 경계만 보인다) 그때 하드웨어 커서는 0행에 걸려 논리 커서와 어긋날 수
+    있다. fullscreen 은 박스 안에서 스크롤하며 경계에 `↑ N more`·`↓ N more` 를 적는다.
+
+    프롬프트 표식은 `❯` 다음 **NBSP(U+00A0)** 다(raw `e2 9d af c2 a0` · 실측 §2.2) — 구 UI 는
+    `>` + 공백. 둘 다 표식과 그 뒤 한 칸을 떼고, 연속 줄은 첫 줄의 글 시작 열에 맞춘 들여쓰기
+    (현행 2칸)를 뗀다.
 
     줄 끝 공백 — 화면은 줄 끝 공백과 빈 칸을 구별하지 못한다. **커서 줄**만은 「커서 열 −
     보이는 글 끝 열」만큼 공백을 되살린다(커서가 글 끝보다 오른쪽이면 그 사이는 공백이다).

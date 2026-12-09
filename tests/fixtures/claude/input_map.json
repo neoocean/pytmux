@@ -151,7 +151,7 @@
       "expect": {"text": "abc", "cells": [{"run": [1, 3, 3]}], "cursor": 1, "lossy": []}
     },
     {
-      "name": "역상 셀 커서 폴백 — 기본 꺼짐(M0 미확인)",
+      "name": "역상 셀 커서 폴백 — 기본 꺼짐(실측 §2.2: 역상 커서 0건)",
       "lines": [" ─────", " ❯ abc", " ─────", "   ? for shortcuts"],
       "cursor": null,
       "reverse": [[4, 1]],
@@ -166,6 +166,36 @@
       "reverse_cursor": true,
       "string": false,
       "expect": {"text": "abc", "cells": [{"run": [1, 3, 3]}], "cursor": null, "lossy": ["cursor_off"]}
+    },
+    {
+      "name": "실측 §4 default 렌더러 넘침 — 위 구획선·❯ 줄이 화면 위 · 하드웨어 커서가 0행에 걸림(논리 커서는 화면 위 line 00)",
+      "lines": ["  line 11", "  line 12", "  line 13", " ─────────", "  ? for shortcuts"],
+      "cursor": [2, 0],
+      "expect": {"text": null, "cells": [], "cursor": null, "lossy": ["clipped", "cursor_off"]}
+    },
+    {
+      "name": "실측 §4 default 렌더러 넘침 — ❯ 줄이 마침 0행에 보여도 위 구획선이 안 보이면 clipped(빈 줄 앞까지만 긁지 않는다)",
+      "lines": [" ❯ line 00", "  line 01", "", "  line 03", " ─────────", "  ? for shortcuts"],
+      "cursor": [5, 3],
+      "expect": {"text": null, "cells": [], "cursor": null, "lossy": ["clipped", "cursor_off"]}
+    },
+    {
+      "name": "실측 §4 fullscreen 박스 안 스크롤 — 위 구획선 `↑ 19 more` · 이력의 ❯ 줄을 프롬프트로 집지 않는다",
+      "lines": ["⏺ 이전 대답", "", "❯ 지난 프롬프트 반향", "", "─── ↑ 19 more ──────", "  line 19", "  line 20", "────────────────────", "  ? for shortcuts"],
+      "cursor": [4, 5],
+      "expect": {"text": null, "cells": [], "cursor": null, "lossy": ["clipped", "cursor_off"]}
+    },
+    {
+      "name": "실측 §4 fullscreen 박스 안 스크롤 — 아래 구획선 `↓ 10 more`",
+      "lines": ["────────────────────", "❯ line 00", "  line 01", "─── ↓ 10 more ──────", "  ? for shortcuts"],
+      "cursor": [4, 1],
+      "expect": {"text": null, "cells": [], "cursor": null, "lossy": ["clipped", "cursor_off"]}
+    },
+    {
+      "name": "실측 §2.2 표식 = ❯ + NBSP(0열) · 연속 줄 들여쓰기 2칸 · 커서가 첫 줄 가운데",
+      "lines": ["────────────────────", "❯ first line one", "  second line two", "────────────────────", "  ? for shortcuts"],
+      "cursor": [5, 1],
+      "expect": {"text": "first line one\nsecond line two", "cells": [{"run": [1, 2, 14]}, [1, 16, 0], {"run": [2, 2, 15]}], "cursor": 3, "lossy": []}
     }
   ]
 }

@@ -142,6 +142,43 @@ SYNTHETIC = [
         "wrap": [],
         "cursor": None,
     },
+    # ── 넘친 입력(pytmux-852 · 실측 `pytmux/claude-prompt-edit-keys-measurement-2026-12-09` §4) ──
+    # 보이는 조각을 글로 내면 작성창이 그 조각만 시드하고 통째 대체가 나머지를 지운다 → 긁지
+    # 않는다(None). 두 렌더러가 다르게 넘친다.
+    {
+        # default — 박스가 자라 위 구획선·`❯` 줄이 스크롤백으로. 하드웨어 커서는 0행에 걸린다.
+        "name": "넘침 · default · 위 구획선과 마커가 화면 위 · 커서가 0행",
+        "lines": ["  line 11", "  line 12", "  line 13", "────────────",
+                  "  ? for shortcuts"],
+        "wrap": [],
+        "cursor": 0,
+    },
+    {
+        # default — `❯` 줄이 마침 0행에 보여도 그 위 구획선이 안 보이면 넘친 것이다(종전엔
+        # 마커 블록으로 떨어져 빈 줄 앞까지만 긁었다).
+        "name": "넘침 · default · 마커가 0행에 걸리고 위 구획선만 화면 위",
+        "lines": ["❯ line 00", "  line 01", "", "  line 03", "────────────",
+                  "  ? for shortcuts"],
+        "wrap": [],
+        "cursor": 3,
+    },
+    {
+        # fullscreen — 박스 안 스크롤 · 위 경계에 `↑ N more`. 위로 대화 이력의 `❯` 줄이 있어도
+        # 그것을 프롬프트로 집지 않는다.
+        "name": "넘침 · fullscreen · 위 경계 ↑ N more · 이력의 마커를 안 집는다",
+        "lines": ["⏺ 이전 대답", "", "❯ 지난 프롬프트", "",
+                  "─── ↑ 19 more ──────", "  line 19", "  line 20", "────────────",
+                  "  ? for shortcuts"],
+        "wrap": [],
+        "cursor": 5,
+    },
+    {
+        "name": "넘침 · fullscreen · 아래 경계 ↓ N more",
+        "lines": ["────────────", "❯ line 00", "  line 01", "─── ↓ 10 more ──────",
+                  "  ? for shortcuts"],
+        "wrap": [],
+        "cursor": 1,
+    },
     {
         "name": "빈 화면",
         "lines": [],

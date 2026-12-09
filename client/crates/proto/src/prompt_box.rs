@@ -62,6 +62,59 @@ fn is_box_rule(line: &str) -> bool {
     s.chars().count() >= RULE_MIN && s.chars().all(|c| RULE_CHARS.contains(&c))
 }
 
+/// 가려진 줄 수를 적은 구획선(`─── ↑ 19 more ───` · `─── ↓ 10 more ───`)인가 — 정본
+/// `claude._is_more_rule`(정규식 `^[rule]{2,}\s*[↑↓]\s*[0-9]+\s+more\s*[rule]*$`).
+///
+/// fullscreen 렌더러는 입력이 박스 높이를 넘으면 박스 안에서 스크롤하고 가려진 쪽을 경계에
+/// 적는다(실측 `pytmux/claude-prompt-edit-keys-measurement-2026-12-09` §4). 글자가 섞여
+/// [`is_box_rule`] 로는 경계로 안 보여, 탐색이 구획을 지나쳐 대화 이력의 `❯` 를 집을 수 있었다.
+fn is_more_rule(line: &str) -> bool {
+    let s = line.trim();
+    let lead = s.chars().take_while(|c| RULE_CHARS.contains(c)).count();
+    if lead < 2 {
+        return false;
+    }
+    let rest = s.chars().skip(lead).collect::<String>();
+    let rest = rest.trim_start();
+    let Some(arrow) = rest.chars().next() else {
+        return false;
+    };
+    if arrow != '↑' && arrow != '↓' {
+        return false;
+    }
+    let rest = rest[arrow.len_utf8()..].trim_start();
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    if digits == 0 {
+        return false;
+    }
+    let rest = &rest[digits..];
+    let spaced = rest.trim_start();
+    if spaced.len() == rest.len() {
+        return false; // `\s+` — 숫자와 `more` 사이에 공백이 하나 이상
+    }
+    let Some(tail) = spaced.strip_prefix("more") else {
+        return false;
+    };
+    tail.trim_start().chars().all(|c| RULE_CHARS.contains(&c))
+}
+
+/// 입력 구획의 가로 경계 — 맨 구획선이거나 «N more» 구획선(정본 `_is_edge_rule`).
+fn is_edge_rule(line: &str) -> bool {
+    is_box_rule(line) || is_more_rule(line)
+}
+
+/// 경계 탐색 결과가 **넘친 입력**인가(정본 `_input_box_scan` 의 `clipped`) — 이때는 글도
+/// 구획도 내지 않는다. ⑴ 아래 경계는 보이는데 위 경계가 없다(default 렌더러 — 박스 윗부분이
+/// 스크롤백으로 밀렸다 · 하드웨어 커서가 0행에 걸려 논리 커서와 어긋날 수 있다). ⑵ 경계 한쪽이
+/// «N more» 구획선이다(fullscreen 박스 안 스크롤 — 보이는 것은 조각이다).
+fn clipped(lines: &[String], top: Option<usize>, bottom: Option<usize>) -> bool {
+    match (top, bottom) {
+        (Some(t), Some(b)) if t < b => is_more_rule(&lines[t]) || is_more_rule(&lines[b]),
+        (None, Some(_)) => true,
+        _ => false,
+    }
+}
+
 /// footer 힌트 줄인가(정본 `_FOOTER_HINT_RE` — 대소문자 무시).
 ///
 /// 정규식 크레이트를 들이지 않는다 — 의존을 하나 더 넣으면 라이선스 경계
@@ -139,7 +192,7 @@ fn prompt_block_rows(lines: &[String], anchor: usize) -> Option<Vec<usize>> {
             start = Some(i);
             break;
         }
-        if is_box_rule(&lines[i]) || footer_hint(s) {
+        if is_edge_rule(&lines[i]) || footer_hint(s) {
             break; // 구획선/footer 를 먼저 만남 = 입력 블록 밖
         }
     }
@@ -147,7 +200,7 @@ fn prompt_block_rows(lines: &[String], anchor: usize) -> Option<Vec<usize>> {
     let mut rows = vec![start];
     for i in start + 1..n {
         let s = lines[i].trim();
-        if s.is_empty() || is_box_rule(&lines[i]) || footer_hint(s) {
+        if s.is_empty() || is_edge_rule(&lines[i]) || footer_hint(s) {
             break;
         }
         if lstrip_pad(&lines[i])
@@ -170,7 +223,7 @@ fn find_anchor(lines: &[String]) -> Option<usize> {
             continue;
         }
         let first = s.chars().next()?;
-        if BOX_TOP.contains(&first) || BOX_BOTTOM.contains(&first) || is_box_rule(s) {
+        if BOX_TOP.contains(&first) || BOX_BOTTOM.contains(&first) || is_edge_rule(s) {
             continue;
         }
         if footer_hint(s) {
@@ -194,7 +247,7 @@ fn find_anchor(lines: &[String]) -> Option<usize> {
 fn box_bounds(lines: &[String], cursor_y: usize) -> (Option<usize>, Option<usize>) {
     let mut top = None;
     for i in (0..=cursor_y).rev() {
-        if i != cursor_y && is_box_rule(&lines[i]) {
+        if i != cursor_y && is_edge_rule(&lines[i]) {
             top = Some(i);
             break;
         }
@@ -213,7 +266,7 @@ fn box_bounds(lines: &[String], cursor_y: usize) -> (Option<usize>, Option<usize
     }
     let mut bottom = None;
     for i in cursor_y..lines.len() {
-        if i != cursor_y && is_box_rule(&lines[i]) {
+        if i != cursor_y && is_edge_rule(&lines[i]) {
             bottom = Some(i);
             break;
         }
@@ -243,7 +296,11 @@ pub fn input_region(lines: &[String], cursor_y: Option<usize>) -> Option<(usize,
         Some(c) if c < lines.len() => c,
         _ => find_anchor(lines)?,
     };
-    match box_bounds(lines, cursor_y) {
+    let (top, bottom) = box_bounds(lines, cursor_y);
+    if clipped(lines, top, bottom) {
+        return None;
+    }
+    match (top, bottom) {
         (Some(t), Some(b)) if t < b => Some((t, b)),
         _ => {
             let rows = prompt_block_rows(lines, cursor_y)?;
@@ -272,6 +329,9 @@ pub fn input_text(lines: &[String], wrap: &[usize], cursor_y: Option<usize>) -> 
         _ => find_anchor(lines)?,
     };
     let (top, bottom) = box_bounds(lines, cursor_y);
+    if clipped(lines, top, bottom) {
+        return None; // 넘친 입력 — 보이는 조각을 글로 내지 않는다(정본 `clipped`)
+    }
     let rows: Vec<usize> = match (top, bottom) {
         (Some(t), Some(b)) if t < b => (t + 1..b).collect(),
         // 박스를 못 찾음 — 마커로 논리 프롬프트 블록을 찾는다. 그것도 없으면 입력줄이
@@ -372,5 +432,25 @@ mod tests {
         assert!(is_box_rule("---"));
         assert!(!is_box_rule("--"), "본문의 `--` 를 구획선으로 보면 안 된다");
         assert!(!is_box_rule("- 목록 항목"));
+    }
+
+    /// fullscreen 의 «N more» 경계(실측 §4) — 경계로 보되 넘친 입력이라 긁지 않는다.
+    #[test]
+    fn a_more_rule_is_an_edge_and_means_clipped() {
+        assert!(is_more_rule("─── ↑ 19 more ───"));
+        assert!(is_more_rule("  ──────── ↓ 10 more ─"));
+        assert!(is_more_rule("─── ↑ 3 more"));
+        assert!(!is_more_rule("─── ↑ more ───"), "줄 수가 없다");
+        assert!(!is_more_rule("─── ↑ 3more ───"), "숫자와 more 사이 공백");
+        assert!(!is_more_rule("↑ 19 more"), "앞 구획선이 없다");
+        assert!(!is_more_rule("────────"));
+        let screen = lines(&["⏺ 이전", "", "❯\u{a0}지난 프롬프트", "", "─── ↑ 19 more ───", "  line 19",
+            "────────", "  ? for shortcuts"]);
+        assert_eq!(input_text(&screen, &[], Some(5)), None, "이력의 ❯ 를 집으면 안 된다");
+        assert_eq!(input_region(&screen, Some(5)), None);
+        // default 렌더러 — 아래 경계만 보이고 위 경계가 화면 위(마커가 0행에 걸려도).
+        let screen = lines(&["❯\u{a0}line 00", "  line 01", "", "  line 03", "────────"]);
+        assert_eq!(input_text(&screen, &[], Some(3)), None);
+        assert_eq!(input_text(&screen, &[], Some(0)), None);
     }
 }
