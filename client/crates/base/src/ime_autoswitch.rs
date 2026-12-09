@@ -406,6 +406,8 @@ impl Lexicon {
     }
 
     /// (점수 합, 못 본 바이그램 수) — 시작·끝 표지 포함, 소문자로.
+    /// 「못 본」은 표의 `*` 칸이다 — 정본이 표를 지을 때 `seen_min` 규칙(원천에서 그 바이그램의 출현
+    /// 수가 모자라면 못 본 것)으로 찍으므로 여기는 규칙을 다시 세우지 않고 표만 읽는다(pytmux-864).
     pub fn bigram_score(&self, w: &str) -> (i64, u32) {
         let seq: Vec<char> = std::iter::once('^')
             .chain(w.chars().map(|c| c.to_ascii_lowercase()))

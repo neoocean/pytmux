@@ -156,7 +156,18 @@ BUNDLED = [
         "spdx": "OFL-1.1",
         "license_file": os.path.join("crates", "warpui_core", "assets", "fonts", "LICENSE.txt"),
         "embeds": [os.path.join("crates", "warpui_core", "assets", "fonts", "Roboto-Regular.ttf")],
-    },    # ↓ 내장 서버 런타임(pytmux-739). 전문은 덩어리 안의 것과 바이트가 같은 저장소 사본이다 —
+    },
+    # ↓ 데이터(pytmux-864). `include_bytes!` 가 아니라 `include_str!` 로 들어가 아래 `--check` ② 의
+    #   훑기에는 안 잡힌다 — 손으로 신고한다(그 훑기를 `include_str!` 로 넓히면 우리 픽스처·표까지
+    #   잡혀 OURS_EMBEDDED 가 수십 줄이 된다). 저작자 표시 글은 `scripts/gen_ime_data.py` 가 짓는다.
+    {
+        "what": "Google Books Ngram v3 English 1-grams (derived word list)",
+        "why": "한/영 자동 전환 판정의 영어 낱말 목록·바이그램 표 — `base::ime_autoswitch` 가 `pytmuxlib/ime/data/en_words.txt`·`en_bigrams.txt` 를 `include_str!` 로 싣는다(내장 서버 런타임 덩어리에도 같은 파일이 간다)",
+        "spdx": "CC-BY-3.0",
+        "license_file": os.path.join("..", "pytmuxlib", "ime", "data", "NOTICE.txt"),
+        "embeds": ["en_words.txt", "en_bigrams.txt"],
+    },
+    # ↓ 내장 서버 런타임(pytmux-739). 전문은 덩어리 안의 것과 바이트가 같은 저장소 사본이다 —
     #   `build_runtime.py` 가 구울 때마다 둘을 맞대고, 다르면 굽지 않는다.
     #   (python-LICENSE.txt 는 CPython 과 그 Windows 빌드에 함께 실린 bzip2·libffi·OpenSSL·
     #   SQLite·xz·zlib 등의 고지를 한 파일에 담는다 — python.org embeddable 패키지의 LICENSE.txt.)

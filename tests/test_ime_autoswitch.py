@@ -6,6 +6,8 @@
     생성기가 답지로 옮기고 Rust(`proto/tests/ime_autoswitch_conformance.rs`)가 대조한다.
   · 왕복 성질 — `to_qwerty(to_hangul(k)) == k` · `to_hangul(to_qwerty(x)) == x`.
   · 파생 데이터(`en_bigrams.txt` · `ksx1001_hangul.txt`)가 원천·계산과 같은가(낡음 게이트).
+  · 판정 데이터의 sha256 이 문턱을 맞춘 판과 같은가(pytmux-864 — 목록을 바꾸고 θ 재조정을 잊으면
+    여기가 먼저 운다).
   · 「유지 줄 하나를 지우면 어느 골든이 우는가」 뮤테이션 — 판정 함수의 규칙 줄을 AST 로 하나씩
     지운 사본을 돌려 **빈칸이 없음**을 단언한다(공허한 골든을 막는다).
   · 종전 한영 오타 복원(`clientutil.hangul_to_qwerty` · `_JAMO`)과 한 벌인가.
@@ -111,6 +113,41 @@ def test_derived_data_is_fresh():
     with open(os.path.join(A.DATA_DIR, A.KSX1001_FILE), encoding="utf-8") as f:
         assert f.read().replace("\r\n", "\n") == A.ksx1001_text(), \
             "ksx1001_hangul.txt 가 낡았다: python -m pytmuxlib.ime.autoswitch --write-data"
+
+
+#: 판정이 읽는 데이터의 sha256(줄끝 LF 로 맞춘 내용) — 골든의 기대값과 문턱(θ · unseen_max ·
+#: seen_min)은 **이 판의 데이터에 맞춘 것**이다(pytmux-864 재조정). 데이터를 바꾸면 여기가 먼저
+#: 운다 → 골든 §12 를 다시 돌리고 문턱을 다시 쓸어(sweep) 맞춘 뒤에 이 값을 옮긴다. 골든이
+#: 우연히 초록이라고 값만 옮기지 말 것 — 오탐·놓침 분포는 골든 77줄 밖에서 움직인다.
+#: en_words.txt 는 `scripts/gen_ime_data.py` 로만 다시 뽑는다(입력 판·sha256 은 그 스크립트의 PINNED).
+DATA_SHA256 = {
+    "en_words.txt": "5a3f94ff56572db36507f10bea6332b007772432afb38e99408c74f02f1c4463",
+    "en_bigrams.txt": "b02e19c2275d3a507eb668c8e4909967fbe3f5b9b2cc3e63c58598f6890d3281",
+    "commands.txt": "9f236771346af8e00b4be72fa9b017386ceb8c9823826157ad157597a9fafe4c",
+    "chat_jamo.txt": "4d1fbdbe39c9ecc9ebf9a5febd35088ac985ff8c4c3bc11e475362daf6078694",
+}
+
+
+def test_data_files_are_the_tuned_version():
+    import hashlib
+    got = {}
+    for name in DATA_SHA256:
+        with open(os.path.join(A.DATA_DIR, name), encoding="utf-8") as f:
+            got[name] = hashlib.sha256(f.read().replace("\r\n", "\n").encode("utf-8")).hexdigest()
+    moved = {n: got[n] for n in DATA_SHA256 if got[n] != DATA_SHA256[n]}
+    assert not moved, ("판정 데이터가 문턱을 맞춘 판과 다르다 — 골든 §12 재실행 + θ/seen_min 재조정 후 "
+                       f"DATA_SHA256 을 옮긴다: {moved}")
+
+
+def test_bigram_thresholds_are_the_tuned_values():
+    """문턱은 데이터 파일에 실려 Rust 도 같은 값을 읽는다 — 재조정한 값이 그대로 실렸나."""
+    b = A.lexicon().bigrams
+    assert (b.theta, b.unseen_max) == (A.DEFAULT_THETA, A.DEFAULT_UNSEEN_MAX) == (-520, 0)
+    assert A.DEFAULT_SEEN_MIN == 2
+    # seen_min 이 실제로 «드문 바이그램 = 못 본 것»을 만든다: `dk` 는 1만 낱말 중 하나에서만 난다.
+    table = A.build_bigram_table(["handkerchief", "the", "this"], seen_min=2)
+    assert table[("d", "k")][1] is False and table[("t", "h")][1] is True
+    assert A.build_bigram_table(["handkerchief"], seen_min=1)[("d", "k")][1] is True
 
 
 def test_ksx1001_is_computed_by_two_byte_euc_kr():

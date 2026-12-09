@@ -133,20 +133,37 @@ warp 의 동명 크레이트들은 **AGPL** 이라 쓸 수 없다. 아래는 `wa
 것은 **텍스트 배치**이고, 색·속성은 다루지 않는다(코퍼스에 SGR 이 없다). 스타일 적합성은
 실제로 칠하기 시작하는 P3 에서 별도 코퍼스가 필요하다.
 
-## 2-b. 데이터 — 한/영 자동 전환 판정(pytmux-866 · M0)
+## 2-b. 데이터 — 한/영 자동 전환 판정(pytmux-866 · M0 · 출처 pytmux-864)
 
 `base::ime_autoswitch` 는 `pytmuxlib/ime/data/*.txt` 를 `include_str!` 로 **이진에 싣는다**
-(정본 파이썬과 같은 파일 한 벌). 그 데이터의 출처:
+(정본 파이썬과 같은 파일 한 벌 · 내장 서버 런타임 덩어리도 같은 파일을 싣는다). 그 데이터의 출처:
 
-| 파일 | 출처 |
+| 파일 | 출처 · 라이선스 |
 |---|---|
-| `en_words.txt` · `commands.txt` · `chat_jamo.txt` | **저장소 안에서 손으로 쓴 목록**(authored in-repo). 바깥 낱말 목록을 복사하지 않았다 |
-| `en_bigrams.txt` | 위 두 목록에서 정본(`autoswitch.build_bigram_text`)이 **계산한 파생물** |
+| `en_words.txt` | **Google Books Ngram Viewer 데이터(영어 1-gram · 코퍼스 v3 = 20200217)의 파생물** — CC BY 3.0 Unported(https://creativecommons.org/licenses/by/3.0/). 입력은 그것을 정리한 orgtre/google-books-ngram-frequency(같은 CC BY 3.0) 의 `ngrams/1grams_english.csv` 를 커밋 `e20471c15a758be3362b16d07870b34df4f7ccc3` · sha256 `f7f63aa08f0bb2f7f654cddff3a7ced4968b27887b2c0e7cd4b4d108221e197d` 로 고정 |
+| `en_bigrams.txt` | `en_words.txt` + `commands.txt` 에서 정본(`autoswitch.build_bigram_text`)이 **계산한 파생물**(유형 가중) — 위 CC BY 3.0 데이터의 파생이라 같은 표시를 단다 |
+| `NOTICE.txt` | 위 둘의 **저작자 표시 글**(생성물). 이진 고지 `THIRD-PARTY-NOTICES.md` 의 자산 표가 이 글을 싣는다(`scripts/third_party_notices.py` BUNDLED) |
+| `commands.txt` · `chat_jamo.txt` | **저장소 안에서 손으로 쓴 목록**(authored in-repo · 저장소 라이선스). 바깥 목록을 복사하지 않았다 |
 | `ksx1001_hangul.txt` | 파이썬 표준 코덱(`euc_kr` 2바이트 여부)으로 **계산한 파생물** — KS X 1001 표를 들여오지 않았다 |
 | 두벌식 키↔자모 표(`DUBEOLSIK`) | KS X 5002 표준의 사실(저작물 아님). Inko·es-hangul·libhangul 등 어느 코드도 복사하지 않았다 |
 
-⚠ 더 큰 영어 낱말 목록·바이그램 원천의 출처·라이선스는 **아직 정하지 않았다**(pytmux-864).
-갈아끼울 때는 이 표에 그 출처와 라이선스를 적는다.
+**저작자 표시(CC BY 3.0 이 요구하는 것)**: 원저작물 = Google Books Ngram Viewer data(Google ·
+http://books.google.com/ngrams) · 중간 정리본 = orgtre, *google-books-ngram-frequency*
+(https://github.com/orgtre/google-books-ngram-frequency @ `e20471c1…`) · 라이선스 = CC BY 3.0
+Unported · **수정 내용** = 소문자 `^[a-z]+$` 이고 길이 2 이상인 항목만 남김 · SCOWL `offensive-1/-2`
+낱말 제거 · 빈도 값을 버리고 순위 차례만 남김 · 상위 1만에서 자름(필터 뒤 9,819 낱말) · 그 목록에서
+글자 바이그램 표를 계산함. 같은 글이 `en_words.txt` 머리 주석과 `NOTICE.txt` 에 있다(이진에도
+`include_str!` 로 머리 주석째 실린다).
+
+**SCOWL**(https://github.com/en-wl/wordlist @ `92f7c7b7943e0f51d29a267cb5f402d5ed78f28b` ·
+`data/scowl-pre.txt` · Copyright 2000-2026 by Kevin Atkinson)은 **추출 시점의 걸러 내기에만** 썼다 —
+낱말을 가져오지 않았고, ⛔ 차단 목록을 저장소에 적지 않는다(그 파일이 곧 비하어 목록이다).
+이 판의 입력에서는 소문자 필터 뒤에 걸린 낱말이 0개였다.
+
+**규칙**: `en_words.txt`·`en_bigrams.txt`·`NOTICE.txt` 는 **손으로 고치지 않는다** — 입력 두 파일을
+내려받아 `python -I scripts/gen_ime_data.py --ngram … --scowl …` 로만 다시 뽑는다(입력의 커밋·sha256
+고정은 그 스크립트의 `PINNED`). 목록을 바꾸면 판정 문턱(θ · seen_min)을 **같은 CL 에서** 다시 맞추고
+`tests/test_ime_autoswitch.py` 의 `DATA_SHA256` 을 옮긴다.
 
 ## 3. `sum_tree` — 유일하게 성능 특성이 다른 대체품
 

@@ -1,0 +1,21 @@
+pytmux — Korean/English auto-switch word data (pytmuxlib/ime/data/en_words.txt, en_bigrams.txt)
+
+en_words.txt is derived from the Google Books Ngram Viewer data, English 1-grams,
+corpus version 3 (20200217) — http://books.google.com/ngrams
+(dataset: https://storage.googleapis.com/books/ngrams/books/datasetsv3.html),
+via the cleaned list by orgtre, google-books-ngram-frequency
+(https://github.com/orgtre/google-books-ngram-frequency, commit e20471c15a758be3362b16d07870b34df4f7ccc3,
+file ngrams/1grams_english.csv, sha256 f7f63aa08f0bb2f7f654cddff3a7ced4968b27887b2c0e7cd4b4d108221e197d).
+
+Both are licensed under the Creative Commons Attribution 3.0 Unported License
+(CC BY 3.0): https://creativecommons.org/licenses/by/3.0/
+
+Modifications by pytmux: kept only lowercase [a-z]+ entries of length >= 2; removed
+words tagged offensive-1/offensive-2 in SCOWL; dropped the frequency values; kept the
+rank order; cut at the top 10000. en_bigrams.txt is computed from en_words.txt and
+pytmux's own commands.txt (letter-bigram log-probabilities; type weighted).
+Generator: scripts/gen_ime_data.py.
+
+SCOWL / English Speller Database (Copyright 2000-2026 by Kevin Atkinson) was used only
+as a filter at extraction time; no words from it are included
+(https://github.com/en-wl/wordlist, commit 92f7c7b7943e0f51d29a267cb5f402d5ed78f28b, data/scowl-pre.txt, sha256 a5fe3f11682a6ab9d31f2ea2a185833b1a01be7af83409c671bd0756a870f6c7).

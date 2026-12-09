@@ -274,10 +274,17 @@ BIGRAM_ROWS = "^abcdefghijklmnopqrstuvwxyz"
 BIGRAM_COLS = "abcdefghijklmnopqrstuvwxyz$"
 # 「그럴듯」 문턱의 기본값 — `en_bigrams.txt` 의 `theta` 줄로 실린다(더 큰 표가 오면 제 문턱을
 # 같이 가져온다). 단위는 log2 확률 × 100 의 바이그램 평균.
-DEFAULT_THETA = -500
-# 「원천에서 한 번도 못 본 바이그램」을 몇 개까지 봐줄까. 두벌식으로 친 한국어는 `dk`(ㅇㅏ) ·
-# `hk`(ㅗㅏ) · `gk`(ㅎㅏ) 처럼 영어에 없는 연쇄를 거의 늘 낸다 — 평균보다 이 신호가 세다.
+# pytmux-864 재조정(Google Books 상위 1만 · seen_min 2): 골든이 서는 창은 -460…-550 이고, -520 에서
+# 평가용 한국어 231개 중 놓침 26 · 목록 밖 영어(LOO 175 · SCOWL<=60 표본 615) 오교정 0 · 22 였다
+# (종전 -500 · seen_min 1 이면 골든 §12 #17 `dkssud!` 가 갈린다). 쓸기 표는 트래커 이슈 코멘트.
+DEFAULT_THETA = -520
+# 「원천에서 못 본(= 출현 수가 `seen_min` 미만인) 바이그램」을 몇 개까지 봐줄까. 두벌식으로 친
+# 한국어는 `dk`(ㅇㅏ) · `hk`(ㅗㅏ) · `gk`(ㅎㅏ) 처럼 영어에 없는 연쇄를 거의 늘 낸다 — 평균보다 이 신호가 세다.
 DEFAULT_UNSEEN_MAX = 0
+# 「본 적 있다」의 최소 출현 수(원천 목록 전체에서 그 바이그램이 나온 횟수 · 유형 가중이라 대개 낱말
+# 수와 같다) — 목록이 커지면(1만) 두벌식 연쇄 일부가 드문 영어 낱말 한두 개에서
+# «본 것»이 된다(`dk` ← handkerchief 류). 그 몇 개짜리 바이그램은 못 본 것으로 친다(pytmux-864 재조정).
+DEFAULT_SEEN_MIN = 2
 
 
 def read_lines(text: str) -> List[str]:
@@ -342,11 +349,13 @@ def _letters_only(w: str) -> bool:
     return w.isascii() and w.isalpha()
 
 
-def build_bigram_table(words: Iterable[str]) -> Dict[Tuple[str, str], Tuple[int, bool]]:
+def build_bigram_table(words: Iterable[str], seen_min: int = DEFAULT_SEEN_MIN
+                       ) -> Dict[Tuple[str, str], Tuple[int, bool]]:
     """낱말 목록 → 바이그램 표 `{(앞, 뒤): (점수, 본 적 있나)}`.
 
     점수 = round(100·log2((n(ab)+1)/(n(a·)+27))) — 더하기-하나 평활. 정수라 두 언어가 같은 합을
-    낸다(부동소수 비교를 피한다 — 파이썬만 로그를 계산하고 Rust 는 정수를 읽는다)."""
+    낸다(부동소수 비교를 피한다 — 파이썬만 로그를 계산하고 Rust 는 정수를 읽는다).
+    「본 적 있다」 = 그 바이그램의 출현 수가 `seen_min` 이상(드문 바이그램은 «안 본 것»)."""
     import math
     counts: Dict[Tuple[str, str], int] = {}
     for w in words:
@@ -362,24 +371,30 @@ def build_bigram_table(words: Iterable[str]) -> Dict[Tuple[str, str], Tuple[int,
         for b in BIGRAM_COLS:
             n = counts.get((a, b), 0)
             p = (n + 1) / (row_total + len(BIGRAM_COLS))
-            table[(a, b)] = (int(round(100 * math.log2(p))), n > 0)
+            table[(a, b)] = (int(round(100 * math.log2(p))), n >= seen_min)
     return table
 
 
 def build_bigram_text(data_dir: str = DATA_DIR, theta: int = DEFAULT_THETA,
-                      unseen_max: int = DEFAULT_UNSEEN_MAX) -> str:
+                      unseen_max: int = DEFAULT_UNSEEN_MAX,
+                      seen_min: int = DEFAULT_SEEN_MIN) -> str:
     """`en_bigrams.txt` 의 내용(파생) — `en_words.txt` + `commands.txt` 에서 짓는다."""
     words = (read_entries(_read(EN_WORDS_FILE, data_dir))
              + read_entries(_read(COMMANDS_FILE, data_dir)))
-    table = build_bigram_table(words)
+    table = build_bigram_table(words, seen_min)
     lines = [
         "# 영어 글자 바이그램 점수(파생 데이터 — 손으로 고치지 않는다).",
-        "# 짓는 법: python -m pytmuxlib.ime.autoswitch --write-data",
-        "# 원천: 같은 디렉터리의 en_words.txt + commands.txt(저장소 안에서 쓴 목록 · pytmux-866).",
+        "# 짓는 법: python -m pytmuxlib.ime.autoswitch --write-data (en_words.txt 를 다시 뽑을 때는",
+        "#         scripts/gen_ime_data.py 가 이것까지 쓴다).",
+        "# 원천: 같은 디렉터리의 en_words.txt(Google Books Ngram v3 파생 · CC BY 3.0 — 출처·저작자",
+        "#       표시·수정 내용은 en_words.txt 머리말과 client/PROVENANCE.md §2-b) + commands.txt",
+        "#       (저장소 안에서 쓴 목록). 가중 = 유형(낱말마다 1) · 이 표는 그 목록에서 계산한 파생물이다.",
         "# 점수 = round(100 * log2((n(ab)+1) / (n(a*)+27))). 행 = 앞 글자(^ = 낱말 시작),",
-        "# 열 = 뒤 글자 a..z 다음 $(= 낱말 끝). 점수 뒤 `*` = 원천에서 한 번도 못 본 바이그램.",
+        "# 열 = 뒤 글자 a..z 다음 $(= 낱말 끝). 점수 뒤 `*` = 「못 본」 바이그램 — 원천 전체에서의",
+        f"# 출현 수가 {seen_min} 미만(seen_min = {seen_min} · 드문 바이그램도 못 본 것으로 친다).",
         "# 「그럴듯」 = 못 본 바이그램 수 <= unseen_max 이고 점수 합 >= theta * (글자 수 + 1).",
-        "# 더 큰 표로 갈아끼울 때는 이 형식을 지키고 theta · unseen_max 를 같이 싣는다.",
+        "# 더 큰 표로 갈아끼울 때는 이 형식을 지키고 theta · unseen_max 를 같이 싣는다(문턱 재조정 ·",
+        "# 골든 시험의 sha256 고정 — tests/test_ime_autoswitch.py).",
         f"theta {theta}",
         f"unseen_max {unseen_max}",
         "cols " + BIGRAM_COLS,

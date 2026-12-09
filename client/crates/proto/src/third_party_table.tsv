@@ -447,6 +447,7 @@ crate	zvariant	5.6.0	MIT	crates.io
 crate	zvariant_derive	5.6.0	MIT	crates.io
 crate	zvariant_utils	3.2.0	MIT	crates.io
 asset	Roboto (Regular)		OFL-1.1	bundled
+asset	Google Books Ngram v3 English 1-grams (derived word list)		CC-BY-3.0	bundled
 asset	CPython 3.12 (Windows embeddable)		PSF-2.0	bundled
 asset	wcwidth 0.9.6		MIT	bundled
 asset	pywinpty 3.0.3		MIT	bundled
