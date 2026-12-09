@@ -261,6 +261,9 @@ DOC_ONLY_EXT = (".md", ".svg")
 # json(기능 데이터·설정 사본)은 여전히 안 들어간다. 정본이 import 때 읽으므로 빠지면 기동이 죽는다.
 SPEC_DIR = "spec"
 SPEC_EXT = (".json",)
+# 한/영 자동 전환 판정 데이터(pytmux-866): `ime/data/` 의 `.txt` 만 — 정본 `ime/autoswitch.py` 가
+# 첫 판정 때 읽는다. 디렉터리를 **경로째로** 고정한다(이름이 `data` 인 다른 자리는 여전히 안 싣는다).
+DATA_ASSET_DIRS = {os.path.join("ime", "data"): (".txt",)}
 MAX_SOURCE_BYTES = 1 << 20   # 1MB 넘는 «소스»는 소스가 아니다 — 멈춘다
 
 
@@ -288,7 +291,8 @@ def copy_source_tree(src: str, dest: str) -> None:
         dirs[:] = sorted(d for d in dirs if d not in NEVER_DIRS and not d.startswith("."))
         for name in sorted(files):
             in_spec = os.path.basename(base) == SPEC_DIR and name.endswith(SPEC_EXT)
-            if not (name.endswith(SOURCE_EXT) or name in SOURCE_NAMES or in_spec):
+            in_data = name.endswith(DATA_ASSET_DIRS.get(os.path.relpath(base, src), ()))
+            if not (name.endswith(SOURCE_EXT) or name in SOURCE_NAMES or in_spec or in_data):
                 continue
             full = os.path.join(base, name)
             if os.path.getsize(full) > MAX_SOURCE_BYTES:

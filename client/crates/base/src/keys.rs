@@ -252,14 +252,9 @@ pub enum KeyOutcome {
 
 /// 정본 `clientutil._JAMO` — 두벌식 자모 → QWERTY(pytmux-583). 모드 안의 키를 IME 와 무관하게
 /// 읽으려고 정본이 거는 표다. 손으로 옮긴 표라 `proto/tests/mode_transition_conformance.rs` 가
-/// 정본 픽스처(`session_keys.json` `jamo`)와 전수로 맞댄다.
-pub static JAMO_QWERTY: &[(char, char)] = &[
-    ('ㅂ', 'q'), ('ㅈ', 'w'), ('ㄷ', 'e'), ('ㄱ', 'r'), ('ㅅ', 't'), ('ㅛ', 'y'), ('ㅕ', 'u'),
-    ('ㅑ', 'i'), ('ㅐ', 'o'), ('ㅔ', 'p'), ('ㅁ', 'a'), ('ㄴ', 's'), ('ㅇ', 'd'), ('ㄹ', 'f'),
-    ('ㅎ', 'g'), ('ㅗ', 'h'), ('ㅓ', 'j'), ('ㅏ', 'k'), ('ㅣ', 'l'), ('ㅋ', 'z'), ('ㅌ', 'x'),
-    ('ㅊ', 'c'), ('ㅍ', 'v'), ('ㅠ', 'b'), ('ㅜ', 'n'), ('ㅡ', 'm'),
-    ('ㅃ', 'Q'), ('ㅉ', 'W'), ('ㄸ', 'E'), ('ㄲ', 'R'), ('ㅆ', 'T'), ('ㅒ', 'O'), ('ㅖ', 'P'),
-];
+/// 정본 픽스처(`session_keys.json` `jamo`)와 전수로 맞댄다. 표 자체는 한/영 자동 전환의 두벌식
+/// 표와 한 벌이다(`ime_autoswitch::DUBEOLSIK_KEYS` · pytmux-866).
+pub static JAMO_QWERTY: &[(char, char)] = crate::ime_autoswitch::DUBEOLSIK_KEYS;
 
 /// 정본 `clientutil.MAC_OPT_NUMBER_ROW` — 맥 Option+숫자열이 낸 **레이아웃 글자** → 물리 키
 /// (pytmux-583). 같은 픽스처가 전수로 맞댄다.

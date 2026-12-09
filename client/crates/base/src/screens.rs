@@ -3396,84 +3396,12 @@ impl Screens {
     }
 }
 
-// 두벌식 자모 → QWERTY 영문(정본 `pytmuxlib/clientutil.py` `_JAMO` 와 동형, pytmux-176).
-fn jamo_to_qwerty_char(j: char) -> Option<char> {
-    Some(match j {
-        'ㅂ' => 'q', 'ㅈ' => 'w', 'ㄷ' => 'e', 'ㄱ' => 'r', 'ㅅ' => 't',
-        'ㅛ' => 'y', 'ㅕ' => 'u', 'ㅑ' => 'i', 'ㅐ' => 'o', 'ㅔ' => 'p',
-        'ㅁ' => 'a', 'ㄴ' => 's', 'ㅇ' => 'd', 'ㄹ' => 'f', 'ㅎ' => 'g',
-        'ㅗ' => 'h', 'ㅓ' => 'j', 'ㅏ' => 'k', 'ㅣ' => 'l', 'ㅋ' => 'z',
-        'ㅌ' => 'x', 'ㅊ' => 'c', 'ㅍ' => 'v', 'ㅠ' => 'b', 'ㅜ' => 'n',
-        'ㅡ' => 'm',
-        // 시프트(쌍자음/이중모음) → 대문자 영문
-        'ㅃ' => 'Q', 'ㅉ' => 'W', 'ㄸ' => 'E', 'ㄲ' => 'R', 'ㅆ' => 'T',
-        'ㅒ' => 'O', 'ㅖ' => 'P',
-        _ => return None,
-    })
-}
-
-// 복합 자모(겹받침·이중모음) → 그것을 만드는 두벌식 낱자 시퀀스(정본 `_COMPOUND_JAMO`).
-fn compound_jamo_parts(j: char) -> Option<[char; 2]> {
-    Some(match j {
-        'ㅘ' => ['ㅗ', 'ㅏ'], 'ㅙ' => ['ㅗ', 'ㅐ'], 'ㅚ' => ['ㅗ', 'ㅣ'],
-        'ㅝ' => ['ㅜ', 'ㅓ'], 'ㅞ' => ['ㅜ', 'ㅔ'], 'ㅟ' => ['ㅜ', 'ㅣ'],
-        'ㅢ' => ['ㅡ', 'ㅣ'],
-        'ㄳ' => ['ㄱ', 'ㅅ'], 'ㄵ' => ['ㄴ', 'ㅈ'], 'ㄶ' => ['ㄴ', 'ㅎ'],
-        'ㄺ' => ['ㄹ', 'ㄱ'], 'ㄻ' => ['ㄹ', 'ㅁ'], 'ㄼ' => ['ㄹ', 'ㅂ'],
-        'ㄽ' => ['ㄹ', 'ㅅ'], 'ㄾ' => ['ㄹ', 'ㅌ'], 'ㄿ' => ['ㄹ', 'ㅍ'],
-        'ㅀ' => ['ㄹ', 'ㅎ'], 'ㅄ' => ['ㅂ', 'ㅅ'],
-        _ => return None,
-    })
-}
-
-fn jamo_to_q(j: char, out: &mut String) {
-    if let Some(parts) = compound_jamo_parts(j) {
-        for p in parts {
-            out.push(jamo_to_qwerty_char(p).unwrap_or(p));
-        }
-    } else {
-        out.push(jamo_to_qwerty_char(j).unwrap_or(j));
-    }
-}
-
-const HANGUL_CHO: [char; 19] = [
-    'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ',
-    'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
-];
-const HANGUL_JUNG: [char; 21] = [
-    'ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅘ',
-    'ㅙ', 'ㅚ', 'ㅛ', 'ㅜ', 'ㅝ', 'ㅞ', 'ㅟ', 'ㅠ', 'ㅡ', 'ㅢ', 'ㅣ',
-];
-// 0 번째는 종성 없음(정본 `_JONG` 의 `_` 자리).
-const HANGUL_JONG: [Option<char>; 28] = [
-    None, Some('ㄱ'), Some('ㄲ'), Some('ㄳ'), Some('ㄴ'), Some('ㄵ'), Some('ㄶ'),
-    Some('ㄷ'), Some('ㄹ'), Some('ㄺ'), Some('ㄻ'), Some('ㄼ'), Some('ㄽ'), Some('ㄾ'),
-    Some('ㄿ'), Some('ㅀ'), Some('ㅁ'), Some('ㅂ'), Some('ㅄ'), Some('ㅅ'), Some('ㅆ'),
-    Some('ㅇ'), Some('ㅈ'), Some('ㅊ'), Some('ㅋ'), Some('ㅌ'), Some('ㅍ'), Some('ㅎ'),
-];
-
 /// 한글(두벌식 IME 로 잘못 입력된 영문)을 QWERTY 영문으로 되돌린다 — 정본
 /// `pytmuxlib/clientutil.py` `hangul_to_qwerty` 와 동형(pytmux-176). 완성형 음절은
-/// 초/중/종성으로 분해, 낱자/복합자모는 표로 변환. 비-한글은 그대로 둔다.
+/// 초/중/종성으로 분해, 낱자/복합자모는 표로 변환. 비-한글은 그대로 둔다. 구현은 한/영 자동
+/// 전환과 한 벌이다(`ime_autoswitch::restore_qwerty` · pytmux-866).
 pub(crate) fn hangul_to_qwerty(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        let o = ch as u32;
-        if (0xAC00..=0xD7A3).contains(&o) {
-            let s = o - 0xAC00;
-            let (cho, jung, jong) = (s / 588, (s / 28) % 21, s % 28);
-            jamo_to_q(HANGUL_CHO[cho as usize], &mut out);
-            jamo_to_q(HANGUL_JUNG[jung as usize], &mut out);
-            if let Some(j) = HANGUL_JONG[jong as usize] {
-                jamo_to_q(j, &mut out);
-            }
-        } else if jamo_to_qwerty_char(ch).is_some() || compound_jamo_parts(ch).is_some() {
-            jamo_to_q(ch, &mut out);
-        } else {
-            out.push(ch);
-        }
-    }
-    out
+    crate::ime_autoswitch::restore_qwerty(text, &crate::ime_autoswitch::DUBEOLSIK)
 }
 
 /// 자동완성 후보 좁히기(글꼴 이름) — 친 글로 **시작하는** 이름(대소문자 무시)을 먼저, 그다음

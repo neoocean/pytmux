@@ -133,6 +133,21 @@ warp 의 동명 크레이트들은 **AGPL** 이라 쓸 수 없다. 아래는 `wa
 것은 **텍스트 배치**이고, 색·속성은 다루지 않는다(코퍼스에 SGR 이 없다). 스타일 적합성은
 실제로 칠하기 시작하는 P3 에서 별도 코퍼스가 필요하다.
 
+## 2-b. 데이터 — 한/영 자동 전환 판정(pytmux-866 · M0)
+
+`base::ime_autoswitch` 는 `pytmuxlib/ime/data/*.txt` 를 `include_str!` 로 **이진에 싣는다**
+(정본 파이썬과 같은 파일 한 벌). 그 데이터의 출처:
+
+| 파일 | 출처 |
+|---|---|
+| `en_words.txt` · `commands.txt` · `chat_jamo.txt` | **저장소 안에서 손으로 쓴 목록**(authored in-repo). 바깥 낱말 목록을 복사하지 않았다 |
+| `en_bigrams.txt` | 위 두 목록에서 정본(`autoswitch.build_bigram_text`)이 **계산한 파생물** |
+| `ksx1001_hangul.txt` | 파이썬 표준 코덱(`euc_kr` 2바이트 여부)으로 **계산한 파생물** — KS X 1001 표를 들여오지 않았다 |
+| 두벌식 키↔자모 표(`DUBEOLSIK`) | KS X 5002 표준의 사실(저작물 아님). Inko·es-hangul·libhangul 등 어느 코드도 복사하지 않았다 |
+
+⚠ 더 큰 영어 낱말 목록·바이그램 원천의 출처·라이선스는 **아직 정하지 않았다**(pytmux-864).
+갈아끼울 때는 이 표에 그 출처와 라이선스를 적는다.
+
 ## 3. `sum_tree` — 유일하게 성능 특성이 다른 대체품
 
 원본은 **증강 B-트리**(arrayvec 노드, TREE_BASE 6)라 `seek`/`slice` 가 O(log n) 이다.

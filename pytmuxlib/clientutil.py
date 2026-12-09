@@ -436,16 +436,12 @@ from .blockfont import (  # noqa: F401,E402  (재수출 — 종전 이름 보존
 
 
 # 한글 두벌식 자모 → QWERTY 영문 키. IME 가 켜져 있어도 단축키가 동작하도록
-# 키 매칭 시 자모를 물리 키(영문)로 되돌린다.
-_JAMO = {
-    "ㅂ": "q", "ㅈ": "w", "ㄷ": "e", "ㄱ": "r", "ㅅ": "t", "ㅛ": "y", "ㅕ": "u",
-    "ㅑ": "i", "ㅐ": "o", "ㅔ": "p", "ㅁ": "a", "ㄴ": "s", "ㅇ": "d", "ㄹ": "f",
-    "ㅎ": "g", "ㅗ": "h", "ㅓ": "j", "ㅏ": "k", "ㅣ": "l", "ㅋ": "z", "ㅌ": "x",
-    "ㅊ": "c", "ㅍ": "v", "ㅠ": "b", "ㅜ": "n", "ㅡ": "m",
-    # 시프트(쌍자음/이중모음) → 대문자 영문
-    "ㅃ": "Q", "ㅉ": "W", "ㄸ": "E", "ㄲ": "R", "ㅆ": "T", "ㅒ": "O", "ㅖ": "P",
-}
+# 키 매칭 시 자모를 물리 키(영문)로 되돌린다. 표는 한/영 자동 전환과 **한 벌**이다
+# (`pytmuxlib/ime/autoswitch.py` 의 `DUBEOLSIK` — pytmux-866). 쌍자음·ㅒㅖ 는 대문자 키.
+from .ime.autoswitch import JAMO_TO_KEY as _JAMO_TO_KEY  # noqa: E402
+from .ime.autoswitch import restore_qwerty as _restore_qwerty  # noqa: E402
 
+_JAMO = dict(_JAMO_TO_KEY)
 
 # macOS Option(⌥) + 숫자열 → 그 키의 **레이아웃 글자**. 되돌림표(글자 → 물리 키).
 #
@@ -474,29 +470,6 @@ def _normalize_key(k: str) -> str:
     return _JAMO.get(k, k)
 
 
-# 한영 오타 복원(명령 프롬프트): IME 가 켜진 채 영문 명령을 치면 두벌식 자모가
-# 음절로 합성돼 들어온다(예: "kill"→"ㅏㅑㅣㅣ", "split"→"�holl"… 식). 합성 음절을
-# 초/중/종성으로 분해하고 복합 자모(겹받침·이중모음)를 낱자로 풀어 _JAMO 로 QWERTY
-# 영문으로 되돌린다. ASCII 등 비-한글은 그대로 둔다.
-_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"            # 초성 19
-_JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"          # 중성 21
-_JONG = "_ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"  # 종성 28(0=없음)
-# 복합 자모 → 두벌식상 그것을 만드는 낱자 시퀀스(각 낱자는 _JAMO 로 영문 변환).
-_COMPOUND_JAMO = {
-    "ㅘ": "ㅗㅏ", "ㅙ": "ㅗㅐ", "ㅚ": "ㅗㅣ", "ㅝ": "ㅜㅓ", "ㅞ": "ㅜㅔ",
-    "ㅟ": "ㅜㅣ", "ㅢ": "ㅡㅣ",
-    "ㄳ": "ㄱㅅ", "ㄵ": "ㄴㅈ", "ㄶ": "ㄴㅎ", "ㄺ": "ㄹㄱ", "ㄻ": "ㄹㅁ",
-    "ㄼ": "ㄹㅂ", "ㄽ": "ㄹㅅ", "ㄾ": "ㄹㅌ", "ㄿ": "ㄹㅍ", "ㅀ": "ㄹㅎ",
-    "ㅄ": "ㅂㅅ",
-}
-
-
-def _jamo_to_q(j: str) -> str:
-    if j in _COMPOUND_JAMO:
-        return "".join(_JAMO.get(x, x) for x in _COMPOUND_JAMO[j])
-    return _JAMO.get(j, j)
-
-
 def has_hangul(s: str) -> bool:
     """문자열에 한글(자모/호환자모/완성형 음절)이 하나라도 있으면 True."""
     return any(0x1100 <= ord(c) <= 0x11FF or 0x3130 <= ord(c) <= 0x318F
@@ -513,25 +486,12 @@ def norm_sep(s: str) -> str:
 
 
 def hangul_to_qwerty(text: str) -> str:
-    """한글(두벌식 IME 로 잘못 입력된 영문)을 QWERTY 영문으로 되돌린다.
+    """한글(두벌식 IME 로 잘못 입력된 영문)을 QWERTY 영문으로 되돌린다(pytmux-176).
 
-    완성형 음절은 초/중/종성으로 분해, 낱자/복합자모는 _JAMO 로 변환. 비-한글은
-    그대로. 예: "ㅏㅑㅣㅣ"→"kill", "ㄴ푤ㅑㅅ"류 합성도 분해해 복원."""
-    out = []
-    for ch in text:
-        o = ord(ch)
-        if 0xAC00 <= o <= 0xD7A3:                 # 완성형 음절 → 분해
-            s = o - 0xAC00
-            cho, jung, jong = s // 588, (s // 28) % 21, s % 28
-            out.append(_jamo_to_q(_CHO[cho]))
-            out.append(_jamo_to_q(_JUNG[jung]))
-            if jong:
-                out.append(_jamo_to_q(_JONG[jong]))
-        elif ch in _JAMO or ch in _COMPOUND_JAMO:  # 낱자/복합자모(미합성)
-            out.append(_jamo_to_q(ch))
-        else:
-            out.append(ch)
-    return "".join(out)
+    완성형 음절은 초/중/종성으로 분해, 낱자/복합자모는 키로. 비-한글은 그대로. 예:
+    "ㅏㅑㅣㅣ"→"kill", "네ㅣㅑㅅ"→"split". 구현은 한/영 자동 전환과 한 벌이다 —
+    `pytmuxlib/ime/autoswitch.py` 의 `restore_qwerty`(pytmux-866)."""
+    return _restore_qwerty(text)
 
 
 # mouse-debug 진단에서 기록할 '내비게이션 키' 안전 목록. 원격 휠이 alt-scroll

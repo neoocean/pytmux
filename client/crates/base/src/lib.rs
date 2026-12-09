@@ -37,6 +37,7 @@ pub mod edge_scroll;
 pub mod font_features;
 pub mod hooks;
 pub mod i18n;
+pub mod ime_autoswitch;
 pub mod ime_badge;
 pub mod ime_source;
 pub mod keymap;

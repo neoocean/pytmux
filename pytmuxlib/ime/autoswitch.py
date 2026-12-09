@@ -1,0 +1,641 @@
+"""한/영 자동 전환 M0 — 두벌식 판정 순수 함수(pytmux-866).
+
+설계 SSOT 는 트래커 문서(한/영 자동 전환 — 스페이스 시점 교정 시나리오) §2·§4·§5·§11 M0·§12 다.
+이 모듈은 **행동을 하나도 바꾸지 않는다** — 순수 함수 셋(`to_hangul` · `to_qwerty` · `judge`)과
+그 데이터 적재뿐이고, 답지(`client/scripts/gen_ime_autoswitch.py` →
+`client/crates/proto/tests/fixtures/ime_autoswitch.json`)로 Rust `base::ime_autoswitch` 와 묶인다.
+
+# 무게
+
+textual/rich 를 import 하지 않는다(모듈 최상단은 물론 어디서도). 서버 인터프리터도 `pytmuxlib.ime`
+패키지를 읽는다(`ime/__init__.py` 머리말의 그 제약) — 표준 라이브러리만 쓴다. 데이터는 **처음 판정할
+때** 읽는다(`lexicon()` · 캐시). import 만으로는 파일을 열지 않는다.
+
+# 자판은 데이터다(§14)
+
+`Layout` 하나가 자판 하나다 — 키↔자모 표 · 두 키 겹모음 · 두 키 겹받침 · 받침이 못 되는 자음.
+`to_hangul`·`to_qwerty` 는 자판을 인자로 받는다(기본 `DUBEOLSIK`). 세벌식은 초·중·종성 키가 따로라
+오토마타가 다르다 — 그때는 `Layout` 에 갈래를 하나 더하면 되고, 지금은 만들지 않는다.
+
+# 종전 자모 → QWERTY 복원과 한 벌(pytmux-176)
+
+명령 팔레트·명령줄의 한영 오타 복원(`clientutil.hangul_to_qwerty` · `_JAMO`)은 이 모듈의
+`restore_qwerty` · `JAMO_TO_KEY` 를 다시 내보낸다. 표가 둘이면 SSOT 가 아니다.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Tuple
+
+# ---------------------------------------------------------------------------
+# 한글 유니코드 산술(KS X 1001 이 아니라 유니코드 표준의 사실)
+# ---------------------------------------------------------------------------
+SYL_FIRST, SYL_LAST = 0xAC00, 0xD7A3
+# 호환 자모 중 현대 자모(U+3131 ㄱ … U+3163 ㅣ). 옛 자모(U+3165~)는 키가 없다.
+JAMO_FIRST, JAMO_LAST = 0x3131, 0x3163
+CONS_LAST = 0x314E                       # ㅎ — 여기까지 자음, 그 뒤(ㅏ~)는 모음
+
+CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"                         # 초성 19
+JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"                       # 중성 21
+JONG = "\0ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"     # 종성 28(0 = 없음)
+
+
+def is_syllable(ch: str) -> bool:
+    return SYL_FIRST <= ord(ch) <= SYL_LAST
+
+
+def is_jamo(ch: str) -> bool:
+    """현대 호환 자모(U+3131–U+3163) 한 글자인가 — 「낱자」."""
+    return JAMO_FIRST <= ord(ch) <= JAMO_LAST
+
+
+def is_consonant(ch: str) -> bool:
+    return JAMO_FIRST <= ord(ch) <= CONS_LAST
+
+
+def is_vowel(ch: str) -> bool:
+    return CONS_LAST < ord(ch) <= JAMO_LAST
+
+
+def compose(cho: str, jung: str, jong: str = "") -> str:
+    return chr(SYL_FIRST + (CHO.index(cho) * 21 + JUNG.index(jung)) * 28
+               + (JONG.index(jong) if jong else 0))
+
+
+def decompose(ch: str) -> Tuple[str, str, str]:
+    """완성형 음절 → (초, 중, 종). 종성이 없으면 `""`."""
+    s = ord(ch) - SYL_FIRST
+    jong = JONG[s % 28]
+    return CHO[s // 588], JUNG[(s // 28) % 21], ("" if jong == "\0" else jong)
+
+
+# ---------------------------------------------------------------------------
+# 자판(데이터)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Layout:
+    """한글 자판 하나. 표는 전부 «자모 → 키»/«(앞, 뒤) → 합친 것» 모양의 데이터다.
+
+    - `keys`: (자모, 키) — 한 키로 나는 자모. 대문자 키는 Shift(쌍자음·ㅒㅖ).
+    - `vowel_pairs`: (앞, 뒤, 겹모음) — 두 키로 만드는 겹모음.
+    - `final_pairs`: (앞, 뒤, 겹받침) — 두 키로 만드는 겹받침.
+    - `no_final`: 받침이 못 되는 자음(두벌식의 ㄸㅃㅉ).
+    """
+    name: str
+    keys: Tuple[Tuple[str, str], ...]
+    vowel_pairs: Tuple[Tuple[str, str, str], ...]
+    final_pairs: Tuple[Tuple[str, str, str], ...]
+    no_final: str
+    # 파생 색인(생성 때 한 번 짓는다).
+    key_to_jamo: Dict[str, str] = field(init=False, repr=False, compare=False)
+    jamo_to_key: Dict[str, str] = field(init=False, repr=False, compare=False)
+    split: Dict[str, str] = field(init=False, repr=False, compare=False)
+    vowel_join: Dict[Tuple[str, str], str] = field(init=False, repr=False, compare=False)
+    final_join: Dict[Tuple[str, str], str] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self):
+        put = object.__setattr__
+        put(self, "jamo_to_key", {j: k for j, k in self.keys})
+        put(self, "key_to_jamo", {k: j for j, k in self.keys})
+        put(self, "vowel_join", {(a, b): c for a, b, c in self.vowel_pairs})
+        put(self, "final_join", {(a, b): c for a, b, c in self.final_pairs})
+        put(self, "split", {c: a + b for a, b, c in self.vowel_pairs + self.final_pairs})
+
+    @property
+    def shift_keys(self) -> str:
+        """Shift 로만 나는 키(대문자) — 두벌식의 `QWERTOP`."""
+        return "".join(k for _, k in self.keys if k.isupper())
+
+    def jamo_for_key(self, key: str) -> Optional[str]:
+        """키 하나 → 자모. 표에 없는 대문자는 소문자와 같은 자모(§5.1)."""
+        j = self.key_to_jamo.get(key)
+        if j is None and key.isascii() and key.isupper():
+            j = self.key_to_jamo.get(key.lower())
+        return j
+
+
+# 두벌식 표준(KS X 5002). 표준의 사실이라 저작물이 아니다(시나리오 §3.6).
+DUBEOLSIK = Layout(
+    name="dubeolsik",
+    keys=(
+        ("ㅂ", "q"), ("ㅈ", "w"), ("ㄷ", "e"), ("ㄱ", "r"), ("ㅅ", "t"), ("ㅛ", "y"),
+        ("ㅕ", "u"), ("ㅑ", "i"), ("ㅐ", "o"), ("ㅔ", "p"), ("ㅁ", "a"), ("ㄴ", "s"),
+        ("ㅇ", "d"), ("ㄹ", "f"), ("ㅎ", "g"), ("ㅗ", "h"), ("ㅓ", "j"), ("ㅏ", "k"),
+        ("ㅣ", "l"), ("ㅋ", "z"), ("ㅌ", "x"), ("ㅊ", "c"), ("ㅍ", "v"), ("ㅠ", "b"),
+        ("ㅜ", "n"), ("ㅡ", "m"),
+        # Shift — 쌍자음 · ㅒㅖ
+        ("ㅃ", "Q"), ("ㅉ", "W"), ("ㄸ", "E"), ("ㄲ", "R"), ("ㅆ", "T"), ("ㅒ", "O"),
+        ("ㅖ", "P"),
+    ),
+    vowel_pairs=(
+        ("ㅗ", "ㅏ", "ㅘ"), ("ㅗ", "ㅐ", "ㅙ"), ("ㅗ", "ㅣ", "ㅚ"), ("ㅜ", "ㅓ", "ㅝ"),
+        ("ㅜ", "ㅔ", "ㅞ"), ("ㅜ", "ㅣ", "ㅟ"), ("ㅡ", "ㅣ", "ㅢ"),
+    ),
+    final_pairs=(
+        ("ㄱ", "ㅅ", "ㄳ"), ("ㄴ", "ㅈ", "ㄵ"), ("ㄴ", "ㅎ", "ㄶ"), ("ㄹ", "ㄱ", "ㄺ"),
+        ("ㄹ", "ㅁ", "ㄻ"), ("ㄹ", "ㅂ", "ㄼ"), ("ㄹ", "ㅅ", "ㄽ"), ("ㄹ", "ㅌ", "ㄾ"),
+        ("ㄹ", "ㅍ", "ㄿ"), ("ㄹ", "ㅎ", "ㅀ"), ("ㅂ", "ㅅ", "ㅄ"),
+    ),
+    no_final="ㄸㅃㅉ",
+)
+
+# 종전 이름(`clientutil._JAMO`) — 키 정규화가 쓰는 자모 → 키 표.
+JAMO_TO_KEY: Dict[str, str] = DUBEOLSIK.jamo_to_key
+
+
+# ---------------------------------------------------------------------------
+# 정방향 — 키 열 → 한글(두벌식 오토마타 · §5.2)
+# ---------------------------------------------------------------------------
+def to_hangul(keys: str, layout: Layout = DUBEOLSIK) -> str:
+    """키 열을 자판대로 조립한다. 실제 IME 와 같은 규칙만 쓴다:
+
+    - 자음: 초성 자리 → 받침 자리(받침이 못 되는 `no_final` 은 새 음절) → 겹받침 → 새 음절.
+    - 모음: 초성 뒤 중성 → 겹모음(받침이 없을 때만) → 받침이 있으면 **도깨비불**(받침, 겹받침이면
+      뒤 낱자를 떼어 새 음절의 초성으로).
+    - 초성만·모음만 남은 것은 **호환 자모 낱자**로 낸다. 받침 없는 자음 연타는 겹자음으로 안 묶는다
+      (`rtrt` → `ㄱㅅㄱㅅ`).
+    - 자판에 없는 글자는 음절을 끝내고 그대로 지나간다.
+    """
+    out: List[str] = []
+    cho = jung = jong = ""
+
+    def flush():
+        nonlocal cho, jung, jong
+        if cho and jung:
+            out.append(compose(cho, jung, jong))
+        elif cho:
+            out.append(cho)
+        elif jung:
+            out.append(jung)
+        cho = jung = jong = ""
+
+    for key in keys:
+        j = layout.jamo_for_key(key)
+        if j is None:
+            flush()
+            out.append(key)
+        elif is_consonant(j):
+            if cho and jung and not jong:
+                if j in layout.no_final or j not in JONG:
+                    flush()
+                    cho = j
+                else:
+                    jong = j
+            elif jong:
+                both = layout.final_join.get((jong, j))
+                if both:
+                    jong = both
+                else:
+                    flush()
+                    cho = j
+            else:                       # 빈 상태 · 초성만 · 모음만
+                flush()
+                cho = j
+        else:                           # 모음
+            if jong:
+                parts = layout.split.get(jong)
+                if parts:               # 겹받침이면 뒤 낱자만 옮긴다
+                    jong, carry = parts[0], parts[1]
+                else:
+                    jong, carry = "", jong
+                flush()
+                cho, jung = carry, j
+            elif jung:
+                both = layout.vowel_join.get((jung, j))
+                if both:
+                    jung = both
+                else:
+                    flush()
+                    jung = j
+            else:                       # 빈 상태 또는 초성만
+                jung = j
+    flush()
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------------
+# 역방향 — 한글 → 키 열(§5.3)
+# ---------------------------------------------------------------------------
+def _jamo_keys(j: str, layout: Layout) -> Optional[str]:
+    k = layout.jamo_to_key.get(j)
+    if k is not None:
+        return k
+    parts = layout.split.get(j)
+    if parts is None:
+        return None
+    a, b = layout.jamo_to_key.get(parts[0]), layout.jamo_to_key.get(parts[1])
+    return a + b if a is not None and b is not None else None
+
+
+def _hangul_keys(ch: str, layout: Layout) -> Optional[str]:
+    """한글 한 글자(완성형 음절 · 현대 호환 자모) → 키. 한글이 아니면 None."""
+    if is_syllable(ch):
+        return "".join(_jamo_keys(j, layout) or "" for j in decompose(ch) if j)
+    if is_jamo(ch):
+        return _jamo_keys(ch, layout)
+    return None
+
+
+def to_qwerty(text: str, layout: Layout = DUBEOLSIK) -> Optional[str]:
+    """한글을 그 글을 낸 키 열로 되돌린다. 한글이 아닌 글자가 **하나라도** 섞이면 None(후보 없음).
+
+    쌍자음·ㅒㅖ 는 대문자 한 키, 나머지 겹자모는 두 키다 — 역사상이 한 갈래로 정해진다."""
+    out = []
+    for ch in text:
+        k = _hangul_keys(ch, layout)
+        if k is None:
+            return None
+        out.append(k)
+    return "".join(out)
+
+
+def restore_qwerty(text: str, layout: Layout = DUBEOLSIK) -> str:
+    """`to_qwerty` 의 관대판 — 한글만 키로 되돌리고 나머지는 그대로 둔다(pytmux-176 의 명령
+    팔레트·명령줄 한영 오타 복원). 예: `ㅏㅑㅣㅣ` → `kill`, `네ㅣㅑㅅ` → `split`."""
+    return "".join(_hangul_keys(ch, layout) or ch for ch in text)
+
+
+# ---------------------------------------------------------------------------
+# 데이터(`pytmuxlib/ime/data/`) — 두 언어가 같은 파일을 읽는다
+# ---------------------------------------------------------------------------
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+
+# 파일 이름(Rust `base::ime_autoswitch` 가 같은 이름을 `include_str!` 한다).
+EN_WORDS_FILE = "en_words.txt"
+COMMANDS_FILE = "commands.txt"
+CHAT_JAMO_FILE = "chat_jamo.txt"
+EN_BIGRAMS_FILE = "en_bigrams.txt"        # 파생 — `build_bigram_text` 가 짓는다
+KSX1001_FILE = "ksx1001_hangul.txt"       # 파생 — `ksx1001_text` 가 짓는다
+
+# 바이그램 기호: 낱말 시작 `^` · 끝 `$`. 행 = 앞 글자(^ a…z), 열 = 뒤 글자(a…z $).
+BIGRAM_ROWS = "^abcdefghijklmnopqrstuvwxyz"
+BIGRAM_COLS = "abcdefghijklmnopqrstuvwxyz$"
+# 「그럴듯」 문턱의 기본값 — `en_bigrams.txt` 의 `theta` 줄로 실린다(더 큰 표가 오면 제 문턱을
+# 같이 가져온다). 단위는 log2 확률 × 100 의 바이그램 평균.
+DEFAULT_THETA = -500
+# 「원천에서 한 번도 못 본 바이그램」을 몇 개까지 봐줄까. 두벌식으로 친 한국어는 `dk`(ㅇㅏ) ·
+# `hk`(ㅗㅏ) · `gk`(ㅎㅏ) 처럼 영어에 없는 연쇄를 거의 늘 낸다 — 평균보다 이 신호가 세다.
+DEFAULT_UNSEEN_MAX = 0
+
+
+def read_lines(text: str) -> List[str]:
+    """`#` 부터 줄 끝을 지우고 빈 줄을 버린 줄들(앞뒤 공백 제거). 줄끝은 CRLF 여도 된다
+    (p4 가 Windows 에 CRLF 로 푼다)."""
+    out = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            out.append(line)
+    return out
+
+
+def read_entries(text: str) -> List[str]:
+    """목록 파일 형식: 항목은 **공백(줄바꿈 포함)으로 가른다** · `#` 부터 줄 끝은 주석."""
+    return [e for line in read_lines(text) for e in line.split()]
+
+
+def _read(name: str, data_dir: str) -> str:
+    with open(os.path.join(data_dir, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def ksx1001_syllables() -> FrozenSet[str]:
+    """KS X 1001 완성형 한글 2,350자 — **계산**한다(들여온 표가 아니다).
+
+    ⚠ `ch.encode("euc_kr")` 의 **성공 여부로는 못 가른다**: CPython 의 euc_kr 코덱은 표에 없는
+    음절도 KS X 1001 부속서의 8바이트 조합 열(`0xA4D4` + 자모)로 인코딩해 11,172자 전부가
+    성공한다(실측 2026-12-09). 표 안의 글자만 **2바이트**가 된다 — 그것으로 가른다."""
+    return _ksx1001()
+
+
+@lru_cache(maxsize=1)
+def _ksx1001() -> FrozenSet[str]:
+    out = []
+    for o in range(SYL_FIRST, SYL_LAST + 1):
+        ch = chr(o)
+        try:
+            if len(ch.encode("euc_kr")) == 2:
+                out.append(ch)
+        except UnicodeEncodeError:
+            pass
+    return frozenset(out)
+
+
+def ksx1001_text() -> str:
+    """`ksx1001_hangul.txt` 의 내용(파생). 유니코드 차례로 한 줄에 50자."""
+    syl = sorted(ksx1001_syllables())
+    lines = [
+        "# KS X 1001 완성형 한글 음절(파생 데이터 — 손으로 고치지 않는다).",
+        "# 짓는 법: python -m pytmuxlib.ime.autoswitch --write-data",
+        "# 정본은 이 파일이 아니라 계산이다(`autoswitch.ksx1001_syllables`) — Rust 가 런타임에",
+        "# 코덱이 없어 이 사본을 읽는다. 낡았는지는 tests/test_ime_autoswitch.py 가 잰다.",
+        f"# {len(syl)}자",
+    ]
+    for i in range(0, len(syl), 50):
+        lines.append("".join(syl[i:i + 50]))
+    return "\n".join(lines) + "\n"
+
+
+def _letters_only(w: str) -> bool:
+    return w.isascii() and w.isalpha()
+
+
+def build_bigram_table(words: Iterable[str]) -> Dict[Tuple[str, str], Tuple[int, bool]]:
+    """낱말 목록 → 바이그램 표 `{(앞, 뒤): (점수, 본 적 있나)}`.
+
+    점수 = round(100·log2((n(ab)+1)/(n(a·)+27))) — 더하기-하나 평활. 정수라 두 언어가 같은 합을
+    낸다(부동소수 비교를 피한다 — 파이썬만 로그를 계산하고 Rust 는 정수를 읽는다)."""
+    import math
+    counts: Dict[Tuple[str, str], int] = {}
+    for w in words:
+        w = w.lower()
+        if not _letters_only(w):
+            continue
+        seq = "^" + w + "$"
+        for a, b in zip(seq, seq[1:]):
+            counts[(a, b)] = counts.get((a, b), 0) + 1
+    table = {}
+    for a in BIGRAM_ROWS:
+        row_total = sum(counts.get((a, b), 0) for b in BIGRAM_COLS)
+        for b in BIGRAM_COLS:
+            n = counts.get((a, b), 0)
+            p = (n + 1) / (row_total + len(BIGRAM_COLS))
+            table[(a, b)] = (int(round(100 * math.log2(p))), n > 0)
+    return table
+
+
+def build_bigram_text(data_dir: str = DATA_DIR, theta: int = DEFAULT_THETA,
+                      unseen_max: int = DEFAULT_UNSEEN_MAX) -> str:
+    """`en_bigrams.txt` 의 내용(파생) — `en_words.txt` + `commands.txt` 에서 짓는다."""
+    words = (read_entries(_read(EN_WORDS_FILE, data_dir))
+             + read_entries(_read(COMMANDS_FILE, data_dir)))
+    table = build_bigram_table(words)
+    lines = [
+        "# 영어 글자 바이그램 점수(파생 데이터 — 손으로 고치지 않는다).",
+        "# 짓는 법: python -m pytmuxlib.ime.autoswitch --write-data",
+        "# 원천: 같은 디렉터리의 en_words.txt + commands.txt(저장소 안에서 쓴 목록 · pytmux-866).",
+        "# 점수 = round(100 * log2((n(ab)+1) / (n(a*)+27))). 행 = 앞 글자(^ = 낱말 시작),",
+        "# 열 = 뒤 글자 a..z 다음 $(= 낱말 끝). 점수 뒤 `*` = 원천에서 한 번도 못 본 바이그램.",
+        "# 「그럴듯」 = 못 본 바이그램 수 <= unseen_max 이고 점수 합 >= theta * (글자 수 + 1).",
+        "# 더 큰 표로 갈아끼울 때는 이 형식을 지키고 theta · unseen_max 를 같이 싣는다.",
+        f"theta {theta}",
+        f"unseen_max {unseen_max}",
+        "cols " + BIGRAM_COLS,
+    ]
+    for a in BIGRAM_ROWS:
+        cells = []
+        for b in BIGRAM_COLS:
+            score, seen = table[(a, b)]
+            cells.append(str(score) + ("" if seen else "*"))
+        lines.append(a + " " + " ".join(cells))
+    return "\n".join(lines) + "\n"
+
+
+class Bigrams(NamedTuple):
+    theta: int
+    unseen_max: int
+    table: Dict[Tuple[str, str], Tuple[int, bool]]
+
+
+def parse_bigrams(text: str) -> Bigrams:
+    theta = unseen_max = None
+    cols = None
+    table: Dict[Tuple[str, str], Tuple[int, bool]] = {}
+    for line in read_lines(text):
+        head, _, rest = line.partition(" ")
+        if head == "theta":
+            theta = int(rest)
+        elif head == "unseen_max":
+            unseen_max = int(rest)
+        elif head == "cols":
+            cols = rest.strip()
+        else:
+            if cols is None:
+                raise ValueError("en_bigrams: cols 줄보다 행이 먼저 왔다")
+            vals = rest.split()
+            if len(head) != 1 or len(vals) != len(cols):
+                raise ValueError(f"en_bigrams: 행 모양이 틀렸다: {line[:20]}")
+            for b, v in zip(cols, vals):
+                seen = not v.endswith("*")
+                table[(head, b)] = (int(v.rstrip("*")), seen)
+    if theta is None or unseen_max is None:
+        raise ValueError("en_bigrams: theta · unseen_max 줄이 없다")
+    return Bigrams(theta, unseen_max, table)
+
+
+def parse_chat(entries: Iterable[str]) -> Tuple[FrozenSet[str], FrozenSet[str]]:
+    """채팅 자모 목록 → (그대로 맞는 것, `X+` 의 X — 한 자모의 1회 이상 반복)."""
+    exact, runs = set(), set()
+    for e in entries:
+        if len(e) == 2 and e.endswith("+"):
+            runs.add(e[0])
+        else:
+            exact.add(e)
+    return frozenset(exact), frozenset(runs)
+
+
+@dataclass(frozen=True)
+class Lexicon:
+    en_words: FrozenSet[str]
+    commands: FrozenSet[str]
+    chat_exact: FrozenSet[str]
+    chat_runs: FrozenSet[str]
+    bigrams: Bigrams
+    common: FrozenSet[str]          # KS X 1001 음절
+
+
+def load_lexicon(data_dir: str = DATA_DIR) -> Lexicon:
+    """데이터 디렉터리를 읽어 판정 사전을 짓는다. 더 큰 목록은 **같은 이름의 파일을 갈아끼우면**
+    된다(형식 = `read_entries` · 바이그램은 `parse_bigrams`) — 코드는 안 바뀐다."""
+    exact, runs = parse_chat(read_entries(_read(CHAT_JAMO_FILE, data_dir)))
+    return Lexicon(
+        en_words=frozenset(w.lower() for w in read_entries(_read(EN_WORDS_FILE, data_dir))),
+        commands=frozenset(w.lower() for w in read_entries(_read(COMMANDS_FILE, data_dir))),
+        chat_exact=exact,
+        chat_runs=runs,
+        bigrams=parse_bigrams(_read(EN_BIGRAMS_FILE, data_dir)),
+        common=ksx1001_syllables(),
+    )
+
+
+@lru_cache(maxsize=1)
+def lexicon() -> Lexicon:
+    """내장 사전(처음 부를 때 한 번 읽는다)."""
+    return load_lexicon()
+
+
+# ---------------------------------------------------------------------------
+# 점수(§5.4)
+# ---------------------------------------------------------------------------
+def e_certain(w: str, lex: Lexicon) -> bool:
+    """내장 영어 낱말 · 명령 이름 목록에 있다(소문자로 대조)."""
+    lw = w.lower()
+    return lw in lex.en_words or lw in lex.commands
+
+
+def bigram_score(w: str, lex: Lexicon) -> Tuple[int, int]:
+    """(점수 합, 못 본 바이그램 수) — 낱말 시작·끝 표지 포함, 소문자로."""
+    seq = "^" + w.lower() + "$"
+    total = unseen = 0
+    for a, b in zip(seq, seq[1:]):
+        score, seen = lex.bigrams.table[(a, b)]
+        total += score
+        unseen += 0 if seen else 1
+    return total, unseen
+
+
+def e_plausible(w: str, lex: Lexicon) -> bool:
+    """영어로 그럴듯한가 — 못 본 바이그램이 `unseen_max` 이하이고 점수 평균이 `theta` 이상.
+
+    낱말 **안쪽의 대문자**는 영어가 아니다(`goTek` 의 `T` 는 Shift 쌍자음 키다 — 첫 글자
+    대문자만 문장 첫머리로 봐준다)."""
+    if not _letters_only(w) or any(c.isupper() for c in w[1:]):
+        return False
+    total, unseen = bigram_score(w, lex)
+    return unseen <= lex.bigrams.unseen_max and total >= lex.bigrams.theta * (len(w) + 1)
+
+
+def k_valid(h: str) -> bool:
+    """전부 완성형 음절이다(낱자 없음)."""
+    return bool(h) and all(is_syllable(c) for c in h)
+
+
+def k_common(h: str, lex: Lexicon) -> bool:
+    return all(c in lex.common for c in h)
+
+
+def is_chat_jamo(w: str, lex: Lexicon) -> bool:
+    if w in lex.chat_exact:
+        return True
+    return len(set(w)) == 1 and w[0] in lex.chat_runs
+
+
+# ---------------------------------------------------------------------------
+# 판정(§5.5)
+# ---------------------------------------------------------------------------
+MAX_WORD = 64                 # 길이 상한(자) — 넘으면 유지
+TRAIL_PUNCT = ".,?!"          # 두 자판에서 같은 키 — 떼고 판정한 뒤 다시 붙인다
+
+KEEP, SUGGEST, FIX = "keep", "suggest", "fix"
+
+# `why` 토막(답지에 함께 고정한다 — 「같은 답을 다른 이유로」 내는 드리프트를 잡는다).
+WHY_EMPTY = "empty"
+WHY_TOO_LONG = "too-long"
+WHY_NOT_WORD = "not-word"           # 숫자·기호가 섞였다(경로·옵션·URL·식별자)
+WHY_MIXED = "mixed-script"          # 한글과 ASCII 가 한 낱말에
+WHY_UPPER = "upper"                 # QWERTOP 밖의 대문자(약어·식별자·Caps)
+WHY_USER = "user-keep"              # 사용자 예외 사전
+WHY_E_CERTAIN = "e-certain"         # 영어 낱말·명령 목록에 있다
+WHY_K_INVALID = "k-invalid"         # 한글로 읽으면 낱자가 남는다
+WHY_ONE_SYL = "one-syllable"        # 한글로 1음절
+WHY_K_RARE = "k-rare"               # 한글로 읽으면 KS X 1001 밖 음절
+WHY_E_IMPLAUSIBLE = "e-implausible"  # 영어로 볼 수 없고 한글로는 멀쩡하다 → 교정
+WHY_E_PLAUSIBLE = "e-plausible"     # 영어로도 그럴듯하다 → 제안만
+WHY_CHAT = "chat-jamo"              # ㅋㅋ ㅇㅇ ㅠㅠ …
+WHY_K_VALID = "k-valid"             # 멀쩡한 한글
+WHY_STRAY = "stray-jamo"            # 낱자가 섞였고 영어로 그럴듯하다 → 교정
+WHY_E_UNCERTAIN = "e-uncertain"     # 그 밖 → 제안만
+
+WHY_TOKENS = (
+    WHY_EMPTY, WHY_TOO_LONG, WHY_NOT_WORD, WHY_MIXED, WHY_UPPER, WHY_USER, WHY_E_CERTAIN,
+    WHY_K_INVALID, WHY_ONE_SYL, WHY_K_RARE, WHY_E_IMPLAUSIBLE, WHY_E_PLAUSIBLE, WHY_CHAT,
+    WHY_K_VALID, WHY_STRAY, WHY_E_UNCERTAIN,
+)
+
+
+class Verdict(NamedTuple):
+    kind: str                   # "keep" | "suggest" | "fix"
+    text: str                   # keep 이면 받은 낱말 그대로, 아니면 후보(+ 꼬리 문장부호)
+    to_mode: Optional[str]      # "ko" | "en" | None(keep)
+    why: str                    # WHY_* 토막
+
+
+def _keep(word: str, why: str) -> Verdict:
+    return Verdict(KEEP, word, None, why)
+
+
+def judge(word: str, user_keep: Iterable[str] = (), *, lex: Optional[Lexicon] = None,
+          layout: Layout = DUBEOLSIK) -> Verdict:
+    """낱말 하나(마지막 경계 이후의 확정 글자열)를 판정한다 — 순수 함수(I1).
+
+    규칙은 위에서 아래로 첫 줄이 이긴다. 「유지」 줄이 전부 앞에 있는 것이 설계다
+    (틀린 교정 한 번은 놓친 교정 열 번보다 나쁘다)."""
+    lex = lex or lexicon()
+    if not word:
+        return _keep(word, WHY_EMPTY)
+    if len(word) > MAX_WORD:
+        return _keep(word, WHY_TOO_LONG)
+    core = word.rstrip(TRAIL_PUNCT)
+    tail = word[len(core):]
+    if not core:
+        return _keep(word, WHY_NOT_WORD)
+    ascii_letters = all(c.isascii() and c.isalpha() for c in core)
+    hangul = all(is_syllable(c) or is_jamo(c) for c in core)
+    if ascii_letters:
+        return _judge_ascii(word, core, tail, user_keep, lex, layout)
+    if hangul:
+        return _judge_hangul(word, core, tail, user_keep, lex, layout)
+    letters = all((c.isascii() and c.isalpha()) or is_syllable(c) or is_jamo(c) for c in core)
+    return _keep(word, WHY_MIXED if letters else WHY_NOT_WORD)
+
+
+def _judge_ascii(word, w, tail, user_keep, lex, layout) -> Verdict:
+    """(가) 영문 모드로 친 한국어인가."""
+    shift = layout.shift_keys
+    if any(c.isupper() and c not in shift for c in w):
+        return _keep(word, WHY_UPPER)
+    if w.lower() in {u.lower() for u in user_keep}:
+        return _keep(word, WHY_USER)
+    if e_certain(w, lex):
+        return _keep(word, WHY_E_CERTAIN)
+    h = to_hangul(w, layout)
+    if not k_valid(h):
+        return _keep(word, WHY_K_INVALID)
+    if len(h) < 2:
+        return _keep(word, WHY_ONE_SYL)
+    if not k_common(h, lex):
+        return _keep(word, WHY_K_RARE)
+    if not e_plausible(w, lex):
+        return Verdict(FIX, h + tail, "ko", WHY_E_IMPLAUSIBLE)
+    return Verdict(SUGGEST, h + tail, "ko", WHY_E_PLAUSIBLE)
+
+
+def _judge_hangul(word, w, tail, user_keep, lex, layout) -> Verdict:
+    """(나) 한글 모드로 친 영어인가."""
+    if is_chat_jamo(w, lex):
+        return _keep(word, WHY_CHAT)
+    if w in set(user_keep):
+        return _keep(word, WHY_USER)
+    if k_valid(w) and k_common(w, lex):
+        return _keep(word, WHY_K_VALID)
+    e = restore_qwerty(w, layout)       # w 는 한글뿐이라 to_qwerty 와 같다(None 이 없다)
+    if e_certain(e, lex):
+        return Verdict(FIX, e + tail, "en", WHY_E_CERTAIN)
+    if not k_valid(w) and len(e) >= 4 and e_plausible(e, lex):
+        return Verdict(FIX, e + tail, "en", WHY_STRAY)
+    return Verdict(SUGGEST, e + tail, "en", WHY_E_UNCERTAIN)
+
+
+# ---------------------------------------------------------------------------
+# 파생 데이터 갱신 — `python -m pytmuxlib.ime.autoswitch --write-data`
+# ---------------------------------------------------------------------------
+def write_data(data_dir: str = DATA_DIR) -> List[str]:
+    wrote = []
+    for name, text in ((EN_BIGRAMS_FILE, build_bigram_text(data_dir)),
+                       (KSX1001_FILE, ksx1001_text())):
+        path = os.path.join(data_dir, name)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        wrote.append(path)
+    return wrote
+
+
+if __name__ == "__main__":  # pragma: no cover
+    import sys
+    if "--write-data" in sys.argv[1:]:
+        for p in write_data():
+            print("wrote", p)
+    else:
+        print("usage: python -m pytmuxlib.ime.autoswitch --write-data")

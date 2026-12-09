@@ -31,7 +31,10 @@ import harness  # noqa: F401 (경로 설정)
 
 #: 2026-12-08 · 55개 중 theme_names·box_fixture·key_bytes·notice_levels·pct_levels·row_tags·
 #: canon_phrases·setting_labels·categories 가 스펙만 읽는다.
-CEILING = 46
+#: 2026-12-09 · +1 = `gen_ime_autoswitch`(pytmux-866). ⚠ 래칫을 올린 유일한 예외다 — 옮길 «표»가
+#: 없다: 판정의 데이터는 처음부터 언어 중립 파일(`pytmuxlib/ime/data/*.txt`)이라 Rust 가 그대로 읽고,
+#: 그 생성기가 정본에 기대는 몫은 **순수 함수의 행동**(to_hangul·judge 의 답)뿐이다(사용자 승인 2026-12-09).
+CEILING = 47
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GEN = os.path.join(_ROOT, "client", "scripts")
