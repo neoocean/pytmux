@@ -6,5 +6,7 @@
   "remote_detach",
   "remote_new_window"
  ],
- "caps": []
+ "caps": [],
+ "_view_lacks_comment": "원격 보기의 실효 능력(pytmux-875). 원격 탭을 보는 클라의 status 에 서버가 이 이름의 칸으로 «지금 이 보기에서 상류가 몰라 중계하지 않을 action» 목록을 싣는다(없으면 칸을 안 싣는다 = 빈 목록). 클라는 탭 목록(windows)이 실린 status 마다 이 칸으로 통째로 갈아 끼우고, server_knows 는 광고에 있고 이 목록에 없을 때만 참이다.",
+ "view_lacks_field": "view_lacks"
 }

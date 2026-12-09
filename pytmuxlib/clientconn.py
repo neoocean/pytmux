@@ -52,7 +52,7 @@ from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual,
                      config_path_for_write, load_config, normalize_binding_key,
                      set_config_option, textual_key_to_tmux)
 from .protocol import (CLIENT_CAPS, MIN_H, MIN_W, PROTO_VERSION,
-                       read_msg, server_caps_known, write_msg)
+                       read_msg, server_view_knows, write_msg)
 
 # IPC 소켓 재접속 재시도 파라미터 — 흩어져 있던 매직 상수를 한곳에 모았다(M4 #30).
 _RECONNECT_DELAY = 0.02            # 재시도 간격(초)
@@ -207,6 +207,7 @@ class _NetReconnectMixin:
         # 기다린다(pytmux-865 · 재시작한 서버는 다른 판일 수 있다). hello 를 짓는 자리가 이 한
         # 곳이라(최초 접속·재접속 공용) 여기서 세우면 빠지는 길이 없다.
         self.server_caps = None
+        self.view_lacks = frozenset()
         self._caps_first = True
         cols, rows = self._content_size()
         hello = {"t": "hello", "proto": PROTO_VERSION, "cols": cols,
@@ -226,8 +227,13 @@ class _NetReconnectMixin:
 
         서버가 광고(`server_caps`)를 안 했으면 — 옛 서버 — 무엇이든 False 다. 새 action 을 보내는
         조작은 이것으로 먼저 묻고, False 면 **종전 거동**으로 떨어진다(옛 서버는 모르는 action 을
-        조용히 버리므로 그냥 보내면 사용자의 키가 사라진다). 계약 = protocol.py «서버 능력 광고»."""
-        return server_caps_known(getattr(self, "server_caps", None), name)
+        조용히 버리므로 그냥 보내면 사용자의 키가 사라진다). 계약 = protocol.py «서버 능력 광고».
+
+        원격 탭을 보는 중이면 그 보기의 **실효 능력**으로 답한다(pytmux-875): 서버가 status 의
+        `view_lacks` 로 «상류가 몰라 중계하지 않을 action» 을 알려 주고, 거기 든 이름은 False 다
+        (protocol.py «원격 보기의 실효 능력»)."""
+        return server_view_knows(getattr(self, "server_caps", None),
+                                 getattr(self, "view_lacks", None), name)
 
     def _use_execv_relaunch(self) -> bool:
         """restart-all 시 클라를 os.execv 로 relaunch 할지 여부. Windows 에서는

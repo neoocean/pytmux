@@ -28,7 +28,7 @@ from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TI
                        MAX_W, MIN_H, MIN_W, PROTO_VERSION, SERVER_CAPS, SERVER_DIRECT_ACTIONS,
                        clamp_dim, frame_msg, read_msg, write_frames, write_msg)
 from .servercmd import DYNAMIC, FULL, HANDLED, _CMD_TABLE
-from .serverremote import _REMOTE_BLOCK_ACTIONS, _REMOTE_RELAY_ACTIONS
+from .serverremote import _REMOTE_BLOCK_ACTIONS, _REMOTE_RELAY_ACTIONS, upstream_knows
 
 # 입력 빠른 길의 Windows 꼬리(pytmux-782 · 2026-12-07 실측): Windows 의 기본 타이머 해상도는
 # ~15.6ms 라 `call_later(≤8ms)`(킥 최소 간격 FAST_MIN_GAP)와 `wait_for(…, 1/30)`(30Hz 틱)이
@@ -2090,6 +2090,19 @@ class ServerIOMixin:
         elif client.remote_view and action in _REMOTE_RELAY_ACTIONS:
             # 릴레이 화이트리스트(기능 액션 8개 포함 — 종전 플러그인 기여분을 pytmux-809 S10
             # 에서 정적 집합으로 옮겼다 · serverremote 참조).
+            # 상류가 모르는 action 은 중계하지 않는다(pytmux-875): 옛 상류는 모르는 action 을
+            # **조용히 버린다** — 그대로 보내면 사용자의 키가 사라진다. 알림으로 답하고 끝낸다
+            # (로컬 폴백도 없다 — 원격 보기 중 로컬 트리를 건드리는 것은 §1.7-c 위반).
+            # 판정은 상류의 광고(`link.server_caps`)로 — 광고 없음 = 옛 상류(`upstream_knows`).
+            # 링크가 없으면(죽음 직후 레이스) 여기서 판정하지 않고 아래 `remote_relay` 의 종전
+            # 폴백에 맡긴다.
+            link = self._remote_link_for(client)
+            if link is not None and not upstream_knows(getattr(link, "server_caps", None), action):
+                await self._send_to(client, self._notice_msg(
+                    "rnotice.relay_unknown",
+                    "원격 서버({target})가 이 명령({action})을 모릅니다 — 원격 서버를 업데이트하세요",
+                    severity="warn", target=link.host, action=action))
+                return
             # A lost link must not apply a remote pane ID to the local session.
             if self.remote_relay(client, msg) or action == "fold":
                 return

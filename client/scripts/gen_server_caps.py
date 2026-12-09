@@ -59,12 +59,16 @@ def main():
     if not os.path.isdir(root):
         sys.exit(f"pytmux 저장소를 못 찾았다: {root}")
     frame = build(root)
+    view_lacks_field = _spec(root, "server_caps.json")["view_lacks_field"]
     payload = {
         "_comment": "python3 scripts/gen_server_caps.py 로 생성. hello 직후 첫 프레임 = 정본 "
                     "serverio.server_caps_msg() (같음은 tests/test_server_caps.py 가 잰다). 출처 = "
                     "spec/surface_tables.json 의 command_dispositions ∪ spec/server_caps.json. "
                     "계약 = protocol.py «서버 능력 광고».",
         "frame": frame,
+        # 원격 보기의 실효 능력(pytmux-875) — 서버가 원격 보기 클라의 status 에 싣는 칸 이름.
+        # 정본 = protocol.VIEW_LACKS_FIELD(스펙 server_caps.json 의 view_lacks_field).
+        "view_lacks_field": view_lacks_field,
     }
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fp:

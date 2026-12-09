@@ -56,7 +56,7 @@ from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual, claude_edit_undo_
                      normalize_binding_key, set_config_option,
                      textual_key_to_tmux)
 from .protocol import (CLIENT_CAPS, MIN_H, MIN_W, PROTO_VERSION,
-                       parse_server_caps, read_msg, write_msg)
+                       parse_server_caps, parse_view_lacks, read_msg, write_msg)
 from .clientconn import (  # noqa: F401  (PytmuxApp 믹스인 — 4-1 파일 분할)
     _NetReconnectMixin, _RestartVersionMixin)
 from .clientcmd import _CommandMixin  # noqa: F401
@@ -1033,6 +1033,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # 둘 다 hello 를 보낼 때마다 `_hello_msg` 가 다시 세운다.
             self.server_caps = None
             self._caps_first = False
+            # 지금 보기(원격 탭)에서 서버가 중계하지 않을 action(pytmux-875 · status `view_lacks`).
+            # 탭 목록이 실린 status 마다 통째로 갈아 끼운다 — `server_knows` 가 이것을 뺀다.
+            self.view_lacks = frozenset()
             # Claude Code 클릭존 상태(pane_claude·_perm_zone·_remote_zone)는
             # `claude.init_client` 가 위 `init_state` 에서 세운다.
             self._close_focus = False   # ESC 모드 닫기 [x] 버튼 포커스(#31 동선)
@@ -1861,6 +1864,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 # (`disabled_plugins` 칸은 읽지 않는다 — 플러그인 단위 끄기는 pytmux-802
                 #  S03 에서 걷었다. 구판 서버가 비어 있지 않은 목록을 보내도 무시한다.)
                 self.status.update_status(msg)
+                # 원격 보기의 실효 능력(pytmux-875) — 탭 목록이 실린(온전한) status 만 판정한다.
+                # 칸이 없으면 비운다(로컬 탭 · 옛 서버). 조각 status(GUI 포커스 등)는 안 건드린다.
+                if "windows" in msg:
+                    self.view_lacks = parse_view_lacks(msg)
                 # Claude 상태(pane_claude 갱신 등)·프롬프트 히스토리·IME 표시 여부는
                 # 기능이 흡수한다(`clientfeatures.status`). 코어는 호출만 한다.
                 clientfeatures.status(self, msg)

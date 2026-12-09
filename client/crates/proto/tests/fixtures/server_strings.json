@@ -257,6 +257,7 @@
     "remote-attach {target}: 원격 탭 병합됨": "remote-attach {target}: remote tab merged",
     "remote-attach {target}: 연결됐지만 원격이 응답 없음 — 원격 서버 점검": "remote-attach {target}: connected but remote is unresponsive — check the remote server",
     "remote-new-tab {target} 실패 — {why}": "remote-new-tab {target} failed — {why}",
+    "원격 서버({target})가 이 명령({action})을 모릅니다 — 원격 서버를 업데이트하세요": "Remote server {target} does not know this command ({action}) — update the remote server",
     "토큰 동기화 설정: {state}": "Token sync configured: {state}",
     "토큰 동기화: 이 머신을 등록했습니다({label})": "Token sync: this machine is enrolled ({label})",
     "토큰 동기화 실패 — {why}": "Token sync failed — {why}",

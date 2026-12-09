@@ -32,8 +32,8 @@ import time
 
 from . import content as _content
 from . import featurecalls_life, ipc, sshwrap
-from .protocol import (PROTO_VERSION, frame_msg, parse_server_caps, read_msg, write_frames,
-                       write_msg)
+from .protocol import (PROTO_VERSION, VIEW_LACKS_FIELD, frame_msg, parse_server_caps,
+                       parse_view_lacks, read_msg, write_frames, write_msg)
 
 
 class RemoteError(ConnectionError):
@@ -77,9 +77,13 @@ class RemoteLink:
         # 상류 서버가 아는 action·능력(pytmux-865 `server_caps` · protocol.py «서버 능력 광고»).
         # None = 아직 못 들음(옛 상류 · 또는 hello 직후). 상류의 광고는 **흡수만** 하고 보는 클라에
         # 흘리지 않는다 — 흘리면 그 클라가 자기 서버(우리)의 능력을 상류의 것으로 덮는다.
-        # ⚠ 지금은 담아 두기만 한다: 원격 보기 중 릴레이하는 action 을 상류가 아는지 이것으로
-        # 가르는 일(그리고 보는 클라에게 그 사실을 알리는 일)은 아직 없다(pytmux-865 미검증).
+        # 원격 보기 중 중계할 action 을 상류가 아는지 이것으로 가른다(pytmux-875 · `upstream_knows`)
+        # — 모르면 중계하지 않고 알림으로 답하며, 보는 클라의 status 에 `view_lacks` 로 싣는다.
         self.server_caps: frozenset | None = None
+        # 상류가 **자기** status 에 실어 보낸 `view_lacks`(캐스케이드 · pytmux-875) — 상류가 다시
+        # 그 위 상류로 중계하다 거절할 action 들. 우리 판정과 합쳐 보는 클라에게 싣는다. 탭 목록이
+        # 실린(= 온전한) status 마다 통째로 갈아 끼운다(`_absorb_upstream_view_lacks`).
+        self.upstream_view_lacks: frozenset = frozenset()
         # 캐스케이드(2단) 탭에 우리가 발급한 **합성 안정 키** — 상류 키(_win_key) →
         # 음수 id. 우리 status 의 windows 에는 로컬 탭(양수 Tab.wid)과 이 링크의 원격
         # 탭(_remote_tabs)이 **함께** 실리는데, 원격 탭엔 wid 가 없어 하류가 위치값
@@ -156,7 +160,12 @@ _LOCAL_AUTHORITY_STATUS_KEYS = {
     "disabled_plugins", "single_border", "win_mouse_motion", "boot_id",
 }
 
-_REMOTE_RELAY_ACTIONS = {
+# ⛔ 이 집합(`_RELAY_ACTIONS_BEFORE_CAPS`)은 **늘리지 않는다** — 서버 능력 광고(pytmux-865)가
+# 들어오기 전에 이미 중계하던 action 들이다. 광고를 안 하는 옛 상류도 이것들은 안다고 본다
+# (`upstream_knows`). 새 중계 action 은 아래 `_REMOTE_RELAY_ACTIONS` 에 더한다 — 그러면 광고로
+# 그 action 을 안다고 밝힌 상류에게만 중계된다(pytmux-875). 여기 더하면 옛 상류가 그 action 을
+# **조용히 버리는** 길(사용자의 키가 사라진다)이 다시 열린다.
+_RELAY_ACTIONS_BEFORE_CAPS = frozenset({
     "select_pane_id", "select_pane", "zoom", "next_window", "prev_window",
     "resize", "resize_dir",
     "split", "kill_pane", "cycle_pane", "last_pane", "rotate",
@@ -218,7 +227,24 @@ _REMOTE_RELAY_ACTIONS = {
     # 원격 보기 중 `:about` 은 로컬 탭을 연다. serverio._handle_cmd 가 보기를 풀고 로컬 경로로
     # 진행시킨다(그래야 사용자가 새 로컬 탭을 «보면서» 받는다).
     "request_content",
-}
+})
+
+# 원격 탭을 보는 동안 상류로 중계하는 action 전부 = 광고 전부터 중계하던 것 ∪ 그 뒤에 더한 것.
+# 새 중계 action 은 여기(집합 리터럴 쪽)에 더한다 — 광고로 그 action 을 밝힌 상류에게만 간다.
+_REMOTE_RELAY_ACTIONS = set(_RELAY_ACTIONS_BEFORE_CAPS) | set()
+
+
+def upstream_knows(caps, action) -> bool:
+    """상류 서버가 중계할 `action` 을 아는가(pytmux-875).
+
+    `caps` 는 상류의 능력 광고(`RemoteLink.server_caps`). None = 광고를 못 들었다 = 옛 상류 —
+    865 의 보수 규칙(«새것은 하나도 모른다»)을 따르되, 광고가 생기기 **전부터** 중계하던
+    `_RELAY_ACTIONS_BEFORE_CAPS` 는 그 판도 안다고 본다(아니면 옛 상류로의 중계가 통째로 멎는다).
+    광고가 있으면 광고가 전부다 — 거기 없는 이름은 모른다."""
+    if caps is None:
+        return action in _RELAY_ACTIONS_BEFORE_CAPS
+    return action in caps
+
 
 # §4.1 회신을 **요청한 클라에게만** 보내야 하는 릴레이 액션(요청 클라 식별자
 # `_req_token` 을 실어 보내고 업스트림이 회신에 echo 한다). 팝업을 여는 응답들이라
@@ -1431,6 +1457,9 @@ class ServerRemoteMixin:
                     # 클라가 자기가 안 보낸 pong 을 받아 RTT 표본이 오염된다).
                     continue
                 if t == "status":
+                    # 상류의 `view_lacks`(캐스케이드 · pytmux-875)는 누적본에 섞지 않고 따로
+                    # 쥔다 — 누적(update)에 두면 상류가 칸을 뺀 뒤에도 옛 목록이 남는다.
+                    self._absorb_upstream_view_lacks(link, msg)
                     # 누적(update): 업스트림 full status 가 채운 옵션 키를 이후
                     # light status 가 지우지 않게 합친다 — 보는 클라 오버라이드의
                     # 원천(_remote_status_override). **미지 키는 소량으로 캡**해
@@ -1639,6 +1668,26 @@ class ServerRemoteMixin:
         "prompt_clear", "prompt_clear_queue",
     })
     _MAX_UNKNOWN_STATUS_KEYS = 16          # 미지 키 예산(정상은 0 — 순수 방어 여유)
+
+    @staticmethod
+    def _absorb_upstream_view_lacks(link: RemoteLink, msg: dict) -> None:
+        """상류 status 의 `view_lacks` 를 떼어 `link.upstream_view_lacks` 에 쥔다(pytmux-875).
+
+        탭 목록(`windows`)이 실린 온전한 status 일 때만 통째로 갈아 끼운다 — 칸이 없으면 비운다
+        (상류의 보는 클라가 로컬 탭으로 돌아왔다). 조각 status 는 건드리지 않는다. 칸은 msg 에서
+        떼어 누적본(`last_status`)에 안 들어가게 한다."""
+        lacks = parse_view_lacks(msg)
+        msg.pop(VIEW_LACKS_FIELD, None)
+        if "windows" in msg:
+            link.upstream_view_lacks = lacks
+
+    @staticmethod
+    def relay_lacks(link: RemoteLink) -> frozenset:
+        """이 링크를 보는 클라에게 «지금 이 보기에서 빠진 action» — 상류가 몰라 우리가 중계하지
+        않을 것(`upstream_knows`) ∪ 상류가 제 위로 중계하지 않을 것(캐스케이드)."""
+        caps = getattr(link, "server_caps", None)
+        own = {a for a in _REMOTE_RELAY_ACTIONS if not upstream_knows(caps, a)}
+        return frozenset(own) | getattr(link, "upstream_view_lacks", frozenset())
 
     def _merge_upstream_status(self, link: RemoteLink, msg: dict) -> None:
         """상류 status 를 `link.last_status` 에 누적하되 **무한 성장을 막는다**(F-C).
@@ -1944,6 +1993,12 @@ class ServerRemoteMixin:
              "bell": t.has_bell, "activity": t.has_activity,
              "claude_done": t.has_claude_done}
             for t in sess.tabs] + self._remote_tabs(len(sess.tabs), client)
+        # 원격 보기의 실효 능력(pytmux-875 · protocol.py «원격 보기의 실효 능력»): 이 보기에서
+        # 중계하지 않을 action 을 싣는다 — 없으면 칸을 아예 안 싣는다(= 빈 목록 = 종전 프레임).
+        msg.pop(VIEW_LACKS_FIELD, None)
+        lacks = self.relay_lacks(link)
+        if lacks:
+            msg[VIEW_LACKS_FIELD] = sorted(lacks)
         return msg
 
     # ---- 릴레이 ----

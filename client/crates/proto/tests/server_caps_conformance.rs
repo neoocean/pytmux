@@ -139,3 +139,42 @@ fn an_intercepted_first_frame_still_closes_the_window() {
     assert!(!state.observe_frame(&canon_message()));
     assert!(state.server_caps().is_none());
 }
+
+// ── 원격 보기의 실효 능력(`view_lacks` · pytmux-875) ──────────────────────────────
+
+fn status(value: serde_json::Value) -> ServerMessage {
+    serde_json::from_value(value).expect("status 를 못 읽었다")
+}
+
+/// 칸 이름은 정본과 같다 — 픽스처(스펙 `view_lacks_field`)와 우리 상수가 갈리면 원격 보기의
+/// 실효 능력을 조용히 못 읽는다(늘 «다 안다» 로 답한다).
+#[test]
+fn the_view_lacks_field_name_matches_the_canon() {
+    let fx: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/server_caps.json")).unwrap();
+    assert_eq!(fx["view_lacks_field"].as_str(), Some(proto::server_caps::VIEW_LACKS_FIELD));
+}
+
+/// 원격 보기 중 서버가 «상류가 모른다» 고 알린 action 은 광고에 있어도 모른다고 답한다 —
+/// 탭 목록이 실린 status 가 갈아 끼우고, 칸이 빠진 온전한 status(로컬 탭 복귀)가 비운다.
+#[test]
+fn server_knows_answers_for_the_viewed_remote_tab() {
+    let mut state = attached_to_new_server();
+    let field = proto::server_caps::VIEW_LACKS_FIELD;
+    assert!(state.server_knows("split"));
+    // 원격 탭으로 — 상류가 split 을 모른다.
+    state.apply(status(serde_json::json!({"t": "status", "windows": [], field: ["split"]})));
+    assert!(!state.server_knows("split"), "원격 보기에서 빠진 action 을 안다고 답한다");
+    assert!(state.server_knows("kill_pane"), "빠지지 않은 action 까지 모른다고 답한다");
+    // 조각 status(탭 목록 없음)는 판정을 안 건드린다.
+    state.apply(status(serde_json::json!({"t": "status", "gui_focus": {}})));
+    assert!(!state.server_knows("split"), "조각 status 가 실효 능력을 지웠다");
+    // 로컬 탭 복귀 — 칸이 없는 온전한 status 가 비운다.
+    state.apply(status(serde_json::json!({"t": "status", "windows": []})));
+    assert!(state.server_knows("split"), "로컬 탭으로 돌아왔는데 여전히 모른다고 답한다");
+    // 재접속은 함께 잊는다.
+    state.apply(status(serde_json::json!({"t": "status", "windows": [], field: ["split"]})));
+    state.forget_server_caps();
+    state.apply(canon_message());
+    assert!(state.server_knows("split"), "재접속 뒤에도 옛 보기의 실효 능력이 남았다");
+}

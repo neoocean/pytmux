@@ -129,5 +129,6 @@
       "zoom"
     ],
     "caps": []
-  }
+  },
+  "view_lacks_field": "view_lacks"
 }

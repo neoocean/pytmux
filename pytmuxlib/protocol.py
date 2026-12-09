@@ -166,6 +166,28 @@ CLIENT_CAPS = ("cwd", "clipboard", "alert")
 # 안 흘린다(`serverremote._remote_reader` → `RemoteLink.server_caps`).
 # 재접속(hello 를 새로 보낸 연결)마다 들은 것을 버리고 다시 듣는다 — 재시작한 서버는 다른 판일 수 있다.
 #
+# ── 원격 보기의 실효 능력(`view_lacks` · pytmux/pytmux-875) ──
+# 원격 탭을 보는 동안 일부 action 은 로컬 서버가 상류로 **중계**한다(`serverremote._REMOTE_RELAY_ACTIONS`).
+# 로컬 서버는 그 action 을 알아도 상류가 옛 판이면 모를 수 있다 — 그래서 로컬 서버가 중계 전에
+# 상류의 광고(`RemoteLink.server_caps`)로 가르고(`serverremote.upstream_knows`), 모르면 중계하지
+# 않고 알림(`rnotice.relay_unknown`)으로 답한다(조용히 버리지 않는다).
+# 클라가 그 사실을 **미리** 알 수 있게 서버는 원격 보기 클라의 status 에
+#
+#   "view_lacks": ["<action>", ...]      # 지금 이 보기에서 중계하지 않을 action(없으면 칸 없음)
+#
+# 를 싣는다. 광고(`server_caps`)를 다시 보내지 않는 까닭: 광고는 «첫 프레임일 때만 믿는다» 가
+# 보안 규칙이라 연결 도중의 재광고는 그 규칙과 부딪친다. 그래서 광고는 «이 서버가 받는 것»,
+# `view_lacks` 는 «그중 지금 보기에서 빠진 것» 으로 나눴다.
+#   · 클라는 **탭 목록(`windows`)이 실린 status** 마다 이 칸으로 통째로 갈아 끼운다(칸 없음 = 비움).
+#     `windows` 없는 조각 status(예: `issue_focus` 의 GUI 포커스)는 건드리지 않는다.
+#   · `server_knows(이름)` = 광고에 있고 **그리고** `view_lacks` 에 없다.
+#   · 이 칸은 조언이다 — 권위는 서버의 판정(중계 거절 + 알림)이다. 칸을 늦게 받아도 키는
+#     사라지지 않고 알림이 뜬다.
+#   · 옛 서버는 이 칸을 안 싣는다(= 빈 목록 = 종전과 같다) · 옛 클라는 모르는 status 칸을
+#     무시한다 — PROTO_VERSION 범프 불요.
+#   · 캐스케이드(A→B→C): B 가 A 의 링크에 실어 보낸 `view_lacks` 를 A 가 자기 판정과 합친다.
+#   · 칸 이름의 값 정본은 아래 스펙(`view_lacks_field`) → `VIEW_LACKS_FIELD`.
+
 # 손 몫(`caps` 와 표 앞 직접 action)의 값 정본은 언어 중립 스펙 `pytmuxlib/spec/server_caps.json` 이다
 # (pytmux-779 결 — GUI 픽스처 생성기가 정본 import 없이 같은 값을 읽는다).
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spec", "server_caps.json"),
@@ -175,6 +197,8 @@ SERVER_CAPS: tuple = tuple(_SERVER_CAPS_SPEC["caps"])
 # `serverio._handle_cmd` 가 `_CMD_TABLE` 을 보기 **전에** 직접 받고 돌아가는 action(페더레이션
 # 진입/해제 · 원격 새 탭). 표에 줄이 없으므로 광고에 따로 더한다(`serverio.server_caps_msg`).
 SERVER_DIRECT_ACTIONS: tuple = tuple(_SERVER_CAPS_SPEC["direct_actions"])
+# 위 «원격 보기의 실효 능력» 칸 이름 — 값 정본은 같은 스펙이다(GUI 픽스처가 같은 값을 읽는다).
+VIEW_LACKS_FIELD = _SERVER_CAPS_SPEC["view_lacks_field"]
 
 # ── 한/영 교정 `ime-fix`(pytmux/pytmux-867 · 위 광고로 확인한 뒤에만 쓰는 첫 새 action) ──
 # 클라가 스페이스 시점에 판정(`ime.autoswitch.judge`)이 `교정`이면, 스페이스를 `input` 으로 보내는
@@ -222,6 +246,20 @@ def server_caps_known(caps, name) -> bool:
     """`server_knows` 의 판정 한 줄 — `caps` 가 None(= 이 연결에서 광고를 못 들음 = 옛 서버)
     이면 무엇이든 False 다."""
     return caps is not None and name in caps
+
+
+def parse_view_lacks(msg) -> frozenset:
+    """status 의 `view_lacks` 칸 → 이름 집합(pytmux-875). 모양을 믿지 않는다 — 목록이 아니면 빈 것,
+    문자열이 아닌 항목은 버리고, `SERVER_CAPS_MAX` 를 넘는 꼬리는 자른다. 예외를 내지 않는다."""
+    items = msg.get(VIEW_LACKS_FIELD) if isinstance(msg, dict) else None
+    if not isinstance(items, list):
+        return frozenset()
+    return frozenset(i for i in items[:SERVER_CAPS_MAX] if isinstance(i, str))
+
+
+def server_view_knows(caps, view_lacks, name) -> bool:
+    """`server_knows` 의 판정 — 광고에 있고(`server_caps_known`) 지금 보기에서 빠지지 않았다."""
+    return server_caps_known(caps, name) and name not in (view_lacks or ())
 
 
 async def read_msg(reader: asyncio.StreamReader, max_frame: int = MAX_FRAME):

@@ -179,6 +179,8 @@ pub static EN: &[(&str, &str)] = &[
     ("remote-attach {target}: 연결됐지만 원격이 응답 없음 — 원격 서버 점검", "remote-attach {target}: connected but remote is unresponsive — check the remote server"),
     ("remote-attach {target}: 원격 탭 병합됨", "remote-attach {target}: remote tab merged"),
     ("remote-new-tab {target} 실패 — {why}", "remote-new-tab {target} failed — {why}"),
+    // 원격 보기 중 상류가 모르는 action 의 중계 거절(pytmux-875).
+    ("원격 서버({target})가 이 명령({action})을 모릅니다 — 원격 서버를 업데이트하세요", "Remote server {target} does not know this command ({action}) — update the remote server"),
     ("submitted changelists", "submitted changelists"),
     // mdir 집계줄(pytmux-126) — `{counts}` 는 원조 Mdir III 의 서식이라
     // 번역 대상이 아니다(색과 같은 부류). 로케일을 타는 것은 그 앞뒤의 말뿐이다.

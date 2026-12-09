@@ -1833,6 +1833,9 @@ pub struct SessionState {
     /// «아직 못 봤다» 라 새 상태는 그대로 첫 연결을 맞는다. 재접속은
     /// [`forget_server_caps`](Self::forget_server_caps) 가 되돌린다.
     caps_window_closed: bool,
+    /// 지금 보기(원격 탭)에서 서버가 중계하지 않을 action(pytmux-875 · status `view_lacks`).
+    /// 탭 목록이 실린 status 마다 통째로 갈아 끼운다 — [`server_knows`](Self::server_knows) 가 뺀다.
+    view_lacks: std::collections::BTreeSet<String>,
 }
 
 /// 콘텐츠 패널 하나의 클라 쪽 상태.
@@ -2058,6 +2061,11 @@ impl SessionState {
                     && !name.is_empty()
                 {
                     self.session = name.to_owned();
+                }
+                // 원격 보기의 실효 능력(pytmux-875) — 탭 목록이 실린(온전한) status 만 판정한다.
+                // 칸이 없으면 비운다(로컬 탭 · 옛 서버). 조각 status(GUI 포커스 등)는 안 건드린다.
+                if status.fields.contains_key("windows") {
+                    self.view_lacks = crate::server_caps::parse_view_lacks(&status.fields);
                 }
                 if let Some(ws) = status.fields.get("windows").and_then(|v| v.as_array()) {
                     self.content_tabs = ws
@@ -3306,8 +3314,17 @@ impl SessionState {
     ///
     /// 서버가 광고를 안 했으면(옛 서버) 무엇이든 `false` 다 — 새 action 을 보내는 조작은 이것으로
     /// 먼저 묻고 `false` 면 **종전 거동**으로 떨어진다. 정본 = `clientconn.server_knows`.
+    ///
+    /// 원격 탭을 보는 중이면 그 보기의 실효 능력으로 답한다(pytmux-875) — 서버가 status 의
+    /// `view_lacks` 로 알려 준 이름(상류가 몰라 중계하지 않을 action)은 `false` 다.
     pub fn server_knows(&self, name: &str) -> bool {
         self.server_caps.as_ref().is_some_and(|caps| caps.knows(name))
+            && !self.view_lacks.contains(name)
+    }
+
+    /// 지금 보기에서 서버가 중계하지 않을 action(진단·시험 · pytmux-875).
+    pub fn view_lacks(&self) -> &std::collections::BTreeSet<String> {
+        &self.view_lacks
     }
 
     /// 들은 서버 광고(진단·시험). `None` = 못 들음.
@@ -3337,6 +3354,7 @@ impl SessionState {
     pub fn forget_server_caps(&mut self) {
         self.server_caps = None;
         self.caps_window_closed = false;
+        self.view_lacks.clear();
     }
 
     pub fn version_reply(&self) -> Option<&VersionReply> {

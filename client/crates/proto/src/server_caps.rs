@@ -11,6 +11,12 @@
 //! - **연결의 첫 프레임일 때만** 믿는다. 판이 옛 중간 서버(페더레이션)는 상류의 이 프레임을
 //!   모르는 종류로 보고 그대로 흘릴 수 있는데, 그걸 받으면 우리 서버의 능력이 상류의 것으로 바뀐다.
 //! - 재접속마다 버리고 다시 듣는다(재시작한 서버는 다른 판일 수 있다).
+//!
+//! **원격 보기의 실효 능력**(pytmux-875 · 정본 = `protocol.py` «원격 보기의 실효 능력»): 원격 탭을
+//! 보는 동안 서버는 일부 action 을 상류로 중계하는데, 상류가 모르는 것은 중계하지 않고 알림으로
+//! 답한다. 그 목록을 status 의 [`VIEW_LACKS_FIELD`] 칸으로 싣는다 — 탭 목록(`windows`)이 실린
+//! status 마다 통째로 갈아 끼우고(칸 없음 = 비움), `server_knows` 는 광고에 있고 이 목록에 없을
+//! 때만 참이다. 조언일 뿐 권위는 서버의 거절이다.
 
 use std::collections::BTreeSet;
 
@@ -18,6 +24,26 @@ use serde::Deserialize;
 
 /// 받아들이는 낱말 수의 상한 — 정본 `protocol.SERVER_CAPS_MAX` 와 같다. 정상 서버는 백수십 개다.
 pub const SERVER_CAPS_MAX: usize = 4096;
+
+/// 원격 보기의 실효 능력 칸 이름 — 정본 `protocol.VIEW_LACKS_FIELD`(스펙 `server_caps.json` 의
+/// `view_lacks_field`). 같음은 `server_caps_conformance.rs` 가 픽스처로 잰다.
+pub const VIEW_LACKS_FIELD: &str = "view_lacks";
+
+/// status 의 [`VIEW_LACKS_FIELD`] 칸 → 이름 집합. 정본 `protocol.parse_view_lacks` 와 같은 규칙 —
+/// 목록이 아니면 빈 것, 문자열이 아닌 항목은 버리고, 상한을 넘는 꼬리는 자른다. 실패하지 않는다.
+pub fn parse_view_lacks(fields: &serde_json::Map<String, serde_json::Value>) -> BTreeSet<String> {
+    fields
+        .get(VIEW_LACKS_FIELD)
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .take(SERVER_CAPS_MAX)
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// 서버가 아는 이름들(`actions` ∪ `caps` — 한 이름공간이다).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -96,6 +122,15 @@ mod tests {
         assert_eq!(caps.len(), 1);
         let ServerMessage::ServerCaps(empty) = parse(r#"{"t":"server_caps"}"#) else { panic!() };
         assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn view_lacks_reads_strings_only_and_never_fails() {
+        let fields = |v: serde_json::Value| v.as_object().cloned().unwrap();
+        let got = parse_view_lacks(&fields(serde_json::json!({"view_lacks": ["a", 1, null, "b"]})));
+        assert_eq!(got.into_iter().collect::<Vec<_>>(), ["a", "b"]);
+        assert!(parse_view_lacks(&fields(serde_json::json!({"view_lacks": "a"}))).is_empty());
+        assert!(parse_view_lacks(&fields(serde_json::json!({}))).is_empty());
     }
 
     #[test]
