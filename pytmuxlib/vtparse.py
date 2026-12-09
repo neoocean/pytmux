@@ -94,6 +94,9 @@ _CSI_FINAL_LO, _CSI_FINAL_HI = 0x40, 0x7E
 _SPECIAL = (set(_BASIC) | {ctrl.ESC, ctrl.CSI_C1, ctrl.OSC_C1, ctrl.NUL, ctrl.DEL})
 _DCS_PARAMS = re.compile(r"[0-9;]*")   # DCS 머리의 매개변수 글자(sixel 판정 — pytmux-793 S4)
 _TEXT_RUN = re.compile("[^" + "".join(map(re.escape, _SPECIAL)) + "]+")
+# CSI 파라미터 글자(숫자 · `;` · `:`)의 연속 구간 — `_feed_str` 가 한 번에 담는다(pytmux-888).
+# ⛔ `\d` 금지 — 유니코드 숫자(`²`·아라비아 숫자)까지 맞는다(`_on_csi` 의 isdigit 함정과 같다).
+_CSI_PARAM_RUN = re.compile(r"[0-9;:]+")
 
 
 def _sgr_params_from_raw(raw: str) -> list[int] | None:
@@ -126,6 +129,30 @@ def _sgr_params_from_raw(raw: str) -> list[int] | None:
                 out += [int(head), 2] + [min(int(n), 9999) for n in nums[-3:]]
             # 형식 불명 → 버림(잔해 방지).
     return out or None
+
+
+#: SGR 원시 파라미터 → 해석 결과 메모(pytmux-888). ``_sgr_params_from_raw`` 는 ``raw`` 만의
+#: 순수 함수라 키는 ``raw`` 하나로 충분하다. 값은 튜플(공유해도 안 변한다) 또는 None.
+#: 긴 원시 문자열은 담지 않는다(되풀이되지 않고 메모리만 먹는다). 상한을 넘으면 비운다.
+_SGR_PARAMS_CACHE: dict = {}
+_SGR_PARAMS_CACHE_MAX = 2048
+_SGR_PARAMS_RAW_MAX = 64
+
+
+def _sgr_params_cached(raw: str):
+    """``_sgr_params_from_raw`` 의 메모판 — 결과를 튜플(또는 None)로 준다."""
+    try:
+        return _SGR_PARAMS_CACHE[raw]
+    except KeyError:
+        pass
+    params = _sgr_params_from_raw(raw)
+    if params is not None:
+        params = tuple(params)
+    if len(raw) <= _SGR_PARAMS_RAW_MAX:
+        if len(_SGR_PARAMS_CACHE) >= _SGR_PARAMS_CACHE_MAX:
+            _SGR_PARAMS_CACHE.clear()
+        _SGR_PARAMS_CACHE[raw] = params
+    return params
 
 
 class VTTokenizer:
@@ -279,7 +306,18 @@ class VTTokenizer:
             if st == self._ESC:
                 self._on_escape(ch)
             elif st == self._CSI:
-                self._on_csi(ch)
+                if "0" <= ch <= "9" or ch == ";" or ch == ":":
+                    # 파라미터 글자는 연속 구간을 한 번에 담는다(pytmux-888) — 글자마다
+                    # `_on_csi` 를 부르던 것과 결과가 같다: 상한(`_RAW_MAX`)도 같은 자리에서
+                    # 자른다. 마커(<>=?)·중간 바이트·종결 바이트는 종전대로 `_on_csi` 가 본다.
+                    m = _CSI_PARAM_RUN.match(text, i - 1)
+                    i = m.end()
+                    room = self._RAW_MAX - len(self._raw)
+                    if room > 0:
+                        run = m.group()
+                        self._raw += run if len(run) <= room else run[:room]
+                else:
+                    self._on_csi(ch)
             elif st == self._CHARSET:
                 self._on_charset(ch)
             elif st == self._SHARP:
@@ -620,7 +658,7 @@ class VTTokenizer:
 
         # ① SGR(`m`): 콜론 서브파라미터를 직접 해석.
         if final == "m" and priv not in ("<", ">", "="):
-            params = _sgr_params_from_raw(raw)
+            params = _sgr_params_cached(raw)
             if params is None:
                 return   # 전부 버려짐 → 시퀀스 생략(reset 오작동 방지).
             self.screen.select_graphic_rendition(*params)

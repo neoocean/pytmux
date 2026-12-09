@@ -78,6 +78,14 @@ def _cells_for(attrs) -> _CellsFor:
         cells = _CELL_CACHE[attrs] = _CellsFor(attrs)
     return cells
 
+#: SGR 결과 메모(pytmux-888) — ``(파라미터, 지금 펜, DECSCNM)`` → 새 펜. 색 있는 출력은 같은
+#: 몇 가지 SGR 을 펜 몇 가지 위에 되풀이하므로 적중률이 높다(빌드 로그 실측: 색 처리량 ×1.3~1.5).
+#: 값(``Char``)은 불변이라 패널끼리 나눠 가져도 안전하다. 상한을 넘으면 통째로 비운다.
+#: 파라미터가 많은 SGR 은 담지 않는다(키가 커지기만 하고 되풀이되지 않는다 — 메모리 상한).
+_SGR_CACHE: dict = {}
+_SGR_CACHE_MAX = 4096
+_SGR_KEY_MAX_PARAMS = 32
+
 # 폭 축소 직후 autowrap 을 잠깐 끄는 전환 윈도우(model.WRAP_GUARD_SEC 와 동일값). 순환
 # import 를 피하려 상수만 복제한다(값이 갈리면 안 됨 — 둘 다 0.4).
 WRAP_GUARD_SEC = 0.4
@@ -1009,14 +1017,41 @@ class _NativeBase:
                 self.buffer[y][x] = self.buffer[y][x]._replace(data="E")
 
     def select_graphic_rendition(self, *attrs: int) -> None:
+        """SGR — 펜(``cursor.attrs``)을 바꾼다. 결과는 메모에서 꺼낸다(pytmux-888).
+
+        결과는 ``(attrs, 지금 펜, DECSCNM)`` 셋만의 함수다 — ``_sgr_apply`` 가 그 밖의 것을
+        안 읽는다(``default_char`` 는 DECSCNM 하나로 정해진다). 그래서 그 셋을 통째로 키에
+        넣는다. 펜은 ``Char`` 전체라 링크(OSC 8)·밑줄 종류까지 키에 든다 — 하나라도 빠지면
+        다른 펜에서 계산한 결과를 돌려주는 «낡은 펜» 결함이 된다
+        (``tests/test_sgr_memo.py`` 가 키를 하나씩 끊어 그것을 잰다)."""
+        cur = self.cursor.attrs
+        key = (attrs, cur, mo.DECSCNM in self.mode)
+        cache = _SGR_CACHE
+        try:
+            hit = cache.get(key)
+        except TypeError:                 # 해시 못 하는 펜(시험의 가짜 셀 등) — 메모 없이
+            self.cursor.attrs = self._sgr_apply(cur, attrs)
+            return
+        if hit is None:
+            hit = self._sgr_apply(cur, attrs)
+            if len(attrs) <= _SGR_KEY_MAX_PARAMS:
+                if len(cache) >= _SGR_CACHE_MAX:
+                    cache.clear()
+                cache[key] = hit
+        self.cursor.attrs = hit
+
+    def _sgr_apply(self, cur: Char, attrs: tuple) -> Char:
+        """메모 없는 SGR 계산 — 펜 ``cur`` 에 ``attrs`` 를 얹은 새 펜을 돌려준다.
+
+        ⛔ ``self`` 에서는 ``default_char`` 만 읽는다(메모 키의 DECSCNM 이 그것을 대신한다).
+        다른 상태를 읽게 고치면 그 상태도 ``select_graphic_rendition`` 의 키에 넣어야 한다."""
         replace: dict = {}
         # ⚠ SGR 0 은 링크를 **안 지운다**(OSC 8 은 SGR 과 독립 — xterm·VTE·kitty 동일).
         #   `ls --hyperlink` 가 링크 안에서 색을 리셋한다.
-        link = self.cursor.attrs.link
+        link = cur.link
         if not attrs or attrs == (0,):
-            self.cursor.attrs = (self.default_char if link is None
-                                 else self.default_char._replace(link=link))
-            return
+            return (self.default_char if link is None
+                    else self.default_char._replace(link=link))
         attrs_list = list(reversed(attrs))
         while attrs_list:
             attr = attrs_list.pop()
@@ -1080,7 +1115,7 @@ class _NativeBase:
                             attrs_list.pop())
                 except IndexError:
                     pass
-        self.cursor.attrs = self.cursor.attrs._replace(**replace)
+        return cur._replace(**replace)
 
     # DA1 응답 글을 고르는 훅 — 패널이 꽂는다(pytmux-793 S4 · ``Pane._da1``: sixel 을 그릴 클라가
     # 붙어 있을 때만 ``;4`` 를 광고한다). 안 꽂힌 화면(시험·리플레이)은 종전 그대로 VT102.

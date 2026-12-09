@@ -85,6 +85,71 @@ def _ph_blank_key(ch):
                       0, "default", False, getattr(ch, "link", None))
 
 
+def _cell_style_key(ch):
+    """셀 → 직렬화 런 키. 셀의 **스타일 필드 전부**를 `_style_key` 에 넘긴다(글자 `data` 만 뺀다)."""
+    return _style_key(ch.fg, ch.bg, ch.bold, ch.italics, ch.underscore, ch.reverse,
+                      getattr(ch, "strikethrough", False),
+                      getattr(ch, "ul_kind", 0),
+                      getattr(ch, "ul_color", "default"),
+                      getattr(ch, "dim", False),
+                      getattr(ch, "link", None))
+
+
+#: 셀(`Char` 값 그대로) → 런 키(pytmux-888). 셀은 불변 NamedTuple 이라 **셀 전체**를 키로 쓰면
+#: 스타일 필드를 하나도 빠뜨릴 수 없다 — 필드를 골라 키를 짓는 지름길은 필드가 늘 때 조용히
+#: 낡는다(``tests/test_serialize_fast.py`` 가 필드마다 그것을 잰다). 상한을 넘으면 통째로 비운다.
+_CELL_KEY: dict = {}
+_CELL_KEY_MAX = 8192
+
+
+def _serialize_cells(line, cols):
+    """`Pane._serialize_row` 의 빠른 길 — 플레이스홀더 칸이 없는 줄(거의 전부).
+
+    결과는 셀마다 `_cell_style_key` 를 부르던 종전 루프와 **바이트 동일**하다. 다른 점은
+    스타일 키를 얻는 길뿐이다: ① 앞 칸과 **같은 셀 객체**면(빈칸·같은 펜으로 찍은 같은 글자)
+    앞 칸의 키를 그대로 쓰고 ② 아니면 셀 값으로 메모(`_CELL_KEY`)를 찾는다. 셀마다 속성 열한
+    개를 읽어 `lru_cache` 키를 짓던 비용(200x50 풀 프레임 3~4 ms 의 대부분)이 사라진다."""
+    segs = []
+    cur_text = []
+    append = cur_text.append
+    cur_key = None
+    prev = None
+    key = None
+    memo = _CELL_KEY
+    for x in range(cols):
+        ch = line[x]
+        if ch is not prev:
+            prev = ch
+            try:
+                key = memo.get(ch)
+            except TypeError:                 # 해시 못 하는 셀(시험의 가짜 셀) — 메모 없이
+                key = _cell_style_key(ch)
+            else:
+                if key is None:
+                    key = _cell_style_key(ch)
+                    if len(memo) >= _CELL_KEY_MAX:
+                        memo.clear()
+                    memo[ch] = key
+        data = ch.data
+        if data == "":
+            # 와이드 문자(이모지·CJK)의 연속 셀: 보내지 않는다(클라이언트가
+            # 문자 폭만큼 칸을 차지). 공백으로 바꾸면 한 칸씩 밀린다.
+            continue
+        if not data:
+            data = " "
+        if key is not cur_key and key != cur_key:
+            if cur_text:
+                segs.append(["".join(cur_text), _key_to_style(cur_key)])
+            cur_text = [data]
+            append = cur_text.append
+            cur_key = key
+        else:
+            append(data)
+    if cur_text:
+        segs.append(["".join(cur_text), _key_to_style(cur_key)])
+    return _boost_claude_prompt_bar(_fill_flanked_gaps(segs))
+
+
 SEARCH_REGEX_PREFIX = "re:"       # 검색어가 이것으로 시작하면 나머지는 정규식(pytmux-789)
 SEARCH_MAX_PATTERN = 200           # 서버 단일 루프 보호 — 너무 긴 식은 거절
 SEARCH_HL_STYLE = {"b": "yellow", "f": "black"}   # 맞은 곳 전체 강조(두 클라가 그대로 그린다)
@@ -1691,12 +1756,14 @@ class Pane:
         kitty 유니코드 플레이스홀더(pytmux-793 후속): 살아 있는 가상 배치로 풀리는 칸은
         **빈칸**으로 보낸다 — 그 자리는 그림이 서므로(``gfx_wire``) 사설 영역 글리프가 투명 그림·
         ``z<0`` 그림 아래로 비치면 안 된다. 바탕은 지킨다(``_ph_blank_key``)."""
-        segs = []
-        cur_text = []
-        cur_key = None
         eng = self.gfx
         blanks = (eng.placeholder_blanks(self.alt_active, line, cols)
                   if eng is not None else None)
+        if not blanks:
+            return _serialize_cells(line, cols)
+        segs = []
+        cur_text = []
+        cur_key = None
         for x in range(cols):
             ch = line[x]
             data = ch.data
@@ -1706,17 +1773,11 @@ class Pane:
                 continue
             if not data:
                 data = " "
-            if blanks is not None and x in blanks:
+            if x in blanks:
                 data = " "
                 key = _ph_blank_key(ch)
             else:
-                key = _style_key(ch.fg, ch.bg, ch.bold, ch.italics,
-                                 ch.underscore, ch.reverse,
-                                 getattr(ch, "strikethrough", False),
-                                 getattr(ch, "ul_kind", 0),
-                                 getattr(ch, "ul_color", "default"),
-                                 getattr(ch, "dim", False),
-                                 getattr(ch, "link", None))
+                key = _cell_style_key(ch)
             if key != cur_key:
                 if cur_text:
                     segs.append(["".join(cur_text), _key_to_style(cur_key)])
