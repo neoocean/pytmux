@@ -14,9 +14,12 @@
 | `submit` | Enter 가 닿아 그 글이 제출되나 | `fake/submit` |
 | `kill-server` | 슬롯에 남는 것이 없나 | `lifecycle/clean_exit` |
 
-★ **사례는 둘이다 — 대조군과 실험군.** `at-end`(커서가 글 끝)는 지금 코드가 맞춰야 하는
-자리이고, `mid-line`(커서를 글 가운데로 옮긴 뒤)은 pytmux-854 가 «커서가 끝이라고 가정한다»
-고 적어 둔 자리다. 대조군이 초록이고 실험군만 붉으면 그 결함의 모양 그대로다.
+★ **사례는 셋이다 — 대조군 하나와 실험군 둘.** `at-end`(커서가 글 끝)는 지금 코드가 맞춰야
+하는 자리이고, `mid-line`(커서를 글 가운데로 옮긴 뒤)은 pytmux-854 가 «커서가 끝이라고
+가정한다» 고 적어 둔 자리다. `upper-line`(두 줄 입력에서 커서를 **첫 줄** 가운데로 옮긴 뒤)은
+실측(`pytmux/claude-prompt-edit-keys-measurement-2026-12-09` §2.1)이 드러낸 두 번째 모양이다 —
+`Ctrl+E` 는 **현재 줄 끝**뿐이라 그것으로 «끝으로» 간 적용은 아래 줄을 남긴다. 대조군이
+초록이고 실험군만 붉으면 그 결함의 모양 그대로다.
 ⛔ **실험군을 약하게 하지 않는다** — 854 가 고쳐지면 저절로 초록이 된다.
 
 ⚠ 미검증: 실 Claude Code 와의 충실도(상자 모양·키 동작은 버전마다 다르다 —
@@ -44,13 +47,17 @@ class Case:
 
 #: Textual 키 이름 → 패널이 받는 바이트(오프라인 모형용). 클라가 실제로 보내는 바이트와
 #: 다르면 `keys-reach-child` 가 문다 — 그것이 이 표가 틀렸는지 길이 바꿨는지를 가른다.
-MOVE_BYTES = {"left": "\x1b[D", "right": "\x1b[C"}
+MOVE_BYTES = {"left": "\x1b[D", "right": "\x1b[C", "up": "\x1b[A"}
 
 CASES = (
     Case("at-end", "hello 세계", (), "REPLACED 텍스트",
          "커서가 글 끝에 있을 때"),
     Case("mid-line", "hello 세계", ("left", "left", "left"), "REPLACED 텍스트",
          "커서를 글 가운데로 옮긴 뒤"),
+    # 줄바꿈은 정본이 Shift+Enter 로 보내는 LF(운전수 `_key_names`). ↑ 한 번 + ← 두 번 —
+    # 방향키 묶음은 실 Claude 가 휠로 의심하므로(실측 §4) 짧게 둔다.
+    Case("upper-line", "first line\nsecond 줄", ("up", "left", "left"), "REPLACED 텍스트",
+         "두 줄 입력에서 커서를 첫 줄 가운데로 옮긴 뒤"),
 )
 
 STEPS = ("launch", "keys-reach-child", "scrape-vs-truth",

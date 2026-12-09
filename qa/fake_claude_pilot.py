@@ -53,8 +53,10 @@ def fake_command(state: str, extra=()) -> str:
 
 
 def _key_names(text: str) -> list[str]:
-    """글을 Textual 키 이름으로 — 공백만 이름이 따로 있다."""
-    return ["space" if ch == " " else ch for ch in text]
+    """글을 Textual 키 이름으로 — 공백과 줄바꿈만 이름이 따로 있다. 줄바꿈은 사람이 Claude 입력칸에
+    치는 Shift+Enter(정본이 LF 로 보낸다 — 제출하지 않고 줄을 바꾼다)."""
+    names = {" ": "space", "\n": "shift+enter"}
+    return [names.get(ch, ch) for ch in text]
 
 
 class Pilot:

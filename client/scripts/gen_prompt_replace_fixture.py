@@ -3,9 +3,9 @@
 
 # 무엇을 고정하나
 
-작성창 적용이 자식(Claude Code) 입력칸을 비우는 바이트(`Ctrl+E` · `Ctrl+U`×N · `DEL`×글자 수)
+작성창 적용이 자식(Claude Code) 입력칸을 비우는 바이트(`End`×M · `Ctrl+U`×N · `DEL`×글자 수)
 와, 적용 뒤 재긁기 한 번의 판정(`ok`·`pending`·`unknown`)이다. 두 클라가 **같은 바이트**를
-보내야 한다(pytmux-185 — 같은 기능은 같게 군다). 줄 수 → `Ctrl+U` 횟수 규칙·상한·글자 수
+보내야 한다(pytmux-185 — 같은 기능은 같게 군다). 줄 수 → `End`·`Ctrl+U` 횟수 규칙·상한·글자 수
 (바이트가 아니다)·줄 끝 공백 무시 집합이 한쪽만 바뀌면 GUI 에서만 잔여가 남거나 거짓 경보가 뜬다.
 
 # 무엇을 읽나 (pytmux-779)
@@ -31,8 +31,8 @@ DEFAULT_OUT = HERE / "crates" / "proto" / "tests" / "fixtures" / "prompt_replace
 
 SPEC = ("pytmuxlib", "spec", "prompt_replace.json")
 
-KEYS = ("ctrl_e", "ctrl_u", "del", "kills_per_line", "kills_extra", "max_kills",
-        "verify_deadline_ms", "paste_placeholder", "ws")
+KEYS = ("end", "ctrl_u", "del", "ends_extra", "max_ends", "kills_per_line", "kills_extra",
+        "max_kills", "verify_deadline_ms", "paste_placeholder", "ws")
 
 
 def collect(pytmux_root: pathlib.Path) -> dict:

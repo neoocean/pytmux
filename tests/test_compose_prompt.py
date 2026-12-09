@@ -833,17 +833,34 @@ async def test_esc_colon_opens_command_over_open_compose():
 class _FakeClaudeInput:
     """Claude Code 입력칸의 줄 편집 규칙을 흉내 내는 가짜(실 Claude 를 안 띄운다).
 
-    `Ctrl+E` = 그 논리 줄 끝 · `Ctrl+U` = 줄 처음까지 지움(줄 처음이면 앞 줄바꿈 하나) ·
-    `DEL` = 앞 글자 하나 · 나머지 = 끼워 넣기. 근거 = 타당성 검토 §5.4 의 키 표(Claude
-    문서 interactive-mode §Text editing). ⚠ 실 Claude 의 판별 동작은 여기서 못 잰다."""
+    `Ctrl+E` = **현재 논리 줄** 끝(반복해도 그 줄) · `End`(`CSI F`) = 줄 끝, 이미 줄 끝이면
+    **아랫줄 끝**(버퍼 끝에서는 무동작) · `Ctrl+U` = 줄 처음까지 지움(줄 처음이면 앞 줄바꿈
+    하나 — 그래서 버퍼 끝에서 N 줄에 2N−1 번) · `DEL` = 앞 글자 하나 · 나머지 = 끼워 넣기.
+    근거 = 실측 `pytmux/claude-prompt-edit-keys-measurement-2026-12-09` §2·§2.1(Claude Code
+    v2.1.337 · Windows ConPTY · 두 렌더러). ⚠ 소프트랩 줄에서의 `End` 는 못 쟀다."""
 
     def __init__(self, text, cursor):
         self.text, self.cur = text, cursor
 
+    def _line_end(self, i):
+        nl = self.text.find("\n", i)
+        return len(self.text) if nl < 0 else nl
+
     def feed(self, data):
-        for ch in data.decode("utf-8"):
+        s = data.decode("utf-8")
+        i = 0
+        while i < len(s):
+            ch = s[i]
+            i += 1
             t, c = self.text, self.cur
-            if ch == "\x05":
+            if ch == "\x1b" and s[i:i + 2] == "[F":
+                i += 2
+                le = self._line_end(c)
+                if le > c:
+                    self.cur = le
+                elif c < len(t):
+                    self.cur = self._line_end(c + 1)
+            elif ch == "\x05":
                 nl = t.find("\n", c)
                 self.cur = len(t) if nl < 0 else nl
             elif ch == "\x15":
@@ -863,14 +880,17 @@ class _FakeClaudeInput:
         return self.feed(s.encode("utf-8"))
 
 
-def test_prompt_replace_bytes_are_ctrl_e_then_ctrl_u_then_backspaces():
-    """바이트 골든 — `Ctrl+E` · `Ctrl+U`×(2·줄 수+1) · `DEL`×글자 수(GUI 픽스처와 같은 규칙)."""
+def test_prompt_replace_bytes_are_ends_then_ctrl_u_then_backspaces():
+    """바이트 골든 — `End`×(줄 수+2) · `Ctrl+U`×(2·줄 수+1) · `DEL`×글자 수(GUI 픽스처와 같은 규칙)."""
     from pytmuxlib import promptreplace as pr
+    end = b"\x1b[F"
     assert pr.clear_bytes("") == b""
-    assert pr.clear_bytes("abc") == b"\x05" + b"\x15" * 3 + b"\x7f" * 3
-    assert pr.clear_bytes("한글") == b"\x05" + b"\x15" * 3 + b"\x7f" * 2   # 글자 수(바이트 아님)
-    assert pr.clear_bytes("a\nb") == b"\x05" + b"\x15" * 5 + b"\x7f" * 3
+    assert pr.clear_bytes("abc") == end * 3 + b"\x15" * 3 + b"\x7f" * 3
+    assert pr.clear_bytes("한글") == end * 3 + b"\x15" * 3 + b"\x7f" * 2   # 글자 수(바이트 아님)
+    assert pr.clear_bytes("a\nb") == end * 4 + b"\x15" * 5 + b"\x7f" * 3
+    assert b"\x05" not in pr.clear_bytes("a\nb\nc")                    # Ctrl+E 는 현재 줄뿐(실측)
     assert pr.kill_count("\n" * 10000) == pr.MAX_KILLS                   # 상한
+    assert pr.end_count("\n" * 10000) == pr.MAX_ENDS
 
 
 def test_prompt_replace_clears_text_after_a_mid_line_cursor():
@@ -894,14 +914,29 @@ def test_prompt_replace_clears_text_after_a_mid_line_cursor():
     assert f.text == "", repr(f.text)
 
 
-def test_prompt_replace_leaves_lines_below_an_upper_cursor_and_verify_sees_it():
-    """알려진 한계(문서화): 커서가 여러 줄 입력의 **앞 줄**에 있으면 `Ctrl+E` 는 그 줄
-    끝까지만 간다 — 아래 줄이 남는다. 그 자리는 재긁기 확인이 «다르다»로 잡는다."""
+def test_prompt_replace_clears_a_multiline_prompt_from_any_cursor():
+    """★ 실측이 뒤집은 자리(pytmux-854 2차): 커서가 여러 줄 입력의 **첫 줄**(어느 줄 어느 칸)에
+    있어도 통째로 바뀐다. 실측으로 `Ctrl+E` 는 현재 줄 끝뿐이라 종전 차례(`Ctrl+E` 한 번)는
+    아래 줄을 남겼다 — 그 대조군도 함께 잰다(재긁기 확인은 그 잔여를 «다르다»로 잡는다)."""
     from pytmuxlib import promptreplace as pr
-    multi = "a\nb\nc"
-    f = _FakeClaudeInput(multi, 0).feed(pr.clear_bytes(multi)).paste("X")
-    assert f.text != "X"
+    for multi in ("first line one\nsecond line two\nthird line three",
+                  "첫 줄\n\n셋째 줄 끝", "a\nb\nc\n", "alpha beta   \nx"):
+        for cur in range(len(multi) + 1):
+            f = _FakeClaudeInput(multi, cur).feed(pr.clear_bytes(multi))
+            assert f.text == "", (multi, cur, f.text)
+            assert f.paste("X").text == "X"
+    # 대조군 — 종전 차례(Ctrl+E 한 번 · 같은 Ctrl+U·DEL)는 첫 줄 커서에서 아래 줄을 남긴다.
+    multi = "first line one\nsecond line two\nthird line three"
+    legacy = (b"\x05" + b"\x15" * pr.kill_count(multi) + b"\x7f" * len(multi))
+    f = _FakeClaudeInput(multi, 5).feed(legacy).paste("X")
+    assert f.text == "X\nsecond line two\nthird line three", repr(f.text)
     assert pr.verdict("X", f.text) == pr.PENDING
+    # 가짜 입력칸 자체의 실측 규칙(표가 무는지): Ctrl+E 반복은 그 줄에 머물고, End 는 넘어간다.
+    assert _FakeClaudeInput(multi, 0).feed(b"\x05\x05\x05").cur == multi.index("\n")
+    assert _FakeClaudeInput(multi, 0).feed(b"\x1b[F" * 3).cur == len(multi)
+    # Ctrl+U 는 버퍼 끝에서 3 줄에 5 번(줄 내용 · 줄바꿈 교대).
+    assert _FakeClaudeInput(multi, len(multi)).feed(b"\x15" * 4).text != ""
+    assert _FakeClaudeInput(multi, len(multi)).feed(b"\x15" * 5).text == ""
 
 
 def test_prompt_replace_verdict():
@@ -949,7 +984,7 @@ async def test_compose_apply_on_claude_pane_sends_replace_bytes_and_verifies():
         await pilot.press("ctrl+s")
         await wait_until(pilot, lambda: sent_cmd)
         assert sent_in == [pr.clear_bytes("hello world")], sent_in
-        assert sent_in[0].startswith(b"\x05"), "끝으로 옮기기(Ctrl+E)가 빠졌다"
+        assert sent_in[0].startswith(b"\x1b[F"), "버퍼 끝으로 옮기기(End 반복)가 빠졌다"
         assert ("paste", {"text": "new text"}) in sent_cmd, sent_cmd
         # 화면이 아직 옛 글 → 기다린다(알리지 않는다).
         assert app._prompt_verify_tick() == pr.PENDING

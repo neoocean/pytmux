@@ -1668,10 +1668,22 @@ def _apply_today(scraped, composed):
     return "\x7f" * len(scraped) + f.PASTE_START + composed + f.PASTE_END
 
 
-def _apply_at_end(scraped, composed):
-    """§5.4 의 순서(끝으로 간 뒤 Ctrl+U) — 커서 위치에 무관해야 하는 적용."""
+def _apply_ctrl_e(scraped, composed):
+    """pytmux-854 첫 고침(p4 88769)의 차례 — `Ctrl+E` 한 번으로 «끝» 에 간 뒤 지운다. 실측으로
+    `Ctrl+E` 는 현재 줄 끝뿐이라 **위쪽 줄 커서**에서 아래 줄이 남는다(`upper-line` 만 문다)."""
     f = _fake()
-    return "\x1b[F\x15" + f.PASTE_START + composed + f.PASTE_END
+    n = scraped.count("\n") + 1
+    return ("\x05" + "\x15" * (2 * n + 1) + "\x7f" * len(scraped)
+            + f.PASTE_START + composed + f.PASTE_END)
+
+
+def _apply_at_end(scraped, composed):
+    """커서 위치에 무관해야 하는 적용 — 실측 키 뜻으로 버퍼 끝까지 간 뒤(`End` 를 줄 수만큼 ·
+    줄 끝에서 한 번 더 누르면 아랫줄 끝) `Ctrl+U` 를 2N−1 번. 제품 코드(`promptreplace`)를
+    쓰지 않는다 — 메타 QA 가 재는 것은 오라클이지 제품이 아니다."""
+    f = _fake()
+    n = scraped.count("\n") + 1
+    return "\x1b[F" * n + "\x15" * (2 * n - 1) + f.PASTE_START + composed + f.PASTE_END
 
 
 def _snap(ed, cols=60, rows=20):
@@ -1736,9 +1748,19 @@ def test_t4_compose_oracle_bites_on_the_854_shape():
     적용과 무관한 것을 재는 것이고, 둘 다 조용하면 공허하다."""
     ctx = _judge_t4(_simulated_report(_apply_today))
     got = [(o, s, k) for o, s, k, _a in ctx.findings]
-    assert got == [("compose/replace_exact", "S2", "mid-line")], ctx.findings
+    assert got == [("compose/replace_exact", "S2", "mid-line"),
+                   ("compose/replace_exact", "S2", "upper-line")], ctx.findings
     actual = ctx.findings[0][3]
     assert "pytmux-854" in actual and "' 세계'" in actual, actual
+
+
+def test_t4_compose_oracle_bites_on_the_ctrl_e_recipe_only_above_the_last_line():
+    """★ 실측이 드러낸 두 번째 모양(pytmux-854 2차): `Ctrl+E` 한 번으로 «끝» 에 가는 차례는
+    한 줄 사례 둘은 맞추고 **두 줄 입력의 첫 줄 커서**만 틀린다 — 그 하나만 물어야 한다."""
+    ctx = _judge_t4(_simulated_report(_apply_ctrl_e))
+    got = [(o, k) for o, _s, k, _a in ctx.findings]
+    assert got == [("compose/replace_exact", "upper-line")], ctx.findings
+    assert "second 줄" in ctx.findings[0][3], ctx.findings[0][3]
 
 
 def test_t4_compose_oracle_reads_the_fakes_truth_not_the_apply():
@@ -1747,7 +1769,7 @@ def test_t4_compose_oracle_reads_the_fakes_truth_not_the_apply():
     f = _fake()
     ctx = _judge_t4(_simulated_report(_apply_at_end, faults=f.Faults(ignore=("ctrl-u",))))
     keys = sorted(k for o, _s, k, _a in ctx.findings if o == "compose/replace_exact")
-    assert keys == ["at-end", "mid-line"], ctx.findings
+    assert keys == ["at-end", "mid-line", "upper-line"], ctx.findings
 
 
 def test_t4_scrape_and_screen_oracles_bite():
@@ -1806,7 +1828,8 @@ def test_t4_run_wires_every_step_and_the_compose_oracle():
     ctx = _run_t4(_simulated_report(_apply_today))
     assert ctx.session.calls[0] == ("fake-claude.state.json", "fake-claude.pilot.json")
     assert ctx.session.calls[-1] == "stop"
-    assert [(o, k) for o, _s, k, _a in ctx.findings] == [("compose/replace_exact", "mid-line")]
+    assert [(o, k) for o, _s, k, _a in ctx.findings] == [("compose/replace_exact", "mid-line"),
+                                                         ("compose/replace_exact", "upper-line")]
 
 
 def test_t4_launch_failure_is_a_defect_and_the_rest_is_unverified():
@@ -1824,3 +1847,5 @@ def test_t4_pilot_launches_the_fake_with_its_state_file():
         assert all(m in t4.MOVE_BYTES for m in case.moves), case
     names = [c.name for c in t4.CASES]
     assert "at-end" in names and "mid-line" in names, "대조군과 실험군이 둘 다 있어야 한다"
+    assert "upper-line" in names, "두 줄 입력의 첫 줄 커서(실측 §2.1 의 모양)가 있어야 한다"
+    assert pilot._key_names("a\nb ") == ["a", "shift+enter", "b", "space"]

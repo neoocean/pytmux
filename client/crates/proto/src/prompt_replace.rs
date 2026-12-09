@@ -7,22 +7,31 @@
 //!
 //! # 차례
 //!
-//! 1. `Ctrl+E` — 커서를 (그 논리 줄의) 끝으로.
-//! 2. `Ctrl+U` × N — 커서 앞을 줄 단위로 지운다. 줄 처음에서 한 번 더 누르면 **앞 줄바꿈**을
-//!    지우므로 한 줄에 최대 두 번 → N = 2·줄 수 + 1(상한 [`MAX_KILLS`]).
-//! 3. `DEL` × **글자 수**(바이트가 아니다) — 백스톱. `Ctrl+U` 가 어디서 멈춰도 커서 앞은 다 지워진다.
+//! 1. `End` × M — 커서를 **버퍼 끝**으로. 실측(`pytmux/claude-prompt-edit-keys-measurement-2026-12-09`
+//!    §2 · Claude Code v2.1.337)으로 Claude 의 `End` 는 「줄 끝 — 이미 줄 끝이면 **아랫줄 끝**」이고
+//!    버퍼 끝에서는 무동작이다 → 어디서 시작해도 줄 수 번이면 끝. M = 줄 수 + [`ENDS_EXTRA`]
+//!    (상한 [`MAX_ENDS`]).
+//! 2. `Ctrl+U` × N — 버퍼 끝에서 거꾸로. 실측으로 한 번에 **반 줄씩**(줄 내용 → 앞 줄바꿈 → …)
+//!    이라 N 줄에 2N−1 번 → 여유 2 를 얹어 N = 2·줄 수 + 1(상한 [`MAX_KILLS`]).
+//! 3. `DEL` × **글자 수**(바이트가 아니다) — 백스톱. 커서가 끝이면 이것만으로도 다 지워진다.
 //! 4. `paste` — 새 글(빈 글이면 생략 · pytmux-712).
 //! 5. 재긁기로 확인 — [`verdict`]. 기한([`VERIFY_DEADLINE`])이 지나도 다르면 **한 번 알린다**.
 //!
-//! 종전에는 3 뿐이라 **커서가 끝이 아니면** 커서 뒤 글이 새 글 앞에 남았다.
+//! 종전(p4 88769)의 1 은 `Ctrl+E` 한 번이었다 — 실측으로 그것은 **현재 줄 끝**뿐이라 커서가
+//! 여러 줄 입력의 위쪽 줄에 있으면 아래 줄이 남았다. `→`/`↓` 반복은 fullscreen Claude 가 방향키
+//! 묶음을 마우스 휠로 의심해서(실측 §4) 쓰지 않는다. `Ctrl+End` 는 무반응이다.
 //!
-//! ⚠ 커서가 여러 줄 입력의 **앞 줄**에 있으면 1 은 그 줄 끝까지만 간다 — 아래 줄은 남고,
-//! 5 가 그것을 잡아 알린다(`↓` 는 마지막 줄에서 히스토리로 새므로 쓰지 않는다).
+//! ⚠ 못 잰 것: 소프트랩 줄에서 `End` 가 논리 줄 단위인지 화면 행 단위인지 — 화면 행이면 M 이
+//! 모자랄 수 있고, 그 자리는 5 가 잡아 알린다.
 
 use std::time::Duration;
 
-/// `Ctrl+E` — 줄 끝으로.
-pub const CTRL_E: u8 = 0x05;
+/// `End` 키(`CSI F`) — 줄 끝, 이미 줄 끝이면 아랫줄 끝으로(실측).
+pub const END: &[u8] = b"\x1b[F";
+/// 줄 수에 덧붙이는 `End` 여유(정본 `ENDS_EXTRA`).
+pub const ENDS_EXTRA: usize = 2;
+/// `End` 반복의 상한(정본 `MAX_ENDS`).
+pub const MAX_ENDS: usize = 512;
 /// `Ctrl+U` — 줄 처음까지 지움.
 pub const CTRL_U: u8 = 0x15;
 /// 백스페이스.
@@ -67,10 +76,20 @@ impl Verdict {
     }
 }
 
-/// `Ctrl+U` 를 몇 번 보낼까 — 2·줄 수 + 1, 상한 [`MAX_KILLS`].
+/// 논리 줄 수 — 줄바꿈 수 + 1.
+pub fn line_count(old: &str) -> usize {
+    old.matches('\n').count() + 1
+}
+
+/// `End` 를 몇 번 보낼까 — 줄 수 + [`ENDS_EXTRA`], 상한 [`MAX_ENDS`]. 버퍼 끝의 남는 `End` 는
+/// 무동작이다(실측).
+pub fn end_count(old: &str) -> usize {
+    (line_count(old) + ENDS_EXTRA).min(MAX_ENDS)
+}
+
+/// `Ctrl+U` 를 몇 번 보낼까 — 2·줄 수 + 1(실측 필요량 2N−1 + 여유 2), 상한 [`MAX_KILLS`].
 pub fn kill_count(old: &str) -> usize {
-    let lines = old.matches('\n').count() + 1;
-    (KILLS_PER_LINE * lines + KILLS_EXTRA).min(MAX_KILLS)
+    (KILLS_PER_LINE * line_count(old) + KILLS_EXTRA).min(MAX_KILLS)
 }
 
 /// 입력칸에 `old` 가 들어 있을 때 그것을 통째로 비우는 바이트. 빈 글이면 빈 벡터.
@@ -78,10 +97,13 @@ pub fn clear_bytes(old: &str) -> Vec<u8> {
     if old.is_empty() {
         return Vec::new();
     }
+    let ends = end_count(old);
     let kills = kill_count(old);
     let chars = old.chars().count();
-    let mut out = Vec::with_capacity(1 + kills + chars);
-    out.push(CTRL_E);
+    let mut out = Vec::with_capacity(ends * END.len() + kills + chars);
+    for _ in 0..ends {
+        out.extend_from_slice(END);
+    }
     out.extend(std::iter::repeat_n(CTRL_U, kills));
     out.extend(std::iter::repeat_n(DEL, chars));
     out
@@ -119,7 +141,10 @@ pub fn verdict(expected: &str, scraped: Option<&str>) -> Verdict {
 mod tests {
     use super::*;
 
-    /// Claude Code 입력칸의 줄 편집 규칙을 흉내 낸 가짜(정본 시험 `_FakeClaudeInput` 과 같은 규칙).
+    /// Claude Code 입력칸의 줄 편집 규칙을 흉내 낸 가짜(정본 시험 `_FakeClaudeInput` 과 같은 규칙 ·
+    /// 실측 `pytmux/claude-prompt-edit-keys-measurement-2026-12-09` §2):
+    /// `Ctrl+E` = **현재 줄** 끝(반복해도 그 줄) · `End` = 줄 끝, 이미 줄 끝이면 아랫줄 끝 ·
+    /// `Ctrl+U` = 줄 처음까지, 줄 처음이면 앞 줄바꿈 하나 · `DEL` = 앞 글자 하나.
     struct FakeInput {
         text: Vec<char>,
         cur: usize,
@@ -130,15 +155,28 @@ mod tests {
             Self { text: text.chars().collect(), cur }
         }
 
+        fn line_end(&self, from: usize) -> usize {
+            (from..self.text.len()).find(|&i| self.text[i] == '\n').unwrap_or(self.text.len())
+        }
+
         fn feed(mut self, bytes: &[u8]) -> Self {
-            for ch in String::from_utf8_lossy(bytes).chars() {
+            let chars: Vec<char> = String::from_utf8_lossy(bytes).chars().collect();
+            let mut i = 0;
+            while i < chars.len() {
                 let c = self.cur;
-                match ch {
-                    '\u{5}' => {
-                        self.cur = (c..self.text.len())
-                            .find(|&i| self.text[i] == '\n')
-                            .unwrap_or(self.text.len());
+                match chars[i] {
+                    '\u{1b}' if chars.get(i + 1) == Some(&'[') && chars.get(i + 2) == Some(&'F') => {
+                        i += 2;
+                        let le = self.line_end(c);
+                        self.cur = if le > c {
+                            le
+                        } else if c < self.text.len() {
+                            self.line_end(c + 1)
+                        } else {
+                            c
+                        };
                     }
+                    '\u{5}' => self.cur = self.line_end(c),
                     '\u{15}' => {
                         if c > 0 && self.text[c - 1] == '\n' {
                             self.text.remove(c - 1);
@@ -160,6 +198,7 @@ mod tests {
                         self.cur = c + 1;
                     }
                 }
+                i += 1;
             }
             self
         }
@@ -170,10 +209,15 @@ mod tests {
     }
 
     #[test]
-    fn the_bytes_are_ctrl_e_then_ctrl_u_then_backspaces_by_characters() {
+    fn the_bytes_are_ends_then_ctrl_u_then_backspaces_by_characters() {
         assert!(clear_bytes("").is_empty());
-        assert_eq!(clear_bytes("한글"), [&[CTRL_E][..], &[CTRL_U; 3], &[DEL; 2]].concat());
+        let mut want = END.repeat(3);
+        want.extend([CTRL_U; 3]);
+        want.extend([DEL; 2]);
+        assert_eq!(clear_bytes("한글"), want);
+        assert_eq!(end_count("a\nb\nc"), 5);
         assert_eq!(kill_count(&"\n".repeat(10_000)), MAX_KILLS);
+        assert_eq!(end_count(&"\n".repeat(10_000)), MAX_ENDS);
     }
 
     #[test]
@@ -186,14 +230,25 @@ mod tests {
             let f = FakeInput::new(old, cur).feed(&clear_bytes(old));
             assert_eq!(f.text(), "", "커서 {cur}");
         }
-        let multi = "첫 줄\n\n셋째 줄 끝";
-        let cur = multi.chars().count() - 3;
-        assert_eq!(FakeInput::new(multi, cur).feed(&clear_bytes(multi)).text(), "");
     }
 
+    /// ★ 실측이 뒤집은 자리 — 커서가 여러 줄 입력의 **어느 줄 어느 칸**에 있어도 통째로 빈다.
+    /// `Ctrl+E` 한 번(종전 차례)이면 위쪽 줄에서 아래 줄이 남는다(대조군).
     #[test]
-    fn an_upper_line_cursor_leaves_lines_below_and_the_verdict_sees_it() {
-        let f = FakeInput::new("a\nb\nc", 0).feed(&clear_bytes("a\nb\nc")).feed(b"X");
+    fn any_cursor_in_a_multiline_prompt_is_fully_cleared() {
+        for old in ["first line one\nsecond line two\nthird line three", "첫 줄\n\n셋째 줄 끝", "a\nb\nc\n"] {
+            let n = old.chars().count();
+            for cur in 0..=n {
+                let f = FakeInput::new(old, cur).feed(&clear_bytes(old)).feed("X".as_bytes());
+                assert_eq!(f.text(), "X", "{old:?} 커서 {cur}");
+            }
+        }
+        // 대조군 — 종전 `Ctrl+E` 한 번 차례로는 첫 줄 커서에서 아래 줄이 남는다.
+        let old = "a\nb\nc";
+        let mut legacy = vec![0x05];
+        legacy.extend(std::iter::repeat_n(CTRL_U, kill_count(old)));
+        legacy.extend(std::iter::repeat_n(DEL, old.chars().count()));
+        let f = FakeInput::new(old, 0).feed(&legacy).feed(b"X");
         assert_ne!(f.text(), "X");
         assert_eq!(verdict("X", Some(&f.text())), Verdict::Pending);
     }

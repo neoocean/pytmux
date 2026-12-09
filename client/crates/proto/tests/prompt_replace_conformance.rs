@@ -16,9 +16,11 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Fixture {
-    ctrl_e: u8,
+    end: Vec<u8>,
     ctrl_u: u8,
     del: u8,
+    ends_extra: usize,
+    max_ends: usize,
     kills_per_line: usize,
     kills_extra: usize,
     max_kills: usize,
@@ -54,7 +56,8 @@ fn hex(bytes: &[u8]) -> String {
 #[test]
 fn the_constants_match_the_spec() {
     let f = fixture();
-    assert_eq!((pr::CTRL_E, pr::CTRL_U, pr::DEL), (f.ctrl_e, f.ctrl_u, f.del));
+    assert_eq!((pr::END, pr::CTRL_U, pr::DEL), (f.end.as_slice(), f.ctrl_u, f.del));
+    assert_eq!((pr::ENDS_EXTRA, pr::MAX_ENDS), (f.ends_extra, f.max_ends));
     assert_eq!((pr::KILLS_PER_LINE, pr::KILLS_EXTRA), (f.kills_per_line, f.kills_extra));
     assert_eq!(pr::MAX_KILLS, f.max_kills);
     assert_eq!(pr::VERIFY_DEADLINE, Duration::from_millis(f.verify_deadline_ms));

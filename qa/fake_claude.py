@@ -357,10 +357,22 @@ class Editor:
         self.cur = min(len(self.text), self.cur + 1)
 
     def k_home(self):
-        self.cur = 0
+        """실측(`pytmux/claude-prompt-edit-keys-measurement-2026-12-09` §2): 줄 처음 — **이미
+        줄 처음이면 윗줄 처음**. 반복하면 버퍼 처음까지 걸어간다(Ctrl+A 는 그 줄에 머문다)."""
+        ls = self.line_start()
+        if ls < self.cur:
+            self.cur = ls
+        elif self.cur > 0:
+            self.cur = self.line_start(self.cur - 1)
 
     def k_end(self):
-        self.cur = len(self.text)
+        """실측 §2: 줄 끝 — **이미 줄 끝이면 아랫줄 끝**. 버퍼 끝에서는 무동작(Ctrl+E 는 그
+        줄에 머문다). pytmux-854 의 «통째 대체» 가 이 넘어감에 기대어 버퍼 끝으로 간다."""
+        le = self.line_end()
+        if le > self.cur:
+            self.cur = le
+        elif self.cur < len(self.text):
+            self.cur = self.line_end(self.cur + 1)
 
     def k_line_start(self):
         self.cur = self.line_start()
@@ -385,7 +397,8 @@ class Editor:
 
     def k_ctrl_u(self):
         """줄 처음까지 지운다. **줄 처음에서 다시 누르면 앞 줄바꿈을 지운다** — 문서가
-        「반복하면 여러 줄을 건너 비운다」고 약속한 동작이다."""
+        「반복하면 여러 줄을 건너 비운다」고 약속한 동작이고, 실측(§2.1)으로 한 번에 반 줄씩
+        (줄 내용 · 줄바꿈 교대)이라 버퍼 끝에서 N 줄에 2N−1 번이 든다."""
         ls = self.line_start()
         if ls < self.cur:
             self.delete(ls, self.cur, keep=True)
@@ -643,6 +656,10 @@ READLINE_CASES = (
     ("ss3-arrows", "ac\x1bODb\x1bOC!", "abc!", 4),
     ("ctrl-arrows-words", "one two\x1b[1;5DX\x1b[1;5CY", "one XtwoY", 9),
     ("home-end", "abc\x1b[Hx\x1b[Fy", "xabcy", 5),
+    # 실측 §2: Home/End 는 줄 가장자리에서 윗/아랫줄로 넘어가고, Ctrl+A/E 는 그 줄에 머문다.
+    ("end-walks-lines", "ab\ncd\nef\x1b[A\x1b[A\x1b[D\x1b[F\x1b[F\x1b[FZ", "ab\ncd\nefZ", 9),
+    ("home-walks-lines", "ab\ncd\x1b[H\x1b[HZ", "Zab\ncd", 1),
+    ("ctrl-e-stays", "ab\ncd\x1b[A\x1b[D\x05\x05\x05Z", "abZ\ncd", 3),
     ("ctrl-a-e", "ab\ncd\x01X\x05Y", "ab\nXcdY", 7),
     ("alt-b-f", "foo bar.baz\x1bb\x1bbX\x1bfY", "foo XbarY.baz", 9),
     ("ctrl-u", "hello world\x1b[D\x1b[D\x1b[D\x1b[D\x1b[D\x15", "world", 0),

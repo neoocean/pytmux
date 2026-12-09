@@ -6146,11 +6146,13 @@ fn the_gui_clears_the_prompt_before_pasting_and_counts_characters() {
         ],
     );
     // 인계된 글은 "한글넷"(3자 · 한 줄) → 통째 대체(pytmux-854)가 **먼저**, 그다음 paste:
-    // `Ctrl+E` · `Ctrl+U`×3(2·1줄+1) · 백스페이스 3개(글자 수 — 바이트 아님).
+    // `End`(`CSI F`)×3(1줄+2) · `Ctrl+U`×3(2·1줄+1) · 백스페이스 3개(글자 수 — 바이트 아님).
+    let mut want = b"\x1b[F".repeat(3);
+    want.extend([0x15, 0x15, 0x15, 0x7f, 0x7f, 0x7f]);
     assert_eq!(
         out,
         vec![
-            Outgoing::Input(vec![0x05, 0x15, 0x15, 0x15, 0x7f, 0x7f, 0x7f]),
+            Outgoing::Input(want),
             Outgoing::Command(Command::Paste { text: "한글넷x".to_owned() }),
         ],
         "실제: {out:?}"
@@ -6180,8 +6182,9 @@ fn claude_pane_with(lines: &[&str], cursor_x: u16) -> Vec<ServerMessage> {
     msgs
 }
 
-/// ★ pytmux-854: 커서를 줄 **가운데**에 둔 채 적용해도 커서 뒤 글이 안 남게 — 끝으로
-/// 옮기고(`Ctrl+E`) 지운다. 바이트는 정본과 한 벌(`proto::prompt_replace` · 픽스처 대조).
+/// ★ pytmux-854: 커서를 줄 **가운데**에 둔 채 적용해도 커서 뒤 글이 안 남게 — 버퍼 끝으로
+/// 옮기고(`End` 반복 · 실측으로 `Ctrl+E` 는 현재 줄 끝뿐) 지운다. 바이트는 정본과 한 벌
+/// (`proto::prompt_replace` · 픽스처 대조).
 #[test]
 fn a_mid_line_cursor_is_moved_to_the_end_before_clearing() {
     let out = sent_after(
@@ -6193,7 +6196,7 @@ fn a_mid_line_cursor_is_moved_to_the_end_before_clearing() {
             (Key::Enter, Mods::NONE),
         ],
     );
-    let mut want = vec![0x05];
+    let mut want = b"\x1b[F".repeat(3);
     want.extend([0x15; 3]);
     want.extend([0x7f; 11]);
     assert_eq!(
@@ -6206,14 +6209,15 @@ fn a_mid_line_cursor_is_moved_to_the_end_before_clearing() {
     );
 }
 
-/// 여러 줄 입력은 줄마다 `Ctrl+U` 가 더 든다(줄 처음에서 한 번 더 = 앞 줄바꿈).
+/// 여러 줄 입력은 줄마다 `End` 하나와 `Ctrl+U` 둘이 더 든다 — `End` 는 줄 끝에서 한 번 더
+/// 누르면 아랫줄 끝으로 가고, `Ctrl+U` 는 줄 내용과 앞 줄바꿈을 번갈아 지운다(실측).
 #[test]
 fn a_multiline_prompt_gets_two_kills_per_line() {
     let out = sent_after(
         claude_pane_with(&["ab", "cd"], 3),
         &[(Key::Escape, Mods::NONE), (Key::Insert, Mods::NONE), (Key::Enter, Mods::NONE)],
     );
-    let mut want = vec![0x05];
+    let mut want = b"\x1b[F".repeat(4);
     want.extend([0x15; 5]);
     want.extend([0x7f; 5]);
     assert_eq!(out.first(), Some(&Outgoing::Input(want)), "실제: {out:?}");
@@ -6296,11 +6300,9 @@ fn an_emptied_compose_clears_the_prompt_without_pasting() {
         ],
     );
     // 비우기는 통째 대체 바이트(pytmux-854) — 붙여넣기는 없다.
-    assert_eq!(
-        out,
-        vec![Outgoing::Input(vec![0x05, 0x15, 0x15, 0x15, 0x7f, 0x7f, 0x7f])],
-        "실제: {out:?}"
-    );
+    let mut want = b"\x1b[F".repeat(3);
+    want.extend([0x15, 0x15, 0x15, 0x7f, 0x7f, 0x7f]);
+    assert_eq!(out, vec![Outgoing::Input(want)], "실제: {out:?}");
 }
 
 #[test]
