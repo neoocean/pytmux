@@ -1151,6 +1151,24 @@ def _prompt_block_rows(lines, anchor):
 
 
 def _input_box_rows(lines, cursor_y):
+    """`_input_box_scan` 의 `(rows, how)` — 긁기가 쓰는 것."""
+    rows, how, _region = _input_box_scan(lines, cursor_y)
+    return rows, how
+
+
+def claude_input_region(lines, cursor_y=None):
+    """입력 구획이 화면에서 차지하는 **행 범위** `(위, 아래)`(양끝 포함) 또는 None(pytmux-851).
+
+    긁기(`claude_input_box`·`claude_input_map`)와 **같은 탐색**이 찾은 자리다:
+      - `box`   — 위아래 경계 행(구획선·모서리) 그 자체. 박스가 비어도 경계는 있다.
+      - `block` — 경계가 없어(busy·큐 대기) 마커로 찾은 프롬프트 블록의 첫·끝 행.
+      - 못 찾았거나 위가 잘렸으면(`clipped`) None.
+    러스트 `proto::prompt_box::input_region` 과 같은 값이다."""
+    _rows, _how, region = _input_box_scan(lines, cursor_y)
+    return region
+
+
+def _input_box_scan(lines, cursor_y):
     """입력박스의 **행 인덱스 목록**과 그것을 어떻게 찾았는지를 돌려준다(pytmux-852 에서
     `claude_input_box` 본문을 떼어 낸 것 — 판정은 한 글자도 안 바꿨다).
 
@@ -1162,7 +1180,7 @@ def _input_box_rows(lines, cursor_y):
       - `("none")`    — `rows=None`. 입력박스를 못 찾았다."""
     n = len(lines)
     if not n:
-        return None, "none"
+        return None, "none", None
     # 앵커 행: 커서 행 우선. 없으면 아래에서부터 박스 테두리/footer/빈 줄을 건너뛴 첫 줄.
     if cursor_y is None or not (0 <= cursor_y < n):
         cursor_y = None
@@ -1177,7 +1195,7 @@ def _input_box_rows(lines, cursor_y):
             cursor_y = i
             break
         if cursor_y is None:
-            return None, "none"
+            return None, "none", None
     # 앵커를 감싸는 박스 테두리 탐색(위로 top·아래로 bottom). 다른 박스 경계를 먼저
     # 만나면 앵커가 박스 밖(박스 없는 입력)인 것으로 본다.
     # 구획선(현행 UI)은 위아래가 같은 모양이라 **탐색 방향**이 top/bottom 을 정한다:
@@ -1209,16 +1227,16 @@ def _input_box_rows(lines, cursor_y):
         if c and c in _BOX_TOP and i != cursor_y:
             break
     if top is not None and bottom is not None and top < bottom:
-        return list(range(top + 1, bottom)), "box"
+        return list(range(top + 1, bottom)), "box", (top, bottom)
     # 박스(가로줄/모서리)를 못 찾음 — busy·큐 대기 중 현행 Claude 는 입력 구획선을
     # 안 그린다. 그땐 프롬프트 마커(❯/>)로 **논리 프롬프트 블록**을 찾아 전체를
     # 인계한다(커서 줄 + 이웃 줄). 마커를 못 찾으면(입력줄 아님) None → 추적치 폴백.
     rows = _prompt_block_rows(lines, cursor_y)
     if rows is not None:
-        return rows, "block"
+        return rows, "block", (rows[0], rows[-1])
     if top is None and bottom is not None and _clipped_above(lines, cursor_y):
-        return None, "clipped"
-    return None, "none"
+        return None, "clipped", None
+    return None, "none", None
 
 
 def _clipped_above(lines, anchor) -> bool:

@@ -1,5 +1,6 @@
 {
  "_comment": "생성물 — client/scripts/gen_claude_edit_keys.py 가 스펙 claude_edit_keys.json 에서 옮긴다. 손으로 고치지 말 것.",
+ "menu_rows_above": 6,
  "groups": {
   "edit": "claude-edit-keys",
   "undo": "claude-edit-undo-key"

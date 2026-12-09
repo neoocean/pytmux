@@ -26,6 +26,12 @@ DIALOG = [" Bash command", " rm -rf build", " Do you want to proceed?", " ❯ 1.
 MENU = [_RULE, " Select model", " ❯ 1. Default (recommended)", "   2. Opus", _RULE,
         "  ⏵⏵ auto mode on (shift+tab to cycle)"]
 SHELL = ["user@host:~/src$ ls", "a b c", "user@host:~/src$ "]
+_FOOT = "  ⏵⏵ auto mode on (shift+tab to cycle)"
+# 메뉴 판정의 창(스펙 menu_rows_above) — 이력 멀리 위의 `❯ 1. …` 반향(양성)과 구획 바로 위의 선택 판(대조군).
+HISTORY_FAR = ["❯ 1. parser 고쳐 줘", "", "● 고쳤습니다.", "  - 첫 단계", "  - 둘째 단계", "  - 셋째 단계",
+               "  - 넷째 단계", "", _RULE, "❯ 다음 할 일", _RULE, _FOOT]           # 커서 9 · 위 경계 8
+MENU_ABOVE = ["● 어느 쪽으로 할까요?", "", " 어떤 방식으로 고칠까요?", " ❯ 1. 파서를 고친다",
+              "   2. 테스트를 고친다", "   3. 둘 다", "", _RULE, "❯ ", _RULE, _FOOT]  # 커서 8 · 위 경계 7
 
 # 이름 → (정본 이벤트 key, character)
 EVENTS = {
@@ -75,15 +81,17 @@ def _before(name, kbd):
 
 
 async def test_golden_table_claude_prompt_translates():
-    for state in ("idle", "busy", "interrupted", "limit"):
-        for cy in (3, None):
-            app = _App(state, PROMPT, cy)
-            for name, want in GOLDEN.items():
-                for kbd in (0, 1):
-                    assert _sent(app, name, kbd) == want[kbd], (state, cy, name, kbd)
-            # Ctrl+Z 는 옵트인 — 기본(off)에서는 종전 바이트
+    cases = [(st, PROMPT, cy) for st in ("idle", "busy", "interrupted", "limit") for cy in (3, None)]
+    # 이력 멀리 위의 `❯ 1. …` 반향은 메뉴로 안 센다(창 밖) — 번역한다.
+    cases += [("idle", HISTORY_FAR, 9), ("idle", HISTORY_FAR, None)]
+    for state, lines, cy in cases:
+        app = _App(state, lines, cy)
+        for name, want in GOLDEN.items():
             for kbd in (0, 1):
-                assert _sent(app, "ctrl+z", kbd) == _before("ctrl+z", kbd)
+                assert _sent(app, name, kbd) == want[kbd], (state, lines[0], cy, name, kbd)
+        # Ctrl+Z 는 옵트인 — 기본(off)에서는 종전 바이트
+        for kbd in (0, 1):
+            assert _sent(app, "ctrl+z", kbd) == _before("ctrl+z", kbd)
     app = _App("idle", PROMPT, 3, undo="ctrl+z")
     for kbd in (0, 1):
         assert _sent(app, "ctrl+z", kbd) == UNDO_GOLDEN[kbd]
@@ -96,6 +104,8 @@ async def test_control_group_is_byte_identical_to_before():
         ("Claude 가 아닌 패널(박스가 남은 화면)", None, PROMPT, 3, True, "ctrl+z"),
         ("권한 확인 상자", None, DIALOG, 3, True, "ctrl+z"),
         ("Claude 패널의 선택 메뉴(footer 있음)", "idle", MENU, 2, True, "ctrl+z"),
+        ("입력 구획 바로 위에 붙은 선택 판", "idle", MENU_ABOVE, 8, True, "ctrl+z"),
+        ("입력 구획 바로 위에 붙은 선택 판(커서 모름)", "idle", MENU_ABOVE, None, True, "ctrl+z"),
         ("입력박스를 못 찾는 Claude 화면", "idle", ["● 긴 대답의 가운데", "계속되는 본문"], None, True,
          "ctrl+z"),
         ("설정 끔", "idle", PROMPT, 3, False, "off"),
@@ -121,10 +131,36 @@ async def test_the_permission_dialog_parses_as_a_box_so_the_menu_check_is_load_b
     from pytmuxlib.claude.claude import claude_input_box
     assert claude_input_box(DIALOG, (), 3) is not None
     assert claude_input_box(MENU, (), 2) is not None
-    assert editkeys.menu_on_screen(MENU) and editkeys.menu_on_screen(DIALOG)
-    assert not editkeys.menu_on_screen(PROMPT)
+    from pytmuxlib.claude.claude import claude_input_region
+    assert claude_input_region(MENU, 2) == (0, 4)
+    assert editkeys.menu_near_box(MENU, (0, 4))
+    assert editkeys.menu_near_box(DIALOG, claude_input_region(DIALOG, 3))
+    assert not editkeys.menu_near_box(PROMPT, claude_input_region(PROMPT, 3))
     assert editkeys.prompt_ready("idle", PROMPT, (), 3)
     assert not editkeys.prompt_ready("idle", MENU, (), 2)
+
+
+async def test_the_menu_window_is_the_box_and_its_neighbourhood_only():
+    """창 = 입력 구획 위 경계 − `MENU_ROWS_ABOVE` … 화면 끝(사람 결정 2026-12-09). 경계 양쪽을 잰다 —
+    창을 «화면 전체» 로 넓히면 이력 쪽이, 메뉴 판정을 없애면 붙은 판 쪽이 운다."""
+    from pytmuxlib.claude.claude import _CHOICE_RE, claude_input_region
+    n = editkeys.MENU_ROWS_ABOVE
+    assert n == editkeys.SPEC["menu_rows_above"] and n > 0
+    assert claude_input_region(HISTORY_FAR, 9) == (8, 10)
+    assert claude_input_region(MENU_ABOVE, 8) == (7, 9)
+    assert _CHOICE_RE.search(HISTORY_FAR[0]), "공허 방지 — 이력 줄은 선택자 꼴이다"
+    assert editkeys.prompt_ready("idle", HISTORY_FAR, (), 9), "이력 멀리 위의 ❯ 1. 이 번역을 껐다"
+    assert not editkeys.prompt_ready("idle", MENU_ABOVE, (), 8), "구획 곁의 선택 판에서 번역했다"
+    # 정확히 경계 — 선택자 행이 위 경계에서 n 행 위면 센다, n+1 행 위면 안 센다.
+    tail = ["", _RULE, "❯ 다음", _RULE, _FOOT]
+    for dist, counted in ((n, True), (n + 1, False)):
+        lines = ["❯ 1. 지난 프롬프트"] + ["● 본문"] * (dist - 2) + tail
+        top = dist                                    # 선택자 행 0 · 위 경계 = dist
+        assert claude_input_region(lines, top + 1) == (top, top + 2), lines
+        assert editkeys.prompt_ready("idle", lines, (), top + 1) is (not counted), (dist, n)
+    # 아래(footer 쪽)는 화면 끝까지 본다.
+    below = PROMPT[:-1] + [" ❯ 1. 아래에 뜬 선택지"]
+    assert not editkeys.prompt_ready("idle", below, (), 3)
 
 
 async def test_the_table_is_the_spec_and_names_reach_the_encoder():
@@ -185,6 +221,10 @@ async def test_on_key_sends_the_translated_bytes_only_in_a_claude_prompt():
         assert press("home") == [b"\x1b[H"]
         scene("idle", MENU, 2)                      # 대조군: 메뉴
         assert press("end") == [b"\x1b[F"]
+        scene("idle", MENU_ABOVE, 8)                # 대조군: 구획 바로 위에 붙은 선택 판
+        assert press("home") == [b"\x1b[H"]
+        scene("idle", HISTORY_FAR, 9)               # 양성: 이력 멀리 위의 ❯ 1. 반향은 안 센다
+        assert press("home") == [b"\x01"]
     await _with_app(body)
 
 

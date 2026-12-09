@@ -1,5 +1,7 @@
 {
  "_comment": "pytmux-851 · Claude 프롬프트 편집 키 번역(M0-번역). Claude 패널이 프롬프트 입력 상태일 때만, 사용자가 누른 키(from)를 Claude Code 가 문서로 약속한 키(to)로 **이름을 바꿔** 기존 인코더(정본 key_to_bytes · GUI base::keys::encode_kbd)에 태운다 — kitty 구별 플래그가 켜진 패널은 to 의 CSI u 꼴이 저절로 나간다. 이름은 정본(Textual) 표기다. group 은 그 줄을 켜는 설정이고(edit = claude-edit-keys on · undo = claude-edit-undo-key 가 그 from 일 때), measured=false 인 줄의 목적지는 잠정이다 — M0-측정(pytmux-850)이 이 표 한 자리만 고친다. 근거 = 트래커 문서 pytmux/claude-prompt-inline-edit-feasibility-2026-12-09 §1.1·§2.1·§5.6·§5.8.",
+ "menu_rows_above": 6,
+ "_menu_rows_above": "선택 메뉴 판정의 창(사람 결정 2026-12-09). `❯ 1.` 꼴 선택자 행은 입력 구획(긁기 파서가 찾은 위 경계 행)에서 위로 이 수만큼 + 구획 안 + 그 아래(footer)까지에 있을 때만 메뉴로 센다 — 대화 이력 멀리 위의 `❯ 1. …`(번호로 시작한 지난 프롬프트의 반향)는 세지 않는다. 6 = Claude 의 선택 판은 입력 구획을 갈아 끼우거나 그 바로 위에 붙어 그려지고(머리 한 줄 + 선택지 넷 + 구획 앞 빈 줄 한 줄), 선택자는 처음에 1번에 서므로 위 경계에서 6행 안에 든다. 이력의 반향은 대답 본문·빈 줄이 사이에 끼어 대개 그보다 멀다. 잠정 — 실측(pytmux-850)이 고치는 자리는 이 수 하나다.",
  "groups": {
   "edit": "claude-edit-keys",
   "undo": "claude-edit-undo-key"

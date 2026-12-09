@@ -16,11 +16,13 @@ pytmux 가 지금 xterm 바이트(`CSI 1;5D` …) 그대로 보내고, 그것을
    `limit`). 작성창 인계(`client_prompt_text`)가 쓰는 그 게이트이고, GUI 의 `is_claude_pane` 과 같은
    값이다. 서버의 `claude_state` 는 권한 모드 footer 를 앵커로 잡으므로 **권한 확인 상자가 뜬 프레임은
    footer 가 없어 None** 이다(servermixin `_scan_auto_yes` 주석) — 그 자체가 첫 대조군이다.
-2. **선택 메뉴가 화면에 없다** — `claude_awaiting_answer` 의 첫 신호(`_CHOICE_RE` = `❯ 1.` 꼴 선택자)를
-   **행마다** 본다. footer 가 남는 메뉴(`/model` 고르기 등)를 여기서 거른다. 보수적이다: 사용자가
-   프롬프트에 `1. …` 로 시작하는 글을 쳐도 걸리는데, 그때는 번역을 안 할 뿐(종전 바이트) 해가 없다.
-3. **입력박스를 찾았다** — 작성창 인계와 같은 파서 `claude_input_box(lines, wrap, 커서행)` 이 None 이
-   아니다(커서가 박스 안이거나 프롬프트 마커 블록 위).
+2. **입력박스를 찾았다** — 작성창 인계와 같은 파서가 구획을 찾는다(`claude_input_region` · 커서가 박스
+   안이거나 프롬프트 마커 블록 위). 못 찾으면 거짓.
+3. **입력 구획 곁에 선택 메뉴가 없다** — `claude_awaiting_answer` 의 첫 신호(`_CHOICE_RE` = `❯ 1.` 꼴
+   선택자)를 **창 안의 행마다** 본다. 창 = 구획 위 경계 행에서 위로 `menu_rows_above`(스펙 · 6)행부터
+   화면 끝까지(구획 · footer 포함). footer 가 남는 메뉴(`/model` 고르기 등)는 구획을 갈아 끼우거나 그
+   바로 위에 붙어 그려지므로 여기 걸리고, 대화 이력 멀리 위의 `❯ 1. …`(번호로 시작한 지난 프롬프트의
+   반향)는 안 걸린다(사람 결정 2026-12-09 — 종전엔 화면 전체를 봐 그런 이력 한 줄이 번역을 껐다).
 
 하나라도 거짓이면 아무것도 안 바꾼다 — 바이트는 종전과 **같다**(대조군 오라클이 잰다).
 """
@@ -38,6 +40,8 @@ with open(_SPEC_PATH, encoding="utf-8") as _fp:
 EDIT_SETTING = SPEC["groups"]["edit"]          # claude-edit-keys  on|off (기본 on)
 UNDO_SETTING = SPEC["groups"]["undo"]          # claude-edit-undo-key off|ctrl+z (기본 off)
 UNDO_CHOICES = ("off",) + tuple(r["from"] for r in SPEC["rows"] if r["group"] == "undo")
+#: 선택 메뉴 판정의 창 — 입력 구획 위 경계에서 위로 몇 행까지 보나(모듈 문서 조건 3).
+MENU_ROWS_ABOVE = int(SPEC["menu_rows_above"])
 
 
 def chord_of(key: str, character) -> str:
@@ -61,19 +65,24 @@ def translated(chord: str, edit_on: bool, undo_key: str):
     return None
 
 
-def menu_on_screen(lines) -> bool:
-    """선택 메뉴(`❯ 1.` 선택자)가 화면 어느 행에 있나 — `claude_awaiting_answer` 의 신호 ①."""
+def menu_near_box(lines, region) -> bool:
+    """선택 메뉴(`❯ 1.` 선택자 — `claude_awaiting_answer` 의 신호 ①)가 입력 구획 `region=(위, 아래)`
+    곁의 창(위 경계 − `MENU_ROWS_ABOVE` … 화면 끝)에 있나. 러스트 `claude_edit::menu_near_box`."""
     from .claude import _CHOICE_RE
-    return any(_CHOICE_RE.search(ln) for ln in lines)
+    lo = max(0, region[0] - MENU_ROWS_ABOVE)
+    return any(_CHOICE_RE.search(ln) for ln in lines[lo:])
 
 
 def prompt_ready(claude_state, lines, wrap=(), cursor_y=None) -> bool:
     """Claude 패널이 **프롬프트 입력 상태**인가(모듈 문서의 세 조건)."""
     if not claude_state:
         return False
-    if menu_on_screen(lines):
+    from .claude import claude_input_box, claude_input_region
+    region = claude_input_region(lines, cursor_y)
+    if region is None:
         return False
-    from .claude import claude_input_box
+    if menu_near_box(lines, region):
+        return False
     return claude_input_box(lines, wrap, cursor_y) is not None
 
 

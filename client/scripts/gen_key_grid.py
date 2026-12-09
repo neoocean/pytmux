@@ -201,6 +201,15 @@ CLAUDE_EDIT_SCENARIOS = [
      ["─" * 40, " Select model", " ❯ 1. Default (recommended)", "   2. Opus", "─" * 40,
       "  ⏵⏵ auto mode on (shift+tab to cycle)"], 2, False),
     ("claude_no_box", "idle", ["● 긴 대답의 가운데", "계속되는 본문"], None, False),
+    # 메뉴 판정의 창(스펙 menu_rows_above) — 이력 멀리 위의 `❯ 1. …`(번호로 시작한 지난 프롬프트의
+    # 반향)는 안 센다(양성), 입력 구획 바로 위에 붙은 선택 판은 센다(대조군).
+    ("history_numbered_far", "idle",
+     ["❯ 1. parser 고쳐 줘", "", "● 고쳤습니다.", "  - 첫 단계", "  - 둘째 단계", "  - 셋째 단계",
+      "  - 넷째 단계", "", "─" * 40, "❯ 다음 할 일", "─" * 40,
+      "  ⏵⏵ auto mode on (shift+tab to cycle)"], 9, True),
+    ("menu_above_box", "idle",
+     ["● 어느 쪽으로 할까요?", "", " 어떤 방식으로 고칠까요?", " ❯ 1. 파서를 고친다", "   2. 테스트를 고친다",
+      "   3. 둘 다", "", "─" * 40, "❯ ", "─" * 40, "  ⏵⏵ auto mode on (shift+tab to cycle)"], 8, False),
 ]
 # (GUI 키 이름, shift, ctrl, alt, 정본 이벤트 key, 정본 이벤트 character)
 CLAUDE_EDIT_KEYS = [

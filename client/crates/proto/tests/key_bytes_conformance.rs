@@ -373,5 +373,7 @@ fn claude_edit_keys_send_the_canonical_bytes_in_every_pane_state() {
     );
     // 공허 방지 — 양성 칸과 대조군 칸이 둘 다 실제로 있다.
     assert!(translated >= 60 && control >= 400, "번역 {translated}칸 · 대조군 {control}칸뿐이다");
-    assert!(caret_h <= 20, "레거시 ^H 예외가 {caret_h}칸 — 번역 안 걸린 kitty 칸만이어야 한다");
+    // 예외는 (장면 × 설정) 하나당 많아야 한 칸(^H · kitty · 번역 안 걸림)이다.
+    let cap = scenarios.len() * 3;
+    assert!(caret_h <= cap, "레거시 ^H 예외가 {caret_h}칸(상한 {cap}) — 번역 안 걸린 kitty 칸만이어야 한다");
 }

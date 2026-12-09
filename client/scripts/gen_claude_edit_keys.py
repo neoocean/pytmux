@@ -29,6 +29,7 @@ def collect(pytmux_root: pathlib.Path) -> dict:
     return {
         "_comment": "생성물 — client/scripts/gen_claude_edit_keys.py 가 스펙 "
                     "claude_edit_keys.json 에서 옮긴다. 손으로 고치지 말 것.",
+        "menu_rows_above": doc["menu_rows_above"],
         "groups": doc["groups"],
         "rows": [{k: r[k] for k in ("from", "to", "group", "measured")} for r in doc["rows"]],
     }

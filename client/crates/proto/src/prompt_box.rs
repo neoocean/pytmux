@@ -231,6 +231,27 @@ fn box_bounds(lines: &[String], cursor_y: usize) -> (Option<usize>, Option<usize
     (top, bottom)
 }
 
+/// 입력 구획이 화면에서 차지하는 **행 범위** `(위, 아래)`(양끝 포함) — 정본
+/// `claude.claude_input_region`(pytmux-851). [`input_text`] 와 **같은 탐색**이 찾은 자리다:
+/// 박스면 위아래 경계 행 그 자체(박스가 비어도 경계는 있다), 경계가 없으면(busy·큐 대기) 마커로
+/// 찾은 프롬프트 블록의 첫·끝 행, 못 찾으면 `None`.
+pub fn input_region(lines: &[String], cursor_y: Option<usize>) -> Option<(usize, usize)> {
+    if lines.is_empty() {
+        return None;
+    }
+    let cursor_y = match cursor_y {
+        Some(c) if c < lines.len() => c,
+        _ => find_anchor(lines)?,
+    };
+    match box_bounds(lines, cursor_y) {
+        (Some(t), Some(b)) if t < b => Some((t, b)),
+        _ => {
+            let rows = prompt_block_rows(lines, cursor_y)?;
+            Some((*rows.first()?, *rows.last()?))
+        }
+    }
+}
+
 /// 패널 화면 행에서 **라이브 입력박스의 지금 텍스트**를 뽑는다(best-effort).
 ///
 /// `wrap` 은 서버가 `screen` 프레임에 실어 보내는 값 **그대로**다 — 자동 줄바꿈으로

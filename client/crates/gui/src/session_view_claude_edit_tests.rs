@@ -80,6 +80,14 @@ fn edit_keys_reach_a_claude_prompt_as_the_documented_keys() {
         Mods::CTRL,
     );
     assert_eq!(undo, vec![vec![0x1f]]);
+    // 이력 멀리 위의 `❯ 1. …`(번호로 시작한 지난 프롬프트의 반향)는 메뉴 창 밖 — 번역한다.
+    let history = screen(
+        &["❯ 1. parser 고쳐 줘", "", "● 고쳤습니다.", "  - 첫 단계", "  - 둘째 단계", "  - 셋째 단계",
+          "  - 넷째 단계", "", RULE, "❯ 다음 할 일", RULE, "  ⏵⏵ auto mode on (shift+tab to cycle)"],
+        9,
+    );
+    let got = input_after(vec![layout_one_pane(), claude_status(), history], |_| {}, Key::Home, Mods::NONE);
+    assert_eq!(got, vec![vec![0x01]], "이력의 ❯ 1. 이 번역을 껐다");
 }
 
 #[test]
@@ -99,6 +107,14 @@ fn the_control_group_sends_the_bytes_it_always_sent() {
     );
     let got = input_after(vec![layout_one_pane(), claude_status(), menu], |_| {}, Key::Home, Mods::NONE);
     assert_eq!(got, vec![before(Key::Home, Mods::NONE)], "메뉴에서 Home");
+    // 입력 구획 바로 위에 붙은 선택 판(서버는 여전히 Claude 상태 · 창 안)
+    let above = screen(
+        &["● 어느 쪽으로 할까요?", "", " 어떤 방식으로 고칠까요?", " ❯ 1. 파서를 고친다", "   2. 테스트를 고친다",
+          "   3. 둘 다", "", RULE, "❯ ", RULE, "  ⏵⏵ auto mode on (shift+tab to cycle)"],
+        8,
+    );
+    let got = input_after(vec![layout_one_pane(), claude_status(), above], |_| {}, Key::Home, Mods::NONE);
+    assert_eq!(got, vec![before(Key::Home, Mods::NONE)], "구획 곁의 선택 판에서 Home");
     // 설정 끔
     let off = input_after(
         vec![layout_one_pane(), claude_status(), prompt()],

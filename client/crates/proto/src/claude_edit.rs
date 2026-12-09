@@ -14,8 +14,9 @@
 //! # «프롬프트 입력 상태» — 정본과 같은 세 조건 ([`prompt_ready`])
 //!
 //! 1. Claude 패널이다(서버 `panes_claude[].claude` 참값 = `Session::is_claude_pane`).
-//! 2. 화면 어느 행에도 선택 메뉴(`❯ 1.` 꼴 — 정본 `claude._CHOICE_RE`)가 없다.
-//! 3. 작성창 인계와 같은 파서([`crate::prompt_box::input_text`])가 입력박스를 찾는다.
+//! 2. 작성창 인계와 같은 파서가 입력 구획을 찾는다([`crate::prompt_box::input_region`]).
+//! 3. 그 구획 곁의 창(위 경계 − `menu_rows_above` … 화면 끝)에 선택 메뉴(`❯ 1.` 꼴 — 정본
+//!    `claude._CHOICE_RE`)가 없다. 대화 이력 멀리 위의 `❯ 1. …` 는 세지 않는다(사람 결정 2026-12-09).
 //!
 //! 하나라도 거짓이면 번역하지 않는다 — 바이트는 종전과 같다.
 
@@ -94,6 +95,16 @@ fn parse_table(raw: &str) -> Vec<Row> {
 /// 원문 사본(시험이 줄 수를 대조한다).
 pub const TABLE_JSON: &str = include_str!("../tests/fixtures/claude_edit_keys.json");
 
+/// 선택 메뉴 판정의 창 — 입력 구획 위 경계에서 위로 몇 행까지 보나(스펙 `menu_rows_above` ·
+/// 정본 `editkeys.MENU_ROWS_ABOVE`). 사본에 값이 없으면 0(구획과 그 아래만)이고, 시험이 그 빠짐을 잡는다.
+pub fn menu_rows_above() -> usize {
+    static N: OnceLock<usize> = OnceLock::new();
+    *N.get_or_init(|| {
+        let doc: serde_json::Value = serde_json::from_str(TABLE_JSON).unwrap_or_default();
+        doc["menu_rows_above"].as_u64().unwrap_or(0) as usize
+    })
+}
+
 /// 번역 표.
 pub fn table() -> &'static [Row] {
     static TABLE: OnceLock<Vec<Row>> = OnceLock::new();
@@ -137,9 +148,11 @@ fn choice_row(line: &str) -> bool {
     false
 }
 
-/// 선택 메뉴가 화면 어느 행에 있나(정본 `editkeys.menu_on_screen`).
-pub fn menu_on_screen(lines: &[String]) -> bool {
-    lines.iter().any(|l| choice_row(l))
+/// 선택 메뉴가 입력 구획 `region = (위, 아래)` 곁의 창(위 − [`menu_rows_above`] … 화면 끝)에 있나
+/// (정본 `editkeys.menu_near_box`).
+pub fn menu_near_box(lines: &[String], region: (usize, usize)) -> bool {
+    let lo = region.0.saturating_sub(menu_rows_above());
+    lines.iter().skip(lo).any(|l| choice_row(l))
 }
 
 /// Claude 패널이 **프롬프트 입력 상태**인가(모듈 문서의 세 조건 · 정본 `editkeys.prompt_ready`).
@@ -147,7 +160,10 @@ pub fn prompt_ready(claude: bool, lines: &[String], wrap: &[usize], cursor_y: Op
     if !claude {
         return false;
     }
-    if menu_on_screen(lines) {
+    let Some(region) = crate::prompt_box::input_region(lines, cursor_y) else {
+        return false;
+    };
+    if menu_near_box(lines, region) {
         return false;
     }
     crate::prompt_box::input_text(lines, wrap, cursor_y).is_some()
@@ -186,6 +202,14 @@ mod tests {
         assert_eq!(translate(z.0, z.1, true, "off"), None, "실행 취소는 옵트인");
         assert_eq!(translate(z.0, z.1, false, "ctrl+z"), Some((Key::Char('_'), Mods::CTRL)));
         assert_eq!(translate(Key::Left, Mods::NONE, true, "ctrl+z"), None, "표 밖 키");
+    }
+
+    #[test]
+    fn the_menu_window_comes_from_the_spec() {
+        let raw: serde_json::Value = serde_json::from_str(TABLE_JSON).unwrap();
+        assert!(raw["menu_rows_above"].is_u64(), "사본에 menu_rows_above 가 없다 — gen_claude_edit_keys.py");
+        assert_eq!(menu_rows_above() as u64, raw["menu_rows_above"].as_u64().unwrap());
+        assert!(menu_rows_above() > 0);
     }
 
     #[test]
