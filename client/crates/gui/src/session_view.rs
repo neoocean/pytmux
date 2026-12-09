@@ -755,6 +755,10 @@ pub struct SessionView {
     painted_cells: std::cell::Cell<usize>,
     /// 입력기 배지(`한`/`EN`) — OS 에 물어본 값. 모르면 `None`(배지를 안 그린다).
     ime_badge: Option<&'static str>,
+    /// 배지가 마지막으로 본 **커서 줄** — `(활성 패널 id, 패널 안 줄)`. 정본 `badge_row` 의
+    /// 둘째 갈래(`_ime_last_cursor`)와 같은 것이다: 커서가 숨은 프레임에는 이 줄을 쓴다
+    /// (pytmux-848). `ime_overlay(&self)` 가 적으므로 `Cell`.
+    ime_last_cursor: std::cell::Cell<Option<(i64, u16)>>,
     /// **조합 중인** 글자(`ㅎ`→`하`→`한`). 비어 있으면 조합 중이 아니다.
     ///
     /// ⛔ 이것을 패널로 보내지 않는다 — 보내면 셸이 자모를 받아 `치명ㄷ` 부류가 된다
@@ -1346,6 +1350,7 @@ impl SessionView {
             key_echo: std::cell::RefCell::new(base::diag::KeyEcho::default()),
             painted_cells: std::cell::Cell::new(0),
             ime_badge: None,
+            ime_last_cursor: std::cell::Cell::new(None),
             preedit: String::new(),
             last_ime: Instant::now(),
             told_ime_render: false,
@@ -14951,7 +14956,8 @@ impl SessionView {
     /// # 자리 규칙 (pytmux-392)
     ///
     /// 기준은 정본과 같다(`pytmuxlib/ime/cells.py`): **커서가 있는 줄**의 활성 패널
-    /// 오른쪽 끝. 새로 더한 것은 **글자를 가리면 비켜서기**이고, 그 판정은 UI 를 모르는
+    /// 오른쪽 끝. 새로 더한 것은 **글자를 가리면 같은 줄 안에서 왼쪽으로 비켜서기**이고
+    /// (줄은 안 바꾼다 · pytmux-848), 그 판정은 UI 를 모르는
     /// 자리에 있다([`base::ime_badge::badge_spot`]) — 픽셀 하네스 없이 격자만으로 재려는
     /// 것이다.
     ///
@@ -15767,10 +15773,21 @@ impl SessionView {
             return None; // 입력이 없는 패널엔 입력기 배지도 없다(pytmux-748)
         }
         let (px, py, w, h) = self.state.pane_rect(pane)?;
-        // 줄: 커서가 보이면 그 줄, 아니면 패널의 마지막 줄(정본 `badge_row` 의 셋째 갈래).
+        // 줄: 정본 `badge_row` 의 세 갈래 그대로(pytmux-848).
+        //   1. 커서가 보이면 그 줄.
+        //   2. 숨었지만 **같은 활성 패널**의 직전 커서 줄을 알면 그 줄 — Claude Code 처럼
+        //      다시 그릴 때마다 커서를 숨겼다 보이는 탭에서, 이 갈래가 없으면 배지가 커서 줄
+        //      ↔ 마지막 줄을 프레임마다 오가며 깜빡였다(Windows GUI 제보 2026-12-09).
+        //   3. 둘 다 없으면 패널의 마지막 줄.
         let row = match self.state.pane_cursor(pane) {
-            Some((_, cy)) if cy < h => py + cy,
-            _ => py + h.saturating_sub(1),
+            Some((_, cy)) if cy < h => {
+                self.ime_last_cursor.set(Some((pane, cy)));
+                py + cy
+            }
+            _ => match self.ime_last_cursor.get() {
+                Some((p, cy)) if p == pane && cy < h => py + cy,
+                _ => py + h.saturating_sub(1),
+            },
         };
         // 배지가 차지하는 칸 수는 정본 문구(`[한]`·`[EN]`)와 **같게** 둔다 — 그림이 글자
         // 자리를 그대로 쓰면 두 클라에서 「같은 크기의 무언가」가 같은 자리에 선다.
@@ -15779,7 +15796,6 @@ impl SessionView {
             usize::from(row),
             usize::from(px),
             usize::from(px + w),
-            (usize::from(py), usize::from(py + h)),
             CELLS,
             0,
             |x, y| canvas.cell(x, y).is_none_or(|c| c.ch == ' ' && c.style.bg.is_none()),

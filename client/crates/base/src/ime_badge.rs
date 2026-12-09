@@ -12,7 +12,8 @@
 //!
 //! 줄(커서가 있는 줄)과 오른쪽 끝 정렬·`[x]` 만큼 비켜서기는 정본
 //! `pytmuxlib/ime/cells.py`(`badge_row`·`badge_span`)의 규칙이고 그대로 쓴다.
-//! 이 모듈이 더하는 것은 **그 자리가 글자에 걸릴 때 어떻게 물러나나** 하나다.
+//! 이 모듈이 더하는 것은 **그 자리가 글자에 걸릴 때 어떻게 물러나나** 하나다 — 같은 줄
+//! 안에서 왼쪽으로만 물러난다(줄은 안 바꾼다 · pytmux-848).
 //!
 //! ⛔ **못 찾으면 안 그리는 쪽으로 접지 않는다.** 배지가 사라지면 사용자는 「지금 한글인가」를
 //! 알 길이 없다 — 다 막혔으면 기준 자리에 그대로 그린다(겹치는 것이 없는 것보다 낫다).
@@ -32,19 +33,23 @@ pub struct BadgeSpot {
 
 /// 배지가 앉을 자리를 고른다.
 ///
-/// - `want_row` — 정본 규칙이 고른 줄(커서 줄).
+/// - `row` — 정본 규칙이 고른 줄(커서 줄 · 숨었으면 직전 커서 줄).
 /// - `left_edge`/`right_edge` — 활성 패널의 칸 범위(오른쪽은 exclusive).
-/// - `row_span` — 활성 패널의 `(첫 줄, 마지막 줄 exclusive)`.
 /// - `width` — 배지가 차지할 칸 수.
 /// - `reserve_right` — 오른쪽에 비워 둘 칸 수(정본은 탭 닫기 `[x]` 자리를 비운다).
 /// - `blank(col, row)` — 그 칸이 **비어 있나**(공백이거나 글자가 없다).
 ///
-/// 차례: 기준 자리 → 그 줄에서 왼쪽으로 한 칸씩 → 위 줄 → 아래 줄 → (다 막히면) 기준 자리.
+/// 차례: 기준 자리 → **같은 줄에서** 왼쪽으로 한 칸씩 → (다 막히면) 기준 자리에 겹쳐서.
+///
+/// ⛔ **줄은 바꾸지 않는다**(pytmux-848). 종전(pytmux-392)에는 커서 줄이 막히면 위 줄 →
+/// 아래 줄로 옮겼다. 그런데 그 이웃 줄은 출력(스피너·진행 표시)에 따라 비었다 찼다 하는
+/// 자리라, Claude Code 같은 탭에서 배지가 프레임마다 위아래로 **깜빡이며 오갔다**
+/// (사용자 제보 2026-12-09 · Windows GUI). 정본 TUI 도 줄을 안 바꾼다 — 배지는 눈이 있는
+/// 커서 줄에 있어야 한다.
 pub fn badge_spot(
-    want_row: usize,
+    row: usize,
     left_edge: usize,
     right_edge: usize,
-    row_span: (usize, usize),
     width: usize,
     reserve_right: usize,
     blank: impl Fn(usize, usize) -> bool,
@@ -58,41 +63,18 @@ pub fn badge_spot(
         // 폭이 모자란다 — 정본도 이때는 안 그린다(`badge_span` 이 None).
         return None;
     }
-    let free = |col: usize, row: usize| (col..col + width).all(|c| blank(c, row));
-
-    // ★ 줄 차례에 뜻이 있다: **커서 줄이 먼저**다(눈이 거기 있다). 위 줄이 아래 줄보다
-    //   먼저인 이유는 프롬프트가 아래에서 자라기 때문이다 — 아래 줄은 다음 출력이
-    //   덮을 자리라, 거기 앉으면 곧 다시 비켜서야 한다.
-    let mut rows = vec![want_row];
-    if want_row > row_span.0 {
-        rows.push(want_row - 1);
-    }
-    if want_row + 1 < row_span.1 {
-        rows.push(want_row + 1);
-    }
-    for (i, &row) in rows.iter().enumerate() {
-        let mut col = anchor;
-        loop {
-            if free(col, row) {
-                return Some(BadgeSpot {
-                    col,
-                    row,
-                    dodged: i > 0 || col != anchor,
-                    overlaps: false,
-                });
-            }
-            if col == left_edge {
-                break;
-            }
-            col -= 1;
+    let free = |col: usize| (col..col + width).all(|c| blank(c, row));
+    let mut col = anchor;
+    loop {
+        if free(col) {
+            return Some(BadgeSpot { col, row, dodged: col != anchor, overlaps: false });
         }
+        if col == left_edge {
+            break;
+        }
+        col -= 1;
     }
-    Some(BadgeSpot {
-        col: anchor,
-        row: want_row,
-        dodged: false,
-        overlaps: true,
-    })
+    Some(BadgeSpot { col: anchor, row, dodged: false, overlaps: true })
 }
 
 #[cfg(test)]

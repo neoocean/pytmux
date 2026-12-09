@@ -8784,6 +8784,54 @@ fn the_tab_close_click_takes_the_canon_confirm_branch() {
     }
 }
 
+/// 커서를 숨긴 화면 한 장(서버는 숨은 커서를 `null` 로 싣는다).
+fn pane_screen_hidden_cursor(pane: i64) -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "screen", "pane": pane,
+        "rows": [[["HELLO", {}]]], "cursor": null, "wrap": [], "top": 0
+    }))
+    .unwrap()
+}
+
+#[test]
+fn the_ime_badge_stays_on_the_cursor_row_while_the_cursor_blinks_hidden() {
+    // pytmux-848 — Windows GUI 제보(2026-12-09): 특정 탭(Claude Code 처럼 다시 그릴 때마다
+    // 커서를 숨겼다 보이는 탭)에서 배지가 깜빡이며 윗줄·아랫줄을 오갔다. 정본 `badge_row`
+    // 의 둘째 갈래(숨으면 같은 활성 패널의 직전 커서 줄)가 GUI 에 없어 숨은 프레임마다
+    // 패널 마지막 줄로 뛰었다.
+    let (mut view, tx, _sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_two_panes_active_right()))).unwrap();
+    tx.send(LinkEvent::Message(Box::new(pane_screen_with_cursor(2, 3, 5)))).unwrap();
+    view.pump_headless();
+    view.report_ime(Some("한"));
+    let row_now = |v: &SessionView| {
+        let canvas = v.composite_for_paint().expect("캔버스가 없다");
+        v.ime_overlay(&canvas).expect("배지가 없다").y
+    };
+    assert_eq!(row_now(&view), 5, "보이는 커서 줄이 아니다");
+    for frame in 0..4 {
+        let msg = if frame % 2 == 0 { pane_screen_hidden_cursor(2) } else { pane_screen_with_cursor(2, 3, 5) };
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        view.pump_headless();
+        assert_eq!(row_now(&view), 5, "프레임 {frame}: 커서가 숨자 배지가 줄을 떠났다(깜빡임)");
+    }
+    // 대조군 — 기억은 **그 패널의 것**이다. 다른 패널이 활성이 되고 그 패널 커서가 숨어
+    // 있으면 남의 줄을 쓰지 않고 셋째 갈래(마지막 줄)로 간다.
+    tx.send(LinkEvent::Message(Box::new(pane_screen_hidden_cursor(2)))).unwrap();
+    tx.send(LinkEvent::Message(Box::new(pane_screen_hidden_cursor(1)))).unwrap();
+    let mut left: serde_json::Value = serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 24, "active": 1,
+        "panes": [
+            {"id": 1, "x": 0, "y": 0, "w": 40, "h": 24, "title": "sh", "active": true},
+            {"id": 2, "x": 41, "y": 0, "w": 39, "h": 24, "title": "sh", "active": false}
+        ]
+    });
+    let left: ServerMessage = serde_json::from_value(left.take()).unwrap();
+    tx.send(LinkEvent::Message(Box::new(left))).unwrap();
+    view.pump_headless();
+    assert_eq!(row_now(&view), 23, "다른 패널의 직전 커서 줄을 빌려 썼다");
+}
+
 #[test]
 fn the_input_state_badge_needs_no_pointer() {
     // `[EN]` 은 **정보**다 — 포인터 없이도 서야 한다. 한/영이라는 사실만 있으면(맥·리눅스는

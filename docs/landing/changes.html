@@ -90,6 +90,12 @@
         <li><span class="pill stable">GUI</span> <strong>터미널 그림 애니메이션을 되풀이 재생할 때 프레임을 다시 풀지 않습니다 (GUI 클라이언트, 베타).</strong>
           kitty 그래픽 애니메이션이 한 바퀴 돌 때마다 같은 프레임을 다시 디코드하던 것을, 한 번 푼 그림을 일정 용량(32MB) 안에서 들고 있다가 그대로 다시 쓰게 했습니다. 서버도 프레임 지우기(<span class="inline-code nb">a=d,d=f</span>)와 기능 질의(<span class="inline-code nb">a=q</span>)에 답하게 됐습니다.</li>
         <li><span class="pill stable">문서</span> <strong>기능별 README 에 남아 있던 «플러그인» 안내를 고쳤습니다.</strong> 없어진 <span class="inline-code nb">:plugins</span> 화면 대신 기능마다 실제로 있는 끄기 설정(<span class="inline-code nb">prompt-history-bar off</span>, <span class="inline-code nb">ime-indicator off</span> 등)을 적었습니다.</li>
+        <li><span class="pill stable">GUI</span> <strong>한/영 배지가 커서가 있는 줄에 머뭅니다 (GUI 클라이언트, 베타).</strong>
+          Claude Code 처럼 화면을 다시 그릴 때마다 커서를 숨겼다 보이는 탭에서, 활성 패널 오른쪽 끝의 한/영 배지가 깜빡이며 윗줄과 아랫줄을 오가던 것을 고쳤습니다.
+          <ul>
+            <li>커서가 잠깐 숨어도 배지는 그 패널의 직전 커서 줄에 남습니다(파이썬 TUI 와 같은 규칙).</li>
+            <li>커서 줄 오른쪽 끝에 글자가 있으면 같은 줄 안에서 왼쪽으로만 비켜섭니다. 위·아래 줄로는 옮기지 않습니다.</li>
+          </ul></li>
         <li><span class="pill stable">탭</span> <strong>about · release-note 탭이 마크다운으로 그려집니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong>
           두 탭의 글을 한정 마크다운(제목 <span class="inline-code nb">#</span>, 목록, <span class="inline-code nb">**굵게**</span>, <span class="inline-code nb">`코드`</span>, 링크, 표, 코드 블록)으로 쓰고, 파이썬 TUI 와 GUI 가 같은 규칙으로 접어 그립니다.
           <ul>
