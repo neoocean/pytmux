@@ -52,6 +52,7 @@ from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     _visual_tab_numbers, _visual_tab_order)
 from .foldview import display_index
 from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual, claude_edit_undo_value,
+                     claude_edit_ctrl_a_value, claude_edit_select_value,
                      config_path_for_write, drag_copy_policy, load_config,
                      normalize_binding_key, set_config_option,
                      textual_key_to_tmux)
@@ -1148,6 +1149,12 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self.claude_edit_keys = bool(config.get("claude_edit_keys", True))
             self.claude_edit_undo_key = claude_edit_undo_value(
                 config.get("claude_edit_undo_key", "off"))
+            # Claude 프롬프트 직접 선택(pytmux-853 · `claude/promptsel.py`) — 기본 copy(고르고 복사만)
+            # · Ctrl+A 는 smart(연달아 두 번째가 전체 선택).
+            self.claude_edit_select = claude_edit_select_value(
+                config.get("claude_edit_select", "copy"))
+            self.claude_edit_ctrl_a = claude_edit_ctrl_a_value(
+                config.get("claude_edit_ctrl_a", "smart"))
             # copy_range 회신(selection)에 쓸 (선택 패널 폭, 첫 줄 시작 열).
             self._copy_unwrap_geom = (0, 0)
             # 마우스 이벤트 진단 로그(원격 SSH 휠 스크롤 미동작 등 환경 의존 문제용).
@@ -2473,6 +2480,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 self.claude_edit_keys = val.lower() in ("on", "true", "1", "yes")
             elif name in ("claude-edit-undo-key", "claude_edit_undo_key"):
                 self.claude_edit_undo_key = claude_edit_undo_value(val)
+            elif name in ("claude-edit-select", "claude_edit_select"):
+                self.claude_edit_select = claude_edit_select_value(val)
+            elif name in ("claude-edit-ctrl-a", "claude_edit_ctrl_a"):
+                self.claude_edit_ctrl_a = claude_edit_ctrl_a_value(val)
             elif name in ("mouse-drag-threshold", "mouse_drag_threshold"):
                 # 드래그 확정 최소 이동(칸). 범위 밖/비숫자는 무시하고 알린다.
                 try:
@@ -2647,6 +2658,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 return "on" if self.claude_edit_keys else "off"
             if key in ("claude-edit-undo-key", "claude_edit_undo_key"):
                 return self.claude_edit_undo_key
+            if key in ("claude-edit-select", "claude_edit_select"):
+                return self.claude_edit_select
+            if key in ("claude-edit-ctrl-a", "claude_edit_ctrl_a"):
+                return self.claude_edit_ctrl_a
             if key in ("mouse-drag-threshold", "mouse_drag_threshold"):
                 return str(self.mouse_drag_threshold)
             if key in ("copy-unwrap", "copy_unwrap"):

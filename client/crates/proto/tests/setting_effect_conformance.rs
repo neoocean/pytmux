@@ -43,6 +43,8 @@ fn values_of(c: &base::Config) -> SettingValues {
         set_clipboard: c.set_clipboard,
         claude_edit_keys: c.claude_edit_keys,
         claude_edit_undo_key: c.claude_edit_undo_key.clone(),
+        claude_edit_select: c.claude_edit_select.clone(),
+        claude_edit_ctrl_a: c.claude_edit_ctrl_a.clone(),
         alt_scroll: c.alt_scroll,
         set_titles: c.set_titles,
         desktop_notify: c.desktop_notify,

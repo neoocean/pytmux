@@ -15,7 +15,8 @@ from rich.style import Style
 from rich.terminal_theme import DEFAULT_TERMINAL_THEME, TerminalTheme
 
 from . import i18n, links, proc
-from .keymap import CLAUDE_EDIT_UNDO_VALUES, DRAG_COPY_VALUES
+from .keymap import (CLAUDE_EDIT_CTRL_A_VALUES, CLAUDE_EDIT_SELECT_VALUES,
+                     CLAUDE_EDIT_UNDO_VALUES, DRAG_COPY_VALUES)
 from .cellwidth import attaches, char_advance, char_cells
 
 def _shell_argv(cmd: str) -> list:
@@ -1405,6 +1406,7 @@ _SET_OPTION_NAMES = (
     "set-titles", "set-titles-string", "tab-bar", "default-path",
     "remote-title", "claude-command", "strip-box-drawing",
     "claude-edit-keys", "claude-edit-undo-key",
+    "claude-edit-select", "claude-edit-ctrl-a",
 )
 
 # `set <옵션> <값>` 의 선택지(enum/bool) — 값 자동완성(ghost)·후보 추천(↑↓)용.
@@ -1428,6 +1430,8 @@ SET_OPTION_CHOICES = {
     "strip-box-drawing": ("on", "off"),
     "claude-edit-keys": ("on", "off"),
     "claude-edit-undo-key": CLAUDE_EDIT_UNDO_VALUES,
+    "claude-edit-select": CLAUDE_EDIT_SELECT_VALUES,
+    "claude-edit-ctrl-a": CLAUDE_EDIT_CTRL_A_VALUES,
 }
 
 COMPLETIONS = [
@@ -1565,6 +1569,13 @@ SETTINGS = [
      "cmd": "set claude-edit-keys", "backend": "config"},
     {"key": "claude-edit-undo-key", "cat": "입력", "type": "enum",
      "choices": list(CLAUDE_EDIT_UNDO_VALUES), "cmd": "set claude-edit-undo-key",
+     "backend": "config"},
+    # Claude 프롬프트 직접 선택(pytmux-853 · claude/promptsel.py).
+    {"key": "claude-edit-select", "cat": "입력", "type": "enum",
+     "choices": list(CLAUDE_EDIT_SELECT_VALUES), "cmd": "set claude-edit-select",
+     "backend": "config"},
+    {"key": "claude-edit-ctrl-a", "cat": "입력", "type": "enum",
+     "choices": list(CLAUDE_EDIT_CTRL_A_VALUES), "cmd": "set claude-edit-ctrl-a",
      "backend": "config"},
     # 동작
     {"key": "default-path", "cat": "동작", "type": "str",

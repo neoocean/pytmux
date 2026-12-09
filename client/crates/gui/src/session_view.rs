@@ -2438,6 +2438,12 @@ impl SessionView {
         //   닫는다**(pytmux-606 ④ · 정본 `on_key` 평소 갈래의 `_close_active_overlay()` 셋과
         //   `_handle_esc_mode` 의 Shift+ESC). 닫았으면 그 키는 거기서 끝난다 — esc 모드에
         //   안 들어가고 패널에 ESC 도 안 간다.
+        // Claude 프롬프트 직접 선택(pytmux-853 · 정본 `clientio.on_key` 평소 갈래 맨 앞의
+        // `prompt_sel_release`): 선택이 서 있는데 선택 문법 밖의 키가 오면 **먼저** 선택을 지우라고
+        // 알리고, 그 키는 아래 평소 길로 간다(Esc → esc 모드 · 글자 → 패널).
+        if self.mode.mode() == InputMode::Normal && self.screens.top().is_none() {
+            self.prompt_sel_release(key, mods);
+        }
         if self.screens.top().is_none()
             && self.overlay_closer(key, mods)
             && let Some(pane) = self.state.active_pane()
@@ -2551,6 +2557,12 @@ impl SessionView {
                 } else {
                     bytes
                 };
+                // Claude 프롬프트 직접 선택(pytmux-853 · 정본 `clientio.on_key` 의 같은 자리): Shift+이동키 ·
+                // 전체 선택 · (선택이 있을 때) Ctrl+C 는 서버 엔진의 걸음으로 간다. 거절되면 서버가 위
+                // `bytes`(종전 바이트)를 그대로 패널에 쓴다.
+                if mode_before == InputMode::Normal && self.prompt_sel_key(key, mods, &bytes) {
+                    return true;
+                }
                 // 사용자가 패널에 직접 친 키는 통째 대체의 확인을 거둔다(pytmux-854 · 정본
                 // `_compose_track_input`) — 적용 직후 Enter 로 제출하면 입력칸이 비는데, 그것을
                 // «잔여»로 알리면 거짓 경보다.
@@ -2581,6 +2593,9 @@ impl SessionView {
             KeyOutcome::Ignored
                 if mode_before == InputMode::Normal && self.active_content_pane().is_none() =>
             {
+                if self.prompt_sel_key(key, mods, &[]) {
+                    return true;
+                }
                 let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
                 if kbd & base::keys::KBD_DISAMBIGUATE == 0 {
                     return false;
@@ -2612,6 +2627,77 @@ impl SessionView {
         let layout = self.state.layout()?;
         let target = layout.popup.as_ref().map_or(layout.active, |p| p.id);
         self.state.claude_edit_ready(target).then_some(to)
+    }
+
+    /// 선택 키가 갈 패널 — 팝업이 떠 있으면 없다(엔진은 트리 패널만 다룬다 · 정본 `promptsel._target`).
+    fn prompt_sel_target(&self) -> Option<i64> {
+        let layout = self.state.layout()?;
+        layout.popup.is_none().then_some(layout.active)
+    }
+
+    /// 그 패널에 서버가 방송한 프롬프트 선택(`psel`)이 서 있나.
+    fn prompt_sel_active(&self, pane: i64) -> bool {
+        self.state
+            .layout()
+            .and_then(|l| l.panes.iter().find(|p| p.id == pane))
+            .is_some_and(|p| !p.psel.is_empty())
+    }
+
+    /// 설정이 켰고 서버가 엔진을 안다(정본 `promptsel._enabled`).
+    fn prompt_sel_enabled(&self) -> bool {
+        base::config::claude_edit_select_value(&self.config.claude_edit_select) != "off"
+            && self.state.server_knows(proto::prompt_sel::CAP)
+    }
+
+    /// 정본 `promptsel.client_release` — 선택 문법 밖의 키면 서버에 선택을 지우라고 알린다(키는 안 먹는다).
+    fn prompt_sel_release(&mut self, key: Key, mods: Mods) {
+        let Some(pane) = self.prompt_sel_target() else {
+            return;
+        };
+        if !self.prompt_sel_active(pane) {
+            return;
+        }
+        let mode = base::config::claude_edit_ctrl_a_value(&self.config.claude_edit_ctrl_a);
+        if self.prompt_sel_enabled() && proto::prompt_sel::motion_for(key, mods, &mode, true).is_some() {
+            return;
+        }
+        self.pending.push(Outgoing::Command(Command::PromptSel {
+            pane,
+            motion: "clear".to_owned(),
+            fallback: None,
+        }));
+    }
+
+    /// 정본 `promptsel.client_key` — 선택 걸음이면 `prompt_sel` 을 보내고 `true`(키를 먹었다).
+    /// `fallback` = 이 키가 종전 길로 보냈을 바이트.
+    fn prompt_sel_key(&mut self, key: Key, mods: Mods, fallback: &[u8]) -> bool {
+        let Some(pane) = self.prompt_sel_target() else {
+            return false;
+        };
+        if !self.prompt_sel_enabled() {
+            return false;
+        }
+        let selecting = self.prompt_sel_active(pane);
+        let mode = base::config::claude_edit_ctrl_a_value(&self.config.claude_edit_ctrl_a);
+        let Some(motion) = proto::prompt_sel::motion_for(key, mods, &mode, selecting) else {
+            return false;
+        };
+        if motion == "copy" {
+            // 프롬프트 글은 앱이 접은 줄바꿈이 없다 — 회신을 펴지 않는다(정본 `_copy_unwrap_geom = (0, 0)`).
+            self.copy_geom = None;
+            self.pending.push(Outgoing::Command(Command::PromptSel { pane, motion, fallback: None }));
+            return true;
+        }
+        if !selecting && !self.state.claude_edit_ready(pane) {
+            return false; // 싼 판정에서 이미 아니다 — 서버를 안 거친다(정본 `pane_prompt_ready`)
+        }
+        self.prompt_verify = None; // 패널로 갈 수도 있는 키다(거절 → fallback) · 정본 `_compose_track_input` 자리
+        self.pending.push(Outgoing::Command(Command::PromptSel {
+            pane,
+            motion,
+            fallback: Some(proto::prompt_sel::fallback_b64(fallback)),
+        }));
+        true
     }
 
     /// 이 키가 오버레이를 **먼저 닫는** 키인가(pytmux-606 ④). 평소 모드는 ESC·백틱·Shift+ESC,
@@ -3558,6 +3644,7 @@ impl SessionView {
         // 위에 클라가 직접 얹는다 — 넓은 글자 뒤 칸도 `put` 이 잡아 준다.
         self.overlay_preedit(&mut canvas);
         self.overlay_selection(&mut canvas);
+        self.overlay_prompt_selection(&mut canvas);
         Some(canvas)
     }
 
@@ -3599,6 +3686,41 @@ impl SessionView {
                         Some([r, g, b]) => {
                             if cell.style.reverse {
                                 // 반전된 칸의 보이는 글자색 = 원래 배경(없으면 캔버스 배경).
+                                let c = cell.style.bg.map_or_else(canvas_bg, convert);
+                                cell.style.fg = Some(CellColor::Rgb { r: c.r, g: c.g, b: c.b });
+                                cell.style.reverse = false;
+                            }
+                            cell.style.bg = Some(CellColor::Rgb { r, g, b });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 서버가 방송한 **Claude 프롬프트 선택**(layout `psel` · pytmux-853)을 칠한다. 칠하는 법은 마우스
+    /// 선택([`overlay_selection`](Self::overlay_selection))과 같다 — 반전, `selection-color` 가 있으면 그
+    /// 배경(정본은 셀 반전 · ⓑ 픽셀 그림의 갈림). 칠하는 **칸 구간**은 정본과 같은 `psel` 그대로다.
+    fn overlay_prompt_selection(&self, canvas: &mut proto::canvas::Canvas) {
+        let Some(layout) = self.state.layout() else {
+            return;
+        };
+        let paint = selection_bg();
+        for pane in &layout.panes {
+            for &(r, x0, x1) in &pane.psel {
+                if r >= pane.h {
+                    continue;
+                }
+                let y = usize::from(pane.y) + usize::from(r);
+                for c in x0..x1.min(pane.w) {
+                    let x = usize::from(pane.x) + usize::from(c);
+                    let Some(cell) = canvas.cell_mut(x, y) else {
+                        continue;
+                    };
+                    match paint {
+                        None => cell.style.reverse = !cell.style.reverse,
+                        Some([r, g, b]) => {
+                            if cell.style.reverse {
                                 let c = cell.style.bg.map_or_else(canvas_bg, convert);
                                 cell.style.fg = Some(CellColor::Rgb { r: c.r, g: c.g, b: c.b });
                                 cell.style.reverse = false;
@@ -11904,6 +12026,8 @@ impl SessionView {
             set_clipboard: self.config.set_clipboard,
             claude_edit_keys: self.config.claude_edit_keys,
             claude_edit_undo_key: self.config.claude_edit_undo_key.clone(),
+            claude_edit_select: self.config.claude_edit_select.clone(),
+            claude_edit_ctrl_a: self.config.claude_edit_ctrl_a.clone(),
             alt_scroll: self.config.alt_scroll,
             set_titles: self.config.set_titles,
             desktop_notify: self.config.desktop_notify,

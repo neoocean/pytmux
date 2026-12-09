@@ -44,6 +44,8 @@ pub static SET_OPTION_CHOICES: &[(&str, &[&str])] = &[
     ("strip-box-drawing", &["on", "off"]),
     ("claude-edit-keys", &["on", "off"]),
     ("claude-edit-undo-key", &["off", "ctrl+z"]),
+    ("claude-edit-select", &["off", "copy", "on"]),
+    ("claude-edit-ctrl-a", &["line", "smart", "select-all"]),
 ];
 
 /// 후보 한 줄의 부류 — 줄 옆에 흐리게 적는 말(정본 `screen.arg_recent`·`screen.arg_choice`).

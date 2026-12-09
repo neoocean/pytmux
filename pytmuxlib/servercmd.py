@@ -631,6 +631,14 @@ class ServerCmdMixin:
             resp["_req_token"] = msg["_req_token"]
         await self._send_to(client, resp)
 
+    # Claude 프롬프트 직접 선택(pytmux-853 · `claude/promptsel.py`) — 키 걸음 하나. 엔진이 자식에 이동
+    # 키를 쓰고 layout `psel` 을 방송하거나(바뀌었을 때만 `_broadcast_session`), 거절이면 클라가 실어 온
+    # 종전 바이트를 입력 길 그대로 보낸다. 복사는 요청 클라에만 `selection` 으로 회신한다.
+    @_cmd("prompt_sel", HANDLED)
+    async def _cmd_prompt_sel(self, client, sess, msg):
+        await _fio.server_prompt_sel(self, client, sess, msg.get("motion"), msg.get("pane"),
+                                     msg.get("fallback"), msg.get("_req_token"))
+
     @_cmd("pipe_pane", HANDLED)
     async def _cmd_pipe_pane(self, client, sess, msg):
         self.pipe_pane(sess, str(msg.get("cmd", "")))

@@ -251,6 +251,35 @@ def claude_edit_key(app, event):
         return None
 
 
+def prompt_sel_release(app, event):
+    """Claude 프롬프트 직접 선택(pytmux-853) — normal 모드 키의 맨 앞: 선택이 서 있는데 선택 문법 밖의
+    키면 선택을 지우라고 서버에 알린다(키는 그대로 평소 길). 실패는 조용히(키를 잃으면 안 된다)."""
+    try:
+        from .claude.promptsel import client_release
+        client_release(app, event)
+    except Exception:
+        pass
+
+
+def prompt_sel_key(app, event, fallback) -> bool:
+    """Claude 프롬프트 직접 선택(pytmux-853) — 패널로 보내기 직전: 선택 걸음이면 서버로 보내고 True.
+    실패는 False(= 종전 바이트 그대로)."""
+    try:
+        from .claude.promptsel import client_key
+        return bool(client_key(app, event, fallback))
+    except Exception:
+        return False
+
+
+def prompt_sel_paint(app, cells, W, H):
+    """layout `psel`(서버가 방송한 프롬프트 선택)을 합성 캔버스에 반전으로 칠한다(pytmux-853)."""
+    try:
+        from .claude.promptsel import paint
+        paint(app, cells, W, H)
+    except Exception:
+        pass
+
+
 def input_badge(app):
     """글자를 받는 판의 입력줄 오른쪽 배지 `(문구, 의미색)` 또는 None. 실패는 None."""
     try:

@@ -1,0 +1,728 @@
+"""Claude 프롬프트 직접 선택 — M1(pytmux-853): 서버 PromptEdit 엔진 뼈대 · Shift 선택 · 전체 선택 ·
+하이라이트 방송(`psel`) · 선택 복사. **편집 합성은 없다**(삭제·대체는 M2 = pytmux-855).
+
+# 왜 서버에 있나 (검토 `pytmux/claude-prompt-inline-edit-feasibility-2026-12-09` §5.1)
+
+로직이 한 벌이라 정본·GUI 가 갈릴 수 없고, 합성 키와 사용자 타이핑의 차례를 지킬 수 있는 곳이 서버뿐이며,
+화면을 가장 먼저 보는 곳이라 정착 판정이 싸다. 두 클라가 맞출 것은 **키 → 걸음 이름**(스펙
+`pytmuxlib/spec/claude_prompt_sel.json`)과 **칠하기**(layout 패널 칸 `psel`)뿐이다.
+
+# 선택의 모형 (§5.3)
+
+선택 = (앵커, 자식의 실커서). Shift+이동키를 받으면 서버는 **자식의 진짜 커서를 옮기고**(자식이 아는 키로)
+앵커만 기억한다 — 선택의 머리는 언제나 자식의 하드웨어 커서다. 그래서 머리는 엔진이 **예측하지 않고**
+매번 정착한 화면에서 **다시 읽는다**(`_on_screen` 의 재판독). 단어 경계도 Claude 가 정한다.
+
+실측(`pytmux/claude-prompt-edit-keys-measurement-2026-12-09` · Claude v2.1.337)이 정한 것:
+- Claude 에는 선택이 없다 — Shift+←/→/Home/End 는 그냥 커서를 옮긴다. 우리는 Shift 없는 키를 보낸다.
+- ☠ **Shift+↑/↓ 는 effort 단계를 바꾼다.** 그래서 up/down 은 ↑↓ 를 **절대 안 보내고** 셀 지도로 환산한
+  ←/→ k 회다(첫 줄의 ↑ = 처음 · 끝 줄의 ↓ = 끝). 선택 중에는 그 키가 어떤 길로도 패널에 새지 않는다 —
+  못 읽는 틈에 온 것은 줄에 세워 두고(`queue`), 끝내 못 읽으면 버린다.
+- Ctrl+A/E 는 **현재 논리 줄**의 처음/끝이다(Shift+Home/End 의 목적지).
+- ←/→ 는 자소 묶음 하나씩이다(셀 지도의 묶음과 같은 단위).
+
+# 좌표 — «정규 인덱스»
+
+긁기(`claude_input_map`)는 **커서 줄만** 줄 끝 공백을 커서까지 되살리고 다른 줄의 줄 끝 공백은 잃는다.
+그래서 커서가 줄을 옮기면 같은 글자의 묶음 인덱스가 밀린다. 엔진은 앵커·머리를 **줄마다 끝 공백을 뗀
+글의 인덱스**(정규 인덱스)로 든다 — 커서를 옮겨도 변하지 않는 좌표다. 대가: 앵커가 줄 끝 공백 안에 서면
+그 줄 끝으로 당겨지고, 복사한 글에서 줄 끝 공백이 빠진다(검토 §5.2 의 알려진 손실).
+절대 목적지(처음·끝·전체·위아래)는 보이지 않는 공백 때문에 모자라게 갈 수 있으므로 정착 뒤 머리가 목적지가
+아니면 남은 만큼 다시 보낸다(`RETRY_MAX` 번까지 — 폐루프).
+
+# 엔진은 순수 함수다 — `step(state, event) -> (state, actions)`
+
+사건: `("motion", 이름, View, now)` · `("screen", View, now)`(서버 flush 틱마다 — 화면 출력 사건이자 타이머) ·
+`("input",)`(사용자가 그 패널에 직접 친 입력 — 선택을 지운다).
+행동: `("send", bytes)` · `("psel", 셀 구간)` · `("pass",)`(클라가 실어 보낸 종전 바이트를 그대로 —
+옛 동작) · `("notice", 사유)` · `("copy", 글)`.
+
+# 켜지는 조건(§5.8) — 하나라도 거짓이면 **종전 통과**(`pass`)하고 상태줄에 사유를 한 번 말한다
+
+클라가 거른다: ⑥ 서버가 `prompt_edit` 을 광고했다 · ⑦ normal 모드 · 설정 `claude-edit-select` 가 off 가 아님 ·
+① Claude 패널 · ③ 입력박스를 찾았다(작성창 인계와 같은 판정 — `editkeys.pane_prompt_ready`).
+서버가 다시 잰다(`View`): ① `_claude` 상태 · ② 선택 메뉴 없음 · ③ 박스 + 커서 · ④ lossy 없음 ·
+⑤ vim 모드 아님 · 글이 비지 않음 · 입력 동기화 아님.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import time
+from dataclasses import dataclass, replace
+from typing import Optional
+
+_SPEC_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "spec", "claude_prompt_sel.json")
+with open(_SPEC_PATH, encoding="utf-8") as _fp:
+    SPEC = json.load(_fp)
+
+#: 서버 능력 낱말(`server_caps` 의 caps · `pytmuxlib/spec/server_caps.json`). 클라는 이것을 물어
+#: 없으면(옛 서버) 키를 종전대로 패널로 보낸다 — Shift+→ 가 «아무 일도 안 하는 키» 가 되지 않게.
+CAP = SPEC["cap"]
+#: 명령 이름(`servercmd._CMD_TABLE`).
+ACTION = "prompt_sel"
+SELECT_SETTING = SPEC["settings"]["select"]["name"]
+SELECT_VALUES = tuple(SPEC["settings"]["select"]["values"])
+SELECT_DEFAULT = SPEC["settings"]["select"]["default"]
+CTRL_A_SETTING = SPEC["settings"]["ctrl_a"]["name"]
+CTRL_A_VALUES = tuple(SPEC["settings"]["ctrl_a"]["values"])
+CTRL_A_DEFAULT = SPEC["settings"]["ctrl_a"]["default"]
+
+#: 키 이름(정본 표기) → 걸음.
+KEY_MOTIONS = {r["key"]: r["motion"] for r in SPEC["keys"]}
+#: 걸음 → 자식에 보내는 바이트(left/right 는 k 회 합성의 낱알이기도 하다).
+MOTION_BYTES = {k: v.encode("latin-1") for k, v in SPEC["motion_bytes"].items()}
+#: 클라가 보낼 수 있는 걸음 전부(서버가 모르는 이름은 버린다).
+MOTIONS = frozenset(set(KEY_MOTIONS.values()) | {"select_all", "ctrl_a", "copy", "clear"})
+_RELATIVE = ("left", "right", "word_left", "word_right", "line_start", "line_end")
+_ABSOLUTE = ("up", "down", "start", "end", "select_all")
+
+SETTLE_MAX = 0.25     # 보낸 걸음이 화면에 안 나타나도 이만큼 뒤엔 정착으로 본다(가장자리 · 무반응)
+LOST_MAX = 1.0        # 선택 중 화면을 이만큼 못 읽으면(대화상자·재그림이 길다) 선택을 푼다
+QUEUE_MAX = 64        # 정착을 기다리는 동안 세워 둘 걸음 수
+ARROW_BATCH = 400     # 한 번에 보낼 ←/→ 상한(나머지는 다음 바퀴)
+RETRY_MAX = 8         # 절대 목적지를 못 맞췄을 때 다시 보내는 바퀴 수
+
+
+def select_value(value) -> str:
+    """`claude-edit-select` 정규화. 모르는 값은 **기본(copy)** 이 아니라 `off` — 오타 하나로 키의 뜻이
+    바뀌면 안 된다(`claude_edit_undo_value` 와 같은 규칙). bool 꼴(`on`/`off`)은 그대로 낱말이다."""
+    v = str(value if value is not None else "").strip().lower()
+    return v if v in SELECT_VALUES else "off"
+
+
+def ctrl_a_value(value) -> str:
+    """`claude-edit-ctrl-a` 정규화. 모르는 값은 `line`(= Ctrl+A 의 종전 뜻)."""
+    v = str(value if value is not None else "").strip().lower()
+    return v if v in CTRL_A_VALUES else "line"
+
+
+# ───────────────────────────── 순수 엔진 ─────────────────────────────
+
+@dataclass(frozen=True)
+class View:
+    """한 순간의 패널 — 긁기(`claude_input_map` 의 `InputMap` 또는 None) + 그 밖의 막힘 사유 +
+    하드웨어 커서 셀(위아래 걸음의 열)."""
+    imap: object = None
+    blocked: Optional[str] = None
+    cursor_xy: Optional[tuple] = None
+
+
+@dataclass(frozen=True)
+class Sel:
+    """패널 하나의 선택 상태. 비어 있으면(`Sel()`) 아무 일도 없다."""
+    anchor: Optional[int] = None      # 정규 인덱스(None = 선택 없음)
+    text: Optional[str] = None        # 앵커를 놓을 때의 정규 글 — 바뀌면 선택을 푼다
+    head: Optional[int] = None        # 마지막으로 **다시 읽은** 머리(정규 인덱스)
+    psel: tuple = ()                  # 지금 방송한 셀 구간 ((행, 열0, 열1), …)
+    wait: Optional[tuple] = None      # (마감, 보내기 전 커서(원 인덱스), 기대 커서(원)|None, 목표(정규)|None, 바퀴)
+    queue: tuple = ()                 # 정착을 기다리는 동안 온 걸음
+    armed: bool = False               # smart Ctrl+A: 직전 입력이 통과시킨 Ctrl+A 였다
+    lost: Optional[float] = None      # 선택 중 화면을 못 읽기 시작한 시각
+
+    @property
+    def active(self) -> bool:
+        return (self.anchor is not None or self.wait is not None or bool(self.queue)
+                or self.armed or bool(self.psel))
+
+
+class _Norm:
+    """긁기 하나의 정규 좌표 — 줄마다 끝 공백 묶음을 뗀 묶음 목록과 원 ↔ 정규 인덱스 다리."""
+
+    def __init__(self, imap):
+        cl, ce = imap.clusters, imap.cells
+        drop = [False] * len(cl)
+        line = []
+        for i, c in enumerate(list(cl) + ["\n"]):
+            if c == "\n":
+                for j in reversed(line):
+                    if cl[j] == " ":
+                        drop[j] = True
+                    else:
+                        break
+                line = []
+            else:
+                line.append(i)
+        self.raw_n = len(cl)
+        self.keep = [i for i in range(len(cl)) if not drop[i]]
+        self.clusters = [cl[i] for i in self.keep]
+        self.cells = [ce[i] for i in self.keep]
+        self.text = "".join(self.clusters)
+        # 원 인덱스 → 정규 인덱스(떼어 낸 공백 자리는 그 줄 끝 = 그 앞에 남은 묶음 수).
+        to_norm, k = [], 0
+        for i in range(len(cl)):
+            to_norm.append(k)
+            if not drop[i]:
+                k += 1
+        to_norm.append(k)
+        self._to_norm = to_norm
+        self.n = len(self.keep)
+
+    def norm(self, raw):
+        if raw is None:
+            return None
+        return self._to_norm[max(0, min(raw, self.raw_n))]
+
+    def raw(self, n):
+        """정규 → 원. 끝(n == 길이)은 원 끝(커서 줄의 되살린 공백까지)이다."""
+        return self.keep[n] if 0 <= n < self.n else self.raw_n
+
+    def pos_cell(self, p):
+        """정규 위치 p(0…n)의 (행, 열) — 위치 p 는 묶음 p 앞이다."""
+        if p < self.n:
+            r, c, _w = self.cells[p]
+            return r, c
+        if not self.n:
+            return None
+        r, c, w = self.cells[-1]
+        if self.clusters[-1] == "\n":
+            return r + 1, self.cells[0][1]       # 빈 끝 줄 — 정렬 열(첫 묶음의 열)
+        return r, c + w
+
+
+def normalized_text(text) -> str:
+    """정규 글 — 줄마다 끝 공백을 뗀다(선택을 놓은 뒤 «글이 바뀌었나» 를 커서 위치와 무관하게 잰다)."""
+    return "\n".join(ln.rstrip(" ") for ln in (text or "").split("\n"))
+
+
+def refusal(view: View) -> Optional[str]:
+    """선택 걸음을 받을 수 없는 사유(받을 수 있으면 None). 차례는 싼 것·큰 것부터."""
+    if view.blocked:
+        return view.blocked
+    im = view.imap
+    if im is None or im.text is None:
+        return "no_box"
+    if im.lossy:
+        return sorted(im.lossy)[0]
+    if im.text == "":
+        return "empty"
+    if im.cursor is None:
+        return "cursor_off"
+    return None
+
+
+def psel_cells(nm: _Norm, lo: int, hi: int) -> tuple:
+    """정규 구간 [lo, hi) → 칠할 셀 구간 `((행, 열0, 열1), …)`(열1 은 배타). 폭 0(개행)은 안 칠한다.
+    같은 행에서 이어진 칸은 한 구간으로 합친다."""
+    out = []
+    for r, c, w in nm.cells[lo:hi]:
+        if w <= 0:
+            continue
+        if out and out[-1][0] == r and out[-1][2] == c:
+            out[-1] = (r, out[-1][1], c + w)
+        else:
+            out.append((r, c, c + w))
+    return tuple(out)
+
+
+def _vertical(nm: _Norm, head: int, cursor_xy, step: int) -> int:
+    """위(-1)/아래(+1) 걸음의 목적지(정규 위치). 윗/아랫 시각 줄에서 같은 열(없으면 그 줄 끝 쪽)
+    — 첫 줄에서 위 = 0, 끝 줄에서 아래 = 끝."""
+    cell = nm.pos_cell(head)
+    if cell is None:
+        return head
+    row, col = cell
+    if cursor_xy is not None and cursor_xy[1] == row and cursor_xy[0] is not None:
+        col = cursor_xy[0]
+    rows = {}
+    for p in range(nm.n + 1):
+        pc = nm.pos_cell(p)
+        if pc is not None:
+            rows.setdefault(pc[0], []).append((pc[1], p))
+    cand = sorted(r for r in rows if (r < row if step < 0 else r > row))
+    if not cand:
+        return 0 if step < 0 else nm.n
+    target_row = cand[-1] if step < 0 else cand[0]
+    spots = sorted(rows[target_row])
+    left = [p for c, p in spots if c <= col]
+    return left[-1] if left else spots[0][1]
+
+
+def _arrows(k: int) -> bytes:
+    k = max(-ARROW_BATCH, min(ARROW_BATCH, k))
+    return MOTION_BYTES["left"] * (-k) if k < 0 else MOTION_BYTES["right"] * k
+
+
+def _clear(st: Sel):
+    acts = [("psel", ())] if st.psel else []
+    return Sel(), acts
+
+
+def _readable(view: View) -> bool:
+    """박스를 믿고 읽을 수 있나(글이 비었는지는 묻지 않는다 — 빈 글은 «글이 바뀌었다» 의 한 꼴이다)."""
+    im = view.imap
+    return (view.blocked is None and im is not None and im.text is not None
+            and not im.lossy and im.cursor is not None)
+
+
+def _start_motion(st: Sel, motion: str, view: View, now: float):
+    """정착해 있고 읽을 수 있는 화면에서 걸음 하나를 시작한다."""
+    im = view.imap
+    nm = _Norm(im)
+    cur = im.cursor
+    head = nm.norm(cur)
+    acts = []
+    if st.anchor is None or st.text != nm.text:
+        anchor = 0 if motion == "select_all" else head
+        st = Sel(anchor=anchor, text=nm.text, head=head, psel=st.psel)
+    elif motion == "select_all":
+        st = replace(st, anchor=0)
+    st = replace(st, head=head, armed=False)
+    data, expect, target = b"", None, None
+    if motion in ("left", "right"):
+        step = -1 if motion == "left" else 1
+        if 0 <= cur + step <= im_len(im):
+            data, expect = MOTION_BYTES[motion], cur + step
+    elif motion in ("word_left", "line_start"):
+        if cur > 0:
+            data = MOTION_BYTES[motion]
+    elif motion in ("word_right", "line_end"):
+        if cur < im_len(im):
+            data = MOTION_BYTES[motion]
+    else:
+        if motion == "up":
+            target = _vertical(nm, head, view.cursor_xy, -1)
+        elif motion == "down":
+            target = _vertical(nm, head, view.cursor_xy, +1)
+        elif motion == "start":
+            target = 0
+        else:                                   # end · select_all
+            target = nm.n
+        k = nm.raw(target) - cur
+        if k:
+            data = _arrows(k)
+            expect = cur + max(-ARROW_BATCH, min(ARROW_BATCH, k))
+    if data:
+        acts.append(("send", data))
+        st = replace(st, wait=(now + SETTLE_MAX, cur, expect, target, 0))
+    cells = psel_cells(nm, min(st.anchor, head), max(st.anchor, head))
+    if cells != st.psel:
+        st = replace(st, psel=cells)
+        acts.append(("psel", cells))
+    return st, acts
+
+
+def im_len(im) -> int:
+    return len(im.clusters)
+
+
+def _on_motion(st: Sel, motion: str, view: View, now: float):
+    if motion == "clear":
+        return _clear(st)
+    if motion == "copy":
+        if st.anchor is None or st.head is None:
+            return st, []                      # 선택이 없으면 아무것도 안 한다(^C 를 대신 보내지 않는다)
+        if view.imap is not None and view.imap.text is not None:
+            nm = _Norm(view.imap)
+            if nm.text == st.text:
+                lo, hi = min(st.anchor, st.head), max(st.anchor, st.head)
+                return st, [("copy", "".join(nm.clusters[lo:hi]))]
+        lo, hi = min(st.anchor, st.head), max(st.anchor, st.head)
+        return st, [("copy", st.text[lo:hi])] if st.text is not None else []
+    selecting = st.anchor is not None
+    if motion == "ctrl_a":
+        if not (selecting or st.armed):
+            # smart 의 첫 Ctrl+A = Claude 본래 뜻(줄 처음) 그대로. 연달아 두 번째가 전체 선택이다.
+            return Sel(armed=refusal(view) is None), [("pass",)]
+        motion = "select_all"
+    if st.wait is not None or (selecting and not _readable(view)):
+        # 정착을 기다리는 중 · 선택 중인데 화면을 잠깐 못 읽음 — 세워 둔다. ⛔ 여기서 `pass` 하지
+        # 않는다: 선택 중에 Shift+↑/↓ 가 패널로 새면 effort 가 바뀐다.
+        if len(st.queue) < QUEUE_MAX:
+            st = replace(st, queue=st.queue + (motion,))
+        return st, []
+    why = refusal(view)
+    if why is not None:
+        st2, acts = _clear(st)
+        if selecting:
+            # 선택이 서 있던 키(글이 비었다 = 제출됨 등) — 선택을 풀 뿐 키는 패널로 안 보낸다.
+            # 선택을 늘리려던 Shift+↓ 가 effort 를 바꾸면 안 된다.
+            return st2, acts + [("notice", why)]
+        return st2, acts + [("pass",), ("notice", why)]
+    return _start_motion(st, motion, view, now)
+
+
+def _on_screen(st: Sel, view: View, now: float):
+    if not st.active or (st.anchor is None and st.wait is None and not st.queue):
+        return st, []
+    if not _readable(view):
+        lost = st.lost if st.lost is not None else now
+        if now - lost > LOST_MAX:
+            return _clear(st)
+        return replace(st, lost=lost), []
+    st = replace(st, lost=None)
+    im = view.imap
+    nm = _Norm(im)
+    if st.text is not None and nm.text != st.text:
+        return _clear(st)                       # 제출됨 · 다른 클라가 침 · 히스토리 — 글이 바뀌었다
+    acts = []
+    cur = im.cursor
+    head = nm.norm(cur)                         # ★ 재판독 — 머리는 언제나 지금 화면의 커서다
+    if st.wait is not None:
+        deadline, before, expect, target, rounds = st.wait
+        settled = (cur == expect) if expect is not None else (cur != before)
+        if not settled and now < deadline:
+            return st, []
+        st = replace(st, wait=None)
+        if target is not None and head != target and rounds < RETRY_MAX:
+            k = nm.raw(target) - cur
+            if k:
+                acts.append(("send", _arrows(k)))
+                st = replace(st, wait=(now + SETTLE_MAX, cur,
+                                       cur + max(-ARROW_BATCH, min(ARROW_BATCH, k)),
+                                       target, rounds + 1))
+    st = replace(st, head=head)
+    if st.anchor is not None:
+        cells = psel_cells(nm, min(st.anchor, head), max(st.anchor, head))
+        if cells != st.psel:
+            st = replace(st, psel=cells)
+            acts.append(("psel", cells))
+    if st.wait is None and st.queue:
+        nxt, rest = st.queue[0], st.queue[1:]
+        st, more = _on_motion(replace(st, queue=()), nxt, view, now)
+        st = replace(st, queue=st.queue + rest)
+        acts.extend(more)
+    return st, acts
+
+
+def step(state: Sel, event):
+    """엔진 걸음 하나 — 순수 함수. `(새 상태, 행동 목록)` 을 돌려준다(모듈 문서)."""
+    kind = event[0]
+    if kind == "motion":
+        _k, motion, view, now = event
+        if motion not in MOTIONS:
+            return state, []
+        return _on_motion(state, motion, view, now)
+    if kind == "screen":
+        _k, view, now = event
+        return _on_screen(state, view, now)
+    if kind == "input":
+        if not state.active:
+            return state, []
+        return _clear(state)
+    return state, []
+
+
+# ───────────────────────────── 서버 접착 ─────────────────────────────
+
+# vim 모드 표시(`-- INSERT --` 류)가 화면 아래쪽에 한 번이라도 보인 패널은 선택 흉내를 끈다(§5.8 ⑤ ·
+# M4 = pytmux-860 이 Claude 자체 VISUAL 로 번역할 때까지). 아래 몇 줄만 본다 — 대화 내역에 그 글이
+# 있다고 영영 꺼지면 안 된다.
+_VIM_RE = re.compile(r"^\s*-- (?:INSERT|NORMAL|VISUAL(?: LINE| BLOCK)?) --")
+_VIM_TAIL = 4
+
+#: 거절 사유 → 알림 키(정본 i18n `ccmsg.psel_*` · GUI 는 한국어 원문이 키다 — `en_server.rs`).
+NOTICE_KEYS = {
+    "placeholder": "lossy", "clipped": "lossy", "no_box": "lossy", "cursor_off": "lossy",
+    "tab": "lossy", "empty": "empty", "vim": "vim", "not_prompt": "not_prompt", "sync": "sync",
+}
+NOTICE_KO = {
+    "lossy": "입력박스를 정확히 읽을 수 없어(붙여넣기 자리표시자·넘친 입력·커서 밖 등) 직접 선택을 "
+             "쓸 수 없습니다 — esc Ins 작성창에서 고치세요",
+    "empty": "프롬프트가 비어 있어 고를 글이 없습니다",
+    "vim": "vim 모드에서는 직접 선택을 쓰지 않습니다 — Claude 의 v 선택을 쓰세요",
+    "not_prompt": "Claude 가 프롬프트 입력 상태가 아니라(대화상자·메뉴) 직접 선택을 쓸 수 없습니다",
+    "sync": "입력 동기화 중에는 직접 선택을 쓸 수 없습니다",
+}
+
+
+def server_view(server, p, win=None) -> View:
+    """서버 패널 하나의 `View` — 판정 재료를 전부 서버 격자에서 읽는다."""
+    from .editkeys import menu_near_box
+    from .servermixin import screen_text
+    blocked = None
+    if win is not None and getattr(win, "sync", False):
+        blocked = "sync"
+    elif not getattr(p, "_claude", None):
+        blocked = "not_prompt"
+    try:
+        lines = screen_text(p.screen).split("\n")
+    except Exception:
+        return View(None, blocked or "not_prompt")
+    if blocked is None:
+        # 클라의 싼 판정(`pane_prompt_ready` → `editkeys.prompt_ready`)과 같은 규칙 — 선택 메뉴는
+        # 입력 구획 곁에 있을 때만 막는다(pytmux-851 후속). 구획을 못 찾으면 화면 어디든 메뉴가
+        # 보이면 막는다(보수 쪽 — 종전 `menu_on_screen` 과 같다).
+        from .claude import _CHOICE_RE, claude_input_region
+        region = claude_input_region(lines, p.screen.cursor.y)
+        if (menu_near_box(lines, region) if region is not None
+                else any(_CHOICE_RE.search(ln) for ln in lines)):
+            blocked = "not_prompt"
+    if any(_VIM_RE.match(ln) for ln in lines[-_VIM_TAIL:]):
+        p._psel_vim = True
+    if blocked is None and getattr(p, "_psel_vim", False):
+        blocked = "vim"
+    imap = server._claude_composer_map(p)
+    cur = p.screen.cursor
+    xy = (None if getattr(cur, "hidden", False) else cur.x, cur.y)
+    return View(imap, blocked, xy)
+
+
+def put_psel(msg: dict, pane) -> None:
+    """layout 의 패널 항목에 `psel` 칸을 싣는다 — **비어 있으면 칸이 없다**(옛 서버와 바이트 동일 ·
+    옛 클라는 모르는 칸을 무시). 값 = `[[행, 열0, 열1], …]`(패널 내용 좌표 · 열1 배타)."""
+    cells = getattr(pane, "_psel_cells", ())
+    if cells:
+        msg["psel"] = [list(c) for c in cells]
+
+
+def _write(server, p, data: bytes) -> None:
+    """합성 걸음을 자식에 쓴다 — 사용자 입력 길(`_handle_input`)을 **안** 지난다(그 길의 훅이 선택을
+    지운다). 스크롤백 보기 복귀와 에코 빠른 길 창은 사용자 입력과 같이 한다."""
+    try:
+        server._reset_view(p)
+    except Exception:
+        pass
+    try:
+        if p.pty is not None:
+            p.pty.write(data)
+            p._input_at = time.monotonic()
+    except OSError:
+        pass
+
+
+def _set_cells(server, p, cells) -> bool:
+    if tuple(getattr(p, "_psel_cells", ())) == tuple(cells):
+        return False
+    p._psel_cells = tuple(cells)
+    return True
+
+
+def _broadcast(server, p) -> None:
+    sess = server._session_of_pane(p)
+    if sess is not None:
+        server._broadcast_session(sess)
+
+
+async def _passthrough(server, client, pid, fallback) -> None:
+    """거절 — 클라가 실어 보낸 **종전 바이트**를 사용자 입력 길 그대로 보낸다(`serverio` 의 `input`
+    갈래와 같은 차례: 원격 보기면 상류로, 아니면 `_handle_input`). 그래서 옛 동작과 한 바이트도
+    다르지 않다(입력 동기화·exit! 필터·프롬프트 추적까지)."""
+    if not isinstance(fallback, str) or not fallback:
+        return
+    inp = {"t": "input", "data": fallback, "pane": pid}
+    if getattr(client, "remote_view", None) and server.remote_relay(client, inp):
+        return
+    client.last_active = time.monotonic()
+    server._handle_input(client, inp)
+    try:
+        await server._remirror_if_size_changed(client.session)
+    except Exception:
+        server._log_error("prompt_sel(remirror)")
+
+
+async def server_prompt_sel(server, client, sess, motion, pid, fallback, req_token=None) -> None:
+    """`prompt_sel {motion, pane, fallback}` — `servercmd._CMD_TABLE` 의 줄(HANDLED ·
+    `featurecalls_io.server_prompt_sel` 을 지나 온다)."""
+    if motion not in MOTIONS:
+        return
+    win = sess.active_window if sess else None
+    p = None
+    if not getattr(client, "remote_view", None) and win is not None \
+            and server._popup_pane_for(sess, pid) is None:
+        p = win.pane_by_id(pid)
+    if p is None or getattr(p, "content", None) is not None:
+        # 원격 보기 · 팝업 · 없는 패널 — 엔진은 로컬 트리 패널만 다룬다. 걸음이 아닌 것(clear·copy)은
+        # 할 일이 없고, 키 걸음은 종전 바이트로.
+        if motion not in ("clear", "copy"):
+            await _passthrough(server, client, pid, fallback)
+        return
+    st = getattr(p, "_psel", None) or Sel()
+    view = server_view(server, p, win) if motion != "clear" else View()
+    st, acts = step(st, ("motion", motion, view, time.monotonic()))
+    # `pass` 를 **먼저** 한다 — 그 길의 입력 훅(`server_input`)이 패널 상태를 지우므로, 새 상태(예:
+    # smart Ctrl+A 의 armed)는 그 뒤에 얹는다.
+    if any(a[0] == "pass" for a in acts):
+        await _passthrough(server, client, pid, fallback)
+    p._psel = st
+    changed = False
+    for a in acts:
+        kind = a[0]
+        if kind == "send":
+            _write(server, p, a[1])
+        elif kind == "psel":
+            changed |= _set_cells(server, p, a[1])
+        elif kind == "notice":
+            await _notice_once(server, client, p, a[1])
+        elif kind == "copy":
+            resp = {"t": "selection", "text": a[1]}
+            if req_token is not None:
+                resp["_req_token"] = req_token
+            await server._send_to(client, resp)
+    if st.anchor is not None:
+        p._psel_noticed = set()          # 선택이 섰다 — 다음 거절은 다시 한 번 말한다
+    if changed:
+        server._broadcast_session(sess)
+
+
+async def _notice_once(server, client, p, why) -> None:
+    group = NOTICE_KEYS.get(why, "lossy")
+    said = getattr(p, "_psel_noticed", None)
+    if said is None:
+        said = p._psel_noticed = set()
+    if group in said:
+        return
+    said.add(group)
+    note = server._notice_msg(f"ccmsg.psel_{group}", NOTICE_KO[group], severity="info")
+    await server._send_to(client, note)
+
+
+def server_tick(server, sess) -> None:
+    """flush 틱마다(`claude.server_scan`) — 선택 상태가 있는 패널만 화면을 다시 읽어 엔진에 먹인다.
+    정착 판정·재판독·마감(타이머)이 전부 이 한 사건이다."""
+    now = time.monotonic()
+    for t in sess.tabs:
+        w = t.window
+        for p in w.panes():
+            st = getattr(p, "_psel", None)
+            if st is None or not (st.anchor is not None or st.wait is not None or st.queue):
+                continue
+            seq = getattr(p, "_feed_seq", None)
+            if (seq == getattr(p, "_psel_seq", object()) and st.wait is None
+                    and st.lost is None and not st.queue):
+                continue                    # 화면이 그대로고 기다릴 것도 없다
+            p._psel_seq = seq
+            st2, acts = step(st, ("screen", server_view(server, p, w), now))
+            p._psel = st2
+            changed = False
+            for a in acts:
+                if a[0] == "send":
+                    _write(server, p, a[1])
+                elif a[0] == "psel":
+                    changed |= _set_cells(server, p, a[1])
+            if changed:
+                server._broadcast_session(sess)
+
+
+def server_input(server, pane) -> None:
+    """사용자가 그 패널에 직접 친 입력·붙여넣기 — 선택을 지운다(§5.3 «선택 해제»: 다른 클라가 쳐도)."""
+    st = getattr(pane, "_psel", None)
+    if st is None or not st.active:
+        return
+    pane._psel, _acts = step(st, ("input",))
+    if _set_cells(server, pane, ()):
+        _broadcast(server, pane)
+
+
+# ───────────────────────────── 클라 접착(정본) ─────────────────────────────
+
+def motion_for(key: str, ctrl_a_mode: str, selecting: bool) -> Optional[str]:
+    """정본 키 이름 → 걸음(아니면 None). Ctrl+C 는 선택이 있을 때만 걸음이다."""
+    m = KEY_MOTIONS.get(key)
+    if m is not None:
+        return m
+    if key == SPEC["ctrl_a"]["key"]:
+        return SPEC["ctrl_a"].get(ctrl_a_mode)
+    if key == SPEC["copy"]["key"] and selecting:
+        return SPEC["copy"]["motion"]
+    return None
+
+
+def valid_psel(raw, w=None, h=None) -> tuple:
+    """layout 의 `psel` 칸을 믿을 수 있는 모양으로 — 정수 셋 `[행, 열0, 열1]`(열0 < 열1)만, 패널 크기가
+    주어지면 그 안으로 자른다. 모양이 틀린 줄은 버린다(합성이 매 프레임 예외를 내면 화면이 언다)."""
+    out = []
+    if not isinstance(raw, list):
+        return ()
+    for item in raw[:4096]:
+        if not (isinstance(item, (list, tuple)) and len(item) == 3
+                and all(isinstance(v, int) and not isinstance(v, bool) for v in item)):
+            continue
+        r, a, b = item
+        if w is not None:
+            a, b = max(0, a), min(b, w)
+        if h is not None and not (0 <= r < h):
+            continue
+        if r < 0 or a >= b:
+            continue
+        out.append((r, a, b))
+    return tuple(out)
+
+
+def _layout_pane(app, pid):
+    for p in (getattr(app, "layout", None) or {}).get("panes", []) or []:
+        if p.get("id") == pid:
+            return p
+    return None
+
+
+def pane_selecting(app, pid) -> bool:
+    p = _layout_pane(app, pid)
+    return bool(p and valid_psel(p.get("psel")))
+
+
+def _target(app):
+    """선택 키가 갈 패널 — 팝업이 떠 있으면 None(엔진은 트리 패널만 다룬다 · 키는 종전대로 팝업으로)."""
+    layout = getattr(app, "layout", None) or {}
+    if layout.get("popup"):
+        return None
+    return layout.get("active")
+
+
+def _enabled(app) -> bool:
+    if select_value(getattr(app, "claude_edit_select", SELECT_DEFAULT)) == "off":
+        return False
+    knows = getattr(app, "server_knows", None)
+    return bool(callable(knows) and knows(CAP))
+
+
+def client_release(app, event) -> None:
+    """normal 모드의 키 **맨 앞** — 선택이 서 있는데 선택 문법 밖의 키가 오면 선택을 지우라고 알린다.
+    키는 그대로 평소 길로 간다(Esc 는 esc 모드로, F12 는 프롬프트로, 글자는 패널로 · §5.3)."""
+    if getattr(event, "character", None) == "\x00":
+        return                       # Windows 콘솔의 수식키 단독 아티팩트 — 키가 아니다
+    pid = _target(app)
+    if pid is None or not pane_selecting(app, pid):
+        return
+    mode = ctrl_a_value(getattr(app, "claude_edit_ctrl_a", CTRL_A_DEFAULT))
+    if _enabled(app) and motion_for(event.key, mode, True) is not None:
+        return
+    app.send_cmd(ACTION, motion="clear", pane=pid)
+
+
+def client_key(app, event, fallback: bytes) -> bool:
+    """패널로 보내기 직전의 키 — 선택 걸음이면 `prompt_sel` 을 보내고 True(키를 먹었다).
+
+    `fallback` = 이 키가 종전 길로 보냈을 바이트(편집 키 번역 · kitty 플래그까지 반영된 것). 서버가
+    거절하면 그것을 그대로 패널에 쓴다 — 거절된 키의 바이트는 옛 동작과 같다."""
+    pid = _target(app)
+    if pid is None or not _enabled(app):
+        return False
+    selecting = pane_selecting(app, pid)
+    mode = ctrl_a_value(getattr(app, "claude_edit_ctrl_a", CTRL_A_DEFAULT))
+    motion = motion_for(event.key, mode, selecting)
+    if motion is None:
+        return False
+    if motion == "copy":
+        app._copy_unwrap_geom = (0, 0)          # 프롬프트 글은 앱이 접은 줄바꿈이 없다 — 펴지 않는다
+        app._expect_selection()
+        app.send_cmd(ACTION, motion="copy", pane=pid)
+        return True
+    if not selecting:
+        from .editkeys import pane_prompt_ready
+        if not pane_prompt_ready(app, pid):
+            return False                         # 싼 판정에서 이미 아니다 — 서버를 안 거친다
+    app.send_cmd(ACTION, motion=motion, pane=pid,
+                 fallback=base64.b64encode(fallback or b"").decode("ascii"))
+    return True
+
+
+def paint(app, cells, W, H) -> None:
+    """layout 의 `psel` 을 합성 캔버스에 **반전**으로 칠한다(정본 = 셀 반전 · GUI = 제 선택 색)."""
+    from ..clientutil import _with_reverse
+    for p in (getattr(app, "layout", None) or {}).get("panes", []) or []:
+        sel = valid_psel(p.get("psel"), p.get("w"), p.get("h"))
+        if not sel:
+            continue
+        px, py = p.get("x", 0), p.get("y", 0)
+        for r, a, b in sel:
+            gy = py + r
+            if not (0 <= gy < H):
+                continue
+            row = cells[gy]
+            for gx in range(max(0, px + a), min(W, px + b)):
+                ch, st = row[gx]
+                row[gx] = (ch, _with_reverse(st))

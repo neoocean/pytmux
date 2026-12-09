@@ -209,6 +209,23 @@ def claude_edit_undo_value(value) -> str:
     return v if v in CLAUDE_EDIT_UNDO_VALUES else "off"
 
 
+#: `claude-edit-select` · `claude-edit-ctrl-a` 의 값(pytmux-853 · 값 정본 = 스펙 `claude_prompt_sel.json`).
+CLAUDE_EDIT_SELECT_VALUES = ("off", "copy", "on")
+CLAUDE_EDIT_CTRL_A_VALUES = ("line", "smart", "select-all")
+
+
+def claude_edit_select_value(value) -> str:
+    """`claude-edit-select` 정규화. ⚠ 모르는 값은 `off`(오타로 키의 뜻이 바뀌면 안 된다)."""
+    v = str(value if value is not None else "").strip().lower()
+    return v if v in CLAUDE_EDIT_SELECT_VALUES else "off"
+
+
+def claude_edit_ctrl_a_value(value) -> str:
+    """`claude-edit-ctrl-a` 정규화. ⚠ 모르는 값은 `line`(= Ctrl+A 의 종전 뜻)."""
+    v = str(value if value is not None else "").strip().lower()
+    return v if v in CLAUDE_EDIT_CTRL_A_VALUES else "line"
+
+
 def load_config(path: str | None = None) -> dict:
     """설정 파일을 읽어 클라이언트 설정 딕셔너리를 만든다.
 
@@ -239,6 +256,10 @@ def load_config(path: str | None = None) -> dict:
                                   #   보낸다(기본 on · pytmux-851 · 표 spec/claude_edit_keys.json)
         set claude-edit-undo-key off|ctrl+z  # Claude 프롬프트의 Ctrl+Z 를 입력 실행 취소
                                   #   (Ctrl+_)로(기본 off — Unix 의 일시정지를 덮는다)
+        set claude-edit-select off|copy|on  # Claude 프롬프트에서 Shift+방향키로 고르고
+                                  #   Ctrl+C 로 복사(기본 copy · pytmux-853 · on 은 M2 편집까지)
+        set claude-edit-ctrl-a line|smart|select-all  # Claude 프롬프트의 Ctrl+A —
+                                  #   smart(기본)=연달아 두 번째가 전체 선택
         set ambiguous-width auto|narrow|wide  # East Asian Ambiguous 폭(→·— 등)
                                   #   auto(기본)=기동 시 단말 자동감지, wide=강제 2칸
                                   #   (CJK 로케일 단말), narrow=1칸
@@ -304,6 +325,12 @@ def load_config(path: str | None = None) -> dict:
                     elif opt in ("claude-edit-undo-key", "claude_edit_undo_key"):
                         # Ctrl+Z → Ctrl+_ 번역(옵트인 · 기본 off). 모르는 값은 off.
                         cfg["claude_edit_undo_key"] = claude_edit_undo_value(val)
+                    elif opt in ("claude-edit-select", "claude_edit_select"):
+                        # Claude 프롬프트 직접 선택(pytmux-853). 모르는 값은 off.
+                        cfg["claude_edit_select"] = claude_edit_select_value(val)
+                    elif opt in ("claude-edit-ctrl-a", "claude_edit_ctrl_a"):
+                        # Claude 프롬프트의 Ctrl+A(pytmux-853). 모르는 값은 line(종전 뜻).
+                        cfg["claude_edit_ctrl_a"] = claude_edit_ctrl_a_value(val)
                     elif opt in ("copy-unwrap", "copy_unwrap"):
                         # 마우스 복사 시 **앱이 접은** 줄바꿈·매달림 들여쓰기 펴기
                         # (기본 on) — Claude Code 의 `! …` 명령을 바로 붙여넣기 위함.
@@ -449,6 +476,8 @@ _OPT_ALIASES = {
     "set-clipboard": ("set_clipboard",),
     "claude-edit-keys": ("claude_edit_keys",),
     "claude-edit-undo-key": ("claude_edit_undo_key",),
+    "claude-edit-select": ("claude_edit_select",),
+    "claude-edit-ctrl-a": ("claude_edit_ctrl_a",),
     "strip-box-drawing": ("strip_box_drawing",),
     "alt-scroll": ("alt_scroll",),
     "net-rtt-threshold": ("net_rtt_threshold",),

@@ -284,6 +284,21 @@
     },
     {
       "axis": "client",
+      "key": "prompt_sel_key",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "prompt_sel_paint",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "prompt_sel_release",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
       "key": "prompt_text",
       "feature": "claude-code"
     },
@@ -5569,6 +5584,11 @@
     },
     {
       "axis": "io",
+      "key": "server_layout_pane",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
       "key": "server_pane_overview",
       "feature": "claude-code"
     },
@@ -5586,6 +5606,11 @@
       "axis": "io",
       "key": "server_paste",
       "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "io",
+      "key": "server_prompt_sel",
+      "feature": "claude-code"
     },
     {
       "axis": "io",

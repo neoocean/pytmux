@@ -1,0 +1,76 @@
+{
+ "_comment": "생성물 — client/scripts/gen_claude_prompt_sel.py 가 스펙 claude_prompt_sel.json 에서 옮긴다. 손으로 고치지 말 것.",
+ "cap": "prompt_edit",
+ "settings": {
+  "select": {
+   "name": "claude-edit-select",
+   "values": [
+    "off",
+    "copy",
+    "on"
+   ],
+   "default": "copy"
+  },
+  "ctrl_a": {
+   "name": "claude-edit-ctrl-a",
+   "values": [
+    "line",
+    "smart",
+    "select-all"
+   ],
+   "default": "smart"
+  }
+ },
+ "keys": [
+  {
+   "key": "shift+left",
+   "motion": "left"
+  },
+  {
+   "key": "shift+right",
+   "motion": "right"
+  },
+  {
+   "key": "ctrl+shift+left",
+   "motion": "word_left"
+  },
+  {
+   "key": "ctrl+shift+right",
+   "motion": "word_right"
+  },
+  {
+   "key": "shift+home",
+   "motion": "line_start"
+  },
+  {
+   "key": "shift+end",
+   "motion": "line_end"
+  },
+  {
+   "key": "shift+up",
+   "motion": "up"
+  },
+  {
+   "key": "shift+down",
+   "motion": "down"
+  },
+  {
+   "key": "ctrl+shift+home",
+   "motion": "start"
+  },
+  {
+   "key": "ctrl+shift+end",
+   "motion": "end"
+  }
+ ],
+ "ctrl_a": {
+  "key": "ctrl+a",
+  "line": null,
+  "smart": "ctrl_a",
+  "select-all": "select_all"
+ },
+ "copy": {
+  "key": "ctrl+c",
+  "motion": "copy"
+ }
+}

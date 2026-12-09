@@ -1,0 +1,30 @@
+{
+ "_comment": "pytmux-853 · Claude 프롬프트 직접 선택(M1) — 키 → 선택 걸음(motion) 표와 두 설정. 엔진은 서버(pytmuxlib/claude/promptsel.py)에 있고 두 클라는 이 표로 키를 걸음 이름으로 바꿔 `prompt_sel {motion}` 을 보낸다. 이름은 정본(Textual) 표기다. 자식에게 실제로 가는 바이트(motion_bytes)는 서버만 쓴다 — 실측(pytmux/claude-prompt-edit-keys-measurement-2026-12-09 · Claude v2.1.337): Claude 에는 선택이 없고 Shift+←/→/Home/End 는 그냥 커서를 옮기며 **Shift+↑/↓ 는 effort 단계를 바꾼다** — 그래서 up/down 은 ↑↓ 를 안 보내고 셀 지도로 환산한 ←/→ k 회다. ctrl_a 는 설정 claude-edit-ctrl-a 가 고르는 걸음(line 이면 걸음 없음 = 종전 통과). copy 는 선택이 있을 때만 걸음이다(없으면 종전 Ctrl+C). 근거 = 트래커 문서 pytmux/claude-prompt-inline-edit-feasibility-2026-12-09 §5.3·§5.8.",
+ "cap": "prompt_edit",
+ "settings": {
+  "select": {"name": "claude-edit-select", "values": ["off", "copy", "on"], "default": "copy"},
+  "ctrl_a": {"name": "claude-edit-ctrl-a", "values": ["line", "smart", "select-all"], "default": "smart"}
+ },
+ "keys": [
+  {"key": "shift+left", "motion": "left"},
+  {"key": "shift+right", "motion": "right"},
+  {"key": "ctrl+shift+left", "motion": "word_left"},
+  {"key": "ctrl+shift+right", "motion": "word_right"},
+  {"key": "shift+home", "motion": "line_start"},
+  {"key": "shift+end", "motion": "line_end"},
+  {"key": "shift+up", "motion": "up"},
+  {"key": "shift+down", "motion": "down"},
+  {"key": "ctrl+shift+home", "motion": "start"},
+  {"key": "ctrl+shift+end", "motion": "end"}
+ ],
+ "ctrl_a": {"key": "ctrl+a", "line": null, "smart": "ctrl_a", "select-all": "select_all"},
+ "copy": {"key": "ctrl+c", "motion": "copy"},
+ "motion_bytes": {
+  "left": "\u001b[D",
+  "right": "\u001b[C",
+  "word_left": "\u001bb",
+  "word_right": "\u001bf",
+  "line_start": "\u0001",
+  "line_end": "\u0005"
+ }
+}

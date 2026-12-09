@@ -163,6 +163,8 @@
   ["strip-box-drawing", "입력"],
   ["claude-edit-keys", "입력"],
   ["claude-edit-undo-key", "입력"],
+  ["claude-edit-select", "입력"],
+  ["claude-edit-ctrl-a", "입력"],
   ["default-path", "동작"],
   ["claude-command", "동작"],
   ["set-titles", "동작"],

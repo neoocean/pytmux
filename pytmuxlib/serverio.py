@@ -415,6 +415,7 @@ class ServerIOMixin:
                   "active": p is win.active_pane,
                   "mouse": mt, "mouse_sgr": p.mouse_sgr}
             self._put_kbd(pm, p)   # kitty 키보드 플래그(pytmux-785) — 0 이면 칸 없음
+            featurecalls_io.server_layout_pane(self, pm, p)   # Claude 프롬프트 선택 `psel`(pytmux-853)
             if getattr(p, "content", None) is not None:
                 # 콘텐츠 패널(pytmux-742): 셸 패널은 이 칸 자체가 없다(옛 서버와 바이트 동일).
                 pm["content"] = {"kind": p.content.get("kind"),

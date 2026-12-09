@@ -49,6 +49,7 @@
     "popup_close": "handled",
     "popup_open": "handled",
     "prev_window": "full",
+    "prompt_sel": "handled",
     "refresh_usage": "full",
     "remote_attach": "handled",
     "remote_detach": "handled",
@@ -274,6 +275,12 @@
     ],
     "prev_window": [
       "redraw"
+    ],
+    "prompt_sel": [
+      "_req_token",
+      "fallback",
+      "motion",
+      "pane"
     ],
     "refresh_usage": [],
     "remote_attach": [

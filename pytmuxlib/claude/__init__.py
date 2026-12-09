@@ -129,6 +129,14 @@ i18n.register({
         # 그 판 안의 뜻을 갖는다. 종전 문구(`cusage.hint`)는 그것을 안 말했다.
         "cusage.hint_mc": "↑↓ 이동(모델·컨텍스트) · ←→ 값 · Tab 탭 · Enter 적용 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
         "ccmsg.no_warn": "표시할 Claude 경고가 없습니다(이미 해소됨).",
+        # pytmux-853: 프롬프트 직접 선택을 받을 수 없는 이유(패널마다 한 번 · `promptsel.NOTICE_KO` 와 같은 글).
+        "ccmsg.psel_lossy": "입력박스를 정확히 읽을 수 없어(붙여넣기 자리표시자·넘친 입력·커서 밖 등) "
+                            "직접 선택을 쓸 수 없습니다 — esc Ins 작성창에서 고치세요",
+        "ccmsg.psel_empty": "프롬프트가 비어 있어 고를 글이 없습니다",
+        "ccmsg.psel_vim": "vim 모드에서는 직접 선택을 쓰지 않습니다 — Claude 의 v 선택을 쓰세요",
+        "ccmsg.psel_not_prompt": "Claude 가 프롬프트 입력 상태가 아니라(대화상자·메뉴) 직접 선택을 "
+                                 "쓸 수 없습니다",
+        "ccmsg.psel_sync": "입력 동기화 중에는 직접 선택을 쓸 수 없습니다",
         "ccmsg.rc_title": "원격 제어(Remote Control)",
         "ccmsg.rc_body":
             "이 패널의 Claude Code 가 데스크탑 앱 '원격 제어'로 연결돼 있습니다.\n"
@@ -161,6 +169,12 @@ i18n.register({
         "cusage.hint": "↑↓ move · Esc close · p session · l limit · o machine · s scenario · u /usage",
         "cusage.hint_mc": "↑↓ move (model·context) · ←→ value · Tab tabs · Enter apply · Esc close · p session · l limit · o machine · s scenario · u /usage",
         "ccmsg.no_warn": "No Claude warning to show (already cleared).",
+        "ccmsg.psel_lossy": "Can't read the input box exactly (paste placeholder, overflowing input, "
+                            "cursor outside, …) — direct selection is off; fix it in the esc Ins composer",
+        "ccmsg.psel_empty": "The prompt is empty — nothing to select",
+        "ccmsg.psel_vim": "Direct selection is off in vim mode — use Claude's own v selection",
+        "ccmsg.psel_not_prompt": "Claude isn't at its prompt (dialog or menu) — direct selection is off",
+        "ccmsg.psel_sync": "Direct selection is off while input is synchronized",
         "ccmsg.rc_title": "Remote Control",
         "ccmsg.rc_body":
             "This panel's Claude Code is connected to the desktop app's "
@@ -1332,7 +1346,11 @@ def server_opts_serialize(server):
 # ServerClaudeMixin 메서드(server.<method>)로 위임한다(종전 레지스트리 훅 — pytmux-812).
 def server_scan(server, sess, win):
     """30Hz flush 스캔 — 상태/사용량/자동개입 갱신. 변화 있으면 True."""
-    return server._scan_claude(sess, win)
+    changed = server._scan_claude(sess, win)
+    # 프롬프트 직접 선택 엔진의 화면 사건·타이머(pytmux-853) — 선택 상태가 있는 패널만 본다.
+    from . import promptsel
+    promptsel.server_tick(server, sess)
+    return changed
 
 
 def server_status(server, sess, win, msg, full):
@@ -1496,11 +1514,16 @@ def server_input(server, pane, data):
     # 안 거두면 잔상 에러 줄 때문에 발화직전 재확인을 통과해 "계속" 이 중복 주입된다(#9 H2).
     server._cancel_retry(pane)
     pane._retry_attempts = 0
+    # 사용자가 직접 친 입력은 프롬프트 직접 선택을 지운다(pytmux-853 · 다른 클라가 쳐도).
+    from . import promptsel
+    promptsel.server_input(server, pane)
 
 
 def server_paste(server, pane, data):
     """붙여넣기(모바일 받아쓰기·자동완성 포함)도 프롬프트 추적에 반영(헤더용)."""
     server._track_prompt(pane, data)
+    from . import promptsel
+    promptsel.server_input(server, pane)
 
 
 async def server_usage_refresh(server):

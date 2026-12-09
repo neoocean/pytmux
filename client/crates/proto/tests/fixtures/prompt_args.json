@@ -89,6 +89,16 @@
     "claude-edit-undo-key": [
       "off",
       "ctrl+z"
+    ],
+    "claude-edit-select": [
+      "off",
+      "copy",
+      "on"
+    ],
+    "claude-edit-ctrl-a": [
+      "line",
+      "smart",
+      "select-all"
     ]
   },
   "history": {

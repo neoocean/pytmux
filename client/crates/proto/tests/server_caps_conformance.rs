@@ -49,7 +49,9 @@ fn every_action_the_server_advertises_is_known_after_the_advert() {
         .filter(|a| !state.server_knows(a))
         .collect();
     assert!(unknown.is_empty(), "광고에 있는데 모른다고 답한다: {unknown:?}");
-    assert_eq!(state.server_caps().map(|c| c.len()), Some(actions.len()));
+    // 능력 낱말(`caps` · pytmux-853 의 `prompt_edit`)도 같은 집합에 든다 — action 과 겹치지 않는다.
+    let caps = frame()["caps"].as_array().map_or(0, Vec::len);
+    assert_eq!(state.server_caps().map(|c| c.len()), Some(actions.len() + caps));
 }
 
 /// 광고의 action 목록은 명령표 픽스처(`commands.json` — 같은 표를 다른 생성기가 뽑는다)와

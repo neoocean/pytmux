@@ -237,6 +237,34 @@ fn probe(key: &str, v: &str) -> Option<String> {
             view.pump_headless();
             sent_frames(&sent)
         }
+        "claude-edit-select" | "claude-edit-ctrl-a" => {
+            // pytmux-853 — Claude 프롬프트에서 Shift+← · Ctrl+A 가 무엇이 되나(걸음 명령 · 패널 바이트).
+            let (mut view, tx, sent) = harness();
+            if key == "claude-edit-select" {
+                view.config.claude_edit_select = v.clone();
+            } else {
+                view.config.claude_edit_ctrl_a = v.clone();
+            }
+            let caps: ServerMessage = serde_json::from_value(serde_json::json!({
+                "t": "server_caps", "actions": ["prompt_sel"], "caps": [proto::prompt_sel::CAP]
+            }))
+            .unwrap();
+            let rule = "─".repeat(40);
+            let prompt: ServerMessage = serde_json::from_value(serde_json::json!({
+                "t": "screen", "pane": 1,
+                "rows": [[["● 답", {}]], [[rule, {}]], [["❯ fix", {}]], [[rule, {}]]],
+                "cursor": [5, 2], "wrap": [], "top": 0
+            }))
+            .unwrap();
+            for msg in [caps, layout_one_pane(), claude_status(), prompt] {
+                tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+            }
+            view.pump_headless();
+            view.handle_key(Key::ShiftLeft, Mods::NONE);
+            view.handle_key(Key::Char('a'), Mods::CTRL);
+            view.pump_headless();
+            sent_frames(&sent)
+        }
         "strip-box-drawing" => {
             let (mut view, tx, sent) = harness();
             tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
@@ -379,6 +407,8 @@ fn two_values(key: &str, kind: &str, default: &str) -> (String, String) {
         "set-titles-string" => "#W-ORACLE",
         "list-keys" => "pick",
         "claude-edit-undo-key" => if default == "ctrl+z" { "off" } else { "ctrl+z" },
+        "claude-edit-select" => if default == "off" { "copy" } else { "off" },
+        "claude-edit-ctrl-a" => if default == "line" { "smart" } else { "line" },
         _ if kind == "bool" => if default == "on" { "off" } else { "on" },
         _ => panic!("{key}: 두 번째 값을 정하지 않았다"),
     };

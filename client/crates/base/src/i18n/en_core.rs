@@ -323,6 +323,8 @@ pub static EN: &[(&str, &str)] = &[
     ),
     ("setting\u{0004}Claude 프롬프트 편집 키 번역", "Translate Claude prompt editing keys"),
     ("setting\u{0004}Claude 프롬프트 실행 취소 키", "Claude prompt undo key"),
+    ("setting\u{0004}Claude 프롬프트 Shift 선택", "Claude prompt Shift selection"),
+    ("setting\u{0004}Claude 프롬프트 Ctrl+A", "Claude prompt Ctrl+A"),
     ("setting\u{0004}탭으로 쓰는 스크롤 UI", "Tap-driven scroll UI"),
     ("setting\u{0004}복사 모드 키", "Copy-mode keys"),
     ("setting\u{0004}붙여넣기 테두리 제거", "Strip pane borders on paste"),

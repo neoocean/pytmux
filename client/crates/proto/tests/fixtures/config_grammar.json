@@ -16,10 +16,14 @@
     "ambiguous-width",
     "ambiguous_width",
     "claude-command",
+    "claude-edit-ctrl-a",
     "claude-edit-keys",
+    "claude-edit-select",
     "claude-edit-undo-key",
     "claude_command",
+    "claude_edit_ctrl_a",
     "claude_edit_keys",
+    "claude_edit_select",
     "claude_edit_undo_key",
     "copy-unwrap",
     "copy_unwrap",
@@ -62,10 +66,14 @@
     "ambiguous-width",
     "ambiguous_width",
     "claude-command",
+    "claude-edit-ctrl-a",
     "claude-edit-keys",
+    "claude-edit-select",
     "claude-edit-undo-key",
     "claude_command",
+    "claude_edit_ctrl_a",
     "claude_edit_keys",
+    "claude_edit_select",
     "claude_edit_undo_key",
     "copy-unwrap",
     "copy_unwrap",
@@ -271,11 +279,27 @@
       }
     },
     {
+      "key": "set claude-edit-ctrl-a",
+      "line": "set claude-edit-ctrl-a select-all",
+      "why": "정본 파일 파서가 받는 옵션",
+      "read": {
+        "claude_edit_ctrl_a": "select-all"
+      }
+    },
+    {
       "key": "set claude-edit-keys",
       "line": "set claude-edit-keys off",
       "why": "정본 파일 파서가 받는 옵션",
       "read": {
         "claude_edit_keys": false
+      }
+    },
+    {
+      "key": "set claude-edit-select",
+      "line": "set claude-edit-select on",
+      "why": "정본 파일 파서가 받는 옵션",
+      "read": {
+        "claude_edit_select": "on"
       }
     },
     {
@@ -295,11 +319,27 @@
       }
     },
     {
+      "key": "set claude_edit_ctrl_a",
+      "line": "set claude_edit_ctrl_a select-all",
+      "why": "정본 파일 파서가 받는 옵션",
+      "read": {
+        "claude_edit_ctrl_a": "select-all"
+      }
+    },
+    {
       "key": "set claude_edit_keys",
       "line": "set claude_edit_keys off",
       "why": "정본 파일 파서가 받는 옵션",
       "read": {
         "claude_edit_keys": false
+      }
+    },
+    {
+      "key": "set claude_edit_select",
+      "line": "set claude_edit_select on",
+      "why": "정본 파일 파서가 받는 옵션",
+      "read": {
+        "claude_edit_select": "on"
       }
     },
     {

@@ -588,6 +588,11 @@ pub struct PaneLayout {
     /// 옛 서버·플래그 없음 = 칸 없음 = 0 = 레거시 바이트. 비트 1(구별)만 읽는다.
     #[serde(default)]
     pub kbd: u8,
+    /// Claude 프롬프트 직접 선택의 하이라이트(pytmux-853) — 서버 엔진이 방송하는 셀 구간
+    /// `(행, 열0, 열1)`(패널 내용 좌표 · 열1 배타). 선택이 없으면·옛 서버면 칸이 없다 = 빈 목록.
+    /// 모양이 틀린 줄은 버린다([`crate::prompt_sel::parse_psel`]) — 레이아웃 전체를 못 읽게 두지 않는다.
+    #[serde(default, deserialize_with = "crate::prompt_sel::de_psel")]
+    pub psel: Vec<(u16, u16, u16)>,
 }
 
 /// `layout.panes[i].content` — `{"kind":"about","args":{}}`.

@@ -222,6 +222,28 @@
     },
     {
       "backend": "config",
+      "cmd": "set claude-edit-select",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "claude-edit-select",
+      "settings_panel_writes": [
+        "claude-edit-select"
+      ],
+      "value": "on"
+    },
+    {
+      "backend": "config",
+      "cmd": "set claude-edit-ctrl-a",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "claude-edit-ctrl-a",
+      "settings_panel_writes": [
+        "claude-edit-ctrl-a"
+      ],
+      "value": "select-all"
+    },
+    {
+      "backend": "config",
       "cmd": "set default-path",
       "command_line_error": null,
       "command_line_writes": false,

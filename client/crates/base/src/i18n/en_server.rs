@@ -290,6 +290,12 @@ pub static EN: &[(&str, &str)] = &[
     // mdir 파일 마스크(pytmux-12 C) — 빈 값이 곧 끄기다(거는 것과 푸는 것이 한 키).
     ("파일 마스크 (예: *.txt *.md · 빈 값이면 해제)", "File mask (e.g. *.txt *.md · empty clears)"),
     ("표시할 Claude 경고가 없습니다(이미 해소됨).", "No Claude warning to show (already cleared)."),
+    // pytmux-853 — 프롬프트 직접 선택을 받을 수 없는 이유(`ccmsg.psel_*`).
+    ("입력박스를 정확히 읽을 수 없어(붙여넣기 자리표시자·넘친 입력·커서 밖 등) 직접 선택을 쓸 수 없습니다 — esc Ins 작성창에서 고치세요", "Can't read the input box exactly (paste placeholder, overflowing input, cursor outside, …) — direct selection is off; fix it in the esc Ins composer"),
+    ("프롬프트가 비어 있어 고를 글이 없습니다", "The prompt is empty — nothing to select"),
+    ("vim 모드에서는 직접 선택을 쓰지 않습니다 — Claude 의 v 선택을 쓰세요", "Direct selection is off in vim mode — use Claude's own v selection"),
+    ("Claude 가 프롬프트 입력 상태가 아니라(대화상자·메뉴) 직접 선택을 쓸 수 없습니다", "Claude isn't at its prompt (dialog or menu) — direct selection is off"),
+    ("입력 동기화 중에는 직접 선택을 쓸 수 없습니다", "Direct selection is off while input is synchronized"),
     ("프롬프트 단위 클리어 큐", "Per-prompt clear queue"),
     ("프롬프트 클리어 큐", "Prompt-clear queue"),
     ("프롬프트 히스토리", "Prompt history"),

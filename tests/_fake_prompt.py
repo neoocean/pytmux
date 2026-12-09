@@ -1,0 +1,108 @@
+"""가짜 Claude 프롬프트 — 프롬프트 직접 선택 엔진(pytmux-853)의 골든·변이 시험이 쓰는 자식 모형.
+
+실측(`pytmux/claude-prompt-edit-keys-measurement-2026-12-09` · Claude v2.1.337)의 반응만 흉내 낸다:
+←/→ 는 한 글자(가장자리에서 무반응) · `ESC b`/`ESC f` 는 단어(글자·숫자 런 · `_`·공백은 경계 ·
+줄을 건넌다) · `^A`/`^E` 는 **현재 논리 줄** 처음/끝 · ☠ `CSI 1;2A/B`(Shift+↑/↓)는 입력을 안 바꾸고
+**effort 를 바꾼다**(`effort_changes` 에 센다). 그 밖의 바이트는 글자로 끼워 넣는다(`typed`).
+
+화면은 Claude 의 일반 렌더러 꼴이다 — 구획선 · `❯`+NBSP 첫 줄 · 공백 2칸 연속 줄 · 구획선 · footer.
+하드웨어 커서가 논리 커서 자리에 선다. 파일 이름이 `test_` 로 시작하지 않으므로 러너가 모듈로 돌리지 않는다.
+"""
+from pytmuxlib.cellwidth import line_cells
+
+RULE = "─" * 40
+FOOTER = "  ⏵⏵ auto mode on (shift+tab to cycle)"
+TOP = 2          # 박스 윗 구획선 행(그 위 두 줄은 대화)
+
+_SEQS = {b"\x1b[D": "left", b"\x1b[C": "right", b"\x1bb": "wl", b"\x1bf": "wr",
+         b"\x01": "home", b"\x05": "end", b"\x1b[1;2A": "effort", b"\x1b[1;2B": "effort",
+         b"\x1b[1;2D": "left", b"\x1b[1;2C": "right", b"\x1b[1;2H": "home",
+         b"\x1b[1;2F": "end", b"\x03": "ctrlc"}
+
+
+def _word(ch):
+    return ch.isalnum()
+
+
+class FakePrompt:
+    def __init__(self, text="", cursor=None):
+        self.buf = list(text)
+        self.cur = len(self.buf) if cursor is None else cursor
+        self.effort_changes = 0
+        self.typed = []
+        self.received = b""
+
+    # ── 화면 ──
+    def rows(self):
+        lines = "".join(self.buf).split("\n")
+        out = ["● 이전 대답", "", RULE]
+        for i, ln in enumerate(lines):
+            out.append(("❯\xa0" if i == 0 else "  ") + ln)
+        out += [RULE, FOOTER]
+        return out
+
+    def cursor_xy(self):
+        before = "".join(self.buf[:self.cur]).split("\n")
+        li, part = len(before) - 1, before[-1]
+        return 2 + line_cells(part), TOP + 1 + li
+
+    def text(self):
+        return "".join(self.buf)
+
+    # ── 키 ──
+    def _line_start(self):
+        i = self.cur
+        while i > 0 and self.buf[i - 1] != "\n":
+            i -= 1
+        return i
+
+    def _line_end(self):
+        i = self.cur
+        while i < len(self.buf) and self.buf[i] != "\n":
+            i += 1
+        return i
+
+    def feed(self, data: bytes):
+        self.received += data
+        i = 0
+        while i < len(data):
+            for s, what in _SEQS.items():
+                if data.startswith(s, i):
+                    self._do(what)
+                    i += len(s)
+                    break
+            else:
+                ch = data[i:i + 1].decode("latin-1")
+                self.typed.append(ch)
+                self.buf.insert(self.cur, ch)
+                self.cur += 1
+                i += 1
+
+    def _do(self, what):
+        b = self.buf
+        if what == "left":
+            self.cur = max(0, self.cur - 1)
+        elif what == "right":
+            self.cur = min(len(b), self.cur + 1)
+        elif what == "wl":
+            i = self.cur
+            while i > 0 and not _word(b[i - 1]):
+                i -= 1
+            while i > 0 and _word(b[i - 1]):
+                i -= 1
+            self.cur = i
+        elif what == "wr":
+            i = self.cur
+            while i < len(b) and not _word(b[i]):
+                i += 1
+            while i < len(b) and _word(b[i]):
+                i += 1
+            self.cur = i
+        elif what == "home":
+            self.cur = self._line_start()
+        elif what == "end":
+            self.cur = self._line_end()
+        elif what == "effort":
+            self.effort_changes += 1
+        elif what == "ctrlc":
+            self.buf, self.cur = [], 0

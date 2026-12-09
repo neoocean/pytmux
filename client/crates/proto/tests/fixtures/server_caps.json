@@ -51,6 +51,7 @@
       "popup_close",
       "popup_open",
       "prev_window",
+      "prompt_sel",
       "refresh_usage",
       "remote_attach",
       "remote_detach",
@@ -128,7 +129,9 @@
       "token_sync",
       "zoom"
     ],
-    "caps": []
+    "caps": [
+      "prompt_edit"
+    ]
   },
   "view_lacks_field": "view_lacks"
 }

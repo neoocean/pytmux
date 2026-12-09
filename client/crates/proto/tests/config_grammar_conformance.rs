@@ -133,6 +133,8 @@ fn gui_read(c: &base::Config, key: &str, canon: &Value) -> Result<Value, String>
         "set_clipboard" => json!(c.set_clipboard),
         "claude_edit_keys" => json!(c.claude_edit_keys),
         "claude_edit_undo_key" => json!(c.claude_edit_undo_key),
+        "claude_edit_select" => json!(c.claude_edit_select),
+        "claude_edit_ctrl_a" => json!(c.claude_edit_ctrl_a),
         "mouse_drag_threshold" => json!(c.mouse_drag_threshold),
         "copy_unwrap" => json!(c.copy_unwrap),
         "status_bg" => json!(c.status_bg),

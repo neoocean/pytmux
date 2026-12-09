@@ -149,7 +149,8 @@ CLIENT_CAPS = ("cwd", "clipboard", "alert")
 #            것(`serverio._DIRECT_ACTIONS`). **손으로 적지 않는다** — 표에서 뽑는다. 그래서 새
 #            action 을 표에 더하면 광고에 저절로 실린다.
 #   · caps   action 이 아닌 능력 낱말(새 메시지 종류·칸의 새 뜻 등) — 아래 `SERVER_CAPS`. 지금은
-#            비어 있다. action 이름과 **한 이름공간**이다(겹치지 않게 시험이 잰다).
+#            `prompt_edit`(pytmux-853 — `prompt_sel` 걸음 + layout 패널 칸 `psel` 의 뜻) 하나다.
+#            action 이름과 **한 이름공간**이다(겹치지 않게 시험이 잰다).
 #
 # 클라는 이 둘을 합친 집합 하나로 `server_knows(이름)` 한 가지만 묻는다(정본
 # `clientconn.server_knows` · Rust `proto::SessionState::server_knows`).

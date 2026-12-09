@@ -176,6 +176,8 @@
   {"key": "strip-box-drawing", "cat": "입력", "type": "bool", "cmd": "strip-box-drawing", "backend": "config"},
   {"key": "claude-edit-keys", "cat": "입력", "type": "bool", "cmd": "set claude-edit-keys", "backend": "config"},
   {"key": "claude-edit-undo-key", "cat": "입력", "type": "enum", "choices": ["off", "ctrl+z"], "cmd": "set claude-edit-undo-key", "backend": "config"},
+  {"key": "claude-edit-select", "cat": "입력", "type": "enum", "choices": ["off", "copy", "on"], "cmd": "set claude-edit-select", "backend": "config"},
+  {"key": "claude-edit-ctrl-a", "cat": "입력", "type": "enum", "choices": ["line", "smart", "select-all"], "cmd": "set claude-edit-ctrl-a", "backend": "config"},
   {"key": "default-path", "cat": "동작", "type": "str", "cmd": "set default-path", "backend": "config"},
   {"key": "claude-command", "cat": "동작", "type": "str", "cmd": "set claude-command", "backend": "config"},
   {"key": "set-titles", "cat": "동작", "type": "bool", "cmd": "set set-titles", "backend": "config"},
@@ -202,7 +204,7 @@
   {"key": "status-fg", "cat": "상태줄", "type": "str", "cmd": "set status-fg", "backend": "config"},
   {"key": "list-keys", "cat": "고급", "type": "link", "link": "list-keys"}
  ],
- "set_option_names": ["prefix", "mouse", "mouse-drag-copy", "mouse-drag-threshold", "copy-unwrap", "mouse-debug", "alt-scroll", "set-clipboard", "ambiguous-width", "status", "status-bg", "status-fg", "status-left", "status-right", "status-format", "status-position", "status-interval", "mode-keys", "set-titles", "set-titles-string", "tab-bar", "default-path", "remote-title", "claude-command", "strip-box-drawing", "claude-edit-keys", "claude-edit-undo-key"],
+ "set_option_names": ["prefix", "mouse", "mouse-drag-copy", "mouse-drag-threshold", "copy-unwrap", "mouse-debug", "alt-scroll", "set-clipboard", "ambiguous-width", "status", "status-bg", "status-fg", "status-left", "status-right", "status-format", "status-position", "status-interval", "mode-keys", "set-titles", "set-titles-string", "tab-bar", "default-path", "remote-title", "claude-command", "strip-box-drawing", "claude-edit-keys", "claude-edit-undo-key", "claude-edit-select", "claude-edit-ctrl-a"],
  "set_option_choices": {
   "ambiguous-width": ["auto", "narrow", "wide"],
   "alt-scroll": ["on", "off"],
@@ -221,7 +223,9 @@
   "desktop-notify": ["on", "off"],
   "strip-box-drawing": ["on", "off"],
   "claude-edit-keys": ["on", "off"],
-  "claude-edit-undo-key": ["off", "ctrl+z"]
+  "claude-edit-undo-key": ["off", "ctrl+z"],
+  "claude-edit-select": ["off", "copy", "on"],
+  "claude-edit-ctrl-a": ["line", "smart", "select-all"]
  },
  "command_arghist": {
   "remote-attach": "remote-host",
@@ -405,6 +409,7 @@
   "popup_close": "handled",
   "popup_open": "handled",
   "prev_window": "full",
+  "prompt_sel": "handled",
   "refresh_usage": "full",
   "rename_session": "full",
   "rename_window": "full",

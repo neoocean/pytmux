@@ -16933,6 +16933,10 @@ mod key_grid;
 #[path = "session_view_claude_edit_tests.rs"]
 mod claude_edit;
 
+// ── pytmux-853 · Claude 프롬프트 직접 선택 — 키 라우팅 · 취소 · psel 칠하기 ────────────────
+#[path = "session_view_prompt_sel_tests.rs"]
+mod prompt_sel;
+
 /// pytmux-609 — **IME 확정 글자는 `Input`(마커 없음)으로 간다.** 정본은 Textual 이 확정분을
 /// Paste 이벤트로 주는 사정 때문에 `paste` 명령(앱이 2004 를 켰으면 bracketed 마커)으로 간다.
 /// 그 갈래는 정본에서도 «진짜 붙여넣기와 IME 를 가를 수 없어서» 생긴 것이라(ⓐ 단말이 못 주는

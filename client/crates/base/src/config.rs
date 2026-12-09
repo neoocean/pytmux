@@ -69,6 +69,25 @@ pub fn claude_edit_undo_value(value: &str) -> String {
     if CLAUDE_EDIT_UNDO_VALUES.contains(&v.as_str()) { v } else { "off".to_owned() }
 }
 
+/// `claude-edit-select` 의 값 셋(정본 `keymap.CLAUDE_EDIT_SELECT_VALUES` 와 같은 순서 · pytmux-853).
+pub const CLAUDE_EDIT_SELECT_VALUES: &[&str] = &["off", "copy", "on"];
+
+/// `claude-edit-ctrl-a` 의 값 셋(정본 `keymap.CLAUDE_EDIT_CTRL_A_VALUES` 와 같은 순서 · pytmux-853).
+pub const CLAUDE_EDIT_CTRL_A_VALUES: &[&str] = &["line", "smart", "select-all"];
+
+/// `claude-edit-select` 정규화(정본 `keymap.claude_edit_select_value`). ⚠ 모르는 값은 `off`.
+pub fn claude_edit_select_value(value: &str) -> String {
+    let v = value.trim().to_ascii_lowercase();
+    if CLAUDE_EDIT_SELECT_VALUES.contains(&v.as_str()) { v } else { "off".to_owned() }
+}
+
+/// `claude-edit-ctrl-a` 정규화(정본 `keymap.claude_edit_ctrl_a_value`). ⚠ 모르는 값은 `line`
+/// (= Ctrl+A 의 종전 뜻).
+pub fn claude_edit_ctrl_a_value(value: &str) -> String {
+    let v = value.trim().to_ascii_lowercase();
+    if CLAUDE_EDIT_CTRL_A_VALUES.contains(&v.as_str()) { v } else { "line".to_owned() }
+}
+
 impl DragCopy {
     /// 설정 파일의 낱말 하나를 값으로. **모르는 값은 `Off`** — 정본이 `on|true|1|yes`
     /// 아닌 것을 전부 꺼짐으로 읽으므로 그 판정을 그대로 잇는다.
@@ -175,6 +194,11 @@ pub struct Config {
     /// Claude 프롬프트의 실행 취소 키(`claude-edit-undo-key` · `off`|`ctrl+z` · 기본 `off`).
     /// [`CLAUDE_EDIT_UNDO_VALUES`] 의 낱말 그대로 든다.
     pub claude_edit_undo_key: String,
+    /// Claude 프롬프트 직접 선택(`claude-edit-select` · `off`|`copy`|`on` · 기본 `copy` · pytmux-853).
+    /// Shift+이동키를 서버 엔진의 선택 걸음으로 보낸다(`proto::prompt_sel`).
+    pub claude_edit_select: String,
+    /// Claude 프롬프트의 Ctrl+A(`claude-edit-ctrl-a` · `line`|`smart`|`select-all` · 기본 `smart`).
+    pub claude_edit_ctrl_a: String,
     /// 단말의 **대체 스크롤 모드**(DECSET 1007)를 끌까(기본 켜짐 = 끈다).
     ///
     /// # 왜 이 설정이 있나
@@ -499,6 +523,8 @@ impl Default for Config {
             set_clipboard: true,
             claude_edit_keys: true,
             claude_edit_undo_key: "off".to_owned(),
+            claude_edit_select: "copy".to_owned(),
+            claude_edit_ctrl_a: "smart".to_owned(),
             alt_scroll: true,
             net_rtt_threshold: 0.4,
             set_titles: false,
@@ -755,6 +781,8 @@ impl Config {
                 "set-clipboard" => config.set_clipboard = on_off(value),
                 "claude-edit-keys" => config.claude_edit_keys = on_off(value),
                 "claude-edit-undo-key" => config.claude_edit_undo_key = claude_edit_undo_value(value),
+                "claude-edit-select" => config.claude_edit_select = claude_edit_select_value(value),
+                "claude-edit-ctrl-a" => config.claude_edit_ctrl_a = claude_edit_ctrl_a_value(value),
                 "alt-scroll" => config.alt_scroll = on_off(value),
                 // 못 읽는 값이면 기본 그대로(정본 `keymap.load_config` 와 같은 규칙).
                 "net-rtt-threshold" => {
@@ -979,6 +1007,10 @@ pub struct SettingValues {
     pub claude_edit_keys: bool,
     /// Claude 프롬프트 실행 취소 키(설정 파일 · pytmux-851).
     pub claude_edit_undo_key: String,
+    /// Claude 프롬프트 직접 선택(설정 파일 · pytmux-853).
+    pub claude_edit_select: String,
+    /// Claude 프롬프트의 Ctrl+A(설정 파일 · pytmux-853).
+    pub claude_edit_ctrl_a: String,
     pub alt_scroll: bool,
     /// 창(또는 단말) 제목을 세션 상태로 갱신할까(파이썬 `set-titles`, 기본 꺼짐).
     ///
@@ -1065,6 +1097,8 @@ impl Default for SettingValues {
             set_clipboard: false,
             claude_edit_keys: false,
             claude_edit_undo_key: String::new(),
+            claude_edit_select: String::new(),
+            claude_edit_ctrl_a: String::new(),
             alt_scroll: false,
             set_titles: false,
             desktop_notify: false,
@@ -1318,6 +1352,17 @@ pub const SETTINGS: &[Setting] = &[
         key: "claude-edit-undo-key",
         cat: "입력",
         kind: SettingKind::ConfigEnum(CLAUDE_EDIT_UNDO_VALUES),
+    },
+    // Claude 프롬프트 직접 선택(pytmux-853 · 정본 SETTINGS 와 같은 자리·같은 차례).
+    Setting {
+        key: "claude-edit-select",
+        cat: "입력",
+        kind: SettingKind::ConfigEnum(CLAUDE_EDIT_SELECT_VALUES),
+    },
+    Setting {
+        key: "claude-edit-ctrl-a",
+        cat: "입력",
+        kind: SettingKind::ConfigEnum(CLAUDE_EDIT_CTRL_A_VALUES),
     },
     // ★ GUI 만의 줄(pytmux-794) — macOS 보안 키보드 입력. 다른 OS 에서는 값만 남고 효과 없음.
     Setting {
@@ -1612,6 +1657,8 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("strip-box-drawing", "붙여넣기 테두리 제거"),
     ("claude-edit-keys", "Claude 프롬프트 편집 키 번역"),
     ("claude-edit-undo-key", "Claude 프롬프트 실행 취소 키"),
+    ("claude-edit-select", "Claude 프롬프트 Shift 선택"),
+    ("claude-edit-ctrl-a", "Claude 프롬프트 Ctrl+A"),
     ("alt-scroll", "휠 스크롤백(1007)"),
     ("set-titles", "터미널 제목 설정"),
     ("desktop-notify", "OS 알림(벨·Claude 턴 끝)"),
@@ -1855,6 +1902,8 @@ impl Setting {
             "set-clipboard" => on(values.set_clipboard),
             "claude-edit-keys" => on(values.claude_edit_keys),
             "claude-edit-undo-key" => values.claude_edit_undo_key.clone(),
+            "claude-edit-select" => values.claude_edit_select.clone(),
+            "claude-edit-ctrl-a" => values.claude_edit_ctrl_a.clone(),
             "alt-scroll" => on(values.alt_scroll),
             "set-titles" => on(values.set_titles),
             "desktop-notify" => on(values.desktop_notify),
@@ -2390,6 +2439,8 @@ pub fn set_config(
         // 값이 셋이라 `flip_config` 가 아니라 여기다(pytmux-422).
         "mouse-drag-copy" => next.mouse_drag_copy = DragCopy::parse(value),
         "claude-edit-undo-key" => next.claude_edit_undo_key = claude_edit_undo_value(value),
+        "claude-edit-select" => next.claude_edit_select = claude_edit_select_value(value),
+        "claude-edit-ctrl-a" => next.claude_edit_ctrl_a = claude_edit_ctrl_a_value(value),
         "mode-keys" => next.mode_keys = value.to_owned(),
         "ambiguous-width" => next.ambiguous_width = value.to_owned(),
         "status-position" => next.status_position = value.to_owned(),

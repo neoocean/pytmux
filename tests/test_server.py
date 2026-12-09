@@ -2055,6 +2055,9 @@ async def test_command_table_disposition_golden():
         # 마우스 드래그 선택 텍스트 요청(2026-07-25 신설) — 핸들러가 `selection` 을
         # 회신해 완결하므로 HANDLED(full 재동기 불필요: 선택은 클라 상태다).
         "copy_range": HANDLED,
+        # Claude 프롬프트 직접 선택(pytmux-853) — 선택이 바뀌었을 때만 핸들러가 세션 방송(layout
+        # `psel`)을 하고, 거절은 입력 길(종전 바이트) · 복사는 `selection` 회신이라 HANDLED.
+        "prompt_sel": HANDLED,
         # 팝업/레이아웃 영속
         "popup_open": HANDLED, "popup_close": HANDLED, "save_layout": HANDLED,
         "restore_layout": HANDLED, "list_layouts": HANDLED,

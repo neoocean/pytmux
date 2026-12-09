@@ -109,6 +109,9 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "statusbar_update", "*", Declared("plugin_badges"), "상태줄 칸의 갱신"),
     ("client", "prompt_text", "claude-code", Ported("proto/src/session.rs::client_prompt_text"), "작성창 시드 — 입력박스 긁기"),
     ("client", "claude_edit_key", "claude-code", Ported("gui/src/session_view.rs::fn claude_edit_key"), "Claude 프롬프트 편집 키 번역 — 패스스루 직전(pytmux-851 · 자 = key_bytes_conformance)"),
+    ("client", "prompt_sel_key", "claude-code", Ported("gui/src/session_view.rs::fn prompt_sel_key"), "Claude 프롬프트 직접 선택 — 패스스루 직전에 걸음으로(pytmux-853 · 자 = session_view_prompt_sel_tests)"),
+    ("client", "prompt_sel_release", "claude-code", Ported("gui/src/session_view.rs::fn prompt_sel_release"), "선택 문법 밖의 키 = 먼저 clear(pytmux-853)"),
+    ("client", "prompt_sel_paint", "claude-code", Ported("gui/src/session_view.rs::fn overlay_prompt_selection"), "layout `psel` 칠하기(pytmux-853)"),
     ("client", "tab_glyph", "claude-code", Ported("proto/src/tabs.rs::client_tab_glyph"), "탭 글리프"),
     ("client", "status_tabs", "rec", Ported("proto/src/info.rs::client_status_tabs"), "정보 판의 캡처 탭"),
     // ══ entry — 기능 진입점(`FeatureAppMixin` · 종전 `attach_client` 가 앱에 붙이던 것) ═════════
@@ -145,6 +148,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "server_pane_overview", "*", Ported("proto/src/message.rs::pub struct TreePane"), "트리/개요 패널 정보의 Claude 칸"),
     ("io", "pane_blocks", "*", Ported("proto/src/blocks.rs::caps"), "블록 프레임"),
     ("io", "pane_blocks_changed", "*", Ported("proto/src/blocks.rs::caps"), "블록 프레임의 갱신 표식"),
+    ("io", "server_layout_pane", "claude-code", Ported("proto/src/message.rs::pub psel"), "layout 패널 칸 `psel`(pytmux-853 · 프롬프트 선택 하이라이트)"),
     ("io", "pane_claude_tail", "*", Ported("proto/src/message.rs::claude_tail"), "트랜스크립트 꼬리"),
     ("io", "plugin_command_action", "*", Declared("plugin_command_action"), "명령 이름 → 서버 액션(pytmux-35)"),
     ("io", "claude_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
@@ -162,6 +166,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "server_input", "*", NotClient("패널로 가는 입력 관찰"), "서버 안"),
     ("io", "server_input_filter", "*", NotClient("패널로 가는 입력 거르기"), "서버 안"),
     ("io", "server_paste", "*", NotClient("붙여넣기 관찰"), "서버 안"),
+    ("io", "server_prompt_sel", "claude-code", Ported("proto/src/command.rs::PromptSel"), "`prompt_sel` 명령의 서버 몫(pytmux-853) — GUI 는 그 명령을 보낸다"),
     ("io", "server_pty_output", "*", NotClient("PTY 출력 → REC 캡처"), "서버 안"),
     ("io", "server_control", "*", NotClient("`pytmux cmd` 외부 CLI"), "클라 소켓 밖"),
     // ══ screens — 서버가 지어 보내는 기제(`featurecalls_screens` · 이름 = 와이어 다리) ══════════

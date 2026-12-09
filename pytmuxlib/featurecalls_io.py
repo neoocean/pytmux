@@ -98,6 +98,19 @@ def server_paste(server, pane, data):
     prompthistory.server_paste(server, pane, data)
 
 
+async def server_prompt_sel(server, client, sess, motion, pane_id, fallback, req_token=None):
+    """`prompt_sel` 명령 — Claude 프롬프트 직접 선택의 걸음 하나(pytmux-853 · `claude/promptsel.py`)."""
+    from .claude import promptsel
+    await promptsel.server_prompt_sel(server, client, sess, motion, pane_id, fallback, req_token)
+
+
+def server_layout_pane(server, msg, pane):
+    """layout 의 패널 항목에 기능 칸을 얹는다 — Claude 프롬프트 직접 선택의 하이라이트 `psel`
+    (pytmux-853 · 비어 있으면 칸이 없다 = 옛 서버와 바이트 동일)."""
+    from .claude import promptsel
+    promptsel.put_psel(msg, pane)
+
+
 def server_pty_output(server, pane, data):
     """패널 PTY 출력 1조각 — REC 캡처. ⚠ 30Hz 드레인의 모든 조각마다 불리는 핫패스다."""
     from . import rec

@@ -5,7 +5,9 @@
     "ambiguous-width": "narrow",
     "automatic-rename": null,
     "claude-command": "claude",
+    "claude-edit-ctrl-a": "smart",
     "claude-edit-keys": "on",
+    "claude-edit-select": "copy",
     "claude-edit-undo-key": "off",
     "coalesce-repaints": null,
     "copy-unwrap": "on",
@@ -146,6 +148,16 @@
     {
       "backend": "config",
       "key": "claude-edit-undo-key",
+      "type": "enum"
+    },
+    {
+      "backend": "config",
+      "key": "claude-edit-select",
+      "type": "enum"
+    },
+    {
+      "backend": "config",
+      "key": "claude-edit-ctrl-a",
       "type": "enum"
     },
     {

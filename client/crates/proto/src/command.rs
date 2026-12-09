@@ -319,6 +319,15 @@ pub enum Command {
     /// 콘텐츠 탭을 연다(`about` → kind "about" · `release-note` → kind "release-note" · 서버
     /// `open_content`). 이미 있으면 그 탭으로.
     OpenContent { kind: &'static str },
+    /// Claude 프롬프트 직접 선택의 걸음 하나(pytmux-853 · 서버 `prompt_sel` · 엔진 =
+    /// `pytmuxlib/claude/promptsel.py`). `fallback` = 이 키가 종전 길로 보냈을 바이트의
+    /// base64 — 서버가 거절하면 그것을 입력 길 그대로 패널에 쓴다(옛 동작과 같은 바이트).
+    /// 서버가 `prompt_edit` 을 광고했을 때만 보낸다([`crate::prompt_sel::CAP`]).
+    PromptSel {
+        pane: i64,
+        motion: String,
+        fallback: Option<String>,
+    },
     /// 작업 보존 재시작이 안전한지 **실행 없이** 점검한다(`restart-check`).
     RequestRestartCheck,
     /// 값이 정해진 서버 옵션 하나를 그 값으로 놓는다(`vt-parser`·`window-size`).
@@ -572,6 +581,7 @@ impl Command {
             Command::PopupClose => "popup_close",
             Command::RequestVersion => "request_version",
             Command::OpenContent { .. } => "open_content",
+            Command::PromptSel { .. } => "prompt_sel",
             Command::RequestRestartCheck => "request_restart_check",
             Command::SetEnum { action, .. } => action,
             Command::SelectLayout { .. } => "select_layout",
@@ -622,6 +632,10 @@ impl Command {
                 None => json!({ "path": path }),
             },
             Command::OpenContent { kind } => json!({ "kind": kind }),
+            Command::PromptSel { pane, motion, fallback } => match fallback {
+                Some(f) => json!({ "pane": pane, "motion": motion, "fallback": f }),
+                None => json!({ "pane": pane, "motion": motion }),
+            },
             Command::KillWindow => json!({}),
             Command::CloseWindow => json!({}),
             Command::MoveCurrentTab { direction } => json!({ "where": direction }),
@@ -929,6 +943,7 @@ impl Command {
             Command::PopupClose,
             Command::RequestVersion,
             Command::OpenContent { kind: "about" },
+            Command::PromptSel { pane: 1, motion: "left".into(), fallback: Some("G1sxOzJE".into()) },
             Command::RequestRestartCheck,
             Command::SetEnum { action: "set_vt_parser", value: "pyte" },
             Command::SelectLayout { preset: "tiled".into() },
@@ -1525,6 +1540,7 @@ mod tests {
             Command::PopupClose => 57,
             Command::RequestVersion => 54,
             Command::OpenContent { .. } => 85,
+            Command::PromptSel { .. } => 86,
             Command::RequestRestartCheck => 55,
             Command::SetEnum { .. } => 50,
             Command::SelectLayout { .. } => 45,
@@ -1569,7 +1585,7 @@ mod tests {
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 86;
+    const VARIANT_COUNT: usize = 87;
 
     #[test]
     fn all_covers_every_variant() {

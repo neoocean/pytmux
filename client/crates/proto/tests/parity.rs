@@ -334,6 +334,8 @@ static SETTINGS: &[Item] = &[
     i("set-clipboard", Done, "설정 화면 - 패널 앱의 OSC 52 를 OS 클립보드에(pytmux-420 ①)"),
     i("claude-edit-keys", Done, "설정 화면 - Claude 프롬프트에서만 편집 키를 문서화된 키로(pytmux-851 · `proto::claude_edit`)"),
     i("claude-edit-undo-key", Done, "설정 화면 - off/ctrl+z · 옵트인 Ctrl+Z → Ctrl+_(pytmux-851)"),
+    i("claude-edit-select", Done, "설정 화면 - off/copy/on · Shift 선택을 서버 엔진으로(pytmux-853 · `proto::prompt_sel`)"),
+    i("claude-edit-ctrl-a", Done, "설정 화면 - line/smart/select-all · 연달아 두 번째 Ctrl+A = 전체 선택(pytmux-853)"),
     i("mode-keys", Done, "설정 화면 - vi/emacs 스크롤 키가 갈린다"),
     i("monitor-activity", Done, "설정 화면 · 팔레트"),
     i("monitor-bell", Done, "설정 화면 · 팔레트"),
@@ -480,7 +482,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 43 → 42: `plugins` 링크 줄(관리 화면)을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
     // 42 → 43: shell-integration(pytmux-791).
     // 43 → 45: claude-edit-keys · claude-edit-undo-key(pytmux-851).
-    ("settings", 45, 0),
+    // 45 → 47: claude-edit-select · claude-edit-ctrl-a(pytmux-853).
+    ("settings", 47, 0),
     // 18 → 17: `PluginManagerScreen` 을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
     ("screens", 17, 0),
 ];

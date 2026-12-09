@@ -209,6 +209,9 @@ class _InputMixin:
             event.stop()
             return
         # normal
+        # Claude 프롬프트 직접 선택(pytmux-853): 선택이 서 있는데 선택 문법 밖의 키가 오면 **먼저**
+        # 선택을 지우고 그 키는 아래 평소 길로 간다(Esc → esc 모드 · F12 → 프롬프트 · 글자 → 패널).
+        clientfeatures.prompt_sel_release(self, event)
         # ESC: 활성 패널에 시계/달력 오버레이가 떠 있으면 그것부터 닫는다(요청 —
         # Shift+ESC 뿐 아니라 단순 ESC 로도 닫힘). 오버레이가 없을 때만 명령(esc)
         # 모드로 진입한다(키를 명령으로 받음; 셸로는 전달하지 않음).
@@ -342,6 +345,12 @@ class _InputMixin:
         edit_to = clientfeatures.claude_edit_key(self, event)
         src = events.Key(edit_to, None) if edit_to else event
         data = key_to_bytes(src, self._input_target_kbd())
+        # Claude 프롬프트 직접 선택(pytmux-853): Shift+이동키·전체 선택·(선택이 있을 때) Ctrl+C 는
+        # 서버 엔진의 걸음으로 간다. 거절되면 서버가 위 `data`(종전 바이트)를 그대로 패널에 쓴다.
+        if clientfeatures.prompt_sel_key(self, event, data):
+            event.prevent_default()
+            event.stop()
+            return
         if data:
             self.send_input(data)
             # 컴포즈 '프롬프트 인계' 시드용: 활성 패널에 보낸 입력을 패널별로 누적해
@@ -1278,6 +1287,8 @@ class _RenderMixin:
                 for xx in range(max(0, a), min(W, b + 1)):
                     c, sstl = cells[yy][xx]
                     cells[yy][xx] = (c, _with_reverse(sstl))   # C3: 캐시된 반전
+        # Claude 프롬프트 직접 선택 하이라이트(pytmux-853) — 서버가 layout `psel` 로 방송한 셀 구간.
+        clientfeatures.prompt_sel_paint(self, cells, W, H)
         # display-panes 오버레이: 각 패널 중앙에 번호 표시
         if self.mode == "display":
             for i, p in enumerate(self.layout.get("panes", [])):

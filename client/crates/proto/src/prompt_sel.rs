@@ -1,0 +1,178 @@
+//! Claude 프롬프트 직접 선택 — M1(pytmux-853). 엔진은 **서버에 한 벌**이다
+//! (`pytmuxlib/claude/promptsel.py`). 이 모듈이 쥐는 것은 클라가 맞출 셋뿐이다:
+//!
+//! 1. **키 → 걸음 이름**([`motion_for`]) — 정본 스펙 `pytmuxlib/spec/claude_prompt_sel.json` 의 사본
+//!    (`tests/fixtures/claude_prompt_sel.json` — `scripts/gen_claude_prompt_sel.py` 가 옮기고
+//!    `check_fixtures.py` 가 낡음을 잰다)을 **런타임에** 읽는다.
+//! 2. **능력 낱말** [`CAP`] — 서버가 `server_caps` 로 광고하지 않으면(옛 서버) 키는 종전대로 패널로 간다.
+//! 3. **하이라이트 칸** `layout.panes[].psel` 의 관대한 해석([`de_psel`]).
+//!
+//! Shift+↑/↓ 는 Claude 에서 effort 단계를 바꾸는 키다(실측 v2.1.337) — 선택 걸음으로 서버에 가면
+//! 서버는 그것을 ↑↓ 로 **절대 안 보내고** 셀 지도로 환산한 ←/→ 로 보낸다. 거절일 때만 종전 바이트
+//! (`fallback`)가 나간다 — 정본과 같은 바이트다.
+
+use std::sync::OnceLock;
+
+use base::keys::{Key, Mods};
+use serde::{Deserialize, Deserializer};
+
+/// 원문 사본(시험이 줄 수를 대조한다).
+pub const TABLE_JSON: &str = include_str!("../tests/fixtures/claude_prompt_sel.json");
+
+/// 서버 능력 낱말(정본 `promptsel.CAP`).
+pub const CAP: &str = "prompt_edit";
+
+/// 스펙을 읽은 표.
+#[derive(Debug, Clone, Default)]
+pub struct Table {
+    /// (누른 키, 걸음 이름) — 선택 문법의 이동 키.
+    pub keys: Vec<((Key, Mods), String)>,
+    /// Ctrl+A 의 키와 모드별 걸음(`line` 은 없음 = 종전 뜻).
+    pub ctrl_a: Option<(Key, Mods)>,
+    pub ctrl_a_modes: Vec<(String, Option<String>)>,
+    /// 선택이 있을 때만 걸음이 되는 복사 키.
+    pub copy: Option<((Key, Mods), String)>,
+    pub cap: String,
+}
+
+/// 정본(Textual) 키 이름 → 우리 `(Key, Mods)`. `shift` 는 키 변형(`ShiftLeft` …)으로, `ctrl` 은
+/// [`Mods`] 로 옮긴다 — GUI 가 Ctrl+Shift+← 를 `(ShiftLeft, CTRL)` 로 받는 것과 같은 꼴이다.
+pub fn key_of_name(name: &str) -> Option<(Key, Mods)> {
+    let mut parts: Vec<&str> = name.split('+').collect();
+    let last = parts.pop()?;
+    let mut mods = Mods::NONE;
+    let mut shift = false;
+    for m in parts {
+        match m {
+            "ctrl" => mods.ctrl = true,
+            "alt" => mods.alt = true,
+            "shift" => shift = true,
+            _ => return None,
+        }
+    }
+    Some((base::keys::from_name(last, shift, None)?, mods))
+}
+
+fn parse_table(raw: &str) -> Table {
+    let doc: serde_json::Value = serde_json::from_str(raw).unwrap_or_default();
+    let mut t = Table { cap: doc["cap"].as_str().unwrap_or(CAP).to_owned(), ..Table::default() };
+    for r in doc["keys"].as_array().into_iter().flatten() {
+        if let (Some(k), Some(m)) = (r["key"].as_str(), r["motion"].as_str()) {
+            if let Some(km) = key_of_name(k) {
+                t.keys.push((km, m.to_owned()));
+            }
+        }
+    }
+    if let Some(obj) = doc["ctrl_a"].as_object() {
+        t.ctrl_a = obj.get("key").and_then(|v| v.as_str()).and_then(key_of_name);
+        for (mode, v) in obj {
+            if mode != "key" {
+                t.ctrl_a_modes.push((mode.clone(), v.as_str().map(str::to_owned)));
+            }
+        }
+    }
+    if let (Some(k), Some(m)) = (doc["copy"]["key"].as_str(), doc["copy"]["motion"].as_str()) {
+        t.copy = key_of_name(k).map(|km| (km, m.to_owned()));
+    }
+    t
+}
+
+/// 표.
+pub fn table() -> &'static Table {
+    static TABLE: OnceLock<Table> = OnceLock::new();
+    TABLE.get_or_init(|| parse_table(TABLE_JSON))
+}
+
+/// 누른 키 → 걸음 이름(아니면 `None` = 종전 길). 정본 `promptsel.motion_for`.
+///
+/// `ctrl_a_mode` 는 `claude-edit-ctrl-a` 의 값(`line`·`smart`·`select-all`). Ctrl+C 는 선택이
+/// 서 있을 때(`selecting`)만 복사 걸음이다 — 선택이 없으면 종전 뜻(^C)이다.
+pub fn motion_for(key: Key, mods: Mods, ctrl_a_mode: &str, selecting: bool) -> Option<String> {
+    let t = table();
+    if let Some((_, m)) = t.keys.iter().find(|(km, _)| *km == (key, mods)) {
+        return Some(m.clone());
+    }
+    if t.ctrl_a == Some((key, mods)) {
+        return t.ctrl_a_modes.iter().find(|(mode, _)| mode == ctrl_a_mode).and_then(|(_, m)| m.clone());
+    }
+    if let Some((km, m)) = &t.copy {
+        if *km == (key, mods) && selecting {
+            return Some(m.clone());
+        }
+    }
+    None
+}
+
+/// 거절 때 서버가 패널에 쓸 종전 바이트(`fallback`) — base64(정본 `promptsel.client_key`).
+pub fn fallback_b64(bytes: &[u8]) -> String {
+    crate::command::b64_encode(bytes)
+}
+
+/// `psel` 의 관대한 해석 — `[행, 열0, 열1]`(정수 · 열0 < 열1)만 받고 나머지 줄은 버린다.
+pub fn parse_psel(v: &serde_json::Value) -> Vec<(u16, u16, u16)> {
+    let mut out = Vec::new();
+    for item in v.as_array().into_iter().flatten().take(4096) {
+        let Some(a) = item.as_array() else { continue };
+        if a.len() != 3 {
+            continue;
+        }
+        let n: Vec<Option<u16>> = a.iter().map(|x| x.as_u64().and_then(|n| u16::try_from(n).ok())).collect();
+        if let [Some(r), Some(x0), Some(x1)] = n[..] {
+            if x0 < x1 {
+                out.push((r, x0, x1));
+            }
+        }
+    }
+    out
+}
+
+/// serde 의 `deserialize_with` — 어떤 모양이 와도 레이아웃 전체를 실패시키지 않는다.
+pub fn de_psel<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(u16, u16, u16)>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(parse_psel(&v))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_spec_key_is_understood() {
+        let raw: serde_json::Value = serde_json::from_str(TABLE_JSON).unwrap();
+        let n = raw["keys"].as_array().unwrap().len();
+        assert!(n >= 10, "표가 너무 작다({n})");
+        assert_eq!(table().keys.len(), n, "스펙 키 중 이름을 못 옮긴 것이 있다: {:?}", table().keys);
+        assert!(table().ctrl_a.is_some() && table().copy.is_some());
+        assert_eq!(table().cap, CAP);
+    }
+
+    #[test]
+    fn the_names_bridge_to_the_keys_the_view_receives() {
+        assert_eq!(key_of_name("shift+left"), Some((Key::ShiftLeft, Mods::NONE)));
+        assert_eq!(key_of_name("ctrl+shift+right"), Some((Key::ShiftRight, Mods::CTRL)));
+        assert_eq!(key_of_name("ctrl+shift+end"), Some((Key::ShiftEnd, Mods::CTRL)));
+        assert_eq!(key_of_name("ctrl+a"), Some((Key::Char('a'), Mods::CTRL)));
+    }
+
+    #[test]
+    fn motions_follow_the_spec_and_settings() {
+        assert_eq!(motion_for(Key::ShiftUp, Mods::NONE, "smart", false).as_deref(), Some("up"));
+        assert_eq!(motion_for(Key::ShiftLeft, Mods::CTRL, "smart", false).as_deref(), Some("word_left"));
+        assert_eq!(motion_for(Key::ShiftHome, Mods::CTRL, "smart", false).as_deref(), Some("start"));
+        let ca = (Key::Char('a'), Mods::CTRL);
+        assert_eq!(motion_for(ca.0, ca.1, "line", false), None, "line = 종전 뜻");
+        assert_eq!(motion_for(ca.0, ca.1, "smart", false).as_deref(), Some("ctrl_a"));
+        assert_eq!(motion_for(ca.0, ca.1, "select-all", false).as_deref(), Some("select_all"));
+        let cc = (Key::Char('c'), Mods::CTRL);
+        assert_eq!(motion_for(cc.0, cc.1, "smart", false), None, "선택이 없으면 ^C");
+        assert_eq!(motion_for(cc.0, cc.1, "smart", true).as_deref(), Some("copy"));
+        assert_eq!(motion_for(Key::Left, Mods::NONE, "smart", true), None);
+    }
+
+    #[test]
+    fn psel_is_parsed_defensively() {
+        let v = serde_json::json!([[1, 2, 5], [1, 5, 2], ["x", 1, 2], [2, 0, 3, 4], [-1, 0, 1]]);
+        assert_eq!(parse_psel(&v), vec![(1, 2, 5)]);
+        assert_eq!(parse_psel(&serde_json::json!("nope")), vec![]);
+    }
+}
