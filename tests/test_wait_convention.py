@@ -77,7 +77,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # 는 부정 단언이라 시간 자체가 오라클이다(폴링하면 조건이 처음부터 참이라 공허해진다).
 # 2026-12-08(pytmux-833): sleep 92→94. test_bell_monitor_source 의 «뒷탭 벨 표식이 안 켜진다» 부정
 # 단언 정착 둘(activity 로 flush 가 훑은 것을 먼저 확인한 뒤 몇 틱 더) — 시간이 오라클이다.
-TOTALS = {"pause": 227, "sleep": 94, "silent_skip": 17}
+# 2026-12-10(pytmux-876): sleep 94→95. test_info_settled_wait_skips_the_rewrap_window 의 `sleep(0)` —
+# 재구성 워커를 루프 틱 하나씩 밟으며 칸마다 판정을 재는 오라클이라 양보 자체가 자극이다(폴링하면 칸을 건너뛴다).
+TOTALS = {"pause": 227, "sleep": 95, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -102,7 +104,7 @@ CEILINGS = {
     # wait_mounted(child=…) 로. 남은 160 은 "다음 입력 전 정착"·부정 단언 정착 부류다
     # (조건이 **행동 전에 이미 참**이라 폴링으로 옮기면 공허해진다 — 그 판별이 이주의
     # 실제 비용이고, 기계적 치환으로 옮길 수 있는 몫은 이 회차에서 거의 소진됐다).
-    "test_client": [159, 2, 0],
+    "test_client": [159, 3, 0],
     # 2026-11-30: 클립보드 합치기 시험의 부정 단언 정착 둘(위 TOTALS 주석 · CL 86118).
     "test_clientutil": [3, 1, 0],
     # 2026-07-27g 이주(46→16): 남은 16은 앱 마운트·부정 단언 정착 대기

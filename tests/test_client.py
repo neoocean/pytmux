@@ -240,12 +240,14 @@ async def test_list_keys_shows_mouse_gestures():
 
     async def body(app, pilot, srv):
         app._run_command("list-keys")
-        # ⚠ **내용까지** 기다린다(`child`). 화면만 보고 돌아오면 `query(Label)` 이
-        #    제목과 닫기 `[x]` 만 주고, 느린 러너에서 그 창에 걸린다 — 실측: 합본
-        #    게이트가 평소보다 43% 느렸던 회차에서 `joined` 가 `"version [x]"` 였다.
-        #    `wait_mounted` 문서가 적어 둔 그 함정인데 이 호출부가 안 쓰고 있었다.
-        scr = await wait_mounted(pilot, InfoScreen, child="#info ListItem")
+        # ⚠ **표시 줄이 정착할 때까지** 기다린다(pytmux-876). 종전 대기(`child="#info
+        #    ListItem"`)는 `_rewrap` 의 clear→extend 사이 「ListItem 은 있고 Label 은 없는」
+        #    창에서도 참이라, os-compat windows 3.11·3.12 에서 `joined` 가 `"키 · 마우스 [x]"`
+        #    (제목+닫기뿐)로 떨어졌다. 그 창을 결정론적으로 여는 오라클은 아래
+        #    `test_info_settled_wait_skips_the_rewrap_window`.
+        scr = await harness.wait_info_settled(pilot)
         assert isinstance(scr, InfoScreen)
+        assert harness.info_settled(scr), harness.info_shown(scr)
         joined = " ".join(str(lbl.render()) for lbl in scr.query(Label))
         assert "swap" in joined, joined            # 헤더 드래그 pick-up→swap
         assert "Shift" in joined, joined           # Shift+드래그 앱 마우스 전달
@@ -260,6 +262,48 @@ async def test_list_keys_shows_mouse_gestures():
         assert "Shift+드래그 — 텍스트 선택" not in joined, joined
         assert ("클립보드 복사" in joined
                 or "copy to clipboard" in joined.lower()), joined
+    await _with_app(body)
+
+
+async def test_info_settled_wait_skips_the_rewrap_window():
+    """pytmux-876 오라클 — InfoScreen 재구성(`_rewrap`) 창을 **로컬에서 결정론적으로** 연다.
+
+    CI(windows 3.11·3.12)에서만 보이던 실패는 폴링 박자가 우연히 그 창에 떨어질 때 났다.
+    여기서는 정착한 판에 `_rewrap` 을 한 번 더 걸고 루프를 한 칸씩(`sleep(0)`) 돌리며 매
+    칸을 잰다:
+      · 종전 대기 조건(`#info ListItem` 이 있다)이 참인데 본문이 비는 칸이 **있어야** 한다
+        — 그게 그 실패의 재현이다(없으면 이 Textual 에서는 창이 안 열려 잴 것이 없다).
+      · 새 조건(`harness.info_settled`)이 참인 칸에서는 본문이 **반드시** 있어야 한다."""
+    from pytmuxlib.clientscreens import InfoScreen
+    from textual.widgets import Label
+
+    async def body(app, pilot, srv):
+        app._run_command("list-keys")
+        scr = await harness.wait_info_settled(pilot)
+        assert isinstance(scr, InfoScreen)
+        assert harness.info_settled(scr), harness.info_shown(scr)
+
+        def _joined():
+            return " ".join(str(lbl.render()) for lbl in scr.query(Label))
+        assert "swap" in _joined(), _joined()
+
+        worker = scr.run_worker(scr._rewrap())
+        old_lies = new_lies = 0
+        for _ in range(5000):
+            has_body = "swap" in _joined()
+            if bool(scr.query("#info ListItem")) and not has_body:
+                old_lies += 1                  # 종전 조건이 「다 됐다」고 했을 칸
+            if harness.info_settled(scr) and not has_body:
+                new_lies += 1
+            if worker.is_finished and harness.info_settled(scr):
+                break
+            await asyncio.sleep(0)
+        assert worker.is_finished, "재구성이 안 끝났다"
+        assert new_lies == 0, f"info_settled 가 본문 없는 칸에서 참이었다 ({new_lies}칸)"
+        if old_lies == 0:
+            from run import skip
+            skip("이 Textual 에서는 _rewrap 이 ListItem-만 있는 창을 안 연다 — 잴 것이 없다")
+        assert "swap" in _joined(), _joined()
     await _with_app(body)
 
 

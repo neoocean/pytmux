@@ -798,6 +798,49 @@ async def wait_mounted(pilot, screen=None, child=None, timeout=4.0, step=0.05):
     return pilot.app.screen_stack[-1]
 
 
+def info_shown(scr):
+    """InfoScreen 목록이 **지금 실제로 들고 있는** 표시 줄(제목·닫기 `[x]` 는 뺀다).
+
+    ListItem 마다 마운트된 Label 이 하나씩 있어야 그 줄이 「보인다」 — 없는 항목은 None
+    으로 남겨, 아래 `info_settled` 가 그 창을 정착으로 읽지 않게 한다."""
+    from textual.widgets import Label
+    shown = []
+    for item in scr.query("#info ListItem"):
+        labels = [lb for lb in item.query(Label) if lb.is_mounted]
+        shown.append(str(labels[0].render()) if len(labels) == 1 else None)
+    return shown
+
+
+def info_settled(scr):
+    """InfoScreen 이 **의도한 표시 줄을 다 그렸나**(pytmux-876).
+
+    ⛔ `#info ListItem` 이 있다는 것은 본문이 있다는 뜻이 아니다. InfoScreen 은 compose 로
+    원본 줄을 한 번 짓고, 마운트 뒤 `_rewrap` 이 박스 폭에 맞춰 `clear()` → `extend()` 로
+    다시 짓는다 — 그 사이에 **ListItem 은 있는데 Label 이 없는** 프레임이 몇 개 지나간다
+    (로컬 실측: 지우는 쪽은 Label 이 먼저 빠지고, 붙이는 쪽은 ListItem 이 먼저 선다).
+    그 창에서 `query(Label)` 은 제목과 `[x]` 만 준다 — `"version [x]"`(pytmux-773) ·
+    `"플랜 · 거부 [x]"`(pytmux-838) · `"키 · 마우스 [x]"`(pytmux-876)가 전부 그 한 창이다.
+    그래서 「목록이 들고 있는 줄 == 화면이 지금 폭에서 보이려는 줄」 을 묻는다."""
+    try:
+        want = scr._wrap_lines(scr._lines)
+        shown = info_shown(scr)
+    except Exception:
+        return False
+    if not want:                       # 빈 판은 `screen.empty` 한 줄을 그린다
+        return len(shown) == 1 and shown[0] is not None
+    return shown == [str(w) for w in want]
+
+
+async def wait_info_settled(pilot, timeout=4.0, step=0.05):
+    """맨 위 InfoScreen 이 마운트되고 **표시 줄까지 정착할 때까지** 기다린 뒤 그 화면을
+    돌려준다(pytmux-876). 본문을 읽는 InfoScreen 시험은 `wait_mounted(child=…)` 대신 이것을
+    쓴다. 실패해도 던지지 않는다 — 호출부가 자기 문맥으로 단언한다(`wait_mounted` 규약)."""
+    scr = await wait_mounted(pilot, "InfoScreen", timeout=timeout, step=step)
+    if scr.__class__.__name__ == "InfoScreen":
+        await _poll(pilot.pause, lambda: info_settled(scr), timeout, step)
+    return scr
+
+
 async def drain(reader, store, timeout=0.8, until=None):
     """소켓에서 timeout 동안 들어오는 메시지를 store(list)에 모은다.
 
