@@ -345,6 +345,66 @@ def render_server(stats: dict, now=None) -> list:
     else:
         lines.append(f"  /usage {t('diag.probe_never', '프로브가 아직 한 번도 안 돌았다')}")
     lines.append(f"  error.log {_mb(g('error_log_bytes'))}")
+    lines.extend(render_perf(g("perf")))
+    return lines
+
+
+# ── 단계별 시간 · 루프 지연(pytmux-898 · 서버 `serverperf`) ─────────────────────────
+#
+# 칸 차례는 여기 한 곳이다 — Rust `proto::diag::ServerPerf::lines` 가 같은 차례·모양을 낸다
+# (픽스처 `debug_stats.json` 이 줄 단위로 맞댄다). 모르는 칸 이름은 건너뛴다(새 서버 · 옛 클라).
+
+#: 바깥 칸 — 서로 겹치지 않아 합을 CPU 시간과 맞댄다(`serverperf.TOP_PHASES` 와 같다).
+PERF_TOP = ("feed", "flush_tick", "flush_kick", "write")
+#: flush 안쪽 칸 — 위 flush 에 이미 들어 있다(합에 안 더한다).
+PERF_SUB = ("render", "serialize", "json", "scan")
+#: 바이트를 함께 적는 칸.
+PERF_BYTES = ("feed", "write")
+
+
+def _ms(v):
+    return "?" if v is None else f"{float(v):.2f}ms"
+
+
+def render_perf(perf) -> list:
+    """`perf` 칸의 줄들. 칸이 없으면(옛 서버) «못 쟀다» 한 줄 — 0 으로 적지 않는다."""
+    from . import i18n
+    t = i18n.t
+    if not isinstance(perf, dict):
+        return [f"  {t('diag.perf', '단계별 시간')}: {t('diag.perf_none', '못 쟀다')}"]
+    phases = perf.get("phases") or {}
+    lines = [f"  {t('diag.perf', '단계별 시간')} "
+             f"({t('diag.perf_how', '기동 뒤 합 · p50/p95 는 최근 표본')})"]
+
+    def row(name, indent):
+        ph = phases.get(name)
+        if not isinstance(ph, dict):
+            return
+        line = (f"{indent}{name:<10} n {int(ph.get('n') or 0):,} · "
+                f"{float(ph.get('total_s') or 0.0):.3f}s · "
+                f"p50 {_ms(ph.get('p50_ms'))} · p95 {_ms(ph.get('p95_ms'))}")
+        if name in PERF_BYTES:
+            line += f" · {_mb(ph.get('bytes'))}"
+        lines.append(line)
+
+    for name in PERF_TOP:
+        row(name, "    ")
+    for name in PERF_SUB:
+        row(name, "      ")
+    reads = perf.get("reads")
+    rb = perf.get("read_bytes")
+    avg = "?" if not reads or rb is None else f"{int(rb) // int(reads):,} B"
+    lines.append(f"    {t('diag.pty_reads', 'PTY 읽기')} n {int(reads or 0):,} · "
+                 f"{t('diag.avg', '평균')} {avg}")
+    acc = sum(float((phases.get(n) or {}).get("total_s") or 0.0) for n in PERF_TOP)
+    cpu = perf.get("cpu_s")
+    pct = "?" if cpu is None or float(cpu) <= 0 else f"{100.0 * acc / float(cpu):.0f}%"
+    cpu_s = "?" if cpu is None else f"{float(cpu):.3f}s"
+    lines.append(f"    {t('diag.perf_sum', '바깥 칸 합')} {acc:.3f}s / CPU {cpu_s} ({pct})")
+    lag = perf.get("loop_lag") or {}
+    lines.append(f"    {t('diag.loop_lag', '이벤트 루프 지연')} p50 {_ms(lag.get('p50_ms'))} · "
+                 f"p95 {_ms(lag.get('p95_ms'))} · max {_ms(lag.get('max_ms'))} "
+                 f"(n {int(lag.get('n') or 0):,})")
     return lines
 
 
@@ -360,6 +420,10 @@ i18n.register({
         "diag.ok": "성공", "diag.failed": "실패", "diag.ago": "전",
         "diag.probe_never": "프로브가 아직 한 번도 안 돌았다",
         "diag.waiting": "서버가 아직 답하지 않았다",
+        "diag.perf": "단계별 시간", "diag.perf_none": "못 쟀다",
+        "diag.perf_how": "기동 뒤 합 · p50/p95 는 최근 표본",
+        "diag.pty_reads": "PTY 읽기", "diag.avg": "평균", "diag.perf_sum": "바깥 칸 합",
+        "diag.loop_lag": "이벤트 루프 지연",
     },
     "en": {
         "diag.server": "Server", "diag.up": "up", "diag.rss": "Resident memory",
@@ -372,5 +436,9 @@ i18n.register({
         "diag.ok": "ok", "diag.failed": "failed", "diag.ago": "ago",
         "diag.probe_never": "probe has not run yet",
         "diag.waiting": "The server has not answered yet",
+        "diag.perf": "Phase timings", "diag.perf_none": "not measured",
+        "diag.perf_how": "totals since start · p50/p95 over recent samples",
+        "diag.pty_reads": "PTY reads", "diag.avg": "avg", "diag.perf_sum": "Top-level sum",
+        "diag.loop_lag": "Event loop lag",
     },
 })

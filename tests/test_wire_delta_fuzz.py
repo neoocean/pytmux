@@ -38,8 +38,10 @@ _HALF = "▀▄█░▌▐"          # 제보된 표면(배너 마스코트)과
 
 
 class _Srv:
-    """`_screen_frame` 만 쓰는 최소 서버 — 그 메서드는 `_DELTA_MAX_RATIO` 만 참조한다."""
+    """`_screen_frame` 만 쓰는 최소 서버 — 그 메서드는 `_DELTA_MAX_RATIO` 와 계측(`_perf` ·
+    pytmux-898 의 `json` 칸)만 참조한다."""
     _DELTA_MAX_RATIO = ServerIOMixin._DELTA_MAX_RATIO
+    _perf = ServerIOMixin._perf
     _screen_frame = ServerIOMixin._screen_frame
 
 

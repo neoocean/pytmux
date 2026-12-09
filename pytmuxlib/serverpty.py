@@ -16,7 +16,7 @@ import secrets
 import shlex
 import time
 
-from . import featurecalls_io, featurecalls_life, ipc, proc, pty_backend, sshwrap
+from . import featurecalls_io, featurecalls_life, ipc, proc, pty_backend, serverperf, sshwrap
 from .issue_pane_context import ENV_DEVICE_ID, ENV_PANE_REF
 from .model import Pane, Session, coalesce_alt_repaints
 from .protocol import ECHO_WINDOW, FEED_SLICE, MIN_H, MIN_W
@@ -82,6 +82,10 @@ BURST_RUN = 3        # 연속 누적이 이 횟수 이상이면 버스트로 판
 
 
 class ServerPtyMixin:
+    #: 단계별 계측(pytmux-898) — 실제 서버는 `Server.__init__` 가 제 것을 쥔다. 이 기본값은
+    #: `__init__` 를 안 거친 인형 서버가 계측 줄에서 넘어지지 않게 하는 것뿐이다.
+    _perf = serverperf.FALLBACK
+
     # ---- PTY/패널 생성 ----
     def _fork_shell(self, cols: int, rows: int, cwd: str | None = None,
                     cmd: str | None = None, keep_shell: bool = False,
@@ -483,6 +487,7 @@ class ServerPtyMixin:
 
     def _on_pane_data(self, pane: Pane, data: bytes):
         pane._rx_bytes += len(data)
+        self._perf.read(len(data))      # PTY 읽기 횟수·바이트(pytmux-898)
         # PTY 읽기/EOF/EIO 처리는 pty_backend 가 담당하고, 여기엔 수신 바이트 처리만
         # 남는다(backend 가 on_data 를 이벤트 루프 스레드에서 부른다).
         #
@@ -775,7 +780,9 @@ class ServerPtyMixin:
         # REC 캡처(`featurecalls_io.server_pty_output` → rec · pytmux-809 S10). 캡처가 꺼져
         # 있으면 rec 이 바로 돌아가 바이트를 그냥 흘려보낸다.
         featurecalls_io.server_pty_output(self, pane, data)
+        t0 = serverperf._now()
         pane.feed(data)
+        self._perf.feed.add(serverperf._now() - t0, len(data))    # pytmux-898
         pane._fed_bytes += len(data)
         pane._activity = True
         # bracketed paste 모드 추적(내부 앱의 DECSET 2004)

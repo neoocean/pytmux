@@ -59,7 +59,81 @@
           "ok": true,
           "at": 1699999975.0
         },
-        "error_log_bytes": 2048
+        "error_log_bytes": 2048,
+        "perf": {
+          "wall_s": 93780.0,
+          "cpu_s": 12.345,
+          "reads": 70000,
+          "read_bytes": 52428800,
+          "phases": {
+            "feed": {
+              "n": 120000,
+              "total_s": 4.567,
+              "bytes": 52428800,
+              "p50_ms": 0.031,
+              "p95_ms": 0.412
+            },
+            "flush_tick": {
+              "n": 2700,
+              "total_s": 1.234,
+              "bytes": 0,
+              "p50_ms": 0.21,
+              "p95_ms": 1.73
+            },
+            "flush_kick": {
+              "n": 15,
+              "total_s": 0.021,
+              "bytes": 0,
+              "p50_ms": 1.1,
+              "p95_ms": 2.3
+            },
+            "write": {
+              "n": 2715,
+              "total_s": 0.456,
+              "bytes": 10485760,
+              "p50_ms": 0.05,
+              "p95_ms": 0.9
+            },
+            "render": {
+              "n": 3000,
+              "total_s": 0.789,
+              "bytes": 0,
+              "p50_ms": 0.2,
+              "p95_ms": 0.7
+            },
+            "serialize": {
+              "n": 3000,
+              "total_s": 0.33,
+              "bytes": 0,
+              "p50_ms": 0.09,
+              "p95_ms": 0.31
+            },
+            "json": {
+              "n": 3000,
+              "total_s": 0.12,
+              "bytes": 0,
+              "p50_ms": 0.03,
+              "p95_ms": 0.11
+            },
+            "scan": {
+              "n": 2700,
+              "total_s": 0.05,
+              "bytes": 0,
+              "p50_ms": null,
+              "p95_ms": null
+            },
+            "from_a_newer_server": {
+              "n": 1,
+              "total_s": 9.0
+            }
+          },
+          "loop_lag": {
+            "n": 2700,
+            "p50_ms": 0.8,
+            "p95_ms": 3.2,
+            "max_ms": 41.7
+          }
+        }
       },
       "lines": [
         "― 서버 쪽 ―",
@@ -73,7 +147,19 @@
         "     120,000  dict",
         "       9,000  Strip",
         "  /usage 프로브 마지막 회차: boot 3.2s · panel 1.0s · total 4.2s · 성공 · 2m 05s 전",
-        "  error.log 0.0 MB"
+        "  error.log 0.0 MB",
+        "  단계별 시간 (기동 뒤 합 · p50/p95 는 최근 표본)",
+        "    feed       n 120,000 · 4.567s · p50 0.03ms · p95 0.41ms · 50.0 MB",
+        "    flush_tick n 2,700 · 1.234s · p50 0.21ms · p95 1.73ms",
+        "    flush_kick n 15 · 0.021s · p50 1.10ms · p95 2.30ms",
+        "    write      n 2,715 · 0.456s · p50 0.05ms · p95 0.90ms · 10.0 MB",
+        "      render     n 3,000 · 0.789s · p50 0.20ms · p95 0.70ms",
+        "      serialize  n 3,000 · 0.330s · p50 0.09ms · p95 0.31ms",
+        "      json       n 3,000 · 0.120s · p50 0.03ms · p95 0.11ms",
+        "      scan       n 2,700 · 0.050s · p50 ? · p95 ?",
+        "    PTY 읽기 n 70,000 · 평균 748 B",
+        "    바깥 칸 합 6.278s / CPU 12.345s (51%)",
+        "    이벤트 루프 지연 p50 0.80ms · p95 3.20ms · max 41.70ms (n 2,700)"
       ]
     },
     {
@@ -104,7 +190,8 @@
         "  클라 0 · 원격 링크 0 · 재연결 중 0",
         "  세션 0 · 탭 0 · 패널 0 · 스크롤백 행 ?",
         "  /usage 프로브가 아직 한 번도 안 돌았다",
-        "  error.log ?"
+        "  error.log ?",
+        "  단계별 시간: 못 쟀다"
       ]
     },
     {
@@ -134,7 +221,28 @@
           "ok": false,
           "at": null
         },
-        "error_log_bytes": 0
+        "error_log_bytes": 0,
+        "perf": {
+          "wall_s": 0.5,
+          "cpu_s": 0.0,
+          "reads": 0,
+          "read_bytes": null,
+          "phases": {
+            "feed": {
+              "n": 0,
+              "total_s": 0.0,
+              "bytes": null,
+              "p50_ms": null,
+              "p95_ms": null
+            }
+          },
+          "loop_lag": {
+            "n": 0,
+            "p50_ms": null,
+            "p95_ms": null,
+            "max_ms": null
+          }
+        }
       },
       "lines": [
         "― 서버 쪽 ―",
@@ -143,7 +251,12 @@
         "  클라 1 (마지막 수신 12s) · 원격 링크 2 · 재연결 중 1",
         "  세션 2 · 탭 2 · 패널 2 · 스크롤백 행 0",
         "  /usage 프로브 마지막 회차: boot ? · panel ? · total ? · 실패",
-        "  error.log 0.0 MB"
+        "  error.log 0.0 MB",
+        "  단계별 시간 (기동 뒤 합 · p50/p95 는 최근 표본)",
+        "    feed       n 0 · 0.000s · p50 ? · p95 ? · ?",
+        "    PTY 읽기 n 0 · 평균 ?",
+        "    바깥 칸 합 0.000s / CPU 0.000s (?)",
+        "    이벤트 루프 지연 p50 ? · p95 ? · max ? (n 0)"
       ]
     },
     {
@@ -199,7 +312,81 @@
           "ok": true,
           "at": 1699999975.0
         },
-        "error_log_bytes": 2048
+        "error_log_bytes": 2048,
+        "perf": {
+          "wall_s": 93780.0,
+          "cpu_s": 12.345,
+          "reads": 70000,
+          "read_bytes": 52428800,
+          "phases": {
+            "feed": {
+              "n": 120000,
+              "total_s": 4.567,
+              "bytes": 52428800,
+              "p50_ms": 0.031,
+              "p95_ms": 0.412
+            },
+            "flush_tick": {
+              "n": 2700,
+              "total_s": 1.234,
+              "bytes": 0,
+              "p50_ms": 0.21,
+              "p95_ms": 1.73
+            },
+            "flush_kick": {
+              "n": 15,
+              "total_s": 0.021,
+              "bytes": 0,
+              "p50_ms": 1.1,
+              "p95_ms": 2.3
+            },
+            "write": {
+              "n": 2715,
+              "total_s": 0.456,
+              "bytes": 10485760,
+              "p50_ms": 0.05,
+              "p95_ms": 0.9
+            },
+            "render": {
+              "n": 3000,
+              "total_s": 0.789,
+              "bytes": 0,
+              "p50_ms": 0.2,
+              "p95_ms": 0.7
+            },
+            "serialize": {
+              "n": 3000,
+              "total_s": 0.33,
+              "bytes": 0,
+              "p50_ms": 0.09,
+              "p95_ms": 0.31
+            },
+            "json": {
+              "n": 3000,
+              "total_s": 0.12,
+              "bytes": 0,
+              "p50_ms": 0.03,
+              "p95_ms": 0.11
+            },
+            "scan": {
+              "n": 2700,
+              "total_s": 0.05,
+              "bytes": 0,
+              "p50_ms": null,
+              "p95_ms": null
+            },
+            "from_a_newer_server": {
+              "n": 1,
+              "total_s": 9.0
+            }
+          },
+          "loop_lag": {
+            "n": 2700,
+            "p50_ms": 0.8,
+            "p95_ms": 3.2,
+            "max_ms": 41.7
+          }
+        }
       },
       "lines": [
         "― Server ―",
@@ -213,7 +400,19 @@
         "     120,000  dict",
         "       9,000  Strip",
         "  /usage probe last run: boot 3.2s · panel 1.0s · total 4.2s · ok · 2m 05s ago",
-        "  error.log 0.0 MB"
+        "  error.log 0.0 MB",
+        "  Phase timings (totals since start · p50/p95 over recent samples)",
+        "    feed       n 120,000 · 4.567s · p50 0.03ms · p95 0.41ms · 50.0 MB",
+        "    flush_tick n 2,700 · 1.234s · p50 0.21ms · p95 1.73ms",
+        "    flush_kick n 15 · 0.021s · p50 1.10ms · p95 2.30ms",
+        "    write      n 2,715 · 0.456s · p50 0.05ms · p95 0.90ms · 10.0 MB",
+        "      render     n 3,000 · 0.789s · p50 0.20ms · p95 0.70ms",
+        "      serialize  n 3,000 · 0.330s · p50 0.09ms · p95 0.31ms",
+        "      json       n 3,000 · 0.120s · p50 0.03ms · p95 0.11ms",
+        "      scan       n 2,700 · 0.050s · p50 ? · p95 ?",
+        "    PTY reads n 70,000 · avg 748 B",
+        "    Top-level sum 6.278s / CPU 12.345s (51%)",
+        "    Event loop lag p50 0.80ms · p95 3.20ms · max 41.70ms (n 2,700)"
       ]
     },
     {
@@ -244,7 +443,8 @@
         "  Clients 0 · remote links 0 · reconnecting 0",
         "  Sessions 0 · Tabs 0 · Panes 0 · scrollback rows ?",
         "  /usage probe has not run yet",
-        "  error.log ?"
+        "  error.log ?",
+        "  Phase timings: not measured"
       ]
     },
     {
@@ -274,7 +474,28 @@
           "ok": false,
           "at": null
         },
-        "error_log_bytes": 0
+        "error_log_bytes": 0,
+        "perf": {
+          "wall_s": 0.5,
+          "cpu_s": 0.0,
+          "reads": 0,
+          "read_bytes": null,
+          "phases": {
+            "feed": {
+              "n": 0,
+              "total_s": 0.0,
+              "bytes": null,
+              "p50_ms": null,
+              "p95_ms": null
+            }
+          },
+          "loop_lag": {
+            "n": 0,
+            "p50_ms": null,
+            "p95_ms": null,
+            "max_ms": null
+          }
+        }
       },
       "lines": [
         "― Server ―",
@@ -283,7 +504,12 @@
         "  Clients 1 (last seen 12s) · remote links 2 · reconnecting 1",
         "  Sessions 2 · Tabs 2 · Panes 2 · scrollback rows 0",
         "  /usage probe last run: boot ? · panel ? · total ? · failed",
-        "  error.log 0.0 MB"
+        "  error.log 0.0 MB",
+        "  Phase timings (totals since start · p50/p95 over recent samples)",
+        "    feed       n 0 · 0.000s · p50 ? · p95 ? · ?",
+        "    PTY reads n 0 · avg ?",
+        "    Top-level sum 0.000s / CPU 0.000s (?)",
+        "    Event loop lag p50 ? · p95 ? · max ? (n 0)"
       ]
     }
   ]

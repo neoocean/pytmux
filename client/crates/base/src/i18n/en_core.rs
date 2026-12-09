@@ -770,6 +770,14 @@ pub static EN: &[(&str, &str)] = &[
     ("프로브가 아직 한 번도 안 돌았다", "probe has not run yet"),
     ("전", "ago"),
     ("서버가 아직 답하지 않았다", "The server has not answered yet"),
+    // ── proto/diag.rs — 단계별 시간 · 루프 지연(pytmux-898 · 정본 `clientdiag.render_perf`) ──
+    ("단계별 시간", "Phase timings"),
+    ("못 쟀다", "not measured"),
+    ("기동 뒤 합 · p50/p95 는 최근 표본", "totals since start · p50/p95 over recent samples"),
+    ("PTY 읽기", "PTY reads"),
+    ("평균", "avg"),
+    ("바깥 칸 합", "Top-level sum"),
+    ("이벤트 루프 지연", "Event loop lag"),
     // ── session_view.rs — 붙여넣은 그림의 썸네일(pytmux-472) ──
     ("그림 읽는 중…", "Loading image…"),
     ("그림을 못 읽었습니다", "Could not read the image"),

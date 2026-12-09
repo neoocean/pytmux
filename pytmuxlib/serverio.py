@@ -22,6 +22,8 @@ from . import featurecalls_io, featurecalls_life, foldview, ipc, pty_backend, pt
 from . import issue_focus, issue_pane_context, tooltable
 from . import featurecalls_screens
 from . import serveralert
+from . import serverperf
+from .serverperf import _now as _pc
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session, highlight_segs
 from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
@@ -190,6 +192,8 @@ class ServerIOMixin:
     #: 클래스 자리에 둔 것은 Server 가 여러 믹스인의 합성이라 `__init__` 이 한 곳이
     #: 아니어서다 — 인스턴스마다 따로 두려고 `_spawn` 이 처음 쓸 때 만든다.
     _bg_tasks = None
+    #: 단계별 계측(pytmux-898 · `serverperf`) — 실제 서버는 `Server.__init__` 가 제 것을 쥔다.
+    _perf = serverperf.FALLBACK
 
     def _spawn(self, coro, where: str):
         """코루틴을 떼어 놓고 돌린다 — **참조를 붙들고**, 터지면 로그를 남긴다.
@@ -957,7 +961,7 @@ class ServerIOMixin:
                        "wrap": wrap, "top": mapping[0][0], "alt": False,
                        "view": {"map": mapping, "folded": sorted(starts)},
                        **_scr_field(local_scroll), **switch_fields}
-                return msg if full else frame_msg(msg)
+                return msg if full else self._perf.frame(msg)
 
         fields = {**_scr_field(scroll), **switch_fields}
         if not full:
@@ -977,14 +981,14 @@ class ServerIOMixin:
                 if len(changed) <= len(rows) * self._DELTA_MAX_RATIO:
                     if alt_changed:
                         fields["alt"] = alt
-                    return frame_msg({"t": "screen-delta", "pane": pane_id,
-                                      "rows": changed, "cursor": cursor,
-                                      "wrap": wrap or [], "top": top or 0, **fields})
+                    return self._perf.frame({"t": "screen-delta", "pane": pane_id,
+                                             "rows": changed, "cursor": cursor,
+                                             "wrap": wrap or [], "top": top or 0, **fields})
         if alt is not None:
             fields["alt"] = bool(alt)
         msg = {"t": "screen", "pane": pane_id, "rows": rows, "cursor": cursor,
                "wrap": wrap or [], "top": top or 0, **fields}
-        return msg if full else frame_msg(msg)
+        return msg if full else self._perf.frame(msg)
 
     def _append_blocks_frames(self, frames_by_client, clients, pane):
         """블록이 바뀌었으면 **광고한 클라에게만** 보낸다(§10-11 P4).
@@ -1468,13 +1472,21 @@ class ServerIOMixin:
         self._flush_kick = kick = asyncio.Event()
         self._kick_timer = None
         self._last_flush_at = 0.0
+        perf = self._perf
         while self.running:
+            waited = _pc()
             try:
                 await asyncio.wait_for(kick.wait(), interval)
                 kicked = True
             except asyncio.TimeoutError:
                 kicked = False
             kick.clear()
+            # 단계별 계측(pytmux-898): 시간 초과로 깬 틱은 «예정보다 얼마나 늦게 깼나» 가 곧
+            # 이벤트 루프 지연이다(별도 타이머 없이 — 깨우기를 하나 더 늘리지 않는다).
+            woke = _pc()
+            if not kicked:
+                perf.loop_lag(woke - waited - interval)
+            wrote = perf.write.total
             self._last_flush_at = time.perf_counter()    # 킥 간격의 기준(`_kick_flush` ☠)
             for c in self.clients:
                 if c.session is None:
@@ -1507,17 +1519,21 @@ class ServerIOMixin:
                     # 흘러도 SYNC_OUTPUT_MAX_HOLD 를 넘기면 보낸다(Pane.sync_holding).
                     if p.sync_holding(now):
                         continue
+                    t0 = _pc()
                     rows, cursor = p.render(p is win.active_pane)
+                    perf.render.add(_pc() - t0)
                     p.dirty = False
                     for c in clients:
                         if c.remote_view:   # §1.7 원격 보기 중 — 로컬 화면 미전송
                             continue
                         screen_indices[c].add(len(frames_by_client[c]))
-                        frames_by_client[c].append(
-                            self._screen_frame(c, p.id, rows, cursor,
-                                               p._last_wrap, p._last_top,
-                                               p.scroll, alt=p.alt_active, pane=p,
-                                               with_cursor=p is win.active_pane))
+                        t0 = _pc()
+                        sf = self._screen_frame(c, p.id, rows, cursor,
+                                                p._last_wrap, p._last_top,
+                                                p.scroll, alt=p.alt_active, pane=p,
+                                                with_cursor=p is win.active_pane)
+                        perf.serialize.add(_pc() - t0)
+                        frames_by_client[c].append(sf)
                     self._append_blocks_frames(frames_by_client, clients, p)
                 # Claude 트랜스크립트는 **dirty 밖**이다. 우리가 쓰는 파일이 아니라
                 # Claude 가 덧붙이는 파일이라 화면이 조용한 동안에도 자란다 — 응답이
@@ -1550,15 +1566,19 @@ class ServerIOMixin:
                 if (pu and pu.get("pane") is not None and pu["pane"].dirty
                         and not pu["pane"].sync_holding(now)):
                     pp = pu["pane"]
+                    t0 = _pc()
                     rows, cursor = pp.render(True)
+                    perf.render.add(_pc() - t0)
                     pp.dirty = False
                     for c in clients:
                         if c.remote_view:   # §1.7
                             continue
                         screen_indices[c].add(len(frames_by_client[c]))
-                        frames_by_client[c].append(
-                            self._screen_frame(c, pp.id, rows, cursor, pp._last_wrap,
-                                               pp._last_top, pp.scroll, pane=pp, with_cursor=True))
+                        t0 = _pc()
+                        sf = self._screen_frame(c, pp.id, rows, cursor, pp._last_wrap,
+                                                pp._last_top, pp.scroll, pane=pp, with_cursor=True)
+                        perf.serialize.add(_pc() - t0)
+                        frames_by_client[c].append(sf)
                 # 팝업 패널의 그림 배치도(pytmux-793 S2) — 트리 패널과 같이 dirty 밖이고, 화면 프레임
                 # **뒤**다(같은 틱의 `top`). 광고 안 한 클라에는 무동작.
                 if pu and pu.get("pane") is not None:
@@ -1570,8 +1590,12 @@ class ServerIOMixin:
                 # 수**다(_DONE_IDLE_FRAMES 등 — 30Hz 를 전제로 한 시간). 스캔은 dirty 가
                 # 아니라 _feed_seq 로 게이트하므로 다음 틱이 놓친 것을 그대로 줍는다.
                 try:
-                    if not kicked and featurecalls_io.server_scan(self, sess, win):
-                        status_changed = True
+                    if not kicked:
+                        t0 = _pc()
+                        scanned = featurecalls_io.server_scan(self, sess, win)
+                        perf.scan.add(_pc() - t0)
+                        if scanned:
+                            status_changed = True
                 except Exception:
                     self._log_error("scan_claude")
                 # 활동/벨 모니터링: 비활성 윈도우의 출력/BEL 을 플래그로
@@ -1624,6 +1648,10 @@ class ServerIOMixin:
                         await self._flush_to_client(
                             c, frames, fold_at_render[c], screen_indices[c],
                             preview_at_render=(sess, preview["wid"], c._preview_last_at))
+            # flush 본문 한 번(pytmux-898) — 송신(write+drain)은 뺀다: drain 이 루프에 양보하는
+            # 동안 도는 feed 가 두 칸에 겹쳐 세이지 않게(`serverperf` 머리말).
+            (perf.flush_kick if kicked else perf.flush_tick).add(
+                _pc() - woke - (perf.write.total - wrote))
 
     def _tab_preview_update(self, c, sess):
         if c.preview_wid is None or c.session is not sess:
@@ -1858,8 +1886,12 @@ class ServerIOMixin:
             if fold_at_render is not None and fold_at_render is not c.fold:
                 frames = [frame for i, frame in enumerate(frames) if i not in screen_indices]
             if frames:
-                await asyncio.wait_for(
-                    write_frames(c.writer, frames), _CLIENT_WRITE_TIMEOUT)
+                t0 = _pc()
+                try:
+                    await asyncio.wait_for(
+                        write_frames(c.writer, frames), _CLIENT_WRITE_TIMEOUT)
+                finally:
+                    self._perf.write.add(_pc() - t0, sum(map(len, frames)))   # pytmux-898
         except asyncio.TimeoutError:
             self._drop_slow_client(
                 c, f"프레임 write+drain 이 {_CLIENT_WRITE_TIMEOUT:g}초를 넘었다")

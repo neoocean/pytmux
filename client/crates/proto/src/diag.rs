@@ -19,6 +19,8 @@
 //! `0` 으로 적지 않는다 — 0 은 「없다」로 읽히고, 그건 우리가 모르는 사실이다(Windows 의
 //! fd 수처럼 그 OS 에서 못 세는 값). `base::diag` 의 같은 규율.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 /// gc 세대 한 줄(정본 `gc.get_stats()` 한 원소).
@@ -108,6 +110,130 @@ pub struct ServerStats {
     /// `<sock>.error.log` 크기(바이트). 회전이 없는 파일이라 이 값이 크면 그것부터다.
     #[serde(default)]
     pub error_log_bytes: Option<u64>,
+    /// 단계별 시간과 이벤트 루프 지연(pytmux-898 · 서버 `serverperf`). 이 칸이 없는 서버는
+    /// 옛 서버다 — 판은 «못 쟀다» 한 줄로 보인다(0 으로 적지 않는다).
+    #[serde(default)]
+    pub perf: Option<ServerPerf>,
+}
+
+/// 한 구간의 누적(서버 `serverperf.Phase` 의 한 장).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct PerfPhase {
+    #[serde(default)]
+    pub n: u64,
+    /// 기동 뒤 합(초).
+    #[serde(default)]
+    pub total_s: f64,
+    #[serde(default)]
+    pub bytes: Option<u64>,
+    /// 최근 표본의 중앙값(ms). 표본이 없으면 `None`.
+    #[serde(default)]
+    pub p50_ms: Option<f64>,
+    #[serde(default)]
+    pub p95_ms: Option<f64>,
+}
+
+/// 이벤트 루프 지연 — flush 틱이 예정보다 얼마나 늦게 깼나(ms).
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct LoopLag {
+    #[serde(default)]
+    pub n: u64,
+    #[serde(default)]
+    pub p50_ms: Option<f64>,
+    #[serde(default)]
+    pub p95_ms: Option<f64>,
+    #[serde(default)]
+    pub max_ms: Option<f64>,
+}
+
+/// `debug_stats` 회신의 `perf` 칸(pytmux-898). 칸 이름은 식별자라 번역하지 않는다.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct ServerPerf {
+    #[serde(default)]
+    pub wall_s: Option<f64>,
+    /// 서버 프로세스 CPU 시간(계측을 세운 뒤 · 초).
+    #[serde(default)]
+    pub cpu_s: Option<f64>,
+    #[serde(default)]
+    pub reads: u64,
+    #[serde(default)]
+    pub read_bytes: Option<u64>,
+    /// 칸 이름 → 누적. 모르는 이름은 판이 건너뛴다(새 서버 · 옛 클라).
+    #[serde(default)]
+    pub phases: BTreeMap<String, PerfPhase>,
+    #[serde(default)]
+    pub loop_lag: LoopLag,
+}
+
+/// 바깥 칸 — 서로 겹치지 않아 합을 CPU 시간과 맞댄다(정본 `clientdiag.PERF_TOP`).
+pub const PERF_TOP: [&str; 4] = ["feed", "flush_tick", "flush_kick", "write"];
+/// flush 안쪽 칸 — 위 flush 에 이미 들어 있다(정본 `clientdiag.PERF_SUB`).
+pub const PERF_SUB: [&str; 4] = ["render", "serialize", "json", "scan"];
+/// 바이트를 함께 적는 칸(정본 `clientdiag.PERF_BYTES`).
+const PERF_BYTES: [&str; 2] = ["feed", "write"];
+
+fn ms(v: Option<f64>) -> String {
+    v.map_or_else(|| "?".to_owned(), |v| format!("{v:.2}ms"))
+}
+
+impl ServerPerf {
+    /// 칸이 없을 때(옛 서버) 서는 한 줄 — 정본 `render_perf(None)`.
+    pub fn missing_line() -> String {
+        let t = base::i18n::t;
+        format!("  {}: {}", t("단계별 시간"), t("못 쟀다"))
+    }
+
+    /// 판에 실을 줄들 — 정본 `clientdiag.render_perf` 와 같은 차례·모양.
+    pub fn lines(&self) -> Vec<String> {
+        let t = base::i18n::t;
+        let mut out = vec![format!(
+            "  {} ({})",
+            t("단계별 시간"),
+            t("기동 뒤 합 · p50/p95 는 최근 표본")
+        )];
+        let mut row = |name: &str, indent: &str| {
+            let Some(ph) = self.phases.get(name) else { return };
+            let mut line = format!(
+                "{indent}{name:<10} n {} · {:.3}s · p50 {} · p95 {}",
+                grouped(ph.n),
+                ph.total_s,
+                ms(ph.p50_ms),
+                ms(ph.p95_ms)
+            );
+            if PERF_BYTES.contains(&name) {
+                line.push_str(&format!(" · {}", mb(ph.bytes)));
+            }
+            out.push(line);
+        };
+        for name in PERF_TOP {
+            row(name, "    ");
+        }
+        for name in PERF_SUB {
+            row(name, "      ");
+        }
+        let avg = match self.read_bytes {
+            Some(b) if self.reads > 0 => format!("{} B", grouped(b / self.reads)),
+            _ => "?".to_owned(),
+        };
+        out.push(format!("    {} n {} · {} {avg}", t("PTY 읽기"), grouped(self.reads), t("평균")));
+        let acc: f64 = PERF_TOP.iter().filter_map(|n| self.phases.get(*n)).map(|p| p.total_s).sum();
+        let pct = match self.cpu_s {
+            Some(c) if c > 0.0 => format!("{:.0}%", 100.0 * acc / c),
+            _ => "?".to_owned(),
+        };
+        let cpu = self.cpu_s.map_or_else(|| "?".to_owned(), |c| format!("{c:.3}s"));
+        out.push(format!("    {} {acc:.3}s / CPU {cpu} ({pct})", t("바깥 칸 합")));
+        let lag = &self.loop_lag;
+        out.push(format!(
+            "    {} p50 {} · p95 {} · max {} (n {})",
+            t("이벤트 루프 지연"),
+            ms(lag.p50_ms),
+            ms(lag.p95_ms),
+            ms(lag.max_ms),
+            grouped(lag.n)
+        ));
+        out
+    }
 }
 
 fn mb(n: Option<u64>) -> String {
@@ -258,6 +384,10 @@ impl ServerStats {
             None => out.push(format!("  /usage {}", t("프로브가 아직 한 번도 안 돌았다"))),
         }
         out.push(format!("  error.log {}", mb(self.error_log_bytes)));
+        match &self.perf {
+            Some(p) => out.extend(p.lines()),
+            None => out.push(ServerPerf::missing_line()),
+        }
         out
     }
 }
@@ -308,6 +438,36 @@ mod tests {
         assert!(joined.contains("boot 14.0s"), "{joined}");
         assert!(joined.contains("total 37.0s"), "{joined}");
         assert!(joined.contains("2m 10s"), "나이가 안 적혔다: {joined}");
+    }
+
+    #[test]
+    fn an_old_server_without_perf_reads_not_measured_not_zero() {
+        // pytmux-898: 옛 서버는 `perf` 칸이 없다 — «못 쟀다» 한 줄이지 0 이 아니다.
+        let stats: ServerStats = serde_json::from_str(r#"{"pid": 7}"#).unwrap();
+        let joined = stats.lines(None).join("\n");
+        assert!(joined.contains(&ServerPerf::missing_line()), "{joined}");
+        assert!(!joined.contains("feed "), "{joined}");
+    }
+
+    #[test]
+    fn perf_rows_come_in_canon_order_and_skip_unknown_names() {
+        let stats: ServerStats = serde_json::from_str(
+            r#"{"pid": 1, "perf": {"cpu_s": 3.0, "reads": 4, "read_bytes": 4096,
+                "phases": {"write": {"n": 1, "total_s": 0.25, "bytes": 10},
+                           "feed": {"n": 2, "total_s": 0.5, "bytes": 4096, "p50_ms": 1.0},
+                           "brand_new": {"n": 9}},
+                "loop_lag": {"n": 3, "p95_ms": 4.5}}}"#,
+        )
+        .unwrap();
+        let lines = stats.lines(None);
+        let feed = lines.iter().position(|l| l.trim_start().starts_with("feed")).expect("feed");
+        let write = lines.iter().position(|l| l.trim_start().starts_with("write")).expect("write");
+        assert!(feed < write, "{lines:?}");
+        assert!(!lines.iter().any(|l| l.contains("brand_new")), "{lines:?}");
+        let joined = lines.join("\n");
+        assert!(joined.contains("0.750s / CPU 3.000s (25%)"), "{joined}");
+        assert!(joined.contains("1,024 B"), "{joined}");
+        assert!(joined.contains("p95 4.50ms"), "{joined}");
     }
 
     #[test]

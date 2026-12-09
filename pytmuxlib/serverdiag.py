@@ -24,7 +24,8 @@ pytmux-382(「TUI 를 수 일 띄워 두면 느려진다」)의 조사가 실제
 
 수명 · RSS · fd · 스레드 · asyncio 태스크 · 클라(마지막 수신 나이) · 세션/탭/패널 ·
 스크롤백 행 합 · 원격 링크 · gc 세대 · 산 객체 상위 · `/usage` 프로브 마지막 회차
-(`_usage_probe_last` · CL 75059 가 심은 그 값) · error.log 크기.
+(`_usage_probe_last` · CL 75059 가 심은 그 값) · error.log 크기 · 단계별 시간과 이벤트 루프
+지연(`perf` · `serverperf` · pytmux-898 — 이 칸이 없는 서버는 옛 서버다).
 """
 from __future__ import annotations
 
@@ -132,6 +133,19 @@ def _error_log_bytes(server) -> int | None:
         return None
 
 
+def _perf(server) -> dict | None:
+    """단계별 시간(pytmux-898). 제 계측을 쥐지 않은 서버(인형 · 옛 판)는 `None` 이다 —
+    클래스 기본값(`serverperf.FALLBACK`)은 서버 하나의 값이 아니므로 싣지 않는다."""
+    from . import serverperf
+    perf = getattr(server, "_perf", None)
+    if not isinstance(perf, serverperf.Perf) or perf is serverperf.FALLBACK:
+        return None
+    try:
+        return perf.snapshot()
+    except Exception:
+        return None
+
+
 def collect_stats(server) -> dict:
     """한 장. 전부 **숫자·이름**이다 — 라벨은 클라가 붙인다(모듈 머리말)."""
     now = time.time()
@@ -180,4 +194,5 @@ def collect_stats(server) -> dict:
         "top": [[name, n] for name, n in counts.most_common(TOP_TYPES)],
         "usage_probe": probe,
         "error_log_bytes": _error_log_bytes(server),
+        "perf": _perf(server),
     }

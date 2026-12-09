@@ -13,7 +13,7 @@ import time
 import traceback
 import uuid
 
-from . import featurecalls_io, featurecalls_life, features, ipc, proc, pty_backend, sshwrap
+from . import featurecalls_io, featurecalls_life, features, ipc, proc, pty_backend, serverperf, sshwrap
 from .model import (ClientConn, Pane, Session, Split, Tab, Window,
                     coalesce_alt_repaints, compile_search, line_text,
                     search_spans)
@@ -191,6 +191,8 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         # 부팅 임계경로가 아니므로 약간 늦게 채워져도 무방.
         self._boot_time = time.time()
         self._code_version = "…"
+        # 단계별 시간·루프 지연(pytmux-898 · `serverperf`) — `debug-stats` 서버 절반의 `perf` 칸.
+        self._perf = serverperf.Perf()
         # 연결 인증 토큰(F1). serve() 가 listen 전에 무작위 토큰을 생성·게시(0600)하고
         # 채운다. None 인 동안(serve 미호출 단위 테스트)은 handle_client 가 검증을
         # 건너뛴다 — 실제 데몬은 항상 serve() 를 거치므로 토큰이 강제된다.

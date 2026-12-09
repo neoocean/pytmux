@@ -31,7 +31,29 @@ STATS = [
             {"gen": 2, "collections": 3, "collected": 1500, "uncollectable": 2}],
      "top": [["dict", 120000], ["Strip", 9000]],
      "usage_probe": {"boot": 3.2, "panel": 1.0, "total": 4.25, "ok": True, "at": NOW - 125},
-     "error_log_bytes": 2048},
+     "error_log_bytes": 2048,
+     # 단계별 시간(pytmux-898 · 서버 `serverperf.Perf.snapshot`). ⚠ 반올림 경계(…5)에 놓인
+     # 값을 피한다 — 두 언어의 반올림 규칙 차이를 재려는 픽스처가 아니다.
+     "perf": {"wall_s": 93780.0, "cpu_s": 12.345, "reads": 70000, "read_bytes": 52428800,
+              "phases": {
+                  "feed": {"n": 120000, "total_s": 4.567, "bytes": 52428800,
+                           "p50_ms": 0.031, "p95_ms": 0.412},
+                  "flush_tick": {"n": 2700, "total_s": 1.234, "bytes": 0,
+                                 "p50_ms": 0.21, "p95_ms": 1.73},
+                  "flush_kick": {"n": 15, "total_s": 0.021, "bytes": 0,
+                                 "p50_ms": 1.1, "p95_ms": 2.3},
+                  "write": {"n": 2715, "total_s": 0.456, "bytes": 10485760,
+                            "p50_ms": 0.05, "p95_ms": 0.9},
+                  "render": {"n": 3000, "total_s": 0.789, "bytes": 0,
+                             "p50_ms": 0.2, "p95_ms": 0.7},
+                  "serialize": {"n": 3000, "total_s": 0.33, "bytes": 0,
+                                "p50_ms": 0.09, "p95_ms": 0.31},
+                  "json": {"n": 3000, "total_s": 0.12, "bytes": 0,
+                           "p50_ms": 0.03, "p95_ms": 0.11},
+                  "scan": {"n": 2700, "total_s": 0.05, "bytes": 0,
+                           "p50_ms": None, "p95_ms": None},
+                  "from_a_newer_server": {"n": 1, "total_s": 9.0}},
+              "loop_lag": {"n": 2700, "p50_ms": 0.8, "p95_ms": 3.2, "max_ms": 41.7}}},
     {"pid": 7, "python": "", "uptime_s": None, "rss": None, "fds": None, "threads": None,
      "tasks": None, "clients": 0, "client_idle_s": [], "sessions": 0, "windows": 0,
      "panes": 0, "scrollback_rows": None, "remote_links": 0, "remote_reconnecting": 0,
@@ -40,7 +62,12 @@ STATS = [
      "tasks": 3, "clients": 1, "client_idle_s": [12.0], "sessions": 2, "windows": 2,
      "panes": 2, "scrollback_rows": 0, "remote_links": 2, "remote_reconnecting": 1,
      "usage_probe": {"boot": None, "panel": None, "total": None, "ok": False, "at": None},
-     "error_log_bytes": 0},
+     "error_log_bytes": 0,
+     # 막 뜬 서버 — 표본이 하나도 없다(전부 «?» 이지 0 이 아니다).
+     "perf": {"wall_s": 0.5, "cpu_s": 0.0, "reads": 0, "read_bytes": None,
+              "phases": {"feed": {"n": 0, "total_s": 0.0, "bytes": None,
+                                  "p50_ms": None, "p95_ms": None}},
+              "loop_lag": {"n": 0, "p50_ms": None, "p95_ms": None, "max_ms": None}}},
 ]
 
 
