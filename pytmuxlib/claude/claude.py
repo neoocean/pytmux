@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as _dt
 import os
 import re
+from typing import NamedTuple, Optional
 
 
 # ---- 토큰 리밋 자동 재개: 리밋 해제 시각 파서 ----
@@ -1034,23 +1035,10 @@ def _is_box_rule(line: str) -> bool:
 
 def _box_inner(line: str) -> str:
     """박스 한 줄에서 좌우 세로 테두리(│)와 바깥 패딩 한 칸을 떼고 안쪽 내용을
-    돌려준다. 테두리가 없으면(박스 없는 입력 줄) 줄 전체를 우측 공백만 떼고 돌려준다."""
-    l = -1
-    for i, ch in enumerate(line):
-        if ch in _BOX_SIDE:
-            l = i
-            break
-    if l == -1:
-        return line.rstrip()
-    r = len(line)
-    for i in range(len(line) - 1, l, -1):
-        if line[i] in _BOX_SIDE:
-            r = i
-            break
-    inner = line[l + 1:r]
-    if inner[:1] == " ":      # 박스 안쪽 패딩 한 칸 제거
-        inner = inner[1:]
-    return inner.rstrip()
+    돌려준다. 테두리가 없으면(박스 없는 입력 줄) 줄 전체를 우측 공백만 떼고 돌려준다.
+    판정은 `_box_inner_span` 한 벌이다(pytmux-852 — 셀 지도가 오프셋을 함께 쓴다)."""
+    s, e, _r = _box_inner_span(line)
+    return line[s:e]
 
 
 # 트랜스크립트에 **제출된** 사용자 프롬프트 줄: 열 0 의 마커(`> `/`❯ `)+내용. 라이브
@@ -1162,17 +1150,19 @@ def _prompt_block_rows(lines, anchor):
     return rows
 
 
-def claude_input_box(lines, wrap=(), cursor_y=None):
-    """패널 화면 행 문자열 목록에서 라이브 입력박스의 현재 텍스트를 추출(best-effort).
+def _input_box_rows(lines, cursor_y):
+    """입력박스의 **행 인덱스 목록**과 그것을 어떻게 찾았는지를 돌려준다(pytmux-852 에서
+    `claude_input_box` 본문을 떼어 낸 것 — 판정은 한 글자도 안 바꿨다).
 
-    lines: 패널 콘텐츠 행 문자열(위→아래). wrap: soft-wrap 연속원 행 인덱스 집합 —
-    그 행은 윗행과 **개행 없이** 이어 붙인다(자동 줄바꿈이라 한 논리 줄). cursor_y:
-    하드웨어 커서 행(있으면 그 행이 입력박스 안이므로 앵커로 쓴다). 반환: 입력 텍스트
-    (빈 박스면 ""), 입력박스를 못 찾으면 None."""
+    반환 `(rows, how)`:
+      - `("box")`     — 위아래 경계(가로줄/모서리) 쌍 사이. `rows` 가 빈 목록일 수 있다.
+      - `("block")`   — 경계를 못 찾아 프롬프트 마커로 논리 블록을 찾았다(busy·큐 대기).
+      - `("clipped")` — `rows=None`. 아래 경계는 있는데 위 경계가 화면 위로 넘어갔다
+                        (입력이 패널보다 길다). 커서에서 패널 맨 윗줄까지 경계·마커가 없다.
+      - `("none")`    — `rows=None`. 입력박스를 못 찾았다."""
     n = len(lines)
     if not n:
-        return None
-    wrap = set(wrap or ())
+        return None, "none"
     # 앵커 행: 커서 행 우선. 없으면 아래에서부터 박스 테두리/footer/빈 줄을 건너뛴 첫 줄.
     if cursor_y is None or not (0 <= cursor_y < n):
         cursor_y = None
@@ -1187,7 +1177,7 @@ def claude_input_box(lines, wrap=(), cursor_y=None):
             cursor_y = i
             break
         if cursor_y is None:
-            return None
+            return None, "none"
     # 앵커를 감싸는 박스 테두리 탐색(위로 top·아래로 bottom). 다른 박스 경계를 먼저
     # 만나면 앵커가 박스 밖(박스 없는 입력)인 것으로 본다.
     # 구획선(현행 UI)은 위아래가 같은 모양이라 **탐색 방향**이 top/bottom 을 정한다:
@@ -1219,50 +1209,288 @@ def claude_input_box(lines, wrap=(), cursor_y=None):
         if c and c in _BOX_TOP and i != cursor_y:
             break
     if top is not None and bottom is not None and top < bottom:
-        rows = list(range(top + 1, bottom))
+        return list(range(top + 1, bottom)), "box"
+    # 박스(가로줄/모서리)를 못 찾음 — busy·큐 대기 중 현행 Claude 는 입력 구획선을
+    # 안 그린다. 그땐 프롬프트 마커(❯/>)로 **논리 프롬프트 블록**을 찾아 전체를
+    # 인계한다(커서 줄 + 이웃 줄). 마커를 못 찾으면(입력줄 아님) None → 추적치 폴백.
+    rows = _prompt_block_rows(lines, cursor_y)
+    if rows is not None:
+        return rows, "block"
+    if top is None and bottom is not None and _clipped_above(lines, cursor_y):
+        return None, "clipped"
+    return None, "none"
+
+
+def _clipped_above(lines, anchor) -> bool:
+    """앵커에서 위로 **패널 맨 윗줄까지** 경계(구획선·모서리)도 프롬프트 마커도 footer
+    도 없는가 — 입력이 패널보다 길어 박스 윗부분(위 구획선과 `❯` 줄)이 스크롤백으로
+    밀려난 모양이다. 빈 줄은 건너뛴다(여러 줄 입력의 중간 빈 줄일 수 있다)."""
+    for i in range(anchor, -1, -1):
+        ln = lines[i]
+        if i != anchor and _is_box_rule(ln):
+            return False
+        c = ln.lstrip()[:1]
+        if c and (c in _BOX_TOP or c in _BOX_BOTTOM):
+            return False
+        if ln.lstrip("\xa0 ")[:1] in _PROMPT_MARK:
+            return False
+        if _FOOTER_HINT_RE.search(ln.strip()):
+            return False
+    return True
+
+
+def _box_inner_span(line):
+    """`_box_inner` 의 **오프셋판** — 같은 판정으로 안쪽 내용의 `[시작, 끝)` 글자 오프셋을
+    돌려준다(`line[s:e] == _box_inner(line)`). 셋째 값 `r` 은 `rstrip` 전의 안쪽 끝(오른쪽
+    세로 테두리 자리 · 없으면 줄 끝)이다. 열 좌표를 들고 다니려면 잘라 낸 글이
+    아니라 그 글이 원래 줄의 **어디서 왔는지**가 필요하다."""
+    l = -1
+    for i, ch in enumerate(line):
+        if ch in _BOX_SIDE:
+            l = i
+            break
+    if l == -1:
+        return 0, len(line.rstrip()), len(line)
+    r = len(line)
+    for i in range(len(line) - 1, l, -1):
+        if line[i] in _BOX_SIDE:
+            r = i
+            break
+    s = l + 1
+    if s < r and line[s] == " ":      # 박스 안쪽 패딩 한 칸 제거
+        s += 1
+    return s, s + len(line[s:r].rstrip()), r
+
+
+def _cell_data(cell) -> str:
+    return cell if isinstance(cell, str) else cell.data
+
+
+def _row_line(row) -> str:
+    """행 한 개를 문자열로 — 문자열이면 그대로, 셀 목록이면 셀 data 를 잇는다(와이드 글자의
+    연속 칸은 `""` 라 자연히 빠진다 — `servermixin.screen_text` 와 같은 규칙)."""
+    return row if isinstance(row, str) else "".join(_cell_data(c) for c in row)
+
+
+def _row_grid(row):
+    """행 한 개의 **열 지도**: `(line, col_at, starts, reverse_cols)`.
+
+    - `line`  — `_row_line(row)`.
+    - `col_at[k]` — `line` 의 k 번째 글자가 놓인 열. 길이는 `len(line)+1` 이고 마지막
+      칸은 행의 총 열 수다(줄 끝 다음 칸). 군집에 얹힌 글자(결합 표시·ZWJ·VS16)는 밑글자와
+      같은 열이다.
+    - `starts` — 군집이 **시작하는** 글자 오프셋 집합.
+    - `reverse_cols` — 역상(`.reverse`) 셀의 열 목록(셀 객체 행에서만 — 문자열 행은 빈 목록).
+
+    셀 목록 행(서버 화면 `screen.buffer[y]` 의 `Char` 들, 또는 셀 문자열 목록)은 **격자가
+    권위**다 — 폭 2 글자는 셀 하나 + 빈 연속 칸(`""`)이다. 문자열 행은 격자를 그 자리에서
+    다시 짓는다 — 판정은 화면 모델이 쓰는 `cellwidth.attaches`/`cluster_cells` 한 벌이다."""
+    if isinstance(row, str):
+        from pytmuxlib.cellwidth import attaches, cluster_cells
+        datas = []
+        last = None
+        for ch in row:
+            if last is not None and attaches(datas[last], ch):
+                datas[last] += ch
+                if cluster_cells(datas[last]) == 2 and len(datas) == last + 1:
+                    datas.append("")    # VS16 이 1칸 그림 글자를 2칸으로 넓혔다
+                continue
+            last = len(datas)
+            datas.append(ch)
+            if cluster_cells(ch) == 2:
+                datas.append("")
+        rev = []
     else:
-        # 박스(가로줄/모서리)를 못 찾음 — busy·큐 대기 중 현행 Claude 는 입력 구획선을
-        # 안 그린다. 그땐 프롬프트 마커(❯/>)로 **논리 프롬프트 블록**을 찾아 전체를
-        # 인계한다(커서 줄 + 이웃 줄). 마커를 못 찾으면(입력줄 아님) None → 추적치 폴백.
-        rows = _prompt_block_rows(lines, cursor_y)
-        if rows is None:
-            return None
-    if not rows:
-        return ""
-    parts = []
+        datas = [_cell_data(c) for c in row]
+        rev = [x for x, c in enumerate(row)
+               if not isinstance(c, str) and getattr(c, "reverse", False)]
+    col_at = []
+    starts = set()
+    for x, d in enumerate(datas):
+        if d:
+            starts.add(len(col_at))
+        col_at.extend([x] * len(d))
+    col_at.append(len(datas))
+    return "".join(datas), col_at, starts, rev
+
+
+# 자리표시자 — 화면에 보이는 것이 글이 아니라 **글을 대신한 표지**다. `[Pasted text #1
+# +120 lines]`(800자·3줄을 넘는 붙여넣기)와 `[Image #1]`. 셀 지도는 표지의 글자를 가리키고
+# 논리 버퍼는 그 뒤에 숨은 원문을 든다 — 둘의 인덱스가 어긋나므로 `lossy` 로 알린다.
+_PASTE_PLACEHOLDER_RE = re.compile(r"\[(?:Pasted (?:text|image)|Image) #\d+", re.I)
+
+#: `claude_input_map` 의 `lossy` 사유 — 이 사유가 하나라도 있으면 지도를 믿고 편집하지 않는다.
+LOSSY_PLACEHOLDER = "placeholder"   # 자리표시자(위)가 글 안에 있다
+LOSSY_CLIPPED = "clipped"           # 박스 위 경계가 패널 위로 넘쳤다(입력이 화면보다 길다)
+LOSSY_NO_BOX = "no_box"             # 위아래 경계가 없다 — 마커 블록으로만 찾았다(busy) · 못 찾았다
+LOSSY_CURSOR_OFF = "cursor_off"     # 커서를 글의 인덱스에 대지 못했다(박스 밖 · 모름 · 표에 없는 칸)
+LOSSY_TAB = "tab"                   # 글 안에 탭 글자가 있다(칸 수와 글자 수가 어긋난다)
+
+
+class InputMap(NamedTuple):
+    """`claude_input_map` 의 결과(pytmux-852).
+
+    - `text` — `claude_input_box` 와 같은 글(커서 줄 끝 공백 복원만 다르다). 박스를
+      못 찾으면 None.
+    - `clusters` — `text` 를 **자소 묶음**(격자의 셀 하나에 든 군집) 단위로 나눈 것.
+      `"".join(clusters) == text`. 개행은 `"\\n"` 한 개가 한 묶음이다.
+    - `cells[i] = (row, col, width)` — i 번째 묶음이 놓인 셀. 개행은 **그 줄 끝 다음 칸**
+      (윗줄 행 · 윗줄 글 끝 열 · 폭 0)이다. 행은 패널 절대 행이다.
+    - `cursor` — 하드웨어 커서 셀을 위 표에 대어 얻은 논리 인덱스(0…len(clusters)).
+      표에 없는 칸이면 None.
+    - `lossy` — 믿을 수 없는 사유(`LOSSY_*`)의 frozenset. 비어 있어야 지도로 편집해도 된다.
+    """
+    text: Optional[str]
+    clusters: tuple
+    cells: tuple
+    cursor: Optional[int]
+    lossy: frozenset
+
+
+def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
+    """라이브 입력박스를 **글 + 셀 지도 + 커서 인덱스 + lossy 사유**로 긁는다(pytmux-852).
+
+    rows: 패널 행(위→아래). 행마다 ⑴ 문자열(`screen_text` 의 한 줄 · 클라 pane_content
+      를 이은 것) 또는 ⑵ 셀 목록(`screen.buffer[y]` 의 `Char` 들 · 셀 data 문자열 목록 —
+      폭 2 글자 뒤 연속 칸은 `""`). ⑵가 권위다 — 폭이 격자에서 곧장 온다.
+    wrap: `claude_input_box` 와 **같은 뜻** — 윗행과 개행 없이 이어 붙이는 행 인덱스.
+      ⚠ 서버 `screen` 프레임의 `wrap`(=다음 행으로 넘어가는 행)과 한 칸 어긋난 규약이다 —
+      서버에서 부를 때는 `servermixin.screen_input_map` 이 바꿔 준다.
+    cursor_xy: `(x, y)` 하드웨어 커서(패널 좌표). `x` 가 None 이면 행만 앵커로 쓰고 인덱스는
+      안 낸다. None 이면 아래에서부터 앵커를 찾는다(`claude_input_box` 와 같다).
+    reverse_cursor: 커서가 박스 밖(또는 모름)일 때 박스 안의 **유일한 역상 셀**을 커서로
+      쓴다. ⚠ 기본 꺼짐 — Claude 가 하드웨어 커서를 숨기고 역상 셀로 커서를 그리는지는
+      M0 실측(pytmux-850)이 아직 확인하지 못했다. 셀 객체 행(⑵의 `Char`)에서만 뜻이 있다.
+
+    줄 끝 공백 — 화면은 줄 끝 공백과 빈 칸을 구별하지 못한다. **커서 줄**만은 「커서 열 −
+    보이는 글 끝 열」만큼 공백을 되살린다(커서가 글 끝보다 오른쪽이면 그 사이는 공백이다).
+    ⚠ **다른 줄의 줄 끝 공백은 잃는다** — 그 줄의 글은 `rstrip` 한 것이고, 그 손실은
+    lossy 사유로도 안 잡힌다(알 길이 없다). 그래서 편집 엔진은 삭제를 글자 개수가 아니라
+    셀 도달로 끝내야 한다(검토 §5.3).
+
+    탭 — 실 화면 격자에서는 탭이 빈 칸으로 펼쳐져 흔적이 없다. `tab` 사유는 행 글자에
+    날 `\\t` 가 남아 있을 때만(문자열 행) 선다 — 펼쳐진 탭은 이 함수가 못 본다."""
+    lines = [_row_line(r) for r in rows]
+    cx, cy = cursor_xy if cursor_xy is not None else (None, None)
+    box, how = _input_box_rows(lines, cy)
+    if box is None:
+        lossy = {LOSSY_CLIPPED if how == "clipped" else LOSSY_NO_BOX,
+                 LOSSY_CURSOR_OFF}
+        return InputMap(None, (), (), None, frozenset(lossy))
+    lossy = set()
+    if how == "block":
+        lossy.add(LOSSY_NO_BOX)
+    in_box = set(box)
+    if reverse_cursor and (cx is None or cy not in in_box):
+        # 하드웨어 커서가 박스 밖(또는 모름) — 박스 안 **유일한** 역상 셀을 커서로 본다.
+        hits = [(x, ri) for ri in box for x in _row_grid(rows[ri])[3]]
+        if len(hits) == 1:
+            cx, cy = hits[0]
+    if cx is None or cy not in in_box:
+        cx = cy = None
+    wrap = set(wrap or ())
+    clusters, cells = [], []
+    spans = {}          # 행 → (첫 묶음 인덱스, 끝 인덱스, 글 시작 열, 글 끝 열)
     indent = 2          # 연속 줄에서 떼어낼 정렬 들여쓰기 폭(첫 줄에서 학습)
-    for k, ri in enumerate(rows):
-        inner = _box_inner(lines[ri])
+    origin = 0          # 정렬 열 — 첫 줄 글이 시작하는 열(마커·패딩 다음 칸)
+    prev = None         # (윗행, 그 행 글 끝 열) — 개행 묶음이 놓일 자리
+    for k, ri in enumerate(box):
+        line, col_at, starts, _rev = _row_grid(rows[ri])
+        s, e, r = _box_inner_span(line)
         if k == 0:
-            t = inner.lstrip("\xa0 ")   # 앞 공백/비분리공백 제거(마커 앞 패딩)
-            if t[:1] in _PROMPT_MARK:   # 프롬프트 마커("> "/"❯ ") 제거
+            p = e - len(line[s:e].lstrip("\xa0 "))   # 앞 공백/비분리공백(마커 앞 패딩)
+            if p < e and line[p] in _PROMPT_MARK:   # 프롬프트 마커("> "/"❯ ") 제거
                 # 최신 Claude 는 U+276F(❯)+비분리공백(\xa0), 구버전은 ">"+공백.
                 # 마커를 안 떼면 ESC→Insert 작성창 시드에 마커가 딸려 온다(제보).
-                t = t[1:]
-                if t[:1] in ("\xa0", " "):
-                    t = t[1:]
+                p += 1
+                if p < e and line[p] in ("\xa0", " "):
+                    p += 1
             # 연속 줄은 첫 줄의 **텍스트 시작 열**에 맞춰 들여써진다 → 첫 줄이 마커·
             # 패딩으로 소비한 폭이 곧 그 정렬 폭이다. 종전엔 2칸으로 못박아, 세로
             # 테두리가 없어 바깥 패딩이 inner 에 남는 현행 UI 에서 한 칸이 덜 떼여
             # 둘째 줄부터 공백이 붙어 나왔다(2026-07-16).
-            indent = len(inner) - len(t)
-            parts.append(t.rstrip())
-            continue
-        # 연속 줄: 첫 줄 아래 정렬용 들여쓰기(indent 칸까지)를 떼고 잇는다. 그 이상의
-        # 들여쓰기는 사용자가 친 것이므로 보존한다(붙여넣은 코드 블록 등). soft-wrap
-        # (wrap 집합)은 개행 없이, 하드 개행(Shift+Enter)은 "\n" 으로 잇는다.
-        b = inner
-        j = 0
-        while j < indent and j < len(b) and b[j] == " ":
-            j += 1
-        b = b[j:].rstrip()
-        parts.append(b if ri in wrap else "\n" + b)
-    text = "".join(parts)
-    # 큐 대기 플레이스홀더("Press up to edit queued messages")는 실제 입력이 아니므로
-    # 작성창에 시드하지 않는다 — 라이브 입력칸은 실제로 비어 있다(빈 시드 = "").
+            indent = p - s
+            # 정렬 열은 `rstrip` 전의 줄에서 다시 잰다 — 빈 입력(`❯\xa0` 뒤가 전부 공백)
+            # 이면 `rstrip` 이 마커 뒤 공백까지 먹어 위 `p` 가 한 칸 모자란다.
+            q = s
+            while q < r and line[q] in "\xa0 ":
+                q += 1
+            if q < r and line[q] in _PROMPT_MARK:
+                q += 1
+                if q < r and line[q] in "\xa0 ":
+                    q += 1
+                origin = col_at[q]
+            else:
+                origin = col_at[p]
+        else:
+            # 연속 줄: 첫 줄 아래 정렬용 들여쓰기(indent 칸까지)를 떼고 잇는다. 그 이상의
+            # 들여쓰기는 사용자가 친 것이므로 보존한다(붙여넣은 코드 블록 등). soft-wrap
+            # (wrap 집합)은 개행 없이, 하드 개행(Shift+Enter)은 "\n" 으로 잇는다.
+            p = s
+            while p - s < indent and p < e and line[p] == " ":
+                p += 1
+            if ri not in wrap:
+                clusters.append("\n")
+                cells.append((prev[0], prev[1], 0))
+        first = len(clusters)
+        if p < e:
+            # 묶음 경계 = 군집 시작 오프셋. 잘라 낸 자리(p)가 군집 한가운데여도 글은 그대로
+            # 이어지게 p 를 첫 경계로 둔다 — `"".join(clusters)` 가 종전 글과 글자 단위로 같다.
+            bounds = [p] + sorted(o for o in starts if p < o < e) + [e]
+            for u, v in zip(bounds, bounds[1:]):
+                clusters.append(line[u:v])
+                cells.append((ri, col_at[u], col_at[v] - col_at[u]))
+            start_col, end_col = col_at[p], col_at[e]
+        else:
+            start_col = end_col = origin
+        if ri == cy and cx > end_col:
+            # 커서 줄 끝 공백 복원: 커서가 보이는 글 끝보다 오른쪽이면 그 사이는 공백이다.
+            for c in range(end_col, cx):
+                clusters.append(" ")
+                cells.append((ri, c, 1))
+            end_col = cx
+        spans[ri] = (first, len(clusters), start_col, end_col)
+        prev = (ri, end_col)
+    text = "".join(clusters)
     if _INPUT_PLACEHOLDER_RE.match(text.strip()):
-        return ""
-    return text
+        # 큐 대기 플레이스홀더("Press up to edit queued messages")는 실제 입력이 아니므로
+        # 작성창에 시드하지 않는다 — 라이브 입력칸은 실제로 비어 있다(빈 시드 = "").
+        cur = 0 if cy is not None else None
+        if cur is None:
+            lossy.add(LOSSY_CURSOR_OFF)
+        return InputMap("", (), (), cur, frozenset(lossy))
+    cursor = None
+    if cy is not None:
+        first, end, _sc, end_col = spans[cy]
+        for i in range(first, end):
+            _r, c, w = cells[i]
+            if c <= cx < c + w:
+                cursor = i
+                break
+        else:
+            if cx == end_col:
+                cursor = end
+    if cursor is None:
+        lossy.add(LOSSY_CURSOR_OFF)
+    if _PASTE_PLACEHOLDER_RE.search(text):
+        lossy.add(LOSSY_PLACEHOLDER)
+    if "\t" in text:
+        lossy.add(LOSSY_TAB)
+    return InputMap(text, tuple(clusters), tuple(cells), cursor, frozenset(lossy))
+
+
+def claude_input_box(lines, wrap=(), cursor_y=None):
+    """패널 화면 행 문자열 목록에서 라이브 입력박스의 현재 텍스트를 추출(best-effort).
+
+    lines: 패널 콘텐츠 행 문자열(위→아래). wrap: soft-wrap 연속원 행 인덱스 집합 —
+    그 행은 윗행과 **개행 없이** 이어 붙인다(자동 줄바꿈이라 한 논리 줄). cursor_y:
+    하드웨어 커서 행(있으면 그 행이 입력박스 안이므로 앵커로 쓴다). 반환: 입력 텍스트
+    (빈 박스면 ""), 입력박스를 못 찾으면 None.
+
+    `claude_input_map` 의 얇은 껍질이다(pytmux-852) — 커서 열을 안 주므로 줄 끝 공백
+    복원도 커서 인덱스도 없고, 글은 종전과 글자 단위로 같다."""
+    return claude_input_map(
+        lines, wrap, None if cursor_y is None else (None, cursor_y)).text
 
 
 # ---- 자동 /compact 억제: Claude 가 사용자에게 질문/선택을 요청 중인지(요청) ----

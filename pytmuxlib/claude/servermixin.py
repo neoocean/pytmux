@@ -30,7 +30,7 @@ from . import promptblocks, turns
 from .claude import (claude_account, claude_account_full, claude_api_error,
                      claude_feedback_prompt, fmt_long_turn_badge,
                      fmt_unknown_update,
-                     claude_input_box,
+                     claude_input_box, claude_input_map,
                      claude_auto_yes_ready,
                      claude_self_retry,
                      claude_managed_settings_yes,
@@ -80,6 +80,30 @@ def screen_text(screen) -> str:
     cols = range(screen.columns)
     return "\n".join(
         "".join(buf[y][x].data for x in cols) for y in range(screen.lines))
+
+
+def screen_input_map(screen, *, reverse_cursor=False):
+    """서버 화면 모델(`p.screen` — `_claude_composer_text` 가 읽는 것과 같은 격자)에서
+    `claude_input_map` 을 돌린다(pytmux-852). 미래의 프롬프트 직접 편집 엔진이 서버에
+    살기 때문에(검토 `pytmux/claude-prompt-inline-edit-feasibility-2026-12-09` §5.1) 그 엔진의
+    입구다.
+
+    - 행은 **셀 객체**(`screen.buffer[y][x]`)로 넘긴다 — 폭 2 글자의 연속 칸(`""`)이 격자에서
+      곧장 오므로 열이 정확하고, `reverse_cursor` 가 볼 `.reverse` 도 함께 간다.
+    - `wrap` 은 화면 줄의 soft-wrap 태그(`.wrapped` + 마지막 칸이 아직 참 — `model.render`
+      와 같은 판정)에서 짓되 **한 칸 내려** 준다: 태그는 「다음 줄로 넘어가는 줄」이고
+      `claude_input_map` 의 `wrap` 은 「윗줄에 이어 붙는 줄」이다.
+    - 커서가 숨김(DECTCEM off)이면 열을 안 준다 — 행은 앵커로만 쓰고 인덱스는 `cursor_off`.
+      숨긴 커서의 자리가 입력 위치라는 근거가 없다."""
+    cols, n = screen.columns, screen.lines
+    buf = screen.buffer
+    rows = [[buf[y][x] for x in range(cols)] for y in range(n)]
+    last = cols - 1
+    wrap = [y + 1 for y in range(n - 1)
+            if getattr(buf[y], "wrapped", False) and buf[y][last].data != " "]
+    cur = screen.cursor
+    xy = (None if cur.hidden else cur.x, cur.y)
+    return claude_input_map(rows, wrap, xy, reverse_cursor=reverse_cursor)
 
 
 # Claude 헤더 행 예약(#1)을 풀기 전, 패널이 연속으로 non-Claude 로 보여야 하는
@@ -1114,6 +1138,14 @@ class ServerClaudeMixin:
         except Exception:
             return None
         return claude_input_box(lines, (), cy)
+
+    def _claude_composer_map(self, p, *, reverse_cursor=False):
+        """`_claude_composer_text` 의 **셀 지도판**(pytmux-852) — 글 + 셀 지도 + 커서 인덱스 +
+        lossy 사유(`claude.InputMap`). 화면을 못 읽으면 None."""
+        try:
+            return screen_input_map(p.screen, reverse_cursor=reverse_cursor)
+        except Exception:
+            return None
 
     def _process_exit_token_pending(self, sess, p) -> None:
         """§10-F 종료 토큰 주입 예약 처리(_scan_claude 에서 추출 — 로드맵 God-함수

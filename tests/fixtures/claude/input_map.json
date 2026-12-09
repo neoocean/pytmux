@@ -1,0 +1,171 @@
+{
+  "_comment": "pytmux-852 claude_input_map 골든. 기대값은 손으로 셌다(코드로 뽑은 것이 아니다). cells 의 {\"run\": [행, 첫 열, 개수]} 는 폭 1 셀이 그 개수만큼 이어진다는 줄임이다. cursor=[x,y] 패널 좌표 · null=모름. wrap=윗줄에 개행 없이 이어 붙는 행(claude_input_box 규약). reverse=역상 셀 [x,y] — 셀 객체 행에서만 실린다. box_text=claude_input_box 가 낼 글(없으면 expect.text — 커서 줄 끝 공백 복원만 다르다). string=false 는 문자열 행 경로를 건너뛴다(역상 정보를 못 싣는다). screen=false 는 서버 격자(NativeScreen) 경로를 건너뛴다(탭은 격자에서 빈 칸으로 펼쳐진다).",
+  "cases": [
+    {
+      "name": "한글 · 현행 UI(가로줄) · 커서가 글 가운데",
+      "lines": [" ───────────", " ❯ 안녕 세계", " ───────────", "   ? for shortcuts"],
+      "cursor": [8, 1],
+      "expect": {"text": "안녕 세계",
+                 "cells": [[1, 3, 2], [1, 5, 2], [1, 7, 1], [1, 8, 2], [1, 10, 2]],
+                 "cursor": 3, "lossy": []}
+    },
+    {
+      "name": "이모지 · VS16 이 넓힌 ⚠️ · ZWJ 가족 한 묶음 · 커서가 끝",
+      "lines": [" ───────────────", " ❯ a👍b⚠️c👨‍👩‍👧", " ───────────────"],
+      "cursor": [12, 1],
+      "expect": {"text": "a👍b⚠️c👨‍👩‍👧",
+                 "clusters": ["a", "👍", "b", "⚠️", "c", "👨‍👩‍👧"],
+                 "cells": [[1, 3, 1], [1, 4, 2], [1, 6, 1], [1, 7, 2], [1, 9, 1], [1, 10, 2]],
+                 "cursor": 6, "lossy": []}
+    },
+    {
+      "name": "soft-wrap(wrap 집합) · 개행 없이 잇기 · 커서가 둘째 행",
+      "lines": [" ─────────", " ❯ abcd", "   efgh", " ─────────"],
+      "wrap": [2],
+      "cursor": [5, 2],
+      "expect": {"text": "abcdefgh",
+                 "cells": [{"run": [1, 3, 4]}, {"run": [2, 3, 4]}],
+                 "cursor": 6, "lossy": []}
+    },
+    {
+      "name": "여러 줄 · 하드 개행은 윗줄 끝 다음 칸(폭 0) · 커서가 글 끝",
+      "lines": [" ─────────", " ❯ 첫 줄", "   둘째 줄", " ─────────"],
+      "cursor": [10, 2],
+      "expect": {"text": "첫 줄\n둘째 줄",
+                 "cells": [[1, 3, 2], [1, 5, 1], [1, 6, 2], [1, 8, 0],
+                           [2, 3, 2], [2, 5, 2], [2, 7, 1], [2, 8, 2]],
+                 "cursor": 8, "lossy": []}
+    },
+    {
+      "name": "커서 줄 끝 공백 복원 — 커서 열 12 − 글 끝 열 10 = 공백 둘",
+      "lines": [" ─────────", " ❯ 첫 줄", "   둘째 줄", " ─────────"],
+      "cursor": [12, 2],
+      "box_text": "첫 줄\n둘째 줄",
+      "expect": {"text": "첫 줄\n둘째 줄  ",
+                 "cells": [[1, 3, 2], [1, 5, 1], [1, 6, 2], [1, 8, 0],
+                           [2, 3, 2], [2, 5, 2], [2, 7, 1], [2, 8, 2], [2, 10, 1], [2, 11, 1]],
+                 "cursor": 10, "lossy": []}
+    },
+    {
+      "name": "첫 줄 끝 공백 복원 — 개행은 되살린 공백 다음 칸에 선다",
+      "lines": [" ─────────", " ❯ ab", "   cd", " ─────────"],
+      "cursor": [6, 1],
+      "box_text": "ab\ncd",
+      "expect": {"text": "ab \ncd",
+                 "cells": [[1, 3, 1], [1, 4, 1], [1, 5, 1], [1, 6, 0], [2, 3, 1], [2, 4, 1]],
+                 "cursor": 3, "lossy": []}
+    },
+    {
+      "name": "중간 빈 줄 · 커서가 빈 줄(정렬 열)",
+      "lines": [" ─────────", " ❯ ab", "", "   cd", " ─────────"],
+      "cursor": [3, 2],
+      "expect": {"text": "ab\n\ncd",
+                 "cells": [[1, 3, 1], [1, 4, 1], [1, 5, 0], [2, 3, 0], [3, 3, 1], [3, 4, 1]],
+                 "cursor": 3, "lossy": []}
+    },
+    {
+      "name": "busy · 구획선 없음 · 마커 블록(no_box)",
+      "lines": ["✢ Sublimating… (42s · ↑ 1.1k tokens)", "", "  ❯ 이건 큐", "    둘째", "",
+                "  ⏵⏵ auto mode on · esc to interrupt"],
+      "cursor": [8, 3],
+      "expect": {"text": "이건 큐\n둘째",
+                 "cells": [[2, 4, 2], [2, 6, 2], [2, 8, 1], [2, 9, 2], [2, 11, 0], [3, 4, 2], [3, 6, 2]],
+                 "cursor": 7, "lossy": ["no_box"]}
+    },
+    {
+      "name": "자리표시자 · [Pasted text #1 +12 lines]",
+      "lines": [" ───────────────────────────────────", " ❯ [Pasted text #1 +12 lines] 요약",
+                " ───────────────────────────────────"],
+      "cursor": [34, 1],
+      "expect": {"text": "[Pasted text #1 +12 lines] 요약",
+                 "cells": [{"run": [1, 3, 27]}, [1, 30, 2], [1, 32, 2]],
+                 "cursor": 29, "lossy": ["placeholder"]}
+    },
+    {
+      "name": "자리표시자 · [Image #1] · 커서가 맨 앞",
+      "lines": [" ─────────────────", " ❯ [Image #1] 봐", " ─────────────────"],
+      "cursor": [3, 1],
+      "expect": {"text": "[Image #1] 봐",
+                 "cells": [{"run": [1, 3, 11]}, [1, 14, 2]],
+                 "cursor": 0, "lossy": ["placeholder"]}
+    },
+    {
+      "name": "박스 위로 넘침 — 위 구획선과 ❯ 줄이 화면 밖(clipped)",
+      "lines": ["   셋째 줄", "   넷째 줄", " ─────────", "   ? for shortcuts"],
+      "cursor": [5, 1],
+      "expect": {"text": null, "cells": [], "cursor": null, "lossy": ["clipped", "cursor_off"]}
+    },
+    {
+      "name": "구 UI 모서리 박스 · 세로 테두리 · 여러 줄",
+      "lines": ["╭────────────╮", "│ > ab       │", "│   cd       │", "╰────────────╯"],
+      "cursor": [6, 2],
+      "expect": {"text": "ab\ncd",
+                 "cells": [[1, 4, 1], [1, 5, 1], [1, 6, 0], [2, 4, 1], [2, 5, 1]],
+                 "cursor": 5, "lossy": []}
+    },
+    {
+      "name": "빈 입력칸 · 실화면 모양(❯ 뒤 비분리공백) · 커서가 정렬 열",
+      "lines": [" ─────", " ❯ ", " ─────"],
+      "cursor": [3, 1],
+      "expect": {"text": "", "cells": [], "cursor": 0, "lossy": []}
+    },
+    {
+      "name": "빈 입력칸 · 커서가 마커 칸(표에 없는 칸)",
+      "lines": [" ─────", " ❯ ", " ─────"],
+      "cursor": [1, 1],
+      "expect": {"text": "", "cells": [], "cursor": null, "lossy": ["cursor_off"]}
+    },
+    {
+      "name": "큐 대기 안내문 — 실제로는 빈 입력(no_box)",
+      "lines": ["✢ Sublimating… (3s)", "", "❯ Press up to edit queued messages", "",
+                "  ⏵⏵ auto mode on · esc to interrupt"],
+      "cursor": [2, 2],
+      "expect": {"text": "", "cells": [], "cursor": 0, "lossy": ["no_box"]}
+    },
+    {
+      "name": "커서 미상 · 바닥에서 앵커(cursor_off)",
+      "lines": [" ─────", " ❯ hi", " ─────", "   ? for shortcuts"],
+      "cursor": null,
+      "expect": {"text": "hi", "cells": [{"run": [1, 3, 2]}], "cursor": null, "lossy": ["cursor_off"]}
+    },
+    {
+      "name": "커서가 박스 밖(footer 줄) — 앵커가 박스를 못 찾는다(종전 claude_input_box 와 같은 None)",
+      "lines": [" ─────", " ❯ hi", " ─────", "   ? for shortcuts"],
+      "cursor": [3, 3],
+      "expect": {"text": null, "cells": [], "cursor": null, "lossy": ["no_box", "cursor_off"]}
+    },
+    {
+      "name": "날 탭 글자(문자열 행에서만 보인다)",
+      "lines": [" ─────", " ❯ a\tb", " ─────"],
+      "cursor": [6, 1],
+      "screen": false,
+      "expect": {"text": "a\tb", "cells": [{"run": [1, 3, 3]}], "cursor": 3, "lossy": ["tab"]}
+    },
+    {
+      "name": "역상 셀 커서 폴백 — 켜짐 · 커서 미상 · 박스 안 역상 셀 하나",
+      "lines": [" ─────", " ❯ abc", " ─────", "   ? for shortcuts"],
+      "cursor": null,
+      "reverse": [[4, 1]],
+      "reverse_cursor": true,
+      "string": false,
+      "expect": {"text": "abc", "cells": [{"run": [1, 3, 3]}], "cursor": 1, "lossy": []}
+    },
+    {
+      "name": "역상 셀 커서 폴백 — 기본 꺼짐(M0 미확인)",
+      "lines": [" ─────", " ❯ abc", " ─────", "   ? for shortcuts"],
+      "cursor": null,
+      "reverse": [[4, 1]],
+      "string": false,
+      "expect": {"text": "abc", "cells": [{"run": [1, 3, 3]}], "cursor": null, "lossy": ["cursor_off"]}
+    },
+    {
+      "name": "역상 셀 커서 폴백 — 역상 셀이 둘이면 안 믿는다",
+      "lines": [" ─────", " ❯ abc", " ─────", "   ? for shortcuts"],
+      "cursor": null,
+      "reverse": [[3, 1], [5, 1]],
+      "reverse_cursor": true,
+      "string": false,
+      "expect": {"text": "abc", "cells": [{"run": [1, 3, 3]}], "cursor": null, "lossy": ["cursor_off"]}
+    }
+  ]
+}
