@@ -80,9 +80,13 @@ fn hostile_data_is_bounded_and_stripped() {
     assert_eq!(d["l"].as_array().unwrap().len(), 1000);
     // 문서 칸은 줄바꿈도 공백으로 접고 길이를 자른다.
     let long = "z".repeat(500);
-    let blocks = doc(&json!({"server": {"version": format!("v\u{1b}{long}")}}), &ClientInfo::default());
-    let DocBlock::Kv { value, .. } = &blocks[4] else { panic!("{:?}", blocks[4]) };
-    assert!(!value.contains('\u{1b}') && value.chars().count() <= MAX_FIELD + 1);
+    let md = base::i18n::with_locale("ko", || {
+        doc(&json!({"server": {"version": format!("v\u{1b}\n# x{long}")}}), &ClientInfo::default())
+    });
+    let row = md.lines().find(|l| l.starts_with("| 서버 버전 |")).expect("서버 버전 줄");
+    let value = row.trim_start_matches("| 서버 버전 | ").trim_end_matches(" |");
+    assert!(!value.contains('\u{1b}') && value.chars().count() <= MAX_FIELD + 1, "{value}");
+    assert!(!md.contains("\n# x"), "칸 안의 줄바꿈이 제목을 만들면 안 된다");
     // 깊이 폭탄
     let mut deep = json!(1);
     for _ in 0..50 {
@@ -93,10 +97,10 @@ fn hostile_data_is_bounded_and_stripped() {
 
 #[test]
 fn missing_server_data_renders_dashes_not_a_crash() {
-    let blocks = doc(&Value::Null, &ClientInfo::default());
-    assert!(matches!(&blocks[0], DocBlock::Heading(_)));
-    let DocBlock::Kv { value, .. } = &blocks[4] else { panic!() };
-    assert_eq!(value, "-");
+    let md = base::i18n::with_locale("ko", || doc(&Value::Null, &ClientInfo::default()));
+    assert!(md.starts_with("# pytmux\n"));
+    assert!(md.contains("| 서버 버전 | \\- |"), "{md}");
+    assert_eq!(fold_md(&md, 40)[0], vec![seg("# pytmux", Role::Heading)]);
 }
 
 #[test]
@@ -106,9 +110,10 @@ fn release_note_items_survive_the_sanitizer_at_every_depth() {
     let data = json!({"versions": [{"date": "2026-10-02", "label": "금요일", "items": [
         {"text": "맨 위", "depth": 0}, {"text": "하위", "depth": 1}, {"text": "하위의 하위", "depth": 2}]}]});
     let clean = sanitize_data(&data).expect("sanitize");
-    let texts: Vec<String> = release_notes_doc(&clean)
+    let texts: Vec<String> = fold_md(&release_notes_doc(&clean), 80)
         .into_iter()
-        .filter_map(|b| if let DocBlock::Text(t) = b { Some(t) } else { None })
+        .skip(1) // 제목
+        .map(|l| l.into_iter().map(|s| s.text).collect())
         .collect();
     assert_eq!(texts, ["• 맨 위", "  – 하위", "    – 하위의 하위"]);
     // 같은 내용을 중첩 트리로 실으면 맨 아래 겹이 깎인다(위 설계의 대조군).
@@ -125,4 +130,22 @@ fn the_cap_holds_a_release_note_feed_of_several_hundred_kilobytes() {
     let data = json!({"versions": vec![v; 8]});
     assert!(serde_json::to_string(&data).unwrap().len() > 600 * 1024);
     assert!(sanitize_data(&data).is_some());
+}
+
+#[test]
+fn python_whitespace_rules_hold_where_rust_and_python_disagree() {
+    // 파이썬 `str.isspace()` 는 `\x1c`~`\x1f` 도 공백이다 — Rust `char::is_whitespace` 는 아니다.
+    for c in ['\u{1c}', '\u{1f}', '\u{85}', '\u{3000}'] {
+        let line = format!("<https://a{c}b>");
+        assert!(inline(&line, Role::Text).iter().all(|s| s.role != Role::Link), "{c:?} 가 든 주소는 링크가 아니다");
+    }
+    assert!(autolink_ok("https://a.b/") && !autolink_ok("ftp://a.b/") && !autolink_ok("https://a(b)"));
+}
+
+#[test]
+fn untrusted_markdown_is_capped() {
+    let md = "x\n".repeat(MD_MAX_LINES + 50);
+    assert_eq!(fold_md(&md, 80).len(), MD_MAX_LINES);
+    assert!(fold_md("", 80).is_empty(), "빈 글은 줄이 없다");
+    assert_eq!(fold_md("a\n", 80), fold_md("a", 80), "끝 줄바꿈은 빈 줄이 아니다");
 }

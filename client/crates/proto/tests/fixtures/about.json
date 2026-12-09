@@ -1,5 +1,5 @@
 {
- "_comment": "python3 scripts/gen_about.py 로 생성. 출처 = pytmuxlib/about.py doc() (pytmux-743).",
+ "_comment": "python3 scripts/gen_about.py 로 생성. 출처 = pytmuxlib/about.py doc() (pytmux-743 · 마크다운 pytmux-844).",
  "data": {
   "app": {
    "name": "pytmux",
@@ -45,317 +45,2917 @@
   "uptime": 61.0
  },
  "docs": {
-  "ko": [
-   {
-    "type": "heading",
-    "text": "pytmux"
-   },
-   {
-    "type": "kv",
-    "key": "클라이언트",
-    "value": "pytmux (Textual) · Linux-x86_64 · python 3.12.0"
-   },
-   {
-    "type": "kv",
-    "key": "클라이언트 버전",
-    "value": "p4:12345"
-   },
-   {
-    "type": "kv",
-    "key": "클라이언트 업타임",
-    "value": "00:01:01"
-   },
-   {
-    "type": "kv",
-    "key": "서버 버전",
-    "value": "p4:12345"
-   },
-   {
-    "type": "kv",
-    "key": "서버 업타임",
-    "value": "1d 02:03:04"
-   },
-   {
-    "type": "kv",
-    "key": "서버 pid",
-    "value": "4242"
-   },
-   {
-    "type": "kv",
-    "key": "서버 파이썬",
-    "value": "3.12.0"
-   },
-   {
-    "type": "kv",
-    "key": "서버 OS",
-    "value": "Linux-x86_64"
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "heading",
-    "text": "웹사이트"
-   },
-   {
-    "type": "link",
-    "text": "웹사이트",
-    "url": "https://pytmux.woojinkim.org/"
-   },
-   {
-    "type": "link",
-    "text": "소스 저장소",
-    "url": "https://github.com/neoocean/pytmux"
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "heading",
-    "text": "만든 사람"
-   },
-   {
-    "type": "kv",
-    "key": "이름",
-    "value": "Woojin Kim"
-   },
-   {
-    "type": "link",
-    "text": "이메일",
-    "url": "mailto:me@woojinkim.org"
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "heading",
-    "text": "라이선스"
-   },
-   {
-    "type": "kv",
-    "key": "라이선스",
-    "value": "MIT"
-   },
-   {
-    "type": "kv",
-    "key": "저작권",
-    "value": "Copyright (c) 2026 Woojin Kim"
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "text",
-    "text": "MIT License"
-   },
-   {
-    "type": "text",
-    "text": ""
-   },
-   {
-    "type": "text",
-    "text": "Copyright (c) 2026 Woojin Kim"
-   },
-   {
-    "type": "text",
-    "text": ""
-   },
-   {
-    "type": "text",
-    "text": "Permission is hereby granted."
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "heading",
-    "text": "의존성 라이선스"
-   },
-   {
-    "type": "text",
-    "text": "서버(파이썬)"
-   },
-   {
-    "type": "table",
-    "cols": [
-     "이름",
-     "판",
-     "라이선스"
+  "ko": "# pytmux\n| | |\n|---|---|\n| 클라이언트 | pytmux (Textual) · Linux-x86_64 · python 3.12.0 |\n| 클라이언트 버전 | p4:12345 |\n| 클라이언트 업타임 | 00:01:01 |\n| 서버 버전 | p4:12345 |\n| 서버 업타임 | 1d 02:03:04 |\n| 서버 pid | 4242 |\n| 서버 파이썬 | 3.12.0 |\n| 서버 OS | Linux-x86_64 |\n\n# 웹사이트\n| | |\n|---|---|\n| 웹사이트 | <https://pytmux.woojinkim.org/> |\n| 소스 저장소 | <https://github.com/neoocean/pytmux> |\n\n# 만든 사람\n| | |\n|---|---|\n| 이름 | Woojin Kim |\n| 이메일 | <mailto:me@woojinkim.org> |\n\n# 라이선스\n| | |\n|---|---|\n| 라이선스 | MIT |\n| 저작권 | Copyright (c) 2026 Woojin Kim |\n\n```\nMIT License\n\nCopyright (c) 2026 Woojin Kim\n\nPermission is hereby granted.\n```\n\n# 의존성 라이선스\n서버(파이썬)\n| 이름 | 판 | 라이선스 |\n|---|---|---|\n| textual | 1.0.0 | MIT |\n| wcwidth | 0.2.13 | MIT |\n| pywinpty | \\- | \\- |\n",
+  "en": "# pytmux\n| | |\n|---|---|\n| Client | pytmux (Textual) · Linux-x86_64 · python 3.12.0 |\n| Client version | p4:12345 |\n| Client uptime | 00:01:01 |\n| Server version | p4:12345 |\n| Server uptime | 1d 02:03:04 |\n| Server pid | 4242 |\n| Server Python | 3.12.0 |\n| Server OS | Linux-x86_64 |\n\n# Website\n| | |\n|---|---|\n| Website | <https://pytmux.woojinkim.org/> |\n| Source repository | <https://github.com/neoocean/pytmux> |\n\n# Author\n| | |\n|---|---|\n| Name | Woojin Kim |\n| Email | <mailto:me@woojinkim.org> |\n\n# License\n| | |\n|---|---|\n| License | MIT |\n| Copyright | Copyright (c) 2026 Woojin Kim |\n\n```\nMIT License\n\nCopyright (c) 2026 Woojin Kim\n\nPermission is hereby granted.\n```\n\n# Dependency licenses\nServer (Python)\n| Name | Version | License |\n|---|---|---|\n| textual | 1.0.0 | MIT |\n| wcwidth | 0.2.13 | MIT |\n| pywinpty | \\- | \\- |\n"
+ },
+ "folds": {
+  "ko": {
+   "8": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
     ],
-    "rows": [
+    [
      [
-      "textual",
-      "1.0.0",
-      "MIT"
+      "클…  ",
+      "key",
+      null
      ],
      [
-      "wcwidth",
-      "0.2.13",
-      "MIT"
+      "py…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클…  ",
+      "key",
+      null
      ],
      [
-      "pywinpty",
-      "-",
-      "-"
+      "p4…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클…  ",
+      "key",
+      null
+     ],
+     [
+      "00…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서…  ",
+      "key",
+      null
+     ],
+     [
+      "p4…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서…  ",
+      "key",
+      null
+     ],
+     [
+      "1d…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서…  ",
+      "key",
+      null
+     ],
+     [
+      "42…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서…  ",
+      "key",
+      null
+     ],
+     [
+      "3.…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서…  ",
+      "key",
+      null
+     ],
+     [
+      "Li…",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 웹사이트",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "웹…  ",
+      "key",
+      null
+     ],
+     [
+      "ht…",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "소…  ",
+      "key",
+      null
+     ],
+     [
+      "ht…",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 만든 사람",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "이…  ",
+      "key",
+      null
+     ],
+     [
+      "Wo…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "이…  ",
+      "key",
+      null
+     ],
+     [
+      "ma…",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "라…  ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "저…  ",
+      "key",
+      null
+     ],
+     [
+      "Co…",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyrigh",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "t (c)",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "2026",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "Woojin",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permissi",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "on is",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "hereby",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 의존성 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "서버(파",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "이썬)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "이…  판   라…",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "te…  1.…  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wc…  0.…  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "py…  -    -",
+      "td",
+      null
      ]
     ]
-   }
-  ],
-  "en": [
-   {
-    "type": "heading",
-    "text": "pytmux"
-   },
-   {
-    "type": "kv",
-    "key": "Client",
-    "value": "pytmux (Textual) · Linux-x86_64 · python 3.12.0"
-   },
-   {
-    "type": "kv",
-    "key": "Client version",
-    "value": "p4:12345"
-   },
-   {
-    "type": "kv",
-    "key": "Client uptime",
-    "value": "00:01:01"
-   },
-   {
-    "type": "kv",
-    "key": "Server version",
-    "value": "p4:12345"
-   },
-   {
-    "type": "kv",
-    "key": "Server uptime",
-    "value": "1d 02:03:04"
-   },
-   {
-    "type": "kv",
-    "key": "Server pid",
-    "value": "4242"
-   },
-   {
-    "type": "kv",
-    "key": "Server Python",
-    "value": "3.12.0"
-   },
-   {
-    "type": "kv",
-    "key": "Server OS",
-    "value": "Linux-x86_64"
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "heading",
-    "text": "Website"
-   },
-   {
-    "type": "link",
-    "text": "Website",
-    "url": "https://pytmux.woojinkim.org/"
-   },
-   {
-    "type": "link",
-    "text": "Source repository",
-    "url": "https://github.com/neoocean/pytmux"
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "heading",
-    "text": "Author"
-   },
-   {
-    "type": "kv",
-    "key": "Name",
-    "value": "Woojin Kim"
-   },
-   {
-    "type": "link",
-    "text": "Email",
-    "url": "mailto:me@woojinkim.org"
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "heading",
-    "text": "License"
-   },
-   {
-    "type": "kv",
-    "key": "License",
-    "value": "MIT"
-   },
-   {
-    "type": "kv",
-    "key": "Copyright",
-    "value": "Copyright (c) 2026 Woojin Kim"
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "text",
-    "text": "MIT License"
-   },
-   {
-    "type": "text",
-    "text": ""
-   },
-   {
-    "type": "text",
-    "text": "Copyright (c) 2026 Woojin Kim"
-   },
-   {
-    "type": "text",
-    "text": ""
-   },
-   {
-    "type": "text",
-    "text": "Permission is hereby granted."
-   },
-   {
-    "type": "blank"
-   },
-   {
-    "type": "heading",
-    "text": "Dependency licenses"
-   },
-   {
-    "type": "text",
-    "text": "Server (Python)"
-   },
-   {
-    "type": "table",
-    "cols": [
-     "Name",
-     "Version",
-     "License"
+   ],
+   "20": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
     ],
-    "rows": [
+    [
      [
-      "textual",
-      "1.0.0",
-      "MIT"
+      "클라이언…  ",
+      "key",
+      null
      ],
      [
-      "wcwidth",
-      "0.2.13",
-      "MIT"
+      "pytmux (…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언…  ",
+      "key",
+      null
      ],
      [
-      "pywinpty",
-      "-",
-      "-"
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언…  ",
+      "key",
+      null
+     ],
+     [
+      "00:01:01",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 버전  ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 업…   ",
+      "key",
+      null
+     ],
+     [
+      "1d 02:03…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 pid   ",
+      "key",
+      null
+     ],
+     [
+      "4242",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 파…   ",
+      "key",
+      null
+     ],
+     [
+      "3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 OS    ",
+      "key",
+      null
+     ],
+     [
+      "Linux-x8…",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 웹사이트",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "웹사이트   ",
+      "key",
+      null
+     ],
+     [
+      "https://…",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "소스 저…   ",
+      "key",
+      null
+     ],
+     [
+      "https://…",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 만든 사람",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "이름    ",
+      "key",
+      null
+     ],
+     [
+      "Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "이메일  ",
+      "key",
+      null
+     ],
+     [
+      "mailto:me@w…",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "라이선스  ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "저작권    ",
+      "key",
+      null
+     ],
+     [
+      "Copyright…",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyright (c) 2026",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "Woojin Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permission is hereby",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 의존성 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "서버(파이썬)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "이름   판     라이…",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "────────────────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "text…  1.0.0  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wcwi…  0.2.…  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "pywi…  -      -",
+      "td",
+      null
      ]
     ]
-   }
-  ]
+   ],
+   "40": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언트         ",
+      "key",
+      null
+     ],
+     [
+      "pytmux (Textual) · L…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언트 버전    ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언트 업타임  ",
+      "key",
+      null
+     ],
+     [
+      "00:01:01",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 버전          ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 업타임        ",
+      "key",
+      null
+     ],
+     [
+      "1d 02:03:04",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 pid           ",
+      "key",
+      null
+     ],
+     [
+      "4242",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 파이썬        ",
+      "key",
+      null
+     ],
+     [
+      "3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 OS            ",
+      "key",
+      null
+     ],
+     [
+      "Linux-x86_64",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 웹사이트",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "웹사이트     ",
+      "key",
+      null
+     ],
+     [
+      "https://pytmux.woojinkim.o…",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "소스 저장소  ",
+      "key",
+      null
+     ],
+     [
+      "https://github.com/neoocea…",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 만든 사람",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "이름    ",
+      "key",
+      null
+     ],
+     [
+      "Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "이메일  ",
+      "key",
+      null
+     ],
+     [
+      "mailto:me@woojinkim.org",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "라이선스  ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "저작권    ",
+      "key",
+      null
+     ],
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permission is hereby granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 의존성 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "서버(파이썬)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "이름      판      라이선스",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "──────────────────────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "textual   1.0.0   MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wcwidth   0.2.13  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "pywinpty  -       -",
+      "td",
+      null
+     ]
+    ]
+   ],
+   "80": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언트         ",
+      "key",
+      null
+     ],
+     [
+      "pytmux (Textual) · Linux-x86_64 · python 3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언트 버전    ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언트 업타임  ",
+      "key",
+      null
+     ],
+     [
+      "00:01:01",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 버전          ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 업타임        ",
+      "key",
+      null
+     ],
+     [
+      "1d 02:03:04",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 pid           ",
+      "key",
+      null
+     ],
+     [
+      "4242",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 파이썬        ",
+      "key",
+      null
+     ],
+     [
+      "3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 OS            ",
+      "key",
+      null
+     ],
+     [
+      "Linux-x86_64",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 웹사이트",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "웹사이트     ",
+      "key",
+      null
+     ],
+     [
+      "https://pytmux.woojinkim.org/",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "소스 저장소  ",
+      "key",
+      null
+     ],
+     [
+      "https://github.com/neoocean/pytmux",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 만든 사람",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "이름    ",
+      "key",
+      null
+     ],
+     [
+      "Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "이메일  ",
+      "key",
+      null
+     ],
+     [
+      "mailto:me@woojinkim.org",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "라이선스  ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "저작권    ",
+      "key",
+      null
+     ],
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permission is hereby granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 의존성 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "서버(파이썬)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "이름      판      라이선스",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "──────────────────────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "textual   1.0.0   MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wcwidth   0.2.13  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "pywinpty  -       -",
+      "td",
+      null
+     ]
+    ]
+   ],
+   "120": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언트         ",
+      "key",
+      null
+     ],
+     [
+      "pytmux (Textual) · Linux-x86_64 · python 3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언트 버전    ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "클라이언트 업타임  ",
+      "key",
+      null
+     ],
+     [
+      "00:01:01",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 버전          ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 업타임        ",
+      "key",
+      null
+     ],
+     [
+      "1d 02:03:04",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 pid           ",
+      "key",
+      null
+     ],
+     [
+      "4242",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 파이썬        ",
+      "key",
+      null
+     ],
+     [
+      "3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "서버 OS            ",
+      "key",
+      null
+     ],
+     [
+      "Linux-x86_64",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 웹사이트",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "웹사이트     ",
+      "key",
+      null
+     ],
+     [
+      "https://pytmux.woojinkim.org/",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "소스 저장소  ",
+      "key",
+      null
+     ],
+     [
+      "https://github.com/neoocean/pytmux",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 만든 사람",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "이름    ",
+      "key",
+      null
+     ],
+     [
+      "Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "이메일  ",
+      "key",
+      null
+     ],
+     [
+      "mailto:me@woojinkim.org",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "라이선스  ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "저작권    ",
+      "key",
+      null
+     ],
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permission is hereby granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# 의존성 라이선스",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "서버(파이썬)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "이름      판      라이선스",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "──────────────────────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "textual   1.0.0   MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wcwidth   0.2.13  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "pywinpty  -       -",
+      "td",
+      null
+     ]
+    ]
+   ]
+  },
+  "en": {
+   "8": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Cl…  ",
+      "key",
+      null
+     ],
+     [
+      "py…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Cl…  ",
+      "key",
+      null
+     ],
+     [
+      "p4…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Cl…  ",
+      "key",
+      null
+     ],
+     [
+      "00…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Se…  ",
+      "key",
+      null
+     ],
+     [
+      "p4…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Se…  ",
+      "key",
+      null
+     ],
+     [
+      "1d…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Se…  ",
+      "key",
+      null
+     ],
+     [
+      "42…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Se…  ",
+      "key",
+      null
+     ],
+     [
+      "3.…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Se…  ",
+      "key",
+      null
+     ],
+     [
+      "Li…",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Website",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "We…  ",
+      "key",
+      null
+     ],
+     [
+      "ht…",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "So…  ",
+      "key",
+      null
+     ],
+     [
+      "ht…",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# Author",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Na…  ",
+      "key",
+      null
+     ],
+     [
+      "Wo…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Em…  ",
+      "key",
+      null
+     ],
+     [
+      "ma…",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# License",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Li…  ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Co…  ",
+      "key",
+      null
+     ],
+     [
+      "Co…",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyrigh",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "t (c)",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "2026",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "Woojin",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permissi",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "on is",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "hereby",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Dependency licenses",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Server",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "(Python)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "Na…  Ve…  Li…",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "te…  1.…  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wc…  0.…  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "py…  -    -",
+      "td",
+      null
+     ]
+    ]
+   ],
+   "20": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Client     ",
+      "key",
+      null
+     ],
+     [
+      "pytmux (…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Client v…  ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Client u…  ",
+      "key",
+      null
+     ],
+     [
+      "00:01:01",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server v…  ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server u…  ",
+      "key",
+      null
+     ],
+     [
+      "1d 02:03…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server p…  ",
+      "key",
+      null
+     ],
+     [
+      "4242",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server P…  ",
+      "key",
+      null
+     ],
+     [
+      "3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server OS  ",
+      "key",
+      null
+     ],
+     [
+      "Linux-x8…",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Website",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Website    ",
+      "key",
+      null
+     ],
+     [
+      "https://…",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "Source r…  ",
+      "key",
+      null
+     ],
+     [
+      "https://…",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# Author",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Name   ",
+      "key",
+      null
+     ],
+     [
+      "Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Email  ",
+      "key",
+      null
+     ],
+     [
+      "mailto:me@wo…",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# License",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "License    ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Copyright  ",
+      "key",
+      null
+     ],
+     [
+      "Copyrigh…",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyright (c) 2026",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "Woojin Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permission is hereby",
+      "pre",
+      null
+     ]
+    ],
+    [
+     [
+      "granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Dependency licenses",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Server (Python)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "Name   Vers…  Licen…",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "────────────────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "text…  1.0.0  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wcwi…  0.2.…  MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "pywi…  -      -",
+      "td",
+      null
+     ]
+    ]
+   ],
+   "40": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Client          ",
+      "key",
+      null
+     ],
+     [
+      "pytmux (Textual) · Linu…",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Client version  ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Client uptime   ",
+      "key",
+      null
+     ],
+     [
+      "00:01:01",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server version  ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server uptime   ",
+      "key",
+      null
+     ],
+     [
+      "1d 02:03:04",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server pid      ",
+      "key",
+      null
+     ],
+     [
+      "4242",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server Python   ",
+      "key",
+      null
+     ],
+     [
+      "3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server OS       ",
+      "key",
+      null
+     ],
+     [
+      "Linux-x86_64",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Website",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Website            ",
+      "key",
+      null
+     ],
+     [
+      "https://pytmux.wooji…",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "Source repository  ",
+      "key",
+      null
+     ],
+     [
+      "https://github.com/n…",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# Author",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Name   ",
+      "key",
+      null
+     ],
+     [
+      "Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Email  ",
+      "key",
+      null
+     ],
+     [
+      "mailto:me@woojinkim.org",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# License",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "License    ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Copyright  ",
+      "key",
+      null
+     ],
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permission is hereby granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Dependency licenses",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Server (Python)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "Name      Version  License",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "──────────────────────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "textual   1.0.0    MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wcwidth   0.2.13   MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "pywinpty  -        -",
+      "td",
+      null
+     ]
+    ]
+   ],
+   "80": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Client          ",
+      "key",
+      null
+     ],
+     [
+      "pytmux (Textual) · Linux-x86_64 · python 3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Client version  ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Client uptime   ",
+      "key",
+      null
+     ],
+     [
+      "00:01:01",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server version  ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server uptime   ",
+      "key",
+      null
+     ],
+     [
+      "1d 02:03:04",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server pid      ",
+      "key",
+      null
+     ],
+     [
+      "4242",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server Python   ",
+      "key",
+      null
+     ],
+     [
+      "3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server OS       ",
+      "key",
+      null
+     ],
+     [
+      "Linux-x86_64",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Website",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Website            ",
+      "key",
+      null
+     ],
+     [
+      "https://pytmux.woojinkim.org/",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "Source repository  ",
+      "key",
+      null
+     ],
+     [
+      "https://github.com/neoocean/pytmux",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# Author",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Name   ",
+      "key",
+      null
+     ],
+     [
+      "Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Email  ",
+      "key",
+      null
+     ],
+     [
+      "mailto:me@woojinkim.org",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# License",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "License    ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Copyright  ",
+      "key",
+      null
+     ],
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permission is hereby granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Dependency licenses",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Server (Python)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "Name      Version  License",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "──────────────────────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "textual   1.0.0    MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wcwidth   0.2.13   MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "pywinpty  -        -",
+      "td",
+      null
+     ]
+    ]
+   ],
+   "120": [
+    [
+     [
+      "# pytmux",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Client          ",
+      "key",
+      null
+     ],
+     [
+      "pytmux (Textual) · Linux-x86_64 · python 3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Client version  ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Client uptime   ",
+      "key",
+      null
+     ],
+     [
+      "00:01:01",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server version  ",
+      "key",
+      null
+     ],
+     [
+      "p4:12345",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server uptime   ",
+      "key",
+      null
+     ],
+     [
+      "1d 02:03:04",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server pid      ",
+      "key",
+      null
+     ],
+     [
+      "4242",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server Python   ",
+      "key",
+      null
+     ],
+     [
+      "3.12.0",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Server OS       ",
+      "key",
+      null
+     ],
+     [
+      "Linux-x86_64",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Website",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Website            ",
+      "key",
+      null
+     ],
+     [
+      "https://pytmux.woojinkim.org/",
+      "link",
+      "https://pytmux.woojinkim.org/"
+     ]
+    ],
+    [
+     [
+      "Source repository  ",
+      "key",
+      null
+     ],
+     [
+      "https://github.com/neoocean/pytmux",
+      "link",
+      "https://github.com/neoocean/pytmux"
+     ]
+    ],
+    [],
+    [
+     [
+      "# Author",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Name   ",
+      "key",
+      null
+     ],
+     [
+      "Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Email  ",
+      "key",
+      null
+     ],
+     [
+      "mailto:me@woojinkim.org",
+      "link",
+      "mailto:me@woojinkim.org"
+     ]
+    ],
+    [],
+    [
+     [
+      "# License",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "License    ",
+      "key",
+      null
+     ],
+     [
+      "MIT",
+      "value",
+      null
+     ]
+    ],
+    [
+     [
+      "Copyright  ",
+      "key",
+      null
+     ],
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "value",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "MIT License",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Copyright (c) 2026 Woojin Kim",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "Permission is hereby granted.",
+      "pre",
+      null
+     ]
+    ],
+    [],
+    [
+     [
+      "# Dependency licenses",
+      "heading",
+      null
+     ]
+    ],
+    [
+     [
+      "Server (Python)",
+      "text",
+      null
+     ]
+    ],
+    [
+     [
+      "Name      Version  License",
+      "th",
+      null
+     ]
+    ],
+    [
+     [
+      "──────────────────────────",
+      "dim",
+      null
+     ]
+    ],
+    [
+     [
+      "textual   1.0.0    MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "wcwidth   0.2.13   MIT",
+      "td",
+      null
+     ]
+    ],
+    [
+     [
+      "pywinpty  -        -",
+      "td",
+      null
+     ]
+    ]
+   ]
+  }
  }
 }

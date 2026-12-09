@@ -6,6 +6,7 @@
 import harness
 from harness import make_app, server_only, teardown, wait_until
 from pytmuxlib import clientcontent as cc
+from pytmuxlib import mdtext
 
 
 async def _with_app(coro, size=(110, 16)):
@@ -194,19 +195,19 @@ async def test_resize_refolds_to_new_width():
         await pilot.resize_terminal(50, 16)
         await wait_until(pilot, lambda: len(st.lines) > wide)
         for ln in st.lines:
-            assert sum(cc._cells(t) for t, _ in ln) <= 50, ln
+            assert sum(mdtext.cells(t) for t, _r, _u in ln) <= 50, ln
     await _with_app(body)
 
 
 def test_fold_wraps_wide_chars_and_tables():
-    blocks = [{"type": "text", "text": "한글 " * 30},
-              {"type": "table", "cols": ["a", "b"], "rows": [["x" * 40, "y"]]},
-              {"type": "kv", "key": "k", "value": "v " * 40}]
-    lines = cc.fold(blocks, 20)
+    md = ("한글 " * 30 + "\n| a | b |\n|---|---|\n| " + "x" * 40 + " | y |\n"
+          "| | |\n|---|---|\n| k | " + "v " * 40 + "|\n- " + "**굵게** " * 10 + "\n")
+    lines = cc.fold(md, 20)
     assert len(lines) > 5
     for ln in lines:
-        assert sum(cc._cells(t) for t, _ in ln) <= 20, ln
-    assert cc.fold("junk", 20) == [] and cc.fold([None, 3, {"type": "??"}], 20) == []
+        assert sum(mdtext.cells(t) for t, _r, _u in ln) <= 20, ln
+    assert cc.fold(None, 20) == [] and cc.fold([None, 3], 20) == []
+    assert cc.fold("junk", 20) == [[("junk", "text", None)]]
 
 
 async def test_about_command_opens_content_tab_not_version_popup():

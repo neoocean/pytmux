@@ -1,0 +1,3710 @@
+{
+ "_comment": "python3 scripts/gen_about.py 로 생성. 출처 = pytmuxlib/mdtext.py (pytmux-844).",
+ "widths": [
+  8,
+  20,
+  40,
+  80,
+  120
+ ],
+ "cases": [
+  {
+   "md": "plain text",
+   "folds": {
+    "8": [
+     [
+      [
+       "plain",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "text",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "plain text",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "plain text",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "plain text",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "plain text",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "a **b** `c` [d](https://x.org/) <mailto:e@f.g> h",
+   "folds": {
+    "8": [
+     [
+      [
+       "a ",
+       "text",
+       null
+      ],
+      [
+       "b",
+       "bold",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "c",
+       "code",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "d",
+       "link",
+       "https://x.org/"
+      ]
+     ],
+     [
+      [
+       "mailto:e",
+       "link",
+       "mailto:e@f.g"
+      ]
+     ],
+     [
+      [
+       "@f.g",
+       "link",
+       "mailto:e@f.g"
+      ],
+      [
+       " h",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "a ",
+       "text",
+       null
+      ],
+      [
+       "b",
+       "bold",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "c",
+       "code",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "d",
+       "link",
+       "https://x.org/"
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "mailto:e@f.g",
+       "link",
+       "mailto:e@f.g"
+      ]
+     ],
+     [
+      [
+       "h",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "a ",
+       "text",
+       null
+      ],
+      [
+       "b",
+       "bold",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "c",
+       "code",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "d",
+       "link",
+       "https://x.org/"
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "mailto:e@f.g",
+       "link",
+       "mailto:e@f.g"
+      ],
+      [
+       " h",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "a ",
+       "text",
+       null
+      ],
+      [
+       "b",
+       "bold",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "c",
+       "code",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "d",
+       "link",
+       "https://x.org/"
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "mailto:e@f.g",
+       "link",
+       "mailto:e@f.g"
+      ],
+      [
+       " h",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "a ",
+       "text",
+       null
+      ],
+      [
+       "b",
+       "bold",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "c",
+       "code",
+       null
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "d",
+       "link",
+       "https://x.org/"
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "mailto:e@f.g",
+       "link",
+       "mailto:e@f.g"
+      ],
+      [
+       " h",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "a ** b",
+   "folds": {
+    "8": [
+     [
+      [
+       "a ** b",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "a ** b",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "a ** b",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "a ** b",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "a ** b",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "**open bold only",
+   "folds": {
+    "8": [
+     [
+      [
+       "**open",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "bold",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "only",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "**open bold only",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "**open bold only",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "**open bold only",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "**open bold only",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "`` empty code and `unclosed",
+   "folds": {
+    "8": [
+     [
+      [
+       " empty",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "code and",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "`unclose",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "d",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       " empty code and",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "`unclosed",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       " empty code and `unclosed",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       " empty code and `unclosed",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       " empty code and `unclosed",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "[a](javascript x) [b](c d) [e]() [f](g <ftp://x> <https://a b>",
+   "folds": {
+    "8": [
+     [
+      [
+       "[a](java",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "script",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "x) [b](c",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "d) [e]()",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "[f](g",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "<ftp://x",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       ">",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "<https:/",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "/a b>",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "[a](javascript x)",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "[b](c d) [e]() [f](g",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "<ftp://x> <https://a",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "b>",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "[a](javascript x) [b](c d) [e]() [f](g",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "<ftp://x> <https://a b>",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "[a](javascript x) [b](c d) [e]() [f](g <ftp://x> <https://a b>",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "[a](javascript x) [b](c d) [e]() [f](g <ftp://x> <https://a b>",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "[](https://x.org/) [a\\]b](https://x.org/)",
+   "folds": {
+    "8": [
+     [
+      [
+       "https://",
+       "link",
+       "https://x.org/"
+      ]
+     ],
+     [
+      [
+       "x.org/",
+       "link",
+       "https://x.org/"
+      ]
+     ],
+     [
+      [
+       "a]b",
+       "link",
+       "https://x.org/"
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "https://x.org/",
+       "link",
+       "https://x.org/"
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "a]b",
+       "link",
+       "https://x.org/"
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "https://x.org/",
+       "link",
+       "https://x.org/"
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "a]b",
+       "link",
+       "https://x.org/"
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "https://x.org/",
+       "link",
+       "https://x.org/"
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "a]b",
+       "link",
+       "https://x.org/"
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "https://x.org/",
+       "link",
+       "https://x.org/"
+      ],
+      [
+       " ",
+       "text",
+       null
+      ],
+      [
+       "a]b",
+       "link",
+       "https://x.org/"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "\\*not\\* \\`code\\` \\[x\\](y) \\<z\\> \\| \\\\ \\# \\- \\_ \\+",
+   "folds": {
+    "8": [
+     [
+      [
+       "*not*",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "`code`",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "[x](y)",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "<z> | \\",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "# - _ +",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "*not* `code` [x](y)",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "<z> | \\ # - _ +",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "*not* `code` [x](y) <z> | \\ # - _ +",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "*not* `code` [x](y) <z> | \\ # - _ +",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "*not* `code` [x](y) <z> | \\ # - _ +",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "# 제목 **굵게** `코드`",
+   "folds": {
+    "8": [
+     [
+      [
+       "# 제목 굵게 코드",
+       "heading",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "# 제목 굵게 코드",
+       "heading",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "# 제목 굵게 코드",
+       "heading",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "# 제목 굵게 코드",
+       "heading",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "# 제목 굵게 코드",
+       "heading",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "###### 여섯",
+   "folds": {
+    "8": [
+     [
+      [
+       "# 여섯",
+       "heading",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "# 여섯",
+       "heading",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "# 여섯",
+       "heading",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "# 여섯",
+       "heading",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "# 여섯",
+       "heading",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "####### 일곱은 제목이 아니다",
+   "folds": {
+    "8": [
+     [
+      [
+       "#######",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "일곱은",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "제목이",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "아니다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "####### 일곱은",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "제목이 아니다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "####### 일곱은 제목이 아니다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "####### 일곱은 제목이 아니다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "####### 일곱은 제목이 아니다",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "#붙은 것도 아니다",
+   "folds": {
+    "8": [
+     [
+      [
+       "#붙은",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "것도",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "아니다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "#붙은 것도 아니다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "#붙은 것도 아니다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "#붙은 것도 아니다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "#붙은 것도 아니다",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "---\n***\n___\n----",
+   "folds": {
+    "8": [
+     [
+      [
+       "────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "----",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "----",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "────────────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "----",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "────────────────────────────────────────────────────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────────────────────────────────────────────────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────────────────────────────────────────────────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "----",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "----",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "- 하나\n  - 둘\n    - 셋\n      - 넷\n        - 다섯은 넷으로\n* 별\n+ 더하기\n-붙음\n-",
+   "folds": {
+    "8": [
+     [
+      [
+       "• 하나",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  – 둘",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "    – 셋",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 넷",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "        섯",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "        은",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "        넷",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "        으",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "        로",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 별",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 더하기",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "-붙음",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• ",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "• 하나",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  – 둘",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "    – 셋",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 넷",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 다섯은",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "        넷으로",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 별",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 더하기",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "-붙음",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• ",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "• 하나",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  – 둘",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "    – 셋",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 넷",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 다섯은 넷으로",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 별",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 더하기",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "-붙음",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• ",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "• 하나",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  – 둘",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "    – 셋",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 넷",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 다섯은 넷으로",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 별",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 더하기",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "-붙음",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• ",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "• 하나",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  – 둘",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "    – 셋",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 넷",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "      – 다섯은 넷으로",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 별",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• 더하기",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "-붙음",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "• ",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "- 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 ",
+   "folds": {
+    "8": [
+     [
+      [
+       "• 가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "• 가나다 가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다 가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다 가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다 가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다 가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다 가나다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "• 가나다 가나다 가나다 가나다 가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다 가나다 가나다 가나다 가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다 가나다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "• 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "  가나다",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "• 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다 가나다",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "folds": {
+    "8": [
+     [
+      [
+       "xxxxxxxx",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxx",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxx",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxx",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxx",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxx",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "xx",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "xxxxxxxxxxxxxxxxxxxx",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxxxxxxxxxxxxxx",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxxxx",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxxxx",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "      - 가나",
+   "folds": {
+    "8": [
+     [
+      [
+       "      – 가",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "        나",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "      – 가나",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "      – 가나",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "      – 가나",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "      – 가나",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 ",
+   "folds": {
+    "8": [
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "한글 한글 한글 한글 한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글 한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글 한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "한글 한글 한글 한글 한글 한글",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "| | |\n|---|---|\n| 이름 | **값** |\n| 주소 | <https://x.org/> |\n| 긴 | v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v |",
+   "folds": {
+    "8": [
+     [
+      [
+       "이…  ",
+       "key",
+       null
+      ],
+      [
+       "값",
+       "bold",
+       null
+      ]
+     ],
+     [
+      [
+       "주…  ",
+       "key",
+       null
+      ],
+      [
+       "ht…",
+       "link",
+       "https://x.org/"
+      ]
+     ],
+     [
+      [
+       "긴   ",
+       "key",
+       null
+      ],
+      [
+       "v …",
+       "value",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "이름  ",
+       "key",
+       null
+      ],
+      [
+       "값",
+       "bold",
+       null
+      ]
+     ],
+     [
+      [
+       "주소  ",
+       "key",
+       null
+      ],
+      [
+       "https://x.org/",
+       "link",
+       "https://x.org/"
+      ]
+     ],
+     [
+      [
+       "긴    ",
+       "key",
+       null
+      ],
+      [
+       "v v v v v v v…",
+       "value",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "이름  ",
+       "key",
+       null
+      ],
+      [
+       "값",
+       "bold",
+       null
+      ]
+     ],
+     [
+      [
+       "주소  ",
+       "key",
+       null
+      ],
+      [
+       "https://x.org/",
+       "link",
+       "https://x.org/"
+      ]
+     ],
+     [
+      [
+       "긴    ",
+       "key",
+       null
+      ],
+      [
+       "v v v v v v v v v v v v v v v v v…",
+       "value",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "이름  ",
+       "key",
+       null
+      ],
+      [
+       "값",
+       "bold",
+       null
+      ]
+     ],
+     [
+      [
+       "주소  ",
+       "key",
+       null
+      ],
+      [
+       "https://x.org/",
+       "link",
+       "https://x.org/"
+      ]
+     ],
+     [
+      [
+       "긴    ",
+       "key",
+       null
+      ],
+      [
+       "v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v…",
+       "value",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "이름  ",
+       "key",
+       null
+      ],
+      [
+       "값",
+       "bold",
+       null
+      ]
+     ],
+     [
+      [
+       "주소  ",
+       "key",
+       null
+      ],
+      [
+       "https://x.org/",
+       "link",
+       "https://x.org/"
+      ]
+     ],
+     [
+      [
+       "긴    ",
+       "key",
+       null
+      ],
+      [
+       "v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v v",
+       "value",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "| a | b |\n|---|---|\n| xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | `y\\|z` |\n| 짧은 |",
+   "folds": {
+    "8": [
+     [
+      [
+       "a    b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "xx…  ",
+       "td",
+       null
+      ],
+      [
+       "y|z",
+       "code",
+       null
+      ]
+     ],
+     [
+      [
+       "짧…",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "a                b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxxxxxxxx…  ",
+       "td",
+       null
+      ],
+      [
+       "y|z",
+       "code",
+       null
+      ]
+     ],
+     [
+      [
+       "짧은",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "a                               b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "───────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  ",
+       "td",
+       null
+      ],
+      [
+       "y|z",
+       "code",
+       null
+      ]
+     ],
+     [
+      [
+       "짧은",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "a                               b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "───────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  ",
+       "td",
+       null
+      ],
+      [
+       "y|z",
+       "code",
+       null
+      ]
+     ],
+     [
+      [
+       "짧은",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "a                               b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "───────────────────────────────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  ",
+       "td",
+       null
+      ],
+      [
+       "y|z",
+       "code",
+       null
+      ]
+     ],
+     [
+      [
+       "짧은",
+       "td",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "| a | b | c |\n| :--- | :-: | ---: |\n| 1 | 2 | 3 | 4 |",
+   "folds": {
+    "8": [
+     [
+      [
+       "a  b  c",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "1  2  3  4",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "a  b  c",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "──────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "1  2  3  4",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "a  b  c",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "──────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "1  2  3  4",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "a  b  c",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "──────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "1  2  3  4",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "a  b  c",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "──────────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "1  2  3  4",
+       "td",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "| a |\n| b |",
+   "folds": {
+    "8": [
+     [
+      [
+       "| a |",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "| b |",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "| a |",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "| b |",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "| a |",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "| b |",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "| a |",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "| b |",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "| a |",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "| b |",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "|a|b|\n|--|--|\n|가|나|",
+   "folds": {
+    "8": [
+     [
+      [
+       "a   b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "──────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "가  나",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "a   b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "──────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "가  나",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "a   b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "──────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "가  나",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "a   b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "──────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "가  나",
+       "td",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "a   b",
+       "th",
+       null
+      ]
+     ],
+     [
+      [
+       "──────",
+       "dim",
+       null
+      ]
+     ],
+     [
+      [
+       "가  나",
+       "td",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "```\n**not bold** [x](https://x.org/)\n ``` 안 닫힘\n```\n뒤",
+   "folds": {
+    "8": [
+     [
+      [
+       "**not",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "bold**",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "[x](http",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "s://x.or",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "g/)",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       " ``` 안",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "닫힘",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "**not bold**",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "[x](https://x.org/)",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       " ``` 안 닫힘",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "**not bold** [x](https://x.org/)",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       " ``` 안 닫힘",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "**not bold** [x](https://x.org/)",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       " ``` 안 닫힘",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "**not bold** [x](https://x.org/)",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       " ``` 안 닫힘",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "```\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n안 닫힌 블록",
+   "folds": {
+    "8": [
+     [
+      [
+       "yyyyyyyy",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "yyyyyyyy",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "yyyyyyyy",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "yyyyyy",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "안 닫힌",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "블록",
+       "pre",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "yyyyyyyyyyyyyyyyyyyy",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "yyyyyyyyyy",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "안 닫힌 블록",
+       "pre",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "안 닫힌 블록",
+       "pre",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "안 닫힌 블록",
+       "pre",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+       "pre",
+       null
+      ]
+     ],
+     [
+      [
+       "안 닫힌 블록",
+       "pre",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "앞\r\n뒤\n\n\n끝\n",
+   "folds": {
+    "8": [
+     [
+      [
+       "앞",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ],
+     [],
+     [],
+     [
+      [
+       "끝",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "앞",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ],
+     [],
+     [],
+     [
+      [
+       "끝",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "앞",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ],
+     [],
+     [],
+     [
+      [
+       "끝",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "앞",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ],
+     [],
+     [],
+     [
+      [
+       "끝",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "앞",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "뒤",
+       "text",
+       null
+      ]
+     ],
+     [],
+     [],
+     [
+      [
+       "끝",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "  들여 쓴 문단  **굵게**   여러 칸  ",
+   "folds": {
+    "8": [
+     [
+      [
+       "  들여",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "쓴 문단",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "굵게",
+       "bold",
+       null
+      ]
+     ],
+     [
+      [
+       "여러 칸",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "  들여 쓴 문단  ",
+       "text",
+       null
+      ],
+      [
+       "굵게",
+       "bold",
+       null
+      ]
+     ],
+     [
+      [
+       "여러 칸",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "  들여 쓴 문단  ",
+       "text",
+       null
+      ],
+      [
+       "굵게",
+       "bold",
+       null
+      ],
+      [
+       "   여러 칸",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "  들여 쓴 문단  ",
+       "text",
+       null
+      ],
+      [
+       "굵게",
+       "bold",
+       null
+      ],
+      [
+       "   여러 칸",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "  들여 쓴 문단  ",
+       "text",
+       null
+      ],
+      [
+       "굵게",
+       "bold",
+       null
+      ],
+      [
+       "   여러 칸",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "md": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[```****************************************",
+   "folds": {
+    "8": [
+     [
+      [
+       "[[[[[[[[",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "[[[[[[[[",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "[[[[[[[[",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "[[[[[[[[",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "[[[[[[[[",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "`",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "20": [
+     [
+      [
+       "[[[[[[[[[[[[[[[[[[[[",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "[[[[[[[[[[[[[[[[[[[[",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "`",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "40": [
+     [
+      [
+       "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+       "text",
+       null
+      ]
+     ],
+     [
+      [
+       "`",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "80": [
+     [
+      [
+       "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[`",
+       "text",
+       null
+      ]
+     ]
+    ],
+    "120": [
+     [
+      [
+       "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[`",
+       "text",
+       null
+      ]
+     ]
+    ]
+   }
+  }
+ ],
+ "escape": [
+  {
+   "in": "a*b",
+   "out": "a\\*b"
+  },
+  {
+   "in": "**x**",
+   "out": "\\*\\*x\\*\\*"
+  },
+  {
+   "in": "`c`",
+   "out": "\\`c\\`"
+  },
+  {
+   "in": "[a](https://x.org/)",
+   "out": "\\[a\\](https://x.org/)"
+  },
+  {
+   "in": "<https://x.org/>",
+   "out": "\\<https://x.org/\\>"
+  },
+  {
+   "in": "a|b",
+   "out": "a\\|b"
+  },
+  {
+   "in": "# 제목 아님",
+   "out": "\\# 제목 아님"
+  },
+  {
+   "in": "- 목록 아님",
+   "out": "\\- 목록 아님"
+  },
+  {
+   "in": "  - 들여 쓴 목록 아님",
+   "out": "  \\- 들여 쓴 목록 아님"
+  },
+  {
+   "in": "  ---",
+   "out": "  \\---"
+  },
+  {
+   "in": "   # x",
+   "out": "   \\# x"
+  },
+  {
+   "in": "+ x",
+   "out": "\\+ x"
+  },
+  {
+   "in": "_x",
+   "out": "\\_x"
+  },
+  {
+   "in": "\\",
+   "out": "\\\\"
+  },
+  {
+   "in": "C:\\path\\*",
+   "out": "C:\\\\path\\\\\\*"
+  },
+  {
+   "in": "줄\n바꿈\t탭",
+   "out": "줄 바꿈 탭"
+  }
+ ],
+ "code_line": [
+  {
+   "in": "```x",
+   "out": " ```x"
+  },
+  {
+   "in": "a```",
+   "out": "a```"
+  },
+  {
+   "in": " ```",
+   "out": " ```"
+  }
+ ]
+}

@@ -1,21 +1,24 @@
 //! 콘텐츠 탭(셸 없는 탭)의 와이어 보조와 **문서 지음새** — `about`(pytmux-746) · `release-note`(pytmux-843).
 //!
 //! 설계 정본 = 트래커 문서 `pytmux/info-tab-scenario-2026-12-05` §3.4(와이어)·§3.5(문서 모형).
-//! 문서 짓는 규칙의 권위는 정본 `pytmuxlib/about.py` 의 `doc()` 이고, 이 모듈은 **같은 블록 목록**을 짓는다.
+//! 두 문서는 **마크다운 텍스트**로 짓고(pytmux-844) 한정 마크다운 규칙([`fold_md`])으로 접는다.
+//! 문서 짓는 규칙의 권위는 정본 `pytmuxlib/about.py` 의 `doc()` 이고 [`doc`] 이 **같은 글**을 짓는다.
 //! `tests/about_conformance.rs` 가 정본 생성기(`client/scripts/gen_about.py`)의 픽스처와 맞댄다.
 //! 릴리스 노트는 정본 `pytmuxlib/releasenotes.py` 의 `doc()` 이 권위이고 [`release_notes_doc`] 이 같은
-//! 블록을 짓는다(`tests/release_notes_conformance.rs` ↔ `client/scripts/gen_about.py`).
-//! 뷰는 kind 를 몰라도 되게 [`doc_for`] 한 자리로 고른다.
+//! 글을 짓는다(`tests/release_notes_conformance.rs`). 접기 규칙의 권위는 정본 `pytmuxlib/mdtext.py` 다
+//! (`tests/markdown_conformance.rs`). 뷰는 kind 를 몰라도 되게 [`doc_for`] 한 자리로 고른다.
 //!
 //! # 뷰는 얇게
 //!
-//! 뷰(`gui`)는 여기서 받은 [`DocBlock`] 목록을 **그리기만** 한다. 서버 자료의 해독·거르기·절 차례가
-//! 전부 여기 있다(계층 게이트 — 뷰가 문서 모양을 알면 두 클라가 갈린다).
+//! 뷰(`gui`)는 여기서 받은 접은 줄([`DocLine`])을 **그리기만** 한다. 서버 자료의 해독·거르기·절 차례·
+//! 마크다운 해석이 전부 여기 있다(계층 게이트 — 뷰가 문서 모양을 알면 두 클라가 갈린다).
 //!
 //! # 불신 입력
 //!
 //! `{"t":"content"}` 의 `data` 는 원격 상류가 보낸 것일 수 있다. [`sanitize_data`] 가 크기·깊이·제어문자를
-//! 걸러 상태에 넣고, [`doc`] 은 그 위에서 칸마다 다시 거른다(정본 `about.clean` 과 같은 규칙).
+//! 걸러 상태에 넣고, [`doc`] 은 그 위에서 칸마다 다시 거르고 escape 한다(정본 `about.clean` 과 같은 규칙).
+//! 서버가 준 마크다운(릴리스 노트 `md`)은 한 줄로 접고 거른 뒤에만 싣는다 — HTML 은 해석하지 않고,
+//! 링크는 보이기·누르기만 한다.
 
 use base::i18n::t;
 use serde_json::{Value, json};
@@ -37,31 +40,6 @@ const MAX_DEPS: usize = 200;
 
 /// 이진 옆의 서드파티 고지 파일(GUI «이 클라이언트» 절의 한 줄).
 pub const NOTICES_FILE: &str = "THIRD-PARTY-NOTICES.md";
-
-/// 문서 블록 — 정본 `about.doc` 의 `heading · kv · text · link · table · blank`.
-#[derive(Debug, Clone, PartialEq)]
-pub enum DocBlock {
-    Heading(String),
-    Kv { key: String, value: String },
-    Text(String),
-    Link { text: String, url: String },
-    Table { cols: Vec<String>, rows: Vec<Vec<String>> },
-    Blank,
-}
-
-impl DocBlock {
-    /// 정본 블록 dict 와 같은 모양의 JSON(적합성 시험이 픽스처와 맞댄다).
-    pub fn to_json(&self) -> Value {
-        match self {
-            DocBlock::Heading(s) => json!({"type": "heading", "text": s}),
-            DocBlock::Kv { key, value } => json!({"type": "kv", "key": key, "value": value}),
-            DocBlock::Text(s) => json!({"type": "text", "text": s}),
-            DocBlock::Link { text, url } => json!({"type": "link", "text": text, "url": url}),
-            DocBlock::Table { cols, rows } => json!({"type": "table", "cols": cols, "rows": rows}),
-            DocBlock::Blank => json!({"type": "blank"}),
-        }
-    }
-}
 
 /// 「이 클라이언트」 의존성 표의 한 줄.
 #[derive(Debug, Clone, PartialEq)]
@@ -168,10 +146,11 @@ pub const RELEASE_NOTES_SITE: &str = "https://pytmux.woojinkim.org/changes";
 // 정본 `releasenotes._MAX_*` 와 같은 상한.
 const RN_MAX_VERSIONS: usize = 1000;
 const RN_MAX_ITEMS: usize = 500;
-const RN_MAX_DEPTH: i64 = 3;
+const RN_MAX_DEPTH: usize = 3;
 const RN_MAX_LINKS: usize = 8;
 const RN_MAX_NOTES: usize = 20;
 const RN_MAX_TEXT: usize = 4000;
+const RN_MAX_MD: usize = 8000;
 const RN_MAX_LABEL: usize = 120;
 const RN_MAX_URL: usize = 500;
 
@@ -179,16 +158,11 @@ fn list(v: Option<&Value>) -> &[Value] {
     v.and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
-/// 항목 머리 — 맨 위는 `• `, 중첩은 두 칸씩 들여 `– `(정본 `releasenotes._bullet`).
-fn bullet(depth: i64) -> String {
-    format!("{}{}", "  ".repeat(depth as usize), if depth == 0 { "• " } else { "– " })
-}
-
 /// 불신 depth — 정수(불 제외)만, `0..=RN_MAX_DEPTH` 로 자른다. 그 밖은 0(정본 `releasenotes._depth`).
-fn item_depth(v: Option<&Value>) -> i64 {
+fn item_depth(v: Option<&Value>) -> usize {
     match v {
         Some(Value::Number(n)) => match (n.as_i64(), n.as_u64()) {
-            (Some(i), _) => i.clamp(0, RN_MAX_DEPTH),
+            (Some(i), _) => i.clamp(0, RN_MAX_DEPTH as i64) as usize,
             (None, Some(_)) => RN_MAX_DEPTH,
             _ => 0, // 실수 — 정본도 int 만 받는다
         },
@@ -196,51 +170,69 @@ fn item_depth(v: Option<&Value>) -> i64 {
     }
 }
 
-/// 릴리스 노트 문서의 블록 목록 — 판마다 `날짜  이름표` 제목 · 내려받기 링크 · 항목(•, 중첩 –) · 덧말,
-/// 판 사이 빈 줄. 차례는 **자료 그대로**다(서버가 최신이 위로 정렬해 보낸다). 판이 없으면 안내 한 줄과
-/// 사이트 링크. 정본 `pytmuxlib/releasenotes.py::doc` 과 같은 블록을 낸다.
-pub fn release_notes_doc(data: &Value) -> Vec<DocBlock> {
-    let mut b: Vec<DocBlock> = Vec::new();
+/// 주소 → 자동 링크(`<url>`), 링크가 못 되면 평문(정본 `releasenotes._link_md`).
+fn link_md(url: &str) -> String {
+    if autolink_ok(url) { format!("<{url}>") } else { escape(url) }
+}
+
+/// 서버가 준 마크다운(불신 — 한 줄로 · 제어문자 제거 · 상한) — 없으면 평문을 escape(정본 `_md_or_text`).
+fn md_or_text(md: Option<&Value>, text: Option<&Value>, limit: usize) -> String {
+    match md {
+        Some(Value::String(s)) if !py_strip(s).is_empty() => clean(&one_line(s), RN_MAX_MD),
+        _ => escape(&field(text, limit)),
+    }
+}
+
+fn join_lines(md: &[String]) -> String {
+    let mut s = md.join("\n");
+    s.push('\n');
+    s
+}
+
+/// 릴리스 노트 문서 — **마크다운 텍스트**(pytmux-844). 판마다 `# 날짜  이름표` 제목 · 내려받기 줄
+/// (`이름 <주소>`) · 항목(`-`, 중첩은 두 칸씩) · 덧말, 판 사이 빈 줄. 차례는 **자료 그대로**다(서버가
+/// 최신이 위로 정렬해 보낸다). 판이 없으면 안내 한 줄과 사이트 줄. 정본 `pytmuxlib/releasenotes.py::doc`
+/// 과 같은 글을 낸다. 항목·덧말은 서버가 준 마크다운(`md` · `notes_md`)이 있으면 그것을, 없으면 평문을 쓴다.
+pub fn release_notes_doc(data: &Value) -> String {
+    let mut md: Vec<String> = Vec::new();
     let versions = list(data.get("versions"));
     let site = match field(data.get("site"), RN_MAX_URL) {
         s if s.is_empty() => RELEASE_NOTES_SITE.to_owned(),
         s => s,
     };
     if versions.is_empty() {
-        b.push(DocBlock::Text(clean(t("릴리스 노트를 찾지 못했습니다"), MAX_FIELD)));
-        b.push(DocBlock::Link { text: clean(t("웹에서 보기"), MAX_FIELD), url: site });
-        return b;
+        md.push(escape(&clean(t("릴리스 노트를 찾지 못했습니다"), MAX_FIELD)));
+        md.push(format!("{} {}", escape(&clean(t("웹에서 보기"), MAX_FIELD)), link_md(&site)));
+        return join_lines(&md);
     }
     for (i, v) in versions.iter().take(RN_MAX_VERSIONS).enumerate() {
         let v = dict(Some(v));
         let get = |k: &str| v.and_then(|m| m.get(k));
         if i > 0 {
-            b.push(DocBlock::Blank);
+            md.push(String::new());
         }
         let date = field(get("date"), 20);
         let label = field(get("label"), RN_MAX_LABEL);
-        b.push(DocBlock::Heading(if label.is_empty() { date } else { format!("{date}  {label}") }));
+        md.push(format!("# {}", escape(&if label.is_empty() { date } else { format!("{date}  {label}") })));
         for ln in list(get("links")).iter().take(RN_MAX_LINKS) {
             let ln = dict(Some(ln));
-            b.push(DocBlock::Link {
-                text: field(ln.and_then(|m| m.get("text")), RN_MAX_LABEL),
-                url: field(ln.and_then(|m| m.get("url")), RN_MAX_URL),
-            });
+            let text = field(ln.and_then(|m| m.get("text")), RN_MAX_LABEL);
+            let url = field(ln.and_then(|m| m.get("url")), RN_MAX_URL);
+            let head = if text.is_empty() { String::new() } else { format!("{} ", escape(&text)) };
+            md.push(format!("{head}{}", link_md(&url)));
         }
         for it in list(get("items")).iter().take(RN_MAX_ITEMS) {
             let it = dict(Some(it));
-            let depth = item_depth(it.and_then(|m| m.get("depth")));
-            b.push(DocBlock::Text(format!(
-                "{}{}",
-                bullet(depth),
-                field(it.and_then(|m| m.get("text")), RN_MAX_TEXT)
-            )));
+            let get = |k: &str| it.and_then(|m| m.get(k));
+            let body = md_or_text(get("md"), get("text"), RN_MAX_TEXT);
+            md.push(format!("{}- {body}", "  ".repeat(item_depth(get("depth")))));
         }
-        for n in list(get("notes")).iter().take(RN_MAX_NOTES) {
-            b.push(DocBlock::Text(field(Some(n), RN_MAX_TEXT)));
+        let notes_md = list(get("notes_md"));
+        for (j, n) in list(get("notes")).iter().take(RN_MAX_NOTES).enumerate() {
+            md.push(md_or_text(notes_md.get(j), Some(n), RN_MAX_TEXT));
         }
     }
-    b
+    join_lines(&md)
 }
 
 /// 서버 자료를 상태에 넣기 전에 거른다. 객체가 아니거나 상한을 넘으면 `None`.
@@ -289,25 +281,23 @@ fn dash(s: String) -> String {
     if s.is_empty() { "-".to_owned() } else { s }
 }
 
-fn dep_rows(list: Option<&Value>) -> Vec<Vec<String>> {
+/// 의존성 표의 줄 — 이름이 빈 줄은 버리고 빈 판·라이선스는 `-`(정본 `about._dep_rows`).
+fn dep_rows<'a>(rows: impl Iterator<Item = [String; 3]> + 'a) -> impl Iterator<Item = [String; 3]> + 'a {
+    rows.take(MAX_DEPS).filter_map(|[name, version, license]| {
+        let name = clean(&name, 80);
+        (!name.is_empty()).then(|| [name, dash(clean(&version, 40)), dash(clean(&license, 80))])
+    })
+}
+
+fn json_deps(list: Option<&Value>) -> Vec<[String; 3]> {
     let Some(arr) = list.and_then(Value::as_array) else {
         return Vec::new();
     };
-    arr.iter()
-        .take(MAX_DEPS)
-        .filter_map(|x| {
-            let x = dict(Some(x));
-            let name = field(x.and_then(|m| m.get("name")), 80);
-            if name.is_empty() {
-                return None;
-            }
-            Some(vec![
-                name,
-                dash(field(x.and_then(|m| m.get("version")), 40)),
-                dash(field(x.and_then(|m| m.get("license")), 80)),
-            ])
-        })
-        .collect()
+    let raw = arr.iter().map(|x| {
+        let x = dict(Some(x));
+        ["name", "version", "license"].map(|k| scalar_text(x.and_then(|m| m.get(k))))
+    });
+    dep_rows(raw).collect()
 }
 
 /// 파이썬 `str.splitlines()` 와 같은 줄 가름(끝의 빈 줄은 안 만든다).
@@ -342,84 +332,96 @@ fn fmt_uptime(v: Option<f64>) -> String {
     }
 }
 
-/// about 문서의 블록 목록. 절 차례(문서 §3.5): pytmux · 웹사이트 · 만든 사람 · 라이선스 · 의존성 라이선스.
+/// about 문서 — **마크다운 텍스트**(pytmux-844 · 그리기는 [`fold_md`]). 절 차례(문서 §3.5): pytmux ·
+/// 웹사이트 · 만든 사람 · 라이선스 · 의존성 라이선스. 이름·값 줄은 머리 없는 표, 주소는 자동 링크,
+/// 라이선스 본문은 코드 블록이다. 정본 `pytmuxlib/about.py::doc` 과 같은 글을 낸다.
 ///
-/// `data` 는 `{"t":"content"}` 회신의 자료(`Null` 이면 서버 칸이 `-` 로 선다). 글은 **지금 로케일**로 짓는다.
-pub fn doc(data: &Value, client: &ClientInfo) -> Vec<DocBlock> {
+/// `data` 는 `{"t":"content"}` 회신의 자료(`Null` 이면 서버 칸이 `-` 로 선다). 글은 **지음 로케일**로 짓는다.
+/// «이 클라이언트» 표와 그 밑의 한 줄(`deps_note`)은 클라 고유라 정본에 없다 — 공통 절 **뒤에** 붙는다.
+pub fn doc(data: &Value, client: &ClientInfo) -> String {
     let app = dict(data.get("app"));
     let srv = dict(data.get("server"));
-    let app_f = |k: &str| field(app.and_then(|m| m.get(k)), MAX_FIELD);
+    let app_get = |k: &str| scalar_text(app.and_then(|m| m.get(k)));
     let srv_get = |k: &str| srv.and_then(|m| m.get(k));
-    let mut b: Vec<DocBlock> = Vec::new();
-    let head = |b: &mut Vec<DocBlock>, ko: &str| b.push(DocBlock::Heading(clean(t(ko), MAX_FIELD)));
-    let kv = |b: &mut Vec<DocBlock>, ko: &str, val: String| {
-        b.push(DocBlock::Kv { key: clean(t(ko), MAX_FIELD), value: dash(clean(&val, MAX_FIELD)) })
+    let tc = |ko: &str| escape(&clean(t(ko), MAX_FIELD));
+    let val = |x: &str| escape(&dash(clean(x, MAX_FIELD)));
+    let link = |url: &str| {
+        let url = clean(url, MAX_FIELD);
+        if autolink_ok(&url) { format!("<{url}>") } else { escape(&dash(url)) }
+    };
+    let mut md: Vec<String> = Vec::new();
+    let head = |md: &mut Vec<String>, ko: &str| md.push(format!("# {}", tc(ko)));
+    let table = |md: &mut Vec<String>, rows: &[(&str, String)]| {
+        md.push("| | |".to_owned());
+        md.push("|---|---|".to_owned());
+        for (k, v) in rows {
+            md.push(format!("| {} | {v} |", tc(k)));
+        }
     };
 
     // 1. pytmux
-    head(&mut b, "pytmux");
+    head(&mut md, "pytmux");
     let build = if client.build.is_empty() { &client.version } else { &client.build };
-    kv(&mut b, "클라이언트", build.clone());
-    kv(&mut b, "클라이언트 버전", client.version.clone());
-    kv(&mut b, "클라이언트 업타임", fmt_uptime(client.uptime));
-    kv(&mut b, "서버 버전", field(srv_get("version"), MAX_FIELD));
-    kv(&mut b, "서버 업타임", fmt_uptime(srv_get("uptime").and_then(Value::as_f64)));
-    kv(&mut b, "서버 pid", field(srv_get("pid"), MAX_FIELD));
-    kv(&mut b, "서버 파이썬", field(srv_get("python"), MAX_FIELD));
-    kv(&mut b, "서버 OS", field(srv_get("platform"), MAX_FIELD));
-    b.push(DocBlock::Blank);
+    table(
+        &mut md,
+        &[
+            ("클라이언트", val(build)),
+            ("클라이언트 버전", val(&client.version)),
+            ("클라이언트 업타임", val(&fmt_uptime(client.uptime))),
+            ("서버 버전", val(&scalar_text(srv_get("version")))),
+            ("서버 업타임", val(&fmt_uptime(srv_get("uptime").and_then(Value::as_f64)))),
+            ("서버 pid", val(&scalar_text(srv_get("pid")))),
+            ("서버 파이썬", val(&scalar_text(srv_get("python")))),
+            ("서버 OS", val(&scalar_text(srv_get("platform")))),
+        ],
+    );
+    md.push(String::new());
     // 2. 웹사이트
-    head(&mut b, "웹사이트");
-    b.push(DocBlock::Link { text: clean(t("웹사이트"), MAX_FIELD), url: app_f("website") });
-    b.push(DocBlock::Link { text: clean(t("소스 저장소"), MAX_FIELD), url: app_f("source") });
-    b.push(DocBlock::Blank);
+    head(&mut md, "웹사이트");
+    table(&mut md, &[("웹사이트", link(&app_get("website"))), ("소스 저장소", link(&app_get("source")))]);
+    md.push(String::new());
     // 3. 만든 사람
-    head(&mut b, "만든 사람");
-    kv(&mut b, "이름", app_f("author"));
-    let mail = app_f("email");
-    b.push(DocBlock::Link {
-        text: clean(t("이메일"), MAX_FIELD),
-        url: if mail.is_empty() { String::new() } else { format!("mailto:{mail}") },
-    });
-    b.push(DocBlock::Blank);
+    head(&mut md, "만든 사람");
+    let mail = clean(&app_get("email"), MAX_FIELD);
+    let mail = if mail.is_empty() { mail } else { format!("mailto:{mail}") };
+    table(&mut md, &[("이름", val(&app_get("author"))), ("이메일", link(&mail))]);
+    md.push(String::new());
     // 4. 라이선스
-    head(&mut b, "라이선스");
-    kv(&mut b, "라이선스", app_f("license"));
-    kv(&mut b, "저작권", app_f("copyright"));
-    b.push(DocBlock::Blank);
+    head(&mut md, "라이선스");
+    table(&mut md, &[("라이선스", val(&app_get("license"))), ("저작권", val(&app_get("copyright")))]);
+    md.push(String::new());
     let lt: String = match app.and_then(|m| m.get("license_text")).and_then(Value::as_str) {
         Some(s) => s.chars().take(MAX_LICENSE_CHARS).collect(),
         None => String::new(),
     };
-    for ln in splitlines(&lt) {
-        b.push(DocBlock::Text(clean(ln, MAX_LICENSE_LINE)));
+    if !py_strip(&lt).is_empty() {
+        md.push("```".to_owned());
+        md.extend(splitlines(&lt).into_iter().map(|ln| code_line(&clean(ln, MAX_LICENSE_LINE))));
+        md.push("```".to_owned());
+        md.push(String::new());
     }
-    b.push(DocBlock::Blank);
     // 5. 의존성 라이선스
-    head(&mut b, "의존성 라이선스");
-    let cols: Vec<String> = ["이름", "판", "라이선스"].iter().map(|k| clean(t(k), MAX_FIELD)).collect();
-    b.push(DocBlock::Text(clean(t("서버(파이썬)"), MAX_FIELD)));
-    b.push(DocBlock::Table { cols: cols.clone(), rows: dep_rows(data.get("deps")) });
+    head(&mut md, "의존성 라이선스");
+    let cols = ["이름", "판", "라이선스"].map(tc).join(" | ");
+    let dep_table = |md: &mut Vec<String>, rows: Vec<[String; 3]>| {
+        md.push(format!("| {cols} |"));
+        md.push("|---|---|---|".to_owned());
+        for r in rows {
+            md.push(format!("| {} |", r.map(|x| escape(&x)).join(" | ")));
+        }
+    };
+    md.push(tc("서버(파이썬)"));
+    dep_table(&mut md, json_deps(data.get("deps")));
     if !client.deps.is_empty() {
-        b.push(DocBlock::Blank);
-        b.push(DocBlock::Text(clean(t("이 클라이언트"), MAX_FIELD)));
-        let rows = client
-            .deps
-            .iter()
-            .map(|d| {
-                vec![
-                    dash(clean(&d.name, 80)),
-                    dash(clean(&d.version, 40)),
-                    dash(clean(&d.license, 80)),
-                ]
-            })
-            .collect();
-        b.push(DocBlock::Table { cols, rows });
+        md.push(String::new());
+        md.push(tc("이 클라이언트"));
+        let rows = client.deps.iter().map(|d| [d.name.clone(), d.version.clone(), d.license.clone()]);
+        dep_table(&mut md, dep_rows(rows).collect());
         if let Some(note) = &client.deps_note {
-            b.push(DocBlock::Text(clean(note, MAX_FIELD)));
+            md.push(escape(&clean(note, MAX_FIELD)));
         }
     }
-    b
+    join_lines(&md)
 }
 
 // ── 뷰가 쓰는 것: 키 표 · 스크롤 · 접기(pytmux-748) ───────────────────────────────────
@@ -491,12 +493,12 @@ pub fn known_kind(kind: &str) -> bool {
     kind == KIND_ABOUT || kind == KIND_RELEASE_NOTE
 }
 
-/// kind 에 맞는 문서 지음새를 고른다(정본 `clientcontent.DOC_BUILDERS`). 모르는 kind 는 빈 목록.
-pub fn doc_for(kind: &str, data: &Value, client: &ClientInfo) -> Vec<DocBlock> {
+/// kind 에 맞는 문서(마크다운)를 짓는다(정본 `clientcontent.DOC_BUILDERS`). 모르는 kind 는 빈 글.
+pub fn doc_for(kind: &str, data: &Value, client: &ClientInfo) -> String {
     match kind {
         KIND_ABOUT => doc(data, client),
         KIND_RELEASE_NOTE => release_notes_doc(data),
-        _ => Vec::new(),
+        _ => String::new(),
     }
 }
 
@@ -515,17 +517,44 @@ pub fn apply_scroll(action: ContentAction, scroll: usize, rows: usize, total: us
     next.clamp(0, max as i64) as usize
 }
 
-/// 접은 줄의 조각 역할.
+/// 접은 줄의 조각 역할(정본 `mdtext.fold` 의 역할 이름 — [`Role::name`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Heading,
-    Key,
-    Value,
     Text,
+    /// `**굵게**`.
+    Bold,
+    /// 줄 안 `` `코드` ``.
+    Code,
+    /// 코드 블록(```` ``` ````) 안의 줄.
+    Pre,
     Link,
+    /// 머리 없는 표의 첫 칸(이름 칸).
+    Key,
+    /// 머리 없는 표의 나머지 칸.
+    Value,
     Th,
     Td,
     Dim,
+}
+
+impl Role {
+    /// 정본의 역할 이름(`"heading"` · `"bold"` …) — 적합성 시험이 픽스처와 맞댄다.
+    pub fn name(self) -> &'static str {
+        match self {
+            Role::Heading => "heading",
+            Role::Text => "text",
+            Role::Bold => "bold",
+            Role::Code => "code",
+            Role::Pre => "pre",
+            Role::Link => "link",
+            Role::Key => "key",
+            Role::Value => "value",
+            Role::Th => "th",
+            Role::Td => "td",
+            Role::Dim => "dim",
+        }
+    }
 }
 
 /// 줄의 한 조각 — 글·역할·(링크면) 주소.
@@ -539,183 +568,522 @@ pub struct Seg {
 /// 접은 줄 하나.
 pub type DocLine = Vec<Seg>;
 
-fn cells(s: &str) -> usize {
-    s.chars().map(crate::compose::char_advance).sum()
+// ── 한정 마크다운(pytmux-844) — 정본 `pytmuxlib/mdtext.py` 를 한 줄 한 줄 옮긴다 ──────────────
+//
+// 문법(정본 머리말과 같다): 줄 단위 블록 — `# 제목`(1~6) · 빈 줄 · `---`/`***`/`___` 구분선 ·
+// `- 목록`(`*`·`+` · 앞 공백 두 칸이 한 단계 · 최대 3) · `|` 줄 묶음 + 둘째 줄 `|---|` 이면 표(머리 칸이
+// 전부 비면 머리 없는 표) · 첫 칸의 ```` ``` ```` 로 여닫는 코드 블록 · 나머지는 문단.
+// 줄 안 — `**굵게**` · `` `코드` `` · `[글](주소)` · `<https://…>`(`http:`·`mailto:` 도) · `\` escape.
+//
+// ⚠ 파이썬 글자열 색인은 **글자** 단위다 — 여기서도 `Vec<char>` 위에서 센다(바이트 오프셋 아님).
+// 적합성 = `tests/markdown_conformance.rs` ↔ `client/scripts/gen_about.py` 의 `markdown.json`.
+
+/// 소스 줄 상한(불신 입력 · 정본 `MAX_LINES`).
+pub const MD_MAX_LINES: usize = 20_000;
+/// 소스 글자 상한(정본 `MAX_CHARS`).
+pub const MD_MAX_CHARS: usize = 4 << 20;
+/// 목록 들여쓰기 단계 상한(정본 `MAX_DEPTH`).
+const MD_MAX_DEPTH: usize = 3;
+/// 표 칸 사이(정본 `_GAP`).
+const GAP: usize = 2;
+const ESCAPABLE: &str = "\\`*[]<>|#-+_";
+const SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
+
+/// 필드 하나를 한 줄로 — 줄바꿈·탭이 블록 문법을 만들지 못하게 공백으로(정본 `one_line`).
+pub fn one_line(s: &str) -> String {
+    s.chars().map(|c| if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c }).collect()
+}
+
+/// 평문 → 마크다운 글자 그대로(정본 `escape`). 줄 안 표식과, 줄머리에서 블록이 될 수 있는 글자를 막는다.
+pub fn escape(s: &str) -> String {
+    let mut r = String::new();
+    for ch in one_line(s).chars() {
+        if "\\`*[]<>|".contains(ch) {
+            r.push('\\');
+        }
+        r.push(ch);
+    }
+    // 줄머리 = 앞 공백 뒤 첫 글자(`  - x` 도 목록, `  ---` 도 구분선이 된다 — 정본과 같다).
+    let k = r.len() - r.trim_start_matches(' ').len();
+    if r[k..].starts_with(['#', '-', '+', '_']) {
+        r.insert(k, '\\');
+    }
+    r
+}
+
+/// `<url>` 로 써도 링크로 읽히나(정본 `autolink_ok`).
+pub fn autolink_ok(url: &str) -> bool {
+    SCHEMES.iter().any(|p| url.starts_with(p)) && url_ok(url)
+}
+
+/// 코드 블록 안에 넣을 줄 — 첫 칸의 ```` ``` ```` 가 블록을 닫지 못하게 한 칸 민다(정본 `code_line`).
+pub fn code_line(s: &str) -> String {
+    let s = one_line(s);
+    if s.starts_with("```") { format!(" {s}") } else { s }
+}
+
+/// 파이썬 `str.isspace()` — 유니코드 White_Space 에 더해 `\x1c`~`\x1f` 도 공백이다.
+fn py_isspace(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
+}
+
+/// 파이썬 `str.strip()`(인자 없음).
+fn py_strip(s: &str) -> &str {
+    s.trim_matches(py_isspace)
+}
+
+fn url_ok(u: &str) -> bool {
+    !u.is_empty() && !u.chars().any(|c| py_isspace(c) || "<>()".contains(c))
+}
+
+/// 파이썬 `s.find(pat, from)` — 글자 색인. 없으면 `None`.
+fn find_at(s: &[char], pat: &[char], from: usize) -> Option<usize> {
+    if s.len() < pat.len() {
+        return None;
+    }
+    (from..=s.len() - pat.len()).find(|&i| s[i..].starts_with(pat))
+}
+
+fn collect(s: &[char]) -> String {
+    s.iter().collect()
+}
+
+fn unescape(s: &[char]) -> String {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < s.len() {
+        if s[i] == '\\' && i + 1 < s.len() && ESCAPABLE.contains(s[i + 1]) {
+            out.push(s[i + 1]);
+            i += 2;
+            continue;
+        }
+        out.push(s[i]);
+        i += 1;
+    }
+    out
 }
 
 fn seg(text: impl Into<String>, role: Role) -> Seg {
     Seg { text: text.into(), role, url: None }
 }
 
-fn pad(s: &str, width: usize) -> String {
-    format!("{s}{}", " ".repeat(width.saturating_sub(cells(s))))
+fn link_seg(text: String, url: String) -> Seg {
+    Seg { text, role: Role::Link, url: Some(url) }
 }
 
-fn trunc(s: &str, width: usize) -> String {
-    if cells(s) <= width {
-        return s.to_owned();
+fn flush(out: &mut Vec<Seg>, buf: &mut String, bold: bool, base: Role) {
+    if !buf.is_empty() {
+        let role = if bold && base != Role::Th { Role::Bold } else { base };
+        out.push(seg(std::mem::take(buf), role));
     }
-    let mut out = String::new();
-    let mut w = 0;
-    for ch in s.chars() {
-        let cw = crate::compose::char_advance(ch);
-        if w + cw > width.saturating_sub(1) {
-            break;
+}
+
+/// 한 줄 → 조각(정본 `inline`). 역할: `base` · bold · code · link.
+pub fn inline(s: &str, base: Role) -> Vec<Seg> {
+    let s: Vec<char> = s.chars().collect();
+    let n = s.len();
+    let (mut out, mut buf, mut bold, mut i) = (Vec::new(), String::new(), false, 0usize);
+    while i < n {
+        let c = s[i];
+        if c == '\\' && i + 1 < n && ESCAPABLE.contains(s[i + 1]) {
+            buf.push(s[i + 1]);
+            i += 2;
+            continue;
         }
-        out.push(ch);
-        w += cw;
+        if c == '`'
+            && let Some(j) = find_at(&s, &['`'], i + 1)
+        {
+            flush(&mut out, &mut buf, bold, base);
+            if j > i + 1 {
+                out.push(seg(collect(&s[i + 1..j]), Role::Code));
+            }
+            i = j + 1;
+            continue;
+        }
+        if c == '*' && s[i..].starts_with(&['*', '*']) {
+            if bold {
+                flush(&mut out, &mut buf, bold, base);
+                bold = false;
+                i += 2;
+                continue;
+            }
+            if find_at(&s, &['*', '*'], i + 2).is_some() {
+                flush(&mut out, &mut buf, bold, base);
+                bold = true;
+                i += 2;
+                continue;
+            }
+        }
+        if c == '[' {
+            let mut k = i + 1;
+            while k < n && s[k] != ']' {
+                k += if s[k] == '\\' && k + 1 < n { 2 } else { 1 };
+            }
+            if k + 1 < n
+                && s[k] == ']'
+                && s[k + 1] == '('
+                && let Some(e) = find_at(&s, &[')'], k + 2)
+            {
+                let url = collect(&s[k + 2..e]);
+                if url_ok(&url) {
+                    flush(&mut out, &mut buf, bold, base);
+                    let mut text = unescape(&s[i + 1..k]);
+                    if text.is_empty() {
+                        text = url.clone();
+                    }
+                    out.push(link_seg(text, url));
+                    i = e + 1;
+                    continue;
+                }
+            }
+        }
+        if c == '<'
+            && let Some(e) = find_at(&s, &['>'], i + 1)
+        {
+            let url = collect(&s[i + 1..e]);
+            if autolink_ok(&url) {
+                flush(&mut out, &mut buf, bold, base);
+                out.push(link_seg(url.clone(), url));
+                i = e + 1;
+                continue;
+            }
+        }
+        buf.push(c);
+        i += 1;
     }
-    out.push('…');
+    flush(&mut out, &mut buf, bold, base);
     out
 }
 
-fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    if cells(text) <= width {
-        return vec![text.to_owned()];
-    }
-    let mut out: Vec<String> = Vec::new();
-    let (mut cur, mut curw) = (String::new(), 0usize);
-    // 공백 덩어리·낱말 덩어리로 쪼갠다.
-    let mut toks: Vec<String> = Vec::new();
-    let mut sp: Option<bool> = None;
-    for ch in text.chars() {
-        let s = ch == ' ';
-        match (sp, toks.last_mut()) {
-            (Some(prev), Some(last)) if prev == s => last.push(ch),
-            _ => toks.push(ch.to_string()),
+/// 줄 안 표식을 걷어 낸 글(정본 `plain`).
+pub fn plain(s: &str) -> String {
+    inline(s, Role::Text).into_iter().map(|x| x.text).collect()
+}
+
+fn cells(s: &str) -> usize {
+    s.chars().map(crate::compose::char_advance).sum()
+}
+
+fn spans_cells(spans: &[Seg]) -> usize {
+    spans.iter().map(|x| cells(&x.text)).sum()
+}
+
+/// 이웃한 같은 (역할, 주소) 조각을 붙이고 빈 조각을 버린다(정본 `_merge`).
+fn merge(line: Vec<Seg>) -> DocLine {
+    let mut out: DocLine = Vec::new();
+    for x in line {
+        if x.text.is_empty() {
+            continue;
         }
-        sp = Some(s);
+        match out.last_mut() {
+            Some(last) if last.role == x.role && last.url == x.url => last.text.push_str(&x.text),
+            _ => out.push(x),
+        }
     }
-    for tok in toks {
-        let mut tok = tok;
-        let tw = cells(&tok);
-        if curw + tw <= width {
-            cur.push_str(&tok);
+    out
+}
+
+/// 조각 → 공백 덩어리·낱말 덩어리 토큰(정본 `_tokens`).
+fn tokens(spans: &[Seg]) -> Vec<Seg> {
+    let mut toks = Vec::new();
+    for x in spans {
+        let (mut cur, mut sp) = (String::new(), None::<bool>);
+        for ch in x.text.chars() {
+            let s = ch == ' ';
+            if sp.is_some_and(|p| p != s) {
+                toks.push(Seg { text: std::mem::take(&mut cur), role: x.role, url: x.url.clone() });
+            }
+            cur.push(ch);
+            sp = Some(s);
+        }
+        if !cur.is_empty() {
+            toks.push(Seg { text: cur, role: x.role, url: x.url.clone() });
+        }
+    }
+    toks
+}
+
+fn blank(s: &str) -> bool {
+    s.trim_matches(' ').is_empty()
+}
+
+/// 끝의 공백 조각을 떼고 마지막 조각의 꼬리 공백을 깎는다(정본 `_rstrip`).
+fn rstrip(mut line: Vec<Seg>) -> Vec<Seg> {
+    while let Some(last) = line.last_mut() {
+        let s = last.text.trim_end_matches(' ');
+        if !s.is_empty() {
+            last.text = s.to_owned();
+            break;
+        }
+        line.pop();
+    }
+    line
+}
+
+/// 앞에서 셀 폭 `avail` 만큼 — 한 글자도 안 들어가면 한 글자는 낸다(정본 `_cut`).
+fn cut(text: &str, avail: usize) -> (String, String) {
+    let mut w = 0;
+    for (i, (b, ch)) in text.char_indices().enumerate() {
+        let cw = crate::compose::char_advance(ch);
+        if w + cw > avail {
+            let at = if i > 0 { b } else { ch.len_utf8() };
+            return (text[..at].to_owned(), text[at..].to_owned());
+        }
+        w += cw;
+    }
+    (text.to_owned(), String::new())
+}
+
+/// 조각 목록 → 접은 줄들(정본 `wrap`). 첫 줄 앞에 `prefix`(역할 text), 이어진 줄은 그 폭만큼 들여 쓴다.
+fn wrap(spans: &[Seg], width: usize, prefix: &str) -> Vec<DocLine> {
+    let lead = cells(prefix);
+    let avail = width.saturating_sub(lead).max(1);
+    let (mut rows, mut cur, mut curw): (Vec<Vec<Seg>>, Vec<Seg>, usize) = (Vec::new(), Vec::new(), 0);
+    for tok in tokens(spans) {
+        let mut tw = cells(&tok.text);
+        if curw + tw <= avail {
             curw += tw;
+            cur.push(tok);
             continue;
         }
-        if tok.trim().is_empty() {
+        if blank(&tok.text) {
             continue;
         }
-        if !cur.trim().is_empty() {
-            out.push(cur.trim_end().to_owned());
+        if cur.iter().any(|x| !blank(&x.text)) {
+            rows.push(std::mem::take(&mut cur));
         }
         cur.clear();
         curw = 0;
-        while cells(&tok) > width {
-            let (mut piece, mut pw) = (String::new(), 0usize);
-            let mut cut = tok.len();
-            for (i, ch) in tok.char_indices() {
-                let cw = crate::compose::char_advance(ch);
-                if pw + cw > width {
-                    cut = i;
-                    break;
-                }
-                piece.push(ch);
-                pw += cw;
-            }
-            if piece.is_empty() {
-                break; // 한 글자가 폭보다 넓다 — 무한 루프 방지
-            }
-            out.push(piece);
-            tok = tok[cut..].to_owned();
+        let mut text = tok.text;
+        while tw > avail {
+            let (piece, rest) = cut(&text, avail);
+            rows.push(vec![Seg { text: piece, role: tok.role, url: tok.url.clone() }]);
+            text = rest;
+            tw = cells(&text);
         }
-        curw = cells(&tok);
-        cur = tok;
+        if !text.is_empty() {
+            cur = vec![Seg { text, role: tok.role, url: tok.url }];
+            curw = tw;
+        }
     }
-    if !cur.trim().is_empty() || out.is_empty() {
-        out.push(cur.trim_end().to_owned());
+    if cur.iter().any(|x| !blank(&x.text)) || rows.is_empty() {
+        rows.push(cur);
+    }
+    rows.into_iter()
+        .enumerate()
+        .map(|(j, row)| {
+            let head = if j == 0 { prefix.to_owned() } else { " ".repeat(lead) };
+            let mut line = if head.is_empty() { Vec::new() } else { vec![seg(head, Role::Text)] };
+            line.extend(rstrip(row));
+            merge(line)
+        })
+        .collect()
+}
+
+/// 조각을 셀 폭 `w` 로 — 넘치면 `w-1` 까지 담고 그 자리 역할로 «…»(정본 `_trunc_spans`).
+fn trunc_spans(spans: &[Seg], w: usize) -> Vec<Seg> {
+    if spans_cells(spans) <= w {
+        return spans.to_vec();
+    }
+    let (mut out, mut used) = (Vec::new(), 0usize);
+    for x in spans {
+        let mut acc = String::new();
+        for ch in x.text.chars() {
+            let cw = crate::compose::char_advance(ch);
+            if used + cw > w.saturating_sub(1) {
+                acc.push('…');
+                out.push(Seg { text: acc, role: x.role, url: x.url.clone() });
+                return out;
+            }
+            acc.push(ch);
+            used += cw;
+        }
+        out.push(Seg { text: acc, role: x.role, url: x.url.clone() });
     }
     out
 }
 
-/// 블록 목록 → 줄 목록(셀 폭 `width` 로 접는다). GUI 는 이 줄마다 한 줄 높이를 준다 —
-/// 그래서 키의 «한 줄·한 쪽»이 정본과 같은 단위가 된다.
-pub fn fold(blocks: &[DocBlock], width: usize) -> Vec<DocLine> {
-    let width = width.max(8);
-    let mut lines: Vec<DocLine> = Vec::new();
-    let mut i = 0;
-    while i < blocks.len() {
-        let b = &blocks[i];
-        i += 1;
-        match b {
-            DocBlock::Heading(t) => lines.push(vec![seg(format!("# {t}"), Role::Heading)]),
-            DocBlock::Blank => lines.push(Vec::new()),
-            DocBlock::Text(t) => {
-                for ln in wrap(t, width) {
-                    lines.push(vec![seg(ln, Role::Text)]);
-                }
-            }
-            DocBlock::Kv { .. } => {
-                let mut run: Vec<(&String, &String)> = Vec::new();
-                if let DocBlock::Kv { key, value } = b {
-                    run.push((key, value));
-                }
-                while let Some(DocBlock::Kv { key, value }) = blocks.get(i) {
-                    run.push((key, value));
-                    i += 1;
-                }
-                let kw = run.iter().map(|(k, _)| cells(k)).max().unwrap_or(0).min((width / 3).max(4));
-                for (k, v) in run {
-                    let key = trunc(k, kw);
-                    for (j, val) in wrap(v, (width.saturating_sub(kw + 2)).max(4)).into_iter().enumerate() {
-                        let head = format!("{}  ", pad(if j == 0 { &key } else { "" }, kw));
-                        lines.push(vec![seg(head, Role::Key), seg(val, Role::Value)]);
-                    }
-                }
-            }
-            DocBlock::Link { text, url } => {
-                let head = if text.is_empty() { String::new() } else { format!("{}  ", pad(text, 12)) };
-                let shown = trunc(url, width.saturating_sub(cells(&head)).max(4));
-                lines.push(vec![
-                    seg(head, Role::Key),
-                    Seg { text: shown, role: Role::Link, url: Some(url.clone()) },
-                ]);
-            }
-            DocBlock::Table { cols, rows } => lines.extend(fold_table(cols, rows, width)),
-        }
+/// 표 줄 → 칸들(정본 `_split_row`). `\|` 는 칸 안의 글자 `|`(코드 조각 안에서도 — GFM 과 같다).
+fn split_row(line: &str) -> Vec<String> {
+    let mut s: Vec<char> = py_strip(line).chars().collect();
+    if s.first() == Some(&'|') {
+        s.remove(0);
     }
-    lines
+    if s.ends_with(&['|']) && !s.ends_with(&['\\', '|']) {
+        s.pop();
+    }
+    let (mut out, mut cur, mut i) = (Vec::new(), String::new(), 0usize);
+    while i < s.len() {
+        if s[i] == '\\' && i + 1 < s.len() {
+            if s[i + 1] == '|' {
+                cur.push('|');
+            } else {
+                cur.push(s[i]);
+                cur.push(s[i + 1]);
+            }
+            i += 2;
+            continue;
+        }
+        if s[i] == '|' {
+            out.push(py_strip(&cur).to_owned());
+            cur.clear();
+        } else {
+            cur.push(s[i]);
+        }
+        i += 1;
+    }
+    out.push(py_strip(&cur).to_owned());
+    out
 }
 
-fn fold_table(cols: &[String], rows: &[Vec<String>], width: usize) -> Vec<DocLine> {
-    let k = rows.iter().map(Vec::len).chain(std::iter::once(cols.len())).max().unwrap_or(0);
-    if k == 0 {
-        return Vec::new();
+fn is_sep(line: &str) -> bool {
+    split_row(line).iter().all(|c| {
+        let c = c.trim_matches(':');
+        !c.is_empty() && c.chars().all(|x| x == '-')
+    })
+}
+
+fn fold_table(rows_src: &[&str], width: usize) -> Vec<DocLine> {
+    let mut head = split_row(rows_src[0]);
+    let mut body: Vec<Vec<String>> = rows_src[2..].iter().map(|r| split_row(r)).collect();
+    let k = body.iter().map(Vec::len).chain([head.len()]).max().unwrap_or(1);
+    head.resize(k, String::new());
+    for r in &mut body {
+        r.resize(k, String::new());
     }
-    let fit = |r: &[String]| -> Vec<String> {
-        let mut v = r.to_vec();
-        v.resize(k, String::new());
-        v
+    let headless = head.iter().all(String::is_empty);
+    let base = |c: usize| match (headless, c) {
+        (true, 0) => Role::Key,
+        (true, _) => Role::Value,
+        _ => Role::Td,
     };
-    let cols = fit(cols);
-    let rows: Vec<Vec<String>> = rows.iter().map(|r| fit(r)).collect();
+    let hspans: Vec<Vec<Seg>> =
+        head.iter().map(|h| if h.is_empty() { Vec::new() } else { vec![seg(plain(h), Role::Th)] }).collect();
+    let bspans: Vec<Vec<Vec<Seg>>> =
+        body.iter().map(|r| r.iter().enumerate().map(|(c, x)| inline(x, base(c))).collect()).collect();
     let mut ws: Vec<usize> = (0..k)
-        .map(|c| rows.iter().map(|r| cells(&r[c])).chain(std::iter::once(cells(&cols[c]))).max().unwrap_or(0))
+        .map(|c| {
+            let h = if headless { 0 } else { cells(&plain(&head[c])) };
+            bspans.iter().map(|r| spans_cells(&r[c])).chain([h]).max().unwrap_or(0)
+        })
         .collect();
-    let gap = 2usize;
-    let budget = width.saturating_sub(gap * (k - 1)).max(k);
-    while ws.iter().sum::<usize>() > budget {
-        let m = (0..k).max_by_key(|&c| (ws[c], std::cmp::Reverse(c))).unwrap_or(0);
+    let budget = (width as i64 - (GAP * (k - 1)) as i64).max(k as i64);
+    while ws.iter().sum::<usize>() as i64 > budget {
+        // 가장 넓은 칸 — 같으면 앞의 것(파이썬 `max` 와 같다).
+        let m = (1..k).fold(0, |m, c| if ws[c] > ws[m] { c } else { m });
         if ws[m] <= 3 {
             break;
         }
         ws[m] -= 1;
     }
-    let line = |cells_: &[String], role: Role| -> DocLine {
-        cells_
-            .iter()
-            .enumerate()
-            .map(|(c, txt)| {
-                seg(format!("{}{}", pad(&trunc(txt, ws[c]), ws[c]), if c < k - 1 { " ".repeat(gap) } else { String::new() }), role)
-            })
-            .collect()
+    let line = |row: &[Vec<Seg>], roles: &dyn Fn(usize) -> Role| -> DocLine {
+        let mut segs = Vec::new();
+        for (c, sp) in row.iter().enumerate() {
+            let sp = trunc_spans(sp, ws[c]);
+            let used = spans_cells(&sp);
+            let pad = ws[c] as i64 - used as i64 + if c < k - 1 { GAP as i64 } else { 0 };
+            segs.extend(sp);
+            if pad > 0 {
+                segs.push(seg(" ".repeat(pad as usize), roles(c)));
+            }
+        }
+        merge(rstrip(segs))
     };
-    let mut out = vec![line(&cols, Role::Th)];
-    out.push(vec![seg("─".repeat(width.min(ws.iter().sum::<usize>() + gap * (k - 1))), Role::Dim)]);
-    out.extend(rows.iter().map(|r| line(r, Role::Td)));
+    let mut out = Vec::new();
+    if !headless {
+        out.push(line(&hspans, &|_| Role::Th));
+        let rule = width.min(ws.iter().sum::<usize>() + GAP * (k - 1));
+        out.push(vec![seg("─".repeat(rule), Role::Dim)]);
+    }
+    out.extend(bspans.iter().map(|r| line(r, &base)));
     out
+}
+
+/// `  - 글` → (단계, 글) — 목록이 아니면 `None`(정본 `_list_item`).
+fn list_item(line: &str) -> Option<(usize, &str)> {
+    let rest = line.trim_start_matches(' ');
+    let depth = ((line.len() - rest.len()) / 2).min(MD_MAX_DEPTH);
+    let mut cs = rest.chars();
+    match (cs.next(), cs.next()) {
+        (Some('-' | '*' | '+'), Some(' ')) => Some((depth, &rest[2..])),
+        (Some('-' | '*' | '+'), None) => Some((depth, "")),
+        _ => None,
+    }
+}
+
+/// `# 글` → 글(정본 `_heading`). `#` 1~6 개 뒤에 공백이나 줄 끝이라야 한다.
+fn heading(line: &str) -> Option<&str> {
+    let rest = line.trim_start_matches('#');
+    let n = line.len() - rest.len();
+    ((1..=6).contains(&n) && (rest.is_empty() || rest.starts_with(' '))).then(|| rest.trim_matches(' '))
+}
+
+/// 목록 머리 — 맨 위는 `• `, 중첩은 두 칸씩 들여 `– `(정본 `bullet`).
+fn bullet(depth: usize) -> String {
+    format!("{}{}", "  ".repeat(depth), if depth == 0 { "• " } else { "– " })
+}
+
+/// 마크다운 → 줄 목록(셀 폭 `width` 로 접는다 · 정본 `mdtext.fold`). GUI 는 이 줄마다 한 줄 높이를 준다 —
+/// 그래서 키의 «한 줄·한 쪽»이 정본과 같은 단위가 된다.
+pub fn fold_md(md: &str, width: usize) -> Vec<DocLine> {
+    let width = width.max(8);
+    let md = match md.char_indices().nth(MD_MAX_CHARS) {
+        Some((b, _)) => &md[..b],
+        None => md,
+    };
+    let md = md.replace("\r\n", "\n");
+    let mut src: Vec<&str> = md.split('\n').collect();
+    if src.last() == Some(&"") {
+        src.pop(); // 끝 줄바꿈은 빈 줄이 아니다
+    }
+    src.truncate(MD_MAX_LINES);
+    let n = src.len();
+    let mut lines: Vec<DocLine> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let ln = src[i];
+        i += 1;
+        if ln.starts_with("```") {
+            while i < n && !src[i].starts_with("```") {
+                lines.extend(wrap(&[seg(src[i], Role::Pre)], width, ""));
+                i += 1;
+            }
+            i += 1; // 닫는 줄(없으면 끝)
+            continue;
+        }
+        let st = ln.trim_matches(' ');
+        if st.is_empty() {
+            lines.push(Vec::new());
+            continue;
+        }
+        if let Some(h) = heading(ln) {
+            lines.push(vec![seg(format!("# {}", plain(h)), Role::Heading)]);
+            continue;
+        }
+        if matches!(st, "---" | "***" | "___") {
+            lines.push(vec![seg("─".repeat(width), Role::Dim)]);
+            continue;
+        }
+        if st.starts_with('|') {
+            let mut j = i;
+            while j < n && src[j].trim_matches(' ').starts_with('|') {
+                j += 1;
+            }
+            if j > i && is_sep(src[i]) {
+                let mut rows = vec![ln];
+                rows.extend_from_slice(&src[i..j]);
+                lines.extend(fold_table(&rows, width));
+                i = j;
+                continue;
+            }
+        }
+        if let Some((depth, rest)) = list_item(ln) {
+            lines.extend(wrap(&inline(rest, Role::Text), width, &bullet(depth)));
+            continue;
+        }
+        lines.extend(wrap(&inline(ln, Role::Text), width, ""));
+    }
+    lines
 }
 
 #[cfg(test)]

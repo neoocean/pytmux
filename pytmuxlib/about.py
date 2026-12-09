@@ -16,6 +16,8 @@ import re
 import sys
 import time
 
+from . import mdtext
+
 APP_NAME = "pytmux"
 AUTHOR = "Woojin Kim"
 EMAIL = "me@woojinkim.org"
@@ -159,69 +161,89 @@ def _dep_rows(lst, na: str) -> list:
     return rows
 
 
-def doc(data, client_info, t) -> list:
-    """about 문서의 블록 목록. 절 차례(문서 §3.5): pytmux · 웹사이트 · 만든 사람 ·
-    라이선스 · 의존성 라이선스. `data` 는 서버 회신(불신 — 여기서 거른다),
+def doc(data, client_info, t) -> str:
+    """about 문서 — **마크다운 텍스트**(pytmux-844 · 그리기는 `mdtext.fold`). 절 차례(문서 §3.5):
+    pytmux · 웹사이트 · 만든 사람 · 라이선스 · 의존성 라이선스. 이름·값 줄은 머리 없는 표,
+    주소는 자동 링크, 라이선스 본문은 코드 블록이다. `data` 는 서버 회신(불신 — 여기서 거른다),
     `client_info` = {"version","build","uptime","deps"(선택)}, `t` = 번역 함수."""
     data = _dict(data)
     ci = _dict(client_info)
     app, srv = _dict(data.get("app")), _dict(data.get("server"))
     na = "-"
-    B = []
+    md = []
+    esc = mdtext.escape
 
     def head(key):
-        B.append({"type": "heading", "text": clean(t(key))})
+        md.append("# " + esc(clean(t(key))))
 
-    def kv(key, val):
-        B.append({"type": "kv", "key": clean(t(key)), "value": clean(val) or na})
+    def table(rows):
+        md.append("| | |")
+        md.append("|---|---|")
+        for k, v in rows:
+            md.append(f"| {esc(clean(t(k)))} | {v} |")
+
+    def val(x):
+        return esc(clean(x) or na)
+
+    def link(url):
+        url = clean(url)
+        return f"<{url}>" if mdtext.autolink_ok(url) else esc(url or na)
 
     # 1. pytmux
     head("about.sec_app")
-    kv("about.client", ci.get("build") or ci.get("version"))
-    kv("about.client_version", ci.get("version"))
-    kv("about.client_uptime", _fmt_uptime(ci["uptime"]) if "uptime" in ci else na)
-    kv("about.server_version", srv.get("version"))
-    kv("about.server_uptime", _fmt_uptime(srv["uptime"]) if "uptime" in srv else na)
-    kv("about.server_pid", srv.get("pid"))
-    kv("about.server_python", srv.get("python"))
-    kv("about.server_os", srv.get("platform"))
-    B.append({"type": "blank"})
+    table([
+        ("about.client", val(ci.get("build") or ci.get("version"))),
+        ("about.client_version", val(ci.get("version"))),
+        ("about.client_uptime", val(_fmt_uptime(ci["uptime"]) if "uptime" in ci else na)),
+        ("about.server_version", val(srv.get("version"))),
+        ("about.server_uptime", val(_fmt_uptime(srv["uptime"]) if "uptime" in srv else na)),
+        ("about.server_pid", val(srv.get("pid"))),
+        ("about.server_python", val(srv.get("python"))),
+        ("about.server_os", val(srv.get("platform"))),
+    ])
+    md.append("")
     # 2. 웹사이트
     head("about.sec_web")
-    B.append({"type": "link", "text": clean(t("about.website")),
-              "url": clean(app.get("website"))})
-    B.append({"type": "link", "text": clean(t("about.source")),
-              "url": clean(app.get("source"))})
-    B.append({"type": "blank"})
+    table([("about.website", link(app.get("website"))),
+           ("about.source", link(app.get("source")))])
+    md.append("")
     # 3. 만든 사람
     head("about.sec_author")
-    kv("about.name", app.get("author"))
     mail = clean(app.get("email"))
-    B.append({"type": "link", "text": clean(t("about.email")),
-              "url": ("mailto:" + mail) if mail else ""})
-    B.append({"type": "blank"})
+    table([("about.name", val(app.get("author"))),
+           ("about.email", link(("mailto:" + mail) if mail else ""))])
+    md.append("")
     # 4. 라이선스
     head("about.sec_license")
-    kv("about.license", app.get("license"))
-    kv("about.copyright", app.get("copyright"))
-    B.append({"type": "blank"})
+    table([("about.license", val(app.get("license"))),
+           ("about.copyright", val(app.get("copyright")))])
+    md.append("")
     lt = app.get("license_text")
     lt = lt[:_MAX_LICENSE_CHARS] if isinstance(lt, str) else ""
-    for ln in lt.splitlines():
-        B.append({"type": "text", "text": clean(ln, _MAX_LICENSE_LINE)})
-    B.append({"type": "blank"})
+    if lt.strip():
+        md.append("```")
+        md.extend(mdtext.code_line(clean(ln, _MAX_LICENSE_LINE)) for ln in lt.splitlines())
+        md.append("```")
+        md.append("")
     # 5. 의존성 라이선스
     head("about.sec_deps")
-    cols = [clean(t("about.col_name")), clean(t("about.col_version")),
-            clean(t("about.col_license"))]
-    B.append({"type": "text", "text": clean(t("about.deps_server"))})
-    B.append({"type": "table", "cols": cols, "rows": _dep_rows(data.get("deps"), na)})
+    cols = " | ".join(esc(clean(t(k))) for k in ("about.col_name", "about.col_version",
+                                                   "about.col_license"))
+
+    def dep_table(lst):
+        md.append(f"| {cols} |")
+        md.append("|---|---|---|")
+        for r in _dep_rows(lst, na):
+            md.append("| " + " | ".join(esc(x) for x in r) + " |")
+
+    md.append(esc(clean(t("about.deps_server"))))
+    dep_table(data.get("deps"))
     cd = ci.get("deps")
     if isinstance(cd, list) and cd:
-        B.append({"type": "blank"})
-        B.append({"type": "text", "text": clean(t("about.deps_client"))})
-        B.append({"type": "table", "cols": cols, "rows": _dep_rows(cd, na)})
-    return B
+        md.append("")
+        md.append(esc(clean(t("about.deps_client"))))
+        dep_table(cd)
+    return "\n".join(md) + "\n"
 
 
 def _register() -> None:

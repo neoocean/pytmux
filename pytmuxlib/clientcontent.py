@@ -2,7 +2,7 @@
 
 설계 정본 = 트래커 문서 `pytmux/info-tab-scenario-2026-12-05` §3.2·§3.5·§3.6.
 서버는 «무슨 종류의 내용인가»(kind)와 서버만 아는 자료(`data`)를 나르고, **문서 모양은
-클라가 짓는다**(`about.doc` → 블록 목록). 이 모듈은 그 블록 목록을 폭에 맞춰 줄로 접고
+클라가 짓는다**(`about.doc` → 마크다운 텍스트 · pytmux-844). 이 모듈은 그 글을 폭에 맞춰 줄로 접고
 패널 rect 에 그린다. 합성기(`clientio._composite`)는 `content` 가 실린 패널의 셀을 **안
 그리고** 여기 `paint` 를 부른다 — 셀(서버가 부은 폴백 글)은 이 클라에서 안 보인다.
 
@@ -14,7 +14,7 @@ import time
 
 from rich.style import Style
 
-from . import about, clientrender, i18n, releasenotes
+from . import about, clientrender, i18n, mdtext, releasenotes
 from .cellwidth import char_advance
 from .clientutil import DEFAULT_STYLE, _char_cells
 
@@ -79,145 +79,10 @@ class ContentState:
 
 
 # ── 접기 ──────────────────────────────────────────────────────────────────
-def _cells(s: str) -> int:
-    return sum(_char_cells(c) for c in s)
-
-
-def _wrap(text: str, width: int) -> list:
-    """셀 폭에 맞춰 접는다(공백에서 우선, 긴 토큰은 글자 단위로 자른다)."""
-    width = max(1, width)
-    if _cells(text) <= width:
-        return [text]
-    out, cur, curw = [], "", 0
-    for tok in _split_keep_space(text):
-        tw = _cells(tok)
-        if curw + tw <= width:
-            cur += tok
-            curw += tw
-            continue
-        if tok.isspace():
-            continue
-        if cur.strip():
-            out.append(cur.rstrip())
-        cur, curw = "", 0
-        while tw > width:           # 토큰 하나가 한 줄보다 길다 — 글자 단위
-            piece, pw = "", 0
-            for i, ch in enumerate(tok):
-                cw = _char_cells(ch)
-                if pw + cw > width:
-                    tok = tok[i:]
-                    break
-                piece += ch
-                pw += cw
-            else:
-                tok = ""
-            out.append(piece)
-            tw = _cells(tok)
-        cur, curw = tok, tw
-    if cur.strip() or not out:
-        out.append(cur.rstrip())
-    return out
-
-
-def _split_keep_space(text: str) -> list:
-    toks, cur, sp = [], "", None
-    for ch in text:
-        s = ch == " "
-        if sp is None or s == sp:
-            cur += ch
-        else:
-            toks.append(cur)
-            cur = ch
-        sp = s
-    if cur:
-        toks.append(cur)
-    return toks
-
-
-def _trunc(text: str, width: int) -> str:
-    if _cells(text) <= width:
-        return text
-    out, w = "", 0
-    for ch in text:
-        cw = _char_cells(ch)
-        if w + cw > max(0, width - 1):
-            break
-        out += ch
-        w += cw
-    return out + "…"
-
-
-def _pad(text: str, width: int) -> str:
-    return text + " " * max(0, width - _cells(text))
-
-
-def fold(blocks, width: int) -> list:
-    """블록 목록 → 줄 목록. 줄 = [(글, 역할), …]. 역할: heading · key · value · text · link ·
-    url · th · td · dim. 표는 폭이 모자라면 가장 넓은 칸부터 줄인다(말줄임)."""
-    width = max(8, width)
-    lines = []
-    blocks = blocks if isinstance(blocks, list) else []
-    i, n = 0, min(len(blocks), _MAX_BLOCKS)
-    while i < n:
-        b = blocks[i]
-        i += 1
-        if not isinstance(b, dict):
-            continue
-        t = b.get("type")
-        if t == "heading":
-            lines.append([("# " + str(b.get("text", "")), "heading")])
-        elif t == "blank":
-            lines.append([])
-        elif t == "text":
-            for ln in _wrap(str(b.get("text", "")), width):
-                lines.append([(ln, "text")])
-        elif t == "kv":
-            # 이어지는 kv 묶음은 이름 칸 폭을 맞춘다.
-            run = [b]
-            while i < n and isinstance(blocks[i], dict) and blocks[i].get("type") == "kv":
-                run.append(blocks[i])
-                i += 1
-            kw = min(max(_cells(str(r.get("key", ""))) for r in run), max(4, width // 3))
-            for r in run:
-                key = _trunc(str(r.get("key", "")), kw)
-                val = _wrap(str(r.get("value", "")), max(4, width - kw - 2))
-                for j, v in enumerate(val):
-                    lines.append([(_pad(key if j == 0 else "", kw) + "  ", "key"),
-                                  (v, "value")])
-        elif t == "link":
-            text, url = str(b.get("text", "")), str(b.get("url", ""))
-            head = _pad(text, 12) + "  " if text else ""
-            lines.append([(head, "key"), (_trunc(url, max(4, width - _cells(head))), "link")])
-        elif t == "table":
-            lines.extend(_fold_table(b, width))
-    return lines
-
-
-def _fold_table(b, width):
-    cols = [str(c) for c in (b.get("cols") or [])]
-    rows = [[str(x) for x in r] for r in (b.get("rows") or []) if isinstance(r, (list, tuple))]
-    k = max([len(cols)] + [len(r) for r in rows] or [0])
-    if k == 0:
-        return []
-    cols += [""] * (k - len(cols))
-    rows = [r + [""] * (k - len(r)) for r in rows]
-    ws = [max([_cells(cols[c])] + [_cells(r[c]) for r in rows]) for c in range(k)]
-    gap = 2
-    budget = max(k, width - gap * (k - 1))
-    while sum(ws) > budget:
-        m = max(range(k), key=lambda c: ws[c])
-        if ws[m] <= 3:
-            break
-        ws[m] -= 1
-    def line(cells, role):
-        segs = []
-        for c, txt in enumerate(cells):
-            segs.append((_pad(_trunc(txt, ws[c]), ws[c]) + (" " * gap if c < k - 1 else ""),
-                         role))
-        return segs
-    out = [line(cols, "th"), [("─" * min(width, sum(ws) + gap * (k - 1)), "dim")]]
-    out.extend(line(r, "td") for r in rows)
-    return out
+def fold(md, width: int) -> list:
+    """마크다운 문서 → 줄 목록(`mdtext.fold` — 줄 = [(글, 역할, 주소|None), …]).
+    역할: heading · text · bold · code · pre · link · key · value · th · td · dim."""
+    return mdtext.fold(md, width)
 
 
 # ── 상태·문서 짓기 ────────────────────────────────────────────────────────
@@ -262,7 +127,7 @@ def build_lines(app, st: ContentState, width: int) -> list:
     t = i18n.t
     if st.data is None:
         key = "content.unavailable" if st.failed else "content.loading"
-        st.lines = [[(t(key), "dim")]]
+        st.lines = [[(t(key), "dim", None)]]
         return st.lines
     data = st.data
     srv = data.get("server") if isinstance(data, dict) else None
@@ -271,10 +136,10 @@ def build_lines(app, st: ContentState, width: int) -> list:
         data["server"] = dict(srv, uptime=srv["uptime"] + (time.time() - st.recv))
     builder = DOC_BUILDERS.get(st.kind)
     try:
-        blocks = builder(data, _client_info(app, data), t) if builder else []
+        md = builder(data, _client_info(app, data), t) if builder else ""
     except Exception:            # noqa: BLE001 — 불신 자료가 합성을 죽이지 않는다
-        blocks = []
-    st.lines = fold(blocks, width)
+        md = ""
+    st.lines = fold(md, width)
     return st.lines
 
 
@@ -387,8 +252,10 @@ def _role_style(app, role):
         return Style(color="grey58")
     if role == "link":
         return Style(color=theme_color(app, "primary"), underline=True)
-    if role == "th":
+    if role in ("th", "bold"):
         return Style(bold=True)
+    if role == "code":
+        return Style(color=theme_color(app, "accent"))
     return DEFAULT_STYLE
 
 
@@ -409,7 +276,7 @@ def paint(app, cells, p, W, H):
         if li >= len(lines) or not (0 <= gy < H):
             continue
         cx = x0
-        for text, role in lines[li]:
+        for text, role, _url in lines[li]:
             sty = styles.get(role)
             if sty is None:
                 sty = styles[role] = _role_style(app, role)

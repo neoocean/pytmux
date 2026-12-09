@@ -5,7 +5,7 @@ import sys
 import subprocess
 
 import harness  # noqa: F401  (경로 설정)
-from pytmuxlib import about, i18n
+from pytmuxlib import about, i18n, mdtext
 
 ROOT = about.PROJECT_DIR
 
@@ -75,8 +75,8 @@ async def test_doc_sections_in_order_ko_en():
     try:
         for loc in ("ko", "en"):
             t = _t(loc)
-            heads = [b["text"] for b in about.doc(data, {"version": "v"}, t)
-                     if b["type"] == "heading"]
+            heads = [ln[2:] for ln in about.doc(data, {"version": "v"}, t).splitlines()
+                     if ln.startswith("# ")]
             want = [t(k) for k in ("about.sec_app", "about.sec_web", "about.sec_author",
                                    "about.sec_license", "about.sec_deps")]
             assert heads == want, (loc, heads)
@@ -98,17 +98,17 @@ async def test_doc_survives_hostile_input():
                      "server": {"uptime": "nan?", "pid": {"a": 1}},
                      "deps": [None, 3, {"name": "\x1b]0;x\x07" + "n" * 999},
                               {"name": ""}] + [{"name": "d"}] * 1000}):
-            blocks = about.doc(bad, None, t)
-            assert sum(b["type"] == "heading" for b in blocks) == 5
-            for b in blocks:
-                for v in b.values():
-                    vs = v if isinstance(v, list) else [v]
-                    for s in vs:
-                        for x in (s if isinstance(s, list) else [s]):
-                            if isinstance(x, str):
-                                assert "\x1b" not in x and "\x00" not in x
-                                assert len(x) <= 300
-            assert len([b for b in blocks if b["type"] == "table"][0]["rows"]) <= 200
+            md = about.doc(bad, None, t)
+            src = md.splitlines()
+            assert sum(ln.startswith("# ") for ln in src) == 5
+            assert "\x1b" not in md and "\x00" not in md and "\x07" not in md
+            # 한 필드는 한 줄 — 상한(200 + 표식)을 넘는 줄이 없다
+            assert max(len(ln) for ln in src) <= 700, max(len(ln) for ln in src)
+            # 의존성 표: 머리·구분 두 줄 + 행 200 이하
+            dep = [ln for ln in src if ln.startswith("| ") and ln.count(" | ") == 2]
+            assert len(dep) <= 201, len(dep)
+            # 접기도 예외 없이 선다(그리는 쪽 = mdtext.fold)
+            assert mdtext.fold(md, 40)
     finally:
         i18n.set_locale("ko")
 

@@ -17546,7 +17546,10 @@ fn a_release_note_pane_paints_the_newest_version_on_top() {
     let newest = piece_position(&painted, "2026-12-07  월요일").expect("가장 최근 판 제목이 안 그려졌다");
     let next = piece_position(&painted, "2026-06-03").expect("둘째 판 제목이 안 그려졌다");
     assert!(newest < next, "최신 판이 위가 아니다: {painted:?}");
-    assert!(painted_contains(&painted, "• [구조] 첫 항목"), "{painted:?}");
+    // 첫 항목은 서버가 준 마크다운이다(pytmux-844) — 굵은 «[구조]»·코드 «set x» 가 제 조각으로 서고
+    // 표식(`**`·`` ` ``·`\`)은 안 보인다.
+    assert!(painted.iter().any(|t| t == "[구조]") && painted.iter().any(|t| t == "set x"), "{painted:?}");
+    assert!(!painted.iter().any(|t| t.contains("**") || t.contains('`') || t.contains("\\[")), "{painted:?}");
     assert!(!painted_contains(&painted, "FALLBACK"), "폴백 셀이 그려졌다: {painted:?}");
 }
 
@@ -17778,6 +17781,70 @@ fn the_content_document_sits_on_the_pane_rect_not_centered_in_the_window() {
     );
     let y = boxes.iter().find(|(t, _)| t == "pytmux").map(|(_, y)| *y).expect("제목 줄이 안 그려졌다");
     assert!((y - 40.0).abs() < 1.0, "문서가 패널 사각형 위가 아니다: y={y}");
+}
+
+#[test]
+fn release_note_markdown_paints_code_in_its_own_color_and_marks_bold_roles() {
+    // pytmux-844: 서버가 준 항목 마크다운이 역할로 갈려 그려진다 — `코드` 는 본문과 다른 색,
+    // 라이선스 본문 같은 코드 블록 줄(`Pre`)은 본문색, 굵게·표 머리·제목은 굵은 얼굴을 요구한다.
+    use proto::content::Role;
+    let layout: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 12, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 12, "title": "release-note", "active": true,
+                   "content": {"kind": "release-note", "args": {}}}]
+    }))
+    .unwrap();
+    let reply: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "content", "pane": 1, "kind": "release-note",
+        "data": {"versions": [{"date": "2026-12-09", "label": "수요일", "items": [
+            {"text": "x", "md": "**굵은말** `set zz` [안내](https://pytmux.woojinkim.org/)", "depth": 0}]}]}
+    }))
+    .unwrap();
+    let painted = painted_scene_setup(vec![layout, reply], &[], measured, |scene| {
+        scene.painted_texts().map(|t| (t.text.clone(), t.color)).collect::<Vec<_>>()
+    });
+    let color_of = |needle: &str| painted.iter().find(|(t, _)| t == needle).map(|(_, c)| *c);
+    assert_eq!(color_of("set zz"), Some(theme::TURN), "코드 조각이 제 색으로 안 그려졌다: {painted:?}");
+    assert_eq!(color_of("굵은말"), Some(palette::FG), "굵은 조각이 따로 안 그려졌다: {painted:?}");
+    assert_eq!(color_of("안내"), Some(theme::INVERT_BG), "링크 조각: {painted:?}");
+    for (role, bold) in [(Role::Bold, true), (Role::Th, true), (Role::Heading, true), (Role::Text, false)] {
+        assert_eq!(SessionView::content_role_bold(role), bold, "{role:?}");
+    }
+    let code = SessionView::content_role_color(Role::Code);
+    assert!(code != palette::FG && code != theme::INVERT_BG && code != palette::DIM);
+    assert_eq!(SessionView::content_role_color(Role::Pre), palette::FG, "코드 블록 줄은 본문색");
+    // 문단 줄의 조각은 자연폭으로 이어진다 — 표의 열만 칸 상자(조각 끝에 빈칸이 끼던 결함 · 2026-12-09).
+    for (role, cell) in [(Role::Key, true), (Role::Th, true), (Role::Td, true), (Role::Text, false),
+                         (Role::Bold, false), (Role::Code, false), (Role::Link, false), (Role::Value, false)] {
+        assert_eq!(SessionView::doc_cell_aligned(role), cell, "{role:?}");
+    }
+}
+
+#[test]
+fn release_note_inline_runs_follow_each_other_without_a_gap() {
+    // pytmux-844 회귀: 한 줄의 굵게·글 조각마다 «칸 수 × 칸 폭» 상자를 주면 한글 자연폭과의 차이가
+    // 조각 끝 빈칸으로 남아 줄 가운데가 벌어졌다(macOS frame-dump). 문단 조각은 자연폭으로 잇는다.
+    let layout: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 12, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 12, "title": "release-note", "active": true,
+                   "content": {"kind": "release-note", "args": {}}}]
+    }))
+    .unwrap();
+    let reply: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "content", "pane": 1, "kind": "release-note",
+        "data": {"versions": [{"date": "2026-12-09", "label": "", "items": [
+            {"text": "x", "md": "**굵은말**뒤글 이어짐", "depth": 0}]}]}
+    }))
+    .unwrap();
+    let painted = painted_scene_setup(vec![layout, reply], &[], measured, |scene| {
+        scene.painted_texts().map(|t| (t.text.clone(), t.bounds)).collect::<Vec<_>>()
+    });
+    let at = |needle: &str| painted.iter().find(|(t, _)| t == needle).map(|(_, b)| *b);
+    let (Some(bold), Some(next)) = (at("굵은말"), at("뒤글 이어짐")) else {
+        panic!("두 조각이 따로 안 그려졌다: {painted:?}");
+    };
+    let gap = next.min_x() - bold.max_x();
+    assert!(gap.abs() < 1.0, "굵은 조각 뒤에 빈칸이 끼었다({gap}px): {bold:?} → {next:?}");
 }
 
 // ── 입력 빠른 길(pytmux-782) ──

@@ -46,7 +46,7 @@ FIXTURE = """<!doctype html><html><body>
 </section>
 <section class="cl-day" id="d-2026-06-20">
   <h2>2026-06-20 <span class="pill">토요일</span></h2>
-  <ul><li>가운데</li></ul>
+  <ul><li>가운데 <code>set x</code> <a href="/guide/gui">안내</a> <a href="javascript:x">나쁜 링크</a></li></ul>
 </section>
 <section class="cl-day" id="not-a-date"><h2>날짜 없음</h2><ul><li>버린다</li></ul></section>
 </main></body></html>
@@ -75,18 +75,26 @@ def test_fixture_fields():
     assert jul["label"] == "금요일"
     assert jul["links"] == [{"text": "pytmux zip ⬇", "url": "https://example.invalid/a.zip"},
                             {"text": "pytmux-gui.zip ⬇", "url": "https://example.invalid/b.zip"}]
-    assert jul["items"] == [
+    assert [{"text": it["text"], "depth": it["depth"]} for it in jul["items"]] == [
         {"text": "[탭] 새 탭 about 이 생겼습니다. 둘째 줄", "depth": 0},
         {"text": "하위 하나 q", "depth": 1},
         {"text": "하위 둘", "depth": 1},
         {"text": "하위의 하위", "depth": 2},
         {"text": "두 번째 항목", "depth": 0},
     ], jul["items"]
-    assert jul["notes"] == []
+    # 같은 글의 마크다운(pytmux-844) — 이름표는 굵은 [..], <strong> 은 **..**
+    assert jul["items"][0]["md"] == "**\\[탭\\]** **새 탭** `about` 이 생겼습니다. 둘째 줄", jul["items"][0]
+    # ↑ 피드는 코드를 `<code>`(3곳)보다 `span.inline-code`(474곳)로 쓴다 — 그것도 코드다(2026-12-09).
+    assert jul["notes"] == [] and jul["notes_md"] == []
     first = vs["2026-06-02"]
     assert first["label"] == "화요일 · 탄생"
-    assert first["items"] == [{"text": "첫 구현. A & B", "depth": 0}]   # 엔티티 풀림
-    assert first["notes"] == ["첫 커밋입니다."]
+    assert [(it["text"], it["depth"]) for it in first["items"]] == [("첫 구현. A & B", 0)]  # 엔티티 풀림
+    assert first["items"][0]["md"] == "**첫 구현.** A & B"
+    assert first["notes"] == ["첫 커밋입니다."] and first["notes_md"] == ["첫 커밋입니다."]
+    # <code> → `코드` · 사이트 안 링크 → 절대 주소 · 못 옮기는 링크(javascript:)는 평문
+    mid = vs["2026-06-20"]["items"][0]
+    assert mid["text"] == "가운데 set x 안내 나쁜 링크"
+    assert mid["md"] == "가운데 `set x` [안내](https://pytmux.woojinkim.org/guide/gui) 나쁜 링크", mid
     # 섹션 밖(머리말 안내)·날짜 없는 섹션은 판이 아니다.
     texts = [it["text"] for v in vs.values() for it in v["items"]]
     assert "머리말 안내 — 판이 아니다" not in texts and "버린다" not in texts
@@ -96,7 +104,17 @@ def test_broken_markup_does_not_raise():
     assert rn.parse("") == [] and rn.parse(None) == []
     vs = rn.parse('<section class="cl-day" id="d-2026-01-01"><h2>x</h2><ul><li>열린 채')
     assert vs == [{"date": "2026-01-01", "label": "", "links": [],
-                   "items": [{"text": "열린 채", "depth": 0}], "notes": []}], vs
+                   "items": [{"text": "열린 채", "md": "열린 채", "depth": 0}], "notes": [],
+                   "notes_md": []}], vs
+    # 닫히지 않은 굵게·코드·링크도 마크다운을 닫아 준다
+    vs = rn.parse('<section class="cl-day" id="d-2026-01-01"><h2>x</h2><ul><li><strong>a '
+                  '<a href="https://x.org/">b')
+    assert vs[0]["items"][0]["md"] == "**a [b](https://x.org/)**", vs
+    # inline-code span: 안의 span 이 닫혀도 코드는 제 span 이 닫힐 때 닫히고, 닫히지 않으면 평문으로 닫힌다
+    vs = rn.parse('<section class="cl-day" id="d-2026-01-01"><h2>x</h2><ul>'
+                  '<li><span class="inline-code">a <span>b</span> c</span> d</li>'
+                  '<li><span class="inline-code">열린 코드</li></ul>')
+    assert [i["md"] for i in vs[0]["items"]] == ["`a b c` d", "열린 코드"], vs
 
 
 # ── 실제 피드 ────────────────────────────────────────────────────────────────
@@ -125,10 +143,10 @@ def test_new_section_appended_at_the_bottom_still_shows_on_top():
         with open(p, "w", encoding="utf-8") as fh:
             fh.write(text[:i] + new + text[i:])
         vs = rn.load_versions(p)
-        assert vs[0]["date"] == "2099-01-01" and vs[0]["items"] == [{"text": "미래의 판", "depth": 0}]
+        assert vs[0]["date"] == "2099-01-01" and vs[0]["items"][0]["text"] == "미래의 판"
         assert len(vs) == len(_feed_dates()) + 1
-        blocks = rn.doc({"versions": vs, "site": rn.SITE}, None, _t("ko"))
-        assert blocks[0] == {"type": "heading", "text": "2099-01-01  목요일"}
+        md = rn.doc({"versions": vs, "site": rn.SITE}, None, _t("ko"))
+        assert md.splitlines()[0] == "# 2099-01-01  목요일"
     finally:
         shutil.rmtree(d, ignore_errors=True)
         i18n.set_locale("ko")
@@ -143,9 +161,9 @@ def test_missing_feed_is_empty_not_an_error():
             fb = rn.fallback_lines(None, 80)
             assert fb and rn.SITE in fb
         for loc, msg in (("ko", "릴리스 노트를 찾지 못했습니다"), ("en", "No release notes found")):
-            blocks = rn.doc({"versions": [], "site": rn.SITE}, None, _t(loc))
-            assert blocks[0] == {"type": "text", "text": msg}
-            assert blocks[1]["type"] == "link" and blocks[1]["url"] == rn.SITE
+            src = rn.doc({"versions": [], "site": rn.SITE}, None, _t(loc)).splitlines()
+            assert len(src) == 2 and src[0].startswith(msg), src
+            assert src[1].endswith(f" <{rn.SITE}>"), src
     finally:
         shutil.rmtree(d, ignore_errors=True)
         i18n.set_locale("ko")
@@ -177,34 +195,49 @@ def test_fallback_starts_with_the_newest_version():
 
 # ── 문서 지음새 ──────────────────────────────────────────────────────────────
 def test_doc_layout():
+    """문서 = 마크다운(pytmux-844) — 판마다 `# 날짜  이름표` · 내려받기 줄 · 목록(중첩 두 칸) · 덧말."""
     vs = rn.parse(FIXTURE)
     try:
-        B = rn.doc({"versions": vs, "site": rn.SITE}, {"version": "v"}, _t("ko"))
+        md = rn.doc({"versions": vs, "site": rn.SITE}, {"version": "v"}, _t("ko"))
     finally:
         i18n.set_locale("ko")
-    heads = [b["text"] for b in B if b["type"] == "heading"]
-    assert heads == ["2026-07-10  금요일", "2026-06-20  토요일", "2026-06-02  화요일 · 탄생"]
-    assert B[1] == {"type": "link", "text": "pytmux zip ⬇", "url": "https://example.invalid/a.zip"}
-    texts = [b["text"] for b in B if b["type"] == "text"]
-    assert "• [탭] 새 탭 about 이 생겼습니다. 둘째 줄" in texts
-    assert "  – 하위 하나 q" in texts and "    – 하위의 하위" in texts
-    assert "첫 커밋입니다." in texts
-    # 판 사이 빈 줄 — 판이 셋이면 둘.
-    assert sum(1 for b in B if b["type"] == "blank") == 2
-    assert B[-1] == {"type": "text", "text": "첫 커밋입니다."}
+    src = md.splitlines()
+    assert [ln for ln in src if ln.startswith("# ")] == [
+        "# 2026-07-10  금요일", "# 2026-06-20  토요일", "# 2026-06-02  화요일 · 탄생"]
+    assert src[1] == "pytmux zip ⬇ <https://example.invalid/a.zip>"
+    assert "- **\\[탭\\]** **새 탭** `about` 이 생겼습니다. 둘째 줄" in src
+    assert "  - 하위 하나 q" in src and "    - 하위의 하위" in src
+    assert src[-1] == "첫 커밋입니다."
+    assert src.count("") == 2                     # 판 사이 빈 줄 — 판이 셋이면 둘
+    # 접으면: 제목 · 링크 조각(주소) · 굵은 이름표 · 글머리 • / –
+    lines = cc.fold(md, 80)
+    flat = [(t, r) for ln in lines for t, r, _u in ln]
+    assert ("# 2026-07-10  금요일", "heading") in flat
+    assert ("https://example.invalid/a.zip", "link") in flat
+    assert ("[탭]", "bold") in flat and ("새 탭", "bold") in flat
+    assert ("set x", "code") in flat and ("안내", "link") in flat
+    urls = [u for ln in lines for _t, r, u in ln if r == "link"]
+    assert "https://pytmux.woojinkim.org/guide/gui" in urls
+    assert any(ln and ln[0][0].startswith("    – 하위의 하위") for ln in lines), lines
 
 
 def test_doc_survives_hostile_data():
     t = _t("ko")
     for bad in (None, 3, "x", {"versions": "x"}, {"versions": [None, 3, {"items": "x"}]},
                 {"versions": [{"date": "\x1b[31m2026", "items": [{"text": {"a": 1}, "depth": True},
-                                                                 {"text": "x", "depth": 99}]}]}):
-        B = rn.doc(bad, None, t)
-        assert isinstance(B, list)
-        for b in B:
-            assert "\x1b" not in json.dumps(b, ensure_ascii=False)
-    B = rn.doc({"versions": [{"date": "2026-01-01", "items": [{"text": "x", "depth": 99}]}]}, None, t)
-    assert B[-1]["text"] == "      – x"          # depth 는 상한(3)으로 눌린다
+                                                                 {"text": "x", "depth": 99}]}]},
+                {"versions": [{"date": "2026-01-01",
+                               "items": [{"text": "t", "md": "a\n# 제목\n| 표 |\x1b[0m"}],
+                               "notes": ["n"], "notes_md": [{"x": 1}]}]}):
+        md = rn.doc(bad, None, t)
+        assert isinstance(md, str) and "\x1b" not in md
+        assert cc.fold(md, 30) is not None
+    # 서버가 준 md 의 줄바꿈이 블록(제목·표)을 만들지 못한다 — 항목 한 줄로 남는다
+    md = rn.doc({"versions": [{"date": "2026-01-01",
+                               "items": [{"text": "t", "md": "a\n# 제목\n| 표 |"}]}]}, None, t)
+    assert md.splitlines() == ["# 2026-01-01", "- a # 제목 | 표 |"], md
+    md = rn.doc({"versions": [{"date": "2026-01-01", "items": [{"text": "x", "depth": 99}]}]}, None, t)
+    assert md.splitlines()[-1] == "      - x"          # depth 는 상한(3)으로 눌린다
 
 
 def test_tui_does_not_refold_the_whole_feed_every_second():

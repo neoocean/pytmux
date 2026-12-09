@@ -15172,7 +15172,7 @@ impl SessionView {
 
     /// 패널의 문서를 지어 접는다(서버 업타임은 회신 이후 경과로 외삽한다).
     pub(crate) fn content_lines(&self, pane: &proto::message::PaneLayout) -> Vec<proto::content::DocLine> {
-        use proto::content::{ClientInfo, DocBlock, Role, Seg, doc_for, fold};
+        use proto::content::{ClientInfo, Role, Seg, doc_for, fold_md};
         let width = usize::from(pane.w).saturating_sub(1).max(8);
         let Some(c) = self.state.content(pane.id) else { return Vec::new() };
         let Some(data) = c.data.as_ref() else {
@@ -15192,8 +15192,8 @@ impl SessionView {
         }
         .with_embedded_crates();
         // kind 마다 지음새가 다르다(`about` · `release-note`) — 고르는 자리는 proto 한 곳이다.
-        let blocks: Vec<DocBlock> = doc_for(&c.kind, &data, &info);
-        fold(&blocks, width)
+        // 문서는 마크다운 글이고(pytmux-844) 접기도 proto 가 한다 — 뷰는 역할만 그린다.
+        fold_md(&doc_for(&c.kind, &data, &info), width)
     }
 
     /// 키 하나 — 표의 키는 스크롤·닫기, 나머지는 **삼킨다**(서버로 안 나간다). 항상 `true`.
@@ -15284,14 +15284,26 @@ impl SessionView {
             .finish()
     }
 
-    fn content_role_color(role: proto::content::Role) -> ColorU {
+    /// 역할 → 글자색. 정본 `clientcontent._role_style` 과 같은 뜻: 제목·링크 = 주색, 이름 칸·구분선 = 흐림,
+    /// 줄 안 `코드` = 강조색(정본 `accent`), 코드 블록 줄(`Pre` · 라이선스 본문)과 나머지 = 본문색.
+    ///
+    /// 코드색은 정본의 주황(`accent`)과 같은 값인 `FOCUS`/`WARN` 을 **쓰지 않았다** — 이 앱에서 노랑은
+    /// «지금 조작 대상»·«주의» 라서 문서 안 낱말이 그 뜻으로 읽힌다. 제목·링크(파랑)와도 갈리는
+    /// 보라(`TURN`)다 — 그림만의 갈림(허용 ⓑ)이다.
+    pub(crate) fn content_role_color(role: proto::content::Role) -> ColorU {
         use proto::content::Role;
         match role {
-            Role::Heading => theme::INVERT_BG,
+            Role::Heading | Role::Link => theme::INVERT_BG,
             Role::Key | Role::Dim => palette::DIM,
-            Role::Link => theme::INVERT_BG,
-            _ => palette::FG,
+            Role::Code => theme::TURN,
+            Role::Text | Role::Bold | Role::Pre | Role::Value | Role::Th | Role::Td => palette::FG,
         }
+    }
+
+    /// 굵게 그리는 역할 — 정본과 같이 `**굵게**` 와 표 머리(`th`), 그리고 제목(정본 `bold=True`).
+    pub(crate) fn content_role_bold(role: proto::content::Role) -> bool {
+        use proto::content::Role;
+        matches!(role, Role::Heading | Role::Bold | Role::Th)
     }
 
     /// 문서 조각 하나 = **한 덩어리 글자**(pytmux-770).
@@ -15300,14 +15312,38 @@ impl SessionView {
     /// 2칸 상자를 주면 13pt 한글 글리프가 상자보다 좁아 «클 라 이 언 트» 로 벌어졌다
     /// (macOS 실측 · 2026-12-06). 그래서 조각 안 글자는 셰이퍼가 자연폭으로 붙여 그리고,
     /// **조각 전체가 차지하는 폭만** `칸수 × 칸너비` 로 고정한다 — 표·키 열은 정본과 같은
-    /// 칸 단위로 맞는다(`proto::content::fold` 가 칸으로 채운 공백이 그 차이를 받는다).
-    fn doc_run(&self, text: &str, size: f32, color: ColorU) -> Box<dyn Element> {
-        let el = self.text(text.to_owned(), size, color);
+    /// 칸 단위로 맞는다(`proto::content::fold_md` 가 칸으로 채운 공백이 그 차이를 받는다).
+    ///
+    /// `bold` 는 고정폭 family 의 굵은 얼굴을 **요구만** 한다([`font_properties`] 와 같은 규칙 — 없으면
+    /// 보통 얼굴이고 가짜 볼드는 안 만든다). 고정폭 family 는 얼굴마다 전진폭이 같아 칸이 안 틀어진다.
+    fn doc_run(&self, text: &str, size: f32, color: ColorU, bold: bool) -> Box<dyn Element> {
+        let el = self.doc_text(text, size, color, bold);
         let Some((cell_w, _)) = self.cell_px.get() else { return el };
         match Self::doc_run_cells(text) {
             Some(cells) => CellBox::new(el, cell_w * cells as f32).finish(),
             None => el,
         }
+    }
+
+    /// 문서 글자 한 덩어리(고정폭 · 굵기를 고른다).
+    fn doc_text(&self, text: &str, size: f32, color: ColorU, bold: bool) -> Box<dyn Element> {
+        Text::new_inline(text.to_owned(), self.font, self.scaled(size))
+            .with_color(color)
+            .with_style(Properties {
+                weight: if bold { Weight::Bold } else { Weight::Normal },
+                style: FontStyle::Normal,
+            })
+            .finish()
+    }
+
+    /// 조각에 칸 상자([`doc_run`](Self::doc_run))를 줄 역할 — **표의 열**(이름 칸 `key` · 머리 `th` ·
+    /// 몸 `td`)뿐이다(pytmux-844). 그 열은 다음 열이 칸 단위로 맞아야 해서 폭을 칸으로 고정한다.
+    /// 문단·목록 줄(`text`·`bold`·`code`·`link`·`pre`·`value`)은 **자연폭으로 이어 그린다** — 한 줄에
+    /// 굵게·링크가 섞여 조각이 여럿이 되면, 조각마다 «칸 수 × 칸 폭» 상자가 한글 자연폭과의 차이를
+    /// 조각 끝에 빈칸으로 남겨 줄 가운데가 벌어졌다(macOS frame-dump 실측 · 2026-12-09).
+    pub(crate) fn doc_cell_aligned(role: proto::content::Role) -> bool {
+        use proto::content::Role;
+        matches!(role, Role::Key | Role::Th | Role::Td)
     }
 
     /// [`doc_run`](Self::doc_run) 이 조각 **전체**에 줄 칸 수 — 인쇄 가능한 ASCII 뿐이면 `None`
@@ -15335,11 +15371,13 @@ impl SessionView {
                 if let Some(line) = lines.get(scroll + ry) {
                     for seg in line {
                         let color = Self::content_role_color(seg.role);
+                        let bold = Self::content_role_bold(seg.role);
                         let el = match seg.role {
                             proto::content::Role::Heading => {
-                                self.text(seg.text.trim_start_matches("# ").to_owned(), 13., color)
+                                self.doc_text(seg.text.trim_start_matches("# "), 13., color, bold)
                             }
-                            _ => self.doc_run(&seg.text, 13., color),
+                            r if Self::doc_cell_aligned(r) => self.doc_run(&seg.text, 13., color, bold),
+                            _ => self.doc_text(&seg.text, 13., color, bold),
                         };
                         row = row.with_child(el);
                     }
