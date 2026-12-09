@@ -28,7 +28,8 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import clientclip, clientfeatures, clientrender, i18n, ipc, proc, version
+from . import (clientclip, clientfeatures, clientrender, i18n, ipc, proc,
+               promptreplace, version)
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
     ALL_COMMAND_NOARG, ALL_COMMAND_OPTIONS, ALL_COMMANDS, ALL_COMPLETIONS,
@@ -256,6 +257,9 @@ class _CommandMixin:
         프롬프트를 비운다. Claude 안에서 커서를 옮겨 편집하면 어긋날 수 있는 근사치."""
         if not data:
             return
+        # 사용자가 패널에 직접 친 입력이 끼어들면 통째 대체의 확인을 거둔다(pytmux-854) —
+        # 적용 직후 Enter 로 제출하면 입력칸이 비는데, 그것을 «잔여»로 알리면 거짓 경보다.
+        self._prompt_verify = None
         buf = getattr(self, "_prompt_buf", None)
         if buf is None:
             buf = self._prompt_buf = {}
@@ -300,13 +304,76 @@ class _CommandMixin:
         마지막 개행 뒤에 친 **한 줄만** 남아 작성창에 그 줄만 인계됐다. 화면 긁기는
         박스 안 모든 행을 읽어 그 오인이 없다(빈 문자열=박스가 실제로 빔 → 그대로 존중).
 
-        작성창 open_compose 가 시드(표시)와 비우기(백스페이스 개수)에 같은 값을 쓴다 —
-        둘이 일치해야 '인계 후 통째 투입' 이 중복/잔여 없이 맞아떨어진다."""
+        작성창 open_compose 가 시드(표시)에 쓰고, 적용 때 `_prompt_replace` 가 같은 차례
+        (긁기 → 추적치)로 다시 읽어 통째 대체한다(pytmux-854)."""
         scraped = clientfeatures.prompt_text(self, pane_id)
         if scraped is not None:      # "" 도 유효(=입력박스가 비어 있음)
             return scraped
         buf = getattr(self, "_prompt_buf", None) or {}
         return buf.get(pane_id, "")
+
+    def _prompt_replace(self, pane_id, text):
+        """패널 프롬프트의 글 전체를 ``text`` 로 바꾼다 — «통째 대체» 한 벌(pytmux-854).
+
+        작성창 적용이 쓰고, 뒤에 올 직접 편집(M2)이 다시 쓴다. GUI 는
+        `session_view::replace_prompt` 가 **같은 바이트**를 보낸다(규칙 = `promptreplace`).
+
+        ① 화면 입력박스를 **긁을 수 있으면**(Claude 패널) `Ctrl+E` → `Ctrl+U`×N →
+           `DEL`×글자 수 로 비우고 붙인 뒤, 재긁기로 결과를 확인한다(`_prompt_verify_tick`).
+           종전 `DEL`×글자 수 만으로는 커서가 끝이 아닐 때 커서 뒤 글이 남았다.
+        ② 못 긁으면(셸 등 — 키 추적치 폴백) **종전 그대로** `DEL`×글자 수. 셸의 줄 편집기가
+           `Ctrl+E`/`Ctrl+U` 를 같은 뜻으로 받는다는 보장이 없다(cmd.exe 등). 확인도 없다 —
+           잴 화면이 없다.
+
+        `paste` 는 서버가 `pane.bracketed` 면 `ESC[200~…201~` 로 감싸 멀티라인이 줄마다
+        제출되지 않는다. 끝에 Enter 를 안 붙인다(제출은 사용자가)."""
+        scraped = clientfeatures.prompt_text(self, pane_id)
+        if scraped is not None:
+            clear = promptreplace.clear_bytes(scraped)
+        else:
+            cur = (getattr(self, "_prompt_buf", None) or {}).get(pane_id, "")
+            clear = b"\x7f" * len(cur)
+        if clear:
+            self.send_input(clear)
+        buf = getattr(self, "_prompt_buf", None)
+        if isinstance(buf, dict):
+            buf[pane_id] = text      # 이제 프롬프트에 이 글이 있다(빈 글이면 빔)
+        if text:
+            self.send_cmd("paste", text=text)
+        self._prompt_verify = None
+        if scraped is not None:
+            self._prompt_verify = {
+                "pane": pane_id, "expect": text,
+                "deadline": time.monotonic() + promptreplace.VERIFY_DEADLINE}
+            self._prompt_verify_later()
+
+    def _prompt_verify_later(self):
+        try:
+            self.set_timer(promptreplace.VERIFY_INTERVAL, self._prompt_verify_tick)
+        except Exception:
+            pass             # 앱이 안 떠 있다(단위 시험) — 확인은 호출자가 직접 민다
+
+    def _prompt_verify_tick(self, now=None):
+        """통째 대체의 확인 한 걸음 — 재긁기해 기대 글과 대조한다(pytmux-854).
+
+        같으면(또는 잴 수 없으면) 조용히 끝낸다. 다르면 기한까지 다시 보고, 기한이 지나도
+        다르면 **한 번 알리고** 끝낸다 — 다시 지우기를 되풀이하지 않는다(같은 차례를 또
+        보내도 같은 잔여가 남는다: 커서가 앞 줄에 있던 경우). 돌려주는 값은 판정(시험용):
+        ``ok`` · ``unknown`` · ``pending`` · ``mismatch``(알렸다) · ``None``(확인할 것 없음)."""
+        v = getattr(self, "_prompt_verify", None)
+        if not v:
+            return None
+        got = promptreplace.verdict(
+            v["expect"], clientfeatures.prompt_text(self, v["pane"]))
+        if got != promptreplace.PENDING:
+            self._prompt_verify = None
+            return got
+        if (time.monotonic() if now is None else now) >= v["deadline"]:
+            self._prompt_verify = None
+            self.display_message(i18n.t("compose.verify_failed"))
+            return "mismatch"
+        self._prompt_verify_later()
+        return got
 
     def open_compose(self, initial=None):
         """블록 선택 편집이 되는 멀티라인 작성창(ComposePromptScreen)을 연다.
@@ -322,8 +389,8 @@ class _CommandMixin:
         추적치 폴백. p4 64741 에서 역전 — 추적기가 Claude 멀티라인 개행을 제출로 오인해
         마지막 줄만 남던 것 수정). 비우기는
         **여는 시점이 아니라 적용(Ctrl+S) 시점**에 한다(사용자 요청 2026-06-22): 적용
-        직전 프롬프트를 다시 읽어 그 길이만큼 백스페이스로 통째 비운 뒤 작성창 텍스트를
-        bracketed paste 로 넣는다 — 이렇게 해야 추적 누락분(원격제어/재접속 입력)까지
+        직전 프롬프트를 다시 읽어 통째 비운 뒤 작성창 텍스트를 bracketed paste 로 넣는다
+        (`_prompt_replace` — 커서가 끝이 아니어도 맞게 · pytmux-854) — 이렇게 해야 추적 누락분(원격제어/재접속 입력)까지
         화면 기준으로 깨끗이 지워지고, Esc 취소 시엔 프롬프트가 그대로 보존된다. 친 게
         없으면 직전 **초안**(`_compose_draft`)을 시드로 쓰고, Esc 로 닫아도 초안에 남아
         다음에 다시 시드된다."""
@@ -341,22 +408,10 @@ class _CommandMixin:
             self._compose_draft = text        # 초안 보존(취소해도 다음 시드)
             if not injected:                  # Esc 취소 — 프롬프트 그대로 둔다
                 return
-            # 적용(Ctrl+S): 프롬프트를 다시 읽어 들어 있는 텍스트 전체를 백스페이스로
-            # 비운 뒤(추적 누락분도 화면 기준 포착·커서가 끝일 때 정확) 작성창 텍스트를
-            # 통째 투입한다. 빈 입력에서의 추가 백스페이스는 Claude 에서 무동작이라 안전.
-            cur = self._current_prompt_text(active)
-            if cur:
-                self.send_input(b"\x7f" * len(cur))
-            buf = getattr(self, "_prompt_buf", None)
-            if isinstance(buf, dict):
-                buf[active] = ""
-            if text:
-                # 서버가 pane.bracketed 면 \x1b[200~…201~ 로 감싸 멀티라인이 줄마다
-                # 제출되지 않는다. 끝에 Enter 를 안 붙여 자동 제출 없음(사용자가 직접).
-                self.send_cmd("paste", text=text)
-                if isinstance(buf, dict):
-                    buf[active] = text   # 이제 프롬프트에 이 텍스트가 있음
-            else:
+            # 적용(Ctrl+S): 프롬프트를 다시 읽어 **통째 대체**한다(pytmux-854 —
+            # `_prompt_replace`). 빈 글이면 비우기만 하고 알린다(pytmux-712).
+            self._prompt_replace(active, text)
+            if not text:
                 self.display_message(i18n.t("compose.empty"))
         # 작성창 입력 줄을 활성 패널 프롬프트 줄(하드웨어 커서 행)보다 한 칸 아래에
         # 맞춘다(_active_cursor_xy). 좌우는 활성 패널 테두리 안쪽(box 있으면 bx+1..

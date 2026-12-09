@@ -1017,6 +1017,9 @@ pub struct SessionView {
     /// 탭 전환 붙잡기를 지켜보는 자리 — `(붙잡은 수, 시작, 그 수가 마지막으로 바뀐 때)`.
     /// 상태 누적기에는 시계가 없어서 「잦아들었나」는 뷰가 잰다([`SWITCH_QUIET`]).
     switch_hold: Option<(usize, Instant, Instant)>,
+    /// 통째 대체의 재긁기 확인(pytmux-854) — `(패널, 기대 글, 기한)`. 정본 `_prompt_verify`.
+    /// 기한까지 화면이 기대 글과 안 맞으면 한 번 알리고 거둔다([`Self::tick_prompt_verify`]).
+    prompt_verify: Option<(i64, String, Instant)>,
     /// 기동 때 **글꼴을 재서** 얻은 모호폭(`ambiguous-width auto` 의 값 · pytmux-578). 정본
     /// `_ambig_auto_wide` 와 같은 자리 — 런타임 `set ambiguous-width auto` 는 다시 재지 않고 이 값을 쓴다.
     ambig_auto_wide: bool,
@@ -1155,6 +1158,19 @@ const SWITCH_SETTLED_QUIET: std::time::Duration = std::time::Duration::from_mill
 
 /// 붙잡기의 상한 — 앱이 쉬지 않고 그려도(진행 표시줄) 전환은 이 안에 보인다.
 pub(crate) const SWITCH_MAX: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// 통째 대체 확인 한 걸음의 결과(pytmux-854 · 정본 `_prompt_verify_tick` 의 돌려주는 값).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PromptCheck {
+    /// 화면이 기대 글과 같다 — 거뒀다.
+    Ok,
+    /// 화면으로는 잴 수 없다(긁기 불가 · 자리표시자) — 조용히 거뒀다.
+    Unknown,
+    /// 아직 다르다 — 기한까지 다음 펌프에서 다시 본다.
+    Pending,
+    /// 기한이 지나도 달랐다 — 한 번 알리고 거뒀다.
+    Mismatch,
+}
 
 const TAB_PREVIEW_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
 const TAB_PREVIEW_ANCHOR: &str = "tab-preview-chip";
@@ -1433,6 +1449,7 @@ impl SessionView {
             font_features_flat: intern_features(&base::font_features::ligatures_off(&[])),
             font_names: None,
             switch_hold: None,
+            prompt_verify: None,
             ambig_auto_wide: false,
             ambig_wide,
             hello_since: std::time::Instant::now(),
@@ -2287,11 +2304,11 @@ impl SessionView {
                 // 타이핑으로 받아 줄마다 실행된다(`Command::Paste` 문서).
                 ScreenKey::Injected(text) => {
                     // pytmux-712: 빈 채로 투입해도 **프롬프트는 비운다** — 정본 `open_compose`
-                    // 의 `done` 이 글이 없어도 먼저 백스페이스로 비우는 것과 같다(작성창에서
+                    // 의 `done` 이 글이 없어도 먼저 통째 대체로 비우는 것과 같다(작성창에서
                     // 다 지우고 Enter = 「프롬프트를 비워라」). 붙여넣을 것이 없다는 사실은
                     // 알림으로 남긴다 — 안 보이면 "키가 안 먹었다"로 읽힌다.
                     let empty = text.is_empty();
-                    self.clear_prompt_then_paste(text);
+                    self.replace_prompt(text);
                     if empty {
                         self.state.note_notice(t(Screen::COMPOSE_EMPTY));
                     }
@@ -2530,6 +2547,10 @@ impl SessionView {
                 } else {
                     bytes
                 };
+                // 사용자가 패널에 직접 친 키는 통째 대체의 확인을 거둔다(pytmux-854 · 정본
+                // `_compose_track_input`) — 적용 직후 Enter 로 제출하면 입력칸이 비는데, 그것을
+                // «잔여»로 알리면 거짓 경보다.
+                self.prompt_verify = None;
                 self.pending.push(Outgoing::Input(bytes));
                 true
             }
@@ -2562,6 +2583,7 @@ impl SessionView {
                 }
                 match base::keys::encode_kbd(key, mods, kbd) {
                     Some(bytes) => {
+                        self.prompt_verify = None; // 위 `ToPane` 팔과 같은 이유(pytmux-854)
                         self.pending.push(Outgoing::Input(bytes));
                         true
                     }
@@ -4156,6 +4178,9 @@ impl SessionView {
         {
             return true; // 콘텐츠 패널엔 붙여넣을 셸이 없다
         }
+        // 사용자의 붙여넣기도 패널 입력이다 — 통째 대체의 확인을 거둔다(정본 `on_paste` 가
+        // `_compose_track_input` 을 부르는 것과 같은 자리 · pytmux-854).
+        self.prompt_verify = None;
         let paste = self.paste_command(text);
         self.pending.push(Outgoing::Command(paste));
         true
@@ -6861,6 +6886,8 @@ impl SessionView {
         // 탭 전환 붙잡기 — 새 탭의 다시 그리기가 잦아들었으면 한 번에 보인다(메시지가 없는
         // 펌프에서도 시간은 흐르므로 루프 밖이다).
         dirty |= self.tick_switch_hold(Instant::now());
+        // 통째 대체의 재긁기 확인(pytmux-854) — 방금 반영한 화면으로 잰다(그래서 펌프 끝이다).
+        dirty |= self.tick_prompt_verify(Instant::now()).is_some_and(|v| v == PromptCheck::Mismatch);
         if arrived > 0 {
             log::debug!("펌프: 메시지 {arrived}개 · 다시 그림={dirty}");
         }
@@ -11126,19 +11153,61 @@ impl SessionView {
     /// 열어 둔 사이에 프롬프트가 변했을 수 있다(원격 제어·자동 재개가 넣은 입력). 지울
     /// 길이는 **지금 화면**을 기준으로 세야 잔여가 안 남는다.
     ///
-    /// 백스페이스는 **글자 수**만큼 보낸다(바이트가 아니다) — 한글 한 자에 세 번 보내면
-    /// 앞 글자까지 지워진다. 빈 입력칸에서의 추가 백스페이스는 Claude 에서 무동작이다.
-    fn clear_prompt_then_paste(&mut self, text: String) {
-        let now = self.current_prompt_text();
-        if !now.is_empty() {
-            self.pending
-                .push(Outgoing::Input(vec![0x7f; now.chars().count()]));
+    /// # 어떻게 비우나 — «통째 대체»(pytmux-854)
+    ///
+    /// 정본 `_prompt_replace` 와 **같은 바이트**다(`proto::prompt_replace` — 픽스처로 대조):
+    /// `Ctrl+E`(끝으로) · `Ctrl+U`×(2·줄 수+1) · `DEL`×**글자 수**. 종전 `DEL`×글자 수 만으로는
+    /// 커서가 끝이 아닐 때 커서 뒤 글이 새 글 앞에 남았다. 보낸 뒤에는 재긁기로 확인한다
+    /// ([`Self::tick_prompt_verify`]).
+    ///
+    /// 긁을 수 없는 패널(셸)은 비울 글을 모른다 — 아무것도 안 보낸다(종전 그대로). 정본은 그
+    /// 자리에 키 추적치가 있어 `DEL`×글자 수 를 보내지만 GUI 에는 추적기가 없다(종전부터의 갈림).
+    fn replace_prompt(&mut self, text: String) {
+        let pane = self.state.tabs().active_pane;
+        let scraped = pane.and_then(|pane| self.state.prompt_text(pane));
+        if let Some(old) = scraped.as_deref() {
+            let clear = proto::prompt_replace::clear_bytes(old);
+            if !clear.is_empty() {
+                self.pending.push(Outgoing::Input(clear));
+            }
         }
+        self.prompt_verify = match (pane, scraped) {
+            (Some(pane), Some(_)) => {
+                Some((pane, text.clone(), Instant::now() + proto::prompt_replace::VERIFY_DEADLINE))
+            }
+            _ => None,
+        };
         // 빈 글은 붙이지 않는다(비우기만 — pytmux-712 · 정본 `if text:`).
         if !text.is_empty() {
             let paste = self.paste_command(text);
             self.pending.push(Outgoing::Command(paste));
         }
+    }
+
+    /// 통째 대체의 확인 한 걸음 — 재긁기해 기대 글과 대조한다(정본 `_prompt_verify_tick`).
+    ///
+    /// 같으면(또는 잴 수 없으면) 조용히 거둔다. 다르면 기한까지 다음 펌프에서 다시 보고, 기한이
+    /// 지나도 다르면 **한 번 알리고** 거둔다 — 다시 지우기를 되풀이하지 않는다(커서가 앞 줄에
+    /// 있던 경우는 같은 차례를 또 보내도 같은 잔여가 남는다). 확인할 것이 없으면 `None`.
+    pub(crate) fn tick_prompt_verify(&mut self, now: Instant) -> Option<PromptCheck> {
+        let (pane, expect, deadline) = self.prompt_verify.clone()?;
+        let scraped = self.state.prompt_text(pane);
+        let check = match proto::prompt_replace::verdict(&expect, scraped.as_deref()) {
+            proto::prompt_replace::Verdict::Ok => PromptCheck::Ok,
+            proto::prompt_replace::Verdict::Unknown => PromptCheck::Unknown,
+            proto::prompt_replace::Verdict::Pending if now < deadline => {
+                return Some(PromptCheck::Pending);
+            }
+            proto::prompt_replace::Verdict::Pending => {
+                // 정본 `display_message` 처럼 **보이는** 한 줄(바닥) + 이력(`block_notice` 와 같은 짝).
+                let text = t(Screen::COMPOSE_VERIFY_FAILED);
+                self.state.note_notice(text);
+                self.note_flash(text.to_owned(), Severity::Warn);
+                PromptCheck::Mismatch
+            }
+        };
+        self.prompt_verify = None;
+        Some(check)
     }
 
     /// `paste` 명령 — 라이브 팝업이 떠 있으면 팝업 id 를 싣는다(정본 `on_paste` 의 팝업 갈래 · pytmux-640).

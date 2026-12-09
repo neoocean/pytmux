@@ -497,6 +497,10 @@ pub static EN: &[(&str, &str)] = &[
     ),
     ("ESC 모드", "ESC mode"),
     ("(빈 내용 — 투입할 것이 없습니다)", "(empty — nothing to inject)"),
+    (
+        "작성창 적용 확인 실패 — 프롬프트가 작성한 글과 다릅니다(esc Ins 로 다시 고치세요)",
+        "Compose apply not confirmed — the prompt differs from the composed text (esc Ins to fix)",
+    ),
     // ── screens.rs — Prompt::question ──
     ("탭 이름:", "Tab name:"),
     ("옮길 자리(번호):", "Destination (number):"),

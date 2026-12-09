@@ -593,6 +593,11 @@ impl Screen {
 
     /// 빈 채로 보내려 했을 때의 알림(파이썬 `compose.empty`).
     pub const COMPOSE_EMPTY: &'static str = "(빈 내용 — 투입할 것이 없습니다)";
+
+    /// 작성창 적용 뒤 재긁기가 기한까지 기대 글과 안 맞았을 때의 알림(파이썬
+    /// `compose.verify_failed` · pytmux-854).
+    pub const COMPOSE_VERIFY_FAILED: &'static str =
+        "작성창 적용 확인 실패 — 프롬프트가 작성한 글과 다릅니다(esc Ins 로 다시 고치세요)";
 }
 
 /// 키 하나를 화면이 어떻게 처리했나.

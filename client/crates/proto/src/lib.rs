@@ -50,6 +50,8 @@ pub mod notify;
 pub mod palette;
 pub mod selection;
 pub mod prompt_box;
+/// 프롬프트 «통째 대체» 바이트와 재긁기 판정 — 정본 `promptreplace.py` 한 벌(pytmux-854).
+pub mod prompt_replace;
 /// Claude 패널의 프롬프트 바(고정 · 미리보기) 규칙 한 벌(pytmux-587).
 pub mod prompt_bar;
 /// 스펙 화면 줄의 **의미 태그 → 색**(pytmux-11·12 A).

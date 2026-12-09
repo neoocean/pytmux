@@ -1,0 +1,137 @@
+{
+ "_comment": "python3 scripts/gen_prompt_replace_fixture.py 로 생성. 원천은 언어 중립 스펙 pytmuxlib/spec/prompt_replace.json 이고, 정본 promptreplace.py 가 그 사례를 그대로 내는지는 정본 쪽 시험이 잰다.",
+ "ctrl_e": 5,
+ "ctrl_u": 21,
+ "del": 127,
+ "kills_per_line": 2,
+ "kills_extra": 1,
+ "max_kills": 512,
+ "verify_deadline_ms": 2000,
+ "paste_placeholder": "[Pasted text #",
+ "ws": " \t\u00a0",
+ "clear_cases": [
+  {
+   "old": "",
+   "hex": ""
+  },
+  {
+   "old": "abc",
+   "hex": "051515157f7f7f"
+  },
+  {
+   "old": "hello world",
+   "hex": "051515157f7f7f7f7f7f7f7f7f7f7f"
+  },
+  {
+   "old": "한글넷",
+   "hex": "051515157f7f7f"
+  },
+  {
+   "old": "a\nb",
+   "hex": "0515151515157f7f7f"
+  },
+  {
+   "old": "첫 줄\n\n셋째 줄",
+   "hex": "05151515151515157f7f7f7f7f7f7f7f7f"
+  },
+  {
+   "old": "끝 줄바꿈\n",
+   "hex": "0515151515157f7f7f7f7f7f"
+  },
+  {
+   "old": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n",
+   "hex": "0515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515151515157f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f"
+  },
+  {
+   "old": "😀 이모지",
+   "hex": "051515157f7f7f7f7f"
+  }
+ ],
+ "verdict_cases": [
+  {
+   "expected": "x",
+   "scraped": null,
+   "verdict": "unknown"
+  },
+  {
+   "expected": "",
+   "scraped": "",
+   "verdict": "ok"
+  },
+  {
+   "expected": "hi",
+   "scraped": "hi",
+   "verdict": "ok"
+  },
+  {
+   "expected": "hi",
+   "scraped": "hi  ",
+   "verdict": "ok"
+  },
+  {
+   "expected": "hi",
+   "scraped": "hi\u00a0",
+   "verdict": "ok"
+  },
+  {
+   "expected": "a\nb",
+   "scraped": "a \nb\n",
+   "verdict": "ok"
+  },
+  {
+   "expected": "a\nb",
+   "scraped": "a\r\nb",
+   "verdict": "ok"
+  },
+  {
+   "expected": "  lead",
+   "scraped": "lead",
+   "verdict": "ok"
+  },
+  {
+   "expected": "new",
+   "scraped": "new world",
+   "verdict": "pending"
+  },
+  {
+   "expected": "new",
+   "scraped": "",
+   "verdict": "pending"
+  },
+  {
+   "expected": "",
+   "scraped": "old",
+   "verdict": "pending"
+  },
+  {
+   "expected": "X",
+   "scraped": "X\nb",
+   "verdict": "pending"
+  },
+  {
+   "expected": "long",
+   "scraped": "[Pasted text #1 +40 lines]",
+   "verdict": "unknown"
+  },
+  {
+   "expected": "[Pasted text #1 +2 lines]",
+   "scraped": "[Pasted text #1 +2 lines]",
+   "verdict": "ok"
+  },
+  {
+   "expected": "[Pasted text #1 +2 lines]",
+   "scraped": "[Pasted text #2 +9 lines]",
+   "verdict": "pending"
+  },
+  {
+   "expected": "tab\t",
+   "scraped": "tab",
+   "verdict": "ok"
+  },
+  {
+   "expected": "가나",
+   "scraped": "가나\u3000",
+   "verdict": "pending"
+  }
+ ]
+}

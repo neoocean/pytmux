@@ -826,3 +826,221 @@ async def test_esc_colon_opens_command_over_open_compose():
         assert scr in app.screen_stack, "작성창이 스택에 남아 있어야(돌아갈 수 있게)"
         assert scr._esc_mode is False                     # : 처리하며 모드 해제
     await _with_app(body)
+
+
+# ---- 통째 대체(pytmux-854): 커서가 끝이 아니어도 프롬프트를 통째로 바꾼다 ----
+
+class _FakeClaudeInput:
+    """Claude Code 입력칸의 줄 편집 규칙을 흉내 내는 가짜(실 Claude 를 안 띄운다).
+
+    `Ctrl+E` = 그 논리 줄 끝 · `Ctrl+U` = 줄 처음까지 지움(줄 처음이면 앞 줄바꿈 하나) ·
+    `DEL` = 앞 글자 하나 · 나머지 = 끼워 넣기. 근거 = 타당성 검토 §5.4 의 키 표(Claude
+    문서 interactive-mode §Text editing). ⚠ 실 Claude 의 판별 동작은 여기서 못 잰다."""
+
+    def __init__(self, text, cursor):
+        self.text, self.cur = text, cursor
+
+    def feed(self, data):
+        for ch in data.decode("utf-8"):
+            t, c = self.text, self.cur
+            if ch == "\x05":
+                nl = t.find("\n", c)
+                self.cur = len(t) if nl < 0 else nl
+            elif ch == "\x15":
+                if c > 0 and t[c - 1] == "\n":
+                    self.text, self.cur = t[:c - 1] + t[c:], c - 1
+                else:
+                    start = t.rfind("\n", 0, c) + 1
+                    self.text, self.cur = t[:start] + t[c:], start
+            elif ch == "\x7f":
+                if c > 0:
+                    self.text, self.cur = t[:c - 1] + t[c:], c - 1
+            else:
+                self.text, self.cur = t[:c] + ch + t[c:], c + 1
+        return self
+
+    def paste(self, s):
+        return self.feed(s.encode("utf-8"))
+
+
+def test_prompt_replace_bytes_are_ctrl_e_then_ctrl_u_then_backspaces():
+    """바이트 골든 — `Ctrl+E` · `Ctrl+U`×(2·줄 수+1) · `DEL`×글자 수(GUI 픽스처와 같은 규칙)."""
+    from pytmuxlib import promptreplace as pr
+    assert pr.clear_bytes("") == b""
+    assert pr.clear_bytes("abc") == b"\x05" + b"\x15" * 3 + b"\x7f" * 3
+    assert pr.clear_bytes("한글") == b"\x05" + b"\x15" * 3 + b"\x7f" * 2   # 글자 수(바이트 아님)
+    assert pr.clear_bytes("a\nb") == b"\x05" + b"\x15" * 5 + b"\x7f" * 3
+    assert pr.kill_count("\n" * 10000) == pr.MAX_KILLS                   # 상한
+
+
+def test_prompt_replace_clears_text_after_a_mid_line_cursor():
+    """★ pytmux-854 본문: 커서를 ← 로 옮겨 둔 채 적용하면 종전 `DEL`×글자 수는 커서
+    **뒤** 글을 남겼다. 새 차례는 끝으로 옮긴 뒤 지우므로 잔여가 없다."""
+    from pytmuxlib import promptreplace as pr
+    old = "hello world"
+    # 종전 방식 — 잔여가 남는다(결함 재현 · 대조군).
+    legacy = _FakeClaudeInput(old, 5).feed(b"\x7f" * len(old)).paste("new")
+    assert legacy.text == "new world", legacy.text
+    # 새 방식 — 커서가 어디 있든.
+    for cur in range(len(old) + 1):
+        f = _FakeClaudeInput(old, cur).feed(pr.clear_bytes(old))
+        assert f.text == "", (cur, f.text)
+        assert f.paste("new").text == "new"
+    # 한글 · 여러 줄(커서가 마지막 줄 가운데).
+    f = _FakeClaudeInput("가나 다라", 1).feed(pr.clear_bytes("가나 다라")).paste("마")
+    assert f.text == "마", f.text
+    multi = "첫 줄\n\n셋째 줄 끝"
+    f = _FakeClaudeInput(multi, multi.index("줄 끝")).feed(pr.clear_bytes(multi))
+    assert f.text == "", repr(f.text)
+
+
+def test_prompt_replace_leaves_lines_below_an_upper_cursor_and_verify_sees_it():
+    """알려진 한계(문서화): 커서가 여러 줄 입력의 **앞 줄**에 있으면 `Ctrl+E` 는 그 줄
+    끝까지만 간다 — 아래 줄이 남는다. 그 자리는 재긁기 확인이 «다르다»로 잡는다."""
+    from pytmuxlib import promptreplace as pr
+    multi = "a\nb\nc"
+    f = _FakeClaudeInput(multi, 0).feed(pr.clear_bytes(multi)).paste("X")
+    assert f.text != "X"
+    assert pr.verdict("X", f.text) == pr.PENDING
+
+
+def test_prompt_replace_verdict():
+    from pytmuxlib import promptreplace as pr
+    assert pr.verdict("x", None) == pr.UNKNOWN
+    assert pr.verdict("hi", "hi  ") == pr.OK                  # 줄 끝 공백 무시
+    assert pr.verdict("a\nb", "a \nb\n") == pr.OK
+    assert pr.verdict("", "") == pr.OK
+    assert pr.verdict("new", "new world") == pr.PENDING
+    assert pr.verdict("long", "[Pasted text #1 +40 lines]") == pr.UNKNOWN
+
+
+def _claude_prompt_screen(app, pid, text, cx=None):
+    """활성 패널을 Claude 패널로 두고 현행 UI 입력박스에 ``text`` 가 들어 있는 화면을 심는다."""
+    rows = [[("⏺ 이전 출력", {})],
+            [(" ──────────────────────────", {})]]
+    for i, line in enumerate(text.split("\n")):
+        rows.append([((" ❯\xa0" if i == 0 else "   ") + line, {})])
+    cy = len(rows) - 1
+    rows.append([(" ──────────────────────────", {})])
+    app.pane_content = {pid: (rows, (3 if cx is None else cx, cy))}
+    app.pane_wrap = {pid: set()}
+    app.pane_claude = {pid: {"id": pid, "claude": "idle"}}
+
+
+async def test_compose_apply_on_claude_pane_sends_replace_bytes_and_verifies():
+    """작성창 적용(Claude 패널) — 통째 대체 바이트가 먼저, 그다음 paste. 그리고 재긁기
+    확인이 걸린다: 화면이 기대 글이면 조용히 끝나고, 기한이 지나도 다르면 **한 번** 알린다."""
+    import time as _t
+    from textual.widgets import TextArea as _TA
+    from pytmuxlib import i18n, promptreplace as pr
+
+    async def body(app, pilot, srv):
+        sent_in, sent_cmd, msgs = [], [], []
+        app.send_input = lambda d: sent_in.append(d)
+        app.send_cmd = lambda action, **kw: sent_cmd.append((action, kw))
+        app.display_message = lambda t, *a, **kw: msgs.append(t)
+        pid = app.layout.get("active")
+        _claude_prompt_screen(app, pid, "hello world", cx=8)   # 커서가 줄 가운데
+        app.open_compose()
+        await _wait_compose(pilot, app)
+        ta = app.screen_stack[-1].query_one(_TA)
+        assert ta.text == "hello world", repr(ta.text)
+        ta.text = "new text"
+        await pilot.press("ctrl+s")
+        await wait_until(pilot, lambda: sent_cmd)
+        assert sent_in == [pr.clear_bytes("hello world")], sent_in
+        assert sent_in[0].startswith(b"\x05"), "끝으로 옮기기(Ctrl+E)가 빠졌다"
+        assert ("paste", {"text": "new text"}) in sent_cmd, sent_cmd
+        # 화면이 아직 옛 글 → 기다린다(알리지 않는다).
+        assert app._prompt_verify_tick() == pr.PENDING
+        assert msgs == []
+        # 화면이 기대 글로 따라왔다 → 조용히 끝.
+        _claude_prompt_screen(app, pid, "new text")
+        assert app._prompt_verify_tick() == pr.OK
+        assert app._prompt_verify is None and msgs == []
+
+        # 두 번째 — 잔여가 남은 화면이 기한을 넘기면 한 번 알린다.
+        _claude_prompt_screen(app, pid, "a\nb")
+        app._prompt_replace(pid, "X")
+        _claude_prompt_screen(app, pid, "X\nb")
+        assert app._prompt_verify_tick(now=0.0) == pr.PENDING   # 기한 전
+        assert app._prompt_verify_tick(now=_t.monotonic() + 60) == "mismatch"
+        assert msgs == [i18n.t("compose.verify_failed")], msgs
+        assert app._prompt_verify_tick(now=_t.monotonic() + 120) is None   # 되풀이 없음
+        assert msgs == [i18n.t("compose.verify_failed")]
+    await _with_app(body)
+
+
+async def test_compose_apply_emptied_on_claude_pane_clears_and_verifies_empty():
+    """pytmux-712 유지: 작성창을 다 비우고 적용하면 붙이지 않고 비우기만 한다 + 빈 알림."""
+    from textual.widgets import TextArea as _TA
+    from pytmuxlib import i18n, promptreplace as pr
+
+    async def body(app, pilot, srv):
+        sent_in, sent_cmd, msgs = [], [], []
+        app.send_input = lambda d: sent_in.append(d)
+        app.send_cmd = lambda action, **kw: sent_cmd.append((action, kw))
+        app.display_message = lambda t, *a, **kw: msgs.append(t)
+        pid = app.layout.get("active")
+        _claude_prompt_screen(app, pid, "한글넷")
+        app.open_compose()
+        await _wait_compose(pilot, app)
+        app.screen_stack[-1].query_one(_TA).text = ""
+        await pilot.press("ctrl+s")
+        await wait_until(pilot, lambda: sent_in)
+        assert sent_in == [pr.clear_bytes("한글넷")], sent_in
+        assert not [c for c in sent_cmd if c[0] == "paste"], sent_cmd
+        assert i18n.t("compose.empty") in msgs, msgs
+        _claude_prompt_screen(app, pid, "")
+        assert app._prompt_verify_tick() == pr.OK
+    await _with_app(body)
+
+
+async def test_user_input_after_apply_withdraws_the_verify():
+    """적용 직후 사용자가 패널에 친 키(Enter 제출 등)는 확인을 거둔다 — 비워진 입력칸을
+    «잔여»로 알리는 거짓 경보를 막는다."""
+    import time as _t
+
+    async def body(app, pilot, srv):
+        app.send_input = lambda d: None
+        app.send_cmd = lambda action, **kw: None
+        msgs = []
+        app.display_message = lambda t, *a, **kw: msgs.append(t)
+        pid = app.layout.get("active")
+        _claude_prompt_screen(app, pid, "old")
+        app._prompt_replace(pid, "new")
+        assert app._prompt_verify is not None
+        app._compose_track_input(pid, b"\r")
+        assert app._prompt_verify is None
+        assert app._prompt_verify_tick(now=_t.monotonic() + 60) is None
+        assert msgs == []
+    await _with_app(body)
+
+
+async def test_shell_pane_keeps_legacy_backspaces_without_verify():
+    """긁을 수 없는 패널(셸 · 추적치 폴백)은 종전 그대로 `DEL`×글자 수 — 셸 줄 편집기가
+    `Ctrl+E`/`Ctrl+U` 를 같은 뜻으로 받는다는 보장이 없다. 잴 화면도 없어 확인도 안 건다."""
+    async def body(app, pilot, srv):
+        sent_in = []
+        app.send_input = lambda d: sent_in.append(d)
+        app.send_cmd = lambda action, **kw: None
+        pid = app.layout.get("active")
+        app._prompt_buf = {pid: "ls -la"}
+        app._prompt_replace(pid, "pwd")
+        assert sent_in == [b"\x7f" * 6], sent_in
+        assert app._prompt_verify is None
+    await _with_app(body)
+
+
+def test_prompt_replace_canon_equals_spec():
+    """정본 `promptreplace` 가 언어 중립 스펙(`pytmuxlib/spec/prompt_replace.json`)의 사례를
+    **실제로 돌려** 그대로 내는가 — GUI 는 같은 사례를 픽스처로 받아 자기를 잰다(pytmux-779 의 길).
+    이 시험이 없으면 정본의 규칙이 바뀌어도 스펙(=GUI 의 기준)은 낡은 채 초록이다."""
+    from pytmuxlib import promptreplace as pr
+    spec = pr.SPEC
+    assert spec["clear_cases"] and spec["verdict_cases"], "스펙 사례가 비었다"
+    for case in spec["clear_cases"]:
+        assert pr.clear_bytes(case["old"]).hex() == case["hex"], case
+    for case in spec["verdict_cases"]:
+        assert pr.verdict(case["expected"], case["scraped"]) == case["verdict"], case
+    assert {c["verdict"] for c in spec["verdict_cases"]} == {pr.OK, pr.PENDING, pr.UNKNOWN}

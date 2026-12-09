@@ -6145,15 +6145,138 @@ fn the_gui_clears_the_prompt_before_pasting_and_counts_characters() {
             (Key::Enter, Mods::NONE),
         ],
     );
-    // 인계된 글은 "한글넷"(3자) → 백스페이스 3개가 **먼저**, 그다음 paste.
+    // 인계된 글은 "한글넷"(3자 · 한 줄) → 통째 대체(pytmux-854)가 **먼저**, 그다음 paste:
+    // `Ctrl+E` · `Ctrl+U`×3(2·1줄+1) · 백스페이스 3개(글자 수 — 바이트 아님).
     assert_eq!(
         out,
         vec![
-            Outgoing::Input(vec![0x7f, 0x7f, 0x7f]),
+            Outgoing::Input(vec![0x05, 0x15, 0x15, 0x15, 0x7f, 0x7f, 0x7f]),
             Outgoing::Command(Command::Paste { text: "한글넷x".to_owned() }),
         ],
         "실제: {out:?}"
     );
+}
+
+/// 같은 Claude 화면인데 입력칸 글과 **커서 자리**를 고른다(통째 대체 시험용 · pytmux-854).
+fn claude_screen(lines: &[&str], cursor_x: u16) -> ServerMessage {
+    let mut rows = vec![serde_json::json!([["────────", {}]])];
+    for (i, line) in lines.iter().enumerate() {
+        let mark = if i == 0 { "❯ " } else { "  " };
+        rows.push(serde_json::json!([[format!("{mark}{line}"), {}]]));
+    }
+    let cursor_y = lines.len();
+    rows.push(serde_json::json!([["────────", {}]]));
+    serde_json::from_value(serde_json::json!({
+        "t": "screen", "pane": 1, "rows": rows,
+        "cursor": [cursor_x, cursor_y], "wrap": [], "top": 0
+    }))
+    .unwrap()
+}
+
+fn claude_pane_with(lines: &[&str], cursor_x: u16) -> Vec<ServerMessage> {
+    let mut msgs = claude_pane_messages();
+    msgs.pop();
+    msgs.push(claude_screen(lines, cursor_x));
+    msgs
+}
+
+/// ★ pytmux-854: 커서를 줄 **가운데**에 둔 채 적용해도 커서 뒤 글이 안 남게 — 끝으로
+/// 옮기고(`Ctrl+E`) 지운다. 바이트는 정본과 한 벌(`proto::prompt_replace` · 픽스처 대조).
+#[test]
+fn a_mid_line_cursor_is_moved_to_the_end_before_clearing() {
+    let out = sent_after(
+        claude_pane_with(&["hello world"], 5),
+        &[
+            (Key::Escape, Mods::NONE),
+            (Key::Insert, Mods::NONE),
+            (Key::Char('!'), Mods::NONE),
+            (Key::Enter, Mods::NONE),
+        ],
+    );
+    let mut want = vec![0x05];
+    want.extend([0x15; 3]);
+    want.extend([0x7f; 11]);
+    assert_eq!(
+        out,
+        vec![
+            Outgoing::Input(want),
+            Outgoing::Command(Command::Paste { text: "hello world!".to_owned() }),
+        ],
+        "실제: {out:?}"
+    );
+}
+
+/// 여러 줄 입력은 줄마다 `Ctrl+U` 가 더 든다(줄 처음에서 한 번 더 = 앞 줄바꿈).
+#[test]
+fn a_multiline_prompt_gets_two_kills_per_line() {
+    let out = sent_after(
+        claude_pane_with(&["ab", "cd"], 3),
+        &[(Key::Escape, Mods::NONE), (Key::Insert, Mods::NONE), (Key::Enter, Mods::NONE)],
+    );
+    let mut want = vec![0x05];
+    want.extend([0x15; 5]);
+    want.extend([0x7f; 5]);
+    assert_eq!(out.first(), Some(&Outgoing::Input(want)), "실제: {out:?}");
+}
+
+/// 적용한 뒤 **재긁기로 확인**한다 — 화면이 기대 글로 따라오면 조용히 거두고, 기한이 지나도
+/// 다르면 한 번 알리고 거둔다(되풀이 없음). 정본 `_prompt_verify_tick` 과 같은 규칙.
+#[test]
+fn the_apply_is_verified_by_rescraping_and_a_residue_is_reported_once() {
+    let (mut view, tx, _sent) = harness();
+    for msg in claude_pane_with(&["hello world"], 5) {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    let apply = |view: &mut SessionView| {
+        for key in [Key::Escape, Key::Insert, Key::Char('!'), Key::Enter] {
+            view.handle_key(key, Mods::NONE);
+            view.pump_headless();
+        }
+    };
+    let failed = t(base::screens::Screen::COMPOSE_VERIFY_FAILED);
+    let said = |view: &SessionView| {
+        view.state.notices().filter(|n| n.text == failed).count()
+    };
+
+    // ① 화면이 아직 옛 글 → 기다린다.
+    apply(&mut view);
+    assert_eq!(view.tick_prompt_verify(Instant::now()), Some(PromptCheck::Pending));
+    // ② 화면이 기대 글로 따라왔다 → 펌프가 조용히 거둔다.
+    tx.send(LinkEvent::Message(Box::new(claude_screen(&["hello world!"], 14)))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.tick_prompt_verify(Instant::now()), None, "확인을 안 거뒀다");
+    assert_eq!(said(&view), 0);
+
+    // ③ 다시 적용 — 이번엔 잔여가 남은 화면이 기한을 넘긴다 → 한 번 알린다.
+    apply(&mut view);
+    tx.send(LinkEvent::Message(Box::new(claude_screen(&["hello world!!", "tail"], 3)))).unwrap();
+    view.pump_headless();
+    let late = Instant::now() + proto::prompt_replace::VERIFY_DEADLINE + Duration::from_secs(1);
+    assert_eq!(view.tick_prompt_verify(late), Some(PromptCheck::Mismatch));
+    assert_eq!(said(&view), 1);
+    assert_eq!(view.tick_prompt_verify(late), None, "되풀이하면 안 된다");
+    assert_eq!(said(&view), 1);
+}
+
+/// 적용 직후 사용자가 패널에 친 키(Enter 제출 등)는 확인을 거둔다 — 비워진 입력칸을 «잔여»로
+/// 알리는 거짓 경보를 막는다(정본 `_compose_track_input`).
+#[test]
+fn a_user_key_after_the_apply_withdraws_the_verify() {
+    let (mut view, tx, _sent) = harness();
+    for msg in claude_pane_with(&["old"], 5) {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    // 글을 바꿔 적용한다 — 안 바꾸면 화면이 이미 기대 글이라 첫 펌프가 «같다»로 거둔다.
+    for key in [Key::Escape, Key::Insert, Key::Char('!'), Key::Enter] {
+        view.handle_key(key, Mods::NONE);
+        view.pump_headless();
+    }
+    assert!(view.prompt_verify.is_some(), "확인이 안 걸렸다");
+    view.handle_key(Key::Enter, Mods::NONE);
+    let late = Instant::now() + Duration::from_secs(60);
+    assert_eq!(view.tick_prompt_verify(late), None);
 }
 
 /// pytmux-712: 작성창에서 글을 **다 지우고** Enter 하면 프롬프트를 비운다(붙여넣기는 없다) —
@@ -6172,7 +6295,12 @@ fn an_emptied_compose_clears_the_prompt_without_pasting() {
             (Key::Enter, Mods::NONE),
         ],
     );
-    assert_eq!(out, vec![Outgoing::Input(vec![0x7f, 0x7f, 0x7f])], "실제: {out:?}");
+    // 비우기는 통째 대체 바이트(pytmux-854) — 붙여넣기는 없다.
+    assert_eq!(
+        out,
+        vec![Outgoing::Input(vec![0x05, 0x15, 0x15, 0x15, 0x7f, 0x7f, 0x7f])],
+        "실제: {out:?}"
+    );
 }
 
 #[test]

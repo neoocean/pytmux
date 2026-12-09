@@ -1,0 +1,97 @@
+//! 교차구현 적합성 — 프롬프트 «통째 대체»(pytmux-854)가 **파이썬 정본과 바이트 하나까지 같은가**.
+//!
+//! 원천은 언어 중립 스펙 `pytmuxlib/spec/prompt_replace.json` 이다. 정본 `promptreplace.py` 는
+//! 상수를 그 파일에서 읽고, 그 사례를 그대로 내는지는 정본 쪽 시험
+//! (`tests/test_compose_prompt.py::test_prompt_replace_canon_equals_spec`)이 잰다. 이쪽은
+//! `scripts/gen_prompt_replace_fixture.py` 가 옮긴 픽스처로 **우리**를 잰다 — 두 자가 같은
+//! 사례를 물므로 정본 == 스펙 == 우리.
+//!
+//! 두 클라가 같은 프롬프트에 다른 바이트를 보내면 GUI 에서만 잔여가 남거나(줄 수 규칙이
+//! 갈렸다) 거짓 경보가 뜬다(공백 무시 집합이 갈렸다) — 둘 다 라이브 전까지 안 보인다.
+
+use std::time::Duration;
+
+use proto::prompt_replace as pr;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Fixture {
+    ctrl_e: u8,
+    ctrl_u: u8,
+    del: u8,
+    kills_per_line: usize,
+    kills_extra: usize,
+    max_kills: usize,
+    verify_deadline_ms: u64,
+    paste_placeholder: String,
+    ws: String,
+    clear_cases: Vec<ClearCase>,
+    verdict_cases: Vec<VerdictCase>,
+}
+
+#[derive(Deserialize)]
+struct ClearCase {
+    old: String,
+    hex: String,
+}
+
+#[derive(Deserialize)]
+struct VerdictCase {
+    expected: String,
+    scraped: Option<String>,
+    verdict: String,
+}
+
+fn fixture() -> Fixture {
+    serde_json::from_str(include_str!("fixtures/prompt_replace.json"))
+        .expect("픽스처를 읽을 수 없다 — scripts/gen_prompt_replace_fixture.py 로 다시 뽑을 것")
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[test]
+fn the_constants_match_the_spec() {
+    let f = fixture();
+    assert_eq!((pr::CTRL_E, pr::CTRL_U, pr::DEL), (f.ctrl_e, f.ctrl_u, f.del));
+    assert_eq!((pr::KILLS_PER_LINE, pr::KILLS_EXTRA), (f.kills_per_line, f.kills_extra));
+    assert_eq!(pr::MAX_KILLS, f.max_kills);
+    assert_eq!(pr::VERIFY_DEADLINE, Duration::from_millis(f.verify_deadline_ms));
+    assert_eq!(pr::PASTE_PLACEHOLDER, f.paste_placeholder);
+    assert_eq!(pr::WS.iter().collect::<String>(), f.ws);
+}
+
+#[test]
+fn every_clear_case_matches_the_spec() {
+    let cases = fixture().clear_cases;
+    assert!(!cases.is_empty(), "픽스처가 비었다 — 빈 결과는 통과가 아니다");
+    let wrong: Vec<String> = cases
+        .iter()
+        .filter_map(|c| {
+            let got = hex(&pr::clear_bytes(&c.old));
+            (got != c.hex).then(|| format!("{:?}\n     정본: {}\n     우리: {got}", c.old, c.hex))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "정본과 다른 바이트 {}개:\n  - {}", wrong.len(), wrong.join("\n  - "));
+}
+
+#[test]
+fn every_verdict_case_matches_the_spec() {
+    let cases = fixture().verdict_cases;
+    assert!(!cases.is_empty(), "픽스처가 비었다 — 빈 결과는 통과가 아니다");
+    // 세 판정이 다 표본에 있어야 한다 — 한쪽만 있으면 그 갈래는 안 잰 것이다.
+    for name in ["ok", "pending", "unknown"] {
+        assert!(cases.iter().any(|c| c.verdict == name), "표본에 `{name}` 이 없다");
+    }
+    let wrong: Vec<String> = cases
+        .iter()
+        .filter_map(|c| {
+            let got = pr::verdict(&c.expected, c.scraped.as_deref()).name();
+            (got != c.verdict).then(|| {
+                format!("{:?} / {:?}\n     정본: {}\n     우리: {got}", c.expected, c.scraped, c.verdict)
+            })
+        })
+        .collect();
+    assert!(wrong.is_empty(), "정본과 다른 판정 {}개:\n  - {}", wrong.len(), wrong.join("\n  - "));
+}
