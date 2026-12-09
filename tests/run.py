@@ -494,6 +494,43 @@ class Reporter:
             self.fp = None
 
 
+# ── GitHub Actions 주석(pytmux-838) ────────────────────────────────────────────
+# 공개 저장소의 CI 에서 **로그 없이도 읽히는 것은 주석(annotation)뿐이다** — 잡 로그와
+# 아티팩트는 인증이 있어야 받히지만 `check-runs/<id>/annotations` 는 무인증 공개 API 다.
+# 종전에는 실패 셀의 주석이 「Process completed with exit code 1」 하나라, windows 3.11
+# 「Security E2E」 가 2026-12-06 부터 열한 번 붉었는데도 **어느 시험인지**를 아무도 못 봤다.
+# 그래서 GHA 아래에서는 실패·재시도·절단을 `::error`/`::warning` 줄로도 찍는다 —
+# 그 줄이 곧 공개 주석이 된다. GHA 밖(`GITHUB_ACTIONS` 미설정)에서는 아무것도 안 한다.
+# ⚠ GitHub 은 스텝당 error·warning 을 각 10건까지만 주석으로 올린다 — 그 이상은 로그에만 남는다.
+_GHA_MSG_MAX = 3000
+
+
+def _gha_escape(s, prop=False):
+    """워크플로 명령 이스케이프(GitHub `toolkit/core` 의 escapeData/escapeProperty 와 같은 규칙)."""
+    s = str(s).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    if prop:
+        s = s.replace(":", "%3A").replace(",", "%2C")
+    return s
+
+
+def gha_annotate(level, title, msg, out=print):
+    """GHA 아래에서만 `::<level> title=…::…` 한 줄을 찍는다. 메시지는 **꼬리**를 남긴다 —
+    트레이스백은 끝(어서션·예외 줄)이 정보다."""
+    if os.environ.get("GITHUB_ACTIONS") != "true" or _ADJUDICATING:
+        # 재판정 자식의 출력은 부모가 붙잡아 제 주석(실패 절 꼬리)에 싣는다 — 자식까지 찍으면
+        # 같은 실패가 주석 두 건이 돼 스텝당 10건 상한을 먹는다.
+        return
+    msg = str(msg).strip()
+    if len(msg) > _GHA_MSG_MAX:
+        msg = "…" + msg[-_GHA_MSG_MAX:]
+    out(f"::{level} title={_gha_escape(title, prop=True)}::{_gha_escape(msg)}")
+
+
+def _tail(text, n=40):
+    lines = str(text or "").rstrip().splitlines()
+    return "\n".join(lines[-n:])
+
+
 def report_summary(path, out=print):
     """리포트 파일만으로 회계를 복원한다(러너가 죽어 요약을 못 찍은 run 용).
 
@@ -556,6 +593,11 @@ def report_summary(path, out=print):
         if fatal:
             out(f"  ☠ 치명 시그널 {fatal.get('signal')} 수신 "
                 f"(진행중: {fatal.get('label')})")
+        # 절단은 러너가 제 손으로 주석을 못 남긴 경우다 — 복원하는 이쪽이 대신 남긴다(pytmux-838).
+        gha_annotate("error", f"절단된 run · {os.path.basename(path)}",
+                     f"물려 있던 테스트: {inflight or '?'} · 마지막 import: "
+                     f"{last_import or '?'} · 마지막으로 끝난 테스트: {done or '?'}"
+                     + (f" · 치명 시그널 {fatal.get('signal')}" if fatal else ""), out=out)
         return 1
     out(f"  완주: {summary.get('passed')} passed, {summary.get('failed')} failed, "
         f"{summary.get('skipped')} skipped, {summary.get('flaky')} flaky")
@@ -649,6 +691,8 @@ def main(argv):
             failed += 1
             failures.append((f"{modname} (import)", e, traceback.format_exc()))
             print(f"  FAIL  {modname} (import): {e}")
+            gha_annotate("error", f"FAIL {modname} (import)",
+                         f"{e}\n{_tail(traceback.format_exc())}")
             rep.emit("result", label=f"{modname} (import)", status="fail",
                      reason=str(e))
             _disarm()
@@ -728,6 +772,10 @@ def main(argv):
                 if attempt == TEST_RETRIES or (hung and n_hung > TEST_TIMEOUT_RETRIES):
                     break
                 print(f"  retry {label} (시도 {attempt + 1} 실패: {last_exc})")
+                # 재시도는 **통과한 셀에서도** 남긴다 — 간헐 실패는 대개 다른 셀에서 먼저
+                # 재시도로 숨어 있다(pytmux-838: windows 3.11 만 붉고 3.12·3.13 은 초록이었다).
+                gha_annotate("warning", f"retry {label} (시도 {attempt + 1})",
+                             f"{last_exc}\n{_tail(last_tb, 25)}")
                 # ★ 그 시도의 실패 사유를 **리포트에도** 남긴다(pytmux-505). 재시도로
                 #   통과한 건(flaky)은 `result` 줄에 사유가 없어서, 간헐 실패의 유일한
                 #   증거(예: longrun 이 싣는 「자란 종류 상위」)가 화면 출력과 함께 사라졌다 —
@@ -754,7 +802,10 @@ def main(argv):
                         "재시도가 덮은 결정론적 실패 — 깨끗한 프로세스에서 다시 재니 "
                         "실패했다(시도들은 한 프로세스를 공유해 서로 독립이 아니다). "
                         "재판정을 끄려면 PYTMUX_TEST_ADJUDICATE=off")
-                    last_tb = ""
+                    # 깨끗한 프로세스의 실패 출력을 버리지 않는다(pytmux-838) — 종전엔
+                    # 여기서 `last_tb = ""` 라, 재판정으로 확정된 실패는 **무엇이 넘어졌는지**
+                    # 가 화면에서도 리포트에서도 사라졌다(남는 건 위의 일반 문구뿐).
+                    last_tb = "재판정(새 프로세스) 출력 꼬리:\n" + _tail(detail, 60)
                     hung = False
                     print(f"        ↳ 재판정: 새 프로세스에서 **실패** — "
                           f"FLAKY 가 아니라 실패다")
@@ -777,6 +828,8 @@ def main(argv):
                 failures.append((label, last_exc, last_tb))
                 tag = "TIMEOUT" if hung else "FAIL"
                 print(f"  {tag}  {label}: {last_exc}")
+                gha_annotate("error", f"{tag} {label}",
+                             f"{last_exc}\n{_tail(last_tb)}")
                 rep.emit("result", label=label,
                          status="timeout" if hung else "fail",
                          secs=secs, attempts=attempts, reason=str(last_exc))

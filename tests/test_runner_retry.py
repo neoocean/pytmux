@@ -141,3 +141,41 @@ async def test_a_retried_attempt_leaves_its_reason_in_the_report(tmp_path=None):
     assert all(r.get("label") and r.get("attempt") >= 1 for r in retries), retries
     assert any(r.get("reason") for r in retries), retries
 
+
+# ── GHA 주석(pytmux-838) ──────────────────────────────────────────────────────
+# windows 3.11 「Security E2E」 가 열한 번 붉었는데 공개 주석은 「exit code 1」 뿐이라 어느
+# 시험인지 아무도 못 봤다. 러너가 GHA 아래에서 실패·재시도를 `::error`/`::warning` 줄로도
+# 찍는지를 **진짜 러너로** 잰다(헬퍼만 재면 호출을 지워도 초록이다 — CLAUDE.md §호출부까지).
+
+
+async def test_under_gha_the_runner_names_the_failure_in_annotations():
+    out = _run_control(GITHUB_ACTIONS="true")
+    assert "::error title=FAIL test_runner_retry_control." in out, (
+        f"확정 실패가 GHA 주석(::error)으로 안 찍혔다:\n{out}")
+    assert "::warning title=retry test_runner_retry_control." in out, (
+        f"재시도가 GHA 주석(::warning)으로 안 찍혔다 — 통과한 셀의 간헐 실패가 숨는다:\n{out}")
+    # 주석 본문은 한 줄이어야 한다(줄바꿈은 %0A) — 아니면 GitHub 이 첫 줄만 주석으로 삼는다.
+    err = next(ln for ln in out.splitlines() if ln.startswith("::error title=FAIL"))
+    assert "%0A" in err and "AssertionError" in err, (
+        f"주석에 트레이스백 꼬리가 안 실렸다(또는 이스케이프 안 됨): {err[:400]}")
+
+
+async def test_the_adjudicated_failure_keeps_the_clean_process_traceback():
+    """재판정이 뒤집은 실패는 **깨끗한 프로세스가 본 트레이스백**을 남긴다(pytmux-838).
+
+    종전엔 `last_tb = ""` 라 화면 말미의 실패 절에 일반 문구만 남았다 — 재판정으로 확정된
+    실패가 정확히 「CI 에서만 넘어지는」 부류인데, 그 회차에서 무엇이 넘어졌는지가 사라졌다."""
+    out = _run_control()
+    assert _FLIPPED in out, f"재판정이 안 돌았다(전제):\n{out}"
+    marker = "재판정(새 프로세스) 출력 꼬리:"
+    assert marker in out, f"재판정 자식의 출력이 버려졌다:\n{out}"
+    after = out.split(marker, 1)[1]
+    assert "AssertionError" in after, (
+        f"재판정 자식의 트레이스백이 실패 절에 안 실렸다:\n{after[:2000]}")
+
+
+async def test_outside_gha_the_runner_prints_no_workflow_commands():
+    env = {"GITHUB_ACTIONS": ""}
+    out = _run_control(**env)
+    assert "::error" not in out and "::warning" not in out, (
+        f"GHA 밖에서 워크플로 명령을 찍었다:\n{out}")

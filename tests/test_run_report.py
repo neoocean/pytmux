@@ -180,3 +180,54 @@ async def test_the_runner_collects_plain_def_tests_too():
                 os.remove(p_)
             except OSError:
                 pass
+
+
+# ── GHA 주석(pytmux-838) ──────────────────────────────────────────────────────
+class _GhaEnv:
+    """`GITHUB_ACTIONS` 를 이 구간에만 세운다(전역 오염 금지)."""
+    def __init__(self, value):
+        self.value, self.saved = value, None
+
+    def __enter__(self):
+        self.saved = os.environ.get("GITHUB_ACTIONS")
+        if self.value is None:
+            os.environ.pop("GITHUB_ACTIONS", None)
+        else:
+            os.environ["GITHUB_ACTIONS"] = self.value
+
+    def __exit__(self, *_):
+        if self.saved is None:
+            os.environ.pop("GITHUB_ACTIONS", None)
+        else:
+            os.environ["GITHUB_ACTIONS"] = self.saved
+
+
+async def test_gha_annotation_is_one_escaped_line():
+    out = []
+    with _GhaEnv("true"):
+        runner.gha_annotate("error", "FAIL a.b: c,d", "100% boom\nline2\r\n", out=out.append)
+    assert out == ["::error title=FAIL a.b%3A c%2Cd::100%25 boom%0Aline2"], out
+    out.clear()
+    with _GhaEnv(None):
+        runner.gha_annotate("error", "t", "m", out=out.append)
+    assert out == [], f"GHA 밖에서 워크플로 명령을 찍었다: {out}"
+
+
+async def test_truncated_report_names_the_inflight_test_in_an_annotation():
+    """절단된 run 은 러너가 제 손으로 주석을 못 남긴다 — `--report` 가 대신 남긴다."""
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "r.jsonl")
+        with open(p, "w", encoding="utf-8") as fp:
+            fp.write(_lines(
+                {"kind": "import", "module": "test_a"},
+                {"kind": "begin", "label": "test_a.t1"},
+                {"kind": "result", "label": "test_a.t1", "status": "pass"},
+                {"kind": "begin", "label": "test_a.t2"}))
+        with _GhaEnv("true"):
+            rc, text = _summarize(p)
+        assert rc == 1, text
+        ann = [ln for ln in text.splitlines() if ln.startswith("::error ")]
+        assert ann and "test_a.t2" in ann[0], f"물려 있던 테스트가 주석에 없다:\n{text}"
+        with _GhaEnv(None):
+            rc, text = _summarize(p)
+        assert "::error" not in text, text

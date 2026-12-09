@@ -1362,3 +1362,31 @@ async def test_a_cancelled_worker_waits_for_its_in_flight_cycle_to_finish():
             pass
     assert finished, "바퀴가 끝나기 전에 워커가 끝났다"
     assert getattr(srv, "_token_sync_inflight", None) is None
+
+
+async def test_transport_defers_the_tls_context_to_the_first_send():
+    """`http_transport` 는 루프 위에서 불린다(`_client_for` · 워커 코루틴 안) — TLS 컨텍스트
+    (인증서 저장소 읽기 · Windows 실측 0.19초)는 **첫 `send`**(executor 스레드)로 미룬다
+    (pytmux-838 · blocking-on-loop 6회차). 루프 정지 자체는 test_redteam 의
+    `test_loop_alive_token_sync_client_for` 가 잰다 — 여기는 «언제 만드나» 의 계약이다."""
+    built = []
+
+    def spy():
+        built.append(1)
+        return real()
+
+    real = tokensync._ssl_context
+    with harness.patched(tokensync, _ssl_context=spy):
+        send = tokensync.http_transport("https://127.0.0.1:1")   # 아무도 안 듣는 포트
+        assert built == [], "http_transport 가 TLS 컨텍스트를 만들었다 — 루프 위에서 인증서를 읽는다"
+        try:
+            send("GET", "/v1/health")
+        except tokensync.SyncUnreachable:
+            pass
+        # 대조군 — 첫 send 에서는 만든다(안 그러면 위 단언은 스파이가 안 물린 공허 통과다).
+        assert built == [1], f"첫 send 가 TLS 컨텍스트를 안 만들었다: {built}"
+        try:
+            send("GET", "/v1/health")
+        except tokensync.SyncUnreachable:
+            pass
+        assert built == [1], f"send 마다 opener 를 다시 지었다: {built}"

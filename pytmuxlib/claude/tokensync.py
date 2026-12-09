@@ -125,10 +125,18 @@ class SyncUnreachable(SyncError):
 # ── 전송 ───────────────────────────────────────────────────────────────────
 
 def http_transport(base_url: str, timeout: float = 15.0):
-    """urllib 기반 전송(블로킹 — 반드시 executor 에서 부른다).
+    """urllib 기반 전송. 돌려준 `send` 는 블로킹이라 반드시 executor 에서 부른다.
 
     **리다이렉트를 따라가지 않는다** — 302 로 다른 호스트에 데이터를 흘리지 않게
-    (설계 §8.3). 사용자가 지정한 URL 그 자체로만 말한다."""
+    (설계 §8.3). 사용자가 지정한 URL 그 자체로만 말한다.
+
+    ☠ 이 함수 **자체는** 루프 위에서 불린다 — `_client_for` 가 워커 코루틴(과
+    `:claude-token-sync` 명령) 안에서 일을 executor 로 밀기 **전에** 부른다. 그래서 무거운
+    것(TLS 컨텍스트 = 인증서 저장소 읽기 · Windows 실측 0.19초)은 여기서 만들지 않고
+    **첫 `send` 로 미룬다**(그것은 executor 스레드다). 종전엔 여기서 만들어 서버 기동 직후
+    첫 동기화 회차가 루프를 그만큼 멈췄다 — blocking-on-loop 6회차(pytmux-838 · CI windows
+    3.11/3.12 의 `test_loop_alive_pane_cwd_core_paths` 가 188~203ms 로 넘어진 원인. 3.13
+    미만 Windows 의 15.6ms 루프 시계에서만 그 정지가 잼 구간 안으로 들어왔다)."""
     import urllib.error
     import urllib.request
 
@@ -136,9 +144,15 @@ def http_transport(base_url: str, timeout: float = 15.0):
         def redirect_request(self, *a, **kw):
             return None
 
-    opener = urllib.request.build_opener(_NoRedirect,
-                                         urllib.request.HTTPSHandler(
-                                             context=_ssl_context()))
+    opener = None
+
+    def _opener():
+        nonlocal opener
+        if opener is None:      # 스레드 경쟁이면 두 번 만들 뿐이다(컨텍스트는 프로세스당 하나)
+            opener = urllib.request.build_opener(_NoRedirect,
+                                                 urllib.request.HTTPSHandler(
+                                                     context=_ssl_context()))
+        return opener
 
     def send(method, path, query="", body=b"", headers=None):
         url = base_url.rstrip("/") + path + (("?" + query) if query else "")
@@ -152,7 +166,7 @@ def http_transport(base_url: str, timeout: float = 15.0):
         for k, v in (headers or {}).items():
             req.add_header(k, v)
         try:
-            with opener.open(req, timeout=timeout) as r:
+            with _opener().open(req, timeout=timeout) as r:
                 return r.status, dict(r.headers), r.read()
         except urllib.error.HTTPError as e:
             return e.code, dict(e.headers or {}), e.read()
