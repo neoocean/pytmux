@@ -3,8 +3,8 @@
 
 macOS(arm64) 한 곳에서만 개발하면 Linux/Windows 의 성능 특성을 못 본다. 이 스크립트는
 **완전 헤드리스**(실 터미널/셸 spawn 불필요)로 3축을 측정해 OS·시각별 Markdown 리포트를
-남긴다. CI(.github/workflows/benchmark.yml)가 OS 매트릭스로 돌려 docs/internal/benchmark/<os>/ 에
-커밋하면 개발환경에서 git pull 로 비교해 볼 수 있다.
+남긴다. 로컬 도구다 — CI 워크플로(benchmark.yml)는 회귀 문턱 없이 아티팩트만 남겨 아무도
+읽지 않았으므로 걷었다(pytmux-874 · 2026-12-09). 비교가 필요하면 각 OS 에서 직접 돌린다.
 
 측정 3축:
   1. **startup**  — cold import(별도 프로세스로 `import pytmux`) + 프레임워크 init

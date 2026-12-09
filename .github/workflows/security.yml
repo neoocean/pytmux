@@ -1,10 +1,13 @@
 name: security
 
-# 보안 CI 게이트(docs/internal/SECURITY_REVIEW.md §9 Tier 2 / D1). 세 갈래:
-#   ① pip-audit — 의존성 알려진 취약점(공급망). requirements.txt 기준.
-#   ② fuzz-smoke — 결정론적 시드 퍼징 + 런타임 적대 테스트(신규 의존성 0, 매 PR).
-#   ③ atheris-nightly — 커버리지 가이드 퍼징(설치 무거움 → 야간 schedule·non-blocking).
-# 개발 박스(macOS)는 헤드리스 wedge(windows.yml 주석 참조)라 ubuntu 에서 돈다.
+# 보안 CI 게이트(docs/internal/SECURITY_REVIEW.md §9 Tier 2 / D1) — 의존성 공급망(pip-audit) 하나.
+# 종전의 fuzz-smoke 와 atheris-nightly 는 pytmux-874(2026-12-09)에서 걷었다:
+#   · fuzz-smoke(test_fuzz_parsers·test_security_runtime·test_redteam)는 로컬 전체 스위트
+#     (`scripts/check_all.py`)와 os-compat ubuntu 3.11–3.13 이 이미 같은 모듈을 돈다 — 중복.
+#   · atheris-nightly 는 `|| true` + continue-on-error 라 실패할 수 없었고, 크래시 아티팩트를
+#     아무도 거두지 않았다(2026-10-29 vtparse 크래시가 흡수되지 않은 채 남았다).
+#     커버리지 가이드 퍼징은 로컬 `tests/fuzz/fuzzer.py` 로 돌린다(tests/fuzz/README.md).
+# 남는 pip-audit 는 로컬 게이트에 없는 유일한 자리다 — schedule 은 새 CVE 공개를 매일 잡으려고 둔다.
 
 on:
   push:
@@ -12,7 +15,7 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    - cron: "37 4 * * *"        # 매일 04:37 UTC — atheris-nightly 용
+    - cron: "37 4 * * *"        # 매일 04:37 UTC — 새 CVE 공개 추적(pip-audit)
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -34,67 +37,3 @@ jobs:
         run: |
           python -m pip install --upgrade pip pip-audit
           python -m pip_audit -r requirements.txt --strict --progress-spinner=off
-
-  fuzz-smoke:
-    # 결정론적 시드 퍼징(test_fuzz_parsers) + 런타임 적대 테스트(test_security_runtime).
-    # seed 고정이라 실패는 항상 재현 — 보고 입력을 tests/fuzz/crashes/ 로 회귀화.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      PYTHONUTF8: "1"
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.13"]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python }}
-      - name: Install deps
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-      - name: Fuzz + runtime + red-team security tests
-        timeout-minutes: 6
-        run: python -u tests/run.py test_fuzz_parsers test_security_runtime test_redteam
-
-  atheris-nightly:
-    # 커버리지 가이드 퍼징(libFuzzer/atheris). 설치가 무겁고 간헐적이라 schedule·수동만,
-    # **non-blocking**(continue-on-error) — PR 게이트가 아니라 심층 탐색용. 크래시는
-    # 아티팩트로 올려 회귀(crashes/)로 흡수한다.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [protocol, ptyhost, clamp, vtparse]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - name: Install deps + atheris
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install atheris
-      - name: Seed corpus
-        run: python tests/fuzz/gen_corpus.py
-      - name: Fuzz ${{ matrix.target }} (90s)
-        env:
-          FUZZ_TARGET: ${{ matrix.target }}
-        run: |
-          python tests/fuzz/fuzzer.py -max_total_time=90 -timeout=20 \
-            tests/fuzz/corpus/${{ matrix.target }} || true
-      - name: Upload crashes (if any)
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: atheris-crashes-${{ matrix.target }}
-          path: |
-            crash-*
-            tests/fuzz/crashes/
-          if-no-files-found: ignore

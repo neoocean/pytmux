@@ -6,10 +6,11 @@
 
 ## 두 갈래(같은 타깃 공유)
 
-- **결정론적 baseline** — `tests/test_fuzz_parsers.py`. 신규 의존성 0, 매 CI 실행.
+- **결정론적 baseline** — `tests/test_fuzz_parsers.py`. 신규 의존성 0, 전체 스위트에 들어 있다.
   고정 seed 의 시드+의사난수 코퍼스로 "어떤 바이트에도 예외 없음·출력 한계"를 단언.
 - **atheris 커버리지 가이드** — `tests/fuzz/fuzzer.py`. libFuzzer 기반, 설치 필요,
-  야간/수동(`.github/workflows/security.yml` 의 `atheris-nightly`, non-blocking).
+  로컬 수동 실행(아래). CI 야간 잡 `atheris-nightly` 는 실패할 수 없고 크래시를 아무도 안
+  거둬서 걷었다(pytmux-874 · 2026-12-09) — 크래시가 나면 `crashes/` 로 흡수해 회귀로 만든다.
 
 공유 타깃은 `tests/fuzz_targets.py` 의 `TARGETS`:
 `protocol`(와이어 길이프리픽스 JSON) · `ptyhost`(pty-host 멀티플렉싱 프레임) ·

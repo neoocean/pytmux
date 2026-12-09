@@ -123,8 +123,7 @@ jobs:
         with:
           path: _gui_artifacts
 
-      # 아티팩트 prefix 처리가 버전에 따라 다를 수 있어 **파일 기준**으로 옮긴다
-      # (benchmark.yml 이 같은 이유로 같은 모양을 쓴다).
+      # 아티팩트 prefix 처리가 버전에 따라 다를 수 있어 **파일 기준**으로 옮긴다.
       - name: Move binaries into client/build/
         run: |
           set -eu
