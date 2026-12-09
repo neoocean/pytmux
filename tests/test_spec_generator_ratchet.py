@@ -43,7 +43,8 @@ _GEN = os.path.join(_ROOT, "client", "scripts")
 SPEC_ONLY = ("gen_theme_names", "gen_box_fixture", "gen_key_bytes",
              "gen_notice_levels", "gen_pct_levels", "gen_row_tags",
              "gen_canon_phrases", "gen_setting_labels", "gen_categories",
-             "gen_prompt_replace_fixture")   # pytmux-854 — 처음부터 스펙만 읽는다
+             "gen_prompt_replace_fixture",   # pytmux-854 — 처음부터 스펙만 읽는다
+             "gen_claude_edit_keys")          # pytmux-851
 
 
 #: 혼합 생성기 → 표 몫으로 **정본에서 읽으면 안 되는** 표 이름. 그 생성기는

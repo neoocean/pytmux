@@ -336,7 +336,12 @@ class _InputMixin:
         # 패널로 보낼 확정 입력을 기능이 관찰하게 한다(IME 배지가 한/영 상태 추정).
         # send_input 보다 먼저 호출해 패널 부재/전송 실패와 무관하게 상태가 갱신되게 한다.
         clientfeatures.key(self, event)
-        data = key_to_bytes(event, self._input_target_kbd())
+        # Claude 프롬프트 편집 키 번역(pytmux-851): Claude 패널이 프롬프트 입력 상태일 때만 키
+        # **이름**을 Claude 가 문서로 약속한 키로 바꿔 같은 인코더에 태운다(kitty 패널은 그 키의 CSI u).
+        # 그 밖에는 None → 종전 바이트 그대로. 표 = `spec/claude_edit_keys.json`.
+        edit_to = clientfeatures.claude_edit_key(self, event)
+        src = events.Key(edit_to, None) if edit_to else event
+        data = key_to_bytes(src, self._input_target_kbd())
         if data:
             self.send_input(data)
             # 컴포즈 '프롬프트 인계' 시드용: 활성 패널에 보낸 입력을 패널별로 누적해

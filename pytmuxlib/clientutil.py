@@ -15,7 +15,7 @@ from rich.style import Style
 from rich.terminal_theme import DEFAULT_TERMINAL_THEME, TerminalTheme
 
 from . import i18n, links, proc
-from .keymap import DRAG_COPY_VALUES
+from .keymap import CLAUDE_EDIT_UNDO_VALUES, DRAG_COPY_VALUES
 from .cellwidth import attaches, char_advance, char_cells
 
 def _shell_argv(cmd: str) -> list:
@@ -1404,6 +1404,7 @@ _SET_OPTION_NAMES = (
     "status-format", "status-position", "status-interval", "mode-keys",
     "set-titles", "set-titles-string", "tab-bar", "default-path",
     "remote-title", "claude-command", "strip-box-drawing",
+    "claude-edit-keys", "claude-edit-undo-key",
 )
 
 # `set <옵션> <값>` 의 선택지(enum/bool) — 값 자동완성(ghost)·후보 추천(↑↓)용.
@@ -1425,6 +1426,8 @@ SET_OPTION_CHOICES = {
     "set-titles": ("on", "off"),
     "desktop-notify": ("on", "off"),
     "strip-box-drawing": ("on", "off"),
+    "claude-edit-keys": ("on", "off"),
+    "claude-edit-undo-key": CLAUDE_EDIT_UNDO_VALUES,
 }
 
 COMPLETIONS = [
@@ -1557,6 +1560,12 @@ SETTINGS = [
      "cmd": "set prefix", "backend": "config"},
     {"key": "strip-box-drawing", "cat": "입력", "type": "bool",
      "cmd": "strip-box-drawing", "backend": "config"},
+    # Claude 프롬프트 편집 키 번역(pytmux-851 · claude/editkeys.py).
+    {"key": "claude-edit-keys", "cat": "입력", "type": "bool",
+     "cmd": "set claude-edit-keys", "backend": "config"},
+    {"key": "claude-edit-undo-key", "cat": "입력", "type": "enum",
+     "choices": list(CLAUDE_EDIT_UNDO_VALUES), "cmd": "set claude-edit-undo-key",
+     "backend": "config"},
     # 동작
     {"key": "default-path", "cat": "동작", "type": "str",
      "cmd": "set default-path", "backend": "config"},

@@ -2543,6 +2543,10 @@ impl SessionView {
                 //   prefix 두 번·esc 모드의 Shift+ESC 는 정본처럼 레거시 바이트 그대로다.
                 let bytes = if mode_before == InputMode::Normal {
                     let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
+                    // Claude 프롬프트 편집 키 번역(pytmux-851 · 정본 `clientio.on_key` 의 같은 자리):
+                    // Claude 패널이 프롬프트 입력 상태일 때만 키를 Claude 가 아는 키로 **바꿔** 같은
+                    // 인코더에 태운다(kitty 패널은 그 키의 CSI u). 그 밖에는 종전 키 그대로.
+                    let (key, mods) = self.claude_edit_key(key, mods).unwrap_or((key, mods));
                     base::keys::encode_kbd(key, mods, kbd).unwrap_or(bytes)
                 } else {
                     bytes
@@ -2592,6 +2596,22 @@ impl SessionView {
             }
             KeyOutcome::Block(_) | KeyOutcome::Ignored => false,
         }
+    }
+
+    /// 패널로 보낼 키 → Claude 프롬프트 편집 키 번역의 목적지(번역 안 하면 `None` · pytmux-851).
+    ///
+    /// 정본 `editkeys.client_edit_key` 와 같은 차례다 — 표에 없는 키는 화면을 안 긁는다. 대상 패널은
+    /// 입력이 실제로 가는 패널(팝업이 있으면 팝업 · `Layout::input_kbd` 와 같은 규칙)이다.
+    fn claude_edit_key(&self, key: Key, mods: Mods) -> Option<(Key, Mods)> {
+        let to = proto::claude_edit::translate(
+            key,
+            mods,
+            self.config.claude_edit_keys,
+            &self.config.claude_edit_undo_key,
+        )?;
+        let layout = self.state.layout()?;
+        let target = layout.popup.as_ref().map_or(layout.active, |p| p.id);
+        self.state.claude_edit_ready(target).then_some(to)
     }
 
     /// 이 키가 오버레이를 **먼저 닫는** 키인가(pytmux-606 ④). 평소 모드는 ESC·백틱·Shift+ESC,
@@ -11881,6 +11901,8 @@ impl SessionView {
             strip_box_drawing: self.config.strip_box_drawing,
             copy_unwrap: self.config.copy_unwrap,
             set_clipboard: self.config.set_clipboard,
+            claude_edit_keys: self.config.claude_edit_keys,
+            claude_edit_undo_key: self.config.claude_edit_undo_key.clone(),
             alt_scroll: self.config.alt_scroll,
             set_titles: self.config.set_titles,
             desktop_notify: self.config.desktop_notify,

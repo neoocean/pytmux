@@ -5,6 +5,8 @@
     "ambiguous-width": "narrow",
     "automatic-rename": null,
     "claude-command": "claude",
+    "claude-edit-keys": "on",
+    "claude-edit-undo-key": "off",
     "coalesce-repaints": null,
     "copy-unwrap": "on",
     "default-path": "current",
@@ -135,6 +137,16 @@
       "backend": "config",
       "key": "strip-box-drawing",
       "type": "bool"
+    },
+    {
+      "backend": "config",
+      "key": "claude-edit-keys",
+      "type": "bool"
+    },
+    {
+      "backend": "config",
+      "key": "claude-edit-undo-key",
+      "type": "enum"
     },
     {
       "backend": "config",

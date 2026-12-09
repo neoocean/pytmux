@@ -41,6 +41,8 @@ fn values_of(c: &base::Config) -> SettingValues {
         strip_box_drawing: c.strip_box_drawing,
         copy_unwrap: c.copy_unwrap,
         set_clipboard: c.set_clipboard,
+        claude_edit_keys: c.claude_edit_keys,
+        claude_edit_undo_key: c.claude_edit_undo_key.clone(),
         alt_scroll: c.alt_scroll,
         set_titles: c.set_titles,
         desktop_notify: c.desktop_notify,

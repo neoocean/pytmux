@@ -332,6 +332,8 @@ static SETTINGS: &[Item] = &[
     i("list-keys", Done, "설정 화면의 링크 - 키 도움말 화면"),
     i("copy-unwrap", Done, "설정 화면 - 복사할 때 앱이 접은 줄바꿈을 되돌린다(`proto::unwrap`)"),
     i("set-clipboard", Done, "설정 화면 - 패널 앱의 OSC 52 를 OS 클립보드에(pytmux-420 ①)"),
+    i("claude-edit-keys", Done, "설정 화면 - Claude 프롬프트에서만 편집 키를 문서화된 키로(pytmux-851 · `proto::claude_edit`)"),
+    i("claude-edit-undo-key", Done, "설정 화면 - off/ctrl+z · 옵트인 Ctrl+Z → Ctrl+_(pytmux-851)"),
     i("mode-keys", Done, "설정 화면 - vi/emacs 스크롤 키가 갈린다"),
     i("monitor-activity", Done, "설정 화면 · 팔레트"),
     i("monitor-bell", Done, "설정 화면 · 팔레트"),
@@ -477,7 +479,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 41 → 43: prompt-history-bar · namesync-auto(pytmux-801 슬라이스 2).
     // 43 → 42: `plugins` 링크 줄(관리 화면)을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
     // 42 → 43: shell-integration(pytmux-791).
-    ("settings", 43, 0),
+    // 43 → 45: claude-edit-keys · claude-edit-undo-key(pytmux-851).
+    ("settings", 45, 0),
     // 18 → 17: `PluginManagerScreen` 을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
     ("screens", 17, 0),
 ];

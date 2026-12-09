@@ -47,6 +47,8 @@ SAMPLES = {
     "mouse": "off",
     "mouse-drag-copy": "shift",
     "set-clipboard": "off",
+    "claude-edit-keys": "off",
+    "claude-edit-undo-key": "ctrl+z",
     "mouse-drag-threshold": "7",
     "copy-unwrap": "off",
     "status-bg": "red",

@@ -29,6 +29,11 @@
     },
     {
       "axis": "client",
+      "key": "claude_edit_key",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
       "key": "click",
       "feature": "blocks"
     },

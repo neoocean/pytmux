@@ -81,6 +81,14 @@
     "strip-box-drawing": [
       "on",
       "off"
+    ],
+    "claude-edit-keys": [
+      "on",
+      "off"
+    ],
+    "claude-edit-undo-key": [
+      "off",
+      "ctrl+z"
     ]
   },
   "history": {

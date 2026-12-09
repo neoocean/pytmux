@@ -16927,6 +16927,10 @@ mod setting_effect;
 #[path = "session_view_key_grid_tests.rs"]
 mod key_grid;
 
+// ── pytmux-851 · Claude 프롬프트 편집 키 번역 — 패널로 보내기 직전의 호출부 ─────────────
+#[path = "session_view_claude_edit_tests.rs"]
+mod claude_edit;
+
 /// pytmux-609 — **IME 확정 글자는 `Input`(마커 없음)으로 간다.** 정본은 Textual 이 확정분을
 /// Paste 이벤트로 주는 사정 때문에 `paste` 명령(앱이 2004 를 켰으면 bracketed 마커)으로 간다.
 /// 그 갈래는 정본에서도 «진짜 붙여넣기와 IME 를 가를 수 없어서» 생긴 것이라(ⓐ 단말이 못 주는

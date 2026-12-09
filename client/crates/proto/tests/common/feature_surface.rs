@@ -108,6 +108,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "statusbar_init", "*", Declared("plugin_badges"), "상태줄 칸의 자료"),
     ("client", "statusbar_update", "*", Declared("plugin_badges"), "상태줄 칸의 갱신"),
     ("client", "prompt_text", "claude-code", Ported("proto/src/session.rs::client_prompt_text"), "작성창 시드 — 입력박스 긁기"),
+    ("client", "claude_edit_key", "claude-code", Ported("gui/src/session_view.rs::fn claude_edit_key"), "Claude 프롬프트 편집 키 번역 — 패스스루 직전(pytmux-851 · 자 = key_bytes_conformance)"),
     ("client", "tab_glyph", "claude-code", Ported("proto/src/tabs.rs::client_tab_glyph"), "탭 글리프"),
     ("client", "status_tabs", "rec", Ported("proto/src/info.rs::client_status_tabs"), "정보 판의 캡처 탭"),
     // ══ entry — 기능 진입점(`FeatureAppMixin` · 종전 `attach_client` 가 앱에 붙이던 것) ═════════

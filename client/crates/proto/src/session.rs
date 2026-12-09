@@ -3249,6 +3249,28 @@ impl SessionState {
         crate::prompt_box::input_text(&lines, &screen.wrap, screen.cursor.map(|(_, y)| y as usize))
     }
 
+    /// 이 패널이 **Claude 프롬프트 입력 상태**인가 — 편집 키 번역(pytmux-851)의 게이트.
+    ///
+    /// 판정은 [`crate::claude_edit::prompt_ready`] 한 곳이다(정본 `editkeys.pane_prompt_ready` 와 같은
+    /// 세 조건). 행은 [`prompt_text`](Self::prompt_text) 와 같은 길로 짓는다 — 작성창 인계와 같은 파서를
+    /// 같은 재료로 돌려야 «박스를 찾았다» 의 뜻이 두 자리에서 같다.
+    pub fn claude_edit_ready(&self, pane: i64) -> bool {
+        let Some(screen) = self.screens.get(&pane) else {
+            return false;
+        };
+        let lines: Vec<String> = screen
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|run| run.text.as_str()).collect())
+            .collect();
+        crate::claude_edit::prompt_ready(
+            self.is_claude_pane(pane),
+            &lines,
+            &screen.wrap,
+            screen.cursor.map(|(_, y)| y as usize),
+        )
+    }
+
     /// 패널 `pane` 의 **보이는 행**을 글자만으로(위→아래) — 화면 낭독기가 읽는 본문
     /// (pytmux-795). 런 텍스트를 이어 붙이는 것은 [`prompt_text`](Self::prompt_text) 와 같은
     /// 길이다(정본 `client_prompt_text` — 와이드 글자는 서버가 이미 접어 보낸다). 받은

@@ -176,6 +176,89 @@ def collect(root: pathlib.Path):
     return rows
 
 
+# ── Claude 프롬프트 편집 키 번역(pytmux-851) ─────────────────────────────────────────
+#
+# (패널 종류 × 프롬프트 상태 × kitty 플래그 × 설정 × 키) → 정본이 패널로 보내는 바이트. 정본 `on_key` 가
+# 패스스루 직전에 하는 두 줄(`clientfeatures.claude_edit_key` → `key_to_bytes`)을 그대로 부른다 — 판정은
+# 앱이 이미 들고 있는 `pane_claude`·`pane_content`·`pane_wrap` 에서 나오므로 같은 모양의 가짜 앱을 세운다.
+# GUI 는 같은 화면·같은 키로 `claude_edit::prompt_ready` + `translate` + `encode_kbd` 를 부른다
+# (`key_bytes_conformance.rs`). 대조군(비-Claude · 권한 상자 · 메뉴 · 박스 없음)은 종전 바이트여야 한다.
+_PROMPT = ["● 이전 대답", "", "─" * 40, "❯ fix teh bug in parser", "─" * 40,
+           "  ⏵⏵ auto mode on (shift+tab to cycle)"]
+CLAUDE_EDIT_SCENARIOS = [
+    # (이름, 서버 claude 상태, 화면 행, 커서 행, 번역돼야 하나)
+    ("claude_prompt", "idle", _PROMPT, 3, True),
+    ("claude_busy_prompt", "busy",
+     ["● 이전 대답", "✽ Crunching… (3s · esc to interrupt)", "─" * 40, "❯ 다음 할 일", "─" * 40],
+     3, True),
+    ("claude_prompt_no_cursor", "idle", _PROMPT, None, True),
+    ("shell", None, ["user@host:~/src$ ls", "a b c", "user@host:~/src$ "], 2, False),
+    ("not_claude_same_box", None, _PROMPT, 3, False),
+    ("permission_dialog", None,
+     [" Bash command", " rm -rf build", " Do you want to proceed?", " ❯ 1. Yes", "   2. No",
+      " Esc to cancel"], 3, False),
+    ("menu_with_footer", "idle",
+     ["─" * 40, " Select model", " ❯ 1. Default (recommended)", "   2. Opus", "─" * 40,
+      "  ⏵⏵ auto mode on (shift+tab to cycle)"], 2, False),
+    ("claude_no_box", "idle", ["● 긴 대답의 가운데", "계속되는 본문"], None, False),
+]
+# (GUI 키 이름, shift, ctrl, alt, 정본 이벤트 key, 정본 이벤트 character)
+CLAUDE_EDIT_KEYS = [
+    ("left", False, True, False, "ctrl+left", None),
+    ("right", False, True, False, "ctrl+right", None),
+    ("home", False, False, False, "home", None),
+    ("end", False, False, False, "end", None),
+    ("backspace", False, True, False, "ctrl+backspace", None),   # 가려 주는 단말(kitty 호스트)
+    ("h", False, True, False, "backspace", "\x08"),              # 레거시 ^H(= Ctrl+H · Ctrl+Backspace)
+    ("delete", False, True, False, "ctrl+delete", None),
+    ("z", False, True, False, "ctrl+z", "\x1a"),
+    # 표 밖 — 어느 상태에서도 종전 바이트
+    ("left", False, False, False, "left", None),
+    ("a", False, True, False, "ctrl+a", "\x01"),
+    ("a", False, False, False, "a", "a"),
+    ("home", True, False, False, "shift+home", None),
+    ("left", False, False, True, "alt+left", None),
+    ("backspace", False, False, False, "backspace", "\x7f"),
+]
+CLAUDE_EDIT_SETTINGS = [(True, "off"), (False, "off"), (True, "ctrl+z")]
+
+
+def collect_claude_edit(root: pathlib.Path):
+    sys.path.insert(0, str(root))
+    from textual import events
+    from pytmuxlib import clientfeatures
+    from pytmuxlib.clientutil import key_to_bytes
+
+    class _App:  # 정본 앱이 판정에 쓰는 칸만
+        pass
+
+    rows = []
+    for name, state, lines, cy, _want in CLAUDE_EDIT_SCENARIOS:
+        for edit_on, undo in CLAUDE_EDIT_SETTINGS:
+            for gkey, shift, ctrl, alt, ekey, ech in CLAUDE_EDIT_KEYS:
+                for kbd in (0, 1):
+                    app = _App()
+                    app.layout = {"active": 1, "panes": [{"id": 1}]}
+                    app.pane_claude = {1: {"id": 1, "claude": state}}
+                    app.pane_content = {1: ([[(ln, {})] for ln in lines],
+                                            None if cy is None else (0, cy))}
+                    app.pane_wrap = {1: ()}
+                    app.claude_edit_keys = edit_on
+                    app.claude_edit_undo_key = undo
+                    ev = events.Key(ekey, ech)
+                    to = clientfeatures.claude_edit_key(app, ev)       # 정본 on_key 와 같은 두 줄
+                    sent = key_to_bytes(events.Key(to, None) if to else ev, kbd)
+                    rows.append({
+                        "scenario": name, "edit": edit_on, "undo": undo, "kbd": kbd,
+                        "key": gkey, "shift": shift, "ctrl": ctrl, "alt": alt,
+                        "event": [ekey, ech], "to": to,
+                        "bytes": list(sent), "before": list(key_to_bytes(ev, kbd)),
+                    })
+    scenarios = [{"name": n, "claude": st, "lines": ls, "cursor_y": cy, "prompt": on}
+                 for n, st, ls, cy, on in CLAUDE_EDIT_SCENARIOS]
+    return {"scenarios": scenarios, "rows": rows}
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -186,6 +269,9 @@ def main() -> int:
     rows = collect(args.pytmux.resolve())
     if not any(r["bytes"] for r in rows):
         sys.exit("어느 칸도 아무것도 안 보냈다 — 뽑는 방법이 틀렸다")
+    claude_edit = collect_claude_edit(args.pytmux.resolve())
+    if not any(r["to"] for r in claude_edit["rows"]):
+        sys.exit("Claude 편집 키가 한 칸도 번역되지 않았다 — 판정이 헛돌았다")
     payload = {
         "_comment": "python3 scripts/gen_key_grid.py 로 생성. 출처 = Textual XTermParser → "
                     "pytmuxlib/clientutil.key_to_bytes(정본 클라가 단말 안에서 받는 길).",
@@ -197,7 +283,9 @@ def main() -> int:
                  + ',\n "rows": [\n')
         fp.write(",\n".join(json.dumps(r, ensure_ascii=False, sort_keys=True,
                                         separators=(",", ":")) for r in rows))
-        fp.write("\n]}\n")
+        fp.write('\n],\n "claude_edit": ')
+        fp.write(json.dumps(claude_edit, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+        fp.write("}\n")
     lost = sum(r["legacy_lost"] for r in rows)
     print(f"{args.out} — 칸 {len(rows)}개 · 레거시 단말이 못 주는 칸 {lost}개")
     return 0

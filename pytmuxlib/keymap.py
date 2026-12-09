@@ -199,6 +199,16 @@ def drag_copy_policy(value) -> str:
     return "on" if v in ("on", "true", "1", "yes") else "off"
 
 
+#: `claude-edit-undo-key` 의 값(pytmux-851). `off` 말고는 번역할 키 이름이다 — 지금은 `ctrl+z` 하나.
+CLAUDE_EDIT_UNDO_VALUES = ("off", "ctrl+z")
+
+
+def claude_edit_undo_value(value) -> str:
+    """`claude-edit-undo-key` 정규화. ⚠ 모르는 값은 `off`(오타로 Ctrl+Z 의 뜻이 바뀌면 안 된다)."""
+    v = str(value or "").strip().lower().replace("-", "+")
+    return v if v in CLAUDE_EDIT_UNDO_VALUES else "off"
+
+
 def load_config(path: str | None = None) -> dict:
     """설정 파일을 읽어 클라이언트 설정 딕셔너리를 만든다.
 
@@ -224,6 +234,11 @@ def load_config(path: str | None = None) -> dict:
         set set-clipboard on|off  # 패널 안 앱이 OSC 52 로 「이 글을 클립보드에」 한 것을
                                   #   이 클라의 OS 클립보드에 반영(기본 on, tmux 동명)
                                   #   끄면 ssh 너머 앱의 복사가 안 먹는다(pytmux-420)
+        set claude-edit-keys on|off  # Claude 프롬프트에서 Ctrl+←/→·Home/End·Ctrl+Backspace/
+                                  #   Delete 를 Claude 가 아는 키(Alt+B/F·Ctrl+A/E·…)로 바꿔
+                                  #   보낸다(기본 on · pytmux-851 · 표 spec/claude_edit_keys.json)
+        set claude-edit-undo-key off|ctrl+z  # Claude 프롬프트의 Ctrl+Z 를 입력 실행 취소
+                                  #   (Ctrl+_)로(기본 off — Unix 의 일시정지를 덮는다)
         set ambiguous-width auto|narrow|wide  # East Asian Ambiguous 폭(→·— 등)
                                   #   auto(기본)=기동 시 단말 자동감지, wide=강제 2칸
                                   #   (CJK 로케일 단말), narrow=1칸
@@ -282,6 +297,13 @@ def load_config(path: str | None = None) -> dict:
                             cfg["mouse_drag_threshold"] = int(val)
                         except ValueError:
                             pass
+                    elif opt in ("claude-edit-keys", "claude_edit_keys"):
+                        # Claude 프롬프트 편집 키 번역(pytmux-851 · 기본 on).
+                        cfg["claude_edit_keys"] = val.lower() in (
+                            "on", "true", "1", "yes")
+                    elif opt in ("claude-edit-undo-key", "claude_edit_undo_key"):
+                        # Ctrl+Z → Ctrl+_ 번역(옵트인 · 기본 off). 모르는 값은 off.
+                        cfg["claude_edit_undo_key"] = claude_edit_undo_value(val)
                     elif opt in ("copy-unwrap", "copy_unwrap"):
                         # 마우스 복사 시 **앱이 접은** 줄바꿈·매달림 들여쓰기 펴기
                         # (기본 on) — Claude Code 의 `! …` 명령을 바로 붙여넣기 위함.
@@ -425,6 +447,8 @@ _OPT_ALIASES = {
     "mouse-drag-threshold": ("mouse_drag_threshold",),
     "copy-unwrap": ("copy_unwrap",),
     "set-clipboard": ("set_clipboard",),
+    "claude-edit-keys": ("claude_edit_keys",),
+    "claude-edit-undo-key": ("claude_edit_undo_key",),
     "strip-box-drawing": ("strip_box_drawing",),
     "alt-scroll": ("alt_scroll",),
     "net-rtt-threshold": ("net_rtt_threshold",),

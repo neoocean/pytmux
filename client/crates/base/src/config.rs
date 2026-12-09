@@ -58,6 +58,17 @@ pub enum DragCopy {
 /// 설정 화면·자동완성이 내미는 값 낱말(정본 `keymap.DRAG_COPY_VALUES` 와 같은 순서).
 pub const DRAG_COPY_VALUES: &[&str] = &["on", "off", "shift"];
 
+/// `claude-edit-undo-key` 의 값 셋(정본 `keymap.CLAUDE_EDIT_UNDO_VALUES` 와 같은 순서 · pytmux-851).
+/// `off` 말고는 Claude 프롬프트에서 실행 취소(`Ctrl+_`)로 번역할 키 이름이다.
+pub const CLAUDE_EDIT_UNDO_VALUES: &[&str] = &["off", "ctrl+z"];
+
+/// `claude-edit-undo-key` 정규화(정본 `keymap.claude_edit_undo_value`). ⚠ 모르는 값은 `off` —
+/// 오타 하나로 Ctrl+Z 의 뜻이 바뀌면 안 된다.
+pub fn claude_edit_undo_value(value: &str) -> String {
+    let v = value.trim().to_ascii_lowercase().replace('-', "+");
+    if CLAUDE_EDIT_UNDO_VALUES.contains(&v.as_str()) { v } else { "off".to_owned() }
+}
+
 impl DragCopy {
     /// 설정 파일의 낱말 하나를 값으로. **모르는 값은 `Off`** — 정본이 `on|true|1|yes`
     /// 아닌 것을 전부 꺼짐으로 읽으므로 그 판정을 그대로 잇는다.
@@ -157,6 +168,13 @@ pub struct Config {
     /// 한 세션에 여럿이 붙어 있을 때 남의 복사가 내 클립보드를 덮는 것을 각자 끌 수
     /// 있어야 해서 **클라마다** 정한다.
     pub set_clipboard: bool,
+    /// Claude 프롬프트 편집 키 번역(`claude-edit-keys` · 기본 켜짐 · pytmux-851).
+    /// Claude 패널이 프롬프트 입력 상태일 때 Ctrl+←/→·Home/End·Ctrl+Backspace/Delete 를 Claude 가
+    /// 문서로 약속한 키로 바꿔 보낸다(표 = `proto::claude_edit`).
+    pub claude_edit_keys: bool,
+    /// Claude 프롬프트의 실행 취소 키(`claude-edit-undo-key` · `off`|`ctrl+z` · 기본 `off`).
+    /// [`CLAUDE_EDIT_UNDO_VALUES`] 의 낱말 그대로 든다.
+    pub claude_edit_undo_key: String,
     /// 단말의 **대체 스크롤 모드**(DECSET 1007)를 끌까(기본 켜짐 = 끈다).
     ///
     /// # 왜 이 설정이 있나
@@ -479,6 +497,8 @@ impl Default for Config {
             strip_box_drawing: true,
             copy_unwrap: true,
             set_clipboard: true,
+            claude_edit_keys: true,
+            claude_edit_undo_key: "off".to_owned(),
             alt_scroll: true,
             net_rtt_threshold: 0.4,
             set_titles: false,
@@ -733,6 +753,8 @@ impl Config {
                 "strip-box-drawing" => config.strip_box_drawing = on_off(value),
                 "copy-unwrap" => config.copy_unwrap = on_off(value),
                 "set-clipboard" => config.set_clipboard = on_off(value),
+                "claude-edit-keys" => config.claude_edit_keys = on_off(value),
+                "claude-edit-undo-key" => config.claude_edit_undo_key = claude_edit_undo_value(value),
                 "alt-scroll" => config.alt_scroll = on_off(value),
                 // 못 읽는 값이면 기본 그대로(정본 `keymap.load_config` 와 같은 규칙).
                 "net-rtt-threshold" => {
@@ -953,6 +975,10 @@ pub struct SettingValues {
     pub copy_unwrap: bool,
     /// 패널 앱의 OSC 52 를 OS 클립보드에 반영할까(설정 파일).
     pub set_clipboard: bool,
+    /// Claude 프롬프트 편집 키 번역(설정 파일 · pytmux-851).
+    pub claude_edit_keys: bool,
+    /// Claude 프롬프트 실행 취소 키(설정 파일 · pytmux-851).
+    pub claude_edit_undo_key: String,
     pub alt_scroll: bool,
     /// 창(또는 단말) 제목을 세션 상태로 갱신할까(파이썬 `set-titles`, 기본 꺼짐).
     ///
@@ -1037,6 +1063,8 @@ impl Default for SettingValues {
             strip_box_drawing: false,
             copy_unwrap: false,
             set_clipboard: false,
+            claude_edit_keys: false,
+            claude_edit_undo_key: String::new(),
             alt_scroll: false,
             set_titles: false,
             desktop_notify: false,
@@ -1279,6 +1307,17 @@ pub const SETTINGS: &[Setting] = &[
         key: "strip-box-drawing",
         cat: "입력",
         kind: SettingKind::ConfigToggle,
+    },
+    // Claude 프롬프트 편집 키 번역(pytmux-851 · 정본 SETTINGS 와 같은 자리·같은 차례).
+    Setting {
+        key: "claude-edit-keys",
+        cat: "입력",
+        kind: SettingKind::ConfigToggle,
+    },
+    Setting {
+        key: "claude-edit-undo-key",
+        cat: "입력",
+        kind: SettingKind::ConfigEnum(CLAUDE_EDIT_UNDO_VALUES),
     },
     // ★ GUI 만의 줄(pytmux-794) — macOS 보안 키보드 입력. 다른 OS 에서는 값만 남고 효과 없음.
     Setting {
@@ -1571,6 +1610,8 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("set-clipboard", "앱의 복사를 클립보드에(OSC 52)"),
     ("mode-keys", "복사 모드 키"),
     ("strip-box-drawing", "붙여넣기 테두리 제거"),
+    ("claude-edit-keys", "Claude 프롬프트 편집 키 번역"),
+    ("claude-edit-undo-key", "Claude 프롬프트 실행 취소 키"),
     ("alt-scroll", "휠 스크롤백(1007)"),
     ("set-titles", "터미널 제목 설정"),
     ("desktop-notify", "OS 알림(벨·Claude 턴 끝)"),
@@ -1812,6 +1853,8 @@ impl Setting {
             "copy-unwrap" => on(values.copy_unwrap),
             // ⚠ 이 줄이 없어 설정 판이 `?` 를 보였다(정본 = on) — pytmux-568 의 기본값 자가 잡았다.
             "set-clipboard" => on(values.set_clipboard),
+            "claude-edit-keys" => on(values.claude_edit_keys),
+            "claude-edit-undo-key" => values.claude_edit_undo_key.clone(),
             "alt-scroll" => on(values.alt_scroll),
             "set-titles" => on(values.set_titles),
             "desktop-notify" => on(values.desktop_notify),
@@ -2039,6 +2082,10 @@ pub fn flip_config(key: &str, now: &Config) -> Option<(Config, std::io::Result<P
         "copy-unwrap" => {
             next.copy_unwrap = !now.copy_unwrap;
             next.copy_unwrap
+        }
+        "claude-edit-keys" => {
+            next.claude_edit_keys = !now.claude_edit_keys;
+            next.claude_edit_keys
         }
         "alt-scroll" => {
             next.alt_scroll = !now.alt_scroll;
@@ -2342,6 +2389,7 @@ pub fn set_config(
         "tab-bar" => next.tab_bar_always = value == "always",
         // 값이 셋이라 `flip_config` 가 아니라 여기다(pytmux-422).
         "mouse-drag-copy" => next.mouse_drag_copy = DragCopy::parse(value),
+        "claude-edit-undo-key" => next.claude_edit_undo_key = claude_edit_undo_value(value),
         "mode-keys" => next.mode_keys = value.to_owned(),
         "ambiguous-width" => next.ambiguous_width = value.to_owned(),
         "status-position" => next.status_position = value.to_owned(),

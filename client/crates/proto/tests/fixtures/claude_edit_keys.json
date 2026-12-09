@@ -1,0 +1,57 @@
+{
+ "_comment": "생성물 — client/scripts/gen_claude_edit_keys.py 가 스펙 claude_edit_keys.json 에서 옮긴다. 손으로 고치지 말 것.",
+ "groups": {
+  "edit": "claude-edit-keys",
+  "undo": "claude-edit-undo-key"
+ },
+ "rows": [
+  {
+   "from": "ctrl+left",
+   "to": "alt+b",
+   "group": "edit",
+   "measured": false
+  },
+  {
+   "from": "ctrl+right",
+   "to": "alt+f",
+   "group": "edit",
+   "measured": false
+  },
+  {
+   "from": "home",
+   "to": "ctrl+a",
+   "group": "edit",
+   "measured": false
+  },
+  {
+   "from": "end",
+   "to": "ctrl+e",
+   "group": "edit",
+   "measured": false
+  },
+  {
+   "from": "ctrl+backspace",
+   "to": "alt+backspace",
+   "group": "edit",
+   "measured": false
+  },
+  {
+   "from": "ctrl+h",
+   "to": "alt+backspace",
+   "group": "edit",
+   "measured": false
+  },
+  {
+   "from": "ctrl+delete",
+   "to": "alt+d",
+   "group": "edit",
+   "measured": false
+  },
+  {
+   "from": "ctrl+z",
+   "to": "ctrl+underscore",
+   "group": "undo",
+   "measured": false
+  }
+ ]
+}

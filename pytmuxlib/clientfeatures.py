@@ -241,6 +241,16 @@ def prompt_text(app, pane_id):
         return None
 
 
+def claude_edit_key(app, event):
+    """Claude 프롬프트 편집 키 번역(pytmux-851) — 패널로 보낼 키의 **목적지 이름** 또는 None.
+    None 이면 종전 그대로 보낸다(실패도 None — 번역이 키를 삼키면 안 된다)."""
+    try:
+        from .claude.editkeys import client_edit_key
+        return client_edit_key(app, event.key, event.character)
+    except Exception:
+        return None
+
+
 def input_badge(app):
     """글자를 받는 판의 입력줄 오른쪽 배지 `(문구, 의미색)` 또는 None. 실패는 None."""
     try:

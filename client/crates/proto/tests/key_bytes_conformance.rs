@@ -292,3 +292,86 @@ fn ctrl_slash_sends_0x1f_on_both_sides() {
     assert_eq!(row["bytes"], serde_json::json!([0x1f]));
     assert_eq!(encode(Key::Char('/'), Mods::CTRL), Some(vec![0x1f]));
 }
+
+// ── Claude 프롬프트 편집 키 번역(pytmux-851) ─────────────────────────────────────────────
+//
+// 격자의 `claude_edit` 칸 = (패널 종류 × 프롬프트 상태 × kitty 플래그 × 설정 × 키) 마다 정본 `on_key` 의
+// 두 줄(`clientfeatures.claude_edit_key` → `key_to_bytes`)이 패널로 보낸 바이트. GUI 는 같은 화면을
+// `claude_edit::prompt_ready` 로 판정하고 `translate` 한 키를 `encode_kbd` 에 태운다 — 뷰의 그 자리
+// (`SessionView::claude_edit_key`)와 같은 세 단계다. 뷰 배선 자체는 gui 시험이 잰다.
+
+fn claude_edit() -> serde_json::Value {
+    let v: serde_json::Value = serde_json::from_str(include_str!("fixtures/key_grid.json")).unwrap();
+    v["claude_edit"].clone()
+}
+
+#[test]
+fn claude_edit_keys_send_the_canonical_bytes_in_every_pane_state() {
+    let ce = claude_edit();
+    let scenarios: std::collections::HashMap<String, serde_json::Value> = ce["scenarios"]
+        .as_array()
+        .expect("claude_edit.scenarios 가 없다 — python3 scripts/gen_key_grid.py")
+        .iter()
+        .map(|s| (s["name"].as_str().unwrap().to_owned(), s.clone()))
+        .collect();
+    let rows = ce["rows"].as_array().unwrap();
+    let (mut wrong, mut translated, mut control, mut caret_h) = (Vec::new(), 0, 0, 0);
+    for row in rows {
+        let sc = &scenarios[row["scenario"].as_str().unwrap()];
+        let lines: Vec<String> =
+            sc["lines"].as_array().unwrap().iter().map(|l| l.as_str().unwrap().to_owned()).collect();
+        let cursor_y = sc["cursor_y"].as_u64().map(|y| y as usize);
+        let ready = proto::claude_edit::prompt_ready(!sc["claude"].is_null(), &lines, &[], cursor_y);
+        assert_eq!(
+            ready,
+            sc["prompt"].as_bool().unwrap(),
+            "{}: 프롬프트 상태 판정이 정본과 다르다",
+            sc["name"]
+        );
+        let (key, mods) = grid_key(row);
+        let kbd = row["kbd"].as_u64().unwrap() as u8;
+        let edit_on = row["edit"].as_bool().unwrap();
+        let undo = row["undo"].as_str().unwrap();
+        let to = if ready { proto::claude_edit::translate(key, mods, edit_on, undo) } else { None };
+        let (k2, m2) = to.unwrap_or((key, mods));
+        let got = base::keys::encode_kbd(k2, m2, kbd).unwrap_or_default();
+        let want: Vec<u8> = serde_json::from_value(row["bytes"].clone()).unwrap();
+        if row["to"].is_null() {
+            control += 1;
+            // 대조군 — 번역이 없으면 정본도 «종전 바이트» 를 보냈다(생성기가 둘 다 적는다).
+            assert_eq!(row["bytes"], row["before"], "정본 대조군이 종전과 다르다: {row}");
+        } else {
+            translated += 1;
+        }
+        // ⓐ 단말이 못 주는 키 — 레거시 호스트의 ^H(0x08)는 정본에 `backspace`+`\x08` 로 와 수식이 없다.
+        //   그래서 kitty 패널에도 정본은 0x08 을 보내고, Ctrl+H 를 아는 GUI 는 `CSI 104;5 u` 를 보낸다.
+        //   번역이 **안 걸린** 칸에서만 갈린다(번역되면 두 쪽 다 목적지 키의 바이트다). 이 갈림은 번역
+        //   이전부터 있던 것이다 — 걸린 칸이 더는 안 갈리면 낡은 예외로 운다.
+        let legacy_h = row["event"] == serde_json::json!(["backspace", "\u{8}"]) && kbd == 1 && to.is_none();
+        if legacy_h {
+            caret_h += 1;
+            assert_ne!(got, want, "레거시 ^H 예외가 낡았다 — 더는 안 갈린다: {row}");
+            continue;
+        }
+        if got != want || to.is_some() == row["to"].is_null() {
+            wrong.push(format!(
+                "{} {} kbd={kbd} edit={edit_on} undo={undo}: 정본 {:?}({}) · 우리 {:?}({:?})",
+                row["scenario"],
+                row["event"],
+                String::from_utf8_lossy(&want),
+                row["to"],
+                String::from_utf8_lossy(&got),
+                to
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "Claude 편집 키 바이트가 정본과 다르다({}칸):\n  {}",
+        wrong.len(),
+        wrong.join("\n  ")
+    );
+    // 공허 방지 — 양성 칸과 대조군 칸이 둘 다 실제로 있다.
+    assert!(translated >= 60 && control >= 400, "번역 {translated}칸 · 대조군 {control}칸뿐이다");
+    assert!(caret_h <= 20, "레거시 ^H 예외가 {caret_h}칸 — 번역 안 걸린 kitty 칸만이어야 한다");
+}

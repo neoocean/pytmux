@@ -51,7 +51,7 @@ from .clientwidgets import (  # noqa: F401  (PytmuxApp.compose·ghost suggester)
     MultiplexerView, SepInsensitiveSuggester, StatusBar, TabBar,
     _visual_tab_numbers, _visual_tab_order)
 from .foldview import display_index
-from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual,
+from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual, claude_edit_undo_value,
                      config_path_for_write, drag_copy_policy, load_config,
                      normalize_binding_key, set_config_option,
                      textual_key_to_tmux)
@@ -1140,6 +1140,11 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # tmux 와 같이 **켜짐**이다 — 끄면 ssh 너머에서 도는 앱(예: fullscreen
             # claude 의 auto-copy on select)의 복사가 조용히 안 먹는다(pytmux-420 ①).
             self.set_clipboard = bool(config.get("set_clipboard", True))
+            # Claude 프롬프트 편집 키 번역(pytmux-851 · `claude/editkeys.py`). 첫째는 기본 on,
+            # 둘째(Ctrl+Z → Ctrl+_)는 Unix 의 일시정지를 덮으므로 옵트인(기본 off).
+            self.claude_edit_keys = bool(config.get("claude_edit_keys", True))
+            self.claude_edit_undo_key = claude_edit_undo_value(
+                config.get("claude_edit_undo_key", "off"))
             # copy_range 회신(selection)에 쓸 (선택 패널 폭, 첫 줄 시작 열).
             self._copy_unwrap_geom = (0, 0)
             # 마우스 이벤트 진단 로그(원격 SSH 휠 스크롤 미동작 등 환경 의존 문제용).
@@ -2457,6 +2462,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 # 쓸지. 클라마다 따로 정한다 — 한 세션에 여러 사람이 붙어 있을 때
                 # 남의 복사가 내 클립보드를 덮는 것을 각자 끌 수 있어야 한다.
                 self.set_clipboard = val.lower() in ("on", "true", "1", "yes")
+            elif name in ("claude-edit-keys", "claude_edit_keys"):
+                self.claude_edit_keys = val.lower() in ("on", "true", "1", "yes")
+            elif name in ("claude-edit-undo-key", "claude_edit_undo_key"):
+                self.claude_edit_undo_key = claude_edit_undo_value(val)
             elif name in ("mouse-drag-threshold", "mouse_drag_threshold"):
                 # 드래그 확정 최소 이동(칸). 범위 밖/비숫자는 무시하고 알린다.
                 try:
@@ -2627,6 +2636,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 return drag_copy_policy(self.mouse_drag_copy)
             if key in ("set-clipboard", "set_clipboard"):
                 return "on" if self.set_clipboard else "off"
+            if key in ("claude-edit-keys", "claude_edit_keys"):
+                return "on" if self.claude_edit_keys else "off"
+            if key in ("claude-edit-undo-key", "claude_edit_undo_key"):
+                return self.claude_edit_undo_key
             if key in ("mouse-drag-threshold", "mouse_drag_threshold"):
                 return str(self.mouse_drag_threshold)
             if key in ("copy-unwrap", "copy_unwrap"):

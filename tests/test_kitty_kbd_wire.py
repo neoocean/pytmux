@@ -97,7 +97,8 @@ async def test_on_key_passes_the_pane_flag_to_the_encoder():
 
     from pytmuxlib import clientio
     src = inspect.getsource(clientio)
-    assert "key_to_bytes(event, self._input_target_kbd())" in src
+    # pytmux-851: 키는 Claude 편집 키 번역(`src`)을 지나 인코더로 간다 — 플래그는 그대로 그 패널의 것.
+    assert "key_to_bytes(src, self._input_target_kbd())" in src
 
 
 # ── ① 와이어 ────────────────────────────────────────────────────────────────────

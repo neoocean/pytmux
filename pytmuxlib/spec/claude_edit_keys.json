@@ -1,0 +1,25 @@
+{
+ "_comment": "pytmux-851 · Claude 프롬프트 편집 키 번역(M0-번역). Claude 패널이 프롬프트 입력 상태일 때만, 사용자가 누른 키(from)를 Claude Code 가 문서로 약속한 키(to)로 **이름을 바꿔** 기존 인코더(정본 key_to_bytes · GUI base::keys::encode_kbd)에 태운다 — kitty 구별 플래그가 켜진 패널은 to 의 CSI u 꼴이 저절로 나간다. 이름은 정본(Textual) 표기다. group 은 그 줄을 켜는 설정이고(edit = claude-edit-keys on · undo = claude-edit-undo-key 가 그 from 일 때), measured=false 인 줄의 목적지는 잠정이다 — M0-측정(pytmux-850)이 이 표 한 자리만 고친다. 근거 = 트래커 문서 pytmux/claude-prompt-inline-edit-feasibility-2026-12-09 §1.1·§2.1·§5.6·§5.8.",
+ "groups": {
+  "edit": "claude-edit-keys",
+  "undo": "claude-edit-undo-key"
+ },
+ "rows": [
+  {"from": "ctrl+left", "to": "alt+b", "group": "edit", "measured": false,
+   "note": "단어 뒤로. 지금은 CSI 1;5D 가 그대로 가는데 Claude 문서가 약속한 단어 이동은 Alt+B 뿐이다"},
+  {"from": "ctrl+right", "to": "alt+f", "group": "edit", "measured": false,
+   "note": "단어 앞으로(Alt+F)"},
+  {"from": "home", "to": "ctrl+a", "group": "edit", "measured": false,
+   "note": "논리 줄 처음. Claude 의 Home 은 버전에 따라 버퍼 처음으로 간다는 제보가 있다"},
+  {"from": "end", "to": "ctrl+e", "group": "edit", "measured": false,
+   "note": "논리 줄 끝"},
+  {"from": "ctrl+backspace", "to": "alt+backspace", "group": "edit", "measured": false,
+   "note": "앞 단어 삭제(ESC DEL = 문서의 Option+Delete). Ctrl+Backspace 를 가려 주는 단말·GUI 의 줄"},
+  {"from": "ctrl+h", "to": "alt+backspace", "group": "edit", "measured": false,
+   "note": "^H(0x08) — 레거시 단말의 Ctrl+Backspace 가 이 바이트로 오고 정본은 그것을 Ctrl+H 와 못 가른다(허용 갈림 ⓐ). 그래서 GUI 의 Ctrl+H 도 같은 줄을 탄다. ⚠ 미측정: Windows 의 Claude 는 ^H 를 이미 앞 단어 삭제로 읽는다(문서) — ESC DEL 이 그쪽에서도 같은 뜻인지, macOS·Linux 에서 ^H 가 글자 삭제였는지는 pytmux-850 이 잰다. 이 줄을 끄려면 줄을 지운다"},
+  {"from": "ctrl+delete", "to": "alt+d", "group": "edit", "measured": false,
+   "note": "단어 끝까지 삭제(Alt+D)"},
+  {"from": "ctrl+z", "to": "ctrl+underscore", "group": "undo", "measured": false,
+   "note": "입력 편집 실행 취소(Ctrl+_ = 0x1f). 옵트인 — Unix 에서 Ctrl+Z 의 원래 뜻(SIGTSTP)을 덮는다. 기본값은 사람 결정"}
+ ]
+}

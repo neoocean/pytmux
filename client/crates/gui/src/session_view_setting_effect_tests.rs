@@ -213,6 +213,30 @@ fn probe(key: &str, v: &str) -> Option<String> {
             view.pump_headless();
             format!("{:?}", view.window_clip_for_test)
         }
+        "claude-edit-keys" | "claude-edit-undo-key" => {
+            // pytmux-851 — Claude 프롬프트에서 Ctrl+← · Ctrl+Z 가 패널로 무엇을 보내나.
+            let (mut view, tx, sent) = harness();
+            if key == "claude-edit-keys" {
+                view.config.claude_edit_keys = on;
+            } else {
+                view.config.claude_edit_undo_key = v.clone();
+            }
+            let rule = "─".repeat(40);
+            let prompt: ServerMessage = serde_json::from_value(serde_json::json!({
+                "t": "screen", "pane": 1,
+                "rows": [[["● 답", {}]], [[rule, {}]], [["❯ fix", {}]], [[rule, {}]]],
+                "cursor": [2, 2], "wrap": [], "top": 0
+            }))
+            .unwrap();
+            for msg in [layout_one_pane(), claude_status(), prompt] {
+                tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+            }
+            view.pump_headless();
+            view.handle_key(Key::Left, Mods::CTRL);
+            view.handle_key(Key::Char('z'), Mods::CTRL);
+            view.pump_headless();
+            sent_frames(&sent)
+        }
         "strip-box-drawing" => {
             let (mut view, tx, sent) = harness();
             tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
@@ -354,6 +378,7 @@ fn two_values(key: &str, kind: &str, default: &str) -> (String, String) {
         "mouse-debug" | "mouse-log" => "on",
         "set-titles-string" => "#W-ORACLE",
         "list-keys" => "pick",
+        "claude-edit-undo-key" => if default == "ctrl+z" { "off" } else { "ctrl+z" },
         _ if kind == "bool" => if default == "on" { "off" } else { "on" },
         _ => panic!("{key}: 두 번째 값을 정하지 않았다"),
     };

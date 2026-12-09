@@ -200,6 +200,28 @@
     },
     {
       "backend": "config",
+      "cmd": "set claude-edit-keys",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "claude-edit-keys",
+      "settings_panel_writes": [
+        "claude-edit-keys"
+      ],
+      "value": "off"
+    },
+    {
+      "backend": "config",
+      "cmd": "set claude-edit-undo-key",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "claude-edit-undo-key",
+      "settings_panel_writes": [
+        "claude-edit-undo-key"
+      ],
+      "value": "ctrl+z"
+    },
+    {
+      "backend": "config",
       "cmd": "set default-path",
       "command_line_error": null,
       "command_line_writes": false,
