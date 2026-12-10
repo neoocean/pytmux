@@ -1558,7 +1558,7 @@ impl SessionView {
         }
         // ★ 글자 크기(§10-21ⓐ)도 여기서 가로챈다 — 바깥 터미널이 없어서
         //   우리가 안 받으면 아무도 안 받는다(붙여넣기와 같은 사정).
-        if let Some(action) = Self::font_scale_chord(keystroke) {
+        if let Some(action) = Self::font_scale_chord(keystroke, cfg!(target_os = "macos")) {
             return Some(ViewAction::Act(action));
         }
         // ★ 탭 전환(§10-21ⓕ·ⓕ2) — 독립 앱이라 이 조합을 가로챌 수 있다
@@ -1874,8 +1874,21 @@ impl SessionView {
     /// 순수 함수로 빼는 이유도 붙여넣기와 같다 — 창 없이 물을 수 있어야 오라클이 선다.
     // DIVERGE(ctrl+=,ctrl+-,ctrl+0): ⓒ OS 창 통합 — Ctrl+=/−/0 글자 크기(정본은 호스트 단말이 한다 · Ctrl+− 는
     //   정본에서 0x1f 가 패널로 간다). 자 = 갈림 대장 `WindowChord` × 키 격자.
-    fn font_scale_chord(keystroke: &warpui::keymap::Keystroke) -> Option<Action> {
-        if !keystroke.ctrl || keystroke.alt || keystroke.meta || keystroke.cmd {
+    ///
+    /// # 맥은 `Cmd` 판도 받는다(pytmux-913)
+    ///
+    /// 맥 앱의 글자 크기 키는 `Cmd+=`/`Cmd+−`/`Cmd+0` 이 관례다(붙여넣기 `Cmd+V` 와 같은 사정
+    /// — `paste_entry`). 받지 않으면 그 조합은 `cmd-as-alt` 를 타고 Alt 로 패널에 가서 셸의
+    /// 낱말 키가 되고, 사람은 «글자 크기가 안 바뀐다» 만 본다(맥 실기 pytmux-907). 맥 밖의
+    /// `Super` 는 창 관리자의 몫이라 종전대로 안 받는다. `mac` 을 인자로 받는 것은 두 갈래를
+    /// 한 상자에서 재기 위해서다.
+    pub(crate) fn font_scale_chord(keystroke: &warpui::keymap::Keystroke, mac: bool) -> Option<Action> {
+        if keystroke.alt || keystroke.meta {
+            return None;
+        }
+        let ctrl_chord = keystroke.ctrl && !keystroke.cmd;
+        let mac_cmd_chord = mac && keystroke.cmd && !keystroke.ctrl;
+        if !ctrl_chord && !mac_cmd_chord {
             return None;
         }
         match keystroke.key.as_str() {

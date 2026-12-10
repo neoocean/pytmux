@@ -3476,20 +3476,20 @@ fn cursor_policy_cuts_the_cursor_cell_and_never_paints_it_in_place() {
 #[test]
 fn ctrl_plus_and_minus_change_the_text_size() {
     assert_eq!(
-        SessionView::font_scale_chord(&ks("=", true, false, false)),
+        SessionView::font_scale_chord(&ks("=", true, false, false), false),
         Some(Action::FontScale { up: true })
     );
     // Shift 를 눌러 `+` 가 오는 사람도 같은 뜻이다 — 하나만 받으면 절반에게 안 먹는다.
     assert_eq!(
-        SessionView::font_scale_chord(&ks("+", true, false, true)),
+        SessionView::font_scale_chord(&ks("+", true, false, true), false),
         Some(Action::FontScale { up: true })
     );
     assert_eq!(
-        SessionView::font_scale_chord(&ks("-", true, false, false)),
+        SessionView::font_scale_chord(&ks("-", true, false, false), false),
         Some(Action::FontScale { up: false })
     );
     assert_eq!(
-        SessionView::font_scale_chord(&ks("0", true, false, false)),
+        SessionView::font_scale_chord(&ks("0", true, false, false), false),
         Some(Action::FontScaleReset)
     );
 }
@@ -3497,12 +3497,35 @@ fn ctrl_plus_and_minus_change_the_text_size() {
 #[test]
 fn plain_minus_belongs_to_the_program_in_the_pane() {
     // ★ 넓게 잡으면 패널에서 `-` 를 못 친다. 좁게 잡으면 확대가 안 된다 — 둘 다 조용하다.
-    assert_eq!(SessionView::font_scale_chord(&ks("-", false, false, false)), None);
-    assert_eq!(SessionView::font_scale_chord(&ks("=", false, false, false)), None);
+    assert_eq!(SessionView::font_scale_chord(&ks("-", false, false, false), false), None);
+    assert_eq!(SessionView::font_scale_chord(&ks("=", false, false, false), false), None);
     // Alt 가 섞이면 다른 조합이다.
-    assert_eq!(SessionView::font_scale_chord(&ks("-", true, true, false)), None);
+    assert_eq!(SessionView::font_scale_chord(&ks("-", true, true, false), false), None);
     // 글자 키는 배율과 상관없다(`Ctrl+a` 를 삼키면 셸의 줄 처음 가기가 사라진다).
-    assert_eq!(SessionView::font_scale_chord(&ks("a", true, false, false)), None);
+    assert_eq!(SessionView::font_scale_chord(&ks("a", true, false, false), false), None);
+}
+
+/// ★ 맥은 `Cmd+=`/`Cmd+−`/`Cmd+0` 도 글자 크기다(pytmux-913 · 맥 실기 pytmux-907 에서 그 조합이
+/// Alt 로 셸에 가 크기가 안 바뀌었다). 맥 밖의 `Super` 판은 종전대로 패널 몫이다.
+#[test]
+fn mac_cmd_plus_minus_zero_change_the_text_size_but_super_elsewhere_does_not() {
+    let up = Some(Action::FontScale { up: true });
+    let down = Some(Action::FontScale { up: false });
+    let reset = Some(Action::FontScaleReset);
+    assert_eq!(SessionView::font_scale_chord(&ks_cmd("=", true, false, false), true), up, "맥 Cmd+=");
+    assert_eq!(SessionView::font_scale_chord(&ks_cmd("+", true, false, true), true), up, "맥 Cmd+Shift+=");
+    assert_eq!(SessionView::font_scale_chord(&ks_cmd("-", true, false, false), true), down, "맥 Cmd+−");
+    assert_eq!(SessionView::font_scale_chord(&ks_cmd("0", true, false, false), true), reset, "맥 Cmd+0");
+    // 맥에서도 Ctrl 판은 그대로다.
+    assert_eq!(SessionView::font_scale_chord(&ks("=", true, false, false), true), up, "맥 Ctrl+=");
+    // 맥 밖에서 Cmd(=Super)는 안 받는다 — 창 관리자·패널 몫.
+    assert_eq!(SessionView::font_scale_chord(&ks_cmd("=", true, false, false), false), None, "비맥 Super+=");
+    assert_eq!(SessionView::font_scale_chord(&ks_cmd("=", false, true, false), true), None, "meta 는 다른 수정키");
+    // Cmd+Ctrl 은 다른 조합이고, Cmd+글자는 여전히 Alt+글자다.
+    let mut both = ks("=", true, false, false);
+    both.cmd = true;
+    assert_eq!(SessionView::font_scale_chord(&both, true), None, "Cmd+Ctrl+=");
+    assert_eq!(SessionView::font_scale_chord(&ks_cmd("a", true, false, false), true), None, "Cmd+a");
 }
 
 /// 배율을 **쓰기 경로를 안 타고** 옮긴다.
