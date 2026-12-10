@@ -1320,9 +1320,8 @@ MENU_GROUP_LABELS = {
 # 권위 — `mouse-help`/`mouse` 명령과 컨텍스트 메뉴 "마우스 제스처 도움말"은 그
 # 별칭/진입점이다(제스처 목록을 두 벌 두지 않는다).
 
-# 토큰 절감 설정 팝업(`token-saver`)의 행/순환 프리셋(SAVER_ROWS/SAVER_CYCLES)은
-# claude-code 플러그인(pytmuxlib/plugins/claude-code)으로 이전했다 — 디렉토리를 지우면
-# 명령·팝업이 조용히 사라진다.
+# (토큰 절감 설정 팝업 `token-saver`/`claude-settings` 는 pytmux-882 에서 걷었다 — 남은 줄
+#  셋은 `:settings` 의 Claude 줄이다(`tooltable.TOOL_SETTINGS`).)
 
 # 명령 프롬프트(:)에서 쓸 수 있는 명령 목록 (이름, 설명) — ? 목록·자동완성용
 # (이름, 설명, 카테고리). 카테고리는 ?/help 목록의 탭 그룹으로 쓰인다.
@@ -1693,7 +1692,7 @@ SETTINGS = [
      "cmd": "set status-bg", "backend": "config"},
     {"key": "status-fg", "cat": "상태줄", "type": "str",
      "cmd": "set status-fg", "backend": "config"},
-    # (Claude 전용 화면 링크 token-saver/model/token-log 와 'Claude'
+    # (Claude 전용 설정 줄·화면 링크 model/token-log 와 'Claude'
     #  카테고리는 claude-code 플러그인이 settings() 훅으로 기여한다 — SettingsScreen 이
     #  코어 SETTINGS/SETTINGS_CATS 와 병합. delete-to-disable: 부재 시 통째로 사라진다.)
     # 고급(링크) — 옛 `plugins` 관리 링크는 pytmux-802 S03 에서 걷었다.
@@ -1865,7 +1864,7 @@ COMMAND_NOARG = {
     "merge-remote-tab", "merge-remote",
     "restart-check",
     # Claude Code 무인자 명령(token-log(별칭 token-usage)·claude-usage·usage·
-    # usage-panel·usage-limits·limits·token-saver)은 claude-code 플러그인이 등록.
+    # usage-panel·usage-limits·limits)은 claude-code 플러그인이 등록.
 }
 # 자유 텍스트 인자를 받는 명령 — 명령 프롬프트에서 명령을 다 치면 인자 자리에 밑줄
 # (____)을 그려 "여기에 인자를 입력" 임을 알린다(사용자 요청). 선택지형(COMMAND_OPTIONS)
@@ -1936,7 +1935,7 @@ ALL_MENU_ITEMS = MENU_ITEMS + TOOL_MENU_ITEMS
 
 
 def tool_option_current(app, name):
-    """도구 선택지 명령(auto-retry 등)의 지금 값을 'on'/'off' 로 — 선택지 팝업이 첫 항목 대신
+    """도구 선택지 명령(claude-auto-yes 등)의 지금 값을 'on'/'off' 로 — 선택지 팝업이 첫 항목 대신
     **현재 상태**에 커서를 올리게 한다(요청). 값을 모르면 None(첫 선택지 유지).
 
     옛 claude-code `command_option_current` 그대로다: 3-state(`claude-auto-redraw`)도 참/거짓으로

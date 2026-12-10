@@ -180,7 +180,7 @@ async def test_screen_tables_match_each_features_own_name_tables():
     from pytmuxlib.claude import namesync, prompthistory, resume, screenspec, turnspanel
     from pytmuxlib.claude.namesync import screenspec as ns_spec
     cc_open = (set(turnspanel.NAMES) | set(claude._USAGE_PANEL)
-               | set(screenspec.PC_QUEUE + screenspec.SETTINGS + screenspec.DETAIL
+               | set(screenspec.PC_QUEUE + screenspec.DETAIL
                      + screenspec.MODEL + screenspec.TOKEN_LOG + screenspec.MACHINES
                      + screenspec.LIMITS + screenspec.WARNS + screenspec.PERIOD
                      + screenspec.SESSIONS + screenspec.PERM + screenspec.RC))

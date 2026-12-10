@@ -104,11 +104,10 @@ def audit_file(path: str, cols: int, rows: int, max_bytes: int):
 
         # 각 휴리스틱 발화 기록(맥락=Claude 화면 여부 동반).
         st = claude.claude_state(text)
-        api = claude.claude_api_error(text)
+        # (전송 에러 휴리스틱 `claude_api_error` 는 pytmux-882 에서 자동 재시도와 함께 걷었다.)
         use = claude.claude_usage(text)
 
         for kind, val, needle in (
-            ("api_error", api, "error"),
             ("usage", use, "tok"),
             ("state_limit", (st == "limit"), "limit"),
         ):

@@ -316,7 +316,7 @@ impl PluginScreen {
         self.rows.iter().position(|r| &r.key == key)
     }
 
-    /// 띠의 **뷰 탭** 수 — 액션 탭(`시나리오` 같은 초록 배지)은 뺀다. 둘 이상이라야
+    /// 띠의 **뷰 탭** 수 — 액션 탭(`/usage` 같은 초록 배지)은 뺀다. 둘 이상이라야
     /// 순환할 것이 있다(pytmux-516).
     pub fn cyclable_tabs(&self) -> usize {
         self.tabs.iter().filter(|t| !t.action && !t.extra).count()
@@ -702,7 +702,7 @@ pub struct PluginTab {
     /// 지금 보고 있는 판.
     #[serde(default)]
     pub active: bool,
-    /// 뷰가 아니라 **액션**(정본 띠 끝의 초록 배지 — `시나리오`).
+    /// 뷰가 아니라 **액션**(정본 띠 끝의 초록 배지 — `/usage`).
     #[serde(default)]
     pub action: bool,
     /// 정본 띠에 **없는** 판(pytmux-617 · 서버 `screenspec._HUB_EXTRA` — 모델·일별). 정본 탭
@@ -1988,9 +1988,9 @@ impl SessionState {
                     }
                     // ★ **같은 팝업의 탭끼리는 갈아끼운다**(pytmux-638 ③). 탭 띠(`tabs`)를 든 판들은
                     //   정본에서 한 화면(`TokenLogScreen`)의 탭이라 탭을 옮겨도 화면이 쌓이지 않는다 —
-                    //   쌓으면 `Esc` 가 팝업을 닫지 않고 **직전 탭으로 물러난다**. 띠가 없는 판(시나리오
-                    //   `claude-settings` = 정본 `push_screen(ClaudeSaverScreen())`)은 그대로 쌓여서
-                    //   `Esc` 가 그 판을 연 탭으로 돌아간다.
+                    //   쌓으면 `Esc` 가 팝업을 닫지 않고 **직전 탭으로 물러난다**. 띠가 없는 판(플랜 전문
+                    //   `claude-detail` 같은 — 정본 `push_screen`)은 그대로 쌓여서 `Esc` 가 그 판을 연
+                    //   탭으로 돌아간다. (종전 예였던 시나리오 판은 pytmux-882 에서 걷었다.)
                     Some(top) if !top.tabs.is_empty() && !screen.tabs.is_empty() => {
                         *top = screen;
                     }
@@ -4240,8 +4240,11 @@ fn plugin_surface_from_status(status: &crate::message::Status) -> Option<Feature
                     key,
                     cat: text(r.get("cat")),
                     kind: text(r.get("type")),
+                    // 정본 스키마의 칸 이름은 `choices` 다(`clientutil.SETTINGS` — 서버는 그 dict 를
+                    // 그대로 싣는다). 옛 기여 줄이 쓰던 `values` 를 먼저 본다(pytmux-882).
                     values: r
                         .get("values")
+                        .or_else(|| r.get("choices"))
                         .and_then(serde_json::Value::as_array)
                         .map(|a| {
                             a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()

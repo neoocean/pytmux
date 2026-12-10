@@ -15,7 +15,7 @@
 
 # ★ 기능 등록을 함께 뜬다
 
-`setting.claude-settings`·`setting.model`·`setting.claude-rules`·
+`setting.claude-auto-yes`·`setting.model`·`setting.claude-rules`·
 `setting.claude-token-log` 와 `setcat.Claude` 는 **코어 카탈로그에 없다** —
 claude 기능이 `i18n.register` 로 넣는다(완전분리 2026-07-07). 코어 카탈로그만
 읽으면 그 넷이 통째로 빠지고, "정본에도 이름이 없다"로 잘못 적힌다.
@@ -105,7 +105,7 @@ def main():
         if key != "_comment" and not value:
             sys.exit(f"'{key}' 가 비었다 — 정본의 카탈로그 이름이 바뀌었을 것이다")
     # ★ 플러그인 기여가 실려 있나. 이것이 이 생성기의 가장 조용한 실패 모드다.
-    if "claude-settings" not in setting_ko:
+    if "claude-auto-yes" not in setting_ko:      # pytmux-882: 옛 `claude-settings` 자리
         sys.exit("플러그인 설정 라벨이 안 실렸다 — i18n_modules.json 이 안 읽혔다")
     # ko/en 이 짝이 안 맞으면 en 로케일에서 한글이 샌다(정본 전수조사가 고친 부류).
     missing_en = sorted(set(setting_ko) - set(setting_en))

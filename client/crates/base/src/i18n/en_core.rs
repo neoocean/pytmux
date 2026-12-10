@@ -354,10 +354,13 @@ pub static EN: &[(&str, &str)] = &[
     //   줄 이름은 `SETTING_LABELS` 의 글 그대로라 메뉴 줄(«보안 키보드 입력 (macOS)» · 띄어쓰기 있음)과
     //   열쇠가 다르다 — 그 줄만 있고 이 줄이 없어서 영어 화면의 설정 판에 한국어로 남았다(2026-12-08 맥 실측).
     ("setting\u{0004}보안 키보드 입력(macOS)", "Secure Keyboard Entry (macOS)"),
-    // Claude 범주의 «열기» 줄 셋 — 정본 영어는 `pytmuxlib/spec/i18n_modules.json` 의 `setting.*` 에 있다
+    // Claude 범주의 줄들 — 정본 영어는 `pytmuxlib/spec/i18n_modules.json` 의 `setting.*` 에 있다
     //   (기능 카탈로그라 `i18n_core.json` 만 읽는 정본 대조 픽스처가 못 본다). 영어 화면에서 한국어로
     //   남던 것을 `config::tests::every_setting_label_has_an_english_name` 이 잡았다(2026-12-08).
-    ("setting\u{0004}Claude 설정…", "Claude settings…"),
+    // pytmux-882: 옛 «Claude 설정…» 링크 대신 그 팝업에서 남은 셋(정본 `setting.*` 영어 그대로).
+    ("setting\u{0004}auto 모드에서 yes/no 자동 «예»", "Auto-«Yes» on yes/no in auto mode"),
+    ("setting\u{0004}Claude 화면 깨짐 자동 완화", "Auto-mitigate Claude screen corruption"),
+    ("setting\u{0004}프롬프트 단위 클리어(활성 패널)", "Per-prompt clear (active pane)"),
     ("setting\u{0004}Claude 모델/컨텍스트…", "Claude model/context…"),
     ("setting\u{0004}Claude 토큰 사용량…", "Claude token usage…"),
     ("setting\u{0004}입력 동기화", "Synchronize input"),

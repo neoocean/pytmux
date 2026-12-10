@@ -1114,11 +1114,8 @@ _FEATURE_COMMANDS = (
     # claude — 권한모드 팝업·토큰 동기화·자동 개입 토글·프롬프트 점프·/clear 큐
     ("set_claude_perm_mode", "handled", _fio.claude_command),
     ("token_sync", "handled", _fio.claude_command),
-    ("set_auto_token_on_exit", "send_full", _fio.claude_command),
     ("set_claude_auto_redraw", "send_full", _fio.claude_command),
-    ("set_claude_auto_retry", "send_full", _fio.claude_command),
     ("set_claude_auto_yes", "send_full", _fio.claude_command),
-    ("set_claude_turn_warn", "broadcast", _fio.claude_command),
     ("refresh_usage", "send_full", _fio.claude_command),
     ("set_token_debug", "broadcast", _fio.claude_command),
     ("jump_prompt", "send_full", _fio.claude_command),

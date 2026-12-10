@@ -263,7 +263,7 @@ static CONTRACTS: &[Contract] = &[
         Same("clientscreens.py 목록/폼 화면(Textual ListView/OptionList) 직접 대조 — \
          정의 안 된 키에 아무 일도 안 한다. `press_list` 를 Esc 만 닫게, 그 밖은 삼키게 \
          고쳤다(pytmux-181)"),
-        "플러그인이 준 판(`mdir`·`claude-settings`). 목록·폼(`is_list`)에서 이제 \
+        "플러그인이 준 판(`mdir`·`pc-queue`). 목록·폼(`is_list`)에서 이제 \
          **Esc 로만 닫힌다** — 종전엔 아무 키나 닫았다. ★ 같은 변형의 **글 판**\
          (`kind:\"text\"` · usage limit)의 스크롤 상한도 고쳤다 — 렌더 쪽에서 내용 \
          줄 수로 자른다(pytmux-184 ⑵)",

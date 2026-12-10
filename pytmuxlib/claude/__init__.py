@@ -5,8 +5,8 @@
 
 **단계적 추출(staged)**: Claude Code 기능은 매우 방대하고 30Hz 스캔 루프·렌더·토큰
 회계·영속에 깊게 얽혀 있어 여러 단계로 나눠 옮긴다. 이 모듈은 그 첫 단계로 **명령 전용
-팝업**(토큰 절감 설정 `token-saver` 등)과 그 메타데이터·
-디스패치를 담는다. 나머지(헤더 렌더·상태줄 토큰·서버 스캔 등)는 후속 단계에서 이리로
+팝업**과 그 메타데이터·디스패치를 담는다(옛 토큰 절감 설정 `token-saver`/`claude-settings`
+팝업은 pytmux-882 에서 걷었다). 나머지(헤더 렌더·상태줄 토큰·서버 스캔 등)는 후속 단계에서 이리로
 옮긴다.
 
 무게: 이 모듈은 textual 을 import 하지 않는다(서버 프로세스도 features.import_all() 로 읽음).
@@ -54,7 +54,6 @@ def norm_redraw_mode(v):
 i18n.register({
     "ko": {f"cmd.{n}": d for n, d, *_ in COMMANDS},
     "en": {
-        "cmd.claude-settings": "Claude settings popup — auto-token-on-exit·per-prompt clear·long-turn/repeat warnings",
         "cmd.claude-token-log": "Token usage popup — period (h/d/w/m)·session views + measured limits·5h window (alias token-usage, click status usage)",
         "cmd.claude-token-period": "Claude token usage by period (hour/day/week/month) — totals with bars (alias token-period)",
         "cmd.claude-token-sessions": "Claude token usage by session — totals with bars (alias token-sessions)",
@@ -67,8 +66,6 @@ i18n.register({
         "cmd.prompt-clear-message": "Change the per-prompt-clear documentation directive",
         "cmd.prompt-clear-queue": "Queue commands for per-prompt clear (empty=list, -c=clear)",
         "cmd.model": "Model·context change popup (also opens via the status model badge, injects /model; alias model-config, claude-model)",
-        "cmd.auto-retry": "Auto-inject a 'continue' message 1 min after a transmission error (API error·rate limit) on/off (auto-retry on|off|toggle, default on)",
-        "cmd.auto-token-on-exit": "Auto-open token usage screen (Limit/usage) when Claude session ends on/off (auto-token-on-exit on|off|toggle, default on)",
         "cmd.claude-auto-redraw": "Auto-mitigate screen corruption — off | idle (repaint each completion) | corruption (repaint only when corruption is detected) (claude-auto-redraw off|idle|corruption|toggle, default off)",
         # turns 의 영어 짝 — `turnspanel` 도 같은 문구를 등록하지만 그 모듈은 판을 열 때에야
         # import 된다. 이 자리가 없으면 영어 UI 의 명령 목록에 한글이 샌다(test_i18n · 2026-12-07).
@@ -80,20 +77,24 @@ i18n.register({
     },
 })
 
-# :settings 팝업 라벨 i18n — 'Claude' 카테고리와 링크 항목(token-saver/model/
-# token-log)이 코어 clientutil.SETTINGS/i18n 에서 플러그인으로 이전
-# (완전분리, 2026-07-07). 코어 SettingsScreen 이 t("setcat.Claude")·t(f"setting.{key}")
+# :settings 팝업 라벨 i18n — 'Claude' 카테고리와 그 줄(model/token-log 링크 + pytmux-882 가
+# 옛 claude-settings 팝업에서 옮긴 토글 셋)이 코어 clientutil.SETTINGS/i18n 에서 플러그인으로
+# 이전(완전분리, 2026-07-07). 코어 SettingsScreen 이 t("setcat.Claude")·t(f"setting.{key}")
 # 로 조회한다 — 디렉토리 삭제 시 이 등록·항목·카테고리가 함께 사라진다.
 i18n.register({
     "ko": {
         "setcat.Claude": "Claude",
-        "setting.claude-settings": "Claude 설정…",
+        "setting.claude-auto-yes": "auto 모드에서 yes/no 자동 «예»",
+        "setting.claude-auto-redraw": "Claude 화면 깨짐 자동 완화",
+        "setting.prompt-clear": "프롬프트 단위 클리어(활성 패널)",
         "setting.model": "Claude 모델/컨텍스트…",
         "setting.claude-token-log": "Claude 토큰 사용량…",
     },
     "en": {
         "setcat.Claude": "Claude",
-        "setting.claude-settings": "Claude settings…",
+        "setting.claude-auto-yes": "Auto-«Yes» on yes/no in auto mode",
+        "setting.claude-auto-redraw": "Auto-mitigate Claude screen corruption",
+        "setting.prompt-clear": "Per-prompt clear (active pane)",
         "setting.model": "Claude model/context…",
         "setting.claude-token-log": "Claude token usage…",
     },
@@ -110,10 +111,6 @@ i18n.register({
             "Claude fullscreen 이 꺼져 있습니다 — 스크롤 프롬프트 바와 «클릭해서 "
             "점프»가 안 뜹니다. claude 에서 /tui fullscreen 으로 되살리세요"
             "(claude {ver} · {when} · 스트라이크 {strikes})",
-        # pytmux-477: 재시도가 **도는 중**임을 비활성 탭에 있는 사람에게도 알린다
-        # (배지는 활성 패널의 것이라 다른 탭을 보고 있으면 아무것도 안 보인다).
-        "ccmsg.retry_injected":
-            "전송 에러 자동 재시도: '{msg}' 주입({n}회째 · 패널 {pane})",
         "ccmsg.model_apply": "/model {arg} 적용 요청",
         "ccmsg.perm_switching": "권한모드 → {target} 전환 중…",
         "ccmsg.usage_no_data": "/usage 한도 데이터 없음 — Claude 패널에서 /usage 를 먼저 실행",
@@ -124,10 +121,10 @@ i18n.register({
         # 뒤(pytmux-184 ⑴ · 네이티브 막대)에도 그대로 남아, 화면이 자기가 하는 일을
         # 사용자에게 틀리게 말하고 있었다. 정본이 같은 부류의 판에 쓰는 낱말과 맞춘다
         # (`pscreen.tklog_hint` = `↑↓ 이동`).
-        "cusage.hint": "↑↓ 이동 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
+        "cusage.hint": "↑↓ 이동 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
         # 정본 `[한도]` 탭의 꼬리줄(pytmux-371 ④) — 맨 위 두 줄이 고르개라 `←→`·Enter 가
         # 그 판 안의 뜻을 갖는다. 종전 문구(`cusage.hint`)는 그것을 안 말했다.
-        "cusage.hint_mc": "↑↓ 이동(모델·컨텍스트) · ←→ 값 · Tab 탭 · Enter 적용 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
+        "cusage.hint_mc": "↑↓ 이동(모델·컨텍스트) · ←→ 값 · Tab 탭 · Enter 적용 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
         "ccmsg.no_warn": "표시할 Claude 경고가 없습니다(이미 해소됨).",
         # pytmux-853: 프롬프트 직접 선택을 받을 수 없는 이유(패널마다 한 번 · `promptsel.NOTICE_KO` 와 같은 글).
         "ccmsg.psel_lossy": "입력박스를 정확히 읽을 수 없어(붙여넣기 자리표시자·넘친 입력·커서 밖 등) "
@@ -168,15 +165,13 @@ i18n.register({
             "Claude's fullscreen renderer is off — the scrolled-prompt bar and "
             "click-to-jump are gone. Run /tui fullscreen in claude to bring it "
             "back (claude {ver} · {when} · {strikes} strikes)",
-        "ccmsg.retry_injected":
-            "Transmission-error auto-retry: injected '{msg}' (#{n} · pane {pane})",
         "ccmsg.model_apply": "Requested /model {arg}",
         "ccmsg.perm_switching": "Switching permission mode → {target}…",
         "ccmsg.usage_no_data":
             "No /usage limit data — run /usage in a Claude panel first",
         "ccmsg.usage_title": "Claude usage limit (/usage)",
-        "cusage.hint": "↑↓ move · Esc close · p session · l limit · o machine · s scenario · u /usage",
-        "cusage.hint_mc": "↑↓ move (model·context) · ←→ value · Tab tabs · Enter apply · Esc close · p session · l limit · o machine · s scenario · u /usage",
+        "cusage.hint": "↑↓ move · Esc close · p session · l limit · o machine · u /usage",
+        "cusage.hint_mc": "↑↓ move (model·context) · ←→ value · Tab tabs · Enter apply · Esc close · p session · l limit · o machine · u /usage",
         "ccmsg.no_warn": "No Claude warning to show (already cleared).",
         "ccmsg.psel_lossy": "Can't read the input box exactly (paste placeholder, overflowing input, "
                             "cursor outside, …) — direct selection is off; fix it in the esc Ins composer",
@@ -213,8 +208,8 @@ i18n.register({
     },
 })
 
-# 이 모듈 몫의 선택지 명령(도구 표 `TOOL_COMMAND_OPTIONS` 중 Claude 다섯 줄 — 라벨 시드 범위).
-_OPTION_LABEL_NAMES = ("prompt-clear", "auto-retry", "claude-auto-redraw", "claude-auto-yes",
+# 이 모듈 몫의 선택지 명령(도구 표 `TOOL_COMMAND_OPTIONS` 중 Claude 넷 — 라벨 시드 범위).
+_OPTION_LABEL_NAMES = ("prompt-clear", "claude-auto-redraw", "claude-auto-yes",
                        "claude-token-debug")
 
 # §6 ⑤ 플러그인 옵션 피커 라벨(키=원문 한국어, 코어 옵션 피커와 동일 방식). 선택지
@@ -226,7 +221,6 @@ i18n.register({
     "en": {
         "클리어모드": "Clear mode",
         "자동예": "Auto-yes",
-        "자동재시도": "Auto-retry",
         "깨짐완화": "Anti-corruption",
         "토큰진단로그": "Token diag log",
     },
@@ -346,16 +340,6 @@ i18n.register({
 
 
 
-# 설정 판 cycle 줄의 값 글자(pytmux-618 ⑥) — 정본은 `f"{v}초 이상"` 을 카탈로그 없이 썼다
-# (en 에서도 한국어). 이제 정본과 GUI 판이 같은 열쇠로 짓고, GUI 판은 재료를 실어 보낸다.
-i18n.register({
-    "ko": {"claude.saver_sec_over": "{v}초 이상",
-           "claude.saver_times_over": "{v}회 이상"},
-    "en": {"claude.saver_sec_over": "{v}s or more",
-           "claude.saver_times_over": "{v}× or more"},
-})
-
-
 # 토큰 동기화 서버발 알림 — 서버는 로케일을 모르므로 키+인자만 실어 보내고 클라가
 # 번역한다([[server-pushed-surface-cannot-call-t]]).
 i18n.register({
@@ -404,36 +388,12 @@ def _onoff(args):
     return None
 
 
-# 3-state 모드 → **화면에 보일 낱말의 카탈로그 키** 한 벌(정본 설정 팝업 · Tier C 화면
-# 스펙 둘 다 쓴다. 값이 아니라 키인 것에 뜻이 있다 — 아래).
-#
-# 왜 표로 빼나(pytmux-35): 종전에는 이 낱말이 `saver_display` 안의 dict 리터럴이었다.
-# 화면 스펙이 같은 줄을 그리게 되면서 두 벌이 될 참이었고, 갈리는 순간 같은 설정이
-# 클라마다 다른 낱말로 보인다.
-#
-# ⚠ 왜 리터럴이 아니라 **`pscreen.*` 키**인가: 이 낱말은 화면 스펙에 실려 소켓을
-# 건넌다. 서버가 지은 글은 서버 로케일을 타므로, 네이티브 클라가 자기 로케일로 다시
-# 읽으려면 ko→en 짝이 **`gen_server_strings.py` 가 뽑는 네임스페이스** 안에 있어야
-# 한다(그 생성기는 카탈로그를 키의 네임스페이스로 고른다). 한국어 원문을 그대로 키로
-# 쓰면 — 클라 로컬 문자열의 관례다 — 그 그물에 안 걸려 영어 사용자에게 한국어로 뜬다.
-REDRAW_WORDS = {"off": "pscreen.word_off", "idle": "pscreen.word_idle",
-                "corruption": "pscreen.word_corruption"}
-
-i18n.register({
-    "ko": {"pscreen.word_off": "끔", "pscreen.word_idle": "완료마다",
-           "pscreen.word_corruption": "깨짐감지"},
-    "en": {"pscreen.word_off": "off", "pscreen.word_idle": "each turn",
-           "pscreen.word_corruption": "on corruption"},
-})
-
-
 # 모델·컨텍스트 후보 — `/model <이름> [컨텍스트]` 인자로 그대로 주입한다.
 #
 # ⚠ **여기 사는 이유**(pytmux-35): 종전에는 `screens.py`(Textual)의 클래스 속성이었다.
 # 그런데 그 목록은 이제 화면 스펙도 쓰고, 스펙을 짓는 것은 **서버**다 — 서버가 후보를
 # 얻으려고 `screens.py` 를 읽으면 **서버 프로세스에 Textual 이 딸려 온다**(이 파일
-# 머리말의 무게 규칙 위반). `SAVER_ROWS` 가 먼저 낸 자리이고 `screens.py` 가 그것을
-# 이름으로 참조하는 것과 같은 모양이다.
+# 머리말의 무게 규칙 위반). `screens.py` 는 이 이름을 참조한다.
 MODEL_CHOICES = ["opus", "sonnet", "haiku",
                  "opus-4.8", "sonnet-4.6", "haiku-4.5", "default"]
 # 컨텍스트 크기: 기본 / 1M(확장). 'default' 면 모델만, 아니면 뒤에 토큰으로 덧붙인다.
@@ -569,32 +529,6 @@ def perm_modes(current, bypass_available=False):
     return out
 
 
-# 토큰 절감 설정 팝업(ClaudeSaverScreen)의 행/순환 프리셋. clientutil 에서 이리로 이전.
-SAVER_ROWS = [
-    ("auto_token_on_exit", "세션 종료 시 토큰 사용량 화면 자동 표시", "toggle"),
-    ("claude_auto_redraw", "화면 깨짐 자동 완화(끔/완료마다/깨짐감지)", "cycle"),
-    ("claude_auto_yes", "auto 모드에서 yes/no 자동 «예»", "toggle"),
-    ("prompt_clear", "프롬프트 단위 클리어(완료마다 doc+/clear)", "toggle"),
-    ("long_turn", "장기 턴 경고(초)", "cycle"),
-    ("repeat_alert", "반복 루프 경고(회)", "cycle"),
-]
-# cycle 행의 프리셋 값(Enter 마다 다음으로 순환). 0=끔.
-SAVER_CYCLES = {
-    "claude_auto_redraw": list(REDRAW_MODES),   # off → idle → corruption → off
-    "long_turn": [0, 300, 600, 900, 1800],
-    "repeat_alert": [0, 2, 3, 5, 10],
-}
-
-
-def _cycle_next(key, cur):
-    vals = SAVER_CYCLES[key]
-    try:
-        i = vals.index(cur)
-    except ValueError:
-        i = -1
-    return vals[(i + 1) % len(vals)]
-
-
 def token_log_payload(server, sess, limit=5000):
     """`request_token_log` 회신 한 벌 — 정본 토큰 팝업과 GUI 판(screenspec)이 **같은 질의**를
     본다(pytmux-618). 종전 GUI 판은 따로 4000 건을 읽고 일·시각 전체 이력(`daily`·
@@ -715,60 +649,6 @@ def visible_lines(server, pane) -> list:
     out = ["".join(line[x].data for x in range(cols)) for line in window]
     pane._vis_lines_cache = (key, out)
     return out
-
-
-def saver_display(app, key):
-    """설정 팝업의 한 행이 보일 현재값 문자열(토글 ●/○ 또는 cycle 값)."""
-    st = app.status
-    bools = {
-        "auto_token_on_exit": st.auto_token_on_exit,
-        "claude_auto_yes": st.claude_auto_yes,
-        "prompt_clear": st.prompt_clear,
-    }
-    if key in bools:
-        return "●" if bools[key] else "○"
-    # 낱말은 `REDRAW_WORDS` 한 벌이다(화면 스펙과 같은 것을 쓴다 —
-    # 두 벌이면 같은 설정이 클라마다 다른 낱말로 보인다).
-    if key == "claude_auto_redraw":
-        return i18n.t(REDRAW_WORDS.get(
-            norm_redraw_mode(st.claude_auto_redraw), REDRAW_WORDS["off"]))
-    if key == "long_turn":
-        v = int(st.claude_long_turn_sec)
-        return (i18n.t(REDRAW_WORDS["off"]) if v <= 0
-                else i18n.t("claude.saver_sec_over", v=v))
-    if key == "repeat_alert":
-        v = int(st.claude_repeat_alert)
-        return (i18n.t(REDRAW_WORDS["off"]) if v <= 0
-                else i18n.t("claude.saver_times_over", v=v))
-    return ""
-
-
-def saver_action(app, key):
-    """설정 팝업에서 한 행을 Enter — 동작을 서버로 보내고 status 를 낙관적으로 즉시
-    반영한다(서버 broadcast 가 권위값으로 확정). 토글은 set_* 를 인자 없이(서버가
-    반전), cycle 은 다음 프리셋 값을 보낸다."""
-    st = app.status
-    if key == "auto_token_on_exit":
-        app.send_cmd("set_auto_token_on_exit", value=None)
-        st.auto_token_on_exit = not st.auto_token_on_exit
-    elif key == "claude_auto_redraw":
-        nxt = _cycle_next("claude_auto_redraw", norm_redraw_mode(st.claude_auto_redraw))
-        app.send_cmd("set_claude_auto_redraw", value=nxt)
-        st.claude_auto_redraw = nxt
-    elif key == "claude_auto_yes":
-        app.send_cmd("set_claude_auto_yes", value=None)
-        st.claude_auto_yes = not st.claude_auto_yes
-    elif key == "prompt_clear":
-        app.send_cmd("set_prompt_clear", value=None)
-        st.prompt_clear = not st.prompt_clear
-    elif key == "long_turn":
-        nxt = _cycle_next("long_turn", int(st.claude_long_turn_sec))
-        app.send_cmd("set_claude_turn_warn", long_sec=nxt)
-        st.claude_long_turn_sec = nxt
-    elif key == "repeat_alert":
-        nxt = _cycle_next("repeat_alert", int(st.claude_repeat_alert))
-        app.send_cmd("set_claude_turn_warn", repeat=nxt)
-        st.claude_repeat_alert = nxt
 
 
 #: 걷은 `claude_rules` 를 보존해 두는 옆 파일의 꼬리(상태 디렉터리의 `<base>` 뒤).
@@ -1181,12 +1061,6 @@ def footer_zone_at(app, x, y):
     return _at(app, x, y)
 
 
-def open_token_saver(app):
-    """token-saver 명령 → 설정 팝업(ClaudeSaverScreen)."""
-    from .screens import ClaudeSaverScreen
-    app.push_screen(ClaudeSaverScreen())
-
-
 NAME = "claude-code"
 # 명령·선택지(+ 지금 값이 실리는 status 칸 · `command_option_current`)·설정 줄은 정적 표
 # `pytmuxlib/tooltable.py` 와 `clientutil.tool_option_current` 로 옮겼다(pytmux-807 S08).
@@ -1244,18 +1118,15 @@ def pane_osc(pane, code, param):
 # §7-4(2026-06-11): 절대 예산 token_budget_*(day/session/5h/account/resume_gate)
 # deprecate — 목록에서 제거. 구 opts.json 에 남은 키는 로드 시 무시되고 다음
 # _save_opts 에서 자연 소멸한다(마이그레이션 shim — S5 T3 선례와 같은 방식).
+# pytmux-882(토큰 은퇴 B3): `claude_auto_retry`(전송 에러 자동 재시도) · `auto_token_on_exit`
+# (세션 종료 토큰 요약) · `claude_long_turn_sec`·`claude_repeat_alert`(장기 턴·반복 루프 경고
+# 임계)를 걷었다 — 같은 shim 이다(옛 opts.json 의 그 키는 안 읽히고 다음 저장에서 사라진다).
 _OPTS_KEYS = (
-              # 전송 에러(API error/rate limit) 자동 재시도(요청 2026-06-12): 에러로
-              # 멈추면 1분 뒤 "계속" 주입. 기본 ON.
-              ("claude_auto_retry", True, bool),
               # §10-D 토큰 회계 진단 로그(<sock>.tokendbg.jsonl). 기본 OFF — 켜면
               # 매 토큰 step 을 jsonl 로 남긴다(평시 성능/디스크 무영향). 종전 env
               # PYTMUX_TOKEN_DEBUG 를 대체(런타임 `token-debug on/off` 토글). opts.json
               # 미존재 시 그 env 를 기동 기본값으로 폴백 — 아래 server_opts_init.
               ("token_debug", False, bool),
-              # §10-F: Claude 세션 종료 시 토큰 사용량 화면(한도/usage 탭) 자동
-              # 표시(요청 2026-06-18). 기본 ON.
-              ("auto_token_on_exit", True, bool),
               # §10-I: Claude 화면 깨짐(부분갱신 발산) 자동 완화. 3-state —
               # off|idle(busy→idle 완료마다 SIGWINCH 전체 repaint, 디바운스)|
               # corruption(완료 경계에서 깨짐 신호가 보일 때만 repaint, flicker 억제).
@@ -1271,10 +1142,6 @@ _OPTS_KEYS = (
               # pytmux-475: auto mode 패널의 yes/no 확인 자동 «예» 확정. 기본 OFF —
               # 이 기능은 auto mode 를 더 공격적으로 만든다(켠 사람에게만 발효).
               ("claude_auto_yes", False, bool),
-              # M17(T7) 경고 임계: long_turn=한 턴 busy 지속 한계(초, 0=끔).
-              ("claude_long_turn_sec", 600, int),
-              # M17(T7) 경고 임계: repeat=동일 완료 출력 반복 횟수(0=끔).
-              ("claude_repeat_alert", 3, int),
               # 여러 머신 간 토큰 동기화(설계 TOKEN_SYNC_MULTI_MACHINE_DESIGN).
               # 기본 off — 켜지 않은 사용자에게 동작·성능·프라이버시 변화 0(G5).
               # server = 자기호스팅 동기화 서버(tools/synserver)로 push/pull.
@@ -1338,6 +1205,8 @@ def server_opts_init(server, opts):
 #: 은퇴한 plugin_opts 키 — 읽고 버린다(다음 저장에서 사라진다).
 _RETIRED_OPTS = (
     "claude_statusline_bridge",      # pytmux-880 B1 — statusline 다리
+    # pytmux-882 B3 — 전송 에러 자동 재시도 · 세션 종료 토큰 요약 · 장기 턴/반복 루프 경고
+    "claude_auto_retry", "auto_token_on_exit", "claude_long_turn_sec", "claude_repeat_alert",
 )
 
 
@@ -1403,7 +1272,6 @@ def server_wants_tick(server, sess) -> bool:
         for p in t.window.panes():
             if (p._claude or p._hdr_claude or p._fmt_unknown
                     or p._busy_exit_miss > 0
-                    or getattr(p, "_exit_token_pending", 0) > 0
                     or p._claude_model_cand is not None
                     or getattr(p, "_xc_resolving", False)
                     or getattr(p, "_xc_reading", False)
@@ -1486,23 +1354,16 @@ def server_status(server, sess, win, msg, full):
     msg["prompt_clear"] = bool(ap.prompt_clear_mode) if ap else False
     # 프롬프트 단위 클리어 큐(#4): 활성 패널에 쌓인 명령들(표시·목록용).
     msg["prompt_clear_queue"] = (list(ap.prompt_clear_queue) if ap else [])
-    msg["auto_token_on_exit"] = server.auto_token_on_exit
     msg["claude_auto_redraw"] = server.claude_auto_redraw
     msg["claude_auto_yes"] = server.claude_auto_yes
-    # pytmux-477: 전송 에러 재시도가 도는 중인가({n, eta, self}) — 없으면 None.
-    msg["claude_retry"] = server._retry_action(ap)
+    # (pytmux-882: `auto_token_on_exit`·`claude_retry` 칸은 그 기능과 함께 걷었다.)
     # C4: 토글로만 바뀌는 정적 옵션은 full(신규 attach·_broadcast_session)일 때만
     # 싣는다 — set_* 핸들러가 _broadcast_session(full=True)으로 회신하므로 변경·
     # 접속 시 항상 도달하고, 주기(full=False) status 에선 빠져도 클라가 직전 값 유지.
     if full:
         msg.update({
-            "claude_long_turn_sec": server.claude_long_turn_sec,
-            "claude_repeat_alert": server.claude_repeat_alert,
             # §10-D 토큰 회계 진단 로그 토글(현재값 표시용 — 정적 옵션, full 시만).
             "token_debug": server.token_debug,
-            # 선택지 팝업(`: auto-retry`)이 현재값에 커서를 올리도록
-            # 싣는다(정적 옵션, full 시만 — 클라가 직전값 유지). 기본은 서버 기본값.
-            "claude_auto_retry": getattr(server, "claude_auto_retry", True),
         })
 
 #: 페더레이션: 이 서버가 업스트림에 붙을 때 광고할 능력. 이게 없으면 업스트림이
@@ -1578,13 +1439,8 @@ def server_pane_overview(server, pane, info):
 
 
 def server_input(server, pane, data):
-    """사용자 입력 1건의 Claude 부수효과: 프롬프트 추적(헤더용) + 재시도 예약
-    해제(사용자가 키를 쳤다 = 작업 이어받음)."""
+    """사용자 입력 1건의 Claude 부수효과: 프롬프트 추적(헤더용) + 프롬프트 직접 선택 해제."""
     server._track_prompt(pane, data)
-    # 사용자가 직접 대응(예: 손수 "계속" 입력) 중이면 무장된 자동 재시도도 거둔다 —
-    # 안 거두면 잔상 에러 줄 때문에 발화직전 재확인을 통과해 "계속" 이 중복 주입된다(#9 H2).
-    server._cancel_retry(pane)
-    pane._retry_attempts = 0
     # 사용자가 직접 친 입력은 프롬프트 직접 선택을 지운다(pytmux-853 · 다른 클라가 쳐도).
     from . import promptsel
     promptsel.server_input(server, pane)
@@ -1616,22 +1472,12 @@ def server_command(server, client, sess, action, msg):
                             str(msg.get("arg") or "")),
             "token_sync")
         return "handled"
-    if action == "set_auto_token_on_exit":
-        server.set_auto_token_on_exit(msg.get("value"))
-        return "send_full"
     if action == "set_claude_auto_redraw":
         server.set_claude_auto_redraw(msg.get("value"))
-        return "send_full"
-    if action == "set_claude_auto_retry":
-        server.set_claude_auto_retry(msg.get("value"))
         return "send_full"
     if action == "set_claude_auto_yes":
         server.set_claude_auto_yes(msg.get("value"))
         return "send_full"
-    if action == "set_claude_turn_warn":          # M17 장기턴/반복 임계
-        server.set_claude_turn_warn(long_sec=msg.get("long_sec"),
-                                    repeat=msg.get("repeat"))
-        return "broadcast"
     if action == "refresh_usage":
         # pytmux-880(시나리오 §13 Q1): 수동 갱신 = **OAuth 사용량 API 를 지금 한 번** 부른다 —
         # 주기·물러섬을 무시한다(force). 숨은 `/usage` 프로브는 걷었다(`claude` 를 안 띄운다).
@@ -1765,10 +1611,6 @@ def pane_closing(server, pane):
     토큰을 같은 계정 생존 패널로 이관한다(#20, S5 토큰 모듈화 T4). 동적 합성된 믹스인
     메서드로 위임 — 코어 servertree 는 토큰 누계를 모른다."""
     server._carry_tokens_on_close(pane)
-    # 닫히는 패널에 무장된 재시도 타이머를 거둬 닫힌 Pane 참조가 최대
-    # 백오프 간격(최대 5분) 동안 살아있지 않게 한다(#9 M1 — _fire_* 의 pty 가드가
-    # 오발화는 막지만 참조 누수는 남는다).
-    server._cancel_retry(pane)
 
 
 # ---- Pane Claude 상태 소유(S4) — panestate 모듈에 위임 ----
@@ -2089,8 +1931,6 @@ def handle_command(app, c, args):
     if _retired is not None:
         # 은퇴한 명령(pytmux-880) — 화면도 액션도 없이 안내만. 서버·GUI 와 같은 글이다.
         app.display_message(i18n.t(_retired), 6.0)
-    elif c == "claude-settings":
-        _open_saver(app)
     elif c in ("claude-detail", "plan-detail"):
         # ★ **정본이 스펙을 청한다**(pytmux-468 걸음 4). 이 판의 글은 서버가 짓고
         #   (`screenspec._detail_spec` → `detail.detail_lines`) 회신을 코어의 Tier C
@@ -2124,8 +1964,8 @@ def handle_command(app, c, args):
             app.display_message(i18n.t("ccmsg.pc_cleared"))
     elif c == "claude-token-debug":
         # §10-D 토큰 회계 진단 로그 토글(서버 opts.json 영속, 즉시 발효). 진단용이라
-        # 평시엔 거의 안 만지므로 결과를 짧게 알린다(다른 토글은 설정 팝업이 상태를
-        # 보여 주지만 이건 팝업이 없다). 무인자 토글은 결과값을 동기적으로 모르므로
+        # 평시엔 거의 안 만지므로 결과를 짧게 알린다(다른 토글은 :settings 가 상태를
+        # 보여 주지만 이건 그 줄이 없다). 무인자 토글은 결과값을 동기적으로 모르므로
         # 의도(켜기/끄기/토글)만 알린다 — 권위 현재값은 status 로 따라온다.
         _v = _onoff(args)
         app.send_cmd("set_token_debug", value=_v)
@@ -2149,12 +1989,6 @@ def _pc_queue(app):
     lines = [f"{i + 1}. {cmd}" for i, cmd in enumerate(q)] or \
         [i18n.t("ccmsg.pc_queue_empty")]
     app.push_screen(InfoScreen(lines, title=i18n.t("ccmsg.pc_queue_title")))
-
-
-def _open_saver(app):
-    open_token_saver(app)
-
-
 
 
 # ★ 화면 스펙 모듈을 **로드 시점에** 물린다(지연 import 가 아니다). 스펙을 짓는 것은

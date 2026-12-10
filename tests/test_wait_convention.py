@@ -83,7 +83,7 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 #   test_usage_probe_isolation · test_cc_bridge)을 그 모듈과 함께 걷었다.
 # 2026-12-10(pytmux-881): pause 227→220. 리셋 카운트다운 화면(`claude.usageview`)과 그 시험 파일
 #   test_usage_view(고정 pause 7)를 함께 걷었다.
-TOTALS = {"pause": 220, "sleep": 92, "silent_skip": 17}
+TOTALS = {"pause": 220, "sleep": 91, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -147,10 +147,10 @@ CEILINGS = {
     "test_robustness": [0, 8, 0],
     "test_security_nest_redteam": [0, 1, 2],
     # 2026-11-12: sleep 7→8 — 위 TOTALS 주석의 그 하나(pytmux-566 · 드레인 시작 양보 `sleep(0)`).
-    "test_server": [0, 8, 3],
+    "test_server": [0, 7, 3],
     # 2026-07-27f 이주(46→15): 남은 15는 run_test 직후 앱 마운트 대기
     "test_token_log_screen": [15, 0, 0],
-    "test_token_saver": [0, 3, 0],
+    "test_token_saver": [0, 0, 0],
     "test_token_sync_p5": [7, 0, 0],
     # 2026-08-04(§10-21ⓔ3): 조용한 return 하나를 명시 skip 으로 옮겼다 — 이 상자에서
     # 늘 PASS 로 세어지던 자리다(POSIX 전용 드라이런).

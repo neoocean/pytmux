@@ -26,7 +26,7 @@
 
 # 여기에 무엇을 두지 않나
 
-**화면을 여는 명령은 여기 없다**(`claude-settings`·`model`·`claude-token-log` …).
+**화면을 여는 명령은 여기 없다**(`model`·`claude-token-log` …).
 그것들은 액션이 아니라 팝업이고, 그 길은 Tier C 화면 스펙이다(`usage-panel` 이 먼저
 갔다 — pytmux-20). 여기 두면 "서버로 보냈는데 아무 일도 안 나는" 칸이 생긴다.
 
@@ -87,12 +87,8 @@ _TABLE = {
         ("set_claude_account", lambda a: {"name": " ".join(a).strip()}),
     ("prompt-clear", "prompt-clear-mode"):
         ("set_prompt_clear", lambda a: {"value": onoff(a)}),
-    ("auto-token-on-exit", "auto-token", "token-on-exit"):
-        ("set_auto_token_on_exit", lambda a: {"value": onoff(a)}),
     ("claude-auto-redraw", "auto-redraw"):
         ("set_claude_auto_redraw", lambda a: {"value": redraw_arg(a)}),
-    ("auto-retry", "retry"):
-        ("set_claude_auto_retry", lambda a: {"value": onoff(a)}),
     ("claude-auto-yes", "auto-yes"):
         ("set_claude_auto_yes", lambda a: {"value": onoff(a)}),
     ("prompt-clear-message",):
@@ -145,6 +141,16 @@ RETIRED = {
     "usage-view": RETIRED_NOTICE,
     "token-viewer": RETIRED_NOTICE,
     "usage-clock": RETIRED_NOTICE,
+    # B3 (pytmux-882) — 전송 에러 자동 재시도(«계속» 주입) · 세션 종료 토큰 요약 · 토큰 절감
+    # 설정 팝업(`claude-settings` — 옛 이름 `token-saver`). 별칭까지 답한다. 그 팝업의 줄 중
+    # 남은 셋(`claude-auto-yes`·`claude-auto-redraw`·`prompt-clear`)은 제 명령과 `:settings` 로 간다.
+    "auto-retry": RETIRED_NOTICE,
+    "retry": RETIRED_NOTICE,
+    "auto-token-on-exit": RETIRED_NOTICE,
+    "auto-token": RETIRED_NOTICE,
+    "token-on-exit": RETIRED_NOTICE,
+    "claude-settings": RETIRED_NOTICE,
+    "token-saver": RETIRED_NOTICE,
 }
 
 

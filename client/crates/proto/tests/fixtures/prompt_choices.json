@@ -2,30 +2,6 @@
  "_comment": "python3 scripts/gen_prompt_choices.py 로 생성. 출처 = clientutil.COMMAND_OPTIONS·COMMANDS + 도구 표 TOOL_COMMAND_OPTIONS·TOOL_COMMANDS (정본 PromptScreen._refresh_hint 의 선택지 모드 · pytmux-634).",
  "rows": [
   {
-   "name": "auto-retry",
-   "plugin": true,
-   "choice_mode": true,
-   "choices": [
-    [
-     "토글",
-     ""
-    ],
-    [
-     "켜기",
-     "on"
-    ],
-    [
-     "끄기",
-     "off"
-    ]
-   ],
-   "lines": [
-    "auto-retry",
-    "auto-retry on",
-    "auto-retry off"
-   ]
-  },
-  {
    "name": "automatic-rename",
    "plugin": false,
    "choice_mode": true,
@@ -864,8 +840,6 @@
   }
  ],
  "plugin_commands": [
-  "auto-retry",
-  "auto-token-on-exit",
   "calendar-mode",
   "capture-output",
   "capture-toggle",
@@ -873,7 +847,6 @@
   "claude-auto-yes",
   "claude-detail",
   "claude-resume",
-  "claude-settings",
   "claude-token-account",
   "claude-token-debug",
   "claude-token-log",

@@ -1694,11 +1694,14 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("status-fg", "상태줄 글자색"),
     ("list-keys", "키 바인딩 목록…"),
     // ── 서버가 낸 설정 줄의 이름(설계 Tier A · P2) ──────────────────────
-    // 이 셋은 코어 `i18n.py` 가 아니라 claude-code 기능이 `i18n.register` 로 넣는다
+    // 이 줄들은 코어 `i18n.py` 가 아니라 claude-code 기능이 `i18n.register` 로 넣는다
     // (생성기가 그래서 `plugins.load()` 를 부른다 — `gen_setting_labels.py` 머리말).
     // 줄 자체는 서버가 런타임에 부는 것이고(`plugin_surface.settings`), 여기 있는 것은
     // **그 줄의 사람 말**뿐이다. 표에 없는 키는 키 그대로 보인다(`setting_label`).
-    ("claude-settings", "Claude 설정…"),
+    // pytmux-882: 옛 «Claude 설정…»(`claude-settings` 팝업) 대신 그 팝업에서 남은 셋.
+    ("claude-auto-yes", "auto 모드에서 yes/no 자동 «예»"),
+    ("claude-auto-redraw", "Claude 화면 깨짐 자동 완화"),
+    ("prompt-clear", "프롬프트 단위 클리어(활성 패널)"),
     ("model", "Claude 모델/컨텍스트…"),
     ("claude-token-log", "Claude 토큰 사용량…"),
 ];

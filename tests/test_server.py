@@ -705,47 +705,23 @@ async def test_warn_history_record_read_cap_and_desc():
 
 
 async def test_warn_history_records_onset_once_via_scan():
-    """항목2: _scan_claude 가 경고 **종류 onset**(이전과 다른 non-None kind)에서만
-    이력을 1건 기록한다 — 같은 종류가 이어지는 동안엔 재기록하지 않는다(dedup)."""
+    """항목2: 경고 단계(`_scan_warnings` — `_scan_claude` 가 부른다)가 경고 **종류 onset**(이전과
+    다른 non-None kind)에서만 이력을 1건 기록한다 — 같은 종류가 이어지는 동안엔 재기록하지 않는다
+    (dedup). (종전 예였던 장기 턴 경고는 pytmux-882 에서 걷었다 — 남은 종류 포맷 미인식으로 잰다.)"""
     import os
     import tempfile
-    import time as _t
     srv, task, sock = await server_only()
     try:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "wh.jsonl")
             srv._warnhist_path = lambda: path
-            srv.claude_long_turn_sec = 1          # 1초 넘으면 장기 턴 경고
             sess = srv.ensure_default_session(80, 24)
-            win = sess.active_window
-            p = win.active_pane
-            # busy 진입(스피너) — 매 프레임 새 출력이 와야 dirty-게이팅(_feed_seq)을
-            # 통과해 스캔이 돈다(실제 busy 턴은 스피너/토큰이 계속 흐른다).
-            p.feed("\x1b[2J\x1b[H✽ Crunching… (99s)\r\n".encode("utf-8"))
-            srv._scan_claude(sess, win)
-            assert p._claude == "busy"
-            p._busy_since = _t.monotonic() - 9999  # 임계 초과로 만들기
-            p.feed("\x1b[2J\x1b[H✽ Crunching… (100s)\r\n".encode("utf-8"))
-            srv._scan_claude(sess, win)            # 장기 턴 onset → 1건 기록
-            p.feed("\x1b[2J\x1b[H✽ Crunching… (101s)\r\n".encode("utf-8"))
-            srv._scan_claude(sess, win)            # 같은 kind 지속 → 재기록 안 함
+            p = sess.active_window.active_pane
+            p._fmt_unknown = True
+            assert srv._scan_warnings(p, "idle") is True      # onset → 1건 기록
+            assert srv._scan_warnings(p, "idle") is False     # 같은 kind 지속 → 재기록 안 함
             hist = srv._read_warn_history()
-            assert len(hist) == 1 and hist[0]["kind"] == "long_turn", hist
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_token_on_exit_toggle_and_persist():
-    """§10-F set_auto_token_on_exit: 기본 ON, 토글 반전·명시 지정이 server 속성을
-    바꾸고 plugin_opts(server_opts_serialize)로 영속된다."""
-    srv, task, sock = await server_only()
-    try:
-        assert srv.auto_token_on_exit is True, "기본 ON"
-        assert srv.set_auto_token_on_exit() is False        # 반전 → off
-        assert srv.set_auto_token_on_exit() is True          # 반전 → on
-        assert srv.set_auto_token_on_exit(False) is False    # 명시 off
-        out = featurecalls_life.server_opts_serialize(srv)
-        assert out["auto_token_on_exit"] is False
+            assert len(hist) == 1 and hist[0]["kind"] == "fmt_unknown", hist
     finally:
         await teardown(srv, task, sock)
 
@@ -867,145 +843,6 @@ async def test_claude_auto_redraw_corruption_mode_gates_on_signal():
         await teardown(srv, task, sock)
 
 
-async def test_auto_token_on_exit_emits_on_session_end():
-    """§10-F: Claude 세션이 _HDR_CLAUDE_MISS 프레임 디바운스 뒤 진짜로 사라지는 순간
-    (_hdr_claude True→False 확정) _emit_auto_token_log 가 **1회** 발화한다. 디바운스
-    동안엔 발화하지 않고, 토글이 off 면 발화하지 않는다."""
-    import importlib
-    smod = importlib.import_module("pytmuxlib.claude.servermixin")
-    MISS = smod._HDR_CLAUDE_MISS
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        calls = []
-        # 패널 인자로 호출되는지까지 확인(주입 대상 패널 전달).
-        srv._emit_auto_token_log = lambda s, pane=None: calls.append((s, pane))
-        # 진짜 종료 = fg 가 셸(_claude_really_exited True) — 결정적 발화 보장.
-        srv._fg_command = lambda p: "zsh"
-        # busy 로 Claude 세션 확정(_hdr_claude True)
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._hdr_claude is True
-        # Claude 사라짐(셸 프롬프트) — 디바운스 동안엔 발화 안 함
-        p.feed(b"\x1b[2J\x1b[H$ \r\n")
-        for _ in range(MISS - 1):
-            srv._scan_claude(sess, win)
-        assert calls == [], "디바운스 확정 전엔 발화 안 함"
-        # MISS 번째 → _hdr_claude False 확정 → 1회 발화(그 패널에 주입)
-        srv._scan_claude(sess, win)
-        assert p._hdr_claude is False
-        assert calls == [(sess, p)], calls
-        # 추가 스캔으로 중복 발화하지 않는다(전이는 1회뿐)
-        srv._scan_claude(sess, win)
-        assert len(calls) == 1, "한 종료당 1회만"
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_token_on_exit_off_no_emit():
-    """§10-F: 토글 off 면 세션 종료 확정에도 _emit_auto_token_log 가 발화하지 않는다."""
-    import importlib
-    smod = importlib.import_module("pytmuxlib.claude.servermixin")
-    MISS = smod._HDR_CLAUDE_MISS
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        srv.set_auto_token_on_exit(False)
-        calls = []
-        srv._emit_auto_token_log = lambda s, pane=None: calls.append(s)
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        p.feed(b"\x1b[2J\x1b[H$ \r\n")
-        for _ in range(MISS + 2):
-            srv._scan_claude(sess, win)
-        assert p._hdr_claude is False
-        assert calls == [], "토글 off → 무발화"
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_token_on_exit_skips_when_fg_still_claude():
-    """§10-F 화면깨짐 수정(요청 2026-06-18): _hdr_claude 거짓 종료(긴 출력이 Claude
-    footer 를 샘플 화면 밖으로 밀어 claude_state→None 이 30프레임 이어진 경우)에는
-    Claude 가 여전히 살아 있으므로(포그라운드=node) 토큰 그래프를 주입하지 않는다 —
-    살아있는 TUI 한가운데 주입으로 화면이 깨지던 버그를 막는다. 진짜 종료(fg=셸)는
-    test_auto_token_on_exit_emits_on_session_end 가 가드한다."""
-    import importlib
-    smod = importlib.import_module("pytmuxlib.claude.servermixin")
-    MISS = smod._HDR_CLAUDE_MISS
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        calls = []
-        srv._emit_auto_token_log = lambda s, pane=None: calls.append((s, pane))
-        # 거짓 종료: fg 는 여전히 Claude(node) — 화면 스크레이프만 None.
-        srv._fg_command = lambda pane: "node"
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._hdr_claude is True
-        # footer 가 사라진 화면(긴 출력 모사) — 디바운스가 진행돼 _hdr_claude False 확정.
-        p.feed(b"\x1b[2J\x1b[H(long output, no claude footer)\r\n")
-        for _ in range(MISS + 2):
-            srv._scan_claude(sess, win)
-        assert p._hdr_claude is False, "디바운스로 _hdr_claude 는 내려가지만"
-        assert calls == [], "fg 가 Claude(node)면 주입 안 함(거짓 종료 화면 보호)"
-        # 대조: 같은 패널이 진짜 셸로 복귀(fg=셸)하면 다음 종료 전이에서 주입된다.
-        srv._fg_command = lambda pane: "zsh"
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)          # 다시 Claude(_hdr_claude True)
-        assert p._hdr_claude is True
-        p.feed(b"\x1b[2J\x1b[H$ \r\n")
-        for _ in range(MISS + 1):
-            srv._scan_claude(sess, win)
-        assert calls == [(sess, p)], ("fg=셸 진짜 종료 → 1회 주입", calls)
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_token_on_exit_defers_while_user_typing():
-    """S-2(코드검수 2026-07-10): 세션 종료가 fg=셸로 확정돼도, 사용자가 이미 다음 명령을
-    치는 중(pane._inbuf 비지 않음)이면 종료요약 주입을 보류한다. 지금 주입하면 Enter 펌프
-    (_emit_auto_token_log)가 사용자가 치던 부분 명령을 그대로 제출하기 때문. 사용자가
-    제출/클리어해 _inbuf 가 비면 재시도 창 안에서 발동한다."""
-    import importlib
-    smod = importlib.import_module("pytmuxlib.claude.servermixin")
-    MISS = smod._HDR_CLAUDE_MISS
-    srv, task, sock = await server_only()
-    try:
-        srv.auto_token_on_exit = True
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        calls = []
-        srv._emit_auto_token_log = lambda s, pane=None: calls.append((s, pane))
-        srv._fg_command = lambda pane: "zsh"          # 진짜 셸 복귀
-        # Claude 진입.
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._hdr_claude is True
-        # 종료 확정 전이 동안 사용자가 셸에서 다음 명령을 치는 중.
-        p._inbuf = "gi"
-        p.feed(b"\x1b[2J\x1b[H$ \r\n")
-        for _ in range(MISS + 2):
-            srv._scan_claude(sess, win)
-        assert p._hdr_claude is False
-        assert calls == [], "사용자 입력 중이면 종료요약 주입 보류(S-2)"
-        assert p._exit_token_pending > 0, "재시도 예약은 아직 살아 있어야(만료 전)"
-        # 사용자가 제출/클리어(빈 _inbuf) → 다음 스캔에 발동.
-        p._inbuf = ""
-        p.feed(b"\x1b[2J\x1b[H$ \r\n")
-        srv._scan_claude(sess, win)
-        assert calls == [(sess, p)], ("입력 비면 발동", calls)
-    finally:
-        await teardown(srv, task, sock)
-
-
 async def test_rename_window_strips_control_chars_from_claude_inject():
     """S-2 심층방어(코드검수 2026-07-10): 탭 리네임 이름의 제어문자(CR/LF/ESC 등)는
     tab.name(탭바 렌더)과 단일 Claude 패널의 `/rename <name>` 주입 양쪽에서 제거된다 —
@@ -1025,192 +862,6 @@ async def test_rename_window_strips_control_chars_from_claude_inject():
             and "\x1b" not in injected[0]
         # 탭 이름도 세정된다.
         assert sess.active_tab.name == "projX[31mYZ", sess.active_tab.name
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_token_on_exit_injects_usage_into_pane():
-    """§10-F(2026-06-18 재설계): 세션 종료 시 토큰 사용량을 **팝업이 아니라 패널 출력
-    으로 주입**한다. _emit_auto_token_log 가 self._usage 한도 요약을 그 패널 화면 모델에
-    feed 해 스크롤백에 보이게 한다(클라 메시지/모달 없음). 한도 데이터 없으면 무동작.
-    (Unix 스트림 경로 검증 — Windows CI 에서도 같은 경로를 보도록 _IS_WINDOWS 고정.)"""
-    import importlib
-    smod = importlib.import_module("pytmuxlib.claude.servermixin")
-    screen_text = smod.screen_text
-    saved_win = smod._IS_WINDOWS
-    smod._IS_WINDOWS = False
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        p = sess.active_window.active_pane
-        # 한도 데이터 없으면 주입 안 함(빈 텍스트) — 화면 무변경.
-        srv._usage = None
-        assert srv._usage_exit_text() == b""
-        srv._emit_auto_token_log(sess, p)        # 무동작(예외 없이 통과)
-        # 그림자 /usage 스냅샷 주입.
-        srv._usage = {"session": {"pct": 69, "reset": "10:10pm"},
-                      "week_all": {"pct": 61, "reset": "Jun 20 at 9am (Asia/Seoul)"},
-                      "week_sonnet": {"pct": 0, "reset": "Jun 20"}}
-        text = srv._usage_exit_text()
-        assert b"69%" in text and b"61%" in text and b"0%" in text
-        assert b"\x1b[2J" not in text, "전체 화면 클리어 없이 흐르는 출력이어야"
-        srv._emit_auto_token_log(sess, p)
-        shown = screen_text(p.screen)
-        assert "69%" in shown and "61%" in shown, shown
-        # pane=None 이면 무동작(가드).
-        srv._emit_auto_token_log(sess, None)
-    finally:
-        smod._IS_WINDOWS = saved_win
-        await teardown(srv, task, sock)
-
-
-async def test_auto_token_on_exit_falls_back_to_session_tokens():
-    """§10-F(2026-07-05 안정화): 그림자 /usage 스냅샷이 없어도(self._usage=None) 종료
-    요약이 비지 않는다 — 세션 토큰 총량(pane._session_tokens, 로컬 회계라 프로브 없이 항상
-    가용)을 대신 보여 '표시될 때도 안 될 때도' 하던 불안정을 없앤다. 스냅샷이 있으면 토큰
-    라인 + 한도 막대 둘 다. 토큰도 0·스냅샷도 없으면(무활동) 무동작."""
-    import importlib
-    smod = importlib.import_module("pytmuxlib.claude.servermixin")
-    screen_text = smod.screen_text
-    saved_win = smod._IS_WINDOWS
-    smod._IS_WINDOWS = False                 # Unix 스트림 경로 고정(Windows CI 포함)
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        p = sess.active_window.active_pane
-        srv._usage = None                    # 한도 스냅샷 없음
-        p._session_tokens = 12345
-        text = srv._usage_exit_text(80, p)
-        assert text != b"", "스냅샷 없어도 토큰 총량으로 비지 않아야"
-        assert b"12,345" in text, text
-        srv._emit_auto_token_log(sess, p)
-        assert "12,345" in screen_text(p.screen)
-        # 한도 스냅샷이 있으면 토큰 라인 + 막대 둘 다.
-        srv._usage = {"session": {"pct": 42, "reset": "3pm"}}
-        both = srv._usage_exit_text(80, p)
-        assert b"12,345" in both and b"42%" in both, both
-        # 토큰도 0·스냅샷도 없으면 무동작(무활동 세션).
-        p._session_tokens = 0
-        srv._usage = None
-        assert srv._usage_exit_text(80, p) == b""
-    finally:
-        smod._IS_WINDOWS = saved_win
-        await teardown(srv, task, sock)
-
-
-async def test_auto_token_on_exit_preserves_tokens_across_reset():
-    """§10-F(2026-07-05 안정화·통합): 세션 토큰 총량은 claude None 전이 시 _scan_claude 가
-    0 으로 리셋한다(리셋은 종료 확정 _HDR_CLAUDE_MISS 프레임 **전**). 종료 요약은 리셋
-    직전 값(_exit_tokens)을 보존해 표시하므로, 실제 스캔 경로에서도 요약이 비지 않는다
-    (직접 호출 테스트가 못 잡는 리셋 타이밍 상호작용 가드)."""
-    import importlib
-    smod = importlib.import_module("pytmuxlib.claude.servermixin")
-    screen_text = smod.screen_text
-    MISS = smod._HDR_CLAUDE_MISS
-    saved_win = smod._IS_WINDOWS
-    smod._IS_WINDOWS = False                 # Unix 스트림 경로 고정(Windows CI 포함)
-    srv, task, sock = await server_only()
-    try:
-        srv._usage = None                    # 한도 스냅샷 없이 토큰 폴백만 검증
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        srv._fg_command = lambda pane: "zsh"
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)          # busy → claude 확정
-        p._tok_state = {"total": 4200, "peak": 0}
-        p._session_tokens = 4200             # 세션 토큰 적재(모사)
-        p.feed(b"\x1b[2J\x1b[H$ \r\n")       # claude 사라짐(셸 프롬프트)
-        for _ in range(MISS):
-            srv._scan_claude(sess, win)
-        assert p._session_tokens == 0, "None 전이에 _session_tokens 리셋"
-        assert getattr(p, "_exit_tokens", 0) == 4200, "리셋 직전 보존"
-        assert "4,200" in screen_text(p.screen), "종료 요약에 세션 토큰 표시(비지 않음)"
-    finally:
-        smod._IS_WINDOWS = saved_win
-        await teardown(srv, task, sock)
-
-
-async def test_auto_token_on_exit_windows_places_block_above_prompt():
-    """Windows(ConPTY) 종료요약 배치(실박스 보고 2026-07-09): conhost 는 셸 프롬프트를
-    절대좌표로 다시 그려 Unix 식 '주입 후 Enter'가 블록을 덮는다. Windows 경로는
-    ① Enter 를 블록 높이+1 만큼 펌프하고 ② 정착 뒤 커서 **위** 행들에 CUP 로 블록을
-    그린다(커서 보존) — 프롬프트·커서가 블록 아래라 이후 Enter 가 요약을 안 덮는다."""
-    import asyncio
-    import importlib
-    smod = importlib.import_module("pytmuxlib.claude.servermixin")
-    screen_text = smod.screen_text
-    saved_win = smod._IS_WINDOWS
-    smod._IS_WINDOWS = True                  # Windows 경로 강제(POSIX 헤드리스에서 검증)
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        p = sess.active_window.active_pane
-        # ⛔ 이 패널에는 **진짜 셸**이 붙어 있다. 아래는 심어 두고 `await` 로 정착을
-        #    기다리는 모양이라, 그 틈에 셸이 화면에 쓰면 심은 것이 지워진다 — Windows 의
-        #    `cmd.exe` 는 배너를 찍고 ConPTY 가 화면을 정리하므로 이 상자에서는 블록이
-        #    통째로 사라져 **늘 빨갰다**(pytmux-397 · 증상과 처방은 pytmux-384 가
-        #    `harness.hush_pane` 머리말에 적어 뒀다). 심기 **전에** 입을 막는다.
-        harness.hush_pane(p)
-        srv._usage = {"session": {"pct": 69, "reset": "10:10pm"},
-                      "week_all": {"pct": 61, "reset": "Jun 20 at 9am"}}
-        p.feed(b"\r\n" * 10 + b"D:\\>")      # 프롬프트를 화면 중간으로 내림
-        keys = []
-        srv._inject_keys = lambda pane, data: keys.append(data)
-        srv._EXIT_LOG_WIN_SETTLE = 0.01      # 테스트 단축(인스턴스 오버라이드)
-        srv._emit_auto_token_log(sess, p)
-        lines = srv._usage_exit_lines(80, p)
-        while lines and not lines[0]:
-            lines.pop(0)
-        assert keys == [b"\r" * (len(lines) + 1)], ("블록높이+1 Enter 펌프", keys)
-        assert "69%" not in screen_text(p.screen), "정착 전엔 아직 미배치"
-        await asyncio.sleep(0.1)             # call_later(_place) 발화 대기
-        # 실 PTY(셸 프롬프트 echo)가 배치 전 커서를 더 내릴 수 있으므로 절대 행이
-        # 아니라 상대 불변식으로 검증: 블록 전체가 커서(프롬프트) **위**, 커서 행은
-        # 안 건드림(DECSC/DECRC 복원).
-        cy = p.screen.cursor.y
-        shown = screen_text(p.screen).split("\n")
-        assert any("69%" in ln for ln in shown[:cy]) \
-            and any("61%" in ln for ln in shown[:cy]), \
-            ("블록은 프롬프트(커서) 위 행들에 배치", cy, shown)
-        assert "69%" not in shown[cy] and "61%" not in shown[cy], \
-            "커서 행(프롬프트)은 안 건드림"
-    finally:
-        smod._IS_WINDOWS = saved_win
-        await teardown(srv, task, sock)
-
-
-async def test_auto_token_on_exit_retries_until_shell_confirmed():
-    """§10-F(2026-07-05 안정화): 종료 확정 프레임에 fg 가 아직 셸로 안 잡혀도
-    (_fg_command→None, tcgetpgrp/ps 일시 실패) _EXIT_TOKEN_RETRY 창 동안 재시도해 셸
-    복귀가 잡히는 순간 1회 주입한다 — 일회성 발화가 fg 일시 실패로 영영 유실되던 것을 방지."""
-    import importlib
-    smod = importlib.import_module("pytmuxlib.claude.servermixin")
-    MISS = smod._HDR_CLAUDE_MISS
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        calls = []
-        srv._emit_auto_token_log = lambda s, pane=None: calls.append((s, pane))
-        srv._fg_command = lambda pane: None      # 종료 확정 시점 fg 미확정
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._hdr_claude is True
-        p.feed(b"\x1b[2J\x1b[H$ \r\n")
-        for _ in range(MISS):                    # 종료 확정 → 예약(fg None → 미발화)
-            srv._scan_claude(sess, win)
-        assert p._hdr_claude is False
-        assert calls == [], "fg 미확정 동안엔 발화 보류"
-        assert p._exit_token_pending > 0, "예약이 살아 있어야(재시도 창)"
-        # 셸 복귀가 잡히는 순간 → 다음 스캔에 1회 주입.
-        srv._fg_command = lambda pane: "zsh"
-        srv._scan_claude(sess, win)
-        assert calls == [(sess, p)], ("셸 확정 순간 주입", calls)
-        assert p._exit_token_pending == 0
-        srv._scan_claude(sess, win)              # 창 소진 후 재발화 없음
-        assert len(calls) == 1
     finally:
         await teardown(srv, task, sock)
 
@@ -1249,20 +900,8 @@ async def test_exit_summary_not_fooled_by_claude_spawned_shell():
         #    읽으면 진짜 종료에도 요약이 영영 안 뜬다.
         with patched(procmod, tree_command_names=lambda pid: None):
             assert srv._claude_really_exited(pane) is True
-        # ⑤ 종단: `!` 셸 실행으로 화면에서 Claude 가 사라져도 요약을 주입하지 않는다.
-        import importlib
-        smod = importlib.import_module("pytmuxlib.claude.servermixin")
-        win = sess.active_window
-        calls = []
-        srv._emit_auto_token_log = lambda s, p=None: calls.append((s, p))
-        pane.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode())
-        srv._scan_claude(sess, win)
-        assert pane._hdr_claude is True
-        pane.feed(b"\x1b[2J\x1b[H$ p4 edit //depot/x\r\nUsage: add/edit/delete\r\n")
-        with patched(procmod, tree_command_names=lambda pid: ["claude"]):
-            for _ in range(smod._HDR_CLAUDE_MISS + smod._EXIT_TOKEN_RETRY + 2):
-                srv._scan_claude(sess, win)
-        assert calls == [], ("살아있는 Claude 에 종료 요약을 주입했다", calls)
+        # (⑤ 종단 — 「`!` 셸에 종료 요약을 주입하지 않는다」 — 는 pytmux-882 에서 그 요약과 함께
+        #  걷었다. 이 판정의 소비자는 이제 `exitbang` 이다.)
     finally:
         await teardown(srv, task, sock)
 
@@ -2081,9 +1720,8 @@ async def test_command_table_disposition_golden():
         # 훅의 지시 문자열로 정했다(send_full → FULL · broadcast → 세션 방송 + FULL ·
         # handled → HANDLED). 지시는 기능 소스의 그 갈래가 돌려주던 값 그대로다.
         "set_claude_perm_mode": HANDLED, "token_sync": HANDLED,
-        "set_auto_token_on_exit": FULL, "set_claude_auto_redraw": FULL,
-        "set_claude_auto_retry": FULL, "set_claude_auto_yes": FULL,
-        "set_claude_turn_warn": FULL, "refresh_usage": FULL, "set_token_debug": FULL,
+        "set_claude_auto_redraw": FULL, "set_claude_auto_yes": FULL,
+        "refresh_usage": FULL, "set_token_debug": FULL,
         "jump_prompt": FULL, "set_prompt_clear": FULL, "set_prompt_clear_message": HANDLED,
         "pc_queue_add": FULL, "pc_queue_clear": FULL,
         "set_ph_max_lines": FULL, "ph_scroll_to": DYNAMIC,
@@ -2131,14 +1769,15 @@ async def test_command_table_disposition_golden():
 
 # ── _scan_claude 상태 골든(§10-4⑨ 분할 등가 오라클) ─────────────────────────
 # 스캔이 **패널에 남기는 상태 전체**를 시나리오별·프레임별로 찍는 지문. 타임스탬프
-# (_busy_since 등 monotonic)는 비결정적이라 제외하고, _done_tail 은 길어서 존재여부만.
+# (monotonic 류)는 비결정적이라 제외한다. (종료 요약·반복 루프 경고의 칸
+# `_exit_tokens`·`_exit_token_pending`·`_repeat_n`·`_done_tail` 은 pytmux-882 에서 걷었다.)
 _SCAN_FP_ATTRS = (
     "_claude", "_claude_usage", "_hdr_claude", "_hdr_claude_miss", "_idle_frames",
     "_was_busy", "_welcome_seen",
     "_perm_mode", "_perm_target", "_bypass_seen",
-    "_session_tokens", "_exit_tokens", "_busy_exit_miss", "_exit_token_pending",
+    "_session_tokens", "_busy_exit_miss",
     "_fmt_unknown", "_claude_warn", "_claude_warn_kind",
-    "_claude_warn_n", "_repeat_n", "_claude_account", "_claude_model",
+    "_claude_warn_n", "_claude_account", "_claude_model",
     "last_prompt",
 )
 
@@ -2171,7 +1810,6 @@ _SCAN_SCENARIOS = (
 
 def _scan_fingerprint(p, t, changed) -> dict:
     d = {a: getattr(p, a, "<missing>") for a in _SCAN_FP_ATTRS}
-    d["_done_tail?"] = bool(getattr(p, "_done_tail", None))
     d["pending_prompts"] = list(getattr(p, "pending_prompts", []))
     d["tab.has_claude_done"] = t.has_claude_done
     d["changed"] = changed
@@ -2874,271 +2512,6 @@ async def test_limit_screen_injects_nothing_now_that_auto_resume_is_gone():
         assert "claude_pending" not in st and "autoresume" not in st, sorted(st)
         # (종전 `server_pending` 훅 단언은 pytmux-809 S10 에서 걷었다 — 구현이 0 이라 호출
         #  자리째 지웠다. 무장된 자동 재개가 없다는 것은 위 status 단언이 잰다.)
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_retry_on_api_error():
-    """전송 에러 자동 재시도(요청 2026-06-12): Claude 패널에 API error/rate limit 가 뜨면
-    _scan_claude 가 1분 뒤 _fire_retry 를 예약하고, _fire_retry 는 화면이 **여전히** 에러일
-    때만 "계속"+Enter 를 주입한다. 에러 해소(busy 복귀) 시 예약 취소, 토글 off 면 미예약."""
-    import types
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        scheduled = []
-
-        class _FakeLoop:
-            def call_later(self, delay, fn, *a):
-                scheduled.append((delay, fn, a))
-                return types.SimpleNamespace(cancel=lambda: None)
-        srv.loop = _FakeLoop()
-        assert srv.claude_auto_retry is True                 # 기본 ON
-
-        # 먼저 Claude 패널임을 확립(_hdr_claude=True) — busy 한 프레임
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (esc to interrupt)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._hdr_claude is True
-        # API 에러 화면 → 1분 뒤 _fire_retry 예약
-        p.feed("\x1b[2J\x1b[H⎿ API Error: Connection error.\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._retry_pending is True, "에러 시 재시도 예약"
-        assert scheduled and scheduled[-1][0] == srv._RETRY_DELAYS[0]   # 1차=1분
-        assert scheduled[-1][1] == srv._fire_retry
-        # 중복 예약 방지
-        n = len(scheduled)
-        p.feed("\x1b[2J\x1b[H⎿ API Error: Connection error.\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert len(scheduled) == n, "이미 무장이면 재예약 안 함"
-
-        # _fire_retry: 화면이 여전히 에러 → "계속\r" 주입
-        writes = []
-        p.pty.write = lambda b: writes.append(b)
-        srv._fire_retry(p)
-        assert writes == ["계속\r".encode("utf-8")], writes
-
-        # 에러 해소(busy 복귀) → 예약 취소
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (esc to interrupt)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._retry_handle is None and p._retry_pending is False
-        # 에러 아닐 때 _fire_retry 는 주입 안 함
-        writes.clear()
-        srv._fire_retry(p)
-        assert writes == [], "에러 해소 후엔 주입 안 함"
-
-        # 토글 off → 예약 안 함(무장 해제)
-        srv.set_claude_auto_retry(False)
-        scheduled.clear()
-        p.feed("\x1b[2J\x1b[HAPI Error (500 internal)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert not scheduled and p._retry_pending is False
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_retry_cancelled_on_respawn():
-    """#9 H1: respawn(새 셸) 시 무장된 재시도 타이머를 **취소+리셋**한다. 안 하면 살아있는
-    타이머가 새 셸로 "계속" 을 발화하고, _retry_pending 잔류로 새 에러의 재무장이 막힌다."""
-    import importlib
-    import types
-    ps = importlib.import_module("pytmuxlib.claude.panestate")
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        cancelled = []
-
-        class _FakeLoop:
-            def call_later(self, delay, fn, *a):
-                h = types.SimpleNamespace()
-                h.cancel = lambda: cancelled.append(h)
-                return h
-        srv.loop = _FakeLoop()
-        # Claude 패널 확립(busy 프레임) 후 API 에러 → 재시도 무장
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (esc to interrupt)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        p.feed("\x1b[2J\x1b[H⎿ API Error: Connection error.\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._retry_pending and p._retry_handle is not None
-        h = p._retry_handle
-        # respawn → 살아있는 타이머 취소 + 상태 리셋
-        ps.reset_pane(p)
-        assert h in cancelled, "respawn 이 살아있는 재시도 타이머를 취소"
-        assert p._retry_handle is None and p._retry_pending is False
-        assert p._retry_attempts == 0
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_retry_cancelled_on_user_input():
-    """#9 H2: 사용자가 패널에 입력하면(작업 이어받음) 무장된 재시도 예약을 취소한다. 안
-    하면 전사에 남은 잔상 에러 줄 때문에 _fire_retry 의 발화직전 재확인을 통과해 "계속"
-    이 사용자 입력에 더해 중복 주입된다(_handle_input → server_input → _cancel_retry)."""
-    import base64
-    from pytmuxlib.model import ClientConn
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        p = sess.active_window.active_pane
-        p._retry_handle = srv.loop.call_later(100, lambda: None)
-        p._retry_pending = True
-        p._retry_attempts = 2
-        client = ClientConn(None)
-        client.session = sess
-        srv._handle_input(client, {"pane": p.id,
-                                   "data": base64.b64encode(b"x").decode()})
-        assert p._retry_handle is None and p._retry_pending is False
-        assert p._retry_attempts == 0
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_retry_backoff_then_persistent():
-    """연속 재시도는 백오프(60→120→이후 300초 고정)하며 **5분 케이던스로 무기한** 반복한다
-    (요청 2026-06-15): 진행 중이던 작업이 지속 outage(529 overloaded 등)에도 영영 멈춰
-    있지 않게 — 예전 5회 단념 상한이 곧 "작업이 계속 멈춰 있는" 원인이었다. 에러 해소 시
-    카운터가 0 으로 리셋돼 다음 새 에러는 다시 1분(1차)부터 빠르게 시작한다."""
-    import types
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        scheduled = []
-
-        class _FakeLoop:
-            def call_later(self, delay, fn, *a):
-                scheduled.append(delay)
-                return types.SimpleNamespace(cancel=lambda: None)
-        srv.loop = _FakeLoop()
-        writes = []
-        p.pty.write = lambda b: writes.append(b)
-        # 화면을 에러 상태로 고정(스캔 디바운스와 분리해 무장/발화 로직만 검증)
-        p.feed("\x1b[2J\x1b[H⎿ API Error: Connection error.\r\n".encode("utf-8"))
-        seen = []
-        ROUNDS = 8                            # 옛 상한(5)을 한참 넘겨도 계속 무장됨을 확인
-        for i in range(ROUNDS):
-            srv._maybe_schedule_retry(p)
-            assert p._retry_pending, f"{i}차 무장(단념 없음)"
-            seen.append(scheduled[-1])
-            srv._fire_retry(p)                # 여전히 에러 → 주입 + attempts++
-        # 1·2차 빠른 재시도 후 3차부터 5분(300초) 케이던스로 무기한
-        assert seen == [60.0, 120.0] + [300.0] * (ROUNDS - 2), seen
-        assert len(writes) == ROUNDS, "상한 없이 매 라운드 주입"
-        assert p._retry_attempts == ROUNDS
-        # 에러 해소(idle 복귀, 새 출력) → dispatch else 분기가 카운터 리셋
-        p.feed("\x1b[2J\x1b[H? for shortcuts\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._retry_attempts == 0, "에러 해소 시 카운터 리셋"
-        # 리셋 후 새 에러 → 다시 1분(1차)부터
-        srv._maybe_schedule_retry(p)
-        assert scheduled[-1] == 60.0, "리셋 후 1차=1분"
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_retry_not_fired_when_busy():
-    """#9: _fire_retry 는 Claude 가 **이미 busy**(스스로 재시도 중)면 주입하지 않는다 —
-    전사에 잔상 에러 줄이 남아 claude_api_error 가 True 라도 working Claude 를 방해 안 함."""
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        p = sess.active_window.active_pane
-        writes = []
-        p.pty.write = lambda b: writes.append(b)
-        # busy 스피너 + 위쪽 전사에 잔상 "API Error" 가 같이 보이는 프레임
-        p.feed(("\x1b[2J\x1b[H⎿ API Error: Connection error.\r\n"
-                "✽ Crunching… (8s · ↑ 1.2k tokens)\r\n").encode("utf-8"))
-        srv._fire_retry(p)
-        assert writes == [], "busy(재시도 중)면 주입 안 함"
-    finally:
-        await teardown(srv, task, sock)
-
-
-# pytmux-477 픽스처 — Claude 가 **스스로 재시도 중**인 프레임. 배너가 남아 있어
-# `claude_api_error` 는 True 인데 스피너가 없어 `claude_state` 는 **busy 가 아니다**.
-# 그 조합이 이 슬라이스의 까닭이다(실측 프레임은 test_claude 가 든다).
-_SELF_RETRY = (b"\x1b[2J\x1b[H\xe2\x8f\xba API Error: 529 Overloaded. This is a\r\n"
-               b"  server-side issue, usually temporary.\r\n"
-               b"\r\n"
-               b"  \xe2\x8e\xbf  Retrying in 14s \xc2\xb7 attempt 7/10\r\n")
-
-
-async def test_auto_retry_holds_while_claude_retries_itself():
-    """☠ **종전 가드가 이 화면을 못 막는다**(pytmux-477 ⑸).
-
-    `_fire_retry` 는 `claude_state(text) == "busy"` 로 「스스로 재시도 중」을 걸렀는데,
-    실측 프레임은 배너가 남아 `claude_api_error` 는 True 이면서 스피너가 없어
-    **busy 가 아니다**. 그래서 `계속` 이 들어갔고 제보 스크린샷의 네 번이 그것이다.
-
-    지금은 **미룬다** — 주입하지 않고 다음 케이던스로 다시 예약한다(자체 재시도가 끝내
-    실패해도 영영 멈춰 있지 않게)."""
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        p = sess.active_window.active_pane
-        writes = []
-        p.pty.write = lambda b: writes.append(b)
-        p.feed(_SELF_RETRY)
-        srv._fire_retry(p)
-        assert writes == [], (writes, "자체 재시도 중인데 끼어들었다")
-        assert p._retry_pending is True, "미루기만 하고 다시 예약을 안 걸었다"
-    finally:
-        await teardown(srv, task, sock)
-
-
-def _screen(pane):
-    """지금 화면의 글(스캔 phase 가 받는 것과 같은 값)."""
-    import importlib
-    sm = importlib.import_module("pytmuxlib.claude.servermixin")
-    return sm.screen_text(pane.screen)
-
-
-async def test_the_scan_gate_does_not_reset_the_counter_while_claude_retries():
-    """자체 재시도 화면에서 **카운터를 리셋하지 않는다**.
-
-    리셋하면 그 뒤 진짜로 굳었을 때 백오프가 1분부터 다시 시작해, 회복 중인 Claude 를
-    오히려 더 자주 두드린다. 그리고 그 상태가 표면에 `self` 로 나가야 배지가 «우리
-    카운트다운» 대신 «Claude 재시도 중 — 대기» 를 말한다."""
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        p._hdr_claude = True
-        p._retry_attempts = 3
-        p.feed(_SELF_RETRY)
-        srv._scan_retry_gates(p, _screen(p), None)
-        assert p._retry_attempts == 3, "자체 재시도 중에 카운터가 리셋됐다"
-        assert p._self_retry is True
-        act = srv._retry_action(p)
-        assert act and act["self"] is True and act["n"] == 3, act
-        # 화면이 평범한 idle 로 돌아가면 그때 리셋된다(종전 계약 그대로).
-        p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
-        srv._scan_retry_gates(p, _screen(p), "idle")
-        assert p._retry_attempts == 0 and p._self_retry is False
-        assert srv._retry_action(p) is None, "다 풀렸는데 배지가 남는다"
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_auto_retry_cancelled_on_pane_close():
-    """#9 M1: 패널 종료 시 무장된 재시도/재개 타이머를 거둔다 — 닫힌 Pane 참조가 최대
-    백오프 간격(최대 5분) 동안 call_later 큐에 살아있지 않게(pane_closing → _cancel_*)."""
-    import types
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        p = sess.active_window.active_pane
-        cancelled = []
-        hr = types.SimpleNamespace(cancel=lambda: cancelled.append("retry"))
-        p._retry_handle, p._retry_pending = hr, True
-        featurecalls_life.pane_closing(srv, p)
-        assert cancelled == ["retry"], cancelled
-        assert p._retry_handle is None and p._retry_pending is False
     finally:
         await teardown(srv, task, sock)
 
@@ -6181,41 +5554,6 @@ async def test_status_usage_display_m18():
         await teardown(srv, task, sock)
 
 
-async def test_repeat_loop_warn_m17():
-    """M17 S8: 동일 출력으로 busy→idle 완료가 반복되면 루프 의심 경고가 선다(grade0)."""
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        for _ in range(4):
-            p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))  # busy
-            srv._scan_claude(sess, win)
-            assert p._claude == "busy", p._claude
-            p.feed(b"\x1b[2J\x1b[HError: same failure\r\n? for shortcuts\r\n")  # idle
-            srv._scan_claude(sess, win)
-            assert p._claude == "idle", p._claude
-        # 4회 동일 완료 → repeat_n>=3 → 경고 문자열 설정
-        assert p._repeat_n >= 3, p._repeat_n
-        assert p._claude_warn and "반복" in p._claude_warn, p._claude_warn
-        # 출력이 달라지면 카운터 리셋 → 경고 해제
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        p.feed(b"\x1b[2J\x1b[HDifferent now\r\n? for shortcuts\r\n")
-        srv._scan_claude(sess, win)
-        assert p._repeat_n == 0 and p._claude_warn is None
-        # repeat_alert=0 이면 반복이 쌓여도 경고 안 뜸(opt 끔)
-        srv.set_claude_turn_warn(repeat=0)
-        for _ in range(4):
-            p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-            srv._scan_claude(sess, win)
-            p.feed(b"\x1b[2J\x1b[HSame fail\r\n? for shortcuts\r\n")
-            srv._scan_claude(sess, win)
-        assert p._repeat_n >= 3 and p._claude_warn is None
-    finally:
-        await teardown(srv, task, sock)
-
-
 async def test_claude_model_status_m14c():
     """M14c: 스캔이 실 배지 'Opus 4.8 (1M context)' 에서 모델을 파싱해 저장하고
     status 로 송신한다(활성 Claude 패널 한정)."""
@@ -6275,20 +5613,21 @@ async def test_tok5h_pct_shows_whatever_the_panel_account():
 
 
 async def test_status_static_opts_only_on_full_c4():
-    """C4: 토글로만 바뀌는 정적 옵션(컨텍스트/경고 임계)은 full status
+    """C4: 토글로만 바뀌는 정적 옵션(토큰 진단 로그)은 full status
     (attach·_broadcast_session)에만 싣고 주기(full=False) status 에선 뺀다. 낙관적
-    토글 4개 불린은 주기에도 유지(전용 브로드캐스트 경로 없음)."""
+    토글 불린은 주기에도 유지(전용 브로드캐스트 경로 없음). (경고 임계 둘
+    `claude_long_turn_sec`·`claude_repeat_alert` 와 `claude_retry` 는 pytmux-882 에서 걷었다.)"""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
-        STATIC = ["claude_long_turn_sec", "claude_repeat_alert"]
+        STATIC = ["token_debug"]
         full = srv._status_msg(sess, full=True)
         for k in STATIC:
             assert k in full, f"full status 에 정적 옵션 {k} 누락"
         periodic = srv._status_msg(sess, full=False)
         for k in STATIC:
             assert k not in periodic, f"주기 status 가 정적 옵션 {k} 를 실음(C4 위반)"
-        for k in ("single_border", "claude_retry"):
+        for k in ("single_border", "claude_auto_yes"):
             assert k in periodic, f"주기 status 에 동적/낙관 필드 {k} 누락"
     finally:
         await teardown(srv, task, sock)

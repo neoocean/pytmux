@@ -12,7 +12,7 @@ from pytmuxlib.claude.claude import (claude_awaiting_answer, claude_account,
                               claude_context_pct, claude_input_box,
                               claude_model, claude_model_badge,
                               claude_perm_mode, claude_prompt, claude_state,
-                              claude_usage, fmt_long_turn_badge,
+                              claude_usage,
                               saver_hook_events)
 
 
@@ -129,48 +129,6 @@ async def test_claude_limit_precision():
     hardstop = "Context limit reached · /compact or /clear to continue"
     assert not claude_limit(hardstop)
     assert claude_context_hardstop(hardstop)   # 별도 신호로는 여전히 잡힘
-
-
-async def test_claude_api_error():
-    """전송 에러(API error·rate limit·overloaded) 감지(요청 2026-06-12) — 1분 뒤 "계속"
-    자동 재시도 트리거. 사용량 5h 배너("usage limit reached")는 안 잡고, 사용자 입력·
-    소스/diff 줄은 제외(claude_limit 과 동일 _claude_body 가드)."""
-    from pytmuxlib.claude.claude import claude_api_error
-    # 전송 에러 형태들 — 실측 4/4 가 `⏺ API Error: …` 배너였다(코퍼스 감사 2026-06-16).
-    assert claude_api_error("⎿ API Error: Connection error.")
-    assert claude_api_error("API Error (500 internal_server_error)")
-    assert claude_api_error("⏺ API Error: Server is temporarily limiting "
-                            "requests (not your usage limit) · Rate limited")
-    assert claude_api_error("⏺ API Error: Overloaded")
-    # 산문에 못 나오는 JSON 에러 타입은 배너 없이도 잡는다
-    assert claude_api_error("rate_limit_error: please retry")
-    assert claude_api_error("Overloaded (overloaded_error)")
-    # 네트워크 무응답 배너(실측 — captures/playground.local .claude 프레임): "No response
-    # from API … · Retrying in <시간> · check your network". 동반 문구(Retrying/check your
-    # network)와 함께 잡고 1분 뒤 "계속" 재시도를 건다(요청 2026-06-21).
-    assert claude_api_error("No response from API   · Retrying in 2m 12s · check your\nnetwork")
-    assert claude_api_error("✻ No response from API · Retrying in 1s · check your network")
-    assert claude_api_error("No response from API · check your network")
-    # 맨 "No response from API"(동반 문구 없음)는 산문일 수 있어 안 잡는다(오탐 방지)
-    assert not claude_api_error("Claude returned no response from API documentation page.")
-    # 5h 사용량 배너는 전송 에러가 아니다(한도 뒤 이어 가기는 CLI 몫 — pytmux-526)
-    assert not claude_api_error("Claude usage limit reached. resets at 5pm")
-    assert not claude_api_error("You've used 93% of your session limit")
-    # 사용자 입력(>)·소스/diff 줄의 'rate limit'·'api error' 는 무시(오탐 방지)
-    assert not claude_api_error("> how do I handle an api error in my code?")
-    assert not claude_api_error("│ > rate limit me please")
-    assert not claude_api_error('57 +    assert "API Error" in resp')
-    assert not claude_api_error("- # overloaded retry logic")
-    # §3.7 코퍼스 감사 회귀(2026-06-16): 배너 없는 **맨단어** 'rate limit'/'overloaded'
-    # 가 idle 산문/소스에 박혀 오탐하던 사례를 차단한다. 실측 FP: Claude 가 pytmux
-    # i18n 카탈로그(명령 설명)를 표시한 idle 프레임의 "…rate limit) on/off…" 줄.
-    assert not claude_api_error("      error·rate limit) on/off (auto-retry "
-                                "on|off|toggle, default on)\",")
-    assert not claude_api_error("You are rate limited. Try again shortly.")
-    # tool-use 설명 산문의 'api error'(콜론/괄호 미동반)도 배너 아님 → 무시
-    assert not claude_api_error("Bash: Grep captures for api error / rate limit / thinking")
-    # 정상 화면은 False
-    assert not claude_api_error("? for shortcuts\n⏵⏵ auto mode on")
 
 
 async def test_claude_state():
@@ -327,25 +285,6 @@ async def test_claude_usage_context_badge():
     assert claude_usage(
         "Context left until auto-compact: 23%  ·  opus (1M context)") == "ctx:77%/1M"
     assert claude_usage("200K context window") == "200K ctx"
-
-
-async def test_screen_tail_key_and_track_repeat():
-    """M17 S8: 완료 꼬리 키 + 반복 카운트."""
-    from pytmuxlib.claude.claude import screen_tail_key, track_repeat
-    # 빈 줄 제거 + 우측 공백 제거(좌측 들여쓰기는 보존), 마지막 n줄.
-    a = screen_tail_key("x\n\n  done line  \n\n", n=12)
-    assert a == "x\n  done line"
-    assert screen_tail_key("only  \n", n=12) == "only"
-    # 여러 줄 꼬리 n개만
-    b = screen_tail_key("\n".join(str(i) for i in range(20)), n=3)
-    assert b == "17\n18\n19"
-    # 동일 키 연속 → +1, 다르면 0 리셋, 빈 키는 상태 유지
-    tail, n = None, 0
-    tail, n = track_repeat(tail, n, "A");  assert (tail, n) == ("A", 0)
-    tail, n = track_repeat(tail, n, "A");  assert (tail, n) == ("A", 1)
-    tail, n = track_repeat(tail, n, "A");  assert (tail, n) == ("A", 2)
-    tail, n = track_repeat(tail, n, "");   assert (tail, n) == ("A", 2)   # 빈 키 무시
-    tail, n = track_repeat(tail, n, "B");  assert (tail, n) == ("B", 0)   # 변경 리셋
 
 
 async def test_fmt_unknown_update():
@@ -614,19 +553,6 @@ async def test_saver_hook_events_env_payload():
     lim = evs["claude-limit"]
     assert lim["PYTMUX_HOOK_EVENT"] == "claude-limit"
     assert lim["PYTMUX_ACCOUNT"] == "wo…@woojinkim.org"
-
-
-async def test_fmt_long_turn_badge_switches_to_hours():
-    """장기 턴 경고 배지: 1시간 미만은 '⚠ 분:초', 1시간 이상은 '⚠ 시:분'으로 표시한다
-    (사용자 요청 2026-06-17 — 1시간 넘으면 분이 60+ 로 커져 읽기 어려움)."""
-    assert fmt_long_turn_badge(0) == "⚠ 0:00"
-    assert fmt_long_turn_badge(75) == "⚠ 1:15"        # 1분 15초
-    assert fmt_long_turn_badge(613) == "⚠ 10:13"      # 10분 13초
-    assert fmt_long_turn_badge(3599) == "⚠ 59:59"     # 경계 직전 → 분:초
-    assert fmt_long_turn_badge(3600) == "⚠ 1:00"      # 정확히 1시간 → 시:분
-    # 사용자 예시: 화면의 ⚠75:13(=75분 13초=4513초)은 시:분으로 ⚠1:15 가 된다.
-    assert fmt_long_turn_badge(4513) == "⚠ 1:15"
-    assert fmt_long_turn_badge(7505) == "⚠ 2:05"      # 2시간 5분 5초
 
 
 async def test_warn_info_text_classifies_warn_kinds():
@@ -918,7 +844,7 @@ async def test_managed_settings_yes_requires_affirmative_selection():
 async def test_auto_yes_ready_ignores_a_box_printed_inside_a_diff():
     """검수 2026-09-05 S-6 의 대조군 — **diff·소스 본문에 그려진 상자**는 안 잡는다.
 
-    `claude_auto_yes_ready` 는 형제(`claude_self_retry`·`claude_api_error`)와 달리
+    `claude_auto_yes_ready` 는 (옛 형제 `claude_self_retry`·`claude_api_error` 와 달리)
     화면 전체를 봐서, Claude 가 이 파일 같은 픽스처나 diff 를 띄우면 그 안의 넉 줄이
     살아 있는 상자로 오인됐다 — 그러면 `servermixin` 이 pty 에 Enter 를 넣어 **컴포저에
     반쯤 적은 프롬프트가 제출된다**. 이제 `_auto_yes_body` 가드가 걷는다."""
@@ -1035,67 +961,6 @@ async def test_public_parsers_linear_on_hostile_screen():
         fn(hostile)
     elapsed = time.perf_counter() - t0
     assert elapsed < 1.0, f"공개 파서 적대적 입력 처리 {elapsed:.3f}s — 폭주 의심"
-
-
-# ── pytmux-477: Claude 가 **스스로 재시도 중**인 화면 ────────────────────────
-# ★ 실측이다 — captures/playground.local/20260614_093019_0_0.win_p1.log.gz 를
-# `scripts/extract_frame.py … "Retrying in"` 으로 렌더한 프레임이고, **제보의 장면
-# 그대로**다: 529 배너 + 우리가 넣은 `계속` 둘 + 그 아래 Claude 자신의 재시도 줄.
-_SELF_RETRY_REAL = (
-    "✻ Worked for 3m 28s\n"
-    "\n"
-    "❯ <system-reminder>Message sent at Mon 2026-06-15\n"
-    "  07:40:15 UTC.</system-reminder>\n"
-    "  계속\n"
-    "\n"
-    "⏺ API Error: 529 Overloaded. This is a\n"
-    "  server-side issue, usually temporary —\n"
-    "  try again in a moment. If it persists,\n"
-    "  check https://status.claude.com.\n"
-    "\n"
-    "✻ Cooked for 3m 29s\n"
-    "\n"
-    "❯ <system-reminder>Message sent at Mon 2026-06-15\n"
-    "  07:45:20 UTC.</system-reminder>\n"
-    "  계속\n"
-    "  ⎿  Retrying in 14s · attempt 7/10\n"
-    "  ❯ 계속\n"
-)
-
-
-async def test_self_retry_frame_is_not_busy_so_the_old_guard_missed_it():
-    """이 슬라이스의 **까닭**을 실물로 고정한다.
-
-    `_fire_retry` 의 종전 발화직전 가드는 `claude_state(text) == "busy"` 였다. 그런데
-    Claude 가 스스로 재시도 중인 프레임은 배너가 남아 있어 `claude_api_error` 는 True 인데
-    `claude_state` 는 **`busy` 가 아니라 None** 이다 — 그래서 그 가드가 **안 막는다.**
-    제보 스크린샷의 `계속` 네 번이 그 자국이고, 이 프레임이 그 화면 그대로다."""
-    from pytmuxlib.claude.claude import claude_api_error
-    assert claude_api_error(_SELF_RETRY_REAL) is True
-    assert claude_state(_SELF_RETRY_REAL) is None, "busy 면 종전 가드가 이미 막았을 것이다"
-
-
-async def test_claude_self_retry_needs_both_halves_on_one_line():
-    """`Retrying in …` 과 `attempt N/M` 이 **한 줄에 그 차례로** 있을 때만 True.
-
-    ⛔ 한쪽만 보면 코퍼스가 문다(§3.7 규율):
-      · `attempt N/M` 만 → 우리 도구의 로그(`p4: submit attempt 1/3 failed`)가 걸린다.
-      · `Retrying in` 만 → `No response from API … · Retrying in 2m 12s` **배너**가
-        걸리는데 그쪽은 `claude_api_error` 가 다루는 **다른 것**이다."""
-    from pytmuxlib.claude.claude import claude_self_retry as f
-    assert f(_SELF_RETRY_REAL) is True
-    assert f("  ⎿  Retrying in 1s · attempt 1/10") is True
-    assert f("✳ 529 Overloaded · Retrying in 36s · attempt 8/10") is True
-    # 대조군 — 코퍼스에 실제로 있는 오탐 후보들.
-    assert f("2026-06-09 17:21 WARNING p4: submit attempt 1/3 failed (rc=1)") is False
-    assert f("⏺ No response from API   · Retrying in 2m 12s · check your network") is False
-    assert f("⏺ API Error: 529 Overloaded. This is a server-side issue") is False
-    # 차례가 뒤집히면 안 잡는다(다른 글이다).
-    assert f("attempt 7/10 … Retrying in 14s") is False
-    # 사용자가 친 글·소스 줄은 _claude_body 가 걸러 낸다.
-    assert f("> Retrying in 3s · attempt 2/10 이라고 나오는데 왜?") is False
-    assert f("") is False
-    assert f(None) is False
 
 
 # ── pytmux-475: auto mode 패널의 yes/no 자동 «예» 확정 판정 ───────────────────

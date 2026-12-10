@@ -239,7 +239,7 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
     에 없다)이고, 상태는 `init_state` 가 세웠다."""
     from test_client import _with_app
     names = [n for n in vars(clientfeatures.FeatureAppMixin) if not n.startswith("__")]
-    assert len(names) == 31, names   # pytmux-881: open_usage_view 은퇴
+    assert len(names) == 28, names   # pytmux-881: open_usage_view · pytmux-882: open_token_saver·_saver_display·_saver_action 은퇴
 
     async def body(app, pilot, srv):
         for n in names:
@@ -263,10 +263,10 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
 _ENTRY = ("toggle_clock|set_clock|toggle_calendar|set_calendar|calendar_nav|request_nc_list|"
           "request_nc_find|request_mdir_list|request_mdir_op|request_mdir_view|request_mdir_arc|"
           "request_p4_changes|request_p4_describe|show_capture_info|open_namesync|"
-          "open_prompt_history|request_claude_sessions|_saver_display|"
-          "_saver_action|_update_claude|interrupt_pane|_toggle_remote_control|"
+          "open_prompt_history|request_claude_sessions|"
+          "_update_claude|interrupt_pane|_toggle_remote_control|"
           "open_remote_control|_footer_zone_at|open_model_config|_apply_model_config|"
-          "open_perm_mode|open_usage_panel|open_token_log|open_claude_warn_info|open_token_saver")
+          "open_perm_mode|open_usage_panel|open_token_log|open_claude_warn_info")
 
 
 def test_canonical_client_no_longer_reaches_the_registry():

@@ -89,16 +89,13 @@
     "select_pane_id": "full",
     "select_window": "full",
     "set_auto_rename": "full",
-    "set_auto_token_on_exit": "full",
     "set_border_status": "full",
     "set_buffer": "handled",
     "set_capture": "full",
     "set_claude_account": "handled",
     "set_claude_auto_redraw": "full",
-    "set_claude_auto_retry": "full",
     "set_claude_auto_yes": "full",
     "set_claude_perm_mode": "handled",
-    "set_claude_turn_warn": "full",
     "set_coalesce": "full",
     "set_exit_bang": "full",
     "set_exit_empty": "full",
@@ -415,9 +412,6 @@
     "set_auto_rename": [
       "value"
     ],
-    "set_auto_token_on_exit": [
-      "value"
-    ],
     "set_border_status": [
       "value"
     ],
@@ -433,19 +427,12 @@
     "set_claude_auto_redraw": [
       "value"
     ],
-    "set_claude_auto_retry": [
-      "value"
-    ],
     "set_claude_auto_yes": [
       "value"
     ],
     "set_claude_perm_mode": [
       "id",
       "target"
-    ],
-    "set_claude_turn_warn": [
-      "long_sec",
-      "repeat"
     ],
     "set_coalesce": [
       "value"

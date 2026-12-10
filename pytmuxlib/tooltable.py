@@ -66,8 +66,6 @@ _CALENDAR = [
 # ---- claude-code -------------------------------------------------------------
 #: Claude 명령 줄 — `pytmuxlib.claude` 가 ko 카탈로그(`cmd.<이름>`)를 이 줄에서 시드한다.
 TOOL_COMMANDS_CLAUDE = [
-    ("claude-settings", "Claude 설정 팝업 — 세션종료 토큰화면·"
-                        "프롬프트 단위 클리어·장기턴/반복 경고", "Claude"),
     ("claude-token-log", "Claude 토큰 사용량 팝업 — 기간(시/일/주/월)·계정·세션 뷰 + "
                          "실측 한도·5h창(상태줄 사용량 클릭)",
                          "Claude"),
@@ -94,11 +92,6 @@ TOOL_COMMANDS_CLAUDE = [
                            "Claude"),
     ("model", "모델·컨텍스트 변경 팝업(상태줄 모델 배지 클릭으로도 열림, /model 주입; "
               "별칭 model-config, claude-model)", "Claude"),
-    ("auto-retry", "전송 에러(API error·rate limit) 시 1분 뒤 '계속' 자동 주입 on/off "
-                   "(auto-retry on|off|toggle, 기본 on)", "Claude"),
-    ("auto-token-on-exit", "Claude 세션 종료 시 토큰 사용량 화면(한도/usage) 자동 표시 "
-                           "on/off (auto-token-on-exit on|off|toggle, 기본 on)",
-                           "Claude"),
     ("claude-auto-redraw", "Claude 화면 깨짐 자동 완화 — off|idle(완료마다 재출력)|"
                            "corruption(깨짐 감지 시만) (claude-auto-redraw "
                            "off|idle|corruption|toggle, 기본 off)",
@@ -121,8 +114,9 @@ TOOL_COMMANDS_CLAUDE = [
 ]
 
 # ---- claude-name-sync · claude-prompt-history · claude-resume ---------------
-# (usage-view · token-viewer · usage-clock 은 pytmux-881 에서 은퇴했다 — 표에서 빠지고
-#  친 사람에게는 `claude.cmdmap.RETIRED` 가 안내로 답한다.)
+# (usage-view · token-viewer · usage-clock 은 pytmux-881 에서, claude-settings(옛 token-saver) ·
+#  auto-retry · auto-token-on-exit 는 pytmux-882 에서 은퇴했다 — 표에서 빠지고 친 사람에게는
+#  `claude.cmdmap.RETIRED` 가 안내로 답한다.)
 _NAMESYNC = [
     ("namesync", "디렉토리별 이름 동기화 규칙 — 지정 경로에서 Claude 실행 시 pytmux "
                  "탭/패널·Claude 세션 이름을 키워드로 자동 통일(별칭 nsync)", "Claude"),
@@ -180,7 +174,7 @@ TOOL_NOARG = frozenset({
     # calendar
     "calendar-mode", "calendar", "cal", "open-calendar", "open-cal", "close-calendar", "close-cal",
     # claude-code
-    "claude-settings", "claude-detail", "plan-detail", "turns", "claude-turns",
+    "claude-detail", "plan-detail", "turns", "claude-turns",
     "claude-token-log", "claude-token-machines", "token-machines",
     "claude-warn-history", "claude-warns", "warn-history",
     "claude-token-period", "token-period",
@@ -215,7 +209,6 @@ _REDRAW_CHOICES = [("순환", ""), ("끔", "off"), ("완료마다", "idle"),
 #: 선택지 인자 명령 — 차례는 옛 레지스트리 병합 차례(claude-code · prompt-history · rec).
 TOOL_COMMAND_OPTIONS = {
     "prompt-clear": [{"key": "state", "label": "클리어모드", "choices": _ONOFF}],
-    "auto-retry": [{"key": "state", "label": "자동재시도", "choices": _ONOFF}],
     "claude-auto-redraw": [{"key": "state", "label": "깨짐완화",
                             "choices": _REDRAW_CHOICES}],
     "claude-auto-yes": [{"key": "state", "label": "자동예", "choices": _ONOFF}],
@@ -239,7 +232,6 @@ TOOL_OPTION_STATE_KEYS = {
     "prompt-clear": "prompt_clear",
     "claude-auto-redraw": "claude_auto_redraw",
     "claude-auto-yes": "claude_auto_yes",
-    "auto-retry": "claude_auto_retry",
     "claude-token-debug": "token_debug",
 }
 
@@ -252,9 +244,20 @@ TOOL_MENU_ITEMS = [
 
 #: `:settings` 줄 — 코어 `clientutil.SETTINGS` 와 같은 스키마. 링크 행을 고르면 그 명령을 돌려받아
 #: 디스패치한다.
+#:
+#: pytmux-882(토큰 은퇴 B3): 옛 «Claude 설정…» 링크(`claude-settings` 팝업)를 걷고, 그 팝업의
+#: 줄 중 토큰과 무관한 셋을 **이 화면의 줄**로 옮겼다(사용자 결정 2026-12-09 §13.1 Q5). 값은
+#: 각자의 명령(`claude-auto-yes`·`claude-auto-redraw`·`prompt-clear`)으로 적용되고 영속도 그
+#: 명령이 한다(`backend: "server"` — 설정 파일에 줄을 안 쓴다).
+#: ⚠ enum 의 값 목록 칸은 정본 설정 화면이 읽는 `choices` 다.
 TOOL_SETTINGS = [
-    {"key": "claude-settings", "cat": "Claude", "type": "link",
-     "link": "claude-settings"},
+    {"key": "claude-auto-yes", "cat": "Claude", "type": "bool",
+     "cmd": "claude-auto-yes", "backend": "server"},
+    {"key": "claude-auto-redraw", "cat": "Claude", "type": "enum",
+     "choices": ["off", "idle", "corruption"], "cmd": "claude-auto-redraw",
+     "backend": "server"},
+    {"key": "prompt-clear", "cat": "Claude", "type": "bool",
+     "cmd": "prompt-clear", "backend": "server"},
     {"key": "model", "cat": "Claude", "type": "link", "link": "model"},
     {"key": "claude-token-log", "cat": "Claude", "type": "link",
      "link": "claude-token-log"},

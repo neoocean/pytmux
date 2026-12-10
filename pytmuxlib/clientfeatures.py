@@ -349,12 +349,6 @@ class FeatureAppMixin:
         _calendar.calendar_nav(self, pane_id, delta)
 
     # ---- Claude ----
-    def _saver_display(self, key):
-        return _claude.saver_display(self, key)
-
-    def _saver_action(self, key):
-        return _claude.saver_action(self, key)
-
     def _update_claude(self, pc):
         return _claude._update_claude(self, pc)
 
@@ -387,9 +381,6 @@ class FeatureAppMixin:
 
     def open_claude_warn_info(self):
         return _claude._open_warn_info(self)
-
-    def open_token_saver(self):
-        return _claude.open_token_saver(self)
 
     def open_namesync(self):
         namesync.open_namesync(self)

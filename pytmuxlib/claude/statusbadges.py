@@ -94,16 +94,16 @@ def _limit_badge(fields):
 
 
 def _warn_text(fields):
-    """경고 배지의 글. 종류별로 로케일 판이 다르고, 장기 턴만 언어중립이다.
+    """경고 배지의 글. 남은 종류(포맷 미인식)는 로케일 판이 있다.
+
+    장기 턴·반복 루프 경고는 pytmux-882(토큰 은퇴 B3)에서 걷었다 — 옛 서버가 그 종류를
+    보내면 아래 «종류 미상» 폴백(서버 글 그대로)으로 간다.
 
     ⚠ `⚠`(U+26A0)는 wcwidth=1 이지만 터미널이 컬러 이모지(2칸)로 그려서 바로 뒤 한 칸이
     둘째 칸에 먹힌다 — 표시용으로만 공백을 하나 더 넣는다(저장값·파서는 원문 그대로).
     제보 2026-06-17."""
     kind = fields.get("claude_warn_kind")
-    if kind == "repeat":
-        text, spec = i18n.phrase("claude.warn_repeat_badge",
-                                 n=fields.get("claude_warn_n") or 0)
-    elif kind == "fmt_unknown":
+    if kind == "fmt_unknown":
         text, spec = i18n.t("claude.warn_fmt_badge"), None
     else:
         # 종류 미상(구버전 서버)이면 서버 문자열 폴백 — 한국어일 수 있으나 호환 유지.
@@ -145,27 +145,8 @@ def badges(fields) -> list:
         # ★ 정본 사용량 배지는 `open_token_log("hour")` = **기간 트리**를 연다(pytmux-617·604)
         #   — 종전 `usage-panel`(한도 판)은 정본과 다른 곳이었다.
         out.append(_badge("usage", text, _SEC, spec, do="claude-token-log", nav=True))
-    # pytmux-477: **재시도가 도는 중**임을 낸다. 이 배지가 없던 동안 사용자는 「멈춰
-    # 있다」와 「1분마다 깨우는 중」을 화면에서 못 갈랐다 — 짝인 자동재개에는 이미
-    # 카운트다운이 있는데 이쪽만 안 보였다.
-    retry = fields.get("claude_retry")
-    if isinstance(retry, dict):
-        if retry.get("self"):
-            # Claude 가 제 힘으로 재시도 중 — 우리는 **미루고 있다**. 그 사실을 그대로
-            # 말한다(우리 카운트다운을 보이면 곧 주입할 것처럼 읽힌다).
-            text, spec = i18n.phrase("claude.retry_self")
-        else:
-            eta = retry.get("eta")
-            # ⛔ 와이어 값이다 — 원소 타입을 안 보면 `{"n": "abc"}` 한 통에 `int()` 가
-            #    **상태줄 render 안에서** 터진다(검수 2026-09-05 T-2). 숫자가 아니면 0 으로 접는다
-            #    (bool 은 int 의 자식이라 따로 거른다).
-            def _num(v):
-                return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
-            text, spec = i18n.phrase(
-                "claude.retry_wait" if isinstance(eta, int) and not isinstance(eta, bool)
-                else "claude.retry_n",
-                n=_num(retry.get("n")), eta=_num(eta))
-        out.append(_badge("retry", text, _WARN, spec))
+    # (전송 에러 자동 재시도 배지 `retry` 는 pytmux-882(토큰 은퇴 B3)에서 걷었다 — 옛 서버가
+    #  `claude_retry` 를 실어 보내도 여기서는 읽지 않는다.)
     if fields.get("claude_warn"):
         text, spec = _warn_text(fields)
         out.append(_badge("warn", text, _ERR, spec))

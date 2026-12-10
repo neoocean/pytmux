@@ -56,7 +56,10 @@ def categories(cu):
         "settings": [[s["key"], s["cat"]] for s in cu.SETTINGS],
         "settings_cats": list(cu.SETTINGS_CATS),
         "tool_settings": [{"key": s["key"], "cat": s["cat"], "type": s.get("type", ""),
-                           "values": list(s.get("values", []))} for s in cu.TOOL_SETTINGS],
+                           # 정본 스키마의 칸 이름은 `choices` 다(`clientutil.SETTINGS`) — 옛 기여
+                           # 줄이 쓰던 `values` 를 먼저 보고 없으면 그것(pytmux-882).
+                           "values": list(s.get("values", s.get("choices", [])))}
+                          for s in cu.TOOL_SETTINGS],
         "tool_settings_cats": list(cu.TOOL_SETTINGS_CATS),
         "menu_items": [[key, label] for key, label in cu.MENU_ITEMS],
         "menu_toggles": sorted(cu.MENU_TOGGLES),

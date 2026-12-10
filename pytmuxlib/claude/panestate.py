@@ -44,9 +44,6 @@ def init_pane(pane) -> None:
     pane._claude_session_id = 0
     pane._tok_state = {"peak": 0, "total": 0}
     pane._session_tokens = 0
-    # §10-F 종료 요약용: claude None 전이에서 _session_tokens 가 0 으로 리셋되기 직전
-    # 보존한 세션 총량(종료 확정 시점엔 _session_tokens=0 이라 이 값을 표시에 쓴다).
-    pane._exit_tokens = 0
     pane._inbuf = ""                # 현재 입력 줄 누적(프롬프트 추적용)
     pane.last_prompt = ""           # 마지막으로 제출한 프롬프트(한 줄)
     pane.pending_prompts = []       # busy 중 입력해 큐된 프롬프트(#4)
@@ -73,13 +70,11 @@ def init_pane(pane) -> None:
     # §3.4 busy 이탈 히스테리시스: busy→idle 전이를 연속 관측 후에만 확정하기 위한
     # 미스 카운터(리페인트 한 프레임 깜빡임이 응답 경계로 오인되지 않게).
     pane._busy_exit_miss = 0
-    # M17(T7): busy 진입 시각·직전 완료 화면 꼬리 해시·연속 동일 횟수·표시용 경고.
-    pane._busy_since = None
-    pane._done_tail = None
-    pane._repeat_n = 0
+    # M17(T7): 표시용 경고. (장기 턴의 `_busy_since`·반복 루프의 `_done_tail`/`_repeat_n` 은
+    # pytmux-882 — 토큰 은퇴 B3 — 에서 그 경고와 함께 걷었다.)
     pane._claude_warn = None
-    # M17 경고 종류(구조적 — 클라가 로케일별로 배지/안내를 렌더): None|"long_turn"|
-    # "repeat"|"fmt_unknown". _claude_warn_n=반복 종류일 때 반복 횟수(그 외 None).
+    # M17 경고 종류(구조적 — 클라가 로케일별로 배지/안내를 렌더): None|"fmt_unknown".
+    # _claude_warn_n=종류별 횟수(지금 남은 종류에는 없다 — 와이어 칸은 유지).
     # 한글 부분문자열 판별을 대체해 en 로케일에서도 정확히 분류된다(i18n 전수조사).
     pane._claude_warn_kind = None
     pane._claude_warn_n = None
@@ -102,29 +97,15 @@ def init_pane(pane) -> None:
     # 표시용 _perm_mode 와 달리 `_claude is None` 프레임에서 안 비워진다 — 비우는 곳은
     # 확정 세션 종료와 새 셸 둘뿐이다.
     pane._perm_seen = None
-    # pytmux-477: 전송 에러 재시도가 **도는 중**임을 표면에 내기 위한 둘 —
-    # `_self_retry` 는 Claude 가 스스로 재시도 중이라 우리가 미루고 있다는 뜻이고,
-    # `_retry_last` 는 마지막 주입 시각(진단·표시용).
-    pane._self_retry = False
-    pane._retry_last = 0.0
     # 수동 /clear 감지 디바운스(환영 배너가 머무는 동안 토큰세션 재리셋 방지).
     pane._welcome_seen = False
     # 디바운스된 Claude 존재 플래그·연속 non-Claude 스캔 수 — raw _claude 가 한 프레임
     # 깜빡여도 안 흔들리는 안정 신호. API 에러 게이트·스캔 보조 판정이 읽는다(이름의
     # hdr 는 옛 헤더 예약 유래 — 헤더는 2026-06-13 제거, 신호 자체는 그대로 유효).
+    # (전송 에러 자동 재시도의 `_retry_*`·`_self_retry` 와 세션 종료 토큰 요약의
+    #  `_exit_token_pending`·`_exit_tokens` 는 pytmux-882 에서 그 기능과 함께 걷었다.)
     pane._hdr_claude = False
     pane._hdr_claude_miss = 0
-    # §10-F 세션 종료 토큰 요약 주입 예약 카운트(안정 표시). 종료 확정 프레임에
-    # _EXIT_TOKEN_RETRY 로 세팅되고, fg 가 셸로 잡히면 1회 주입 후 0. 한 프레임짜리
-    # 일회성 발화가 fg 미확정으로 유실되지 않게 짧은 창 동안 재시도한다(0=예약 없음).
-    pane._exit_token_pending = 0
-    # 전송 에러(API error/rate limit) 자동 재시도(요청): _retry_handle=백오프 후 "계속"
-    # 주입 예약 call_later 핸들(에러 해소·busy 복귀 시 cancel), _retry_pending=예약 보류,
-    # _retry_attempts=연속 주입 횟수(백오프 단계 인덱스; 상한 없음·3차+ 5분 무기한,
-    # 에러 해소 시 0 으로 리셋해 다음 새 에러는 1분부터 — 요청 2026-06-15).
-    pane._retry_handle = None
-    pane._retry_pending = False
-    pane._retry_attempts = 0
     # 마지막 스캔 시 본 feed seq(dirty 게이팅; 코어 _feed_seq 와 비교).
     pane._scan_seq = -1
     # (pytmux-527 statusline 다리의 패널 관측 `_cc_sl*`·`_cc_reset_seen` 은 pytmux-880 에서 걷었다.)
@@ -138,15 +119,6 @@ def reset_pane(pane) -> None:
     이전 코어 reinit 의 Claude 서브셋을 그대로 옮긴 것(코어가 쓰는 _claude_account·
     prompt_clear_queue 리셋은 코어 reinit 에 남는다; 토큰 누계 _tok_state/_session_tokens
     리셋은 S5 T4 에서 이리로 이전 — 새 셸이므로 0 에서 시작)."""
-    # 무장된 재시도 타이머는 **취소**한 뒤 리셋한다(respawn=새 셸). 핸들을
-    # 드롭만 하면 ① 살아있는 타이머가 새 셸로 발화하고 ② _retry_pending 잔류로 새
-    # 에러의 재무장이 막힌다(#9 H1). reset_pane 은 server 핸들이 없어 _cancel_* 대신
-    # 핸들을 직접 cancel(_fire_* 의 pty/state 가드만으론 새 셸 발화를 못 막는다).
-    if pane._retry_handle is not None:
-        pane._retry_handle.cancel()
-    pane._retry_pending = False
-    pane._retry_handle = None       # 전송 에러 재시도 예약 핸들 리셋(#9 H1)
-    pane._retry_attempts = 0
     pane._claude_session_id = 0
     pane._tok_state = {"peak": 0, "total": 0}   # 새 셸 — 토큰 누계 0 에서 시작(S5 T4)
     pane._session_tokens = 0

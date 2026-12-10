@@ -352,8 +352,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
             _allow = [_allow]
         self.remote_allowed_hosts = [str(h) for h in _allow
                                      if isinstance(_allow, (list, tuple))]
-        # Claude 전용 옵션(prompt_clear_message·claude_long_turn_sec·
-        # claude_repeat_alert 등)은 claude-code 플러그인이
+        # Claude 전용 옵션(prompt_clear_message·claude_auto_yes 등)은 claude-code 플러그인이
         # 소유한다 — 아래 featurecalls_life.server_opts_init 이 plugin_opts 네임스페이스로 설치·영속
         # 한다(코어는 키 의미를 모름). 디렉토리 삭제 시 이 속성들이 안 생긴다(delete-to-disable).
         # Claude 사용량 한도(세션·주간 %·계정) — OAuth 사용량 API 결과(pytmux-799 · 880). dict|None.
@@ -368,7 +367,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         #  늘 전부 켜져 있다. 그 키는 위 `migrate_disabled_plugins` 가 개별 옵션으로 옮길
         #  때만 읽고 더는 쓰지 않는다.)
         # 기능 소유 설정 로드(S5 토큰 모듈화 T3 · 직접 호출 = pytmux-808 S09). claude-code 가 자기 설정
-        # (claude_auto_retry 등)을 opts.json 의 plugin_opts 네임스페이스(+구 top-level
+        # (claude_auto_yes 등)을 opts.json 의 plugin_opts 네임스페이스(+구 top-level
         # 키 하위호환 shim)에서 읽어 server 속성으로 설치한다 — 코어 __init__ 은 더는
         # 이 설정을 직접 읽지 않는다. 디렉토리 삭제 시 no-op(코어는 의미 모름).
         featurecalls_life.server_opts_init(self, _opts)

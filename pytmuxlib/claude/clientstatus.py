@@ -16,12 +16,6 @@ from pytmuxlib import i18n
 # "claude.*" 네임스페이스. 모듈 import 시점(플러그인 활성)에 1회 병합한다.
 i18n.register({
     "ko": {
-        # pytmux-477: 재시도가 **도는 중**. `retry_wait` 는 다음 주입까지, `retry_n` 은
-        # 예약이 안 잡힌 창(막 주입한 직후), `retry_self` 는 Claude 가 스스로 재시도
-        # 중이라 우리가 **미루고** 있다는 뜻이다.
-        "claude.retry_wait": " ↻ 재시도 {n}회 · {eta}s ",
-        "claude.retry_n": " ↻ 재시도 {n}회 ",
-        "claude.retry_self": " ↻ Claude 재시도 중 — 대기 ",
         "claude.limit_used": "{pct}%/5h 사용",
         # 5h 옆에 주간(전체 모델) 한도를 함께(2026-11-30 요청).
         "claude.limit_used_week": "{pct}%/5h · {wk}%/주 사용",
@@ -29,15 +23,14 @@ i18n.register({
         # pytmux-799: 5시간 창이 없는 요금제(OAuth 사용량 API 의 five_hour=null)는 주간만.
         "claude.limit_week_only": "{wk}%/주 사용",
         "claude.limit_unknown": "?%/5h 사용",
-        # M17 경고 배지(상태줄 ⚠) — 서버가 보낸 kind 로 클라가 로케일별 렌더. 장기 턴은
-        # 언어중립('⚠ M:SS')이라 서버 문자열을 그대로 쓴다(배지 키 없음).
+        # M17 경고 배지(상태줄 ⚠) — 서버가 보낸 kind 로 클라가 로케일별 렌더.
+        # ⚠ `warn_repeat_badge` 는 상태줄에서는 더 안 쓴다(반복 루프 경고는 pytmux-882 ·
+        #   토큰 은퇴 B3 에서 걷었다). 남은 소비자는 경고 이력 트리(`warntree`)가 **옛 이력**
+        #   줄을 그리는 자리다 — 그 화면은 B5 가 걷는다.
         "claude.warn_repeat_badge": "⚠ 동일 결과 {n}회 반복 — 루프 의심",
         "claude.warn_fmt_badge": "⚠ Claude 포맷 미인식 — 추적 중단(버전 업데이트?)",
     },
     "en": {
-        "claude.retry_wait": " ↻ retry ×{n} · {eta}s ",
-        "claude.retry_n": " ↻ retry ×{n} ",
-        "claude.retry_self": " ↻ Claude retrying — holding ",
         "claude.limit_used": "{pct}%/5h used",
         "claude.limit_used_week": "{pct}%/5h · {wk}%/wk used",
         "claude.limit_week_sonnet": "{pct}%/wk(Sonnet)",
@@ -67,28 +60,24 @@ def init_defaults(status):
     status.tok7d_pct = None        # 주간(전체 모델) 한도 %(실측 없으면 None · 2026-11-30)
     status.week_sonnet_pct = None  # 활성 모델=Sonnet 일 때 주간(Sonnet only) % — 5h
                                    # 통합값(모델별 측정 불가) 대신 표시(2026-06-16 요청)
-    status.claude_warn = None      # M17: 장기턴/반복루프 경고(grade0, 없으면 None)
-    status.claude_warn_kind = None # M17 경고 종류(None|long_turn|repeat|fmt_unknown)
-    status.claude_warn_n = None    # 반복 종류일 때 반복 횟수(로케일별 배지 렌더용)
+    status.claude_warn = None      # M17: 표시 경고(grade0, 없으면 None)
+    status.claude_warn_kind = None # M17 경고 종류(None|fmt_unknown — 옛 서버는 long_turn|repeat)
+    status.claude_warn_n = None    # 종류별 횟수(옛 서버의 repeat 만 실었다)
     status.claude_model = None     # M14c: 활성 Claude 모델 배지(opus-4.8 등)
     status.usage_limits = None     # M19: 그림자 /usage 세션·주간 한도 dict
     status.usage_age_sec = None    # S6 T3: 실측 경과(초) — stale 표기용
     status.xc_totals = None        # §10-D P7: 트랜스크립트 권위 누계(usage_xc full+
                                    # cache) — federation 다운스트림이 원격 서버의 정확
                                    # Σ 를 보유(remote 뷰 표시·진단용, 로컬은 팝업이 권위)
-    # Claude 설정(설정 팝업 토글 현재값).
-    status.auto_token_on_exit = True  # §10-F 세션 종료 시 토큰 화면 자동 표시(서버 기본 ON)
+    # Claude 설정(:settings 의 Claude 줄·선택지 팝업이 현재값을 그리는 데 쓴다).
     status.claude_auto_redraw = "off"  # §10-I 화면 깨짐 자동 완화 3-state(off|idle|corruption)
     # pytmux-475: auto mode 패널의 yes/no 확인 자동 «예» 확정(서버 기본 OFF).
     status.claude_auto_yes = False
-    # 선택지 팝업(`: auto-retry` 등)이 현재값에 커서를 올리는 데 쓰는 정적 토글들
+    # 선택지 팝업(`: claude-token-debug` 등)이 현재값에 커서를 올리는 데 쓰는 정적 토글
     # (서버 full status 에서만 도착 → 키 부재 시 직전값 유지). 서버 기본값과 같은 기본.
-    status.claude_auto_retry = True    # 전송 에러 시 자동 '계속'(서버 기본 ON)
     status.token_debug = False         # §10-D 토큰 회계 진단 로그(서버 기본 OFF)
-    status.claude_long_turn_sec = 600  # M17: 장기 턴 경고 임계(초, 0=끔)
-    status.claude_repeat_alert = 3     # M17: 반복 루프 경고 임계(회, 0=끔)
-    # pytmux-477: 전송 에러 재시도가 도는 중인가 — {n, eta, self}(없으면 None).
-    status.claude_retry = None
+    # (자동 재시도·세션 종료 토큰 요약·장기 턴/반복 루프 임계는 pytmux-882 — 토큰 은퇴 B3 —
+    #  에서 걷었다. 옛 서버가 그 칸을 실어 보내도 흡수하지 않는다.)
 
 
 def absorb(status, msg):
@@ -148,21 +137,13 @@ def absorb(status, msg):
         status.usage_age_sec = msg.get("usage_age_sec")
     if "xc_totals" in msg:                        # §10-D P7 트랜스크립트 권위 누계
         status.xc_totals = msg.get("xc_totals")   # (federation 다운스트림이 원격 Σ 보유)
-    # Claude 설정(설정 팝업이 현재값으로 토글을 그리는 데 씀). 항상 권위값 반영.
-    status.auto_token_on_exit = msg.get("auto_token_on_exit",
-                                        status.auto_token_on_exit)
+    # Claude 설정(:settings 가 현재값으로 줄을 그리는 데 씀). 항상 권위값 반영.
     status.claude_auto_redraw = msg.get("claude_auto_redraw",
                                          status.claude_auto_redraw)
     status.claude_auto_yes = msg.get("claude_auto_yes", status.claude_auto_yes)
-    status.claude_long_turn_sec = msg.get(
-        "claude_long_turn_sec", status.claude_long_turn_sec)
-    status.claude_repeat_alert = msg.get(
-        "claude_repeat_alert", status.claude_repeat_alert)
     # 정적 토글(full status 시만 도착 → 키 부재 시 직전값 유지). 선택지 팝업이 현재값에
     # 커서를 올리는 데 쓴다(command_option_current).
-    status.claude_auto_retry = msg.get("claude_auto_retry", status.claude_auto_retry)
     status.token_debug = msg.get("token_debug", status.token_debug)
-    status.claude_retry = msg.get("claude_retry")
 
 
 def _fields_of(status):
@@ -177,7 +158,6 @@ def _fields_of(status):
         "tok5h_pct": status.tok5h_pct,
         "tok7d_pct": status.tok7d_pct,
         "week_sonnet_pct": status.week_sonnet_pct,
-        "claude_retry": status.claude_retry,
         "claude_warn": status.claude_warn,
         "claude_warn_kind": status.claude_warn_kind,
         "claude_warn_n": status.claude_warn_n,
@@ -301,8 +281,8 @@ def render_segs(status, segs, w, w0=None, viewing_remote=False):
         x += 1
         status._usage_zone = (ux0, x)
         acc = x   # P6: uparts 블록이 append 한 폭만큼 누적 전진(x 가 정확히 추적)
-    # M17(T7): 장기턴/반복루프 경고 배지(grade0 — 알림만, 개입 없음). 아이콘은 warn
-    # 문자열이 직접 포함한다(장기턴 ⚠ 분:초 / 그 외 ⚠ …).
+    # M17(T7): 표시 경고 배지(grade0 — 알림만, 개입 없음). 아이콘은 warn 문자열이 직접
+    # 포함한다(⚠ …).
     # ⚠(U+26A0)는 wcwidth=1 이지만 터미널에선 컬러 이모지(2칸)로 그려진다 — 그래서 ⚠
     # 바로 뒤 한 칸은 이모지의 둘째 칸에 흡수돼, "⚠ 10:25" 가 화면엔 "⚠️10:25" 처럼 붙어
     # 보였다(제보 2026-06-17; 2026-06-12 의 단일 공백은 글자 겹침만 막고 가시
@@ -310,16 +290,15 @@ def render_segs(status, segs, w, w0=None, viewing_remote=False):
     # — 저장값(claude_warn)·경고 info 팝업·파서는 원문("⚠ ...")을 그대로 쓴다(테스트/
     # 종류 판정 불변). 클릭존 폭은 표시 문자열 기준 _cw 로 맞춘다.
     if status.claude_warn:
-        # 종류(kind)별 로케일 배지: 반복/포맷-미인식은 i18n(ko/en), 장기 턴은 언어중립
-        # ('⚠ M:SS') 서버 문자열 그대로. kind 미상(구버전 서버)이면 서버 문자열 폴백
-        # (한글일 수 있으나 호환 유지) — i18n 전수조사 2026-06-19.
+        # 종류(kind)별 로케일 배지: 포맷-미인식은 i18n(ko/en). kind 미상(구버전 서버)이면
+        # 서버 문자열 폴백(한글일 수 있으나 호환 유지) — i18n 전수조사 2026-06-19.
         # 종류별 로케일 배지 + ⚠ 뒤 공백 보정은 규칙 쪽이다(`statusbadges._warn_text`).
         _wt = _rule["warn"]["text"]
         segs.append(Segment(_wt,
                             Style(color="white", bgcolor=tc("error"),
                                   bold=True)))
         # 경고 배지 클릭존(요청): 클릭/터치 시 상황 설명 + 할일 팝업을 연다
-        # (포맷 미인식 / 장기 턴 / 반복 루프 종류별 안내).
+        # (종류별 안내).
         status._warn_zone = (acc, acc + _cw(_wt))
         acc += _cw(_wt)
     return acc   # P6: 새 누적 셀폭(코어가 NEST/윈도우 이어붙일 기준)

@@ -172,7 +172,8 @@ async def test_i18n_catalog_canon_equals_spec():
                           f"`python3 client/scripts/check_fixtures.py --write`")
         assert list(mods[loc]) == sorted(mods[loc])
     # 기능 몫이 실제로 실려 있다(빠지면 설정 판의 Claude 줄이 통째로 사라진다).
-    assert "setting.claude-settings" in mods["ko"]
+    # (종전 예 `setting.claude-settings` 는 pytmux-882 에서 그 팝업과 함께 걷었다.)
+    assert "setting.claude-auto-yes" in mods["ko"]
 
 
 async def test_i18n_fixtures_equal_spec():
@@ -223,7 +224,7 @@ async def test_categories_canon_equals_spec():
     assert doc["settings_cats"] == list(cu.SETTINGS_CATS)
     assert doc["tool_settings"] == [
         {"key": s["key"], "cat": s["cat"], "type": s.get("type", ""),
-         "values": list(s.get("values", []))} for s in cu.TOOL_SETTINGS]
+         "values": list(s.get("values", s.get("choices", [])))} for s in cu.TOOL_SETTINGS]
     assert doc["tool_settings_cats"] == list(cu.TOOL_SETTINGS_CATS)
     assert doc["menu_items"] == [list(r) for r in cu.MENU_ITEMS]
     assert doc["menu_toggles"] == sorted(cu.MENU_TOGGLES)

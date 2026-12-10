@@ -123,8 +123,22 @@ pub enum Line {
 /// 차례는 픽스처와 같은 **이름순**이다(생성기가 `sorted(cmdmap.RETIRED)` 로 뽑는다).
 /// B2(pytmux-881): 리셋 카운트다운 화면 `usage-view` 와 그 별칭 `token-viewer`·`usage-clock`.
 /// 사용자 config 의 `bind-key … usage-view` 도 이 줄로 와서 같은 안내를 받는다.
-pub const RETIRED_COMMANDS: &[&str] =
-    &["claude-statusline-bridge", "token-viewer", "usage-clock", "usage-view"];
+/// B3(pytmux-882): 전송 에러 자동 재시도 `auto-retry`(별칭 `retry`) · 세션 종료 토큰 요약
+/// `auto-token-on-exit`(별칭 `auto-token`·`token-on-exit`) · 토큰 절감 설정 팝업
+/// `claude-settings`(옛 이름 `token-saver`).
+pub const RETIRED_COMMANDS: &[&str] = &[
+    "auto-retry",
+    "auto-token",
+    "auto-token-on-exit",
+    "claude-settings",
+    "claude-statusline-bridge",
+    "retry",
+    "token-on-exit",
+    "token-saver",
+    "token-viewer",
+    "usage-clock",
+    "usage-view",
+];
 
 /// `inactive-dim-ratio` 의 값 — 정본 `max(0.0, min(0.8, float(arg)))`. 숫자가 아니면 `None`.
 pub fn dim_ratio(arg: &str) -> Option<f32> {

@@ -2,8 +2,6 @@
   "_comment": "python3 scripts/gen_categories.py 로 생성. 출처 = pytmuxlib/clientutil.py 의 분류 표 + 도구 표(TOOL_*). 화면을 나누는 기준(카테고리·그룹)의 정본이다 — 세는 단위는 client_surface.json 쪽이고 여기는 배치다.",
   "command_cats": {
     "about": "설정/기타",
-    "auto-retry": "Claude",
-    "auto-token-on-exit": "Claude",
     "automatic-rename": "탭",
     "bind-key": "설정/기타",
     "break-pane": "패널",
@@ -17,7 +15,6 @@
     "claude-auto-yes": "Claude",
     "claude-detail": "Claude",
     "claude-resume": "Claude",
-    "claude-settings": "Claude",
     "claude-token-account": "Claude",
     "claude-token-debug": "Claude",
     "claude-token-log": "Claude",
@@ -154,12 +151,13 @@
     "alt-scroll": "입력",
     "ambiguous-width": "입력",
     "automatic-rename": "동작",
+    "claude-auto-redraw": "Claude",
+    "claude-auto-yes": "Claude",
     "claude-command": "동작",
     "claude-edit-ctrl-a": "입력",
     "claude-edit-keys": "입력",
     "claude-edit-select": "입력",
     "claude-edit-undo-key": "입력",
-    "claude-settings": "Claude",
     "claude-token-log": "Claude",
     "coalesce-repaints": "동작",
     "copy-unwrap": "입력",
@@ -183,6 +181,7 @@
     "nest-auto-attach": "동작",
     "pane-border-status": "표시",
     "prefix": "입력",
+    "prompt-clear": "Claude",
     "prompt-history-bar": "동작",
     "remote-title": "표시",
     "set-clipboard": "입력",
@@ -382,11 +381,6 @@
       "cat": "설정/기타"
     },
     {
-      "name": "claude-settings",
-      "desc": "Claude 설정 팝업 — 세션종료 토큰화면·프롬프트 단위 클리어·장기턴/반복 경고",
-      "cat": "Claude"
-    },
-    {
       "name": "claude-token-log",
       "desc": "Claude 토큰 사용량 팝업 — 기간(시/일/주/월)·계정·세션 뷰 + 실측 한도·5h창(상태줄 사용량 클릭)",
       "cat": "Claude"
@@ -444,16 +438,6 @@
     {
       "name": "model",
       "desc": "모델·컨텍스트 변경 팝업(상태줄 모델 배지 클릭으로도 열림, /model 주입; 별칭 model-config, claude-model)",
-      "cat": "Claude"
-    },
-    {
-      "name": "auto-retry",
-      "desc": "전송 에러(API error·rate limit) 시 1분 뒤 '계속' 자동 주입 on/off (auto-retry on|off|toggle, 기본 on)",
-      "cat": "Claude"
-    },
-    {
-      "name": "auto-token-on-exit",
-      "desc": "Claude 세션 종료 시 토큰 사용량 화면(한도/usage) 자동 표시 on/off (auto-token-on-exit on|off|toggle, 기본 on)",
       "cat": "Claude"
     },
     {
@@ -566,7 +550,6 @@
     "claude-detail",
     "claude-resume",
     "claude-sessions",
-    "claude-settings",
     "claude-token-log",
     "claude-token-machines",
     "claude-token-period",
@@ -614,9 +597,25 @@
   ],
   "plugin_settings": [
     {
-      "key": "claude-settings",
+      "key": "claude-auto-yes",
       "cat": "Claude",
-      "type": "link",
+      "type": "bool",
+      "values": []
+    },
+    {
+      "key": "claude-auto-redraw",
+      "cat": "Claude",
+      "type": "enum",
+      "values": [
+        "off",
+        "idle",
+        "corruption"
+      ]
+    },
+    {
+      "key": "prompt-clear",
+      "cat": "Claude",
+      "type": "bool",
       "values": []
     },
     {
@@ -693,7 +692,9 @@
     "status-bg",
     "status-fg",
     "list-keys",
-    "claude-settings",
+    "claude-auto-yes",
+    "claude-auto-redraw",
+    "prompt-clear",
     "model",
     "claude-token-log"
   ],

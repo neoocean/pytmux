@@ -20,48 +20,48 @@ pub static EN: &[(&str, &str)] = &[
     // ── claude-code · 토큰 판들의 **꼬리줄**(pytmux-371 · 글자 키 광고) ──
     //
     // ★ 이 다섯은 위·아래의 짧은 꼬리줄과 **원문이 다르다**: 뒤에 이 판이 무는 글자
-    //   키가 붙어 있다(`p세션 · l한도 · o머신 · s시나리오 · u/usage`). 정본 토큰
+    //   키가 붙어 있다(`p세션 · l한도 · o머신 · u/usage`). 정본 토큰
     //   팝업이 같은 자리에 같은 것을 적고, 그 줄이 곧 「이 판에서 무엇을 할 수 있나」의
     //   전부라 영어로 안 뜨면 조작이 통째로 안 읽힌다.
     // ⛔ 짧은 원문(글자 키가 없는 것)을 지우면 안 된다 — 다른 스펙 판들이 아직
     //    그 꼬리줄을 쓴다(`mdir`·`ncd` 등). 둘 다 표에 있어야 한다.
     (
-        "↑↓ 이동 · Tab/←→ 탭 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
-        "↑↓ move · Tab/←→ tabs · Esc close · p session · l limit · o machine · s scenario · u /usage",
+        "↑↓ 이동 · Tab/←→ 탭 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
+        "↑↓ move · Tab/←→ tabs · Esc close · p session · l limit · o machine · u /usage",
     ),
     (
         // 띠 밖의 판이 아직 쓰는 종전 꼬리줄 — 그대로 둔다.
-        "↑↓ 이동 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
-        "↑↓ move · Esc close · p session · l limit · o machine · s scenario · u /usage",
+        "↑↓ 이동 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
+        "↑↓ move · Esc close · p session · l limit · o machine · u /usage",
     ),
     (
-        "↑↓ 스크롤 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
-        "↑↓ scroll · Esc close · p session · l limit · o machine · s scenario · u /usage",
+        "↑↓ 스크롤 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
+        "↑↓ scroll · Esc close · p session · l limit · o machine · u /usage",
     ),
     (
         // ⚠ `[한도]` 판의 꼬리줄이 갈라졌다(pytmux-130) — 그 판의 맨 위 두 줄이
         //   **모델·컨텍스트 고르개**라 `←→`·`Enter` 가 그 안의 뜻을 갖는다. 위 짧은
         //   원문은 그것을 안 말하므로 지우지 않고 둘 다 표에 둔다(머리말의 그 규율).
-        "↑↓ 이동(모델·컨텍스트) · ←→ 값 · Tab 탭 · Enter 적용 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
+        "↑↓ 이동(모델·컨텍스트) · ←→ 값 · Tab 탭 · Enter 적용 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
         "↑↓ move (model·context) · ←→ value · Tab tabs · Enter apply · Esc close · p session · \
-         l limit · o machine · s scenario · u /usage",
+         l limit · o machine · u /usage",
     ),
     (
         // ⚠ 기간 판이 **계층 트리**가 되면서 버킷 고르개가 사라졌다(pytmux-371 ①) —
         //   꼬리줄도 그 손을 적는다. 없어진 조작을 광고하면 그것도 거짓말이다.
-        "↑↓ 이동 · Enter/←→ 펼침·접힘 · Tab 탭 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
+        "↑↓ 이동 · Enter/←→ 펼침·접힘 · Tab 탭 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
         "↑↓ move · Enter/←→ expand·collapse · Tab tabs · Esc close · p session · l limit · \
-         o machine · s scenario · u /usage",
+         o machine · u /usage",
     ),
     (
-        "↑↓ 이동 · Enter 날짜 펼침·접힘 · Tab/←→ 탭 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
+        "↑↓ 이동 · Enter 날짜 펼침·접힘 · Tab/←→ 탭 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
         "↑↓ move · Enter expand/collapse a day · Tab/←→ tabs · Esc close · p session · l limit · \
-         o machine · s scenario · u /usage",
+         o machine · u /usage",
     ),
     (
-        "↑↓ 이동 · Enter 적용(/model 주입) · Tab 탭 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
+        "↑↓ 이동 · Enter 적용(/model 주입) · Tab 탭 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
         "↑↓ move · Enter apply (injects /model) · Tab tabs · Esc close · p session · l limit · \
-         o machine · s scenario · u /usage",
+         o machine · u /usage",
     ),
     // ── claude-code · 기간별·세션별 판(pytmux-371 ①②) ──
     ("토큰 사용량(추정) · 기간별", "Token usage (est) · by Period"),
@@ -109,8 +109,7 @@ pub static EN: &[(&str, &str)] = &[
     // ── claude-code · 판을 잇는 줄(pytmux-371 ④) ──
     ("모델·컨텍스트 고르기 →", "Pick model/context →"),
     ("한도(/usage) 보기 →", "Show limits (/usage) →"),
-    // ── claude-code · 띠 끝의 액션 배지 = ⑥ 자동재개 설정(pytmux-371 ⑥) ──
-    ("시나리오 설정 →", "Scenario settings →"),
+    // (띠 끝의 액션 배지 ⑥ `시나리오 설정 →` 은 pytmux-882 에서 그 판과 함께 걷었다.)
     // ── claude-code · 머신별 토큰 판(pytmux-371 ③) ──
     ("토큰 사용량 · 머신별 (Σ{tok})", "Token usage · by machine (Σ{tok})"),
     (
@@ -168,7 +167,6 @@ pub static EN: &[(&str, &str)] = &[
     // `[한도]` 판 고르개 두 줄의 이름(pytmux-130) — `모델` 은 탭 이름과 같은 낱말이라
     // 위 줄이 이미 덮고, `컨텍스트` 는 이 판에만 있다.
     ("컨텍스트", "Context"),
-    ("시나리오", "Scenario"),
     ("c 비우기 · Esc 닫기", "c clear · Esc close"),
     ("default — 매번 확인 (일반 모드)", "default — confirm each time (normal)"),
     ("plan — 플랜 모드 (계획만, 실행 안 함)", "plan — plan mode (plan only, no run)"),
@@ -259,12 +257,8 @@ pub static EN: &[(&str, &str)] = &[
     ("이진 파일이라 안 보입니다", "Binary file — not shown"),
     ("읽기 실패: {err}", "Read failed: {err}"),
     ("자기 안으로는 못 옮깁니다", "Cannot move into itself"),
-    // pytmux-477 — 재시도가 도는 중임을 말하는 표면 셋(배지 둘 + 알림 하나).
-    (" ↻ 재시도 {n}회 · {eta}s ", " ↻ retry ×{n} · {eta}s "),
-    (" ↻ 재시도 {n}회 ", " ↻ retry ×{n} "),
-    (" ↻ Claude 재시도 중 — 대기 ", " ↻ Claude retrying — holding "),
-    ("전송 에러 자동 재시도: '{msg}' 주입({n}회째 · 패널 {pane})",
-     "Transmission-error auto-retry: injected '{msg}' (#{n} · pane {pane})"),
+    // (pytmux-477 의 재시도 표면 셋 — 배지 둘 + 알림 하나 — 은 pytmux-882 에서 자동 재시도와
+    //  함께 걷었다.)
     // pytmux-468 — 플랜 전문·거부 사유 판(Tier C `claude-detail`).
     ("↑↓ 스크롤 · Esc 닫기", "↑↓ scroll · Esc close"),
     ("지금", "now"),
@@ -373,12 +367,12 @@ pub static EN: &[(&str, &str)] = &[
         "Refresh /usage",
     ),
     (
-        "↑↓ 이동 · Tab/←→ 탭 · Esc 닫기 · p세션 · l한도 · s시나리오 · u/usage",
-        "↑↓ move · Tab/←→ tabs · Esc close · p session · l limit · s scenario · u /usage",
+        "↑↓ 이동 · Tab/←→ 탭 · Esc 닫기 · p세션 · l한도 · u/usage",
+        "↑↓ move · Tab/←→ tabs · Esc close · p session · l limit · u /usage",
     ),
     (
-        "↑↓ 이동 · Enter 적용(/model 주입) · Tab 탭 · Esc 닫기 · p세션 · l한도 · s시나리오 · u/usage",
-        "↑↓ move · Enter apply (injects /model) · Tab tabs · Esc close · p session · l limit · s scenario · u /usage",
+        "↑↓ 이동 · Enter 적용(/model 주입) · Tab 탭 · Esc 닫기 · p세션 · l한도 · u/usage",
+        "↑↓ move · Enter apply (injects /model) · Tab tabs · Esc close · p session · l limit · u /usage",
     ),
     (
         "↑↓ 이동 · Enter/←→ 펼침·접힘 · Tab 탭 · p세션 · l한도 u/usage · Esc닫기",

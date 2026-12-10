@@ -89,6 +89,37 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "noarg:token-viewer",
     "noarg:usage-clock",
     "pane-scoped:usage-view",
+    # B3 (pytmux-882) — 전송 에러 자동 재시도(`auto-retry`) · 세션 종료 토큰 요약
+    #   (`auto-token-on-exit`) · 토큰 절감 설정 팝업(`claude-settings`) · 장기 턴/반복 루프 경고.
+    #   명령 셋은 `cmdmap.RETIRED` 가 안내로 답하고, 그 팝업에서 남은 셋(`claude-auto-yes`·
+    #   `claude-auto-redraw`·`prompt-clear`)은 제 명령과 `:settings` 의 줄로 간다(골든에 새 줄 —
+    #   빠짐이 아니라 늚). 옵션 넷은 읽고 버리고, 그 상태 칸 다섯은 더 안 나간다.
+    "command:auto-retry",
+    "command-cat:auto-retry=Claude",
+    "completion:auto-retry",
+    "option:auto-retry",
+    "option-choice:auto-retry=",
+    "option-choice:auto-retry=on",
+    "option-choice:auto-retry=off",
+    "action:auto-retry->set_claude_auto_retry",
+    "command:auto-token-on-exit",
+    "command-cat:auto-token-on-exit=Claude",
+    "completion:auto-token-on-exit",
+    "action:auto-token-on-exit->set_auto_token_on_exit",
+    "command:claude-settings",
+    "command-cat:claude-settings=Claude",
+    "completion:claude-settings",
+    "noarg:claude-settings",
+    "setting:claude-settings",
+    "plugin-opts:claude_auto_retry",
+    "plugin-opts:auto_token_on_exit",
+    "plugin-opts:claude_long_turn_sec",
+    "plugin-opts:claude_repeat_alert",
+    "status:claude_auto_retry",
+    "status:auto_token_on_exit",
+    "status:claude_long_turn_sec",
+    "status:claude_repeat_alert",
+    "status:claude_retry",
 })
 
 

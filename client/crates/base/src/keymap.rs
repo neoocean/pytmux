@@ -536,11 +536,8 @@ impl Action {
             },
             // 이름은 **정본 팔레트의 낱말**을 따른다 — 같은 줄을 두 클라가 다르게 부르면
             // 사용자가 같은 기능인지 모른다.
-            Action::FeatureToggle { action } => match *action {
-                "set_claude_auto_retry" => "전송 재시도",
-                "set_auto_token_on_exit" => "종료 시 토큰 기록",
-                _ => "토큰 진단 로그",
-            },
+            // (`전송 재시도`·`종료 시 토큰 기록` 은 pytmux-882 에서 그 토글과 함께 걷었다.)
+            Action::FeatureToggle { .. } => "토큰 진단 로그",
             Action::FeatureDo { .. } => "사용량 새로 고침",
             Action::ToggleSync => "패널 동기화",
             Action::ToggleMonitorActivity => "활동 감시",
@@ -1681,8 +1678,8 @@ pub static PALETTE: &[PaletteEntry] = &[
     // ★ 서버가 이미 받고 있던 기능 토글들(pytmux-35). 이름이 코어 표에 **있어야**
     //   서버 표면 줄에서 빠지고 우리가 실행한다 — 없으면 "보이는데 안 먹는" 줄이 된다.
     //   대응은 정본 훅이 치는 액션 이름 그대로다(`pytmuxlib/claude/__init__.py`).
-    pe("auto-retry", "Claude", Action::FeatureToggle { action: "set_claude_auto_retry" }),
-    pe("auto-token-on-exit", "Claude", Action::FeatureToggle { action: "set_auto_token_on_exit" }),
+    // (`auto-retry`·`auto-token-on-exit` 은 pytmux-882 에서 은퇴했다 — 친 줄은
+    //  `cmdline::RETIRED_COMMANDS` 가 받아 서버의 안내로 답한다.)
     pe("claude-token-debug", "Claude", Action::FeatureToggle { action: "set_token_debug" }),
     pe("claude-usage", "Claude", Action::FeatureDo { action: "refresh_usage" }),
     pe("kill-server", "설정/기타", Action::KillServer),
@@ -2324,7 +2321,7 @@ pub fn all_actions() -> Vec<Action> {
         Action::ToggleClock,
         Action::ToggleCalendar,
         Action::SetOverlay { name: "clock", on: true },
-        Action::FeatureToggle { action: "set_claude_auto_retry" },
+        Action::FeatureToggle { action: "set_token_debug" },
         Action::FeatureDo { action: "refresh_usage" },
         Action::ToggleSync,
         Action::ToggleMonitorActivity,

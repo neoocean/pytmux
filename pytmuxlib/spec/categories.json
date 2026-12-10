@@ -105,7 +105,6 @@
   ["calendar-mode", "현재 패널을 이번 달 달력으로 덮기(토글, ←/→ 이전·다음 달, ↑/↓ 연 이동, Home 오늘)", "설정/기타"],
   ["open-calendar", "현재 패널에 이번 달 달력 표시(이미 떠 있으면 유지)", "설정/기타"],
   ["close-calendar", "현재 패널의 달력 닫기", "설정/기타"],
-  ["claude-settings", "Claude 설정 팝업 — 세션종료 토큰화면·프롬프트 단위 클리어·장기턴/반복 경고", "Claude"],
   ["claude-token-log", "Claude 토큰 사용량 팝업 — 기간(시/일/주/월)·계정·세션 뷰 + 실측 한도·5h창(상태줄 사용량 클릭)", "Claude"],
   ["claude-token-period", "Claude 토큰 사용량 — 기간별(시/일/주/월) 총계·막대(별칭 token-period)", "Claude"],
   ["claude-token-sessions", "Claude 토큰 사용량 — 세션별 총계·막대(별칭 token-sessions)", "Claude"],
@@ -118,8 +117,6 @@
   ["prompt-clear-message", "프롬프트 단위 클리어의 문서화 지시문 변경", "Claude"],
   ["prompt-clear-queue", "프롬프트 단위 클리어 큐에 명령 쌓기(빈값=목록, -c=비움)", "Claude"],
   ["model", "모델·컨텍스트 변경 팝업(상태줄 모델 배지 클릭으로도 열림, /model 주입; 별칭 model-config, claude-model)", "Claude"],
-  ["auto-retry", "전송 에러(API error·rate limit) 시 1분 뒤 '계속' 자동 주입 on/off (auto-retry on|off|toggle, 기본 on)", "Claude"],
-  ["auto-token-on-exit", "Claude 세션 종료 시 토큰 사용량 화면(한도/usage) 자동 표시 on/off (auto-token-on-exit on|off|toggle, 기본 on)", "Claude"],
   ["claude-auto-redraw", "Claude 화면 깨짐 자동 완화 — off|idle(완료마다 재출력)|corruption(깨짐 감지 시만) (claude-auto-redraw off|idle|corruption|toggle, 기본 off)", "Claude"],
   ["claude-token-sync", "여러 머신 간 Claude 토큰 사용량 동기화 — status | on <URL> | off | enroll <코드> | invite | adopt <코드> | now | resync", "Claude"],
   ["claude-detail", "Claude 플랜 전문·거부 사유 판 — 마지막 플랜과 마지막 막힌 호출을 읽는다(별칭 plan-detail · GUI 는 esc v)", "Claude"],
@@ -141,7 +138,7 @@
   ["capture-output", "패널 출력 캡처 토글 [on|off] (기본 off, 영속)", "모니터"],
   ["capture-toggle", "패널 출력 캡처 토글(별칭) [on|off]", "모니터"]
  ],
- "tool_noarg": ["cal", "calendar", "calendar-mode", "capture-output", "capture-toggle", "claude-detail", "claude-resume", "claude-sessions", "claude-settings", "claude-token-log", "claude-token-machines", "claude-token-period", "claude-token-sessions", "claude-turns", "claude-usage", "claude-warn-history", "claude-warns", "clock", "clock-mode", "close-cal", "close-calendar", "close-clock", "cr", "ime", "ime-autoswitch", "ime-indicator", "limits", "m", "mdir", "namesync", "nc", "ncd", "nsync", "open-cal", "open-calendar", "open-clock", "p4-changes", "p4changes", "ph", "plan-detail", "prompt-history", "prompts", "select-blocks", "submitted", "summary", "token-machines", "token-period", "token-sessions", "turns", "usage", "usage-limits", "usage-panel", "warn-history"],
+ "tool_noarg": ["cal", "calendar", "calendar-mode", "capture-output", "capture-toggle", "claude-detail", "claude-resume", "claude-sessions", "claude-token-log", "claude-token-machines", "claude-token-period", "claude-token-sessions", "claude-turns", "claude-usage", "claude-warn-history", "claude-warns", "clock", "clock-mode", "close-cal", "close-calendar", "close-clock", "cr", "ime", "ime-autoswitch", "ime-indicator", "limits", "m", "mdir", "namesync", "nc", "ncd", "nsync", "open-cal", "open-calendar", "open-clock", "p4-changes", "p4changes", "ph", "plan-detail", "prompt-history", "prompts", "select-blocks", "submitted", "summary", "token-machines", "token-period", "token-sessions", "turns", "usage", "usage-limits", "usage-panel", "warn-history"],
  "settings": [
   ["inactive-dim", "표시"],
   ["inactive-dim-ratio", "표시"],
@@ -193,7 +190,9 @@
  ],
  "settings_cats": ["표시", "입력", "동작", "상태줄", "고급", "키"],
  "tool_settings": [
-  {"key": "claude-settings", "cat": "Claude", "type": "link", "values": []},
+  {"key": "claude-auto-yes", "cat": "Claude", "type": "bool", "values": []},
+  {"key": "claude-auto-redraw", "cat": "Claude", "type": "enum", "values": ["off", "idle", "corruption"]},
+  {"key": "prompt-clear", "cat": "Claude", "type": "bool", "values": []},
   {"key": "model", "cat": "Claude", "type": "link", "values": []},
   {"key": "claude-token-log", "cat": "Claude", "type": "link", "values": []}
  ],

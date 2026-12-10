@@ -418,16 +418,6 @@
     },
     {
       "axis": "entry",
-      "key": "_saver_action",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "entry",
-      "key": "_saver_display",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "entry",
       "key": "_toggle_remote_control",
       "feature": "claude-code"
     },
@@ -479,11 +469,6 @@
     {
       "axis": "entry",
       "key": "open_token_log",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "entry",
-      "key": "open_token_saver",
       "feature": "claude-code"
     },
     {
@@ -5990,11 +5975,6 @@
       "axis": "screen",
       "key": "claude-code",
       "feature": "claude-remote-control"
-    },
-    {
-      "axis": "screen",
-      "key": "claude-code",
-      "feature": "claude-settings"
     },
     {
       "axis": "screen",

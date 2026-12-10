@@ -1901,10 +1901,6 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 ms = getattr(self, "_menu_screen", None)
                 if ms is not None:
                     ms.refresh_labels()
-                # 토큰 절감 설정 팝업이 열려 있으면 토글/값 라벨을 권위값으로 갱신
-                ss = getattr(self, "_saver_screen", None)
-                if ss is not None:
-                    ss.refresh_labels()
                 # M19: 토큰로그 팝업이 열려 있고 새 /usage 결과가 왔으면 반영
                 tl = getattr(self, "_token_log_screen", None)
                 if tl is not None and "usage_limits" in msg:
@@ -2711,6 +2707,15 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 return self.status.fg or ""
             if key == "synchronize-panes":
                 return "on" if getattr(st, "sync", False) else "off"
+            # Claude 줄(도구 표 `TOOL_SETTINGS` · pytmux-882 — 옛 claude-settings 팝업에서 옮겼다).
+            # 값은 서버 status 가 싣는 칸을 상태줄 위젯이 흡수해 둔 것이다(`clientstatus.absorb`).
+            if key == "claude-auto-yes":
+                return "on" if getattr(st, "claude_auto_yes", False) else "off"
+            if key == "claude-auto-redraw":
+                from .claude import norm_redraw_mode
+                return norm_redraw_mode(getattr(st, "claude_auto_redraw", "off"))
+            if key == "prompt-clear":
+                return "on" if getattr(st, "prompt_clear", False) else "off"
             # 서버 권위 옵션(status 가 self.server_opts 에 채움). 미수신이면 None.
             _srv = {"coalesce-repaints": "coalesce_repaints",
                     "win-mouse-motion": "win_mouse_motion",

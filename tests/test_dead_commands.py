@@ -28,10 +28,11 @@ from pytmuxlib import featurecalls_screens
 from pytmuxlib import featurecalls_io
 from pytmuxlib.servercmd import _CMD_TABLE
 
-#: 이 CL 이 살린 열하나(이슈 본문의 그 목록 그대로).
+#: 이 CL 이 살린 열하나(이슈 본문의 그 목록 그대로). (`claude-settings` 는 pytmux-882 — 토큰
+#: 은퇴 B3 — 에서 은퇴했다 · 아래 RETIRED.)
 REVIVED = (
     "capture-output", "capture-toggle",
-    "claude-settings", "claude-token-log", "ime-indicator", "model",
+    "claude-token-log", "ime-indicator", "model",
     "namesync", "prompt-clear-queue", "prompt-history-lines",
 )
 
@@ -44,6 +45,10 @@ RETIRED = (
     "claude-auto-mode", "auto-mode",                   #   · remoteControlAtStartup
     "auto-resume", "autoresume", "auto-resume-message",  # pytmux-526 → CLI 의
     "autoresume-message", "claude-resume-verify", "resume-verify",  # 자동 계속
+    # pytmux-882(토큰 은퇴 B3) — 전송 에러 자동 재시도 · 세션 종료 토큰 요약 · 토큰 절감 설정 팝업.
+    # 이 이름들은 안내로만 답한다(`cmdmap.RETIRED`) — 명령으로도 화면으로도 안 돈다.
+    "auto-retry", "retry", "auto-token-on-exit", "auto-token", "token-on-exit",
+    "claude-settings", "token-saver",
 )
 
 
@@ -168,8 +173,7 @@ async def test_the_four_popups_become_screen_specs():
         spec_mod = importlib.import_module(
             "pytmuxlib.claude.screenspec")
         # `model`·`claude-token-log` 의 첫 판은 정본과 같다 — 한도 판 · 기간 트리(pytmux-617).
-        for name, kind, sid in (("claude-settings", "form", "claude-settings"),
-                                ("model", "table", "claude-usage-panel"),
+        for name, kind, sid in (("model", "table", "claude-usage-panel"),
                                 ("claude-token-log", "table", "claude-token-period"),
                                 ("prompt-clear-queue", "list", "pc-queue")):
             spec = spec_mod.open_spec(srv, sess, name)
@@ -179,24 +183,6 @@ async def test_the_four_popups_become_screen_specs():
             assert spec["title"], f"{name}: 제목이 비었다"
         # 내 이름이 아니면 안 집는다 — 다른 플러그인의 화면을 가로채면 안 된다.
         assert spec_mod.open_spec(srv, sess, "mdir") is None
-
-
-async def test_the_settings_form_shows_the_live_values_and_enter_changes_them():
-    async with running_server() as (srv, _task, _sock):
-        sess = srv.ensure_default_session(80, 24)
-        spec_mod = importlib.import_module(
-            "pytmuxlib.claude.screenspec")
-        spec = spec_mod.open_spec(srv, sess, "claude-settings")
-        rows = {r["key"]: r["cols"][0] for r in spec["rows"]}
-        assert "claude_auto_yes" in rows, rows
-        assert "claude_auto_mode" not in rows, "걷은 토글(pytmux-525)이 설정 판에 남았다"
-        before = srv.claude_auto_yes
-        nxt = spec_mod.action(srv, sess, {"id": "claude-settings", "do": "toggle",
-                                          "row": 0, "input": "claude_auto_yes"})
-        assert srv.claude_auto_yes is not before, "Enter 가 값을 안 바꿨다"
-        # 그리고 **바뀐 값이 곧바로 보인다**(다음 스펙이 돌아온다).
-        after = {r["key"]: r["cols"][0] for r in nxt["rows"]}
-        assert after["claude_auto_yes"] != rows["claude_auto_yes"]
 
 
 class _FakePty:
@@ -348,6 +334,6 @@ async def test_building_a_screen_spec_never_reaches_for_textual():
 # ── 배선이 빠지면 잡힌다(값을 만드는 표만 재면 호출을 지워도 통과한다) ────────
 async def test_the_feature_screen_route_actually_reaches_the_specs():
     """`plugin_screen` 이 `screenspec` 을 안 부르면 스펙이 아무리 옳아도 죽은 줄이다."""
-    for name in ("claude-settings", "model", "claude-token-log",
+    for name in ("model", "claude-token-log",
                  "prompt-clear-queue", "namesync"):
         assert _has_screen(name), f"{name}: 기능 화면 훅을 통해 화면이 안 나온다"

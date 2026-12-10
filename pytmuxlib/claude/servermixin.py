@@ -21,21 +21,18 @@ import time
 import subprocess
 
 from pytmuxlib import ipc, proc, pty_backend
-from pytmuxlib.protocol import write_msg   # 세션 종료 시 클라 auto_token_log 푸시
 from . import fullscreen, tokens, transcript, usagedb, usagelog   # S5 T5: 토큰 DB 백엔드도 플러그인 소속(물리 이전)
 from . import promptblocks, turns
-from .claude import (claude_account, claude_account_full, claude_api_error,
-                     claude_feedback_prompt, fmt_long_turn_badge,
+from .claude import (claude_account, claude_account_full,
+                     claude_feedback_prompt,
                      fmt_unknown_update,
                      claude_input_box, claude_input_map,
                      claude_auto_yes_ready,
-                     claude_self_retry,
                      claude_managed_settings_yes,
                      claude_model_badge,
                      claude_prompt, claude_prompt_marks, claude_perm_mode,
                      claude_interrupted, claude_state, claude_usage,
-                     claude_welcome, ctx_window_tokens, screen_tail_key,
-                     track_repeat)
+                     claude_welcome, ctx_window_tokens)
 from pytmuxlib.model import Pane, Session, Tab
 
 
@@ -47,11 +44,6 @@ _STALE_DB_DAYS = 7
 #: ⛔ 「볼 개수」가 아니다(2026-09-03 정정 · `_sweep_stale_token_dbs` 주석 참조) —
 #: 그렇게 자르면 이름순 앞쪽이 못 지우는 것들일 때 스윕이 **영영 0건**이 된다.
 _STALE_DB_CAP = 200
-
-# 종료 토큰요약 배치의 OS 분기(_emit_auto_token_log): Windows(ConPTY)는 conhost
-# 화면버퍼가 권위라 Unix 식 스트림 주입이 프롬프트 재그리기에 덮인다 — 전용 경로
-# (_emit_auto_token_log_windows)로 분기. 테스트가 monkeypatch 할 수 있게 모듈 상수.
-_IS_WINDOWS = os.name == "nt"
 
 # 권한모드 자동 오토모드 전환(§10): 한 번 idle 진입 후 auto 에 도달하지 못해도 이
 # 횟수까지만 shift+tab 을 보낸다(footer 순환 순서가 고정이 아닐 수 있어 폐루프지만,
@@ -112,12 +104,6 @@ def screen_wrap_rows(screen) -> list:
 # 스크롤되는 떨림이 난다. 그래서 예약 해제(=PTY 한 행 키우기)만 디바운스한다(설정
 # 은 즉시). 30Hz flush 기준 ~1초 — 진짜 Claude 종료 시 행을 되찾는 지연은 미미하다.
 _HDR_CLAUDE_MISS = 30
-
-# §10-F 세션 종료 토큰 요약 주입 재시도 창(프레임 수, 요청 2026-07-05). 종료 확정
-# 프레임에 fg 가 아직 셸로 안 잡히면(tcgetpgrp/ps 일시 실패·한두 프레임 지연) 일회성
-# 발화가 영영 유실됐다. 이 창 동안 매 스캔 fg 를 재확인해 셸 복귀가 잡히는 즉시 1회
-# 주입한다. 거짓 종료(fg=claude/node)면 창이 소진되도록 확정 안 됨 → 화면 보호 유지.
-_EXIT_TOKEN_RETRY = 20
 
 # 모델 배지 디바운스(2026-06-22): claude_model(txt) 는 화면 **아무 위치**의 모델명
 # 토큰(opus/sonnet/haiku…)을 잡으므로, opus 세션 중 화면에 haiku 가 일시 등장하면
@@ -182,8 +168,6 @@ _MANAGED_SETTINGS_ACCEPT_KEY = b"\r"
 # 확정할 뿐, 선택을 옮기는 키는 안 보낸다. _auto_yes_active 로 상자 인스턴스당 딱
 # 한 번(재주입은 확정 뒤 컴포저에 빈 프롬프트를 제출한다).
 _AUTO_YES_ACCEPT_KEY = b"\r"
-# M17(T7) 경고 임계는 opt(server.py: claude_long_turn_sec 기본 600 / claude_repeat_alert
-# 기본 3, 0=끔). 스캔의 warn 블록이 self.* 를 읽는다.
 
 
 
@@ -209,17 +193,15 @@ class ServerClaudeMixin:
     # ── 메서드 인덱스(LLM 부분 Read 용 — 이 단일 클래스는 큰 단일 클래스라 `grep '^    def '`
     #    의 class 축이 무력하다. 섹션→**앵커 메서드명**(정확한 위치는 그 이름을 `grep -n`
     #    으로 확정 — 행수/행범위는 드리프트가 잦아 일부러 안 적는다, 코드검수 2026-07-10):
-    #    · 전송 에러 자동 재시도            _maybe_schedule_retry … _fire_retry
     #    · 프롬프트 클리어/규칙 주입(#9/#27) set_prompt_clear … _pc_advance
     #    · 세션 상태·모델·auto 모드         _reset_token_session … set_claude_perm_mode
     #    · ★ 화면 스캔 상태기계             _scan_claude(단일 최대 메서드)
-    #    · 종료 토큰요약 배치               _usage_exit_lines … _emit_auto_token_log_windows
     #    · 경고 이력(M17)                   _warnhist_path … _read_warn_history
     #    · 토큰 회계 표시(§10-D)            _tab_claude … _week_sonnet_pct
     #    · OAuth 사용량 API 갱신            _usage_api_allowed … usage_api_loop
     #    · 프롬프트 추적·토큰 DB(usagedb)   _track_prompt … _log_tokens
     #    · 트랜스크립트 회계(usage_xc)      _xc_resolve_path … _xc_totals_for_status
-    #    · 토큰 디버그·스냅샷·종료 이월      set_token_debug … set_claude_turn_warn
+    #    · 토큰 디버그·스냅샷·종료 이월      set_token_debug … _carry_tokens_on_close
     # ---- 토큰 리밋 자동 재개 — 걷었다(pytmux-526) ----
     # Claude Code CLI 2.1.234 부터 CLI 가 한도 리셋 뒤 세션을 스스로 이어 간다
     # (`autoContinueAtUsageLimit`, 기본 true). 둘이 함께 있으면 서로 방해한다 — CLI 는
@@ -297,89 +279,8 @@ class ServerClaudeMixin:
         except (ValueError, OSError, OverflowError):
             return ""
 
-    # ---- 전송 에러(API error/rate limit/overloaded) 자동 재시도(요청 2026-06-12,
-    # 지속화 2026-06-15) ----
-    # 사용량 5h 리밋(CLI 가 스스로 이어 간다 — pytmux-526)과 별개로, 전송 에러로 멈추면 "계속" 을
-    # 주입해 이어가게 한다. 처음 두 번은 빠르게(1·2분) 재시도해 일시적 blip 을 즉시 털고,
-    # 이후엔 **5분 케이던스로 무기한** 반복한다 — 진행 중이던 작업이 지속 outage(529
-    # overloaded 등)에도 영영 멈춰 있지 않게(사용자 요청 2026-06-15: "5분에 한 번씩
-    # 재시작"). 예전엔 5회에서 단념했으나(#9 H3, rate-limited 계정 부담 우려) 그 상한이
-    # 곧 "작업이 계속 멈춰 있는" 원인이었다 — 5분 간격이면 주입 빈도가 낮아 부담이 미미
-    # 하므로 상한을 없앴다. 토글 claude_auto_retry(기본 ON)로 끌 수 있다.
-    _RETRY_DELAYS = (60.0, 120.0, 300.0)  # 1·2차 빠른 재시도 → 3차+ 5분 정상 케이던스(무기한)
-    _RETRY_MSG = "계속"      # 재시도 프롬프트(요청)
-
-    def _maybe_schedule_retry(self, pane: Pane):
-        """전송 에러가 관측됐을 때(호출부가 보장) "계속" 주입을 1회 예약한다(이미 예약
-        중이면 유지 — 디바운스). 토글이 꺼졌으면 무동작. 간격은 시도 횟수에 따라 백오프
-        (60→120→이후 300초 고정)하며, 5분 케이던스로 **무기한** 반복해 지속 outage 에도
-        작업이 멈춰 있지 않게 한다(요청 2026-06-15). 에러 해소 시 호출부가 _retry_attempts
-        를 0 으로 리셋해 다음 새 에러는 다시 1분(1차)부터 빠르게 시작한다."""
-        if not getattr(self, "claude_auto_retry", True) or pane._retry_pending:
-            return
-        n = getattr(pane, "_retry_attempts", 0)
-        pane._retry_pending = True
-        delay = self._RETRY_DELAYS[min(n, len(self._RETRY_DELAYS) - 1)]
-        pane._retry_handle = self.loop.call_later(delay, self._fire_retry, pane)
-
-    def _cancel_retry(self, pane: Pane):
-        """무장된 재시도 예약을 취소한다(에러 해소·busy 복귀·세션 종료 시)."""
-        h = getattr(pane, "_retry_handle", None)
-        if h is not None:
-            h.cancel()
-            pane._retry_handle = None
-        pane._retry_pending = False
-
-    def _fire_retry(self, pane: Pane):
-        """백오프 만료: 화면이 **여전히** 전송 에러로 멈춰 있으면 "계속"+Enter 를
-        주입한다. 그새 Claude 가 스스로 재시도해 busy/idle 로 돌아갔거나 화면이 바뀌었으면
-        (에러 해소) 주입하지 않는다(작업 중 끼어들기 방지 — 발화직전 재확인).
-        주입에 성공하면 _retry_attempts 를 올려 백오프를 전진한다
-        (상한 없음 — 3차부터 5분 케이던스로 무기한 반복)."""
-        pane._retry_pending = False
-        pane._retry_handle = None
-        if pane.pty is None:
-            return
-        # 발화직전 재확인: 에러가 사라졌으면(busy/idle 복귀) 주입 안 함. 추가로 Claude 가
-        # **이미 busy**(스스로 재시도 중 — 전사에 에러 줄이 남아 있어도)면 작업에 끼어들지
-        # 않는다(#9 — 산문/잔상 에러로 working Claude 를 방해하지 않게).
-        text = screen_text(pane.screen)
-        if not claude_api_error(text) or claude_state(text) == "busy":
-            return
-        # ☠ **`busy` 가드만으로는 안 막힌다**(pytmux-477 ⑸ · 실측). Claude 가 스스로
-        #    재시도 중인 프레임은 `claude_api_error()==True` 인데 `claude_state()` 가
-        #    `busy` 가 아니라 **None** 이다(배너가 남아 있고 footer 는 없다). 그 화면에
-        #    `계속` 을 넣으면 회복 중에 끼어드는 것이고, 제보 스크린샷의 `계속` 네 번이
-        #    바로 그 자국이다. **미룬다** — 예약은 다시 걸어(다음 케이던스) 자체 재시도가
-        #    끝내 실패해도 영영 멈춰 있지 않게 한다.
-        if claude_self_retry(text):
-            self._maybe_schedule_retry(pane)
-            return
-        try:
-            pane.pty.write((self._RETRY_MSG + "\r").encode("utf-8"))
-            pane._retry_attempts = getattr(pane, "_retry_attempts", 0) + 1
-            pane._retry_last = time.time()
-            note = getattr(self, "_notice_msg", None)
-            if note is not None:
-                # ⛔ **비활성 탭에 있는 사람에게 닿는 유일한 자리**다(제보: 탭 3 에서
-                #    늦게 알았다). 배지는 활성 패널의 것이라 다른 탭을 보고 있으면
-                #    아무것도 안 보인다.
-                note("ccmsg.retry_injected",
-                     "전송 에러 자동 재시도: '{msg}' 주입({n}회째 · 패널 {pane})",
-                     severity="warn", msg=self._RETRY_MSG,
-                     n=pane._retry_attempts, pane=pane.id)
-        except OSError:
-            pass
-
-    def set_claude_auto_retry(self, value=None):
-        """전송 에러 자동 재시도 토글(요청). 끄면 무장된 모든 패널 예약을 해제. opts 영속."""
-        self.claude_auto_retry = (not self.claude_auto_retry) \
-            if value is None else bool(value)
-        if not self.claude_auto_retry:
-            for p in self._all_panes():
-                self._cancel_retry(p)
-        self._save_opts()
-        return self.claude_auto_retry
+    # (전송 에러 자동 재시도 — «계속» 주입 · 배지 · 알림 — 는 pytmux-882(토큰 은퇴 B3)
+    #  에서 걷었다. 전송 에러 뒤 이어 가기는 Claude Code CLI 가 스스로 한다.)
 
     # ---- 프롬프트 점프(esc ctrl+↑/↓) ----
     def claude_jump_prompt(self, sess: Session, direction="up") -> bool:
@@ -703,17 +604,6 @@ class ServerClaudeMixin:
             if pane.prompt_clear_queue:
                 self._pc_drain(pane)
 
-    def set_auto_token_on_exit(self, value=None):
-        """Claude **세션 종료** 시 토큰 사용량(/usage 한도)을 자동으로 보여 주는 토글.
-        value 미지정 시 반전. opts.json(plugin_opts) 영속. 켜져 있으면 _scan_claude 가
-        패널의 Claude 가 _HDR_CLAUDE_MISS 프레임 디바운스 뒤 진짜로 사라졌다고 확정하는
-        순간(=진짜 세션 종료) 그 패널 **출력 스트림에 한도 요약을 주입**해 스크롤백에
-        자연스럽게 흘려보낸다(팝업/모달 아님 — 요청 2026-06-18, 기본 ON)."""
-        self.auto_token_on_exit = (not self.auto_token_on_exit) if value is None \
-            else bool(value)
-        self._save_opts()
-        return self.auto_token_on_exit
-
     def set_claude_auto_redraw(self, value=None):
         """§10-I Claude 화면 깨짐(부분갱신 발산) 자동 완화 3-state. opts.json(plugin_opts)
         영속, 기본 "off". 모드:
@@ -768,105 +658,12 @@ class ServerClaudeMixin:
         규칙을 여기서 따로 들고 있으면 둘이 갈린다(종전 사본이 바로 그 무동작이었다)."""
         self._nudge_winsize(p)
 
-    def _usage_exit_lines(self, width: int = 80, pane: Pane = None) -> list:
-        """세션 종료 시 패널에 주입할 토큰 사용량 요약 **줄 목록**(ANSI 최소)을 만든다.
+    # (세션 종료 토큰 요약 주입 — `_usage_exit_lines`·`_emit_auto_token_log` — 은
+    #  pytmux-882(토큰 은퇴 B3)에서 걷었다. 아래 셸 복귀 판정은 exitbang 이 쓴다.)
 
-        **항상 안정적으로 표시**되게 두 정보를 조합한다(요청 2026-07-05 — 종전엔 그림자
-        /usage 스냅샷이 없으면 통째로 b"" 라 '표시될 때도 안 될 때도' 있었다):
-        - **세션 토큰 총량**(pane._session_tokens): 로컬 회계라 그림자 /usage 프로브 없이
-          **항상 가용** → 종료 요약이 절대 비지 않게 하는 바닥값.
-        - **/usage 한도 막대**(self._usage: session·week_all·week_sonnet 각 {pct,reset}):
-          스냅샷이 있을 때만 곁들인다(없으면 토큰 총량만).
-        둘 다 없으면(claude 무활동·pane=None) []. 팝업(usage_bar_lines)과 같은 정보지만
-        모달 크롬 없이 스크롤 출력용 블록 막대로 만든다. 라벨은 코어 i18n(usage.*) 공유.
-        `width`(패널 폭)에 맞춰 막대 길이를 늘린다. 줄바꿈/배치 래핑은 호출부가 OS 별로
-        입힌다(_usage_exit_text=Unix 스트림, _emit_auto_token_log_windows=CUP 배치)."""
-        from pytmuxlib import i18n
-
-        def cells(s: str) -> int:   # 동아시아 와이드(한글/CJK)만 2폭으로 세는 최소 폭 계산
-            return sum(2 if "가" <= c <= "힣" or "一" <= c <= "鿿"
-                       or "　" <= c <= "〿" else 1 for c in s)
-
-        # /usage 한도 막대 항목(그림자 스냅샷이 있을 때만)
-        entries = []
-        u = self._usage
-        if isinstance(u, dict):
-            for key, label in (("session", i18n.t("usage.session_5h")),
-                               ("week_all", i18n.t("usage.week_all")),
-                               ("week_sonnet", i18n.t("usage.week_sonnet"))):
-                d = u.get(key)
-                if isinstance(d, dict) and d.get("pct") is not None:
-                    reset = d.get("reset")
-                    reset_txt = ("  ↻ " + reset.split(" (")[0].strip()) if reset else ""
-                    entries.append((key, label, max(0, min(100, int(d["pct"]))),
-                                    reset_txt))
-        # 세션 토큰 총량(항상 가용한 바닥값 — 프로브 무관). _exit_tokens 는 claude None
-        # 전이에서 _session_tokens 가 0 으로 리셋되기 **직전** 보존한 값이라, 종료 확정
-        # (리셋 30프레임 뒤) 시점에도 총량이 살아 있다. 미보존 경로(직접 호출 등)는 라이브
-        # _session_tokens 로 폴백.
-        tok = 0
-        if pane is not None:
-            try:
-                tok = int(getattr(pane, "_exit_tokens", 0)
-                          or getattr(pane, "_session_tokens", 0) or 0)
-            except (TypeError, ValueError):
-                tok = 0
-        if not entries and tok <= 0:
-            return []                        # 표시할 게 전혀 없음(무활동) → 무동작
-
-        # 한도 막대 렌더(있을 때). 막대 폭은 패널 폭에 맞춰 늘린다(고정폭 제외분, 10~60).
-        rows = []
-        if entries:
-            label_w = max(cells(lbl) for _, lbl, _, _ in entries)
-            reset_w = max(cells(rt) for _, _, _, rt in entries)
-            fixed = 2 + label_w + 2 + 5 + reset_w + 2
-            gauge_w = max(10, min(60, int(width) - fixed))
-            for key, label, pct, reset_txt in entries:
-                filled = (pct * gauge_w + 50) // 100         # 패널폭 막대(반올림)
-                gauge = "█" * filled + "░" * (gauge_w - filled)
-                # 세션 5h 행은 이번 세션이 가장 즉시 보는 값 → 노란색 강조.
-                if key == "session":
-                    gauge = f"\x1b[33m{gauge}\x1b[0m"
-                pad = " " * (label_w - cells(label) + 2)
-                rows.append(f"  {label}{pad}{gauge} {pct:>3}%{reset_txt}")
-            sep_w = max(10, min(2 + label_w + 2 + gauge_w + 5 + reset_w, int(width)))
-        else:
-            sep_w = max(10, min(48, int(width)))
-        sep = "─" * sep_w
-        lines = ["", f"\x1b[2m{sep}\x1b[0m",
-                 f"\x1b[1m{i18n.t('usage.exit_title')}\x1b[0m"]
-        if tok > 0:              # 세션 토큰 라인(항상 곁들임 — 한도 스냅샷 유무 무관)
-            lines.append(f"  {i18n.t('usage.exit_session_tokens')} "
-                         f"\x1b[1m{tok:,}\x1b[0m")
-        lines.extend(rows)
-        lines.append(f"\x1b[2m{sep}\x1b[0m")
-        return lines
-
-    def _usage_exit_text(self, width: int = 80, pane: Pane = None) -> bytes:
-        """_usage_exit_lines 의 **Unix 스트림 판** 래핑(표시할 게 없으면 b"").
-        셸이 이미 찍어 둔 프롬프트 줄을 **덮어쓰고** 그 자리에 블록을 흘린다(요청
-        2026-06-20): \\r 로 줄 처음으로 간 뒤 \\x1b[J(커서~화면끝 지우기)로 빈 프롬프트
-        줄을 치우고 블록을 그린다. 끝에 개행을 두지 않아, _emit_auto_token_log 가 뒤이어
-        셸에 보내는 Enter 의 \\r\\n 한 번이 블록 **바로 아래** 새 프롬프트를 그린다 →
-        토큰 표시가 먼저, 프롬프트·커서가 그다음 순서로 정렬된다."""
-        lines = self._usage_exit_lines(width, pane)
-        if not lines:
-            return b""
-        return ("\r\x1b[J" + "\r\n".join(lines)).encode("utf-8")
-
-    def _inject_pane_output(self, pane: Pane, data: bytes) -> None:
-        """합성 바이트를 패널 **출력** 스트림에 주입한다(에뮬레이터 feed → 렌더·스크롤).
-        PTY 입력(_pc_inject/_inject_keys)과 달리 자식 stdin 이 아니라 화면 모델로
-        들어가 정상 출력처럼 보인다. 진행 중 드레인이 있으면 그 큐에 이어 붙여 순서를
-        보존하고, 없으면 즉시 ingest 한다(_on_pane_data 의 소량 인라인 경로와 동일)."""
-        if pane._feed_task is not None:
-            pane._feedbuf += data
-        else:
-            self._ingest_slice(pane, data)
-
-    # 종료 확정 시 토큰 로그를 주입해도 안전한 셸 포그라운드 이름들. _claude_really_exited
+    # Claude 가 빠지고 셸로 돌아왔다고 보아도 되는 셸 포그라운드 이름들. _claude_really_exited
     # 가 거짓 종료(긴 출력이 Claude footer 를 샘플 밖으로 밀어 claude_state→None 30프레임)와
-    # 진짜 종료를 교차검증하는 데 쓴다.
+    # 진짜 종료를 교차검증하는 데 쓴다(소비자 = exitbang).
     # Windows 셸(cmd·powershell·pwsh)도 포함한다 — Windows 기본 셸은 COMSPEC(대개
     # cmd.exe)이고 foreground_command 가 `.exe` 를 떼 "cmd"/"powershell" 를 준다.
     # "cmd" 누락 시 Claude 종료 후 fg=cmd 를 셸로 못 알아봐 세션종료 토큰요약이 영영
@@ -909,77 +706,6 @@ class ServerClaudeMixin:
         if names is None:
             return False
         return any("claude" in n for n in names)
-
-    def _emit_auto_token_log(self, sess: Session, pane: Pane = None) -> None:
-        """Claude **세션 종료** 확정 시 그 패널에 토큰 사용량 요약을 **출력으로 주입**한다
-        — 팝업(모달)이 아니라 패널 스크롤백에 자연스럽게 흘러가도록(요청 2026-06-18).
-        Claude 가 막 빠져 패널은 셸 프롬프트 상태이므로 합성 텍스트를 _ingest_slice 로
-        먹이면 정상 출력처럼 렌더·스크롤된다. 요약은 세션 토큰 총량(항상 가용) + 한도 막대
-        (스냅샷 있을 때)로, 그림자 /usage 가 없어도 비지 않는다(_usage_exit_text, 요청
-        2026-07-05). 세션 토큰도 0·pane 도 없으면 무동작. _scan_claude 종료 예약
-        (_exit_token_pending)이 fg=셸 확정 시 종료당 1회 호출한다(중복 주입 없음)."""
-        if pane is None:
-            return
-        if _IS_WINDOWS:
-            # Windows(ConPTY)는 conhost 화면버퍼가 권위라 아래 Unix 방식(주입 후
-            # Enter 1회)이 성립하지 않는다 — 전용 배치 경로로 분기.
-            self._emit_auto_token_log_windows(pane)
-            return
-        text = self._usage_exit_text(getattr(pane, "cols", 80), pane)
-        if text:
-            self._inject_pane_output(pane, text)
-            # 블록은 셸 프롬프트 줄을 덮어쓰며 그려졌다(_usage_exit_text). 이제 셸이
-            # 블록 **아래**에 프롬프트를 새로 그리도록 Enter 1회를 PTY 로 보낸다. 출력만
-            # 주입하면 셸 라인에디터(ZLE)의 커서 모델이 화면과 블록 높이만큼 어긋나
-            # 다음 입력이 엉뚱한 위치에 찍힌다 — 빈 줄 Enter 는 셸이 현재 커서 자리에
-            # 프롬프트를 새로 그려 동기화를 회복한다(claude 종료 직후라 입력 버퍼는
-            # 비어 무해; pty=None 인 테스트 패널에선 _inject_keys 가 조용히 무동작).
-            self._inject_keys(pane, b"\r")
-
-    # Windows 종료요약 배치: Enter 펌프 후 셸 프롬프트 echo 가 정착하길 기다리는 지연(초).
-    # 로컬 셸의 빈-Enter 프롬프트 재출력은 수십 ms — 0.4s 면 여유(테스트에서 단축 가능).
-    _EXIT_LOG_WIN_SETTLE = 0.4
-
-    def _emit_auto_token_log_windows(self, pane: Pane) -> None:
-        """Windows(ConPTY) 판 종료 토큰요약 배치(실박스 보고 2026-07-09).
-
-        Unix 처럼 '블록을 출력 주입 후 Enter 1회'를 쓰면 안 된다 — ConPTY 의 conhost 는
-        자기 화면버퍼가 권위라 우리가 에뮬레이터에만 주입한 블록을 모르고, 셸 프롬프트를
-        **자기 커서 기준 절대좌표**로 다시 그려 블록 윗줄부터 잠식한다(Enter 칠 때마다
-        한 줄씩 덮임). 대신:
-          ① 블록 높이+1 만큼 Enter 를 펌프해 conhost 커서(=셸 프롬프트)를 블록 높이만큼
-             아래로 내린다. 빈 Enter 라 셸은 프롬프트만 다시 그린다(claude 종료 직후라
-             입력 버퍼는 비어 무해; pty=None 테스트 패널은 _inject_keys 가 무동작).
-          ② 프롬프트 echo 정착 뒤(_EXIT_LOG_WIN_SETTLE) 에뮬레이터 커서 **위** 의
-             비워진 행들(펌프가 남긴 빈 프롬프트 줄)에 CUP+\\x1b[2K 로 블록을 그린다
-             (DECSC/DECRC 로 커서 보존) — 화면 행 이동이 없어 conhost 좌표계와 안
-             어긋나고, 새 프롬프트·커서가 블록 **아래**라 이후 타이핑/Enter 가 블록을
-             덮지 않는다. 이후 출력으로 스크롤되면 블록도 함께 스크롤백으로 흘러간다.
-        한계(용인): conhost 가 그 영역을 자기 버퍼로 전체 repaint 하면(리사이즈 등)
-        블록 자리엔 펌프가 남긴 빈 프롬프트 줄들이 되살아난다 — ConPTY 화면버퍼 권위
-        구조상 합성 출력은 최종적으로 transient 다."""
-        lines = self._usage_exit_lines(getattr(pane, "cols", 80), pane)
-        while lines and not lines[0]:      # 선두 공백줄은 Enter 펌프가 이미 여백을 준다
-            lines.pop(0)
-        if not lines:
-            return
-        self._inject_keys(pane, b"\r" * (len(lines) + 1))
-
-        def _place():
-            try:
-                cy = pane.screen.cursor.y          # 0-based 현재(새) 프롬프트 행
-            except AttributeError:                 # 패널 정리 중(스크린 해제)
-                return
-            if cy <= 0:                            # 최상단 — 위에 그릴 공간 없음
-                return
-            use = lines[-cy:] if cy < len(lines) else lines
-            top = cy - len(use)
-            seq = "\x1b7" + "".join(
-                f"\x1b[{top + i + 1};1H\x1b[2K{ln}" for i, ln in enumerate(use)
-            ) + "\x1b8"
-            self._inject_pane_output(pane, seq.encode("utf-8"))
-
-        self.loop.call_later(self._EXIT_LOG_WIN_SETTLE, _place)
 
     # ---- 권한모드 자동 오토모드 전환(§10) ----
     def set_claude_auto_yes(self, value=None):
@@ -1134,27 +860,6 @@ class ServerClaudeMixin:
         except Exception:
             return None
 
-    def _process_exit_token_pending(self, sess, p) -> None:
-        """§10-F 종료 토큰 주입 예약 처리(_scan_claude 에서 추출 — 로드맵 God-함수
-        분할 1차, 동작 불변). 예약(_exit_token_pending>0)이 살아 있고 헤더신호가 내려간
-        (not _hdr_claude) 상태에서, fg 가 셸로 확정되면 그 즉시 1회 주입 후 해제한다.
-        확정 안 되면(fg=claude/node·미상) 창을 줄여 거짓 종료는 소진돼 사라지고 진짜
-        종료는 셸 복귀가 잡히는 순간 발화한다(claude 재등장은 호출부에서 예약 취소).
-        단, 셸 복귀는 확정됐으나 사용자가 이미 다음 명령을 치는 중(_inbuf 비지 않음)이면
-        주입을 **보류**한다 — 지금 주입하면 종료요약의 Enter 펌프(Unix 1회·Windows
-        블록높이+1)가 사용자가 치던 부분 명령을 그대로 제출한다(코드검수 2026-07-10 S-2).
-        재시도 카운터를 소진시켜, 창 안에 제출/클리어(빈 _inbuf)하면 발동하고 계속 치면
-        만료돼 조용히 유실한다(요약은 부가정보라 사용자 입력 보호 우선)."""
-        if not (p._exit_token_pending > 0 and not p._hdr_claude):
-            return
-        if not self._claude_really_exited(p):
-            p._exit_token_pending -= 1
-        elif getattr(p, "_inbuf", ""):
-            p._exit_token_pending -= 1
-        else:
-            self._emit_auto_token_log(sess, p)
-            p._exit_token_pending = 0
-
     def _update_claude_model(self, p, txt) -> bool:
         """모델 배지 감지 + 디바운스(_scan_claude 에서 추출 — 로드맵 God-함수 분할).
         근거는 **이 패널의 것**뿐이다: 이 패널 화면의 모델 서명(claude_model_badge). 첫 확정은
@@ -1207,38 +912,17 @@ class ServerClaudeMixin:
     def _scan_warnings(self, p, new_cl) -> bool:
         """M17 표시 경고(grade0 — 알림만, 개입 없음) 갱신 phase.
 
-        `_scan_claude` 에서 추출(로드맵 #1 God-분할, 동작 불변). 우선순위는 S9 장기 턴
-        > S8 반복 루프 > §3.7 포맷 미인식이며, 임계는 opt(0=끔). 새 경고 **종류**의
-        onset 만 이력에 1건 남긴다(같은 kind 가 이어지는 동안 dedup — long_turn 배지의
-        초는 매초 바뀌어도 kind 는 그대로). 상태가 바뀌면 True.
+        `_scan_claude` 에서 추출(로드맵 #1 God-분할). 남은 종류는 §3.7 포맷 미인식
+        하나다 — S9 장기 턴·S8 반복 루프 경고는 pytmux-882(토큰 은퇴 B3)에서 걷었다.
+        새 경고 **종류**의 onset 만 이력에 1건 남긴다(같은 kind 가 이어지는 동안 dedup).
+        상태가 바뀌면 True.
         """
-        # S9 장기 턴 우선, 아니면 S8 반복 루프. 세션 종료 시 상태 리셋.
         changed = False
         warn = None
         warn_kind = None        # 구조적 종류(클라가 로케일별 렌더에 사용)
-        warn_n = None           # 반복 종류일 때 반복 횟수(그 외 None)
-        lt = self.claude_long_turn_sec
-        ra = self.claude_repeat_alert
-        if (lt > 0 and new_cl == "busy" and p._busy_since is not None):
-            el = time.monotonic() - p._busy_since
-            if el >= lt:
-                # 장기 턴 경고: 경고 삼각형(⚠) + 경과 시간. 기본 분:초, 1시간
-                # 이상이면 시:분(사용자 요청 2026-06-17, fmt_long_turn_badge).
-                # 초가 매초 바뀌므로 정수 초 경계에서만 changed. 배지 문자열은
-                # 언어중립(숫자만)이라 클라가 그대로 쓴다.
-                warn = fmt_long_turn_badge(el)
-                warn_kind = "long_turn"
-        elif ra > 0 and new_cl == "idle" and p._repeat_n >= ra:
-            warn_n = p._repeat_n + 1
-            warn = f"⚠ 동일 결과 {warn_n}회 반복 — 루프 의심"
-            warn_kind = "repeat"
-        if not new_cl:
-            p._busy_since = None
-            p._repeat_n = 0
-            p._done_tail = None
-        # §3.7: 포맷 미인식이면 ⚠ 경고로 가시화(다른 경고가 없을 때만 — 미인식은
-        # new_cl=None 이라 위 long-turn/repeat 와 상호배타지만 안전하게 or 사용).
-        if p._fmt_unknown and warn is None:
+        warn_n = None           # 종류별 횟수(지금 남은 종류에는 없다 — 와이어 칸 유지)
+        # §3.7: 포맷 미인식이면 ⚠ 경고로 가시화.
+        if p._fmt_unknown:
             warn = _FMT_UNKNOWN_MSG
             warn_kind = "fmt_unknown"
         if (warn != p._claude_warn
@@ -1250,8 +934,8 @@ class ServerClaudeMixin:
             changed = True
             # 항목2(2026-06-22): 새 경고 종류의 **onset**(이전과 다른 non-None
             # kind)을 이력에 1건 기록한다 — [경고] 탭이 과거 경고를 트리로
-            # 펼쳐 보이게. 같은 kind 가 이어지는 동안(long_turn 배지 초가
-            # 매초 바뀌어도 kind 는 그대로)엔 재기록하지 않아 dedup 된다.
+            # 펼쳐 보이게. 같은 kind 가 이어지는 동안엔 재기록하지 않아
+            # dedup 된다.
             if warn_kind is not None and warn_kind != prev_kind:
                 self._record_warn_history(p, warn, warn_kind, warn_n,
                                           time.time())
@@ -1353,8 +1037,6 @@ class ServerClaudeMixin:
             p._idle_frames = 0
             if new_cl == "busy":
                 p._was_busy = True   # 작업 중이었음 → 다음 안정 idle 이 '완료'
-                if old_cl != "busy":
-                    p._busy_since = time.monotonic()   # M17 S9: 턴 시작 시각
         # §10-I Claude 화면 깨짐 자동 완화(opt-in, 기본 off). busy→idle 완료가
         # 막 _DONE_IDLE_FRAMES 로 안정된 경계에서, claude 패널에 1회 SIGWINCH
         # (winsize 토글)를 유발해 부분갱신 발산을 전체 repaint 로 덮는다. 가드:
@@ -1385,41 +1067,6 @@ class ServerClaudeMixin:
             p._was_busy = False
             changed = True
         return changed
-
-    def _scan_retry_gates(self, p, txt, new_cl) -> None:
-        """전송 에러 자동 재시도 예약의 게이트 phase.
-
-        `_scan_claude` 에서 추출(로드맵 #1 God-분할, 동작 불변). 재시도 게이트는 new_cl 이
-        아니라 **_hdr_claude**(디바운스된 '이 패널은 Claude') 로 판정한다 — API 에러 화면은
-        idle/busy footer 가 없어 claude_state=None 일 수 있고, 셸이 우연히 'API Error' 를
-        찍어도 오발화하면 안 되기 때문이다. 예약만 다루므로 changed 를 바꾸지 않는다.
-        """
-        # 전송 에러(API error/rate limit/overloaded) 자동 재시도(요청): 에러로
-        # 멈추면 1분 뒤 "계속" 주입을 예약하고, 에러 해소(busy 복귀 등) 시 취소한다.
-        # 게이트는 new_cl 이 아니라 **_hdr_claude**(이 패널이 Claude 임 — 디바운스):
-        # API 에러 화면은 idle/busy footer 가 없어 claude_state=None 일 수 있고,
-        # Claude 아닌 셸이 우연히 "API Error" 를 찍어도 오발화하지 않게 한다.
-        # 5h 사용량 배너("usage limit reached")는 claude_api_error 에 안 잡히고, 한도
-        # 뒤 이어 가기는 CLI 가 스스로 한다(pytmux-526 — 우리 자동재개는 걷었다).
-        # ⓐ Claude 가 **스스로 재시도 중**이면 그 화면은 「에러로 멈췄다」가 아니라
-        #    「아직 안 끝났다」다(pytmux-477 ④). 예약을 걷지도 **카운터를 리셋하지도**
-        #    않는다 — 리셋하면 그 뒤 진짜로 굳었을 때 백오프가 1분부터 다시 시작해
-        #    회복 중인 Claude 를 더 자주 두드린다.
-        if p._hdr_claude and claude_self_retry(txt):
-            if not p._self_retry:
-                p._self_retry = True
-            self._maybe_schedule_retry(p)
-        elif p._hdr_claude and claude_api_error(txt):
-            p._self_retry = False
-            self._maybe_schedule_retry(p)
-        else:
-            p._self_retry = False
-            # 에러 아님(해소·busy/idle 복귀·non-Claude) → 무장
-            # 예약 취소 + 연속 재시도 카운터 리셋(다음 새 에러는 다시 1분부터, #9 H3).
-            if p._retry_handle is not None:
-                self._cancel_retry(p)
-            p._retry_attempts = 0
-            p._retry_last = 0.0
 
     def _scan_idle_actions(self, p, txt, new_cl) -> bool:
         """idle 프레임의 자동개입 phase — 보류 리네임 주입·권한모드 관측/구동.
@@ -1517,7 +1164,6 @@ class ServerClaudeMixin:
             if (not fr.old_hdr or getattr(p, "_claude_session_id", None) is None
                     or self._xc_session_looks_new(p)):
                 tokens.reset(p._tok_state)
-                p._exit_tokens = 0   # 새 세션 → 이전 종료 총량 보존값 폐기
                 # 새 Claude 세션 경계: 세션 id 부여, 계정 재감지(수동 지정은 유지).
                 self._next_claude_session_id(p)
             # 모델 래치는 **확정 세션 종료**(디바운스 _hdr_claude 가 False 까지
@@ -1634,10 +1280,6 @@ class ServerClaudeMixin:
                     p, t, state=fr.new_cl, busy=False, running=None,
                     peak_before=surviving,
                     committed=surviving, reset=True)
-            # §10-F: 리셋으로 사라질 세션 총량을 종료 요약용으로 1회 보존한다
-            # (종료 확정은 여기서 _HDR_CLAUDE_MISS 프레임 뒤라, 그때 _session_tokens
-            # 는 이미 0). _usage_exit_text 가 이 값을 우선 읽어 요약이 비지 않는다.
-            p._exit_tokens = p._session_tokens
             p._session_tokens = 0
             p._tok_state["peak"] = 0
             p._tok_state["total"] = 0
@@ -1723,9 +1365,6 @@ class ServerClaudeMixin:
                            # §3.4 busy 이탈 확정 대기 중: 화면이 정적이어도 다음
                            # 스캔이 이탈을 확정(또는 busy 복귀)할 수 있게 계속 스캔.
                            or p._busy_exit_miss > 0
-                           # §10-F 종료 토큰 주입 예약 중: 셸 프롬프트가 정적이어도 fg 가
-                           # 셸로 잡히는 프레임을 관측해 주입하려면 창 동안 계속 스캔한다.
-                           or getattr(p, "_exit_token_pending", 0) > 0
                            # §3.7 '포맷 미인식' 경고가 떠 있는 동안: Claude 가 종료돼
                            # 셸이 정적이면 dirty 게이트로 스캔이 끊겨 _update_fmt_unknown
                            # 이 다시 안 돌아 경고가 상태줄에 눌러앉는다(제보
@@ -1800,8 +1439,6 @@ class ServerClaudeMixin:
                 if new_cl:
                     p._hdr_claude = True
                     p._hdr_claude_miss = 0
-                    # claude 재등장 = 거짓 종료 → 종료 토큰 주입 예약 취소(화면 보호).
-                    p._exit_token_pending = 0
                 elif p._hdr_claude:
                     p._hdr_claude_miss += 1
                     if p._hdr_claude_miss >= _HDR_CLAUDE_MISS:
@@ -1812,25 +1449,6 @@ class ServerClaudeMixin:
                         # pytmux-475: 다음 claude 는 다른 권한모드로 뜰 수 있다 —
                         # 앵커드 관측을 비워 새 세션이 제 footer 로 다시 무장하게 한다.
                         p._perm_seen = None
-                        # §10-F: 세션 종료 확정 → 토큰 사용량(/usage 한도) 자동 표시(요청
-                        # 2026-06-18, 기본 ON). 이 _hdr_claude True→False 전이는 30프레임
-                        # 디바운스로 깜빡임(ssh/ConPTY 조각 도착)을 흡수한 **진짜** 종료
-                        # 신호이고, _hdr_claude 가 다시 True 가 될 때까지 재진입하지 않아
-                        # 한 종료당 1회만 발화한다. 팝업 대신 그 패널 출력 스트림에 한도
-                        # 요약을 주입해 스크롤백에 자연스럽게 흘려보낸다(요청 2026-06-18).
-                        # 단, _hdr_claude 거짓 종료(긴 출력이 footer 를 샘플 밖으로 밀어
-                        # claude_state→None 30프레임)면 살아있는 TUI 에 그래프가 주입돼
-                        # 화면이 깨진다 — 포그라운드 프로세스로 진짜 셸 복귀를 교차검증해
-                        # 그때만 주입한다(_claude_really_exited, 제보 2026-06-18).
-                        # 한 프레임짜리 일회성 발화가 fg 미확정으로 유실되지 않게 주입을
-                        # **예약**하고, 아래에서 셸이 잡히는 순간 재시도한다(안정 표시,
-                        # 요청 2026-07-05). 종료 프레임에 fg 가 이미 셸이면 같은 패스에서
-                        # 즉시 발화(기존 동작 동치).
-                        if self.auto_token_on_exit:
-                            p._exit_token_pending = _EXIT_TOKEN_RETRY
-                # §10-F 종료 토큰 주입 예약 처리(로드맵 God-함수 분할 1차 —
-                # _process_exit_token_pending 로 추출, 동작 불변).
-                self._process_exit_token_pending(sess, p)
                 # 세션 경계 phase(분할): 새 세션 리셋·종료 시 예약 해제.
                 self._scan_session_boundary(fr, p)
                 # 수동 /clear 감지: 이미 Claude 세션 중(old_cl)인데 환영 배너가 **새로**
@@ -1858,21 +1476,14 @@ class ServerClaudeMixin:
                 # God-분할로 _scan_done_and_redraw 추출(동작 불변).
                 if self._scan_done_and_redraw(p, t, w, win, old_cl, new_cl, txt):
                     changed = True
-                # 자동재개/재시도 예약 게이트 phase(로드맵 #1 God-분할 —
-                # _scan_retry_gates 로 추출, 동작 불변).
-                self._scan_retry_gates(p, txt, new_cl)
                 # idle 자동개입 phase(리네임/권한모드) — 로드맵 #1
                 # God-분할로 _scan_idle_actions 추출(동작 불변).
                 if self._scan_idle_actions(p, txt, new_cl):
                     changed = True
                 # 프롬프트 단위 클리어 모드(#9): busy→idle(응답 완료) 경계에서
                 # doc→/clear 상태기계를 한 단계 전진한다(사용자가 명시 활성화한 수동 모드).
-                if old_cl == "busy" and new_cl == "idle":
-                    # M17 S8: 완료 경계마다 화면 꼬리를 직전과 비교(동일 출력 반복 카운트).
-                    p._done_tail, p._repeat_n = track_repeat(
-                        p._done_tail, p._repeat_n, screen_tail_key(txt))
-                    if p.prompt_clear_mode:
-                        self._pc_advance(p)
+                if old_cl == "busy" and new_cl == "idle" and p.prompt_clear_mode:
+                    self._pc_advance(p)
                 # M17(T7) 표시 경고 갱신 phase(로드맵 #1 God-분할 — _scan_warnings
                 # 로 추출, 동작 불변).
                 if self._scan_warnings(p, new_cl):
@@ -2238,34 +1849,6 @@ class ServerClaudeMixin:
                 buf += ch
             i += 1
         pane._inbuf = buf[-500:]
-
-    def _retry_action(self, pane):
-        """재시도가 **도는 중**임을 표면에 낼 값(없으면 None) — `{n, eta, self}`.
-
-        # 왜 이 자리가 필요했나 (pytmux-477)
-
-        재시도는 2026-06-15 부터 **무기한** 돌고 있었는데 **그 사실을 말하는 표면이
-        하나도 없었다** — 배지 넷(model·usage·pending·warn) 어디에도 없고 알림에도
-        `retry` 문자열이 0건이었다. 짝인 자동재개에는 카운트다운이 있다. 그래서 제보는
-        「멈춰 있다」로 읽혔고, 스크린샷은 **돌고 있었다**를 찍고 있었다.
-
-        `n` 은 지금까지 주입한 횟수, `eta` 는 다음 주입까지 남은 초(무장돼 있을 때),
-        `self` 는 **Claude 가 스스로 재시도 중**이라 우리가 미루고 있다는 뜻이다.
-        """
-        if pane is None or self.loop is None:
-            return None
-        n = int(getattr(pane, "_retry_attempts", 0) or 0)
-        selfr = bool(getattr(pane, "_self_retry", False))
-        h = getattr(pane, "_retry_handle", None)
-        if h is None and not (n or selfr):
-            return None
-        eta = None
-        if h is not None:
-            try:
-                eta = max(0, int(round(h.when() - self.loop.time())))
-            except (AttributeError, RuntimeError, TypeError):
-                eta = None
-        return {"n": n, "eta": eta, "self": selfr}
 
     # ---- 토큰 사용량 영속 저장(#7, SQLite) — S5 토큰 모듈화 T2 에서 코어 server.py
     # 에서 이리로 이전. 코어는 더 이상 토큰 DB를 모른다(usagedb/usagelog
@@ -3080,20 +2663,4 @@ class ServerClaudeMixin:
                 p._session_tokens = (p._tok_state["total"]
                                      + p._tok_state.get("peak", 0))
                 return
-
-    def set_claude_turn_warn(self, long_sec=None, repeat=None):
-        """M17 표시 경고 임계 설정(0=끔). long_sec=장기 턴 초, repeat=동일 완료 반복
-        횟수. None 인자는 변경 안 함. opts.json 영속."""
-        if long_sec is not None:
-            try:
-                self.claude_long_turn_sec = max(0, int(long_sec))
-            except (TypeError, ValueError):
-                pass
-        if repeat is not None:
-            try:
-                self.claude_repeat_alert = max(0, int(repeat))
-            except (TypeError, ValueError):
-                pass
-        self._save_opts()
-        return (self.claude_long_turn_sec, self.claude_repeat_alert)
 

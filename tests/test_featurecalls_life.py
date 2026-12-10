@@ -258,7 +258,7 @@ async def test_legacy_snapshot_without_plugin_state_keeps_pending_prompts():
 
 #: 구판 opts.json 의 `plugin_opts` — 기능마다 기본값이 아닌 값.
 _OLD_PLUGIN_OPTS = {
-    "shell_integration": False, "claude_auto_retry": False, "claude_long_turn_sec": 42,
+    "shell_integration": False, "claude_auto_yes": True, "claude_auto_redraw": "idle",
     "namesync_rules": [{"host": "", "os": "", "path": "/w", "keyword": "kw"}], "ph_max_lines": 2,
     "ime_show": False, "capture": True,
 }
@@ -276,8 +276,8 @@ async def test_old_opts_json_round_trips_through_a_real_server():
                 json.dump({"plugin_opts": _OLD_PLUGIN_OPTS}, f)
             again = pytmux.Server(srv.sock_path)      # 같은 상태 파일을 읽는다(listen 안 함)
             assert again.shell_integration is False                 # blocks
-            assert again.claude_auto_retry is False                 # claude
-            assert again.claude_long_turn_sec == 42
+            assert again.claude_auto_yes is True                    # claude
+            assert again.claude_auto_redraw == "idle"
             assert again._namesync_rules == _OLD_PLUGIN_OPTS["namesync_rules"]   # name-sync
             assert again._ph_max_lines == 2                         # prompt-history
             assert again.ime_show is False                          # ime
@@ -288,7 +288,7 @@ async def test_old_opts_json_round_trips_through_a_real_server():
             again._save_opts()
             saved = json.load(open(srv.opts_path, encoding="utf-8"))["plugin_opts"]
             assert saved["ime_show"] is True and saved["shell_integration"] is True
-            for k in ("claude_auto_retry", "claude_long_turn_sec", "namesync_rules",
+            for k in ("claude_auto_yes", "claude_auto_redraw", "namesync_rules",
                       "ph_max_lines", "capture"):
                 assert saved[k] == _OLD_PLUGIN_OPTS[k], (k, saved[k])
         finally:
@@ -313,15 +313,17 @@ async def test_real_server_pane_gets_the_osc_observer():
 
 
 async def test_closing_a_pane_runs_the_feature_close_step():
-    """servertree 가 패널을 트리에서 뺄 때 pane_closing(claude) 이 돈다 — 무장된 재시도 타이머를 거둔다."""
+    """servertree 가 패널을 트리에서 뺄 때 pane_closing(claude) 이 돈다 — 닫히는 패널의 확정
+    토큰을 이관하는 단계가 그 패널로 불린다. (종전 증거였던 «무장된 재시도 타이머 회수» 는
+    pytmux-882 에서 자동 재시도와 함께 걷었다.)"""
     async with running_server() as (srv, _task, _sock):
         sess = srv.ensure_default_session(80, 24)
         srv.split_pane(sess, "tb")
         pane = sess.active_window.active_pane
-        handle = asyncio.get_running_loop().call_later(3600, lambda: None)
-        pane._retry_handle, pane._retry_pending = handle, True
+        seen = []
+        srv._carry_tokens_on_close = seen.append      # 인스턴스 속성 — 이 서버에만 산다
         srv.kill_pane(sess, pane)
-        assert handle.cancelled() and pane._retry_handle is None
+        assert seen == [pane], seen
 
 
 async def test_panel_env_runs_the_feature_env_step():

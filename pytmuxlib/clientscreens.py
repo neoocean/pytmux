@@ -567,7 +567,7 @@ class SettingsScreen(ModalScreen):
         self._cats = []
         self._cat_first = {}
         # 플러그인 기여 설정(delete-to-disable): claude-code 가 'Claude' 카테고리와
-        # token-saver/model/token-log 링크를 settings() 훅으로 준다. 코어
+        # 설정 줄·model/token-log 링크를 settings() 훅으로 준다. 코어
         # SETTINGS 뒤에 항목을, SETTINGS_CATS 의 '키' 앞에 카테고리를 병합한다.
         p_descs, p_cats = plugin_settings or ([], [])
         all_settings = list(SETTINGS) + list(p_descs)
@@ -2106,7 +2106,7 @@ class PromptScreen(ModalScreen):
 
     def _command_options(self):
         """코어 COMMAND_OPTIONS + 도구 선택지(토글/선택지 인자 스키마). 도구 명령(예:
-        auto-retry on|off)도 인자 자리서 방향키 선택 UI 를 띄운다."""
+        claude-auto-yes on|off)도 인자 자리서 방향키 선택 UI 를 띄운다."""
         return dict(ALL_COMMAND_OPTIONS)
 
     def _refresh_cands(self):
@@ -2379,7 +2379,7 @@ class PromptScreen(ModalScreen):
     def _current_choice_idx(self, name, choices):
         """선택지 팝업의 초기 커서 위치: **현재 설정값과 같은 선택지**에 올린다(요청).
         현재값을 확실히 알 때만 옮기고, 모르면 0(첫 선택지)을 유지해 기존 거동을 보존한다
-        (무회귀). 값 출처: 도구 `tool_option_current`(예: auto-retry 의 status 토글)
+        (무회귀). 값 출처: 도구 `tool_option_current`(예: claude-auto-yes 의 status 토글)
         → 코어 setting_current(이름이 on/off 설정과 같은 토글) 순."""
         cur = self._option_current_value(name)
         if cur is not None:

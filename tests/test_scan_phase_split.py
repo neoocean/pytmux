@@ -35,7 +35,6 @@ class _Pane:
         self._claude_account = None
         self._claude_account_full = None
         self._claude_account_manual = False
-        self._exit_tokens = 0
         self._rules_pending = False
 
 

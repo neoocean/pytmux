@@ -228,44 +228,26 @@ def _reaches_every_other(ss, srv):
             assert got and got.get("id") == other_sid, (sid, other_key, got)
 
 
-async def test_every_token_panel_reaches_the_scenario_settings_and_that_panel_stays_put():
-    """⑥ 자동재개 설정 — 정본 탭 띠 **끝의 초록 배지**(`시나리오`)로 간다(pytmux-371 ⑥).
+async def test_no_token_panel_leads_to_the_retired_scenario_settings():
+    """pytmux-882(토큰 은퇴 B3) — 옛 ⑥ 시나리오 설정 판(`claude-settings`)은 걷혔다.
 
-    판(`claude-settings`)은 이미 있었는데 **가는 줄이 없었다** — GUI 사용자는 팔레트에
-    그 이름을 쳐야만 닿았다. 정본은 토큰 팝업의 어느 탭에서든 그 배지가 보인다.
-
-    ★ 그리고 이 줄은 **한 방향**이다. 정본에서 ⑥ 은 탭이 아니라 경고 탭 위에 겹쳐 뜨는
-    판이고 꼬리줄이 광고하는 조작이 `Enter toggle/cycle · ESC close` 뿐이다 — 탭 전환이
-    없다. 그래서 `_HUB`(서로 오가는 판들의 표)가 아니라 `_HUB_ACTIONS` 에 있고,
-    **대조군**으로 그 판에 잇는 줄이 안 생겼는지까지 잰다. 대칭으로 만들면 정본에 없는
-    이동을 GUI 가 갖게 되고 그것이 [[pytmux-185]] 가 결함으로 세는 갈림이다.
+    정본 토큰 팝업의 띠 끝 `시나리오` 배지와 `s` 키가 함께 빠졌으므로 GUI 판도 같다:
+    액션은 `/usage` 하나뿐이고, 어느 판에도 그리로 가는 줄·글자가 없으며, 그 이름은
+    화면을 안 낸다(안내는 `cmdmap.RETIRED` 가 낸다 — `test_token_retire_b3`).
     """
     import importlib
     ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
-    # 정본 띠 끝 차례: `/usage`(액션 — 판 없음) 다음 `시나리오`(pytmux-617).
-    assert [sid for _k, _l, sid in ss._HUB_ACTIONS] == [None, "claude-settings"], \
-        ss._HUB_ACTIONS
-
-    # ⑴ 어느 판에서든 그 줄이 있고, 눌러야 실제로 그 판이 온다(죽은 줄 방지 · pytmux-35).
+    assert [sid for _k, _l, sid in ss._HUB_ACTIONS] == [None], ss._HUB_ACTIONS
+    assert "goto:settings" not in ss._HUB_KEY_DOS
     for _key, _label, sid in ss._HUB:
         spec = ss._open_sid(srv, None, sid, {})
         keys = [r["key"] for r in spec["rows"]]
-        assert ss._GOTO_SETTINGS in keys, f"{sid} → 시나리오 설정 줄이 없다: {keys}"
-        do = "toggle" if sid == "claude-warn-history" else "apply"
-        got = ss.action(srv, None, {"id": sid, "do": do, "input": ss._GOTO_SETTINGS})
-        assert got and got.get("id") == "claude-settings", (sid, got)
-
-    # ⑵ 대조군 — 그 판은 **어디로도 안 잇는다**(정본 꼬리줄에 탭 전환이 없다).
-    panel = ss.open_spec(srv, None, "claude-settings")
-    stray = [r["key"] for r in panel["rows"] if str(r["key"]).startswith("goto:")]
-    assert stray == [], ("⑥ 이 정본에 없는 이동을 갖게 됐다", stray)
-    # 그리고 여섯 줄이 그대로다 — 잇는 줄을 더하다 토글 줄을 밀어내지 않았다.
-    # (여덟 → 아홉: pytmux-475 `claude_auto_yes`. 아홉 → 여덟: pytmux-525 가 걷은
-    #  `claude_auto_mode`. 여덟 → 여섯: pytmux-526 이 걷은 `autoresume`·
-    #  `claude_resume_verify`. 이 수는 **손으로 적는 것이 요점**이다 —
-    #  `len(_saver_rows())` 하고만 견주면 줄이 사라져도 양쪽이 함께 줄어 조용히 통과한다.)
-    assert len(panel["rows"]) == len(ss._saver_rows()) == 6, panel["rows"]
+        assert "goto:settings" not in keys, (sid, keys)
+        assert "s" not in spec["keys"], (sid, sorted(spec["keys"]))
+        assert "s scenario" not in spec["hint"] and "s시나리오" not in spec["hint"], spec["hint"]
+    assert ss.open_spec(srv, None, "claude-settings") is None
+    assert "claude-settings" not in ss.IDS
 
 
 async def test_the_token_panels_answer_the_same_letter_keys_the_canonical_popup_does():
@@ -283,13 +265,14 @@ async def test_the_token_panels_answer_the_same_letter_keys_the_canonical_popup_
     | `p` | 세션 뷰 토글 | `claude-token-sessions` |
     | `l` | 한도 상세 토글 | `claude-usage-panel` |
     | `o` | 머신 뷰 토글 | `claude-token-machines` |
-    | `s` | 시나리오(자동재개) 판 | `claude-settings` |
+
+    (`s` — 옛 시나리오 판 — 는 pytmux-882 에서 걷었다.)
     """
     import importlib
     ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     want = {"p": "claude-token-sessions", "l": "claude-usage-panel",
-            "o": "claude-token-machines", "s": "claude-settings"}
+            "o": "claude-token-machines"}
     with _multi(ss):
         for _key, _label, sid in ss._HUB:
             spec = ss._open_sid(srv, None, sid, {})
@@ -2261,7 +2244,7 @@ async def test_every_hub_panel_carries_the_tab_strip_and_only_itself_is_active()
         active = [t for t in tabs if t["active"]]
         assert len(active) == 1 and active[0]["key"] == ss._active_tab_key(sid), (sid, active)
         actions = [t["key"] for t in tabs if t["action"]]
-        assert actions == [ss._GOTO_USAGE, ss._GOTO_SETTINGS], actions
+        assert actions == [ss._GOTO_USAGE], actions
         assert [t["extra"] for t in tabs if not t["action"]] == \
             [s in ss._HUB_EXTRA for _k, _l, s in ss._hub(srv)], tabs
         # 글은 자료가 아니라 우리가 적은 말 — 재료(i18n)가 실려야 클라 로케일로 뜬다.
@@ -2270,9 +2253,6 @@ async def test_every_hub_panel_carries_the_tab_strip_and_only_itself_is_active()
         assert not any("→" in t["label"] for t in tabs), tabs
         # 잇는 줄은 그대로 남아 있다(점진 채택 — 띠를 모르는 클라의 길).
         assert any(str(r["key"]).startswith("goto:") for r in spec["rows"]), sid
-    # 대조군 — 액션 판(시나리오 설정)에는 띠가 없다(정본에도 탭 전환이 없다).
-    panel = ss.open_spec(srv, None, "claude-settings")
-    assert not panel.get("tabs"), panel.get("tabs")
 
 
 
@@ -2322,7 +2302,7 @@ async def test_the_tab_strip_is_the_canon_strip_in_the_canon_order():
     """정본 띠(`_tab_names` · compose 의 `#tktabs`) ↔ GUI 띠(`_hub_tabs`) — 머신 하나·둘 두 경우.
 
     GUI 전용 탭(모델·일별)은 정본 탭 **뒤**에 서고 `extra` 로 표시돼 순환에서 빠진다.
-    액션은 정본 차례 그대로 `/usage` · `시나리오`."""
+    액션은 정본 그대로 `/usage` 하나(옛 `시나리오` 는 pytmux-882 에서 걷었다)."""
     import importlib
     ss = importlib.import_module("pytmuxlib.claude").screenspec
     view_of = {"time": "claude-token-period", "session": "claude-token-sessions",
@@ -2341,7 +2321,7 @@ async def test_the_tab_strip_is_the_canon_strip_in_the_canon_order():
                 extras = [t for t in tabs if t["extra"]]
                 assert tabs.index(extras[0]) == len(views), "GUI 전용 탭이 정본 탭 사이에 끼었다"
                 assert [t["key"] for t in tabs if t["action"]] == \
-                    [ss._GOTO_USAGE, ss._GOTO_SETTINGS], tabs
+                    [ss._GOTO_USAGE], tabs
             # 순환 = 정본 `_cycle_tab` — 끝에서 감고 GUI 전용 판은 건너뛴다.
             for i, sid in enumerate(canon):
                 nxt = canon[(i + 1) % len(canon)]
@@ -2515,27 +2495,3 @@ async def test_the_limits_tab_carries_the_window_sigma_line_the_canon_shows():
         assert i18n.t(r["key"], **p["args"]) == r["label"], r
         assert "{left}" not in p["fmt"], "남은 시간을 서버 로케일 글로 끼웠다"
 
-
-async def test_the_saver_values_carry_the_canon_unit():
-    """정본 설정 판의 cycle 값은 `600초 이상`·`3회 이상` 이다(`saver_display`). 종전 GUI 판은
-    `600` 만 실어 단위·뜻이 빠졌다. 두 클라가 같은 열쇠로 짓고 GUI 는 재료를 받는다."""
-    import importlib
-    ss = importlib.import_module("pytmuxlib.claude").screenspec
-    cc = importlib.import_module("pytmuxlib.claude")
-    from pytmuxlib import i18n
-
-    class _Srv:
-        claude_long_turn_sec = 600
-        claude_repeat_alert = 3
-    spec = ss._settings_spec(_Srv(), None)
-    rows = {r["key"]: r for r in spec["rows"]}
-
-    class _App:
-        status = type("S", (), {"auto_token_on_exit": False, "claude_auto_yes": False,
-                                "prompt_clear": False, "claude_auto_redraw": "off",
-                                "claude_long_turn_sec": 600, "claude_repeat_alert": 3})()
-    for key in ("long_turn", "repeat_alert"):
-        assert rows[key]["cols"][0] == cc.saver_display(_App(), key), rows[key]
-        p = rows[key]["i18n"]["col0"]
-        assert (p["fmt"], p["args"]) == {"long_turn": ("{v}초 이상", {"v": "600"}),
-                                         "repeat_alert": ("{v}회 이상", {"v": "3"})}[key], p

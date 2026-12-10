@@ -9873,7 +9873,9 @@ fn plugin_settings_show_up_with_their_own_sidebar_tab() {
             "commands": [],
             "noarg": [],
             "menu_items": [],
-            "settings": [{"key": "claude-settings", "cat": "Claude", "type": "link"}],
+            // (종전 예였던 `claude-settings` 링크는 pytmux-882 에서 걷었다 — 그 팝업에서 남은
+            //  토글 하나가 제 줄로 선다.)
+            "settings": [{"key": "claude-auto-yes", "cat": "Claude", "type": "bool"}],
             "setting_cats": ["Claude"]
         }
     }))
@@ -9890,7 +9892,7 @@ fn plugin_settings_show_up_with_their_own_sidebar_tab() {
         "플러그인 분류 탭이 사이드바에 없다: {painted:?}"
     );
     assert!(
-        painted_contains(&painted, "Claude 설정…"),
+        painted_contains(&painted, "auto 모드에서 yes/no 자동 «예»"),
         "플러그인 설정 줄이 화면에 없다: {painted:?}"
     );
 }

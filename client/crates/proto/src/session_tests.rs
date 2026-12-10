@@ -1187,17 +1187,18 @@ fn a_notice_is_not_dropped_on_the_floor() {
 
 #[test]
 fn a_notice_with_ingredients_is_rebuilt_in_our_own_locale() {
-    // 서버가 미는 알림도 **자리가 있으면** 원문이 키가 못 된다(`전송 에러 자동 재시도:
-    // '{msg}' 주입({n}회째 · 패널 {pane})`). 서버가 같이 싣는 `key`+`kw` 는 정본 클라의
-    // 도메인 키라 우리 표(한국어 원문이 키)로는 아무것도 못 찾는다 — `i18n` 재료를
-    // 읽어야 한다. (종전 예시였던 자동재개 알림은 pytmux-526 에서 기능째 걷었다.)
+    // 서버가 미는 알림도 **자리가 있으면** 원문이 키가 못 된다(`remote-attach {target} 실패 —
+    // {why}`). 서버가 같이 싣는 `key`+`kw` 는 정본 클라의 도메인 키라 우리 표(한국어 원문이
+    // 키)로는 아무것도 못 찾는다 — `i18n` 재료를 읽어야 한다. (종전 예시였던 자동재개 알림은
+    // pytmux-526 에서, 그 다음 예시였던 전송 에러 자동 재시도 알림은 pytmux-882 에서 기능째
+    // 걷었다.)
     let msg: ServerMessage = serde_json::from_value(serde_json::json!({
         "t": "notice", "sev": "info",
-        "text": "전송 에러 자동 재시도: '계속' 주입(2회째 · 패널 3)",
-        "key": "ccmsg.retry_injected",
-        "kw": {"pane": 3, "msg": "계속", "n": 2},
-        "i18n": {"text": {"fmt": "전송 에러 자동 재시도: '{msg}' 주입({n}회째 · 패널 {pane})",
-                          "args": {"pane": "3", "msg": "continue", "n": "2"}}}
+        "text": "remote-attach box2 실패 — 거부됨",
+        "key": "msg.remote_attach_fail",
+        "kw": {"target": "box2", "why": "거부됨"},
+        "i18n": {"text": {"fmt": "remote-attach {target} 실패 — {why}",
+                          "args": {"target": "box2", "why": "refused"}}}
     }))
     .unwrap();
     // ★ 로케일을 **받는 순간**에 건다 — 알림은 도착할 때 글이 되고 그 뒤로는 String 이다
@@ -1207,7 +1208,7 @@ fn a_notice_with_ingredients_is_rebuilt_in_our_own_locale() {
     base::i18n::with_locale("en", || state.apply(msg));
     let shown = state.notices().next().expect("알림이 안 쌓였다").text.clone();
     assert_eq!(
-        shown, "Transmission-error auto-retry: injected 'continue' (#2 · pane 3)",
+        shown, "remote-attach box2 failed — refused",
         "서버가 지은 한국어가 그대로 샜다 — notice 의 i18n 재료를 안 읽는 것이다"
     );
 }
@@ -2290,7 +2291,7 @@ fn token_strip(active: &str) -> PluginScreen {
         "tabs": [tab("goto:period", false, false), tab("goto:sessions", false, false),
                  tab("goto:limits", false, false), tab("goto:warns", false, false),
                  tab("goto:model", true, false), tab("goto:daily", true, false),
-                 tab("goto:usage", false, true), tab("goto:settings", false, true)],
+                 tab("goto:usage", false, true)],
     }))
     .unwrap()
 }
@@ -2338,25 +2339,25 @@ fn plugin_choice_commands_and_their_current_value_come_from_the_surface() {
     let mut state = SessionState::default();
     state.apply(status_with(serde_json::json!({
         "plugin_surface": {
-            "commands": [{"name": "auto-retry", "desc": "d", "cat": "Claude"}],
+            "commands": [{"name": "claude-auto-yes", "desc": "d", "cat": "Claude"}],
             "command_options": [
-                {"name": "auto-retry", "choices": [["토글", ""], ["켜기", "on"], ["끄기", "off"]],
-                 "state": "claude_auto_retry"},
+                {"name": "claude-auto-yes", "choices": [["토글", ""], ["켜기", "on"], ["끄기", "off"]],
+                 "state": "claude_auto_yes"},
                 {"name": "ph-lines", "choices": [["1", "1"], ["2", "2"]], "state": ""},
                 {"name": "", "choices": [["x", "x"]]},
                 {"name": "empty", "choices": []}
             ]
         },
-        "claude_auto_retry": false
+        "claude_auto_yes": false
     })));
     let opts = &state.plugin_surface().command_options;
     assert_eq!(opts.len(), 2, "이름·선택지 없는 줄은 버린다: {opts:?}");
     assert_eq!(opts[0].choices[1], ("켜기".to_owned(), "on".to_owned()));
-    assert_eq!(state.plugin_option_value("auto-retry"), Some("off"));
+    assert_eq!(state.plugin_option_value("claude-auto-yes"), Some("off"));
     assert_eq!(state.plugin_option_value("ph-lines"), None, "칸이 없으면 미상이다");
     // 델타가 그 칸만 실어 와도 값이 바뀐다.
-    state.apply(status_with(serde_json::json!({"claude_auto_retry": true})));
-    assert_eq!(state.plugin_option_value("auto-retry"), Some("on"));
+    state.apply(status_with(serde_json::json!({"claude_auto_yes": true})));
+    assert_eq!(state.plugin_option_value("claude-auto-yes"), Some("on"));
 }
 
 /// pytmux-638 ② — 수동 닫기 메시지가 떠 있으면 하단 동선은 `msg`(+ 알림)뿐이다.
@@ -2390,9 +2391,10 @@ fn tabbed_plugin_screens_replace_each_other_and_a_plain_one_stacks() {
     state.apply(spec("claude-token-period", true));
     state.apply(spec("claude-token-sessions", true));
     state.hold_plugin_selection(4);
-    state.apply(spec("claude-settings", false));
-    assert_eq!(state.plugin_screen().map(|s| s.id.as_str()), Some("claude-settings"));
-    assert!(state.pop_plugin_screen(), "시나리오 판 아래에 판이 없다");
+    // (띠 없는 판의 예 — 종전 `claude-settings` 시나리오 판은 pytmux-882 에서 걷었다.)
+    state.apply(spec("claude-detail", false));
+    assert_eq!(state.plugin_screen().map(|s| s.id.as_str()), Some("claude-detail"));
+    assert!(state.pop_plugin_screen(), "띠 없는 판 아래에 판이 없다");
     let under = state.plugin_screen().expect("아래 판");
     assert_eq!(under.id, "claude-token-sessions");
     assert_eq!(under.selected, 4, "아래 판의 커서가 안 남았다");

@@ -8,7 +8,6 @@
 
 | 명령 | 정본 화면 | 여기서 |
 |---|---|---|
-| `claude-settings` | `ClaudeSaverScreen` | `form` — 줄마다 현재값, Enter 로 토글·순환 |
 | `model` | 토큰 팝업의 `[한도]` 탭 | `list` — 모델×컨텍스트, 고르면 `/model` 주입 |
 | `claude-token-log` | `TokenLogScreen` | `table` — 일별 집계(전체 재현은 EXT-0008) |
 | `prompt-clear-queue` | `InfoScreen` | `list` — 쌓인 명령(비우기는 `c`) |
@@ -20,8 +19,11 @@
 
 # 무엇을 옮기고 무엇을 안 옮겼나
 
-**규칙은 안 옮겼다.** 토글의 전이(`SAVER_CYCLES`·`_cycle_next`)도, 모델 후보
-(`ModelCtxScreen._MODELS`)도 이미 정본에 있는 것을 **그대로 부른다** — 여기서 다시
+(옛 `claude-settings` — 토큰 절감 설정 팝업 — 판은 pytmux-882 에서 걷었다. 그 줄 중 남은
+셋은 `:settings` 의 Claude 줄이다.)
+
+**규칙은 안 옮겼다.** 모델 후보(`ModelCtxScreen._MODELS`)도 이미 정본에 있는 것을
+**그대로 부른다** — 여기서 다시
 적으면 그 순간 두 벌이 되고, 갈리는 순간 같은 설정이 클라마다 다른 값을 보인다.
 그것이 pytmux-35 를 만든 모양 그대로다.
 
@@ -40,7 +42,6 @@ from pytmuxlib import i18n
 
 # 화면 id = 명령 이름. 별칭은 여기 한 벌로 모은다(정본 `handle_command` 와 같은 표).
 PC_QUEUE = ("prompt-clear-queue", "pc-queue")
-SETTINGS = ("claude-settings",)
 # 플랜 전문·거부 사유(pytmux-468 · 449 ⑵). GUI 는 이 판을 `esc v` 로 먼저 갖고 있었고,
 # 사람 결정(2026-09-04 ⓐ)으로 **서버가 그 글을 지어** 두 클라가 한 벌을 그린다.
 DETAIL = ("claude-detail", "plan-detail")
@@ -72,14 +73,12 @@ RC = ("claude-remote-control",)
 
 i18n.register({
     "ko": {
-        "pscreen.spec_settings_title": "Claude 설정",
         # pytmux-468: 플랜 전문·거부 사유 판.
         "pscreen.spec_detail_title": "플랜 · 거부",
         "pscreen.spec_detail_hint": "↑↓ 스크롤 · Esc 닫기",
         "pscreen.spec_detail_empty": "보여 줄 플랜도 거부도 없다",
-        "pscreen.spec_settings_hint": "↑↓ 이동 · Enter 바꾸기 · Esc 닫기",
         "pscreen.spec_model_title": "Claude 모델·컨텍스트",
-        "pscreen.spec_model_hint": "↑↓ 이동 · Enter 적용(/model 주입) · Tab 탭 · Esc 닫기 · p세션 · l한도 · s시나리오 · u/usage",
+        "pscreen.spec_model_hint": "↑↓ 이동 · Enter 적용(/model 주입) · Tab 탭 · Esc 닫기 · p세션 · l한도 · u/usage",
         "pscreen.spec_model_now": "지금",
         # 정본 `[한도]` 탭의 맨 위 두 줄(pytmux-130 · `TokenLogScreen._mc_row_text`).
         "pscreen.spec_mc_model": "모델",
@@ -106,7 +105,6 @@ i18n.register({
         "pscreen.spec_warns_nodb": "이 서버는 경고 이력을 안 쌓습니다(Claude 기능이 필요합니다).",
         "pscreen.spec_goto_model": "모델·컨텍스트 고르기 →",
         "pscreen.spec_goto_limits": "한도(/usage) 보기 →",
-        "pscreen.spec_goto_settings": "시나리오 설정 →",
         "pscreen.spec_machines_title": "토큰 사용량 · 머신별 (Σ{tok})",
         "pscreen.spec_machines_hint": "↑↓ 이동 · Enter/←→ 펼침·접힘 · Tab 탭 · p세션 · l한도 u/usage · Esc닫기",
         "pscreen.spec_machines_empty": "아직 다른 머신에서 온 기록이 없습니다(동기화를 켜면 채워집니다).",
@@ -115,7 +113,7 @@ i18n.register({
         "pscreen.spec_pcq_empty": "(큐가 비어 있습니다 — `:prompt-clear-queue <명령>` 으로 쌓습니다)",
         "pscreen.spec_tklog_title": "토큰 사용량(추정) · 일별",
         "pscreen.spec_tklog_title_sum": "토큰 사용량(추정) · 일별 · Σ{tok}",
-        "pscreen.spec_tklog_hint": "↑↓ 이동 · Tab/←→ 탭 · Esc 닫기 · p세션 · l한도 · s시나리오 · u/usage",
+        "pscreen.spec_tklog_hint": "↑↓ 이동 · Tab/←→ 탭 · Esc 닫기 · p세션 · l한도 · u/usage",
         "pscreen.spec_tklog_empty": "기록된 토큰 사용량이 없습니다",
         "pscreen.spec_tklog_nodb": "토큰 DB 를 열 수 없습니다",
         "pscreen.spec_tklog_col_tok": "토큰",
@@ -128,20 +126,18 @@ i18n.register({
         "pscreen.tab_period": "기간", "pscreen.tab_sessions": "세션",
         "pscreen.tab_machines": "머신", "pscreen.tab_limits": "한도",
         "pscreen.tab_warns": "경고", "pscreen.tab_daily": "일별",
-        "pscreen.tab_model": "모델", "pscreen.tab_settings": "시나리오",
+        "pscreen.tab_model": "모델",
         # 정본 띠 끝의 `/usage` 액션 · 활성 한도·경고 탭 재클릭의 «되돌아가기»(pytmux-617).
         "pscreen.tab_usage": "/usage",
         "pscreen.spec_goto_usage": "/usage 다시 조회",
         "pscreen.spec_goto_back": "이전 탭으로 →",
     },
     "en": {
-        "pscreen.spec_settings_title": "Claude settings",
         "pscreen.spec_detail_title": "Plan · denied",
         "pscreen.spec_detail_hint": "↑↓ scroll · Esc close",
         "pscreen.spec_detail_empty": "No plan or denial to show",
-        "pscreen.spec_settings_hint": "↑↓ move · Enter change · Esc close",
         "pscreen.spec_model_title": "Claude model/context",
-        "pscreen.spec_model_hint": "↑↓ move · Enter apply (injects /model) · Tab tabs · Esc close · p session · l limit · s scenario · u /usage",
+        "pscreen.spec_model_hint": "↑↓ move · Enter apply (injects /model) · Tab tabs · Esc close · p session · l limit · u /usage",
         "pscreen.spec_model_now": "now",
         "pscreen.spec_mc_model": "Model",
         "pscreen.spec_mc_ctx": "Context",
@@ -164,7 +160,6 @@ i18n.register({
         "pscreen.spec_warns_nodb": "This server keeps no warning history (needs the Claude feature).",
         "pscreen.spec_goto_model": "Pick model/context →",
         "pscreen.spec_goto_limits": "Show limits (/usage) →",
-        "pscreen.spec_goto_settings": "Scenario settings →",
         "pscreen.spec_machines_title": "Token usage · by machine (Σ{tok})",
         "pscreen.spec_machines_hint": "↑↓ move · Enter/←→ expand·collapse · Tab tabs · p session · l limit u /usage · Esc close",
         "pscreen.spec_machines_empty": "No records from other machines yet (turn sync on to fill this).",
@@ -173,7 +168,7 @@ i18n.register({
         "pscreen.spec_pcq_empty": "(the queue is empty — add with `:prompt-clear-queue <command>`)",
         "pscreen.spec_tklog_title": "Token usage (estimated) · by day",
         "pscreen.spec_tklog_title_sum": "Token usage (estimated) · by day · Σ{tok}",
-        "pscreen.spec_tklog_hint": "↑↓ move · Tab/←→ tabs · Esc close · p session · l limit · s scenario · u /usage",
+        "pscreen.spec_tklog_hint": "↑↓ move · Tab/←→ tabs · Esc close · p session · l limit · u /usage",
         "pscreen.spec_tklog_empty": "No token usage recorded",
         "pscreen.spec_tklog_nodb": "Cannot open the token DB",
         "pscreen.spec_tklog_col_tok": "tokens",
@@ -185,7 +180,7 @@ i18n.register({
         "pscreen.tab_period": "Period", "pscreen.tab_sessions": "Session",
         "pscreen.tab_machines": "Machine", "pscreen.tab_limits": "Limit",
         "pscreen.tab_warns": "Warn", "pscreen.tab_daily": "Daily",
-        "pscreen.tab_model": "Model", "pscreen.tab_settings": "Scenario",
+        "pscreen.tab_model": "Model",
         "pscreen.tab_usage": "/usage",
         "pscreen.spec_goto_usage": "Refresh /usage",
         "pscreen.spec_goto_back": "Back to the previous tab →",
@@ -326,101 +321,6 @@ def _detail_spec(server, sess):
                  i18n.t("pscreen.spec_detail_hint"),
                  text=body,
                  note="" if body else i18n.t("pscreen.spec_detail_empty"))
-
-
-# ── claude-settings — 정본 설정 팝업의 줄들 ────────────────────────────────
-def _saver_rows():
-    from . import SAVER_ROWS
-    return SAVER_ROWS
-
-
-def _saver_value(server, sess, key):
-    """그 줄이 보일 현재값 — 값의 **원본**은 status 를 채우는 서버·활성 패널이다
-    (정본 `saver_display` 는 같은 값을 클라 `status` 에서 읽는다).
-
-    ⚠ 낱말은 정본과 같은 것을 쓴다(`REDRAW_WORDS` — 카탈로그 키가
-    한국어 원문이라 이 클라가 자기 로케일로 다시 읽는다).
-    ★ 수와 낱말이 붙은 글(`600초 이상`)은 정본과 **같은 열쇠**로 짓고(pytmux-618 ⑥ — 종전
-    판은 `600` 만 실어 단위·뜻이 빠졌다), 클라가 제 로케일로 다시 짓도록 `_settings_spec`
-    이 칸의 재료(`i18n.col0`)를 함께 싣는다(`_saver_phrase`)."""
-    from . import REDRAW_WORDS, norm_redraw_mode
-    pane = _active_pane(sess)
-    on = i18n.t("pscreen.spec_on_mark")
-    off = i18n.t("pscreen.spec_off_mark")
-    if key == "prompt_clear":
-        return on if (pane is not None
-                      and getattr(pane, "prompt_clear_mode", False)) else off
-    if key == "auto_token_on_exit":
-        return on if getattr(server, "auto_token_on_exit", False) else off
-    if key == "claude_auto_yes":
-        return on if getattr(server, "claude_auto_yes", False) else off
-    if key == "claude_auto_redraw":
-        mode = norm_redraw_mode(getattr(server, "claude_auto_redraw", "off"))
-        return i18n.t(REDRAW_WORDS.get(mode, REDRAW_WORDS["off"]))
-    if key == "long_turn":
-        v = int(getattr(server, "claude_long_turn_sec", 0) or 0)
-        return (i18n.t(REDRAW_WORDS["off"]) if v <= 0
-                else i18n.phrase("claude.saver_sec_over", v=v)[0])
-    if key == "repeat_alert":
-        v = int(getattr(server, "claude_repeat_alert", 0) or 0)
-        return (i18n.t(REDRAW_WORDS["off"]) if v <= 0
-                else i18n.phrase("claude.saver_times_over", v=v)[0])
-    return ""
-
-
-def _saver_phrase(server, key):
-    """cycle 줄 값의 **재료**(pytmux-618 ⑥) — 정본 `saver_display` 의 «600초 이상»을 클라가
-    제 로케일로 다시 짓게 한다. 수만 있는 글이 아니면 None(그 칸은 낱말이라 `t()` 로 풀린다)."""
-    if key == "long_turn":
-        v = int(getattr(server, "claude_long_turn_sec", 0) or 0)
-        return None if v <= 0 else i18n.phrase("claude.saver_sec_over", v=v)
-    if key == "repeat_alert":
-        v = int(getattr(server, "claude_repeat_alert", 0) or 0)
-        return None if v <= 0 else i18n.phrase("claude.saver_times_over", v=v)
-    return None
-
-
-def _settings_spec(server, sess, selected=0):
-    rows = []
-    for key, label, _typ in _saver_rows():
-        row = {"key": key, "label": i18n.t(label),
-               "cols": [_saver_value(server, sess, key)]}
-        ph = _saver_phrase(server, key)
-        if ph is not None:
-            row["cols"] = [ph[0]]
-            row["i18n"] = {"col0": ph[1]}
-        rows.append(row)
-    return _spec("claude-settings", "form",
-                 i18n.t("pscreen.spec_settings_title"),
-                 i18n.t("pscreen.spec_settings_hint"),
-                 rows=rows, keys={"enter": "toggle"}, selected=selected)
-
-
-def _settings_toggle(server, sess, key):
-    """한 줄을 바꾼다 — **전이 규칙은 정본 것 그대로**(`_cycle_next`·`SAVER_CYCLES`).
-
-    정본 `saver_action` 과 짝이다: 저쪽은 클라에서 `send_cmd` 로 같은 셋터를 부르고,
-    여기서는 서버가 자기 셋터를 직접 부른다. 값을 정하는 규칙은 한 벌이다."""
-    from . import _cycle_next, norm_redraw_mode
-    if key == "prompt_clear":
-        server.set_prompt_clear(sess, None)
-    elif key == "auto_token_on_exit":
-        server.set_auto_token_on_exit(None)
-    elif key == "claude_auto_yes":
-        server.set_claude_auto_yes(None)
-    elif key == "claude_auto_redraw":
-        server.set_claude_auto_redraw(_cycle_next(
-            "claude_auto_redraw",
-            norm_redraw_mode(getattr(server, "claude_auto_redraw", "off"))))
-    elif key == "long_turn":
-        server.set_claude_turn_warn(long_sec=_cycle_next(
-            "long_turn", int(getattr(server, "claude_long_turn_sec", 0) or 0)))
-    elif key == "repeat_alert":
-        server.set_claude_turn_warn(repeat=_cycle_next(
-            "repeat_alert", int(getattr(server, "claude_repeat_alert", 0) or 0)))
-    else:
-        return False
-    return True
 
 
 # ── model — 모델 × 컨텍스트 ────────────────────────────────────────────────
@@ -840,23 +740,17 @@ _GOTO_BACK = "goto:back"
 #: 정본 띠 끝의 `/usage` 액션 — 누르면 그림자 `/usage` 를 다시 묻고 판은 그대로다.
 _GOTO_USAGE = "goto:usage"
 
-_GOTO_SETTINGS = "goto:settings"
-
-# 정본의 탭 띠 **끝에는 뷰가 아닌 것 둘**이 초록 배지로 붙어 있다(`/usage`·`시나리오`) —
-# 그 둘은 탭이 아니라 **액션**이라 색이 다르다(pytmux-371 본문의 "일곱 번째·여덟 번째").
-# 하나(`/usage`)는 GUI 에서 이미 제 판이 됐으므로(`claude-usage-panel` = `_HUB` 의 첫 줄)
-# 여기 남는 것은 `시나리오`(⑥ 자동재개 설정) 하나다.
+# 정본의 탭 띠 **끝에는 뷰가 아닌 것**이 초록 배지로 붙어 있다(`/usage`) — 탭이 아니라
+# **액션**이라 색이 다르다(pytmux-371 본문의 "일곱 번째").
+# (옛 둘째 액션 `시나리오` — 토큰 절감 설정 판 `claude-settings` · `goto:settings` — 는
+#  pytmux-882 에서 그 판과 함께 걷었다.)
 #
 # ⛔ **`_HUB` 에 넣지 않는다 — 한 방향이다.** `_HUB` 는 «서로» 오가는 판들의 표이고
-#    전수 오라클이 그 대칭을 강제한다. 그런데 정본에서 ⑥ 은 탭이 아니라 경고 탭 **위에
-#    겹쳐 뜨는 판**이고, 그 꼬리줄이 광고하는 조작은 `Enter toggle/cycle · ESC close`
-#    뿐이다 — 탭 전환이 없다. 대칭으로 만들면 정본에 없는 이동을 GUI 가 갖게 되고,
-#    그것은 [[pytmux-185]] 가 결함으로 세는 갈림이다(«있다» 가 아니라 «같게 군다»).
+#    전수 오라클이 그 대칭을 강제한다. 액션은 판이 아니다.
 _HUB_ACTIONS = (
-    # 정본 차례: `/usage` 다음 `시나리오`(pytmux-617). `/usage` 는 판이 아니라 액션이라
-    # 목적지 자리에 판 id 대신 `None` 이다(`_hub_open` 이 액션으로 다룬다).
+    # `/usage` 는 판이 아니라 액션이라 목적지 자리에 판 id 대신 `None` 이다
+    # (`_hub_open` 이 액션으로 다룬다).
     (_GOTO_USAGE, "pscreen.spec_goto_usage", None),
-    (_GOTO_SETTINGS, "pscreen.spec_goto_settings", "claude-settings"),
 )
 
 
@@ -875,7 +769,8 @@ _KEY_TABS = {
     "p": "claude-token-sessions",   # 정본 `k == "p"` — 세션 뷰 토글
     "l": "claude-usage-panel",      # 정본 `k == "l"` — 한도 상세 토글
     "o": "claude-token-machines",   # 정본 `k == "o"` — 머신 뷰 토글
-    "s": "claude-settings",         # 정본 `k == "s"` — 시나리오(자동재개 설정) 판
+    # (`s` — 옛 시나리오 판 — 는 pytmux-882 에서 걷었다. 정본은 그 글자를 아래 예약 목록에
+    #  넣어 소비만 한다.)
 }
 
 #: 정본이 `event.stop()` 만 하고 **아무 일도 안 하는** 글자들(옛 기능의 잔재).
@@ -888,7 +783,7 @@ _KEY_TABS = {
 #: 실으면 **아무 일도 안 하는 왕복**만 서버에 한 번 더 갈 뿐이다.
 #: ⛔ 그러니 이 표는 «싣는 목록»이 아니라 «왜 안 싣는지»의 기록이다 — 지우면 다음 사람이
 #:    같은 길을 한 번 더 간다(2026-08-25 에 실제로 실었다가 되돌렸다).
-_KEY_RESERVED = ("h", "d", "w", "m", "r")
+_KEY_RESERVED = ("h", "d", "w", "m", "r", "s")
 
 #: 정본 `k == "u"` — 그림자 `/usage` 갱신 요청(결과는 status 로 온다).
 _KEY_USAGE = "u"
@@ -906,7 +801,7 @@ _DO_USAGE = "refresh-usage"
 #: ⚠ **글자로 적는다**(위 `_GOTO_*` 를 참조하지 않는다): 읽는 쪽은 `ast.literal_eval`
 #:    로 이 줄을 풀기 때문에 이름이 섞이면 못 푼다. 그래서 두 벌이 되는데, 갈리지
 #:    않게 `tests/test_screen_specs.py` 가 두 표를 맞대 본다.
-_HUB_KEY_DOS = ("goto:sessions", "goto:limits", "goto:machines", "goto:settings",
+_HUB_KEY_DOS = ("goto:sessions", "goto:limits", "goto:machines",
                 "goto:period", "goto:back", "refresh-usage")
 
 
@@ -1002,8 +897,8 @@ def _goto_of(sid):
 def _hub_neighbor(current_sid, forward=True, server=None):
     """띠에서 지금 판의 **이웃 판**으로 가는 열쇠(`goto:*`) — 끝에서 감는다(pytmux-516).
 
-    액션 탭(`_HUB_ACTIONS` · 시나리오)은 순환의 한 자리가 아니다 — 그것은 뷰가 아니라
-    겹쳐 뜨는 판이다(그 표의 머리말). GUI 의 `PluginScreen::tab_neighbor` 와 **같은
+    액션 탭(`_HUB_ACTIONS` · `/usage`)은 순환의 한 자리가 아니다 — 그것은 뷰가 아니라
+    액션이다(그 표의 머리말). GUI 의 `PluginScreen::tab_neighbor` 와 **같은
     규칙**이고, 정본 `TokenLogScreen._cycle_tab` 은 제가 가진 뷰 다섯을 같은 차례로 돈다.
     모르는 판이면 `None`."""
     hub = [h for h in _hub(server) if h[2] not in _HUB_EXTRA]
@@ -1046,7 +941,7 @@ def _hub_rows(current_sid, server=None):
 
 
 #: 띠에 적는 **짧은** 이름 — 잇는 줄의 「… →」 문구가 아니라 정본 `#tktabs` 의 낱말이다
-#: (`기간`·`세션`·`머신`·`한도`·`경고`·`시나리오` — 정본에 없는 두 판은 같은 결로 지었다).
+#: (`기간`·`세션`·`머신`·`한도`·`경고` — 정본에 없는 두 판은 같은 결로 지었다).
 _TAB_LABELS = {
     "claude-token-period": "pscreen.tab_period",
     "claude-token-sessions": "pscreen.tab_sessions",
@@ -1055,7 +950,6 @@ _TAB_LABELS = {
     "claude-warn-history": "pscreen.tab_warns",
     "claude-token-log": "pscreen.tab_daily",
     "model": "pscreen.tab_model",
-    "claude-settings": "pscreen.tab_settings",
     _GOTO_USAGE: "pscreen.tab_usage",
 }
 
@@ -1187,8 +1081,6 @@ def _back_target(state, current_sid):
 
 def _open_sid(server, sess, sid, state=None):
     """판 id → 그 판의 첫 스펙(띠의 판들 · 액션 판)."""
-    if sid == "claude-settings":
-        return _settings_spec(server, sess)
     if sid == "claude-usage-panel":
         return _limits_spec(server, sess, state=state)
     if sid == "model":
@@ -1611,8 +1503,6 @@ def open_spec(server, sess, name, args=(), state=None):
     바꾼다** — 비활성 Claude 패널의 footer 를 눌렀을 때 딱 그 사고가 난다."""
     if name in PC_QUEUE:
         return _pc_queue_spec(server, sess)
-    if name in SETTINGS:
-        return _settings_spec(server, sess)
     if name in DETAIL:
         return _detail_spec(server, sess)
     if name in MODEL + TOKEN_LOG + MACHINES + LIMITS + WARNS + PERIOD + SESSIONS:
@@ -1654,7 +1544,7 @@ def open_spec(server, sess, name, args=(), state=None):
 
 
 #: 이 모듈이 여는 화면 id 들 — `plugin_screen` 이 "내 화면인가"를 이것으로 가른다.
-IDS = ("pc-queue", "claude-settings", "model", "claude-token-log",
+IDS = ("pc-queue", "model", "claude-token-log",
        "claude-token-machines", "claude-usage-panel", "claude-warn-history",
        "claude-token-period", "claude-token-sessions",
        "claude-perm-mode",
@@ -1679,12 +1569,6 @@ def action(server, sess, req):
         if do == "clear":
             server.pc_queue_clear(sess)
             return _pc_queue_spec(server, sess, row)
-        return None
-    if sid == "claude-settings":
-        if do == "toggle":
-            if _settings_toggle(server, sess, str(picked or "")):
-                server._broadcast_session(sess)
-            return _settings_spec(server, sess, row)
         return None
     # ★ **잇는 줄은 어느 판에서든 먼저 본다**(정본의 탭 띠에 해당). 판마다 갈래를 적으면
     #   새 판이 생길 때 어떤 판에서는 안 먹는다 — 표 한 벌(`_HUB`)이 그것을 막는다.

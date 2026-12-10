@@ -528,7 +528,7 @@ static NATIVE_PLUGIN_COMMANDS: &[&str] = &[
     // 상태줄 토글 — 서버 상태(`flags`)로 값이 오고 우리가 명령을 보낸다(`prompt-clear` 는
     // 아래 이름순 자리에 있다 · 짝이던 `auto-resume` 은 pytmux-526 에서 걷었다).
     // ★ 서버가 **이미 받고 있던** 플러그인 토글 다섯(pytmux-35). 왜 서버가 못 하나 —
-    //   못 하는 게 아니다. 서버는 처음부터 이 액션들을 받는다(`set_claude_auto_retry` 등,
+    //   못 하는 게 아니다. 서버는 처음부터 이 액션들을 받는다(`set_token_debug` 등,
     //   정본 훅이 치는 그 이름 그대로). 갈린 것은 **"팔레트 이름 → 서버 액션"을 아는
     //   자리**이고, 정본은 그것을 파이썬 클라 훅에 뒀다 — 그 훅은 파이썬 객체를 주고받아
     //   **소켓을 못 건넌다**(M4 §7 이 선언형으로 바꾸려는 바로 그것). 그때까지는 이 표가
@@ -537,8 +537,7 @@ static NATIVE_PLUGIN_COMMANDS: &[&str] = &[
     //   ⚠ **인자 없이 뜻이 온전한 것만** 넣었다. `claude-auto-redraw`(3-state)·
     //   `claude-token-account`(이름 인자) 등은 팔레트가 인자를 못 받는 동안(pytmux-7)
     //   반쪽이라 아직 죽은 목록에 남는다.
-    "auto-retry",
-    "auto-token-on-exit",
+    // (`auto-retry`·`auto-token-on-exit` 은 pytmux-882 에서 은퇴했다 — `RETIRED_COMMANDS`.)
     // 패널 오버레이 셋 — 그림은 서버가 `plugin_cells` 로 준다(P3·2026-08-02e·f).
     // 우리가 네이티브로 드는 것은 **켠 사실**뿐이다: 어느 패널에 오버레이가 떴는지는
     // 그 클라만 아는 상태라 서버가 대신 정할 수 없다(설계 §4.4 `client_fact`).
@@ -768,7 +767,7 @@ fn cmd_kinds() -> CmdKinds {
 ///
 /// 어떻게 줄이나(셋 중 하나):
 /// - 플러그인이 **화면 스펙**을 내면(Tier C) `plugin_open` 경로가 그대로 산다 —
-///   `claude-settings`·`model`·`namesync` 처럼 정본에서 팝업인 것들이 그렇게 나갔다.
+///   `model`·`namesync` 처럼 정본에서 팝업인 것들이 그렇게 나갔다.
 /// - 상태를 바꾸는 것은 플러그인이 **`cmdmap`** 을 내면 서버가 받는다(pytmux-35) —
 ///   `capture-output`·`auto-launch`·`prompt-history-lines`·`ime-indicator` 가 그 길이다.
 /// - 그래도 서버가 못 하는 것만 **네이티브 어댑터**로 든다(위 `NATIVE_PLUGIN_COMMANDS`) —

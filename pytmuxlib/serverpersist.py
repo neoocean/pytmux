@@ -60,9 +60,9 @@ DISABLED_PLUGIN_MIGRATION = {
     "ime-indicator": {"plugin_opts": {"ime_show": False}},
     "blocks": {"plugin_opts": {"shell_integration": False}},
     "rec": {"plugin_opts": {"capture": False}},
-    "claude-code": {"plugin_opts": {"claude_auto_retry": False,
-                                    "auto_token_on_exit": False,
-                                    "claude_auto_yes": False,
+    # (claude_auto_retry·auto_token_on_exit 는 pytmux-882 에서 그 기능과 함께 걷었다 — 이관할
+    #  자리가 없다.)
+    "claude-code": {"plugin_opts": {"claude_auto_yes": False,
                                     "claude_auto_redraw": "off"}},
 }
 
@@ -1296,8 +1296,7 @@ class ServerPersistMixin:
     # 이제 save 는 이 튜플만 순회한다 — 여기에 추가하는 것이 곧 영속이다(load↔save 대칭은
     # test_server 의 라운드트립 테스트가 전 키에 대해 강제). 특수 처리가 필요한 키
     # (remote_allowed_hosts·plugin_opts)는 아래에서 명시적으로 다룬다.
-    # Claude 전용 옵션(prompt_clear_message·claude_long_turn_sec·
-    # claude_repeat_alert 등)은 코어에서 제거됐다 —
+    # Claude 전용 옵션(prompt_clear_message·claude_auto_yes 등)은 코어에서 제거됐다 —
     # claude-code 플러그인이 server_opts_serialize 로 plugin_opts 밑에 영속한다(아래
     # data["plugin_opts"]). 코어는 그 키들의 의미를 모른다(delete-to-disable).
     _PERSISTED_OPT_KEYS = (
@@ -1323,7 +1322,7 @@ class ServerPersistMixin:
                 data["remote_allowed_hosts"] = list(
                     getattr(self, "remote_allowed_hosts", []))
                 # 플러그인 소유 설정(S5 토큰 모듈화 T3): claude-code 가 돌려준 설정
-                # (claude_auto_retry 등)을 plugin_opts 네임스페이스에 불투명하게 저장한다
+                # (claude_auto_yes 등)을 plugin_opts 네임스페이스에 불투명하게 저장한다
                 # (코어는 키 의미 모름). 디렉토리 삭제 시 {} → 설정이 사라진다.
                 data["plugin_opts"] = {
                     **(getattr(self, "_plugin_opts_carry", None) or {}),

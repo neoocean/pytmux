@@ -212,7 +212,7 @@ async def test_every_feature_command_is_a_table_row_with_the_sources_directive()
     지시와 같다(소스 긁기 = 클라 픽스처 생성기와 같은 판정)."""
     gen, root = _gen_command_fixture()
     disp, _keys = gen._plugin_commands(root)
-    assert len(disp) >= 18, disp
+    assert len(disp) >= 17, disp   # pytmux-882: 자동 재시도·종료 요약·턴 경고 셋터 셋을 걷었다
     declared = {a: d for a, d, _c in servercmd._FEATURE_COMMANDS}
     assert set(disp) == set(declared), (sorted(set(disp) ^ set(declared)))
     for action, d in disp.items():

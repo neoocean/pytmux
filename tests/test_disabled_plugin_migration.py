@@ -71,11 +71,11 @@ def test_slice2_names_migrate_for_users_already_migrated_by_slice1():
 
 
 def test_claude_code_migration_turns_off_interventions_not_scanning():
-    """D2: Claude 통째 끄기는 없다 — 패널에 써 넣는 개입 넷만 끈다."""
+    """D2: Claude 통째 끄기는 없다 — 패널에 써 넣는 개입만 끈다. (넷이던 것이 둘이다 —
+    자동 재시도·종료 토큰 요약은 pytmux-882 에서 걷어 이관할 자리가 없다.)"""
     opts = {"disabled_plugins": ["claude-code"]}
     sp.migrate_disabled_plugins(opts)
-    assert opts["plugin_opts"] == {"claude_auto_retry": False, "auto_token_on_exit": False,
-                                   "claude_auto_yes": False, "claude_auto_redraw": "off"}
+    assert opts["plugin_opts"] == {"claude_auto_yes": False, "claude_auto_redraw": "off"}
 
 
 async def test_boot_with_disabled_plugins_then_user_reenables():

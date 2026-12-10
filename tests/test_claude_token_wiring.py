@@ -17,7 +17,6 @@ from pytmuxlib.serverremote import _REMOTE_RELAY_ACTIONS
 
 # claude-code 가 코어에 노출하는 명령(도구 표에 있어야 한다 — 헛검증 방지 전제).
 _CLAUDE_CMDS = {
-    "claude-settings", "auto-retry",
     "claude-token-log", "claude-usage",
     "usage-panel", "claude-token-account", "prompt-clear", "model",
     "auto-doc-clear", "auto-compact", "claude-auto-yes",
@@ -35,7 +34,7 @@ def _sanity_claude_present():
 async def test_contract_sanity_claude_present_when_loaded():
     """전제: 플러그인이 있을 때 Claude 명령이 노출돼 있어야(헛검증 방지)."""
     present = _sanity_claude_present()
-    assert "model" in present and "claude-settings" in present, \
+    assert "model" in present and "claude-auto-yes" in present, \
         "claude-code 플러그인이 로드되지 않음 — 계약 테스트 전제 실패"
 
 
@@ -54,8 +53,9 @@ async def test_new_hooks_present_when_loaded():
     # 설정 줄은 도구 표다(pytmux-807 S08 · 종전 `reg.settings()` 훅).
     from pytmuxlib import clientutil as cu
     assert "Claude" in cu.TOOL_SETTINGS_CATS
-    assert {d["key"] for d in cu.TOOL_SETTINGS} == {"claude-settings", "model",
-                                                    "claude-token-log"}
+    # pytmux-882: 옛 «Claude 설정…» 링크 대신 그 팝업에서 남은 셋이 제 줄로 선다.
+    assert {d["key"] for d in cu.TOOL_SETTINGS} == {
+        "claude-auto-yes", "claude-auto-redraw", "prompt-clear", "model", "claude-token-log"}
 
 
 async def test_cli_toggle_goes_to_the_feature_hook():
@@ -141,7 +141,7 @@ async def test_core_no_longer_imports_token_db_backend():
 
 
 async def test_plugin_opts_namespace_and_migration_shim():
-    """T3(토큰 모듈화)+§7-4: 플러그인 소유 설정(claude_auto_retry 등)이 코어가 아니라
+    """T3(토큰 모듈화)+§7-4: 플러그인 소유 설정(claude_auto_yes 등)이 코어가 아니라
     claude-code 플러그인 소유로 opts.json 의 plugin_opts 네임스페이스에 저장/로드된다.
     **마이그레이션 shim**: 구 top-level 키는 폴백으로 읽고, plugin_opts 가 있으면
     그쪽을 우선한다. §7-4 deprecate shim: 구 opts.json 의 token_budget_* 키는 로드
@@ -165,18 +165,18 @@ async def test_plugin_opts_namespace_and_migration_shim():
 async def _opts_namespace_body(reg, _S):
     # ① 구 포맷(top-level only, plugin_opts 없음) → 폴백으로 읽힘(타 머신 업그레이드).
     s1 = _S()
-    reg.server_opts_init(s1, {"claude_auto_retry": False})
-    assert s1.claude_auto_retry is False
-    assert s1.auto_token_on_exit is True         # 없는 키는 기본값
+    reg.server_opts_init(s1, {"claude_auto_yes": True})
+    assert s1.claude_auto_yes is True
+    assert s1.claude_auto_redraw == "off"        # 없는 키는 기본값
     # ② 신 포맷(plugin_opts) 우선 — 같은 키가 top-level 에도 있어도 nested 가 이긴다.
     s2 = _S()
-    reg.server_opts_init(s2, {"claude_auto_retry": True,
-                              "plugin_opts": {"claude_auto_retry": False,
-                                              "auto_token_on_exit": False}})
-    assert s2.claude_auto_retry is False and s2.auto_token_on_exit is False
+    reg.server_opts_init(s2, {"claude_auto_yes": True,
+                              "plugin_opts": {"claude_auto_yes": False,
+                                              "claude_auto_redraw": "idle"}})
+    assert s2.claude_auto_yes is False and s2.claude_auto_redraw == "idle"
     # ③ serialize 는 현재 server 값을 돌려준다(코어가 plugin_opts 밑에 불투명 저장).
     out = reg.server_opts_serialize(s2)
-    assert out["claude_auto_retry"] is False
+    assert out["claude_auto_yes"] is False
     # ph_max_lines(claude-prompt-history)·capture(rec)·namesync_rules(claude-name-sync)·
     # ime_show(ime-indicator, pytmux-35 — 배지 표시 여부가 서버 옵션이 됐다)는
     # 다른 플러그인 소유 opt(별개) — claude-code 계약을 엄격히 검증하기 위해 그 키들만 빼고
@@ -187,14 +187,14 @@ async def _opts_namespace_body(reg, _S):
     # ime_autoswitch(ime-indicator, pytmux-868 — 한/영 자동 전환 값도 서버 옵션이다)도 같은 부류다.
     assert set(out) - {"ph_max_lines", "capture", "namesync_rules", "ime_show", "ime_autoswitch",
                        "shell_integration"} == {
-        "claude_auto_retry", "token_debug", "auto_token_on_exit",
+        # (claude_auto_retry·auto_token_on_exit·claude_long_turn_sec·claude_repeat_alert 는
+        #  pytmux-882 — 토큰 은퇴 B3 — 에서 걷었다.)
+        "token_debug",
         "claude_auto_redraw", "prompt_clear_message",
         # (F3 옵션A 자동재개 대역외 확인 claude_resume_verify 는 pytmux-526 에서 걷었다.)
         # pytmux-475: auto mode 패널의 yes/no 자동 «예» 확정(기본 끔). 같은 이유로
         # 이 골든에 선다 — serialize 에 안 실리면 설정이 재시작을 못 넘긴다.
         "claude_auto_yes",
-        "claude_long_turn_sec",
-        "claude_repeat_alert",
         # 2026-07-23 토큰 동기화(P2): 전송 설정도 plugin_opts 소유다 — 코어는
         # token_sync* 의 의미를 모른다(플러그인을 지우면 통째로 사라진다).
         "token_sync", "token_sync_url", "token_sync_sec",
@@ -210,8 +210,8 @@ async def _opts_namespace_body(reg, _S):
                                               "token_budget_resume_gate": True}})
     assert not hasattr(s4, "token_budget_day"), "deprecate 키가 설치됨"
     assert not hasattr(s4, "token_budget_resume_gate"), "deprecate 키가 설치됨"
-    # 기본값: claude_auto_retry ON·token_debug OFF·auto_token_on_exit ON.
-    assert s4.claude_auto_retry is True and s4.auto_token_on_exit is True
+    # 기본값: claude_auto_yes OFF·token_debug OFF·claude_auto_redraw off.
+    assert s4.claude_auto_yes is False and s4.claude_auto_redraw == "off"
     assert s4.token_debug is False
 
 

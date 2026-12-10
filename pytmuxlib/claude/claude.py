@@ -178,86 +178,8 @@ def claude_context_hardstop(text: str) -> bool:
             or ("context" in low and "limit" in low and "to continue" in low))
 
 
-# ---- 전송 에러(API error / rate limit / overloaded) 자동 재시도(요청) ----
-# Claude Code 가 서버측 전송 에러(API Error·429 rate limit·Overloaded)로 응답을 못 마치고
-# 멈춘 상태. 사용량 5h 리밋(claude_limit)과는 **다른 신호** — 그건 reset 시각까지 기다려야
-# 풀리고 autoresume 가 그 시각으로 다루지만, 전송 에러는 보통 잠깐 뒤 재시도하면 풀린다.
-# 그래서 별도 파서로 두고, 서버가 **고정 1분 뒤 "계속" 을 주입**해 이어가게 한다(요청).
-# §3.7 코퍼스 감사(2026-06-16, captures/playground.local 137 Claude 프레임): 맨단어
-# "rate limit"/"overloaded" 매칭이 **idle 화면의 산문/소스**에서 오탐했다 — 실측 FP:
-# Claude 가 pytmux i18n 카탈로그를 편집/표시한 idle 프레임의 명령 설명 문자열
-# "…(auto-retry on error·rate limit) on/off…" 가 전송에러로 오판돼, idle+에러 게이트를
-# 통과하면 working 아닌 Claude 에 "계속" 을 잘못 주입할 위험(servermixin _fire_retry).
-# 실측된 **진짜** 전송에러는 4/4 전부 `⏺ API Error: …` 배너 형식이었다(connect 실패·
-# "Server is temporarily limiting … · Rate limited"·Overloaded 모두 배너 동반). 그래서
-# 맨단어 영어를 떼고 **배너 앵커**(`api error` 뒤 `:` 또는 `(` 동반 — 실 배너는 항상
-# "API Error:" / "API Error (코드)") + 산문에 못 나오는 JSON 에러타입(rate_limit_error/
-# overloaded_error)만 본다. 콜론/괄호 요구는 tool-use 설명("Grep captures for api error /
-# rate limit") 같은 산문 'api error' 까지 떨군다(이건 busy 가드로도 무해했지만 정밀화).
-# 트레이드오프: 배너 없는 맨 "Rate limited"/"Overloaded" 단독 줄은 더는 안 잡지만, 실
-# Claude UI 는 항상 배너를 동반하므로 코퍼스 기준 false-negative 0. (test_claude 회귀 고정.)
-#
-# 추가(2026-06-21): 네트워크/전송 실패의 또 다른 실측 배너
-#   "No response from API   · Retrying in 2m 12s · check your network"
-# 도 잡는다(captures/playground.local 의 .claude 프레임 7건 — 위 `API Error:` 와 다른
-# 형식이라 기존 앵커로는 누락됐다). Claude Code 자체도 카운트다운으로 재시도하지만 종종
-# 그 상태로 멈춰 있어, 사용자 요청대로 1분 뒤 "계속" 을 주입해 이어가게 한다. 산문 오탐
-# 방지를 위해 **맨 "No response from API" 만으로는 안 잡고** 같은 줄의 동반 문구
-# (`Retrying …` / `check your network`)를 함께 요구한다 — 실 배너는 항상 한 줄에
-# "No response from API … · Retrying in <시간> · check your network" 형태(끝의 "network"
-# 만 줄바꿈되므로 `retry`/`check your network` 중 앞쪽 `retry` 가 동반 앵커로 신뢰적).
-# `[^\n]{0,60}` 는 음의 클래스 + 상한이라 선형(ReDoS 안전).
-_API_ERROR_RE = re.compile(
-    r"\bapi\s+error\b[ \t]*[:(]"                # "API Error:" / "API Error ("(실 배너 형식)
-    r"|\brate[\s_\-]*limit_error\b"             # rate_limit_error(JSON 에러타입 — 산문 불가)
-    r"|\boverloaded_error\b"                    # overloaded_error(529 JSON 타입)
-    r"|\bno\s+response\s+from\s+api\b[^\n]{0,60}"   # "No response from API … "
-    r"(?:retr(?:y|ies|ying)|check\s+your\s+network)",  # 동반 앵커(재시도/네트워크 점검)
-    re.I)
-
-
-# Claude 가 **스스로 재시도하는 중**임을 알리는 진행형 줄(pytmux-477 ⑸).
-#
-#     ⎿  Retrying in 14s · attempt 7/10
-#
-# ★ 모양은 실측이다 — 캡처 셋(2026-06-07·06-14·06-16)이 전부 같은 줄을 낸다. 그중
-# 하나(`20260614_093019_0_0.win_p1`)는 **제보의 장면 그대로**다: `⏺ API Error: 529
-# Overloaded …` 배너 + 우리가 넣은 `계속` 둘 + 그 아래 이 줄.
-#
-# ⛔ **`attempt N/M` 만 보면 안 된다.** 같은 코퍼스에 우리 도구의 로그가 있다 —
-#     `2026-06-09 17:21:57 WARNING p4: submit attempt 1/3 failed (rc=1); …`
-# 그것을 재시도로 세면 셸 출력 하나가 패널을 「클로드가 재시도 중」으로 만든다. 반대로
-# `Retrying in` 만 봐도 안 된다 — 그 낱말은 `No response from API … · Retrying in 2m 12s
-# · check your network` **배너**에도 있고 그쪽은 `claude_api_error` 가 다루는 다른 것이다.
-# ⇒ **한 줄에 둘이 그 차례로** 있을 때만 잡는다.
-#
-# `[^\n]{0,40}` 는 음의 클래스 + 상한이라 선형이다(ReDoS 안전 — `_API_ERROR_RE` 와 같은 규율).
-_SELF_RETRY_RE = re.compile(
-    r"\bretrying\s+in\b[^\n]{0,40}?\battempt\s+\d+\s*/\s*\d+", re.I)
-
-
-def claude_self_retry(text: str) -> bool:
-    """Claude Code 가 **스스로 재시도하는 중**이면 True(`Retrying in 14s · attempt 7/10`).
-
-    이 신호의 쓰임은 「에러다」가 아니라 **「아직 안 끝났다」**이다 — 그 화면에서는 우리
-    재시도를 **미룬다**(사람 결정 2026-09-04 ④). 실측이 그 필요를 증명한다: 그 프레임은
-    `claude_api_error()==True` 인데 `claude_state()` 는 **`busy` 가 아니라 `None`** 이라,
-    `_fire_retry` 의 종전 발화직전 가드(`state == "busy"`)가 **안 막는다.** 제보 화면의
-    `계속` 네 번이 그것이다.
-
-    `claude_api_error` 와 같은 `_claude_body` 가드를 쓴다 — 사용자가 친 글·소스/diff 에
-    같은 문구가 있어도 안 잡히게."""
-    return bool(_SELF_RETRY_RE.search(_claude_body(text)))
-
-
-def claude_api_error(text: str) -> bool:
-    """화면이 **전송 에러(API error·rate limit·overloaded·네트워크 무응답)** 로 멈춘 상태면 True.
-
-    claude_limit(사용량 5h 리밋)·claude_context_hardstop(컨텍스트 꽉 참)과 다른 신호다.
-    사용자 입력(>)·소스/diff 줄을 제외한 Claude 출력에서만 본다(claude_limit 과 동일
-    _claude_body 가드 — 사용자가 친 'rate limit'·테스트/소스 리터럴 오탐 방지). 호출부는
-    사용량 리밋(claude_limit) 이 아닐 때만 이 신호로 1분 뒤 "계속" 재시도를 건다."""
-    return bool(_API_ERROR_RE.search(_claude_body(text)))
+# (전송 에러·자가 재시도 판정 `claude_api_error`·`claude_self_retry` 는 그 소비자인 자동
+#  재시도와 함께 pytmux-882(토큰 은퇴 B3)에서 걷었다.)
 
 
 # **사용량(used)%를 직접** 캡처하는 패턴 — Claude Code 신형 푸터 "98% context used"
@@ -350,24 +272,6 @@ def claude_usage(text: str):
 # (M19 `/usage` 패널 파서 `parse_usage` 와 footer 인라인 한도 파서 `parse_inline_limit` 는
 #  pytmux-880 에서 걷었다 — 한도 % 의 출처는 OAuth 사용량 API 하나다(usageapi). 한도 **상태**
 #  판정 `claude_limit` 은 그 둘을 부르지 않는다.)
-
-
-# ---- M17(T7): 반복 실패 루프(S8) 감지용 순수 헬퍼 ----
-def screen_tail_key(text, n=12):
-    """화면 꼬리 n줄(빈 줄 제거·우측 공백 제거)을 합쳐 완료 비교용 안정 키를 만든다.
-    busy→idle 완료마다 이 키를 직전과 비교해 동일 출력 반복(루프 의심)을 센다."""
-    lines = [ln.rstrip() for ln in (text or "").splitlines() if ln.strip()]
-    return "\n".join(lines[-n:])
-
-
-def track_repeat(prev_tail, repeat_n, new_tail):
-    """완료 꼬리 비교 → (갱신된 tail, repeat_n). 직전과 같으면 +1, 다르면 0 으로 리셋.
-    빈 키(new_tail 없음)는 비교를 건드리지 않는다(상태 유지)."""
-    if not new_tail:
-        return prev_tail, repeat_n
-    if new_tail == prev_tail:
-        return prev_tail, repeat_n + 1
-    return new_tail, 0
 
 
 # ---- §3.7: Claude 포맷 미인식 가시화(silent failure) ----
@@ -676,17 +580,6 @@ def claude_welcome(text: str) -> bool:
     return bool(_WELCOME_RE.search(text or ""))
 
 
-def fmt_long_turn_badge(elapsed_sec) -> str:
-    """장기 턴 경고 배지 문자열. 기본 '⚠ M:SS'(경과 분:초)지만 **1시간 이상이면
-    '⚠ H:MM'(시:분)** 으로 바꾼다 — 1시간을 넘으면 분이 60+ 로 커져 읽기 어렵다는
-    사용자 요청(2026-06-17). 경계(3600s)에서 60:00→1:00 으로 단위가 매끄럽게 넘어가
-    M:SS 의 분이 60 이상으로 가지 않는다(표기 중첩 없음)."""
-    el = max(0, int(elapsed_sec))
-    if el >= 3600:
-        return "⚠ %d:%02d" % (el // 3600, (el % 3600) // 60)
-    return "⚠ %d:%02d" % (el // 60, el % 60)
-
-
 # 조직 관리 설정(managed settings) 최초 승인 화면. 조직 계정으로 `claude` 를 띄우면
 # 부팅 직후 "Managed settings require approval / ❯ 1. Yes, I trust these settings /
 # 2. No, exit Claude Code / Enter to confirm · Esc to exit" 로 멈춰 선다. 사람이 매번
@@ -785,7 +678,7 @@ _AUTO_YES_CHOICE_RE = re.compile(r"^[ \t]{0,8}(?:[│|][ \t]{0,4})?[>❯]?[ \t]{
 def _auto_yes_body(text: str) -> str:
     """`_claude_body` 와 같은 가드지만 **번호 붙은 선택지 줄은 남긴다**.
 
-    가드가 필요한 이유는 형제(`claude_self_retry`·`claude_api_error`)와 같다 —
+    가드가 필요한 이유는 `_claude_body` 를 쓰는 형제(`claude_limit` 등)와 같다 —
     Claude 가 **소스/diff**(예: 이 파일의 픽스처)나 슬래시 메뉴 도움말을 화면에 띄우면
     그 안의 `Do you want to proceed?` / `❯ 1. Yes` / `2. No` / `Esc to cancel` 넉 줄이
     살아 있는 권한 상자로 오인돼 **Enter 가 pty 로 들어간다**(검수 2026-09-05 S-6).
@@ -826,7 +719,7 @@ def claude_auto_yes_ready(text: str) -> bool:
     **아무것도 안 하는 것**이라 안전한 쪽으로 진다.
 
     판정 **전에** `_auto_yes_body` 로 소스/diff·슬래시 메뉴 줄을 걷는다 — 형제
-    (`claude_self_retry`)와 같은 규약(검수 2026-09-05 S-6)."""
+    (`claude_limit`)와 같은 규약(검수 2026-09-05 S-6)."""
     t = _auto_yes_body(text)
     m = None
     for m in _AUTO_YES_ASK_RE.finditer(t):   # ① 마지막 인스턴스

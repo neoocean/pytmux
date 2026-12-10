@@ -213,7 +213,7 @@ async def test_old_opts_keys_are_read_then_dropped_on_save():
         with open(srv.opts_path, "w", encoding="utf-8") as f:
             json.dump({"usage_refresh_sec": 300, "single_border": False,
                        "plugin_opts": {"claude_statusline_bridge": True,
-                                       "claude_auto_retry": False}}, f)
+                                       "claude_auto_yes": True}}, f)
         s2 = pytmux.Server(sock)                    # 재기동 흉내 — 옛 키로도 뜬다
         assert not hasattr(s2, "usage_refresh_sec")
         assert not hasattr(s2, "claude_statusline_bridge")
@@ -223,7 +223,7 @@ async def test_old_opts_keys_are_read_then_dropped_on_save():
         assert "claude_statusline_bridge" not in saved["plugin_opts"], sorted(saved["plugin_opts"])
         # 대조군 — 살아 있는 키는 그대로 이어진다.
         assert saved["single_border"] is False
-        assert saved["plugin_opts"]["claude_auto_retry"] is False
+        assert saved["plugin_opts"]["claude_auto_yes"] is True
     finally:
         with contextlib.suppress(OSError):
             os.unlink(srv.opts_path)

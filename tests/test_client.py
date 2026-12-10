@@ -1017,8 +1017,8 @@ async def test_command_prompt_toggle_left_right_selects():
 
 
 async def test_command_prompt_toggle_cursor_on_current_state():
-    # 토글 선택지 팝업은 첫 항목이 아니라 **현재 설정값**에 커서를 올린다(요청). auto-retry
-    # 의 현재 상태(status.claude_auto_retry)에 따라 초기 _choice_sel 이 '켜기'(on)/'끄기'
+    # 토글 선택지 팝업은 첫 항목이 아니라 **현재 설정값**에 커서를 올린다(요청). claude-auto-yes
+    # 의 현재 상태(status.claude_auto_yes)에 따라 — (종전 예 auto-retry 는 pytmux-882 에서 걷었다) 초기 _choice_sel 이 '켜기'(on)/'끄기'
     # (off)를 가리킨다 — command_option_current(claude-code) 경로.
     async def body(app, pilot, srv):
         await pilot.press("escape")
@@ -1030,16 +1030,16 @@ async def test_command_prompt_toggle_cursor_on_current_state():
             return next(i for i, (_d, val) in enumerate(scr._choices) if val == v)
 
         # 현재 ON → 커서가 'on' 선택지(첫 항목 '토글'이 아님)
-        app.status.claude_auto_retry = True
-        inp.value = "auto-retry"
+        app.status.claude_auto_yes = True
+        inp.value = "claude-auto-yes"
         scr._refresh_cands(); scr._refresh_hint()
         assert scr._choices, "토글 선택지"
         assert scr._choice_sel == idx_for_value("on"), (scr._choice_sel, scr._choices)
         assert scr._choice_sel != 0, "첫 항목(토글)이 아니라 현재값에 커서"
 
         # 현재 OFF → 커서가 'off' 선택지
-        app.status.claude_auto_retry = False
-        inp.value = "auto-retry"
+        app.status.claude_auto_yes = False
+        inp.value = "claude-auto-yes"
         scr._refresh_cands(); scr._refresh_hint()
         assert scr._choice_sel == idx_for_value("off"), (scr._choice_sel, scr._choices)
     await _with_app(body)
@@ -1212,9 +1212,12 @@ async def test_command_list_and_autocomplete():
         catmap = dict(scr._all_cats)
         assert "Claude" in catmap and "모니터" in catmap, list(catmap)
         claude_names = [n for n, _ in catmap["Claude"]]
-        for nm in ("claude-auto-yes", "auto-retry", "auto-token-on-exit",
+        # (`auto-retry`·`auto-token-on-exit` 은 pytmux-882 에서 은퇴했다 — 목록에 안 실린다.)
+        for nm in ("claude-auto-yes", "claude-auto-redraw",
                    "claude-token-log", "prompt-clear"):
             assert nm in claude_names, (nm, claude_names)
+        for nm in ("auto-retry", "auto-token-on-exit", "claude-settings"):
+            assert nm not in claude_names, (nm, claude_names)
         mon_names = [n for n, _ in catmap["모니터"]]
         assert "monitor-activity" in mon_names, mon_names
         assert "claude-auto-yes" not in mon_names, mon_names
@@ -3514,11 +3517,11 @@ async def test_settings_screen_applies_persists_and_links():
 
         # 링크 행: _activate → dismiss(대상 명령).
         lidx = next(i for i, (d, _f) in enumerate(scr._flat)
-                    if d["key"] == "claude-settings")
+                    if d["key"] == "model")
         captured = {}
         scr.dismiss = lambda v=None: captured.setdefault("v", v)
         scr._activate(lidx)
-        assert captured["v"] == "claude-settings", captured
+        assert captured["v"] == "model", captured
     await _with_app(body)
 
 
@@ -8594,15 +8597,14 @@ async def test_status_retains_static_opts_when_omitted_c4():
     권위값을 유지한다(update_status 의 msg.get(k, self.k) 보존). 설정 팝업이 낡은
     값을 그리지 않게 하는 핵심 불변식."""
     async def body(app, pilot, srv):
+        # (종전 예 `claude_long_turn_sec`·`claude_repeat_alert` 는 pytmux-882 에서 걷었다 —
+        #  남은 정적 옵션 `token_debug` 로 잰다.)
         st = app.status
-        st.update_status({"t": "status", "claude_long_turn_sec": 900,
-                          "claude_repeat_alert": 5})
-        assert st.claude_long_turn_sec == 900
-        assert st.claude_repeat_alert == 5
-        # 정적 옵션 키가 모두 빠진 주기 status → 직전 값 그대로 유지
+        st.update_status({"t": "status", "token_debug": True})
+        assert st.token_debug is True
+        # 정적 옵션 키가 빠진 주기 status → 직전 값 그대로 유지
         st.update_status({"t": "status"})
-        assert st.claude_long_turn_sec == 900, "장기턴 임계 유실"
-        assert st.claude_repeat_alert == 5, "반복 임계 유실"
+        assert st.token_debug is True, "토큰 진단 로그 값 유실"
     await _with_app(body)
 
 

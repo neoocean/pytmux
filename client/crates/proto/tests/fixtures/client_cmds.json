@@ -1,7 +1,5 @@
 {
   "advertised": [
-    "auto-retry",
-    "auto-token-on-exit",
     "calendar-mode",
     "capture-output",
     "capture-toggle",
@@ -9,7 +7,6 @@
     "claude-auto-yes",
     "claude-detail",
     "claude-resume",
-    "claude-settings",
     "claude-token-account",
     "claude-token-debug",
     "claude-token-log",
@@ -44,7 +41,6 @@
   "with_screen": [
     "claude-detail",
     "claude-resume",
-    "claude-settings",
     "claude-token-log",
     "claude-token-machines",
     "claude-token-period",
@@ -61,8 +57,6 @@
     "usage-panel"
   ],
   "server_runnable": [
-    "auto-retry",
-    "auto-token-on-exit",
     "capture-output",
     "capture-toggle",
     "claude-auto-redraw",
@@ -77,8 +71,6 @@
     "prompt-history-lines"
   ],
   "stateful": [
-    "auto-retry",
-    "auto-token-on-exit",
     "calendar-mode",
     "capture-output",
     "capture-toggle",
@@ -102,7 +94,14 @@
     "summary"
   ],
   "retired": [
+    "auto-retry",
+    "auto-token",
+    "auto-token-on-exit",
+    "claude-settings",
     "claude-statusline-bridge",
+    "retry",
+    "token-on-exit",
+    "token-saver",
     "token-viewer",
     "usage-clock",
     "usage-view"

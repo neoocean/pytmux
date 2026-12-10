@@ -3,7 +3,6 @@
     "confirm": [],
     "form": [
       "cols",
-      "i18n",
       "key",
       "label"
     ],
@@ -42,8 +41,7 @@
   },
   "sites": {
     "form": [
-      "pytmuxlib/claude/namesync/screenspec.py",
-      "pytmuxlib/claude/screenspec.py"
+      "pytmuxlib/claude/namesync/screenspec.py"
     ],
     "list": [
       "pytmuxlib/claude/prompthistory/__init__.py",

@@ -163,11 +163,12 @@ async def test_plugin_catalog_registered_and_translated():
                                 "en_only": sorted(en - ko)}
     # 플러그인 명령 설명이 코어 cmd.* 키로 등록돼 번역된다.
     i18n.set_locale("en")
-    assert i18n.t("cmd.auto-retry").startswith("Auto-inject a 'continue'")
-    assert i18n.t("claude.retry_n", n=2) == " ↻ retry ×2 "
+    # (자동 재시도 `cmd.auto-retry`·`claude.retry_n` 은 pytmux-882 에서 기능과 함께 걷었다.)
+    assert i18n.t("cmd.claude-auto-yes").startswith("In auto mode, auto-confirm")
+    assert i18n.t("claude.warn_repeat_badge", n=2) == "⚠ Same output repeated 2× — loop suspected"
     assert i18n.t("usage.session_5h") == "Session 5h"
     i18n.set_locale("ko")
-    assert i18n.t("claude.retry_n", n=2) == " ↻ 재시도 2회 "
+    assert i18n.t("claude.warn_repeat_badge", n=2) == "⚠ 동일 결과 2회 반복 — 루프 의심"
     assert i18n.t("usage.session_5h") == "세션 5h"
     # (claude-token-usage-view 의 uview.* 는 pytmux-881 에서 기능과 함께 은퇴했다.)
     assert not [k for k in i18n._CATALOG["ko"] if k.startswith("uview.")]

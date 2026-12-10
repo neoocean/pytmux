@@ -232,7 +232,6 @@ async def test_time_driven_work_blocks_parking():
                     lambda: setattr(srv, "_gfx_anim", None))
             for attr, val, back in (("_claude", "idle", None), ("_hdr_claude", True, False),
                                     ("_fmt_unknown", True, False), ("_busy_exit_miss", 1, 0),
-                                    ("_exit_token_pending", 2, 0),
                                     ("_claude_model_cand", "opus", None),
                                     ("_xc_resolving", True, False), ("_xb_until", 9e9, 0.0)):
                 old = getattr(pane, attr, back)

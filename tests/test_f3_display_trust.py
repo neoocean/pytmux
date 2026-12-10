@@ -107,7 +107,6 @@ class _P:
     def __init__(self):
         self._tok_state = {"total": 1234, "peak": 500}
         self._session_tokens = 1234
-        self._exit_tokens = 99
         self._claude_session_id = 3
         self._claude_account = "me@x"
         self._claude_account_full = "me@x"
@@ -150,7 +149,6 @@ async def test_transient_flap_does_not_wipe_token_accounting():
     srv._scan_session_boundary(_frame(None, "idle", True), p)
     assert p._tok_state["total"] == 1234, "flap 이 세션 토큰을 지웠다"
     assert p._session_tokens == 1234
-    assert p._exit_tokens == 99, "flap 이 종료 총량 보존값을 버렸다"
     assert (p._claude_session_id, srv.assigned) == (3, 0), "flap 이 세션 id 를 갈랐다"
 
 
@@ -160,7 +158,6 @@ async def test_real_new_session_still_resets_accounting():
     srv._scan_session_boundary(_frame(None, "idle", False), p)
     assert p._tok_state["total"] == 0, "새 세션인데 회계를 안 끊었다"
     assert p._session_tokens == 0 or p._session_tokens == 1234  # 누계는 phase 밖
-    assert p._exit_tokens == 0
     assert (p._claude_session_id, srv.assigned) == (99, 1)
 
 

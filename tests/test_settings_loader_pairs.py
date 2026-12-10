@@ -154,11 +154,14 @@ def test_no_catalog_names_an_alias_that_nothing_dispatches():
     prev = i18n.get_locale()
     try:
         i18n.set_locale("en")
-        en = i18n.t("cmd.claude-settings")
+        # 그 별칭을 적던 `cmd.claude-settings` 는 pytmux-882 에서 명령과 함께 은퇴했다 —
+        # 그래서 한 줄이 아니라 영어 명령 설명 **전부**에서 그 이름이 없는지 본다.
+        en = {k: i18n.t(k) for k in i18n._CATALOG["en"] if k.startswith("cmd.")}
     finally:
         i18n.set_locale(prev)
-    assert en and en != "cmd.claude-settings", en
-    assert "token-settings" not in en, en
+    assert len(en) > 30, len(en)
+    bad = {k: v for k, v in en.items() if "token-settings" in v}
+    assert not bad, bad
 
 
 def test_a_quoted_hook_survives_the_round_trip():

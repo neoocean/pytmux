@@ -1,5 +1,5 @@
-"""claude-code 플러그인의 모달 화면 — 토큰 절감 설정(ClaudeSaverScreen)·모델·권한모드·
-토큰 사용량. client.py 의 clientscreens 에서 이리로 이전.
+"""claude-code 플러그인의 모달 화면 — 모델·권한모드·토큰 사용량(옛 토큰 절감 설정
+`ClaudeSaverScreen` 은 pytmux-882 에서 걷었다). client.py 의 clientscreens 에서 이리로 이전.
 
 textual 의존이 있어 이 모듈은 **실제로 팝업을 열 때** 지연 import 된다(플러그인 __init__
 은 가벼움 — 서버 프로세스도 features.import_all() 로 읽기 때문)."""
@@ -23,7 +23,7 @@ from rich.style import Style
 
 from pytmuxlib import chromecolor, i18n
 from pytmuxlib.clientutil import REMOTE_PINK, theme_color
-from . import CTX_CHOICES, MODEL_CHOICES, SAVER_ROWS
+from . import CTX_CHOICES, MODEL_CHOICES
 from . import hour_suffix as _hour_suffix, weekday_names as _weekday_names
 # 머리줄 산수 한 벌 — Textual 을 안 문다(서버도 같은 것을 부른다 · pytmux-419 ②).
 from . import usagehead
@@ -35,13 +35,13 @@ from . import usagehead
 #: 있어 별칭으로 남긴다(값의 정본은 그쪽 한 벌).
 _LOCAL_HOST = usagehead.LOCAL_HOST
 
-# §6 ⑤ 플러그인 설정/로그 모달 문자열(token-saver·model·perm·token-log). 정적 문자열은
+# §6 ⑤ 플러그인 로그 모달 문자열(model·perm·token-log). 정적 문자열은
 # 키=원문 한국어(gettext 식 — 렌더가 t(원문) 로 단순 조회), 포맷 문자열만 pscreen.* semantic
-# 키. SAVER_ROWS 라벨(__init__.py)도 여기서 en 보강(ko 자동 시드). 미등록은 원문 폴백.
+# 키. 미등록은 원문 폴백.
 i18n.register({
     "ko": {s: s for s in (
-        # 공통/버튼/힌트
-        "Enter 토글/순환 · ESC 닫기", "저장", "취소",
+        # 공통/버튼
+        "저장", "취소",
         # model
         "기본", "모델", "컨텍스트",
         "모델·컨텍스트 변경 · ←→ 값 · Enter 적용 · Esc",
@@ -49,7 +49,7 @@ i18n.register({
         #  키로 __init__.py 에 산다. 한국어 원문을 키로 쓰면 로케일 그물에 안 걸린다.)
         # token-log: 탭(넓은/좁은)·그룹·컬럼·차원
         "시간", "시", "일", "주", "월", "계정", "계", "패널", "패", "세",
-        "시나리오", "한도", "경고", "경", "기간", "기", "보기", "조회", "토큰 사용량",
+        "한도", "경고", "경", "기간", "기", "보기", "조회", "토큰 사용량",
         "머신", "M",            # 동기화 P5 §7.3(en 보강만 있고 ko 시드가 빠져 있었다)
         "항목", "토큰", "비율",
         "세션", "타임스탬프",
@@ -58,14 +58,12 @@ i18n.register({
         "/usage 조회 중… (~수초)",
     )},
     "en": {
-        "Enter 토글/순환 · ESC 닫기": "Enter toggle/cycle · ESC close",
         "저장": "Save", "취소": "Cancel",
         "기본": "Default", "모델": "Model", "컨텍스트": "Context",
         "모델·컨텍스트 변경 · ←→ 값 · Enter 적용 · Esc":
             "Model·context change · ←→ value · Enter apply · Esc",
         "시간": "Time", "시": "T", "일": "Day", "주": "Week", "월": "Month",
         "계정": "Account", "계": "A", "패널": "Panel", "패": "P", "세": "S",
-        "시나리오": "Scenario",
         "한도": "Limit", "경고": "Warn", "경": "W",
         "기간": "Period", "기": "P",
         "머신": "Machine", "M": "M",     # 동기화 P5 §7.3 원산지 머신 뷰
@@ -75,21 +73,6 @@ i18n.register({
         "한도(/usage): [u] 눌러 조회": "Limit (/usage): press [u] to query",
         "(기록된 토큰 사용량이 없습니다)": "(no recorded token usage)",
         "/usage 조회 중… (~수초)": "querying /usage… (~a few s)",
-    },
-})
-# token-saver 행 라벨(SAVER_ROWS, __init__.py). ko 자동 시드, en 보강.
-i18n.register({
-    "ko": {r[1]: r[1] for r in SAVER_ROWS},
-    "en": {
-        "세션 종료 시 토큰 사용량 화면 자동 표시":
-            "Auto-open token usage screen when session ends",
-        "화면 깨짐 자동 완화(끔/완료마다/깨짐감지)":
-            "Auto-mitigate corruption (off/each completion/on detection)",
-        "auto 모드에서 yes/no 자동 «예»": "Auto-confirm yes/no in auto mode",
-        "프롬프트 단위 클리어(완료마다 doc+/clear)":
-            "Per-prompt clear (doc+/clear each completion)",
-        "장기 턴 경고(초)": "Long-turn warning (sec)",
-        "반복 루프 경고(회)": "Repeat-loop warning (count)",
     },
 })
 # 포맷 문자열(동적 인자 포함)은 semantic 키.
@@ -137,63 +120,6 @@ i18n.register({
 })
 
 
-class ClaudeSaverScreen(ModalScreen):
-    """토큰 절감 설정 팝업(docs/internal/TOKEN_SAVING_SCENARIO.md, `token-saver` 명령).
-
-    각 자동 개입을 ●/○ 로 토글하고, 정리 방식·잔량 임계·일/세션 예산을 Enter 로
-    프리셋 순환한다. ESC 로 닫는다. MenuScreen 과 같은 위임 구조 — 현재값/동작은
-    app._saver_display/_saver_action 이 처리하고(앱 상태 의존), 서버 status 회신마다
-    refresh_labels 로 권위값을 다시 그린다(client.py 의 _saver_screen 훅)."""
-    CSS = """
-    ClaudeSaverScreen { align: center middle; background: $background 80%; }
-    #saver { width: 64; height: auto; max-height: 90%;
-             border: round $accent; background: $panel; }
-    #saver_hint { color: $text-muted; }
-    """
-
-    def compose(self) -> ComposeResult:
-        self._labels = {}
-        items = []
-        for key, label, _kind in SAVER_ROWS:
-            lab = Label(self._fmt(key, label))
-            self._labels[key] = (lab, label)
-            items.append(ListItem(lab, id=f"s_{key}"))
-        items.append(ListItem(Label(i18n.t("Enter 토글/순환 · ESC 닫기"),
-                                    id="saver_hint"),
-                              id="s__hint", disabled=True))
-        yield ListView(*items, id="saver")
-
-    def _fmt(self, key, label):
-        return f"{i18n.t(label)}   {self.app._saver_display(key)}"
-
-    def refresh_labels(self):
-        for key, (lab, base) in getattr(self, "_labels", {}).items():
-            lab.update(self._fmt(key, base))
-
-    def on_mount(self):
-        self.query_one(ListView).focus()
-        self.app._saver_screen = self
-
-    def on_unmount(self):
-        if getattr(self.app, "_saver_screen", None) is self:
-            self.app._saver_screen = None
-
-    def on_list_view_selected(self, event):
-        item_id = event.item.id or ""
-        if not item_id.startswith("s_") or item_id == "s__hint":
-            return
-        key = item_id[2:]
-        # 토글/순환은 팝업을 닫지 않고 동작만 보낸 뒤 라벨을 낙관적으로 갱신한다
-        # (_saver_action 이 status 를 즉시 반영). 서버 broadcast 가 권위값으로 확정.
-        self.app._saver_action(key)
-        self.refresh_labels()
-
-    def on_key(self, event: events.Key):
-        if event.key == "escape":
-            event.stop()
-            self.dismiss(None)
-
-
 class ModelCtxScreen(ModalScreen):
     """Claude 모델·컨텍스트 크기 변경 모달. ←→ 로 값 변경, Enter 로 적용(=활성 패널에
     '/model <이름> [컨텍스트]' 주입), Esc 취소. (clientscreens 에서 이리로 이전.)
@@ -209,7 +135,7 @@ class ModelCtxScreen(ModalScreen):
     """
     # 모델·컨텍스트 후보 — 표의 정본은 **UI 무의존 자리**(`MODEL_CHOICES`·`CTX_CHOICES`)다.
     # 화면 스펙(Tier C)도 같은 목록을 쓰는데 그것을 짓는 것은 서버라, 여기 두면 서버가
-    # 후보를 얻으려고 Textual 을 읽게 된다(pytmux-35 · `SAVER_ROWS` 와 같은 이유·같은 자리).
+    # 후보를 얻으려고 Textual 을 읽게 된다(pytmux-35).
     # 이 이름들은 `_TokenLogScreen` 도 참조하므로 별칭으로 남긴다.
     _MODELS = MODEL_CHOICES
     _CTX = CTX_CHOICES
@@ -530,7 +456,6 @@ class TokenLogScreen(ModalScreen):
         "tab_period": ("기간", "기"),
         "tab_panel": ("세션", "세"),
         "tab_usage": ("/usage", "U"),
-        "tab_saver": ("시나리오", "S"),
         "tab_limit": ("한도", "L"), "tab_warn": ("경고", "경"),
         # 동기화 P5 §7.3: 원산지 머신 뷰. 머신이 하나뿐이면 compose 가 아예 안 만든다.
         "tab_host": ("머신", "M"),
@@ -664,8 +589,9 @@ class TokenLogScreen(ModalScreen):
                 # 남고 X 가 안 보이던 버그).
                 yield Label("[x]", id="tklogclose", markup=False)  # 닫기 버튼
             # 상위 = 상호배타 **뷰 탭**(§7.1·§7.2): 같은 모양의 가로 탭 한 줄. 활성
-            # 탭만 하이라이트. 끝의 /usage·시나리오는 뷰가 아니라 **액션**이라 다른
-            # 색(.tkbbtn)으로 구분한다.
+            # 탭만 하이라이트. 끝의 /usage 는 뷰가 아니라 **액션**이라 다른
+            # 색(.tkbbtn)으로 구분한다. (옛 `시나리오` 액션 — 토큰 절감 설정 팝업 — 은
+            # pytmux-882 에서 그 팝업과 함께 걷었다.)
             # 1-4: 초기 compose 라벨도 i18n.t 로(_sync_tabs 의 resize 갱신은 이미 i18n.t
             # — 첫 페인트에서 en 사용자에게 한글이 보이던 누락 보완). 키는 등록돼 있다.
             with Horizontal(id="tktabs"):
@@ -683,8 +609,6 @@ class TokenLogScreen(ModalScreen):
                 yield Label(i18n.t("경고"), id="tab_warn", classes="tkbtab",
                             markup=False)
                 yield Label("/usage", id="tab_usage", classes="tkbbtn",
-                            markup=False)
-                yield Label(i18n.t("시나리오"), id="tab_saver", classes="tkbbtn",
                             markup=False)
             # 노트북 연결선: 활성 메인 탭이 아래 본문으로 열려 이어지게(메인 탭바와
             # 같은 모양, 사용자 요청 2026-06-18). _sync_tabs 가 탭 전환 시 refresh.
@@ -834,7 +758,7 @@ class TokenLogScreen(ModalScreen):
         return self._view   # "time" | "session"
 
     # 활성 상위 뷰 → 그 탭 Label id. 노트북 연결선(_TkTabConnector)이 활성 탭의
-    # 화면 구간을 읽어 ▀ 다리를 그릴 때 쓴다. 액션(/usage·시나리오)은 활성 개념이
+    # 화면 구간을 읽어 ▀ 다리를 그릴 때 쓴다. 액션(/usage)은 활성 개념이
     # 없어 매핑에 없다(연결선은 항상 뷰 탭 아래에 걸린다).
     _ACTIVE_TAB_WIDGET = {
         "time": "tab_period", "session": "tab_panel", "host": "tab_host",
@@ -862,7 +786,7 @@ class TokenLogScreen(ModalScreen):
             except Exception:
                 pass
         active = self._active_tab()
-        # 상위 뷰 탭 하이라이트(액션 /usage·시나리오는 상태가 없어 강조 안 함).
+        # 상위 뷰 탭 하이라이트(액션 /usage 는 상태가 없어 강조 안 함).
         for tid, name in (("tab_period", "time"),
                           ("tab_panel", "session"), ("tab_host", "host"),
                           ("tab_limit", "limit"), ("tab_warn", "warn")):
@@ -1685,7 +1609,7 @@ class TokenLogScreen(ModalScreen):
     # ── 탭 순환(pytmux-516) ───────────────────────────────────────────────────
     #
     # 띠(`#tktabs`)의 차례 그대로다 — 기간 · 세션 · 머신(둘 이상일 때만) · 한도 · 경고.
-    # 띠 끝의 `/usage`·`시나리오` 는 뷰가 아니라 **액션**이라 순환의 자리가 아니다
+    # 띠 끝의 `/usage` 는 뷰가 아니라 **액션**이라 순환의 자리가 아니다
     # (GUI 쪽 `screenspec._HUB_ACTIONS` 머리말과 같은 판단). GUI 는 띠의 자료
     # (`tabs`)에서 같은 규칙으로 이웃을 고른다(`PluginScreen::tab_neighbor`).
 
@@ -1776,9 +1700,6 @@ class TokenLogScreen(ModalScreen):
             event.stop()
             self.app.send_cmd("refresh_usage")
             self.query_one("#tklogtitle", Label).update(i18n.t("/usage 조회 중… (~수초)"))
-        elif wid == "tab_saver":
-            event.stop()
-            self.app.push_screen(ClaudeSaverScreen())
         elif wid == "tab_warn":
             event.stop()
             # 경고(장기 턴/반복/포맷) 안내 뷰 토글. 한도 뷰와 배타. 상태줄 ⚠
@@ -1858,8 +1779,9 @@ class TokenLogScreen(ModalScreen):
             if self._tree_toggle_at(row, mode):
                 await self._tree_apply(row)
             return
-        # h/d/w/m: 옛 입도 서브탭 단축키, o: 옛 정렬 토글, r: 옛 비교(대사) 탭 토글 —
-        # 모두 해당 기능 제거로 더는 동작하지 않는다. 흔한 글자라 팝업이 닫히지 않게
+        # h/d/w/m: 옛 입도 서브탭 단축키, o: 옛 정렬 토글, r: 옛 비교(대사) 탭 토글,
+        # s: 옛 시나리오(토큰 절감 설정) 팝업 — pytmux-882 — 모두 해당 기능 제거로 더는
+        # 동작하지 않는다. 흔한 글자라 팝업이 닫히지 않게
         # 소비만 하고 무동작으로 둔다(예약 — 그 외 키는 아래에서 팝업을 닫으므로
         # 머슬메모리 오타로 안 닫히게).
         if k == "o" and self._multi_host():
@@ -1871,7 +1793,7 @@ class TokenLogScreen(ModalScreen):
             self._tree_toggled.clear()
             await self._refresh()
             return
-        if k in ("h", "d", "w", "m", "o", "r"):
+        if k in ("h", "d", "w", "m", "o", "r", "s"):
             event.stop()
             return
         if k == "p":
@@ -1887,11 +1809,6 @@ class TokenLogScreen(ModalScreen):
             # 한도 상세 뷰 토글(표 자리에 /usage 막대·창Σ·계정·신선도).
             self._limit_mode = not self._limit_mode
             await self._refresh()
-            return
-        if k == "s":
-            event.stop()
-            # M18-C: 사용량 통계에서 바로 과사용 완화 시나리오 on/off 로(§9.4).
-            self.app.push_screen(ClaudeSaverScreen())
             return
         if k == "u":
             event.stop()

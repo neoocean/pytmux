@@ -61,12 +61,10 @@ async def test_golden_fixtures():
     assert claude_model(_fix("badge_1m.txt")) == "opus-4.8"
     # 실 캡처(2026-06-16 코퍼스 감사, captures/playground.local): footer 인라인 한도
     # "You've used 93% of your session limit · resets 1:40pm…". 사용률 경고라 차단
-    # (claude_limit)·전송에러(api_error)는 둘 다 False 여야 한다(#9 F1/F2 회귀 — 'limit'
-    # 단어가 차단/에러로 오판되지 않음). (그 % 를 긁던 parse_inline_limit 는 pytmux-880 에서
+    # (claude_limit)는 False 여야 한다(#9 F1/F2 회귀 — 'limit' 단어가 차단으로 오판되지 않음 ·
+    # 짝이던 전송에러 판정 `claude_api_error` 는 pytmux-882 에서 자동 재시도와 함께 걷었다). (그 % 를 긁던 parse_inline_limit 는 pytmux-880 에서
     # 걷었다 — 한도 % 의 출처는 OAuth 사용량 API 하나다.)
-    from pytmuxlib.claude.claude import claude_api_error
     assert claude_state(_fix("inline_limit.txt")) == "idle"   # footer 있음 = 차단 아님
-    assert claude_api_error(_fix("inline_limit.txt")) is False
 
 
 async def _claude_pane(srv):
@@ -85,46 +83,17 @@ class _FakePty:
         self.writes.append(data)
 
 
-async def test_user_input_cancels_armed_retry():
-    """사용자가 패널에 입력하면 무장된 전송 에러 재시도 예약이 취소된다(§5.3 선점 —
-    '계속' 중복 주입 방지). _handle_input → server_input 훅 경로를 재는 호출부 단언.
-    (종전에는 같은 경로의 **자동재개** 취소를 쟀다 — pytmux-526 에서 자동재개를 걷어,
-    그 훅이 하는 일 중 남은 재시도 취소로 같은 배선을 잰다.)"""
-    import base64
-    from pytmuxlib.model import ClientConn
-    srv, task, sock = await server_only()
-    try:
-        sess, win, p = await _claude_pane(srv)
-        p._retry_handle = srv.loop.call_later(100, lambda: None)
-        p._retry_pending = True
-        p._retry_attempts = 3
-        client = ClientConn(None)
-        client.session = sess
-        srv._handle_input(client, {"pane": p.id,
-                                   "data": base64.b64encode(b"x").decode()})
-        assert p._retry_handle is None and p._retry_pending is False
-        assert p._retry_attempts == 0
-        assert not hasattr(srv, "_cancel_resume"), "걷은 자동재개 경로가 되살아났다"
-    finally:
-        try:
-            os.unlink(srv.opts_path)
-        except OSError:
-            pass
-        await teardown(srv, task, sock)
-
-
 # ---- 설정 setter opts.json 영속 ----
 async def test_setters_persist_to_opts():
     srv, task, sock = await server_only()
     try:
         sess, win, p = await _claude_pane(srv)
-        assert srv.set_claude_turn_warn(long_sec=900, repeat=0) == (900, 0)
+        # (종전 예 `set_claude_turn_warn` — 장기 턴·반복 임계 — 는 pytmux-882 에서 걷었다.)
+        srv.set_claude_auto_yes(True)
         saved = json.load(open(srv.opts_path))
-        # claude_long_turn_sec·claude_repeat_alert 도 plugin_opts 로 이전됨(완전분리,
-        # 2026-07-07) — 코어 top-level 이 아니라 claude-code plugin_opts 에 저장된다.
-        assert saved["plugin_opts"]["claude_long_turn_sec"] == 900
-        assert saved["plugin_opts"]["claude_repeat_alert"] == 0
-        assert "claude_long_turn_sec" not in saved   # 코어 top-level 엔 없다
+        # 기능 소유 옵션은 코어 top-level 이 아니라 claude-code plugin_opts 에 저장된다.
+        assert saved["plugin_opts"]["claude_auto_yes"] is True
+        assert "claude_auto_yes" not in saved   # 코어 top-level 엔 없다
         # S5 토큰 모듈화 T3: 플러그인 소유 설정은 plugin_opts 네임스페이스에 저장된다
         # (claude-code server_opts_serialize). §7-4: deprecate 된 절대 예산
         # token_budget_* 는 더 이상 저장되지 않는다(구 키는 다음 저장에서 자연 소멸).
@@ -276,7 +245,6 @@ async def test_fmt_unknown_clears_on_static_shell_after_exit():
         srv._fg_is_claude = lambda pane: False
         p._hdr_claude = False
         p._busy_exit_miss = 0
-        p._exit_token_pending = 0
         p._was_busy = False
         assert p._feed_seq == p._scan_seq, "새 출력 없음(정적) 전제"
         srv._scan_claude(sess, win)                  # 재-feed 없이 스캔만
