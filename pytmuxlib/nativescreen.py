@@ -77,12 +77,17 @@ class _CellsFor(dict):
 #: ★ 펜 상한 4096(pytmux-920). 종전 512 는 트루컬러 빌드 로그(W2 · 펜 약 515종)에서 1 MB 마다
 #:   스무 번 넘게 통째로 비워져, 비울 때마다 글자 셀을 `_replace` 로 다시 만들었다. 4096 이면
 #:   그 출력이 한 번도 안 넘친다(실측 수치는 pytmux-920 코멘트).
-#: ★ 셀 총량 상한 `_CELL_BUDGET`. 이 캐시는 `_draw_ascii` 만 쓰므로 펜 하나에 셀이 많아야
-#:   인쇄 가능 ASCII 95개다. 펜 상한만 두면 최악이 4096 × 95 셀 ≈ 70 MB 다(CPython 3.13 ·
-#:   셀 `Char` 144 B · 95칸 dict 3.3 KB → 펜당 약 17 KB). 그래서 셀 수도 센다:
-#:   65536 셀 × (144 B + dict 칸 약 35 B) ≈ 12 MB → **최악 약 13 MB**(tracemalloc 실측
-#:   최고점 12.6 MB · 상한 없이 4096 펜이면 73 MB · 종전 512 펜 상한의 최악 9.4 MB).
+#: ★ 셀 총량 상한 `_CELL_BUDGET`. 펜 상한만 두면 펜마다 글자 종류가 늘 때 메모리가 펜 상한 ×
+#:   글자 종류만큼 자란다(ASCII 만 들던 시절에도 4096 × 95 셀 ≈ 70 MB · CPython 3.13 · 셀
+#:   `Char` 144 B). 그래서 셀 수도 센다: 65536 셀 × (144 B + dict 칸 약 35 B) ≈ 12 MB(ASCII ·
+#:   tracemalloc 최고점 12.6 MB). 비ASCII 셀은 글자열(한 글자 str 약 76 B)을 하나 더 쥐어
+#:   최악이 약 15 MB 다(아래 pytmux-894 ⓪ · tracemalloc 최고점 15.2 MB — 4096 펜 × 한글).
 #:   트루컬러 W2 는 펜 514 · 셀 약 7200 개라 두 상한 어느 쪽에도 안 닿는다.
+#: ★ `_draw_chars`(넓은 글자·비ASCII·IRM·DECAWM 꺼짐)도 이 캐시를 쓴다(pytmux-894 ⓪). 종전엔
+#:   글자마다 `_replace` 로 새 셀을 만들어 한글 한 줄(35자)이 셀 70개 + 글자열 35개를 새로 쥐었다
+#:   — 스크롤백 10만 행에서 행당 14.8 KB(ASCII 줄의 5.7배). 셀은 불변(NamedTuple · 고치는 길은
+#:   전부 `_replace` 로 새 셀을 만들어 칸에 다시 넣는다 — `_attach_to_base` 도 그렇다)이라 같은
+#:   값의 셀을 여러 칸이 나눠 쥐어도 한 칸을 고치는 일이 다른 칸에 번지지 않는다.
 #: 정책이 «통째로 비우기» 인 까닭: 적중 길이 `dict.get` 하나로 남는다(LRU 는 적중마다
 #:   `move_to_end` 를 더 낸다). 작업 집합이 상한보다 크면 어느 정책이든 거의 다 놓친다 —
 #:   그때 비우기의 값은 상한 번 삽입마다 한 번의 해제라 상각 O(1) 이다(pytmux-920 실측 표).
@@ -591,6 +596,9 @@ class _NativeBase:
 
     def _draw_chars(self, data: str) -> None:
         """글자당 그리기(넓은 글자·군집·결합 문자·IRM·DECAWM 꺼짐까지 다 다룬다)."""
+        # 셀은 펜별 캐시에서 집는다(pytmux-894 ⓪ — `_CELL_CACHE` 머리말). 이 루프 안에서는
+        # 펜(`cursor.attrs`)이 안 바뀌므로 한 번만 찾는다(캐시가 도중에 비워져도 이 dict 는 쓸 수 있다).
+        cell = _cells_for(self.cursor.attrs).__getitem__
         for char in data:
             char_width = _wcwidth(char)
             # ★ **군집이 이어지면 앞 셀에 붙이고 칸을 안 쓴다**(pytmux-407 ⓐ · 사람이
@@ -620,14 +628,13 @@ class _NativeBase:
             line = self.buffer[self.cursor.y]
             if char_width == 1:
                 self._break_wide_pair(line, self.cursor.x)
-                line[self.cursor.x] = self.cursor.attrs._replace(data=char)
+                line[self.cursor.x] = cell(char)
             elif char_width == 2:
                 self._break_wide_pair(line, self.cursor.x)
                 self._break_wide_pair(line, self.cursor.x + 1)
-                line[self.cursor.x] = self.cursor.attrs._replace(data=char)
+                line[self.cursor.x] = cell(char)
                 if self.cursor.x + 1 < self.columns:
-                    line[self.cursor.x + 1] = \
-                        self.cursor.attrs._replace(data="")
+                    line[self.cursor.x + 1] = cell("")
             elif char_width == 0 and _attaches_to_previous(char):
                 # ⛔ `cursor.x - 1` 을 직접 잡지 않는다 — 넓은 글자 뒤의 **연속 셀**을
                 #    덮어써 격자가 그 자리를 더는 「뒤칸」으로 못 읽는다(`_base_cell`).
