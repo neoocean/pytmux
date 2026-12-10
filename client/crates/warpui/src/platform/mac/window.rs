@@ -612,6 +612,15 @@ impl Window {
                 return Err(anyhow!("WarpWindow returned nil from initializer"));
             };
 
+            // pytmux 추가(PROVENANCE §1 · pytmux-915): 상류는 `options.title` 을 NSWindow 에 한 번도
+            // 안 걸어, 제목 줄을 숨긴 창이 창 메뉴·Mission Control·손쉬운 사용에 **이름 없는 창**으로
+            // 떴다(맥 실기 pytmux-907 — AXTitle 이 빈 글). 숨긴 제목 줄에는 안 그려진다
+            // (`titleVisibility` · window.m).
+            if let Some(title) = options.title.as_deref() {
+                // SAFETY: `set_window_title` is a hand-written Objective-C helper (window.m).
+                unsafe { set_window_title(native_window_ref, &NSString::from_str(title)) };
+            }
+
             if options.fullscreen_state == FullscreenState::Fullscreen {
                 // Instead of directly calling toggleFullScreen, we call a wrapper method that
                 // ensures MacOS window animations don't overlap.

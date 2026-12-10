@@ -939,6 +939,26 @@ mod tests {
         assert_eq!(production.matches("set_menu_bar_builder(").count(), 1);
     }
 
+    /// ★ pytmux-915 — 첫 창에 준 제목(`window_options().title`)이 맥 NSWindow 에 실제로 걸린다.
+    /// 상류 맥 백엔드는 그 값을 안 읽어 창이 이름 없이 떴다(맥 실기 pytmux-907 · AXTitle 빈 글).
+    /// 그 줄은 맥에서만 컴파일되므로 **상류 소스의 글**을 잰다(재임포트 오라클 · PROVENANCE §1).
+    #[test]
+    fn the_mac_backend_applies_the_window_title() {
+        assert_eq!(window_options().title.as_deref(), Some("pytmux"));
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../warpui/src/platform/mac/window.rs");
+        let src = std::fs::read_to_string(path).expect("mac/window.rs 를 못 읽었다").replace("\r\n", "\n");
+        let open = src
+            .split("    pub fn open(\n")
+            .nth(1)
+            .and_then(|rest| rest.split("\n    pub fn open_url(").next())
+            .expect("Window::open 몸을 못 찾았다");
+        assert!(
+            open.contains("if let Some(title) = options.title.as_deref() {")
+                && open.contains("set_window_title(native_window_ref, &NSString::from_str(title))"),
+            "맥 Window::open 이 options.title 을 안 건다 — PROVENANCE §1 pytmux-915 를 다시 적용할 것"
+        );
+    }
+
     #[test]
     fn the_close_path_consults_the_window_count() {
         // pytmux-794 S2 — OS 닫기 요청은 퀵 판정 다음에 **다중 창 판정**을 묻는다(창 수를 보는
