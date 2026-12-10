@@ -1965,6 +1965,11 @@ def build_client_app(sock_path: str, config: dict | None = None,
             elif t == "claude_exact":
                 # 정확 채널 회신(pytmux-857 · `promptreplace.EXACT_MSG`) — 기다리던 요청일 때만 쓴다.
                 self._exact_reply(msg)
+            elif t == "prompt_edit":
+                # 직접 편집 회신(pytmux-855 · `claude/promptedit.py` REPLY) — 어긋나 멈췄으면 기대 글을
+                # 그 패널의 작성창 초안으로(다음 esc Ins 의 시드). 알림은 서버가 따로 보낸다.
+                from .clientfeatures import prompt_edit_reply
+                prompt_edit_reply(self, msg)
             elif t == "search_results":
                 if self._want_search_all:
                     self._want_search_all = False

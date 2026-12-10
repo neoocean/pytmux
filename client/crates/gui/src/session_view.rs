@@ -1038,6 +1038,10 @@ pub struct SessionView {
     /// 지금 떠 있는 작성창이 정확 채널로 연 것이면 `(패널, 읽은 글)` — 적용이 그 길로 쓴다(정본
     /// `_open_compose_now` 의 `exact`). 긁기 시드로 열었으면 `None`.
     compose_exact: Option<(i64, String)>,
+    /// 직접 편집이 어긋나 멈춘 패널의 **기대 글**(pytmux-855 ③ · 서버 회신 `prompt_edit` 의 `draft`) —
+    /// 다음 작성창(esc Ins)이 그 패널에서 열리면 화면 긁기보다 앞서는 시드다(정본 `_compose_draft_force`).
+    /// 한 번 쓰면 걷는다.
+    prompt_edit_draft: Option<(i64, String)>,
     /// 기동 때 **글꼴을 재서** 얻은 모호폭(`ambiguous-width auto` 의 값 · pytmux-578). 정본
     /// `_ambig_auto_wide` 와 같은 자리 — 런타임 `set ambiguous-width auto` 는 다시 재지 않고 이 값을 쓴다.
     ambig_auto_wide: bool,
@@ -1487,6 +1491,7 @@ impl SessionView {
             exact_seq: 0,
             exact_wait: None,
             compose_exact: None,
+            prompt_edit_draft: None,
             ambig_auto_wide: false,
             ambig_wide,
             hello_since: std::time::Instant::now(),
@@ -2741,11 +2746,82 @@ impl SessionView {
         if self.prompt_sel_enabled() && proto::prompt_sel::motion_for(key, mods, &mode, true).is_some() {
             return;
         }
+        // 선택 편집 키(지우기·잘라내기·대체 글자 — pytmux-855)는 선택을 쓴다(정본 `client_is_edit_key`).
+        // 백틱은 esc 모드의 다른 입구라 편집까지 못 간다 — 정본과 같이 선택을 푼다.
+        if key != Key::Char('`')
+            && self.prompt_edit_enabled()
+            && proto::prompt_sel::edit_op_for(key, mods, true, false).is_some()
+        {
+            return;
+        }
         self.pending.push(Outgoing::Command(Command::PromptSel {
             pane,
             motion: "clear".to_owned(),
             fallback: None,
         }));
+    }
+
+    /// 직접 편집(pytmux-855)이 켜졌나 — 설정 `claude-edit-select on`(copy 는 고르고 복사만) + 서버가 편집
+    /// action 을 안다(정본 `promptedit.edit_enabled`).
+    fn prompt_edit_enabled(&self) -> bool {
+        base::config::claude_edit_select_value(&self.config.claude_edit_select) == "on"
+            && self.state.server_knows(proto::prompt_sel::EDIT_ACTION)
+    }
+
+    /// 그 패널을 직접 편집으로 «되돌릴 수 있나»(layout `pundo`).
+    fn prompt_edit_undo_ready(&self, pane: i64) -> bool {
+        self.state
+            .layout()
+            .and_then(|l| l.panes.iter().find(|p| p.id == pane))
+            .is_some_and(|p| p.pundo)
+    }
+
+    /// 정본 `promptedit.client_key` — 선택이 있을 때 Backspace·Delete·Ctrl+X·글자, 되돌릴 수 있을 때 Ctrl+Z 는
+    /// 서버 편집 엔진의 연산(`prompt_edit_op`)이다. 보냈으면 `true`(키를 먹었다).
+    fn prompt_edit_key(&mut self, key: Key, mods: Mods, fallback: &[u8]) -> bool {
+        let Some(pane) = self.prompt_sel_target() else {
+            return false;
+        };
+        if !self.prompt_edit_enabled() {
+            return false;
+        }
+        let selecting = self.prompt_sel_active(pane);
+        let undo_ready = self.prompt_edit_undo_ready(pane);
+        let Some(op) = proto::prompt_sel::edit_op_for(key, mods, selecting, undo_ready) else {
+            return false;
+        };
+        let text = (op == "replace").then(|| proto::prompt_sel::typed_text(key, mods)).flatten();
+        self.push_prompt_edit(pane, op, text, fallback);
+        true
+    }
+
+    /// 연산 하나를 싣는다. 잘라내기는 종전 바이트가 없다(선택 없는 Ctrl+X 는 애초에 연산이 안 된다) — 서버가
+    /// 선택 글을 `selection` 으로 돌려주면 복사 길이 받는다.
+    fn push_prompt_edit(&mut self, pane: i64, op: String, text: Option<String>, fallback: &[u8]) {
+        let fallback = if op == "cut" {
+            self.copy_geom = None; // 프롬프트 글은 앱이 접은 줄바꿈이 없다(정본 `_copy_unwrap_geom = (0, 0)`)
+            None
+        } else {
+            Some(proto::prompt_sel::fallback_b64(fallback))
+        };
+        self.prompt_verify = None; // 패널로 갈 수도 있는 키다(거절 → fallback)
+        self.pending.push(Outgoing::Command(Command::PromptEditOp { pane, op, text, fallback }));
+    }
+
+    /// IME 확정 글자(`handle_typed`)가 선택을 대체하나(pytmux-855 «한글은 첫 확정 글자가 대체 시작»).
+    /// 정본은 확정 글자도 키 이벤트로 받아 `client_key` 를 지난다 — 여기서 같은 연산을 낸다.
+    fn prompt_edit_typed(&mut self, text: &str) -> bool {
+        let Some(pane) = self.prompt_sel_target() else {
+            return false;
+        };
+        if text.is_empty() || !self.prompt_sel_active(pane) || !self.prompt_edit_enabled() {
+            return false;
+        }
+        if text.chars().any(char::is_control) {
+            return false;
+        }
+        self.push_prompt_edit(pane, "replace".to_owned(), Some(text.to_owned()), text.as_bytes());
+        true
     }
 
     /// 정본 `promptsel.client_key` — 선택 걸음이면 `prompt_sel` 을 보내고 `true`(키를 먹었다).
@@ -2760,7 +2836,8 @@ impl SessionView {
         let selecting = self.prompt_sel_active(pane);
         let mode = base::config::claude_edit_ctrl_a_value(&self.config.claude_edit_ctrl_a);
         let Some(motion) = proto::prompt_sel::motion_for(key, mods, &mode, selecting) else {
-            return false;
+            // 걸음이 아니면 직접 편집 연산일 수 있다(pytmux-855 · 정본 `clientfeatures.prompt_sel_key`).
+            return self.prompt_edit_key(key, mods, fallback);
         };
         if motion == "copy" {
             // 프롬프트 글은 앱이 접은 줄바꿈이 없다 — 회신을 펴지 않는다(정본 `_copy_unwrap_geom = (0, 0)`).
@@ -3671,6 +3748,11 @@ impl SessionView {
                 // 같은 규칙이다. 종전에는 pane 없는 `input` 이 뒤 활성 패널로 갔다(pytmux-640).
                 // 한/영 자동 전환(pytmux-869): 확정분도 낱말 버퍼에 먹인다(덩어리에 스페이스가 끼면
                 // 거기서 가른다 — 시나리오 §8.1). 꺼져 있거나 팝업이면 false — 종전 그대로(I5).
+                // 직접 편집(pytmux-855): 선택이 선 채 확정된 글자는 선택을 대체한다(정본은 확정 글자도
+                // 키 이벤트로 받아 `client_key` 를 지난다). 팝업이면 `prompt_sel_target` 이 없다.
+                if self.prompt_edit_typed(text) {
+                    return true;
+                }
                 if self.autoswitch_typed(text) {
                     return true;
                 }
@@ -7021,6 +7103,15 @@ impl SessionView {
                     // (`debug_stats` 와 같은 결). 기다리던 요청이 아니면 버린다.
                     ServerMessage::ClaudeExact(reply) => {
                         dirty |= self.on_claude_exact(Some(reply));
+                    }
+                    // 직접 편집 회신(pytmux-855) — 어긋나 멈췄으면 기대 글을 그 패널의 작성창 시드로
+                    // 쥔다(정본 `promptedit.client_reply`). 알림은 서버가 따로 보낸다.
+                    ServerMessage::PromptEdit(reply) => {
+                        if reply.result == "draft"
+                            && let (Some(pane), Some(text)) = (reply.pane, reply.text)
+                        {
+                            self.prompt_edit_draft = Some((pane, text));
+                        }
                     }
                     // `debug-stats` 판의 서버 절반(pytmux-382) — 화면 상태가 아니라 **이 뷰가
                     // 물은 것의 답**이라 상태 누적기 밖에서 받는다(위 트랜스크립트와 같은 결).
@@ -11704,9 +11795,18 @@ impl SessionView {
     /// 작성창을 지금 연다 — `exact` 가 있으면 그 글이 시드이고 적용이 정확 채널로 간다(정본
     /// `_open_compose_now`). 없으면 종전 긁기 시드(빈 글이면 초안 — `Screens::open_compose`).
     fn open_compose_now(&mut self, exact: Option<(i64, String)>) {
+        let active = self.state.tabs().active_pane;
         let seed = match &exact {
             Some((_, text)) => text.clone(),
-            None => self.current_prompt_text(),
+            // 직접 편집이 어긋나 멈춘 패널(pytmux-855 ③) — 화면의 글은 못 믿으니 서버가 보낸 기대 글이
+            // 앞선다(정확 채널이 읽은 버퍼는 그보다도 앞선다 · 정본 `_open_compose_now` 의 같은 차례).
+            None => match self.prompt_edit_draft.take() {
+                Some((pane, text)) if Some(pane) == active => text,
+                other => {
+                    self.prompt_edit_draft = other;
+                    self.current_prompt_text()
+                }
+            },
         };
         self.compose_exact = exact;
         self.screens.open_compose(&seed);

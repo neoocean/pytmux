@@ -2804,6 +2804,10 @@ class ServerIOMixin:
             except OSError:
                 pass
             return
+        # 직접 편집 입력 게이트(pytmux-855): 그 패널에서 선택 편집이 도는 동안 온 입력은 세워 두었다가
+        # 검증 뒤 **온 차례 그대로** 이 길로 다시 보낸다(상한 `promptedit.GATE_CAP`).
+        if featurecalls_io.server_input_held(self, client, p, msg):
+            return
         # 입력 재작성(`featurecalls_io.server_input_filter` · pytmux-679): exitbang 이 이 입력을
         # 바꾸거나(빈 바이트면 삼킴) 그대로 둔다 — Claude 패널의 `exit!`+Enter 를 입력칸
         # 지우기로 바꾸고 종료를 예약한다. 파이썬·Rust 클라가 같은 `input` 프레임으로 여기를

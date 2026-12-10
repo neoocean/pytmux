@@ -1849,3 +1849,98 @@ def test_t4_pilot_launches_the_fake_with_its_state_file():
     assert "at-end" in names and "mid-line" in names, "대조군과 실험군이 둘 다 있어야 한다"
     assert "upper-line" in names, "두 줄 입력의 첫 줄 커서(실측 §2.1 의 모양)가 있어야 한다"
     assert pilot._key_names("a\nb ") == ["a", "shift+enter", "b", "space"]
+
+
+# ── T4 직접 편집(pytmux-855) ──────────────────────────────────────────────────
+def _t4e():
+    from qa.scenarios import t4_fake_claude_edit
+    return t4_fake_claude_edit
+
+
+def test_fake_claude_backspace_fault_knob():
+    """`--bs-fault` — few 는 K 번째 Backspace 를 삼키고 many 는 두 글자를 지운다(복구 길의 재료)."""
+    f = _fake()
+    ed = f.run_keys("hello world" + "\x7f" * 5, f.Faults(bs_fault=("many", 5)))
+    assert (ed.text, ed.bs_faulted) == ("hello", 1), ed.text
+    ed = f.run_keys("hello world" + "\x7f" * 5, f.Faults(bs_fault=("few", 2)))
+    assert (ed.text, ed.bs_faulted) == ("hello w", 1), ed.text
+    assert f.parse_bs_fault("many:5") == ("many", 5) and f.parse_bs_fault("") == ()
+    for bad in ("lots:1", "few:0", "few"):
+        try:
+            f.parse_bs_fault(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"모양이 틀린 결함 {bad!r} 를 조용히 받았다")
+
+
+def _edit_report(mangle=None):
+    """판정이 받는 리포트 — 사례마다 «잘 된» 기록. `mangle(case, rec)` 이 결함을 심는다."""
+    recs = []
+    for c in _t4e().CASES:
+        branch = ["bulk"] + ([c.branch] if c.branch != "bulk" else [])
+        rec = {"name": c.name, "ready": True, "reply": {"result": "ok", "branch": branch},
+               "truth_after": {"buffer": c.expected, "cursor": len(c.expected),
+                               "bs_faulted": 1 if c.fault else 0, "bs_seen": 5, "log": []}}
+        if mangle:
+            mangle(c, rec)
+        recs.append(rec)
+    return {"ok": True, "cases": recs}
+
+
+def _judge_t4e(report):
+    ctx = _RecCtx(scenario=_t4e().NAME)
+    if _t4e().judge_launch(ctx, report):
+        _t4e().judge(ctx, report)
+    return ctx
+
+
+def test_t4_edit_is_quiet_when_every_case_lands():
+    ctx = _judge_t4e(_edit_report())
+    assert ctx.findings == [] and ctx.skips == [], (ctx.findings, ctx.skips)
+
+
+def test_t4_edit_closed_loop_oracle_bites_on_one_char_too_many():
+    """«검증 호출을 빼면» 의 모양 — 마지막 Backspace 가 두 글자를 지웠는데 아무도 되넣지 않았다."""
+    def mangle(c, rec):
+        if c.name == "delete-many":
+            rec["truth_after"]["buffer"] = "hello"
+            rec["reply"]["branch"] = ["bulk"]
+    ctx = _judge_t4e(_edit_report(mangle))
+    assert [(o, k) for o, _s, k, _a in ctx.findings] == [("pedit/closed_loop", "delete-many")], \
+        ctx.findings
+
+
+def test_t4_edit_branch_oracle_bites_when_recovery_was_not_walked():
+    def mangle(c, rec):
+        if c.name == "delete-few":
+            rec["reply"]["branch"] = ["bulk"]
+    ctx = _judge_t4e(_edit_report(mangle))
+    assert [(o, k) for o, _s, k, _a in ctx.findings] == [("pedit/recovery_branch", "delete-few")]
+
+
+def test_t4_edit_a_fault_that_did_not_fire_is_unverified_not_green():
+    def mangle(c, rec):
+        if c.name == "replace-many":
+            rec["truth_after"]["bs_faulted"] = 0
+    ctx = _judge_t4e(_edit_report(mangle))
+    assert ctx.findings == [] and [n for n, _r in ctx.skips] == ["edit-replace-many"], ctx.skips
+
+
+def test_t4_edit_run_wires_the_edit_mode_and_every_step():
+    calls = []
+
+    class Drv(_FakeDriver):
+        def drive_fake_claude(self, state, out, timeout=None, mode="compose"):
+            calls.append((os.path.basename(state), mode))
+            return self.report
+
+    with tempfile.TemporaryDirectory() as d:
+        ctx = _GuiCtx(Drv(_edit_report(lambda c, r: r["truth_after"].update(buffer="x"))), d)
+        ctx.scenario = _t4e().NAME
+        ctx.home = d
+        _t4e().run(ctx)
+    assert calls == [("fake-claude-edit", "edit")], calls
+    assert len(ctx.findings) == len(_t4e().CASES), ctx.findings
+    names = [c.name for c in _t4e().CASES]
+    assert {"delete", "delete-few", "delete-many", "replace", "replace-many"} <= set(names)
+    assert {c.fault.split(":")[0] for c in _t4e().CASES if c.fault} == {"few", "many"}

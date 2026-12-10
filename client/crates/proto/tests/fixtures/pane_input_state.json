@@ -11,7 +11,8 @@
  },
  "server_caps": {
   "actions": [
-   "prompt_sel"
+   "prompt_sel",
+   "prompt_edit_op"
   ],
   "caps": [
    "prompt_edit"
@@ -39,6 +40,7 @@
      5
     ]
    ],
+   "pundo": false,
    "engine": null
   },
   "idle": {
@@ -56,6 +58,7 @@
     3
    ],
    "psel": null,
+   "pundo": false,
    "engine": "select"
   },
   "lossy": {
@@ -73,6 +76,7 @@
     3
    ],
    "psel": null,
+   "pundo": false,
    "engine": "refused:placeholder"
   },
   "vim": {
@@ -90,7 +94,26 @@
     3
    ],
    "psel": null,
+   "pundo": false,
    "engine": "refused:vim"
+  },
+  "edited": {
+   "label": "claude-prompt/되돌릴 수 있음",
+   "lines": [
+    "● 이전 대답",
+    "",
+    "────────────────────────────────────────",
+    "❯ fix teh bug",
+    "────────────────────────────────────────",
+    "  ⏵⏵ auto mode on (shift+tab to cycle)"
+   ],
+   "cursor": [
+    13,
+    3
+   ],
+   "psel": null,
+   "pundo": true,
+   "engine": "select"
   }
  },
  "keys": [
@@ -279,7 +302,18 @@
     "shift": false
    },
    "chars": "",
-   "why": "지우기"
+   "why": "지우기(선택이 있으면 선택 삭제 · pytmux-855)"
+  },
+  {
+   "key": "delete",
+   "keystroke": {
+    "key": "delete",
+    "ctrl": false,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "앞 지우기(선택이 있으면 선택 삭제 · pytmux-855)"
   },
   {
    "key": "tab",
@@ -312,7 +346,18 @@
     "shift": false
    },
    "chars": "",
-   "why": "잘라내기 자리(M1 에서는 선택 문법 밖)"
+   "why": "선택이 있으면 잘라내기(pytmux-855) · 없으면 ^X"
+  },
+  {
+   "key": "ctrl+z",
+   "keystroke": {
+    "key": "z",
+    "ctrl": true,
+    "alt": false,
+    "shift": false
+   },
+   "chars": "",
+   "why": "직접 편집 되돌리기(`pundo` 가 설 때만 · pytmux-855)"
   },
   {
    "key": "ctrl+v",
@@ -501,16 +546,14 @@
    "state": "selecting",
    "key": "x",
    "effects": [
-    "clear",
-    "pane:78"
+    "edit:replace/78"
    ]
   },
   {
    "state": "selecting",
    "key": "한",
    "effects": [
-    "clear",
-    "pane:ed959c"
+    "edit:replace/ed959c"
    ]
   },
   {
@@ -525,8 +568,14 @@
    "state": "selecting",
    "key": "backspace",
    "effects": [
-    "clear",
-    "pane:7f"
+    "edit:delete/7f"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "delete",
+   "effects": [
+    "edit:delete/1b5b337e"
    ]
   },
   {
@@ -548,8 +597,15 @@
    "state": "selecting",
    "key": "ctrl+x",
    "effects": [
+    "edit:cut"
+   ]
+  },
+  {
+   "state": "selecting",
+   "key": "ctrl+z",
+   "effects": [
     "clear",
-    "pane:18"
+    "pane:1a"
    ]
   },
   {
@@ -723,6 +779,13 @@
   },
   {
    "state": "idle",
+   "key": "delete",
+   "effects": [
+    "pane:1b5b337e"
+   ]
+  },
+  {
+   "state": "idle",
    "key": "tab",
    "effects": [
     "pane:09"
@@ -740,6 +803,13 @@
    "key": "ctrl+x",
    "effects": [
     "pane:18"
+   ]
+  },
+  {
+   "state": "idle",
+   "key": "ctrl+z",
+   "effects": [
+    "pane:1a"
    ]
   },
   {
@@ -912,6 +982,13 @@
   },
   {
    "state": "lossy",
+   "key": "delete",
+   "effects": [
+    "pane:1b5b337e"
+   ]
+  },
+  {
+   "state": "lossy",
    "key": "tab",
    "effects": [
     "pane:09"
@@ -929,6 +1006,13 @@
    "key": "ctrl+x",
    "effects": [
     "pane:18"
+   ]
+  },
+  {
+   "state": "lossy",
+   "key": "ctrl+z",
+   "effects": [
+    "pane:1a"
    ]
   },
   {
@@ -1101,6 +1185,13 @@
   },
   {
    "state": "vim",
+   "key": "delete",
+   "effects": [
+    "pane:1b5b337e"
+   ]
+  },
+  {
+   "state": "vim",
    "key": "tab",
    "effects": [
     "pane:09"
@@ -1118,6 +1209,13 @@
    "key": "ctrl+x",
    "effects": [
     "pane:18"
+   ]
+  },
+  {
+   "state": "vim",
+   "key": "ctrl+z",
+   "effects": [
+    "pane:1a"
    ]
   },
   {
@@ -1164,6 +1262,209 @@
   },
   {
    "state": "vim",
+   "key": "ctrl+shift+home",
+   "effects": [
+    "sel:start/1b5b313b3648"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "escape",
+   "effects": [
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "grave_accent",
+   "effects": [
+    "mode:esc"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "left",
+   "effects": [
+    "pane:1b5b44"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "right",
+   "effects": [
+    "pane:1b5b43"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "up",
+   "effects": [
+    "pane:1b5b41"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "down",
+   "effects": [
+    "pane:1b5b42"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "home",
+   "effects": [
+    "pane:01"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "f10",
+   "effects": [
+    "screen:menu"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "f12",
+   "effects": [
+    "screen:command"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "f5",
+   "effects": [
+    "pane:1b5b31357e"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "ctrl+b",
+   "effects": [
+    "mode:prefix"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "alt+1",
+   "effects": [
+    "cmd:select_window"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "alt+9",
+   "effects": [
+    "blink"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "x",
+   "effects": [
+    "pane:78"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "한",
+   "effects": [
+    "pane:ed959c"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "enter",
+   "effects": [
+    "pane:0d"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "backspace",
+   "effects": [
+    "pane:7f"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "delete",
+   "effects": [
+    "pane:1b5b337e"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "tab",
+   "effects": [
+    "pane:09"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "ctrl+c",
+   "effects": [
+    "pane:03"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "ctrl+x",
+   "effects": [
+    "pane:18"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "ctrl+z",
+   "effects": [
+    "edit:undo/1a"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "ctrl+v",
+   "effects": [
+    "cmd:paste"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "ctrl+a",
+   "effects": [
+    "sel:select_all/01"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "shift+left",
+   "effects": [
+    "sel:left/1b5b313b3244"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "shift+up",
+   "effects": [
+    "sel:up/1b5b313b3241"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "ctrl+shift+right",
+   "effects": [
+    "sel:word_right/1b5b313b3643"
+   ]
+  },
+  {
+   "state": "edited",
+   "key": "shift+end",
+   "effects": [
+    "sel:line_end/1b5b313b3246"
+   ]
+  },
+  {
+   "state": "edited",
    "key": "ctrl+shift+home",
    "effects": [
     "sel:start/1b5b313b3648"

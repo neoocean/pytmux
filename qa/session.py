@@ -409,7 +409,8 @@ class Session:
             said=(int(m.group("w")), int(m.group("h"))) if m else None)
 
     # ── 가짜 Claude 입력기 (T4 · pytmux/pytmux-856) ───────────────────────────
-    def drive_fake_claude(self, state: str, out: str, timeout: float = 240.0) -> dict:
+    def drive_fake_claude(self, state: str, out: str, timeout: float = 240.0,
+                          mode: str = "compose") -> dict:
         """정본 클라로 가짜 Claude 입력기를 운전하고 관측 리포트를 돌려준다.
 
         ★ 운전수(`qa/fake_claude_pilot.py`)는 **자식 프로세스**다 — Textual 앱을 이
@@ -422,6 +423,8 @@ class Session:
         argv = [self.python, os.path.join(ROOT, "qa", "fake_claude_pilot.py"),
                 "--endpoint", endpoint, "--state", state, "--out", out,
                 "--cols", str(self.cols), "--rows", str(self.rows)]
+        if mode != "compose":
+            argv += ["--mode", mode]          # 직접 편집 폐루프(pytmux-855 · T4-fake-claude-direct-edit)
         env = dict(os.environ, PYTMUX_HOME=self.slot.home)
         p = subprocess.Popen(argv, cwd=ROOT, env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)

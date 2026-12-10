@@ -496,6 +496,12 @@ class _CommandMixin:
             current = self._current_prompt_text(active)
         seed = initial if initial is not None else (
             current if current else getattr(self, "_compose_draft", ""))
+        # 직접 편집이 어긋나 멈춘 패널(pytmux-855 ③) — 화면의 글은 믿을 수 없으니 서버가 보낸 **기대 글**이
+        # 지금 글보다 앞선다(정확 채널이 읽은 버퍼는 그보다도 앞선다). 한 번 쓰면 걷는다.
+        force = getattr(self, "_compose_draft_force", None)
+        if initial is None and exact is None and force and force[0] == active:
+            seed = force[1]
+            self._compose_draft_force = None
 
         def done(result):
             if not result:        # 방어(정상 경로는 (text, injected) 튜플)

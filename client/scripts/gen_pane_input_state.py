@@ -7,7 +7,7 @@
 입력 상태**다 — Claude 프롬프트에 직접 선택(pytmux-853)이 서 있는 동안 선택 문법 밖의 키가
 「선택 해제 + 평소 길」로 가는지, 선택 문법의 키가 「선택 연산」으로 가는지.
 
-상태 넷(행 = 상태 × 키):
+상태 다섯(행 = 상태 × 키):
 
 | 상태 | 무엇 |
 |---|---|
@@ -15,6 +15,7 @@
 | `idle` | `claude-prompt/선택 없음` — 같은 화면, `psel` 없음 |
 | `lossy` | `claude-prompt/선택 흉내 꺼짐(lossy)` — 붙여넣기 자리표시자가 박스에 있다 |
 | `vim` | `claude-prompt/선택 흉내 꺼짐(vim)` — 화면 아래에 `-- INSERT --` |
+| `edited` | `claude-prompt/되돌릴 수 있음` — 직접 편집(pytmux-855) 뒤 layout `pundo` 가 섰다 · `psel` 없음 |
 
 # 어떻게 재나 (서버 없이 · 앱을 띄우지 않고)
 
@@ -28,6 +29,8 @@ paste_os_clipboard · 탭 깜빡임)만 기록기로 갈아 끼운다 — 그 �
 
 - `clear` — `prompt_sel {motion: clear}` (선택 해제)
 - `sel:<걸음>` · `sel:<걸음>/<fallback 16진>` — 선택 걸음(거절되면 서버가 fallback 을 패널에 쓴다)
+- `edit:<연산>` · `edit:<연산>/<fallback 16진>` — 직접 편집 연산(pytmux-855 · `prompt_edit_op` — delete ·
+  cut · replace · undo). 대체의 글자는 fallback 과 같은 바이트라 따로 안 적는다
 - `pane:<16진>` — 패널로 간 바이트
 - `cmd:<action>` — 그 밖의 명령(탭 전환 `select_window` · 붙여넣기 `paste` …)
 - 화면 쪽(와이어 뒤에 붙인다): `mode:esc` · `mode:prefix` · `screen:menu` · `screen:command` · `blink`
@@ -69,12 +72,13 @@ SCREENS = {
     "vim": (["● 이전 대답", "", RULE, "❯\xa0fix teh bug", RULE, "  -- INSERT --"], (13, 3)),
 }
 
-#: 상태 → (이름표, 화면, psel).
+#: 상태 → (이름표, 화면, psel, pundo).
 STATES = {
-    "selecting": ("claude-prompt/선택 있음", "plain", PSEL),
-    "idle": ("claude-prompt/선택 없음", "plain", None),
-    "lossy": ("claude-prompt/선택 흉내 꺼짐(lossy)", "lossy", None),
-    "vim": ("claude-prompt/선택 흉내 꺼짐(vim)", "vim", None),
+    "selecting": ("claude-prompt/선택 있음", "plain", PSEL, False),
+    "idle": ("claude-prompt/선택 없음", "plain", None, False),
+    "lossy": ("claude-prompt/선택 흉내 꺼짐(lossy)", "lossy", None, False),
+    "vim": ("claude-prompt/선택 흉내 꺼짐(vim)", "vim", None, False),
+    "edited": ("claude-prompt/되돌릴 수 있음", "plain", None, True),
 }
 
 #: 누를 키 — (정본 키 이름, 정본 글자, GUI 창 키(상류 `Keystroke`), 그 키가 낸 글자, 왜 넣었나).
@@ -100,10 +104,12 @@ KEYS = [
     ("x", "x", _ks("x"), "x", "글자"),
     ("한", "한", _ks("한"), "한", "한글 글자"),
     ("enter", "\r", _ks("enter"), "", "제출"),
-    ("backspace", "\x7f", _ks("backspace"), "", "지우기"),
+    ("backspace", "\x7f", _ks("backspace"), "", "지우기(선택이 있으면 선택 삭제 · pytmux-855)"),
+    ("delete", None, _ks("delete"), "", "앞 지우기(선택이 있으면 선택 삭제 · pytmux-855)"),
     ("tab", "\t", _ks("tab"), "", "탭 키"),
     ("ctrl+c", "\x03", _ks("c", ctrl=True), "", "선택이 있으면 복사 · 없으면 ^C"),
-    ("ctrl+x", "\x18", _ks("x", ctrl=True), "", "잘라내기 자리(M1 에서는 선택 문법 밖)"),
+    ("ctrl+x", "\x18", _ks("x", ctrl=True), "", "선택이 있으면 잘라내기(pytmux-855) · 없으면 ^X"),
+    ("ctrl+z", "\x1a", _ks("z", ctrl=True), "", "직접 편집 되돌리기(`pundo` 가 설 때만 · pytmux-855)"),
     ("ctrl+v", "\x16", _ks("v", ctrl=True), "", "붙여넣기(크롬 키)"),
     ("ctrl+a", "\x01", _ks("a", ctrl=True), "", "전체 선택(기본 select-all)"),
     ("shift+left", None, _ks("left", shift=True), "", "선택 걸음"),
@@ -115,7 +121,7 @@ KEYS = [
 
 
 #: 서버 능력 광고(`server_caps`) — 지금 서버가 내는 caps 전부 + 이 축이 쓰는 action. GUI 자가 같은 광고를 먹인다.
-ADVERTISED = {"actions": ["prompt_sel"], "caps": []}
+ADVERTISED = {"actions": ["prompt_sel", "prompt_edit_op"], "caps": []}
 
 
 class _Recorder:
@@ -137,13 +143,15 @@ def _isolate():
 
 
 def _app(client, tmp, state):
-    label, screen, psel = STATES[state]
+    label, screen, psel, pundo = STATES[state]
     lines, cursor = SCREENS[screen]
     app = client.build_client_app(os.path.join(tmp, "gen.sock"), {"lang": "ko"})
     rec = _Recorder()
     pane = {"id": PANE, "x": 0, "y": 0, "w": W, "h": H, "title": "claude", "active": True}
     if psel:
         pane["psel"] = [list(r) for r in psel]
+    if pundo:
+        pane["pundo"] = True
     app.layout = {"panes": [pane], "dividers": [], "active": PANE, "cols": W, "rows": H}
     app.server_caps = frozenset(ADVERTISED["actions"]) | frozenset(ADVERTISED["caps"])
     app.pane_claude = {PANE: {"id": PANE, "claude": "idle"}}
@@ -162,6 +170,13 @@ def _app(client, tmp, state):
             else:
                 import base64
                 rec.wire.append(f"sel:{m}/{base64.b64decode(fb).hex()}")
+        elif action == "prompt_edit_op":
+            op, fb = kw.get("op"), kw.get("fallback")
+            if fb is None:
+                rec.wire.append(f"edit:{op}")
+            else:
+                import base64
+                rec.wire.append(f"edit:{op}/{base64.b64decode(fb).hex()}")
         else:
             rec.wire.append(f"cmd:{action}")
 
@@ -218,10 +233,10 @@ def collect(pytmux_root: pathlib.Path) -> dict:
                 ui.append(f"mode:{app.mode}")
             rows.append({"state": state, "key": name, "effects": rec.wire + ui})
     states = {}
-    for state, (label, screen, psel) in STATES.items():
+    for state, (label, screen, psel, pundo) in STATES.items():
         lines, cursor = SCREENS[screen]
         states[state] = {"label": label, "lines": lines, "cursor": list(cursor),
-                         "psel": psel, "engine": _engine(state)}
+                         "psel": psel, "pundo": pundo, "engine": _engine(state)}
     return {
         "_comment": "생성물 — client/scripts/gen_pane_input_state.py 가 정본 on_key 를 실제로 불러 뽑는다"
                     "(pytmux-858). 손으로 고치지 말 것.",

@@ -19,6 +19,20 @@
  ],
  "ctrl_a": {"key": "ctrl+a", "line": null, "smart": "ctrl_a", "select-all": "select_all"},
  "copy": {"key": "ctrl+c", "motion": "copy"},
+ "edit": {
+  "_comment": "pytmux-855 · 직접 편집 M2 — 선택이 있을 때 지우기·잘라내기·대체(글자)를 서버 엔진(pytmuxlib/claude/promptedit.py)이 «양끝 셀 검증» 폐루프로 한다. 클라는 키를 op 로 바꿔 `prompt_edit_op {op, pane, text?, fallback?}` 을 보낸다(action 이름이 능력 광고 — M1 의 cap 낱말 prompt_edit 은 M1 서버도 광고하므로 가르지 못한다). 인쇄 가능한 확정 글자(수식키 없음 · 한글은 확정 글자)는 replace. undo 는 layout 패널 칸 pundo 가 설 때만 Ctrl+Z. Ctrl+X 는 선택이 없으면 종전 그대로. 회신 t=prompt_edit {pane, op, result: ok|recovered|unverified|abort|draft, branch, text?} — draft 면 text 를 그 패널의 작성창 초안으로.",
+  "action": "prompt_edit_op",
+  "reply": "prompt_edit",
+  "undo_field": "pundo",
+  "ops": ["delete", "cut", "replace", "undo"],
+  "keys": [
+   {"key": "backspace", "op": "delete"},
+   {"key": "delete", "op": "delete"},
+   {"key": "ctrl+x", "op": "cut"}
+  ],
+  "typing": "replace",
+  "undo": {"key": "ctrl+z", "op": "undo"}
+ },
  "motion_bytes": {
   "left": "\u001b[D",
   "right": "\u001b[C",

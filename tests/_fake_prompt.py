@@ -17,7 +17,11 @@ TOP = 2          # 박스 윗 구획선 행(그 위 두 줄은 대화)
 _SEQS = {b"\x1b[D": "left", b"\x1b[C": "right", b"\x1bb": "wl", b"\x1bf": "wr",
          b"\x01": "home", b"\x05": "end", b"\x1b[1;2A": "effort", b"\x1b[1;2B": "effort",
          b"\x1b[1;2D": "left", b"\x1b[1;2C": "right", b"\x1b[1;2H": "home",
-         b"\x1b[1;2F": "end", b"\x03": "ctrlc"}
+         b"\x1b[1;2F": "end", b"\x03": "ctrlc",
+         # 직접 편집 M2(pytmux-855): Backspace · Delete · End(현재 줄 끝 — 거기서 또 누르면 다음 줄 끝) ·
+         # Ctrl+U(줄 처음까지 — 줄 처음이면 앞 개행). 통째 대체(`promptreplace.clear_bytes`)가 이 셋이다.
+         b"\x7f": "bs", b"\x08": "bs", b"\x1b[3~": "del", b"\x1b[F": "endkey", b"\x15": "ctrlu"}
+PASTE_OPEN, PASTE_CLOSE = b"\x1b[200~", b"\x1b[201~"
 
 
 def _word(ch):
@@ -25,7 +29,12 @@ def _word(ch):
 
 
 class FakePrompt:
-    def __init__(self, text="", cursor=None):
+    def __init__(self, text="", cursor=None, *, fault=None):
+        """`fault` = 결함 주입(pytmux-855) `("few"|"many", k)` — k 번째(1부터) Backspace 를 삼킨다(few ·
+        한 글자 덜 지움) · 두 글자를 지운다(many · 한 글자 더 지움)."""
+        self.fault = fault
+        self.bs_seen = 0
+        self.drop_pastes = 0          # 결함 주입 — 앞으로 올 붙여넣기 N 개를 삼킨다
         self.buf = list(text)
         self.cur = len(self.buf) if cursor is None else cursor
         self.effort_changes = 0
@@ -66,17 +75,29 @@ class FakePrompt:
         self.received += data
         i = 0
         while i < len(data):
+            if data.startswith(PASTE_OPEN, i):
+                j = data.find(PASTE_CLOSE, i)
+                j = len(data) if j < 0 else j
+                body = data[i + len(PASTE_OPEN):j].decode("utf-8")
+                if self.drop_pastes > 0:
+                    self.drop_pastes -= 1          # 결함 주입 — 이 붙여넣기를 삼킨다
+                    body = ""
+                self.buf[self.cur:self.cur] = list(body)
+                self.cur += len(body)
+                i = j + len(PASTE_CLOSE)
+                continue
             for s, what in _SEQS.items():
                 if data.startswith(s, i):
                     self._do(what)
                     i += len(s)
                     break
             else:
-                ch = data[i:i + 1].decode("latin-1")
+                n = _utf8_len(data[i])
+                ch = data[i:i + n].decode("utf-8", "replace")
                 self.typed.append(ch)
                 self.buf.insert(self.cur, ch)
                 self.cur += 1
-                i += 1
+                i += n
 
     def _do(self, what):
         b = self.buf
@@ -106,3 +127,35 @@ class FakePrompt:
             self.effort_changes += 1
         elif what == "ctrlc":
             self.buf, self.cur = [], 0
+        elif what == "bs":
+            self.bs_seen += 1
+            k = 1
+            if self.fault and self.fault[1] == self.bs_seen:
+                k = 0 if self.fault[0] == "few" else 2
+            for _ in range(k):
+                if self.cur > 0:
+                    del b[self.cur - 1]
+                    self.cur -= 1
+        elif what == "del":
+            if self.cur < len(b):
+                del b[self.cur]
+        elif what == "endkey":
+            e = self._line_end()
+            if e == self.cur and e < len(b):
+                self.cur += 1
+                e = self._line_end()
+            self.cur = e
+        elif what == "ctrlu":
+            s0 = self._line_start()
+            if s0 == self.cur:
+                if self.cur > 0:
+                    del b[self.cur - 1]
+                    self.cur -= 1
+            else:
+                del b[s0:self.cur]
+                self.cur = s0
+
+
+def _utf8_len(b0):
+    return 1 if b0 < 0x80 else 2 if b0 >> 5 == 0b110 else 3 if b0 >> 4 == 0b1110 else \
+        4 if b0 >> 3 == 0b11110 else 1

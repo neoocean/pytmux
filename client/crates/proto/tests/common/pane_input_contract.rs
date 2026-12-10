@@ -78,8 +78,10 @@ pub static PANE_INPUT_CONTRACTS: &[PaneInputContract] = &[
         engine: Engine::NotAsked,
         canon: Canon::Same(GUI_HALF),
         note: "선택 문법(Shift+이동 · Ctrl+A · Ctrl+C=복사)은 걸음 하나로 가고 패널로는 아무것도 안 간다. \
+               직접 편집(pytmux-855)의 키 — Backspace·Delete(선택 삭제) · Ctrl+X(잘라내기) · 인쇄 가능한 \
+               글자(x · 한 — 대체) — 도 연산 하나(`edit:`)로 가고 `clear` 가 안 붙는다. \
                그 밖의 키는 전부 `clear` 가 먼저 나가고 평소 길이다 — Esc·` 는 esc 모드, F10 메뉴, F12 \
-               명령 프롬프트, 프리픽스, Alt+숫자 탭 전환(없는 번호는 깜빡임), 글자·Enter·Ctrl+X 는 패널, \
+               명령 프롬프트, 프리픽스, Alt+숫자 탭 전환(없는 번호는 깜빡임), Enter·Tab 은 패널, \
                Ctrl+V 는 붙여넣기. ★ 첫 측정에서 Ctrl+V 하나가 갈려 있었다(GUI 는 붙여넣기 조합을 \
                창 계층에서 가로채 `clear` 없이 붙였다 — 서버가 붙여넣기 입력으로 선택을 풀긴 하지만 \
                클립보드가 비면 선택이 남았다). 같은 CL 에서 `paste_request` 가 정본 차례로 먼저 푼다",
@@ -113,10 +115,20 @@ pub static PANE_INPUT_CONTRACTS: &[PaneInputContract] = &[
         note: "화면 아래에 `-- INSERT --`(Claude vim 모드). lossy 와 같은 구조 — 엔진이 `vim` 으로 \
                거절하고 종전 바이트가 패널로 간다(M4 = pytmux-860 이 Claude 의 VISUAL 로 번역할 때까지)",
     },
+    PaneInputContract {
+        state: "edited",
+        label: "claude-prompt/되돌릴 수 있음",
+        stray: Rule::Normal,
+        engine: Engine::Accepts,
+        canon: Canon::Same(GUI_HALF),
+        note: "직접 편집(pytmux-855)이 끝나 정착한 글 그대로라 layout `pundo` 가 섰다(선택은 없다). Ctrl+Z \
+               하나가 연산(`edit:undo` — 서버가 편집 전 글로 통째 대체)이고 그 밖의 키는 평소 길이다. \
+               `pundo` 가 없으면 Ctrl+Z 는 종전 바이트다(`idle` 줄이 잰다)",
+    },
 ];
 
 /// `(같다, 허용, 결함, 못 쟀다)` — 양방향 래칫(움직였으면 같은 CL 에서 고친다).
-pub static PANE_INPUT_SCORE: (usize, usize, usize, usize) = (4, 0, 0, 0);
+pub static PANE_INPUT_SCORE: (usize, usize, usize, usize) = (5, 0, 0, 0);
 
 /// ⛔ 올리지 않는다(화면 축의 규칙 4 와 같다).
 pub const PANE_INPUT_UNMEASURED_CEILING: usize = 0;
@@ -125,6 +137,8 @@ pub const PANE_INPUT_UNMEASURED_CEILING: usize = 0;
 pub const REQUIRED_KEYS: &[&str] = &[
     "escape", "left", "right", "up", "down", "f10", "f12", "ctrl+b", "alt+1", "x", "ctrl+c", "ctrl+x",
     "ctrl+v",
+    // pytmux-855 — 선택이 있을 때의 Backspace·Delete·글자(한글 포함) · Ctrl+X(있을 때·없을 때) · 되돌리기.
+    "backspace", "delete", "한", "ctrl+z",
 ];
 
 pub fn sheet() -> Value {
@@ -140,7 +154,7 @@ fn key_of(name: &str) -> Option<(Key, Mods)> {
 /// 정본 답지 한 줄의 관측값을 셋으로 가른다.
 #[derive(Debug, PartialEq, Eq)]
 enum Seen {
-    /// 걸음 하나뿐(`sel:…`) — 선택 연산.
+    /// 걸음 하나뿐(`sel:…`) 또는 직접 편집 연산 하나뿐(`edit:…` · pytmux-855) — 선택 연산.
     Op,
     /// `clear` 가 맨 앞이고 그 뒤에 평소 결과가 있다.
     ClearThenNormal,
@@ -151,7 +165,7 @@ enum Seen {
 }
 
 fn seen(effects: &[String]) -> Seen {
-    let sel = effects.iter().filter(|e| e.starts_with("sel:")).count();
+    let sel = effects.iter().filter(|e| e.starts_with("sel:") || e.starts_with("edit:")).count();
     let clears = effects.iter().filter(|e| *e == "clear").count();
     match (effects.len(), sel, clears) {
         (1, 1, 0) => Seen::Op,
@@ -226,8 +240,11 @@ fn pane_input_state_the_canonical_sheet_follows_the_declared_rule() {
         let c = PANE_INPUT_CONTRACTS.iter().find(|c| c.state == state).expect("표에 없는 상태");
         let effects: Vec<String> = serde_json::from_value(row["effects"].clone()).unwrap();
         let selecting = c.stray == Rule::ClearThenNormal;
-        let op = key_of(name)
-            .is_some_and(|(k, m)| proto::prompt_sel::motion_for(k, m, &ctrl_a, selecting).is_some());
+        let undo_ready = sheet["states"][state]["pundo"].as_bool().unwrap_or(false);
+        let op = key_of(name).is_some_and(|(k, m)| {
+            proto::prompt_sel::motion_for(k, m, &ctrl_a, selecting).is_some()
+                || proto::prompt_sel::edit_op_for(k, m, selecting, undo_ready).is_some()
+        });
         let want = if op {
             Seen::Op
         } else {

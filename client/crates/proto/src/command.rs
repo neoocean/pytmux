@@ -353,6 +353,16 @@ pub enum Command {
         motion: String,
         fallback: Option<String>,
     },
+    /// Claude 프롬프트 직접 편집 M2 의 연산 하나(pytmux-855 · 서버 `prompt_edit_op` · 엔진 =
+    /// `pytmuxlib/claude/promptedit.py`) — `op` = delete·cut·replace·undo. `text` = 대체를 연 글자
+    /// (replace 만). `fallback` = 거절 때 서버가 쓸 종전 바이트의 base64(cut 은 없다 — 선택 없는 Ctrl+X 는
+    /// 애초에 이 명령이 안 된다). 서버가 action 목록에 [`crate::prompt_sel::EDIT_ACTION`] 을 실었을 때만 보낸다.
+    PromptEditOp {
+        pane: i64,
+        op: String,
+        text: Option<String>,
+        fallback: Option<String>,
+    },
     /// 작업 보존 재시작이 안전한지 **실행 없이** 점검한다(`restart-check`).
     RequestRestartCheck,
     /// 값이 정해진 서버 옵션 하나를 그 값으로 놓는다(`vt-parser`·`window-size`).
@@ -609,6 +619,7 @@ impl Command {
             Command::RequestVersion => "request_version",
             Command::OpenContent { .. } => "open_content",
             Command::PromptSel { .. } => "prompt_sel",
+            Command::PromptEditOp { .. } => crate::prompt_sel::EDIT_ACTION,
             Command::RequestRestartCheck => "request_restart_check",
             Command::SetEnum { action, .. } => action,
             Command::SelectLayout { .. } => "select_layout",
@@ -663,6 +674,16 @@ impl Command {
                 Some(f) => json!({ "pane": pane, "motion": motion, "fallback": f }),
                 None => json!({ "pane": pane, "motion": motion }),
             },
+            Command::PromptEditOp { pane, op, text, fallback } => {
+                let mut v = json!({ "op": op, "pane": pane });
+                if let Some(t) = text {
+                    v["text"] = json!(t);
+                }
+                if let Some(f) = fallback {
+                    v["fallback"] = json!(f);
+                }
+                v
+            }
             Command::KillWindow => json!({}),
             Command::CloseWindow => json!({}),
             Command::MoveCurrentTab { direction } => json!({ "where": direction }),
@@ -998,6 +1019,12 @@ impl Command {
             Command::RequestVersion,
             Command::OpenContent { kind: "about" },
             Command::PromptSel { pane: 1, motion: "left".into(), fallback: Some("G1sxOzJE".into()) },
+            Command::PromptEditOp {
+                pane: 1,
+                op: "replace".into(),
+                text: Some("x".into()),
+                fallback: Some("eA==".into()),
+            },
             Command::RequestRestartCheck,
             Command::SetEnum { action: "set_vt_parser", value: "pyte" },
             Command::SelectLayout { preset: "tiled".into() },
@@ -1646,11 +1673,12 @@ mod tests {
             // 37 은 pytmux-802 가 걷은 `SetPluginEnabled` 의 자리였다 — 맨 끝(86)을 옮겼다.
             Command::SetHistoryLimit { .. } => 37,
             Command::ImeFix { .. } => 88,
+            Command::PromptEditOp { .. } => 89,
         }
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 89;
+    const VARIANT_COUNT: usize = 90;
 
     #[test]
     fn claude_exact_carries_text_and_expect_only_when_writing() {

@@ -517,7 +517,10 @@ async def test_on_key_routes_selection_keys_to_the_engine():
                 pane["psel"] = [[ROW, COL, COL + 3]]
         assert press("ctrl+c", "\x03") == ([], [(ps.ACTION, "copy")])
         assert app._copy_unwrap_geom == (0, 0)
-        assert press("x", "x") == ([b"x"], [(ps.ACTION, "clear")]), "글자는 선택을 지우고 패널로"
+        # 선택 중 글자는 이제 대체(pytmux-855 · `test_claude_prompt_edit`) — 선택 문법·편집 밖의 키(Enter)는
+        # 종전대로 선택을 지우고 패널로.
+        assert press("x", "x") == ([], [("prompt_edit_op", None)]), "선택 중 글자 = 대체"
+        assert press("enter", "\r") == ([b"\r"], [(ps.ACTION, "clear")]), "Enter 는 선택을 지우고 패널로"
         # 설정 off · 서버가 모름 · Claude 아님 — 종전 바이트
         for pane in app.layout["panes"]:
             pane.pop("psel", None)

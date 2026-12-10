@@ -72,5 +72,35 @@
  "copy": {
   "key": "ctrl+c",
   "motion": "copy"
+ },
+ "edit": {
+  "action": "prompt_edit_op",
+  "reply": "prompt_edit",
+  "undo_field": "pundo",
+  "ops": [
+   "delete",
+   "cut",
+   "replace",
+   "undo"
+  ],
+  "keys": [
+   {
+    "key": "backspace",
+    "op": "delete"
+   },
+   {
+    "key": "delete",
+    "op": "delete"
+   },
+   {
+    "key": "ctrl+x",
+    "op": "cut"
+   }
+  ],
+  "typing": "replace",
+  "undo": {
+   "key": "ctrl+z",
+   "op": "undo"
+  }
  }
 }

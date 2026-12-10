@@ -137,6 +137,12 @@ i18n.register({
         "ccmsg.psel_not_prompt": "Claude 가 프롬프트 입력 상태가 아니라(대화상자·메뉴) 직접 선택을 "
                                  "쓸 수 없습니다",
         "ccmsg.psel_sync": "입력 동기화 중에는 직접 선택을 쓸 수 없습니다",
+        # pytmux-855: 직접 편집 M2 — 거절 사유 둘 + 편집 결과 알림(`promptedit.NOTICE_KO` 와 같은 글).
+        "ccmsg.psel_popup": "자동완성 목록(/ 명령 · @ 파일)이 떠 있어 직접 선택을 쓰지 않습니다",
+        "ccmsg.psel_off": "이 패널은 직접 편집이 연달아 어긋나 직접 선택을 껐습니다 — esc Ins 작성창을 쓰세요",
+        "ccmsg.pedit_drift": "직접 편집이 어긋났습니다 — esc Ins 로 이어서 고치세요",
+        "ccmsg.pedit_unverified": "직접 편집을 검증하지 못했습니다(화면이 늦게 따라옴) — 프롬프트를 확인하세요",
+        "ccmsg.pedit_off": "이 패널에서 직접 편집이 연달아 어긋나 직접 선택을 껐습니다(키 번역은 그대로) — esc Ins 작성창을 쓰세요",
         "ccmsg.rc_title": "원격 제어(Remote Control)",
         "ccmsg.rc_body":
             "이 패널의 Claude Code 가 데스크탑 앱 '원격 제어'로 연결돼 있습니다.\n"
@@ -175,6 +181,11 @@ i18n.register({
         "ccmsg.psel_vim": "Direct selection is off in vim mode — use Claude's own v selection",
         "ccmsg.psel_not_prompt": "Claude isn't at its prompt (dialog or menu) — direct selection is off",
         "ccmsg.psel_sync": "Direct selection is off while input is synchronized",
+        "ccmsg.psel_popup": "An autocomplete list (/ command · @ file) is open — direct selection is off",
+        "ccmsg.psel_off": "Direct editing went wrong twice in a row in this panel, so direct selection is off — use the esc Ins composer",
+        "ccmsg.pedit_drift": "Direct edit went wrong — continue fixing it with esc Ins",
+        "ccmsg.pedit_unverified": "Couldn't verify the direct edit (the screen lagged) — check the prompt",
+        "ccmsg.pedit_off": "Direct editing went wrong twice in a row in this panel, so direct selection is off (key translation stays) — use the esc Ins composer",
         "ccmsg.rc_title": "Remote Control",
         "ccmsg.rc_body":
             "This panel's Claude Code is connected to the desktop app's "

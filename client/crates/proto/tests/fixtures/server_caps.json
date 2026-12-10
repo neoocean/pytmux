@@ -52,6 +52,7 @@
       "popup_close",
       "popup_open",
       "prev_window",
+      "prompt_edit_op",
       "prompt_sel",
       "refresh_usage",
       "remote_attach",

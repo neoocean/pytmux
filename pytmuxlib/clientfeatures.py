@@ -292,9 +292,26 @@ def prompt_sel_key(app, event, fallback) -> bool:
     실패는 False(= 종전 바이트 그대로)."""
     try:
         from .claude.promptsel import client_key
-        return bool(client_key(app, event, fallback))
+        if client_key(app, event, fallback):
+            return True
     except Exception:
         return False
+    # 직접 편집(pytmux-855): 선택이 있을 때 Backspace·Delete·Ctrl+X·글자, 되돌릴 수 있을 때 Ctrl+Z 는
+    # 서버 편집 엔진의 연산으로 간다(거절되면 서버가 `fallback` 을 그대로 쓴다).
+    try:
+        from .claude.promptedit import client_key as edit_key
+        return bool(edit_key(app, event, fallback))
+    except Exception:
+        return False
+
+
+def prompt_edit_reply(app, msg):
+    """직접 편집 회신(pytmux-855) — 초안 착지면 그 패널의 작성창 초안으로. 실패는 조용히."""
+    try:
+        from .claude.promptedit import client_reply
+        client_reply(app, msg)
+    except Exception:
+        pass
 
 
 def prompt_sel_paint(app, cells, W, H):

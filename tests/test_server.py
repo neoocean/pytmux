@@ -2059,6 +2059,7 @@ async def test_command_table_disposition_golden():
         "copy_range": HANDLED,
         # Claude 프롬프트 직접 선택(pytmux-853) — 선택이 바뀌었을 때만 핸들러가 세션 방송(layout
         # `psel`)을 하고, 거절은 입력 길(종전 바이트) · 복사는 `selection` 회신이라 HANDLED.
+        "prompt_edit_op": HANDLED,
         "prompt_sel": HANDLED,
         # 팝업/레이아웃 영속
         "popup_open": HANDLED, "popup_close": HANDLED, "save_layout": HANDLED,

@@ -193,6 +193,20 @@ def normalized_text(text) -> str:
     return "\n".join(ln.rstrip(" ") for ln in (text or "").split("\n"))
 
 
+def autocomplete_open(im) -> bool:
+    """자동완성 팝업이 떠 있을 꼴(pytmux-855) — 글이 `/` 로 시작(슬래시 명령) · 커서 토큰이 `@`(파일 멘션).
+    그때 Claude 는 ←/→·Backspace 를 팝업과 나눠 쓸 수 있다 — 선택·선택 편집을 끈다(종전 통과)."""
+    text = im.text or ""
+    if text.startswith("/"):
+        return True
+    if im.cursor is None:
+        return False
+    head = "".join(im.clusters[:im.cursor])
+    if not head or head[-1:].isspace():
+        return False
+    return head.split()[-1].startswith("@")
+
+
 def refusal(view: View) -> Optional[str]:
     """선택 걸음을 받을 수 없는 사유(받을 수 있으면 None). 차례는 싼 것·큰 것부터."""
     if view.blocked:
@@ -206,6 +220,8 @@ def refusal(view: View) -> Optional[str]:
         return "empty"
     if im.cursor is None:
         return "cursor_off"
+    if autocomplete_open(im):
+        return "popup"
     return None
 
 
@@ -423,6 +439,7 @@ _VIM_TAIL = 4
 NOTICE_KEYS = {
     "placeholder": "lossy", "clipped": "lossy", "no_box": "lossy", "cursor_off": "lossy",
     "tab": "lossy", "empty": "empty", "vim": "vim", "not_prompt": "not_prompt", "sync": "sync",
+    "popup": "popup", "off": "off",
 }
 NOTICE_KO = {
     "lossy": "입력박스를 정확히 읽을 수 없어(붙여넣기 자리표시자·넘친 입력·커서 밖 등) 직접 선택을 "
@@ -431,6 +448,8 @@ NOTICE_KO = {
     "vim": "vim 모드에서는 직접 선택을 쓰지 않습니다 — Claude 의 v 선택을 쓰세요",
     "not_prompt": "Claude 가 프롬프트 입력 상태가 아니라(대화상자·메뉴) 직접 선택을 쓸 수 없습니다",
     "sync": "입력 동기화 중에는 직접 선택을 쓸 수 없습니다",
+    "popup": "자동완성 목록(/ 명령 · @ 파일)이 떠 있어 직접 선택을 쓰지 않습니다",
+    "off": "이 패널은 직접 편집이 연달아 어긋나 직접 선택을 껐습니다 — esc Ins 작성창을 쓰세요",
 }
 
 
@@ -460,6 +479,8 @@ def server_view(server, p, win=None) -> View:
         p._psel_vim = True
     if blocked is None and getattr(p, "_psel_vim", False):
         blocked = "vim"
+    if blocked is None and getattr(p, "_psel_off", False):
+        blocked = "off"                 # 직접 편집이 연달아 어긋났다(pytmux-855 ④) — 이 패널은 끈다
     imap = server._claude_composer_map(p)
     cur = p.screen.cursor
     xy = (None if getattr(cur, "hidden", False) else cur.x, cur.y)
@@ -600,6 +621,9 @@ def server_tick(server, sess) -> None:
                     changed |= _set_cells(server, p, a[1])
             if changed:
                 server._broadcast_session(sess)
+    # 직접 편집(M2 · pytmux-855)의 정착·검증·복구·입력 게이트 상한 — 같은 틱 사건이다.
+    from . import promptedit
+    promptedit.server_tick(server, sess)
 
 
 def server_input(server, pane) -> None:
@@ -685,6 +709,9 @@ def client_release(app, event) -> None:
     mode = ctrl_a_value(getattr(app, "claude_edit_ctrl_a", CTRL_A_DEFAULT))
     if _enabled(app) and motion_for(event.key, mode, True) is not None:
         return
+    from .promptedit import client_is_edit_key
+    if client_is_edit_key(app, event):
+        return                       # 선택 편집 키(지우기·잘라내기·대체 글자 — pytmux-855)는 선택을 쓴다
     app.send_cmd(ACTION, motion="clear", pane=pid)
 
 

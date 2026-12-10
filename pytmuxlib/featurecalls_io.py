@@ -113,11 +113,34 @@ async def server_prompt_sel(server, client, sess, motion, pane_id, fallback, req
     await promptsel.server_prompt_sel(server, client, sess, motion, pane_id, fallback, req_token)
 
 
+async def server_prompt_edit(server, client, sess, op, pane_id, text, fallback, req_token=None):
+    """`prompt_edit_op` 명령 — Claude 프롬프트 직접 편집 M2(pytmux-855 · `claude/promptedit.py`)."""
+    from .claude import promptedit
+    await promptedit.server_prompt_edit(server, client, sess, op, pane_id, text, fallback, req_token)
+
+
+def server_input_held(server, client, pane, msg) -> bool:
+    """직접 편집의 **입력 게이트**(pytmux-855) — 그 패널에 편집이 도는 중이면 입력 프레임을 세우고 True
+    (검증이 끝나면 온 차례 그대로 평소 길로 방출한다). 게이트가 없으면 False — 종전 그대로."""
+    if getattr(pane, "_pedit_gate", None) is None:
+        return False
+    from .claude import promptedit
+    return promptedit.server_hold_input(server, client, pane, msg)
+
+
+def server_paste_held(server, client, sess, text, pane_id) -> bool:
+    """붙여넣기 판 입력 게이트(pytmux-855) — `server_input_held` 와 같은 규칙."""
+    from .claude import promptedit
+    return promptedit.server_hold_paste(server, client, sess, text, pane_id)
+
+
 def server_layout_pane(server, msg, pane):
     """layout 의 패널 항목에 기능 칸을 얹는다 — Claude 프롬프트 직접 선택의 하이라이트 `psel`
     (pytmux-853 · 비어 있으면 칸이 없다 = 옛 서버와 바이트 동일)."""
     from .claude import promptsel
     promptsel.put_psel(msg, pane)
+    from .claude import promptedit
+    promptedit.put_undo(msg, pane)          # 직접 편집 «되돌릴 수 있다» `pundo`(pytmux-855)
 
 
 def server_pty_output(server, pane, data):

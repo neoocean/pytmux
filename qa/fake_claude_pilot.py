@@ -34,6 +34,7 @@ if ROOT not in sys.path:
 
 from qa import fake_claude                                    # noqa: E402
 from qa.scenarios import t4_fake_claude as plan               # noqa: E402
+from qa.scenarios import t4_fake_claude_edit as edit_plan     # noqa: E402
 
 #: 조건 하나를 기다리는 상한(초). 기다림이 아니라 상한이다(폴링).
 WAIT = float(os.environ.get("PYTMUX_QA_PILOT_WAIT") or 20.0)
@@ -218,6 +219,64 @@ async def drive(endpoint: str, state: str, cols: int, rows: int) -> dict:
     return report
 
 
+async def run_edit_case(app, pilot, state: str, case) -> dict:
+    """직접 편집 사례 하나(pytmux-855) — 새 탭에 새 가짜(결함 주입)를 띄우고, 치고, Shift+← 로 고르고,
+    편집 키를 친 뒤 서버 회신(`prompt_edit`)과 가짜의 진짜 버퍼를 남긴다. 판정은 안 한다."""
+    from pytmuxlib.claude import promptsel
+    p = Pilot(app, pilot, state)
+    rec = {"name": case.name, "fault": case.fault, "expected": case.expected}
+    extra = ["--bs-fault", case.fault] if case.fault else []
+    first = p.active
+    app.send_cmd("new_window", cmd=fake_command(state, extra))
+    await p.until(lambda: p.active is not None and p.active != first)
+    rec["ready"] = await p.until(lambda: p.truth().get("ready") is True)
+    if not rec["ready"]:
+        rec["error"] = "가짜 입력기가 준비 신호(state.ready)를 안 냈다"
+        rec["screen"] = p.screen()
+        return rec
+    rec["claude_seen"] = await p.until(p.claude_seen, timeout=10.0)
+    await p.pilot.press(*_key_names(case.typed))
+    await p.until(lambda: p.truth().get("buffer") == case.typed)
+    rec["truth_typed"] = await p.settle()
+    await p.until(lambda: p.scraped() == case.typed, timeout=5.0)
+    # 고르기 — Shift+← 한 번마다 서버 엔진이 → 자식 커서를 옮기고 `psel` 을 방송한다.
+    want_cur = len(case.typed) - case.select
+    for _ in range(case.select):
+        await p.pilot.press("shift+left")
+    rec["selected"] = await p.until(
+        lambda: p.truth().get("cursor") == want_cur and promptsel.pane_selecting(app, p.active))
+    rec["truth_selected"] = await p.settle()
+    if not rec["selected"]:
+        rec["error"] = "선택이 안 섰다(Shift+←)"
+        rec["screen"] = p.screen()
+        return rec
+    app._pedit_last = None
+    await p.pilot.press(*_key_names("".join(case.keys)) if all(len(k) == 1 for k in case.keys)
+                        else case.keys)
+    rec["replied"] = await p.until(lambda: getattr(app, "_pedit_last", None) is not None)
+    rec["reply"] = getattr(app, "_pedit_last", None)
+    await p.until(lambda: p.truth().get("buffer") == case.expected, timeout=5.0)
+    rec["truth_after"] = await p.settle()
+    rec["screen_after"] = p.screen()
+    return rec
+
+
+async def drive_edit(endpoint: str, state: str, cols: int, rows: int) -> dict:
+    from pytmuxlib.client import build_client_app
+    report: dict = {"ok": False, "endpoint": endpoint, "state": state, "mode": "edit", "cases": []}
+    app = build_client_app(endpoint, {"lang": "ko"}, None)
+    async with app.run_test(size=(cols, rows)) as pilot:
+        p = Pilot(app, pilot, state)
+        if not await p.until(lambda: p.active is not None):
+            report["error"] = "클라가 서버 레이아웃을 못 받았다(활성 패널 없음)"
+            return report
+        for case in edit_plan.CASES:
+            path = "%s.%s.state.json" % (state, case.name)
+            report["cases"].append(await run_edit_case(app, pilot, path, case))
+        report["ok"] = True
+    return report
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="가짜 Claude 입력기 운전수(QA)")
     ap.add_argument("--endpoint", required=True)
@@ -225,9 +284,12 @@ def main(argv=None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--cols", type=int, default=100)
     ap.add_argument("--rows", type=int, default=30)
+    ap.add_argument("--mode", choices=("compose", "edit"), default="compose",
+                    help="compose = 작성창 통째 대체(pytmux-856) · edit = 직접 편집 폐루프(pytmux-855)")
     args = ap.parse_args(argv)
+    run = drive_edit if args.mode == "edit" else drive
     try:
-        report = asyncio.run(drive(args.endpoint, args.state, args.cols, args.rows))
+        report = asyncio.run(run(args.endpoint, args.state, args.cols, args.rows))
     except Exception as e:                                  # noqa: BLE001
         report = {"ok": False, "error": "%s: %s" % (type(e).__name__, e),
                   "traceback": traceback.format_exc()}

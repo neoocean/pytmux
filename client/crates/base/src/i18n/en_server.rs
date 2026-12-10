@@ -296,6 +296,12 @@ pub static EN: &[(&str, &str)] = &[
     ("vim 모드에서는 직접 선택을 쓰지 않습니다 — Claude 의 v 선택을 쓰세요", "Direct selection is off in vim mode — use Claude's own v selection"),
     ("Claude 가 프롬프트 입력 상태가 아니라(대화상자·메뉴) 직접 선택을 쓸 수 없습니다", "Claude isn't at its prompt (dialog or menu) — direct selection is off"),
     ("입력 동기화 중에는 직접 선택을 쓸 수 없습니다", "Direct selection is off while input is synchronized"),
+    // pytmux-855 — 직접 편집 M2(`ccmsg.psel_popup`·`psel_off`·`pedit_*`).
+    ("자동완성 목록(/ 명령 · @ 파일)이 떠 있어 직접 선택을 쓰지 않습니다", "An autocomplete list (/ command · @ file) is open — direct selection is off"),
+    ("이 패널은 직접 편집이 연달아 어긋나 직접 선택을 껐습니다 — esc Ins 작성창을 쓰세요", "Direct editing went wrong twice in a row in this panel, so direct selection is off — use the esc Ins composer"),
+    ("직접 편집이 어긋났습니다 — esc Ins 로 이어서 고치세요", "Direct edit went wrong — continue fixing it with esc Ins"),
+    ("직접 편집을 검증하지 못했습니다(화면이 늦게 따라옴) — 프롬프트를 확인하세요", "Couldn't verify the direct edit (the screen lagged) — check the prompt"),
+    ("이 패널에서 직접 편집이 연달아 어긋나 직접 선택을 껐습니다(키 번역은 그대로) — esc Ins 작성창을 쓰세요", "Direct editing went wrong twice in a row in this panel, so direct selection is off (key translation stays) — use the esc Ins composer"),
     ("프롬프트 단위 클리어 큐", "Per-prompt clear queue"),
     ("프롬프트 클리어 큐", "Prompt-clear queue"),
     ("프롬프트 히스토리", "Prompt history"),

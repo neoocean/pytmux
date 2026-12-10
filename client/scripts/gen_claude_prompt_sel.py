@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude 프롬프트 직접 선택(pytmux-853)의 키 표를 GUI 픽스처로 옮긴다.
+"""Claude 프롬프트 직접 선택(pytmux-853)·직접 편집(pytmux-855)의 키 표를 GUI 픽스처로 옮긴다.
 
 표의 정본은 언어 중립 스펙 `pytmuxlib/spec/claude_prompt_sel.json` 하나다 — 정본 클라·서버
 (`pytmuxlib/claude/promptsel.py`)가 import 때 읽고, GUI 는 이 사본을 **런타임에** 읽는다
@@ -31,6 +31,8 @@ def collect(pytmux_root: pathlib.Path) -> dict:
         "keys": doc["keys"],
         "ctrl_a": doc["ctrl_a"],
         "copy": doc["copy"],
+        # 직접 편집 M2(pytmux-855) — 선택이 있을 때 편집 연산이 되는 키 · 되돌리기 키 · action · 회신.
+        "edit": {k: v for k, v in doc["edit"].items() if k != "_comment"},
     }
 
 

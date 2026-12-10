@@ -35,6 +35,7 @@
 | `--paste-collapse N` | `…_PASTE_COLLAPSE` | 줄바꿈이 N 개 이상인 붙여넣기를 `[Pasted text #k +M lines]` 로 접는다(화면에서 손실) |
 | `--ignore-key K[,K…]` | `…_IGNORE_KEY` | 그 키를 못 들은 척한다(예: `ctrl-u`) |
 | `--no-footer` | `…_NO_FOOTER=1` | `? for shortcuts` 를 안 그린다(→ 서버가 Claude 로 못 알아본다) |
+| `--bs-fault few:K` · `many:K` | `…_BS_FAULT` | K 번째(1부터) Backspace 를 삼킨다(few · «한 글자 덜 지움») · 두 글자를 지운다(many · «한 글자 더 지움») — 직접 편집 폐루프(pytmux-855)의 복구 길 |
 
 ⚠ **실 Claude Code 와의 충실도는 검증되지 않았다** — 상자 모양·키 동작은 버전마다
 다르다(현행 Claude 는 모서리 상자 대신 가로줄 구획을 그린다 · `claude.py` `_is_box_rule`).
@@ -86,10 +87,23 @@ class Faults:
     paste_collapse: int = 0
     ignore: tuple = ()
     no_footer: bool = False
+    #: `("few"|"many", K)` 또는 `()` — K 번째 Backspace 에 거는 결함(pytmux-855).
+    bs_fault: tuple = ()
 
     def active(self) -> bool:
         return bool(self.drop_every or self.echo_delay_ms or self.soft_cursor
-                    or self.paste_collapse or self.ignore or self.no_footer)
+                    or self.paste_collapse or self.ignore or self.no_footer or self.bs_fault)
+
+
+def parse_bs_fault(text: str) -> tuple:
+    """`few:2` · `many:5` → `("few", 2)`. 빈 글은 `()`. 모양이 틀리면 ValueError(조용히 끄지 않는다)."""
+    text = (text or "").strip().lower()
+    if not text:
+        return ()
+    kind, _, k = text.partition(":")
+    if kind not in ("few", "many") or not k.strip().isdigit() or int(k) < 1:
+        raise ValueError("--bs-fault 는 few:K 또는 many:K(K ≥ 1)다: %r" % text)
+    return kind, int(k)
 
 
 def _norm_key(name: str) -> str:
@@ -242,6 +256,9 @@ class Editor:
     keys: int = 0
     dropped: int = 0
     ignored: int = 0
+    #: 받은 Backspace 수 · 결함이 실제로 걸린 횟수(`bs_fault`).
+    bs_seen: int = 0
+    bs_faulted: int = 0
     seq: int = 0
     log: deque = field(default_factory=lambda: deque(maxlen=200))
     #: Ctrl+G 를 받았다 — 본체 루프가 외부 편집기를 돌린다(해독기·편집기는 순수하게 둔다).
@@ -265,6 +282,16 @@ class Editor:
             self.ignored += 1
             self.log.append("ignore:" + _log_name(kind, val))
             return
+        if kind == "key" and val == "backspace" and f.bs_fault:
+            self.bs_seen += 1
+            if self.bs_seen == f.bs_fault[1]:
+                self.bs_faulted += 1
+                self.log.append("bsfault:%s:%s" % (f.bs_fault[0], _log_name(kind, val)))
+                if f.bs_fault[0] == "many":
+                    self.k_backspace()
+                    self.k_backspace()
+                self.seq += 1
+                return
         self.log.append(_log_name(kind, val))
         if kind == "text":
             self.insert(val)
@@ -674,6 +701,7 @@ def snapshot(ed: Editor, frame: Frame | None, size, ready=True, error="") -> dic
         "buffer": ed.text, "cursor": ed.cur, "expanded": ed.expanded(),
         "pastes": dict(ed.pastes), "submitted": list(ed.submitted),
         "keys": ed.keys, "dropped": ed.dropped, "ignored": ed.ignored,
+        "bs_seen": ed.bs_seen, "bs_faulted": ed.bs_faulted,
         "log": list(ed.log),
         # 화면에 **지금 그려져 있는** 커서 칸(echo 지연이면 버퍼보다 늦다)과 그 판의 seq.
         "cursor_cell": list(frame.cursor) if frame else None,
@@ -890,7 +918,8 @@ def faults_from(args) -> Faults:
         soft_cursor=pick_flag(args.soft_cursor, "SOFT_CURSOR"),
         paste_collapse=pick_int(args.paste_collapse, "PASTE_COLLAPSE"),
         ignore=keys,
-        no_footer=pick_flag(args.no_footer, "NO_FOOTER"))
+        no_footer=pick_flag(args.no_footer, "NO_FOOTER"),
+        bs_fault=parse_bs_fault(args.bs_fault if args.bs_fault is not None else env("BS_FAULT")))
 
 
 def parse_args(argv=None):
@@ -903,6 +932,7 @@ def parse_args(argv=None):
     ap.add_argument("--paste-collapse", type=int)
     ap.add_argument("--ignore-key")
     ap.add_argument("--no-footer", action="store_true", default=None)
+    ap.add_argument("--bs-fault", help="few:K | many:K — K 번째 Backspace 결함(pytmux-855)")
     ap.add_argument("--selftest", action="store_true",
                     help="적합성 표만 돌리고 끝낸다(단말 없이)")
     return ap.parse_args(argv)

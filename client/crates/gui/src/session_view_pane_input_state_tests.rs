@@ -37,6 +37,9 @@ fn scene(sheet: &Value, state: &str) -> Vec<ServerMessage> {
     if !st["psel"].is_null() {
         pane["psel"] = st["psel"].clone();
     }
+    if st["pundo"].as_bool() == Some(true) {
+        pane["pundo"] = serde_json::json!(true);
+    }
     let rows: Vec<Value> = st["lines"]
         .as_array()
         .unwrap()
@@ -132,6 +135,10 @@ fn observe(sheet: &Value, state: &str, key: &Value) -> Vec<String> {
                 (m, None) => format!("sel:{m}"),
                 (m, Some(fb)) => format!("sel:{m}/{}", hex(&b64(fb))),
             },
+            Outgoing::Command(Command::PromptEditOp { op, fallback, .. }) => match fallback {
+                None => format!("edit:{op}"),
+                Some(fb) => format!("edit:{op}/{}", hex(&b64(fb))),
+            },
             Outgoing::Input(b) => format!("pane:{}", hex(b)),
             Outgoing::Command(c) => {
                 let frame = Outgoing::Command(c.clone()).to_frame();
@@ -219,9 +226,18 @@ fn pane_input_state_the_measurement_sees_clears_and_steps() {
     let sheet = sheet();
     let keys = sheet["keys"].as_array().unwrap();
     let key = |n: &str| keys.iter().find(|k| k["key"] == n).unwrap().clone();
+    let e = observe(&sheet, "selecting", &key("enter"));
+    assert_eq!(e.first().map(String::as_str), Some("clear"), "선택 중 Enter 가 선택을 안 지웠다: {e:?}");
+    assert!(e.iter().any(|x| x == "pane:0d"), "선택을 지운 뒤 Enter 가 패널로 안 갔다: {e:?}");
+    // 직접 편집(pytmux-855) — 선택 중 글자는 대체 연산 하나(패널로는 안 간다 · 거절되면 서버가 fallback).
     let x = observe(&sheet, "selecting", &key("x"));
-    assert_eq!(x.first().map(String::as_str), Some("clear"), "선택 중 글자가 선택을 안 지웠다: {x:?}");
-    assert!(x.iter().any(|e| e == "pane:78"), "선택을 지운 뒤 글자가 패널로 안 갔다: {x:?}");
+    assert_eq!(x, vec!["edit:replace/78".to_owned()], "선택 중 글자가 대체 연산이 아니다");
+    let b = observe(&sheet, "selecting", &key("backspace"));
+    assert_eq!(b, vec!["edit:delete/7f".to_owned()], "선택 중 Backspace 가 삭제 연산이 아니다");
+    let cx = observe(&sheet, "idle", &key("ctrl+x"));
+    assert_eq!(cx, vec!["pane:18".to_owned()], "선택 없는 Ctrl+X 가 종전 바이트가 아니다");
+    let z = observe(&sheet, "edited", &key("ctrl+z"));
+    assert!(z.len() == 1 && z[0].starts_with("edit:undo"), "pundo 가 선 Ctrl+Z 가 되돌리기가 아니다: {z:?}");
     let s = observe(&sheet, "selecting", &key("shift+left"));
     assert!(!s.iter().any(|e| e == "clear"), "선택 걸음이 선택을 지웠다: {s:?}");
     assert!(s.iter().all(|e| e.starts_with("sel:")), "선택 걸음이 걸음 말고 다른 것을 냈다: {s:?}");

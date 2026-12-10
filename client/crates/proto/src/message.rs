@@ -387,8 +387,28 @@ pub enum ServerMessage {
     /// 요청한 클라만 받는다. `req` 로 기다리던 요청인지 가른다(여는 판단은 뷰의 몫).
     #[serde(rename = "claude_exact")]
     ClaudeExact(ClaudeExactReply),
+    /// 직접 편집 회신(pytmux-855 · 서버 `claude/promptedit.py` · `t` = [`crate::prompt_sel::EDIT_REPLY`]) —
+    /// 요청한 클라만 받는다. `result` = ok·recovered·unverified·abort·draft. `draft` 면 `text`(기대 글)를
+    /// 그 패널의 작성창 초안으로 쥔다(다음 esc Ins 의 시드 — 정본 `_compose_draft_force`).
+    #[serde(rename = "prompt_edit")]
+    PromptEdit(PromptEditReply),
     #[serde(other)]
     Unknown,
+}
+
+/// `{"t":"prompt_edit","pane","op","result","branch","text"?}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct PromptEditReply {
+    #[serde(default)]
+    pub pane: Option<i64>,
+    #[serde(default)]
+    pub op: String,
+    #[serde(default)]
+    pub result: String,
+    #[serde(default)]
+    pub branch: Vec<String>,
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 /// `{"t":"claude_exact","req","op","pane","ok","reason","text"}` — 와이어 글자 정본은 스펙
@@ -452,6 +472,7 @@ impl ServerMessage {
             Self::Ok(_) => "ok",
             Self::Pong { .. } => "pong",
             Self::ClaudeExact(_) => "claude_exact",
+            Self::PromptEdit(_) => "prompt_edit",
             // ★ 이 값이 로그에 보이면 **서버가 우리가 모르는 종류를 보내고 있다**는
             // 뜻이다. 그 메시지는 화면을 못 바꾸므로 증상은 "가끔 화면이 멎는다"가 된다.
             Self::Unknown => "unknown",
@@ -637,6 +658,10 @@ pub struct PaneLayout {
     /// 모양이 틀린 줄은 버린다([`crate::prompt_sel::parse_psel`]) — 레이아웃 전체를 못 읽게 두지 않는다.
     #[serde(default, deserialize_with = "crate::prompt_sel::de_psel")]
     pub psel: Vec<(u16, u16, u16)>,
+    /// 직접 편집을 «되돌릴 수 있다»(pytmux-855 · `pundo`) — 직전 직접 편집이 끝나 정착한 글 그대로일 때만
+    /// 칸이 선다. 그때 Ctrl+Z 가 편집 연산 `undo` 다. 옛 서버·기록 없음 = 칸 없음 = `false`.
+    #[serde(default)]
+    pub pundo: bool,
     /// 정확 채널이 서는 패널(pytmux-857) — 설정 `claude-edit-exact` 가 켜져 있고 그 셸에
     /// `VISUAL` 도우미가 심겼다. 옛 서버·기본 off = 칸 없음 = `false` → 작성창은 종전 경로다.
     #[serde(default)]

@@ -33,7 +33,21 @@ pub struct Table {
     /// 선택이 있을 때만 걸음이 되는 복사 키.
     pub copy: Option<((Key, Mods), String)>,
     pub cap: String,
+    /// 직접 편집 M2(pytmux-855) — 선택이 있을 때 연산이 되는 키(`edit.keys`).
+    pub edit_keys: Vec<((Key, Mods), String)>,
+    /// 되돌리기 키(`edit.undo.key`) — layout `pundo` 가 설 때만.
+    pub undo_key: Option<(Key, Mods)>,
+    /// 편집 action 이름(`edit.action`) — 능력 광고에 action 으로 실린다.
+    pub edit_action: String,
 }
+
+/// 편집 action 의 기본 이름(정본 `promptedit.ACTION`). M1 의 [`CAP`] 은 M1 서버도 광고하므로 가르지 못한다 —
+/// 클라는 이 이름이 서버의 action 목록에 있는지로 묻는다.
+pub const EDIT_ACTION: &str = "prompt_edit_op";
+/// layout 패널 칸 — «되돌릴 수 있다»(정본 `promptedit.UNDO_FIELD`).
+pub const UNDO_FIELD: &str = "pundo";
+/// 서버 회신의 `t`(정본 `promptedit.REPLY`).
+pub const EDIT_REPLY: &str = "prompt_edit";
 
 /// 정본(Textual) 키 이름 → 우리 `(Key, Mods)`. `shift` 는 키 변형(`ShiftLeft` …)으로, `ctrl` 은
 /// [`Mods`] 로 옮긴다 — GUI 가 Ctrl+Shift+← 를 `(ShiftLeft, CTRL)` 로 받는 것과 같은 꼴이다.
@@ -74,7 +88,46 @@ fn parse_table(raw: &str) -> Table {
     if let (Some(k), Some(m)) = (doc["copy"]["key"].as_str(), doc["copy"]["motion"].as_str()) {
         t.copy = key_of_name(k).map(|km| (km, m.to_owned()));
     }
+    let edit = &doc["edit"];
+    t.edit_action = edit["action"].as_str().unwrap_or(EDIT_ACTION).to_owned();
+    for r in edit["keys"].as_array().into_iter().flatten() {
+        if let (Some(k), Some(op)) = (r["key"].as_str(), r["op"].as_str()) {
+            if let Some(km) = key_of_name(k) {
+                t.edit_keys.push((km, op.to_owned()));
+            }
+        }
+    }
+    t.undo_key = edit["undo"]["key"].as_str().and_then(key_of_name);
     t
+}
+
+/// 선택을 대체할 글자인가 — 인쇄 가능한 확정 글자(수식키 없음). 정본 `promptedit.typed_text`.
+pub fn typed_text(key: Key, mods: Mods) -> Option<String> {
+    if mods.ctrl || mods.alt {
+        return None;
+    }
+    match key {
+        Key::Char(c) if !c.is_control() => Some(c.to_string()),
+        _ => None,
+    }
+}
+
+/// 누른 키 → 편집 연산(아니면 `None` = 종전 길). 정본 `promptedit.op_for` — 선택이 있을 때만
+/// delete·cut·replace(인쇄 가능한 확정 글자), 되돌리기는 `pundo` 가 설 때만.
+pub fn edit_op_for(key: Key, mods: Mods, selecting: bool, undo_ready: bool) -> Option<String> {
+    let t = table();
+    if selecting {
+        if let Some((_, op)) = t.edit_keys.iter().find(|(km, _)| *km == (key, mods)) {
+            return Some(op.clone());
+        }
+        if typed_text(key, mods).is_some() {
+            return Some("replace".to_owned());
+        }
+    }
+    if undo_ready && t.undo_key == Some((key, mods)) {
+        return Some("undo".to_owned());
+    }
+    None
 }
 
 /// 표.
@@ -150,6 +203,26 @@ mod tests {
         assert_eq!(table().keys.len(), n, "스펙 키 중 이름을 못 옮긴 것이 있다: {:?}", table().keys);
         assert!(table().ctrl_a.is_some() && table().copy.is_some());
         assert_eq!(table().cap, CAP);
+        let ek = raw["edit"]["keys"].as_array().unwrap().len();
+        assert_eq!(table().edit_keys.len(), ek, "편집 키 중 이름을 못 옮긴 것이 있다");
+        assert_eq!(table().edit_action, EDIT_ACTION);
+        assert_eq!(raw["edit"]["undo_field"].as_str(), Some(UNDO_FIELD));
+        assert_eq!(raw["edit"]["reply"].as_str(), Some(EDIT_REPLY));
+        assert!(table().undo_key.is_some());
+    }
+
+    #[test]
+    fn edit_ops_follow_the_spec() {
+        assert_eq!(edit_op_for(Key::Backspace, Mods::NONE, true, false).as_deref(), Some("delete"));
+        assert_eq!(edit_op_for(Key::Delete, Mods::NONE, true, false).as_deref(), Some("delete"));
+        assert_eq!(edit_op_for(Key::Char('x'), Mods::CTRL, true, false).as_deref(), Some("cut"));
+        assert_eq!(edit_op_for(Key::Char('x'), Mods::CTRL, false, false), None, "선택 없는 Ctrl+X 는 종전");
+        assert_eq!(edit_op_for(Key::Char('x'), Mods::NONE, true, false).as_deref(), Some("replace"));
+        assert_eq!(edit_op_for(Key::Char('한'), Mods::NONE, true, false).as_deref(), Some("replace"));
+        assert_eq!(edit_op_for(Key::Enter, Mods::NONE, true, false), None);
+        assert_eq!(edit_op_for(Key::Char('x'), Mods::NONE, false, false), None);
+        assert_eq!(edit_op_for(Key::Char('z'), Mods::CTRL, false, true).as_deref(), Some("undo"));
+        assert_eq!(edit_op_for(Key::Char('z'), Mods::CTRL, false, false), None);
     }
 
     #[test]

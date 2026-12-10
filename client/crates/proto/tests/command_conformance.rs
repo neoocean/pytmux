@@ -203,6 +203,9 @@ fn only_the_two_known_commands_skip_the_full_resync() {
             // — 표의 FULL 을 안 쓸 뿐이지 화면은 온다.
             ("popup_close", "handled"),
             ("popup_open", "handled"),
+            // Claude 프롬프트 직접 편집(pytmux-855) — 엔진이 자식에 쓰고(PTY → 평소 방송이 그린다) 선택·
+            // `pundo` 가 바뀌면 자기 손으로 세션 방송한다. 결과는 요청 클라에만 `{"t":"prompt_edit"}` 회신이다.
+            ("prompt_edit_op", "handled"),
             // Claude 프롬프트 직접 선택(pytmux-853) — 선택이 바뀌었을 때만 핸들러가 **자기 손으로**
             // 세션 방송(`_broadcast_session` → layout `psel`)을 한다. 거절이면 PTY 에 쓰는 키와 같은
             // 길이라(종전 바이트) 화면은 자식 출력의 평소 방송이 그린다. 복사는 `selection` 회신이다.

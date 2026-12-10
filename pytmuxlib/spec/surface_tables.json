@@ -410,6 +410,7 @@
   "popup_close": "handled",
   "popup_open": "handled",
   "prev_window": "full",
+  "prompt_edit_op": "handled",
   "prompt_sel": "handled",
   "refresh_usage": "full",
   "rename_session": "full",

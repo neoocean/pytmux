@@ -309,6 +309,8 @@ class ServerCmdMixin:
         # `pane` 이 팝업 패널이면 그 PTY 로(키의 `input` 팝업 갈래와 같은 규칙 · pytmux-640).
         text, pane = str(msg.get("text", "")), msg.get("pane")
         win = sess.active_window
+        if _fio.server_paste_held(self, client, sess, text, pane):
+            return                        # 직접 편집 입력 게이트(pytmux-855) — 검증 뒤 차례대로 나간다
         if text and win and self._popup_pane_for(sess, pane) is None:
             self._reset_fold_view(win.active_pane)
         self.paste_text(sess, text, pane=pane)
@@ -647,6 +649,15 @@ class ServerCmdMixin:
     async def _cmd_prompt_sel(self, client, sess, msg):
         await _fio.server_prompt_sel(self, client, sess, msg.get("motion"), msg.get("pane"),
                                      msg.get("fallback"), msg.get("_req_token"))
+
+    # Claude 프롬프트 직접 편집 M2(pytmux-855 · `claude/promptedit.py`) — 선택 지우기·잘라내기·대체·
+    # 되돌리기. 이슈의 `prompt_edit {op,text}` 이다: action 이름을 `prompt_edit_op` 로 둔 것은 M1 의 능력
+    # 낱말 `prompt_edit` 을 M1 서버도 광고해 클라가 둘을 못 가르기 때문이다(이 줄의 이름이 광고된다).
+    # 검증·복구는 flush 틱이 몰고, 결과·초안은 요청 클라에게만 `{"t": "prompt_edit", …}` 로 간다.
+    @_cmd("prompt_edit_op", HANDLED)
+    async def _cmd_prompt_edit_op(self, client, sess, msg):
+        await _fio.server_prompt_edit(self, client, sess, msg.get("op"), msg.get("pane"),
+                                      msg.get("text"), msg.get("fallback"), msg.get("_req_token"))
 
     @_cmd("pipe_pane", HANDLED)
     async def _cmd_pipe_pane(self, client, sess, msg):

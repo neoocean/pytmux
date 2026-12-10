@@ -1,0 +1,149 @@
+"""T4 가짜 Claude 입력기 — 프롬프트 **직접 편집**(선택 지우기·대체)이 폐루프로 진짜 버퍼를 맞추나(pytmux-855).
+
+T4-fake-claude-compose 와 같은 대역(`qa/fake_claude.py`)·같은 운전수(`qa/fake_claude_pilot.py --mode edit`)를
+쓴다. 사례마다 **새 탭에 새 가짜**를 띄운다 — 결함 주입(`--bs-fault`)이 사례마다 다르고, Backspace 셈이
+앞 사례에 안 섞이게. 운전은 사람이 치는 그대로다: 글을 치고 → `Shift+←` × n 으로 고르고 → `Backspace`
+(지우기) 또는 글자(대체)를 친다. 판정 재료는 화면이 아니라 **가짜가 털어놓은 진짜 버퍼**와 서버가 요청
+클라에 보낸 회신(`prompt_edit` — 어느 복구 분기를 지났나)이다.
+
+| 스텝 | 무엇을 | 오라클 |
+| --- | --- | --- |
+| `launch` | 사례마다 새 탭에 가짜가 뜨고 준비 신호를 내나 | `fake/launch` · `fake/pilot` |
+| `edit-<사례>` | 편집 뒤 진짜 버퍼 == 기대 글 · 회신 분기에 그 사례의 표식이 있나 · 결함이 실제로 걸렸나 | `pedit/closed_loop` · `pedit/recovery_branch` |
+| `kill-server` | 슬롯에 남는 것이 없나 | `lifecycle/clean_exit` |
+
+★ 사례 = 대조군 둘(`delete` · `replace` — 결함 없음) + 실험군 셋. `few`(2 번째 Backspace 를 삼킨다 ·
+«한 글자 덜 지움»)는 작은 묶음을 더 보내는 길(`extra`)을, `many`(5 번째 = 마지막 Backspace 가 두 글자를
+지운다 · «한 글자 더 지움»)는 L 을 지나쳐 **조각 되넣기**(`chunk`)를 걷는다. `replace-many` 는 그 복구
+동안 사용자가 친 글자가 입력 게이트에 섰다가 차례대로 나가는지까지 본다.
+⛔ 결함이 실제로 안 걸렸으면(`bs_faulted == 0`) 그 사례는 **통과가 아니라 미검증**이다 — 복구 길을 안 걸었다.
+
+⚠ 미검증: 실 Claude Code(버전마다 Backspace·붙여넣기 반응이 다를 수 있다 — 수동 매트릭스 pytmux-861).
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+NAME = "T4-fake-claude-direct-edit"
+TIER = "T4"
+TITLE = "가짜 Claude 입력기 — 직접 편집(선택 지우기·대체)이 폐루프로 진짜 버퍼를 맞추나(실 PTY)"
+
+
+@dataclass(frozen=True)
+class EditCase:
+    name: str
+    typed: str
+    select: int            # 글 끝에서 Shift+← 몇 번
+    keys: tuple            # 고른 뒤 칠 키(정본 Textual 키 이름)
+    fault: str             # `--bs-fault` 값(없으면 "")
+    expected: str          # 끝난 뒤 가짜의 진짜 버퍼
+    branch: str            # 회신 `branch` 에 있어야 하는 표식
+    when: str
+
+
+CASES = (
+    EditCase("delete", "hello world", 5, ("backspace",), "", "hello ", "bulk",
+             "선택을 Backspace 로 지울 때(결함 없음)"),
+    EditCase("delete-few", "hello world", 5, ("backspace",), "few:2", "hello ", "extra",
+             "자식이 Backspace 하나를 삼킬 때(한 글자 덜 지움)"),
+    EditCase("delete-many", "hello world", 5, ("backspace",), "many:5", "hello ", "chunk",
+             "자식의 마지막 Backspace 가 두 글자를 지울 때(한 글자 더 지움)"),
+    EditCase("replace", "hello world", 5, tuple("there"), "", "hello there", "bulk",
+             "선택 위에 글자를 칠 때(결함 없음)"),
+    EditCase("replace-many", "hello world", 5, tuple("there"), "many:5", "hello there", "chunk",
+             "선택 위에 글자를 치는데 마지막 Backspace 가 두 글자를 지울 때"),
+)
+
+STEPS = ("launch", *("edit-" + c.name for c in CASES), "kill-server")
+
+PILOT_TIMEOUT = float(os.environ.get("PYTMUX_QA_PILOT_TIMEOUT") or 240.0)
+
+
+def run(ctx) -> None:
+    s = ctx.session
+    state = os.path.join(ctx.slot.home, "fake-claude-edit")
+    out = os.path.join(ctx.slot.home, "fake-claude-edit.pilot.json")
+    with ctx.step("launch"):
+        report = s.drive_fake_claude(state, out, timeout=PILOT_TIMEOUT, mode="edit")
+        ready = judge_launch(ctx, report)
+    if not ready:
+        for name in STEPS[1:-1]:
+            with ctx.step(name) as st:
+                st.skip("가짜 입력기가 안 떴다 — launch 결함을 먼저 본다")
+    else:
+        judge(ctx, report)
+    with ctx.step("kill-server"):
+        s.stop()
+        left = ctx.slot.residue()
+        if left:
+            ctx.fail(oracle="lifecycle/clean_exit", key="residue", severity="S3",
+                     title="kill-server 뒤에도 슬롯에 살아 있는 것이 남는다",
+                     expected="슬롯에 응답하는 서버도, 살아 있는 pty-host 도 없다",
+                     actual="; ".join(left))
+
+
+# ── 판정(메타 QA 가 실 데몬 없이 그대로 부른다) ───────────────────────────────
+
+def judge_launch(ctx, report: dict) -> bool:
+    cases = report.get("cases") or ()
+    if not any(c.get("ready") for c in cases):
+        ctx.fail(oracle="fake/launch", key="not-ready", severity="S2",
+                 title="격리 슬롯의 새 탭에서 가짜 Claude 입력기가 안 뜬다(직접 편집)",
+                 expected="new_window(cmd=…) 로 띄운 가짜가 state.ready 를 낸다",
+                 actual=_why(report))
+        return False
+    if not report.get("ok"):
+        ctx.fail(oracle="fake/pilot", key="crashed-edit", severity="S2",
+                 title="가짜 Claude 입력기 직접 편집 운전이 도중에 멈춘다",
+                 expected="사례를 끝까지 치고 리포트를 낸다", actual=_why(report))
+    return True
+
+
+def judge(ctx, report: dict) -> None:
+    recs = {c.get("name"): c for c in report.get("cases") or ()}
+    for case in CASES:
+        with ctx.step("edit-" + case.name) as st:
+            rec = recs.get(case.name)
+            if rec is None or "truth_after" not in rec:
+                st.skip("그 사례를 끝까지 못 쳤다 — " + ((rec or {}).get("error") or "리포트에 없다"))
+                continue
+            judge_case(ctx, st, case, rec)
+
+
+def judge_case(ctx, st, case: EditCase, rec: dict) -> None:
+    after = rec.get("truth_after") or {}
+    reply = rec.get("reply") or {}
+    branch = list(reply.get("branch") or ())
+    got = after.get("buffer")
+    if got != case.expected:
+        ctx.fail(oracle="pedit/closed_loop", key=case.name, severity="S2",
+                 title=f"직접 편집이 {case.when} 자식의 입력을 기대 글로 못 맞춘다",
+                 expected=f"자식의 진짜 버퍼 = {case.expected!r}",
+                 actual=(f"자식의 진짜 버퍼 = {got!r} (커서 {after.get('cursor')})\n"
+                         f"서버 회신 = {reply}\n"
+                         f"가짜가 받은 키(끝 30) = {(after.get('log') or [])[-30:]}"))
+        return
+    if case.fault and not after.get("bs_faulted"):
+        st.skip(f"결함 `{case.fault}` 이 실제로 안 걸렸다(Backspace {after.get('bs_seen')}번) — "
+                f"복구 길을 안 걸었으니 미검증")
+        return
+    if case.branch not in branch:
+        ctx.fail(oracle="pedit/recovery_branch", key=case.name, severity="S3",
+                 title=f"직접 편집이 {case.when} 기대한 복구 분기를 안 지난다",
+                 expected=f"회신 branch 에 {case.branch!r}",
+                 actual=f"회신 = {reply}")
+
+
+def _why(report: dict) -> str:
+    parts = [str(report.get("error") or "(사유 없음)")]
+    for k in ("rc", "timed_out"):
+        if k in report:
+            parts.append(f"{k} = {report[k]}")
+    for c in report.get("cases") or ():
+        if c.get("error"):
+            parts.append(f"{c.get('name')}: {c['error']}")
+    for k in ("traceback", "stderr"):
+        if report.get(k):
+            parts.append(f"{k}:\n{str(report[k])[-1500:]}")
+    return "\n".join(parts)
