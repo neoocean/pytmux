@@ -64,6 +64,22 @@ Claude 패널 무손상 스트리밍 검증이 §1.1② 해결 판정의 결정�
      (숨은 콘솔, 2026-06-12)보다 앞선다** — ①이 그 조건을 없앴을 수 있지만 **안 재 봤다.**
      증상은 「패널이 안 뜨고 조용하다」이고, 그때 처방은 `PYTMUX_CONPTY_DLL=bundled` 다.
   ⇒ A/B 로 재는 길: `py scripts\\validate_conpty.py --dll system|bundled`([1][2][3]+겹침 계측).
+- **pytmux-904 판정(2026-12-10 · Windows 11 26200 · 번들 OpenConsole 1.24.2605 · 시스템
+  conhost 10.0.26100.8875) — 기본은 그대로 시스템이다.**
+  ① 겹침은 **두 호스트 다 안 난다**: 208 의 자극(VT · WriteConsoleW · WriteConsoleOutputW
+     lead/trail · WriteConsoleOutputCharacterW · 넓은 칸 덮어쓰기 · Ink 식 다시 그리기 · 스크롤 ·
+     리사이즈 · node)을 코드페이지 65001·949·949→65001 로 돌려 pytmux 화면을 **호스트 자신의
+     버퍼**(ReadConsoleOutputW)와 대조했다 — 겹침 0 · 행 차이 0(상시 오라클
+     `tests/test_conpty_wide_char_host.py`). 번들은 WriteConsoleOutputCharacterW 로 쓴 이모지를
+     `��` 로 낸다(칸 수는 같다 · 208 제보 줄 머리의 그 `��`).
+  ② 그런데 **번들 1.24 는 시작할 때 호스트에게 DA1(`ESC[c`)을 묻고 답을 ~3초 기다린다** —
+     pytmux 는 Windows 에서 그 질의에 답하지 않는다(`model.Pane._reply_to_child` 주석). 그동안
+     `force_utf8_codepage` 의 helper 가 안 끝나 1.5초 시한에 죽어 **패널이 OEM 코드페이지로
+     남고**(이 상자 437 · 한국어 상자면 949 — 그 시험도 위 파일에 있다), 콜드 첫 패널은 프롬프트가
+     ~3초 늦다(풀 적중 패널은 ~70ms 로 같다). 제 시각 안에 DA1 에 답하면 배너가 곧장 온다(실측).
+  ③ 값: 시스템 conhost 는 색 출력을 다시 써서 끝단 color 처리량이 번들보다 ~25% 낮다
+     (같은 상자 격리 서버 1.73 vs 2.17 MB/s · plain·에코 지연은 같다 · pytmux-902).
+  ⇒ 번들로 되돌리려면 ②(핸드셰이크 답 · 코드페이지)를 먼저 풀어야 한다.
 
 설계 메모(전부 데몬과 동일한 detached 조건 실측):
 - 핸들 타입을 엄격히(`c_void_p`) 지정해 64비트 핸들 절단(흔한 ctypes×x64 함정)을 막는다.
