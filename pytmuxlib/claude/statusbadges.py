@@ -24,7 +24,7 @@
      "style": {"bo": 1, "f": "white"},
      "theme": {"b": "secondary"}}
 
-- `kind` 는 넷이다: `model` · `usage` · `pending` · `warn`. 정본은 이 이름으로 종전의
+- `kind` 는 넷이다: `model` · `ctx` · `usage` · `warn`(옛 `pending`·`retry` 는 걷혔다). 정본은 이 이름으로 종전의
   클릭존(`_model_zone`·`_usage_zone`·`_warn_zone`)을 그대로 붙인다 — 자리 계산은 여전히
   정본 것이다(**내용·선택은 규칙, 표현은 각 클라** — 설계 §6).
 - 색은 **의미 이름**만 싣는다(`secondary`·`warning`·`error`). 서버가 hex 를 실으면
@@ -116,7 +116,7 @@ def _warn_text(fields):
 def badges(fields) -> list:
     """상태줄에 붙일 표식 목록. `fields` 는 status 메시지(또는 그와 같은 키의 dict).
 
-    순서가 곧 정본의 종전 순서다: 모델 → 사용량 → 카운트다운 → 경고. 자리는 각 클라가
+    순서가 곧 정본의 종전 순서다: 모델 → 컨텍스트 → 사용량 → 경고. 자리는 각 클라가
     정하지만 **순서는 뜻의 일부**라 여기서 정한다(정본은 왼쪽부터, GUI 는 칩 줄에서
     같은 순서로 그린다)."""
     out = []
@@ -134,6 +134,16 @@ def badges(fields) -> list:
             #   `open_model_config` = 토큰 팝업의 **한도 탭**(첫 두 줄이 모델·컨텍스트)을 연다.
             #   종전 `model`(모델 평면 목록)은 정본에 없는 판이었다.
             out.append(_badge("model", str(model), _SEC, do="usage-panel", nav=True))
+        # 컨텍스트 사용률(pytmux-923) — 이 패널 화면 footer 에서 읽은 `ctx:N%`(서버
+        # `claude_usage` · G3). `ctx` 로 시작할 때만 보인다 — 토큰 폴백(`12k tok`)·배지만
+        # 있는 값(`1M ctx`)은 수치가 아니라서 정본도 안 그렸다. 글은 화면에서 읽은 그대로라
+        # 번역할 재료가 없다(모델 이름과 같은 자리 — 로케일 ⓐ).
+        # 누르면 정본처럼 토큰 로그 — 정본은 이 글과 한도 글을 **한 클릭존**(`_usage_zone`)
+        # 으로 묶는다. ⚠ `nav` 는 안 싣는다: 정본 esc 하단 동선의 «사용량» 한 칸이 이 글과
+        # 한도 글을 함께 덮으므로, 여기에 또 실으면 GUI 동선에만 칸이 하나 는다.
+        cu = fields.get("claude_usage")
+        if isinstance(cu, str) and cu.startswith("ctx"):
+            out.append(_badge("ctx", cu, _SEC, do="claude-token-log"))
         text, spec = _limit_badge(fields)
         # ★ **누르면 열리는 이름**을 싣는다(pytmux-20). 이 칸을 오래 비워 둔 이유는
         #   "선언은 있고 배선이 없는 칸"을 안 만들려는 것이었다 — 그 화면(Tier C)이

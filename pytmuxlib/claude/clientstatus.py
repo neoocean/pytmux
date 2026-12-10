@@ -155,6 +155,8 @@ def _fields_of(status):
     return {
         "claude_active": status.claude_active,
         "claude_model": status.claude_model,
+        # 정본은 같은 패널이면 마지막 비-빈 값을 지킨다(`absorb`) — 그 값을 규칙에 먹인다.
+        "claude_usage": status.claude_usage,
         "tok5h_pct": status.tok5h_pct,
         "tok7d_pct": status.tok7d_pct,
         "week_sonnet_pct": status.week_sonnet_pct,
@@ -229,9 +231,10 @@ def render_segs(status, segs, w, w0=None, viewing_remote=False):
         usage_parts = []
         # ① 컨텍스트 비율%: claude_usage 가 'ctx…' 일 때만(토큰 폴백 'Xk tok' 은
         #    토큰 수치라 표시 안 함). best-effort 라 없으면 생략.
-        cu = status.claude_usage
-        if isinstance(cu, str) and cu.startswith("ctx"):
-            usage_parts.append(cu)
+        #    ★ 판정은 규칙 쪽이다(`statusbadges` 의 `ctx` · pytmux-923) — GUI 가 같은
+        #    목록을 `plugin_badges` 로 받아 같은 자리에 그린다. 여기서 다시 고르면 두 벌이다.
+        if _rule.get("ctx"):
+            usage_parts.append(_rule["ctx"]["text"])
         # ② 5시간 리밋 **사용률**%(실측만 — 지어내지 않음; 분모 근사 폐기로 이 값은
         #    항상 /usage 실측). 2026-06-12 사용자 결정: 잔여("N%/5h 남음")가 아니라
         #    사용률로 — 토큰 팝업/usage-panel 막대("N% 사용")·Claude /usage 원문

@@ -364,3 +364,92 @@ async def test_the_new_command_actually_moves_server_state():
                       {"name": "claude-token-account", "args": ["나"]})
     finally:
         await teardown(srv, task, sock)
+
+
+# ── pytmux-923: 컨텍스트 사용률(`ctx:N%`)도 규칙 한 벌에 싣는다 ─────────────────────
+#
+# 정본은 `ctx:N%` 를 모델과 한도 사이(` opus-5 · ctx:98% · 12%/5h 사용 `)에 그렸는데, 그 글은
+# 규칙 밖에서 `status.claude_usage` 를 직접 읽었다 — 그래서 `plugin_badges` 에 안 실렸고 GUI 는
+# 그 자리를 아예 몰랐다. 이제 규칙이 `ctx` 표식을 내고 두 클라가 같은 목록을 그린다.
+#
+# 되돌리면 실패해야 하는 오라클:
+#   · `badges` 의 `ctx` append 를 지우면 → 아래 셋(규칙 · 서버 와이어 · 정본 상태줄 — 음성 시험은 그대로 통과)
+#   · `_fields_of` 의 `claude_usage` 를 지우면 → test_the_canonical_bar_still_draws_ctx_between_model_and_limit
+#   · `render_segs` 의 `_rule["ctx"]` 읽기를 지우면 → 같은 시험
+
+def test_the_context_badge_sits_between_the_model_and_the_limit():
+    f = {"claude_active": True, "claude_model": "opus-5", "claude_usage": "ctx:42%",
+         "tok5h_pct": 12}
+    assert _texts(f) == [("model", "opus-5"), ("ctx", "ctx:42%"), ("usage", "12%/5h 사용")]
+    ctx = [b for b in _mod().badges(f) if b["kind"] == "ctx"][0]
+    # 정본은 이 글을 한도 글과 한 클릭존(`_usage_zone`)으로 묶는다 — 누르면 같은 판(토큰 로그).
+    assert ctx.get("do") == "claude-token-log", ctx
+    # 정본 esc 하단 동선의 «사용량» 한 칸이 둘을 함께 덮는다 — 여기에 `nav` 를 또 실으면
+    # GUI 동선에만 칸이 하나 는다.
+    assert not ctx.get("nav"), ctx
+    assert ctx["theme"] == {"b": "secondary"}, ctx
+    # 화면에서 읽은 그대로 — 근사(`~`)·창 크기 꼬리도 글자 하나 안 바꾼다.
+    f["claude_usage"] = "ctx:~7%/1M"
+    assert _texts(f)[1] == ("ctx", "ctx:~7%/1M")
+
+
+def test_no_context_badge_without_a_ctx_value():
+    base = {"claude_active": True, "tok5h_pct": 12}
+    # 값 없음 · 토큰 폴백 · 배지만 있는 값 — 정본이 안 그리던 셋이다.
+    for cu in (None, "", "12k tok", "1M ctx"):
+        kinds = [k for k, _ in _texts(dict(base, claude_usage=cu))]
+        assert kinds == ["usage"], (cu, kinds)
+    # Claude 패널이 아니면 값이 남아 있어도 안 그린다(`claude_active` 가 문이다).
+    assert _texts({"claude_active": False, "claude_usage": "ctx:42%"}) == []
+
+
+def test_the_canonical_bar_still_draws_ctx_between_model_and_limit():
+    """★ 골든은 **옮기기 전 정본이 그리던 글**이다(2026-12-11 · 같은 입력으로 HEAD 에서 뜸)."""
+    import importlib
+    cs = importlib.import_module("pytmuxlib.claude.clientstatus")
+
+    class _S:
+        pass
+
+    st = _S()
+    cs.init_defaults(st)
+    st.focus_btn = None
+    cs.absorb(st, {"active_pane": 1, "claude_active": True, "claude_model": "opus-5",
+                   "claude_usage": "ctx:98%", "tok5h_pct": 12})
+    segs = []
+    cs.render_segs(st, segs, 100, w0=0)
+    assert "".join(s.text for s in segs) == " opus-5 · ctx:98% · 12%/5h 사용 ", segs
+    # 정본의 «지속 표시» — 같은 패널에서 값이 잠깐 비어 와도 지킨다(규칙이 그 값을 읽는다).
+    cs.absorb(st, {"active_pane": 1, "claude_active": True, "claude_model": "opus-5",
+                   "claude_usage": None, "tok5h_pct": 12})
+    segs = []
+    cs.render_segs(st, segs, 100, w0=0)
+    assert "ctx:98%" in "".join(s.text for s in segs), segs
+
+
+async def test_the_server_ships_the_context_badge_read_from_the_footer():
+    """footer `98% context used` → 서버 `claude_usage` → **와이어의 `plugin_badges`**(GUI 가 그리는 것).
+    호출부까지 잰다 — 규칙만 재면 서버가 그 목록을 안 실어도 통과한다."""
+    from harness import server_only, teardown
+    fix = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "claude",
+                       "ctx_used.txt")
+    raw = open(fix, "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        win = sess.active_window
+        p = win.active_pane
+        p.pty.write = lambda b: None
+        # 대조군 — Claude 화면 전에는 표식이 없다.
+        st = srv._status_msg(sess, full=True)
+        assert not any(b.get("kind") == "ctx" for b in st.get("plugin_badges", [])), st
+        srv._ingest_slice(p, raw)
+        srv._scan_claude(sess, win)
+        assert p._claude, "fixture 가 Claude 화면으로 안 읽혔다"
+        st = srv._status_msg(sess, full=True)
+        kinds = [(b.get("kind"), b.get("text")) for b in st.get("plugin_badges", [])]
+        assert ("ctx", "ctx:98%") in kinds, kinds
+        # 차례는 뜻의 일부다 — 한도 글 앞.
+        assert [k for k, _ in kinds].index("ctx") < [k for k, _ in kinds].index("usage"), kinds
+    finally:
+        await teardown(srv, task, sock)

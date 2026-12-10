@@ -19918,3 +19918,78 @@ fn mac_window_routes_ctrl_tab_to_the_app_before_appkit_eats_it() {
     assert_eq!(SessionView::tab_switch_chord(&ks("tab", true, false, false)), Some(true));
     assert_eq!(SessionView::tab_switch_chord(&ks("tab", true, false, true)), Some(false));
 }
+
+
+// ── Claude 컨텍스트 배지(pytmux-923) ─────────────────────────────────────────────
+//
+// 정본은 `ctx:N%` 를 하단 상태줄 왼쪽 무리에 **모델과 한도 사이**에 그린다(실측 2026-12-11 ·
+// 100x30 · ` opus-5 · ctx:98% · 75%/주 사용 ` · 모델이 없으면 ` ctx:98% · … `). 그 글은
+// 서버 `statusbadges` 가 `ctx` 표식으로 `plugin_badges` 에 싣는다 — 우리는 받은 목록을 그대로
+// 칩으로 그린다(갈래로 판단하지 않는다). 아래 자료는 서버가 실제로 내는 모양이다.
+//
+// ⚠ 시험 폰트는 글자 폭이 0이라 가로 자리는 못 잰다 — **그리는 차례**(왼쪽부터)와 **세로 자리**로 잰다.
+
+fn status_with_claude_badges(ctx: Option<&str>) -> ServerMessage {
+    let sec = serde_json::json!({"bo": 1, "f": "white"});
+    let mut badges = vec![serde_json::json!({
+        "name": "claude-code", "kind": "model", "text": "opus-5", "style": sec,
+        "theme": {"b": "secondary"}, "do": "usage-panel", "nav": true
+    })];
+    if let Some(ctx) = ctx {
+        badges.push(serde_json::json!({
+            "name": "claude-code", "kind": "ctx", "text": ctx, "style": sec,
+            "theme": {"b": "secondary"}, "do": "claude-token-log"
+        }));
+    }
+    badges.push(serde_json::json!({
+        "name": "claude-code", "kind": "usage", "text": "12%/5h 사용", "style": sec,
+        "theme": {"b": "secondary"}, "do": "claude-token-log", "nav": true
+    }));
+    serde_json::from_value(serde_json::json!({"t": "status", "plugin_badges": badges})).unwrap()
+}
+
+#[test]
+fn the_claude_context_badge_is_drawn_between_the_model_and_the_limit_in_the_bottom_bar() {
+    let screen = || -> ServerMessage {
+        serde_json::from_value(serde_json::json!({
+            "t": "screen", "pane": 1,
+            "rows": [[["HELLO-ORACLE", {}]]], "cursor": [0, 0], "wrap": [], "top": 0
+        }))
+        .unwrap()
+    };
+    let boxes = painted_boxes(
+        vec![layout_one_pane(), screen(), status_with_claude_badges(Some("ctx:42%"))],
+        &[],
+    );
+    let at = |needle: &str| boxes.iter().position(|(t, _)| t == needle);
+    let y = |needle: &str| boxes.iter().find(|(t, _)| t == needle).map(|(_, y)| *y);
+    // 캔버스 글은 커서 칸에서 갈려 온다(`H` + `ELLO-ORACLE…`).
+    let canvas_at = boxes.iter().position(|(t, _)| t.contains("ELLO-ORACLE"));
+    let (Some(model), Some(ctx), Some(canvas)) = (at("opus-5"), at("ctx:42%"), canvas_at)
+    else {
+        panic!("모델·ctx·캔버스 중 하나가 안 그려졌다: {boxes:?}");
+    };
+    // 한도 글은 우리 로케일로 다시 지은 글이라 문구 대신 `5h` 로 찾는다.
+    let limit = boxes
+        .iter()
+        .position(|(t, _)| t.contains("5h"))
+        .unwrap_or_else(|| panic!("한도 칩이 없다: {boxes:?}"));
+    assert!(model < ctx && ctx < limit, "차례가 정본(모델 → ctx → 한도)과 다르다: {boxes:?}");
+    assert!(ctx > canvas, "ctx 가 캔버스보다 먼저(=탭바에) 그려졌다 — 하단 상태줄이 자리다");
+    let (my, cy, vy) = (y("opus-5").unwrap(), y("ctx:42%").unwrap(), boxes[canvas].1);
+    // 막대 칩은 글자를 막대 높이만큼 올려 그린다(실측 2.5px) — 줄 높이(≈15.6px) 안이면 같은 줄이다.
+    assert!((cy - my).abs() < 6.0, "ctx 가 모델 칩과 다른 줄에 섰다({cy} vs {my})");
+    assert!(cy > vy, "ctx 가 패널 글보다 위에 섰다({cy} vs {vy})");
+    // 대조군 — 값이 없으면(서버가 `ctx` 표식을 안 실으면) 안 그린다.
+    let without = painted_after(vec![layout_one_pane(), screen(), status_with_claude_badges(None)], &[]);
+    assert!(without.iter().any(|t| t == "opus-5"), "대조군 전제 실패: {without:?}");
+    assert!(!without.iter().any(|t| t.starts_with("ctx")), "값이 없는데 ctx 를 그렸다: {without:?}");
+}
+
+/// 퍼센트로 끝나는 ctx 는 한도 칩처럼 **막대**를 얻는다(GUI 고유 그림 · 허용 갈림 ⓑ) — 글자는 남긴다.
+#[test]
+fn a_context_percentage_grows_a_bar() {
+    let plain = shape_count(vec![layout_one_pane(), status_with_claude_badges(None)]);
+    let with = shape_count(vec![layout_one_pane(), status_with_claude_badges(Some("ctx:42%"))]);
+    assert!(with > plain, "ctx 칩이 안 생겼다({plain} → {with})");
+}
