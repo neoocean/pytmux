@@ -7,7 +7,7 @@
 # 차례
 
 함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `features.FEATURE_PACKAGES` 차례 그대로다
-(blocks → calendar → claude → exitbang → namesync → prompthistory → resume → usageview → clock →
+(blocks → calendar → claude → exitbang → namesync → prompthistory → resume → clock →
 ime → mdir → ncd → p4changes → rec). 그 차례에 기대는 것이 있다:
 
 - `server_input`·`server_paste` 는 claude → exitbang → prompthistory. exitbang 의 `server_input` 은

@@ -140,6 +140,11 @@ RETIRED_NOTICE = "ccmsg.retired_usage"
 RETIRED = {
     # B1 (pytmux-880) — statusline 다리. 헤드리스 CLI 토글로만 있던 이름이다.
     "claude-statusline-bridge": RETIRED_NOTICE,
+    # B2 (pytmux-881) — 리셋 카운트다운 화면(옛 `claude.usageview` 기능 패키지 · 세 모드
+    # popup·tab·pane)과 그 별칭 둘. 사용자 config 의 `bind-key … usage-view` 도 여기로 온다.
+    "usage-view": RETIRED_NOTICE,
+    "token-viewer": RETIRED_NOTICE,
+    "usage-clock": RETIRED_NOTICE,
 }
 
 

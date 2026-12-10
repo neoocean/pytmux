@@ -8,7 +8,7 @@
 # 차례
 
 함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `features.FEATURE_PACKAGES` 차례 그대로다
-(blocks → calendar → claude → exitbang → namesync → prompthistory → resume → usageview → clock →
+(blocks → calendar → claude → exitbang → namesync → prompthistory → resume → clock →
 ime → mdir → ncd → p4changes → rec). 그 차례에 기대는 것이 있다:
 
 - `server_opts_serialize`·`pane_serialize` 는 dict 를 **차례대로 덮어** 합친다(뒤가 이긴다).

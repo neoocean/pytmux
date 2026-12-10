@@ -1042,8 +1042,6 @@ pub struct SessionView {
     canvas_px: std::cell::Cell<Option<CanvasBox>>,
     /// 마지막으로 그린 프롬프트 바들(pytmux-587) — 누름·밑줄 판정이 **그린 그 표**를 읽는다.
     prompt_bar_drawn: std::cell::RefCell<Vec<PromptBarSpot>>,
-    /// 카운트다운을 마지막으로 그린 **초**(pytmux-371 ④). 초가 바뀔 때만 다시 그린다.
-    countdown_secs: i64,
     /// 콘텐츠 패널을 마지막으로 그린 **초**(pytmux-748) — 업타임 줄이 늘도록 초가 바뀔 때 다시 그린다.
     content_secs: i64,
     font: FamilyId,
@@ -1545,7 +1543,6 @@ impl SessionView {
             device_cell: std::cell::Cell::new(None),
             canvas_px: std::cell::Cell::new(None),
             prompt_bar_drawn: Default::default(),
-            countdown_secs: 0,
             content_secs: -1,
             font,
             font_want: String::new(),
@@ -3797,13 +3794,6 @@ impl SessionView {
             Action::FeatureDo { action } => {
                 self.pending
                     .push(Outgoing::Command(Command::FeatureDo { action }));
-                return true;
-            }
-            // Claude 한도 오버레이도 같은 길이다(Tier B) — 그림·데이터는 서버가 든다
-            // (`/usage` 스크랩은 서버가 하고, 한도 막대 줄도 서버가 만든다). 우리는
-            // **켠 사실**만 올린다. 오버레이 이름은 옛 플러그인 디렉토리 이름 그대로다(와이어 값 · 역사적 이름 · D1).
-            Action::ToggleUsageView => {
-                self.push_overlay_toggle("claude-token-usage-view");
                 return true;
             }
             // ★ 확인 없이 나가는 길이 없어야 한다 — kill-server 는 **다른 클라의 작업까지**
@@ -6776,40 +6766,9 @@ impl SessionView {
     ///
     /// 이벤트 루프가 매 프레임 부른다. **초가 안 바뀌면 false** 라 30Hz 루프가 매 프레임
     /// repaint 를 걸지 않는다 — 시계 하나 때문에 화면 전체를 30배로 그릴 이유는 없다.
-    /// 지금(epoch 초). 시계가 뒤로 가면 0 — 그 창에서는 카운트다운을 안 그린다.
-    fn now_secs() -> i64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64)
-    }
-
-    /// 떠 있는 판에 **카운트다운 줄이 있으면** 초마다 다시 그린다(pytmux-371 ④).
-    ///
-    /// # 왜 조건이 붙나
-    ///
-    /// `true` 를 돌려주면 화면 **전체**를 다시 그린다(`tick_cursor_blink` 머리말과 같은
-    /// 값). 카운트다운이 없는 평상시에도 초당 한 번 전 세션을 다시 그릴 이유가 없다 —
-    /// 그래서 그 줄이 실제로 떠 있을 때만 센다.
-    fn tick_countdown(&mut self) -> bool {
-        if self.screens.top() != Some(Screen::SpecView) {
-            return false;
-        }
-        let now = Self::now_secs();
-        let live = self
-            .state
-            .plugin_screen()
-            .is_some_and(|spec| spec.rows.iter().any(|r| r.countdown(now).is_some()));
-        if !live {
-            return false;
-        }
-        // 초가 바뀐 프레임에서만 dirty 다(같은 초에 여러 번 그리면 값이 그대로다).
-        !std::mem::replace(&mut self.countdown_secs, now).eq(&now)
-    }
-
     pub fn tick_clock(&mut self) -> bool {
         let mut dirty = false;
         crate::secure_input::apply(self.config.secure_keyboard_entry);
-        dirty |= self.tick_countdown();
         // RTT ping(G9u) — 그림은 안 바뀌니 dirty 를 안 세운다(TUI 와 같은 규칙).
         if let Some(ping) = self.pinger.tick() {
             self.pending.push(ping);
@@ -10701,18 +10660,8 @@ impl SessionView {
                         };
                         line = line.with_child(self.text(col, 12., fg));
                     }
-                    // ★ **카운트다운**(pytmux-371 ④) — 정본 `[한도]` 탭이 다음 리셋까지를
-                    //   큰 글자로 센다. 서버는 **언제인지**만 싣고(`until`) 남은 시간은
-                    //   여기서 굴린다 — 글자를 받아 그리면 초마다 프레임이 와야 한다.
-                    //
-                    //   ⚠ 지난 시각이면 아무것도 안 그린다(`countdown` 이 `None`). `0:00:00`
-                    //   이 굳어 있으면 그것이 「지금 리셋된다」로 읽히는데, 실은 실측이
-                    //   낡았다는 뜻이고 그 사실은 판의 신선도 줄이 따로 말한다.
                     if item.is_chooser() {
                         line = line.with_child(self.text("▶", 13., palette::DIM));
-                    }
-                    if let Some(left) = item.countdown(Self::now_secs()) {
-                        line = line.with_child(self.text(left, 15., palette::FG));
                     }
                     let boxed = Container::new(self.family_row(spec, line)).with_uniform_padding(1.);
                     column = column.with_child(self.clickable_panel(

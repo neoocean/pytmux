@@ -51,7 +51,6 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "init_state", "claude-name-sync", Declared("plugin_screen"), "편집기 진입점 — 판 스펙"),
     ("client", "init_state", "claude-prompt-history", Ported("proto/src/prompt_bar.rs::client_render"), "이력 표·고정 바(pytmux-587)"),
     ("client", "init_state", "claude-resume", Declared("plugin_screen"), "피커 진입점 — 판 스펙"),
-    ("client", "init_state", "claude-token-usage-view", Declared("plugin_cells"), "패널 오버레이 집합 — 셀 다리"),
     ("client", "init_state", "clock", Declared("plugin_native"), "시계 상태는 서버가 쥔다"),
     ("client", "init_state", "ime-indicator", Ported("gui/src/ime.rs::oskbd"), "입력 소스 질의(pytmux-590)"),
     ("client", "init_state", "mdir", Declared("plugin_screen"), "목록 요청 글루 — 판 스펙"),
@@ -67,7 +66,6 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "handle_command", "claude-name-sync", Declared("plugin_screen"), "`plugin_open` → 판"),
     ("client", "handle_command", "claude-prompt-history", Declared("plugin_command_action"), "서버 액션"),
     ("client", "handle_command", "claude-resume", Declared("plugin_screen"), "`plugin_open` → 판"),
-    ("client", "handle_command", "claude-token-usage-view", Ported("gui/src/session_view.rs::push_overlay_toggle"), "오버레이 토글"),
     ("client", "handle_command", "clock", Ported("gui/src/session_view.rs::push_overlay_toggle"), "오버레이 토글"),
     ("client", "handle_command", "ime-indicator", Declared("plugin_command_action"), "서버 액션(`cmdmap`)"),
     ("client", "handle_command", "mdir", Declared("plugin_screen"), "`plugin_open` → 판"),
@@ -90,7 +88,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "render", "claude-code", Ported("proto/src/session.rs::perm"), "푸터 클릭존(권한 모드·원격 제어 · pytmux-603)"),
     ("client", "render", "claude-prompt-history", Ported("proto/src/prompt_bar.rs::client_render"), "고정 바·미리보기(pytmux-587)"),
     ("client", "render", "ime-indicator", Declared("plugin_cells"), "캔버스 배지는 서버 셀"),
-    // ── 오버레이(clock · calendar · token-usage-view) — 서버가 셀로 그린다 ─────────────
+    // ── 오버레이(clock · calendar) — 서버가 셀로 그린다 ───────────────────────────────
     ("client", "overlay", "*", Declared("plugin_cells"), "패널 덮개 셀"),
     ("client", "close_overlay", "*", Declared("plugin_overlay_action"), "닫기 — 서버 액션"),
     ("client", "overlay_covers", "*", Declared("plugin_dim_panes"), "덮인 패널 — 서버가 알려 준다"),
@@ -127,7 +125,6 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("entry", "*", "claude-name-sync", Declared("plugin_screen"), "편집기 — 판 스펙"),
     ("entry", "*", "claude-prompt-history", Declared("plugin_screen"), "이력 판 — 판 스펙"),
     ("entry", "*", "claude-resume", Declared("plugin_screen"), "세션 피커 — 판 스펙"),
-    ("entry", "*", "claude-token-usage-view", Declared("plugin_cells"), "한도 화면 — 셀 다리"),
     ("entry", "*", "mdir", Declared("plugin_screen"), "목록·조작·보기·압축 — 판 스펙"),
     ("entry", "*", "ncd", Declared("plugin_screen"), "트리·찾기 — 판 스펙"),
     ("entry", "*", "p4-show-submitted-changelists", Declared("plugin_screen"), "목록·상세 — 판 스펙"),

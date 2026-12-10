@@ -119,7 +119,12 @@ pub enum Line {
 /// 팔레트·메뉴·목록에서는 빠졌지만 **친 사람에게는 답한다**(시나리오
 /// `claude_token_tracking_retirement_scenario_2026-12-09` §3.2). 모르는 이름으로 접으면 조용히
 /// 무시돼 「안 먹는 명령」이 된다 — 그래서 실행기가 이 이름을 받는다.
-pub const RETIRED_COMMANDS: &[&str] = &["claude-statusline-bridge"];
+///
+/// 차례는 픽스처와 같은 **이름순**이다(생성기가 `sorted(cmdmap.RETIRED)` 로 뽑는다).
+/// B2(pytmux-881): 리셋 카운트다운 화면 `usage-view` 와 그 별칭 `token-viewer`·`usage-clock`.
+/// 사용자 config 의 `bind-key … usage-view` 도 이 줄로 와서 같은 안내를 받는다.
+pub const RETIRED_COMMANDS: &[&str] =
+    &["claude-statusline-bridge", "token-viewer", "usage-clock", "usage-view"];
 
 /// `inactive-dim-ratio` 의 값 — 정본 `max(0.0, min(0.8, float(arg)))`. 숫자가 아니면 `None`.
 pub fn dim_ratio(arg: &str) -> Option<f32> {

@@ -120,7 +120,9 @@ TOOL_COMMANDS_CLAUDE = [
                     "Claude"),
 ]
 
-# ---- claude-name-sync · claude-prompt-history · claude-resume · usage-view -----
+# ---- claude-name-sync · claude-prompt-history · claude-resume ---------------
+# (usage-view · token-viewer · usage-clock 은 pytmux-881 에서 은퇴했다 — 표에서 빠지고
+#  친 사람에게는 `claude.cmdmap.RETIRED` 가 안내로 답한다.)
 _NAMESYNC = [
     ("namesync", "디렉토리별 이름 동기화 규칙 — 지정 경로에서 Claude 실행 시 pytmux "
                  "탭/패널·Claude 세션 이름을 키워드로 자동 통일(별칭 nsync)", "Claude"),
@@ -135,11 +137,6 @@ _PROMPT_HISTORY = [
 TOOL_COMMANDS_CLAUDE_RESUME = [
     ("claude-resume", "이 머신의 Claude Code 세션 목록 — ↑↓ 탐색·Enter 새 탭에서 리줌 "
                       "(별칭 claude-sessions·cr)", "Claude"),
-]
-_USAGE_VIEW = [
-    ("usage-view", "Claude 사용 한도 + 다음 리셋 카운트다운 화면 "
-                   "(usage-view [popup|tab|pane], 기본 popup; 별칭 token-viewer·usage-clock)",
-     "Claude"),
 ]
 
 # ---- clock · ime-indicator · mdir · ncd · p4 · rec ---------------------------
@@ -173,7 +170,7 @@ _REC = [
 
 #: 도구 명령 (이름, 설명, 분류) — **옛 레지스트리 차례 그대로**(`features.FEATURE_PACKAGES`).
 TOOL_COMMANDS = (_BLOCKS + _CALENDAR + TOOL_COMMANDS_CLAUDE + _NAMESYNC + _PROMPT_HISTORY
-                 + TOOL_COMMANDS_CLAUDE_RESUME + _USAGE_VIEW + _CLOCK + _IME + _MDIR + _NCD
+                 + TOOL_COMMANDS_CLAUDE_RESUME + _CLOCK + _IME + _MDIR + _NCD
                  + _P4CHANGES + _REC)
 
 #: 인자 없이 곧장 실행하는 이름(별칭 포함).
@@ -189,11 +186,10 @@ TOOL_NOARG = frozenset({
     "claude-token-period", "token-period",
     "claude-token-sessions", "token-sessions",
     "claude-usage", "usage", "usage-panel", "usage-limits", "limits",
-    # claude-name-sync · claude-prompt-history · claude-resume · usage-view
+    # claude-name-sync · claude-prompt-history · claude-resume
     "namesync", "nsync",
     "prompt-history", "prompts", "ph",
     "claude-resume", "claude-sessions", "cr",
-    "usage-view", "token-viewer", "usage-clock",
     # clock · ime-indicator · mdir · ncd · p4 · rec
     "clock-mode", "clock", "open-clock", "close-clock",
     "ime-indicator", "ime", "ime-autoswitch",
@@ -208,7 +204,6 @@ TOOL_PANE_SCOPED = frozenset({
     "select-blocks", "summary",
     "calendar-mode", "calendar", "cal", "open-calendar", "open-cal", "close-calendar", "close-cal",
     "prompt-history", "prompts", "ph",     # 작성 중 대상 패널에 미리보기
-    "usage-view",                          # pane 모드 대상(활성) 패널
     "clock-mode", "open-clock", "close-clock",
 })
 

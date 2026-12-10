@@ -188,13 +188,14 @@ fn a_carried_phrase_is_rebuilt_in_our_own_locale() {
         "text".to_owned(),
         Phrase {
             // 픽스처가 실어 오는 것과 같은 모양(한국어 원문 포맷 + 값).
-            fmt: "다음 리셋까지 {left}".to_owned(),
-            args: [("left".to_owned(), "01:23:45".to_owned())].into_iter().collect(),
+            // (종전 표본 `다음 리셋까지 {left}` 는 그 오버레이와 함께 은퇴했다 — pytmux-881.)
+            fmt: "새 탭에서 세션 리줌: {title}".to_owned(),
+            args: [("title".to_owned(), "pytmux".to_owned())].into_iter().collect(),
         },
     );
-    let got = in_english(|| i18n_say(&map, "text", "다음 리셋까지 01:23:45"));
+    let got = in_english(|| i18n_say(&map, "text", "새 탭에서 세션 리줌: pytmux"));
     assert_eq!(
-        got, "Until next reset 01:23:45",
+        got, "Resuming in new tab: pytmux",
         "재료가 왔는데 서버가 지은 글이 그대로 나왔다 — tf 경로가 안 도는 것이다"
     );
 }

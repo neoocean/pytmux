@@ -8718,7 +8718,8 @@ fn a_letter_key_on_a_token_panel_sends_the_action_the_canonical_popup_would() {
     assert_eq!(action["do"], "goto:limits", "`l` 이 한도 판으로 안 간다: {action:?}");
 }
 
-/// 한도 판 — 줄 하나가 **리셋 시각**(`until`)을 싣는다(pytmux-371 ④).
+/// 한도 판 — 줄 하나가 **옛 서버의 리셋 시각**(`until`)을 싣는다. 그 칸과 GUI 카운트다운은
+/// pytmux-881(토큰 은퇴 B2)에서 걷혔다 — 혼합 버전에서 그 칸이 와도 무시되는지를 재는 데 쓴다.
 fn limits_spec_with_deadline(until: i64) -> ServerMessage {
     serde_json::from_value(serde_json::json!({
         "t": "plugin_screen", "id": "claude-usage-panel", "kind": "table",
@@ -8798,10 +8799,9 @@ fn turning_a_chooser_sends_the_key_of_that_row() {
 }
 
 #[test]
-fn the_limit_panel_counts_down_to_the_reset_the_server_named() {
-    // 정본 `[한도]` 탭은 다음 리셋까지를 **큰 글자 카운트다운**으로 센다. 서버가 그 글자를
-    // 지어 보내면 초마다 프레임이 와야 하므로(판 하나 때문에 초당 전 세션 재그리기),
-    // 서버는 **언제인지**만 싣고 남은 시간은 이쪽이 굴린다.
+fn an_old_servers_reset_deadline_draws_no_countdown() {
+    // pytmux-881(토큰 은퇴 B2): GUI 리셋 카운트다운을 걷었다. 정본은 `until` 을 더 싣지 않지만
+    // 옛 서버(혼합 버전)는 실어 올 수 있다 — 그래도 «남은 시간» 글자가 생기면 안 된다.
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -8811,43 +8811,30 @@ fn the_limit_panel_counts_down_to_the_reset_the_server_named() {
         &[],
     );
     assert!(
-        painted.iter().any(|t| t.starts_with("1:0")),
-        "리셋까지 남은 시간이 안 그려진다: {painted:?}"
+        !painted.iter().any(|t| t.starts_with("1:0")),
+        "은퇴한 리셋 카운트다운이 그려진다: {painted:?}"
     );
+    // 대조군 — 판 자체는 그대로 뜬다(아무것도 안 그려서 지나가는 것을 막는다).
+    assert!(painted.iter().any(|t| t.contains("42% 사용")), "{painted:?}");
 }
 
 #[test]
-fn a_reset_that_already_passed_is_not_drawn_as_zero() {
-    // ⛔ 대조군이자 규율: `0:00:00` 이 굳어 있으면 그것이 **「지금 리셋된다」**로 읽힌다.
-    //    실제 뜻은 「실측이 낡았다」이고, 그 사실은 판의 신선도 줄이 따로 말한다.
+fn the_clock_never_repaints_for_a_reset_deadline() {
+    // 종전 `tick_countdown` 은 판에 `until` 줄이 떠 있으면 초마다 화면 **전체**를 다시
+    // 그렸다(pytmux-371 ④). 그 틱은 pytmux-881 에서 걷혔다 — 옛 서버가 시각을 실어 와도
+    // `tick_clock` 이 그 이유로 dirty 가 되지 않는다(틱 0).
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
-    let painted = painted_after(
-        vec![layout_one_pane(), limits_spec_with_deadline(now - 60)],
-        &[],
-    );
-    assert!(
-        !painted.iter().any(|t| t.contains("0:00:00")),
-        "지난 시각을 0 으로 그린다: {painted:?}"
-    );
-    // 시각이 아예 없는 줄도 같다(대조군 둘째).
-    let painted = painted_after(vec![layout_one_pane(), limits_spec_with_deadline(0)], &[]);
-    assert!(
-        !painted.iter().any(|t| t.contains(":00:")),
-        "시각이 없는데 카운트다운을 그린다: {painted:?}"
-    );
-}
-
-#[test]
-fn the_clock_only_repaints_for_a_countdown_that_is_actually_on_screen() {
-    // `true` 를 돌려주면 화면 **전체**를 다시 그린다 — 카운트다운이 없는 평상시에도 초당
-    // 한 번 전 세션을 다시 그리면 그 비용을 아무도 안 낸다.
     let (mut view, tx, _sent) = harness();
     tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
     view.pump_headless();
     assert!(!view.tick_clock(), "판이 안 떴는데 초마다 다시 그린다");
+    tx.send(LinkEvent::Message(Box::new(limits_spec_with_deadline(now + 3661)))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.screens.top(), Some(Screen::SpecView), "판이 안 떴다 — 이 시험이 아무것도 안 잰다");
+    assert!(!view.tick_clock(), "리셋 시각 때문에 초마다 화면 전체를 다시 그린다");
 }
 
 #[test]
@@ -16453,19 +16440,14 @@ fn the_duplicate_line_oracle_actually_sees_the_kind_arms() {
 
 /// 가족 판 한 장 — `tabs` 가 있으면 가족이고, 없으면 종전 목록 판(대조군)이다.
 ///
-/// `countdown` 이면 한 줄에 **15px 카운트다운**을 싣는다(한도 탭의 `세션 5h` 줄) —
-/// 그 줄이 다른 줄보다 높아 「줄 수는 같은데 픽셀이 다르다」를 만들던 자리다.
-fn family_spec(kind: &str, rows: usize, countdown: bool, tabs: bool) -> ServerMessage {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0) as i64;
+/// (종전에는 한 줄에 15px 카운트다운을 실어 「줄 수는 같은데 픽셀이 다르다」를 만들었다 —
+///  그 카운트다운은 pytmux-881 에서 걷혔다.)
+fn family_spec(kind: &str, rows: usize, tabs: bool) -> ServerMessage {
     let mut data: Vec<serde_json::Value> = (0..rows)
         .map(|i| {
             serde_json::json!({
                 "key": format!("r{i}"), "label": format!("줄 {i}"), "cols": ["1,000"],
-                "depth": 0, "expand": "",
-                "until": if countdown && i == 0 { now + 3600 } else { 0 }
+                "depth": 0, "expand": ""
             })
         })
         .collect();
@@ -16511,8 +16493,8 @@ fn plugin_panel_height(spec: ServerMessage) -> f32 {
 fn a_tabbed_family_panel_keeps_its_height_whatever_the_tab() {
     // 같은 창에서 줄 6(카운트다운 한 줄 포함)과 줄 2 — 가족이면 판 높이가 같아야 한다.
     for kind in ["list", "table"] {
-        let tall = plugin_panel_height(family_spec(kind, 6, true, true));
-        let short = plugin_panel_height(family_spec(kind, 2, false, true));
+        let tall = plugin_panel_height(family_spec(kind, 6, true));
+        let short = plugin_panel_height(family_spec(kind, 2, true));
         assert!(tall > 0., "{kind}: 판이 안 떴다");
         assert!(
             (tall - short).abs() < 0.5,
@@ -16527,8 +16509,8 @@ fn a_panel_without_tabs_still_follows_its_row_count() {
     // 대조군 — 띠가 없는 목록 판(mdir·ncd·p4changes)은 종전대로 내용만큼이다. 이 단언이
     // 없으면 위 시험은 「모든 판이 늘 예산 높이」로도 통과하고, 그러면 그 판들의 모양이
     // 조용히 바뀐 것을 아무도 안 본다.
-    let tall = plugin_panel_height(family_spec("list", 6, false, false));
-    let short = plugin_panel_height(family_spec("list", 2, false, false));
+    let tall = plugin_panel_height(family_spec("list", 6, false));
+    let short = plugin_panel_height(family_spec("list", 2, false));
     assert!(
         tall > short + 0.5,
         "띠 없는 목록 판까지 예산 높이가 됐다 — 가족이 아닌 판은 종전대로 줄 수를 따라야 한다 \

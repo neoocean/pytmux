@@ -44,7 +44,6 @@ OUT = os.path.join("crates", "proto", "tests", "fixtures", "server_strings.json"
 # 서버가 자료에 실어 보내는 문자열의 네임스페이스 → 어디서 나가는가(사람 읽을 근거).
 SHIPPED = {
     "pscreen": "claude-code 의 Tier C 화면 스펙(제목·힌트·열 이름)",
-    "uview": "claude-token-usage-view 의 Tier B 셀 런(한도 안내·카운트다운 라벨)",
     "p4cl": "p4changes 의 Tier C 화면 스펙",
     "ph": "prompt-history 의 Tier C 화면 스펙",
     "mdir": "mdir 의 Tier C 화면 스펙(제목·안내·물음·결과·실패 사유)",

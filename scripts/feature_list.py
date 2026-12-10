@@ -40,7 +40,7 @@ def feature_modules(repo: str = REPO) -> tuple[str, ...]:
 
 
 def feature_dirs(repo: str = REPO) -> list[str]:
-    """기능 패키지의 저장소 상대 디렉터리(`pytmuxlib/claude/usageview` …)."""
+    """기능 패키지의 저장소 상대 디렉터리(`pytmuxlib/claude/namesync` …)."""
     return [m.replace(".", "/") for m in feature_modules(repo)]
 
 

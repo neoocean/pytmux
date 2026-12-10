@@ -1045,36 +1045,6 @@ async def usage_panel(app, pilot):
     await pilot.pause(0.5)
 
 
-async def usage_view(app, pilot):
-    # 사용 한도 팝업(`pytmuxlib/claude/usageview` · usage-view) — 한도 막대(% 우측정렬)+다음
-    # 리셋 블록 카운트다운. 예시 한도를 주입한다. 실서버 status flush 가 usage_limits 를
-    # None 으로 덮어 1초 틱이 '데이터 없음'으로 재렌더할 수 있으므로(레이스), 캡처 직전
-    # 데이터를 다시 박고 화면을 재렌더해 안정적으로 찍는다(usage_panel 의 스냅샷 대응).
-    import datetime as _dt
-    # 주간 리셋 날짜는 굽는 날 기준(고정일이면 스크린샷만 낡는다). 표기는 이 화면 고유
-    # 형식(`%b %d, 12:59pm`)이라 _week_reset 을 안 쓰고 여기서 만든다.
-    _b = _demo_now()
-    _d = _b.date() + _dt.timedelta(days=(7 - _b.weekday()) or 7)
-    _wk = f"{_d.strftime('%b')} {_d.day}, 12:59pm (Asia/Seoul)"
-    data = {
-        "session": {"pct": 18, "reset": "5:59pm (Asia/Seoul)"},
-        "week_all": {"pct": 3, "reset": _wk},
-        "week_sonnet": {"pct": 0, "reset": _wk},
-        "account": "default",
-    }
-    app.status.usage_limits = data
-    app.status.usage_age_sec = 5
-    # popup 모드는 이제 token-log '한도' 탭으로 통합돼(2026-06-17) UsageScreen 을 안
-    # 띄운다(그 화면은 38-token-log-limit 에서 다룬다). 이 컷은 그 기능 고유 화면인
-    # UsageScreen 자체를 보여주려는 것이므로 직접 띄운다.
-    from pytmuxlib.claude.usageview import screen as uvscreen
-    app.push_screen(uvscreen.UsageScreen(full=False))
-    await pilot.pause(0.4)
-    app.status.usage_limits = data
-    app.screen_stack[-1]._redraw()
-    await pilot.pause(0.2)
-
-
 # 진짜 Claude Code 한 세션에서 캡처하는 §11 컷 묶음(라이브 — 실제 API 호출).
 CLAUDE_OUTPUTS = ["11-claude", "13-perm-mode", "22-claude-real"]
 
@@ -1186,7 +1156,6 @@ SCENES = [
     ("46-mdir-tree", "mdir F10=ncd 트리 연동 — 선택 디렉토리로 mdir 이동", mdir_tree),
     ("47-namesync", "이름 동기화 규칙(:namesync) — 디렉토리→이름 규칙 목록", namesync),
     ("29-usage-panel", "사용 한도(/usage) — 세션 5h·주 전체·주 Sonnet 막대 그래프", usage_panel),
-    ("30-usage-view", "usage-view 팝업 — 한도 막대(% 우측정렬)+다음 리셋 블록 카운트다운", usage_view),
     ("31-prompt-history", "프롬프트 히스토리 팝업(prompt-history) — 시간순·미리보기 행수", prompt_history),
     ("39-claude-resume", "Claude 세션 리줌 피커(claude-resume) — 시각·프로젝트·AI 제목 3열", claude_resume),
     ("32-p4changes", "submitted CL 목록(p4changes) — 풀스크린·CL/시각/사용자/설명", p4_changes),

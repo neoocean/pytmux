@@ -140,7 +140,7 @@ def test_close_overlay_and_tick_do_not_short_circuit():
     first = lambda m, a: True if m == "pytmuxlib.overlays.calendar" else None  # noqa: E731
     with _recording(False, first) as calls:
         assert clientfeatures.close_overlay(object(), 1) is True
-    assert [m for m, _ in calls] == ["pytmuxlib.overlays.calendar", "pytmuxlib.claude.usageview",
+    assert [m for m, _ in calls] == ["pytmuxlib.overlays.calendar",
                                     "pytmuxlib.overlays.clock"], calls
     with _recording(False, first) as calls:
         assert clientfeatures.tick(object()) is True
@@ -239,7 +239,7 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
     에 없다)이고, 상태는 `init_state` 가 세웠다."""
     from test_client import _with_app
     names = [n for n in vars(clientfeatures.FeatureAppMixin) if not n.startswith("__")]
-    assert len(names) == 32, names
+    assert len(names) == 31, names   # pytmux-881: open_usage_view 은퇴
 
     async def body(app, pilot, srv):
         for n in names:
@@ -247,7 +247,7 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
             assert callable(getattr(app, n)), n
         for attr in ("clock_panes", "calendar_panes", "_calendar_nav_zones", "pane_claude",
                      "_perm_zone", "_remote_zone", "_interrupt_zone", "_tokens_zone",
-                     "ph_panes", "usage_view_panes", "ime_show", "pane_blocks"):
+                     "ph_panes", "ime_show", "pane_blocks"):
             assert hasattr(app, attr), attr
         # 진입점이 실제로 돈다 — 상태줄 시각 클릭과 같은 길.
         pid = app.layout.get("active")
@@ -263,7 +263,7 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
 _ENTRY = ("toggle_clock|set_clock|toggle_calendar|set_calendar|calendar_nav|request_nc_list|"
           "request_nc_find|request_mdir_list|request_mdir_op|request_mdir_view|request_mdir_arc|"
           "request_p4_changes|request_p4_describe|show_capture_info|open_namesync|"
-          "open_prompt_history|request_claude_sessions|open_usage_view|_saver_display|"
+          "open_prompt_history|request_claude_sessions|_saver_display|"
           "_saver_action|_update_claude|interrupt_pane|_toggle_remote_control|"
           "open_remote_control|_footer_zone_at|open_model_config|_apply_model_config|"
           "open_perm_mode|open_usage_panel|open_token_log|open_claude_warn_info|open_token_saver")

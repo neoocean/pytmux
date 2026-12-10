@@ -30,7 +30,7 @@ pub static EN: &[(&str, &str)] = &[
         "↑↓ move · Tab/←→ tabs · Esc close · p session · l limit · o machine · s scenario · u /usage",
     ),
     (
-        // 띠 밖의 판(`claude-token-usage-view` 등)이 아직 쓰는 종전 꼬리줄 — 그대로 둔다.
+        // 띠 밖의 판이 아직 쓰는 종전 꼬리줄 — 그대로 둔다.
         "↑↓ 이동 · Esc 닫기 · p세션 · l한도 · o머신 · s시나리오 · u/usage",
         "↑↓ move · Esc close · p session · l limit · o machine · s scenario · u /usage",
     ),
@@ -134,7 +134,6 @@ pub static EN: &[(&str, &str)] = &[
     ("(↑↓ 스크롤 · Esc 닫기)", "(↑↓ scroll · Esc close)"),
     ("(규칙이 없습니다 — a 로 지금 패널의 디렉토리를 추가합니다)", "(no rules — press a to add this pane's directory)"),
     ("(내용 없음)", "(empty)"),
-    ("(리셋 시각을 파싱할 수 없음)", "(cannot parse reset time)"),
     ("(저장된 프롬프트가 없습니다 — Claude 에 프롬프트를 입력해 보세요)", "(no saved prompts — type a prompt into Claude first)"),
     ("(제출된 체인지리스트가 없습니다)", "(no submitted changelists)"),
     ("(큐 비어 있음)", "(queue empty)"),
@@ -200,13 +199,10 @@ pub static EN: &[(&str, &str)] = &[
     ("↑↓ 이동 · Enter 적용 · Esc 닫기", "↑↓ move · Enter apply · Esc close"),
     ("↑↓ 이동 · Enter 적용(/model 주입) · Esc 닫기", "↑↓ move · Enter apply (injects /model) · Esc close"),
     ("↑↓ 이동 · Esc 닫기", "↑↓ move · Esc close"),
-    ("↻ 갱신 [u]", "↻ Refresh [u]"),
-    ("▭ 패널 보기 [a]", "▭ Pane view [a]"),
     ("○", "○"),
     ("●", "●"),
     ("⚠ Claude 포맷 미인식 — 추적 중단(버전 업데이트?)", "⚠ Claude format unrecognized — tracking paused (version update?)"),
     ("⚠ 동일 결과 {n}회 반복 — 루프 의심", "⚠ Same output repeated {n}× — loop suspected"),
-    ("⤢ 팝업/탭 [t]", "⤢ Popup/Tab [t]"),
     ("값이 비어 있어 아무것도 안 했습니다", "Empty value — nothing was done"),
     ("같은 이름이 {n}개 있습니다 — 덮어쓸까요?", "{n} names already exist — overwrite?"),
     ("같은 자리입니다", "Same place"),
@@ -220,8 +216,6 @@ pub static EN: &[(&str, &str)] = &[
     ("기록된 토큰 사용량이 없습니다", "No token usage recorded"),
     ("깨짐감지", "on corruption"),
     ("끔", "off"),
-    ("다음 리셋까지 ", "Until next reset "),
-    ("다음 리셋까지 {left}", "Until next reset {left}"),
     ("대상을 안 적었습니다", "No destination was given"),
     ("대상이 디렉터리가 아닙니다", "The destination is not a directory"),
     ("대상이 비었습니다", "The destination is empty"),
@@ -237,7 +231,6 @@ pub static EN: &[(&str, &str)] = &[
     ("불러오는 중…", "Loading…"),
     ("빈 디렉터리입니다", "Empty directory"),
     ("빈 디렉터리입니다 · {counts}", "Empty directory · {counts}"),
-    ("사용량 갱신 중… (숨은 /usage, ~수초)", "Refreshing usage… (hidden /usage, ~a few s)"),
     // pytmux-880 — 수동 갱신은 OAuth 사용량 API 를 부른다 · 은퇴한 명령의 안내(`ccmsg.retired_usage`).
     ("사용량을 다시 부릅니다… (OAuth 사용량 API)", "Refreshing usage… (OAuth usage API)"),
     ("이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.", "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge."),
@@ -308,8 +301,6 @@ pub static EN: &[(&str, &str)] = &[
     ("프롬프트 클리어 큐", "Prompt-clear queue"),
     ("프롬프트 히스토리", "Prompt history"),
     ("항목이 너무 많아 일부만 보입니다", "Too many entries — showing only some"),
-    ("한도 데이터 없음 — Claude 패널에서 /usage 실행 후 [u]로 갱신", "No limit data — run /usage in a Claude pane, then [u] to refresh"),
-    ("한도 데이터 없음 — Claude 패널에서 /usage 실행 후 갱신", "No limit data — run /usage in a Claude pane to refresh"),
     // ── 스펙 판 정본 맞추기(pytmux-611~616) — mdir·ncd·p4·namesync·프롬프트 이력 ──
     ("Enter 들어가기 · Backspace/. 상위 · \\ 최상위 · Esc 나가기", "Enter open · Backspace/. up · \\ top · Esc leave"),
     ("지원하지 않는 압축 형식", "Unsupported archive format"),

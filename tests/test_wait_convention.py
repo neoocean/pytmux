@@ -81,7 +81,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # 재구성 워커를 루프 틱 하나씩 밟으며 칸마다 판정을 재는 오라클이라 양보 자체가 자극이다(폴링하면 칸을 건너뛴다).
 # 2026-12-10(pytmux-880): sleep 95→92. 숨은 /usage 프로브·statusline 다리의 시험 파일 셋(test_usageprobe ·
 #   test_usage_probe_isolation · test_cc_bridge)을 그 모듈과 함께 걷었다.
-TOTALS = {"pause": 227, "sleep": 92, "silent_skip": 17}
+# 2026-12-10(pytmux-881): pause 227→220. 리셋 카운트다운 화면(`claude.usageview`)과 그 시험 파일
+#   test_usage_view(고정 pause 7)를 함께 걷었다.
+TOTALS = {"pause": 220, "sleep": 92, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -125,7 +127,6 @@ CEILINGS = {
     "test_claude_name_sync": [6, 11, 0],
     "test_p4_changes": [1, 0, 0],   # 2026-07-27j 이주(7→1)
     "test_prompt_history": [4, 0, 0],
-    "test_usage_view": [7, 0, 0],
     "test_proc": [0, 1, 0],
     "test_pty_backend": [0, 1, 0],
     "test_ptyhost": [0, 7, 0],

@@ -444,145 +444,6 @@ async def test_moving_the_month_produces_a_new_frame_carrying_new_zones():
         await teardown(srv, task, sock)
 
 
-# --------------------------------------------------------------------------- #
-# claude-token-usage-view — Tier B 의 마지막 소비자(2026-08-02f)
-# --------------------------------------------------------------------------- #
-
-def _usage_view():
-    import importlib
-    return importlib.import_module(
-        "pytmuxlib.claude.usageview")
-
-
-class _FakeServer:
-    """셀 기여가 서버에서 읽는 것만 흉내낸다 — claude-code 가 긁어 둔 한도와 그 시각.
-
-    **플러그인끼리 하드 참조는 금지**라 usage-view 는 이 둘을 `getattr` 로 부드럽게
-    읽는다. 그 계약을 여기서 재려면 서버가 진짜일 필요가 없다(없을 때의 거동은 아래
-    `..._without_claude_code_...` 가 따로 본다)."""
-
-    def __init__(self, usage, ts=None):
-        self._usage = usage
-        if ts is not None:
-            self._usage_ts = ts
-
-
-_USAGE = {"session": {"pct": 41, "reset": "2pm"},
-          "week_all": {"pct": 14, "reset": "Jun 13 at 3am"}}
-
-
-
-
-async def test_the_usage_runs_draw_what_the_canonical_overlay_draws():
-    """**같은 입력, 두 경로** — 한도 오버레이판.
-
-    그리는 규칙은 `cells.py` 한 벌이므로, 이 오라클이 재는 것은 **정본 소비자가 런을
-    제자리에 얹는가**다(시계·달력의 짝과 같은 뜻). `overlay.py` 가 좌표나 여백을
-    흘리면 여기서 죽는다."""
-    import importlib
-    from datetime import datetime
-    ov = importlib.import_module(
-        "pytmuxlib.claude.usageview.overlay")
-
-    W, H = 64, 14
-    pane = {"id": 1, "x": 0, "y": 0, "w": W, "h": H}
-    now = datetime(2026, 6, 11, 10, 0, 0)
-
-    canon = _bg(W, H)
-    ov.draw_usage_overlay(canon, [pane], {1}, W, H, lambda n: "white",
-                          _USAGE, age_sec=None, now=now)
-
-    mine = _bg(W, H)
-    req = {"panes": [pane],
-           "overlays": {"claude-token-usage-view": {1: {}}},
-           "cols": W, "rows": H}
-    # 시각은 **참조를 든 모듈**에서 언다(시계 쪽 주석 참조 — 모듈 속성을 갈면 안 듣는다).
-    cells_mod = importlib.import_module(
-        "pytmuxlib.claude.usageview.cells")
-    with harness.patched(cells_mod, _datetime=_FrozenDatetime(now)):
-        runs = _usage_view().plugin_cells(_FakeServer(_USAGE), None, req)
-    # ★ 런을 얹는 것은 **진짜 소비자**(`paint_runs`)에게 시킨다. 종전에는 여기서 손으로
-    #   한 줄 루프를 돌렸는데, 그건 그리기 규칙의 **네 번째 사본**이었고 실제로 갈렸다 —
-    #   와이드 문자를 한 칸으로 세다가 2026-08-02i 에 드러났다.
-    _paint(mine, runs, W, H)
-
-    assert "41%" in "".join(_text(mine)), "한도 막대가 런에 안 실렸다"
-    assert _text(mine) == _text(canon), (
-        "두 경로의 그림이 다르다\n런:\n" + "\n".join(_text(mine))
-        + "\n정본:\n" + "\n".join(_text(canon)))
-
-
-async def test_the_usage_colour_is_a_name_not_a_hex():
-    """서버는 색을 안 정한다 — 이름만 싣고 각 클라가 자기 테마에서 푼다.
-
-    hex 를 실으면 서버가 UI 를 알게 되고(설계 §10 위험표), 사용자가 테마를 바꿔도
-    이 오버레이만 옛 색으로 남는다."""
-    pane = {"id": 1, "x": 0, "y": 0, "w": 64, "h": 14}
-    runs = _usage_view().plugin_cells(
-        _FakeServer(_USAGE), None,
-        {"panes": [pane], "overlays": {"claude-token-usage-view": {1: {}}}})
-    assert runs, "런이 하나도 없다"
-    for r in runs:
-        th = r.get("theme") or {}
-        assert th, f"의미 색이 없다: {r}"
-        for v in th.values():
-            assert not v.startswith("#"), f"hex 가 실렸다: {r}"
-        assert "f" not in (r.get("style") or {}), f"리터럴 색이 실렸다: {r}"
-
-
-async def test_nothing_is_drawn_until_a_client_turns_the_usage_overlay_on():
-    """켠 사실은 **클라만** 안다(설계 §4.4). 아무도 안 켰으면 런도 딤도 없다 —
-    `plugin_cells` 가 빈 목록을 내야 서버가 프레임을 안 만든다(delete-to-disable 결)."""
-    pane = {"id": 1, "x": 0, "y": 0, "w": 64, "h": 14}
-    srv = _FakeServer(_USAGE)
-    assert _usage_view().plugin_cells(
-        srv, None, {"panes": [pane], "overlays": {}}) == []
-    assert _usage_view().plugin_dim_panes(
-        srv, None, {"panes": [pane], "overlays": {}}) == []
-    # 켜면 그 패널이 딤 대상이 된다(뒤 화면을 흐리게 — 딤은 클라만 할 수 있다).
-    on = {"panes": [pane], "overlays": {"claude-token-usage-view": {1: {}}}}
-    assert _usage_view().plugin_dim_panes(srv, None, on) == [1]
-
-
-async def test_the_usage_overlay_says_something_without_claude_code():
-    """**빈 화면 금지.** claude-code 가 없거나 아직 안 긁었으면 서버에 한도가 없다 —
-    그래도 안내 한 줄은 가야 사용자가 "고장"으로 읽지 않는다.
-
-    그리고 **플러그인끼리 하드 참조 금지**를 여기서 잰다: 한도를 든 속성이 아예 없는
-    서버(=claude-code 미설치)를 줘도 터지지 않아야 한다."""
-    pane = {"id": 1, "x": 0, "y": 0, "w": 64, "h": 14}
-    req = {"panes": [pane], "overlays": {"claude-token-usage-view": {1: {}}}}
-
-    class _Bare:                     # claude-code 가 없는 서버(속성 자체가 없다)
-        pass
-
-    runs = _usage_view().plugin_cells(_Bare(), None, req)
-    assert runs, "안내 한 줄도 없이 빈 화면이 됐다"
-    assert any("없음" in r["text"] or "No limit" in r["text"] for r in runs), \
-        [r["text"] for r in runs]
-
-
-async def test_the_usage_freshness_comes_from_the_same_clock_the_status_uses():
-    """묵은 값을 현재값으로 오독하지 않게 'N분 전 실측'을 붙인다(S6 T3).
-
-    신선도의 출처는 정본 클라가 status 로 받는 것과 **같은 자리**(`_usage_ts`)라야
-    한다 — 두 클라가 다른 신선도를 보면 한쪽이 거짓말을 한다."""
-    import time
-    pane = {"id": 1, "x": 0, "y": 0, "w": 64, "h": 14}
-    req = {"panes": [pane], "overlays": {"claude-token-usage-view": {1: {}}}}
-    fresh = _usage_view().plugin_cells(
-        _FakeServer(_USAGE, ts=time.time()), None, req)
-    stale = _usage_view().plugin_cells(
-        _FakeServer(_USAGE, ts=time.time() - 3600), None, req)
-    assert not any("전 실측" in r["text"] for r in fresh), "방금 잰 값에 stale 표기"
-    assert any("전 실측" in r["text"] for r in stale), \
-        "한 시간 묵었는데 표기가 없다: " + str([r["text"] for r in stale])
-
-
-# --------------------------------------------------------------------------- #
-# 런의 공통 소비자(`clientrender.paint_runs`) — 2026-08-02g 에 셋을 접은 자리
-# --------------------------------------------------------------------------- #
-
 async def test_the_client_theme_actually_colours_what_gets_drawn():
     """**의미 색이 실제로 칠해지는가.**
 
@@ -592,14 +453,11 @@ async def test_the_client_theme_actually_colours_what_gets_drawn():
     "값을 만드는 헬퍼만 재고 붙이는 호출은 안 재는" 이 저장소의 상습 실패 모드다.
 
     셋을 한 소비자로 접었으니 여기가 그 한 곳이다. 두 층을 다 잰다:
-    ① 규칙(`run_style`)이 이름을 테마로 푸는가 ② 세 오버레이가 그 함수를 **실제로
+    ① 규칙(`run_style`)이 이름을 테마로 푸는가 ② 두 오버레이(시계·달력)가 그 함수를 **실제로
     끼워 넣는가**(끼우는 줄을 지우면 ②가 죽는다)."""
-    import importlib
     from pytmuxlib.clientrender import run_style
     from pytmuxlib.overlays.clock.render import draw_clock_overlay
     from pytmuxlib.overlays.calendar.render import draw_calendar_overlay
-    ov = importlib.import_module(
-        "pytmuxlib.claude.usageview.overlay")
 
     SENTINEL = {"success": "#010203", "foreground": "#040506"}
 
@@ -628,7 +486,7 @@ async def test_the_client_theme_actually_colours_what_gets_drawn():
                         out.add(cst.bgcolor.name)
         return out
 
-    # ② 배선: 세 오버레이가 그 규칙을 실제로 통과시키는가.
+    # ② 배선: 두 오버레이가 그 규칙을 실제로 통과시키는가(한도 오버레이는 pytmux-881 에서 은퇴).
     from datetime import datetime
     now = datetime(2026, 6, 11, 10, 0, 0)
     clock = drawn_colours(lambda c, p, W, H: draw_clock_overlay(
@@ -640,10 +498,6 @@ async def test_the_client_theme_actually_colours_what_gets_drawn():
     assert "#010203" in cal, f"달력 강조가 테마 색을 안 썼다: {cal}"
     assert "#040506" in cal, f"달력 날짜가 테마 색을 안 썼다: {cal}"
 
-    usage = drawn_colours(lambda c, p, W, H: ov.draw_usage_overlay(
-        c, p, {1}, W, H, SENTINEL.get, _USAGE, now=now))
-    assert "#010203" in usage, f"카운트다운이 테마 색을 안 썼다: {usage}"
-    assert "#040506" in usage, f"한도 막대가 테마 색을 안 썼다: {usage}"
 
 
 async def test_a_wide_character_in_a_run_keeps_the_row_aligned():

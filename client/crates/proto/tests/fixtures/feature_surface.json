@@ -8,7 +8,6 @@
     "claude-name-sync",
     "claude-prompt-history",
     "claude-resume",
-    "claude-token-usage-view",
     "clock",
     "ime-indicator",
     "mdir",
@@ -70,11 +69,6 @@
     {
       "axis": "client",
       "key": "close_overlay",
-      "feature": "claude-token-usage-view"
-    },
-    {
-      "axis": "client",
-      "key": "close_overlay",
       "feature": "clock"
     },
     {
@@ -106,11 +100,6 @@
       "axis": "client",
       "key": "handle_command",
       "feature": "claude-resume"
-    },
-    {
-      "axis": "client",
-      "key": "handle_command",
-      "feature": "claude-token-usage-view"
     },
     {
       "axis": "client",
@@ -216,11 +205,6 @@
       "axis": "client",
       "key": "init_state",
       "feature": "claude-resume"
-    },
-    {
-      "axis": "client",
-      "key": "init_state",
-      "feature": "claude-token-usage-view"
     },
     {
       "axis": "client",
@@ -271,11 +255,6 @@
       "axis": "client",
       "key": "overlay",
       "feature": "calendar"
-    },
-    {
-      "axis": "client",
-      "key": "overlay",
-      "feature": "claude-token-usage-view"
     },
     {
       "axis": "client",
@@ -415,11 +394,6 @@
     {
       "axis": "client",
       "key": "tick",
-      "feature": "claude-token-usage-view"
-    },
-    {
-      "axis": "client",
-      "key": "tick",
       "feature": "clock"
     },
     {
@@ -516,11 +490,6 @@
       "axis": "entry",
       "key": "open_usage_panel",
       "feature": "claude-code"
-    },
-    {
-      "axis": "entry",
-      "key": "open_usage_view",
-      "feature": "claude-token-usage-view"
     },
     {
       "axis": "entry",
@@ -5930,11 +5899,6 @@
     {
       "axis": "route",
       "key": "CELLS",
-      "feature": "claude-token-usage-view"
-    },
-    {
-      "axis": "route",
-      "key": "CELLS",
       "feature": "clock"
     },
     {
@@ -5946,11 +5910,6 @@
       "axis": "route",
       "key": "DIM",
       "feature": "calendar"
-    },
-    {
-      "axis": "route",
-      "key": "DIM",
-      "feature": "claude-token-usage-view"
     },
     {
       "axis": "route",
@@ -6150,11 +6109,6 @@
     {
       "axis": "screens",
       "key": "plugin_cells",
-      "feature": "claude-token-usage-view"
-    },
-    {
-      "axis": "screens",
-      "key": "plugin_cells",
       "feature": "clock"
     },
     {
@@ -6166,11 +6120,6 @@
       "axis": "screens",
       "key": "plugin_dim_panes",
       "feature": "calendar"
-    },
-    {
-      "axis": "screens",
-      "key": "plugin_dim_panes",
-      "feature": "claude-token-usage-view"
     },
     {
       "axis": "screens",

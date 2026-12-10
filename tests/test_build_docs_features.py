@@ -50,7 +50,8 @@ def test_every_feature_readme_lands_in_the_feature_section():
     if bd is None:
         return
     readmes = _feature_readmes()
-    assert len(readmes) >= 8, ("기능 README 가 줄었다 — 모집단 전제가 깨졌다", readmes)
+    # 8→7(pytmux-881): `claude/usageview` 가 기능 패키지째 은퇴하며 README 하나가 줄었다.
+    assert len(readmes) >= 7, ("기능 README 가 줄었다 — 모집단 전제가 깨졌다", readmes)
     wrong = {r: bd.classify(r) for r in readmes if bd.classify(r) != "기능"}
     assert not wrong, ("기능 README 가 「기능」 섹션 밖으로 샜다", wrong)
     assert not any("/plugins/" in r for r in readmes), readmes
@@ -95,7 +96,7 @@ def test_the_deepest_feature_package_owns_the_readme():
     bd = _load()
     if bd is None:
         return
-    assert bd._feature_of("pytmuxlib/claude/usageview") == "usageview"
+    assert bd._feature_of("pytmuxlib/claude/namesync") == "namesync"
     assert bd._feature_of("pytmuxlib/claude") == "claude"
     assert bd._feature_of("pytmuxlib") is None
 

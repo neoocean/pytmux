@@ -140,7 +140,7 @@ _FEATURE_DIRS = _feature_dirs()
 
 def _feature_of(d: str) -> str | None:
     """문서 디렉터리 → 그 기능의 정렬 이름(기능 문서가 아니면 `None`). 가장 깊은 패키지가 이긴다
-    (`pytmuxlib/claude/usageview` 는 `pytmuxlib/claude` 가 아니라 제 것)."""
+    (`pytmuxlib/claude/namesync` 는 `pytmuxlib/claude` 가 아니라 제 것)."""
     best = None
     for pdir, key in _FEATURE_DIRS.items():
         if (d == pdir or d.startswith(pdir + "/")) and (best is None or len(pdir) > len(best[0])):

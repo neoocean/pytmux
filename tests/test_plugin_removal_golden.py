@@ -57,7 +57,9 @@ async def test_dropping_a_plugin_bites():
     gone = sg.missing(golden, now)
     assert "command:clock-mode" in gone and "menu:clock-mode" in gone, gone
     # 허용 목록에 올리면 지나간다 — 판정이 허용 목록을 실제로 읽는다.
-    assert not sg.missing(golden, now, allowed=frozenset(gone) | sg.ALLOWED_REMOVALS)
+    # (은퇴 허용 목록도 함께 넘긴다 — `allowed` 를 손으로 주면 기본값의 은퇴 몫이 빠진다 · pytmux-881.)
+    assert not sg.missing(golden, now,
+                          allowed=frozenset(gone) | sg.ALLOWED_REMOVALS | sg.RETIRED_REMOVALS)
 
 
 async def test_dropping_a_core_line_bites():
@@ -71,12 +73,26 @@ async def test_dropping_a_core_line_bites():
     assert f"command:{victim}" in sg.missing(sg.load_golden()["lines"], now)
 
 
+def _retired_command_of(line):
+    """은퇴 허용 줄이 **명령 줄**이면 그 명령 이름, 아니면 None.
+    (`command-cat:usage-view=Claude` → `usage-view` — 꼬리의 분류는 뗀다.)"""
+    kind, _, rest = line.partition(":")
+    if kind not in ("command", "command-cat", "completion", "noarg", "pane-scoped"):
+        return None
+    return rest.split("=", 1)[0]
+
+
 async def test_retired_allowlist_names_only_retired_option_lines():
-    """은퇴 허용 목록(pytmux-880~)은 옵션 줄만 — 명령·메뉴 줄을 거기 숨겨 빼지 못하게 한다.
-    은퇴한 **명령**은 표면에서 빠지지 않고 안내로 답한다(`cmdmap.RETIRED`)."""
+    """은퇴 허용 목록(pytmux-880~)은 옵션 줄이거나 **은퇴 표에 있는 명령**의 줄만 — 명령·메뉴
+    줄을 거기 숨겨 조용히 빼지 못하게 한다. 광고에서 빠진 은퇴 명령은 친 사람에게 안내로
+    답한다(`cmdmap.RETIRED` · pytmux-881). 메뉴·액션 줄은 어느 경우에도 여기 못 온다.
+    뮤테이션: 은퇴 표에서 `usage-view` 를 빼면 그 명령 줄이 «안내 없는 삭제» 로 운다."""
+    from pytmuxlib.claude import cmdmap
     assert sg.RETIRED_REMOVALS, "비었으면 이 시험이 공허하다"
-    assert all(x.startswith(("opts:", "plugin-opts:")) for x in sg.RETIRED_REMOVALS), \
-        sorted(sg.RETIRED_REMOVALS)
+    bad = sorted(x for x in sg.RETIRED_REMOVALS
+                 if not x.startswith(("opts:", "plugin-opts:"))
+                 and cmdmap.retired(_retired_command_of(x)) is None)
+    assert not bad, ("은퇴 허용 목록에 옵션도 은퇴 명령도 아닌 줄이 있다", bad)
     assert not (sg.RETIRED_REMOVALS & sg.S03_PERMITTED)
     # 판정이 그 목록을 실제로 읽는다 — 빼면 그 줄이 «빠짐» 으로 돌아온다.
     now = set(sg.load_golden()["lines"]) - set(sg.RETIRED_REMOVALS)

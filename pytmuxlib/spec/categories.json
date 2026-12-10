@@ -130,7 +130,6 @@
   ["prompt-history", "Claude 프롬프트 히스토리 팝업(`:`서 작성 중엔 직전 프롬프트 미리보기; 별칭 prompts·ph)", "Claude"],
   ["prompt-history-lines", "프롬프트 미리보기 패널 최대 행수 설정 (prompt-history-lines <1-3>; 별칭 ph-lines)", "Claude"],
   ["claude-resume", "이 머신의 Claude Code 세션 목록 — ↑↓ 탐색·Enter 새 탭에서 리줌 (별칭 claude-sessions·cr)", "Claude"],
-  ["usage-view", "Claude 사용 한도 + 다음 리셋 카운트다운 화면 (usage-view [popup|tab|pane], 기본 popup; 별칭 token-viewer·usage-clock)", "Claude"],
   ["clock-mode", "현재 패널을 큰 시계로 덮기(토글, 패널 클릭/Shift+ESC 로 닫기)", "설정/기타"],
   ["open-clock", "현재 패널에 큰 시계 표시(이미 떠 있으면 유지)", "설정/기타"],
   ["close-clock", "현재 패널의 큰 시계 닫기", "설정/기타"],
@@ -142,7 +141,7 @@
   ["capture-output", "패널 출력 캡처 토글 [on|off] (기본 off, 영속)", "모니터"],
   ["capture-toggle", "패널 출력 캡처 토글(별칭) [on|off]", "모니터"]
  ],
- "tool_noarg": ["cal", "calendar", "calendar-mode", "capture-output", "capture-toggle", "claude-detail", "claude-resume", "claude-sessions", "claude-settings", "claude-token-log", "claude-token-machines", "claude-token-period", "claude-token-sessions", "claude-turns", "claude-usage", "claude-warn-history", "claude-warns", "clock", "clock-mode", "close-cal", "close-calendar", "close-clock", "cr", "ime", "ime-autoswitch", "ime-indicator", "limits", "m", "mdir", "namesync", "nc", "ncd", "nsync", "open-cal", "open-calendar", "open-clock", "p4-changes", "p4changes", "ph", "plan-detail", "prompt-history", "prompts", "select-blocks", "submitted", "summary", "token-machines", "token-period", "token-sessions", "token-viewer", "turns", "usage", "usage-clock", "usage-limits", "usage-panel", "usage-view", "warn-history"],
+ "tool_noarg": ["cal", "calendar", "calendar-mode", "capture-output", "capture-toggle", "claude-detail", "claude-resume", "claude-sessions", "claude-settings", "claude-token-log", "claude-token-machines", "claude-token-period", "claude-token-sessions", "claude-turns", "claude-usage", "claude-warn-history", "claude-warns", "clock", "clock-mode", "close-cal", "close-calendar", "close-clock", "cr", "ime", "ime-autoswitch", "ime-indicator", "limits", "m", "mdir", "namesync", "nc", "ncd", "nsync", "open-cal", "open-calendar", "open-clock", "p4-changes", "p4changes", "ph", "plan-detail", "prompt-history", "prompts", "select-blocks", "submitted", "summary", "token-machines", "token-period", "token-sessions", "turns", "usage", "usage-limits", "usage-panel", "warn-history"],
  "settings": [
   ["inactive-dim", "표시"],
   ["inactive-dim-ratio", "표시"],

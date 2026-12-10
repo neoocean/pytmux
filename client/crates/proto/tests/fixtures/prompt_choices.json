@@ -903,7 +903,6 @@
   "select-blocks",
   "summary",
   "turns",
-  "usage-panel",
-  "usage-view"
+  "usage-panel"
  ]
 }

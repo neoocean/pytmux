@@ -38,7 +38,7 @@ from __future__ import annotations
 
 from . import ime, mdir, ncd, p4changes, rec
 from . import claude as _claude
-from .claude import namesync, prompthistory, resume, usageview
+from .claude import namesync, prompthistory, resume
 from .overlays import calendar as _calendar
 from .overlays import clock
 
@@ -57,7 +57,7 @@ CAPS = ("blocks",)
 
 #: `init_state` 의 차례 — 종전 `attach_client` 순회 차례(`FEATURE_PACKAGES` 에서 진입점 없는
 #: `claude.exitbang` 을 뺀 것). 차례 오라클이 `FEATURE_PACKAGES` 와 대조한다.
-INIT_ORDER = (_blocks_pkg, _calendar, _claude, namesync, prompthistory, resume, usageview,
+INIT_ORDER = (_blocks_pkg, _calendar, _claude, namesync, prompthistory, resume,
               clock, ime, mdir, ncd, p4changes, rec)
 
 
@@ -87,7 +87,7 @@ def handle_command(app, c, args):
     b = _blocks()
     for fn in (b.handle_command, _calendar.handle_command, _claude.handle_command,
                namesync.handle_command, prompthistory.handle_command, resume.handle_command,
-               usageview.handle_command, clock.handle_command, ime.handle_command,
+               clock.handle_command, ime.handle_command,
                mdir.handle_command, ncd.handle_command, p4changes.handle_command,
                rec.handle_command):
         if fn(app, c, args):
@@ -117,9 +117,8 @@ def render(app, cells, W, H):
 
 
 def overlay(app, cells, W, H, active):
-    """패널 전체를 덮는 오버레이(달력·한도 화면·시계)."""
+    """패널 전체를 덮는 오버레이(달력·시계)."""
     _calendar.client_overlay(app, cells, W, H, active)
-    usageview.client_overlay(app, cells, W, H, active)
     clock.client_overlay(app, cells, W, H, active)
 
 
@@ -137,19 +136,17 @@ def overlay_key(app, event):
 def close_overlay(app, pane_id):
     """그 패널의 오버레이를 **전부** 닫는다 — 하나라도 닫았으면 True(끊지 않는다)."""
     a = _calendar.client_close_overlay(app, pane_id)
-    b = usageview.client_close_overlay(app, pane_id)
     c = clock.client_close_overlay(app, pane_id)
-    return bool(a or b or c)
+    return bool(a or c)
 
 
 def tick(app):
     """1초 틱 — 재합성이 필요한 기능이 하나라도 있으면 True. ⛔ 끊지 않는다: IME 폴링은
     앞의 오버레이가 True 여도 매 틱 돌아야 한다."""
     a = _calendar.client_tick(app)
-    b = usageview.client_tick(app)
     c = clock.client_tick(app)
     d = ime.client_tick(app)
-    return bool(a or b or c or d)
+    return bool(a or c or d)
 
 
 # ---- 키 · 클릭 ──────────────────────────────────────────────────────────────
@@ -402,9 +399,6 @@ class FeatureAppMixin:
 
     def request_claude_sessions(self):
         resume.request_claude_sessions(self)
-
-    def open_usage_view(self, mode="popup"):
-        usageview.open_usage_view(self, mode)
 
     # ---- 탐색 · Perforce ----
     def request_mdir_list(self, path=None):

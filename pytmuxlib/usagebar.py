@@ -109,7 +109,7 @@ def usage_bar_lines(usage, width=80, age_sec=None, right_align=False,
 
     right_align: 켜면 막대를 트랙 폭(barw)으로 채워 행마다 리셋 시작 열을 맞추고,
     % 숫자를 막대 바로 옆이 아니라 **줄 오른쪽 끝(width)** 에 우측정렬한다(리셋은
-    막대 뒤). usage-view 플러그인 팝업/오버레이가 켠다 — 기본 False 라 기존 소비자
+    막대 뒤). 옛 usage-view 팝업/오버레이(pytmux-881 에서 은퇴)가 켜던 것 — 기본 False 라 기존 소비자
     (usage-panel·TokenLogScreen)의 표시는 그대로다(opt-in).
 
     track_char: 막대의 **빈 부분**(채움 뒤 트랙)을 채우는 글자. 기본 ' '(공백 →

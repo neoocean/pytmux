@@ -646,26 +646,6 @@ def _machines_spec(server, selected=0):
 # 이 판은 `__init__.py` 에 있었는데 여기로 옮겼다: 모델 판과 **서로 잇기** 때문이다
 # (정본은 그 둘을 한 탭에 담는다 — `[한도]` 탭의 첫 두 행이 모델·컨텍스트다). 잇는 줄이
 # 두 모듈에 걸치면 한쪽만 고쳐지는 날이 온다.
-def _reset_epoch(reset):
-    """`/usage` 리셋 표기 → epoch **초(정수)**. 못 읽으면 `0`.
-
-    ⛔ 여기서 다시 파싱하지 않는다 — 표기 갈래(월·일 있는 것 · 시각만 있는 것 · 연도
-    롤오버)와 그 함정은 `claude.parse_reset_ts` 한 벌이 이미 쥐고 있고, 정본 팝업의
-    카운트다운도 그것을 부른다. 두 벌이면 두 화면이 다른 시각을 센다.
-
-    ⚠ **과거를 그대로 돌려주는 것도 그 함수의 계약**이다(낡은 실측을 호출부가 판단하라는
-    뜻) — 여기서는 그것을 그대로 싣고, 「지났다」의 판정은 그리는 쪽이 한다.
-    """
-    if not reset:
-        return 0
-    try:
-        from .claude import parse_reset_ts
-        ts = parse_reset_ts(reset)
-    except Exception:
-        return 0
-    return int(ts) if ts else 0
-
-
 #: [한도] 판 고르개 줄의 열쇠 — 라벨이 아니라 이 값으로 판정한다(라벨은 번역을 탄다).
 _MC_MODEL_KEY = "mc:model"
 _MC_CTX_KEY = "mc:ctx"
@@ -780,15 +760,8 @@ def _limits_spec(server, sess=None, selected=0, state=None):
             cols.append("↻ " + r["reset"])
         row = {"key": r["label"], "label": r["label"], "cols": cols,
                "bar": pct * 10}
-        # ★ **리셋 시각을 자료로 싣는다**(pytmux-371 ④). 정본은 이 자리를 큰 글자
-        #   카운트다운으로 센다 — 그 글자를 서버가 지어 보내면 초마다 프레임이 와야 하고,
-        #   그건 판 하나 때문에 초당 한 번 전 세션을 다시 그리는 값이다. 언제인지만 싣고
-        #   남은 시간은 클라가 **제 타이머로** 굴린다.
-        # ⚠ 못 읽는 표기(빈 값·낯선 서식)면 칸을 아예 안 만든다 — `0` 을 실으면 클라가
-        #   그것을 「지금 리셋」으로 그린다.
-        until = _reset_epoch(r["reset"])
-        if until:
-            row["until"] = until
+        # (리셋 시각 `until` 은 싣지 않는다 — 그것을 받아 굴리던 GUI 카운트다운이 토큰 은퇴 B2
+        #  · pytmux-881 에서 걷혔다. 리셋 시각은 위 `↻` 칸의 글로만 남는다.)
         rows.append(row)
     # 계정·신선도는 **막대가 없는 줄**이다 — 값이지만 비율이 아니다.
     for extra in ((vals or {}).get("account"), (vals or {}).get("ago")):

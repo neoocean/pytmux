@@ -134,7 +134,6 @@
     "unbind-key": "설정/기타",
     "unpin-tab": "탭",
     "usage-panel": "Claude",
-    "usage-view": "Claude",
     "version": "설정/기타",
     "vt-parser": "설정/기타",
     "win-mouse-motion": "설정/기타",
@@ -508,11 +507,6 @@
       "cat": "Claude"
     },
     {
-      "name": "usage-view",
-      "desc": "Claude 사용 한도 + 다음 리셋 카운트다운 화면 (usage-view [popup|tab|pane], 기본 popup; 별칭 token-viewer·usage-clock)",
-      "cat": "Claude"
-    },
-    {
       "name": "clock-mode",
       "desc": "현재 패널을 큰 시계로 덮기(토글, 패널 클릭/Shift+ESC 로 닫기)",
       "cat": "설정/기타"
@@ -612,13 +606,10 @@
     "token-machines",
     "token-period",
     "token-sessions",
-    "token-viewer",
     "turns",
     "usage",
-    "usage-clock",
     "usage-limits",
     "usage-panel",
-    "usage-view",
     "warn-history"
   ],
   "plugin_settings": [

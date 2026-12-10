@@ -17,4 +17,4 @@
 
 ## 동작 방식
 
-`p4changes` → 클라가 `request_p4_changes` 를 서버로 보내고, 서버(`server.py`)가 활성 패널 cwd 에서 `p4 -G changes` 를 실행해 행 목록을 회신하면 클라가 `ChangesScreen`(`screen.py`)을 띄운다. Enter 시 `request_p4_describe` → `DescribeScreen`. 서버 탭은 항상 fresh 셸이라 데이터를 실을 수 없어 클라 모달로 설계됐다([claude-token-usage-view](../claude/usageview/) 와 동일 패턴).
+`p4changes` → 클라가 `request_p4_changes` 를 서버로 보내고, 서버(`server.py`)가 활성 패널 cwd 에서 `p4 -G changes` 를 실행해 행 목록을 회신하면 클라가 `ChangesScreen`(`screen.py`)을 띄운다. Enter 시 `request_p4_describe` → `DescribeScreen`. 서버 탭은 항상 fresh 셸이라 데이터를 실을 수 없어 클라 모달로 설계됐다.

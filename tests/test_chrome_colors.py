@@ -79,15 +79,6 @@ def test_the_token_panel_paints_hex_not_ansi_names():
             assert st.color is not None and st.color.type == ColorType.TRUECOLOR, s
 
 
-def test_the_usage_view_urgency_is_hex():
-    import importlib
-    from rich.color import ColorType
-    from rich.style import Style
-    scr = importlib.import_module("pytmuxlib.claude.usageview.screen")
-    for token, style in scr._URGENCY_STYLE.items():
-        assert Style.parse(style).color.type == ColorType.TRUECOLOR, (token, style)
-
-
 def test_panel_cells_keep_the_standard_ansi_table():
     """대조군 — 패널 앱이 낸 `ESC[31m` 은 여전히 표준 `#800000` 이다(pytmux-205 회귀 0)."""
     from pytmuxlib.clientutil import ANSI_PALETTE_THEME

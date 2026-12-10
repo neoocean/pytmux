@@ -1232,8 +1232,6 @@ fn a_rows_columns_are_read_in_our_own_locale_but_its_name_is_not() {
         i18n: Default::default(),
         // 막대 없는 줄 — 종전 화면은 전부 이쪽이다(pytmux-371 ③).
         bar: None,
-        // 시각도 없다 — 카운트다운은 한도 판만 싣는다(pytmux-371 ④).
-        until: 0,
         // 위젯 힌트도 없다 — 고르개는 한도 판의 맨 위 두 줄만이다(pytmux-130).
         w: String::new(),
         // 찾기 이름·이어지는 줄도 없다(pytmux-611·616) — 이 시험의 축이 아니다.

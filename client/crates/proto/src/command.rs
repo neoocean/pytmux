@@ -2464,7 +2464,6 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         // 그래서 여기서는 `None` 이고 뷰가 `push_overlay*` 로 만든다.
         Action::ToggleClock
         | Action::ToggleCalendar
-        | Action::ToggleUsageView
         | Action::SetOverlay { .. } => None,
         // ★ 기능 토글은 **명령이 곧 액션 이름**이다(pytmux-35) — 서버가 처음부터
         //   받고 있던 그 이름을 그대로 친다. 값을 안 실으면 서버가 뒤집는다.

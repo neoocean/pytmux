@@ -12,7 +12,7 @@
     python/python312.zip!<모듈>       stdlib 압축본 안의 모듈 (Windows embeddable)
     python/<파일>.pyd · .dll          확장·DLL (Windows)
     pytmux/<최상위>                    pytmux 자체·서버 의존
-    pytmux/pytmuxlib/<패키지>          가장 깊은 패키지(mdir · claude/usageview · overlays/clock …)
+    pytmux/pytmuxlib/<패키지>          가장 깊은 패키지(mdir · claude/namesync · overlays/clock …)
                                        — 패키지 아닌 자산 디렉터리는 제 패키지 몫, 최상위 모듈은 pytmux/pytmuxlib
     그 밖                              첫 두 경로 마디
 
@@ -82,7 +82,7 @@ def group_of(rel: str, packages: set[str] = frozenset()) -> str:
         return f"stdlib/{parts[3].removesuffix('.py')}"
     if rel.startswith("python/") and rel.endswith((".pyd", ".dll")):
         return f"win-native/{parts[-1]}"
-    # 기능 패키지는 `pytmuxlib/<이름>/` 이고 중첩도 한다(`claude/usageview` · `overlays/clock`).
+    # 기능 패키지는 `pytmuxlib/<이름>/` 이고 중첩도 한다(`claude/namesync` · `overlays/clock`).
     # 디렉터리 배치를 박지 않고 **가장 깊은 패키지**(덩어리 안에 `__init__.py` 가 있는 곳)로 묶는다 —
     # 패키지 아닌 자산 디렉터리(`blocks/shellinteg/zsh`)는 제 패키지 몫이 된다. 이사 전 덩어리의
     # `pytmuxlib/plugins/<이름>/` 도 같은 규칙으로 플러그인마다 갈린다(따로 박은 줄이 없다).

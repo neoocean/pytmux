@@ -2,7 +2,6 @@
   "_comment": "python3 scripts/gen_server_strings.py 로 생성. 출처 = 정본 pytmuxlib/i18n.py 카탈로그(플러그인 register 포함). fixed = 한국어 원문을 키로 번역할 수 있는 것(우리 표에 있어야 한다). formatted = 자리(`{…}`)가 있어 원문이 키가 못 되는 것 — 서버가 args 를 따로 실어야 풀린다(로케일 ⓑ).",
   "namespaces": {
     "pscreen": "claude-code 의 Tier C 화면 스펙(제목·힌트·열 이름)",
-    "uview": "claude-token-usage-view 의 Tier B 셀 런(한도 안내·카운트다운 라벨)",
     "p4cl": "p4changes 의 Tier C 화면 스펙",
     "ph": "prompt-history 의 Tier C 화면 스펙",
     "mdir": "mdir 의 Tier C 화면 스펙(제목·안내·물음·결과·실패 사유)",
@@ -173,15 +172,7 @@
     "월,화,수,목,금,토,일": "Mo,Tu,We,Th,Fr,Sa,Su",
     "깨짐감지": "on corruption",
     "완료마다": "each turn",
-    "끔": "off",
-    "▭ 패널 보기 [a]": "▭ Pane view [a]",
-    "↻ 갱신 [u]": "↻ Refresh [u]",
-    "⤢ 팝업/탭 [t]": "⤢ Popup/Tab [t]",
-    "한도 데이터 없음 — Claude 패널에서 /usage 실행 후 [u]로 갱신": "No limit data — run /usage in a Claude pane, then [u] to refresh",
-    "다음 리셋까지 ": "Until next reset ",
-    "한도 데이터 없음 — Claude 패널에서 /usage 실행 후 갱신": "No limit data — run /usage in a Claude pane to refresh",
-    "사용량 갱신 중… (숨은 /usage, ~수초)": "Refreshing usage… (hidden /usage, ~a few s)",
-    "(리셋 시각을 파싱할 수 없음)": "(cannot parse reset time)"
+    "끔": "off"
   },
   "formatted": [
     "Claude fullscreen 이 꺼져 있습니다 — 스크롤 프롬프트 바와 «클릭해서 점프»가 안 뜹니다. claude 에서 /tui fullscreen 으로 되살리세요(claude {ver} · {when} · 스트라이크 {strikes})",
@@ -274,8 +265,7 @@
     "토큰 동기화 실패 — {why}": "Token sync failed — {why}",
     "초대 코드(이 값이 곧 키입니다 — 채팅·스크린샷 금지): {code}": "Invite code (this IS the key — never paste in chat): {code}",
     "토큰 동기화: {state} · 마지막 성공 {last} · 받은 행 {rows} · 계정 귀속 {acct} · 적재 {grow}": "Token sync: {state} · last ok {last} · rows in {rows} · account attributed {acct} · ingest {grow}",
-    "토큰 동기화: 올림 {sent} · 받음 {merged} · 거부 {rejected}": "Token sync: pushed {sent} · merged {merged} · rejected {rejected}",
-    "다음 리셋까지 {left}": "Until next reset {left}"
+    "토큰 동기화: 올림 {sent} · 받음 {merged} · 거부 {rejected}": "Token sync: pushed {sent} · merged {merged} · rejected {rejected}"
   },
   "wire_literals": [],
   "wire_scanned": [
@@ -343,7 +333,6 @@
     "pytmuxlib/claude/screenspec.py:_rc_spec",
     "pytmuxlib/claude/screenspec.py:_refresh_usage",
     "pytmuxlib/claude/screenspec.py:_remember_folds",
-    "pytmuxlib/claude/screenspec.py:_reset_epoch",
     "pytmuxlib/claude/screenspec.py:_reset_folds",
     "pytmuxlib/claude/screenspec.py:_saver_phrase",
     "pytmuxlib/claude/screenspec.py:_saver_rows",

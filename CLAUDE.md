@@ -243,7 +243,7 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
 - **기능(feature) = 코어 내장 패키지**(플러그인 제거 시리즈 완료 · 시나리오 = 트래커 문서
   `pytmux/plugin_removal_scenario_2026-12-06`): `pytmuxlib/{blocks, overlays/clock,
   overlays/calendar, ime, mdir, ncd, p4changes, rec, claude, claude/{exitbang, namesync,
-  prompthistory, resume, usageview}}`. 목록은 `pytmuxlib/features.py` 의 `FEATURE_PACKAGES`
+  prompthistory, resume}}`. 목록은 `pytmuxlib/features.py` 의 `FEATURE_PACKAGES`
   한 곳이고 `import_all()` 이 서버·클라 시작 때 전부 import 한다 — ⛔ **깨진 기능은 시작이
   시끄럽게 실패한다**(조용한 건너뜀 없음). **delete-to-disable 도 플러그인 매니저/`:plugins`
   도 없다** — 디렉터리를 지우면 import 가 깨질 뿐이다.

@@ -169,16 +169,8 @@ async def test_plugin_catalog_registered_and_translated():
     i18n.set_locale("ko")
     assert i18n.t("claude.retry_n", n=2) == " ↻ 재시도 2회 "
     assert i18n.t("usage.session_5h") == "세션 5h"
-    # claude-token-usage-view 플러그인(§6.1 후속): uview.* 화면/오버레이 + 명령 설명.
-    uv_ko = {k for k in i18n._CATALOG["ko"] if k.startswith("uview.")}
-    uv_en = {k for k in i18n._CATALOG["en"] if k.startswith("uview.")}
-    assert uv_ko and uv_ko == uv_en, {"ko_only": sorted(uv_ko - uv_en),
-                                      "en_only": sorted(uv_en - uv_ko)}
-    i18n.set_locale("en")
-    assert i18n.t("uview.title") == "Claude usage limit (/usage)"
-    assert i18n.t("cmd.usage-view").startswith("Claude usage limit")
-    i18n.set_locale("ko")
-    assert i18n.t("uview.title") == "Claude 사용 한도 (/usage)"
+    # (claude-token-usage-view 의 uview.* 는 pytmux-881 에서 기능과 함께 은퇴했다.)
+    assert not [k for k in i18n._CATALOG["ko"] if k.startswith("uview.")]
     _reset()
 
 
@@ -232,7 +224,7 @@ async def test_en_catalog_has_no_hangul_leak():
             pass
     for p in ("claude-code", "ncd", "calendar", "clock", "rec",
               "ime-indicator", "claude-resume", "claude-prompt-history",
-              "claude-token-usage-view", "p4-show-submitted-changelists"):
+              "p4-show-submitted-changelists"):
         for sub in ("", "clientstatus", "screens", "render", "__init__",
                     "clientside", "overlay", "screen"):
             name = harness.feature_modname(p, sub or None)
@@ -263,7 +255,7 @@ async def test_every_ko_key_has_en_entry():
             pass
     for p in ("claude-code", "ncd", "calendar", "clock", "rec",
               "ime-indicator", "claude-resume", "claude-prompt-history",
-              "claude-token-usage-view", "p4-show-submitted-changelists"):
+              "p4-show-submitted-changelists"):
         for sub in ("", "clientstatus", "screens", "render", "__init__",
                     "clientside", "overlay", "screen"):
             name = harness.feature_modname(p, sub or None)

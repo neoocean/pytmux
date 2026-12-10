@@ -207,15 +207,6 @@ pub enum Action {
     FeatureToggle { action: &'static str },
     /// 인자 없이 서버에 한 번 시키는 서버 표면 명령(`refresh_usage`). 위 토글의 짝이다.
     FeatureDo { action: &'static str },
-    /// 활성 패널을 Claude 한도 막대 + 리셋 카운트다운으로 덮는다
-    /// (`usage-view` — `claude-token-usage-view` 기능).
-    ///
-    /// ⚠ **정본의 `usage-view` 는 세 모드**(popup·tab·pane)이고 기본이 `popup` 인데,
-    /// 우리에게 있는 것은 **`pane`(오버레이) 하나**다 — 나머지 둘은 Textual 화면이라
-    /// 여기에 짝이 없다. 그래서 팔레트의 `usage-view` 는 이 오버레이로 간다.
-    /// 종전에는 같은 자리가 "이 클라엔 화면이 없다" 알림으로 끝났으니 **덜 하던 것이
-    /// 늘어난 것**이지 다르게 하는 것이 아니다. 팝업/탭이 오면 그때 갈래를 나눈다.
-    ToggleUsageView,
     /// 입력을 창 안 모든 패널로 복제할지 토글(`synchronize-panes`).
     ToggleSync,
     ToggleMonitorActivity,
@@ -551,7 +542,6 @@ impl Action {
                 _ => "토큰 진단 로그",
             },
             Action::FeatureDo { .. } => "사용량 새로 고침",
-            Action::ToggleUsageView => "Claude 한도",
             Action::ToggleSync => "패널 동기화",
             Action::ToggleMonitorActivity => "활동 감시",
             Action::ToggleMonitorBell => "벨 감시",
@@ -1686,8 +1676,8 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("close-clock", "설정/기타", Action::SetOverlay { name: "clock", on: false }),
     pe("open-calendar", "설정/기타", Action::SetOverlay { name: "calendar", on: true }),
     pe("close-calendar", "설정/기타", Action::SetOverlay { name: "calendar", on: false }),
-    // 정본은 세 모드지만 우리에게 있는 것은 pane(오버레이) 하나다 — Action 주석 참조.
-    pe("usage-view", "Claude", Action::ToggleUsageView),
+    // (`usage-view` — 리셋 카운트다운 오버레이 — 는 pytmux-881 에서 은퇴했다. 친 줄은
+    //  `cmdline::RETIRED_COMMANDS` 가 받아 서버의 안내로 답한다.)
     // ★ 서버가 이미 받고 있던 기능 토글들(pytmux-35). 이름이 코어 표에 **있어야**
     //   서버 표면 줄에서 빠지고 우리가 실행한다 — 없으면 "보이는데 안 먹는" 줄이 된다.
     //   대응은 정본 훅이 치는 액션 이름 그대로다(`pytmuxlib/claude/__init__.py`).
@@ -2235,7 +2225,6 @@ fn variant_index(action: Action) -> usize {
         Action::SetOverlay { .. } => 109,
         Action::FeatureToggle { .. } => 110,
         Action::FeatureDo { .. } => 111,
-        Action::ToggleUsageView => 105,
         Action::JumpPrompt { .. } => 94,
         Action::ShowCompose => 95,
         Action::ShowInfoTabs => 96,
@@ -2262,11 +2251,13 @@ fn variant_index(action: Action) -> usize {
         Action::ToggleScreenReaderPause => 121,
         Action::ToggleSecureKeyboardEntry => 122,
         Action::NewOsWindow => 123,
-        Action::OpenReleaseNotes => 124,
+        // 105 는 pytmux-881(토큰 은퇴 B2)이 걷은 `ToggleUsageView` 의 자리였다 — 위 104 와
+        // 같은 규칙으로 맨 끝(124)을 105 로 옮기고 [`ACTION_COUNT`] 를 하나 줄였다.
+        Action::OpenReleaseNotes => 105,
     }
 }
 
-const ACTION_COUNT: usize = 125;
+const ACTION_COUNT: usize = 124;
 
 /// **전수 목록** — 액션 하나도 빠지지 않는다(위 `variant_index` 의 와일드카드 없는 match 가
 /// 빠짐을 막고, 아래 개수 단언이 중복·누락을 막는다).
@@ -2335,7 +2326,6 @@ pub fn all_actions() -> Vec<Action> {
         Action::SetOverlay { name: "clock", on: true },
         Action::FeatureToggle { action: "set_claude_auto_retry" },
         Action::FeatureDo { action: "refresh_usage" },
-        Action::ToggleUsageView,
         Action::ToggleSync,
         Action::ToggleMonitorActivity,
         Action::ToggleMonitorBell,

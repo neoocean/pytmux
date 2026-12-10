@@ -684,6 +684,29 @@ fn a_bind_to_something_we_cannot_do_is_just_dead() {
 }
 
 #[test]
+fn a_user_bind_to_a_retired_command_loads_and_answers_with_the_notice() {
+    // pytmux-881(토큰 은퇴 B2): 사용자 config 에 남은 `bind u usage-view` — 읽기가 넘어지지
+    // 않고(바인딩은 그대로 실린다), 누르면 조용히 죽지 않고 은퇴 줄로 가서 서버의 안내를
+    // 받는다(`Line::Retired` → `PluginCmd`). 뮤테이션: `RETIRED_COMMANDS` 에서 이름을 빼면
+    // 이 줄은 `None`(아무 일도 안 하는 키)이 되어 운다.
+    let c = Config::parse("bind u usage-view pane
+bind -n M-u token-viewer
+bind x usage-clock
+bind r source-file
+");
+    assert_eq!(c.binds.len(), 4, "은퇴 명령 바인딩이 설정 읽기를 깨면 안 된다");
+    for (i, name) in ["usage-view", "token-viewer", "usage-clock"].iter().enumerate() {
+        assert_eq!(
+            c.binds[i].run(&c.aliases),
+            Some(crate::cmdline::Run::Line(crate::cmdline::Line::Retired((*name).to_owned()))),
+            "{name}: 은퇴 안내로 안 간다"
+        );
+    }
+    // 대조군 — 산 바인딩은 그대로다.
+    assert_eq!(c.binds[3].action(), Some(crate::Action::SourceFile));
+}
+
+#[test]
 fn the_mode_has_to_match() {
     // `bind -n q` 를 걸어 둔 사람이 prefix 뒤에 `q` 를 눌렀을 때 그게 발동하면 안 된다.
     let c = Config::parse("bind -n q redraw

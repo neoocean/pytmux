@@ -454,27 +454,23 @@ async def test_applying_the_chooser_types_the_same_model_command_the_canon_does(
         await teardown(srv, task, sock)
 
 
-async def test_the_limit_panel_carries_the_reset_moment_not_a_countdown_string():
-    """한도 판이 **시각을 자료로** 싣는다(pytmux-371 ④).
+async def test_the_limit_panel_no_longer_feeds_a_countdown():
+    """한도 판은 리셋 시각을 **카운트다운 재료로 싣지 않는다**(토큰 은퇴 B2 · pytmux-881).
 
-    ⛔ 글자로 실으면 초마다 프레임이 와야 한다 — 판 하나 때문에 초당 한 번 전 세션을
-    다시 그리는 값이다. 그래서 서버는 «언제인지»만 싣고 남은 시간은 클라가 굴린다.
-
-    ⚠ 못 읽는 표기면 칸을 **아예 안 만든다** — `0` 을 실으면 클라가 그것을 「지금 리셋」
-    으로 그린다(그 판정은 클라 쪽 대조군이 잰다).
-    """
-    import importlib, time
+    종전(pytmux-371 ④)에는 줄마다 `until`(epoch 초)을 실어 GUI 가 제 타이머로 남은 시간을
+    굴렸다. 그 카운트다운이 은퇴했으므로 재료도 안 나간다 — 남기면 옛 GUI 가 계속 초 단위로
+    다시 그린다. 막대 줄 자체(비율 · `↻` 리셋 글)는 그대로다(대조군).
+    뮤테이션: `row["until"] = …` 를 되살리면 운다."""
+    import importlib
     ss = importlib.import_module("pytmuxlib.claude").screenspec
     srv = _TokenSrv()
     spec = ss.open_spec(srv, None, "limits")
-    withts = [r for r in spec["rows"] if r.get("until")]
-    assert withts, f"리셋 시각을 실은 줄이 없다: {spec['rows']}"
-    for r in withts:
-        assert isinstance(r["until"], int), (r["key"], type(r["until"]))
-        # 대역이 주는 표기("3:00 PM (KST)")는 **다가올** 시각으로 풀린다.
-        assert r["until"] > time.time() - 86400, (r["key"], r["until"])
-    # ⛔ 대조군 — 표기를 못 읽으면 칸이 없다(0 이 아니라 «없음»이다).
-    assert ss._reset_epoch("") == 0 and ss._reset_epoch("nonsense") == 0
+    bars = [r for r in spec["rows"] if "bar" in r]
+    assert bars, f"막대 줄이 없다 — 대조군이 공허하다: {spec['rows']}"
+    assert any(any(str(c).startswith("↻ ") for c in r["cols"]) for r in bars), \
+        f"리셋 글(`↻`)이 사라졌다 — 은퇴한 것은 카운트다운뿐이다: {bars}"
+    assert not [r for r in spec["rows"] if "until" in r], spec["rows"]
+    assert not hasattr(ss, "_reset_epoch")
 
 
 async def test_the_linking_rows_carry_their_words_so_the_client_can_translate_them():

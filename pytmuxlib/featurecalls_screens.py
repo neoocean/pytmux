@@ -55,7 +55,6 @@ _MODULES = {
     "claude-name-sync": "pytmuxlib.claude.namesync",
     "claude-prompt-history": "pytmuxlib.claude.prompthistory",
     "claude-resume": "pytmuxlib.claude.resume",
-    "claude-token-usage-view": "pytmuxlib.claude.usageview",
     "clock": "pytmuxlib.overlays.clock",
     "ime-indicator": "pytmuxlib.ime",
     "mdir": "pytmuxlib.mdir",
@@ -153,9 +152,9 @@ def plugin_screen_closed(server, sess, req, closed) -> list:
 # ---- 오버레이(Tier B/D) ----
 
 #: 셀 런을 내는 기능과 그 차례(런 목록을 이어 붙인다).
-CELLS = ("calendar", "claude-token-usage-view", "clock", "ime-indicator")
+CELLS = ("calendar", "clock", "ime-indicator")
 #: 뒤를 흐리게 할 패널을 내는 기능.
-DIM = ("calendar", "claude-token-usage-view", "clock")
+DIM = ("calendar", "clock")
 #: 네이티브 상태를 내는 기능 — 값은 이 이름을 키로 실린다.
 NATIVE = ("calendar", "clock")
 #: 클릭존·키를 내는 기능 — 항목마다 이 이름이 찍힌다.

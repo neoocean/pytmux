@@ -78,6 +78,17 @@ RETIRED_REMOVALS: frozenset = frozenset({
     # B1 (pytmux-880) — 숨은 /usage 프로브 주기 · statusline 다리 옵션(읽고 버린다).
     "opts:usage_refresh_sec",
     "plugin-opts:claude_statusline_bridge",
+    # B2 (pytmux-881) — 리셋 카운트다운 화면 `usage-view`(별칭 token-viewer · usage-clock).
+    #   광고(팔레트·목록·자동완성·무인자·패널 범위)에서 빠지고, 친 사람에게는
+    #   `cmdmap.RETIRED` 가 안내로 답한다 — 그래서 **명령 줄**이 여기 온다. 시험이 그 이름이
+    #   은퇴 표에 실제로 있는지를 잰다(안내 없는 조용한 삭제를 여기 숨기지 못하게).
+    "command:usage-view",
+    "command-cat:usage-view=Claude",
+    "completion:usage-view",
+    "noarg:usage-view",
+    "noarg:token-viewer",
+    "noarg:usage-clock",
+    "pane-scoped:usage-view",
 })
 
 

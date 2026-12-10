@@ -309,7 +309,6 @@ impl BlockList {
             | Action::SetOverlay { .. }
             | Action::FeatureToggle { .. }
             | Action::FeatureDo { .. }
-            | Action::ToggleUsageView
             | Action::ToggleBorderStatus
             | Action::ToggleInactiveDim
             | Action::ToggleServerOption(_)

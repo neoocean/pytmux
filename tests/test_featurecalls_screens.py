@@ -28,7 +28,7 @@ _OLD_ORDER = (
     "pytmuxlib.blocks", "pytmuxlib.overlays.calendar",
     "pytmuxlib.claude", "pytmuxlib.claude.exitbang",
     "pytmuxlib.claude.namesync", "pytmuxlib.claude.prompthistory",
-    "pytmuxlib.claude.resume", "pytmuxlib.claude.usageview",
+    "pytmuxlib.claude.resume",
     "pytmuxlib.overlays.clock", "pytmuxlib.ime", "pytmuxlib.mdir", "pytmuxlib.ncd",
     "pytmuxlib.p4changes", "pytmuxlib.rec",
 )
@@ -234,8 +234,9 @@ async def test_hook_tuples_match_the_old_loop_membership_and_order():
     assert has["plugin_screen_closed"] == list(fs.SCREEN_CLOSED)
     assert has["plugin_screen"] == [row[0] for row in fs.SCREEN_OWNERS]
     # 그리고 이 차례는 바꾸지 않는다(골든) — 셀은 이어 붙이는 차례가 곧 그리는 차례다.
-    assert fs.CELLS == ("calendar", "claude-token-usage-view", "clock", "ime-indicator")
-    assert fs.DIM == ("calendar", "claude-token-usage-view", "clock")
+    # (pytmux-881: 한도 오버레이 `claude-token-usage-view` 는 은퇴해 두 표에서 빠졌다.)
+    assert fs.CELLS == ("calendar", "clock", "ime-indicator")
+    assert fs.DIM == ("calendar", "clock")
     assert fs.NATIVE == ("calendar", "clock")
     assert fs.TRIGGERS == ("calendar", "claude-code")
     assert fs.OVERLAY_ACTION == ("calendar",)

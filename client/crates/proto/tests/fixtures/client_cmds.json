@@ -39,8 +39,7 @@
     "select-blocks",
     "summary",
     "turns",
-    "usage-panel",
-    "usage-view"
+    "usage-panel"
   ],
   "with_screen": [
     "claude-detail",
@@ -100,10 +99,12 @@
     "prompt-clear-message",
     "prompt-history-lines",
     "select-blocks",
-    "summary",
-    "usage-view"
+    "summary"
   ],
   "retired": [
-    "claude-statusline-bridge"
+    "claude-statusline-bridge",
+    "token-viewer",
+    "usage-clock",
+    "usage-view"
   ]
 }
