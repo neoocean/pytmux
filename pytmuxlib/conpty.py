@@ -44,10 +44,22 @@ pywinpty 는 같은 자식을 스트리밍 = 양성대조). 단 패널이 실제
 Claude 패널 무손상 스트리밍 검증이 §1.1② 해결 판정의 결정타. 상세: docs/internal/HANDOFF.md §9,
 메모리 `pytmux-1-1-multibyte-winpty-corruption`.
 
-**§호스트 선택 — 기본은 «시스템 conhost» 다**(2026-08-22 뒤집음 · pytmux/pytmux-208 ·
-사람의 결정 2026-08-16). 판정은 `conpty_dll_pref()` **한 함수**이고, 실제로 무엇이 쓰였나는
-`CONPTY_DLL_SOURCE` 가 말한다. 되돌리는 스위치는 **`PYTMUX_CONPTY_DLL=bundled`** 하나다.
-- **왜 뒤집었나**: 제보(2026-08-10 · Windows 11)에서 패널의 Claude Code 배너가
+**§호스트 선택 — 기본은 «번들 OpenConsole» 이다**(2026-12-10 되돌림 · pytmux/pytmux-919 ·
+사용자 결정 2026-12-10). 판정은 `conpty_dll_pref()` **한 함수**이고, 실제로 무엇이 쓰였나는
+`CONPTY_DLL_SOURCE` 가 말한다. 시스템 conhost 로 가는 스위치는 **`PYTMUX_CONPTY_DLL=system`**
+(별칭 `conhost`) 하나다. 번들 DLL 이 없으면(pywinpty 미설치) 시스템으로 떨어진다.
+- **왜 되돌렸나**: 2026-08-22 에 시스템으로 뒤집은 까닭(아래 208 · 넓은 글자 겹침)이 지금 판의 번들에서
+  재현되지 않았고(904 ① · 두 호스트 겹침 0), 번들 1.24 의 걸림돌 둘 — 시작 DA1 대기·코드페이지 잔류
+  (908) · 자식의 단말 질의 무응답(919) — 을 풀었다. 남는 차이는 값이다: 시스템 conhost 는 색 출력을
+  다시 써서 끝단 color 처리량이 번들보다 낮다(904 ③ · 919 실측 격리 서버 10MB×2×2판: color 번들 3.1~3.4 ·
+  시스템 2.4~2.5 MB/s = 번들 약 +37% · plain 6.3~6.7 로 같다 · 에코 p50 같다).
+  919 실측(격리 서버 · pty-host · 기본=번들): 콜드 첫 패널 프롬프트 0.04~0.07초 · 새 창 ~0.06초 ·
+  패널 코드페이지 65001 · 패널 안 앱의 DA1·CPR·DSR 답 2.4~3.0ms(한 벌씩 · CPR 정답) · 화면 누설 0.
+- ⚠ 남는 것: 번들은 WriteConsoleOutputCharacterW 로 쓴 이모지를 `��`(U+FFFD 둘)로 낸다(904 · 칸 수는
+  같다). 번들은 DECXCPR(`ESC[?6n`)·DA2·`CSI 18 t` 를 답하지도 넘기지도 않는다(시스템은 스스로 답한다 ·
+  919 실측). 같은 겹침 모양이 다시 보이면 `PYTMUX_CONPTY_DLL=system` 으로 가르고 이슈에 적는다.
+- **2026-08-22~12-10 의 시스템 기본**(208 · 사람의 결정 2026-08-16) — 아래는 그 시기의 기록이다.
+- **왜 뒤집었었나**: 제보(2026-08-10 · Windows 11)에서 패널의 Claude Code 배너가
   `조조직직 보보안안` 처럼 **폭 2 글자마다 두 번** 나왔다. pytmux 격자 안에는 그 결함이
   없다(상시 오라클 `tests/test_wide_char_no_duplication.py` 가 초록으로 그것을 잰다) —
   남은 유력한 자리가 **번들 `OpenConsole.exe` 가 자기 텍스트 버퍼를 VT 로 재방출할 때
@@ -175,8 +187,8 @@ _console_ready = False
 
 # ── ConPTY 워밍 풀(docs/WINDOWS_STARTUP_PERF §6A) ──────────────────────────────
 # 새 탭 spawn 비용(~165–190ms)의 절반은 CreatePseudoConsole 이 호스트 프로세스를 띄우는
-# ~90–130ms 다(셸 attach=CreateProcessW 는 ~75ms · 그 수치는 번들 OpenConsole.exe 를 띄우던
-# 때 쟀다 — 지금 기본인 시스템 conhost 에서는 **안 재 봤다**). 이 호스트
+# ~90–130ms 다(셸 attach=CreateProcessW 는 ~75ms · 그 수치는 번들 OpenConsole.exe 로 쟀다 —
+# 시스템 conhost(`PYTMUX_CONPTY_DLL=system`)에서는 **안 재 봤다**). 이 호스트
 # 생성은 **cwd/argv 무관**이라(셸 attach 때 cwd·argv 를 준다) 미리 만들어 둘 수 있다.
 # 풀은 셸을 아직 attach 하지 않은 _ConPty(의사콘솔만 준비)를 들고 있다가, 새 패널
 # 요청 시 그것을 꺼내 resize→spawn(cwd) 한다 → 새 탭 체감 ~90ms 로 절반. 적중 후
@@ -203,25 +215,29 @@ def conpty_supported() -> bool:
 
 # ── 호스트 선택(§호스트 선택 · 판정은 아래 한 함수) ────────────────────────────
 # 기본값 상수는 여기 하나다. 뒤집을 일이 생기면 이 줄과 머리말 §호스트 선택만 고친다.
-CONPTY_DLL_DEFAULT = "system"
+CONPTY_DLL_DEFAULT = "bundled"
 
 
 def conpty_dll_pref(value: Optional[str] = None) -> str:
     """`PYTMUX_CONPTY_DLL` 을 «어느 ConPTY 호스트를 띄울까»로 옮기는 **유일한 판정 자리**.
 
     돌려주는 값은 둘 — `"bundled"`(번들 OpenConsole) · `"system"`(시스템 conhost).
-    `"bundled"`(별칭 `"openconsole"`)일 때만 번들이고, **그 밖의 모든 값**(미설정·빈값·
-    오타 포함)은 기본 = 시스템 conhost 다.
+    `"system"`(별칭 `"conhost"`)일 때만 시스템이고, `"bundled"`(별칭 `"openconsole"`)는
+    번들이며, **그 밖의 모든 값**(미설정·빈값·오타 포함)은 기본 = 번들 OpenConsole 이다
+    (pytmux-919 · 2026-12-10 되돌림).
 
-    ⛔ **모르는 값을 「번들」로 읽지 않는다.** 기본이 뒤집힌 지금 그렇게 읽으면 오타 하나가
-    조용히 옛 기본으로 되돌아가고, 사람은 「시스템으로 돌렸다」고 믿은 채 실험 회차를
-    거꾸로 읽는다. 반대로 이 규칙이면 오타는 「안 되돌아갔다」로 드러난다.
+    ⛔ **모르는 값을 「기본이 아닌 쪽」으로 읽지 않는다.** 그렇게 읽으면 오타 하나가 조용히
+    호스트를 바꾸고, 사람은 「안 바꿨다」고 믿은 채 회차를 거꾸로 읽는다. 이 규칙이면 오타는
+    「안 바뀌었다」로 드러난다.
     ⚠ 이 함수는 **고른 것**을 말한다 — 실제로 무엇이 쓰였는지는 `CONPTY_DLL_SOURCE`
     (Windows 에서만 선다)가 말한다. 번들을 골라도 DLL 이 없으면 system 으로 떨어진다.
 
     value 를 주면 환경을 안 읽고 그 값을 판정한다(시험이 쓰는 길 · POSIX 에서도 돈다)."""
     raw = os.environ.get("PYTMUX_CONPTY_DLL") if value is None else value
-    if (raw or "").strip().lower() in ("bundled", "openconsole"):
+    v = (raw or "").strip().lower()
+    if v in ("system", "conhost"):
+        return "system"
+    if v in ("bundled", "openconsole"):
         return "bundled"
     return CONPTY_DLL_DEFAULT
 
@@ -308,9 +324,9 @@ if IS_WINDOWS:
 
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
-    # ── 번들 OpenConsole 경로(§1.1② 진짜 해결 · 지금은 **opt-in** = 되돌리는 스위치) ──
-    # ⚠ 2026-08-22 부터 기본이 아니다(머리말 §호스트 선택) — `PYTMUX_CONPTY_DLL=bundled`
-    # 로만 켠다. 아래 실측은 **그 스위치가 왜 남아 있나**의 근거다.
+    # ── 번들 OpenConsole 경로(§1.1② 진짜 해결 · **기본** — 2026-12-10 되돌림 · pytmux-919) ──
+    # 2026-08-22~12-10 에는 기본이 아니었다(머리말 §호스트 선택). 시스템 conhost 로 가는
+    # 스위치는 `PYTMUX_CONPTY_DLL=system`. 아래 실측은 번들 경로가 처음 생긴 까닭이다.
     # 시스템 conhost 의 CreatePseudoConsole 은 **콘솔-less 데몬**(서버=DETACHED_PROCESS)
     # 에서 자식의 지속 출력을 우리 파이프로 스트리밍하지 못한다(초기 페인트 1회뿐 —
     # 2026-06-11 실측 · ☠ 그 회차는 숨은 콘솔 레시피 ①(2026-06-12)보다 **앞선다**).
@@ -341,8 +357,8 @@ if IS_WINDOWS:
         except Exception:
             return None
 
-    # 어느 호스트를 띄울까는 `conpty_dll_pref()` **한 곳**이 정한다(기본 = 시스템 conhost ·
-    # 되돌리는 스위치 = PYTMUX_CONPTY_DLL=bundled). ⛔ 여기서 환경변수를 다시 읽지 마라 —
+    # 어느 호스트를 띄울까는 `conpty_dll_pref()` **한 곳**이 정한다(기본 = 번들 OpenConsole ·
+    # 시스템 conhost 스위치 = PYTMUX_CONPTY_DLL=system). ⛔ 여기서 환경변수를 다시 읽지 마라 —
     # 두 곳이 읽으면 갈린다.
     _cpc = _load_bundled_conpty_dll() if conpty_dll_pref() == "bundled" else None
     # ★ **고른 것이 아니라 «실제로 쓰는 것»** 이다 — bundled 를 골랐어도 DLL 이 없으면
@@ -852,6 +868,8 @@ class _ConPty:
     # 시한 안에 못 본 핸드셰이크 질의를 첫 read 들에서 걷어 낼 차례인가(919 · `_strip_handshake`).
     _hs_strip = False
     _hs_seen = 0
+    # 블로킹 ReadFile 이 지금 걸려 있나(919 · `_answer_handshake_da1` 의 교착 가드).
+    _read_busy = False
     # 이 호스트가 **자식의** 단말 질의(DA1·DSR·CPR)를 스스로 답하지 않고 우리에게 넘기나(919).
     # 번들 OpenConsole 1.24 만 그렇다(시스템 conhost 는 제 버퍼로 답한다 · 2026-12-10 실측).
     # 패널 파서가 이 값으로 답을 연다(`model.Pane._host_forwards_queries`).
@@ -930,6 +948,15 @@ class _ConPty:
         if not self._handshake_pending:
             return
         self._handshake_pending = False
+        if self._read_busy:
+            # ⛔ 다른 스레드의 블로킹 ReadFile 이 이미 출력 파이프에 걸려 있다 — 동기 핸들의 I/O 는
+            # 직렬화되므로 여기서 엿보면 그 ReadFile 이 끝날 때까지(= 호스트가 답을 기다리는 동안은
+            # 영영) 멈춘다(2026-12-10 실측 · spawn 전에 리더를 띄운 시험이 1분 45초 시한에 걸렸다).
+            # 답하지 않고(= 908 전 동작 · 호스트가 ~3초 뒤 스스로 간다) 그 질의만 걷는다.
+            # 제품 경로(`pty_backend._OwnedConPty` · pty-host · 풀)는 리더를 spawn **뒤에** 띄운다.
+            self.handshake_da1 = "reader_busy"
+            self._hs_strip = True
+            return
         deadline = time.monotonic() + max(0.0, wait_s)
         head = b""
         verdict = "timeout"
@@ -1082,7 +1109,11 @@ class _ConPty:
             return b""
         buf = (ctypes.c_byte * maxlen)()
         n = wintypes.DWORD(0)
-        ok = _k32.ReadFile(self._read, buf, maxlen, ctypes.byref(n), None)
+        self._read_busy = True
+        try:
+            ok = _k32.ReadFile(self._read, buf, maxlen, ctypes.byref(n), None)
+        finally:
+            self._read_busy = False
         if not ok or n.value == 0:
             return b""          # BROKEN_PIPE/HANDLE_EOF/ABORTED/0바이트 → EOF·종료
         # c_byte 는 부호 있음(128~255 가 음수 int) → bytes(buf[:n]) 는 ValueError.

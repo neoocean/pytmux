@@ -13,7 +13,8 @@
     py scripts\\validate_conpty.py
 
 **호스트 A/B**(pytmux/pytmux-208 · 2026-08-22): `--dll system` / `--dll bundled` 로 어느
-ConPTY 호스트를 띄울지 고른다(안 주면 지금 기본 = 시스템 conhost). 두 회차를 나란히
+ConPTY 호스트를 띄울지 고른다(안 주면 지금 기본 = 번들 OpenConsole · pytmux-904 로 2026-12-10
+되돌림). 두 회차를 나란히
 돌려 [1][2][3] 이 둘 다 PASS 인지, 그리고 [4] «폭 2 글자 겹침»이 어느 쪽에서만 나오는지
 본다 — 후자가 그 이슈의 자리를 «호스트 안/밖»으로 가른다.
 

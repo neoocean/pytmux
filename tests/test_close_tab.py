@@ -196,10 +196,12 @@ def _windows_tree(old_path: bool):
     with open(child, "w", encoding="utf-8") as f:
         f.write(_CHILD)
     cp = conpty._ConPty(80, 24)
-    threading.Thread(target=lambda: [None for _ in iter(cp.read, b"")],
-                     daemon=True).start()
     shell = cp.spawn(["cmd.exe", "/k", subprocess.list2cmdline(
         [sys.executable, child, pidfile])])
+    # 리더는 spawn **뒤에** 띄운다 — 제품(`pty_backend._OwnedConPty`)과 같은 차례다. 번들 호스트
+    # (기본 · pytmux-919)는 spawn 중에 출력 머리를 엿봐 시작 핸드셰이크에 답한다(908).
+    threading.Thread(target=lambda: [None for _ in iter(cp.read, b"")],
+                     daemon=True).start()
     handles = []
     try:
         assert cp.has_job(), "패널 Job 을 못 만들었다"

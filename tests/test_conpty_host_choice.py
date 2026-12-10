@@ -1,27 +1,27 @@
-"""ConPTY **호스트 선택**의 상시 오라클 — pytmux/pytmux-208.
+"""ConPTY **호스트 선택**의 상시 오라클 — pytmux/pytmux-208 · 904 · 908 · 919.
 
-2026-08-22 에 기본을 **번들 OpenConsole → 시스템 conhost** 로 뒤집었다(사람의 결정
-2026-08-16). 그 뒤집기는 «실험»이라 다음 사람이 결과를 읽고 되돌릴 수 있어야 하는데,
-읽을 수 있으려면 **무엇이 기본인지가 흔들리지 않아야** 한다. 이 파일이 그것을 못박는다.
+2026-08-22 에 기본을 **번들 OpenConsole → 시스템 conhost** 로 뒤집었다(208 · 사람의 결정
+2026-08-16 · «재는 실험»). 2026-12-10 에 pytmux-904 가 208 의 제보 자극을 두 호스트로 다시
+돌려 번들에서도 겹침이 없음을 재고(호스트 버퍼와 pytmux 화면 대조 · 직접 66회 + 격리 서버 20회 + 실 Claude 4회 전부 0),
+번들 1.24 의 두 걸림돌 — 시작 DA1 대기·코드페이지 잔류(908) · 자식의 단말 질의 무응답(919) — 을 푼 뒤
+시스템 conhost 의 색 출력 재작성 값(끝단 color −25% · pytmux-902)을 근거로 **번들로 되돌렸다**(919 · 사용자 결정 2026-12-10).
+이 파일은 무엇이 기본인지가 흔들리지 않게 못박는다. 실기로 «기본 호스트가 겹치지 않나»를
+묻는 것은 `tests/test_conpty_wide_char_host.py`(Windows 전용)다.
 
 ⛔ **이 시험은 Windows 를 안 탄다** — 판정을 `conpty.conpty_dll_pref()` **순수 함수**로
 빼 뒀기 때문이다(라우팅 자체는 `if IS_WINDOWS:` 안에서 import 시점에 굳어 macOS 러너가
-못 잰다). 그래서 이 저장소를 도는 **모든** OS 에서 상시로 돈다 — 종전처럼 「Windows 박스
-에서 별도 검증」으로 미루면 기본이 조용히 되돌아가도 아무도 모른다.
+못 잰다). 그래서 이 저장소를 도는 **모든** OS 에서 상시로 돈다.
 
-여기서 못박는 것은 셋이다:
+여기서 못박는 것은 넷이다:
 
-  ① **기본은 system 이다** — 미설정·빈값·모르는 값 전부. ⛔ 모르는 값을 「번들」로 읽으면
-     오타 하나가 옛 기본으로 되돌리고, 사람은 뒤집힌 줄 알고 실험 회차를 거꾸로 읽는다.
-  ② **되돌리는 스위치는 산다** — `PYTMUX_CONPTY_DLL=bundled`(별칭 `openconsole`).
-     시스템 conhost 가 detached 스트리밍을 못 하는 회차가 있었으므로(2026-06-11 실측 ·
-     `conpty.py` §호스트 선택 ⑵) 이 탈출구가 없으면 되돌릴 길이 재빌드뿐이다.
+  ① **기본은 bundled 다** — 미설정·빈값·모르는 값 전부. ⛔ 모르는 값을 「기본이 아닌 쪽」
+     으로 읽으면 오타 하나가 조용히 호스트를 바꾸고, 사람은 회차를 거꾸로 읽는다.
+  ② **시스템 conhost 스위치는 산다** — `PYTMUX_CONPTY_DLL=system`(별칭 `conhost`).
+     208 같은 모양이 다시 보이면 그 자리를 가르는 길이 이것 하나다.
   ③ **판정 자리는 하나다** — 환경변수를 읽는 자리가 소스에 한 곳뿐이어야 두 술어로
      갈리지 않는다.
-  ④ ☠ **그 실험을 «재는 자리»가 살아 있다** — 기본을 못박아도 계측이 안 돌면 답이 안
-     난다. GHA 의 묵시적 `success()` 때문에 계측 스텝이 **조용히 skipped** 되던 것을
-     2026-08-22 에 실측으로 잡았다(아래 §계측 주석). ⛔ ①②③ 이 전부 초록이어도 ④가
-     무너지면 이 이슈는 영영 안 닫힌다.
+  ④ ☠ **A/B 를 «재는 자리»가 살아 있다** — GHA 의 묵시적 `success()` 때문에 계측 스텝이
+     **조용히 skipped** 되던 것을 2026-08-22 에 실측으로 잡았다(아래 §계측 주석).
 
 덤으로 진단 함수 `doubled_wide_chars` 도 여기서 잰다(라이브 하네스 [4]가 쓴다) —
 **「연속 중복 접기」라는 유혹적인 오답**을 안 저지르는지가 핵심이다
@@ -34,19 +34,20 @@ import harness  # noqa: F401  (경로 설정)
 from pytmuxlib import conpty
 
 
-async def test_default_is_system_conhost():
-    """① 미설정·빈값·모르는 값 → 전부 system(= 지금 기본)."""
-    for raw in (None, "", "   ", "systematic", "번들", "1", "true", "bundle"):
-        assert conpty.conpty_dll_pref(raw) == "system", raw
-    assert conpty.CONPTY_DLL_DEFAULT == "system"
-
-
-async def test_bundled_rollback_switch():
-    """② `bundled`(별칭 `openconsole`)만 번들로 되돌린다 — 대소문자·공백 무관."""
-    for raw in ("bundled", "BUNDLED", "  Bundled  ", "openconsole", "OpenConsole"):
+async def test_default_is_bundled_openconsole():
+    """① 미설정·빈값·모르는 값 → 전부 bundled(= 지금 기본 · pytmux-904)."""
+    for raw in (None, "", "   ", "systematic", "시스템", "1", "true", "sys", "bundle"):
         assert conpty.conpty_dll_pref(raw) == "bundled", raw
-    # `system` 을 명시로 준 옛 스크립트·CI 도 그대로 돈다(이제 no-op).
-    assert conpty.conpty_dll_pref("system") == "system"
+    assert conpty.CONPTY_DLL_DEFAULT == "bundled"
+
+
+async def test_system_conhost_switch():
+    """② `system`(별칭 `conhost`)만 시스템 conhost 로 간다 — 대소문자·공백 무관."""
+    for raw in ("system", "SYSTEM", "  System  ", "conhost", "ConHost"):
+        assert conpty.conpty_dll_pref(raw) == "system", raw
+    # `bundled` 를 명시로 준 옛 스크립트·CI(208 시절의 A/B)도 그대로 돈다(이제 기본과 같다).
+    for raw in ("bundled", "BUNDLED", "openconsole", "OpenConsole"):
+        assert conpty.conpty_dll_pref(raw) == "bundled", raw
 
 
 async def test_env_path_matches_pure_path():
@@ -55,11 +56,11 @@ async def test_env_path_matches_pure_path():
     orig = os.environ.get("PYTMUX_CONPTY_DLL")
     try:
         os.environ.pop("PYTMUX_CONPTY_DLL", None)
-        assert conpty.conpty_dll_pref() == "system"
-        os.environ["PYTMUX_CONPTY_DLL"] = "bundled"
         assert conpty.conpty_dll_pref() == "bundled"
         os.environ["PYTMUX_CONPTY_DLL"] = "system"
         assert conpty.conpty_dll_pref() == "system"
+        os.environ["PYTMUX_CONPTY_DLL"] = "bundled"
+        assert conpty.conpty_dll_pref() == "bundled"
     finally:
         if orig is None:
             os.environ.pop("PYTMUX_CONPTY_DLL", None)

@@ -171,3 +171,14 @@ async def test_ptyhost_wire_carries_fwdq_per_pane():
         p = _pane(rp)
         p.feed(b"\x1b[6n")
         assert sent == [b"\x1b[1;1R"], sent
+
+
+async def test_handshake_peek_skips_when_a_reader_is_already_blocked():
+    """⑤' spawn 전에 다른 스레드가 블로킹 read 를 걸어 두었으면 엿보지 않는다 — 동기 핸들의 I/O 는
+    직렬화돼 엿보기가 그 read 뒤에서 멈춘다(2026-12-10 실측 교착). 답하지 않고 질의만 걷는다."""
+    cp = object.__new__(conpty._ConPty)
+    cp._handshake_pending = True
+    cp._read_busy = True
+    cp._answer_handshake_da1(wait_s=5.0)       # 엿봤다면 POSIX 에서는 `_k32` 가 없어 터진다
+    assert cp.handshake_da1 == "reader_busy" and cp._hs_strip is True
+    assert cp._handshake_pending is False
