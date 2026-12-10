@@ -5639,8 +5639,13 @@ async def test_feed_drain_interleaves_with_loop():
                 await asyncio.sleep(0)
 
         tk = asyncio.create_task(ticker())
-        srv._on_pane_data(pane, payload)
-        await _drain_pane_feed(pane)
+        # 조각은 시간 예산으로 자란다(pytmux-899 · `serverflood.next_slice`) — 싼 평문 `x` 는 첫
+        # 조각 뒤로 상한까지 커져 8 슬라이스가 안 된다. 여기서 재는 것은 «조각마다 양보» 이므로
+        # 상한을 종전 조각 크기로 묶는다.
+        from pytmuxlib import serverflood
+        with harness.patched(serverflood, SLICE_MAX=FEED_SLICE):
+            srv._on_pane_data(pane, payload)
+            await _drain_pane_feed(pane)
         drain_done["v"] = True
         await tk
         # 8 슬라이스 = 최소 8회 양보 → ticker 가 그 사이사이 여러 번 돌았어야.

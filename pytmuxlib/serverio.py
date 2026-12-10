@@ -22,7 +22,7 @@ from . import featurecalls_io, featurecalls_life, foldview, ipc, pty_backend, pt
 from . import issue_focus, issue_pane_context, tooltable
 from . import featurecalls_screens
 from . import serveralert
-from . import serverperf
+from . import serverflood, serverperf
 from .serverperf import _now as _pc
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session, highlight_segs
@@ -1519,6 +1519,13 @@ class ServerIOMixin:
                     # 흘러도 SYNC_OUTPUT_MAX_HOLD 를 넘기면 보낸다(Pane.sync_holding).
                     if p.sync_holding(now):
                         continue
+                    # 폭주 패널의 박자(pytmux-899 · 결정 §13-3): 출력이 MB/s 로 흐르는 패널은
+                    # ≈15Hz 로만 그린다(dirty 유지 — 다음 틱이 줍는다). 입력이 오거나 바이트가
+                    # 끊기면 곧바로 그린다. 다른 패널은 30Hz 그대로다(`serverflood` 머리말).
+                    flood = serverflood.meter(p)
+                    if flood.defer(now, p._input_at):
+                        continue
+                    flood.framed(now)
                     t0 = _pc()
                     rows, cursor = p.render(p is win.active_pane)
                     perf.render.add(_pc() - t0)
@@ -1564,8 +1571,10 @@ class ServerIOMixin:
                 # 프레임 도중이면 일반 패널과 동일하게 송신을 미룬다).
                 pu = sess.popup
                 if (pu and pu.get("pane") is not None and pu["pane"].dirty
-                        and not pu["pane"].sync_holding(now)):
+                        and not pu["pane"].sync_holding(now)
+                        and not serverflood.meter(pu["pane"]).defer(now, pu["pane"]._input_at)):
                     pp = pu["pane"]
+                    serverflood.meter(pp).framed(now)
                     t0 = _pc()
                     rows, cursor = pp.render(True)
                     perf.render.add(_pc() - t0)

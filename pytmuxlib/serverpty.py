@@ -16,7 +16,8 @@ import secrets
 import shlex
 import time
 
-from . import featurecalls_io, featurecalls_life, ipc, proc, pty_backend, serverperf, sshwrap
+from . import (featurecalls_io, featurecalls_life, ipc, proc, pty_backend, serverflood, serverperf,
+               sshwrap)
 from .issue_pane_context import ENV_DEVICE_ID, ENV_PANE_REF
 from .model import Pane, Session, coalesce_alt_repaints
 from .protocol import ECHO_WINDOW, FEED_SLICE, MIN_H, MIN_W
@@ -657,13 +658,21 @@ class ServerPtyMixin:
             gc.enable()
 
     async def _feed_drain(self, pane: Pane):
-        """버스트 바이트를 FEED_SLICE 단위로 먹이며 슬라이스마다 이벤트 루프에 양보.
+        """버스트 바이트를 조각으로 먹이며 조각마다 이벤트 루프에 양보.
         모두 비우면 reader 를 재개해 다음 배치를 읽는다(취소 시엔 재개 안 함).
+
+        조각은 **바이트가 아니라 시간으로** 자른다(pytmux-899 · `serverflood.next_slice`):
+        첫 조각은 FEED_SLICE 이고, 다음 조각은 직전 조각의 바이트당 시간으로 `SLICE_BUDGET`
+        (4ms)에 맞춘다. 종전 8 KiB 고정 조각은 내용에 따라 한 조각의 시간이 들쭉날쭉해 루프를
+        막는 상한이 없었다. 평문은 조각이 커져 양보 횟수가 준다.
 
         드레인이 도는 동안은 순환 GC 를 꺼 둔다(_gc_drain_enter/exit, §10) — 슬라이스
         중간 GC 일시정지로 인한 입력 끊김을 없앤다."""
         cancelled = False
         self._gc_drain_enter()
+        size = FEED_SLICE
+        now = serverperf._now
+        next_slice = serverflood.next_slice
         try:
             while pane._feedbuf:
                 # 현재 버퍼를 통째로 떼어내(스냅샷) 오프셋으로 슬라이스한다. 과거엔
@@ -675,8 +684,10 @@ class ServerPtyMixin:
                 pane._feedbuf = b""
                 off, total = 0, len(buf)
                 while off < total:
-                    n = min(FEED_SLICE, total - off)
+                    n = min(size, total - off)
+                    t0 = now()
                     self._ingest_slice(pane, buf[off:off + n])
+                    size = next_slice(size, n, now() - t0)
                     off += n
                     await asyncio.sleep(0)   # 양보: 입력/flush/render 가 끼어든다
         except asyncio.CancelledError:
@@ -783,6 +794,8 @@ class ServerPtyMixin:
         t0 = serverperf._now()
         pane.feed(data)
         self._perf.feed.add(serverperf._now() - t0, len(data))    # pytmux-898
+        # 폭주 판정(pytmux-899) — flush 본문이 이 패널의 프레임 박자를 고를 때 본다.
+        serverflood.meter(pane).note(len(data), time.monotonic())
         pane._fed_bytes += len(data)
         pane._activity = True
         # bracketed paste 모드 추적(내부 앱의 DECSET 2004)

@@ -597,6 +597,7 @@ class Pane:
         # 감지해 무효화한다. render 가 패널당 flush당 1회라 클라 델타와 충돌 없음.
         self._row_cache = None
         self._row_cache_key = None
+        self._row_cache_shift = 0    # 캐시를 만들 때의 `screen.dirty_shift`(pytmux-899)
         self._last_wrap = []     # 직전 render 의 soft-wrap 연속원 행(프레임 상대 인덱스)
         # 직전 render 뷰포트의 **첫 행 절대 인덱스**(스크롤백 top 기준 — `_match_abs` 와
         # 같은 좌표계). 서버가 screen 메시지에 실어 보내면 클라가 화면 행 ↔ 절대 행을
@@ -1886,15 +1887,26 @@ class Pane:
         eng = self.gfx
         cache_key = (cols, lines, id(screen),
                      eng.placeholder_sig(self.alt_active) if eng is not None else ())
+        # 화면 전체 스크롤로 «민» 횟수(pytmux-899 · `nativescreen.index`) — 직전 render 이후
+        # k 줄 밀렸으면 dirty 아닌 행 y 는 캐시의 y+k 행과 같다.
+        shift_now = getattr(screen, "dirty_shift", 0)
         # 빠른 경로: dirty 행만 재직렬화하고 나머지는 캐시 재사용.
         if (live and sdirty is not None and self._row_cache is not None
                 and self._row_cache_key == cache_key):
-            rows = list(self._row_cache)
-            for ry in list(sdirty):
-                if 0 <= ry < lines:
-                    rows[ry] = self._serialize_row(window[ry], cols)
+            cache = self._row_cache
+            shift = shift_now - getattr(self, "_row_cache_shift", shift_now)
+            if not shift:
+                rows = list(cache)
+                for ry in list(sdirty):
+                    if 0 <= ry < lines:
+                        rows[ry] = self._serialize_row(window[ry], cols)
+            else:
+                ser = self._serialize_row
+                rows = [ser(window[ry], cols) if (ry in sdirty or ry + shift >= lines)
+                        else cache[ry + shift] for ry in range(lines)]
             sdirty.clear()
             self._row_cache = rows
+            self._row_cache_shift = shift_now
             return rows, cursor
 
         # 전체 경로(스크롤/검색/alt전환/리사이즈/콜드캐시).
@@ -1915,6 +1927,7 @@ class Pane:
         if live:
             self._row_cache = list(rows)
             self._row_cache_key = cache_key
+            self._row_cache_shift = shift_now
         else:
             self._row_cache = None
             self._row_cache_key = None

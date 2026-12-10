@@ -217,6 +217,10 @@ class _NativeBase:
         self.lines = lines
         self.buffer = defaultdict(self._default_line)
         self.dirty: set = set()
+        # 화면 전체 스크롤을 «다 dirty» 대신 «dirty 를 한 줄 민다» 로 적은 횟수(단조 증가 ·
+        # pytmux-899 · `index`). render 의 행 캐시가 직전 render 이후 늘어난 만큼 캐시를
+        # 밀어 읽는다 — 그 둘이 짝이라 한쪽만 고치면 낡은 행이 나간다.
+        self.dirty_shift = 0
         # BCE draw/linefeed 소프트랩 태깅·폭축소 autowrap 가드 상태.
         self._drawing = False
         self._wrap_guard_until = 0.0
@@ -631,7 +635,21 @@ class _NativeBase:
     def index(self) -> None:
         top, bottom = self.margins or Margins(0, self.lines - 1)
         if self.cursor.y == bottom:
-            self.dirty.update(range(self.lines))
+            d = self.dirty
+            if top or bottom != self.lines - 1 or len(d) >= self.lines:
+                d.update(range(self.lines))
+            else:
+                # 화면 전체가 한 줄 올라간다(pytmux-899): 줄 객체는 그대로 한 칸씩 위로 옮겨
+                # 가므로 «다 다시 그려라» 가 아니라 **dirty 를 같이 민다** — 그리고
+                # `dirty_shift` 를 올려 render 의 행 캐시가 같은 만큼 밀어 읽게 한다.
+                # 그래서 `tail -f` 의 한 줄 스크롤이 행 50개가 아니라 «새 줄 수» 만큼만
+                # 다시 직렬화된다. 이미 (거의) 다 dirty 면 종전대로 다 찍는다 — 폭주 중에는
+                # 그 갈래라 비용이 종전과 같다(민 집합을 다시 짓는 것은 dirty 가 적을 때뿐).
+                shifted = [y - 1 for y in d if y > 0]
+                d.clear()
+                d.update(shifted)
+                d.add(bottom)
+                self.dirty_shift += 1
             for y in range(top, bottom):
                 self.buffer[y] = self.buffer[y + 1]
             self.buffer.pop(bottom, None)
