@@ -30,6 +30,7 @@ use anyhow::{Result, anyhow};
 use warpui::{AssetProvider, platform};
 
 mod a11y_text_area;
+mod app_menu;
 mod console;
 mod crash_hook;
 mod issue_focus;
@@ -621,7 +622,15 @@ fn main() -> Result<()> {
 
     // ⛔ `AppCallbacks::default()` 를 넣지 않는다 — 그러면 OS 가 닫는 길(Alt+F4)이
     //    끝까지 안 가고 프로세스가 남는다(`app_callbacks` 문서 · `pytmux/pytmux-163`).
-    let app_builder = platform::AppBuilder::new(app_callbacks(), Box::new(NoAssets), None);
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut app_builder = platform::AppBuilder::new(app_callbacks(), Box::new(NoAssets), None);
+    // 맥 메인 메뉴 — 앱 메뉴 «종료»(Cmd+Q)가 우리 끝내는 곳으로 간다(pytmux-906). 메뉴가 없으면
+    // Cmd+Q 는 키 대응을 받을 항목이 없어 아무 일도 안 한다(`app_menu` 문서).
+    #[cfg(target_os = "macos")]
+    {
+        use warpui::platform::mac::AppExt;
+        app_builder.set_menu_bar_builder(|_| app_menu::menu_bar(|_| quit_now()));
+    }
 
     // 새 창이 붙을 곳(pytmux-794 S2) — 재접속과 같은 이름(`origin`)이다. 데모면 없다.
     multi_window::set_origin(link.as_ref().map(|l| l.origin().to_owned()));
@@ -912,6 +921,22 @@ mod tests {
             "창을 놓는 콜백이 없으면 닫힌 창과 그 접속이 남는다"
         );
         assert!(callbacks.on_new_window_requested.is_some(), "맥 Dock «새 윈도우» 배선");
+    }
+
+    #[test]
+    fn the_mac_main_menu_quits_through_quit_now() {
+        // ★ pytmux-906 — 맥 Cmd+Q 는 메인 메뉴 «종료» 의 키 대응이다. 메뉴를 거는 줄이 없으면
+        //   Cmd+Q 가 아무 데도 안 간다(제보 그대로). 그 줄은 맥에서만 컴파일되므로 여기서는
+        //   **소스에 있는지**를 잰다 — 배선 제거 · 다른 몸(표준 terminate:) 변이가 빨강이다.
+        let source = include_str!("main.rs").replace("\r\n", "\n");
+        let production = source.split("#[cfg(test)]").next().expect("본문은 늘 한 토막 있다");
+        assert!(
+            production.contains(
+                "#[cfg(target_os = \"macos\")]\n    {\n        use warpui::platform::mac::AppExt;\n        app_builder.set_menu_bar_builder(|_| app_menu::menu_bar(|_| quit_now()));"
+            ),
+            "맥 메인 메뉴 배선이 빠졌다 — Cmd+Q 가 다시 죽는다"
+        );
+        assert_eq!(production.matches("set_menu_bar_builder(").count(), 1);
     }
 
     #[test]
