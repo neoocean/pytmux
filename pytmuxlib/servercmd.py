@@ -1111,9 +1111,10 @@ _DIRECTIVE_DISP = {"handled": HANDLED, "send_full": FULL, "broadcast": FULL}
 
 #: (action, 선언한 지시 또는 DYNAMIC, 주인 함수 `featurecalls_io.*_command`)
 _FEATURE_COMMANDS = (
-    # claude — 권한모드 팝업·토큰 동기화·자동 개입 토글·프롬프트 점프·/clear 큐
+    # claude — 권한모드 팝업·자동 개입 토글·프롬프트 점프·/clear 큐
+    # (토큰 동기화 `token_sync` 는 pytmux-883 에서 걷었다 — 옛 클라가 보내면 표에 없는 action 의
+    #  규약대로 조용히 무시된다.)
     ("set_claude_perm_mode", "handled", _fio.claude_command),
-    ("token_sync", "handled", _fio.claude_command),
     ("set_claude_auto_redraw", "send_full", _fio.claude_command),
     ("set_claude_auto_yes", "send_full", _fio.claude_command),
     ("refresh_usage", "send_full", _fio.claude_command),

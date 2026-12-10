@@ -37,7 +37,7 @@
 # 격리 (사용자의 라이브 서버·실 상태를 못 건드리게)
 
 `PYTMUX_HOME`(스크래치) · `PYTMUX_CONFIG`(실제로 만든 빈 파일) · `XDG_STATE_HOME`(issue-context.key,
-pytmux-777) · `PYTMUX_NO_DB_MIGRATE` · `PYTMUX_TOKEN_SYNC_URL`(닿지 않는 주소) · `PYTMUX_TOKENS_DB`
+pytmux-777) · `PYTMUX_NO_DB_MIGRATE` · `PYTMUX_TOKENS_DB`
 · `PYTMUX_CAPTURE_DIR` · `PYTMUX_PTY_HOST=0` · `PYTMUX_CLAUDE_USAGE_API=0`
 (실 Claude 계정 무접촉 · pytmux-841 — 숨은 프로브 폴백은 pytmux-880 에서 걷혔다) · `ZDOTDIR`/`HISTFILE`(셸 히스토리) · `NO_COLOR` 제거.
 ⛔ 띄우기 **전에** `ipc.default_state_dir()` 과 기본 엔드포인트의 상태 파일이 스크래치 안인지
@@ -186,7 +186,6 @@ class BlackboxServer:
             "PYTMUX_CONFIG": self.config,
             "XDG_STATE_HOME": os.path.join(self._aux, "state"),   # issue-context.key (pytmux-777)
             "PYTMUX_NO_DB_MIGRATE": "1",
-            "PYTMUX_TOKEN_SYNC_URL": "https://127.0.0.1:9",       # 닿지 않는 주소
             "PYTMUX_TOKENS_DB": os.path.join(self._aux, "tokens.db"),
             "PYTMUX_CAPTURE_DIR": os.path.join(self._aux, "captures"),
             "PYTMUX_PTY_HOST": "0",

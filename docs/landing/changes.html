@@ -77,6 +77,13 @@
       </div>
     </header>
 
+    <section class="cl-day" id="d-2026-12-11">
+      <h2>2026-12-11 <span class="pill">금요일</span></h2>
+      <ul>
+        <li><span class="pill stable">토큰</span> <strong>여러 머신 간 토큰 사용량 동기화를 걷었습니다 (파이썬 TUI · GUI 클라이언트, 베타).</strong> pytmux 서버는 이제 동기화 서버로 연결을 열지 않고, <span class="inline-code nb">claude-token-sync</span> 는 은퇴 안내로 답합니다(사용량은 Claude Code 의 <span class="inline-code nb">/usage</span> 와 상태줄 배지에서 봅니다). 옛 설정의 동기화 주소·키는 읽고 버리며, 디스크의 토큰 DB 와 기기 키 파일(<span class="inline-code nb">pytmuxlib/claude/db/</span> 또는 <span class="inline-code nb">&lt;PYTMUX_HOME&gt;/db</span> 의 <span class="inline-code nb">host_id</span> · <span class="inline-code nb">sync_device.*</span> · <span class="inline-code nb">sync_vault.key</span>)은 그대로 남습니다 — 필요 없으면 손으로 지웁니다. <span class="inline-code nb">cryptography</span> 패키지도 더는 쓰지 않습니다.</li>
+      </ul>
+    </section>
+
     <section class="cl-day" id="d-2026-12-09">
       <h2>2026-12-09 <span class="pill">수요일</span> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/be60807876f8446d37df4792c317cbf29617829c.zip" rel="noopener" title="2026-12-09 미러 커밋(51369b2) 시점 · 파이썬 TUI 만(client/ 제외) 소스 zip">pytmux zip ⬇</a> <a class="day-zip" href="https://github.com/neoocean/pytmux/archive/51369b2e03bd2615e548670092fefbaf61973af8.zip" rel="noopener" title="2026-12-09 미러 커밋(51369b2) 시점 · GUI 소스와 선빌드 바이너리까지 담은 전체 소스 zip">pytmux-gui.zip ⬇</a></h2>
       <ul>

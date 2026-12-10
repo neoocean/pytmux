@@ -32,7 +32,7 @@ DEP_TABLE = (
     ("textual", False),
     ("wcwidth", False),
     ("pywinpty", True),       # Windows 만
-    ("cryptography", True),   # 토큰 동기화를 켤 때만
+    # (토큰 동기화를 켤 때만 쓰던 `cryptography` 는 pytmux-883 에서 동기화와 함께 걷었다.)
 )
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

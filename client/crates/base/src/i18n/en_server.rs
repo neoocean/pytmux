@@ -112,10 +112,7 @@ pub static EN: &[(&str, &str)] = &[
     // (띠 끝의 액션 배지 ⑥ `시나리오 설정 →` 은 pytmux-882 에서 그 판과 함께 걷었다.)
     // ── claude-code · 머신별 토큰 판(pytmux-371 ③) ──
     ("토큰 사용량 · 머신별 (Σ{tok})", "Token usage · by machine (Σ{tok})"),
-    (
-        "아직 다른 머신에서 온 기록이 없습니다(동기화를 켜면 채워집니다).",
-        "No records from other machines yet (turn sync on to fill this).",
-    ),
+    ("다른 머신에서 온 기록이 없습니다.", "No records from other machines."),
     ("  ◀ 현재", "  ◀ current"),
     (" …", " …"),
     (" ⏎", " ⏎"),
@@ -263,15 +260,10 @@ pub static EN: &[(&str, &str)] = &[
     ("↑↓ 스크롤 · Esc 닫기", "↑↓ scroll · Esc close"),
     ("지금", "now"),
     ("지금 자리: {path}", "Now at: {path}"),
-    ("초대 코드(이 값이 곧 키입니다 — 채팅·스크린샷 금지): {code}", "Invite code (this IS the key — never paste in chat): {code}"),
     ("큐 비움", "Queue cleared"),
     ("토큰", "tokens"),
     ("토큰 DB 를 열 수 없습니다", "Cannot open the token DB"),
-    ("토큰 동기화 설정: {state}", "Token sync configured: {state}"),
-    ("토큰 동기화 실패 — {why}", "Token sync failed — {why}"),
-    ("토큰 동기화: {state} · 마지막 성공 {last} · 받은 행 {rows} · 계정 귀속 {acct} · 적재 {grow}", "Token sync: {state} · last ok {last} · rows in {rows} · account attributed {acct} · ingest {grow}"),
-    ("토큰 동기화: 올림 {sent} · 받음 {merged} · 거부 {rejected}", "Token sync: pushed {sent} · merged {merged} · rejected {rejected}"),
-    ("토큰 동기화: 이 머신을 등록했습니다({label})", "Token sync: this machine is enrolled ({label})"),
+    // (토큰 동기화 알림 `tsync.*` 다섯과 초대 코드 한 줄은 pytmux-883 에서 동기화와 함께 걷었다.)
     ("토큰 사용량(추정) · 일별", "Token usage (estimated) · by day"),
     ("토큰 사용량(추정) · 일별 · Σ{tok}", "Token usage (estimated) · by day · Σ{tok}"),
     ("파일 관리자 — {path}", "File manager — {path}"),

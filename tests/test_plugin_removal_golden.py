@@ -95,11 +95,19 @@ async def test_retired_allowlist_names_only_retired_option_lines():
     메뉴 줄을 거기 숨겨 조용히 빼지 못하게 한다. 광고에서 빠진 은퇴 명령은 친 사람에게 안내로
     답한다(`cmdmap.RETIRED` · pytmux-881). 메뉴 줄은 어느 경우에도 여기 못 오고, 액션 줄은
     그 이름이 은퇴 표에 있을 때만 온다(pytmux-882 — 은퇴한 토글의 이름→액션 매핑).
-    뮤테이션: 은퇴 표에서 `usage-view` 를 빼면 그 명령 줄이 «안내 없는 삭제» 로 운다."""
+    뮤테이션: 은퇴 표에서 `usage-view` 를 빼면 그 명령 줄이 «안내 없는 삭제» 로 운다.
+
+    pytmux-883(B4)부터 원격 중계 줄(`relay:token_sync`)도 온다 — 그 액션으로 가던 **은퇴 명령의
+    액션 줄**(`action:claude-token-sync->token_sync`)이 같은 목록에 있을 때만이다(중계 액션만 조용히
+    빼지 못하게). 뮤테이션: 은퇴 표에서 `claude-token-sync` 를 빼면 액션 줄과 중계 줄이 함께 운다."""
     from pytmuxlib.claude import cmdmap
     assert sg.RETIRED_REMOVALS, "비었으면 이 시험이 공허하다"
+    retired_actions = {x.split("->", 1)[1] for x in sg.RETIRED_REMOVALS
+                       if x.startswith("action:")
+                       and cmdmap.retired(_retired_command_of(x)) is not None}
     bad = sorted(x for x in sg.RETIRED_REMOVALS
                  if not x.startswith(("opts:", "plugin-opts:", "status:"))
+                 and not (x.startswith("relay:") and x[len("relay:"):] in retired_actions)
                  and cmdmap.retired(_retired_command_of(x)) is None)
     assert not bad, ("은퇴 허용 목록에 옵션도 은퇴 명령도 아닌 줄이 있다", bad)
     assert not (sg.RETIRED_REMOVALS & sg.S03_PERMITTED)

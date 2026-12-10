@@ -79,11 +79,12 @@ def server_shutdown(server):
 
 
 async def server_background(server):
-    """서버 수명 동안 도는 장기 작업(claude: 토큰 동기화 워커·statusline 루프·사용량 API 루프).
+    """서버 수명 동안 도는 장기 작업(claude: OAuth 사용량 API 루프 —
+    토큰 동기화 워커는 pytmux-883 에서 걷었다).
 
     종전 레지스트리처럼 `gather(return_exceptions=True)` 로 감싼다 — 기능 하나가 죽어도
     서버는 산다. 취소(CancelledError)는 그대로 전파된다. gather 가 코루틴을 새 태스크에
-    싣는 것도 종전과 같다(워커 첫 걸음의 시점이 바뀌지 않게)."""
+    싣는 것도 종전과 같다."""
     import asyncio
     from . import claude
     await asyncio.gather(claude.server_background(server),

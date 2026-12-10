@@ -126,12 +126,15 @@ pub enum Line {
 /// B3(pytmux-882): 전송 에러 자동 재시도 `auto-retry`(별칭 `retry`) · 세션 종료 토큰 요약
 /// `auto-token-on-exit`(별칭 `auto-token`·`token-on-exit`) · 토큰 절감 설정 팝업
 /// `claude-settings`(옛 이름 `token-saver`).
+/// B4(pytmux-883): 여러 머신 간 토큰 동기화 `claude-token-sync`(헤드리스 별칭 `claude-tokens-sync`).
 pub const RETIRED_COMMANDS: &[&str] = &[
     "auto-retry",
     "auto-token",
     "auto-token-on-exit",
     "claude-settings",
     "claude-statusline-bridge",
+    "claude-token-sync",
+    "claude-tokens-sync",
     "retry",
     "token-on-exit",
     "token-saver",

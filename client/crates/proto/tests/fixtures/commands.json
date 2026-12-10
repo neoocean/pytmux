@@ -124,7 +124,6 @@
     "swap_window": "full",
     "switch_session": "handled",
     "tab_preview": "handled",
-    "token_sync": "handled",
     "zoom": "full"
   },
   "payload_keys": {
@@ -522,10 +521,6 @@
     "tab_preview": [
       "on",
       "wid"
-    ],
-    "token_sync": [
-      "arg",
-      "sub"
     ],
     "zoom": []
   }

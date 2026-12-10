@@ -120,6 +120,19 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "status:claude_long_turn_sec",
     "status:claude_repeat_alert",
     "status:claude_retry",
+    # B4 (pytmux-883) — 여러 머신 간 토큰 동기화(`claude-token-sync` · 하위 명령 + 인자). 명령은
+    #   `cmdmap.RETIRED` 가 안내로 답하고, 그 액션(`token_sync`)은 서버 표와 원격 중계 집합에서 함께
+    #   빠진다(옛 클라가 보내면 표에 없는 action 의 규약대로 조용히 무시된다). 옵션 다섯은 읽고 버린다.
+    "command:claude-token-sync",
+    "command-cat:claude-token-sync=Claude",
+    "completion:claude-token-sync",
+    "action:claude-token-sync->token_sync",
+    "relay:token_sync",
+    "plugin-opts:token_sync",
+    "plugin-opts:token_sync_url",
+    "plugin-opts:token_sync_sec",
+    "plugin-opts:token_sync_accounts",
+    "plugin-opts:token_sync_encrypt",
 })
 
 

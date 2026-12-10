@@ -241,18 +241,9 @@ HERMETIC_RUNTIME_STATE = hermetic.assert_runtime_isolated(HERMETIC_RUNTIME)
 #   영향 없다(이 pop 은 셸에서 물려받은 것만 거둔다).
 os.environ.pop("NO_COLOR", None)
 
-# 같은 위생 축(2026-10-02 · pytmux/pytmux-546): 시험 서버의 **토큰 동기화를 이 상자의 실
-# 서버로 못 나가게** 한다. claude-code 플러그인의 기본값이 `token_sync="server"` + 실 주소라
-# 시험 서버마다 동기화 작업자가 돈다. `PYTMUX_TOKENS_DB` 없이 띄운 시험 서버(서브프로세스
-# 서버 · teardown 이 그 변수를 거둔 뒤의 작업자)는 토큰 DB 를 **플러그인 디렉터리**에 짓고,
-# 그 디렉터리의 **실 등록 자료**(sync_device.key · sync_vault.key)로 서명할 수 있다 — 즉 시험
-# DB 의 행이 사용자의 실 동기화 계정으로 올라갈 수 있었다(2026-10-02 에 그 디렉터리에서
-# `claude-tokens-<소켓>.db` 89개를 셌다). 닫힌 로컬 포트를 주면 작업자는 즉시 「못 닿음」
-# (SyncUnreachable — 조용히 처리되는 갈래)으로 끝난다. `https://` 인 이유: 기본 주소의
-# 모양을 재는 시험(test_token_sync_p2)이 그 접두를 본다.
-# ⚠ 이것은 **네트워크만** 막는다 — 같은 작업자가 네트워크 전에 하는 DB 일(백필)의 결함은
-#   pytmux-546 이 따로 쫓는다.
-os.environ["PYTMUX_TOKEN_SYNC_URL"] = "https://127.0.0.1:9"
+# (2026-10-02 · pytmux-546 에 여기 있던 `PYTMUX_TOKEN_SYNC_URL` — 시험 서버의 토큰 동기화를 실
+#  서버로 못 나가게 닫힌 포트를 주던 줄 — 은 동기화와 함께 pytmux-883 에서 걷었다. 서버에
+#  동기화 작업자가 없어 막을 길이 없다. «token_sync: … HTTP 530» 환경 실패군도 함께 사라졌다.)
 
 # 같은 위생 축(pytmux-799): 서버가 Claude 패널을 보면 **Anthropic OAuth 사용량 API** 를 사용자의
 # 실 Claude Code 토큰으로 부른다. 시험 서버가 그 토큰을 읽고 바깥으로 나가지 않게 끈다 —
@@ -293,8 +284,7 @@ os.environ.setdefault("PYTMUX_LOOPBACK_CONNECT_TIMEOUT", "5")
 # 라 자동 동반 로드되나, 명시 등록으로 import 순서 무관하게 둘 다 별칭이 잡히게 한다.)
 try:
     import pytmuxlib as _pt
-    for _m in ("tokens", "usagelog", "usagedb",
-               "transcript", "syncrypto", "tokensync"):
+    for _m in ("tokens", "usagelog", "usagedb", "transcript"):
         # per-module 격리: 한 모듈의 import 실패가 뒤따르는 별칭까지 막지 않게 따로 감싼다.
         try:
             _mod = importlib.import_module(f"pytmuxlib.claude.{_m}")

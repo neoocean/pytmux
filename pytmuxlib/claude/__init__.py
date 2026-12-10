@@ -58,7 +58,7 @@ i18n.register({
         "cmd.claude-token-period": "Claude token usage by period (hour/day/week/month) — totals with bars (alias token-period)",
         "cmd.claude-token-sessions": "Claude token usage by session — totals with bars (alias token-sessions)",
         "cmd.claude-warn-history": "Claude warning history — a per-day list you expand and collapse (alias claude-warns·warn-history)",
-        "cmd.claude-token-machines": "Claude token usage by origin machine — totals with bars (alias token-machines; shows where the account sum came from when sync is on)",
+        "cmd.claude-token-machines": "Claude token usage by origin machine — totals with bars (alias token-machines)",
         "cmd.claude-usage": "Refresh usage now — call the OAuth usage API and update the status-bar limit badge (alias usage)",
         "cmd.usage-panel": "Claude token usage-limit popup — /usage (session 5h·week all·week Sonnet) bar graph (alias usage-limits·limits)",
         "cmd.claude-token-account": "Manually set the active pane's Claude account (token-account <name>, empty=auto)",
@@ -72,7 +72,6 @@ i18n.register({
         "cmd.turns": "Claude turn list — browse past turns from the session transcript (alias claude-turns)",
         "cmd.claude-detail": "Claude plan / denied-call panel — the last plan and the last blocked call (alias plan-detail; GUI: esc v)",
         "cmd.claude-auto-yes": "In auto mode, auto-confirm a yes/no prompt whose selector already sits on the plain Yes on/off (claude-auto-yes on|off|toggle, default off)",
-        "cmd.claude-token-sync": "Sync token usage across machines — status | on <URL> | off | enroll <code> | invite | adopt <code> | now | resync",
         "cmd.claude-token-debug": "Token-accounting diagnostic log (<sock>.tokendbg.jsonl) on/off — §10-D undercount root-cause diagnostic (off normally) (token-debug on|off|toggle, default off)",
     },
 })
@@ -340,35 +339,7 @@ i18n.register({
 
 
 
-# 토큰 동기화 서버발 알림 — 서버는 로케일을 모르므로 키+인자만 실어 보내고 클라가
-# 번역한다([[server-pushed-surface-cannot-call-t]]).
-i18n.register({
-    "ko": {
-        "tsync.status": "토큰 동기화: {state} · 마지막 성공 {last} · 받은 행 {rows}"
-                        " · 계정 귀속 {acct} · 적재 {grow}",
-        "tsync.enrolled": "토큰 동기화: 이 머신을 등록했습니다({label})",
-        "tsync.enroll_fail": "토큰 동기화 등록 실패 — {why}",
-        "tsync.invite": "초대 코드(이 값이 곧 키입니다 — 채팅·스크린샷 금지): {code}",
-        "tsync.adopted": "토큰 동기화: 초대 코드를 적용했습니다(이 머신의 키 교체)",
-        "tsync.synced": "토큰 동기화: 올림 {sent} · 받음 {merged} · 거부 {rejected}",
-        "tsync.fail": "토큰 동기화 실패 — {why}",
-        "tsync.off": "토큰 동기화가 꺼져 있습니다(:claude-token-sync on <https://서버주소> "
-                     "로 켭니다)",
-        "tsync.configured": "토큰 동기화 설정: {state}",
-    },
-    "en": {
-        "tsync.status": "Token sync: {state} · last ok {last} · rows in {rows}"
-                        " · account attributed {acct} · ingest {grow}",
-        "tsync.enrolled": "Token sync: this machine is enrolled ({label})",
-        "tsync.enroll_fail": "Token sync enrollment failed — {why}",
-        "tsync.invite": "Invite code (this IS the key — never paste in chat): {code}",
-        "tsync.adopted": "Token sync: invite applied (key replaced on this machine)",
-        "tsync.synced": "Token sync: pushed {sent} · merged {merged} · rejected {rejected}",
-        "tsync.fail": "Token sync failed — {why}",
-        "tsync.off": "Token sync is off (turn on with :claude-token-sync on <https://url>)",
-        "tsync.configured": "Token sync configured: {state}",
-    },
-})
+# (토큰 동기화 서버발 알림 `tsync.*` 는 pytmux-883 에서 동기화와 함께 걷었다.)
 
 
 def _cmdmap():
@@ -911,130 +882,8 @@ def _open_remote_control(app, pane_id):
 #  별칭으로 남는다(handle_command). 통합 상태 팝업은 REC·서버 두 탭으로 줄었다.)
 
 
-async def _token_sync_cmd(server, client, sub: str, arg: str):
-    """`:claude-token-sync <sub>` 서버측 처리. 블로킹(키·HTTP)은 executor 로 밀고 결과를
-    요청 클라에만 notice 로 돌려준다(조용한 실패 금지)."""
-    import asyncio
-
-    from . import tokensync
-    loop = asyncio.get_running_loop()
-
-    # §10-8 등급: 실패는 error(빨강·5초·수동 닫기), 요청한 일이 끝나면 ok(초록),
-    # 켜지지 않아 아무 것도 못 한 안내는 warn. 상태 조회처럼 성공/실패가 아닌 것만
-    # 기본 info 로 둔다 — 일괄 치환이 아니라 호출부마다 판단한다(설계 N4).
-    async def note(key, ko, severity=None, **kw):
-        with contextlib.suppress(Exception):
-            await server._send_to(client, server._notice_msg(
-                key, ko, severity=severity, **kw))
-
-    conn = getattr(server, "_tokens_db", None)
-    if conn is None:
-        await note("tsync.fail", "토큰 동기화 실패 — {why}", severity="error",
-                   why="토큰 DB 없음")
-        return
-    try:
-        if sub == "status":
-            st = usagedb.get_sync_remote(conn, tokensync.SyncClient.REMOTE) or {}
-            mode = getattr(server, "token_sync", "off")
-            state = ("%s(%s)" % (mode, getattr(server, "token_sync_url", "") or "-")
-                     if mode == "server" else "off")
-            last = st.get("last_ok")
-            # P3(§7.2): 계정 귀속 커버리지를 함께 보인다 — 동기화를 켜도 미상 행은
-            # 머신마다 unknown 덩어리로 남아 계정별 통계를 무의미하게 만드는데,
-            # 그게 지금 몇 %인지가 어디에도 안 보였다.
-            cov = {}
-            with contextlib.suppress(Exception):
-                cov = usagedb.xc_account_coverage(conn)
-            # 설계 §12(롤업 판정 2026-07-25): 서버는 **암호화 때문에 제 데이터를 집계
-            # 못 한다** → "언제 롤업/쿼터가 문제되나" 를 답할 수 있는 건 클라뿐이다.
-            # 적재 속도를 여기 같이 보여 트리거(쿼터 60%)를 눈으로 확인할 수 있게 한다.
-            grw = {}
-            with contextlib.suppress(Exception):
-                _g = getattr(usagedb, "xc_growth", None)
-                grw = _g(conn) if _g else {}
-            await note("tsync.status",
-                       "토큰 동기화: {state} · 마지막 성공 {last} · 받은 행 {rows}"
-                       " · 계정 귀속 {acct} · 적재 {grow}",
-                       grow=("%d행 · %.0f행/일 · 연 %.1f만행"
-                             % (grw["rows"], grw["per_day"],
-                                grw["per_year"] / 10000.0)
-                             if grw.get("rows") else "-"),
-                       state=state + (" · 오류: %s" % st["last_err"]
-                                      if st.get("last_err") else ""),
-                       last=(_time.strftime("%m-%d %H:%M", _time.localtime(last))
-                             if last else "-"),
-                       rows=int(st.get("rows_in") or 0),
-                       acct=("%.0f%% (%d/%d)" % (cov["pct"], cov["known"],
-                                                 cov["total"])
-                             if cov.get("total") else "-"))
-            return
-        if sub in ("on", "off", "set-url", "url"):
-            # 설정 변경은 URL 미설정 상태에서도 되어야 한다(그게 켜는 방법이다).
-            st = tokensync.configure(
-                server,
-                mode=("server" if sub != "off" else "off"),
-                url=(arg or None))
-            await note("tsync.configured",
-                       "토큰 동기화 설정: {state}", severity="ok",
-                       state="%s %s" % (st["mode"], st["url"] or "-"))
-            return
-        if str(getattr(server, "token_sync", "off")) != "server" or \
-                not getattr(server, "token_sync_url", ""):
-            await note("tsync.off", "토큰 동기화가 꺼져 있습니다"
-                                    "(:claude-token-sync on <https://서버주소> 로 켭니다)",
-                       severity="warn")
-            return
-        cli = tokensync._client_for(server)
-        if sub == "enroll":
-            did = await loop.run_in_executor(None, cli.enroll, arg)
-            await note("tsync.enrolled",
-                       "토큰 동기화: 이 머신을 등록했습니다({label})",
-                       severity="ok", label=did[:8])
-        elif sub == "invite":
-            code = await loop.run_in_executor(None, cli.invite_code)
-            await note("tsync.invite", "초대 코드(이 값이 곧 키입니다 — 채팅·"
-                                       "스크린샷 금지): {code}", severity="ok",
-                       code=code)
-        elif sub == "adopt":
-            # 'adopt <코드> force' — 기존 키를 덮어쓰는 것은 데이터 손실이라 명시
-            # 확인을 요구한다(검수 C-2).
-            parts = arg.split()
-            code = parts[0] if parts else ""
-            force = len(parts) > 1 and parts[1].lower() == "force"
-            await loop.run_in_executor(
-                None, lambda: cli.adopt_invite(code, force=force))
-            await note("tsync.adopted",
-                       "토큰 동기화: 초대 코드를 적용했습니다(이 머신의 키 교체)",
-                       severity="ok")
-        elif sub in ("now", "sync", "resync"):
-            if sub == "resync":
-                await loop.run_in_executor(None, tokensync.reset_cursors, cli.conn)
-            out = await loop.run_in_executor(None, tokensync._sync_once, cli)
-            # 거부(rejected)가 있으면 "돌긴 돌았는데 일부가 버려졌다" — 성공으로
-            # 보이면 안 된다(사용자가 놓친 지점). 0·0 은 **정상적으로 새 게 없는**
-            # 경우도 있어 실패로 단정하지 않는다(거짓 error 는 신뢰를 잃는다).
-            await note("tsync.synced",
-                       "토큰 동기화: 올림 {sent} · 받음 {merged} · 거부 {rejected}",
-                       severity=("warn" if out["rejected"] else "ok"),
-                       # P4: 올림은 limits + usage_xc 합계(_sync_once 가 합쳐 준다).
-                       sent=out.get("sent", out["push"]["sent"]),
-                       merged=out["pull"]["merged"],
-                       rejected=out["rejected"])
-        else:
-            await note("tsync.fail", "토큰 동기화 실패 — {why}", severity="error",
-                       why="알 수 없는 하위 명령: %s" % sub)
-    except Exception as e:      # noqa: BLE001 — 사유를 사용자에게 돌려준다
-        # 화면에는 한 줄만 나가지만 **서버 로그에는 스택트레이스**를 남긴다. 예전엔
-        # 사용자가 "'str' object is not callable" 한 줄만 보고 어느 줄인지 알 수
-        # 없었다(실기동에서 그 추적에 몇 왕복을 썼다).
-        log = getattr(server, "_log_error", None)
-        if log is not None:
-            import traceback
-            log("token_sync %s: %s\n%s" % (sub, e, traceback.format_exc()))
-        key = "tsync.enroll_fail" if sub == "enroll" else "tsync.fail"
-        ko = ("토큰 동기화 등록 실패 — {why}" if sub == "enroll"
-              else "토큰 동기화 실패 — {why}")
-        await note(key, ko, severity="error", why=str(e)[:160])
+# (`:claude-token-sync` 서버측 처리 `_token_sync_cmd` 는 pytmux-883 에서 걷었다 — 그 이름은
+#  이제 `cmdmap.RETIRED` 가 받아 안내로 답한다.)
 
 
 # ---- 정본 클라 측 상태와 진입점(pytmux-811 S12) ----
@@ -1142,21 +991,8 @@ _OPTS_KEYS = (
               # pytmux-475: auto mode 패널의 yes/no 확인 자동 «예» 확정. 기본 OFF —
               # 이 기능은 auto mode 를 더 공격적으로 만든다(켠 사람에게만 발효).
               ("claude_auto_yes", False, bool),
-              # 여러 머신 간 토큰 동기화(설계 TOKEN_SYNC_MULTI_MACHINE_DESIGN).
-              # 기본 off — 켜지 않은 사용자에게 동작·성능·프라이버시 변화 0(G5).
-              # server = 자기호스팅 동기화 서버(tools/synserver)로 push/pull.
-              # 기본 on + 기본 주소 — 머신마다 설정하지 않아도 되게(요청).
-              # 등록 전에는 네트워크 요청이 나가지 않으므로(NotEnrolled 에서 멈춤)
-              # 켜 두는 것 자체는 무해하다. 자기 서버는 PYTMUX_TOKEN_SYNC_URL 또는
-              # `claude-token-sync on <URL>` 로 덮어쓴다.
-              ("token_sync", "server", str),
-              ("token_sync_url", None, str),
-              ("token_sync_sec", 300, int),
-              # 빈값=전부. 콤마 목록이면 그 계정만 내보낸다(회사 계정 격리).
-              ("token_sync_accounts", "", str),
-              # 레코드 암호화. **끄지 말 것** — 서버가 통째로 털렸을 때 남는 것이
-              # 암호문에서 평문으로 바뀐다(설계 §5.7). 현재 off 는 미구현(거부).
-              ("token_sync_encrypt", True, bool),
+              # (여러 머신 간 토큰 동기화의 `token_sync*` 다섯은 pytmux-883 에서 동기화와 함께
+              #  걷었다 — 옛 opts.json 의 그 키는 읽고 버린다: 아래 `_RETIRED_OPTS`.)
               # (pytmux-527 의 `claude_statusline_bridge` 는 pytmux-880 에서 다리와 함께 걷었다 —
               #  옛 opts.json 의 그 키는 이 표에 없으니 읽히지 않고, 다음 저장에서 사라진다.)
               # pytmux-857: Claude 프롬프트 정확 채널 — 새 패널 셸에 `VISUAL=<도우미>` 를 심어
@@ -1175,13 +1011,7 @@ def server_opts_init(server, opts):
     po = opts.get("plugin_opts")
     po = po if isinstance(po, dict) else {}
     for key, default, cast in _OPTS_KEYS:
-        if key == "token_sync_url" and default is None:
-            from . import tokensync
-            default = tokensync.default_sync_url()
         raw = po[key] if key in po else opts.get(key, default)  # nested 우선, 구 키 폴백
-        if key == "token_sync_url" and not raw:
-            from . import tokensync
-            raw = tokensync.default_sync_url()   # 빈 값도 기본 주소로 채운다
         try:
             setattr(server, key, cast(raw))
         except (TypeError, ValueError):
@@ -1207,34 +1037,20 @@ _RETIRED_OPTS = (
     "claude_statusline_bridge",      # pytmux-880 B1 — statusline 다리
     # pytmux-882 B3 — 전송 에러 자동 재시도 · 세션 종료 토큰 요약 · 장기 턴/반복 루프 경고
     "claude_auto_retry", "auto_token_on_exit", "claude_long_turn_sec", "claude_repeat_alert",
+    # pytmux-883 B4 — 여러 머신 간 토큰 동기화(주소 · 주기 · 계정 목록 · 암호화 · 모드).
+    # ⚠ 값(주소 등)은 읽지도 로그에 적지도 않는다 — 키 이름으로만 거른다.
+    "token_sync", "token_sync_url", "token_sync_sec", "token_sync_accounts",
+    "token_sync_encrypt",
 )
 
 
 async def server_background(server):
-    """플러그인 소유 장기 작업 — 토큰 동기화 워커(설정 off 면 잠만 잔다).
+    """플러그인 소유 장기 작업 — OAuth 사용량 API 루프(pytmux-799 · 끈 환경 · Claude 없음이면 매
+    바퀴 아무것도 안 한다).
 
-    지연 import: 동기화는 opt-in 이라 켜지 않은 사용자에게 import 비용도 지우지
-    않는다. 이 디렉토리를 지우면 훅이 사라져 워커도 함께 사라진다."""
-    import asyncio
-    from . import tokensync
-    # pytmux-799: OAuth 사용량 API 루프(끈 환경 · Claude 없음이면 매 바퀴 아무것도 안 한다)는 곁
-    # 태스크로 띄우고, 토큰 동기화 워커는 **종전처럼 이 태스크에서 곧바로** 돈다.
-    # ⚠ gather 로 둘 다 새 태스크에 실으면 워커의 첫 걸음이 한 바퀴 늦게 돌아, 그
-    #   동기 구간(~0.5초 · Windows 실측)이 서버 기동 직후가 아니라 클라 작업 한복판에
-    #   떨어진다 — test_redteam/test_client_capacity 의 루프 간극 오라클이 그것을 잡았다.
-    api = asyncio.ensure_future(server.usage_api_loop())
-    try:
-        try:
-            await tokensync.run_worker(server)
-        except asyncio.CancelledError:
-            raise
-        except Exception:                 # noqa: BLE001 — 한쪽이 죽어도 다른 쪽은 산다
-            log = getattr(server, "_log_error", None)
-            if callable(log):
-                log("token_sync_worker")
-        await api
-    finally:
-        api.cancel()
+    (종전에 이 태스크에서 곧바로 돌던 토큰 동기화 워커는 pytmux-883 에서 걷었다 — 서버는
+    동기화 서버로 연결을 열지 않는다.)"""
+    await server.usage_api_loop()
 
 
 def server_opts_serialize(server):
@@ -1458,19 +1274,10 @@ def server_command(server, client, sess, action, msg):
     serverio._handle_cmd 의 Claude elif 분기에서 이전. 반환값 의미:
     'handled'=추가 회신 없음, 'send_full'=요청 클라에 _send_full,
     'broadcast'=_broadcast_session(sess) 후 _send_full(원래 동작과 동일)."""
-    import asyncio
     if action == "set_claude_perm_mode":
         # footer 클릭 팝업: 활성/지정 패널 권한모드 목표 설정.
         server.set_claude_perm_mode(sess, str(msg.get("target", "")),
                                     pane_id=msg.get("id"))
-        return "handled"
-    if action == "token_sync":
-        # 키 생성·네트워크가 섞여 있어 **여기서 기다리지 않는다** — 태스크로 띄우고
-        # 결과만 notice 로 돌려준다(블로킹-온-루프 금지, 이 프로젝트 재발 항목).
-        server._spawn(
-            _token_sync_cmd(server, client, str(msg.get("sub") or "status"),
-                            str(msg.get("arg") or "")),
-            "token_sync")
         return "handled"
     if action == "set_claude_auto_redraw":
         server.set_claude_auto_redraw(msg.get("value"))
@@ -1525,12 +1332,10 @@ _CLI_TOGGLES = {
 # serverremote 주석 참조(엉뚱한 탭 AR 방지·원격 토큰 출처 일치 등).
 # jump_prompt: 원격 탭을 보는 중엔 **그 원격** 패널의 스크롤백을 점프해야 한다 —
 # 릴레이하지 않으면 보이지도 않는 로컬 패널이 조용히 스크롤된다(§1.7-c 동형 버그).
-# token_sync: 원격 탭을 보는 중 `:claude-token-sync enroll …` 은 **그 원격 머신**을
-# 등록해야 한다 — 릴레이하지 않으면 보고 있지도 않은 로컬 머신이 조용히 등록된다
-# (jump_prompt 와 같은 종류의 버그, §1.7-c). 로컬을 대상으로 하려면 로컬 탭이나
-# 셸 CLI(`pytmux cmd …`)를 쓴다 — CLI 는 언제나 그 머신의 서버에 직접 붙는다.
+# (token_sync 는 pytmux-883 에서 동기화와 함께 걷었다 — 옛 클라가 보내면 서버는 테이블에 없는
+#  action 의 규약대로 조용히 무시한다.)
 relay_actions = {"set_prompt_clear", "request_token_log",
-                 "jump_prompt", "token_sync"}
+                 "jump_prompt"}
 
 
 def server_control(server, sess, c, args):
@@ -1541,69 +1346,11 @@ def server_control(server, sess, c, args):
     notice = cmdmap.retired(c)
     if notice is not None:
         return i18n.t(notice)          # 은퇴한 명령 — 안내로 답한다(pytmux-880)
-    if c in ("claude-token-sync", "claude-tokens-sync"):
-        return _cli_token_sync(server, args)
     setter_name = _CLI_TOGGLES.get(c)
     if setter_name is None:
         return None
     val = True if "on" in args else (False if "off" in args else None)
     return "on" if getattr(server, setter_name)(val) else "off"
-
-
-def _cli_token_sync(server, args):
-    """`pytmux cmd claude-token-sync <sub> [인자]` — 헤드리스 설정·등록 경로.
-
-    UI 없는 머신(서버만 도는 박스·CI)에서도 동기화를 켜고 기기를 붙일 수 있어야
-    한다. 또 설정을 opts.json 으로 직접 고치는 우회는 **서버가 다음 저장 때
-    덮어써** 조용히 되돌아간다(실제로 두 번 물렸다) — 설정 변경은 반드시 코드
-    경로를 지나야 한다는 뜻이라, 그 경로를 CLI 에도 낸다.
-
-    블로킹(HTTP·키 파일)은 짧고(수백 ms) 여기는 이미 동기 제어선이라 그대로 부른다
-    — 이벤트 루프의 주기 워커와 달리 사용자가 결과를 기다리는 1회성 명령이다."""
-    from . import tokensync
-    sub = (args[0] if args else "status").lower()
-    rest = " ".join(args[1:]).strip()
-    try:
-        if sub in ("on", "off", "url", "set-url"):
-            st = tokensync.configure(
-                server, mode=("server" if sub != "off" else "off"),
-                url=(rest or None))
-            return "%s %s" % (st["mode"], st["url"] or "-")
-        if sub == "status":
-            conn = getattr(server, "_tokens_db", None)
-            st = (usagedb.get_sync_remote(conn, tokensync.SyncClient.REMOTE)
-                  if conn is not None else None) or {}
-            return "%s %s | 받은행 %s | 마지막오류 %s" % (
-                getattr(server, "token_sync", "off"),
-                getattr(server, "token_sync_url", "") or "-",
-                st.get("rows_in") or 0, st.get("last_err") or "-")
-        cli = tokensync._client_for(server)
-        if sub == "enroll":
-            return "enrolled %s" % cli.enroll(rest)[:8]
-        if sub == "invite":
-            return cli.invite_code()
-        if sub == "adopt":
-            parts = rest.split()
-            cli.adopt_invite(parts[0] if parts else "",
-                             force=(len(parts) > 1 and parts[1] == "force"))
-            return "adopted"
-        if sub == "resync":
-            # 서버를 비웠거나 키를 바꾼 뒤 **전량 재업로드/재수신**. 병합이 멱등이라
-            # "처음부터 다시" 가 안전한 복구 수단이다.
-            tokensync.reset_cursors(cli.conn)
-            out = tokensync._sync_once(cli)
-            return "resync: pushed %d merged %d rejected %d" % (
-                out["push"]["sent"], out["pull"]["merged"], out["rejected"])
-        if sub in ("now", "sync"):
-            out = tokensync._sync_once(cli)
-            # 거부 건수를 **함께** 보여 준다 — merged 0 만 보면 "새 것이 없음"과
-            # "키가 달라 전부 버림"이 구분되지 않는다(실기동에서 그 구분에 한
-            # 왕복을 썼다).
-            return "pushed %d merged %d rejected %d" % (
-                out["push"]["sent"], out["pull"]["merged"], out["rejected"])
-    except Exception as e:              # noqa: BLE001 — CLI 는 사유를 그대로 준다
-        return "error: %s" % e
-    return "unknown sub: %s" % sub
 
 
 def pane_closing(server, pane):

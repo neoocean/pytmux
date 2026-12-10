@@ -135,7 +135,8 @@ CREATE TABLE IF NOT EXISTS sync_export (
 );
 
 -- 다른 머신의 **이름**(pytmux-517). `usage_xc.host`(host_id)에 붙일 라벨 — 동기화 서버의
--- 기기 레지스트리에서 받아 둔다(`tokensync.pull_labels`). 없으면 표시층이 축약 id 로 보인다.
+-- 기기 레지스트리에서 받아 뒀다(옛 토큰 동기화 · pytmux-883 에서 걷었다 — 남은 행만 읽는다).
+-- 없으면 표시층이 축약 id 로 보인다.
 CREATE TABLE IF NOT EXISTS host_label (
   host_id TEXT PRIMARY KEY,
   label   TEXT,
@@ -536,9 +537,8 @@ def backfill_limits_lkey(conn, host_id: str) -> int:
 def _acct_norm(a):
     """계정 비교용 정규화 — 트림 + 소문자화. 표기 차이(`A@B.c` vs `a@b.c`)를 같은
     계정으로 보되, **저장은 원문 그대로** 한다(로컬 DB 는 이메일 원문을 유지하고,
-    동기화가 밖으로 내보내는 가명은 syncrypto.normalize_account 가 따로 만든다 —
-    설계 §3.4. 여기서 그 함수를 쓰지 않는 것은 usagedb 가 암호 계층에 의존하지
-    않기 위해서고, 규칙(트림+소문자)은 같다)."""
+    옛 토큰 동기화가 밖으로 내보내던 가명은 암호 계층이 따로 만들었다 — 설계 §3.4 ·
+    그 계층은 pytmux-883 에서 걷었다)."""
     return str(a).strip().lower() if a is not None else ""
 
 
@@ -623,7 +623,7 @@ def backfill_xc_accounts(conn, sessions=None) -> dict:
 
 def xc_account_coverage(conn) -> dict:
     """계정 귀속 커버리지 = {"total", "known", "unknown", "pct"}. 백필 효과와
-    동기화 품질을 사람이 볼 수 있게 하는 값(`:token-sync status`)."""
+    미상 비중을 사람이 볼 수 있게 하는 값(팝업 Σ 줄)."""
     r = conn.execute(
         "SELECT COUNT(*) AS t, "
         "SUM(CASE WHEN account IS NOT NULL AND lower(account)<>? THEN 1 ELSE 0 END)"

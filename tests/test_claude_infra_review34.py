@@ -3,8 +3,7 @@
 되돌리면 실패해야 하는 오라클:
   · `_migrate_legacy_db` 에서 `_harden_db_dir` 호출을 지우면 → test_db_dir_is_hardened_on_every_db_entry
   · `PYTMUX_NO_DB_MIGRATE` 갈래를 지우면 → test_scratch_home_does_not_copy_the_real_db
-  · `ensure_host_id` 가 다시 «아무 OSError 든 새로 만든다» 로 돌아가면 → test_host_id_*
-  · `save_master` 가 다시 O_TRUNC 직접 쓰기로 돌아가면 → test_save_master_is_atomic_and_hardened
+  (동기화 신원·키 파일 시험 — `ensure_host_id`·`save_master` — 은 그 계층과 함께 pytmux-883 에서 걷었다.)
   (그림자 /usage 프로브의 캡·바쁨·물러섬 시험은 프로브와 함께 pytmux-880 에서 걷었다.)
 """
 import importlib
@@ -17,7 +16,6 @@ import harness  # noqa: F401  (경로 설정 + 플러그인 별칭 등록)
 from pytmuxlib import ipc
 
 sm = importlib.import_module("pytmuxlib.claude.servermixin")
-syncrypto = importlib.import_module("pytmuxlib.claude.syncrypto")
 
 
 class _Env:
@@ -151,75 +149,6 @@ async def test_run_pytmux_driver_sets_the_same_switches():
         skip("run-pytmux 스킬(.claude/)이 없는 트리 — git 미러는 .claude/ 를 안 싣는다")
     src = open(DRIVER, encoding="utf-8").read()
     assert 'os.environ["PYTMUX_NO_DB_MIGRATE"] = "1"' in src
-    assert 'os.environ["PYTMUX_TOKEN_SYNC_URL"]' in src
-
-
-# ── #4 신원 파일을 조용히 재생성하지 않는다 ──────────────────────────────────
-
-async def test_host_id_read_failure_is_hard_not_regenerated():
-    """pytmux-34 #4: 읽기에서 난 **어떤** OSError 든(백신의 일시 공유 잠금 등) 새 uuid 로
-    덮어썼다 → 미전송 행이 `host=?` 에서 영영 빠지고 자기 옛 레코드가 남의 것이 됐다."""
-    import builtins
-    d = tempfile.mkdtemp()
-    path = os.path.join(d, "host_id")
-    with open(path, "w", encoding="ascii") as f:
-        f.write("original-host")
-    real_open = builtins.open
-
-    def flaky(p, *a, **k):
-        if os.path.abspath(str(p)) == os.path.abspath(path):
-            raise PermissionError(13, "sharing violation", p)
-        return real_open(p, *a, **k)
-    builtins.open = flaky
-    try:
-        try:
-            syncrypto.ensure_host_id(d)
-        except syncrypto.SyncCryptoError as e:
-            assert path in str(e), e
-        else:
-            raise AssertionError("읽기 실패를 삼키고 새 host_id 를 만들었다")
-    finally:
-        builtins.open = real_open
-    assert open(path, encoding="ascii").read() == "original-host", "파일을 덮어썼다"
-    assert syncrypto.ensure_host_id(d) == "original-host"
-
-
-async def test_host_id_created_only_when_missing_and_atomically():
-    d = tempfile.mkdtemp()
-    hid = syncrypto.ensure_host_id(d)
-    assert hid and syncrypto.ensure_host_id(d) == hid
-    assert [n for n in os.listdir(d) if n.startswith(".tmp-")] == []   # 임시 파일 잔해 없음
-    # 옛 비원자 쓰기가 남긴 빈 파일은 잔해라 다시 만든다.
-    d2 = tempfile.mkdtemp()
-    open(os.path.join(d2, "host_id"), "w").close()
-    assert syncrypto.ensure_host_id(d2)
-    # 이미 있으면 진다(replace=False) — 동시 생성에서 서로의 값을 덮지 않는다.
-    p = os.path.join(d, "host_id")
-    assert syncrypto._write_private(p, b"other", replace=False) is False
-    assert open(p, encoding="ascii").read() == hid
-
-
-async def test_save_master_is_atomic_and_hardened():
-    """pytmux-34 #1·#4: vault 마스터 키는 임시 파일에 쓰고 **하드닝한 뒤** 제자리에
-    놓는다(O_TRUNC 직후 죽으면 0바이트 키가 남았고, Windows 에서는 0600 이 무의미했다)."""
-    d = tempfile.mkdtemp()
-    path = os.path.join(d, "sync_vault.key")
-    seen = []
-    old = syncrypto.harden_private_file
-
-    def rec(p):
-        seen.append((p, os.path.exists(path)))
-        old(p)
-    syncrypto.harden_private_file = rec
-    try:
-        syncrypto.save_master(path, b"\x01" * syncrypto.MASTER_LEN)
-    finally:
-        syncrypto.harden_private_file = old
-    assert seen and seen[0][0] != path and seen[0][1] is False, \
-        "제자리에 놓인 뒤에야 조였다(읽힐 창)"
-    import base64
-    assert base64.b64decode(open(path, "rb").read()) == b"\x01" * syncrypto.MASTER_LEN
-    assert [n for n in os.listdir(d) if n.startswith(".tmp-")] == []
 
 
 # ── #5 _fg_is_claude 의 ps 가 루프 스레드에서 돌지 않는다 ────────────────────

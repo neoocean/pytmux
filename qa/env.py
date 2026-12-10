@@ -134,11 +134,9 @@ class HomeSlot:
         # `_migrate_legacy_db` 가 사용자의 **실 토큰 DB**(옛 자리 `pytmuxlib/plugins/claude-code/db/`
         # · 이메일 원문 · 실측 72MB)를
         # 슬롯으로 복사해 왔다(기동 직후 루프 정지 + 개인 데이터 사본이 슬롯에 남음).
-        # 동기화 URL 은 `tests/run.py` 와 같은 닿지 않는 주소로 세운다 — 슬롯의 가짜
-        # 행이 실 vault 로 올라가면 지울 수 없다(서버는 먼저 온 것이 이긴다).
+        # (실 동기화 서버를 막던 `PYTMUX_TOKEN_SYNC_URL` 은 동기화와 함께 pytmux-883 에서 걷었다.)
         for k, v in (("PYTMUX_HOME", self.home), ("PYTMUX_CONFIG", cfg),
                      ("PYTMUX_NO_DB_MIGRATE", "1"),
-                     ("PYTMUX_TOKEN_SYNC_URL", "https://127.0.0.1:9"),
                      ("PYTMUX_CLAUDE_USAGE_API", "0"),   # pytmux-799: 실 토큰으로 안 나간다
                      ("NO_COLOR", None), ("PYTMUX", None), ("LC_PYTMUX", None)):
             self._saved[k] = os.environ.get(k)

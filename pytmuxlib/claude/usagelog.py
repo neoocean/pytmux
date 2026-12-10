@@ -186,8 +186,8 @@ def window_sum(records: list, since_ts: float, until_ts: float | None = None,
 # 로 잘못 쓴다 — 그래서 지웠다. 근거: (a) 접으면 계정별 Σ 가 오염돼 **백필(P3) 커버리지
 # 저하가 눈에 안 보인다**, (b) 동기화로 남의 머신 몫이 합쳐지면 "식별 계정 하나" 라는
 # 전제 자체가 수시로 깨진다. 대신 unknown 은 `group_key` 가 **별항**으로 유지하고,
-# 미상 비중은 팝업 Σ 줄(`TokenLogScreen._unknown_text`)과 `:claude-token-sync status`
-# 의 커버리지(`usagedb.xc_account_coverage`)로 **보이게** 한다.
+# 미상 비중은 팝업 Σ 줄(`TokenLogScreen._unknown_text` · 커버리지는
+# `usagedb.xc_account_coverage`)로 **보이게** 한다.
 # 회귀: tests/test_usagelog.py::test_unknown_account_never_folds_into_single_account.
 # ─────────────────────────────────────────────────────────────────────────────
 

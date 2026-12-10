@@ -76,7 +76,7 @@ TOOL_COMMANDS_CLAUDE = [
     ("claude-warn-history", "Claude 경고 이력 — 날짜별로 접었다 펴는 목록"
                             "(별칭 claude-warns·warn-history)", "Claude"),
     ("claude-token-machines", "Claude 토큰 사용량 — 원산지 머신별 총계·막대"
-                              "(별칭 token-machines · 동기화를 켰을 때 어디서 온 값인지)",
+                              "(별칭 token-machines)",
                               "Claude"),
     ("claude-usage", "사용량 다시 부르기 — OAuth 사용량 API 를 지금 불러 상태줄 한도 배지 갱신"
                      "(별칭 usage)", "Claude"),
@@ -96,9 +96,6 @@ TOOL_COMMANDS_CLAUDE = [
                            "corruption(깨짐 감지 시만) (claude-auto-redraw "
                            "off|idle|corruption|toggle, 기본 off)",
                            "Claude"),
-    ("claude-token-sync", "여러 머신 간 Claude 토큰 사용량 동기화 — status | on <URL> | "
-                          "off | enroll <코드> | invite | adopt <코드> | now | resync",
-                          "Claude"),
     ("claude-detail", "Claude 플랜 전문·거부 사유 판 — 마지막 플랜과 마지막 막힌 호출을 "
                       "읽는다(별칭 plan-detail · GUI 는 esc v)", "Claude"),
     # pytmux-705: 세션 기록에서 지난 턴을 보는 판(fullscreen 에서도 · 설계
@@ -115,8 +112,8 @@ TOOL_COMMANDS_CLAUDE = [
 
 # ---- claude-name-sync · claude-prompt-history · claude-resume ---------------
 # (usage-view · token-viewer · usage-clock 은 pytmux-881 에서, claude-settings(옛 token-saver) ·
-#  auto-retry · auto-token-on-exit 는 pytmux-882 에서 은퇴했다 — 표에서 빠지고 친 사람에게는
-#  `claude.cmdmap.RETIRED` 가 안내로 답한다.)
+#  auto-retry · auto-token-on-exit 는 pytmux-882 에서, claude-token-sync 는 pytmux-883 에서
+#  은퇴했다 — 표에서 빠지고 친 사람에게는 `claude.cmdmap.RETIRED` 가 안내로 답한다.)
 _NAMESYNC = [
     ("namesync", "디렉토리별 이름 동기화 규칙 — 지정 경로에서 Claude 실행 시 pytmux "
                  "탭/패널·Claude 세션 이름을 키워드로 자동 통일(별칭 nsync)", "Claude"),

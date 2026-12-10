@@ -76,9 +76,6 @@ def pc_queue_arg(args):
 _TABLE = {
     ("claude-usage", "usage", "refresh-usage"):
         ("refresh_usage", lambda a: {}),
-    ("claude-token-sync",):
-        ("token_sync", lambda a: {"sub": (a[0] if a else "status").strip().lower(),
-                                  "arg": " ".join(a[1:]).strip()}),
     # ⚠ 이 액션은 **코어 명령표**(`servercmd._CMD_TABLE`)가 받는다 — 플러그인
     #    `server_command` 가 아니다. 그래서 "서버가 받나"를 플러그인 훅에만 물으면
     #    없는 것으로 보인다(2026-08-03 에 실제로 그렇게 오판했다). 액션을 어디가 받든
@@ -151,6 +148,11 @@ RETIRED = {
     "token-on-exit": RETIRED_NOTICE,
     "claude-settings": RETIRED_NOTICE,
     "token-saver": RETIRED_NOTICE,
+    # B4 (pytmux-883) — 여러 머신 간 토큰 동기화(`claude-token-sync` · 헤드리스 CLI 별칭
+    # `claude-tokens-sync`). 하위 명령(status·on·enroll·invite·adopt·now·resync)이 무엇이든 같은
+    # 안내다 — 서버는 동기화 서버로 연결을 열지 않는다.
+    "claude-token-sync": RETIRED_NOTICE,
+    "claude-tokens-sync": RETIRED_NOTICE,
 }
 
 

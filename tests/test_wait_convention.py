@@ -83,7 +83,11 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 #   test_usage_probe_isolation · test_cc_bridge)을 그 모듈과 함께 걷었다.
 # 2026-12-10(pytmux-881): pause 227→220. 리셋 카운트다운 화면(`claude.usageview`)과 그 시험 파일
 #   test_usage_view(고정 pause 7)를 함께 걷었다.
-TOTALS = {"pause": 220, "sleep": 91, "silent_skip": 17}
+# 2026-12-11(pytmux-883): pause 220→213. 토큰 동기화(tokensync · syncrypto · tools/synserver)와 그
+#   시험 파일들(test_token_sync_* · test_synserver_*)을 함께 걷었다 — 고정 pause 7 은 test_token_sync_p5 의 것.
+#   sleep 91→93: 새 test_token_retire_b4 의 «바깥 연결 0 회» 부정 단언 정착 둘(서버 곁 태스크가 한 바퀴
+#   돌 시간 · 옛 액션 이름을 받은 뒤 띄웠을 태스크가 돌 시간) — 조건이 처음부터 참이라 폴링하면 공허하다.
+TOTALS = {"pause": 213, "sleep": 93, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -151,7 +155,8 @@ CEILINGS = {
     # 2026-07-27f 이주(46→15): 남은 15는 run_test 직후 앱 마운트 대기
     "test_token_log_screen": [15, 0, 0],
     "test_token_saver": [0, 0, 0],
-    "test_token_sync_p5": [7, 0, 0],
+    # 2026-12-11(pytmux-883): «바깥 연결 0 회» 부정 단언 정착 둘(위 TOTALS 주석).
+    "test_token_retire_b4": [0, 2, 0],
     # 2026-08-04(§10-21ⓔ3): 조용한 return 하나를 명시 skip 으로 옮겼다 — 이 상자에서
     # 늘 PASS 로 세어지던 자리다(POSIX 전용 드라이런).
     "test_version": [0, 0, 0],

@@ -3236,8 +3236,8 @@ class ServerIOMixin:
             # 따로 기다려(`_cancel_and_wait`) 그 몇 바퀴가 더 길다. 그 사이 «serve 가 끝났다» 를
             # 본 쪽(같은 루프에서 서버를 다시 띄우는 시험 · pytmux-453)은 앞 서버의 루프를 이고
             # 간다. 시한을 거는 것은 못 거두는 형상이 있어도 종료가 매달리지 않게다(그때는 종전과
-            # 같다). `background`(토큰 동기화)는 진행 중인 스레드 한 바퀴를 최대 5초 기다리므로
-            # 여기서 기다리지 않는다 — 그쪽은 `_token_sync_inflight` 로 거두는 쪽이 따로 본다.
+            # 같다). `background`(기능 곁 작업 — OAuth 사용량 API 루프)는 종전처럼 취소만 청하고
+            # 여기서 기다리지 않는다(종전 사유였던 토큰 동기화 스레드 한 바퀴는 pytmux-883 에서 걷었다).
             await asyncio.wait(loops, timeout=_LOOP_REAP_TIMEOUT)
         finally:
             # 기동이 중간에 실패해도 붙잡힌 연결을 풀어 준다(그들은 running 을 보고 끊는다).

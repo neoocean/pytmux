@@ -106,9 +106,9 @@ async def _open_command_prompt(pilot, app, tries=100):
     """ESC → : 로 명령 프롬프트를 열고, 모달의 입력칸이 포커스를 잡을 때까지 기다린다.
 
     종전에는 고정 pause(0.2초)뿐이라, 부하(load≈10)에서 모달이 늦게 뜨면 첫 글자가 명령
-    모드 키로 먹힐 수 있었다. 그 창을 닫는다. (2026-12-08 52 컷의 `: laude-token-sync …`
-    는 처음에 이것으로 의심했으나 실제 원인은 입력칸 가로 스크롤이었다 — 입력값은 온전했다.
-    그쪽은 `token_sync_enroll` 의 scroll_x 검사가 맡는다.)"""
+    모드 키로 먹힐 수 있었다. 그 창을 닫는다. (2026-12-08 52 컷 — 토큰 동기화 기기 등록 ·
+    pytmux-883 에서 동기화와 함께 걷었다 — 의 잘린 명령 이름은 처음에 이것으로 의심했으나
+    실제 원인은 입력칸 가로 스크롤이었다 — 입력값은 온전했다.)"""
     from pytmuxlib.clientscreens import PromptScreen
     await pilot.press("escape")        # 명령 모드(ESC)
     await pilot.pause(0.2)
@@ -257,40 +257,6 @@ async def kill_pane_prompt(app, pilot):
     await _wait_painted(pilot, app)
     await _open_command_prompt(pilot, app)
     await _type_command(pilot, app, "kill-pane")
-    await pilot.pause(0.4)
-
-
-async def token_sync_enroll(app, pilot):
-    # ESC → : 로 명령 프롬프트를 열고 pytmux-sync 웹에서 복사해 온 페어링 코드를
-    # 인자로 붙여넣는 모습(실제 키 입력). BLOG-2623 회고의 동기화 서버 문단 삽화용.
-    #
-    # 코드는 **반드시 합성값**이다. 페어링 코드는 브라우저가 마스터 키를 감쌀 때
-    # 쓴 키의 전달 통로라(TOKEN_SYNC_MULTI_MACHINE_DESIGN §5.3a) 코드를 아는 쪽이
-    # 그 키를 푼다. 형제 명령 `invite` 의 안내도 "이 값이 곧 키입니다 — 채팅·
-    # 스크린샷 금지" 라고 못박고 있다(claude/__init__.py 의
-    # tsync.invite). 실제 코드가 이 컷에 들어가면 그 자체가 키 유출이다. 그래서
-    # 형식만 진짜와 같은 고정 더미를 쓰고 값은 한눈에 가짜인 것으로 둔다.
-    #
-    # 형식 근거: tools/synserver/db.py 의 new_pairing() — 128비트 난수를 대문자
-    # hex 4자리씩 8묶음(총 39자)으로 이어 붙인다. 여기서는 **앞 한 묶음만** 넣는다.
-    # 전부 넣으면 입력이 64자가 되는데 명령 프롬프트의 입력칸은 40%(90칸 중 약
-    # 33칸)뿐이라(clientscreens.py: #pinput 1fr · #phint max-width 60%) 커서 쪽으로
-    # 밀려 **명령 이름이 화면에서 사라진다**. 독자가 봐야 할 것은 어떤 명령에 코드를
-    # 넣는가이므로 명령이 보이는 쪽을 택했다.
-    CODE = "0000"
-
-    await _wait_painted(pilot, app)
-    await _open_command_prompt(pilot, app)
-    # 실제 명령 이름은 `claude-token-sync` 이고 서브커맨드가 `enroll <코드>` 다
-    # (claude/__init__.py 의 cmd.claude-token-sync 도움말).
-    await _type_command(pilot, app, "claude-token-sync enroll " + CODE)
-    # 명령 이름이 입력칸 왼쪽으로 밀려 잘리면(가로 스크롤) 이 컷의 요점이 사라진다 —
-    # 조용히 굽지 말고 실패시킨다. 입력 줄 오른쪽 끝에 입력기 배지(pytmux-14)가 들어오며
-    # 90칸에서는 입력칸이 29칸이 돼 `: laude-token-sync …` 로 구워졌다(2026-12-08 실측) —
-    # 그래서 이 장면만 SCENES 에서 폭을 넓힌다.
-    inp = app.screen.query_one("#pinput")
-    if inp.scroll_x:
-        raise RuntimeError(f"입력칸이 가로로 밀렸다(scroll_x={inp.scroll_x}) — 명령 이름이 잘린다")
     await pilot.pause(0.4)
 
 
@@ -454,14 +420,14 @@ async def notice_history(app, pilot):
     from pytmuxlib.clientscreens import NoticeHistoryScreen
     h = clientnotices.NoticeHistory()
     base = _t.time() - 300
-    h.add("명령 실행: claude-token-sync status", "info", "local", ts=base)
-    h.add("토큰 동기화: 이 머신을 등록했습니다", "ok", "server", ts=base + 42)
+    h.add("명령 실행: claude-usage", "info", "local", ts=base)
+    h.add("세션 저장: work", "ok", "server", ts=base + 42)
     h.add("레이아웃 저장: work", "ok", "local", ts=base + 96)
     h.add("원격 서버 응답이 느립니다 — RTT 820ms", "warn", "office1", ts=base + 128)
     for i in range(3):                     # 같은 알림 반복 → ×3 으로 접힌다
-        h.add("토큰 동기화: 올림 0 · 받음 0 · 거부 0", "warn", "local",
+        h.add("원격 office1 재접속 시도 중", "warn", "local",
               ts=base + 150 + i)
-    h.add("토큰 동기화 등록 실패 — <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] "
+    h.add("사용량 API 호출 실패 — <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] "
           "certificate verify failed: unable to get local issuer certificate "
           "(_ssl.c:1006)>", "error", "server", ts=base + 210)
     h.add("847 chars copied (clipboard)", "info", "local", ts=base + 246)
@@ -1118,9 +1084,7 @@ SCENES = [
     ("36-menu-submenu", "메뉴 풀다운 — 'panes' 목록 펼침", menu_submenu),
     ("06-command-prompt", "명령 프롬프트(prefix :) + 고스트 자동완성", command_prompt),
     ("07-kill-pane-prompt", "패널 닫기 — ESC : 명령 프롬프트에 kill-pane 입력", kill_pane_prompt),
-    ("52-token-sync-enroll",
-     "토큰 동기화 기기 등록 — ESC : 에 claude-token-sync enroll <코드>(합성값)",
-     token_sync_enroll, (96, 26)),  # 90칸이면 입력칸이 29칸이라 명령 이름 첫 글자가 밀린다
+    # (52-token-sync-enroll — 토큰 동기화 기기 등록 — 은 pytmux-883 에서 동기화와 함께 걷었다.)
     ("08-tabs-multi", "탭 여러 개 + 이름변경", tabs_multi),
     ("49-tab-switcher", "탭 스위처(esc Tab) — 원격 분홍·핀 경고색·패널 하위행·항해 키",
      tab_switcher),

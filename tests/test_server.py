@@ -1719,7 +1719,7 @@ async def test_command_table_disposition_golden():
         # 기능 명령(pytmux-809 S10) — 종전에는 표 밖에서 `_dispatch_plugin_cmd` 가 플러그인
         # 훅의 지시 문자열로 정했다(send_full → FULL · broadcast → 세션 방송 + FULL ·
         # handled → HANDLED). 지시는 기능 소스의 그 갈래가 돌려주던 값 그대로다.
-        "set_claude_perm_mode": HANDLED, "token_sync": HANDLED,
+        "set_claude_perm_mode": HANDLED,
         "set_claude_auto_redraw": FULL, "set_claude_auto_yes": FULL,
         "refresh_usage": FULL, "set_token_debug": FULL,
         "jump_prompt": FULL, "set_prompt_clear": FULL, "set_prompt_clear_message": HANDLED,

@@ -145,12 +145,9 @@ GUI 의 것으로 얹는다(TUI 식 텍스트 위젯을 흉내내지 않는다).
     떨어진다 — 내 변경과 무관한 **환경 실패**다(이유가 전부 같은 한 줄이면 의심할 것).
     `Remove-Item Env:\NO_COLOR`(pwsh) / `unset NO_COLOR`(sh) 후 다시 돌린다.
     Windows 는 그 밖에 심링크 권한(`WinError 1314`)으로 감사 배터리 2건이 상시 실패한다.
-  - **`token_sync: … HTTP 530` 한 줄로 여러 건이 떨어지면 그것도 환경 실패다**(2026-09-04 실측 ·
-    test_ptyshot·test_client_color_depth 7건): 실 서버를 띄우는 시험은 `PYTMUX_TOKENS_DB` 가 없으면
-    **등록된 실 토큰 DB**(옛 플러그인 디렉터리 · 지금은 `pytmuxlib/claude/db/`) 를 써서 실 동기화 서버에 붙고, 그 서버는 이 맥의 Docker
-    위라 Docker 가 내려가면 Cloudflare 530 → `SyncError` 트레이스백 → 서버 예외 가드가 무관한 시험을
-    떨군다(pytmux-474 는 「못 닿음」만 조용히 처리한다). 판정은 `ls ~/.docker/run/docker.sock`,
-    회계는 `--report` 로 복원하고 그 run 은 `--ingest` 하지 않는다.
+  - (종전의 «`token_sync: … HTTP 530` 환경 실패군» — 실 서버를 띄우는 시험이 실 동기화 서버에 붙어
+    Docker 가 내려가면 무관한 시험이 떨어지던 것 — 은 **토큰 동기화를 걷으면서 사라졌다**(pytmux-883 ·
+    토큰 은퇴 B4). 서버는 동기화 서버로 연결을 열지 않는다. 그 줄이 다시 보이면 옛 판 코드다.)
   - **명시 SKIP**: 플랫폼 부적합 등으로 건너뛸 땐 조용한 `return` 대신
     `from run import skip` 후 `skip("사유")` — 요약이 `N skipped` + 사유별로 리포트해
     커버리지 갭이 보인다(신규/수정 테스트부터 점진 채택). 타임아웃(행)은 1회 재시도한다

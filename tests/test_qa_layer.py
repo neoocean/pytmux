@@ -105,7 +105,7 @@ def test_fingerprint_survives_a_traceback_longer_than_the_display_cap():
 
     frames = "".join(
         '  File "/Users/x/p4/playground/scripts/pytmux/pytmuxlib/'
-        'claude/tokensync.py", line %d, in some_function_name\n'
+        'claude/usagedb.py", line %d, in some_function_name\n'
         '    up = client.push_limits()\n'
         '         ~~~~~~~~~~~~~~^^^^^^\n' % (800 + i) for i in range(12))
     rest = ":\n" + frames + "sqlite3.DatabaseError: database disk image is malformed\n"
@@ -1467,12 +1467,11 @@ def test_reap_does_not_shoot_a_pid_that_is_no_longer_ours():
     assert "command_line(" in inspect.getsource(qa_env.HomeSlot._still_ours)
 
 
-def test_slot_keeps_the_real_token_db_and_sync_server_out():
-    """pytmux-34 #9: 슬롯 서버가 사용자의 실 토큰 DB(72MB)를 슬롯으로 복사해 오거나 실
-    동기화 서버로 가짜 행을 올리지 않게 슬롯이 스위치를 세운다."""
+def test_slot_keeps_the_real_token_db_out():
+    """pytmux-34 #9: 슬롯 서버가 사용자의 실 토큰 DB(72MB)를 슬롯으로 복사해 오지 않게 슬롯이
+    스위치를 세운다. (실 동기화 서버를 막던 스위치는 동기화와 함께 pytmux-883 에서 걷었다.)"""
     with _slot() as slot:
         assert os.environ.get("PYTMUX_NO_DB_MIGRATE") == "1"
-        assert os.environ.get("PYTMUX_TOKEN_SYNC_URL") == "https://127.0.0.1:9"
         assert slot.home
     assert os.environ.get("PYTMUX_NO_DB_MIGRATE") is None or \
         os.environ.get("PYTMUX_NO_DB_MIGRATE") == _SAVED_NO_MIGRATE

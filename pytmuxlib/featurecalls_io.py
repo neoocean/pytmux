@@ -184,7 +184,7 @@ def pane_claude_tail(server, pane, force=False):
 # ---- 외부 CLI · 명령 이름 ----
 
 def server_control(server, sess, c, args):
-    """`pytmux cmd <c>` 중 기능 소유 명령(blocks: shell-integration · claude: 토글·토큰 동기화).
+    """`pytmux cmd <c>` 중 기능 소유 명령(blocks: shell-integration · claude: 토글 · 은퇴 안내).
     처리한 쪽의 결과 문자열, 아무도 아니면 None(코어가 `unknown`)."""
     from . import blocks, claude
     r = blocks.server_control(server, sess, c, args)

@@ -182,9 +182,9 @@ _RELAY_ACTIONS_BEFORE_CAPS = frozenset({
     # 이 집합과 합집합했다. 기능은 늘 실리므로 그 간접을 걷고 여기 적는다 · 집합 내용 불변):
     # claude — 활성 패널 단위 Claude 토글(set_prompt_clear) · 원격 토큰 팝업 조회
     # (request_token_log · 원격 머신의 누계를 회신) · 프롬프트 점프(jump_prompt · 보이지도 않는
-    # 로컬 패널이 조용히 스크롤되는 §1.7-c 동형 버그 방지) · 토큰 동기화 등록(token_sync ·
-    # 보고 있는 원격 머신을 등록해야 한다 — 로컬을 대상으로 하려면 로컬 탭이나 셸 CLI).
-    "set_prompt_clear", "request_token_log", "jump_prompt", "token_sync",
+    # 로컬 패널이 조용히 스크롤되는 §1.7-c 동형 버그 방지). (토큰 동기화 등록 `token_sync` 는
+    # pytmux-883 에서 동기화와 함께 걷었다.)
+    "set_prompt_clear", "request_token_log", "jump_prompt",
     # mdir — 원격 패널이면 원격 머신의 파일시스템을 보고 조작해야 한다.
     "request_mdir_list", "request_mdir_op", "request_mdir_view", "request_mdir_arc",
     # ncd(Norton Change Directory) 디렉토리 트리 요청 — 원격 탭을 보는 중엔 그 **원격**

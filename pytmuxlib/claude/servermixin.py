@@ -1934,10 +1934,10 @@ class ServerClaudeMixin:
         new_abs = os.path.abspath(new_path)
         return [c for c in cands if os.path.abspath(c) != new_abs]
 
-    #: DB 와 **같은 디렉터리**에 사는 기기 신원·동기화 비밀(tokensync · syncrypto). DB 만
-    #: 옮기고 이것을 두고 오면 새 자리에서 `ensure_host_id`·`load_or_create_master` 가
-    #: **새 신원·새 마스터 키**를 만든다 — 동기화 서버에서 이 머신이 남이 되고, 다른
-    #: 머신이 올린 암호 레코드를 못 푼다. 오류 없이 일어난다(pytmux-804 에서 찾음).
+    #: DB 와 **같은 디렉터리**에 사는 기기 신원·동기화 비밀(옛 토큰 동기화가 만든 파일 ·
+    #: pytmux-804). 동기화 코드는 pytmux-883 에서 걷었지만 이 파일들은 **사용자 디스크의
+    #: 것이라 그대로 둔다**(시나리오 §5.5) — DB 를 옮길 때 같이 따라가게만 한다. 이 이전
+    #: 코드 자체는 B6(pytmux-885)이 DB 와 함께 걷는다.
     _TOKENS_DB_DIR_COMPANIONS = ("host_id", "sync_device.id", "sync_device.key",
                                  "sync_vault.key")
 
@@ -2043,8 +2043,7 @@ class ServerClaudeMixin:
         계정이 키를 읽거나 바꿔치기할 수 있었다.
 
         `(OI)(CI)` 로 조이므로 그 안에 이미 있거나 앞으로 만들어질 파일(DB·사이드카·키
-        셋)이 **상속으로** 소유자 전용이 된다 — 키를 만드는 쪽(tokensync)이 따로 무엇을
-        하지 않아도 된다. ipc 의 표식 캐시로 머신당 한 번만 icacls 를 띄운다.
+        셋)이 **상속으로** 소유자 전용이 된다(옛 동기화가 남긴 키 파일도 그대로 조여진다). ipc 의 표식 캐시로 머신당 한 번만 icacls 를 띄운다.
         ⛔ `PYTMUX_TOKENS_DB` 로 받은 임의 경로의 디렉터리(예: %TEMP%)는 **조이지 않는다**
         — 우리 것이 아닌 공용 디렉터리의 ACL 을 바꾸면 안 된다(호출자가 그 갈래 전에 끊는다)."""
         d = os.path.dirname(os.path.abspath(db_path))
@@ -2076,8 +2075,8 @@ class ServerClaudeMixin:
              위치라 남겨둘 이유가 없다."""
         if os.environ.get("PYTMUX_TOKENS_DB"):
             return
-        # 모든 DB 진입(서버 연결 `_tokens_db_conn`·동기화 워커 `tokensync._client_for`)이
-        # 여기를 먼저 지나므로, DB 디렉터리 하드닝도 이 자리에 둔다(pytmux-34 #1).
+        # 모든 DB 진입(서버 연결 `_tokens_db_conn`)이 여기를 먼저 지나므로, DB 디렉터리
+        # 하드닝도 이 자리에 둔다(pytmux-34 #1).
         self._harden_db_dir(new_path)
         if os.environ.get("PYTMUX_NO_DB_MIGRATE"):
             # 스크래치 홈(QA 슬롯·run-pytmux 드라이버)은 사용자의 **실 토큰 DB**(이메일

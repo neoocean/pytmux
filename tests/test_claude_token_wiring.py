@@ -195,10 +195,8 @@ async def _opts_namespace_body(reg, _S):
         # pytmux-475: auto mode 패널의 yes/no 자동 «예» 확정(기본 끔). 같은 이유로
         # 이 골든에 선다 — serialize 에 안 실리면 설정이 재시작을 못 넘긴다.
         "claude_auto_yes",
-        # 2026-07-23 토큰 동기화(P2): 전송 설정도 plugin_opts 소유다 — 코어는
-        # token_sync* 의 의미를 모른다(플러그인을 지우면 통째로 사라진다).
-        "token_sync", "token_sync_url", "token_sync_sec",
-        "token_sync_accounts", "token_sync_encrypt",
+        # (2026-07-23 토큰 동기화(P2)의 전송 설정 token_sync* 다섯은 pytmux-883 — 토큰 은퇴
+        #  B4 — 에서 동기화와 함께 걷었다.)
         # (pytmux-527 의 statusline 다리 옵션 `claude_statusline_bridge` 는 pytmux-880 에서 걷었다.)
         # pytmux-857: 정확 채널(Ctrl+G 도우미 · 기본 끔). plugin_opts 소유.
         "claude_edit_exact"}
@@ -299,69 +297,5 @@ async def test_token_db_legacy_location_migration():
 # `test_core_no_longer_imports_token_db_backend` 가 그대로 잰다). 부활은 `test_plugins_retired.py`.
 
 
-async def test_cli_token_sync_configures_and_persists():
-    """`pytmux cmd claude-token-sync on <URL>` — UI 없는 머신에서도 켤 수 있어야 한다.
-
-    설정을 opts.json 으로 직접 고치는 우회는 **서버가 다음 저장 때 덮어써** 조용히
-    되돌아간다(실기동에서 두 번 물렸다). 그래서 설정 변경은 코드 경로를 지나야 하고,
-    그 경로가 CLI 에도 있어야 헤드리스 머신을 붙일 수 있다."""
-    from pytmuxlib import syncrypto
-    if not syncrypto.available():
-        from run import skip
-        skip("cryptography 미설치 — configure(mode=server) 가 설계상 즉시 거부")
-    srv, task, sock = await server_only()
-    try:
-        srv.new_session(80, 24)
-        out = srv.handle_control(
-            "claude-token-sync on https://sync.example.org")
-        assert out == "server https://sync.example.org", out
-        assert srv.token_sync == "server"
-        assert srv.token_sync_url == "https://sync.example.org"
-        # status 는 설정과 진행 상태를 함께 준다.
-        assert "server" in srv.handle_control("claude-token-sync status")
-        # 평문 URL 은 거부되고 **사유가 보인다**(조용한 실패 금지).
-        bad = srv.handle_control("claude-token-sync on http://sync.example.org")
-        assert bad.startswith("error:") and "https" in bad
-        assert srv.token_sync_url == "https://sync.example.org"   # 안 바뀜
-        # off 는 URL 을 지우지 않고 모드만 끈다(다시 켤 때 주소를 또 치지 않게).
-        assert srv.handle_control("claude-token-sync off").startswith("off")
-        assert srv.token_sync_url == "https://sync.example.org"
-        # 등록 전에는 enroll 이 사유를 돌려준다(크래시 아님).
-        assert srv.handle_control("claude-token-sync enroll ABCD").startswith(
-            ("error:", "enrolled"))
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_token_sync_notices_carry_severity():
-    """§10-8 N4: 동기화 알림이 **등급**을 싣는다 — 실패는 `error`(빨강·5초·수동 닫기),
-    "꺼져 있음"처럼 요청한 일을 못 한 안내는 `warn`. 이 표면이 등급 기능을 요청하게
-    만든 바로 그 자리다(성공도 실패도 같은 노란색이라 실패가 실패로 안 보였다)."""
-    import importlib
-    cc = importlib.import_module("pytmuxlib.claude")
-    srv, task, sock = await server_only()
-    try:
-        sent = []
-
-        async def _send_to(c, m):
-            sent.append(m)
-
-        srv._send_to = _send_to
-        srv._tokens_db = None            # 토큰 DB 없음 → 실패
-        await cc._token_sync_cmd(srv, object(), "now", "")
-        assert sent[-1].get("sev") == "error", sent[-1]
-        srv._tokens_db = object()        # DB 는 있지만 동기화가 꺼짐 → 주의
-        srv.token_sync = "off"
-        await cc._token_sync_cmd(srv, object(), "now", "")
-        assert sent[-1].get("sev") == "warn", sent[-1]
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_token_sync_is_relayed_to_remote_tab():
-    """원격 탭을 보는 중 `:claude-token-sync …` 는 **그 원격 머신**이 처리해야 한다.
-    릴레이 목록에 없으면 보고 있지도 않은 로컬 머신이 조용히 등록된다(jump_prompt 와
-    같은 종류의 버그)."""
-    assert "token_sync" in _REMOTE_RELAY_ACTIONS
-    # 다른 활성-패널 액션들도 함께 유지된다(회귀로 같이 못박는다).
-    assert {"set_prompt_clear", "request_token_log", "jump_prompt"} <= _REMOTE_RELAY_ACTIONS
+# (토큰 동기화 CLI·알림 등급·원격 릴레이 시험 셋은 pytmux-883 에서 동기화와 함께 걷었다 —
+#  은퇴 안내는 `test_token_retire_b4.py` 가 잰다.)

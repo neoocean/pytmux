@@ -438,46 +438,6 @@ async def test_loop_alive_status_build_does_not_fork_per_frame():
         await teardown(srv, task, ep)
 
 
-async def test_loop_alive_token_sync_client_for():
-    """[blocking-on-loop 6회차 회귀 · pytmux-838] 토큰 동기화 워커가 회차를 executor 로
-    밀기 **전에** 루프 위에서 부르는 `_client_for`(와 `:claude-token-sync` 명령)가 TLS
-    컨텍스트를 만들지 않는다.
-
-    회귀 전: `_client_for` → `http_transport` 가 그 자리에서 `_ssl_context()`(인증서 저장소 +
-    certifi 묶음 읽기 · Windows 실측 0.19초)를 불렀다. 프로세스당 한 번이지만 그 한 번이
-    **서버 기동 직후 첫 동기화 회차**라, 시험 서버를 처음 띄운 시험의 루프 간극 오라클에
-    얹혔다 — CI windows 3.11/3.12 「Security E2E」 의 `test_loop_alive_pane_cwd_core_paths`
-    가 188~203ms 로 넘어진 원인이다(3.13 미만 Windows 의 15.6ms 루프 시계에서만 그 정지가
-    잼 구간 안으로 들어왔다 · 3.13 은 QPC 라 비켜 갔다). 여기서는 시계와 무관하게 재려고
-    인증서 읽기를 느리게 스텁하고 `_client_for` 만 돌린다."""
-    from pytmuxlib.claude import tokensync
-
-    d = tempfile.mkdtemp(prefix="pytmux-tsync-loop-")
-
-    class _Srv:
-        token_sync_url = "https://127.0.0.1:9"
-        token_sync_accounts = ""
-        token_sync_encrypt = True
-        tokens_db_path = os.path.join(d, "claude-tokens.db")
-
-        def _migrate_legacy_db(self, path):
-            pass
-
-    real = tokensync._ssl_context
-    try:
-        with harness.patched(tokensync, _ssl_context=lambda: (time.sleep(_SLOW), real())[1]):
-            async def _drive():
-                tokensync._client_for(_Srv())
-
-            gap = await harness.max_loop_gap(_drive)
-        assert gap < _GAP_MAX, (
-            f"_client_for 가 루프를 {gap*1000:.0f}ms 막았다 — TLS 컨텍스트(인증서 읽기)를 "
-            f"루프 위에서 만든다(blocking-on-loop 6회차 · pytmux-838)")
-    finally:
-        import shutil
-        shutil.rmtree(d, ignore_errors=True)
-
-
 async def test_redteam_ptyhost_battery_finds_no_unauth_and_host_survives():
     """pty-host 는 **메인 서버와 다른 표면**이다(자기 프레임 포맷 `<len><kind>` · 자기
     인증 `{"op":"auth"}`) — 그래서 종전 배터리가 한 번도 안 던졌다(검수 2026-07-27g).

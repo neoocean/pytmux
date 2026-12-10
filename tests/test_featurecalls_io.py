@@ -212,7 +212,8 @@ async def test_every_feature_command_is_a_table_row_with_the_sources_directive()
     지시와 같다(소스 긁기 = 클라 픽스처 생성기와 같은 판정)."""
     gen, root = _gen_command_fixture()
     disp, _keys = gen._plugin_commands(root)
-    assert len(disp) >= 17, disp   # pytmux-882: 자동 재시도·종료 요약·턴 경고 셋터 셋을 걷었다
+    # pytmux-882: 자동 재시도·종료 요약·턴 경고 셋터 셋을 걷었다 · pytmux-883: 토큰 동기화 `token_sync`.
+    assert len(disp) >= 16, disp
     declared = {a: d for a, d, _c in servercmd._FEATURE_COMMANDS}
     assert set(disp) == set(declared), (sorted(set(disp) ^ set(declared)))
     for action, d in disp.items():
@@ -250,16 +251,18 @@ async def test_every_feature_request_is_a_handled_table_row():
 
 
 async def test_relay_set_holds_the_old_feature_contributions():
-    """종전 `Registry.relay_actions()`(claude 4 · mdir 4)가 정적 집합에 있다 — 원격 보기 중
-    같은 명령이 계속 상류로 중계된다."""
+    """종전 `Registry.relay_actions()`(claude 3 · mdir 4)가 정적 집합에 있다 — 원격 보기 중
+    같은 명령이 계속 상류로 중계된다. (claude 의 넷째였던 `token_sync` 는 pytmux-883 에서
+    동기화와 함께 걷었다 — 기여에도 정적 집합에도 없어야 한다.)"""
     from pytmuxlib import features, serverremote
     old = set()
     for m in features.import_all():
         old |= set(getattr(m, "relay_actions", None) or ())
-    assert old == {"set_prompt_clear", "request_token_log", "jump_prompt", "token_sync",
+    assert old == {"set_prompt_clear", "request_token_log", "jump_prompt",
                    "request_mdir_list", "request_mdir_op", "request_mdir_view",
                    "request_mdir_arc"}, old
     assert old <= serverremote._REMOTE_RELAY_ACTIONS
+    assert "token_sync" not in serverremote._REMOTE_RELAY_ACTIONS
 
 
 class _W:
@@ -368,10 +371,10 @@ async def test_remote_view_relays_the_feature_actions():
         relayed = []
         srv.remote_relay = lambda c, m: relayed.append(m["action"]) or True
         client.remote_view = "host"
-        for action in ("jump_prompt", "token_sync", "request_mdir_op", "request_token_log"):
+        for action in ("jump_prompt", "request_mdir_op", "request_token_log"):
             await srv._handle_cmd(client, {"t": "cmd", "action": action})
         client.remote_view = None
-    assert relayed == ["jump_prompt", "token_sync", "request_mdir_op", "request_token_log"]
+    assert relayed == ["jump_prompt", "request_mdir_op", "request_token_log"]
 
 
 # ---- 코어 호출 자리 ----------------------------------------------------------

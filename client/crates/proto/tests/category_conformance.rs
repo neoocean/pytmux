@@ -945,7 +945,7 @@ fn a_command_that_needs_an_argument_is_not_wired_as_a_bare_toggle() {
         "set_claude_auto_redraw",   // corruption/idle/off 3-state
         "set_claude_account",       // 계정 이름
         "set_prompt_clear_message", // 메시지 문자열
-        "token_sync",               // 하위 명령(sub) + 인자
+        // (`token_sync` — 하위 명령 + 인자 — 는 pytmux-883 에서 동기화와 함께 걷었다.)
     ];
     let ours = our_plugin_actions();
     let leaked: Vec<&str> = ours

@@ -21,7 +21,6 @@
     "claude-token-machines": "Claude",
     "claude-token-period": "Claude",
     "claude-token-sessions": "Claude",
-    "claude-token-sync": "Claude",
     "claude-usage": "Claude",
     "claude-warn-history": "Claude",
     "clear-history": "복사/버퍼",
@@ -402,7 +401,7 @@
     },
     {
       "name": "claude-token-machines",
-      "desc": "Claude 토큰 사용량 — 원산지 머신별 총계·막대(별칭 token-machines · 동기화를 켰을 때 어디서 온 값인지)",
+      "desc": "Claude 토큰 사용량 — 원산지 머신별 총계·막대(별칭 token-machines)",
       "cat": "Claude"
     },
     {
@@ -443,11 +442,6 @@
     {
       "name": "claude-auto-redraw",
       "desc": "Claude 화면 깨짐 자동 완화 — off|idle(완료마다 재출력)|corruption(깨짐 감지 시만) (claude-auto-redraw off|idle|corruption|toggle, 기본 off)",
-      "cat": "Claude"
-    },
-    {
-      "name": "claude-token-sync",
-      "desc": "여러 머신 간 Claude 토큰 사용량 동기화 — status | on <URL> | off | enroll <코드> | invite | adopt <코드> | now | resync",
       "cat": "Claude"
     },
     {

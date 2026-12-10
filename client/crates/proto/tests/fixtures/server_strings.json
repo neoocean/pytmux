@@ -127,7 +127,7 @@
     "세션별 →": "By session →",
     "/usage 다시 조회": "Refresh /usage",
     "Claude 경고 이력 →": "Claude warning history →",
-    "아직 다른 머신에서 온 기록이 없습니다(동기화를 켜면 채워집니다).": "No records from other machines yet (turn sync on to fill this).",
+    "다른 머신에서 온 기록이 없습니다.": "No records from other machines.",
     "↑↓ 이동 · Enter/←→ 펼침·접힘 · Tab 탭 · p세션 · l한도 u/usage · Esc닫기": "↑↓ move · Enter/←→ expand·collapse · Tab tabs · p session · l limit u /usage · Esc close",
     "컨텍스트": "Context",
     "모델": "Model",
@@ -243,13 +243,7 @@
     "remote-attach {target}: 원격 탭 병합됨": "remote-attach {target}: remote tab merged",
     "remote-attach {target}: 연결됐지만 원격이 응답 없음 — 원격 서버 점검": "remote-attach {target}: connected but remote is unresponsive — check the remote server",
     "remote-new-tab {target} 실패 — {why}": "remote-new-tab {target} failed — {why}",
-    "원격 서버({target})가 이 명령({action})을 모릅니다 — 원격 서버를 업데이트하세요": "Remote server {target} does not know this command ({action}) — update the remote server",
-    "토큰 동기화 설정: {state}": "Token sync configured: {state}",
-    "토큰 동기화: 이 머신을 등록했습니다({label})": "Token sync: this machine is enrolled ({label})",
-    "토큰 동기화 실패 — {why}": "Token sync failed — {why}",
-    "초대 코드(이 값이 곧 키입니다 — 채팅·스크린샷 금지): {code}": "Invite code (this IS the key — never paste in chat): {code}",
-    "토큰 동기화: {state} · 마지막 성공 {last} · 받은 행 {rows} · 계정 귀속 {acct} · 적재 {grow}": "Token sync: {state} · last ok {last} · rows in {rows} · account attributed {acct} · ingest {grow}",
-    "토큰 동기화: 올림 {sent} · 받음 {merged} · 거부 {rejected}": "Token sync: pushed {sent} · merged {merged} · rejected {rejected}"
+    "원격 서버({target})가 이 명령({action})을 모릅니다 — 원격 서버를 업데이트하세요": "Remote server {target} does not know this command ({action}) — update the remote server"
   },
   "wire_literals": [],
   "wire_scanned": [
