@@ -24,6 +24,8 @@ def _featurecalls():
 
 # 단말 질의(CPR/DSR/DA) 응답을 자식 stdin 으로 되돌릴지 — **Windows(ConPTY)에서는 끈다**
 # (Pane._reply_to_child 주석 참조). 모듈 상수라 테스트가 monkeypatch 로 양쪽을 다 돈다.
+# 예외 하나(pytmux-919): 패널의 pty 가 «호스트가 질의를 넘긴다»(`forwards_queries is True` —
+# 번들 OpenConsole 만)고 밝히면 DA1·DSR·CPR **셋만** 답한다(`Pane._reply_query`).
 REPLY_TO_CHILD = os.name != "nt"
 
 
@@ -1088,7 +1090,7 @@ class Pane:
         """메인(스크롤백) 화면 = 자작 nativescreen.NativeScrollbackScreen."""
         from .nativescreen import NativeScrollbackScreen
         screen = NativeScrollbackScreen(cols, rows, history=self.history_limit, ratio=0.5)
-        screen.write_process_input = self._reply_to_child
+        screen.write_process_input = self._reply_query      # DA1·DSR·CPR 만 지난다(919)
         screen.da1_reply = self._da1
         screen.on_history_cleared = self._on_history_cleared
         screen.on_erase_display = self._on_erase_display
@@ -1102,7 +1104,7 @@ class Pane:
         """대체(alt) 화면 = 자작 nativescreen.NativeScreen(스크롤백 없음)."""
         from .nativescreen import NativeScreen
         screen = NativeScreen(cols, rows)
-        screen.write_process_input = self._reply_to_child
+        screen.write_process_input = self._reply_query
         screen.da1_reply = self._da1
         screen.on_erase_display = self._on_erase_display
         screen.on_scroll_down = self._on_scroll_down
@@ -1125,7 +1127,20 @@ class Pane:
         self._match_abs = None
         self.dirty = True
 
-    def _reply_to_child(self, data: str) -> None:
+    def _host_forwards_queries(self) -> bool:
+        """이 패널의 ConPTY 호스트가 자식의 단말 질의를 **스스로 답하지 않고 넘기나**(919).
+
+        pty 가 스스로 밝힌 값만 믿는다 — `is True` 로 본다(표지가 없는 pty·시험 대역·Mock 은
+        전부 «아니다» = 종전 동작). 밝히는 자리: `pty_backend._OwnedConPty`(번들 호스트일 때) ·
+        pty-host 원격 패널(`spawned`/`list_reply` 의 `fwdq` 칸 · 옛 host 는 안 싣는다)."""
+        pty = self.pty
+        return pty is not None and getattr(pty, "forwards_queries", False) is True
+
+    def _reply_query(self, data: str) -> None:
+        """화면 모델의 DA1·DSR·CPR 답(`write_process_input`) — 질의를 넘기는 호스트에서도 지난다."""
+        self._reply_to_child(data, host_query=True)
+
+    def _reply_to_child(self, data: str, host_query: bool = False) -> None:
         """단말 **질의 응답**(CPR/DSR/DA)을 이 패널의 pty stdin 으로 되돌려준다.
 
         nativescreen 의 `report_device_status`(DSR/CPR `ESC[6n`)·
@@ -1157,9 +1172,20 @@ class Pane:
         (claude.claude_managed_settings_yes 의 ❯ 셀렉터 게이트)이 영영 안 걸렸다.
         그 핸드셰이크 질의에는 이제 **의사콘솔 층이** 제때 한 번 답한다(pytmux-908 ·
         `conpty._ConPty._answer_handshake_da1` — 번들 호스트가 물었을 때 · 기다리는 동안만).
-        그래서 이 막기는 더 무겁다: 여기서 또 답하면 그것은 **두 번째 답**이라 자식에게 키
-        입력 `ESC[?6c` 로 간다(2026-12-10 실측 · `tests/test_conpty_handshake_da1.py` 가 운다)."""
-        if not REPLY_TO_CHILD:
+        여기서 또 답하면 그것은 **두 번째 답**이라 자식에게 키 입력 `ESC[?6c` 로 간다(2026-12-10
+        실측) — 그래서 그 층은 답한 질의를 스트림에서 걷어 이 파서에 올리지 않는다(919 ·
+        `tests/test_conpty_handshake_da1.py`·`test_conpty_query_answers.py` 가 운다).
+
+        ★ **예외 — 질의를 넘기는 호스트**(pytmux-919 · `host_query=True` 는 `_reply_query` 만
+        싣는다): 번들 OpenConsole 1.24 는 시스템 conhost 와 달리 **자식의** DA1·DSR·CPR 을
+        스스로 답하지 않고 우리에게 넘긴다(2026-12-10 실측 — 안 답하면 앱이 시한까지 기다린다).
+        그 패널(pty 가 `forwards_queries is True` 라고 밝힌 것)에서는 그 셋만 답한다. 안전한
+        까닭: ① 호스트의 시작 핸드셰이크 질의는 의사콘솔 층이 답하고 **스트림에서 걷어 낸다**
+        (`conpty._ConPty._answer_handshake_da1`) — 파서에 올라오는 질의는 전부 자식의 것이다.
+        ② 시스템 conhost·pywinpty·원격(옛 pty-host) 패널은 그 표지가 없어 종전처럼 막힌다 —
+        스스로 답하는 호스트에 또 답하면 이중 답이 키 입력으로 샌다. ③ 그 밖의 답(kitty
+        `?u`·그림·XTWINOPS)은 재지 않았으니 Windows 에서는 그대로 막는다."""
+        if not REPLY_TO_CHILD and not (host_query and self._host_forwards_queries()):
             return
         pty = self.pty
         if pty is None or not data:

@@ -87,6 +87,13 @@ Claude 패널 무손상 스트리밍 검증이 §1.1② 해결 판정의 결정�
   (`model.REPLY_TO_CHILD`)는 그대로 둔다 — 거기서 또 답하면 두 번째 답이 자식의 키 입력이 된다.
   실측: 번들 helper 경로 코드페이지 437 → 65001 · 자식 첫 출력 ~3.0초 → ~0.08초 · 자식이 받은
   입력 0 바이트(상시 오라클 `tests/test_conpty_handshake_da1.py`).
+- **pytmux-919(2026-12-10) — 자식의 단말 질의**: 번들 1.24 는 시스템 conhost 와 달리 자식의
+  DA1·CPR·DSR(그리고 DA2·DA3·kitty `?u`·APC)을 스스로 답하지 않고 우리에게 넘긴다(시스템은
+  셋을 0.1ms 에 제 버퍼로 답하고 안 넘긴다). 그래서 번들 의사콘솔은 `forwards_queries` 를
+  밝히고, 패널 파서가 그 패널에서만 DA1·DSR·CPR 셋에 답한다(`model.Pane._reply_query`).
+  시작 핸드셰이크 질의는 위 층이 답한 뒤 **스트림에서 걷어** 파서가 두 번 답하지 않는다.
+  실측: 셋 다 한 번씩 · CPR 이 호스트 버퍼의 커서와 같다 · ~25ms(상시 오라클
+  `tests/test_conpty_query_answers.py`).
 
 설계 메모(전부 데몬과 동일한 detached 조건 실측):
 - 핸들 타입을 엄격히(`c_void_p`) 지정해 64비트 핸들 절단(흔한 ctypes×x64 함정)을 막는다.
@@ -580,6 +587,8 @@ _CP_UTF8 = 65001
 #      `^[[?6c` 에코 사고(그때 패널 파서가 늦게 답했다)와 같은 모양이다.
 #   ③ **번들 호스트일 때만** — 시스템 conhost 는 묻지 않으므로(출력 머리가 `ESC[?9001h`)
 #      엿보는 비용도 치르지 않는다.
+# ★ 그리고 답한 질의는 **스트림에서 걷는다**(pytmux-919) — 번들 패널은 파서가 자식의 질의에 답하므로
+#   (`forwards_queries`) 남겨 두면 파서가 두 번째로 답하고 그것이 셸의 키 입력이 된다(실측).
 # 답 글은 패널이 앱에게 하는 답(`Pane.DA1_PLAIN` = VT102)과 같다 — 호스트에게 다른 정체를
 # 말하지 않는다. 시한 안에 질의가 안 보이면 답하지 않는다(= 종전 동작: 호스트가 ~3초 뒤 스스로 간다).
 HANDSHAKE_DA1_QUERIES = (b"\x1b[c", b"\x1b[0c")
@@ -587,6 +596,18 @@ HANDSHAKE_DA1_REPLY = b"\x1b[?6c"
 HANDSHAKE_DA1_WAIT_S = 1.0
 # 이것이 보이면 호스트가 질의 없이 핸드셰이크를 지나간 것이다(번들 1.24 는 질의 **뒤에** 낸다).
 _HANDSHAKE_PAST = b"\x1b[?9001h"
+# 늦은 핸드셰이크 질의를 걷는 창의 상한(바이트 · 919). 핸드셰이크는 23바이트다.
+_HS_STRIP_MAX = 4096
+
+
+def _find_handshake_query(buf: bytes):
+    """buf 에서 가장 앞의 핸드셰이크 DA1 질의 (시작, 끝) — 없으면 None(pytmux-919)."""
+    best = None
+    for q in HANDSHAKE_DA1_QUERIES:
+        i = buf.find(q)
+        if i >= 0 and (best is None or i < best[0]):
+            best = (i, i + len(q))
+    return best
 
 
 def _pc_attach_spawn(hpc, cmdline: str):
@@ -828,6 +849,13 @@ class _ConPty:
     _head = b""
     handshake_da1 = None
     _handshake_pending = False
+    # 시한 안에 못 본 핸드셰이크 질의를 첫 read 들에서 걷어 낼 차례인가(919 · `_strip_handshake`).
+    _hs_strip = False
+    _hs_seen = 0
+    # 이 호스트가 **자식의** 단말 질의(DA1·DSR·CPR)를 스스로 답하지 않고 우리에게 넘기나(919).
+    # 번들 OpenConsole 1.24 만 그렇다(시스템 conhost 는 제 버퍼로 답한다 · 2026-12-10 실측).
+    # 패널 파서가 이 값으로 답을 연다(`model.Pane._host_forwards_queries`).
+    forwards_queries = False
 
     def __init__(self, cols: int, rows: int):
         if not IS_WINDOWS:
@@ -884,6 +912,7 @@ class _ConPty:
         # 출력 0 바이트 → helper attach 5ms 뒤 23바이트). 그래서 엿보기는 여기가 아니라 첫 클라를
         # 붙인 직후(코드페이지 helper 또는 셸) 한 번 한다 — `_answer_handshake_da1`.
         self._handshake_pending = CONPTY_DLL_SOURCE == "bundled"
+        self.forwards_queries = CONPTY_DLL_SOURCE == "bundled"
 
     def _answer_handshake_da1(self, wait_s: float = HANDSHAKE_DA1_WAIT_S) -> None:
         """호스트의 시작 DA1 질의에 답한다 — 조건 셋은 `HANDSHAKE_DA1_*` 머리 주석(pytmux-908).
@@ -893,7 +922,11 @@ class _ConPty:
         질의가 보이면 입력 파이프에 답을 한 번 쓴다. 이때 호스트는 그 답을 기다리느라 클라를
         아직 안 섬기고 있으므로 답은 핸드셰이크로 소비되고 클라에게 가지 않는다(실측 · 번들
         1.24). 읽은 바이트는 `_head` 에 모아 첫 `read()` 가 돌려준다 — 패널 파서는 종전과 같은
-        바이트(질의 포함)를 받고, 그 질의에는 여전히 답하지 않는다(`model.REPLY_TO_CHILD`)."""
+        바이트를 받되 **답한 질의는 걷어 낸다**(pytmux-919): 번들 패널에서는 파서가 자식의
+        질의에 답하므로(`model.Pane._reply_query`), 남겨 두면 그 질의에 두 번째로 답하고 그 답이
+        자식의 키 입력이 된다(2026-12-10 실측 — 자식이 `ESC[?6c` 를 받았다). 시한 안에 질의를
+        못 봤으면(`timeout`) 늦게 오는 그것도 첫 read 들에서 걷는다(`_strip_handshake` · 답은 안
+        한다 — 호스트가 언제 그만 기다릴지 모르므로 늦은 답은 셸의 타이핑이 될 수 있다)."""
         if not self._handshake_pending:
             return
         self._handshake_pending = False
@@ -911,9 +944,12 @@ class _ConPty:
                 if not _k32.ReadFile(self._read, buf, avail.value, ctypes.byref(n), None):
                     break
                 head += ctypes.string_at(buf, n.value)
-                if any(q in head for q in HANDSHAKE_DA1_QUERIES):
+                hit = _find_handshake_query(head)
+                if hit is not None:
                     self.write(HANDSHAKE_DA1_REPLY)
                     verdict = "answered"
+                    # 답한 질의는 호스트의 것이다 — 파서에 올리지 않는다(919 · 이중 답 막기).
+                    head = head[:hit[0]] + head[hit[1]:]
                     break
                 if _HANDSHAKE_PAST in head:
                     verdict = "not_asked"
@@ -924,6 +960,8 @@ class _ConPty:
             time.sleep(0.002)
         self._head = head
         self.handshake_da1 = verdict
+        # 못 본 채 시한이 지났으면 그 질의가 늦게 올 수 있다 — 첫 read 들이 걷는다(919).
+        self._hs_strip = verdict == "timeout"
 
     def ensure_utf8_codepage(self) -> None:
         """콘솔 코드페이지 UTF-8 강제를 이 의사콘솔에 **1회만** 시도한다(성패 무관
@@ -1039,7 +1077,7 @@ class _ConPty:
         if head:
             # 시작 핸드셰이크를 엿보며 먼저 읽어 둔 머리(pytmux-908) — 리더는 스레드 하나다.
             self._head = b""
-            return head
+            return self._strip_handshake(head) if self._hs_strip else head
         if not self._read:
             return b""
         buf = (ctypes.c_byte * maxlen)()
@@ -1049,7 +1087,29 @@ class _ConPty:
             return b""          # BROKEN_PIPE/HANDLE_EOF/ABORTED/0바이트 → EOF·종료
         # c_byte 는 부호 있음(128~255 가 음수 int) → bytes(buf[:n]) 는 ValueError.
         # string_at 으로 raw 바이트를 그대로 복사한다(멀티바이트 무손상의 핵심).
-        return ctypes.string_at(buf, n.value)
+        data = ctypes.string_at(buf, n.value)
+        return self._strip_handshake(data) if self._hs_strip else data
+
+    def _strip_handshake(self, data: bytes) -> bytes:
+        """시한 안에 못 본 호스트 핸드셰이크 질의를 걷어 낸다(pytmux-919 · `_hs_strip` 일 때만).
+
+        번들 1.24 는 핸드셰이크를 `ESC[1t ESC[c ESC[?1004h ESC[?9001h` 로 내고, 클라(셸)의
+        출력은 그 **뒤에만** 온다(답을 받거나 그만 기다린 뒤에 섬긴다). 그래서 `ESC[?9001h`
+        앞의 DA1 질의는 전부 호스트의 것이다 — 걷어 내고, 그것이 보이면(또는 질의 없이
+        지나가면) 걷기를 끝낸다. 답은 하지 않는다(`_answer_handshake_da1` 끝 주석).
+        ⚠ 질의가 두 read 에 갈려 오면 못 걷는다 — 호스트는 핸드셰이크를 한 번에 쓴다(23바이트 ·
+        908 실측). 걷기는 `_HS_STRIP_MAX` 바이트를 지나면 무조건 끝난다."""
+        past = data.find(_HANDSHAKE_PAST)
+        seen = self._hs_seen = self._hs_seen + len(data)
+        if past >= 0 or seen >= _HS_STRIP_MAX:
+            self._hs_strip = False
+        cut = past if past >= 0 else len(data)
+        pre = data[:cut]
+        hit = _find_handshake_query(pre)
+        if hit is not None:
+            self._hs_strip = False          # 호스트는 한 번만 묻는다
+            return data[:hit[0]] + data[hit[1]:]
+        return data
 
     def write(self, data: bytes) -> int:
         """동기 블로킹 write(§1.1③ — 디코드/재인코드 없음). 쓴 바이트 수 반환.

@@ -139,6 +139,10 @@ class PtyProcess:
     """백엔드 공통 표면. 구체 구현은 `_UnixPty`/`_WinPty`."""
 
     pid: int = -1
+    # 이 pty 의 호스트가 자식의 단말 질의(DA1·DSR·CPR)를 **스스로 답하지 않고 넘기나**
+    # (pytmux-919). True 면 패널 파서가 그 셋에 답한다(`model.Pane._host_forwards_queries` —
+    # Windows 에서 그 밖의 pty 는 답이 막혀 있다). 기본 False — 아는 백엔드만 밝힌다.
+    forwards_queries = False
 
     def start_reader(self, loop, on_data: OnData, on_eof: OnEof) -> None:
         raise NotImplementedError
@@ -1082,6 +1086,12 @@ class _OwnedConPty(PtyProcess):
         cp = self._cp
         if cp is not None:
             cp.terminate()   # Windows 엔 graceful/force 구분이 없음
+
+    @property
+    def forwards_queries(self) -> bool:
+        """의사 콘솔이 밝힌 값(번들 OpenConsole = True · `conpty._ConPty.forwards_queries`)."""
+        cp = self._cp
+        return cp is not None and getattr(cp, "forwards_queries", False) is True
 
     def _tree_cp(self):
         """tree 닫기에 쓸 의사 콘솔 — 살아 있는 것, 없으면 셸이 스스로 끝난 해체가 Job

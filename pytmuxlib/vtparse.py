@@ -681,6 +681,11 @@ class VTTokenizer:
         # 머리값만 쓴다(pytmux-909 · `_csi_int_params`).
         params = _csi_int_params(raw) if raw else [0]
 
+        if final == "c" and priv in (">", "="):
+            # DA2(`CSI > c`)·DA3(`CSI = c`)는 **DA1 이 아니다** — 종전에는 마커가 `?` 만 실려
+            # DA1 핸들러로 떨어져 `ESC[?6c` 로 오답했다. 우리는 그 둘의 정체를 말하지 않는다
+            # (답 없음 = 앱의 시한 폴백). 번들 OpenConsole 은 그 둘도 넘긴다(pytmux-919 실측).
+            return
         if final == "t" and not priv:
             # XTWINOPS(pytmux-793 S2) — 창 조작은 안 하고 크기 질의만 훅이 답한다.
             if self.winop_hook is not None:

@@ -344,7 +344,8 @@ class PtyHost:
                 "prev_owner_alive": prev_alive,
                 "panes": [{"pane": pe.pane_id, "pid": pe.pid,
                            "cols": pe.cols, "rows": pe.rows, "alive": pe.alive,
-                           "tree": self._pty_tree_capable(pe.pty)}
+                           "tree": self._pty_tree_capable(pe.pty),
+                           "fwdq": self._pty_forwards_queries(pe.pty)}
                           for pe in self.panes.values()]
                 # ★ 만드는 중인 패널도 싣는다(718 리뷰). 빠지면 재시작한 서버가 그 id 를
                 #   다시 발급하고(host 는 중복 spawn 으로 버린다 → 새 패널이 옛 셸에 붙는다),
@@ -409,6 +410,8 @@ class PtyHost:
             msg = {"op": "spawned", "pane": pane_id, "pid": pe.pid if pe else -1}
             if pe is not None and self._pty_tree_capable(pe.pty):
                 msg["tree"] = True          # 지원할 때만 싣는다(없으면 False — 옛 모양과 동일)
+            if pe is not None and self._pty_forwards_queries(pe.pty):
+                msg["fwdq"] = True          # 질의를 넘기는 호스트(919) — 없으면 서버는 안 답한다
             await proto.write_frame(w, proto.encode_json(msg))
 
     async def _spawn_and_reply(self, msg: dict, pane_id: int) -> None:
@@ -645,6 +648,12 @@ class PtyHost:
             return
         with contextlib.suppress(OSError):
             (pe.pty.kill if how == "kill" else pe.pty.terminate)()
+
+    @staticmethod
+    def _pty_forwards_queries(pty) -> bool:
+        """이 패널의 ConPTY 호스트가 자식의 단말 질의를 넘기나(pytmux-919 · 번들 OpenConsole).
+        서버가 그 패널의 DA1·DSR·CPR 에 답할지를 이 값으로 정한다 — 모르면 False(= 안 답한다)."""
+        return getattr(pty, "forwards_queries", False) is True
 
     @staticmethod
     def _pty_tree_capable(pty) -> bool:

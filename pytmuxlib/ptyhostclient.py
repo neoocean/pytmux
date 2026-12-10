@@ -55,6 +55,8 @@ class PtyHostClient:
         self._on_lost = None                     # 연결 끊김 콜백(P5/P6 재연결)
         self.host_caps: set[str] = set()         # host 가 알린 능력(pytmux-727)
         self._tree_pane: dict[int, bool] = {}    # pane -> host 가 알린 tree 지원
+        # pane -> host 가 알린 «호스트가 단말 질의를 넘긴다»(pytmux-919 · 옛 host 는 안 싣는다 = False)
+        self._fwdq_pane: dict[int, bool] = {}
         self._endpoint = None
         # 서버가 알림용으로 거는 콜백: on_tree_closed(pane_id, ok)  (ok: True/False/None)
         self.on_tree_closed = None
@@ -171,6 +173,7 @@ class PtyHostClient:
             pane = int(msg["pane"])
             self._exit_before_tree.discard(pane)
             self._tree_pane[pane] = bool(msg.get("tree", False))
+            self._fwdq_pane[pane] = msg.get("fwdq") is True
             self._pid[pane] = int(msg.get("pid", -1))
             self._alive.add(pane)
         elif op == "exit":
@@ -201,6 +204,7 @@ class PtyHostClient:
                 if pane >= 0:
                     self._pid[pane] = int(p.get("pid", -1))
                     self._tree_pane[pane] = bool(p.get("tree", False))
+                    self._fwdq_pane[pane] = p.get("fwdq") is True
                     if p.get("alive"):
                         self._alive.add(pane)
             for fut in self._list_waiters:
@@ -454,6 +458,12 @@ class _RemotePtyProcess(pty_backend.PtyProcess):
         """host 가 tree 능력을 알렸고 이 패널도 tree 를 지원할 때만 True(옛 host = False)."""
         c = self.client
         return "tree" in c.host_caps and bool(c._tree_pane.get(self.pane_id, False))
+
+    @property
+    def forwards_queries(self) -> bool:
+        """host 가 이 패널을 «질의를 넘기는 호스트»(번들 OpenConsole)로 알렸나(pytmux-919).
+        `spawned` 전·옛 host 는 False — 모르면 답하지 않는다(종전 동작)."""
+        return self.client._fwdq_pane.get(self.pane_id) is True
 
     def reap(self, *, block: bool = False):
         # host 가 exit 프레임으로 푸시한 종료상태. 폴링/블로킹 불필요(없으면 None).
