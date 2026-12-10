@@ -19532,3 +19532,30 @@ fn the_f10_bar_starts_right_of_the_mac_traffic_lights() {
     assert!(other < titlebar::reserved_width_for(0), "버튼이 오른쪽인데 왼쪽을 비웠다: {other}");
 }
 
+// ── pytmux-912 · 맥 Ctrl+Tab 이 앱에 닿는다 ─────────────────────────────────────
+//
+// AppKit 은 Ctrl+Tab 을 키 대응(`performKeyEquivalent:`)으로만 보내고 `keyDown:` 에는 안 준다.
+// 상류 `window.m` 은 바인딩이 없는 키를 super 로 넘겨, 그 키가 사라졌다(맥 실기 pytmux-907).
+// 그 ObjC 는 맥에서만 컴파일되므로 **상류 소스의 글**을 잰다(재임포트 오라클 · PROVENANCE §1).
+#[test]
+fn mac_window_routes_ctrl_tab_to_the_app_before_appkit_eats_it() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../warpui/src/platform/mac/objc/window.m");
+    let src = std::fs::read_to_string(path).expect("window.m 을 못 읽었다").replace("\r\n", "\n");
+    let body = src
+        .split("- (BOOL)performKeyEquivalent:(NSEvent *)event {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}\n").next())
+        .expect("performKeyEquivalent: 몸을 못 찾았다");
+    let hook = body
+        .find("if ([event keyCode] == 48 && ([event modifierFlags] & NSEventModifierFlagControl)) {")
+        .expect("Ctrl+Tab 갈래가 없다 — PROVENANCE §1 pytmux-912 를 다시 적용할 것");
+    let after = &body[hook..];
+    let call = after.find("[self.contentView keyDownImpl:event]").expect("Ctrl+Tab 을 앱에 안 준다");
+    assert!(after[..call].lines().count() <= 2, "Ctrl+Tab 갈래 몸이 keyDownImpl 이 아니다");
+    // 바인딩 판정(`keystrokeIsAssigned`)보다 **앞**이어야 한다 — 뒤면 super 가 먼저 먹는다.
+    let assigned = body.find("warp_app_has_binding_for_keystroke").expect("상류 판정이 사라졌다");
+    assert!(hook < assigned, "Ctrl+Tab 갈래가 바인딩 판정 뒤에 있다");
+    // 앱 쪽에서 그 키가 스위처가 되는 것은 그대로다(Windows 와 같은 함수).
+    assert_eq!(SessionView::tab_switch_chord(&ks("tab", true, false, false)), Some(true));
+    assert_eq!(SessionView::tab_switch_chord(&ks("tab", true, false, true)), Some(false));
+}

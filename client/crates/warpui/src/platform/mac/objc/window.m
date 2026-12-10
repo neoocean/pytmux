@@ -551,6 +551,15 @@ void init_warp_nswindow(NSWindow<WarpWindowProtocol> *window, bool testMode, boo
             return [super performKeyEquivalent:event];
         }
 
+        // pytmux 추가(PROVENANCE §1 · pytmux-912): Ctrl+Tab · Ctrl+Shift+Tab 은 AppKit 이 키 대응
+        // (key view 순환)으로만 보내 keyDown: 까지 안 온다 — 바인딩이 없다고 super 로 넘기면
+        // 그 키가 사라져 탭 스위처가 안 열렸다(맥 실기 pytmux-907). 앱에 먼저 준다. 48 = kVK_Tab.
+        if ([event keyCode] == 48 && ([event modifierFlags] & NSEventModifierFlagControl)) {
+            if ([self.contentView keyDownImpl:event]) {
+                return YES;
+            }
+        }
+
         NSApplication *application = [NSApplication sharedApplication];
 
         // If we are recording a keystroke for an EditableBinding.
