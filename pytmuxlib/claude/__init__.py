@@ -679,11 +679,26 @@ def visible_lines(server, pane) -> list:
     ⛔ `render` 를 부르지 않는다 — 그 함수는 `_last_top`·행 캐시·`screen.dirty` 를 바꾼다
     (flush 의 빠른 경로가 그 dirty 를 먹는다). 창은 부수효과 없는 `viewport_window` 로
     고른다."""
+    # ★ **같은 화면이면 다시 훑지 않는다**(pytmux-901). 이 함수는 flush 틱마다 **클라마다**
+    #   Claude 패널마다 불린다(`plugin_triggers` · 클릭존은 주기를 안 탄다). 200x50 이면 한 번에
+    #   1만 셀을 훑어 ~1.8 ms 였다 — 실측: 유휴 Claude 패널 하나 · 클라 하나에 틱 본문의 거의
+    #   전부. 열쇠는 화면 글이 바뀔 수 있는 것 전부다: 출력 차례(`_feed_seq` — feed 마다 오른다)
+    #   · 화면 객체 · 크기 · 스크롤 · 스크롤백 길이(clear-history) · 대체 화면. `server._pane_text_lines`
+    #   (S5) 와 같은 규율이다.
+    screen = pane.screen
+    h = getattr(screen, "history", None)
+    key = (id(screen), getattr(pane, "_feed_seq", 0), pane.scroll, screen.columns,
+           screen.lines, len(h.top) if h is not None else 0, pane.alt_active)
+    cached = getattr(pane, "_vis_lines_cache", None)
+    if cached is not None and cached[0] == key:
+        return cached[1]
     window, _start = pane.viewport_window()
-    cols = pane.screen.columns
+    cols = screen.columns
     # 종전에는 레지스트리에 행 필터(`server_filter_rows`)를 내는 기능이 있으면 그것을 지났다 —
     # 그런 기능은 0 이라 그 갈래는 늘 꺼져 있었다(pytmux-812 S13 에서 걷었다).
-    return ["".join(line[x].data for x in range(cols)) for line in window]
+    out = ["".join(line[x].data for x in range(cols)) for line in window]
+    pane._vis_lines_cache = (key, out)
+    return out
 
 
 def saver_display(app, key):
@@ -1359,6 +1374,32 @@ def server_scan(server, sess, win):
     return changed
 
 
+def server_wants_tick(server, sess) -> bool:
+    """이 세션에 **30Hz 틱이 있어야 도는 일**이 남았나(pytmux-901 · flush 루프 주차 판정).
+
+    스캔의 안정 판정·트랜스크립트 꼬리·프롬프트 닻·종료 예약·프롬프트 직접 선택은 화면이
+    조용해도 **틱 수나 시각으로** 돈다. 그런 것이 하나라도 걸린 패널이 있으면 True 다 — 그러면
+    flush 루프는 종전대로 30Hz 로 돌고, 이 기능의 시간 전제(`_DONE_IDLE_FRAMES`·`_XC_TAIL_FRAMES`
+    · `clienttail.TAIL_FRAMES` 등)는 그대로다. Claude 를 한 번도 안 띄운 셸 패널만 False 다.
+
+    ⛔ 보수적으로 센다 — 빠뜨린 항은 «그 표시가 안전판 시한(`serverio.IDLE_PARK_MAX`)만큼
+    늦는다» 로 나타난다. 새로 프레임/시각으로 도는 상태를 더하면 여기에도 더한다."""
+    for t in sess.tabs:
+        for p in t.window.panes():
+            if (p._claude or p._hdr_claude or p._fmt_unknown
+                    or p._busy_exit_miss > 0
+                    or getattr(p, "_exit_token_pending", 0) > 0
+                    or p._claude_model_cand is not None
+                    or getattr(p, "_xc_resolving", False)
+                    or getattr(p, "_xc_reading", False)
+                    or getattr(p, "_xb_until", 0.0)):
+                return True
+            st = getattr(p, "_psel", None)
+            if st is not None and (st.anchor is not None or st.wait is not None or st.queue):
+                return True
+    return False
+
+
 def server_status(server, sess, win, msg, full):
     """status 메시지에 Claude 필드를 in-place 로 채운다(serverio._status_msg 에서
     이전). 코어가 만든 windows[] 항목에 탭 집계(claude)를 덧붙이고, 패널별 항목·
@@ -1494,6 +1535,15 @@ def claude_tail(server, pane, force=False):
     것과 의미가 어긋나는 순간 **같은 대화가 탭에 따라 달라 보인다**(clienttail
     모듈 주석 · 설계문서 §7 P5 의 비용 재측정).
     """
+    # ⛔ **Claude 패널이 아니면 들여다보지 않는다**(pytmux-901). 종전에는 `claude` 를 광고한
+    #   클라(GUI)가 붙으면 **모든** 패널이 15틱마다 경로 해석에 들어갔고, 못 찾은 패널은
+    #   `_xc_resolve_n = 4` 라 약 2초마다 executor 로 후손 프로세스 탐색(Windows = 프로세스
+    #   표 조회 · 자식 프로세스 생성)을 다시 돌렸다 — 실측: 셸 16개 · 유휴 · GUI 하나에 서버
+    #   CPU 8.3%(틱 본문은 0.6%). 트랜스크립트 경로는 `_hdr_claude` 가 내려갈 때 어차피 비우므로
+    #   (`_scan_claude`) 그 바깥에서 찾는 것은 뜻이 없다. 카운터도 안 건드린다 — Claude 가 뜨는
+    #   첫 틱에 `due` 가 곧바로 참이라 첫 꼬리가 늦지 않는다.
+    if not (pane._claude or pane._hdr_claude or pane._fmt_unknown):
+        return None
     if not clienttail.due(pane, force):
         return None
     try:

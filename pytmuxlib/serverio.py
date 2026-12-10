@@ -182,6 +182,81 @@ def _scr_field(scroll):
     return {"scr": scroll} if scroll else {}
 
 
+# 유휴 틱 주차(pytmux-901 · 시나리오 `pytmux/server-latency-throughput-scenario-2026-12-09` M4).
+# 실측(Windows · 격리 서버 · 셸만 · 출력 없음): flush 루프는 할 일이 없어도 초당 29회 깨서 틱
+# 본문 한 번에 100~190 µs 를 썼다(그동안 render·serialize·write 는 0회). 그래서 «다음 틱이 할 일이
+# 없다» 가 증명되면(`_flush_idle`) 루프를 **세운다** — 30Hz 타이머 대신 깨우개(`_FlushWaker`)만
+# 기다린다. 깨우는 것: PTY 바이트(`_ingest_slice`) · 클라의 ping 아닌 메시지 · 붙음/떨어짐 · 킥.
+# ⛔ 깨운 뒤에도 **박자는 종전 그대로다** — 깨움은 «일이 생겼다» 일 뿐이라 그 다음 틱은 정확히 한
+# interval 뒤에 돈다(킥은 종전대로 곧바로). 그래서 첫 출력이 나가는 시각의 상한(한 interval)과
+# 프레임 수로 세는 디바운스의 시간 전제는 안 바뀐다.
+# `IDLE_PARK_MAX` 는 **안전판**이다: 깨우개를 안 지나고 상태를 바꾸는 길(지금 모르는 것)이 있어도
+# 그 표시는 이 시간 안에 나간다. 이 상자에서 유휴 깨움은 초당 29 → 2 회가 된다.
+IDLE_PARK = True
+IDLE_PARK_MAX = 0.5
+# 같은 틱 · 같은 패널 render 의 screen 프레임을 **바이트가 같은 클라끼리** 한 번만 인코딩한다
+# (pytmux-901 · `_screen_frame` 의 `share`). 끄면 종전대로 클라마다 `frame_msg` 다 — 대조 시험이
+# 두 값의 바이트를 견준다.
+SHARE_FRAMES = True
+
+
+class _FlushWaker:
+    """flush 루프의 깨우개 — 종전 `asyncio.Event` + `asyncio.wait_for` 를 대신한다(pytmux-901).
+
+    두 가지를 한다. ① **틱마다 태스크·취소·예외를 만들지 않는다** — `wait_for` 는 시간 초과마다
+    현재 태스크를 취소해 `CancelledError`→`TimeoutError` 를 던지고 잡는다(유휴 틱은 전부 그
+    길이다). 여기서는 퓨처 하나와 타이머 핸들 하나다. ② **주차**(`parked`) 중에는 `poke()` 도
+    깨운다 — 주차하지 않았을 때의 `poke()` 는 표식만 남기고 박자를 안 건드린다(폭주 중 데이터가
+    30Hz 틱을 앞당기면 안 된다 · 킥만 앞당긴다).
+
+    `is_set`·`set`·`clear` 는 `asyncio.Event` 와 같은 얼굴이다 — `_kick_flush` 가 그대로 쓴다."""
+    __slots__ = ("_loop", "_fut", "_kick", "_poke", "parked")
+
+    def __init__(self, loop):
+        self._loop = loop
+        self._fut = None
+        self._kick = False
+        self._poke = False
+        self.parked = False
+
+    def is_set(self) -> bool:
+        return self._kick
+
+    def set(self) -> None:
+        """킥 — 기다리는 중이면 곧바로 깨운다(주차 중이어도)."""
+        self._kick = True
+        self._resolve("kick")
+
+    def clear(self) -> None:
+        self._kick = False
+        self._poke = False
+
+    def poke(self) -> None:
+        """«할 일이 생겼다» — 주차 중일 때만 깨운다."""
+        self._poke = True
+        if self.parked:
+            self._resolve("poke")
+
+    def _resolve(self, why: str) -> None:
+        f = self._fut
+        if f is not None and not f.done():
+            f.set_result(why)
+
+    async def wait(self, timeout: float) -> str:
+        """`"kick"` · `"poke"`(주차 중에만) · `"tick"`(시간이 됐다) 중 하나."""
+        if self._kick:
+            return "kick"
+        if self.parked and self._poke:
+            return "poke"
+        f = self._fut = self._loop.create_future()
+        h = self._loop.call_later(timeout, self._resolve, "tick")
+        try:
+            return await f
+        finally:
+            h.cancel()
+            self._fut = None
+
+
 class ServerIOMixin:
     #: 돌고 있는 «떼어 놓은» 태스크들. ⛔ **이 집합이 있어야 하는 이유**(pytmux-410):
     #: `asyncio.create_task(...)` 의 반환값을 아무도 안 들면 이벤트 루프는 그 태스크를
@@ -871,7 +946,8 @@ class ServerIOMixin:
     _DELTA_MAX_RATIO = 0.7   # 바뀐 행이 이 비율 초과면 full screen 으로 폴백
 
     def _screen_frame(self, client, pane_id, rows, cursor, wrap=None, top=None,
-                      scroll=0, alt=None, *, pane=None, full=False, with_cursor=False):
+                      scroll=0, alt=None, *, pane=None, full=False, with_cursor=False,
+                      share=None):
         """이 클라에 보낼 screen 프레임 bytes(B2). 직전 전송(_sent_rows) 대비 바뀐 행이
         적으면 screen-delta(바뀐 [y, segs] 목록), 아니면(행 수 변동·최초·임계 초과)
         full screen. full 재동기는 dict 를 받고, 송신 뒤에 델타 기준을 갱신한다.
@@ -964,31 +1040,55 @@ class ServerIOMixin:
                 return msg if full else self._perf.frame(msg)
 
         fields = {**_scr_field(scroll), **switch_fields}
-        if not full:
-            prev = client._sent_rows.get(pane_id)
-            client._sent_rows[pane_id] = rows
-            # pytmux-695: 대체 화면 여부(`alt`)는 full 에는 늘 싣고, 델타에는 **바뀐 때만** 싣는다
-            # — 두 클라 모두 칸이 없는 델타는 직전 값을 유지한다(프레임마다 싣는 대역폭을 아낀다).
+        if full:
             if alt is not None:
-                alt = bool(alt)
-            sent_alt = client.__dict__.setdefault("_sent_alt", {})
-            alt_changed = alt is not None and sent_alt.get(pane_id) is not alt
-            if alt is not None:
-                sent_alt[pane_id] = alt
-            if prev is not None and len(prev) == len(rows):
-                changed = [[y, rows[y]] for y in range(len(rows))
-                           if rows[y] != prev[y]]
-                if len(changed) <= len(rows) * self._DELTA_MAX_RATIO:
-                    if alt_changed:
-                        fields["alt"] = alt
-                    return self._perf.frame({"t": "screen-delta", "pane": pane_id,
-                                             "rows": changed, "cursor": cursor,
-                                             "wrap": wrap or [], "top": top or 0, **fields})
+                fields["alt"] = bool(alt)
+            return {"t": "screen", "pane": pane_id, "rows": rows, "cursor": cursor,
+                    "wrap": wrap or [], "top": top or 0, **fields}
+        prev = client._sent_rows.get(pane_id)
+        client._sent_rows[pane_id] = rows
+        # pytmux-695: 대체 화면 여부(`alt`)는 full 에는 늘 싣고, 델타에는 **바뀐 때만** 싣는다
+        # — 두 클라 모두 칸이 없는 델타는 직전 값을 유지한다(프레임마다 싣는 대역폭을 아낀다).
         if alt is not None:
-            fields["alt"] = bool(alt)
-        msg = {"t": "screen", "pane": pane_id, "rows": rows, "cursor": cursor,
-               "wrap": wrap or [], "top": top or 0, **fields}
-        return msg if full else self._perf.frame(msg)
+            alt = bool(alt)
+        sent_alt = client.__dict__.setdefault("_sent_alt", {})
+        alt_changed = alt is not None and sent_alt.get(pane_id) is not alt
+        if alt is not None:
+            sent_alt[pane_id] = alt
+        # ★ **클라 사이 인코딩 공유**(pytmux-901 · 시나리오 후보 H). 한 틱의 한 패널 render 는
+        #   클라마다 같은 `rows`·`cursor`·`wrap`·`top`·`scroll` 을 넘긴다. 그러면 이 프레임의
+        #   바이트를 가르는 **클라별 재료**는 셋뿐이다: ⓐ 직전에 보낸 행(`prev` — 델타의 기준 ·
+        #   없으면 full) ⓑ `alt` 를 이번에 싣나(`alt_changed`) ⓒ 탭 전환 증거(`switch` — 있으면
+        #   공유 안 함). 접힌 클라는 위 갈래에서 이미 제 것을 만들고 돌아갔다. 그래서 ⓐ 를 **객체
+        #   동일성**으로(같은 render 결과를 받은 클라끼리는 `prev` 가 같은 리스트다), ⓑ 를 값으로
+        #   열쇠에 넣으면 같은 열쇠 = 같은 바이트다. 기준 객체는 항목에 함께 쥐어(`is` 대조) 그 사이
+        #   해제돼 같은 id 를 다른 객체가 받아도 섞이지 않는다.
+        #   `share` 는 호출부(flush 틱)가 패널 render 하나마다 새로 만든다 — 틱을 넘지 않는다.
+        skey = None
+        if share is not None and not switch_fields:
+            skey = (id(prev) if prev is not None else None, alt_changed)
+            hit = share.get(skey)
+            if hit is not None and hit[0] is prev:
+                return hit[1]
+        out = None
+        if prev is not None and len(prev) == len(rows):
+            changed = [[y, rows[y]] for y in range(len(rows))
+                       if rows[y] != prev[y]]
+            if len(changed) <= len(rows) * self._DELTA_MAX_RATIO:
+                if alt_changed:
+                    fields["alt"] = alt
+                out = self._perf.frame({"t": "screen-delta", "pane": pane_id,
+                                        "rows": changed, "cursor": cursor,
+                                        "wrap": wrap or [], "top": top or 0, **fields})
+        if out is None:
+            if alt is not None:
+                fields["alt"] = alt
+            out = self._perf.frame({"t": "screen", "pane": pane_id, "rows": rows,
+                                    "cursor": cursor, "wrap": wrap or [], "top": top or 0,
+                                    **fields})
+        if skey is not None:
+            share[skey] = (prev, out)
+        return out
 
     def _append_blocks_frames(self, frames_by_client, clients, pane):
         """블록이 바뀌었으면 **광고한 클라에게만** 보낸다(§10-11 P4).
@@ -1465,26 +1565,83 @@ class ServerIOMixin:
         finally:
             _hires_timer(False)
 
+    def _poke_flush(self) -> None:
+        """주차한 flush 루프를 깨운다(pytmux-901 · `_FlushWaker.poke`). 루프가 없으면 무동작."""
+        ev = getattr(self, "_flush_kick", None)
+        if ev is not None and ev.__class__ is _FlushWaker:
+            ev.poke()
+
+    def _flush_idle(self) -> bool:
+        """다음 30Hz 틱이 **할 일이 없다**가 증명되나(pytmux-901 · 주차 판정).
+
+        보수적으로 센다 — 하나라도 걸리면 종전대로 30Hz 다. 시간으로 도는 일이나 프레임 수로
+        세는 디바운스가 걸린 것은 전부 «할 일 있음» 이다:
+          · 붙은 클라가 있는 세션의 **보이는 패널**(활성 창 · 라이브 팝업)이 dirty 거나 드레인 중
+            (동기화 출력으로 미뤄 둔 패널도 dirty 다 — 시한이 시간으로 풀린다)
+          · 뒷탭 패널의 활동·벨 표식(틱이 걷는다)
+          · 탭 미리보기 구독(0.25초 주기) · 원격 보기 · 켜 둔 오버레이(시계의 1초)
+          · 기능이 틱을 원한다(`featurecalls_io.server_wants_tick` — Claude 패널 · 예약·선택 타이머)
+          · kitty 애니메이션 시계가 걸려 있다 · 킥이 예약돼 있다"""
+        if getattr(self, "_kick_timer", None) is not None:
+            return False
+        anim = getattr(self, "_gfx_anim", None)
+        if anim is not None and anim.armed:
+            return False
+        live = set()
+        for c in self.clients:
+            if c.remote_view or c.preview_wid is not None:
+                return False
+            if (c.plugin_state or {}).get("overlays"):
+                return False
+            if c.session is not None:
+                live.add(id(c.session))
+        for sess in list(self.sessions.values()):
+            if id(sess) not in live:
+                continue                     # 틱이 그 세션을 아예 안 본다
+            win = sess.active_window
+            shown = {id(p) for p in win.panes()} if win else set()
+            pu = sess.popup
+            if pu and pu.get("pane") is not None:
+                shown.add(id(pu["pane"]))
+            for p in self._clipboard_panes(sess):
+                if p._feed_task is not None or p._activity or p._bell:
+                    return False
+                if p.dirty and id(p) in shown:
+                    return False
+            if featurecalls_io.server_wants_tick(self, sess):
+                return False
+        return True
+
     async def _flush_ticks(self):
         interval = 1.0 / FLUSH_HZ
         # 틱(하한 박자)과 킥(입력 빠른 길) 둘 다 같은 본문을 지난다. 킥은 틱을 앞당길
         # 뿐이라, 킥 뒤의 다음 틱은 다시 한 interval 뒤다(빈도 상한 = 킥 + 30Hz).
-        self._flush_kick = kick = asyncio.Event()
+        self._flush_kick = kick = _FlushWaker(asyncio.get_running_loop())
         self._kick_timer = None
         self._last_flush_at = 0.0
         perf = self._perf
         while self.running:
             waited = _pc()
-            try:
-                await asyncio.wait_for(kick.wait(), interval)
-                kicked = True
-            except asyncio.TimeoutError:
-                kicked = False
+            parked = kick.parked
+            if parked:
+                # 주차(pytmux-901 · `_flush_idle`): 깨우개만 기다린다. 깨움(poke)은 «일이
+                # 생겼다» 라 박자를 다시 세운다 — 그 다음 틱은 한 interval 뒤다(첫 출력의 상한이
+                # 종전과 같다). 킥은 종전대로 곧바로, 안전판 시한이 차면 틱 한 번.
+                why = await kick.wait(IDLE_PARK_MAX)
+                kick.parked = False
+                if why == "poke":
+                    waited = _pc()
+                    parked = False
+                    why = await kick.wait(interval)
+            else:
+                why = await kick.wait(interval)
+            kicked = why == "kick"
             kick.clear()
             # 단계별 계측(pytmux-898): 시간 초과로 깬 틱은 «예정보다 얼마나 늦게 깼나» 가 곧
             # 이벤트 루프 지연이다(별도 타이머 없이 — 깨우기를 하나 더 늘리지 않는다).
+            # 주차의 안전판 시한으로 깬 것은 박자가 아니라 뺀다.
             woke = _pc()
-            if not kicked:
+            if why == "tick" and not parked:
                 perf.loop_lag(woke - waited - interval)
             wrote = perf.write.total
             self._last_flush_at = time.perf_counter()    # 킥 간격의 기준(`_kick_flush` ☠)
@@ -1530,6 +1687,7 @@ class ServerIOMixin:
                     rows, cursor = p.render(p is win.active_pane)
                     perf.render.add(_pc() - t0)
                     p.dirty = False
+                    share = {} if SHARE_FRAMES else None   # 클라 사이 인코딩 공유(pytmux-901)
                     for c in clients:
                         if c.remote_view:   # §1.7 원격 보기 중 — 로컬 화면 미전송
                             continue
@@ -1538,7 +1696,8 @@ class ServerIOMixin:
                         sf = self._screen_frame(c, p.id, rows, cursor,
                                                 p._last_wrap, p._last_top,
                                                 p.scroll, alt=p.alt_active, pane=p,
-                                                with_cursor=p is win.active_pane)
+                                                with_cursor=p is win.active_pane,
+                                                share=share)
                         perf.serialize.add(_pc() - t0)
                         frames_by_client[c].append(sf)
                     self._append_blocks_frames(frames_by_client, clients, p)
@@ -1579,13 +1738,15 @@ class ServerIOMixin:
                     rows, cursor = pp.render(True)
                     perf.render.add(_pc() - t0)
                     pp.dirty = False
+                    share = {} if SHARE_FRAMES else None   # pytmux-901
                     for c in clients:
                         if c.remote_view:   # §1.7
                             continue
                         screen_indices[c].add(len(frames_by_client[c]))
                         t0 = _pc()
                         sf = self._screen_frame(c, pp.id, rows, cursor, pp._last_wrap,
-                                                pp._last_top, pp.scroll, pane=pp, with_cursor=True)
+                                                pp._last_top, pp.scroll, pane=pp, with_cursor=True,
+                                                share=share)
                         perf.serialize.add(_pc() - t0)
                         frames_by_client[c].append(sf)
                 # 팝업 패널의 그림 배치도(pytmux-793 S2) — 트리 패널과 같이 dirty 밖이고, 화면 프레임
@@ -1661,6 +1822,14 @@ class ServerIOMixin:
             # 동안 도는 feed 가 두 칸에 겹쳐 세이지 않게(`serverperf` 머리말).
             (perf.flush_kick if kicked else perf.flush_tick).add(
                 _pc() - woke - (perf.write.total - wrote))
+            # 다음 틱이 할 일이 없으면 세운다(pytmux-901). 판정이 터져도 루프는 안 죽는다 —
+            # 그때는 종전대로 30Hz 다.
+            if IDLE_PARK:
+                try:
+                    kick.parked = self._flush_idle()
+                except Exception:
+                    self._log_error("flush_idle")
+                    kick.parked = False
 
     def _tab_preview_update(self, c, sess):
         if c.preview_wid is None or c.session is not sess:
@@ -2425,6 +2594,7 @@ class ServerIOMixin:
             client.session = self.get_or_create_session(
                 first.get("session"), client.cols, client.rows)
             self.clients.append(client)
+            self._poke_flush()     # 붙음 — 주차한 flush 루프를 깨운다(pytmux-901)
             # 새 클라이언트가 붙으면 공유 크기가 바뀔 수 있어 같은 세션 전체를 갱신.
             # 한 클라의 _send_full 실패가 새 attach 를 죽이지 않게 개별 가드한다.
             for c in [x for x in self.clients if x.session is client.session]:
@@ -2454,6 +2624,10 @@ class ServerIOMixin:
                     mt = msg.get("t")
                     # 死-클라 회수용 생존 신호: 어떤 메시지든 받았으면 살아 있다.
                     client.last_seen = time.monotonic()
+                    # ping 아닌 메시지는 상태를 바꿀 수 있다 — 주차한 flush 루프를 깨운다
+                    # (pytmux-901). ping 은 깨우지 않는다(클라마다 0.5초 주기라 주차가 무의미해진다).
+                    if mt != "ping":
+                        self._poke_flush()
                     if mt == "ping":
                         # 네트워크 응답성 측정(§10): 클라가 RTT 를 재도록 즉시 echo.
                         client.ever_pinged = True   # ping 켜진 클라 — 회수 후보 자격
@@ -2555,6 +2729,7 @@ class ServerIOMixin:
             featurecalls_io.claude_exact_forget(self, client)
             if client in self.clients:
                 self.clients.remove(client)
+            self._poke_flush()     # 떨어짐 — 공유 크기가 바뀌어 패널이 dirty 일 수 있다(pytmux-901)
             try:
                 writer.close()
             except (OSError, ConnectionError):

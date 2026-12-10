@@ -51,6 +51,15 @@ def server_scan(server, sess, win) -> bool:
     return changed
 
 
+def server_wants_tick(server, sess) -> bool:
+    """기능이 이 세션에 30Hz 틱을 원하나(pytmux-901 · flush 루프 주차 판정). 원하는 기능이
+    하나라도 있으면 True — 주차하지 않는다. 지금은 Claude(스캔 디바운스·트랜스크립트·예약
+    타이머)뿐이다: exitbang 예약(`_xb_until`)·프롬프트 직접 선택(`_psel`)도 그 패널 상태라
+    claude 쪽 판정이 함께 센다."""
+    from . import claude
+    return bool(claude.server_wants_tick(server, sess))
+
+
 def server_status(server, sess, win, msg, full, client=None):
     """status 메시지에 기능 칸을 in-place 로 채운다. `client` 를 받는 것은 prompthistory 뿐이다
     (「이 클라에게 무엇을 보냈나」로 이력을 디바운스 · pytmux-692)."""

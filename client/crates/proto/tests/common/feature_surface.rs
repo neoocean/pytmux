@@ -179,6 +179,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "server_prompt_sel", "claude-code", Ported("proto/src/command.rs::PromptSel"), "`prompt_sel` 명령의 서버 몫(pytmux-853) — GUI 는 그 명령을 보낸다"),
     ("io", "server_pty_output", "*", NotClient("PTY 출력 → REC 캡처"), "서버 안"),
     ("io", "server_control", "*", NotClient("`pytmux cmd` 외부 CLI"), "클라 소켓 밖"),
+    ("io", "server_wants_tick", "claude-code", NotClient("flush 루프 주차 판정(pytmux-901)"), "서버 안 — 와이어에 실리는 것이 없다"),
     // ══ screens — 서버가 지어 보내는 기제(`featurecalls_screens` · 이름 = 와이어 다리) ══════════
     ("screens", "plugin_screen", "*", Declared("plugin_screen"), "판 스펙"),
     ("screens", "plugin_screen_closed", "*", Declared("plugin_screen_closed"), "판이 값을 남기고 닫혔다(ncd → mdir)"),

@@ -804,6 +804,7 @@ class ServerPtyMixin:
         serverflood.meter(pane).note(len(data), time.monotonic())
         pane._fed_bytes += len(data)
         pane._activity = True
+        self._poke_flush()     # 주차한 flush 루프를 깨운다(pytmux-901 · 박자는 그대로)
         # bracketed paste 모드 추적(내부 앱의 DECSET 2004)
         if b"\x1b[?2004h" in data:
             pane.bracketed = True

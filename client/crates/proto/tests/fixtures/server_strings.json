@@ -432,6 +432,7 @@
     "pytmuxlib/serverio.py:_drop_slow_client",
     "pytmuxlib/serverio.py:_ensure_private_state",
     "pytmuxlib/serverio.py:_evict_idle_clients",
+    "pytmuxlib/serverio.py:_flush_idle",
     "pytmuxlib/serverio.py:_flush_loop",
     "pytmuxlib/serverio.py:_flush_ticks",
     "pytmuxlib/serverio.py:_flush_to_client",
@@ -450,6 +451,7 @@
     "pytmuxlib/serverio.py:_plugin_surface",
     "pytmuxlib/serverio.py:_preview_pane_boxes",
     "pytmuxlib/serverio.py:_remove_signal_handlers",
+    "pytmuxlib/serverio.py:_resolve",
     "pytmuxlib/serverio.py:_scr_field",
     "pytmuxlib/serverio.py:_screen_frame",
     "pytmuxlib/serverio.py:_send_full",
@@ -463,6 +465,9 @@
     "pytmuxlib/serverio.py:_tab_preview_update",
     "pytmuxlib/serverio.py:_usage_loop",
     "pytmuxlib/serverio.py:_winmm",
-    "pytmuxlib/serverio.py:serve"
+    "pytmuxlib/serverio.py:clear",
+    "pytmuxlib/serverio.py:serve",
+    "pytmuxlib/serverio.py:set",
+    "pytmuxlib/serverio.py:wait"
   ]
 }
