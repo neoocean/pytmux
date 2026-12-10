@@ -16493,6 +16493,47 @@ fn grabbing_the_thumb_then_dragging_sends_a_proportional_scroll() {
     assert!(view.sb_drag.is_none());
 }
 
+/// ★ pytmux-914 — 스크롤바 열이 **세로 분할 경계**와 겹치면 트랙 누름은 경계 끌기다(맥 실기
+/// pytmux-907: 세로 경계를 잡으면 왼쪽 패널이 굴러가고 크기는 안 바뀌었다). 썸 위는 종전대로 막대.
+#[test]
+fn a_press_on_a_divider_that_is_also_a_scroll_track_drags_the_divider() {
+    let (mut view, tx, sent) = harness();
+    for msg in [
+        serde_json::json!({
+            "t": "layout", "cols": 41, "rows": 10, "active": 1,
+            "panes": [
+                {"id": 1, "x": 1, "y": 1, "w": 19, "h": 8, "title": "sh", "active": true,
+                 "box": [0, 0, 21, 10]},
+                {"id": 2, "x": 21, "y": 1, "w": 19, "h": 8, "title": "sh", "box": [20, 0, 21, 10]}
+            ],
+            "dividers": [{"x": 20, "y": 0, "w": 1, "h": 10, "split_id": 7, "orient": "lr",
+                          "rect": [0, 0, 41, 10], "ratio": 0.5}]
+        }),
+        serde_json::json!({
+            "t": "screen", "pane": 1, "rows": [[["x", {}]]], "cursor": [0, 0], "wrap": [],
+            "top": 100, "scr": 50
+        }),
+    ] {
+        let msg: ServerMessage = serde_json::from_value(msg).unwrap();
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    view.config.mouse = true;
+    let col = 20u16;
+    let (a, b) = base::scrollbar::thumb_rows(8, 100, 50).expect("막대가 있어야 한다");
+    let track = if a > 0 { 1u16 } else { 1 + b as u16 };
+    assert!(view.scrollbar_hit_for_test(col, track).is_some(), "전제: 이 칸은 막대 트랙이다");
+    assert!(view.state.divider_at(col, track).is_some(), "전제: 이 칸은 분할 경계다");
+    view.handle_mouse_down((col, track), false);
+    assert_eq!(view.dragging, Some(7), "경계 위 트랙 누름이 경계 끌기가 안 됐다");
+    view.pump_headless();
+    assert!(scroll_deltas(&sent).is_empty(), "경계를 잡았는데 트랙 점프로 굴렀다");
+    view.handle_mouse_up(Some((col, track)));
+    // 썸 위는 막대가 이긴다.
+    view.handle_mouse_down((col, 1 + a as u16), false);
+    assert!(view.sb_drag.is_some(), "썸 누름이 막대를 안 잡았다");
+}
+
 #[test]
 fn clicking_the_track_jumps_there_and_a_bare_border_column_is_still_a_border() {
     let (mut view, sent) = scrolled_view_with_sent(100, 50);

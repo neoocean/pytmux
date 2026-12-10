@@ -5274,7 +5274,13 @@ impl SessionView {
         //   막대는 테두리 열 위에 얹히는데(`scroll_hints`) 그 열은 `pane_at` 이 패널로
         //   답하는 자리라, 뒤에 두면 썸을 잡으려던 누름이 드래그 복사가 된다.
         //   막대가 **보일 때만** 잡힌다 — 안 보이면 그 열은 종전대로 테두리다.
-        if left && let Some((pane, hit)) = self.scrollbar_hit(x, y) {
+        //   ⚠ 그 열이 **분할 경계**이기도 하면 트랙(썸 밖) 누름은 경계 끌기다(pytmux-914 · 맥
+        //   실기 pytmux-907 에서 세로 경계를 잡으면 왼쪽 패널 트랙 점프가 먹어 크기가 안
+        //   바뀌었다). 썸 위 누름만 막대가 이긴다 — 썸을 끄는 사람의 뜻이 더 또렷하다.
+        if left
+            && let Some((pane, hit)) = self.scrollbar_hit(x, y)
+            && !(matches!(hit, ScrollbarHit::Track { .. }) && self.state.divider_at(x, y).is_some())
+        {
             match hit {
                 ScrollbarHit::Thumb { top, scroll, h } => {
                     self.sb_drag = Some(SbDrag { pane, grab_y: y, top, scroll, h });
