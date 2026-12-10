@@ -811,6 +811,16 @@ pub struct SessionView {
     /// 입력기를 마지막으로 물어본 시각. **매 프레임 묻지 않는다** — 창 밖 프로세스에
     /// 메시지를 보내는 일이라, 30Hz 로 두드리면 그만큼 남의 입력기 창을 괴롭힌다.
     last_ime: Instant,
+    /// 시험 판의 입력기 주기 시계(pytmux-879) — [`ime_clock`](Self::ime_clock) 이 읽는 «지금».
+    ///
+    /// **시험 판에서는 시계가 서 있다** — 시험이 [`advance_ime_clock_for_test`] 로 밀 때만 흐른다.
+    /// 벽시계로 두면 느린 상자에서 시험 도중 `IME_PERIOD`(50ms)가 차 주기 틱의 `ime_render`
+    /// 사실이 «이 조작이 내보낸 것» 대조에 끼었다(마우스 적합성 · CI macOS). 뷰를 세우는
+    /// 문이 하나(`with_fonts`)라 하니스마다 따로 막을 일이 없다.
+    ///
+    /// [`advance_ime_clock_for_test`]: Self::advance_ime_clock_for_test
+    #[cfg(test)]
+    ime_clock_for_test: Instant,
     /// 「배지는 내가 그린다」를 이 연결에서 이미 알렸나(pytmux-392).
     ///
     /// 연결마다 다시 알린다 — 사실은 `ClientConn.plugin_state` 에 매달려 **연결이 끊기면
@@ -1463,6 +1473,8 @@ impl SessionView {
             ime_last_cursor: std::cell::Cell::new(None),
             preedit: String::new(),
             last_ime: Instant::now(),
+            #[cfg(test)]
+            ime_clock_for_test: Instant::now(),
             told_ime_render: false,
             hook_watch: Default::default(),
             notify_watch: Default::default(),
@@ -6858,14 +6870,33 @@ impl SessionView {
         true
     }
 
+    /// 입력기 주기 틱이 읽는 «지금». 시험 판은 서 있는 시계다(pytmux-879 · `ime_clock_for_test`).
+    fn ime_clock(&self) -> Instant {
+        #[cfg(test)]
+        {
+            self.ime_clock_for_test
+        }
+        #[cfg(not(test))]
+        {
+            Instant::now()
+        }
+    }
+
+    /// 시험이 입력기 주기 시계를 민다(pytmux-879) — 주기 틱을 **부르고 싶을 때만** 민다.
+    #[cfg(test)]
+    pub(crate) fn advance_ime_clock_for_test(&mut self, by: std::time::Duration) {
+        self.ime_clock_for_test += by;
+    }
+
     /// 입력기 배지를 새로 물어본다. 바뀌었으면 `true`(다시 그린다).
     ///
     /// 주기는 [`IME_PERIOD`] — **정본과 같은 값**이다(pytmux-378).
     fn tick_ime(&mut self) -> bool {
-        if self.last_ime.elapsed() < IME_PERIOD {
+        let now = self.ime_clock();
+        if now.saturating_duration_since(self.last_ime) < IME_PERIOD {
             return false;
         }
-        self.last_ime = std::time::Instant::now();
+        self.last_ime = now;
         // ★ **「배지는 내가 그린다」를 먼저 알린다**(pytmux-392). 이 사실이 서버에 서면
         //   `ime-indicator` 기능이 이 클라에게 글자 런을 **안 보낸다** — 우리는 같은
         //   자리에 그림을 그리므로 런이 오면 겹친다. 판정을 기능 한 곳에 두려는 것이고

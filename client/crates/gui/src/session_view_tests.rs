@@ -3945,6 +3945,55 @@ fn sent_after(messages: Vec<ServerMessage>, keys: &[(Key, Mods)]) -> Vec<Outgoin
     out
 }
 
+/// 입력기 사실(`ime_render` · `ime`)만 골라낸다 — 주기 틱이 내는 것이 그 둘이다.
+fn ime_facts(sent: &Sent) -> Vec<String> {
+    sent.lock()
+        .unwrap()
+        .iter()
+        .filter_map(|o| match o {
+            Outgoing::Command(Command::ClientFact { name, .. }) if name.starts_with("ime") => {
+                Some(name.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn wall_time_passing_inside_a_comparison_window_adds_no_ime_fact() {
+    // pytmux-879 — 시험이 «이 조작이 내보낸 것»을 통째로 대조하는 동안 벽시계가 `IME_PERIOD`
+    // 를 넘겨도 주기 틱의 `ime_render` 가 끼지 않는다. 종전에는 느린 상자에서 마우스 적합성
+    // 시험이 `우리 wire=[{client_fact ime_render}]` 로 떨어졌다(CI macOS · 시간 의존).
+    // ★ 시간을 **실제로** 흘린다 — 이 시험은 고친 방식을 모른다(하니스 조치를 빼면 운다).
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    std::thread::sleep(IME_PERIOD * 3);
+    view.pump_headless();
+    assert_eq!(ime_facts(&sent), Vec::<String>::new(), "대조 창 안에 주기 틱의 입력기 사실이 끼었다");
+}
+
+#[test]
+fn ime_render_is_told_once_per_connection_when_the_ime_clock_turns() {
+    // pytmux-879 관문 ③ — 시계를 세웠다고 `ime_render` 알림(pytmux-392)이 죽으면 안 된다.
+    // 시험이 시계를 밀면 주기 틱이 돌고, 연결마다 한 번 · 재접속 뒤 다시 한 번 알린다.
+    let (mut view, _tx, sent) = harness();
+    let told = |sent: &Sent| ime_facts(sent).iter().filter(|n| *n == "ime_render").count();
+    view.pump_headless();
+    assert_eq!(told(&sent), 0, "시계를 안 밀었는데 주기 틱이 돌았다");
+    view.advance_ime_clock_for_test(IME_PERIOD);
+    view.pump_headless();
+    assert_eq!(told(&sent), 1, "주기가 찼는데 ime_render 를 안 알렸다");
+    view.advance_ime_clock_for_test(IME_PERIOD);
+    view.pump_headless();
+    assert_eq!(told(&sent), 1, "같은 연결에서 ime_render 를 또 알렸다");
+    view.apply_lifecycle(Happening::Reconnected);
+    view.advance_ime_clock_for_test(IME_PERIOD);
+    view.pump_headless();
+    assert_eq!(told(&sent), 2, "재접속 뒤 ime_render 를 다시 안 알렸다");
+}
+
 fn layout_one_pane() -> ServerMessage {
     serde_json::from_value(serde_json::json!({
         "t": "layout", "cols": 80, "rows": 4, "active": 1,
@@ -5623,7 +5672,10 @@ fn if_shell_then_runs_a_command_line_with_arguments() {
     // pytmux-572 관문 ② — then 이 인자 있는 명령이다(종전에는 「모르는 명령이다」).
     let (mut view, _tx, sent) = harness();
     view.state.apply(layout_one_pane());
-    view.config = base::Config::parse("bind -n F9 if-shell true 'send-keys foo'");
+    // 조건은 `exit 0` — `cmd /c` 와 `/bin/sh -c` 양쪽의 내장이다. ⛔ `true` 는 Windows 에서
+    // `cmd` 의 명령이 아니라 PATH 의 Git `usr/bin/true.exe` 에 기대므로, Git Bash 밖(PowerShell ·
+    // 에이전트 워크트리)에서 돌리면 조건이 실패해 then 이 영영 안 돌았다(pytmux-879).
+    view.config = base::Config::parse("bind -n F9 if-shell 'exit 0' 'send-keys foo'");
     view.handle_key(Key::Function(9), Mods::NONE);
     // 조건은 스레드에서 돈다 — 안 기다리면 아무 일도 안 일어난 채로 통과한다.
     let mut hit = false;
