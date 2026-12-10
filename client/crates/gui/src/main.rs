@@ -175,6 +175,21 @@ enum Plan {
 ///
 /// 제목은 계속 여기서 준다 — 창 자체에는 안 뜨지만 작업 표시줄·`Alt+Tab`·창 목록이
 /// 그 이름을 쓴다(안 주면 winit 기본값 `winit window` 가 거기 뜬다. 실측 §10-20ⓐ).
+/// 기동 cwd 를 옮길 곳 — cwd 가 파일 시스템 뿌리(`/`)이고 `HOME` 이 실제 디렉터리일 때만 그 홈
+/// (pytmux-916). 그 밖은 `None`(옮기지 않는다). 순수 함수로 뺀 것은 두 갈래를 이 상자에서 재기
+/// 위해서다 — 옮기는 줄은 유닉스에서만 컴파일된다.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn launch_cwd(
+    cwd: Option<&std::path::Path>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<std::path::PathBuf> {
+    if cwd? != std::path::Path::new("/") {
+        return None;
+    }
+    let home = std::path::PathBuf::from(home?);
+    (home.is_absolute() && home.is_dir() && home != std::path::Path::new("/")).then_some(home)
+}
+
 fn window_options() -> warpui::AddWindowOptions {
     warpui::AddWindowOptions {
         title_bar: warpui::TitleBar::Hidden,
@@ -544,6 +559,16 @@ fn main() -> Result<()> {
     // 아무것도 안 남긴 상태가 된다. 기본은 조용하고(`RUST_LOG` 미설정 시 warn
     // 이상), 필요할 때 `RUST_LOG=info` 로 켠다.
     env_logger::init();
+    // Finder·Dock 으로 띄우면 launchd 가 cwd 를 `/` 로 준다 — 그대로 서버를 띄우면 첫 셸과
+    // 새 탭이 전부 `/` 에서 시작한다(pytmux-916 · 맥 실기 pytmux-907). 터미널 앱 관례대로 홈으로
+    // 옮긴다. 셸에서 띄운 경우(cwd 가 `/` 가 아니다)는 그 자리 그대로다.
+    #[cfg(unix)]
+    if let Some(home) = launch_cwd(
+        std::env::current_dir().ok().as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    ) {
+        let _ = std::env::set_current_dir(home);
+    }
     // `--ime-probe` 는 하네스 손잡이다(정본에 짝이 없다 · 갈림 대장의 GuiOnly 줄 — `DIVERGE` 표식은
     //   CanonDiffers 줄만 가리킨다) — 창을 안 띄우고
     //   **메인 스레드에서** 입력 소스를 한 번 읽어 `<소스 ID>\t<한|EN>` 한 줄을 찍고 끝난다
@@ -937,6 +962,34 @@ mod tests {
             "맥 메인 메뉴 배선이 빠졌다 — Cmd+Q 가 다시 죽는다"
         );
         assert_eq!(production.matches("set_menu_bar_builder(").count(), 1);
+    }
+
+    /// ★ pytmux-916 — Finder·Dock 기동(cwd `/`)이면 홈으로, 그 밖은 그대로.
+    #[test]
+    fn a_launch_from_the_filesystem_root_moves_to_home() {
+        use std::path::Path;
+        let home = std::env::temp_dir();
+        let home_os = home.as_os_str();
+        // 맥 Finder·Dock 의 길 — launchd 가 준 `/` 는 홈으로.
+        let root = Path::new("/");
+        assert_eq!(launch_cwd(Some(root), Some(home_os)), Some(home.clone()));
+        // 셸에서 띄웠다 — 그 자리 그대로.
+        assert_eq!(launch_cwd(Some(&home), Some(home_os)), None);
+        assert_eq!(launch_cwd(Some(Path::new("/tmp")), Some(home_os)), None);
+        // 홈이 없거나 · 없는 디렉터리거나 · 상대 경로거나 · 뿌리면 안 옮긴다.
+        assert_eq!(launch_cwd(Some(root), None), None);
+        let missing = home.join("pytmux-916-no-such-dir");
+        assert_eq!(launch_cwd(Some(root), Some(missing.as_os_str())), None);
+        assert_eq!(launch_cwd(Some(root), Some(std::ffi::OsStr::new("rel/home"))), None);
+        assert_eq!(launch_cwd(None, Some(home_os)), None);
+        // 배선 — 유닉스 기동 첫머리에서 실제로 옮긴다(호출 제거 변이를 잡는다).
+        let source = include_str!("main.rs").replace("\r\n", "\n");
+        let production = source.split("#[cfg(test)]").next().expect("본문은 늘 한 토막 있다");
+        assert!(
+            production.contains("    #[cfg(unix)]\n    if let Some(home) = launch_cwd(")
+                && production.contains("let _ = std::env::set_current_dir(home);"),
+            "기동 cwd 를 홈으로 옮기는 줄이 빠졌다"
+        );
     }
 
     /// ★ pytmux-915 — 첫 창에 준 제목(`window_options().title`)이 맥 NSWindow 에 실제로 걸린다.
