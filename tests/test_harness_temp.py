@@ -179,7 +179,7 @@ async def test_teardown_actually_reaps_the_server(harness_mod=None):
     alive = [t for t in asyncio.all_tasks()
              if not t.done()
              and any(n in getattr(t.get_coro(), "__qualname__", "")
-                     for n in ("_flush_loop", "_liveness_loop", "_usage_loop",
+                     for n in ("_flush_loop", "_liveness_loop",
                                "_autorename_loop"))]
     assert not alive, "서버 루프가 살아남았다: %r" % [
         t.get_coro().__qualname__ for t in alive]
@@ -201,7 +201,8 @@ async def test_serve_waits_for_its_loops_to_finish_cancelling():
 
     finished = []
 
-    async def _usage_loop(self):
+    async def _liveness_loop(self):
+        # (종전에는 `_usage_loop` 를 갈아 끼웠다 — 그 루프는 pytmux-880 에서 걷혔다.)
         # 3.11 `wait_for` 의 꼴 그대로: 안쪽 태스크를 기다리다 취소되면 **그 안쪽의 취소를
         # 따로 기다린다**(`_cancel_and_wait`) — 그래서 취소가 끝나는 데 여러 바퀴가 걸린다.
         inner = asyncio.ensure_future(asyncio.Event().wait())
@@ -226,7 +227,7 @@ async def test_serve_waits_for_its_loops_to_finish_cancelling():
         finally:
             at_serve_done.append(bool(finished))
 
-    with patch.object(serverio.ServerIOMixin, "_usage_loop", _usage_loop),             patch.object(serverio.ServerIOMixin, "serve", serve):
+    with patch.object(serverio.ServerIOMixin, "_liveness_loop", _liveness_loop),             patch.object(serverio.ServerIOMixin, "serve", serve):
         srv, task, sock = await server_only()
         await teardown(srv, task, sock)
     assert task.done(), "teardown 이 serve 태스크를 안 거뒀다"

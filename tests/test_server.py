@@ -204,38 +204,24 @@ async def test_zoom_resizes_hidden_panes():
         await teardown(srv, task, sock)
 
 
-async def test_usage_probe_gate_and_cwd_fallback_for_out_of_pane_claude():
-    # 패널 밖(별도 터미널)에서 Claude 를 쓸 때도 시각별 한도%(5h/주간)가 기록되게:
-    # 살아 있는 Claude 패널이 없어도 '최근 트랜스크립트 활동'이 있으면 그림자 /usage
-    # 프로브를 허용하고(_usage_probe_allowed), cwd 는 트랜스크립트가 기록한 신뢰 폴더로
-    # 폴백한다(_probe_cwd → 데몬 cwd 로 안 새 트러스트 화면에 안 막힘).
+async def test_usage_api_gate_for_out_of_pane_claude():
+    # 패널 밖(별도 터미널)에서 Claude 를 쓸 때도 사용량 API 를 부르게: 살아 있는 Claude 패널이
+    # 없어도 '최근 트랜스크립트 활동'이 있으면 허용한다(_usage_api_allowed). 활동이 없으면
+    # 안 부른다 — Claude 를 안 쓰는 사람의 토큰은 읽지 않는다. (옛 `_usage_probe_allowed` ·
+    # `_probe_cwd` 는 숨은 프로브와 함께 pytmux-880 에서 걷었다.)
     from pytmuxlib import transcript
     srv, task, sock = await server_only()
-    orig = (transcript.recent_activity_cwd, transcript.newest_transcript,
-            transcript.read_cwd)                 # 다른 테스트 오염 방지(복원)
+    orig = transcript.recent_activity_cwd       # 다른 테스트 오염 방지(복원)
     try:
         srv.ensure_default_session(80, 24)
         assert not srv._any_claude_pane(), "기본 세션엔 Claude 패널 없음"
-
-        # 최근 활동 없음 → 프로브 불허(유휴 시 숨은세션 spawn 낭비 방지).
         transcript.recent_activity_cwd = lambda *a, **k: None
-        assert srv._usage_probe_allowed() is False
-
-        # 최근 활동 + 신뢰 cwd → 프로브 허용.
+        assert srv._usage_api_allowed() is False
         transcript.recent_activity_cwd = lambda *a, **k: "/trusted/proj"
-        assert srv._usage_probe_allowed() is True
-
-        # _probe_cwd: 살아 있는 패널 없음 → 최근 트랜스크립트 cwd 폴백(데몬 cwd 아님).
-        transcript.newest_transcript = lambda *a, **k: "/x/sess.jsonl"
-        transcript.read_cwd = lambda p, **k: "/trusted/proj"
-        assert srv._probe_cwd() == "/trusted/proj"
-
-        # 트랜스크립트도 없으면 데몬 cwd 폴백(무크래시).
-        transcript.newest_transcript = lambda *a, **k: None
-        assert srv._probe_cwd() == (getattr(srv, "cwd", None) or None)
+        assert srv._usage_api_allowed() is True
+        assert not hasattr(srv, "_probe_cwd") and not hasattr(srv, "_usage_probe_allowed")
     finally:
-        (transcript.recent_activity_cwd, transcript.newest_transcript,
-         transcript.read_cwd) = orig
+        transcript.recent_activity_cwd = orig
         await teardown(srv, task, sock)
 
 
@@ -1721,36 +1707,28 @@ async def test_claude_usage_persists_while_session_alive():
         await teardown(srv, task, sock)
 
 
-async def test_usage_auto_refresh_and_account(tmp_path=None):
-    """M19+: ① 자동 갱신 설정/게이트(_any_claude_pane·interval=0 즉시 반환),
-    ② 그림자 probe 계정이 인패널 /usage 갱신에도 보존되는지(일치 확인용)."""
+async def test_usage_gate_and_the_screen_is_not_a_usage_source():
+    """pytmux-880: ① 문지기 `_any_claude_pane` — Claude 패널이 보여야 True(옛 주기 설정
+    `usage_refresh_sec`·`_usage_loop` 는 프로브와 함께 걷었다). ② 패널 화면의 /usage 판은 더는
+    출처가 아니다 — API 가 실은 값과 계정을 덮지 않는다(«폴백 없음»)."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
         p = win.active_pane
-        # 기본 자동 갱신 주기(10분) + interval=0 이면 루프가 즉시 반환(행 없음).
-        assert srv.usage_refresh_sec == 600, srv.usage_refresh_sec
-        assert not srv._any_claude_pane(), "Claude 패널 없으면 False(프로브 스킵)"
-        srv.usage_refresh_sec = 0
-        await srv._usage_loop()        # 비활성 → 즉시 반환(타임아웃 없이 통과)
-
-        # Claude 패널로 인식되면 게이트 통과
+        assert not hasattr(srv, "usage_refresh_sec") and not hasattr(srv, "_usage_loop")
+        assert not srv._any_claude_pane(), "Claude 패널 없으면 False"
         p.feed("\x1b[2J\x1b[H me@woojinkim.org's Organization\r\n"
                "? for shortcuts\r\n".encode("utf-8"))
         srv._scan_claude(sess, win)
         assert srv._any_claude_pane(), "Claude 패널 있으면 True"
-
-        # 그림자 probe 가 계정을 실어 둔 상태에서, 사용자가 인패널 /usage 를 띄워
-        # 퍼센트가 갱신돼도 계정(②)은 보존돼야 한다.
-        srv._usage = {"session": {"pct": 5, "reset": "2pm"},
-                      "account": "me@woojinkim.org"}
+        srv._usage = {"session": {"pct": 5}, "account": "me@woojinkim.org",
+                      "source": "oauth"}
         p.feed("\x1b[2J\x1b[HCurrent session\r\n2% used\r\n"
                "Resets 3pm (Asia/Seoul)\r\n? for shortcuts\r\n".encode("utf-8"))
         srv._scan_claude(sess, win)
-        assert srv._usage["session"]["pct"] == 2, srv._usage
-        assert srv._usage.get("account") == "me@woojinkim.org", \
-            "인패널 갱신이 그림자 계정을 덮지 않음"
+        assert srv._usage["session"]["pct"] == 5, ("화면 /usage 가 API 값을 덮었다", srv._usage)
+        assert srv._usage.get("account") == "me@woojinkim.org"
     finally:
         await teardown(srv, task, sock)
 
@@ -2279,8 +2257,8 @@ async def test_scan_model_no_probe_fallback_and_preserve():
          기본으로 저장하므로 «어느 탭에서든 마지막으로 고른 모델» 이다. 그것을 패널에 붙이면
          모든 탭이 남의 탭 모델을 단다(제보 2026-12-10).
       ② 라이브 배지가 뜨면(/model 변경 직후 등) 그 값으로 확정된다.
-      ③ 인패널 /usage 갱신(parse_usage, model 없음)은 계정 단위 dict 의 모델을 안 지운다
-         (그 값은 `usage_limits` 로 남는다 — 상태줄 모델 배지의 출처가 아닐 뿐)."""
+      ③ 인패널 /usage 화면은 계정 단위 dict 를 안 건드린다 — 화면 스크랩은 pytmux-880 에서
+         걷었고(출처는 OAuth API 하나), 그 dict 의 모델도 그대로 남는다."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -2300,13 +2278,13 @@ async def test_scan_model_no_probe_fallback_and_preserve():
         srv._scan_claude(sess, win)
         assert p._claude_model == "opus-4.8", \
             f"라이브 배지 우선 기대, got {p._claude_model!r}"
-        # ③ 인패널 /usage 갱신은 그림자 모델을 보존(parse_usage 엔 model 없음)
+        # ③ 인패널 /usage 화면은 출처가 아니다(pytmux-880) — 값도 모델도 그대로
         p.feed("\x1b[2J\x1b[HCurrent session\r\n2% used\r\n"
                "Resets 3pm (Asia/Seoul)\r\n? for shortcuts\r\n".encode("utf-8"))
         srv._scan_claude(sess, win)
-        assert srv._usage["session"]["pct"] == 2, srv._usage
+        assert srv._usage["session"]["pct"] == 5, srv._usage
         assert srv._usage.get("model") == "haiku-4.5", \
-            "인패널 갱신이 그림자 모델을 덮지 않음"
+            "인패널 화면이 계정 dict 의 모델을 덮지 않음"
     finally:
         await teardown(srv, task, sock)
 
@@ -2365,40 +2343,34 @@ async def test_scan_model_probe_never_overrides_live():
         await teardown(srv, task, sock)
 
 
-async def test_usage_snapshot_persisted_on_scan():
-    """S6 T1: 인패널 /usage·footer 인라인 한도가 _usage 를 갱신하는 순간 limits
-    스냅샷이 SQLite 에 적힌다(source=panel/inline, 그림자 계정 보존 포함). 같은
-    값이 반복 관찰되면 이력이 늘지 않는다(연속 중복 skip)."""
+async def test_usage_snapshot_persisted_from_the_api():
+    """S6 T1(pytmux-880 에서 출처를 API 로 바꿨다): API 값이 _usage 를 갱신하는 순간 limits
+    스냅샷이 SQLite 에 적힌다(source=oauth · 앞서 실린 계정 보존). 같은 값이 다시 오면
+    이력이 늘지 않는다. 패널 화면의 /usage·인라인 한도는 스냅샷을 만들지 않는다."""
+    from harness import patched
     from pytmuxlib import usagedb
+    from pytmuxlib.claude import usageapi
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
         p = win.active_pane
-        # 그림자 probe 가 계정을 실어 둔 상태(직접 주입 — probe 자체는 외부 의존)
-        srv._usage = {"session": {"pct": 5, "reset": "2pm"},
-                      "account": "me@woojinkim.org"}
-        # ① 인패널 /usage 패널 → source=panel, 보존된 계정까지 스냅샷에 포함
+        srv._usage = {"session": {"pct": 5}, "account": "me@woojinkim.org"}
+        conn = srv._tokens_db_conn()
+        # 화면 /usage·인라인 한도 — 스냅샷 0
         p.feed("\x1b[2J\x1b[HCurrent session\r\n2% used\r\n"
                "Resets 3pm (Asia/Seoul)\r\n? for shortcuts\r\n".encode("utf-8"))
         srv._scan_claude(sess, win)
-        conn = srv._tokens_db_conn()
-        rows = usagedb.query_limits(conn)
-        assert len(rows) == 1, rows
-        assert rows[0]["session_pct"] == 2 and rows[0]["source"] == "panel"
-        assert rows[0]["account"] == "me@woojinkim.org", "그림자 계정 보존"
-        # 같은 패널이 계속 보여도(값 불변) 스냅샷은 안 늘어난다 — _usage 불변이라
-        # 기록 분기 자체를 안 타고, 탄다 해도 insert_limits 연속 중복 skip.
-        srv._scan_claude(sess, win)
-        assert usagedb.limits_count(conn) == 1
-        # ② footer 인라인 한도 문구 → source=inline
-        p.feed("\x1b[2J\x1b[HYou've used 93% of your session limit · resets "
-               "1:40pm (Asia/Seoul)\r\n? for shortcuts\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        rows = usagedb.query_limits(conn)
-        assert len(rows) == 2, rows
-        assert rows[1]["session_pct"] == 93 and rows[1]["source"] == "inline"
-        assert usagedb.last_limits(conn)["session_pct"] == 93
+        assert usagedb.limits_count(conn) == 0, usagedb.query_limits(conn)
+        got = {"session": {"pct": 2}, "source": "oauth"}
+        with patched(usageapi, query=lambda **k: dict(got), disabled=lambda: False):
+            assert await srv.refresh_usage_api(force=True) is True
+            rows = usagedb.query_limits(conn)
+            assert len(rows) == 1, rows
+            assert rows[0]["session_pct"] == 2 and rows[0]["source"] == "oauth"
+            assert rows[0]["account"] == "me@woojinkim.org", "앞서 실린 계정 보존"
+            assert await srv.refresh_usage_api(force=True) is True   # 같은 값
+            assert usagedb.limits_count(conn) == 1
     finally:
         await teardown(srv, task, sock)
 
@@ -2593,9 +2565,9 @@ async def test_token_debug_env_migration_and_status():
         await teardown(srv, task, sock)
 
 
-async def test_account_backfill_from_usage_probe():
-    """계정 미식별(패널 화면에 '<email>'s Organization' 라벨이 안 뜸) 시, 그림자
-    /usage 프로브가 /status 로 잡은 계정(srv._usage['account'])으로 패널 계정을 채운다
+async def test_account_backfill_from_usage_api():
+    """계정 미식별(패널 화면에 '<email>'s Organization' 라벨이 안 뜸) 시, 사용량 API 가
+    실은 계정(srv._usage['account'] · pytmux-880 전에는 숨은 프로브)으로 패널 계정을 채운다
     (요청 2026-06-12: unknown 적재 감소, 한 머신=한 로그인 가정). 'unknown'/없음이면
     종전대로 None 유지(서버가 unknown 으로 묶음)."""
     from pytmuxlib import usagedb
@@ -3308,27 +3280,24 @@ async def test_perm_drive_closed_loop_reaches_target_and_caps():
         await teardown(srv, task, sock)
 
 
-async def test_manual_usage_panel_captured_for_5h_pct():
-    """요청: 사용자가 패널에서 직접 /usage 를 띄우면 그 **실측** 한도를 캡처해 상태줄
-    5h% 가 /usage 의 세션 %와 일치한다. S6 T3: 분모 근사 폐기 — 실측 전엔 None
-    (지어내지 않음)."""
+async def test_manual_usage_panel_is_not_a_usage_source():
+    """pytmux-880: 사용자가 패널에서 /usage 를 띄워도 그 화면은 상태줄 5h% 의 출처가 아니다
+    (출처는 OAuth API 하나 · «폴백 없음»). 값이 없으면 지어내지 않고 None 이다."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
         p = win.active_pane
         p._claude = "idle"
-        assert srv._tok5h_pct(p, 1000) is None, "실측 전엔 None(근사 폐기)"
-        # 사용자가 /usage 를 띄움(패널 + Claude footer 동반) → 세션 61% 를 캡처.
+        assert srv._tok5h_pct(p, 1000) is None
         panel = ("Current session\n  blocks 61% used\n  Resets 1:40pm (Asia/Seoul)\n"
                  "Current week (all models)\n  blocks 41% used\n"
                  "? for shortcuts\n")
         p.feed(b"\x1b[2J\x1b[H" + panel.encode("utf-8"))
         srv._scan_claude(sess, win)
-        assert isinstance(srv._usage, dict), srv._usage
-        assert srv._usage["session"]["pct"] == 61, srv._usage
+        assert not srv._usage, ("화면 /usage 를 긁었다", srv._usage)
         p._claude = "idle"
-        assert srv._tok5h_pct(p, 1000) == 61, "이제 /usage 실측을 따른다"
+        assert srv._tok5h_pct(p, 1000) is None
     finally:
         await teardown(srv, task, sock)
 
@@ -4057,25 +4026,23 @@ async def test_sync_output_active_feed_does_not_time_out():
         await teardown(srv, task, sock)
 
 
-async def test_inline_session_limit_reflected_in_5h_pct():
-    """요청: /usage 패널을 안 열어도 footer 인라인 한도("used 93% of your session
-    limit")를 캡처해 상태줄 5h% 가 실측 93% 를 따른다. S6 T3: 실측 전엔 None."""
+async def test_inline_session_limit_is_not_a_usage_source():
+    """pytmux-880: footer 인라인 한도("used 93% of your session limit")도 출처가 아니다
+    (옛 `parse_inline_limit` 를 걷었다 — 출처는 OAuth API 하나)."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
         p = win.active_pane
         p._claude = "idle"
-        assert srv._tok5h_pct(p, 1000) is None, "실측 전엔 None(근사 폐기)"
         p.feed("\x1b[2J\x1b[H"
                "You've used 93% of your session limit · resets 1:40pm "
                "(Asia/Seoul) · /usage-credits to request more\r\n"
                "? for shortcuts\r\n".encode("utf-8"))
         srv._scan_claude(sess, win)
-        assert isinstance(srv._usage, dict), srv._usage
-        assert srv._usage["session"]["pct"] == 93, srv._usage
+        assert not srv._usage, ("인라인 한도를 긁었다", srv._usage)
         p._claude = "idle"
-        assert srv._tok5h_pct(p, 1000) == 93, "인라인 실측을 따른다"
+        assert srv._tok5h_pct(p, 1000) is None
     finally:
         await teardown(srv, task, sock)
 
@@ -6268,7 +6235,7 @@ async def test_claude_model_status_m14c():
 
 
 async def test_usage_limits_status_m19():
-    """M19: self._usage(그림자 /usage 결과)가 있으면 _tok5h_pct 가 분모 추정 대신
+    """M19: self._usage(사용량 API 결과 · pytmux-880 전에는 그림자 /usage)가 있으면 _tok5h_pct 가 분모 추정 대신
     세션 실측 % 를 그대로 쓰고, status 가 usage_limits 를 싣는다. (질의 자체는 숨은
     세션이라 결과를 직접 주입해 배선만 검증.)"""
     srv, task, sock = await server_only()
@@ -6287,27 +6254,20 @@ async def test_usage_limits_status_m19():
         await teardown(srv, task, sock)
 
 
-async def test_tok5h_pct_fail_open_on_account_mismatch():
-    """그림자 /usage 세션의 계정과 패널 계정이 둘 다 알려져 있고 다르면 _tok5h_pct 가
-    None(상태줄 5h% 숨김) — 다른 계정의 한도가 이 패널 계정 라벨로 그려지는 오표기
-    방지(제보 2026-06-13: 팝업 'Account (/usage)' ≠ 하단 토큰 표시 계정).
-    한쪽이라도 미상이면 같은 로그인으로 보고 표시한다."""
+async def test_tok5h_pct_shows_whatever_the_panel_account():
+    """pytmux-880 Q7: 계정이 어긋나도 5h% 를 숨기지 않는다 — 출처(OAuth API)는 이 머신의
+    로그인 하나라 패널 계정과 견줄 것이 없다(옛 fail-open 숨김은 프로브 시절의 것)."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         p = sess.active_window.active_pane
         p._claude = "idle"
-        srv._usage = {"session": {"pct": 37},
-                      "account": "me@woojinkim.org"}
-        # ① 패널 계정 미상 → 같은 로그인 가정, 실측 표시
+        srv._usage = {"session": {"pct": 37}, "account": "me@woojinkim.org"}
         assert srv._tok5h_pct(p, 0) == 37
-        # ② 패널 계정 == 측정 계정 → 표시
         p._claude_account = "me@woojinkim.org"
         assert srv._tok5h_pct(p, 0) == 37
-        # ③ 계정 불일치 → fail-open(숨김)
         p._claude_account = "wo@nexongames.co.kr"
-        assert srv._tok5h_pct(p, 0) is None
-        # ④ 측정 계정 미상 → 같은 로그인 가정, 표시
+        assert srv._tok5h_pct(p, 0) == 37, "계정 불일치 숨김이 남아 있다(Q7 로 걷었다)"
         srv._usage = {"session": {"pct": 37}}
         assert srv._tok5h_pct(p, 0) == 37
     finally:
@@ -6445,35 +6405,36 @@ async def test_status_includes_xc_totals_cached_dirty_gated():
         await teardown(srv, task, sock)
 
 
-async def test_usage_fixture_end_to_end_chain():
-    """S6 T6 골든: 실 /usage 패널 캡처(fixtures/claude/usage.txt)를 패널에 흘리면
-    파서(parse_usage)→_usage 캡처→limits 스냅샷(T1)→상태줄 5h% 실측(T3)→게이트
-    판단(T4)→status 신선도(usage_age_sec)까지 전 체인이 fixture 값으로 정합한다.
-    Claude 가 /usage 레이아웃을 바꾸면 여기서 깨진다(드리프트 회귀망).
-    (T4 게이트는 과사용 완화 제거로 폐기 — 추적 체인만 검증.)"""
+async def test_usage_api_end_to_end_chain():
+    """S6 T6 골든(pytmux-880 에서 출처를 API 로 바꿨다): OAuth 사용량 API 응답 →
+    `usageapi.to_usage` → `refresh_usage_api` → _usage → limits 스냅샷(source=oauth) →
+    상태줄 5h% → status 신선도(usage_age_sec)까지 전 체인이 같은 값으로 정합한다."""
+    import datetime
+    from harness import patched
     from pytmuxlib import usagedb
+    from pytmuxlib.claude import usageapi
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        fix = os.path.join(os.path.dirname(__file__), "fixtures", "claude",
-                           "usage.txt")
-        raw = open(fix, encoding="utf-8").read()
-        p.feed(b"\x1b[2J\x1b[H"
-               + raw.replace("\n", "\r\n").encode("utf-8"))
-        srv._scan_claude(sess, win)
-        # 파서 → _usage 캡처(세션 2%·주간 14%·Sonnet 0%)
+        p = sess.active_window.active_pane
+        now = time.time()
+
+        def iso(t):
+            return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat()
+        raw = {"five_hour": {"utilization": 2.0, "resets_at": iso(now + 3600)},
+               "seven_day": {"utilization": 14.0, "resets_at": iso(now + 86400)},
+               "seven_day_sonnet": {"utilization": 0.0, "resets_at": iso(now + 86400)},
+               "seven_day_opus": None}
+        with patched(usageapi, query=lambda **k: usageapi.to_usage(raw, now),
+                     disabled=lambda: False):
+            assert await srv.refresh_usage_api(force=True) is True
         assert srv._usage["session"]["pct"] == 2, srv._usage
         assert srv._usage["week_all"]["pct"] == 14
-        # T1: limits 스냅샷 이력(source=panel)
         snap = usagedb.last_limits(srv._tokens_db_conn())
-        assert snap and snap["session_pct"] == 2 and snap["source"] == "panel"
+        assert snap and snap["session_pct"] == 2 and snap["source"] == "oauth", snap
         assert snap["week_all_pct"] == 14 and snap["week_sonnet_pct"] == 0
-        # T3: 상태줄 5h% = 실측 그대로(분모 근사 없음)
         p._claude = "idle"
         assert srv._tok5h_pct(p, 0) == 2
-        # status 에 실측 경과(usage_age_sec)가 정수로 실린다(stale 표기용)
         m = srv._status_msg(sess)
         assert isinstance(m["usage_age_sec"], int) and m["usage_age_sec"] >= 0
     finally:
@@ -6506,21 +6467,18 @@ async def test_status_week_sonnet_when_model_sonnet():
         await teardown(srv, task, sock)
 
 
-async def test_week_sonnet_pct_fail_open_on_account_mismatch():
-    """_week_sonnet_pct 도 _tok5h_pct 와 같은 계정 불일치 fail-open: /usage 계정과
-    패널 계정이 둘 다 알려져 있고 다르면 None(한쪽 미상이면 표시). week_sonnet 부재도 None."""
+async def test_week_sonnet_pct_shows_whatever_the_panel_account():
+    """pytmux-880 Q7: _week_sonnet_pct 도 계정 불일치로 숨기지 않는다. week_sonnet 부재면 None."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         p = sess.active_window.active_pane
         p._claude = "idle"
         srv._usage = {"week_sonnet": {"pct": 9}, "account": "alice@x"}
-        assert srv._week_sonnet_pct(p) == 9            # 패널 계정 미상 → 표시
-        p._claude_account = "alice@x"
-        assert srv._week_sonnet_pct(p) == 9            # 일치 → 표시
+        assert srv._week_sonnet_pct(p) == 9
         p._claude_account = "bob@y"
-        assert srv._week_sonnet_pct(p) is None         # 불일치 → 숨김
-        srv._usage = {"session": {"pct": 5}}           # week_sonnet 부재 → None
+        assert srv._week_sonnet_pct(p) == 9, "계정 불일치 숨김이 남아 있다(Q7 로 걷었다)"
+        srv._usage = {"session": {"pct": 5}}
         assert srv._week_sonnet_pct(p) is None
     finally:
         await teardown(srv, task, sock)

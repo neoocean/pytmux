@@ -129,7 +129,7 @@ def visual_command():
 
     파이썬은 콘솔판이다(`pythonw` 데몬이면 옆의 `python` — 원래 편집기로 떨어질 때 그
     편집기가 콘솔을 물려받아야 한다)."""
-    from .ccbridge import hook_python
+    from .issuehook import hook_python
     py, helper = _no_space(hook_python()), _no_space(helper_path())
     if not py or not helper:
         return None

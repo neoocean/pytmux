@@ -13,7 +13,7 @@ from pytmuxlib.claude.claude import (claude_awaiting_answer, claude_account,
                               claude_model, claude_model_badge,
                               claude_perm_mode, claude_prompt, claude_state,
                               claude_usage, fmt_long_turn_badge,
-                              parse_usage, saver_hook_events)
+                              saver_hook_events)
 
 
 async def test_claude_awaiting_answer():
@@ -327,38 +327,6 @@ async def test_claude_usage_context_badge():
     assert claude_usage(
         "Context left until auto-compact: 23%  ·  opus (1M context)") == "ctx:77%/1M"
     assert claude_usage("200K context window") == "200K ctx"
-
-
-async def test_parse_usage():
-    """M19: 실 /usage 패널(usage.txt)에서 세션·주간 한도 %·리셋 추출."""
-    import os
-    from pytmuxlib.claude.claude import parse_usage
-    fix = os.path.join(os.path.dirname(__file__), "fixtures", "claude", "usage.txt")
-    u = parse_usage(open(fix, encoding="utf-8").read())  # 실 raw 레이아웃(줄 분리)
-    assert u["session"] == {"pct": 2, "reset": "2pm (Asia/Seoul)"}, u
-    assert u["week_all"]["pct"] == 14
-    assert u["week_all"]["reset"] == "Jun 13 at 3am (Asia/Seoul)"
-    assert u["week_sonnet"]["pct"] == 0
-    assert parse_usage("nothing here") is None
-    # 좁은 레이아웃(헤더에 Resets 붙고 % 다음줄)도 처리
-    u2 = parse_usage("Current session · Resets 5am (Asia/Seoul)\n  ██  10% used")
-    assert u2["session"] == {"pct": 10, "reset": "5am (Asia/Seoul)"}, u2
-    # 헤더만 있고 % 없으면 그 항목은 누락(짝 안 맞음)
-    assert parse_usage("Current session\nResets 5am") is None
-
-
-async def test_parse_inline_limit():
-    """footer 인라인 한도("used 93% of your session limit · resets …")에서 % 추출."""
-    from pytmuxlib.claude.claude import parse_inline_limit
-    u = parse_inline_limit(
-        "You've used 93% of your session limit · resets 1:40pm (Asia/Seoul)"
-        " · /usage-credits to request more")
-    assert u["session"]["pct"] == 93, u
-    assert "1:40pm" in u["session"]["reset"], u
-    u2 = parse_inline_limit("you've used 41% of your weekly limit · resets Jun 11")
-    assert u2["week_all"]["pct"] == 41, u2
-    assert u2["week_all"]["reset"] == "Jun 11", u2
-    assert parse_inline_limit("just normal output") is None
 
 
 async def test_screen_tail_key_and_track_repeat():
@@ -1059,7 +1027,7 @@ async def test_public_parsers_linear_on_hostile_screen():
         "Resets " + "x" * 8000,
         "> " + "y" * 8000,
     ])
-    fns = [claude_state, claude_usage, parse_usage, claude_context_pct,
+    fns = [claude_state, claude_usage, claude_context_pct,
            claude_model, claude_account, claude_prompt, claude_awaiting_answer,
            claude_perm_mode]
     t0 = time.perf_counter()

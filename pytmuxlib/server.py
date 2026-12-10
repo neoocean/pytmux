@@ -356,15 +356,12 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         # claude_repeat_alert 등)은 claude-code 플러그인이
         # 소유한다 — 아래 featurecalls_life.server_opts_init 이 plugin_opts 네임스페이스로 설치·영속
         # 한다(코어는 키 의미를 모름). 디렉토리 삭제 시 이 속성들이 안 생긴다(delete-to-disable).
-        # M19 그림자 /usage 질의 결과(세션·주간 한도 %·리셋·계정). dict|None.
+        # Claude 사용량 한도(세션·주간 %·계정) — OAuth 사용량 API 결과(pytmux-799 · 880). dict|None.
         # (M18-B 의 5h 분모 학습 _learned_5h_cap 은 S6 T3 분모 근사 폐기로 제거 —
-        #  5h% 는 /usage 실측만 따른다.)
+        #  5h% 는 실측만 따른다.)
         self._usage = None
-        self._usage_busy = False   # 질의 진행 중(중복 방지)
-        # M19+ 그림자 /usage 자동 갱신 주기(초). 0=비활성(토큰 화면 열 때만 on-demand).
-        # 숨은 claude 세션을 띄워 스크랩하므로 너무 짧지 않게(기본 600=10분). 폰 앱과
-        # 어긋나던 stale 표시를 줄인다 — Claude 패널이 하나도 없으면 프로브를 건너뛴다.
-        self.usage_refresh_sec = int(_opts.get("usage_refresh_sec", 600))
+        # (숨은 /usage 프로브의 주기 설정 `usage_refresh_sec` 는 pytmux-880 에서 프로브와 함께
+        #  걷었다 — 옛 opts.json 의 그 키는 안 읽고, 다음 저장에서 사라진다.)
         # (인패널 /usage 자동 팝업 신호 _usage_shown_seq 는 2026-06-17 제거 — §3.9.
         #  사용자가 보고 있는 /usage 패널을 전용 모달로 덮는 게 불필요·방해라서.)
         # (플러그인 단위 끄기 `disabled_plugins` 는 pytmux-802 S03 에서 걷었다 — 플러그인은

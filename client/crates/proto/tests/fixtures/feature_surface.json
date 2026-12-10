@@ -5599,6 +5599,11 @@
     },
     {
       "axis": "io",
+      "key": "retired_command",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "io",
       "key": "server_control",
       "feature": "blocks"
     },
@@ -5891,11 +5896,6 @@
       "axis": "life",
       "key": "server_shutdown",
       "feature": "rec"
-    },
-    {
-      "axis": "life",
-      "key": "server_usage_refresh",
-      "feature": "claude-code"
     },
     {
       "axis": "life",

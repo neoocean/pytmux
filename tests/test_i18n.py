@@ -442,7 +442,7 @@ async def test_every_word_the_server_speaks_is_registered_where_the_server_reads
     total, missing, where = eval(out.stdout.strip())
     assert total >= 100, f"키를 {total}개밖에 못 찾았다 — 정규식이 낡았다"
     # `cmd.exe`·`claude.exe` 는 Windows 실행 파일 이름이라 키가 아니다(pty 계열 ·
-    # claude-code 플러그인의 ccbridge·issue_lifecycle 가 문자열로 든다 — pytmux-751).
+    # claude 기능의 issuehook·issue_lifecycle 가 문자열로 든다 — pytmux-751).
     missing = [k for k in missing if k not in {"cmd.exe", "claude.exe"}]
     assert not missing, (
         f"서버가 쓰는 키 {len(missing)}개가 서버 카탈로그에 없다: "

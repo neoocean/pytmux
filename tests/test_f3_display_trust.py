@@ -123,7 +123,6 @@ class _P:
 class _S:
     _scan_session_boundary = sm.ServerClaudeMixin._scan_session_boundary
     _xc_session_looks_new = sm.ServerClaudeMixin._xc_session_looks_new
-    usage_refresh_sec = 0
 
     def __init__(self):
         self.assigned = 0
@@ -131,9 +130,6 @@ class _S:
     def _next_claude_session_id(self, p):
         self.assigned += 1
         p._claude_session_id = 99
-
-    def _schedule_usage_refresh(self, *a):
-        pass
 
     def _notice_fullscreen_off(self):
         """pytmux-415 ⑶ 이 세션 경계에서 부르는 알림 — 여기서는 무동작.

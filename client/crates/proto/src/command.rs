@@ -2288,6 +2288,8 @@ pub fn line_command(line: &base::cmdline::Line, ctx: &LineCtx<'_>) -> LineOut {
             None => send(Command::KillWindow),
         },
         Line::KillPane => send(Command::KillPane),
+        // 은퇴한 명령(pytmux-880) — 이름만 보낸다. 서버(`_cmd_plugin_cmd`)가 안내로 답한다.
+        Line::Retired(name) => send(Command::PluginCmd { name: name.clone(), args: Vec::new() }),
         Line::WindowSizeUsage
         | Line::HistoryLimitUsage
         | Line::InactiveDim(_)

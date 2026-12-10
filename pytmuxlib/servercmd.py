@@ -34,6 +34,7 @@ from . import content as _content
 from . import featurecalls_screens
 from . import featurecalls_io as _fio
 from . import foldview, issue_focus
+from . import i18n
 from .ime import fix as _imefix
 from .model import compile_search
 
@@ -447,6 +448,15 @@ class ServerCmdMixin:
         """
         name = str(msg.get("name", ""))
         args = [a for a in (msg.get("args") or []) if a != ""]
+        # 은퇴한 명령(pytmux-880)은 화면도 액션도 없이 **안내로 답한다** — GUI 가 이 이름을
+        # 보내면 여기서 끝난다(정본 클라는 같은 표·같은 글로 제 손에서 답한다).
+        retired = _fio.retired_command(name)
+        if retired is not None:
+            await self._send_to(client, {
+                "t": "notice", "sev": "info", "key": retired, "kw": {},
+                "text": i18n.t(retired),
+            })
+            return HANDLED
         got = _fio.plugin_command_action(name, args)
         if got is not None:
             action, kw = got

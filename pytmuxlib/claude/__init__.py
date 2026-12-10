@@ -60,7 +60,7 @@ i18n.register({
         "cmd.claude-token-sessions": "Claude token usage by session — totals with bars (alias token-sessions)",
         "cmd.claude-warn-history": "Claude warning history — a per-day list you expand and collapse (alias claude-warns·warn-history)",
         "cmd.claude-token-machines": "Claude token usage by origin machine — totals with bars (alias token-machines; shows where the account sum came from when sync is on)",
-        "cmd.claude-usage": "Shadow /usage query — refresh real session/weekly limits via a hidden session (alias usage)",
+        "cmd.claude-usage": "Refresh usage now — call the OAuth usage API and update the status-bar limit badge (alias usage)",
         "cmd.usage-panel": "Claude token usage-limit popup — /usage (session 5h·week all·week Sonnet) bar graph (alias usage-limits·limits)",
         "cmd.claude-token-account": "Manually set the active pane's Claude account (token-account <name>, empty=auto)",
         "cmd.prompt-clear": "Toggle per-prompt clear mode (document + /clear each completion) [on|off]",
@@ -153,7 +153,10 @@ i18n.register({
             "• 원격 제어로 입력된 프롬프트도 상단 프롬프트 헤더에 반영됩니다.\n"
             "\n"
             "[r] 원격 제어 토글(/rc)   ·   닫기: Esc 또는 바깥 클릭.",
-        "ccmsg.usage_querying": "사용량 조회 중… (숨은 /usage, ~수초)",
+        "ccmsg.usage_querying": "사용량을 다시 부릅니다… (OAuth 사용량 API)",
+        # pytmux-880: 은퇴한 명령(`cmdmap.RETIRED`)이 답하는 안내 — 두 클라·CLI 가 같은 글이다.
+        "ccmsg.retired_usage":
+            "이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.",
         "ccmsg.pc_queue_title": "프롬프트 클리어 큐",
         "ccmsg.pc_queue_empty": "(큐 비어 있음)",
         "ccmsg.pc_cleared": "큐 비움",
@@ -198,7 +201,9 @@ i18n.register({
             "header.\n"
             "\n"
             "[r] Toggle remote control (/rc)   ·   close: Esc or click outside.",
-        "ccmsg.usage_querying": "Querying usage… (hidden /usage, ~a few sec)",
+        "ccmsg.usage_querying": "Refreshing usage… (OAuth usage API)",
+        "ccmsg.retired_usage":
+            "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge.",
         "ccmsg.pc_queue_title": "Prompt-clear queue",
         "ccmsg.pc_queue_empty": "(queue empty)",
         "ccmsg.pc_cleared": "Queue cleared",
@@ -795,22 +800,14 @@ def _preserve_retired_rules(server, po, opts):
 
 
 def _tok7d_pct(server, p):
-    """주간(전체 모델) 한도 %(int)|None — **실측만**. `_tok5h_pct` 와 같은 차례다: 패널 자기
-    statusline 관측(`ccsl.pane_7d`)이 먼저, 없으면 그림자 /usage 의 `week_all`. 계정이 둘 다
-    알려져 있고 다르면 숨긴다(다른 계정의 한도를 이 패널에 붙이지 않는다)."""
+    """주간(전체 모델) 한도 %(int)|None — **실측만**. `_tok5h_pct` 와 같은 규칙이다: OAuth
+    사용량 API 값(`server._usage` 의 `week_all`)이 유일한 출처다(pytmux-880 — 패널별 값과
+    「계정이 다르면 숨김」은 시나리오 §13 Q7 대로 걷었다)."""
     if p is None or not getattr(p, "_claude", None):
         return None
-    from . import ccsl
-    own = ccsl.pane_7d(p)
-    if own is not None:
-        return own
     u = getattr(server, "_usage", None)
     w = u.get("week_all") if isinstance(u, dict) else None
     if not (isinstance(w, dict) and isinstance(w.get("pct"), (int, float))):
-        return None
-    ua = u.get("account")
-    pa = getattr(p, "_claude_account", None)
-    if ua and pa and ua != pa:
         return None
     return max(0, min(100, int(w["pct"])))
 
@@ -1203,16 +1200,17 @@ def server_init(server):
     (server_input→_track_prompt 등)과 같은 불변식에 기댄다 — `Server` 는 `ServerClaudeMixin`
     을 정적 베이스로 갖는다(S04)."""
     server._init_token_state()
-    from . import ccsl
-    ccsl.init(server)                  # pytmux-527 statusline 다리의 런타임 상태
+    # pytmux-880: 은퇴한 statusline 다리가 상태 디렉터리에 남긴 것(심 · sl/ · 우리 --settings
+    # 파일)을 **시작할 때 한 번** 치운다 — 심이 남으면 이미 떠 있는 셸이 claude 를 그것으로 띄운다.
+    from . import issuehook
+    issuehook.retire_statusline_bridge(issuehook.cc_dir(server))
 
 
 def pane_env(server, env, pane_key=None):
-    """패널 셸 env 에 statusline 심 PATH + `PYTMUX_PANE_KEY` 를 얹는다(pytmux-527
-    §D1·D2). opt `claude_statusline_bridge` 가 꺼져 있거나 Windows 면 **아무것도 안
-    한다**(Windows 는 BatBadBut 때문에 심을 안 깐다 — ccbridge 모듈 머리말)."""
-    from . import ccsl, exactedit
-    ccsl.pane_env(server, env, pane_key)
+    """패널 셸 env 에 정확 채널(pytmux-857)의 `VISUAL` 을 얹는다(opt off 면 흔적 0).
+
+    (statusline 심 PATH 와 `PYTMUX_PANE_KEY` 를 얹던 다리는 pytmux-880 에서 걷었다.)"""
+    from . import exactedit
     exactedit.pane_env(server, env, pane_key)
 
 
@@ -1292,12 +1290,8 @@ _OPTS_KEYS = (
               # 레코드 암호화. **끄지 말 것** — 서버가 통째로 털렸을 때 남는 것이
               # 암호문에서 평문으로 바뀐다(설계 §5.7). 현재 off 는 미구현(거부).
               ("token_sync_encrypt", True, bool),
-              # pytmux-527 S1: 패널 PATH 의 claude 심 + --settings 로 statusLine
-              # JSON(rate_limits·context_window·model)을 받는다(ccbridge·ccsl).
-              # 기본 OFF(사용자 결정 2026-10-15 — 기본 on 은 실측 뒤 따로 정한다).
-              # off 면 PATH·env 에 흔적 0, 서버도 sl 파일을 안 읽는다(= 종전).
-              # 토글: `pytmux cmd claude-statusline-bridge on|off`.
-              ("claude_statusline_bridge", False, bool),
+              # (pytmux-527 의 `claude_statusline_bridge` 는 pytmux-880 에서 다리와 함께 걷었다 —
+              #  옛 opts.json 의 그 키는 이 표에 없으니 읽히지 않고, 다음 저장에서 사라진다.)
               # pytmux-857: Claude 프롬프트 정확 채널 — 새 패널 셸에 `VISUAL=<도우미>` 를 심어
               # 작성창 인계·적용이 Ctrl+G 외부 편집기로 정확한 버퍼를 읽고 통째로 바꾼다.
               # 기본 OFF — 사용자 환경(`VISUAL`)을 바꾸는 일이라 켤지는 사람이 정한다.
@@ -1332,6 +1326,19 @@ def server_opts_init(server, opts):
     if "token_debug" not in po and "token_debug" not in opts:
         server.token_debug = bool(os.environ.get("PYTMUX_TOKEN_DEBUG"))
     _preserve_retired_rules(server, po, opts)
+    # 은퇴한 옵션은 **이어받지도 않는다** — 코어는 읽어 온 plugin_opts 를 저장 때 통째로
+    # 이어 쓰므로(`_plugin_opts_carry` · pytmux-801), 여기서 빼지 않으면 `_OPTS_KEYS` 에서
+    # 지운 키가 opts.json 에 영영 남는다.
+    carry = getattr(server, "_plugin_opts_carry", None)
+    if isinstance(carry, dict):
+        for key in _RETIRED_OPTS:
+            carry.pop(key, None)
+
+
+#: 은퇴한 plugin_opts 키 — 읽고 버린다(다음 저장에서 사라진다).
+_RETIRED_OPTS = (
+    "claude_statusline_bridge",      # pytmux-880 B1 — statusline 다리
+)
 
 
 async def server_background(server):
@@ -1340,14 +1347,12 @@ async def server_background(server):
     지연 import: 동기화는 opt-in 이라 켜지 않은 사용자에게 import 비용도 지우지
     않는다. 이 디렉토리를 지우면 훅이 사라져 워커도 함께 사라진다."""
     import asyncio
-    from . import ccsl, tokensync
-    # pytmux-527: statusline 파일 읽기 루프(opt off 면 매 바퀴 즉시 돌아간다)는 곁
+    from . import tokensync
+    # pytmux-799: OAuth 사용량 API 루프(끈 환경 · Claude 없음이면 매 바퀴 아무것도 안 한다)는 곁
     # 태스크로 띄우고, 토큰 동기화 워커는 **종전처럼 이 태스크에서 곧바로** 돈다.
     # ⚠ gather 로 둘 다 새 태스크에 실으면 워커의 첫 걸음이 한 바퀴 늦게 돌아, 그
     #   동기 구간(~0.5초 · Windows 실측)이 서버 기동 직후가 아니라 클라 작업 한복판에
     #   떨어진다 — test_redteam/test_client_capacity 의 루프 간극 오라클이 그것을 잡았다.
-    side = asyncio.ensure_future(ccsl.run_loop(server))
-    # pytmux-799: OAuth 사용량 API 루프(끈 환경 · Claude 없음이면 매 바퀴 아무것도 안 한다).
     api = asyncio.ensure_future(server.usage_api_loop())
     try:
         try:
@@ -1358,9 +1363,8 @@ async def server_background(server):
             log = getattr(server, "_log_error", None)
             if callable(log):
                 log("token_sync_worker")
-        await side
+        await api
     finally:
-        side.cancel()
         api.cancel()
 
 
@@ -1593,17 +1597,6 @@ def server_paste(server, pane, data):
     promptsel.server_input(server, pane)
 
 
-async def server_usage_refresh(server):
-    """그림자 /usage 자동 갱신 1회 — 질의 중이 아니고, 살아 있는 Claude 패널이 있거나
-    최근 트랜스크립트 활동(패널 밖 별도 터미널 사용)이 있을 때만(_usage_probe_allowed).
-    후자 덕분에 패널 밖에서 Claude 를 써도 시각별 한도%(5h/주간)가 계속 기록된다."""
-    if not server._usage_busy and server._usage_probe_allowed():
-        try:
-            await server.refresh_usage(auto=True)   # 잇단 실패 중이면 쉰다(pytmux-669)
-        except Exception:
-            pass
-
-
 def server_command(server, client, sess, action, msg):
     """Claude 명령 액션을 처리하고 코어가 따를 후속 지시를 반환한다(없으면 None).
     serverio._handle_cmd 의 Claude elif 분기에서 이전. 반환값 의미:
@@ -1639,8 +1632,10 @@ def server_command(server, client, sess, action, msg):
         server.set_claude_turn_warn(long_sec=msg.get("long_sec"),
                                     repeat=msg.get("repeat"))
         return "broadcast"
-    if action == "refresh_usage":                 # M19 그림자 /usage 질의
-        server._spawn(server.refresh_usage(), "refresh_usage")
+    if action == "refresh_usage":
+        # pytmux-880(시나리오 §13 Q1): 수동 갱신 = **OAuth 사용량 API 를 지금 한 번** 부른다 —
+        # 주기·물러섬을 무시한다(force). 숨은 `/usage` 프로브는 걷었다(`claude` 를 안 띄운다).
+        server._spawn(server.refresh_usage_api(force=True), "refresh_usage")
         return "send_full"
     if action == "set_token_debug":               # §10-D 토큰 회계 진단 로그 토글
         server.set_token_debug(msg.get("value"))
@@ -1672,9 +1667,8 @@ _CLI_TOGGLES = {
     "claude-auto-yes": "set_claude_auto_yes",
     "auto-yes": "set_claude_auto_yes",
     "claude-token-debug": "set_token_debug",
-    # pytmux-527 S1: statusline 다리(기본 off). 헤드리스 CLI 토글만 둔다 — 클라 명령
-    # 표면(COMMANDS·픽스처)은 안 늘린다.
-    "claude-statusline-bridge": "set_claude_statusline_bridge",
+    # (pytmux-527 의 `claude-statusline-bridge` 는 pytmux-880 에서 걷었다 — 그 이름은 이제
+    #  `cmdmap.RETIRED` 가 받아 안내로 답한다: 아래 server_control 첫 줄.)
     # pytmux-857: 정확 채널(기본 off) — 같은 결로 헤드리스 CLI 토글만 둔다.
     "claude-edit-exact": "set_claude_edit_exact",
 }
@@ -1697,6 +1691,10 @@ def server_control(server, sess, c, args):
     """외부 CLI 의 claude/token 토글 명령을 처리한다(코어 handle_control 이 자기
     표에 없을 때 위임). on/off 인자를 파싱해 플러그인 소유 셋터를 호출하고 결과
     상태 문자열('on'/'off')을 돌려준다. 아는 명령이 아니면 None(코어가 unknown)."""
+    from . import cmdmap
+    notice = cmdmap.retired(c)
+    if notice is not None:
+        return i18n.t(notice)          # 은퇴한 명령 — 안내로 답한다(pytmux-880)
     if c in ("claude-token-sync", "claude-tokens-sync"):
         return _cli_token_sync(server, args)
     setter_name = _CLI_TOGGLES.get(c)
@@ -2087,7 +2085,11 @@ def handle_command(app, c, args):
     # 팝업(명령 전용 + 클릭/ESC 겸용) — 클릭/렌더 경로의 open_* 는 아직 코어에 있어
     # (Phase 2 이전 예정) 여기선 그 메서드를 호출한다. 디렉토리를 지우면 명령 경로는
     # 사라지지만 클릭 경로는 Phase 2 까지 코어에 남는다(단계적 추출).
-    if c == "claude-settings":
+    _retired = _cmdmap().retired(c)
+    if _retired is not None:
+        # 은퇴한 명령(pytmux-880) — 화면도 액션도 없이 안내만. 서버·GUI 와 같은 글이다.
+        app.display_message(i18n.t(_retired), 6.0)
+    elif c == "claude-settings":
         _open_saver(app)
     elif c in ("claude-detail", "plan-detail"):
         # ★ **정본이 스펙을 청한다**(pytmux-468 걸음 4). 이 판의 글은 서버가 짓고
@@ -2115,8 +2117,8 @@ def handle_command(app, c, args):
         app.send_cmd(action, **kw)
         # 한 마디가 필요한 것만 여기서 덧붙인다(알림은 클라의 일이라 표가 못 나른다).
         if action == "refresh_usage":
-            # M19 그림자 /usage 질의: 서버가 숨은 claude 를 띄워 실 세션/주간 한도를
-            # 긁어온다(사용자 화면 무간섭, ~수초). 회신은 status 로 반영.
+            # 서버가 OAuth 사용량 API 를 지금 한 번 부른다(pytmux-880 · 주기·물러섬 무시).
+            # 회신은 status 로 반영.
             app.display_message(i18n.t("ccmsg.usage_querying"), 4.0)
         elif action == "pc_queue_clear":
             app.display_message(i18n.t("ccmsg.pc_cleared"))

@@ -23,8 +23,7 @@ pytmux-382(「TUI 를 수 일 띄워 두면 느려진다」)의 조사가 실제
 # 재는 것
 
 수명 · RSS · fd · 스레드 · asyncio 태스크 · 클라(마지막 수신 나이) · 세션/탭/패널 ·
-스크롤백 행 합 · 원격 링크 · gc 세대 · 산 객체 상위 · `/usage` 프로브 마지막 회차
-(`_usage_probe_last` · CL 75059 가 심은 그 값) · error.log 크기 · 단계별 시간과 이벤트 루프
+스크롤백 행 합 · 원격 링크 · gc 세대 · 산 객체 상위 · error.log 크기 · 단계별 시간과 이벤트 루프
 지연(`perf` · `serverperf` · pytmux-898 — 이 칸이 없는 서버는 옛 서버다).
 """
 from __future__ import annotations
@@ -167,11 +166,6 @@ def collect_stats(server) -> dict:
                 panes += len(win.panes()) if win is not None else 0
             except Exception:
                 pass
-    probe = getattr(server, "_usage_probe_last", None)
-    if not isinstance(probe, dict) or not probe:
-        probe = None
-    else:
-        probe = {k: probe.get(k) for k in ("boot", "panel", "total", "ok", "at")}
     boot = getattr(server, "_boot_time", None)
     return {
         "pid": os.getpid(),
@@ -192,7 +186,9 @@ def collect_stats(server) -> dict:
         "objects": len(objs),
         "gc": gc_generations(),
         "top": [[name, n] for name, n in counts.most_common(TOP_TYPES)],
-        "usage_probe": probe,
+        # 숨은 `/usage` 프로브의 마지막 회차 칸 — 프로브는 pytmux-880 에서 걷었다. 칸은 늘
+        # `None`(= 「한 번도 안 돌았다」)으로 남긴다: 두 클라가 그 값을 이미 그렇게 읽는다.
+        "usage_probe": None,
         "error_log_bytes": _error_log_bytes(server),
         "perf": _perf(server),
     }

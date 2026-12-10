@@ -108,7 +108,18 @@ pub enum Line {
     StripBoxDrawing(Option<bool>),
     /// `inactive-dim-ratio [값]` — 이번 판만. `None` 은 지금 값을 알리기만.
     InactiveDimRatio(Option<String>),
+    /// **은퇴한 명령**([`RETIRED_COMMANDS`] · pytmux-880) — 이름 그대로 서버에 보내고 서버가
+    /// 안내(notice)로 답한다. 정본은 같은 표(`cmdmap.RETIRED`)를 보고 같은 글을 제 손으로 낸다.
+    Retired(String),
 }
+
+/// 은퇴한 명령 이름 — 정본 `pytmuxlib/claude/cmdmap.py` 의 `RETIRED` 와 같다(픽스처
+/// `client_cmds.json` 의 `retired` 칸과 `category_conformance` 가 대조한다).
+///
+/// 팔레트·메뉴·목록에서는 빠졌지만 **친 사람에게는 답한다**(시나리오
+/// `claude_token_tracking_retirement_scenario_2026-12-09` §3.2). 모르는 이름으로 접으면 조용히
+/// 무시돼 「안 먹는 명령」이 된다 — 그래서 실행기가 이 이름을 받는다.
+pub const RETIRED_COMMANDS: &[&str] = &["claude-statusline-bridge"];
 
 /// `inactive-dim-ratio` 의 값 — 정본 `max(0.0, min(0.8, float(arg)))`. 숫자가 아니면 `None`.
 pub fn dim_ratio(arg: &str) -> Option<f32> {
@@ -315,6 +326,9 @@ fn shlex(text: &str) -> Option<Vec<String>> {
 
 /// 이름 하나(별칭을 이미 푼, 소문자)와 그 뒤 원문.
 fn resolve(name: &str, rest: &str) -> Option<Run> {
+    if RETIRED_COMMANDS.contains(&name) {
+        return Some(Run::Line(Line::Retired(name.to_owned())));
+    }
     let words = shell_words(rest);
     // ── `setw` 는 이름이 아니라 **인자로** 가른다(정본 `c == "setw" and … in args`). 갈래의
     //    차례도 정본 elif 사슬 그대로다: automatic-rename → monitor-* → synchronize-panes →
@@ -623,6 +637,18 @@ fn on_off(words: &[String]) -> Option<bool> {
 #[cfg(test)]
 #[path = "cmdline_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn retired_commands_resolve_to_a_retired_line_not_silence() {
+    // pytmux-880: 모르는 이름(`None` = 조용히 무시)으로 접히면 친 사람이 안내를 못 받는다.
+    for name in RETIRED_COMMANDS {
+        let want = Some(Run::Line(Line::Retired((*name).to_owned())));
+        assert_eq!(run_line(name, &Aliases::default()), want);
+        assert_eq!(run_line(&format!("{name} on"), &Aliases::default()), want, "인자가 있어도 같다");
+        assert!(knows(name));
+    }
+}
 
 #[cfg(test)]
 #[test]

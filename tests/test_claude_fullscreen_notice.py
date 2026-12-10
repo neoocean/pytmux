@@ -245,7 +245,6 @@ class _Pane:
 
 class _BoundarySrv:
     _scan_session_boundary = sm.ServerClaudeMixin._scan_session_boundary
-    usage_refresh_sec = 0
 
     def __init__(self):
         self.asked = 0

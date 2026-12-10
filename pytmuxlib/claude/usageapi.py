@@ -5,6 +5,8 @@
 종전 경로는 셋이었다 — 숨은 `claude` 로 `/usage` 를 긁는 프로브(1회 21~54초 · 기동 20초 뒤 ·
 600초 주기), 화면 `/usage`·footer 스크랩, statusline 다리(pytmux-527 · 기본 off · Windows
 무동작 · 첫 응답 뒤). 그래서 claude 를 띄우고 한참 `?%/5h` 가 남았다(제보 2026-12-06).
+★ pytmux-880(토큰 은퇴 B1)에서 그 셋을 걷었다 — 이제 이 API 가 **유일한 출처**다. 실패하면
+물러서고 배지는 마지막 값(없으면 `?%`)으로 남는다. ⛔ 폴백은 없다.
 
 Claude Code 의 `/usage` 화면 자체가 부르는 엔드포인트가 있다:
 
@@ -174,13 +176,14 @@ def _pct(v) -> "int | None":
     return max(0, min(100, int(round(v))))
 
 
-def to_usage(raw: dict, now: "float | None" = None, fmt_reset=None) -> "dict | None":
+def to_usage(raw: dict, now: "float | None" = None) -> "dict | None":
     """API 응답 → 서버 `_usage` 모양. 아는 창이 하나도 없으면 None(모양이 바뀐 것).
 
     - 창이 `null` 이면 그 키를 **싣지 않는다** — `five_hour: null` 은 5시간 창이 없다는 뜻이다
       (`session_none: True` 로 표시해 둔다).
     - `resets_at` 이 지났으면 0%(새 창이 아직 안 열렸다).
-    `fmt_reset(epoch, kind)` 은 `/usage` 표기 문자열(DB 중복 판정이 그 문자열을 비교한다)."""
+    - 창마다 **`pct` 만** 싣는다 — 리셋 시각(`reset`·`resets_at`)은 «지났으면 0%» 판정에만 쓰고
+      status 로 내보내지 않는다(pytmux-880 · 시나리오 §13 Q6: 리셋 안내를 전부 걷는다)."""
     if not isinstance(raw, dict):
         return None
     now = time.time() if now is None else now
@@ -197,12 +200,7 @@ def to_usage(raw: dict, now: "float | None" = None, fmt_reset=None) -> "dict | N
         if pct is None:
             continue
         ra = _epoch(w.get("resets_at"))
-        if ra is not None and ra <= now:
-            out[dst] = {"pct": 0, "reset": None, "resets_at": None}
-        else:
-            out[dst] = {"pct": pct,
-                        "reset": fmt_reset(ra, dst) if (fmt_reset and ra is not None) else None,
-                        "resets_at": ra}
+        out[dst] = {"pct": 0 if (ra is not None and ra <= now) else pct}
     if not seen:
         return None
     if "session" not in out:
@@ -233,12 +231,12 @@ def account_alias(cfg_dir=None) -> "tuple[str | None, str | None]":
     return None, None
 
 
-def query(now=None, fmt_reset=None, opener=None, cfg_dir=None, keychain=None) -> dict:
+def query(now=None, opener=None, cfg_dir=None, keychain=None) -> dict:
     """토큰 읽기 → 호출 → 변환 → 계정. 블로킹. 실패는 UsageApiError."""
     if disabled():
         raise UsageApiError("disabled")
     tok = access_token(now, cfg_dir, keychain)
-    u = to_usage(fetch_raw(tok, opener=opener), now, fmt_reset)
+    u = to_usage(fetch_raw(tok, opener=opener), now)
     if u is None:
         raise UsageApiError("shape", "no known window")
     alias, _full = account_alias(cfg_dir)

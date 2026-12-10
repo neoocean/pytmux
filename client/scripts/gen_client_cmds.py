@@ -181,11 +181,17 @@ def collect(pytmux_root: pathlib.Path) -> dict:
             if disp is not None:
                 server_runnable.append(name)
 
+    # 은퇴한 명령(pytmux-880 · `cmdmap.RETIRED`) — 광고는 안 하지만 친 사람에게 안내로 답한다.
+    # GUI 는 이 이름을 `plugin_cmd` 로 보내고 서버가 notice 로 답한다(`base::cmdline::RETIRED_COMMANDS`).
+    from pytmuxlib.claude import cmdmap
+    retired = sorted(cmdmap.RETIRED)
+
     return {
         "advertised": advertised,
         "with_screen": sorted(set(with_screen)),
         "server_runnable": sorted(set(server_runnable)),
         "stateful": sorted(set(advertised) - set(with_screen)),
+        "retired": retired,
     }
 
 

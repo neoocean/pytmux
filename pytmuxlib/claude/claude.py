@@ -347,76 +347,9 @@ def claude_usage(text: str):
     return None
 
 
-# ---- M19: /usage 패널 파서(그림자 질의 결과 스크랩) ----
-# 두 레이아웃 모두 처리한다(실측):
-#  · 넓은 raw: 'Current session' / '█ 2% used' / 'Resets 2pm (Asia/Seoul)' (줄 분리)
-#  · 좁은 렌더: 'Current session · Resets 5am (Asia/Seoul)' + 'N% used' (일부 합쳐짐)
-# 'Current <항목>' 헤더로 블록을 시작하고, 블록 안에서 'N% used'·'Resets …' 를 줍는다.
-_USAGE_HDR_RE = re.compile(r"Current\s+(session|week\s*\([^)]*\))", re.I)
-_USAGE_PCT_RE = re.compile(r"(\d{1,3})%\s*used", re.I)
-_USAGE_RESET_RE = re.compile(r"Resets\s+(.+?)\s*$", re.I)
-
-
-def parse_usage(text):
-    """Claude `/usage` TUI 패널 텍스트에서 세션(5시간)·주간 한도 %·리셋 표기를 뽑는다.
-
-    반환 예: {"session": {"pct":2,"reset":"2pm (Asia/Seoul)"},
-              "week_all": {"pct":14,"reset":"Jun 13 at 3am (Asia/Seoul)"},
-              "week_sonnet": {"pct":0,"reset":"..."}}. 패널 없으면 None.
-    세션 % 가 직접 나오므로 §9.3 의 5h 분모 추정이 불필요해진다(M19)."""
-    blocks, cur = [], None
-    for raw in (text or "").splitlines():
-        ln = raw.strip()
-        mh = _USAGE_HDR_RE.search(ln)
-        if mh:
-            cur = {"label": mh.group(1).lower(), "pct": None, "reset": None}
-            mr = _USAGE_RESET_RE.search(ln)      # 같은 줄에 Resets 가 붙은 좁은 레이아웃
-            if mr:
-                cur["reset"] = mr.group(1).strip()
-            blocks.append(cur)
-            continue
-        if cur is None:
-            continue
-        mp = _USAGE_PCT_RE.search(ln)
-        if mp and cur["pct"] is None:
-            cur["pct"] = int(mp.group(1))
-        mr = _USAGE_RESET_RE.search(ln)
-        if mr and cur["reset"] is None:
-            cur["reset"] = mr.group(1).strip()
-    out = {}
-    for b in blocks:
-        if b["pct"] is None:
-            continue
-        lab = b["label"]
-        key = ("session" if lab.startswith("session")
-               else "week_all" if "all models" in lab
-               else "week_sonnet" if "sonnet" in lab else "week")
-        out[key] = {"pct": b["pct"], "reset": b["reset"]}
-    return out or None
-
-
-# footer 인라인 한도 안내: "You've used 93% of your session limit · resets 1:40pm
-# (Asia/Seoul) · /usage-credits to request more". /usage 패널을 안 열어도 이 한 줄로
-# 세션/주간 실측 %를 잡아 상태줄 5h% 가 추정치 대신 실측을 따르게 한다(요청).
-_INLINE_LIMIT_RE = re.compile(
-    r"used\s+(\d{1,3})%\s+of\s+your\s+(session|week(?:ly)?)\s+limit", re.I)
-_INLINE_RESET_RE = re.compile(r"resets?\s+(.+?)(?:\s*·|\s*$)", re.I)
-
-
-def parse_inline_limit(text):
-    """Claude footer 인라인 한도 문구에서 한도 %·리셋을 뽑는다(parse_usage 패널과 같은
-    형식의 dict). 세션→'session', 주간→'week_all' 키. 없으면 None."""
-    out = {}
-    for ln in (text or "").splitlines():
-        m = _INLINE_LIMIT_RE.search(ln)
-        if not m:
-            continue
-        kind = ("session" if m.group(2).lower().startswith("session")
-                else "week_all")
-        mr = _INLINE_RESET_RE.search(ln)
-        out[kind] = {"pct": int(m.group(1)),
-                     "reset": mr.group(1).strip() if mr else None}
-    return out or None
+# (M19 `/usage` 패널 파서 `parse_usage` 와 footer 인라인 한도 파서 `parse_inline_limit` 는
+#  pytmux-880 에서 걷었다 — 한도 % 의 출처는 OAuth 사용량 API 하나다(usageapi). 한도 **상태**
+#  판정 `claude_limit` 은 그 둘을 부르지 않는다.)
 
 
 # ---- M17(T7): 반복 실패 루프(S8) 감지용 순수 헬퍼 ----
@@ -1661,7 +1594,7 @@ _MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
 def parse_reset_ts(reset, now: "_dt.datetime | None" = None):
     """`/usage` 리셋 표기 문자열을 epoch 초(float)로 변환한다(못 읽으면 None).
 
-    실측 표기 형태(parse_usage 가 긁는 그대로): 세션 "6:59pm (Asia/Seoul)" ·
+    실측 표기 형태(옛 parse_usage 가 긁던 그대로): 세션 "6:59pm (Asia/Seoul)" ·
     "7pm (Asia/Seoul)", 주간 "Jun 13 at 3am (Asia/Seoul)", 드물게 24시간 "14:30".
     표기 타임존은 이 머신 로컬과 같다고 가정한다 — 실측은 같은 머신에서 띄운
     claude(그림자 프로브/인패널)의 표기라 로컬 타임존으로 그려진다.

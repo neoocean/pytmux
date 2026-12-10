@@ -2105,21 +2105,6 @@ class ServerIOMixin:
         with contextlib.suppress(OSError, ConnectionError):
             c.writer.close()
 
-    async def _usage_loop(self):
-        """M19+ 그림자 /usage 자동 갱신: usage_refresh_sec 마다 refresh_usage 를 돌려
-        세션·주간 한도 표시가 stale(폰 앱과 어긋남) 해지지 않게 한다. 기존엔 토큰
-        화면을 열 때만 on-demand 였다(요청). interval=0 이면 비활성. Claude 패널이
-        없으면 건너뛰어 불필요한 숨은 세션 생성을 막는다. 부팅 직후 한 번 채운 뒤 주기."""
-        interval = self.usage_refresh_sec
-        if interval <= 0:
-            return
-        # 부팅/트러스트 대화상자와 안 겹치게 약간 늦춰 첫 채움(패널이 비지 않게).
-        await asyncio.sleep(min(20.0, interval))
-        while self.running:
-            # 그림자 /usage 갱신 1회(플러그인 없으면 no-op → 루프는 그냥 sleep 만 돈다).
-            await featurecalls_life.server_usage_refresh(self)
-            await asyncio.sleep(interval)
-
     async def _liveness_loop(self):
         """死-클라 회수: 반응 없는 고아 클라가 세션 공유 크기(_session_size=min)를
         영구히 작게 핀해, 정상 클라 화면 하단/우측에 빈 띠가 남아 "공간이 생겨
@@ -3218,7 +3203,8 @@ class ServerIOMixin:
             self._flush_task = flush = asyncio.create_task(self._flush_loop())
             flush.add_done_callback(self._on_flush_done)
             autoname = asyncio.create_task(self._autorename_loop())
-            usage = asyncio.create_task(self._usage_loop())
+            # (그림자 /usage 주기 루프 `_usage_loop` 는 pytmux-880 에서 걷었다 — 사용량은
+            #  claude 기능의 `usage_api_loop`(OAuth API)가 `server_background` 안에서 갱신한다.)
             liveness = asyncio.create_task(self._liveness_loop())
             issue_liveness = asyncio.create_task(self.issue_registrations.run())
             # 게시 파일 지키기(pytmux-543): 토큰·pid 파일은 /tmp 의 일반 파일이라 OS 정리
@@ -3240,7 +3226,7 @@ class ServerIOMixin:
                     pass
             # flush 는 예외로 죽으면 `_on_flush_done` 이 새 태스크로 다시 세운다 — 지금 도는 것을 거둔다.
             flush = getattr(self, "_flush_task", None) or flush
-            loops = (flush, autoname, usage, liveness, issue_liveness, keeper)
+            loops = (flush, autoname, liveness, issue_liveness, keeper)
             for t in loops:
                 t.cancel()
             background.cancel()

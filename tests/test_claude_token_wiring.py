@@ -199,9 +199,7 @@ async def _opts_namespace_body(reg, _S):
         # token_sync* 의 의미를 모른다(플러그인을 지우면 통째로 사라진다).
         "token_sync", "token_sync_url", "token_sync_sec",
         "token_sync_accounts", "token_sync_encrypt",
-        # pytmux-527 S1: statusline 다리(기본 끔). plugin_opts 소유 — 플러그인을 지우면
-        # 키째 사라진다(아래 ④).
-        "claude_statusline_bridge",
+        # (pytmux-527 의 statusline 다리 옵션 `claude_statusline_bridge` 는 pytmux-880 에서 걷었다.)
         # pytmux-857: 정확 채널(Ctrl+G 도우미 · 기본 끔). plugin_opts 소유.
         "claude_edit_exact"}
     # (과사용 완화 설정 usage_gate_*·claude_model_hint 는 2026-06-22 제거됨.)

@@ -39,7 +39,6 @@ EXPECTED = {
     "server_init": ["claude-code", "rec"],
     "server_shutdown": ["rec"],
     "server_background": ["claude-code"],
-    "server_usage_refresh": ["claude-code"],
     "pane_init": ["claude-code", "claude-exit-bang", "claude-prompt-history"],
     "pane_reset": ["claude-code", "claude-exit-bang", "claude-name-sync",
                    "claude-prompt-history"],
@@ -95,7 +94,7 @@ async def _call(hook, pane):
     args = {
         "server_opts_init": (srv, {}), "server_opts_serialize": (srv,),
         "server_init": (srv,), "server_shutdown": (srv,),
-        "server_background": (srv,), "server_usage_refresh": (srv,),
+        "server_background": (srv,),
         "pane_init": (pane,), "pane_reset": (pane,), "pane_closing": (srv, pane),
         "pane_serialize": (pane,), "pane_restore": (pane, {}),
         "pane_env": (srv, {}, "k"), "shell_launch": (srv, ["sh"], {}),
@@ -397,17 +396,3 @@ async def test_serve_starts_the_feature_background_work():
             await wait_for(lambda: started, timeout=5.0)
             assert started == [srv]
 
-
-async def test_usage_loop_runs_the_feature_usage_refresh():
-    """serverio `_usage_loop` → server_usage_refresh(claude: 그림자 /usage 1회)."""
-    calls = []
-    async with running_server() as (srv, _task, _sock):
-        async def refresh(server):
-            calls.append(server)
-            server.running = False             # 한 바퀴만
-
-        srv.usage_refresh_sec = 0.01
-        with patched(claude, server_usage_refresh=refresh):
-            await asyncio.wait_for(srv._usage_loop(), 5.0)
-        srv.running = True                     # teardown 은 제 손으로 내린다
-    assert calls == [srv], calls

@@ -258,11 +258,8 @@ os.environ["PYTMUX_TOKEN_SYNC_URL"] = "https://127.0.0.1:9"
 # 실 Claude Code 토큰으로 부른다. 시험 서버가 그 토큰을 읽고 바깥으로 나가지 않게 끈다 —
 # 그 경로를 재는 시험은 `usageapi` 함수를 주입 인자(opener·keychain·cfg_dir)로 직접 부른다.
 os.environ["PYTMUX_CLAUDE_USAGE_API"] = "0"
-# 그 스위치는 API 만 끈다 — 그러면 서버는 **숨은 실 `claude` 프로브**(usageprobe)로 폴백해
-# 사용자의 실 계정을 불렀다(pytmux-841 · 블랙박스 서버 기동 ~20초 뒤). 그 프로브도 끈다.
-# 프로브를 재는 시험은 `usageprobe._open_session`/`query_usage` 를 가짜로 갈아 끼워 잰다
-# (가짜 백엔드로 진짜 `_open_session` 을 부르는 시험만 그 자리에서 이 스위치를 잠깐 연다).
-os.environ["PYTMUX_CLAUDE_USAGE_PROBE"] = "0"
+# (종전에는 그 스위치를 끄면 서버가 **숨은 실 `claude` 프로브**로 폴백해 사용자의 실 계정을
+#  불렀다 — pytmux-841. 프로브는 pytmux-880 에서 걷어 폴백이 없다. 위 한 줄이면 된다.)
 
 # 같은 위생 축(pytmux-791): 서버가 띄우는 셸에 셸 통합(OSC 133·7)을 **기본으로** 싣게 됐다.
 # 시험 패널의 실 셸이 그것을 내면 블록·cwd·접기 시험의 「셸이 아무 표시도 안 낸다」 전제가
@@ -296,11 +293,9 @@ os.environ.setdefault("PYTMUX_LOOPBACK_CONNECT_TIMEOUT", "5")
 # 라 자동 동반 로드되나, 명시 등록으로 import 순서 무관하게 둘 다 별칭이 잡히게 한다.)
 try:
     import pytmuxlib as _pt
-    for _m in ("tokens", "usageprobe", "usagelog", "usagedb",
+    for _m in ("tokens", "usagelog", "usagedb",
                "transcript", "syncrypto", "tokensync"):
-        # per-module 격리: usageprobe 는 POSIX 전용(pty/termios)이라 Windows 에서
-        # import 가 실패한다. 한 try 로 묶으면 그 실패가 뒤따르는 usagelog/usagedb
-        # (Windows 호환) alias 까지 막아 `from pytmuxlib import usagedb` 가 깨진다.
+        # per-module 격리: 한 모듈의 import 실패가 뒤따르는 별칭까지 막지 않게 따로 감싼다.
         try:
             _mod = importlib.import_module(f"pytmuxlib.claude.{_m}")
         except Exception:

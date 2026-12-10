@@ -465,8 +465,8 @@ async def _reap_serve(task, timeout=2.0):
     """취소한 `serve` 태스크를 **실제로 거둔다**(pytmux-453).
 
     ⛔ 종전에는 `cancel()` 만 하고 끝냈다. 그러면 `serve()` 는 자기 `async with
-    server:` 를 못 빠져나와 **listen 소켓이 안 닫히고**, 그 안에서 띄운 루프 다섯
-    (`_flush_loop`·`_autorename_loop`·`_usage_loop`·`_liveness_loop`·
+    server:` 를 못 빠져나와 **listen 소켓이 안 닫히고**, 그 안에서 띄운 루프들
+    (`_flush_loop`·`_autorename_loop`·`_liveness_loop`·
     `server_background`)도 취소되지 않는다. 한 이벤트 루프에서 서버를 여러 번 띄우는
     테스트(페더레이션 E2E)에서는 그것이 **회차마다 쌓인다** — 실측(2026-09-03 ·
     macOS · 14회차): **fd 10 → 30 · 산 태스크 7 → 15**, 그중 `_capture_version`

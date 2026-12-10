@@ -238,7 +238,9 @@ pub static EN: &[(&str, &str)] = &[
     ("빈 디렉터리입니다", "Empty directory"),
     ("빈 디렉터리입니다 · {counts}", "Empty directory · {counts}"),
     ("사용량 갱신 중… (숨은 /usage, ~수초)", "Refreshing usage… (hidden /usage, ~a few s)"),
-    ("사용량 조회 중… (숨은 /usage, ~수초)", "Querying usage… (hidden /usage, ~a few sec)"),
+    // pytmux-880 — 수동 갱신은 OAuth 사용량 API 를 부른다 · 은퇴한 명령의 안내(`ccmsg.retired_usage`).
+    ("사용량을 다시 부릅니다… (OAuth 사용량 API)", "Refreshing usage… (OAuth usage API)"),
+    ("이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.", "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge."),
     ("삭제 {n}건", "Deleted {n}"),
     ("삭제 {n}건 · 실패 {f}건", "Deleted {n} · {f} failed"),
     ("새 디렉터리 {n}건", "Created {n}"),

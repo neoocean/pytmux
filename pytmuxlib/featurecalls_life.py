@@ -90,12 +90,6 @@ async def server_background(server):
                          return_exceptions=True)
 
 
-async def server_usage_refresh(server):
-    """그림자 /usage 자동 갱신 1회(claude)."""
-    from . import claude
-    await claude.server_usage_refresh(server)
-
-
 # ---- 패널 ----
 
 def pane_init(pane):

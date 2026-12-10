@@ -80,7 +80,7 @@ TOOL_COMMANDS_CLAUDE = [
     ("claude-token-machines", "Claude 토큰 사용량 — 원산지 머신별 총계·막대"
                               "(별칭 token-machines · 동기화를 켰을 때 어디서 온 값인지)",
                               "Claude"),
-    ("claude-usage", "그림자 /usage 질의 — 숨은 세션으로 실 세션/주간 한도 갱신"
+    ("claude-usage", "사용량 다시 부르기 — OAuth 사용량 API 를 지금 불러 상태줄 한도 배지 갱신"
                      "(별칭 usage)", "Claude"),
     ("usage-panel", "Claude 토큰 사용 한도 팝업 — /usage(세션 5h·주 전체·주 Sonnet) "
                     "막대 그래프(별칭 usage-limits·limits)", "Claude"),

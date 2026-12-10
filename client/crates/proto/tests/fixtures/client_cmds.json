@@ -102,5 +102,8 @@
     "select-blocks",
     "summary",
     "usage-view"
+  ],
+  "retired": [
+    "claude-statusline-bridge"
   ]
 }

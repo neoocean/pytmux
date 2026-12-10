@@ -618,7 +618,7 @@ def _usage_dict(spct=5, wpct=14, account="me@woojinkim.org"):
 
 
 async def test_limits_snap_insert_query_roundtrip():
-    """parse_usage 형식 → snap_from_usage → insert/last/query 왕복. 없는 블록은
+    """한도 dict(옛 parse_usage 형식 · 지금은 usageapi.to_usage) → snap_from_usage → insert/last/query 왕복. 없는 블록은
     None 으로 평탄화되고, last_limits 가 최신 스냅샷을 돌려준다."""
     conn = usagedb.connect(":memory:")
     assert usagedb.last_limits(conn) is None, "빈 DB"

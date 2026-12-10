@@ -38,8 +38,8 @@
 
 `PYTMUX_HOME`(스크래치) · `PYTMUX_CONFIG`(실제로 만든 빈 파일) · `XDG_STATE_HOME`(issue-context.key,
 pytmux-777) · `PYTMUX_NO_DB_MIGRATE` · `PYTMUX_TOKEN_SYNC_URL`(닿지 않는 주소) · `PYTMUX_TOKENS_DB`
-· `PYTMUX_CAPTURE_DIR` · `PYTMUX_PTY_HOST=0` · `PYTMUX_CLAUDE_USAGE_API=0`·`PYTMUX_CLAUDE_USAGE_PROBE=0`
-(실 Claude 계정 무접촉 · pytmux-841) · `ZDOTDIR`/`HISTFILE`(셸 히스토리) · `NO_COLOR` 제거.
+· `PYTMUX_CAPTURE_DIR` · `PYTMUX_PTY_HOST=0` · `PYTMUX_CLAUDE_USAGE_API=0`
+(실 Claude 계정 무접촉 · pytmux-841 — 숨은 프로브 폴백은 pytmux-880 에서 걷혔다) · `ZDOTDIR`/`HISTFILE`(셸 히스토리) · `NO_COLOR` 제거.
 ⛔ 띄우기 **전에** `ipc.default_state_dir()` 과 기본 엔드포인트의 상태 파일이 스크래치 안인지
 묻는다(driver `_assert_isolated`). 정리는 `kill-server --yes` 후 남은 것을 **상태 디렉터리의
 pid 파일로만**, 신원을 확인한 뒤에만 죽인다 — 이름 매칭 금지.
@@ -193,7 +193,6 @@ class BlackboxServer:
             # 실 Claude 계정에 안 닿는다 — OAuth 사용량 API(pytmux-799)와 숨은 실 `claude`
             # 프로브(pytmux-841) 둘 다. 러너가 이미 세웠어도 이 하니스를 따로 쓸 때를 위해 명시.
             "PYTMUX_CLAUDE_USAGE_API": "0",
-            "PYTMUX_CLAUDE_USAGE_PROBE": "0",
             "ZDOTDIR": self._aux, "HISTFILE": os.devnull, "SAVEHIST": "0",
             "SHELL": "/bin/sh", "PS1": "$ ",
         })

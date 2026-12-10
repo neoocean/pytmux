@@ -756,6 +756,9 @@ struct CmdKinds {
     #[serde(default)]
     server_runnable: Vec<String>,
     stateful: Vec<String>,
+    /// 은퇴한 명령(pytmux-880 · 정본 `cmdmap.RETIRED`) — 광고 밖이지만 친 사람에게 안내로 답한다.
+    #[serde(default)]
+    retired: Vec<String>,
 }
 
 fn cmd_kinds() -> CmdKinds {
@@ -832,6 +835,33 @@ fn the_command_kinds_fixture_actually_measured_something() {
         kinds.with_screen.len() + kinds.stateful.len(),
         "광고 = 화면 + 상태형 이라야 한다(생성기가 이름을 흘렸다)"
     );
+}
+
+/// 은퇴한 명령은 **조용히 죽지 않는다**(pytmux-880) — 정본의 은퇴 표와 우리 실행기의 표가
+/// 같고, 친 줄은 그 이름을 `plugin_cmd` 로 서버에 보낸다(서버가 정본과 같은 안내 글로 답한다).
+#[test]
+fn retired_commands_match_the_canon_and_reach_the_server() {
+    let kinds = cmd_kinds();
+    assert!(!kinds.retired.is_empty(), "은퇴 표가 비었다 — 생성기가 헛돌았거나 칸을 잃었다");
+    let ours: Vec<String> = base::cmdline::RETIRED_COMMANDS.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(ours, kinds.retired, "정본 cmdmap.RETIRED 와 base::cmdline::RETIRED_COMMANDS 가 갈렸다");
+    let tabs = proto::tabs::TabBar::default();
+    let ctx = proto::command::LineCtx { tabs: &tabs, panes: &[], active_pane: None, remote: None };
+    for name in &kinds.retired {
+        assert!(!kinds.advertised.contains(name), "{name}: 은퇴한 이름이 아직 광고된다");
+        let Some(base::cmdline::Run::Line(line)) =
+            base::cmdline::run_line(&format!("{name} on"), &Default::default())
+        else {
+            panic!("{name}: 실행기가 받지 않는다 — 조용히 무시된다");
+        };
+        assert_eq!(
+            proto::command::line_command(&line, &ctx),
+            proto::command::LineOut::Send(proto::command::Command::PluginCmd {
+                name: name.clone(),
+                args: Vec::new(),
+            }),
+        );
+    }
 }
 
 #[test]

@@ -131,8 +131,8 @@ class ServerPtyMixin:
             #   같고, 셸 경로에 공백이 있어도 인자가 하나라 따옴표가 아예 안 생긴다.
             if (cmd == "claude" and ntpath.basename(shell).lower() == "cmd.exe"
                     and env.get(ENV_PANE_REF)):
-                ccsl = importlib.import_module(".claude.ccsl", __package__)
-                cmd = ccsl.ccbridge.windows_issue_command(ccsl.cc_dir(self), env)
+                issuehook = importlib.import_module(".claude.issuehook", __package__)
+                cmd = issuehook.windows_issue_command(issuehook.cc_dir(self), env)
             flag = "/k" if keep_shell else "/c"
             argv = [shell, flag, cmd] if cmd else [shell]
             if not cmd:

@@ -8,7 +8,7 @@ pytmux 안에서 돌아가는 [Claude Code](https://claude.com/claude-code) 세�
 
 ## 기능 범주
 
-- **모니터링** — 활성 Claude 패널의 상태(idle/busy/limit), 토큰 사용량, 5h 한도 근접도, 컨텍스트 여유, 에러를 실시간 추적. 숨은 `/usage` 스크랩(`usageprobe`)으로 실측 세션·주간 한도를 가져와 근사 분모를 대체한다.
+- **모니터링** — 활성 Claude 패널의 상태(idle/busy/limit), 토큰 사용량, 5h 한도 근접도, 컨텍스트 여유, 에러를 실시간 추적. 실측 세션·주간 한도는 Anthropic OAuth 사용량 API(`usageapi`) 하나에서 가져온다(숨은 `/usage` 프로브·statusline 다리·화면 스크랩은 pytmux-880 에서 걷었다).
 - **보조 자동화(옵트인)** — 전송 에러 자동 재시도, 프롬프트 단위 정리(완료마다 doc+/clear), 세션 종료 시 토큰 사용량 화면.
 - **표시·팝업** — 상태줄 배지(위), 토큰 로그(`token-log`), 사용 한도 막대(`usage-panel`), 모델 변경(`model`), 권한모드(footer 클릭).
 - **진행 차단 화면 자동 통과** — `/rc` 원격 제어 관리 메뉴(Esc=Continue), 조직 관리 설정 승인 화면(`Managed settings require approval` → 이미 선택된 `1. Yes, I trust these settings` 를 Enter 로 확정). 둘 다 화면 인스턴스당 1회만, **기본선택이 그 항목일 때만** — 선택을 옮기는 키는 보내지 않는다.

@@ -71,6 +71,20 @@ async def test_dropping_a_core_line_bites():
     assert f"command:{victim}" in sg.missing(sg.load_golden()["lines"], now)
 
 
+async def test_retired_allowlist_names_only_retired_option_lines():
+    """은퇴 허용 목록(pytmux-880~)은 옵션 줄만 — 명령·메뉴 줄을 거기 숨겨 빼지 못하게 한다.
+    은퇴한 **명령**은 표면에서 빠지지 않고 안내로 답한다(`cmdmap.RETIRED`)."""
+    assert sg.RETIRED_REMOVALS, "비었으면 이 시험이 공허하다"
+    assert all(x.startswith(("opts:", "plugin-opts:")) for x in sg.RETIRED_REMOVALS), \
+        sorted(sg.RETIRED_REMOVALS)
+    assert not (sg.RETIRED_REMOVALS & sg.S03_PERMITTED)
+    # 판정이 그 목록을 실제로 읽는다 — 빼면 그 줄이 «빠짐» 으로 돌아온다.
+    now = set(sg.load_golden()["lines"]) - set(sg.RETIRED_REMOVALS)
+    assert not sg.missing(sg.load_golden()["lines"], now)
+    assert sorted(sg.RETIRED_REMOVALS) == sg.missing(
+        sg.load_golden()["lines"], now, allowed=sg.ALLOWED_REMOVALS)
+
+
 async def test_allowlist_is_only_s03s_lines():
     assert sg.ALLOWED_REMOVALS <= sg.S03_PERMITTED, sorted(
         sg.ALLOWED_REMOVALS - sg.S03_PERMITTED)

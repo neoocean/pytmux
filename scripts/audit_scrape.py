@@ -106,14 +106,10 @@ def audit_file(path: str, cols: int, rows: int, max_bytes: int):
         st = claude.claude_state(text)
         api = claude.claude_api_error(text)
         use = claude.claude_usage(text)
-        inl = claude.parse_inline_limit(text)
-        usg = claude.parse_usage(text)
 
         for kind, val, needle in (
             ("api_error", api, "error"),
             ("usage", use, "tok"),
-            ("inline_limit", inl, "limit"),
-            ("usage_panel", usg, "used"),
             ("state_limit", (st == "limit"), "limit"),
         ):
             if not val:

@@ -62,7 +62,6 @@ async def test_in_process_shell_and_gui_command_inherit_same_contract():
     shell = os.environ.get("COMSPEC", "cmd.exe") if ipc.IS_WINDOWS else "/bin/sh"
     with patched(os, environ={**os.environ, "PYTMUX_SHELL": shell, "SHELL": shell}):
         async with running_server() as (server, _, _):
-            assert server.claude_statusline_bridge is False
             await _check_launch_paths(server)
 
 
@@ -96,11 +95,10 @@ async def test_bridge_switch_and_failed_hook_leave_core_reference():
             env[context.ENV_PANE_REF] = "foreign"
             raise RuntimeError("simulated statusline failure")
 
-        for enabled in (False, True):
-            server.claude_statusline_bridge = enabled
-            env = server._panel_env(ref)
-            assert env[context.ENV_PANE_REF] == ref
-            assert env[context.ENV_DEVICE_ID] == server.issue_device_id
+        # (종전에는 statusline 다리 스위치를 껐다 켜며 쟀다 — 다리는 pytmux-880 에서 걷었다.)
+        env = server._panel_env(ref)
+        assert env[context.ENV_PANE_REF] == ref
+        assert env[context.ENV_DEVICE_ID] == server.issue_device_id
         # 코어는 기능을 직접 부른다(pytmux-808 S09) — 실패를 심는 자리는 claude 의 pane_env 다.
         with patched(claude_feature, pane_env=broken_hook):
             env = server._panel_env(ref)

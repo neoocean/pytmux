@@ -69,6 +69,18 @@ S03_PERMITTED: frozenset = frozenset({
 })
 
 
+# 은퇴 허용 목록 — S03 과는 **다른 결정**이 올린 줄이다: Claude 토큰 추적 은퇴(시나리오
+# `pytmux/claude_token_tracking_retirement_scenario_2026-12-09` · 사용자 결정 2026-12-09 §13).
+# 묶음(B1~B6)마다 그 이슈가 걷는 줄만 여기 더한다 — 줄마다 이슈 번호를 단다.
+# ⚠ `plugin-opts:*` 줄이 여기 오는 것은 D1(와이어 이름 `plugin_opts` 유지)과 어긋나지 않는다 —
+#   네임스페이스는 그대로이고, 그 **안의 한 옵션**이 기능과 함께 은퇴한 것이다.
+RETIRED_REMOVALS: frozenset = frozenset({
+    # B1 (pytmux-880) — 숨은 /usage 프로브 주기 · statusline 다리 옵션(읽고 버린다).
+    "opts:usage_refresh_sec",
+    "plugin-opts:claude_statusline_bridge",
+})
+
+
 def static_surface() -> set:
     """정본 클라·서버의 **최종 표**에서 뽑는 줄(서버 기동 없이)."""
     from pytmuxlib import clientutil as cu
@@ -168,7 +180,7 @@ def load_golden() -> dict:
         return json.load(f)
 
 
-def missing(golden_lines, now_lines, allowed=ALLOWED_REMOVALS) -> list:
+def missing(golden_lines, now_lines, allowed=ALLOWED_REMOVALS | RETIRED_REMOVALS) -> list:
     """골든에 있는데 지금 없는 줄 중 허용 목록 밖의 것."""
     now = set(now_lines)
     return sorted(x for x in golden_lines if x not in now and x not in allowed)
@@ -180,7 +192,6 @@ def _hygiene():
     sys.path.insert(0, ROOT)
     os.environ.pop("NO_COLOR", None)
     os.environ.setdefault("PYTMUX_CLAUDE_USAGE_API", "0")
-    os.environ.setdefault("PYTMUX_CLAUDE_USAGE_PROBE", "0")     # pytmux-841
     if not os.environ.get("PYTMUX_CONFIG"):
         import tempfile
         fd, path = tempfile.mkstemp(prefix="pytmux-golden-cfg-")

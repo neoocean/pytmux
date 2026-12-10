@@ -1,17 +1,20 @@
-"""pytmux-799 — 상태줄 사용량을 Anthropic OAuth 사용량 API 에서 읽는다.
+"""pytmux-799 · 880 — 상태줄 사용량을 Anthropic OAuth 사용량 API **하나**에서 읽는다.
 
 재는 것:
 - 변환: 5h 있음/없음(`five_hour: null` = 5시간 창이 없는 요금제) · Sonnet 주간 · 리셋이 지남 ·
-  이상한 값 · 아는 창이 없으면 None.
+  이상한 값 · 아는 창이 없으면 None · 창마다 `pct` 만 싣는다(pytmux-880 Q6 — 리셋 칸 없음).
 - 토큰: 파일 → 키체인 폴백 · 만료면 안 부른다 · HTTP 갈래(401·429·네트워크)가 종류로 갈린다 ·
   ⛔ 토큰이 예외 메시지에 안 실린다.
-- 서버: API 가 받으면 `_usage` 가 그 값이고 **숨은 프로브를 안 띄운다** · 실패하면 물러서고
-  프로브로 폴백 · 새 세션 kick 이 주기를 당긴다(flap 은 몰지 않는다).
-- 호출부: 5h 창이 없는 계정의 배지가 `?%/5h` 가 아니라 주간 값을 그린다(GUI 영어 짝 포함).
+- 서버: API 가 받으면 `_usage` 가 그 값이다 · 실패하면 물러서고 **폴백은 없다**(pytmux-880) ·
+  사용자가 부른 갱신(`refresh_usage`)은 물러섬을 무시하고 API 를 **한 번** 부른다 · 끈 환경
+  (`PYTMUX_CLAUDE_USAGE_API=0`)에서는 아무 출처도 안 부른다 · 새 세션 kick 이 주기를 당긴다.
+- 호출부(G1): 배지 글 `12%/5h · 33%/주 사용` · `N%/주` · `?%/5h` — 서버 `server_status` 가 낸
+  필드에서 정본 배지 조립기까지.
 
 ⛔ 실 토큰·실 네트워크에 안 닿는다 — `opener`·`keychain`·`cfg_dir` 를 주입하고, 서버 경로는
 `usageapi.query` 를 갈아 끼운다. 스위트는 `PYTMUX_CLAUDE_USAGE_API=0` 으로 돈다(tests/run.py).
 """
+import asyncio
 import importlib
 import io
 import json
@@ -27,8 +30,6 @@ from harness import patched, server_only, teardown
 from pytmuxlib import i18n
 
 usageapi = importlib.import_module("pytmuxlib.claude.usageapi")
-ccsl = importlib.import_module("pytmuxlib.claude.ccsl")
-usageprobe = importlib.import_module("pytmuxlib.claude.usageprobe")
 statusbadges = importlib.import_module("pytmuxlib.claude.statusbadges")
 cc_plugin = importlib.import_module("pytmuxlib.claude")
 CC = cc_plugin
@@ -57,22 +58,23 @@ def _raw(five=None, week=30.0, sonnet=None, week_reset=NOW + 86400):
 def test_five_hour_null_means_no_session_window():
     u = usageapi.to_usage(_raw(five=None, week=29.6), NOW)
     assert "session" not in u and u["session_none"] is True
-    assert u["week_all"]["pct"] == 30 and u["week_all"]["resets_at"] == NOW + 86400
+    assert u["week_all"] == {"pct": 30}           # 리셋 칸은 안 싣는다(Q6)
     assert u["source"] == "oauth"
 
 
 def test_all_windows_map_to_usage_shape():
-    u = usageapi.to_usage(_raw(five=12.4, week=40, sonnet=7),
-                          NOW, fmt_reset=lambda e, k: f"{k}@{int(e)}")
-    assert u["session"] == {"pct": 12, "reset": f"session@{int(NOW + 3600)}",
-                            "resets_at": NOW + 3600}
-    assert u["week_sonnet"]["pct"] == 7
+    u = usageapi.to_usage(_raw(five=12.4, week=40, sonnet=7), NOW)
+    assert u["session"] == {"pct": 12}
+    assert u["week_all"] == {"pct": 40} and u["week_sonnet"] == {"pct": 7}
+    # pytmux-880 Q6: status `usage_limits` 로 가는 이 dict 어디에도 리셋 칸이 없다.
+    assert not any(k in w for w in (u["session"], u["week_all"], u["week_sonnet"])
+                   for k in ("reset", "resets_at"))
     assert "session_none" not in u
 
 
 def test_past_reset_reads_as_zero_and_bad_values_are_dropped():
     u = usageapi.to_usage(_raw(five=float("nan"), week=55, week_reset=NOW - 5), NOW)
-    assert u["week_all"] == {"pct": 0, "reset": None, "resets_at": None}
+    assert u["week_all"] == {"pct": 0}            # 리셋이 지났다 → 새 창(판정에만 쓴다)
     assert "session" not in u                     # NaN 은 값이 아니다
     u = usageapi.to_usage(_raw(five=250, week=-3), NOW)
     assert u["session"]["pct"] == 100 and u["week_all"]["pct"] == 0
@@ -195,7 +197,7 @@ def _status(srv, sess):
     return msg
 
 
-async def test_server_uses_api_value_and_skips_the_hidden_probe():
+async def test_server_uses_api_value_and_the_badge_shows_it():
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -206,20 +208,20 @@ async def test_server_uses_api_value_and_skips_the_hidden_probe():
         def fake_query(**kw):
             calls.append(kw)
             return dict(api_u)
-        spawned = []
-        with patched(usageapi, query=fake_query, disabled=lambda: False), \
-                patched(usageprobe, query_usage=lambda *a, **k: spawned.append(1)):
-            u = await srv.refresh_usage(auto=True)
-            assert u is srv._usage and u["source"] == "oauth"
-            assert spawned == [], "API 값을 받았는데 숨은 claude 를 띄웠다"
+        with patched(usageapi, query=fake_query, disabled=lambda: False):
+            assert await srv.refresh_usage_api() is True
+            u = srv._usage
+            assert u["source"] == "oauth" and u["week_all"] == {"pct": 30}
             assert len(calls) == 1
             # 신선하면 자동 경로는 API 도 다시 안 부른다(주기 60초).
-            await srv.refresh_usage(auto=True)
-            assert len(calls) == 1 and spawned == []
+            assert await srv.refresh_usage_api() is False
+            assert len(calls) == 1
             # 호출부: 5시간 창이 없는 계정 — 배지가 주간 값을 그린다.
             pane._claude = "idle"
             msg = _status(srv, sess)
             assert msg["tok5h_pct"] is None and msg["tok7d_pct"] == 30
+            # Q6: status 로 가는 한도 dict 에 리셋 칸이 없다.
+            assert msg["usage_limits"]["week_all"] == {"pct": 30}, msg["usage_limits"]
             i18n.set_locale("en")
             try:
                 texts = [b["text"] for b in statusbadges.badges(msg) if b["kind"] == "usage"]
@@ -230,7 +232,32 @@ async def test_server_uses_api_value_and_skips_the_hidden_probe():
         await teardown(srv, task, sock)
 
 
-async def test_api_failure_backs_off_and_falls_back_to_the_probe():
+async def test_g1_badge_reads_5h_and_week_from_the_api_value():
+    """G1 — API 값 → `_tok5h_pct`·`_tok7d_pct`·`_week_sonnet_pct` → 배지 글. 서버가 낸 필드를
+    정본 배지 조립기가 그대로 그린다(`12%/5h · 33%/주 사용`). Sonnet 이면 5h 대신 주간 Sonnet."""
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        pane = sess.active_window.active_pane
+        pane._claude = "idle"
+        pane._claude_account = "someone-else"       # Q7: 계정이 달라도 숨기지 않는다
+        srv._usage = usageapi.to_usage(_raw(five=12, week=33, sonnet=7), NOW)
+        srv._usage["account"] = "me"
+        msg = _status(srv, sess)
+        assert (msg["tok5h_pct"], msg["tok7d_pct"], msg["week_sonnet_pct"]) == (12, 33, None), msg
+        i18n.set_locale("ko")
+        texts = [b["text"] for b in statusbadges.badges(msg) if b["kind"] == "usage"]
+        assert texts == ["12%/5h · 33%/주 사용"], texts
+        pane._claude_model = "sonnet-4.6"
+        msg = _status(srv, sess)
+        assert msg["tok5h_pct"] is None and msg["week_sonnet_pct"] == 7, msg
+        texts = [b["text"] for b in statusbadges.badges(msg) if b["kind"] == "usage"]
+        assert texts == ["7%/주(Sonnet)"], texts
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_api_failure_backs_off_with_no_fallback():
     srv, task, sock = await server_only()
     try:
         srv.ensure_default_session(80, 24)
@@ -239,18 +266,59 @@ async def test_api_failure_backs_off_and_falls_back_to_the_probe():
         def failing(**kw):
             n.append(1)
             raise usageapi.UsageApiError("rate_limited", "429")
-        probe_u = {"session": {"pct": 5, "reset": "2pm"}}
-        with patched(usageapi, query=failing, disabled=lambda: False), \
-                patched(usageprobe, query_usage=lambda *a, **k: dict(probe_u)):
-            u = await srv.refresh_usage(auto=True)
-            assert u == probe_u and len(n) == 1, "폴백이 안 됐다"
+        with patched(usageapi, query=failing, disabled=lambda: False):
+            assert await srv.refresh_usage_api() is False
+            assert len(n) == 1 and srv._usage is None, "폴백이 값을 지어냈다"
             assert srv._usage_api_hold_until > time.monotonic() + 200
             assert srv._usage_api_due() is False
-            await srv.refresh_usage(auto=True)
+            assert await srv.refresh_usage_api() is False
             assert len(n) == 1, "물러서 있는데 다시 불렀다"
             # 사용자가 직접 부른 갱신은 물러섬을 무시한다.
-            await srv.refresh_usage(auto=False)
+            await srv.refresh_usage_api(force=True)
             assert len(n) == 2
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_manual_refresh_action_ignores_backoff_and_calls_the_api_once():
+    """`claude-usage`·`usage`·`refresh-usage`(action `refresh_usage`) = «API 지금 한 번»(Q1).
+
+    물러서 있는 중(429)에도 부른다 — 뮤테이션: `force=True` 를 빼면 물러섬에 막혀 0번이 된다."""
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        srv._usage_api_last = time.monotonic()
+        srv._usage_api_hold_until = time.monotonic() + 600     # 방금 실패해 물러서 있다
+        calls = []
+
+        def fake_query(**kw):
+            calls.append(1)
+            return usageapi.to_usage(_raw(five=12, week=33), NOW)
+        assert CC._cmdmap().to_action("claude-usage", [])[0] == "refresh_usage"
+        assert CC._cmdmap().to_action("refresh-usage", [])[0] == "refresh_usage"
+        with patched(usageapi, query=fake_query, disabled=lambda: False):
+            r = CC.server_command(srv, None, sess, "refresh_usage", {"action": "refresh_usage"})
+            assert r == "send_full", r
+            assert await harness.wait_for(lambda: srv._usage is not None, 3.0)
+        assert calls == [1], calls
+        assert srv._usage["session"] == {"pct": 12}
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_disabled_api_calls_no_source_at_all():
+    """`PYTMUX_CLAUDE_USAGE_API=0` → 수동 갱신도 자동 루프도 아무 출처를 안 부른다(폴백 없음)."""
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        sess.active_window.active_pane._claude = "idle"     # 문지기는 열려 있다
+        assert usageapi.disabled() is True                  # 스위트 env
+        calls = []
+        with patched(usageapi, query=lambda **kw: calls.append(1)):
+            assert await srv.refresh_usage_api(force=True) is False
+            CC.server_command(srv, None, sess, "refresh_usage", {"action": "refresh_usage"})
+            await asyncio.sleep(srv._USAGE_API_TICK + 0.5)   # 곁 루프가 한 바퀴 넘게 돈다
+        assert calls == [] and srv._usage is None, calls
     finally:
         await teardown(srv, task, sock)
 
@@ -267,18 +335,6 @@ async def test_new_session_kick_pulls_the_next_call_but_flaps_do_not_spam():
         assert srv._usage_api_due() is False
     finally:
         await teardown(srv, task, sock)
-
-
-def test_statusline_does_not_overwrite_a_newer_api_value():
-    class S:
-        pass
-    srv = S()
-    srv._usage = {"week_all": {"pct": 30}, "source": "oauth"}
-    srv._usage_ts = time.time()
-    srv._cc_sl_data = {"k": {"observed_at": time.time() - 60,
-                             "rate_limits": {"seven_day": {"used_percentage": 10}}}}
-    assert ccsl._apply_global(srv) is False
-    assert srv._usage["week_all"]["pct"] == 30
 
 
 def test_week_only_badge_ko_and_unknown_kept_when_nothing():

@@ -14,18 +14,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import functools
 import json
 import os
 import time
 
 import subprocess
-import threading
 
 from pytmuxlib import ipc, proc, pty_backend
 from pytmuxlib.protocol import write_msg   # 세션 종료 시 클라 auto_token_log 푸시
 from . import fullscreen, tokens, transcript, usagedb, usagelog   # S5 T5: 토큰 DB 백엔드도 플러그인 소속(물리 이전)
-from . import ccsl                         # pytmux-527: statusline 다리(서버 쪽 소비)
 from . import promptblocks, turns
 from .claude import (claude_account, claude_account_full, claude_api_error,
                      claude_feedback_prompt, fmt_long_turn_badge,
@@ -37,15 +34,10 @@ from .claude import (claude_account, claude_account_full, claude_api_error,
                      claude_model_badge,
                      claude_prompt, claude_prompt_marks, claude_perm_mode,
                      claude_interrupted, claude_state, claude_usage,
-                     claude_welcome, ctx_window_tokens, parse_inline_limit,
-                     parse_usage, screen_tail_key,
+                     claude_welcome, ctx_window_tokens, screen_tail_key,
                      track_repeat)
 from pytmuxlib.model import Pane, Session, Tab
 
-
-def _secs(v) -> str:
-    """계측용 초 표기 — 없으면 «못 잼». 0.0 과 None 을 눈으로 안 헷갈리게 한다."""
-    return "못 잼" if v is None else "%.1fs" % v
 
 #: 엔드포인트별 임시 토큰 DB(`claude-tokens-<id>.db`)의 수명(일). 이보다 오래되고
 #: **행이 하나도 없는** 것만 거둔다(`_sweep_stale_token_dbs` — pytmux-435 ④).
@@ -224,7 +216,7 @@ class ServerClaudeMixin:
     #    · 종료 토큰요약 배치               _usage_exit_lines … _emit_auto_token_log_windows
     #    · 경고 이력(M17)                   _warnhist_path … _read_warn_history
     #    · 토큰 회계 표시(§10-D)            _tab_claude … _week_sonnet_pct
-    #    · /usage 그림자 프로브·갱신        _probe_cwd … _after_usage_probe
+    #    · OAuth 사용량 API 갱신            _usage_api_allowed … usage_api_loop
     #    · 프롬프트 추적·토큰 DB(usagedb)   _track_prompt … _log_tokens
     #    · 트랜스크립트 회계(usage_xc)      _xc_resolve_path … _xc_totals_for_status
     #    · 토큰 디버그·스냅샷·종료 이월      set_token_debug … set_claude_turn_warn
@@ -1011,25 +1003,6 @@ class ServerClaudeMixin:
         self._save_opts()
         return self.claude_auto_yes
 
-    def set_claude_statusline_bridge(self, value=None):
-        """statusline 다리(pytmux-527 S1) 토글. value 미지정 시 반전. opts.json 영속(기본 OFF).
-
-        켜면 **다음에 뜨는 패널 셸**부터 PATH 에 심이 깔린다(떠 있는 셸의 env 는 못 바꾼다).
-        끄면 `settings.json`·`namesync.json` 을 지운다 — 이미 심을 PATH 에 가진 셸에서 새로
-        띄우는 claude 도 settings 가 없어 **주입 없이** 진짜 claude 로 간다. 이미 뜬 claude 는
-        그대로 간다(flag settings 는 프로세스 수명 · c1 §D5). 사용자 파일은 안 썼으므로
-        되돌릴 것이 없다."""
-        cur = bool(getattr(self, "claude_statusline_bridge", False))
-        self.claude_statusline_bridge = (not cur) if value is None else bool(value)
-        from . import ccbridge
-        if self.claude_statusline_bridge:
-            ccbridge.ensure_bridge(ccsl.cc_dir(self))
-        else:
-            ccbridge.disable_bridge(ccsl.cc_dir(self))
-            self._cc_ns_exported = None
-        self._save_opts()
-        return self.claude_statusline_bridge
-
     def set_claude_edit_exact(self, value=None):
         """정확 채널(pytmux-857) 토글. value 미지정 시 반전. opts.json 영속(기본 OFF).
 
@@ -1040,11 +1013,6 @@ class ServerClaudeMixin:
         self.claude_edit_exact = (not cur) if value is None else bool(value)
         self._save_opts()
         return self.claude_edit_exact
-
-    def _cc_pane_bridged(self, p) -> bool:
-        """이 패널 셸이 statusline 심을 PATH 에 받았나(pytmux-529 — name-sync 가 SessionStart
-        표식을 기다릴지 정하는 데 쓴다). 심이 없는 패널은 기다릴 이유가 없다."""
-        return ccsl.pane_bridged(self, p)
 
     def _inject_keys(self, pane: Pane, data: bytes):
         """패널 PTY 로 raw 키 바이트를 보낸다(_pc_inject 와 달리 Enter 를 안 붙임).
@@ -1189,12 +1157,10 @@ class ServerClaudeMixin:
 
     def _update_claude_model(self, p, txt) -> bool:
         """모델 배지 감지 + 디바운스(_scan_claude 에서 추출 — 로드맵 God-함수 분할).
-        근거는 **이 패널의 것**뿐이다: statusline 관측(`_cc_sl`) 또는 이 패널 화면의 모델
-        서명(claude_model_badge). 첫 확정은 즉시, 확정값 위의 *변경*은 _MODEL_DEBOUNCE 회
-        연속 관측으로 서브에이전트 깜빡임을 흡수한다. 모델이 바뀌면 True.
-
-        pytmux-527: 이 패널이 statusline 관측(`_cc_sl`)을 가졌으면 그 `model` 이 권위다 —
-        CLI 가 지금 돌리는 모델을 그대로 준 값이라 배지 스크랩·디바운스가 필요 없다.
+        근거는 **이 패널의 것**뿐이다: 이 패널 화면의 모델 서명(claude_model_badge). 첫 확정은
+        즉시, 확정값 위의 *변경*은 _MODEL_DEBOUNCE 회 연속 관측으로 서브에이전트 깜빡임을
+        흡수한다. 모델이 바뀌면 True. (statusline 다리의 모델 관측은 pytmux-880 에서 다리와
+        함께 걷었다 — 화면 서명이 유일한 출처다.)
 
         ⛔ pytmux-910: 그림자 /usage 프로브의 모델(`self._usage["model"]`)은 **패널에 귀속하지
         않는다.** 프로브는 이 패널이 아니라 별도 숨은 세션이라 그 값은 사용자의 **기본**
@@ -1204,14 +1170,6 @@ class ServerClaudeMixin:
         남의 탭에서 마지막으로 바꾼 모델이 상태줄에 남았다(제보 2026-12-10). 근거가 없으면
         모른다(None) — 상태줄은 모델 칸을 비운다. (이 값은 계정 단위 사용량 dict 에는 그대로
         남는다 — `usage_limits` 로 클라에 가지만 상태줄 모델 배지의 출처가 아니다.)"""
-        slm = ccsl.pane_model(p)
-        if slm:
-            p._claude_model_cand = None
-            p._claude_model_cand_n = 0
-            if slm != p._claude_model:
-                p._claude_model = slm
-                return True
-            return False
         ch = False
         mdl = claude_model_badge(txt)
         if mdl and mdl != p._claude_model:
@@ -1374,62 +1332,6 @@ class ServerClaudeMixin:
                         pass
         else:
             p._auto_yes_active = False
-
-    def _scan_usage_capture(self, txt) -> bool:
-        """패널에 뜬 실측 /usage 한도를 권위값(self._usage)으로 캡처하는 phase.
-
-        `_scan_claude` 에서 추출(로드맵 #1 God-분할, 동작 불변). ① /usage 패널(전체)
-        ② footer 인라인 한도(부분) 중 무엇이든 보이면 캡처해 상태줄 5h% 가 추정치 대신
-        실측을 따르게 한다. 그림자 프로브가 붙여 둔 account/model 은 인패널 갱신이
-        덮지 않게 보존한다(인라인 parse 엔 그 두 키가 없다). 값이 바뀌면 True.
-        """
-        # 사용자가 패널에서 직접 /usage 를 띄우면 그 **실측** 한도를 캡처해
-        # 권위값(self._usage)으로 둔다 — 상태줄 5h%·토큰 화면 그래프가 /usage 와
-        # 어긋나던 문제(요청). 그림자 probe 결과와 같은 형식이라 그대로 저장하고,
-        # 패널이 사라져도 마지막 값을 유지한다(덮어쓸 때만 갱신·broadcast).
-        # ① /usage 패널(전체, 권위) ② footer 인라인 한도(부분: "used 93% of
-        # your session limit"). 둘 중 무엇이든 보이면 캡처해 상태줄 5h% 가 추정치
-        # 대신 실측을 따르게 한다(요청). 인라인은 기존 _usage 에 병합(세션/주간만
-        # 갱신, 패널서 받은 다른 키는 보존). 패널이 사라져도 마지막 값 유지.
-        new_usage = None
-        if "Current" in txt and "used" in txt:
-            new_usage = parse_usage(txt)
-        # panel_now: /usage 패널(전체)을 봤는가 — 아래 한도 스냅샷 출처 라벨
-        # ("panel" vs "inline")에 쓴다. (인패널 /usage 자동 팝업 신호 seq 는
-        # 2026-06-17 제거 — 사용자가 이미 Claude /usage 패널을 보고 있는데 같은
-        # 내용을 전용 모달로 덮는 게 불필요·방해라서. 수동 usage-panel 명령과
-        # 그림자 /usage 질의·실측 캡처는 그대로 유지. §3.9)
-        panel_now = new_usage is not None
-        if "limit" in txt and "used" in txt:
-            inline = parse_inline_limit(txt)
-            if inline:
-                base = dict(self._usage) \
-                    if isinstance(self._usage, dict) else {}
-                if new_usage:
-                    base.update(new_usage)
-                base.update(inline)
-                new_usage = base
-        if new_usage and new_usage != self._usage:
-            # 그림자 probe 가 붙여 둔 계정(일치 확인용)은 인패널 갱신이
-            # 덮지 않게 보존한다 — 인라인 parse_usage 엔 계정이 없다.
-            if isinstance(self._usage, dict) and self._usage.get("account") \
-                    and "account" not in new_usage:
-                new_usage["account"] = self._usage["account"]
-            # 모델도 동일하게 보존(2026-06-22) — parse_usage/인라인엔 model 이
-            # 없어, 보존 안 하면 인패널 갱신이 프로브 model 폴백을 지워
-            # _scan_claude 의 model 폴백(self._usage['model'])이 끊긴다.
-            if isinstance(self._usage, dict) and self._usage.get("model") \
-                    and "model" not in new_usage:
-                new_usage["model"] = self._usage["model"]
-            self._usage = new_usage
-            self._usage_ts = time.time()   # S6 T3: 신선도(표시·게이트)
-            # S6 T1: 실측 한도 스냅샷 이력화 — 값이 바뀐 순간만 적힌다
-            # (insert_limits 가 직전과 동일값이면 skip). 이 분기는
-            # new_usage != self._usage 일 때만 오므로 30Hz 스캔 부담 없음.
-            self._record_usage_snapshot(
-                new_usage, "panel" if panel_now else "inline")
-            return True
-        return False
 
     def _scan_done_and_redraw(self, p, t, w, win, old_cl, new_cl, txt) -> bool:
         """busy→안정 idle 완료 처리 phase — idle 프레임 누적·§10-I 자동 리드로우·
@@ -1634,13 +1536,6 @@ class ServerClaudeMixin:
                 p._claude_model = None
                 p._claude_model_cand = None
                 p._claude_model_cand_n = 0
-                # pytmux-527: 확정 세션 종료를 지나온 새 claude — 같은 패널 키로 지난
-                # claude 가 남긴 statusline 관측을 버린다. 새 claude 는 부팅 중(footer
-                # 감지 전)에 한 번 쓰므로 경계보다 조금 이른 관측까지는 받는다.
-                p._cc_sl_floor = time.time() - ccsl.SESSION_FLOOR_SLACK
-                sl = getattr(p, "_cc_sl", None)
-                if isinstance(sl, dict) and (sl.get("observed_at") or 0) < p._cc_sl_floor:
-                    p._cc_sl = None
             # pytmux-799: 새 claude — 사용량 API 를 곧장(다음 루프 바퀴 ≤2초) 부르게 한다.
             # (getattr: 세션 경계 블록만 빌려 쓰는 시험 대역에는 이 메서드가 없다)
             _kick = getattr(self, "_kick_usage_api", None)
@@ -1649,14 +1544,6 @@ class ServerClaudeMixin:
             if not p._claude_account_manual:
                 p._claude_account = None
                 p._claude_account_full = None
-                # 계정 자동 캡처(요청 2026-06-12): 새 세션 시작 시 그림자 /usage
-                # 프로브를 곧 1회 돌려 /status 로 계정 라벨을 잡게 한다(자동 갱신이
-                # 켜진 경우만). 위 스캔 백필이 그 계정을 패널에 채워 unknown 적재를
-                # 줄인다. _schedule_usage_refresh 디바운스로 중복 spawn 방지, 약간의
-                # 지연으로 실 세션이 먼저 부팅하게 둔다.
-                if self.usage_refresh_sec > 0:
-                    self._schedule_usage_refresh(
-                        self._USAGE_NEW_SESSION_DELAY)
             # pytmux-415 ⑶: claude 가 **스스로 끈** fullscreen 을 사용자에게 말한다.
             # 새 세션 경계에서만 본다 — 이 순간이 「지금 뜬 claude 가 classic 이다」가
             # 확정되는 자리고, 프레임마다 설정 파일을 읽을 이유가 없다.
@@ -1679,13 +1566,6 @@ class ServerClaudeMixin:
                 # footer 전체 표시용 비별칭 계정(같은 판정). 스크랩에서 못 잡고
                 # 프로브 폴백을 쓰는 경우엔 전체가 없어 None → 클라가 별칭으로 폴백.
                 acct_full = claude_account_full(fr.txt)
-                if not acct:
-                    # pytmux-527: statusline 관측이 있으면 그 claude 의 `.claude.json`
-                    # (oauthAccount.emailAddress)이 이 패널의 계정이다 — 프로브(별도
-                    # 세션 · 「머신 하나 = 로그인 하나」 가정)보다 앞선다.
-                    acct, sl_full = ccsl.pane_account(self, p)
-                    if acct:
-                        acct_full = sl_full
                 if not acct:
                     # 폴백(요청 2026-06-12): 패널 자체 화면엔 계정 라벨
                     # ('<email>'s Organization)이 안 떠 미식별이면, 그림자
@@ -1890,16 +1770,14 @@ class ServerClaudeMixin:
                 # 그 상자가 뜬 프레임은 footer 가 없어 claude_state 가 None 이다.
                 # new_cl 게이트 안에 두면 영영 안 돈다.
                 self._scan_auto_yes(p, txt)
-                # 실측 /usage 한도 캡처 phase(로드맵 #1 God-분할 — _scan_usage_capture
-                # 로 추출, 동작 불변).
-                if self._scan_usage_capture(txt):
-                    changed = True
+                # (화면에 뜬 /usage 패널·footer 인라인 한도를 `_usage` 로 긁던 phase 는
+                #  pytmux-880 에서 걷었다 — 한도 배지의 출처는 OAuth 사용량 API 하나다.)
                 # 사용량 표시는 Claude 세션이 살아 있는 동안 유지한다(#5): 화면에서
                 # 토큰 문구가 잠시 사라져도(스크롤 등) 마지막 값을 보존하고, 세션이
                 # 끝나면(claude None) 비운다.
                 if new_cl:
-                    # pytmux-527: statusline 관측이 있으면 그 ctx%(근사 없음)가 우선.
-                    u = ccsl.pane_ctx(p) or claude_usage(txt)
+                    # ctx% 는 이 패널 화면의 footer 표기에서만 읽는다(pytmux-880 · G3).
+                    u = claude_usage(txt)
                     new_use = u if u is not None else p._claude_usage
                 else:
                     new_use = None
@@ -2166,31 +2044,19 @@ class ServerClaudeMixin:
 
     def _tok5h_pct(self, p, total):
         """세션(5h) 한도 근접도 %(int)|None — **실측만**(S6 T3).
-        /usage 실측(그림자 probe·인패널 패널·footer 인라인)이 있으면 그 세션 % 를
-        그대로, 없으면 None(지어내지 않음). 과거 ② 분모 근사(token_budget_5h 설정/
+        OAuth 사용량 API 값(`self._usage` · pytmux-880 부터 유일한 출처)이 있으면 그 세션 %
+        를 그대로, 없으면 None(지어내지 않음). 과거 ② 분모 근사(token_budget_5h 설정/
         limit 관측 학습 _learned_5h_cap 기반 total/cap)는 실측 1차화로 죽은 코드가
         돼 폐기했다(2026-06-10 사용자 결정, 시나리오 §7-3) — 근사가 실측과 섞여
         보이던 모순(999%/5h 류)도 함께 사라진다. total 인자는 호출부(C5 재사용
         합계) 시그니처 유지용으로만 남는다."""
         if p is None or not p._claude:
             return None
-        # pytmux-527: 패널 **자기** statusline 관측의 5h% 가 있으면 그것 — 그 패널 계정의
-        # 한도라 아래 계정 불일치 fail-open 이 필요 없다(리셋이 지났으면 0).
-        own = ccsl.pane_5h(p)
-        if own is not None:
-            return own
+        # ⛔ 패널별 5h%(statusline 다리)와 「계정이 다르면 숨김」은 pytmux-880 에서 걷었다
+        #   (시나리오 §13 Q7 — 배지는 상태줄 한 곳에 서버 계정의 값 하나를 보인다).
         u = self._usage
         if not (u and isinstance(u.get("session"), dict)
                 and u["session"].get("pct") is not None):
-            return None
-        # 계정 불일치 fail-open: 그림자 /usage 세션의
-        # 계정과 이 패널의 계정이 **둘 다 알려져 있고 다르면** 5h% 를 숨긴다. 안 그러면
-        # 다른 계정의 한도가 이 패널 계정 라벨로 그려져("N%/5h used <패널계정>")
-        # 팝업의 'Account (/usage): <측정계정>' 과 서로 다른 계정을 가리킨다(사용자
-        # 보고 2026-06-13). 한쪽이라도 미상이면 같은 로그인으로 보고 표시한다.
-        ua = u.get("account")
-        pa = getattr(p, "_claude_account", None)
-        if ua and pa and ua != pa:
             return None
         return int(u["session"]["pct"])              # M19 실측 — 분자/분모 불필요
 
@@ -2198,82 +2064,43 @@ class ServerClaudeMixin:
         """주간 **Sonnet only** 한도 % (int)|None — /usage 실측만. 활성 모델이
         Sonnet 일 때 5h 세션%(모델 통합값이라 모델별 측정 불가) 대신 보인다
         (2026-06-16 사용자 결정). Anthropic /usage 는 모델별 분리를 주간 'Sonnet
-        only' 에만 제공한다. 계정 불일치 fail-open 은 _tok5h_pct 와 동일."""
+        only' 에만 제공한다(API 의 `seven_day_sonnet`)."""
         if p is None or not p._claude:
             return None
         u = self._usage
         if not (u and isinstance(u.get("week_sonnet"), dict)
                 and u["week_sonnet"].get("pct") is not None):
             return None
-        ua = u.get("account")
-        pa = getattr(p, "_claude_account", None)
-        if ua and pa and ua != pa:
-            return None
         return int(u["week_sonnet"]["pct"])
 
     def _any_claude_pane(self) -> bool:
-        """살아 있는 패널 중 Claude 세션이 하나라도 있으면 True(자동 /usage 게이트).
-        Claude 를 안 쓰는데 숨은 세션을 띄워 스크랩하는 낭비를 막는다."""
+        """살아 있는 패널 중 Claude 세션이 하나라도 있으면 True(사용량 API 의 문지기)."""
         return any(getattr(p, "_claude", None) for p in self._all_panes())
 
-    def _usage_probe_allowed(self) -> bool:
-        """그림자 /usage 프로브를 띄워도 되는가. 살아 있는 로컬 Claude 패널이 있거나,
-        최근(usage_refresh_sec 창) 트랜스크립트 활동이 있으면 True. 후자는 **패널 밖
-        (별도 터미널)에서 Claude 를 쓰는 경우**를 커버해 그때도 시각별 한도%(5h/주간)가
-        기록되게 한다 — 패널이 없어도 _probe_cwd 가 트랜스크립트 cwd(신뢰 폴더)로
-        폴백하므로 트러스트 화면에 안 막힌다. cwd 를 못 읽으면 recent_activity_cwd 가
-        None → 무의미한 숨은세션 spawn 을 막는다(계정은 머신-로그인 하나라 섞이지 않음)."""
+    # 패널 밖(별도 터미널)에서 Claude 를 쓴 흔적을 «최근» 으로 보는 창(초). 종전에는 이 값이
+    # 설정 `usage_refresh_sec`(기본 600)를 따랐다 — 그 설정은 숨은 프로브의 주기라 프로브와
+    # 함께 은퇴했고(pytmux-880), 창은 그 기본값으로 굳혔다.
+    _USAGE_API_ACTIVITY_WINDOW = 600.0
+
+    def _usage_api_allowed(self) -> bool:
+        """사용량 API 를 불러도 되는가 — `usage_api_loop` 의 문지기(pytmux-880 에서 옛 이름
+        `_usage_probe_allowed` 를 바꿨다). 살아 있는 로컬 Claude 패널이 있거나, 최근 창 안에
+        트랜스크립트 활동이 있으면 True. 후자는 **패널 밖(별도 터미널)에서 Claude 를 쓰는
+        경우**다. Claude 를 안 쓰는 사람의 토큰은 읽지 않는다."""
         if self._any_claude_pane():
             return True
-        window = max(60.0, float(getattr(self, "usage_refresh_sec", 600) or 600))
+        window = self._USAGE_API_ACTIVITY_WINDOW
         try:
             return transcript.recent_activity_cwd(window, time.time()) is not None
         except Exception:
             return False
 
-    def _probe_cwd(self):
-        """그림자 /usage 프로브의 cwd — **실행 중인 Claude 패널의 셸 cwd**(사용자가
-        이미 신뢰한 폴더). 데몬 cwd(보통 홈 ~)로 띄우면 숨은 claude 가 Claude Code
-        신뢰 대화상자("Is this a project you trust?")에 막혀 /usage 패널이 영영 안
-        뜨고 프로브가 조용히 None 이었다(2026-06-11 라이브 진단 — 재시작 후 limits
-        0건·실측 미표시의 원인. 직접 같은 조건으로 재현해 트러스트 화면 확인).
-        살아 있는 Claude 패널이 없으면(패널 밖 별도 터미널 사용) **최근 활동한
-        트랜스크립트가 기록한 cwd**(Claude 가 실제로 돈 신뢰 폴더)로 폴백 — 이것도
-        없을 때만 마지막으로 데몬 cwd."""
-        for p in self._all_panes():
-            if getattr(p, "_claude", None):
-                d = self._pane_cwd(p)
-                if d:
-                    return d
-        np = transcript.newest_transcript()
-        if np:
-            d = transcript.read_cwd(np)
-            if d:
-                return d
-        return getattr(self, "cwd", None) or None
-
-    # ---- pytmux-669: 잇단 실패에는 물러선다 ----
-    # 프로브가 실패하면 `_usage_ts` 가 안 갱신돼 실측이 **언제나 묵은 상태**다. 그러면
-    # 응답 종료 트리거(_on_token_commit_refresh)가 응답마다 숨은 claude 를 다시 띄운다
-    # (실측 2026-11-25: 기록된 회차 전부 실패 · 몇 분 간격으로 회당 21~54초). 자동 경로는
-    # 실패 뒤 최소 한 주기를 쉬고, 그 뒤 두 배씩 상한까지 늘린다. 성공하면 풀린다.
-    _USAGE_FAIL_HOLD_MIN = 600.0     # 실패 1회 뒤 자동 경로가 쉬는 최소 시간(초)
-    _USAGE_FAIL_HOLD_MAX = 3600.0    # 그 상한(초)
-
-    def _usage_fail_hold(self, fails: int) -> float:
-        """잇단 실패 `fails` 회 뒤 자동 프로브를 쉬게 할 시간(초)."""
-        base = max(self._USAGE_FAIL_HOLD_MIN,
-                   float(getattr(self, "usage_refresh_sec", 0) or 0))
-        return min(self._USAGE_FAIL_HOLD_MAX, base * (2 ** min(max(fails, 1) - 1, 6)))
-
-    def _usage_probe_held(self) -> bool:
-        """자동 프로브가 지금 물러서 있는가(잇단 실패 뒤)."""
-        return time.monotonic() < getattr(self, "_usage_probe_hold_until", 0.0)
-
-    # ---- pytmux-799: Anthropic OAuth 사용량 API(1차 출처) ----
-    # 숨은 /usage 프로브(1회 21~54초)·statusline(Windows 무동작·첫 응답 뒤)보다 앞에 선다.
+    # ---- pytmux-799: Anthropic OAuth 사용량 API(유일한 출처 · pytmux-880) ----
     # Claude 패널이 처음 보이는 순간 곧장 1회, 그 뒤 Claude 가 있는 동안 _USAGE_API_INTERVAL
-    # 마다. 실패하면 물러서고 그동안은 종전 경로가 값을 댄다. 토큰 규율은 usageapi 머리말.
+    # 마다. 실패하면 물러서고 그동안 배지는 마지막 값(없으면 `?%`)으로 남는다 — ⛔ 폴백은
+    # 없다(숨은 `/usage` 프로브 · statusline 다리 · 화면 스크랩은 pytmux-880 에서 걷었다).
+    # 사용자가 직접 부른 갱신(`claude-usage` · action `refresh_usage`)은 `force` 로 주기·물러섬을
+    # 무시한다. 토큰 규율은 usageapi 머리말.
     _USAGE_API_INTERVAL = 60.0       # 정상 갱신 주기(초) — 한도% 는 분 단위로 움직인다
     _USAGE_API_KICK_MIN = 10.0       # 새 세션 kick 사이 최소 간격(초) — flap 이 호출을 몰지 않게
     _USAGE_API_TICK = 2.0            # 루프가 «때가 됐나» 를 보는 간격(초)
@@ -2281,14 +2108,6 @@ class ServerClaudeMixin:
                        "rate_limited": 300.0, "network": 60.0, "http": 120.0,
                        "shape": 1800.0, "disabled": 3600.0}
     _USAGE_API_HOLD_MAX = 1800.0
-
-    def _usage_api_fresh(self, now=None) -> bool:
-        """API 값이 신선한가 — 그러면 숨은 프로브를 띄우지 않는다."""
-        u = getattr(self, "_usage", None)
-        ts = getattr(self, "_usage_ts", None)
-        if not isinstance(u, dict) or u.get("source") != "oauth" or ts is None:
-            return False
-        return ((time.time() if now is None else now) - ts) < 3 * self._USAGE_API_INTERVAL
 
     def _usage_api_due(self, now=None) -> bool:
         now = time.monotonic() if now is None else now
@@ -2320,8 +2139,7 @@ class ServerClaudeMixin:
         self._usage_api_calls = getattr(self, "_usage_api_calls", 0) + 1
         try:
             loop = asyncio.get_event_loop()
-            u = await loop.run_in_executor(
-                None, functools.partial(usageapi.query, fmt_reset=ccsl.fmt_reset))
+            u = await loop.run_in_executor(None, usageapi.query)
         except usageapi.UsageApiError as e:
             self._usage_api_fails = getattr(self, "_usage_api_fails", 0) + 1
             base = self._USAGE_API_HOLD.get(e.kind, 300.0)
@@ -2364,175 +2182,13 @@ class ServerClaudeMixin:
         while self.running:
             try:
                 if not usageapi.disabled() and self._usage_api_due() \
-                        and self._usage_probe_allowed():
+                        and self._usage_api_allowed():
                     await self.refresh_usage_api()
             except asyncio.CancelledError:
                 raise
             except Exception:                        # noqa: BLE001 — 한 바퀴가 루프를 죽이지 않게
                 self._log_error("usage_api_loop")
             await asyncio.sleep(self._USAGE_API_TICK)
-
-    async def refresh_usage(self, auto: bool = False):
-        """M19 그림자 /usage 질의: executor 스레드에서 숨은 claude 를 띄워 /usage 패널을
-        스크랩(usageprobe.query_usage)해 self._usage 에 저장하고 broadcast 한다. 사용자
-        화면 무간섭. 중복 호출은 무시. 결과 dict|None.
-
-        `auto`: 자동 경로(주기 루프 · 응답 종료 · 한도 부근 예약)가 True 로 부른다 —
-        잇단 실패로 물러서 있는 동안에는 숨은 claude 를 띄우지 않는다(pytmux-669).
-        사용자가 직접 부른 갱신(`claude-usage` · 한도 화면의 `u`)은 False 라 막지 않는다.
-
-        pytmux-527 S1: statusline 다리가 켜져 있으면 먼저 `sl/` 을 **즉시 다시 읽고**,
-        신선한 statusline 값이 있으면 숨은 claude 를 띄우지 않는다(프로브 = 폴백).
-        `refresh_usage` 액션(클라 `claude-usage`)의 뜻도 이것으로 바뀐다 — 이름·표면은 그대로."""
-        if self._usage_busy:
-            return self._usage
-        # pytmux-799: OAuth 사용량 API 가 1차다 — 신선하면 그대로, 아니면 먼저 불러 본다
-        # (사용자가 직접 부른 갱신은 주기·물러섬을 무시한다). 받으면 숨은 claude 를 안 띄운다.
-        if self._usage_api_fresh() and auto:
-            self._usage_probe_skipped = getattr(self, "_usage_probe_skipped", 0) + 1
-            return self._usage
-        if await self.refresh_usage_api(force=not auto):
-            self._usage_probe_skipped = getattr(self, "_usage_probe_skipped", 0) + 1
-            return self._usage
-        if ccsl.on(self):
-            if ccsl.tick(self):
-                ccsl.broadcast(self)
-            if ccsl.probe_suppressed(self):
-                self._usage_probe_skipped = getattr(self, "_usage_probe_skipped", 0) + 1
-                return self._usage
-        if auto and self._usage_probe_held():
-            self._usage_probe_held_count = getattr(self, "_usage_probe_held_count", 0) + 1
-            return self._usage
-        self._usage_busy = True
-        # 계측(c1 관문 ⑥): 실제로 숨은 claude 를 띄운 횟수.
-        self._usage_probe_spawns = getattr(self, "_usage_probe_spawns", 0) + 1
-        fut = None
-        timings: dict = {}
-        try:
-            from . import usageprobe
-            loop = asyncio.get_event_loop()
-            cwd = self._probe_cwd()   # 신뢰된 폴더(Claude 패널 cwd) — 위 docstring
-            # ⛔ 바깥 캡은 **안쪽 예산의 합보다 커야 한다**(pytmux-382). 안 그러면
-            # 안쪽이 아직 기다리는 중에 밖이 잘라, 「무엇에서 오래 걸렸나」가 통째로
-            # 사라지고 아래 계측도 빈손이 된다. 35초였을 때 안쪽 합이 이미 20초였고
-            # 실측 전체가 27.4초라 여유가 거의 없었다.
-            # ⚠ 그 합을 손으로 적으면 안쪽 갈래가 늘 때 깨진다(pytmux-34 #10 — 관리 설정
-            # 승인이 부팅 대기를 한 번 더 열고 /status 단계가 패널 예산을 한 번 더 써
-            # 최악 ≈74초인데 캡은 62초였다). 그래서 안쪽이 스스로 계산한 최악을 쓴다.
-            # 바깥이 자르거나(시간 초과) 이 태스크가 취소되면(서버 종료) 스레드도 곧 멈추게
-            # 하는 신호 — 없으면 숨은 claude 가 예산 끝까지 돌고, 루프 종료가 executor
-            # 종료에서 그것을 기다린다(2026-11-19 실측: 시험 러너가 그 대기로 절단됐다).
-            cancel = threading.Event()
-            fut = loop.run_in_executor(
-                None, functools.partial(usageprobe.query_usage, "claude", cwd,
-                                        timings=timings, cancel=cancel))
-            u = await asyncio.wait_for(asyncio.shield(fut),
-                                       timeout=usageprobe.worst_case_seconds() + 10)
-        except asyncio.TimeoutError:
-            # 시간 초과는 «예외» 가 아니라 상태다 — 트레이스백 없이 한 줄만 남긴다
-            # (시험 서버의 예외 가드가 이것을 결함으로 세지 않게).
-            if not self._usage_probe_err:
-                self._usage_probe_err = True
-                self._log_error("usage_probe", "timeout", exc=False)
-            u = None
-        except Exception:
-            # #28: 프로브 실패(타임아웃·spawn 불가)는 표시상 '미확인' 폴백으로
-            # 충분하지만, 진단 단서는 남긴다 — 10분 주기 반복이라 첫 실패만 기록.
-            if not self._usage_probe_err:
-                self._usage_probe_err = True
-                self._log_error("usage_probe")
-            u = None
-        finally:
-            if fut is not None and not fut.done():
-                cancel.set()   # 스레드에게 «그만» — 다음 펌프(≤0.3초)에서 숨은 claude 를 거둔다
-                # 바깥이 잘라도 executor 스레드의 숨은 claude 는 아직 돈다 — 그것이
-                # **끝날 때** 바쁨을 푼다(pytmux-34 #10). 여기서 풀면 다음 예약이 두 번째
-                # 숨은 claude 를 겹쳐 띄웠다.
-                def _release(_f, self=self):
-                    self._usage_busy = False
-                fut.add_done_callback(_release)
-            else:
-                self._usage_busy = False
-            self._note_usage_probe(timings)
-        if not u:
-            # 실패(시간 초과 · 파싱 불가 · spawn 불가) — 자동 경로를 쉬게 한다(pytmux-669).
-            self._usage_probe_fails = getattr(self, "_usage_probe_fails", 0) + 1
-            self._usage_probe_hold_until = (
-                time.monotonic() + self._usage_fail_hold(self._usage_probe_fails))
-        if u:
-            self._usage_probe_fails = 0               # 성공 — 물러섬을 푼다
-            self._usage_probe_hold_until = 0.0
-            self._usage_probe_err = False             # 회복 — 재발 시 다시 1회 기록
-            self._usage = u
-            self._usage_ts = time.time()              # S6 T3: 신선도(표시·게이트)
-            self._record_usage_snapshot(u, "probe")   # S6 T1: 실측 이력화
-            self._after_usage_probe()                 # S6 T5: 임계 부근 주기 단축
-            for s in list(self.sessions.values()):
-                self._broadcast_session(s)
-        return u
-
-    # ---- S6 T5: 이벤트 트리거 실측 갱신(주기 600초의 보강) ----
-    # 숨은 claude 세션 spawn 은 비싸다(부팅 ~12초·타임아웃 35초) — 공격적 단축 금지.
-    # 트리거 2종만: ① 응답 종료(committed) 후 디바운스 1회(실측이 묵었을 때만)
-    # ② 프로브 성공 직후 사용률이 한도 부근이면 다음 프로브를 주기/4 로 앞당김
-    # (한도 직전 표시 해상도 — 10분 묵은 실측 위에서 졸지 않게).
-    _USAGE_COMMIT_DELAY = 20.0    # 커밋 폭주를 1회로 합치는 디바운스(초)
-    _USAGE_COMMIT_MIN_AGE = 180.0  # 실측이 이보다 신선하면 커밋 트리거 생략(초)
-    _USAGE_NEAR_LIMIT_PCT = 90    # 실측 사용률이 이 % 이상이면 '한도 부근'(주기 단축)
-    _USAGE_NEW_SESSION_DELAY = 25.0  # 새 세션 시작 후 계정 캡처 프로브까지 지연(실 세션 부팅 양보)
-
-    def _schedule_usage_refresh(self, delay: float) -> bool:
-        """delay 초 뒤 그림자 /usage 갱신 1회 예약. 이미 예약돼 있으면 유지(중복
-        없음 — 디바운스). 예약 성공 True."""
-        if getattr(self, "_usage_probe_handle", None) is not None:
-            return False
-        try:
-            loop = asyncio.get_event_loop()
-        except RuntimeError:
-            return False
-        self._usage_probe_handle = loop.call_later(
-            max(0.0, delay), self._fire_usage_refresh)
-        return True
-
-    def _fire_usage_refresh(self):
-        """예약된 이벤트 트리거 갱신 발화 — Claude 패널이 남아 있거나 최근 트랜스크립트
-        활동(패널 밖 사용)이 있을 때만(_usage_probe_allowed). 게이트는 refresh_usage 의
-        _usage_busy 중복 방지에 더해 빈 서버 spawn 낭비 방지."""
-        self._usage_probe_handle = None
-        if not self._usage_probe_allowed() or not self.running:
-            return
-        self._spawn(self.refresh_usage(auto=True), "usage_probe")
-
-    def _usage_near_limit(self) -> bool:
-        """마지막 실측 사용률이 한도 부근(세션/주간 중 하나라도 _USAGE_NEAR_LIMIT_PCT
-        이상)인가 — 그러면 다음 프로브를 앞당겨 한도 직전 표시 해상도를 높인다. 계정
-        일치는 안 본다 — 주기 단축은 패널 무관한 전역 해상도 결정이다."""
-        u = self._usage
-        if not isinstance(u, dict):
-            return False
-        for key in ("session", "week_all"):
-            d = u.get(key)
-            pct = d.get("pct") if isinstance(d, dict) else None
-            if pct is not None and pct >= self._USAGE_NEAR_LIMIT_PCT:
-                return True
-        return False
-
-    def _after_usage_probe(self):
-        """프로브 성공 직후: 사용률이 한도 부근이면 다음 갱신을 주기/4(최소 60초)로
-        앞당겨 예약한다. 자동 갱신이 꺼져 있으면(usage_refresh_sec=0) 사용자 의사를
-        존중해 앞당기지도 않는다."""
-        if self.usage_refresh_sec <= 0 or not self._usage_near_limit():
-            return
-        self._schedule_usage_refresh(max(60.0, self.usage_refresh_sec / 4))
-
-    def _on_token_commit_refresh(self):
-        """응답 종료(committed>0) 이벤트: 실측이 묵었으면(>3분) 디바운스(20초) 갱신
-        예약 — 연속 응답 폭주는 1회로 합쳐진다. 신선하면 아무것도 안 한다(프로브
-        비용 절약 — 실측 %는 분 단위로만 움직인다)."""
-        ts = getattr(self, "_usage_ts", None)
-        if ts is not None and (time.time() - ts) < self._USAGE_COMMIT_MIN_AGE:
-            return
-        self._schedule_usage_refresh(self._USAGE_COMMIT_DELAY)
 
     @staticmethod
     def _track_prompt(pane: Pane, data: bytes):
@@ -2627,20 +2283,9 @@ class ServerClaudeMixin:
         # #28 진단 로깅 스팸 가드: 반복 실패(매 커밋 DB 재연결 시도·10분 주기
         # 프로브)가 error.log 를 도배하지 않게 '첫 실패만' 기록하는 플래그.
         self._tokens_db_err = False
-        self._usage_probe_err = False
-        # pytmux-669: 잇단 프로브 실패 횟수와, 자동 경로가 쉬는 끝 시각(monotonic).
-        self._usage_probe_fails = 0
-        self._usage_probe_hold_until = 0.0
-        self._usage_probe_held_count = 0
-        # pytmux-382 계측: 마지막 프로브 회차의 소요시간·성공 여부(메모리 전용) 와,
-        # 「느림」 상태 래치(상태가 바뀔 때만 한 줄 남긴다 — _note_usage_probe).
-        self._usage_probe_last = {}
-        self._usage_probe_slow = False
-        # S6 T3: 마지막 실측(/usage) 수신 시각 — 표시층 stale 표기·T4 게이트 신선도
-        # 판단용. _usage(값)는 코어 잔류 초기화(§1.4)지만 ts 는 플러그인 소유.
+        # S6 T3: 마지막 실측(OAuth 사용량 API) 수신 시각 — 표시층 stale 표기(`usage_age_sec`).
+        # _usage(값)는 코어 잔류 초기화(§1.4)지만 ts 는 플러그인 소유.
         self._usage_ts = None
-        # S6 T5: 이벤트 트리거 갱신 예약 핸들(call_later) — 중복 예약 방지 디바운스.
-        self._usage_probe_handle = None
         # pytmux-415 ⑶: claude 가 fullscreen 을 끈 기록 중 **이미 말한** 것의 at(ms).
         # None = 아직 안 말했다(또는 기록이 걷혀 되돌렸다). _notice_fullscreen_off 참조.
         self._fullscreen_off_said = None
@@ -3052,8 +2697,6 @@ class ServerClaudeMixin:
         conn = self._tokens_db_conn()
         if conn is not None:
             usagedb.insert(conn, rec)
-        # S6 T5: 응답 종료 이벤트 → 실측이 묵었으면 디바운스 갱신 예약.
-        self._on_token_commit_refresh()
 
     def _xc_resolve_path(self, pane, on_ready=None):
         """패널의 트랜스크립트(`~/.claude/projects/<proj>/*.jsonl`) 경로를 캐시·주기
@@ -3401,47 +3044,11 @@ class ServerClaudeMixin:
         except Exception:
             pass
 
-    def _note_usage_probe(self, timings: dict) -> None:
-        """프로브 한 회차가 **얼마나 걸렸고 성공했나**를 남긴다(pytmux-382).
-
-        왜 있나: 이 프로브는 진짜 `claude` 를 띄워 그 TUI 를 VT 파싱하므로 한 회차가
-        수십 초짜리 CPU 다. 그런데 종전엔 **소요시간도 성공 여부도 아무 데도 안 적었다**
-        — office1 에서 「아무도 아무 일을 안 하는데 서버가 코어를 먹는다」를 가리는 데
-        py-spy 로 라이브 프로세스를 뜨는 수밖에 없었다. 그 한 줄이 있었으면 한 번에
-        끝날 일이었다.
-
-        ⛔ **매 회차 로그를 쌓지 않는다** — 10분마다 도는 것이고 `error.log` 에는 회전이
-        없다. «상태가 바뀔 때만» 한 줄 남긴다(느려졌다 / 다시 빨라졌다). 값 자체는
-        메모리에 늘 들고 있어(`_usage_probe_last`) 나중에 서버측 진단이 그대로 읽는다.
-
-        ⚠ 트레이스백을 안 남긴다 — `_log_error(where, detail)` 의 진단 갈래다(예외
-        컨텍스트가 없으면 트레이스백 자리가 "NoneType: None" 이라 서버-예외 가드가
-        안 센다). 이건 크래시가 아니라 **계측**이다.
-        """
-        if not isinstance(timings, dict) or not timings:
-            return
-        from . import usageprobe          # 지연 import — refresh_usage 와 같은 규약
-        timings["at"] = time.time()
-        self._usage_probe_last = timings
-        boot = timings.get("boot")
-        budget = getattr(usageprobe, "BOOT_TIMEOUT", 0.0) or 0.0
-        slow = bool(budget) and boot is not None and \
-            boot >= budget * getattr(usageprobe, "SLOW_FRACTION", 0.6)
-        if slow == bool(getattr(self, "_usage_probe_slow", False)):
-            return                              # 상태 불변 — 로그를 안 쌓는다
-        self._usage_probe_slow = slow
-        self._log_error("usage_probe_timing",
-                        "부팅 %s · 패널 %s · 전체 %s · 성공 %s (예산 %.1f/%.1f) — %s"
-                        % (_secs(boot), _secs(timings.get("panel")),
-                           _secs(timings.get("total")), timings.get("ok"),
-                           budget, getattr(usageprobe, "PANEL_TIMEOUT", 0.0),
-                           "느려졌다" if slow else "다시 여유가 생겼다"))
-
     def _record_usage_snapshot(self, usage, source: str):
         """실측 `/usage` 한도 스냅샷을 SQLite limits 테이블에 적는다(S6 T1,
-        docs/internal/TOKEN_ACCOUNTING_ACCURACY_SCENARIO.md). 호출처: 그림자 프로브
-        (refresh_usage, source=probe)·인패널 /usage(panel)·footer 인라인 한도
-        (inline). 직전 스냅샷과 동일값이면 insert_limits 가 skip 해 '값이 바뀐
+        docs/internal/TOKEN_ACCOUNTING_ACCURACY_SCENARIO.md). 호출처: OAuth 사용량 API
+        (refresh_usage_api, source=oauth — 프로브·화면 스크랩 출처는 pytmux-880 에서 걷었다).
+        직전 스냅샷과 동일값이면 insert_limits 가 skip 해 '값이 바뀐
         순간'만 이력에 남는다. 실패는 조용히 무시(표시/스캔 본 흐름 비차단)."""
         if not isinstance(usage, dict):
             return

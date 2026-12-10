@@ -20,7 +20,8 @@ CLAIM = {"operation": "claim", "gid": "issue/first", "deviceAlias": "device", "m
 
 
 def test_default_windows_claude_tab_installs_session_end_without_statusline(tmp_path):
-    ccbridge = importlib.import_module("pytmuxlib.claude.ccbridge")
+    # pytmux-880: 이슈 탭 SessionEnd 훅은 statusline 다리(ccbridge)에서 issuehook 으로 옮겼다.
+    ccbridge = importlib.import_module("pytmuxlib.claude.issuehook")
     srv = serverpty.ServerPtyMixin()
     srv._panel_env = lambda key: {"COMSPEC": "cmd.exe", "PYTMUX_PANE_REF": key}
     srv._cc_dir_path = str(tmp_path / "cc with spaces")
@@ -35,7 +36,7 @@ def test_default_windows_claude_tab_installs_session_end_without_statusline(tmp_
     hook, = json.loads(path.read_text(encoding="utf-8"))["hooks"]["SessionEnd"][0]["hooks"]
     assert hook["command"] == ccbridge.hook_python()
     assert hook["args"] == [ccbridge.__file__, "session-end"]
-    assert not Path(ccbridge.settings_path(srv._cc_dir_path)).exists()
+    assert not (Path(srv._cc_dir_path) / "settings.json").exists()
     with patch.object(ccbridge, "report_issue_lifecycle") as report:
         for reason in ("clear", "resume", "prompt_input_exit"):
             payload = json.dumps({"reason": reason}).encode()

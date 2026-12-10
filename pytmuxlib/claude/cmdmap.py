@@ -126,6 +126,28 @@ def to_action(name, args):
     return action, mk(args)
 
 
+# ── 은퇴한 명령(pytmux-880 · 시나리오 `pytmux/claude_token_tracking_retirement_scenario_2026-12-09`
+#    §3.2 · §5.2) ────────────────────────────────────────────────────────────────────────────
+#: 이름 → 답할 안내의 i18n 열쇠. 이 이름들은 팔레트·메뉴·`list-commands`·도움말에서 빠지지만
+#: **친 사람에게는 안내로 답한다**(한 릴리스 동안 · 그 뒤 스텁을 지우는 일은 따로 이슈로 선다).
+#: 답하는 자리가 셋이고 셋 다 이 표 하나를 본다 — 정본 클라(`handle_command`) · 서버
+#: (`plugin_cmd` — GUI 가 이 이름을 보낸다) · 헤드리스 CLI(`server_control`). 글이 한 벌이라
+#: 두 클라가 같은 문구를 낸다. GUI 는 이 이름 목록을 `client_cmds.json` 의 `retired` 칸으로
+#: 받아(픽스처) `base::cmdline::RETIRED_COMMANDS` 와 대조한다.
+#: ⚠ 뒤 묶음(B2~B6)이 이름을 더할 때 **안내 열쇠는 그대로 둔다** — 문구가 한 벌이라는 것이
+#:   이 표의 계약이다(시나리오 §3.2 「안내 문구는 한 벌이다」).
+RETIRED_NOTICE = "ccmsg.retired_usage"
+RETIRED = {
+    # B1 (pytmux-880) — statusline 다리. 헤드리스 CLI 토글로만 있던 이름이다.
+    "claude-statusline-bridge": RETIRED_NOTICE,
+}
+
+
+def retired(name):
+    """은퇴한 명령이면 답할 안내의 i18n 열쇠, 아니면 `None`."""
+    return RETIRED.get(str(name or "").strip().lower())
+
+
 def names():
     """이 표가 다루는 이름 전부(오라클이 전수를 재는 데 쓴다).
 

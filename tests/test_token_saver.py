@@ -12,8 +12,7 @@ import os
 import harness  # noqa: F401  (경로 설정)
 from harness import server_only, teardown
 from pytmuxlib.claude.claude import (claude_context_pct, claude_feedback_prompt,
-                              claude_model, claude_state, claude_usage,
-                              parse_inline_limit)
+                              claude_model, claude_state, claude_usage)
 
 FIXDIR = os.path.join(os.path.dirname(__file__), "fixtures", "claude")
 
@@ -61,12 +60,11 @@ async def test_golden_fixtures():
     # M14c: 실 모델 배지 'Opus 4.8 (1M context)' 에서 모델 계열·버전 추출.
     assert claude_model(_fix("badge_1m.txt")) == "opus-4.8"
     # 실 캡처(2026-06-16 코퍼스 감사, captures/playground.local): footer 인라인 한도
-    # "You've used 93% of your session limit · resets 1:40pm…". ① parse_inline_limit
-    # 가 세션 %·리셋을 뽑고 ② 사용률 경고라 차단(claude_limit)·전송에러(api_error)는
-    # 둘 다 False 여야 한다(#9 F1/F2 회귀 — 'limit' 단어가 차단/에러로 오판되지 않음).
+    # "You've used 93% of your session limit · resets 1:40pm…". 사용률 경고라 차단
+    # (claude_limit)·전송에러(api_error)는 둘 다 False 여야 한다(#9 F1/F2 회귀 — 'limit'
+    # 단어가 차단/에러로 오판되지 않음). (그 % 를 긁던 parse_inline_limit 는 pytmux-880 에서
+    # 걷었다 — 한도 % 의 출처는 OAuth 사용량 API 하나다.)
     from pytmuxlib.claude.claude import claude_api_error
-    il = parse_inline_limit(_fix("inline_limit.txt"))
-    assert il == {"session": {"pct": 93, "reset": "1:40pm (Asia/Seoul)"}}, il
     assert claude_state(_fix("inline_limit.txt")) == "idle"   # footer 있음 = 차단 아님
     assert claude_api_error(_fix("inline_limit.txt")) is False
 
@@ -140,180 +138,6 @@ async def test_setters_persist_to_opts():
             os.unlink(srv.opts_path)
         except OSError:
             pass
-        await teardown(srv, task, sock)
-
-
-# ---- 실측(/usage) 테스트 헬퍼 ----
-
-def _fresh_usage(srv, spct=None, wpct=None, account=None):
-    """테스트용 실측 주입: _usage + 신선한 _usage_ts."""
-    import time
-    u = {}
-    if spct is not None:
-        u["session"] = {"pct": spct, "reset": "2pm"}
-    if wpct is not None:
-        u["week_all"] = {"pct": wpct, "reset": "Jun 13"}
-    if account is not None:
-        u["account"] = account
-    srv._usage = u
-    srv._usage_ts = time.time()
-
-
-# ---- S6 T5: 이벤트 트리거 실측 갱신(커밋 디바운스·임계 부근 단축) ----
-
-async def test_commit_schedules_debounced_usage_refresh():
-    """응답 종료(committed) 이벤트: 실측이 묵었으면(부재 포함) 20초 디바운스 갱신을
-    1회만 예약하고, 연속 커밋은 합쳐진다. 실측이 신선(<3분)하면 예약 안 함."""
-    import time
-    srv, task, sock = await server_only()
-    try:
-        sess, win, p = await _claude_pane(srv)
-        assert srv._usage_probe_handle is None
-        # 실측 부재 + 커밋 → 예약
-        srv._log_tokens(sess, sess.tabs[0], p, 100)
-        h1 = srv._usage_probe_handle
-        assert h1 is not None, "커밋 → 디바운스 예약"
-        # 연속 커밋 → 기존 예약 유지(중복 없음)
-        srv._log_tokens(sess, sess.tabs[0], p, 100)
-        assert srv._usage_probe_handle is h1, "디바운스 — 예약 1개 유지"
-        h1.cancel()
-        srv._usage_probe_handle = None
-        # 신선한 실측(<3분) → 커밋이 와도 예약 생략(프로브 비용 절약)
-        _fresh_usage(srv, spct=10)
-        srv._log_tokens(sess, sess.tabs[0], p, 100)
-        assert srv._usage_probe_handle is None, "신선 실측 → 생략"
-        # 3분 넘게 묵으면 다시 예약
-        srv._usage_ts = time.time() - 181
-        srv._log_tokens(sess, sess.tabs[0], p, 100)
-        assert srv._usage_probe_handle is not None, "묵은 실측 → 예약"
-        srv._usage_probe_handle.cancel()
-        srv._usage_probe_handle = None
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_fire_usage_refresh_gates_and_calls_probe():
-    """발화 시 살아 있는 Claude 패널이 없고 최근 트랜스크립트 활동도 없으면 프로브 생략,
-    둘 중 하나라도 있으면 refresh_usage 호출(_usage_probe_allowed). (실 프로브는 숨은
-    claude spawn — 스텁으로 배선만 검증. recent_activity_cwd 는 실 ~/.claude 격리 위해 스텁.)"""
-    import asyncio
-    from pytmuxlib import transcript
-    srv, task, sock = await server_only()
-    _rac = transcript.recent_activity_cwd
-    transcript.recent_activity_cwd = lambda *a, **k: None   # 기본: 패널밖 활동 없음
-    try:
-        sess, win, p = await _claude_pane(srv)
-        calls = []
-
-        async def fake_refresh(auto=False):
-            # 예약 발화는 자동 경로다 — 잇단 실패 중에는 물러서야 한다(pytmux-669).
-            assert auto is True, "예약 발화가 자동 경로로 부르지 않았다"
-            calls.append(1)
-        srv.refresh_usage = fake_refresh
-        # Claude 패널 없음 + 최근 활동 없음 → 생략
-        srv._fire_usage_refresh()
-        await asyncio.sleep(0)
-        assert calls == [], "패널·최근활동 모두 없으면 spawn 낭비 안 함"
-        # 패널 밖 사용: 패널 없어도 최근 트랜스크립트 활동 있으면 발화
-        transcript.recent_activity_cwd = lambda *a, **k: "/outside/proj"
-        srv._fire_usage_refresh()
-        await asyncio.sleep(0)
-        assert calls == [1], ("패널밖 활동 → 프로브", calls)
-        transcript.recent_activity_cwd = lambda *a, **k: None
-        # Claude 패널 있음 → refresh_usage 1회(활동 없어도)
-        p._claude = "idle"
-        srv._fire_usage_refresh()
-        await asyncio.sleep(0)
-        assert calls == [1, 1], calls
-    finally:
-        transcript.recent_activity_cwd = _rac
-        await teardown(srv, task, sock)
-
-
-async def test_near_limit_shortens_refresh_interval():
-    """프로브 성공 직후(_after_usage_probe): 실측 사용률이 한도 부근(_USAGE_NEAR_
-    LIMIT_PCT=90 이상)이면 다음 갱신을 주기/4(최소 60초)로 앞당겨 예약. 자동 갱신
-    꺼짐(0)이면 존중해 생략."""
-    srv, task, sock = await server_only()
-    try:
-        sess, win, p = await _claude_pane(srv)
-        # 부근 아님(89 < 90) → 예약 없음
-        _fresh_usage(srv, spct=89)
-        srv._after_usage_probe()
-        assert srv._usage_probe_handle is None, "부근 아님 → 주기 유지"
-        # 부근(90 ≥ 90) → 앞당김 예약
-        _fresh_usage(srv, spct=90)
-        srv._after_usage_probe()
-        assert srv._usage_probe_handle is not None, "한도 부근 → 단축 예약"
-        srv._usage_probe_handle.cancel()
-        srv._usage_probe_handle = None
-        # 주간 축도 독립 발동
-        _fresh_usage(srv, spct=10, wpct=92)
-        srv._after_usage_probe()
-        assert srv._usage_probe_handle is not None, "주간 92 ≥ 90 → 발동"
-        srv._usage_probe_handle.cancel()
-        srv._usage_probe_handle = None
-        # 자동 갱신 꺼짐(usage_refresh_sec=0) → 사용자 의사 존중, 앞당기지 않음
-        srv.usage_refresh_sec = 0
-        _fresh_usage(srv, spct=94)
-        srv._after_usage_probe()
-        assert srv._usage_probe_handle is None, "자동 갱신 끔 → 생략"
-    finally:
-        try:
-            os.unlink(srv.opts_path)
-        except OSError:
-            pass
-        await teardown(srv, task, sock)
-
-
-async def test_usage_probe_uses_claude_pane_cwd():
-    """그림자 /usage 프로브 cwd = 실행 중인 Claude 패널의 셸 cwd(신뢰된 폴더).
-    데몬 cwd(홈)로 띄우면 신뢰 대화상자에 막혀 프로브가 조용히 None 이 되는 라이브
-    버그의 회귀 가드(2026-06-11). Claude 패널 없으면 (최근 트랜스크립트 cwd →) 데몬
-    cwd 폴백. (여기선 실 파일시스템 격리 위해 newest_transcript 를 None 으로 스텁.)"""
-    import importlib
-    from pytmuxlib import transcript
-    srv, task, sock = await server_only()
-    _nt = transcript.newest_transcript
-    transcript.newest_transcript = lambda *a, **k: None   # 실 ~/.claude 격리
-    try:
-        sess, win, p = await _claude_pane(srv)
-        # Claude 패널·최근 트랜스크립트 모두 없음 → 데몬 cwd 폴백
-        srv.cwd = "/daemon/cwd"
-        assert srv._probe_cwd() == "/daemon/cwd"
-        # Claude 패널 있음 → 그 패널 셸 cwd
-        p._claude = "idle"
-        srv._pane_cwd = lambda pane: "/trusted/proj"
-        assert srv._probe_cwd() == "/trusted/proj"
-        # refresh_usage 가 그 cwd 로 query_usage 를 부른다(스텁 — 실 spawn 없음)
-        up = importlib.import_module("pytmuxlib.claude.usageprobe")
-        seen = {}
-        orig = up.query_usage
-
-        def fake_query(cmd, cwd, **kw):
-            seen["cwd"] = cwd
-            return {"session": {"pct": 1, "reset": None}}
-        up.query_usage = fake_query
-        try:
-            u = await srv.refresh_usage()
-        finally:
-            up.query_usage = orig
-        assert u and seen["cwd"] == "/trusted/proj", seen
-        # 패널 cwd 미상 → (트랜스크립트 없음이므로) 데몬 cwd 폴백
-        srv._pane_cwd = lambda pane: None
-        assert srv._probe_cwd() == "/daemon/cwd"
-        # 패널 밖 사용: 살아 있는 Claude 패널 없이도 최근 트랜스크립트 cwd 로 폴백
-        # (데몬 cwd 로 새지 않아 트러스트 화면에 안 막힘).
-        p._claude = None
-        transcript.newest_transcript = lambda *a, **k: "/x/sess.jsonl"
-        _rc = transcript.read_cwd
-        transcript.read_cwd = lambda path, **k: "/outside/proj"
-        try:
-            assert srv._probe_cwd() == "/outside/proj"
-        finally:
-            transcript.read_cwd = _rc
-    finally:
-        transcript.newest_transcript = _nt
         await teardown(srv, task, sock)
 
 
@@ -565,89 +389,3 @@ async def test_model_families_externalized():
         del os.environ["PYTMUX_CLAUDE_MODEL_FAMILIES"]
     assert _build_model_re().search("Opus 4.8").group(1).lower() == "opus"
 
-
-async def test_usage_probe_timing_is_recorded_and_logged_only_on_change():
-    """프로브 회차의 **소요시간·성공 여부**가 남고, 로그는 «상태가 바뀔 때만» 쌓인다
-    (pytmux-382).
-
-    왜: 이 프로브는 진짜 claude 를 띄우는 수십 초짜리 CPU 인데 종전엔 아무 흔적이
-    없어, office1 에서 「아무도 아무 일을 안 하는데 서버가 코어를 먹는다」를 가리는 데
-    라이브 프로세스를 py-spy 로 떠야 했다.
-
-    ⛔ 그렇다고 매 회차 적으면 안 된다 — 10분마다 도는 것이고 `error.log` 에는 회전이
-    없다. 그래서 「느려졌다 / 다시 여유가 생겼다」 전이에서만 한 줄이다.
-    """
-    import importlib
-
-    from harness import running_server
-
-    up = importlib.import_module("pytmuxlib.claude.usageprobe")
-    async with running_server() as (srv, task, sock):
-        logged = []
-        srv._log_error = lambda where, detail="": logged.append((where, detail))
-        srv._pane_cwd = lambda pane: "/x"
-        orig = up.query_usage
-
-        def make(boot, ok=True):
-            def fake(cmd, cwd, timings=None, **kw):
-                if timings is not None:
-                    timings.update(boot=boot, panel=1.0, total=(boot or 0) + 1.0,
-                                   ok=ok)
-                return {"session": {"pct": 1, "reset": None}} if ok else None
-            return fake
-
-        try:
-            fast = 0.1 * up.BOOT_TIMEOUT
-            slow = 0.9 * up.BOOT_TIMEOUT
-
-            up.query_usage = make(fast)
-            await srv.refresh_usage()
-            assert srv._usage_probe_last.get("boot") == fast, srv._usage_probe_last
-            assert srv._usage_probe_last.get("at"), "언제 잰 것인지가 없다"
-            assert logged == [], "여유가 있는데 로그를 남겼다: %r" % logged
-
-            await srv.refresh_usage()          # 같은 상태 두 번
-            assert logged == [], "상태가 그대로인데 또 남겼다(회전 없는 로그가 쌓인다)"
-
-            up.query_usage = make(slow)
-            await srv.refresh_usage()
-            assert len(logged) == 1, "느려졌는데 안 남겼다: %r" % logged
-            where, detail = logged[0]
-            assert where == "usage_probe_timing", where
-            assert "느려졌다" in detail and "%.1fs" % slow in detail, detail
-
-            await srv.refresh_usage()          # 느린 상태 유지 → 추가 로그 없음
-            assert len(logged) == 1, "느린 상태가 유지되는데 매번 남겼다: %r" % logged
-
-            up.query_usage = make(fast)
-            await srv.refresh_usage()
-            assert len(logged) == 2 and "다시 여유" in logged[1][1], logged
-        finally:
-            up.query_usage = orig
-
-
-async def test_usage_probe_timing_survives_an_empty_probe():
-    """⛔ **실패한 회차야말로 알고 싶은 것**이다 — 그때도 계측이 남아야 한다."""
-    import importlib
-
-    from harness import running_server
-
-    up = importlib.import_module("pytmuxlib.claude.usageprobe")
-    async with running_server() as (srv, task, sock):
-        srv._log_error = lambda where, detail="": None
-        srv._pane_cwd = lambda pane: "/x"
-        orig = up.query_usage
-
-        def empty(cmd, cwd, timings=None, **kw):
-            if timings is not None:
-                timings.update(boot=None, panel=None, total=up.BOOT_TIMEOUT, ok=False)
-            return None
-
-        up.query_usage = empty
-        try:
-            assert await srv.refresh_usage() is None
-        finally:
-            up.query_usage = orig
-        last = srv._usage_probe_last
-        assert last.get("ok") is False and last.get("total"), \
-            "빈손 회차가 계측에 안 남았다 — 비싼데 안 보이는 그 상태 그대로다: %r" % last

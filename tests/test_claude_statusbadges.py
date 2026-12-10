@@ -61,15 +61,15 @@ def test_the_weekly_limit_sits_next_to_the_5h_limit():
         ("usage", "42%/5h 사용")]
 
 
-def test_the_server_fills_the_weekly_field_from_the_usage_probe():
-    # 서버 쪽 재료 — 그림자 /usage 의 week_all 이 `tok7d_pct` 가 된다. 계정이 다르면 숨긴다.
+def test_the_server_fills_the_weekly_field_from_the_usage_api():
+    # 서버 쪽 재료 — OAuth 사용량 API 의 week_all 이 `tok7d_pct` 가 된다.
+    # pytmux-880(Q7): 배지는 서버 계정의 값 하나 — 패널 계정이 달라도 숨기지 않는다.
     import importlib
     cc = importlib.import_module("pytmuxlib.claude")
 
     class P:
         _claude = True
         _claude_account = None
-        _cc_sl = None
 
     class S:
         _usage = {"session": {"pct": 42}, "week_all": {"pct": 18}, "account": "a"}
@@ -77,7 +77,7 @@ def test_the_server_fills_the_weekly_field_from_the_usage_probe():
     p = P()
     assert cc._tok7d_pct(S(), p) == 18
     p._claude_account = "b"
-    assert cc._tok7d_pct(S(), p) is None, "다른 계정의 주간 한도를 붙였다"
+    assert cc._tok7d_pct(S(), p) == 18, "계정 불일치 숨김이 남아 있다(Q7 로 걷었다)"
     p._claude = False
     assert cc._tok7d_pct(S(), p) is None
 

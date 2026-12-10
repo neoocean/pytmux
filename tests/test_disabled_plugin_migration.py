@@ -142,41 +142,6 @@ async def test_exit_bang_option_wire_and_status():
         await teardown(srv, task, sock)
 
 
-def test_namesync_export_withdrawn_when_auto_off(tmp_path=None):
-    """호출부 단언: `namesync-auto off` 면 SessionStart 훅이 읽을 규칙 파일도 거둔다 —
-    훅이 세션 이름을 정하는 것도 자동 통일이다."""
-    import importlib
-    import tempfile
-    ccsl = importlib.import_module("pytmuxlib.claude.ccsl")
-    ccbridge = importlib.import_module("pytmuxlib.claude.ccbridge")
-    d = tempfile.mkdtemp(prefix="ns801-")
-
-    class _P:
-        name = "claude-name-sync"
-
-    class _Reg:
-        plugins = [_P()]
-
-    class _Srv:
-        plugins = _Reg()
-        _namesync_rules = [{"host": "*", "os": "*", "path": "/x", "keyword": "k"}]
-        namesync_auto = True
-
-    srv = _Srv()
-    orig = ccsl.cc_dir
-    ccsl.cc_dir = lambda s: d
-    try:
-        path = ccbridge.namesync_path(d)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        ccsl.export_namesync(srv)
-        assert os.path.exists(path)
-        srv.namesync_auto = False
-        ccsl.export_namesync(srv)
-        assert not os.path.exists(path)
-    finally:
-        ccsl.cc_dir = orig
-
-
 def test_exit_bang_filter_respects_the_option():
     """호출부 단언: 옵션이 꺼지면 `exit!`+Enter 가 그대로 지나간다(삼키지 않는다)."""
     import importlib

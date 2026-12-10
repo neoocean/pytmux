@@ -1302,7 +1302,7 @@ class ServerPersistMixin:
     # data["plugin_opts"]). 코어는 그 키들의 의미를 모른다(delete-to-disable).
     _PERSISTED_OPT_KEYS = (
         "single_border", "win_mouse_motion", "coalesce_repaints",
-        "nest_auto_attach", "usage_refresh_sec", "vt_parser",
+        "nest_auto_attach", "vt_parser",
         "window_size", "exit_empty", "history_limit", "exit_bang",
         "prompt_history_bar", "namesync_auto",
     )

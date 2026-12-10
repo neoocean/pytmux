@@ -414,7 +414,7 @@
     },
     {
       "name": "claude-usage",
-      "desc": "그림자 /usage 질의 — 숨은 세션으로 실 세션/주간 한도 갱신(별칭 usage)",
+      "desc": "사용량 다시 부르기 — OAuth 사용량 API 를 지금 불러 상태줄 한도 배지 갱신(별칭 usage)",
       "cat": "Claude"
     },
     {

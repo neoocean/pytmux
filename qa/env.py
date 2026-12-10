@@ -140,7 +140,6 @@ class HomeSlot:
                      ("PYTMUX_NO_DB_MIGRATE", "1"),
                      ("PYTMUX_TOKEN_SYNC_URL", "https://127.0.0.1:9"),
                      ("PYTMUX_CLAUDE_USAGE_API", "0"),   # pytmux-799: 실 토큰으로 안 나간다
-                     ("PYTMUX_CLAUDE_USAGE_PROBE", "0"),  # pytmux-841: 숨은 실 claude 도 안 띄운다
                      ("NO_COLOR", None), ("PYTMUX", None), ("LC_PYTMUX", None)):
             self._saved[k] = os.environ.get(k)
             if v is None:

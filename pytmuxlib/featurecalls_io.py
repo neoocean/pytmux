@@ -207,6 +207,14 @@ def plugin_command_action(name, args):
     return None
 
 
+def retired_command(name):
+    """은퇴한 기능 명령이면 답할 안내의 i18n 열쇠, 아니면 None(pytmux-880).
+
+    표의 주인은 claude 의 `cmdmap.RETIRED` 다 — 정본 클라·서버·CLI 가 같은 표를 본다."""
+    from .claude import cmdmap
+    return cmdmap.retired(name)
+
+
 # ---- 서버 명령의 주인(`servercmd` 의 기능 줄이 부른다) ----
 #
 # `*_command` 는 지시 문자열('handled'·'send_full'·'broadcast')을, `*_request` 는 회신(dict ·

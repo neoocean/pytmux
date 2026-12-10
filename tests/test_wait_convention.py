@@ -79,7 +79,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 # 단언 정착 둘(activity 로 flush 가 훑은 것을 먼저 확인한 뒤 몇 틱 더) — 시간이 오라클이다.
 # 2026-12-10(pytmux-876): sleep 94→95. test_info_settled_wait_skips_the_rewrap_window 의 `sleep(0)` —
 # 재구성 워커를 루프 틱 하나씩 밟으며 칸마다 판정을 재는 오라클이라 양보 자체가 자극이다(폴링하면 칸을 건너뛴다).
-TOTALS = {"pause": 227, "sleep": 95, "silent_skip": 17}
+# 2026-12-10(pytmux-880): sleep 95→92. 숨은 /usage 프로브·statusline 다리의 시험 파일 셋(test_usageprobe ·
+#   test_usage_probe_isolation · test_cc_bridge)을 그 모듈과 함께 걷었다.
+TOTALS = {"pause": 227, "sleep": 92, "silent_skip": 17}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
