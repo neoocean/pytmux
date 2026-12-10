@@ -3528,6 +3528,123 @@ fn mac_cmd_plus_minus_zero_change_the_text_size_but_super_elsewhere_does_not() {
     assert_eq!(SessionView::font_scale_chord(&ks_cmd("a", true, false, false), true), None, "Cmd+a");
 }
 
+// ── 맥 Cmd+C · Cmd+H(pytmux-918) — «Cmd = Alt» 의 예외 둘 ─────────────────────────
+//
+// 사용자 결정 2026-12-10: `Cmd+C` 는 GUI 가 쥔 선택이 있으면 복사(없으면 종전대로 Alt+C 로 패널),
+// `Cmd+H` 는 앱 가리기(패널로 안 간다). 맥 밖의 `Super` 는 종전대로 Alt 다.
+
+/// `Cmd+C` 를 창 이벤트부터 태운다 — `handle_action` 의 `CmdCopy` 팔이 부르는 함수 그대로.
+fn press_mac_cmd_c(view: &mut SessionView) {
+    match SessionView::keydown_action_on(&ks_cmd("c", true, false, false), "c", true) {
+        Some(ViewAction::CmdCopy(key, mods)) => {
+            view.cmd_copy(key, mods);
+        }
+        other => panic!("맥 Cmd+C 가 복사 갈래로 안 갔다: {other:?}"),
+    }
+    view.pump_headless();
+}
+
+fn copy_ranges(out: &[Outgoing]) -> usize {
+    out.iter().filter(|o| matches!(o, Outgoing::Command(Command::CopyRange { .. }))).count()
+}
+
+fn pane_inputs(out: &[Outgoing]) -> Vec<Vec<u8>> {
+    out.iter()
+        .filter_map(|o| match o {
+            Outgoing::Input(b) => Some(b.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 키 갈래 — 맥에서만 `Cmd+C`→복사 갈래 · `Cmd+H`→가리기, 이웃 조합과 맥 밖은 종전대로 Alt.
+/// 뮤테이션: `keydown_action_on` 의 `mac_cmd_chord` 갈래를 지우면 첫 두 단언이 떨어진다.
+#[test]
+fn mac_cmd_c_and_cmd_h_leave_cmd_as_alt_only_on_the_mac() {
+    let on = |k: warpui::keymap::Keystroke, mac| SessionView::keydown_action_on(&k, "", mac);
+    let alt = |c| Some(ViewAction::RawKey(Key::Char(c), Mods::ALT));
+    assert_eq!(on(ks_cmd("c", true, false, false), true), Some(ViewAction::CmdCopy(Key::Char('c'), Mods::ALT)));
+    assert_eq!(on(ks_cmd("h", true, false, false), true), Some(ViewAction::HideApp), "맥 Cmd+H 가 가리기가 아니다");
+    // 맥 밖의 Super+C · Super+H 는 종전대로 Alt 로 패널에.
+    assert_eq!(on(ks_cmd("c", true, false, false), false), alt('c'), "비맥 Super+C");
+    assert_eq!(on(ks_cmd("h", true, false, false), false), alt('h'), "비맥 Super+H");
+    // 이웃 조합은 예외가 아니다 — Cmd+X 는 Alt+X, meta+C 는 다른 수정키, Shift·Ctrl 이 섞이면 다른 조합.
+    assert_eq!(on(ks_cmd("x", true, false, false), true), alt('x'), "맥 Cmd+X");
+    assert!(!matches!(on(ks_cmd("c", false, true, false), true), Some(ViewAction::CmdCopy(..))), "meta+C");
+    assert!(!matches!(on(ks_cmd("C", true, false, true), true), Some(ViewAction::CmdCopy(..))), "Cmd+Shift+C");
+    assert!(!matches!(on(ks_cmd("H", true, false, true), true), Some(ViewAction::HideApp)), "Cmd+Shift+H");
+    let mut ctrl_c = ks_cmd("c", true, false, false);
+    ctrl_c.ctrl = true;
+    assert!(!matches!(on(ctrl_c, true), Some(ViewAction::CmdCopy(..))), "Cmd+Ctrl+C");
+}
+
+/// 선택이 없으면 `Cmd+C` 는 종전 그대로 Alt+C(`ESC c`)가 패널로 간다 — 복사 요청은 안 나간다.
+#[test]
+fn mac_cmd_c_without_a_selection_still_sends_alt_c_to_the_pane() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    press_mac_cmd_c(&mut view);
+    let out = sent.lock().unwrap().clone();
+    assert_eq!(pane_inputs(&out), vec![b"\x1bc".to_vec()], "선택이 없는데 Alt+C 가 안 갔다: {out:?}");
+    assert_eq!(copy_ranges(&out), 0, "선택이 없는데 복사를 청했다");
+    assert!(view.copied_for_test.is_none());
+}
+
+/// ★ 끄는 중인 마우스 선택 — 놓을 때 복사하는 그 범위를 지금 청하고, 패널로는 아무것도 안 간다.
+/// 뮤테이션: `cmd_copy` 를 늘 종전 키로 보내게 하면(예외 제거) 떨어진다.
+#[test]
+fn mac_cmd_c_copies_a_mouse_selection_instead_of_sending_alt_c() {
+    let (mut view, sent) = mouse_app_view(3);
+    view.handle_mouse_down((7, 3), false);
+    view.handle_mouse_drag(Some((10, 3)));
+    assert!(view.selection.is_some(), "선택이 안 섰다 — 이 시험의 전제");
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    press_mac_cmd_c(&mut view);
+    let out = sent.lock().unwrap().clone();
+    assert_eq!(copy_ranges(&out), 1, "선택이 있는데 복사를 안 청했다: {out:?}");
+    assert!(pane_inputs(&out).is_empty(), "복사했는데 Alt+C 도 패널로 샜다: {out:?}");
+    assert!(view.selection.is_some(), "Cmd+C 가 끄는 중인 선택을 지웠다");
+}
+
+/// 블록 모드에서 고른 블록 — 그 자리의 `Ctrl+C` 와 같은 범위(전체)를 청한다.
+#[test]
+fn mac_cmd_c_copies_the_picked_block_like_ctrl_c() {
+    let (mut view, sent) = view_with_blocks(&[(0, Some(2)), (2, None)], 0);
+    view.apply_action_for_test(base::Action::SelectBlocks);
+    view.handle_key(Key::Up, Mods::NONE);
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    press_mac_cmd_c(&mut view);
+    let out = sent.lock().unwrap().clone();
+    let copy = out.iter().find_map(|o| match o {
+        Outgoing::Command(Command::CopyRange { pane, y0, x0, y1, x1 }) => Some((*pane, *y0, *x0, *y1, *x1)),
+        _ => None,
+    });
+    assert_eq!(copy, Some((1, 0, 0, 1, 79)), "고른 블록을 Ctrl+C 와 같게 복사하지 않았다: {out:?}");
+    assert_eq!(view.mode.mode(), InputMode::Block, "복사가 블록 모드를 풀었다(Ctrl+C 는 안 푼다)");
+}
+
+/// 작성창의 선택 — `Ctrl+C` 와 같이 고른 글을 복사하고 작성창은 그대로다. 선택이 없으면 작성창의
+/// 종전 키(Alt+C)다 — 아무것도 복사하지 않는다.
+#[test]
+fn mac_cmd_c_copies_the_compose_selection() {
+    let (mut view, tx, _sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    view.screens.open_compose("hello world");
+    press_mac_cmd_c(&mut view);
+    assert!(view.copied_for_test.is_none(), "선택이 없는데 복사했다");
+    for _ in 0..5 {
+        view.handle_key(Key::ShiftLeft, Mods::NONE);
+    }
+    press_mac_cmd_c(&mut view);
+    assert_eq!(view.copied_for_test.as_deref(), Some("world"), "Cmd+C 가 고른 글을 안 복사했다");
+    assert_eq!(view.screens.top(), Some(Screen::Compose), "복사가 작성창을 닫았다");
+}
+
 /// 배율을 **쓰기 경로를 안 타고** 옮긴다.
 ///
 /// ⚠ `apply_action(FontScale)` 은 `set_number` 를 거쳐 **진짜 설정 파일**에 쓴다

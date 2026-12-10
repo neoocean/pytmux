@@ -1529,7 +1529,8 @@ impl SessionView {
             // meta/cmd 도 ESC 접두(Alt)로 취급한다 — 단말이 구분해 주지 않는다.
             // DIVERGE(cmd-as-alt): ⓒ OS 창 통합 — 정본은 호스트 단말에서 Cmd 를 받을 수 없다
             //   (단말이 제 단축키로 먹는다). 그래서 Cmd+← 는 Alt+← 와 같은 `CSI 1;3D` 다(사람 결정
-            //   2026-11-13 · 자 `key_grid::cmd_is_sent_as_alt_a_declared_divergence`).
+            //   2026-11-13 · 자 `key_grid::cmd_is_sent_as_alt_a_declared_divergence`). 맥의 예외(Cmd+V·=·−·0·N·C·H)는
+            //   `keydown_action_on` 이 이 자리보다 먼저 가른다(pytmux-918 · `mac_cmd_chord`).
             alt: keystroke.alt || keystroke.meta || keystroke.cmd,
         };
         // 폴백 글자: 이름을 모르면 이름 자체의 첫 글자를 본다(GUI 는 TUI 의 `chars` 에
@@ -1545,20 +1546,30 @@ impl SessionView {
     /// 키 하나(키 이름 + **그 키가 낸 글자**)를 뷰 동작 하나로 — 없으면 `None`(버린다).
     ///
     /// 종전에는 이 갈래가 `on_keydown` 닫힘 안에 있어 창 없이는 못 쟀다. 차례가 계약이다:
-    /// 붙여넣기 → 글자 크기 → 탭 전환 → 전체 화면 → **AltGr 글자** → 원시 키.
+    /// 붙여넣기 → 글자 크기 → 탭 전환 → 전체 화면 → 새 창 → **맥 Cmd 예외** → **AltGr 글자** → 원시 키.
     fn keydown_action(keystroke: &warpui::keymap::Keystroke, chars: &str) -> Option<ViewAction> {
+        Self::keydown_action_on(keystroke, chars, cfg!(target_os = "macos"))
+    }
+
+    /// [`keydown_action`](Self::keydown_action) 의 몸 — `mac` 을 인자로 받아 두 갈래를 한 상자에서 잰다
+    /// (`paste_entry`·`font_scale_chord` 와 같은 까닭 · pytmux-918).
+    pub(crate) fn keydown_action_on(
+        keystroke: &warpui::keymap::Keystroke,
+        chars: &str,
+        mac: bool,
+    ) -> Option<ViewAction> {
         // ★ 붙여넣기는 **Ctrl+V**(정본과 같은 손버릇) · **Cmd/Super+V**(정본
         // `super+v`) · **Ctrl+Shift+V**(터미널 관례 별칭)다. 이 클라에는 붙여넣기를
         // 대신 해 줄 바깥 터미널이 없어서(TUI 는 bracketed paste 로 받는다) 여기서
         // 직접 받는다. 가로채면 패널 안 프로그램이 `0x16` 을 못 받는데, 그 값은
         // **정본이 이미 치르기로 한 것**이다(`is_paste_chord` 문서 · pytmux-364).
         // ⛔ 자리도 정본과 같다 — 패널 패스스루와 `bind -n` **앞**이다.
-        if let Some(entry) = Self::paste_entry(keystroke, cfg!(target_os = "macos")) {
+        if let Some(entry) = Self::paste_entry(keystroke, mac) {
             return Some(ViewAction::PasteRequest(entry));
         }
         // ★ 글자 크기(§10-21ⓐ)도 여기서 가로챈다 — 바깥 터미널이 없어서
         //   우리가 안 받으면 아무도 안 받는다(붙여넣기와 같은 사정).
-        if let Some(action) = Self::font_scale_chord(keystroke, cfg!(target_os = "macos")) {
+        if let Some(action) = Self::font_scale_chord(keystroke, mac) {
             return Some(ViewAction::Act(action));
         }
         // ★ 탭 전환(§10-21ⓕ·ⓕ2) — 독립 앱이라 이 조합을 가로챌 수 있다
@@ -1582,9 +1593,19 @@ impl SessionView {
             keystroke.shift,
             keystroke.alt,
             keystroke.cmd || keystroke.meta,
-            cfg!(target_os = "macos"),
+            mac,
         ) {
             return Some(ViewAction::Act(base::Action::NewOsWindow));
+        }
+        // ★ 맥 Cmd 예외(pytmux-918 · 사용자 결정 2026-12-10) — `Cmd+C` 는 선택이 있으면 복사(없으면
+        //   종전 그대로 Alt+C 로 패널에), `Cmd+H` 는 앱 숨기기(패널로 안 간다). 선택이 있는지는 뷰의
+        //   상태라 여기서는 못 정한다 — 종전 키를 실어 보내 `cmd_copy` 가 가른다.
+        match Self::mac_cmd_chord(keystroke, mac) {
+            Some(MacCmd::Copy) => {
+                return Self::key_from_keystroke(keystroke).map(|(key, mods)| ViewAction::CmdCopy(key, mods));
+            }
+            Some(MacCmd::Hide) => return Some(ViewAction::HideApp),
+            None => {}
         }
         // ★ AltGr 로 친 글자(검수 pytmux-34 #4).
         //   글자 하나면 **수정키 없는 그 글자 키**로 보낸다 — US 배열에서 `Shift+2` 로 친
@@ -1897,6 +1918,68 @@ impl SessionView {
             "0" => Some(Action::FontScaleReset),
             _ => None,
         }
+    }
+
+    /// 맥 `Cmd` 가 Alt 가 **아닌** 두 조합(pytmux-918 · 사용자 결정 2026-12-10) — 맥 밖이면 늘 `None`.
+    ///
+    /// `cmd-as-alt`(2026-11-13)는 맥 `Cmd` 를 Alt 로 패널에 보낸다. 그런데 맥 사용자가 단말 안의
+    /// 정본을 쓸 때 `Cmd+C`·`Cmd+H` 는 **호스트 단말 앱**이 받는다(선택 복사 · 앱 가리기) — 패널은
+    /// 그 조합을 애초에 못 본다. GUI 에는 바깥 단말이 없어 우리가 그 자리를 맡는다(`Cmd+V` ·
+    /// `Cmd+=` · `Cmd+N` · `Cmd+Q` 와 같은 줄). 맥 실기(pytmux-907 #32·#49)에서 두 조합이 Alt 로 셸에
+    /// 가 zsh 가 낱말을 대문자로 바꾸고 앱은 안 숨었다.
+    ///
+    /// `Shift`·`Ctrl`·`Alt`·`meta` 가 섞이면 다른 조합이다(넓게 잡으면 그 조합이 통째로 사라진다).
+    // DIVERGE(cmd+c,cmd+h): ⓒ OS 창 통합 — 정본에서는 호스트 단말이 Cmd+C(선택 복사)·Cmd+H(앱 가리기)를 받는다.
+    pub(crate) fn mac_cmd_chord(keystroke: &warpui::keymap::Keystroke, mac: bool) -> Option<MacCmd> {
+        if !mac || !keystroke.cmd || keystroke.ctrl || keystroke.alt || keystroke.meta || keystroke.shift {
+            return None;
+        }
+        match keystroke.key.as_str() {
+            "c" => Some(MacCmd::Copy),
+            "h" => Some(MacCmd::Hide),
+            _ => None,
+        }
+    }
+
+    /// 맥 `Cmd+C`(pytmux-918) — **GUI 가 쥔 선택**이 있으면 그것을 복사하고 `true`, 없으면 실려 온
+    /// 종전 키(`key`·`mods` = Alt+C)를 평소 길로 보낸다(`cmd-as-alt` 그대로).
+    ///
+    /// 선택마다 복사하는 길은 **그 자리의 `Ctrl+C` 와 같은 함수**다 — 작성창(`Editor` 의 선택) ·
+    /// 블록 모드(고른 블록) · Claude 프롬프트 선택(`psel`). 끄는 중인 마우스 선택은 놓을 때 복사하는
+    /// 그 범위를 지금 청한다(선택은 그대로 — 놓으면 평소대로 한 번 더 복사된다).
+    pub(crate) fn cmd_copy(&mut self, key: Key, mods: Mods) -> bool {
+        match self.held_selection() {
+            Some(HeldSelection::Drag) => {
+                if let Some(selection) = self.selection.as_ref() {
+                    let pane = selection.pane;
+                    let (a, b) = selection.range().ordered();
+                    self.request_copy_range(pane, a, b);
+                }
+                true
+            }
+            Some(HeldSelection::AsCtrlC) => self.handle_key(Key::Char('c'), Mods::CTRL),
+            None => self.handle_key(key, mods),
+        }
+    }
+
+    /// 지금 복사할 선택이 있나(`cmd_copy`). 판이 떠 있으면 작성창의 선택만 본다 — 다른 판의 키는
+    /// 그 판의 것이다.
+    fn held_selection(&self) -> Option<HeldSelection> {
+        if let Some(screen) = self.screens.top() {
+            let compose_sel = screen == Screen::Compose
+                && self.screens.editor().is_some_and(|e| e.selected_text().is_some());
+            return compose_sel.then_some(HeldSelection::AsCtrlC);
+        }
+        if self.selection.as_ref().is_some_and(|s| !s.is_collapsed()) {
+            return Some(HeldSelection::Drag);
+        }
+        if self.mode.mode() == InputMode::Block && self.block_pick.is_some() {
+            return Some(HeldSelection::AsCtrlC);
+        }
+        let prompt_sel = self.mode.mode() == InputMode::Normal
+            && self.prompt_sel_enabled()
+            && self.prompt_sel_target().is_some_and(|pane| self.prompt_sel_active(pane));
+        prompt_sel.then_some(HeldSelection::AsCtrlC)
     }
 
     /// 키 하나. 반환값은 "다시 그려야 하는가".
@@ -17427,6 +17510,24 @@ pub(crate) enum PasteEntry {
     Clipboard,
 }
 
+/// 맥 `Cmd` 가 Alt 가 아닌 조합(pytmux-918 · `SessionView::mac_cmd_chord`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MacCmd {
+    /// `Cmd+C` — 선택이 있으면 복사, 없으면 종전 그대로 Alt+C.
+    Copy,
+    /// `Cmd+H` — 앱 가리기(`NSApp hide:`). 패널로 안 간다.
+    Hide,
+}
+
+/// `Cmd+C` 가 복사할 선택이 어디 있나(`SessionView::held_selection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeldSelection {
+    /// 끄는 중인 마우스 선택 — 놓을 때 복사하는 그 범위.
+    Drag,
+    /// 그 자리의 `Ctrl+C` 가 복사하는 선택(작성창 · 블록 모드 · Claude 프롬프트 선택).
+    AsCtrlC,
+}
+
 /// 붙여넣기 요청을 지금 어떻게 다루나(pytmux-609 · `SessionView::paste_route`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PasteRoute {
@@ -17504,6 +17605,13 @@ pub enum ViewAction {
     /// 읽기는 `AppContext` 가 필요해 이벤트 콜백 안에서 못 한다 — 뷰로 넘겨 거기서 한다.
     /// 값은 정본의 어느 입구인가다(pytmux-609 · [`SessionView::paste_entry`]).
     PasteRequest(PasteEntry),
+    /// 맥 `Cmd+C`(pytmux-918) — 선택이 있으면 복사, 없으면 실린 종전 키(Alt+C)를 패널로
+    /// (`SessionView::cmd_copy`). 선택은 뷰의 상태라 이벤트 콜백이 못 가른다.
+    CmdCopy(Key, Mods),
+    /// 맥 `Cmd+H`(pytmux-918) — 앱 가리기. 창 계층(`hide_app`)이 하는 일이라 `Act` 가 아니다
+    /// (`WindowButton` 과 같은 사정). 본 빌드에서는 앱 메뉴 «가리기» 의 키 대응이 먼저 받는다 —
+    /// 이 갈래는 메뉴가 없어도 그 조합이 패널로 새지 않게 하는 뒷받침이다.
+    HideApp,
     /// `Ctrl+Tab`/`Ctrl+Shift+Tab` 한 걸음(§10-21ⓕ·ⓕ2). 값은 방향이다.
     AltTab(bool),
     /// `Ctrl` 을 뗐다 — 쥔 채 돌던 스위처의 **확정**(§10-21ⓕ2).
@@ -17595,6 +17703,11 @@ impl TypedActionView for SessionView {
             ViewAction::Typed(text) => self.handle_typed(text),
             ViewAction::Preedit(text) => self.handle_preedit(text),
             ViewAction::PasteRequest(entry) => self.paste_request(*entry, || ctx.clipboard().read()),
+            ViewAction::CmdCopy(key, mods) => self.cmd_copy(*key, *mods),
+            ViewAction::HideApp => {
+                ctx.windows().hide_app();
+                false
+            }
         };
         self.discard_stale_block_pick();
         if dirty {

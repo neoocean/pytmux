@@ -141,6 +141,52 @@ fn with_a_selection_ctrl_c_copies_and_other_keys_clear_first() {
     assert_eq!(s.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), vec!["left"]);
 }
 
+/// 맥 `Cmd+C`(pytmux-918) — 프롬프트 선택이 서 있으면 그 자리의 `Ctrl+C` 처럼 `copy` 걸음이고 패널로는
+/// 아무것도 안 간다. 선택이 없으면 종전 그대로 Alt+C(`ESC c`)가 패널로(복사 걸음 없음).
+#[test]
+fn mac_cmd_c_copies_the_prompt_selection_like_ctrl_c() {
+    let cmd_c = |view: &mut SessionView| {
+        let Some(ViewAction::CmdCopy(key, mods)) =
+            SessionView::keydown_action_on(&ks_cmd("c", true, false, false), "c", true)
+        else {
+            panic!("맥 Cmd+C 가 복사 갈래로 안 갔다");
+        };
+        view.cmd_copy(key, mods);
+    };
+    let run = |psel: Option<serde_json::Value>| {
+        let (mut view, tx, sent) = harness();
+        for msg in scene(true, psel) {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        sent.lock().unwrap().clear();
+        cmd_c(&mut view);
+        view.pump_headless();
+        let out = sent.lock().unwrap().clone();
+        let input: Vec<Vec<u8>> = out
+            .iter()
+            .filter_map(|o| match o {
+                Outgoing::Input(b) => Some(b.clone()),
+                _ => None,
+            })
+            .collect();
+        let motions: Vec<String> = out
+            .iter()
+            .filter_map(|o| match o {
+                Outgoing::Command(Command::PromptSel { motion, .. }) => Some(motion.clone()),
+                _ => None,
+            })
+            .collect();
+        (input, motions)
+    };
+    let (input, motions) = run(Some(serde_json::json!([[3, 2, 5]])));
+    assert_eq!(motions, vec!["copy".to_owned()], "선택이 있는데 copy 걸음이 안 나갔다");
+    assert!(input.is_empty(), "복사했는데 패널로도 샜다: {input:?}");
+    let (input, motions) = run(None);
+    assert!(!motions.contains(&"copy".to_owned()), "선택이 없는데 copy 걸음: {motions:?}");
+    assert!(input.iter().any(|b| b == b"\x1bc"), "선택이 없는데 Alt+C 가 패널로 안 갔다: {input:?}");
+}
+
 #[test]
 fn old_server_off_setting_and_non_claude_send_the_old_bytes() {
     // 옛 서버(광고에 prompt_edit 없음)

@@ -727,7 +727,9 @@ mod tests {
             "base::quick_terminal::NewWindowVerdict::Open => self.new_window_requested = true,",
             "if std::mem::take(&mut self.new_window_requested) {\n            let requester = ctx.window_id();\n            crate::multi_window::open_new_from(ctx, requester);",
             "base::multi_window::is_new_window_chord(",
-            "cfg!(target_os = \"macos\"),\n        ) {\n            return Some(ViewAction::Act(base::Action::NewOsWindow));",
+            // 맥 여부는 `keydown_action_on` 의 인자로 들어온다(pytmux-918) — 본 빌드는 컴파일 대상을 싣는다.
+            "mac,\n        ) {\n            return Some(ViewAction::Act(base::Action::NewOsWindow));",
+            "Self::keydown_action_on(keystroke, chars, cfg!(target_os = \"macos\"))",
         ] {
             assert!(view.contains(needle), "새 창 배선이 빠졌다: `{needle}`");
         }

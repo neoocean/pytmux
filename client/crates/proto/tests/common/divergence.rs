@@ -665,9 +665,32 @@ pub static LEDGER: &[Row] = &[
     ),
     d(
         Axis::PaneKey,
+        "cmd+c",
+        Class::OsWindow,
+        "맥 `Cmd+C` 는 GUI 가 쥔 선택(작성창 · 블록 모드 · Claude 프롬프트 선택 · 끄는 중인 마우스 선택)이 \
+         있으면 그것을 복사한다 — 그 자리의 `Ctrl+C` 와 같은 길(`SessionView::cmd_copy`). 선택이 없으면 \
+         `cmd-as-alt` 그대로 Alt+C 다. 정본 사용자의 그 조합은 호스트 단말 앱이 받아 단말의 선택을 \
+         복사한다(사용자 결정 2026-12-10 · pytmux-918)",
+        "선택이 서 있을 때 `Cmd+C` 로 패널에 `ESC c` 를 보내던 것 — 선택이 없으면 그대로 간다(정본은 그 \
+         조합을 아예 못 받는다)",
+    ),
+    d(
+        Axis::PaneKey,
+        "cmd+h",
+        Class::OsWindow,
+        "맥 `Cmd+H` 는 앱 가리기(`NSApp hide:`)다 — 앱 메뉴 «가리기» 의 키 대응이 받고(`app_menu`), 메뉴가 \
+         없어도 `keydown_action` 이 `HideApp` 으로 접어 패널로 안 보낸다. 정본 사용자의 그 조합은 호스트 \
+         단말 앱이 받아 단말을 가린다(사용자 결정 2026-12-10 · pytmux-918)",
+        "`Cmd+H` 로 패널에 `ESC h` 를 보내던 것 — 정본은 그 조합을 아예 못 받는다",
+    ),
+    d(
+        Axis::PaneKey,
         "cmd-as-alt",
         Class::OsWindow,
-        "맥 Cmd·Super 는 Alt 로 친다 — 정본은 호스트 단말에서 Cmd 를 받을 수 없다(사람 결정 2026-11-13)",
+        "맥 Cmd·Super 는 Alt 로 친다 — 정본은 호스트 단말에서 Cmd 를 받을 수 없다(사람 결정 2026-11-13). \
+         맥의 예외는 호스트 단말 앱이 받던 조합들이다: `Cmd+V`(붙여넣기 · `paste_entry`) · `Cmd+=`/`−`/`0`\
+         (글자 크기 · pytmux-913) · `Cmd+N`(새 창 · pytmux-794) · `Cmd+Q`(앱 메뉴 «종료» · pytmux-906) · \
+         `Cmd+C`·`Cmd+H`(위 두 줄 · pytmux-918)",
         "없음 — 정본은 그 조합을 아예 못 받는다",
     ),
     // ── 마우스 ────────────────────────────────────────────────────────────────
