@@ -20,10 +20,14 @@ green 으로 유지한다(스텁이 아니라 실동작 — 설계 §2 "스텁�
 from __future__ import annotations
 
 import copy
+import operator
 import re
 import time
 import unicodedata
+from bisect import bisect_right
 from collections import defaultdict, deque
+from itertools import accumulate, groupby
+from sys import getsizeof
 from typing import NamedTuple, Optional
 
 # 색/모드/charset 룩업 테이블·wcwidth 는 자작 인라인 모듈(vtconst)에서 가져온다
@@ -95,6 +99,10 @@ _CELL_CACHE: dict = {}
 _CELL_CACHE_MAX = 4096
 _CELL_BUDGET = 65536
 _CELL_COUNT = 0
+
+
+_dict_setitem = dict.__setitem__
+_dict_update = dict.update
 
 
 def _cells_for(attrs) -> _CellsFor:
@@ -192,6 +200,11 @@ class Char(NamedTuple):
     link: Optional[str] = None
 
 
+#: 행의 기본 셀 두 벌(`_NativeBase.default_char`) — DECSCNM 꺼짐·켜짐.
+_DEFAULT_PLAIN = Char(data=" ", fg="default", bg="default", reverse=False)
+_DEFAULT_REV = Char(data=" ", fg="default", bg="default", reverse=True)
+
+
 class Cursor:
     """화면 커서(pyte.screens.Cursor 와 동형: x,y,attrs,hidden)."""
 
@@ -231,6 +244,104 @@ class StaticDefaultDict(dict):
 
     def __missing__(self, key):
         return self.default
+
+
+class _Row(StaticDefaultDict):
+    """화면 버퍼 행 — 셀 dict 에 **«그린 그대로» 그림자**(`_sh`)를 단다(pytmux-894 ①).
+
+    `_sh` 는 열 0 부터 빈틈없이 이어 그린 런들 ``[끝 열, 펜0, 글자열0, 펜1, 글자열1, …]`` 이다
+    (런 시작 열은 글자열 길이의 누적합이라 따로 안 담는다 · 납작한 목록이라 그리기마다 튜플을
+    안 짓는다) — 인쇄 가능
+    ASCII 빠른 길(`_draw_ascii`)과 줄 끝 지우기(`erase_run`)만 이어 붙인다. 행이 스크롤백으로
+    밀려날 때 그림자가 살아 있으면 셀을 하나도 안 읽고 `PackedRow` 를 짓는다(`pack_row`).
+
+    ⛔ 그림자는 **셀과 어긋나면 안 된다** — 그래서 셀을 바꾸는 dict 길(`[]=` · `del` · `pop` ·
+    `update` · `clear` · `setdefault` · `popitem` · `|=`)은 **전부** 그림자를 버린다. 그림자를
+    지키며 쓰는 것은 이 클래스의 두 메서드와 `_draw_ascii` 의 인라인 길뿐이다. 그래서 이 행에
+    무엇이 어떻게 쓰이든 그림자는 «맞거나 없거나» 다(없으면 `pack_row` 가 셀을 읽는다)."""
+
+    def __init__(self, default) -> None:
+        dict.__init__(self)
+        self.default = default
+        self._sh = [0]
+
+    # ── 셀을 바꾸는 dict 길 — 전부 그림자를 버린다 ────────────────────────────
+    def __setitem__(self, key, value) -> None:
+        self._sh = None
+        dict.__setitem__(self, key, value)
+
+    def __delitem__(self, key) -> None:
+        self._sh = None
+        dict.__delitem__(self, key)
+
+    def pop(self, *args):
+        self._sh = None
+        return dict.pop(self, *args)
+
+    def popitem(self):
+        self._sh = None
+        return dict.popitem(self)
+
+    def update(self, *args, **kwargs) -> None:
+        self._sh = None
+        dict.update(self, *args, **kwargs)
+
+    def setdefault(self, *args):
+        self._sh = None
+        return dict.setdefault(self, *args)
+
+    def clear(self) -> None:
+        self._sh = None
+        dict.clear(self)
+
+    def __ior__(self, other):
+        self._sh = None
+        dict.update(self, other)
+        return self
+
+    def __copy__(self):
+        new = _Row(self.default)
+        dict.update(new, self)
+        new._sh = None
+        if "wrapped" in self.__dict__:
+            new.wrapped = self.wrapped
+        return new
+
+    # ── 그림자를 지키며 쓰는 길 ─────────────────────────────────────────────
+    def erase_run(self, lo: int, hi: int, blank) -> None:
+        """``[lo, hi)`` 를 ``blank`` 로 — `_erase_span` 의 칸 쓰기(경계의 폭 2 쌍은 부른 쪽이
+        먼저 끊는다). 그림자 끝에서 시작하거나 그 끝을 덮어 지우면 그림자를 이어 간다."""
+        dict.update(self, dict.fromkeys(range(lo, hi), blank))
+        sh = self._sh
+        if sh is None:
+            return
+        end = sh[0]
+        if blank.data != " " or hi < end or lo > end:
+            self._sh = None             # 가운데를 지웠거나 틈이 생겼다 — 셀을 읽게 둔다
+            return
+        cut = end
+        while cut > lo:                 # lo 뒤로 뻗은 런을 걷거나 자른다
+            text = sh[-1]
+            x0 = cut - len(text)
+            if x0 >= lo:
+                del sh[-2:]
+            else:
+                sh[-1] = text[:lo - x0]
+            cut = x0 if x0 >= lo else lo
+        sh[0] = hi
+        sh += (_intern_pen(blank), " " * (hi - lo))
+
+    def erase_all(self, blank) -> None:
+        """쓰인 칸 전부를 ``blank`` 로(ED 의 줄 지우기)."""
+        sh = self._sh
+        n = len(self)
+        dict.update(self, dict.fromkeys(self, blank))
+        if sh is None:
+            return
+        if blank.data != " " or n != sh[0]:
+            self._sh = None
+            return
+        self._sh = [n, _intern_pen(blank), " " * n] if n else [0]
 
 
 class _NativeBase:
@@ -279,12 +390,13 @@ class _NativeBase:
 
     # ── 버퍼 팩토리 ──────────────────────────────────────────────────────────
     def _default_line(self) -> StaticDefaultDict:
-        return StaticDefaultDict(self.default_char)
+        return _Row(self.default_char)
 
     @property
     def default_char(self) -> Char:
-        reverse = mo.DECSCNM in self.mode
-        return Char(data=" ", fg="default", bg="default", reverse=reverse)
+        # 셀은 불변이라 두 값(DECSCNM 꺼짐·켜짐)을 한 객체씩 나눠 준다(pytmux-894 ① — 종전엔
+        # 새 줄마다 `Char` 를 새로 지어 그 줄이 스크롤백에 가도 따라갔다).
+        return _DEFAULT_REV if mo.DECSCNM in self.mode else _DEFAULT_PLAIN
 
     @property
     def display(self) -> list:
@@ -573,7 +685,9 @@ class _NativeBase:
         - 줄 끝에 닿으면 다음 글자를 쓰기 **직전에** 줄을 넘긴다(그 줄을 dirty 로 찍고
           CR+LF) — 글자당 길의 `cursor.x == columns` 갈래와 같은 순서다.
         """
-        cell = _cells_for(self.cursor.attrs).__getitem__
+        cells = _cells_for(self.cursor.attrs)
+        cell = cells.__getitem__
+        pen = cells.attrs
         n = len(data)
         i = 0
         cols = self.columns
@@ -585,11 +699,34 @@ class _NativeBase:
             x0 = self.cursor.x
             take = min(cols - x0, n - i)
             line = self.buffer[self.cursor.y]
-            self._break_wide_pair(line, x0)
+            # 폭 2 쌍 끊기(`_break_wide_pair`)는 그 칸이나 다음 칸이 **뒤칸("")일 때만** 일을
+            # 한다 — 없는 칸(get → None)·보통 글자면 부르지 않는다(함수 호출 둘이 이 길의 몫이
+            # 컸다 · 판정은 그 함수가 다시 하므로 결과는 같다).
+            get = line.get
+            c = get(x0)
+            d = get(x0 + 1)
+            if (c is not None and c.data == "") or (d is not None and d.data == ""):
+                self._break_wide_pair(line, x0)
             last = x0 + take - 1
             if last != x0:
-                self._break_wide_pair(line, last)
-            line.update(zip(range(x0, x0 + take), map(cell, data[i:i + take])))
+                c = get(last)
+                d = get(last + 1)
+                if (c is not None and c.data == "") or (d is not None and d.data == ""):
+                    self._break_wide_pair(line, last)
+            run = data[i:i + take]
+            if type(line) is _Row:
+                # `_Row.update` 는 그림자를 버리므로 dict 길로 쓰고 그림자를 여기서 잇는다
+                # (`_Row` 머리말 — 열 0 부터 빈틈없이 이어 그릴 때만 런을 붙인다).
+                _dict_update(line, zip(range(x0, x0 + take), map(cell, run)))
+                sh = line._sh
+                if sh is not None:
+                    if sh[0] == x0:
+                        sh[0] = x0 + take
+                        sh += (pen, run)
+                    else:
+                        line._sh = None
+            else:
+                line.update(zip(range(x0, x0 + take), map(cell, run)))
             self.cursor.x = x0 + take
             i += take
         self.dirty.add(self.cursor.y)
@@ -628,13 +765,15 @@ class _NativeBase:
             line = self.buffer[self.cursor.y]
             if char_width == 1:
                 self._break_wide_pair(line, self.cursor.x)
-                line[self.cursor.x] = cell(char)
+                line._sh = None             # 그림자를 버리고 dict 길로 쓴다(`_Row` 머리말)
+                _dict_setitem(line, self.cursor.x, cell(char))
             elif char_width == 2:
                 self._break_wide_pair(line, self.cursor.x)
                 self._break_wide_pair(line, self.cursor.x + 1)
-                line[self.cursor.x] = cell(char)
+                line._sh = None
+                _dict_setitem(line, self.cursor.x, cell(char))
                 if self.cursor.x + 1 < self.columns:
-                    line[self.cursor.x + 1] = cell("")
+                    _dict_setitem(line, self.cursor.x + 1, cell(""))
             elif char_width == 0 and _attaches_to_previous(char):
                 # ⛔ `cursor.x - 1` 을 직접 잡지 않는다 — 넓은 글자 뒤의 **연속 셀**을
                 #    덮어써 격자가 그 자리를 더는 「뒤칸」으로 못 읽는다(`_base_cell`).
@@ -914,6 +1053,9 @@ class _NativeBase:
             return
         self._break_wide_pair(line, lo)
         self._break_wide_pair(line, hi - 1)
+        if type(line) is _Row:
+            line.erase_run(lo, hi, blank)
+            return
         for x in range(lo, hi):
             line[x] = blank
 
@@ -958,6 +1100,9 @@ class _NativeBase:
         blank = self._erase_char()
         for y in interval:
             line = self.buffer[y]
+            if type(line) is _Row:
+                line.erase_all(blank)
+                continue
             for x in list(line):
                 line[x] = blank
         if how == 0 or how == 1:
@@ -1207,14 +1352,411 @@ class NativeScreen(_NativeBase):
     """대체 화면(alt-screen, 스크롤백 없음) — model._BCEScreen 의 native 대응."""
 
 
+# ── 스크롤백 행의 압축 보관(pytmux-894 ①③) ─────────────────────────────────────
+#
+# 화면 밖으로 밀려난 행은 더는 고쳐지지 않는다(`_collect` 이후 그 행을 쥔 길이 없다 — 화면
+# 버퍼에서 빠지고, DECSCNM·결합 문자(`_base_cell`)·소프트랩 태그는 전부 **화면 버퍼** 행만
+# 건드린다). 그래서 밀려나는 순간 셀 dict(78칸이면 약 2.6 KB) 대신 **글자열 + 스타일 런**
+# (`PackedRow` · plain 행 약 200 B)으로 바꿔 담는다. 읽는 쪽은 그 행을 종전 행
+# (`StaticDefaultDict`)처럼 읽는다 — `row[x]` · `x in row` · `row.wrapped` · `row.default` ·
+# `items()` 가 같은 값을 낸다. 글자만 필요한 독자(`model.line_text` — 검색·복사·캡처)와 행을
+# 통째로 펴는 독자(`model._serialize_cells` · `_serialize_line`)는 `cells()`·`text_range()`
+# 로 셀 dict 를 안 거친다.
+#
+# ⛔ 셀 하나하나를 dict 로 되살리지 않는다 — `row[x]` 는 그 칸의 셀만 짓는다(펜별 디코드
+#   캐시가 같은 셀을 나눠 준다). 행 하나를 통째로 펴는 것은 `cells()` 하나다.
+
+#: 넓은 글자의 뒤칸(`data == ""`)과 «한 글자가 아닌 칸»(결합 군집 · None · 이 글자 자체)의
+#: 자리 표지. 넓은 글자 뒤칸이면 그냥 "" 이고, 나머지는 `PackedRow.ext` 가 진짜 값을 쥔다.
+_SENT = "\uffff"
+_DATA = operator.itemgetter(0)
+_TAIL = operator.itemgetter(slice(1, None))
+_STUB = {"": _SENT}
+#: `pack_row` 의 «열이 0..n-1 차례로 들었나» 판정용 — n 칸짜리 열 목록(n ≤ 1024).
+_RANGES = [list(range(k + 1)) for k in range(1024)]
+
+#: 스타일(셀에서 글자를 뺀 필드 튜플) → 펜 `Char`(data " "). 행들이 같은 펜 객체를 나눠 쥔다.
+#: 상한을 넘으면 통째로 비운다 — 이미 담긴 행은 제 펜을 계속 쥐므로 값은 안 바뀐다.
+_PENS: dict = {}
+_PENS_MAX = 4096
+
+
+def _pen_for(tail) -> Char:
+    pen = _PENS.get(tail)
+    if pen is None:
+        if len(_PENS) >= _PENS_MAX:
+            _PENS.clear()
+        pen = _PENS[tail] = Char(" ", *tail)
+    return pen
+
+
+_DEFAULTS: dict = {}
+
+
+def _intern_pen(cell) -> Char:
+    """값이 같은 셀(펜)을 한 객체로 — `erase_run` 의 지운 칸 펜(`_erase_char` 가 부를 때마다
+    새로 짓는다)을 행들이 따로 쥐지 않게."""
+    return _pen_for_default(cell)
+
+
+def _pen_for_default(cell) -> Char:
+    got = _DEFAULTS.get(cell)
+    if got is None:
+        if len(_DEFAULTS) >= _PENS_MAX:
+            _DEFAULTS.clear()
+        got = _DEFAULTS[cell] = cell
+    return got
+
+
+class _DecodeCells(dict):
+    """펜 하나로 글자열을 셀로 펴는 캐시 — 글자 → 셀. `_SENT` 는 넓은 글자의 뒤칸("")이다.
+
+    그리기 캐시(`_CellsFor`)와 따로 둔다: 그리기 쪽에서 `_SENT` 글자가 실제로 찍히면 그것은
+    뒤칸이 아니라 그 글자다."""
+
+    __slots__ = ("pen",)
+
+    def __init__(self, pen) -> None:
+        super().__init__()
+        self.pen = pen
+
+    def __missing__(self, ch: str):
+        global _DEC_COUNT
+        if _DEC_COUNT >= _CELL_BUDGET:
+            _DEC_CACHE.clear()
+            _DEC_COUNT = 0
+        cell = self[ch] = self.pen._replace(data="" if ch == _SENT else ch)
+        _DEC_COUNT += 1
+        return cell
+
+
+_DEC_CACHE: dict = {}
+_DEC_COUNT = 0
+
+
+def _decoder(pen) -> _DecodeCells:
+    global _DEC_COUNT
+    dec = _DEC_CACHE.get(pen)
+    if dec is None:
+        if len(_DEC_CACHE) >= _CELL_CACHE_MAX:
+            _DEC_CACHE.clear()
+            _DEC_COUNT = 0
+        dec = _DEC_CACHE[pen] = _DecodeCells(pen)
+    return dec
+
+
+class PackedRow:
+    """스크롤백 한 행의 압축 꼴 — 종전 행(`StaticDefaultDict`: 열 → 셀)처럼 읽힌다.
+
+    - ``text``: 칸마다 한 글자(열 0..n-1). 넓은 글자의 뒤칸과 예외 칸은 `_SENT`.
+    - ``ext``: 예외 칸의 진짜 `data`(결합 군집 · `_SENT` 글자 자체 · None) — 없으면 None.
+    - ``runs``·``pens``: 펜이 하나면 ``runs`` 가 None 이고 ``pens`` 가 그 펜이다. 여럿이면
+      ``runs`` 는 런 시작 열을 글자로 이은 str(``chr(열)`` — 열 배열을 str 로 담아 작고 bisect 가
+      된다), ``pens`` 는 런마다의 펜 튜플이다.
+    - ``default``: 원래 행의 기본 셀(DECSCNM 이 켜진 때 밀려난 행은 반전 빈칸이다).
+    - ``wrapped``: 소프트랩 연속원 태그.
+
+    칸 수 n 은 원래 행의 «가장 큰 열 + 1» 이다. 그 안의 비어 있던 칸은 기본 셀로 채워 담는다
+    (`row[x]` 의 값은 같다). 뒤의 기본 칸은 안 자른다 — `x in row` 가 «그 칸이 쓰였나» 를
+    지금처럼 답해야 하는 독자가 있다(`claude/promptblocks` 의 끝 칸 공백 판정)."""
+
+    __slots__ = ("text", "ext", "runs", "pens", "default", "wrapped")
+
+    def __init__(self, text, ext, runs, pens, default, wrapped=False) -> None:
+        self.text = text
+        self.ext = ext
+        self.runs = runs
+        self.pens = pens
+        self.default = default
+        self.wrapped = wrapped
+
+    # ── 행(dict) 꼴 읽기 ──────────────────────────────────────────────────
+    def _pen_at(self, x: int):
+        runs = self.runs
+        if runs is None:
+            return self.pens
+        return self.pens[bisect_right(runs, chr(x)) - 1]
+
+    def __getitem__(self, x):
+        t = self.text
+        if not 0 <= x < len(t):
+            return self.default
+        c = t[x]
+        if c == _SENT:
+            ext = self.ext
+            if ext is not None and x in ext:
+                return self._pen_at(x)._replace(data=ext[x])
+        return _decoder(self._pen_at(x))[c]
+
+    def get(self, x, default=None):
+        return self[x] if x in self else default
+
+    def __contains__(self, x) -> bool:
+        return type(x) is int and 0 <= x < len(self.text)
+
+    def __len__(self) -> int:
+        return len(self.text)
+
+    def __bool__(self) -> bool:
+        return bool(self.text)
+
+    def __iter__(self):
+        return iter(range(len(self.text)))
+
+    def keys(self):
+        return range(len(self.text))
+
+    def values(self):
+        return self.cells()
+
+    def items(self):
+        return list(zip(range(len(self.text)), self.cells()))
+
+    def __eq__(self, other):
+        if isinstance(other, PackedRow):
+            return (self.default == other.default
+                    and self.cells() == other.cells())
+        if isinstance(other, dict):
+            return dict(self.items()) == other
+        return NotImplemented
+
+    __hash__ = None
+
+    def __repr__(self) -> str:
+        return "PackedRow(%r)" % (self.text,)
+
+    def cells(self, n=None) -> list:
+        """열 0..n-1 의 셀 목록(기본 n = 담긴 칸 수 · 그 뒤는 기본 셀). 행을 통째로 펴는 길."""
+        t = self.text
+        m = len(t)
+        if n is None:
+            n = m
+        k = n if n < m else m
+        runs = self.runs
+        if runs is None:
+            out = list(map(_decoder(self.pens).__getitem__, t[:k])) if k > 0 else []
+        else:
+            out = []
+            pens = self.pens
+            last = len(runs) - 1
+            for i, pen in enumerate(pens):
+                a = ord(runs[i])
+                if a >= k:
+                    break
+                b = ord(runs[i + 1]) if i < last else m
+                out += map(_decoder(pen).__getitem__, t[a:min(b, k)])
+        ext = self.ext
+        if ext is not None:
+            for x, d in ext.items():
+                if x < k:
+                    out[x] = self._pen_at(x)._replace(data=d)
+        if n > m:
+            out += [self.default] * (n - m)
+        return out
+
+    def text_range(self, sx: int, ex: int) -> str:
+        """`model.line_text(row, sx, ex)` 와 같은 값 — 칸 `[sx..ex]` 의 글자(뒤칸은 건너뛴다)."""
+        t = self.text
+        m = len(t)
+        if ex < sx:
+            return ""
+        lo = sx if sx > 0 else 0
+        s = t[lo:ex + 1]
+        if _SENT in s:
+            ext = self.ext
+            if ext is None:
+                s = s.replace(_SENT, "")
+            else:
+                parts = []
+                for x in range(lo, min(ex + 1, m)):
+                    c = t[x]
+                    if c == _SENT:
+                        d = ext.get(x, "")
+                        c = " " if d is None else d
+                    parts.append(c)
+                s = "".join(parts)
+        pad = ex + 1 - max(m, lo)
+        if pad > 0:
+            d = self.default.data
+            if d != "":
+                s += (" " if d is None else d) * pad
+        return s
+
+    def nbytes(self) -> int:
+        """이 행이 쥔 바이트의 추정(바이트 한도 ③ 의 회계 단위 — 펜은 행들이 나눠 쥐어 안 센다)."""
+        b = _ROW_OBJ_B + getsizeof(self.text)
+        if self.runs is not None:
+            b += getsizeof(self.runs) + getsizeof(self.pens)
+        if self.ext is not None:
+            b += getsizeof(self.ext) + _EXT_ITEM_B * len(self.ext)
+        return b
+
+
+try:                                    # 행을 dict 꼴로 받는 독자가 Mapping 으로도 알아보게
+    from collections.abc import Mapping as _Mapping
+    _Mapping.register(PackedRow)
+except Exception:                       # noqa: BLE001 — 등록은 덤이다
+    pass
+
+#: `PackedRow` 객체 하나(슬롯 6 · GC 머리 포함)와 deque 칸 — `nbytes` 의 고정 몫.
+_ROW_OBJ_B = 96
+#: 예외 칸 하나의 몫(dict 칸 + 군집 글자열) — 추정치.
+_EXT_ITEM_B = 80
+
+
+def pack_row(line) -> PackedRow:
+    """화면 행(열 → 셀 dict)을 `PackedRow` 로. 이미 압축된 행은 그대로 돌려준다."""
+    if type(line) is PackedRow:
+        return line
+    default = getattr(line, "default", None)
+    if default is None:
+        default = Char(" ")
+    # 기본 셀은 값으로 한 벌만 쥔다 — 화면의 두 벌(`_DEFAULT_PLAIN`·`_DEFAULT_REV`)이 아닌 것
+    # (시험이 지은 행 등)을 그대로 쥐면 행마다 `Char` 하나(약 150 B)가 따라온다.
+    if default is not _DEFAULT_PLAIN and default is not _DEFAULT_REV:
+        default = _pen_for_default(default)
+    wrapped = bool(getattr(line, "wrapped", False))
+    if not line:
+        return PackedRow("", None, None, None, default, wrapped)
+    # 빠른 길 — `_Row` 의 그림자(`_Row` 머리말)가 살아 있고 칸 수가 맞으면 셀을 안 읽는다.
+    # 그림자는 열 0 부터 빈틈없이 이어지므로 «칸 수 == 그림자 끝» 이면 열이 정확히 0..끝-1 이다.
+    sh = getattr(line, "_sh", None)
+    if sh is not None and len(sh) > 1 and len(line) == sh[0]:
+        if len(sh) == 3:
+            return PackedRow(sh[2], None, None, sh[1], default, wrapped)
+        texts = sh[2::2]
+        pens = tuple(sh[1::2])
+        text = "".join(texts)
+        if pens.count(pens[0]) == len(pens):          # 한 펜을 여러 번에 나눠 그렸다
+            return PackedRow(text, None, None, pens[0], default, wrapped)
+        # 이웃한 같은 펜 런은 안 합친다 — 합치는 루프보다 싸고 값은 같다(bisect 가 고른다).
+        starts = list(accumulate(map(len, texts), initial=0))
+        starts.pop()
+        return PackedRow(text, None, "".join(map(chr, starts)), pens, default, wrapped)
+    n = len(line)
+    if n <= len(_RANGES) and list(line) == _RANGES[n - 1]:
+        cells = list(line.values())     # 열이 0..n-1 차례로 들었다(거의 전부) — 값만 복사
+    else:
+        n = max(line) + 1
+        cells = list(map(line.get, range(n)))
+        if len(line) != n:
+            cells = [default if c is None else c for c in cells]
+    datas = list(map(_DATA, cells))
+    ext = None
+    stubs = datas.count("")
+    try:
+        # 뒤칸("")을 표지로 바꿔 잇는다 — 칸마다 한 글자 이상이 되므로 «글자 수 == 칸 수» 면 군집이
+        # 없고, 표지 수 == 뒤칸 수 면 진짜 `_SENT` 글자도 없다.
+        text = "".join(map(_STUB.get, datas, datas)) if stubs else "".join(datas)
+    except TypeError:                   # data 가 str 이 아닌 칸(None) — 아래 느린 길
+        text = None
+    if text is not None and len(text) == n and text.count(_SENT) == stubs:
+        pass
+    else:
+        chars = []
+        ext = {}
+        for x, d in enumerate(datas):
+            if d == "":
+                chars.append(_SENT)
+            elif type(d) is str and len(d) == 1 and d != _SENT:
+                chars.append(d)
+            else:
+                chars.append(_SENT)
+                ext[x] = d
+        text = "".join(chars)
+        ext = ext or None
+    # 펜 — 거의 모든 행은 한 펜이다. 첫 칸의 펜으로 그리기 캐시(`_cells_for`)에서 집은 셀이 원래
+    # 셀과 같으면 끝이다(셀이 그 캐시에서 왔으면 같은 객체라 비교가 거의 공짜다).
+    first = cells[0]
+    pen = _pen_for(_TAIL(first))
+    if ext is None and list(map(_cells_for(pen).__getitem__, datas)) == cells:
+        return PackedRow(text, None, None, pen, default, wrapped)
+    starts, pens = [], []
+    x = 0
+    for tail, grp in groupby(map(_TAIL, cells)):
+        starts.append(chr(x))
+        pens.append(_pen_for(tail))
+        x += sum(1 for _ in grp)
+    if len(pens) == 1:
+        return PackedRow(text, ext, None, pens[0], default, wrapped)
+    return PackedRow(text, ext, "".join(starts), tuple(pens), default, wrapped)
+
+
+#: 행 하나가 평균으로 쓸 수 있는 바이트(③ 바이트 한도 = history-limit × 이 값). 넘으면 가장 옛
+#: 행부터 버린다 — 행 한도(maxlen)와 함께 거는 안전망이다. 보통 글(plain·한글·소스)은 행당
+#: 200~300 B · 색이 칸마다 바뀌는 최악(dense)도 1 KB 안쪽이라 10만 행에서도 안 걸린다. 걸리는
+#: 것은 아주 넓은 패널이나 결합 군집투성이 출력처럼 행 하나가 이 값을 크게 넘는 경우다.
+HISTORY_ROW_BUDGET = 1536
+
+
+class _PackedHistory(deque):
+    """스크롤백 deque — 넣는 행을 `PackedRow` 로 압축하고 바이트 한도(③)를 지킨다.
+
+    deque 그대로라 `len` · 인덱스 · 순회 · `maxlen` · `clear` 는 C 로 돈다. 바이트 회계는
+    `append`·`clear`·`popleft`·`pop` 만 맞춘다(스크롤백을 고치는 길은 이것뿐이다)."""
+
+    __slots__ = ("nbytes", "budget")
+
+    def __init__(self, iterable=(), maxlen=None, budget=None) -> None:
+        super().__init__((), maxlen)
+        self.nbytes = 0
+        self.budget = (budget if budget is not None
+                       else (maxlen or 0) * HISTORY_ROW_BUDGET or None)
+        for row in iterable:
+            self.append(row)
+
+    def __reduce__(self):
+        return (type(self), (list(self), self.maxlen, self.budget))
+
+    def __copy__(self):
+        return type(self)(self, self.maxlen, self.budget)
+
+    def append(self, row) -> None:
+        if type(row) is not PackedRow:
+            row = pack_row(row)
+        maxlen = self.maxlen
+        if maxlen is not None:
+            if maxlen == 0:
+                return
+            if len(self) == maxlen:
+                self.nbytes -= self[0].nbytes()
+        deque.append(self, row)
+        self.nbytes += row.nbytes()
+        budget = self.budget
+        if budget is not None and self.nbytes > budget:
+            popleft = deque.popleft
+            while self.nbytes > budget and len(self) > 1:
+                self.nbytes -= popleft(self).nbytes()
+
+    def extend(self, rows) -> None:
+        for row in rows:
+            self.append(row)
+
+    def popleft(self):
+        row = deque.popleft(self)
+        self.nbytes -= row.nbytes()
+        return row
+
+    def pop(self):
+        row = deque.pop(self)
+        self.nbytes -= row.nbytes()
+        return row
+
+    def clear(self) -> None:
+        deque.clear(self)
+        self.nbytes = 0
+
+
 class _History:
-    """model._History 와 동일한 경량 스크롤백 홀더(top/bottom deque)."""
+    """model._History 와 동일한 경량 스크롤백 홀더(top/bottom deque).
+
+    두 deque 모두 행을 `PackedRow` 로 담는다(pytmux-894 ① · 위 머리말)."""
 
     __slots__ = ("top", "bottom")
 
     def __init__(self, maxlen: int) -> None:
-        self.top = deque(maxlen=maxlen)
-        self.bottom = deque(maxlen=maxlen)
+        self.top = _PackedHistory(maxlen=maxlen)
+        self.bottom = _PackedHistory(maxlen=maxlen)
 
 
 class NativeScrollbackScreen(_NativeBase):

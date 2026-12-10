@@ -9,6 +9,9 @@ from collections import deque
 from functools import lru_cache
 
 from . import sshwrap, vtconst
+# 스크롤백 행의 압축 꼴(pytmux-894 ①). 글자만 읽는 독자(`line_text`)와 행을 통째로 펴는 독자
+# (`_serialize_cells`·`_serialize_line`)가 셀 dict 를 안 거치는 지름길을 탄다.
+from .nativescreen import PackedRow as _PackedRow
 from .protocol import (HISTORY, MIN_H, MIN_W, SYNC_OUTPUT_MAX_DEFER,
                        SYNC_OUTPUT_MAX_HOLD, clamp_history_limit, conv_color,
                        set_winsize)
@@ -111,6 +114,8 @@ def _serialize_cells(line, cols):
     스타일 키를 얻는 길뿐이다: ① 앞 칸과 **같은 셀 객체**면(빈칸·같은 펜으로 찍은 같은 글자)
     앞 칸의 키를 그대로 쓰고 ② 아니면 셀 값으로 메모(`_CELL_KEY`)를 찾는다. 셀마다 속성 열한
     개를 읽어 `lru_cache` 키를 짓던 비용(200x50 풀 프레임 3~4 ms 의 대부분)이 사라진다."""
+    if type(line) is _PackedRow:
+        line = line.cells(cols)          # 스크롤백 행은 한 번에 편다(칸마다 `row[x]` 대신)
     segs = []
     cur_text = []
     append = cur_text.append
@@ -266,6 +271,8 @@ def line_text(line, sx: int, ex: int) -> str:
     같다 — 클라 화면-내 추출(`clientwidgets._extract_selection`: stub 은 `""` 라
     이어붙여도 무해)·`Screen.display`(stub skip)·`_serialize_row`(stub 미전송).
     """
+    if type(line) is _PackedRow:
+        return line.text_range(sx, ex)   # 스크롤백 행 — 글자열을 바로 자른다(같은 규칙)
     out = []
     for x in range(sx, ex + 1):
         d = line[x].data
@@ -766,6 +773,8 @@ class Pane:
         """한 줄(pyte 버퍼 행)을 SGR(색/속성) 포함 문자열로. 마지막 비공백 셀까지만
         내보내고(뒤 공백 절약), 속성 없는 줄은 이스케이프 0(평문 그대로 — 회귀 없음).
         와이드 문자 연속 셀(data=="")은 건너뛴다(import feed 가 다시 만든다)."""
+        if type(line) is _PackedRow:
+            line = line.cells(columns)   # 스크롤백 행은 한 번에 편다(pytmux-894 ①)
         last = -1
         for x in range(columns):
             d = line[x].data
@@ -1883,14 +1892,16 @@ class Pane:
             # len(h.top) 은 O(1) 이라 복사 없이 구한다(검색 매치 절대인덱스 보존).
             return ([screen.buffer[y] for y in range(lines)],
                     len(h.top) if h is not None else 0)
-        hist = list(h.top) if h is not None else []  # 대체 화면은 스크롤백 없음
-        full = hist + [screen.buffer[y] for y in range(lines)]
-        total = len(full)
+        # 창에 드는 행만 집는다(pytmux-894 ① — 종전엔 스크롤백 전체를 목록으로 복사해 이었다).
+        top = h.top if h is not None else ()  # 대체 화면은 스크롤백 없음
+        hl = len(top)
+        total = hl + lines
         end = total - self.scroll
         start = end - lines
         if start < 0:
             start, end = 0, lines
-        return full[start:end], start
+        window = [top[i] if i < hl else screen.buffer[i - hl] for i in range(start, end)]
+        return window, start
 
     def render(self, with_cursor: bool):
         """현재 뷰포트를 [rows, cursor] 로 직렬화. rows = 행마다 [text, style] 런 목록.

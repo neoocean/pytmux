@@ -189,8 +189,40 @@ def rss_of(pid: int | None = None) -> dict:
 
 
 # ─────────────────────────────────────────────────────────── 객체 걷기
+def _walk_packed(hist) -> dict:
+    """압축 행(`PackedRow` · pytmux-894 ①)이 쥔 바이트 — 행 객체 · 글자열 · 런 · 예외 칸 ·
+    펜(행들이 나눠 쥐어 id 로 한 번만 센다)."""
+    seen = set()
+    rows_b = str_b = pen_b = 0
+    npen = 0
+    for row in hist:
+        rows_b += sys.getsizeof(row)
+        str_b += sys.getsizeof(row.text)
+        if row.runs is not None:
+            str_b += sys.getsizeof(row.runs) + sys.getsizeof(row.pens)
+            pens = row.pens
+        else:
+            pens = (row.pens,) if row.pens is not None else ()
+        if row.ext is not None:
+            str_b += sys.getsizeof(row.ext) + sum(sys.getsizeof(v) for v in row.ext.values())
+        for pen in pens + (row.default,):
+            if id(pen) not in seen:
+                seen.add(id(pen))
+                npen += 1
+                pen_b += sys.getsizeof(pen)
+    deque_b = sys.getsizeof(hist)
+    total = rows_b + str_b + pen_b + deque_b
+    n = max(1, len(hist))
+    return {"rows": len(hist), "cells": sum(len(r) for r in hist), "char_objs": npen,
+            "row_dict_B": rows_b, "char_B": pen_b, "str_B": str_b, "deque_B": deque_b,
+            "total_B": total, "B_per_row": total / n,
+            "objs_per_row": (2 * len(hist) + npen) / n, "packed": True}
+
+
 def walk(hist) -> dict:
     """스크롤백 행들이 쥔 객체 바이트(중복 제거). 행 dict · 인스턴스 dict · 셀 · 글자열."""
+    if hist and type(hist[0]).__name__ == "PackedRow":
+        return _walk_packed(hist)
     seen = set()
     rows_b = cells_b = str_b = 0
     ncell = nchar_obj = 0
@@ -307,12 +339,54 @@ def estimate(pane, block: int = 256) -> dict:
     return out
 
 
+def read_costs(pane) -> dict:
+    """스크롤백을 읽는 비용(pytmux-894 목표 «옛 화면 한 장 복원 ≤ 5 ms · 검색이 안 느려짐»).
+
+    restore  스크롤 모드에서 옛 화면 한 장(24행)을 render 하는 ms — 스크롤백 여러 깊이(맨 위 ·
+             3/4 · 1/2 · 1/4)에서 차가운 render(행 캐시 없음)의 중앙값.
+    search   10만 행 검색: `Server._pane_text_lines`(전 행 글자열 · 캐시 없이) 시간 + 안 맞는
+             검색어로 전 행을 훑는 `search_spans` 시간(n/N 이 끝까지 가는 최악)."""
+    from pytmuxlib.model import compile_search, search_spans
+    hl = pane._history_len()
+    out = {}
+    ts = []
+    for frac in (1.0, 0.75, 0.5, 0.25):
+        pane.scroll = max(1, int(hl * frac))
+        pane._row_cache = None
+        t = time.perf_counter()
+        pane.render(True)
+        ts.append((time.perf_counter() - t) * 1000)
+    pane.scroll = 0
+    pane._row_cache = None
+    out["restore_page_ms"] = med(ts)
+    out["restore_page_ms_all"] = ts
+    try:
+        from pytmuxlib.server import Server
+    except Exception:                       # noqa: BLE001 — 서버 import 가 깨진 트리
+        return out
+    pane._txt_cache = None
+    t = time.perf_counter()
+    texts = Server._pane_text_lines(pane)
+    out["search_text_s"] = time.perf_counter() - t
+    rx = compile_search("zq_no_such_text")[0]
+    t = time.perf_counter()
+    hits = sum(1 for x in texts if search_spans(rx, x))
+    out["search_scan_s"] = time.perf_counter() - t
+    out["search_hits"] = hits
+    pane._txt_cache = None
+    return out
+
+
 def child(kind: str, rows: int, npanes: int, trace: bool, export: bool,
           est: bool = False) -> dict:
     from pytmuxlib import features
     try:
         features.import_all()           # 서버와 같은 import 상태(export_state 의 기능 훅)
     except Exception:                   # noqa: BLE001 — 측정은 기능 없이도 돈다
+        pass
+    try:                                # `read_costs` 가 쓰는 서버 모듈도 바탕값에 넣는다
+        import pytmuxlib.server  # noqa: F401
+    except Exception:                   # noqa: BLE001
         pass
     from pytmuxlib.model import Pane
     if kind == "source":
@@ -346,6 +420,8 @@ def child(kind: str, rows: int, npanes: int, trace: bool, export: bool,
     hist = panes[0]._main.history.top
     out["hist_rows"] = len(hist)
     out["walk"] = walk(hist)
+    if rows:
+        out.update(read_costs(panes[0]))
     if export:
         p = panes[0]
         t = time.perf_counter()
@@ -644,7 +720,8 @@ def summarize(reps: list[dict]) -> dict:
     r = dict(reps[0])
     for k in ("rss_base", "rss_panes", "rss_fed", "rss_cleared", "private_fed",
               "private_panes", "private_cleared", "feed_s", "export_history_s",
-              "export_state_s", "import_state_s"):
+              "export_state_s", "import_state_s", "restore_page_ms", "search_text_s",
+              "search_scan_s"):
         if k in r:
             r[k] = med([x.get(k) for x in reps])
     d = [x["rss_fed"] - x["rss_panes"] for x in reps if x.get("rss_fed")]
@@ -724,8 +801,8 @@ def main(argv=None) -> int:
     if not a.no_inproc:
         print("\n| 종류 | 패널 | 행 | RSS Δ MB | B/행(RSS) | B/행(객체) | 객체/행 | "
               "피드 s | 비운 뒤 RSS 남음 MB | export 이력 s · KB | export_state KB · s | "
-              "import s |")
-        print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+              "import s | 옛 화면 ms | 검색 글자열 s · 훑기 s |")
+        print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
         for kind in a.kinds:
             for npanes in a.panes:
                 per_row = None
@@ -736,7 +813,7 @@ def main(argv=None) -> int:
                                                   "rows_req": rows, "skipped": True,
                                                   "est_MB": est})
                         print(f"| {kind} | {npanes} | {rows} | ~{est:.0f}(추정·생략) | "
-                              f"{per_row:.0f} | | | | | | | |", flush=True)
+                              f"{per_row:.0f} | | | | | | | | | |", flush=True)
                         continue
                     reps = [run_child(kind, rows, npanes, export=(npanes == 1))
                             for _ in range(a.reps)]
@@ -753,10 +830,14 @@ def main(argv=None) -> int:
                     imp = f"{s['import_state_s']:.2f}" if "import_state_s" in s else ""
                     brow = (f"{s['rss_B_per_row']:.0f}"
                             if s.get("rss_B_per_row") and s["hist_rows"] > 1 else "-")
+                    rst = (f"{s['restore_page_ms']:.2f}" if s.get("restore_page_ms") is not None
+                           else "")
+                    srch = (f"{s['search_text_s']:.2f} · {s['search_scan_s']:.2f}"
+                            if s.get("search_text_s") is not None else "")
                     print(f"| {kind} | {npanes} | {s['hist_rows']} | {_mb(s['rss_delta'])} | "
                           f"{brow} | {w['B_per_row']:.0f} | {w['objs_per_row']:.1f} | "
-                          f"{s['feed_s']:.2f} | {_mb(left)} | {exp} | {exs} | {imp} |",
-                          flush=True)
+                          f"{s['feed_s']:.2f} | {_mb(left)} | {exp} | {exs} | {imp} | "
+                          f"{rst} | {srch} |", flush=True)
     if a.trace:
         print("\n| 종류 | 행 | tracemalloc B/행 |")
         print("|---|---|---|")

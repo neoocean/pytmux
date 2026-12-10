@@ -12,6 +12,8 @@ from __future__ import annotations
 import base64
 import time
 
+from pytmuxlib.model import line_text
+
 _HIST_CAP = 200           # 패널당 보관 상한
 _TAIL = 30                # status 에 싣고 팝업이 다루는 최근 슬라이스(번호↔인덱스 정렬)
 _INBUF_CAP = 4000         # 멀티라인 프롬프트 누적 버퍼 상한
@@ -165,14 +167,11 @@ def status_fields(server, win, msg, full, client=None):
 
 
 def _plain_line(line, cols) -> str:
-    """pyte 줄을 평문 문자열로(와이드 문자 연속 빈 셀 건너뜀, 뒤 공백 제거)."""
-    out = []
-    for x in range(cols):
-        d = line[x].data
-        if d == "":          # 와이드 문자(CJK/이모지) 연속 셀
-            continue
-        out.append(d if d else " ")
-    return "".join(out).rstrip()
+    """pyte 줄을 평문 문자열로(와이드 문자 연속 빈 셀 건너뜀, 뒤 공백 제거).
+
+    `model.line_text` 와 같은 규칙이라 그것을 부른다 — 스크롤백 행(`PackedRow` · pytmux-894 ①)은
+    칸마다 셀을 짓지 않고 글자열을 바로 자른다(옛 프롬프트를 아래에서 위로 찾는 길)."""
+    return line_text(line, 0, cols - 1).rstrip()
 
 
 def _target_pane(sess, pane_id=None):
