@@ -1678,7 +1678,7 @@ fn a_plugin_badge_arrives_as_data_and_keeps_its_semantic_colour() {
 
 #[test]
 fn a_status_without_plugin_badges_means_there_are_none() {
-    // ★ 이웃 필드들과 **반대 규칙**이라 못박는다. 저것들(claude_model 등)은 델타에 안
+    // ★ 이웃 필드들과 **반대 규칙**이라 못박는다. 저것들(panes_claude 등)은 델타에 안
     // 실릴 수 있어 "안 왔으면 지킨다"가 맞지만, 배지는 서버가 매 status 마다 다시 만들고
     // **비면 키를 뺀다** — 여기서 지키면 캡처를 끈 뒤에도 REC 가 영영 남는다.
     let mut state = SessionState::new();
@@ -1691,6 +1691,50 @@ fn a_status_without_plugin_badges_means_there_are_none() {
         state.plugin_badges().is_empty(),
         "배지 키가 안 왔는데 옛 배지가 남았다 — 캡처를 꺼도 REC 가 사라지지 않는다"
     );
+}
+
+#[test]
+fn the_model_chip_follows_the_tab_and_is_not_kept_from_another_tab() {
+    // pytmux-910: 탭마다 Claude 모델이 다를 수 있다. 서버는 status 마다 **그 탭 활성 패널의**
+    // 모델로 칩을 다시 짓고, 모르면(셸 · 근거 없는 Claude) 모델 칩을 안 싣는다. 우리는 그
+    // 목록을 그대로 그린다 — 앞 탭의 모델을 들고 있으면 정본(`clientstatus.absorb` 가 서버
+    // 값을 그대로 쓴다)과 갈린다(pytmux-185).
+    fn tab(active_pane: i64, model: Option<&str>) -> ServerMessage {
+        let mut badges = Vec::new();
+        if let Some(m) = model {
+            badges.push(serde_json::json!({"kind": "model", "text": m, "do": "usage-panel"}));
+        }
+        badges.push(serde_json::json!({"kind": "usage", "text": "12%/5h"}));
+        status_with(serde_json::json!({
+            "active_pane": active_pane,
+            "claude_active": true,
+            "claude_model": model,
+            "plugin_badges": badges,
+        }))
+    }
+    fn model_chip(state: &SessionState) -> Option<String> {
+        state
+            .plugin_badges()
+            .iter()
+            .find(|b| b.kind == "model")
+            .map(|b| b.say())
+    }
+    let mut state = SessionState::new();
+    state.apply(tab(1, Some("opus-4.8")));
+    assert_eq!(model_chip(&state).as_deref(), Some("opus-4.8"));
+    state.apply(tab(2, Some("sonnet-5")));
+    assert_eq!(model_chip(&state).as_deref(), Some("sonnet-5"));
+    // 셸 탭 — Claude 가 아니라 서버가 칩을 하나도 안 싣는다(키 자체가 빠진다).
+    state.apply(status_with(serde_json::json!({
+        "active_pane": 3, "claude_active": false, "claude_model": null
+    })));
+    assert_eq!(model_chip(&state), None, "셸 탭에 앞 탭의 모델이 남았다");
+    // 모델을 모르는 Claude 탭 — 사용량 칩만 있고 모델 칩은 없다.
+    state.apply(tab(4, None));
+    assert_eq!(model_chip(&state), None, "모델 모르는 탭에 앞 탭의 모델이 남았다");
+    assert_eq!(state.plugin_badges().len(), 1, "사용량 칩은 그대로 있어야 한다");
+    state.apply(tab(1, Some("opus-4.8")));
+    assert_eq!(model_chip(&state).as_deref(), Some("opus-4.8"));
 }
 
 #[test]

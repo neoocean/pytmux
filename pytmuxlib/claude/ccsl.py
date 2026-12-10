@@ -5,7 +5,7 @@
 
 | 출처(sl 파일) | 자리 | 비고 |
 |---|---|---|
-| `model.display_name`/`id` | 패널 `_claude_model` | 강한 값 — 디바운스·프로브 폴백이 필요 없다 |
+| `model.display_name`/`id` | 패널 `_claude_model` | 강한 값 — 디바운스가 필요 없다 |
 | `context_window.used_percentage`·`size` | 패널 `_claude_usage` = `ctx:N%/1M` | 근사 `~` 가 없다 |
 | `rate_limits.five_hour` | 패널 자기 5h%(`_tok5h_pct`) | 패널마다 자기 계정 한도 |
 | 가장 신선한 `rate_limits` | 전역 `server._usage`(모양 그대로) | `source: "statusline"` |
@@ -258,7 +258,6 @@ def _apply_panes(srv, now) -> bool:
         m = pane_model(p)
         if m and m != p._claude_model:
             p._claude_model = m
-            p._claude_model_weak = False
             p._claude_model_cand = None
             p._claude_model_cand_n = 0
             changed = True

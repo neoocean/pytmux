@@ -1690,13 +1690,12 @@ pub struct SessionState {
     /// 서버 표면 선택지 명령 → 지금 값(`on`/`off` · pytmux-634). 정본 `command_option_current` 처럼
     /// 그 명령의 status 칸을 참거짓으로 읽는다. 아직 못 받았으면 없다(= 첫 선택지에서 시작).
     plugin_option_values: std::collections::BTreeMap<String, String>,
-    /// 지금 Claude 모델 이름(서버 `status` 의 `claude_model` — 예 `opus-5`).
-    claude_model: Option<String>,
-    /// 5시간 한도 사용률 %(서버 `tok5h_pct`). 분모를 모르면 서버가 안 보낸다.
-    claude_5h_pct: Option<u8>,
     /// 서버가 낸 상태줄 표식들(Tier B ③ · 서버 `status` 의 `plugin_badges`).
     ///
     /// **매 status 마다 통째로 갈아 끼운다** — 안 오면 없는 것이다(위 파싱부 주석).
+    /// Claude 모델·한도 칩도 여기서 온다 — 날 필드(`claude_model`·`tok5h_pct`)를 따로 들고
+    /// 있지 않는다(pytmux-910: 그 «안 왔으면 지킨다» 사본은 아무도 안 읽으면서 탭을 옮겨도
+    /// 옛 모델을 쥐고 있었다. 모델 칩은 서버가 탭마다 활성 패널 값으로 다시 짓는다).
     plugin_badges: Vec<PluginBadge>,
     /// 패널 id → 서버가 판정한 블록 목록(§10-13).
     ///
@@ -2088,19 +2087,6 @@ impl SessionState {
                 }
                 let tabs = TabBar::from_status(&status);
                 let flags = StatusFlags::from_status(&status);
-                // Claude 모델·5시간 한도 — **안 왔으면 들고 있던 것을 지킨다**(델타마다
-                // 비우면 배지가 깜빡인다. 파이썬 클라도 같은 규칙이다 —
-                // `clientstatus.py`: "usage 가 비어 와도 마지막 비-빈 값을 유지").
-                if let Some(model) = status.fields.get("claude_model").and_then(|v| v.as_str())
-                    && !model.is_empty()
-                {
-                    self.claude_model = Some(model.to_owned());
-                }
-                if let Some(pct) = status.fields.get("tok5h_pct").and_then(|v| v.as_i64()) {
-                    // 서버가 100 을 넘겨 보낸 적이 있다(파이썬도 클램프한다 —
-                    // "999%/5h" 버그를 그렇게 막았다).
-                    self.claude_5h_pct = Some(pct.clamp(0, 100) as u8);
-                }
                 // 패널별 Claude 여부. **안 왔으면 들고 있던 것을 지킨다** — 델타마다
                 // 비우면 작성창 인계가 status 사이에서 깜빡인다(기능 개요와 같은 규칙).
                 if let Some(panes) = status.fields.get("panes_claude").and_then(|v| v.as_array())

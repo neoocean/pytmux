@@ -1188,79 +1188,41 @@ class ServerClaudeMixin:
             p._exit_token_pending = 0
 
     def _update_claude_model(self, p, txt) -> bool:
-        """모델 배지/프로브 감지 + 디바운스(_scan_claude 에서 추출 — 로드맵
-        God-함수 분할, 동작 불변). 화면 배지(claude_model_badge)를 우선하고 없으면
-        그림자 /usage 프로브 모델로 폴백, 강한(배지)/약한(프로브) 값 구분과
-        _MODEL_DEBOUNCE 로 서브에이전트 깜빡임을 흡수한다. 모델이 바뀌면 True.
+        """모델 배지 감지 + 디바운스(_scan_claude 에서 추출 — 로드맵 God-함수 분할).
+        근거는 **이 패널의 것**뿐이다: statusline 관측(`_cc_sl`) 또는 이 패널 화면의 모델
+        서명(claude_model_badge). 첫 확정은 즉시, 확정값 위의 *변경*은 _MODEL_DEBOUNCE 회
+        연속 관측으로 서브에이전트 깜빡임을 흡수한다. 모델이 바뀌면 True.
 
         pytmux-527: 이 패널이 statusline 관측(`_cc_sl`)을 가졌으면 그 `model` 이 권위다 —
-        CLI 가 지금 돌리는 모델을 그대로 준 값이라 배지 스크랩·프로브 폴백·디바운스가 필요
-        없다(관측이 없는 패널만 아래 종전 경로를 탄다)."""
+        CLI 가 지금 돌리는 모델을 그대로 준 값이라 배지 스크랩·디바운스가 필요 없다.
+
+        ⛔ pytmux-910: 그림자 /usage 프로브의 모델(`self._usage["model"]`)은 **패널에 귀속하지
+        않는다.** 프로브는 이 패널이 아니라 별도 숨은 세션이라 그 값은 사용자의 **기본**
+        모델이고, Claude Code 의 `/model` 은 고른 모델을 기본값으로 저장한다 — 곧 «어느 탭에서든
+        가장 최근에 고른 모델» 이다. 종전에는 화면 서명이 없는 패널(배너가 밀려난 패널 ·
+        서버 재시작 뒤 복원된 패널 · idle 푸터)이 전부 이 값을 «약한» 모델로 받아, 탭을 옮겨도
+        남의 탭에서 마지막으로 바꾼 모델이 상태줄에 남았다(제보 2026-12-10). 근거가 없으면
+        모른다(None) — 상태줄은 모델 칸을 비운다. (이 값은 계정 단위 사용량 dict 에는 그대로
+        남는다 — `usage_limits` 로 클라에 가지만 상태줄 모델 배지의 출처가 아니다.)"""
         slm = ccsl.pane_model(p)
         if slm:
             p._claude_model_cand = None
             p._claude_model_cand_n = 0
-            if slm != p._claude_model or p._claude_model_weak:
+            if slm != p._claude_model:
                 p._claude_model = slm
-                p._claude_model_weak = False
                 return True
             return False
         ch = False
         mdl = claude_model_badge(txt)
-        mdl_from_probe = False
-        if not mdl:
-            # 폴백/정정(2026-06-22·2026-07-04): 현행 Claude 푸터는 모델
-            # 배지를 상시 표시하지 않아(idle 푸터엔 'auto mode on …'뿐)
-            # 라이브 배지가 화면에 없는 게 정상이다. 그럴 땐 그림자 /usage
-            # 프로브가 /status 로 잡은 실 모델(팝업 모델 행과 동일 권위 출처)
-            # 로 채운다. **배지가 화면에 있을 때만** 위 mdl(strong)이 이를
-            # 즉시 덮으므로 /model 변경은 배지로 곧장 반영되고, 배지가 없는
-            # 동안은 프로브가 권위다. 종전엔 `_claude_model is None`(첫 확정)
-            # 에서만 폴백해, 본문 언급 오검출로 한번 굳은 값(예 'fable-5')이
-            # 프로브가 opus 를 알아도 세션 경계까지 안 풀렸다 — 조건을 풀어
-            # 배지 부재 시 프로브가 강한 값도 디바운스 경유로 정정하게 한다
-            # (제보 2026-07-04). 프로브 미상이면 마지막 값 유지.
-            pm = (self._usage.get("model")
-                  if isinstance(self._usage, dict) else None)
-            if pm:
-                mdl = pm
-                mdl_from_probe = True
         if mdl and mdl != p._claude_model:
             # 디바운스(2026-06-22, 모델 배지 haiku 튐 오탐 수정): opus 중
             # 화면에 haiku 가 한두 프레임 떠도(Haiku 서브에이전트/Task 출력·
             # 모델명 언급·/model 메뉴 잔상) 즉시 안 바꾼다.
-            #  · 첫 확정(None) 또는 **약한**(프로브 폴백) 값 위 → 즉시 반영
-            #    (라이브 배지가 /model 변경을 곧장 보이게 — 약한 프로브값을
-            #    라이브 배지가 디바운스 없이 덮는다).
-            #  · **강한**(라이브 배지) 값 위의 *변경*만 _MODEL_DEBOUNCE 회
-            #    연속 관측될 때 반영(서브에이전트 깜빡임 흡수).
-            if p._claude_model is None or p._claude_model_weak:
+            #  · 첫 확정(None) → 즉시 반영.
+            #  · 확정값 위의 *변경*만 _MODEL_DEBOUNCE 회 연속 관측될 때 반영.
+            if p._claude_model is None:
                 p._claude_model = mdl
-                # 라이브 스크랩이면 strong, 프로브 폴백이면 weak.
-                p._claude_model_weak = mdl_from_probe
                 ch = True
-                p._claude_model_cand = None
-                p._claude_model_cand_n = 0
-            elif mdl_from_probe:
-                # 프로브는 **강한(라이브) 값을 못 덮는다**(2026-07-16 수정). 그림자
-                # /usage 프로브는 이 패널이 아니라 **별도 세션**이라 그 모델은 사용자
-                # **기본** 모델일 뿐이다 — 패널이 기본 아닌 모델로 돌면(/model 로 변경·
-                # `claude --model opus` 로 기동) 프로브는 구조적으로 틀린다. 종전엔
-                # 배지 부재 시 프로브가 강한 값도 디바운스로 정정하게 뒀는데(2026-07-04,
-                # 본문 오검출로 굳은 값을 풀려던 것), 배지는 상시 표시가 아니라 프로브가
-                # **매 스캔** 어긋난 값을 내밀어 _MODEL_DEBOUNCE 를 금방 채웠다 → 라이브가
-                # opus 인데 상태줄이 기본값 sonnet-5 로 눌러앉음(제보 2026-07-16).
-                # 이제 프로브는 값이 없거나(None) 약할 때만 채운다. 2026-07-04 이 걱정한
-                # '굳은 오검출'은 ① 배지 서명 요구로 오검출 자체가 드물어졌고 ② 라이브
-                # 서명이 넓어져(/model 메뉴·/status) 화면 한 번이면 정정되며 ③ 새 Claude
-                # 세션 경계에서 래치를 푸는 것(_scan_claude)으로 대신 막는다.
-                # 라이브 서명이 **없는** 프레임이므로 아래 `else`(근거 전무)와 같이
-                # 연속 관측 스트릭도 끊는다(2026-07-30) — 이유 둘: ① 디바운스는
-                # docstring 대로 '**연속** 라이브 관측'을 세는 것이라 서명 없는
-                # 프레임이 끼면 처음부터 세는 게 맞다(서브에이전트 깜빡임 흡수가
-                # 오히려 강해진다) ② 후보 수명을 '화면이 근거를 보이는 동안'으로
-                # 묶어야, 후보를 pending 으로 삼는 _scan_claude 의 dirty 게이트가
-                # 정적 패널을 영원히 재스캔하지 않는다.
                 p._claude_model_cand = None
                 p._claude_model_cand_n = 0
             else:
@@ -1271,24 +1233,15 @@ class ServerClaudeMixin:
                     p._claude_model_cand_n = 1
                 if p._claude_model_cand_n >= _MODEL_DEBOUNCE:
                     p._claude_model = mdl
-                    # 위 elif 가 프로브를 걷어내므로 이 가지는 라이브 서명 전용.
-                    p._claude_model_weak = False
                     ch = True
                     p._claude_model_cand = None
                     p._claude_model_cand_n = 0
-        elif mdl and mdl == p._claude_model:
-            # 현재 확정값 재확인 → 후보 리셋(깜빡임이 끊기면 다시 처음부터
-            # 세도록). opus→haiku(1프레임)→opus 면 haiku 후보가 1에서 리셋.
-            # 라이브 스크랩으로 재확인되면 strong 승격(이후 변경은 디바운스).
-            if not mdl_from_probe:
-                p._claude_model_weak = False
-            p._claude_model_cand = None
-            p._claude_model_cand_n = 0
         else:
-            # 이 프레임엔 모델 근거가 아예 없다(라이브 서명 없음 + 프로브 미상) →
-            # 연속 관측 스트릭을 끊는다(위 `elif mdl_from_probe` 와 같은 사유,
-            # 2026-07-30). 종전엔 후보가 그대로 남아, 후보를 pending 으로 보는
-            # dirty 게이트 아래선 정적 패널이 무한 재스캔될 수 있었다.
+            # 현재 확정값 재확인이거나(→ 후보 리셋: opus→haiku(1프레임)→opus 면 haiku 후보가
+            # 1 에서 리셋) 이 프레임엔 모델 근거가 아예 없다(→ 연속 관측 스트릭을 끊는다,
+            # 2026-07-30). 디바운스는 '**연속** 라이브 관측'을 세고, 후보 수명을 '화면이
+            # 근거를 보이는 동안'으로 묶어야 후보를 pending 으로 삼는 _scan_claude 의 dirty
+            # 게이트가 정적 패널을 영원히 재스캔하지 않는다.
             p._claude_model_cand = None
             p._claude_model_cand_n = 0
         return ch
@@ -1668,18 +1621,17 @@ class ServerClaudeMixin:
             # 모델 래치는 **확정 세션 종료**(디바운스 _hdr_claude 가 False 까지
             # 갔던)를 지나온 새 세션에서만 푼다(2026-07-16 도입, 2026-07-18 게이트
             # 추가). 새 세션은 다른 모델로 뜰 수 있어(기본값 복귀·`--model` 기동)
-            # 풀어야 재감지되지만, 라이브 값은 프로브가 못 덮으므로(_update_claude_model)
-            # 무조건 풀면 안 되고, **transient flap 에선 풀면 안 된다**: 긴 busy
+            # 풀어야 재감지되지만, **transient flap 에선 풀면 안 된다**: 긴 busy
             # 출력이 footer 를 화면 샘플 밖으로 밀어 claude_state 가 한두 프레임 None
             # 이 됐다 돌아오면 fr.old_cl=None→fr.new_cl 로 이 블록에 오는데(같은 세션),
-            # 그때 래치를 풀면 /model 로 확인한 라이브 모델(opus)이 프로브 기본값
-            # (sonnet-5)으로 되돌아간다(제보 2026-07-18). flap 은 _hdr_claude
+            # 그때 래치를 풀면 /model 로 확인한 라이브 모델(opus)을 잃는다(제보 2026-07-18
+            # 당시엔 프로브 기본값으로 되돌아갔고, pytmux-910 뒤로는 «모름» 으로 빈다 —
+            # 화면 서명은 지나가면 다시 안 뜨므로 둘 다 틀린 표시다). flap 은 _hdr_claude
             # 가 30프레임 미스 전이라 여전히 True 이고, 진짜 재기동만 이전 세션이
             # _hdr_claude False 까지 갔다 온다(=fr.old_hdr False) — 종료 토큰
             # 주입을 _claude_really_exited 로 가드하는 것과 같은 '거짓 종료' 방어.
             if not fr.old_hdr:
                 p._claude_model = None
-                p._claude_model_weak = False
                 p._claude_model_cand = None
                 p._claude_model_cand_n = 0
                 # pytmux-527: 확정 세션 종료를 지나온 새 claude — 같은 패널 키로 지난
@@ -1753,10 +1705,9 @@ class ServerClaudeMixin:
             # 배지 서명(‘(… context)’/‘/model’)이 붙은 매치만 인정한다
             # (claude_model_badge). 전체 화면 스크랩이라, 대화/온보딩 본문의
             # 모델명 언급(예 "claude-fable-5")을 활성 모델로 오인해 상태줄이
-            # 엉뚱한 모델로 튀던 것 방지(2026-07-04). 배지 없으면 None → 아래
-            # 프로브 폴백(/usage 실 모델, 팝업과 동일 출처)이 채운다.
-            # M14c: 모델 배지/프로브 감지+디바운스(로드맵 God-분할 —
-            # _update_claude_model 로 추출, 동작 불변).
+            # 엉뚱한 모델로 튀던 것 방지(2026-07-04). 배지 없으면 마지막 본 값을
+            # 지키고, 한 번도 못 봤으면 None(모름) — 그림자 프로브의 모델은 이 패널의
+            # 것이 아니라 끌어오지 않는다(pytmux-910 · _update_claude_model).
             if self._update_claude_model(p, fr.txt):
                 fr.changed = True
             running = tokens.parse_running_tokens(fr.txt)

@@ -559,8 +559,7 @@ async def test_model_change_settles_without_further_output():
         p.feed("\x1b[2J\x1b[H Claude Code v2.1.220\r\n Fable 5 · Claude Max\r\n"
                " ~/work/proj\r\n? for shortcuts\r\n".encode("utf-8"))
         srv._scan_claude(sess, win)
-        assert p._claude_model == "fable-5" and p._claude_model_weak is False, \
-            (p._claude_model, p._claude_model_weak)
+        assert p._claude_model == "fable-5", p._claude_model
         # `/model opus` 확인 줄이 뜬 프레임 — 강한 값 위 *변경*이라 디바운스 시작.
         p.feed("\x1b[2J\x1b[H Claude Code v2.1.220\r\n Opus 5 · Claude Max\r\n"
                " ~/work/proj\r\n\r\n> /model opus\r\n"
@@ -579,7 +578,6 @@ async def test_model_change_settles_without_further_output():
             srv._scan_claude(sess, win)
         assert p._claude_model == "opus-5", \
             f"출력 없이도 디바운스가 진행돼 확정 기대, got {p._claude_model!r}"
-        assert p._claude_model_weak is False, "라이브 서명 → strong"
         # 확정 뒤 후보는 비어 pending 항이 빠진다(정적 패널 무한 재스캔 방지).
         assert p._claude_model_cand is None and p._claude_model_cand_n == 0
         # 근거가 사라진 화면(서명·프로브 모두 없음)이 정적으로 남아도 후보가 서 있지
@@ -2268,28 +2266,29 @@ async def test_scan_claude_state_golden():
         "PYTMUX_REGEN_GOLDEN=1 재생성):\n  " + "\n  ".join(drift[:20]))
 
 
-async def test_scan_model_fallback_and_preserve():
-    """모델 귀속 강화(2026-06-22): 라이브 Claude 화면은 모델 배지를 상시 표시하지
-    않아(idle 푸터엔 'auto mode on …'·'? for shortcuts'뿐) 토큰이 model NULL('?')로
-    적재되는 일이 잦았다.
-      ① 배지가 화면에 없으면 그림자 /usage 프로브가 /status 에서 잡은 모델
-         (self._usage['model'])로 pane._claude_model 을 채운다(계정 폴백과 동형).
-      ② 라이브 배지가 뜨면(/model 변경 직후 등) 그 값이 우선해 폴백을 덮는다.
-      ③ 인패널 /usage 갱신(parse_usage, model 없음)은 프로브 모델을 안 지운다."""
+async def test_scan_model_no_probe_fallback_and_preserve():
+    """모델은 **이 패널의 근거**로만 채운다(pytmux-910 — 종전 2026-06-22 의 프로브 폴백을 걷었다).
+      ① 배지가 화면에 없으면 «모름»(None)이다 — 그림자 /usage 프로브가 /status 에서 잡은
+         모델(self._usage['model'])은 별도 세션의 **기본** 모델이고, `/model` 이 고른 값을
+         기본으로 저장하므로 «어느 탭에서든 마지막으로 고른 모델» 이다. 그것을 패널에 붙이면
+         모든 탭이 남의 탭 모델을 단다(제보 2026-12-10).
+      ② 라이브 배지가 뜨면(/model 변경 직후 등) 그 값으로 확정된다.
+      ③ 인패널 /usage 갱신(parse_usage, model 없음)은 계정 단위 dict 의 모델을 안 지운다
+         (그 값은 `usage_limits` 로 남는다 — 상태줄 모델 배지의 출처가 아닐 뿐)."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
         p = win.active_pane
-        # 프로브가 /status 에서 잡아 둔 모델(폴백 출처) — probe 자체는 외부 의존이라 주입
+        # 프로브가 /status 에서 잡아 둔 모델 — probe 자체는 외부 의존이라 주입
         srv._usage = {"session": {"pct": 5, "reset": "2pm"}, "model": "haiku-4.5"}
-        # ① 배지 없는 idle 화면 → claude_model None → 프로브 모델 폴백
+        # ① 배지 없는 idle 화면 → 이 패널의 근거 없음 → None(프로브 값을 끌어오지 않는다)
         p.feed(b"\x1b[2J\x1b[H Done.\r\n? for shortcuts\r\n")
         srv._scan_claude(sess, win)
         assert p._claude == "idle"
-        assert p._claude_model == "haiku-4.5", \
-            f"배지 부재 시 프로브 모델 폴백 기대, got {p._claude_model!r}"
-        # ② 라이브 배지가 뜨면 폴백을 덮는다(라이브 선택이 권위)
+        assert p._claude_model is None, \
+            f"근거 없는 패널이 프로브(남의 탭) 모델을 달았다: {p._claude_model!r}"
+        # ② 라이브 배지가 뜨면 그 값으로 확정(라이브 선택이 권위)
         p.feed(b"\x1b[2J\x1b[H Opus 4.8 (1M context)  /model to change\r\n"
                b"? for shortcuts\r\n")
         srv._scan_claude(sess, win)
@@ -2328,7 +2327,6 @@ async def test_scan_model_probe_never_overrides_live():
         srv._scan_claude(sess, win)
         assert p._claude_model == "opus-4.8", \
             f"/model 메뉴의 현재 모델을 즉시 반영 기대, got {p._claude_model!r}"
-        assert p._claude_model_weak is False, "라이브 서명 → strong"
         # 메뉴가 닫혀 모델 표식이 사라진 화면이 계속 흘러도 프로브가 못 덮는다.
         # (종전엔 _MODEL_DEBOUNCE 회 만에 sonnet-5 로 뒤집혔다.)
         for _ in range(sm._MODEL_DEBOUNCE + 3):
@@ -2353,9 +2351,10 @@ async def test_scan_model_probe_never_overrides_live():
             srv._scan_claude(sess, win)
         finally:
             sm._HDR_CLAUDE_MISS = orig_miss
-        assert p._claude_model == "sonnet-5", \
-            f"확정 종료 후 새 세션 → 래치 해제·프로브 폴백 기대, got {p._claude_model!r}"
-        assert p._claude_model_weak is True, "프로브 폴백 → weak"
+        # 새 세션의 모델은 화면이 밝힐 때까지 «모름» 이다 — 프로브 기본값(sonnet-5)을
+        # 끌어오지 않는다(pytmux-910).
+        assert p._claude_model is None, \
+            f"확정 종료 후 새 세션 → 래치 해제·모름 기대, got {p._claude_model!r}"
     finally:
         await teardown(srv, task, sock)
 

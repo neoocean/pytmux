@@ -526,7 +526,6 @@ async def test_model_latch_kept_on_transient_flap_reset_on_real_restart():
         # /model 메뉴로 라이브 opus 확정(strong) → 배지가 프로브 sonnet 을 덮는다.
         scan(idle_badge)
         assert p._claude == "idle" and p._claude_model == "opus-4.8"
-        assert p._claude_model_weak is False, "라이브 배지 = strong"
 
         # transient flap: 한 프레임 None(footer 밀림) → 즉시 idle 복귀(배지 없음).
         sm._HDR_CLAUDE_MISS = 30                    # 미스 임계 크게 → flap 은 미도달
@@ -540,7 +539,9 @@ async def test_model_latch_kept_on_transient_flap_reset_on_real_restart():
         scan(gone); scan(gone)                      # 미스 2회 → _hdr_claude False
         assert p._hdr_claude is False
         scan(idle_plain)                            # 확정 종료 후 새 세션 → 리셋 발동
-        assert p._claude_model == "sonnet-5", "확정 재기동은 종전대로 새 모델 재감지"
+        # 래치가 풀린 새 세션은 화면이 모델을 밝힐 때까지 «모름» — 프로브 기본값(sonnet-5)을
+        # 패널에 붙이지 않는다(pytmux-910: 그 값은 남의 탭에서 마지막으로 고른 모델이다).
+        assert p._claude_model is None, "확정 재기동은 래치를 푼다(모름)"
     finally:
         sm._HDR_CLAUDE_MISS = orig_miss
         await teardown(srv, task, sock)

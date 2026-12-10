@@ -93,8 +93,8 @@ def init_defaults(status):
 
 def absorb(status, msg):
     """status 메시지의 Claude 필드를 status 위젯에 in-place 흡수(코어 update_status 의
-    Claude 블록 이전). 지속표시(usage/tokens/account/model)는 빈 값이 와도 마지막
-    비-빈 값을 유지하고, 정적 옵션은 키 부재 시 직전값 보존(C4)."""
+    Claude 블록 이전). 지속표시(usage/tokens/account)는 빈 값이 와도 마지막
+    비-빈 값을 유지하고(모델은 서버 값 그대로 — pytmux-910), 정적 옵션은 키 부재 시 직전값 보존(C4)."""
     # 활성 패널이 Claude 패널인지(권위값, 매 status). 값은 아래처럼 지속표시하되, 렌더는
     # 이 플래그로 게이트해 Claude 가 아닌 탭/패널에선 좌하단 토큰 표기를 숨긴다.
     status.claude_active = msg.get("claude_active", False)
@@ -133,9 +133,15 @@ def absorb(status, msg):
     status.claude_warn = msg.get("claude_warn")   # M17 grade0 경고(권위값)
     status.claude_warn_kind = msg.get("claude_warn_kind")  # 종류(로케일별 렌더)
     status.claude_warn_n = msg.get("claude_warn_n")        # 반복 횟수(반복 종류)
-    cm = msg.get("claude_model")                  # M14c 모델 배지(지속표시)
-    if cm or pane_changed:   # 패널 전환 시 None 으로 교체 — stale 모델 잔류 방지
-        status.claude_model = cm
+    # M14c 모델 배지 — **서버 값을 그대로** 쓴다(pytmux-910). 지속표시는 서버가 패널마다
+    # 이미 한다(`_claude_model` 래치: 화면 서명이 지나가도 마지막 본 값을 지킨다). 그래서
+    # 서버가 None 을 보내는 것은 «이 패널의 모델을 모른다»(새 Claude 세션 · 근거 없음) 뿐이고,
+    # 그때 직전 모델을 지키면 **다른 세션/패널의 모델**이 남는다. 종전 `if cm or pane_changed`
+    # 는 같은 패널의 새 세션에서 옛 모델을 달고 있었다 — GUI 는 매 status 의 `plugin_badges`
+    # 를 통째로 갈아 끼워 이미 비웠으므로 두 클라가 갈렸다(pytmux-185). 키가 없는 조각
+    # status 만 값을 건드리지 않는다.
+    if "claude_model" in msg:
+        status.claude_model = msg.get("claude_model")
     if "usage_limits" in msg:                     # M19 그림자 /usage 결과(권위값)
         status.usage_limits = msg.get("usage_limits")
     if "usage_age_sec" in msg:                    # S6 T3: 실측 경과(stale 표기)
