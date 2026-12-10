@@ -6114,11 +6114,18 @@ impl SessionView {
                 .with_width(pane.w as f32 * cw)
                 .with_height(ch)
                 .finish();
+            // ⛔ 자리는 **바깥 여백(margin)** 으로 민다 — 안 여백(padding)이 아니다(pytmux-921).
+            //    `Container` 는 배경이 없어도 **제 사각형 전체**를 히트로 남긴다(상류
+            //    `container.rs` 의 `draw_rect_with_hit_recording`). 안 여백으로 밀면 그 사각형이
+            //    창 (0,0) 부터 이 바의 오른쪽 아래까지라, 바가 떠 있는 동안 그 안의 탭 칩
+            //    `Hoverable` 이 누름을 «덮였다» 로 거절했다 — office1 에서 마우스 탭 전환이
+            //    간헐로 죽던 정체다(스크롤해 바가 뜰 때만). 바깥 여백은 히트 사각형에서 빠진다.
+            //    같은 층의 다른 겹침(프롬프트 바·드롭 힌트·문서·달력·perm 표시)도 같은 규칙이다.
             out.push(
                 Align::new(
                     Container::new(sized)
-                        .with_padding_left(cv.left + pane.x as f32 * cw)
-                        .with_padding_top(cv.top + pane.y as f32 * ch)
+                        .with_margin_left(cv.left + pane.x as f32 * cw)
+                        .with_margin_top(cv.top + pane.y as f32 * ch)
                         .finish(),
                 )
                 .top_left()
@@ -6240,8 +6247,8 @@ impl SessionView {
                     .finish();
                 Align::new(
                     Container::new(sized)
-                        .with_padding_left(cv.left + f32::from(spot.x) * cw)
-                        .with_padding_top(cv.top + f32::from(spot.y) * ch)
+                        .with_margin_left(cv.left + f32::from(spot.x) * cw)
+                        .with_margin_top(cv.top + f32::from(spot.y) * ch)
                         .finish(),
                 )
                 .top_left()
@@ -8534,8 +8541,8 @@ impl SessionView {
         Some(
             Align::new(
                 Container::new(sized)
-                    .with_padding_left(cv.left + px * cw)
-                    .with_padding_top(cv.top + py * ch)
+                    .with_margin_left(cv.left + px * cw)
+                    .with_margin_top(cv.top + py * ch)
                     .finish(),
             )
             .top_left()
@@ -11035,8 +11042,11 @@ impl SessionView {
         .with_border(Border::all(1.).with_border_color(theme::BORDER))
         .finish();
         Some(
-            Container::new(Align::new(boxed).bottom_right().finish())
-                .with_uniform_padding(THUMB_MARGIN)
+            // ⛔ 바깥을 감싸는 상자가 아니라 **그림 상자에** 여백을 준다(pytmux-921) — 창을 채우는
+            //    `Container` 는 배경이 없어도 제 사각형 전체를 히트로 남겨, 썸네일이 떠 있는 동안
+            //    탭줄을 포함한 창 전체의 `Hoverable` 누름을 «덮였다» 로 거절시킨다.
+            Align::new(Container::new(boxed).with_uniform_margin(THUMB_MARGIN).finish())
+                .bottom_right()
                 .finish(),
         )
     }
@@ -16266,8 +16276,8 @@ impl SessionView {
             out.push(
                 Align::new(
                     Container::new(sized)
-                        .with_padding_left(cv.left + f32::from(pane.x) * cw)
-                        .with_padding_top(cv.top + f32::from(pane.y) * ch)
+                        .with_margin_left(cv.left + f32::from(pane.x) * cw)
+                        .with_margin_top(cv.top + f32::from(pane.y) * ch)
                         .finish(),
                 )
                 .top_left()
@@ -16326,8 +16336,8 @@ impl SessionView {
                     Container::new(
                         ConstrainedBox::new(widget).with_width(w).with_height(h).finish(),
                     )
-                    .with_padding_left(cv.left + f32::from(pane.x) * cw - gx)
-                    .with_padding_top(cv.top + f32::from(pane.y) * ch - gy)
+                    .with_margin_left(cv.left + f32::from(pane.x) * cw - gx)
+                    .with_margin_top(cv.top + f32::from(pane.y) * ch - gy)
                     .finish(),
                 )
                 .top_left()
@@ -16547,8 +16557,8 @@ impl SessionView {
         Some(
             Align::new(
                 Container::new(mark)
-                    .with_padding_left(cv.left + z.x as f32 * cell_w)
-                    .with_padding_top(cv.top + z.y as f32 * cell_h)
+                    .with_margin_left(cv.left + z.x as f32 * cell_w)
+                    .with_margin_top(cv.top + z.y as f32 * cell_h)
                     .finish(),
             )
             .top_left()

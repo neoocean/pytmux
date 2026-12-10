@@ -16742,6 +16742,57 @@ fn clicking_the_sticky_bar_scrolls_to_that_prompt() {
     assert!(scroll_deltas(&sent).is_empty(), "바 밖을 눌렀는데 굴렀다");
 }
 
+/// 그린 장면에서 `needle` 글자를 든 층을 찾아, 그 **아래 층**에서 본 세 자리 — 그 겹침 안 ·
+/// 그 위쪽 창 머리(탭줄 자리) · 그 왼쪽 — 를 무엇이 덮나 돌려준다(pytmux-921).
+fn what_covers_around(
+    messages: Vec<ServerMessage>,
+    setup: impl FnOnce(&mut SessionView) + 'static,
+    needle: &'static str,
+) -> (Option<String>, Option<String>, Option<String>) {
+    painted_scene_setup(messages, &[], setup, move |scene| {
+        use warpui::elements::Point;
+        use warpui::scene::ZIndex;
+        let (layer, text) = scene
+            .layers()
+            .enumerate()
+            .find_map(|(i, l)| l.texts.iter().find(|t| t.text.contains(needle)).map(|t| (i, t.bounds)))
+            .unwrap_or_else(|| panic!("«{needle}» 를 그린 층이 없다 — 오라클이 아무것도 안 잰다"));
+        let below = ZIndex::Normal(layer - 1);
+        let at = |x: f32, y: f32| scene.covering_hit(Point::new(x, y, below)).map(|(l, r)| format!("{l} {r:?}"));
+        let y = text.center().y();
+        (at(text.min_x() + 1., y), at(text.min_x() + 1., 5.), at(2., y))
+    })
+}
+
+#[test]
+fn the_sticky_bar_covers_only_its_own_row_not_the_tab_bar_above_it() {
+    // office1 실측(pytmux-921): 바가 떠 있는 동안 층 `normal:3` 의 RectF(<0, 0, 1255, 144>) 가
+    // 탭 칩을 덮어 마우스 탭 전환이 죽었다 — 바를 안 여백(padding)으로 밀어 그 상자가 창
+    // (0,0) 부터 바의 오른쪽 아래까지 히트를 남겼다.
+    let (inside, above, left) =
+        what_covers_around(vec![layout_boxed(), two_blocks(), scrolled_screen(10, 20)], measured, "▲ make");
+    assert!(inside.is_some(), "바 자체가 안 덮는다 — 오라클이 바의 층을 못 짚었다");
+    assert_eq!(above, None, "바가 그 위쪽 창 머리(탭줄 자리)까지 덮는다");
+    assert_eq!(left, None, "바가 그 왼쪽(패널 밖)까지 덮는다");
+}
+
+#[test]
+fn the_pasted_thumbnail_covers_only_its_own_box_not_the_whole_window() {
+    // 썸네일은 창을 채우는 `Align` 안에 선다 — 그 바깥 상자가 히트를 남기면 떠 있는 몇 초 동안
+    // 창 전체(탭줄 포함)의 누름이 «덮였다» 로 거절된다(pytmux-921 과 같은 뿌리).
+    let (inside, above, left) = what_covers_around(
+        vec![layout_boxed()],
+        |view| {
+            measured(view);
+            view.note_pasted_thumb("Z:/no/such/picture.png");
+        },
+        "그림",
+    );
+    assert!(inside.is_some(), "썸네일 자체가 안 덮는다 — 오라클이 그 층을 못 짚었다");
+    assert_eq!(above, None, "썸네일이 창 머리(탭줄 자리)까지 덮는다");
+    assert_eq!(left, None, "썸네일이 그 왼쪽(창 나머지)까지 덮는다");
+}
+
 // ── RTT 실값 차트 · pytmux-519 ──────────────────────────────────────────────────
 //
 // 제보: *"TUI 에서 가져온 그래프 그대로 … 실제 값을 표현하도록"*. 막대 높이는 이제 픽셀이다
