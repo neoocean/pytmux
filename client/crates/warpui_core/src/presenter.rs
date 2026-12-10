@@ -250,6 +250,11 @@ impl<'a> EventContext<'a> {
             .is_some_and(|scene| scene.is_covered(position))
     }
 
+    /// 그 점을 덮은 층과 히트 사각형(pytmux-921 · 진단 전용 — [`Scene::covering_hit`]).
+    pub fn covering_hit(&self, position: Point) -> Option<(String, RectF)> {
+        self.scene.as_ref().and_then(|scene| scene.covering_hit(position))
+    }
+
     /// Returns the visible portion of rect at the given origin and size
     pub fn visible_rect(&self, origin: Point, size: Vector2F) -> Option<RectF> {
         self.scene

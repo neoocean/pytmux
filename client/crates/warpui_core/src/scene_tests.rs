@@ -25,6 +25,33 @@ fn test_hit_rect_recording() {
     assert!(scene.is_covered(Point::new(60., 60., ZIndex::new(1))));
 }
 
+/// pytmux-921: 진단이 판정과 **같은 것**을 말한다 — 덮였으면 덮은 층과 그 사각형, 아니면 `None`.
+#[test]
+fn covering_hit_names_the_layer_that_is_covered_reports() {
+    let mut scene = Scene::new(1., rendering::Config::default());
+    scene.draw_rect_with_hit_recording(RectF::new(vec2f(0., 0.), vec2f(100., 100.)));
+    scene.start_layer(ClipBounds::ActiveLayer);
+    // 통과 층은 덮지 않는다 — 판정도 진단도 건너뛴다.
+    scene.set_active_layer_click_through();
+    scene.draw_rect_with_hit_recording(RectF::new(vec2f(0., 0.), vec2f(100., 100.)));
+    scene.stop_layer();
+    scene.start_layer(ClipBounds::ActiveLayer);
+    scene.draw_rect_with_hit_recording(RectF::new(vec2f(50., 40.), vec2f(30., 20.)));
+    scene.stop_layer();
+
+    let under = Point::new(60., 50., ZIndex::new(0));
+    assert!(scene.is_covered(under));
+    let (layer, rect) = scene.covering_hit(under).expect("덮였는데 진단이 비었다");
+    assert_eq!(layer, "normal:2", "통과 층을 덮은 층으로 댔다");
+    assert_eq!(rect, RectF::new(vec2f(50., 40.), vec2f(30., 20.)));
+
+    let open = Point::new(10., 10., ZIndex::new(0));
+    assert!(!scene.is_covered(open));
+    assert_eq!(scene.covering_hit(open), None, "안 덮였는데 진단이 무언가를 댔다");
+    // 맨 위 층 자신은 아무것도 안 덮는다.
+    assert_eq!(scene.covering_hit(Point::new(60., 50., ZIndex::new(2))), None);
+}
+
 #[test]
 fn test_nested_clip_bounds_with_intersection() {
     let mut scene = Scene::new(1., rendering::Config::default());

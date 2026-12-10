@@ -431,6 +431,45 @@ impl Hoverable {
         is_hovering && !is_covered
     }
 
+    /// 왼쪽 누름이 **이 요소의 사각형 안**인데 [`is_mouse_over_element`] 가 거절했으면 그 까닭을
+    /// `drop` 대상 debug 로그 한 줄로 남긴다(pytmux-921 · PROVENANCE §1 · 동작은 안 바꾼다).
+    ///
+    /// office1 실기에서 탭 칩의 `on_mouse_down` 이 간헐로 안 불렸다 — 창은 누름을 받았고
+    /// (`drag-155 handled=true`) 하단 배지 클릭은 살았는데 `TabPress` 가 0건이었다. 거절하는
+    /// 길은 셋(층 자르기 밖 · 더 높은 층이 덮음 · 자리 미상)이고 이 상자에서는 재현되지 않아,
+    /// 다음 재발의 로그 한 번으로 가르도록 까닭을 적는다. 누르는 처리기가 있는 요소만 —
+    /// 처리기 없는 `Hoverable` 은 누름을 안 받으니 그 거절은 뜻이 없다.
+    fn log_refused_press(&self, event: &DispatchedEvent, ctx: &EventContext, position: Vector2F) {
+        if !matches!(event.raw_event(), Event::LeftMouseDown { .. })
+            || (self.mouse_down_handler.is_none() && self.mouse_down_with_modifiers_handler.is_none())
+            || !log::log_enabled!(target: "drop", log::Level::Debug)
+        {
+            return;
+        }
+        let (Some(origin), Some(size)) = (self.origin, self.size()) else {
+            return;
+        };
+        let own = RectF::new(origin.xy(), size);
+        if !own.contains_point(position) {
+            return;
+        }
+        let visible = ctx.visible_rect(origin, size);
+        let why = match (visible, self.child_max_z_index) {
+            (None, _) => "층 자르기 밖(보이는 부분 없음)".to_owned(),
+            (Some(v), _) if !v.contains_point(position) => format!("층 자르기 밖(보이는 부분 {v:?})"),
+            (_, None) => "그린 적 없음(z 미상)".to_owned(),
+            (_, Some(z)) => match ctx.covering_hit(Point::from_vec2f(position, z)) {
+                Some((layer, rect)) => format!("덮임 — 층 {layer} 의 {rect:?}"),
+                None => "까닭 미상".to_owned(),
+            },
+        };
+        log::debug!(
+            target: "drop",
+            "hoverable refused press at {position:?}: {why} · 요소 {own:?} z={:?}",
+            self.child_max_z_index
+        );
+    }
+
     fn set_cursor(&mut self, ctx: &mut EventContext) {
         if let Some((z_index, cursor)) = self.z_index().zip(self.hover_cursor) {
             ctx.set_cursor(cursor, z_index);
@@ -634,6 +673,7 @@ impl Element for Hoverable {
         if let Some(position) = event.raw_event().mouse_down_position()
             && !self.is_mouse_over_element(ctx, position)
         {
+            self.log_refused_press(event, ctx, position);
             self.state().is_hovered = false;
             self.state().is_mouse_over_element = false;
             return handled;

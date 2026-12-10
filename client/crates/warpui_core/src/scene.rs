@@ -440,6 +440,48 @@ impl Scene {
         }
     }
 
+    /// [`is_covered`](Self::is_covered) 가 참일 때 **무엇이** 덮었나 — 덮은 층(첫 것)과 그 층에서
+    /// 그 점을 담은 히트 사각형(pytmux-921 · 진단 전용 · PROVENANCE §1).
+    ///
+    /// 층 이름은 `normal:<i>` · `overlay:<i>` 다. `is_covered` 와 **같은 차례·같은 술어**로 훑는다 —
+    /// 갈리면 진단이 판정과 다른 것을 말한다.
+    pub fn covering_hit(&self, position: Point) -> Option<(String, RectF)> {
+        let point = [position.x().into(), position.y().into()];
+        let hit = |l: &Layer| -> Option<RectF> {
+            if l.click_through {
+                return None;
+            }
+            l.hit_map.locate_at_point(&point).map(|r| {
+                let (lo, hi) = (r.lower(), r.upper());
+                RectF::from_points(
+                    vec2f(lo[0].into_inner(), lo[1].into_inner()),
+                    vec2f(hi[0].into_inner(), hi[1].into_inner()),
+                )
+            })
+        };
+        let overlays = || {
+            self.overlay_layers
+                .iter()
+                .enumerate()
+                .find_map(|(i, l)| hit(l).map(|r| (format!("overlay:{i}"), r)))
+        };
+        match position.z_index() {
+            ZIndex::Normal(index) => self
+                .layers
+                .iter()
+                .enumerate()
+                .skip(index + 1)
+                .find_map(|(i, l)| hit(l).map(|r| (format!("normal:{i}"), r)))
+                .or_else(overlays),
+            ZIndex::Overlay(index) => self
+                .overlay_layers
+                .iter()
+                .enumerate()
+                .skip(index + 1)
+                .find_map(|(i, l)| hit(l).map(|r| (format!("overlay:{i}"), r))),
+        }
+    }
+
     // Compute the intersection between the bound of the element and the clip bound
     // on its current layer. The intersection is then checked against the event position
     // to determine whether we should dispatch the event.
