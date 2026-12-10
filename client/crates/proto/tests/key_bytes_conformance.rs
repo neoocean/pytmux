@@ -270,6 +270,74 @@ fn every_grid_chord_sends_the_canonical_kitty_bytes() {
     assert!(stale.is_empty(), "KITTY_SHIFT_LOST 줄이 더는 안 갈린다 — 지울 것: {stale:?}");
 }
 
+// ── pytmux-893 · kitty 대체 키(5 = 1|4) · xterm modifyOtherKeys 2 ─────────────────────────────
+//
+// 같은 격자의 `kitty5` 칸 = 패널이 `CSI > 5 u`(Claude Code 가 실제로 청한다)를 켰을 때, `mok2` 칸 = kitty
+// 플래그 0 에 `CSI > 4 ; 2 m` 일 때 정본 `key_to_bytes` 가 보내는 바이트. GUI `encode_input` 이 같아야 한다.
+// 갈림은 GUI [`Mods`] 에 Shift 가 없어 생기는 칸뿐이어야 한다(아래 표 — 걸린 칸이 더는 안 갈리면 실패).
+
+/// modifyOtherKeys 2 에서 GUI 가 **Shift 를 잃는** 칸(`KITTY_SHIFT_LOST` 와 같은 부류).
+const MOK_SHIFT_LOST: &[(&str, &str)] = &[
+    ("shift+backspace", "Key::Backspace 에 Shift 변형이 없다"),
+    ("ctrl+shift+backspace", "Key::Backspace 에 Shift 변형이 없다"),
+    ("alt+shift+backspace", "Key::Backspace 에 Shift 변형이 없다"),
+    ("shift+space", "Key::Char(' ') 는 Shift 를 못 싣는다(대문자가 없다)"),
+    ("ctrl+shift+space", "Key::Char(' ') 는 Shift 를 못 싣는다(대문자가 없다)"),
+    ("alt+shift+space", "Key::Char(' ') 는 Shift 를 못 싣는다(대문자가 없다)"),
+    ("ctrl+shift+한", "대소문자가 없는 글자는 Shift 를 못 싣는다"),
+    ("alt+shift+한", "대소문자가 없는 글자는 Shift 를 못 싣는다"),
+];
+
+fn grid_column_matches(column: &str, kbd: u8, mok: u8, lost: &[(&str, &str)]) {
+    let rows = grid();
+    let mut wrong = Vec::new();
+    let mut stale: Vec<&str> = lost.iter().map(|c| c.0).collect();
+    let (mut measured, mut differs_from_legacy) = (0, 0);
+    for row in &rows {
+        if row["chrome"].as_bool() == Some(true) || canon_cannot(row).is_some() {
+            continue;
+        }
+        let chord = row["chord"].as_str().unwrap();
+        let want: Vec<u8> = serde_json::from_value(row[column].clone())
+            .unwrap_or_else(|_| panic!("{chord}: {column} 칸이 없다 — python3 scripts/gen_key_grid.py"));
+        let base_col = if kbd != 0 { "kitty" } else { "bytes" };
+        let base: Vec<u8> = serde_json::from_value(row[base_col].clone()).unwrap();
+        differs_from_legacy += usize::from(want != base);
+        let (key, mods) = grid_key(row);
+        let got = base::keys::encode_input(key, mods, kbd, mok).unwrap_or_default();
+        measured += 1;
+        match (got == want, lost.iter().any(|c| c.0 == chord)) {
+            (true, _) => {}
+            (false, true) => stale.retain(|s| *s != chord),
+            (false, false) => wrong.push(format!(
+                "{chord}: 정본 {:?} · 우리 {:?}",
+                String::from_utf8_lossy(&want),
+                String::from_utf8_lossy(&got)
+            )),
+        }
+    }
+    assert!(measured >= 200, "{column} 칸을 {measured}개만 쟀다");
+    // 공허 방지 — 그 모드가 실제로 바이트를 바꾸는 칸이 있다(생성기가 kbd/mok 를 안 넘기면 0 이다).
+    assert!(differs_from_legacy >= 8, "{column}: 종전과 다른 칸이 {differs_from_legacy}개뿐이다");
+    assert!(
+        wrong.is_empty(),
+        "{column} 에서 정본과 다른 바이트({}칸):\n  {}",
+        wrong.len(),
+        wrong.join("\n  ")
+    );
+    assert!(stale.is_empty(), "{column}: 갈림 표의 줄이 더는 안 갈린다 — 지울 것: {stale:?}");
+}
+
+#[test]
+fn every_grid_chord_sends_the_canonical_kitty_alternate_bytes() {
+    grid_column_matches("kitty5", base::keys::KBD_DISAMBIGUATE | base::keys::KBD_ALTERNATE, 0, KITTY_SHIFT_LOST);
+}
+
+#[test]
+fn every_grid_chord_sends_the_canonical_modify_other_keys_bytes() {
+    grid_column_matches("mok2", 0, base::keys::MOK_LEVEL_2, MOK_SHIFT_LOST);
+}
+
 /// 관문의 칸 — Shift+Enter 가 Enter 와 갈린다(구별 모드에서만) · Ctrl+I 가 Tab 과 갈린다.
 #[test]
 fn shift_enter_and_ctrl_i_are_disambiguated_only_when_the_pane_asks() {

@@ -24,6 +24,11 @@
 `kitty` 는 같은 키 이벤트를 **패널이 kitty 구별 플래그(1)를 켰을 때**(layout 칸 `kbd` · pytmux-785) 정본
 `key_to_bytes(ev, kbd=1)` 이 보내는 바이트다 — GUI `base::keys::encode_kbd(.., 1)` 과 맞댄다.
 
+`kitty5` 는 같은 키 이벤트를 **구별(1)+대체 키(4)** 를 켠 패널(Claude Code 가 청하는 `CSI > 5 u` ·
+pytmux-893)에서 정본이 보내는 바이트 — GUI `encode_kbd(.., 5)` 와 맞댄다. `mok2` 는 kitty 플래그 0 ·
+xterm modifyOtherKeys 2(`CSI > 4 ; 2 m`)인 패널에서 정본 `key_to_bytes(ev, 0, mok=2)` 가 보내는 바이트 —
+GUI `encode_input(.., 0, 2)` 와 맞댄다.
+
 `chrome` 은 정본 `clientio.on_key` 가 **패널에 보내기 전에** 먹는 키다(esc·탭 번호·F10/F12·prefix·
 붙여넣기) — 그 칸은 바이트를 안 잰다.
 
@@ -126,13 +131,13 @@ def chrome(mods, key) -> bool:
     return False
 
 
-def canon_bytes(parser_cls, events, key_to_bytes, seq, kbd=0):
+def canon_bytes(parser_cls, events, key_to_bytes, seq, kbd=0, mok=0):
     if seq is None:
         return None
     p = parser_cls(debug=False)
     toks = list(p.feed(seq)) + list(p.feed(""))
     keys = [t for t in toks if isinstance(t, events.Key)]
-    out = b"".join(key_to_bytes(k, kbd) for k in keys)
+    out = b"".join(key_to_bytes(k, kbd, mok) for k in keys)
     return list(out), [k.key for k in keys]
 
 
@@ -158,6 +163,11 @@ def collect(root: pathlib.Path):
             # pytmux-785: 같은 키 이벤트를 «패널이 kitty 구별 플래그(1)를 켰을 때» 정본이 보내는 바이트.
             kitty_out = canon_bytes(XTermParser, events, key_to_bytes,
                                     cu if cu is not None else leg, kbd=1)
+            # pytmux-893: 구별+대체 키(5) · modifyOtherKeys 2 — 같은 호스트 바이트에서.
+            kitty5_out = canon_bytes(XTermParser, events, key_to_bytes,
+                                     cu if cu is not None else leg, kbd=5)
+            mok2_out = canon_bytes(XTermParser, events, key_to_bytes,
+                                   cu if cu is not None else leg, mok=2)
             name = "+".join(list(mods) + [key])
             rows.append({
                 "chord": name,
@@ -171,6 +181,8 @@ def collect(root: pathlib.Path):
                 "canon_key": target[1],
                 "bytes": target[0],
                 "kitty": kitty_out[0],
+                "kitty5": kitty5_out[0],
+                "mok2": mok2_out[0],
                 "legacy_lost": legacy_out is not None and legacy_out[0] != target[0],
             })
     return rows

@@ -1252,6 +1252,12 @@ pub fn encode(key: Key, mods: Mods) -> Option<Vec<u8>> {
 
 /// kitty 키보드 규약 «구별» 플래그(pytmux-785) — layout 패널 칸 `kbd` 의 비트 1.
 pub const KBD_DISAMBIGUATE: u8 = 0b1;
+/// kitty 키보드 규약 «대체 키» 플래그(pytmux-893) — 비트 4. 이미 `CSI u` 로 가는 키에 **Shift 짝**
+/// (`CSI 97:65;6u`)을 싣는다 — ASCII 글자에 한해서, 기본 배열 키는 안 싣는다(정본
+/// `clientutil.KBD_ALTERNATE` 머리말 · 트래커 pytmux-893 D2). 1 없이 4 만이면 레거시다.
+pub const KBD_ALTERNATE: u8 = 0b100;
+/// xterm modifyOtherKeys 레벨 2(pytmux-893) — [`encode_input`] 의 `mok`.
+pub const MOK_LEVEL_2: u8 = 2;
 
 /// [`encode`] + 그 패널의 kitty 키보드 플래그(pytmux-785 S2). 플래그가 꺼져 있으면 `encode` 와
 /// **바이트 동일**이다.
@@ -1289,9 +1295,55 @@ pub fn encode_kbd(key: Key, mods: Mods, kbd: u8) -> Option<Vec<u8>> {
                 return encode(key, mods);
             }
             let shift = c.is_ascii_uppercase();
-            csi_u(u32::from(c.to_ascii_lowercase()), n(shift))
+            let code = u32::from(c.to_ascii_lowercase());
+            if shift && kbd & KBD_ALTERNATE != 0 {
+                // 대체 키(4) — `CSI 코드:Shift코드;N u`(스펙 「Report alternate keys」).
+                format!("\x1b[{code}:{};{}u", u32::from(c), n(true)).into_bytes()
+            } else {
+                csi_u(code, n(shift))
+            }
         }
         _ => return encode(key, mods),
+    })
+}
+
+/// 패널로 나갈 바이트 — 그 패널의 kitty 플래그(`kbd`)와 xterm modifyOtherKeys 레벨(`mok`)을 함께 본다
+/// (pytmux-893 · 정본 `clientutil.key_to_bytes(ev, kbd, mok)`). kitty 플래그가 0 이 아니면 kitty 가
+/// 이기고(Ghostty 와 같다) `mok` 는 안 본다. 둘 다 0 이면 [`encode`] 와 **바이트 동일**.
+pub fn encode_input(key: Key, mods: Mods, kbd: u8, mok: u8) -> Option<Vec<u8>> {
+    if kbd == 0 && mok == MOK_LEVEL_2 {
+        if let Some(b) = encode_mok2(key, mods) {
+            return Some(b);
+        }
+    }
+    encode_kbd(key, mods, kbd)
+}
+
+/// xterm modifyOtherKeys 2 인 패널에 보낼 `CSI 27 ; N ; 코드 ~`(xterm 기본 `formatOtherKeys:0`).
+/// 레거시 그대로 가야 하는 키면 `None`. 표 = 정본 `clientutil._mok2_key_bytes` 머리말(xterm `input.c`
+/// ModifyOtherKeys case 2 · Ghostty 시험값):
+///
+/// - Ctrl/Alt + 글자 → 코드 = 그 글자(대문자면 Shift 비트도: Ctrl+Shift+H = `27;6;72~`).
+/// - 수식이 붙은 Enter·Tab → `27;N;13~`·`27;N;9~` — `Shift+Enter`·`Shift+Tab` 도.
+/// - Backspace 는 Ctrl **단독**만 레거시, 그 밖의 수식 → `27;N;127~`. Ctrl/Alt+Esc → `27;N;27~`
+///   (`Shift+Esc` 는 «앱에 ESC» 라 Shift 를 뗀다).
+/// - 화살표·F키·편집키 · Shift 만 붙은 글자는 레거시.
+///
+/// ⚠ [`Mods`] 에 Shift 가 없어 `Shift+Space`·`Shift+Backspace` 와 대소문자 없는 글자의 Shift 는
+/// 잃는다(격자 대조의 `MOK_SHIFT_LOST` — `KITTY_SHIFT_LOST` 와 같은 부류).
+pub fn encode_mok2(key: Key, mods: Mods) -> Option<Vec<u8>> {
+    let n = |shift: bool| 1 + u32::from(shift) + 2 * u32::from(mods.alt) + 4 * u32::from(mods.ctrl);
+    let csi27 = |n: u32, code: u32| format!("\x1b[27;{n};{code}~").into_bytes();
+    let modded = mods.ctrl || mods.alt;
+    Some(match key {
+        Key::Escape | Key::ShiftEscape if modded => csi27(n(false), 27),
+        Key::Enter if modded => csi27(n(false), 13),
+        Key::ShiftEnter => csi27(n(true), 13),
+        Key::Tab if modded => csi27(n(false), 9),
+        Key::BackTab => csi27(n(true), 9),
+        Key::Backspace if mods.alt => csi27(n(false), 127),
+        Key::Char(c) if modded && !c.is_control() => csi27(n(c.is_ascii_uppercase()), u32::from(c)),
+        _ => return None,
     })
 }
 

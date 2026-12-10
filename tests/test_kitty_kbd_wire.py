@@ -71,6 +71,90 @@ async def test_encoder_disambiguates_per_spec():
     assert key_to_bytes(_ev("shift+enter", None), 0b1010) == b"\n"
 
 
+# ── pytmux-893 · 대체 키(4) · xterm modifyOtherKeys 2 — 스펙에서 손으로 옮긴 표 ──────────────
+# 출처: kitty «Report alternate keys»(`CSI 코드:Shift코드;N u` · Shift 가 수식에 있을 때만 · 이미
+# 이스케이프로 가는 키에만) · xterm `input.c` ModifyOtherKeys case 2 · Ghostty `key_encode.zig` 시험값
+# (`27;6;72~` Ctrl+Shift+H · `27;5;112~` Ctrl+P · `27;3;56~` Alt+8 · `27;3;27~` Alt+Esc ·
+# `27;8;127~` Ctrl+Alt+Shift+Backspace). GUI 쪽 같은 표 = `base/src/keys_tests.rs`.
+async def test_encoder_alternate_keys_flag4_per_spec():
+    k5 = 0b101
+    cases = {
+        ("ctrl+shift+a", None): b"\x1b[97:65;6u",      # 단말이 Shift 를 수식으로 준다
+        ("ctrl+A", None): b"\x1b[97:65;6u",            # 대문자로 준다
+        ("alt+A", "A"): b"\x1b[97:65;4u",
+        ("alt+a", "a"): b"\x1b[97;3u",                 # Shift 없음 = 짝 없음
+        ("ctrl+shift+enter", None): b"\x1b[13;6u",     # 글자 아닌 키 = 짝 없음
+        ("shift+enter", None): b"\x1b[13;2u",
+        ("A", "A"): b"A",                              # 이스케이프로 안 가는 키는 그대로(4 는 형태만)
+        ("shift+a", "A"): b"A",
+        ("ctrl+shift+1", None): b"\x1b[49;6u",         # 구두점·숫자의 Shift 짝은 안 싣는다(배열 추측)
+    }
+    for (k, ch), want in cases.items():
+        got = key_to_bytes(_ev(k, ch), k5)
+        assert got == want, (k, got, want)
+    # 1 없이 4 만 = 레거시(스펙: 4 는 이미 이스케이프로 가는 키의 형태만 바꾼다).
+    assert key_to_bytes(_ev("ctrl+shift+a", None), 0b100) == key_to_bytes(_ev("ctrl+shift+a", None))
+    # 4 없이 1 = 종전 바이트 그대로(회귀 0).
+    assert key_to_bytes(_ev("ctrl+shift+a", None), 1) == b"\x1b[97;6u"
+
+
+async def test_encoder_modify_other_keys_2_per_xterm_table():
+    cases = {
+        ("ctrl+shift+h", None): b"\x1b[27;6;72~",
+        ("ctrl+p", "\x10"): b"\x1b[27;5;112~",         # 레거시 단말이 준 제어 문자도 이름에서
+        ("alt+8", "8"): b"\x1b[27;3;56~",
+        ("alt+escape", None): b"\x1b[27;3;27~",
+        ("ctrl+alt+shift+backspace", None): b"\x1b[27;8;127~",
+        ("alt+A", "A"): b"\x1b[27;4;65~",              # 대문자 = Shift 비트
+        ("ctrl+space", None): b"\x1b[27;5;32~",
+        ("shift+space", " "): b"\x1b[27;2;32~",        # Shift 만인데도 Space 는 수식형(xterm)
+        ("shift+enter", None): b"\x1b[27;2;13~",
+        ("ctrl+enter", None): b"\x1b[27;5;13~",
+        ("shift+tab", None): b"\x1b[27;2;9~",
+        ("alt+backspace", None): b"\x1b[27;3;127~",
+        ("ctrl+w", None): b"\x1b[27;3;127~",           # Textual 이 Alt+Backspace 를 접은 이름
+        ("ctrl+w", "\x17"): b"\x1b[27;5;119~",
+        ("ctrl+backspace", None): b"\x08",             # Ctrl 단독 Backspace 는 레거시
+        ("shift+escape", None): b"\x1b",               # «앱에 ESC» — Shift 를 뗀다
+        ("shift+a", "A"): b"A",                        # Shift 만 + 글자 = 글자
+        ("A", "A"): b"A",
+        ("a", "a"): b"a",
+        ("enter", "\r"): b"\r",
+        ("escape", "\x1b"): b"\x1b",
+        ("up", None): b"\x1b[A",
+        ("ctrl+up", None): b"\x1b[1;5A",               # 커서·F키는 종전 xterm 형식
+        ("alt+f5", None): b"\x1b[15;3~",
+    }
+    for (k, ch), want in cases.items():
+        got = key_to_bytes(_ev(k, ch), 0, 2)
+        assert got == want, (k, got, want)
+    # kitty 플래그가 켜진 패널은 mok 를 안 본다(kitty 가 이긴다).
+    assert key_to_bytes(_ev("ctrl+p", "\x10"), 1, 2) == b"\x1b[112;5u"
+    # 레벨 1·0 = 레거시(레벨 1 은 넣지 않았다 — 트래커 pytmux-893 D1).
+    for mok in (0, 1):
+        assert key_to_bytes(_ev("ctrl+p", "\x10"), 0, mok) == b"\x10"
+
+
+async def test_parser_xtmodkeys_is_routed_and_never_painted():
+    """`CSI ? 4 m`(XTQMODKEYS — vim 이 시작 때 묻는다)가 종전에 SGR 4 = **밑줄**로 새던 결함 ·
+    XTMODKEYS 는 `kbd_hook` 의 `modkeys`/`modkeys_query` 로 간다(지금 `Pane` 은 그 op 를 버린다)."""
+    from pytmuxlib.model import Pane
+    from pytmuxlib.vtparse import VTTokenizer
+
+    p = Pane(-1, -1, 20, 4, vt_parser="native")
+    p.feed(b"\x1b[?4mX\x1b[>4;2mY\x1b[4mZ\x1b[?4;1mW")
+    row = p.screen.buffer[0]
+    assert [row[i].underscore for i in range(4)] == [False, False, True, True], \
+        [(row[i].data, row[i].underscore) for i in range(4)]
+    assert p.screen.display[0].startswith("XYZW")      # 글자로도 안 샌다
+
+    seen = []
+    tok = VTTokenizer(p.screen, kbd_hook=lambda op, args: seen.append((op, args)))
+    tok.feed(b"\x1b[>4;2m\x1b[>4m\x1b[?4m\x1b[>4;0m\x1b[>1u\x1b[?m")
+    assert seen == [("modkeys", [4, 2]), ("modkeys", [4]), ("modkeys_query", [4]),
+                    ("modkeys", [4, 0]), ("push", [1])], seen
+
+
 # ── ③ 클라 배선(호출부) ─────────────────────────────────────────────────────────
 class _App:
     """`_input_target_kbd` 가 읽는 최소 앱(layout 만)."""

@@ -1162,3 +1162,68 @@ fn the_number_tab_entries_are_exactly_the_ones_the_canon_blinks_on() {
     assert_eq!(number_tab_key(InputMode::Prefix, Key::Char('9'), Mods::NONE), None);
     assert_eq!(number_tab_key(InputMode::Normal, Key::Char('9'), Mods::NONE), None);
 }
+
+// ── pytmux-893 · kitty 대체 키(4) · xterm modifyOtherKeys 2 — 스펙에서 손으로 옮긴 표 ──
+// 기댓값의 출처: kitty «Report alternate keys»(`CSI 코드:Shift코드;N u` — Shift 가 수식에 있을 때만) ·
+// xterm `input.c` ModifyOtherKeys case 2 와 Ghostty `key_encode.zig` 시험값(`27;6;72~` · `27;5;112~` ·
+// `27;3;56~` · `27;3;27~`). 정본 쪽 같은 표 = `tests/test_kitty_kbd_wire.py`.
+
+const CTRL_ALT: Mods = Mods { ctrl: true, alt: true };
+
+#[test]
+fn kitty_alternate_flag_adds_the_shifted_key_only_where_shift_is_held() {
+    let k5 = KBD_DISAMBIGUATE | KBD_ALTERNATE;
+    let cases: &[(Key, Mods, u8, &[u8])] = &[
+        (Key::Char('A'), Mods::CTRL, k5, b"\x1b[97:65;6u"), // Ctrl+Shift+A
+        (Key::Char('A'), Mods::ALT, k5, b"\x1b[97:65;4u"),
+        (Key::Char('a'), Mods::CTRL, k5, b"\x1b[97;5u"), // Shift 없음 = 짝 없음
+        (Key::Char('A'), Mods::NONE, k5, b"A"),          // 이스케이프로 안 가는 키는 그대로
+        (Key::ShiftEnter, Mods::NONE, k5, b"\x1b[13;2u"), // 글자가 아닌 키 = 짝 없음
+        (Key::Char('A'), Mods::CTRL, KBD_DISAMBIGUATE, b"\x1b[97;6u"), // 4 없음 = 종전
+        (Key::Char('A'), Mods::CTRL, KBD_ALTERNATE, b"\x01"), // 1 없이 4 만 = 레거시
+    ];
+    for (key, mods, kbd, want) in cases {
+        let got = encode_kbd(*key, *mods, *kbd).unwrap_or_default();
+        assert_eq!(&got[..], *want, "{key:?} {mods:?} kbd={kbd}");
+    }
+}
+
+#[test]
+fn modify_other_keys_2_follows_the_xterm_table() {
+    let cases: &[(Key, Mods, &[u8])] = &[
+        (Key::Char('H'), Mods::CTRL, b"\x1b[27;6;72~"), // Ctrl+Shift+H(Ghostty)
+        (Key::Char('p'), Mods::CTRL, b"\x1b[27;5;112~"),
+        (Key::Char('8'), Mods::ALT, b"\x1b[27;3;56~"),
+        (Key::Char('A'), Mods::ALT, b"\x1b[27;4;65~"),
+        (Key::Char(' '), Mods::CTRL, b"\x1b[27;5;32~"),
+        (Key::Escape, Mods::ALT, b"\x1b[27;3;27~"),
+        (Key::ShiftEscape, Mods::NONE, b"\x1b"), // «앱에 ESC»
+        (Key::Enter, Mods::CTRL, b"\x1b[27;5;13~"),
+        (Key::ShiftEnter, Mods::NONE, b"\x1b[27;2;13~"),
+        (Key::BackTab, Mods::NONE, b"\x1b[27;2;9~"),
+        (Key::Tab, Mods::CTRL, b"\x1b[27;5;9~"),
+        (Key::Backspace, CTRL_ALT, b"\x1b[27;7;127~"),
+        (Key::Backspace, Mods::CTRL, b"\x08"), // Ctrl 단독 = 레거시
+        (Key::Char('a'), Mods::NONE, b"a"),
+        (Key::Char('A'), Mods::NONE, b"A"),
+        (Key::Enter, Mods::NONE, b"\r"),
+        (Key::Up, Mods::CTRL, b"\x1b[1;5A"), // 커서 키는 종전 xterm 형식
+    ];
+    for (key, mods, want) in cases {
+        let got = encode_input(*key, *mods, 0, MOK_LEVEL_2).unwrap_or_default();
+        assert_eq!(&got[..], *want, "{key:?} {mods:?}");
+    }
+}
+
+#[test]
+fn kitty_wins_over_modify_other_keys_and_both_off_is_legacy() {
+    // kitty 플래그가 켜진 패널은 mok 를 안 본다(Ghostty 와 같다).
+    assert_eq!(encode_input(Key::Char('p'), Mods::CTRL, 1, MOK_LEVEL_2).unwrap(), b"\x1b[112;5u");
+    // 레벨 1 은 넣지 않았다 — 레거시(D1).
+    assert_eq!(encode_input(Key::Char('p'), Mods::CTRL, 0, 1).unwrap(), b"\x10");
+    for key in [Key::Char('p'), Key::Enter, Key::ShiftEnter, Key::BackTab, Key::Escape, Key::Up] {
+        for mods in [Mods::NONE, Mods::CTRL, Mods::ALT, CTRL_ALT] {
+            assert_eq!(encode_input(key, mods, 0, 0), encode(key, mods), "{key:?} {mods:?}");
+        }
+    }
+}

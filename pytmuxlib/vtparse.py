@@ -222,7 +222,8 @@ class VTTokenizer:
         # 그 뒤를 넘긴다(``cut`` = 상한 `_APC_MAX` 에서 잘렸다). 훅이 없으면 종전처럼 드롭.
         self.apc_hook = apc_hook
         # kitty 키보드 프로토콜(pytmux-785 S1): ``kbd_hook(op, params)`` — op 는
-        # "push"|"pop"|"set"|"query"|"ris". 상태는 호출부(Pane)가 쥔다(메인/대체 화면
+        # "push"|"pop"|"set"|"query"|"ris" — 그리고 xterm modifyOtherKeys(pytmux-893)의
+        # "modkeys"([Pp, Pv?])|"modkeys_query"([Pp]). 상태는 호출부(Pane)가 쥔다(메인/대체 화면
         # 스택이 화면 객체가 아니라 패널 소유라서). 훅이 없으면 종전처럼 통째로 버린다.
         self.kbd_hook = kbd_hook
         self.osc_hook = osc_hook
@@ -655,7 +656,20 @@ class VTTokenizer:
         # ②③ private 마커 + m/u 종결 → 드롭(XTMODKEYS·kitty 키보드). 마커는 단일
         # 문자이므로 튜플 멤버십으로 검사한다(빈 priv "" 는 부분문자열 매칭으로 항상
         # True 가 되는 함정 — 정상 SGR 이 통째로 드롭되는 버그 방지).
-        if priv in ("<", ">", "=") and final == "m":
+        if priv in ("<", ">", "=", "?") and final == "m":
+            # xterm XTMODKEYS(pytmux-893): `CSI > Pp ; Pv m` 설정 · `CSI > Pp m` 초기값으로 ·
+            # `CSI ? Pp m` 질의(XTQMODKEYS). ⛔ `?` 가 종전에는 이 튜플 밖이라 **SGR 로 떨어져**
+            # `CSI ? 4 m`(vim 이 시작 때 묻는다)가 밑줄을 켰다. 상태는 호출부(Pane)가 쥔다 —
+            # ``kbd_hook("modkeys", [Pp, Pv?])`` · ``kbd_hook("modkeys_query", [Pp])``. 모르는 op 를
+            # 받은 훅은 버린다(종전 드롭과 같다).
+            hook = self.kbd_hook
+            if hook is not None and priv in (">", "?"):
+                try:
+                    args = [min(int(p or 0), 9999) for p in raw.split(";")] if raw else []
+                except ValueError:
+                    return   # 콜론 등 비정상 파라미터 — 통째로 버린다
+                if args:
+                    hook("modkeys" if priv == ">" else "modkeys_query", args)
             return
         if priv in ("<", ">", "=", "?") and final == "u":
             # kitty 키보드 프로토콜(https://sw.kovidgoyal.net/kitty/keyboard-protocol/):
