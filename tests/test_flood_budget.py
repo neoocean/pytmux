@@ -258,6 +258,74 @@ async def test_final_screen_is_the_same_when_the_cadence_skips_frames():
             await teardown(srv, task, sock)
 
 
+async def test_input_to_the_flooding_pane_forces_a_frame_right_away():
+    """폭주하는 **그 패널**에 키가 오면(pytmux-900 · 결정 §13-3) 박자 간격 안이어도, 틱을
+    기다리지 않고 한 번 그린다 — 킥(`_ingest_slice` 의 «입력 하나에 킥 한 번»)과 박자의 입력
+    우선(`FloodMeter.defer`)이 둘 다 있어야 나간다. 둘 중 하나를 지우면 운다."""
+    with harness.patched(serverio, FLUSH_HZ=1), \
+            harness.patched(serverflood, FLOOD_FRAME_GAP=30.0, FLOOD_RATE=1):
+        srv, task, sock, win, reader, writer = await _setup()
+        try:
+            p = win.active_pane
+            await _just_after_tick(srv)
+            _arm_flood(p)
+            p._burst_run = 3                       # 버스트(대량 출력) 중
+            srv._ingest_slice(p, b"flood " * 40)
+            assert not _screens(await _collect(reader, 0.3), p), "자극 전에 이미 나갔다(대조군)"
+            p._input_at = time.monotonic()         # 키를 쳤다
+            srv._ingest_slice(p, b"flood " * 40)
+            got = _screens(await _collect(reader, 0.3), p)
+            assert got, "폭주 패널에 친 키가 다음 틱·박자까지 묶였다"
+            writer.close()
+        finally:
+            p._burst_run = 0
+            await teardown(srv, task, sock)
+
+
+async def test_slice_budget_shrinks_while_the_user_types():
+    assert serverflood.slice_budget(10.0, 9.8) == serverflood.SLICE_BUDGET_INPUT
+    assert serverflood.slice_budget(10.0, 10.0 - serverflood.INPUT_PRIORITY_WINDOW - 0.01) \
+        == serverflood.SLICE_BUDGET
+    assert serverflood.slice_budget(10.0, float("-inf")) == serverflood.SLICE_BUDGET
+    assert serverflood.SLICE_BUDGET_INPUT < serverflood.SLICE_BUDGET
+
+
+async def test_drain_uses_the_input_budget_after_an_input_frame():
+    """호출부 오라클(pytmux-900): `input` 프레임이 서버에 «최근 입력» 을 찍고, 드레인이 그것을 보고
+    조각 예산을 고른다. 둘 중 하나(찍기 · 고르기)를 지우면 운다."""
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        p = sess.active_window.active_pane
+        reader, writer = await _attach(srv, sock)
+        budgets = []
+        real = serverflood.next_slice
+
+        def spy(size, nbytes, elapsed, budget=None):
+            budgets.append(budget)
+            return real(size, nbytes, elapsed, budget)
+
+        async def drain():
+            budgets.clear()
+            p._feedbuf = b"\x1b[31mred\x1b[0m and \x1b[1;32mgreen\x1b[0m line\r\n" * 3000
+            pty, p.pty = p.pty, None            # 드레인 끝의 resume_reader 를 안 부르게
+            try:
+                await srv._feed_drain(p)
+            finally:
+                p.pty = pty
+            return set(budgets)
+
+        with harness.patched(serverflood, next_slice=spy):
+            assert await drain() == {serverflood.SLICE_BUDGET}, "아무도 안 치는데 입력 예산을 썼다"
+            await write_msg(writer, {"t": "input", "pane": p.id, "data": "",
+                                     "mouse": True})   # 바이트 없는 마우스 — PTY 에는 아무것도 안 간다
+            await harness.wait_for(lambda: srv._last_input_at > float("-inf"), timeout=3.0, step=0.01)
+            assert await drain() == {serverflood.SLICE_BUDGET_INPUT}, "입력 직후 드레인이 조각을 안 줄였다"
+        writer.close()
+    finally:
+        await teardown(srv, task, sock)
+
+
 async def test_ingest_feeds_the_meter():
     """호출부 오라클: `_ingest_slice` 가 먹인 바이트를 판정기에 넣는다."""
     srv, task, sock = await server_only()

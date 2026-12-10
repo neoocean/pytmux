@@ -2588,6 +2588,9 @@ class ServerIOMixin:
             data = base64.b64decode(msg.get("data", ""))
         except (binascii.Error, ValueError, TypeError):
             return
+        # 사용자가 치는 중이다 — 폭주 드레인이 조각을 잘게 잘라 입력에 길을 내준다(pytmux-900 ·
+        # `serverflood.slice_budget`).
+        self._last_input_at = time.monotonic()
         # 팝업이 열려 있고 입력 대상이 팝업 패널이면 그 PTY 로만 직접 보낸다
         # (트리 밖이라 pane_by_id 로는 못 찾음; 동기화/프롬프트추적도 제외).
         pid = msg.get("pane")

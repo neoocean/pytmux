@@ -1,4 +1,4 @@
-"""출력이 폭주하는 패널의 프레임 박자와 드레인 조각 크기(pytmux-899).
+"""출력이 폭주하는 패널의 프레임 박자와 드레인 조각 크기(pytmux-899 · pytmux-900).
 
 시나리오 `pytmux/server-latency-throughput-scenario-2026-12-09` M2·M3 · 사람 결정 §13-3:
 **폭주하는 패널만** 박자를 낮추고(≈15Hz), **입력이 오면 곧바로 한 번** 그린다. 다른 패널은
@@ -29,6 +29,13 @@ flush 본문이 dirty 패널마다 묻는다. 미루는 것은 넷이 다 참일
 출력은 작게(한 조각이 예산을 안 넘는다). ⚠ 예산을 늘 작게(2ms) 두면 양보가 2.7배로 늘어 폭주 처리량이
 깎였다(실측 −8%: 루프 한 바퀴가 공짜가 아니다) — 그래서 평소 예산은 종전 조각 크기에 맞췄다.
 
+★ **사용자가 치는 동안은 예산을 줄인다**(pytmux-900 · `SLICE_BUDGET_INPUT`). 키 하나의 에코는
+루프를 여러 바퀴 돈다 — 클라 소켓 읽기 → 입력 처리(PTY 쓰기) → (pty-host 왕복) → 에코 읽기 →
+`_ingest_slice` 의 킥 → flush 본문. 루프 한 바퀴마다 드레인 조각이 하나씩 끼므로 키→에코 프레임
+(E1)이 대략 «조각 시간 × 6» 이다(실측: 예산 0.5/2/4ms → 다른 패널 폭주 중 E1 p50 4.9/15.6/24.2ms).
+그렇다고 늘 작게 자르면 양보가 늘어 폭주 처리량이 깎인다(위 ⚠). 그래서 «최근에 입력이
+있었나»(`INPUT_PRIORITY_WINDOW` · 어느 패널이든)로 고른다 — 치는 동안만 입력이 이기고, 아무도 안 칠
+때는 처리량이 이긴다. 키를 치는 동안 폭주 패널의 드레인이 느려지는 것은 그 대가로 받아들인다.
 
 시계는 부르는 쪽이 넘긴다(`now`) — 시험이 시간을 주입한다(`tests/test_flood_budget.py`).
 """
@@ -44,6 +51,9 @@ FLOOD_FRAME_GAP = 0.06
 
 #: 드레인 한 조각의 시간 예산(초)과 조각 크기의 하한·상한(바이트).
 SLICE_BUDGET = 0.004
+#: 최근 `INPUT_PRIORITY_WINDOW` 초 안에 어느 패널이든 입력이 왔으면 쓰는 예산(pytmux-900).
+SLICE_BUDGET_INPUT = 0.0005
+INPUT_PRIORITY_WINDOW = 0.5
 SLICE_MIN = 512
 SLICE_MAX = 32 * 1024
 
@@ -98,11 +108,16 @@ def meter(pane) -> FloodMeter:
     return m
 
 
-def next_slice(size: int, nbytes: int, elapsed: float) -> int:
+def slice_budget(now: float, last_input_at: float) -> float:
+    """드레인 조각의 시간 예산 — 사용자가 치는 동안(최근 입력)은 작게(pytmux-900)."""
+    return SLICE_BUDGET_INPUT if now - last_input_at < INPUT_PRIORITY_WINDOW else SLICE_BUDGET
+
+
+def next_slice(size: int, nbytes: int, elapsed: float, budget: float = None) -> int:
     """직전 조각(`nbytes` 바이트를 `elapsed` 초에 먹였다)으로 다음 조각 크기를 고른다."""
     if nbytes <= 0:
         return size
     if elapsed <= 0:
         return SLICE_MAX
-    want = int(SLICE_BUDGET * nbytes / elapsed)
+    want = int((SLICE_BUDGET if budget is None else budget) * nbytes / elapsed)
     return SLICE_MIN if want < SLICE_MIN else SLICE_MAX if want > SLICE_MAX else want

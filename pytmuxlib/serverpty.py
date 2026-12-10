@@ -86,6 +86,9 @@ class ServerPtyMixin:
     #: 단계별 계측(pytmux-898) — 실제 서버는 `Server.__init__` 가 제 것을 쥔다. 이 기본값은
     #: `__init__` 를 안 거친 인형 서버가 계측 줄에서 넘어지지 않게 하는 것뿐이다.
     _perf = serverperf.FALLBACK
+    #: 마지막으로 어느 클라든 `input` 을 보낸 시각(monotonic · pytmux-900). 드레인이 조각 예산을
+    #: 고를 때 본다(`serverflood.slice_budget`). `_handle_input` 이 찍는다.
+    _last_input_at = float("-inf")
 
     # ---- PTY/패널 생성 ----
     def _fork_shell(self, cols: int, rows: int, cwd: str | None = None,
@@ -673,6 +676,7 @@ class ServerPtyMixin:
         size = FEED_SLICE
         now = serverperf._now
         next_slice = serverflood.next_slice
+        slice_budget = serverflood.slice_budget
         try:
             while pane._feedbuf:
                 # 현재 버퍼를 통째로 떼어내(스냅샷) 오프셋으로 슬라이스한다. 과거엔
@@ -687,7 +691,9 @@ class ServerPtyMixin:
                     n = min(size, total - off)
                     t0 = now()
                     self._ingest_slice(pane, buf[off:off + n])
-                    size = next_slice(size, n, now() - t0)
+                    # 사용자가 치는 동안은 조각을 더 작게(입력 우선 · pytmux-900).
+                    size = next_slice(size, n, now() - t0,
+                                      slice_budget(time.monotonic(), self._last_input_at))
                     off += n
                     await asyncio.sleep(0)   # 양보: 입력/flush/render 가 끼어든다
         except asyncio.CancelledError:
@@ -807,18 +813,27 @@ class ServerPtyMixin:
         # 보내 무작위 깨짐이 나지 않게 _flush_loop 가 이 플래그로 송신을 미룬다.
         pane.update_sync_output(data)
         # 입력 빠른 길(pytmux-782 S2): 방금 키를 받은 패널의 출력(=에코)이면 다음 30Hz
-        # 틱을 기다리지 않고 flush 를 당긴다. ⛔ 드레인 중(대량 출력)·버스트·동기화
-        # 프레임 도중에는 안 당긴다 — `cat 큰파일` 중 키를 눌러도 빈도는 지금과 같고,
-        # DEC 2026 프레임은 ESU 가 온 그 슬라이스에서야 당겨진다(반쪽 화면 없음).
+        # 틱을 기다리지 않고 flush 를 당긴다. ⛔ 동기화 프레임 도중에는 안 당긴다 —
+        # DEC 2026 프레임은 ESU 가 온 그 슬라이스에서야 당겨진다(반쪽 화면 없음). 드레인·
+        # 버스트 중이면 슬라이스마다가 아니라 입력 하나에 한 번이다(아래 ★) — `cat 큰파일`
+        # 중 키를 눌러도 빈도는 키 수만큼만 오른다.
         # (flush 본문도 같은 sync_holding 을 다시 본다 — 여기 조건은 헛깨움을 막는 것이고
         #  반쪽 화면을 막는 권위는 본문이다. 뮤테이션으로 이 줄만 지우면 시험이 안 운다.)
+        # ★ 드레인·버스트 중인 패널은 **입력 하나에 킥 한 번**이다(pytmux-900 · 시나리오 후보 E-3):
+        # 종전에는 아예 안 당겨서, 폭주하는 그 패널에 친 키는 다음 30Hz 틱(최대 33ms)을 —
+        # 폭주 박자(pytmux-899)가 들어선 뒤로는 그 박자를 — 기다렸다. 킥 flush 는 «마지막
+        # 프레임 뒤의 입력» 을 보고 그 패널의 박자를 건너뛴다(`serverflood.FloodMeter.defer`).
+        # 슬라이스마다 당기지는 않는다 — 빈도는 키 수를 못 넘는다(`_input_kicked` 가 이미 당긴
+        # 입력의 시각이다). 최소 간격(FAST_MIN_GAP)은 `_kick_flush` 가 그대로 지킨다.
         if pane._input_at >= 0:
             now = time.monotonic()
             if (now - pane._input_at <= ECHO_WINDOW
-                    and pane._feed_task is None
-                    and pane._burst_run < BURST_RUN
                     and not pane.sync_holding(now)):
-                self._kick_flush()
+                if pane._feed_task is None and pane._burst_run < BURST_RUN:
+                    self._kick_flush()
+                elif getattr(pane, "_input_kicked", None) != pane._input_at:
+                    pane._input_kicked = pane._input_at
+                    self._kick_flush()
         # 마우스 트래킹 모드 추적(DECSET 1000/1002/1003/1006). 바뀌면 클라이언트가
         # 패스스루 여부를 알도록 레이아웃(패널별 mouse 플래그 포함)을 다시 보낸다.
         if pane.update_mouse_modes(data):

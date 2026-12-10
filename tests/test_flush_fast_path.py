@@ -154,7 +154,9 @@ async def test_sync_frame_is_not_kicked_until_it_closes():
             await teardown(srv, task, sock)
 
 
-async def test_bursting_pane_is_not_kicked():
+async def test_bursting_pane_is_kicked_once_per_input_not_per_slice():
+    """버스트(대량 출력) 중인 패널: 키 하나에 킥 한 번(pytmux-900) — 그 뒤 슬라이스는 안 당긴다.
+    (종전에는 아예 안 당겨서 폭주하는 패널에 친 키가 다음 틱을 기다렸다.)"""
     with harness.patched(serverio, FLUSH_HZ=1):
         srv, task, sock, p, reader, writer = await _setup()
         try:
@@ -162,8 +164,13 @@ async def test_bursting_pane_is_not_kicked():
             p._input_at = time.monotonic()
             p._burst_run = BURST_RUN
             srv._ingest_slice(p, b"flood")
+            await _next_screen(reader, p)   # 못 오면 «킥 flush 의 screen 이 안 왔다» 로 운다
+            # 같은 키의 에코 창(ECHO_WINDOW) 안에서 슬라이스를 더 먹인다 — 킥 직후라 다음 틱은 ~1초 뒤다.
+            assert time.monotonic() - p._input_at < 0.1, "자극이 에코 창 밖으로 밀렸다"
+            for _ in range(5):
+                srv._ingest_slice(p, b"more flood")
             assert not _screens(await _collect(reader, FAST), p), \
-                "버스트 중인 패널이 킥을 걸었다 — 대량 출력 중 빈도가 올라간다"
+                "같은 입력으로 슬라이스마다 킥을 걸었다 — 대량 출력 중 빈도가 올라간다"
             writer.close()
         finally:
             p._burst_run = 0
