@@ -796,7 +796,8 @@ class Pane:
 
     def _export_screen(self) -> list[str]:
         """메인 화면(스크롤백+현재 버퍼) 전체를 SGR 포함 줄 목록으로(뒤 빈 줄 제거).
-        스크롤-업 연속성·하위호환용. 정확 복원은 _export_history/_export_viewport 사용."""
+        내용 비교(시험 오라클)용. 상태 파일에는 더 싣지 않는다(pytmux-922 — 스크롤백 이중
+        기록). 정확 복원은 _export_history/_export_viewport 사용."""
         scr = self._main
         h = getattr(scr, "history", None)
         hist = list(h.top) if h is not None else []
@@ -852,8 +853,12 @@ class Pane:
             # 직렬화한다(S4). 코어는 내용을 해석하지 않고 불투명 dict 로 담는다 —
             # 플러그인 부재 시 {} 라 복원도 no-op(delete-to-disable).
             "plugin_state": _featurecalls().pane_serialize(self),
-            # 스크롤백(연속성·하위호환) + 정확 뷰포트/커서(메인 화면 TUI 정합, B/C/D).
-            "screen": self._export_screen(),          # 하위호환(구 이미지 읽기)
+            # 스크롤백 + 정확 뷰포트/커서(메인 화면 TUI 정합, B/C/D).
+            # ⛔ 스크롤백은 **한 번만** 싣는다(pytmux-922): 종전에는 `"screen"`(이력+화면 ·
+            # viewport 이전 이미지용 하위호환 키)에도 같은 이력을 실어 JSON 이 정확히 2배였고
+            # export 시간(10만 행 4~7 s · 단일 스레드 루프가 멈춘다)의 절반이 그 덤이었다.
+            # import_state 는 viewport 가 있으면 그 키를 읽지도 않았다. 옛 판이 쓴 파일
+            # (`screen` 이 함께 있거나 `screen` 만 있는 것)은 import_state 가 그대로 읽는다.
             "history": self._export_history(),         # 스크롤백만
             "viewport": self._export_viewport(),       # 현재 화면(트림 없음)
             "cursor": {"x": self._main.cursor.x, "y": self._main.cursor.y,
@@ -932,6 +937,7 @@ class Pane:
                 self.feed(b"\x1b[?25l")   # 앱이 커서를 숨긴 상태였으면 복원
         elif d.get("screen"):
             # 하위호환(구 이미지가 쓴 스냅샷 — viewport/cursor 없음): 기존 평문 경로.
+            # ⚠ 지금 판은 이 키를 쓰지 않는다(pytmux-922) — 옛 파일을 읽는 길로만 남긴다.
             self.feed(("\r\n".join(d["screen"]) + "\r\n").encode("utf-8", "ignore"))
         # 대체 화면 복원(export 의 alt_active): 메인 복원 뒤 alt-screen 에 진입(?1049h →
         # _enter_alt)해 alt 뷰포트·커서를 재생한다. 이렇게 하면 살아 있는 앱이 idle 라
