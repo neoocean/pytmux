@@ -73,12 +73,20 @@ _CORPUS = [
     + b"\x1b[3;1H\x1b[2M\x1b[2;1H\x1b[3L\x1b[5;1H\x1b[2@ins\x1b[5;1H\x1b[2P",       # 혼합 편집
 ]
 
+# 비-SGR CSI 의 콜론 부파라미터(pytmux-909) — 머리값만 쓴다. `_CORPUS` 에 섞지 않고 따로 둔다:
+# 섞으면 `corpus_*` 골든이 통째로 재생성돼 «이 변경이 기존 렌더를 안 움직였다» 는 증거가 사라진다.
+_COLON_CSI = [
+    b"\x1b[2J\x1b[Hfirst\x1b[3:1;4:2:2Hsecond\x1b[1:7H|\x1b[2;1H",
+    b"\x1b[3:1Jcleared?\x1b[1:2K tail\x1b[:3C>\x1b[2:9;3:1r\x1b[?25:1l after",
+    b"\x1b[4;1H\x1b[1:1:1L\x1b[2:5@ins\x1b[1:9P\x1b[?25:0h end",
+]
+
 
 # ── 슬라이스 불변(feed 경계 무관): 통짜 native vs 슬라이스 native ─────────────────
 async def test_corpus_slice_invariance():
     """코퍼스 통짜 feed 와 여러 폭 슬라이스 feed 가 동일 화면(렌더·셀·alt)을 낸다.
     증분 토크나이저의 feed 경계 이월 버그를 잡는다(serverpty FEED_SLICE 모사)."""
-    blob = b"".join(_CORPUS)
+    blob = b"".join(_CORPUS + _COLON_CSI)
     for cols, rows in [(40, 12), (80, 24), (24, 8)]:
         ref = Pane(-1, -1, cols, rows)
         ref.feed(blob)
@@ -189,6 +197,10 @@ def _golden_signatures() -> dict:
         for chunk in _CORPUS:
             p.feed(chunk)
         out[f"corpus_{cols}x{rows}"] = sig(p)
+    p = Pane(-1, -1, 40, 12)                     # 콜론 CSI(pytmux-909) — 새 라벨 하나
+    for chunk in _COLON_CSI:
+        p.feed(chunk)
+    out["colon_csi_40x12"] = sig(p)
     # 실 캡처 픽스처(80x24).
     for path in sorted(glob.glob(os.path.join(FIXTURES, "*.txt"))):
         with open(path, "rb") as f:

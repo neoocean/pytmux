@@ -131,6 +131,19 @@ def _sgr_params_from_raw(raw: str) -> list[int] | None:
     return out or None
 
 
+def _csi_int_params(raw: str) -> list[int]:
+    """SGR 이 아닌 CSI 의 원시 파라미터 → 정수 인자(빈값=0 · 상한 9999).
+
+    콜론 부파라미터(`1:2`)는 **머리값만** 쓰고 나머지를 버린다(pytmux-909) — xterm 처럼
+    SGR(38/48/58·4:x) 밖에서는 부파라미터에 뜻이 없다. 종전에는 `int("1:2")` 가 ValueError 를
+    내 `Pane.feed` 밖으로 나갔고, 그 feed 의 남은 바이트가 화면에 안 찍혔다(`printf '\\e[1:2H'`).
+    ``raw`` 는 `[0-9;:]` 만 담기므로(`_on_csi`·`_CSI_PARAM_RUN`) 콜론만 걷으면 `int` 는 못 넘어진다.
+    콜론 없는 평시 길은 종전 식 그대로다(검사 한 번 더)."""
+    if ":" in raw:
+        return [min(int(p.partition(":")[0] or 0), 9999) for p in raw.split(";")]
+    return [min(int(p or 0), 9999) for p in raw.split(";")]
+
+
 #: SGR 원시 파라미터 → 해석 결과 메모(pytmux-888). ``_sgr_params_from_raw`` 는 ``raw`` 만의
 #: 순수 함수라 키는 ``raw`` 하나로 충분하다. 값은 튜플(공유해도 안 변한다) 또는 None.
 #: 긴 원시 문자열은 담지 않는다(되풀이되지 않고 메모리만 먹는다). 상한을 넘으면 비운다.
@@ -664,8 +677,9 @@ class VTTokenizer:
             self.screen.select_graphic_rendition(*params)
             return
 
-        # 정수 파라미터 파싱(pyte 와 동일: 빈값=0, 상한 9999).
-        params = [min(int(p or 0), 9999) for p in raw.split(";")] if raw else [0]
+        # 정수 파라미터 파싱(pyte 와 동일: 빈값=0, 상한 9999). 콜론 부파라미터는 SGR 밖에서는
+        # 머리값만 쓴다(pytmux-909 · `_csi_int_params`).
+        params = _csi_int_params(raw) if raw else [0]
 
         if final == "t" and not priv:
             # XTWINOPS(pytmux-793 S2) — 창 조작은 안 하고 크기 질의만 훅이 답한다.

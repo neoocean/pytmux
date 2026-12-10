@@ -968,6 +968,72 @@ async def test_unicode_digits_in_csi_do_not_wedge_the_parser():
     assert "".join(s.buffer[0][x].data for x in range(2)) == "ok"
 
 
+# (콜론 표본, 같은 뜻의 머리값 표본) — SGR 밖의 콜론 부파라미터는 머리값만 쓴다(pytmux-909).
+_COLON_CSI = [
+    (b"\x1b[1:2H", b"\x1b[1H"),
+    (b"\x1b[3:1J", b"\x1b[3J"),
+    (b"\x1b[5:3;10H", b"\x1b[5;10H"),
+    (b"\x1b[2;7:1:1H", b"\x1b[2;7H"),
+    (b"\x1b[2:9K", b"\x1b[2K"),
+    (b"\x1b[:5C", b"\x1b[C"),
+    (b"\x1b[3:4r", b"\x1b[3r"),
+    (b"\x1b[?25:1l", b"\x1b[?25l"),
+    (b"\x1b[?1049:1h", b"\x1b[?1049h"),
+    (b"\x1b[18:1t", b"\x1b[18t"),
+]
+
+
+def _pane_state(p: Pane):
+    return (p.render(True), p.alt_active, p.screen.cursor.x, p.screen.cursor.y,
+            p.screen.cursor.hidden)
+
+
+async def test_colon_subparams_outside_sgr_keep_the_rest_of_the_feed():
+    """`printf '\\e[1:2H'` — SGR 이 아닌 CSI 의 콜론 부파라미터가 `int("1:2")` 로 ValueError 를 내
+    `Pane.feed` 밖으로 나갔고, 그 feed(=서버의 한 슬라이스)의 남은 바이트가 화면에 안 찍혔다
+    (pytmux-909). 이제 머리값만 써서 **같은 뜻의 콜론 없는 시퀀스와 같은 화면**을 낸다 — 통짜로도,
+    한 바이트씩으로도. 되돌리면(콜론 처리 제거) ValueError 로 운다."""
+    for colon, plain in _COLON_CSI:
+        for chunk in (1, 4096):
+            got = Pane(-1, -1, 20, 6)
+            want = Pane(-1, -1, 20, 6)
+            for p, seq in ((got, colon), (want, plain)):
+                data = b"ab\r\ncd" + seq + b"XYZ"
+                for i in range(0, len(data), chunk):
+                    p.feed(data[i:i + chunk])          # 예외 없이
+            assert _pane_state(got) == _pane_state(want), (colon, chunk)
+            text = "".join(seg for row in got.render(True)[0] for seg, _st in row)
+            assert "XYZ" in text, (colon, chunk, text)   # 뒤따르는 글자가 찍혔다
+            assert got._tok.state == got._tok._GROUND, colon
+
+
+async def test_colon_sgr_still_reads_subparams():
+    """SGR 의 콜론 길은 그대로다 — 머리값만 쓰는 규칙이 `4:3`(곱슬 밑줄)을 `4` 로, `38:2::r:g:b`
+    를 `38` 로 뭉개면 안 된다(pytmux-909 가 비-SGR 만 고쳤다는 대조군)."""
+    p = Pane(-1, -1, 20, 2)
+    p.feed(b"\x1b[38:2::10:20:30mA\x1b[0m\x1b[4:0mB")
+    q = Pane(-1, -1, 20, 2)
+    q.feed(b"\x1b[38;2;10;20;30mA\x1b[0m\x1b[24mB")
+    assert tuple(p.screen.buffer[0][0]) == tuple(q.screen.buffer[0][0])
+    assert tuple(p.screen.buffer[0][1]) == tuple(q.screen.buffer[0][1])
+    assert p.screen.buffer[0][0].fg != "default"
+
+
+async def test_random_csi_params_never_raise_out_of_feed():
+    """무작위 CSI(파라미터 = `[0-9;:]` · 마커 · 모든 종결 바이트)는 `Pane.feed` 밖으로 예외를 안
+    낸다 — 파서가 받는 파라미터 글자 전부를 겨눈 그물(pytmux-909 · pytmux-34 와 같은 부류)."""
+    import random
+    rng = random.Random(909)
+    finals = [chr(c) for c in range(0x40, 0x7f)]
+    for _ in range(3000):
+        raw = "".join(rng.choice("0123456789;;::") for _ in range(rng.randint(0, 8)))
+        seq = "\x1b[" + rng.choice(["", "", "?", ">", "<", "="]) + raw + rng.choice(finals)
+        p = Pane(-1, -1, 12, 4)
+        p.feed(seq.encode())
+        p.feed(b"\x1bc!")                              # RIS 뒤 한 글자 — 파서가 살아 있다
+        assert p.screen.buffer[0][0].data == "!", seq
+
+
 async def test_region_scroll_feeds_the_scrollback_like_tmux():
     """스크롤 영역(top != 0)에서 밀려난 줄 — LF 와 SU 가 **같은 답**을 낸다(pytmux-509).
 
