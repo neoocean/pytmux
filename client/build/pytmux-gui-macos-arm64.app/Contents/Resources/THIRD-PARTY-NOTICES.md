@@ -39,8 +39,8 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 | 항목 | 수 |
 |---|---:|
 | 서드파티 크레이트 | 448 |
-| 라이선스 전문(중복 제거) | 224 |
-| 이진에 박힌 서드파티 자산 | 15 |
+| 라이선스 전문(중복 제거) | 225 |
+| 이진에 박힌 서드파티 자산 | 16 |
 | 전문을 안 싣는 크레이트 | 28 |
 
 **우리가 고른 라이선스**(듀얼은 하나를 고른다):
@@ -99,20 +99,21 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 | 자산 | 라이선스 | 왜 이진에 있나 | 전문 |
 |---|---|---|---|
 | Roboto (Regular) | `OFL-1.1` | 이미지 캐시의 SVG 렌더가 쓰는 기본 산세리프 — `warpui_core/src/image_cache.rs` | [L210](#l210) |
-| CPython 3.12 (Windows embeddable) | `PSF-2.0` | Windows 배포 이진의 **내장 서버 런타임**(pytmux-739) — pytmux 가 없는 상자에서 GUI 가 서버를 띄운다. `client/scripts/build_runtime.py` 가 굽고 `gui/build.rs` 가 `OUT_DIR/runtime.bin` 으로 싣는다 | [L211](#l211) |
-| wcwidth 0.9.6 | `MIT` | 내장 서버 런타임의 서버 의존(글자 폭) — 위와 같다 | [L212](#l212) |
-| pywinpty 3.0.3 | `MIT` | 내장 서버 런타임의 서버 의존(Windows ConPTY) — 위와 같다 | [L213](#l213) |
-| winpty (winpty.dll · winpty-agent.exe — pywinpty 휠에 포함) | `MIT` | 내장 서버 런타임의 ConPTY 이전 백엔드 — 위와 같다 | [L214](#l214) |
-| Microsoft Terminal (OpenConsole.exe · conpty.dll — pywinpty 휠에 포함) | `MIT` | 내장 서버 런타임의 ConPTY 호스트 — 위와 같다 | [L215](#l215) |
-| CPython 3.12 (macOS · python-build-standalone) | `PSF-2.0` | macOS 배포 이진의 **내장 서버 런타임**(pytmux-741) — Windows 판과 같은 장치. `build_runtime.py --target macos-arm64` 가 굽는다 | [L216](#l216) |
-| bzip2 1.0.x (macOS 내장 런타임의 libpython 에 정적 링크) | `bzip2-1.0.6` | macOS 내장 서버 런타임의 표준 모듈 `_bz2` — 위와 같다 | [L217](#l217) |
-| Expat (macOS 내장 런타임의 libpython 에 정적 링크) | `MIT` | macOS 내장 서버 런타임의 표준 모듈 `pyexpat` — 위와 같다 | [L218](#l218) |
-| libffi (macOS 내장 런타임의 libpython 에 정적 링크) | `MIT` | macOS 내장 서버 런타임의 표준 모듈 `_ctypes` — 위와 같다 | [L219](#l219) |
-| liblzma (XZ Utils) (macOS 내장 런타임의 libpython 에 정적 링크) | `0BSD` | macOS 내장 서버 런타임의 표준 모듈 `_lzma` — 위와 같다 | [L220](#l220) |
-| libuuid (util-linux) (macOS 내장 런타임의 libpython 에 정적 링크) | `BSD-3-Clause` | macOS 내장 서버 런타임의 표준 모듈 `_uuid` — 위와 같다 | [L221](#l221) |
-| mpdecimal (macOS 내장 런타임의 libpython 에 정적 링크) | `BSD-2-Clause` | macOS 내장 서버 런타임의 표준 모듈 `_decimal` — 위와 같다 | [L222](#l222) |
-| OpenSSL 3 (macOS 내장 런타임의 libpython 에 정적 링크) | `Apache-2.0` | macOS 내장 서버 런타임의 표준 모듈 `_ssl` · `_hashlib` — 위와 같다 | [L223](#l223) |
-| SQLite (macOS 내장 런타임의 libpython 에 정적 링크) | `blessing` | macOS 내장 서버 런타임의 표준 모듈 `_sqlite3` — 위와 같다 | [L224](#l224) |
+| Google Books Ngram v3 English 1-grams (derived word list) | `CC-BY-3.0` | 한/영 자동 전환 판정의 영어 낱말 목록·바이그램 표 — `base::ime_autoswitch` 가 `pytmuxlib/ime/data/en_words.txt`·`en_bigrams.txt` 를 `include_str!` 로 싣는다(내장 서버 런타임 덩어리에도 같은 파일이 간다) | [L211](#l211) |
+| CPython 3.12 (Windows embeddable) | `PSF-2.0` | Windows 배포 이진의 **내장 서버 런타임**(pytmux-739) — pytmux 가 없는 상자에서 GUI 가 서버를 띄운다. `client/scripts/build_runtime.py` 가 굽고 `gui/build.rs` 가 `OUT_DIR/runtime.bin` 으로 싣는다 | [L212](#l212) |
+| wcwidth 0.9.6 | `MIT` | 내장 서버 런타임의 서버 의존(글자 폭) — 위와 같다 | [L213](#l213) |
+| pywinpty 3.0.3 | `MIT` | 내장 서버 런타임의 서버 의존(Windows ConPTY) — 위와 같다 | [L214](#l214) |
+| winpty (winpty.dll · winpty-agent.exe — pywinpty 휠에 포함) | `MIT` | 내장 서버 런타임의 ConPTY 이전 백엔드 — 위와 같다 | [L215](#l215) |
+| Microsoft Terminal (OpenConsole.exe · conpty.dll — pywinpty 휠에 포함) | `MIT` | 내장 서버 런타임의 ConPTY 호스트 — 위와 같다 | [L216](#l216) |
+| CPython 3.12 (macOS · python-build-standalone) | `PSF-2.0` | macOS 배포 이진의 **내장 서버 런타임**(pytmux-741) — Windows 판과 같은 장치. `build_runtime.py --target macos-arm64` 가 굽는다 | [L217](#l217) |
+| bzip2 1.0.x (macOS 내장 런타임의 libpython 에 정적 링크) | `bzip2-1.0.6` | macOS 내장 서버 런타임의 표준 모듈 `_bz2` — 위와 같다 | [L218](#l218) |
+| Expat (macOS 내장 런타임의 libpython 에 정적 링크) | `MIT` | macOS 내장 서버 런타임의 표준 모듈 `pyexpat` — 위와 같다 | [L219](#l219) |
+| libffi (macOS 내장 런타임의 libpython 에 정적 링크) | `MIT` | macOS 내장 서버 런타임의 표준 모듈 `_ctypes` — 위와 같다 | [L220](#l220) |
+| liblzma (XZ Utils) (macOS 내장 런타임의 libpython 에 정적 링크) | `0BSD` | macOS 내장 서버 런타임의 표준 모듈 `_lzma` — 위와 같다 | [L221](#l221) |
+| libuuid (util-linux) (macOS 내장 런타임의 libpython 에 정적 링크) | `BSD-3-Clause` | macOS 내장 서버 런타임의 표준 모듈 `_uuid` — 위와 같다 | [L222](#l222) |
+| mpdecimal (macOS 내장 런타임의 libpython 에 정적 링크) | `BSD-2-Clause` | macOS 내장 서버 런타임의 표준 모듈 `_decimal` — 위와 같다 | [L223](#l223) |
+| OpenSSL 3 (macOS 내장 런타임의 libpython 에 정적 링크) | `Apache-2.0` | macOS 내장 서버 런타임의 표준 모듈 `_ssl` · `_hashlib` — 위와 같다 | [L224](#l224) |
+| SQLite (macOS 내장 런타임의 libpython 에 정적 링크) | `blessing` | macOS 내장 서버 런타임의 표준 모듈 `_sqlite3` — 위와 같다 | [L225](#l225) |
 
 ## 2. 서드파티 크레이트 (448)
 
@@ -567,7 +568,7 @@ python3 client/scripts/third_party_notices.py --check     # 낡았나 (라이선
 | `zvariant_derive` | 5.6.0 | `crates.io` | `MIT` | `MIT` | [L207](#l207) |
 | `zvariant_utils` | 3.2.0 | `crates.io` | `MIT` | `MIT` | [L003](#l003) |
 
-## 3. 라이선스 전문 (224)
+## 3. 라이선스 전문 (225)
 
 ### L001
 
@@ -9541,6 +9542,36 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ### L211
 
+*파일*: NOTICE.txt
+
+*적용*: `Google Books Ngram v3 English 1-grams (derived word list)`
+
+````text
+pytmux — Korean/English auto-switch word data (pytmuxlib/ime/data/en_words.txt, en_bigrams.txt)
+
+en_words.txt is derived from the Google Books Ngram Viewer data, English 1-grams,
+corpus version 3 (20200217) — http://books.google.com/ngrams
+(dataset: https://storage.googleapis.com/books/ngrams/books/datasetsv3.html),
+via the cleaned list by orgtre, google-books-ngram-frequency
+(https://github.com/orgtre/google-books-ngram-frequency, commit e20471c15a758be3362b16d07870b34df4f7ccc3,
+file ngrams/1grams_english.csv, sha256 f7f63aa08f0bb2f7f654cddff3a7ced4968b27887b2c0e7cd4b4d108221e197d).
+
+Both are licensed under the Creative Commons Attribution 3.0 Unported License
+(CC BY 3.0): https://creativecommons.org/licenses/by/3.0/
+
+Modifications by pytmux: kept only lowercase [a-z]+ entries of length >= 2; removed
+words tagged offensive-1/offensive-2 in SCOWL; dropped the frequency values; kept the
+rank order; cut at the top 10000. en_bigrams.txt is computed from en_words.txt and
+pytmux's own commands.txt (letter-bigram log-probabilities; type weighted).
+Generator: scripts/gen_ime_data.py.
+
+SCOWL / English Speller Database (Copyright 2000-2026 by Kevin Atkinson) was used only
+as a filter at extraction time; no words from it are included
+(https://github.com/en-wl/wordlist, commit 92f7c7b7943e0f51d29a267cb5f402d5ed78f28b, data/scowl-pre.txt, sha256 a5fe3f11682a6ab9d31f2ea2a185833b1a01be7af83409c671bd0756a870f6c7).
+````
+
+### L212
+
 *파일*: python-LICENSE.txt
 
 *적용*: `CPython 3.12 (Windows embeddable)`
@@ -10249,7 +10280,7 @@ the HTML Library software distribution is included in the file
 docs/license.html_lib.
 ````
 
-### L212
+### L213
 
 *파일*: wcwidth-LICENSE.txt
 
@@ -10285,7 +10316,7 @@ for any purpose and without fee is hereby granted. The author
 disclaims all warranties with regard to this software.
 ````
 
-### L213
+### L214
 
 *파일*: pywinpty-LICENSE.txt
 
@@ -10315,7 +10346,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L214
+### L215
 
 *파일*: winpty-LICENSE.txt
 
@@ -10345,7 +10376,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ````
 
-### L215
+### L216
 
 *파일*: microsoft-terminal-LICENSE.txt
 
@@ -10375,7 +10406,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### L216
+### L217
 
 *파일*: python-macos-LICENSE.txt
 
@@ -10663,7 +10694,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### L217
+### L218
 
 *파일*: pbs-bzip2-LICENSE.txt
 
@@ -10709,7 +10740,7 @@ Julian Seward, jseward@bzip.org
 bzip2/libbzip2 version 1.0.6 of 6 September 2010
 ````
 
-### L218
+### L219
 
 *파일*: pbs-expat-LICENSE.txt
 
@@ -10739,7 +10770,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L219
+### L220
 
 *파일*: pbs-libffi-LICENSE.txt
 
@@ -10769,7 +10800,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### L220
+### L221
 
 *파일*: pbs-liblzma-LICENSE.txt
 
@@ -10791,7 +10822,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
-### L221
+### L222
 
 *파일*: pbs-libuuid-LICENSE.txt
 
@@ -10827,7 +10858,7 @@ USE OF THIS SOFTWARE, EVEN IF NOT ADVISED OF THE POSSIBILITY OF SUCH
 DAMAGE.
 ````
 
-### L222
+### L223
 
 *파일*: pbs-mpdecimal-LICENSE.txt
 
@@ -10860,7 +10891,7 @@ OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ````
 
-### L223
+### L224
 
 *파일*: pbs-openssl-3-LICENSE.txt
 
@@ -11045,7 +11076,7 @@ SUCH DAMAGE.
    END OF TERMS AND CONDITIONS
 ````
 
-### L224
+### L225
 
 *파일*: pbs-sqlite-LICENSE.txt
 
