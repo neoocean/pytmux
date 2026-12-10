@@ -350,7 +350,7 @@ class _InputMixin:
         # 그 밖에는 None → 종전 바이트 그대로. 표 = `spec/claude_edit_keys.json`.
         edit_to = clientfeatures.claude_edit_key(self, event)
         src = events.Key(edit_to, None) if edit_to else event
-        data = key_to_bytes(src, self._input_target_kbd())
+        data = key_to_bytes(src, self._input_target_kbd(), self._input_target_mok())
         # Claude 프롬프트 직접 선택(pytmux-853): Shift+이동키·전체 선택·(선택이 있을 때) Ctrl+C 는
         # 서버 엔진의 걸음으로 간다. 거절되면 서버가 위 `data`(종전 바이트)를 그대로 패널에 쓴다.
         if clientfeatures.prompt_sel_key(self, event, data):
@@ -520,13 +520,20 @@ class _InputMixin:
         플래그(layout `kbd` · pytmux-785). 칸이 없으면(옛 서버·앱이 안 켬) 0 = 레거시 바이트.
         ⚠ 정본 클라는 **호스트 단말이 주는 만큼**만 가른다 — 레거시 단말에서 Shift+Enter 는
         이미 Enter 로 도착하므로 여기서 되살릴 재료가 없다(허용 갈림 ⓐ)."""
+        return self._input_target_int("kbd")
+
+    def _input_target_mok(self) -> int:
+        """같은 패널의 xterm modifyOtherKeys 레벨(layout `mok` · pytmux-893). 칸이 없으면 0."""
+        return self._input_target_int("mok")
+
+    def _input_target_int(self, key: str) -> int:
         pu = self.layout.get("popup")
         if pu:
-            v = pu.get("kbd", 0)
+            v = pu.get(key, 0)
         else:
             aid = self.layout.get("active")
             p = next((q for q in self.layout.get("panes", ()) if q.get("id") == aid), None)
-            v = p.get("kbd", 0) if p else 0
+            v = p.get(key, 0) if p else 0
         return v if isinstance(v, int) and not isinstance(v, bool) else 0
 
     def _pane_id_by_index(self, idx):

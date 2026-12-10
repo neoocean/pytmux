@@ -556,6 +556,7 @@ class Pane:
         # 정규식 우회 불필요). alt 전환은 _on_alt_transition 콜백으로 라우팅한다.
         self.kbd_main = []   # kitty 키보드 프로토콜 플래그 스택(메인 화면) — pytmux-785
         self.kbd_alt = []    # 대체 화면 스택(스펙: 두 화면은 각자 독립 스택)
+        self.mok = 0         # xterm modifyOtherKeys 유효 레벨(0|2) — pytmux-893 · `_on_kbd`
         self._tok = self._make_tokenizer()
         # §1.7 중첩 능동 감지: XTVERSION 질의(ESC[>0q)가 read 경계에 걸쳐 쪼개져도
         # 놓치지 않게 직전 청크 꼬리(질의 길이-1 바이트)를 보관(serverpty 스캔용).
@@ -707,6 +708,7 @@ class Pane:
         self._child_wrote = False     # 새 셸 = 새로 빈 화면(pytmux-418)
         # 새 셸용으로 토크나이저 재생성(증분 상태/디코더 초기화).
         self.kbd_main, self.kbd_alt = [], []   # 새 셸 = 키보드 모드 없음(pytmux-785)
+        self.mok = 0                            # modifyOtherKeys 도(pytmux-893)
         if self.gfx is not None:
             self.gfx.close()      # 새 셸 = 그림 없음(pytmux-793)
             self.gfx = None
@@ -844,6 +846,7 @@ class Pane:
             # 아는데 서버는 0 이라 키가 레거시로 간다(마우스 모드를 넘기는 것과 같은 이유).
             "kbd_main": list(self.kbd_main),
             "kbd_alt": list(self.kbd_alt),
+            "mok": self.mok,                    # modifyOtherKeys(pytmux-893) — 같은 이유
             # 트래킹 소유 프로세스 그룹도 넘긴다 — PTY/셸은 재시작을 가로질러 살아
             # 있으므로 pgid 도 그대로 유효하고, 안 넘기면 복원된 플래그의 stale 여부를
             # 새 이미지가 영영 판정 못 한다(앱이 다음 켜기를 낼 때까지).
@@ -960,6 +963,8 @@ class Pane:
         # 키보드 스택 복원 — alt 재진입(?1049h)이 kbd_alt 를 비우므로 **맨 끝**에서 한다.
         self.kbd_main = self._kbd_list(d.get("kbd_main"))
         self.kbd_alt = self._kbd_list(d.get("kbd_alt")) if self.alt_active else []
+        # 옛 스냅샷엔 칸이 없다(= 0). 우리가 내는 값(0·2) 밖은 0 으로 접는다.
+        self.mok = self.MOK_LEVEL if d.get("mok") == self.MOK_LEVEL else 0
         # kitty 그림(pytmux-793 S3) — 글을 다 피드한 **뒤**(alt 재진입이 alt 층을 비운다).
         if d.get("gfx") is not None:
             self.gfx_restore(d.get("gfx"))
@@ -1484,7 +1489,16 @@ class Pane:
     # ⚠ 스펙이 말하지 않는 것(대체 화면 이탈·RIS 때 스택)은 우리가 정한다: 대체 화면
     # 스택은 이탈 시 비우고, RIS 는 둘 다 비운다(앱이 pop 없이 죽어도 셸에 kbd 가 안 남게).
     KBD_STACK_MAX = 100
-    KBD_SUPPORTED = 0b1          # 1단계: disambiguate(1)만 지원. 질의 응답은 이 비트로 마스킹.
+    # 지원 비트 = 구별(1) + 대체 키(4 · pytmux-893). 질의 응답과 클라에 알리는 값은 이 비트로
+    # 마스킹한다 — 앱이 31 을 청해도 우리가 실제로 인코딩하는 것만 광고한다(거짓 광고 금지).
+    # 이벤트 종류(2)·전 키 이스케이프(8)·연관 텍스트(16)는 청하는 앱이 실측되지 않아 미뤘다.
+    KBD_SUPPORTED = 0b101
+    # xterm modifyOtherKeys(pytmux-893): `CSI > 4 ; v m` 설정 · `CSI > 4 m` 초기값(0) ·
+    # `CSI ? 4 m` 질의 → `CSI > 4 ; v m`. 우리가 인코딩하는 것은 레벨 2 뿐이라 **2 만 기억**하고
+    # 그 밖의 값(1·3)은 0 으로 접는다 — 질의에도 그 유효값을 답한다(레벨 1 은 청하는 앱이 실측되지
+    # 않았다 · 트래커 pytmux-893 D1). 화면별 스택이 아니라 패널 하나의 값이다(xterm 자원과 같다).
+    # 리소스 4(modifyOtherKeys) 밖(0·1·2 …)은 무시하고 답하지 않는다.
+    MOK_LEVEL = 2
     _KBD_ALL_BITS = 0b11111
 
     @property
@@ -1498,8 +1512,17 @@ class Pane:
         return (st[-1] & self.KBD_SUPPORTED) if st else 0
 
     def _on_kbd(self, op: str, args: list) -> None:
+        if op == "modkeys":
+            if args and args[0] == 4:
+                self.mok = self.MOK_LEVEL if len(args) > 1 and args[1] == self.MOK_LEVEL else 0
+            return
+        if op == "modkeys_query":
+            if args and args[0] == 4:
+                self._reply_to_child("\x1b[>4;%dm" % self.mok)
+            return
         if op == "ris":
             self.kbd_main, self.kbd_alt = [], []
+            self.mok = 0
             if self.gfx is not None:
                 self.gfx.reset()          # RIS 는 그림도 전부 버린다(kitty) — pytmux-793
             return

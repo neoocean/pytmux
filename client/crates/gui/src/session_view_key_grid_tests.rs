@@ -237,3 +237,55 @@ fn every_grid_chord_reaches_a_kitty_pane_with_the_canonical_kitty_bytes() {
     assert!(measured >= 150, "{measured}칸만 쟀다");
     assert!(wrong.is_empty(), "kitty 패널에 정본과 다른 바이트:\n  {}", wrong.join("\n  "));
 }
+
+// ── kitty 대체 키(4) · xterm modifyOtherKeys 2(pytmux-893) — 뷰가 layout `kbd`·`mok` 칸을 읽는가 ────────
+//
+// 정본 바이트와의 칸별 대조는 `proto/tests/key_bytes_conformance.rs`(격자 `kitty5`·`mok2` 칸)가 쥔다.
+// 여기는 세 호출 자리(평소 패널 · 레거시에 없는 조합 · 팝업)가 **그 칸을 실제로 인코더에 넘기는지**를 잰다.
+
+fn layout_kbd_mok(kbd: u8, mok: u8) -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 4, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 4, "title": "sh", "active": true,
+                   "kbd": kbd, "mok": mok}]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_mok2_pane_gets_csi_27_and_a_kbd5_pane_gets_the_shifted_alternate() {
+    let ctrl_p = |kbd, mok| sent_after(vec![layout_kbd_mok(kbd, mok)], &[(Key::Char('p'), Mods::CTRL)]);
+    assert_eq!(inputs(&ctrl_p(0, 2)), vec![b"\x1b[27;5;112~".to_vec()]);
+    assert_eq!(inputs(&ctrl_p(0, 0)), vec![b"\x10".to_vec()], "대조군 — 칸 없음은 종전 바이트");
+    assert_eq!(inputs(&ctrl_p(1, 2)), vec![b"\x1b[112;5u".to_vec()], "kitty 가 켜져 있으면 mok 는 안 본다");
+    let ctrl_shift_a = sent_after(vec![layout_kbd_mok(5, 0)], &[(Key::Char('A'), Mods::CTRL)]);
+    assert_eq!(inputs(&ctrl_shift_a), vec![b"\x1b[97:65;6u".to_vec()]);
+    // 레거시에 바이트가 없는 조합(`Ignored` 팔)도 mok2 패널에선 `CSI 27` 로 간다 — 종전에는 kbd 1 만 봤다.
+    let ctrl_dot = |mok| sent_after(vec![layout_kbd_mok(0, mok)], &[(Key::Char('.'), Mods::CTRL)]);
+    assert_eq!(inputs(&ctrl_dot(2)), vec![b"\x1b[27;5;46~".to_vec()]);
+    assert!(inputs(&ctrl_dot(0)).is_empty(), "대조군 — 레거시 패널은 종전처럼 안 보낸다");
+}
+
+#[test]
+fn a_popup_uses_its_own_modify_other_keys_level() {
+    let with_popup = |popup_mok: u8| -> ServerMessage {
+        serde_json::from_value(serde_json::json!({
+            "t": "layout", "cols": 80, "rows": 10, "active": 1,
+            "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 10, "active": true, "mok": 2}],
+            "popup": {"id": 9, "x": 5, "y": 2, "w": 20, "h": 5, "mok": popup_mok}
+        }))
+        .unwrap()
+    };
+    let to_popup = |out: &[Outgoing]| -> Vec<Vec<u8>> {
+        out.iter()
+            .filter_map(|o| match o {
+                Outgoing::InputToPane { pane: 9, data } => Some(data.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let on = sent_after(vec![with_popup(2)], &[(Key::Char('p'), Mods::CTRL)]);
+    assert_eq!(to_popup(&on), vec![b"\x1b[27;5;112~".to_vec()]);
+    let off = sent_after(vec![with_popup(0)], &[(Key::Char('p'), Mods::CTRL)]);
+    assert_eq!(to_popup(&off), vec![b"\x10".to_vec()], "패널의 mok 가 팝업으로 새면 안 된다");
+}

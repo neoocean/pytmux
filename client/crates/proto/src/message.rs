@@ -521,6 +521,15 @@ impl Layout {
         }
         self.panes.iter().find(|p| p.id == self.active).map_or(0, |p| p.kbd)
     }
+
+    /// 키 입력이 갈 패널의 xterm modifyOtherKeys 레벨(pytmux-893 · layout 칸 `mok`). [`Self::input_kbd`]
+    /// 와 같은 길로 고른다. 칸이 없으면(옛 서버·앱이 안 켬) 0 = 레거시 바이트.
+    pub fn input_mok(&self) -> u8 {
+        if let Some(p) = &self.popup {
+            return p.mok;
+        }
+        self.panes.iter().find(|p| p.id == self.active).map_or(0, |p| p.mok)
+    }
 }
 
 /// 떠 있는 팝업 패널의 자리(서버 `_popup_layout`).
@@ -553,6 +562,9 @@ pub struct PopupLayout {
     /// 팝업 안 앱이 켠 kitty 키보드 플래그(pytmux-785 · 일반 패널의 `kbd` 와 같은 뜻).
     #[serde(default)]
     pub kbd: u8,
+    /// 팝업 안 앱이 켠 xterm modifyOtherKeys 레벨(pytmux-893 · 일반 패널의 `mok` 와 같은 뜻).
+    #[serde(default)]
+    pub mok: u8,
     /// 정확 채널이 서는 패널(pytmux-857) — 설정 `claude-edit-exact` 가 켜져 있고 그 셸에
     /// `VISUAL` 도우미가 심겼다. 옛 서버·기본 off = 칸 없음 = `false` → 작성창은 종전 경로다.
     #[serde(default)]
@@ -650,9 +662,15 @@ pub struct PaneLayout {
     #[serde(default)]
     pub content: Option<ContentSpec>,
     /// 패널 안 앱이 `CSI > 1 u` 로 켠 kitty 키보드 플래그(pytmux-785 · 서버만 아는 값).
-    /// 옛 서버·플래그 없음 = 칸 없음 = 0 = 레거시 바이트. 비트 1(구별)만 읽는다.
+    /// 옛 서버·플래그 없음 = 칸 없음 = 0 = 레거시 바이트. 비트 1(구별)과 4(대체 키 · pytmux-893)를
+    /// 읽는다 — 서버는 우리가 인코딩하는 비트만 싣는다(`model.KBD_SUPPORTED`).
     #[serde(default)]
     pub kbd: u8,
+    /// 패널 안 앱이 `CSI > 4 ; 2 m` 로 켠 xterm modifyOtherKeys 레벨(pytmux-893 · 서버만 아는 값).
+    /// 지금 서버는 2 만 싣는다. 옛 서버·안 켬 = 칸 없음 = 0. kitty 플래그가 0 이 아닐 때는 안 본다
+    /// ([`base::keys::encode_input`]).
+    #[serde(default)]
+    pub mok: u8,
     /// Claude 프롬프트 직접 선택의 하이라이트(pytmux-853) — 서버 엔진이 방송하는 셀 구간
     /// `(행, 열0, 열1)`(패널 내용 좌표 · 열1 배타). 선택이 없으면·옛 서버면 칸이 없다 = 빈 목록.
     /// 모양이 틀린 줄은 버린다([`crate::prompt_sel::parse_psel`]) — 레이아웃 전체를 못 읽게 두지 않는다.
@@ -1171,5 +1189,26 @@ mod tests {
         assert_eq!((tiny.cols, tiny.rows), (MIN_W, MIN_H));
         let huge = Hello::new(9999, 9999);
         assert_eq!((huge.cols, huge.rows), (MAX_W, MAX_H));
+    }
+
+    /// pytmux-893 — layout 칸 `mok`(xterm modifyOtherKeys)와 kbd 의 대체 키 비트. 혼합 버전 둘 다:
+    /// 옛 서버(칸 없음) → 0 · 새 서버의 칸 → 그 값(팝업이 있으면 팝업 것). 옛 클라는 모르는 칸을
+    /// 무시한다(serde 기본 — `deny_unknown_fields` 가 없다)는 것도 함께 고정한다.
+    #[test]
+    fn layout_carries_mok_and_old_servers_mean_zero() {
+        let lay = |raw: &str| -> Layout {
+            let ServerMessage::Layout(l) = serde_json::from_str(raw).unwrap() else { panic!("layout") };
+            l
+        };
+        let old = lay(r#"{"t":"layout","cols":80,"rows":24,"panes":[{"id":4,"x":0,"y":0,"w":80,"h":24,"kbd":1}],"active":4}"#);
+        assert_eq!((old.input_kbd(), old.input_mok()), (1, 0));
+        let new = lay(r#"{"t":"layout","cols":80,"rows":24,"panes":[{"id":4,"x":0,"y":0,"w":80,"h":24,"kbd":5,"mok":2}],"active":4}"#);
+        assert_eq!((new.input_kbd(), new.input_mok()), (5, 2));
+        let popup = lay(r#"{"t":"layout","cols":80,"rows":24,"panes":[{"id":4,"x":0,"y":0,"w":80,"h":24,"mok":2}],"active":4,
+            "popup":{"id":9,"x":1,"y":1,"w":10,"h":5}}"#);
+        assert_eq!(popup.input_mok(), 0, "팝업이 입력을 가져간다");
+        // 다음 판의 서버가 더할 칸도 지금 클라를 안 깨뜨린다(옛 클라 ↔ 새 서버의 같은 성질).
+        let future = lay(r#"{"t":"layout","cols":80,"rows":24,"panes":[{"id":4,"x":0,"y":0,"w":80,"h":24,"mok":2,"kbd_next":7}],"active":4}"#);
+        assert_eq!(future.input_mok(), 2);
     }
 }

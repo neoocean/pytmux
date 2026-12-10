@@ -2227,9 +2227,13 @@ impl SessionView {
             && self.mode.mode() == InputMode::Normal
             && let Some(popup) = self.state.popup().map(|p| p.id)
             && (key, mods) != self.mode.prefix()
-            // 팝업 안 앱이 켠 kitty 키보드 플래그를 따른다(pytmux-785).
-            && let Some(bytes) =
-                base::keys::encode_kbd(key, mods, self.state.popup().map_or(0, |p| p.kbd))
+            // 팝업 안 앱이 켠 kitty 키보드 플래그(pytmux-785)와 modifyOtherKeys(pytmux-893)를 따른다.
+            && let Some(bytes) = base::keys::encode_input(
+                key,
+                mods,
+                self.state.popup().map_or(0, |p| p.kbd),
+                self.state.popup().map_or(0, |p| p.mok),
+            )
         {
             self.pending
                 .push(Outgoing::InputToPane { pane: popup, data: bytes });
@@ -2798,12 +2802,13 @@ impl SessionView {
                 let mut sent = (key, mods);
                 let bytes = if mode_before == InputMode::Normal {
                     let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
+                    let mok = self.state.layout().map_or(0, |l| l.input_mok()); // pytmux-893
                     // Claude 프롬프트 편집 키 번역(pytmux-851 · 정본 `clientio.on_key` 의 같은 자리):
                     // Claude 패널이 프롬프트 입력 상태일 때만 키를 Claude 가 아는 키로 **바꿔** 같은
                     // 인코더에 태운다(kitty 패널은 그 키의 CSI u). 그 밖에는 종전 키 그대로.
                     let (key, mods) = self.claude_edit_key(key, mods).unwrap_or((key, mods));
                     sent = (key, mods);
-                    base::keys::encode_kbd(key, mods, kbd).unwrap_or(bytes)
+                    base::keys::encode_input(key, mods, kbd, mok).unwrap_or(bytes)
                 } else {
                     bytes
                 };
@@ -2853,10 +2858,12 @@ impl SessionView {
                     return true;
                 }
                 let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
-                if kbd & base::keys::KBD_DISAMBIGUATE == 0 {
+                let mok = self.state.layout().map_or(0, |l| l.input_mok());
+                // modifyOtherKeys 2 패널(pytmux-893)도 레거시에 없는 조합을 `CSI 27;N;code~` 로 받는다.
+                if kbd & base::keys::KBD_DISAMBIGUATE == 0 && mok != base::keys::MOK_LEVEL_2 {
                     return false;
                 }
-                match base::keys::encode_kbd(key, mods, kbd) {
+                match base::keys::encode_input(key, mods, kbd, mok) {
                     Some(bytes) => {
                         self.prompt_verify = None; // 위 `ToPane` 팔과 같은 이유(pytmux-854)
                         self.pending.push(Outgoing::Input(bytes));

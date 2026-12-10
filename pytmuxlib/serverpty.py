@@ -725,17 +725,23 @@ class ServerPtyMixin:
         0 → 켜짐으로 바뀌는 슬라이스에서는 그때의 전경 프로세스 그룹을 **소유자**로 적는다 —
         앱이 pop 없이 죽으면 셸 프롬프트에서 Ctrl+C 가 `CSI 99;5 u` 로 가 버리므로(스펙이 Enter·
         Tab·Backspace 만 레거시로 남겨 두는 까닭) 마우스 트래킹과 같은 규칙으로 걷어낸다
-        (`_reap_stale_kbd`)."""
+        (`_reap_stale_kbd`).
+
+        xterm modifyOtherKeys(pytmux-893 · layout 칸 `mok`)도 같은 길이다 — 둘 중 하나라도 바뀌면 다시
+        보내고, 둘 다 꺼져 있다가 하나가 켜지는 슬라이스에서 소유자를 적는다."""
         flags = getattr(pane, "kbd_flags", 0)
+        mok = getattr(pane, "mok", 0)
         sent = getattr(pane, "_kbd_sent", 0)
-        if flags == sent:
+        mok_sent = getattr(pane, "_mok_sent", 0)
+        if flags == sent and mok == mok_sent:
             return False
-        if flags and not sent:
+        if (flags or mok) and not (sent or mok_sent):
             pgid = self._pane_fg_pgid(pane)
             if pgid and not (pgid == getattr(pane, "child_pid", -1)
                              and getattr(pane, "_kbd_owner_pgid", 0) > 1):
                 pane._kbd_owner_pgid = pgid
         pane._kbd_sent = flags       # 같은 값으로 거듭 방송하지 않게(_layout_msg 도 적는다)
+        pane._mok_sent = mok
         sess = self._session_of_pane(pane)
         if sess:
             self._broadcast_session(sess)
@@ -765,28 +771,39 @@ class ServerPtyMixin:
     def _put_kbd(msg: dict, pane: Pane) -> None:
         """layout 의 패널(또는 팝업) 항목에 `kbd` 칸을 싣는다 — **0 이면 칸 자체가 없다**(옛 서버와
         바이트 동일 · 옛 클라는 모르는 칸을 무시). 보낸 값을 `_kbd_sent` 에 적어 `_kbd_changed` 가
-        같은 값으로 거듭 방송하지 않게 한다."""
+        같은 값으로 거듭 방송하지 않게 한다.
+
+        `mok` 칸(pytmux-893)도 같은 규칙이다 — xterm modifyOtherKeys 유효 레벨(지금은 2 만)이고 0 이면
+        칸이 없다. 옛 클라는 그 칸을 몰라 레거시 바이트를 보낸다(앱은 modifyOtherKeys 를 켰다고 알지만
+        레거시 바이트도 그대로 읽는다 — 키가 덜 구별될 뿐 깨지지 않는다)."""
         flags = getattr(pane, "kbd_flags", 0)
+        mok = getattr(pane, "mok", 0)
         pane._kbd_sent = flags
+        pane._mok_sent = mok
         if flags:
             msg["kbd"] = flags
+        if mok:
+            msg["mok"] = mok
 
     def _sweep_stale_kbd(self) -> None:
         """2초 주기 루프(`_autorename_loop`)가 부른다 — 플래그가 켜진 패널(팝업 포함)만 본다."""
         for pane in self._all_panes():
-            if getattr(pane, "kbd_flags", 0):
+            if getattr(pane, "kbd_flags", 0) or getattr(pane, "mok", 0):
                 self._reap_stale_kbd(pane)
         for sess in self.sessions.values():
             popup = getattr(sess, "popup", None)
             pane = popup.get("pane") if popup else None
-            if pane is not None and getattr(pane, "kbd_flags", 0):
+            if pane is not None and (getattr(pane, "kbd_flags", 0) or getattr(pane, "mok", 0)):
                 self._reap_stale_kbd(pane)
 
     def _reap_stale_kbd(self, pane: Pane) -> bool:
-        """stale 이면 두 스택을 비우고 layout 을 다시 보낸다(다음 키부터 레거시). 회수했으면 True."""
-        if pane is None or not getattr(pane, "kbd_flags", 0) or not self._kbd_stale(pane):
+        """stale 이면 두 스택과 modifyOtherKeys 를 비우고 layout 을 다시 보낸다(다음 키부터 레거시).
+        회수했으면 True."""
+        if pane is None or not (getattr(pane, "kbd_flags", 0) or getattr(pane, "mok", 0)) \
+                or not self._kbd_stale(pane):
             return False
         pane.kbd_main, pane.kbd_alt = [], []
+        pane.mok = 0
         pane._kbd_owner_pgid = 0
         self._kbd_changed(pane)
         return True
