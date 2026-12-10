@@ -210,3 +210,25 @@ async def test_snapshot_roundtrip_and_alt_restore():
     s = _pane()
     s.import_state(d)
     assert s.kbd_main == [1, 99 & 31]
+
+
+# ── 질의 모양은 엄격하다 — 답이 다시 질의가 되는 고리(pytmux-893 3회차) ─────────────────────────
+# 실측(Windows · 번들 호스트 · 답을 연 사본): 앱이 `?u` 를 묻고 안 읽고 끝나 답 `ESC[?0u` 가 cmd 줄에
+# 박히면, cmd 가 오류문에 그 원시 ESC 를 다시 찍고 → 파서가 그것을 질의로 읽어 또 답했다. 플랫폼과
+# 무관한 성질이라 REPLY_TO_CHILD=True 로 잰다.
+async def test_reply_shapes_are_not_queries_so_replies_do_not_loop():
+    with harness.patched(model, REPLY_TO_CHILD=True):
+        p = _pane()
+        p.feed(b"\x1b[>5u\x1b[>4;2m")
+        assert _ask(p) == b"\x1b[?5u" and _ask_mok(p) == b"\x1b[>4;2m"   # 정상 질의(대조군)
+        for echoed in (b"\x1b[?0u", b"\x1b[?5u", b"\x1b[?1;2u", b"\x1b[?4;2m", b"\x1b[?4;0m"):
+            p.pty.written = b""
+            p.feed(echoed)
+            assert p.pty.written == b"", (echoed, p.pty.written)
+        # 고리 재현: 답을 그대로 다시 먹인다(cmd 오류문이 하는 일) — 두 번째 답이 없어야 한다.
+        reply = _ask(p) + _ask_mok(p)
+        p.pty.written = b""
+        p.feed(b"'" + reply + b"echo' is not recognized\r\n")
+        assert p.pty.written == b"", p.pty.written
+        assert p.kbd_flags == 5 and p.mok == 2, "답 모양이 상태를 건드렸다"
+        assert "?" not in "".join(p.screen.display), "답 모양이 글자로 샜다"

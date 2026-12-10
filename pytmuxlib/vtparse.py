@@ -668,7 +668,9 @@ class VTTokenizer:
                     args = [min(int(p or 0), 9999) for p in raw.split(";")] if raw else []
                 except ValueError:
                     return   # 콜론 등 비정상 파라미터 — 통째로 버린다
-                if args:
+                # ⛔ 질의는 `CSI ? Pp m` **한 모양뿐**이다(pytmux-893 3회차) — 인자가 둘 이상이면
+                #   스펙 밖이라 답하지 않는다(아래 kitty `?u` 와 같은 엄격함).
+                if args and (priv == ">" or len(args) == 1):
                     hook("modkeys" if priv == ">" else "modkeys_query", args)
             return
         if priv in ("<", ">", "=", "?") and final == "u":
@@ -680,6 +682,13 @@ class VTTokenizer:
                     args = [min(int(p or 0), 9999) for p in raw.split(";")] if raw else []
                 except ValueError:
                     return   # 콜론 등 비정상 파라미터 — 통째로 버린다(글자로 새지 않게)
+                # ⛔ 질의는 **인자 없는** `CSI ? u` 뿐이다(pytmux-893 3회차). `CSI ? N u` 는 **답의
+                #   모양**이다 — 종전에는 그것도 질의로 읽어 다시 답했다. 실측(Windows · 번들 호스트):
+                #   앱이 묻고 안 읽은 채 끝나 답 `ESC[?0u` 가 cmd 줄에 박히면, cmd 가 오류문
+                #   «'\x1b[?0u…' is not recognized» 에 원시 ESC 를 그대로 찍고 → 우리가 그것을 질의로
+                #   읽어 또 답하고 → 다음 프롬프트에 또 박혔다(오류가 날 때마다 되풀이). 답 모양은 버린다.
+                if priv == "?" and args:
+                    return
                 hook({">": "push", "<": "pop", "=": "set", "?": "query"}[priv], args)
             return
 
