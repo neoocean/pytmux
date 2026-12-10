@@ -435,6 +435,18 @@ static SCREENS: &[Item] = &[
     i("_SettingInputScreen", Done, "설정 값 입력 - 같은 Prompt 화면(prefix·default-path)"),
 ];
 
+/// 평소 모드의 **키 반응**을 새로 만드는 기능(pytmux-872 · 한/영 자동 전환 시나리오 §11.6 ⑥).
+///
+/// 화면도 명령 이름도 아닌 표면이다 — 같은 스페이스·Backspace 가 조건부로 다르게 군다. 그래서 위 다섯
+/// 표 어디에도 줄이 없고, 줄이 없으면 「GUI 에도 있나」를 아무도 안 센다. 모집단은 정본 앱을 눌러 뽑은
+/// 답지(`fixtures/ime_autoswitch_contract.json` 의 `reactions`)이고, `Done` 의 근거는 그 답지를 두 클라에
+/// 눌러 맞대는 자들이다(`interaction.rs` · `gui` 의 `session_view_autoswitch_contract_tests`).
+static KEY_REACTIONS: &[Item] = &[i(
+    "ime-autoswitch",
+    Done,
+    "평소 모드 스페이스 = 낱말 판정 → `ime-fix` · 직후 Backspace = 되돌리기 — 프리픽스·복사·esc·판에서는 안 타고      패널 전환·놓친 키가 버퍼를 비운다(정본 답지 26 시나리오 × 켬/끔을 GUI 가 단계마다 같게 낸다 · pytmux-872).      교정 뒤 OS 입력기 전환은 아직 두 클라 다 없다(M3 · pytmux-870)",
+)];
+
 /// 표들의 이름과 알맹이 — 점수·분류·설명 검사가 **같은 목록**을 돈다.
 ///
 /// 종전에는 테스트마다 다섯 줄을 다시 적었다. 표를 하나 더 만들면 어느 검사에는 넣고
@@ -445,10 +457,11 @@ static TABLES: &[(&str, &[Item])] = &[
     ("esc_keys", ESC_KEYS),
     ("settings", SETTINGS),
     ("screens", SCREENS),
+    ("key_reactions", KEY_REACTIONS),
 ];
 
 /// 알맹이만(이름 없이) 도는 자리용.
-static TABLES_ONLY: &[&[Item]] = &[COMMANDS, PREFIX_KEYS, ESC_KEYS, SETTINGS, SCREENS];
+static TABLES_ONLY: &[&[Item]] = &[COMMANDS, PREFIX_KEYS, ESC_KEYS, SETTINGS, SCREENS, KEY_REACTIONS];
 
 /// 지금 점수. **양방향 래칫**이라 늘어도 줄어도 여기를 고쳐야 한다(모듈 문서 규칙 2).
 ///
@@ -486,6 +499,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     ("settings", 47, 0),
     // 18 → 17: `PluginManagerScreen` 을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
     ("screens", 17, 0),
+    // 0 → 1: 한/영 자동 전환의 스페이스·Backspace 반응(pytmux-872 · 정본 답지와 GUI 를 단계마다 맞댄다).
+    ("key_reactions", 1, 0),
 ];
 
 // ══ 재서 채우는 축 둘 — 모집단이 **픽스처 전수**다(pytmux-455) ═════════════════
@@ -695,6 +710,14 @@ fn every_surface_is_classified() {
     check_set("esc_keys", ESC_KEYS, fx.esc_keys.keys().cloned());
     check_set("settings", SETTINGS, fx.settings.keys().cloned());
     check_set("screens", SCREENS, fx.screens.iter().cloned());
+    check_set("key_reactions", KEY_REACTIONS, key_reactions().into_iter());
+}
+
+/// 평소 모드의 키 반응을 새로 만드는 정본 기능 — 정본 앱을 눌러 뽑은 답지에서 읽는다(pytmux-872).
+fn key_reactions() -> Vec<String> {
+    let v: serde_json::Value = serde_json::from_str(include_str!("fixtures/ime_autoswitch_contract.json"))
+        .expect("ime_autoswitch_contract.json — scripts/gen_ime_autoswitch.py 로 다시 뽑을 것");
+    v["reactions"].as_array().expect("reactions").iter().map(|x| x.as_str().unwrap().to_owned()).collect()
 }
 
 #[test]

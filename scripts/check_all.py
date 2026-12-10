@@ -344,6 +344,15 @@ def steps():
             needs=lambda: None if have_cargo else "cargo 를 못 찾았다(PATH·~/.cargo/bin 둘 다)",
         ),
         Step(
+            # 위 스텝의 GUI 절반(pytmux-872) — 뷰는 `gui` 이진 안이라 proto 시험에서 안 보인다.
+            "상호작용 계약(GUI · 한/영 자동 전환)",
+            ["cargo", "test", "-p", "gui", "--bin", "pytmux-gui", "autoswitch_contract"], CLIENT,
+            "정본 on_key 를 눌러 뽑은 답지를 GUI 에 그대로 눌러 단계마다 같은 것을 내나(되돌리기 창의"
+            " 제 것 아닌 키 · 꺼짐 = 무변화 · 모드별 무반응 · 포커스 이동)",
+            check=cargo_verdict,
+            needs=lambda: None if have_cargo else "cargo 를 못 찾았다(PATH·~/.cargo/bin 둘 다)",
+        ),
+        Step(
             "화면 키 적합성",
             ["cargo", "test", "-p", "proto", "--test", "screen_key_conformance"], CLIENT,
             "정본 화면의 on_key 를 AST 로 읽어 그 키를 실제로 눌러 대조한다(pytmux-454 —"

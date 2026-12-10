@@ -13,8 +13,42 @@ KS X 1001 음절 집합은 여기서 **계산해** 답지에 싣는다(`autoswit
 euc_kr). Rust 는 같은 집합의 파생 사본(`pytmuxlib/ime/data/ksx1001_hangul.txt`)을 읽고, 그것이
 이 계산과 같은지를 대조 시험이 잰다.
 
-사용: python3 scripts/gen_ime_autoswitch.py [--out 경로]
-출력: crates/proto/tests/fixtures/ime_autoswitch.json
+# 상호작용 계약 답지(pytmux-872) — 같은 생성기의 둘째 출력
+
+정본 클라의 `on_key` 를 실제로 눌러 뽑는 답지를 **이 생성기가 함께** 쓴다(`--contract-out`). 따로 생성기를
+두지 않은 까닭: 생성기의 정본 의존 수는 래칫이다(`tests/test_spec_generator_ratchet.py` · 올리지 않는다) —
+같은 기능의 답지는 이미 정본에 기대는 이 한 자리에서 뽑는다.
+
+## 왜 따로 재나
+
+위 `tracker` 칸은 **상태 기계**(`autoswitch.Tracker`)의 사건 열 → 출력 열이다. 그 자는 「스페이스가 오면
+무엇을 판정하나」는 재지만 **그 스페이스가 상태 기계까지 오나**는 안 잰다 — 프리픽스 대기 · 복사 모드 ·
+esc(명령) 모드 · 판(명령줄·메뉴)이 키를 먼저 먹고, 패널 전환이 버퍼를 비우는 것은 전부 상태 기계
+**바깥**(정본 `clientio.on_key` 의 if 사슬 · `ime/autoswitch_client` 의 키 번호 · 활성 패널 대조)의 일이다.
+시나리오 §11.6 의 계약 항목 ①~④ 가 그 자리를 잰다.
+
+## 어떻게 뽑나 (서버·Textual 실행 없이)
+
+정본 앱을 `build_client_app(...)` 으로 **짓기만** 하고(`gen_setting_effects.py` 와 같은 길 · 스크래치
+`PYTMUX_HOME` · 빈 `PYTMUX_CONFIG` · 짓기 전에 `ipc.default_state_dir()` 가 스크래치 안인지 확인), 키마다
+**정본 `on_key` 를 그대로 부른다**. 바꿔 끼우는 것은 밖으로 나가는 두 문(`send_input` · `send_cmd` → 기록) ·
+그리기 두 문(`_composite` · `call_after_refresh` → 아무것도 안 함) · Textual 의 화면 스택(앱을 안 띄웠으니
+`push_screen` 은 가짜 스택에 쌓는다 — 정본 `_RenderMixin.push_screen` 의 덮어쓰기는 **그대로 돈다**)뿐이다.
+ESC 오토리핏 창은 키마다 비운다(사람이 하나씩 누른 키 — GUI 시험도 시계를 안 세운 시험은 디바운스를 안 잰다).
+
+시나리오마다 세 벌을 뽑는다:
+
+- `on`  — `ime-autoswitch on` · 서버가 `ime-fix` 를 안다.
+- `off` — `ime-autoswitch off`.
+- `absent` — 기능이 **없는** 정본(`clientfeatures.autoswitch_key` 를 «안 먹었다»로 갈아 끼움). 불변식
+  I5(꺼짐 = 기능이 없을 때와 바이트 단위로 같다)를 정본 위에서 재는 대조군이다.
+
+⚠ 손으로 적는 것은 **입력**(시나리오의 키 열)과 **주장**(`claim` — 그 시나리오가 계약의 어느 줄을
+재나)뿐이다. 출력은 전부 정본이 낸다. 주장이 정본 출력과 맞나는 `proto/tests/interaction.rs` 가 재고,
+GUI 가 같은 출력을 내나는 `gui/src/session_view_autoswitch_contract_tests.rs` 가 잰다.
+
+사용: python3 scripts/gen_ime_autoswitch.py [--out 경로] [--contract-out 경로]
+출력: crates/proto/tests/fixtures/ime_autoswitch.json · crates/proto/tests/fixtures/ime_autoswitch_contract.json
 """
 import argparse
 import importlib
@@ -22,6 +56,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PYTMUX = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -286,16 +321,242 @@ def build():
     }
 
 
+# ══ 상호작용 계약 답지(pytmux-872) — 정본 `clientio.on_key` 를 실제로 누른다 ══════════════════════════
+
+# 키 이름 → (정본 이벤트 key, character, GUI 키). GUI 키는 `{"key": 이름, "ch": 글자?, 수식…}` —
+# Rust 시험이 `base::keys::Key` 로 편다. 정본 이벤트는 Textual 표기다(실제 단말이 주는 이름).
+CONTRACT_KEYS = {
+    "space": ("space", " ", {"key": "char", "ch": " "}),
+    "backspace": ("backspace", "\x7f", {"key": "backspace"}),
+    "a": ("a", "a", {"key": "char", "ch": "a"}),
+    "가": ("가", "가", {"key": "char", "ch": "가"}),
+    "left": ("left", None, {"key": "left"}),
+    "up": ("up", None, {"key": "up"}),
+    "home": ("home", None, {"key": "home"}),
+    "enter": ("enter", "\r", {"key": "enter"}),
+    "tab": ("tab", "\t", {"key": "tab"}),
+    "escape": ("escape", "\x1b", {"key": "escape"}),
+    "delete": ("delete", None, {"key": "delete"}),
+    "f5": ("f5", None, {"key": "f5"}),
+    "f10": ("f10", None, {"key": "f10"}),
+    "f12": ("f12", None, {"key": "f12"}),
+    "ctrl+c": ("ctrl+c", "\x03", {"key": "char", "ch": "c", "ctrl": True}),
+    "alt+b": ("alt+b", None, {"key": "char", "ch": "b", "alt": True}),
+    "ctrl+backspace": ("ctrl+backspace", None, {"key": "backspace", "ctrl": True}),
+    "ctrl+b": ("ctrl+b", "\x02", {"key": "char", "ch": "b", "ctrl": True}),
+    "[": ("left_square_bracket", "[", {"key": "char", "ch": "["}),
+    "q": ("q", "q", {"key": "char", "ch": "q"}),
+    "o": ("o", "o", {"key": "char", "ch": "o"}),
+}
+for _c in "dkssud":
+    CONTRACT_KEYS.setdefault(_c, (_c, _c, {"key": "char", "ch": _c}))
+
+CONTRACT_WORD = [("key", c) for c in "dkssud"]          # 영문 자판으로 친 「안녕」 — 스페이스면 교정 감이다
+
+
+def _ck(*names):
+    return [("key", n) for n in names]
+
+
+#: 되돌리기 창 안에서 누를 «제 것 아닌 키»(계약 ① · `interaction.rs` 의 `UNDO_STRAYS` 와 같은 격자).
+CONTRACT_UNDO_STRAYS = ["a", "가", "space", "left", "up", "home", "enter", "tab", "escape", "delete", "f5",
+               "ctrl+c", "alt+b", "ctrl+backspace"]
+
+# (이름, 무리, 주장, 단계). 단계 = ("key", 이름) · ("key_closes", 이름 — 떠 있는 판을 닫는 키) ·
+# ("focus", 패널). 주장은 `interaction.rs` 가 정본 출력 위에서 재는 계약 줄이다:
+#   fix=N        — `on` 이 교정(`ime-fix`)을 정확히 N 번 낸다(그 뒤의 키는 평소대로)
+#   undo         — `on` 의 둘째 교정이 되돌리기다(fallback = Backspace 바이트)
+#   no_ride      — `on` 이 `off` 와 **통째로** 같다(그 모드에서는 기능을 안 탄다 · 교정 0)
+#   measured     — 주장 없이 정본 출력만 싣는다(GUI 는 그래도 같아야 한다)
+CONTRACT_SCENARIOS = [
+    # ── 대조군 — 이것이 없으면 아래 「안 탄다」가 공허하다(버퍼가 원래 안 쌓였을 수도 있다)
+    ("control-fix", "control", "fix=1", CONTRACT_WORD + _ck("space")),
+    ("control-undo", "control", "undo", CONTRACT_WORD + _ck("space", "backspace")),
+] + [
+    # ── ① 되돌리기 창의 제 것 아닌 키: 평소대로 가고 창을 닫는다 → 다음 Backspace 는 평소대로
+    (f"undo-stray:{s}", "undo-stray", "fix=1", CONTRACT_WORD + _ck("space", s, "backspace"))
+    for s in CONTRACT_UNDO_STRAYS
+] + [
+    # ── ③ 모드별 무반응 — 그 모드의 반응은 꺼진 것과 같고, 모드를 나온 뒤 첫 스페이스는 평소 스페이스다
+    ("mode:prefix-pending", "mode", "no_ride", CONTRACT_WORD + _ck("ctrl+b", "space", "space")),
+    ("mode:copy", "mode", "no_ride", CONTRACT_WORD + _ck("ctrl+b", "[", "space", "q", "space")),
+    ("mode:esc", "mode", "no_ride", CONTRACT_WORD + _ck("escape", "space", "space")),
+    ("mode:command-line", "mode", "no_ride",
+     CONTRACT_WORD + _ck("f12", "space") + [("key_closes", "escape")] + _ck("space")),
+    ("mode:menu-screen", "mode", "no_ride", CONTRACT_WORD + _ck("f10") + [("key_closes", "escape")] + _ck("space")),
+    # 되돌리기 창이 열린 채 프리픽스 — 프리픽스가 먹은 키 뒤의 Backspace 는 되돌리기가 아니다
+    ("mode:prefix-in-undo-window", "mode", "fix=1", CONTRACT_WORD + _ck("space", "ctrl+b", "space", "backspace")),
+    # ── ④ 포커스 이동이 버퍼를 비운다 — 패널 전환 뒤 첫 스페이스는 `유지`
+    ("focus:server-moves", "focus", "fix=0", CONTRACT_WORD + [("focus", 2)] + _ck("space")),
+    ("focus:prefix-o", "focus", "fix=0", CONTRACT_WORD + _ck("ctrl+b", "o") + [("focus", 2)] + _ck("space")),
+    ("focus:in-undo-window", "focus", "fix=1", CONTRACT_WORD + _ck("space") + [("focus", 2)] + _ck("backspace")),
+    # 갔다가 키 없이 돌아왔다 — 정본은 «다음 키에서» 패널을 대조하므로 버퍼가 산다(그 낱말은 여전히
+    # 패널 1 의 입력줄에 있다). 주장 없이 정본 출력만 싣는다.
+    ("focus:away-and-back", "focus", "measured", CONTRACT_WORD + [("focus", 2), ("focus", 1)] + _ck("space")),
+]
+
+CONTRACT_PANES = [{"id": 1}, {"id": 2}]
+
+
+def _contract_item(rec):
+    kind = rec[0]
+    if kind == "in":
+        return {"input": list(rec[1])}
+    action, kw = rec[1], rec[2]
+    if action == "ime-fix":
+        fix = {"pane": kw.get("pane"), "expect": kw["expect"], "replace": kw["replace"],
+               "then": kw["then"], "fallback": kw.get("fallback")}
+        return {"fix": fix}
+    return {"cmd": action}
+
+
+def _contract_merge(items):
+    """한 단계 안의 이어진 패널 입력은 한 덩어리로 — 두 클라가 바이트를 몇 조각으로 보내는지는 계약 밖이다."""
+    out = []
+    for it in items:
+        if "input" in it and out and "input" in out[-1]:
+            out[-1]["input"].extend(it["input"])
+        else:
+            out.append(it)
+    return out
+
+
+def _contract_run(build_app, Key, C, clientfeatures, steps, mode):
+    """시나리오 하나를 정본 앱 한 벌에 돌린다 — 단계마다 나간 것."""
+    app = build_app()
+    sent = []
+    app.send_input = lambda d: sent.append(("in", bytes(d)))
+    app.send_cmd = lambda action, **kw: sent.append(("cmd", action, kw))
+    app.display_message = lambda *a, **kw: None
+    # 그리기만 하는 두 문 — 키의 길(모드·판·버퍼)과 무관하고, 안 띄운 앱에는 그릴 화면이 없다.
+    app._composite = lambda *a, **kw: None
+    app.call_after_refresh = lambda *a, **kw: None
+    app.layout = {"active": 1, "panes": [dict(p) for p in CONTRACT_PANES], "popup": None}
+    app.server_knows = lambda name: True
+    absent = mode == "absent"
+    C.set_mode(app, "off" if absent else mode)
+    real_key = clientfeatures.autoswitch_key
+    if absent:
+        clientfeatures.autoswitch_key = lambda *_a, **_k: False
+    rows = []
+    try:
+        for kind, val in steps:
+            del sent[:]
+            if kind == "focus":
+                app.layout = dict(app.layout, active=val)
+            else:
+                name, ch, _gui = CONTRACT_KEYS[val]
+                app._last_esc_ts = -1e9            # 사람이 하나씩 누른 키(오토리핏 창 밖)
+                app.on_key(Key(name, ch))
+                if kind == "key_closes":
+                    stack = app._contract_stack
+                    if len(stack) < 2:
+                        sys.exit(f"{val}: 닫을 판이 없다 — 시나리오가 틀렸다")
+                    stack.pop()
+            rows.append(_contract_merge([_contract_item(r) for r in sent]))
+    finally:
+        clientfeatures.autoswitch_key = real_key
+    return rows
+
+
+def contract_collect(root):
+    scratch = tempfile.mkdtemp(prefix="pytmux-ime-contract-")
+    cfg_path = os.path.join(scratch, "config")
+    open(cfg_path, "w").close()
+    # ⛔ 이 상자의 진짜 상태·설정을 읽지도 쓰지도 않는다 — import 전에 세운다(루트 CLAUDE.md ⛔).
+    os.environ["PYTMUX_HOME"] = scratch
+    os.environ["PYTMUX_CONFIG"] = cfg_path
+    os.environ.pop("NO_COLOR", None)
+    for var in ("LANG", "LC_ALL", "LC_MESSAGES"):
+        os.environ[var] = "C"
+    sys.path.insert(0, root)
+    from pytmuxlib import ipc
+    state = os.path.abspath(ipc.default_state_dir())
+    if not state.startswith(os.path.abspath(scratch)):
+        sys.exit(f"상태 디렉터리가 스크래치 밖이다({state}) — 안 짓는다")
+    from textual.app import App
+    from textual.events import Key
+    from pytmuxlib import clientfeatures, keymap
+    from pytmuxlib.client import build_client_app
+    from pytmuxlib.ime import autoswitch_client as C
+    from pytmuxlib.tooltable import TOOL_COMMANDS
+
+    # 앱을 띄우지 않았으니 Textual 의 화면 스택은 가짜다. 정본의 `push_screen` 덮어쓰기
+    # (`_RenderMixin` — 판이 열리면 낱말 버퍼를 비운다)는 그대로 돌고, 그 아래 Textual 몫만 쌓는다.
+    def _stack(self):
+        st = self.__dict__.get("_contract_stack")
+        if st is None:
+            st = self.__dict__["_contract_stack"] = ["base"]
+        return st
+
+    App.screen_stack = property(_stack)
+    App.push_screen = lambda self, screen, *a, **kw: _stack(self).append(screen)
+
+    def build_app():
+        return build_client_app(os.path.join(scratch, "x.sock"), keymap.load_config(cfg_path))
+
+    rows = []
+    for name, group, claim, steps in CONTRACT_SCENARIOS:
+        outs = {mode: _contract_run(build_app, Key, C, clientfeatures, steps, mode)
+                for mode in ("on", "off", "absent")}
+        rows.append({
+            "name": name, "group": group, "claim": claim,
+            "steps": [{"kind": kind, "key": val} if kind != "focus" else {"kind": kind, "pane": val}
+                      for kind, val in steps],
+            "on": outs["on"], "off": outs["off"], "absent": outs["absent"],
+        })
+    names = [t[0] for t in TOOL_COMMANDS]
+    if "ime-autoswitch" not in names:
+        sys.exit("정본 도구 표에 `ime-autoswitch` 가 없다 — 표면이 사라졌으면 이 답지와 계약을 걷을 것")
+    keys = {n: {"event": [ev, ch], "gui": gui} for n, (ev, ch, gui) in sorted(CONTRACT_KEYS.items())}
+    return {"reactions": ["ime-autoswitch"], "keys": keys, "undo_strays": CONTRACT_UNDO_STRAYS,
+            "layout_panes": [p["id"] for p in CONTRACT_PANES], "scenarios": rows}
+
+
+def write_contract(path):
+    data = contract_collect(PYTMUX)
+    fixes = sum(1 for r in data["scenarios"] for st in r["on"] for it in st if "fix" in it)
+    if not fixes:
+        sys.exit("어느 시나리오도 교정을 안 냈다 — 정본을 헛돌렸다(대조군이 공허하다)")
+    payload = {
+        "_comment": "python3 scripts/gen_ime_autoswitch.py 로 생성(pytmux-872 · 계약 몫). 출처 = 빈 설정으로 "
+                    "지은 정본 앱의 clientio.on_key 를 키마다 그대로 부른 값(send_input · send_cmd 기록).",
+        **data,
+    }
+    with open(path, "w", encoding="utf-8") as fp:
+        fp.write("{\n")
+        items = list(payload.items())
+        for i, (key, val) in enumerate(items):
+            sep = "," if i + 1 < len(items) else ""
+            if key == "scenarios":
+                fp.write(' "scenarios": [\n')
+                fp.write(",\n".join("  " + json.dumps(r, ensure_ascii=False, sort_keys=True,
+                                                       separators=(",", ":")) for r in val))
+                fp.write("\n ]" + sep + "\n")
+            else:
+                fp.write(f" {json.dumps(key)}: "
+                         + json.dumps(val, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                         + sep + "\n")
+        fp.write("}\n")
+    print(f"wrote {path} — 시나리오 {len(data['scenarios'])}개 · 교정 {fixes}건")
+
+
 def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    fixtures = os.path.join(HERE, "..", "crates", "proto", "tests", "fixtures")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=os.path.join(
-        HERE, "..", "crates", "proto", "tests", "fixtures", "ime_autoswitch.json"))
+    ap.add_argument("--out", default=os.path.join(fixtures, "ime_autoswitch.json"))
+    ap.add_argument("--contract-out", default=os.path.join(fixtures, "ime_autoswitch_contract.json"))
     args = ap.parse_args(argv)
     out = build()
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1, sort_keys=True)
         f.write("\n")
     print(f"wrote {args.out}")
+    # 계약 몫은 **맨 뒤**다 — 이 프로세스의 환경(스크래치 PYTMUX_HOME · 빈 설정)과 Textual 화면 스택을
+    # 고쳐 놓으므로 위 순수 답지를 뽑은 다음에 돈다.
+    write_contract(args.contract_out)
 
 
 if __name__ == "__main__":

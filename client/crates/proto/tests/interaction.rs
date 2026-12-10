@@ -694,6 +694,140 @@ fn with_autoswitch_off_every_key_passes_through_unchanged() {
     }
 }
 
+// ── 한/영 자동 전환 — 상태 기계 **바깥**의 계약(pytmux-872 · 시나리오 §11.6 ①~⑤) ─────────────────────
+//
+// 위 둘은 상태 기계(`Tracker`)만 잰다. 그런데 스페이스가 상태 기계까지 **오나**는 그 바깥의 일이다 —
+// 프리픽스 대기 · 복사 모드 · esc 모드 · 판(명령줄 · 메뉴)이 키를 먼저 먹고, 패널 전환이 버퍼를 비운다.
+// 그 자리는 정본 `clientio.on_key` 의 if 사슬과 `ime/autoswitch_client` 의 키 번호 · 패널 대조다.
+//
+// ⑤ **정본 측정**: 답지 `fixtures/ime_autoswitch_contract.json` 은 정본 앱을 짓고 그 `on_key` 를 키마다
+// 그대로 불러 뽑았다(`scripts/gen_ime_autoswitch.py` — `gen_screen_keys.py` 처럼 정본이 낸 것을
+// 싣는다). 손으로 적은 것은 키 열과 **주장**뿐이다. 여기서는 그 주장이 정본 출력 위에서 서는지를 잰다
+// (서지 않으면 정본이 계약을 어긴 것이다 — GUI 를 맞추기 전에 사람에게 보고할 자리).
+//
+// GUI 절반은 이 크레이트에서 안 보인다(뷰는 `gui` 이진 안이다) — 같은 답지를 진짜 `SessionView` 에 눌러
+// 단계마다 나간 것을 정본과 맞대는 자는 `gui/src/session_view_autoswitch_contract_tests.rs` 이고, 합본
+// 게이트의 「상호작용 계약(GUI · 한/영 자동 전환)」 스텝이 돌린다. 둘이 합쳐야 한 계약이다.
+
+fn autoswitch_contract_sheet() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/ime_autoswitch_contract.json"))
+        .expect("ime_autoswitch_contract.json 을 못 읽는다 — python3 scripts/gen_ime_autoswitch.py")
+}
+
+/// 단계 출력 열에서 교정(`ime-fix`)만.
+fn autoswitch_fixes(rows: &serde_json::Value) -> Vec<&serde_json::Value> {
+    rows.as_array()
+        .expect("출력 열")
+        .iter()
+        .flat_map(|step| step.as_array().expect("단계").iter())
+        .filter_map(|item| item.get("fix"))
+        .collect()
+}
+
+/// 답지의 키 이름 → `(Key, Mods)` — `UNDO_STRAYS` 와 답지의 격자가 같은지 견줄 때 쓴다.
+fn autoswitch_sheet_key(spec: &serde_json::Value) -> (Key, Mods) {
+    let flag = |k: &str| spec[k].as_bool().unwrap_or(false);
+    let mods = Mods { ctrl: flag("ctrl"), alt: flag("alt") };
+    let key = match spec["key"].as_str().expect("key") {
+        "char" => Key::Char(spec["ch"].as_str().and_then(|s| s.chars().next()).expect("ch")),
+        "backspace" => Key::Backspace,
+        "left" => Key::Left,
+        "up" => Key::Up,
+        "home" => Key::Home,
+        "enter" => Key::Enter,
+        "tab" => Key::Tab,
+        "escape" => Key::Escape,
+        "delete" => Key::Delete,
+        f if f.starts_with('f') && f[1..].parse::<u8>().is_ok() => Key::Function(f[1..].parse().unwrap()),
+        other => panic!("답지의 키 {other:?} 를 못 편다"),
+    };
+    (key, mods)
+}
+
+#[test]
+fn the_autoswitch_contract_sheet_covers_every_clause() {
+    // 「못 쟀다」 금지 — 계약 ①~④ 가 답지에 전부 있어야 한다. 빠지면 GUI 쪽 자도 그 줄을 안 잰다.
+    let sheet = autoswitch_contract_sheet();
+    let scenarios = sheet["scenarios"].as_array().expect("scenarios");
+    let names: Vec<&str> = scenarios.iter().map(|s| s["name"].as_str().unwrap()).collect();
+    for must in [
+        "control-fix",
+        "control-undo",
+        "mode:prefix-pending",
+        "mode:copy",
+        "mode:esc",
+        "mode:command-line",
+        "mode:menu-screen",
+        "mode:prefix-in-undo-window",
+        "focus:server-moves",
+        "focus:prefix-o",
+        "focus:in-undo-window",
+    ] {
+        assert!(names.contains(&must), "답지에 계약 줄 {must:?} 이 없다 — 생성기가 그 시나리오를 잃었다");
+    }
+    // ① 의 격자는 위 상태 기계 자(`UNDO_STRAYS`)와 **같은 격자**다 — 두 자가 다른 키를 재면 그 차이는
+    // 아무도 안 잰다.
+    let strays: Vec<(Key, Mods)> = sheet["undo_strays"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| autoswitch_sheet_key(&sheet["keys"][n.as_str().unwrap()]["gui"]))
+        .collect();
+    assert_eq!(strays, UNDO_STRAYS, "답지의 되돌리기 격자와 `UNDO_STRAYS` 가 갈렸다");
+    for n in sheet["undo_strays"].as_array().unwrap() {
+        let want = format!("undo-stray:{}", n.as_str().unwrap());
+        assert!(names.contains(&want.as_str()), "되돌리기 격자의 {want} 시나리오가 없다");
+    }
+}
+
+#[test]
+fn the_autoswitch_contract_holds_on_the_canonical_client() {
+    // 정본이 낸 출력 위에서 주장을 잰다. 여기가 빨강이면 **GUI 가 아니라 정본**이 계약을 어긴 것이다.
+    let sheet = autoswitch_contract_sheet();
+    let bs = String::from_utf8(base::keys::encode_kbd(Key::Backspace, Mods::NONE, 0).unwrap()).unwrap();
+    let mut wrong = Vec::new();
+    for sc in sheet["scenarios"].as_array().unwrap() {
+        let name = sc["name"].as_str().unwrap();
+        let on = autoswitch_fixes(&sc["on"]);
+        // ② 꺼짐 = 무변화(I5) — 정본의 `off` 가 기능이 **없는** 정본(`absent`)과 단계마다 같고 교정이 없다.
+        if sc["off"] != sc["absent"] {
+            wrong.push(format!("{name}: 꺼짐이 기능 없음과 다르다(I5)"));
+        }
+        if !autoswitch_fixes(&sc["off"]).is_empty() {
+            wrong.push(format!("{name}: 꺼져 있는데 교정이 나갔다"));
+        }
+        let claim = sc["claim"].as_str().unwrap();
+        match claim {
+            // ③ 모드별 무반응 — 그 모드의 반응은 꺼진 것과 통째로 같다(모드를 나온 뒤 첫 스페이스까지).
+            "no_ride" => {
+                if sc["on"] != sc["off"] {
+                    wrong.push(format!("{name}: 모드 안에서 기능을 탔다(켬 ≠ 끔)"));
+                }
+            }
+            // 대조군 · ① 되돌리기 창 · ④ 포커스 — 교정 수가 정확히 N 이다(그 뒤의 키는 평소대로).
+            c if c.starts_with("fix=") => {
+                let n: usize = c["fix=".len()..].parse().expect("fix=N");
+                if on.len() != n {
+                    wrong.push(format!("{name}: 교정 {}건(주장 {n}건) — {on:?}", on.len()));
+                }
+            }
+            "undo" => {
+                let undo_ok = on.len() == 2 && on[1]["fallback"].as_str() == Some(bs.as_str());
+                if !undo_ok {
+                    wrong.push(format!("{name}: 둘째 교정이 Backspace 를 fallback 으로 든 되돌리기가 아니다 {on:?}"));
+                }
+            }
+            "measured" => {}
+            other => wrong.push(format!("{name}: 모르는 주장 {other:?} — 주장 없는 줄은 「못 쟀다」다")),
+        }
+        // 대조군이 공허하지 않다 — 켜면 교정이 실제로 나간다(안 나가면 위 「안 탄다」는 아무것도 안 잰다).
+        if sc["group"] == "control" && on.is_empty() {
+            wrong.push(format!("{name}: 대조군이 교정을 안 냈다 — 답지가 공허하다"));
+        }
+    }
+    assert!(wrong.is_empty(), "정본이 한/영 자동 전환 계약을 어겼다:\n{}", wrong.join("\n"));
+}
+
 #[test]
 fn print_the_contract_score() {
     // 게이트가 아니라 **자**다(`parity.rs` 의 `print_the_score` 와 같은 자리).

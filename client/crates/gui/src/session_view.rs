@@ -17559,6 +17559,11 @@ mod alert_tests;
 #[path = "session_view_palette_tests.rs"]
 mod palette_tests;
 
+/// 한/영 자동 전환의 상호작용 계약 — 정본 `on_key` 를 눌러 뽑은 답지를 GUI 에 그대로 누른다(pytmux-872).
+#[cfg(test)]
+#[path = "session_view_autoswitch_contract_tests.rs"]
+mod autoswitch_contract_tests;
+
 /// 캔버스 한 조각의 **칸 폭을 못박되 글리프는 안 자르는** 상자(pytmux-270).
 ///
 /// # 무엇이 잘리고 있었나
