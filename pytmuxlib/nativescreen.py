@@ -60,21 +60,45 @@ class _CellsFor(dict):
         self.attrs = attrs
 
     def __missing__(self, ch: str):
+        global _CELL_COUNT
+        if _CELL_COUNT >= _CELL_BUDGET:
+            # 셀 총량 상한 — 펜이 그대로여도 펜마다 글자 종류가 늘면 여기서 걸린다.
+            # 이 `_CellsFor` 는 캐시에서 빠지지만 지금 그리는 구간은 그대로 쓴다.
+            _CELL_CACHE.clear()
+            _CELL_COUNT = 0
         cell = self[ch] = self.attrs._replace(data=ch)
+        _CELL_COUNT += 1
         return cell
 
 
 #: 속성 → `_CellsFor`. 값으로 찾으므로 SGR 이 같은 속성을 새 객체로 다시 만들어도 맞는다.
-#: 상한을 넘으면 통째로 비운다(색이 무척 많은 출력에서도 메모리가 자라지 않게).
+#: 프로세스 하나에 한 벌이다(모든 패널이 나눠 쓴다). 상한은 둘이고, 넘으면 통째로 비운다.
+#:
+#: ★ 펜 상한 4096(pytmux-920). 종전 512 는 트루컬러 빌드 로그(W2 · 펜 약 515종)에서 1 MB 마다
+#:   스무 번 넘게 통째로 비워져, 비울 때마다 글자 셀을 `_replace` 로 다시 만들었다. 4096 이면
+#:   그 출력이 한 번도 안 넘친다(실측 수치는 pytmux-920 코멘트).
+#: ★ 셀 총량 상한 `_CELL_BUDGET`. 이 캐시는 `_draw_ascii` 만 쓰므로 펜 하나에 셀이 많아야
+#:   인쇄 가능 ASCII 95개다. 펜 상한만 두면 최악이 4096 × 95 셀 ≈ 70 MB 다(CPython 3.13 ·
+#:   셀 `Char` 144 B · 95칸 dict 3.3 KB → 펜당 약 17 KB). 그래서 셀 수도 센다:
+#:   65536 셀 × (144 B + dict 칸 약 35 B) ≈ 12 MB → **최악 약 13 MB**(tracemalloc 실측
+#:   최고점 12.6 MB · 상한 없이 4096 펜이면 73 MB · 종전 512 펜 상한의 최악 9.4 MB).
+#:   트루컬러 W2 는 펜 514 · 셀 약 7200 개라 두 상한 어느 쪽에도 안 닿는다.
+#: 정책이 «통째로 비우기» 인 까닭: 적중 길이 `dict.get` 하나로 남는다(LRU 는 적중마다
+#:   `move_to_end` 를 더 낸다). 작업 집합이 상한보다 크면 어느 정책이든 거의 다 놓친다 —
+#:   그때 비우기의 값은 상한 번 삽입마다 한 번의 해제라 상각 O(1) 이다(pytmux-920 실측 표).
 _CELL_CACHE: dict = {}
-_CELL_CACHE_MAX = 512
+_CELL_CACHE_MAX = 4096
+_CELL_BUDGET = 65536
+_CELL_COUNT = 0
 
 
 def _cells_for(attrs) -> _CellsFor:
+    global _CELL_COUNT
     cells = _CELL_CACHE.get(attrs)
     if cells is None:
         if len(_CELL_CACHE) >= _CELL_CACHE_MAX:
             _CELL_CACHE.clear()
+            _CELL_COUNT = 0
         cells = _CELL_CACHE[attrs] = _CellsFor(attrs)
     return cells
 
