@@ -79,6 +79,11 @@ async def _setup():
     p = sess.active_window.active_pane
     reader, writer = await _attach(srv, sock)
     await _settle(reader)
+    # 조용해진 뒤 실제로 오는 첫 청크는 간격이 BURST_IDLE 를 넘어 serverpty 가 버스트 장부를 0 으로
+    # 되돌린다. 이 시험들은 `_ingest_slice` 를 바로 불러 그 도착 장부를 건너뛰므로 같은 상태를 손으로
+    # 세운다 — 안 세우면 셸 시작 출력이 «빠른 청크 셋»으로 끝난 호스트(번들 OpenConsole 이 핸드셰이크에
+    # 제때 답을 받은 경우 · pytmux-908)에서 패널이 버스트로 남아 킥 시험이 엉뚱하게 운다.
+    p._burst_run = 0
     return srv, task, sock, p, reader, writer
 
 

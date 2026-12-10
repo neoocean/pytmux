@@ -1154,7 +1154,11 @@ class Pane:
         ConPTY **입력** 파이프에 타이핑으로 들어가고, 자식 화면에 `^[[?6c` 캐럿표기로
         에코돼 그 자리 글자를 덮어쓴다 — 실측 피해: Claude 관리설정 승인 메뉴의 첫 줄
         `❯ 1. Yes, I trust these settings` 앞부분이 뭉개져 자동 승인
-        (claude.claude_managed_settings_yes 의 ❯ 셀렉터 게이트)이 영영 안 걸렸다."""
+        (claude.claude_managed_settings_yes 의 ❯ 셀렉터 게이트)이 영영 안 걸렸다.
+        그 핸드셰이크 질의에는 이제 **의사콘솔 층이** 제때 한 번 답한다(pytmux-908 ·
+        `conpty._ConPty._answer_handshake_da1` — 번들 호스트가 물었을 때 · 기다리는 동안만).
+        그래서 이 막기는 더 무겁다: 여기서 또 답하면 그것은 **두 번째 답**이라 자식에게 키
+        입력 `ESC[?6c` 로 간다(2026-12-10 실측 · `tests/test_conpty_handshake_da1.py` 가 운다)."""
         if not REPLY_TO_CHILD:
             return
         pty = self.pty

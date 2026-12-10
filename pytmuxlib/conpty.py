@@ -80,6 +80,13 @@ Claude 패널 무손상 스트리밍 검증이 §1.1② 해결 판정의 결정�
   ③ 값: 시스템 conhost 는 색 출력을 다시 써서 끝단 color 처리량이 번들보다 ~25% 낮다
      (같은 상자 격리 서버 1.73 vs 2.17 MB/s · plain·에코 지연은 같다 · pytmux-902).
   ⇒ 번들로 되돌리려면 ②(핸드셰이크 답 · 코드페이지)를 먼저 풀어야 한다.
+- **pytmux-908(2026-12-10) — ②를 풀었다, 기본은 그대로 시스템이다**(사용자 결정: 전환은 따로 묻는다).
+  번들 호스트는 **첫 콘솔 클라가 붙을 때** 깨어나 DA1 을 묻는다(만든 뒤로는 0 바이트). 그래서 첫
+  클라(코드페이지 helper 또는 셸)를 붙인 직후 출력 머리를 엿보고, 질의가 보이면 그때 한 번 답한다
+  (`HANDSHAKE_DA1_*` 머리 주석의 조건 셋 · `_ConPty._answer_handshake_da1`). 패널 파서의 막기
+  (`model.REPLY_TO_CHILD`)는 그대로 둔다 — 거기서 또 답하면 두 번째 답이 자식의 키 입력이 된다.
+  실측: 번들 helper 경로 코드페이지 437 → 65001 · 자식 첫 출력 ~3.0초 → ~0.08초 · 자식이 받은
+  입력 0 바이트(상시 오라클 `tests/test_conpty_handshake_da1.py`).
 
 설계 메모(전부 데몬과 동일한 detached 조건 실측):
 - 핸들 타입을 엄격히(`c_void_p`) 지정해 64비트 핸들 절단(흔한 ctypes×x64 함정)을 막는다.
@@ -379,6 +386,12 @@ if IS_WINDOWS:
     _k32.ReadFile.argtypes = [_HANDLE, _LPVOID, wintypes.DWORD,
                               ctypes.POINTER(wintypes.DWORD), _LPVOID]
     _k32.ReadFile.restype = wintypes.BOOL
+    # 시작 핸드셰이크(DA1) 엿보기 — 블로킹 ReadFile 전에 «지금 읽을 것이 있나»만 묻는다(pytmux-908).
+    _k32.PeekNamedPipe.argtypes = [_HANDLE, _LPVOID, wintypes.DWORD,
+                                   ctypes.POINTER(wintypes.DWORD),
+                                   ctypes.POINTER(wintypes.DWORD),
+                                   ctypes.POINTER(wintypes.DWORD)]
+    _k32.PeekNamedPipe.restype = wintypes.BOOL
     _k32.WriteFile.argtypes = [_HANDLE, _LPVOID, wintypes.DWORD,
                                ctypes.POINTER(wintypes.DWORD), _LPVOID]
     _k32.WriteFile.restype = wintypes.BOOL
@@ -553,6 +566,28 @@ def _ensure_hidden_console() -> None:
 # ── 의사콘솔 코드페이지 UTF-8 강제(한글 Windows 패널 mojibake 수정, 2026-07-09) ──
 _CP_UTF8 = 65001
 
+# ── 호스트 시작 핸드셰이크(DA1)에 «물었을 때 · 기다리는 동안 · 한 번만» 답한다(pytmux-908) ──
+# 번들 OpenConsole 1.24 는 **첫 콘솔 클라가 붙을 때** 깨어나 `ESC[1t ESC[c` 를 내고 DA1 답을
+# ~3초 기다린다 — 그동안 그 클라(코드페이지 helper · 셸)를 안 섬긴다. 그 질의는 **자식의
+# 질의가 아니라 호스트의 것**이라 답하는 자리는 패널 파서(`model.Pane._reply_to_child` —
+# Windows 에서는 막혀 있다)가 아니라 첫 클라를 붙인 바로 이 층이다.
+# ⛔ 답하는 조건 셋(전부 2026-12-10 실측으로 정했다 · pytmux-908 코멘트):
+#   ① **호스트가 실제로 물었다** — 출력 머리에서 그 질의를 봤을 때만. 안 묻는 호스트에게
+#      먼저 답을 밀어 넣으면 그 바이트가 입력 버퍼에 남아 셸에게 타이핑으로 갈 수 있다.
+#   ② **호스트가 그 답을 기다리는 동안 · 의사콘솔마다 한 번** — 첫 클라를 붙인 직후 엿보기
+#      한 번으로 끝낸다. 늦은 답·두 번째 답은 셸에게 키 입력으로 간다: 시스템 conhost 에 셸이
+#      붙은 뒤 같은 답을 쓰면 VT 입력 모드 자식이 `ESC[?6c` 를 그대로 받았다(실측) — 2026-07-27
+#      `^[[?6c` 에코 사고(그때 패널 파서가 늦게 답했다)와 같은 모양이다.
+#   ③ **번들 호스트일 때만** — 시스템 conhost 는 묻지 않으므로(출력 머리가 `ESC[?9001h`)
+#      엿보는 비용도 치르지 않는다.
+# 답 글은 패널이 앱에게 하는 답(`Pane.DA1_PLAIN` = VT102)과 같다 — 호스트에게 다른 정체를
+# 말하지 않는다. 시한 안에 질의가 안 보이면 답하지 않는다(= 종전 동작: 호스트가 ~3초 뒤 스스로 간다).
+HANDSHAKE_DA1_QUERIES = (b"\x1b[c", b"\x1b[0c")
+HANDSHAKE_DA1_REPLY = b"\x1b[?6c"
+HANDSHAKE_DA1_WAIT_S = 1.0
+# 이것이 보이면 호스트가 질의 없이 핸드셰이크를 지나간 것이다(번들 1.24 는 질의 **뒤에** 낸다).
+_HANDSHAKE_PAST = b"\x1b[?9001h"
+
 
 def _pc_attach_spawn(hpc, cmdline: str):
     """cmdline 을 주어진 의사콘솔(hpc)에 attach 해 띄운다(코드페이지 helper 등 저수준
@@ -586,7 +621,7 @@ def _pc_attach_spawn(hpc, cmdline: str):
     return pi.hProcess, int(pi.dwProcessId)
 
 
-def force_utf8_codepage(hpc, timeout_ms: int = 1500) -> bool:
+def force_utf8_codepage(hpc, timeout_ms: int = 1500, on_attached=None) -> bool:
     """의사콘솔 콘솔 객체의 입·출력 코드페이지를 UTF-8(65001)로 맞춘다(best-effort).
 
     한국어 등 비-UTF-8 OEM 코드페이지(cp949·932…) 시스템에서 새 conhost 콘솔은 OEM CP
@@ -615,7 +650,12 @@ def force_utf8_codepage(hpc, timeout_ms: int = 1500) -> bool:
 
     시스템 기본이 이미 UTF-8(GetOEMCP==65001, 'Beta: UTF-8' 설정)이면 새 콘솔도
     UTF-8 이라 생략하고, PYTMUX_KEEP_CODEPAGE(비어있지 않은 값)로 강제를 끌 수 있다
-    (레거시 cp949 출력 앱 전용 탈출구). helper 정상 종료 여부 반환."""
+    (레거시 cp949 출력 앱 전용 탈출구). helper 정상 종료 여부 반환.
+
+    on_attached: helper 를 붙인 **직후**(기다리기 전에) 부르는 것 — 번들 OpenConsole 은 첫
+    클라가 붙을 때 깨어나 DA1 답을 기다리므로, 거기 답하지 않으면 helper 가 시한까지 못 끝나고
+    패널이 OEM 코드페이지로 남는다(pytmux-908 · `_ConPty._answer_handshake_da1`). 그 시간도
+    timeout_ms 안에서 센다."""
     if (os.environ.get("PYTMUX_KEEP_CODEPAGE") or "").strip():
         return False
     try:
@@ -625,11 +665,18 @@ def force_utf8_codepage(hpc, timeout_ms: int = 1500) -> bool:
         pass
     comspec = os.environ.get("COMSPEC") or "cmd.exe"
     try:
+        t0 = time.monotonic()
         hproc, _pid = _pc_attach_spawn(
             hpc, subprocess.list2cmdline([comspec, "/d", "/c"])
             + f" chcp {_CP_UTF8}>nul")
         try:
-            ok = _k32.WaitForSingleObject(hproc, timeout_ms) == 0
+            if on_attached is not None:
+                try:
+                    on_attached()
+                except OSError:
+                    pass
+            left = max(0, timeout_ms - int((time.monotonic() - t0) * 1000))
+            ok = _k32.WaitForSingleObject(hproc, left) == 0
             if not ok:
                 # 지각 chcp 차단(위 순서 불변식) — helper 를 강제 종료한다.
                 try:
@@ -777,6 +824,11 @@ class _ConPty:
     close(ClosePseudoConsole→자식 트리 hangup→핸들 해제).
     """
 
+    # 클래스 기본값 — `__init__` 을 안 거친 대역(시험)도 read() 가 돈다(pytmux-908).
+    _head = b""
+    handshake_da1 = None
+    _handshake_pending = False
+
     def __init__(self, cols: int, rows: int):
         if not IS_WINDOWS:
             raise NotImplementedError("ConPTY 는 Windows 전용")
@@ -823,6 +875,55 @@ class _ConPty:
         self._write = h_write_in
         self._cols = max(1, cols)
         self._rows = max(1, rows)
+        # 핸드셰이크를 엿보느라 먼저 읽은 출력 머리 — 첫 read() 가 그대로 돌려준다(바이트 무손실).
+        self._head = b""
+        # 핸드셰이크 판정(시험·진단이 읽는다): None=안 엿봤다(시스템 호스트) ·
+        # "answered"=물어서 답했다 · "not_asked"=질의 없이 지나갔다 · "timeout"=시한 안에 질의가 없었다.
+        self.handshake_da1 = None
+        # 번들 호스트는 **첫 콘솔 클라가 붙을 때** 깨어나 질의를 낸다(실측: 만든 뒤 0.5초 동안
+        # 출력 0 바이트 → helper attach 5ms 뒤 23바이트). 그래서 엿보기는 여기가 아니라 첫 클라를
+        # 붙인 직후(코드페이지 helper 또는 셸) 한 번 한다 — `_answer_handshake_da1`.
+        self._handshake_pending = CONPTY_DLL_SOURCE == "bundled"
+
+    def _answer_handshake_da1(self, wait_s: float = HANDSHAKE_DA1_WAIT_S) -> None:
+        """호스트의 시작 DA1 질의에 답한다 — 조건 셋은 `HANDSHAKE_DA1_*` 머리 주석(pytmux-908).
+
+        **첫 콘솔 클라를 붙인 직후 한 번만** 부른다(그 뒤로는 아무것도 안 한다). 출력 파이프를
+        `PeekNamedPipe` 로 엿보며 머리를 읽고(블로킹 ReadFile 은 읽을 것이 있을 때만 부른다),
+        질의가 보이면 입력 파이프에 답을 한 번 쓴다. 이때 호스트는 그 답을 기다리느라 클라를
+        아직 안 섬기고 있으므로 답은 핸드셰이크로 소비되고 클라에게 가지 않는다(실측 · 번들
+        1.24). 읽은 바이트는 `_head` 에 모아 첫 `read()` 가 돌려준다 — 패널 파서는 종전과 같은
+        바이트(질의 포함)를 받고, 그 질의에는 여전히 답하지 않는다(`model.REPLY_TO_CHILD`)."""
+        if not self._handshake_pending:
+            return
+        self._handshake_pending = False
+        deadline = time.monotonic() + max(0.0, wait_s)
+        head = b""
+        verdict = "timeout"
+        avail = wintypes.DWORD(0)
+        while True:
+            avail.value = 0
+            if not _k32.PeekNamedPipe(self._read, None, 0, None, ctypes.byref(avail), None):
+                break                       # 호스트가 벌써 닫혔다 — 답할 상대가 없다
+            if avail.value:
+                n = wintypes.DWORD(0)
+                buf = (ctypes.c_byte * avail.value)()
+                if not _k32.ReadFile(self._read, buf, avail.value, ctypes.byref(n), None):
+                    break
+                head += ctypes.string_at(buf, n.value)
+                if any(q in head for q in HANDSHAKE_DA1_QUERIES):
+                    self.write(HANDSHAKE_DA1_REPLY)
+                    verdict = "answered"
+                    break
+                if _HANDSHAKE_PAST in head:
+                    verdict = "not_asked"
+                    break
+                continue
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.002)
+        self._head = head
+        self.handshake_da1 = verdict
 
     def ensure_utf8_codepage(self) -> None:
         """콘솔 코드페이지 UTF-8 강제를 이 의사콘솔에 **1회만** 시도한다(성패 무관
@@ -834,7 +935,8 @@ class _ConPty:
         if self._utf8_forced:
             return
         self._utf8_forced = True
-        force_utf8_codepage(self._hpc)
+        # helper 가 이 의사콘솔의 첫 클라다 — 붙인 직후 번들 호스트의 핸드셰이크에 답한다(908).
+        force_utf8_codepage(self._hpc, on_attached=self._answer_handshake_da1)
 
     def spawn(self, argv, cwd: Optional[str] = None, env: Optional[dict] = None) -> int:
         """argv 를 의사 콘솔에 attach 해 띄운다. 자식 pid 반환."""
@@ -907,6 +1009,9 @@ class _ConPty:
         # 스레드 핸들은 위에서 닫았다. 프로세스 핸들은 wait/terminate 용으로 보존.
         self._proc = _HANDLE(pi.hProcess)
         self.pid = int(pi.dwProcessId)
+        # 코드페이지 helper 가 안 돌았으면(PYTMUX_KEEP_CODEPAGE · OEM 이 이미 65001) 셸이 첫
+        # 클라다 — 재개한 지금 번들 호스트가 깨어나 묻는다. 이미 답했으면 아무것도 안 한다(908).
+        self._answer_handshake_da1()
         # GC 로 버퍼가 사라지지 않게 인스턴스에 잡아 둔다(필요 끝나면 spawn 반환 후 무방).
         self._attrbuf = attrbuf
         self._cmdbuf = cmdbuf
@@ -930,6 +1035,11 @@ class _ConPty:
         동기 명명 파이프라 ReadFile 가 데이터가 올 때까지 블록한다(전용 리더 스레드에서).
         ClosePseudoConsole closes the writer end. Reads remain enabled during
         the hangup so the console can flush its final output."""
+        head = self._head
+        if head:
+            # 시작 핸드셰이크를 엿보며 먼저 읽어 둔 머리(pytmux-908) — 리더는 스레드 하나다.
+            self._head = b""
+            return head
         if not self._read:
             return b""
         buf = (ctypes.c_byte * maxlen)()

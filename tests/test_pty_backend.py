@@ -211,7 +211,7 @@ async def test_owned_conpty_spawn_forces_utf8_codepage():
     calls = []
     orig = conpty.force_utf8_codepage
     holder = {}
-    conpty.force_utf8_codepage = lambda hpc, timeout_ms=1500: (
+    conpty.force_utf8_codepage = lambda hpc, timeout_ms=1500, on_attached=None: (
         calls.append(holder["cp"].pid if "cp" in holder else None), True)[1]
 
     real_init = conpty._ConPty.__init__
@@ -242,7 +242,7 @@ async def test_conpty_ensure_utf8_codepage_once():
         skip("Windows 전용(ConPTY)")
     calls = []
     orig = conpty.force_utf8_codepage
-    conpty.force_utf8_codepage = lambda hpc, timeout_ms=1500: (
+    conpty.force_utf8_codepage = lambda hpc, timeout_ms=1500, on_attached=None: (
         calls.append(hpc), True)[1]
     try:
         cp = conpty._ConPty(20, 6)
