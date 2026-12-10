@@ -18563,6 +18563,97 @@ fn a_key_its_echo_and_the_next_paint_close_one_latency_sample() {
     })
 }
 
+// ── 확정 글자도 같은 빠른 길(pytmux-924) ──
+//
+// 되돌리면 실패해야 하는 오라클:
+//   · `handle_typed` 의 `send_input_now` 호출을 지우면 → 앞의 둘(다음 PUMP 를 기다린다 · 표본 0)
+//   · `send_input_now` 의 E2 표식 줄을 지우면           → a_typed_commit_its_echo_and_the_next_paint_close_one_latency_sample
+//     (`a_key_its_echo_…` 도 같이 떨어진다 — 두 길이 한 함수다)
+
+#[test]
+fn a_typed_commit_leaves_for_the_server_without_a_pump_tick() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    // 퍼올리기를 **돌리지 않는다** — 확정 글자(IME · VK_PACKET)만으로 프레임이 나가야 한다.
+    assert!(view.handle_typed("한"));
+    assert_eq!(input_bytes(&sent), vec!["한".as_bytes().to_vec()], "확정 글자가 다음 PUMP 를 기다렸다");
+    assert!(view.pending.is_empty(), "보낸 것이 큐에 남았다");
+}
+
+/// 팝업이 떠 있으면 확정 글자는 팝업 PTY 로(`InputToPane`) — 그 갈래도 지금 나간다.
+#[test]
+fn a_typed_commit_into_a_popup_also_leaves_without_a_pump_tick() {
+    let (mut view, tx, sent) = harness();
+    let layout: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 24, "active": 1,
+        "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 24, "active": true}],
+        "popup": {"id": 99, "x": 10, "y": 5, "w": 40, "h": 10, "cx": 11, "cy": 6, "cw": 38, "ch": 8}
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(layout))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    assert!(view.handle_typed("한"));
+    let out = sent.lock().unwrap().clone();
+    assert!(
+        out.iter().any(|o| matches!(o, Outgoing::InputToPane { pane: 99, data } if data == "한".as_bytes())),
+        "팝업으로 간 확정 글자가 다음 PUMP 를 기다렸다: {out:?}"
+    );
+}
+
+/// E2 표식 — 확정 글자 · 그 뒤 화면 · 그 뒤 그림이 **표본 하나**를 닫는다. 종전에는 이 길이
+/// 시계를 안 열어 판의 «키→화면» 이 한글 입력을 아예 안 셌다(실측 101/200 — BS 몫만).
+#[test]
+fn a_typed_commit_its_echo_and_the_next_paint_close_one_latency_sample() {
+    use warpui::platform::WindowStyle;
+    use warpui::{EntityIdSet, Presenter, WindowInvalidation};
+    warpui::App::test((), |mut app| async move {
+        let (link, tx, _sent) = ServerLink::detached("/tmp/test.sock");
+        let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        view.handle_typed("한");
+        tx.send(LinkEvent::Message(Box::new(screen_with_cursor(3, 2)))).unwrap();
+        view.pump_headless();
+        assert!(view.runtime_stats().key_ms.is_empty(), "그리기 전에 표본을 닫았다");
+        let (window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        let mut presenter = Presenter::new(window_id);
+        let root = app.root_view_id(window_id).unwrap();
+        app.update(move |ctx| {
+            let mut updated = EntityIdSet::default();
+            updated.insert(root);
+            presenter.invalidate(WindowInvalidation { updated, ..Default::default() }, ctx);
+            presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
+            let samples = handle.read(&*ctx, |v, _| v.runtime_stats().key_ms);
+            assert_eq!(samples.len(), 1, "확정 글자·에코·그림이 표본 하나가 아니다: {samples:?}");
+        })
+    })
+}
+
+/// IME 차례는 그대로다 — 조합(preedit)은 아무것도 안 보내고, 확정분은 앞뒤 키 사이 제자리에 선다.
+/// (빠른 길이 큐를 **쌓인 순서대로** 비우는 한 이 차례는 지켜진다 — 따로 쓰는 길을 두면 운다.)
+#[test]
+fn key_preedit_commit_key_keep_their_order_on_the_wire() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    view.handle_key(Key::Char('a'), Mods::NONE);
+    view.handle_preedit("ㅎ");
+    view.handle_preedit("하");
+    assert_eq!(input_bytes(&sent), vec![b"a".to_vec()], "조합 중인 글자가 나갔다");
+    view.handle_typed("한");
+    view.handle_preedit("");
+    view.handle_key(Key::Char(' '), Mods::NONE);
+    assert_eq!(
+        input_bytes(&sent),
+        vec![b"a".to_vec(), "한".as_bytes().to_vec(), b" ".to_vec()],
+        "키·확정 글자·키의 차례가 뒤바뀌었다"
+    );
+}
+
 #[test]
 fn key_paste_key_keep_their_order_on_the_wire() {
     let (mut view, tx, sent) = harness();

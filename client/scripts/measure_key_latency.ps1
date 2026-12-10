@@ -66,8 +66,12 @@
   - `winlib` 의 전경 승격이 ALT 를 누르면(전경 잠금 풀기) GUI 메뉴줄이 열린다 — 그 뒤 키는 메뉴로
     간다. 이 스크립트의 되찾기는 ALT 를 안 쓴다.
   - `-UnicodeChar` 로 넣은 글자는 GUI 안에서 `TypedCharacters` → `handle_typed` 길을 탄다(한글 IME
-    확정과 같은 길). 그 길은 입력 빠른 길(pytmux-782)도 E2 표식도 없다 — 판의 표본 수가 BS 몫만
-    센다(200 타 → 101). 가상키(기본)는 `handle_key` 길이라 둘 다 탄다.
+    확정과 같은 길). 가상키(기본)는 `handle_key` 길이다. pytmux-924(2026-12-11) 전에는 확정 글자 길에
+    입력 빠른 길(pytmux-782)도 E2 표식도 없어 x p50 이 한 박자(≈33ms) 늦고 판 표본이 BS 몫만(200 타 →
+    101) 셌다 — 이제 두 길이 같은 꼬리(`send_input_now`)를 탄다(실측 x p50 67.6 → 34.3 · 표본 200).
+  - 보정이 «x 다음 BS 로 원상 복귀가 안 됐다» · «입력 없이도 화면이 움직인다» 로 되풀이 떨어지는데
+    판은 유휴로 보이면, 창 자리를 옮겨 본다(2026-12-11 실측: 클라 맨 위 2px · 오른쪽 끝 근처의 10px 이
+    창과 무관하게 깜빡였고 창을 (120,120)으로 옮기자 바로 섰다 — 원인은 못 갈랐다).
 
   ## macOS
 
@@ -410,8 +414,8 @@ $mean = ($ms | Measure-Object -Average).Average
 '[{0}] n={1} 놓침={2} 버림={12} 빼앗김={13} · p50 {3:F1} · p95 {4:F1} · p99 {5:F1} · max {6:F1} · 평균 {7:F1} ms · 폴링 한 바퀴 중앙 {8:F2} ms · CPU 평균 {9:F0}% 최대 {10:F0}% ({11} 표본)' -f `
   $Label, $ms.Count, $r.Misses, (Get-Quantile $ms 0.5), (Get-Quantile $ms 0.95), (Get-Quantile $ms 0.99),
   $ms[-1], $mean, (Get-Quantile $pollSorted 0.5), $cpuAvg, $cpuMax, $cpu.Count, $r.Disturbed, $r.Steals
-# 키 종류별(글자 x · BS) — 둘은 GUI 안에서 **다른 길**을 탄다(글자 = TypedCharacters → handle_typed ·
-# BS = 키 누름 → handle_key). 섞인 분위만 보면 한쪽의 박자 대기가 가려진다.
+# 키 종류별(글자 x · BS) — `-UnicodeChar` 면 둘은 GUI 안에서 **다른 길**을 탄다(글자 = TypedCharacters →
+# handle_typed · BS = 키 누름 → handle_key). 섞인 분위만 보면 한쪽의 박자 대기가 가려진다(pytmux-924 가 그 자리다).
 foreach ($kind in @(@{ n = 'x'; m = 0 }, @{ n = 'BS'; m = 1 })) {
   $sub = @(); for ($i = 0; $i -lt $r.Ms.Count; $i++) { if ($r.Idx[$i] % 2 -eq $kind.m) { $sub += $r.Ms[$i] } }
   $sub = [double[]]($sub | Sort-Object)

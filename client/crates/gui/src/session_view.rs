@@ -2112,22 +2112,31 @@ impl SessionView {
     pub fn handle_key(&mut self, key: Key, mods: Mods) -> bool {
         let dirty = self.route_key(key, mods);
         self.discard_stale_block_pick();
-        // 입력 빠른 길(pytmux-782): 키가 만든 프레임은 다음 33ms 퍼올리기를 기다리지 않고 **지금**
-        // 보낸다. 큐 전체를 쌓인 순서대로 비우므로 키·붙여넣기·크기·명령의 앞뒤는 그대로다
-        // (따로 소켓에 쓰는 길을 두지 않는다). hello 미룸 가드도 같은 함수가 지킨다.
-        if !self.pending.is_empty() {
-            // E2 표식(pytmux-782 설계 §5): **패널로 가는** 키만 시계를 연다 — 명령·크기는
-            //   화면 에코가 따라오는 일이 아니다.
-            if self
-                .pending
-                .iter()
-                .any(|o| matches!(o, Outgoing::Input(_) | Outgoing::InputToPane { .. }))
-            {
-                self.key_echo.borrow_mut().key(Instant::now());
-            }
-            self.flush_outgoing();
-        }
+        self.send_input_now();
         dirty
+    }
+
+    /// 입력 빠른 길(pytmux-782): 키·확정 글자가 만든 프레임은 다음 33ms 퍼올리기를 기다리지 않고
+    /// **지금** 보낸다. 큐 전체를 쌓인 순서대로 비우므로 키·확정 글자·붙여넣기·크기·명령의 앞뒤는
+    /// 그대로다(따로 소켓에 쓰는 길을 두지 않는다). hello 미룸 가드도 `flush_outgoing` 이 지킨다.
+    ///
+    /// ★ **입력이 들어오는 두 길(`handle_key` · `handle_typed`)이 이 한 함수를 부른다**(pytmux-924).
+    ///   종전에는 꼬리가 `handle_key` 안에만 있어 IME 확정 글자(한글)·VK_PACKET 은 다음 퍼올리기를
+    ///   기다렸고(실측 +33ms) E2 판에서도 빠졌다 — 두 길이 다시 갈라지지 않게 한 자리에 둔다.
+    fn send_input_now(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        // E2 표식(pytmux-782 설계 §5): **패널로 가는** 입력만 시계를 연다 — 명령·크기는
+        //   화면 에코가 따라오는 일이 아니다.
+        if self
+            .pending
+            .iter()
+            .any(|o| matches!(o, Outgoing::Input(_) | Outgoing::InputToPane { .. }))
+        {
+            self.key_echo.borrow_mut().key(Instant::now());
+        }
+        self.flush_outgoing();
     }
 
     fn route_key(&mut self, key: Key, mods: Mods) -> bool {
@@ -3877,6 +3886,14 @@ impl SessionView {
     /// 평소 모드에서만 패널로 보낸다. 명령 모드에서 확정된 글자는 명령이 아니므로 **버린다**
     /// — 거기서 패널로 흘리면 사용자가 pytmux 에게 말하는 중에 셸에 글자가 찍힌다.
     pub fn handle_typed(&mut self, text: &str) -> bool {
+        let dirty = self.route_typed(text);
+        // 입력 빠른 길 + E2 표식(pytmux-924) — `handle_key` 와 같은 꼬리다. 판 갈래(`TypedTo::Screen`)
+        // 는 낱자마다 `handle_key` 가 이미 보냈으므로 여기서는 빈 큐라 아무 일도 안 한다.
+        self.send_input_now();
+        dirty
+    }
+
+    fn route_typed(&mut self, text: &str) -> bool {
         // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
         if self.ended.is_some() {
             return false;
