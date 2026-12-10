@@ -659,6 +659,10 @@ pub static EN: &[(&str, &str)] = &[
     ),
     ("테마 {name} 에서 못 읽어 버린 줄: {lines}", "Theme {name}: dropped unreadable lines: {lines}"),
     (
+        "테마 {name}: 같은 이름의 내장 테마 대신 파일을 씁니다 ({path})",
+        "Theme {name}: using the file instead of the built-in theme of the same name ({path})",
+    ),
+    (
         "테마 {name} 에서 pytmux 에 짝이 없어 건너뛴 줄: {keys}",
         "Theme {name}: skipped lines pytmux has no counterpart for: {keys}",
     ),

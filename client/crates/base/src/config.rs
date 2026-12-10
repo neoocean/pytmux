@@ -2960,7 +2960,8 @@ impl ConfigEnv {
     /// Ghostty 테마 파일을 **이름**으로 찾을 디렉터리 차례(pytmux-889 결정 D1):
     /// `$PYTMUX_HOME/themes` → `<XDG 또는 ~/.config>/pytmux/themes` → `<같은 자리>/ghostty/themes`
     /// (Ghostty 사용자 테마를 그대로) → macOS 는 설치된 Ghostty 의 동봉 테마 자리(읽기만 한다 —
-    /// 우리가 묶어 배포하지 않는다). 내장 이름은 이 차례보다 **먼저** 이긴다(D2 · `ghostty::resolve`).
+    /// 우리가 묶어 배포하지 않는다). 이 차례의 파일이 같은 이름의 **내장 테마를 이긴다** — 어디에도 없을
+    /// 때만 내장으로 떨어진다(D2 · 2026-12-10 사용자 결정 · Ghostty 와 같다 · `ghostty::resolve`).
     #[must_use]
     pub fn theme_dirs(&self) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();

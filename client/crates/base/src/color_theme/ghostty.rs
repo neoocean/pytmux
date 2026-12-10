@@ -23,9 +23,11 @@
 //!
 //! # 어디서 찾나 (결정 D1·D2)
 //!
-//! `theme` 값이 내장 이름(+`auto`)이면 **내장이 이긴다**. 아니면 절대 경로·`~/` 경로는 그 파일이고,
-//! 그 밖은 **이름**이라 [`Lookup::dirs`] 차례로 찾는다(`ConfigEnv::theme_dirs`). 라이트/다크 짝은
-//! Ghostty 문법 `light:X,dark:Y`(둘 다 필수 · 차례 무관 · 공백 무시 · 결정 D4).
+//! 절대 경로·`~/` 경로는 그 파일이다. 그 밖은 **이름**이라 [`Lookup::dirs`] 차례로 찾고
+//! (`ConfigEnv::theme_dirs`), **어디에도 없을 때만** 같은 이름의 내장 테마로 떨어진다 — 디렉터리의
+//! 파일이 내장을 이긴다(D2 · 사용자 결정 2026-12-10 으로 뒤집음 · Ghostty 와 같은 차례). 내장 이름이
+//! 파일로 가려지면 그 사실을 소식으로 한 번 알린다. `auto` 의 두 이름과 `light:X,dark:Y` 의 각 이름도
+//! 같은 규칙이다. 라이트/다크 짝은 Ghostty 문법(둘 다 필수 · 차례 무관 · 공백 무시 · 결정 D4).
 //!
 //! # 조용한 실패 없음
 //!
@@ -264,15 +266,27 @@ impl Resolved {
     }
 }
 
-/// 한 벌을 푼다 — 내장 이름이 이기고(D2), 아니면 파일. 실패는 기본 테마 + 오류.
+/// 한 벌을 푼다 — 파일(경로·디렉터리 차례)이 먼저고, 이름이 어디에도 없을 때만 같은 이름의 내장
+/// 테마다(D2 · 2026-12-10 뒤집음). 실패는 기본 테마 + 오류.
 fn resolve_one(name: &str, lookup: &Lookup, errors: &mut Vec<String>, notices: &mut Vec<String>) -> Colors {
     let default = COLOR_THEMES[0].colors();
-    if let Some(t) = find(name) {
-        return t.colors();
-    }
     let path = match locate(name, lookup) {
-        Ok(p) => p,
+        Ok(p) => {
+            if find(name).is_some() {
+                // 내장 이름이 파일로 가려졌다 — 설정 판이 돌리는 그 이름이 다른 색으로 보이는 까닭을
+                // 사용자가 알 수 있게(소식 · 이력에만).
+                notices.push(tf(
+                    "테마 {name}: 같은 이름의 내장 테마 대신 파일을 씁니다 ({path})",
+                    &[("name", name), ("path", &p.display().to_string())],
+                ));
+            }
+            p
+        }
         Err(tried) => {
+            // 파일이 어디에도 없을 때만 내장이다.
+            if let Some(t) = find(name) {
+                return t.colors();
+            }
             let tried: Vec<String> = tried.iter().map(|p| p.display().to_string()).collect();
             let tried = if tried.is_empty() { "—".to_owned() } else { tried.join(" · ") };
             errors.push(tf(

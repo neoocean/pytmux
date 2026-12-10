@@ -215,7 +215,7 @@ fn an_unreadable_theme_file_falls_back_to_the_default_and_says_so() {
 }
 
 #[test]
-fn names_are_looked_up_in_order_and_the_builtins_win() {
+fn names_are_looked_up_in_order_and_files_beat_the_builtins() {
     let first = scratch("order-a");
     let second = scratch("order-b");
     std::fs::write(second.join("mine"), "background = #000002\n").unwrap();
@@ -227,13 +227,27 @@ fn names_are_looked_up_in_order_and_the_builtins_win() {
     std::fs::write(first.join("Two Words"), "background = #000003\n").unwrap();
     assert_eq!(resolve("Two Words", &lookup).dark.bg, h(0x000003));
     assert_eq!(resolve("\"Two Words\"", &lookup).dark.bg, h(0x000003));
-    // D2 — 디렉터리에 `dracula` 파일이 있어도 내장 것이다. 파일을 쓰려면 경로로.
-    std::fs::write(first.join("dracula"), "background = #000004\n").unwrap();
+    // D2(2026-12-10 뒤집음 · Ghostty 와 같다) — 대조군: 파일이 없으면 내장 것이고 아무 말도 없다.
+    let builtin = super::super::find("dracula").unwrap();
     let r = resolve("dracula", &lookup);
-    assert_eq!(r.dark.bg, super::super::find("dracula").unwrap().bg);
-    assert!(r.errors.is_empty() && r.notices.is_empty());
-    let by_path = first.join("dracula").display().to_string();
-    assert_eq!(resolve(&by_path, &lookup).dark.bg, h(0x000004));
+    assert_eq!(r.dark, builtin.colors());
+    assert!(r.errors.is_empty() && r.notices.is_empty(), "{r:?}");
+    // 디렉터리 어디에든(여기서는 둘째 자리) 같은 이름 파일이 있으면 그것이 이기고, 가렸다고 알린다.
+    std::fs::write(second.join("dracula"), "background = #000004\n").unwrap();
+    let r = resolve("dracula", &lookup);
+    assert_eq!(r.dark.bg, h(0x000004), "디렉터리의 파일이 내장을 이긴다");
+    assert_eq!(r.dark.ansi, COLOR_THEMES[0].ansi, "파일이 안 적은 칸은 default — 내장 dracula 와 섞지 않는다");
+    assert!(r.errors.is_empty());
+    assert_eq!(r.notices.len(), 1, "{:?}", r.notices);
+    assert!(r.notices[0].contains("dracula") && r.notices[0].contains(&second.display().to_string()));
+    // `auto` 의 이름(`default` · `solarized-light`)도 같은 규칙이다.
+    std::fs::write(first.join("solarized-light"), "background = #000005\n").unwrap();
+    let r = resolve("auto", &lookup);
+    assert_eq!(r.colors(false).bg, h(0x000005), "auto 의 밝은 쪽도 파일이 이긴다");
+    assert_eq!(r.colors(true), COLOR_THEMES[0].colors(), "파일 없는 쪽은 내장 그대로");
+    // 짝의 각 이름도.
+    let r = resolve("light:dracula,dark:default", &lookup);
+    assert_eq!((r.colors(false).bg, r.colors(true)), (h(0x000004), COLOR_THEMES[0].colors()));
     let _ = std::fs::remove_dir_all(first);
     let _ = std::fs::remove_dir_all(second);
 }

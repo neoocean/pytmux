@@ -401,7 +401,14 @@ mod theme_state {
 /// 부르는 쪽이 알린다.
 pub(crate) fn set_active_theme(value: &str) -> base::color_theme::ghostty::Resolved {
     use base::color_theme::ghostty;
-    let resolved = ghostty::resolve(value, &ghostty::Lookup::from_env());
+    // 시험은 이 상자의 진짜 테마 디렉터리(`~/.config/ghostty/themes` 등)를 안 본다 — 디렉터리의 파일이
+    // 내장 이름을 이기므로(D2 · 2026-12-10) 거기 `dracula` 가 있으면 내장 이름을 쓰는 시험의 색이
+    // 상자마다 갈린다(`PYTMUX_CONFIG` 격리와 같은 이유). 시험의 파일 테마는 절대 경로로 건다.
+    #[cfg(not(test))]
+    let lookup = ghostty::Lookup::from_env();
+    #[cfg(test)]
+    let lookup = ghostty::Lookup::default();
+    let resolved = ghostty::resolve(value, &lookup);
     theme_state::set(&resolved);
     resolved
 }
