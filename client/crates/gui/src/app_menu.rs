@@ -48,6 +48,22 @@ pub(crate) fn menu_bar(on_quit: impl Fn(&mut AppContext) + 'static) -> MenuBar {
     MenuBar::new(vec![Menu::new(APP_MENU_TITLE, vec![MenuItem::Custom(quit)])])
 }
 
+/// 맥 Dock 아이콘 메뉴 — «새 창» 한 항목(pytmux-917). `on_new` 가 그 항목의 몸이다(본 빌드는
+/// `multi_window::open_new` — Cmd+N 과 같은 일).
+///
+/// 상류의 «Dock 새 윈도우» 길(`applicationShouldHandleReopen`)은 **보이는 창이 없을 때** Dock
+/// 아이콘을 누른 경우뿐이라, 창이 떠 있으면 Dock 으로 새 창을 열 길이 없었다(맥 실기 pytmux-907
+/// — Dock 메뉴가 OS 기본 항목뿐이었다). 글은 팔레트·메뉴 줄과 같은 낱말(`base::i18n` «새 창»)이다.
+pub(crate) fn dock_menu(on_new: impl Fn(&mut AppContext) + 'static) -> Menu {
+    let item = CustomMenuItem::new(
+        base::i18n::t("새 창"),
+        on_new,
+        |_, _| MenuItemPropertyChanges::default(),
+        None,
+    );
+    Menu::new("", vec![MenuItem::Custom(item)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,6 +99,29 @@ mod tests {
         assert_eq!(only_item(&ko).properties.name, "pytmux 종료");
         let en = base::i18n::with_locale("en", || menu_bar(|_| {}));
         assert_eq!(only_item(&en).properties.name, "Quit pytmux");
+    }
+
+    /// ★ pytmux-917 — Dock 메뉴에 «새 창» 이 있고, 누르면 건넨 몸(본 빌드 `open_new`)이 불린다.
+    #[test]
+    fn the_dock_menu_offers_a_new_window() {
+        let ko = base::i18n::with_locale("ko", || dock_menu(|_| {}));
+        assert_eq!(ko.menu_items.len(), 1);
+        let MenuItem::Custom(item) = &ko.menu_items[0] else {
+            panic!("Dock «새 창» 은 우리 항목이다");
+        };
+        assert_eq!(item.properties.name, "새 창");
+        assert!(!item.properties.disabled);
+        let en = base::i18n::with_locale("en", || dock_menu(|_| {}));
+        let MenuItem::Custom(item) = &en.menu_items[0] else { panic!() };
+        assert_eq!(item.properties.name, "New Window");
+        let hit = Rc::new(Cell::new(0));
+        let seen = hit.clone();
+        warpui::App::test((), |mut app| async move {
+            let menu = dock_menu(move |_| seen.set(seen.get() + 1));
+            let MenuItem::Custom(item) = &menu.menu_items[0] else { panic!() };
+            app.update(|ctx| (item.callback)(ctx));
+        });
+        assert_eq!(hit.get(), 1);
     }
 
     /// 항목을 누르면 건넨 몸이 불린다 — 본 빌드에서 그 몸이 `quit_now` 다(`main.rs` 배선 시험).

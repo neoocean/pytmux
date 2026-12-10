@@ -655,6 +655,8 @@ fn main() -> Result<()> {
     {
         use warpui::platform::mac::AppExt;
         app_builder.set_menu_bar_builder(|_| app_menu::menu_bar(|_| quit_now()));
+        // Dock 아이콘 메뉴 «새 창»(pytmux-917) — 창이 떠 있어도 Dock 으로 새 창을 연다.
+        app_builder.set_dock_menu_builder(|_| app_menu::dock_menu(multi_window::open_new));
     }
 
     // 새 창이 붙을 곳(pytmux-794 S2) — 재접속과 같은 이름(`origin`)이다. 데모면 없다.
@@ -962,6 +964,13 @@ mod tests {
             "맥 메인 메뉴 배선이 빠졌다 — Cmd+Q 가 다시 죽는다"
         );
         assert_eq!(production.matches("set_menu_bar_builder(").count(), 1);
+        // pytmux-917 — Dock 메뉴 «새 창» 배선(창이 떠 있을 때 Dock 으로 새 창을 여는 유일한 길).
+        assert!(
+            production.contains(
+                "app_builder.set_dock_menu_builder(|_| app_menu::dock_menu(multi_window::open_new));"
+            ),
+            "맥 Dock 메뉴 «새 창» 배선이 빠졌다"
+        );
     }
 
     /// ★ pytmux-916 — Finder·Dock 기동(cwd `/`)이면 홈으로, 그 밖은 그대로.
