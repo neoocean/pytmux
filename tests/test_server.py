@@ -149,9 +149,15 @@ async def test_cmd_then_shell_branches_per_os():
         with mock.patch.object(pty_backend, "IS_WINDOWS", False), \
                 mock.patch.dict("os.environ", {"SHELL": "/opt/my shell/sh"}):
             assert srv._cmd_then_shell("claude") == "claude; exec '/opt/my shell/sh'"
+        # ⛔ env 를 비우되 **런타임 격리 변수는 남긴다**(pytmux-877). `_shell_argv_env` 는
+        #    패널 env 를 만들며 `ipc.default_state_dir()` 에 sshwrap.tok 를 쓴다 — 격리
+        #    변수까지 지우면 그 자리가 Windows 는 cwd 아래 리터럴 `~\pytmux`(저장소에
+        #    `?? ~/` 가 남았다), POSIX 는 사용자의 라이브 `/tmp/pytmux-<uid>` 였다.
+        keep = {k: os.environ[k] for k in ("LOCALAPPDATA", "XDG_RUNTIME_DIR", "PYTMUX_HOME")
+                if os.environ.get(k)}
         with mock.patch.object(pty_backend, "IS_WINDOWS", True), \
                 mock.patch.dict("os.environ",
-                                {"COMSPEC": r"C:\Windows\System32\cmd.exe"},
+                                {**keep, "COMSPEC": r"C:\Windows\System32\cmd.exe"},
                                 clear=True):
             # 문자열을 안 만든다 — 셸은 플래그(`/k`)가 남긴다.
             assert srv._cmd_then_shell("claude") == "claude"
@@ -164,7 +170,7 @@ async def test_cmd_then_shell_branches_per_os():
         #    이어붙이던 시절 이 경우가 두 번째 함정이었다.
         with mock.patch.object(pty_backend, "IS_WINDOWS", True), \
                 mock.patch.dict("os.environ",
-                                {"COMSPEC": r"C:\Program Files\sh\cmd.exe"},
+                                {**keep, "COMSPEC": r"C:\Program Files\sh\cmd.exe"},
                                 clear=True):
             argv, _env = srv._shell_argv_env("claude", keep_shell=True)
             assert argv == [r"C:\Program Files\sh\cmd.exe", "/k", "claude"], argv

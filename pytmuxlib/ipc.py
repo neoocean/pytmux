@@ -243,7 +243,20 @@ def default_state_dir() -> str:
                 _harden_win_acl(d, is_dir=True)
         return state
     if IS_WINDOWS:
-        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        base = os.environ.get("LOCALAPPDATA")
+        if not base:
+            base = os.path.expanduser("~")
+            # ⛔ 홈을 못 풀면 **cwd 상대 경로로 떨어지지 않는다**(pytmux-877).
+            #   `expanduser("~")` 는 USERPROFILE·HOMEDRIVE/HOMEPATH 가 없으면 `"~"` 를
+            #   **그대로** 돌려주고, 그러면 상태 디렉터리가 cwd 아래 리터럴 `~\pytmux` 가 돼
+            #   소켓·포트·토큰·sshwrap.tok 가 실행 자리마다 흩어진다(실측: 시험이 env 를 비운
+            #   채 패널 env 를 만들어 저장소에 `~/pytmux/sshwrap.tok` 를 남겼다).
+            #   `Path.home()` 처럼 시끄럽게 실패한다. (isabs 로 재지 않는다 — 파이썬 3.13
+            #   Windows 는 드라이브 없는 `\x` 를 절대로 안 쳐서 교차 OS 픽스처 생성기가 깨진다.)
+            if base.startswith("~"):
+                raise RuntimeError(
+                    "pytmux 상태 디렉터리를 정할 수 없다 — LOCALAPPDATA 가 없고 홈"
+                    f"(USERPROFILE)도 풀리지 않는다(받은 값 {base!r}). PYTMUX_HOME 을 세우라.")
         runtime = os.path.join(base, "pytmux")
         os.makedirs(runtime, exist_ok=True)
         _harden_win_acl(runtime, is_dir=True)   # L7: 상속 ACL 의존 제거

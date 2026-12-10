@@ -156,3 +156,40 @@ async def test_the_guard_fails_loudly_before_touching_anything():
         assert os.listdir(fake) == [], os.listdir(fake)
     # 대조군: 지금 env 그대로면 통과하고 스크래치 안을 돌려준다.
     assert _inside(hermetic.assert_runtime_isolated(scratch), scratch)
+
+
+async def test_state_dir_never_falls_back_to_a_literal_tilde():
+    """홈을 못 풀면 상태 디렉터리가 cwd 아래 리터럴 `~\pytmux` 로 떨어지지 않는다(pytmux-877).
+
+    Windows `expanduser("~")` 는 USERPROFILE·HOMEDRIVE/HOMEPATH 가 없으면 `"~"` 를 그대로
+    돌려준다. 종전 `default_state_dir()` 는 그것을 그대로 이어 붙여 **상대 경로**를 돌려주고
+    만들었다 — 전체 스위트 뒤 저장소에 `~/pytmux/sshwrap.tok` 가 남은 까닭이다(env 를 비운
+    `test_server.test_cmd_then_shell_branches_per_os` 가 패널 env 를 만들며 거기에 썼다).
+    되돌리면(펼쳐지지 않은 `~` 검사 제거) 이 시험의 첫 블록이 운다 — 예외 없이 cwd 에 `~` 가 생긴다."""
+    from unittest import mock
+
+    cwd = os.getcwd()
+    with tempfile.TemporaryDirectory() as box:
+        os.chdir(box)
+        try:
+            with mock.patch.object(ipc, "IS_WINDOWS", True), \
+                    mock.patch.object(ipc, "_harden_win_acl", lambda *a, **k: None), \
+                    mock.patch.object(os.path, "expanduser", lambda p: p), \
+                    mock.patch.dict("os.environ", {}, clear=True):
+                try:
+                    got = ipc.default_state_dir()
+                except RuntimeError as e:
+                    assert "PYTMUX_HOME" in str(e), e
+                else:
+                    raise AssertionError(f"홈을 못 푸는데 상대 경로를 돌려줬다: {got!r}")
+            assert os.listdir(box) == [], ("cwd 에 상태 디렉터리를 만들었다", os.listdir(box))
+            # 대조군: 홈이 절대 경로로 풀리면(LOCALAPPDATA 없음) 그 아래 `pytmux` 다.
+            home = os.path.join(box, "home")
+            with mock.patch.object(ipc, "IS_WINDOWS", True), \
+                    mock.patch.object(ipc, "_harden_win_acl", lambda *a, **k: None), \
+                    mock.patch.object(os.path, "expanduser",
+                                      lambda p: home if p == "~" else p), \
+                    mock.patch.dict("os.environ", {}, clear=True):
+                assert ipc.default_state_dir() == os.path.join(home, "pytmux")
+        finally:
+            os.chdir(cwd)
