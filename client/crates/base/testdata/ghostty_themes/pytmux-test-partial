@@ -1,0 +1,7 @@
+# pytmux 시험용 «줄이 일부 빠진» 테마 (pytmux-889) — 전경·커서·선택이 없고 16칸 중 셋만 적었다.
+# 안 적은 칸은 pytmux 의 default 테마 값이어야 한다.
+
+palette = 1=#aa3344
+palette = 4=#3355aa
+palette = 12=#7799ff
+background = #202020

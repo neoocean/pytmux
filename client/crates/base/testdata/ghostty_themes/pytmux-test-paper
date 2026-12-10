@@ -1,0 +1,22 @@
+# pytmux 시험용 밝은 테마 (pytmux-889) — 값은 이 저장소가 지었다.
+# Ghostty 가 받는 표기의 갈래를 일부러 섞었다: # 없는 hex · 따옴표 · = 둘레 공백 없음 · 0x 칸 번호.
+palette = 0=#2e3440
+palette = 1=#b3261e
+palette=2=2e7d32
+palette = 3=#8d6e00
+palette = "4=#1e5bb8"
+palette = 5=#8e3fa8
+palette = 6=#00796b
+palette = 7=#c9ccd1
+palette = 8=#5f6670
+palette = 9=#d93a30
+palette = 10=#43a047
+palette = 11=#b08900
+palette = 12=#3b7ddd
+palette = 13=#a855c7
+palette = 14=#11998a
+palette = 0x0f=#ffffff
+background = "#fbfaf6"
+foreground=3b4252
+cursor-color = #1e5bb8
+selection-background = d6e4f5

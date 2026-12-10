@@ -1,0 +1,23 @@
+# pytmux 시험용 어두운 테마 (pytmux-889) — 값은 이 저장소가 지었다. Ghostty 테마 문법.
+palette = 0=#101418
+palette = 1=#e06c75
+palette = 2=#98c379
+palette = 3=#e5c07b
+palette = 4=#61afef
+palette = 5=#c678dd
+palette = 6=#56b6c2
+palette = 7=#abb2bf
+palette = 8=#5c6370
+palette = 9=#ff7a85
+palette = 10=#b5e890
+palette = 11=#ffd68a
+palette = 12=#7cc4ff
+palette = 13=#de96f0
+palette = 14=#6fd3de
+palette = 15=#f2f4f8
+background = #14181d
+foreground = #d0d6de
+cursor-color = #f0c674
+cursor-text = #14181d
+selection-background = #2c3e50
+selection-foreground = #d0d6de

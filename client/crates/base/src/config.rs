@@ -339,7 +339,9 @@ pub struct Config {
     /// 화면이 말없이 달라진다.** 이 이슈가 부탁한 것은 「고를 수 있게」이지 「기본을
     /// 바꿔라」가 아니므로 종전 모양을 기본으로 남기고 나머지를 옵트인으로 둔다.
     pub cursor_style: String,
-    /// 캔버스 색 테마 이름([`crate::color_theme::COLOR_THEMES`] 중 하나 · 기본 `default`).
+    /// 캔버스 색 테마(기본 `default`). 내장 이름([`crate::color_theme::COLOR_THEMES`] · `auto`), Ghostty
+    /// 테마 파일의 경로·이름, `light:X,dark:Y` 짝을 받는다(pytmux-889 · 풀이는
+    /// [`crate::color_theme::ghostty::resolve`] 한 곳). 여기는 **적힌 그대로** 둔다.
     ///
     /// GUI 전용 줄이다(정본의 팔레트는 호스트 단말이 쥔다 — pytmux-786).
     pub theme: String,
@@ -862,12 +864,11 @@ impl Config {
                 // 모르는 모양은 **버린다**(기본 `hollow` 로 남는다) — 오타 하나로
                 // 커서가 사라지면 무엇이 잘못됐는지 알 수 없다(`remote-title` 과 같은
                 // 판정이다).
-                // 모르는 테마는 버린다(기본으로 남는다 — `cursor-style` 과 같은 판정).
-                "theme" => {
-                    if crate::color_theme::is_valid(value.trim()) {
-                        config.theme = value.trim().to_owned();
-                    }
-                }
+                // 테마는 **그대로 받는다**(pytmux-889) — 내장 이름이 아니면 Ghostty 테마 파일의 경로나
+                // 이름이고, 그 파일이 있는지·읽히는지는 **거는 쪽**(`color_theme::ghostty::resolve`)이
+                // 안다. 종전에는 모르는 이름을 여기서 조용히 버렸다 — 이제는 거는 때 못 찾으면 기본
+                // 테마로 떨어지며 **알린다**(조용한 실패 없음).
+                "theme" => config.theme = value.trim().to_owned(),
                 "cursor-style" => {
                     if CURSOR_STYLES.contains(&value) {
                         config.cursor_style = value.to_owned();
@@ -2954,6 +2955,26 @@ impl ConfigEnv {
             .clone()
             .or_else(|| self.home.as_ref().map(|h| h.join(".config")))
             .map(|x| x.join("pytmux").join("config"))
+    }
+
+    /// Ghostty 테마 파일을 **이름**으로 찾을 디렉터리 차례(pytmux-889 결정 D1):
+    /// `$PYTMUX_HOME/themes` → `<XDG 또는 ~/.config>/pytmux/themes` → `<같은 자리>/ghostty/themes`
+    /// (Ghostty 사용자 테마를 그대로) → macOS 는 설치된 Ghostty 의 동봉 테마 자리(읽기만 한다 —
+    /// 우리가 묶어 배포하지 않는다). 내장 이름은 이 차례보다 **먼저** 이긴다(D2 · `ghostty::resolve`).
+    #[must_use]
+    pub fn theme_dirs(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = Vec::new();
+        out.extend(self.pytmux_home.as_ref().map(|h| h.join("themes")));
+        let xdg_root =
+            self.xdg_config_home.clone().or_else(|| self.home.as_ref().map(|h| h.join(".config")));
+        if let Some(root) = xdg_root {
+            out.push(root.join("pytmux").join("themes"));
+            out.push(root.join("ghostty").join("themes"));
+        }
+        if cfg!(target_os = "macos") {
+            out.push(PathBuf::from("/Applications/Ghostty.app/Contents/Resources/ghostty/themes"));
+        }
+        out
     }
 
     fn dot_conf(&self) -> Option<PathBuf> {

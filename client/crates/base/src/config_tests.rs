@@ -1522,13 +1522,41 @@ fn without_pytmux_home_nothing_is_copied() {
 }
 
 #[test]
-fn the_color_theme_defaults_and_ignores_unknown_names() {
+fn the_color_theme_defaults_and_keeps_what_was_written() {
     assert_eq!(Config::default().theme, "default");
     assert_eq!(Config::parse("set theme dracula").theme, "dracula");
     assert_eq!(Config::parse("set theme solarized-light").theme, "solarized-light");
     assert_eq!(Config::parse("set theme auto").theme, "auto");
-    // 오타 하나로 팔레트가 사라지면 안 된다 — 기본으로 남는다.
-    assert_eq!(Config::parse("set theme nope").theme, "default");
+    // pytmux-889 — 내장 이름이 아니면 Ghostty 테마 파일의 이름·경로·짝이다. 읽기는 **적힌 그대로**
+    // 두고(공백 든 이름 포함), 못 찾으면 거는 쪽이 기본으로 떨어지며 알린다(`ghostty::resolve`).
+    // 종전에는 여기서 `default` 로 조용히 버렸다.
+    assert_eq!(Config::parse("set theme nope").theme, "nope");
+    assert_eq!(Config::parse("set theme Catppuccin Frappe").theme, "Catppuccin Frappe");
+    assert_eq!(
+        Config::parse("set theme light:paper, dark:/t/dusk").theme,
+        "light:paper, dark:/t/dusk"
+    );
+}
+
+#[test]
+fn ghostty_theme_dirs_follow_home_then_xdg_then_ghostty() {
+    let env = ConfigEnv {
+        pytmux_home: Some(PathBuf::from("/h/ph")),
+        xdg_config_home: Some(PathBuf::from("/x")),
+        home: Some(PathBuf::from("/u")),
+        ..ConfigEnv::default()
+    };
+    let dirs = env.theme_dirs();
+    let want = [
+        PathBuf::from("/h/ph").join("themes"),
+        PathBuf::from("/x").join("pytmux").join("themes"),
+        PathBuf::from("/x").join("ghostty").join("themes"),
+    ];
+    assert_eq!(dirs[..3], want[..]);
+    assert_eq!(dirs.len(), if cfg!(target_os = "macos") { 4 } else { 3 }, "{dirs:?}");
+    // XDG 가 없으면 `~/.config` — 설정 파일의 XDG 자리와 같은 규칙(`xdg_config`).
+    let env = ConfigEnv { home: Some(PathBuf::from("/u")), ..ConfigEnv::default() };
+    assert_eq!(env.theme_dirs()[0], PathBuf::from("/u").join(".config").join("pytmux").join("themes"));
 }
 
 // ── 퀵 터미널 줄(pytmux-790 S3) ─────────────────────────────────────────────────

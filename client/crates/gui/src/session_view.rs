@@ -313,12 +313,14 @@ fn to_gui_color(color: &CellColor) -> ColorU {
 /// 결과([`base::color_theme::Palette`])를 **바뀔 때 한 번** 셈해 둔다 — 칸마다 부르는 `named` 가
 /// 매번 덮어쓰기를 풀면 프레임마다 같은 셈을 수천 번 한다.
 mod theme_state {
-    use base::color_theme::{self, Overrides, Palette};
+    use base::color_theme::{self, Colors, Overrides, Palette};
 
+    /// 지금 건 테마 — 두 외관의 색(파일 테마도 이미 풀어 둔 값 · pytmux-889)과 덮어쓰기.
     #[derive(Clone, Copy)]
     pub struct State {
-        index: usize,
-        auto: bool,
+        dark: Colors,
+        light: Colors,
+        follows_os: bool,
         os_dark: bool,
         overrides: Overrides,
         palette: Palette,
@@ -326,8 +328,9 @@ mod theme_state {
 
     impl State {
         const INITIAL: State = State {
-            index: 0,
-            auto: false,
+            dark: color_theme::COLOR_THEMES[0].colors(),
+            light: color_theme::COLOR_THEMES[0].colors(),
+            follows_os: false,
             os_dark: true,
             overrides: Overrides::NONE,
             palette: Palette {
@@ -335,17 +338,13 @@ mod theme_state {
                 bg: color_theme::COLOR_THEMES[0].bg,
                 ansi: color_theme::COLOR_THEMES[0].ansi,
                 selection: None,
+                cursor: None,
             },
         };
 
         fn recompute(&mut self) {
-            let i = if self.auto {
-                color_theme::resolve_index(color_theme::AUTO, self.os_dark)
-            } else {
-                self.index
-            };
-            let theme = &color_theme::COLOR_THEMES[i.min(color_theme::COLOR_THEMES.len() - 1)];
-            self.palette = color_theme::apply(theme, &self.overrides);
+            let theme = if self.follows_os && !self.os_dark { self.light } else { self.dark };
+            self.palette = color_theme::apply(&theme, &self.overrides);
         }
     }
 
@@ -381,10 +380,11 @@ mod theme_state {
         STATE.with(|cell| cell.get().palette)
     }
 
-    pub fn set(index: usize, auto: bool) {
+    pub fn set(theme: &color_theme::ghostty::Resolved) {
         update(|s| {
-            s.index = index;
-            s.auto = auto;
+            s.dark = theme.dark;
+            s.light = theme.light;
+            s.follows_os = theme.follows_os;
         });
     }
     pub fn set_overrides(overrides: Overrides) {
@@ -395,20 +395,37 @@ mod theme_state {
     }
 }
 
-/// 설정의 테마 이름을 캔버스에 건다(모르는 이름 = 기본 · `auto` = OS 외관).
-pub(crate) fn set_active_theme(name: &str) {
-    theme_state::set(base::color_theme::index_of(name), name == base::color_theme::AUTO);
+/// 설정의 테마 값을 캔버스에 건다 — 내장 이름 · `auto` · Ghostty 테마 파일(경로·이름) ·
+/// `light:X,dark:Y`(pytmux-889). 풀이는 `base::color_theme::ghostty::resolve` 한 곳이고 파일은
+/// **지금** 읽는다. 못 찾거나 못 읽으면 기본 테마가 걸리고, 돌려주는 값의 `errors`·`notices` 를
+/// 부르는 쪽이 알린다.
+pub(crate) fn set_active_theme(value: &str) -> base::color_theme::ghostty::Resolved {
+    use base::color_theme::ghostty;
+    let resolved = ghostty::resolve(value, &ghostty::Lookup::from_env());
+    theme_state::set(&resolved);
+    resolved
+}
+
+/// 캔버스 색을 걸며 나온 알릴 거리(pytmux-786 · 889).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct CanvasNotes {
+    /// `palette` 에서 못 읽은 조각.
+    pub bad_palette: Vec<String>,
+    /// 테마를 못 찾음·못 읽음·짝 문법·깨진 줄(오류).
+    pub theme_errors: Vec<String>,
+    /// 테마 파일의 짝 없는 줄(소식).
+    pub theme_notices: Vec<String>,
 }
 
 /// 설정의 캔버스 색 **전부**(테마 + 색별 덮어쓰기 넷 · pytmux-786)를 건다. 설정을 들이는 자리는
 /// 전부 이것을 부른다(기동 · 설정 판 · 명령 줄 `set` · `source-file`).
 ///
-/// 돌려주는 값은 `palette` 에서 **못 읽은 조각**이다 — 부르는 쪽이 사용자에게 알린다.
+/// 돌려주는 값은 사용자에게 알릴 거리다 — `palette` 에서 못 읽은 조각과 테마 파일의 알림(pytmux-889).
 /// 색 이름 셋(`foreground-color` 등)은 `cursor-color` 와 같은 풀이(`proto::status::color`)를 지나고,
 /// 모르는 이름이면 테마 그대로다(`status-bg` 와 같은 규칙 — 알리지 않는다).
-pub(crate) fn set_canvas_colors(config: &base::Config) -> Vec<String> {
+pub(crate) fn set_canvas_colors(config: &base::Config) -> CanvasNotes {
     use base::color_theme::{Overrides, Pick};
-    set_active_theme(&config.theme);
+    let theme = set_active_theme(&config.theme);
     let pick = |text: &str| -> Option<Pick> {
         Some(match proto::status::color(text)? {
             CellColor::Rgb { r, g, b } => Pick::Rgb([r, g, b]),
@@ -422,7 +439,7 @@ pub(crate) fn set_canvas_colors(config: &base::Config) -> Vec<String> {
         bg: pick(&config.background_color),
         selection: pick(&config.selection_color),
     });
-    bad
+    CanvasNotes { bad_palette: bad, theme_errors: theme.errors, theme_notices: theme.notices }
 }
 
 /// OS 외관이 바뀌었다(기동 때 첫 값 · 이벤트). `auto` 가 아니면 화면은 그대로다.
@@ -447,6 +464,12 @@ fn canvas_fg() -> ColorU {
 /// 마우스 선택의 배경(설정 `selection-color`). `None` = 반전(종전 동작).
 fn selection_bg() -> Option<[u8; 3]> {
     theme_state::palette().selection
+}
+
+/// 테마가 정한 커서 색(Ghostty 테마 파일의 `cursor-color` · pytmux-889). 사용자 `cursor-color` 가
+/// 이것을 이긴다([`SessionView::cursor_color`]). `None` = 크롬 포커스색(종전 동작).
+fn theme_cursor() -> Option<ColorU> {
+    theme_state::palette().cursor.map(rgb)
 }
 
 fn named(color: NamedColor) -> ColorU {
@@ -645,6 +668,9 @@ pub struct SessionView {
     /// 사용자 설정(패리티 G5·G6b). **한 번 읽어 들고 있는다** — 설정 화면에서 바꾸면
     /// 여기를 고치고 파일에 쓴다(그래야 이번 판에 바로 먹는다).
     config: base::Config,
+    /// 테마 파일 알림 중 **지난번에 건 것**(pytmux-889 · [`note_canvas`]) — 같은 알림을 설정을 바꿀
+    /// 때마다 다시 쌓지 않게.
+    theme_notes_shown: Vec<String>,
     state: SessionState,
     /// 서버 연결. **뷰가 들고 있다** — TUI 는 이벤트 루프가 쥐지만, GUI 에는 그 자리에
     /// 해당하는 루프가 없고 주기 작업이 `ctx.spawn` 으로 뷰에 되돌아온다(`main.rs`).
@@ -1157,15 +1183,32 @@ fn apply_config_globals(config: &base::Config, state: &mut SessionState) {
     proto::config_apply::apply_config_globals(config, state);
 }
 
-/// `palette` 에서 못 읽은 조각을 알린다(pytmux-786). 조용히 버리면 사용자는 자기가 적은 색이
-/// 왜 안 먹는지 모른다.
-fn note_bad_palette(state: &mut SessionState, bad: &[String]) {
+/// 캔버스 색을 걸며 나온 알릴 거리를 건다(pytmux-786 · 889). 조용히 버리면 사용자는 자기가 적은
+/// 색이 왜 안 먹는지 모른다.
+///
+/// `palette` 조각은 종전처럼 걸 때마다 알린다. 테마 파일의 글은 **지난번에 건 글과 다를 때만** 건다
+/// (`shown` — 뷰가 쥔다): 설정 판에서 아무 줄이나 바꿔도 캔버스 색을 다시 걸기 때문에, 안 그러면 같은
+/// 테마 알림이 줄마다 다시 쌓인다. 오류는 상태줄 한 줄 + 이력, 짝 없는 줄은 이력에만(결정 D6).
+fn note_canvas(state: &mut SessionState, notes: &CanvasNotes, shown: &mut Vec<String>) {
+    let bad = &notes.bad_palette;
     if !bad.is_empty() {
         state.note_error(tf(
             "palette 에서 못 읽은 조각: {bad} (N=#rrggbb · N 은 0–15)",
             &[("bad", &bad.join(" "))],
         ));
     }
+    let now: Vec<String> = notes.theme_errors.iter().chain(&notes.theme_notices).cloned().collect();
+    if now == *shown {
+        return;
+    }
+    for msg in &notes.theme_notices {
+        state.note_notice(msg.clone());
+    }
+    // 오류를 뒤에 — 상태줄 한 줄(`last_error`)은 마지막 오류가 쥔다.
+    for msg in &notes.theme_errors {
+        state.note_error(msg.clone());
+    }
+    *shown = now;
 }
 
 /// 미룬 hello 의 백스톱(pytmux-639 G6). 첫 레이아웃이 이만큼 안 오면 지금 아는 크기로 보낸다 —
@@ -1332,12 +1375,13 @@ impl SessionView {
         let link_detached = link.is_detached();
         // 설정은 **한 번만** 읽는다 — 설정 화면이 바꾸면 이 값을 고치고 파일에 쓴다.
         let config = base::Config::load();
-        let bad_palette = set_canvas_colors(&config);
+        let canvas_notes = set_canvas_colors(&config);
         let mut state = SessionState::new();
         // 설정을 이번 판에 먹이는 자리는 **한 함수**다 — `source-file` 이 다시 읽은 뒤에도
         // 같은 함수를 지난다(pytmux-574).
         apply_config_globals(&config, &mut state);
-        note_bad_palette(&mut state, &bad_palette);
+        let mut theme_notes_shown = Vec::new();
+        note_canvas(&mut state, &canvas_notes, &mut theme_notes_shown);
         // 모호폭은 **기동 때만** 설정에서 정한다(정본 `run_client` 의 감지 · `reload_config` 는 안
         // 건드린다 · pytmux-578). `auto` 의 실측은 창 문맥이 있는 [`new`](Self::new) 가 덮어쓴다 —
         // 여기(시험 문)는 잴 글꼴이 없으니 narrow 로 본다(정본의 «못 재면 narrow»).
@@ -1359,6 +1403,7 @@ impl SessionView {
             // 파일**이라 두 클라를 오가도 손버릇이 같다.
             mode: ModeState::with_prefix(config.prefix),
             config,
+            theme_notes_shown,
             shell_result: Default::default(),
             paste_result: Default::default(),
             pasting: false,
@@ -12716,8 +12761,14 @@ impl SessionView {
     /// 설정의 캔버스 색(테마 + 색별 덮어쓰기 · pytmux-786)을 이번 판에 건다. 설정을 들이는 자리
     /// (설정 판 · 명령 줄 `set` · `source-file`)가 전부 이것을 지난다.
     fn apply_canvas_colors(&mut self) {
-        let bad = set_canvas_colors(&self.config);
-        note_bad_palette(&mut self.state, &bad);
+        let notes = set_canvas_colors(&self.config);
+        note_canvas(&mut self.state, &notes, &mut self.theme_notes_shown);
+    }
+
+    /// 커서 색 — 사용자 `cursor-color` → 테마 파일의 `cursor-color`(pytmux-889) → `None`(부르는 쪽의
+    /// 포커스색). 모르는 색 이름이면 사용자 값이 없는 것과 같다(`status-bg` 와 같은 규칙).
+    fn cursor_color(&self) -> Option<ColorU> {
+        proto::status::color(&self.config.cursor_color).map(convert).or_else(theme_cursor)
     }
 
     /// 설정 파일이 쥔 on/off 하나를 뒤집는다(패리티 G6b). 두 뷰가 같은 표다.
@@ -13859,9 +13910,7 @@ impl SessionView {
     fn cursor_sample(&self) -> Box<dyn Element> {
         use crate::splitter::CursorInk;
         let (cw, ch) = self.cell_px.get().unwrap_or((9., 20.));
-        let color = proto::status::color(&self.config.cursor_color)
-            .map(convert)
-            .unwrap_or(theme::FOCUS);
+        let color = self.cursor_color().unwrap_or(theme::FOCUS);
         let ink = crate::splitter::cursor_ink(Self::cursor_style(&self.config.cursor_style));
         // 칸보다 굵은 선은 칸 밖으로 샌다 — 자르는 규칙도 진짜 커서와 같다.
         let width = self.config.cursor_thickness.clamp(1., cw.min(ch));
@@ -15774,7 +15823,7 @@ impl SessionView {
             y: py + cy,
             style: self.focus_cursor_style(),
             // 모르는 색 이름이면 `None` = 테마 그대로다(`status-bg` 와 같은 규칙).
-            color: proto::status::color(&self.config.cursor_color).map(convert),
+            color: self.cursor_color(),
             thickness: self.config.cursor_thickness,
         })
     }
@@ -16782,9 +16831,7 @@ impl SessionView {
     ) -> Box<dyn Element> {
         let mut row = Flex::row().with_main_axis_size(MainAxisSize::Min);
         let cell_w = self.cell_px.get().map(|(w, _)| w);
-        let cursor_color = proto::status::color(&self.config.cursor_color)
-            .map(convert)
-            .unwrap_or(crate::theme::FOCUS);
+        let cursor_color = self.cursor_color().unwrap_or(crate::theme::FOCUS);
         // 커서 아래 리가처 정책(`disable-ligatures` · pytmux-792 S3) — 줄마다 한 번 읽는다.
         let policy = base::font_features::LigaturePolicy::parse(&self.config.disable_ligatures);
         let mut cx = 0usize;

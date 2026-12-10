@@ -17,6 +17,12 @@
 //!
 //! 표는 **데이터**다(코드 분기 없음) — 테마를 더하는 일은 줄 하나를 더하는 것이다.
 //! 첫 줄이 기본이고 그 값은 종전에 박혀 있던 팔레트 그대로다(`gui` 의 시험이 대조한다).
+//!
+//! 표 밖의 테마는 **Ghostty 테마 파일**에서 읽는다(pytmux-889 · [`ghostty`]) — `theme` 값이 내장
+//! 이름이 아니면 경로나 테마 디렉터리의 이름으로 보고 그 파일을 [`Colors`] 로 푼다. 내장 줄도 파일도
+//! 같은 [`Colors`] 모양으로 [`apply`] 에 들어가므로 덮어쓰기 규칙은 한 벌이다.
+
+pub mod ghostty;
 
 /// 테마 하나. 색은 `[r, g, b]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +34,27 @@ pub struct ColorTheme {
     pub bg: [u8; 3],
     /// ANSI 0–7(어두운 열), 8–15(밝은 열) 차례.
     pub ansi: [[u8; 3]; 16],
+}
+
+impl ColorTheme {
+    /// [`apply`] 가 받는 모양으로 — 내장 줄은 선택·커서 색을 갖지 않는다(반전 · 포커스색).
+    #[must_use]
+    pub const fn colors(&self) -> Colors {
+        Colors { fg: self.fg, bg: self.bg, ansi: self.ansi, selection: None, cursor: None }
+    }
+}
+
+/// 테마 한 벌의 색 — 내장 표의 줄이든 Ghostty 테마 파일이든 이 모양으로 [`apply`] 에 들어간다.
+///
+/// `selection`·`cursor` 는 파일 테마만 채울 수 있다(`selection-background` · `cursor-color`).
+/// 비어 있으면 종전 그대로다(선택 = 반전 · 커서 = 크롬 포커스색).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colors {
+    pub fg: [u8; 3],
+    pub bg: [u8; 3],
+    pub ansi: [[u8; 3]; 16],
+    pub selection: Option<[u8; 3]>,
+    pub cursor: Option<[u8; 3]>,
 }
 
 const fn h(rgb: u32) -> [u8; 3] {
@@ -95,7 +122,7 @@ pub const AUTO_DARK: &str = "default";
 /// `auto` 가 OS 가 밝을 때 고르는 표의 이름.
 pub const AUTO_LIGHT: &str = "solarized-light";
 
-/// 설정 값으로 받을 수 있는 이름인가(표의 이름이거나 `auto`).
+/// **내장** 이름인가(표의 이름이거나 `auto`). 그 밖의 값은 Ghostty 테마 파일로 본다([`ghostty`] · pytmux-889).
 #[must_use]
 pub fn is_valid(name: &str) -> bool {
     name == AUTO || find(name).is_some()
@@ -177,6 +204,9 @@ pub struct Palette {
     pub ansi: [[u8; 3]; 16],
     /// 선택 배경. `None` = 반전(종전 동작).
     pub selection: Option<[u8; 3]>,
+    /// 테마가 정한 커서 색(Ghostty `cursor-color` · pytmux-889). 사용자 `cursor-color` 가 이것을
+    /// 이긴다 — 그 풀이는 뷰가 한다. `None` = 크롬 포커스색(종전 동작).
+    pub cursor: Option<[u8; 3]>,
 }
 
 /// `#rrggbb` → RGB. 그 밖의 꼴은 `None`.
@@ -215,8 +245,11 @@ pub fn parse_palette(text: &str) -> ([Option<[u8; 3]>; 16], Vec<String>) {
 
 /// 테마 + 덮어쓰기 → 캔버스가 쓸 색. 순서: 16색 칸을 먼저 덮고, 전경·배경·선택의 이름 색은
 /// **덮은 뒤의** 칸을 본다(`palette 4=#…` 와 `background-color blue` 를 함께 적으면 그 파랑이다).
+///
+/// 테마가 파일이면 차례는 `default` 값 → 파일이 적은 줄 → 이 덮어쓰기다(pytmux-889 D3 · Ghostty 의
+/// «테마 먼저, 사용자 설정이 위» 와 같다). 앞의 둘은 [`ghostty::ThemeFile::colors`] 가 이미 접었다.
 #[must_use]
-pub fn apply(theme: &ColorTheme, o: &Overrides) -> Palette {
+pub fn apply(theme: &Colors, o: &Overrides) -> Palette {
     let mut ansi = theme.ansi;
     for (slot, over) in ansi.iter_mut().zip(o.ansi.iter()) {
         if let Some(rgb) = over {
@@ -231,7 +264,8 @@ pub fn apply(theme: &ColorTheme, o: &Overrides) -> Palette {
         fg: o.fg.map_or(theme.fg, pick),
         bg: o.bg.map_or(theme.bg, pick),
         ansi,
-        selection: o.selection.map(pick),
+        selection: o.selection.map(pick).or(theme.selection),
+        cursor: theme.cursor,
     }
 }
 
@@ -284,7 +318,7 @@ mod tests {
 
     #[test]
     fn overrides_land_on_top_of_the_theme_and_names_see_the_overridden_slots() {
-        let theme = &COLOR_THEMES[0];
+        let theme = &COLOR_THEMES[0].colors();
         // 아무것도 안 덮으면 테마 그대로(선택은 반전 = None).
         let same = apply(theme, &Overrides::NONE);
         assert_eq!((same.fg, same.bg, same.ansi, same.selection), (theme.fg, theme.bg, theme.ansi, None));
@@ -300,5 +334,18 @@ mod tests {
         assert_eq!(p.fg, [9, 9, 9]);
         assert_eq!(p.bg, [1, 2, 3]);
         assert_eq!(p.selection, Some(theme.ansi[1]));
+    }
+
+    #[test]
+    fn a_theme_selection_and_cursor_stay_under_the_user_overrides() {
+        // 파일 테마가 준 선택·커서 색(pytmux-889) — 덮어쓰기가 없으면 그것, 있으면 덮어쓰기.
+        let theme = Colors { selection: Some([7, 7, 7]), cursor: Some([8, 8, 8]), ..COLOR_THEMES[0].colors() };
+        let p = apply(&theme, &Overrides::NONE);
+        assert_eq!((p.selection, p.cursor), (Some([7, 7, 7]), Some([8, 8, 8])));
+        let o = Overrides { selection: Some(Pick::Rgb([1, 1, 1])), ..Overrides::NONE };
+        assert_eq!(apply(&theme, &o).selection, Some([1, 1, 1]), "사용자 selection-color 가 위");
+        // 내장 줄은 둘 다 비어 있다(선택 = 반전 · 커서 = 포커스색 — 종전 그대로).
+        let builtin = apply(&COLOR_THEMES[3].colors(), &Overrides::NONE);
+        assert_eq!((builtin.selection, builtin.cursor), (None, None));
     }
 }

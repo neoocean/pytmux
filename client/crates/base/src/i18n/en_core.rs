@@ -648,6 +648,24 @@ pub static EN: &[(&str, &str)] = &[
         "palette 에서 못 읽은 조각: {bad} (N=#rrggbb · N 은 0–15)",
         "palette: could not read {bad} (use N=#rrggbb · N is 0–15)",
     ),
+    // ── color_theme/ghostty.rs — Ghostty 테마 파일(pytmux-889) ──
+    (
+        "테마를 못 찾았습니다: {name} — 기본 테마로 그립니다 (찾아 본 곳: {tried})",
+        "Theme not found: {name} — using the default theme (looked in: {tried})",
+    ),
+    (
+        "테마 파일을 못 읽었습니다: {path} ({err}) — 기본 테마로 그립니다",
+        "Could not read the theme file: {path} ({err}) — using the default theme",
+    ),
+    ("테마 {name} 에서 못 읽어 버린 줄: {lines}", "Theme {name}: dropped unreadable lines: {lines}"),
+    (
+        "테마 {name} 에서 pytmux 에 짝이 없어 건너뛴 줄: {keys}",
+        "Theme {name}: skipped lines pytmux has no counterpart for: {keys}",
+    ),
+    (
+        "theme 값의 light:/dark: 짝이 맞지 않습니다: {value} — light:X,dark:Y 로 적습니다. 기본 테마로 그립니다",
+        "theme: the light:/dark: pair is malformed: {value} — write light:X,dark:Y. Using the default theme",
+    ),
     // ⛔ 「(테마)」와 **다른 낱말**이다(pytmux-408) — 색의 빈 값은 «테마가 정한다»이고
     //    글꼴의 빈 값은 «이 상자에 있는 것에서 고른다»다.
     ("(자동)", "(auto)"),
