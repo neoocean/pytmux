@@ -19489,3 +19489,46 @@ fn a_suggest_verdict_shows_until_the_next_word_boundary() {
     let canvas = view.composite_for_paint().expect("캔버스가 없다");
     assert!(view.ime_overlay(&canvas).is_none(), "다음 낱말 경계가 지났는데 제안이 남았다");
 }
+
+// ── pytmux-911 · 맥 F10 메뉴 막대가 신호등을 비켜 선다 ────────────────────────
+//
+// 맥 실기(pytmux-907)에서 F10 막대의 첫 칸이 OS 신호등 밑에 깔렸다. 창 버튼 수를 필드로
+// 받아 **두 갈래를 이 상자에서** 그린다 — 고른 칸(`SELECTED_BG`) 면의 왼쪽 x 를 본다
+// (사각형 테두리는 시험 폰트에서도 가로 자리를 갖는다).
+
+fn menu_selected_left(buttons: usize, scale: f32) -> f32 {
+    painted_scene_setup(
+        vec![layout_one_pane()],
+        &[(Key::Function(10), Mods::NONE)],
+        move |view| {
+            view.titlebar_buttons = buttons;
+            view.config.font_scale = scale;
+        },
+        |scene| {
+            scene
+                .layers()
+                .flat_map(|layer| layer.rects.iter())
+                .filter(|r| matches!(r.background, warpui::elements::Fill::Solid(c) if c == palette::SELECTED_BG))
+                .map(|r| r.bounds.origin().x())
+                .fold(f32::INFINITY, f32::min)
+        },
+    )
+}
+
+#[test]
+fn the_f10_bar_starts_right_of_the_mac_traffic_lights() {
+    let mac = menu_selected_left(0, 1.);
+    assert!(mac.is_finite(), "F10 막대의 고른 칸이 안 그려졌다");
+    assert!(
+        mac >= titlebar::reserved_width_for(0),
+        "맥 갈래: 첫 칸이 신호등 자리({}px) 안에서 시작한다: {mac}",
+        titlebar::reserved_width_for(0)
+    );
+    // 배율을 탄다 — 머리줄 여백과 같은 자.
+    let mac2 = menu_selected_left(0, 1.5);
+    assert!(mac2 >= titlebar::reserved_width_for(0) * 1.5, "배율 1.5 에서 신호등을 덮는다: {mac2}");
+    // 창 버튼을 우리가 그리는 갈래(오른쪽 끝)는 종전대로 왼쪽 끝에서 시작한다.
+    let other = menu_selected_left(3, 1.);
+    assert!(other < titlebar::reserved_width_for(0), "버튼이 오른쪽인데 왼쪽을 비웠다: {other}");
+}
+

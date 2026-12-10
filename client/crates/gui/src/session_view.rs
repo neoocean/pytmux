@@ -816,6 +816,10 @@ pub struct SessionView {
     /// (`multi_window::close_from_view` · 마지막 창이면 앱 끝)으로 간다. 퀵 창(`close_hides` ·
     /// pytmux-790)의 닫기는 꼬리에서 숨김으로 접힌다.
     window_op: Option<titlebar::Button>,
+    /// 우리가 그리는 창 버튼 수 — 본 빌드는 늘 [`titlebar::BUTTONS`] 의 길이다(맥 0 · 그 밖 3).
+    /// 필드로 둔 것은 시험이 **두 갈래를 한 상자에서** 그리게 하려는 것이다
+    /// (`titlebar::reserved_width_for` 문서와 같은 까닭 · pytmux-911).
+    titlebar_buttons: usize,
     /// 서버에 마지막으로 알린 창 포커스(None=아직 안 알렸다 · pytmux-421).
     window_focus: Option<bool>,
     quit_requested: bool,
@@ -1422,6 +1426,7 @@ impl SessionView {
             window_focus: None,
             issue_focus: None,
             quit_requested: false,
+            titlebar_buttons: titlebar::BUTTONS.len(),
             close_hides: false,
             new_tab_on_attach: false,
             fullscreen_requested: false,
@@ -13073,8 +13078,18 @@ impl SessionView {
         let strip = ConstrainedBox::new(Clipped::new(items.finish()).finish())
             .with_max_width(item_width * labels.len() as f32)
             .finish();
+        // ★ 맥은 OS 신호등이 창 왼쪽 위에 떠 있다 — 막대가 그 줄에 서므로 머리줄 제목과 같은
+        //   폭(`titlebar::reserved_width_for(0)`)만큼 비우고 시작한다(pytmux-911 · 맥 실기
+        //   pytmux-907 에서 첫 칸 «Pane» 이 신호등 밑에 깔렸다). 창 버튼을 우리가 그리는 OS 는
+        //   버튼이 오른쪽 끝이라 왼쪽을 비울 까닭이 없다.
+        let inset = if self.titlebar_buttons == 0 {
+            self.scaled(titlebar::reserved_width_for(0))
+        } else {
+            0.
+        };
         let bar = ConstrainedBox::new(
             Container::new(Align::new(strip).top_left().finish())
+                .with_padding_left(inset)
                 .with_background_color(theme::ELEV)
                 .finish(),
         )
