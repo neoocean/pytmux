@@ -621,20 +621,20 @@ async def test_the_scanner_covers_only_the_words_it_actually_found():
     """존은 **문구만** 덮는다 — 줄 전체를 덮으면 힌트를 눌러도 팝업이 뜬다(07-15)."""
     fz = _footerzones()
     found = fz.scan_pane(_FOOTER, 10, 5, 60, 24)
-    assert set(found) == {"perm", "tokens"}, found
+    # (토큰 수치 `tokens` 존은 pytmux-884 에서 걷었다 — 열던 토큰 팝업이 없다.)
+    assert set(found) == {"perm"}, found
     px0, px1, py = found["perm"]
     assert (px0, py) == (12, 5), found              # 들여쓰기 둘 만큼 밀려 있다
     assert px1 == px0 + len("⏵⏵ auto mode on"), found
     # 힌트 "(shift+tab to cycle)" 는 존 밖이다.
     assert px1 < 10 + len(_FOOTER[0].rstrip()), found
-    tx0, tx1, ty = found["tokens"]
-    assert ty == 6 and tx1 - tx0 == len("386.8k tokens"), found
 
 
-async def test_a_token_count_in_the_transcript_is_not_a_click_target():
-    """`386.8k tokens` 는 대화 본문에도 얼마든 지나간다 — footer 서명(`/clear`)이
-    같은 줄에 없으면 **존을 안 만든다**. 오탐은 아무 일도 안 나는 것보다 나쁘다."""
+async def test_a_token_count_is_not_a_click_target():
+    """`386.8k tokens` 는 누르는 자리가 아니다 — 본문이든 footer 든(pytmux-884: footer 의
+    토큰 수치가 열던 토큰 팝업을 걷었다. 종전에는 `/clear` 서명이 같은 줄에 있을 때만 존이었다)."""
     fz = _footerzones()
+    assert fz.scan_pane(["  new task? /clear to save 386.8k tokens"], 0, 0, 60, 24) == {}
     assert fz.scan_pane(["  we burned 386.8k tokens on that"], 0, 0, 60, 24) == {}
     assert fz.scan_pane(["  /clear the queue please"], 0, 0, 60, 24) == {}
 
@@ -674,9 +674,8 @@ async def test_a_client_with_no_overlay_still_gets_the_claude_zones():
         assert frame is not None, "오버레이를 안 켰다고 클릭존까지 안 왔다"
         body = json.loads(frame[4:])
         zones = {z["do"]: z for z in body.get("zones") or []}
-        assert set(zones) == {"perm", "tokens"}, body
+        assert set(zones) == {"perm"}, body       # (`tokens` 는 pytmux-884 에서 걷었다)
         assert zones["perm"]["opens"] == "claude-perm-mode", zones
-        assert zones["tokens"]["opens"] == "claude-token-log", zones
         assert zones["perm"]["pane"] == p.id, zones
         assert zones["perm"]["w"] == len("⏵⏵ auto mode on"), zones
         # Claude 가 아니게 되면 자리도 사라진다(그 자리는 이제 트랜스크립트다).
@@ -792,11 +791,10 @@ async def test_every_zone_the_rule_finds_has_a_way_back_to_the_server():
 
         body = json.loads(srv._plugin_cells_frame(_C(), sess, win, 100.0)[4:])
         zones = {z["do"]: z for z in body.get("zones") or []}
-        assert set(zones) == {"perm", "interrupt", "remote", "tokens"}, body
-        # 화면을 여는 셋 — 이름은 규칙 쪽 표 그대로다.
+        assert set(zones) == {"perm", "interrupt", "remote"}, body   # (`tokens` 는 pytmux-884)
+        # 화면을 여는 둘 — 이름은 규칙 쪽 표 그대로다.
         assert zones["perm"]["opens"] == "claude-perm-mode", zones
         assert zones["remote"]["opens"] == "claude-remote-control", zones
-        assert zones["tokens"]["opens"] == "claude-token-log", zones
         # 치는 하나 — 칠 것까지 실려야 한다(안 실으면 클라가 빈 바이트를 친다).
         assert zones["interrupt"]["send"] == "\x1b", zones
         # ★ 자리마다 **정확히 한 길**이다.
@@ -1118,11 +1116,11 @@ async def test_a_scrolled_claude_pane_gets_the_zones_of_the_rows_canon_sees():
             app = _App()
             canon._scan_all_footer_zones(app, 200, 200)
             return {k: getattr(app, f"_{k}_zone").get(p.id)
-                    for k in ("interrupt", "perm", "remote", "tokens")
+                    for k in ("interrupt", "perm", "remote")
                     if getattr(app, f"_{k}_zone").get(p.id)}
 
         live = server_zones(100.0)
-        assert set(live) == {"perm", "tokens"}, live
+        assert set(live) == {"perm"}, live
         assert live == {k: tuple(v) for k, v in canon_zones().items()}, live
 
         # 위로 굴린다 — 라이브 footer 는 화면 밖, 옛 footer 가 보인다.
@@ -1136,7 +1134,6 @@ async def test_a_scrolled_claude_pane_gets_the_zones_of_the_rows_canon_sees():
         assert before == after, "존을 재는 일이 render 상태를 건드렸다"
         want = {k: tuple(v) for k, v in canon_zones().items()}
         assert scrolled == want, (scrolled, want)
-        assert "tokens" not in scrolled, f"안 보이는 라이브 footer 에 존이 섰다: {scrolled}"
         assert "perm" in scrolled, f"보이는 옛 footer 에 정본처럼 존이 서야 한다: {scrolled}"
 
         # 라이브로 돌아오면 다시 선다(양성).

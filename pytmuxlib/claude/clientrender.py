@@ -2,7 +2,7 @@
 
 코어 client.py 의 `_scan_footer_zones` 를 이리로 이전했다. 코어 `_composite` 는
 `plugins.client_render(app, cells, W, H)` 훅으로만 닿고, 이 모듈이 footer 클릭존
-(_perm_zone/_remote_zone/_interrupt_zone/_tokens_zone)을 app 에 채운다. (스티키 프롬프트
+(_perm_zone/_remote_zone/_interrupt_zone — 옛 _tokens_zone 은 pytmux-884 에서 걷었다)을 app 에 채운다. (스티키 프롬프트
 헤더 `_draw_headers` 는 2026-06-13 완전 제거 — 프롬프트 UI 는 claude-prompt-history
 플러그인이 맡는다.)
 

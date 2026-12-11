@@ -26,9 +26,10 @@
 
 # 여기에 무엇을 두지 않나
 
-**화면을 여는 명령은 여기 없다**(`model`·`claude-token-log` …).
-그것들은 액션이 아니라 팝업이고, 그 길은 Tier C 화면 스펙이다(`usage-panel` 이 먼저
-갔다 — pytmux-20). 여기 두면 "서버로 보냈는데 아무 일도 안 나는" 칸이 생긴다.
+**화면을 여는 명령은 여기 없다**(`claude-detail`·`turns` …).
+그것들은 액션이 아니라 팝업이고, 그 길은 Tier C 화면 스펙이다(pytmux-20). 여기 두면
+"서버로 보냈는데 아무 일도 안 나는" 칸이 생긴다. (`model`·`claude-token-log`·`usage-panel`
+은 pytmux-884 에서 은퇴했다 — 아래 `RETIRED`.)
 
 **알림이 딸린 것도 없다**(`claude-token-debug` 는 보내고 나서 알림을 띄운다). 알림은
 클라의 일이라 이 표가 나를 수 없다.
@@ -130,6 +131,11 @@ def to_action(name, args):
 #: ⚠ 뒤 묶음(B2~B6)이 이름을 더할 때 **안내 열쇠는 그대로 둔다** — 문구가 한 벌이라는 것이
 #:   이 표의 계약이다(시나리오 §3.2 「안내 문구는 한 벌이다」).
 RETIRED_NOTICE = "ccmsg.retired_usage"
+#: 모델 고르개(`model` 과 별칭)의 안내 — pytmux-884(시나리오 §13 Q3)가 그 고르개를 걷었다.
+#: 시나리오 §3.2 는 이 셋을 «남긴다» 로 적었지만 §13 Q3 이 고르개를 지웠고, 이름이 여는 곳이
+#: 없어졌다. 사용량 문구(`/usage`)는 이 이름을 친 사람에게 엉뚱한 길이라 **갈 곳(`/model`)만
+#: 다른 같은 꼴의 한 문장**을 둔다 — 열쇠가 다를 뿐 답하는 자리 셋·표 한 벌은 그대로다.
+RETIRED_MODEL_NOTICE = "ccmsg.retired_model"
 RETIRED = {
     # B1 (pytmux-880) — statusline 다리. 헤드리스 CLI 토글로만 있던 이름이다.
     "claude-statusline-bridge": RETIRED_NOTICE,
@@ -153,6 +159,28 @@ RETIRED = {
     # 안내다 — 서버는 동기화 서버로 연결을 열지 않는다.
     "claude-token-sync": RETIRED_NOTICE,
     "claude-tokens-sync": RETIRED_NOTICE,
+    # B5 (pytmux-884) — 토큰 팝업(`claude-token-log` · 별칭 `token-usage`)과 그 탭을 따로 여는
+    # 이름들(기간·세션·머신·경고 이력), 한도 팝업(`usage-panel` · 별칭 `usage-limits`·`limits` ·
+    # 판 id `claude-usage-panel`). 경고 이력은 §13 Q4 로 함께 걷었다.
+    "claude-token-log": RETIRED_NOTICE,
+    "token-usage": RETIRED_NOTICE,
+    "claude-token-period": RETIRED_NOTICE,
+    "token-period": RETIRED_NOTICE,
+    "claude-token-sessions": RETIRED_NOTICE,
+    "token-sessions": RETIRED_NOTICE,
+    "claude-token-machines": RETIRED_NOTICE,
+    "token-machines": RETIRED_NOTICE,
+    "claude-warn-history": RETIRED_NOTICE,
+    "claude-warns": RETIRED_NOTICE,
+    "warn-history": RETIRED_NOTICE,
+    "usage-panel": RETIRED_NOTICE,
+    "usage-limits": RETIRED_NOTICE,
+    "limits": RETIRED_NOTICE,
+    "claude-usage-panel": RETIRED_NOTICE,
+    # B5 (pytmux-884) — 모델·컨텍스트 고르개(§13 Q3). 모델은 Claude Code 의 `/model` 로 바꾼다.
+    "model": RETIRED_MODEL_NOTICE,
+    "model-config": RETIRED_MODEL_NOTICE,
+    "claude-model": RETIRED_MODEL_NOTICE,
 }
 
 

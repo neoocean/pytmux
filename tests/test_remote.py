@@ -1786,78 +1786,14 @@ async def test_remote_redraw_relays_to_remote():
         await teardown(srvB, taskB, sockB)
 
 
-async def test_remote_token_log_relays_to_upstream():
-    """§10-D 잔여: 원격 탭을 보는 중 토큰 사용량 팝업 조회(request_token_log)는
-    업스트림으로 릴레이돼 그 **원격** 머신의 토큰 누계를 회신한다 — 종전엔 릴레이
-    화이트리스트에 없어 보이지 않는 **로컬** DB 를 회신해, 분홍 팝업 테두리(원격 보기
-    표식)와 실제 데이터 출처가 어긋났다. 업스트림 B 가 token_log 를 회신하면
-    _remote_reader 가 보는 클라에 그대로 전달한다(섞임 금지 §1.7-c 동형).
-
-    공유 DB(harness 한계) 탓에 값으로 B↔A 를 못 가르므로, redraw/paste 테스트처럼
-    **어느 서버가 request_token_log 를 처리했는지**(handle_server_request 호출)로
-    릴레이를 판정하고, 응답 token_log 가 보는 클라까지 전달됨도 함께 고정한다."""
-    if os.name == "nt":
-        skip("POSIX 전용(2-서버 페더레이션 E2E — Windows 는 실 PTY/ssh 경로 미보증)")
-    srvA, taskA, sockA = await server_only()     # 로컬(다운스트림)
-    srvB, taskB, sockB = await server_only()     # 원격(업스트림)
-    reader = writer = None
-    from pytmuxlib import claude as _cc
-    _h = _cc.handle_server_request
-    try:
-        srvB.ensure_default_session(80, 24)
-        srvA.ensure_default_session(80, 24)
-        # 토큰 로그 처리 진입점(claude 기능의 `handle_server_request` — 서버 명령표의
-        # `request_token_log` 줄이 부른다 · pytmux-809 S10)을 기록기로 감싼다. 두 서버가 한
-        # 프로세스라 기능 객체도 하나다 — 부른 **서버**로 A·B 를 가른다(실 DB 값 비의존).
-        recA, recB = [], []
-
-        def _rec(srv, s, a, m):
-            (recA if srv is srvA else recB if srv is srvB else []).append(a)
-            return _h(srv, s, a, m)
-        _cc.handle_server_request = _rec
-        reader, writer = await _attach_client(sockA)
-        await _read_until(reader, lambda m: m.get("t") == "status",
-                          what="initial status")
-        await write_msg(writer, {"t": "cmd", "action": "remote_attach",
-                                 "endpoint": sockB})
-        stm = await _read_until(
-            reader, lambda m: m.get("t") == "status"
-            and any(w["name"].startswith("⇄") for w in m["windows"]),
-            what="merged status")
-        gidx = next(w["index"] for w in stm["windows"]
-                    if w["name"].startswith("⇄"))
-        await write_msg(writer, {"t": "cmd", "action": "select_window",
-                                 "index": gidx})
-        await _read_until(reader, lambda m: m.get("t") == "layout",
-                          what="remote layout")
-        recA.clear()
-        recB.clear()
-        # 원격 보기 중 토큰 로그 조회 → 업스트림 B 가 처리, 로컬 A 는 미처리
-        await write_msg(writer, {"t": "cmd", "action": "request_token_log",
-                                 "limit": 5000})
-        tl = await _read_until(reader, lambda m: m.get("t") == "token_log",
-                               what="upstream token_log relayed back")
-        assert "request_token_log" in recB, \
-            f"원격(업스트림 B)이 토큰 로그를 처리(릴레이): {recB!r}"
-        assert "request_token_log" not in recA, \
-            f"로컬 A 는 토큰 로그를 처리하지 않음(섞임 금지): {recA!r}"
-        # 응답 token_log 가 보는 클라까지 전달되어 팝업이 채워진다(필드 구조 보존).
-        assert "records" in tl and "xc_totals" in tl, tl
-    finally:
-        _cc.handle_server_request = _h     # 모듈 함수 치환을 되돌린다(S13a — 인스턴스가 없다)
-        if writer is not None:
-            writer.close()
-        await teardown(srvA, taskA, sockA)
-        await teardown(srvB, taskB, sockB)
-
-
-async def test_remote_token_log_only_to_requester_not_other_viewers():
+async def test_remote_reply_only_to_requester_not_other_viewers():
     """§4.1 브로드캐스트 누출 필터: 같은 원격 호스트를 보는 다운스트림 클라가 둘일 때,
-    한 클라가 연 토큰 팝업(request_token_log) 회신은 **요청한 그 클라에게만** 가고
+    한 클라가 연 팝업의 회신(`request_buffers` → `buffers`)은 **요청한 그 클라에게만** 가고
     다른 뷰어에는 안 뜬다 — _remote_reader 패스스루가 종전엔 link.host 를 보는 **모든**
-    클라에 응답을 뿌려, 클릭 안 한 클라에 토큰 팝업이 새던 것을 _req_token(요청 클라
+    클라에 응답을 뿌려, 클릭 안 한 클라에 팝업이 새던 것을 _req_token(요청 클라
     식별자 echo)로 라우팅해 막는다. nc_list/redraw 등 미태깅 메시지는 종전대로 뷰어
-    전체 브로드캐스트(무영향)."""
+    전체 브로드캐스트(무영향). (종전에는 토큰 팝업 `request_token_log` 로 쟀다 — 그 요청은
+    pytmux-884 에서 팝업과 함께 걷었고, 같은 라우팅을 타는 버퍼 목록으로 옮겼다.)"""
     if os.name == "nt":
         skip("POSIX 전용(2-서버 페더레이션 E2E — Windows 는 실 PTY/ssh 경로 미보증)")
     srvA, taskA, sockA = await server_only()     # 로컬(다운스트림)
@@ -1889,15 +1825,14 @@ async def test_remote_token_log_only_to_requester_not_other_viewers():
         await write_msg(w2, {"t": "cmd", "action": "select_window",
                              "index": gidx})
         await _read_until(r2, lambda m: m.get("t") == "layout", what="c2 layout")
-        # 클라1만 토큰 로그 요청 → 클라1은 받고, 클라2는 안 받는다.
-        await write_msg(w1, {"t": "cmd", "action": "request_token_log",
-                             "limit": 5000})
-        tl = await _read_until(r1, lambda m: m.get("t") == "token_log",
-                               what="c1 token_log")
+        # 클라1만 버퍼 목록 요청 → 클라1은 받고, 클라2는 안 받는다.
+        await write_msg(w1, {"t": "cmd", "action": "request_buffers"})
+        bm = await _read_until(r1, lambda m: m.get("t") == "buffers",
+                               what="c1 buffers")
         # 라우팅 전용 필드는 클라에 노출되지 않는다(_remote_reader 가 제거).
-        assert "_req_token" not in tl, tl
-        await _assert_no(r2, lambda m: m.get("t") == "token_log",
-                         window=1.5, what="c2 token_log 누출")
+        assert "_req_token" not in bm, bm
+        await _assert_no(r2, lambda m: m.get("t") == "buffers",
+                         window=1.5, what="c2 buffers 누출")
     finally:
         for w in (w1, w2):
             if w is not None:

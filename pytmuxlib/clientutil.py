@@ -369,53 +369,14 @@ def _fmt_tokens(total: int) -> str:
     return str(total)
 
 
-# 막대 게이지용 부분블록(1/8 단위) — 우측 끝 잔량을 부드럽게 표현.
-# 막대 프리미티브(`bar`)와 그 여덟 단 블록 표는 **UI 무의존 모듈**로 옮겼다
-# (`usagebar.py` — 2026-08-02f). 이 모듈은 최상단에서 `rich.style` 을 읽으므로 서버가
-# 같은 막대를 못 그린다. 종전 이름으로 읽는 자리를 위해 아래에서 다시 내보낸다
-# (`bar_floating*` 은 여기 남는다 — 표시 전용이고 서버가 안 쓴다).
-from .usagebar import _BAR_BLOCKS, bar  # noqa: F401,E402  (재수출 — 종전 이름 보존)
-
-
-def bar_floating_segments(start: float, end: float, vmax: int, cells: int):
-    """bar_floating 의 떠 있는 막대를 (선행칸수 lead, 채움문자열 fill) 로 분해한다 —
-    호출부가 선행 [0, start) 을 본 막대보다 **연한 색**으로 칠할 수 있게(요청
-    2026-06-17). lead 는 통째로 칠하거나 비우는 시작 칸 수(start 를 칸 경계로 내림),
-    fill 은 [start, end] 를 bar() 처럼 1/8 칸 정밀도로 채운 블록 문자열. 빈 폭/vmax<=0
-    은 (0, "")."""
-    if cells <= 0 or vmax <= 0:
-        return 0, ""
-    start = max(0.0, min(float(vmax), float(start)))
-    end = max(start, min(float(vmax), float(end)))
-    s_cell = int(start / vmax * cells)            # 시작 칸(내림)
-    fill_eighths = int(round(end / vmax * cells * 8)) - s_cell * 8
-    if fill_eighths <= 0:
-        return s_cell, ""
-    full, rem = divmod(fill_eighths, 8)
-    avail = cells - s_cell
-    full = min(full, avail)
-    seg = "█" * full + (_BAR_BLOCKS[rem] if rem and full < avail else "")
-    return s_cell, seg
-
-
-def bar_floating(start: float, end: float, vmax: int, cells: int) -> str:
-    """[start, end] 구간만 채운 '떠 있는' 막대 — 계단식 누적 표현용(bar() 와 같은
-    스케일 규약, 0..vmax → cells 칸). 앞쪽 [0, start) 는 공백, [start, end] 는 채움,
-    (end, vmax] 는 잘림. 시각별 5h% 막대를 이전 시각이 끝난 위치에서 시작해 누적
-    계단으로 그릴 때 쓴다(요청 2026-06-17). 선행을 연한 색으로 칠하려는 호출부는
-    bar_floating_segments 로 lead/fill 을 따로 받아 색을 입힌다.
-
-    start 는 칸 경계로 **내림**한다 — 좌측을 부분만 채우는 블록 문자가 없어 시작 칸은
-    통째로 비우거나 통째로 시작한다. end 는 bar() 처럼 1/8 칸 정밀도로 채운다. 빈
-    구간(end<=start, 또는 둘 다 0)은 선행 공백만(막대 없음) — 숫자(%)가 값을 전한다."""
-    lead, fill = bar_floating_segments(start, end, vmax, cells)
-    return " " * lead + fill
+# (막대 게이지 `bar`·`bar_floating*` 과 그 여덟 단 블록 표는 pytmux-884(토큰 은퇴 B5)에서
+#  걷었다 — 소비자가 토큰 팝업·한도 판뿐이었다.)
 
 
 def format_option_row(spec, sel_idx):
     """옵션 피커 한 행 표시문: '라벨:  ◀ ▶  현재선택지'. 라벨·선택지를 로케일 번역(t,
     미등록은 원문 폴백)하고 선택지가 2개 이상이면 ←→ 화살표를 붙인다. 코어
-    CommandOptionsScreen·플러그인 ModelCtxScreen 의 옵션 행 렌더 공유(중복 제거)."""
+    CommandOptionsScreen 의 옵션 행 렌더(옛 모델 고르개 `ModelCtxScreen` 은 pytmux-884 에서 걷었다)."""
     choices = spec["choices"]
     cur = i18n.t(choices[sel_idx][0])
     arrows = "◀ ▶" if len(choices) > 1 else "    "
@@ -1412,8 +1373,7 @@ COMMANDS = [
     ("vt-parser", "VT 파서 백엔드 선택 pyte|native (재시작 시 발효 · vt-parser pyte|native)", "설정/기타"),
     ("history-limit", "패널당 스크롤백 행 수 100~100000 — tmux history-limit 동형, 새 패널부터 발효(history-limit <행수>)", "설정/기타"),
     ("window-size", "다중 클라 미러링 시 공유 크기 규칙 smallest|latest|largest|focused — focused=포커스를 얻었거나 마지막 조작한 창 크기(window-size smallest|latest|largest|focused)", "설정/기타"),
-    # Claude Code 명령(token-log·
-    # claude-usage·usage-panel·token-account·prompt-clear*·model·auto-doc-clear·
+    # Claude Code 명령(claude-usage·token-account·prompt-clear*·auto-doc-clear·
     # auto-compact 등)은 claude-code 플러그인이 등록한다
     # (pytmuxlib/plugins/claude-code — 디렉토리 삭제 시 명령 검색·자동완성·디스패치에서 사라짐).
     ("version", "클라/서버 버전(p4 CL)·업타임 팝업", "설정/기타"),
@@ -1692,7 +1652,7 @@ SETTINGS = [
      "cmd": "set status-bg", "backend": "config"},
     {"key": "status-fg", "cat": "상태줄", "type": "str",
      "cmd": "set status-fg", "backend": "config"},
-    # (Claude 전용 설정 줄·화면 링크 model/token-log 와 'Claude'
+    # (Claude 전용 설정 줄과 'Claude'
     #  카테고리는 claude-code 플러그인이 settings() 훅으로 기여한다 — SettingsScreen 이
     #  코어 SETTINGS/SETTINGS_CATS 와 병합. delete-to-disable: 부재 시 통째로 사라진다.)
     # 고급(링크) — 옛 `plugins` 관리 링크는 pytmux-802 S03 에서 걷었다.
@@ -1738,8 +1698,8 @@ ESC_MODE_KEYS = [
     ("e_tb", "탭바 포커스 후", "←→ 선택·Enter 전환·+/a 새 탭·x/d 닫기·Shift+←→ 이동",
      "←→ select · Enter switch · +/a new · x/d close · Shift+←→ move"),
     ("e_down", "↓ (최하단에서)",
-     "상태줄 배지 포커스 — ←→ 배지 순환·Enter 실행(알림 이력·모델·시계 등)",
-     "Focus status-bar badges — ←→ cycle · Enter run (notice history, model, clock…)"),
+     "상태줄 배지 포커스 — ←→ 배지 순환·Enter 실행(알림 이력·사용량·시계 등)",
+     "Focus status-bar badges — ←→ cycle · Enter run (notice history, usage, clock…)"),
 ]
 PREFIX_KEYS = [
     ("p_pct", "%", "좌우 분할", "Split left/right"),
@@ -1863,8 +1823,7 @@ COMMAND_NOARG = {
     "mouse-help", "mouse",
     "merge-remote-tab", "merge-remote",
     "restart-check",
-    # Claude Code 무인자 명령(token-log(별칭 token-usage)·claude-usage·usage·
-    # usage-panel·usage-limits·limits)은 claude-code 플러그인이 등록.
+    # Claude Code 무인자 명령(claude-usage·usage)은 claude-code 가 등록.
 }
 # 자유 텍스트 인자를 받는 명령 — 명령 프롬프트에서 명령을 다 치면 인자 자리에 밑줄
 # (____)을 그려 "여기에 인자를 입력" 임을 알린다(사용자 요청). 선택지형(COMMAND_OPTIONS)

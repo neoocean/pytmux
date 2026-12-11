@@ -674,58 +674,6 @@ async def test_pin_in_resume_payload():
         await teardown(srv, task, sock)
 
 
-async def test_warn_history_record_read_cap_and_desc():
-    """항목2(2026-06-22): 경고 이력 JSONL 저장/조회 — 시간 내림차순(최신 먼저)으로
-    읽고, 상한(_WARN_HIST_CAP)을 넘으면 최근 것만 남긴다."""
-    import os
-    import tempfile
-    srv, task, sock = await server_only()
-    try:
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "wh.jsonl")
-            srv._warnhist_path = lambda: path     # 실 DB 디렉터리 오염 방지
-            sess = srv.ensure_default_session(80, 24)
-            p = sess.active_window.active_pane
-            srv._record_warn_history(p, "⚠ 5:00", "long_turn", None, 100.0)
-            srv._record_warn_history(p, "⚠ 반복", "repeat", 3, 200.0)
-            srv._record_warn_history(p, "⚠ 포맷", "fmt_unknown", None, 300.0)
-            hist = srv._read_warn_history()
-            assert [h["kind"] for h in hist] == \
-                ["fmt_unknown", "repeat", "long_turn"], hist   # 최신 먼저
-            assert hist[1]["n"] == 3
-            # 상한 초과 → 최근 cap 건만, 가장 최신 ts 가 맨 위.
-            cap = srv._WARN_HIST_CAP
-            for i in range(cap + 5):
-                srv._record_warn_history(p, "x", "long_turn", None, 1000.0 + i)
-            allh = srv._read_warn_history(10 ** 6)
-            assert len(allh) == cap, len(allh)
-            assert allh[0]["ts"] == 1000.0 + cap + 5 - 1
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_warn_history_records_onset_once_via_scan():
-    """항목2: 경고 단계(`_scan_warnings` — `_scan_claude` 가 부른다)가 경고 **종류 onset**(이전과
-    다른 non-None kind)에서만 이력을 1건 기록한다 — 같은 종류가 이어지는 동안엔 재기록하지 않는다
-    (dedup). (종전 예였던 장기 턴 경고는 pytmux-882 에서 걷었다 — 남은 종류 포맷 미인식으로 잰다.)"""
-    import os
-    import tempfile
-    srv, task, sock = await server_only()
-    try:
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "wh.jsonl")
-            srv._warnhist_path = lambda: path
-            sess = srv.ensure_default_session(80, 24)
-            p = sess.active_window.active_pane
-            p._fmt_unknown = True
-            assert srv._scan_warnings(p, "idle") is True      # onset → 1건 기록
-            assert srv._scan_warnings(p, "idle") is False     # 같은 kind 지속 → 재기록 안 함
-            hist = srv._read_warn_history()
-            assert len(hist) == 1 and hist[0]["kind"] == "fmt_unknown", hist
-    finally:
-        await teardown(srv, task, sock)
-
-
 async def test_claude_auto_redraw_toggle_and_persist():
     """§10-I set_claude_auto_redraw: 기본 off, 무인자 순환(off→idle→corruption→off)·
     명시 지정·구 bool 마이그레이션이 server 속성을 바꾸고 plugin_opts(server_opts_
@@ -1727,7 +1675,8 @@ async def test_command_table_disposition_golden():
         "set_ph_max_lines": FULL, "ph_scroll_to": DYNAMIC,
         "set_ime_indicator": FULL, "set_ime_autoswitch": FULL, "set_capture": FULL, "set_shell_integration": FULL,
         # 회신형 기능 요청(종전 `handle_server_request`) — 요청 클라에게만 회신하고 끝난다.
-        "request_token_log": HANDLED, "namesync_get": HANDLED, "namesync_set": HANDLED,
+        # (`request_token_log` 는 pytmux-884 에서 토큰 팝업과 함께 걷었다.)
+        "namesync_get": HANDLED, "namesync_set": HANDLED,
         "claude_list_sessions": HANDLED, "claude_resume_session": HANDLED,
         "request_mdir_list": HANDLED, "request_mdir_op": HANDLED,
         "request_mdir_view": HANDLED, "request_mdir_arc": HANDLED,
@@ -5659,57 +5608,6 @@ async def test_manual_clear_resets_token_session():
         # 배너가 머무는 동안 재리셋 안 함(디바운스) — id 가 또 안 오른다
         srv._scan_claude(sess, win)
         assert p._claude_session_id == sid + 1, "배너 지속 중 재리셋 금지"
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_token_log_reply_includes_daily():
-    """request_token_log 회신에 버킷 전체 이력 집계용 일자별 합성 레코드(daily)가
-    실린다(cap 무관 일/주/월). 플러그인 handle_server_request 훅 경유(코어 serverio
-    는 내용을 모름)."""
-    from pytmuxlib import usagedb
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        conn = srv._tokens_db_conn()
-        A = "me@woojinkim.org"
-        usagedb.insert(conn, {"ts": 200.0, "tab": 0, "pane": 1, "session": 1,
-                              "account": A, "tokens": 300})
-        resp = featurecalls_io.claude_request(
-            srv, sess, "request_token_log", {"limit": 100})
-        assert resp and resp["t"] == "token_log"
-        # 버킷 전체 이력 집계용 일자별 합성 레코드가 실린다(cap 무관 일/주/월).
-        daily = resp.get("daily")
-        assert isinstance(daily, list) and len(daily) == 1, daily
-        assert daily[0]["tokens"] == 300 and daily[0]["account"] == A, daily[0]
-        assert sum(d["tokens"] for d in daily) == usagedb.total_all(conn)
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_token_log_reply_includes_xc_totals():
-    """§10-D P6: request_token_log 회신에 트랜스크립트 권위 합(xc_totals)이 실린다 —
-    팝업이 실측 4항목(cache 포함)을 1차값으로 보이게. footer 스크랩(records)과 별개로
-    usage_xc 의 full/footer/cache_read/cache_create/ratio 를 서버가 SQL 로 집계해 보낸다."""
-    from pytmuxlib import usagedb
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        conn = srv._tokens_db_conn()
-        # in=10,out=5,cc=0,cr=985 → footer=15, full=1000. 2건.
-        for i in range(2):
-            usagedb.insert_xc(conn, {
-                "xkey": f"m{i}:r{i}", "ts": "2026-06-22T10:00:00.000Z",
-                "session_uuid": "s1", "model": "claude-opus-4-8",
-                "input": 10, "output": 5, "cache_create": 0,
-                "cache_read": 985, "is_sidechain": 0})
-        resp = featurecalls_io.claude_request(
-            srv, sess, "request_token_log", {"limit": 100})
-        assert resp and resp["t"] == "token_log"
-        xc = resp.get("xc_totals")
-        assert isinstance(xc, dict) and xc.get("full") == 2000, xc
-        assert xc["footer"] == 30 and xc["cache_read"] == 1970, xc
-        assert round(xc["ratio"], 1) == round(2000 / 30, 1), xc
     finally:
         await teardown(srv, task, sock)
 

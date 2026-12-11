@@ -1213,10 +1213,11 @@ async def test_command_list_and_autocomplete():
         assert "Claude" in catmap and "모니터" in catmap, list(catmap)
         claude_names = [n for n, _ in catmap["Claude"]]
         # (`auto-retry`·`auto-token-on-exit` 은 pytmux-882 에서 은퇴했다 — 목록에 안 실린다.)
-        for nm in ("claude-auto-yes", "claude-auto-redraw",
-                   "claude-token-log", "prompt-clear"):
+        for nm in ("claude-auto-yes", "claude-auto-redraw", "claude-usage", "prompt-clear"):
             assert nm in claude_names, (nm, claude_names)
-        for nm in ("auto-retry", "auto-token-on-exit", "claude-settings"):
+        # (`claude-token-log`·`usage-panel`·`model` 은 pytmux-884 에서 은퇴했다.)
+        for nm in ("auto-retry", "auto-token-on-exit", "claude-settings",
+                   "claude-token-log", "usage-panel", "model"):
             assert nm not in claude_names, (nm, claude_names)
         mon_names = [n for n, _ in catmap["모니터"]]
         assert "monitor-activity" in mon_names, mon_names
@@ -2181,274 +2182,6 @@ class _FakeMouse:
         self.stopped = True
 
 
-async def test_token_usage_alias_opens_token_log():
-    # 토큰 팝업 진입점은 `claude-token-log` 하나다(2026-07-23: token-* 별칭 제거 —
-    # 이름공간을 Claude 전용으로 명시. 옛 이름은 **인식되지 않아야** 한다).
-    async def body(app, pilot, srv):
-        called = []
-        app.open_token_log = lambda: called.append(True)
-        app._run_command("claude-token-log")
-        assert called == [True], called
-        for old in ("token-usage", "tokens", "token-log"):
-            app._run_command(old)
-        assert called == [True], "제거한 별칭이 아직 동작한다: %r" % called
-        # 트리 팝업 클로저는 더 이상 설치되지 않는다.
-        assert getattr(app, "_open_usage_tree", None) is None
-        assert getattr(app, "open_claude_usage_tree", None) is None
-    await _with_app(body)
-
-
-def _tok_text(scr):
-    """TokenLogScreen 의 보이는 텍스트 전부(제목/탭/스코프 Static + DataTable 셀)."""
-    from textual.widgets import DataTable, Label, Static
-    parts = [str(w.render()) for w in scr.query(Label)]
-    parts += [str(w.render()) for w in scr.query(Static)]
-    try:
-        t = scr.query_one(DataTable)
-        for i in range(t.row_count):
-            parts.append(" ".join(str(c) for c in t.get_row_at(i)))
-    except Exception:
-        pass
-    return " ".join(parts)
-
-
-async def test_token_log_screen_aggregates_and_switches():
-    # #7(2026-06-12 재설계): token_log 응답 → TokenLogScreen. 표는 한 번에 한
-    # 차원만 — 기간 뷰(기본)는 시간 버킷 행만. [m] 월 버킷 전환이 라운드트립 없이
-    # 동작. (계정 차원은 제거 — 토큰 사용량은 머신-로컬 기준, 2026-06-19.)
-    async def body(app, pilot, srv):
-        from textual.widgets import Label
-        recs = [
-            {"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-             "account": "me@x.org", "tokens": 1500},
-            {"ts": 1_700_500_000.0, "tab": 1, "pane": 2, "session": 2,
-             "account": "team@y.org", "tokens": 2000},
-        ]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen"
-        joined = _tok_text(scr)
-        assert "Σ3.5k" in joined, joined
-        # 기간 뷰(기본)엔 계정 행이 없다 — 계정 차원 자체가 제거됐다.
-        assert scr._view == "time"
-        assert "team@y.org" not in joined and "me@x.org" not in joined, joined
-        # 계정 탭은 없다(제거).
-        assert not scr.query("#tab_acct")
-        # 닫기 버튼 [x] 가 글자까지 보여야 함(markup=False — 예전엔 마크업으로
-        # 해석돼 배경색만 남고 X 가 사라졌다).
-        close = scr.query_one("#tklogclose", Label)
-        assert "[x]" in close.render().plain, \
-            f"닫기 버튼에 [x] 글자가 보여야 함: {close.render().plain!r}"
-        # 정렬 토글([o])은 제거됐다(2026-06-22, 기간 뷰는 항상 시간순 계층 트리).
-        # 옛 입도 서브탭/정렬 단축키는 계층 트리로 대체돼 h/d/w/m/o 는 예약 no-op.
-        for k in ("h", "d", "w", "m", "o"):       # 예약 no-op: 닫히지 않는다
-            await pilot.press(k)
-            await wait_until(pilot, lambda: app.screen_stack[-1] is scr)
-            assert app.screen_stack[-1] is scr, f"{k} 키는 닫지 않음"
-        # M19: /usage 결과를 status 훅으로 밀어넣으면 상단 1줄 요약(5h 7%)이 보이고,
-        # [한도] 뷰로 들어가면 막대 상세가 표 자리에 보인다(2026-06-14 한도 전용 뷰).
-        scr.update_usage({"session": {"pct": 7, "reset": "5am"}})
-        await pilot.pause(0.1)
-        joined3 = _tok_text(scr)
-        assert "5h 7%" in joined3, joined3            # 상단 1줄 한도 요약
-        assert "세션 5h" not in joined3, joined3        # 막대 상세는 기본 화면엔 없음
-        await pilot.press("l")                          # [한도] 뷰 진입
-        await wait_until(pilot, lambda: scr._limit_mode and app.screen_stack[-1] is scr)
-        assert scr._limit_mode and app.screen_stack[-1] is scr
-        joined3b = _tok_text(scr)
-        assert "세션 5h" in joined3b and "7%" in joined3b, joined3b  # /usage 막대
-        await pilot.press("l")                          # 집계로 복귀
-        await pilot.pause(0.1)
-        assert not scr._limit_mode
-        # 그 외 키는 닫는다
-        await pilot.press("escape")
-        await pilot.pause(0.1)
-        assert app.screen_stack[-1] is not scr, "Esc 로 닫힘"
-    await _with_app(body)
-
-
-async def test_token_log_dispatch_forwards_hourly_aggregate():
-    """서버 token_log 의 시각 집계(hourly)가 팝업까지 **배선**돼 있다(제보 2026-07-27).
-
-    회신에 실어도 `_on_token_log_msg` 가 안 넘기면 팝업은 종전 raw 폴백으로 조용히
-    되돌아간다 — 값을 만드는 쪽(usagedb/usagelog)만 테스트하면 못 잡는 자리다."""
-    async def body(app, pilot, srv):
-        hourly = [{"hour": "2026-07-20 03:00", "model": "claude-opus-4-8",
-                   "tokens": 5}]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": [], "hourly": hourly})
-
-        def _mounted():
-            # push 직후엔 스택 맨 위가 이미 TokenLogScreen 이라 클래스만 보면 **마운트
-            # 전에** 진행한다(대기 규약 ②의 함정) — 표가 실제로 붙을 때까지 기다린다.
-            top = app.screen_stack[-1]
-            return (top.__class__.__name__ == "TokenLogScreen"
-                    and len(top.query("DataTable")) > 0)
-
-        await wait_until(pilot, _mounted)
-        scr = app.screen_stack[-1]
-        assert scr._hourly == hourly, getattr(scr, "_hourly", "<속성 없음>")
-    await _with_app(body)
-
-
-async def test_token_log_limit_view_toggle():
-    """2026-06-14(사용자 요청): 상단 빽빽한 한도 블록(막대·창Σ·계정·신선도 ~7줄)을
-    [한도] 전용 서브뷰로 옮겨 작은 화면을 정리. 기본 화면 상단엔 1줄 요약(5h%·주%)만,
-    [l]/[한도] 탭으로 상세를 표 자리에 펼치고 다시 [l] 로 집계 복귀. 기간 키로
-    빠져나온다."""
-    async def body(app, pilot, srv):
-        recs = [{"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-                 "account": "me@x.org", "tokens": 1500}]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen"
-        scr.update_usage({
-            "session": {"pct": 17, "reset": "5:39pm (Asia/Seoul)"},
-            "week_all": {"pct": 14, "reset": "Jun 20 (Asia/Seoul)"}})
-        await pilot.pause(0.1)
-        # 기본(집계) 화면: 상단 1줄 요약만 — 막대 라벨/리셋 상세는 숨김.
-        base = _tok_text(scr)
-        assert "5h 17%" in base and "주 14%" in base, base
-        assert "세션 5h" not in base, base       # 막대 상세 라벨은 기본 화면에 없음
-        assert "5:39pm" not in base, base          # 리셋 상세도 숨김
-        # [l] 한도 뷰: 막대 상세가 표 자리에 보인다.
-        await pilot.press("l")
-        await wait_until(pilot, lambda: scr._limit_mode and app.screen_stack[-1] is scr)
-        assert scr._limit_mode and app.screen_stack[-1] is scr
-        lim = _tok_text(scr)
-        assert "세션 5h" in lim and "17%" in lim, lim
-        assert "주 전체" in lim and "14%" in lim, lim
-        assert any(b in lim for b in "▏▎▍▌▋▊▉█"), lim    # 막대 글리프
-        assert "5:39pm" in lim, lim                       # 리셋 상세
-        # 마우스 탭 클릭으로도 토글 → 집계 복귀.
-        await pilot.click("#tab_limit")
-        await pilot.pause(0.1)
-        assert not scr._limit_mode
-        # 한도 뷰에서 기간 탭 클릭 → 기간 뷰로 빠져나온다(어느 모드에서도 먹게).
-        await pilot.press("l")
-        await wait_until(pilot, lambda: scr._limit_mode)
-        assert scr._limit_mode
-        await pilot.click("#tab_period")
-        await pilot.pause(0.1)
-        assert not scr._limit_mode and scr._view == "time"
-        await pilot.press("escape")
-        await pilot.pause(0.1)
-    await _with_app(body)
-
-
-async def test_token_log_tab_subrow_and_limit_return():
-    """§7.1·§7.2: 상위 뷰 탭 1줄 + 활성 탭 보조옵션 하위줄. 보조옵션 줄은 기간/세션
-    뷰에서만 보이고(입도 그룹은 기간 뷰만), 한도/대사/경고 뷰에선 숨는다. 한도
-    뷰에서 기간 입도가 강조되지 않으며(§7.1), 기간 탭 클릭으로 한도에서 복귀된다."""
-    from textual.widgets import Label
-    async def body(app, pilot, srv):
-        recs = [{"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-                 "account": "me@x.org", "tokens": 1500}]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen"
-        # 기간(time) 뷰: 기간 탭 활성. 입도 서브탭/정렬 보조옵션 줄은 계층 트리·정렬
-        # 제거로 함께 없앴다(2026-06-22) — #tksub 위젯 자체가 없다.
-        assert scr._active_tab() == "time"
-        assert not scr.query("#tksub"), "보조옵션 줄(#tksub)은 제거돼야"
-        assert scr.query_one("#tab_period", Label).has_class("tkbtab-active")
-        # 세션 뷰 전환.
-        await pilot.press("p")
-        await wait_until(pilot, lambda: scr._active_tab() == "session")
-        assert scr._active_tab() == "session"
-        # 한도 뷰: 한도 탭만 활성, 기간 탭은 강조 안 됨(§7.1).
-        await pilot.press("l")
-        await wait_until(pilot, lambda: scr._active_tab() == "limit")
-        assert scr._active_tab() == "limit"
-        assert scr.query_one("#tab_limit", Label).has_class("tkbtab-active")
-        assert not scr.query_one("#tab_period", Label).has_class("tkbtab-active")
-        # 한도에서 기간 탭 클릭 → 기간 뷰 복귀(§7.1 핵심: 복귀 동선 명확).
-        await pilot.click("#tab_period")
-        await pilot.pause(0.1)
-        assert not scr._limit_mode and scr._active_tab() == "time"
-        await pilot.press("escape")
-        await pilot.pause(0.1)
-    await _with_app(body)
-
-
-async def test_token_log_opens_time_view_from_5h_segment():
-    """상태줄 "N%/5h used" 세그먼트 클릭 경로(open_token_log("hour"))는 팝업을 기간
-    (계층 타임라인) 뷰로 연다 — 오늘 행이 시각까지 펼쳐져 5h% 막대가 바로 보인다(옛
-    hour 버킷 대체, 2026-06-21). 모드 없이 여는 일반 경로도 같은 기간 뷰."""
-    async def body(app, pilot, srv):
-        recs = [{"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-                 "account": "me@x.org", "tokens": 1500}]
-        # 5h% 세그먼트 클릭 = open_token_log("hour") → _token_log_initial 세팅.
-        app._want_token_log = True
-        app._token_log_initial = "hour"
-        app._dispatch({"t": "token_log", "records": recs,
-                       "hourly_pct": {"2023-11-14 22:00": 8}})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen"
-        assert scr._active_tab() == "time", scr._active_tab()
-        await pilot.press("escape")
-        await pilot.pause(0.1)
-        # 대조: 모드 없이 여는 일반 경로도 같은 기간(시간순 트리) 뷰.
-        app._want_token_log = True
-        app._token_log_initial = None
-        app._dispatch({"t": "token_log", "records": recs})
-        await pilot.pause(0.1)
-        scr2 = app.screen_stack[-1]
-        assert scr2._active_tab() == "time", scr2._active_tab()
-        await pilot.press("escape")
-        await pilot.pause(0.1)
-    await _with_app(body)
-
-
-async def test_warn_tab_tree_active_expanded_past_collapsed():
-    """항목2(2026-06-22): [경고] 탭이 트리 — 현재 활성 경고(라이브 status)는 맨 위
-    노드로 펼쳐져 상황·할일 본문이 바로 보이고, 과거 경고 이력(서버 warn_history)은
-    아래에 접혀 나열된다. 과거 노드를 Enter 로 펼치면 그 경고의 본문이 보인다."""
-    async def body(app, pilot, srv):
-        app.status.claude_warn = "⚠ 5:00"
-        app.status.claude_warn_kind = "long_turn"
-        app.status.claude_warn_n = None
-        recs = [{"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-                 "account": "a", "tokens": 1}]
-        wh = [{"ts": 1_700_000_500.0, "kind": "repeat", "n": 3, "badge": "x"},
-              {"ts": 1_700_000_400.0, "kind": "fmt_unknown", "n": None,
-               "badge": "y"}]
-        app._want_token_log = True
-        app._token_log_initial = "warn"
-        app._dispatch({"t": "token_log", "records": recs, "warn_history": wh})
-        await pilot.pause(0.1)
-        scr = app.screen_stack[-1]
-        assert scr._active_tab() == "warn", scr._active_tab()
-        joined = _tok_text(scr)
-        # 활성(장기 턴) 경고는 기본 펼침 → 본문이 보인다.
-        assert "임계 시간을 넘겨" in joined, joined
-        # 과거 경고 섹션 라벨은 보이고, 과거 repeat 의 본문은 접혀 숨김.
-        assert "이전 경고" in joined, joined
-        assert "같은 출력이 여러 번 반복" not in joined, "과거 repeat 본문은 접힘이어야"
-        # repeat 헤더 행으로 커서 이동 후 Enter → 펼쳐져 본문이 보인다.
-        from textual.widgets import DataTable
-        table = scr.query_one(DataTable)
-        target = None
-        for r in range(table.row_count):
-            cell = " ".join(str(c) for c in table.get_row_at(r))
-            if "동일 결과 3회" in cell:
-                target = r
-                break
-        assert target is not None, "repeat 헤더 행을 찾지 못함"
-        table.move_cursor(row=target)
-        await pilot.press("enter")
-        await wait_until(pilot, lambda: "같은 출력이 여러 번 반복" in _tok_text(scr))
-        assert "같은 출력이 여러 번 반복" in _tok_text(scr), "Enter 로 과거 경고 펼침"
-    await _with_app(body)
-
-
 async def test_statusbar_emoji_deemojied_under_modal_backdrop():
     """반투명 모달(팝업)이 떠 본문을 어둡게 깔면 상태표시줄의 컬러 이모지(경고 ⚠)도
     함께 딤돼 보여야 한다 — Textual backdrop 은 셀 스타일색만 블렌딩하고 컬러 이모지
@@ -2508,227 +2241,6 @@ async def test_tabbar_emoji_deemojied_under_modal_backdrop():
         restored = app.tabbar.render_line(0)
         assert "⚠hot" in restored.text, restored.text
     await _with_app(body, cfg={"tab_bar_always": True})
-
-
-async def test_token_log_tree_has_5h_and_1w_columns_no_ratio():
-    """사용자 요청(2026-06-17): 시각 행에 5h% 옆 1w%(주간 한도) 열을 두고 기존
-    비율(ratio/막대) 열은 없다. 계층 트리(항상 시간순)는 hourly 데이터가 있으면
-    5h%/1w% 열을 둔다(정렬 토큰순 옵션은 제거됨, 2026-06-22)."""
-    from textual.widgets import DataTable
-    async def body(app, pilot, srv):
-        recs = [{"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-                 "account": "me@x.org", "tokens": 1000}]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs,
-                       "hourly_pct": {"2023-11-14 22:00": 13},
-                       "hourly_week_pct": {"2023-11-14 22:00": 42}})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen"
-        table = scr.query_one(DataTable)
-        labels = [str(c.label) for c in table.columns.values()]
-        assert any("5h%" in lb for lb in labels), labels
-        assert any("1w%" in lb for lb in labels), labels       # 신규 열
-        assert not any(("비율" in lb or "Ratio" in lb) for lb in labels), labels
-    await _with_app(body)
-
-
-async def test_token_log_lifetime_total_from_server_agg():
-    """Phase B: 서버가 보낸 total_all(전체 이력 합, SQL 집계)이 받은 레코드 cap 합보다
-    크면, Σ 는 전체 이력 합을 보이고 표시 레코드 합을 병기한다(과소표시 방지)."""
-    async def body(app, pilot, srv):
-        recs = [   # 받은(최근) 레코드 — 합 3.5k
-            {"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-             "account": "me@x.org", "tokens": 1500},
-            {"ts": 1_700_500_000.0, "tab": 1, "pane": 2, "session": 2,
-             "account": "team@y.org", "tokens": 2000},
-        ]
-        app._want_token_log = True
-        # 전체 이력은 9.5k(레코드 cap 밖 6k 가 더 있음) — 서버가 SQL 로 집계해 전달.
-        app._dispatch({"t": "token_log", "records": recs, "total_all": 9500})
-        await pilot.pause(0.1)
-        scr = app.screen_stack[-1]
-        joined = _tok_text(scr)
-        assert "Σ9.5k" in joined, joined          # lifetime 합(전체 이력)
-        assert "표시 3.5k" in joined, joined        # 표시 레코드 합 병기
-    await _with_app(body)
-
-
-async def test_token_log_window_estimate_line():
-    """실측 리셋 표기로 현재 5h 창을 역산(리셋-5h)해 그 창의 스크랩 추정 Σ 와
-    리셋까지 남은 시간을 한 줄로 보인다(요청: 5시간 내 사용량·리셋 시점을 알기
-    쉽게). 창 밖(5h 이전) 레코드는 합산되지 않아야 한다."""
-    async def body(app, pilot, srv):
-        import time as _t
-        now = _t.time()
-        # 리셋 = 지금+30분 — 로컬 12시간제 표기로 구성("H:MMam/pm (Asia/Seoul)").
-        tm = _t.localtime(now + 1800)
-        h12 = (tm.tm_hour + 11) % 12 + 1
-        ap = "am" if tm.tm_hour < 12 else "pm"
-        reset = f"{h12}:{tm.tm_min:02d}{ap} (Asia/Seoul)"
-        recs = [   # 창 안(1시간 전) 1k + 창 밖(6시간 전) 500
-            {"ts": now - 3600, "tab": 0, "pane": 1, "session": 1,
-             "account": "me@x.org", "tokens": 1000},
-            {"ts": now - 6 * 3600, "tab": 0, "pane": 1, "session": 1,
-             "account": "me@x.org", "tokens": 500},
-        ]
-        app.status.usage_limits = {"session": {"pct": 7, "reset": reset}}
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs})
-        await pilot.pause(0.1)
-        scr = app.screen_stack[-1]
-        await pilot.press("l")                       # 창 추정 Σ 는 [한도] 뷰로 이동
-        await pilot.pause(0.1)
-        joined = _tok_text(scr)
-        assert "이번 5h창 ~Σ1k" in joined, joined   # 창 밖 500 은 제외돼야
-        assert "리셋" in joined and "후" in joined, joined
-        await pilot.press("escape")
-        await pilot.pause(0.1)
-    await _with_app(body)
-
-
-async def test_token_log_day_bucket_full_history_not_capped():
-    """계층 트리는 서버 daily(전체 이력 일자 GROUP BY) 로 집계해 레코드 cap 에 옛 날짜가
-    잘리지 않는다. records(서버가 보내는 cap 된 최근 N 건)엔 최근 하루만, daily 엔 12일치
-    전체 이력을 넣으면 트리 합산이 12일 전부(12k)를 반영해야 한다(수정 전엔 records 만
-    써서 최근 하루만 보였다). 트리 합은 날짜-무관이라 _build_tree_rows 의 total 로 검증
-    (렌더 텍스트는 오늘 날짜에 따라 펼침이 달라 fragile — 정렬 토큰순 평탄 목록 제거)."""
-    async def body(app, pilot, srv):
-        ACCT = "me@x.org"
-        # daily: 2026-06-01..06-12 전체 이력(각 1000) — 합 12000.
-        daily = [{"day": f"2026-06-{d:02d}", "account": ACCT, "session": 1,
-                  "tab": 0, "pane": 1, "tokens": 1000} for d in range(1, 13)]
-        # records: 최근 하루치 1건만 — cap 으로 옛 날짜가 안 온 상황 시뮬.
-        recs = [{"ts": 1_780_000_000.0, "tab": 0, "pane": 1, "session": 1,
-                 "account": ACCT, "tokens": 1000}]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs, "total_all": 12000,
-                       "daily": daily})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen", scr
-        # 트리 집계 합(중복 없는 일자 전체 합)이 daily 전체 이력 12k 여야 한다 — 단일
-        # cap 레코드(1k)가 아니라 daily 가 트리를 구동함을 날짜-무관하게 입증.
-        _nodes, total = scr._build_tree_rows()
-        assert total == 12000, f"트리 합이 전체 이력(12k)이어야: {total}"
-        # Σ 는 전체 이력 합(12k); 표시 합도 12k 라 '(표시 …)' 병기 없음.
-        joined = _tok_text(scr)
-        assert "Σ12k" in joined, joined
-        assert "표시" not in joined, f"전체 이력엔 과소표시 병기가 없어야: {joined}"
-    await _with_app(body)
-
-
-async def test_token_log_panel_subtab_groups_by_session():
-    """[세션] 서브탭/[p]: 기간 뷰 ↔ 세션 뷰 토글. 세션 뷰는 (재사용되는) 패널 id 가
-    아니라 세션 id 로 묶어 보인다(설계 §8 — 세션 기준)."""
-    async def body(app, pilot, srv):
-        from textual.widgets import Label
-        recs = [
-            # 같은 세션 1 이 다른 패널(1,3)에 걸쳐도 한 그룹
-            {"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-             "account": "me@x.org", "tokens": 1500},
-            {"ts": 1_700_000_100.0, "tab": 0, "pane": 3, "session": 1,
-             "account": "me@x.org", "tokens": 500},
-            {"ts": 1_700_000_200.0, "tab": 1, "pane": 2, "session": 2,
-             "account": "me@x.org", "tokens": 2000},
-        ]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs})
-        await pilot.pause(0.1)
-        scr = app.screen_stack[-1]
-        assert scr._view == "time", "기본은 기간 뷰"
-        # 키 [p] 로 세션 뷰 토글
-        await pilot.press("p")
-        await wait_until(pilot, lambda: scr._view == "session" and app.screen_stack[-1] is scr)
-        assert scr._view == "session" and app.screen_stack[-1] is scr
-        joined = _tok_text(scr)
-        assert "세션 1" in joined and "세션 2" in joined, joined
-        # 세션 라벨에 대표 탭:패널이 곁들여진다(식별성, 사용자 결정)
-        assert "탭" in joined and ":p" in joined, joined
-        assert "세션별" in joined, joined
-        # 세션1=2000(1500+500), 세션2=2000 — 합 4000 유지
-        assert "Σ4k" in joined, joined
-        # 마우스로 [세션] 탭 클릭 → 기간 뷰로 되돌림(토글)
-        await pilot.click("#tab_panel")
-        await wait_until(pilot, lambda: scr._view == "time" and app.screen_stack[-1] is scr)
-        assert scr._view == "time" and app.screen_stack[-1] is scr
-    await _with_app(body)
-
-
-async def test_token_log_usage_graphs():
-    """토큰 사용량 화면에서 /usage 결과를 막대 그래프로 보여준다(세션/주 전체/주
-    Sonnet 각각 라벨+막대+%+리셋). 요청: Claude /usage 의 사용률 바를 포함."""
-    import importlib
-    TokenLogScreen = importlib.import_module(
-        "pytmuxlib.claude.screens").TokenLogScreen
-    async def body(app, pilot, srv):
-        recs = [{"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-                 "account": "me@x.org", "tokens": 100}]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen"
-        scr.update_usage({
-            "session": {"pct": 54, "reset": "1:39pm (Asia/Seoul)"},
-            "week_all": {"pct": 41, "reset": "Jun 11, 12:59pm (Asia/Seoul)"},
-            "week_sonnet": {"pct": 0, "reset": None}})
-        await pilot.pause(0.1)
-        await pilot.press("l")        # 한도 막대 상세는 [한도] 뷰(2026-06-14)
-        await pilot.pause(0.1)
-        joined = _tok_text(scr)
-        # 세 한도 라벨 + 각 % 가 보인다 — % 는 '사용' 라벨로 방향을 명시한다
-        # (footer 의 5h 표기도 같은 사용률로 통일 — 2026-06-12).
-        assert "세션 5h" in joined and "54% 사용" in joined, joined
-        assert "주 전체" in joined and "41%" in joined, joined
-        assert "주 Sonnet" in joined and "0%" in joined, joined
-        # 리셋 요약(타임존 괄호 제거).
-        assert "1:39pm" in joined and "(Asia/Seoul)" not in joined, joined
-        # 막대 문자(부분블록 또는 채움)가 그려진다.
-        assert any(b in joined for b in "▏▎▍▌▋▊▉█"), joined
-    await _with_app(body)
-
-
-async def test_token_amounts_aligned_by_magnitude():
-    """토큰 약식 표기를 전체 자릿수 기준으로 들여써, 큰 값일수록 왼쪽에서 시작한다
-    (단위 M/k 가 자릿수를 가려 우측정렬만으론 대소 비교가 어렵던 문제)."""
-    import importlib
-    TokenLogScreen = importlib.import_module(
-        "pytmuxlib.claude.screens").TokenLogScreen
-    # 단위 함수 단위 검증: 7.8M(7자리)=들여쓰기0, 103.1k(6자리)=1, 71.9k(5자리)=2.
-    a = TokenLogScreen._tok_aligned
-    assert a(7_800_000, 7) == "7.8M", repr(a(7_800_000, 7))
-    assert a(103_100, 7) == " 103.1k", repr(a(103_100, 7))
-    assert a(71_900, 7) == "  71.9k", repr(a(71_900, 7))
-    # 큰 값(7.8M)이 작은 값(71.9k)보다 왼쪽에서 시작(들여쓰기 더 적음).
-    assert (len(a(7_800_000, 7)) - len(a(7_800_000, 7).lstrip())) \
-        < (len(a(71_900, 7)) - len(a(71_900, 7).lstrip()))
-
-    async def body(app, pilot, srv):
-        import datetime as _dt
-        from textual.widgets import DataTable
-        # 계층 트리는 오늘 행을 시각까지 펼친다 — 두 값을 오늘의 서로 다른 시각에 둬
-        # 별개 시각 행(M 급·k 급)으로 보이게 한다(정렬 비교용).
-        noon = _dt.datetime.now().replace(hour=12, minute=0, second=0,
-                                          microsecond=0).timestamp()
-        recs = [
-            {"ts": noon, "tab": 0, "pane": 1, "session": 1,
-             "account": "me@x.org", "tokens": 7_800_000},   # M 급
-            {"ts": noon - 3600, "tab": 0, "pane": 1, "session": 1,
-             "account": "me@x.org", "tokens": 71_900},       # k 급(더 작음)
-        ]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs})
-        await pilot.pause(0.1)
-        scr = app.screen_stack[-1]
-        tbl = scr.query_one(DataTable)
-        cells = [str(tbl.get_row_at(r)[1]) for r in range(tbl.row_count)]
-        big = next(c for c in cells if "M" in c)
-        small = next(c for c in cells if "k" in c)
-        big_indent = len(big) - len(big.lstrip())
-        small_indent = len(small) - len(small.lstrip())
-        assert big_indent < small_indent, (big, small)
-    await _with_app(body)
 
 
 async def test_choose_tree_shows_panes_and_switches():
@@ -3515,13 +3027,15 @@ async def test_settings_screen_applies_persists_and_links():
         assert scr.query_one("#sets").index == scr._cat_first["동작"]
         assert scr._active_cat() == "동작"
 
-        # 링크 행: _activate → dismiss(대상 명령).
+        # 링크 행: _activate → dismiss(대상 명령). (Claude 링크 줄 `model`·`claude-token-log` 는
+        # pytmux-884 에서 걷었다 — 남은 링크는 코어의 키 목록이다.)
+        assert not any(d.get("key") in ("model", "claude-token-log") for d, _f in scr._flat)
         lidx = next(i for i, (d, _f) in enumerate(scr._flat)
-                    if d["key"] == "model")
+                    if d.get("key") == "list-keys")
         captured = {}
         scr.dismiss = lambda v=None: captured.setdefault("v", v)
         scr._activate(lidx)
-        assert captured["v"] == "model", captured
+        assert captured["v"] == "list-keys", captured
     await _with_app(body)
 
 
@@ -5788,44 +5302,32 @@ async def test_tab_number_follows_visual_order_when_pinned_reordered():
     await _with_app(body)
 
 
-async def test_model_config_popup_command_and_inject():
-    # `model` 명령(별칭 model-config/claude-model)이 **토큰 사용량 팝업의 [한도] 탭**
-    # (모델/컨텍스트 섹션)을 연다(2026-06-22 — 독립 모달 ModelCtxScreen 대신 통합).
-    # 적용 시 활성 패널에 '/model <이름> [컨텍스트]' + Enter 를 주입한다.
-    async def body(app, pilot, srv):
-        keys, cmds = [], []
-        app.send_input = lambda b: keys.append(b)
-        # send_cmd 를 스텁해 서버 왕복(token_log 회신→화면 push)을 막고, 라우팅
-        # 의도(limit 모드 토큰 로그 요청)만 확인한다(레이스 없이).
-        app.send_cmd = lambda c, **kw: cmds.append(c)
-        app._run_command("model")
-        assert getattr(app, "_token_log_initial", None) == "limit", \
-            "model 명령은 한도 탭(limit)으로 토큰 팝업을 연다"
-        assert getattr(app, "_want_token_log", False)
-        assert "request_token_log" in cmds, cmds
-        # 적용 경로(한도 탭 Enter → _mc_apply → _apply_model_config)는 그대로 주입.
-        app._apply_model_config(("opus", "default"))
-        assert keys and keys[-1] == b"/model opus\r", keys
-        app._apply_model_config(("opus-4.8", "1m"))     # 1M 컨텍스트는 토큰이 덧붙음
-        assert keys[-1] == b"/model opus-4.8 1m\r", keys
-    await _with_app(body)
-
-
-async def test_model_badge_click_opens_config():
-    # 상태줄 모델 배지 클릭 → 모델·컨텍스트 변경 팝업(요청).
+async def test_model_badge_is_not_a_click_zone_but_usage_after_it_is():
+    """pytmux-884(시나리오 §13 Q3): 모델 배지는 **누르는 자리가 아니다** — 열던 모델·컨텍스트
+    고르개를 걷었다. 그래서 사용량 클릭존은 모델 글 **뒤에서** 시작하고, 모델 글을 눌러도
+    아무 일도 없다. 그 뒤 사용량 글을 누르면 사용량을 다시 부른다(§13 Q2 · 호출부 단언)."""
     from types import SimpleNamespace
     async def body(app, pilot, srv):
         app.mouse_enabled = True
-        opened = []
-        app.open_model_config = lambda: opened.append(1)
+        called = []
+        app.refresh_claude_usage = lambda: called.append(1)
         sb = app.status
-        for z in ("_rec_zone", "_clock_zone", "_date_zone",
-                  "_usage_zone", "_host_zone"):
-            setattr(sb, z, None)
-        sb._model_zone = (5, 15)
-        ev = SimpleNamespace(x=8, y=sb.size.height - 1, stop=lambda: None)
-        sb.on_mouse_down(ev)
-        assert opened == [1], opened
+        sb.claude_active = True
+        sb.claude_model = "opus-9"
+        sb.claude_usage = "ctx 12%"
+        sb.tok5h_pct = 30
+        line = "".join(seg.text for seg in sb.render_line(0))
+        assert "opus-9" in line, line
+        assert not hasattr(sb, "_model_zone") or sb._model_zone is None
+        uz = sb._usage_zone
+        assert uz is not None, "사용량 클릭존이 없다"
+        mx = line.index("opus-9")
+        assert uz[0] > mx + len("opus-9") - 1, (uz, mx)
+        y = sb.size.height - 1
+        sb.on_mouse_down(SimpleNamespace(x=mx + 1, y=y, stop=lambda: None))
+        assert called == [], "모델 글을 누르니 무언가 돌았다"
+        sb.on_mouse_down(SimpleNamespace(x=uz[0], y=y, stop=lambda: None))
+        assert called == [1], called
     await _with_app(body)
 
 
@@ -5835,18 +5337,18 @@ async def test_esc_down_focuses_status_bar_buttons():
         app.layout = {"active": 1, "cols": 80, "rows": 24, "dividers": [],
                       "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 24,
                                  "box": [0, 0, 80, 24]}]}
-        app._status_buttons = lambda: ["model", "usage"]   # 버튼 존재(렌더 비의존)
+        app._status_buttons = lambda: ["rec", "usage"]   # 버튼 존재(렌더 비의존)
         await pilot.press("escape")
         app._handle_esc_mode(Key(key="down", character=None))   # 최하단 ↓
-        assert app._status_focus == "model", app._status_focus
-        assert app.status.focus_btn == "model"
+        assert app._status_focus == "rec", app._status_focus
+        assert app.status.focus_btn == "rec"
         app._handle_esc_mode(Key(key="right", character=None))  # → 순환
         assert app._status_focus == "usage", app._status_focus
-        opened = []
-        app.open_token_log = lambda initial=None: opened.append(initial)
+        called = []
+        app.refresh_claude_usage = lambda: called.append(1)
         app._handle_esc_mode(Key(key="enter", character=None))  # 실행
-        # 마우스 클릭과 동일하게 시간(hour) 뷰로 연다(사용자 요청 2026-06-18).
-        assert opened == ["hour"] and app._status_focus is None
+        # 마우스 클릭과 같다 — 사용량을 지금 다시 부른다(pytmux-884 §13 Q2 · 화면은 안 연다).
+        assert called == [1] and app._status_focus is None
     await _with_app(body)
 
 
@@ -5882,120 +5384,10 @@ async def test_keylist_mirrors_esc_down_status_focus():
     await _with_app(body)
 
 
-async def test_usage_bar_lines_format():
-    # 공유 포맷터: /usage 한도 dict → 라벨+막대+%+리셋(타임존 생략). 데이터 없으면 None.
-    from pytmuxlib.clientscreens import usage_bar_lines
-    u = {"session": {"pct": 10, "reset": "5am (Asia/Seoul)"},
-         "week_all": {"pct": 14, "reset": "Jun 13 at 3am (Asia/Seoul)"},
-         "week_sonnet": {"pct": 0, "reset": "Jun 13 at 3am (Asia/Seoul)"}}
-    lines = usage_bar_lines(u, 80)
-    assert lines and len(lines) == 3, lines
-    assert "세션 5h" in lines[0] and "10%" in lines[0], lines[0]
-    assert "↻ 5am" in lines[0] and "(Asia" not in lines[0], lines[0]  # 타임존 생략·화살표 뒤 한 칸
-    assert usage_bar_lines(None, 80) is None
-    assert usage_bar_lines({}, 80) is None
-    # account 키 없으면 계정 줄 안 붙음(인패널 전용 갱신 등) → 기존 3줄 유지
-    assert all("계정(/usage)" not in ln for ln in lines), lines
-    # 그림자 probe 가 계정을 실으면 일치 확인용 줄을 덧붙인다(②).
-    u2 = dict(u, account="me@woojinkim.org")
-    lines2 = usage_bar_lines(u2, 80)
-    assert lines2[-1] == "계정(/usage): me@woojinkim.org", lines2
-    # 계정 신호를 못 잡으면(account=None) '미확인' 으로 표시
-    u3 = dict(u, account=None)
-    assert "미확인" in usage_bar_lines(u3, 80)[-1], usage_bar_lines(u3, 80)
-    # S6 T3: 실측 경과(age_sec) — 2분 미만은 표기 생략(잡음), 이상은 'N분 전 실측'
-    assert all("전 실측" not in ln for ln in usage_bar_lines(u, 80, age_sec=60))
-    aged = usage_bar_lines(u, 80, age_sec=600)
-    assert "(10분 전 실측" in aged[-1], aged
-    aged2 = usage_bar_lines(u, 80, age_sec=7800)
-    assert "(2시간 10분 전 실측" in aged2[-1], aged2
-    assert usage_bar_lines(u, 80, age_sec=None)[-1] == lines[-1], "None=표기 없음"
-
-
-async def test_bar_gauge_partial_blocks():
-    """막대 게이지(clientutil.bar): 비율→부분블록. 0/음수/빈 폭은 빈 문자열, 최대값은
-    가득. S5b 에서 usagelog 에서 clientutil 로 이전 — 코어 표시 헬퍼라 여기서 검증한다
-    (데이터 모듈 test_usagedb 가 표시 헬퍼를 끌고 가지 않게)."""
-    from pytmuxlib.clientutil import bar, _BAR_BLOCKS
-    assert bar(0, 100, 10) == ""
-    assert bar(50, 0, 10) == ""         # vmax<=0
-    assert bar(50, 100, 0) == ""        # cells<=0
-    assert bar(100, 100, 8) == "█" * 8, repr(bar(100, 100, 8))
-    half = bar(50, 100, 8)
-    assert len(half) <= 8 and "█" in half       # 절반쯤
-    # 아주 작은 비율도 0칸이면 빈 문자열에 가까움(부분블록만)
-    tiny = bar(1, 1000, 8)
-    assert tiny == "" or tiny[0] in _BAR_BLOCKS
-
-
-async def test_bar_floating_staircase_segment():
-    """떠 있는 막대(clientutil.bar_floating): [start,end] 구간만 채워 계단식 누적을
-    표현. 앞쪽은 공백(시작 칸 내림), 끝은 1/8 칸 정밀도. 빈 폭/vmax 0 은 빈 문자열."""
-    from pytmuxlib.clientutil import bar_floating
-    assert bar_floating(0, 50, 100, 0) == ""        # cells<=0
-    assert bar_floating(0, 50, 0, 8) == ""          # vmax<=0
-    # start=0 이면 bar() 와 동치(처음부터 채움)
-    assert bar_floating(0, 100, 100, 8) == "█" * 8
-    # 50→100: 앞 4칸 공백 + 뒤 4칸 채움(떠 있는 막대)
-    assert bar_floating(50, 100, 100, 8) == "    " + "█" * 4
-    # 25→50: 시작칸 2(내림) 공백 + 2칸 채움
-    assert bar_floating(25, 50, 100, 8) == "  " + "██"
-    # 증분 없음(end<=start)은 선행 공백만(막대 없음 — 숫자가 값을 전함)
-    assert bar_floating(50, 50, 100, 8) == "    "
-    # 선행 공백 + 채움 칸수 합은 폭을 넘지 않는다
-    s = bar_floating(60, 95, 100, 8)
-    assert len(s) <= 8 and s.startswith(" ") and "█" in s
-
-
-async def test_bar_floating_segments_lead_and_fill():
-    """bar_floating_segments: 떠 있는 막대를 (선행칸수 lead, 채움문자열 fill) 로 분해 —
-    호출부가 선행 [0,start) 을 연한 색으로 칠하려고. bar_floating 과 같은 칸 규약."""
-    from pytmuxlib.clientutil import bar_floating, bar_floating_segments
-    assert bar_floating_segments(0, 50, 100, 0) == (0, "")     # cells<=0
-    assert bar_floating_segments(0, 50, 0, 8) == (0, "")       # vmax<=0
-    # start=0 → 선행 없음, 처음부터 채움
-    assert bar_floating_segments(0, 100, 100, 8) == (0, "█" * 8)
-    # 50→100: 선행 4칸 + 채움 4칸
-    assert bar_floating_segments(50, 100, 100, 8) == (4, "█" * 4)
-    # 증분 없음(end<=start): 선행칸만, 채움 없음
-    assert bar_floating_segments(50, 50, 100, 8) == (4, "")
-    # bar_floating 은 lead 를 공백으로 합쳐 종전 동작 유지(회귀 가드)
-    for start, end in ((0, 100), (50, 100), (25, 50), (50, 50), (60, 95)):
-        lead, fill = bar_floating_segments(start, end, 100, 8)
-        assert " " * lead + fill == bar_floating(start, end, 100, 8)
-
-
-async def test_hourly_spans_staircase_and_reset():
-    """TokenLogScreen._hourly_spans: 시각별 누적 5h%({hour:max})를 계단식 구간
-    {hour:(start,end)} 로. 같은 5h 창은 직전 누적%에서 이어 시작, 창 리셋(누적% 하락
-    또는 ≥5h 공백)이면 start=0 으로 되돌린다(요청 2026-06-17)."""
-    import importlib
-    TokenLogScreen = importlib.import_module(
-        "pytmuxlib.claude.screens").TokenLogScreen
-    f = TokenLogScreen._hourly_spans
-    data = {
-        "2026-06-17 09:00": 10,   # 첫 표본 → 0 부터
-        "2026-06-17 10:00": 25,   # 1h 뒤·증가 → 이어서
-        "2026-06-17 11:00": 40,   # 1h 뒤·증가 → 이어서
-        "2026-06-17 16:00": 15,   # 5h 공백 → 리셋(0 부터)
-        "2026-06-17 17:00": 30,   # 1h 뒤·증가 → 이어서
-    }
-    spans = f(data)
-    assert spans["2026-06-17 09:00"] == (0, 10)
-    assert spans["2026-06-17 10:00"] == (10, 25)
-    assert spans["2026-06-17 11:00"] == (25, 40)
-    assert spans["2026-06-17 16:00"] == (0, 15)    # ≥5h 공백 리셋
-    assert spans["2026-06-17 17:00"] == (15, 30)
-    # 공백 없이 누적%가 하락해도(=창 리셋) 0 부터 다시
-    drop = f({"2026-06-17 12:00": 40, "2026-06-17 13:00": 5})
-    assert drop["2026-06-17 13:00"] == (0, 5)
-    assert f({}) == {}
-
-
-async def test_inpane_usage_no_auto_popup_but_manual_still_opens():
+async def test_inpane_usage_no_auto_popup():
     # §3.9(2026-06-17): 인패널 /usage 자동 팝업 제거. usage_shown_seq 가 증가하는
-    # status 가 와도 전용 화면이 **자동으로 뜨지 않는다**. 단, 수동 usage-panel
-    # 명령 경로(open_usage_panel)는 그대로 동작한다.
+    # status 가 와도 전용 화면이 **자동으로 뜨지 않는다**. (수동 usage-panel 명령 경로는
+    # pytmux-884 에서 은퇴했다 — 그 이름은 안내로 답한다 · test_token_retire_b5.)
     async def body(app, pilot, srv):
         u = {"session": {"pct": 10, "reset": "5am (Asia/Seoul)"},
              "week_all": {"pct": 14, "reset": "Jun 13 at 3am (Asia/Seoul)"}}
@@ -6004,17 +5396,7 @@ async def test_inpane_usage_no_auto_popup_but_manual_still_opens():
         app._dispatch({"t": "status", "usage_limits": u, "usage_shown_seq": 6})
         await wait_until(pilot, lambda: len(app.screen_stack) == 1)
         assert len(app.screen_stack) == 1, "자동 팝업이 뜨면 안 됨(§3.9 제거)"
-        # 수동 명령 경로는 유지 — open_usage_panel 이 InfoScreen 을 연다.
-        # 고정 pause 1회 대신 짧게 폴링한다 — 느린 CI(Windows)에서 push_screen
-        # 반영이 0.1s 를 넘겨 screen_stack 이 아직 ['Screen'] 인 거짓 실패가 났다
-        # (2026-07-10 diag 런 실측). 부재 단언(위 자동 팝업 금지)은 고정 pause 유지.
-        app.open_usage_panel()
-        for _ in range(20):
-            await pilot.pause(0.1)
-            if app.screen_stack[-1].__class__.__name__ == "InfoScreen":
-                break
-        assert app.screen_stack[-1].__class__.__name__ == "InfoScreen", \
-            [s.__class__.__name__ for s in app.screen_stack]
+        assert not hasattr(app, "open_usage_panel"), "은퇴한 한도 팝업 경로가 남았다"
     await _with_app(body)
 
 
@@ -6108,7 +5490,7 @@ async def test_esc_status_focus_includes_host_clock_date_perm():
                                  "box": [0, 0, 80, 24]}]}
         # 우측 상태(host/시계/달력) 클릭존을 실제 렌더로 채우고, 좌측 배지는 끈다.
         app.status.render_line(0)
-        for z in ("_model_zone", "_usage_zone", "_rec_zone"):
+        for z in ("_usage_zone", "_rec_zone"):
             setattr(app.status, z, None)
         app._perm_zone = {1: (4, 20, 22)}        # 활성 패널 "auto mode on" footer
         # 실사용에선 _composite 이 패널 footer 텍스트에서 perm 존을 매 프레임 재감지해
@@ -6849,45 +6231,46 @@ async def test_popup_dim_synchronous_and_cached():
     await _with_app(body)
 
 
-async def test_status_usage_click_opens_token_log():
-    """상태줄 토큰 사용량(Σ) 클릭존이 등록되고, 클릭하면 영속 통계 팝업
-    (계정=클라이언트별 · 시간/일/주/월)을 여는 open_token_log 를 호출한다."""
+async def test_status_usage_click_refreshes_usage():
+    """상태줄 사용량(ctx%·5h%) 클릭존이 등록되고, 누르면 OAuth 사용량 API 를 지금 다시
+    부른다(pytmux-884 · 시나리오 §13 Q2 — 종전 목적지인 토큰 팝업은 은퇴했다)."""
     async def body(app, pilot, srv):
         from textual import events
-        # 사용량 존이 그려지도록 ctx%/계정을 채운 뒤 렌더(활성 Claude 패널). 좌하단
-        # 표기는 토큰 수치 대신 ctx%/5h 잔여%지만, 클릭하면 여전히 토큰 로그가 열린다.
+        # 사용량 존이 그려지도록 ctx%/계정을 채운 뒤 렌더(활성 Claude 패널).
         app.status.claude_active = True
         app.status.claude_usage = "ctx 12%"
         app.status.claude_account = "me@x.org"
         app.status.render_line(0)
         uz = app.status._usage_zone
         assert uz is not None, "사용량(ctx%/5h) 클릭존 등록"
-        called = []
-        app.open_token_log = lambda initial=None: called.append(initial)
+        sent = []
+        app.send_cmd = lambda action, **kw: sent.append(action)
         y = app.status.size.height - 1
         ev = events.MouseDown(app.status, uz[0], y, 0, 0, 1, False, False, False)
         app.status.on_mouse_down(ev)
-        # "N%/5h used" 세그먼트라 시간(hour) 뷰로 연다(사용자 요청 2026-06-18).
-        assert called == ["hour"], called
+        # `:claude-usage` 와 같은 길 — 서버에 `refresh_usage` 가 가고 안내 한 줄이 뜬다.
+        assert sent == ["refresh_usage"], sent
+        assert "사용량" in str(app.status.message or ""), app.status.message
     await _with_app(body)
 
 
-async def test_status_warn_badge_click_opens_info():
-    """상태줄 Claude 경고 배지(claude_warn)가 클릭존(_warn_zone)으로 등록되고, 클릭하면
-    상황·할일 팝업(open_claude_warn_info)을 연다(요청)."""
+async def test_status_warn_badge_is_drawn_but_not_a_click_zone():
+    """상태줄 Claude 경고 배지는 **그리기만** 한다(pytmux-884 · 시나리오 §13 Q4) — 누르면
+    열던 토큰 팝업의 경고 탭을 걷었다. GUI 의 경고 칩도 `do` 가 없다(두 클라 같음)."""
     async def body(app, pilot, srv):
         from textual import events
         app.status.claude_warn = "⚠ Claude 포맷 미인식 — 추적 중단(버전 업데이트?)"
-        app.status.render_line(0)
-        wz = app.status._warn_zone
-        assert wz is not None, "경고 배지 클릭존 등록"
-        called = []
-        app.open_claude_warn_info = lambda: called.append(True)
+        line = "".join(seg.text for seg in app.status.render_line(0))
+        assert "포맷 미인식" in line, line
+        assert getattr(app.status, "_warn_zone", None) is None, "경고 배지가 클릭존을 세웠다"
+        sent = []
+        app.send_cmd = lambda action, **kw: sent.append(action)
+        n = len(app.screen_stack)
         y = app.status.size.height - 1
-        cx = (wz[0] + wz[1]) // 2
+        cx = line.index("포맷 미인식")
         ev = events.MouseDown(app.status, cx, y, 0, 0, 1, False, False, False)
         app.status.on_mouse_down(ev)
-        assert called == [True], called
+        assert len(app.screen_stack) == n and "refresh_usage" not in sent, sent
     await _with_app(body)
 
 
@@ -6900,35 +6283,6 @@ async def test_status_warn_badge_emoji_gets_visible_space():
         line = "".join(s.text for s in app.status.render_line(0))
         assert "⚠  10:25" in line, repr(line)        # 표시엔 공백 2칸
         assert app.status.claude_warn == "⚠ 10:25"   # 저장값은 원문(공백 1칸)
-        assert app.status._warn_zone is not None
-    await _with_app(body)
-
-
-async def test_open_warn_info_popup_content():
-    """open_claude_warn_info: 상태줄 ⚠ 경고 배지 클릭 → 통합 토큰 팝업(TokenLogScreen)의
-    '경고' 탭을 열어 경고 종류별 상황·할일을 보여준다(2026-06-17 통합 — 옛 별도 InfoScreen
-    대체). 포맷 미인식이면 '추적 중단'·'claude.py' 안내가, 경고 부재면 팝업 없이 안내만."""
-    async def body(app, pilot, srv):
-        app.status.claude_warn = "⚠ Claude 포맷 미인식 — 추적 중단(버전 업데이트?)"
-        # open_token_log("warn") 은 서버 라운드트립이므로 회신을 모사해 푸시를 끌어온다
-        # (다른 token-log 테스트와 동일 패턴 — _want_token_log 는 open_token_log 가 켠다).
-        app.open_claude_warn_info()
-        app._dispatch({"t": "token_log", "records": []})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen", scr.__class__.__name__
-        assert scr._warn_mode, "⚠ 배지 클릭은 경고 탭으로 열려야"
-        blob = _tok_text(scr)
-        assert "상황" in blob and "할일" in blob, blob
-        assert "claude.py" in blob, blob
-        await pilot.press("escape")
-        await pilot.pause(0.05)
-        # 경고가 없으면 팝업 대신 안내 메시지(스택 불변)
-        app.status.claude_warn = None
-        n = len(app.screen_stack)
-        app.open_claude_warn_info()
-        await wait_until(pilot, lambda: len(app.screen_stack) == n)
-        assert len(app.screen_stack) == n, "경고 없으면 팝업 안 띄움"
     await _with_app(body)
 
 
@@ -7693,46 +7047,6 @@ async def test_perm_mode_click_outside_closes():
         scr.on_click(ev_out)
         await pilot.pause(0.05)
         assert app.screen is not scr, "바깥 클릭은 팝업을 닫는다"
-        assert ev_out.stopped
-    await _with_app(body)
-
-
-async def test_token_log_click_outside_closes():
-    """토큰 사용량 팝업(TokenLogScreen) 박스(#tklogbox) 바깥(백드롭) 클릭/터치 시
-    dismiss(None) 로 닫힌다. 박스 안(표 셀 등) 클릭은 닫지 않는다(InfoScreen·권한모드
-    팝업과 동일한 inside-box 판정)."""
-    async def body(app, pilot, srv):
-        recs = [{"ts": 1_700_000_000.0, "tab": 0, "pane": 1, "session": 1,
-                 "account": "me@x.org", "tokens": 1500}]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen", scr
-
-        class _W:
-            def __init__(self, wid, parent=None):
-                self.id = wid
-                self.parent = parent
-
-        class _Ev:
-            def __init__(self, widget):
-                self.widget = widget
-                self.stopped = False
-
-            def stop(self):
-                self.stopped = True
-
-        # 박스 안 클릭(표 셀 → … → #tklogbox) → 닫히지 않음
-        ev_in = _Ev(_W("tktable", parent=_W("tklogbox", parent=_W("screen"))))
-        scr.on_click(ev_in)
-        await wait_until(pilot, lambda: app.screen_stack[-1] is scr)
-        assert app.screen_stack[-1] is scr, "박스 안 클릭은 닫지 않는다"
-        # 박스 바깥(백드롭) 클릭 → 닫힘
-        ev_out = _Ev(_W("backdrop", parent=None))
-        scr.on_click(ev_out)
-        await pilot.pause(0.05)
-        assert app.screen_stack[-1] is not scr, "바깥 클릭은 팝업을 닫는다"
         assert ev_out.stopped
     await _with_app(body)
 
@@ -8608,31 +7922,6 @@ async def test_status_retains_static_opts_when_omitted_c4():
     await _with_app(body)
 
 
-async def test_token_log_box_height_stable_regardless_of_content():
-    """토큰로그 팝업 높이 고정(2026-06-07): 레코드 수·버킷이 달라도 박스 높이가
-    변하지 않는다(예전 height:auto 는 짧은 '일' 버킷에선 쪼그라들고 '시간' 버킷에선
-    화면 끝까지 찼다). 고정 높이 + 리스트 1fr 로 출렁임 제거."""
-    async def body(app, pilot, srv):
-        now = 1_700_000_000.0
-        recs = [{"ts": now + i * 3600, "tab": 0, "pane": 1, "session": 1,
-                 "account": "me@x.org", "tokens": 100} for i in range(30)]
-        app._want_token_log = True
-        app._dispatch({"t": "token_log", "records": recs})
-        await wait_mounted(pilot, "TokenLogScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "TokenLogScreen"
-        box = scr.query_one("#tklogbox")
-        h_day = box.size.height                 # 기본 '일' 버킷(행 적음)
-        assert h_day > 0
-        await pilot.press("h")                  # '시간' 버킷(행 많음 — 예전엔 더 컸음)
-        await wait_until(pilot, lambda: box.size.height == h_day)
-        assert box.size.height == h_day, ("hour", box.size.height, h_day)
-        await pilot.press("m")                  # '월' 버킷(행 적음 — 예전엔 더 작았음)
-        await wait_until(pilot, lambda: box.size.height == h_day)
-        assert box.size.height == h_day, ("month", box.size.height, h_day)
-    await _with_app(body, size=(80, 28))
-
-
 async def test_display_popup_command_opens_live_pty():
     """#10-1: display-popup/popup 명령이 (과거 subprocess.run 캡처→InfoScreen 대신)
     서버 라이브 PTY 팝업(popup_open)에 연결한다. `-w N`/`-h N`(tmux 호환)은 want 크기로,
@@ -8789,13 +8078,10 @@ async def test_remote_attach_via_splits_relay_host():
     await _with_app(body)
 
 
-async def test_token_footer_click_opens_the_token_popup():
-    """pytmux-23: Claude 가 그린 `… /clear to save 386.8k tokens` 의 **수치**를 누르면
-    토큰 사용량 팝업이 열린다 — 상태줄 Σ 배지와 같은 판이다(같은 수를 두 자리에서
-    눌러 서로 다른 판이 뜨면 그게 더 이상하다).
-
-    ★ 히트테스트만 재지 않고 **호출부까지** 단언한다: 존을 만들어 놓고 그 존을 여는
-    호출을 지워도 통과하는 오라클이 이 저장소에서 두 번 나왔다(공허 통과)."""
+async def test_the_token_footer_number_is_no_longer_a_click_zone():
+    """pytmux-884: Claude 가 그린 `… /clear to save 386.8k tokens` 의 수치는 더는 누르는
+    자리가 아니다 — 열던 토큰 사용량 팝업(pytmux-23)을 걷었다. 존이 남으면 눌러도 아무 일도
+    안 나는 칸이 된다. 옆의 권한모드·중단 존은 그대로다(같은 규칙 `footerzones`)."""
     async def body(app, pilot, srv):
         pane = app.layout["panes"][0]
         pid, py = pane["id"], pane["y"]
@@ -8806,20 +8092,10 @@ async def test_token_footer_click_opens_the_token_popup():
             [("new task? /clear to save 386.8k tokens", {})],
         ], None)
         app._composite()
-        # 본문의 같은 문구는 존이 아니다(footer 서명 `/clear` 이 없다).
-        assert pid in app._tokens_zone, app._tokens_zone
-        zx0, zx1, zy = app._tokens_zone[pid]
-        assert zy == py + 1, (zy, py)
-        assert app._footer_zone_at(zx0, py) is None, "본문 줄이 존이 됐다"
-        # 존은 수치만 덮는다 — 'new task? /clear to save' 는 클릭 대상이 아니다.
-        assert zx1 - zx0 == len("386.8k tokens"), (zx0, zx1)
-        assert app._footer_zone_at(zx0, zy) == (pid, "tokens")
-        assert app._footer_zone_at(zx0 - 1, zy) is None
-
-        opened = []
-        app.open_token_log = lambda *a, **k: opened.append(1)
-        app.view.on_mouse_down(_FakeMouse(zx0, zy, 1))
-        assert opened, "존은 만들었는데 누르면 아무 일도 안 난다"
+        assert not hasattr(app, "_tokens_zone"), "토큰 수치 존이 다시 생겼다"
+        line = "new task? /clear to save 386.8k tokens"
+        zx = pane["x"] + line.index("386.8k")
+        assert app._footer_zone_at(zx, py + 1) is None
     await _with_app(body)
 
 
@@ -8920,12 +8196,12 @@ async def test_a_panel_kind_the_canonical_client_cannot_draw_is_not_dropped_sile
     목록·표 판은 아직 정본에서 각자 화면이라 이 렌더러가 안 받는다. 그때 **아무 일도
     안 하면** 사용자는 명령이 먹지 않았다고 읽는다 — 그 사실을 말해야 한다."""
     async def body(app, pilot, srv):
-        app._dispatch({"t": "plugin_screen", "id": "claude-token-log", "kind": "table",
+        app._dispatch({"t": "plugin_screen", "id": "some-table-panel", "kind": "table",
                        "title": "토큰", "hint": "", "text": "", "note": "",
                        "rows": [{"key": "a", "cols": ["1"]}], "keys": {}})
         await wait_until(pilot, lambda: bool(app.status.message))
         msg = str(app.status.message or "")
-        assert "claude-token-log" in msg and "table" in msg, (
+        assert "some-table-panel" in msg and "table" in msg, (
             f"못 그리는 판을 조용히 버렸다(또는 무엇인지 안 말한다): {msg!r}")
         # ⛔ 그리고 **화면은 안 뜬다** — 빈 상자를 띄우면 고장과 구별되지 않는다.
         assert app.screen_stack[-1].__class__.__name__ != "InfoScreen", "빈 판이 떴다"

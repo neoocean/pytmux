@@ -9787,7 +9787,9 @@ impl SessionView {
         //   화면이 와야 생긴다 — 그래서 서버도 `do` 를 안 싣는다"* 였는데, 한도 판
         //   (`usage-panel`)이 그 화면을 내면서 조건이 섰다. 우리는 **무엇이 열리는지
         //   모른다** — 표식이 실어 온 이름을 그대로 `plugin_open` 으로 되돌려 보낸다.
-        //   `do` 가 없는 표식(REC·모델·경고)은 종전대로 그리기만 한다.
+        //   `do` 가 없는 표식(모델·경고)은 그리기만 한다. (그 한도 판은 pytmux-884 에서
+        //   걷었고, 사용량·컨텍스트 표식의 `do` 는 이제 `claude-usage` — 우리 `:` 줄이 아는
+        //   이름이라 `chrome_click` 이 `FeatureDo` 로 여기서 돈다.)
         for (i, badge) in self.state.plugin_badges().iter().enumerate() {
             // 색 이름은 런과 **같은 표**로 푼다(`proto::session::theme`) — 배지라고
             // 다른 표를 두면 같은 이름이 두 자리에서 다른 색이 된다.

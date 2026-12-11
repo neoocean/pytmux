@@ -139,11 +139,6 @@
     {
       "axis": "client",
       "key": "handle_message",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "client",
-      "key": "handle_message",
       "feature": "claude-name-sync"
     },
     {
@@ -408,11 +403,6 @@
     },
     {
       "axis": "entry",
-      "key": "_apply_model_config",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "entry",
       "key": "_footer_zone_at",
       "feature": "claude-code"
     },
@@ -438,16 +428,6 @@
     },
     {
       "axis": "entry",
-      "key": "open_claude_warn_info",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "entry",
-      "key": "open_model_config",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "entry",
       "key": "open_namesync",
       "feature": "claude-name-sync"
     },
@@ -468,12 +448,7 @@
     },
     {
       "axis": "entry",
-      "key": "open_token_log",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "entry",
-      "key": "open_usage_panel",
+      "key": "refresh_claude_usage",
       "feature": "claude-code"
     },
     {
@@ -5463,11 +5438,6 @@
     },
     {
       "axis": "io",
-      "key": "claude_request",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "io",
       "key": "ime_command",
       "feature": "ime-indicator"
     },
@@ -5979,47 +5949,12 @@
     {
       "axis": "screen",
       "key": "claude-code",
-      "feature": "claude-token-log"
-    },
-    {
-      "axis": "screen",
-      "key": "claude-code",
-      "feature": "claude-token-machines"
-    },
-    {
-      "axis": "screen",
-      "key": "claude-code",
-      "feature": "claude-token-period"
-    },
-    {
-      "axis": "screen",
-      "key": "claude-code",
-      "feature": "claude-token-sessions"
-    },
-    {
-      "axis": "screen",
-      "key": "claude-code",
       "feature": "claude-turn-detail"
     },
     {
       "axis": "screen",
       "key": "claude-code",
       "feature": "claude-turns"
-    },
-    {
-      "axis": "screen",
-      "key": "claude-code",
-      "feature": "claude-usage-panel"
-    },
-    {
-      "axis": "screen",
-      "key": "claude-code",
-      "feature": "claude-warn-history"
-    },
-    {
-      "axis": "screen",
-      "key": "claude-code",
-      "feature": "model"
     },
     {
       "axis": "screen",

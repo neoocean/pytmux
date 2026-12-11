@@ -1337,7 +1337,7 @@ class ServerIOMixin:
         if img is None:
             return
         # 하류 서버가 원격 보기 클라 대신 청한 것이면(S3) 그 클라의 표식을 되돌려 준다 — 하류의
-        # `_remote_reader` 가 그 클라 하나에만 넘긴다(`request_token_log` 회신과 같은 규칙). 정수만
+        # `_remote_reader` 가 그 클라 하나에만 넘긴다(`request_buffers`·`copy_range` 회신과 같은 규칙). 정수만
         # 받는다(하류는 `id(client)` 를 싣는다) — 다른 값은 싣지 않는다.
         tok = msg.get("_req_token")
         echo = {"_req_token": tok} if type(tok) is int else {}

@@ -741,14 +741,7 @@ class MultiplexerView(Widget):
                 self.app.open_remote_control(pid)
                 event.stop()
                 return
-        # Claude 컨텍스트 footer 의 토큰 수치('… /clear to save 386.8k tokens') 클릭
-        # → 토큰 사용량 팝업(pytmux-23). 상태줄 Σ 배지와 **같은 팝업**이다 — 같은 수를
-        # 두 자리에서 눌러 서로 다른 판이 뜨면 그게 더 이상하다.
-        for pid, (zx0, zx1, zy) in self.app._tokens_zone.items():
-            if zy == event.y and zx0 <= event.x < zx1:
-                self.app.open_token_log()
-                event.stop()
-                return
+        # (Claude 컨텍스트 footer 의 토큰 수치 클릭 → 토큰 팝업(pytmux-23)은 pytmux-884 에서 걷었다.)
         # 현재 탭 닫기 버튼([x]) 클릭(콘텐츠 오른쪽 위)
         z = self.app._tab_close_zone
         if z and z[2] == event.y and z[0] <= event.x < z[1]:
@@ -1771,10 +1764,10 @@ class StatusBar(Widget):
         self.extra = {}          # {line_index(>=1): fmt 문자열}
         self._clock_zone = None  # (x0, x1) 시각(시계) 클릭 영역
         self._date_zone = None   # (x0, x1) 날짜(달력) 클릭 영역
-        self._usage_zone = None  # (x0, x1) 토큰 사용량 클릭 영역(token-log 팝업)
+        self._usage_zone = None  # (x0, x1) Claude 사용량 클릭 영역(누르면 사용량 다시 조회 · pytmux-884)
         # _rec_zone(REC 클릭 영역)은 rec 플러그인 client_statusbar 가 설치(코어 미소유).
-        self._model_zone = None  # (x0, x1) 모델 배지 클릭 영역(모델·컨텍스트 팝업, 요청)
-        self._warn_zone = None   # (x0, x1) Claude 경고 배지 클릭 영역(상황·할일 팝업, 요청)
+        # (모델 배지·경고 배지 클릭존 `_model_zone`·`_warn_zone` 은 pytmux-884 에서 걷었다 —
+        #  열던 모델 고르개·토큰 팝업 경고 탭이 없다.)
         self._ar_zone = None     # (x0, x1) AR(자동재개) 배지 클릭 영역(켜고끄기 팝업, 요청)
         self._host_zone = None   # (x0, x1) 서버이름(host) 클릭 영역(서버 탭, §10-A #12)
         self._session_zone = None  # (x0, x1) 세션 이름(#S) 클릭 영역 → 제자리 리네임
@@ -2109,11 +2102,8 @@ class StatusBar(Widget):
         # 유지한다. 플러그인 부재면 acc 그대로(배지·클릭존 없음, delete-to-disable).
         acc = clientfeatures.statusbar_badges(self.app, self, segs, w, acc)
         self._usage_zone = None
-        self._model_zone = None   # 모델 배지 클릭존(모델·컨텍스트 변경 팝업, 요청)
-        self._warn_zone = None    # Claude 경고 배지 클릭존(상황·할일 팝업, 요청)
-        # Claude 좌하단 세그먼트(모델 배지·컨텍스트·토큰Σ·예산경고·카운트다운·폭주경고)는
-        # claude-code 플러그인의 client_statusbar 훅이 그리고 위 두 클릭존을 채운다(Phase
-        # 2c). 플러그인이 없으면 no-op → Claude 세그먼트 미표시·클릭존 None(클릭 no-op).
+        # Claude 좌하단 세그먼트(모델 배지·컨텍스트·사용량·경고)는 claude-code 의
+        # client_statusbar 훅이 그리고 위 클릭존을 채운다(Phase 2c).
         # P6: 누적 폭 acc 를 훅에 w0 로 넘기고, 훅이 자기 세그먼트를 그린 뒤의 새 누적
         # 폭을 돌려받는다 — 플러그인이 ux0/left 를 segs 전수합산으로 다시 구하지 않고,
         # 코어도 추가분을 재순회하지 않는다. 플러그인 부재면 acc 가 그대로 돌아온다.
@@ -2261,26 +2251,12 @@ class StatusBar(Widget):
             self.app.toggle_calendar(self.app.layout.get("active"))
             event.stop()
             return
-        mz = self._model_zone
-        if mz and mz[0] <= event.x < mz[1]:
-            # 모델 배지 클릭 → 모델·컨텍스트 변경 팝업.
-            self.app.open_model_config()
-            event.stop()
-            return
-        wz = self._warn_zone
-        if wz and wz[0] <= event.x < wz[1]:
-            # Claude 경고 배지(⚠) 클릭 → 상황 설명 + 할일 팝업. 포맷 미인식·장기 턴·
-            # 반복 루프 종류별 안내를 띄운다.
-            self.app.open_claude_warn_info()
-            event.stop()
-            return
         uz = self._usage_zone
         if uz and uz[0] <= event.x < uz[1]:
-            # 토큰 사용량("N%/5h used") 클릭 → 영속 통계 팝업(모든 세션 합계 포함, pytmux
-            # 재시작 후에도 유지). 이 세그먼트는 5h% 가 핵심이라
-            # 계층 타임라인 뷰로 연다 — 오늘 행이 시각까지 기본 펼쳐져 시각별 5h% 막대가
-            # 바로 보인다(2026-06-21 계층 트리; 옛 hour 버킷 대체).
-            self.app.open_token_log("hour")
+            # 사용량("N%/5h used" · 컨텍스트 `ctx:N%` 포함) 클릭 → OAuth 사용량 API 를 지금 다시
+            # 부른다(pytmux-884 · 시나리오 §13 Q2 — 화면은 안 연다 · `:claude-usage` 와 같다).
+            # 종전 목적지(토큰 팝업)는 은퇴했다. 모델·경고 배지는 이제 누르는 자리가 아니다.
+            self.app.refresh_claude_usage()
             event.stop()
             return
         hz = self._host_zone

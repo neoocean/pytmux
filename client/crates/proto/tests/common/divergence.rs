@@ -491,16 +491,8 @@ pub static LEDGER: &[Row] = &[
         "없음 — 정본 TUI 에는 그 조작이 없다(더하기만 한다)",
     ),
     // ── 판의 항목 ─────────────────────────────────────────────────────────────
-    r(
-        Axis::ScreenItems,
-        "PluginView:token-log-models-daily",
-        Class::Pixels,
-        "토큰 로그의 **모델·일별** 판은 정본 `TokenLogScreen` 띠에 없다 — 서버 `screenspec._HUB_EXTRA` 가 \
-         띠 **뒤에** 붙인다(`proto::session::PluginTab::extra` · 더하기만 · 순환에서 빠진다 · pytmux-617). \
-         사람 결정(2026-11-12 ① · pytmux-644): 정본의 것을 하나도 안 빼는 한 GUI 가 얹는 표면은 남긴다",
-        "없음 — 정본 띠의 차례·첫 화면·순환을 안 흐트러뜨린다(`session_tests::\
-         the_tab_cycle_skips_the_tabs_the_canon_strip_does_not_have`)",
-    ),
+    // (`PluginView:token-log-models-daily` — 토큰 로그의 모델·일별 판 — 은 pytmux-884 에서 그 판들과
+    //  함께 걷었다.)
     // ── 수명 ──────────────────────────────────────────────────────────────────
     //
     // GUI 만의 수명 줄은 코드 옆 표식 `DIVERGE(<이름>)` 을 요구한다(`needs_marker`) — 셀 전수 표가

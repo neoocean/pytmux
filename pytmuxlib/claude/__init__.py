@@ -54,18 +54,11 @@ def norm_redraw_mode(v):
 i18n.register({
     "ko": {f"cmd.{n}": d for n, d, *_ in COMMANDS},
     "en": {
-        "cmd.claude-token-log": "Token usage popup — period (h/d/w/m)·session views + measured limits·5h window (alias token-usage, click status usage)",
-        "cmd.claude-token-period": "Claude token usage by period (hour/day/week/month) — totals with bars (alias token-period)",
-        "cmd.claude-token-sessions": "Claude token usage by session — totals with bars (alias token-sessions)",
-        "cmd.claude-warn-history": "Claude warning history — a per-day list you expand and collapse (alias claude-warns·warn-history)",
-        "cmd.claude-token-machines": "Claude token usage by origin machine — totals with bars (alias token-machines)",
         "cmd.claude-usage": "Refresh usage now — call the OAuth usage API and update the status-bar limit badge (alias usage)",
-        "cmd.usage-panel": "Claude token usage-limit popup — /usage (session 5h·week all·week Sonnet) bar graph (alias usage-limits·limits)",
         "cmd.claude-token-account": "Manually set the active pane's Claude account (token-account <name>, empty=auto)",
         "cmd.prompt-clear": "Toggle per-prompt clear mode (document + /clear each completion) [on|off]",
         "cmd.prompt-clear-message": "Change the per-prompt-clear documentation directive",
         "cmd.prompt-clear-queue": "Queue commands for per-prompt clear (empty=list, -c=clear)",
-        "cmd.model": "Model·context change popup (also opens via the status model badge, injects /model; alias model-config, claude-model)",
         "cmd.claude-auto-redraw": "Auto-mitigate screen corruption — off | idle (repaint each completion) | corruption (repaint only when corruption is detected) (claude-auto-redraw off|idle|corruption|toggle, default off)",
         # turns 의 영어 짝 — `turnspanel` 도 같은 문구를 등록하지만 그 모듈은 판을 열 때에야
         # import 된다. 이 자리가 없으면 영어 UI 의 명령 목록에 한글이 샌다(test_i18n · 2026-12-07).
@@ -76,8 +69,8 @@ i18n.register({
     },
 })
 
-# :settings 팝업 라벨 i18n — 'Claude' 카테고리와 그 줄(model/token-log 링크 + pytmux-882 가
-# 옛 claude-settings 팝업에서 옮긴 토글 셋)이 코어 clientutil.SETTINGS/i18n 에서 플러그인으로
+# :settings 팝업 라벨 i18n — 'Claude' 카테고리와 그 줄(pytmux-882 가 옛 claude-settings 팝업에서
+# 옮긴 토글 셋 — model/token-log 링크 줄은 pytmux-884 에서 화면과 함께 걷었다)이 코어 clientutil.SETTINGS/i18n 에서 플러그인으로
 # 이전(완전분리, 2026-07-07). 코어 SettingsScreen 이 t("setcat.Claude")·t(f"setting.{key}")
 # 로 조회한다 — 디렉토리 삭제 시 이 등록·항목·카테고리가 함께 사라진다.
 i18n.register({
@@ -86,16 +79,12 @@ i18n.register({
         "setting.claude-auto-yes": "auto 모드에서 yes/no 자동 «예»",
         "setting.claude-auto-redraw": "Claude 화면 깨짐 자동 완화",
         "setting.prompt-clear": "프롬프트 단위 클리어(활성 패널)",
-        "setting.model": "Claude 모델/컨텍스트…",
-        "setting.claude-token-log": "Claude 토큰 사용량…",
     },
     "en": {
         "setcat.Claude": "Claude",
         "setting.claude-auto-yes": "Auto-«Yes» on yes/no in auto mode",
         "setting.claude-auto-redraw": "Auto-mitigate Claude screen corruption",
         "setting.prompt-clear": "Per-prompt clear (active pane)",
-        "setting.model": "Claude model/context…",
-        "setting.claude-token-log": "Claude token usage…",
     },
 })
 
@@ -110,21 +99,7 @@ i18n.register({
             "Claude fullscreen 이 꺼져 있습니다 — 스크롤 프롬프트 바와 «클릭해서 "
             "점프»가 안 뜹니다. claude 에서 /tui fullscreen 으로 되살리세요"
             "(claude {ver} · {when} · 스트라이크 {strikes})",
-        "ccmsg.model_apply": "/model {arg} 적용 요청",
         "ccmsg.perm_switching": "권한모드 → {target} 전환 중…",
-        "ccmsg.usage_no_data": "/usage 한도 데이터 없음 — Claude 패널에서 /usage 를 먼저 실행",
-        "ccmsg.usage_title": "Claude 사용 한도 (/usage)",
-        # Tier C 한도 판(pytmux-20) — 읽는 판이라 키가 스크롤·닫기뿐이다.
-        # ⛔ **「스크롤」이 아니라 「이동」이다**(pytmux-478 ⑴). 이 판은 `kind:"table"` —
-        # ↑↓ 는 **커서를 옮긴다**(`press_list`). 글 판이던 시절의 낱말이 판이 표로 바뀐
-        # 뒤(pytmux-184 ⑴ · 네이티브 막대)에도 그대로 남아, 화면이 자기가 하는 일을
-        # 사용자에게 틀리게 말하고 있었다. 정본이 같은 부류의 판에 쓰는 낱말과 맞춘다
-        # (`pscreen.tklog_hint` = `↑↓ 이동`).
-        "cusage.hint": "↑↓ 이동 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
-        # 정본 `[한도]` 탭의 꼬리줄(pytmux-371 ④) — 맨 위 두 줄이 고르개라 `←→`·Enter 가
-        # 그 판 안의 뜻을 갖는다. 종전 문구(`cusage.hint`)는 그것을 안 말했다.
-        "cusage.hint_mc": "↑↓ 이동(모델·컨텍스트) · ←→ 값 · Tab 탭 · Enter 적용 · Esc 닫기 · p세션 · l한도 · o머신 · u/usage",
-        "ccmsg.no_warn": "표시할 Claude 경고가 없습니다(이미 해소됨).",
         # pytmux-853: 프롬프트 직접 선택을 받을 수 없는 이유(패널마다 한 번 · `promptsel.NOTICE_KO` 와 같은 글).
         "ccmsg.psel_lossy": "입력박스를 정확히 읽을 수 없어(붙여넣기 자리표시자·넘친 입력·커서 밖 등) "
                             "직접 선택을 쓸 수 없습니다 — esc Ins 작성창에서 고치세요",
@@ -153,25 +128,19 @@ i18n.register({
         # pytmux-880: 은퇴한 명령(`cmdmap.RETIRED`)이 답하는 안내 — 두 클라·CLI 가 같은 글이다.
         "ccmsg.retired_usage":
             "이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.",
+        # pytmux-884(시나리오 §13 Q3): 모델·컨텍스트 고르개를 걷었다 — `model` 과 별칭이 답하는 안내.
+        "ccmsg.retired_model":
+            "이 기능은 은퇴했습니다. 모델은 Claude Code 의 /model 로 바꿉니다.",
         "ccmsg.pc_queue_title": "프롬프트 클리어 큐",
         "ccmsg.pc_queue_empty": "(큐 비어 있음)",
         "ccmsg.pc_cleared": "큐 비움",
-        "ccmsg.token_remote_timeout":
-            "원격({host}) 토큰 응답 없음 — 원격 서버 응답 지연/웨지일 수 있습니다.",
     },
     "en": {
         "ccmsg.fullscreen_off":
             "Claude's fullscreen renderer is off — the scrolled-prompt bar and "
             "click-to-jump are gone. Run /tui fullscreen in claude to bring it "
             "back (claude {ver} · {when} · {strikes} strikes)",
-        "ccmsg.model_apply": "Requested /model {arg}",
         "ccmsg.perm_switching": "Switching permission mode → {target}…",
-        "ccmsg.usage_no_data":
-            "No /usage limit data — run /usage in a Claude panel first",
-        "ccmsg.usage_title": "Claude usage limit (/usage)",
-        "cusage.hint": "↑↓ move · Esc close · p session · l limit · o machine · u /usage",
-        "cusage.hint_mc": "↑↓ move (model·context) · ←→ value · Tab tabs · Enter apply · Esc close · p session · l limit · o machine · u /usage",
-        "ccmsg.no_warn": "No Claude warning to show (already cleared).",
         "ccmsg.psel_lossy": "Can't read the input box exactly (paste placeholder, overflowing input, "
                             "cursor outside, …) — direct selection is off; fix it in the esc Ins composer",
         "ccmsg.psel_empty": "The prompt is empty — nothing to select",
@@ -198,12 +167,11 @@ i18n.register({
         "ccmsg.usage_querying": "Refreshing usage… (OAuth usage API)",
         "ccmsg.retired_usage":
             "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge.",
+        "ccmsg.retired_model":
+            "This feature has been retired. Change the model with Claude Code's /model.",
         "ccmsg.pc_queue_title": "Prompt-clear queue",
         "ccmsg.pc_queue_empty": "(queue empty)",
         "ccmsg.pc_cleared": "Queue cleared",
-        "ccmsg.token_remote_timeout":
-            "No token response from remote ({host}) — the remote server may be "
-            "slow or wedged.",
     },
 })
 
@@ -226,117 +194,8 @@ i18n.register({
 })
 
 
-# 토큰 팝업 [경고] 탭의 글(pytmux-618 ② — 종전 `screens.py`). 정본 화면과 GUI 판(서버)이
-# 함께 짓는다 — 줄 짓기는 `warntree` 한 벌.
-i18n.register({
-    "ko": {
-        "pscreen.tklog_warn_col": 'Claude 경고',
-        "pscreen.tklog_warn_title": 'Claude 경고',
-        "pscreen.tklog_warn_empty": '현재 표시할 Claude 경고가 없습니다(이미 해소됨).',
-        "pscreen.warn_history_label": '── 이전 경고 (펼쳐서 보기) ──',
-        "pscreen.tklog_warn_hint": 'Enter/←→ 펼침·접힘 · 다른 탭 이동 · u/usage · Esc닫기',
-        "claude.warn_fmt_title": 'Claude 포맷 미인식',
-        "claude.warn_fmt_body": (
-            '[상황]\n'
-            '• pytmux 가 Claude Code 화면 형식을 인식하지 못합니다.\n'
-            '• 토큰/사용량 추적과 자동화(자동 재개·자동 압축·한도 게이트)가 멈춥니다.\n'
-            '• Claude Code 자체 동작(입력·출력)에는 영향이 없습니다.\n'
-            '• 보통 Claude Code 버전 업데이트로 화면 구조가 바뀌면 발생합니다.\n'
-            '\n'
-            '[할일]\n'
-            '• 화면이 다시 정상 인식되면 경고는 자동으로 사라집니다(잠시 대기).\n'
-            '• 계속되면 pytmux 의 Claude 파서(claude.py)를 새 포맷에 맞춰 갱신해야 합니다.\n'
-            '• REC 캡처가 켜져 있으면 captures/ 로그로 새 포맷을 분석할 수 있습니다.'
-        ),
-        "claude.warn_repeat_title": 'Claude 반복 루프 의심',
-        "claude.warn_repeat_body": (
-            '[상황]\n'
-            '• 같은 출력이 여러 번 반복됐습니다 — 루프 의심(경고만, 자동 개입 없음).\n'
-            '\n'
-            '[할일]\n'
-            '• 진행이 없으면 다른 지시를 주거나 /clear 후 다시 시도하세요.\n'
-            '• 임계는 옵션 claude_repeat_alert 로 조정/끌 수 있습니다(0=끔).'
-        ),
-        "claude.warn_long_title": 'Claude 장기 턴',
-        "claude.warn_long_body": (
-            '[상황]\n'
-            '• 현재 Claude 턴이 임계 시간을 넘겨 오래 진행 중입니다(경고만, 자동 개입 없음).\n'
-            '\n'
-            '[할일]\n'
-            '• 정상적인 긴 작업일 수 있습니다. 멈춘 듯하면 패널에서 Esc 로 중단하세요.\n'
-            '• 임계는 옵션 claude_long_turn_sec 로 조정/끌 수 있습니다(0=끔).'
-        ),
-    },
-    "en": {
-        "pscreen.tklog_warn_col": 'Claude warning',
-        "pscreen.tklog_warn_title": 'Claude warning',
-        "pscreen.tklog_warn_empty": 'No active Claude warning (already cleared).',
-        "pscreen.warn_history_label": '── Past warnings (expand to view) ──',
-        "pscreen.tklog_warn_hint": 'Enter/←→ expand·collapse · switch tab · u /usage · Esc close',
-        "claude.warn_fmt_title": 'Claude format unrecognized',
-        "claude.warn_fmt_body": (
-            '[Situation]\n'
-            '• pytmux cannot recognize the Claude Code screen format.\n'
-            '• Token/usage tracking and automation (auto-retry·limit gate) stop.\n'
-            '• Claude Code itself (input·output) is unaffected.\n'
-            '• Usually happens when a Claude Code version update changes the layout.\n'
-            '\n'
-            '[To do]\n'
-            '• The warning clears automatically once the screen is recognized again (wait a moment).\n'
-            "• If it persists, pytmux's Claude parser (claude.py) must be updated for the new format.\n"
-            '• If REC capture is on, the captures/ log can be used to analyze it.'
-        ),
-        "claude.warn_repeat_title": 'Claude repeat-loop suspected',
-        "claude.warn_repeat_body": (
-            '[Situation]\n'
-            '• The same output repeated several times — loop suspected (warning only, no auto-intervention).\n'
-            '\n'
-            '[To do]\n'
-            "• If there's no progress, give different instructions or retry after /clear.\n"
-            '• Threshold is adjustable/disable-able via option claude_repeat_alert (0=off).'
-        ),
-        "claude.warn_long_title": 'Claude long turn',
-        "claude.warn_long_body": (
-            '[Situation]\n'
-            '• The current Claude turn exceeded the threshold and is running long (warning only, no auto-intervention).\n'
-            '\n'
-            '[To do]\n'
-            '• It may be a normal long task. If it seems stuck, press Esc in the panel to interrupt.\n'
-            '• Threshold is adjustable/disable-able via option claude_long_turn_sec (0=off).'
-        ),
-    },
-})
-
-
-# 토큰 팝업 [한도] 탭의 창 Σ 줄(pytmux-618 ③ — 종전 `screens.py`). 짓는 것은 `usagehead`.
-_WIN_CAT = {
-    "ko": {
-        "pscreen.win_session": '이번 5h창 ~Σ{tok}(리셋 {left} 후)',
-        "pscreen.win_week": '이번 주 ~Σ{tok}(리셋 {left} 후)',
-        "pscreen.left_hm": '{h}시간{m}분',
-        "pscreen.left_m": '{m}분',
-        "pscreen.left_d": '{d}일{h}시간',
-    },
-    "en": {
-        "pscreen.win_session": 'this 5h window ~Σ{tok} (resets in {left})',
-        "pscreen.win_week": 'this week ~Σ{tok} (resets in {left})',
-        "pscreen.left_hm": '{h}h {m}m',
-        "pscreen.left_m": '{m}m',
-        "pscreen.left_d": '{d}d {h}h',
-    },
-}
-i18n.register(_WIN_CAT)
-
-# ★ 클라가 자기 로케일로 다시 지을 **평탄한** 포맷 — `{left}` 자리에 남은 시간 포맷을 미리
-#   끼운 것이다(`<창 열쇠>_<단위>` · 단위 표는 `usagehead._LEFT_UNITS`). `left` 를 서버 로케일
-#   글로 인자에 실으면 영어 클라에 `리셋 5분 후` 가 섞인다(`i18n.phrase` 의 ⚠).
-i18n.register({
-    loc: {f"{win}_{unit}": cat[win].replace("{left}", cat[lkey])
-          for win in ("pscreen.win_session", "pscreen.win_week")
-          for unit, lkey in (("m", "pscreen.left_m"), ("hm", "pscreen.left_hm"),
-                             ("d", "pscreen.left_d"))}
-    for loc, cat in _WIN_CAT.items()})
-
+# 토큰 팝업 [경고]·[한도] 탭의 글(경고 이력 트리 · 창 Σ · 남은 시간)은 pytmux-884(토큰 은퇴
+# B5)에서 그 화면과 함께 걷었다. 경고 배지(포맷 미인식)의 글은 `clientstatus` 에 산다.
 
 
 # (토큰 동기화 서버발 알림 `tsync.*` 는 pytmux-883 에서 동기화와 함께 걷었다.)
@@ -359,16 +218,8 @@ def _onoff(args):
     return None
 
 
-# 모델·컨텍스트 후보 — `/model <이름> [컨텍스트]` 인자로 그대로 주입한다.
-#
-# ⚠ **여기 사는 이유**(pytmux-35): 종전에는 `screens.py`(Textual)의 클래스 속성이었다.
-# 그런데 그 목록은 이제 화면 스펙도 쓰고, 스펙을 짓는 것은 **서버**다 — 서버가 후보를
-# 얻으려고 `screens.py` 를 읽으면 **서버 프로세스에 Textual 이 딸려 온다**(이 파일
-# 머리말의 무게 규칙 위반). `screens.py` 는 이 이름을 참조한다.
-MODEL_CHOICES = ["opus", "sonnet", "haiku",
-                 "opus-4.8", "sonnet-4.6", "haiku-4.5", "default"]
-# 컨텍스트 크기: 기본 / 1M(확장). 'default' 면 모델만, 아니면 뒤에 토큰으로 덧붙인다.
-CTX_CHOICES = [("기본", "default"), ("1M", "1m")]
+# (모델·컨텍스트 후보 `MODEL_CHOICES`·`CTX_CHOICES` 는 그 고르개와 함께 pytmux-884 에서 걷었다 —
+#  모델은 Claude Code 의 `/model` 로 바꾼다.)
 
 # 권한모드 후보 — footer 를 눌러 여는 선택 팝업의 줄들(pytmux-2). `MODEL_CHOICES` 와
 # **같은 이유로** 여기 산다: 이제 이 목록을 화면 스펙도 쓰고 그것을 짓는 것은 서버다.
@@ -413,81 +264,8 @@ i18n.register({
     },
 })
 
-# 사용량 트리가 **글자를 지을 때** 읽는 말들 — 요일·시각 접미사·구역 구분선·이 머신.
-#
-# ⚠ **여기 사는 이유는 위 `PERM_MODES` 와 같다.** 종전에는 `screens.py`(Textual)의
-# 카탈로그에만 있었는데, 그 트리를 짓는 `usagetree.build` 와 `screenspec` 은 **서버**에서
-# 돌고 서버는 `screens.py` 를 안 읽는다(이 파일 머리말의 무게 규칙 — 화면은 실제로 열 때
-# 지연 import 한다). 그래서 서버가 부르면 `i18n.t` 가 **키를 그대로 돌려줬다**:
-#
-#   - `pscreen.weekdays` — `"pscreen.weekdays".split(",")` 는 원소가 **하나**라
-#     `weekdays[wd]` 가 월요일 말고는 전부 `IndexError` 다. ⇒ GUI 의 기간 탭
-#     (`:claude-token-period`)이 **자료가 있는 홈에서 아예 안 뜬다**(pytmux-419).
-#     정본 팝업은 `screens.py` 를 이미 물고 있어 멀쩡했다 — 그래서 오래 안 보였다.
-#   - 나머지 넷은 안 터지고 **키 문자열이 그대로 화면에 뜬다**(더 조용하다).
-#
-# ⛔ `screens.py` 에 사본을 남기지 않는다 — 같은 키가 두 벌이면 한쪽만 고쳐진다.
-i18n.register({
-    "ko": {
-        # 머리줄(`usagehead.summary_line`)이 짓는 여섯 — 위 다섯과 **같은 이유로**
-        # 여기 산다(pytmux-419 ②).
-        "pscreen.tklog_scope": "{sigma}",
-        "pscreen.tklog_disp": " (표시 {n})",
-        "pscreen.tklog_xc": "Σ{full} 실측(캐시 읽기{cr}+쓰기{cc}) · 활동~{scrape}",
-        "pscreen.tklog_unknown": "미상 {pct}%",
-        "pscreen.lim_5h": "5h {p}%",
-        "pscreen.lim_wk": "주 {p}%",
-        "pscreen.weekdays": "월,화,수,목,금,토,일",
-        "pscreen.hour_suffix": "시",
-        "pscreen.tree_earlier_weeks": "── 이번 달 이전 주 ──",
-        "pscreen.tree_earlier_months": "── 이전 달 ──",
-        "pscreen.tklog_host_local": "이 머신",
-    },
-    "en": {
-        "pscreen.tklog_scope": "{sigma}",
-        "pscreen.tklog_disp": " (shown {n})",
-        "pscreen.tklog_xc": "Σ{full} real (cache r{cr}+w{cc}) · activity~{scrape}",
-        "pscreen.tklog_unknown": "unattributed {pct}%",
-        "pscreen.lim_5h": "5h {p}%",
-        "pscreen.lim_wk": "wk {p}%",
-        "pscreen.weekdays": "Mo,Tu,We,Th,Fr,Sa,Su",
-        "pscreen.hour_suffix": "h",
-        "pscreen.tree_earlier_weeks": "── earlier weeks this month ──",
-        "pscreen.tree_earlier_months": "── earlier months ──",
-        "pscreen.tklog_host_local": "this machine",
-    },
-})
-
-# 요일 일곱은 이 카탈로그에서 **유일하게 쪼개 쓰는 값**이고, 그래서 유일하게 «없으면
-# 죽는» 값이다 — 나머지는 비면 키 문자열이 그냥 보일 뿐이다(위 주석의 마지막 줄).
-#
-# ☠ 실측(pytmux-429 · office 맥): 정본 토큰 팝업이 `on_mount` 에서 통째로 넘어졌다.
-# `"pscreen.weekdays".split(",")` 가 원소 하나라 `weekdays[wd]` 가 월요일 말고는 전부
-# `IndexError` 이고, `usagelog._bucket_short` 의 `try` 는 `ValueError` 만 잡아 그것을
-# 통과시킨다. 카탈로그가 비는 길은 여럿이다(한 프로세스가 `p4 sync` 를 사이에 두고 두
-# 시대의 파일을 드는 것이 그 중 하나) — 그러나 **길이 무엇이든 번역 하나가 화면 하나를
-# 죽여서는 안 된다.**
-#
-# ⛔ 그래서 쪼개는 자리는 **여기 하나**이고, 이 함수가 **일곱을 보장한다**. 부르는 곳이
-# 넷이던 것을 이리로 모았다(`usagetree`·`screenspec`·`screens` ×2). 사본이 다시 생기면
-# `tests/test_i18n.py` 의 `test_the_weekday_names_are_split_in_exactly_one_place` 가 운다.
-_WEEKDAYS_FALLBACK = "월,화,수,목,금,토,일"
-
-
-def weekday_names():
-    """요일 라벨 **일곱** — `datetime.weekday()` 와 같은 차례(월=0 … 일=6).
-
-    카탈로그가 그 키를 모르면 `i18n.t` 는 키를 그대로 돌려주므로, 여기서 원소 수를
-    세어 못 미치면 내장 폴백으로 떨어진다. 부르는 쪽은 언제나 일곱을 받는다."""
-    names = [s.strip() for s in
-             i18n.t("pscreen.weekdays", _WEEKDAYS_FALLBACK).split(",")]
-    return names if len(names) >= 7 else _WEEKDAYS_FALLBACK.split(",")
-
-
-def hour_suffix():
-    """시각 라벨 접미사(ko `시` / en `h`). 이것은 쪼개 쓰지 않아 안 터지지만, 짝인
-    요일과 **같은 자리에서** 나와야 둘이 따로 낡지 않는다."""
-    return i18n.t("pscreen.hour_suffix", "시")
+# (사용량 트리의 요일·시각 접미사·구역 구분선·머리줄 말과 그 쪼개기 `weekday_names`·
+#  `hour_suffix` 는 그 트리와 함께 pytmux-884 에서 걷었다.)
 
 
 def perm_modes(current, bypass_available=False):
@@ -498,96 +276,6 @@ def perm_modes(current, bypass_available=False):
     if bool(bypass_available) or current == "bypass":
         out.append(PERM_BYPASS)
     return out
-
-
-def token_log_payload(server, sess, limit=5000):
-    """`request_token_log` 회신 한 벌 — 정본 토큰 팝업과 GUI 판(screenspec)이 **같은 질의**를
-    본다(pytmux-618). 종전 GUI 판은 따로 4000 건을 읽고 일·시각 전체 이력(`daily`·
-    `hourly`)을 안 받아, 기간 트리가 최근 원시 기록 창에 갇혀 있었다."""
-    from . import usagedb   # S5 T5: 플러그인 소속(물리 이전)
-    conn = server._tokens_db_conn()
-    lim = int(limit)
-    # §10-D 표시층 캐시포함: usage_xc(트랜스크립트, cache_read/creation 포함)가
-    # 차 있으면 팝업 상세표(기간/세션/계정/모델 버킷)의 1차 데이터로 쓴다 —
-    # 스크랩 usage(↑/↓ footer, 실제의 ~0.4%)는 cache 를 못 봐 구조적 과소집계라
-    # 'activity~' 보조신호(total_all)로만 남긴다. usage_xc 가 비었으면(구버전
-    # 서버/백필 전) 종전 스크랩 집계로 폴백(graceful degrade).
-    xc_n = (usagedb.xc_count(conn)
-            if conn is not None and hasattr(usagedb, "xc_count") else 0)
-    xc_breakdown = (conn is not None and xc_n > 0
-                    and hasattr(usagedb, "xc_daily_breakdown"))
-    # hourly=시각별 합성 행(이력 전체). 팝업 트리의 시각 행이 최근 N 건 raw
-    # 창에 갇히지 않게 한다(제보 2026-07-27) — daily 와 같은 이유·같은 모양의
-    # 집계다. 구버전 usagedb(함수 부재)면 None → 클라가 종전 raw 폴백.
-    _hb = getattr(usagedb, "xc_hourly_breakdown" if xc_breakdown
-                  else "hourly_breakdown", None)
-    if xc_breakdown:
-        recs = usagedb.xc_query_records(conn, limit=lim)
-        daily = usagedb.xc_daily_breakdown(conn)
-    else:
-        recs = (usagedb.query_records(conn, limit=lim)
-                if conn is not None else [])
-        daily = usagedb.daily_breakdown(conn) if conn is not None else []
-    hourly = _hb(conn) if (conn is not None and _hb) else None
-    # 활동신호 lifetime Σ(스크랩) — 팝업 'activity~' 줄이 소비.
-    total_all = usagedb.total_all(conn) if conn is not None else 0
-    # §10-D: 세션 5h 한도 최대%(권위 /usage). 스크랩 Σ 가 5h 소비를 과소반영
-    # 하므로 사용량 뷰가 '얼마나 썼나'를 이 값으로 보인다. daily=일자별(레거시
-    # 조인용 유지), hourly=시각별(5h 비율은 시간 단위 뷰에 둔다 — 사용자 결정
-    # 2026-06-17). day 뷰는 더는 5h% 열을 안 보이고 hour 뷰가 hourly_pct 로 보인다.
-    daily_pct = usagedb.daily_limit_pct(conn) if conn is not None else {}
-    hourly_pct = usagedb.hourly_limit_pct(conn) if conn is not None else {}
-    # 1w%(주간 전체모델 한도) 시각별 — 5h% 옆 열(사용자 요청 2026-06-17).
-    hourly_week = usagedb.hourly_week_pct(conn) if conn is not None else {}
-    # 요청 2026-06-21: 현재 활성 패널의 claude 세션 id 를 함께 보내, [세션] 뷰가
-    # 지금 보고 있는 세션 행을 하이라이트하게 한다. 0(=세션 없음)/예외는 None.
-    active_sid = None
-    try:
-        win = sess.active_window
-        ap = win.active_pane if win else None
-        active_sid = getattr(ap, "_claude_session_id", None) or None
-    except Exception:
-        active_sid = None
-    # 항목2: 경고 이력(시간 내림차순 최근 N건) — [경고] 탭이 과거 경고를
-    # 트리로 펼쳐 보이도록 함께 싣는다(없으면 빈 리스트). 믹스인 메서드라
-    # 항상 있지만, 최소 _FakeServer(계약 테스트) 대비 getattr 폴백.
-    _rwh = getattr(server, "_read_warn_history", None)
-    warn_hist = _rwh(50) if callable(_rwh) else []
-    # §10-D P6: 트랜스크립트 권위 회계(usage_xc) 전체 합 — footer 스크랩
-    # (records/total_all)은 cache_read/creation 을 못 봐 실제의 ~0.4%만 잡는
-    # 라이브 활동신호이고, cache 까지 담은 정확 4항목 누계는 이 xc_totals 가
-    # 담는다(full/footer/cache_read/cache_create/ratio). 팝업이 이걸 1차값으로
-    # 보인다. v7(usage_xc) 미보유 구버전/계약 _FakeServer → 빈 dict(폴백).
-    xc_totals = (usagedb.xc_totals(conn)
-                 if conn is not None and hasattr(usagedb, "xc_totals")
-                 else {})
-    # 동기화 P5 §7.3: 원산지 머신별 분해. 동기화를 켜면 위 xc_totals 가 계정
-    # **전역**(다른 머신 포함)으로 뛰는데, 그게 어디서 온 값인지 확인할 길이
-    # 없으면 "왜 갑자기 늘었나" 를 사람이 못 푼다. 머신이 하나뿐이면 로컬
-    # 한 항목뿐이라 팝업이 뷰 자체를 감춘다(잡음 0).
-    _xbh = getattr(usagedb, "xc_totals_by_host", None)
-    xc_hosts = _xbh(conn) if (conn is not None and _xbh) else {}
-    # 그 머신들의 **이름**(pytmux-517) — 동기화가 받아 둔 라벨. 없으면 빈 dict 이고
-    # 표시층이 축약 id 를 보인다(`usagedb.host_label`).
-    _xhl = getattr(usagedb, "host_labels", None)
-    xc_host_labels = _xhl(conn) if (conn is not None and _xhl) else {}
-    # 사용자 결정 2026-07-25(설계 §10.2-4): 계정 미상 행은 **별항 분리**다.
-    # 분리만 하고 숨기면 "계정 합 < 총합" 이 미궁이 되고 P3 백필 커버리지 저하도
-    # 안 보이므로, 미상 비중을 팝업 Σ 줄에 노출한다(`_unknown_text`).
-    _xac = getattr(usagedb, "xc_account_coverage", None)
-    xc_cov = _xac(conn) if (conn is not None and _xac) else {}
-    return {"t": "token_log", "records": recs,
-            "total_all": total_all,
-            "daily": daily,
-            "hourly": hourly,
-            "daily_pct": daily_pct, "hourly_pct": hourly_pct,
-            "hourly_week_pct": hourly_week,
-            "active_session": active_sid,
-            "xc_totals": xc_totals,
-            "xc_hosts": xc_hosts,
-            "xc_host_labels": xc_host_labels,
-            "xc_cov": xc_cov,
-            "warn_history": warn_hist}
 
 
 def visible_lines(server, pane) -> list:
@@ -679,22 +367,8 @@ def _pane_claude_entry(p, full):
 
 # ---- Claude 팝업(클라) — Phase 2a 에서 코어 client.py 에서 이리로 이전 ----
 # textual 화면은 실제로 열 때 지연 import(플러그인 __init__ 은 서버도 읽어 가벼워야 함).
-def _open_model_config(app):
-    """모델·컨텍스트 변경 → **토큰 사용량 팝업의 [한도] 탭**(첫 두 행=모델/컨텍스트)을
-    연다(2026-06-22 — 독립 모달 ModelCtxScreen 대신 통합, 사용자 요청). 상태줄 모델 배지
-    클릭 / `model` 명령으로 연다. 값 적용(/model 주입)은 그 탭에서 ←→ 로 값 고른 뒤
-    Enter → TokenLogScreen._mc_apply → _apply_model_config 로 이뤄진다."""
-    _open_token_log(app, initial_mode="limit")
-
-
-def _apply_model_config(app, res):
-    if not res:
-        return
-    model, ctx = res
-    arg = model if ctx in (None, "default") else f"{model} {ctx}"
-    # '/model <이름>' + Enter 주입(사용자 확인). 짧은 슬래시 명령이라 한 번에.
-    app.send_input(("/model " + arg + "\r").encode("utf-8"))
-    app.display_message(i18n.t("ccmsg.model_apply", arg=arg))
+# (모델·컨텍스트 고르개 `_open_model_config`·`_apply_model_config` 는 pytmux-884 에서 걷었다 —
+#  상태줄 모델 배지는 이제 눌리지 않고, `model` 명령은 `cmdmap.RETIRED` 가 안내로 답한다.)
 
 
 def _interrupt_pane(app, pane_id):
@@ -735,112 +409,19 @@ def _open_perm_mode(app, pane_id):
                                    bypass_available=bypass_ok), _chosen)
 
 
-def _open_token_log(app, initial_mode=None):
-    """토큰 사용량 영속 로그 집계 팝업(#7). 서버에 최근 로그를 요청하고, 응답
-    (t==token_log)이 오면 handle_message 가 TokenLogScreen 으로 계층 타임라인(월→주→
-    일→시각) 집계를 띄운다. 상태바 Σ 클릭의 진입점이기도 하다.
-
-    initial_mode="limit" 이면 한도(/usage) 탭이 활성인 채로 연다 — usage-view 팝업이
-    별도 화면 대신 이 통합 팝업의 한도 탭을 열게 한다(통합, 사용자 결정 2026-06-17).
-    initial_mode="hour" 는 상태줄 "N%/5h used" 세그먼트 클릭 경로 — 계층 트리에선
-    오늘 행이 시각까지 기본 펼쳐져 시각별 5h% 막대가 바로 보이므로 기본 기간 뷰로
-    연다(옛 hour 버킷 대체, 2026-06-21)."""
-    app._want_token_log = True
-    app._token_log_initial = initial_mode
-    # 배지를 누른 시점의 보기(로컬/원격)를 기억해 팝업 색을 정한다(사용자 요청
-    # 2026-06-23) — 원격 탭을 보는 중(분홍 배지)에 연 팝업은 분홍 테두리로 구분.
-    _vr = getattr(app, "_viewing_remote", None)
-    app._token_log_remote = bool(_vr()) if callable(_vr) else False
-    # 원격 보기면 그 호스트명도 기억해 팝업 제목에 `⇄host` 로 표기한다(데이터 출처
-    # 혼동 방지, REMOTE_TOKEN_POPUP_FEDERATION_SCENARIO §3.3) — request_token_log
-    # 릴레이로 팝업 데이터가 그 원격 머신 것이 됐으므로(p4 60519) 어느 머신 토큰인지
-    # 명시한다. 클라가 이미 아는 _active_remote_host(보는 호스트)라 신규 와이어 불요.
-    _rh = getattr(app, "_active_remote_host", None)
-    app._token_log_remote_host = (_rh() if callable(_rh) else None) \
-        if app._token_log_remote else None
-    app.send_cmd("request_token_log", limit=5000)
-    # §4.2 업스트림 웨지 타임아웃: 원격 보기 중 요청은 업스트림으로 릴레이되는데
-    # (p4 60519), 링크는 살아 있어도(write 성공) 업스트림 핸들러가 멈추면 회신이 안
-    # 와 빈 팝업으로 무한 대기한다. 짧은 타임아웃 후에도 _want_token_log 가 그대로면
-    # (응답 미수신) notice 를 띄운다. seq 로 이 요청만 겨냥(이후 새 요청/응답이
-    # 만료 콜백을 무력화). 로컬 요청은 in-process 즉답이라 타임아웃을 걸지 않는다.
-    if app._token_log_remote:
-        seq = getattr(app, "_token_log_seq", 0) + 1
-        app._token_log_seq = seq
-        host = app._token_log_remote_host or "?"
-        app.set_timer(4.0, lambda: _token_log_timeout(app, seq, host))
+# (토큰 사용량 팝업 `_open_token_log`·`_on_token_log_msg` · 한도 팝업 `_open_usage_panel` ·
+#  경고 배지 → 경고 탭 `_open_warn_info` 는 pytmux-884(토큰 은퇴 B5)에서 걷었다. 사용량 배지를
+#  누르면 OAuth 사용량 API 를 지금 다시 부르고(`refresh_usage` · 시나리오 §13 Q2), 경고 배지는
+#  그리기만 한다 — 그 클릭이 열던 경고 탭(§13 Q4)이 없어서다.)
 
 
-def _token_log_timeout(app, seq, host):
-    """원격 토큰 로그 요청이 타임아웃 내 회신되지 않았으면 notice(§4.2). 응답이
-    왔거나(_want_token_log False) 더 새 요청이 떴으면(seq 불일치) 무동작."""
-    if getattr(app, "_token_log_seq", 0) != seq:
-        return
-    if not getattr(app, "_want_token_log", False):
-        return
-    app._want_token_log = False
-    app.display_message(i18n.t("ccmsg.token_remote_timeout", host=host), 5.0)
-
-
-def _on_token_log_msg(app, msg):
-    """서버 token_log 회신 → TokenLogScreen 팝업(open_token_log 가 요청했을 때만)."""
-    if not getattr(app, "_want_token_log", False):
-        return
-    app._want_token_log = False
-    initial_mode = getattr(app, "_token_log_initial", None)
-    app._token_log_initial = None
-    from .screens import TokenLogScreen
-    app.push_screen(TokenLogScreen(
-        msg.get("records") or [],
-        usage=getattr(app.status, "usage_limits", None),
-        total_all=msg.get("total_all"),
-        daily=msg.get("daily"),
-        daily_pct=msg.get("daily_pct"),
-        hourly_pct=msg.get("hourly_pct"),
-        hourly_week_pct=msg.get("hourly_week_pct"),
-        hourly=msg.get("hourly"),
-        active_session=msg.get("active_session"),
-        initial_mode=initial_mode,
-        model=getattr(app.status, "claude_model", None),
-        xc_totals=msg.get("xc_totals"),
-        xc_hosts=msg.get("xc_hosts"),
-        xc_host_labels=msg.get("xc_host_labels"),
-        xc_cov=msg.get("xc_cov"),
-        warn_history=msg.get("warn_history"),
-        remote=getattr(app, "_token_log_remote", False),
-        remote_host=getattr(app, "_token_log_remote_host", None)))
-
-
-def _open_usage_panel(app):
-    """Claude `/usage` 한도(세션 5h·주 전체·주 Sonnet)를 깨끗한 전용 화면(InfoScreen,
-    막대+%+리셋)으로 연다. 인패널 /usage 자동 팝업과 수동 명령(`usage-panel`)이 공유.
-    한도 데이터가 없으면 안내만 표시한다. (usage_bar_lines·InfoScreen 은 코어 공유 —
-    코어 TokenLogScreen 도 쓰므로 코어에 남겨 두고 여기서 가져온다.)"""
-    from pytmuxlib.clientscreens import InfoScreen, usage_bar_lines
-    u = getattr(app.status, "usage_limits", None)
-    w = app.size.width if app.size else 80
-    lines = usage_bar_lines(u, w,
-                            age_sec=getattr(app.status, "usage_age_sec", None))
-    if not lines:
-        app.display_message(i18n.t("ccmsg.usage_no_data"))
-        return
-    app.push_screen(InfoScreen(lines, title=i18n.t("ccmsg.usage_title")))
-
-
-def _open_warn_info(app):
-    """하단 상태줄 Claude 경고 배지(⚠) 클릭 → 통합 토큰 팝업의 '경고' 탭을 연다
-    (2026-06-17 통합: 별도 InfoScreen 대신 token-log 의 경고 탭이 상황·할일 안내를
-    그린다 — 경고 종류 판별/문구는 TokenLogScreen._warn_info_text 가 소유). 경고가 이미
-    사라졌으면 팝업을 열지 않고 가볍게 알린다."""
-    warn = getattr(app.status, "claude_warn", None)
-    if not warn:
-        app.display_message(i18n.t("ccmsg.no_warn"))
-        return
-    fn = getattr(app, "open_token_log", None)
-    if fn is not None:
-        fn("warn")
-    else:                       # claude-code 부재 폴백(개념상 항상 있음)
-        app.display_message(warn)
+def refresh_usage(app):
+    """상태줄 사용량(·컨텍스트) 배지를 누르거나 esc 동선 «사용량» 에서 Enter — `:claude-usage`
+    를 친 것과 **같은 길**이다(pytmux-884 · 시나리오 §13 Q2). 화면은 열지 않는다: 서버가 OAuth
+    사용량 API 를 지금 한 번 부르고 회신은 status 로 반영된다. 이름은 `statusbadges.REFRESH`
+    한 자리 — GUI 표식의 `do` 와 같은 글자다."""
+    from . import statusbadges
+    handle_command(app, statusbadges.REFRESH, [])
 
 
 # ---- Claude 헤더/상태 (클라) — Phase 2c 에서 코어 client.py 에서 이리로 이전 ----
@@ -875,13 +456,6 @@ def _open_remote_control(app, pane_id):
         hide_cb=lambda: app._toggle_remote_control(pane_id)))
 
 
-# (토큰 사용량 트리 팝업(_open_claude_usage_tree/_open_usage_tree/_usage_tree_lines,
-#  통합 상태 팝업의 '토큰 사용량' 탭 포함)은 2026-06-12 token-log 로 통합·제거 —
-#  같은 데이터(세션별 Σ)는 TokenLogScreen 세션 뷰([p])가 영속 이력으로 보여 주고,
-#  라이브 ctx% 는 상태줄·프롬프트 헤더가 이미 보인다. `token-usage` 명령은 token-log
-#  별칭으로 남는다(handle_command). 통합 상태 팝업은 REC·서버 두 탭으로 줄었다.)
-
-
 # (`:claude-token-sync` 서버측 처리 `_token_sync_cmd` 는 pytmux-883 에서 걷었다 — 그 이름은
 #  이제 `cmdmap.RETIRED` 가 받아 안내로 답한다.)
 
@@ -902,7 +476,7 @@ def init_client(app):
     app._perm_zone = {}             # id -> (x0,x1,y) 권한모드 footer 클릭존
     app._remote_zone = {}           # id -> (x0,x1,y) 원격제어 표시 클릭존
     app._interrupt_zone = {}        # id -> (x0,x1,y) busy footer 'esc to interrupt' 클릭존
-    app._tokens_zone = {}           # id -> (x0,x1,y) '/clear to save N tokens' 토큰 수치 클릭존
+    # (토큰 수치 클릭존 `_tokens_zone` 은 pytmux-884 에서 걷었다 — 열던 토큰 팝업이 없다.)
 
 
 def footer_zone_at(app, x, y):
@@ -1150,7 +724,7 @@ def server_status(server, sess, win, msg, full):
     # §10-D P7: 트랜스크립트 권위 누계(usage_xc full+cache, 없으면 빈 dict).
     # federation 다운스트림이 원격 서버의 정확 Σ(cache 포함)를 보도록 usage_limits
     # 와 동형으로 status 에 싣는다 — 서버측은 dirty 게이트 캐시라 매-status 풀스캔
-    # 없음(_xc_totals_for_status). 로컬 팝업은 request_token_log 로 항상 fresh.
+    # 없음(_xc_totals_for_status). (그 값을 읽던 토큰 팝업은 pytmux-884 에서 걷었다.)
     _xct = getattr(server, "_xc_totals_for_status", None)
     msg["xc_totals"] = _xct() if callable(_xct) else {}
     # S6 T3: 실측 경과(초) — 클라가 stale 표기("N분 전 실측")에 쓴다. 시계 동기
@@ -1348,14 +922,15 @@ _CLI_SETTERS = {
 
 # 원격 보기(federation) 릴레이 액션(Registry.relay_actions 가 코어 화이트리스트와
 # 합집합). 코어 serverremote._REMOTE_RELAY_ACTIONS 에서 이전(delete-to-disable):
-# 활성 패널 단위 Claude 토글 + 원격 토큰 팝업 조회. 각 액션의 상세 사유는 종전
+# 활성 패널 단위 Claude 토글. 각 액션의 상세 사유는 종전
 # serverremote 주석 참조(엉뚱한 탭 AR 방지·원격 토큰 출처 일치 등).
 # jump_prompt: 원격 탭을 보는 중엔 **그 원격** 패널의 스크롤백을 점프해야 한다 —
 # 릴레이하지 않으면 보이지도 않는 로컬 패널이 조용히 스크롤된다(§1.7-c 동형 버그).
 # (token_sync 는 pytmux-883 에서 동기화와 함께 걷었다 — 옛 클라가 보내면 서버는 테이블에 없는
 #  action 의 규약대로 조용히 무시한다.)
-relay_actions = {"set_prompt_clear", "request_token_log",
-                 "jump_prompt"}
+# (원격 토큰 팝업 조회 `request_token_log` 는 pytmux-884 에서 그 팝업과 함께 걷었다 — 옛 클라가
+#  보내면 서버는 테이블에 없는 action 의 규약대로 조용히 무시한다.)
+relay_actions = {"set_prompt_clear", "jump_prompt"}
 
 
 def server_control(server, sess, c, args):
@@ -1404,28 +979,9 @@ def pane_restore(pane, data):
     restore(pane, data)
 
 
-def handle_message(app, msg):
-    # 서버 token_log 회신 → TokenLogScreen 팝업(코어 _dispatch 의 else 에서 위임).
-    if msg.get("t") == "token_log":
-        _on_token_log_msg(app, msg)
-        return True
-    return False
-
-
-def handle_server_request(server, sess, action, msg):
-    """코어 serverio 가 알 수 없는 action 을 넘기면(레지스트리 handle_server_request)
-    토큰 영속 로그 조회를 처리해 회신 dict 를 돌려준다 — 코어가 그대로 클라로 보낸다.
-    S5(토큰 모듈화 T1)에서 serverio 의 `request_token_log` elif 분기를 이리로 이전:
-    코어 serverio 가 더는 usagedb 를 import 하지 않게 한다(탈토큰). 디렉토리를 지우면
-    이 훅이 사라져 토큰 로그 요청이 무응답(클라는 빈 팝업) — 코어는 무에러."""
-    if action == "request_token_log":
-        # 영속 토큰 레코드(최근 N 건)를 SQLite 에서 읽어 클라이언트로. 클라가
-        # usagelog 로 시간/일/월·세션 집계해 팝업에 표시(라운드트립 없이 버킷/차원
-        # 전환). Phase B: 버킷 전환용 N 건과 별개로, 정확한 **전체 이력 합**
-        # (total_all)을 서버가 SQL 로 함께 보내, 이력이 N 을 넘어도 lifetime Σ 가
-        # 과소표시되지 않게 한다. (계정별 합은 머신-로컬 표시로 전환돼 제거 — 2026-06-19.)
-        return token_log_payload(server, sess, int(msg.get("limit", 5000)))
-    return None
+# (서버 `token_log` 회신 → 토큰 팝업(`handle_message`)과 그 요청 `request_token_log` 의 서버 쪽
+#  (`handle_server_request` → `token_log_payload`)은 pytmux-884(토큰 은퇴 B5)에서 걷었다. 옛 상류가
+#  `token_log` 를 보내도 정본 `_dispatch` 의 기능 갈래가 아무도 안 집어 조용히 지나간다.)
 
 
 def client_prompt_text(app, pane_id):
@@ -1525,10 +1081,10 @@ def plugin_badges(server, sess, msg):
     계산하면 두 클라가 다른 것을 볼 수 있는 자리가 하나 생긴다.
 
     `kind` 는 **정본이 클릭존을 붙이는 데 쓰는 이름**이라 와이어에도 그대로 실린다.
-    누르면 무엇을 여는지는 `do` 가 말한다 — `statusbadges` 가 `model` 에
-    `do="usage-panel"`, `usage` 에 `do="claude-token-log"` 를 싣고, 네이티브 클라도 그
-    칸을 누르면 그 명령을 연다(pytmux-604 · 종전 «네이티브는 안 열어 `do` 를 안 싣는다»는
-    낡은 말이었다 · pytmux-626)."""
+    누르면 무엇을 하는지는 `do` 가 말한다 — `statusbadges` 가 `usage`·`ctx` 에
+    `do="claude-usage"`(OAuth 사용량 API 를 지금 다시 부른다 · pytmux-884 §13 Q2)를 싣고,
+    `model` 에는 안 싣는다(열던 고르개를 걷었다 · §13 Q3). 네이티브 클라도 그 칸을 누르면
+    그 이름을 서버로 되돌려 보낸다(pytmux-604 · pytmux-626)."""
     from .statusbadges import badges
     return badges(msg)
 
@@ -1603,11 +1159,6 @@ def plugin_triggers(server, sess, req):
             zones.append(zone)
     return {"zones": zones}
 
-# 이 이름들이 한도 팝업을 연다 — 정본의 `handle_command` 갈래와 **같은 표**다
-# (아래 `elif c in (…)` 와 갈라지면 팔레트에서 되던 이름이 네이티브에서만 죽는다).
-_USAGE_PANEL = ("usage-panel", "usage-limits", "limits")
-
-
 def plugin_command_action(name, args):
     """명령 이름 + 인자 → `(서버 액션, 인자 dict)`(pytmux-35).
 
@@ -1633,27 +1184,12 @@ def plugin_command_action(name, args):
 
 
 def plugin_screen(server, sess, req):
-    """Tier C — `usage-panel` 의 한도 화면을 **자료로** 준다(pytmux-20).
+    """Tier C — claude-code 의 판을 **자료로** 준다(pytmux-20).
 
-    # 무엇을 옮겼나
-
-    제보는 *"토큰 사용량 표시를 눌러 여는 팝업이 GUI 에 없다"* 였고, 이슈가 물어 둔
-    범위 물음("팝업 전체를 옮길까, 제보가 말한 세 값만 담은 작은 판을 먼저 낼까")의
-    답은 **후자**다: 제보가 든 것은 *시간당 사용량 · 사용 비율 · 리셋 시각* 셋이고,
-    그 셋이 곧 `/usage` 한도 막대(`usage-panel`)다. 계층 타임라인·`[한도]` 탭·대사
-    뷰가 있는 `claude-token-log` 는 스펙이 훨씬 커서 별도 슬라이스로 남긴다.
-
-    # 왜 줄을 서버가 짓나
-
-    `usage_bar_lines` 는 **UI 무의존**(`usagebar.py` — P3 가 그러라고 빼 둔 자리)이라
-    서버가 부를 수 있고, 정본의 `_open_usage_panel` 이 부르는 것과 **같은 함수**다.
-    그래서 두 클라의 한도 화면이 글자까지 같다 — 여기서 다시 지으면 그 순간 두 벌이
-    된다.
-
-    ⚠ 폭은 **고정 76칸**이다. 진짜 폭은 클라만 아는데 스펙에는 그 칸이 없고, 막대는
-    폭이 바뀌면 눈금이 바뀐다 — 판마다 다른 눈금을 보이느니 한 벌로 고정하는 편이
-    낫다(정본도 창이 좁으면 같은 계단으로 떨어진다). `right_align` 은 안 켠다:
-    그건 usage-view 오버레이가 켜는 것이고, 이 판은 정본 팝업과 같은 모양이어야 한다.
+    턴 목록 판은 자기 모듈(`turnspanel`)이, 나머지(큐 목록 · 플랜/거부 · 권한모드 · 원격 제어)는
+    `screenspec` 이 짓는다. 토큰 팝업의 GUI 대역(한도 판 `usage-panel` · 일별·기간·세션·머신·
+    경고 이력 판 · 모델 고르개)은 pytmux-884(토큰 은퇴 B5)에서 걷었다 — 그 이름은 이제
+    `cmdmap.RETIRED` 가 안내로 답하고, 옛 판 id 로 늦게 온 동작은 `None`(「그 화면 없음」)이다.
     """
     from . import screenspec, turnspanel
     do = req.get("do")
@@ -1663,34 +1199,13 @@ def plugin_screen(server, sess, req):
     if do != "open" and req.get("id") in turnspanel.IDS:
         return turnspanel.action(server, sess, req, req.get("state"))
     if do == "open":
-        name = req.get("name")
-        if name in _USAGE_PANEL:
-            return _usage_panel_spec(server)
-        # 나머지(넷 + 큐 목록 + 권한모드)는 `screenspec` 이 짓는다 — 이 파일이
-        # 화면 여섯을 더 들면 1700줄이 2200줄이 되고, 그 규모가 이 저장소의
-        # '부분 수정 → 회귀' 를 부른다(루트 CLAUDE.md 의 거대 파일 규율).
-        return screenspec.open_spec(server, sess, name,
+        return screenspec.open_spec(server, sess, req.get("name"),
                                     req.get("args") or (),
                                     req.get("state"))
-    # ⛔ 한도 판(`claude-usage-panel`)을 여기서 따로 거르지 않는다(pytmux-675). 종전
-    #   특례가 `close` 말고는 전부 `None` 을 돌려, 그 판의 Tab·←→·Enter·탭 클릭·글자
-    #   키(p/l/o/s/u)가 서버에서 통째로 버려졌다(`msg.plugin_screen_missing` 알림만 남았다).
-    #   `screenspec.action` 이 그 판의 허브·고르개·닫기를 모두 든다.
     return screenspec.action(server, sess, req)
 
-
-def _usage_panel_spec(server):
-    """한도 판 — 구현은 `screenspec._limits_spec` 한 벌이다(pytmux-371 ④).
-
-    여기 두었던 판을 그리로 옮긴 이유: 그 판이 **모델 판과 서로 잇기** 때문이다(정본은
-    그 둘을 `[한도]` 탭 하나에 담는다). 잇는 줄이 두 모듈에 걸치면 한쪽만 고쳐진다.
-    이 자리는 종전 이름으로 부르는 호출부(시험·`plugin_screen`)를 위해 남긴다.
-    """
-    from . import screenspec
-    return screenspec._limits_spec(server)
-
 # (client_status_tabs 훅 — 통합 상태 팝업의 '토큰 사용량' 탭 — 은 token-log 통합
-#  (2026-06-12)으로 제거. 통합 상태 팝업은 REC·서버 두 탭, 토큰은 token-log 팝업.)
+#  (2026-06-12)으로 제거. 통합 상태 팝업은 REC·서버 두 탭.)
 
 
 def handle_command(app, c, args):
@@ -1711,13 +1226,8 @@ def handle_command(app, c, args):
         # 턴 목록 판(pytmux-705) — claude-detail 과 같은 길: 서버가 스펙을 짓고 정본은
         # 범용 Tier C 렌더러(`clientspec`)로 그린다.
         app.send_cmd("plugin_open", name="claude-turns")
-    elif c == "claude-token-log":
-        # token-usage 는 token-log 로 통합(2026-06-12) — 별칭으로만 남는다.
-        app.open_token_log()
-    elif c in ("usage-panel", "usage-limits", "limits"):
-        app.open_usage_panel()
-    elif c in ("model", "model-config", "claude-model"):
-        app.open_model_config()
+    # (`claude-token-log`·`usage-panel`·`model` 과 별칭은 pytmux-884 에서 은퇴했다 — 위
+    #  `cmdmap.retired` 갈래가 안내로 답한다.)
     # ★ 토글/주입 명령은 **표 한 벌**이 액션으로 옮긴다(`cmdmap` — pytmux-35).
     #   종전에는 이 `elif` 사슬이 그 규칙을 혼자 갖고 있었고, 그래서 네이티브 클라는
     #   같은 명령을 보낼 길이 없었다(액션 이름도, 인자 칸 이름도, 3-state 파싱도

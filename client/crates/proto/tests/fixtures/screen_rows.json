@@ -26,16 +26,9 @@
     ],
     "prompt": [],
     "table": [
-      "bar",
       "cols",
-      "coltags",
-      "depth",
-      "expand",
-      "i18n",
       "key",
-      "label",
-      "tag",
-      "w"
+      "label"
     ],
     "text": []
   },
@@ -56,8 +49,7 @@
       "pytmuxlib/mdir/__init__.py"
     ],
     "table": [
-      "pytmuxlib/claude/namesync/screenspec.py",
-      "pytmuxlib/claude/screenspec.py"
+      "pytmuxlib/claude/namesync/screenspec.py"
     ]
   },
   "unresolved": []

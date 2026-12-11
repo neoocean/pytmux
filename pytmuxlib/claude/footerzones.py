@@ -40,15 +40,8 @@ _PERM_LABEL_RE = re.compile(
     r"bypass\s+permissions)"
     r"(?:\s+(?:is\s+)?on\b)?", re.I)
 
-# 컨텍스트 footer 의 **토큰 수치**만 덮는 패턴(pytmux-23) — 제보 스크린샷의
-# `new task? /clear to save 386.8k tokens` 에서 `386.8k tokens` 부분이다.
-#
-# ⚠ 이 줄은 다른 둘과 달리 **트랜스크립트 본문과 헷갈릴 수 있다**: 대화 중에
-# "1000 tokens" 같은 글이 얼마든 지나간다. 그래서 수치 패턴만으로는 안 잡고
-# **같은 줄에 `/clear` 가 있을 때만** 존으로 만든다(footer 힌트의 서명). 이 짝이
-# 깨지는 Claude 판이 오면 존이 사라질 뿐 오탐은 안 난다 — 그 방향이 맞다.
-_TOKENS_RE = re.compile(r"\d[\d.,]*\s*[kKmM]?\s+tokens\b", re.I)
-_TOKENS_SIG = "/clear"
+# (컨텍스트 footer 의 토큰 수치 `… /clear to save 386.8k tokens` 를 누르는 자리 `tokens` 는
+#  pytmux-884(토큰 은퇴 B5 · 시나리오 §5.4)에서 걷었다 — 그 자리가 열던 토큰 팝업이 없다.)
 
 
 def _span(text, start, end, px, pw):
@@ -77,7 +70,7 @@ def scan_pane(lines, px, py, pw, ph) -> dict:
     자리에 존이 섰다). 와이드 문자는 한 번만 담긴다(연속 셀은 빈 문자열).
 
     돌려주는 것은 **찾은 것만** 담은 `{종류: (x0, x1, y)}` 다. 종류는
-    `perm`·`remote`·`interrupt`·`tokens`.
+    `perm`·`remote`·`interrupt`(옛 `tokens` 는 pytmux-884 에서 걷었다).
     """
     found = {}
     for ry, text in enumerate(lines):
@@ -114,12 +107,6 @@ def scan_pane(lines, px, py, pw, ph) -> dict:
         if imark >= 0:
             iend = imark + len("esc to interrupt")
             found["interrupt"] = (*_span(text, imark, iend, px, pw), gy)
-        # 컨텍스트 footer 의 토큰 수치(pytmux-23) — `/clear` 서명이 같은 줄에
-        # 있을 때만. 위 셋과 달리 본문과 헷갈릴 수 있는 문구라 짝을 요구한다.
-        if _TOKENS_SIG in low:
-            m = _TOKENS_RE.search(text)
-            if m:
-                found["tokens"] = (*_span(text, m.start(), m.end(), px, pw), gy)
     return found
 
 
@@ -129,7 +116,7 @@ def scan_pane(lines, px, py, pw, ph) -> dict:
 #: `interrupt` 가 `perm` 보다 앞인 이유: 둘은 같은 줄의 다른 구간이라 보통 안 겹치지만,
 #: 폭이 잘려 모드 문구를 못 찾으면 `perm` 이 **줄 전체**로 넓어진다(위 fallback). 그때
 #: `interrupt` 는 그 줄의 진부분집합이라, 뒤에 두면 영영 못 눌린다.
-PRIORITY = ("interrupt", "perm", "remote", "tokens")
+PRIORITY = ("interrupt", "perm", "remote")
 
 #: 존 종류 → 그 존이 여는 Tier C 화면 이름(클라가 `plugin_open` 으로 되돌려 보낸다).
 #:
@@ -139,7 +126,6 @@ PRIORITY = ("interrupt", "perm", "remote", "tokens")
 OPENS = {
     "perm": "claude-perm-mode",
     "remote": "claude-remote-control",
-    "tokens": "claude-token-log",
 }
 
 #: 존 종류 → 누르면 **그 패널에 치는 글자**(화면이 아니라 동작인 자리).

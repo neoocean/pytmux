@@ -42,6 +42,10 @@ from __future__ import annotations
 
 from pytmuxlib import i18n
 
+#: 사용량·컨텍스트 배지를 누르면 도는 이름 — `:claude-usage` 와 같다(OAuth 사용량 API 를 지금
+#: 다시 부른다 · pytmux-884 §13 Q2). 정본 클릭존·esc 동선도 같은 명령을 돈다(`clientstatus`).
+REFRESH = "claude-usage"
+
 # 배지 두 벌의 표현 — `(축약 스타일, 의미 색)`. 축약 표기는 서버가 화면 런에 쓰는 것과 같다.
 _SEC = ({"bo": 1, "f": "white"}, {"b": "secondary"})
 _WARN = ({"bo": 1, "f": "black"}, {"b": "warning"})
@@ -52,7 +56,7 @@ def _badge(kind, text, st, phrase=None, do=None, nav=False):
     style, theme = st
     out = {"kind": kind, "text": text, "style": dict(style), "theme": dict(theme)}
     # `nav` = 정본 esc 모드 **하단 동선**(`client._status_buttons`)에 드는 배지인가(pytmux-604).
-    # 정본 동선은 model·usage·rec 만 담는다 — 그 판정을 클라가 `kind` 로 하지 않게 서버가 선언한다.
+    # 정본 동선은 usage·rec 만 담는다(model 은 pytmux-884 에서 빠졌다) — 그 판정을 클라가 `kind` 로 하지 않게 서버가 선언한다.
     if nav:
         out["nav"] = True
     if phrase is not None:
@@ -125,36 +129,28 @@ def badges(fields) -> list:
         if model:
             # 모델 이름은 번역하지 않는다 — `opus-5` 는 철자 그 자체다.
             #
-            # ★ **누르면 열린다**(pytmux-379). 아래 ⚠ 주석은 오래 *"model 에는 아직 안
-            #   싣는다 — 그 클릭이 여는 화면이 Tier C 에 없다"* 였는데, 그 사이에 생겼다:
-            #   `screenspec.MODEL` → `_model_spec`(모델×컨텍스트 목록, 고르면 `/model` 주입).
-            #   정본도 이 배지 클릭을 같은 곳으로 보낸다(`open_model_config` → 토큰 팝업의
-            #   `[한도]` 탭 = 모델·컨텍스트 섹션. 그 탭의 GUI 대역이 이 스펙이다).
-            # ★ 목적지는 **정본 클릭과 같은 판**이다(pytmux-617·604): 정본 모델 배지는
-            #   `open_model_config` = 토큰 팝업의 **한도 탭**(첫 두 줄이 모델·컨텍스트)을 연다.
-            #   종전 `model`(모델 평면 목록)은 정본에 없는 판이었다.
-            out.append(_badge("model", str(model), _SEC, do="usage-panel", nav=True))
+            # ⛔ **누르는 자리가 아니다**(pytmux-884 · 시나리오 §13 Q3). 이 배지는 오래
+            #   모델·컨텍스트 고르개(정본 토큰 팝업의 `[한도]` 탭 · GUI `usage-panel`)를 열었는데
+            #   그 고르개를 지웠다 — 모델은 Claude Code 의 `/model` 로 바꾼다. 그래서 `do` 도
+            #   `nav`(esc 하단 동선)도 안 싣는다: 실으면 눌리는 것처럼 보이고 아무 일도 안 나는
+            #   칸이 생긴다(pytmux-20 의 규율). 정본도 같은 자리를 누를 수 없다(`clientstatus`).
+            out.append(_badge("model", str(model), _SEC))
         # 컨텍스트 사용률(pytmux-923) — 이 패널 화면 footer 에서 읽은 `ctx:N%`(서버
         # `claude_usage` · G3). `ctx` 로 시작할 때만 보인다 — 토큰 폴백(`12k tok`)·배지만
         # 있는 값(`1M ctx`)은 수치가 아니라서 정본도 안 그렸다. 글은 화면에서 읽은 그대로라
         # 번역할 재료가 없다(모델 이름과 같은 자리 — 로케일 ⓐ).
-        # 누르면 정본처럼 토큰 로그 — 정본은 이 글과 한도 글을 **한 클릭존**(`_usage_zone`)
-        # 으로 묶는다. ⚠ `nav` 는 안 싣는다: 정본 esc 하단 동선의 «사용량» 한 칸이 이 글과
-        # 한도 글을 함께 덮으므로, 여기에 또 실으면 GUI 동선에만 칸이 하나 는다.
+        # 누르면 **사용량 배지와 같은 일**이다 — 정본은 이 글과 한도 글을 **한 클릭존**
+        # (`_usage_zone`)으로 묶는다. ⚠ `nav` 는 안 싣는다: 정본 esc 하단 동선의 «사용량»
+        # 한 칸이 이 글과 한도 글을 함께 덮으므로, 여기에 또 실으면 GUI 동선에만 칸이 하나 는다.
         cu = fields.get("claude_usage")
         if isinstance(cu, str) and cu.startswith("ctx"):
-            out.append(_badge("ctx", cu, _SEC, do="claude-token-log"))
+            out.append(_badge("ctx", cu, _SEC, do=REFRESH))
         text, spec = _limit_badge(fields)
-        # ★ **누르면 열리는 이름**을 싣는다(pytmux-20). 이 칸을 오래 비워 둔 이유는
-        #   "선언은 있고 배선이 없는 칸"을 안 만들려는 것이었다 — 그 화면(Tier C)이
-        #   없었으니까. 이제 `usage-panel` 이 화면 스펙을 내므로 조건이 섰다.
-        #   클라는 이 이름의 뜻을 모른 채 `plugin_open` 으로 되돌려 보낸다(오버레이의
-        #   `do` 와 같은 규약 — 행동은 서버가 정한다).
-        #   ⚠ 나머지 둘(pending·warn)에는 아직 안 싣는다. 정본에서 그 클릭이 여는
-        #   화면들은 여전히 Tier C 가 없다 — **선언은 있고 배선이 없는 칸**을 안 만든다.
-        # ★ 정본 사용량 배지는 `open_token_log("hour")` = **기간 트리**를 연다(pytmux-617·604)
-        #   — 종전 `usage-panel`(한도 판)은 정본과 다른 곳이었다.
-        out.append(_badge("usage", text, _SEC, spec, do="claude-token-log", nav=True))
+        # ★ **누르면 OAuth 사용량 API 를 지금 다시 부른다**(pytmux-884 · 시나리오 §13 Q2).
+        #   화면은 안 연다 — 종전 목적지(토큰 팝업 `claude-token-log`)는 은퇴했다. 이름은
+        #   `:` 줄의 그 명령(`claude-usage` → 액션 `refresh_usage` · `cmdmap`)이고, 클라는 뜻을
+        #   모른 채 서버로 되돌려 보낸다(오버레이의 `do` 와 같은 규약 — 행동은 서버가 정한다).
+        out.append(_badge("usage", text, _SEC, spec, do=REFRESH, nav=True))
     # (전송 에러 자동 재시도 배지 `retry` 는 pytmux-882(토큰 은퇴 B3)에서 걷었다 — 옛 서버가
     #  `claude_retry` 를 실어 보내도 여기서는 읽지 않는다.)
     if fields.get("claude_warn"):

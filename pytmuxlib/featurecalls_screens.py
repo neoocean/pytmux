@@ -73,22 +73,16 @@ def _feature(name):
 # ---- 화면(Tier C) ----
 
 #: (담당, 여는 이름들, 화면 id 들) — 차례는 종전 순회 차례. 글자는 각 기능의 표와 같아야 한다
-#: (claude: `turnspanel.NAMES`·`_USAGE_PANEL`·`screenspec` 이름 표 / `turnspanel.IDS`·`screenspec.IDS` ·
+#: (claude: `turnspanel.NAMES`·`screenspec` 이름 표 / `turnspanel.IDS`·`screenspec.IDS` ·
 #: namesync: `screenspec.NAMES` / `SID`·`FORM_ID` · prompt-history `_OPEN_ALIASES` · resume `_ALIASES` ·
 #: mdir `ARC_ID`·`OW_ID` · p4changes `_ALIASES`) — 시험이 대조한다.
 SCREEN_OWNERS = (
     ("claude-code",
      ("claude-turns", "turns",
       "prompt-clear-queue", "pc-queue", "claude-detail", "plan-detail",
-      "model", "model-config", "claude-model", "claude-token-log", "token-usage",
-      "claude-token-machines", "token-machines", "usage-panel", "usage-limits", "limits",
-      "claude-warn-history", "claude-warns", "warn-history",
-      "claude-token-period", "token-period", "claude-token-sessions", "token-sessions",
       "claude-perm-mode", "claude-remote-control"),
      ("claude-turns", "claude-turn-detail",
-      "pc-queue", "model", "claude-token-log", "claude-token-machines",
-      "claude-usage-panel", "claude-warn-history", "claude-token-period",
-      "claude-token-sessions", "claude-perm-mode", "claude-remote-control")),
+      "pc-queue", "claude-perm-mode", "claude-remote-control")),
     ("claude-name-sync", ("namesync", "nsync"), ("namesync", "namesync-form")),
     ("claude-prompt-history", ("prompt-history", "prompts", "ph"), ("prompt-history",)),
     ("claude-resume", ("claude-resume", "claude-sessions", "cr"), ("claude-resume",)),

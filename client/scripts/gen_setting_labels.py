@@ -15,10 +15,10 @@
 
 # ★ 기능 등록을 함께 뜬다
 
-`setting.claude-auto-yes`·`setting.model`·`setting.claude-rules`·
-`setting.claude-token-log` 와 `setcat.Claude` 는 **코어 카탈로그에 없다** —
-claude 기능이 `i18n.register` 로 넣는다(완전분리 2026-07-07). 코어 카탈로그만
-읽으면 그 넷이 통째로 빠지고, "정본에도 이름이 없다"로 잘못 적힌다.
+`setting.claude-auto-yes`·`setting.claude-auto-redraw`·`setting.prompt-clear` 와
+`setcat.Claude` 는 **코어 카탈로그에 없다** — claude 기능이 `i18n.register` 로 넣는다
+(완전분리 2026-07-07 · 옛 `model`·`claude-token-log` 링크 줄은 pytmux-884 에서 걷었다). 코어
+카탈로그만 읽으면 그것들이 통째로 빠지고, "정본에도 이름이 없다"로 잘못 적힌다.
 `gen_categories.py` 가 같은 함정에서 `Claude` 카테고리를 잃을 뻔했다.
 
 # ★ 언어 중립 명세만 읽는다(pytmux-779)

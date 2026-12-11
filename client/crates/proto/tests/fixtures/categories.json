@@ -17,12 +17,7 @@
     "claude-resume": "Claude",
     "claude-token-account": "Claude",
     "claude-token-debug": "Claude",
-    "claude-token-log": "Claude",
-    "claude-token-machines": "Claude",
-    "claude-token-period": "Claude",
-    "claude-token-sessions": "Claude",
     "claude-usage": "Claude",
-    "claude-warn-history": "Claude",
     "clear-history": "복사/버퍼",
     "clock-mode": "설정/기타",
     "close-calendar": "설정/기타",
@@ -57,7 +52,6 @@
     "list-keys": "설정/기타",
     "mdir": "탐색",
     "merge-remote-tab": "설정/기타",
-    "model": "Claude",
     "monitor-activity": "모니터",
     "monitor-bell": "모니터",
     "mouse-help": "설정/기타",
@@ -129,7 +123,6 @@
     "turns": "Claude",
     "unbind-key": "설정/기타",
     "unpin-tab": "탭",
-    "usage-panel": "Claude",
     "version": "설정/기타",
     "vt-parser": "설정/기타",
     "win-mouse-motion": "설정/기타",
@@ -157,7 +150,6 @@
     "claude-edit-keys": "입력",
     "claude-edit-select": "입력",
     "claude-edit-undo-key": "입력",
-    "claude-token-log": "Claude",
     "coalesce-repaints": "동작",
     "copy-unwrap": "입력",
     "default-path": "동작",
@@ -170,7 +162,6 @@
     "language": "표시",
     "list-keys": "고급",
     "mode-keys": "입력",
-    "model": "Claude",
     "monitor-activity": "동작",
     "monitor-bell": "동작",
     "mouse": "입력",
@@ -380,38 +371,8 @@
       "cat": "설정/기타"
     },
     {
-      "name": "claude-token-log",
-      "desc": "Claude 토큰 사용량 팝업 — 기간(시/일/주/월)·계정·세션 뷰 + 실측 한도·5h창(상태줄 사용량 클릭)",
-      "cat": "Claude"
-    },
-    {
-      "name": "claude-token-period",
-      "desc": "Claude 토큰 사용량 — 기간별(시/일/주/월) 총계·막대(별칭 token-period)",
-      "cat": "Claude"
-    },
-    {
-      "name": "claude-token-sessions",
-      "desc": "Claude 토큰 사용량 — 세션별 총계·막대(별칭 token-sessions)",
-      "cat": "Claude"
-    },
-    {
-      "name": "claude-warn-history",
-      "desc": "Claude 경고 이력 — 날짜별로 접었다 펴는 목록(별칭 claude-warns·warn-history)",
-      "cat": "Claude"
-    },
-    {
-      "name": "claude-token-machines",
-      "desc": "Claude 토큰 사용량 — 원산지 머신별 총계·막대(별칭 token-machines)",
-      "cat": "Claude"
-    },
-    {
       "name": "claude-usage",
       "desc": "사용량 다시 부르기 — OAuth 사용량 API 를 지금 불러 상태줄 한도 배지 갱신(별칭 usage)",
-      "cat": "Claude"
-    },
-    {
-      "name": "usage-panel",
-      "desc": "Claude 토큰 사용 한도 팝업 — /usage(세션 5h·주 전체·주 Sonnet) 막대 그래프(별칭 usage-limits·limits)",
       "cat": "Claude"
     },
     {
@@ -432,11 +393,6 @@
     {
       "name": "prompt-clear-queue",
       "desc": "프롬프트 단위 클리어 큐에 명령 쌓기(빈값=목록, -c=비움)",
-      "cat": "Claude"
-    },
-    {
-      "name": "model",
-      "desc": "모델·컨텍스트 변경 팝업(상태줄 모델 배지 클릭으로도 열림, /model 주입; 별칭 model-config, claude-model)",
       "cat": "Claude"
     },
     {
@@ -544,14 +500,8 @@
     "claude-detail",
     "claude-resume",
     "claude-sessions",
-    "claude-token-log",
-    "claude-token-machines",
-    "claude-token-period",
-    "claude-token-sessions",
     "claude-turns",
     "claude-usage",
-    "claude-warn-history",
-    "claude-warns",
     "clock",
     "clock-mode",
     "close-cal",
@@ -561,7 +511,6 @@
     "ime",
     "ime-autoswitch",
     "ime-indicator",
-    "limits",
     "m",
     "mdir",
     "namesync",
@@ -580,14 +529,8 @@
     "select-blocks",
     "submitted",
     "summary",
-    "token-machines",
-    "token-period",
-    "token-sessions",
     "turns",
-    "usage",
-    "usage-limits",
-    "usage-panel",
-    "warn-history"
+    "usage"
   ],
   "plugin_settings": [
     {
@@ -610,18 +553,6 @@
       "key": "prompt-clear",
       "cat": "Claude",
       "type": "bool",
-      "values": []
-    },
-    {
-      "key": "model",
-      "cat": "Claude",
-      "type": "link",
-      "values": []
-    },
-    {
-      "key": "claude-token-log",
-      "cat": "Claude",
-      "type": "link",
       "values": []
     }
   ],
@@ -688,9 +619,7 @@
     "list-keys",
     "claude-auto-yes",
     "claude-auto-redraw",
-    "prompt-clear",
-    "model",
-    "claude-token-log"
+    "prompt-clear"
   ],
   "setcat_ko": {
     "표시": "표시",

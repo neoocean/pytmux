@@ -182,7 +182,7 @@ def test_guards_swallow_feature_errors_where_the_registry_did():
 #: 코어 `_dispatch` 가 모르는 `t` → 그것을 먹는 기능(종전 `handle_message` 구현 일곱).
 _MESSAGES = {
     "blocks": "pytmuxlib.blocks",
-    "token_log": "pytmuxlib.claude",
+    # (`token_log` — 토큰 팝업 회신 — 은 pytmux-884 에서 그 팝업과 함께 걷었다.)
     "namesync_config": "pytmuxlib.claude.namesync",
     "claude_sessions": "pytmuxlib.claude.resume",
     "mdir_list": "pytmuxlib.mdir",
@@ -239,16 +239,21 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
     에 없다)이고, 상태는 `init_state` 가 세웠다."""
     from test_client import _with_app
     names = [n for n in vars(clientfeatures.FeatureAppMixin) if not n.startswith("__")]
-    assert len(names) == 28, names   # pytmux-881: open_usage_view · pytmux-882: open_token_saver·_saver_display·_saver_action 은퇴
+    # pytmux-881: open_usage_view · pytmux-882: open_token_saver·_saver_display·_saver_action 은퇴 ·
+    # pytmux-884: open_model_config·_apply_model_config·open_usage_panel·open_token_log·
+    # open_claude_warn_info 은퇴, refresh_claude_usage(사용량 배지 · §13 Q2) 추가.
+    assert len(names) == 24, names
 
     async def body(app, pilot, srv):
         for n in names:
             assert n not in vars(app), f"{n} 가 인스턴스에 붙어 있다(옛 attach_client 모양)"
             assert callable(getattr(app, n)), n
         for attr in ("clock_panes", "calendar_panes", "_calendar_nav_zones", "pane_claude",
-                     "_perm_zone", "_remote_zone", "_interrupt_zone", "_tokens_zone",
+                     "_perm_zone", "_remote_zone", "_interrupt_zone",
                      "ph_panes", "ime_show", "pane_blocks"):
             assert hasattr(app, attr), attr
+        # 토큰 수치 클릭존은 그 팝업과 함께 걷었다(pytmux-884).
+        assert not hasattr(app, "_tokens_zone")
         # 진입점이 실제로 돈다 — 상태줄 시각 클릭과 같은 길.
         pid = app.layout.get("active")
         app.toggle_clock(pid)
@@ -265,8 +270,7 @@ _ENTRY = ("toggle_clock|set_clock|toggle_calendar|set_calendar|calendar_nav|requ
           "request_p4_changes|request_p4_describe|show_capture_info|open_namesync|"
           "open_prompt_history|request_claude_sessions|"
           "_update_claude|interrupt_pane|_toggle_remote_control|"
-          "open_remote_control|_footer_zone_at|open_model_config|_apply_model_config|"
-          "open_perm_mode|open_usage_panel|open_token_log|open_claude_warn_info")
+          "open_remote_control|_footer_zone_at|open_perm_mode|refresh_claude_usage")
 
 
 def test_canonical_client_no_longer_reaches_the_registry():

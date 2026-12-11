@@ -822,7 +822,8 @@ fn the_command_kinds_fixture_actually_measured_something() {
     // ★ 이 오라클이 먼저다. 픽스처가 비면 위 단언은 "빈 목록 == 빈 목록"이 되어
     //   **무엇을 해도 통과한다**(이 저장소가 여러 번 밟은 공허함).
     let kinds = cmd_kinds();
-    assert!(kinds.advertised.len() >= 30, "광고 목록이 너무 적다 — 생성기가 헛돌았다");
+    // pytmux-884(토큰 은퇴 B5): 토큰 팝업 이름 다섯·한도 판·모델이 은퇴해 29 — 바닥을 그만큼 내린다.
+    assert!(kinds.advertised.len() >= 25, "광고 목록이 너무 적다 — 생성기가 헛돌았다");
     assert!(!kinds.with_screen.is_empty(), "화면 스펙이 하나도 없다 — 생성기가 헛돌았다");
     assert_eq!(
         kinds.advertised.len(),

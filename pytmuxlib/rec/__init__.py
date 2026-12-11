@@ -147,7 +147,7 @@ def plugin_badges(server, sess, msg):
     아는 상태**라 서버가 정할 것이 아니다(정본은 자기 것을 계속 쓴다).
 
     `do` 는 **누르면 돌 명령 이름**이다(다른 배지와 같은 어휘 — claude-code 의
-    `model`·`usage-panel`). 정본은 REC 를 누르면 통합 상태 팝업을 캡처 탭으로 연다
+    `claude-usage`). 정본은 REC 를 누르면 통합 상태 팝업을 캡처 탭으로 연다
     (`clientside.show_capture_info` · `_status_tab_initial = 0`). 그 판은 서버
     화면이 아니라 **클라 판**이라, 이름도 네이티브 클라가 스스로 도는 명령
     `status`(= 상태 팝업)를 싣는다 — 클라는 `:` 줄과 같은 해석기로 그 이름을 먼저

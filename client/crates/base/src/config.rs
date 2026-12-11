@@ -1702,8 +1702,7 @@ pub static SETTING_LABELS: &[(&str, &str)] = &[
     ("claude-auto-yes", "auto 모드에서 yes/no 자동 «예»"),
     ("claude-auto-redraw", "Claude 화면 깨짐 자동 완화"),
     ("prompt-clear", "프롬프트 단위 클리어(활성 패널)"),
-    ("model", "Claude 모델/컨텍스트…"),
-    ("claude-token-log", "Claude 토큰 사용량…"),
+    // (링크 줄 `model`·`claude-token-log` 는 pytmux-884 에서 그 화면과 함께 걷었다.)
 ];
 
 /// 설정 **값**의 사람 말(정본 `setval.<값>`). 표에 없는 값은 원값 그대로 보인다 —

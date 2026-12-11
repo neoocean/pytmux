@@ -849,19 +849,13 @@
   "claude-resume",
   "claude-token-account",
   "claude-token-debug",
-  "claude-token-log",
-  "claude-token-machines",
-  "claude-token-period",
-  "claude-token-sessions",
   "claude-usage",
-  "claude-warn-history",
   "clock-mode",
   "close-calendar",
   "close-clock",
   "ime-autoswitch",
   "ime-indicator",
   "mdir",
-  "model",
   "namesync",
   "ncd",
   "open-calendar",
@@ -874,7 +868,6 @@
   "prompt-history-lines",
   "select-blocks",
   "summary",
-  "turns",
-  "usage-panel"
+  "turns"
  ]
 }

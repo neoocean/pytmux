@@ -5,7 +5,9 @@ pytmux-205 가 패널용 ANSI 표를 표준 16색으로 바꾸자, 같은 필터
 `pytmuxlib.chromecolor` 의 hex 를 쓴다.
 
 되돌리면 실패해야 하는 오라클:
-  · 판이 다시 ANSI 이름을 쓰면 → test_the_token_panel_paints_hex_not_ansi_names (호출부)
+  · (판이 다시 ANSI 이름을 쓰면 → 종전 test_the_token_panel_paints_hex_not_ansi_names.
+     정본 토큰 판은 pytmux-884(토큰 은퇴 B5)에서 걷혀 그 호출부가 사라졌다 — 지금 정본에는
+     `chromecolor` 를 쓰는 위젯이 없고, 표는 GUI 크롬과의 맞댐으로만 남는다.)
   · 표에 어두운 색을 넣으면 → test_meaning_colors_are_readable_on_the_panel
   · GUI 크롬 색과 갈라지면 → test_the_gui_chrome_uses_the_same_meaning_colors
   · 패널 셀 쪽 표준 ANSI(pytmux-205)는 그대로다 → test_panel_cells_keep_the_standard_ansi_table
@@ -57,26 +59,6 @@ def test_the_gui_chrome_uses_the_same_meaning_colors():
                       rf"0x([0-9a-f]{{2}}), 0x([0-9a-f]{{2}})\);", src)
         assert m, f"theme.rs 에서 {name} 를 못 찾았다"
         assert getattr(chromecolor, name) == "#" + "".join(m.groups()), name
-
-
-def test_the_token_panel_paints_hex_not_ansi_names():
-    """★ 호출부 — 표만 고치고 판이 이름 색을 쓰면 여기서 운다."""
-    from rich.color import ColorType
-    from rich.style import Style
-    import importlib
-    scr = importlib.import_module("pytmuxlib.claude.screens")
-    for pct in (10, 60, 97):
-        color, style = scr._pct_style(pct)
-        st = Style.parse(style)
-        assert st.color.type == ColorType.TRUECOLOR, (pct, style)
-    # 막대 — 단일 톤과 모델 구성비 둘 다.
-    tok_bar = scr.TokenLogScreen._tok_bar
-    for models in (None, {"haiku": 3, "sonnet": 3, "opus": 3, "fable": 3}):
-        t = tok_bar(100, 100, 12, models)
-        styles = [s.style for s in t.spans] or [t.style]
-        for s in styles:
-            st = Style.parse(s) if isinstance(s, str) else s
-            assert st.color is not None and st.color.type == ColorType.TRUECOLOR, s
 
 
 def test_panel_cells_keep_the_standard_ansi_table():

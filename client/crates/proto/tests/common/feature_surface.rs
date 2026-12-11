@@ -121,7 +121,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     // ══ entry — 기능 진입점(`FeatureAppMixin` · 종전 `attach_client` 가 앱에 붙이던 것) ═════════
     ("entry", "*", "calendar", Ported("gui/src/session_view.rs::push_overlay_toggle"), "켜기·끄기·월 이동 — 오버레이 토글 + 서버 셀"),
     ("entry", "*", "clock", Ported("gui/src/session_view.rs::push_overlay_toggle"), "켜기·끄기 — 오버레이 토글 + 서버 셀"),
-    ("entry", "*", "claude-code", Declared("plugin_screen"), "모델·권한·토큰 로그·사용량·경고 판은 서버 화면 스펙 · 클릭존은 `proto::session` perm"),
+    ("entry", "*", "claude-code", Declared("plugin_screen"), "권한·원격 제어 판은 서버 화면 스펙 · 클릭존은 `proto::session` perm · 사용량 다시 부르기(`refresh_claude_usage`)는 표식 `do` → `FeatureDo` (모델·토큰 로그·한도·경고 판은 pytmux-884 에서 걷었다)"),
     ("entry", "*", "claude-name-sync", Declared("plugin_screen"), "편집기 — 판 스펙"),
     ("entry", "*", "claude-prompt-history", Declared("plugin_screen"), "이력 판 — 판 스펙"),
     ("entry", "*", "claude-resume", Declared("plugin_screen"), "세션 피커 — 판 스펙"),
@@ -159,7 +159,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "ime_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "blocks_command", "*", Ported("proto/src/command.rs::ServerOption::ShellIntegration"), "셸 통합 끄기 — GUI 설정 화면·팔레트가 `set_shell_integration` 을 보낸다(pytmux-791)"),
     ("io", "rec_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
-    ("io", "claude_request", "*", Declared("plugin_screen"), "판 요청의 주인 — 회신이 판 스펙"),
+    // (`io · claude_request` — 원격 토큰 팝업 조회 `request_token_log` 의 주인 — 은 pytmux-884 에서 걷었다.)
     // pytmux-857 정확 채널 — 클라 반쪽은 명령·회신·레이아웃 칸이고, 나머지 셋은 서버 안의 일이다.
     ("io", "claude_exact", "*", Ported("proto/src/command.rs::ClaudeExact"), "작성창 정확 채널 요청(`claude_exact`)"),
     ("io", "claude_exact_armed", "*", Ported("proto/src/message.rs::pub exact: bool"), "레이아웃 `exact` 칸"),

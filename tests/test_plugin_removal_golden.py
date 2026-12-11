@@ -99,12 +99,21 @@ async def test_retired_allowlist_names_only_retired_option_lines():
 
     pytmux-883(B4)부터 원격 중계 줄(`relay:token_sync`)도 온다 — 그 액션으로 가던 **은퇴 명령의
     액션 줄**(`action:claude-token-sync->token_sync`)이 같은 목록에 있을 때만이다(중계 액션만 조용히
-    빼지 못하게). 뮤테이션: 은퇴 표에서 `claude-token-sync` 를 빼면 액션 줄과 중계 줄이 함께 운다."""
+    빼지 못하게). 뮤테이션: 은퇴 표에서 `claude-token-sync` 를 빼면 액션 줄과 중계 줄이 함께 운다.
+
+    pytmux-884(B5)부터는 **은퇴한 화면의 조회 요청** 중계 줄(`relay:request_token_log`)도 온다 —
+    그 요청을 내던 화면의 명령(`claude-token-log`)이 은퇴 표에 있을 때만이다(액션 줄이 없는 까닭:
+    그 요청은 명령이 아니라 열린 팝업이 직접 보냈다). 뮤테이션: 은퇴 표에서 `claude-token-log` 를
+    빼면 중계 줄이 운다."""
     from pytmuxlib.claude import cmdmap
     assert sg.RETIRED_REMOVALS, "비었으면 이 시험이 공허하다"
     retired_actions = {x.split("->", 1)[1] for x in sg.RETIRED_REMOVALS
                        if x.startswith("action:")
                        and cmdmap.retired(_retired_command_of(x)) is not None}
+    # 은퇴한 화면이 직접 내던 조회 요청 → 그 화면의 명령(pytmux-884).
+    screen_requests = {"request_token_log": "claude-token-log"}
+    retired_actions |= {a for a, cmd in screen_requests.items()
+                        if cmdmap.retired(cmd) is not None}
     bad = sorted(x for x in sg.RETIRED_REMOVALS
                  if not x.startswith(("opts:", "plugin-opts:", "status:"))
                  and not (x.startswith("relay:") and x[len("relay:"):] in retired_actions)

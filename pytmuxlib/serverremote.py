@@ -180,11 +180,10 @@ _RELAY_ACTIONS_BEFORE_CAPS = frozenset({
     "rename_window",
     # 기능 액션(pytmux-809 S10 — 종전에는 기능이 `relay_actions` 로 기여하고 serverio 가
     # 이 집합과 합집합했다. 기능은 늘 실리므로 그 간접을 걷고 여기 적는다 · 집합 내용 불변):
-    # claude — 활성 패널 단위 Claude 토글(set_prompt_clear) · 원격 토큰 팝업 조회
-    # (request_token_log · 원격 머신의 누계를 회신) · 프롬프트 점프(jump_prompt · 보이지도 않는
-    # 로컬 패널이 조용히 스크롤되는 §1.7-c 동형 버그 방지). (토큰 동기화 등록 `token_sync` 는
-    # pytmux-883 에서 동기화와 함께 걷었다.)
-    "set_prompt_clear", "request_token_log", "jump_prompt",
+    # claude — 활성 패널 단위 Claude 토글(set_prompt_clear) · 프롬프트 점프(jump_prompt · 보이지도
+    # 않는 로컬 패널이 조용히 스크롤되는 §1.7-c 동형 버그 방지). (토큰 동기화 등록 `token_sync` 는
+    # pytmux-883, 원격 토큰 팝업 조회 `request_token_log` 는 pytmux-884 에서 그 기능과 함께 걷었다.)
+    "set_prompt_clear", "jump_prompt",
     # mdir — 원격 패널이면 원격 머신의 파일시스템을 보고 조작해야 한다.
     "request_mdir_list", "request_mdir_op", "request_mdir_view", "request_mdir_arc",
     # ncd(Norton Change Directory) 디렉토리 트리 요청 — 원격 탭을 보는 중엔 그 **원격**
@@ -252,8 +251,7 @@ def upstream_knows(caps, action) -> bool:
 # 리사이즈·nc_list 등)은 종전대로 그 링크를 보는 전 클라에 브로드캐스트.
 # `copy_range` 도 그렇다 — 회신(`selection`)이 그 링크의 모든 뷰어에게 가면 한 사람의
 # 드래그 복사가 **다른 사람의 OS 클립보드**를 덮었다(pytmux-34 클라 검수 #5).
-_REMOTE_REQ_TOKEN_ACTIONS = {"request_token_log", "request_buffers", "copy_range",
-                             "request_content"}
+_REMOTE_REQ_TOKEN_ACTIONS = {"request_buffers", "copy_range", "request_content"}
 
 # §1.7-c 원격 탭을 보는 동안 거부하는 경계 횡단 조작(notice 회신). 로컬 트리에
 # 조용히 실행되지도, 업스트림으로 릴레이되지도 않는다 — 원격 탭은 원격 패널만,
@@ -1509,9 +1507,9 @@ class ServerRemoteMixin:
                     # 본다(B-1: 토큰은 전역 순번이라 이웃이 짐작할 수 있다).
                     self._remote_search_reply(link, msg)
                     continue
-                # §4.1: 요청 클라 식별자가 echo 돼 왔으면(request_token_log 회신) 그
+                # §4.1: 요청 클라 식별자가 echo 돼 왔으면(request_buffers·copy_range 회신) 그
                 # 클라에게만 전달한다 — 같은 호스트를 보는 다른 다운스트림 클라에
-                # 응답(토큰 팝업)이 새지 않게. 라우팅 전용 필드라 클라에 보내기 전 제거.
+                # 응답(팝업)이 새지 않게. 라우팅 전용 필드라 클라에 보내기 전 제거.
                 # 없으면(layout/screen/nc_list 등) 종전대로 이 링크를 보는 전 클라에
                 # 브로드캐스트. 요청 클라가 사라졌으면 매칭 0 → 조용히 드롭(정상).
                 req_token = msg.pop("_req_token", None)
@@ -2020,10 +2018,10 @@ class ServerRemoteMixin:
         if link is None:
             client.remote_view = None
             return False
-        # §4.1 브로드캐스트 누출 필터: 응답을 회신하는 요청(request_token_log)은 요청
+        # §4.1 브로드캐스트 누출 필터: 응답을 회신하는 요청(request_buffers·copy_range 등)은 요청
         # 클라 식별자(_req_token)를 실어 보낸다. 업스트림이 회신에 그대로 echo 하고
         # (serverio handle_server_request 분기) _remote_reader 가 그 클라에만 응답을
-        # 전달해, 같은 원격 호스트를 보는 **다른** 다운스트림 클라에 토큰 팝업이 새지
+        # 전달해, 같은 원격 호스트를 보는 **다른** 다운스트림 클라에 팝업이 새지
         # 않게 한다. id(client)=이 다운스트림 프로세스 내 안정 키(원격은 불투명 echo).
         # 미태깅 메시지(입력/리사이즈/nc_list 등)는 종전대로 뷰어 전체 브로드캐스트.
         if msg.get("action") in _REMOTE_REQ_TOKEN_ACTIONS:

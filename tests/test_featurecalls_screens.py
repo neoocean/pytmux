@@ -179,11 +179,10 @@ async def test_screen_tables_match_each_features_own_name_tables():
     from pytmuxlib import claude, mdir, p4changes
     from pytmuxlib.claude import namesync, prompthistory, resume, screenspec, turnspanel
     from pytmuxlib.claude.namesync import screenspec as ns_spec
-    cc_open = (set(turnspanel.NAMES) | set(claude._USAGE_PANEL)
+    # (한도 판·모델·토큰 팝업 탭들의 이름은 pytmux-884 에서 은퇴했다 — 안내로만 답한다.)
+    cc_open = (set(turnspanel.NAMES)
                | set(screenspec.PC_QUEUE + screenspec.DETAIL
-                     + screenspec.MODEL + screenspec.TOKEN_LOG + screenspec.MACHINES
-                     + screenspec.LIMITS + screenspec.WARNS + screenspec.PERIOD
-                     + screenspec.SESSIONS + screenspec.PERM + screenspec.RC))
+                     + screenspec.PERM + screenspec.RC))
     want = {
         "claude-code": (cc_open, set(turnspanel.IDS) | set(screenspec.IDS)),
         "claude-name-sync": (set(ns_spec.NAMES), {ns_spec.SID, ns_spec.FORM_ID}),

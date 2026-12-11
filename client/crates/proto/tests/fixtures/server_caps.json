@@ -72,7 +72,6 @@
       "request_p4_describe",
       "request_redraw",
       "request_restart_check",
-      "request_token_log",
       "request_tree",
       "request_version",
       "resize",

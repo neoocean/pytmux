@@ -733,7 +733,8 @@ def test_the_survey_is_not_vacuous():
 # 상태줄 표식(`plugin_badges`)도 `do` 를 싣는다 — 이쪽은 화면 안 키가 아니라 **누르면 돌
 # 명령 이름**이다. 네이티브 클라는 그 이름을 `:` 줄과 같은 해석기(`base::hooks::resolve`)에
 # 먼저 넣어 **자기 명령**이면 거기서 돌리고(REC 의 `status` = 정보 팝업), 아니면
-# `plugin_open` 으로 서버에 화면을 묻는다(claude-code 의 `model`·`usage-panel`).
+# `plugin_open` 으로 서버에 화면을 묻는다(종전 claude-code 의 `model`·`usage-panel` —
+# pytmux-884 에서 은퇴해 지금 Claude 배지는 GUI 명령 `claude-usage` = 사용량 다시 부르기다).
 # 어느 쪽에도 받는 자리가 없으면 «눌리는 것처럼 보이는데 아무 일도 안 나는» 칸이다.
 #
 # 받는 쪽 판정은 둘이다 — 둘 다 **소스를 읽는다**(위 ①~③ 과 같은 까닭):
@@ -766,18 +767,24 @@ def _is_badge_dict(node):
 def _badge_dos(trees):
     """`(do 이름, 자리)` — 배지 dict 의 `"do"` 와 배지 공장 `_badge(…, do=…)` 의 인자.
 
-    글자로 못 읽은 `do` 는 `(None, 자리)` 로 남긴다(못 푼 것을 초록으로 위장하지 않는다)."""
+    글자로 못 읽은 `do` 는 `(None, 자리)` 로 남긴다(못 푼 것을 초록으로 위장하지 않는다).
+    모듈 상수 이름(`do=REFRESH`)은 그 모듈의 `NAME = "글자"` 로 푼다 — 글자 하나일 때만."""
     out = []
-    for rel, tree, _consts in trees:
+    for rel, tree, consts in trees:
+        def _lit_or_const(v, consts=consts):
+            got = _lit(v)
+            if got is None and isinstance(v, ast.Name) and isinstance(consts.get(v.id), str):
+                got = consts[v.id]
+            return got
         for node in ast.walk(tree):
             if _is_badge_dict(node):
                 v = _dget(node, "do")
                 if v is not None:
-                    out.append((_lit(v), f"{rel}:{node.lineno}"))
+                    out.append((_lit_or_const(v), f"{rel}:{node.lineno}"))
             elif isinstance(node, ast.Call) and _call_name(node) == "_badge":
                 for kw in node.keywords:
                     if kw.arg == "do":
-                        out.append((_lit(kw.value), f"{rel}:{node.lineno}"))
+                        out.append((_lit_or_const(kw.value), f"{rel}:{node.lineno}"))
     return out
 
 
@@ -826,10 +833,11 @@ def test_every_clickable_badge_names_something_that_takes_it():
                 dead.append(f"{where} — {pkg} 의 배지 do {do!r} 를 받는 자리가 없다")
     assert not unread, "글자로 못 읽은 배지 do:\n  " + "\n  ".join(unread)
     assert not dead, "죽은 배지:\n  " + "\n  ".join(dead)
-    # 공허 통과가 아니다 — 지금 실리는 세 이름을 실제로 셌다.
-    # 모델 배지 = 한도 판(정본 `open_model_config`) · 사용량 배지 = 기간 트리(정본
-    # `open_token_log("hour")`) — pytmux-617·604.
-    assert {"status", "usage-panel", "claude-token-log"} <= seen, seen
+    # 공허 통과가 아니다 — 지금 실리는 두 이름을 실제로 셌다.
+    # 사용량·컨텍스트 배지 = 사용량 다시 부르기(정본 `refresh_claude_usage` · pytmux-884 §13 Q2).
+    # (종전 `usage-panel`·`claude-token-log` 는 그 화면과 함께 은퇴했다.)
+    assert {"status", "claude-usage"} <= seen, seen
+    assert not seen & {"usage-panel", "claude-token-log", "model"}, seen
 
 
 def test_the_rec_badge_opens_the_status_panel_in_the_native_client():

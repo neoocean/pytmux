@@ -66,22 +66,8 @@ _CALENDAR = [
 # ---- claude-code -------------------------------------------------------------
 #: Claude 명령 줄 — `pytmuxlib.claude` 가 ko 카탈로그(`cmd.<이름>`)를 이 줄에서 시드한다.
 TOOL_COMMANDS_CLAUDE = [
-    ("claude-token-log", "Claude 토큰 사용량 팝업 — 기간(시/일/주/월)·계정·세션 뷰 + "
-                         "실측 한도·5h창(상태줄 사용량 클릭)",
-                         "Claude"),
-    ("claude-token-period", "Claude 토큰 사용량 — 기간별(시/일/주/월) 총계·막대"
-                            "(별칭 token-period)", "Claude"),
-    ("claude-token-sessions", "Claude 토큰 사용량 — 세션별 총계·막대"
-                              "(별칭 token-sessions)", "Claude"),
-    ("claude-warn-history", "Claude 경고 이력 — 날짜별로 접었다 펴는 목록"
-                            "(별칭 claude-warns·warn-history)", "Claude"),
-    ("claude-token-machines", "Claude 토큰 사용량 — 원산지 머신별 총계·막대"
-                              "(별칭 token-machines)",
-                              "Claude"),
     ("claude-usage", "사용량 다시 부르기 — OAuth 사용량 API 를 지금 불러 상태줄 한도 배지 갱신"
                      "(별칭 usage)", "Claude"),
-    ("usage-panel", "Claude 토큰 사용 한도 팝업 — /usage(세션 5h·주 전체·주 Sonnet) "
-                    "막대 그래프(별칭 usage-limits·limits)", "Claude"),
     ("claude-token-account", "활성 패널 Claude 계정 수동 지정 "
                              "(claude-token-account <이름>, 빈값=자동)",
                              "Claude"),
@@ -90,8 +76,6 @@ TOOL_COMMANDS_CLAUDE = [
     ("prompt-clear-message", "프롬프트 단위 클리어의 문서화 지시문 변경", "Claude"),
     ("prompt-clear-queue", "프롬프트 단위 클리어 큐에 명령 쌓기(빈값=목록, -c=비움)",
                            "Claude"),
-    ("model", "모델·컨텍스트 변경 팝업(상태줄 모델 배지 클릭으로도 열림, /model 주입; "
-              "별칭 model-config, claude-model)", "Claude"),
     ("claude-auto-redraw", "Claude 화면 깨짐 자동 완화 — off|idle(완료마다 재출력)|"
                            "corruption(깨짐 감지 시만) (claude-auto-redraw "
                            "off|idle|corruption|toggle, 기본 off)",
@@ -112,8 +96,9 @@ TOOL_COMMANDS_CLAUDE = [
 
 # ---- claude-name-sync · claude-prompt-history · claude-resume ---------------
 # (usage-view · token-viewer · usage-clock 은 pytmux-881 에서, claude-settings(옛 token-saver) ·
-#  auto-retry · auto-token-on-exit 는 pytmux-882 에서, claude-token-sync 는 pytmux-883 에서
-#  은퇴했다 — 표에서 빠지고 친 사람에게는 `claude.cmdmap.RETIRED` 가 안내로 답한다.)
+#  auto-retry · auto-token-on-exit 는 pytmux-882 에서, claude-token-sync 는 pytmux-883 에서,
+#  토큰 팝업(claude-token-log 와 기간·세션·머신·경고 이력 이름) · 한도 팝업(usage-panel) ·
+#  모델 고르개(model) 는 pytmux-884 에서 은퇴했다 — 표에서 빠지고 친 사람에게는 `claude.cmdmap.RETIRED` 가 안내로 답한다.)
 _NAMESYNC = [
     ("namesync", "디렉토리별 이름 동기화 규칙 — 지정 경로에서 Claude 실행 시 pytmux "
                  "탭/패널·Claude 세션 이름을 키워드로 자동 통일(별칭 nsync)", "Claude"),
@@ -172,11 +157,7 @@ TOOL_NOARG = frozenset({
     "calendar-mode", "calendar", "cal", "open-calendar", "open-cal", "close-calendar", "close-cal",
     # claude-code
     "claude-detail", "plan-detail", "turns", "claude-turns",
-    "claude-token-log", "claude-token-machines", "token-machines",
-    "claude-warn-history", "claude-warns", "warn-history",
-    "claude-token-period", "token-period",
-    "claude-token-sessions", "token-sessions",
-    "claude-usage", "usage", "usage-panel", "usage-limits", "limits",
+    "claude-usage", "usage",
     # claude-name-sync · claude-prompt-history · claude-resume
     "namesync", "nsync",
     "prompt-history", "prompts", "ph",
@@ -255,9 +236,8 @@ TOOL_SETTINGS = [
      "backend": "server"},
     {"key": "prompt-clear", "cat": "Claude", "type": "bool",
      "cmd": "prompt-clear", "backend": "server"},
-    {"key": "model", "cat": "Claude", "type": "link", "link": "model"},
-    {"key": "claude-token-log", "cat": "Claude", "type": "link",
-     "link": "claude-token-log"},
+    # (링크 줄 `model`·`claude-token-log` 는 pytmux-884 에서 걷었다 — 여는 화면이 없다 ·
+    #  시나리오 §13 Q3. pytmux-926 이 «GUI 에서 눌러도 아무 일 없음» 으로 적어 둔 그 두 줄이다.)
 ]
 #: 코어 `SETTINGS_CATS` 에 없던 분류(좌측 세로탭 '키' 앞에 이어 붙인다). 차례가 뜻이다.
 TOOL_SETTINGS_CATS = ["Claude"]

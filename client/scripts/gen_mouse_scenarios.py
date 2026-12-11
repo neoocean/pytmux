@@ -252,7 +252,6 @@ class _FakeApp:
         self._interrupt_zone = {}
         self._perm_zone = {}
         self._remote_zone = {}
-        self._tokens_zone = {}
         self.tabbar = _TabBar()
         self.wire = []
         self.ui = []

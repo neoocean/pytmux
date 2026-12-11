@@ -337,10 +337,10 @@ async def test_the_scenario_popup_and_its_entry_points_are_gone_from_the_canonic
     screens = importlib.import_module("pytmuxlib.claude.screens")
     assert not hasattr(screens, "ClaudeSaverScreen")
     assert not hasattr(CC, "SAVER_ROWS") and not hasattr(CC, "open_token_saver")
-    src = inspect.getsource(screens.TokenLogScreen)
-    assert "tab_saver" not in src, "띠 끝의 시나리오 배지가 남았다"
-    assert '"r", "s")' in src, "`s` 가 예약 글자에 없다 — 누르면 팝업이 닫힌다"
+    # 그 팝업 자체(`TokenLogScreen`)와 힌트 줄은 pytmux-884(B5)에서 통째로 걷었다 — 띠의
+    # 시나리오 배지·`s` 예약 글자를 재던 단언은 대상이 사라졌다. 돌아오면 운다.
+    assert not hasattr(screens, "TokenLogScreen")
     for key in ("cusage.hint", "cusage.hint_mc"):
         for loc in ("ko", "en"):
-            text = i18n._CATALOG[loc][key]
+            text = i18n._CATALOG[loc].get(key, "")
             assert "시나리오" not in text and "scenario" not in text, (loc, key, text)

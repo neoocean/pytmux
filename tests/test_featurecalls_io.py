@@ -243,7 +243,9 @@ def _request_actions():
 
 async def test_every_feature_request_is_a_handled_table_row():
     got = _request_actions()
-    assert len(got) >= 13, got
+    # 바닥 — pytmux-884 가 토큰 팝업 조회(`request_token_log`)를 걷어 12 가 됐다.
+    assert len(got) >= 12, got
+    assert "request_token_log" not in got and "request_token_log" not in servercmd._CMD_TABLE
     rows = dict(servercmd._FEATURE_REQUESTS)
     assert set(got) == set(rows), sorted(set(got) ^ set(rows))
     for action in got:
@@ -252,17 +254,20 @@ async def test_every_feature_request_is_a_handled_table_row():
 
 async def test_relay_set_holds_the_old_feature_contributions():
     """종전 `Registry.relay_actions()`(claude 3 · mdir 4)가 정적 집합에 있다 — 원격 보기 중
-    같은 명령이 계속 상류로 중계된다. (claude 의 넷째였던 `token_sync` 는 pytmux-883 에서
-    동기화와 함께 걷었다 — 기여에도 정적 집합에도 없어야 한다.)"""
+    같은 명령이 계속 상류로 중계된다. (claude 의 넷째였던 `token_sync` 는 pytmux-883 에서,
+    셋째였던 `request_token_log` 는 pytmux-884 에서 그 기능과 함께 걷었다 — 기여에도 정적
+    집합에도 없어야 한다.)"""
     from pytmuxlib import features, serverremote
     old = set()
     for m in features.import_all():
         old |= set(getattr(m, "relay_actions", None) or ())
-    assert old == {"set_prompt_clear", "request_token_log", "jump_prompt",
+    assert old == {"set_prompt_clear", "jump_prompt",
                    "request_mdir_list", "request_mdir_op", "request_mdir_view",
                    "request_mdir_arc"}, old
     assert old <= serverremote._REMOTE_RELAY_ACTIONS
     assert "token_sync" not in serverremote._REMOTE_RELAY_ACTIONS
+    assert "request_token_log" not in serverremote._REMOTE_RELAY_ACTIONS
+    assert "request_token_log" not in serverremote._REMOTE_REQ_TOKEN_ACTIONS
 
 
 class _W:
@@ -371,10 +376,12 @@ async def test_remote_view_relays_the_feature_actions():
         relayed = []
         srv.remote_relay = lambda c, m: relayed.append(m["action"]) or True
         client.remote_view = "host"
+        # (`request_token_log` 는 pytmux-884 에서 걷었다 — 옛 클라가 보내도 중계하지 않고,
+        #  표에 없는 action 의 규약대로 조용히 끝난다.)
         for action in ("jump_prompt", "request_mdir_op", "request_token_log"):
             await srv._handle_cmd(client, {"t": "cmd", "action": action})
         client.remote_view = None
-    assert relayed == ["jump_prompt", "request_mdir_op", "request_token_log"]
+    assert relayed == ["jump_prompt", "request_mdir_op"]
 
 
 # ---- 코어 호출 자리 ----------------------------------------------------------

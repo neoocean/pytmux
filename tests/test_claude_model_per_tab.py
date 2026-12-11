@@ -164,23 +164,25 @@ def test_same_pane_unknown_model_is_not_kept_from_before():
 
 # ---- 정본 상태줄 대역 ----
 def _fake_statusbar():
-    s = SimpleNamespace(focus_btn=None, theme_vars={}, _model_zone=None)
+    s = SimpleNamespace(focus_btn=None, theme_vars={})
     from pytmuxlib.claude import clientstatus
     clientstatus.init_defaults(s)
     return s
 
 
 def _drawn_model(status):
-    """정본 `render_segs` 가 실제로 그린 모델 칸(클릭존 `_model_zone` 의 글) — 없으면 None."""
+    """정본 `render_segs` 가 실제로 그린 모델 칸 — 없으면 None.
+
+    종전에는 모델 클릭존(`_model_zone`)의 글을 읽었다. pytmux-884 에서 모델 글은 누르는 자리가
+    아니게 돼(열던 모델 고르개를 걷었다 · §13 Q3) 클릭존이 없어졌다 — 이제 모델 글은 **제 조각**
+    (Segment)으로 그려지므로 그 조각을 찾는다."""
     from pytmuxlib.claude import clientstatus
     segs = []
-    status._model_zone = None
     try:
         clientstatus.render_segs(status, segs, 200, 0)
     except Exception as e:   # 대역이 모자라면 시험이 그 사실을 말하게
         raise AssertionError(f"render_segs 대역 실패: {e!r}")
-    z = status._model_zone
-    if not z:
-        return None
-    text = "".join(s.text for s in segs)
-    return text[z[0]:z[1]]
+    model = status.claude_model
+    if model and any(s.text == model for s in segs):
+        return model
+    return None

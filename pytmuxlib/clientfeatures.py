@@ -98,7 +98,8 @@ def handle_command(app, c, args):
 def handle_message(app, msg):
     """코어가 모르는 서버 메시지(t)를 처리한 기능이 있으면 True(첫 처리자가 먹는다)."""
     b = _blocks()
-    for fn in (b.handle_message, _claude.handle_message, namesync.handle_message,
+    # (claude 의 `token_log` 갈래는 pytmux-884 에서 토큰 팝업과 함께 걷었다.)
+    for fn in (b.handle_message, namesync.handle_message,
                resume.handle_message, mdir.handle_message, ncd.handle_message,
                p4changes.handle_message):
         if fn(app, msg):
@@ -364,23 +365,12 @@ class FeatureAppMixin:
     def _footer_zone_at(self, x, y):
         return _claude.footer_zone_at(self, x, y)
 
-    def open_model_config(self):
-        return _claude._open_model_config(self)
-
-    def _apply_model_config(self, res):
-        return _claude._apply_model_config(self, res)
-
     def open_perm_mode(self, pane_id):
         return _claude._open_perm_mode(self, pane_id)
 
-    def open_usage_panel(self):
-        return _claude._open_usage_panel(self)
-
-    def open_token_log(self, initial=None):
-        return _claude._open_token_log(self, initial)
-
-    def open_claude_warn_info(self):
-        return _claude._open_warn_info(self)
+    def refresh_claude_usage(self):
+        """사용량 배지·esc 동선 «사용량» — `:claude-usage` 와 같은 길(pytmux-884 §13 Q2)."""
+        return _claude.refresh_usage(self)
 
     def open_namesync(self):
         namesync.open_namesync(self)

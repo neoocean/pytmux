@@ -29,10 +29,10 @@ from pytmuxlib import featurecalls_io
 from pytmuxlib.servercmd import _CMD_TABLE
 
 #: 이 CL 이 살린 열하나(이슈 본문의 그 목록 그대로). (`claude-settings` 는 pytmux-882 — 토큰
-#: 은퇴 B3 — 에서 은퇴했다 · 아래 RETIRED.)
+#: 은퇴 B3 — 에서, `claude-token-log`·`model` 은 pytmux-884(B5)에서 은퇴했다 · 아래 RETIRED.)
 REVIVED = (
     "capture-output", "capture-toggle",
-    "claude-token-log", "ime-indicator", "model",
+    "ime-indicator",
     "namesync", "prompt-clear-queue", "prompt-history-lines",
 )
 
@@ -49,6 +49,12 @@ RETIRED = (
     # 이 이름들은 안내로만 답한다(`cmdmap.RETIRED`) — 명령으로도 화면으로도 안 돈다.
     "auto-retry", "retry", "auto-token-on-exit", "auto-token", "token-on-exit",
     "claude-settings", "token-saver",
+    # pytmux-884(토큰 은퇴 B5) — 토큰 사용량 팝업과 그 탭 이름 · 한도 판 · 모델 고르개.
+    "claude-token-log", "token-usage", "claude-token-period", "token-period",
+    "claude-token-sessions", "token-sessions", "claude-token-machines", "token-machines",
+    "claude-warn-history", "claude-warns", "warn-history",
+    "usage-panel", "usage-limits", "limits", "claude-usage-panel",
+    "model", "model-config", "claude-model",
 )
 
 
@@ -101,7 +107,8 @@ async def test_every_advertised_command_is_advertised_by_someone_alive():
     """오라클이 **헛돌지 않는가**: 광고 목록이 비면 위 단언은 무엇을 해도 통과한다."""
     from pytmuxlib import clientutil as cu       # 광고 = 도구 표(pytmux-807 S08)
     advertised = {row[0] for row in cu.TOOL_COMMANDS}
-    assert len(advertised) >= 30, f"광고 목록이 너무 적다({len(advertised)})"
+    # 바닥 — pytmux-884(B5)가 토큰 팝업 이름 다섯·한도 판·모델을 광고에서 빼 29 가 됐다.
+    assert len(advertised) >= 25, f"광고 목록이 너무 적다({len(advertised)})"
     assert set(REVIVED) <= advertised, "살렸다는 이름이 광고에 없다 — 목록이 낡았다"
 
 
@@ -172,10 +179,8 @@ async def test_the_four_popups_become_screen_specs():
         sess = srv.ensure_default_session(80, 24)
         spec_mod = importlib.import_module(
             "pytmuxlib.claude.screenspec")
-        # `model`·`claude-token-log` 의 첫 판은 정본과 같다 — 한도 판 · 기간 트리(pytmux-617).
-        for name, kind, sid in (("model", "table", "claude-usage-panel"),
-                                ("claude-token-log", "table", "claude-token-period"),
-                                ("prompt-clear-queue", "list", "pc-queue")):
+        # (`model`·`claude-token-log` 는 pytmux-884 에서 은퇴했다 — 위 RETIRED.)
+        for name, kind, sid in (("prompt-clear-queue", "list", "pc-queue"),):
             spec = spec_mod.open_spec(srv, sess, name)
             assert isinstance(spec, dict), f"{name}: 스펙이 안 나왔다"
             assert spec["kind"] == kind, f"{name}: {spec['kind']}"
@@ -183,52 +188,6 @@ async def test_the_four_popups_become_screen_specs():
             assert spec["title"], f"{name}: 제목이 비었다"
         # 내 이름이 아니면 안 집는다 — 다른 플러그인의 화면을 가로채면 안 된다.
         assert spec_mod.open_spec(srv, sess, "mdir") is None
-
-
-class _FakePty:
-    """패널의 pty — 받은 바이트만 들고 있는다.
-
-    ☠ **`pane.write = …` 로 달지 마라**(pytmux-173). 여기 `pane` 은 **진짜**
-    `pytmuxlib.model.Pane` 이고 거기에는 `write` 가 **없다** — 그런데 이 시험이 그
-    이름을 **만들어 붙여서** `/model` 적용이 라이브에서 늘 `AttributeError` 로 죽는
-    동안에도 늘 초록이었다. 가짜는 프로덕션에 **있는** 이름에만 단다.
-    """
-
-    def __init__(self):
-        self.written = []
-
-    def write(self, data):
-        self.written.append(data)
-
-
-async def test_choosing_a_model_types_it_into_the_active_pane():
-    """정본 `_apply_model_config` 와 **같은 결과** — 그 패널을 들고 있는 것이 서버다."""
-    async with running_server() as (srv, _task, _sock):
-        sess = srv.ensure_default_session(80, 24)
-        pane = sess.active_window.active_pane
-        pane.pty = _FakePty()
-        written = pane.pty.written
-        spec_mod = importlib.import_module(
-            "pytmuxlib.claude.screenspec")
-        # `model` 명령은 정본처럼 한도 판을 연다(pytmux-617) — 모델 목록 판은 GUI 전용 탭이다.
-        spec = spec_mod._open_sid(srv, sess, "model")
-        assert any(r["key"] == "opus" for r in spec["rows"]), spec["rows"][:3]
-        out = spec_mod.action(srv, sess, {"id": "model", "do": "apply",
-                                          "row": 0, "input": "opus 1m"})
-        assert written == [b"/model opus 1m\r"], written
-        assert out["t"] == "plugin_screen_close"
-
-
-async def test_applying_a_model_without_a_pty_says_no_instead_of_dying():
-    """`pane.pty` 는 `None` 일 수 있다 — 그때 `_model_apply` 는 **`False`** 라야 한다.
-    터지면 `plugin_screen_close` 가 안 나가고, 조용히 `True` 면 부르는 쪽이 「먹었다」로
-    읽는다. 둘 다 사용자에게는 「골랐는데 아무 일도 안 남」이다(pytmux-173)."""
-    async with running_server() as (srv, _task, _sock):
-        sess = srv.ensure_default_session(80, 24)
-        sess.active_window.active_pane.pty = None
-        spec_mod = importlib.import_module(
-            "pytmuxlib.claude.screenspec")
-        assert spec_mod._model_apply(srv, sess, "opus 1m") is False
 
 
 async def test_the_queue_screen_lists_what_is_queued_and_c_clears_it():
@@ -334,6 +293,5 @@ async def test_building_a_screen_spec_never_reaches_for_textual():
 # ── 배선이 빠지면 잡힌다(값을 만드는 표만 재면 호출을 지워도 통과한다) ────────
 async def test_the_feature_screen_route_actually_reaches_the_specs():
     """`plugin_screen` 이 `screenspec` 을 안 부르면 스펙이 아무리 옳아도 죽은 줄이다."""
-    for name in ("model", "claude-token-log",
-                 "prompt-clear-queue", "namesync"):
+    for name in ("prompt-clear-queue", "namesync"):
         assert _has_screen(name), f"{name}: 기능 화면 훅을 통해 화면이 안 나온다"

@@ -1701,7 +1701,7 @@ fn the_model_chip_follows_the_tab_and_is_not_kept_from_another_tab() {
     fn tab(active_pane: i64, model: Option<&str>) -> ServerMessage {
         let mut badges = Vec::new();
         if let Some(m) = model {
-            badges.push(serde_json::json!({"kind": "model", "text": m, "do": "usage-panel"}));
+            badges.push(serde_json::json!({"kind": "model", "text": m}));
         }
         badges.push(serde_json::json!({"kind": "usage", "text": "12%/5h"}));
         status_with(serde_json::json!({

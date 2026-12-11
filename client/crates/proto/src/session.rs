@@ -411,7 +411,7 @@ impl PluginScreen {
     /// # 왜 `text` 만 오래 번역이 안 됐나
     ///
     /// 제목·안내·한 줄은 처음부터 `say_*` 를 탔는데 본문은 아니었다. 그때 이 칸에
-    /// 오던 것이 한도 막대(`usage-panel`)처럼 **자료**뿐이라 번역할 것이 없었기
+    /// 오던 것이 한도 막대(옛 `usage-panel` · pytmux-884 에서 걷었다)처럼 **자료**뿐이라 번역할 것이 없었기
     /// 때문이다. 산문이 오는 첫 판(원격 제어 · pytmux-2 잔여)에서 그 전제가 깨졌다.
     ///
     /// ⚠ **`prompt` 판의 `text` 는 여기로 오면 안 된다.** 그 칸은 입력의 **초기값**
@@ -807,14 +807,14 @@ pub struct PluginBadge {
     /// 이름은 `:` 줄에 치는 것과 같은 어휘다. 뷰는 그것을 `:` 줄과 **같은 해석기**
     /// (`base::hooks::resolve`)에 먼저 넣어 이 클라의 명령이면 여기서 돌리고(REC 의
     /// `status` = 정보 팝업 · pytmux-589), 아니면 뜻은 모른 채 그대로 `plugin_open` 으로
-    /// 되돌려 보낸다(claude-code 의 `model`·`usage-panel` — 오버레이의 `do` 와 같은
+    /// 되돌려 보낸다(오버레이의 `do` 와 같은
     /// 규약 · 설계 §4.4: 행동은 서버가 정한다). 서버는 **그 이름을 받는 자리가 실제로
     /// 있을 때만** 싣는다: 안 그러면 눌리는 것처럼 보이고 아무 일도 안 나는 칸이 생긴다
     /// (`tests/test_screen_do_wiring.py` 가 잰다).
     #[serde(default, rename = "do")]
     pub open: String,
     /// 정본 esc 모드 **하단 동선**(`client._status_buttons`)에 드는 배지인가(pytmux-604) —
-    /// 서버가 선언한다(model·usage·rec). 우리는 [`kind`](Self::kind) 로 판단하지 않는다.
+    /// 서버가 선언한다(usage·rec — model 은 pytmux-884 에서 빠졌다). 우리는 [`kind`](Self::kind) 로 판단하지 않는다.
     #[serde(default)]
     pub nav: bool,
 }
@@ -2964,7 +2964,7 @@ impl SessionState {
     }
 
     /// 정본 esc 모드 **하단 동선**의 목록 — 정본 `client._status_buttons` 의 차례 그대로다
-    /// (pytmux-604): 서버가 `nav` 로 선언한 표식(model·usage·rec — 서버 차례) → 알림 →
+    /// (pytmux-604): 서버가 `nav` 로 선언한 표식(usage·rec — 서버 차례) → 알림 →
     /// 우측 구간의 서버·시계·달력(`right` — **그려진 구간 차례** · 같은 것은 한 번) → 활성
     /// 패널의 권한모드 footer(`zones` 의 `nav` 가 그 패널에 있을 때).
     ///

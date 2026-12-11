@@ -330,7 +330,7 @@ class ServerCmdMixin:
         resp = self._buffers_msg()
         # §4.1 원격 릴레이: 다운스트림이 요청 클라 식별자를 실어 왔으면 회신에 그대로
         # echo 한다 — _remote_reader 가 그 클라에게만 전달해, 같은 원격 호스트를 보는
-        # 다른 뷰어에 버퍼 선택 팝업이 뜨지 않게(request_token_log 와 같은 규칙).
+        # 다른 뷰어에 버퍼 선택 팝업이 뜨지 않게(request_buffers·copy_range 와 같은 규칙).
         if msg.get("_req_token") is not None:
             resp = dict(resp, _req_token=msg["_req_token"])
         await self._send_to(client, resp)
@@ -448,8 +448,22 @@ class ServerCmdMixin:
         """
         name = str(msg.get("name", ""))
         args = [a for a in (msg.get("args") or []) if a != ""]
-        # 은퇴한 명령(pytmux-880)은 화면도 액션도 없이 **안내로 답한다** — GUI 가 이 이름을
-        # 보내면 여기서 끝난다(정본 클라는 같은 표·같은 글로 제 손에서 답한다).
+        disp = await self._plugin_name_as_command(client, sess, name, args)
+        if disp is not None:
+            return disp
+        await self._plugin_screen_reply(client, sess, {
+            "do": "open", "name": name, "args": args,
+        })
+        return HANDLED
+
+    async def _plugin_name_as_command(self, client, sess, name, args):
+        """`plugin_cmd` 의 1·2단계 — 은퇴 안내 또는 액션. 처리했으면 그 disposition, 아니면 `None`.
+
+        은퇴한 명령(pytmux-880)은 화면도 액션도 없이 **안내로 답한다** — GUI 가 이 이름을
+        보내면 여기서 끝난다(정본 클라는 같은 표·같은 글로 제 손에서 답한다). 아니면
+        `cmdmap` 이 이름을 액션으로 옮겨 평소 길(`_CMD_TABLE`)로 디스패치한다.
+
+        `plugin_open` 도 이 함수를 먼저 지난다(pytmux-884) — 아래 그 핸들러 주석."""
         retired = _fio.retired_command(name)
         if retired is not None:
             await self._send_to(client, {
@@ -465,10 +479,7 @@ class ServerCmdMixin:
                 handler, disp = entry
                 r = await handler(self, client, sess, kw)
                 return r if disp == DYNAMIC else disp
-        await self._plugin_screen_reply(client, sess, {
-            "do": "open", "name": name, "args": args,
-        })
-        return HANDLED
+        return None
 
     @_cmd("plugin_open", HANDLED)
     async def _cmd_plugin_open(self, client, sess, msg):
@@ -480,10 +491,30 @@ class ServerCmdMixin:
 
         회신이 없으면(그 이름을 아무 플러그인도 안 집으면) **조용히 끝내지 않는다**:
         알림 한 줄을 보낸다. 조용한 누락이 이 저장소의 상습 결함이다(설계 §8-5).
+
+        # 화면이 아닌 이름도 온다 (pytmux-884)
+
+        GUI 는 상태줄 표식을 누르면 표식이 실어 온 이름(`do`)을 **뜻을 모른 채** 이 프레임으로
+        되돌려 보낸다. 사용량 배지의 이름은 이제 화면이 아니라 동작(`claude-usage` → OAuth 사용량
+        API 를 지금 다시 부른다 · 시나리오 §13 Q2)이고, 옛 판 GUI 의 `:settings` 링크·사용자
+        바인딩이 보내는 이름은 은퇴했을 수 있다. 그래서 `plugin_cmd` 의 1·2단계(은퇴 안내 ·
+        액션)를 **먼저** 지난다 — 화면 이름은 그 표에 없어 종전 길 그대로다. 이 순서가 이미
+        배포된 GUI 이진(이 프레임으로 보낸다)에도 같은 답을 준다.
+
+        ⚠ 이 줄의 disposition 은 `HANDLED` 그대로다(표 골든 · 클라 픽스처가 잰다). 옮긴 액션이
+        전체 재동기(`FULL`)를 원하면 여기서 직접 보낸다 — `plugin_cmd` 가 같은 액션을 받았을 때와
+        같은 회신이다.
         """
+        name = str(msg.get("name", ""))
+        args = [a for a in (msg.get("args") or []) if a != ""]
+        disp = await self._plugin_name_as_command(client, sess, name, args)
+        if disp is not None:
+            if disp == FULL:
+                await self._send_full(client)
+            return
         await self._plugin_screen_reply(client, sess, {
             "do": "open",
-            "name": str(msg.get("name", "")),
+            "name": name,
             "args": list(msg.get("args") or []),
         })
 
@@ -1139,7 +1170,6 @@ _FEATURE_COMMANDS = (
 
 #: (action, 주인 함수 `featurecalls_io.*_request`) — 회신 dict · awaitable · None(회신 없음).
 _FEATURE_REQUESTS = (
-    ("request_token_log", _fio.claude_request),
     ("namesync_get", _fio.namesync_request),
     ("namesync_set", _fio.namesync_request),
     ("claude_list_sessions", _fio.resume_request),

@@ -715,141 +715,8 @@ async def settings(app, pilot):
     await pilot.pause(0.6)
 
 
-def _demo_now():
-    """데모 데이터의 기준 시각 — **굽는 날의 현재 정시**.
-
-    종전엔 2026-06-18 로 못박아 뒀는데, 토큰 팝업은 기간을 **지금 기준 상대**로 묶는다
-    (월→주→일→시각). 그래서 데이터가 굳은 채 시간만 흐르면, 6월에 구울 땐 '이번 주
-    (W25)' 가 최상위였던 화면이 7월엔 '지난 달(2026-06)' 행이 생긴 화면으로 바뀐다 —
-    **UI 는 그대로인데 스크린샷만 낡는** 것이다(사용자 요청 2026-07-16). 굽는 날에
-    붙여 두면 언제 다시 구워도 '최근 며칠' 로 나온다.
-
-    정시로 절삭하므로 **같은 시간대에 다시 구우면 결과가 같다**. 날짜가 바뀌면 라벨이
-    바뀌는데, 그건 이 데모의 목적(항상 최근)상 의도된 것이다([[스크린샷 stale 감사]]에서
-    '데모데이터 노후화' 로 분류하던 잡음이 여기서 사라진다)."""
-    import datetime as _dt
-    return _dt.datetime.now().replace(minute=0, second=0, microsecond=0)
-
-
-def _week_reset(base, label="3am"):
-    """다음 주간 리셋(다음 월요일)을 /usage 표기로. 기준일과 함께 움직인다."""
-    import datetime as _dt
-    d = base.date() + _dt.timedelta(days=(7 - base.weekday()) or 7)
-    return f"{d.strftime('%b')} {d.day} at {label} (Asia/Seoul)"
-
-
-def _session_reset(base, hours=2):
-    """세션(5h) 리셋 시각을 기준시각 +hours 로. `2pm` 처럼 **고정**해 두면 굽는 시각이
-    거기 가까울 때 한도 탭 카운트다운이 `00:04:38` 같이 다 닳은 채 찍힌다(실측) —
-    문서 그림으로는 남은 시간이 넉넉히 보여야 뜻이 통한다. 기준에 붙여 항상 ~2시간."""
-    h = (base + __import__("datetime").timedelta(hours=hours)).hour
-    return f"{h % 12 or 12}{'am' if h < 12 else 'pm'} (Asia/Seoul)"
-
-
-def _tklog_data():
-    """토큰 사용량 팝업용 합성 데이터(2026-06-12 재설계 반영). 공개 저장소에 실제
-    사용량이 노출되지 않게 가상의 며칠치 레코드·계정·실측 한도를 만든다. 일별 뷰가
-    여러 행으로 차고 요약줄(5h%·주%·~Σ)이 의미 있게 보이도록 구성한다."""
-    import datetime as _dt
-    # 기준일 = 굽는 날(_demo_now). 여러 날 × 여러 세션을 깔아 기간 트리(주→일)와
-    # 세션 목록(탭:패널)이 둘 다 의미있게 차도록 한다.
-    base = _demo_now()
-    recs = []
-    sid = 2100
-    # (며칠 전, [(탭, 패널, 토큰), ...]) — 최근일수록 세션이 많다.
-    plan = [
-        (0,  [(1, 1, 36_100), (3, 4, 16_700), (2, 2, 13_200)]),
-        (1,  [(1, 12, 31_900), (1, 12, 22_900), (3, 19, 9_600), (2, 22, 5_900)]),
-        (2,  [(1, 12, 6_000), (2, 22, 3_500)]),
-        (3,  [(1, 1, 7_200), (3, 4, 4_500)]),
-        (6,  [(1, 1, 51_300), (2, 3, 27_800)]),
-        (9,  [(1, 1, 64_900), (3, 2, 31_400)]),
-        (12, [(1, 1, 58_700), (2, 1, 42_100)]),
-        (15, [(1, 1, 33_200)]),
-    ]
-    for days_ago, sessions in plan:
-        day = base - _dt.timedelta(days=days_ago)
-        for j, (tab, pane, tok) in enumerate(sessions):
-            sid += 1
-            t = day - _dt.timedelta(hours=j)
-            recs.append({"ts": t.timestamp(), "tab": tab, "pane": pane,
-                         "session": sid, "account": "default", "tokens": tok})
-    wk = _week_reset(base)
-    usage = {"session": {"pct": 38, "reset": _session_reset(base)},
-             "week_all": {"pct": 61, "reset": wk},
-             "week_sonnet": {"pct": 12, "reset": wk},
-             "account": "default"}
-    return recs, usage
-
-
-async def token_log(app, pilot):
-    # 토큰 사용량 팝업(기간 뷰) — 노트북 탭(기간/세션/한도/경고/usage/시나리오)+요약줄
-    # (5h%·주%·~Σ)+월/주 → 일 → 시각 계층 트리. 2026-06-12 재설계.
-    # 가이드 §8.1 그림은 "트리를 펼친" 모습이라야 시간 흐름 계층이 보이므로, 최상위
-    # 주 행을 펼치고(→) 그 첫 일 행으로 내려가 시각까지 펼친다(주→일→시각 한 갈래).
-    from pytmuxlib.claude import screens
-    recs, usage = _tklog_data()
-    app.push_screen(screens.TokenLogScreen(recs, usage=usage))
-    await pilot.pause(0.4)
-    await pilot.press("right")   # 최상위(주) 펼침 → 일 행 노출
-    await pilot.pause(0.2)
-    await pilot.press("down")    # 첫 일 행으로 이동
-    await pilot.press("right")   # 일 → 시각 펼침
-    await pilot.pause(0.4)
-
-
-async def token_log_hour(app, pilot):
-    # 토큰 사용량 팝업(시간 뷰) — 재설계의 시그니처: 시각별 세션 5h 한도 누적%를
-    # **계단식 가로 막대**(초록/노랑/빨강 임계)로, 옆에 주간(1w%) 숫자 열을 둔다.
-    # 권위 /usage 실측을 시각 단위로 조인(hourly_pct/hourly_week_pct). initial_mode=hour.
-    import datetime as _dt
-    from pytmuxlib.claude import screens
-    # 최근 7시간(현재 정시까지) — 기준을 굽는 날에 붙인다(_demo_now). 시각 라벨만
-    # 따라 움직이고 아래 수치는 그대로다: 토큰은 **오프셋**으로 계산해(굽는 시각과
-    # 무관) 같은 값이 나오게 한다 — 시계 hour 를 곱하면 구울 때마다 숫자가 흔들린다.
-    now = _demo_now()
-    base = now - _dt.timedelta(hours=6)
-    recs, hourly_pct, hourly_week_pct = [], {}, {}
-    # 5h 창이 한 번 차오르다 리셋되는 모습: 누적 5h% 가 오르다 6번째 시각에 0 으로 떨어진다.
-    series = [(0, 18, 9), (1, 41, 11), (2, 63, 12), (3, 86, 13),
-              (4, 97, 14), (5, 22, 15), (6, 49, 16)]
-    for off, s5h, swk in series:
-        t = base + _dt.timedelta(hours=off)
-        key = t.strftime("%Y-%m-%d %H:00")
-        recs.append({"ts": t.timestamp(), "tab": 0, "pane": 1, "session": 1,
-                     "account": "default", "tokens": 6000 + (9 + off) * 700})
-        hourly_pct[key] = s5h
-        hourly_week_pct[key] = swk
-    usage = {"session": {"pct": 49, "reset": _session_reset(now)},
-             "week_all": {"pct": 16, "reset": _week_reset(now)},
-             "account": "default"}
-    app.push_screen(screens.TokenLogScreen(
-        recs, usage=usage, hourly_pct=hourly_pct,
-        hourly_week_pct=hourly_week_pct, initial_mode="hour"))
-    await pilot.pause(0.5)
-
-
-async def token_log_limit(app, pilot):
-    # 토큰 사용량 팝업(한도 뷰) — /usage 실측 한도 상세(세션 5h·주 전체·주 Sonnet
-    # 막대+% 사용+리셋), 현재 창 추정 Σ, 다음 리셋까지 블록-숫자 카운트다운을 한 탭으로
-    # 통합(2026-06-17, 옛 별도 usage-view 팝업을 흡수). initial_mode=limit.
-    from pytmuxlib.claude import screens
-    recs, usage = _tklog_data()
-    app.push_screen(screens.TokenLogScreen(
-        recs, usage=usage, initial_mode="limit"))
-    await pilot.pause(0.5)
-
-
-async def token_log_session(app, pilot):
-    # 토큰 사용량 팝업(세션 뷰) — [p] 로 기간→세션 전환. 행=Claude 세션별 합(대표
-    # 탭:패널 라벨)+타임스탬프+토큰. 닫히고 재사용되는 패널 id 대신 안정적 세션 id 로
-    # 묶는다(설계 §8). 활성 세션 행은 모델 팔레트 색으로 강조.
-    from pytmuxlib.claude import screens
-    recs, usage = _tklog_data()
-    app.push_screen(screens.TokenLogScreen(recs, usage=usage))
-    await pilot.pause(0.3)
-    await pilot.press("p")          # 기간 → 세션 뷰
-    await pilot.pause(0.5)
+# (토큰 사용량 팝업 컷 넷 — 24-token-log · 37-token-log-hour · 38-token-log-limit ·
+#  42-token-log-session — 과 그 데모 자료는 pytmux-884(토큰 은퇴 B5)에서 그 팝업과 함께 걷었다.)
 
 
 async def remote_control(app, pilot):
@@ -989,18 +856,7 @@ async def namesync(app, pilot):
     await pilot.pause(0.5)
 
 
-async def usage_panel(app, pilot):
-    # 사용량 한도 조회(/usage) — 그림자 세션이 가져온 세션 5h·주 전체·주 Sonnet 한도를
-    # 막대 그래프 전용 화면(open_usage_panel)으로 띄운다. 예시 한도 값을 주입.
-    _wk = _week_reset(_demo_now())      # 리셋 날짜도 굽는 날 기준(고정일이면 같이 낡는다)
-    app.status.usage_limits = {
-        "session": {"pct": 38, "reset": _session_reset(_demo_now())},
-        "week_all": {"pct": 61, "reset": _wk},
-        "week_sonnet": {"pct": 12, "reset": _wk},
-        "account": "default",
-    }
-    app.open_usage_panel()
-    await pilot.pause(0.5)
+# (29-usage-panel 컷은 pytmux-884 에서 한도 팝업과 함께 걷었다.)
 
 
 # 진짜 Claude Code 한 세션에서 캡처하는 §11 컷 묶음(라이브 — 실제 API 호출).
@@ -1098,11 +954,6 @@ SCENES = [
     ("19-confirm-tab-last", "마지막 탭 닫기 — pytmux 종료 경고 팝업", confirm_tab_last),
     ("21-restart-check", "restart-check 드라이런 — 작업보존 재시작 안전점검", restart_check),
     ("26-restart-confirm", "재시작 확인 — 드라이런 FAIL 시 '그래도 재시작?'(기본 취소)", restart_confirm),
-    ("24-token-log", "토큰 사용량 팝업(일별) — 노트북 탭+요약줄+기간:토큰 표", token_log),
-    ("42-token-log-session", "토큰 팝업(세션) — Claude 세션별 합·탭:패널·타임스탬프", token_log_session),
-    ("37-token-log-hour", "토큰 팝업(시간) — 시각별 5h 한도 계단식 막대 + 1w% 열", token_log_hour),
-    ("38-token-log-limit", "토큰 팝업(한도) — /usage 막대·창Σ·리셋 카운트다운 통합 탭",
-     token_log_limit, (90, 34)),    # 모델/컨텍스트+막대+창Σ 아래 블록 카운트다운 시계까지 다 보이게 높게
     ("25-remote-control", "원격 제어 팝업 — [r] 로 /rc 토글", remote_control),
     ("27-ncd", "디렉토리 트리(ncd) — 루트→cwd 펼침·시안 선택 막대·찾기 안내줄", ncd),
     ("43-mdir", "mdir 파일 관리자 — 검정 바탕 다열 리스트·확장자색·집계/정보줄", mdir_main),
@@ -1110,7 +961,6 @@ SCENES = [
     ("45-mdir-archive", "mdir 압축 내부 보기 — Archive 경로줄·계층 탐색(읽기전용)", mdir_archive),
     ("46-mdir-tree", "mdir F10=ncd 트리 연동 — 선택 디렉토리로 mdir 이동", mdir_tree),
     ("47-namesync", "이름 동기화 규칙(:namesync) — 디렉토리→이름 규칙 목록", namesync),
-    ("29-usage-panel", "사용 한도(/usage) — 세션 5h·주 전체·주 Sonnet 막대 그래프", usage_panel),
     ("31-prompt-history", "프롬프트 히스토리 팝업(prompt-history) — 시간순·미리보기 행수", prompt_history),
     ("39-claude-resume", "Claude 세션 리줌 피커(claude-resume) — 시각·프로젝트·AI 제목 3열", claude_resume),
     ("32-p4changes", "submitted CL 목록(p4changes) — 풀스크린·CL/시각/사용자/설명", p4_changes),

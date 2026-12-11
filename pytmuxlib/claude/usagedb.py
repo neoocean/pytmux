@@ -690,8 +690,8 @@ HOST_ABBREV = 8
 def host_label(labels, host_id) -> str:
     """표시용 머신 이름 — 라벨이 있으면 그것, 없으면 **지어내지 않고** 축약 id.
 
-    ⛔ 세 표시층(정본 `_host_rows` · `usagehead.host_text` · 서버 `_machine_rows`)이 전부
-    이 한 함수를 지난다 — 종전에는 셋이 `h[:12]`·`h[:8]`·전문으로 **세 가지로** 찍었다
+    ⛔ 표시층이 전부 이 한 함수를 지난다(옛 셋 — 정본 `_host_rows` · `usagehead.host_text` ·
+    서버 `_machine_rows` — 은 pytmux-884 에서 토큰 팝업과 함께 걷었다) — 종전에는 셋이 `h[:12]`·`h[:8]`·전문으로 **세 가지로** 찍었다
     (pytmux-517 실측). 로컬(`LOCAL_HOST`)은 호출부가 먼저 가른다(「이 머신」은 로케일 말이다).
     """
     h = str(host_id or "")

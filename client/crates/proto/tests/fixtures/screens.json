@@ -32,8 +32,7 @@
       "pytmuxlib/mdir/__init__.py"
     ],
     "table": [
-      "pytmuxlib/claude/namesync/screenspec.py",
-      "pytmuxlib/claude/screenspec.py"
+      "pytmuxlib/claude/namesync/screenspec.py"
     ],
     "text": [
       "pytmuxlib/claude/screenspec.py",

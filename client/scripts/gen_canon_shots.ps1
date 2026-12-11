@@ -114,13 +114,12 @@ $scenes = [ordered]@{
   "scrollback"  = @("^b{[}")
 
   # ── Claude Code 를 **패널 안에서 실제로 돌리는** 장면들 ────────────────────────
-  # 사용자 요청 2026-07-31. 정본의 Claude 계열 화면(토큰 로그·사용 한도·프롬프트 이력)은
+  # 사용자 요청 2026-07-31. 정본의 Claude 계열 화면(프롬프트 이력)은
   # 살아 있는 claude 세션이 있어야 재료가 생긴다 — 그래서 진짜로 띄운다.
   # `~N` 대기가 넉넉한 이유: claude 부팅이 이 상자에서 10초 안팎이고, 응답은 더 걸린다.
   "claude"        = @("~25")   # 패널 셸이 이미 claude 다(-PaneShell)
   "claude-answer" = @("^b:", "send-keys claude Enter{ENTER}", "~25", "^b:", "send-keys hi Enter{ENTER}", "~40")
-  "token-log"     = @("^b:", "send-keys claude Enter{ENTER}", "~25", "^b:", "send-keys hi Enter{ENTER}", "~40", "^b:", "token-log{ENTER}", "~3")
-  "usage-panel"   = @("^b:", "send-keys claude Enter{ENTER}", "~25", "^b:", "usage-panel{ENTER}", "~8")
+  # (토큰 로그·사용 한도 장면은 pytmux-884 에서 그 화면과 함께 걷었다.)
   "prompt-history"= @("^b:", "send-keys claude Enter{ENTER}", "~25", "^b:", "send-keys hi Enter{ENTER}", "~40", "^b:", "prompt-history{ENTER}", "~3")
 
   # ── 플러그인 화면(정본에만 있는 것들) ─────────────────────────────────────────

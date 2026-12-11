@@ -16,9 +16,9 @@ from pytmuxlib import clientfeatures, featurecalls_io, featurecalls_life
 from pytmuxlib.serverremote import _REMOTE_RELAY_ACTIONS
 
 # claude-code 가 코어에 노출하는 명령(도구 표에 있어야 한다 — 헛검증 방지 전제).
+# (`claude-token-log`·`usage-panel`·`model` 은 pytmux-884 에서 은퇴했다.)
 _CLAUDE_CMDS = {
-    "claude-token-log", "claude-usage",
-    "usage-panel", "claude-token-account", "prompt-clear", "model",
+    "claude-usage", "claude-token-account", "prompt-clear",
     "auto-doc-clear", "auto-compact", "claude-auto-yes",
 }
 
@@ -34,7 +34,7 @@ def _sanity_claude_present():
 async def test_contract_sanity_claude_present_when_loaded():
     """전제: 플러그인이 있을 때 Claude 명령이 노출돼 있어야(헛검증 방지)."""
     present = _sanity_claude_present()
-    assert "model" in present and "claude-auto-yes" in present, \
+    assert "claude-usage" in present and "claude-auto-yes" in present, \
         "claude-code 플러그인이 로드되지 않음 — 계약 테스트 전제 실패"
 
 
@@ -43,8 +43,9 @@ async def test_new_hooks_present_when_loaded():
     relay_actions(3종)·client_tab_glyph(상태 아이콘)·settings('Claude' 카테고리+4항목)."""
     # 릴레이 액션은 `serverremote._REMOTE_RELAY_ACTIONS` 정적 집합이다(pytmux-809 S10 —
     # 종전 `reg.relay_actions()` 합집합), 탭 글리프는 `clientfeatures.tab_glyph`(S12).
-    assert {"set_prompt_clear",
-            "request_token_log"} <= _REMOTE_RELAY_ACTIONS
+    assert {"set_prompt_clear", "jump_prompt"} <= _REMOTE_RELAY_ACTIONS
+    # 원격 토큰 팝업 조회는 그 팝업과 함께 걷었다(pytmux-884).
+    assert "request_token_log" not in _REMOTE_RELAY_ACTIONS
     # 걷은 자동재개(pytmux-526)의 토글은 원격으로도 안 간다.
     assert "set_autoresume" not in _REMOTE_RELAY_ACTIONS
     assert clientfeatures.tab_glyph(None, {"claude": "busy"}) == "◐"
@@ -54,8 +55,9 @@ async def test_new_hooks_present_when_loaded():
     from pytmuxlib import clientutil as cu
     assert "Claude" in cu.TOOL_SETTINGS_CATS
     # pytmux-882: 옛 «Claude 설정…» 링크 대신 그 팝업에서 남은 셋이 제 줄로 선다.
+    # pytmux-884: 링크 줄 `model`·`claude-token-log` 는 그 화면과 함께 걷었다.
     assert {d["key"] for d in cu.TOOL_SETTINGS} == {
-        "claude-auto-yes", "claude-auto-redraw", "prompt-clear", "model", "claude-token-log"}
+        "claude-auto-yes", "claude-auto-redraw", "prompt-clear"}
 
 
 async def test_cli_toggle_goes_to_the_feature_hook():
@@ -79,51 +81,6 @@ async def test_cli_toggle_goes_to_the_feature_hook():
         assert "token-debug" not in srv._ONOFF_CONTROLS
     finally:
         await teardown(srv, task, sock)
-
-
-async def test_token_log_request_handled_by_plugin_hook():
-    """T1(토큰 모듈화): `request_token_log` 가 코어 serverio 의 elif 분기가 아니라
-    claude 기능의 `handle_server_request`(`featurecalls_io.claude_request`)로 처리된다 —
-    serverio 가 더는 usagedb 를 import 하지 않게(탈토큰) 옮긴 뒤의 회귀."""
-    import os
-    import tempfile
-
-    import pytmuxlib.serverio as serverio
-    from pytmuxlib import usagedb, usagelog
-
-    # 코어 serverio 가 모듈 전역에 usagedb 를 더는 두지 않는다(탈토큰).
-    assert not hasattr(serverio, "usagedb"), "serverio 가 아직 usagedb 를 import 함"
-
-    fd, path = tempfile.mkstemp(suffix=".db")
-    os.close(fd)
-    conn = None
-    try:
-        conn = usagedb.connect(path)
-        usagedb.insert(conn, usagelog.make_record(
-            ts=1.0, tab=0, pane=1, session=1, account="me@x", tokens=1234))
-
-        class _FakeServer:
-            def _tokens_db_conn(self):
-                return conn
-
-        resp = featurecalls_io.claude_request(
-            _FakeServer(), None, "request_token_log", {"limit": 10})
-        assert resp and resp["t"] == "token_log", "토큰 로그 회신이 없음"
-        assert resp["total_all"] == 1234, resp
-        assert resp["records"] and resp["records"][0]["tokens"] == 1234
-        # 계정별 합(accounts_total)은 머신-로컬 표시로 전환돼 페이로드에서 제거됨(2026-06-19).
-        assert "accounts_total" not in resp, resp
-        # 시각 집계(hourly)를 함께 싣는다 — 팝업 트리의 시각 행이 최근 N 건 raw 창에
-        # 갇히지 않게(제보 2026-07-27). 여기선 usage_xc 가 비어 스크랩판이 응답한다.
-        assert resp.get("hourly"), resp.keys()
-        assert resp["hourly"][0]["tokens"] == 1234
-        assert len(resp["hourly"][0]["hour"]) == 16, resp["hourly"]   # 'YYYY-MM-DD HH:00'
-    finally:
-        # Windows: 열린 SQLite 연결이 파일을 잡고 있으면 unlink 가 WinError 32 로
-        # 실패한다(POSIX 는 열린 파일도 unlink 가능). 연결을 먼저 닫는다.
-        if conn is not None:
-            conn.close()
-        os.unlink(path)
 
 
 async def test_core_no_longer_imports_token_db_backend():

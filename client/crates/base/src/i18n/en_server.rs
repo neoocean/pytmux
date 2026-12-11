@@ -229,6 +229,8 @@ pub static EN: &[(&str, &str)] = &[
     // pytmux-880 — 수동 갱신은 OAuth 사용량 API 를 부른다 · 은퇴한 명령의 안내(`ccmsg.retired_usage`).
     ("사용량을 다시 부릅니다… (OAuth 사용량 API)", "Refreshing usage… (OAuth usage API)"),
     ("이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.", "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge."),
+    // pytmux-884 — 모델 고르개 은퇴 안내(`ccmsg.retired_model`).
+    ("이 기능은 은퇴했습니다. 모델은 Claude Code 의 /model 로 바꿉니다.", "This feature has been retired. Change the model with Claude Code's /model."),
     ("삭제 {n}건", "Deleted {n}"),
     ("삭제 {n}건 · 실패 {f}건", "Deleted {n} · {f} failed"),
     ("새 디렉터리 {n}건", "Created {n}"),

@@ -70,7 +70,6 @@
     "request_p4_describe": "handled",
     "request_redraw": "handled",
     "request_restart_check": "handled",
-    "request_token_log": "handled",
     "request_tree": "handled",
     "request_version": "handled",
     "resize": "full",
@@ -351,9 +350,6 @@
       "scope"
     ],
     "request_restart_check": [],
-    "request_token_log": [
-      "limit"
-    ],
     "request_tree": [],
     "request_version": [],
     "resize": [

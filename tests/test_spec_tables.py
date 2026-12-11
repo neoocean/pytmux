@@ -60,25 +60,18 @@ async def test_notice_levels_canon_equals_spec():
         assert r["auto_close_ms"] == int(round(lv["secs"] * 1000))
 
 
-async def test_pct_levels_canon_equals_spec():
-    """정본 `usagehead` 의 눈금·어휘가 스펙과 같고, `pct_level` 이 **실제로** 그 눈금대로 판정한다.
+async def test_pct_levels_fixture_equals_spec():
+    """GUI 픽스처 `pct_levels.json` 이 스펙과 같다(생성기는 스펙만 읽는다).
 
-    생성기(`gen_pct_levels.py`)는 이제 스펙만 읽으므로 «함수가 선언과 다른 이름을 낸다» 를
-    잡던 AST 가드가 여기로 옮겨 왔다 — 소스를 걷지 않고 함수를 돌려 잰다.
+    종전에는 정본 `usagehead` 의 눈금·`pct_level` 판정까지 스펙과 견줬다 — 그 모듈은
+    pytmux-884(토큰 은퇴 B5)에서 토큰 팝업과 함께 걷었다. 정본에 그 판정을 쓰는 자리가 더는
+    없어 이 어휘는 **GUI 의 것**으로 남고(사용량 배지·표 막대의 등급), 여기서는 스펙의 모양과
+    픽스처 신선도만 잰다.
     """
-    from pytmuxlib.claude import usagehead as uh
     doc = _spec("pct_levels.json")
     levels, warn, crit = doc["levels"], doc["warn_at"], doc["crit_at"]
-    assert uh.PCT_LEVELS == tuple(levels) and len(levels) == 3
-    assert (uh.PCT_WARN, uh.PCT_CRIT) == (warn, crit)
-    # 함수가 내는 이름 전부 == 스펙 어휘(빈 문자열 = 값 없음 · 등급 아님).
-    seen = {uh.pct_level(x / 2) for x in range(0, 2 * 150 + 1)}
-    assert seen == set(levels), seen
-    # 눈금 경계: 낮은 것부터의 차례 그대로 넘어간다.
-    lo, mid, hi = levels
-    assert uh.pct_level(warn - 0.01) == lo and uh.pct_level(warn) == mid
-    assert uh.pct_level(crit - 0.01) == mid and uh.pct_level(crit) == hi
-    assert uh.pct_level(None) == "" and uh.pct_level("x") == ""
+    assert len(levels) == 3 and len(set(levels)) == 3, levels
+    assert 0 < warn < crit, (warn, crit)
     fx = _fx("pct_levels.json")
     assert fx == {"levels": levels, "warn_at": warn, "crit_at": crit}
 
@@ -92,7 +85,6 @@ async def test_row_tags_canon_equals_spec():
     from pytmuxlib.mdir import rowtag
     from pytmuxlib.mdir import screen as mdir
     from pytmuxlib.ncd import screen as ncd
-    from pytmuxlib.claude import screens as cc
     doc = _spec("row_tags.json")
     tags, rich_names = doc["tags"], doc["rich_names"]
 
@@ -101,8 +93,9 @@ async def test_row_tags_canon_equals_spec():
 
     got = {t: hx(st) for t, st in mdir._TAG_STYLES.items()}
     got["cwd"] = hx(ncd._CWD)
-    assert cc._ACTIVE_SESSION_COLOR == rich_names["active"]
-    got["active"] = Color.parse(cc._ACTIVE_SESSION_COLOR).get_truecolor().hex
+    # «활성 세션» 색은 정본 토큰 팝업의 세션 탭이 칠하던 색이다 — 그 팝업은 pytmux-884 에서
+    # 걷었고 GUI 표 어휘로만 남는다. 명세의 rich 이름이 그 hex 로 풀리는지만 잰다.
+    got["active"] = Color.parse(rich_names["active"]).get_truecolor().hex
     assert got == tags, {k: (got.get(k), tags.get(k)) for k in set(got) | set(tags)
                          if got.get(k) != tags.get(k)}
     # 서버가 싣는 판정 어휘(rowtag.TAGS · ncd 의 cwd 포함) 전부에 명세가 색을 갖는다.

@@ -34,7 +34,7 @@ from .clientutil import (COMMAND_FREETEXT, COMMAND_NOARG, COMMAND_OPTIONS,
                          SETTINGS, SETTINGS_CATS,
                          ALL_COMMANDS, ALL_COMMAND_OPTIONS, ALL_PANE_SCOPED_CMDS,
                          TOOL_MENU_ITEMS, tool_option_current,
-                         _char_cells, bar, format_option_row, has_hangul,
+                         _char_cells, format_option_row, has_hangul,
                          hangul_to_qwerty, norm_sep, theme_color)
 
 
@@ -567,7 +567,7 @@ class SettingsScreen(ModalScreen):
         self._cats = []
         self._cat_first = {}
         # 플러그인 기여 설정(delete-to-disable): claude-code 가 'Claude' 카테고리와
-        # 설정 줄·model/token-log 링크를 settings() 훅으로 준다. 코어
+        # 설정 줄을 settings() 훅으로 준다(model/token-log 링크는 pytmux-884 에서 걷었다). 코어
         # SETTINGS 뒤에 항목을, SETTINGS_CATS 의 '키' 앞에 카테고리를 병합한다.
         p_descs, p_cats = plugin_settings or ([], [])
         all_settings = list(SETTINGS) + list(p_descs)
@@ -1924,13 +1924,8 @@ class InfoTabsScreen(ModalScreen):
         self.dismiss(None)
 
 
-# /usage 한도 줄(`usage_bar_lines`)과 그 빈 트랙 글자는 **UI 무의존 모듈**로 옮겼다
-# (`usagebar.py` — 2026-08-02f). 이 모듈은 최상단에서 textual/rich 를 읽으므로 서버가
-# 같은 줄을 못 만들고, 그러면 한도 오버레이가 클라 전용으로 묶인다(Tier B 셀 기여).
-# 소비자가 여덟 곳이라 경로를 다 갈지 않고 여기서 종전 이름으로 다시 내보낸다.
-from .usagebar import (  # noqa: F401,E402  (재수출 — 종전 이름 보존)
-    _USAGE_EMPTY_TRACK, usage_bar_lines,
-)
+# (/usage 한도 줄 `usage_bar_lines` 의 재수출은 pytmux-884 에서 걷었다 — 그 줄을 그리던
+#  토큰 팝업 `[한도]` 탭·GUI 한도 판과 함께 `usagebar.py` 를 지웠다.)
 
 
 class PromptScreen(ModalScreen):

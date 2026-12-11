@@ -24,10 +24,8 @@ i18n.register({
         "claude.limit_week_only": "{wk}%/주 사용",
         "claude.limit_unknown": "?%/5h 사용",
         # M17 경고 배지(상태줄 ⚠) — 서버가 보낸 kind 로 클라가 로케일별 렌더.
-        # ⚠ `warn_repeat_badge` 는 상태줄에서는 더 안 쓴다(반복 루프 경고는 pytmux-882 ·
-        #   토큰 은퇴 B3 에서 걷었다). 남은 소비자는 경고 이력 트리(`warntree`)가 **옛 이력**
-        #   줄을 그리는 자리다 — 그 화면은 B5 가 걷는다.
-        "claude.warn_repeat_badge": "⚠ 동일 결과 {n}회 반복 — 루프 의심",
+        # (반복 루프 배지 `warn_repeat_badge` 는 pytmux-882 에서 상태줄을 떠났고, 마지막 소비자인
+        #  경고 이력 트리는 pytmux-884 에서 걷었다.)
         "claude.warn_fmt_badge": "⚠ Claude 포맷 미인식 — 추적 중단(버전 업데이트?)",
     },
     "en": {
@@ -36,7 +34,6 @@ i18n.register({
         "claude.limit_week_sonnet": "{pct}%/wk(Sonnet)",
         "claude.limit_week_only": "{wk}%/wk used",
         "claude.limit_unknown": "?%/5h used",
-        "claude.warn_repeat_badge": "⚠ Same output repeated {n}× — loop suspected",
         "claude.warn_fmt_badge":
             "⚠ Claude format unrecognized — tracking paused (version update?)",
     },
@@ -227,7 +224,7 @@ def render_segs(status, segs, w, w0=None, viewing_remote=False):
         # 좌하단 표기(사용자 요청 2026-06-11): 하이라이트 패널의 계정 기준으로 ①현재
         # 패널 세션의 컨텍스트 비율% ②5시간 리밋까지 남은 비율%만 보인다. **토큰 수치는
         # 직접 표시하지 않는다**(누계 ~Σ 제거). 기록(계정·시간·토큰 단위)은 서버측
-        # _log_tokens 가 그대로 유지 — 이건 표시만 바꾼 것이고 클릭하면 토큰 로그가 열린다.
+        # _log_tokens 가 그대로 유지 — 이건 표시만 바꾼 것이다(누르면 사용량을 다시 부른다 · pytmux-884).
         usage_parts = []
         # ① 컨텍스트 비율%: claude_usage 가 'ctx…' 일 때만(토큰 폴백 'Xk tok' 은
         #    토큰 수치라 표시 안 함). best-effort 라 없으면 생략.
@@ -237,7 +234,7 @@ def render_segs(status, segs, w, w0=None, viewing_remote=False):
             usage_parts.append(_rule["ctx"]["text"])
         # ② 5시간 리밋 **사용률**%(실측만 — 지어내지 않음; 분모 근사 폐기로 이 값은
         #    항상 /usage 실측). 2026-06-12 사용자 결정: 잔여("N%/5h 남음")가 아니라
-        #    사용률로 — 토큰 팝업/usage-panel 막대("N% 사용")·Claude /usage 원문
+        #    사용률로 — 옛 토큰 팝업/usage-panel 막대("N% 사용")·Claude /usage 원문
         #    ("N% used")과 같은 방향·같은 숫자가 모든 표면에 보이게 통일한다(잔여
         #    표기와 섞이면 같은 실측이 다른 값처럼 읽혔다 — 제보 2회).
         #    활성 모델이 Sonnet 이면 서버가 5h(통합) 대신 주간 Sonnet only % 를
@@ -260,29 +257,36 @@ def render_segs(status, segs, w, w0=None, viewing_remote=False):
         hi = Style(color="black", bgcolor=tc("warning"), bold=True)
         fb = status.focus_btn
         ux0 = acc   # P6: 들어오는 누적폭(=이 시점 segs 전수합산) 재사용
-        # 모델 배지(첫 upart)와 나머지(사용량·Σ)를 **분리 세그먼트**로 그려, 각각
-        # 클릭존·esc 포커스 강조가 가능하게 한다(요청). 모델 클릭=모델 팝업,
-        # 나머지 클릭=토큰 로그.
+        # 모델 배지(첫 upart)와 나머지(컨텍스트·사용량)를 **분리 세그먼트**로 그린다 —
+        # 나머지만 클릭존·esc 포커스 강조를 받는다(pytmux-884).
         has_model = uparts[0] == status.claude_model
         rest = uparts[1:] if has_model else uparts
         segs.append(Segment(" ", sec))
         x = ux0 + 1
+        # ⛔ 모델 글은 **누르는 자리가 아니다**(pytmux-884 · 시나리오 §13 Q3) — 열던 모델·컨텍스트
+        #   고르개를 걷었다. 그래서 사용량 클릭존은 모델 글 **뒤에서** 시작한다(종전에는 블록
+        #   전체가 `_usage_zone` 이고 모델 글만 `_model_zone` 이 먼저 가로챘다 — 그 가로채기가
+        #   없어지면 모델 글을 눌러도 사용량이 갱신된다). GUI 의 모델 칩도 `do` 가 없다.
+        uz0 = None
         if has_model:
             mw = sum(_char_cells(c) for c in uparts[0])
-            status._model_zone = (x, x + mw)
-            segs.append(Segment(uparts[0], hi if fb == "model" else sec))
+            segs.append(Segment(uparts[0], sec))
             x += mw
             if rest:
                 segs.append(Segment(" · ", sec))
                 x += 3
         if rest:
+            uz0 = x
             rtext = " · ".join(rest)
             rw = sum(_char_cells(c) for c in rtext)
             segs.append(Segment(rtext, hi if fb == "usage" else sec))
             x += rw
         segs.append(Segment(" ", sec))
         x += 1
-        status._usage_zone = (ux0, x)
+        # 사용량(+컨텍스트) 글 = 누르면 OAuth 사용량 API 를 지금 다시 부른다(§13 Q2 ·
+        # `statusbadges.REFRESH`). 뒤 공백 한 칸까지 덮는다(종전 폭 규칙 그대로).
+        if uz0 is not None:
+            status._usage_zone = (uz0, x)
         acc = x   # P6: uparts 블록이 append 한 폭만큼 누적 전진(x 가 정확히 추적)
     # M17(T7): 표시 경고 배지(grade0 — 알림만, 개입 없음). 아이콘은 warn 문자열이 직접
     # 포함한다(⚠ …).
@@ -300,8 +304,7 @@ def render_segs(status, segs, w, w0=None, viewing_remote=False):
         segs.append(Segment(_wt,
                             Style(color="white", bgcolor=tc("error"),
                                   bold=True)))
-        # 경고 배지 클릭존(요청): 클릭/터치 시 상황 설명 + 할일 팝업을 연다
-        # (종류별 안내).
-        status._warn_zone = (acc, acc + _cw(_wt))
+        # (경고 배지 클릭존 `_warn_zone` 은 pytmux-884 에서 걷었다 — 누르면 열던 토큰 팝업의
+        #  경고 탭(§13 Q4)이 없다. GUI 의 경고 칩도 `do` 가 없다 — 두 클라가 그리기만 한다.)
         acc += _cw(_wt)
     return acc   # P6: 새 누적 셀폭(코어가 NEST/윈도우 이어붙일 기준)

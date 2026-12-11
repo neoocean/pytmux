@@ -139,10 +139,13 @@ def test_the_english_locale_is_actually_reachable():
 #
 # 이 칸은 오래 비어 있었고 그 이유가 적혀 있었다: *"`do` 를 실어 두면 선언은 있고 배선이
 # 없는 칸이 하나 더 생긴다."* 한도 판(`usage-panel`)이 Tier C 화면을 내면서 조건이 섰다.
+# pytmux-884(토큰 은퇴 B5): 그 판과 토큰 팝업·모델 고르개를 걷었다 — 사용량·컨텍스트 배지는
+# 이제 **동작**(`claude-usage` → OAuth 사용량 API 를 지금 다시 부른다 · §13 Q2)을 싣고, 모델·경고
+# 배지는 아무것도 안 싣는다(§13 Q3 · Q4).
 
 
-def test_only_the_badge_with_a_screen_is_clickable():
-    """`do` 는 **그 화면이 실제로 있는 표식에만** 실린다.
+def test_only_the_badge_with_somewhere_to_go_is_clickable():
+    """`do` 는 **누르면 실제로 무언가 일어나는 표식에만** 실린다.
 
     넓게 실으면 눌리는 것처럼 보이고 아무 일도 안 나는 칸이 생긴다 — 종전에 이 칸을
     통째로 비워 둔 바로 그 이유다."""
@@ -150,19 +153,18 @@ def test_only_the_badge_with_a_screen_is_clickable():
                          "tok5h_pct": 12,
                          "claude_warn": "⚠ x"})
     opens = {b["kind"]: b.get("do") for b in got}
-    # ★ 목적지는 **정본 클릭과 같은 판**이다(pytmux-617·604): 사용량 배지 = 기간 트리
-    #   (`open_token_log("hour")`) · 모델 배지 = 한도 탭(`open_model_config`).
-    assert opens["usage"] == "claude-token-log", opens
-    assert opens["model"] == "usage-panel", opens
-    # 정본 하단 동선(`_status_buttons`)에 드는 배지만 `nav` 다 — 경고 배지는 아니다.
+    # ★ 목적지는 **정본 클릭과 같은 일**이다(pytmux-884 · 604): 사용량 배지 = 사용량 다시
+    #   부르기(정본 `refresh_claude_usage` = `:claude-usage`). 모델·경고 배지는 누르는 자리가 아니다.
+    assert opens["usage"] == "claude-usage", opens
+    # 정본 하단 동선(`_status_buttons`)에 드는 배지만 `nav` 다 — 모델·경고 배지는 아니다.
     navs = {b["kind"] for b in got if b.get("nav")}
-    assert navs == {"model", "usage"}, navs
-    for kind in ("warn",):
-        assert opens[kind] is None, f"{kind} 에 화면이 없는데 누를 자리를 만들었다: {opens}"
+    assert navs == {"usage"}, navs
+    for kind in ("model", "warn"):
+        assert opens[kind] is None, f"{kind} 에 갈 곳이 없는데 누를 자리를 만들었다: {opens}"
 
 
-def test_the_name_it_carries_is_one_the_plugin_actually_opens():
-    """실어 보내는 이름이 **그 플러그인이 여는 이름**이라야 한다.
+def test_the_name_it_carries_is_one_the_plugin_actually_runs():
+    """실어 보내는 이름이 **그 기능이 실제로 도는 이름**이라야 한다.
 
     한 글자만 달라도 눌러도 아무 일이 안 난다(그리고 그건 조용하다) — 죽은 명령
     (pytmux-35)이 정확히 그 부류다. 그래서 표를 눈으로 옮기지 않고 **양쪽에 물어** 맞춘다.
@@ -171,75 +173,16 @@ def test_the_name_it_carries_is_one_the_plugin_actually_opens():
     plug = importlib.import_module("pytmuxlib.claude")
     got = _mod().badges({"claude_active": True, "tok5h_pct": 12})
     name = next(b["do"] for b in got if b["kind"] == "usage")
-    spec = importlib.import_module("pytmuxlib.claude").screenspec
-    assert name in spec.TOKEN_LOG, (name, spec.TOKEN_LOG)
-    # 모델 배지도 같은 관문을 지난다 — 이름이 **그 플러그인이 여는 이름**이라야 한다.
-    got_model = _mod().badges({"claude_active": True, "claude_model": "opus-5"})
-    mname = next(b["do"] for b in got_model if b["kind"] == "model")
-    assert mname in plug._USAGE_PANEL, (mname, plug._USAGE_PANEL)
+    # 그 이름은 명령 표가 **서버 액션**으로 옮기는 이름이다(`refresh_usage`) — 서버의
+    # `plugin_cmd`·`plugin_open` 이 같은 표로 푼다(pytmux-884 · 배포된 GUI 이진은 `plugin_open`).
+    assert plug.plugin_command_action(name, []) == ("refresh_usage", {}), name
+    from pytmuxlib.servercmd import _CMD_TABLE
+    assert "refresh_usage" in _CMD_TABLE
     # 정본의 명령 갈래도 같은 이름을 받는다(팔레트에서 되는 것이 여기서도 돼야 한다).
     # (무인자 표는 도구 표 `TOOL_NOARG` 다 — pytmux-807 S08.)
     from pytmuxlib.tooltable import TOOL_NOARG
     assert name in TOOL_NOARG, name
 
-
-def test_the_usage_panel_hands_out_a_screen_spec():
-    """Tier C — 서버가 한도 판을 **자료로** 낸다(정본 `_open_usage_panel` 과 같은 함수)."""
-    import importlib
-    plug = importlib.import_module("pytmuxlib.claude")
-
-    class _Srv:
-        _usage = {"session": {"pct": 42, "reset": "3:00 PM (Asia/Seoul)"},
-                  "week_all": {"pct": 7, "reset": "Mon"}}
-        _usage_ts = None
-
-    spec = plug.plugin_screen(_Srv(), None, {"do": "open", "name": "usage-panel"})
-    # ★ 2026-08-24(pytmux-371 ④): `text`(글자 막대 76칸) → **자료**(줄 + 천분율 막대).
-    #   글자 막대를 실으면 받는 클라가 «텍스트 기반 인터페이스»를 그리게 된다 —
-    #   사용자 지시가 금한 그것이고, 76칸은 그 창과 무관한 남의 숫자다.
-    assert spec["kind"] == "table" and spec["id"] == "claude-usage-panel", spec
-    assert spec["note"] == "", "값이 있는데 '데이터 없음'을 적었다"
-    # 제보가 든 세 값이 그대로 있나 — 한도 이름 · 사용 비율 · 리셋 시각.
-    by_label = {r["label"]: r for r in spec["rows"]}
-    row = by_label.get("세션 5h") or next(iter(spec["rows"]))
-    assert any("42%" in c for c in row["cols"]), row
-    assert any("3:00 PM" in c for c in row["cols"]), row
-    # 막대는 **천분율 정수**이고 글자가 아니다(뷰가 면으로 그린다).
-    assert row["bar"] == 420, row
-    joined = "".join(str(r) for r in spec["rows"]) + spec["text"]
-    for glyph in ("█", "░", "▉"):
-        assert glyph not in joined, f"서버가 막대를 글자로 그렸다: {glyph}"
-    # 계정·신선도처럼 비율이 없는 줄은 **막대 없이** 온다(있으면 0% 막대로 오독된다).
-    #
-    # ⚠ **고르개 줄은 그 규칙 밖**이다(pytmux-130 · 정본 `[한도]` 탭의 행0·행1 =
-    #   모델·컨텍스트). 그 줄에는 칸이 있고 막대가 없지만 0% 로 오독될 자리가 아니다 —
-    #   자기가 무엇인지를 `w` 로 말하고, 그리는 쪽은 그 이름을 보고 `◀ ▶` 를 그린다.
-    assert all("bar" in r or r["cols"] == [] or r.get("w") == "choose"
-               for r in spec["rows"]), spec["rows"]
-    # 그 두 줄이 **맨 앞**이라는 것은 test_screen_specs 이 따로 잰다(정본의 행0·행1).
-    assert [r.get("w") for r in spec["rows"][:2]] == ["choose", "choose"], spec["rows"][:2]
-    # 내 이름이 아니면 안 받는다(첫 비-None 채택 규약).
-    assert plug.plugin_screen(_Srv(), None, {"do": "open", "name": "ncd"}) is None
-
-
-def test_no_limit_data_is_a_note_not_an_empty_panel():
-    """**빈 목록과 실패는 다르다** — 한도를 아직 못 재 왔으면 이유를 보인다."""
-    import importlib
-    plug = importlib.import_module("pytmuxlib.claude")
-
-    class _Srv:
-        _usage = None
-        _usage_ts = None
-
-    spec = plug.plugin_screen(_Srv(), None, {"do": "open", "name": "limits"})
-    assert spec["text"] == "", spec
-    assert spec["note"], "빈 판만 띄우면 사용자는 무엇이 잘못됐는지 모른다"
-
-
-# ---- 명령 표는 한 벌이다 (pytmux-35) ----------------------------------------
-#
-# 이름을 액션으로 옮기는 규칙이 정본 클라 안에만 있어서 네이티브 클라는 같은 명령을
-# 보낼 길이 없었다 — 그것이 죽은 줄 열여덟의 뿌리다. 표를 빼 두 소비자가 같이 쓴다.
 
 def _cmdmap():
     import importlib
@@ -314,20 +257,34 @@ def test_the_server_runs_the_same_command_the_canonical_sends():
 
 def test_a_screen_command_still_reaches_its_screen_through_the_new_path():
     """`plugin_cmd` 는 못 알아들으면 **화면 경로로 넘어간다** — 그래야 클라가 갈래를
-    안 정해도 된다(갈래를 클라가 들면 서버와 갈리고, 갈린 순간 조용히 죽는다)."""
+    안 정해도 된다(갈래를 클라가 들면 서버와 갈리고, 갈린 순간 조용히 죽는다).
+    (종전에는 한도 판 `usage-panel` 로 쟀다 — pytmux-884 에서 은퇴해 권한모드 판으로 옮겼다.)"""
     import importlib
     plug = importlib.import_module("pytmuxlib.claude")
-    # 한도 판은 명령 표에 없다(화면이다) → 훅은 None 을 돌려준다.
-    assert plug.plugin_command_action("usage-panel", []) is None
-    # 그리고 화면 경로에서는 스펙이 나온다.
+    # 권한모드 판은 명령 표에 없다(화면이다) → 훅은 None 을 돌려준다.
+    assert plug.plugin_command_action("claude-perm-mode", []) is None
 
-    class _Srv:
-        _usage = {"session": {"pct": 1, "reset": None}}
-        _usage_ts = None
+    class _Pane:
+        id = 1
+        _claude = "idle"
+        _claude_perm_mode = "default"
 
-    spec = plug.plugin_screen(_Srv(), None, {"do": "open", "name": "usage-panel"})
-    # 이 판은 2026-08-24 에 `text` → `table`(자료 + 천분율 막대)로 바뀌었다(pytmux-371 ④).
-    assert spec and spec["kind"] == "table", spec
+    class _Win:
+        active_pane = _Pane()
+
+        def panes(self):
+            return [self.active_pane]
+
+        def pane_by_id(self, pid):
+            return self.active_pane if pid == 1 else None
+
+    class _Sess:
+        active_window = _Win()
+        windows = [active_window]
+
+    spec = plug.plugin_screen(object(), _Sess(), {"do": "open", "name": "claude-perm-mode",
+                                                  "args": ["1"]})
+    assert spec and spec["id"] == "claude-perm-mode", spec
 
 
 async def test_the_new_command_actually_moves_server_state():
@@ -382,8 +339,9 @@ def test_the_context_badge_sits_between_the_model_and_the_limit():
          "tok5h_pct": 12}
     assert _texts(f) == [("model", "opus-5"), ("ctx", "ctx:42%"), ("usage", "12%/5h 사용")]
     ctx = [b for b in _mod().badges(f) if b["kind"] == "ctx"][0]
-    # 정본은 이 글을 한도 글과 한 클릭존(`_usage_zone`)으로 묶는다 — 누르면 같은 판(토큰 로그).
-    assert ctx.get("do") == "claude-token-log", ctx
+    # 정본은 이 글을 한도 글과 한 클릭존(`_usage_zone`)으로 묶는다 — 누르면 같은 일(사용량
+    # 다시 부르기 · pytmux-884 §13 Q2).
+    assert ctx.get("do") == "claude-usage", ctx
     # 정본 esc 하단 동선의 «사용량» 한 칸이 둘을 함께 덮는다 — 여기에 `nav` 를 또 실으면
     # GUI 동선에만 칸이 하나 는다.
     assert not ctx.get("nav"), ctx

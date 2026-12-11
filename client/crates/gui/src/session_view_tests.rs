@@ -12692,8 +12692,8 @@ fn status_with_plugin_badges() -> ServerMessage {
         "t": "status",
         "plugin_badges": [
             {"name": "rec", "text": " REC ", "theme": {"b": "error"}},
-            {"name": "claude-code", "kind": "usage", "text": "12%/5h 사용",
-             "theme": {"b": "secondary"}, "do": "usage-panel"}
+            {"name": "claude-code", "kind": "pending", "text": "판",
+             "theme": {"b": "secondary"}, "do": "claude-detail"}
         ]
     }))
     .unwrap()
@@ -12718,7 +12718,44 @@ fn clicking_a_plugin_badge_asks_the_server_for_the_screen_it_named() {
             _ => None,
         })
         .collect();
-    assert_eq!(asked, vec!["usage-panel".to_owned()], "표식이 실어 온 이름으로 안 물었다");
+    assert_eq!(asked, vec!["claude-detail".to_owned()], "표식이 실어 온 이름으로 안 물었다");
+}
+
+/// pytmux-884(시나리오 §13 Q2): 서버는 사용량 표식에 `do: "claude-usage"` 를 싣는다 — 우리 `:` 줄이
+/// 아는 이름이라 `chrome_click` 이 서버에 묻지 않고 `FeatureDo refresh_usage`(OAuth 사용량 API 를
+/// 지금 다시 부른다)로 돈다. 화면은 안 연다 — 종전 목적지(토큰 팝업)는 은퇴했다.
+#[test]
+fn clicking_the_usage_badge_refreshes_usage_instead_of_opening_a_screen() {
+    let (mut view, tx, sent) = harness();
+    let status: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "status",
+        "plugin_badges": [
+            {"name": "claude-code", "kind": "model", "text": "opus-5", "theme": {"b": "secondary"}},
+            {"name": "claude-code", "kind": "usage", "text": "12%/5h 사용",
+             "theme": {"b": "secondary"}, "do": "claude-usage", "nav": true}
+        ]
+    }))
+    .unwrap();
+    for msg in [layout_one_pane(), status] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    // 모델 칩은 `do` 가 없다 — 눌러도 아무것도 안 나간다(열던 고르개를 걷었다 · §13 Q3).
+    view.chrome_click(base::chrome::ClickTarget::ServerMark(0));
+    view.pump_headless();
+    assert!(sent.lock().unwrap().is_empty(), "모델 칩을 누르니 무언가 나갔다");
+    view.chrome_click(base::chrome::ClickTarget::ServerMark(1));
+    view.pump_headless();
+    let frames: Vec<serde_json::Value> =
+        sent.lock().unwrap().iter().map(|o| o.to_frame()).collect();
+    assert!(
+        frames.iter().any(|f| f["action"] == "refresh_usage"),
+        "사용량 칩이 사용량을 다시 안 불렀다: {frames:?}"
+    );
+    assert!(
+        !frames.iter().any(|f| f["action"] == "plugin_open"),
+        "사용량 칩이 화면을 열려 했다: {frames:?}"
+    );
 }
 
 #[test]
@@ -17732,9 +17769,9 @@ fn nav_fixture(view_tx: &std::sync::mpsc::Sender<LinkEvent>) {
         "t": "status",
         "plugin_badges": [
             {"name": "claude-code", "kind": "model", "text": "opus-5",
-             "theme": {"b": "secondary"}, "do": "usage-panel", "nav": true},
+             "theme": {"b": "secondary"}},
             {"name": "claude-code", "kind": "usage", "text": "12%/5h 사용",
-             "theme": {"b": "secondary"}, "do": "claude-token-log", "nav": true},
+             "theme": {"b": "secondary"}, "do": "claude-usage", "nav": true},
             {"name": "claude-code", "kind": "warn", "text": "⚠ 1:23", "theme": {"b": "error"}},
             {"name": "rec", "kind": "rec", "text": " REC ", "theme": {"b": "error"},
              "do": "status", "nav": true}
@@ -17755,8 +17792,9 @@ fn nav_fixture(view_tx: &std::sync::mpsc::Sender<LinkEvent>) {
 
 #[test]
 fn the_bottom_chrome_walks_the_canon_buttons_in_the_canon_order() {
-    // 정본 차례: model · usage · rec · notices · host · clock · date · perm. 경고 배지는
-    // 정본 동선에 없다(`nav` 가 없다). 서버·시계·달력은 우측 구간에 **그려져 있을 때** 든다.
+    // 정본 차례: usage · rec · notices · host · clock · date · perm. 경고 배지는 정본 동선에
+    // 없다(`nav` 가 없다). 모델 배지도 pytmux-884 에서 빠졌다(누르는 자리가 아니다 · §13 Q3).
+    // 서버·시계·달력은 우측 구간에 **그려져 있을 때** 든다.
     let (mut view, tx, _sent) = harness();
     nav_fixture(&tx);
     view.pump_headless();
@@ -17766,7 +17804,7 @@ fn the_bottom_chrome_walks_the_canon_buttons_in_the_canon_order() {
     let nav = view.nav_badges();
     assert_eq!(
         nav,
-        vec![base::Badge::ServerMark(0), base::Badge::ServerMark(1), base::Badge::ServerMark(3),
+        vec![base::Badge::ServerMark(1), base::Badge::ServerMark(3),
              base::Badge::Notices, base::Badge::Host, base::Badge::Clock,
              base::Badge::Calendar, base::Badge::Perm],
         "하단 동선이 정본 `_status_buttons` 와 다르다"
@@ -17775,7 +17813,7 @@ fn the_bottom_chrome_walks_the_canon_buttons_in_the_canon_order() {
     view.config.status_right = "plain".to_owned();
     assert_eq!(
         view.nav_badges(),
-        vec![base::Badge::ServerMark(0), base::Badge::ServerMark(1), base::Badge::ServerMark(3),
+        vec![base::Badge::ServerMark(1), base::Badge::ServerMark(3),
              base::Badge::Notices, base::Badge::Perm]
     );
 }
@@ -17790,7 +17828,7 @@ fn enter_on_the_permission_footer_opens_the_permission_panel_for_that_pane() {
     view.config.status_right = "plain".to_owned();
     view.handle_key(Key::Escape, Mods::NONE);
     view.handle_key(Key::Down, Mods::NONE);
-    assert_eq!(view.chrome_picked_for_test(), Some(base::Badge::ServerMark(0)));
+    assert_eq!(view.chrome_picked_for_test(), Some(base::Badge::ServerMark(1)));
     view.handle_key(Key::Left, Mods::NONE);
     assert_eq!(view.chrome_picked_for_test(), Some(base::Badge::Perm));
     assert!(view.perm_focus_marked_for_test(), "perm 포커스인데 footer 강조가 없다");
@@ -17843,12 +17881,13 @@ fn a_dismissable_message_collapses_the_bottom_lane_and_enter_closes_it() {
     assert!(view.live_flash_for_test().is_none(), "msg 에서 Enter 가 메시지를 안 닫았다");
     assert_eq!(view.mode.mode(), InputMode::Normal, "Enter 뒤 esc 모드가 남았다");
     // 닫히면 동선은 정본 목록으로 돌아온다.
-    assert_eq!(view.nav_badges()[0], base::Badge::ServerMark(0));
+    assert_eq!(view.nav_badges()[0], base::Badge::ServerMark(1));
 }
 
 #[test]
 fn enter_on_a_claude_badge_goes_where_its_click_goes() {
-    // 모델 배지 = 한도 판(정본 `open_model_config`) — 표식이 실어 온 이름 그대로 묻는다.
+    // 사용량 배지 = 사용량 다시 부르기(정본 `_handle_status_focus` 의 `usage` → `refresh_claude_usage`
+    // · pytmux-884) — 표식이 실어 온 이름(`claude-usage`)을 `:` 줄과 같은 해석기로 돈다.
     let (mut view, tx, sent) = harness();
     nav_fixture(&tx);
     view.pump_headless();
@@ -17856,16 +17895,12 @@ fn enter_on_a_claude_badge_goes_where_its_click_goes() {
     view.handle_key(Key::Down, Mods::NONE);
     view.handle_key(Key::Enter, Mods::NONE);
     view.pump_headless();
-    let asked: Vec<String> = sent
-        .lock()
-        .unwrap()
-        .iter()
-        .filter_map(|o| match o {
-            Outgoing::Command(Command::PluginOpen { name, .. }) => Some(name.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(asked, vec!["usage-panel".to_owned()]);
+    let frames: Vec<serde_json::Value> =
+        sent.lock().unwrap().iter().map(|o| o.to_frame()).collect();
+    assert!(
+        frames.iter().any(|f| f["action"] == "refresh_usage"),
+        "사용량 배지에서 Enter 가 사용량을 다시 안 불렀다: {frames:?}"
+    );
 }
 
 // ── pytmux-629 · 없는 번호의 탭 깜빡임 ────────────────────────────────────────────
@@ -19933,17 +19968,17 @@ fn status_with_claude_badges(ctx: Option<&str>) -> ServerMessage {
     let sec = serde_json::json!({"bo": 1, "f": "white"});
     let mut badges = vec![serde_json::json!({
         "name": "claude-code", "kind": "model", "text": "opus-5", "style": sec,
-        "theme": {"b": "secondary"}, "do": "usage-panel", "nav": true
+        "theme": {"b": "secondary"}
     })];
     if let Some(ctx) = ctx {
         badges.push(serde_json::json!({
             "name": "claude-code", "kind": "ctx", "text": ctx, "style": sec,
-            "theme": {"b": "secondary"}, "do": "claude-token-log"
+            "theme": {"b": "secondary"}, "do": "claude-usage"
         }));
     }
     badges.push(serde_json::json!({
         "name": "claude-code", "kind": "usage", "text": "12%/5h 사용", "style": sec,
-        "theme": {"b": "secondary"}, "do": "claude-token-log", "nav": true
+        "theme": {"b": "secondary"}, "do": "claude-usage", "nav": true
     }));
     serde_json::from_value(serde_json::json!({"t": "status", "plugin_badges": badges})).unwrap()
 }

@@ -127,20 +127,42 @@ pub enum Line {
 /// `auto-token-on-exit`(별칭 `auto-token`·`token-on-exit`) · 토큰 절감 설정 팝업
 /// `claude-settings`(옛 이름 `token-saver`).
 /// B4(pytmux-883): 여러 머신 간 토큰 동기화 `claude-token-sync`(헤드리스 별칭 `claude-tokens-sync`).
+/// B5(pytmux-884): 토큰 사용량 팝업 `claude-token-log`(별칭 `token-usage`)와 그 탭을 따로 여는
+/// 이름(기간·세션·머신·경고 이력 + 별칭) · 한도 판 `usage-panel`(별칭 `usage-limits`·`limits` ·
+/// 판 id `claude-usage-panel`) · 모델 고르개 `model`(별칭 `model-config`·`claude-model` — 안내는
+/// `/model` 을 가리키는 제 문구 `ccmsg.retired_model`).
 pub const RETIRED_COMMANDS: &[&str] = &[
     "auto-retry",
     "auto-token",
     "auto-token-on-exit",
+    "claude-model",
     "claude-settings",
     "claude-statusline-bridge",
+    "claude-token-log",
+    "claude-token-machines",
+    "claude-token-period",
+    "claude-token-sessions",
     "claude-token-sync",
     "claude-tokens-sync",
+    "claude-usage-panel",
+    "claude-warn-history",
+    "claude-warns",
+    "limits",
+    "model",
+    "model-config",
     "retry",
+    "token-machines",
     "token-on-exit",
+    "token-period",
     "token-saver",
+    "token-sessions",
+    "token-usage",
     "token-viewer",
     "usage-clock",
+    "usage-limits",
+    "usage-panel",
     "usage-view",
+    "warn-history",
 ];
 
 /// `inactive-dim-ratio` 의 값 — 정본 `max(0.0, min(0.8, float(arg)))`. 숫자가 아니면 `None`.

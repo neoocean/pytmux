@@ -245,11 +245,6 @@ def rec_command(server, client, sess, action, msg):
     return rec.server_command(server, client, sess, action, msg)
 
 
-def claude_request(server, sess, action, msg):
-    from . import claude
-    return claude.handle_server_request(server, sess, action, msg)
-
-
 def namesync_request(server, sess, action, msg):
     from .claude import namesync
     return namesync.handle_server_request(server, sess, action, msg)

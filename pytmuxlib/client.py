@@ -508,8 +508,7 @@ class _StatusFocusMixin:
         if sb.message is not None and getattr(self, "_msg_dismissable", False):
             return (["msg", "notices"] if getattr(sb, "_notices_zone", None)
                     else ["msg"])
-        if getattr(sb, "_model_zone", None):
-            btns.append("model")
+        # (모델 배지 `model` 은 pytmux-884 에서 동선을 떠났다 — 열던 고르개가 없다 · §13 Q3.)
         if getattr(sb, "_usage_zone", None):
             btns.append("usage")
         if getattr(sb, "_rec_zone", None):
@@ -572,12 +571,10 @@ class _StatusFocusMixin:
                 self._dismiss_message()   # 메시지 위에서 Enter → 즉시 닫기(요청)
             elif cur == "notices":
                 self.open_notice_history()   # §10-8 지나간 알림 다시 보기
-            elif cur == "model":
-                self.open_model_config()
             elif cur == "usage":
-                # 마우스 클릭(clientwidgets _usage_zone)과 동일하게 시간(hour) 뷰로 연다
-                # — "N%/5h used" 세그먼트라 5h% 막대가 핵심(사용자 요청 2026-06-18).
-                self.open_token_log("hour")
+                # 마우스 클릭(clientwidgets _usage_zone)과 같다 — 사용량을 지금 다시 부른다
+                # (pytmux-884 · 시나리오 §13 Q2 · 화면은 안 연다).
+                self.refresh_claude_usage()
             elif cur == "rec":
                 self.show_capture_info(getattr(self.status, "capture_path", None),
                                        getattr(self.status, "capture_size", 0))
@@ -1020,7 +1017,6 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self._want_search_all = False  # 전역 검색 결과 응답 대기(pytmux-27 ①)
             self._debug_server_stats = None  # `debug_stats` 회신(pytmux-382) — 판이 읽는다
             self._want_layouts = None  # 레이아웃 목록 응답 대기(모드: "new"/"over")
-            self._want_token_log = False  # 토큰 로그 집계 팝업 응답 대기(#7)
             self._menu_pane = None  # 컨텍스트 메뉴가 열린 대상 패널 id(배경 강조용)
             self._menu_open = False  # 컨텍스트 메뉴 표시 중(배경 dim 합성용)
             self.single_border_on = True  # 단일 패널 테두리 표시(single-border on|off)
@@ -1901,10 +1897,6 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 ms = getattr(self, "_menu_screen", None)
                 if ms is not None:
                     ms.refresh_labels()
-                # M19: 토큰로그 팝업이 열려 있고 새 /usage 결과가 왔으면 반영
-                tl = getattr(self, "_token_log_screen", None)
-                if tl is not None and "usage_limits" in msg:
-                    tl.update_usage(msg.get("usage_limits"))
                 self._update_tabbar()
                 if self.set_titles:
                     self._apply_term_title(self.status._expand(self.title_fmt))
@@ -2265,7 +2257,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
         # 코어 _open_status_tabs(통합 REC/서버 탭)는 client_status_tabs 훅으로 플러그인
         # 탭을 받아 끼운다(현재 기여 플러그인 없음 — 구 '토큰 사용량' 탭은 2026-06-12
         # token-log 팝업으로 통합·제거). (인패널 /usage 자동 팝업은 2026-06-17 제거 —
-        # §3.9. 수동 usage-panel 명령은 유지.)
+        # §3.9. 수동 usage-panel 명령도 pytmux-884 에서 은퇴했다.)
         # ---- 선택 팝업(request_tree·_open_status_tabs·_open_choose_tree·
         # save_layout_prompt·request_layouts·_open_choose_layout)은
         # _ChooseScreensMixin(모듈 레벨, §5.4)으로 분리. 버전/재시작/서버정보는
