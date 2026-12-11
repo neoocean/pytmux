@@ -39,7 +39,9 @@ NL = chr(10)
 def _plugin_tree(dst):
     """정본 기능 패키지만 떠 온 가짜 루트. 생성기는 `<루트>/pytmuxlib/features.py` 의
     `FEATURE_PACKAGES`(pytmux-812 S13a)와 그 목록의 패키지를 읽는다."""
-    ignore = shutil.ignore_patterns("__pycache__")
+    # 생성기는 소스만 읽는다. ⛔ `claude/db/` 는 B6(pytmux-885) 이전의 사용자 토큰 DB 라
+    # 지우지 않고 남겨 둔 것이고 수백 MB 일 수 있다 — 떠 오면 부하 때 러너가 절단된다(pytmux-933).
+    ignore = shutil.ignore_patterns("__pycache__", "db", "*.db", "*.sqlite*")
     os.makedirs(os.path.join(dst, "pytmuxlib"), exist_ok=True)
     shutil.copy(os.path.join(ROOT, "pytmuxlib", "features.py"),
                 os.path.join(dst, "pytmuxlib", "features.py"))
@@ -55,6 +57,8 @@ async def test_an_unrelated_line_shift_does_not_move_the_fixture():
     """플러그인 파일에 빈 줄 하나를 끼워 **전부를 한 줄씩 밀어도** 픽스처는 그대로다."""
     with tempfile.TemporaryDirectory() as tmp:
         root = _plugin_tree(tmp)
+        assert not (root / "pytmuxlib" / "claude" / "db").exists(), \
+            "가짜 루트에 사용자 토큰 DB 폴더가 딸려 왔다 (pytmux-933)"
         before = gen_screens.collect(root)
         assert before["kinds"], "가짜 루트에서 아무 모양도 안 나왔다 — 오라클이 공허하다"
 
