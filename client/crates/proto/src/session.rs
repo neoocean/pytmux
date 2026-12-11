@@ -1655,6 +1655,9 @@ pub struct SessionState {
     /// 서버 표면 선택지 명령 → 지금 값(`on`/`off` · pytmux-634). 정본 `command_option_current` 처럼
     /// 그 명령의 status 칸을 참거짓으로 읽는다. 아직 못 받았으면 없다(= 첫 선택지에서 시작).
     plugin_option_values: std::collections::BTreeMap<String, String>,
+    /// 같은 칸의 **글자 그대로**(pytmux-926) — `claude_auto_redraw` 처럼 셋 중 하나인 칸은 위
+    /// 참거짓 접기(`idle` → `on`)로는 설정 판의 값을 못 고른다. 참거짓 칸은 `on`/`off` 다.
+    plugin_option_texts: std::collections::BTreeMap<String, String>,
     /// 서버가 낸 상태줄 표식들(Tier B ③ · 서버 `status` 의 `plugin_badges`).
     ///
     /// **매 status 마다 통째로 갈아 끼운다** — 안 오면 없는 것이다(위 파싱부 주석).
@@ -2097,6 +2100,8 @@ impl SessionState {
                     if let Some(v) = status.fields.get(&opt.state) {
                         self.plugin_option_values
                             .insert(opt.name.clone(), option_value_text(v).to_owned());
+                        let text = v.as_str().unwrap_or_else(|| option_value_text(v));
+                        self.plugin_option_texts.insert(opt.name.clone(), text.to_owned());
                     }
                 }
                 let previews_before = self.tab_previews.len();
@@ -3102,6 +3107,24 @@ impl SessionState {
     /// 서버 표면 선택지 명령의 지금 값(pytmux-634). 모르면 `None`.
     pub fn plugin_option_value(&self, name: &str) -> Option<&str> {
         self.plugin_option_values.get(name).map(String::as_str)
+    }
+
+    /// 같은 명령의 지금 값 — status 칸의 **글자 그대로**(참거짓 칸은 `on`/`off` · pytmux-926).
+    /// 설정 판의 기능 줄(`claude-auto-redraw` 셋 중 하나)이 읽는다. 모르면 `None`.
+    pub fn plugin_option_text(&self, name: &str) -> Option<&str> {
+        self.plugin_option_texts.get(name).map(String::as_str)
+    }
+
+    /// 설정 판에서 값을 골랐다 — 서버 회신 전에 **그 자리에서** 보이게 둔다(정본 `_cycle` 이
+    /// `self._vals[key] = val` 로 줄을 바로 고치는 것과 같다 · pytmux-926). 다음 status 의 그 칸이
+    /// 서버의 값으로 덮는다(서버는 명령을 차례대로 처리하므로 그 status 는 이 변경 뒤의 값이다).
+    pub fn set_plugin_option_text(&mut self, name: &str, text: &str) {
+        let folded = match text {
+            "" | "off" => "off",
+            _ => "on",
+        };
+        self.plugin_option_values.insert(name.to_owned(), folded.to_owned());
+        self.plugin_option_texts.insert(name.to_owned(), text.to_owned());
     }
 
     /// 판 안 입력기 배지를 보일까 — 정본 `ime-indicator:client_input_badge` 의 `if not app.ime_show: return None`.

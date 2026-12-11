@@ -2580,18 +2580,27 @@ impl SessionView {
                 // `Enter` 는 앞으로, `←→` 는 방향대로 — 값을 고르는 길은 **한 벌**이다.
                 ScreenKey::Applied(row) | ScreenKey::AppliedDir(row, _) => {
                     let forward = !matches!(outcome, ScreenKey::AppliedDir(_, false));
-                    // ⚠ `screen_before` 를 보고 옮긴다 — 이 팔에 닿을 때 판은 아직
-                    //   그대로지만(둘 다 `Enter` 로 안 닫힌다) 판정의 근거를 «누른
-                    //   순간의 판»으로 두는 편이 다음 사람에게 덜 위험하다.
-                    let pick = Self::settings_row(screen_before, row, &self.config)
-                        .and_then(|row| {
-                            base::config::setting_pick_dir(
-                                row,
-                                &self.setting_values(),
-                                forward,
-                            )
-                        });
-                    self.apply_setting_pick(pick);
+                    // 서버 표면 줄(Claude 셋 · pytmux-926)은 코어 표(`SETTINGS`) 밖이라 아래
+                    // `setting_pick_dir` 이 `None` 을 준다 — 그 줄은 표면의 규칙으로 고른다.
+                    if let Some(setting) = self.feature_setting_row(screen_before, row) {
+                        let cur = self.feature_setting_current(&setting);
+                        if let Some(value) = setting.pick_dir(cur.as_deref(), forward) {
+                            self.apply_feature_setting(&setting, &value);
+                        }
+                    } else {
+                        // ⚠ `screen_before` 를 보고 옮긴다 — 이 팔에 닿을 때 판은 아직
+                        //   그대로지만(둘 다 `Enter` 로 안 닫힌다) 판정의 근거를 «누른
+                        //   순간의 판»으로 두는 편이 다음 사람에게 덜 위험하다.
+                        let pick = Self::settings_row(screen_before, row, &self.config)
+                            .and_then(|row| {
+                                base::config::setting_pick_dir(
+                                    row,
+                                    &self.setting_values(),
+                                    forward,
+                                )
+                            });
+                        self.apply_setting_pick(pick);
+                    }
                 }
                 ScreenKey::Closed if asking_before == Some(Prompt::SearchScrollback) => {
                     self.search_rows = None;
@@ -8874,12 +8883,20 @@ impl SessionView {
                 self.handle_key(if forward { Key::Right } else { Key::Left }, Mods::NONE);
             }
             // 낱말을 직접 찍었다 — 자리는 뷰가 알고 **값은 core 가 고른다**.
+            // 서버 표면 줄(Claude 셋 · pytmux-926)은 표면의 규칙으로 고른다(키 경로와 같은 갈래).
             PanelEffect::Pick { row, index } => {
-                let pick = Self::settings_row(self.screens.top(), row, &self.config)
-                    .and_then(|row| {
-                        base::config::setting_pick_at(row, &self.setting_values(), index)
-                    });
-                self.apply_setting_pick(pick);
+                if let Some(setting) = self.feature_setting_row(self.screens.top(), row) {
+                    let cur = self.feature_setting_current(&setting);
+                    if let Some(value) = setting.pick_at(cur.as_deref(), index) {
+                        self.apply_feature_setting(&setting, &value);
+                    }
+                } else {
+                    let pick = Self::settings_row(self.screens.top(), row, &self.config)
+                        .and_then(|row| {
+                            base::config::setting_pick_at(row, &self.setting_values(), index)
+                        });
+                    self.apply_setting_pick(pick);
+                }
             }
             // 판 안 단추 — 팔레트·키가 이미 가는 그 길이다(지름길이 아니다).
             PanelEffect::Act(action) => {
@@ -12769,6 +12786,43 @@ impl SessionView {
         }
     }
 
+    /// 설정 판의 `row` 가 **서버 표면 줄**(`plugin_surface.settings` — Claude 셋 · pytmux-926)이면
+    /// 그 줄. 코어 줄·«키» 탭 줄·설정 판이 아닌 판이면 `None`.
+    fn feature_setting_row(&self, screen: Option<Screen>, row: usize) -> Option<base::FeatureSetting> {
+        if screen != Some(Screen::Settings) {
+            return None;
+        }
+        match self.screens.surface().setting_at(row)? {
+            base::SettingRef::Feature(setting) => Some(setting.clone()),
+            base::SettingRef::Core(_) => None,
+        }
+    }
+
+    /// 그 줄의 지금 값 — 같은 이름의 선택지 명령이 실은 status 칸(정본 `setting_current` 가 읽는
+    /// 그 칸 · `tooltable.TOOL_OPTION_STATE_KEYS`). 모르면 `None`(판이 `?` 로 그린다).
+    fn feature_setting_current(&self, setting: &base::FeatureSetting) -> Option<String> {
+        setting.current(self.state.plugin_option_text(&setting.key)).map(str::to_owned)
+    }
+
+    /// 서버 표면 줄을 `value` 로 놓는다 — 정본 `apply_setting(desc, value)` 이 내는 **그 프레임**을
+    /// 낸다(`base::feature_surface::feature_set` 머리말). 표에 없는 줄은 정본이 돌리는 명령 줄
+    /// (`<cmd> <value>`)을 그대로 `plugin_cmd` 로 보낸다 — 서버의 cmdmap 이 같은 규칙으로 푼다.
+    ///
+    /// 값은 **그 자리에서** 줄에 보인다(정본 `_cycle` 이 `_vals` 를 바로 고치는 것과 같다) —
+    /// 서버 회신(status 의 그 칸)이 오면 그 값이 덮는다.
+    fn apply_feature_setting(&mut self, setting: &base::FeatureSetting, value: &str) {
+        use base::feature_surface::FeatureSet;
+        let command = match base::feature_surface::feature_set(&setting.key, value) {
+            Some(FeatureSet::Toggle { action, on }) => {
+                Command::FeatureToggle { action, value: Some(on) }
+            }
+            Some(FeatureSet::Enum { action, value }) => Command::SetEnum { action, value },
+            None => Command::PluginCmd { name: setting.key.clone(), args: vec![value.to_owned()] },
+        };
+        self.pending.push(Outgoing::Command(command));
+        self.state.set_plugin_option_text(&setting.key, value);
+    }
+
     /// 설정의 캔버스 색(테마 + 색별 덮어쓰기 · pytmux-786)을 이번 판에 건다. 설정을 들이는 자리
     /// (설정 판 · 명령 줄 `set` · `source-file`)가 전부 이것을 지난다.
     fn apply_canvas_colors(&mut self) {
@@ -13703,7 +13757,9 @@ impl SessionView {
                 base::SettingRef::Core(s) => s.display(&values),
                 // 서버 표면 줄의 **지금 값은 모른다**(표면은 목록이지 값이 아니다) —
                 // 모르는 것을 아는 척하지 않는다(`FeatureSetting::display`).
-                base::SettingRef::Feature(s) => s.display(),
+                base::SettingRef::Feature(s) => {
+                    s.display_with(self.feature_setting_current(s).as_deref())
+                }
             };
             line = self.value_widget(line, &display, row, &mut ids);
             // 줄 끝의 흐린 꼬리말 — 정본 `(재시작 시 발효)` 자리(pytmux-625).
@@ -17878,6 +17934,12 @@ mod palette_tests;
 #[cfg(test)]
 #[path = "session_view_autoswitch_contract_tests.rs"]
 mod autoswitch_contract_tests;
+
+/// 설정 판의 서버 표면 줄(Claude 셋)을 정본처럼 바꾸나 — 정본 `apply_setting` 이 낸 프레임과 맞댄다
+/// (pytmux-926).
+#[cfg(test)]
+#[path = "session_view_feature_settings_tests.rs"]
+mod feature_settings_tests;
 
 /// 캔버스 한 조각의 **칸 폭을 못박되 글리프는 안 자르는** 상자(pytmux-270).
 ///

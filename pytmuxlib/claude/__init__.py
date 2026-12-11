@@ -1326,6 +1326,26 @@ _CLI_TOGGLES = {
     "claude-edit-exact": "set_claude_edit_exact",
 }
 
+# pytmux-926: `:settings` 의 Claude 줄 셋 중 나머지 둘 — 인자가 on/off 로 안 접히거나(3-state)
+# 세션(활성 패널)이 필요해 위 표의 모양에 안 들어간다. 인자 풀이는 정본 `:` 명령과 같은 규칙
+# (`cmdmap.redraw_arg` · `tooltable.onoff`)이라 CLI 와 명령 줄이 같은 값을 고른다.
+def _cli_auto_redraw(server, sess, args):
+    from . import cmdmap
+    return server.set_claude_auto_redraw(cmdmap.redraw_arg(args))
+
+
+def _cli_prompt_clear(server, sess, args):
+    from pytmuxlib.tooltable import onoff
+    return "on" if server.set_prompt_clear(sess, onoff(args)) else "off"
+
+
+_CLI_SETTERS = {
+    "claude-auto-redraw": _cli_auto_redraw,
+    "auto-redraw": _cli_auto_redraw,
+    "prompt-clear": _cli_prompt_clear,
+    "prompt-clear-mode": _cli_prompt_clear,
+}
+
 # 원격 보기(federation) 릴레이 액션(Registry.relay_actions 가 코어 화이트리스트와
 # 합집합). 코어 serverremote._REMOTE_RELAY_ACTIONS 에서 이전(delete-to-disable):
 # 활성 패널 단위 Claude 토글 + 원격 토큰 팝업 조회. 각 액션의 상세 사유는 종전
@@ -1346,6 +1366,9 @@ def server_control(server, sess, c, args):
     notice = cmdmap.retired(c)
     if notice is not None:
         return i18n.t(notice)          # 은퇴한 명령 — 안내로 답한다(pytmux-880)
+    setter = _CLI_SETTERS.get(c)
+    if setter is not None:
+        return setter(server, sess, args)
     setter_name = _CLI_TOGGLES.get(c)
     if setter_name is None:
         return None

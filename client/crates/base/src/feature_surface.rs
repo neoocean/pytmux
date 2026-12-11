@@ -103,36 +103,115 @@ pub enum SettingRef<'a> {
 }
 
 impl FeatureSetting {
-    /// 화면에 적을 값칸(코어 [`Setting::display`] 와 **같은 어휘**를 쓴다).
-    ///
-    /// ⚠ 지금 값은 **모른다**: 표면은 줄의 모양만 나르고 값은 안 나른다(Tier A 는
-    /// 목록이다). 모르는 것을 아는 척하지 않고 `?`(미상)로 둔다 — 그 편이 "서버가 준
-    /// 값을 보고 있다"는 거짓보다 낫다. 값까지 나르는 것은 설계 P5(폼)의 몫이다.
+    /// 화면에 적을 값칸 — 지금 값을 모를 때(코어 [`Setting::display`] 와 **같은 어휘**를 쓴다).
     pub fn display(&self) -> crate::config::ValueDisplay {
+        self.display_with(None)
+    }
+
+    /// 화면에 적을 값칸 — `cur` 는 지금 값(`on`·`off`·`idle` …).
+    ///
+    /// 값은 표면(줄의 모양)이 아니라 **status 칸**이 나른다 — 그 칸 이름이 선택지 명령의
+    /// `state` 다(pytmux-634 · 정본 `setting_current` 가 같은 칸을 읽는다 · pytmux-926).
+    /// 모르면(`None` · 그 칸이 아직 안 왔다) 모르는 것을 아는 척하지 않고 `?`(미상)로 둔다.
+    pub fn display_with(&self, cur: Option<&str>) -> crate::config::ValueDisplay {
         use crate::config::ValueDisplay;
-        match self.kind.as_str() {
-            "link" => ValueDisplay::Link(crate::i18n::tc("setting", "열기")),
-            "bool" => ValueDisplay::Choices {
-                labels: ["on", "off"]
-                    .iter()
-                    .map(|v| crate::config::setting_value_label(v))
-                    .collect(),
-                cur: None,
+        match self.choices() {
+            Some(choices) => ValueDisplay::Choices {
+                labels: choices.iter().map(|v| crate::config::setting_value_label(v)).collect(),
+                cur: cur.and_then(|c| choices.iter().position(|v| *v == c)),
             },
-            "enum" => ValueDisplay::Choices {
-                labels: self
-                    .values
-                    .iter()
-                    .map(|v| crate::config::setting_value_label(v))
-                    .collect(),
-                cur: None,
-            },
-            _ => ValueDisplay::Text {
+            None if self.kind == "link" => ValueDisplay::Link(crate::i18n::tc("setting", "열기")),
+            None => ValueDisplay::Text {
                 shown: format!("({})", crate::i18n::tc("setting", "미상(서버)")),
                 unset: true,
             },
         }
     }
+
+    /// 고를 수 있는 값들 — 정본 `_val_display`·`_cycle` 과 같은 차례(`bool` 은 `on`·`off`).
+    /// 값이 없는 줄(링크·글)은 `None`.
+    pub fn choices(&self) -> Option<Vec<&str>> {
+        match self.kind.as_str() {
+            "bool" => Some(vec!["on", "off"]),
+            "enum" if !self.values.is_empty() => {
+                Some(self.values.iter().map(String::as_str).collect())
+            }
+            _ => None,
+        }
+    }
+
+    /// 지금 값(status 칸의 글자)을 이 줄의 값 하나로 — 선택지 밖이면 `None`(미상).
+    ///
+    /// `bool` 줄은 칸이 참/거짓이라 `on`/`off` 로 온다. `enum` 줄은 칸이 글자 그대로다
+    /// (`claude_auto_redraw` = `off`·`idle`·`corruption` — 정본 `norm_redraw_mode` 가 그 셋 밖을
+    /// `off` 로 접는데, 우리는 셋 밖을 «모른다» 로 둔다: 서버가 이미 접어 보낸다).
+    pub fn current<'a>(&self, raw: Option<&'a str>) -> Option<&'a str> {
+        let raw = raw?;
+        self.choices()?.contains(&raw).then_some(raw)
+    }
+
+    /// `Enter`/`←→` — 정본 `SettingsScreen._cycle` 과 같은 규칙으로 **다음 값**을 고른다.
+    ///
+    /// 지금 값을 모르면 정본처럼 앞으로는 첫 값, 뒤로는 끝 값이다(`i = -1 if step > 0 else 0`).
+    /// 값이 없는 줄은 `None` — 정본 `_cycle` 도 그 줄에 아무 일도 안 한다.
+    pub fn pick_dir(&self, cur: Option<&str>, forward: bool) -> Option<String> {
+        let choices = self.choices()?;
+        let len = choices.len();
+        let to = match cur.and_then(|c| choices.iter().position(|v| *v == c)) {
+            Some(i) if forward => (i + 1) % len,
+            Some(i) => (i + len - 1) % len,
+            None if forward => 0,
+            None => len - 1,
+        };
+        Some(choices[to].to_owned())
+    }
+
+    /// 값 낱말을 **직접 찍었다**(마우스) — 지금 값을 다시 찍으면 `None`(코어 `setting_pick_at` 과
+    /// 같은 규칙: 이미 그 값인데 보내면 화면에 켜진 것을 눌렀는데 무언가 나간다).
+    pub fn pick_at(&self, cur: Option<&str>, index: usize) -> Option<String> {
+        let want = *self.choices()?.get(index)?;
+        (cur != Some(want)).then(|| want.to_owned())
+    }
+}
+
+/// 기능 설정 줄을 바꿀 때 서버로 나갈 것 — 정본 `apply_setting(desc, v)` 가 `send_cmd` 하는 그 액션.
+///
+/// # 왜 이름을 여기 적나 (pytmux-926)
+///
+/// 정본은 줄의 `cmd`(`claude-auto-yes on`)를 명령 줄로 돌리고, 그 줄을 액션으로 옮기는 규칙은
+/// `pytmuxlib/claude/cmdmap.py` 한 벌이다. 우리가 같은 명령 줄을 `plugin_cmd` 로 보내도 서버의
+/// 효과는 같지만 **원격 보기에서 갈린다** — `set_prompt_clear` 는 원격 탭을 보는 동안 상류로
+/// 중계되는 액션인데 `plugin_cmd` 는 아니라, 보이지도 않는 로컬 패널이 조용히 바뀐다(§1.7-c 꼴).
+/// 그래서 정본이 내는 **프레임 그대로**를 낸다. 이름이 cmdmap 과 갈리면 GUI 설정 효과 시험
+/// (`session_view_feature_settings_tests` — 정본 `apply_setting` 이 낸 프레임 픽스처와 JSON 으로
+/// 맞댄다)이 운다. 표에 없는 줄은 뷰가 명령 줄 그대로(`plugin_cmd`) 보낸다 — 서버의 cmdmap 이 푼다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeatureSet {
+    /// `{"action": action, "value": on}`.
+    Toggle { action: &'static str, on: bool },
+    /// `{"action": action, "value": value}`.
+    Enum { action: &'static str, value: &'static str },
+}
+
+/// (줄 키, 서버 액션, `enum` 이면 값들). `bool` 줄은 값 칸이 비었다.
+pub static FEATURE_SETTING_ACTIONS: &[(&str, &str, &[&str])] = &[
+    ("claude-auto-yes", "set_claude_auto_yes", &[]),
+    ("claude-auto-redraw", "set_claude_auto_redraw", &["off", "idle", "corruption"]),
+    ("prompt-clear", "set_prompt_clear", &[]),
+];
+
+/// `key` 줄을 `value` 로 놓는 프레임. 표에 없는 줄·값이면 `None`(뷰가 명령 줄로 보낸다).
+pub fn feature_set(key: &str, value: &str) -> Option<FeatureSet> {
+    let (_, action, values) = FEATURE_SETTING_ACTIONS.iter().find(|(k, _, _)| *k == key)?;
+    if values.is_empty() {
+        return match value {
+            "on" => Some(FeatureSet::Toggle { action, on: true }),
+            "off" => Some(FeatureSet::Toggle { action, on: false }),
+            _ => None,
+        };
+    }
+    let value = values.iter().find(|v| **v == value)?;
+    Some(FeatureSet::Enum { action, value })
 }
 
 impl SettingRef<'_> {

@@ -13,6 +13,8 @@
   부르고 `send_cmd` 를 기록 스텁으로 갈아 끼워 **나간 dict** 를 적는다. GUI 설정 판이 같은 값을 골랐을 때
   같은 dict 를 내는지 Rust 시험이 JSON 그대로 맞댄다.
 - `rows` — SETTINGS 38줄의 키·종류·backend(모집단).
+- `feature_server_frames` — 도구 표 `TOOL_SETTINGS` 의 서버 줄(Claude 셋 · pytmux-926)을 같은 방법으로.
+  GUI 는 그 줄을 서버 표면(`plugin_surface.settings`)으로 받아 같은 판에 세운다.
 
 설정 표(`rows` 와 탐침이 도는 줄·값)는 정본 `clientutil.SETTINGS` 의 투영인 언어 중립 명세
 `pytmuxlib/spec/surface_tables.json` 의 `settings` 에서 읽는다(`spec_tables()` · pytmux-779
@@ -90,6 +92,30 @@ def main():
     if len(frames) < 10:
         sys.exit("서버 설정 줄이 거의 안 잡혔다 — 정본 SETTINGS 의 backend 이름이 바뀌었을 것이다")
 
+    # 기능 줄(도구 표 `TOOL_SETTINGS` — 서버가 `plugin_surface.settings` 로 GUI 에 부는 그 줄 ·
+    # pytmux-926). 정본 설정 판은 이 줄도 코어 줄과 **같은 함수**(`apply_setting`)로 바꾼다 —
+    # 값마다 나간 dict 를 적어 GUI 가 같은 프레임을 내는지 맞댄다. 링크 줄은 값이 없어 뺀다.
+    from pytmuxlib import tooltable
+    feature_frames = {}
+    for desc in tooltable.TOOL_SETTINGS:
+        if desc.get("backend") != "server":
+            continue
+        values = ["on", "off"] if desc["type"] == "bool" else list(desc.get("choices") or [])
+        per = {}
+        for value in values:
+            sent.clear()
+            app.apply_setting(desc, value)
+            if len(sent) != 1:
+                sys.exit(f"{desc['key']}={value}: 정본이 프레임을 {len(sent)}개 냈다 — 모양이 바뀌었다")
+            per[value] = sent[0]
+        # `row` = 서버가 `plugin_surface.settings` 로 싣는 그 dict 그대로(`serverio` 가 표를 그대로
+        # 싣는다) · `state` = 지금 값이 실리는 status 칸(정본 `setting_current` 가 읽는 그 칸).
+        feature_frames[desc["key"]] = {
+            "type": desc["type"], "choices": values, "frames": per, "row": dict(desc),
+            "state": tooltable.TOOL_OPTION_STATE_KEYS.get(desc.get("cmd") or desc["key"], "")}
+    if len(feature_frames) < 3:
+        sys.exit("기능 설정 줄(Claude 셋)이 안 잡혔다 — tooltable.TOOL_SETTINGS 의 모양이 바뀌었을 것이다")
+
     payload = {
         "_comment": "python3 scripts/gen_setting_effects.py 로 생성. 출처 = 정본 "
                     "pytmuxlib/client.py PytmuxApp.setting_current · apply_setting 을 빈 설정으로 지은 "
@@ -98,6 +124,7 @@ def main():
                  for d in settings],
         "defaults": defaults,
         "server_frames": frames,
+        "feature_server_frames": feature_frames,
     }
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fp:

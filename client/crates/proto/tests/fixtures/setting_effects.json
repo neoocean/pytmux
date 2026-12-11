@@ -49,6 +49,93 @@
     "win-mouse-motion": null,
     "window-size": null
   },
+  "feature_server_frames": {
+    "claude-auto-redraw": {
+      "choices": [
+        "off",
+        "idle",
+        "corruption"
+      ],
+      "frames": {
+        "corruption": {
+          "action": "set_claude_auto_redraw",
+          "value": "corruption"
+        },
+        "idle": {
+          "action": "set_claude_auto_redraw",
+          "value": "idle"
+        },
+        "off": {
+          "action": "set_claude_auto_redraw",
+          "value": "off"
+        }
+      },
+      "row": {
+        "backend": "server",
+        "cat": "Claude",
+        "choices": [
+          "off",
+          "idle",
+          "corruption"
+        ],
+        "cmd": "claude-auto-redraw",
+        "key": "claude-auto-redraw",
+        "type": "enum"
+      },
+      "state": "claude_auto_redraw",
+      "type": "enum"
+    },
+    "claude-auto-yes": {
+      "choices": [
+        "on",
+        "off"
+      ],
+      "frames": {
+        "off": {
+          "action": "set_claude_auto_yes",
+          "value": false
+        },
+        "on": {
+          "action": "set_claude_auto_yes",
+          "value": true
+        }
+      },
+      "row": {
+        "backend": "server",
+        "cat": "Claude",
+        "cmd": "claude-auto-yes",
+        "key": "claude-auto-yes",
+        "type": "bool"
+      },
+      "state": "claude_auto_yes",
+      "type": "bool"
+    },
+    "prompt-clear": {
+      "choices": [
+        "on",
+        "off"
+      ],
+      "frames": {
+        "off": {
+          "action": "set_prompt_clear",
+          "value": false
+        },
+        "on": {
+          "action": "set_prompt_clear",
+          "value": true
+        }
+      },
+      "row": {
+        "backend": "server",
+        "cat": "Claude",
+        "cmd": "prompt-clear",
+        "key": "prompt-clear",
+        "type": "bool"
+      },
+      "state": "prompt_clear",
+      "type": "bool"
+    }
+  },
   "rows": [
     {
       "backend": "config",
