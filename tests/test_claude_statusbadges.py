@@ -417,3 +417,58 @@ async def test_the_server_ships_the_context_badge_read_from_the_footer():
         assert [k for k, _ in kinds].index("ctx") < [k for k, _ in kinds].index("usage"), kinds
     finally:
         await teardown(srv, task, sock)
+
+
+# ── pytmux-928: esc «사용량» 포커스가 덮는 묶음을 규칙이 선언한다(`zone`) ────────────────
+#
+# 정본은 ctx 글과 한도 글을 한 세그먼트(`render_segs` 의 `rest`)로 그려 «사용량» 포커스가 둘을
+# 함께 칠한다. GUI 는 칩 여럿이라 그 묶음을 서버가 `zone` 으로 선언한다 — 그 선언이 **정본이
+# 실제로 칠하는 것과 같은가**를 정본을 그려서 잰다(선언을 옮겨 적지 않는다).
+#
+# 되돌리면 실패해야 하는 오라클:
+#   · ctx 배지의 `zone` 을 지우면 → test_the_declared_zone_is_what_the_canon_lights_up(ctx 두 경우)
+#   · 한도 배지의 `zone` 을 지우면 → 같은 시험(모든 경우)
+
+def _canon_lit(fields):
+    import importlib
+    cs = importlib.import_module("pytmuxlib.claude.clientstatus")
+
+    def render(focus):
+        class _S:
+            pass
+
+        st = _S()
+        cs.init_defaults(st)
+        st.focus_btn = focus
+        cs.absorb(st, dict(fields, active_pane=1))
+        segs = []
+        cs.render_segs(st, segs, 100, w0=0)
+        return segs
+
+    plain, hot = render(None), render("usage")
+    assert [s.text for s in plain] == [s.text for s in hot]
+    lit = [h.text for p, h in zip(plain, hot) if p.style != h.style]
+    return [part for seg in lit for part in seg.split(" · ")]
+
+
+def test_the_declared_zone_is_what_the_canon_lights_up():
+    # 세 경우와 «정본이 칠하는 배지 번호» 는 GUI 오라클(`session_view_tests.rs` 의
+    # `usage_focus_cases`)이 먹이는 것과 같다 — 거기 적힌 번호가 정본 답이라는 근거가 여기다.
+    for fields, want in (
+        ({"claude_active": True, "claude_model": "opus-5", "claude_usage": "ctx:42%",
+          "tok5h_pct": 12}, [1, 2]),
+        ({"claude_active": True, "claude_model": "opus-5", "tok5h_pct": 12}, [1]),
+        ({"claude_active": True, "claude_usage": "ctx:42%", "tok5h_pct": 12}, [0, 1]),
+    ):
+        i18n.set_locale("ko")
+        got = _mod().badges(fields)
+        nav = [b for b in got if b.get("nav")]
+        assert len(nav) == 1, got
+        lit = _canon_lit(fields)
+        assert [i for i, b in enumerate(got) if b["text"] in lit] == want, (fields, lit, got)
+        zoned = [b["text"] for b in got if nav[0].get("zone") and b.get("zone") == nav[0]["zone"]]
+        assert zoned == lit, (fields, zoned, lit)
+    # 묶음은 «사용량» 존뿐이다 — 모델·경고는 혼자다(누르는 자리도 동선의 칸도 아니다).
+    got = _mod().badges({"claude_active": True, "claude_model": "opus-5", "claude_usage": "ctx:1%",
+                         "tok5h_pct": 1, "claude_warn": "⚠ x"})
+    assert {b["kind"] for b in got if b.get("zone")} == {"ctx", "usage"}, got

@@ -736,6 +736,12 @@ pub struct PluginBadge {
     /// 서버가 선언한다(usage·rec — model 은 pytmux-884 에서 빠졌다). 우리는 [`kind`](Self::kind) 로 판단하지 않는다.
     #[serde(default)]
     pub nav: bool,
+    /// 정본에서 **한 클릭존 · 한 esc 포커스 칸**으로 묶이는 배지들의 이름(pytmux-928) — 서버가
+    /// 선언한다(ctx · 한도 = `usage`). 정본은 ctx 글과 한도 글을 한 세그먼트로 그려 «사용량»
+    /// 포커스가 둘을 함께 칠한다. 동선의 칸은 여전히 `nav` 배지 하나이고, 강조만
+    /// [`SessionState::nav_focus_group`] 이 이 이름으로 넓힌다. 빈 값 = 혼자다(옛 서버도 그렇다).
+    #[serde(default)]
+    pub zone: String,
 }
 
 impl PluginBadge {
@@ -2858,6 +2864,27 @@ impl SessionState {
             out.push(Badge::Perm);
         }
         out
+    }
+
+    /// 동선이 서버 표식 `picked` 번째에 와 있을 때 **함께 강조할 표식 번호들**(pytmux-928).
+    ///
+    /// 정본은 ctx 글과 한도 글을 한 세그먼트(`render_segs` 의 `rest`)로 그려 «사용량» 포커스가
+    /// 둘을 함께 칠한다. 우리는 칩 여럿으로 그리므로 서버가 선언한 [`PluginBadge::zone`] 이 같은
+    /// 표식을 묶는다 — 갈래(`kind`)로 짐작하지 않는다. 존이 없으면(옛 서버 · REC) 자기 하나다.
+    /// 번호는 [`plugin_badges`](Self::plugin_badges) 의 자리이고 오름차순이다.
+    pub fn nav_focus_group(&self, picked: usize) -> Vec<usize> {
+        let Some(me) = self.plugin_badges.get(picked) else {
+            return Vec::new();
+        };
+        if me.zone.is_empty() {
+            return vec![picked];
+        }
+        self.plugin_badges
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.zone == me.zone)
+            .map(|(i, _)| i)
+            .collect()
     }
 
     /// 활성 패널의 권한모드 footer 자리(`nav` 인 자리) — 하단 동선의 `perm` 이 여는 곳.

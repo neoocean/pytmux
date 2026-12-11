@@ -19742,3 +19742,143 @@ fn a_context_percentage_grows_a_bar() {
     let with = shape_count(vec![layout_one_pane(), status_with_claude_badges(Some("ctx:42%"))]);
     assert!(with > plain, "ctx 칩이 안 생겼다({plain} → {with})");
 }
+
+// ── esc «사용량» 포커스가 덮는 묶음(pytmux-928) ─────────────────────────────────────
+//
+// 정본은 ctx 글과 한도 글을 **한 세그먼트**로 그려 esc 하단 동선의 «사용량» 포커스가 둘을 함께
+// 칠한다(`clientstatus.render_segs` 의 `rest`). 우리는 칩 여럿이라 서버가 선언한 `zone` 묶음을
+// **한 포커스 테두리 안에** 모은다.
+//
+// 정본 대조의 사슬은 둘이다: ① 파이썬 `test_claude_statusbadges.
+// test_the_declared_zone_is_what_the_canon_lights_up` 가 **정본을 실제로 그려**(focus_btn="usage")
+// 강조된 글 = `zone` 이 같은 배지 글임을 잰다(아래 세 경우와 같은 입력). ② 여기서는 서버가 그
+// 입력으로 내는 배지 목록(`statusbadges.badges` 그대로 — `zone` 포함)을 먹여 정본이 칠하는 번호가
+// **한 테두리** 안에 드는지 잰다. (정본을 부르는 픽스처 생성기는 생성기 정본 의존 래칫
+// `test_spec_generator_ratchet` 을 48 → 49 로 올려야 해서 안 세웠다 — 그 래칫은 사람 승인으로만 오른다.)
+// 되돌리면 떨어져야 하는 것:
+//   · `nav_focus_group` 이 자기 하나만 돌려주면(묶음에서 ctx 제외) → ctx 가 있는 두 경우
+//   · 뷰가 묶음을 칩마다 따로 두르면 → 같은 두 경우(테두리 수)
+//
+// ⚠ 시험 폰트는 글자 폭이 0 — 글 조각의 **시작점**이 테두리 사각형 안에 드나로 잰다(칩마다
+//   여백이 있어 이웃 칩의 시작점은 갈린다).
+
+/// (이름 · 서버가 내는 배지 목록 · 정본 «사용량» 포커스가 칠하는 배지 번호).
+fn usage_focus_cases() -> Vec<serde_json::Value> {
+    let sec = || serde_json::json!({"style": {"bo": 1, "f": "white"}, "theme": {"b": "secondary"}});
+    let badge = |kind: &str, text: &str, extra: serde_json::Value| {
+        let mut b = sec();
+        b["kind"] = serde_json::json!(kind);
+        b["text"] = serde_json::json!(text);
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let model = || badge("model", "opus-5", serde_json::json!({}));
+    let ctx = || badge("ctx", "ctx:42%", serde_json::json!({"zone": "usage", "do": "claude-usage"}));
+    let limit = || {
+        badge(
+            "usage",
+            "12%/5h 사용",
+            serde_json::json!({"nav": true, "zone": "usage", "do": "claude-usage",
+                               "i18n": {"text": {"fmt": "{pct}%/5h 사용", "args": {"pct": "12"}}}}),
+        )
+    };
+    vec![
+        serde_json::json!({"name": "model_ctx_limit", "badges": [model(), ctx(), limit()], "focused": [1, 2]}),
+        serde_json::json!({"name": "model_limit", "badges": [model(), limit()], "focused": [1]}),
+        serde_json::json!({"name": "ctx_limit", "badges": [ctx(), limit()], "focused": [0, 1]}),
+    ]
+}
+
+/// 답지의 배지로 status 를 세우고 esc ↓ 로 «사용량» 에 온 프레임에서, **포커스 테두리 안에 든
+/// 배지 번호**와 그 테두리 수(배지를 하나라도 덮는 것만)를 잰다.
+fn usage_focus_covered(badges: &[serde_json::Value]) -> (Vec<usize>, usize) {
+    let wire: Vec<serde_json::Value> = badges
+        .iter()
+        .map(|b| {
+            let mut b = b.clone();
+            b["name"] = serde_json::json!("claude-code");
+            b
+        })
+        .collect();
+    let says: Vec<String> = wire
+        .iter()
+        .map(|b| {
+            serde_json::from_value::<proto::session::PluginBadge>(b.clone())
+                .unwrap()
+                .say()
+                .trim()
+                .to_owned()
+        })
+        .collect();
+    let status: ServerMessage =
+        serde_json::from_value(serde_json::json!({"t": "status", "plugin_badges": wire})).unwrap();
+    let keys = [(Key::Escape, Mods::NONE), (Key::Down, Mods::NONE)];
+    painted_scene_setup(vec![layout_one_pane(), status], &keys, |_| {}, move |scene| {
+        let spots: Vec<warpui::geometry::vector::Vector2F> = says
+            .iter()
+            .map(|s| {
+                let t = scene
+                    .painted_texts()
+                    .find(|t| t.text.contains(s.as_str()))
+                    .unwrap_or_else(|| panic!("배지 {s} 가 안 그려졌다"));
+                vec2f(t.bounds.origin().x() + 0.5, t.bounds.origin().y() + t.bounds.height() / 2.)
+            })
+            .collect();
+        let rings: Vec<RectF> = scene
+            .layers()
+            .flat_map(|l| l.rects.iter())
+            .filter(|r| {
+                matches!(r.border.color, warpui::elements::Fill::Solid(c) if c == theme::FOCUS)
+                    && r.border.width > 0.
+            })
+            .map(|r| r.bounds)
+            .filter(|b| spots.iter().any(|p| b.contains_point(*p)))
+            .collect();
+        let covered = (0..spots.len())
+            .filter(|&i| rings.iter().any(|b| b.contains_point(spots[i])))
+            .collect();
+        (covered, rings.len())
+    })
+}
+
+#[test]
+fn the_usage_focus_covers_the_same_badges_the_canon_highlights() {
+    for case in usage_focus_cases() {
+        let name = case["name"].as_str().unwrap().to_owned();
+        let badges = case["badges"].as_array().unwrap().clone();
+        let want: Vec<usize> = case["focused"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as usize)
+            .collect();
+        let (covered, rings) = usage_focus_covered(&badges);
+        assert_eq!(covered, want, "{name}: 포커스가 덮은 배지가 정본 강조와 다르다");
+        // 정본은 한 세그먼트다 — 묶음이 칩마다 따로 테두리를 두르면 «한 칸» 으로 안 읽힌다.
+        assert_eq!(rings, 1, "{name}: 묶음이 한 테두리가 아니다(테두리 {rings})");
+    }
+}
+
+/// 대조군 — 서버가 묶음을 선언하지 않으면(옛 서버) 우리는 **갈래로 짐작하지 않는다**: 한도 칩만.
+#[test]
+fn without_a_declared_zone_the_usage_focus_stays_on_the_limit_chip() {
+    let case = usage_focus_cases()
+        .into_iter()
+        .find(|c| c["badges"].as_array().unwrap().iter().any(|b| b["kind"] == "ctx"))
+        .expect("답지에 ctx 경우가 없다");
+    let badges: Vec<serde_json::Value> = case["badges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| {
+            let mut b = b.clone();
+            b.as_object_mut().unwrap().remove("zone");
+            b
+        })
+        .collect();
+    let nav: Vec<usize> = (0..badges.len()).filter(|&i| badges[i]["nav"] == true).collect();
+    let (covered, _) = usage_focus_covered(&badges);
+    assert_eq!(covered, nav, "존 없이도 ctx 를 묶었다(갈래로 짐작했다)");
+}

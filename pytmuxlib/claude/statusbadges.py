@@ -27,6 +27,8 @@
 - `kind` 는 넷이다: `model` · `ctx` · `usage` · `warn`(옛 `pending`·`retry` 는 걷혔다). 정본은 이 이름으로 종전의
   클릭존(`_model_zone`·`_usage_zone`·`_warn_zone`)을 그대로 붙인다 — 자리 계산은 여전히
   정본 것이다(**내용·선택은 규칙, 표현은 각 클라** — 설계 §6).
+- `zone`(pytmux-928) 은 정본에서 **한 클릭존 · 한 esc 포커스 칸**으로 묶이는 배지들의 이름이다
+  (ctx · 한도 = `usage`). 동선의 칸은 `nav` 배지 하나지만 강조는 같은 `zone` 전부를 덮는다.
 - 색은 **의미 이름**만 싣는다(`secondary`·`warning`·`error`). 서버가 hex 를 실으면
   서버가 UI 를 알게 된다(설계 §10 위험표).
 - **원격 분홍은 안 싣는다.** "지금 원격 탭을 보고 있다"는 그 클라만 아는 상태라 정본이
@@ -52,13 +54,23 @@ _WARN = ({"bo": 1, "f": "black"}, {"b": "warning"})
 _ERR = ({"bo": 1, "f": "white"}, {"b": "error"})
 
 
-def _badge(kind, text, st, phrase=None, do=None, nav=False):
+#: 정본의 사용량 클릭존(`clientstatus._usage_zone`) 이름 — 그 존이 덮는 배지(ctx · 한도)에 싣는다.
+USAGE_ZONE = "usage"
+
+
+def _badge(kind, text, st, phrase=None, do=None, nav=False, zone=None):
     style, theme = st
     out = {"kind": kind, "text": text, "style": dict(style), "theme": dict(theme)}
     # `nav` = 정본 esc 모드 **하단 동선**(`client._status_buttons`)에 드는 배지인가(pytmux-604).
     # 정본 동선은 usage·rec 만 담는다(model 은 pytmux-884 에서 빠졌다) — 그 판정을 클라가 `kind` 로 하지 않게 서버가 선언한다.
     if nav:
         out["nav"] = True
+    # `zone` = 정본에서 **한 클릭존 · 한 포커스 칸**으로 묶이는 배지들의 이름(pytmux-928).
+    # 정본은 ctx 글과 한도 글을 한 세그먼트로 그려 esc «사용량» 포커스가 **둘을 함께** 칠한다
+    # (`clientstatus.render_segs` 의 `rest`). 클라는 동선에서 고른 칸(`nav`)과 `zone` 이 같은
+    # 배지를 함께 강조한다 — 갈래(`kind`)로 묶음을 짐작하지 않게 서버가 선언한다.
+    if zone:
+        out["zone"] = zone
     if phrase is not None:
         out["i18n"] = {"text": phrase}
     if do is not None:
@@ -142,15 +154,16 @@ def badges(fields) -> list:
         # 누르면 **사용량 배지와 같은 일**이다 — 정본은 이 글과 한도 글을 **한 클릭존**
         # (`_usage_zone`)으로 묶는다. ⚠ `nav` 는 안 싣는다: 정본 esc 하단 동선의 «사용량»
         # 한 칸이 이 글과 한도 글을 함께 덮으므로, 여기에 또 실으면 GUI 동선에만 칸이 하나 는다.
+        # 그 «함께 덮는다» 는 `zone` 이 말한다(pytmux-928) — 한도 배지와 같은 존이다.
         cu = fields.get("claude_usage")
         if isinstance(cu, str) and cu.startswith("ctx"):
-            out.append(_badge("ctx", cu, _SEC, do=REFRESH))
+            out.append(_badge("ctx", cu, _SEC, do=REFRESH, zone=USAGE_ZONE))
         text, spec = _limit_badge(fields)
         # ★ **누르면 OAuth 사용량 API 를 지금 다시 부른다**(pytmux-884 · 시나리오 §13 Q2).
         #   화면은 안 연다 — 종전 목적지(토큰 팝업 `claude-token-log`)는 은퇴했다. 이름은
         #   `:` 줄의 그 명령(`claude-usage` → 액션 `refresh_usage` · `cmdmap`)이고, 클라는 뜻을
         #   모른 채 서버로 되돌려 보낸다(오버레이의 `do` 와 같은 규약 — 행동은 서버가 정한다).
-        out.append(_badge("usage", text, _SEC, spec, do=REFRESH, nav=True))
+        out.append(_badge("usage", text, _SEC, spec, do=REFRESH, nav=True, zone=USAGE_ZONE))
     # (전송 에러 자동 재시도 배지 `retry` 는 pytmux-882(토큰 은퇴 B3)에서 걷었다 — 옛 서버가
     #  `claude_retry` 를 실어 보내도 여기서는 읽지 않는다.)
     if fields.get("claude_warn"):

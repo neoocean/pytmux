@@ -9680,7 +9680,28 @@ impl SessionView {
         //   `do` 가 없는 표식(모델·경고)은 그리기만 한다. (그 한도 판은 pytmux-884 에서
         //   걷었고, 사용량·컨텍스트 표식의 `do` 는 이제 `claude-usage` — 우리 `:` 줄이 아는
         //   이름이라 `chrome_click` 이 `FeatureDo` 로 여기서 돈다.)
+        //
+        // ★ **포커스 강조는 묶음을 덮는다**(pytmux-928). 정본은 ctx 글과 한도 글을 한 세그먼트로
+        //   그려 esc «사용량» 포커스가 **둘을 함께** 칠한다 — 우리는 칩 여럿이라 서버가 선언한
+        //   `zone` 묶음(`nav_focus_group`)을 **한 테두리 안에** 모은다. 동선의 칸은 그대로 한도
+        //   칩 하나다(누르는 일도 그대로). 묶음 밖 칩을 만나거나 줄이 끝나면 모은 것을 내보낸다.
+        let focus_group: Vec<usize> = match picked {
+            Some(base::Badge::ServerMark(p)) => self.state.nav_focus_group(usize::from(p)),
+            _ => Vec::new(),
+        };
+        let mut focused: Option<Flex> = None;
+        let focus_box = |row: Flex| {
+            Container::new(row.finish())
+                .with_border(Border::all(1.5).with_border_color(theme::FOCUS))
+                .with_corner_radius(theme::PILL_RADIUS)
+                .finish()
+        };
         for (i, badge) in self.state.plugin_badges().iter().enumerate() {
+            if !focus_group.contains(&i) {
+                if let Some(row) = focused.take() {
+                    left = left.with_child(focus_box(row));
+                }
+            }
             // 색 이름은 런과 **같은 표**로 푼다(`proto::session::theme`) — 배지라고
             // 다른 표를 두면 같은 이름이 두 자리에서 다른 색이 된다.
             // 칩은 배경이 고정(HOVER)이라 글자색 한 칸만 쓴다: 바탕색 이름이 왔으면
@@ -9700,17 +9721,9 @@ impl SessionView {
                 Some(pct) => self.meter_chip(text.trim(), pct, color),
                 None => self.chip(text.trim(), color),
             };
-            // esc 하단 동선이 이 표식에 와 있으면 그 사실을 보인다(pytmux-604 — 알림 칩과 같은
-            // 포커스 테두리).
-            let chip = if picked == u8::try_from(i).ok().map(base::Badge::ServerMark) {
-                Container::new(chip)
-                    .with_border(Border::all(1.5).with_border_color(theme::FOCUS))
-                    .with_corner_radius(theme::PILL_RADIUS)
-                    .finish()
-            } else {
-                chip
-            };
-            left = left.with_child(match badge.opens() {
+            // esc 하단 동선이 이 표식(또는 그 묶음)에 와 있으면 그 사실을 보인다(pytmux-604 — 알림
+            // 칩과 같은 포커스 테두리 · 묶음은 위 pytmux-928 주석).
+            let chip = match badge.opens() {
                 // 눌리는 자리는 hover 로 그 사실을 보인다(N4 — 다른 클릭존과 같은 규율).
                 // 색인은 위 배지 자리들 **뒤**에서 이어진다 — 한 프레임의 렌더 순서가
                 // 곧 색인이라 겹치면 hover 가 엉뚱한 칩에 붙는다.
@@ -9725,7 +9738,21 @@ impl SessionView {
                     chip,
                 ),
                 None => chip,
-            });
+            };
+            if focus_group.contains(&i) {
+                let row = focused.take().unwrap_or_else(|| {
+                    Flex::row()
+                        .with_main_axis_size(MainAxisSize::Min)
+                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                        .with_spacing(6.)
+                });
+                focused = Some(row.with_child(chip));
+            } else {
+                left = left.with_child(chip);
+            }
+        }
+        if let Some(row) = focused.take() {
+            left = left.with_child(focus_box(row));
         }
         // ★ Claude 모델·한도 배지는 **여기 없다** — 위 `plugin_badges` 줄이 그린다
         //   (M4 P6 후반). 종전에는 우리가 날 필드(`claude_model`·`tok5h_pct`)로 자기
