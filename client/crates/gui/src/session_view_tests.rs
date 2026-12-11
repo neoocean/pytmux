@@ -9541,6 +9541,149 @@ fn plugin_commands_show_up_in_the_palette() {
     );
 }
 
+// ── 옛 서버(은퇴 전 판)에 붙었을 때의 은퇴한 명령(pytmux-934) ─────────────────────────────
+
+/// 옛 서버(토큰 은퇴 B1 이전 · git e8b56693)가 부는 기능 표면의 모양 — `tooltable` 그 판의 줄을
+/// 옮겼다(은퇴한 이름 + 산 이름 대조군). 이 서버는 은퇴한 이름을 **아직 안다**.
+fn status_from_an_old_server() -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "status",
+        "windows": [{"index": 0, "name": "하나", "active": true}],
+        "plugin_surface": {
+            "commands": [
+                {"name": "claude-token-log", "desc": "Claude 토큰 사용량 팝업 — 기간(시/일/주/월)", "cat": "Claude"},
+                {"name": "claude-token-sync", "desc": "여러 머신 간 Claude 토큰 사용량 동기화 — status", "cat": "Claude"},
+                {"name": "model", "desc": "모델·컨텍스트 변경 팝업", "cat": "Claude"},
+                {"name": "auto-retry", "desc": "전송 에러 시 1분 뒤 '계속' 자동 주입", "cat": "Claude"},
+                {"name": "usage-view", "desc": "Claude 사용 한도 + 다음 리셋 카운트다운 화면", "cat": "Claude"},
+                {"name": "claude-detail", "desc": "Claude 플랜 전문·거부 사유 판", "cat": "Claude"},
+                {"name": "capture-output", "desc": "패널 출력 캡처 토글 [on|off]", "cat": "모니터"},
+                {"name": "mdir", "desc": "파일 관리자", "cat": "탐색"}
+            ],
+            "noarg": ["claude-token-log", "claude-detail", "capture-output", "usage-view", "mdir"],
+            "menu_items": [{"key": "clock-mode", "label": "시계 모드 토글"}],
+            "settings": [
+                {"key": "claude-settings", "cat": "Claude", "type": "link", "link": "claude-settings"},
+                {"key": "model", "cat": "Claude", "type": "link", "link": "model"},
+                {"key": "claude-token-log", "cat": "Claude", "type": "link", "link": "claude-token-log"}
+            ],
+            "setting_cats": ["Claude"],
+            "pane_scoped": ["usage-view", "clock-mode"],
+            "command_options": [
+                {"name": "auto-retry", "choices": [["토글", ""], ["켜기", "on"], ["끄기", "off"]], "state": "claude_auto_retry"},
+                {"name": "capture-output", "choices": [["토글", ""], ["켜기", "on"], ["끄기", "off"]], "state": ""},
+                {"name": "claude-auto-yes", "choices": [["토글", ""], ["켜기", "on"], ["끄기", "off"]], "state": "claude_auto_yes"}
+            ]
+        }
+    }))
+    .unwrap()
+}
+
+/// 새 GUI 가 옛 서버에 붙어 있어도 은퇴한 이름은 **클라가 제 손으로** 정본 글로 답하고 서버로는
+/// 아무것도 안 보낸다(pytmux-934) — «서버로 나가는 것 0 · 안내 1». 정본 `claude.handle_command` 가
+/// `cmdmap.RETIRED` 를 보고 `display_message` 하는 것과 같다. 입구 셋(팔레트에 친 줄 · 명령 줄 ·
+/// 바인딩)이 다 같은 길을 탄다.
+///
+/// 뮤테이션: `line_command` 의 `Line::Retired` 를 옛 길(`Send(PluginCmd)`)로 되돌리면 «나간 것 0»
+/// 이 떨어지고, 뷰의 `LineOut::Notice` 갈래에서 `note_notice` 를 빼면 «안내 1» 이 떨어진다.
+#[test]
+fn retired_commands_on_an_old_server_are_answered_here_and_never_sent() {
+    type Road = fn(&mut SessionView, &str);
+    let roads: [(&str, Road); 3] = [
+        ("팔레트에 친 줄", |v, line| {
+            v.handle_key(Key::Escape, Mods::NONE);
+            v.pump_headless();
+            v.handle_key(Key::Char(':'), Mods::NONE);
+            v.pump_headless();
+            for c in line.chars() {
+                v.handle_key(Key::Char(c), Mods::NONE);
+                v.pump_headless();
+            }
+            v.handle_key(Key::Enter, Mods::NONE);
+        }),
+        ("명령 줄", |v, line| {
+            assert!(v.run_command_line(line), "{line}: 실행기가 안 받았다");
+        }),
+        ("bind F8", |v, line| {
+            v.config.binds = base::Config::parse(&format!("bind -n F8 {line}")).binds;
+            v.handle_key(Key::Function(8), Mods::NONE);
+        }),
+    ];
+    let cases = [
+        ("claude-token-log", base::cmdline::RETIRED_USAGE_NOTICE),
+        ("claude-token-sync status", base::cmdline::RETIRED_USAGE_NOTICE),
+        ("capture-output on", base::cmdline::RETIRED_REC_NOTICE),
+        ("model", base::cmdline::RETIRED_MODEL_NOTICE),
+    ];
+    for (road_name, road) in roads {
+        for (line, notice) in cases {
+            let (mut view, tx, sent) = harness();
+            for msg in [layout_one_pane(), status_from_an_old_server()] {
+                tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+            }
+            view.pump_headless();
+            sent.lock().unwrap().clear();
+            let before = view.state.notices().len();
+            road(&mut view, line);
+            view.pump_headless();
+            let out = sent.lock().unwrap().clone();
+            let to_server: Vec<&Outgoing> = out
+                .iter()
+                .filter(|o| {
+                    matches!(o, Outgoing::Command(_) | Outgoing::Input(_) | Outgoing::InputToPane { .. })
+                })
+                .collect();
+            assert!(
+                to_server.is_empty(),
+                "[{road_name}] {line}: 은퇴한 명령이 서버로 나갔다(옛 서버는 그 기능을 돌린다): {to_server:?}"
+            );
+            let new: Vec<String> =
+                view.state.notices().skip(before).map(|n| n.text.clone()).collect();
+            assert_eq!(
+                new,
+                vec![t(notice).to_owned()],
+                "[{road_name}] {line}: 정본 은퇴 안내가 한 줄 떠야 한다"
+            );
+        }
+    }
+}
+
+/// 옛 서버가 기능 표면에 실은 은퇴한 이름은 **팔레트·선택지·`:settings` 링크에서 빠진다**
+/// (pytmux-934) — 정본 클라는 제 판의 기능 표를 읽으니 옛 서버에 붙어도 그 줄을 안 싣는다.
+/// 양성 대조군: 같은 표면의 산 이름(`claude-detail`·`mdir`·`claude-auto-yes`)은 남는다.
+///
+/// 뮤테이션: `session.rs` 의 `drop_retired` 를 건너뛰면(원표면 그대로) 떨어진다.
+#[test]
+fn an_old_server_s_retired_feature_commands_leave_the_palette() {
+    let (mut view, tx, _sent) = harness();
+    for msg in [layout_one_pane(), status_from_an_old_server()] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    let surface = view.state.plugin_surface();
+    let names: Vec<&str> = surface.commands.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["claude-detail", "mdir"], "팔레트에 남는 기능 명령");
+    assert_eq!(surface.noarg, ["claude-detail", "mdir"]);
+    let options: Vec<&str> = surface.command_options.iter().map(|o| o.name.as_str()).collect();
+    assert_eq!(options, ["claude-auto-yes"], "선택지 명령");
+    assert!(surface.settings.is_empty(), "은퇴한 화면으로 가는 링크 줄: {:?}", surface.settings);
+    assert!(surface.setting_cats.is_empty(), "줄이 다 빠진 분류는 빈 세로탭이 된다");
+    assert_eq!(surface.menu_items.len(), 1, "은퇴와 무관한 메뉴 줄은 그대로");
+    assert_eq!(view.state.plugin_pane_scoped(), ["clock-mode"]);
+
+    // 그린 팔레트로도 잰다 — 이름을 쳐서 좁힌다.
+    let shown = |typed: &str| {
+        let mut keys = vec![(Key::Escape, Mods::NONE), (Key::Char(':'), Mods::NONE)];
+        keys.extend(typed.chars().map(|c| (Key::Char(c), Mods::NONE)));
+        painted_after(vec![layout_one_pane(), status_from_an_old_server()], &keys)
+    };
+    let painted = shown("claude-token");
+    assert!(!painted_contains(&painted, "claude-token-sync"), "{painted:?}");
+    assert!(!painted_contains(&painted, "여러 머신 간"), "옛 설명문이 떴다: {painted:?}");
+    let painted = shown("claude-de");
+    assert!(painted_contains(&painted, "claude-detail"), "대조군이 안 떴다: {painted:?}");
+}
+
 /// 서버가 준 메뉴 줄이 **메뉴 계층 안에** 뜨나(설계 P2).
 ///
 /// 종전에는 이 두 줄이 정적 표에 손으로 적혀 있었다 — 그러면 서버가 그 플러그인을 안

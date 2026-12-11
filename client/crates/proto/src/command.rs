@@ -2230,6 +2230,9 @@ pub enum LineOut {
     Nothing,
     /// 탭 번호가 범위 밖이다 — 정본 `msg.bad_tab_index`(친 값 그대로 알린다).
     BadTab(i64),
+    /// 서버로 아무것도 안 보내고 **안내 한 줄**만 낸다(한국어 원문 — 뷰가 `t` 로 로케일에 맞춘다).
+    /// 은퇴한 명령이 이 길이다(pytmux-934 · 정본 `app.display_message(i18n.t(열쇠))`).
+    Notice(&'static str),
 }
 
 /// 명령 줄만의 일을 와이어로 — GUI 세션 뷰와 `command_line_conformance` 가 **같이**
@@ -2284,8 +2287,13 @@ pub fn line_command(line: &base::cmdline::Line, ctx: &LineCtx<'_>) -> LineOut {
             None => send(Command::KillWindow),
         },
         Line::KillPane => send(Command::KillPane),
-        // 은퇴한 명령(pytmux-880) — 이름만 보낸다. 서버(`_cmd_plugin_cmd`)가 안내로 답한다.
-        Line::Retired(name) => send(Command::PluginCmd { name: name.clone(), args: Vec::new() }),
+        // 은퇴한 명령(pytmux-880 · 934) — **클라가 안내한다. 서버로는 안 보낸다.** 이름을 서버에
+        // 맡기면 옛 서버(은퇴 전 판)는 그 기능을 실제로 돌린다. 정본 `handle_command` 도 같은 표를
+        // 보고 제 손으로 `display_message` 한다.
+        Line::Retired(name) => match base::cmdline::retired_notice(name) {
+            Some(text) => LineOut::Notice(text),
+            None => LineOut::Nothing,
+        },
         Line::WindowSizeUsage
         | Line::HistoryLimitUsage
         | Line::InactiveDim(_)

@@ -149,7 +149,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "server_layout_pane", "claude-code", Ported("proto/src/message.rs::pub psel"), "layout 패널 칸 `psel`(pytmux-853 · 프롬프트 선택 하이라이트)"),
     ("io", "pane_claude_tail", "*", Ported("proto/src/message.rs::claude_tail"), "트랜스크립트 꼬리"),
     ("io", "plugin_command_action", "*", Declared("plugin_command_action"), "명령 이름 → 서버 액션(pytmux-35)"),
-    ("io", "retired_command", "*", Ported("base/src/cmdline.rs::RETIRED_COMMANDS"), "은퇴한 명령 — 친 줄을 `plugin_cmd` 로 보내고 서버가 안내로 답한다(pytmux-880)"),
+    ("io", "retired_command", "*", Ported("base/src/cmdline.rs::RETIRED_COMMANDS"), "은퇴한 명령 — 친 줄에 클라가 제 손으로 정본 글(`retired_notice`)로 답하고 서버로는 안 보낸다(pytmux-880 · 934)"),
     ("io", "claude_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "prompthistory_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "ime_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),

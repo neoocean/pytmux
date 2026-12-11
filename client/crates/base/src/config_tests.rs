@@ -686,8 +686,8 @@ fn a_bind_to_something_we_cannot_do_is_just_dead() {
 #[test]
 fn a_user_bind_to_a_retired_command_loads_and_answers_with_the_notice() {
     // pytmux-881(토큰 은퇴 B2): 사용자 config 에 남은 `bind u usage-view` — 읽기가 넘어지지
-    // 않고(바인딩은 그대로 실린다), 누르면 조용히 죽지 않고 은퇴 줄로 가서 서버의 안내를
-    // 받는다(`Line::Retired` → `PluginCmd`). 뮤테이션: `RETIRED_COMMANDS` 에서 이름을 빼면
+    // 않고(바인딩은 그대로 실린다), 누르면 조용히 죽지 않고 은퇴 줄로 가서 안내를 받는다
+    // (`Line::Retired` → 클라가 제 손으로 · pytmux-934). 뮤테이션: `RETIRED_COMMANDS` 에서 이름을 빼면
     // 이 줄은 `None`(아무 일도 안 하는 키)이 되어 운다.
     let c = Config::parse("bind u usage-view pane
 bind -n M-u token-viewer

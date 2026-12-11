@@ -108,8 +108,13 @@ pub enum Line {
     StripBoxDrawing(Option<bool>),
     /// `inactive-dim-ratio [값]` — 이번 판만. `None` 은 지금 값을 알리기만.
     InactiveDimRatio(Option<String>),
-    /// **은퇴한 명령**([`RETIRED_COMMANDS`] · pytmux-880) — 이름 그대로 서버에 보내고 서버가
-    /// 안내(notice)로 답한다. 정본은 같은 표(`cmdmap.RETIRED`)를 보고 같은 글을 제 손으로 낸다.
+    /// **은퇴한 명령**([`RETIRED_COMMANDS`] · pytmux-880) — **클라가 제 손으로** 안내를 낸다
+    /// ([`retired_notice`] · 서버로는 아무것도 안 나간다). 정본도 같은 표(`cmdmap.RETIRED`)를 보고
+    /// 같은 글을 제 손으로 낸다(`claude.handle_command`).
+    /// ⛔ 종전(pytmux-880~930)에는 이름 그대로 서버(`plugin_cmd`)에 보내 안내를 서버에 맡겼다 —
+    /// 그러면 **옛 서버**(은퇴 전 판)는 그 이름을 아직 알아 기능을 실제로 돌린다(pytmux-934 실측:
+    /// `claude-token-log` 가 옛 토큰 팝업을 열었다). 정본 클라는 서버 판과 무관하게 안내했으니
+    /// 혼합 판에서만 두 클라가 갈렸다.
     Retired(String),
 }
 
@@ -176,6 +181,39 @@ pub const RETIRED_COMMANDS: &[&str] = &[
     "usage-view",
     "warn-history",
 ];
+
+/// 은퇴 안내 — 정본 `ccmsg.retired_usage`(토큰·사용량 묶음 B1~B6)의 한국어 원문. 영어 짝은
+/// `i18n/en_server.rs` 가 쥔다(같은 글을 새 서버도 보낸다). 정본 글과 같은지는
+/// `canon_phrase_conformance`(두 로케일)가, 이름 → 문구 짝은 `category_conformance` 가 픽스처
+/// `client_cmds.json` 의 `retired_notice` 칸(정본 `cmdmap.RETIRED` 그대로)과 잰다.
+pub const RETIRED_USAGE_NOTICE: &str =
+    "이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.";
+/// 모델 고르개 은퇴 안내 — 정본 `ccmsg.retired_model`(pytmux-884).
+pub const RETIRED_MODEL_NOTICE: &str = "이 기능은 은퇴했습니다. 모델은 Claude Code 의 /model 로 바꿉니다.";
+/// 출력 캡처(REC)·replay 은퇴 안내 — 정본 `ccmsg.retired_rec`(pytmux-930).
+pub const RETIRED_REC_NOTICE: &str =
+    "출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.";
+
+/// 은퇴한 명령이면 답할 안내(한국어 원문 — 뷰가 `i18n::t` 로 로케일에 맞춘다), 아니면 `None`.
+/// 정본 `cmdmap.retired(name)` 의 짝이다(그쪽은 i18n 열쇠를, 이쪽은 그 열쇠의 ko 글을 돌려준다).
+pub fn retired_notice(name: &str) -> Option<&'static str> {
+    let name = name.trim().to_lowercase();
+    if !RETIRED_COMMANDS.contains(&name.as_str()) {
+        return None;
+    }
+    Some(match name.as_str() {
+        "model" | "model-config" | "claude-model" => RETIRED_MODEL_NOTICE,
+        "capture-output" | "capture-toggle" | "replay" | "record" => RETIRED_REC_NOTICE,
+        _ => RETIRED_USAGE_NOTICE,
+    })
+}
+
+/// 은퇴한 기능 명령인가 — 옛 서버(은퇴 전 판)가 기능 표면(`plugin_surface`)에 실어 보내는 줄을
+/// 버리는 데 쓴다(pytmux-934 · 팔레트·`:settings` 링크·선택지 명령). 첫 낱말로 본다.
+pub fn is_retired(name: &str) -> bool {
+    let first = name.split_whitespace().next().unwrap_or("");
+    retired_notice(first).is_some()
+}
 
 /// `inactive-dim-ratio` 의 값 — 정본 `max(0.0, min(0.8, float(arg)))`. 숫자가 아니면 `None`.
 pub fn dim_ratio(arg: &str) -> Option<f32> {

@@ -3050,8 +3050,12 @@ impl SessionState {
             .and_then(|s| s.get("pane_scoped"))
             .and_then(serde_json::Value::as_array)
         {
-            self.plugin_pane_scoped =
-                scoped.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+            // 옛 서버가 싣는 은퇴한 이름(`usage-view`)은 버린다(pytmux-934 · `drop_retired`).
+            self.plugin_pane_scoped = scoped
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .filter(|n| !base::cmdline::is_retired(n))
+                .collect();
         }
         // ★ 로컬 ↔ 원격 보기 전이면 표를 버린다(②) — 두 서버의 패널 id 가 겹친다. 판정은 이
         //   메시지의 `windows`(활성 탭이 remote 인가) · 없으면 직전 판정을 지킨다.
@@ -4088,7 +4092,35 @@ fn option_value_text(v: &serde_json::Value) -> &'static str {
     if truthy { "on" } else { "off" }
 }
 
+/// 옛 서버(은퇴 전 판)가 기능 표면에 실어 보내는 **은퇴한 명령**의 줄을 버린다(pytmux-934).
+///
+/// 정본 클라는 기능 표를 제 판(`tooltable`)에서 읽으므로 옛 서버에 붙어도 은퇴한 이름을 안 싣는다.
+/// 우리는 서버가 부는 표면을 그대로 실으니, 이 거르기가 없으면 옛 서버의 `claude-token-sync` 같은
+/// 줄이 옛 설명문 그대로 팔레트에 뜬다. 팔레트(`commands`·`noarg`) · 선택지 명령 · 메뉴 · `:settings`
+/// 링크 줄을 같은 표([`base::cmdline::is_retired`])로 거르고, 그 때문에 줄이 다 빠진 설정 분류는
+/// 빈 세로탭이 되므로 함께 뺀다(원래 줄이 없던 분류는 건드리지 않는다).
+fn drop_retired(mut surface: FeatureSurface) -> FeatureSurface {
+    use base::cmdline::is_retired;
+    surface.commands.retain(|c| !is_retired(&c.name));
+    surface.noarg.retain(|n| !is_retired(n));
+    surface.command_options.retain(|o| !is_retired(&o.name));
+    surface.menu_items.retain(|m| !is_retired(&m.key));
+    let cats_before: std::collections::BTreeSet<String> =
+        surface.settings.iter().map(|r| r.cat.clone()).collect();
+    surface.settings.retain(|r| !is_retired(&r.key));
+    let cats_after: std::collections::BTreeSet<String> =
+        surface.settings.iter().map(|r| r.cat.clone()).collect();
+    surface
+        .setting_cats
+        .retain(|c| !cats_before.contains(c) || cats_after.contains(c));
+    surface
+}
+
 fn plugin_surface_from_status(status: &crate::message::Status) -> Option<FeatureSurface> {
+    plugin_surface_raw(status).map(drop_retired)
+}
+
+fn plugin_surface_raw(status: &crate::message::Status) -> Option<FeatureSurface> {
     let obj = status.fields.get("plugin_surface")?.as_object()?;
     let text = |v: Option<&serde_json::Value>| {
         v.and_then(serde_json::Value::as_str).unwrap_or_default().to_owned()

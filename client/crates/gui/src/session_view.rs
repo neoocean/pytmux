@@ -14099,6 +14099,8 @@ impl SessionView {
                 .state
                 .note_error(tf("탭 번호 범위 초과: {v}", &[("v", &v.to_string())])),
             LineOut::Local => self.run_line_local(line),
+            // 은퇴한 명령(pytmux-934) — 서버 판과 무관하게 클라가 정본 글로 답한다.
+            LineOut::Notice(text) => self.state.note_notice(t(text)),
         }
     }
 

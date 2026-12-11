@@ -63,6 +63,11 @@ const LINE_TWINS: &[&str] = &[
     "klist.p_d",
     // pytmux-857 — 정확 채널 쓰기가 `changed` 로 멈췄을 때(정본 `_exact_written`).
     "compose.exact_changed",
+    // pytmux-934 — 은퇴한 명령의 안내(정본 `cmdmap.RETIRED` · 클라가 제 손으로 낸다 —
+    // `base::cmdline::retired_notice`).
+    "ccmsg.retired_usage",
+    "ccmsg.retired_model",
+    "ccmsg.retired_rec",
 ];
 
 #[test]

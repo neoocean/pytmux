@@ -137,7 +137,9 @@ fn our_effects(run: &base::cmdline::Run, ctx: &Ctx) -> Vec<Value> {
             proto::command::LineOut::Send(cmd) => vec![wire(cmd)],
             proto::command::LineOut::Input(bytes) => vec![json!({ "input": hex(&bytes) })],
             proto::command::LineOut::Nothing => vec![],
-            proto::command::LineOut::Local | proto::command::LineOut::BadTab(_) => local(),
+            proto::command::LineOut::Local
+            | proto::command::LineOut::BadTab(_)
+            | proto::command::LineOut::Notice(_) => local(),
         },
         // GUI 세션 뷰가 직접 패널에 쓰는 둘(`session_view::apply_action`).
         Run::Act(Action::SendEscape) => vec![json!({ "input": "1b" })],

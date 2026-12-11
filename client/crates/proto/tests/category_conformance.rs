@@ -753,6 +753,9 @@ struct CmdKinds {
     /// 은퇴한 명령(pytmux-880 · 정본 `cmdmap.RETIRED`) — 광고 밖이지만 친 사람에게 안내로 답한다.
     #[serde(default)]
     retired: Vec<String>,
+    /// 은퇴한 이름 → 정본이 답하는 안내의 i18n 열쇠(`cmdmap.RETIRED` 그대로 · pytmux-934).
+    #[serde(default)]
+    retired_notice: std::collections::BTreeMap<String, String>,
 }
 
 fn cmd_kinds() -> CmdKinds {
@@ -832,16 +835,26 @@ fn the_command_kinds_fixture_actually_measured_something() {
     );
 }
 
-/// 은퇴한 명령은 **조용히 죽지 않는다**(pytmux-880) — 정본의 은퇴 표와 우리 실행기의 표가
-/// 같고, 친 줄은 그 이름을 `plugin_cmd` 로 서버에 보낸다(서버가 정본과 같은 안내 글로 답한다).
+/// 은퇴한 명령은 **조용히 죽지 않고, 서버로 나가지도 않는다**(pytmux-880 · 934) — 정본의 은퇴 표와
+/// 우리 실행기의 표가 같고, 친 줄은 **클라가 제 손으로** 정본과 같은 글(두 로케일)로 답한다.
+///
+/// ⛔ 종전에는 이름을 `plugin_cmd` 로 서버에 보내고 안내를 서버에 맡겼다 — 그러면 옛 서버(은퇴 전
+/// 판)는 그 이름을 아직 알아 기능을 실제로 돌린다(pytmux-934 실측: `claude-token-log` 가 옛 토큰
+/// 팝업을 열었다). 정본은 서버 판과 무관하게 안내했다. 뮤테이션: `line_command` 의 `Line::Retired`
+/// 를 옛 길(`Send(PluginCmd)`)로 되돌리면 이 시험이 떨어진다.
 #[test]
-fn retired_commands_match_the_canon_and_reach_the_server() {
+fn retired_commands_match_the_canon_and_are_answered_by_the_client() {
     let kinds = cmd_kinds();
     assert!(!kinds.retired.is_empty(), "은퇴 표가 비었다 — 생성기가 헛돌았거나 칸을 잃었다");
     let ours: Vec<String> = base::cmdline::RETIRED_COMMANDS.iter().map(|s| (*s).to_owned()).collect();
     assert_eq!(ours, kinds.retired, "정본 cmdmap.RETIRED 와 base::cmdline::RETIRED_COMMANDS 가 갈렸다");
+    let keyed: Vec<&String> = kinds.retired_notice.keys().collect();
+    assert_eq!(keyed, kinds.retired.iter().collect::<Vec<_>>(), "retired_notice 칸이 retired 와 갈렸다");
+    let phrases: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/canon_phrases.json")).expect("canon_phrases.json");
     let tabs = proto::tabs::TabBar::default();
     let ctx = proto::command::LineCtx { tabs: &tabs, panes: &[], active_pane: None, remote: None };
+    let mut wrong = Vec::new();
     for name in &kinds.retired {
         assert!(!kinds.advertised.contains(name), "{name}: 은퇴한 이름이 아직 광고된다");
         let Some(base::cmdline::Run::Line(line)) =
@@ -849,14 +862,23 @@ fn retired_commands_match_the_canon_and_reach_the_server() {
         else {
             panic!("{name}: 실행기가 받지 않는다 — 조용히 무시된다");
         };
-        assert_eq!(
-            proto::command::line_command(&line, &ctx),
-            proto::command::LineOut::Send(proto::command::Command::PluginCmd {
-                name: name.clone(),
-                args: Vec::new(),
-            }),
-        );
+        let key = &kinds.retired_notice[name];
+        let out = proto::command::line_command(&line, &ctx);
+        let proto::command::LineOut::Notice(text) = out else {
+            wrong.push(format!("{name}: 안내가 아니라 {out:?} 이 나간다(서버로 나가면 옛 서버가 기능을 돌린다)"));
+            continue;
+        };
+        for loc in ["ko", "en"] {
+            let want = phrases[loc][key.as_str()].as_str().unwrap_or_else(|| panic!("정본 {loc}.{key} 가 없다"));
+            let got = base::i18n::with_locale(loc, || base::i18n::t(text).to_owned());
+            if got != want {
+                wrong.push(format!("{name} [{loc}] 정본 {key} = {want:?} · 우리 {got:?}"));
+            }
+        }
     }
+    assert!(wrong.is_empty(), "은퇴 안내가 정본과 갈렸다:
+  {}", wrong.join("
+  "));
 }
 
 #[test]
