@@ -269,6 +269,31 @@ def claude_usage(text: str):
     return None
 
 
+# busy footer 의 화살표 토큰: "↑ 0.4k tokens" / "↓ 1.9k tokens" / "↑ 419 tokens". 화살표가
+# 앞에 붙은 것만(지금 응답의 송수신 진행 수) 잡는다 — "used 45k tokens" 같은 누계 언급
+# (`claude_usage` 의 몫)과 구분한다. 길이 상한은 _TOK_RE 와 같은 ReDoS 규율이다.
+_ARROW_TOK_RE = re.compile(r"[↑↓]\s*(\d[\d.,]{0,19})\s*([kKmM]?)\s*tokens?", re.I)
+
+
+def claude_running_tokens(text: str):
+    """busy footer 의 `↑/↓ N tokens` 를 더한 **지금 응답 한 건의 진행 수**(int) — 없으면 None.
+
+    응답이 바뀌면 작은 값에서 다시 오르므로, 서버는 이 값이 크게 줄어드는 순간을 «다음 응답
+    시작» 경계로만 쓴다(`servermixin._scan_response_swap`). ⛔ 세거나 쌓는 데 쓰지 않는다 —
+    토큰 회계는 pytmux-885(토큰 은퇴 B6)에서 걷었다(종전 자리 `tokens.parse_running_tokens`)."""
+    total = 0
+    found = False
+    for m in _ARROW_TOK_RE.finditer(text or ""):
+        try:
+            v = float(m.group(1).replace(",", ""))
+        except ValueError:
+            continue
+        mul = {"k": 1_000, "m": 1_000_000}.get(m.group(2).lower(), 1)
+        total += int(round(v * mul))
+        found = True
+    return total if found else None
+
+
 # (M19 `/usage` 패널 파서 `parse_usage` 와 footer 인라인 한도 파서 `parse_inline_limit` 는
 #  pytmux-880 에서 걷었다 — 한도 % 의 출처는 OAuth 사용량 API 하나다(usageapi). 한도 **상태**
 #  판정 `claude_limit` 은 그 둘을 부르지 않는다.)
@@ -453,20 +478,8 @@ def claude_model_badge(text):
     return f"{fam}-{ver.replace('-', '.')}" if ver else fam
 
 
-# §5.9 ReDoS: `\d+` 무제한은 거대 숫자열에서 뒤 `[kKmM]` 실패 시 O(n²) 백트래킹 →
-# 윈도우 수치는 십수 자리면 충분하므로 상한(`{1,9}`)으로 묶어 선형화(실 매칭 보존).
-_WINDOW_RE = re.compile(r"(\d{1,9})\s*([kKmM])")
-
-
-def ctx_window_tokens(s):
-    """배지 문자열('1M'/'200K'/'1M ctx'/'ctx 23% / 1M')에서 컨텍스트 윈도우 토큰 수
-    (int)를 뽑는다. 못 찾으면 None. M18-A 의 세션 사용% 근사(분모)용."""
-    if not s:
-        return None
-    m = _WINDOW_RE.search(s)
-    if not m:
-        return None
-    return int(m.group(1)) * (1_000_000 if m.group(2) in "mM" else 1_000)
+# (배지 문자열에서 컨텍스트 윈도우 토큰 수를 뽑던 `ctx_window_tokens` 는 세션 토큰 누계로
+#  짓던 근사 `ctx:~N%` 의 분모였다 — 그 근사와 함께 pytmux-885 에서 걷었다.)
 
 
 def claude_context_pct(text: str):

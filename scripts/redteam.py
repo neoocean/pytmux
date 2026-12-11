@@ -749,8 +749,6 @@ def _boot_isolated_server(endpoint: str):
     os.environ["PYTMUX_HOME"] = tempfile.mkdtemp(prefix="redteam-home-")
     os.environ["PYTMUX_PTY_HOST"] = "0"          # detached host 안 띄움(결정론)
     os.environ["PYTMUX_CAPTURE_DIR"] = tempfile.mkdtemp(prefix="redteam-cap-")
-    os.environ["PYTMUX_TOKENS_DB"] = tempfile.mktemp(suffix=".db",
-                                                     prefix="redteam-db-")
     import pytmux
     srv = pytmux.Server(endpoint)
     task = asyncio.ensure_future(srv.serve())
@@ -1041,8 +1039,6 @@ async def redteam_attach_selftest(rounds: int) -> dict:
     env["PYTMUX_HOME"] = home
     env["PYTMUX_PTY_HOST"] = "0"
     env["PYTMUX_CAPTURE_DIR"] = tempfile.mkdtemp(prefix="rt-st-cap-", dir=short_base)
-    env["PYTMUX_TOKENS_DB"] = tempfile.mktemp(suffix=".db",
-                                              prefix="redteam-selftest-db-")
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     child = subprocess.Popen([sys.executable, "-c", _SELFTEST_BOOTSTRAP],
                              env=env, cwd=root,

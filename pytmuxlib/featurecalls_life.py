@@ -112,10 +112,8 @@ def pane_reset(pane):
     prompthistory.pane_reset(pane)
 
 
-def pane_closing(server, pane):
-    """패널이 트리에서 빠지기 직전 — 확정 토큰 이관·재시도 타이머 거두기(claude)."""
-    from . import claude
-    claude.pane_closing(server, pane)
+# (패널이 트리에서 빠지기 직전 훅 `pane_closing` — 닫히는 Claude 패널의 확정 토큰 이관 — 은
+#  pytmux-885 에서 토큰 회계와 함께 걷었다. 그 일을 하던 기능이 claude 하나뿐이었다.)
 
 
 def pane_serialize(pane) -> dict:

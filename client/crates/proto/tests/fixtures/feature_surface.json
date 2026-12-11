@@ -5653,11 +5653,6 @@
     },
     {
       "axis": "life",
-      "key": "pane_closing",
-      "feature": "claude-code"
-    },
-    {
-      "axis": "life",
       "key": "pane_cwd",
       "feature": "blocks"
     },

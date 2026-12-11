@@ -43,7 +43,7 @@ _GEN = os.path.join(_ROOT, "client", "scripts")
 
 #: 스펙만 읽는다고 약속한 생성기 — 이 목록은 줄지 않는다(되돌아가면 운다).
 SPEC_ONLY = ("gen_theme_names", "gen_box_fixture", "gen_key_bytes",
-             "gen_notice_levels", "gen_pct_levels", "gen_row_tags",
+             "gen_notice_levels", "gen_row_tags",   # gen_pct_levels — pytmux-885 에서 생성기째 걷었다
              "gen_canon_phrases", "gen_setting_labels", "gen_categories",
              "gen_prompt_replace_fixture",   # pytmux-854 — 처음부터 스펙만 읽는다
              "gen_claude_edit_keys")          # pytmux-851

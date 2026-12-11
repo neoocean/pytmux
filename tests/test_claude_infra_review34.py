@@ -1,154 +1,20 @@
 """pytmux-34 플러그인·인프라 검수 — claude-code 쪽 회귀 시험.
 
 되돌리면 실패해야 하는 오라클:
-  · `_migrate_legacy_db` 에서 `_harden_db_dir` 호출을 지우면 → test_db_dir_is_hardened_on_every_db_entry
-  · `PYTMUX_NO_DB_MIGRATE` 갈래를 지우면 → test_scratch_home_does_not_copy_the_real_db
+  · `_fg_is_claude` 의 ps 를 루프 스레드로 되돌리면 → test_fg_is_claude_ps_runs_off_the_loop_thread
+  (토큰 DB 디렉터리 하드닝 #1 · 스크래치 홈이 실 DB 를 복사해 오지 않게 하는 스위치 #9 와 드라이버
+   호출부 시험은 토큰 DB 와 함께 pytmux-885 에서 걷었다 — 서버가 DB 를 열지도, 디렉터리를 만들지도,
+   옛 자리에서 복사해 오지도 않는다. 그 부재는 `test_token_retire_b6.py` 가 잰다.)
   (동기화 신원·키 파일 시험 — `ensure_host_id`·`save_master` — 은 그 계층과 함께 pytmux-883 에서 걷었다.)
   (그림자 /usage 프로브의 캡·바쁨·물러섬 시험은 프로브와 함께 pytmux-880 에서 걷었다.)
 """
 import importlib
 import os
-import subprocess
-import tempfile
 import time
 
 import harness  # noqa: F401  (경로 설정 + 플러그인 별칭 등록)
-from pytmuxlib import ipc
 
 sm = importlib.import_module("pytmuxlib.claude.servermixin")
-
-
-class _Env:
-    """환경변수를 구간에 가둔다(None = 지움)."""
-    def __init__(self, **kv):
-        self.kv = kv
-        self.saved = {}
-
-    def __enter__(self):
-        for k, v in self.kv.items():
-            self.saved[k] = os.environ.get(k)
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        return self
-
-    def __exit__(self, *a):
-        for k, v in self.saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        return False
-
-
-class _Fake(sm.ServerClaudeMixin):
-    def __init__(self, plugin_db, legacy_db):
-        self._p, self._l = plugin_db, legacy_db
-
-    def _plugin_tokens_db_path(self):
-        return self._p
-
-    def _code_tokens_db_path(self):
-        # 코드 옆 실 자리(ipc.TOKENS_DB_DIR)를 원본으로 집지 않게(pytmux-804) 없는 경로.
-        return os.path.join(os.path.dirname(self._l), "no-code-db", "claude-tokens.db")
-
-    def _legacy_tokens_db_path(self):
-        return self._l
-
-
-# ── #1 (S2) DB 디렉터리 하드닝 ──────────────────────────────────────────────
-
-async def test_db_dir_is_hardened_on_every_db_entry():
-    """pytmux-34 #1: 토큰 DB·sync_vault.key·sync_device.key 가 사는 디렉터리가 Windows
-    에서 넓은 상속 ACL(`Authenticated Users:(M)`)을 물려받았다. 모든 DB 진입이 지나는
-    `_migrate_legacy_db` 가 그 디렉터리를 `ipc._harden_win_acl(is_dir=True)` 로 조이는지,
-    그리고 `PYTMUX_TOKENS_DB` 로 받은 남의 디렉터리(예: %TEMP%)는 **안** 건드리는지 잰다."""
-    d = tempfile.mkdtemp()
-    new = os.path.join(d, "db", "claude-tokens.db")
-    calls = []
-    old_h, old_w = ipc._harden_win_acl, ipc.IS_WINDOWS
-    ipc._harden_win_acl = lambda p, is_dir=False: calls.append((p, is_dir))
-    ipc.IS_WINDOWS = True
-    try:
-        with _Env(PYTMUX_TOKENS_DB=None, PYTMUX_NO_DB_MIGRATE="1", PYTMUX_HOME=None):
-            _Fake(os.path.join(d, "p.db"), os.path.join(d, "l.db"))._migrate_legacy_db(new)
-        assert calls == [(os.path.dirname(os.path.abspath(new)), True)], calls
-        calls.clear()
-        with _Env(PYTMUX_TOKENS_DB=os.path.join(d, "x.db")):
-            _Fake(os.path.join(d, "p.db"), os.path.join(d, "l.db"))._migrate_legacy_db(new)
-        assert calls == [], "PYTMUX_TOKENS_DB 의 (남의) 디렉터리 ACL 을 바꿨다"
-    finally:
-        ipc._harden_win_acl, ipc.IS_WINDOWS = old_h, old_w
-
-
-async def test_db_dir_hardening_really_drops_broad_aces_on_windows():
-    """실제 icacls 로 잰다(Windows 전용). 조인 뒤 그 안에 **새로 만든** 키 파일까지 상속으로
-    `Authenticated Users`·`BUILTIN\\Users` ACE 가 없어야 한다."""
-    if os.name != "nt":
-        from run import skip
-        skip("Windows ACL 전용")
-    scratch = tempfile.mkdtemp(prefix="pytmux-acl-")
-    # 부모에 넓은 **상속** ACE 를 심어 «D:\ 루트에서 내려온 상속» 을 흉내 낸다(대조군) —
-    # 실측 ACL 은 `Authenticated Users:(I)(OI)(CI)(M)` 였다(I = 상속).
-    subprocess.run(["icacls", scratch, "/grant", "*S-1-5-11:(OI)(CI)M"],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    db_dir = os.path.join(scratch, "db")
-    os.makedirs(db_dir)
-    before = subprocess.run(["icacls", db_dir], capture_output=True).stdout.decode(
-        "utf-8", "replace")
-    if "S-1-5-11" not in before and "Authenticated Users" not in before:
-        from run import skip
-        skip("대조군 ACE 를 심지 못했다(로캘/권한)")
-    with _Env(LOCALAPPDATA=scratch):          # ACL 표식 저장소도 스크래치로
-        sm.ServerClaudeMixin._harden_db_dir(os.path.join(db_dir, "claude-tokens.db"))
-    key = os.path.join(db_dir, "sync_device.key")
-    with open(key, "wb") as f:
-        f.write(b"k" * 32)
-    for p in (db_dir, key):
-        out = subprocess.run(["icacls", p], capture_output=True).stdout.decode(
-            "utf-8", "replace")
-        assert "Authenticated Users" not in out and "S-1-5-11" not in out, out
-        assert "BUILTIN\\Users" not in out, out
-
-
-# ── #9 스크래치 홈이 실 DB 를 끌어오지 않는다 ────────────────────────────────
-
-async def test_scratch_home_does_not_copy_the_real_db():
-    """pytmux-34 #9: QA 슬롯·드라이버(PYTMUX_HOME=스크래치)가 사용자의 실 플러그인 DB
-    (72MB · 이메일 원문)를 루프 스레드에서 복사해 왔다. 스위치가 서면 복사하지 않는다.
-    대조군: 스위치가 없으면 종전대로 복사한다."""
-    d = tempfile.mkdtemp()
-    plugin_db = os.path.join(d, "plugin", "claude-tokens.db")
-    os.makedirs(os.path.dirname(plugin_db))
-    with open(plugin_db, "wb") as f:
-        f.write(b"REAL_USER_DB")
-    home = os.path.join(d, "home")
-    new = os.path.join(home, "db", "claude-tokens.db")
-    old_h = ipc._harden_win_acl
-    ipc._harden_win_acl = lambda *a, **k: None
-    try:
-        with _Env(PYTMUX_TOKENS_DB=None, PYTMUX_HOME=home, PYTMUX_NO_DB_MIGRATE="1"):
-            _Fake(plugin_db, os.path.join(d, "legacy.db"))._migrate_legacy_db(new)
-        assert not os.path.exists(new), "스크래치 홈이 실 DB 를 복사해 왔다"
-        with _Env(PYTMUX_TOKENS_DB=None, PYTMUX_HOME=home, PYTMUX_NO_DB_MIGRATE=None):
-            _Fake(plugin_db, os.path.join(d, "legacy.db"))._migrate_legacy_db(new)
-        assert open(new, "rb").read() == b"REAL_USER_DB", "대조군 — 평소 이전이 죽었다"
-    finally:
-        ipc._harden_win_acl = old_h
-
-
-async def test_run_pytmux_driver_sets_the_same_switches():
-    """드라이버도 QA 슬롯과 같은 스위치를 세운다(호출부 단언)."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    DRIVER = os.path.join(root, ".claude", "skills", "run-pytmux", "driver.py")
-    if not os.path.isfile(DRIVER):
-        # `.claude/` 는 gitignore 라 **git 미러(=CI)에는 없다** — p4 워크스페이스에서만 잰다
-        # (pytmux-773). 조용한 통과가 아니라 사유를 남긴 건너뜀이다.
-        from run import skip
-        skip("run-pytmux 스킬(.claude/)이 없는 트리 — git 미러는 .claude/ 를 안 싣는다")
-    src = open(DRIVER, encoding="utf-8").read()
-    assert 'os.environ["PYTMUX_NO_DB_MIGRATE"] = "1"' in src
 
 
 # ── #5 _fg_is_claude 의 ps 가 루프 스레드에서 돌지 않는다 ────────────────────

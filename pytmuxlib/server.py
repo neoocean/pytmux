@@ -371,10 +371,8 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         # 키 하위호환 shim)에서 읽어 server 속성으로 설치한다 — 코어 __init__ 은 더는
         # 이 설정을 직접 읽지 않는다. 디렉토리 삭제 시 no-op(코어는 의미 모름).
         featurecalls_life.server_opts_init(self, _opts)
-        # 기능 서버측 1회 초기화(S5 토큰 모듈화 T2 · 직접 호출 = pytmux-808 S09). claude-code 가 토큰 DB 연결
-        # 런타임 상태(_tokens_db)를 설치한다 — 코어
-        # __init__ 은 더는 이 상태를 두지 않는다. 디렉토리 삭제 시 no-op 라 이 속성들이
-        # 안 생기고, 읽는 코드(서버 믹스인 토큰 메서드)도 함께 사라진다(delete-to-disable).
+        # 기능 서버측 1회 초기화(직접 호출 = pytmux-808 S09). claude-code 가 자기 런타임 상태
+        # (사용량 실측 시각 등)를 설치한다. (토큰 DB 연결 상태는 pytmux-885 에서 걷었다.)
         featurecalls_life.server_init(self)
         if _migrated_now:
             self._save_opts()
@@ -509,23 +507,8 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         self._write_paste(win.active_pane, self.buffers[index])
 
 
-    def set_claude_account(self, sess: Session, name: str):
-        """활성 패널의 Claude 계정을 수동 지정(화면 휴리스틱이 못 잡을 때 보정, #7 ②).
-        빈 문자열이면 수동 지정 해제(자동 감지로 복귀)."""
-        win = sess.active_window
-        if not win or not win.active_pane:
-            return
-        p = win.active_pane
-        name = (name or "").strip()
-        if name:
-            p._claude_account = name
-            # 수동 지정은 사용자가 친 문자열 그대로 — footer 전체 표시도 동일 값.
-            p._claude_account_full = name
-            p._claude_account_manual = True
-        else:
-            p._claude_account_manual = False
-            p._claude_account = None
-            p._claude_account_full = None
+    # (활성 패널 Claude 계정 수동 지정 `set_claude_account` 는 pytmux-885 에서 걷었다 — 시나리오
+    #  §13 Q7. 명령 `claude-token-account` 는 `cmdmap.RETIRED` 가 안내로 답한다.)
 
 
     def set_single_border(self, value=None):
@@ -682,8 +665,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
     # broadcast 가 필요하므로 이 표가 아니라 별도 분기로 둔다.
     _ONOFF_CONTROLS = {
         # capture-output/capture-toggle 는 rec 로 이전(server_command).
-        # token-debug 등
-        # Claude·토큰 토글도 claude-code 플러그인 소유로 이전됐다 — 이제 코어 표엔
+        # Claude 토글도 claude-code 플러그인 소유로 이전됐다 — 이제 코어 표엔
         # 없고, handle_control 이 아래 else 에서 `featurecalls_io.server_control` 로 넘긴다.
         # (종전엔 여기 엔트리가 플러그인 소유 setter 를 가리켜, 플러그인 부재 시
         #  getattr 무가드로 AttributeError 가 났다 — delete-to-disable 위반 수정.)

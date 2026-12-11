@@ -359,14 +359,7 @@ def chrome_bands(height: int, tabbar: bool, position: str, lines: int) -> dict:
     return out
 
 
-def _fmt_tokens(total: int) -> str:
-    """누적 토큰 수를 짧게 표기. 1234567→"1.2M", 45200→"45.2k", 800→"800".
-    (서버측 tokens.fmt 과 동일 규칙 — 클라이언트 단독 표시용 경량 복제.)"""
-    if total >= 1_000_000:
-        return f"{total / 1_000_000:.1f}M".replace(".0M", "M")
-    if total >= 1_000:
-        return f"{total / 1_000:.1f}k".replace(".0k", "k")
-    return str(total)
+# (누적 토큰 수 표기 `_fmt_tokens` 는 pytmux-885 에서 토큰 회계와 함께 걷었다.)
 
 
 # (막대 게이지 `bar`·`bar_floating*` 과 그 여덟 단 블록 표는 pytmux-884(토큰 은퇴 B5)에서
@@ -1373,7 +1366,7 @@ COMMANDS = [
     ("vt-parser", "VT 파서 백엔드 선택 pyte|native (재시작 시 발효 · vt-parser pyte|native)", "설정/기타"),
     ("history-limit", "패널당 스크롤백 행 수 100~100000 — tmux history-limit 동형, 새 패널부터 발효(history-limit <행수>)", "설정/기타"),
     ("window-size", "다중 클라 미러링 시 공유 크기 규칙 smallest|latest|largest|focused — focused=포커스를 얻었거나 마지막 조작한 창 크기(window-size smallest|latest|largest|focused)", "설정/기타"),
-    # Claude Code 명령(claude-usage·token-account·prompt-clear*·auto-doc-clear·
+    # Claude Code 명령(claude-usage·prompt-clear*·auto-doc-clear·
     # auto-compact 등)은 claude-code 플러그인이 등록한다
     # (pytmuxlib/plugins/claude-code — 디렉토리 삭제 시 명령 검색·자동완성·디스패치에서 사라짐).
     ("version", "클라/서버 버전(p4 CL)·업타임 팝업", "설정/기타"),
@@ -1833,7 +1826,7 @@ COMMAND_FREETEXT = {
     "rename-pane", "rename-tab", "send-keys", "pipe-pane", "paste-buffer",
     "layout-save", "layout-load", "layout-load-new",
     "set", "set-hook", "display-message", "display-popup", "run-shell",
-    "if-shell", "bind-key", "unbind-key", "claude-token-account",
+    "if-shell", "bind-key", "unbind-key",
     "prompt-clear-message", "prompt-clear-queue", "select-tab", "move-tab",
     "swap-tab", "resize-pane", "swap-pane", "capture-pane", "join-pane",
     # 원격 페더레이션: 호스트(NATGAMES\user@host 등)를 직접 친다 → 밑줄 힌트 + 이력.

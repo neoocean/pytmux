@@ -186,26 +186,11 @@ pub enum Action {
     /// 뜻은 core 가 정한다(정본 계약 그대로): **켜기는 멱등** · 대상은 활성 패널 ·
     /// 시계와 달력은 **상호 배타**. 그 판정은 `proto::SessionState::set_overlay` 다.
     SetOverlay { name: &'static str, on: bool },
-    /// 기능이 **서버에** 들고 있는 토글 하나를 그 기능의 서버 액션으로 직접 친다
-    /// (pytmux-35). 무인자면 서버가 뒤집는다 — 현재값의 권위는 서버다.
-    ///
-    /// # 왜 이 이름들이 죽어 있었나
-    ///
-    /// 코어 표에 없는 이름은 **서버 표면 줄**로 남고, 고르면 `plugin_open`("화면을 다오")
-    /// 으로 가서 *"이 기능은 화면 스펙을 제공하지 않습니다"* 로 거절당한다. 상태를
-    /// 바꾸는 명령을 화면 여는 길로 보낸 것이다 — `SetOverlay` 가 고친 것과 **같은 뿌리**.
-    ///
-    /// # 왜 서버가 못 하나 (래칫이 요구하는 사유)
-    ///
-    /// 못 하는 게 아니다 — **서버는 처음부터 이 액션들을 받고 있다**(정본 훅이 치는 그
-    /// 이름 그대로). 갈린 것은 "팔레트 이름 → 서버 액션"을 아는 자리이고, 정본은 그것을
-    /// 파이썬 클라 훅에 뒀다. 그 훅은 파이썬 객체를 주고받아 **소켓을 못 건넌다**(설계
-    /// M4 §7 이 선언형으로 바꾸려는 바로 그것). 그때까지는 이 표가 우리 몫이다.
-    ///
-    /// ⚠ 여기 넣는 것은 **인자 없이 뜻이 온전한** 것만이다. `claude-auto-redraw`(3-state)
-    /// 처럼 인자를 파싱해야 하는 것은 팔레트가 인자를 못 받는 동안(pytmux-7) 반쪽이 된다.
-    FeatureToggle { action: &'static str },
-    /// 인자 없이 서버에 한 번 시키는 서버 표면 명령(`refresh_usage`). 위 토글의 짝이다.
+    // (`FeatureToggle` — 기능이 서버에 들고 있는 토글을 그 서버 액션으로 직접 치던 팔레트 변종
+    //  · pytmux-35 — 은 그 마지막 줄 `claude-token-debug` 가 pytmux-885(토큰 은퇴 B6)에서 은퇴하며
+    //  부르는 길이 0 이 돼 걷었다. 기능 토글은 이제 제 명령과 설정 판의 줄이 값을 실어 보낸다 —
+    //  `proto::Command::FeatureToggle { value: Some(..) }`.)
+    /// 인자 없이 서버에 한 번 시키는 서버 표면 명령(`refresh_usage`).
     FeatureDo { action: &'static str },
     /// 입력을 창 안 모든 패널로 복제할지 토글(`synchronize-panes`).
     ToggleSync,
@@ -536,8 +521,6 @@ impl Action {
             },
             // 이름은 **정본 팔레트의 낱말**을 따른다 — 같은 줄을 두 클라가 다르게 부르면
             // 사용자가 같은 기능인지 모른다.
-            // (`전송 재시도`·`종료 시 토큰 기록` 은 pytmux-882 에서 그 토글과 함께 걷었다.)
-            Action::FeatureToggle { .. } => "토큰 진단 로그",
             Action::FeatureDo { .. } => "사용량 새로 고침",
             Action::ToggleSync => "패널 동기화",
             Action::ToggleMonitorActivity => "활동 감시",
@@ -1680,7 +1663,8 @@ pub static PALETTE: &[PaletteEntry] = &[
     //   대응은 정본 훅이 치는 액션 이름 그대로다(`pytmuxlib/claude/__init__.py`).
     // (`auto-retry`·`auto-token-on-exit` 은 pytmux-882 에서 은퇴했다 — 친 줄은
     //  `cmdline::RETIRED_COMMANDS` 가 받아 서버의 안내로 답한다.)
-    pe("claude-token-debug", "Claude", Action::FeatureToggle { action: "set_token_debug" }),
+    // (`claude-token-debug` — 토큰 회계 진단 로그 — 는 pytmux-885 에서 은퇴했다. 친 줄은
+    //  `cmdline::RETIRED_COMMANDS` 가 받아 서버의 안내로 답한다.)
     pe("claude-usage", "Claude", Action::FeatureDo { action: "refresh_usage" }),
     pe("kill-server", "설정/기타", Action::KillServer),
     pe("restart-server", "설정/기타", Action::RestartServer),
@@ -2220,7 +2204,9 @@ fn variant_index(action: Action) -> usize {
         Action::ToggleClock => 47,
         Action::ToggleCalendar => 48,
         Action::SetOverlay { .. } => 109,
-        Action::FeatureToggle { .. } => 110,
+        // 110 은 pytmux-885(토큰 은퇴 B6)가 걷은 `FeatureToggle` 의 자리였다 — 위 104 와 같은
+        // 규칙으로 맨 끝(123)을 110 으로 옮기고 [`ACTION_COUNT`] 를 하나 줄였다.
+        Action::NewOsWindow => 110,
         Action::FeatureDo { .. } => 111,
         Action::JumpPrompt { .. } => 94,
         Action::ShowCompose => 95,
@@ -2247,14 +2233,13 @@ fn variant_index(action: Action) -> usize {
         Action::CloseTab => 120,
         Action::ToggleScreenReaderPause => 121,
         Action::ToggleSecureKeyboardEntry => 122,
-        Action::NewOsWindow => 123,
         // 105 는 pytmux-881(토큰 은퇴 B2)이 걷은 `ToggleUsageView` 의 자리였다 — 위 104 와
         // 같은 규칙으로 맨 끝(124)을 105 로 옮기고 [`ACTION_COUNT`] 를 하나 줄였다.
         Action::OpenReleaseNotes => 105,
     }
 }
 
-const ACTION_COUNT: usize = 124;
+const ACTION_COUNT: usize = 123;
 
 /// **전수 목록** — 액션 하나도 빠지지 않는다(위 `variant_index` 의 와일드카드 없는 match 가
 /// 빠짐을 막고, 아래 개수 단언이 중복·누락을 막는다).
@@ -2321,7 +2306,6 @@ pub fn all_actions() -> Vec<Action> {
         Action::ToggleClock,
         Action::ToggleCalendar,
         Action::SetOverlay { name: "clock", on: true },
-        Action::FeatureToggle { action: "set_token_debug" },
         Action::FeatureDo { action: "refresh_usage" },
         Action::ToggleSync,
         Action::ToggleMonitorActivity,

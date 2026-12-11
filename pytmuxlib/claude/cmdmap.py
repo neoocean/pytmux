@@ -31,8 +31,8 @@
 "서버로 보냈는데 아무 일도 안 나는" 칸이 생긴다. (`model`·`claude-token-log`·`usage-panel`
 은 pytmux-884 에서 은퇴했다 — 아래 `RETIRED`.)
 
-**알림이 딸린 것도 없다**(`claude-token-debug` 는 보내고 나서 알림을 띄운다). 알림은
-클라의 일이라 이 표가 나를 수 없다.
+**알림이 딸린 것도 없다**(옛 `claude-token-debug` 는 보내고 나서 알림을 띄웠다 —
+pytmux-885 에서 은퇴). 알림은 클라의 일이라 이 표가 나를 수 없다.
 
 # 인자에 따라 갈리는 것 (`prompt-clear-queue`)
 
@@ -77,12 +77,9 @@ def pc_queue_arg(args):
 _TABLE = {
     ("claude-usage", "usage", "refresh-usage"):
         ("refresh_usage", lambda a: {}),
-    # ⚠ 이 액션은 **코어 명령표**(`servercmd._CMD_TABLE`)가 받는다 — 플러그인
-    #    `server_command` 가 아니다. 그래서 "서버가 받나"를 플러그인 훅에만 물으면
-    #    없는 것으로 보인다(2026-08-03 에 실제로 그렇게 오판했다). 액션을 어디가 받든
-    #    이 표가 하는 일은 같다: 이름을 액션과 인자로 옮긴다.
-    ("claude-token-account",):
-        ("set_claude_account", lambda a: {"name": " ".join(a).strip()}),
+    # (`claude-token-account` → 코어 표의 `set_claude_account` 는 pytmux-885 에서 은퇴했다 —
+    #  아래 `RETIRED`. 액션을 어디가 받든(코어 `_CMD_TABLE` · 플러그인 `server_command`) 이 표가
+    #  하는 일은 같다: 이름을 액션과 인자로 옮긴다.)
     ("prompt-clear", "prompt-clear-mode"):
         ("set_prompt_clear", lambda a: {"value": onoff(a)}),
     ("claude-auto-redraw", "auto-redraw"):
@@ -181,6 +178,14 @@ RETIRED = {
     "model": RETIRED_MODEL_NOTICE,
     "model-config": RETIRED_MODEL_NOTICE,
     "claude-model": RETIRED_MODEL_NOTICE,
+    # B6 (pytmux-885) — 토큰 회계. 활성 패널의 Claude 계정 수동 지정(`claude-token-account` —
+    # 시나리오 §13 Q7 이 수동 지정을 없앴다)과 토큰 회계 진단 로그(`claude-token-debug`). 짧은
+    # 이름 `token-account`·`token-debug` 는 옛 도움말·README 가 그 이름으로 적어 보였던 것이라 함께
+    # 답한다. 계정은 화면에서만 읽고(훅 `claude-limit` 의 `PYTMUX_ACCOUNT`), 토큰은 세지 않는다.
+    "claude-token-account": RETIRED_NOTICE,
+    "token-account": RETIRED_NOTICE,
+    "claude-token-debug": RETIRED_NOTICE,
+    "token-debug": RETIRED_NOTICE,
 }
 
 

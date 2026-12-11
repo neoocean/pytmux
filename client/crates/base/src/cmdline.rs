@@ -131,6 +131,8 @@ pub enum Line {
 /// 이름(기간·세션·머신·경고 이력 + 별칭) · 한도 판 `usage-panel`(별칭 `usage-limits`·`limits` ·
 /// 판 id `claude-usage-panel`) · 모델 고르개 `model`(별칭 `model-config`·`claude-model` — 안내는
 /// `/model` 을 가리키는 제 문구 `ccmsg.retired_model`).
+/// B6(pytmux-885): 토큰 회계 — 활성 패널 계정 수동 지정 `claude-token-account`(짧은 이름
+/// `token-account`)와 토큰 회계 진단 로그 `claude-token-debug`(짧은 이름 `token-debug`).
 pub const RETIRED_COMMANDS: &[&str] = &[
     "auto-retry",
     "auto-token",
@@ -138,6 +140,8 @@ pub const RETIRED_COMMANDS: &[&str] = &[
     "claude-model",
     "claude-settings",
     "claude-statusline-bridge",
+    "claude-token-account",
+    "claude-token-debug",
     "claude-token-log",
     "claude-token-machines",
     "claude-token-period",
@@ -151,6 +155,8 @@ pub const RETIRED_COMMANDS: &[&str] = &[
     "model",
     "model-config",
     "retry",
+    "token-account",
+    "token-debug",
     "token-machines",
     "token-on-exit",
     "token-period",

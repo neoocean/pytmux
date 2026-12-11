@@ -528,21 +528,21 @@ static NATIVE_PLUGIN_COMMANDS: &[&str] = &[
     // 상태줄 토글 — 서버 상태(`flags`)로 값이 오고 우리가 명령을 보낸다(`prompt-clear` 는
     // 아래 이름순 자리에 있다 · 짝이던 `auto-resume` 은 pytmux-526 에서 걷었다).
     // ★ 서버가 **이미 받고 있던** 플러그인 토글 다섯(pytmux-35). 왜 서버가 못 하나 —
-    //   못 하는 게 아니다. 서버는 처음부터 이 액션들을 받는다(`set_token_debug` 등,
+    //   못 하는 게 아니다. 서버는 처음부터 이 액션들을 받는다(`set_prompt_clear` 등,
     //   정본 훅이 치는 그 이름 그대로). 갈린 것은 **"팔레트 이름 → 서버 액션"을 아는
     //   자리**이고, 정본은 그것을 파이썬 클라 훅에 뒀다 — 그 훅은 파이썬 객체를 주고받아
     //   **소켓을 못 건넌다**(M4 §7 이 선언형으로 바꾸려는 바로 그것). 그때까지는 이 표가
     //   우리 몫이다. 종전에는 이 다섯이 `plugin_open` 으로 가서 "화면 스펙 없음"으로
     //   거절당했다 = 팔레트에는 보이는데 눌러도 안 먹는 줄.
     //   ⚠ **인자 없이 뜻이 온전한 것만** 넣었다. `claude-auto-redraw`(3-state)·
-    //   `claude-token-account`(이름 인자) 등은 팔레트가 인자를 못 받는 동안(pytmux-7)
+    //   `prompt-clear-message`(문자열 인자) 등은 팔레트가 인자를 못 받는 동안(pytmux-7)
     //   반쪽이라 아직 죽은 목록에 남는다.
     // (`auto-retry`·`auto-token-on-exit` 은 pytmux-882 에서 은퇴했다 — `RETIRED_COMMANDS`.)
     // 패널 오버레이 셋 — 그림은 서버가 `plugin_cells` 로 준다(P3·2026-08-02e·f).
     // 우리가 네이티브로 드는 것은 **켠 사실**뿐이다: 어느 패널에 오버레이가 떴는지는
     // 그 클라만 아는 상태라 서버가 대신 정할 수 없다(설계 §4.4 `client_fact`).
     "calendar-mode",
-    "claude-token-debug",
+    // (`claude-token-debug` 는 pytmux-885 에서 은퇴했다 — `RETIRED_COMMANDS`.)
     // 토글이 아니라 **한 번 시키는** 것이다(서버가 숨은 claude 로 /usage 를 긁는다).
     "claude-usage",
     "clock-mode",
@@ -898,7 +898,7 @@ fn our_plugin_actions() -> Vec<&'static str> {
     base::keymap::PALETTE
         .iter()
         .filter_map(|e| match e.action {
-            Action::FeatureToggle { action } | Action::FeatureDo { action } => Some(action),
+            Action::FeatureDo { action } => Some(action),
             _ => None,
         })
         .collect()
@@ -944,7 +944,7 @@ fn a_command_that_needs_an_argument_is_not_wired_as_a_bare_toggle() {
     //    그것들이 슬쩍 넘어오는 것을 막는다.
     const NEEDS_ARG: &[&str] = &[
         "set_claude_auto_redraw",   // corruption/idle/off 3-state
-        "set_claude_account",       // 계정 이름
+        // (`set_claude_account` — 계정 이름 — 는 pytmux-885 에서 걷었다.)
         "set_prompt_clear_message", // 메시지 문자열
         // (`token_sync` — 하위 명령 + 인자 — 는 pytmux-883 에서 동기화와 함께 걷었다.)
     ];

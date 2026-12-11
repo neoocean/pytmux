@@ -195,7 +195,8 @@ def test_the_table_never_names_an_action_the_server_does_not_accept():
 
     ⚠ **받는 자리가 둘이다**: 코어 명령표(`servercmd._CMD_TABLE`)와 플러그인
     `server_command`. 한쪽만 보면 산 명령을 죽은 것으로 읽는다 — 2026-08-03 에 실제로
-    그렇게 오판해 `claude-token-account`(주인은 코어 표다)를 표에서 뺄 뻔했다."""
+    그렇게 오판해 `claude-token-account`(주인은 코어 표였다 · pytmux-885 에서 은퇴)를 표에서
+    뺄 뻔했다."""
     import json, io, os
     from pytmuxlib.servercmd import _CMD_TABLE
     fx = json.load(io.open(os.path.join(
@@ -223,12 +224,15 @@ def test_a_core_table_action_is_reachable_through_the_new_path():
     """★ 위 오판의 회귀 가드 — **코어 표가 받는 액션**도 `plugin_cmd` 로 닿아야 한다.
 
     종전 설계는 플러그인 `server_command` 만 물어서, 주인이 코어 표인 액션
-    (`set_claude_account`)은 새 길에서 죽었다. 지금은 서버가 **코어 표를 먼저** 본다."""
+    (`set_claude_account` — pytmux-885 에서 은퇴)은 새 길에서 죽었다. 지금은 서버가 **코어 표를
+    먼저** 본다. 기능 액션도 표의 줄이다(pytmux-809 S10) — 인자를 실은 이름 하나로 잰다."""
     from pytmuxlib.servercmd import _CMD_TABLE
     cm = _cmdmap()
-    action, kw = cm.to_action("claude-token-account", ["나"])
-    assert action == "set_claude_account" and kw == {"name": "나"}, (action, kw)
+    action, kw = cm.to_action("prompt-clear-message", ["나"])
+    assert action == "set_prompt_clear_message" and kw == {"msg": "나"}, (action, kw)
     assert action in _CMD_TABLE, "코어 표가 이 액션을 안 받는다(전제가 바뀌었다)"
+    # 은퇴한 이름은 액션으로 안 풀린다 — 안내는 `RETIRED` 갈래가 한다.
+    assert cm.to_action("claude-token-account", ["나"]) is None
 
 
 def test_the_server_runs_the_same_command_the_canonical_sends():
@@ -316,9 +320,11 @@ async def test_the_new_command_actually_moves_server_state():
         await handler(srv, client, sess,
                       {"name": "claude-auto-redraw", "args": ["off"]})
         assert srv.claude_auto_redraw == "off", srv.claude_auto_redraw
-        # 코어 표가 주인인 액션도 같은 길로 닿는다(2026-08-03 오판의 회귀 가드).
+        # 인자를 실은 액션도 같은 길로 닿는다(2026-08-03 오판의 회귀 가드 · 종전 예였던
+        # `claude-token-account` 는 pytmux-885 에서 은퇴했다).
         await handler(srv, client, sess,
-                      {"name": "claude-token-account", "args": ["나"]})
+                      {"name": "prompt-clear-message", "args": ["나"]})
+        assert srv.prompt_clear_message == "나", srv.prompt_clear_message
     finally:
         await teardown(srv, task, sock)
 

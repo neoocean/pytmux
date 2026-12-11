@@ -1468,16 +1468,16 @@ def test_reap_does_not_shoot_a_pid_that_is_no_longer_ours():
 
 
 def test_slot_keeps_the_real_token_db_out():
-    """pytmux-34 #9: 슬롯 서버가 사용자의 실 토큰 DB(72MB)를 슬롯으로 복사해 오지 않게 슬롯이
-    스위치를 세운다. (실 동기화 서버를 막던 스위치는 동기화와 함께 pytmux-883 에서 걷었다.)"""
+    """pytmux-34 #9: 슬롯 서버가 사용자의 실 토큰 DB(72MB)를 슬롯으로 복사해 오면 안 된다.
+    종전에는 슬롯이 스위치(`PYTMUX_NO_DB_MIGRATE`)를 세워 막았다 — 그 복사 자체를 토큰 DB 와 함께
+    pytmux-885 에서 걷었으니 스위치도 걷었다(서버는 그 변수를 안 읽는다). 슬롯이 스위치를 다시
+    세우거나 그 변수를 흐트러뜨리지 않는지만 잰다. (실 동기화 서버를 막던 스위치는 pytmux-883 에서
+    걷었다.)"""
+    before = os.environ.get("PYTMUX_NO_DB_MIGRATE")
     with _slot() as slot:
-        assert os.environ.get("PYTMUX_NO_DB_MIGRATE") == "1"
+        assert os.environ.get("PYTMUX_NO_DB_MIGRATE") == before
         assert slot.home
-    assert os.environ.get("PYTMUX_NO_DB_MIGRATE") is None or \
-        os.environ.get("PYTMUX_NO_DB_MIGRATE") == _SAVED_NO_MIGRATE
-
-
-_SAVED_NO_MIGRATE = os.environ.get("PYTMUX_NO_DB_MIGRATE")
+    assert os.environ.get("PYTMUX_NO_DB_MIGRATE") == before
 
 
 def test_the_ledger_is_not_reported_for_a_scenario_that_died_halfway():

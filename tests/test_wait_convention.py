@@ -89,7 +89,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 #   돌 시간 · 옛 액션 이름을 받은 뒤 띄웠을 태스크가 돌 시간) — 조건이 처음부터 참이라 폴링하면 공허하다.
 # 2026-12-11(pytmux-884): pause 213→174. 토큰 사용량 팝업(TokenLogScreen)·한도 판·모델 고르개·경고 트리와
 #   그 시험(test_token_log_screen 통째 · test_client 의 토큰 팝업·모델 판 시험들)을 함께 걷었다.
-TOTALS = {"pause": 174, "sleep": 93, "silent_skip": 17}
+# 2026-12-11(pytmux-885): silent_skip 17→16. 토큰 DB 자리·이전 시험 둘(test_pytmux_home · Windows 조용한
+#   return)을 DB 와 함께 걷고 그 자리에 captures 시험 하나만 남겼다.
+TOTALS = {"pause": 174, "sleep": 93, "silent_skip": 16}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {

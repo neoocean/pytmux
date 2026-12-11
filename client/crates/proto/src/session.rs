@@ -221,11 +221,9 @@ pub struct PluginScreen {
     /// 비어 있으면 종전대로 [`hint`](Self::hint) 만 늘 붙는다(점진 채택).
     #[serde(default)]
     pub scroll_hint: String,
-    /// 정본 토큰 팝업의 **탭 띠**(`#tktabs`)를 자료로(pytmux-130 ⑴). 비어 있으면 띠가
-    /// 없는 판이다. 있으면 그리는 쪽이 띠를 그리고 **꼬리의 `goto:*` 줄은 숨긴다** —
-    /// 그 줄은 띠를 모르는 클라의 길이라 서버가 빼지 않는다(점진 채택).
-    #[serde(default)]
-    pub tabs: Vec<PluginTab>,
+    // (정본 토큰 팝업의 탭 띠 `tabs` 와 그것을 그리고 돌리던 `visible_rows`·`tab_row`·
+    //  `tab_neighbor`·`cyclable_tabs` 는 pytmux-885 · 토큰 은퇴 B6 에서 걷었다. 정본은 그 칸을
+    //  더 싣지 않고, 옛 서버가 실어 와도 serde 가 모르는 칸으로 버린다.)
     #[serde(default)]
     pub rows: Vec<PluginRow>,
     #[serde(default)]
@@ -297,56 +295,6 @@ impl PluginScreen {
     /// 안내줄 — 이 클라의 로케일로.
     pub fn say_hint(&self) -> String {
         i18n_say(&self.i18n, "hint", &self.hint)
-    }
-
-    /// 꼬리의 잇는 줄(`goto:*`)을 **숨겨야 하나** — 띠가 있을 때만(pytmux-130 ⑴).
-    ///
-    /// 서버는 그 줄을 늘 싣고(`_hub_rows` — 띠를 모르는 클라의 길), 띠를 그리는 클라가
-    /// 여기서 걷어낸다. 잇는 줄은 **끝에** 붙어 오므로 앞쪽 줄의 번호는 그대로다.
-    pub fn visible_rows(&self) -> usize {
-        if self.tabs.is_empty() {
-            return self.rows.len();
-        }
-        self.rows.iter().take_while(|r| !r.key.starts_with("goto:")).count()
-    }
-
-    /// 탭 하나가 가리키는 잇는 줄의 번호 — 그 줄을 고르는 것이 탭을 누르는 것이다.
-    pub fn tab_row(&self, tab: usize) -> Option<usize> {
-        let key = &self.tabs.get(tab)?.key;
-        self.rows.iter().position(|r| &r.key == key)
-    }
-
-    /// 띠의 **뷰 탭** 수 — 액션 탭(`/usage` 같은 초록 배지)은 뺀다. 둘 이상이라야
-    /// 순환할 것이 있다(pytmux-516).
-    pub fn cyclable_tabs(&self) -> usize {
-        self.tabs.iter().filter(|t| !t.action && !t.extra).count()
-    }
-
-    /// 지금 탭의 **이웃 탭** 번호(`forward` = 다음 · 아니면 앞) — 액션 탭은 건너뛰고
-    /// 끝에서 감는다. 띠가 없거나 뷰 탭이 하나뿐이거나 활성 탭을 모르면 `None`.
-    ///
-    /// 정본 토큰 팝업의 탭 차례 그대로다(`screenspec._HUB` · 정본은 그중 제가 가진
-    /// 다섯을 돈다). 액션 탭을 건너뛰는 이유는 `_HUB_ACTIONS` 머리말이 적어 뒀다 —
-    /// 그것은 뷰가 아니라 **겹쳐 뜨는 판**이라 순환의 한 자리가 아니다.
-    pub fn tab_neighbor(&self, forward: bool) -> Option<usize> {
-        // ★ 정본 띠에 없는 탭(`extra`)도 건너뛴다(pytmux-617) — 정본은 제 탭만 돈다. 그
-        //   탭이 활성이면 정본 띠의 처음(앞으로)·끝(뒤로)으로 들어간다(서버 `_hub_neighbor`).
-        let views: Vec<usize> = (0..self.tabs.len())
-            .filter(|&i| !self.tabs[i].action && !self.tabs[i].extra)
-            .collect();
-        if views.len() < 2 {
-            return None;
-        }
-        if self.tabs.iter().any(|t| t.active && t.extra) {
-            return Some(if forward { views[0] } else { views[views.len() - 1] });
-        }
-        let at = views.iter().position(|&i| self.tabs[i].active)?;
-        let next = if forward {
-            (at + 1) % views.len()
-        } else {
-            (at + views.len() - 1) % views.len()
-        };
-        Some(views[next])
     }
 
     /// 스크롤될 때만 붙는 토막 — 이 클라의 로케일로.
@@ -691,35 +639,6 @@ pub fn i18n_say(map: &I18nMap, field: &str, fallback: &str) -> String {
     }
 }
 
-/// 탭 띠의 칸 하나(pytmux-130 ⑴ · 서버 `screenspec._hub_tabs`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
-pub struct PluginTab {
-    /// 잇는 줄과 **같은 열쇠**(`goto:*`) — 누르면 그 줄을 고른 것과 같은 길이다.
-    #[serde(default)]
-    pub key: String,
-    #[serde(default)]
-    pub label: String,
-    /// 지금 보고 있는 판.
-    #[serde(default)]
-    pub active: bool,
-    /// 뷰가 아니라 **액션**(정본 띠 끝의 초록 배지 — `/usage`).
-    #[serde(default)]
-    pub action: bool,
-    /// 정본 띠에 **없는** 판(pytmux-617 · 서버 `screenspec._HUB_EXTRA` — 모델·일별). 정본 탭
-    /// 뒤에 서고 **순환에서 빠진다** — 정본 순환은 경고 다음이 기간이다(`_cycle_tab`).
-    #[serde(default)]
-    pub extra: bool,
-    #[serde(default)]
-    pub i18n: I18nMap,
-}
-
-impl PluginTab {
-    /// 띠의 낱말 — 이 클라의 로케일로(자료가 아니라 우리가 적은 말이다).
-    pub fn say_label(&self) -> String {
-        i18n_say(&self.i18n, "label", &self.label)
-    }
-}
-
 /// 얹을 글자 한 덩어리. 자리는 **창 절대 좌표**다(서버가 패널 내용 영역으로 이미 옮겼다).
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize)]
 pub struct PluginRun {
@@ -852,22 +771,9 @@ pub struct PluginRow {
     pub label: String,
     #[serde(default)]
     pub cols: Vec<String>,
-    /// 칸마다의 **뜻** — [`cols`](Self::cols) 와 같은 차례(`""` = 뜻 없음).
-    ///
-    /// # 왜 줄이 아니라 칸인가 (pytmux-419 ⑥)
-    ///
-    /// [`tag`](Self::tag) 는 **줄 하나**가 무엇인지를 말한다(mdir 의 디렉터리·숨은 파일).
-    /// 정본 토큰 팝업의 `[기간]` 탭은 그 눈금이 다르다 — 같은 줄 안에서 `Tokens` 칸은 한
-    /// 색이고 `5h%`·`1w%` 칸만 비율에 따라 초록·노랑·빨강으로 갈린다. 줄 태그로는 그것을
-    /// 말할 수 없다.
-    ///
-    /// 값이 아니라 **이름**이 오는 이유는 [`crate::celltag`] 머리말에 있다(눈금은 정본
-    /// `usagehead.pct_level` 한 벌이 쥔다).
-    ///
-    /// ⚠ 짧으면 나머지 칸은 뜻이 없는 것이다 — 길이를 맞춰 실어 오는 것이 서버의 몫이고,
-    /// 어긋나면 색이 옆 칸의 뜻을 진다(그 부류의 사고는 값이 어긋나는 것과 같다).
-    #[serde(default)]
-    pub coltags: Vec<String>,
+    // (칸마다의 뜻 `coltags` 와 그것을 풀던 `col_level`·`proto::celltag`, 줄의 비율 막대 `bar`,
+    //  고르개 힌트 `w`(`is_chooser`)는 pytmux-885 · 토큰 은퇴 B6 에서 걷었다 — 셋 다 정본 토큰
+    //  팝업만 싣던 칸이다. 옛 서버가 실어 와도 serde 가 모르는 칸으로 버린다.)
     /// 이 줄이 **무엇인가** — 색을 정하는 의미 이름(`dir`·`hidden`·`tagged` …).
     ///
     /// # 왜 스타일이 아니라 이름인가 (pytmux-11·12 A)
@@ -910,42 +816,6 @@ pub struct PluginRow {
     /// 종전 그대로 손대지 않는다.
     #[serde(default)]
     pub i18n: I18nMap,
-    /// 이 줄의 **비율**(천분율 0~1000) — 있으면 뷰가 막대로 그린다(pytmux-371 ③).
-    ///
-    /// # 왜 칸 수나 `█` 가 아니라 비율인가
-    ///
-    /// 정본은 격자라 막대를 **글자로** 그린다(`█` 를 칸 수만큼). 서버가 그 글자를 실으면
-    /// 그 순간 **서버가 UI 를 알게 되고**(설계 §10 위험표), 격자가 없는 GUI 는 그 글자를
-    /// 다시 해석해야 한다 — 사용자 지시(*"인터페이스는 gui 기반"*)와도 어긋난다. 비율은
-    /// 자료이고, 그것을 몇 픽셀로 그릴지는 뷰가 안다.
-    ///
-    /// # 왜 `f32` 가 아니라 정수 천분율인가
-    ///
-    /// 이 구조체는 `Eq` 다 — 프레임이 **바뀌었나**를 값 비교로 판정하는 자리들이 그것을
-    /// 쓴다(`cells != self.plugin_cells` 류). 부동소수를 넣으면 그 파생을 잃고, 잃으면
-    /// «같은 화면인데 매 프레임 다시 그린다»가 조용히 생긴다. 천분율이면 표현이 정확하고
-    /// 막대 한 줄에 그보다 고운 눈금은 뜻이 없다(120px 막대에서 1‰ = 0.12px).
-    ///
-    /// 없으면(`None`) 막대가 없는 줄이다 — 종전 화면은 전부 그렇다.
-    #[serde(default)]
-    pub bar: Option<u16>,
-    /// 이 줄을 그리는 **위젯 힌트**. `""` = 글자 줄(종전 화면 전부) · `"choose"` = 고르개.
-    ///
-    /// # 왜 힌트가 필요한가 (pytmux-130 · 트리아지 2026-08-25)
-    ///
-    /// 정본 토큰 팝업의 `[한도]` 탭은 맨 위 두 줄이 **모델·컨텍스트 고르개**다 —
-    /// `←→` 로 값을 돌리고 `Enter` 로 적용한다(`TokenLogScreen._mc_row_text`). 그 줄을
-    /// 여느 표 줄과 같이 그리면 «돌릴 수 있다»가 화면 어디에도 안 적히고, 그러면
-    /// [`pytmux-185`] 가 결함으로 세는 갈림이 된다(있는 것과 같게 구는 것은 다르다).
-    ///
-    /// ⛔ **서버가 `◀ 값 ▶` 글자를 싣지 않는다.** 그것은 격자에 사는 정본의 표현이고,
-    /// 여기 실으면 다시 «텍스트 기반 인터페이스»를 그리게 된다(막대를 글자로 안 싣는
-    /// 것과 같은 경계 — `screenspec._limits_spec` 머리말). 서버는 **지금 값**만 칸에
-    /// 싣고 화살표는 그리는 쪽의 크롬이다.
-    ///
-    /// 모르는 이름이 오면 글자 줄로 그린다 — 힌트는 **제안**이지 계약이 아니다.
-    #[serde(default)]
-    pub w: String,
     /// **타이핑 찾기**가 견줄 이 줄의 이름(pytmux-611·612). 비면 찾기가 이 줄을 건너뛴다.
     ///
     /// `label` 을 그대로 못 쓰는 이유: mdir 의 label 에는 태그 표식(`✓ `)과 `/` 가 붙고
@@ -988,23 +858,6 @@ pub struct PluginTypeahead {
 }
 
 impl PluginRow {
-    /// 이 줄이 **고르개**인가(`←→` 로 값을 돌리는 줄).
-    ///
-    /// 이름을 뜻으로 푸는 자리를 여기 하나로 둔다 — 뷰가 `"choose"` 를 직접 비교하기
-    /// 시작하면 다음 힌트가 생길 때 두 뷰가 갈린다([`col_level`](Self::col_level) 이
-    /// `coltags` 를 두고 같은 이유로 있는 것과 같다).
-    pub fn is_chooser(&self) -> bool {
-        self.w == "choose"
-    }
-
-    /// `i` 번째 칸의 **의미 등급**. 뜻이 없거나 모르는 이름이면 `None`(안 칠한다).
-    ///
-    /// 이름을 등급으로 푸는 표는 [`crate::celltag`] 한 곳이다 — 뷰마다 풀면 같은 칸이
-    /// 두 클라에서 다른 뜻이 된다.
-    pub fn col_level(&self, i: usize) -> Option<crate::celltag::Level> {
-        self.coltags.get(i).and_then(|n| crate::celltag::level(n))
-    }
-
     /// 줄의 글 — **말이면** 이 클라의 로케일로, 자료면 그대로.
     pub fn say_label(&self) -> String {
         match self.i18n.get("label") {
@@ -1989,14 +1842,8 @@ impl SessionState {
                     Some(top) if top.id == screen.id && top.kind == screen.kind => {
                         *top = screen;
                     }
-                    // ★ **같은 팝업의 탭끼리는 갈아끼운다**(pytmux-638 ③). 탭 띠(`tabs`)를 든 판들은
-                    //   정본에서 한 화면(`TokenLogScreen`)의 탭이라 탭을 옮겨도 화면이 쌓이지 않는다 —
-                    //   쌓으면 `Esc` 가 팝업을 닫지 않고 **직전 탭으로 물러난다**. 띠가 없는 판(플랜 전문
-                    //   `claude-detail` 같은 — 정본 `push_screen`)은 그대로 쌓여서 `Esc` 가 그 판을 연
-                    //   탭으로 돌아간다. (종전 예였던 시나리오 판은 pytmux-882 에서 걷었다.)
-                    Some(top) if !top.tabs.is_empty() && !screen.tabs.is_empty() => {
-                        *top = screen;
-                    }
+                    // (탭 띠를 든 판끼리 갈아끼우던 갈래 — pytmux-638 ③ — 는 그 띠와 함께
+                    //  pytmux-885 · 토큰 은퇴 B6 에서 걷었다. 다른 판은 전부 쌓인다.)
                     _ => {
                         // 상한(검수 2026-09-05 G-4) — 닫기 없이 id 를 바꿔 미는 기능이
                         // 세션 수명 동안 쌓지 못하게. 가장 오래된 것을 버린다.

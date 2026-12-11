@@ -42,7 +42,7 @@ EXPECTED = {
     "pane_init": ["claude-code", "claude-exit-bang", "claude-prompt-history"],
     "pane_reset": ["claude-code", "claude-exit-bang", "claude-name-sync",
                    "claude-prompt-history"],
-    "pane_closing": ["claude-code"],
+    # (`pane_closing` — 닫히는 Claude 패널의 확정 토큰 이관 — 은 pytmux-885 에서 걷었다.)
     "pane_serialize": ["claude-code", "claude-name-sync", "claude-prompt-history"],
     "pane_restore": ["claude-code", "claude-name-sync", "claude-prompt-history"],
     "pane_env": ["claude-code"],
@@ -95,7 +95,7 @@ async def _call(hook, pane):
         "server_opts_init": (srv, {}), "server_opts_serialize": (srv,),
         "server_init": (srv,), "server_shutdown": (srv,),
         "server_background": (srv,),
-        "pane_init": (pane,), "pane_reset": (pane,), "pane_closing": (srv, pane),
+        "pane_init": (pane,), "pane_reset": (pane,),
         "pane_serialize": (pane,), "pane_restore": (pane, {}),
         "pane_env": (srv, {}, "k"), "shell_launch": (srv, ["sh"], {}),
         "pane_osc": (pane, "133", "A"), "pane_cwd": (pane,),
@@ -207,7 +207,7 @@ async def test_core_no_longer_reaches_these_hooks_through_the_registry():
 async def test_new_pane_installs_feature_fields():
     """`Pane.__init__` → pane_init: claude · exit-bang · prompt-history 의 칸이 선다."""
     p = Pane(-1, -1, 20, 5)
-    assert p._tok_state == {"peak": 0, "total": 0}               # claude
+    assert p._swap_peak == 0 and p._claude_session_id == 0        # claude
     assert p._xb_own is None and p._xb_until == 0.0               # exit-bang
     assert p._ph_history == [] and p._ph_inbuf == ""              # prompt-history
 
@@ -218,17 +218,19 @@ async def test_respawn_resets_feature_fields():
     p._xb_own, p._xb_dirty = "claude", True
     p._ph_inbuf, p._ph_history = "half typed", ["kept"]
     p._ns_synced, p._ns_last_kw = True, "proj"
+    p._swap_peak = 777
     p.reinit(-1, -1, 20, 5)
     assert p._xb_own is None and p._xb_dirty is False            # exit-bang
     assert p._ph_inbuf == "" and p._ph_history == ["kept"]        # prompt-history(이력 유지)
     assert p._ns_synced is False and p._ns_last_kw is None        # name-sync
-    assert p._session_tokens == 0                                 # claude
+    assert p._swap_peak == 0                                      # claude
 
 
 #: 구판이 쓴 패널 스냅샷의 `plugin_state`(평평한 dict · 세 기능 키가 섞여 있다).
 _OLD_PLUGIN_STATE = {
     "_claude": None, "_claude_usage": None, "last_prompt": "fix the bug",
     "_claude_session_id": 4, "prompt_clear_mode": True, "pending_prompts": ["next one"],
+    # 토큰 누계 두 칸 — pytmux-885 에서 걷었다. 구판 스냅샷에는 남아 있고, 새 판은 읽고 버린다.
     "_tok_state": {"peak": 10, "total": 99}, "_session_tokens": 99,
     "_ns_synced": True, "_ns_last_kw": "proj",
     "_ph_history": ["first", "second"], "_ph_ids": [0, 1], "_ph_next_id": 2,
@@ -237,14 +239,18 @@ _OLD_PLUGIN_STATE = {
 
 async def test_old_snapshot_plugin_state_round_trips():
     """구판 스냅샷 → import_state(pane_restore) → export_state(pane_serialize) 가 같은
-    `plugin_state` 를 낸다. 키 이름·안쪽 모양 그대로(R4)."""
+    `plugin_state` 를 낸다. 키 이름·안쪽 모양 그대로(R4). 단 걷은 칸(토큰 누계 두 칸 ·
+    pytmux-885)은 읽지 않고 다음 저장에서 사라진다."""
     old = Pane(-1, -1, 20, 5).export_state()
     old["plugin_state"] = dict(_OLD_PLUGIN_STATE)
     p = Pane(-1, -1, 20, 5)
     p.import_state(old)
-    assert p.pending_prompts == ["next one"] and p._session_tokens == 99
+    assert p.pending_prompts == ["next one"]
+    assert not hasattr(p, "_session_tokens") and not hasattr(p, "_tok_state")
     assert p._ns_synced is True and p._ph_history == ["first", "second"]
-    assert p.export_state()["plugin_state"] == _OLD_PLUGIN_STATE
+    want = {k: v for k, v in _OLD_PLUGIN_STATE.items()
+            if k not in ("_tok_state", "_session_tokens")}
+    assert p.export_state()["plugin_state"] == want
 
 
 async def test_legacy_snapshot_without_plugin_state_keeps_pending_prompts():
@@ -312,18 +318,18 @@ async def test_real_server_pane_gets_the_osc_observer():
         assert getattr(pane, "_cc_titled", None) == "제목"
 
 
-async def test_closing_a_pane_runs_the_feature_close_step():
-    """servertree 가 패널을 트리에서 뺄 때 pane_closing(claude) 이 돈다 — 닫히는 패널의 확정
-    토큰을 이관하는 단계가 그 패널로 불린다. (종전 증거였던 «무장된 재시도 타이머 회수» 는
-    pytmux-882 에서 자동 재시도와 함께 걷었다.)"""
+async def test_closing_a_pane_has_no_feature_close_step():
+    """패널 닫기의 기능 몫(`pane_closing` — 닫히는 Claude 패널의 확정 토큰을 같은 계정 패널로
+    이관)은 pytmux-885 에서 토큰 회계와 함께 걷었다. 그 훅이 되살아나지 않고, 패널 닫기는
+    그대로 돈다."""
+    assert not hasattr(fc, "pane_closing") and not hasattr(claude, "pane_closing")
     async with running_server() as (srv, _task, _sock):
         sess = srv.ensure_default_session(80, 24)
         srv.split_pane(sess, "tb")
         pane = sess.active_window.active_pane
-        seen = []
-        srv._carry_tokens_on_close = seen.append      # 인스턴스 속성 — 이 서버에만 산다
+        n = len(sess.active_window.panes())
         srv.kill_pane(sess, pane)
-        assert seen == [pane], seen
+        assert len(sess.active_window.panes()) == n - 1
 
 
 async def test_panel_env_runs_the_feature_env_step():

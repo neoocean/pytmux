@@ -60,18 +60,11 @@ const GUI_SRC: &str = include_str!("../../gui/src/session_view.rs");
 const READS: &[(&str, &str)] = &[
     ("label", "say_label()"),
     ("cols", "say_cols()"),
-    // 칸의 **뜻**은 이름으로 오고 등급으로 풀린다(pytmux-419 ⑥) — 그리는 자리가
-    // `coltags` 를 직접 읽지 않고 `col_level(i)` 를 부르는 것이 계약이다(표를 두
-    // 벌로 적지 않으려는 것 · `proto::celltag`).
-    ("coltags", "col_level("),
+    // (`coltags`·`bar`·`w` 줄은 pytmux-885 · 토큰 은퇴 B6 에서 걷었다 — 그 칸을 싣던 정본
+    //  토큰 팝업이 사라졌다. 정본이 다시 싣기 시작하면 ③ 이 «어떻게 재는지 모른다» 로 운다.)
     ("tag", ".tag"),
     ("depth", ".depth"),
     ("expand", ".expand"),
-    ("bar", ".bar"),
-    // 위젯 힌트도 **이름으로** 오고 뜻으로 풀린다(pytmux-130) — 그리는 자리가
-    // `"choose"` 를 직접 비교하지 않고 `is_chooser()` 를 부르는 것이 계약이다
-    // (`coltags` → `col_level(` 과 같은 이유: 표를 두 벌로 안 적는다).
-    ("w", "is_chooser("),
     // 여러 줄 미리보기(pytmux-616) — 같은 줄의 이어지는 표시줄.
     ("more", ".more"),
 ];

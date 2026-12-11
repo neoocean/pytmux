@@ -14,7 +14,6 @@
   "set_ph_max_lines",
   "set_prompt_clear",
   "set_prompt_clear_message",
-  "set_shell_integration",
-  "set_token_debug"
+  "set_shell_integration"
  ]
 }

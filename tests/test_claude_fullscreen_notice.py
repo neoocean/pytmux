@@ -240,7 +240,8 @@ class _Frame:
 class _Pane:
     id = 1
     _claude_session_id = 7
-    _claude_account_manual = True      # 계정 재감지 가지를 안 타게(프로브 예약 무관)
+    # (종전 `_claude_account_manual = True` — 계정 재감지 가지를 비켜 가던 칸 — 은 수동 계정
+    #  지정과 함께 pytmux-885 에서 걷었다. 경계는 이제 계정을 늘 비운다 — 인스턴스 칸이 선다.)
 
 
 class _BoundarySrv:

@@ -111,37 +111,21 @@ async def test_setters_persist_to_opts():
 
 
 # ---- §3.5 세션/계정 귀속 정확성 ----
-async def test_session_seq_seeds_from_db_after_restart():
-    """§3.5②: 첫 세션 부여 직전 DB max(session) 으로 시드 → 재시작 후 새 세션 id 가
-    영속된 옛 세션 id 와 충돌하지 않는다(_claude_session_seq 는 부팅마다 0)."""
-    from pytmuxlib import usagedb, usagelog
-    srv, task, sock = await server_only()
-    try:
-        sess, win, p = await _claude_pane(srv)
-        conn = srv._tokens_db_conn()
-        # 이전 부팅이 남긴 이력: 세션 id 42 까지 썼다.
-        usagedb.insert(conn, usagelog.make_record(
-            1_700_000_000.0, 0, p.id, 42, "a@x.org", 100))
-        assert srv._claude_session_seq == 0, "부팅 직후(코어)는 0"
-        assert srv._session_seq_seeded is False
-        # 첫 세션 부여 → max(42) 시드 후 +1
-        srv._next_claude_session_id(p)
-        assert p._claude_session_id == 43, p._claude_session_id
-        assert srv._session_seq_seeded is True
-        # 이후 부여는 DB 재조회 없이 메모리 카운터만 단조 증가
-        srv._next_claude_session_id(p)
-        assert p._claude_session_id == 44
-    finally:
-        await teardown(srv, task, sock)
+# (재시작 후 세션 번호를 토큰 DB 의 max(session) 으로 시드하던 §3.5② 는 pytmux-885 에서 DB 와
+#  함께 걷었다 — 세션 번호는 이제 부팅마다 1 부터 오르는 메모리 카운터일 뿐이다. 영속된 옛 세션
+#  id 가 없으니 충돌할 것도 없다.)
 
 
 async def test_session_seq_empty_db_starts_at_one():
-    """빈 DB(또는 연결 실패)면 시드=0 → 첫 세션 id 1(기존 동작 보존)."""
+    """부팅 뒤 첫 세션 id 는 1 이고 이후 단조 증가한다(DB 시드 없음 · pytmux-885)."""
     srv, task, sock = await server_only()
     try:
         sess, win, p = await _claude_pane(srv)
         srv._next_claude_session_id(p)
         assert p._claude_session_id == 1, p._claude_session_id
+        srv._next_claude_session_id(p)
+        assert p._claude_session_id == 2, p._claude_session_id
+        assert not hasattr(srv, "_session_seq_seeded")
     finally:
         await teardown(srv, task, sock)
 

@@ -68,7 +68,8 @@ def _runnable(name, args=()):
 
     이름 → 액션은 `featurecalls_io.plugin_command_action`, 그 액션을 받는 것은 `_CMD_TABLE`
     하나다(pytmux-809 S10 — 기능 액션도 표의 정식 줄이 됐다. 종전에는 표 → 플러그인
-    `server_command` 두 단계였고, 코어 표를 먼저 봐야 `set_claude_account` 가 산다)."""
+    `server_command` 두 단계였고, 코어 표를 먼저 봐야 `set_claude_account` — pytmux-885 에서 은퇴 —
+    가 살았다)."""
     got = featurecalls_io.plugin_command_action(name, list(args))
     if got is None:
         return False

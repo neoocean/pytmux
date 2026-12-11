@@ -128,7 +128,7 @@ def test_inventory_groups_by_the_deepest_package():
         "pytmux/pytmuxlib/__init__.py",
         "pytmux/pytmuxlib/server.py",
         "pytmux/pytmuxlib/claude/__init__.py",
-        "pytmux/pytmuxlib/claude/usagedb.py",
+        "pytmux/pytmuxlib/claude/servermixin.py",
         "pytmux/pytmuxlib/claude/namesync/__init__.py",
         "pytmux/pytmuxlib/claude/namesync/screen.py",
         "pytmux/pytmuxlib/overlays/__init__.py",
@@ -144,7 +144,7 @@ def test_inventory_groups_by_the_deepest_package():
     pk = ri.package_dirs(entries)
     g = lambda rel: ri.group_of(rel, pk)  # noqa: E731
     assert g("pytmux/pytmuxlib/server.py") == "pytmux/pytmuxlib"
-    assert g("pytmux/pytmuxlib/claude/usagedb.py") == "pytmux/pytmuxlib/claude"
+    assert g("pytmux/pytmuxlib/claude/servermixin.py") == "pytmux/pytmuxlib/claude"
     assert g("pytmux/pytmuxlib/claude/namesync/screen.py") == "pytmux/pytmuxlib/claude/namesync"
     assert g("pytmux/pytmuxlib/overlays/clock/render.py") == "pytmux/pytmuxlib/overlays/clock"
     assert g("pytmux/pytmuxlib/blocks/shellinteg/zsh/.zshenv") == "pytmux/pytmuxlib/blocks"

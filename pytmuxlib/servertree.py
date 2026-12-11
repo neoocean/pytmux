@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from . import content as _content
-from . import featurecalls_life, proc, pty_backend
+from . import proc, pty_backend
 from .model import ClientConn, Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
 
@@ -91,10 +91,8 @@ class ServerTreeMixin:
                 win = tab.window
                 if pane not in win.panes():
                     continue
-                # #20 계정 합계 유지: 닫히는 Claude 패널의 확정 토큰을 같은 계정 생존
-                # 패널로 이관. 토큰 누계는 플러그인 소유(S5 T4)라 코어는 pane_closing 훅으로
-                # 위임한다 — 플러그인 부재 시 no-op(토큰 기능 자체가 없음, delete-to-disable).
-                featurecalls_life.pane_closing(self, pane)
+                # (닫히는 Claude 패널의 확정 토큰을 같은 계정 생존 패널로 옮기던 기능 훅
+                #  `pane_closing`(#20)은 pytmux-885 에서 토큰 회계와 함께 걷었다.)
                 parent = pane.parent
                 if parent is None:
                     # 윈도우의 마지막 패널 → 탭 제거

@@ -129,14 +129,10 @@ class HomeSlot:
         # NO_COLOR 는 에이전트 셸이 심는다 — 그대로 두면 Textual 이 Monochrome 필터를
         # 물려 실 클라 캡처가 통째로 무너진다(루트 CLAUDE.md 의 실측 110건과 같은 자리).
         # 제품 결함이 아닌 것을 결함으로 신고하지 않으려면 여기서 지운다.
-        # ⛔ 실 토큰 DB·실 동기화 서버에 닿지 않는다(pytmux-34 #9). 슬롯 서버는 제 홈의
-        # 기본 엔드포인트라 DB 이름이 `claude-tokens.db` 가 되고, 그대로 두면
-        # `_migrate_legacy_db` 가 사용자의 **실 토큰 DB**(옛 자리 `pytmuxlib/plugins/claude-code/db/`
-        # · 이메일 원문 · 실측 72MB)를
-        # 슬롯으로 복사해 왔다(기동 직후 루프 정지 + 개인 데이터 사본이 슬롯에 남음).
-        # (실 동기화 서버를 막던 `PYTMUX_TOKEN_SYNC_URL` 은 동기화와 함께 pytmux-883 에서 걷었다.)
+        # (실 토큰 DB 를 슬롯으로 복사해 오던 `_migrate_legacy_db` 를 막던 `PYTMUX_NO_DB_MIGRATE`
+        #  (pytmux-34 #9)는 토큰 DB 와 함께 pytmux-885 에서 걷었다 — 서버가 DB 를 열지도 복사하지도
+        #  않는다. 실 동기화 서버를 막던 `PYTMUX_TOKEN_SYNC_URL` 은 pytmux-883 에서 걷었다.)
         for k, v in (("PYTMUX_HOME", self.home), ("PYTMUX_CONFIG", cfg),
-                     ("PYTMUX_NO_DB_MIGRATE", "1"),
                      ("PYTMUX_CLAUDE_USAGE_API", "0"),   # pytmux-799: 실 토큰으로 안 나간다
                      ("NO_COLOR", None), ("PYTMUX", None), ("LC_PYTMUX", None)):
             self._saved[k] = os.environ.get(k)

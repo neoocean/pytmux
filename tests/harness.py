@@ -189,11 +189,8 @@ async def server_only(*, tcp=None):
     # 매 서버마다 유니크 임시 디렉터리로 주입해 캡처를 격리한다(capture_dir 가 이
     # override 를 우선한다). 실사용 captures/ 오염도 막는다.
     os.environ["PYTMUX_CAPTURE_DIR"] = tempfile.mkdtemp(prefix="pytmux-cap-")
-    # 토큰 SQLite DB 격리: 기본적으로 server.tokens_db_path 는 공유 프로젝트
-    # db/claude-tokens.db 를 가리킨다. 매 서버마다 유니크 임시 파일로 주입해
-    # 실사용 DB 오염·테스트 간섭을 막는다(tokens_db_path 가 이 override 를 우선).
-    os.environ["PYTMUX_TOKENS_DB"] = tempfile.mktemp(suffix=".tokens.db",
-                                                     prefix="pytmux-db-")
+    # (토큰 SQLite DB 격리 `PYTMUX_TOKENS_DB` 는 토큰 DB 와 함께 pytmux-885 에서 걷었다 — 서버가
+    #  DB 를 열지 않는다.)
     # PTY host 모드(옵션 C)는 Windows 기본 ON이라, 그냥 두면 serve()가 매 테스트마다
     # detached pty-host 서브프로세스를 띄우고 모든 패널을 그 경유로 라우팅한다(Windows
     # 스위트가 인프로세스 PTY 가정과 어긋나 깨짐). 표준 server_only 는 host 모드를 강제
@@ -530,21 +527,10 @@ async def teardown(srv, task, sock, allow_errors=False):
     # 등)에 새지 않게 한다.
     # ⛔ 값을 버리지 말고 **그 자리에서 거둔다** — 종전엔 환경변수만 풀어서 파일이
     #    상자에 영구히 쌓였다(`_discard_temp` 주석의 실측 5240건).
-    # 서버가 쥔 토큰 DB 연결을 **닫고** 지운다 — Windows 는 열린 파일을 못 지운다. 종전엔
-    # 연결이 가비지로 거둬지길 기다렸는데, 3.13 에서는 gc.collect 뒤에도 남아 매번
-    # 「임시 토큰 DB 가 남았다」였다(pytmux-773 · CI windows 3.13).
-    # (취소가 못 멈춘 토큰 동기화 한 바퀴를 기다리던 자리 — pytmux-776 — 는 동기화와 함께
-    #  pytmux-883 에서 걷었다.)
-    db = getattr(srv, "_tokens_db", None)
-    if db is not None and hasattr(db, "close"):
-        try:
-            db.close()
-        except Exception:
-            pass
-        srv._tokens_db = None
+    # (서버가 쥔 토큰 DB 연결을 닫던 자리(pytmux-773)는 토큰 DB 와 함께 pytmux-885 에서,
+    #  토큰 동기화 한 바퀴를 기다리던 자리(pytmux-776)는 pytmux-883 에서 걷었다.)
     flush_deferred_temp()              # 앞 회차가 못 지운 것(Windows) — 기다리지 않고 한 번만
     _discard_temp(os.environ.pop("PYTMUX_CAPTURE_DIR", None), "pytmux-cap-")
-    _discard_temp(os.environ.pop("PYTMUX_TOKENS_DB", None), "pytmux-db-")
     os.environ.pop("PYTMUX_PTY_HOST", None)
     # 정리 **뒤에** 검사한다 — 종료 경로에서 나는 예외까지 잡는다. 소켓 파일은 이미
     # 지워졌지만 error.log 는 남아 있다(경로가 다르다).

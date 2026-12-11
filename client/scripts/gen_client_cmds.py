@@ -167,8 +167,8 @@ def collect(pytmux_root: pathlib.Path) -> dict:
                 continue
             action, _kw = got
             # ★ **차례가 규칙이다** — 코어 표를 먼저 본다. 플러그인 훅에만 물으면 코어가
-            #   받는 액션이 없는 것으로 보인다(`set_claude_account` 가 그렇다: 그 주인은
-            #   `_CMD_TABLE` 이다). 2026-08-03 에 그렇게 오판해 산 명령을 죽은 목록에
+            #   받는 액션이 없는 것으로 보인다(은퇴한 `set_claude_account` 가 그랬다: 그 주인은
+            #   `_CMD_TABLE` 이었다 · pytmux-885). 2026-08-03 에 그렇게 오판해 산 명령을 죽은 목록에
             #   넣을 뻔했고, disposition 골든이 잡았다.
             if action in _CMD_TABLE:
                 server_runnable.append(name)

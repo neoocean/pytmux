@@ -153,17 +153,8 @@ pub static EN: &[(&str, &str)] = &[
     ("Esc 닫기", "Esc close"),
     ("Esc 목록으로", "Esc back to the list"),
     ("↑↓ 스크롤", "↑↓ scroll"),
-    // pytmux-130 ⑴ — 토큰 팝업 탭 띠의 낱말(정본 `#tktabs` 그대로 · `screenspec._TAB_LABELS`).
-    // 「세션」은 en_proto 가 이미 든다(중복 키 금지).
-    ("기간", "Period"),
-    ("머신", "Machine"),
-    ("한도", "Limit"),
-    ("경고", "Warn"),
-    ("일별", "Daily"),
-    ("모델", "Model"),
-    // `[한도]` 판 고르개 두 줄의 이름(pytmux-130) — `모델` 은 탭 이름과 같은 낱말이라
-    // 위 줄이 이미 덮고, `컨텍스트` 는 이 판에만 있다.
-    ("컨텍스트", "Context"),
+    // (토큰 팝업 탭 띠의 낱말 · `[한도]` 판 고르개 이름(pytmux-130)은 그 판(B5)·GUI 탭 띠(pytmux-885)와
+    //  함께 걷었다 — 정본이 그 글을 더는 안 보낸다.)
     ("c 비우기 · Esc 닫기", "c clear · Esc close"),
     ("default — 매번 확인 (일반 모드)", "default — confirm each time (normal)"),
     ("plan — 플랜 모드 (계획만, 실행 안 함)", "plan — plan mode (plan only, no run)"),

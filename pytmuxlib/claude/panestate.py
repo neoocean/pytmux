@@ -8,11 +8,12 @@
 동작한다(delete-to-disable).
 
 코어에 **남는** Claude 인접 Pane 필드(코어가 직접 읽거나 쓰는 것들 — 계정·헤더행 예약·
-보류 리네임): `_claude_account`·`_claude_account_manual`·`_pending_rename`·
+보류 리네임): `_claude_account`·`_pending_rename`·
 `_feed_seq`·`prompt_clear_queue`. 이는 HANDOFF §11.6 의
 3a/3b 설계("코어가 읽는 Pane 속성은 코어에 안전한 기본값으로 남겨도 무해")와 일치한다.
-(토큰 누계 `_tok_state`·`_session_tokens` 는 S5 토큰 모듈화 T4 에서 이리로 이전 — 코어
-servertree 의 토큰 이관은 pane_closing 훅으로, 코어는 더는 토큰 누계를 모른다.)
+(토큰 누계 `_tok_state`·`_session_tokens` 와 그 이관 훅 `pane_closing` 은 pytmux-885 — 토큰
+은퇴 B6 — 에서 걷었다. 옛 재시작 상태에 그 두 칸이 남아 있어도 `restore` 가 모르는 칸이라
+안 읽는다.)
 """
 from __future__ import annotations
 
@@ -37,13 +38,12 @@ def init_pane(pane) -> None:
     # 프로브의 모델(사용자 기본값 = 어느 탭에서든 마지막으로 고른 모델)은 귀속하지 않는다
     # (pytmux-910 · servermixin._update_claude_model). 래치는 None→Claude 확정 경계에서
     # _scan_claude 가 푼다(계정 재감지와 동형).
-    # 토큰 영속 로깅(#7): 현재 Claude 세션 id(None→Claude 전이마다 새로 부여)와 토큰
-    # 누계 상태(S5 토큰 모듈화 T4 에서 코어 model.py 에서 이전). _tok_state=현재 응답
-    # peak+세션 누계({"peak","total"}), _session_tokens=표시·전송용 캐시(= total+peak).
-    # (계정 _claude_account/_account_manual 은 아직 코어 Pane 에 남는다.)
+    # 현재 Claude 세션 id(None→Claude 전이·/clear 마다 새로 부여). (토큰 누계 `_tok_state`·
+    # `_session_tokens` 는 pytmux-885 에서 걷었다. 계정 `_claude_account` 는 코어 Pane 에 남는다.)
     pane._claude_session_id = 0
-    pane._tok_state = {"peak": 0, "total": 0}
-    pane._session_tokens = 0
+    # 응답 교체 감지(`servermixin._scan_response_swap`)의 기준 — 이번 busy 동안 본 진행 수의
+    # 최댓값. 경계 판정에만 쓰고 세지 않는다(pytmux-885).
+    pane._swap_peak = 0
     pane._inbuf = ""                # 현재 입력 줄 누적(프롬프트 추적용)
     pane.last_prompt = ""           # 마지막으로 제출한 프롬프트(한 줄)
     pane.pending_prompts = []       # busy 중 입력해 큐된 프롬프트(#4)
@@ -117,11 +117,9 @@ def init_pane(pane) -> None:
 def reset_pane(pane) -> None:
     """respawn(새 셸) 시(코어 Pane.reinit → plugins.pane_reset) 리셋할 Claude 필드.
     이전 코어 reinit 의 Claude 서브셋을 그대로 옮긴 것(코어가 쓰는 _claude_account·
-    prompt_clear_queue 리셋은 코어 reinit 에 남는다; 토큰 누계 _tok_state/_session_tokens
-    리셋은 S5 T4 에서 이리로 이전 — 새 셸이므로 0 에서 시작)."""
+    prompt_clear_queue 리셋은 코어 reinit 에 남는다)."""
     pane._claude_session_id = 0
-    pane._tok_state = {"peak": 0, "total": 0}   # 새 셸 — 토큰 누계 0 에서 시작(S5 T4)
-    pane._session_tokens = 0
+    pane._swap_peak = 0              # 새 셸 — 응답 교체 감지 기준도 비운다
     pane._pc_phase = None            # 프롬프트 단위 클리어 상태기계 리셋(모드 자체는 유지)
     pane._cam_tries = 0              # 권한모드 자동전환 시도 카운터 리셋(§10)
     pane._cam_last = None
@@ -143,8 +141,8 @@ _SER_FIELDS = (
     "_claude", "_claude_usage",
     "last_prompt", "_claude_session_id", "prompt_clear_mode",
     "pending_prompts",
-    # S5 토큰 모듈화 T4: 토큰 누계도 재시작에 보존(코어 _RESUME_FIELDS 에서 이전).
-    "_tok_state", "_session_tokens",
+    # (토큰 누계 `_tok_state`·`_session_tokens` 는 pytmux-885 에서 걷었다 — 옛 판이 남긴 재시작
+    #  상태에 그 칸이 있어도 이 목록에 없으니 `restore` 가 안 읽는다.)
 )
 
 

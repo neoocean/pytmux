@@ -472,8 +472,7 @@ def _isolated_env(scratch: str, kind: str, nlines: int) -> dict:
     open(cfg, "w").close()                    # 빈 파일을 실제로 만든다(pytmux-643)
     env = dict(os.environ)
     env.pop("NO_COLOR", None)
-    env.update({"PYTMUX_HOME": home, "PYTMUX_CONFIG": cfg, "PYTMUX_NO_DB_MIGRATE": "1",
-                "PYTMUX_TOKENS_DB": os.path.join(scratch, "tokens.db"),
+    env.update({"PYTMUX_HOME": home, "PYTMUX_CONFIG": cfg,
                 "PYTMUX_CLAUDE_USAGE_API": "0", "PYTMUX_CLAUDE_USAGE_PROBE": "0"})
     # 패널의 «셸» 을 방출기로 바꾼다 — 키 입력 경로(어느 패널로 가나)에 기대지 않고 패널마다
     # 제 출력을 낸다. `go` 표식이 선 뒤에 열린 패널만 찍고, 찍은 뒤에는 정리 신호까지 논다.

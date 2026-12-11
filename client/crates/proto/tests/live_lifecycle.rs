@@ -63,7 +63,6 @@ impl Live {
         cmd.current_dir(&self.root)
             .env("PYTMUX_HOME", &self.dir)
             .env("PYTMUX_CONFIG", self.dir.join("empty.config"))
-            .env("PYTMUX_TOKENS_DB", self.dir.join("tokens.db"))
             .env_remove("PYTMUX")
             .env_remove("LC_PYTMUX")
             .env_remove("NO_COLOR");

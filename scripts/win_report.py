@@ -139,8 +139,9 @@ def check_imports() -> dict:
     """핵심 모듈 import 가드 — 플랫폼별 import 실패(예: fcntl 부재)를 잡아낸다."""
     mods = ["pytmuxlib.protocol", "pytmuxlib.claude", "pytmuxlib.model",
             "pytmuxlib.proc", "pytmuxlib.ipc", "pytmuxlib.pty_backend",
-            "pytmuxlib.server", "pytmuxlib.client", "pytmuxlib.tokens",
-            "pytmuxlib.usagelog"]
+            "pytmuxlib.server", "pytmuxlib.client"]
+    # (`pytmuxlib.tokens`·`pytmuxlib.usagelog` 는 S07 에서 `pytmuxlib/claude/` 로 옮겨 이 이름으로는
+    #  이미 import 가 실패했고, pytmux-885 에서 모듈 자체를 걷었다.)
     out = {}
     for m in mods:
         try:

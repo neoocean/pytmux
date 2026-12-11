@@ -250,8 +250,9 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
   `tooltable.py`(메뉴 그룹 «도구 / Tools»), 기능의 명령·요청은 `servercmd._CMD_TABLE` 의 행이다.
   ⚠ 와이어 이름 `plugin_*` 과 저장 키(`plugin_opts`·`plugin_state`·`disabled_plugins` 이전)는
   **혼합 버전 호환을 위해 남긴 역사적 이름**이다(결정 D1 · `pytmuxlib/protocol.py` 주석) —
-  능력 협상 없이 개명하지 않는다. 토큰 DB 는 `pytmuxlib/claude/db/`(또는 `<PYTMUX_HOME>/db`)이고
-  옛 `pytmuxlib/plugins/claude-code/db/` 는 첫 시작에 복사 이전된다.
+  능력 협상 없이 개명하지 않는다. 토큰 DB 는 **없다**(pytmux-885 · 토큰 은퇴 B6) — 서버는 DB 를
+  열지도 `db/` 를 만들지도 않는다. 디스크에 남은 옛 DB(`pytmuxlib/claude/db/` · `<PYTMUX_HOME>/db` ·
+  옛 `pytmuxlib/plugins/claude-code/db/`)는 사용자의 기록이라 **지우지 않는다**.
   ⚠ 클라 기능 훅은 **파이썬/Textual 모양**이라 Rust 클라에는 손으로 옮긴 것만 있다 — 「선언형으로
   바꿔 한 벌이 세 클라에」 계획(옛 M4)은 **폐기**됐다(플러그인 제거로 대체).
 - **`client/` — Rust 클라 워크스페이스**(Cargo). `crates/base`(상태·키맵·

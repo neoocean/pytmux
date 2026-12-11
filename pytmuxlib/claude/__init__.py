@@ -55,7 +55,6 @@ i18n.register({
     "ko": {f"cmd.{n}": d for n, d, *_ in COMMANDS},
     "en": {
         "cmd.claude-usage": "Refresh usage now — call the OAuth usage API and update the status-bar limit badge (alias usage)",
-        "cmd.claude-token-account": "Manually set the active pane's Claude account (token-account <name>, empty=auto)",
         "cmd.prompt-clear": "Toggle per-prompt clear mode (document + /clear each completion) [on|off]",
         "cmd.prompt-clear-message": "Change the per-prompt-clear documentation directive",
         "cmd.prompt-clear-queue": "Queue commands for per-prompt clear (empty=list, -c=clear)",
@@ -65,7 +64,6 @@ i18n.register({
         "cmd.turns": "Claude turn list — browse past turns from the session transcript (alias claude-turns)",
         "cmd.claude-detail": "Claude plan / denied-call panel — the last plan and the last blocked call (alias plan-detail; GUI: esc v)",
         "cmd.claude-auto-yes": "In auto mode, auto-confirm a yes/no prompt whose selector already sits on the plain Yes on/off (claude-auto-yes on|off|toggle, default off)",
-        "cmd.claude-token-debug": "Token-accounting diagnostic log (<sock>.tokendbg.jsonl) on/off — §10-D undercount root-cause diagnostic (off normally) (token-debug on|off|toggle, default off)",
     },
 })
 
@@ -175,9 +173,9 @@ i18n.register({
     },
 })
 
-# 이 모듈 몫의 선택지 명령(도구 표 `TOOL_COMMAND_OPTIONS` 중 Claude 넷 — 라벨 시드 범위).
-_OPTION_LABEL_NAMES = ("prompt-clear", "claude-auto-redraw", "claude-auto-yes",
-                       "claude-token-debug")
+# 이 모듈 몫의 선택지 명령(도구 표 `TOOL_COMMAND_OPTIONS` 중 Claude 셋 — 라벨 시드 범위).
+# (`claude-token-debug` 는 pytmux-885 에서 토큰 회계와 함께 은퇴했다 — `cmdmap.RETIRED`.)
+_OPTION_LABEL_NAMES = ("prompt-clear", "claude-auto-redraw", "claude-auto-yes")
 
 # §6 ⑤ 플러그인 옵션 피커 라벨(키=원문 한국어, 코어 옵션 피커와 동일 방식). 선택지
 # (토글/켜기/끄기)는 코어 _ONOFF 와 같은 원문이라 코어 카탈로그가 이미 번역한다.
@@ -189,7 +187,6 @@ i18n.register({
         "클리어모드": "Clear mode",
         "자동예": "Auto-yes",
         "깨짐완화": "Anti-corruption",
-        "토큰진단로그": "Token diag log",
     },
 })
 
@@ -207,15 +204,6 @@ def _cmdmap():
     이 모듈이 UI 무의존인 이유와 왜 표가 한 벌이어야 하는지는 그 파일 머리말에 있다."""
     from . import cmdmap
     return cmdmap
-
-
-def _onoff(args):
-    """on/off 인자 → True/False, 없으면 None(서버가 토글). 기존 코어 디스패치와 동일."""
-    if "on" in args:
-        return True
-    if "off" in args:
-        return False
-    return None
 
 
 # (모델·컨텍스트 후보 `MODEL_CHOICES`·`CTX_CHOICES` 는 그 고르개와 함께 pytmux-884 에서 걷었다 —
@@ -490,13 +478,11 @@ NAME = "claude-code"
 
 
 def server_init(server):
-    """Server.__init__ 1회 훅 — 토큰 DB 연결 런타임 상태를 설치한다
-    (S5 토큰 모듈화 T2). 코어 server.__init__ 에서 빼낸 _tokens_db 를
-    동적 합성된 믹스인 메서드로 설치한다. 디렉토리 삭제 시 이 훅이
-    사라져 코어 server 엔 토큰 상태가 안 생긴다(delete-to-disable). 형제 런타임 훅
-    (server_input→_track_prompt 등)과 같은 불변식에 기댄다 — `Server` 는 `ServerClaudeMixin`
-    을 정적 베이스로 갖는다(S04)."""
-    server._init_token_state()
+    """Server.__init__ 1회 훅 — Claude 서버 런타임 상태를 설치한다(`_init_claude_state`).
+    형제 런타임 훅(server_input→_track_prompt 등)과 같은 불변식에 기댄다 — `Server` 는
+    `ServerClaudeMixin` 을 정적 베이스로 갖는다(S04). (토큰 DB 연결 상태는 pytmux-885 에서
+    걷었다 — 서버는 DB 를 열지 않는다.)"""
+    server._init_claude_state()
     # pytmux-880: 은퇴한 statusline 다리가 상태 디렉터리에 남긴 것(심 · sl/ · 우리 --settings
     # 파일)을 **시작할 때 한 번** 치운다 — 심이 남으면 이미 떠 있는 셸이 claude 를 그것으로 띄운다.
     from . import issuehook
@@ -544,12 +530,9 @@ def pane_osc(pane, code, param):
 # pytmux-882(토큰 은퇴 B3): `claude_auto_retry`(전송 에러 자동 재시도) · `auto_token_on_exit`
 # (세션 종료 토큰 요약) · `claude_long_turn_sec`·`claude_repeat_alert`(장기 턴·반복 루프 경고
 # 임계)를 걷었다 — 같은 shim 이다(옛 opts.json 의 그 키는 안 읽히고 다음 저장에서 사라진다).
+# pytmux-885(토큰 은퇴 B6): `token_debug`(토큰 회계 진단 로그)를 토큰 회계와 함께 걷었다 —
+# 같은 shim 이다. 종전 기동 폴백이던 환경변수 `PYTMUX_TOKEN_DEBUG` 도 더 안 읽는다.
 _OPTS_KEYS = (
-              # §10-D 토큰 회계 진단 로그(<sock>.tokendbg.jsonl). 기본 OFF — 켜면
-              # 매 토큰 step 을 jsonl 로 남긴다(평시 성능/디스크 무영향). 종전 env
-              # PYTMUX_TOKEN_DEBUG 를 대체(런타임 `token-debug on/off` 토글). opts.json
-              # 미존재 시 그 env 를 기동 기본값으로 폴백 — 아래 server_opts_init.
-              ("token_debug", False, bool),
               # §10-I: Claude 화면 깨짐(부분갱신 발산) 자동 완화. 3-state —
               # off|idle(busy→idle 완료마다 SIGWINCH 전체 repaint, 디바운스)|
               # corruption(완료 경계에서 깨짐 신호가 보일 때만 repaint, flicker 억제).
@@ -590,12 +573,6 @@ def server_opts_init(server, opts):
             setattr(server, key, cast(raw))
         except (TypeError, ValueError):
             setattr(server, key, cast(default))
-    # §10-D 마이그레이션: token_debug 가 opts.json 에 아직 없으면(구 env 사용자·신규
-    # 설치) 종전 env PYTMUX_TOKEN_DEBUG 를 기동 기본값으로 폴백한다. 위 루프가 token_debug
-    # 를 default(False)로 깔아 두므로, 양쪽 키가 모두 없을 때만 env 로 덮어쓴다. 한 번
-    # 런타임 토글이 _save_opts 로 영속되면 그 값이 권위(다음 기동부터 env 무시).
-    if "token_debug" not in po and "token_debug" not in opts:
-        server.token_debug = bool(os.environ.get("PYTMUX_TOKEN_DEBUG"))
     _preserve_retired_rules(server, po, opts)
     # 은퇴한 옵션은 **이어받지도 않는다** — 코어는 읽어 온 plugin_opts 를 저장 때 통째로
     # 이어 쓰므로(`_plugin_opts_carry` · pytmux-801), 여기서 빼지 않으면 `_OPTS_KEYS` 에서
@@ -615,6 +592,8 @@ _RETIRED_OPTS = (
     # ⚠ 값(주소 등)은 읽지도 로그에 적지도 않는다 — 키 이름으로만 거른다.
     "token_sync", "token_sync_url", "token_sync_sec", "token_sync_accounts",
     "token_sync_encrypt",
+    # pytmux-885 B6 — 토큰 회계 진단 로그(`<sock>.tokendbg.jsonl` — 디스크의 옛 파일은 안 지운다).
+    "token_debug",
 )
 
 
@@ -653,8 +632,9 @@ def server_wants_tick(server, sess) -> bool:
 
     스캔의 안정 판정·트랜스크립트 꼬리·프롬프트 닻·종료 예약·프롬프트 직접 선택은 화면이
     조용해도 **틱 수나 시각으로** 돈다. 그런 것이 하나라도 걸린 패널이 있으면 True 다 — 그러면
-    flush 루프는 종전대로 30Hz 로 돌고, 이 기능의 시간 전제(`_DONE_IDLE_FRAMES`·`_XC_TAIL_FRAMES`
-    · `clienttail.TAIL_FRAMES` 등)는 그대로다. Claude 를 한 번도 안 띄운 셸 패널만 False 다.
+    flush 루프는 종전대로 30Hz 로 돌고, 이 기능의 시간 전제(`_DONE_IDLE_FRAMES`
+    · `clienttail.TAIL_FRAMES` 등)는 그대로다. (트랜스크립트 토큰 적재의 `_XC_TAIL_FRAMES`·
+    `_xc_reading` 은 pytmux-885 에서 걷었다.) Claude 를 한 번도 안 띄운 셸 패널만 False 다.
 
     ⛔ 보수적으로 센다 — 빠뜨린 항은 «그 표시가 안전판 시한(`serverio.IDLE_PARK_MAX`)만큼
     늦는다» 로 나타난다. 새로 프레임/시각으로 도는 상태를 더하면 여기에도 더한다."""
@@ -664,7 +644,6 @@ def server_wants_tick(server, sess) -> bool:
                     or p._busy_exit_miss > 0
                     or p._claude_model_cand is not None
                     or getattr(p, "_xc_resolving", False)
-                    or getattr(p, "_xc_reading", False)
                     or getattr(p, "_xb_until", 0.0)):
                 return True
             st = getattr(p, "_psel", None)
@@ -676,14 +655,13 @@ def server_wants_tick(server, sess) -> bool:
 def server_status(server, sess, win, msg, full):
     """status 메시지에 Claude 필드를 in-place 로 채운다(serverio._status_msg 에서
     이전). 코어가 만든 windows[] 항목에 탭 집계(claude)를 덧붙이고, 패널별 항목·
-    토큰·사용량·예산·팝업 시퀀스와 full-only 정적 옵션 12개를 추가한다. 키/값은
-    이전 코어 _status_msg 와 동일 — 서버 테스트가 그대로 검증한다."""
+    컨텍스트·한도 배지 값·경고·설정 값을 추가한다.
+
+    (토큰 수 칸 `claude_tokens` · 트랜스크립트 누계 `xc_totals`(호스트별 분해 포함) · full-only
+    `token_debug` 는 pytmux-885 — 토큰 은퇴 B6 — 에서 걷었다. 옛 클라는 그 칸이 없으면
+    기본값(0 · None · 직전 값)으로 지낸다: 정본 `clientstatus.absorb` 는 `get` 의 기본값으로,
+    GUI 는 그 칸을 애초에 읽지 않는다.)"""
     ap = win.active_pane if win else None
-    # §10-D 표시층 캐시포함: 상태줄 계정 Σ 를 usage_xc(트랜스크립트, cache 포함)
-    # 권위값으로 보낸다 — 스크랩 라이브 누계(_session_tokens)는 cache 를 못 봐
-    # ~0.4%만 잡는다. usage_xc 가 비면 스크랩으로 폴백(_account_token_total_xc).
-    # tok5h_pct 는 total 인자를 무시(실측 1차화)하므로 값 변경 영향 없음.
-    tok_total = server._account_token_total_xc(ap)
     # 코어 windows[] 항목에 탭별 Claude 집계를 덧붙인다(순서=sess.tabs 와 일치).
     for wd, t in zip(msg.get("windows", ()), sess.tabs):
         wd["claude"] = server._tab_claude(t)
@@ -695,8 +673,6 @@ def server_status(server, sess, win, msg, full):
     # Claude 면 토큰/컨텍스트 사용량(best-effort; M18-A 근사 사용% 포함).
     msg["claude_usage"] = (server._usage_text(ap)
                            if ap and ap._claude else None)
-    # 활성 패널 계정 기준 누적 토큰 합계(§10).
-    msg["claude_tokens"] = tok_total
     # M18-B: 5시간 한도 근접도 %(분모 미상이면 None). 단, 활성 모델이 Sonnet 이면
     # 5h 세션%(Anthropic 이 모델 통합값으로만 줘 모델별 측정 불가) 대신 주간
     # Sonnet only % 를 보낸다(2026-06-16 사용자 결정: sonnet 일 땐 측정 가능한
@@ -708,7 +684,7 @@ def server_status(server, sess, win, msg, full):
         msg["tok5h_pct"] = None
         msg["week_sonnet_pct"] = server._week_sonnet_pct(ap)
     else:
-        msg["tok5h_pct"] = server._tok5h_pct(ap, tok_total)
+        msg["tok5h_pct"] = server._tok5h_pct(ap)
         msg["week_sonnet_pct"] = None
     # 주간(전체 모델) 한도 % — 5h 옆에 함께 보인다(2026-11-30 요청 「5시간 한도 표시에
     # 주간 한도 표시도 추가」). Sonnet 갈래는 이미 주간(Sonnet) 값을 보이므로 싣지 않는다.
@@ -721,12 +697,6 @@ def server_status(server, sess, win, msg, full):
     msg["claude_warn_n"] = getattr(ap, "_claude_warn_n", None) if ap else None
     # M19: 그림자 /usage 세션·주간 한도(없으면 None).
     msg["usage_limits"] = server._usage
-    # §10-D P7: 트랜스크립트 권위 누계(usage_xc full+cache, 없으면 빈 dict).
-    # federation 다운스트림이 원격 서버의 정확 Σ(cache 포함)를 보도록 usage_limits
-    # 와 동형으로 status 에 싣는다 — 서버측은 dirty 게이트 캐시라 매-status 풀스캔
-    # 없음(_xc_totals_for_status). (그 값을 읽던 토큰 팝업은 pytmux-884 에서 걷었다.)
-    _xct = getattr(server, "_xc_totals_for_status", None)
-    msg["xc_totals"] = _xct() if callable(_xct) else {}
     # S6 T3: 실측 경과(초) — 클라가 stale 표기("N분 전 실측")에 쓴다. 시계 동기
     # 가정 없이 서버가 경과로 환산해 보낸다. 실측 없으면 None.
     uts = getattr(server, "_usage_ts", None)
@@ -747,14 +717,7 @@ def server_status(server, sess, win, msg, full):
     msg["claude_auto_redraw"] = server.claude_auto_redraw
     msg["claude_auto_yes"] = server.claude_auto_yes
     # (pytmux-882: `auto_token_on_exit`·`claude_retry` 칸은 그 기능과 함께 걷었다.)
-    # C4: 토글로만 바뀌는 정적 옵션은 full(신규 attach·_broadcast_session)일 때만
-    # 싣는다 — set_* 핸들러가 _broadcast_session(full=True)으로 회신하므로 변경·
-    # 접속 시 항상 도달하고, 주기(full=False) status 에선 빠져도 클라가 직전 값 유지.
-    if full:
-        msg.update({
-            # §10-D 토큰 회계 진단 로그 토글(현재값 표시용 — 정적 옵션, full 시만).
-            "token_debug": server.token_debug,
-        })
+    # (pytmux-885: full 일 때만 싣던 정적 옵션 `token_debug` 도 토큰 회계 진단 로그와 함께 걷었다.)
 
 #: 페더레이션: 이 서버가 업스트림에 붙을 때 광고할 능력. 이게 없으면 업스트림이
 #: 트랜스크립트 꼬리를 안 보내고, 원격 탭을 보는 네이티브 클라는 Claude 뷰가 로컬
@@ -822,10 +785,10 @@ def claude_tail(server, pane, force=False):
 
 
 def server_pane_overview(server, pane, info):
-    """트리/개요 패널 정보에 Claude 상태/사용량/세션 누계 토큰(#18)을 덧붙인다."""
+    """트리/개요 패널 정보에 Claude 상태/사용량을 덧붙인다. (세션 누계 토큰 `tokens`(#18)는
+    pytmux-885 에서 토큰 회계와 함께 걷었다.)"""
     info["claude"] = pane._claude
     info["usage"] = pane._claude_usage
-    info["tokens"] = pane._session_tokens
 
 
 def server_input(server, pane, data):
@@ -864,9 +827,8 @@ def server_command(server, client, sess, action, msg):
         # 주기·물러섬을 무시한다(force). 숨은 `/usage` 프로브는 걷었다(`claude` 를 안 띄운다).
         server._spawn(server.refresh_usage_api(force=True), "refresh_usage")
         return "send_full"
-    if action == "set_token_debug":               # §10-D 토큰 회계 진단 로그 토글
-        server.set_token_debug(msg.get("value"))
-        return "broadcast"                         # status 로 새 값 회신(:설정 표시)
+    # (`set_token_debug` — 토큰 회계 진단 로그 토글 — 은 pytmux-885 에서 걷었다. 옛 클라가
+    #  보내면 이 훅이 None 을 돌려 코어가 「모르는 action」 으로 조용히 무시한다.)
     if action == "jump_prompt":
         # esc ctrl+↑/↓: 활성 Claude 패널을 이전/다음 프롬프트 위치로 스크롤.
         # 스크롤만 바뀌므로 그 패널 프레임만 다시 보내면 된다(send_full).
@@ -893,7 +855,7 @@ def server_command(server, client, sess, action, msg):
 _CLI_TOGGLES = {
     "claude-auto-yes": "set_claude_auto_yes",
     "auto-yes": "set_claude_auto_yes",
-    "claude-token-debug": "set_token_debug",
+    # (`claude-token-debug` 는 pytmux-885 에서 은퇴했다 — `cmdmap.RETIRED` 가 안내로 답한다.)
     # (pytmux-527 의 `claude-statusline-bridge` 는 pytmux-880 에서 걷었다 — 그 이름은 이제
     #  `cmdmap.RETIRED` 가 받아 안내로 답한다: 아래 server_control 첫 줄.)
     # pytmux-857: 정확 채널(기본 off) — 같은 결로 헤드리스 CLI 토글만 둔다.
@@ -951,11 +913,9 @@ def server_control(server, sess, c, args):
     return "on" if getattr(server, setter_name)(val) else "off"
 
 
-def pane_closing(server, pane):
-    """패널 종료 직전(코어 servertree → pane_closing 훅) — 닫히는 Claude 패널의 확정
-    토큰을 같은 계정 생존 패널로 이관한다(#20, S5 토큰 모듈화 T4). 동적 합성된 믹스인
-    메서드로 위임 — 코어 servertree 는 토큰 누계를 모른다."""
-    server._carry_tokens_on_close(pane)
+# (패널 종료 직전 훅 `pane_closing` — 닫히는 Claude 패널의 확정 토큰을 같은 계정 생존 패널로
+#  이관(#20) — 은 pytmux-885 에서 토큰 회계와 함께 걷었다. 그 훅이 하던 일이 그것뿐이라 코어
+#  servertree 의 호출 자리도 함께 걷었다.)
 
 
 # ---- Pane Claude 상태 소유(S4) — panestate 모듈에 위임 ----
@@ -1176,8 +1136,8 @@ def plugin_command_action(name, args):
 
     ⚠ **실행하지 않는다.** 그 액션을 어느 표가 받는지는 서버가 안다(코어
     `_CMD_TABLE` → 플러그인 `server_command` 순). 여기서 우리 `server_command` 를
-    직접 부르면 **코어 표가 받는 액션이 죽는다** — `set_claude_account` 가 그렇다
-    (2026-08-03 에 실제로 그렇게 만들었다가 골든이 잡았다).
+    직접 부르면 **코어 표가 받는 액션이 죽는다** — 은퇴한 `set_claude_account` 가 그랬다
+    (2026-08-03 에 실제로 그렇게 만들었다가 골든이 잡았다 · 그 액션은 pytmux-885 에서 걷었다).
     """
     from . import cmdmap
     return cmdmap.to_action(name, args)
@@ -1242,16 +1202,7 @@ def handle_command(app, c, args):
             app.display_message(i18n.t("ccmsg.usage_querying"), 4.0)
         elif action == "pc_queue_clear":
             app.display_message(i18n.t("ccmsg.pc_cleared"))
-    elif c == "claude-token-debug":
-        # §10-D 토큰 회계 진단 로그 토글(서버 opts.json 영속, 즉시 발효). 진단용이라
-        # 평시엔 거의 안 만지므로 결과를 짧게 알린다(다른 토글은 :settings 가 상태를
-        # 보여 주지만 이건 그 줄이 없다). 무인자 토글은 결과값을 동기적으로 모르므로
-        # 의도(켜기/끄기/토글)만 알린다 — 권위 현재값은 status 로 따라온다.
-        _v = _onoff(args)
-        app.send_cmd("set_token_debug", value=_v)
-        app.display_message(
-            "토큰 진단 로그 켜짐" if _v is True else
-            "토큰 진단 로그 꺼짐" if _v is False else "토큰 진단 로그 토글")
+    # (`claude-token-debug` 는 pytmux-885 에서 은퇴했다 — 위 `cmdmap.retired` 갈래가 답한다.)
     elif c in ("prompt-clear-queue", "pc-queue"):
         # 여기 오는 것은 **무인자**뿐이다 — 인자가 있으면 위 `cmdmap` 이 이미
         # 액션으로 옮겼다(쌓기·비우기). 무인자는 화면이라 표가 못 나른다.

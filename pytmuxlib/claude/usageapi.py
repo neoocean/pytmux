@@ -51,7 +51,7 @@ TIMEOUT = 6.0
 # 만료 직전 토큰은 안 쓴다(요청 도중 만료 → 401 로 물러섬만 늘린다).
 EXPIRY_SLACK_SEC = 30.0
 
-# API 창 이름 → 서버 `_usage` 키(`/usage` 스크랩과 같은 모양 — usagedb·동기화·팝업이 그대로 읽는다).
+# API 창 이름 → 서버 `_usage` 키(`/usage` 스크랩과 같은 모양 — 상태줄 한도 배지가 그대로 읽는다).
 WINDOWS = (("five_hour", "session"), ("seven_day", "week_all"),
            ("seven_day_sonnet", "week_sonnet"))
 

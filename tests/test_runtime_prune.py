@@ -71,7 +71,8 @@ def test_server_imports_are_not_pruned():
     br = _build_runtime()
     names = imported_top_names()
     # 양성 대조: 훑기가 실제로 무언가를 잡는다(빈 집합이면 아래 단언이 공허해진다).
-    for must in ("asyncio", "json", "sqlite3", "socket", "wcwidth"):
+    # (`sqlite3` 는 토큰 DB 와 함께 pytmux-885 에서 서버 import 에서 빠졌다 — 대조군을 `shlex` 로.)
+    for must in ("asyncio", "json", "shlex", "socket", "wcwidth"):
         assert must in names, f"AST 훑기가 {must} 를 못 잡았다 — 훑기가 고장났다"
     hit = pruned_imports(br.PRUNE_PREFIXES, names)
     assert not hit, "가지치기가 서버가 import 하는 모듈을 덜어낸다:\n  " + "\n  ".join(hit)

@@ -8660,20 +8660,7 @@ fn a_host_that_answered_but_held_some_back_still_says_so() {
     assert!(!notes.contains("boxC"), "멀쩡한 상류를 빠진 곳으로 적었다: {notes}");
 }
 
-// ── 스펙의 막대 (pytmux-371 ③) ────────────────────────────────────────────────────
-
-fn machines_spec() -> ServerMessage {
-    serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-token-machines", "kind": "table",
-        "title": "토큰 사용량 · 머신별", "hint": "↑↓ 이동 · Esc 닫기",
-        "rows": [
-            {"key": "이 머신", "label": "이 머신", "cols": ["1,200"], "bar": 1000},
-            {"key": "91ddca94", "label": "91ddca94", "cols": ["300"], "bar": 250},
-        ],
-        "text": "", "note": "", "selected": 0
-    }))
-    .unwrap()
-}
+// ── 정본 토큰 팝업의 판 (pytmux-371 · 그 칸들은 pytmux-885 에서 걷혔다) ─────────────
 
 /// 정본 토큰 팝업의 **글자 키**를 실은 스펙(pytmux-371 · 서버 `screenspec._hub_keys`).
 ///
@@ -8734,70 +8721,6 @@ fn limits_spec_with_deadline(until: i64) -> ServerMessage {
     .unwrap()
 }
 
-/// 고르개 줄 — 정본 `[한도]` 탭의 행0·행1(모델·컨텍스트).
-fn limits_spec_with_choosers() -> ServerMessage {
-    serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-usage-panel", "kind": "table",
-        "title": "Claude 사용 한도 (/usage)", "hint": "↑↓ · ↔ 값 · Enter 적용",
-        "rows": [
-            {"key": "mc:model", "label": "모델", "cols": ["opus-5"], "w": "choose"},
-            {"key": "mc:ctx", "label": "컨텍스트", "cols": ["기본"], "w": "choose"},
-            {"key": "세션", "label": "세션", "cols": ["42% 사용"], "bar": 420}
-        ],
-        "text": "", "note": "", "selected": 0,
-        "keys": {"enter": "apply", "left": "prev", "right": "next"}
-    }))
-    .unwrap()
-}
-
-#[test]
-fn a_chooser_row_draws_the_arrows_that_say_it_can_be_turned() {
-    // ☠ pytmux-130 — 정본 `[한도]` 탭의 맨 위 두 줄은 **모델·컨텍스트 고르개**다
-    //    (`←→` 로 값을 돌리고 `Enter` 로 적용). 그 줄을 여느 표 줄과 같이 그리면
-    //    「돌릴 수 있다」가 화면 어디에도 안 적히고, 키만 물리는 것은 pytmux-185 가
-    //    세는 갈림이다(있는 것과 같게 구는 것은 다른 질문이다).
-    //
-    //    ⛔ 화살표는 **우리가 그린다** — 서버가 `◀ 값 ▶` 글자를 실으면 다시 텍스트
-    //       기반 인터페이스가 된다(막대를 글자로 안 싣는 것과 같은 경계).
-    let painted = painted_after(vec![layout_one_pane(), limits_spec_with_choosers()], &[]);
-    assert!(
-        painted.iter().any(|t| t == "◀") && painted.iter().any(|t| t == "▶"),
-        "고르개 줄에 화살표가 안 그려진다: {painted:?}"
-    );
-    // 값 자체는 서버가 준 그대로 — 우리가 지어내지 않는다.
-    assert!(painted.iter().any(|t| t.contains("opus-5")), "{painted:?}");
-}
-
-#[test]
-fn a_plain_row_gets_no_chooser_arrows() {
-    // 대조군 — 힌트가 없는 줄에 화살표를 붙이면 그 화살표가 거짓말이다(눌러도 안 돈다).
-    let painted = painted_after(
-        vec![layout_one_pane(), limits_spec_with_deadline(0)],
-        &[],
-    );
-    assert!(
-        !painted.iter().any(|t| t == "◀" || t == "▶"),
-        "고르개가 아닌 줄에 화살표가 붙었다: {painted:?}"
-    );
-}
-
-#[test]
-fn turning_a_chooser_sends_the_key_of_that_row() {
-    // 정본은 `←→` 로 값을 돌린다. 그 뜻은 **서버가 정하고**(`prev`/`next`) 우리는 어느
-    // 줄에서 눌렀는지를 그 줄의 열쇠로 말한다 — 표를 두 벌로 안 적는 그 규약이다.
-    let sent = sent_after(
-        vec![layout_one_pane(), limits_spec_with_choosers()],
-        &[(Key::Right, Mods::NONE)],
-    );
-    let frames: Vec<serde_json::Value> = sent.iter().map(|o| o.to_frame()).collect();
-    let action = frames
-        .iter()
-        .find(|f| f["action"] == "plugin_action")
-        .unwrap_or_else(|| panic!("`→` 가 액션이 안 됐다: {frames:?}"));
-    assert_eq!(action["do"], "next", "{action:?}");
-    assert_eq!(action["input"], "mc:model", "{action:?}");
-}
-
 #[test]
 fn an_old_servers_reset_deadline_draws_no_countdown() {
     // pytmux-881(토큰 은퇴 B2): GUI 리셋 카운트다운을 걷었다. 정본은 `until` 을 더 싣지 않지만
@@ -8837,39 +8760,42 @@ fn the_clock_never_repaints_for_a_reset_deadline() {
     assert!(!view.tick_clock(), "리셋 시각 때문에 초마다 화면 전체를 다시 그린다");
 }
 
-#[test]
-fn a_row_with_a_ratio_is_drawn_as_a_bar_not_as_block_glyphs() {
-    // 정본은 같은 뜻을 `█` 글자로 그린다(격자라 그 길뿐이다). GUI 는 면으로 그린다 —
-    // 사용자 지시(«인터페이스는 gui 기반»)이고, 서버는 **비율만** 싣는다.
-    let fills = painted_fills(vec![layout_one_pane(), machines_spec()], &[]);
-    let bars = fills
-        .iter()
-        .filter(|(c, _, _)| *c == theme::INVERT_BG)
-        .count();
-    assert!(bars >= 2, "막대가 줄마다 안 그려졌다(면 {}): {fills:?}", bars);
-    // 그리고 글자로는 `█` 를 쓰지 않는다 — 그것을 쓰면 정본 그림을 흉내내는 것이다.
-    let painted = painted_after(vec![layout_one_pane(), machines_spec()], &[]);
-    assert!(
-        !painted.iter().any(|t| t.contains('█')),
-        "막대를 글자로 그렸다: {painted:?}"
-    );
+/// 옛 서버(혼합 버전)가 정본 토큰 팝업에만 싣던 줄 칸 셋 — 막대 비율(`bar`) · 고르개
+/// 힌트(`w`) · 칸마다의 뜻(`coltags`). pytmux-885(토큰 은퇴 B6)에서 그 칸을 그리던 자리를
+/// 걷었다.
+fn old_token_row_hints_spec() -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "plugin_screen", "id": "claude-usage-panel", "kind": "table",
+        "title": "t", "hint": "h",
+        "rows": [
+            {"key": "mc:model", "label": "모델", "cols": ["opus-5"], "w": "choose"},
+            {"key": "세션", "label": "세션", "cols": ["42% 사용", "94%"], "bar": 420,
+             "coltags": ["", "crit"]}
+        ],
+        "text": "", "note": "", "selected": 0
+    }))
+    .unwrap()
 }
 
 #[test]
-fn a_row_without_a_ratio_gets_no_bar() {
-    // ⛔ 대조군. 막대가 늘 그려지면 위 시험은 아무 일도 안 해도 통과한다 — 그리고 종전
-    //    화면(mdir·ncd 등)에 없던 막대가 생기는 것은 회귀다.
-    let plain: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "x", "kind": "table", "title": "t", "hint": "h",
-        "rows": [{"key": "a", "label": "a", "cols": ["1"]}], "text": "", "note": "",
-        "selected": 0
-    }))
-    .unwrap();
-    let fills = painted_fills(vec![layout_one_pane(), plain], &[]);
+fn an_old_servers_token_row_hints_draw_nothing_extra() {
+    // 막대 면·◀ ▶·칸 색이 하나라도 생기면 걷은 그림이 남은 것이다.
+    let fills = painted_fills(vec![layout_one_pane(), old_token_row_hints_spec()], &[]);
     assert!(
         !fills.iter().any(|(c, _, _)| *c == theme::INVERT_BG),
-        "비율이 없는 줄에 막대를 그렸다: {fills:?}"
+        "걷은 비율 막대를 그렸다: {fills:?}"
     );
+    let painted = painted_colors(vec![layout_one_pane(), old_token_row_hints_spec()], &[]);
+    assert!(
+        !painted.iter().any(|(t, _)| t == "◀" || t == "▶"),
+        "걷은 고르개 화살표를 그렸다: {painted:?}"
+    );
+    let of = |needle: &str| -> Vec<ColorU> {
+        painted.iter().filter(|(t, _)| t == needle).map(|(_, c)| *c).collect()
+    };
+    assert_eq!(of("94%"), vec![palette::DIM], "걷은 칸 색(`coltags`)을 칠했다: {painted:?}");
+    // 대조군 — 판 자체는 그대로 뜬다(아무것도 안 그려서 지나가는 것을 막는다).
+    assert_eq!(of("opus-5"), vec![palette::DIM], "판의 칸이 안 그려졌다: {painted:?}");
 }
 
 /// 정본 토큰 팝업의 `[기간]` 탭이 내려오는 모양 — **계층 트리를 실은 `table`**.
@@ -8956,50 +8882,10 @@ fn a_leaf_row_in_a_table_gets_no_arrow_that_would_lie() {
     );
 }
 
-/// 정본 `[기간]` 탭의 시각 행 — 토큰 칸 + 비율 칸 둘, 그리고 **칸마다의 뜻**.
-///
-/// 서버(`screenspec._limit_cols`)는 `cols` 와 같은 차례로 `coltags` 를 싣는다. 첫 칸
-/// (토큰)은 뜻이 없어 빈 이름이다 — 정본도 그 칸은 한 색이다.
-fn period_pct_spec() -> ServerMessage {
-    serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-token-period", "kind": "table",
-        "title": "토큰 사용량(추정) · 기간별", "hint": "↑↓ 이동 · Esc 닫기",
-        "rows": [
-            {"key": "", "label": "09시", "cols": ["39", "9%", "22%"], "depth": 2,
-             "expand": "", "coltags": ["", "ok", "ok"]},
-            {"key": "", "label": "10시", "cols": ["40", "63%", "22%"], "depth": 2,
-             "expand": "", "coltags": ["", "warn", "ok"]},
-            {"key": "", "label": "11시", "cols": ["41", "94%", "100%"], "depth": 2,
-             "expand": "", "coltags": ["", "crit", "crit"]},
-        ],
-        "text": "", "note": "", "selected": 0
-    }))
-    .unwrap()
-}
-
-#[test]
-fn a_columns_meaning_paints_that_column_and_only_that_column() {
-    // ★ pytmux-419 ⑥ — 정본은 `5h%`·`1w%` 를 비율에 따라 초록·노랑·빨강으로 칠한다.
-    //   ☠ **줄 태그(`tag`)로는 못 말하는 갈림이다**: 같은 줄 안에서 `Tokens` 칸은 한
-    //     색이고 뒤 두 칸만 갈린다. 그래서 서버가 칸마다 이름을 싣고(`coltags`) 여기서
-    //     등급으로 푼다(`proto::celltag`).
-    //   ⛔ 눈금(≥50·≥80)은 여기 없다 — 정본 `usagehead.pct_level` 한 벌이다.
-    let painted = painted_colors(vec![layout_one_pane(), period_pct_spec()], &[]);
-    let of = |needle: &str| -> Vec<ColorU> {
-        painted.iter().filter(|(t, _)| t == needle).map(|(_, c)| *c).collect()
-    };
-    assert_eq!(of("9%"), vec![theme::OK], "여유로운 비율이 초록이 아니다: {painted:?}");
-    assert_eq!(of("63%"), vec![theme::WARN], "주의 비율이 노랑이 아니다: {painted:?}");
-    assert_eq!(of("94%"), vec![theme::ERROR], "위험 비율이 빨강이 아니다: {painted:?}");
-    // ★ **그 칸만** 이다 — 토큰 칸까지 물들면 「이 줄이 위험하다」로 읽혀 뜻이 넓어진다.
-    assert_eq!(of("41"), vec![palette::DIM], "뜻이 없는 칸까지 칠했다: {painted:?}");
-}
-
 #[test]
 fn a_column_without_a_meaning_stays_the_plain_colour() {
-    // ⛔ 대조군 — 뜻을 안 실은 표(mdir·세션 목록 …)는 종전 그대로다. 이것이 없으면
-    //    위 시험은 «칸을 늘 초록으로 칠하는» 판에도 통과한다(그때 `9%` 는 맞고 나머지
-    //    둘만 틀리는데, 셋을 다 재는 지금도 그 함정은 값 하나로 좁혀지지 않는다).
+    // 표의 칸은 흐리게 그린다(mdir·세션 목록 …). 비율처럼 보이는 글자라고 색을 짐작해
+    // 칠하지 않는다 — 칸마다의 뜻(`coltags`)은 pytmux-885 에서 걷었다.
     let plain: ServerMessage = serde_json::from_value(serde_json::json!({
         "t": "plugin_screen", "id": "x", "kind": "table", "title": "t", "hint": "h",
         "rows": [{"key": "a", "label": "row", "cols": ["9%", "63%", "94%"],
@@ -10394,95 +10280,33 @@ fn reopening_debug_stats_forgets_the_old_reply() {
     assert!(view.server_stats.is_none(), "다시 열었는데 옛 회신이 남아 있다");
 }
 
-/// pytmux-130 ⑴ — 탭 띠가 실린 목록 판. 자료 둘 + 꼬리의 잇는 줄 둘(서버 `_hub_rows`).
-fn tabbed_spec() -> ServerMessage {
-    serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-token-period", "kind": "list", "title": "기간별",
+/// pytmux-638 ③ — 위에 쌓인 판을 `Esc` 로 걷으면 **연 판·그 커서**로 돌아오고, 한 번 더 `Esc`
+/// 면 닫힌다. 커서는 키를 먹는 순간 아래 판에 적혀야 한다(`hold_plugin_selection`).
+/// (종전 예였던 토큰 팝업의 탭 띠 판은 pytmux-885 · 토큰 은퇴 B6 에서 걷혔다.)
+#[test]
+fn a_stacked_panel_closes_back_onto_the_panel_it_was_opened_from() {
+    let (mut view, tx, _sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    let list: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "plugin_screen", "id": "p4-changes", "kind": "list", "title": "변경 목록",
         "hint": "Esc 닫기", "keys": {"enter": "apply"},
         "rows": [
-            {"key": "2026-09", "label": "9월 자료", "cols": [], "depth": 0, "expand": ""},
-            {"key": "2026-08", "label": "8월 자료", "cols": [], "depth": 0, "expand": ""},
-            {"key": "goto:sessions", "label": "세션별 →", "cols": [], "depth": 0, "expand": ""},
-            {"key": "goto:settings", "label": "시나리오 설정 →", "cols": [], "depth": 0, "expand": ""}
-        ],
-        "tabs": [
-            {"key": "goto:period", "label": "기간", "active": true, "action": false},
-            {"key": "goto:sessions", "label": "세션", "active": false, "action": false},
-            {"key": "goto:settings", "label": "시나리오", "active": false, "action": true}
+            {"key": "1", "label": "하나", "cols": []},
+            {"key": "2", "label": "둘", "cols": []},
+            {"key": "3", "label": "셋", "cols": []}
         ],
         "text": "", "note": ""
     }))
-    .unwrap()
-}
-
-#[test]
-fn a_tabbed_panel_draws_the_strip_and_hides_the_trailing_link_rows() {
-    // 정본 토큰 팝업의 탭 띠(`#tktabs`)가 우리 판 위에 선다. 같은 뜻인 꼬리의 잇는 줄은
-    // 안 그린다 — 둘 다 보이면 어느 쪽을 눌러야 하나가 된다.
-    let painted = painted_after(vec![layout_one_pane(), tabbed_spec()], &[]);
-    for label in ["기간", "세션", "시나리오"] {
-        assert!(painted.iter().any(|t| t == label), "띠에 {label} 이 없다: {painted:?}");
-    }
-    assert!(painted.iter().any(|t| t == "9월 자료"), "자료 줄이 사라졌다: {painted:?}");
-    assert!(
-        !painted.iter().any(|t| t.contains("세션별 →") || t.contains("시나리오 설정 →")),
-        "띠가 있는데 잇는 줄도 그렸다: {painted:?}"
-    );
-}
-
-#[test]
-fn a_panel_without_tabs_still_draws_its_link_rows() {
-    // 점진 채택 — 띠를 안 싣는 판(구서버 · 다른 플러그인)은 종전처럼 잇는 줄이 길이다.
-    let mut spec = tabbed_spec();
-    if let ServerMessage::PluginScreen(ref mut s) = spec {
-        s.tabs.clear();
-    }
-    let painted = painted_after(vec![layout_one_pane(), spec], &[]);
-    assert!(painted.iter().any(|t| t == "세션별 →"), "잇는 줄이 사라졌다: {painted:?}");
-}
-
-#[test]
-fn clicking_a_tab_chooses_its_link_row() {
-    // 탭은 잇는 줄의 다른 얼굴이다 — 누르면 그 줄을 고른 것과 **같은 명령**이 나간다.
-    let (mut view, tx, sent) = harness();
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-    tx.send(LinkEvent::Message(Box::new(tabbed_spec()))).unwrap();
-    view.pump_headless();
-    assert!(view.spec_tab_clicked(1), "탭을 눌렀는데 아무 일도 안 났다");
-    view.pump_headless();
-    let out = sent.lock().unwrap().clone();
-    assert!(
-        out.iter().any(|o| matches!(o, Outgoing::Command(Command::PluginAction { act, input, .. })
-            if act == "apply" && input.as_deref() == Some("goto:sessions"))),
-        "세션 탭이 잇는 줄을 안 골랐다: {out:?}"
-    );
-    // 활성 탭(자기 자신)은 잇는 줄이 없다 — 아무 일도 안 난다(정본도 그렇다).
-    assert!(!view.spec_tab_clicked(0));
-}
-
-/// pytmux-638 ③ — 정본 토큰 팝업에서 `s` 는 시나리오 판을 **위에 쌓고**(`push_screen`), 그 판을
-/// `Esc` 로 닫으면 **연 탭·그 커서**로 돌아오고, 한 번 더 `Esc` 면 팝업이 닫힌다. 탭 이동은 쌓지
-/// 않는다(한 화면의 탭이다). 종전에는 탭을 옮길 때마다 판이 쌓여 `Esc` 가 직전 탭으로 물러났다.
-#[test]
-fn the_scenario_panel_closes_back_onto_the_tab_it_was_opened_from() {
-    let (mut view, tx, _sent) = harness();
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-    tx.send(LinkEvent::Message(Box::new(tabbed_spec()))).unwrap();
-    view.pump_headless();
-    // 세션 탭으로(서버 회신 = 띠를 든 다른 판).
-    let mut sessions = tabbed_spec();
-    if let ServerMessage::PluginScreen(ref mut s) = sessions {
-        s.id = "claude-token-sessions".into();
-        s.title = "세션별".into();
-    }
-    tx.send(LinkEvent::Message(Box::new(sessions))).unwrap();
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(list))).unwrap();
     view.pump_headless();
     view.handle_key(Key::Down, Mods::NONE);
     assert_eq!(view.screens.selected(), 1);
-    // `s` 가 부른 시나리오 판(띠 없음) — 위에 쌓인다. 그 안에서 커서를 옮겨 둔다.
+    // 위에 판을 쌓는 키(종전 시험의 `s` 와 같은 자리 — 표에 없는 글자라 core 를 지난다).
+    // 그 판이 온다 — 그 안에서 커서를 옮겨 둔다.
     view.handle_key(Key::Char('s'), Mods::NONE);
-    let settings: ServerMessage = serde_json::from_value(serde_json::json!({
-        "t": "plugin_screen", "id": "claude-settings", "kind": "form", "title": "시나리오",
+    let detail: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "plugin_screen", "id": "p4-describe", "kind": "form", "title": "상세",
         "hint": "Esc 닫기", "keys": {"enter": "toggle"},
         "rows": [
             {"key": "a", "label": "하나", "cols": ["●"]},
@@ -10492,40 +10316,23 @@ fn the_scenario_panel_closes_back_onto_the_tab_it_was_opened_from() {
         "text": "", "note": ""
     }))
     .unwrap();
-    tx.send(LinkEvent::Message(Box::new(settings))).unwrap();
+    tx.send(LinkEvent::Message(Box::new(detail))).unwrap();
     view.pump_headless();
-    assert_eq!(view.state.plugin_screen().map(|s| s.id.as_str()), Some("claude-settings"));
+    assert_eq!(view.state.plugin_screen().map(|s| s.id.as_str()), Some("p4-describe"));
     view.handle_key(Key::Down, Mods::NONE);
     view.handle_key(Key::Down, Mods::NONE);
-    // 첫 Esc — 시나리오 판만 걷히고 **세션 탭**(연 자리)이 그 커서로 돌아온다.
+    // 첫 Esc — 위 판만 걷히고 아래 판이 그 커서로 돌아온다.
     view.handle_key(Key::Escape, Mods::NONE);
     assert_eq!(
         view.state.plugin_screen().map(|s| s.id.as_str()),
-        Some("claude-token-sessions"),
-        "시나리오 판을 닫았는데 연 탭으로 안 돌아왔다"
+        Some("p4-changes"),
+        "위 판을 닫았는데 연 판으로 안 돌아왔다"
     );
-    assert_eq!(view.screens.top(), Some(Screen::SpecView), "팝업이 통째로 닫혔다");
+    assert_eq!(view.screens.top(), Some(Screen::SpecView), "판이 통째로 닫혔다");
     assert_eq!(view.screens.selected(), 1, "아래 판의 커서가 걷힌 판의 것으로 덮였다");
-    // 둘째 Esc — 팝업이 닫힌다(기간 탭으로 물러나지 않는다).
+    // 둘째 Esc — 닫힌다.
     view.handle_key(Key::Escape, Mods::NONE);
-    assert_ne!(view.screens.top(), Some(Screen::SpecView), "탭이 쌓여 Esc 가 직전 탭으로 물러났다");
-}
-
-#[test]
-fn end_then_enter_on_a_tabbed_panel_picks_the_last_visible_row_not_a_hidden_link() {
-    // 안 그리는 줄에 커서가 서면 `End`·`Enter` 가 보이지 않는 줄을 고른다 — 그 자리를 막는다.
-    let out = sent_after(
-        vec![layout_one_pane(), tabbed_spec()],
-        &[(Key::End, Mods::NONE), (Key::Enter, Mods::NONE)],
-    );
-    let picked: Vec<_> = out
-        .iter()
-        .filter_map(|o| match o {
-            Outgoing::Command(Command::PluginAction { input, .. }) => input.clone(),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(picked, vec!["2026-08".to_owned()], "{out:?}");
+    assert_ne!(view.screens.top(), Some(Screen::SpecView), "판이 하나 더 남았다");
 }
 
 #[test]
@@ -16467,21 +16274,17 @@ fn the_duplicate_line_oracle_actually_sees_the_kind_arms() {
     assert!(panel > 500, "`\"panel\"` 갈래의 몸통이 {panel}자다 — 자르기가 깨졌다");
 }
 
-// ── 탭 가족 판의 **높이**는 탭을 바꿔도 안 변한다 · pytmux-518 ───────────────────
+// ── 띠 없는 판의 **높이**는 줄 수를 따른다 · pytmux-518 ─────────────────────────────
 //
-// 제보(2026-09-26 · 첨부 셋): 토큰 판의 한도(줄 6)·세션(줄 3)·머신(줄 2)을 오갈 때마다
-// 판 아래 모서리가 움직였다. 폭은 `PanelBox` 가 못박아 같았고 세로만 내용을 탔다 —
-// 목록·표 갈래가 줄 수만큼만 그렸기 때문이다(글 갈래만 `pad_rows` 를 지났다).
+// 토큰 팝업의 탭 가족 판(줄 수와 무관하게 예산 높이 — `pad_family_rows`)은 pytmux-885 ·
+// 토큰 은퇴 B6 에서 걷혔다. 남는 판(mdir·ncd·p4changes)은 종전대로 내용만큼이다.
 //
 // 재는 것은 **판이 실제로 칠한 면**의 세로다(pytmux-373 의 오라클과 같은 자 —
 // 줄 수만 세면 「줄 수는 같은데 픽셀이 다르다」를 통과시킨다). 가로는 시험 글꼴이 0폭이라
 // 못 잰다(`painted_boxes` 머리말).
 
-/// 가족 판 한 장 — `tabs` 가 있으면 가족이고, 없으면 종전 목록 판(대조군)이다.
-///
-/// (종전에는 한 줄에 15px 카운트다운을 실어 「줄 수는 같은데 픽셀이 다르다」를 만들었다 —
-///  그 카운트다운은 pytmux-881 에서 걷혔다.)
-fn family_spec(kind: &str, rows: usize, tabs: bool) -> ServerMessage {
+/// 목록 판 한 장 — 줄 `rows` 개 + 꼬리의 잇는 줄 둘.
+fn family_spec(kind: &str, rows: usize) -> ServerMessage {
     let mut data: Vec<serde_json::Value> = (0..rows)
         .map(|i| {
             serde_json::json!({
@@ -16492,18 +16295,9 @@ fn family_spec(kind: &str, rows: usize, tabs: bool) -> ServerMessage {
         .collect();
     data.push(serde_json::json!({"key": "goto:sessions", "label": "세션별 →", "cols": [], "depth": 0, "expand": ""}));
     data.push(serde_json::json!({"key": "goto:settings", "label": "시나리오 설정 →", "cols": [], "depth": 0, "expand": ""}));
-    let strip = if tabs {
-        serde_json::json!([
-            {"key": "goto:period", "label": "기간", "active": true, "action": false},
-            {"key": "goto:sessions", "label": "세션", "active": false, "action": false},
-            {"key": "goto:settings", "label": "시나리오", "active": false, "action": true}
-        ])
-    } else {
-        serde_json::json!([])
-    };
     serde_json::from_value(serde_json::json!({
         "t": "plugin_screen", "id": "claude-token-period", "kind": kind, "title": "기간별",
-        "hint": "Esc 닫기", "keys": {"enter": "apply"}, "rows": data, "tabs": strip,
+        "hint": "Esc 닫기", "keys": {"enter": "apply"}, "rows": data,
         "text": "", "note": ""
     }))
     .unwrap()
@@ -16529,95 +16323,15 @@ fn plugin_panel_height(spec: ServerMessage) -> f32 {
 }
 
 #[test]
-fn a_tabbed_family_panel_keeps_its_height_whatever_the_tab() {
-    // 같은 창에서 줄 6(카운트다운 한 줄 포함)과 줄 2 — 가족이면 판 높이가 같아야 한다.
-    for kind in ["list", "table"] {
-        let tall = plugin_panel_height(family_spec(kind, 6, true));
-        let short = plugin_panel_height(family_spec(kind, 2, true));
-        assert!(tall > 0., "{kind}: 판이 안 떴다");
-        assert!(
-            (tall - short).abs() < 0.5,
-            "{kind}: 탭을 바꿨더니 판 높이가 {tall} → {short} 로 움직였다 — 가족 판은 예산까지 \
-             채우고(`pad_family_rows`) 줄마다 같은 높이라야 한다(`family_row`)"
-        );
-    }
-}
-
-#[test]
 fn a_panel_without_tabs_still_follows_its_row_count() {
-    // 대조군 — 띠가 없는 목록 판(mdir·ncd·p4changes)은 종전대로 내용만큼이다. 이 단언이
-    // 없으면 위 시험은 「모든 판이 늘 예산 높이」로도 통과하고, 그러면 그 판들의 모양이
-    // 조용히 바뀐 것을 아무도 안 본다.
-    let tall = plugin_panel_height(family_spec("list", 6, false));
-    let short = plugin_panel_height(family_spec("list", 2, false));
+    // 목록 판(mdir·ncd·p4changes)은 내용만큼이다 — 걷은 가족 판의 예산 채움이 남아 있으면
+    // 그 판들의 모양이 조용히 바뀐다.
+    let tall = plugin_panel_height(family_spec("list", 6));
+    let short = plugin_panel_height(family_spec("list", 2));
     assert!(
         tall > short + 0.5,
         "띠 없는 목록 판까지 예산 높이가 됐다 — 가족이 아닌 판은 종전대로 줄 수를 따라야 한다 \
          (줄 6: {tall} · 줄 2: {short})"
-    );
-}
-
-// ── 탭 띠의 **탭 순환** · pytmux-516 ─────────────────────────────────────────────
-//
-// 제보: *"이 화면에서 다른 탭으로 넘어갈 수 없습니다 — 마우스 클릭 또는 좌우 방향키로"*.
-// 키 쪽: `Tab`/`Shift+Tab` 은 늘, `←`/`→` 는 그 줄에 다른 뜻이 없을 때 이웃 탭이다
-// (core 가 `TabCycle` 로 말하고 어느 탭이 이웃인지는 스펙이 안다 — `tab_neighbor`).
-// 정본 `TokenLogScreen.on_key` 에 같은 규칙이 같은 CL 로 섰다.
-
-#[test]
-fn tab_and_arrows_move_to_the_neighbour_tab_of_a_tabbed_panel() {
-    let (mut view, tx, sent) = harness();
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-    tx.send(LinkEvent::Message(Box::new(tabbed_spec()))).unwrap();
-    view.pump_headless();
-    let goes_to = |out: &[Outgoing], key: &str| {
-        out.iter().any(|o| matches!(o, Outgoing::Command(Command::PluginAction { act, input, .. })
-            if act == "apply" && input.as_deref() == Some(key)))
-    };
-    // `Tab` — 기간(활성) 의 다음은 세션.
-    view.handle_key(Key::Tab, Mods::NONE);
-    view.pump_headless();
-    let out = sent.lock().unwrap().clone();
-    assert!(goes_to(&out, "goto:sessions"), "Tab 이 다음 탭(세션)으로 안 갔다: {out:?}");
-    assert_eq!(view.screens.top(), Some(Screen::SpecView), "순환이 판을 닫았다");
-    // `←` — 앞 탭. 뷰 탭이 둘뿐이라 감겨서 다시 세션이고, **액션 탭(시나리오)은 건너뛴다**.
-    sent.lock().unwrap().clear();
-    view.handle_key(Key::Left, Mods::NONE);
-    view.pump_headless();
-    let out = sent.lock().unwrap().clone();
-    assert!(goes_to(&out, "goto:sessions"), "← 가 앞 탭으로 안 갔다(감기): {out:?}");
-    assert!(!goes_to(&out, "goto:settings"), "액션 탭(시나리오)으로 순환했다: {out:?}");
-    // `→` 도 같다 — 종전에는 `press_list` 가 삼켜 아무 일도 안 났다(제보의 그 증상).
-    sent.lock().unwrap().clear();
-    view.handle_key(Key::Right, Mods::NONE);
-    view.pump_headless();
-    let out = sent.lock().unwrap().clone();
-    assert!(goes_to(&out, "goto:sessions"), "→ 가 다음 탭으로 안 갔다: {out:?}");
-}
-
-#[test]
-fn a_spec_bound_arrow_still_goes_to_the_plugin_not_the_tab_strip() {
-    // 기간 트리의 `→` 는 **펼침**이다(스펙 `keys`) — 띠가 있어도 그 뜻이 먼저다. 그 키를
-    // 순환으로 뺏으면 pytmux-185 가 세는 갈림이다(정본은 트리에서 → 로 편다).
-    let (mut view, tx, sent) = harness();
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-    let mut spec = tabbed_spec();
-    if let ServerMessage::PluginScreen(ref mut s) = spec {
-        s.keys.insert("right".into(), "expand".into());
-    }
-    tx.send(LinkEvent::Message(Box::new(spec))).unwrap();
-    view.pump_headless();
-    view.handle_key(Key::Right, Mods::NONE);
-    view.pump_headless();
-    let out = sent.lock().unwrap().clone();
-    assert!(
-        out.iter().any(|o| matches!(o, Outgoing::Command(Command::PluginAction { act, .. }) if act == "expand")),
-        "스펙이 묶은 → 가 플러그인으로 안 갔다: {out:?}"
-    );
-    assert!(
-        !out.iter().any(|o| matches!(o, Outgoing::Command(Command::PluginAction { input, .. })
-            if input.as_deref() == Some("goto:sessions"))),
-        "스펙이 묶은 → 를 탭 순환이 가로챘다: {out:?}"
     );
 }
 

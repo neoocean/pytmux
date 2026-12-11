@@ -1655,17 +1655,22 @@ class ServerRemoteMixin:
         "auto_rename", "border_status", "monitor_activity", "monitor_bell",
         "disabled_plugins",
         # 플러그인 동적 헤더(claude-code·rec·prompt-history)
-        "panes_claude", "claude_active", "claude_usage", "claude_tokens",
+        "panes_claude", "claude_active", "claude_usage",
         "claude_model", "claude_account", "claude_account_full", "claude_pending",
         "claude_auto_mode", "claude_auto_yes",
         "claude_auto_redraw", "claude_resume_verify",
         "claude_warn", "claude_warn_kind",
         "claude_warn_n", "autoresume", "usage_limits",
-        "usage_age_sec", "tok5h_pct", "tok7d_pct", "week_sonnet_pct", "xc_totals",
+        "usage_age_sec", "tok5h_pct", "tok7d_pct", "week_sonnet_pct",
         "capture", "capture_path", "capture_size", "ph_panes", "ph_max_lines",
         "prompt_clear", "prompt_clear_queue",
     })
     _MAX_UNKNOWN_STATUS_KEYS = 16          # 미지 키 예산(정상은 0 — 순수 방어 여유)
+    # 은퇴한 칸 — 옛 상류가 아직 실어 보내도 **누적하지 않고 버린다**(미지 키 예산도 안 쓴다).
+    # pytmux-885(토큰 은퇴 B6): 토큰 수 `claude_tokens` · 트랜스크립트 누계 `xc_totals` ·
+    # 토큰 진단 로그 토글 `token_debug`. 다운스트림 클라에 다시 흘리지 않으니 새 판의 화면에서는
+    # 그 값이 어디에도 안 나온다.
+    _RETIRED_STATUS_KEYS = frozenset({"claude_tokens", "xc_totals", "token_debug"})
 
     @staticmethod
     def _absorb_upstream_view_lacks(link: RemoteLink, msg: dict) -> None:
@@ -1701,6 +1706,8 @@ class ServerRemoteMixin:
         unknown = sum(1 for k in link.last_status
                       if k not in self._KNOWN_STATUS_KEYS)
         for k, v in msg.items():
+            if k in self._RETIRED_STATUS_KEYS:
+                continue
             if k in self._KNOWN_STATUS_KEYS or k in link.last_status:
                 link.last_status[k] = v
             elif unknown < self._MAX_UNKNOWN_STATUS_KEYS:

@@ -127,7 +127,7 @@ async def test_startup_removes_the_bridge_leftovers_and_keeps_user_files():
         class _Srv:
             _cc_dir_path = cc
 
-            def _init_token_state(self):
+            def _init_claude_state(self):   # (종전 이름 `_init_token_state` — pytmux-885)
                 pass
         CC.server_init(_Srv())
         for gone in ("bin/claude", "bin", "sl", "titled", "settings.json", "namesync.json"):

@@ -26,11 +26,10 @@
 
 언어 중립 스펙 `pytmuxlib/spec/row_tags.json` 의 `tags` **만** 읽는다 — 정본 소스를
 정규식으로 걷지도, import 하지도 않는다. 정본(`mdir/screen.py` 의 `_TAG_STYLES`·
-`_EXT_COLORS`·`_ARC_COLOR` · `ncd/screen.py` 의 `_CWD` · `claude/screens.py` 의
-`_ACTIVE_SESSION_COLOR`)이 같은 파일을 읽어 색을 만든다. 정본이 명세와 갈리지 않는지는
-`tests/test_spec_tables.py::test_row_tags_canon_equals_spec` 가 정본의 Style 을 직접 풀어
-잰다(종전 정규식이 잡던 «표가 옮겨졌다» 도 거기서 운다). Rich 색 이름(`orange1`)은 명세가
-hex 와 함께 들고, 그 둘이 같은지도 그 시험이 잰다 — 그래서 이 생성기는 rich 도 안 문다.
+`_EXT_COLORS`·`_ARC_COLOR` · `ncd/screen.py` 의 `_CWD`)이 같은 파일을 읽어 색을 만든다.
+정본이 명세와 갈리지 않는지는 `tests/test_spec_tables.py::test_row_tags_canon_equals_spec` 가
+정본의 Style 을 직접 풀어 잰다(종전 정규식이 잡던 «표가 옮겨졌다» 도 거기서 운다). (토큰
+팝업의 «활성 세션» 색 `active` 와 그 Rich 색 이름은 pytmux-885 에서 걷었다.)
 
 **뽑힌 것이 10 미만이면 실패로 떨어뜨린다** — 빈 결과를 통과로 두면 안 우는 게이트가 된다
 (`check_licenses.sh` 가 한 번 밟은 자리).

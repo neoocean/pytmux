@@ -7192,11 +7192,14 @@ async def test_popup_dims_and_substitutes_emoji():
 async def test_status_session_ctx_and_5h():
     # 좌하단(사용자 요청 2026-06-11): 하이라이트 패널 계정 기준 ①현재 패널 세션의
     # 컨텍스트 비율% ②5h 리밋 사용률%(2026-06-12 잔여→사용 통일). 토큰 수치(~Σ)는 직접 표시하지
-    # 않는다(기록은 서버측 _log_tokens 가 유지). claude_tokens 는 받아도 표시 안 함.
+    # 않는다. (토큰 수 칸 `claude_tokens` 와 서버측 토큰 기록은 pytmux-885 에서 걷었다 — 옛
+    # 서버가 그 칸을 실어 보내도 흡수하지 않는다.)
     async def body(app, pilot, srv):
+        app.status.update_status({"claude_tokens": 45200, "xc_totals": {"full": 1}})   # 옛 서버
         app.status.claude_active = True
         app.status.claude_usage = "ctx 42%"
-        app.status.claude_tokens = 45200          # 받지만 표시 안 함
+        assert not hasattr(app.status, "claude_tokens")
+        assert not hasattr(app.status, "xc_totals")
         txt = "".join(s.text for s in app.status.render_line(0))
         assert "ctx 42%" in txt, repr(txt)
         # 토큰 수치/누계 기호는 표시되지 않는다
@@ -7248,7 +7251,6 @@ async def test_status_tokens_hidden_when_not_claude():
         # 값은 채워 두되 활성 패널은 Claude 가 아님.
         app.status.claude_active = False
         app.status.claude_usage = "ctx 42%"
-        app.status.claude_tokens = 45200
         app.status.claude_account = "alice"
         txt = "".join(s.text for s in app.status.render_line(0))
         assert "ctx 42%" not in txt and "Σ" not in txt, repr(txt)
@@ -7264,22 +7266,19 @@ async def test_status_tokens_hidden_when_not_claude():
 
 
 async def test_status_tokens_persist_when_empty():
-    """§10 지속표시: usage/tokens/account 가 비어 온 status 프레임에서도 마지막
+    """§10 지속표시: usage/account 가 비어 온 status 프레임에서도 마지막
     비어있지 않은 값을 유지한다(활성 패널이 Claude 가 아니거나 한 프레임 파싱
-    실패해도 표시가 사라지지 않음). 새 비-0 값이 오면 갱신된다."""
+    실패해도 표시가 사라지지 않음). 새 비-0 값이 오면 갱신된다. (토큰 수 `claude_tokens` 는
+    pytmux-885 에서 걷었다.)"""
     async def body(app, pilot, srv):
         app.status.update_status({"claude_usage": "ctx 42%",
-                                  "claude_tokens": 45200,
                                   "claude_account": "alice"})
-        assert app.status.claude_tokens == 45200
         # 빈 프레임 → 유지
         app.status.update_status({})
-        assert app.status.claude_tokens == 45200
         assert app.status.claude_usage == "ctx 42%"
         assert app.status.claude_account == "alice"
         # 새 비-0 값 → 갱신
-        app.status.update_status({"claude_tokens": 99000, "claude_account": "bob"})
-        assert app.status.claude_tokens == 99000
+        app.status.update_status({"claude_account": "bob"})
         assert app.status.claude_account == "bob"
     await _with_app(body)
 
@@ -7911,14 +7910,17 @@ async def test_status_retains_static_opts_when_omitted_c4():
     권위값을 유지한다(update_status 의 msg.get(k, self.k) 보존). 설정 팝업이 낡은
     값을 그리지 않게 하는 핵심 불변식."""
     async def body(app, pilot, srv):
-        # (종전 예 `claude_long_turn_sec`·`claude_repeat_alert` 는 pytmux-882 에서 걷었다 —
-        #  남은 정적 옵션 `token_debug` 로 잰다.)
+        # (종전 예 `claude_long_turn_sec`·`claude_repeat_alert` 는 pytmux-882, `token_debug` 는
+        #  pytmux-885 에서 걷었다 — 같은 보존 규칙을 따르는 설정 값 `claude_auto_yes` 로 잰다.)
         st = app.status
-        st.update_status({"t": "status", "token_debug": True})
-        assert st.token_debug is True
-        # 정적 옵션 키가 빠진 주기 status → 직전 값 그대로 유지
+        st.update_status({"t": "status", "claude_auto_yes": True})
+        assert st.claude_auto_yes is True
+        # 키가 빠진 주기 status → 직전 값 그대로 유지
         st.update_status({"t": "status"})
-        assert st.token_debug is True, "토큰 진단 로그 값 유실"
+        assert st.claude_auto_yes is True, "설정 값 유실"
+        # 옛 서버의 걷은 칸은 흡수하지 않는다(pytmux-885).
+        st.update_status({"t": "status", "token_debug": True})
+        assert not hasattr(st, "token_debug")
     await _with_app(body)
 
 

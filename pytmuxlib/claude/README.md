@@ -18,11 +18,10 @@ pytmux 안에서 돌아가는 [Claude Code](https://claude.com/claude-code) 세�
 | 명령 | 별칭 | 설명 |
 |---|---|---|
 | `claude-usage` | `usage` | OAuth 사용량 API 를 지금 다시 불러 상태줄 한도 배지 갱신 |
-| `token-account <이름>` | | 활성 패널 계정 수동 지정(빈값=자동) |
 
 **토글 명령**(`on`/`off`/무=토글): `claude-auto-yes`(기본 off) · `claude-auto-redraw off|idle|corruption`(기본 off) · `prompt-clear`(활성 패널). 셋 다 `:settings` 의 Claude 줄에도 있다.
 
-**영속 옵션**(서버 `opts.json` 의 `plugin_opts` 아래 — 키 이름은 구판 호환을 위해 남긴 옛 이름이다): `claude_auto_yes`(기본 False) · `token_debug`(기본 False) · `claude_auto_redraw`(기본 off — §10-I 화면 깨짐 완화: claude 패널 busy→idle 완료 경계마다 전체 재출력 1회). 옛 `claude_auto_retry`·`auto_token_on_exit`·`claude_long_turn_sec`·`claude_repeat_alert` 는 읽고 버린다(다음 저장에서 사라진다).
+**영속 옵션**(서버 `opts.json` 의 `plugin_opts` 아래 — 키 이름은 구판 호환을 위해 남긴 옛 이름이다): `claude_auto_yes`(기본 False) · `claude_auto_redraw`(기본 off — §10-I 화면 깨짐 완화: claude 패널 busy→idle 완료 경계마다 전체 재출력 1회). 옛 `claude_auto_retry`·`auto_token_on_exit`·`claude_long_turn_sec`·`claude_repeat_alert`·`token_debug` 는 읽고 버린다(다음 저장에서 사라진다).
 
 ## 상태줄·마우스
 

@@ -742,9 +742,6 @@ pub struct SessionView {
     /// 실패한 붙여넣기(원격 전송 실패)의 **경고 문구는 그대로다** — 이 그림은 겹쳐 뜨는
     /// 것이지 알림 자리를 밀어내지 않는다.
     pasted_thumb: Option<PastedThumb>,
-    /// 스펙 판의 **탭 띠** 칸들의 마우스 상태(pytmux-130 ⑴) — 줄 풀(`panel_click_states`)
-    /// 과 번호가 겹치면 안 되므로 따로 든다.
-    spec_tab_click_states: std::cell::RefCell<Vec<MouseStateHandle>>,
     /// 드래그 중인 탭(리스트 위치) — 판정은 core `drag_drop`(G9w · TUI 와 한 벌).
     tab_drag: Option<usize>,
     preview_hover: Option<(i64, Instant)>,
@@ -1439,7 +1436,6 @@ impl SessionView {
             chrome: Default::default(),
             chrome_click_states: Default::default(),
             pasted_thumb: None,
-            spec_tab_click_states: Default::default(),
             panel_click_states: Default::default(),
             menu_page_rows: Default::default(),
             titlebar_click_states: Default::default(),
@@ -2333,9 +2329,6 @@ impl SessionView {
         if self.screens.top() == Some(Screen::SpecView) {
             let (per_col, cols) = self.panel_grid();
             self.screens.set_spec_grid(per_col, cols);
-            // 띠의 뷰 탭 수도 같은 때 넣는다(pytmux-516) — 뜻은 core 가, 띠는 스펙이.
-            let tabs = self.state.plugin_screen().map_or(0, |s| s.cyclable_tabs());
-            self.screens.set_spec_tabs(tabs);
             // 이 키가 위에 판을 쌓을 수 있다(`s` → 시나리오) — 지금 커서를 이 판에 적어 둬야
             // 그 판이 걷힐 때 제자리로 돌아온다(pytmux-638 ③).
             self.state.hold_plugin_selection(self.screens.selected());
@@ -2398,10 +2391,6 @@ impl SessionView {
                 // 서버가 준 목록에서 골랐다 — **그 줄의 뜻**을 되돌려준다(P4).
                 ScreenKey::Chosen(row) if screen_before == Some(Screen::SpecView) => {
                     self.spec_view_chosen(row);
-                }
-                // 띠의 이웃 탭으로(pytmux-516) — 탭을 **누른 것과 같은 길**이다.
-                ScreenKey::TabCycle(forward) => {
-                    self.spec_tab_cycle(forward);
                 }
                 // 알림 이력의 `c`(pytmux-539) — 고른 알림의 **전문**을 클립보드로.
                 ScreenKey::CopyRow(row) if screen_before == Some(Screen::Notices) => {
@@ -3804,16 +3793,6 @@ impl SessionView {
             // 배타)은 core 가 하고 우리는 그 결과를 프레임으로 옮기기만 한다.
             Action::SetOverlay { name, on } => {
                 self.push_overlay_set(name, on);
-                return true;
-            }
-            // ★ 서버가 이미 받고 있던 기능 토글(pytmux-35). 값을 안 실으면 서버가
-            //   뒤집는다 — 현재값의 권위는 서버이고, 결과는 다음 status 로 따라온다.
-            //   종전에는 이 이름들이 `plugin_open` 으로 가서 "화면 스펙 없음"으로 거절됐다.
-            Action::FeatureToggle { action } => {
-                self.pending.push(Outgoing::Command(Command::FeatureToggle {
-                    action,
-                    value: None,
-                }));
                 return true;
             }
             Action::FeatureDo { action } => {
@@ -7826,41 +7805,6 @@ impl SessionView {
     /// `_THEME = {"한": "success", "EN": "primary"}` 와 같은 이름이다.
     /// ⚠ 여기서 `theme::resolve` 를 안 쓰고 팔레트를 직접 집으면 pytmux-16 이 재발한다
     /// (`primary` 가 표에 없어 `[EN]` 이 통째로 안 보였다).
-    /// 비율 하나를 **가로 막대**로(pytmux-371 ③ · 스펙의 `bar` = 천분율).
-    ///
-    /// 트랙(빈 부분)까지 그리는 이유: 막대만 그리면 «작은 값»과 «없는 값»이 같은 그림이
-    /// 된다. 트랙이 있으면 그 줄이 전체의 얼마인지 눈이 바로 잡는다.
-    ///
-    /// 색은 [`theme::INVERT_BG`](crate::theme::INVERT_BG) — 정본이 막대에 쓰는 `primary`
-    /// 의 뜻이고, 이 테마에서 그 뜻을 지는 파랑이다.
-    fn ratio_bar(&self, permille: u16) -> Box<dyn Element> {
-        const W: f32 = 120.;
-        const H: f32 = 8.;
-        let radius = warpui::elements::CornerRadius::with_all(
-            warpui::elements::Radius::Pixels(H / 2.),
-        );
-        // 0 이어도 **한 픽셀은 남긴다** — 0 과 «막대 없음」을 화면에서 갈라 준다.
-        let filled = (W * f32::from(permille.min(1000)) / 1000.).max(1.);
-        let fill = ConstrainedBox::new(
-            Rect::new()
-                .with_background_color(theme::INVERT_BG)
-                .with_corner_radius(radius)
-                .finish(),
-        )
-        .with_width(filled)
-        .with_height(H)
-        .finish();
-        let track = Container::new(
-            Flex::row()
-                .with_main_axis_size(MainAxisSize::Min)
-                .with_child(fill)
-                .finish(),
-        )
-        .with_background_color(theme::HOVER)
-        .with_corner_radius(radius);
-        ConstrainedBox::new(track.finish()).with_width(W).with_height(H).finish()
-    }
-
     fn ime_chip(&self) -> Option<Box<dyn Element>> {
         // 배지를 끄면(서버 `ime_show = false`) 판 안 배지도 안 그린다 — 정본 `client_input_badge` (pytmux-646).
         if !self.state.ime_badge_shown() {
@@ -8137,60 +8081,6 @@ impl SessionView {
         let cols = spec.column_count(Self::PANEL_COLS);
         let lines = usize::from(!spec.head.is_empty()) + usize::from(!spec.foot.is_empty());
         (self.panel_budget().saturating_sub(lines).max(1), cols)
-    }
-
-    /// 탭 가족 판(`tabs` 가 있는 스펙 · 정본 토큰 팝업의 탭들)의 **한 줄** — 글자 크기가
-    /// 줄마다 달라도(카운트다운 15px · 이름 13px · 칸 12px) 높이가 같은 상자.
-    ///
-    /// # 왜 (pytmux-518)
-    ///
-    /// 탭 띠가 서면서(pytmux-130 ⑴) 판 일곱이 **한 창**이 됐는데, 목록·표 갈래의 높이
-    /// 규칙은 판마다 남아 있었다 — 줄 수만큼 그리고 끝. 그래서 한도(줄 6)·세션(줄 3)·
-    /// 머신(줄 2)을 오갈 때마다 판 아래 모서리가 수십 px 씩 움직였다(제보 첨부 셋이 그
-    /// 그림이다). 설정 판(pytmux-369)·상태 판(pytmux-373)이 각각 치른 값과 같은 부류다.
-    ///
-    /// 고치는 길은 둘이 한 벌이다 — ⑴ 남는 줄을 예산까지 채우고([`pad_family_rows`])
-    /// ⑵ **모든 줄의 높이를 같게** 한다(이 함수). ⑴만 하면 15px 카운트다운이 있는 줄과
-    /// 없는 줄의 차이가 그대로 판 높이에 남는다(「줄 수는 같은데 픽셀이 다르다」 —
-    /// pytmux-373 이 적어 둔 그 함정). 가장 큰 글자(15px)의 빈 글자 하나를 줄 끝에 세워
-    /// 높이를 못박는다 — 폭은 없고(빈 글자) 높이만 있다.
-    ///
-    /// `tabs` 가 없는 판(mdir·ncd·p4changes)은 **종전 그대로** — 가족이 아니라 들썩일
-    /// 짝이 없고, 그 판들의 줄 높이를 바꿀 이유가 없다.
-    fn family_row(&self, spec: &proto::session::PluginScreen, line: Flex) -> Box<dyn Element> {
-        if spec.tabs.is_empty() {
-            return line.finish();
-        }
-        line.with_child(self.text("", Self::FAMILY_ROW_PT, palette::DIM)).finish()
-    }
-
-    /// 가족 판의 줄 높이를 정하는 글자 크기 — 판에 오는 가장 큰 글자(카운트다운)와 같다.
-    const FAMILY_ROW_PT: f32 = 15.;
-
-    /// 가족 판의 남는 줄을 **예산까지** 채운다 — 채움 줄도 [`family_row`] 를 지난다
-    /// (그래야 채움 줄과 항목 줄이 같은 높이다 · pytmux-369 의 교훈). `tabs` 가 없으면
-    /// 아무것도 안 한다.
-    fn pad_family_rows(
-        &self,
-        spec: &proto::session::PluginScreen,
-        column: Flex,
-        drawn: usize,
-        budget: usize,
-    ) -> Flex {
-        if spec.tabs.is_empty() {
-            return column;
-        }
-        let mut column = column;
-        for _ in drawn..budget {
-            let line = Flex::row()
-                .with_main_axis_size(MainAxisSize::Min)
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(self.text(" ", 13., palette::DIM));
-            column = column.with_child(
-                Container::new(self.family_row(spec, line)).with_uniform_padding(1.).finish(),
-            );
-        }
-        column
     }
 
     fn pad_rows(&self, column: Flex, drawn: usize, budget: usize) -> Flex {
@@ -10475,15 +10365,6 @@ impl SessionView {
         //     에 맞춰 자르고 고정폭으로 그려야 아래 격자와 자리가 맞는다. 그리고 판은
         //     제 기하를 `panel_grid()` 가 따로 세는데(거기서 `head`·`foot` 줄을 이미
         //     뺀다) 이 공통 줄은 그 셈 **밖**이라, 그리는 순간 판이 한 줄만큼 넘친다.
-        // ★ **탭 띠**(pytmux-130 ⑴ · 사용자 지시 2026-09-04). 정본 토큰 팝업은 이 판들을
-        //   한 팝업의 탭으로 묶는다(`#tktabs`). 서버가 그 띠를 자료(`tabs`)로 실어 주고
-        //   우리는 **우리 위젯**으로 그린다 — 정본의 글자 탭을 흉내내지 않는다(pytmux-185).
-        //   띠가 있으면 꼬리의 잇는 줄(`goto:*`)은 안 그린다(`visible_rows`) — 같은 뜻이
-        //   두 번 보이면 어느 쪽을 눌러야 하나가 된다.
-        if !spec.tabs.is_empty() {
-            budget = budget.saturating_sub(1);
-            column = column.with_child(self.spec_tab_strip(spec));
-        }
         if !spec.head.is_empty() && spec.kind != "panel" {
             budget = budget.saturating_sub(1);
             column = column.with_child(self.hint_text(spec.say_head(), self.ui_font, 12., palette::DIM));
@@ -10495,10 +10376,9 @@ impl SessionView {
         }
         match spec.kind.as_str() {
             "list" => {
-                let selected = self.screens.selected().min(spec.visible_rows().saturating_sub(1));
+                let selected = self.screens.selected().min(spec.rows.len().saturating_sub(1));
                 let start = (selected + 1).saturating_sub(budget);
-                let mut drawn = 0usize;
-                for (row, item) in spec.rows.iter().take(spec.visible_rows()).enumerate().skip(start).take(budget) {
+                for (row, item) in spec.rows.iter().enumerate().skip(start).take(budget) {
                     // 부가 칸(`cols`)은 뒤에 흐리게 — 정본 목록 화면과 같은 짜임이다.
                     // ★ 줄마다 **뜻이 있으면 그 색**으로(pytmux-11·12 A). 정본은 디렉터리를
                     //   붉게, 숨은 파일을 보라로, 고른 줄을 노랗게 칠한다 — 제보가 *"컬러
@@ -10544,7 +10424,7 @@ impl SessionView {
                     for col in item.say_cols() {
                         line = line.with_child(self.text(col, 12., palette::DIM));
                     }
-                    let boxed = Container::new(self.family_row(spec, line)).with_uniform_padding(1.);
+                    let boxed = Container::new(line.finish()).with_uniform_padding(1.);
                     column = column.with_child(self.clickable_panel(
                         row,
                         base::PanelTarget::Row(row),
@@ -10554,9 +10434,7 @@ impl SessionView {
                             boxed.finish()
                         },
                     ));
-                    drawn += 1;
                 }
-                column = self.pad_family_rows(spec, column, drawn, budget);
             }
             "text" => {
                 let mut drawn = 0usize;
@@ -10609,10 +10487,9 @@ impl SessionView {
             // 정본과 같다 — 목록은 고르는 화면이고 표는 읽으며 고르는 화면이라, 칸의
             // 세로줄이 맞아야 읽힌다.
             "table" => {
-                let selected = self.screens.selected().min(spec.visible_rows().saturating_sub(1));
+                let selected = self.screens.selected().min(spec.rows.len().saturating_sub(1));
                 let start = (selected + 1).saturating_sub(budget);
-                let mut drawn = 0usize;
-                for (row, item) in spec.rows.iter().take(spec.visible_rows()).enumerate().skip(start).take(budget) {
+                for (row, item) in spec.rows.iter().enumerate().skip(start).take(budget) {
                     // 목록과 **같은 규칙**으로 색을 푼다(pytmux-12 A) — mdir 이 이 갈래다.
                     let fg = proto::rowtag::color(&item.tag)
                         .map_or(palette::FG, |c| to_gui_color(&c));
@@ -10657,56 +10534,13 @@ impl SessionView {
                             .with_width(220.)
                             .finish(),
                         );
-                    // ★ **비율이 오면 막대로 그린다**(pytmux-371 ③). 정본은 같은 뜻을
-                    //   `█` 글자로 그리는데(격자라 그 길뿐이다) 여기는 면이다 — 사용자
-                    //   지시대로 «GUI 기반 인터페이스»이고, 서버는 비율만 싣는다.
-                    //
-                    //   ⚠ **칸보다 먼저** 그린다: 이름 상자가 고정 폭이라 막대의 x 가
-                    //   줄마다 같아지고, 그래야 여러 줄이 **막대 차트로** 읽힌다(칸 뒤에
-                    //   두면 칸 길이에 따라 막대가 들쭉날쭉해져 길이 비교가 안 된다).
-                    //   막대가 없는 줄(계정·신선도)은 그 자리가 비어 칸이 앞으로 온다 —
-                    //   그 줄은 비교 대상이 아니라 설명이라 그래도 된다.
-                    if let Some(permille) = item.bar {
-                        line = line.with_child(self.ratio_bar(permille));
-                    }
-                    // ★ **고르개 줄**(pytmux-130 · 정본 `[한도]` 탭의 행0·행1) — 모델과
-                    //   컨텍스트를 `←→` 로 돌리고 `Enter` 로 적용한다. 서버는 **지금
-                    //   값**만 칸에 싣고 `◀ ▶` 는 여기서 그린다(막대를 글자로 안 싣는
-                    //   것과 같은 경계 — 크롬은 그리는 쪽의 것이다).
-                    //
-                    //   ⚠ 그림이 없으면 「돌릴 수 있다」가 화면 어디에도 안 적힌다 —
-                    //     키만 물리고 화살표를 안 그리면 pytmux-185 가 세는 갈림이다.
-                    if item.is_chooser() {
-                        line = line.with_child(self.text("◀", 13., palette::DIM));
-                    }
                     // 칸은 기능이 **적은 말**이라 우리 로케일로 다시 읽는다
-                    // (이름은 자료라 그대로 — `PluginRow::say_cols`).
-                    //
-                    // ★ **칸마다 뜻이 있으면 그 색으로**(pytmux-419 ⑥). 정본 `[기간]` 탭은
-                    //   `5h%`·`1w%` 를 비율에 따라 초록·노랑·빨강으로 칠한다 — 같은 줄
-                    //   안에서도 `Tokens` 칸은 한 색이라 **줄 태그(`tag`)로는 못 말하는**
-                    //   갈림이고, 그래서 서버가 칸마다 이름을 싣는다(`coltags`).
-                    //
-                    //   ⚠ 색은 **크롬 의미색**이다(`theme::{OK,WARN,ERROR}`) — 여기에
-                    //     `palette::{GREEN,YELLOW,RED}` 를 끌어오면 pytmux-412 ⓑ1 이 떼어
-                    //     놓은 것(«SGR 표는 정본 충실도 · 크롬은 가독»)이 조용히 되살아난다.
-                    //   ⛔ 눈금(≥50 주의 · ≥80 위험)을 여기서 다시 세지 않는다: 판정은
-                    //     정본 `usagehead.pct_level` 한 벌이고 여기는 **이름을 색으로만**
-                    //     푼다. 두 클라가 각자 임계를 적으면 갈리는 날 아무도 안 운다.
-                    for (i, col) in item.say_cols().into_iter().enumerate() {
-                        let fg = match item.col_level(i) {
-                            Some(proto::celltag::Level::Ok) => theme::OK,
-                            Some(proto::celltag::Level::Warn) => theme::WARN,
-                            Some(proto::celltag::Level::Crit) => theme::ERROR,
-                            // 뜻이 없는 칸은 종전 그대로 흐리게 — 대부분의 표가 그렇다.
-                            None => palette::DIM,
-                        };
-                        line = line.with_child(self.text(col, 12., fg));
+                    // (이름은 자료라 그대로 — `PluginRow::say_cols`). 칸은 흐리게 — 목록과
+                    // 같은 짜임이다(칸마다의 뜻 `coltags` 는 pytmux-885 에서 걷었다).
+                    for col in item.say_cols() {
+                        line = line.with_child(self.text(col, 12., palette::DIM));
                     }
-                    if item.is_chooser() {
-                        line = line.with_child(self.text("▶", 13., palette::DIM));
-                    }
-                    let boxed = Container::new(self.family_row(spec, line)).with_uniform_padding(1.);
+                    let boxed = Container::new(line.finish()).with_uniform_padding(1.);
                     column = column.with_child(self.clickable_panel(
                         row,
                         base::PanelTarget::Row(row),
@@ -10716,9 +10550,7 @@ impl SessionView {
                             boxed.finish()
                         },
                     ));
-                    drawn += 1;
                 }
-                column = self.pad_family_rows(spec, column, drawn, budget);
             }
             // ★ **다열 판**(설계 §4.3 · pytmux-126). 표와 같은 자료(`rows`)를 여러 열로
             //   흘려 담고 위아래에 스펙이 준 한 줄씩을 둔다 — 정본 `mdir` 의 모양이다.
@@ -10729,7 +10561,7 @@ impl SessionView {
             "panel" => {
                 let (per_col, cols) = self.panel_grid();
                 let per = per_col * cols;
-                let selected = self.screens.selected().min(spec.visible_rows().saturating_sub(1));
+                let selected = self.screens.selected().min(spec.rows.len().saturating_sub(1));
                 // 스크롤은 **판 단위**다 — 정본 Mdir 의 도스 감각 그대로(부드러운 스크롤이
                 // 없다). 한 줄씩 밀면 열 경계가 매 줄 바뀌어 눈이 자리를 잃는다.
                 let start = if per > 0 { selected / per * per } else { 0 };
@@ -10798,9 +10630,9 @@ impl SessionView {
             // 하나로 두고, 무엇을 물을지는 기능이 다음 스펙(`prompt`)으로 정한다 —
             // 값 편집 규칙을 스펙에 담기 시작하면 스펙이 화면마다 늘어난다(설계 §10).
             "form" => {
-                let selected = self.screens.selected().min(spec.visible_rows().saturating_sub(1));
+                let selected = self.screens.selected().min(spec.rows.len().saturating_sub(1));
                 let start = (selected + 1).saturating_sub(budget);
-                for (row, item) in spec.rows.iter().take(spec.visible_rows()).enumerate().skip(start).take(budget) {
+                for (row, item) in spec.rows.iter().enumerate().skip(start).take(budget) {
                     // 값도 **기능이 적은 말**이라 우리 로케일로 읽는다(목록·표와 같은
                     // 규칙 — `PluginRow::say_cols`). 여기만 `cols` 를 날로 쓰던 동안
                     // 설정 판의 `끔`·`완료마다` 가 영어 사용자에게 한국어로 떴다.
@@ -10951,82 +10783,6 @@ impl SessionView {
         }));
     }
 
-    /// 스펙 화면에서 `Enter` 를 눌렀다 — **고른 줄의 뜻**을 되돌려준다.
-    ///
-    /// 자리(번호)가 아니라 그 줄의 `key` 를 싣는 이유: 목록은 서버가 다시 만들 수 있고,
-    /// 그 사이 줄이 늘거나 줄면 자리는 **다른 줄**을 가리킨다.
-    /// 탭 띠 한 칸의 마우스 상태(`spec_tab_click_states` 풀).
-    fn spec_tab_mouse_state(&self, i: usize) -> MouseStateHandle {
-        let mut states = self.spec_tab_click_states.borrow_mut();
-        while states.len() <= i {
-            states.push(Default::default());
-        }
-        states[i].clone()
-    }
-
-    /// 스펙 판 위의 **탭 띠**(pytmux-130 ⑴) — 정본 `#tktabs` 와 같은 뜻을 칩으로.
-    ///
-    /// 활성 탭은 포커스와 같은 테두리, 액션(정본의 초록 배지 — `시나리오`)은 초록 글자.
-    /// 누르면 [`ViewAction::SpecTab`] — 그 탭의 잇는 줄을 고른 것과 같은 길이다.
-    fn spec_tab_strip(&self, spec: &proto::session::PluginScreen) -> Box<dyn Element> {
-        let mut row = Flex::row()
-            .with_main_axis_size(MainAxisSize::Min)
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(6.);
-        for (i, tab) in spec.tabs.iter().enumerate() {
-            let fg = if tab.action { palette::GREEN } else { palette::FG };
-            let mut chip = Container::new(self.text(tab.say_label(), 12., fg))
-                .with_horizontal_padding(6.)
-                .with_vertical_padding(2.);
-            if tab.active {
-                chip = chip
-                    .with_background_color(palette::SELECTED_BG)
-                    .with_border(Border::all(1.5).with_border_color(theme::FOCUS));
-            } else {
-                chip = chip.with_border(Border::all(1.).with_border_color(theme::BORDER));
-            }
-            let chip = chip.finish();
-            row = row.with_child(
-                Hoverable::new(self.spec_tab_mouse_state(i), |_| chip)
-                    .on_click(move |evt, _, _| {
-                        evt.dispatch_typed_action(ViewAction::SpecTab(i));
-                    })
-                    .finish(),
-            );
-        }
-        Container::new(row.finish()).with_vertical_padding(2.).finish()
-    }
-
-    /// 탭 띠를 눌렀다 — 그 탭이 가리키는 잇는 줄을 **고른 것과 같다**(pytmux-130 ⑴).
-    ///
-    /// 갈래를 새로 적지 않는다: 잇는 줄은 서버 `_hub_rows` 가 싣고 `_hub_open` 이 연다 —
-    /// 탭은 그 줄의 다른 얼굴일 뿐이다. 활성 탭(자기 자신)은 잇는 줄이 없어 아무 일도
-    /// 안 난다(정본도 그렇다).
-    pub(crate) fn spec_tab_clicked(&mut self, i: usize) -> bool {
-        if !self.config.mouse {
-            return false;
-        }
-        let Some(row) = self.state.plugin_screen().and_then(|spec| spec.tab_row(i)) else {
-            return false;
-        };
-        self.spec_view_chosen(row);
-        true
-    }
-
-    /// 띠의 **이웃 탭**으로(pytmux-516 · `Tab`/`Shift+Tab` · 뜻 없는 `←`/`→`) — 어느 탭이
-    /// 이웃인지는 스펙이 안다(`tab_neighbor`), 그 탭으로 가는 길은 누른 것과 같다.
-    pub(crate) fn spec_tab_cycle(&mut self, forward: bool) -> bool {
-        let Some(row) = self
-            .state
-            .plugin_screen()
-            .and_then(|spec| spec.tab_neighbor(forward).and_then(|i| spec.tab_row(i)))
-        else {
-            return false;
-        };
-        self.spec_view_chosen(row);
-        true
-    }
-
     /// 붙여넣은 그림을 잠깐 보인다(pytmux-472). 같은 자리에 새 그림이 오면 시계도 새로.
     fn note_pasted_thumb(&mut self, path: &str) {
         self.pasted_thumb = Some(PastedThumb { path: path.to_owned(), since: Instant::now() });
@@ -11146,6 +10902,10 @@ impl SessionView {
         }
     }
 
+    /// 스펙 화면에서 `Enter` 를 눌렀다 — **고른 줄의 뜻**을 되돌려준다.
+    ///
+    /// 자리(번호)가 아니라 그 줄의 `key` 를 싣는 이유: 목록은 서버가 다시 만들 수 있고,
+    /// 그 사이 줄이 늘거나 줄면 자리는 **다른 줄**을 가리킨다.
     fn spec_view_chosen(&mut self, row: usize) {
         let Some(spec) = self.state.plugin_screen() else {
             return;
@@ -12420,9 +12180,7 @@ impl SessionView {
         if self.screens.top() != Some(Screen::SpecView) {
             return;
         }
-        // 띠가 있으면 꼬리의 잇는 줄은 **커서가 못 간다**(안 그리는 줄에 커서가 서면
-        // `End`·`Enter` 가 보이지 않는 줄을 고른다 — pytmux-130 ⑴).
-        let Some(rows) = self.state.plugin_screen().map(|spec| spec.visible_rows()) else {
+        let Some(rows) = self.state.plugin_screen().map(|spec| spec.rows.len()) else {
             return;
         };
         if rows == 0 {
@@ -17688,9 +17446,6 @@ enum TypedTo {
 pub enum ViewAction {
     /// 아직 판정 전의 키.
     RawKey(Key, Mods),
-    /// 스펙 판의 탭 띠 `i` 번째를 눌렀다(pytmux-130 ⑴) — 그 탭의 잇는 줄을 고른 것과
-    /// 같은 길이다(`spec_tab_clicked`).
-    SpecTab(usize),
     /// 크롬(탭·`[+]`·`[x]`·하단 배지)을 클릭했다 — 자리는 Hoverable(레이아웃)이 재고,
     /// 뜻은 core 가 정한다(`chrome::click` — 68332 빚).
     ChromeClick(base::chrome::ClickTarget),
@@ -17809,7 +17564,6 @@ impl TypedActionView for SessionView {
                 }
                 before != self.screens.menu_bar_index()
             }
-            ViewAction::SpecTab(i) => self.spec_tab_clicked(*i),
             ViewAction::Wheel { up, at } => self.handle_wheel(*up, *at),
             ViewAction::MouseMove(at) => self.handle_mouse_move(*at),
             ViewAction::MouseDown(at, mods) => self.handle_mouse_down_with(*at, *mods),

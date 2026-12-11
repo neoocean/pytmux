@@ -91,7 +91,6 @@
     "set_border_status": "full",
     "set_buffer": "handled",
     "set_capture": "full",
-    "set_claude_account": "handled",
     "set_claude_auto_redraw": "full",
     "set_claude_auto_yes": "full",
     "set_claude_perm_mode": "handled",
@@ -113,7 +112,6 @@
     "set_shell_integration": "full",
     "set_single_border": "full",
     "set_sync": "full",
-    "set_token_debug": "full",
     "set_vt_parser": "full",
     "set_win_mouse_motion": "full",
     "set_window_size": "full",
@@ -416,9 +414,6 @@
     "set_capture": [
       "value"
     ],
-    "set_claude_account": [
-      "name"
-    ],
     "set_claude_auto_redraw": [
       "value"
     ],
@@ -483,9 +478,6 @@
       "value"
     ],
     "set_sync": [
-      "value"
-    ],
-    "set_token_debug": [
       "value"
     ],
     "set_vt_parser": [

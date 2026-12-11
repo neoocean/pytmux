@@ -104,7 +104,11 @@ async def test_retired_allowlist_names_only_retired_option_lines():
     pytmux-884(B5)부터는 **은퇴한 화면의 조회 요청** 중계 줄(`relay:request_token_log`)도 온다 —
     그 요청을 내던 화면의 명령(`claude-token-log`)이 은퇴 표에 있을 때만이다(액션 줄이 없는 까닭:
     그 요청은 명령이 아니라 열린 팝업이 직접 보냈다). 뮤테이션: 은퇴 표에서 `claude-token-log` 를
-    빼면 중계 줄이 운다."""
+    빼면 중계 줄이 운다.
+
+    pytmux-885(B6)부터는 **데이터 칸** 줄 둘 — 패널 개요의 칸(`overview:tokens`)과 재시작 상태의
+    패널 칸(`plugin-state:_session_tokens` 등) — 도 옵션·상태 칸과 같은 자격으로 온다(명령·메뉴가
+    아니라 와이어·디스크의 칸이고, 옛 판의 것은 읽고 버린다: test_token_retire_b6)."""
     from pytmuxlib.claude import cmdmap
     assert sg.RETIRED_REMOVALS, "비었으면 이 시험이 공허하다"
     retired_actions = {x.split("->", 1)[1] for x in sg.RETIRED_REMOVALS
@@ -115,7 +119,8 @@ async def test_retired_allowlist_names_only_retired_option_lines():
     retired_actions |= {a for a, cmd in screen_requests.items()
                         if cmdmap.retired(cmd) is not None}
     bad = sorted(x for x in sg.RETIRED_REMOVALS
-                 if not x.startswith(("opts:", "plugin-opts:", "status:"))
+                 if not x.startswith(("opts:", "plugin-opts:", "status:", "overview:",
+                                     "plugin-state:"))
                  and not (x.startswith("relay:") and x[len("relay:"):] in retired_actions)
                  and cmdmap.retired(_retired_command_of(x)) is None)
     assert not bad, ("은퇴 허용 목록에 옵션도 은퇴 명령도 아닌 줄이 있다", bad)

@@ -1,4 +1,4 @@
-"""언어 중립 스펙 `pytmuxlib/spec/{box_bits,key_bytes,notice_levels,pct_levels,row_tags,i18n_core,
+"""언어 중립 스펙 `pytmuxlib/spec/{box_bits,key_bytes,notice_levels,row_tags,i18n_core,
 i18n_modules,setting_values,categories,surface_tables}.json` (pytmux-779 슬라이스 3·4·5·6·7·8).
 
 정본 모듈 상수가 스펙 JSON 과 같고(값·순서), GUI 픽스처 이름·값이 스펙에서 나온다는 것을 잰다.
@@ -60,20 +60,8 @@ async def test_notice_levels_canon_equals_spec():
         assert r["auto_close_ms"] == int(round(lv["secs"] * 1000))
 
 
-async def test_pct_levels_fixture_equals_spec():
-    """GUI 픽스처 `pct_levels.json` 이 스펙과 같다(생성기는 스펙만 읽는다).
-
-    종전에는 정본 `usagehead` 의 눈금·`pct_level` 판정까지 스펙과 견줬다 — 그 모듈은
-    pytmux-884(토큰 은퇴 B5)에서 토큰 팝업과 함께 걷었다. 정본에 그 판정을 쓰는 자리가 더는
-    없어 이 어휘는 **GUI 의 것**으로 남고(사용량 배지·표 막대의 등급), 여기서는 스펙의 모양과
-    픽스처 신선도만 잰다.
-    """
-    doc = _spec("pct_levels.json")
-    levels, warn, crit = doc["levels"], doc["warn_at"], doc["crit_at"]
-    assert len(levels) == 3 and len(set(levels)) == 3, levels
-    assert 0 < warn < crit, (warn, crit)
-    fx = _fx("pct_levels.json")
-    assert fx == {"levels": levels, "warn_at": warn, "crit_at": crit}
+# (`pct_levels.json` — 비율 등급 눈금 · GUI 칸 색 어휘 — 와 그 픽스처 시험은 pytmux-885 에서 걷었다: 그 눈금을
+#  쓰던 정본 토큰 팝업(B5)도 GUI 의 칸 색(`celltag`)도 이제 없다.)
 
 
 async def test_row_tags_canon_equals_spec():
@@ -81,21 +69,19 @@ async def test_row_tags_canon_equals_spec():
 
     생성기(`gen_row_tags.py`)는 명세만 읽으므로, 정본 쪽 상수를 명세 밖에서 고치면 여기서 운다.
     """
-    from rich.color import Color
     from pytmuxlib.mdir import rowtag
     from pytmuxlib.mdir import screen as mdir
     from pytmuxlib.ncd import screen as ncd
     doc = _spec("row_tags.json")
-    tags, rich_names = doc["tags"], doc["rich_names"]
+    tags = doc["tags"]
 
     def hx(style):
         return style.color.get_truecolor().hex
 
     got = {t: hx(st) for t, st in mdir._TAG_STYLES.items()}
     got["cwd"] = hx(ncd._CWD)
-    # «활성 세션» 색은 정본 토큰 팝업의 세션 탭이 칠하던 색이다 — 그 팝업은 pytmux-884 에서
-    # 걷었고 GUI 표 어휘로만 남는다. 명세의 rich 이름이 그 hex 로 풀리는지만 잰다.
-    got["active"] = Color.parse(rich_names["active"]).get_truecolor().hex
+    # (토큰 팝업 [세션] 탭의 «활성 세션» 색 `active` 는 pytmux-885 에서 걷었다 — 명세에도 GUI 표에도 없다.)
+    assert "active" not in tags and "rich_names" not in doc, sorted(doc)
     assert got == tags, {k: (got.get(k), tags.get(k)) for k in set(got) | set(tags)
                          if got.get(k) != tags.get(k)}
     # 서버가 싣는 판정 어휘(rowtag.TAGS · ncd 의 cwd 포함) 전부에 명세가 색을 갖는다.

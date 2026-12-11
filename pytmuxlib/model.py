@@ -683,17 +683,14 @@ class Pane:
         # busy 면 보류했다가 다음 busy→idle 경계에서 발동한다. 코어 servertree 가 직접
         # 쓰므로(플러그인은 발동만) 코어 Pane 에 남긴다.
         self._pending_rename = None
-        # 토큰 영속 로깅(#7) 계정: 마지막 감지/지정한 계정과 manual(수동 지정) 여부.
-        # 플러그인(servermixin _log_tokens)이 레코드에 쓰고 set-account 명령이 갱신하나,
-        # 코어 servertree 리네임/이관 경로가 읽어 아직 코어 Pane 에 남긴다. (토큰 누계
-        # _tok_state/_session_tokens 와 세션 id 는 claude-code 플러그인 pane_init 소유 —
-        # 누계는 S5 토큰 모듈화 T4 에서 panestate 로 이전.)
+        # 마지막으로 감지한 Claude 계정(별칭) — 훅 `claude-limit` 의 `PYTMUX_ACCOUNT` 가 status
+        # `claude_account` 로 읽는다. (수동 지정 `_claude_account_manual` 과 토큰 회계는
+        # pytmux-885 에서 걷었다. 세션 id 는 claude-code 플러그인 pane_init 소유.)
         self._claude_account = None
         # footer 표시용 비별칭(전체) 계정 — 폭이 충분하면 전체 이메일을 보인다(요청
         # 2026-06-12). 로그·이벤트는 별칭(_claude_account)을 그대로 쓰고, 이 값은 상태
         # 메시지로만 클라에 전달된다. 별칭과 같은 스크랩 판정으로 함께 갱신된다.
         self._claude_account_full = None
-        self._claude_account_manual = False
         # 프롬프트 단위 클리어 큐(#4): 사용자가 미리 쌓아 둔 명령들. respawn 시 코어가
         # 직접 비우므로(reinit) 코어 Pane 에 남긴다(모드/상태기계는 플러그인 소유).
         self.prompt_clear_queue = []
@@ -780,11 +777,9 @@ class Pane:
         self.dirty = True
         self._row_cache = None       # 행 재직렬화 캐시 리셋(#8; 새 화면 객체)
         self._row_cache_key = None
-        # 계정 리셋 — 새 셸이므로 미지정에서 시작. (토큰 누계 _tok_state/_session_tokens
-        # 리셋은 S5 T4 에서 pane_reset → panestate 로 이전.)
+        # 계정 리셋 — 새 셸이므로 미감지에서 시작.
         self._claude_account = None
         self._claude_account_full = None
-        self._claude_account_manual = False
         self.prompt_clear_queue = []  # 새 셸이므로 쌓인 명령 큐도 버린다(#4)
         # Claude 거동 필드(스캔버퍼·자동재개·자동정리·세션id·권한모드·done 디바운스·
         # 헤더 디바운스 등)의 새 셸 리셋은 claude-code 플러그인이 pane_reset 으로 한다(S4).
@@ -804,13 +799,14 @@ class Pane:
     # (child_pid·master_fd)와 크기·화면 스냅샷은 export_state 가 별도로 다룬다.
     # Claude 거동 필드(_claude·_claude_usage·
     # last_prompt·_claude_session_id·prompt_clear_mode·
-    # pending_prompts·토큰 누계 _tok_state/_session_tokens)의 직렬화는 claude-code
+    # pending_prompts)의 직렬화는 claude-code
     # 플러그인이 pane_serialize/pane_restore 훅으로 담당한다(S4/S5 — export_state 가
     # 'plugin_state' 키로 불투명하게 담는다). 여기 남는 건 코어가 직접 쓰는 계정/리네임/
     # 토글 필드뿐이다.
     _RESUME_FIELDS = (
         "title", "_claude_account", "_claude_account_full",
-        "_claude_account_manual",
+        # (`_claude_account_manual` 은 pytmux-885 에서 수동 계정 지정과 함께 걷었다 — 옛 판이 남긴
+        #  재시작 상태의 그 칸은 이 목록에 없으니 `import_state` 가 안 읽는다.)
         "_pending_rename",   # 재시작 중 보류된 탭→세션 리네임도 idle 경계에서 발동
         "bracketed",
         "pane_key",          # pytmux-527 §D2 — 살아남은 셸 env 의 PYTMUX_PANE_KEY 와 맞춘다

@@ -25,8 +25,7 @@ async def test_pane_export_import_roundtrip():
     p.last_prompt = "구현해줘"
     p._claude = "busy"
     p._claude_usage = "ctx 42%"
-    p._session_tokens = 4321
-    p._tok_state = {"peak": 100, "total": 4321}
+    p._swap_peak = 321
     p._mouse_modes = {1000, 1002}
     p.mouse_sgr = True
     p.pending_prompts = ["a", "b"]
@@ -55,8 +54,17 @@ async def test_pane_export_import_roundtrip():
     assert r.title == "editor" and r.last_prompt == "구현해줘"
     assert q._claude == "busy"
     assert q._claude_usage == "ctx 42%"
-    assert q._session_tokens == 4321
-    assert q._tok_state == {"peak": 100, "total": 4321}
+    # 토큰 누계 두 칸(`_session_tokens`·`_tok_state`)은 pytmux-885 에서 걷었다 — 옛 스냅샷에 있어도
+    # 읽지 않는다. 응답 교체 기준은 프레임 사이의 일이라 재시작을 넘기지 않는다(0 에서 다시 선다).
+    assert q._swap_peak == 0
+    old2 = dict(d)
+    old2["plugin_state"] = dict(d.get("plugin_state") or {},
+                                _session_tokens=4321, _tok_state={"peak": 100, "total": 4321})
+    old2["_claude_account_manual"] = True
+    t = Pane(1234, -1, 80, 24)
+    t.import_state(old2)
+    for gone in ("_session_tokens", "_tok_state", "_claude_account_manual"):
+        assert not hasattr(t, gone), gone
     assert q._mouse_modes == {1000, 1002}
     assert q.mouse_sgr is True
     assert q.mouse_track == 2   # 1002 → drag
@@ -268,13 +276,12 @@ async def test_execv_restart_preserves_shell_pid():
     import shutil
     import tempfile
     # pytmux-830 ⑷: 실 데몬(서브프로세스)을 **스크래치 홈**에 가둔다. 소켓만 임시 경로로
-    # 주면 그 데몬의 토큰 DB·캡처·상태(옵션 캐시 등)는 기본 자리 — 코드 옆 db/·런타임
-    # 상태 디렉터리 — 로 갔다. 엔드포인트도 그 안에 둔다(토큰은 소켓 옆이라 조회는 그대로).
+    # 주면 그 데몬의 캡처·상태(옵션 캐시 등)는 기본 자리 — 런타임 상태 디렉터리 — 로 갔다
+    # (토큰 DB 는 pytmux-885 에서 걷었다). 엔드포인트도 그 안에 둔다(토큰은 소켓 옆이라 조회는 그대로).
     scratch = tempfile.mkdtemp(prefix="pytmux-830-execv-")
     endpoint = os.path.join(scratch, "s.sock")
     env = dict(os.environ,
                PYTMUX_HOME=os.path.join(scratch, "home"),
-               PYTMUX_TOKENS_DB=os.path.join(scratch, "tokens.db"),
                PYTMUX_CAPTURE_DIR=os.path.join(scratch, "captures"))
     pid = proc.spawn_detached(proc.server_argv(endpoint), env=env)
     try:

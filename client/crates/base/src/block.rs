@@ -307,7 +307,6 @@ impl BlockList {
             | Action::SendBacktick
             | Action::ToggleCalendar
             | Action::SetOverlay { .. }
-            | Action::FeatureToggle { .. }
             | Action::FeatureDo { .. }
             | Action::ToggleBorderStatus
             | Action::ToggleInactiveDim

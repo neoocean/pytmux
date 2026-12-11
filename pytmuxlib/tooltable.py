@@ -68,9 +68,6 @@ _CALENDAR = [
 TOOL_COMMANDS_CLAUDE = [
     ("claude-usage", "사용량 다시 부르기 — OAuth 사용량 API 를 지금 불러 상태줄 한도 배지 갱신"
                      "(별칭 usage)", "Claude"),
-    ("claude-token-account", "활성 패널 Claude 계정 수동 지정 "
-                             "(claude-token-account <이름>, 빈값=자동)",
-                             "Claude"),
     ("prompt-clear", "프롬프트 단위 클리어 모드 토글(완료마다 문서화+/clear) [on|off]",
                      "Claude"),
     ("prompt-clear-message", "프롬프트 단위 클리어의 문서화 지시문 변경", "Claude"),
@@ -89,9 +86,8 @@ TOOL_COMMANDS_CLAUDE = [
     ("claude-auto-yes", "auto mode 인 패널이 yes/no 를 물으면 «맨 Yes» 를 자동 확정 "
                         "on/off — 이미 선택돼 있는 것만 Enter 로 확정한다 "
                         "(claude-auto-yes on|off|toggle, 기본 off)", "Claude"),
-    ("claude-token-debug", "Claude 토큰 회계 진단 로그(<sock>.tokendbg.jsonl) on/off — §10-D 과소집계 "
-                    "원인 판정용 진단(평시 OFF) (claude-token-debug on|off|toggle, 기본 off)",
-                    "Claude"),
+    # (`claude-token-account`(계정 수동 지정)·`claude-token-debug`(토큰 회계 진단 로그)는
+    #  pytmux-885 — 토큰 은퇴 B6 — 에서 은퇴했다 · `claude.cmdmap.RETIRED`.)
 ]
 
 # ---- claude-name-sync · claude-prompt-history · claude-resume ---------------
@@ -190,8 +186,6 @@ TOOL_COMMAND_OPTIONS = {
     "claude-auto-redraw": [{"key": "state", "label": "깨짐완화",
                             "choices": _REDRAW_CHOICES}],
     "claude-auto-yes": [{"key": "state", "label": "자동예", "choices": _ONOFF}],
-    "claude-token-debug": [{"key": "state", "label": "토큰진단로그",
-                            "choices": _ONOFF}],
     # 미리보기 행수 picker(옵션 모달) — ←→ 로 1~3 선택.
     "prompt-history-lines": [{"key": "n", "label": "행수",
                               "choices": ["1", "2", "3"]}],
@@ -210,7 +204,6 @@ TOOL_OPTION_STATE_KEYS = {
     "prompt-clear": "prompt_clear",
     "claude-auto-redraw": "claude_auto_redraw",
     "claude-auto-yes": "claude_auto_yes",
-    "claude-token-debug": "token_debug",
 }
 
 #: 컨텍스트 메뉴 «도구» 그룹 줄 [(key, 라벨)] — key 는 명령 이름이다(메뉴가 `_run_command(key)`

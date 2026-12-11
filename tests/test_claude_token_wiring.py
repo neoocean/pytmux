@@ -3,9 +3,9 @@
 종전에는 «플러그인 계약(delete-to-disable)» 시험이었다: 레지스트리에서 claude-code 를
 필터로 빼 부재를 흉내 내고 훅이 no-op 인지 쟀다. 플러그인 개념이 걷히면서(pytmux-812 S13b ·
 레지스트리 삭제) 그 «부재 시뮬» 단언은 재던 대상과 함께 사라졌고(개념 소멸 — 부활은
-`test_plugins_retired.py` 가 막는다), 남은 것은 **있는 쪽** 계약이다: 토큰 명령·설정·누계·
-로그 요청이 `featurecalls_*`·`clientfeatures` 를 거쳐 claude 기능에 닿고, 코어 모듈은 토큰
-DB 백엔드를 import 하지 않는다.
+`test_plugins_retired.py` 가 막는다), 남은 것은 **있는 쪽** 계약이다: Claude 명령·설정이
+`featurecalls_*`·`clientfeatures` 를 거쳐 claude 기능에 닿는다. (토큰 누계·토큰 DB 는
+pytmux-885 — 토큰 은퇴 B6 — 에서 걷었다. 그 부재는 `test_token_retire_b6.py` 가 잰다.)
 """
 import os
 
@@ -18,7 +18,7 @@ from pytmuxlib.serverremote import _REMOTE_RELAY_ACTIONS
 # claude-code 가 코어에 노출하는 명령(도구 표에 있어야 한다 — 헛검증 방지 전제).
 # (`claude-token-log`·`usage-panel`·`model` 은 pytmux-884 에서 은퇴했다.)
 _CLAUDE_CMDS = {
-    "claude-usage", "claude-token-account", "prompt-clear",
+    "claude-usage", "prompt-clear",
     "auto-doc-clear", "auto-compact", "claude-auto-yes",
 }
 
@@ -75,7 +75,9 @@ async def test_cli_toggle_goes_to_the_feature_hook():
         # 걷은 토글(pytmux-525)은 플러그인이 있어도 모른다 — 코어가 'unknown' 을 회신한다.
         assert srv.handle_control("claude-auto-mode on") != "on"
         assert srv.handle_control("auto-launch on") != "on"
-        assert srv.handle_control("claude-token-debug on") == "on"
+        # 토큰 진단 로그는 pytmux-885 에서 은퇴했다 — 켜지지 않고 안내로 답한다.
+        assert srv.handle_control("claude-token-debug on") != "on"
+        assert not hasattr(srv, "token_debug")
         # 코어 _ONOFF_CONTROLS 에는 더는 claude/token 엔트리가 없다(플러그인 소유).
         assert "claude-auto-yes" not in srv._ONOFF_CONTROLS
         assert "token-debug" not in srv._ONOFF_CONTROLS
@@ -85,15 +87,14 @@ async def test_cli_toggle_goes_to_the_feature_hook():
 
 async def test_core_no_longer_imports_token_db_backend():
     """T2(토큰 모듈화): 코어 server.py·serverio.py 가 토큰 DB 백엔드(usagedb/usagelog)를
-    더는 모듈 전역에 두지 않는다(탈토큰). DB 연결·기록·예산 추적은 claude-code 플러그인
-    servermixin 으로 이전됐고, 코어는 server_init 훅으로 런타임 상태만 설치하게 한다.
-    이 단언이 코어→토큰 결합이 되살아나는 회귀를 잡는다."""
+    모듈 전역에 두지 않는다(탈토큰). (그 백엔드 자체를 pytmux-885 에서 걷었다 — 이 단언은
+    코어→토큰 결합이 되살아나는 회귀를 계속 잡는다.)"""
     import pytmuxlib.server as server
     import pytmuxlib.serverio as serverio
     assert not hasattr(server, "usagedb"), "코어 server.py 가 아직 usagedb 를 import 함"
     assert not hasattr(server, "usagelog"), "코어 server.py 가 아직 usagelog 를 import 함"
     assert not hasattr(serverio, "usagedb"), "코어 serverio 가 아직 usagedb 를 import 함"
-    # 토큰 런타임 상태를 설치하는 경로는 `featurecalls_life.server_init` 이다(종전 레지스트리 훅).
+    # Claude 런타임 상태를 설치하는 경로는 `featurecalls_life.server_init` 이다(종전 레지스트리 훅).
     assert callable(featurecalls_life.server_init)
 
 
@@ -109,13 +110,16 @@ async def test_plugin_opts_namespace_and_migration_shim():
     class _S:
         pass
 
-    # §10-D token_debug 는 opts.json 부재 시 env PYTMUX_TOKEN_DEBUG 로 폴백하므로
-    # 본 계약(기본 OFF)을 env 와 무관하게 검증하려면 이 테스트 동안 env 를 비운다.
-    _old_td = os.environ.pop("PYTMUX_TOKEN_DEBUG", None)
+    # (§10-D token_debug 의 env 폴백 `PYTMUX_TOKEN_DEBUG` 는 pytmux-885 에서 걷었다 — 켜 둬도
+    #  옵션이 생기지 않는 것까지 잰다.)
+    _old_td = os.environ.get("PYTMUX_TOKEN_DEBUG")
+    os.environ["PYTMUX_TOKEN_DEBUG"] = "1"
     try:
         return await _opts_namespace_body(reg, _S)
     finally:
-        if _old_td is not None:
+        if _old_td is None:
+            os.environ.pop("PYTMUX_TOKEN_DEBUG", None)
+        else:
             os.environ["PYTMUX_TOKEN_DEBUG"] = _old_td
 
 
@@ -145,8 +149,7 @@ async def _opts_namespace_body(reg, _S):
     assert set(out) - {"ph_max_lines", "capture", "namesync_rules", "ime_show", "ime_autoswitch",
                        "shell_integration"} == {
         # (claude_auto_retry·auto_token_on_exit·claude_long_turn_sec·claude_repeat_alert 는
-        #  pytmux-882 — 토큰 은퇴 B3 — 에서 걷었다.)
-        "token_debug",
+        #  pytmux-882 — 토큰 은퇴 B3 — 에서, token_debug 는 pytmux-885 — B6 — 에서 걷었다.)
         "claude_auto_redraw", "prompt_clear_message",
         # (F3 옵션A 자동재개 대역외 확인 claude_resume_verify 는 pytmux-526 에서 걷었다.)
         # pytmux-475: auto mode 패널의 yes/no 자동 «예» 확정(기본 끔). 같은 이유로
@@ -165,94 +168,34 @@ async def _opts_namespace_body(reg, _S):
                                               "token_budget_resume_gate": True}})
     assert not hasattr(s4, "token_budget_day"), "deprecate 키가 설치됨"
     assert not hasattr(s4, "token_budget_resume_gate"), "deprecate 키가 설치됨"
-    # 기본값: claude_auto_yes OFF·token_debug OFF·claude_auto_redraw off.
+    # 기본값: claude_auto_yes OFF·claude_auto_redraw off. 옛 token_debug 는 읽고 버린다.
     assert s4.claude_auto_yes is False and s4.claude_auto_redraw == "off"
-    assert s4.token_debug is False
+    assert not hasattr(s4, "token_debug")
+    s5 = _S()
+    reg.server_opts_init(s5, {"token_debug": True, "plugin_opts": {"token_debug": True}})
+    assert not hasattr(s5, "token_debug"), "은퇴한 옵션이 설치됨"
+    assert "token_debug" not in reg.server_opts_serialize(s5)
 
 
-async def test_pane_token_accumulator_owned_by_plugin():
-    """T4(토큰 모듈화): 토큰 누계(_tok_state/_session_tokens)는 코어 Pane 이 아니라
-    claude-code 의 pane_init(panestate)가 설치한다. 코어 model.Pane._RESUME_FIELDS 슬롯
-    에서 빠진다(직렬화는 plugin_state 가 담당)."""
+async def test_pane_has_no_token_accumulator():
+    """T4(토큰 모듈화)의 끝: 토큰 누계(_tok_state/_session_tokens)는 pytmux-885 에서 걷었다 —
+    claude 기능의 pane_init 이 더는 설치하지 않고 코어 재시작 슬롯에도 없다. 대신 응답 교체
+    감지의 기준(`_swap_peak`)만 둔다(세지 않는다)."""
     import pytmuxlib.model as model
     reg = featurecalls_life
-    # 코어 재시작 슬롯에서 빠졌다(plugin_state 가 담당).
     assert "_tok_state" not in model.Pane._RESUME_FIELDS
     assert "_session_tokens" not in model.Pane._RESUME_FIELDS
+    assert "_claude_account_manual" not in model.Pane._RESUME_FIELDS
 
     class _P:
         pass
 
-    # pane_init 훅이 토큰 누계를 설치한다(기본값 = 이전 코어 model.py 정의와 동일).
     p = _P()
     reg.pane_init(p)
-    assert p._tok_state == {"peak": 0, "total": 0}
-    assert p._session_tokens == 0
+    assert not hasattr(p, "_tok_state") and not hasattr(p, "_session_tokens")
+    assert p._swap_peak == 0
 
 
-async def test_token_db_legacy_location_migration():
-    """T5(토큰 모듈화): DB 파일을 claude-code 플러그인 하위(db/)로 옮긴 뒤, 이전 위치
-    (프로젝트 루트 db/)에 있던 토큰 DB 를 첫 연결 시 새 위치로 1회 이전한다 — 타 머신·
-    구버전 업그레이드에서 이력 무중단. WAL 사이드카도 따라 옮기고, 새 위치가 이미 있으면
-    멱등(재이전 안 함). _migrate_legacy_db 를 직접 검증한다(PYTMUX_TOKENS_DB 미설정 경로)."""
-    import importlib
-    import os
-    import tempfile
-
-    from pytmuxlib import usagedb, usagelog
-    sm = importlib.import_module("pytmuxlib.claude.servermixin")
-
-    tmp = tempfile.mkdtemp()
-    old = os.path.join(tmp, "old", "claude-tokens.db")
-    new = os.path.join(tmp, "new", "claude-tokens.db")
-    os.makedirs(os.path.dirname(old))
-    conn = usagedb.connect(old)
-    usagedb.insert(conn, usagelog.make_record(
-        ts=1.0, tab=0, pane=1, session=1, account="me@x", tokens=777))
-    conn.close()
-    with open(old + "-wal", "w"):       # WAL 사이드카 존재 시뮬
-        pass
-
-    class _Fake(sm.ServerClaudeMixin):
-        def __init__(self, oldp):
-            self._oldp = oldp
-
-        def _legacy_tokens_db_path(self):
-            return self._oldp
-
-        def _plugin_tokens_db_path(self):
-            # 옛 플러그인 실 자리(ipc.TOKENS_DB_OLD_DIR · pytmux-804)를 복사 원본으로
-            # 집지 않게 — 실 DB 가 시험 임시 디렉터리로 복사된다.
-            return os.path.join(tmp, "no-plugin-db", "claude-tokens.db")
-
-        def _code_tokens_db_path(self):
-            return os.path.join(tmp, "no-code-db", "claude-tokens.db")
-
-    env = os.environ.pop("PYTMUX_TOKENS_DB", None)   # 마이그레이션은 강제경로 시 건너뜀
-    try:
-        _Fake(old)._migrate_legacy_db(new)
-        assert os.path.exists(new) and not os.path.exists(old), "DB 가 새 위치로 이전 안 됨"
-        assert os.path.exists(new + "-wal"), "WAL 사이드카 미이전"
-        assert usagedb.total_all(usagedb.connect(new)) == 777, "이전 중 이력 유실"
-        # 멱등: 새 위치가 이미 있으면 구 파일을 건드리지 않는다(재이전 안 함).
-        old2 = os.path.join(tmp, "old2.db")
-        with open(old2, "w"):
-            pass
-        _Fake(old2)._migrate_legacy_db(new)
-        assert os.path.exists(old2), "이미 새 DB 가 있는데 또 이전함(멱등 위반)"
-    finally:
-        if env is not None:
-            os.environ["PYTMUX_TOKENS_DB"] = env
-
-
-# (S12 · pytmux-811) `test_contract_client_app_runs_without_claude_plugin` 은퇴 — 정본 클라는
-# 더는 레지스트리를 들지 않는다. 상태 팝업 «REC·서버» 탭 단언은
-# test_clientfeatures.test_status_popup_has_rec_and_server_tabs 로 옮겼다.
-# (S13b · pytmux-812) 레지스트리 삭제와 함께 은퇴: `test_contract_server_hooks_noop_without_plugin`
-# · `test_contract_client_hooks_noop_without_plugin`(«개념 소멸» — 기능이 없는 상태를 더는 만들 수
-# 없다) · `test_token_subsystem_fully_disabled_without_plugin`(⑥ 코어 탈토큰 불변식은
-# `test_core_no_longer_imports_token_db_backend` 가 그대로 잰다). 부활은 `test_plugins_retired.py`.
-
-
-# (토큰 동기화 CLI·알림 등급·원격 릴레이 시험 셋은 pytmux-883 에서 동기화와 함께 걷었다 —
-#  은퇴 안내는 `test_token_retire_b4.py` 가 잰다.)
+# (토큰 DB 옛 자리 이관 시험 `test_token_db_legacy_location_migration` 은 그 이관과 함께
+#  pytmux-885 에서 걷었다 — 서버가 옛 자리의 DB 를 복사해 오지 않는다는 것은
+#  `test_token_retire_b6.py` 가 잰다.)

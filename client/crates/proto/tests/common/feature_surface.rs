@@ -137,7 +137,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("life", "server_background", "*", NotClient("서버 백그라운드 작업"), "사용량·동기화 루프"),
     ("life", "pane_init", "*", NotClient("패널 상태"), "패널 생성"),
     ("life", "pane_reset", "*", NotClient("패널 상태"), "패널 초기화"),
-    ("life", "pane_closing", "*", NotClient("패널 상태"), "패널 닫기"),
+    // (`pane_closing` — 닫히는 패널의 토큰 이관 — 은 pytmux-885 에서 그 훅과 함께 걷었다.)
     ("life", "pane_serialize", "*", NotClient("세션 유지 직렬화"), "재시작 보존"),
     ("life", "pane_restore", "*", NotClient("세션 유지 복원"), "재시작 보존"),
     ("life", "pane_env", "*", NotClient("자식 셸 환경"), "패널 환경 변수"),

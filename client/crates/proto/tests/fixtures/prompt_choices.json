@@ -122,30 +122,6 @@
    ]
   },
   {
-   "name": "claude-token-debug",
-   "plugin": true,
-   "choice_mode": true,
-   "choices": [
-    [
-     "토글",
-     ""
-    ],
-    [
-     "켜기",
-     "on"
-    ],
-    [
-     "끄기",
-     "off"
-    ]
-   ],
-   "lines": [
-    "claude-token-debug",
-    "claude-token-debug on",
-    "claude-token-debug off"
-   ]
-  },
-  {
    "name": "coalesce-repaints",
    "plugin": false,
    "choice_mode": true,
@@ -847,8 +823,6 @@
   "claude-auto-yes",
   "claude-detail",
   "claude-resume",
-  "claude-token-account",
-  "claude-token-debug",
   "claude-usage",
   "clock-mode",
   "close-calendar",

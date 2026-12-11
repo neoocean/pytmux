@@ -100,17 +100,17 @@ async def test_footer_tail_ignores_bottom_padding():
     assert cc.claude_perm_mode(text, anchored=True) == "auto"
 
 
-# ── 벡터 4: 거짓 세션경계에서 회계 보존 ──────────────────────────────────────
+# ── 벡터 4: 거짓 세션경계에서 세션 보존 ──────────────────────────────────────
+# (종전에는 토큰 회계(`_tok_state`·`_session_tokens`)의 보존·리셋을 쟀다 — 회계는 pytmux-885
+#  에서 걷었고, 같은 경계가 이제 세션 id 와 응답 교체 기준(`_swap_peak`)을 가른다.)
 class _P:
     id = 7
 
     def __init__(self):
-        self._tok_state = {"total": 1234, "peak": 500}
-        self._session_tokens = 1234
+        self._swap_peak = 500
         self._claude_session_id = 3
         self._claude_account = "me@x"
         self._claude_account_full = "me@x"
-        self._claude_account_manual = False
         self._claude_model = "opus"
         self._claude_model_cand = None
         self._claude_model_cand_n = 0
@@ -133,7 +133,7 @@ class _S:
     def _notice_fullscreen_off(self):
         """pytmux-415 ⑶ 이 세션 경계에서 부르는 알림 — 여기서는 무동작.
 
-        실물은 `~/.claude.json` 을 읽는데, 이 파일의 오라클은 **회계 경계**를 재지
+        실물은 `~/.claude.json` 을 읽는데, 이 파일의 오라클은 **세션 경계**를 재지
         알림을 안 잰다. 실물을 물리면 이 상자의 진짜 설정 파일에 따라 결과가
         달라진다(= 기계마다 다른 시험). 알림 자체는
         tests/test_claude_fullscreen_notice.py 가 전담한다."""
@@ -147,8 +147,7 @@ async def test_transient_flap_does_not_wipe_token_accounting():
     """flap(헤더 디바운스 True + **트랜스크립트 세션 불변**) = 같은 세션 → 보존."""
     srv, p = _S(), _P()
     srv._scan_session_boundary(_frame(None, "idle", True), p)
-    assert p._tok_state["total"] == 1234, "flap 이 세션 토큰을 지웠다"
-    assert p._session_tokens == 1234
+    assert p._swap_peak == 500, "flap 이 응답 교체 기준을 지웠다"
     assert (p._claude_session_id, srv.assigned) == (3, 0), "flap 이 세션 id 를 갈랐다"
 
 
@@ -156,19 +155,18 @@ async def test_real_new_session_still_resets_accounting():
     """진짜 새 세션(이전 세션이 확정 종료 = old_hdr False)에서는 그대로 끊는다."""
     srv, p = _S(), _P()
     srv._scan_session_boundary(_frame(None, "idle", False), p)
-    assert p._tok_state["total"] == 0, "새 세션인데 회계를 안 끊었다"
-    assert p._session_tokens == 0 or p._session_tokens == 1234  # 누계는 phase 밖
+    assert p._swap_peak == 0, "새 세션인데 응답 교체 기준을 안 끊었다"
     assert (p._claude_session_id, srv.assigned) == (99, 1)
 
 
 async def test_fast_relaunch_is_still_a_new_session_by_out_of_band_evidence():
     """빠른 재기동(디바운스는 아직 True지만 **트랜스크립트 sessionId 가 바뀜**)은 진짜
     새 세션이다 — 여기서 보존하면 두 세션이 하나로 병합돼 통계가 섞인다. old_hdr 단독
-    게이트가 정확히 이걸 깼다(test_token_usage_logging 이 적발)."""
+    게이트가 정확히 이걸 깼다(종전 test_token_usage_logging 이 적발 · pytmux-885 에서 걷었다)."""
     srv, p = _S(), _P()
     p._xc_path = "/x/proj/def-456.jsonl"          # 새 프로세스 = 새 파일
     srv._scan_session_boundary(_frame(None, "idle", True), p)
-    assert p._tok_state["total"] == 0, "새 프로세스인데 회계를 안 끊었다"
+    assert p._swap_peak == 0, "새 프로세스인데 세션을 안 끊었다"
     assert (p._claude_session_id, srv.assigned) == (99, 1)
 
 
@@ -184,7 +182,7 @@ async def test_no_out_of_band_evidence_falls_back_to_accepting_the_boundary():
 
 async def test_first_ever_detection_gets_a_session_id_even_with_stale_header():
     """세션 id 가 없으면(첫 감지) 게이트와 무관하게 부여해야 한다 — 안 그러면 그
-    패널의 토큰이 세션 없이 적재된다."""
+    패널이 세션 없이 돈다(종전에는 토큰이 세션 없이 적재됐다)."""
     srv, p = _S(), _P()
     p._claude_session_id = None
     srv._scan_session_boundary(_frame(None, "idle", True), p)

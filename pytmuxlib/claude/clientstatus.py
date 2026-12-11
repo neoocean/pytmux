@@ -50,7 +50,6 @@ def init_defaults(status):
     status.claude_usage = None     # 활성 Claude 패널의 토큰/컨텍스트(best-effort)
     status._last_active_pane = None  # 직전 status 의 활성 패널 id — 바뀌면 per-pane
                                      # 지속표시(ctx)를 새 패널 값으로 교체한다(아래 absorb)
-    status.claude_tokens = 0       # 활성 계정 누적 토큰(§10 계정별 합계, 지속표시)
     status.claude_account = None   # 패널 스크랩 계정(서버 호환 — 더는 표시 안 함)
     status.claude_account_full = None  # 비별칭 전체 계정(서버 호환 — 더는 표시 안 함)
     status.tok5h_pct = None        # M18-B: 5시간 한도 근접도 %(분모 미상이면 None)
@@ -63,16 +62,13 @@ def init_defaults(status):
     status.claude_model = None     # M14c: 활성 Claude 모델 배지(opus-4.8 등)
     status.usage_limits = None     # M19: 그림자 /usage 세션·주간 한도 dict
     status.usage_age_sec = None    # S6 T3: 실측 경과(초) — stale 표기용
-    status.xc_totals = None        # §10-D P7: 트랜스크립트 권위 누계(usage_xc full+
-                                   # cache) — federation 다운스트림이 원격 서버의 정확
-                                   # Σ 를 보유(remote 뷰 표시·진단용, 로컬은 팝업이 권위)
+    # (토큰 수 `claude_tokens` · 트랜스크립트 누계 `xc_totals` · 토큰 진단 로그 토글
+    #  `token_debug` 는 pytmux-885 — 토큰 은퇴 B6 — 에서 걷었다. 옛 서버가 그 칸을 실어
+    #  보내도 흡수하지 않는다.)
     # Claude 설정(:settings 의 Claude 줄·선택지 팝업이 현재값을 그리는 데 쓴다).
     status.claude_auto_redraw = "off"  # §10-I 화면 깨짐 자동 완화 3-state(off|idle|corruption)
     # pytmux-475: auto mode 패널의 yes/no 확인 자동 «예» 확정(서버 기본 OFF).
     status.claude_auto_yes = False
-    # 선택지 팝업(`: claude-token-debug` 등)이 현재값에 커서를 올리는 데 쓰는 정적 토글
-    # (서버 full status 에서만 도착 → 키 부재 시 직전값 유지). 서버 기본값과 같은 기본.
-    status.token_debug = False         # §10-D 토큰 회계 진단 로그(서버 기본 OFF)
     # (자동 재시도·세션 종료 토큰 요약·장기 턴/반복 루프 임계는 pytmux-882 — 토큰 은퇴 B3 —
     #  에서 걷었다. 옛 서버가 그 칸을 실어 보내도 흡수하지 않는다.)
 
@@ -98,9 +94,6 @@ def absorb(status, msg):
     cu = msg.get("claude_usage")
     if cu or pane_changed:
         status.claude_usage = cu
-    ct = msg.get("claude_tokens", 0)
-    if ct:
-        status.claude_tokens = ct
     ca = msg.get("claude_account")
     if ca:
         status.claude_account = ca
@@ -132,15 +125,10 @@ def absorb(status, msg):
         status.usage_limits = msg.get("usage_limits")
     if "usage_age_sec" in msg:                    # S6 T3: 실측 경과(stale 표기)
         status.usage_age_sec = msg.get("usage_age_sec")
-    if "xc_totals" in msg:                        # §10-D P7 트랜스크립트 권위 누계
-        status.xc_totals = msg.get("xc_totals")   # (federation 다운스트림이 원격 Σ 보유)
     # Claude 설정(:settings 가 현재값으로 줄을 그리는 데 씀). 항상 권위값 반영.
     status.claude_auto_redraw = msg.get("claude_auto_redraw",
                                          status.claude_auto_redraw)
     status.claude_auto_yes = msg.get("claude_auto_yes", status.claude_auto_yes)
-    # 정적 토글(full status 시만 도착 → 키 부재 시 직전값 유지). 선택지 팝업이 현재값에
-    # 커서를 올리는 데 쓴다(command_option_current).
-    status.token_debug = msg.get("token_debug", status.token_debug)
 
 
 def _fields_of(status):
@@ -223,8 +211,8 @@ def render_segs(status, segs, w, w0=None, viewing_remote=False):
             uparts.append(status.claude_model)
         # 좌하단 표기(사용자 요청 2026-06-11): 하이라이트 패널의 계정 기준으로 ①현재
         # 패널 세션의 컨텍스트 비율% ②5시간 리밋까지 남은 비율%만 보인다. **토큰 수치는
-        # 직접 표시하지 않는다**(누계 ~Σ 제거). 기록(계정·시간·토큰 단위)은 서버측
-        # _log_tokens 가 그대로 유지 — 이건 표시만 바꾼 것이다(누르면 사용량을 다시 부른다 · pytmux-884).
+        # 직접 표시하지 않는다**(누계 ~Σ 제거). 토큰 기록(서버측 토큰 DB)도 pytmux-885 에서
+        # 걷었다 — 서버는 토큰을 세지 않는다(누르면 사용량을 다시 부른다 · pytmux-884).
         usage_parts = []
         # ① 컨텍스트 비율%: claude_usage 가 'ctx…' 일 때만(토큰 폴백 'Xk tok' 은
         #    토큰 수치라 표시 안 함). best-effort 라 없으면 생략.

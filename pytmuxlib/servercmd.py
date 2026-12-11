@@ -443,8 +443,8 @@ class ServerCmdMixin:
            그쪽이 알림으로 알린다. 조용한 누락은 상습 결함이다 · 설계 §8-5).
 
         ⚠ 2번의 **차례가 규칙이다**. 플러그인 훅에만 물으면 코어 표가 받는 액션이 죽는다 —
-        `set_claude_account` 의 주인은 `_CMD_TABLE` 이고 플러그인 `server_command` 에는
-        없다(2026-08-03 에 그렇게 만들었다가 disposition 골든이 잡았다).
+        은퇴한 `set_claude_account`(pytmux-885)의 주인이 `_CMD_TABLE` 이었고 플러그인
+        `server_command` 에는 없었다(2026-08-03 에 그렇게 만들었다가 disposition 골든이 잡았다).
         """
         name = str(msg.get("name", ""))
         args = [a for a in (msg.get("args") or []) if a != ""]
@@ -799,9 +799,8 @@ class ServerCmdMixin:
         rep["t"] = "restart_check"
         await self._send_to(client, rep)
 
-    @_cmd("set_claude_account", HANDLED)
-    async def _cmd_set_claude_account(self, client, sess, msg):
-        self.set_claude_account(sess, str(msg.get("name", "")))
+    # (`set_claude_account` — 활성 패널 Claude 계정 수동 지정 — 은 pytmux-885 에서 걷었다. 옛
+    #  클라가 보내면 표에 없는 action 의 규약대로 조용히 무시된다.)
 
     # ── 크기 / 탭 ────────────────────────────────────────────────────────
     @_cmd("resize", FULL)
@@ -1149,7 +1148,8 @@ _FEATURE_COMMANDS = (
     ("set_claude_auto_redraw", "send_full", _fio.claude_command),
     ("set_claude_auto_yes", "send_full", _fio.claude_command),
     ("refresh_usage", "send_full", _fio.claude_command),
-    ("set_token_debug", "broadcast", _fio.claude_command),
+    # (`set_token_debug` 는 pytmux-885 에서 토큰 회계 진단 로그와 함께 걷었다 — 옛 클라가 보내면
+    #  표에 없는 action 의 규약대로 조용히 무시된다.)
     ("jump_prompt", "send_full", _fio.claude_command),
     ("set_prompt_clear", "send_full", _fio.claude_command),
     ("set_prompt_clear_message", "handled", _fio.claude_command),

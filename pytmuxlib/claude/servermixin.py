@@ -4,7 +4,7 @@
 `server.Server` 의 **정적 베이스**다 — 코어 `server.py` 가 이 모듈을 이름으로 import 한다
 (pytmux-803 S04. 종전에는 레지스트리 `server_mixins()` 로 런타임에 합성했다).
 
-무게: 이 모듈은 `pytmuxlib.model`/`tokens`/`claude` 등 **서버측** 코드를 import 하므로
+무게: 이 모듈은 `pytmuxlib.model`/`claude` 등 **서버측** 코드를 import 하므로
 플러그인 `__init__` 에서 module-top 으로 읽지 않는다(클라이언트도 features.import_all() 를 부르지만
 서버 코드를 끌어오지 않게) — 읽는 것은 `server.py` 하나다.
 
@@ -13,15 +13,15 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import json
 import os
 import time
 
 import subprocess
 
-from pytmuxlib import ipc, proc, pty_backend
-from . import fullscreen, tokens, transcript, usagedb, usagelog   # S5 T5: 토큰 DB 백엔드도 플러그인 소속(물리 이전)
+from pytmuxlib import proc, pty_backend
+# (토큰 회계 `tokens` · 토큰 DB `usagedb`·`usagelog` 는 pytmux-885(토큰 은퇴 B6)에서 걷었다 —
+#  서버는 토큰을 세지 않고 DB 를 열지 않는다. 디스크에 남은 DB 파일은 건드리지 않는다.)
+from . import fullscreen, transcript
 from . import promptblocks, turns
 from .claude import (claude_account, claude_account_full,
                      claude_feedback_prompt,
@@ -31,19 +31,11 @@ from .claude import (claude_account, claude_account_full,
                      claude_managed_settings_yes,
                      claude_model_badge,
                      claude_prompt, claude_prompt_marks, claude_perm_mode,
-                     claude_interrupted, claude_state, claude_usage,
-                     claude_welcome, ctx_window_tokens)
-from pytmuxlib.model import Pane, Session, Tab
+                     claude_interrupted, claude_running_tokens, claude_state,
+                     claude_usage, claude_welcome)
+from pytmuxlib.model import Pane, Session
 
 
-#: 엔드포인트별 임시 토큰 DB(`claude-tokens-<id>.db`)의 수명(일). 이보다 오래되고
-#: **행이 하나도 없는** 것만 거둔다(`_sweep_stale_token_dbs` — pytmux-435 ④).
-#: 시험 상수라 모듈 전역에 둔다.
-_STALE_DB_DAYS = 7
-#: 한 번의 스윕이 **거둘** 파일 수 상한 — 1463개가 쌓인 상자에서도 기동이 안 늘어지게.
-#: ⛔ 「볼 개수」가 아니다(2026-09-03 정정 · `_sweep_stale_token_dbs` 주석 참조) —
-#: 그렇게 자르면 이름순 앞쪽이 못 지우는 것들일 때 스윕이 **영영 0건**이 된다.
-_STALE_DB_CAP = 200
 
 # 권한모드 자동 오토모드 전환(§10): 한 번 idle 진입 후 auto 에 도달하지 못해도 이
 # 횟수까지만 shift+tab 을 보낸다(footer 순환 순서가 고정이 아닐 수 있어 폐루프지만,
@@ -141,12 +133,11 @@ _DONE_IDLE_FRAMES = 3
 # 비용 억제). 근본원인(pyte SU/SD 미구현)은 p4 61614 로 별도 해결됐고, 이 완화는 그 외
 # 미구현 시퀀스로 인한 발산의 바닥 안전망이라 보수적으로(드물게) 둔다.
 _AUTO_REDRAW_DEBOUNCE_SEC = 10.0
-# §10-D P3/P4 트랜스크립트 증분 적재 디바운스. _XC_TAIL_FRAMES = 주기적 테일 간격
-# (30Hz 기준 ~1초) — 응답 종료(committed>0)엔 강제 테일하므로 정확 캡처는 이 주기와
-# 무관하고, 이 값은 장기 세션·서브에이전트/compaction usage 의 stragglers 만 위한
-# 보조 주기다. _XC_RESOLVE_FRAMES = 패널→jsonl 경로 재해석 간격(테일 단위) — lsof/ps 가
-# 비싸 한 번 잡은 경로를 이만큼 테일 동안 캐시한다(재기동 시 경로 변경만 재해석).
-_XC_TAIL_FRAMES = 30
+# 트랜스크립트 경로 캐시. _XC_RESOLVE_FRAMES = 패널→jsonl 경로 재해석 간격(조회 단위) —
+# lsof/ps 가 비싸 한 번 잡은 경로를 이만큼 조회 동안 캐시한다(재기동 시 경로 변경만
+# 재해석). 경로는 프롬프트 앵커(`_xc_refresh_prompt_anchors`)·GUI 트랜스크립트 꼬리
+# (`claude_tail`)·새 세션 판정(`_xc_session_looks_new`)이 함께 쓴다. (토큰 회계용
+# 증분 적재 `_XC_TAIL_FRAMES`·`_xc_tail_pane` 은 pytmux-885 에서 걷었다.)
 _XC_RESOLVE_FRAMES = 60
 _XC_ANCHOR_INTERVAL = 0.5
 # (pytmux-525: auto-launch 의 `/rc` 자동 주입과 그 부속 — 관리 메뉴 자동 Esc·조직 정책
@@ -176,17 +167,17 @@ class _ScanFrame:
 
     phase 들이 주고받는 값만 담는다 — `txt`(그 프레임 화면 텍스트)·`old_cl`/`new_cl`
     (직전/현재 Claude 상태)·`old_hdr`(디바운스된 헤더 플래그의 갱신 **전** 값,
-    거짓 종료 판별용)·`committed`(토큰 회계가 확정한 값 → 프롬프트 승격이 응답 경계로
-    읽음)·`changed`(상태 변화 → 호출부가 클라 갱신). 딕셔너리가 아니라 __slots__ 클래스인
+    거짓 종료 판별용)·`swap`(연속 busy 중 다음 응답이 시작됐다 → 프롬프트 승격이 응답
+    경계로 읽음 · `_scan_response_swap` 이 세운다)·`changed`(상태 변화 → 호출부가 클라 갱신). 딕셔너리가 아니라 __slots__ 클래스인
     이유: 오타 필드가 조용히 생기지 않는다(이 코드의 실패 모드가 정확히 '조용한 무동작')."""
-    __slots__ = ("txt", "old_cl", "new_cl", "old_hdr", "committed", "changed")
+    __slots__ = ("txt", "old_cl", "new_cl", "old_hdr", "swap", "changed")
 
     def __init__(self, txt, old_cl, new_cl, old_hdr):
         self.txt = txt
         self.old_cl = old_cl
         self.new_cl = new_cl
         self.old_hdr = old_hdr
-        self.committed = 0
+        self.swap = False
         self.changed = False
 
 class ServerClaudeMixin:
@@ -194,13 +185,14 @@ class ServerClaudeMixin:
     #    의 class 축이 무력하다. 섹션→**앵커 메서드명**(정확한 위치는 그 이름을 `grep -n`
     #    으로 확정 — 행수/행범위는 드리프트가 잦아 일부러 안 적는다, 코드검수 2026-07-10):
     #    · 프롬프트 클리어/규칙 주입(#9/#27) set_prompt_clear … _pc_advance
-    #    · 세션 상태·모델·auto 모드         _reset_token_session … set_claude_perm_mode
+    #    · 세션 상태·모델·auto 모드         _reset_claude_session … set_claude_perm_mode
     #    · ★ 화면 스캔 상태기계             _scan_claude(단일 최대 메서드)
-    #    · 토큰 회계 표시(§10-D)            _tab_claude … _week_sonnet_pct
+    #    · 한도 배지 값                     _tab_claude … _week_sonnet_pct
     #    · OAuth 사용량 API 갱신            _usage_api_allowed … usage_api_loop
-    #    · 프롬프트 추적·토큰 DB(usagedb)   _track_prompt … _log_tokens
-    #    · 트랜스크립트 회계(usage_xc)      _xc_resolve_path … _xc_totals_for_status
-    #    · 토큰 디버그·스냅샷·종료 이월      set_token_debug … _carry_tokens_on_close
+    #    · 프롬프트 추적                    _track_prompt · _init_claude_state
+    #    · 트랜스크립트 경로·프롬프트 앵커  _xc_resolve_path … _xc_refresh_prompt_anchors
+    #    (토큰 회계·토큰 DB·트랜스크립트 토큰 적재·토큰 진단 로그·한도 스냅샷·닫힌 패널
+    #     토큰 이월은 pytmux-885 — 토큰 은퇴 B6 — 에서 걷었다.)
     # ---- 토큰 리밋 자동 재개 — 걷었다(pytmux-526) ----
     # Claude Code CLI 2.1.234 부터 CLI 가 한도 리셋 뒤 세션을 스스로 이어 간다
     # (`autoContinueAtUsageLimit`, 기본 true). 둘이 함께 있으면 서로 방해한다 — CLI 는
@@ -422,38 +414,23 @@ class ServerClaudeMixin:
         pane._xc_session_seen = cur
         return seen is None or cur != seen
 
-    def _reset_token_session(self, pane: Pane):
-        """패널 토큰 누계를 **새 세션으로 끊는다**(/clear 컨텍스트 경계, #5). tokens
-        상태를 0 으로 리셋하고 세션 id 를 새로 부여해, /clear 이후의 토큰이 비워진 새
-        컨텍스트에 귀속되게 한다(usagelog 의 세션 단위 집계도 컨텍스트와 정합). None→
-        Claude 첫 진입과 동일한 경계 처리지만, /clear 는 화면이 계속 Claude 라 그 경계
-        검출(new_cl and not old_cl)에 안 걸려 여기서 명시적으로 끊는다."""
-        tokens.reset(pane._tok_state)
-        pane._session_tokens = 0
+    def _reset_claude_session(self, pane: Pane):
+        """패널의 Claude 세션을 **새 세션으로 끊는다**(/clear 컨텍스트 경계, #5). 세션 id 를
+        새로 부여하고 응답 교체 감지(`_scan_response_swap`)의 기준을 비운다. None→Claude 첫
+        진입과 동일한 경계 처리지만, /clear 는 화면이 계속 Claude 라 그 경계 검출(new_cl and
+        not old_cl)에 안 걸려 여기서 명시적으로 끊는다.
+
+        (종전 이름 `_reset_token_session` — 토큰 누계를 0 으로 돌리던 일은 pytmux-885 에서
+        토큰 회계와 함께 걷었다.)"""
+        pane._swap_peak = 0
         self._next_claude_session_id(pane)
 
-    def _seed_session_seq(self):
-        """첫 Claude 세션 부여 직전 1회, 세션 일련번호를 영속 DB 의 max(session) 으로
-        시드한다(§3.5②). 서버 부팅마다 `_claude_session_seq` 가 0 으로 초기화돼(코어
-        server.py) 재시작 후 새 세션이 1,2,… 로 재발급되면 DB 의 같은 id 옛 세션과
-        [패널] 세션 차원 집계에서 병합됐다. DB 가 없거나(연결 실패) 비어 있으면 0
-        시드(기존 동작). 한 번만 DB 를 읽고(_session_seq_seeded) 이후엔 메모리 카운터만
-        증가한다 — 같은 부팅 내 세션 id 는 단조 증가가 보장된다."""
-        if getattr(self, "_session_seq_seeded", False):
-            return
-        self._session_seq_seeded = True
-        conn = self._tokens_db_conn()
-        if conn is not None:
-            try:
-                self._claude_session_seq = max(self._claude_session_seq,
-                                               usagedb.max_session(conn))
-            except Exception:
-                pass
-
     def _next_claude_session_id(self, pane: Pane):
-        """새 Claude 세션 일련번호를 패널에 부여(시드 보장 후 +1). 두 경계가 공유한다:
-        None→Claude 신규 진입과 수동/auto `/clear`(_reset_token_session)."""
-        self._seed_session_seq()
+        """새 Claude 세션 일련번호를 패널에 부여(+1). 두 경계가 공유한다: None→Claude 신규
+        진입과 수동/auto `/clear`(_reset_claude_session).
+
+        (종전에는 첫 부여 직전 토큰 DB 의 `max(session)` 으로 시드했다 — DB 와 함께 걷었다
+        (pytmux-885). 번호는 이 서버 수명 안에서만 단조 증가한다.)"""
         self._claude_session_seq += 1
         pane._claude_session_id = self._claude_session_seq
 
@@ -594,10 +571,9 @@ class ServerClaudeMixin:
         elif ph == "doc":
             self._pc_inject(pane, "/clear")
             pane._pc_phase = "clear"
-            # /clear 로 Claude 컨텍스트가 비워지므로 토큰 누계도 **새 세션으로 끊는다**(#5).
-            # 안 그러면 절감 자동화(doc→clear)가 돌수록 doc 작성·/clear 자체 토큰이 사용자
-            # 프롬프트 누계에 계속 합산되고, 세션 id 가 실제 컨텍스트 경계와 어긋난다.
-            self._reset_token_session(pane)
+            # /clear 로 Claude 컨텍스트가 비워지므로 세션도 **새 세션으로 끊는다**(#5) —
+            # 안 그러면 세션 id 가 실제 컨텍스트 경계와 어긋난다.
+            self._reset_claude_session(pane)
         else:  # "clear"
             pane._pc_phase = None
             if pane.prompt_clear_queue:
@@ -1127,21 +1103,20 @@ class ServerClaudeMixin:
 
     # ── _scan_claude phase 분할(로드맵 #1 마무리, 2026-07-25) ─────────────────
     # 앞서 뽑은 6개 phase 와 달리 아래 셋은 **루프 지역변수를 서로 주고받는다**
-    # (토큰 회계가 만든 committed 를 프롬프트 승격이 "다음 응답 시작" 경계로 읽는다).
+    # (응답 교체 감지가 세운 swap 을 프롬프트 승격이 "다음 응답 시작" 경계로 읽는다).
     # 그래서 파라미터/튜플 반환이 아니라 **프레임 스코프 상태객체**(_ScanFrame)로
     # 넘긴다 — 기계적으로 밀면 헬퍼에서 NameError 가 나고, 스캔 예외는 _flush 가
     # 삼켜 **조용히 상태가 멈춘다**(HANDOFF §10-4 가 경고한 지뢰가 정확히 여기다).
     def _scan_session_boundary(self, fr, p):
         """새 Claude 세션 경계(None→Claude) 리셋 phase."""
-        # 토큰 누계(#3): 새 Claude 세션 시작(None→Claude) 시 리셋, 매 프레임
-        # 현재 응답 running 토큰을 step 으로 접어 응답별 peak 를 누계에 확정.
-        # (확정 시점 fr.committed>0 은 #7 의 영속 로깅 이벤트로도 쓰인다 — 프레임 필드.)
+        # 새 Claude 세션 시작(None→Claude) 시 세션 id 를 새로 부여하고 응답 교체 감지의
+        # 기준을 비운다. (종전에는 토큰 누계도 여기서 0 으로 돌렸다 — pytmux-885 에서 걷었다.)
         if fr.new_cl and not fr.old_cl:
             # **거짓 경계 게이트(F3 벡터 4 + transient flap)**: 여기 오는 경로는 둘이다 —
             # ① 진짜 새 세션(셸에서 claude 기동/재기동) ② 같은 세션인데 claude_state 가
             # 한두 프레임 None 이었던 것(긴 busy 출력이 footer 를 샘플 밖으로 밀거나,
-            # Claude 가 위조 화면을 그린 경우). ②에서 회계를 끊으면 세션 토큰이 0 으로
-            # 지워지고 세션 id 가 갈려(usage_xc 귀속까지) 통계가 조용히 조각난다.
+            # Claude 가 위조 화면을 그린 경우). ②에서 세션을 끊으면 세션 id 가 갈려
+            # 한 세션이 조용히 조각난다.
             # 모델 래치가 2026-07-18 에 같은 이유로 fr.old_hdr 게이트를 받았고(아래),
             # 회계는 그때 빠져 있었다. _hdr_claude 는 30프레임 디바운스라 flap 에선
             # 여전히 True 이고 진짜 재기동만 False 까지 갔다 온다.
@@ -1150,15 +1125,15 @@ class ServerClaudeMixin:
             # **왜 old_hdr 단독으론 안 되는가**(실측으로 배움): 셸 프롬프트가 한 프레임
             # 보인 뒤 곧바로 claude 가 다시 뜨는 **진짜 빠른 재기동**도 old_hdr=True 다
             # (디바운스 30프레임). old_hdr 만으로 막으면 그 경우 회계가 옛 세션에 계속
-            # 붙어 두 세션이 하나로 **병합**된다(test_token_usage_logging 이 정확히 이
-            # 시나리오를 못박고 있었다). 그래서 애매할 때만 **대역외 근거**를 본다 —
+            # 붙어 두 세션이 하나로 **병합**된다(종전 test_token_usage_logging 이 정확히 이
+            # 시나리오를 못박고 있었다 · 그 시험은 토큰 DB 와 함께 pytmux-885 에서 걷었다). 그래서 애매할 때만 **대역외 근거**를 본다 —
             # 트랜스크립트 파일명(=Claude 가 부여한 sessionId)이 바뀌었으면 진짜 새
             # 프로세스다. 근거를 못 얻으면(경로 미해석·구버전) **종전 동작으로 통과** —
             # 옵션 A 와 같은 안전 비대칭(회계 미부착을 위조로 읽지 않는다).
             if (not fr.old_hdr or getattr(p, "_claude_session_id", None) is None
                     or self._xc_session_looks_new(p)):
-                tokens.reset(p._tok_state)
-                # 새 Claude 세션 경계: 세션 id 부여, 계정 재감지(수동 지정은 유지).
+                p._swap_peak = 0
+                # 새 Claude 세션 경계: 세션 id 부여(계정은 아래에서 재감지).
                 self._next_claude_session_id(p)
             # 모델 래치는 **확정 세션 종료**(디바운스 _hdr_claude 가 False 까지
             # 갔던)를 지나온 새 세션에서만 푼다(2026-07-16 도입, 2026-07-18 게이트
@@ -1181,43 +1156,38 @@ class ServerClaudeMixin:
             _kick = getattr(self, "_kick_usage_api", None)
             if callable(_kick):
                 _kick()
-            if not p._claude_account_manual:
-                p._claude_account = None
-                p._claude_account_full = None
+            p._claude_account = None
+            p._claude_account_full = None
             # pytmux-415 ⑶: claude 가 **스스로 끈** fullscreen 을 사용자에게 말한다.
             # 새 세션 경계에서만 본다 — 이 순간이 「지금 뜬 claude 가 classic 이다」가
             # 확정되는 자리고, 프레임마다 설정 파일을 읽을 이유가 없다.
             self._notice_fullscreen_off()
 
-    def _scan_token_accounting(self, fr, sess, t, p):
-        """계정 래치·모델 배지·토큰 step/누계·트랜스크립트 적재 phase.
+    def _scan_account_model(self, fr, p):
+        """계정 래치·모델 배지 phase.
 
-        **fr.committed 를 만든다** — 뒤의 프롬프트 승격이 이 값을 응답 경계로 읽는다."""
+        (종전 이름 `_scan_token_accounting` — 토큰 step/누계·토큰 DB 적재·트랜스크립트 토큰
+        적재·토큰 진단 로그는 pytmux-885 에서 걷었다. 남은 계정은 훅 `claude-limit` 의
+        `PYTMUX_ACCOUNT` 가 status `claude_account` 로 읽는다.)"""
         if fr.new_cl:
             # 계정 단서를 세션 first-seen 으로 고정(§3.5③). 세션 경계에서
             # None 으로 리셋되므로, 그 세션에서 **처음** 검출된 신뢰 계정만
-            # 래치하고 이후 프레임의 검출로는 덮지 않는다(수동 지정 우선).
-            # 예전엔 매 프레임 last-seen 갱신이라, 한 응답이 끝난 뒤 화면에
-            # 우연히 뜬 다른(또는 오검출) 계정 라벨이 이미 확정된 토큰을
-            # 엉뚱한 계정으로 재귀속할 수 있었다. 한 Claude 프로세스=한 계정
-            # 이므로 first-seen 이 의미상 정확하다.
-            if not p._claude_account_manual and p._claude_account is None:
+            # 래치하고 이후 프레임의 검출로는 덮지 않는다. 한 Claude 프로세스=한 계정
+            # 이므로 first-seen 이 의미상 정확하다. (수동 지정 `claude-token-account` 는
+            # pytmux-885 에서 은퇴했다 — 시나리오 §13 Q7.)
+            if p._claude_account is None:
                 acct = claude_account(fr.txt)
-                # footer 전체 표시용 비별칭 계정(같은 판정). 스크랩에서 못 잡고
-                # 프로브 폴백을 쓰는 경우엔 전체가 없어 None → 클라가 별칭으로 폴백.
+                # footer 전체 표시용 비별칭 계정(같은 판정).
                 acct_full = claude_account_full(fr.txt)
                 if not acct:
-                    # 폴백(요청 2026-06-12): 패널 자체 화면엔 계정 라벨
-                    # ('<email>'s Organization)이 안 떠 미식별이면, 그림자
-                    # /usage 프로브가 /status 로 잡은 계정으로 채운다(한
-                    # 머신=한 로그인 가정 — usagedb §5.5 단일계정 가정과 동일).
-                    # 토큰이 'unknown' 으로 적재되던 걸 줄인다. 프로브 계정도
-                    # 없거나 'unknown' 이면 종전대로 None(서버가 unknown 으로 묶음).
+                    # 폴백(요청 2026-06-12): 패널 자체 화면엔 계정 라벨이 안 떠 미식별이면,
+                    # 사용량 API 가 알려 준 계정으로 채운다(한 머신=한 로그인 가정). 그것도
+                    # 없거나 'unknown' 이면 None.
                     pa = (self._usage.get("account")
                           if isinstance(self._usage, dict) else None)
                     if pa and pa != "unknown":
                         acct = pa
-                        acct_full = None   # 프로브는 별칭만 → 전체 미상
+                        acct_full = None   # 별칭만 → 전체 미상
                 if acct:
                     p._claude_account = acct
                     p._claude_account_full = acct_full
@@ -1230,63 +1200,39 @@ class ServerClaudeMixin:
             # 것이 아니라 끌어오지 않는다(pytmux-910 · _update_claude_model).
             if self._update_claude_model(p, fr.txt):
                 fr.changed = True
-            running = tokens.parse_running_tokens(fr.txt)
-            busy = fr.new_cl == "busy"
-            peak0 = p._tok_state.get("peak", 0)   # step 전 진행중 peak
-            fr.committed = tokens.step(p._tok_state, running, busy)
-            if fr.committed > 0:
-                self._log_tokens(sess, t, p, fr.committed)
-            # 10-D 판정용 env-gated 진단(기본 OFF): step 의 running/peak/
-            # committed + 스캔 간격을 라이브로 남긴다.
-            if self._token_debug_on():
-                self._log_token_debug(p, t, state=fr.new_cl, busy=busy,
-                                      running=running, peak_before=peak0,
-                                      committed=fr.committed)
-            # 표시용 누계 = 확정 total + **진행 중 응답의 peak**(아직 미확정).
-            # 예전엔 total 만 써서, 스트리밍 중인 현재 응답 토큰이 빠져 Claude
-            # 표시보다 항상 적게 나왔다(#20). peak 는 확정 시 total 로 접히므로
-            # total+peak 는 경계에서 연속적이고 이중계산이 없다.
-            live = p._tok_state["total"] + p._tok_state["peak"]
-            if live != p._session_tokens:
-                p._session_tokens = live
-                fr.changed = True
-            # §10-D P4: 트랜스크립트 권위 토큰 증분 적재(usage_xc). 위 footer
-            # 스크랩(live)은 cache_read/creation 을 못 봐 실제의 ~0.4%만 잡는
-            # 라이브 활동신호로 남기고, 4항목 정확 누계는 ~/.claude 트랜스크립트
-            # 에서 적재한다. 응답 종료(fr.committed>0)엔 그 턴의 usage 가 막 기록됐
-            # 으므로 강제 테일, 그 외엔 _XC_TAIL_FRAMES 주기로만 — best-effort.
-            self._xc_tail_pane(sess, t, p, force=fr.committed > 0)
-        elif p._session_tokens:
-            # 세션 종료(None) — 진행 중 peak 가 미확정 채 버려지던 지점(10-D).
-            # busy footer 가 idle 프레임을 거치지 않고 곧장 사라지면(응답
-            # 스트리밍 중 Claude 종료·Ctrl-C·/quit 등) step 의 not-busy 확정을
-            # 못 거쳐 진행 중 peak 가 유실됐다. reset 전에 그 peak 를 1회
-            # 영속 확정해 마지막(부분) 응답의 토큰을 보존한다.
-            #   trade-off: busy↔None 깜빡임 뒤 같은 응답이 재개되면 재계수(과대)
-            #   여지가 있으나, §10-D 캡처 감사에서 running 중 None 프레임이 0건
-            #   (busy→None 직행 = 사실상 진짜 종료)이라 실질 위험 없음. 그래도
-            #   발생하면 미미한 1회 과대 vs 현행 1회 유실 — 누락 방향을 택한다.
-            surviving = p._tok_state.get("peak", 0)
-            if surviving > 0:
-                self._log_tokens(sess, t, p, surviving)
-            if self._token_debug_on():
-                self._log_token_debug(
-                    p, t, state=fr.new_cl, busy=False, running=None,
-                    peak_before=surviving,
-                    committed=surviving, reset=True)
-            p._session_tokens = 0
-            p._tok_state["peak"] = 0
-            p._tok_state["total"] = 0
-            fr.changed = True
+
+    def _scan_response_swap(self, fr, p):
+        """연속 busy 중 **다음 응답이 시작됐나**를 가린다 → `fr.swap`.
+
+        busy footer 의 `↑/↓ N tokens` 는 **지금 응답 한 건**의 진행 수라 응답이 바뀌면 작은
+        값에서 다시 오른다. 그래서 busy 가 이어지는 동안 그 수가 직전 최댓값보다 크게
+        줄면(절반 이하 · 최소 50) idle 갭 없이 다음 응답이 시작된 것이다 — 뒤의 프롬프트
+        승격이 그 순간을 «지금 처리 중인 프롬프트» 를 넘기는 경계로 쓴다.
+
+        ⛔ **세지 않는다.** 수는 이 프레임의 경계 판정에만 쓰고 어디에도 쌓거나 싣지
+        않는다. 종전에는 토큰 회계(`tokens.step`)가 같은 규칙으로 응답별 최댓값을 누계에
+        «확정» 하면서 그 확정을 이 경계로도 내놨다 — 회계를 걷으면서(pytmux-885) 경계 판정만
+        여기 남겼다. busy 가 아니면 기준을 비운다(응답 종료는 busy→idle 경계가 맡는다)."""
+        if fr.new_cl != "busy":
+            p._swap_peak = 0
+            return
+        running = claude_running_tokens(fr.txt)
+        if running is None:
+            return
+        peak = getattr(p, "_swap_peak", 0)
+        if peak > 0 and running < peak - max(50, peak // 2):
+            fr.swap = True
+            peak = 0
+        p._swap_peak = max(peak, running)
 
     def _scan_prompt_promotion(self, fr, p):
         """큐된 프롬프트 승격(#4)·화면 프롬프트 반영(§10 #19) phase.
 
-        **fr.committed 를 읽는다**(연속 busy 중 급감 = 다음 응답 시작 경계)."""
+        **fr.swap 을 읽는다**(연속 busy 중 급감 = 다음 응답 시작 경계)."""
         # 큐된 프롬프트 승격(#4): 헤더는 "지금 처리 중인 프롬프트"를 보여야
         # 한다. busy 중 입력한 프롬프트는 _track_prompt 가 pending_prompts 에
         # 쌓아 뒀다(last_prompt 즉시 안 바꿈). 응답 경계 — ① busy→non-busy(응답
-        # 종료) 또는 ② 연속 busy 중 running 토큰 급감(fr.committed>0 = 다음 응답
+        # 종료) 또는 ② 연속 busy 중 running 토큰 급감(fr.swap = 다음 응답
         # 시작) — 에서 큐의 다음 프롬프트를 last_prompt 로 승격한다.
         if p._claude is None:
             if p.pending_prompts:
@@ -1315,7 +1261,7 @@ class ServerClaudeMixin:
             else:
                 p._busy_exit_miss = 0
                 boundary = exit_now       # busy→limit/None 등은 즉시
-            if not boundary and fr.committed > 0 and fr.new_cl == "busy":
+            if not boundary and fr.swap and fr.new_cl == "busy":
                 boundary = True
             if boundary and p.pending_prompts:
                 p.last_prompt = p.pending_prompts.pop(0)
@@ -1446,10 +1392,8 @@ class ServerClaudeMixin:
                 # 세션 경계 phase(분할): 새 세션 리셋·종료 시 예약 해제.
                 self._scan_session_boundary(fr, p)
                 # 수동 /clear 감지: 이미 Claude 세션 중(old_cl)인데 환영 배너가 **새로**
-                # 뜨면(빈 컨텍스트) 토큰 누계를 새 세션으로 끊는다. pytmux 자동화(_pc_
-                # advance)를 안 타는 사용자 직접 /clear 가, 상태줄 ctx 근사%(누계/윈도우)를
-                # 안 비워 /clear 후에도 옛 % 가 남던 문제 수정. 배너가 머무는 동안은
-                # _welcome_seen 으로 1회만. 신규 시작(old_cl 없음)은 위 None→Claude 가 처리.
+                # 뜨면(빈 컨텍스트) 세션을 새 세션으로 끊는다(pytmux 자동화 _pc_advance 를
+                # 안 타는 사용자 직접 /clear). 배너가 머무는 동안은 _welcome_seen 으로 1회만. 신규 시작(old_cl 없음)은 위 None→Claude 가 처리.
                 wel = claude_welcome(txt)
                 if wel and not p._welcome_seen and old_cl:
                     promptblocks.latch_clear(p)
@@ -1457,14 +1401,16 @@ class ServerClaudeMixin:
                     p._xc_anchor_next = 0
                     p._xc_resolve_n = 0
                     p._xc_resolve_epoch = getattr(p, "_xc_resolve_epoch", 0) + 1
-                    self._reset_token_session(p)
+                    self._reset_claude_session(p)
                     changed = True
                 p._welcome_seen = wel
-                # 계정·모델·토큰 회계 phase(분할) — fr.committed 를 만든다.
-                self._scan_token_accounting(fr, sess, t, p)
+                # 계정·모델 phase(분할).
+                self._scan_account_model(fr, p)
+                # 응답 교체 감지 phase — fr.swap 을 만든다(토큰은 세지 않는다 · pytmux-885).
+                self._scan_response_swap(fr, p)
                 # (M18-B 의 limit 진입 시 5h 상한 학습(_learned_5h_cap)은 S6 T3 에서
                 #  분모 근사 폐기와 함께 제거 — 5h% 는 이제 /usage 실측만 따른다.)
-                # 프롬프트 승격 phase(분할) — fr.committed 를 응답 경계로 읽는다.
+                # 프롬프트 승격 phase(분할) — fr.swap 을 응답 경계로 읽는다.
                 self._scan_prompt_promotion(fr, p)
                 # 완료 감지(idle 안정)·자동 리드로우·완료 알림 phase — 로드맵 #1
                 # God-분할로 _scan_done_and_redraw 추출(동작 불변).
@@ -1504,100 +1450,28 @@ class ServerClaudeMixin:
                 best, score = s, pri[s]
         return best
 
-    def _account_token_total(self, ap) -> int:
-        """활성 패널의 Claude 계정을 키로, 그 계정에 속한 모든 패널(전체 세션·탭
-        순회)의 세션 누적 토큰을 합산한다(§10 계정별 합계).
-
-        §10-B(2026-06-11): **같은 계정이면 어느 탭/패널이 활성이어도 같은 합계**가
-        보이게 한다. 과거엔 계정 추정 전(미식별) 패널에서 활성 패널 단독 누계로
-        폴백해, 식별된 패널(계정 합계)과 미식별 패널(단독 누계)을 오갈 때 좌하단
-        숫자가 출렁였다. 규칙:
-        - 식별된 계정이 **하나뿐**(또는 전부 미식별)이면 단일 계정으로 보고,
-          미식별 패널까지 포함해 Claude 흔적이 있는 전 패널을 합산한다 — 어떤
-          패널이 활성이어도 같은 숫자.
-        - 계정이 **둘 이상** 식별된 상태에선 활성 패널 계정의 합계(기존 동작).
-          활성 패널이 미식별이면 귀속이 모호하므로 0 을 보낸다 — 클라이언트가
-          마지막 비어있지 않은 값을 유지해 표시 숫자는 그대로 머문다.
-        활성 패널이 Claude 가 아니면 0(클라 지속표시·렌더는 claude_active 게이트)."""
-        if not ap or not (ap._claude or ap._claude_account):
-            return 0
-        # Claude 흔적(실행 중이거나 계정이 식별됐던) 패널만 모은다 — 종료된 패널도
-        # 계정이 남아 있으면 누계를 유지한다(기존 합산과 동일한 포함 기준 + 미식별).
-        panes = [p for p in self._all_panes()
-                 if p._claude or p._claude_account]
-        known = {p._claude_account for p in panes if p._claude_account}
-        if len(known) <= 1:
-            return sum(p._session_tokens for p in panes)
-        acct = ap._claude_account
-        if acct:
-            return sum(p._session_tokens for p in panes
-                       if p._claude_account == acct)
-        return 0
-
-    def _account_token_total_xc(self, ap) -> int:
-        """상태줄 계정 Σ 의 **cache-포함 권위값**(usage_xc full). `_account_token_total`
-        과 같은 단일/다중 계정 의미론을 따르되 스크랩 라이브 누계 대신 트랜스크립트
-        회계를 쓴다. usage_xc 미보유(v8 전)·빈 테이블·예외는 스크랩 누계로 폴백한다.
-
-        주의: v8 전 백필된 레거시 xc 행은 account=NULL(미상)이라 계정 분해가 불완전
-        하다. 그래서 **단일 계정**(known≤1, _account_token_total 과 동형)일 때만 전체
-        full(unknown 포함)을 합쳐 안전하게 권위값으로 쓰고, 다중 계정에서만 계정별
-        분해를 신뢰한다(분해 불완전분은 그 계정에 덜 잡힐 수 있으나 다중계정은 드묾).
-
-        핫패스(매 status) 비용: 단일 계정이면 이미 dirty-게이트로 캐시된
-        `_xc_totals_for_status()` 의 full 을 재사용해 **추가 쿼리가 없다**(같은 status 가
-        xc_totals 필드용으로 이미 1회 호출). 다중 계정일 때만 계정별 GROUP BY 를 돈다."""
-        if not ap or not (ap._claude or ap._claude_account):
-            return 0
-        try:
-            panes = [p for p in self._all_panes()
-                     if p._claude or p._claude_account]
-            known = {p._claude_account for p in panes if p._claude_account}
-            if len(known) <= 1:
-                # 단일 계정 → 캐시된 전체 full(unknown 포함). 캐시 비면(구버전/빈
-                # usage_xc) 스크랩 누계로 폴백.
-                full = self._xc_totals_for_status().get("full")
-                return int(full) if full else self._account_token_total(ap)
-            if not hasattr(usagedb, "xc_totals_by_account"):
-                return self._account_token_total(ap)
-            conn = self._tokens_db_conn()
-            if conn is None:
-                return self._account_token_total(ap)
-            by = usagedb.xc_totals_by_account(conn)
-            if not by:
-                return self._account_token_total(ap)
-            acct = ap._claude_account
-            if acct:
-                return int(by.get(acct, 0))
-            return 0
-        except Exception:
-            return self._account_token_total(ap)
+    # (상태줄 계정 Σ 의 재료 `_account_token_total`·`_account_token_total_xc` 는 pytmux-885
+    #  에서 토큰 회계와 함께 걷었다 — status 에 `claude_tokens` 가 더는 없다.)
 
     def _usage_text(self, p):
-        """M18-A: 상태줄 컨텍스트 표시. Claude 가 점유%를 그리면 그대로(`ctx N% / 1M`),
-        배지만 있으면(점유% 미상) 세션 누계/윈도우로 **근사 사용%**를 `~` 로 곁들인다.
-        근사는 누계 기반이라 라이브 점유와 다르므로 윈도우 미만일 때만 보인다(§9.2)."""
+        """M18-A: 상태줄 컨텍스트 표시 — 이 패널 화면의 footer 에서 읽은 그대로(`ctx:N%` ·
+        `ctx:N%/1M` · 배지만 있으면 `1M ctx`). 상태줄 규칙(`statusbadges`)은 `ctx` 로 시작하는
+        것만 그린다(G3 · pytmux-923).
+
+        (배지만 있을 때 세션 토큰 누계/윈도우로 짓던 근사 `ctx:~N%/1M` 은 pytmux-885 에서 토큰
+        회계와 함께 걷었다 — 시나리오 §2.1 «화면에서만 읽는다».)"""
         if p is None:
             return None
-        u = p._claude_usage
-        if not u:
-            return None
-        if u.endswith(" ctx") and "%" not in u:   # 배지-only("1M ctx")
-            wt = ctx_window_tokens(u)
-            st = p._session_tokens
-            if wt and 0 < st < wt:
-                # 콤팩트 포맷 'ctx:~N%/1M'. ~ 는 근사(세션누계 기반) 표시 유지.
-                return f"ctx:~{round(st / wt * 100)}%/{u[:-4]}"
-        return u
+        return p._claude_usage or None
 
-    def _tok5h_pct(self, p, total):
+    def _tok5h_pct(self, p, _total=None):
         """세션(5h) 한도 근접도 %(int)|None — **실측만**(S6 T3).
         OAuth 사용량 API 값(`self._usage` · pytmux-880 부터 유일한 출처)이 있으면 그 세션 %
         를 그대로, 없으면 None(지어내지 않음). 과거 ② 분모 근사(token_budget_5h 설정/
         limit 관측 학습 _learned_5h_cap 기반 total/cap)는 실측 1차화로 죽은 코드가
         돼 폐기했다(2026-06-10 사용자 결정, 시나리오 §7-3) — 근사가 실측과 섞여
-        보이던 모순(999%/5h 류)도 함께 사라진다. total 인자는 호출부(C5 재사용
-        합계) 시그니처 유지용으로만 남는다."""
+        보이던 모순(999%/5h 류)도 함께 사라진다. 둘째 인자는 옛 호출부 호환용으로만 남고
+        읽지 않는다(그 값 — 계정 토큰 합계 — 은 pytmux-885 에서 걷었다)."""
         if p is None or not p._claude:
             return None
         # ⛔ 패널별 5h%(statusline 다리)와 「계정이 다르면 숨김」은 pytmux-880 에서 걷었다
@@ -1713,12 +1587,10 @@ class ServerClaudeMixin:
             u["model"] = prev["model"]
         if "account" not in u and prev.get("account"):
             u["account"] = prev["account"]
-        changed = {k: v for k, v in u.items() if k != "source"} != \
-            {k: v for k, v in prev.items() if k != "source"}
+        # (값이 바뀐 순간을 토큰 DB 의 `limits` 표에 적던 `_record_usage_snapshot` 은 pytmux-885
+        #  에서 DB 와 함께 걷었다 — 시나리오 §4 ⑧.)
         self._usage = u
         self._usage_ts = time.time()
-        if changed:
-            self._record_usage_snapshot(u, "oauth")
         for s in list(self.sessions.values()):
             self._broadcast_session(s)
         return True
@@ -1787,22 +1659,16 @@ class ServerClaudeMixin:
             i += 1
         pane._inbuf = buf[-500:]
 
-    # ---- 토큰 사용량 영속 저장(#7, SQLite) — S5 토큰 모듈화 T2 에서 코어 server.py
-    # 에서 이리로 이전. 코어는 더 이상 토큰 DB를 모른다(usagedb/usagelog
-    # import 도 코어에서 제거). 런타임 상태(_tokens_db 등)는
-    # server_init 훅(_init_token_state)이 설치한다 — 디렉토리 삭제 시 코어 server 에
-    # 이 속성들이 아예 안 생기고, 읽는 코드(아래 메서드들)도 함께 사라진다.
-    def _init_token_state(self):
-        """server_init 훅이 부른다 — 토큰 DB 연결 런타임 상태를 코어
-        server.__init__ 에서 빼내 여기서 설치한다(delete-to-disable).
-        (§7-4: 절대 예산 deprecate 로 일예산 누계 _today_*/_budget_level 은 제거.)"""
-        self._tokens_db = None
-        # §3.5②: 세션 일련번호를 DB max(session) 으로 시드했는지(첫 세션 부여 직전 1회).
-        # 재시작 후 _claude_session_seq=0(코어) 가 옛 세션 id 와 충돌하는 것 방지.
-        self._session_seq_seeded = False
-        # #28 진단 로깅 스팸 가드: 반복 실패(매 커밋 DB 재연결 시도·10분 주기
-        # 프로브)가 error.log 를 도배하지 않게 '첫 실패만' 기록하는 플래그.
-        self._tokens_db_err = False
+    # ---- 서버 런타임 상태(server_init 훅) ----
+    # (토큰 사용량 영속 저장(#7, SQLite) — DB 경로 고르기 · 옛 자리 DB 이관 · 형제 임시 DB 청소 ·
+    #  JSONL 일회 임포트 · 응답별 확정 토큰 적재 — 은 pytmux-885(토큰 은퇴 B6)에서 걷었다.
+    #  서버는 DB 를 열지 않고 `db/` 디렉터리를 만들지 않으며, 옛 플러그인 디렉터리의 DB 를
+    #  복사해 오지 않는다. 디스크에 남은 DB 파일은 사용자의 기록이라 지우지 않는다(시나리오 §5.5).)
+    def _init_claude_state(self):
+        """server_init 훅이 부른다 — Claude 서버 런타임 상태를 설치한다.
+
+        (종전 이름 `_init_token_state` — 토큰 DB 연결·세션 번호 시드 플래그는 pytmux-885 에서
+        걷었다.)"""
         # S6 T3: 마지막 실측(OAuth 사용량 API) 수신 시각 — 표시층 stale 표기(`usage_age_sec`).
         # _usage(값)는 코어 잔류 초기화(§1.4)지만 ts 는 플러그인 소유.
         self._usage_ts = None
@@ -1810,419 +1676,12 @@ class ServerClaudeMixin:
         # None = 아직 안 말했다(또는 기록이 걷혀 되돌렸다). _notice_fullscreen_off 참조.
         self._fullscreen_off_said = None
 
-    @property
-    def tokens_log_path(self) -> str:
-        """(레거시) 응답별 확정 토큰의 JSONL 로그 경로. 이제 저장은 SQLite(tokens_db_path)
-        로 옮겼고, 이 경로는 **기존 이력을 DB 로 일회 임포트**하는 원본으로만 남는다
-        (휘발 영역 state_base, docs/internal/TOKEN_USAGE_STORAGE_DESIGN.md §5)."""
-        return ipc.state_base(self.sock_path) + ".tokens.jsonl"
-
-    def _tokens_db_filename(self) -> str:
-        """DB 파일명. 기본 소켓은 claude-tokens.db, 그 외(임시 소켓 등)는 소켓 id 로 격리."""
-        if self.sock_path == ipc.default_endpoint():
-            return "claude-tokens.db"
-        return f"claude-tokens-{self._capture_id()}.db"
-
-    @property
-    def tokens_db_path(self) -> str:
-        """토큰 사용량 SQLite DB 경로. 고르는 차례:
-        `PYTMUX_TOKENS_DB`(강제 — 시험이 임시 파일을 주입해 실 DB 오염을 막는다) →
-        `<PYTMUX_HOME>/db/`(§10-E #1 통합) → **`ipc.TOKENS_DB_DIR`**(코드 옆 `pytmuxlib/claude/db/`).
-
-        셋째 자리는 명시 상수다(pytmux-804 · 사람 결정 D5). 종전에는 이 모듈의 `__file__`
-        에서 골라 `pytmuxlib/plugins/claude-code/db/` 였는데, 그러면 모듈을 옮기는 순간
-        서버가 **오류 없이** 빈 새 DB 를 만들고 옛 이력은 옛 디렉터리에 남는다. 옛 자리의
-        DB 는 `_migrate_legacy_db` 가 첫 연결 시 1회 **복사**해 온다(원본 보존).
-        db/ 는 .gitignore(앵커 없는 `db/`)·중앙 p4ignore 로 버전관리에서 제외한다."""
-        override = os.environ.get("PYTMUX_TOKENS_DB")
-        if override:
-            return override
-        # §10-E #1: PYTMUX_HOME 통합 시 토큰 DB 도 <home>/db/ 아래로(설정·상태 한 곳).
-        home = ipc.pytmux_home()
-        if home:
-            return os.path.join(home, "db", self._tokens_db_filename())
-        return self._code_tokens_db_path()
-
-    def _legacy_tokens_db_path(self) -> str:
-        """이 CL(S5 T5) 이전 또는 타 머신의 DB 위치: 프로젝트 루트 `db/`. 마이그레이션 원본."""
-        from pytmuxlib.servercapture import PROJECT_DIR
-        return os.path.join(PROJECT_DIR, "db", self._tokens_db_filename())
-
-    def _code_tokens_db_path(self) -> str:
-        """코드 옆 기본 자리(`ipc.TOKENS_DB_DIR` = `pytmuxlib/claude/db/`)의 DB 경로 —
-        평소(PYTMUX_HOME 미설정) 기본 저장 위치이자, PYTMUX_HOME 통합 시 <home>/db 로의
-        첫째 이주 원본(pytmux-804)."""
-        return os.path.join(ipc.TOKENS_DB_DIR, self._tokens_db_filename())
-
-    def _plugin_tokens_db_path(self) -> str:
-        """**옛** 기본 자리(`ipc.TOKENS_DB_OLD_DIR` = `pytmuxlib/plugins/claude-code/db/`)의
-        DB 경로 — S5 T5 ~ S05 동안의 평소 위치. 이제 이주 원본으로만 쓴다(pytmux-804)."""
-        return os.path.join(ipc.TOKENS_DB_OLD_DIR, self._tokens_db_filename())
-
-    def _tokens_db_copy_sources(self, new_path: str) -> list:
-        """`new_path` 로 **복사**(원본 보존)해 올 후보 DB 경로들, 앞의 것이 우선.
-
-        PYTMUX_HOME 통합이면 코드 옆 기본 자리 → 옛 플러그인 자리, 아니면 옛 플러그인
-        자리 하나(코드 옆 자리가 곧 new_path 다). 자기 자신은 뺀다."""
-        cands = []
-        if ipc.pytmux_home():
-            cands.append(self._code_tokens_db_path())
-        cands.append(self._plugin_tokens_db_path())
-        new_abs = os.path.abspath(new_path)
-        return [c for c in cands if os.path.abspath(c) != new_abs]
-
-    #: DB 와 **같은 디렉터리**에 사는 기기 신원·동기화 비밀(옛 토큰 동기화가 만든 파일 ·
-    #: pytmux-804). 동기화 코드는 pytmux-883 에서 걷었지만 이 파일들은 **사용자 디스크의
-    #: 것이라 그대로 둔다**(시나리오 §5.5) — DB 를 옮길 때 같이 따라가게만 한다. 이 이전
-    #: 코드 자체는 B6(pytmux-885)이 DB 와 함께 걷는다.
-    _TOKENS_DB_DIR_COMPANIONS = ("host_id", "sync_device.id", "sync_device.key",
-                                 "sync_vault.key")
-
-    @classmethod
-    def _copy_db_companions(cls, old: str, new_path: str) -> None:
-        """DB 를 복사해 오기 **전에** 그 옆의 신원·비밀 파일과 경고 이력을 따라 복사한다.
-
-        새 자리에 이미 있으면 덮지 않는다(그 자리에서 이미 등록했을 수 있다). 메인 DB 가
-        «이주 끝» 표식이라(`_migrate_legacy_db` 가 그것만 보고 멱등을 판정) 이 파일들이
-        **먼저** 서야 한다 — 순서를 뒤집으면 그 사이에 죽었을 때 다음 기동이 DB 를 보고
-        건너뛰어 신원이 영영 안 따라온다. 각 파일은 임시 이름에 쓴 뒤 `os.replace`(원자적)."""
-        import shutil
-        src_dir, dst_dir = os.path.dirname(old), os.path.dirname(new_path)
-        names = list(cls._TOKENS_DB_DIR_COMPANIONS)
-        stem = os.path.basename(old)
-        names.append((stem[:-3] if stem.endswith(".db") else stem) + ".warnhist.jsonl")
-        try:
-            os.makedirs(dst_dir, exist_ok=True)
-        except OSError:
-            return
-        for name in names:
-            src, dst = os.path.join(src_dir, name), os.path.join(dst_dir, name)
-            if not os.path.isfile(src) or os.path.exists(dst):
-                continue
-            tmp = "%s.part-%d" % (dst, os.getpid())
-            try:
-                shutil.copy2(src, tmp)          # 모드(0600)째 복사
-                os.replace(tmp, dst)
-            except OSError:
-                with contextlib.suppress(OSError):
-                    os.unlink(tmp)
-
-    @staticmethod
-    def _copy_db_tree(old: str, new_path: str) -> bool:
-        """old DB(+WAL 사이드카 -wal/-shm)를 new_path 로 **복사**(원본 보존). 성공 True.
-
-        ⛔ **최종 이름으로 곧장 쓰지 않는다**(pytmux-474). 실측(2026-09-03 · macOS):
-        72MB DB 를 복사하는 동안 다른 스레드가 같은 경로를 열면 SQLite 가 **반쯤 쓰인
-        파일**을 읽어 `database disk image is malformed` 로 죽는다. 실제로 토큰 동기화
-        워커의 executor 연결이 그 창에 끼어 서버 error.log 에 트레이스백을 남겼고,
-        QA T3 의 여섯 스텝이 그 한 건을 S1 로 신고했다(재현률: 복사 시작 직후 수십 ms).
-
-        그래서 **같은 디렉터리의 임시 이름**으로 다 쓴 뒤 `os.replace` 로 제자리에
-        놓는다 — 관찰자는 «아직 없음» 아니면 «완전한 것» 둘 중 하나만 본다. 임시 이름이
-        같은 디렉터리라야 rename 이 원자적이다(다른 파일시스템이면 rename 이 복사로
-        떨어져 원자성이 사라진다).
-
-        ★ 사이드카를 **먼저** 제자리에 놓고 메인 DB 를 **맨 마지막**에 놓는다: 메인이
-        없으면 아무도 그 DB 를 못 열므로, 그 순간의 사이드카는 아무 의미가 없다. 순서를
-        뒤집으면 «메인은 새 것인데 WAL 은 아직 없는» 창이 생겨 최근 커밋이 잠깐 사라져
-        보인다.
-        """
-        import shutil
-
-        def _stage(src, dst):
-            """`dst` 옆의 임시 이름으로 복사하고 그 경로를 준다(실패면 None)."""
-            tmp = "%s.part-%d" % (dst, os.getpid())
-            try:
-                shutil.copy2(src, tmp)
-                return tmp
-            except OSError:
-                with contextlib.suppress(OSError):
-                    os.unlink(tmp)
-                return None
-
-        try:
-            os.makedirs(os.path.dirname(new_path), exist_ok=True)
-        except OSError:
-            return False
-        main_tmp = _stage(old, new_path)
-        if main_tmp is None:
-            return False                # 메인 DB 는 필수 — 종전과 같이 False
-        # 사이드카는 **있을 때만·덮어쓰지 않고·실패해도 넘어간다**(종전 그대로 —
-        # WAL 이 없어도 DB 는 유효하다). 다만 자리에 놓는 순서는 아래가 정한다.
-        side = []
-        for suffix in ("-wal", "-shm"):
-            s_path, d_path = old + suffix, new_path + suffix
-            if not os.path.exists(s_path) or os.path.exists(d_path):
-                continue
-            tmp = _stage(s_path, d_path)
-            if tmp is not None:
-                side.append((tmp, d_path))
-        for tmp, d_path in side:        # 사이드카 먼저
-            with contextlib.suppress(OSError):
-                os.replace(tmp, d_path)
-        try:
-            os.replace(main_tmp, new_path)      # 메인은 맨 마지막(이 한 걸음이 원자성)
-        except OSError:
-            with contextlib.suppress(OSError):
-                os.unlink(main_tmp)
-            return False
-        return True
-
-    @staticmethod
-    def _harden_db_dir(db_path: str) -> None:
-        """토큰 DB 디렉터리를 소유자 전용으로 조인다(pytmux-34 #1 · S2).
-
-        그 디렉터리에는 토큰 DB(계정 이메일 원문)와 동기화 비밀 — `sync_vault.key`(모든
-        머신 레코드의 복호 키)·`sync_device.key`(기기 서명 개인키)·`sync_device.id` — 가
-        함께 산다. 코드가 기대던 `0600`/`0700` 은 **Windows 에서 ACL 을 바꾸지 않는다**.
-        PYTMUX_HOME 없는 기본 설치의 DB 디렉터리는 소스 체크아웃 안이라 비시스템
-        드라이브 루트의 `Authenticated Users:(M)` 이 그대로 내려왔다(실측) — 다른 로컬
-        계정이 키를 읽거나 바꿔치기할 수 있었다.
-
-        `(OI)(CI)` 로 조이므로 그 안에 이미 있거나 앞으로 만들어질 파일(DB·사이드카·키
-        셋)이 **상속으로** 소유자 전용이 된다(옛 동기화가 남긴 키 파일도 그대로 조여진다). ipc 의 표식 캐시로 머신당 한 번만 icacls 를 띄운다.
-        ⛔ `PYTMUX_TOKENS_DB` 로 받은 임의 경로의 디렉터리(예: %TEMP%)는 **조이지 않는다**
-        — 우리 것이 아닌 공용 디렉터리의 ACL 을 바꾸면 안 된다(호출자가 그 갈래 전에 끊는다)."""
-        d = os.path.dirname(os.path.abspath(db_path))
-        try:
-            os.makedirs(d, exist_ok=True)
-        except OSError:
-            return
-        if not ipc.IS_WINDOWS:
-            try:
-                os.chmod(d, 0o700)
-            except OSError:
-                pass
-            return
-        ipc._harden_win_acl(d, is_dir=True)
-
-    def _migrate_legacy_db(self, new_path: str):
-        """토큰 DB 를 새 위치(new_path)로 1회 마이그레이션한다 — 이력 유실 없이 무중단,
-        WAL 사이드카(-wal/-shm) 동반. PYTMUX_TOKENS_DB 강제 지정(테스트) 시엔 건너뛴다.
-        new_path 에 이미 DB 가 있으면 아무것도 안 한다(멱등).
-
-        원본 후보(우선순위 · `_tokens_db_copy_sources`):
-          ① **복사**(원본 보존) — 신원·비밀 파일(`_copy_db_companions`)을 먼저, DB 는 그다음.
-             · PYTMUX_HOME 통합(new_path=<home>/db): 코드 옆 기본 자리(`ipc.TOKENS_DB_DIR`)
-               → 옛 플러그인 자리(`ipc.TOKENS_DB_OLD_DIR`). PYTMUX_HOME 을 껐다 켜도 원본이
-               그대로 유효하다(사용자 요청 2026-06-17).
-             · 평소(new_path=코드 옆 자리): 옛 플러그인 자리(pytmux-804 · 사람 결정 D5 —
-               플러그인 디렉터리를 걷어도 이력이 따라온다).
-          ② **레거시 PROJECT_DIR/db**(S5 T5 이전 위치): **이동**(move)으로 정리 — 진짜 옛
-             위치라 남겨둘 이유가 없다."""
-        if os.environ.get("PYTMUX_TOKENS_DB"):
-            return
-        # 모든 DB 진입(서버 연결 `_tokens_db_conn`)이 여기를 먼저 지나므로, DB 디렉터리
-        # 하드닝도 이 자리에 둔다(pytmux-34 #1).
-        self._harden_db_dir(new_path)
-        if os.environ.get("PYTMUX_NO_DB_MIGRATE"):
-            # 스크래치 홈(QA 슬롯·run-pytmux 드라이버)은 사용자의 **실 토큰 DB**(이메일
-            # 원문 포함 · 실측 72MB)를 끌어오지 않는다(pytmux-34 #9). 끌어오면 기동 직후
-            # 루프가 복사만큼 멎고, 개인 데이터 사본이 /tmp 슬롯에 남는다.
-            return
-        if os.path.exists(new_path):
-            return
-        # ① 복사 원본(원본 보존). 신원·비밀을 DB 보다 **먼저** 세운다(_copy_db_companions).
-        for src in self._tokens_db_copy_sources(new_path):
-            if os.path.exists(src):
-                self._copy_db_companions(src, new_path)
-                if self._copy_db_tree(src, new_path):
-                    return
-        # ② 레거시 PROJECT_DIR/db → new_path 이동(기존 S5 T5 거동). EXDEV 면 복사 폴백.
-        old = self._legacy_tokens_db_path()
-        if old == new_path or not os.path.exists(old):
-            return
-        try:
-            os.makedirs(os.path.dirname(new_path), exist_ok=True)
-            os.replace(old, new_path)
-        except OSError:
-            if not self._copy_db_tree(old, new_path):   # 크로스 디바이스 폴백(원본 남음)
-                return
-            return
-        for suffix in ("-wal", "-shm"):      # SQLite WAL 사이드카도 따라 옮긴다(있으면)
-            if os.path.exists(old + suffix) and not os.path.exists(new_path + suffix):
-                try:
-                    os.replace(old + suffix, new_path + suffix)
-                except OSError:
-                    pass
-
-    def _sweep_stale_token_dbs(self, mine: str) -> int:
-        """엔드포인트별 임시 토큰 DB(`claude-tokens-<id>.db`)에 **수명**을 준다. 지운 수.
-
-        기본 소켓이 아닌 엔드포인트는 저마다 제 DB 파일을 갖는다(`_tokens_db_filename`).
-        시험·드라이버·일회용 슬롯이 그런 엔드포인트로 서버를 띄우므로 그 파일이
-        **끝없이 쌓인다** — 이 저장소 트리 실측(2026-09-02) 22개 · playground 실측
-        (pytmux-435 ④) **1463개**. 아무도 지우지 않았다.
-
-        ⛔ **자료를 잃지 않는 규칙으로만 지운다.** 나이만 보면 몇 주 뒤에 돌아온
-        `-L work` 소켓의 이력을 지울 수 있다. 그래서 셋을 다 만족할 때만 지운다:
-
-          ⑴ 내 것도, 공유 기본(`claude-tokens.db`)도 아니다
-          ⑵ `mtime` 이 `_STALE_DB_DAYS` 보다 오래됐다
-          ⑶ **행이 하나도 없다** — 사용자 테이블 전부를 세어 0 일 때만.
-
-        ⑶ 이 이 함수의 값이다. 「비었을 것이다」가 아니라 **비었음을 확인하고** 지우므로
-        규칙이 틀려도 잃는 것이 없다. 테이블 목록은 `sqlite_master` 에서 읽는다 —
-        스키마가 자라도 손볼 데가 없다(하드코딩한 목록은 조용히 낡는다).
-
-        어떤 실패도 삼킨다 — 토큰 로깅 본 흐름을 이 청소가 막으면 안 된다."""
-        import glob
-        try:
-            base = os.path.dirname(mine)
-            cutoff = time.time() - _STALE_DB_DAYS * 86400
-            gone = 0
-            # ⛔ **상한은 «본 개수»가 아니라 «거둔 개수»다**(pytmux-435 ④ 후속 ·
-            # 2026-09-03 실측). 종전엔 `sorted(glob(...))[:CAP]` 로 **거르기 전에**
-            # 잘랐다 — 파일이 CAP 보다 많으면 매 회차 **이름순 앞 CAP 개만** 보게
-            # 되고, 그것들이 「행이 있어서」 못 지우는 것이면 스윕은 영영 0건이다.
-            # 그 자리를 이 상자에서 그대로 봤다: 1144개 중 묵은 것 1098개인데 앞
-            # 200개 표본의 94%가 행이 있어, 지운 뒤로는 **한 개도 못 줄었다**.
-            # 이제 전부를 훑되 **거둔 것이 CAP 에 닿으면 멈춘다** — 한 회차가 태우는
-            # 일의 상한은 그대로이고(그것이 CAP 의 목적이다) 진도는 나간다.
-            for path in sorted(glob.glob(os.path.join(base,
-                                                      "claude-tokens-*.db"))):
-                if gone >= _STALE_DB_CAP:
-                    break
-                if os.path.abspath(path) == os.path.abspath(mine):
-                    continue                      # ⑴ 내 것
-                try:
-                    if os.path.getmtime(path) > cutoff:
-                        continue                  # ⑵ 아직 젊다
-                except OSError:
-                    continue
-                if not self._token_db_is_empty(path):
-                    continue                      # ⑶ 누군가의 이력이다 — 남긴다
-                for p in (path, path + "-wal", path + "-shm"):
-                    try:
-                        if os.path.exists(p):
-                            os.remove(p)
-                    except OSError:
-                        pass
-                gone += 1
-            if gone:
-                self._log_error("token_db_sweep",
-                                f"행 없는 묵은 임시 토큰 DB {gone}건을 거뒀다"
-                                f"(>{_STALE_DB_DAYS}일 · {base})")
-            return gone
-        except Exception:
-            return 0
-
-    def _schedule_stale_db_sweep(self, mine: str) -> None:
-        """스윕을 **이벤트 루프 밖에서 한 번만** 돌린다(검수 2026-09-05 S-5).
-
-        ☠ 종전엔 `_tokens_db_conn()` 이 스윕을 **동기로** 불렀다. 그 함수의 첫 호출은
-        재개 검증(`_scan_claude` 경로)처럼 **루프 스레드** 위의 동기 자리에 있고,
-        스윕은 「거둔 수」만 상한이라 **묵은 파일 전부**를 `sqlite3.connect` + 테이블별
-        `SELECT` 로 연다 — 그 함수의 주석이 스스로 적은 상자(1144개 중 묵은 것 1098개 ·
-        94%가 행 있음)에서는 매 기동 ~1000회 sqlite 오픈이 루프를 잡고, 그 동안 **모든
-        클라의 프레임이 멎는다**. 상한을 「본 개수」로 되돌리는 것은 답이 아니다 —
-        그것이 바로 pytmux-435 ④ 가 걷어낸, 스윕을 영영 0건으로 만드는 모양이다.
-
-        그래서 일을 줄이지 않고 **자리를 옮긴다**: 스윕은 `mine` 을 빼고 남의 파일만
-        읽기전용으로 여닫으므로 executor 스레드에서 안전하다. 결과는 로그 한 줄뿐이라
-        루프로 돌려받을 것도 없다(fire-and-forget).
-
-        래치(`_tokens_db_swept`)를 따로 두는 이유: `_tokens_db_conn` 은 연결에 실패하면
-        `_tokens_db` 를 못 채워 **매 토큰 커밋마다** 이 앞길을 다시 지난다 — 캐시가
-        래치 노릇을 못 하는 갈림이다.
-
-        루프가 없는 자리(시험·동기 호출)에서는 그대로 여기서 돈다."""
-        if getattr(self, "_tokens_db_swept", False):
-            return
-        self._tokens_db_swept = True
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            self._sweep_stale_token_dbs(mine)
-            return
-        try:
-            loop.run_in_executor(None, self._sweep_stale_token_dbs, mine)
-        except Exception:
-            pass                                  # 청소가 본 흐름을 막지 않는다
-
-    @staticmethod
-    def _token_db_is_empty(path: str) -> bool:
-        """그 DB 의 **사용자 테이블 전부**가 0행인가. 못 열거나 못 세면 False(= 남긴다).
-
-        판정을 못 한 것을 「비었다」로 접으면 그 순간 자료를 잃는다 — 모르면 남긴다."""
-        import sqlite3
-        try:
-            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1.0)
-        except sqlite3.Error:
-            return False
-        try:
-            names = [r[0] for r in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' "
-                "AND name NOT LIKE 'sqlite_%'").fetchall()]
-            if not names:
-                return False                      # 스키마조차 못 읽었다 — 모른다
-            for n in names:
-                row = conn.execute(
-                    f'SELECT 1 FROM "{n}" LIMIT 1').fetchone()
-                if row is not None:
-                    return False
-            return True
-        except sqlite3.Error:
-            return False
-        finally:
-            try:
-                conn.close()
-            except sqlite3.Error:
-                pass
-
-    def _tokens_db_conn(self):
-        """토큰 DB 연결(최초 1회 열고 보관). 먼저 옛 위치(옛 플러그인 db/ · 루트 db/)의 DB 를
-        새 위치로 1회 마이그레이션한다(S5 T5 · pytmux-804). 새(빈) DB 이고 기존 JSONL 이력이
-        있으면 일회 임포트해 누적 통계를 보존하고, 재임포트 방지로 JSONL 을 `.imported` 로
-        옮긴다. 실패해도 None 을 돌려 본 흐름(토큰 로깅)을 막지 않는다."""
-        if self._tokens_db is not None:
-            return self._tokens_db
-        path = self.tokens_db_path
-        self._migrate_legacy_db(path)
-        # 형제 임시 DB 에 수명을 준다(pytmux-435 ④). ⛔ **여기서 동기로 돌지 않는다** —
-        # 루프 스레드를 ~1000회 sqlite 오픈만큼 잡는다(검수 2026-09-05 S-5).
-        self._schedule_stale_db_sweep(path)
-        try:
-            conn = usagedb.connect(path)
-        except Exception:
-            # #28: 토큰 영속이 통째로 멈추는 치명 실패가 조용히 사라지지 않게
-            # error.log 에 남긴다. 매 커밋마다 재시도하므로 첫 실패만 기록(스팸 가드)
-            # — 디스크가 돌아오면 다음 성공 시 플래그를 풀어 재발도 잡힌다.
-            if not self._tokens_db_err:
-                self._tokens_db_err = True
-                self._log_error("tokens_db_connect")
-            return None
-        self._tokens_db_err = False
-        try:
-            if usagedb.count(conn) == 0:
-                old = self.tokens_log_path
-                if os.path.exists(old) and usagedb.import_jsonl(conn, old) > 0:
-                    try:
-                        os.replace(old, old + ".imported")
-                    except OSError:
-                        pass
-        except Exception:
-            self._log_error("tokens_jsonl_import")   # 이력 임포트 실패(1회성 경로)
-        self._tokens_db = conn
-        return conn
-
-    def _log_tokens(self, sess: Session, tab: Tab, pane: Pane, amount: int):
-        """응답 한 건의 확정 토큰을 SQLite 에 적는다(tokens.step committed>0 이벤트)."""
-        rec = usagelog.make_record(
-            ts=time.time(), tab=tab.index, pane=pane.id,
-            session=getattr(pane, "_claude_session_id", 0),
-            account=pane._claude_account, tokens=amount,
-            model=getattr(pane, "_claude_model", None))
-        conn = self._tokens_db_conn()
-        if conn is not None:
-            usagedb.insert(conn, rec)
-
     def _xc_resolve_path(self, pane, on_ready=None):
         """패널의 트랜스크립트(`~/.claude/projects/<proj>/*.jsonl`) 경로를 캐시·주기
         재해석한다(§10-D P3, 없으면 None). lsof/ps 후손 탐색이 비싸 한 번 잡은 경로를
-        _XC_RESOLVE_FRAMES 테일 동안 패널에 캐시하고, 카운트가 0일 때만(첫 호출 포함)
-        다시 해석한다 — claude 재기동으로 경로가 바뀌면 offset 캐시를 무효화해 DB
-        커서로 재이음한다. 1차=pid→열린 jsonl(견고), 2차=cwd→최신 mtime 폴백."""
+        _XC_RESOLVE_FRAMES 조회 동안 패널에 캐시하고, 카운트가 0일 때만(첫 호출 포함)
+        다시 해석한다 — claude 재기동으로 경로가 바뀌면 프롬프트 앵커를 비운다.
+        1차=pid→열린 jsonl(견고), 2차=cwd→최신 mtime 폴백."""
         pid = self._pane_shell_pid(pane)
         if pid != getattr(pane, "_xc_resolve_pid", pid):
             self._xc_apply_path(pane, None)
@@ -2292,8 +1751,6 @@ class ServerClaudeMixin:
         """(루프 스레드) 해석 결과를 패널 캐시에 반영한다."""
         old = getattr(pane, "_xc_path", None)
         if new_path != old:
-            if new_path:
-                pane._xc_offset = None      # 경로 변경 → DB 커서로 재이음
             pane._xc_anchor_file = None
             pane._xc_anchor_next = 0
             promptblocks.set_anchor_prompts(pane, None)
@@ -2341,262 +1798,7 @@ class ServerClaudeMixin:
 
         future.add_done_callback(apply)
 
-    def _xc_tail_pane(self, sess: Session, tab: Tab, pane: Pane,
-                      force: bool = False):
-        """패널의 Claude 트랜스크립트에서 새 usage 레코드를 usage_xc 로 증분 적재
-        (§10-D P4). best-effort — 어떤 실패도 본 스캔/표시 흐름을 막지 않는다.
-
-        force=False 면 _XC_TAIL_FRAMES 프레임마다 한 번만(주기 보조), force=True(응답
-        종료 직후)면 디바운스 무시하고 즉시 테일한다 — 그 턴의 usage 레코드가 막
-        기록됐으므로. offset 은 패널 캐시 우선·없으면 usage_xc_cursor(재시작 이음),
-        tail_file 로 append 분만 읽어 insert_xc_many(멱등). usagedb 가 v7(usage_xc)
-        미보유면 조용히 무동작 — P2 미게시 상태에서도 안전(graceful degrade)."""
-        if not force:
-            n = getattr(pane, "_xc_tail_n", 0) + 1
-            if n < _XC_TAIL_FRAMES:
-                pane._xc_tail_n = n
-                return
-        pane._xc_tail_n = 0
-        try:
-            if not hasattr(usagedb, "insert_xc_many"):
-                return                       # v7 미배포(P2 미게시) → 무동작
-            conn = self._tokens_db_conn()
-            if conn is None:
-                return
-            if getattr(pane, "_xc_reading", False):
-                return                       # 큰 읽기가 executor 에서 도는 중
-            # 해석이 executor 에서 끝나면 이 테일을 한 번 더 돌린다(그 사이 커밋을
-            # 다음 주기까지 미루지 않게) — 대기 콜백은 패널당 하나만.
-            again = None
-            if not getattr(pane, "_xc_on_resolved", None):
-                def again(s=sess, t=tab, p=pane):
-                    self._xc_tail_pane(s, t, p, force=True)
-            path = self._xc_resolve_path(pane, on_ready=again)
-            if not path:
-                return
-            off = getattr(pane, "_xc_offset", None)
-            if off is None:                  # 첫 테일/경로변경 → DB 커서로 이음
-                cur = usagedb.get_xc_cursor(conn, path)
-                off = cur[0] if cur else 0
-            if self._xc_offload_read(sess, tab, pane, path, off):
-                return
-            recs, new_off = transcript.tail_file(path, off)
-            self._xc_apply_tail(sess, tab, pane, conn, path, off, recs, new_off)
-        except Exception:
-            pass
-
-    #: 루프 스레드에서 한 번에 읽어도 되는 트랜스크립트 양(바이트). 이보다 많이 남았으면
-    #: (커서 없는 첫 테일·긴 세션 재시작 직후) executor 로 읽는다(pytmux-34 #5).
-    _XC_LOOP_READ_MAX = 1 << 20
-
-    def _xc_offload_read(self, sess, tab, pane, path, off) -> bool:
-        """새 데이터가 없거나 executor 에 읽기를 맡겼으면 True.
-
-        처음 연결하거나 파일이 잘린 뒤에는 처음부터 읽으므로 파일 전체 크기를 잰다.
-        DB 쓰기는 연결의 스레드 친화성 때문에 루프에 남기고, 읽기·파싱만 넘긴다."""
-        try:
-            size = os.path.getsize(path)
-        except OSError:
-            return False
-        if size == off:
-            pane._xc_offset = off
-            return True
-        unread = size - off if size > off else size
-        if unread <= self._XC_LOOP_READ_MAX:
-            return False
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return False
-        pane._xc_reading = True
-        try:
-            fut = loop.run_in_executor(None, transcript.tail_file, path, off)
-        except Exception:
-            pane._xc_reading = False
-            return False
-
-        def _done(f, pane=pane):
-            pane._xc_reading = False
-            try:
-                recs, new_off = f.result()
-                conn = self._tokens_db_conn()
-                if conn is not None and getattr(pane, "_xc_path", None) == path:
-                    self._xc_apply_tail(sess, tab, pane, conn, path, off,
-                                        recs, new_off)
-            except Exception:
-                pass
-        fut.add_done_callback(_done)
-        return True
-
-    def _xc_apply_tail(self, sess, tab, pane, conn, path, off, recs, new_off):
-        """(루프 스레드) 읽은 레코드를 usage_xc 에 적재하고 커서를 옮긴다."""
-        try:
-            if recs:
-                # v8: 적재 시점 패널 Claude 계정을 함께 실어 계정별 cache-포함 집계를
-                # 가능하게 한다(미식별이면 None → 표시층 unknown). insert_xc_many 가
-                # account 인자를 모르는 구버전(v7)이면 TypeError → 계정 없이 폴백.
-                acct = getattr(pane, "_claude_account", None) or None
-                try:
-                    n = usagedb.insert_xc_many(
-                        conn, recs, tab=tab.index, pane=pane.id,
-                        pytmux_session=getattr(pane, "_claude_session_id", 0),
-                        account=acct)
-                except TypeError:
-                    n = usagedb.insert_xc_many(
-                        conn, recs, tab=tab.index, pane=pane.id,
-                        pytmux_session=getattr(pane, "_claude_session_id", 0))
-                if n:
-                    # §10-D P7: 새 권위 레코드 적재 → status 용 누계 캐시 무효화
-                    # (federation 다운스트림이 다음 status 에 최신 Σ 를 받는다).
-                    self._xc_totals_dirty = True
-                if n and acct:
-                    # 동기화 P3(§7.2): 계정을 이제야 알게 된 세션의 **앞선 미상 행**을
-                    # 같은 자리에서 회수한다. 패널 기동 직후 몇 프레임은 계정 스크랩이
-                    # 미확정이라 그 사이 적재분이 NULL 로 남는데, 이걸 마이그레이션
-                    # (한 번뿐)에만 맡기면 그 뒤로 계속 새 미상 행이 쌓인다.
-                    # 방금 본 session_uuid 로 좁혀 돈다(ix_xc_session — 세션당
-                    # GROUP BY 한 번). 계정이 갈리는 세션은 백필이 알아서 포기한다.
-                    self._xc_backfill_accounts(conn, recs)
-            if new_off != off:
-                mt = None
-                try:
-                    mt = os.path.getmtime(path)
-                except OSError:
-                    pass
-                usagedb.set_xc_cursor(conn, path, new_off, mt)
-            pane._xc_offset = new_off
-        except Exception:
-            pass
-
-    def _xc_backfill_accounts(self, conn, recs) -> int:
-        """방금 적재한 레코드의 세션에 한해 계정 미상 행을 회수한다(P3 §7.2).
-
-        best-effort — usagedb 가 구버전(백필 미보유)이거나 SQL 이 실패해도 테일
-        흐름을 막지 않는다. 채운 행이 있으면 계정별 집계가 바뀌므로 status 누계
-        캐시도 무효화한다."""
-        try:
-            fn = getattr(usagedb, "backfill_xc_accounts", None)
-            if fn is None:
-                return 0
-            uu = {r.get("session_uuid") for r in recs if r.get("session_uuid")}
-            if not uu:
-                return 0
-            filled = int(fn(conn, sessions=uu).get("filled", 0))
-            if filled:
-                self._xc_totals_dirty = True
-            return filled
-        except Exception:
-            return 0
-
-    def _xc_totals_for_status(self) -> dict:
-        """§10-D P7: status 에 실을 트랜스크립트 권위 누계(usage_xc 전체 Σ — full/
-        footer/cache_read/cache_create/ratio). federation 다운스트림이 **원격 서버의**
-        정확 Σ(cache 포함)를 보도록 usage_limits 와 동형으로 status 에 싣는다(serverremote
-        가 last_status 로 누적·패스스루). 매 status 마다 풀테이블 SUM 을 돌리지 않게
-        dirty 게이트로 캐시한다 — 새 레코드 적재(_xc_tail_pane insert>0)에서만
-        _xc_totals_dirty 를 세우고 그때만 1회 재계산(SUM 은 ms 미만이나 핫패스라 가산).
-        v7(usage_xc) 미보유/실패는 빈 dict(graceful degrade)."""
-        if not getattr(self, "_xc_totals_dirty", True):
-            return getattr(self, "_xc_totals_cache", {})
-        out: dict = {}
-        try:
-            if hasattr(usagedb, "xc_totals"):
-                conn = self._tokens_db_conn()
-                if conn is not None:
-                    out = usagedb.xc_totals(conn)
-        except Exception:
-            out = getattr(self, "_xc_totals_cache", {})
-        self._xc_totals_cache = out
-        self._xc_totals_dirty = False
-        return out
-
-    def set_token_debug(self, value=None):
-        """토큰 회계 진단 로그(10-D) 토글. value 미지정 시 반전. opts.json plugin_opts
-        영속(server_opts_serialize) + **런타임 즉시 발효** — 다음 `_scan_claude` step 부터
-        `<sock>.tokendbg.jsonl` 기록을 켜거나 멈춘다(데몬 재시작 불필요). 이전엔 env
-        `PYTMUX_TOKEN_DEBUG` 1회 캐시라 토글에 재시작이 필요했다(§10-D)."""
-        self.token_debug = (not getattr(self, "token_debug", False)) \
-            if value is None else bool(value)
-        self._save_opts()
-        return self.token_debug
-
-    def _token_debug_on(self) -> bool:
-        """토큰 회계 진단 로그 on/off. 서버 옵션 `self.token_debug`(opts.json plugin_opts
-        영속, 런타임 `token-debug on/off` 명령으로 토글, 기동 시 구 env PYTMUX_TOKEN_DEBUG
-        폴백은 server_opts_init 이 처리). 이전엔 env 를 기동 1회 캐시했으나 **런타임 토글**을
-        위해 옵션 속성 직접 참조로 바꿨다(속성 조회라 별도 캐시 불필요)."""
-        return bool(getattr(self, "token_debug", False))
-
-    def _log_token_debug(self, pane: Pane, tab: Tab, *, state, busy: bool,
-                         running, peak_before: int, committed: int,
-                         reset: bool = False):
-        """env-gated(`PYTMUX_TOKEN_DEBUG`) 토큰 회계 진단을 `<sock>.tokendbg.jsonl`
-        에 append(한 줄=한 step). 10-D(토큰 사용량 과소표시) 판정용 — `step()` 의
-        running/peak/committed 와 **스캔 간격**(dt, 직전 step 과의 초)을 라이브로
-        며칠치 남겨, 과소집계가 footer 스크랩의 설계 한계인지(턴당 스트리밍 peak 만
-        보임) record-경로 버그인지(전이성 None 에 진행 중 peak 유실 등) 가린다.
-        `reset=True` 는 세션 종료로 peak 가 버려지는 프레임(미확정 유실 후보).
-        기본 OFF 라 평시 성능/디스크 무영향. best-effort — 로깅이 본 스캔/표시
-        흐름을 절대 막지 않는다(_log_error 와 동일 정책)."""
-        try:
-            now = time.time()
-            last = getattr(pane, "_tok_dbg_t", None)
-            pane._tok_dbg_t = now
-            rec = {
-                "ts": round(now, 3),
-                "dt": round(now - last, 3) if last else None,  # 스캔 간격(초)
-                "pane": pane.id, "tab": tab.index,
-                "sess": getattr(pane, "_claude_session_id", 0),
-                "acct": getattr(pane, "_claude_account", None),
-                "state": state, "busy": busy, "running": running,
-                "peak0": peak_before,                       # step 전 peak
-                "peak1": pane._tok_state.get("peak", 0),    # step 후 peak
-                "total": pane._tok_state.get("total", 0),
-                "committed": committed,
-                "live": getattr(pane, "_session_tokens", 0),
-            }
-            if reset:
-                rec["reset"] = True
-            path = ipc.state_base(self.sock_path) + ".tokendbg.jsonl"
-            with ipc.open_private(path, "a") as f:  # 0600 — 토큰 회계 진단(L6 동류)
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        except Exception:
-            pass
-
-    def _record_usage_snapshot(self, usage, source: str):
-        """실측 `/usage` 한도 스냅샷을 SQLite limits 테이블에 적는다(S6 T1,
-        docs/internal/TOKEN_ACCOUNTING_ACCURACY_SCENARIO.md). 호출처: OAuth 사용량 API
-        (refresh_usage_api, source=oauth — 프로브·화면 스크랩 출처는 pytmux-880 에서 걷었다).
-        직전 스냅샷과 동일값이면 insert_limits 가 skip 해 '값이 바뀐
-        순간'만 이력에 남는다. 실패는 조용히 무시(표시/스캔 본 흐름 비차단)."""
-        if not isinstance(usage, dict):
-            return
-        conn = self._tokens_db_conn()
-        if conn is None:
-            return
-        try:
-            usagedb.insert_limits(
-                conn, usagedb.snap_from_usage(usage, time.time(), source))
-        except Exception:
-            # #28: sqlite 오류는 insert_limits 가 자체 흡수(False)하므로 여기 오는
-            # 건 변환/계약 버그 — 조용히 잃지 말고 흔적을 남긴다(본 흐름 비차단).
-            self._log_error("usage_snapshot")
-
-    def _carry_tokens_on_close(self, pane: Pane):
-        """닫히는 Claude 패널의 확정 토큰을 **같은 계정의 살아있는 패널**로 이관한다
-        (#20). 그래야 계정 합계가 패널 하나 닫혔다고 줄지 않고, 같은 계정의 Claude
-        Code 가 전부 닫힐 때까지 유지된다(살아남는 패널이 없으면 자연히 사라진다).
-        진행 중(미확정) peak 는 응답이 끊긴 것이므로 이관하지 않는다. (S5 토큰 모듈화 T4
-        에서 코어 servertree 에서 이전 — pane_closing 훅으로 호출된다.)"""
-        tok = (pane._tok_state.get("total", 0)
-               if getattr(pane, "_tok_state", None) else 0)
-        acct = getattr(pane, "_claude_account", None)
-        if not tok or not acct:
-            return
-        for p in self._all_panes():
-            if p is not pane and getattr(p, "_claude_account", None) == acct:
-                p._tok_state["total"] = p._tok_state.get("total", 0) + tok
-                p._session_tokens = (p._tok_state["total"]
-                                     + p._tok_state.get("peak", 0))
-                return
-
+    # (트랜스크립트 토큰 증분 적재 `_xc_tail_pane`·`_xc_offload_read`·`_xc_apply_tail`·
+    #  `_xc_backfill_accounts` · status 누계 `_xc_totals_for_status` · 토큰 진단 로그
+    #  `set_token_debug`·`_log_token_debug` · 한도 스냅샷 `_record_usage_snapshot` · 닫힌 패널
+    #  토큰 이월 `_carry_tokens_on_close` 는 pytmux-885(토큰 은퇴 B6)에서 걷었다.)

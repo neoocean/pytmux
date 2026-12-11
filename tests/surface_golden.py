@@ -175,6 +175,29 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "relay:request_token_log",
     "setting:claude-token-log",
     "setting:model",
+    # B6 (pytmux-885) — 토큰 회계와 토큰 DB. 계정 수동 지정(`claude-token-account` · 별칭
+    #   token-account · 시나리오 §13 Q7 — 계정은 화면에서만 읽는다)과 토큰 진단 로그 토글
+    #   (`claude-token-debug` · 별칭 token-debug)은 `cmdmap.RETIRED` 가 안내로 답한다. 옵션
+    #   `token_debug` 는 읽고 버리고, 누계 상태 칸 셋(`claude_tokens`·`xc_totals`·`token_debug`)과
+    #   패널 개요의 `tokens`, 재시작 상태의 패널 누계 둘은 더 안 나간다(옛 판의 것은 읽고 버린다).
+    "action:claude-token-account->set_claude_account",
+    "command:claude-token-account",
+    "command-cat:claude-token-account=Claude",
+    "completion:claude-token-account",
+    "command:claude-token-debug",
+    "command-cat:claude-token-debug=Claude",
+    "completion:claude-token-debug",
+    "option:claude-token-debug",
+    "option-choice:claude-token-debug=",
+    "option-choice:claude-token-debug=on",
+    "option-choice:claude-token-debug=off",
+    "overview:tokens",
+    "plugin-opts:token_debug",
+    "plugin-state:_session_tokens",
+    "plugin-state:_tok_state",
+    "status:claude_tokens",
+    "status:token_debug",
+    "status:xc_totals",
 })
 
 

@@ -36,8 +36,6 @@ pub mod config_apply;
 pub mod content;
 pub mod diag;
 pub mod arghist;
-/// 스펙 화면 **칸**의 의미 등급(`ok`·`warn`·`crit` — pytmux-419 ⑥).
-pub mod celltag;
 pub mod claude_edit;
 pub mod prompt_sel;
 pub mod endpoint;

@@ -720,9 +720,9 @@ class ServerIOMixin:
                 msg["plugin_surface"] = self._plugin_surface()
         # 기능 칸을 in-place 로 채운다(`featurecalls_io.server_status` · pytmux-809 S10 —
         # 차례 claude → prompthistory → ime → rec 는 종전 레지스트리 순회 그대로):
-        # Claude 필드(패널별 상태·history·토큰·사용량·예산·팝업·full-only 옵션 12개와
+        # Claude 필드(패널별 상태·history·사용량·한도·팝업·설정 값과
         # windows[].claude 탭 집계) · 프롬프트 이력 · ime_show · REC capture/capture_path/
-        # capture_size. 키/값은 종전과 같다(서버 테스트가 claude_tokens 등 키를 그대로 검증).
+        # capture_size. (토큰 수 `claude_tokens`·누계 `xc_totals` 는 pytmux-885 에서 걷었다.)
         featurecalls_io.server_status(self, sess, win, msg, full, client=client)
         # 상태줄 표식(Tier B ③ · P6) — **자료로** 준다. 정본은 자기 프로세스에서
         # `client_statusbar_badges` 훅으로 그리지만, 네이티브 클라는 파이썬을 못 읽어
@@ -1707,7 +1707,7 @@ class ServerIOMixin:
                 # 영영 안 간다. 빈도는 플러그인의 프레임 카운터가 줄인다.
                 for p in win.panes():
                     # 킥 flush 는 Claude 쪽 프레임을 건너뛴다 — 그 디바운스가 **프레임
-                    # 수**로 세어져(_XC_TAIL_FRAMES 등) 킥이 벽시계를 당기면 안 된다.
+                    # 수**로 세어져(_XC_RESOLVE_FRAMES 등) 킥이 벽시계를 당기면 안 된다.
                     if not kicked:
                         self._append_claude_frames(frames_by_client, clients, p)
                     self._append_cwd_frames(frames_by_client, clients, p)

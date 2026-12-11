@@ -281,7 +281,7 @@ pub enum Command {
     /// **팔레트에 보이는데 눌러도 안 먹는 줄**로 보였다(스물셋).
     ///
     /// 그런데 **서버는 처음부터 그 액션을 받고 있었다** — 정본 클라의 기능 훅이
-    /// `send_cmd("set_token_debug", value=…)` 로 치는 바로 그 이름이다. 갈린 것은
+    /// `send_cmd("set_claude_auto_yes", value=…)` 로 치는 바로 그 이름이다. 갈린 것은
     /// 서버가 아니라 **이름을 아는 자리**였다(정본은 파이썬 훅, 우리는 없었다).
     ///
     /// 값을 안 실으면 서버가 토글한다 — 정본도 무인자면 `value=None` 을 보내고 서버의
@@ -2465,9 +2465,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         Action::ToggleClock
         | Action::ToggleCalendar
         | Action::SetOverlay { .. } => None,
-        // ★ 기능 토글은 **명령이 곧 액션 이름**이다(pytmux-35) — 서버가 처음부터
-        //   받고 있던 그 이름을 그대로 친다. 값을 안 실으면 서버가 뒤집는다.
-        Action::FeatureToggle { action } => Some(Command::FeatureToggle { action, value: None }),
+        // (팔레트의 기능 토글 변종 `Action::FeatureToggle`(pytmux-35)은 pytmux-885 에서 걷었다.)
         Action::FeatureDo { action } => Some(Command::FeatureDo { action }),
         // 글자 배율은 **이 창 안의 일**이다 — 서버는 픽셀을 모른다. 다만 배율이 바뀌면
         // 격자(행·열)가 달라지고, 그것은 뷰가 자리표를 다시 재어 `Resize` 로 알린다

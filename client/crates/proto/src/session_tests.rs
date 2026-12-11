@@ -1224,17 +1224,10 @@ fn a_rows_columns_are_read_in_our_own_locale_but_its_name_is_not() {
         // 파일이 실제로 있을 수 있고, 번역된 이름으로는 그 파일을 못 찾는다.
         label: "빈 디렉터리입니다".to_owned(),
         cols: vec!["<상위>".to_owned(), "<DIR>".to_owned()],
-        // 뜻이 실린 칸이 없는 줄 — mdir 은 줄 태그로 색을 정한다(pytmux-419 ⑥ 의 칸
-        // 태그는 토큰 판만 싣는다).
-        coltags: Vec::new(),
         tag: String::new(),
         depth: 0,
         expand: String::new(),
         i18n: Default::default(),
-        // 막대 없는 줄 — 종전 화면은 전부 이쪽이다(pytmux-371 ③).
-        bar: None,
-        // 위젯 힌트도 없다 — 고르개는 한도 판의 맨 위 두 줄만이다(pytmux-130).
-        w: String::new(),
         // 찾기 이름·이어지는 줄도 없다(pytmux-611·616) — 이 시험의 축이 아니다.
         find: String::new(),
         more: Vec::new(),
@@ -2278,37 +2271,7 @@ fn a_clipboard_write_is_not_a_repaint() {
     assert!(!state.apply(clipboard_msg(1, "67aZ7J28IOq4gA==")));
 }
 
-// ── pytmux-617·618 — 토큰 팝업 띠의 순환 · 칸의 재료 ────────────────────────────
-
-fn token_strip(active: &str) -> PluginScreen {
-    // 서버 `_hub_tabs` 의 모양 그대로: 정본 탭 · GUI 전용(extra) · 액션.
-    let tab = |key: &str, extra: bool, action: bool| {
-        serde_json::json!({"key": key, "label": key, "active": key == active,
-                           "extra": extra, "action": action})
-    };
-    serde_json::from_value(serde_json::json!({
-        "id": "claude-token-period", "kind": "table",
-        "tabs": [tab("goto:period", false, false), tab("goto:sessions", false, false),
-                 tab("goto:limits", false, false), tab("goto:warns", false, false),
-                 tab("goto:model", true, false), tab("goto:daily", true, false),
-                 tab("goto:usage", false, true)],
-    }))
-    .unwrap()
-}
-
-#[test]
-fn the_tab_cycle_skips_the_tabs_the_canon_strip_does_not_have() {
-    // 정본 `_cycle_tab` — 경고 다음은 기간(GUI 전용 모델·일별은 건너뛴다).
-    let spec = token_strip("goto:warns");
-    assert_eq!(spec.tab_neighbor(true), Some(0));
-    assert_eq!(spec.tab_neighbor(false), Some(2));
-    assert_eq!(token_strip("goto:period").tab_neighbor(false), Some(3), "앞으로 감겨야");
-    assert_eq!(spec.cyclable_tabs(), 4);
-    // GUI 전용 탭에서는 정본 띠의 처음·끝으로 들어간다(서버 `_hub_neighbor` 와 같다).
-    let extra = token_strip("goto:model");
-    assert_eq!(extra.tab_neighbor(true), Some(0));
-    assert_eq!(extra.tab_neighbor(false), Some(3));
-}
+// ── pytmux-618 — 칸의 재료 ──────────────────────────────────────────────────────
 
 #[test]
 fn a_column_with_material_is_said_in_our_locale() {
@@ -2374,31 +2337,30 @@ fn the_bottom_lane_collapses_to_the_message_while_a_dismissable_one_shows() {
     );
 }
 
-/// pytmux-638 ③ — 탭 띠를 든 판끼리는 **갈아끼우고**(한 화면의 탭) 띠 없는 판은 **쌓는다**(정본
-/// `push_screen(ClaudeSaverScreen())`). 걷히면 아래 판은 제가 적어 둔 커서를 든다.
+/// pytmux-638 ③ — 띠 없는 판은 **쌓는다**(정본 `push_screen`). 걷히면 아래 판은 제가 적어
+/// 둔 커서를 든다. (탭 띠를 든 판끼리 갈아끼우던 갈래는 pytmux-885 · 토큰 은퇴 B6 에서 걷었다 —
+/// 옛 서버가 `tabs` 를 실어 와도 그 칸은 버려지고 판은 여느 판처럼 쌓인다.)
 #[test]
-fn tabbed_plugin_screens_replace_each_other_and_a_plain_one_stacks() {
-    let spec = |id: &str, tabs: bool| -> ServerMessage {
+fn plugin_screens_stack_and_the_one_below_keeps_its_cursor() {
+    let spec = |id: &str| -> ServerMessage {
         serde_json::from_value(serde_json::json!({
             "t": "plugin_screen", "id": id, "kind": "list", "title": id, "hint": "",
             "rows": [], "text": "", "note": "",
-            "tabs": if tabs { serde_json::json!([{"key": "goto:period", "label": "기간"}]) }
-                    else { serde_json::json!([]) }
+            // 옛 서버(혼합 버전)가 싣던 탭 띠 — 이제는 모르는 칸이다.
+            "tabs": [{"key": "goto:period", "label": "기간"}]
         }))
         .unwrap()
     };
     let mut state = SessionState::default();
-    state.apply(spec("claude-token-period", true));
-    state.apply(spec("claude-token-sessions", true));
+    state.apply(spec("p4-changes"));
     state.hold_plugin_selection(4);
-    // (띠 없는 판의 예 — 종전 `claude-settings` 시나리오 판은 pytmux-882 에서 걷었다.)
-    state.apply(spec("claude-detail", false));
+    state.apply(spec("claude-detail"));
     assert_eq!(state.plugin_screen().map(|s| s.id.as_str()), Some("claude-detail"));
-    assert!(state.pop_plugin_screen(), "띠 없는 판 아래에 판이 없다");
+    assert!(state.pop_plugin_screen(), "위 판 아래에 판이 없다 — 옛 `tabs` 칸이 판을 갈아끼웠다");
     let under = state.plugin_screen().expect("아래 판");
-    assert_eq!(under.id, "claude-token-sessions");
+    assert_eq!(under.id, "p4-changes");
     assert_eq!(under.selected, 4, "아래 판의 커서가 안 남았다");
-    assert!(!state.pop_plugin_screen(), "탭이 쌓였다 — Esc 가 직전 탭으로 물러난다");
+    assert!(!state.pop_plugin_screen(), "판이 하나 더 쌓여 있다");
 }
 
 /// 탭 전환 깜빡임 — 다른 패널 묶음으로 넘어가는 `layout` 뒤의 화면 메시지는 붙잡혀,

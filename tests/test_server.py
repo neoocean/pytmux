@@ -1643,7 +1643,7 @@ async def test_command_table_disposition_golden():
         # 한/영 자동 전환 교정(pytmux-867) — 회신 `ime_fix` 를 요청 클라에게만 보내고 패널에 키를
         # 쓴다. 화면 변화는 패널 출력으로 평소처럼 흐르므로 full 재동기가 없다.
         "ime-fix": HANDLED,
-        "set_claude_account": HANDLED,
+        # (`set_claude_account` 는 pytmux-885 에서 걷었다.)
         # 크기/탭
         "resize": FULL, "resize_dir": FULL, "new_window": FULL,
         "next_window": FULL, "prev_window": FULL, "select_window": FULL,
@@ -1669,7 +1669,7 @@ async def test_command_table_disposition_golden():
         # handled → HANDLED). 지시는 기능 소스의 그 갈래가 돌려주던 값 그대로다.
         "set_claude_perm_mode": HANDLED,
         "set_claude_auto_redraw": FULL, "set_claude_auto_yes": FULL,
-        "refresh_usage": FULL, "set_token_debug": FULL,
+        "refresh_usage": FULL,   # (`set_token_debug` 는 pytmux-885 에서 걷었다)
         "jump_prompt": FULL, "set_prompt_clear": FULL, "set_prompt_clear_message": HANDLED,
         "pc_queue_add": FULL, "pc_queue_clear": FULL,
         "set_ph_max_lines": FULL, "ph_scroll_to": DYNAMIC,
@@ -1724,7 +1724,9 @@ _SCAN_FP_ATTRS = (
     "_claude", "_claude_usage", "_hdr_claude", "_hdr_claude_miss", "_idle_frames",
     "_was_busy", "_welcome_seen",
     "_perm_mode", "_perm_target", "_bypass_seen",
-    "_session_tokens", "_busy_exit_miss",
+    # (토큰 누계 `_session_tokens` 는 pytmux-885 에서 걷었다 — 그 자리에 응답 교체 감지의 기준
+    #  `_swap_peak` 을 찍는다: 프롬프트 승격 경계가 그 값으로 정해진다.)
+    "_swap_peak", "_busy_exit_miss",
     "_fmt_unknown", "_claude_warn", "_claude_warn_kind",
     "_claude_warn_n", "_claude_account", "_claude_model",
     "last_prompt",
@@ -1930,234 +1932,11 @@ async def test_scan_model_probe_never_overrides_live():
         await teardown(srv, task, sock)
 
 
-async def test_usage_snapshot_persisted_from_the_api():
-    """S6 T1(pytmux-880 에서 출처를 API 로 바꿨다): API 값이 _usage 를 갱신하는 순간 limits
-    스냅샷이 SQLite 에 적힌다(source=oauth · 앞서 실린 계정 보존). 같은 값이 다시 오면
-    이력이 늘지 않는다. 패널 화면의 /usage·인라인 한도는 스냅샷을 만들지 않는다."""
-    from harness import patched
-    from pytmuxlib import usagedb
-    from pytmuxlib.claude import usageapi
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        srv._usage = {"session": {"pct": 5}, "account": "me@woojinkim.org"}
-        conn = srv._tokens_db_conn()
-        # 화면 /usage·인라인 한도 — 스냅샷 0
-        p.feed("\x1b[2J\x1b[HCurrent session\r\n2% used\r\n"
-               "Resets 3pm (Asia/Seoul)\r\n? for shortcuts\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert usagedb.limits_count(conn) == 0, usagedb.query_limits(conn)
-        got = {"session": {"pct": 2}, "source": "oauth"}
-        with patched(usageapi, query=lambda **k: dict(got), disabled=lambda: False):
-            assert await srv.refresh_usage_api(force=True) is True
-            rows = usagedb.query_limits(conn)
-            assert len(rows) == 1, rows
-            assert rows[0]["session_pct"] == 2 and rows[0]["source"] == "oauth"
-            assert rows[0]["account"] == "me@woojinkim.org", "앞서 실린 계정 보존"
-            assert await srv.refresh_usage_api(force=True) is True   # 같은 값
-            assert usagedb.limits_count(conn) == 1
-    finally:
-        await teardown(srv, task, sock)
-
-
-async def test_token_usage_logging():
-    """#7: 응답 확정(committed>0) 시 SQLite 에 ts/tab/pane/session/account/tokens
-    한 건이 적히고, 새 Claude 세션마다 session id 가 증가하며, 계정은 화면 이메일
-    에서 별칭으로 잡힌다. 수동 지정(set_claude_account)이 자동을 덮는다."""
-    from pytmuxlib import usagedb, usagelog
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        # 새 Claude 세션 + busy(↑ N tokens 가 busy 신호 겸 running) + 계정 단서.
-        # 계정은 Claude UI 의 신뢰 신호("<email>'s Organization")에서만 잡는다 —
-        # 화면에 흩어진 임의 이메일(git URL 등)은 안 잡힘(2026-06-07 오탐 수정).
-        p.feed("\x1b[2J\x1b[H me@woojinkim.org's Organization\r\n"
-               "✽ Crunching… (5s · ↑ 1.9k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._claude == "busy", p._claude
-        sid1 = p._claude_session_id
-        assert sid1 > 0
-        # idle 로 종료 → peak(1900) 확정 → 로그 1줄
-        p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
-        srv._scan_claude(sess, win)
-        recs = usagedb.query_records(srv._tokens_db_conn())
-        assert len(recs) == 1, recs
-        r = recs[0]
-        assert r["tokens"] == 1900 and r["pane"] == p.id, r
-        assert r["session"] == sid1 and r["tab"] == 0, r
-        assert r["account"].endswith("@woojinkim.org"), r["account"]
-
-        # 세션 종료 후 새 Claude 세션 → session id 증가
-        p.feed(b"\x1b[2J\x1b[Huser@host ~ % ls\r\n")     # 평범한 셸(claude None)
-        srv._scan_claude(sess, win)
-        p.feed("\x1b[2J\x1b[H✽ Baking… (4s · ↑ 2k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._claude_session_id == sid1 + 1, "새 세션 id 증가"
-
-        # 수동 계정 지정이 자동 감지를 덮는다
-        srv.set_claude_account(sess, "team-acct")
-        assert p._claude_account == "team-acct" and p._claude_account_manual
-        p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
-        srv._scan_claude(sess, win)
-        recs = usagedb.query_records(srv._tokens_db_conn())
-        assert recs[-1]["account"] == "team-acct", recs[-1]
-        # 집계 전체 합
-        agg = usagelog.aggregate(recs, "day")
-        assert agg["total"] == 3900, agg
-    finally:
-        try:
-            os.unlink(srv.tokens_log_path)
-        except OSError:
-            pass
-        await teardown(srv, task, sock)
-
-
-async def test_session_end_commits_surviving_peak():
-    """10-D 하드닝: busy(peak>0)→None 직행(idle 프레임 없음)으로 끝나는 응답 —
-    스트리밍 중 Claude 종료/Ctrl-C/quit 등 — 의 진행 중 peak 를 예전엔 reset 이
-    그냥 버렸다. 이제 reset 직전 1회 영속 확정해 마지막 부분 응답 토큰을 보존한다.
-    정상 busy→idle→None 경로는 idle 에서 이미 확정되므로 reset 이 재계수하지
-    않는다(이중 로깅 금지)."""
-    from pytmuxlib import usagedb
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        # busy 스트리밍 peak=3000, idle 프레임 없이 곧장 None(셸 프롬프트).
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (5s · ↑ 3k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._claude == "busy" and p._tok_state["peak"] == 3000
-        p.feed(b"\x1b[2J\x1b[Huser@host ~ % ls\r\n")   # claude None — 직행 종료
-        srv._scan_claude(sess, win)
-        # 유실되지 않고 DB 에 확정 + 라이브 누계는 세션 종료라 0.
-        recs = usagedb.query_records(srv._tokens_db_conn())
-        assert len(recs) == 1 and recs[0]["tokens"] == 3000, recs
-        assert p._session_tokens == 0 and p._tok_state["peak"] == 0
-
-        # 정상 경로(busy→idle→None)는 idle 에서 1줄 확정, 종료 reset 은 재계수 안 함.
-        p.feed("\x1b[2J\x1b[H✽ Baking… (4s · ↑ 2k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
-        p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")     # idle → peak 확정
-        srv._scan_claude(sess, win)
-        srv._scan_claude(sess, win)                      # 히스테리시스 확정
-        p.feed(b"\x1b[2J\x1b[Huser@host ~ % ls\r\n")     # None → reset(추가 로깅 X)
-        srv._scan_claude(sess, win)
-        recs = usagedb.query_records(srv._tokens_db_conn())
-        assert len(recs) == 2 and recs[1]["tokens"] == 2000, recs
-    finally:
-        try:
-            os.unlink(srv.tokens_log_path)
-        except OSError:
-            pass
-        await teardown(srv, task, sock)
-
-
-async def test_token_debug_log_opt_gated():
-    """10-D 진단: 서버 옵션 `token_debug`(opts.json plugin_opts 영속, 런타임
-    `set token-debug` 토글)가 꺼져 있으면(기본) 토큰 step 마다 아무 파일도 안 남고,
-    켜면 `<sock>.tokendbg.jsonl` 에 한 줄=한 step 으로 running/peak/committed + 스캔
-    간격(dt)이 적힌다. 세션 종료(busy→None 직행)로 미확정이던 peak 는 10-D 하드닝으로
-    reset 직전 확정되어 종료 프레임 committed 에 반영된다."""
-    srv, task, sock = await server_only()
-    dbg_path = ipc.state_base(srv.sock_path) + ".tokendbg.jsonl"
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-
-        # 기본 OFF: 진단 비활성, 파일 미생성. (env 폴백 영향 배제 — 명시 OFF.)
-        srv.token_debug = False
-        assert srv._token_debug_on() is False
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (5s · ↑ 1.9k tokens)\r\n"
-               .encode("utf-8"))
-        srv._scan_claude(sess, win)
-        assert p._claude == "busy"
-        assert not os.path.exists(dbg_path), "OFF 인데 진단 파일이 생겼다"
-
-        # 런타임 토글 ON(setter — opts.json 영속 + 즉시 발효, 데몬 재시작 불필요).
-        assert srv.set_token_debug(True) is True
-        assert srv._token_debug_on() is True
-        # opts.json plugin_opts 에 영속됐는지 — 다시 로드해 확인.
-        assert srv._load_opts().get("plugin_opts", {}).get("token_debug") is True
-        # busy 두 프레임(peak 1900→2500 상승, 미확정)
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (6s · ↑ 2.5k tokens)\r\n"
-               .encode("utf-8"))
-        srv._scan_claude(sess, win)
-        # 세션 종료(claude None) — busy→None 직행이라 진행 중 peak(2500)이 idle
-        # 확정을 못 거친다. 10-D 하드닝으로 reset 직전 1회 영속 확정된다.
-        p.feed(b"\x1b[2J\x1b[Huser@host ~ % ls\r\n")
-        srv._scan_claude(sess, win)
-
-        lines = [json.loads(ln) for ln in
-                 open(dbg_path, encoding="utf-8").read().splitlines()]
-        assert len(lines) == 2, lines     # OFF 프레임은 빠지고 ON 2 프레임만
-        first, last = lines
-        # 첫 ON 프레임: busy 상승. 직전 로깅 step 이 없어 dt=None(OFF 프레임은
-        # 로깅 안 했으므로 간격 기준점이 없다 — 의도된 동작).
-        assert first["state"] == "busy" and first["busy"] is True
-        assert first["running"] == 2500 and first["peak1"] == 2500
-        assert first["committed"] == 0
-        assert first["dt"] is None
-        # 종료 프레임: busy→None 직행으로 미확정이던 peak 를 reset 전 확정(10-D
-        # 하드닝). reset 플래그 + committed=직전 peak + dt 는 직전 로깅 step(첫 ON
-        # 프레임)과의 스캔 간격(float).
-        assert last.get("reset") is True
-        assert last["state"] is None and last["committed"] == 2500
-        assert last["peak0"] == 2500, last
-        assert isinstance(last["dt"], float)
-
-        # 런타임 토글 OFF(반전) — 즉시 비활성, opts.json 도 False 로 영속.
-        assert srv.set_token_debug() is False
-        assert srv._token_debug_on() is False
-        assert srv._load_opts().get("plugin_opts", {}).get("token_debug") is False
-    finally:
-        try:
-            os.unlink(dbg_path)
-        except OSError:
-            pass
-        await teardown(srv, task, sock)
-
-
-async def test_token_debug_env_migration_and_status():
-    """§10-D env→opts 마이그레이션: opts.json 에 token_debug 키가 없을 때 구
-    env `PYTMUX_TOKEN_DEBUG` 를 기동 기본값으로 폴백한다(server_opts_init). 또 현재값을
-    status full 페이로드에 실어 :설정 화면이 표시할 수 있게 한다."""
-    srv, task, sock = await server_only()
-    try:
-        # env 켜짐 + opts.json 에 키 없음 → 폴백으로 token_debug True(server_opts_init).
-        old = os.environ.get("PYTMUX_TOKEN_DEBUG")
-        os.environ["PYTMUX_TOKEN_DEBUG"] = "1"
-        try:
-            featurecalls_life.server_opts_init(srv, {})    # plugin_opts·top-level 모두 없음
-            assert srv.token_debug is True
-            # opts.json 이 권위: 키가 있으면 env 와 무관하게 그 값을 쓴다.
-            featurecalls_life.server_opts_init(srv, {"plugin_opts": {"token_debug": False}})
-            assert srv.token_debug is False
-        finally:
-            if old is None:
-                os.environ.pop("PYTMUX_TOKEN_DEBUG", None)
-            else:
-                os.environ["PYTMUX_TOKEN_DEBUG"] = old
-
-        # status full 에 현재값 노출(:설정 표시용).
-        srv.token_debug = True
-        sess = srv.ensure_default_session(80, 24)
-        assert srv._status_msg(sess)["token_debug"] is True
-    finally:
-        await teardown(srv, task, sock)
-
-
 async def test_account_backfill_from_usage_api():
     """계정 미식별(패널 화면에 '<email>'s Organization' 라벨이 안 뜸) 시, 사용량 API 가
     실은 계정(srv._usage['account'] · pytmux-880 전에는 숨은 프로브)으로 패널 계정을 채운다
     (요청 2026-06-12: unknown 적재 감소, 한 머신=한 로그인 가정). 'unknown'/없음이면
-    종전대로 None 유지(서버가 unknown 으로 묶음)."""
-    from pytmuxlib import usagedb
+    종전대로 None 유지(훅 `claude-limit` 의 `PYTMUX_ACCOUNT` 가 빈 값)."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -2187,108 +1966,6 @@ async def test_account_backfill_from_usage_api():
                "✽ Flowing… (6s · ↑ 2k tokens)\r\n".encode("utf-8"))
         srv._scan_claude(sess, win)
         assert p._claude_account.endswith("@woojinkim.org"), p._claude_account
-        _ = usagedb  # noqa
-    finally:
-        try:
-            os.unlink(srv.tokens_log_path)
-        except OSError:
-            pass
-        await teardown(srv, task, sock)
-
-
-async def test_tokens_db_imports_legacy_jsonl_once():
-    """기존 *.tokens.jsonl 이력은 새 DB 최초 사용 시 일회 임포트되어 누적 통계가
-    보존되고, 재임포트 방지로 JSONL 은 .imported 로 옮겨진다(중복 적재 없음)."""
-    from pytmuxlib import usagedb, usagelog
-    srv, task, sock = await server_only()
-    try:
-        # 새 DB 가 열리기 전에 레거시 JSONL 을 미리 깔아 둔다.
-        old = srv.tokens_log_path
-        usagelog.append(old, usagelog.make_record(
-            1_700_000_000.0, 0, 1, 1, "me@woojinkim.org", 1234))
-        usagelog.append(old, usagelog.make_record(
-            1_700_000_100.0, 0, 1, 1, None, 66))
-        conn = srv._tokens_db_conn()          # 최초 사용 → 임포트 발생
-        recs = usagedb.query_records(conn)
-        assert len(recs) == 2, recs
-        assert sum(r["tokens"] for r in recs) == 1300
-        assert not os.path.exists(old), "임포트 후 JSONL 은 .imported 로 이동"
-        assert os.path.exists(old + ".imported")
-        # 두 번째 호출은 재임포트하지 않는다(같은 연결·count>0).
-        assert usagedb.count(srv._tokens_db_conn()) == 2
-    finally:
-        for suffix in ("", ".imported"):
-            try:
-                os.unlink(srv.tokens_log_path + suffix)
-            except OSError:
-                pass
-        await teardown(srv, task, sock)
-
-
-async def test_account_token_total_aggregates_across_panes():
-    """§10 계정별 합계 + §10-B(2026-06-11) 안정화: 활성 패널의 Claude 계정을 키로,
-    같은 계정에 속한 모든 패널(전체 세션 순회)의 _session_tokens 를 합산해 status
-    의 claude_tokens 로 내보낸다. **같은 계정이면 어느 패널이 활성이어도 같은
-    숫자**: 식별 계정이 하나뿐이면 미식별 패널까지 포함해 합산하고, 둘 이상이면
-    활성 패널 계정의 합계(미식별 패널 활성이면 0 — 클라가 마지막값 유지). Claude
-    아니면 0. claude_account 식별자도 함께 보낸다."""
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        srv.split_pane(sess, "lr")
-        srv.split_pane(sess, "tb")
-        win = sess.active_window
-        panes = win.panes()
-        assert len(panes) == 3
-        # 같은 계정 두 패널 + 다른 계정 한 패널
-        panes[0]._claude_account = "alice"
-        panes[0]._session_tokens = 1000
-        panes[0]._claude = "idle"
-        panes[1]._claude_account = "alice"
-        panes[1]._session_tokens = 2500
-        panes[1]._claude = "busy"
-        panes[2]._claude_account = "bob"
-        panes[2]._session_tokens = 700
-        panes[2]._claude = "idle"
-        # 활성=alice 패널 → alice 합계 3500, 식별자 alice
-        win.active_pane = panes[0]
-        msg = srv._status_msg(sess)
-        assert msg["claude_tokens"] == 3500, msg["claude_tokens"]
-        assert msg["claude_account"] == "alice", msg["claude_account"]
-        # §10-B: 같은 계정의 다른 패널로 전환해도 같은 숫자
-        win.active_pane = panes[1]
-        assert srv._status_msg(sess)["claude_tokens"] == 3500
-        # 활성=bob 패널 → bob 합계 700(다계정 식별 시 활성 계정 기준)
-        win.active_pane = panes[2]
-        assert srv._status_msg(sess)["claude_tokens"] == 700
-        # 다계정(alice·bob) 식별 상태에서 **미식별** Claude 패널이 활성 → 귀속
-        # 모호 → 0(클라가 마지막값 유지). 미식별 패널은 식별 계정 합계에도 안 섞임.
-        panes[1]._claude_account = None        # known={alice, bob} 유지
-        win.active_pane = panes[1]
-        assert srv._status_msg(sess)["claude_tokens"] == 0
-        win.active_pane = panes[0]
-        assert srv._status_msg(sess)["claude_tokens"] == 1000, \
-            "다계정에선 미식별 패널을 임의 계정에 귀속하지 않는다"
-        # §10-B 단일 계정 귀속: bob 패널이 사라져 식별 계정이 alice 하나뿐이면
-        # 미식별 패널까지 포함해 합산 — 어느 Claude 패널이 활성이어도 같은 숫자.
-        panes[2]._claude = None
-        panes[2]._claude_account = None        # Claude 흔적 제거(known={alice})
-        for active in (panes[0], panes[1]):
-            win.active_pane = active
-            assert srv._status_msg(sess)["claude_tokens"] == 3500, \
-                "단일 계정이면 미식별 포함 전체 합 — 전환해도 동일"
-        # Claude 흔적 없는 패널 활성 → 0(클라가 마지막값 유지)
-        win.active_pane = panes[2]
-        assert srv._status_msg(sess)["claude_tokens"] == 0
-        # §10-B 탭 전환: 다른 탭의 같은 계정 Claude 패널이 활성이어도 같은 숫자
-        # (_all_panes 가 전 세션·탭 순회 — 새 탭 패널 누계도 합계에 합류).
-        srv.new_window(sess)
-        p_tab1 = sess.active_window.active_pane
-        p_tab1._claude = "idle"
-        p_tab1._claude_account = "alice"
-        p_tab1._session_tokens = 500
-        assert srv._status_msg(sess)["claude_tokens"] == 4000, \
-            "탭을 전환해도 같은 계정이면 전체 합계(3500+500)가 그대로"
     finally:
         await teardown(srv, task, sock)
 
@@ -3514,38 +3191,6 @@ async def test_queued_prompt_header_defers():
         await teardown(srv, task, sock)
 
 
-async def test_session_tokens_accumulate():
-    # 토큰 누계(#3): busy footer 의 running 토큰을 응답별 peak 로 합산, 세션 종료 시 리셋.
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        win = sess.active_window
-        p = win.active_pane
-        # 응답1: 0.5k → 1.9k 스트리밍(busy) 후 idle
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (5s · ↓ 0.5k tokens)\r\n".encode())
-        srv._scan_claude(sess, win)
-        assert p._claude == "busy", p._claude
-        p.feed("\x1b[2J\x1b[H✽ Crunching… (9s · ↓ 1.9k tokens)\r\n".encode())
-        srv._scan_claude(sess, win)
-        p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
-        srv._scan_claude(sess, win)
-        srv._scan_claude(sess, win)   # §3.4 busy 이탈 히스테리시스(2프레임) 확정
-        assert p._session_tokens == 1900, p._session_tokens
-        # 응답2: 2.5k 까지 → idle (누계 4400)
-        p.feed("\x1b[2J\x1b[H✽ Baking… (4s · ↓ 2.5k tokens)\r\n".encode())
-        srv._scan_claude(sess, win)
-        p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
-        srv._scan_claude(sess, win)
-        srv._scan_claude(sess, win)   # 히스테리시스 확정
-        assert p._session_tokens == 4400, p._session_tokens
-        # Claude 세션 종료 → 누계 리셋
-        p.feed(b"\x1b[2J\x1b[Huser@host ~ % ls\r\n")
-        srv._scan_claude(sess, win)
-        assert p._session_tokens == 0, "세션 끝 → 누계 리셋"
-    finally:
-        await teardown(srv, task, sock)
-
-
 async def test_break_join_pane():
     srv, task, sock = await server_only()
     try:
@@ -4336,19 +3981,20 @@ async def test_handle_control():
 
 
 async def test_clear_resets_token_session():
-    """/clear 자동 주입(_pc_advance doc→clear) 시 토큰 누계가 새 세션으로 끊긴다(#5).
-    절감 자동화가 돌수록 doc/clear 토큰이 사용자 누계에 합산되던 구조적 오차를 막는다."""
+    """/clear 자동 주입(_pc_advance doc→clear) 시 새 Claude 세션으로 끊긴다(#5) — 세션 id 가
+    오르고 응답 교체 감지 기준(`_swap_peak`)이 비워진다. (종전에는 토큰 누계도 0 으로 돌렸다 —
+    토큰 회계는 pytmux-885 에서 걷었다.)"""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         p = sess.active_window.active_pane
-        p._tok_state = {"peak": 0, "total": 5000}
-        p._session_tokens = 5000
+        p._swap_peak = 5000
         sid0 = p._claude_session_id
         p._pc_phase = "doc"               # doc 응답 완료 → /clear 주입 단계
         srv._pc_advance(p)
-        assert p._tok_state["total"] == 0 and p._session_tokens == 0, "누계 리셋"
+        assert p._swap_peak == 0, "응답 교체 기준 리셋"
         assert p._claude_session_id != sid0, "새 세션 id 부여"
+        assert not hasattr(p, "_session_tokens") and not hasattr(p, "_tok_state")
     finally:
         await teardown(srv, task, sock)
 
@@ -5472,33 +5118,31 @@ async def test_no_window_kwargs():
 
 
 async def test_status_usage_display_m18():
-    """M18-A: 배지-only 사용문자열에 세션 누계/윈도우 근사 사용%를 ~ 로 곁들이고,
-    Claude 점유%는 그대로. M18-B: 5h 근접도 %는 분모(설정/학습)가 있을 때만."""
+    """M18-A: 상태줄 컨텍스트는 화면에서 읽은 그대로다 — 배지만 있으면 배지 그대로(종전의
+    세션 누계/윈도우 근사 `ctx:~N%` 는 pytmux-885 에서 걷었다), Claude 점유%는 그대로.
+    M18-B: 5h 근접도 %는 실측이 있을 때만."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         p = sess.active_window.active_pane
         p._claude = "idle"
-        # A: 배지-only + 세션 누계 → 근사 사용%(~)
+        # A: 배지-only → 배지 그대로(근사를 짓지 않는다 · 토큰을 세지 않는다)
         p._claude_usage = "1M ctx"
-        p._session_tokens = 100_000
-        assert srv._usage_text(p) == "ctx:~10%/1M"
-        # 누계가 윈도우 이상이면 근사 생략(배지만)
-        p._session_tokens = 1_500_000
         assert srv._usage_text(p) == "1M ctx"
+        p._claude_usage = None
+        assert srv._usage_text(p) is None
         # Claude 가 점유%를 그리면 그대로(콤팩트 포맷)
         p._claude_usage = "ctx:23%/1M"
         assert srv._usage_text(p) == "ctx:23%/1M"
         # B(S6 T3): 실측 없으면 항상 None — 분모 근사 폐기(지어내지 않음 일관).
         # §7-4: token_budget_5h 설정 자체도 deprecate 로 제거됨.
-        p._session_tokens = 100_000
-        assert srv._tok5h_pct(p, 25_000) is None
+        assert srv._tok5h_pct(p) is None
         # 실측이 오면 그 값(분자/분모 불필요)
         srv._usage = {"session": {"pct": 7, "reset": "2pm"}}
-        assert srv._tok5h_pct(p, 25_000) == 7
+        assert srv._tok5h_pct(p) == 7
         # 비-Claude 면 None
         p._claude = None
-        assert srv._tok5h_pct(p, 25_000) is None
+        assert srv._tok5h_pct(p) is None
     finally:
         await teardown(srv, task, sock)
 
@@ -5562,20 +5206,17 @@ async def test_tok5h_pct_shows_whatever_the_panel_account():
 
 
 async def test_status_static_opts_only_on_full_c4():
-    """C4: 토글로만 바뀌는 정적 옵션(토큰 진단 로그)은 full status
-    (attach·_broadcast_session)에만 싣고 주기(full=False) status 에선 뺀다. 낙관적
-    토글 불린은 주기에도 유지(전용 브로드캐스트 경로 없음). (경고 임계 둘
-    `claude_long_turn_sec`·`claude_repeat_alert` 와 `claude_retry` 는 pytmux-882 에서 걷었다.)"""
+    """C4: 낙관적 토글 불린은 주기(full=False) status 에도 싣는다(전용 브로드캐스트 경로 없음).
+    (full 일 때만 싣던 정적 옵션 — 마지막이 토큰 진단 로그 `token_debug` — 은 pytmux-885 에서
+    걷었다. 경고 임계 둘 `claude_long_turn_sec`·`claude_repeat_alert` 와 `claude_retry` 는
+    pytmux-882 에서 걷었다.) 걷은 칸이 어느 쪽에도 되살아나지 않는다."""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
-        STATIC = ["token_debug"]
         full = srv._status_msg(sess, full=True)
-        for k in STATIC:
-            assert k in full, f"full status 에 정적 옵션 {k} 누락"
         periodic = srv._status_msg(sess, full=False)
-        for k in STATIC:
-            assert k not in periodic, f"주기 status 가 정적 옵션 {k} 를 실음(C4 위반)"
+        for k in ("token_debug", "claude_tokens", "xc_totals"):
+            assert k not in full and k not in periodic, k
         for k in ("single_border", "claude_auto_yes"):
             assert k in periodic, f"주기 status 에 동적/낙관 필드 {k} 누락"
     finally:
@@ -5583,26 +5224,26 @@ async def test_status_static_opts_only_on_full_c4():
 
 
 async def test_manual_clear_resets_token_session():
-    """수동 /clear 감지(2026-06-07): 사용자가 직접 /clear 하면 환영 배너가 뜨고,
-    pytmux 가 토큰 누계를 새 세션으로 끊어 상태줄 ctx 근사%(누계/윈도우)가 비워진다.
-    (자동화 _pc_advance 경로를 안 타는 수동 /clear 가 옛 % 를 남기던 문제 회귀.)"""
+    """수동 /clear 감지(2026-06-07): 사용자가 직접 /clear 하면 환영 배너가 뜨고, pytmux 가
+    새 Claude 세션으로 끊는다(세션 id 가 오르고 응답 교체 기준이 비워진다). (자동화 _pc_advance
+    경로를 안 타는 수동 /clear 가 옛 세션을 이어 붙이던 문제 회귀. 종전에는 토큰 누계도
+    끊었다 — 토큰 회계는 pytmux-885 에서 걷었다.)"""
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
         win = sess.active_window
         p = win.active_pane
-        # Claude busy + 토큰 누계 발생
+        # Claude busy(진행 수 5k)
         p.feed("\x1b[2J\x1b[H? for shortcuts\r\n↑ 5k tokens\r\n".encode("utf-8"))
         srv._scan_claude(sess, win)
         assert p._claude in ("busy", "idle")
         sid = p._claude_session_id
-        assert p._session_tokens > 0, p._session_tokens
         # 사용자 직접 /clear → 환영(splash) 배너 + 빈 컨텍스트(idle)
         p.feed("\x1b[2J\x1b[H Claude Code v2.1.168\r\n"
                " Opus 4.8 (1M context)\r\n"
                " ⏵⏵ auto mode on (shift+tab to cycle)\r\n".encode("utf-8"))
         srv._scan_claude(sess, win)
-        assert p._session_tokens == 0, ("토큰 누계가 안 끊김", p._session_tokens)
+        assert p._swap_peak == 0, ("응답 교체 기준이 안 끊김", p._swap_peak)
         assert p._claude_session_id == sid + 1, "새 세션 id 부여"
         assert p._welcome_seen is True
         # 배너가 머무는 동안 재리셋 안 함(디바운스) — id 가 또 안 오른다
@@ -5612,43 +5253,13 @@ async def test_manual_clear_resets_token_session():
         await teardown(srv, task, sock)
 
 
-async def test_status_includes_xc_totals_cached_dirty_gated():
-    """§10-D P7: status 가 트랜스크립트 권위 누계(xc_totals)를 싣는다 — federation
-    다운스트림이 원격 서버의 정확 Σ(cache 포함)를 보도록 usage_limits 와 동형. 매
-    status 풀스캔을 피하는 dirty 게이트 캐시: _xc_totals_dirty 가 설 때만 재계산하고
-    그 외엔 직전 캐시값을 그대로 싣는다(핫패스 비용 회피)."""
-    from pytmuxlib import usagedb
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        conn = srv._tokens_db_conn()
-        usagedb.insert_xc(conn, {
-            "xkey": "m1:r1", "ts": "2026-06-22T10:00:00.000Z",
-            "session_uuid": "s1", "model": "claude-opus-4-8", "input": 10,
-            "output": 5, "cache_create": 0, "cache_read": 985, "is_sidechain": 0})
-        srv._xc_totals_dirty = True                 # 적재 → 캐시 무효
-        m = srv._status_msg(sess)
-        assert m["xc_totals"]["full"] == 1000, m["xc_totals"]
-        assert m["xc_totals"]["cache_read"] == 985, m["xc_totals"]
-        # 추가 적재했지만 dirty 를 안 세우면 status 는 옛 캐시값(풀스캔 회피 확인).
-        usagedb.insert_xc(conn, {
-            "xkey": "m2:r2", "ts": "2026-06-22T10:01:00.000Z",
-            "session_uuid": "s1", "model": "claude-opus-4-8", "input": 10,
-            "output": 5, "cache_create": 0, "cache_read": 985, "is_sidechain": 0})
-        assert srv._status_msg(sess)["xc_totals"]["full"] == 1000  # 캐시 유지
-        srv._xc_totals_dirty = True                 # 무효화 → 재계산
-        assert srv._status_msg(sess)["xc_totals"]["full"] == 2000
-    finally:
-        await teardown(srv, task, sock)
-
-
 async def test_usage_api_end_to_end_chain():
     """S6 T6 골든(pytmux-880 에서 출처를 API 로 바꿨다): OAuth 사용량 API 응답 →
-    `usageapi.to_usage` → `refresh_usage_api` → _usage → limits 스냅샷(source=oauth) →
-    상태줄 5h% → status 신선도(usage_age_sec)까지 전 체인이 같은 값으로 정합한다."""
+    `usageapi.to_usage` → `refresh_usage_api` → _usage → 상태줄 5h% → status
+    신선도(usage_age_sec)까지 전 체인이 같은 값으로 정합한다. (토큰 DB 의 limits 스냅샷 고리는
+    pytmux-885 에서 DB 와 함께 걷었다.)"""
     import datetime
     from harness import patched
-    from pytmuxlib import usagedb
     from pytmuxlib.claude import usageapi
     srv, task, sock = await server_only()
     try:
@@ -5667,11 +5278,8 @@ async def test_usage_api_end_to_end_chain():
             assert await srv.refresh_usage_api(force=True) is True
         assert srv._usage["session"]["pct"] == 2, srv._usage
         assert srv._usage["week_all"]["pct"] == 14
-        snap = usagedb.last_limits(srv._tokens_db_conn())
-        assert snap and snap["session_pct"] == 2 and snap["source"] == "oauth", snap
-        assert snap["week_all_pct"] == 14 and snap["week_sonnet_pct"] == 0
         p._claude = "idle"
-        assert srv._tok5h_pct(p, 0) == 2
+        assert srv._tok5h_pct(p) == 2
         m = srv._status_msg(sess)
         assert isinstance(m["usage_age_sec"], int) and m["usage_age_sec"] >= 0
     finally:
@@ -5719,53 +5327,6 @@ async def test_week_sonnet_pct_shows_whatever_the_panel_account():
         assert srv._week_sonnet_pct(p) is None
     finally:
         await teardown(srv, task, sock)
-
-
-async def test_token_db_failure_logged_once():
-    """#28 진단 로깅: 토큰 DB 연결 실패(토큰 영속 통째 정지)가 error.log 에 남되,
-    매 커밋 재시도가 도배하지 않게 **첫 실패만** 기록된다. 성공으로 회복하면
-    플래그가 풀려 재발 시 다시 1회 기록된다."""
-    srv, task, sock = await server_only()
-    old_db = os.environ.get("PYTMUX_TOKENS_DB")
-    try:
-        # 부모가 '파일'인 경로 → usagedb.connect 의 makedirs 가 실패한다.
-        blocker = old_db  # harness 가 만든 임시 DB 경로(파일)를 디렉터리처럼 사용
-        open(blocker, "w").close()
-        os.environ["PYTMUX_TOKENS_DB"] = os.path.join(blocker, "x.db")
-        assert srv._tokens_db_conn() is None
-        assert srv._tokens_db_conn() is None      # 반복 실패
-        elog = ipc.state_base(sock) + ".error.log"
-        body = open(elog, encoding="utf-8").read()
-        assert body.count("[tokens_db_connect]") == 1, "첫 실패만 기록(스팸 가드)"
-        # 회복(정상 경로) → 연결 성공 + 플래그 해제
-        os.environ["PYTMUX_TOKENS_DB"] = blocker + ".ok.db"
-        assert srv._tokens_db_conn() is not None
-        assert srv._tokens_db_err is False
-    finally:
-        if old_db is not None:
-            os.environ["PYTMUX_TOKENS_DB"] = old_db
-        await teardown(srv, task, sock, allow_errors=("tokens_db_connect",))
-
-
-async def test_usage_snapshot_failure_logged():
-    """#28: 스냅샷 변환/계약 버그(sqlite 외 예외)가 조용히 사라지지 않고
-    error.log 에 남는다(본 흐름 비차단 — 예외 전파 없음)."""
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        from pytmuxlib import usagedb
-        orig = usagedb.snap_from_usage
-        usagedb.snap_from_usage = lambda *a, **k: (_ for _ in ()).throw(
-            ValueError("계약 버그 시뮬"))
-        try:
-            srv._record_usage_snapshot({"session": {"pct": 1}}, "probe")  # 비차단
-        finally:
-            usagedb.snap_from_usage = orig
-        elog = ipc.state_base(sock) + ".error.log"
-        body = open(elog, encoding="utf-8").read()
-        assert "[usage_snapshot]" in body and "계약 버그 시뮬" in body
-    finally:
-        await teardown(srv, task, sock, allow_errors=("usage_snapshot",))
 
 
 async def test_panel_env_sets_truecolor_and_term():

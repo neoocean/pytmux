@@ -483,8 +483,8 @@ class _NetReconnectMixin:
         에 한 줄(한 RTT 표본)씩 append. §10-F(로컬인데 degraded 빨강 깜빡임) 라이브
         판정용 — 매 표본의 rtt·임계·연속 카운터·degraded·local 여부를 남겨 로컬
         루프백/이벤트루프 지터가 실제로 임계를 넘는지 며칠치 실측한다. 기본 OFF 라
-        평시 무영향, best-effort — 로깅이 핑/표시 흐름을 절대 막지 않는다(서버
-        _log_token_debug 와 동일 정책)."""
+        평시 무영향, best-effort — 로깅이 핑/표시 흐름을 절대 막지 않는다(종전 서버
+        토큰 진단 로그 — pytmux-885 에서 은퇴 — 와 같은 정책)."""
         if not self._net_debug_on():
             return
         try:

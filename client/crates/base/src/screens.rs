@@ -649,12 +649,6 @@ pub enum ScreenKey {
     /// [`ScreenKey::Applied`] 와 갈라 둔 이유: 저쪽은 "골랐다"(Enter)라 방향이 없다.
     /// 한 값에 방향을 얹으면 목록형 화면들이 쓰는 `Applied` 의 뜻이 흐려진다.
     AppliedDir(usize, bool),
-    /// 스펙 판의 띠에서 **이웃 탭으로**(`true` = 다음 · `false` = 앞) — 판은 그대로
-    /// 있고 어느 탭이 이웃인지는 **뷰가 안다**(띠는 스펙에 있다 · pytmux-516).
-    ///
-    /// [`ScreenKey::Chosen`] 과 갈라 둔 이유: 저쪽은 줄 번호이고 판을 닫는다. 이건
-    /// 줄이 아니라 **방향**이고 판이 안 닫힌다 — 다음 판이 같은 자리에 선다.
-    TabCycle(bool),
     /// **그 줄의 글을 복사하라** — 판은 그대로(알림 이력의 `c` · pytmux-539 · 정본
     /// `NoticeHistoryScreen.on_key` 의 `c`). 무엇이 그 줄인지는 뷰가 안다(알림 목록은
     /// 상태에 있다).
@@ -1207,14 +1201,6 @@ pub struct Screens {
     /// 뷰가 키를 먹기 **직전에** 넣는다 — 열 수는 창 크기와 함께 변하므로 열 때 한 번
     /// 잡아 두면 리사이즈 뒤의 ←→ 가 엉뚱한 줄로 뛴다.
     spec_grid: (usize, usize),
-    /// 그 판의 띠에 **뷰 탭**(액션 탭을 뺀 것)이 몇인가 — 둘 이상이면 순환할 것이 있다
-    /// (pytmux-516 · 정본 토큰 팝업의 `#tktabs`). 띠가 없는 판은 `0`.
-    ///
-    /// `spec_grid` 와 같은 갈림이다: 띠의 내용은 스펙(proto)이 들고 **키의 뜻**은
-    /// 여기서 정한다 — `Tab`/`Shift+Tab` 은 늘 탭 순환이고 `←`/`→` 는 그 줄에 다른
-    /// 뜻이 없을 때(다열 판의 열 이동 · 스펙이 묶은 키 — 그건 뷰가 먼저 본다) 탭 순환.
-    /// 뷰가 키를 먹기 직전에 넣는다(`set_spec_grid` 와 같은 때).
-    spec_tabs: usize,
     /// 그 판의 **타이핑 찾기** 선언(없으면 끔 · pytmux-611·612). 뷰가 키를 먹기 직전에
     /// 넣는다(`set_spec_grid` 와 같은 때) — 선언과 줄 이름은 스펙(proto)이 든다.
     spec_find_cfg: Option<SpecFind>,
@@ -1964,24 +1950,6 @@ impl Screens {
                 && let Some(found) = self.press_spec_find(key)
             {
                 return Some(found);
-            }
-            // ★ **탭 띠가 있는 판은 `Tab`/`Shift+Tab` 이 탭 순환**이다(pytmux-516 ·
-            //   정본 `TokenLogScreen.on_key` 와 같은 규칙 — 같은 CL 에 둘 다 섰다).
-            //   `←`/`→` 도 그 줄에 다른 뜻이 없으면 같다: 다열 판의 열 이동(아래)이
-            //   먼저이고, 스펙이 묶은 키(기간 트리의 펼침·접힘 · 한도 고르개의 값)는
-            //   뷰가 여기 오기 전에 가로챈다(`key_action`). 그래서 여기 닿은 ←→ 는
-            //   **뜻이 없던 키**다 — 종전에는 `press_list` 가 삼켰다(「아무 일도 안
-            //   난다」가 제보의 그 증상이다).
-            if self.spec_tabs > 1 {
-                let (_, cols) = self.spec_grid;
-                let column_move = self.spec_list && cols > 1;
-                match key {
-                    Key::Tab => return Some(ScreenKey::TabCycle(true)),
-                    Key::BackTab => return Some(ScreenKey::TabCycle(false)),
-                    Key::Right if !column_move => return Some(ScreenKey::TabCycle(true)),
-                    Key::Left if !column_move => return Some(ScreenKey::TabCycle(false)),
-                    _ => {}
-                }
             }
             if self.spec_list {
                 // ★ **다열 판은 한 열이 한 묶음**이다(설계 §4.3 `panel` · pytmux-126).
@@ -2780,14 +2748,6 @@ impl Screens {
     /// 사용자는 리사이즈만 했는데 다른 것을 지우게 된다.
     pub fn set_spec_grid(&mut self, per_col: usize, cols: usize) {
         self.spec_grid = (per_col, cols.max(1));
-    }
-
-    /// 그 판의 띠에 뷰 탭이 몇인지 넣는다(pytmux-516). 띠가 없으면 `0`.
-    ///
-    /// `set_spec_grid` 와 같은 때(키를 먹기 직전)에 넣는다 — 띠는 판마다 다르고
-    /// 같은 `SpecView` 변형이 그 판들을 다 맡으므로 열 때 한 번으로는 낡는다.
-    pub fn set_spec_tabs(&mut self, count: usize) {
-        self.spec_tabs = count;
     }
 
     /// 그 판의 **타이핑 찾기** 선언과 줄 이름들을 넣는다(pytmux-611·612). 선언이 없으면

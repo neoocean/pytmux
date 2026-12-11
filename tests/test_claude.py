@@ -490,14 +490,25 @@ async def test_claude_model_badge_before_anchor_rejects_body_text():
     assert claude_model_badge("Model:            Opus 4.8") == "opus-4.8"
 
 
-async def test_ctx_window_tokens():
-    from pytmuxlib.claude.claude import ctx_window_tokens
-    assert ctx_window_tokens("1M ctx") == 1_000_000
-    assert ctx_window_tokens("200K ctx") == 200_000
-    assert ctx_window_tokens("ctx:23%/1M") == 1_000_000
-    assert ctx_window_tokens(None) is None
-    assert ctx_window_tokens("no badge here") is None
-    # 서버는 배지-only 사용문자열("1M ctx")에만 호출한다(토큰 문자열엔 미사용).
+# (`ctx_window_tokens` 는 근사 `ctx:~N%` 와 함께 pytmux-885 에서 걷었다.)
+
+
+async def test_claude_running_tokens():
+    """busy footer 의 화살표 진행 수 — 응답 교체 경계 판정에만 쓴다(세지 않는다 · pytmux-885).
+    (종전 `tokens.parse_running_tokens` 의 시험을 옮겼다.)"""
+    from pytmuxlib.claude.claude import claude_running_tokens as f
+    assert f("✽ Crunching… (12s · ↓ 1.9k tokens)") == 1900
+    assert f("↑ 419 tokens") == 419
+    assert f("(2m · ↓ 2M tokens)") == 2_000_000
+    assert f("✽ Crunching… (12s · ↑ 0.4k · ↓ 1.9k tokens)") == 1900   # ↑ 는 단위가 없어 안 잡힌다
+    assert f("(3s · ↑ 1k tokens · ↓ 2k tokens)") == 3000            # 둘 다 있으면 더한다
+    assert f("↓ 1,234 tokens") == 1234
+    # 화살표 없는 누계 언급은 진행 수가 아니므로 제외
+    assert f("used 45k tokens") is None
+    assert f("a normal line") is None
+    assert f("") is None and f(None) is None
+    # ReDoS 규율: 거대 숫자열에서도 선형(길이 상한) — 끝나기만 하면 된다.
+    assert f("↓ " + "9" * 50000 + "x") is None
 
 
 async def test_claude_usage_no_redos_on_wide_blank():
@@ -1038,3 +1049,49 @@ async def test_tab_claude_shows_interrupted_between_busy_and_idle():
     assert tab_claude(_T(_P("limit"), _P("idle", True))) == "limit"
     assert tab_claude(_T(_P("idle"))) == "idle"
     assert tab_claude(_T(_P(None))) is None
+
+
+# (계정 추정 시험 둘은 pytmux-885 에서 test_usagelog.py — 토큰 DB 와 함께 걷었다 — 에서 옮겨 왔다.
+#  계정 스크랩은 남는다: 훅 `claude-limit` 의 `PYTMUX_ACCOUNT` 가 읽는다.)
+async def test_claude_account_heuristics():
+    # ① 가장 신뢰: Claude UI 의 "<email>'s Organization" 표시 → 별칭화(원문 미노출)
+    assert claude_account(
+        "Welcome\nwoojin@woojinkim.org's Organization\n/release-notes"
+    ) == "wo…@woojinkim.org"
+    # ② 계정 라벨 바로 뒤 이메일(Login:/Logged in as) → 별칭화. 짧은 로컬은 그대로.
+    assert claude_account("Logged in as woojin@woojinkim.org\n") == "wo…@woojinkim.org"
+    assert claude_account("Login: me@x.org") == "me@x.org"
+    # 비이메일 약신호(조직/팀명·플랜명)는 2026-06-12 제거 — 산문/도구 출력 임의
+    # 구절을 계정으로 오검출(실측 "Running 1 shell command" 적재). 이젠 None.
+    assert claude_account("Organization: Acme Corp") is None
+    assert claude_account("You are on the Max plan") is None
+    assert claude_account("Account: Running 1 shell command") is None
+    # 단서 없음 → None
+    assert claude_account("? for shortcuts") is None
+    # 예약/플레이스홀더 도메인은 계정으로 잡지 않는다. 다른 단서 없으면 None.
+    assert claude_account("Transcript: email user@example.com to confirm") is None
+    assert claude_account("contact a@b.invalid or x@y.test") is None
+    # 예시 이메일·비이메일 조직 라벨이 섞여 있어도 None(이메일 신호만 신뢰)
+    assert claude_account("see admin@example.org\nOrganization: Acme") is None
+    # 계정 라벨의 이메일이 본문 이메일보다 우선
+    assert claude_account(
+        "ref bob@contractor.net in notes\nLogin: woojin@woojinkim.org"
+    ) == "wo…@woojinkim.org"
+
+
+async def test_claude_account_rejects_screen_emails():
+    """2026-06-07 오탐 수정: 화면 본문에 흩어진 임의 이메일(git SSH URL·산문·예시)을
+    계정으로 잡지 않는다 — 신뢰 신호(<email>'s Organization·계정 라벨)가 없으면 None
+    (종전 토큰 DB 는 unknown 으로 묶었다 · 지금은 훅 `claude-limit` 의 `PYTMUX_ACCOUNT` 가 빈 값). 잘못된 계정 표시보다 Unknown 이 옳다(사용자 지시)."""
+    # git SSH URL → 과거 gi…@github.com 으로 튀던 대표 오탐
+    assert claude_account(
+        "set to the SSH URL of your GitHub repo, e.g. "
+        "git@github.com:woojinkim/docker-monitor.git"
+    ) is None
+    # 라벨 없는 맨 이메일(transcript·코드 본문) → None
+    assert claude_account("me@woojinkim.org") is None
+    assert claude_account("please email someone at a@x.org about it") is None
+    # git URL 이 화면에 있어도 진짜 계정 신호가 있으면 그쪽을 잡는다
+    assert claude_account(
+        "remote git@github.com:woojinkim/x.git\nme@woojinkim.org's Organization"
+    ) == "me@woojinkim.org"

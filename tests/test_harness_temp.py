@@ -1,6 +1,6 @@
 """하네스가 **자기 임시물을 거두는가**(pytmux-435 ④).
 
-`server_only` 은 서버마다 임시 토큰 DB 하나와 캡처 디렉터리 하나를 만든다 — 그것이
+`server_only` 은 서버마다 캡처 디렉터리 하나를 만든다(임시 토큰 DB 는 pytmux-885 에서 걷었다) — 그것이
 격리의 값이다. 그런데 종전 `teardown` 은 **환경변수만 풀고 파일은 뒀다.** 스위트가
 서버를 수백 곳에서 띄우므로 한 바퀴가 그만큼을 상자에 남긴다. 이 상자 실측
 (2026-09-02): `pytmux-db-*` **2393개** · `pytmux-cap-*` **2847개**. 아무도 세지 않았고
@@ -18,55 +18,18 @@ import harness  # noqa: F401  (sys.path 주입)
 
 
 async def test_teardown_takes_its_own_temp_files_with_it():
-    """서버 한 바퀴가 끝나면 그 서버가 쓰던 임시 DB·캡처 디렉터리가 **없어야** 한다."""
-    # 진단(pytmux-773): 누가 그 DB 를 열었나 — 스레드·호출 자리. CI windows 3.13 에서만
-    # 남는데 거기서 쥔 프로세스가 **이 프로세스 자신**이었다(Restart Manager 실측).
-    import importlib
-    import threading
-    import traceback
-    udb = importlib.import_module("pytmuxlib.claude.usagedb")
-    opened, orig = [], udb.connect
-
-    def _spy(path):
-        c = orig(path)
-        opened.append((threading.current_thread().name, c,
-                       "".join(traceback.format_stack(limit=7)[:-1])))
-        return c
-    udb.connect = _spy
-    try:
-        await _run_and_check(opened)
-    finally:
-        udb.connect = orig
-
-
-def _opened_report(opened):
-    rows = []
-    for thread, conn, stack in opened:
-        try:
-            conn.close()
-            state = "close 됨"
-        except Exception as e:
-            state = f"close 실패 {e!r}"
-        rows.append(f"[{thread} · {state}]\n{stack}")
-    return f"연 연결 {len(opened)}개:\n" + "\n".join(rows)
-
-
-async def _run_and_check(opened):
+    """서버 한 바퀴가 끝나면 그 서버가 쓰던 캡처 디렉터리가 **없어야** 한다. (서버마다 만들던
+    임시 토큰 DB 는 pytmux-885 에서 토큰 DB 와 함께 걷었다 — 하네스가 더는 그 경로를 세우지
+    않는다. 옛 회차가 남긴 `pytmux-db-*` 는 아래 청소가 계속 거둔다.)"""
     async with harness.running_server() as (_srv, _task, _sock):
-        db = os.environ["PYTMUX_TOKENS_DB"]
         cap = os.environ["PYTMUX_CAPTURE_DIR"]
         assert os.path.isdir(cap), cap
-        # DB 는 서버가 토큰을 적을 때 생긴다 — 있으면 있고 없으면 없다. 재는 것은
-        # 「끝난 뒤에 남았나」이므로 여기서는 경로만 쥔다.
+        assert "PYTMUX_TOKENS_DB" not in os.environ
     # Windows 는 아직 쥔 파일을 teardown 이 미뤄 둔다(harness `_DEFERRED_TEMP`) — 서버 객체를
     # 놓은 뒤 미룬 것을 거두는 데까지가 하네스의 몫이다. 거기까지 하고 「남았나」를 잰다.
     _srv = None
     harness.flush_deferred_temp(collect=True)
-    assert not os.path.exists(cap), f"캡처 디렉터리가 남았다: {cap}"
-    for suffix in ("", "-wal", "-shm"):
-        assert not os.path.exists(db + suffix), (
-            f"임시 토큰 DB 가 남았다: {db + suffix} — {_why_held(db + suffix)}\n"
-            f"{_opened_report(opened)}")
+    assert not os.path.exists(cap), f"캡처 디렉터리가 남았다: {cap} — {_why_held(cap)}"
 
 
 def _why_held(path):
