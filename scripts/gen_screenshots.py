@@ -335,9 +335,6 @@ async def info_popup(app, pilot):
         ("캡처(REC)", ["녹화: off",
                        "경로: ~/.cache/pytmux/captures/default",
                        "capture-output on|off 로 토글"]),
-        ("토큰", ["계정별 사용량 합계",
-                  "  default   12.3k tok",
-                  "  (세션 누적 · token-log 로 파일 기록)"]),
         ("서버", ["연결: 정상", "RTT: 3 ms", "소켓: /tmp/pytmux-…/default.sock"]),
     ]
     app.push_screen(InfoTabsScreen(tabs, title="정보"))
@@ -899,7 +896,7 @@ async def _claude_suite_once():
             await shot(pilot, "13-perm-mode")
             await pilot.press("escape")
             await pilot.pause(0.3)
-            # ── 프롬프트 2 → 처리중(busy) 컷(◐ + 스티키 헤더 + 토큰)
+            # ── 프롬프트 2 → 처리중(busy) 컷(◐ + 스티키 헤더)
             await _send_prompt(pilot, app, "스크롤백은 어떻게 보나요?")
             await _wait_claude(pilot, app, "busy")
             await pilot.pause(1.0)
@@ -946,7 +943,7 @@ SCENES = [
      tab_switcher),
     ("09-calendar", "큰 달력 오버레이(cal) — 블록-숫자", calendar_big),
     ("10-confirm-tab", "탭 닫기 확인 박스(탭 2개 이상)", confirm_tab),
-    ("14-info-popup", "통합 정보 팝업(캡처·토큰·서버)", info_popup),
+    ("14-info-popup", "통합 정보 팝업(캡처·서버)", info_popup),
     ("15-scrollback", "스크롤백(복사) 모드 — 지난 출력", scrollback),
     ("16-degraded", "네트워크 degraded — 패널 외곽선 빨강", degraded),
     ("17-command-popup", "명령 목록 팝업(? / help) — 카테고리 탭·검색·스크롤", command_popup),

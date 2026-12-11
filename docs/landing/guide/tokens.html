@@ -8,8 +8,8 @@
 <link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
-<title>토큰 사용량 — pytmux 가이드 9</title>
-<meta name="description" content="pytmux 토큰 사용량 팝업: 기간·세션·한도·경고 뷰, /usage 실측 막대와 리셋 카운트다운, 트랜스크립트 회계로 cache_read 까지 정확 집계, 경고 배지.">
+<title>사용량 배지 — pytmux 가이드 9</title>
+<meta name="description" content="pytmux 상태줄의 Claude 사용량 배지: 5시간·주간 한도 사용률(OAuth 사용량 API), 컨텍스트 ctx:N%, 한도 멈춤 ⊘ 와 claude-limit 훅. 토큰 팝업·리셋 카운트다운·토큰 동기화는 은퇴했습니다.">
 <link rel="stylesheet" href="../styles.css">
 <script>
   var _paq = window._paq = window._paq || [];
@@ -27,117 +27,76 @@
     <main class="doc">
 
       <header style="margin-bottom:8px;">
-        <span class="kicker">상세 가이드 · 9 / 16</span>
-        <h1 style="font-size:36px;letter-spacing:-1px;margin:6px 0 10px;">토큰 사용량</h1>
+        <span class="kicker">상세 가이드 · 9 / 15</span>
+        <h1 style="font-size:36px;letter-spacing:-1px;margin:6px 0 10px;">사용량 배지</h1>
         <p style="font-size:18px;">
-          상태줄의 토큰 배지를 클릭하면 사용량 팝업이 열립니다. 화면 스크랩이 아니라
-          <code>~/.claude/*.jsonl</code> 트랜스크립트 회계를 권위 출처로 삼아 <strong>cache_read 까지 정확히</strong>
-          집계합니다(스크랩 누계는 실제의 약 0.4% 에 불과합니다).
+          Claude 패널이 있으면 상태줄 왼쪽 아래에 <strong>한도 사용률</strong>과 <strong>컨텍스트 사용률</strong>이 배지로 붙습니다.
+          pytmux 는 이제 토큰을 세지 않습니다. 사용량을 자세히 보려면 Claude Code 의 <code>/usage</code> 를 씁니다.
         </p>
       </header>
 
       <section>
-        <h2 style="border-top:none;">여는 법과 탭 이동</h2>
+        <h2 style="border-top:none;">한도 배지</h2>
         <p>
-          상태줄 <strong>토큰 배지 클릭</strong> 또는 <code class="nb">claude-token-log</code>로 엽니다.
-          <strong>기간 / 세션 / 한도 / 경고</strong> 노트북 탭과 <strong>[/usage] · [시나리오]</strong> 버튼으로
-          구성되고, 상단 요약줄(<code>5h% · 주% · ~Σ</code>)은
-          모든 탭에 공통으로 붙습니다. 탭 사이는 클릭 말고 키로도 오갑니다.
+          활성 패널이 Claude 이면 상태줄에 지금 한도를 얼마나 썼는지가 붙습니다.
+          값은 Claude Code 의 <code>/usage</code> 화면이 읽는 것과 같은 <strong>Anthropic OAuth 사용량 API</strong> 한 곳에서 옵니다.
+          Claude 패널이 처음 보일 때 곧장 한 번, 그 뒤 Claude 를 쓰는 동안 1분마다 다시 읽습니다.
+        </p>
+        <table>
+          <thead><tr><th>보이는 글</th><th>뜻</th></tr></thead>
+          <tbody>
+            <tr><td><code class="nb">12%/5h · 33%/주 사용</code></td><td>5시간 창의 12%, 이번 주(모든 모델)의 33% 를 썼습니다.</td></tr>
+            <tr><td><code class="nb">33%/주 사용</code></td><td>5시간 창이 없는 요금제이거나 5시간 값이 아직 안 왔을 때 — 주간 값만 보입니다.</td></tr>
+            <tr><td><code class="nb">20%/주(Sonnet)</code></td><td>활성 모델이 Sonnet 일 때 — 주간 Sonnet 한도의 사용률입니다.</td></tr>
+            <tr><td><code class="nb">?%/5h 사용</code></td><td>값을 아직 못 받았습니다. 읽는 즉시 숫자로 바뀝니다.</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><strong>배지를 누르면</strong> 사용량 API 를 지금 다시 불러 배지를 갱신합니다. 화면은 열리지 않습니다.
+            명령으로는 <code class="nb">claude-usage</code>(별칭 <code>usage</code>)이고, <kbd>esc</kbd> 하단 동선의 «사용량» 칸도 같은 일을 합니다.</li>
+          <li>서버가 읽는 Claude Code 로그인 <strong>한 계정</strong>의 값을 모든 Claude 패널에 같이 보입니다.</li>
+          <li>API 를 부르지 못하면 배지는 마지막 값(없으면 <code>?%</code>)으로 남습니다.
+            사용량 API 를 아예 끄려면 서버를 띄우기 전에 환경변수 <code class="nb">PYTMUX_CLAUDE_USAGE_API=0</code> 을 세웁니다.</li>
+          <li>Claude Code 의 로그인 토큰은 <strong>읽기만</strong> 합니다. 갱신·저장·기록하지 않고, 발급자(api.anthropic.com)에게만 보냅니다.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>컨텍스트 배지 · 모델 배지</h2>
+        <p>
+          한도 배지 왼쪽에 지금 패널 세션의 컨텍스트 사용률(<code class="nb">ctx:N%</code>)과 모델 이름이 붙습니다.
+          컨텍스트 값은 Claude 화면 아래쪽에 보이는 표기를 그대로 읽습니다. 컨텍스트 배지를 눌러도 한도 배지와 같이 사용량을 다시 부릅니다.
+          모델 배지는 표시만 합니다 — 모델은 Claude Code 의 <code>/model</code> 로 바꿉니다.
+        </p>
+      </section>
+
+      <section>
+        <h2>한도에 걸렸을 때</h2>
+        <p>
+          Claude 가 사용량 한도로 멈추면 그 탭에 <strong>⊘</strong> 가 붙고, 그 순간 한 번 사용자 훅 이벤트
+          <code class="nb">claude-limit</code> 이 돕니다(<a href="/guide/command">7. 메뉴 · 명령 프롬프트</a>의 훅 표).
+          한도가 풀린 뒤 이어 가기는 Claude Code 가 스스로 합니다(<a href="/guide/claude">8. Claude Code 연동</a>).
+        </p>
+      </section>
+
+      <section>
+        <h2>은퇴한 것</h2>
+        <p>
+          pytmux 가 토큰을 직접 세던 기능은 2026년 12월에 걷었습니다. 사용량은 Claude Code 의 <code>/usage</code> 와 위 배지로 봅니다.
+          옛 명령을 치면 지우지 않고 «이 기능은 은퇴했습니다» 안내가 나옵니다(한 릴리스 동안).
         </p>
         <ul>
-          <li><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> — 언제나 다음 / 이전 탭으로 옮깁니다. 띠의 차례(기간 · 세션 · 머신 · 한도 · 경고)를
-            따르고 끝에서 처음으로 감깁니다. 판은 닫히지 않고 내용만 바뀝니다.</li>
-          <li><kbd>←</kbd> / <kbd>→</kbd> — 그 줄에 다른 뜻이 없으면 같은 탭 이동입니다.
-            <ul>
-              <li>세션 · 머신 탭에서는 바로 이웃 탭으로 갑니다.</li>
-              <li>기간 · 경고 탭의 트리에서는 종전대로 펼침 · 접힘입니다.</li>
-              <li>한도 탭의 모델 · 컨텍스트 줄에서는 값을 고르고, 그 아래 줄에서는 이웃 탭으로 갑니다.</li>
-            </ul>
-          </li>
-          <li>바로 가기 — <kbd>p</kbd>(세션) · <kbd>l</kbd>(한도) · <kbd>o</kbd>(머신).
-            <kbd>u</kbd> 는 숨은 <code>/usage</code> 조회로 한도 값을 새로 받아 오고, <kbd>s</kbd> 는 시나리오 설정
-            (<code class="nb">claude-settings</code>)을 엽니다.</li>
+          <li>토큰 사용량 팝업(기간 · 세션 · 머신 · 한도 · 경고 탭), 한도 막대 팝업, 리셋 카운트다운 화면</li>
+          <li>모델 · 컨텍스트 고르개 — 모델은 Claude Code 의 <code>/model</code> 로 바꿉니다</li>
+          <li>여러 머신 사이 토큰 동기화와 동기화 서버</li>
+          <li>전송 에러 뒤 «계속» 자동 입력, 세션이 끝날 때의 토큰 요약, Claude 설정 팝업, 장기 턴 · 반복 루프 경고</li>
+          <li>토큰 회계와 토큰 DB, 계정 수동 지정, 토큰 진단 로그</li>
         </ul>
-        <p>
-          「<kbd>Tab</kbd> 은 언제나 이웃 탭, <kbd>←</kbd><kbd>→</kbd> 는 그 줄에 다른 뜻이 없을 때 이웃 탭」이라는 규칙은
-          파이썬 클라이언트와 GUI 클라이언트(<code class="nb">pytmux-gui</code>)가 같습니다.
-          GUI 판은 탭을 옮겨도 <strong>판의 높이가 그대로</strong>라 내용이 짧은 탭으로 가도 창이 들썩이지 않습니다.
-        </p>
-        <p>
-          <a href="sync">여러 머신 토큰 동기화</a>로 <strong>다른 컴퓨터 몫이 합쳐진 경우에만</strong>
-          <strong>[머신]</strong> 탭이 하나 더 생깁니다(<kbd>o</kbd> 또는 클릭). 어느 컴퓨터가 얼마를 썼는지
-          비중 순으로 갈라 보여 주고, 요약줄 <code class="nb">Σ</code> 뒤에도 같은 분해가 붙습니다.
-          머신이 하나면 탭도 생기지 않습니다.
-        </p>
-        <p>
-          머신은 <strong>등록할 때 붙인 기기 이름</strong>(보통 그 컴퓨터의 호스트 이름)으로 부릅니다. 이름은 동기화 서버의
-          기기 목록에서 받아 옵니다. 서버가 아직 이름을 내려 주지 않는 판이면 기기 id 의 <strong>앞 8자리</strong>로 보이고,
-          [머신] 탭 · 요약줄 · GUI 의 머신 판이 모두 같은 표기를 씁니다.
-        </p>
-      </section>
-
-      <section>
-        <h2>기간 뷰 — 시간 흐름으로</h2>
-        <p>
-          토큰을 <strong>월 → 주 → 일 → 시각</strong> 계층 트리로 봅니다. 각 행에 토큰 합과 가로 막대가 붙고,
-          <kbd>Enter</kbd> / <kbd>←</kbd><kbd>→</kbd> 로 주를 일·시각까지 펼치고 접습니다. 언제 토큰이
-          몰렸는지 시간 축으로 짚을 때 씁니다.
-        </p>
-        <figure>
-          <img src="../image/24-token-log.svg" alt="토큰 사용량 — 기간 뷰">
-          <figcaption>기간 뷰 — 월/주/일/시각 계층 트리(요약줄: 5h%·주%·~Σ).</figcaption>
-        </figure>
-      </section>
-
-      <section>
-        <h2>세션 뷰 — Claude 세션별로</h2>
-        <p>
-          <kbd>p</kbd> 로 전환합니다. 행이 <strong>Claude 세션별 합</strong>(대표 <code>탭:패널</code> 라벨 ·
-          타임스탬프 · 토큰)입니다. 닫히고 재사용되는 패널 id 대신 안정적인 세션 id 로 묶어, 어느 세션이
-          토큰을 많이 썼는지 비교할 때 씁니다. 계정이 여러 개면 <code class="nb">claude-token-account</code> 로 현재 패널의
-          계정을 직접 지정할 수 있습니다(빈값=자동).
-        </p>
-        <figure>
-          <img src="../image/42-token-log-session.svg" alt="토큰 사용량 — 세션 뷰">
-          <figcaption>세션 뷰 — 세션별 합 · 탭:패널 · 타임스탬프 · 토큰 막대.</figcaption>
-        </figure>
-      </section>
-
-      <section>
-        <h2>한도 뷰 — /usage 실측과 리셋</h2>
-        <p>
-          <kbd>l</kbd> 로 전환합니다. <code>/usage</code> 실측 한도(<strong>세션 5h · 주 전체 · 주 Sonnet</strong>)를
-          % 사용 막대와 리셋 시각으로 보여주고, 현재 5h 창 추정 Σ 와 다음 리셋까지를 <strong>블록 숫자
-          카운트다운 시계</strong>로 보여줍니다(매 초 갱신). 첫 두 행에서 <kbd>←</kbd><kbd>→</kbd> 로
-          모델·컨텍스트를 바꿔 적용할 수도 있어, 한도를 보며 모델을 고를 때 씁니다.
-        </p>
-        <p>
-          실측 한도는 숨은 세션으로 <code>/usage</code> 를 조회하는 <code class="nb">claude-usage</code>(별칭 <code>usage</code>)로
-          갱신되고, 막대만 따로 보려면 <code class="nb">usage-panel</code>(별칭 <code>limits</code>)을 씁니다. 다음 리셋까지의
-          카운트다운만 크게 보려면 <code class="nb">usage-view</code>(<code>[popup|tab|pane]</code>)를 씁니다.
-        </p>
-        <figure>
-          <img src="../image/29-usage-panel.svg" alt="사용 한도 — 막대 뷰(usage-panel)">
-          <figcaption>usage-panel(별칭 limits) — /usage 실측 세션 5h · 주 전체 · 주 Sonnet 을 % 사용 막대와 리셋 시각으로만 따로.</figcaption>
-        </figure>
-        <p>
-          이 자동 조회는 <strong>살아 있는 Claude 패널</strong>이 있을 때뿐 아니라, Claude 를 <strong>pytmux 패널 밖(별도 터미널)</strong>에서
-          쓸 때도 <strong>최근 사용 기록을 신호</strong>로 주기적으로 떠, 그 시간대의 한도 %가 <strong>[기간] 뷰의 5h%·1w% 칸</strong>에
-          이어 기록됩니다(Claude 를 안 쓰는 동안엔 조회하지 않고, 이미 지나간 빈 시간대는 소급 기록되지 않습니다).
-        </p>
-        <figure>
-          <img src="../image/38-token-log-limit.svg" alt="토큰 사용량 — 한도 뷰">
-          <figcaption>한도 뷰 — /usage 실측 막대 · 리셋 카운트다운 시계 · 모델/컨텍스트 변경.</figcaption>
-        </figure>
-      </section>
-
-      <section>
-        <h2>경고 배지</h2>
-        <p>
-          Claude 가 이상하게 돌 때 상태줄에 경고 배지가 뜹니다 — <strong>"⚠ 동일 결과 N회 반복 — 루프 의심"</strong>,
-          <strong>"Claude 포맷 미인식 — 추적 중단"</strong> 등. 팝업에는 이런 경고 이력도 함께 남습니다.
-          토큰 회계 자체를 진단하려면 <code class="nb">claude-token-debug</code>(기본 off) 로그를 켤 수 있습니다.
-        </p>
+        <div class="callout">
+          <strong>디스크에 남은 토큰 DB 는 지우지 않았습니다.</strong> pytmux 는 그 파일을 더 읽지도 쓰지도 않습니다.
+          필요 없으면 손으로 지우세요 — <code class="nb">pytmuxlib/claude/db/</code>(또는 <code class="nb">&lt;PYTMUX_HOME&gt;/db</code>,
+          옛 판이면 <code class="nb">pytmuxlib/plugins/claude-code/db/</code>) 아래의 <code class="nb">claude-tokens.db</code> 와 동기화 키 파일입니다.
+        </div>
       </section>
 
     </main>

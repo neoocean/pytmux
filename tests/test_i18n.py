@@ -153,10 +153,11 @@ async def test_keylist_key_column_no_hangul_in_en():
 
 async def test_plugin_catalog_registered_and_translated():
     """기능(claude-code) import 시 claude.*/플러그인 cmd.* 카탈로그가 등록되고,
-    core usage.* 와 함께 ko/en 대칭·번역돼야 한다(§6 ⑤)."""
+    ko/en 대칭·번역돼야 한다(§6 ⑤). (core usage.* — 옛 사용량 트리·종료 요약 라벨 — 은
+    마지막 소비자가 사라져 pytmux-886(토큰 은퇴 B7)에서 걷었다.)"""
     from pytmuxlib import features
     features.import_all()  # 기능 import → 카탈로그 등록(claude.*·cmd.<기능>)
-    for pfx in ("claude.", "usage."):
+    for pfx in ("claude.",):
         ko = {k for k in i18n._CATALOG["ko"] if k.startswith(pfx)}
         en = {k for k in i18n._CATALOG["en"] if k.startswith(pfx)}
         assert ko and ko == en, {"prefix": pfx, "ko_only": sorted(ko - en),
@@ -166,9 +167,10 @@ async def test_plugin_catalog_registered_and_translated():
     # (자동 재시도 `cmd.auto-retry`·`claude.retry_n` 은 pytmux-882 에서 기능과 함께 걷었다.)
     assert i18n.t("cmd.claude-auto-yes").startswith("In auto mode, auto-confirm")
     assert i18n.t("claude.warn_fmt_badge").startswith("⚠"), i18n.t("claude.warn_fmt_badge")
-    assert i18n.t("usage.session_5h") == "Session 5h"
     i18n.set_locale("ko")
-    assert i18n.t("usage.session_5h") == "세션 5h"
+    assert i18n.t("claude.limit_unknown") == "?%/5h 사용"
+    # (usage.* 는 pytmux-886 에서 걷었다 — 다시 들어오면 소비자부터 세울 것.)
+    assert not [k for k in i18n._CATALOG["ko"] if k.startswith("usage.")]
     # (반복 루프 배지 `claude.warn_repeat_badge` 는 마지막 소비자 — 경고 이력 트리 — 와 함께
     #  pytmux-884 에서 걷었다.)
     assert i18n.t("claude.warn_repeat_badge") == "claude.warn_repeat_badge"

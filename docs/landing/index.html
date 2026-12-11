@@ -9,7 +9,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
 <title>pytmux — 마우스로 쓰는 tmux, Claude Code 통합 터미널 멀티플렉서</title>
-<meta name="description" content="Python/Textual 로 만든 tmux 유사 터미널 멀티플렉서. 마우스·메뉴 1급 지원, 셸 영속, Claude Code 토큰 추적·전송 에러 자동 재시도, 원격 페더레이션. macOS/Linux/Windows.">
+<meta name="description" content="Python/Textual 로 만든 tmux 유사 터미널 멀티플렉서. 마우스·메뉴 1급 지원, 셸 영속, Claude Code 상태·사용량 배지, 원격 페더레이션. macOS/Linux/Windows.">
 <link rel="stylesheet" href="styles.css">
 <!-- Matomo -->
 <script>
@@ -52,8 +52,8 @@
     <h1>외우지 않아도 되는 <span class="grad">터미널 멀티플렉서</span></h1>
     <p class="lede">
       tmux 처럼 하나의 터미널을 여러 패널·탭으로 나눠 쓰되, <strong>마우스·메뉴를 1급으로</strong>
-      지원합니다. 앱을 닫아도 셸은 살아 있고, <strong>Claude Code</strong> 토큰 사용량을
-      한눈에 보여주고 전송 오류로 멈추면 자동으로 다시 잇습니다. macOS · Linux · Windows 네이티브.
+      지원합니다. 앱을 닫아도 셸은 살아 있고, <strong>Claude Code</strong> 패널의 상태와 한도 사용률을
+      탭과 상태줄에서 한눈에 보여 줍니다. macOS · Linux · Windows 네이티브.
     </p>
     <div class="cta">
       <a class="btn btn-primary" href="#download">설치하고 시작하기</a>
@@ -240,16 +240,15 @@
   <div class="wrap">
     <div class="section-head">
       <span class="kicker">Claude Code 통합</span>
-      <h2>토큰을 보고, 끊기면 다시 잇습니다</h2>
-      <p>패널에서 돌리는 Claude Code 의 상태·토큰·한도를 상태줄과 팝업으로 한눈에.</p>
+      <h2>Claude 가 무엇을 하는지 한눈에</h2>
+      <p>패널에서 돌리는 Claude Code 의 상태와 한도 사용률을 탭과 상태줄에서 바로.</p>
     </div>
 
     <div class="feature">
       <div class="ftext">
         <h3>상태 표시 + 권한 모드</h3>
         <p>실행 중인 탭에 상태 아이콘(<strong>대기 ○ / 처리중 ◐ / 리밋 멈춤 ⊘</strong>)을
-           표시하고, 비활성 탭 작업이 끝나면 탭 배경색으로 알립니다. 전송 오류로 멈추면
-           <strong>"계속"</strong> 을 넣어 이어 갑니다(한도 뒤 이어 가기는 Claude Code 가 스스로 합니다).</p>
+           표시하고, 비활성 탭 작업이 끝나면 탭 배경색으로 알립니다(한도 뒤 이어 가기는 Claude Code 가 스스로 합니다).</p>
         <ul>
           <li>권한모드 footer 클릭 → auto / accept / default / plan 선택</li>
           <li>진행을 막는 화면(조직 관리설정 승인)은 <strong>기본 선택 그대로</strong> 자동 통과</li>
@@ -263,30 +262,27 @@
 
     <div class="feature rev">
       <div class="ftext">
-        <h3>토큰 사용량 팝업</h3>
-        <p>상태줄의 토큰 배지를 클릭하면 <strong>기간 / 세션 / 한도 / 경고</strong> 노트북 탭과
-           <strong>[/usage] · [시나리오]</strong> 버튼으로 보는 사용량 팝업이 열립니다. 화면 스크랩이 아닌
-           <span class="inline-code">~/.claude/*.jsonl</span> 트랜스크립트 회계로
-           cache_read 까지 정확히 집계합니다.</p>
+        <h3>사용량 배지</h3>
+        <p>상태줄에 지금 한도를 얼마나 썼는지가 붙습니다 — <span class="inline-code nb">12%/5h · 33%/주 사용</span>.
+           값은 Claude Code 의 <span class="inline-code">/usage</span> 와 같은 Anthropic OAuth 사용량 API 에서 읽고,
+           배지를 누르면 지금 다시 읽습니다. pytmux 는 토큰을 직접 세지 않습니다.</p>
         <ul>
-          <li><strong>기간 뷰</strong> — 월 → 주 → 일 → 시각 계층 트리로 시간 흐름을</li>
-          <li><strong>세션 뷰</strong> — Claude 세션별 합(<span class="inline-code">탭:패널</span>·타임스탬프)</li>
-          <li><strong>한도 뷰</strong> — <span class="inline-code">/usage</span> 실측 막대 + 리셋 카운트다운 시계 + 모델/컨텍스트 변경</li>
-          <li><strong>머신 뷰</strong> — <a href="guide/sync">여러 컴퓨터의 사용량을 합쳤을 때</a>만 붙는 탭(어느 컴퓨터가 얼마를 썼는지)</li>
+          <li><strong>한도 배지</strong> — 5시간 창 · 이번 주 사용률(5시간 창이 없는 요금제는 주간만)</li>
+          <li><strong>컨텍스트 배지</strong> — 지금 패널 세션의 <span class="inline-code nb">ctx:N%</span></li>
+          <li><strong>한도 멈춤</strong> — 탭에 <strong>⊘</strong>, 그 순간 훅 <span class="inline-code nb">claude-limit</span> 한 번</li>
         </ul>
+        <p><a href="guide/tokens">사용량 배지 자세히 →</a></p>
       </div>
-      <div class="shot shot-stack">
-        <img src="image/24-token-log.svg" alt="토큰 사용량 — 기간 뷰">
-        <img src="image/42-token-log-session.svg" alt="토큰 사용량 — 세션 뷰">
-        <img src="image/38-token-log-limit.svg" alt="토큰 사용량 — 한도 뷰">
-        <div class="cap">기간 · 세션 · 한도 탭</div>
+      <div class="shot">
+        <img src="image/22-claude-real.svg" alt="상태줄 사용량 배지가 붙은 Claude 패널">
+        <div class="cap">22 · 상태줄 왼쪽 아래의 사용량 배지</div>
       </div>
     </div>
 
     <div class="feature">
       <div class="ftext">
         <h3>실제 Claude 패널에서</h3>
-        <p>진짜 <span class="inline-code">claude</span> CLI 를 패널에서 돌리며 모델 배지,
+        <p>진짜 <span class="inline-code">claude</span> CLI 를 패널에서 돌리며
            프롬프트 이력 미리보기·점프, 작성창으로 쓴 긴 프롬프트 투입까지 그대로 동작합니다.</p>
         <ul>
           <li>멀티라인 프롬프트 붙여넣기 · 이미지 붙여넣기 패스스루</li>
@@ -296,8 +292,8 @@
         </ul>
       </div>
       <div class="shot">
-        <img src="image/22-claude-real.svg" alt="실제 Claude Code 가 실행 중인 패널">
-        <div class="cap">22 · 실 Claude 패널</div>
+        <img src="image/31-prompt-history.svg" alt="프롬프트 히스토리 팝업">
+        <div class="cap">31 · 프롬프트 히스토리</div>
       </div>
     </div>
   </div>
@@ -362,7 +358,7 @@
     <div class="section-head">
       <span class="kicker">Tools</span>
       <h2>곁들여진 도구들</h2>
-      <p>시계·달력·디렉토리 트리·IME 배지·Claude 통합·토큰 화면이 모두 코어 위에 얹힌 독립 기능입니다. <a href="/guide/features">기능 전체 목록</a></p>
+      <p>시계·달력·디렉토리 트리·IME 배지·Claude 통합·파일 관리자가 모두 코어 위에 얹힌 독립 기능입니다. <a href="/guide/features">기능 전체 목록</a></p>
     </div>
     <div class="gallery">
       <div class="gcard"><img src="image/18-clock.svg" alt="시계 모드"><div class="meta"><b>시계 · 달력</b><span>시계 클릭 → 시계 모드, 날짜 클릭 → 달력 오버레이</span></div></div>
@@ -520,7 +516,7 @@ python3 pytmux.py</div>
       <div class="gcard"><img src="image/05-menu.svg" alt="메뉴 막대"><div class="meta"><b>메뉴 막대</b><span>prefix Enter / F10</span></div></div>
       <div class="gcard"><img src="image/09-calendar.svg" alt="달력 오버레이"><div class="meta"><b>달력 오버레이</b><span>날짜 클릭으로 토글</span></div></div>
       <div class="gcard"><img src="image/13-perm-mode.svg" alt="권한 모드 선택"><div class="meta"><b>권한 모드</b><span>auto / accept / default / plan</span></div></div>
-      <div class="gcard"><img src="image/24-token-log.svg" alt="토큰 로그"><div class="meta"><b>토큰 로그</b><span>기간별 사용량 추이</span></div></div>
+      <div class="gcard"><img src="image/49-tab-switcher.svg" alt="탭 스위처"><div class="meta"><b>탭 스위처</b><span>esc Tab 으로 탭·패널 훑기</span></div></div>
     </div>
   </div>
 </section>

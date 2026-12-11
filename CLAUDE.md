@@ -8,8 +8,8 @@
 
 ## 무엇인가
 Python/Textual 기반 tmux 유사 터미널 멀티플렉서. 단일 서버(데몬)–다중 클라이언트
-구조(서버는 단일 스레드 asyncio 루프), Windows/macOS/Linux 지원, Claude Code 토큰
-추적·리밋 자동 재개 + 원격 페더레이션(ssh) 포함.
+구조(서버는 단일 스레드 asyncio 루프), Windows/macOS/Linux 지원, Claude Code 상태 감시·
+사용량 배지(OAuth 사용량 API — 토큰 회계는 2026-12 에 걷었다) + 원격 페더레이션(ssh) 포함.
 
 **두 언어 · 두 클라이언트가 한 트리에 산다**(트리 통합 2026-08-01 — 계획은
 트래커 문서 `pytmux/pytmux_client_merge_plan_2026-07-31`):

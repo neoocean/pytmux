@@ -8,7 +8,7 @@
 <link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
-<title>기능 — pytmux 가이드 15</title>
+<title>기능 — pytmux 가이드 14</title>
 <meta name="description" content="pytmux 의 곁들인 기능 전체 목록 — Claude 통합·세션 재개·프롬프트 히스토리·시계·달력·ncd·mdir·IME 배지·REC·Perforce·블록과 기능별 상세 페이지.">
 <link rel="stylesheet" href="../styles.css">
 <script>
@@ -27,7 +27,7 @@
     <main class="doc">
 
       <header style="margin-bottom:8px;">
-        <span class="kicker">상세 가이드 · 15 / 16</span>
+        <span class="kicker">상세 가이드 · 14 / 15</span>
         <h1 style="font-size:36px;letter-spacing:-1px;margin:6px 0 10px;">기능 · 도구</h1>
         <p style="font-size:18px;">
           코어 명령 말고도 pytmux 에는 Claude Code 통합·시계·달력·디렉토리 트리·파일 관리자·IME 배지처럼
@@ -43,11 +43,10 @@
         <table>
           <thead><tr><th>이름</th><th>설명</th><th>대표 명령</th></tr></thead>
           <tbody>
-            <tr><td><a href="/guide/feature/claude-code">claude-code</a></td><td>Claude Code 통합(토큰·상태·전송 에러 재시도·권한모드·모델)</td><td><code>claude-token-log</code> · <code>auto-retry</code> · <code>model</code></td></tr>
+            <tr><td><a href="/guide/feature/claude-code">claude-code</a></td><td>Claude Code 통합(상태 글리프·사용량 배지·권한모드·프롬프트 단위 클리어·자동 «예»)</td><td><code>claude-usage</code> · <code>prompt-clear</code> · <code>claude-auto-yes</code></td></tr>
             <tr><td><a href="/guide/feature/claude-resume">claude-resume</a></td><td>이 머신의 Claude 세션 목록·재개</td><td><code>claude-resume</code> (<code>cr</code>)</td></tr>
             <tr><td><a href="/guide/feature/claude-name-sync">claude-name-sync</a></td><td>디렉토리별 탭/패널·세션 이름 자동 통일</td><td><code>namesync</code></td></tr>
             <tr><td><a href="/guide/feature/claude-prompt-history">claude-prompt-history</a></td><td>보낸 프롬프트 미리보기·검색·점프</td><td><code>prompt-history</code> (<code>ph</code>)</td></tr>
-            <tr><td><a href="/guide/feature/claude-usage-view">claude-token-usage-view</a></td><td>사용 한도·다음 리셋 카운트다운 화면</td><td><code>usage-view</code></td></tr>
             <tr><td><a href="/guide/feature/clock">clock</a></td><td>패널 위 큰 시계 오버레이</td><td><code>clock-mode</code> (prefix <kbd>t</kbd>)</td></tr>
             <tr><td><a href="/guide/feature/calendar">calendar</a></td><td>월 달력 오버레이</td><td><code>calendar-mode</code></td></tr>
             <tr><td><a href="/guide/feature/ncd">ncd</a></td><td>디렉토리 트리(Norton Change Directory 스타일)</td><td><code>ncd</code> (<code>nc</code>)</td></tr>

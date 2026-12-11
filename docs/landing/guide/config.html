@@ -8,7 +8,7 @@
 <link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
-<title>설정 파일 — pytmux 가이드 14</title>
+<title>설정 파일 — pytmux 가이드 13</title>
 <meta name="description" content="pytmux 설정: pytmux.conf 옵션 전체(prefix·mouse·tab-bar·mode-keys·ambiguous-width·상태줄 등), :settings 통합 팝업, bind 키 설정, 한/영 전환.">
 <link rel="stylesheet" href="../styles.css">
 <script>
@@ -27,7 +27,7 @@
     <main class="doc">
 
       <header style="margin-bottom:8px;">
-        <span class="kicker">상세 가이드 · 14 / 16</span>
+        <span class="kicker">상세 가이드 · 13 / 15</span>
         <h1 style="font-size:36px;letter-spacing:-1px;margin:6px 0 10px;">설정 파일</h1>
         <p style="font-size:18px;">
           <code>pytmux.conf</code> 로 동작을 바꾸거나, 통합 설정 팝업 <code>:settings</code> 로 카테고리별로
@@ -165,7 +165,7 @@ bind k kill-pane
 
 <span class="c"># 내 이름으로 명령 줄이기</span>
 alias w layout-load work
-alias tk claude-token-log
+alias cu claude-usage
 
 <span class="c"># 그 순간에 자동 실행(훅)</span>
 hook client-attached display-message 붙었습니다

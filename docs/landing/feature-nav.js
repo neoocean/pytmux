@@ -16,7 +16,6 @@
     { t: 'claude-resume',           n: 'claude-resume',           c: 'Claude' },
     { t: 'claude-prompt-history',   n: 'claude-prompt-history',   c: 'Claude' },
     { t: 'claude-name-sync',        n: 'claude-name-sync',        c: 'Claude' },
-    { t: 'claude-usage-view',       n: 'claude-usage-view',       c: 'Claude' },
     { t: 'ncd',                     n: 'ncd',                     c: '탐색' },
     { t: 'mdir',                    n: 'mdir',                    c: '탐색' },
     { t: 'clock',                   n: 'clock',                   c: '오버레이' },
