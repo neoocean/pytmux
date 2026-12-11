@@ -59,7 +59,8 @@ DISABLED_PLUGIN_MIGRATION = {
     "claude-name-sync": {"namesync_auto": False},
     "ime-indicator": {"plugin_opts": {"ime_show": False}},
     "blocks": {"plugin_opts": {"shell_integration": False}},
-    "rec": {"plugin_opts": {"capture": False}},
+    # ("rec" — 출력 캡처 `capture` 끄기 — 은 pytmux-930 에서 REC 와 함께 걷었다. 캡처가 없으니
+    #  이관할 값도 없다 · 그 이름은 이제 이관하지 않고 «이관함» 목록에도 안 오른다.)
     # (claude_auto_retry·auto_token_on_exit 는 pytmux-882 에서 그 기능과 함께 걷었다 — 이관할
     #  자리가 없다.)
     "claude-code": {"plugin_opts": {"claude_auto_yes": False,
@@ -1105,8 +1106,8 @@ class ServerPersistMixin:
             note["relaunch"] = True
         for c in list(self.clients):
             self._spawn(self._send_to(c, dict(note)), "persist_notice")
-        # 비-PTY fd(캡처 파일 등) 정리 — 새 이미지가 다시 연다. master fd 는 보존.
-        featurecalls_life.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
+        # (비-PTY fd 정리 — REC 캡처 파일 닫기 — 는 pytmux-930 에서 출력 캡처와 함께 걷었다.
+        #  master fd 는 보존.)
         argv = proc.server_argv(self.sock_path) + ["--resume",
                                                    self.resume_state_path]
         # write_msg 가 flush 될 짧은 틈을 준 뒤 execv(같은 이벤트 루프 틱이 아님).
@@ -1152,7 +1153,6 @@ class ServerPersistMixin:
         끊는다(host 는 미전송 출력을 버퍼링→후속 서버가 flush)."""
         self.running = False
         self.remote_shutdown()
-        featurecalls_life.server_shutdown(self)        # REC 캡처 파일 닫기 등(패널 보존)
         for p in self._all_panes():
             if p.pty is not None:
                 try:

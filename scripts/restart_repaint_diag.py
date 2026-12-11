@@ -99,7 +99,7 @@ def main(argv: list[str]) -> int:
     if clobbered:
         print(f"⇒ CLOBBER 패널 {clobbered}: 복원 스냅샷에 내용이 있었으나 SIGWINCH "
               f"repaint 가 지움(시나리오 A). top/bottom 으로 잃은 내용 확인, 다음 단계="
-              f"그 패널 REC 캡처의 재시작 직후 바이트로 앱이 emit 한 clear/커서이동 분석.")
+              f"그 패널이 재시작 직후 받은 바이트(앱이 emit 한 clear/커서이동) 분석.")
     else:
         print("⇒ CLOBBER 없음 — 빈 패널이 있었다면 EMPTY-SNAP(스냅샷 자체가 빔, 시나리오 B) "
               "행을 보라(고칠 지점이 export 로 바뀜).")

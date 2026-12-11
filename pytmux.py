@@ -39,7 +39,7 @@
 # 않는다 — 서버 하위프로세스(`pytmux.py server`)나 가벼운 제어 명령(ls/cmd/kill)이
 # import 만으로 textual 전체나 pyte/wcwidth 를 끌어와 기동이 느려지던 문제(Windows
 # 제보). 가벼운 하위모듈(keymap/launcher/protocol)만 즉시 재노출하고, client·
-# model·replay·server 의 심볼은 모듈 __getattr__(PEP 562)로 **처음 접근할 때** 지연
+# model·panetext·server 의 심볼은 모듈 __getattr__(PEP 562)로 **처음 접근할 때** 지연
 # 로드한다(`import pytmux; pytmux.Server` 같은 테스트/외부 호환 유지). 경량 명령
 # 경로(main→launcher)는 이 무거운 재노출을 전혀 건드리지 않는다(A4).
 from pytmuxlib.keymap import (  # noqa: F401
@@ -51,14 +51,16 @@ from pytmuxlib.protocol import (  # noqa: F401
     FLUSH_HZ, HISTORY, MIN_H, MIN_W, conv_color,
     read_msg, set_winsize, write_msg)
 
-# 지연 재노출: 접근 전엔 textual(client)·pyte(model/replay/server) 를 안 끌어온다.
+# 지연 재노출: 접근 전엔 textual(client)·pyte(model/panetext/server) 를 안 끌어온다.
+# (`replay` 는 pytmux-930 에서 REC 와 함께 은퇴했다 — 패널 그리기 도우미 `render_pane_lines` 만
+#  `pytmuxlib/panetext.py` 로 옮겨 남았다.)
 _LAZY = {"build_client_app": "pytmuxlib.client",
          "run_client": "pytmuxlib.client",
          "ClientConn": "pytmuxlib.model", "Pane": "pytmuxlib.model",
          "Session": "pytmuxlib.model", "Split": "pytmuxlib.model",
          "Tab": "pytmuxlib.model", "Window": "pytmuxlib.model",
          "pid_counter": "pytmuxlib.model", "split_counter": "pytmuxlib.model",
-         "render_pane_lines": "pytmuxlib.replay", "replay": "pytmuxlib.replay",
+         "render_pane_lines": "pytmuxlib.panetext",
          "Server": "pytmuxlib.server", "run_server": "pytmuxlib.server"}
 
 

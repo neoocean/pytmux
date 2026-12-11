@@ -26,30 +26,6 @@
    ]
   },
   {
-   "name": "capture-output",
-   "plugin": true,
-   "choice_mode": true,
-   "choices": [
-    [
-     "토글",
-     ""
-    ],
-    [
-     "켜기",
-     "on"
-    ],
-    [
-     "끄기",
-     "off"
-    ]
-   ],
-   "lines": [
-    "capture-output",
-    "capture-output on",
-    "capture-output off"
-   ]
-  },
-  {
    "name": "capture-pane",
    "plugin": false,
    "choice_mode": true,
@@ -817,8 +793,6 @@
  ],
  "plugin_commands": [
   "calendar-mode",
-  "capture-output",
-  "capture-toggle",
   "claude-auto-redraw",
   "claude-auto-yes",
   "claude-detail",

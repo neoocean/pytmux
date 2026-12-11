@@ -30,7 +30,7 @@ _OLD_ORDER = (
     "pytmuxlib.claude.namesync", "pytmuxlib.claude.prompthistory",
     "pytmuxlib.claude.resume",
     "pytmuxlib.overlays.clock", "pytmuxlib.ime", "pytmuxlib.mdir", "pytmuxlib.ncd",
-    "pytmuxlib.p4changes", "pytmuxlib.rec",
+    "pytmuxlib.p4changes",
 )
 
 #: 이 단계가 레지스트리에서 걷은 훅 여덟.
@@ -239,7 +239,7 @@ async def test_hook_tuples_match_the_old_loop_membership_and_order():
     assert fs.NATIVE == ("calendar", "clock")
     assert fs.TRIGGERS == ("calendar", "claude-code")
     assert fs.OVERLAY_ACTION == ("calendar",)
-    assert fs.BADGES == ("claude-code", "rec")
+    assert fs.BADGES == ("claude-code",)   # (`rec` 은 pytmux-930 에서 은퇴)
 
 
 # ---- 차례 · 합치기 · 예외 ----

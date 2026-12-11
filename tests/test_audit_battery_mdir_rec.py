@@ -10,8 +10,8 @@
   mdir · 목적지 심볼릭 링크는 **따라가지 않는다**(MDIR-1 의 rename 형제까지)
         · 파일→디렉토리 덮어쓰기는 **조용히 중첩하지 않는다**
         · 루트·자기하위·경로구분자 이름은 거부
-  rec  · 캡처 파일명은 세션/탭 이름의 경로구분자·상대참조·제어문자를 **먹지 않는다**
-        · 캡처 디렉터리 0700 · 파일 0600(같은 머신 타 사용자 열람 차단)
+  rec  · (캡처 파일명 조각 `_safe` 의 탈출 방지 시험은 pytmux-930 에서 REC 와 함께 걷었다 —
+          서버가 캡처 파일을 만들지 않는다.) 비공개 파일 0600(`ipc.open_private`)은 남는다.
 """
 import importlib
 import os
@@ -21,7 +21,6 @@ import tempfile
 import harness  # noqa: F401
 
 mserver = importlib.import_module("pytmuxlib.mdir.server")
-recmix = importlib.import_module("pytmuxlib.rec.servermixin")
 
 
 def _op(**kw):
@@ -182,35 +181,12 @@ async def test_root_and_self_nesting_and_bad_names_refused():
         assert r["failed"] and r["failed"][0][1] == "bad_name", bad
 
 
-# ── rec: 캡처 파일명·권한 ──────────────────────────────────────────────────
+# ── 비공개 파일 권한(옛 rec 절에서 남은 것) ───────────────────────────────
 
-async def test_capture_filename_never_escapes_directory():
-    """세션/탭 이름은 사용자가 자유롭게 바꾼다(rename-tab). 그 문자열이 파일명 조각에
-    그대로 들어가면 `../` 로 캡처 디렉터리를 벗어나거나 제어문자가 파일명에 박힌다."""
-    for hostile in ("../../etc/passwd", "a/b", "a\\b", "..", ".",
-                    "tab\x00null", "sp ace", "탭\x1b[31m", "a" * 300):
-        out = recmix._safe(hostile)
-        # 탈출은 화이트리스트가 막는다(구분자·NUL·ESC 제거) — 아래 join 단언이 정본.
-        assert "/" not in out and "\\" not in out, out
-        assert "\x00" not in out and "\x1b" not in out, repr(out)
-        # 점 런·양끝 점은 남기지 않는다: Windows 는 끝 점을 잘라 이름이 **충돌**하고
-        # POSIX 는 선행 점이 숨김 파일이 된다(정상 이름 `my.tab` 은 그대로 통과).
-        assert ".." not in out and not out.startswith(".") \
-            and not out.endswith("."), repr(out)
-        assert out, "빈 조각은 'x' 로 대체돼야 한다"
-        # 조각을 합친 경로가 캡처 루트를 벗어나지 않는다. base 도 abspath 로 만든다 —
-        # 리터럴 "/tmp/captures" 를 쓰면 Windows 에서 좌변만 드라이브·역슬래시로
-        # 정규화돼(`D:\tmp\captures\…`) 우변(`/tmp/captures\`)과 형태가 어긋난다
-        # (탈출을 잡은 것이 아니라 **표기가 달라** 실패한다).
-        base = os.path.abspath(os.path.join(tempfile.gettempdir(), "captures"))
-        assert os.path.abspath(os.path.join(base, out)).startswith(base + os.sep)
-    assert recmix._safe("my.tab.name") == "my.tab.name", "정상 이름 불변"
-    assert recmix._safe("..") == "x" and recmix._safe(".") == "x"
-
-
-async def test_capture_dir_and_file_permissions_are_private():
-    """캡처 raw 에는 화면에 에코된 비밀·토큰이 남을 수 있다 → 디렉터리 0700·파일 0600.
-    (F4 규율. 권한이 풀리면 같은 머신의 다른 로컬 사용자가 읽는다.)"""
+async def test_open_private_makes_owner_only_files():
+    """`ipc.open_private` 은 0600 으로 만든다(F4 규율 — 권한이 풀리면 같은 머신의 다른 로컬
+    사용자가 읽는다). 종전에는 REC 캡처 파일의 계약이었고 그 기능은 pytmux-930 에서 은퇴했지만,
+    같은 함수가 opts·상태 파일을 쓰므로 시험은 남긴다."""
     if os.name == "nt":
         from run import skip
         skip("POSIX 권한 전용")

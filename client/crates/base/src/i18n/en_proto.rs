@@ -14,17 +14,7 @@ pub static EN: &[(&str, &str)] = &[
     ),
     // ── info.rs — 정보 팝업("서버" 는 en_core.rs 에 이미 있다) ──
     ("세션", "Session"),
-    // ── 정보 팝업 REC 탭·RTT (G9u — 파이썬 hoststatus.*·capture.* 동형) ──
-    ("출력 캡처(REC)", "Output capture (REC)"),
-    ("상태: ON (캡처 중)", "Status: ON (capturing)"),
-    ("상태: OFF", "Status: OFF"),
-    ("(캡처 꺼짐 — REC 미표시)", "(capture off — no REC badge)"),
-    ("(캡처 파일 준비 중…)", "(preparing capture file…)"),
-    ("파일: {path}", "File: {path}"),
-    ("크기: {bytes} bytes ({kib} KiB)", "Size: {bytes} bytes ({kib} KiB)"),
-    ("탭 매핑: {path}", "Tab mapping: {path}"),
-    ("[c] 캡처 켜기/끄기", "[c] toggle capture"),
-    ("[o] 기록 폴더 열기", "[o] open folder"),
+    // ── 정보 팝업 RTT (G9u — 파이썬 hoststatus.* 동형 · REC 탭 낱말은 pytmux-930 에서 걷었다) ──
     ("RTT: {rtt} ms (임계 {thr} ms)", "RTT: {rtt} ms (threshold {thr} ms)"),
     ("RTT 그래프 (최근 60분):", "RTT graph (last 60 min):"),
     ("-60분", "-60m"),

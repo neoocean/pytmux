@@ -129,6 +129,10 @@ i18n.register({
         # pytmux-884(시나리오 §13 Q3): 모델·컨텍스트 고르개를 걷었다 — `model` 과 별칭이 답하는 안내.
         "ccmsg.retired_model":
             "이 기능은 은퇴했습니다. 모델은 Claude Code 의 /model 로 바꿉니다.",
+        # pytmux-930: 출력 캡처(REC)·replay 를 걷었다 — `capture-output`·`capture-toggle`·`replay`·
+        # `record` 가 답하는 안내. 은퇴 표(`cmdmap.RETIRED`)가 이 패키지에 살아 열쇠도 여기 둔다.
+        "ccmsg.retired_rec":
+            "출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.",
         "ccmsg.pc_queue_title": "프롬프트 클리어 큐",
         "ccmsg.pc_queue_empty": "(큐 비어 있음)",
         "ccmsg.pc_cleared": "큐 비움",
@@ -167,6 +171,8 @@ i18n.register({
             "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge.",
         "ccmsg.retired_model":
             "This feature has been retired. Change the model with Claude Code's /model.",
+        "ccmsg.retired_rec":
+            "Output capture (REC) and replay have been retired. Pane output is no longer recorded to files.",
         "ccmsg.pc_queue_title": "Prompt-clear queue",
         "ccmsg.pc_queue_empty": "(queue empty)",
         "ccmsg.pc_cleared": "Queue cleared",
@@ -1165,7 +1171,7 @@ def plugin_screen(server, sess, req):
     return screenspec.action(server, sess, req)
 
 # (client_status_tabs 훅 — 통합 상태 팝업의 '토큰 사용량' 탭 — 은 token-log 통합
-#  (2026-06-12)으로 제거. 통합 상태 팝업은 REC·서버 두 탭.)
+#  (2026-06-12)으로 제거. 통합 상태 팝업은 서버 탭 하나다 — REC 탭은 pytmux-930 에서 걷었다.)
 
 
 def handle_command(app, c, args):

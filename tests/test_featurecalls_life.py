@@ -17,7 +17,7 @@ import inspect
 import os
 
 from harness import patched, running_server, wait_for
-from pytmuxlib import blocks, claude, featurecalls_life as fc, ime, rec
+from pytmuxlib import blocks, claude, featurecalls_life as fc, ime
 from pytmuxlib.claude import exitbang, namesync, prompthistory
 from pytmuxlib.model import Pane
 
@@ -26,18 +26,17 @@ _FEATURES = {
     "blocks": blocks, "claude-code": claude,
     "claude-exit-bang": exitbang, "claude-name-sync": namesync,
     "claude-prompt-history": prompthistory, "ime-indicator": ime,
-    "rec": rec,
 }
 
 #: ★ 골든 차례표 — 종전 레지스트리가 훅마다 부르던 기능과 그 차례(PLUGIN_MODULES 차례).
 #: 줄을 바꾸는 것은 동작을 바꾸는 것이다.
 EXPECTED = {
     "server_opts_init": ["blocks", "claude-code", "claude-name-sync",
-                         "claude-prompt-history", "ime-indicator", "rec"],
+                         "claude-prompt-history", "ime-indicator"],
     "server_opts_serialize": ["blocks", "claude-code", "claude-name-sync",
-                              "claude-prompt-history", "ime-indicator", "rec"],
-    "server_init": ["claude-code", "rec"],
-    "server_shutdown": ["rec"],
+                              "claude-prompt-history", "ime-indicator"],
+    "server_init": ["claude-code"],
+    # (`server_shutdown` — REC 캡처 파일 닫기 — 은 pytmux-930 에서 걷었다.)
     "server_background": ["claude-code"],
     "pane_init": ["claude-code", "claude-exit-bang", "claude-prompt-history"],
     "pane_reset": ["claude-code", "claude-exit-bang", "claude-name-sync",
@@ -93,7 +92,7 @@ async def _call(hook, pane):
     srv = object()
     args = {
         "server_opts_init": (srv, {}), "server_opts_serialize": (srv,),
-        "server_init": (srv,), "server_shutdown": (srv,),
+        "server_init": (srv,),
         "server_background": (srv,),
         "pane_init": (pane,), "pane_reset": (pane,),
         "pane_serialize": (pane,), "pane_restore": (pane, {}),
@@ -287,7 +286,8 @@ async def test_old_opts_json_round_trips_through_a_real_server():
             assert again._namesync_rules == _OLD_PLUGIN_OPTS["namesync_rules"]   # name-sync
             assert again._ph_max_lines == 2                         # prompt-history
             assert again.ime_show is False                          # ime
-            assert again.capture is True                            # rec
+            # rec — 출력 캡처는 pytmux-930 에서 은퇴했다: 옛 `capture: True` 는 읽고 버린다.
+            assert not hasattr(again, "capture"), "은퇴한 REC 옵션이 서버 속성으로 섰다"
             # 런타임 변경이 저장에 실려야 한다 — carry(읽은 plugin_opts 를 그대로 이어받기)만으로는
             # 이 값이 안 바뀐다(serialize 호출을 지우면 여기서 운다).
             again.ime_show, again.shell_integration = True, True
@@ -295,8 +295,9 @@ async def test_old_opts_json_round_trips_through_a_real_server():
             saved = json.load(open(srv.opts_path, encoding="utf-8"))["plugin_opts"]
             assert saved["ime_show"] is True and saved["shell_integration"] is True
             for k in ("claude_auto_yes", "claude_auto_redraw", "namesync_rules",
-                      "ph_max_lines", "capture"):
+                      "ph_max_lines"):
                 assert saved[k] == _OLD_PLUGIN_OPTS[k], (k, saved[k])
+            assert "capture" not in saved, "은퇴한 REC 옵션을 이어 썼다(pytmux-930)"
         finally:
             try:
                 os.unlink(srv.opts_path)
@@ -371,23 +372,8 @@ async def test_link_hello_advertises_the_upstream_caps():
     assert hello.get("caps") == sorted(set(fc.upstream_caps()) | {"img"}), hello
 
 
-async def test_server_shutdown_runs_the_feature_shutdown_step():
-    """serverio `shutdown` → server_shutdown(rec: 캡처 파일 닫기). 소켓·루프 없는 최소 서버로
-    부른다 — 엔드포인트 파일·pty-host 정리는 막아 둔다(라이브 상태를 안 건드린다)."""
-    import tempfile
-
-    from pytmuxlib import ptyhostmgr
-    from pytmuxlib.server import Server
-
-    called = []
-    srv = Server.__new__(Server)
-    srv.running, srv.sessions, srv._pty_host, srv.loop = True, {}, None, None
-    srv.sock_path = os.path.join(tempfile.mkdtemp(prefix="pytmux-s09-"), "s09.sock")
-    srv.remote_shutdown = lambda: None
-    srv._cleanup_endpoint_files = lambda owned_only: None
-    with patched(ptyhostmgr, shutdown_host_sync=lambda *a, **k: None),             patched(rec, server_shutdown=lambda s: called.append(s)):
-        srv.shutdown()
-    assert called == [srv], called
+# (`test_server_shutdown_runs_the_feature_shutdown_step` — serverio `shutdown` → REC 캡처 파일 닫기
+#  — 은 pytmux-930 에서 그 훅과 함께 걷었다.)
 
 
 async def test_serve_starts_the_feature_background_work():

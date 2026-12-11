@@ -276,13 +276,12 @@ async def test_execv_restart_preserves_shell_pid():
     import shutil
     import tempfile
     # pytmux-830 ⑷: 실 데몬(서브프로세스)을 **스크래치 홈**에 가둔다. 소켓만 임시 경로로
-    # 주면 그 데몬의 캡처·상태(옵션 캐시 등)는 기본 자리 — 런타임 상태 디렉터리 — 로 갔다
-    # (토큰 DB 는 pytmux-885 에서 걷었다). 엔드포인트도 그 안에 둔다(토큰은 소켓 옆이라 조회는 그대로).
+    # 주면 그 데몬의 상태(옵션 캐시 등)는 기본 자리 — 런타임 상태 디렉터리 — 로 갔다
+    # (토큰 DB 는 pytmux-885, 캡처는 pytmux-930 에서 걷었다). 엔드포인트도 그 안에 둔다(토큰은
+    # 소켓 옆이라 조회는 그대로).
     scratch = tempfile.mkdtemp(prefix="pytmux-830-execv-")
     endpoint = os.path.join(scratch, "s.sock")
-    env = dict(os.environ,
-               PYTMUX_HOME=os.path.join(scratch, "home"),
-               PYTMUX_CAPTURE_DIR=os.path.join(scratch, "captures"))
+    env = dict(os.environ, PYTMUX_HOME=os.path.join(scratch, "home"))
     pid = proc.spawn_detached(proc.server_argv(endpoint), env=env)
     try:
         # listen 대기

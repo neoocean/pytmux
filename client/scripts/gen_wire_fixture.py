@@ -8,7 +8,7 @@ pytmux 서버는 클라에게 **이미 렌더된 행**을 보낸다(`screen` 메
 
 pytmux 에는 이미 그 합성 결과를 SHA-256 으로 동결한 골든이 있다
 (`tests/fixtures/replay_golden.json`, p4 66957). 그 골든이 해싱하는
-`replay.render_pane_lines()` 의 입력이 바로 `pane.render(True)` — **와이어의 `rows` 그
+`panetext.render_pane_lines()`(종전 `replay` 모듈 · pytmux-930 에서 옮김) 의 입력이 바로 `pane.render(True)` — **와이어의 `rows` 그
 자체**다. 함수 docstring 도 "클라이언트와 동일한 방식으로 합성"이라고 못박고 있다.
 
 따라서 **같은 `rows` 를 Rust 가 합성해 같은 해시를 내면, 격자 해석이 파이썬 클라와
@@ -98,7 +98,7 @@ def main():
     sys.path.insert(0, pytmux_root)
     from pytmuxlib import cellwidth                      # noqa: E402
     from pytmuxlib.model import Pane                     # noqa: E402
-    from pytmuxlib.replay import render_pane_lines       # noqa: E402
+    from pytmuxlib.panetext import render_pane_lines     # noqa: E402
 
     # 골든은 기본(narrow) 모드 기준이다. wide 모드면 폭 계산이 달라져 해시가 흔들린다.
     if cellwidth.ambiguous_wide():

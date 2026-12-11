@@ -12,8 +12,7 @@
     "ime-indicator",
     "mdir",
     "ncd",
-    "p4-show-submitted-changelists",
-    "rec"
+    "p4-show-submitted-changelists"
   ],
   "cells": [
     {
@@ -128,11 +127,6 @@
     },
     {
       "axis": "client",
-      "key": "handle_command",
-      "feature": "rec"
-    },
-    {
-      "axis": "client",
       "key": "handle_message",
       "feature": "blocks"
     },
@@ -225,11 +219,6 @@
       "axis": "client",
       "key": "init_state",
       "feature": "p4-show-submitted-changelists"
-    },
-    {
-      "axis": "client",
-      "key": "init_state",
-      "feature": "rec"
     },
     {
       "axis": "client",
@@ -338,11 +327,6 @@
     },
     {
       "axis": "client",
-      "key": "status_tabs",
-      "feature": "rec"
-    },
-    {
-      "axis": "client",
       "key": "statusbar",
       "feature": "claude-code"
     },
@@ -353,28 +337,13 @@
     },
     {
       "axis": "client",
-      "key": "statusbar_badges",
-      "feature": "rec"
-    },
-    {
-      "axis": "client",
       "key": "statusbar_init",
       "feature": "claude-code"
     },
     {
       "axis": "client",
-      "key": "statusbar_init",
-      "feature": "rec"
-    },
-    {
-      "axis": "client",
       "key": "statusbar_update",
       "feature": "claude-code"
-    },
-    {
-      "axis": "client",
-      "key": "statusbar_update",
-      "feature": "rec"
     },
     {
       "axis": "client",
@@ -505,11 +474,6 @@
       "axis": "entry",
       "key": "set_clock",
       "feature": "clock"
-    },
-    {
-      "axis": "entry",
-      "key": "show_capture_info",
-      "feature": "rec"
     },
     {
       "axis": "entry",
@@ -5503,18 +5467,8 @@
     },
     {
       "axis": "io",
-      "key": "plugin_command_action",
-      "feature": "rec"
-    },
-    {
-      "axis": "io",
       "key": "prompthistory_command",
       "feature": "claude-prompt-history"
-    },
-    {
-      "axis": "io",
-      "key": "rec_command",
-      "feature": "rec"
     },
     {
       "axis": "io",
@@ -5603,11 +5557,6 @@
     },
     {
       "axis": "io",
-      "key": "server_pty_output",
-      "feature": "rec"
-    },
-    {
-      "axis": "io",
       "key": "server_scan",
       "feature": "claude-code"
     },
@@ -5640,11 +5589,6 @@
       "axis": "io",
       "key": "server_status",
       "feature": "ime-indicator"
-    },
-    {
-      "axis": "io",
-      "key": "server_status",
-      "feature": "rec"
     },
     {
       "axis": "io",
@@ -5748,11 +5692,6 @@
     },
     {
       "axis": "life",
-      "key": "server_init",
-      "feature": "rec"
-    },
-    {
-      "axis": "life",
       "key": "server_opts_init",
       "feature": "blocks"
     },
@@ -5778,11 +5717,6 @@
     },
     {
       "axis": "life",
-      "key": "server_opts_init",
-      "feature": "rec"
-    },
-    {
-      "axis": "life",
       "key": "server_opts_serialize",
       "feature": "blocks"
     },
@@ -5805,16 +5739,6 @@
       "axis": "life",
       "key": "server_opts_serialize",
       "feature": "ime-indicator"
-    },
-    {
-      "axis": "life",
-      "key": "server_opts_serialize",
-      "feature": "rec"
-    },
-    {
-      "axis": "life",
-      "key": "server_shutdown",
-      "feature": "rec"
     },
     {
       "axis": "life",
@@ -5835,11 +5759,6 @@
       "axis": "route",
       "key": "BADGES",
       "feature": "claude-code"
-    },
-    {
-      "axis": "route",
-      "key": "BADGES",
-      "feature": "rec"
     },
     {
       "axis": "route",
@@ -6005,11 +5924,6 @@
       "axis": "screens",
       "key": "plugin_badges",
       "feature": "claude-code"
-    },
-    {
-      "axis": "screens",
-      "key": "plugin_badges",
-      "feature": "rec"
     },
     {
       "axis": "screens",

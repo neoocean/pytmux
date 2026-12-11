@@ -726,7 +726,7 @@ class Pane:
         self._focus_sent = None
         self.pipe_proc = None    # pipe-pane 대상 프로세스
         # PTY 백엔드 핸들(pty_backend.PtyProcess). 서버가 spawn 직후 주입한다.
-        # 렌더 전용(replay/진단) 패널은 None — master_fd/child_pid 만 -1 로 둔다.
+        # 렌더 전용(`panetext.render_bytes`/진단) 패널은 None — master_fd/child_pid 만 -1 로 둔다.
         self.pty = None
         # Windows 세션유지 재시작 host 모드(옵션 C): host 프로세스가 소유한 원격 PTY 의
         # 식별자(서버 할당). None 이면 인프로세스 PTY(POSIX/비host). child_pid/master_fd 가

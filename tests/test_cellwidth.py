@@ -108,7 +108,7 @@ async def test_rich_textual_measure_consistency():
 
 async def test_pyte_grid_width_wide():
     """서버 pyte 격자: wide 에서 모호폭을 2 칸으로 앉혀 줄이 폭을 넘지 않는다."""
-    from pytmuxlib.replay import replay
+    from pytmuxlib.panetext import render_bytes as replay
 
     # 폭 10 패널에 모호폭 문자를 폭까지 채운 줄을 그린다(앱이 narrow 가정으로 꽉 채운 꼴).
     line = ("A" * 8 + AMB + "B").encode()   # narrow 로는 10칸, wide 로는 11칸

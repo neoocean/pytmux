@@ -124,11 +124,9 @@
   ["ime-autoswitch", "한/영 자동 전환 — 스페이스 때 잘못된 자판으로 친 낱말을 고친다 [on|suggest|off] (인자 없으면 켜기/끄기 토글, 기본 off)", "설정/기타"],
   ["mdir", "Mdir III 풍 파일 관리자 — 다열 리스트·태그·복사/이동/삭제·정렬/필터·뷰어·압축 보기·F10 트리·F4 패널 cd(별칭 m)", "탐색"],
   ["ncd", "디렉토리 트리(Norton Change Directory 풍) — 루트→cwd 펼침·↑↓ 탐색·타이핑 찾기·Enter cd·⇧Enter/^O 새 패널(별칭 nc)", "탐색"],
-  ["p4changes", "현재 퍼포스 서버의 submitted changelists 목록을 띄운다 (p4changes [N], 기본 50; ↑↓ 스크롤 · Enter 상세 · Esc 닫기; 별칭 submitted)", "Perforce"],
-  ["capture-output", "패널 출력 캡처 토글 [on|off] (기본 off, 영속)", "모니터"],
-  ["capture-toggle", "패널 출력 캡처 토글(별칭) [on|off]", "모니터"]
+  ["p4changes", "현재 퍼포스 서버의 submitted changelists 목록을 띄운다 (p4changes [N], 기본 50; ↑↓ 스크롤 · Enter 상세 · Esc 닫기; 별칭 submitted)", "Perforce"]
  ],
- "tool_noarg": ["cal", "calendar", "calendar-mode", "capture-output", "capture-toggle", "claude-detail", "claude-resume", "claude-sessions", "claude-turns", "claude-usage", "clock", "clock-mode", "close-cal", "close-calendar", "close-clock", "cr", "ime", "ime-autoswitch", "ime-indicator", "m", "mdir", "namesync", "nc", "ncd", "nsync", "open-cal", "open-calendar", "open-clock", "p4-changes", "p4changes", "ph", "plan-detail", "prompt-history", "prompts", "select-blocks", "submitted", "summary", "turns", "usage"],
+ "tool_noarg": ["cal", "calendar", "calendar-mode", "claude-detail", "claude-resume", "claude-sessions", "claude-turns", "claude-usage", "clock", "clock-mode", "close-cal", "close-calendar", "close-clock", "cr", "ime", "ime-autoswitch", "ime-indicator", "m", "mdir", "namesync", "nc", "ncd", "nsync", "open-cal", "open-calendar", "open-clock", "p4-changes", "p4changes", "ph", "plan-detail", "prompt-history", "prompts", "select-blocks", "submitted", "summary", "turns", "usage"],
  "settings": [
   ["inactive-dim", "표시"],
   ["inactive-dim-ratio", "표시"],

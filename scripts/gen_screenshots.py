@@ -331,10 +331,8 @@ async def confirm_tab(app, pilot):
 
 async def info_popup(app, pilot):
     from pytmuxlib.clientscreens import InfoTabsScreen
+    # (맨 앞의 출력 캡처 탭은 pytmux-930 에서 은퇴했다.)
     tabs = [
-        ("캡처(REC)", ["녹화: off",
-                       "경로: ~/.cache/pytmux/captures/default",
-                       "capture-output on|off 로 토글"]),
         ("서버", ["연결: 정상", "RTT: 3 ms", "소켓: /tmp/pytmux-…/default.sock"]),
     ]
     app.push_screen(InfoTabsScreen(tabs, title="정보"))
@@ -943,7 +941,7 @@ SCENES = [
      tab_switcher),
     ("09-calendar", "큰 달력 오버레이(cal) — 블록-숫자", calendar_big),
     ("10-confirm-tab", "탭 닫기 확인 박스(탭 2개 이상)", confirm_tab),
-    ("14-info-popup", "통합 정보 팝업(캡처·서버)", info_popup),
+    ("14-info-popup", "통합 정보 팝업(서버)", info_popup),
     ("15-scrollback", "스크롤백(복사) 모드 — 지난 출력", scrollback),
     ("16-degraded", "네트워크 degraded — 패널 외곽선 빨강", degraded),
     ("17-command-popup", "명령 목록 팝업(? / help) — 카테고리 탭·검색·스크롤", command_popup),

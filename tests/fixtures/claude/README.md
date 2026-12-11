@@ -46,9 +46,11 @@ pytmux REC 캡처(`captures/default/pane-*.log`, 오염된 이 세션 pane-2 제
       감사 스크립트 소스를 표시한 것뿐이라 미확보. 합성 유지(test 12% 단언).
 - [ ] 좁은 폭(모바일)·ssh/ConPTY 조각 도착 화면 변형.
 
-실 캡처는 `pytmux` 안에서 Claude 를 돌리고 REC(`captures/`) 로 떠서
-`python3 pytmux.py replay <log> --cols N --rows M`(또는 `scripts/extract_frame.py
-<log> "<target>"` 로 레거시 비-2026 로그의 깨끗한 프레임 추출) 로 렌더해 저장한다.
+실 캡처는 종전에 `pytmux` 안에서 Claude 를 돌리고 REC(`captures/`) 로 떠서
+`python3 pytmux.py replay <log> --cols N --rows M`(또는 `scripts/extract_frame.py`) 로 렌더해
+저장했다. 그 셋(REC · replay · extract_frame)은 pytmux-930 에서 은퇴했다 — 지금은 원시 바이트를
+따로 떠서 `pytmuxlib.panetext.render_bytes(data, cols, rows)` 로 렌더한다. (위 출처 절의
+`pytmuxlib.replay.replay()` 는 그 시절 이름이다.)
 **주의**: 캡처가 이 세션 자신(meta)이면 내 명령·대화가 Claude UI 문자열을 흉내내
 오염되므로(예: pane-2), 실제 Claude 패널(pane-1/4/5/7)에서만 떠야 한다.
 

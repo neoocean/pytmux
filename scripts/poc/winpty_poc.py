@@ -12,7 +12,7 @@ docs/internal/WINDOWS_PORT.md §6 "가장 빠른 검증 슬라이스" 의 구현
                    (= 실제 server.py 가 가야 할 스레드 펌프 모델 그대로)
 
 읽힌 바이트는 **기존** pyte 파이프라인(pytmuxlib.model.Pane)에 그대로 먹이고,
-**기존** 순수 렌더러(pytmuxlib.replay.render_pane_lines)로 텍스트 프레임을 덤프한다.
+**기존** 순수 렌더러(pytmuxlib.panetext.render_pane_lines)로 텍스트 프레임을 덤프한다.
 즉 OS 배관만 갈아끼우고 렌더 경로는 살아있는 클라이언트와 동일하다.
 
 `echo PYTMUX_POC_OK ...` 줄이 또렷이 찍히면 ①②가 풀린 것이다.
@@ -76,7 +76,7 @@ _STUBBED = _install_posix_stubs()
 
 # 스텁이 자리잡은 뒤에 import 해야 한다(model→protocol→fcntl 체인).
 from pytmuxlib.model import Pane              # noqa: E402
-from pytmuxlib.replay import render_pane_lines  # noqa: E402
+from pytmuxlib.panetext import render_pane_lines  # noqa: E402
 
 
 def _ruler(cols: int) -> str:

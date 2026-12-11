@@ -5,7 +5,6 @@
   "pc_queue_clear",
   "ph_scroll_to",
   "refresh_usage",
-  "set_capture",
   "set_claude_auto_redraw",
   "set_claude_auto_yes",
   "set_claude_perm_mode",

@@ -4,7 +4,6 @@ import base64
 import contextlib
 import json
 import os
-import shutil
 import time
 
 import harness
@@ -1673,7 +1672,10 @@ async def test_command_table_disposition_golden():
         "jump_prompt": FULL, "set_prompt_clear": FULL, "set_prompt_clear_message": HANDLED,
         "pc_queue_add": FULL, "pc_queue_clear": FULL,
         "set_ph_max_lines": FULL, "ph_scroll_to": DYNAMIC,
-        "set_ime_indicator": FULL, "set_ime_autoswitch": FULL, "set_capture": FULL, "set_shell_integration": FULL,
+        "set_ime_indicator": FULL, "set_ime_autoswitch": FULL, "set_shell_integration": FULL,
+        # pytmux-930: REC 토글 `set_capture` 는 기능 줄이 아니라 코어의 은퇴 안내 핸들러다(옛 클라가
+        # 보내면 안내 notice · 캡처 없음). disposition 은 종전 그대로 FULL — 클라 픽스처가 잰다.
+        "set_capture": FULL,
         # 회신형 기능 요청(종전 `handle_server_request`) — 요청 클라에게만 회신하고 끝난다.
         # (`request_token_log` 는 pytmux-884 에서 토큰 팝업과 함께 걷었다.)
         "namesync_get": HANDLED, "namesync_set": HANDLED,
@@ -4137,14 +4139,8 @@ async def test_private_files_are_0600():
     try:
         srv._save_opts()
         assert (os.stat(srv.opts_path).st_mode & 0o777) == 0o600
-        # 캡처: 패널 출력 한 조각 기록 후 파일/디렉터리 권한 확인
-        srv.capture = True
-        sess = srv.ensure_default_session(80, 24)
-        pane = sess.active_window.active_pane
-        srv._capture_write(pane, b"secret-output\n")
-        capfile = srv._cappaths[pane.id]
-        assert (os.stat(capfile).st_mode & 0o777) == 0o600
-        assert (os.stat(srv.capture_dir).st_mode & 0o777) == 0o700
+        # (캡처 파일 0600 · 디렉터리 0700 단언은 pytmux-930 에서 REC 와 함께 걷었다 — 서버가
+        #  캡처 파일을 만들지 않는다.)
     finally:
         await teardown(srv, task, sock)
 
@@ -4367,80 +4363,9 @@ async def test_hello_and_multiclient_minsize():
         await teardown(srv, task, sock)
 
 
-async def test_capture_output():
-    """패널 출력 캡처(plugins/rec): 기본 OFF(깃헙 배포 F4 — opts 미설정 시 미캡처),
-    토글로 ON 시 무손실 기록, opts.json plugin_opts 영속/재시작 유지(끈 선택도 유지)."""
-    srv, task, sock = await server_only()
-    try:
-        sess = srv.ensure_default_session(80, 24)
-        pane = sess.active_window.active_pane
-        assert srv.capture is False, "기본 OFF(opts 미설정 시, F4/깃헙 배포)"
-        assert srv.set_capture(True) is True, "토글 ON"
-
-        # 켜진 상태에서 기록 → <날짜>_<시간>_<세션>_<탭>_p<패널>.log 에 raw 바이트 무손실
-        srv._capture_write(pane, b"hello\x1b[31m world")
-        path = srv._cappaths[pane.id]
-        assert os.path.basename(path).endswith(f"_p{pane.id}.log"), path
-        with open(path, "rb") as f:
-            assert f.read() == b"hello\x1b[31m world", "무손실 캡처"
-        # 메타 로그에 파일명·탭/패널 매핑
-        meta = open(os.path.join(srv.capture_dir, "sessions.log")).read()
-        assert os.path.basename(path) in meta and "tab0:" in meta, meta
-
-        # 끄면 파일 닫힘 + opts.json 영속(capture=False)
-        assert srv.set_capture(False) is False
-        assert pane.id not in srv._capfiles, "끄면 핸들 닫힘"
-        assert json.load(open(srv.opts_path))["plugin_opts"]["capture"] is False
-        # 꺼진 동안 _on_pane_readable 경로는 기록하지 않음
-        before = os.path.getsize(path)
-        if srv.capture:
-            srv._capture_write(pane, b"X")
-        assert os.path.getsize(path) == before, "OFF 중 기록 없음"
-
-        # 재시작 영속: 같은 sock 로 새 Server 를 만들면 OFF 를 읽음
-        assert pytmux.Server(sock).capture is False, "재시작 후 OFF 유지"
-
-        # 토글로 다시 ON → opts 갱신, 재기록 가능. OFF→ON 은 새 시각 파일로 재오픈.
-        assert srv.set_capture(None) is True
-        assert json.load(open(srv.opts_path))["plugin_opts"]["capture"] is True
-        srv._capture_write(pane, b"again")
-        path2 = srv._cappaths[pane.id]
-        with open(path2, "rb") as f:
-            assert f.read().endswith(b"again"), "재개 후 기록"
-    finally:
-        srv._close_all_capfiles()
-        shutil.rmtree(srv.capture_dir, ignore_errors=True)
-        try:
-            os.unlink(srv.opts_path)
-        except OSError:
-            pass
-        await teardown(srv, task, sock)
-
-
-async def test_capture_dir_project_and_override():
-    """캡처 루트 경로 결정(§10): 기본 소켓→프로젝트 captures/, 임시 소켓→state_base,
-    PYTMUX_CAPTURE_DIR→강제 override. Perforce 공유용 경로 + GitHub 차단 대상."""
-    from pytmuxlib import ipc, server as srv_mod
-    # 임시(비기본) 소켓 → 휘발 영역(state_base 옆 .capture). 프로젝트 미오염.
-    tmp_srv = pytmux.Server("/tmp/pytmux-test-xyz.sock")
-    assert tmp_srv.capture_dir == "/tmp/pytmux-test-xyz.sock.capture"
-
-    # 기본 엔드포인트 → 프로젝트 captures/<id> 하위(Perforce 공유 대상)
-    default_srv = pytmux.Server(ipc.default_endpoint())
-    cap = default_srv.capture_dir
-    assert cap.startswith(os.path.join(srv_mod.PROJECT_DIR, "captures")), cap
-    # 캡처 루트는 .gitignore 의 captures/ 로 GitHub 차단(민감 화면 유출 방지)
-    gi = open(os.path.join(srv_mod.PROJECT_DIR, ".gitignore"),
-              encoding="utf-8").read()
-    assert "captures/" in gi, "captures/ 가 .gitignore 에 있어야 함(GitHub 차단)"
-
-    # PYTMUX_CAPTURE_DIR override 가 최우선
-    os.environ["PYTMUX_CAPTURE_DIR"] = "/tmp/pytmux-cap-override"
-    try:
-        ov = pytmux.Server("/tmp/pytmux-test-xyz.sock")
-        assert ov.capture_dir.startswith("/tmp/pytmux-cap-override"), ov.capture_dir
-    finally:
-        del os.environ["PYTMUX_CAPTURE_DIR"]
+# (`test_capture_output` · `test_capture_dir_project_and_override` — 출력 캡처(REC)의 토글·무손실
+#  기록·영속·경로 결정 — 은 pytmux-930 에서 REC 와 함께 걷었다. «아무것도 기록하지 않는다» 는
+#  `test_rec_retired.py` 가 잰다.)
 
 
 async def test_swap_pane_ids():

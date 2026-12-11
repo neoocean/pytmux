@@ -145,7 +145,7 @@ async def test_real_conhost_keeps_the_buffer_in_place():
 
     from run import skip
     from pytmuxlib.model import Pane
-    from pytmuxlib.replay import render_pane_lines
+    from pytmuxlib.panetext import render_pane_lines
     if not pty_backend.IS_WINDOWS:
         skip("Windows 전용(conhost 리사이즈 정책)")
     cols, rows = 60, 20

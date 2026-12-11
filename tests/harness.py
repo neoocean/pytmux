@@ -154,8 +154,8 @@ async def server_only(*, tcp=None):
     # `error.log`(수개월치)를 읽어 무관한 트레이스백으로 오탐한다. 실제로 이 박스에서
     # 라이브 서버 포트파일이 테스트 포트로 바뀌었다.
     # **설정하지 않고 제거한다**(run.py 의 위생 규약과 동일) — 임시 홈으로 *설정*하면
-    # captures/db 기본 경로까지 `<home>/…` 로 옮겨가 "기본 소켓 → 프로젝트 captures/"
-    # 를 단언하는 테스트가 깨진다(실측). 제거하면 종전 기본값(Windows=LOCALAPPDATA,
+    # 기본 경로까지 `<home>/…` 로 옮겨가 기본 경로를 단언하는 테스트가 깨진다(실측 — 그때는
+    # «기본 소켓 → 프로젝트 captures/» 였다 · REC 는 pytmux-930 에서 은퇴). 제거하면 종전 기본값(Windows=LOCALAPPDATA,
     # Unix=XDG)으로 돌아가고, 그 둘은 아래에서 임시 디렉터리로 격리된다.
     # run.py 는 이미 같은 pop 을 하지만, 여기 두는 이유는 **harness 를 직접 import 하는
     # 경로**(임시 진단 스크립트·에디터 러너)까지 덮기 위해서다 — 실제로 이 세션의
@@ -181,14 +181,8 @@ async def server_only(*, tcp=None):
     # (실측: 같은 조건에서 첫 connect 0.608s, 두 번째부터 0.001s). 연결 창에서 치운다.
     # ⚠ 디렉터리가 프로세스당 한 벌이 되면서 이 비용도 **런당 한 번**으로 줄었다.
     ipc.default_state_dir()
-    # 캡처(REC) 출력 격리: 종전 테스트 엔드포인트 "tcp:127.0.0.1:0" 는 default_endpoint()
-    # 와 같아 server.capture_dir 가 **공유 프로젝트 captures/default** 를 가리켰다
-    # (지금은 이름이 붙어 그 자리는 아니지만, 격리는 전송과 무관하게 유지한다).
-    # 그러면 실사용 pytmux 데몬이 같은 파일을 캡처 중일 때 test_capture_output 이 그
-    # 17MB 짜리 실제 세션 로그를 읽어 깨진다(테스트 격리 결함). PYTMUX_CAPTURE_DIR 를
-    # 매 서버마다 유니크 임시 디렉터리로 주입해 캡처를 격리한다(capture_dir 가 이
-    # override 를 우선한다). 실사용 captures/ 오염도 막는다.
-    os.environ["PYTMUX_CAPTURE_DIR"] = tempfile.mkdtemp(prefix="pytmux-cap-")
+    # (캡처(REC) 출력 격리 `PYTMUX_CAPTURE_DIR` 는 pytmux-930 에서 출력 캡처와 함께 걷었다 — 서버가
+    #  캡처 파일을 쓰지 않으니 격리할 자리가 없다. `test_rec_retired` 가 «아무것도 안 생긴다» 를 잰다.)
     # (토큰 SQLite DB 격리 `PYTMUX_TOKENS_DB` 는 토큰 DB 와 함께 pytmux-885 에서 걷었다 — 서버가
     #  DB 를 열지 않는다.)
     # PTY host 모드(옵션 C)는 Windows 기본 ON이라, 그냥 두면 serve()가 매 테스트마다
@@ -522,15 +516,9 @@ async def teardown(srv, task, sock, allow_errors=False):
     # 이고 간다(`_reap_serve` 머리말의 실측).
     await _reap_serve(task)
     cleanup(srv, sock)
-    # server_only 가 주입한 캡처 격리 override 를 해제 — 같은 프로세스의 다른
-    # 테스트(capture_dir 의 비-override 동작을 검증하는 test_capture_dir_project_and_override
-    # 등)에 새지 않게 한다.
-    # ⛔ 값을 버리지 말고 **그 자리에서 거둔다** — 종전엔 환경변수만 풀어서 파일이
-    #    상자에 영구히 쌓였다(`_discard_temp` 주석의 실측 5240건).
     # (서버가 쥔 토큰 DB 연결을 닫던 자리(pytmux-773)는 토큰 DB 와 함께 pytmux-885 에서,
     #  토큰 동기화 한 바퀴를 기다리던 자리(pytmux-776)는 pytmux-883 에서 걷었다.)
     flush_deferred_temp()              # 앞 회차가 못 지운 것(Windows) — 기다리지 않고 한 번만
-    _discard_temp(os.environ.pop("PYTMUX_CAPTURE_DIR", None), "pytmux-cap-")
     os.environ.pop("PYTMUX_PTY_HOST", None)
     # 정리 **뒤에** 검사한다 — 종료 경로에서 나는 예외까지 잡는다. 소켓 파일은 이미
     # 지워졌지만 error.log 는 남아 있다(경로가 다르다).

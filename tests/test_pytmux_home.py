@@ -1,5 +1,6 @@
 """§10-E #1: PYTMUX_HOME 단일 디렉토리 통합(opt-in) — 서버 상태(소켓/state)·클라
-config·토큰 DB·captures 가 한 디렉토리 아래로 모이고, 미설정 시 종전 거동(무변경)·
+config 가 한 디렉토리 아래로 모이고(토큰 DB 는 pytmux-885, captures 는 pytmux-930 에서 그 기능과
+함께 걷었다), 미설정 시 종전 거동(무변경)·
 기존 config 1회 복사(원본 보존) 마이그레이션을 검증한다."""
 import os
 import tempfile
@@ -91,22 +92,13 @@ async def test_config_migrates_to_home_once_preserving_original():
             assert cfg2["mouse"] is True, "재복사로 원본이 home/config 를 덮으면 안 됨"
 
 
-async def test_captures_under_home():
-    """PYTMUX_HOME 설정 시 captures 는 <home>/captures 아래로.
-    (server_only 이 격리용으로 심는 PYTMUX_CAPTURE_DIR override 를 잠시 걷어내고 PYTMUX_HOME 만
-    둔 채 property 를 재평가 — override 가 우선이므로 그대로면 home 분기를 못 탄다.)
-    (토큰 DB 의 `<home>/db` 자리 · 플러그인 자리에서 `<home>/db` 로의 1회 복사 · 그 복사의 원자성
-    시험은 토큰 DB 와 함께 pytmux-885 에서 걷었다 — 서버는 `<home>/db` 를 만들지 않는다.)"""
-    if os.name == "nt":
-        return
+async def test_no_capture_or_db_path_under_home():
+    """PYTMUX_HOME 아래에 캡처·토큰 DB 자리가 서지 않는다.
+    (종전 `test_captures_under_home` — `<home>/captures` — 는 출력 캡처(REC)와 함께 pytmux-930 에서,
+    토큰 DB 의 `<home>/db` 자리는 pytmux-885 에서 걷었다. 서버는 그 어느 쪽도 만들지 않는다.)"""
     srv, task, sock = await server_only()
     try:
-        with tempfile.TemporaryDirectory() as d:
-            home = os.path.join(d, "home")
-            with _Env(PYTMUX_HOME=home, PYTMUX_CAPTURE_DIR=None):
-                hp = os.path.abspath(home)
-                assert srv.capture_dir.startswith(os.path.join(hp, "captures")), \
-                    srv.capture_dir
-                assert not hasattr(srv, "tokens_db_path")
+        assert not hasattr(srv, "capture_dir"), srv.capture_dir
+        assert not hasattr(srv, "tokens_db_path")
     finally:
         await teardown(srv, task, sock)

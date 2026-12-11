@@ -49,7 +49,7 @@ _HOOKS = {
     "statusbar_update": (("client_statusbar_update",), None, (None, {})),
     "statusbar_badges": (("client_statusbar_badges",), None, (None, [], 80, 0)),
     "statusbar": (("client_statusbar",), None, (None, [], 80, 0)),
-    "status_tabs": (("client_status_tabs",), [], ({},)),
+    # (`status_tabs` — 통합 상태 팝업의 기능 탭 — 은 유일한 기여자 REC 와 함께 pytmux-930 에서 걷었다.)
     "tab_glyph": (("client_tab_glyph",), None, ({},)),
     "prompt_text": (("client_prompt_text",), None, (1,)),
     "input_badge": (("client_input_badge",), None, ()),
@@ -216,20 +216,19 @@ async def test_dispatch_routes_each_feature_message_kind():
     await _with_app(body)
 
 
-async def test_status_popup_has_rec_and_server_tabs():
-    """통합 상태 팝업 = REC(기능) + 서버 — `test_claude_token_wiring` 의 «claude 없이 클라» 시험에서
-    옮겨 온 단언(그 시험은 레지스트리 바꿔치기가 클라에 안 닿게 되며 은퇴했다)."""
+async def test_status_popup_has_only_the_server_tab():
+    """통합 상태 팝업 = 서버 탭 하나 — 종전에는 REC(기능) 탭이 앞에 섰고 그 기여자가 pytmux-930 에서
+    은퇴했다(`test_claude_token_wiring` 의 «claude 없이 클라» 시험에서 옮겨 온 단언)."""
     from test_client import _with_app
 
     async def body(app, pilot, srv):
-        app._status_cap_lines = ["파일: /tmp/x/pane-1.log"]
         app._status_tab_initial = 2          # host 클릭 = 서버 탭 의도
         app._open_status_tabs({"sessions": []})
         await wait_mounted(pilot, "InfoTabsScreen")
         scr = app.screen_stack[-1]
         names = [t[0] for t in scr._tabs]
-        assert names == ["출력 캡처(REC)", "서버"], names
-        assert scr._ti == 1, "initial=2 가 마지막 탭=서버(인덱스 1)로 클램프"
+        assert names == ["서버"], names
+        assert scr._ti == 0, "initial=2 가 마지막 탭=서버(인덱스 0)로 클램프"
         await pilot.press("escape")
     await _with_app(body)
 
@@ -241,8 +240,10 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
     names = [n for n in vars(clientfeatures.FeatureAppMixin) if not n.startswith("__")]
     # pytmux-881: open_usage_view · pytmux-882: open_token_saver·_saver_display·_saver_action 은퇴 ·
     # pytmux-884: open_model_config·_apply_model_config·open_usage_panel·open_token_log·
-    # open_claude_warn_info 은퇴, refresh_claude_usage(사용량 배지 · §13 Q2) 추가.
-    assert len(names) == 24, names
+    # open_claude_warn_info 은퇴, refresh_claude_usage(사용량 배지 · §13 Q2) 추가 ·
+    # pytmux-930: show_capture_info(REC 정보 판) 은퇴.
+    assert len(names) == 23, names
+    assert "show_capture_info" not in names
 
     async def body(app, pilot, srv):
         for n in names:
@@ -267,7 +268,7 @@ async def test_feature_entry_points_are_class_methods_and_state_is_set():
 # ── 정적 게이트 ────────────────────────────────────────────────────────────────
 _ENTRY = ("toggle_clock|set_clock|toggle_calendar|set_calendar|calendar_nav|request_nc_list|"
           "request_nc_find|request_mdir_list|request_mdir_op|request_mdir_view|request_mdir_arc|"
-          "request_p4_changes|request_p4_describe|show_capture_info|open_namesync|"
+          "request_p4_changes|request_p4_describe|open_namesync|"
           "open_prompt_history|request_claude_sessions|"
           "_update_claude|interrupt_pane|_toggle_remote_control|"
           "open_remote_control|_footer_zone_at|open_perm_mode|refresh_claude_usage")

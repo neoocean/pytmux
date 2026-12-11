@@ -691,16 +691,20 @@ pub struct ThemeRef {
 /// 색만 받아 칩으로 그린다. 기능을 지우면 배지도 함께 사라진다.
 ///
 /// **누르는 자리는 `do` 가 정한다**([`open`](Self::open)). 종전에 여기 적혀 있던
-/// «REC 의 캡처 정보 판을 GUI 가 못 열어 서버가 `do` 를 안 싣는다»는 사실이 아니었다 — 그 판
-/// (정보 팝업의 캡처 탭 · [`crate::info`])은 이미 있었고 배선만 빠져 있었다
-/// (pytmux-589). 이제 rec 은 `do: "status"` 를 싣고 GUI 는 그것을 **자기 명령**으로
-/// 돌려 정보 팝업을 캡처 탭(0번)에서 연다 — 정본 `show_capture_info` 와 같은 자리다.
+/// «REC 의 캡처 정보 판을 GUI 가 못 열어 서버가 `do` 를 안 싣는다»는 사실이 아니었다 — 그 판은
+/// 이미 있었고 배선만 빠져 있었다(pytmux-589). 그 REC 배지와 캡처 탭은 pytmux-930 에서 출력
+/// 캡처와 함께 은퇴했다 — 옛 서버가 `rec` 배지를 실어 보내도 받지 않는다([`RETIRED_BADGES`]).
+/// 은퇴한 기능의 상태줄 배지 — 기능 이름 또는 갈래(`kind`). 옛 서버가 실어 보내도 받지 않는다.
+/// pytmux-930: 출력 캡처 `rec`(«REC» 칩 · 누르면 캡처 탭). 정본 다운스트림도 같은 이름을 버린다
+/// (`serverremote._RETIRED_BADGE_KINDS`).
+pub const RETIRED_BADGES: &[&str] = &["rec"];
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 pub struct PluginBadge {
     /// 이 배지를 낸 기능 이름(레지스트리가 찍는다).
     #[serde(default)]
     pub name: String,
-    /// 보일 글자. 정본과 같은 문자열이라 좌우 여백까지 그대로 온다(` REC `).
+    /// 보일 글자. 정본과 같은 문자열이라 좌우 여백까지 그대로 온다.
     ///
     /// ⚠ **직접 읽지 말고 [`PluginBadge::say`] 를 쓴다** — 이 값은 서버 로케일이다.
     #[serde(default)]
@@ -724,8 +728,8 @@ pub struct PluginBadge {
     /// 누르면 돌 **명령 이름**(없으면 이 표식은 안 눌린다).
     ///
     /// 이름은 `:` 줄에 치는 것과 같은 어휘다. 뷰는 그것을 `:` 줄과 **같은 해석기**
-    /// (`base::hooks::resolve`)에 먼저 넣어 이 클라의 명령이면 여기서 돌리고(REC 의
-    /// `status` = 정보 팝업 · pytmux-589), 아니면 뜻은 모른 채 그대로 `plugin_open` 으로
+    /// (`base::hooks::resolve`)에 먼저 넣어 이 클라의 명령이면 여기서 돌리고(종전 REC 의
+    /// `status` = 정보 팝업 · pytmux-589 — pytmux-930 에서 은퇴), 아니면 뜻은 모른 채 그대로 `plugin_open` 으로
     /// 되돌려 보낸다(오버레이의 `do` 와 같은
     /// 규약 · 설계 §4.4: 행동은 서버가 정한다). 서버는 **그 이름을 받는 자리가 실제로
     /// 있을 때만** 싣는다: 안 그러면 눌리는 것처럼 보이고 아무 일도 안 나는 칸이 생긴다
@@ -733,7 +737,7 @@ pub struct PluginBadge {
     #[serde(default, rename = "do")]
     pub open: String,
     /// 정본 esc 모드 **하단 동선**(`client._status_buttons`)에 드는 배지인가(pytmux-604) —
-    /// 서버가 선언한다(usage·rec — model 은 pytmux-884 에서 빠졌다). 우리는 [`kind`](Self::kind) 로 판단하지 않는다.
+    /// 서버가 선언한다(usage — model 은 pytmux-884, rec 은 pytmux-930 에서 빠졌다). 우리는 [`kind`](Self::kind) 로 판단하지 않는다.
     #[serde(default)]
     pub nav: bool,
     /// 정본에서 **한 클릭존 · 한 esc 포커스 칸**으로 묶이는 배지들의 이름(pytmux-928) — 서버가
@@ -953,13 +957,8 @@ pub struct StatusFlags {
     /// 읽지 않는다.) 서버가 활성 패널 기준으로 `status` 에 싣고, 기능이
     /// 없으면 칸이 안 와 `false` 다.
     pub prompt_clear: bool,
-    /// 출력 캡처(REC)가 켜져 있나 — **rec 서버 기능**이 status 에 싣는다.
-    /// `None` 이면 그 기능이 없는 서버(그때는 REC 탭 자체가 없다 — 정본 동형).
-    pub capture: Option<bool>,
-    /// 캡처 파일 경로(켜져 있고 파일이 준비된 뒤에만).
-    pub capture_path: String,
-    /// 캡처 파일 크기(바이트).
-    pub capture_size: i64,
+    // (출력 캡처(REC)의 `capture`·`capture_path`·`capture_size` 는 pytmux-930 에서 걷었다 — 옛
+    //  서버가 실어 보내도 읽지 않는다.)
 }
 
 impl StatusFlags {
@@ -1026,13 +1025,6 @@ impl StatusFlags {
             monitor_activity: flag("monitor_activity"),
             monitor_bell: flag("monitor_bell"),
             prompt_clear: flag("prompt_clear"),
-            capture: status.fields.get("capture").and_then(serde_json::Value::as_bool),
-            capture_path: text("capture_path"),
-            capture_size: status
-                .fields
-                .get("capture_size")
-                .and_then(serde_json::Value::as_i64)
-                .unwrap_or(0),
         }
     }
 
@@ -1928,12 +1920,17 @@ impl SessionState {
                 // 상태줄 표식(Tier B ③) — ★ **안 오면 「없음」이다.** 위 이웃들과
                 // 반대 규칙이라 적어 둔다: 저것들은 델타에 안 실릴 수 있어 "안 왔으면
                 // 지킨다"가 맞지만, 배지는 서버가 **매 status 마다 다시 만들고 비면
-                // 키를 뺀다**. 여기서 지키면 캡처를 끈 뒤에도 REC 가 영영 남는다.
+                // 키를 뺀다**. 여기서 지키면 끈 기능의 배지가 영영 남는다.
                 self.plugin_badges = status
                     .fields
                     .get("plugin_badges")
-                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .and_then(|v| serde_json::from_value::<Vec<PluginBadge>>(v.clone()).ok())
                     .unwrap_or_default();
+                // 은퇴한 기능의 배지는 옛 서버가 실어 보내도 받지 않는다(pytmux-930 — REC).
+                self.plugin_badges.retain(|b| {
+                    !RETIRED_BADGES.contains(&b.name.as_str())
+                        && !RETIRED_BADGES.contains(&b.kind.as_str())
+                });
                 // 표면은 **full 에만** 온다(목록은 서버가 도는 동안 안 변한다).
                 //
                 // 바뀐 것만 대입한다(통째로 갈아 끼우고 `true` 를 돌려주면 status 가 올
@@ -2870,7 +2867,7 @@ impl SessionState {
     ///
     /// 정본은 ctx 글과 한도 글을 한 세그먼트(`render_segs` 의 `rest`)로 그려 «사용량» 포커스가
     /// 둘을 함께 칠한다. 우리는 칩 여럿으로 그리므로 서버가 선언한 [`PluginBadge::zone`] 이 같은
-    /// 표식을 묶는다 — 갈래(`kind`)로 짐작하지 않는다. 존이 없으면(옛 서버 · REC) 자기 하나다.
+    /// 표식을 묶는다 — 갈래(`kind`)로 짐작하지 않는다. 존이 없으면(옛 서버) 자기 하나다.
     /// 번호는 [`plugin_badges`](Self::plugin_badges) 의 자리이고 오름차순이다.
     pub fn nav_focus_group(&self, picked: usize) -> Vec<usize> {
         let Some(me) = self.plugin_badges.get(picked) else {

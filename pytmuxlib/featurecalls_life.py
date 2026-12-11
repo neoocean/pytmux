@@ -9,7 +9,7 @@
 
 함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `features.FEATURE_PACKAGES` 차례 그대로다
 (blocks → calendar → claude → exitbang → namesync → prompthistory → resume → clock →
-ime → mdir → ncd → p4changes → rec). 그 차례에 기대는 것이 있다:
+ime → mdir → ncd → p4changes). 그 차례에 기대는 것이 있다:
 
 - `server_opts_serialize`·`pane_serialize` 는 dict 를 **차례대로 덮어** 합친다(뒤가 이긴다).
 - `pane_osc` 는 blocks 를 먼저, claude 를 다음에 부른다(둘 다 부른다 — 첫 처리자 채택이 아니다).
@@ -41,19 +41,18 @@ def _log(server, where):
 
 def server_opts_init(server, opts):
     """`Server.__init__` 에서 opts.json 로드 직후 1회 — 기능마다 자기 설정을 server 속성으로 깐다."""
-    from . import blocks, claude, ime, rec
+    from . import blocks, claude, ime
     from .claude import namesync, prompthistory
     blocks.server_opts_init(server, opts)
     claude.server_opts_init(server, opts)
     namesync.server_opts_init(server, opts)
     prompthistory.server_opts_init(server, opts)
     ime.server_opts_init(server, opts)
-    rec.server_opts_init(server, opts)
 
 
 def server_opts_serialize(server) -> dict:
     """`_save_opts` 가 `plugin_opts` 밑에 담을 dict. 차례대로 덮어 합친다(키는 종전 그대로)."""
-    from . import blocks, claude, ime, rec
+    from . import blocks, claude, ime
     from .claude import namesync, prompthistory
     out = {}
     out.update(blocks.server_opts_serialize(server) or {})
@@ -61,21 +60,16 @@ def server_opts_serialize(server) -> dict:
     out.update(namesync.server_opts_serialize(server) or {})
     out.update(prompthistory.server_opts_serialize(server) or {})
     out.update(ime.server_opts_serialize(server) or {})
-    out.update(rec.server_opts_serialize(server) or {})
     return out
 
 
 def server_init(server):
-    """`Server.__init__` 마지막 1회 — 토큰 DB·statusline 다리(claude) · 캡처 상태(rec)."""
-    from . import claude, rec
+    """`Server.__init__` 마지막 1회 — claude 의 서버 상태.
+
+    (종료·재시작 경계 훅 `server_shutdown` — 그 일은 REC 캡처 파일 닫기뿐이었다 — 은 pytmux-930 에서
+    출력 캡처와 함께 걷었다. 코어의 두 호출 자리(serverio `shutdown` · serverpersist 재시작)도 함께.)"""
+    from . import claude
     claude.server_init(server)
-    rec.server_init(server)
-
-
-def server_shutdown(server):
-    """서버 종료·재시작(re-exec) 경계 — REC 캡처 파일 닫기."""
-    from . import rec
-    rec.server_shutdown(server)
 
 
 async def server_background(server):

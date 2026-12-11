@@ -60,7 +60,6 @@ _MODULES = {
     "mdir": "pytmuxlib.mdir",
     "ncd": "pytmuxlib.ncd",
     "p4-show-submitted-changelists": "pytmuxlib.p4changes",
-    "rec": "pytmuxlib.rec",
 }
 
 
@@ -156,7 +155,8 @@ TRIGGERS = ("calendar", "claude-code")
 #: 클라가 돌려보낸 동작 이름을 해석하는 기능(처음 참에서 멈춘다).
 OVERLAY_ACTION = ("calendar",)
 #: 상태줄 배지를 내는 기능 — 배지마다 이 이름이 찍힌다.
-BADGES = ("claude-code", "rec")
+#: (`rec` 의 ` REC ` 배지는 pytmux-930 에서 출력 캡처와 함께 걷었다.)
+BADGES = ("claude-code",)
 
 
 def plugin_cells(server, sess, req) -> list:

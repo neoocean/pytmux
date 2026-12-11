@@ -22,7 +22,6 @@
     { t: 'calendar',                n: 'calendar',                c: '오버레이' },
     { t: 'ime-indicator',           n: 'ime-indicator',           c: '입력' },
     { t: 'p4changes',                 n: 'p4changes',               c: 'Perforce' },
-    { t: 'rec',                     n: 'rec',                     c: '모니터' },
     { t: 'blocks',                  n: 'blocks',                  c: '셸 통합' }
   ];
   var idx = -1;

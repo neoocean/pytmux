@@ -409,7 +409,7 @@ static SCREENS: &[Item] = &[
     i(
         "InfoTabsScreen",
         Done,
-        "REC(플러그인 있을 때·[c]/[o])·서버(RTT 60분 그래프 — ping/pong 실측)·세션 — 정본의 토큰 탭은 2026-06-12 에 제거돼 없다",
+        "서버(RTT 60분 그래프 — ping/pong 실측)·세션 — 정본의 토큰 탭은 2026-06-12, REC 탭은 pytmux-930 에서 제거돼 없다",
     ),
     i(
         "MenuScreen",

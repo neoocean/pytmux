@@ -82,7 +82,8 @@ async def test_registry_has_no_disable_machinery():
         assert not hasattr(features, member), f"features.{member} 가 돌아왔다"
     # 목록의 전부가 실린다 — 끌 길이 없다.
     found = {getattr(m, "NAME", "") for m in features.import_all()}
-    assert {"rec", "clock", "claude-code"} <= found, found
+    assert {"clock", "claude-code"} <= found, found
+    assert "rec" not in found, "은퇴한 rec(pytmux-930)가 기능 목록에 돌아왔다"
 
 
 async def test_server_no_longer_takes_the_toggle_action():
@@ -127,9 +128,9 @@ async def test_client_ignores_disabled_plugins_from_an_old_server():
         app._dispatch(msg)   # 동기 처리 — 종전 `set_disabled` 도 이 안에서 바로 돌았다
         from pytmuxlib import clientutil as cu   # 명령 줄은 도구 표다(pytmux-807 S08)
         # 기능은 늘 실린다(S12 · pytmux-811 — 정본 클라는 레지스트리를 안 든다): 진입점이 그대로다.
-        assert callable(app.toggle_clock) and callable(app.show_capture_info)
+        assert callable(app.toggle_clock)
         names = {n for (n, *_r) in cu.ALL_COMMANDS}
-        assert "clock-mode" in names and "capture-output" in names, sorted(names)[:20]
+        assert "clock-mode" in names and "ncd" in names, sorted(names)[:20]
     await _with_app(body)
 
 
@@ -144,13 +145,16 @@ async def test_boot_with_legacy_disabled_plugins_keeps_everything_on():
         srv2 = pytmux.Server(sock)
         # 서버 표면(GUI 의 정본)이 그 명령들을 그대로 싣는다(pytmux-807 S08 — 자료는 정적 표).
         cmds = {c["name"] for c in srv2._plugin_surface()["commands"]}
-        assert {"clock-mode", "ncd", "capture-output"} <= cmds
+        assert {"clock-mode", "ncd"} <= cmds
+        assert "capture-output" not in cmds, "은퇴한 REC 명령(pytmux-930)이 표면에 실렸다"
         srv2._save_opts()
         saved = json.load(open(opts_path, encoding="utf-8"))
         assert "disabled_plugins" not in saved, "저장이 옛 키를 다시 썼다"
-        # 이관 기록은 남는다(이관 표에 있는 이름만 — rec 는 표에 있고 clock·ncd 는 없다).
+        # 이관 기록은 이관 표에 있는 이름만 남는다 — clock·ncd 는 표에 없고, 종전 예였던 rec 는
+        # pytmux-930 에서 은퇴해 표에서 빠졌다(이관할 캡처 옵션이 없다).
         from pytmuxlib.serverpersist import MIGRATED_KEY
-        assert "rec" in saved.get(MIGRATED_KEY, []), saved
+        assert "rec" not in saved.get(MIGRATED_KEY, []), saved
+        assert "capture" not in saved.get("plugin_opts", {}), saved
     finally:
         _unlink(opts_path)
         await teardown(srv, task, sock)

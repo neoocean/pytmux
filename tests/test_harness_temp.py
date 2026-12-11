@@ -1,7 +1,7 @@
 """하네스가 **자기 임시물을 거두는가**(pytmux-435 ④).
 
-`server_only` 은 서버마다 캡처 디렉터리 하나를 만든다(임시 토큰 DB 는 pytmux-885 에서 걷었다) — 그것이
-격리의 값이다. 그런데 종전 `teardown` 은 **환경변수만 풀고 파일은 뒀다.** 스위트가
+`server_only` 은 서버마다 캡처 디렉터리 하나를 만들었다(임시 토큰 DB 는 pytmux-885, 캡처 디렉터리는
+pytmux-930 에서 그 기능과 함께 걷었다 — 지금 하네스는 서버마다 임시물을 세우지 않는다). 그런데 종전 `teardown` 은 **환경변수만 풀고 파일은 뒀다.** 스위트가
 서버를 수백 곳에서 띄우므로 한 바퀴가 그만큼을 상자에 남긴다. 이 상자 실측
 (2026-09-02): `pytmux-db-*` **2393개** · `pytmux-cap-*` **2847개**. 아무도 세지 않았고
 아무도 지우지 않았다.
@@ -17,64 +17,23 @@ import time
 import harness  # noqa: F401  (sys.path 주입)
 
 
-async def test_teardown_takes_its_own_temp_files_with_it():
-    """서버 한 바퀴가 끝나면 그 서버가 쓰던 캡처 디렉터리가 **없어야** 한다. (서버마다 만들던
-    임시 토큰 DB 는 pytmux-885 에서 토큰 DB 와 함께 걷었다 — 하네스가 더는 그 경로를 세우지
-    않는다. 옛 회차가 남긴 `pytmux-db-*` 는 아래 청소가 계속 거둔다.)"""
+async def test_a_server_round_leaves_no_capture_dir_behind():
+    """서버 한 바퀴가 우리 접두사 임시물을 **새로 남기지 않는다**.
+
+    종전에는 하네스가 서버마다 캡처 디렉터리(`PYTMUX_CAPTURE_DIR` = `pytmux-cap-*`)를 세우고
+    teardown 이 그것을 거두는지 쟀다. 출력 캡처(REC)가 pytmux-930 에서 은퇴해 하네스는 그 값을
+    세우지 않는다 — 그러니 「남았나」는 «새 `pytmux-cap-*` 가 하나도 없다» 로 잰다(임시 디렉터리
+    이름만 본다 · 내용은 안 읽는다)."""
+    tmp = tempfile.gettempdir()
+
+    def ours():
+        return {n for n in os.listdir(tmp) if n.startswith("pytmux-cap-")}
+
+    before = ours()
     async with harness.running_server() as (_srv, _task, _sock):
-        cap = os.environ["PYTMUX_CAPTURE_DIR"]
-        assert os.path.isdir(cap), cap
+        assert "PYTMUX_CAPTURE_DIR" not in os.environ, "하네스가 은퇴한 캡처 격리를 다시 세웠다"
         assert "PYTMUX_TOKENS_DB" not in os.environ
-    # Windows 는 아직 쥔 파일을 teardown 이 미뤄 둔다(harness `_DEFERRED_TEMP`) — 서버 객체를
-    # 놓은 뒤 미룬 것을 거두는 데까지가 하네스의 몫이다. 거기까지 하고 「남았나」를 잰다.
-    _srv = None
-    harness.flush_deferred_temp(collect=True)
-    assert not os.path.exists(cap), f"캡처 디렉터리가 남았다: {cap} — {_why_held(cap)}"
-
-
-def _why_held(path):
-    """남은 파일을 **누가** 쥐었나(Windows Restart Manager) + 지우기 시도의 오류.
-
-    CI windows 3.13 에서만 남는다(pytmux-773) — 그 상자가 이 맥에 없어서 실패 메시지가
-    증거를 싣게 했다. 다른 OS·API 실패면 아는 만큼만 말한다."""
-    out = []
-    try:
-        os.remove(path)
-        return "다시 지우니 지워졌다(늦게 놓임)"
-    except OSError as e:
-        out.append(f"remove: {e!r}")
-    if os.name != "nt":
-        return "; ".join(out)
-    try:
-        import ctypes
-        from ctypes import wintypes
-        rm = ctypes.WinDLL("rstrtmgr")
-
-        class _PU(ctypes.Structure):
-            _fields_ = [("pid", wintypes.DWORD), ("start", wintypes.FILETIME)]
-
-        class _INFO(ctypes.Structure):
-            _fields_ = [("proc", _PU), ("app", ctypes.c_wchar * 256),
-                        ("svc", ctypes.c_wchar * 64), ("type", ctypes.c_int),
-                        ("status", ctypes.c_ulong), ("session", wintypes.DWORD),
-                        ("restartable", wintypes.BOOL)]
-        h = wintypes.DWORD()
-        key = ctypes.create_unicode_buffer(64)
-        if rm.RmStartSession(ctypes.byref(h), 0, key):
-            return "; ".join(out + ["RmStartSession 실패"])
-        try:
-            files = (ctypes.c_wchar_p * 1)(path)
-            rm.RmRegisterResources(h, 1, files, 0, None, 0, None)
-            need, n, why = wintypes.UINT(0), wintypes.UINT(16), wintypes.DWORD()
-            infos = (_INFO * 16)()
-            rc = rm.RmGetList(h, ctypes.byref(need), ctypes.byref(n), infos, ctypes.byref(why))
-            held = [f"{infos[i].proc.pid}:{infos[i].app}" for i in range(n.value)]
-            out.append(f"쥔 프로세스(rc={rc}) {held} · 나={os.getpid()}")
-        finally:
-            rm.RmEndSession(h)
-    except Exception as e:                 # 진단이 시험을 넘어뜨리지 않는다
-        out.append(f"진단 실패: {e!r}")
-    return "; ".join(out)
+    assert not (ours() - before), f"서버 한 바퀴가 캡처 디렉터리를 남겼다: {sorted(ours() - before)}"
 
 
 async def test_teardown_does_not_take_a_file_the_test_itself_named():

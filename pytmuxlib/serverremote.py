@@ -1654,7 +1654,7 @@ class ServerRemoteMixin:
         "coalesce_repaints", "nest_auto_attach", "vt_parser", "window_size",
         "auto_rename", "border_status", "monitor_activity", "monitor_bell",
         "disabled_plugins",
-        # 플러그인 동적 헤더(claude-code·rec·prompt-history)
+        # 플러그인 동적 헤더(claude-code·prompt-history)
         "panes_claude", "claude_active", "claude_usage",
         "claude_model", "claude_account", "claude_account_full", "claude_pending",
         "claude_auto_mode", "claude_auto_yes",
@@ -1662,7 +1662,7 @@ class ServerRemoteMixin:
         "claude_warn", "claude_warn_kind",
         "claude_warn_n", "autoresume", "usage_limits",
         "usage_age_sec", "tok5h_pct", "tok7d_pct", "week_sonnet_pct",
-        "capture", "capture_path", "capture_size", "ph_panes", "ph_max_lines",
+        "ph_panes", "ph_max_lines",
         "prompt_clear", "prompt_clear_queue",
     })
     _MAX_UNKNOWN_STATUS_KEYS = 16          # 미지 키 예산(정상은 0 — 순수 방어 여유)
@@ -1670,7 +1670,14 @@ class ServerRemoteMixin:
     # pytmux-885(토큰 은퇴 B6): 토큰 수 `claude_tokens` · 트랜스크립트 누계 `xc_totals` ·
     # 토큰 진단 로그 토글 `token_debug`. 다운스트림 클라에 다시 흘리지 않으니 새 판의 화면에서는
     # 그 값이 어디에도 안 나온다.
-    _RETIRED_STATUS_KEYS = frozenset({"claude_tokens", "xc_totals", "token_debug"})
+    # pytmux-930(REC 은퇴): 출력 캡처 칸 `capture`·`capture_path`·`capture_size` — 옛 상류가 캡처 중이면
+    # 그 파일 경로까지 실어 보낸다. 버리지 않으면 원격 보기의 하류 클라(옛 판 GUI 는 이 칸이 있으면
+    # 정보 판에 REC 탭을 세운다)에 그대로 흘러간다.
+    _RETIRED_STATUS_KEYS = frozenset({"claude_tokens", "xc_totals", "token_debug",
+                                      "capture", "capture_path", "capture_size"})
+    # 옛 상류의 상태줄 표식(`plugin_badges`) 중 은퇴한 기능이 낸 것 — 그 줄만 떼고 나머지는 둔다.
+    # pytmux-930: ` REC ` 배지(정본 `rec.plugin_badges` 가 `kind: "rec"` · 레지스트리가 `name: "rec"`).
+    _RETIRED_BADGE_KINDS = frozenset({"rec"})
 
     @staticmethod
     def _absorb_upstream_view_lacks(link: RemoteLink, msg: dict) -> None:
@@ -1708,6 +1715,10 @@ class ServerRemoteMixin:
         for k, v in msg.items():
             if k in self._RETIRED_STATUS_KEYS:
                 continue
+            if k == "plugin_badges" and isinstance(v, list):
+                v = [b for b in v if not (isinstance(b, dict) and (
+                    b.get("kind") in self._RETIRED_BADGE_KINDS
+                    or b.get("name") in self._RETIRED_BADGE_KINDS))]
             if k in self._KNOWN_STATUS_KEYS or k in link.last_status:
                 link.last_status[k] = v
             elif unknown < self._MAX_UNKNOWN_STATUS_KEYS:

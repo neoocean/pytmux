@@ -1393,7 +1393,7 @@ class InfoScreen(ModalScreen):
        내용 높이(height:auto)만큼 자라고, 박스(#infobox)가 화면의 95%까지만 커지도록
        막는다. 따라서 내용이 화면보다 작으면 스크롤 없이 전부 보이고, 넘칠 때만 박스
        한도에서 리스트가 스크롤된다(예전엔 85% 고정 상한이라 공간이 남아도 잘렸다).
-       REC/토큰 팝업이 InfoScreen 을 공유하므로 모두 적용된다. */
+       InfoScreen 을 공유하는 팝업 모두에 적용된다. */
     #info { width: 100%; height: auto; }
     #info ListItem { height: auto; }
     #info ListItem Label { width: 1fr; }
@@ -1576,7 +1576,7 @@ class InfoScreen(ModalScreen):
 
     def on_click(self, event: events.Click):
         # 조상 체인을 거슬러: 닫기 [x] → 닫음. 박스(#infobox) 안이면 유지, 바깥
-        # (백드롭) 클릭이면 닫음(§10 #13 — REC/토큰 팝업 공통).
+        # (백드롭) 클릭이면 닫음(§10 #13 — 정보 팝업 공통).
         w = getattr(event, "widget", None)
         inside_box = False
         while w is not None:
@@ -1671,8 +1671,9 @@ class _ItTabConnector(Widget):
 
 
 class InfoTabsScreen(ModalScreen):
-    """탭으로 나뉜 읽기전용 정보 팝업(#10). 하단 상태줄의 두 버튼(REC 출력 캡처 ·
-    토큰 사용량)이 **한 팝업**을 열되 서로 다른 탭을 펴도록 통합한 것. ←→ 로 탭
+    """탭으로 나뉜 읽기전용 정보 팝업(#10). 하단 상태줄 버튼들이 **한 팝업**을 열되 서로
+    다른 탭을 펴도록 통합한 것(그 탭이던 REC 출력 캡처는 pytmux-930, 토큰 사용량은 2026-06-12
+    에 떠나 지금은 서버 탭이 남는다 — 탭·동작 장치는 그대로다). ←→ 로 탭
     전환, ↑↓ 항목 이동, Esc/[x]/바깥클릭 닫기. 높이·닫기 동작은 InfoScreen 과 동일
     (공간이 넉넉하면 한 번에 표시, 화면의 95%까지)."""
     CSS = """
@@ -1727,8 +1728,8 @@ class InfoTabsScreen(ModalScreen):
         # title 미지정 시 로케일 기본("정보"/"Info"). 호출부가 명시하면 그대로 쓴다.
         self._title = title if title is not None else i18n.t("screen.info")
         # {탭인덱스: (키,힌트,콜백) | [(키,힌트,콜백), ...]} — 그 탭에서 키를 누르면
-        # 콜백 실행. 콜백이 줄 리스트를 돌려주면 그 탭 내용을 갱신한다(예: REC 캡처
-        # 토글). 한 탭에 여러 동작(예: [c] 토글 · [o] 폴더 열기)을 둘 수 있게 리스트로
+        # 콜백 실행. 콜백이 줄 리스트를 돌려주면 그 탭 내용을 갱신한다(옛 예: REC 캡처
+        # 토글 · pytmux-930 에서 은퇴). 한 탭에 여러 동작을 둘 수 있게 리스트로
         # 정규화한다(단일 튜플도 허용 — 하위호환).
         self._actions = {ti: (a if isinstance(a, list) else [a])
                          for ti, a in (actions or {}).items()}
@@ -1812,8 +1813,8 @@ class InfoTabsScreen(ModalScreen):
         lines = self._tabs[self._ti][1] if self._tabs else []
         lv = self.query_one(ListView)
         await lv.clear()
-        # 이 탭의 동작을 클릭 가능한 버튼 행으로 목록 맨 위에 둔다(예: REC 탭의
-        # [c] 캡처 토글 · [o] 기록 폴더 열기). 핫키로도, 클릭/Enter 로도 실행된다.
+        # 이 탭의 동작을 클릭 가능한 버튼 행으로 목록 맨 위에 둔다. 핫키로도, 클릭/Enter
+        # 로도 실행된다.
         acts = self._actions.get(self._ti, [])
         items = [ListItem(Label(f"▸ {a[1]}", markup=False),
                           id=f"itact_{a[0]}", classes="itactbtn") for a in acts]

@@ -1728,9 +1728,8 @@ class StatusBar(Widget):
         self.pane_title = ""
         self.prompt_clear = False  # 프롬프트 단위 클리어 모드(활성 패널, #9)
         self.prompt_clear_queue = []  # 프롬프트 단위 클리어 큐(활성 패널, #4)
-        # REC 표시 상태(capture/_rec_zone/capture_path/capture_size)는 rec 플러그인의
-        # client_statusbar_init 훅이 설치한다(코어 미소유 — delete-to-disable). 코어는
-        # 흡수/배지/클릭에서 getattr 로만 읽는다(없으면 미캡처로 동작).
+        # (REC 표시 상태 capture/_rec_zone/capture_path/capture_size 는 pytmux-930 에서 출력
+        #  캡처와 함께 걷었다 — 옛 상류가 status 에 그 칸을 실어 와도 이 위젯은 안 읽는다.)
         self.prefix_off = False  # 중첩: outer prefix 해제 표시
         self.cmd_mode = False  # ESC 명령 모드 표시
         # pytmux-467(449 ⑷): prefix 를 누른 뒤 **다음 키를 기다리는 중** 표시.
@@ -1757,7 +1756,7 @@ class StatusBar(Widget):
         self.left_fmt = left
         self.right_fmt = right
         # 다중 줄 상태표시줄: lines = 상태줄 줄 수(0~5, 기본 1). 맨 아래 줄(bottom)이
-        # 기존의 풍부한 상태(REC/사용량/시계 등), 그 위 줄들은 extra[i] 의 포맷
+        # 기존의 풍부한 상태(사용량/시계 등), 그 위 줄들은 extra[i] 의 포맷
         # 문자열을 _expand 로 펼쳐 표시(tmux status-format[i] 와 동일하게 index 1
         # 이 바닥 바로 위). 0 이면 상태줄 숨김.
         self.lines = 1
@@ -1765,7 +1764,6 @@ class StatusBar(Widget):
         self._clock_zone = None  # (x0, x1) 시각(시계) 클릭 영역
         self._date_zone = None   # (x0, x1) 날짜(달력) 클릭 영역
         self._usage_zone = None  # (x0, x1) Claude 사용량 클릭 영역(누르면 사용량 다시 조회 · pytmux-884)
-        # _rec_zone(REC 클릭 영역)은 rec 플러그인 client_statusbar 가 설치(코어 미소유).
         # (모델 배지·경고 배지 클릭존 `_model_zone`·`_warn_zone` 은 pytmux-884 에서 걷었다 —
         #  열던 모델 고르개·토큰 팝업 경고 탭이 없다.)
         self._ar_zone = None     # (x0, x1) AR(자동재개) 배지 클릭 영역(켜고끄기 팝업, 요청)
@@ -1778,7 +1776,7 @@ class StatusBar(Widget):
         self.session_edit = None
         self.session_edit_cur = 0
         self._notices_zone = None  # (x0, x1) 알림 이력 배지 클릭 영역(§10-8)
-        self.focus_btn = None    # ESC 모드 하단 포커스 키 강조(model/usage/rec/host/clock/date)
+        self.focus_btn = None    # ESC 모드 하단 포커스 키 강조(usage/notices/host/clock/date)
         # 클라이언트가 SSH 원격 세션에서 도는지(attach 한 머신 기준, 시작 시 1회).
         self._is_remote = bool(os.environ.get("SSH_CONNECTION")
                                or os.environ.get("SSH_TTY"))
@@ -1975,8 +1973,8 @@ class StatusBar(Widget):
         self.pane_title = msg.get("pane_title", "")
         self.prompt_clear = msg.get("prompt_clear", False)
         self.prompt_clear_queue = msg.get("prompt_clear_queue", [])
-        # Claude 필드(claude_active/usage/tokens/model/warn/budget 등)와 REC capture*
-        # 필드는 기능이 이 위젯에 흡수한다(`clientfeatures.statusbar_update` — Claude·REC).
+        # Claude 필드(claude_active/usage/model/warn 등)는 기능이 이 위젯에 흡수한다
+        # (`clientfeatures.statusbar_update`).
         # self.app 은 마운트 후.
         clientfeatures.statusbar_update(self.app, self, msg)
         self.refresh()
@@ -2021,7 +2019,7 @@ class StatusBar(Widget):
         # 색상은 p4v-tui 와 동일한 textual-dark 테마를 따른다(설정으로 덮어쓰기 가능).
         tc = lambda n: theme_color(self, n)  # noqa: E731
         # 배경은 명시 설정(self.bg)이 없으면 터미널 기본(None)을 따른다 —
-        # REC/SYNC/AR 등 개별 배지는 자체 bgcolor 유지(의도된 강조).
+        # SYNC/AR 등 개별 배지는 자체 bgcolor 유지(의도된 강조).
         if self.message is not None:
             # 세션 이름 클릭존은 무효화한다 — 메시지가 덮은 자리를 눌러 리네임 편집이
             # 열리면 안 된다. 편집 **중**이던 상태는 건드리지 않는다(메시지는 잠깐
@@ -2096,10 +2094,8 @@ class StatusBar(Widget):
             segs.append(Segment("SYNC ", Style(color="white", bgcolor=tc("error"),
                                                 bold=True)))
             acc += 5
-        # 시스템 배지 영역(SYNC/AR 직후) 플러그인 배지: REC ` REC ` 배지·_rec_zone 을
-        # rec 플러그인의 client_statusbar_badges 훅이 여기서 그린다 — 좌하단 정보 클러스터
-        # (client_statusbar, 아래)보다 **앞**이라 종전과 같은 위치(시스템 배지 옆)를
-        # 유지한다. 플러그인 부재면 acc 그대로(배지·클릭존 없음, delete-to-disable).
+        # 시스템 배지 영역(SYNC/AR 직후) 기능 배지 — 좌하단 정보 클러스터(client_statusbar,
+        # 아래)보다 **앞**이다. (REC ` REC ` 배지는 pytmux-930 에서 출력 캡처와 함께 걷었다.)
         acc = clientfeatures.statusbar_badges(self.app, self, segs, w, acc)
         self._usage_zone = None
         # Claude 좌하단 세그먼트(모델 배지·컨텍스트·사용량·경고)는 claude-code 의
@@ -2204,7 +2200,7 @@ class StatusBar(Widget):
     def on_mouse_down(self, event: events.MouseDown):
         if not self.app.mouse_enabled:
             return
-        # 클릭 존(REC/시계/날짜/사용량)은 주 상태가 그려지는 맨 아래 줄에만 있다.
+        # 클릭 존(시계/날짜/사용량)은 주 상태가 그려지는 맨 아래 줄에만 있다.
         if event.y != self.size.height - 1:
             return
         # §10-8: 알림 이력 배지는 메시지 줄에도 **겹쳐** 그려지므로, 아래 "메시지 줄
@@ -2220,12 +2216,6 @@ class StatusBar(Widget):
         # 전체를 덮으므로 아무 데나 클릭/터치하면 즉시 닫는다(요청).
         if self.message is not None and getattr(self.app, "_msg_dismissable", False):
             self.app._dismiss_message()
-            event.stop()
-            return
-        rz = getattr(self, "_rec_zone", None)   # 녹화 중이 아니면 None
-        if rz and rz[0] <= event.x < rz[1]:
-            self.app.show_capture_info(getattr(self, "capture_path", None),
-                                       getattr(self, "capture_size", 0))
             event.stop()
             return
         sz = self._session_zone

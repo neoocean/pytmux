@@ -91,7 +91,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 #   그 시험(test_token_log_screen 통째 · test_client 의 토큰 팝업·모델 판 시험들)을 함께 걷었다.
 # 2026-12-11(pytmux-885): silent_skip 17→16. 토큰 DB 자리·이전 시험 둘(test_pytmux_home · Windows 조용한
 #   return)을 DB 와 함께 걷고 그 자리에 captures 시험 하나만 남겼다.
-TOTALS = {"pause": 174, "sleep": 93, "silent_skip": 16}
+# 2026-12-11(pytmux-930): silent_skip 16→15. REC 은퇴로 replay 의 record 시험(test_replay · Windows 조용한
+#   return)을 걷었다 — 남는 렌더 도우미 시험은 test_panetext 로 옮겼고 플랫폼 return 이 없다.
+TOTALS = {"pause": 174, "sleep": 93, "silent_skip": 15}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {

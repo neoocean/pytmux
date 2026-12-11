@@ -239,7 +239,7 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
   프로세스 pty-host).
 - **기능(feature) = 코어 내장 패키지**(플러그인 제거 시리즈 완료 · 시나리오 = 트래커 문서
   `pytmux/plugin_removal_scenario_2026-12-06`): `pytmuxlib/{blocks, overlays/clock,
-  overlays/calendar, ime, mdir, ncd, p4changes, rec, claude, claude/{exitbang, namesync,
+  overlays/calendar, ime, mdir, ncd, p4changes, claude, claude/{exitbang, namesync,
   prompthistory, resume}}`. 목록은 `pytmuxlib/features.py` 의 `FEATURE_PACKAGES`
   한 곳이고 `import_all()` 이 서버·클라 시작 때 전부 import 한다 — ⛔ **깨진 기능은 시작이
   시끄럽게 실패한다**(조용한 건너뜀 없음). **delete-to-disable 도 플러그인 매니저/`:plugins`
@@ -329,8 +329,8 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
   (진입점과 라이선스 경계 기록 — 뒤엣것은 `.gitignore` 우산 밖이라 공개 미러가 읽는 표면이다).
   여기 ⛔ 안전 규율은 저장소 안에 그대로 남는다.
 - **믹스인 메서드**: `Server` 의 일부 메서드(`set_autoresume`·`_scan_claude` 등)는
-  `server.py` 에 없고 정적 베이스 믹스인 `pytmuxlib/claude/servermixin.py`(Claude)·
-  `pytmuxlib/rec/servermixin.py`(REC)에 있다(S04·S06·S07 — 종전의 런타임 합성은 없어졌다).
+  `server.py` 에 없고 정적 베이스 믹스인 `pytmuxlib/claude/servermixin.py`(Claude)에
+  있다(S04·S06·S07 — 종전의 런타임 합성은 없어졌다).
   server.py 의 `class Server` 위 주석 참조.
 - 명령은 문자열로 핸들러를 바로 찾을 수 있다. 클라측은 명시적 if/elif —
   `grep '"split-window"'`(clientcmd.py). 서버측은 **action→핸들러 테이블** —

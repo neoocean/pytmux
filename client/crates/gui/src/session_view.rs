@@ -183,6 +183,7 @@ pub(crate) mod palette {
     /// [`crate::theme::ERROR`] 다(6.46:1 · pytmux-412 ⓑ1).
     pub const RED: ColorU = c(0xcd, 0x00, 0x00);
     /// xterm `color2` = X11 `green3`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub const GREEN: ColorU = c(0x00, 0xcd, 0x00);
     /// xterm `color3` = X11 `yellow3`.
     pub const YELLOW: ColorU = c(0xcd, 0xcd, 0x00);
@@ -2236,7 +2237,8 @@ impl SessionView {
             return true;
         }
         let screen_before = self.screens.top();
-        // 정보 팝업의 REC 탭에서 [c]/[o] 는 **동작 키**다(G9u — TUI 와 같은 표).
+        // 정보 팝업 탭의 동작 핫키(G9u — 정본 `InfoTabsScreen._actions` 동형). 종전 유일한
+        // 기여자였던 REC 탭의 [c]/[o] 는 pytmux-930 에서 은퇴했다 — 장치는 정본처럼 남긴다.
         //
         // ⛔ **무엇이 있나는 `proto` 한 곳이 쥔다**(pytmux-373 ⑶). 종전에는 이 자리가
         //    `info_tab() == 0` 과 `capture.is_some()` 을 **직접** 적어 판정을 두 벌로
@@ -8576,11 +8578,9 @@ impl SessionView {
             };
             // ★ 그 이름이 **이 클라의 명령**이면 여기서 돈다(pytmux-589) — `:` 줄과 같은
             //   해석기(`base::hooks::resolve`)이고, 차례도 정본 `:` 줄과 같다(클라 명령
-            //   먼저, 아니면 서버). REC 배지가 그렇다: 정본은 누르면 통합 상태 팝업을
-            //   **캡처 탭**으로 여는데(`rec/clientside.py` `show_capture_info`) 그 판은
-            //   서버 화면이 아니라 클라 판이다(`proto::info`). 서버가 `do: "status"` 를
-            //   실으면 우리 `ShowInfoTabs` 가 되고, 캡처 칸이 있으면 REC 탭이 0번이라
-            //   정본의 `_status_tab_initial = 0` 과 같은 자리에서 열린다.
+            //   먼저, 아니면 서버). 종전 REC 배지가 그랬다(`do: "status"` → 우리 `ShowInfoTabs`
+            //   · pytmux-589 — REC 는 pytmux-930 에서 은퇴). 지금은 사용량 표식의
+            //   `claude-usage` 가 이 길을 탄다.
             //   ⚠ **인자를 받는 명령**(`HookRun::Answer`)은 안 받는다 — 표식은 이름만
             //   싣는다. 그런 이름은 종전대로 서버에 묻는다.
             if let Some(base::hooks::HookRun::Act(action)) = base::hooks::resolve(&name) {
@@ -9652,12 +9652,12 @@ impl SessionView {
             left = left.with_child(self.status_badge_chip(*badge, &badges, picked, fg));
         }
         // ★ 시스템 표식(줌·동기화·자동재개·프롬프트클리어) — **정본의 좌하단 클러스터**
-        //   다(pytmux-183). 감시류 **앞**에 두어 정본 순서(Z·SYNC·AR 다음이 REC 류)를
+        //   다(pytmux-183). 감시류 **앞**에 두어 정본 순서(Z·SYNC·AR 다음이 기능 표식)를
         //   지킨다. 자리를 옮긴 이유는 탭바 쪽 주석에 있다.
         for badge in self.state.flags().tab_badges() {
             left = left.with_child(self.sys_badge_chip(badge));
         }
-        // 감시류 표식([활동감시]·[벨감시]) — 파이썬 정본이 시스템 배지(Z·SYNC·AR·REC)를
+        // 감시류 표식([활동감시]·[벨감시]) — 파이썬 정본이 시스템 배지(Z·SYNC·AR)를
         // 두는 하단 상태줄 자리다(사용자 요청 2026-07-30: 탭바 → 여기로). 버튼이 아니라
         // **상태 표식**이라 클릭존 없이 칩으로만 그린다.
         for badge in self.state.flags().monitor_badges() {
@@ -9669,8 +9669,8 @@ impl SessionView {
             left = left.with_child(self.lock_chip(lock));
         }
         // ★ 서버가 낸 표식(Tier B ③ · P6) — 바로 위 주석이 "파이썬 정본이 시스템
-        // 배지(Z·SYNC·AR·**REC**)를 두는 자리"라고 적어 둔 그 자리다. REC 는 우리에게
-        // 없었다(기능이 채우는 칸이라 `Badge` 열거형에 넣을 수 없었다).
+        // 배지를 두는 자리"라고 적어 둔 그 자리다. 기능이 채우는 칸은 `Badge` 열거형에
+        // 넣을 수 없었다(종전 REC 표식 — pytmux-930 에서 은퇴).
         // 이제 서버가 자료로 준다 — 글자와 **의미 색 이름**만 받아 우리 테마로 푼다.
         //
         // ★ **누르는 자리가 생겼다**(pytmux-20). 종전 주석은 *"누르는 자리는 Tier C
@@ -9705,8 +9705,8 @@ impl SessionView {
             // 색 이름은 런과 **같은 표**로 푼다(`proto::session::theme`) — 배지라고
             // 다른 표를 두면 같은 이름이 두 자리에서 다른 색이 된다.
             // 칩은 배경이 고정(HOVER)이라 글자색 한 칸만 쓴다: 바탕색 이름이 왔으면
-            // 그것이 이 배지의 **주된 색**이므로 글자에 쓴다(정본은 ` REC ` 를 빨간
-            // 바탕에 흰 글자로 그린다 — 칩에서는 빨간 글자가 같은 뜻이다).
+            // 그것이 이 배지의 **주된 색**이므로 글자에 쓴다(정본이 바탕을 칠한 표식은
+            // 칩에서 그 색 글자가 같은 뜻이다).
             let name = badge.theme.b.as_deref().or(badge.theme.f.as_deref());
             let color = name
                 .and_then(proto::session::theme::color)
@@ -12114,7 +12114,7 @@ impl SessionView {
     ///
     /// # 왜 뷰가 부르나
     ///
-    /// 탭이 몇 개인지(REC 탭은 기능이 있을 때만 선다)도, 그 탭에 줄이 몇인지도
+    /// 탭이 몇 개인지도, 그 탭에 줄이 몇인지도
     /// **뷰만 안다**. core 는 한 칸씩 올리고 내리기만 하고 범위는 여기서 받는다 —
     /// 스펙 판이 `set_spec_grid` 로, 목록 판이 `clamp_selection` 으로 하는 그 규약이다.
     ///
@@ -12412,14 +12412,11 @@ impl SessionView {
     ///
     /// ⛔ 두 길이 각자 적으면 하나만 고쳐진다(이 판에서 실제로 그랬다: `[c]`/`[o]` 는
     /// 키에만 있고 목록에는 없었다).
+    ///
+    /// 지금은 동작을 내는 탭이 없다 — 유일했던 REC 탭의 `[c]` 캡처 토글 · `[o]` 기록 폴더
+    /// 열기가 pytmux-930 에서 은퇴했다([`proto::info::tab_actions`]). 새 동작은 여기에 든다.
     fn run_info_action(&mut self, key: char) {
-        match key {
-            'c' => self.pending.push(Outgoing::Command(Command::SetCapture)),
-            'o' => {
-                proto::info::open_capture_dir(&self.state.flags().capture_path);
-            }
-            _ => {}
-        }
+        log::debug!("정보 팝업 동작 {key:?} — 이 판에 그 동작이 없다");
     }
 
     /// 여러 줄 작성창(패리티 `e_ins` · `ComposePromptScreen`). TUI 와 같은 그림이다.

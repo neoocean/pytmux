@@ -892,6 +892,18 @@ def run_relay_proxy(sock_path: str, host: str) -> int:
     os._exit(0)
 
 
+def run_retired_subcommand(name: str) -> int:
+    """은퇴한 하위 명령(`record`·`replay` · pytmux-930) — 안내를 stderr 에 한 줄 적고 rc 2.
+
+    글은 은퇴 표(`claude.cmdmap.RETIRED`)가 고른 열쇠 그대로다 — 서버가 없어도 답한다(파일을 읽지도
+    쓰지도 않는다)."""
+    from . import i18n
+    from .claude import cmdmap
+    key = cmdmap.retired(name)
+    sys.stderr.write(f"{name}: {i18n.t(key) if key else name}\n")
+    return 2
+
+
 def run_start_server(sock_path: str) -> int:
     """`pytmux start-server` — 서버 데몬만 분리 기동하고 attach 없이 돌아온다.
 
@@ -1003,18 +1015,17 @@ def main(argv=None):
     # 작업 보존 재시작(re-exec): 새 서버 이미지가 이 상태 파일로 상속된 PTY 를 채택.
     p_srv.add_argument("--resume", default=None,
                        help="(내부) 재시작 보존 상태 파일로 부트")
-    p_rec = sub.add_parser("record", help="명령을 PTY 에서 실행하며 원시 출력 녹화")
-    p_rec.add_argument("file", help="녹화 파일 경로")
-    p_rec.add_argument("--cols", type=int, default=None)
-    p_rec.add_argument("--rows", type=int, default=None)
-    p_rec.add_argument("words", nargs=argparse.REMAINDER,
-                       help="실행할 명령(생략 시 $SHELL). 예: record out.raw -- ls -C")
-    p_rep = sub.add_parser("replay", help="녹화 파일을 재생해 텍스트 프레임 덤프")
-    p_rep.add_argument("file", help="녹화 파일 경로")
-    p_rep.add_argument("--cols", type=int, default=None)
-    p_rep.add_argument("--rows", type=int, default=None)
-    p_rep.add_argument("--ruler", action="store_true", help="열 번호 자 표시")
-    args = parser.parse_args(argv)
+    # `record`·`replay` 는 pytmux-930 에서 출력 캡처(REC)와 함께 은퇴했다. 하위 명령은 남겨 두되
+    # (모르는 명령 오류 대신) 무엇을 붙여 쳤든 은퇴 안내 한 줄로 답한다 — 정본 클라·서버·GUI 와
+    # 같은 표(`claude.cmdmap.RETIRED`)·같은 글이다. 하위 명령 도움말 줄은 없다(help 를 안 준다).
+    for _retired in ("record", "replay"):
+        sub.add_parser(_retired, add_help=False).add_argument(
+            "rest", nargs=argparse.REMAINDER)
+    # `parse_known_args` — 은퇴한 두 하위 명령은 옛 옵션(`--cols` 등)을 붙여 쳐도 안내로 답해야
+    # 한다(REMAINDER 는 첫 칸이 옵션 모양이면 못 받는다). 다른 명령은 종전 그대로 엄격하다.
+    args, _extra = parser.parse_known_args(argv)
+    if _extra and args.command not in ("record", "replay"):
+        parser.error("unrecognized arguments: " + " ".join(_extra))
 
     # 명시 --socket 이 없으면 이미 떠 있는 서버를 찾아 붙는다(ssh 로그인 등으로
     # XDG_RUNTIME_DIR 유무가 갈려 소켓 경로가 어긋나도 같은 서버에 attach 하도록).
@@ -1051,14 +1062,7 @@ def main(argv=None):
         run_server(sock_path, resume_path=getattr(args, "resume", None))
         return
     if args.command in ("record", "replay"):
-        from .replay import run_record, run_replay, term_size
-        tc, tr = term_size()
-        cols = args.cols or tc
-        rows = args.rows or tr
-        if args.command == "record":
-            words = [w for w in args.words if w != "--"]
-            sys.exit(run_record(args.file, cols, rows, words))
-        sys.exit(run_replay(args.file, cols, rows, ruler=args.ruler))
+        sys.exit(run_retired_subcommand(args.command))
     if args.command == "ls":
         reply = control_request(sock_path, {"t": "list"})
         if not reply:

@@ -46,11 +46,15 @@ def test_migration_is_per_name_and_idempotent():
     opts["plugin_opts"]["ime_show"] = True
     assert sp.migrate_disabled_plugins(opts) is False
     assert opts["exit_bang"] is True and opts["plugin_opts"]["ime_show"] is True
-    # 나중에 꺼진 이름만 새로 이관된다.
-    opts["disabled_plugins"].append("rec")
+    # 나중에 꺼진 이름만 새로 이관된다. (종전 예는 rec 였다 — pytmux-930 에서 은퇴해 표에 없다.)
+    opts["disabled_plugins"].append("blocks")
     assert sp.migrate_disabled_plugins(opts) is True
-    assert opts["plugin_opts"]["capture"] is False
+    assert opts["plugin_opts"]["shell_integration"] is False
     assert opts["exit_bang"] is True
+    # 은퇴한 rec 는 이관하지 않는다 — 캡처 옵션을 새로 세우지도 «이관함» 에 오르지도 않는다.
+    opts["disabled_plugins"].append("rec")
+    assert sp.migrate_disabled_plugins(opts) is False
+    assert "capture" not in opts["plugin_opts"] and "rec" not in opts[sp.MIGRATED_KEY]
     # 키가 없거나 망가졌으면 아무것도 안 한다.
     for bad in ({}, {"disabled_plugins": "rec"}, {"disabled_plugins": None}):
         assert sp.migrate_disabled_plugins(dict(bad)) is False

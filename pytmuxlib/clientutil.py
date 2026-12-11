@@ -1337,7 +1337,7 @@ COMMANDS = [
      "레이아웃"),
     ("monitor-activity", "활동 모니터링 [on|off]", "모니터"),
     ("monitor-bell", "벨 모니터링 [on|off]", "모니터"),
-    # capture-output 은 rec 로 이전(레지스트리 commands 로 병합).
+    # (capture-output 은 pytmux-930 에서 REC 와 함께 은퇴했다 — `claude.cmdmap.RETIRED` 가 안내한다.)
     ("settings", "통합 설정 화면(모든 설정을 한 곳에서)", "설정/기타"),
     ("inactive-dim", "비활성 패널 흐리게 토글 [on|off]", "설정/기타"),
     ("inactive-dim-ratio", "비활성 패널 흐리게 세기 [0~0.8]", "설정/기타"),
@@ -1487,7 +1487,6 @@ COMMAND_OPTIONS = {
     "synchronize-panes": [{"key": "state", "label": "동기화", "choices": _ONOFF}],
     "monitor-activity": [{"key": "state", "label": "활동", "choices": _ONOFF}],
     "monitor-bell": [{"key": "state", "label": "벨", "choices": _ONOFF}],
-    # capture-output 옵션 스키마는 rec 가 command_options 로 기여.
     "inactive-dim": [{"key": "state", "label": "비활성흐리게", "choices": _ONOFF}],
     "strip-box-drawing": [{"key": "state", "label": "테두리제거", "choices": _ONOFF}],
     "inactive-dim-ratio": [{"key": "ratio", "label": "흐리게세기", "choices": [

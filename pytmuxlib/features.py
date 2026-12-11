@@ -40,7 +40,7 @@ FEATURE_PACKAGES = (
     "pytmuxlib.claude.namesync", "pytmuxlib.claude.prompthistory",
     "pytmuxlib.claude.resume",
     "pytmuxlib.overlays.clock", "pytmuxlib.ime", "pytmuxlib.mdir", "pytmuxlib.ncd",
-    "pytmuxlib.p4changes", "pytmuxlib.rec",
+    "pytmuxlib.p4changes",
 )
 
 

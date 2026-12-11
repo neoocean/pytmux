@@ -719,10 +719,11 @@ class ServerIOMixin:
             if client is not None and "plugin_surface" in getattr(client, "caps", ()):
                 msg["plugin_surface"] = self._plugin_surface()
         # 기능 칸을 in-place 로 채운다(`featurecalls_io.server_status` · pytmux-809 S10 —
-        # 차례 claude → prompthistory → ime → rec 는 종전 레지스트리 순회 그대로):
+        # 차례 claude → prompthistory → ime 는 종전 레지스트리 순회 그대로):
         # Claude 필드(패널별 상태·history·사용량·한도·팝업·설정 값과
-        # windows[].claude 탭 집계) · 프롬프트 이력 · ime_show · REC capture/capture_path/
-        # capture_size. (토큰 수 `claude_tokens`·누계 `xc_totals` 는 pytmux-885 에서 걷었다.)
+        # windows[].claude 탭 집계) · 프롬프트 이력 · ime_show. (토큰 수 `claude_tokens`·누계
+        # `xc_totals` 는 pytmux-885, REC `capture`/`capture_path`/`capture_size` 는 pytmux-930 에서
+        # 걷었다.)
         featurecalls_io.server_status(self, sess, win, msg, full, client=client)
         # 상태줄 표식(Tier B ③ · P6) — **자료로** 준다. 정본은 자기 프로세스에서
         # `client_statusbar_badges` 훅으로 그리지만, 네이티브 클라는 파이썬을 못 읽어
@@ -2940,7 +2941,7 @@ class ServerIOMixin:
     def shutdown(self):
         self.running = False
         self.remote_shutdown()   # §1.7: 링크/ssh/보류 재연결 동기 정리
-        featurecalls_life.server_shutdown(self)   # REC 캡처 파일 닫기 등(rec)
+        # (REC 캡처 파일 닫기 `featurecalls_life.server_shutdown` 은 pytmux-930 에서 걷었다.)
         for sess in self.sessions.values():
             for tab in sess.tabs:
                 for p in tab.window.panes():

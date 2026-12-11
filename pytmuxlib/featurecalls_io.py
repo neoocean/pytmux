@@ -8,7 +8,7 @@
 
 함수마다 부르는 차례는 종전 레지스트리 순회 차례 = `features.FEATURE_PACKAGES` 차례 그대로다
 (blocks → calendar → claude → exitbang → namesync → prompthistory → resume → clock →
-ime → mdir → ncd → p4changes → rec). 그 차례에 기대는 것이 있다:
+ime → mdir → ncd → p4changes). 그 차례에 기대는 것이 있다:
 
 - `server_input`·`server_paste` 는 claude → exitbang → prompthistory. exitbang 의 `server_input` 은
   `server_input_filter` 가 방금 바꾼 프레임(`_xb_own`)을 알아본다 — 거르기가 먼저, 부수효과가 다음.
@@ -63,13 +63,12 @@ def server_wants_tick(server, sess) -> bool:
 def server_status(server, sess, win, msg, full, client=None):
     """status 메시지에 기능 칸을 in-place 로 채운다. `client` 를 받는 것은 prompthistory 뿐이다
     (「이 클라에게 무엇을 보냈나」로 이력을 디바운스 · pytmux-692)."""
-    from . import blocks, claude, ime, rec
+    from . import blocks, claude, ime
     from .claude import prompthistory
     blocks.server_status(server, sess, win, msg, full)
     claude.server_status(server, sess, win, msg, full)
     prompthistory.server_status(server, sess, win, msg, full, client=client)
     ime.server_status(server, sess, win, msg, full)
-    rec.server_status(server, sess, win, msg, full)
 
 
 def server_pane_overview(server, pane, info):
@@ -143,10 +142,8 @@ def server_layout_pane(server, msg, pane):
     promptedit.put_undo(msg, pane)          # 직접 편집 «되돌릴 수 있다» `pundo`(pytmux-855)
 
 
-def server_pty_output(server, pane, data):
-    """패널 PTY 출력 1조각 — REC 캡처. ⚠ 30Hz 드레인의 모든 조각마다 불리는 핫패스다."""
-    from . import rec
-    rec.server_pty_output(server, pane, data)
+# (패널 PTY 출력 1조각 훅 `server_pty_output` — REC 캡처가 유일한 주인이었다 — 은 pytmux-930 에서
+#  출력 캡처와 함께 걷었다. 30Hz 드레인 핫패스에서 기능 호출 하나가 빠졌다.)
 
 
 # ---- 블록 · Claude 꼬리(flush 가 클라에 나르는 것) ----
@@ -197,10 +194,10 @@ def plugin_command_action(name, args):
     """기능 **명령 이름 + 인자** → `(서버 액션, 인자 dict)`. 내 것이 아니면 None.
 
     옮기기만 한다 — 그 액션을 받는 것은 `_CMD_TABLE` 이다(pytmux-35 · `servercmd._cmd_plugin_cmd`).
-    차례: claude → prompthistory → ime → rec, 첫 비-None."""
-    from . import claude, ime, rec
+    차례: claude → prompthistory → ime, 첫 비-None."""
+    from . import claude, ime
     from .claude import prompthistory
-    for feature in (claude, prompthistory, ime, rec):
+    for feature in (claude, prompthistory, ime):
         r = feature.plugin_command_action(name, args)
         if r is not None:
             return r
@@ -210,7 +207,9 @@ def plugin_command_action(name, args):
 def retired_command(name):
     """은퇴한 기능 명령이면 답할 안내의 i18n 열쇠, 아니면 None(pytmux-880).
 
-    표의 주인은 claude 의 `cmdmap.RETIRED` 다 — 정본 클라·서버·CLI 가 같은 표를 본다."""
+    표의 주인은 claude 의 `cmdmap.RETIRED` 다 — 정본 클라·서버·CLI 가 같은 표를 본다. 토큰 은퇴
+    (pytmux-880~885)가 세운 표이고, 출력 캡처(REC)·replay 은퇴(pytmux-930)도 같은 표에 제 안내
+    열쇠(`ccmsg.retired_rec`)로 실린다."""
     from .claude import cmdmap
     return cmdmap.retired(name)
 
@@ -238,11 +237,6 @@ def prompthistory_command(server, client, sess, action, msg):
 def ime_command(server, client, sess, action, msg):
     from . import ime
     return ime.server_command(server, client, sess, action, msg)
-
-
-def rec_command(server, client, sess, action, msg):
-    from . import rec
-    return rec.server_command(server, client, sess, action, msg)
 
 
 def namesync_request(server, sess, action, msg):

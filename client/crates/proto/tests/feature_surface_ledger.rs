@@ -28,11 +28,15 @@ const AXIS_FLOOR: &[(&str, usize)] = &[
     ("client", 65),
     // pytmux-884(토큰 은퇴 B5): 토큰 팝업·한도 판·모델 고르개·경고 탭의 입구 다섯이 빠지고
     // 사용량 다시 부르기 하나가 들어 24 — 하한은 «생성기가 헛돌았나» 를 재는 바닥이다.
-    ("entry", 24),
-    ("life", 34),
+    // pytmux-930: REC 정보 판의 입구(`show_capture_info`)가 빠져 23.
+    ("entry", 23),
+    // pytmux-930: REC 의 수명 칸(종료 때 캡처 닫기 `server_shutdown` 등)이 빠져 32.
+    ("life", 32),
     ("io", 33),
-    ("screens", 14),
-    ("route", 20),
+    // pytmux-930: 상태줄 배지 표(`featurecalls_screens.BADGES`)에서 rec 가 빠져 13.
+    ("screens", 13),
+    // pytmux-930: 이름/id 라우팅 표(`featurecalls_screens._MODULES`)에서 rec 가 빠져 19.
+    ("route", 19),
     // pytmux-884: 토큰 판 일곱(일별·기간·세션·머신·한도·경고 이력·모델)이 빠져 14.
     ("screen", 14),
     ("golden", 900),

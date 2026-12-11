@@ -133,10 +133,14 @@ pub enum Line {
 /// `/model` 을 가리키는 제 문구 `ccmsg.retired_model`).
 /// B6(pytmux-885): 토큰 회계 — 활성 패널 계정 수동 지정 `claude-token-account`(짧은 이름
 /// `token-account`)와 토큰 회계 진단 로그 `claude-token-debug`(짧은 이름 `token-debug`).
+/// pytmux-930: 출력 캡처(REC) `capture-output`(별칭 `capture-toggle`)와 CLI 의 `record`·`replay` —
+/// 안내는 제 문구 `ccmsg.retired_rec`(토큰 묶음과 다른 결정이지만 같은 표·같은 길을 쓴다).
 pub const RETIRED_COMMANDS: &[&str] = &[
     "auto-retry",
     "auto-token",
     "auto-token-on-exit",
+    "capture-output",
+    "capture-toggle",
     "claude-model",
     "claude-settings",
     "claude-statusline-bridge",
@@ -154,6 +158,8 @@ pub const RETIRED_COMMANDS: &[&str] = &[
     "limits",
     "model",
     "model-config",
+    "record",
+    "replay",
     "retry",
     "token-account",
     "token-debug",

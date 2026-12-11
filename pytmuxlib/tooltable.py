@@ -111,7 +111,7 @@ TOOL_COMMANDS_CLAUDE_RESUME = [
                       "(별칭 claude-sessions·cr)", "Claude"),
 ]
 
-# ---- clock · ime-indicator · mdir · ncd · p4 · rec ---------------------------
+# ---- clock · ime-indicator · mdir · ncd · p4 ---------------------------------
 _CLOCK = [
     ("clock-mode", "현재 패널을 큰 시계로 덮기(토글, 패널 클릭/Shift+ESC 로 닫기)", "설정/기타"),
     ("open-clock", "현재 패널에 큰 시계 표시(이미 떠 있으면 유지)", "설정/기타"),
@@ -135,15 +135,13 @@ _P4CHANGES = [
                   "(p4changes [N], 기본 50; ↑↓ 스크롤 · Enter 상세 · Esc 닫기; "
                   "별칭 submitted)", "Perforce"),
 ]
-_REC = [
-    ("capture-output", "패널 출력 캡처 토글 [on|off] (기본 off, 영속)", "모니터"),
-    ("capture-toggle", "패널 출력 캡처 토글(별칭) [on|off]", "모니터"),
-]
+# (rec — 출력 캡처 토글 `capture-output`·`capture-toggle` — 은 pytmux-930 에서 은퇴했다. 친 사람은
+#  `claude.cmdmap.RETIRED` 가 안내로 답한다.)
 
 #: 도구 명령 (이름, 설명, 분류) — **옛 레지스트리 차례 그대로**(`features.FEATURE_PACKAGES`).
 TOOL_COMMANDS = (_BLOCKS + _CALENDAR + TOOL_COMMANDS_CLAUDE + _NAMESYNC + _PROMPT_HISTORY
                  + TOOL_COMMANDS_CLAUDE_RESUME + _CLOCK + _IME + _MDIR + _NCD
-                 + _P4CHANGES + _REC)
+                 + _P4CHANGES)
 
 #: 인자 없이 곧장 실행하는 이름(별칭 포함).
 TOOL_NOARG = frozenset({
@@ -158,13 +156,12 @@ TOOL_NOARG = frozenset({
     "namesync", "nsync",
     "prompt-history", "prompts", "ph",
     "claude-resume", "claude-sessions", "cr",
-    # clock · ime-indicator · mdir · ncd · p4 · rec
+    # clock · ime-indicator · mdir · ncd · p4
     "clock-mode", "clock", "open-clock", "close-clock",
     "ime-indicator", "ime", "ime-autoswitch",
     "mdir", "m",
     "ncd", "nc",
     "p4changes", "submitted", "p4-changes",
-    "capture-output", "capture-toggle",
 })
 
 #: 활성 패널에 적용되는 이름 — `:` 에서 작성 중이면 대상 패널을 밝힌다(코어 `PANE_SCOPED_CMDS` 의 짝).
@@ -180,7 +177,7 @@ _ONOFF = [("토글", ""), ("켜기", "on"), ("끄기", "off")]
 # `: claude-auto-redraw` 선택지 팝업 항목(빈 값="" = 서버가 다음 모드로 순환).
 _REDRAW_CHOICES = [("순환", ""), ("끔", "off"), ("완료마다", "idle"),
                    ("깨짐감지", "corruption")]
-#: 선택지 인자 명령 — 차례는 옛 레지스트리 병합 차례(claude-code · prompt-history · rec).
+#: 선택지 인자 명령 — 차례는 옛 레지스트리 병합 차례(claude-code · prompt-history).
 TOOL_COMMAND_OPTIONS = {
     "prompt-clear": [{"key": "state", "label": "클리어모드", "choices": _ONOFF}],
     "claude-auto-redraw": [{"key": "state", "label": "깨짐완화",
@@ -190,7 +187,6 @@ TOOL_COMMAND_OPTIONS = {
     "prompt-history-lines": [{"key": "n", "label": "행수",
                               "choices": ["1", "2", "3"]}],
     "ph-lines": [{"key": "n", "label": "행수", "choices": ["1", "2", "3"]}],
-    "capture-output": [{"key": "state", "label": "캡처", "choices": _ONOFF}],
     # 한/영 자동 전환(pytmux-868) — 값이 셋이다(suggest = 고치지 않고 배지로만 알린다).
     "ime-autoswitch": [{"key": "state", "label": "한/영 자동 전환",
                         "choices": [("토글", ""), ("켜기", "on"), ("제안만", "suggest"),

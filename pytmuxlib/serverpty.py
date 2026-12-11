@@ -1,6 +1,6 @@
 """PTY/패널 생성·자식 셸 fork·출력 feed(폭주 드레인·슬라이스 ingest)·EOF 처리
 서버 로직 믹스인. `server.Server` 가 상속한다(§10 LLM 친화 리팩토링). 동작 불변 —
-self.* 상태와 Server 의 다른 메서드(_remove_pane_from_tree·_capture_write 등)를 참조."""
+self.* 상태와 Server 의 다른 메서드(_remove_pane_from_tree 등)를 참조."""
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +16,7 @@ import secrets
 import shlex
 import time
 
-from . import (featurecalls_io, featurecalls_life, ipc, proc, pty_backend, serverflood, serverperf,
+from . import (featurecalls_life, ipc, proc, pty_backend, serverflood, serverperf,
                sshwrap)
 from .issue_pane_context import ENV_DEVICE_ID, ENV_PANE_REF
 from .model import Pane, Session, coalesce_alt_repaints
@@ -811,9 +811,8 @@ class ServerPtyMixin:
     def _ingest_slice(self, pane: Pane, data: bytes):
         """수신 바이트 한 조각을 실제로 처리한다(feed + 활동/모드 스캔). _on_pane_data
         (소량 인라인)와 _feed_drain(버스트 슬라이스) 양쪽에서 호출된다."""
-        # REC 캡처(`featurecalls_io.server_pty_output` → rec · pytmux-809 S10). 캡처가 꺼져
-        # 있으면 rec 이 바로 돌아가 바이트를 그냥 흘려보낸다.
-        featurecalls_io.server_pty_output(self, pane, data)
+        # (이 자리에서 바이트를 REC 캡처 파일에 쓰던 `featurecalls_io.server_pty_output` 은
+        #  pytmux-930 에서 출력 캡처와 함께 걷었다 — 패널 출력은 어떤 파일에도 기록되지 않는다.)
         t0 = serverperf._now()
         pane.feed(data)
         self._perf.feed.add(serverperf._now() - t0, len(data))    # pytmux-898

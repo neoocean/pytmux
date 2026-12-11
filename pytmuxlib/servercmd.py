@@ -518,6 +518,20 @@ class ServerCmdMixin:
             "args": list(msg.get("args") or []),
         })
 
+    @_cmd("set_capture", FULL)
+    async def _cmd_set_capture(self, client, sess, msg):
+        """출력 캡처(REC) 토글 — **은퇴했다**(pytmux-930). 옛 클라가 보내면 안내로 답한다.
+
+        옛 정본 클라의 `capture-output`·옛 GUI 정보 판 REC 탭의 `[c]` 가 이 액션을 보낸다. 표에서
+        줄을 지우면 표에 없는 action 의 규약대로 **조용히** 무시되는데, 그러면 친 사람은 왜 안 먹는지
+        모른다 — 그래서 줄을 남겨 새 판이 그 이름을 쳤을 때(`cmdmap.RETIRED`)와 **같은 글**로 답한다.
+        캡처는 켜지 않는다(서버에는 켤 상태가 없다). disposition 은 종전 그대로 `FULL` 이다
+        (클라 픽스처 · 명령 적합성 게이트가 재는 값 — 안내 다음에 오는 재동기는 무해하다)."""
+        key = _fio.retired_command("capture-output")
+        await self._send_to(client, {
+            "t": "notice", "sev": "info", "key": key, "kw": {}, "text": i18n.t(key),
+        })
+
     @_cmd("plugin_action", HANDLED)
     async def _cmd_plugin_action(self, client, sess, msg):
         """플러그인 화면에서 **고른 줄과 누른 키**를 그대로 되돌려준다(설계 §4.3).
@@ -1164,8 +1178,8 @@ _FEATURE_COMMANDS = (
     ("set_ime_autoswitch", "broadcast", _fio.ime_command),
     # blocks — 셸 통합 자동 주입 끄기(pytmux-791)
     ("set_shell_integration", "broadcast", _fio.blocks_command),
-    # rec — PTY 출력 캡처 토글
-    ("set_capture", "send_full", _fio.rec_command),
+    # (rec — PTY 출력 캡처 토글 `set_capture` — 은 pytmux-930 에서 REC 와 함께 은퇴했다. 그 줄은
+    #  기능 명령이 아니라 코어 표의 은퇴 안내 핸들러 `_cmd_set_capture` 가 받는다.)
 )
 
 #: (action, 주인 함수 `featurecalls_io.*_request`) — 회신 dict · awaitable · None(회신 없음).

@@ -56,7 +56,8 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "init_state", "mdir", Declared("plugin_screen"), "목록 요청 글루 — 판 스펙"),
     ("client", "init_state", "ncd", Declared("plugin_screen"), "트리 요청 글루 — 판 스펙"),
     ("client", "init_state", "p4-show-submitted-changelists", Declared("plugin_screen"), "목록·상세 요청 — 판 스펙"),
-    ("client", "init_state", "rec", Ported("proto/src/info.rs::client_status_tabs"), "`show_capture_info` → 캡처 탭(pytmux-589)"),
+    // (rec — 출력 캡처(REC)의 init_state·handle_command·statusbar_badges·status_tabs·entry 다섯 줄과 life `server_shutdown` ·
+    //  io `rec_command`·`server_pty_output` — 는 pytmux-930 에서 REC 와 함께 걷었다. 정본이 더는 그 칸을 내지 않는다.)
     ("client", "unload", "ime-indicator", NotClient("폴링 타이머 해제 — GUI 폴링은 뷰 수명과 함께 끝나 내릴 것이 없다"), "기능 끄기는 서버가 셀을 멈춘다"),
     ("client", "caps", "blocks", Ported("proto/src/blocks.rs::caps"), "`hello` 의 `caps: [\"blocks\"]`"),
     // ── 명령 ───────────────────────────────────────────────────────────────────
@@ -71,7 +72,6 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "handle_command", "mdir", Declared("plugin_screen"), "`plugin_open` → 판"),
     ("client", "handle_command", "ncd", Declared("plugin_screen"), "`plugin_open` → 판"),
     ("client", "handle_command", "p4-show-submitted-changelists", Declared("plugin_screen"), "`plugin_open` → 판"),
-    ("client", "handle_command", "rec", Declared("plugin_command_action"), "서버 액션"),
     // ── 메시지 ─────────────────────────────────────────────────────────────────
     ("client", "handle_message", "blocks", Ported("proto/src/blocks.rs::caps"), "`blocks` 메시지"),
     ("client", "handle_message", "*", Declared("plugin_screen"), "회신(목록·상세)이 판 스펙으로 온다 — 클라가 판을 짓지 않는다"),
@@ -82,7 +82,6 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "hit", "*", Ported("gui/src/session_view.rs::client_hit"), "밑줄 후보 판정 · 바 밑 글은 밑줄 후보가 아니다(pytmux-541)"),
     ("client", "band_click", "blocks", Ported("gui/src/session_view.rs::fn block_band_at"), "시작 띠 클릭 → 그 블록 선택(pytmux-695)"),
     ("client", "statusbar_badges", "blocks", Ported("gui/src/session_view.rs::block_mode_badge"), "블록 모드 배지"),
-    ("client", "statusbar_badges", "rec", Declared("plugin_badges"), "REC 배지 + 클릭(pytmux-589)"),
     // ── 그림 ──────────────────────────────────────────────────────────────────
     ("client", "render", "blocks", Ported("gui/src/session_view.rs::fn block_bands"), "블록 칸 장식 · 시작 띠(pytmux-695) — 고정 바 뒤에 그린다"),
     ("client", "render", "claude-code", Ported("proto/src/session.rs::perm"), "푸터 클릭존(권한 모드·원격 제어 · pytmux-603)"),
@@ -117,7 +116,6 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "prompt_sel_release", "claude-code", Ported("gui/src/session_view.rs::fn prompt_sel_release"), "선택 문법 밖의 키 = 먼저 clear(pytmux-853)"),
     ("client", "prompt_sel_paint", "claude-code", Ported("gui/src/session_view.rs::fn overlay_prompt_selection"), "layout `psel` 칠하기(pytmux-853)"),
     ("client", "tab_glyph", "claude-code", Ported("proto/src/tabs.rs::client_tab_glyph"), "탭 글리프"),
-    ("client", "status_tabs", "rec", Ported("proto/src/info.rs::client_status_tabs"), "정보 판의 캡처 탭"),
     // ══ entry — 기능 진입점(`FeatureAppMixin` · 종전 `attach_client` 가 앱에 붙이던 것) ═════════
     ("entry", "*", "calendar", Ported("gui/src/session_view.rs::push_overlay_toggle"), "켜기·끄기·월 이동 — 오버레이 토글 + 서버 셀"),
     ("entry", "*", "clock", Ported("gui/src/session_view.rs::push_overlay_toggle"), "켜기·끄기 — 오버레이 토글 + 서버 셀"),
@@ -128,12 +126,10 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("entry", "*", "mdir", Declared("plugin_screen"), "목록·조작·보기·압축 — 판 스펙"),
     ("entry", "*", "ncd", Declared("plugin_screen"), "트리·찾기 — 판 스펙"),
     ("entry", "*", "p4-show-submitted-changelists", Declared("plugin_screen"), "목록·상세 — 판 스펙"),
-    ("entry", "*", "rec", Ported("proto/src/info.rs::client_status_tabs"), "`show_capture_info` → 캡처 탭(pytmux-589)"),
     // ══ life — 서버·패널 수명(`featurecalls_life`) — 서버 안에서 끝난다 ═════════════════════
     ("life", "server_opts_init", "*", NotClient("opts.json 읽기"), "서버 옵션 복원"),
     ("life", "server_opts_serialize", "*", NotClient("opts.json 쓰기"), "서버 옵션 저장"),
     ("life", "server_init", "*", NotClient("서버 기동"), "기능 상태 세우기"),
-    ("life", "server_shutdown", "*", NotClient("서버 종료"), "캡처 닫기"),
     ("life", "server_background", "*", NotClient("서버 백그라운드 작업"), "사용량·동기화 루프"),
     ("life", "pane_init", "*", NotClient("패널 상태"), "패널 생성"),
     ("life", "pane_reset", "*", NotClient("패널 상태"), "패널 초기화"),
@@ -158,7 +154,6 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "prompthistory_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "ime_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "blocks_command", "*", Ported("proto/src/command.rs::ServerOption::ShellIntegration"), "셸 통합 끄기 — GUI 설정 화면·팔레트가 `set_shell_integration` 을 보낸다(pytmux-791)"),
-    ("io", "rec_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     // (`io · claude_request` — 원격 토큰 팝업 조회 `request_token_log` 의 주인 — 은 pytmux-884 에서 걷었다.)
     // pytmux-857 정확 채널 — 클라 반쪽은 명령·회신·레이아웃 칸이고, 나머지 셋은 서버 안의 일이다.
     ("io", "claude_exact", "*", Ported("proto/src/command.rs::ClaudeExact"), "작성창 정확 채널 요청(`claude_exact`)"),
@@ -178,7 +173,6 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "server_prompt_edit", "claude-code", Ported("proto/src/command.rs::PromptEditOp"), "`prompt_edit_op` 명령의 서버 몫(pytmux-855) — GUI 는 그 명령을 보낸다"),
     ("io", "server_input_held", "claude-code", NotClient("직접 편집 입력 게이트(서버 안)"), "검증 뒤 차례대로 방출 — 클라는 평소대로 보낸다"),
     ("io", "server_paste_held", "claude-code", NotClient("직접 편집 입력 게이트 — 붙여넣기 판(서버 안)"), "검증 뒤 차례대로 방출"),
-    ("io", "server_pty_output", "*", NotClient("PTY 출력 → REC 캡처"), "서버 안"),
     ("io", "server_control", "*", NotClient("`pytmux cmd` 외부 CLI"), "클라 소켓 밖"),
     ("io", "server_wants_tick", "claude-code", NotClient("flush 루프 주차 판정(pytmux-901)"), "서버 안 — 와이어에 실리는 것이 없다"),
     // ══ screens — 서버가 지어 보내는 기제(`featurecalls_screens` · 이름 = 와이어 다리) ══════════

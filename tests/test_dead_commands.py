@@ -31,7 +31,7 @@ from pytmuxlib.servercmd import _CMD_TABLE
 #: 이 CL 이 살린 열하나(이슈 본문의 그 목록 그대로). (`claude-settings` 는 pytmux-882 — 토큰
 #: 은퇴 B3 — 에서, `claude-token-log`·`model` 은 pytmux-884(B5)에서 은퇴했다 · 아래 RETIRED.)
 REVIVED = (
-    "capture-output", "capture-toggle",
+    # (`capture-output`·`capture-toggle` 는 pytmux-930 에서 REC 와 함께 은퇴했다 · 아래 RETIRED.)
     "ime-indicator",
     "namesync", "prompt-clear-queue", "prompt-history-lines",
 )
@@ -55,6 +55,8 @@ RETIRED = (
     "claude-warn-history", "claude-warns", "warn-history",
     "usage-panel", "usage-limits", "limits", "claude-usage-panel",
     "model", "model-config", "claude-model",
+    # pytmux-930 — 출력 캡처(REC)와 replay. 안내(`ccmsg.retired_rec`)로만 답한다.
+    "capture-output", "capture-toggle", "replay", "record",
 )
 
 
@@ -114,22 +116,9 @@ async def test_every_advertised_command_is_advertised_by_someone_alive():
 
 
 # ── cmdmap: 이름 → 액션·인자 ────────────────────────────────────────────────
-async def test_rec_maps_capture_names_to_the_action_the_server_takes():
-    assert _plugin("rec").plugin_command_action("capture-output", []) == \
-        ("set_capture", {"value": None})            # 무인자 = 서버가 토글
-    assert _plugin("rec").plugin_command_action("capture-toggle", ["off"]) == \
-        ("set_capture", {"value": False})
-    assert _plugin("rec").plugin_command_action("clock-mode", []) is None
-
-
-async def test_the_canon_client_uses_the_same_table_as_the_server():
-    """정본이 표를 거치지 않고 자기 규칙을 갖고 있으면 **두 표가 갈린다** — 갈리는
-    순간 명령은 조용히 아무 일도 안 한다(이 결함이 생긴 경위 그대로)."""
-    from pytmuxlib.rec import clientside
-    app = MagicMock()
-    assert clientside.handle_command(app, "capture-output", ["on"]) is True
-    app.send_cmd.assert_called_once_with("set_capture", value=True)
-    assert clientside.handle_command(app, "clock-mode", []) is False
+# (`test_rec_maps_capture_names_to_the_action_the_server_takes` · `test_the_canon_client_uses_the_same_
+#  table_as_the_server` — REC 의 capture-output → set_capture 사상과 정본 클라 경로 — 는 pytmux-930 에서
+#  REC 와 함께 걷었다. 그 이름은 위 RETIRED 로 옮겨 «명령도 화면도 아니다» 를 잰다.)
 
 
 async def test_prompt_history_lines_maps_and_cycles_when_bare():
@@ -277,7 +266,7 @@ async def test_building_a_screen_spec_never_reaches_for_textual():
     import harness
     bad = []
     for rel in ("claude-code/screenspec.py", "claude-code/cmdmap.py",
-                "claude-name-sync/screenspec.py", "rec/cmdmap.py",
+                "claude-name-sync/screenspec.py",
                 "claude-prompt-history/cmdmap.py", "ime-indicator/cmdmap.py"):
         feat, fname = rel.split("/")
         src = open(os.path.join(harness.feature_dir(feat), fname),

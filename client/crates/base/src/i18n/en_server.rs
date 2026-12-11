@@ -222,6 +222,8 @@ pub static EN: &[(&str, &str)] = &[
     ("이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.", "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge."),
     // pytmux-884 — 모델 고르개 은퇴 안내(`ccmsg.retired_model`).
     ("이 기능은 은퇴했습니다. 모델은 Claude Code 의 /model 로 바꿉니다.", "This feature has been retired. Change the model with Claude Code's /model."),
+    // pytmux-930 — 출력 캡처(REC)·replay 은퇴 안내(`ccmsg.retired_rec`).
+    ("출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.", "Output capture (REC) and replay have been retired. Pane output is no longer recorded to files."),
     ("삭제 {n}건", "Deleted {n}"),
     ("삭제 {n}건 · 실패 {f}건", "Deleted {n} · {f} failed"),
     ("새 디렉터리 {n}건", "Created {n}"),

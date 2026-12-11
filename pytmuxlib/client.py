@@ -491,12 +491,12 @@ class _ClipboardMixin:
 
 class _StatusFocusMixin:
     """ESC 모드의 하단 상태바 버튼 포커스 동선(←→ 순환·Enter 실행·복귀). 상태바에
-    실제 그려진 버튼만 대상으로 편입한다(model/usage/rec/host/clock/date/perm)."""
+    실제 그려진 버튼만 대상으로 편입한다(usage/notices/host/clock/date/perm)."""
 
     def _status_buttons(self):
         """ESC 모드 하단 포커스에서 ←→ 로 순환할 대상 키 목록(현재 화면에 있는
-        것만, 왼→오 시각 순서). 모델·토큰사용량은 Claude 활성 시, REC 는 캡처
-        중일 때만. host(ssh:서버명)·clock(시계)·date(달력)는 우측 상태에 그려질
+        것만, 왼→오 시각 순서). 사용량은 Claude 활성 시(REC 정거장은 pytmux-930 에서
+        출력 캡처와 함께 걷었다). host(ssh:서버명)·clock(시계)·date(달력)는 우측 상태에 그려질
         때, perm("auto mode on" footer)은 활성 Claude 패널에 권한모드 footer 가
         보일 때만 편입한다(요청)."""
         sb = self.status
@@ -511,8 +511,6 @@ class _StatusFocusMixin:
         # (모델 배지 `model` 은 pytmux-884 에서 동선을 떠났다 — 열던 고르개가 없다 · §13 Q3.)
         if getattr(sb, "_usage_zone", None):
             btns.append("usage")
-        if getattr(sb, "_rec_zone", None):
-            btns.append("rec")
         # §10-8 알림 이력 배지 — 우측 배지열의 **왼쪽 끝**(시각 순서 = 순환 순서 규칙).
         if getattr(sb, "_notices_zone", None):
             btns.append("notices")
@@ -575,9 +573,6 @@ class _StatusFocusMixin:
                 # 마우스 클릭(clientwidgets _usage_zone)과 같다 — 사용량을 지금 다시 부른다
                 # (pytmux-884 · 시나리오 §13 Q2 · 화면은 안 연다).
                 self.refresh_claude_usage()
-            elif cur == "rec":
-                self.show_capture_info(getattr(self.status, "capture_path", None),
-                                       getattr(self.status, "capture_size", 0))
             elif cur == "host":
                 self.show_status_tabs(initial=2)   # 서버 탭(#12, host 클릭과 동일)
             elif cur == "clock":
@@ -595,7 +590,7 @@ class _StatusFocusMixin:
 
 
 class _ChooseScreensMixin:
-    """선택 팝업 열기 묶음 — 탭/패널 트리(전환·종료), 통합 상태 탭(REC·서버),
+    """선택 팝업 열기 묶음 — 탭/패널 트리(전환·종료), 통합 상태 탭(서버),
     저장 레이아웃 목록. 서버에 목록을 요청하고 회신을 ChooseScreen 으로 띄운다."""
 
     def request_tree(self, purpose="choose"):
@@ -604,21 +599,16 @@ class _ChooseScreensMixin:
         self.send_cmd("request_tree")
 
     def _open_status_tabs(self, tree):
-        """플러그인 기여 탭(rec 의 'REC' 탭·claude-code 등) + 서버 정보를 **한 팝업의
-        탭**으로 연다(#10, §10-A #12). REC 탭과 그 [c]/[o] 동작은 rec 플러그인이
-        client_status_tabs 훅으로 기여한다(코어 하드코딩에서 이전, REC_SCENARIO §4.2).
-        어느 버튼으로 열었는지(_status_tab_initial)에 따라 초기 탭만 다르다 — 범위 밖이면
-        끝 탭으로 클램프(host 클릭 initial=2 가 서버 탭에 안착, rec 부재 시도 무탈)."""
+        """서버 정보를 탭 팝업으로 연다(#10, §10-A #12).
+
+        종전에는 기능이 기여한 탭(rec 의 '출력 캡처(REC)' 탭과 그 [c]/[o] 동작)이 앞에 섰다 —
+        그 유일한 기여자가 pytmux-930 에서 출력 캡처와 함께 은퇴해 지금은 서버 탭 하나다.
+        `_status_tab_initial` 은 범위 밖이면 끝 탭으로 클램프한다(host 클릭 initial=2 가
+        서버 탭에 안착)."""
         server = self._server_info_lines()
         initial = getattr(self, "_status_tab_initial", 0)
-        # 플러그인 탭은 (제목, 줄) 또는 (제목, 줄, 동작리스트). 동작은 탭 인덱스로
-        # InfoTabsScreen 에 전달한다. rec 디렉토리 삭제 시 REC 탭·동작이 통째로 빠진다.
         tabs = []
         actions = {}
-        for t in clientfeatures.status_tabs(self, tree):
-            tabs.append((t[0], t[1]))
-            if len(t) > 2 and t[2]:
-                actions[len(tabs) - 1] = t[2]
         # 탭 이름도 카탈로그로(pytmux-654 — 종전 글자 그대로라 en 에서도 「서버」였다).
         tabs.append((i18n.t("dialog.status_tab_server"), server))
         initial = max(0, min(initial, len(tabs) - 1))
@@ -1227,8 +1217,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 left=config.get("status_left", " "),
                 right=config.get("status_right",
                                  " #{pane_title}#h %H:%M %Y-%m-%d "))
-            # Claude·REC 상태 속성(claude_active/tokens/예산·capture 등)은 기능이 위젯에
-            # 세운다(`clientfeatures.statusbar_init`).
+            # Claude 상태 속성(claude_active 등)은 기능이 위젯에 세운다
+            # (`clientfeatures.statusbar_init`).
             clientfeatures.statusbar_init(self, self.status)
 
         def compose(self) -> ComposeResult:
@@ -2066,11 +2056,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 # 코어가 모르는 메시지(t)는 기능에 위임한다(ncd 의 nc_list 등).
                 clientfeatures.handle_message(self, msg)
 
-        # Claude Code 상태 메서드(_update_claude)·REC 정보(show_capture_info)는
-        # `clientfeatures.FeatureAppMixin` 의 메서드다(pytmux-811 S12). REC 탭은
-        # `clientfeatures.status_tabs` 가 기여한다.
+        # Claude Code 상태 메서드(_update_claude)는 `clientfeatures.FeatureAppMixin` 의
+        # 메서드다(pytmux-811 S12).
         def show_status_tabs(self, initial=0):
-            # 통합 상태 팝업(서버 탭 등)을 연다. REC 탭은 플러그인이 기여한다(있으면).
+            # 통합 상태 팝업(서버 탭)을 연다.
             self._status_tab_initial = initial
             self.request_tree(purpose="status_tabs")
 
@@ -2254,9 +2243,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
         # (모듈 레벨, §5.4)으로 분리. ----
 
         # ---- choose-tree ----
-        # 코어 _open_status_tabs(통합 REC/서버 탭)는 client_status_tabs 훅으로 플러그인
-        # 탭을 받아 끼운다(현재 기여 플러그인 없음 — 구 '토큰 사용량' 탭은 2026-06-12
-        # token-log 팝업으로 통합·제거). (인패널 /usage 자동 팝업은 2026-06-17 제거 —
+        # 코어 _open_status_tabs 는 서버 탭 하나를 연다(구 '토큰 사용량' 탭은 2026-06-12
+        # token-log 팝업으로 통합·제거, REC 탭은 pytmux-930 에서 은퇴). (인패널 /usage 자동 팝업은 2026-06-17 제거 —
         # §3.9. 수동 usage-panel 명령도 pytmux-884 에서 은퇴했다.)
         # ---- 선택 팝업(request_tree·_open_status_tabs·_open_choose_tree·
         # save_layout_prompt·request_layouts·_open_choose_layout)은

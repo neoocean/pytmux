@@ -411,9 +411,7 @@
     "set_buffer": [
       "text"
     ],
-    "set_capture": [
-      "value"
-    ],
+    "set_capture": [],
     "set_claude_auto_redraw": [
       "value"
     ],

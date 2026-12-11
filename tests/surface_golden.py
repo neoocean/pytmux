@@ -198,6 +198,28 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "status:claude_tokens",
     "status:token_debug",
     "status:xc_totals",
+    # pytmux-930 — 출력 캡처(REC)·replay 은퇴(토큰 묶음과는 별개의 결정이지만 같은 장치를 쓴다).
+    #   `capture-output`·`capture-toggle` 은 `cmdmap.RETIRED` 가 안내(`ccmsg.retired_rec`)로 답하고,
+    #   옵션 `capture` 는 읽고 버리며, 상태 칸 셋(`capture`·`capture_path`·`capture_size`)은 더 안
+    #   나간다(옛 상류의 것은 serverremote 가 버린다: test_rec_retired).
+    "action:capture-output->set_capture",
+    "action:capture-toggle->set_capture",
+    "command:capture-output",
+    "command-cat:capture-output=모니터",
+    "completion:capture-output",
+    "noarg:capture-output",
+    "option:capture-output",
+    "option-choice:capture-output=",
+    "option-choice:capture-output=on",
+    "option-choice:capture-output=off",
+    "command:capture-toggle",
+    "command-cat:capture-toggle=모니터",
+    "completion:capture-toggle",
+    "noarg:capture-toggle",
+    "plugin-opts:capture",
+    "status:capture",
+    "status:capture_path",
+    "status:capture_size",
 })
 
 

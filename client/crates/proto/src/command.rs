@@ -472,9 +472,8 @@ pub enum Command {
     /// `debug_stats`(disposition `HANDLED` — 요청 클라에게만 온다). `debug-stats` 판이
     /// 열릴 때 한 번 보내고, 판은 회신이 올 때까지 「서버가 아직 답하지 않았다」로 있는다.
     DebugStats,
-    /// 출력 캡처(REC) 토글(`set_capture` — rec 서버 기능 소유). 값을 안 실으면
-    /// 반전이다(파이썬 `[c]` 와 같다). 기능이 없으면 서버가 조용히 무시한다.
-    SetCapture,
+    // (출력 캡처(REC) 토글 `SetCapture`(`set_capture`)는 pytmux-930 에서 REC 와 함께 걷었다 — 옛
+    //  GUI 가 보내면 서버가 은퇴 안내로 답한다.)
 }
 
 /// 값 없이 토글하는 서버 옵션들.
@@ -646,7 +645,6 @@ impl Command {
             Command::SearchAll { .. } => "search_all",
             Command::SearchGoto { .. } => "search_goto",
             Command::DebugStats => "debug_stats",
-            Command::SetCapture => "set_capture",
         }
     }
 
@@ -812,7 +810,6 @@ impl Command {
             Command::JumpPrompt { direction } => json!({ "direction": direction }),
             // 인자를 안 싣는 것이 곧 토글이다(서버가 지금 값을 갖고 있다).
             Command::SetPromptClear => json!({}),
-            Command::SetCapture => json!({}),
             Command::Search { query, down, range } => {
                 let direction = if *down { "down" } else { "up" };
                 let mut args = json!({ "direction": direction });
@@ -1048,7 +1045,6 @@ impl Command {
             Command::JumpPrompt { direction: "up" },
             Command::SetPromptClear,
             Command::Search { query: None, down: false, range: None },
-            Command::SetCapture,
             Command::SearchAll { query: "에러".into() },
             Command::SearchGoto {
                 wid: Some(7),
@@ -1649,7 +1645,8 @@ mod tests {
             Command::JumpPrompt { .. } => 60,
             Command::SetPromptClear => 62,
             Command::Search { .. } => 63,
-            Command::SetCapture => 64,
+            // 64 는 pytmux-930 이 걷은 `SetCapture` 의 자리였다 — 맨 끝(89)을 옮겼다.
+            Command::PromptEditOp { .. } => 64,
             Command::SearchAll { .. } => 71,
             Command::SearchGoto { .. } => 72,
             // 61 은 pytmux-526 이 걷은 `SetAutoresume` 의 자리였다 — 맨 끝(73)을 옮겼다.
@@ -1673,12 +1670,11 @@ mod tests {
             // 37 은 pytmux-802 가 걷은 `SetPluginEnabled` 의 자리였다 — 맨 끝(86)을 옮겼다.
             Command::SetHistoryLimit { .. } => 37,
             Command::ImeFix { .. } => 88,
-            Command::PromptEditOp { .. } => 89,
         }
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 90;
+    const VARIANT_COUNT: usize = 89;
 
     #[test]
     fn claude_exact_carries_text_and_expect_only_when_writing() {

@@ -1,8 +1,6 @@
 {
   "advertised": [
     "calendar-mode",
-    "capture-output",
-    "capture-toggle",
     "claude-auto-redraw",
     "claude-auto-yes",
     "claude-detail",
@@ -40,8 +38,6 @@
     "turns"
   ],
   "server_runnable": [
-    "capture-output",
-    "capture-toggle",
     "claude-auto-redraw",
     "claude-auto-yes",
     "claude-usage",
@@ -53,8 +49,6 @@
   ],
   "stateful": [
     "calendar-mode",
-    "capture-output",
-    "capture-toggle",
     "claude-auto-redraw",
     "claude-auto-yes",
     "claude-usage",
@@ -75,6 +69,8 @@
     "auto-retry",
     "auto-token",
     "auto-token-on-exit",
+    "capture-output",
+    "capture-toggle",
     "claude-model",
     "claude-settings",
     "claude-statusline-bridge",
@@ -92,6 +88,8 @@
     "limits",
     "model",
     "model-config",
+    "record",
+    "replay",
     "retry",
     "token-account",
     "token-debug",

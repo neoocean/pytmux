@@ -1,7 +1,7 @@
 """세션/윈도우/탭/패널 트리 조작 서버 로직 믹스인 — 분할·종료·이동·swap/rotate·
 break/join·줌·이름변경·레이아웃 프리셋·popup·동기화·제목/border-status. `server.Server`
 가 상속한다(§10 LLM 친화 리팩토링). 동작 불변 — self.* 상태와 Server 의 다른 메서드
-(_send_full·_broadcast_session·save_layout·_close_capfile 등)를 그대로 참조한다."""
+(_send_full·_broadcast_session·save_layout 등)를 그대로 참조한다."""
 from __future__ import annotations
 
 import asyncio
@@ -1026,7 +1026,7 @@ class ServerTreeMixin:
     def _destroy_pane_proc(self, pane: Pane):
         """패널의 PTY/자식 프로세스를 정리한다(트리 조작 없음)."""
         self._stop_pane_feed(pane)      # 진행 중 드레인 취소
-        self._close_capfile(pane.id)
+        # (REC 캡처 파일 핸들을 닫던 `_close_capfile` 은 pytmux-930 에서 출력 캡처와 함께 걷었다.)
         if pane.pty is not None:
             if self._close_local_pty(pane.pty, terminate=True):
                 pane.pty = None

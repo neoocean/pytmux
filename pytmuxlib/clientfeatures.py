@@ -36,7 +36,7 @@ import** 다 — 최상단에서 읽으면 `client` ↔ `clientfeatures` 순환�
 """
 from __future__ import annotations
 
-from . import ime, mdir, ncd, p4changes, rec
+from . import ime, mdir, ncd, p4changes
 from . import claude as _claude
 from .claude import namesync, prompthistory, resume
 from .overlays import calendar as _calendar
@@ -58,7 +58,7 @@ CAPS = ("blocks",)
 #: `init_state` 의 차례 — 종전 `attach_client` 순회 차례(`FEATURE_PACKAGES` 에서 진입점 없는
 #: `claude.exitbang` 을 뺀 것). 차례 오라클이 `FEATURE_PACKAGES` 와 대조한다.
 INIT_ORDER = (_blocks_pkg, _calendar, _claude, namesync, prompthistory, resume,
-              clock, ime, mdir, ncd, p4changes, rec)
+              clock, ime, mdir, ncd, p4changes)
 
 
 def caps():
@@ -88,8 +88,7 @@ def handle_command(app, c, args):
     for fn in (b.handle_command, _calendar.handle_command, _claude.handle_command,
                namesync.handle_command, prompthistory.handle_command, resume.handle_command,
                clock.handle_command, ime.handle_command,
-               mdir.handle_command, ncd.handle_command, p4changes.handle_command,
-               rec.handle_command):
+               mdir.handle_command, ncd.handle_command, p4changes.handle_command):
         if fn(app, c, args):
             return True
     return False
@@ -222,23 +221,18 @@ def status(app, msg):
 def statusbar_init(app, status):
     """하단 상태줄 위젯 생성 직후 — 기능 속성을 기본값으로 세운다."""
     _claude.client_statusbar_init(app, status)
-    rec.client_statusbar_init(app, status)
 
 
 def statusbar_update(app, status, msg):
     """status 메시지의 기능 필드를 상태줄 위젯에 흡수한다."""
     _claude.client_statusbar_update(app, status, msg)
-    rec.client_statusbar_update(app, status, msg)
 
 
 def statusbar_badges(app, status, segs, w, w0=0):
     """시스템 배지 영역(SYNC/AR 직후)에 기능 배지를 잇는다 — 새 누적 폭을 돌려준다
-    (반환 None 이면 직전 폭을 지킨다)."""
-    for fn in (_blocks().client_statusbar_badges, rec.client_statusbar_badges):
-        r = fn(app, status, segs, w, w0)
-        if r is not None:
-            w0 = r
-    return w0
+    (반환 None 이면 직전 폭을 지킨다). (REC 배지는 pytmux-930 에서 걷었다 — 지금은 blocks 뿐이다.)"""
+    r = _blocks().client_statusbar_badges(app, status, segs, w, w0)
+    return w0 if r is None else r
 
 
 def statusbar(app, status, segs, w, w0=0):
@@ -247,9 +241,8 @@ def statusbar(app, status, segs, w, w0=0):
     return w0 if r is None else r
 
 
-def status_tabs(app, tree):
-    """통합 상태 팝업에 기능이 기여하는 탭(REC)."""
-    return list(rec.client_status_tabs(app, tree) or [])
+# (`status_tabs` — 통합 상태 팝업에 기능이 기여하던 탭 — 의 유일한 기여자가 REC 탭이었다. pytmux-930
+#  에서 출력 캡처와 함께 걷어, 그 팝업은 서버 탭 하나다.)
 
 
 def tab_glyph(app, tab):
@@ -406,6 +399,4 @@ class FeatureAppMixin:
     def request_p4_describe(self, change):
         p4changes.request_p4_describe(self, change)
 
-    # ---- REC ----
-    def show_capture_info(self, path=None, size=None):
-        rec.show_capture_info(self, path, size)
+    # (REC 정보 판 `show_capture_info` 는 pytmux-930 에서 출력 캡처와 함께 걷었다.)

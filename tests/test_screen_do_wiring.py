@@ -600,7 +600,7 @@ def _package_dirs():
     기능 패키지는 `plugins/` 밖으로 이사했고(pytmux-805 S06) 옛 `plugins/` 레지스트리는
     S13b(pytmux-812)에서 지워졌다. 디렉터리만 훑으면 모집단이 조용히 줄므로 목록은 정본에서
     **소스로 읽는다**(`harness`·`features` 를 import 하지 않는다 — 위 ⛔). 이름은 모듈 경로의
-    마지막 마디다(`pytmuxlib.rec` → `rec`)."""
+    마지막 마디다(`pytmuxlib.mdir` → `mdir`)."""
     with open(FEATURES_PY, encoding="utf-8") as fp:
         tree = ast.parse(fp.read())
     mods = None
@@ -732,7 +732,7 @@ def test_the_survey_is_not_vacuous():
 #
 # 상태줄 표식(`plugin_badges`)도 `do` 를 싣는다 — 이쪽은 화면 안 키가 아니라 **누르면 돌
 # 명령 이름**이다. 네이티브 클라는 그 이름을 `:` 줄과 같은 해석기(`base::hooks::resolve`)에
-# 먼저 넣어 **자기 명령**이면 거기서 돌리고(REC 의 `status` = 정보 팝업), 아니면
+# 먼저 넣어 **자기 명령**이면 거기서 돌리고(종전 REC 의 `status` = 정보 팝업 · pytmux-930 에서 은퇴), 아니면
 # `plugin_open` 으로 서버에 화면을 묻는다(종전 claude-code 의 `model`·`usage-panel` —
 # pytmux-884 에서 은퇴해 지금 Claude 배지는 GUI 명령 `claude-usage` = 사용량 다시 부르기다).
 # 어느 쪽에도 받는 자리가 없으면 «눌리는 것처럼 보이는데 아무 일도 안 나는» 칸이다.
@@ -833,27 +833,15 @@ def test_every_clickable_badge_names_something_that_takes_it():
                 dead.append(f"{where} — {pkg} 의 배지 do {do!r} 를 받는 자리가 없다")
     assert not unread, "글자로 못 읽은 배지 do:\n  " + "\n  ".join(unread)
     assert not dead, "죽은 배지:\n  " + "\n  ".join(dead)
-    # 공허 통과가 아니다 — 지금 실리는 두 이름을 실제로 셌다.
+    # 공허 통과가 아니다 — 지금 실리는 이름을 실제로 셌다.
     # 사용량·컨텍스트 배지 = 사용량 다시 부르기(정본 `refresh_claude_usage` · pytmux-884 §13 Q2).
-    # (종전 `usage-panel`·`claude-token-log` 는 그 화면과 함께 은퇴했다.)
-    assert {"status", "claude-usage"} <= seen, seen
+    # (종전 `usage-panel`·`claude-token-log` 는 그 화면과 함께, REC 배지의 `status` 는 pytmux-930
+    #  에서 출력 캡처와 함께 은퇴했다.)
+    assert {"claude-usage"} <= seen, seen
     assert not seen & {"usage-panel", "claude-token-log", "model"}, seen
 
 
-def test_the_rec_badge_opens_the_status_panel_in_the_native_client():
-    """REC 배지는 정본처럼 **상태 팝업**을 연다 — 이름이 GUI 의 `ShowInfoTabs` 로 풀린다.
-
-    정본: REC 클릭 → `show_capture_info` → `_status_tab_initial = 0`(캡처 탭). GUI 는
-    `status` → `ShowInfoTabs` 가 탭 0 에서 열고, 캡처 칸이 있으면 REC 탭이 0번이다
-    (`proto::info::rec_tab`). 화면 쪽은 `session_view_tests.rs`
-    `clicking_the_rec_badge_opens_the_info_panel_on_the_capture_tab` 이 잰다."""
-    if not os.path.exists(KEYMAP_RS):
-        from run import skip
-        skip("client/ 가 없는 트리(python-tui 미러) — GUI 명령표를 못 읽는다")
-        return
-    rec = _packages().get("rec")
-    assert rec, "rec 꾸러미가 안 잡혔다"
-    dos = {do for do, _w in _badge_dos(rec)}
-    assert dos == {"status"}, f"REC 배지가 싣는 do 가 다르다: {dos}"
-    assert _gui_commands().get("status") == "Action::ShowInfoTabs", \
-        "GUI 의 `status` 가 상태 팝업이 아니다 — REC 를 누르면 엉뚱한 것이 열린다"
+# (`test_the_rec_badge_opens_the_status_panel_in_the_native_client` — REC 배지 → GUI `status` — 는
+#  pytmux-930 에서 REC 배지와 함께 걷었다. 아래는 그 꾸러미가 기능 목록에 돌아오지 않았는지만 잰다.)
+def test_the_retired_rec_package_is_not_a_feature():
+    assert "rec" not in _packages(), "은퇴한 rec 꾸러미(pytmux-930)가 기능 목록에 돌아왔다"

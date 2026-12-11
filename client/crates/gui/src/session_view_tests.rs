@@ -4354,7 +4354,7 @@ fn the_bottom_edge_takes_the_focus_to_the_badges_and_enter_runs_one() {
     view.state.note_notice(String::from("무언가 알림"));
     view.handle_key(Key::Escape, Mods::NONE);
     view.handle_key(Key::Down, Mods::NONE);
-    // ★ 2026-11-13(pytmux-604): 하단 동선이 정본 `_status_buttons` 차례가 됐다 — Claude·REC
+    // ★ 2026-11-13(pytmux-604): 하단 동선이 정본 `_status_buttons` 차례가 됐다 — Claude
     //   배지가 없으면 **알림이 첫 칸**이고 그 뒤가 우측 구간의 서버·시계·달력이다.
     view.handle_key(Key::Enter, Mods::NONE);
     assert_eq!(
@@ -12498,7 +12498,7 @@ fn status_with_plugin_badges() -> ServerMessage {
     serde_json::from_value(serde_json::json!({
         "t": "status",
         "plugin_badges": [
-            {"name": "rec", "text": " REC ", "theme": {"b": "error"}},
+            {"name": "claude-code", "kind": "warn", "text": "⚠ 1:23", "theme": {"b": "error"}},
             {"name": "claude-code", "kind": "pending", "text": "판",
              "theme": {"b": "secondary"}, "do": "claude-detail"}
         ]
@@ -12567,8 +12567,7 @@ fn clicking_the_usage_badge_refreshes_usage_instead_of_opening_a_screen() {
 
 #[test]
 fn a_badge_without_a_screen_is_not_a_button() {
-    // ⚠ `do` 가 없는 표식(경고 등 — 이 자료의 REC 는 `do` 를 뺀 합성값이다. 실제 rec 은
-    //   pytmux-589 부터 `do: "status"` 를 싣는다)을 눌러도 아무 일이 없어야 한다 — 눌리는
+    // ⚠ `do` 가 없는 표식(경고 등)을 눌러도 아무 일이 없어야 한다 — 눌리는
     //   것처럼 보이고 아무 일도 안 나는 칸을 안 만드는 것이 이 규약의 절반이다.
     let (mut view, tx, sent) = harness();
     for msg in [layout_one_pane(), status_with_plugin_badges()] {
@@ -12609,17 +12608,15 @@ fn a_stale_badge_index_does_nothing_instead_of_opening_the_wrong_thing() {
 }
 
 #[test]
-fn clicking_the_rec_badge_opens_the_info_panel_on_the_capture_tab() {
-    // ★ pytmux-589 — 정본은 REC 를 누르면 통합 상태 팝업을 **캡처 탭**(0번)으로 연다
-    //   (`rec/clientside.py` `show_capture_info` · `_status_tab_initial = 0`). 서버 rec 이
-    //   싣는 `do` 는 `status` 이고, 그 이름은 우리 명령이라 **서버에 묻지 않고** 여기서 돈다.
-    //   배지 자료는 서버가 실제로 내는 모양 그대로다(`rec.plugin_badges` + 레지스트리 `name`).
+fn a_badge_naming_a_client_command_runs_it_here_without_asking_the_server() {
+    // ★ pytmux-589 — 표식의 `do` 가 **이 클라의 명령**이면 `:` 줄과 같은 해석기로 여기서
+    //   돈다(서버에 화면을 묻지 않는다). 그 길을 처음 낸 REC 배지(`do: "status"`)는
+    //   pytmux-930 에서 은퇴했지만 길은 남는다 — 여기서는 경고 갈래에 그 이름을 실어 잰다.
     let status: ServerMessage = serde_json::from_value(serde_json::json!({
         "t": "status",
-        "capture": true, "capture_path": "/tmp/rec/pane-1.log", "capture_size": 2048,
         "plugin_badges": [
-            {"name": "rec", "kind": "rec", "text": " REC ",
-             "style": {"bo": 1, "f": "white"}, "theme": {"b": "error"}, "do": "status"}
+            {"name": "claude-code", "kind": "warn", "text": "⚠",
+             "theme": {"b": "error"}, "do": "status"}
         ]
     }))
     .unwrap();
@@ -12630,26 +12627,9 @@ fn clicking_the_rec_badge_opens_the_info_panel_on_the_capture_tab() {
     view.pump_headless();
     view.config.mouse = true;
     assert_eq!(view.state.plugin_badges().len(), 1, "표식이 안 들어왔다(전제 실패)");
-    assert!(
-        view.chrome_click(base::chrome::ClickTarget::ServerMark(0)),
-        "REC 를 눌렀는데 아무 일도 없다 — 제보 그대로다"
-    );
+    assert!(view.chrome_click(base::chrome::ClickTarget::ServerMark(0)), "표식을 눌렀는데 아무 일도 없다");
     view.pump_headless();
     assert_eq!(view.screens.top(), Some(Screen::InfoTabs), "정보 판이 안 열렸다");
-    // 펴진 탭이 **캡처 탭**인가 — 차례 번호가 아니라 그 탭의 제목과 동작으로 잰다.
-    let tabs = proto::info::tabs(&view.state, "", 0.0);
-    let picked = view.screens.info_tab();
-    assert_eq!(
-        tabs.get(picked).map(|(title, _)| *title),
-        Some(base::i18n::t("출력 캡처(REC)")),
-        "캡처 탭이 아닌 자리에서 열렸다: {picked} / {:?}",
-        tabs.iter().map(|(t, _)| *t).collect::<Vec<_>>()
-    );
-    assert!(
-        proto::info::tab_actions(&view.state, picked).iter().any(|a| a.key == 'c'),
-        "펴진 탭에 캡처 토글이 없다 — 캡처 탭이 아니다"
-    );
-    // 서버 화면을 묻지 않았다 — 그 이름의 화면은 서버에 없다(물으면 «화면 없음» 알림이 뜬다).
     assert!(
         !sent
             .lock()
@@ -12658,6 +12638,41 @@ fn clicking_the_rec_badge_opens_the_info_panel_on_the_capture_tab() {
             .any(|o| matches!(o, Outgoing::Command(Command::PluginOpen { .. }))),
         "클라 판인데 서버에 화면을 물었다"
     );
+}
+
+#[test]
+fn an_old_servers_rec_badge_is_neither_drawn_nor_clickable() {
+    // pytmux-930 — 출력 캡처(REC)는 은퇴했다. 옛 서버가 실제로 내던 모양 그대로(`rec.plugin_badges`
+    // + 레지스트리 `name` + `capture*` 칸)를 실어 보내도 칩이 안 서고, 누를 자리도 정보 판 탭도 없다.
+    let status: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "status",
+        "capture": true, "capture_path": "/tmp/rec/pane-1.log", "capture_size": 2048,
+        "plugin_badges": [
+            {"name": "rec", "kind": "rec", "text": " REC ",
+             "style": {"bo": 1, "f": "white"}, "theme": {"b": "error"}, "do": "status", "nav": true}
+        ]
+    }))
+    .unwrap();
+    let (mut view, tx, sent) = harness();
+    for msg in [layout_one_pane(), status] {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    view.config.mouse = true;
+    assert!(view.state.plugin_badges().is_empty(), "옛 서버의 REC 배지를 받았다");
+    assert!(
+        !view.chrome_click(base::chrome::ClickTarget::ServerMark(0)),
+        "없어야 할 REC 자리가 눌렸다"
+    );
+    assert!(
+        !view.nav_badges().iter().any(|b| matches!(b, base::Badge::ServerMark(_))),
+        "esc 하단 동선에 REC 정거장이 남았다: {:?}",
+        view.nav_badges()
+    );
+    let tabs = proto::info::tabs(&view.state, "", 0.0);
+    assert!(tabs.iter().all(|(t, _)| !t.contains("REC")), "정보 판에 REC 탭이 섰다");
+    view.pump_headless();
+    assert!(sent.lock().unwrap().iter().all(|o| !matches!(o, Outgoing::Command(Command::PluginOpen { .. }))));
 }
 
 #[test]
@@ -12822,8 +12837,8 @@ fn the_status_lines_are_pinned_to_the_cell_grid() {
 // 제보의 표가 다섯 줄로 갈랐다: 닫기 없음 · 동작 막대 없음 · `[c]`/`[o]` 가 고를 수 없음 ·
 // 꼬리줄이 `↑↓ 스크롤` 이라고 말함 · 아래가 통째로 빔. 아래는 그 다섯을 각각 잰다.
 
-/// REC 플러그인이 도는 상태(= status 에 `capture` 칸이 온다). 그때만 REC 탭과
-/// `[c]`/`[o]` 동작이 선다(정본 delete-to-disable 동형).
+/// **옛** 서버가 REC 를 돌리며 싣던 status(`capture*` 칸). pytmux-930 에서 REC 가 은퇴해 이
+/// 칸은 무시된다 — 판이 그것 때문에 탭·동작 줄을 세우지 않는지를 함께 잰다.
 fn rec_running() -> ServerMessage {
     serde_json::from_value(serde_json::json!({
         "t": "status", "windows": [],
@@ -12832,7 +12847,7 @@ fn rec_running() -> ServerMessage {
     .unwrap()
 }
 
-/// Status 판을 REC 탭으로 펴 놓은 뷰와, 그 뷰가 **서버로 보낸 것**.
+/// Status 판을 첫 탭으로 펴 놓은 뷰와, 그 뷰가 **서버로 보낸 것**.
 fn view_with_status_panel() -> (SessionView, Sent) {
     let (mut view, tx, sent) = harness();
     for msg in [layout_tall_pane(), rec_running()] {
@@ -12865,9 +12880,10 @@ fn the_status_panel_has_a_close_button_and_a_close_bar() {
     //    그래서 재는 것은 **자리**다: `[x]` 는 탭줄 오른쪽 끝, 「닫기」는 제 줄 하나.
     let (view, _sent) = view_with_status_panel();
     let lines = status_panel_lines(&view);
+    let tabs = proto::info::tabs(&view.state, view.link.socket(), 0.0);
     let tabbar = lines
         .iter()
-        .find(|l| l.contains("출력 캡처(REC)"))
+        .find(|l| tabs.iter().all(|(title, _)| l.contains(title)))
         .unwrap_or_else(|| panic!("탭줄을 못 찾았다:\n{}", lines.join("\n")));
     assert!(
         tabbar.contains("[x]"),
@@ -12880,9 +12896,10 @@ fn the_status_panel_has_a_close_button_and_a_close_bar() {
     let close_bar = lines.iter().position(|l| l.trim() == "닫기");
     let bar = close_bar.unwrap_or_else(|| panic!("바닥 닫기 막대가 없다:\n{}", lines.join("\n")));
     // 막대는 **본문 아래**다(정본은 목록 다음 줄에 둔다) — 위로 올라가면 목록을 자른다.
+    let last_line = tabs[view.screens.info_tab()].1.last().expect("본문이 없다").trim().to_owned();
     let last_body = lines
         .iter()
-        .rposition(|l| l.trim() == "" || l.contains("탭 매핑"))
+        .rposition(|l| l.trim() == "" || l.contains(&last_line))
         .expect("본문이 없다");
     assert!(bar > last_body, "닫기 막대가 본문 위에 있다: {bar} <= {last_body}");
 }
@@ -12903,40 +12920,27 @@ fn the_close_button_actually_closes_by_key_and_by_click() {
 }
 
 #[test]
-fn the_rec_actions_are_rows_you_can_pick_not_a_dim_line() {
-    // ⑶ 정본에서 `[c]`/`[o]` 는 **고를 수 있는 항목**(`▸ …`)이고, 우리 쪽은 `proto` 가
-    //    얹어 준 흐린 글자 한 줄이었다 — 키를 직접 치는 수밖에 없었다.
+fn an_old_servers_capture_fields_put_no_rec_rows_in_the_status_panel() {
+    // pytmux-930 — 종전 REC 탭의 `[c]` 캡처 토글 · `[o]` 기록 폴더 열기는 은퇴했다. 옛 서버가
+    // `capture*` 칸을 실어 보내도 판에 그 동작 줄이 안 서고, 그 핫키를 쳐도 서버에 아무것도 안 간다.
     let (mut view, sent) = view_with_status_panel();
     let panel = view
         .render_screen_panel(base::screens::Screen::InfoTabs)
         .debug_text_content()
         .expect("Status 판에 글자가 없다");
-    assert!(panel.contains("▸ [c] 캡처 켜기/끄기"), "동작이 항목으로 안 섰다:\n{panel}");
-    assert!(panel.contains("▸ [o] 기록 폴더 열기"), "동작이 항목으로 안 섰다:\n{panel}");
-    // ⛔ 그리고 그 둘이 **줄로도 남아 있으면** 같은 말이 두 번 뜬다(`proto` 가 얹던 줄).
+    for gone in ["[c]", "[o]", "REC", "캡처"] {
+        assert!(!panel.contains(gone), "은퇴한 REC 의 {gone:?} 가 판에 남았다:\n{panel}");
+    }
+    assert_eq!(view.screens.info_row(), 0, "동작 줄이 없는데 커서가 첫 줄에서 시작하지 않는다");
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    view.handle_key(Key::Char('c'), Mods::NONE);
+    view.handle_key(Key::Char('o'), Mods::NONE);
+    view.pump_headless();
+    let out: Vec<serde_json::Value> = sent.lock().unwrap().iter().map(|o| o.to_frame()).collect();
     assert!(
-        !panel.contains("[c] 캡처 켜기/끄기 · [o] 기록 폴더 열기"),
-        "옛 안내 줄이 아직 남아 있다 — 같은 말이 두 번 뜬다:\n{panel}"
-    );
-    // 커서는 **첫 내용 줄**에서 시작한다(정본 `lv.index = len(acts)`) — 판을 열자마자
-    // 동작 단추가 골라져 있으면 `Enter` 한 번이 캡처를 토글한다.
-    assert_eq!(view.screens.info_row(), 2, "커서가 동작 단추 위에서 시작한다");
-    // ↑ 두 번이면 첫 동작 줄, 거기서 Enter 면 **캡처 토글이 나가고 판은 그대로**다.
-    view.handle_key(Key::Up, Mods::NONE);
-    view.handle_key(Key::Up, Mods::NONE);
-    assert_eq!(view.screens.info_row(), 0);
-    view.handle_key(Key::Enter, Mods::NONE);
-    assert_eq!(
-        view.screens.top(),
-        Some(base::screens::Screen::InfoTabs),
-        "동작을 골랐는데 판이 닫혔다 — 결과를 볼 곳이 없다"
-    );
-    view.pump_headless();   // 큐를 실제로 흘린다 — 안 흘리면 아래 단언이 공허하다
-    let out = sent.lock().unwrap().clone();
-    assert!(
-        out.iter()
-            .any(|o| matches!(o, Outgoing::Command(Command::SetCapture))),
-        "동작 줄에서 Enter 를 눌렀는데 캡처 토글이 안 나갔다: {out:?}"
+        !out.iter().any(|f| f["action"] == "set_capture"),
+        "은퇴한 캡처 토글이 나갔다: {out:?}"
     );
 }
 
@@ -12990,8 +12994,8 @@ fn layout_tall_pane() -> ServerMessage {
 /// 좁혀도 남의 면을 안 센다(다른 색이었다면 `fills_covering` 처럼 자리로 좁혀야 한다).
 fn info_tabs_panel_height(tab: usize) -> f32 {
     painted_scene_setup(
-        // REC 플러그인까지 켠다 — 그래야 **동작 줄이 있는 탭과 없는 탭**을 함께 잰다
-        // (pytmux-373 ⑶ 이 그 줄들을 더했다 · 그것도 판 높이를 타면 안 된다).
+        // 옛 서버의 `capture*` 칸까지 싣는다 — 종전에는 그것이 동작 줄이 있는 REC 탭을
+        // 세웠다(pytmux-373 ⑶). REC 은퇴(pytmux-930) 뒤에는 그 칸이 판을 안 바꿔야 한다.
         vec![layout_tall_pane(), rec_running()],
         &[],
         move |view| {
@@ -17487,6 +17491,7 @@ fn nav_fixture(view_tx: &std::sync::mpsc::Sender<LinkEvent>) {
             {"name": "claude-code", "kind": "usage", "text": "12%/5h 사용",
              "theme": {"b": "secondary"}, "do": "claude-usage", "nav": true},
             {"name": "claude-code", "kind": "warn", "text": "⚠ 1:23", "theme": {"b": "error"}},
+            // 옛 서버의 REC 정거장 — pytmux-930 에서 은퇴해 받지 않는다(동선에 안 선다).
             {"name": "rec", "kind": "rec", "text": " REC ", "theme": {"b": "error"},
              "do": "status", "nav": true}
         ]
@@ -17506,19 +17511,20 @@ fn nav_fixture(view_tx: &std::sync::mpsc::Sender<LinkEvent>) {
 
 #[test]
 fn the_bottom_chrome_walks_the_canon_buttons_in_the_canon_order() {
-    // 정본 차례: usage · rec · notices · host · clock · date · perm. 경고 배지는 정본 동선에
+    // 정본 차례: usage · notices · host · clock · date · perm. 경고 배지는 정본 동선에
     // 없다(`nav` 가 없다). 모델 배지도 pytmux-884 에서 빠졌다(누르는 자리가 아니다 · §13 Q3).
+    // rec 정거장은 pytmux-930 에서 빠졌다 — 옛 서버가 실어 보내도 안 선다.
     // 서버·시계·달력은 우측 구간에 **그려져 있을 때** 든다.
     let (mut view, tx, _sent) = harness();
     nav_fixture(&tx);
     view.pump_headless();
     view.config.status_right = "#h %H:%M %Y-%m-%d".to_owned();
-    // 알림이 하나 있으면 `알림` 도 정본 자리(rec 뒤 · host 앞)에 선다.
+    // 알림이 하나 있으면 `알림` 도 정본 자리(usage 뒤 · host 앞)에 선다.
     view.state.note_notice(String::from("무언가 알림"));
     let nav = view.nav_badges();
     assert_eq!(
         nav,
-        vec![base::Badge::ServerMark(1), base::Badge::ServerMark(3),
+        vec![base::Badge::ServerMark(1),
              base::Badge::Notices, base::Badge::Host, base::Badge::Clock,
              base::Badge::Calendar, base::Badge::Perm],
         "하단 동선이 정본 `_status_buttons` 와 다르다"
@@ -17527,7 +17533,7 @@ fn the_bottom_chrome_walks_the_canon_buttons_in_the_canon_order() {
     view.config.status_right = "plain".to_owned();
     assert_eq!(
         view.nav_badges(),
-        vec![base::Badge::ServerMark(1), base::Badge::ServerMark(3),
+        vec![base::Badge::ServerMark(1),
              base::Badge::Notices, base::Badge::Perm]
     );
 }

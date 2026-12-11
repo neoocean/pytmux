@@ -144,7 +144,7 @@ def test_the_server_never_bare_creates_a_task():
     #   있었다. 이제 **누구의** `create_task` 든 값이 안 쓰이면 문다.
     #   기능 패키지는 `plugins/` 밖으로도 이사했으니(pytmux-805 S06) 목록은 정본
     #   `features.FEATURE_PACKAGES`(= `harness.FEATURE_MODULES`)에서 뽑는다 — 디렉터리 glob
-    #   으로는 이사한 패키지(rec 등)가 조용히 빠진다.
+    #   으로는 이사한 패키지(claude 등)가 조용히 빠진다. (종전 예였던 rec 는 pytmux-930 에서 은퇴.)
     from pytmuxlib import features as _features
     assert sorted(harness.FEATURE_MODULES.values()) == sorted(_features.FEATURE_PACKAGES), \
         "harness.FEATURE_MODULES 가 features.FEATURE_PACKAGES 와 어긋났다 — 모집단이 줄었다"
@@ -153,8 +153,8 @@ def test_the_server_never_bare_creates_a_task():
     feature_files = sorted(
         d / fn for d in feature_dirs for fn in ("servermixin.py", "screenspec.py")
         if (d / fn).exists())
-    assert any(p.parent.name == "rec" for p in feature_files), \
-        "이사한 패키지(rec)의 서버 파일을 못 찾았다 — 오라클이 공허하다"
+    assert any(p.parent.name == "claude" for p in feature_files), \
+        "이사한 패키지(claude)의 서버 파일을 못 찾았다 — 오라클이 공허하다"
     paths = server_files + feature_files
     for path in paths:
         tree = ast.parse(path.read_text(encoding="utf-8"))

@@ -9,7 +9,8 @@
   훅은 모듈 함수이고 코어는 `featurecalls_*` 로 직접 부른다. AST 로 잰다(import 없이).
 - **시끄러운 실패**: 목록에 적힌 기능의 import 가 깨지면(문법 오류·없는 이름) `features.import_all()`
   이 예외를 올린다. 종전 `_discover()` 는 그것을 삼켜 그 기능만 조용히 빠졌다.
-- **정적 상속**: `Server` 의 베이스에 Claude·REC 믹스인이 이름으로 서 있다. 기능 모듈에는
+- **정적 상속**: `Server` 의 베이스에 Claude 믹스인이 이름으로 서 있다(REC 믹스인은 pytmux-930 에서
+  출력 캡처와 함께 은퇴했다). 기능 모듈에는
   `server_mixin` 훅이 없다.
 - **R16**: 서버 프로세스는 `textual` 을 import 하지 않는다 — 별 프로세스에서 서버 모듈을 싣고
   `Server` 를 하나 지은 뒤 `sys.modules` 를 본다.
@@ -29,8 +30,8 @@ PKG_DIR = os.path.join(ROOT, "pytmuxlib")
 _HOOK_ORDER = [
     "blocks", "calendar", "claude-code", "claude-exit-bang", "claude-name-sync",
     "claude-prompt-history", "claude-resume", "clock",
-    "ime-indicator", "mdir", "ncd", "p4-show-submitted-changelists", "rec",
-]
+    "ime-indicator", "mdir", "ncd", "p4-show-submitted-changelists",
+]   # (`rec` 은 pytmux-930 에서 은퇴)
 
 
 def _module_level_names(path):
@@ -222,7 +223,8 @@ async def test_import_all_registers_the_feature_catalogs():
 async def test_server_mixins_are_static_bases():
     from pytmuxlib import server
     names = [c.__name__ for c in server.Server.__mro__]
-    assert names[1:3] == ["ServerClaudeMixin", "ServerRecMixin"], names[:6]
+    assert names[1] == "ServerClaudeMixin", names[:6]
+    assert "ServerRecMixin" not in names, "은퇴한 REC 믹스인(pytmux-930)이 돌아왔다"
     assert not hasattr(server, "_PLUGIN_SERVER_MIXINS")
     for m in features.import_all():
         assert not hasattr(m, "server_mixin"), m.NAME

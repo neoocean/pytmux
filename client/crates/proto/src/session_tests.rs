@@ -1645,20 +1645,20 @@ fn the_claude_badge_now_comes_from_the_plugin_not_from_us() {
 
 #[test]
 fn a_plugin_badge_arrives_as_data_and_keeps_its_semantic_colour() {
-    // 종전에는 이 자리가 통째로 비어 있었다 — REC 는 파이썬 훅으로만 그려져 우리에겐
-    // 없었다(`base::chrome` 의 "플러그인이 채우는 칸이라 우리에게는 없다"). 이제 서버가
+    // 종전에는 이 자리가 통째로 비어 있었다 — 기능 표식(그때는 REC)은 파이썬 훅으로만 그려져
+    // 우리에겐 없었다(`base::chrome` 의 "플러그인이 채우는 칸이라 우리에게는 없다"). 이제 서버가
     // 자료로 준다. 색은 **이름**으로 오고(hex 아님) 푸는 것은 이 클라의 표다.
     let mut state = SessionState::new();
     state.apply(status_with(serde_json::json!({
         "plugin_badges": [{
-            "name": "rec", "text": " REC ",
+            "name": "claude-code", "kind": "warn", "text": " ⚠ ",
             "style": {"bo": 1, "f": "white"}, "theme": {"b": "error"}
         }]
     })));
     let badges = state.plugin_badges();
     assert_eq!(badges.len(), 1, "{badges:?}");
-    assert_eq!(badges[0].name, "rec");
-    assert_eq!(badges[0].text, " REC ");
+    assert_eq!(badges[0].name, "claude-code");
+    assert_eq!(badges[0].text, " ⚠ ");
     assert_eq!(badges[0].theme.b.as_deref(), Some("error"));
     // 그 이름이 런과 **같은 표**로 풀려야 한다 — 배지만 다른 표를 두면 같은 이름이
     // 두 자리에서 다른 색이 된다.
@@ -1672,17 +1672,35 @@ fn a_plugin_badge_arrives_as_data_and_keeps_its_semantic_colour() {
 fn a_status_without_plugin_badges_means_there_are_none() {
     // ★ 이웃 필드들과 **반대 규칙**이라 못박는다. 저것들(panes_claude 등)은 델타에 안
     // 실릴 수 있어 "안 왔으면 지킨다"가 맞지만, 배지는 서버가 매 status 마다 다시 만들고
-    // **비면 키를 뺀다** — 여기서 지키면 캡처를 끈 뒤에도 REC 가 영영 남는다.
+    // **비면 키를 뺀다** — 여기서 지키면 기능을 끈 뒤에도 그 배지가 영영 남는다.
     let mut state = SessionState::new();
     state.apply(status_with(serde_json::json!({
-        "plugin_badges": [{"name": "rec", "text": " REC "}]
+        "plugin_badges": [{"name": "claude-code", "kind": "warn", "text": " ⚠ "}]
     })));
     assert_eq!(state.plugin_badges().len(), 1);
     state.apply(status_with(serde_json::json!({"zoomed": false})));
     assert!(
         state.plugin_badges().is_empty(),
-        "배지 키가 안 왔는데 옛 배지가 남았다 — 캡처를 꺼도 REC 가 사라지지 않는다"
+        "배지 키가 안 왔는데 옛 배지가 남았다 — 기능을 꺼도 배지가 사라지지 않는다"
     );
+}
+
+#[test]
+fn an_old_servers_rec_badge_and_capture_fields_are_dropped() {
+    // pytmux-930 — 출력 캡처(REC)는 은퇴했다. 옛 서버가 실제로 내던 모양(`rec` 배지 + `capture*`
+    // 칸)이 와도 배지를 받지 않고 이웃 배지는 그대로 받는다. 이름으로도 갈래로도 걸러진다.
+    let mut state = SessionState::new();
+    state.apply(status_with(serde_json::json!({
+        "capture": true, "capture_path": "/tmp/rec/pane-1.log", "capture_size": 2048,
+        "plugin_badges": [
+            {"name": "rec", "kind": "rec", "text": " REC ", "theme": {"b": "error"},
+             "do": "status", "nav": true},
+            {"name": "claude-code", "kind": "warn", "text": " ⚠ "},
+            {"name": "x", "kind": "rec", "text": " REC "}
+        ]
+    })));
+    let names: Vec<&str> = state.plugin_badges().iter().map(|b| b.text.as_str()).collect();
+    assert_eq!(names, vec![" ⚠ "], "옛 서버의 REC 배지를 받았다");
 }
 
 #[test]

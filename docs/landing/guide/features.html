@@ -9,7 +9,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
 <title>기능 — pytmux 가이드 14</title>
-<meta name="description" content="pytmux 의 곁들인 기능 전체 목록 — Claude 통합·세션 재개·프롬프트 히스토리·시계·달력·ncd·mdir·IME 배지·REC·Perforce·블록과 기능별 상세 페이지.">
+<meta name="description" content="pytmux 의 곁들인 기능 전체 목록 — Claude 통합·세션 재개·프롬프트 히스토리·시계·달력·ncd·mdir·IME 배지·Perforce·블록과 기능별 상세 페이지.">
 <link rel="stylesheet" href="../styles.css">
 <script>
   var _paq = window._paq = window._paq || [];
@@ -51,7 +51,6 @@
             <tr><td><a href="/guide/feature/calendar">calendar</a></td><td>월 달력 오버레이</td><td><code>calendar-mode</code></td></tr>
             <tr><td><a href="/guide/feature/ncd">ncd</a></td><td>디렉토리 트리(Norton Change Directory 스타일)</td><td><code>ncd</code> (<code>nc</code>)</td></tr>
             <tr><td><a href="/guide/feature/mdir">mdir</a></td><td>Mdir III 풍 파일 관리자(태그·복사/이동/삭제·정렬/필터·뷰어·압축 보기)</td><td><code>mdir</code> (<code>m</code>)</td></tr>
-            <tr><td><a href="/guide/feature/rec">rec</a></td><td>패널 원시 출력 무손실 캡처(REC)</td><td><code>capture-output</code></td></tr>
             <tr><td><a href="/guide/feature/ime-indicator">ime-indicator</a></td><td>한/영 IME 배지</td><td><code>ime-indicator</code></td></tr>
             <tr><td><a href="/guide/feature/p4changes">p4-show-submitted-changelists</a></td><td>Perforce 서브밋 CL 목록</td><td><code>p4changes</code></td></tr>
             <tr><td><a href="/guide/feature/blocks">blocks</a></td><td>셸 통합(OSC 133)으로 명령 경계·종료코드·작업 디렉토리를 받아, 블록(명령 + 그 출력)을 골라 강조하고 복사(<kbd>↑↓</kbd> 이동 · <kbd>Ctrl+C</kbd> 복사). 위로 굴리면 첫 줄에 지금 보는 출력의 명령이 <strong>스티키 바</strong>로 붙고(누르면 그 프롬프트로), <code>summary</code> 판이 블록 목록을 결과 표식과 함께 보여 줍니다. 셸 블록은 셸 통합 설정이 있어야 생깁니다</td><td><code>select-blocks</code> (ESC <kbd>b</kbd>) · <code>summary</code></td></tr>

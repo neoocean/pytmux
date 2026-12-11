@@ -20,7 +20,7 @@ import re
 import sys
 
 from harness import patched, running_server, wait_for
-from pytmuxlib import blocks, claude, ime, mdir, ncd, p4changes, rec, servercmd
+from pytmuxlib import blocks, claude, ime, mdir, ncd, p4changes, servercmd
 from pytmuxlib import featurecalls_io as fio
 from pytmuxlib.claude import exitbang, namesync, prompthistory, resume
 from pytmuxlib.model import Pane
@@ -30,20 +30,20 @@ _FEATURES = {
     "claude-exit-bang": exitbang, "claude-name-sync": namesync,
     "claude-prompt-history": prompthistory, "claude-resume": resume,
     "ime-indicator": ime, "mdir": mdir, "ncd": ncd,
-    "p4-show-submitted-changelists": p4changes, "rec": rec,
+    "p4-show-submitted-changelists": p4changes,
 }
 
 #: ★ 골든 차례표 — 종전 레지스트리가 훅마다 부르던 기능과 그 차례. 줄을 바꾸는 것은 동작을 바꾸는 것이다.
 EXPECTED = {
     "server_scan": ["claude-code", "claude-exit-bang", "claude-name-sync"],
-    "server_status": ["blocks", "claude-code", "claude-prompt-history", "ime-indicator", "rec"],
+    "server_status": ["blocks", "claude-code", "claude-prompt-history", "ime-indicator"],
     "server_pane_overview": ["claude-code"],
     "server_input_filter": ["claude-exit-bang"],
     "server_input": ["claude-code", "claude-exit-bang", "claude-prompt-history"],
     "server_paste": ["claude-code", "claude-exit-bang", "claude-prompt-history"],
-    "server_pty_output": ["rec"],
+    # (`server_pty_output` — REC 캡처 — 는 pytmux-930 에서 걷었다.)
     "server_control": ["blocks", "claude-code"],
-    "plugin_command_action": ["claude-code", "claude-prompt-history", "ime-indicator", "rec"],
+    "plugin_command_action": ["claude-code", "claude-prompt-history", "ime-indicator"],
 }
 
 
@@ -63,7 +63,7 @@ def _call(hook):
         "server_scan": (srv, None, None), "server_status": (srv, None, None, {}, True),
         "server_pane_overview": (srv, pane, {}), "server_input_filter": (srv, pane, b"x"),
         "server_input": (srv, pane, b"x"), "server_paste": (srv, pane, b"x"),
-        "server_pty_output": (srv, pane, b"x"), "server_control": (srv, None, "c", []),
+        "server_control": (srv, None, "c", []),
         "plugin_command_action": ("name", []),
     }[hook]
     return getattr(fio, hook)(*args)
@@ -140,12 +140,10 @@ async def test_return_rules():
             _feature_patched(claude, "server_status",
                            lambda s, ss, w, m, f: seen.update(cc=True)), \
             _feature_patched(ime, "server_status",
-                           lambda s, ss, w, m, f: seen.update(ime=True)), \
-            _feature_patched(rec, "server_status",
-                           lambda s, ss, w, m, f: seen.update(rec=True)):
+                           lambda s, ss, w, m, f: seen.update(ime=True)):
         marker = object()
         fio.server_status(srv, None, None, {}, True, client=marker)
-    assert seen == {"ph": marker, "cc": True, "ime": True, "rec": True}, seen
+    assert seen == {"ph": marker, "cc": True, "ime": True}, seen
 
 
 async def test_plugin_command_action_matches_the_registry_for_every_tool_name():
@@ -213,9 +211,11 @@ async def test_every_feature_command_is_a_table_row_with_the_sources_directive()
     gen, root = _gen_command_fixture()
     disp, _keys = gen._plugin_commands(root)
     # pytmux-882: 자동 재시도·종료 요약·턴 경고 셋터 셋을 걷었다 · pytmux-883: 토큰 동기화 `token_sync` ·
-    # pytmux-885: 토큰 회계 진단 로그 `set_token_debug`.
-    assert len(disp) >= 15, disp
+    # pytmux-885: 토큰 회계 진단 로그 `set_token_debug` · pytmux-930: REC 토글 `set_capture`(코어의 은퇴
+    # 안내 핸들러로 옮겼다 — 기능 줄이 아니다).
+    assert len(disp) >= 14, disp
     declared = {a: d for a, d, _c in servercmd._FEATURE_COMMANDS}
+    assert "set_capture" not in disp and "set_capture" not in declared
     assert set(disp) == set(declared), (sorted(set(disp) ^ set(declared)))
     for action, d in disp.items():
         entry = servercmd._CMD_TABLE[action]
@@ -315,9 +315,9 @@ async def test_feature_rows_answer_the_way_the_directive_said():
         assert await run("set_ime_indicator", value=False) == [("bcast",), ("full",)]
         assert srv.ime_show is False
         # send_full → full 만
-        with _feature_patched(rec, "server_command",
+        with _feature_patched(claude, "server_command",
                             lambda s, c, ss, a, m: "send_full"):
-            assert await run("set_capture", value=False) == [("full",)]
+            assert await run("set_prompt_clear", value=False) == [("full",)]
         # handled → 아무것도
         assert await run("set_prompt_clear_message", msg="x") == []
         # DYNAMIC(ph_scroll_to) — 기능이 고른 대로
@@ -366,8 +366,8 @@ async def test_plugin_cmd_reaches_feature_rows_through_the_table():
         assert await run("plugin_cmd", name="ime-indicator", args=["off"]) == \
             [("bcast",), ("full",)]
         assert srv.ime_show is False
-        with patched(fio, plugin_command_action=lambda n, a: ("set_capture", {"value": None})), \
-                _feature_patched(rec, "server_command",
+        with patched(fio, plugin_command_action=lambda n, a: ("set_prompt_clear", {"value": None})), \
+                _feature_patched(claude, "server_command",
                                lambda s, c, ss, a, m: "send_full"):
             assert await run("plugin_cmd", name="whatever") == [("full",)]
 
@@ -455,14 +455,11 @@ async def test_core_calls_the_input_status_and_output_functions():
         finally:
             pane.pty = real_pty
         log.clear()
-        with _recording(log, server_pty_output=None):
-            srv._ingest_slice(pane, b"hello")
-        assert log == ["server_pty_output"], log
-        log.clear()
         with _recording(log, server_status=None, server_pane_overview=None,
                         server_control="handled-by-feature"):
             st = srv._status_msg(sess, full=True)
-            assert "ime_show" in st and "capture" in st      # 실 기능 칸이 실린다
+            assert "ime_show" in st                          # 실 기능 칸이 실린다
+            assert "capture" not in st                       # REC 칸은 은퇴했다(pytmux-930)
             srv._pane_overview(pane)
             assert srv.handle_control("s10-unknown") == "handled-by-feature"
         assert log == ["server_status", "server_pane_overview", "server_control"], log

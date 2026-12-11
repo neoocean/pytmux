@@ -1,11 +1,13 @@
-"""replay 골든 해시 — 캡처 재생 결과 동결(로드맵 test-infra §10-3④).
+"""패널 텍스트 합성 골든 해시 — 바이트 재생 결과 동결(로드맵 test-infra §10-3④).
 
 원안은 "native≡pyte 하네스 → SHA-256 오라클"이었으나 pyte 는 M4b 에서 완전 은퇴했으므로
-(상대 기준 소멸) **절대 가드**로 재정의한다: `replay.replay()`(= Pane.feed +
-`render_pane_lines` 합성)의 텍스트 프레임을 SHA-256 으로 동결한다.
+(상대 기준 소멸) **절대 가드**로 재정의한다: `panetext.render_bytes()`(= Pane.feed +
+`render_pane_lines` 합성)의 텍스트 프레임을 SHA-256 으로 동결한다. (그 둘은 종전
+`replay` 모듈에 살았다 — pytmux-930 이 REC·replay 를 걷으며 `panetext` 로 옮겼고, 파일·골든
+이름 `replay_golden` 은 클라 생성기(`gen_wire_fixture.py`)가 같은 값을 보므로 그대로 둔다.)
 
 `test_vt_parser_equivalence` 의 골든과 **다른 층**을 덮는다는 점이 이 파일의 존재 이유다:
-저쪽은 `pane.render()` 의 (텍스트, 스타일) 행과 셀 SGR 을 해시하고, 여기는 replay 전용
+저쪽은 `pane.render()` 의 (텍스트, 스타일) 행과 셀 SGR 을 해시하고, 여기는 텍스트
 합성기 `render_pane_lines`(와이드 문자 → 2칸 + 연속셀 제거, 줄 폭 = cols)를 해시한다 —
 연속셀 처리를 한 칸만 어긋나게 해도 저쪽 골든은 그대로 통과한다(실측: 뮤테이션 M1).
 경계도 명시해 둔다: `render_pane_lines` 는 **텍스트만** 만들므로 스타일/커서 표시
@@ -15,18 +17,16 @@
 **의도적 변경 시** `PYTMUX_REGEN_GOLDEN=1 python3 tests/run.py test_replay_golden` 후
 diff 를 리뷰한다(vt_render_golden·claude_scan_golden 과 같은 관례).
 
-실 캡처(`captures/`)를 코퍼스로 쓰지 않는 이유: git 미러에 없어(gitignore, p4 전용)
-CI 에서 골든이 성립하지 않는다. 대신 git 에 있는 `tests/fixtures/claude/*.txt`(실 Claude
+실 캡처를 코퍼스로 쓰지 않는다(그 기능은 은퇴했고, 있어도 git 미러에 없어 CI 에서 골든이
+성립하지 않는다). 대신 git 에 있는 `tests/fixtures/claude/*.txt`(실 Claude
 화면 덤프)를 쓴다.
 """
-import gzip
 import hashlib
 import json
 import os
-import tempfile
 
 import harness  # noqa: F401 (경로 설정)
-from pytmuxlib import cellwidth, replay as replay_mod
+from pytmuxlib import cellwidth, panetext
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "claude")
 _GOLDEN = os.path.join(os.path.dirname(__file__), "fixtures", "replay_golden.json")
@@ -46,7 +46,7 @@ _GEOMETRIES = ((80, 24), (40, 10), (120, 30))
 
 
 def _frames(data: bytes, cols: int, rows: int) -> str:
-    return "\n".join(replay_mod.replay(data, cols, rows))
+    return "\n".join(panetext.render_bytes(data, cols, rows))
 
 
 def _digest(data: bytes, cols: int, rows: int) -> str:
@@ -119,7 +119,7 @@ async def test_replay_lines_are_exactly_cols_wide():
     try:
         for name, data in _corpus():
             for cols, rows in ((80, 24), (40, 10)):
-                lines = replay_mod.replay(data, cols, rows)
+                lines = panetext.render_bytes(data, cols, rows)
                 assert len(lines) == rows, (name, cols, rows, len(lines))
                 for i, ln in enumerate(lines):
                     # ⚠ **글자 수가 아니라 군집 수**다(pytmux-407 ⓐ) — 얹힌 조각은
@@ -133,22 +133,8 @@ async def test_replay_lines_are_exactly_cols_wide():
             cellwidth.set_ambiguous_wide(True)
 
 
-async def test_replay_is_identical_through_gzip_capture():
-    """닫힌 캡처는 `.log.gz` 로 보관한다(REC) — 재생 결과가 원본과 **같아야** 한다.
-    read_capture 의 투명 해제가 깨지면 골든이 아니라 이 왕복이 먼저 잡는다."""
-    data = _SYNTH["wide_split_by_cr"].encode() + b"\x1b[2K\r\ntail\r\n"
-    with tempfile.TemporaryDirectory() as td:
-        raw = os.path.join(td, "pane-1.log")
-        gz = raw + ".gz"
-        with open(raw, "wb") as fp:
-            fp.write(data)
-        with gzip.open(gz, "wb") as fp:
-            fp.write(data)
-        a = _frames(replay_mod.read_capture(raw), 80, 24)
-        b = _frames(replay_mod.read_capture(gz), 80, 24)
-        assert a == b, "gzip 투명 해제 결과가 원본 재생과 다르다"
-        assert "한글ABC" not in a and "漢字" in a, \
-            "CR 덮어쓰기가 재생에 반영돼야 한다(공허 통과 방지)"
+# (`test_replay_is_identical_through_gzip_capture` — 닫힌 캡처 `.log.gz` 의 투명 해제 왕복 — 는
+#  pytmux-930 에서 REC·replay 와 함께 걷었다. 캡처 파일을 읽는 길(`read_capture`)이 없다.)
 
 
 #: 이 파일 안에서만 쓰는 글자 상수(위 코퍼스 원문과 섞이지 않게).

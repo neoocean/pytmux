@@ -5337,11 +5337,11 @@ async def test_esc_down_focuses_status_bar_buttons():
         app.layout = {"active": 1, "cols": 80, "rows": 24, "dividers": [],
                       "panes": [{"id": 1, "x": 0, "y": 0, "w": 80, "h": 24,
                                  "box": [0, 0, 80, 24]}]}
-        app._status_buttons = lambda: ["rec", "usage"]   # 버튼 존재(렌더 비의존)
+        app._status_buttons = lambda: ["host", "usage"]  # 버튼 존재(렌더 비의존)
         await pilot.press("escape")
         app._handle_esc_mode(Key(key="down", character=None))   # 최하단 ↓
-        assert app._status_focus == "rec", app._status_focus
-        assert app.status.focus_btn == "rec"
+        assert app._status_focus == "host", app._status_focus
+        assert app.status.focus_btn == "host"
         app._handle_esc_mode(Key(key="right", character=None))  # → 순환
         assert app._status_focus == "usage", app._status_focus
         called = []
@@ -5490,7 +5490,7 @@ async def test_esc_status_focus_includes_host_clock_date_perm():
                                  "box": [0, 0, 80, 24]}]}
         # 우측 상태(host/시계/달력) 클릭존을 실제 렌더로 채우고, 좌측 배지는 끈다.
         app.status.render_line(0)
-        for z in ("_usage_zone", "_rec_zone"):
+        for z in ("_usage_zone",):           # (`_rec_zone` 은 pytmux-930 에서 은퇴)
             setattr(app.status, z, None)
         app._perm_zone = {1: (4, 20, 22)}        # 활성 패널 "auto mode on" footer
         # 실사용에선 _composite 이 패널 footer 텍스트에서 perm 존을 매 프레임 재감지해
@@ -5895,53 +5895,53 @@ async def test_tabbar_claude_done_name_color():
 
 async def test_bars_use_terminal_default_background():
     # 상단 탭바·하단 상태줄의 base(비활성/여백) 배경은 터미널 기본(bgcolor=None)을
-    # 따르고, 강조 배지(활성 탭·REC 등)는 자체 bgcolor 를 유지한다(#10/#28).
+    # 따르고, 강조 배지(활성 탭 등)는 자체 bgcolor 를 유지한다(#10/#28).
     async def body(app, pilot, srv):
         # 탭바: base 세그먼트(배경 None) 존재 + 활성 탭은 bgcolor 지정
         tstrip = app.tabbar.render_line(0)
         tbgs = [s.style.bgcolor for s in tstrip if s.style]
         assert any(b is None for b in tbgs), "탭바 base 배경 = 터미널 기본(None)"
         assert any(b is not None for b in tbgs), "활성 탭 등 강조 배지는 bgcolor 유지"
-        # 상태줄: 명시 bg 미설정이면 base 배경 None + REC 배지는 bgcolor 지정
+        # 상태줄: 명시 bg 미설정이면 base 배경 None. (그 위의 강조 배지 예였던 REC 는 pytmux-930
+        # 에서 은퇴했다 — 옛 속성을 세워도 배지가 서지 않는다.)
         app.status.bg = None
         app.status.capture = True
         sstrip = app.status.render_line(0)
         sbgs = [s.style.bgcolor for s in sstrip if s.style]
         assert any(b is None for b in sbgs), "상태줄 base 배경 = 터미널 기본(None)"
-        rec = next((s for s in sstrip if s.text.strip() == "REC"), None)
-        assert rec is not None and rec.style.bgcolor is not None, \
-            "REC 배지는 자체 bgcolor 유지"
+        assert not any(s.text.strip() == "REC" for s in sstrip), "은퇴한 REC 배지가 섰다"
     await _with_app(body)
 
 
-async def test_status_tabs_popup_merged():
-    # #10: REC 버튼이 통합 팝업(InfoTabsScreen)을 연다. token-usage→token-log 통합
-    # (2026-06-12)으로 토큰 탭은 빠지고 REC(0)·서버(1) 두 탭 — ←→ 로 서버 탭 이동.
+def _push_two_info_tabs(app, initial=0):
+    """InfoTabsScreen **위젯** 시험용 두 탭 팝업을 직접 올린다.
+
+    종전에는 `_open_status_tabs` 가 REC·서버 두 탭을 열어 그 길로 위젯(연결선 다리 이동 · 탭
+    전환 높이 불변 · ←→ 가 [x] 에 닿음)을 쟀다. REC 탭이 pytmux-930 에서 은퇴해 그 팝업은 서버
+    탭 하나가 됐으므로, 위젯 계약은 짧은 탭 + 실 서버 탭을 직접 올려 잰다."""
+    from pytmuxlib.clientscreens import InfoTabsScreen
+    tabs = [("짧은 탭", ["한 줄짜리 본문"]), ("서버", app._server_info_lines())]
+    app.push_screen(InfoTabsScreen(tabs, initial=initial, title="status"))
+
+
+async def test_status_popup_is_the_server_tab_without_rec():
+    # #10 통합 팝업(InfoTabsScreen). 종전에는 REC 버튼이 열고 REC(0)·서버(1) 두 탭이었다 —
+    # pytmux-930 에서 출력 캡처가 은퇴해 REC 클릭존·`show_capture_info`·캡처 탭이 없고 서버 탭 하나다.
     async def body(app, pilot, srv):
         from textual.widgets import Label
-        app.status.capture = True
+        app.status.capture = True               # 옛 속성을 세워도
         app.status.render_line(0)
-        assert app.status._rec_zone is not None, "REC 클릭존 등록"
-        # REC 버튼 배선: status_tabs 트리 요청 + 캡처 탭(0=왼쪽) + 캡처 줄 준비
-        app.show_capture_info("/tmp/x.sock.capture/pane-1.log", 2048)
-        assert app._tree_purpose == "status_tabs" and app._status_tab_initial == 0
-        app._want_tree = False     # 서버의 실제 트리 응답이 또 팝업을 띄우지 않게(결정성)
+        assert getattr(app.status, "_rec_zone", None) is None, "REC 클릭존이 섰다"
+        assert not hasattr(app, "show_capture_info"), "REC 진입점이 남았다"
+        app._status_tab_initial = 0
         app._open_status_tabs({"sessions": []})
         await wait_mounted(pilot, "InfoTabsScreen")
         scr = app.screen_stack[-1]
         assert scr.__class__.__name__ == "InfoTabsScreen"
         names = [t[0] for t in scr._tabs]
-        assert names == ["출력 캡처(REC)", "서버"], \
-            f"토큰 탭은 token-log 로 통합돼 빠져야: {names}"
-        # 초기 탭 = 캡처(0=왼쪽): 캡처 정보 보임
+        assert names == ["서버"], names
         joined = " ".join(str(lbl.render()) for lbl in scr.query(Label))
-        assert "pane-1.log" in joined and "2,048" in joined, joined
-        # → 로 서버 탭(1=오른쪽) → 호스트/소켓 정보 보임.
-        # (←→ 순환에 닫기[x] 가 포함되므로 탭0→탭1 은 'right' 다.)
-        await pilot.press("right")
-        await pilot.pause(0.1)
-        j2 = " ".join(str(lbl.render()) for lbl in scr.query(Label))
-        assert "호스트:" in j2 and "소켓:" in j2, j2
+        assert "호스트:" in joined and "소켓:" in joined, joined
         # §10-A #6: 팝업 하단 닫기 버튼 존재
         assert scr.query_one("#itclosebtn", Label).render().plain.strip() == "닫기"
     await _with_app(body)
@@ -5950,7 +5950,6 @@ async def test_status_tabs_popup_merged():
 async def test_info_tabs_bottom_close_button():
     """§10-A #6: 통합 상태 팝업(InfoTabsScreen) 하단 닫기 버튼(#itclosebtn) 클릭 시 닫힌다."""
     async def body(app, pilot, srv):
-        app._status_cap_lines = ["파일: /tmp/x/pane-1.log"]
         app._status_tab_initial = 0
         app._open_status_tabs({"sessions": []})
         await wait_mounted(pilot, "InfoTabsScreen")
@@ -5968,9 +5967,7 @@ async def test_info_tabs_notebook_connector():
     탭 아래만 ▀(상단 반블록)로 덮어 활성 탭이 본문으로 이어지게 한다(요청 2026-06-20).
     탭을 바꾸면 ▀ 다리가 새 활성 탭 아래로 옮겨간다."""
     async def body(app, pilot, srv):
-        app._status_cap_lines = ["파일: /tmp/x/pane-1.log"]
-        app._status_tab_initial = 0
-        app._open_status_tabs({"sessions": []})
+        _push_two_info_tabs(app, initial=0)
         await wait_mounted(pilot, "InfoTabsScreen")
         scr = app.screen_stack[-1]
         assert scr.__class__.__name__ == "InfoTabsScreen"
@@ -6004,15 +6001,14 @@ async def test_status_tabs_has_server_tab():
     """§10-A #12: 통합 상태 팝업에 '서버' 탭(3번째)이 생기고 호스트·소켓 정보를 보인다."""
     async def body(app, pilot, srv):
         from textual.widgets import Label
-        app._status_cap_lines = ["파일: /tmp/x/pane-1.log"]
         app._status_tab_initial = 2          # host 클릭 의도(서버 탭)
         app._open_status_tabs({"sessions": []})
         await wait_mounted(pilot, "InfoTabsScreen")
         scr = app.screen_stack[-1]
         assert scr.__class__.__name__ == "InfoTabsScreen"
         names = [t[0] for t in scr._tabs]
-        assert names == ["출력 캡처(REC)", "서버"], names
-        assert scr._ti == 1, "initial=2 가 마지막 탭=서버(인덱스 1)로 클램프"
+        assert names == ["서버"], names      # (REC 탭은 pytmux-930 에서 은퇴)
+        assert scr._ti == 0, "initial=2 가 마지막 탭=서버(인덱스 0)로 클램프"
         joined = " ".join(str(lbl.render()) for lbl in scr.query(Label))
         assert "호스트:" in joined and "소켓:" in joined, joined
     await _with_app(body)
@@ -6161,13 +6157,11 @@ async def test_info_tabs_notebook_shape_and_constant_height():
     - 본문(ListView) 항목 수가 탭을 오가도 동일(짧은 탭은 빈 줄로 패딩)."""
     async def body(app, pilot, srv):
         from textual.widgets import Label, ListView
-        # 길이 차가 큰 두 탭(짧은 REC vs 긴 서버 + RTT 그래프)
+        # 길이 차가 큰 두 탭(짧은 탭 vs 긴 서버 + RTT 그래프)
         import time as _t
         now = _t.monotonic()
         app._net_rtt_hist = [(now - i * 20.0, 0.002) for i in range(150)]
-        app._status_cap_lines = ["파일: /tmp/x/pane-1.log"]
-        app._status_tab_initial = 0
-        app._open_status_tabs({"sessions": []})
+        _push_two_info_tabs(app, initial=0)
         await wait_mounted(pilot, "InfoTabsScreen")
         scr = app.screen_stack[-1]
         assert scr.__class__.__name__ == "InfoTabsScreen"
@@ -6421,7 +6415,6 @@ async def test_info_tabs_close_button_and_esc():
     # 보이고, [x] 클릭과 Esc 둘 다로 닫힌다(#10).
     async def body(app, pilot, srv):
         from textual.widgets import Label
-        app._status_cap_lines = ["파일: /tmp/x/pane-1.log"]
         app._status_tab_initial = 1
         app._open_status_tabs({"sessions": []})
         await wait_mounted(pilot, "InfoTabsScreen")
@@ -6449,9 +6442,7 @@ async def test_info_tabs_arrow_reaches_close_button():
     # ←→ 가 탭들 + 닫기[x] 를 순환 포커스한다(요청). 위치 0..N-1=탭, N=[x].
     async def body(app, pilot, srv):
         from textual.widgets import Label
-        app._status_cap_lines = ["파일: /tmp/x/pane-1.log"]
-        app._status_tab_initial = 0
-        app._open_status_tabs({"sessions": []})
+        _push_two_info_tabs(app, initial=0)
         await wait_mounted(pilot, "InfoTabsScreen")
         scr = app.screen_stack[-1]
         assert scr.__class__.__name__ == "InfoTabsScreen"
@@ -7552,31 +7543,9 @@ async def test_esc_nav_reaches_close_button():
     await _with_app(body)
 
 
-async def test_status_tabs_capture_toggle():
-    # REC 탭에서 [c] 로 출력 캡처를 켜고 끌 수 있다(#). capture-output 명령 전송 +
-    # 낙관적 로컬 반영.
-    async def body(app, pilot, srv):
-        app.status.capture = True
-        app.status.capture_path = "/tmp/x/pane-1.log"
-        app.status.capture_size = 10
-        app._status_cap_lines = None
-        app._status_tab_initial = 0
-        sent = []
-        app._run_command = lambda line, *a, **k: sent.append(line)
-        app._open_status_tabs({"sessions": []})
-        await wait_mounted(pilot, "InfoTabsScreen")
-        scr = app.screen_stack[-1]
-        assert scr.__class__.__name__ == "InfoTabsScreen"
-        await pilot.press("c")                             # 캡처 토글
-        await wait_until(pilot, lambda: sent == ["capture-output"])
-        assert sent == ["capture-output"], sent
-        assert app.status.capture is False, "낙관적 OFF 반영"
-    await _with_app(body)
-
-
-async def test_status_tabs_open_capture_dir():
-    # REC 탭에 '기록 폴더 열기' 동작([o] 키 + 클릭 가능한 ▸ 버튼 행)이 있어, 캡처
-    # 파일이 있는 디렉터리를 OS 파일 관리자로 연다(요청).
+async def test_status_tabs_have_no_capture_actions():
+    # 종전 REC 탭의 [c](캡처 토글 → capture-output) · [o](기록 폴더 열기) 는 pytmux-930 에서 출력
+    # 캡처와 함께 은퇴했다 — 상태 팝업에서 그 키를 눌러도 명령도 파일 관리자도 안 부른다.
     from pytmuxlib import proc
     opened = []
     orig = proc.open_in_file_manager
@@ -7584,24 +7553,19 @@ async def test_status_tabs_open_capture_dir():
     try:
         async def body(app, pilot, srv):
             from textual.widgets import ListView
-            app.status.capture = True
-            app.status.capture_path = "/tmp/capdir/pane-2.log"
-            app.status.capture_size = 5
-            app._status_cap_lines = None
+            sent = []
+            app._run_command = lambda line, *a, **k: sent.append(line)
             app._status_tab_initial = 0
             app._open_status_tabs({"sessions": []})
             await wait_mounted(pilot, "InfoTabsScreen")
             scr = app.screen_stack[-1]
-            assert scr.__class__.__name__ == "InfoTabsScreen"
-            # 클릭 가능한 액션 버튼 행(▸ [c]…/[o]…)이 목록에 있다.
             lv = scr.query_one(ListView)
             ids = [getattr(it, "id", None) for it in lv.children]
-            assert "itact_o" in ids and "itact_c" in ids, ids
-            # [o] 키 → 기록 폴더(파일의 dirname)를 연다.
+            assert "itact_o" not in ids and "itact_c" not in ids, ids
+            await pilot.press("c")
             await pilot.press("o")
-            await wait_until(pilot, lambda: opened)
-            assert opened, "open_in_file_manager 호출됨"
-            assert opened[-1].replace("\\", "/").endswith("/capdir"), opened
+            await pilot.pause(0.05)
+            assert sent == [] and opened == [], (sent, opened)
         await _with_app(body)
     finally:
         proc.open_in_file_manager = orig

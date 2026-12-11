@@ -6,7 +6,6 @@ import base64
 import functools
 import gc
 import json
-import os
 import shlex
 import subprocess
 import time
@@ -19,7 +18,6 @@ from .model import (ClientConn, Pane, Session, Split, Tab, Window,
                     search_spans)
 from .protocol import (FEED_SLICE, FLUSH_HZ, MIN_H, MIN_W, clamp_history_limit,
                        read_msg, write_msg)
-from .servercapture import ServerCaptureIdMixin
 from .issue_focus_remote import receive_issue_focus
 from .issue_registration import IssueRegistrations
 from .servercmd import ServerCmdMixin
@@ -29,9 +27,12 @@ from .serverio import ServerIOMixin
 from .serverremote import ServerRemoteMixin
 from .servertree import ServerTreeMixin
 
-# pytmux 프로젝트 루트(= pytmuxlib 패키지의 상위). 캡처 출력 등 "프로젝트에 영속해
-# Perforce 로 공유할" 산출물의 기준 경로다. proc.server_argv 의 entry 추정과 동일 규칙.
-PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+#: 은퇴한 기능이 `opts.json` 의 `plugin_opts` 밑에 남긴 칸 — 읽고 버린다(다음 저장에서 사라진다).
+#: 코어는 읽어 온 `plugin_opts` 를 저장 때 통째로 이어 쓰므로(`_plugin_opts_carry` · pytmux-801)
+#: 여기서 빼지 않으면 그 칸이 영영 남는다(claude 몫은 `claude._RETIRED_OPTS` 가 같은 일을 한다).
+#: pytmux-930: 출력 캡처(REC)의 `capture` — 켜 둔 옛 설정이 있어도 아무것도 기록하지 않는다.
+#: (옛 top-level `capture` 키는 `_save_opts` 가 원래 안 쓰므로 첫 저장에서 저절로 사라진다.)
+_RETIRED_PLUGIN_OPTS = ("capture",)
 
 # 다중 클라 미러링 시 세션 공유 격자 크기 규칙(tmux window-size 와 동형, _session_size).
 _WINDOW_SIZE_MODES = ("smallest", "latest", "largest", "focused")
@@ -73,19 +74,17 @@ def _strip_paste_markers(data: bytes) -> bytes:
     return data
 
 
-# Claude·REC 서버 믹스인 — Server 의 **정적 베이스**다(pytmux-803 S04). 종전에는 레지스트리의
+# Claude 서버 믹스인 — Server 의 **정적 베이스**다(pytmux-803 S04). 종전에는 레지스트리의
 # `server_mixins()` 로 런타임에 합성해(delete-to-disable) jump-to-def 가 안 닿았다.
-# REC 는 S06(pytmux-805)에서 `pytmuxlib/rec/`, Claude 는 S07(pytmux-806)에서 `pytmuxlib/claude/`
-# 로 이사해 둘 다 평범한 import 다. 차례(MRO)는 종전과 같다: Claude → REC → 코어 믹스인.
+# Claude 는 S07(pytmux-806)에서 `pytmuxlib/claude/` 로 이사해 평범한 import 다. 차례(MRO)는
+# Claude → 코어 믹스인. (REC 믹스인 `ServerRecMixin` 과 그 짝 `ServerCaptureIdMixin` 은
+# pytmux-930 에서 패널 출력 캡처와 함께 은퇴했다.)
 from .claude.servermixin import ServerClaudeMixin  # noqa: E402
-from .rec.servermixin import ServerRecMixin  # noqa: E402
 
 
 # LLM/grep 도우미(4-2): Claude 계열 메서드(set_autoresume/_scan_claude/토큰 핸들러 등)는
-# claude/servermixin.py(ServerClaudeMixin), 캡처는 rec/servermixin.py
-# (ServerRecMixin) 에 있다. server_scan 등 기능 호출 → featurecalls_life.py·featurecalls_io.py
-class Server(ServerClaudeMixin, ServerRecMixin,
-             ServerCaptureIdMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMixin,
+# claude/servermixin.py(ServerClaudeMixin) 에 있다. server_scan 등 기능 호출 → featurecalls_life.py·featurecalls_io.py
+class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMixin,
              ServerIOMixin, ServerRemoteMixin, ServerTreeMixin):
     # 지연 생성(pytmux-751): 시험은 흔히 `Server.__new__(Server)` 로 `__init__` 을 건너뛰고
     # 필요한 칸만 세운다. 그런데 shutdown·kill_window·_destroy_pane_proc 가 이 칸을 읽어
@@ -230,9 +229,8 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         # Claude 세션 일련번호(#7 토큰 로깅): 패널의 claude None→비None 전이마다 +1.
         self._claude_session_seq = 0
         self.buffers: list[str] = []   # 페이스트 버퍼(최신이 앞)
-        # 패널 출력 캡처(REC)는 rec/ 로 추출됐다(docs/internal/REC_SCENARIO.md). 상태
-        # (_capfiles/_cappaths)·capture 플래그·opts 로드는 rec 플러그인의 server_init/
-        # server_opts_init 이 설치한다(아래 featurecalls_life.server_*).
+        # (패널 출력 캡처(REC)는 pytmux-930 에서 은퇴했다 — 캡처 상태도 `capture` 플래그도 없다.
+        #  옛 opts.json 의 `capture` 칸은 아래 `_RETIRED_PLUGIN_OPTS` 가 읽고 버린다.)
         _opts = self._load_opts()
         # 플러그인 끄기 → 개별 옵션 이관(pytmux-801 S02). 아래 모든 옵션 읽기보다 **앞**이어야
         # 이관한 값이 그대로 설치된다. 바뀌었으면 훅 초기화 뒤에 한 번 저장한다.
@@ -244,6 +242,9 @@ class Server(ServerClaudeMixin, ServerRecMixin,
         # 등)이 첫 저장에서 사라진다 — 그러면 S03 이 플러그인을 다시 켤 때 기본값(on)으로 선다.
         _po = _opts.get("plugin_opts")
         self._plugin_opts_carry = dict(_po) if isinstance(_po, dict) else {}
+        # 은퇴한 기능의 칸은 이어받지 않는다 — 이어받으면 opts.json 에 영영 남는다.
+        for _k in _RETIRED_PLUGIN_OPTS:
+            self._plugin_opts_carry.pop(_k, None)
         # (Claude 프롬프트 헤더 claude_header 옵션은 완전 제거됨 — 2026-06-13.
         #  프롬프트 UI 는 claude-prompt-history 플러그인의 transient 미리보기가 맡는다.
         #  구 opts.json 의 claude_header 키는 무시되고 다음 _save_opts 에서 사라진다.)
@@ -656,7 +657,7 @@ class Server(ServerClaudeMixin, ServerRecMixin,
     @staticmethod
     def _arg_onoff(args):
         """control 토글 인자 파싱: 'on'→True, 'off'→False, 그 외→None(현재값 토글).
-        capture/single-border/coalesce 공용."""
+        single-border/coalesce 공용."""
         return True if "on" in args else (False if "off" in args else None)
 
     # `pytmux cmd <명령> [on|off]` 의 **즉시 "on"/"off" 반환** 토글 표(#5.9 — 종전
@@ -664,7 +665,8 @@ class Server(ServerClaudeMixin, ServerRecMixin,
     # bool(현재 상태)을 돌려준다. single-border 는 레이아웃(박스 유무)이 바뀌어
     # broadcast 가 필요하므로 이 표가 아니라 별도 분기로 둔다.
     _ONOFF_CONTROLS = {
-        # capture-output/capture-toggle 는 rec 로 이전(server_command).
+        # (capture-output/capture-toggle 는 pytmux-930 에서 REC 와 함께 은퇴했다 — 아래 else 의
+        #  `featurecalls_io.server_control` 이 공유 은퇴 표 `cmdmap.RETIRED` 로 안내한다.)
         # Claude 토글도 claude-code 플러그인 소유로 이전됐다 — 이제 코어 표엔
         # 없고, handle_control 이 아래 else 에서 `featurecalls_io.server_control` 로 넘긴다.
         # (종전엔 여기 엔트리가 플러그인 소유 setter 를 가리켜, 플러그인 부재 시

@@ -206,7 +206,7 @@ async def test_server_owns_whether_the_badge_shows():
     FEATURE.server_command(server, None, None, "set_ime_indicator", {"value": True})
     assert server.ime_show is True
     # 내 액션이 아니면 안 집는다(코어가 다음 소비자에게 넘긴다).
-    assert FEATURE.server_command(server, None, None, "set_capture", {}) is None
+    assert FEATURE.server_command(server, None, None, "set_prompt_clear", {}) is None
 
 
 async def test_status_and_opts_carry_the_flag():

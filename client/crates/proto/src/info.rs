@@ -11,8 +11,9 @@
 //!
 //! # 파이썬과 무엇이 같고 무엇이 다른가
 //!
-//! 같은 것(G9u 이후): **REC 탭**(rec 서버 기능이 status 에 싣는 값 — 기능이
-//! 없으면 탭도 없다) · **서버 탭**(호스트 · 로컬/원격 · 소켓 · RTT 60분 그래프 · 응답성).
+//! 같은 것(G9u 이후): **서버 탭**(호스트 · 로컬/원격 · 소켓 · RTT 60분 그래프 · 응답성).
+//! (그 앞에 서던 **REC 탭**은 pytmux-930 에서 출력 캡처와 함께 은퇴했다 — 옛 서버가 `capture`
+//! 칸을 실어 보내도 탭을 세우지 않는다.)
 //! (파이썬의 토큰 사용량 탭은 2026-06-12 에 token-log 팝업으로 통합돼 **정본에도 없다**.)
 //! 다른 것: 우리가 늘 아는 것을 **세션 탭**으로 하나 더 준다 — 빈 팝업보다 낫다.
 
@@ -28,45 +29,31 @@ pub type InfoTab = (&'static str, Vec<String>);
 ///
 /// # 왜 콜백을 안 드나
 ///
-/// 정본은 세 번째 칸에 파이썬 함수를 담는다. 우리는 못 담는다 — 캡처 토글은 **서버로
-/// 나가는 명령**이고 폴더 열기는 **OS 호출**이라, 그 둘을 쥔 것은 뷰(와 링크)뿐이고
+/// 정본은 세 번째 칸에 파이썬 함수를 담는다. 우리는 못 담는다 — 동작은 **서버로
+/// 나가는 명령**이거나 **OS 호출**이라(옛 REC 탭의 캡처 토글·폴더 열기), 그것을 쥔 것은 뷰(와 링크)뿐이고
 /// `proto` 는 서버에 무엇을 보낼지까지만 안다. 그래서 여기서 드는 것은 **무엇이 있나**
 /// 이고 **무엇을 하나**는 뷰가 `key` 로 갈라 든다(키 표와 클릭이 같은 자리를 지난다).
 ///
 /// # ⛔ 이 목록을 줄 글로 그리지 마라 (pytmux-373 ⑶)
 ///
-/// 종전에는 [`capture_lines`] 가 `[c] … · [o] …` 를 **줄 하나로** 얹었다. 그래서 그
+/// 종전에는 REC 탭 줄(pytmux-930 에서 은퇴)이 `[c] … · [o] …` 를 **줄 하나로** 얹었다. 그래서 그
 /// 둘은 정본에서 **고를 수 있는 항목**인데 우리에게는 흐린 글자였고, 키를 직접 치는
 /// 수밖에 없었다 — 꼬리줄의 `↑↓ 항목` 도 그동안 거짓이었다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InfoAction {
     /// 핫키(정본과 같은 글자).
     pub key: char,
-    /// 목록에 그릴 말 — 정본과 **같은 문구**다(`[c] 캡처 켜기/끄기`).
+    /// 목록에 그릴 말 — 정본과 **같은 문구**다.
     pub label: &'static str,
-}
-
-/// REC 탭이 **몇 번째인가**(없으면 `None`).
-///
-/// ⛔ 이 판정을 두 곳에 적지 마라 — [`tabs`] 가 세우는 차례와 [`tab_actions`] 가 세는
-/// 차례가 갈리면 `[c]`/`[o]` 가 **엉뚱한 탭**에 붙는다. 그래서 한 함수가 쥔다.
-fn rec_tab(state: &SessionState) -> Option<usize> {
-    // status 에 `capture` 칸이 오면 rec 기능이 돌고 있다는 뜻이고, 그때 자리는
-    // 파이썬처럼 맨 앞이다.
-    state.flags().capture.is_some().then_some(0)
 }
 
 /// `tab` 번째 탭에서 할 수 있는 것들 — 정본 `InfoTabsScreen._actions[ti]` 동형.
 ///
-/// 없는 탭이면 빈 목록이다(그 탭에는 동작 줄이 안 선다).
-pub fn tab_actions(state: &SessionState, tab: usize) -> Vec<InfoAction> {
-    if rec_tab(state) != Some(tab) {
-        return Vec::new();
-    }
-    vec![
-        InfoAction { key: 'c', label: t("[c] 캡처 켜기/끄기") },
-        InfoAction { key: 'o', label: t("[o] 기록 폴더 열기") },
-    ]
+/// 지금은 **어느 탭도** 동작을 기여하지 않는다 — 유일한 기여자였던 REC 탭(`[c]` 캡처 켜기/끄기 ·
+/// `[o]` 기록 폴더 열기)이 pytmux-930 에서 은퇴했고, 정본 `_open_status_tabs` 도 빈 `actions` 를
+/// 넘긴다. 장치(팝업의 동작 줄 · 핫키)는 정본처럼 남긴다.
+pub fn tab_actions(_state: &SessionState, _tab: usize) -> Vec<InfoAction> {
+    Vec::new()
 }
 
 /// 서버가 아직 대답 안 한 자리에 적는 말. 빈 줄로 두면 "정보가 없다"로 읽힌다.
@@ -78,80 +65,10 @@ const WAITING: &str = "서버에 묻는 중…";
 /// `now` 는 뷰의 RTT 시계([`crate::rtt::Pinger::now`]) — 그래프의 '지금'이다.
 pub fn tabs(state: &SessionState, endpoint: &str, now: f64) -> Vec<InfoTab> {
     let mut tabs: Vec<InfoTab> = Vec::new();
-    // REC 탭은 **rec 서버 기능이 있을 때만** 있다 — status 에 `capture` 칸이 오면
-    // 그 기능이 돌고 있다는 뜻이다(파이썬 동형: 그 칸이 없는 서버면 탭이 통째로
-    // 빠진다). 자리는 파이썬처럼 맨 앞이다.
-    if rec_tab(state).is_some() {
-        tabs.push((t("출력 캡처(REC)"), capture_lines(state)));
-    }
+    // (맨 앞에 서던 REC 탭은 pytmux-930 에서 은퇴했다 — 옛 서버의 `capture` 칸은 읽지 않는다.)
     tabs.push((t("서버"), server_lines(state, endpoint, now)));
     tabs.push((t("세션"), session_lines(state)));
     tabs
-}
-
-/// REC 탭 줄 — 파이썬 rec 기능 `capture_info_lines` 동형.
-fn capture_lines(state: &SessionState) -> Vec<String> {
-    let flags = state.flags();
-    let on = flags.capture == Some(true);
-    let head = if on { t("상태: ON (캡처 중)") } else { t("상태: OFF") };
-    let lines = if !on {
-        vec![head.to_owned(), t("(캡처 꺼짐 — REC 미표시)").to_owned()]
-    } else if flags.capture_path.is_empty() {
-        vec![head.to_owned(), t("(캡처 파일 준비 중…)").to_owned()]
-    } else {
-        let size = flags.capture_size.max(0);
-        let dir = std::path::Path::new(&flags.capture_path)
-            .parent()
-            .map(|p| p.join("sessions.log").display().to_string())
-            .unwrap_or_default();
-        vec![
-            head.to_owned(),
-            tf("파일: {path}", &[("path", flags.capture_path.as_str())]),
-            tf(
-                "크기: {bytes} bytes ({kib} KiB)",
-                &[
-                    ("bytes", group_thousands(size).as_str()),
-                    ("kib", format!("{:.1}", size as f64 / 1024.0).as_str()),
-                ],
-            ),
-            tf("탭 매핑: {path}", &[("path", dir.as_str())]),
-        ]
-    };
-    // ⛔ **`[c]`/`[o]` 를 줄로 얹지 않는다**(pytmux-373 ⑶). 정본
-    // (`rec/clientside.py::capture_info_lines`)도 안 얹는다 — 그 둘은 줄이 아니라
-    // **동작**이고([`tab_actions`]) 팝업이 고를 수 있는 항목으로 그린다.
-    lines
-}
-
-/// 캡처 파일이 있는 폴더를 OS 파일 관리자로 연다(REC 탭 `[o]` — rec 기능
-/// `_open_capture_dir` 동형). 경로가 없거나 못 열면 `false`.
-pub fn open_capture_dir(path: &str) -> bool {
-    let Some(dir) = std::path::Path::new(path).parent() else {
-        return false;
-    };
-    // `-` 로 시작하는 경로를 첫 인자로 주면 `open`/`xdg-open` 이 플래그로 읽는다(검수
-    // 2026-09-05 G-6). 캡처 경로는 우리가 짓는 절대경로라 실제로는 못 오지만, 오면 안 연다
-    // (`--` 는 세 오프너가 다 받지 않는다 — 막는 쪽이 맞다).
-    if dir.to_string_lossy().starts_with('-') {
-        return false;
-    }
-    #[cfg(target_os = "macos")]
-    let opener = "open";
-    #[cfg(target_os = "windows")]
-    let opener = "explorer";
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let opener = "xdg-open";
-    // ⛔ 이름 그대로 띄우지 않는다 — Windows 에서 **이진 옆 폴더**가 시스템 디렉터리보다
-    //    먼저 잡힌다(`clip::system_tool` 의 문서에 std 원문과 함께 적었다).
-    //    자리를 못 찾으면 **안 연다**(fail-closed · 검수 2026-09-05 G-5) — 부르는 쪽은
-    //    「못 열었다」로 받아 알린다.
-    let Some(opener) = clip::system_tool(opener) else {
-        return false;
-    };
-    std::process::Command::new(opener)
-        .arg(dir)
-        .spawn()
-        .is_ok()
 }
 
 /// 링크를 **OS 기본 브라우저**로 연다(§10-21ⓥ2). 열었으면 `true`.
@@ -235,19 +152,6 @@ pub fn resolve_path(cwd: Option<&str>, text: &str) -> Option<String> {
     }
     let base = cwd?;
     Some(std::path::Path::new(base).join(path).to_string_lossy().into_owned())
-}
-
-/// 1,234,567 모양(파이썬 f"{size:,}" 동형).
-fn group_thousands(n: i64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
 }
 
 fn server_lines(state: &SessionState, endpoint: &str, now: f64) -> Vec<String> {
@@ -620,26 +524,20 @@ mod tests {
     }
 
     #[test]
-    fn the_rec_tab_exists_only_when_the_plugin_speaks() {
-        // ★ G9u — status 의 capture 칸 = rec 서버 기능 가동. 칸이 없으면 탭도
-        //   없다(파이썬 delete-to-disable 동형). 있으면 **맨 앞**이고 상태가 보인다.
+    fn an_old_servers_capture_fields_raise_no_rec_tab() {
+        // pytmux-930 — REC 탭은 은퇴했다. 옛 서버가 `capture` 칸을 실어 보내도 탭 수가 그대로고
+        // 어느 탭도 캡처 동작(`[c]`·`[o]`)을 갖지 않는다.
         let mut state = SessionState::new();
-        assert_eq!(tabs(&state, "x", 0.0).len(), 2, "rec 기능 없이 REC 탭이 섰다");
+        let before = tabs(&state, "x", 0.0).len();
         state.apply(status(serde_json::json!({
             "capture": true, "capture_path": "/tmp/rec/pane1.log", "capture_size": 2048
         })));
         let all = tabs(&state, "x", 0.0);
-        assert_eq!(all.len(), 3);
-        let (title, lines) = &all[0];
-        assert_eq!(*title, "출력 캡처(REC)");
-        assert!(lines.iter().any(|l| l.contains("상태: ON")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains("/tmp/rec/pane1.log")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains("2,048 bytes (2.0 KiB)")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains("sessions.log")), "{lines:?}");
-        // 꺼짐도 정직하게.
-        state.apply(status(serde_json::json!({"capture": false})));
-        let all = tabs(&state, "x", 0.0);
-        assert!(all[0].1.iter().any(|l| l.contains("상태: OFF")), "{:?}", all[0].1);
+        assert_eq!(all.len(), before, "옛 서버의 capture 칸이 탭을 세웠다");
+        assert!(all.iter().all(|(title, _)| !title.contains("REC")), "{all:?}");
+        for i in 0..all.len() {
+            assert!(tab_actions(&state, i).is_empty(), "탭 {i} 에 캡처 동작이 섰다");
+        }
     }
 
     #[test]

@@ -27,6 +27,7 @@
     "이 패널의 Claude Code 가 데스크탑 앱 '원격 제어'로 연결돼 있습니다.\n(패널 화면의 'Remote Control active' 표시)\n\n• 원격 제어는 Claude Code CLI 의 '/rc' 명령으로 켜고 끕니다.\n  → 이 화면에서 [r] 키로 바로 토글합니다(해당 패널에 /rc 주입).\n• 원격 제어로 입력된 프롬프트도 상단 프롬프트 헤더에 반영됩니다.\n\n[r] 원격 제어 토글(/rc)   ·   닫기: Esc 또는 바깥 클릭.": "This panel's Claude Code is connected to the desktop app's 'Remote Control'.\n(the panel shows 'Remote Control active')\n\n• Remote control is toggled with the Claude Code CLI '/rc' command.\n  → Press [r] here to toggle it directly (injects /rc into the panel).\n• Prompts entered via remote control also appear in the top prompt header.\n\n[r] Toggle remote control (/rc)   ·   close: Esc or click outside.",
     "원격 제어(Remote Control)": "Remote Control",
     "이 기능은 은퇴했습니다. 모델은 Claude Code 의 /model 로 바꿉니다.": "This feature has been retired. Change the model with Claude Code's /model.",
+    "출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.": "Output capture (REC) and replay have been retired. Pane output is no longer recorded to files.",
     "이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.": "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge.",
     "사용량을 다시 부릅니다… (OAuth 사용량 API)": "Refreshing usage… (OAuth usage API)",
     "?%/5h 사용": "?%/5h used",

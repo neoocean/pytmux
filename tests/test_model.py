@@ -429,7 +429,7 @@ async def test_shrink_wrap_guard_spares_a_pane_that_never_wrote():
     보냈나**(`Pane._child_wrote`) 하나다.
     """
     from pytmuxlib.model import Pane
-    from pytmuxlib.replay import render_pane_lines
+    from pytmuxlib.panetext import render_pane_lines
 
     banner = b"Microsoft Windows [Version 10.0.26200.9168]\r\n"
 
@@ -462,7 +462,7 @@ async def test_shrink_wrap_guard_truncates_not_cascades():
     커서-상대 리페인트 좌표까지 어긋나 아래 줄이 전부 밀린다(/compact 진행 표시 정렬
     깨짐 회귀). draw 중 DECAWM 임시 비활성화로 흡수한다."""
     from pytmuxlib.model import Pane
-    from pytmuxlib.replay import render_pane_lines
+    from pytmuxlib.panetext import render_pane_lines
 
     # 140칸 ─ 구분선 + CR + CUD(다음 줄) + 마커 — 실제 /compact 진행 표시 패턴.
     payload = ("─" * 140 + "\r\x1b[1B" + "NEXT").encode("utf-8")

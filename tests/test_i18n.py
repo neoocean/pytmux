@@ -200,14 +200,15 @@ async def test_client_screen_keys_translated():
 
 async def test_seed_catalog_has_both_locales():
     """코어 시드 키는 ko·en 둘 다 존재해야 한다(누락 시 폴백이지만 시드는 완전성 유지)."""
-    for key in ("lang.usage", "capture.status_on", "capture.status_off"):
+    # (종전 예 `capture.status_on/off` 는 pytmux-930 에서 출력 캡처(REC)와 함께 걷었다.)
+    for key in ("lang.usage", "restart.confirm_q", "hoststatus.host"):
         assert key in i18n._CATALOG["ko"], key
         assert key in i18n._CATALOG["en"], key
     # en/ko 가 실제로 다른 문자열인지(번역됨) 하나 확인
     i18n.set_locale("en")
-    assert i18n.t("capture.status_on") == "Status: ON (capturing)"
+    en = i18n.t("restart.confirm_q")
     i18n.set_locale("ko")
-    assert i18n.t("capture.status_on") == "상태: ON (캡처 중)"
+    assert i18n.t("restart.confirm_q") == "그래도 재시작할까요?" and en != "그래도 재시작할까요?", en
     _reset()
 
 
@@ -227,7 +228,7 @@ async def test_en_catalog_has_no_hangul_leak():
             importlib.import_module(mod)
         except Exception:
             pass
-    for p in ("claude-code", "ncd", "calendar", "clock", "rec",
+    for p in ("claude-code", "ncd", "calendar", "clock",   # (`rec` 은 pytmux-930 에서 은퇴)
               "ime-indicator", "claude-resume", "claude-prompt-history",
               "p4-show-submitted-changelists"):
         for sub in ("", "clientstatus", "screens", "render", "__init__",
@@ -258,7 +259,7 @@ async def test_every_ko_key_has_en_entry():
             importlib.import_module(mod)
         except Exception:
             pass
-    for p in ("claude-code", "ncd", "calendar", "clock", "rec",
+    for p in ("claude-code", "ncd", "calendar", "clock",   # (`rec` 은 pytmux-930 에서 은퇴)
               "ime-indicator", "claude-resume", "claude-prompt-history",
               "p4-show-submitted-changelists"):
         for sub in ("", "clientstatus", "screens", "render", "__init__",

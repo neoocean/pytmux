@@ -71,7 +71,7 @@ async def test_protocol_imports_without_fcntl_termios():
 async def test_control_path_skips_heavy_imports():
     """경량 진입점(`import pytmux`)이 pyte/wcwidth/model/server 를 안 끌어와야 한다(A4).
 
-    과거: pytmux.py 가 model/replay/server 를, launcher.py 가 server 를 모듈 최상단에서
+    과거: pytmux.py 가 model/replay(지금 panetext)/server 를, launcher.py 가 server 를 모듈 최상단에서
     즉시 import → ls/cmd/kill 경량 명령도 pyte/wcwidth(~20ms) 를 지불했다. 이제 이들은
     PEP 562 지연 재노출(pytmux)·필요 시점 지연 import(launcher) 로 미뤄, 제어 경로가
     pyte 를 로드하지 않는다. attach·server 명령에서만 로드된다.
@@ -84,7 +84,7 @@ async def test_control_path_skips_heavy_imports():
     probe = (
         "import sys, pytmux\n"
         "heavy = [m for m in ('pyte','wcwidth','pytmuxlib.model',"
-        "'pytmuxlib.server','pytmuxlib.replay') if m in sys.modules]\n"
+        "'pytmuxlib.server','pytmuxlib.panetext') if m in sys.modules]\n"
         "print(','.join(heavy))\n"
         # 지연 재노출은 접근 시 로드돼야 한다(외부/테스트 호환).
         "assert pytmux.Server.__name__ == 'Server'\n"
@@ -129,18 +129,8 @@ async def test_client_shell_argv_delegates_to_proc():
         assert _shell_argv("dir") == ["cmd.exe", "/c", "dir"]
 
 
-async def test_replay_record_guarded_on_windows():
-    """replay.run_record 는 Windows 에서 PTY import 없이 명확히 거부한다(후순위).
-
-    과거: Windows 에서 호출 시 함수 내부 `import pty`(termios 의존)가
-    ModuleNotFoundError 로 깨졌다. 이제 os.name=='nt' 면 메시지 후 코드 2 반환.
-    """
-    from unittest import mock
-    from pytmuxlib.replay import run_record
-
-    with mock.patch("os.name", "nt"):
-        rc = run_record("/nonexistent/should-not-open.raw", 80, 24, ["echo", "x"])
-    assert rc == 2
+# (`test_replay_record_guarded_on_windows` — `replay.run_record` 의 Windows 거부 — 는 pytmux-930
+#  에서 REC·replay 와 함께 걷었다. `pytmux record` 는 이제 어느 OS 에서나 은퇴 안내로 답한다.)
 
 
 async def test_fg_command_windows_uses_process_tree():

@@ -16,7 +16,7 @@ Python + [Textual](https://textual.textualize.io/) 로 만든 **tmux 유사 터�
 > - 🖼️ **[화면 갤러리 → 위키](https://github.com/neoocean/pytmux/wiki/Screenshots)** — pytmux 의
 >   주요 화면을 한눈에(스크린샷 + 짧은 설명).
 > - 🧰 **[기능별 안내 → 소개 사이트](https://pytmux.woojinkim.org/guide/features)** — 시계·달력·ncd·mdir·Claude
->   연동·프롬프트 히스토리·셸 블록·출력 캡처(REC) 등 기본 제공 기능을 하나씩.
+>   연동·프롬프트 히스토리·셸 블록 등 기본 제공 기능을 하나씩.
 
 ## 왜 만들었나
 
@@ -76,7 +76,7 @@ Python + [Textual](https://textual.textualize.io/) 로 만든 **tmux 유사 터�
   `restart-check`(드라이런)로, 열린 패널의 **셸·실행 중 프로그램·스크롤백을 살린 채 코드만
   새 이미지로 교체**합니다(제자리 re-exec).
 - **기본 제공 기능**: 시계·달력·디렉토리 트리(ncd)·IME 한/영 배지·Claude Code 통합·프롬프트
-  히스토리·세션 리줌·퍼포스 CL 목록·출력 캡처(REC)·피드백 문구 숨김이 모두
+  히스토리·세션 리줌·퍼포스 CL 목록·피드백 문구 숨김이 모두
   pytmux 본체에 들어 있습니다. 각 기능은 자기 설정 항목으로 끄고 켭니다.
   기능별 사용법은 [기능 안내](https://pytmux.woojinkim.org/guide/features).
 - **크로스플랫폼**: macOS/Linux(POSIX PTY) + **Windows 네이티브(ConPTY)** 백엔드.

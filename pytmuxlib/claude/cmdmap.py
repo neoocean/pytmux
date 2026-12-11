@@ -133,6 +133,11 @@ RETIRED_NOTICE = "ccmsg.retired_usage"
 #: 없어졌다. 사용량 문구(`/usage`)는 이 이름을 친 사람에게 엉뚱한 길이라 **갈 곳(`/model`)만
 #: 다른 같은 꼴의 한 문장**을 둔다 — 열쇠가 다를 뿐 답하는 자리 셋·표 한 벌은 그대로다.
 RETIRED_MODEL_NOTICE = "ccmsg.retired_model"
+#: 출력 캡처(REC)·replay 의 안내 — pytmux-930 이 패널 출력 캡처와 그 재생 도구를 걷었다(사용자 지시
+#: 2026-12-11: 초기 디버깅용 무손실 기록이 지금은 쓸모없고 정보 노출 위험이 있다). 토큰 문구를 빌리지
+#: 않고 **제 문구**를 둔다 — 열쇠가 다를 뿐 답하는 자리 셋·표 한 벌은 그대로다(이 표가 토큰 기능만의
+#: 것이 아니게 된 첫 줄들이다).
+RETIRED_REC_NOTICE = "ccmsg.retired_rec"
 RETIRED = {
     # B1 (pytmux-880) — statusline 다리. 헤드리스 CLI 토글로만 있던 이름이다.
     "claude-statusline-bridge": RETIRED_NOTICE,
@@ -186,6 +191,13 @@ RETIRED = {
     "token-account": RETIRED_NOTICE,
     "claude-token-debug": RETIRED_NOTICE,
     "token-debug": RETIRED_NOTICE,
+    # pytmux-930 — 출력 캡처(REC) 토글 `capture-output`(별칭 `capture-toggle`)과 캡처 파일을 다시
+    # 그리던 `replay`(그 짝 녹화 `record`). 뒤 둘은 헤드리스 CLI 하위 명령(`pytmux replay <파일>`)이
+    # 기도 했다 — 그 자리도 같은 글로 답한다(`launcher`). 서버는 캡처 파일을 열지도 만들지도 않는다.
+    "capture-output": RETIRED_REC_NOTICE,
+    "capture-toggle": RETIRED_REC_NOTICE,
+    "replay": RETIRED_REC_NOTICE,
+    "record": RETIRED_REC_NOTICE,
 }
 
 
