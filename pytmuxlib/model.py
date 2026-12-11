@@ -11,6 +11,7 @@ from functools import lru_cache
 from . import sshwrap, vtconst
 # 스크롤백 행의 압축 꼴(pytmux-894 ①). 글자만 읽는 독자(`line_text`)와 행을 통째로 펴는 독자
 # (`_serialize_cells`·`_serialize_line`)가 셀 dict 를 안 거치는 지름길을 탄다.
+from .nativescreen import _SENT as _PACKED_STUB
 from .nativescreen import PackedRow as _PackedRow
 from .protocol import (HISTORY, MIN_H, MIN_W, SYNC_OUTPUT_MAX_DEFER,
                        SYNC_OUTPUT_MAX_HOLD, clamp_history_limit, conv_color,
@@ -416,6 +417,50 @@ def _cell_sgr(fg, bg, bold, italics, underscore, reverse, strike,
     return "\x1b[0;" + ";".join(str(c) for c in codes) + "m"
 
 
+def _serialize_packed_line(row, columns: int) -> str:
+    """`Pane._serialize_line` 의 스크롤백 행(`PackedRow` · 군집 칸 없음) 판 — 칸마다 셀을 되살리지
+    않고 **런 단위로** 같은 글을 낸다(pytmux-925 · 세션 유지 export 가 SGR 촘촘한 이력에서 셀
+    디코드에 시간을 다 썼다).
+
+    같은 이유로 같다: 끝은 «마지막 비공백·비뒤칸 칸» 이고(글자열에서 공백과 뒤칸 표지를 오른쪽에서
+    걷은 길이), 뒤칸은 건너뛰며(표지를 지운다), SGR·링크 전이는 **글자가 나가는 런**에서만 센다
+    (뒤칸만 남은 런은 셀 길에서도 아무것도 안 낸다). 펜은 셀에서 글자만 뺀 값이라 `_cell_sgr_for`
+    가 같은 값을 낸다. 같음은 `tests/test_packed_scrollback.py` 가 셀 길과 견준다."""
+    text = row.text[:columns]
+    end = len(text.rstrip(" " + _PACKED_STUB))
+    if not end:
+        return ""
+    pens = row.pens
+    if row.runs is None:
+        starts, pens = (0, len(text)), (pens,)
+    else:
+        starts = [*map(ord, row.runs), len(row.text)]
+    parts, cur_sgr, cur_link = [], "", None
+    for i, pen in enumerate(pens):
+        s = starts[i]
+        if s >= end:
+            break
+        seg = text[s:min(starts[i + 1], end)]
+        if _PACKED_STUB in seg:
+            seg = seg.replace(_PACKED_STUB, "")
+            if not seg:
+                continue
+        link = pen.link
+        if link != cur_link:
+            parts.append("\x1b]8;;%s\x1b\\" % (link or ""))
+            cur_link = link
+        sgr = _cell_sgr_for(pen)
+        if sgr != cur_sgr:
+            parts.append(sgr if sgr else "\x1b[0m")
+            cur_sgr = sgr
+        parts.append(seg)
+    if cur_sgr:
+        parts.append("\x1b[0m")
+    if cur_link:
+        parts.append("\x1b]8;;\x1b\\")
+    return "".join(parts)
+
+
 def _cell_sgr_for(ch) -> str:
     """pyte Char 셀에서 _cell_sgr 캐시 키를 뽑아 SGR 문자열을 얻는다."""
     return _cell_sgr(ch.fg, ch.bg, ch.bold, ch.italics, ch.underscore,
@@ -774,7 +819,9 @@ class Pane:
         내보내고(뒤 공백 절약), 속성 없는 줄은 이스케이프 0(평문 그대로 — 회귀 없음).
         와이드 문자 연속 셀(data=="")은 건너뛴다(import feed 가 다시 만든다)."""
         if type(line) is _PackedRow:
-            line = line.cells(columns)   # 스크롤백 행은 한 번에 편다(pytmux-894 ①)
+            if line.ext is None:
+                return _serialize_packed_line(line, columns)
+            line = line.cells(columns)   # 군집 칸이 든 스크롤백 행 — 한 번에 펴서 아래 길로
         last = -1
         for x in range(columns):
             d = line[x].data

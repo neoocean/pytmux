@@ -49,6 +49,12 @@ from .cellwidth import widens as _widens
 
 #: 인쇄 가능 ASCII 연속 구간 — `_draw_impl` 의 빠른 길(pytmux-781)이 줄 단위로 쓴다.
 _ASCII_RUN = re.compile(r"[ -~]+")
+#: 폭 2 이고 앞 군집에 이어질 수 없는 글자의 연속 구간 — 한글 음절 · CJK 통합 한자(확장 A
+#: 포함) · 히라가나 · 가타카나(pytmux-925). `cellwidth.joins_previous` 의 세 갈래(ZWJ 뒤 그림
+#: 글자 · 피부톤 · 지역 지시자) 어디에도 안 들고 `_wcwidth` 가 2 다 — 둘 다
+#: `tests/test_packed_scrollback.py` 가 전수로 잰다. `_draw_impl` 이 ASCII 구간과 함께 가른다.
+_WIDE_CLASS = "\u3041-\u3096\u30a1-\u30fa\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3"
+_FAST_RUN = re.compile(r"([ -~]+)|([" + _WIDE_CLASS + r"]+)")
 
 
 class _CellsFor(dict):
@@ -665,15 +671,76 @@ class _NativeBase:
                 self._draw_ascii(data)
                 return
             pos = 0
-            for m in _ASCII_RUN.finditer(data):
+            for m in _FAST_RUN.finditer(data):
                 if m.start() > pos:
                     self._draw_chars(data[pos:m.start()])
-                self._draw_ascii(m.group())
+                if m.lastindex == 1:
+                    self._draw_ascii(m.group())
+                else:
+                    self._draw_wide(m.group())
                 pos = m.end()
             if pos < len(data):
                 self._draw_chars(data[pos:])
             return
         self._draw_chars(data)
+
+    def _draw_wide(self, data: str) -> None:
+        """폭 2 글자(`_WIDE_CLASS`)만 든 `data` 를 그린다 — `_draw_ascii` 의 폭 2 판(pytmux-925).
+        `_draw_chars` 와 **같은 격자**를 낸다(DECAWM 켜짐 · IRM 꺼짐일 때만 부른다).
+
+        같은 이유로 같다: 글자마다 «글자 셀 + 뒤칸("")» 두 칸을 쓰고, 폭 2 쌍 끊기는 구간의 양
+        끝만 보며(안쪽은 곧바로 덮인다), 남은 칸이 둘보다 적으면 쓰기 **직전에** 줄을 넘긴다
+        (글자당 길의 `x + 2 > columns` 갈래 — 마지막 한 칸은 손대지 않는다)."""
+        cols = self.columns
+        if cols < 2:                        # 뒤칸을 둘 자리가 없는 화면 — 글자당 길이 다룬다
+            self._draw_chars(data)
+            return
+        cells = _cells_for(self.cursor.attrs)
+        cell = cells.__getitem__
+        pen = cells.attrs
+        stub = cell("")
+        n = len(data)
+        i = 0
+        while i < n:
+            if self.cursor.x + 2 > cols:
+                self.dirty.add(self.cursor.y)
+                self.carriage_return()
+                self.linefeed()
+            x0 = self.cursor.x
+            take = min((cols - x0) // 2, n - i)
+            end = x0 + 2 * take
+            line = self.buffer[self.cursor.y]
+            get = line.get
+            c = get(x0)
+            d = get(x0 + 1)
+            if (c is not None and c.data == "") or (d is not None and d.data == ""):
+                self._break_wide_pair(line, x0)
+            last = end - 1
+            c = get(last)
+            d = get(end)
+            if (c is not None and c.data == "") or (d is not None and d.data == ""):
+                self._break_wide_pair(line, last)
+            run = data[i:i + take]
+            vals = [stub] * (2 * take)
+            vals[0::2] = map(cell, run)
+            if type(line) is _Row:
+                _dict_update(line, zip(range(x0, end), vals))
+                sh = line._sh
+                if sh is not None:
+                    if sh[0] == x0:
+                        sh[0] = end
+                        text = _SENT.join(run) + _SENT
+                        if len(sh) > 1 and sh[-2] is pen:
+                            sh[-1] += text
+                        else:
+                            sh += (pen, text)
+                    else:
+                        line._sh = None
+            else:
+                line.update(zip(range(x0, end), vals))
+            self.cursor.x = end
+            i += take
+        self.dirty.add(self.cursor.y)
 
     def _draw_ascii(self, data: str) -> None:
         """인쇄 가능 ASCII 만 든 `data` 를 그린다 — `_draw_chars` 와 **같은 격자**를
@@ -722,7 +789,10 @@ class _NativeBase:
                 if sh is not None:
                     if sh[0] == x0:
                         sh[0] = x0 + take
-                        sh += (pen, run)
+                        if len(sh) > 1 and sh[-2] is pen:
+                            sh[-1] += run       # 같은 펜으로 이어 그렸다 — 런을 늘리지 않는다
+                        else:
+                            sh += (pen, run)
                     else:
                         line._sh = None
             else:
@@ -735,7 +805,9 @@ class _NativeBase:
         """글자당 그리기(넓은 글자·군집·결합 문자·IRM·DECAWM 꺼짐까지 다 다룬다)."""
         # 셀은 펜별 캐시에서 집는다(pytmux-894 ⓪ — `_CELL_CACHE` 머리말). 이 루프 안에서는
         # 펜(`cursor.attrs`)이 안 바뀌므로 한 번만 찾는다(캐시가 도중에 비워져도 이 dict 는 쓸 수 있다).
-        cell = _cells_for(self.cursor.attrs).__getitem__
+        cells = _cells_for(self.cursor.attrs)
+        cell = cells.__getitem__
+        pen = cells.attrs
         for char in data:
             char_width = _wcwidth(char)
             # ★ **군집이 이어지면 앞 셀에 붙이고 칸을 안 쓴다**(pytmux-407 ⓐ · 사람이
@@ -764,16 +836,43 @@ class _NativeBase:
                 self.insert_characters(char_width)
             line = self.buffer[self.cursor.y]
             if char_width == 1:
-                self._break_wide_pair(line, self.cursor.x)
-                line._sh = None             # 그림자를 버리고 dict 길로 쓴다(`_Row` 머리말)
-                _dict_setitem(line, self.cursor.x, cell(char))
+                x = self.cursor.x
+                self._break_wide_pair(line, x)
+                _dict_setitem(line, x, cell(char))
+                if type(line) is _Row:
+                    # 그림자 잇기(`_Row` 머리말 · pytmux-925) — 그림자 끝에서 쓸 때만. 같은 펜이면
+                    # 마지막 런에 글자를 붙인다(런 수가 글자 수만큼 늘지 않게). 진짜 `_SENT` 글자는
+                    # 뒤칸 표지와 헷갈리므로 그림자를 버린다(`pack_row` 가 셀을 읽어 `ext` 에 둔다).
+                    sh = line._sh
+                    if sh is not None:
+                        if sh[0] == x and char != _SENT:
+                            sh[0] = x + 1
+                            if len(sh) > 1 and sh[-2] is pen:
+                                sh[-1] += char
+                            else:
+                                sh += (pen, char)
+                        else:
+                            line._sh = None
             elif char_width == 2:
-                self._break_wide_pair(line, self.cursor.x)
-                self._break_wide_pair(line, self.cursor.x + 1)
-                line._sh = None
-                _dict_setitem(line, self.cursor.x, cell(char))
-                if self.cursor.x + 1 < self.columns:
-                    _dict_setitem(line, self.cursor.x + 1, cell(""))
+                x = self.cursor.x
+                self._break_wide_pair(line, x)
+                self._break_wide_pair(line, x + 1)
+                _dict_setitem(line, x, cell(char))
+                if x + 1 < self.columns:
+                    _dict_setitem(line, x + 1, cell(""))
+                    if type(line) is _Row:
+                        sh = line._sh       # 넓은 글자 = 글자 + 뒤칸 표지(`PackedRow.text` 와 같은 꼴)
+                        if sh is not None:
+                            if sh[0] == x and char != _SENT:
+                                sh[0] = x + 2
+                                if len(sh) > 1 and sh[-2] is pen:
+                                    sh[-1] += char + _SENT
+                                else:
+                                    sh += (pen, char + _SENT)
+                            else:
+                                line._sh = None
+                else:
+                    line._sh = None         # 뒤칸이 없는 넓은 글자(1칸 화면) — 셀을 읽게 둔다
             elif char_width == 0 and _attaches_to_previous(char):
                 # ⛔ `cursor.x - 1` 을 직접 잡지 않는다 — 넓은 글자 뒤의 **연속 셀**을
                 #    덮어써 격자가 그 자리를 더는 「뒤칸」으로 못 읽는다(`_base_cell`).
@@ -1627,9 +1726,9 @@ def pack_row(line) -> PackedRow:
         texts = sh[2::2]
         pens = tuple(sh[1::2])
         text = "".join(texts)
-        if pens.count(pens[0]) == len(pens):          # 한 펜을 여러 번에 나눠 그렸다
-            return PackedRow(text, None, None, pens[0], default, wrapped)
-        # 이웃한 같은 펜 런은 안 합친다 — 합치는 루프보다 싸고 값은 같다(bisect 가 고른다).
+        # 같은 펜(같은 객체)으로 이어 그린 런은 그리는 쪽이 이미 합쳤다 — 여기서 펜끼리 값을 견주지
+        # 않는다(필드 열셋 튜플 비교가 SGR 촘촘한 행에서 팩 비용의 대부분이었다 · pytmux-925).
+        # 값만 같은 다른 객체가 이웃하면 런이 하나 더 남을 뿐 값은 같다(bisect 가 고른다).
         starts = list(accumulate(map(len, texts), initial=0))
         starts.pop()
         return PackedRow(text, None, "".join(map(chr, starts)), pens, default, wrapped)

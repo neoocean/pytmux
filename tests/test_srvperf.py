@@ -51,12 +51,15 @@ async def test_workloads_carry_their_signature():
     assert dense.count(b"\x1b[38;5;") >= dense.count(b"\r\n") * 100   # 글자마다 SGR
     busy = g("claude_busy")
     assert busy.startswith(b"\x1b[?1049h") and busy.endswith(b"\x1b[?1049l")
-    for n in ("plain", "color-ansi16", "color-256", "color-truecolor", "color-dense"):
+    for n in ("plain", "color-ansi16", "color-256", "color-truecolor", "color-dense", "wide"):
         assert g(n).endswith(b"\r\n"), f"{n}: 줄 경계에서 끊지 않았다"
+    # wide(pytmux-925) — 넓은 글자(한글 음절)가 글의 대부분이다.
+    wide = g("wide").decode()
+    assert sum(1 for c in wide if "가" <= c <= "힣") * 2 > len(wide) // 2, "넓은 글자가 적다"
     # 워크로드 번호가 문서 §5.1 과 같다.
     assert {n: wl.STREAMS[n][0] for n in wl.STREAMS} == {
         "plain": "W1", "color-ansi16": "W2", "color-256": "W2", "color-truecolor": "W2",
-        "color-dense": "W2", "claude_busy": "W3"}
+        "color-dense": "W2", "wide": "W2", "claude_busy": "W3"}
 
 
 # ---------------------------------------------------------------- ② 리포트 모양
@@ -114,6 +117,14 @@ async def test_compare_one_direction_only():
     cur = srvperf._fake_report()
     del cur["metrics"]["feed.plain"]                          # 칸이 사라짐 = 붉음
     assert srvperf.compare(base, cur)["verdict"] == "fail"
+    # 새 칸(기준값에 없음 · pytmux-925 feed.wide)은 붉히지 않되 요약에 «관문 밖» 으로 남는다
+    cur = srvperf._fake_report()
+    cur["metrics"]["feed.wide"] = dict(cur["metrics"]["feed.plain"])
+    v = srvperf.compare(base, cur)
+    assert v["verdict"] == "pass"
+    new = [r for r in v["rows"] if r["metric"] == "feed.wide"]
+    assert len(new) == 1 and new[0]["ratio"] is None and "관문 밖" in new[0]["note"]
+    assert "관문 밖" in srvperf.format_verdict(v)
 
 
 async def test_gate_uses_best_not_median():

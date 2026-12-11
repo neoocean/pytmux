@@ -52,7 +52,12 @@ SYNC_OUTPUT_MAX_DEFER = 1.0
 SYNC_OUTPUT_MAX_HOLD = 3.0
 HISTORY = 10000 # 패널당 스크롤백 보관 행 수(history-limit 기본값 — 새 패널부터 옵션이 덮는다)
 HISTORY_MIN = 100      # history-limit 하한
-HISTORY_MAX = 100000   # history-limit 상한(메모리 안전선 — 패널당 행×열 셀을 파이썬 객체로 쥔다)
+# history-limit 상한(메모리 안전선). 스크롤백 행은 글자열 + 스타일 런(`nativescreen.PackedRow`)으로
+# 담겨 실측 행당 약 0.2~1 KB 이고(pytmux-894 ① · 10만 행 plain 209 B · 촘촘한 SGR 987 B), 패널당
+# 바이트 한도가 «행 한도 × `nativescreen.HISTORY_ROW_BUDGET`(1536 B)» 라 상한에서도 한 패널이
+# 약 150 MB 를 못 넘는다(넘으면 옛 행부터 버린다 · ③). 종전 주석의 «행×열 셀을 파이썬 객체로
+# 쥔다»(행당 약 3 KB)는 그 전의 꼴이다.
+HISTORY_MAX = 100000
 
 
 def clamp_history_limit(value) -> int:

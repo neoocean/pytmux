@@ -13,6 +13,7 @@ plain_cat 생성기를 그대로 재사용한다(종전 수치와 같은 입력)
   color-256        W2 — 같은 꼴 · 256색(38;5;N)
   color-truecolor  W2 — 같은 꼴 · 트루컬러(38;2;R;G;B)
   color-dense      W2 — 글자마다 SGR(lolcat 류 최악)
+  wide             W2 — 한글 문장 줄(넓은 글자 · 단어 사이 공백 · 줄마다 색 하나 · pytmux-925)
   claude_busy      W3 — alt 화면 풀 리페인트(스피너·토큰 푸터)
 
 크기는 `nbytes` 목표를 **넘는 첫 줄/프레임 경계**에서 끊는다 — 이스케이프 시퀀스를 반쯤
@@ -80,6 +81,28 @@ def gen_dense(nbytes: int) -> bytes:
     return bytes(out)
 
 
+#: `wide` 의 낱말(한글 음절만 — 폭 2). 단어 사이는 ASCII 공백이라 넓은 글자 구간과 ASCII 구간이
+#: 번갈아 든다(실제 한글 출력의 꼴).
+_KO_WORDS = ("빌드", "결과를", "확인했습니다", "경고", "오류", "파일", "모듈을", "불러오는",
+             "중입니다", "테스트", "통과", "실패", "건너뜀", "서버가", "응답했습니다", "설정")
+
+
+def gen_wide(nbytes: int) -> bytes:
+    """W2 — 한글 문장 줄(행 번호 + 낱말 14개쯤 · 200칸 안). 다섯 줄에 한 줄은 낱말 하나를
+    색으로 칠한다(빌드 로그의 강조 꼴). pytmux-925: 이 칸이 없어 넓은 글자 피드 회귀를
+    관문이 못 잡았다."""
+    out = bytearray()
+    i = 0
+    n = len(_KO_WORDS)
+    while len(out) < nbytes:
+        words = [_KO_WORDS[(i * 7 + k * 3) % n] for k in range(14)]
+        if i % 5 == 0:
+            words[3] = f"\x1b[33m{words[3]}\x1b[0m"
+        out += (f"{i:7d}  " + " ".join(words)).encode() + b"\r\n"
+        i += 1
+    return bytes(out)
+
+
 def gen_claude_busy(nbytes: int, cols: int = 200, rows: int = 50) -> bytes:
     """W3 — alt 화면 풀 리페인트. 프레임 수를 목표 크기에 맞춘다(feed_profile 재사용)."""
     one = len(_fp.gen_claude_busy(cols, rows, 1))
@@ -94,6 +117,7 @@ STREAMS = {
     "color-truecolor": ("W2", "빌드 로그 꼴 · 트루컬러",
                         lambda n, c, r: gen_color(n, "truecolor")),
     "color-dense": ("W2", "글자마다 SGR", lambda n, c, r: gen_dense(n)),
+    "wide": ("W2", "한글 문장 줄 · 넓은 글자", lambda n, c, r: gen_wide(n)),
     "claude_busy": ("W3", "alt 화면 풀 리페인트", lambda n, c, r: gen_claude_busy(n, c, r)),
 }
 

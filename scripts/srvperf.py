@@ -574,6 +574,13 @@ def compare(base, cur, tolerance: float = DEFAULT_TOLERANCE) -> dict:
             ratio = b / c if c else 0.0
         rows.append({"metric": k, "base": b, "cur": c, "unit": bm["unit"],
                      "ratio": round(ratio, 4), "ok": ratio >= 1.0 - tolerance})
+    # 기준값보다 새로 생긴 칸(워크로드를 더했다 — 예: pytmux-925 의 feed.wide)은 붉히지 않되
+    # **조용히 빼지도 않는다** — 관문 밖이라는 사실이 요약에 보여야 기준값을 다시 쓴다.
+    for k in cur["metrics"]:
+        if k not in base["metrics"]:
+            rows.append({"metric": k, "base": None, "cur": _gate_value(cur["metrics"][k]),
+                         "ratio": None, "ok": True,
+                         "note": "기준값에 없는 칸 — 관문 밖(`baseline` 을 다시 쓰면 잰다)"})
     bad = [r for r in rows if not r["ok"]]
     return {"verdict": "fail" if bad else "pass", "reason": None, "rows": rows,
             "tolerance": tolerance, "worst": min((r["ratio"] for r in rows

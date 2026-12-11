@@ -25,6 +25,19 @@
   ⑦ `pack_row` 가 행의 기본 칸(DECSCNM 반전 빈칸)을 버리면 → 등가 · 그림자 · dict 꼴 읽기.
   ⑧ `_draw_ascii` 의 폭 2 쌍 사전 판정을 «안 부름» 으로 바꾸면 → 이 모듈 밖의
      `test_native_ascii_fast_path`·`test_vtparse` 다섯 건(그 판정이 지키는 불변식의 정본).
+- **폭 2 빠른 길(pytmux-925)** — `_draw_wide` 가 글자당 길과 같은 격자·스크롤백·dirty 를 내고,
+  그 글자 묶음(`_WIDE_CLASS`)이 유니코드 전 범위에서 폭 2 · 군집 안 이음이다.
+- **런 단위 직렬화(pytmux-925)** — `model._serialize_packed_line` 이 셀 길과 같은 글을 낸다.
+
+★ pytmux-925 뮤테이션(2026-12-11 · 괄호 안이 붉어진 시험):
+  ⑨ `_draw_wide` 의 구간 끝 폭 2 쌍 끊기를 지우면 → 폭 2 빠른 길 등가.
+  ⑩ `_draw_wide` 의 줄 넘김 전 `dirty.add` 를 빼면 → 폭 2 빠른 길 dirty.
+  ⑪ `_draw_chars` 가 덮어쓰기(x ≠ 그림자 끝)에도 그림자를 이으면 → 등가 · 그림자 · ASCII 빠른 길.
+  ⑫ `_draw_wide` 가 그림자에 뒤칸 표지를 빼먹으면 → 등가 · 그림자 · 폭 2 빠른 길.
+  ⑬ `_serialize_packed_line` 이 뒤칸 표지를 안 걷으면 → 등가 · 런 단위 직렬화.
+  ⑭ `_serialize_packed_line` 이 줄 끝 SGR 리셋을 빼면 → 등가 · 런 단위 직렬화.
+  ⑮ `_WIDE_CLASS` 에 반각 가타카나(폭 1)를 넣으면 → 글자 묶음 전수.
+  ⑯ `_draw_wide` 가 펜이 달라도 마지막 런에 붙이면 → 그림자 · 폭 2 빠른 길.
 """
 import copy
 import random
@@ -234,3 +247,88 @@ async def test_packed_row_reads_like_a_row_dict():
     assert line_text(pr, 0, 7) == line_text(r, 0, 7) == "가e\u0301\uffff z  "
     assert pr.ext == {2: "e\u0301", 3: "\uffff"}
     assert not ns.pack_row(ns._Row(ns._DEFAULT_PLAIN))
+
+
+# ── 폭 2 빠른 길(pytmux-925) ─────────────────────────────────────────────────────
+_WIDE_PIECES = [
+    "가", "나다라", "漢字かなカナ", "한글넓은글자" * 3, "ぁ", "鿿", "힣", "x", "ab", " ",
+    "\U0001F600", "\u200d", "\U0001F1F0", "\u0301", "\ufe0f", "ᄀ", "\x1b[31m", "\x1b[0m",
+    "\x1b]8;;http://x\x1b\\", "\x1b]8;;\x1b\\", "\r", "\n", "\r\n", "\x1b[2G", "\x1b[1;3H",
+    "\x1b[K", "\x1b[2@", "\x1b[1P", "\x1b[3X", "\x1b[?7l", "\x1b[?7h", "\x1b[4h", "\x1b[4l",
+    "\x1b[?1049h", "\x1b[?1049l", "\x1b[2;4r", "\x1b[r", "\x1bM",
+]
+
+
+def _wide_stream(rng: random.Random, n: int) -> bytes:
+    out = []
+    for _ in range(n):
+        p = rng.choice(_WIDE_PIECES)
+        if rng.random() < 0.2:
+            p = p * rng.randint(2, 25)
+        out.append(p)
+    return "".join(out).encode("utf-8")
+
+
+async def test_wide_fast_path_matches_per_char_grid():
+    """폭 2 빠른 길(`_draw_wide`)은 글자당 길과 같은 격자 · 스크롤백 · dirty 를 낸다 —
+    대조군은 `_draw_wide` 를 `_draw_chars` 로 갈아끼운 것(ASCII 빠른 길 시험과 같은 틀)."""
+    import test_native_ascii_fast_path as af
+    from harness import patched
+    rng = random.Random(925)
+    ran = 0
+    for case in range(300):
+        cols = rng.choice([1, 2, 3, 4, 5, 8, 13, 40])
+        rows = rng.choice([1, 2, 3, 6])
+        chunk = rng.choice([1, 3, 7, 64, 4096])
+        data = _wide_stream(rng, rng.randint(5, 60))
+        fast = af._run(data, cols, rows, chunk)
+        with patched(ns._NativeBase, _draw_wide=ns._NativeBase._draw_chars):
+            slow = af._run(data, cols, rows, chunk)
+        for i, (f, sl) in enumerate(zip(fast.pop("dirty"), slow.pop("dirty"))):
+            assert sl <= f, (case, i, sorted(sl - f), data)
+        assert fast == slow, (case, cols, rows, chunk, data)
+        ran += 1
+    assert ran == 300
+
+
+async def test_wide_fast_path_class_is_width_two_and_never_joins():
+    """`_WIDE_CLASS` 의 글자는 전부 폭 2 이고 어떤 앞 셀에도 군집으로 이어지지 않는다(전수)."""
+    import re
+    from pytmuxlib import cellwidth
+    rx = re.compile("[" + ns._WIDE_CLASS + "]")
+    chars = [chr(o) for o in range(0x110000) if rx.match(chr(o))]     # 유니코드 전 범위
+    assert len(chars) > 30000
+    prevs = ("a", "가", "\u200d", "x\u200d", "\U0001F468\u200d", "\U0001F1F0", "ᄀ", "")
+    for c in chars:
+        assert ns._wcwidth(c) == 2, hex(ord(c))
+        assert not any(cellwidth.joins_previous(p, c) for p in prevs), hex(ord(c))
+    # 빠른 길이 실제로 탄다 — 넓은 글자 줄은 그림자 하나(한 펜 런)로 스크롤백에 간다
+    p = Pane(pid=-1, fd=-1, cols=80, rows=4, history_limit=100)
+    p.feed(("\r\n".join("%3d " % i + _HANGUL[:30] for i in range(20)) + "\r\n").encode())
+    assert all(r.runs is None and r.ext is None for r in p._main.history.top)
+    from harness import patched
+
+    def boom(screen, data):                         # 폭 2 구간이 글자당 길로 새면 붉다
+        raise AssertionError("글자당 길로 갔다: %r" % data)
+    with patched(ns._NativeBase, _draw_chars=boom):
+        p.feed(("漢字かなカナ가나다" * 9 + "\r\n").encode())
+
+
+async def test_packed_line_serializer_matches_cell_path():
+    """`_serialize_line` 의 런 단위 길(`_serialize_packed_line`)이 셀 길과 같은 글을 낸다 —
+    무작위 흐름의 모든 스크롤백 행 · 행보다 좁은/넓은 폭 · 링크 · 넓은 글자 뒤칸 · 반전 기본 칸."""
+    from pytmuxlib import model
+    rows = 0
+    for seed in range(20):
+        p = Pane(pid=-1, fd=-1, cols=40, rows=6, history_limit=500)
+        p.feed(_stream(5000 + seed, 2500))
+        p.feed(_wide_stream(random.Random(seed), 200))
+        for r in p._main.history.top:
+            if r.ext is not None:
+                continue
+            for cols in (40, 27, 3, 1, 60):
+                cell_path = p._serialize_line({x: c for x, c in enumerate(r.cells(cols))}, cols)
+                assert model._serialize_packed_line(r, cols) == cell_path, (seed, cols, r)
+                assert p._serialize_line(r, cols) == cell_path
+            rows += 1
+    assert rows > 2000, rows
