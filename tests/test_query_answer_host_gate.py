@@ -8,7 +8,9 @@ OS 와 상관없이 못박는다:
 
   ① 표지가 있는 pty → 셋 다 답한다(`model.REPLY_TO_CHILD` 가 꺼진 Windows 모양에서도).
   ② 표지가 없거나 참이 아닌 pty(시스템 conhost · pywinpty · 시험 대역 · Mock) → 아무것도 안 답한다.
-  ③ 표지가 있어도 셋 밖의 답(kitty `?u` · XTWINOPS)은 Windows 에서 그대로 막힌다(안 재 봤다).
+  ③ 표지가 있어도 셋 밖의 답(XTWINOPS)은 Windows 에서 그대로 막힌다(안 재 봤다).
+  ⑦ 키보드 질의 둘(kitty `CSI ? u` · XTQMODKEYS `CSI ? 4 m`)은 **표지와 무관하게** Windows 에서도
+     답한다(pytmux-893 3회차) — 두 호스트 다 그 둘을 스스로 답하지 않고 넘긴다(이중 답 0 실측).
   ④ DA2·DA3(`CSI > c`·`CSI = c`)은 DA1 이 아니다 — DA1 답(`?6c`)으로 오답하지 않는다.
   ⑤ 의사콘솔 층이 답한 시작 핸드셰이크 질의는 **스트림에서 걷어 낸다** — 남기면 파서가 두 번째로
      답한다. 시한 안에 못 본 늦은 질의도 `ESC[?9001h` 앞이면 걷는다(답은 안 한다).
@@ -74,11 +76,11 @@ async def test_non_forwarding_ptys_answer_nothing():
 
 
 async def test_forwarding_host_other_replies_stay_blocked():
-    """③ 표지가 있어도 셋 밖의 답은 Windows 에서 막힌다(kitty 키보드 질의 · XTWINOPS)."""
+    """③ 표지가 있어도 셋 밖의 답은 Windows 에서 막힌다(XTWINOPS — 키보드 질의 둘은 ⑦)."""
     with harness.patched(model, REPLY_TO_CHILD=False):
         p = _pane(_Pty(fwd=True))
         p.cell_px = (10, 20)             # XTWINOPS 가 답할 수 있게(크기를 안다)
-        p.feed(b"\x1b[?u\x1b[14t\x1b[16t")
+        p.feed(b"\x1b[14t\x1b[16t")
         assert p.pty.written == b"", p.pty.written
 
 
@@ -182,3 +184,24 @@ async def test_handshake_peek_skips_when_a_reader_is_already_blocked():
     cp._answer_handshake_da1(wait_s=5.0)       # 엿봤다면 POSIX 에서는 `_k32` 가 없어 터진다
     assert cp.handshake_da1 == "reader_busy" and cp._hs_strip is True
     assert cp._handshake_pending is False
+
+
+async def test_kbd_queries_are_answered_on_windows_on_both_host_kinds():
+    """⑦ Windows 모양에서 키보드 질의 둘은 시스템(표지 없음)·번들(표지) 두 판정 경로 다 **한 벌씩**
+    답하고, 나머지 규칙(DA1·CPR·DSR 은 표지가 있을 때만 · XTWINOPS 는 막힘)은 그대로다."""
+    with harness.patched(model, REPLY_TO_CHILD=False):
+        for fwd in (None, True):
+            pty = _Pty(fwd=fwd)
+            p = _pane(pty)
+            p.cell_px = (10, 20)
+            p.feed(b"\x1b[>5u\x1b[>4;2m")
+            assert pty.written == b"", pty.written           # 설정은 답이 없다
+            p.feed(b"\x1b[?u\x1b[?4m")
+            assert pty.written == b"\x1b[?5u\x1b[>4;2m", (fwd, pty.written)
+            pty.written = b""
+            p.feed(b"\x1b[3;5H\x1b[c\x1b[6n\x1b[5n\x1b[14t")
+            want = b"\x1b[?6c\x1b[3;5R\x1b[0n" if fwd else b""
+            assert pty.written == want, (fwd, pty.written)
+            pty.written = b""
+            p.feed(b"\x1b[?5u\x1b[?0u\x1b[?4;2m")                # 답 모양 — 질의가 아니다(3회차 ①)
+            assert pty.written == b"", (fwd, pty.written)

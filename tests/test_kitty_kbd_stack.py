@@ -123,11 +123,17 @@ async def test_modify_other_keys_snapshot_roundtrip_and_old_snapshot():
     assert r.mok == 0
 
 
-async def test_modify_other_keys_query_gated_off_on_conpty():
+async def test_kbd_queries_are_answered_on_conpty_but_other_replies_stay_blocked():
+    """pytmux-893 3회차 ②: Windows(ConPTY) 모양에서도 키보드 질의 둘에는 답한다 — 두 호스트 다 그 둘을
+    스스로 답하지 않고 넘기므로 이중 답이 없다. DA1 같은 나머지 답은 종전대로 막힌다(919 표지 없음)."""
     with harness.patched(model, REPLY_TO_CHILD=False):
         p = _pane()
-        p.feed(b"\x1b[>4;2m")
-        assert p.mok == 2 and _ask_mok(p) == b""   # 상태는 추적, 답은 kitty `?u` 와 같이 막는다
+        p.feed(b"\x1b[>5u\x1b[>4;2m")
+        assert p.mok == 2 and _ask_mok(p) == b"\x1b[>4;2m"
+        assert _ask(p) == b"\x1b[?5u"
+        p.pty.written = b""
+        p.feed(b"\x1b[c\x1b[6n")
+        assert p.pty.written == b"", p.pty.written
 
 
 async def test_set_modes():
@@ -184,12 +190,14 @@ async def test_split_across_feed_chunks():
     assert p.kbd_main == [1]
 
 
-async def test_query_reply_gated_off_on_conpty():
+async def test_query_reply_reaches_the_child_on_conpty_too():
+    """종전(785)에는 Windows 에서 `?u` 에 답하지 않아 앱이 미지원으로 폴백했다 — Claude Code 는 그래서
+    Windows 에서 kitty 를 영영 안 켰다. pytmux-893 3회차 ②에서 연다(근거 = `Pane._reply_to_child`)."""
     with harness.patched(model, REPLY_TO_CHILD=False):
         p = _pane()
         p.feed(b"\x1b[>1u")
-        assert p.kbd_main == [1]                # 상태는 추적하되
-        assert _ask(p) == b""                   # 응답은 안 쓴다(앱은 미지원으로 폴백)
+        assert p.kbd_main == [1]
+        assert _ask(p) == b"\x1b[?1u"
 
 
 async def test_snapshot_roundtrip_and_alt_restore():

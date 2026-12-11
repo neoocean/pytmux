@@ -30,6 +30,8 @@ def _featurecalls():
 # (Pane._reply_to_child 주석 참조). 모듈 상수라 테스트가 monkeypatch 로 양쪽을 다 돈다.
 # 예외 하나(pytmux-919): 패널의 pty 가 «호스트가 질의를 넘긴다»(`forwards_queries is True` —
 # 번들 OpenConsole 만)고 밝히면 DA1·DSR·CPR **셋만** 답한다(`Pane._reply_query`).
+# 예외 둘(pytmux-893 3회차): kitty `CSI ? u` · XTQMODKEYS `CSI ? 4 m` 의 답은 호스트와 무관하게
+# 간다(`_reply_to_child(kbd_query=True)`) — 두 호스트 다 그 둘을 스스로 답하지 않고 넘긴다.
 REPLY_TO_CHILD = os.name != "nt"
 
 
@@ -1207,7 +1209,8 @@ class Pane:
         """화면 모델의 DA1·DSR·CPR 답(`write_process_input`) — 질의를 넘기는 호스트에서도 지난다."""
         self._reply_to_child(data, host_query=True)
 
-    def _reply_to_child(self, data: str, host_query: bool = False) -> None:
+    def _reply_to_child(self, data: str, host_query: bool = False,
+                        kbd_query: bool = False) -> None:
         """단말 **질의 응답**(CPR/DSR/DA)을 이 패널의 pty stdin 으로 되돌려준다.
 
         nativescreen 의 `report_device_status`(DSR/CPR `ESC[6n`)·
@@ -1250,9 +1253,25 @@ class Pane:
         까닭: ① 호스트의 시작 핸드셰이크 질의는 의사콘솔 층이 답하고 **스트림에서 걷어 낸다**
         (`conpty._ConPty._answer_handshake_da1`) — 파서에 올라오는 질의는 전부 자식의 것이다.
         ② 시스템 conhost·pywinpty·원격(옛 pty-host) 패널은 그 표지가 없어 종전처럼 막힌다 —
-        스스로 답하는 호스트에 또 답하면 이중 답이 키 입력으로 샌다. ③ 그 밖의 답(kitty
-        `?u`·그림·XTWINOPS)은 재지 않았으니 Windows 에서는 그대로 막는다."""
-        if not REPLY_TO_CHILD and not (host_query and self._host_forwards_queries()):
+        스스로 답하는 호스트에 또 답하면 이중 답이 키 입력으로 샌다. ③ 그 밖의 답(그림·
+        XTWINOPS)은 재지 않았으니 Windows 에서는 그대로 막는다.
+
+        ★ **예외 둘 — 키보드 질의**(pytmux-893 3회차 · `kbd_query=True` 는 `_on_kbd` 만 싣는다):
+        kitty `CSI ? u` 와 XTQMODKEYS `CSI ? 4 m` 에는 **호스트와 무관하게** 답한다. 이것이 없으면
+        Claude Code 처럼 `?u` 의 답을 보고서야 `CSI > 5 u`·`CSI > 4 ; 2 m` 를 내는 앱이 Windows
+        에서 영영 그 단계를 켜지 않는다. 안전한 까닭(2026-12-11 실측 · 번들 1.24 · 시스템 conhost
+        10.0.26100 · 격리 서버): ① 두 호스트 다 그 둘을 **스스로 답하지 않고 넘긴다** — 이중 답 0.
+        ② 호스트가 스스로 그 둘을 묻는 일은 관측되지 않았다 — 07-27 사고(핸드셰이크에 답함)의
+        모양이 없다. ③ 답 모양 `CSI ? N u` 는 파서가 질의로 읽지 않는다(`vtparse` · 3회차 ①) —
+        셸 오류문이 답을 되찍어도 또 답하지 않는다. VT 입력 모드 앱은 원문 그대로 ~1~3ms 에
+        받는다(번들은 보통 모드 앱에도 글자로 넘기고 시스템은 삼킨다 — 그래서 Claude Code 는
+        번들에서만 켜진다).
+        ⚠ **남는 위험**: 묻고 **안 읽은 채 끝난** 앱의 답은 번들 호스트에서 셸 줄에 글자로 한 번
+        박혀 다음 명령을 깨뜨린다(cmd `^[[?0u^[[>4;0m` · PowerShell `[>4;0m`) — 지금 DA1 답(919)과
+        같은 부류·같은 크기다(시스템 호스트는 삼킨다). 시한을 넘긴 늦은 답은 앱의 키 입력이 된다
+        (Unix · 919 와 같다)."""
+        if not (REPLY_TO_CHILD or kbd_query
+                or (host_query and self._host_forwards_queries())):
             return
         pty = self.pty
         if pty is None or not data:
@@ -1574,7 +1593,7 @@ class Pane:
             return
         if op == "modkeys_query":
             if args and args[0] == 4:
-                self._reply_to_child("\x1b[>4;%dm" % self.mok)
+                self._reply_to_child("\x1b[>4;%dm" % self.mok, kbd_query=True)
             return
         if op == "ris":
             self.kbd_main, self.kbd_alt = [], []
@@ -1603,7 +1622,7 @@ class Pane:
             cur = st[-1]
             st[-1] = (f if mode == 1 else cur | f if mode == 2 else cur & ~f)
         elif op == "query":
-            self._reply_to_child("\x1b[?%du" % self.kbd_flags)
+            self._reply_to_child("\x1b[?%du" % self.kbd_flags, kbd_query=True)
 
     def _on_osc(self, code: str, param: str) -> None:
         """타이틀 밖의 OSC 를 관찰자에게 넘긴다(셸 통합 = OSC 133/7).

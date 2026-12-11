@@ -436,7 +436,7 @@ async def test_real_pty_app_receives_shift_enter_as_csi_u():
 
 async def test_real_pty_app_gets_alternate_keys_then_modify_other_keys():
     """관문(pytmux-893) — 실 PTY 의 앱이 `CSI > 5 u` · `CSI > 4 ; 2 m` 을 내면 서버가 layout 에 kbd=5 ·
-    mok=2 를 세우고(POSIX 면 질의에 `CSI ? 5 u` · `CSI > 4 ; 2 m` 으로 답하고), 정본 인코더가 그 칸으로
+    mok=2 를 세우고(질의에 `CSI ? 5 u` · `CSI > 4 ; 2 m` 으로 답하고 — Windows 도), 정본 인코더가 그 칸으로
     Ctrl+Shift+A → `CSI 97:65;6u` 를, kitty 를 내린 뒤 Ctrl+P → `CSI 27;5;112~` 를 앱 stdin 에 닿게 한다."""
     d = tempfile.mkdtemp(prefix="pytmux-kbd893-")
     script, out = os.path.join(d, "dump.py"), os.path.join(d, "in.txt")
@@ -468,9 +468,10 @@ async def test_real_pty_app_gets_alternate_keys_then_modify_other_keys():
             skip("ConPTY 가 앱의 `CSI > 5 u`·`CSI > 4;2m` 을 서버로 통과시키지 않는다(레거시로 남아 안전)")
             return
         assert target(srv, sess) == (5, 2)
-        if os.name != "nt":   # Windows 는 질의 답을 막는다(model.REPLY_TO_CHILD) — 상태만 잰다
-            assert await _wait(lambda: b"1b5b3f3575" in text(), 5), text()          # ESC[?5u
-            assert await _wait(lambda: b"1b5b3e343b326d" in text(), 5), text()      # ESC[>4;2m
+        # 질의 둘의 답은 Windows(ConPTY)에서도 앱 stdin 에 닿는다(pytmux-893 3회차 ② — 종전에는
+        # `if os.name != "nt"` 로 POSIX 만 쟀다). 이 앱은 VT 입력 모드라 원문 그대로 받는다.
+        assert await _wait(lambda: b"1b5b3f3575" in text(), 5), text()              # ESC[?5u
+        assert await _wait(lambda: b"1b5b3e343b326d" in text(), 5), text()          # ESC[>4;2m
         kbd, mok = target(srv, sess)
         data = key_to_bytes(_ev("ctrl+shift+a", None), kbd, mok)
         assert data == b"\x1b[97:65;6u"
