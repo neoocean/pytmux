@@ -113,11 +113,42 @@ def test_wire_flow_requests_once_and_transmits_on_complete():
     assert len(writes) == 1
     k = _apcs(writes[0])[0][0]
     assert k["i"] == str(0x200000) and k["f"] == "100" and k["c"] == "2" and k["r"] == "1"
-    # 같은 모양을 다시 놓아도 다시 안 보낸다 · 다른 모양(상자)이면 새 id 로 다시 보낸다
+    # 같은 모양을 다시 놓아도 다시 안 보낸다 · 다른 모양이 **동시에** 보이면 새 id 로 다시 보낸다
     g.on_msg({"t": "img-place", "pane": 2, "alt": False, "placements": [pl]})
     assert len(writes) == 1
     g.on_msg({"t": "img-place", "pane": 2, "alt": False, "placements": [dict(pl, cols=4, rows=2)]})
     assert len(writes) == 2 and _apcs(writes[1])[0][0]["i"] == str(0x200001)
+    assert _apcs(writes[1])[0][1], "동시에 보이는 둘째 모양은 바이트를 실어야 한다"
+
+
+def test_reshape_reuses_the_host_id_without_bytes():
+    """모양만 바뀌면(크기 변경·스크롤 자르기) 바이트를 다시 안 보낸다 — 같은 호스트 id 의 배치만
+    갈아 끼운다(사용자 결정 2026-12-12). 칠하는 칸의 전경색(= id)도 그대로다."""
+    g, writes, reqs = _gfx()
+    data = _feed_image(g)
+    pl = {"hash": H64, "row": 0, "col": 0, "cols": 2, "rows": 1, "z": 0, "src": [0, 0, 20, 40]}
+    g.on_msg({"t": "img-place", "pane": 1, "placements": [pl]})
+    g.on_msg({"t": "img-data", "hash": H64, "off": 0, "total": len(data),
+              "data": base64.b64encode(data).decode()})
+    assert len(writes) == 1
+    g.blobs.clear()                 # 로컬에서 바이트를 버렸어도 재배치는 된다(호스트가 쥐고 있다)
+    g.on_msg({"t": "img-place", "pane": 1,
+              "placements": [dict(pl, cols=4, rows=2, src=[0, 10, 20, 30])]})
+    assert reqs == [H64], "재배치하려고 바이트를 다시 청했다"
+    assert len(writes) == 2
+    seq = _apcs(writes[1])
+    assert [k for k, _ in seq] == [
+        {"a": "d", "d": "i", "i": str(0x200000), "q": "2"},
+        {"a": "p", "U": "1", "i": str(0x200000), "q": "2", "c": "4", "r": "2",
+         "x": "0", "y": "10", "w": "20", "h": "30"}], seq
+    assert all(not payload for _, payload in seq), "재배치에 바이트가 실렸다"
+    key = clientgfx._key(clientgfx._sane_placement(dict(pl, cols=4, rows=2, src=[0, 10, 20, 30])))
+    assert dict(g.host) == {key: 0x200000}
+    # 호출부: 칠하기가 새 모양을 같은 id 로 놓는다
+    cells, _ = _grid(10, 4)
+    assert g.paint_pane(cells, 1, (0, 0, 10, 4), 0, 10, 4) == 8
+    fg = cells[1][3][1].color.triplet
+    assert (fg.red, fg.green, fg.blue) == (0x20, 0x00, 0x00) and cells[1][3][0] == cell_text(1, 3)
 
 
 def test_hostile_placements_and_data_are_dropped():
@@ -146,11 +177,12 @@ def test_eviction_deletes_only_shapes_no_longer_placed():
     old = clientgfx.MAX_HOST_IDS
     clientgfx.MAX_HOST_IDS = 2
     try:
-        data = _feed_image(g)
-        g.blobs[H64] = data
-        for n in range(3):          # 패널 셋에 모양 셋 — 마지막에는 패널 0 의 것만 안 보인다
+        hs = [("%x" % (0xA0 + n)) * 32 for n in range(3)]      # 그림 셋 — 재배치(같은 그림)와 가른다
+        for h in hs:
+            g.blobs[h] = _feed_image(g, h=h)
+        for n in range(3):          # 패널 셋에 그림 셋 — 마지막에는 패널 0 의 것만 안 보인다
             g.on_msg({"t": "img-place", "pane": n,
-                      "placements": [{"hash": H64, "row": 0, "col": 0, "cols": n + 1, "rows": 1}]})
+                      "placements": [{"hash": hs[n], "row": 0, "col": 0, "cols": n + 1, "rows": 1}]})
             if n == 1:
                 g.on_msg({"t": "img-place", "pane": 0, "placements": []})
         dels = [k for w in writes for k, _ in _apcs(w) if k.get("a") == "d"]

@@ -23,8 +23,12 @@
     바꿔 id 를 깬다. 콘솔이 256색이면 Rich 가 24비트를 근사로 내린다 → 그때는 그림 칸을 안 낸다
     (``active``). kitty·Ghostty 는 ``COLORTERM=truecolor`` 를 세운다.
   · **밑줄색(배치 id)은 못 낸다** — Rich ``Style`` 에 SGR 58 칸이 없다. 그래서 호스트 id 하나에 가상
-    배치 하나다: 같은 그림을 다른 모양(자르기·칸 크기)으로 놓으면 호스트 id 를 따로 쓰고 바이트도 다시
-    보낸다(``_key``).
+    배치 하나다(``_key``). 같은 그림이 다른 모양(자르기·칸 크기)으로 **동시에** 보이면 호스트 id 를 따로
+    쓰고 바이트도 따로 보낸다.
+  · ★ **모양만 바뀐 것은 바이트를 다시 안 보낸다**(사용자 결정 2026-12-12 · ``_reshape_seq``): 옛 모양이
+    더는 안 보이면 그 호스트 id 를 그대로 쓰고 배치만 갈아 끼운다(``a=d,d=i`` 소문자 = 배치만 지우고
+    데이터는 남김 → ``a=p,U=1``). 크기 변경·스크롤 자르기가 그 경우다. 호스트가 그 사이 데이터를
+    버렸으면(저장 한도) 그 그림은 빈칸으로 남는다 — ``q=2`` 라 알 길이 없다.
   · 칸 안 픽셀 오프셋(``x``·``y``)은 플레이스홀더에 자리가 없어 버린다. 호스트는 상자(cols×rows)에
     그림을 **종횡비를 지켜 맞춘다** — 서버가 셀 픽셀을 모르면(10×20 가정) 가장자리에 여백이 생길 수 있다.
 
@@ -117,9 +121,7 @@ def transmit_seq(host_id: int, meta: dict, data: bytes, src, cols: int, rows: in
     keys = ["a=T", "U=1", "i=%d" % host_id, "f=%d" % fmt, "q=2", "c=%d" % cols, "r=%d" % rows]
     if fmt != 100:
         keys += ["s=%d" % meta["w"], "v=%d" % meta["h"]]
-    sx, sy, sw, sh = src
-    if sw and sh and (sx or sy or sw != meta["w"] or sh != meta["h"]):
-        keys += ["x=%d" % sx, "y=%d" % sy, "w=%d" % sw, "h=%d" % sh]
+    keys += _crop_keys(meta, src)
     b64 = base64.b64encode(data).decode("ascii")
     parts = [b64[i:i + APC_CHUNK] for i in range(0, len(b64), APC_CHUNK)] or [""]
     out = []
@@ -130,6 +132,20 @@ def transmit_seq(host_id: int, meta: dict, data: bytes, src, cols: int, rows: in
         else:
             out.append(apc(more, part))
     return "".join(out)
+
+
+def _crop_keys(meta: dict, src) -> list:
+    sx, sy, sw, sh = src
+    if sw and sh and (sx or sy or sw != meta["w"] or sh != meta["h"]):
+        return ["x=%d" % sx, "y=%d" % sy, "w=%d" % sw, "h=%d" % sh]
+    return []
+
+
+def reshape_seq(host_id: int, meta: dict, src, cols: int, rows: int) -> str:
+    """이미 호스트에 있는 그림의 가상 배치를 갈아 끼운다 — 바이트 없이(머리말 ★). 소문자 ``d=i`` 는
+    배치만 지우고 데이터는 남긴다. 배치가 둘이면 플레이스홀더가 어느 것을 쓸지 정해지지 않으므로 먼저 지운다."""
+    keys = ["a=p", "U=1", "i=%d" % host_id, "q=2", "c=%d" % cols, "r=%d" % rows] + _crop_keys(meta, src)
+    return apc("a=d,d=i,i=%d,q=2" % host_id) + apc(",".join(keys))
 
 
 def delete_seq(host_id: int) -> str:
@@ -192,20 +208,16 @@ class HostGfx:
                 self.place[pid] = pls
             else:
                 self.place.pop(pid, None)
-            self._fetch(pls)
-            self._sync_host()
+            # 먼저 호스트가 이미 쥔 것으로 채우고(재배치 포함) 그래도 바이트가 모자란 것만 청한다.
+            self._fetch(self._sync_host())
             return True
         if t == "img-data":
             return self._on_data(msg)
         return False
 
-    def _fetch(self, pls):
-        for pl in pls:
-            h = pl["hash"]
-            if h in self.blobs:
-                self.blobs.move_to_end(h)
-                continue
-            if h in self.requested or h not in self.meta:
+    def _fetch(self, hashes):
+        for h in hashes:
+            if h in self.blobs or h in self.requested or h not in self.meta:
                 continue
             self.requested.add(h)
             self.request(h)
@@ -250,17 +262,30 @@ class HostGfx:
                 live.setdefault(_key(pl), pl)
         return live
 
-    def _sync_host(self):
-        """보이는 배치가 가리키는 모양 중 바이트가 있는데 아직 안 보낸 것을 보내고, 상한을 넘으면
-        안 쓰는 것부터 호스트에서 지운다."""
+    def _sync_host(self) -> set:
+        """보이는 배치가 가리키는 모양 중 아직 호스트에 없는 것을 세우고(재배치 · 바이트 전송), 상한을
+        넘으면 안 쓰는 것부터 호스트에서 지운다. 바이트가 없어 못 세운 그림의 해시를 돌려준다."""
         live = self._live_keys()
+        missing = set()
         for key, pl in live.items():
+            if pl["hash"] in self.blobs:
+                self.blobs.move_to_end(pl["hash"])     # 보이는 그림의 바이트는 LRU 에서 앞으로
             if key in self.host:
                 self.host.move_to_end(key)
                 continue
-            data = self.blobs.get(pl["hash"])
             meta = self.meta.get(pl["hash"])
-            if data is None or meta is None:
+            if meta is None:
+                continue
+            # 같은 그림의 옛 모양이 더는 안 보이면 그 id 를 물려받는다 — 바이트 없이 배치만(머리말 ★).
+            old = next((k for k in self.host if k[0] == pl["hash"] and k not in live), None)
+            if old is not None:
+                hid = self.host.pop(old)
+                self.write(reshape_seq(hid, meta, pl["src"], pl["cols"], pl["rows"]))
+                self.host[key] = hid
+                continue
+            data = self.blobs.get(pl["hash"])
+            if data is None:
+                missing.add(pl["hash"])
                 continue
             hid = self._next_id
             self._next_id += 1
@@ -275,6 +300,7 @@ class HostGfx:
             hid = self.host.pop(victim)
             self._styles.pop(hid, None)
             self.write(delete_seq(hid))
+        return missing
 
     def close(self):
         """호스트에 보낸 그림을 전부 지운다(최선 — 대체 화면을 떠나면 호스트가 어차피 버린다)."""
