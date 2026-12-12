@@ -982,6 +982,11 @@ pub struct SessionView {
     /// press 를 받은 앱이 release 도 받아야 한다. 안 그러면 그 앱은 버튼이 영원히
     /// 눌린 줄 안다(TUI 와 같은 상태·같은 이유).
     mouse_fwd: Option<(i64, u8)>,
+    /// Claude 프롬프트 입력박스 안에서 잡은 왼쪽 누름(pytmux-859 · 정본 `app._psel_mouse`) — 뗄 때 몸짓
+    /// 하나(point·drag·word)가 된다.
+    prompt_press: Option<PromptPress>,
+    /// 직전 입력박스 클릭 `(패널, 셀, 시각)` — 더블클릭(word) 판정(정본 `app._psel_last_click`).
+    prompt_last_click: Option<(i64, (u16, u16), Instant)>,
     /// 직전 캔버스 마우스 이벤트(누름·끌기·뗌·이동)의 칸(pytmux-581).
     ///
     /// 정본은 바깥 단말이 **칸이 바뀔 때만** 모션을 보고하므로 같은 칸 반복이 애초에 안
@@ -1524,6 +1529,8 @@ impl SessionView {
             #[cfg(test)]
             key_clock_for_test: None,
             mouse_fwd: None,
+            prompt_press: None,
+            prompt_last_click: None,
             last_mouse_cell: None,
             pointer_signed: None,
             ctrl_held: false,
@@ -1663,6 +1670,10 @@ impl SessionView {
                 return Self::key_from_keystroke(keystroke).map(|(key, mods)| ViewAction::CmdCopy(key, mods));
             }
             Some(MacCmd::Hide) => return Some(ViewAction::HideApp),
+            Some(MacCmd::LineEdge { end, shift }) => {
+                return Self::key_from_keystroke(keystroke)
+                    .map(|(key, mods)| ViewAction::CmdArrow { key, mods, end, shift });
+            }
             None => {}
         }
         // ★ AltGr 로 친 글자(검수 pytmux-34 #4).
@@ -1989,7 +2000,15 @@ impl SessionView {
     /// `Shift`·`Ctrl`·`Alt`·`meta` 가 섞이면 다른 조합이다(넓게 잡으면 그 조합이 통째로 사라진다).
     // DIVERGE(cmd+c,cmd+h): ⓒ OS 창 통합 — 정본에서는 호스트 단말이 Cmd+C(선택 복사)·Cmd+H(앱 가리기)를 받는다.
     pub(crate) fn mac_cmd_chord(keystroke: &warpui::keymap::Keystroke, mac: bool) -> Option<MacCmd> {
-        if !mac || !keystroke.cmd || keystroke.ctrl || keystroke.alt || keystroke.meta || keystroke.shift {
+        if !mac || !keystroke.cmd || keystroke.ctrl || keystroke.alt || keystroke.meta {
+            return None;
+        }
+        // DIVERGE(cmd-line-edge): ⓒ OS 창 통합 — 맥 관례의 줄 처음/끝
+        //   (Shift 면 거기까지 선택 · pytmux-859). 정본 사용자의 그 조합은 호스트 단말이 받는다.
+        if matches!(keystroke.key.as_str(), "left" | "right") {
+            return Some(MacCmd::LineEdge { end: keystroke.key == "right", shift: keystroke.shift });
+        }
+        if keystroke.shift {
             return None;
         }
         match keystroke.key.as_str() {
@@ -2018,6 +2037,25 @@ impl SessionView {
             Some(HeldSelection::AsCtrlC) => self.handle_key(Key::Char('c'), Mods::CTRL),
             None => self.handle_key(key, mods),
         }
+    }
+
+    /// 맥 `Cmd+←/→`(pytmux-859) — 평소 모드에서 활성 패널이 Claude 프롬프트 입력 상태면 `Home`/`End`
+    /// (Shift 면 `Shift+Home`/`Shift+End`)를 누른 것과 같은 길로 보낸다: 편집 키 번역(→ `^A`/`^E`)·선택
+    /// 걸음(`line_start`/`line_end`)이 그 뒤를 맡는다. 아니면 실려 온 종전 키(Alt+←/→ · `cmd-as-alt`).
+    pub(crate) fn cmd_arrow(&mut self, key: Key, mods: Mods, end: bool, shift: bool) -> bool {
+        let prompt = self.screens.top().is_none()
+            && self.mode.mode() == InputMode::Normal
+            && self.prompt_sel_target().is_some_and(|pane| self.state.claude_edit_ready(pane));
+        if !prompt {
+            return self.handle_key(key, mods);
+        }
+        let edge = match (end, shift) {
+            (false, false) => Key::Home,
+            (true, false) => Key::End,
+            (false, true) => Key::ShiftHome,
+            (true, true) => Key::ShiftEnd,
+        };
+        self.handle_key(edge, Mods::NONE)
     }
 
     /// 지금 복사할 선택이 있나(`cmd_copy`). 판이 떠 있으면 작성창의 선택만 본다 — 다른 판의 키는
@@ -2940,6 +2978,7 @@ impl SessionView {
             pane,
             motion: "clear".to_owned(),
             fallback: None,
+            at: None,
         }));
     }
 
@@ -3024,7 +3063,7 @@ impl SessionView {
         if motion == "copy" {
             // 프롬프트 글은 앱이 접은 줄바꿈이 없다 — 회신을 펴지 않는다(정본 `_copy_unwrap_geom = (0, 0)`).
             self.copy_geom = None;
-            self.pending.push(Outgoing::Command(Command::PromptSel { pane, motion, fallback: None }));
+            self.pending.push(Outgoing::Command(Command::PromptSel { pane, motion, fallback: None, at: None }));
             return true;
         }
         if !selecting && !self.state.claude_edit_ready(pane) {
@@ -3035,8 +3074,83 @@ impl SessionView {
             pane,
             motion,
             fallback: Some(proto::prompt_sel::fallback_b64(fallback)),
+            at: None,
         }));
         true
+    }
+
+    /// 캔버스 칸이 어느 패널의 Claude 입력 구획 안이면 `(패널, (행, 열))`(패널 내용 좌표 · 정본
+    /// `promptsel.mouse_box_cell`). 판정은 편집 키 번역·선택 걸음과 같은 `claude_edit_ready` 다.
+    fn prompt_box_cell(&self, x: u16, y: u16) -> Option<(i64, (u16, u16))> {
+        if self.state.popup().is_some() {
+            return None;
+        }
+        let pane = self.state.panes().iter().find(|p| x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h)?;
+        let (row, col) = (y - pane.y, x - pane.x);
+        let (top, bottom) = self.state.claude_prompt_region(pane.id)?;
+        (top <= usize::from(row) && usize::from(row) <= bottom).then_some((pane.id, (row, col)))
+    }
+
+    /// 정본 `promptsel.client_mouse_down` — 캔버스 누름 맨 앞. 수식키 없는 왼쪽 누름이 입력 구획 안이면
+    /// 잡고 `true`. 아니면 선택이 서 있을 때 `clear` 를 먼저 보내고 `false`(평소 갈래로).
+    fn prompt_mouse_down(&mut self, at: (u16, u16), mods: MouseMods, button: u8) -> bool {
+        self.prompt_press = None;
+        if self.mode.mode() != InputMode::Normal {
+            return false;
+        }
+        let hit = if button == 1 && mods == MouseMods::default() && self.prompt_sel_enabled() {
+            self.prompt_box_cell(at.0, at.1)
+        } else {
+            None
+        };
+        let Some((pane, from)) = hit else {
+            if let Some(pane) = self.prompt_sel_target()
+                && self.prompt_sel_active(pane)
+            {
+                self.pending.push(Outgoing::Command(Command::PromptSel {
+                    pane,
+                    motion: "clear".to_owned(),
+                    fallback: None,
+                    at: None,
+                }));
+            }
+            return false;
+        };
+        self.selection = None;
+        self.press = None;
+        self.prompt_press = Some(PromptPress { pane, from, at, moved: false });
+        true
+    }
+
+    /// 정본 `promptsel.client_mouse_up` — 잡은 누름을 몸짓 하나로 보낸다.
+    fn prompt_mouse_up(&mut self, press: PromptPress, at: (u16, u16)) {
+        let Some((px, py, pw, ph)) = self.state.pane_rect(press.pane) else {
+            return;
+        };
+        let cell = (
+            at.1.saturating_sub(py).min(ph.saturating_sub(1)),
+            at.0.saturating_sub(px).min(pw.saturating_sub(1)),
+        );
+        let now = self.key_clock();
+        let last = self
+            .prompt_last_click
+            .map(|(p, c, t)| (p, c, now.checked_duration_since(t).map_or(-1.0, |d| d.as_secs_f64())));
+        let gesture = proto::prompt_sel::gesture_for(press.pane, press.from, press.moved, last);
+        self.focus_pane(press.pane);
+        let at = if gesture == "drag" {
+            self.prompt_last_click = None;
+            proto::prompt_sel::PromptAt { cell, from: Some(press.from) }
+        } else {
+            // word 뒤의 세 번째 클릭은 다시 클릭이다(줄 선택은 없다).
+            self.prompt_last_click = (gesture != "word").then_some((press.pane, press.from, now));
+            proto::prompt_sel::PromptAt { cell: press.from, from: None }
+        };
+        self.pending.push(Outgoing::Command(Command::PromptSel {
+            pane: press.pane,
+            motion: gesture,
+            fallback: None,
+            at: Some(at),
+        }));
     }
 
     /// 이 키가 오버레이를 **먼저 닫는** 키인가(pytmux-606 ④). 평소 모드는 ESC·백틱·Shift+ESC,
@@ -5383,6 +5497,13 @@ impl SessionView {
             return true;
         }
         let (x, y) = at;
+        // ★ Claude 프롬프트 입력박스 안의 왼쪽 누름은 직접 선택 엔진의 것이다(pytmux-859 · 정본
+        //   `on_mouse_down` 의 팝업 관문 바로 뒤 `prompt_mouse_down`). 그 밖의 누름은 선택이 서 있으면
+        //   `clear` 를 먼저 보내고(마우스 해제 조건) 아래 평소 갈래로 간다 — 박스 밖 평드래그·Shift 넘김·
+        //   `mouse-drag-copy` 정책은 그대로다.
+        if self.state.popup().is_none() && self.prompt_mouse_down(at, mods, button) {
+            return true;
+        }
         // 콘텐츠 패널(pytmux-748): 링크·이메일 **클릭으로 열기**(GUI 전용 · DIVERGE 대장 `content-link-click`).
         // 그 밖의 누름은 패널 위에서 아무 일도 없다(선택·앱 넘김의 대상이 없다).
         if let Some(id) = self.content_pane_at(x, y) {
@@ -5742,6 +5863,15 @@ impl SessionView {
             return false;
         }
         let prev_cell = std::mem::replace(&mut self.last_mouse_cell, at);
+        // 입력박스 안에서 잡은 누름의 끌기(pytmux-859) — 임계를 넘으면 drag 로 확정한다.
+        if let Some(press) = self.prompt_press.as_mut() {
+            if let Some(cell) = at
+                && Self::drag_passes_threshold(press.at, cell, self.config.mouse_drag_threshold)
+            {
+                press.moved = true;
+            }
+            return true;
+        }
         // 썸을 끄는 중(pytmux-521) — 움직인 칸수를 core 의 산수에 넣어 Δ 를 보낸다.
         // 캔버스 밖으로 나가도(`None`) 잡은 것은 그대로다(놓을 때 푼다).
         if let Some(d) = self.sb_drag {
@@ -6451,6 +6581,13 @@ impl SessionView {
         // 서버가 없다(pytmux-798) — «연결 안 됨» 판이 입력을 모두 먹는다. 패널로 안 간다.
         if self.ended.is_some() {
             return false;
+        }
+        // 입력박스 안에서 잡은 누름을 놓았다(pytmux-859) — 몸짓 하나를 서버로(정본 `on_mouse_up` 첫 갈래).
+        if let Some(press) = self.prompt_press.take() {
+            let at = at.or(self.last_mouse_cell).unwrap_or(press.at);
+            self.last_mouse_cell = Some(at);
+            self.prompt_mouse_up(press, at);
+            return true;
         }
         self.last_mouse_cell = at;
         // 떼면 자동 스크롤은 **어디서 떼든** 멈춘다(pytmux-579 · 정본 `on_mouse_up` 첫 줄).
@@ -17431,6 +17568,9 @@ pub(crate) enum MacCmd {
     Copy,
     /// `Cmd+H` — 앱 가리기(`NSApp hide:`). 패널로 안 간다.
     Hide,
+    /// `Cmd+←/→`(Shift 면 선택 · pytmux-859) — Claude 프롬프트 입력 상태면 Home/End(Shift+Home/End)와 같은
+    /// 길(편집 키 번역 · 선택 걸음), 아니면 종전 그대로 Alt+←/→.
+    LineEdge { end: bool, shift: bool },
 }
 
 /// `Cmd+C` 가 복사할 선택이 어디 있나(`SessionView::held_selection`).
@@ -17519,6 +17659,9 @@ pub enum ViewAction {
     /// 맥 `Cmd+C`(pytmux-918) — 선택이 있으면 복사, 없으면 실린 종전 키(Alt+C)를 패널로
     /// (`SessionView::cmd_copy`). 선택은 뷰의 상태라 이벤트 콜백이 못 가른다.
     CmdCopy(Key, Mods),
+    /// 맥 `Cmd+←/→`·`Cmd+Shift+←/→`(pytmux-859) — Claude 프롬프트면 줄 처음/끝(선택), 아니면 실린 종전
+    /// 키(Alt+←/→)를 패널로(`SessionView::cmd_arrow`). 패널 상태는 이벤트 콜백이 못 가른다.
+    CmdArrow { key: Key, mods: Mods, end: bool, shift: bool },
     /// 맥 `Cmd+H`(pytmux-918) — 앱 가리기. 창 계층(`hide_app`)이 하는 일이라 `Act` 가 아니다
     /// (`WindowButton` 과 같은 사정). 본 빌드에서는 앱 메뉴 «가리기» 의 키 대응이 먼저 받는다 —
     /// 이 갈래는 메뉴가 없어도 그 조합이 패널로 새지 않게 하는 뒷받침이다.
@@ -17614,6 +17757,7 @@ impl TypedActionView for SessionView {
             ViewAction::Preedit(text) => self.handle_preedit(text),
             ViewAction::PasteRequest(entry) => self.paste_request(*entry, || ctx.clipboard().read()),
             ViewAction::CmdCopy(key, mods) => self.cmd_copy(*key, *mods),
+            ViewAction::CmdArrow { key, mods, end, shift } => self.cmd_arrow(*key, *mods, *end, *shift),
             ViewAction::HideApp => {
                 ctx.windows().hide_app();
                 false
@@ -18470,6 +18614,16 @@ pub(crate) enum PaneDropAt {
     OffCanvas,
     /// 캔버스 안 — 그 자리의 패널(없으면 `None`).
     Canvas(Option<i64>),
+}
+
+/// 입력박스 안에서 잡은 누름(pytmux-859) — 패널 · 누른 셀(패널 내용 좌표 `(행, 열)`) · 누른 캔버스 칸 ·
+/// 임계를 넘게 움직였나.
+#[derive(Debug, Clone, Copy)]
+struct PromptPress {
+    pane: i64,
+    from: (u16, u16),
+    at: (u16, u16),
+    moved: bool,
 }
 
 #[derive(Clone, Copy)]

@@ -1470,5 +1470,732 @@
     "sel:start/1b5b313b3648"
    ]
   }
- ]
+ ],
+ "mouse": {
+  "threshold": 3,
+  "gestures": [
+   {
+    "gesture": "click_in_box",
+    "events": [
+     [
+      "down",
+      6,
+      3,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      3,
+      0.0
+     ]
+    ],
+    "why": "박스 안 클릭 = 커서 이동"
+   },
+   {
+    "gesture": "drag_in_box",
+    "events": [
+     [
+      "down",
+      4,
+      3,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "move",
+      9,
+      3
+     ],
+     [
+      "up",
+      9,
+      3,
+      0.0
+     ]
+    ],
+    "why": "박스 안 끌기 = 선택"
+   },
+   {
+    "gesture": "drag_out_of_box",
+    "events": [
+     [
+      "down",
+      4,
+      3,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "move",
+      30,
+      0
+     ],
+     [
+      "up",
+      30,
+      0,
+      0.0
+     ]
+    ],
+    "why": "박스 안에서 시작해 밖에서 뗌 — 여전히 엔진의 것"
+   },
+   {
+    "gesture": "small_move_is_a_click",
+    "events": [
+     [
+      "down",
+      6,
+      3,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "move",
+      7,
+      3
+     ],
+     [
+      "up",
+      7,
+      3,
+      0.0
+     ]
+    ],
+    "why": "임계(mouse-drag-threshold) 미만은 클릭"
+   },
+   {
+    "gesture": "double_click_in_box",
+    "events": [
+     [
+      "down",
+      6,
+      3,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      3,
+      0.0
+     ],
+     [
+      "down",
+      6,
+      3,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      3,
+      0.2
+     ]
+    ],
+    "why": "더블클릭 = 낱말"
+   },
+   {
+    "gesture": "slow_second_click",
+    "events": [
+     [
+      "down",
+      6,
+      3,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      3,
+      0.0
+     ],
+     [
+      "down",
+      6,
+      3,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      3,
+      1.0
+     ]
+    ],
+    "why": "창 밖의 두 번째는 클릭"
+   },
+   {
+    "gesture": "click_on_box_rule",
+    "events": [
+     [
+      "down",
+      6,
+      2,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      2,
+      0.0
+     ]
+    ],
+    "why": "구획선도 구획 안"
+   },
+   {
+    "gesture": "click_above_box",
+    "events": [
+     [
+      "down",
+      6,
+      0,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      0,
+      0.0
+     ]
+    ],
+    "why": "박스 밖 클릭"
+   },
+   {
+    "gesture": "drag_above_box",
+    "events": [
+     [
+      "down",
+      4,
+      0,
+      1,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "move",
+      20,
+      1
+     ],
+     [
+      "up",
+      20,
+      1,
+      0.0
+     ]
+    ],
+    "why": "박스 밖 끌기"
+   },
+   {
+    "gesture": "right_click_in_box",
+    "events": [
+     [
+      "down",
+      6,
+      3,
+      3,
+      {
+       "shift": false,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      3,
+      0.0
+     ]
+    ],
+    "why": "박스 안이라도 오른쪽은 아니다"
+   },
+   {
+    "gesture": "shift_click_in_box",
+    "events": [
+     [
+      "down",
+      6,
+      3,
+      1,
+      {
+       "shift": true,
+       "ctrl": false,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      3,
+      0.0
+     ]
+    ],
+    "why": "Shift = 앱 넘김"
+   },
+   {
+    "gesture": "ctrl_click_in_box",
+    "events": [
+     [
+      "down",
+      6,
+      3,
+      1,
+      {
+       "shift": false,
+       "ctrl": true,
+       "alt": false
+      }
+     ],
+     [
+      "up",
+      6,
+      3,
+      0.0
+     ]
+    ],
+    "why": "Ctrl+클릭 = 무동작"
+   }
+  ],
+  "rows": [
+   {
+    "state": "selecting",
+    "gesture": "click_in_box",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "drag_in_box",
+    "effects": [
+     "sel:drag@3,9<3,4"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "drag_out_of_box",
+    "effects": [
+     "sel:drag@0,30<3,4"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "small_move_is_a_click",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "double_click_in_box",
+    "effects": [
+     "sel:point@3,6",
+     "sel:word@3,6"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "slow_second_click",
+    "effects": [
+     "sel:point@3,6",
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "click_on_box_rule",
+    "effects": [
+     "sel:point@2,6"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "click_above_box",
+    "effects": [
+     "clear"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "drag_above_box",
+    "effects": [
+     "clear"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "right_click_in_box",
+    "effects": [
+     "clear"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "shift_click_in_box",
+    "effects": [
+     "clear"
+    ]
+   },
+   {
+    "state": "selecting",
+    "gesture": "ctrl_click_in_box",
+    "effects": [
+     "clear"
+    ]
+   },
+   {
+    "state": "idle",
+    "gesture": "click_in_box",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "idle",
+    "gesture": "drag_in_box",
+    "effects": [
+     "sel:drag@3,9<3,4"
+    ]
+   },
+   {
+    "state": "idle",
+    "gesture": "drag_out_of_box",
+    "effects": [
+     "sel:drag@0,30<3,4"
+    ]
+   },
+   {
+    "state": "idle",
+    "gesture": "small_move_is_a_click",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "idle",
+    "gesture": "double_click_in_box",
+    "effects": [
+     "sel:point@3,6",
+     "sel:word@3,6"
+    ]
+   },
+   {
+    "state": "idle",
+    "gesture": "slow_second_click",
+    "effects": [
+     "sel:point@3,6",
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "idle",
+    "gesture": "click_on_box_rule",
+    "effects": [
+     "sel:point@2,6"
+    ]
+   },
+   {
+    "state": "idle",
+    "gesture": "click_above_box",
+    "effects": []
+   },
+   {
+    "state": "idle",
+    "gesture": "drag_above_box",
+    "effects": []
+   },
+   {
+    "state": "idle",
+    "gesture": "right_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "idle",
+    "gesture": "shift_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "idle",
+    "gesture": "ctrl_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "lossy",
+    "gesture": "click_in_box",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "lossy",
+    "gesture": "drag_in_box",
+    "effects": [
+     "sel:drag@3,9<3,4"
+    ]
+   },
+   {
+    "state": "lossy",
+    "gesture": "drag_out_of_box",
+    "effects": [
+     "sel:drag@0,30<3,4"
+    ]
+   },
+   {
+    "state": "lossy",
+    "gesture": "small_move_is_a_click",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "lossy",
+    "gesture": "double_click_in_box",
+    "effects": [
+     "sel:point@3,6",
+     "sel:word@3,6"
+    ]
+   },
+   {
+    "state": "lossy",
+    "gesture": "slow_second_click",
+    "effects": [
+     "sel:point@3,6",
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "lossy",
+    "gesture": "click_on_box_rule",
+    "effects": [
+     "sel:point@2,6"
+    ]
+   },
+   {
+    "state": "lossy",
+    "gesture": "click_above_box",
+    "effects": []
+   },
+   {
+    "state": "lossy",
+    "gesture": "drag_above_box",
+    "effects": []
+   },
+   {
+    "state": "lossy",
+    "gesture": "right_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "lossy",
+    "gesture": "shift_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "lossy",
+    "gesture": "ctrl_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "vim",
+    "gesture": "click_in_box",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "vim",
+    "gesture": "drag_in_box",
+    "effects": [
+     "sel:drag@3,9<3,4"
+    ]
+   },
+   {
+    "state": "vim",
+    "gesture": "drag_out_of_box",
+    "effects": [
+     "sel:drag@0,30<3,4"
+    ]
+   },
+   {
+    "state": "vim",
+    "gesture": "small_move_is_a_click",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "vim",
+    "gesture": "double_click_in_box",
+    "effects": [
+     "sel:point@3,6",
+     "sel:word@3,6"
+    ]
+   },
+   {
+    "state": "vim",
+    "gesture": "slow_second_click",
+    "effects": [
+     "sel:point@3,6",
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "vim",
+    "gesture": "click_on_box_rule",
+    "effects": [
+     "sel:point@2,6"
+    ]
+   },
+   {
+    "state": "vim",
+    "gesture": "click_above_box",
+    "effects": []
+   },
+   {
+    "state": "vim",
+    "gesture": "drag_above_box",
+    "effects": []
+   },
+   {
+    "state": "vim",
+    "gesture": "right_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "vim",
+    "gesture": "shift_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "vim",
+    "gesture": "ctrl_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "edited",
+    "gesture": "click_in_box",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "edited",
+    "gesture": "drag_in_box",
+    "effects": [
+     "sel:drag@3,9<3,4"
+    ]
+   },
+   {
+    "state": "edited",
+    "gesture": "drag_out_of_box",
+    "effects": [
+     "sel:drag@0,30<3,4"
+    ]
+   },
+   {
+    "state": "edited",
+    "gesture": "small_move_is_a_click",
+    "effects": [
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "edited",
+    "gesture": "double_click_in_box",
+    "effects": [
+     "sel:point@3,6",
+     "sel:word@3,6"
+    ]
+   },
+   {
+    "state": "edited",
+    "gesture": "slow_second_click",
+    "effects": [
+     "sel:point@3,6",
+     "sel:point@3,6"
+    ]
+   },
+   {
+    "state": "edited",
+    "gesture": "click_on_box_rule",
+    "effects": [
+     "sel:point@2,6"
+    ]
+   },
+   {
+    "state": "edited",
+    "gesture": "click_above_box",
+    "effects": []
+   },
+   {
+    "state": "edited",
+    "gesture": "drag_above_box",
+    "effects": []
+   },
+   {
+    "state": "edited",
+    "gesture": "right_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "edited",
+    "gesture": "shift_click_in_box",
+    "effects": []
+   },
+   {
+    "state": "edited",
+    "gesture": "ctrl_click_in_box",
+    "effects": []
+   }
+  ]
+ }
 }

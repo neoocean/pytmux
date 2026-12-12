@@ -33,6 +33,8 @@ def collect(pytmux_root: pathlib.Path) -> dict:
         "copy": doc["copy"],
         # 직접 편집 M2(pytmux-855) — 선택이 있을 때 편집 연산이 되는 키 · 되돌리기 키 · action · 회신.
         "edit": {k: v for k, v in doc["edit"].items() if k != "_comment"},
+        # 직접 편집 M3(pytmux-859) — 입력박스 안 마우스 몸짓 이름 · 클릭의 몸짓 · 더블클릭 창.
+        "mouse": {k: v for k, v in doc["mouse"].items() if k != "_comment"},
     }
 
 

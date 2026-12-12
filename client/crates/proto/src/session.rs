@@ -3161,6 +3161,22 @@ impl SessionState {
         )
     }
 
+    /// 그 패널의 Claude **입력 구획 행** `(위, 아래)`(양끝 포함 · pytmux-859) — 프롬프트 입력 상태
+    /// ([`claude_edit_ready`](Self::claude_edit_ready))가 아니면 `None`. 정본 `promptsel.prompt_box_rows`
+    /// 와 같은 판정·같은 파서다(입력박스 안 마우스가 잡을 누름을 가른다).
+    pub fn claude_prompt_region(&self, pane: i64) -> Option<(usize, usize)> {
+        if !self.claude_edit_ready(pane) {
+            return None;
+        }
+        let screen = self.screens.get(&pane)?;
+        let lines: Vec<String> = screen
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|run| run.text.as_str()).collect())
+            .collect();
+        crate::prompt_box::input_region(&lines, screen.cursor.map(|(_, y)| y as usize))
+    }
+
     /// 패널 `pane` 의 **보이는 행**을 글자만으로(위→아래) — 화면 낭독기가 읽는 본문
     /// (pytmux-795). 런 텍스트를 이어 붙이는 것은 [`prompt_text`](Self::prompt_text) 와 같은
     /// 길이다(정본 `client_prompt_text` — 와이드 글자는 서버가 이미 접어 보낸다). 받은

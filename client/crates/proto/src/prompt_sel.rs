@@ -39,6 +39,35 @@ pub struct Table {
     pub undo_key: Option<(Key, Mods)>,
     /// 편집 action 이름(`edit.action`) — 능력 광고에 action 으로 실린다.
     pub edit_action: String,
+    /// 마우스 몸짓 이름(`mouse.gestures` · pytmux-859).
+    pub gestures: Vec<String>,
+    /// 클릭 한 번의 몸짓(`mouse.click`).
+    pub click: String,
+    /// 더블클릭 창(초 · `mouse.double_click_s`).
+    pub double_click_s: f64,
+}
+
+/// 마우스 몸짓의 자리(pytmux-859) — 패널 내용 좌표 `(행, 열)`. `from` = 끌기의 누른 셀(앵커).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PromptAt {
+    pub cell: (u16, u16),
+    pub from: Option<(u16, u16)>,
+}
+
+/// 뗌 → 몸짓 이름(정본 `promptsel.gesture_for` 와 같은 규칙). 움직였으면 `drag`, 아니면 같은 패널·같은
+/// 셀의 직전 클릭이 창 안이면 `word`, 아니면 클릭. `last_click` = `(패널, 셀, 지난 초)` — 지난 초는 그
+/// 클릭부터 지금까지(음수면 창 밖으로 본다).
+pub fn gesture_for(pane: i64, from: (u16, u16), moved: bool, last_click: Option<(i64, (u16, u16), f64)>) -> String {
+    let t = table();
+    if moved {
+        return "drag".to_owned();
+    }
+    if let Some((p, cell, ago)) = last_click {
+        if p == pane && cell == from && (0.0..=t.double_click_s).contains(&ago) {
+            return "word".to_owned();
+        }
+    }
+    t.click.clone()
 }
 
 /// 편집 action 의 기본 이름(정본 `promptedit.ACTION`). M1 의 [`CAP`] 은 M1 서버도 광고하므로 가르지 못한다 —
@@ -98,6 +127,10 @@ fn parse_table(raw: &str) -> Table {
         }
     }
     t.undo_key = edit["undo"]["key"].as_str().and_then(key_of_name);
+    let mouse = &doc["mouse"];
+    t.gestures = mouse["gestures"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+    t.click = mouse["click"].as_str().unwrap_or("point").to_owned();
+    t.double_click_s = mouse["double_click_s"].as_f64().unwrap_or(0.4);
     t
 }
 
@@ -246,6 +279,19 @@ mod tests {
         assert_eq!(motion_for(cc.0, cc.1, "smart", false), None, "선택이 없으면 ^C");
         assert_eq!(motion_for(cc.0, cc.1, "smart", true).as_deref(), Some("copy"));
         assert_eq!(motion_for(Key::Left, Mods::NONE, "smart", true), None);
+    }
+
+    #[test]
+    fn the_mouse_table_follows_the_spec() {
+        assert_eq!(table().gestures, ["point", "drag", "word"]);
+        assert_eq!(table().click, "point");
+        assert!((0.2..=0.6).contains(&table().double_click_s));
+        assert_eq!(gesture_for(1, (3, 4), true, None), "drag");
+        assert_eq!(gesture_for(1, (3, 4), false, None), "point");
+        assert_eq!(gesture_for(1, (3, 4), false, Some((1, (3, 4), 0.3))), "word");
+        assert_eq!(gesture_for(1, (3, 4), false, Some((1, (3, 4), 0.9))), "point", "늦은 두 번째");
+        assert_eq!(gesture_for(1, (3, 4), false, Some((1, (3, 5), 0.1))), "point", "다른 셀");
+        assert_eq!(gesture_for(1, (3, 4), false, Some((2, (3, 4), 0.1))), "point", "다른 패널");
     }
 
     #[test]

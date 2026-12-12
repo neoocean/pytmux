@@ -33,6 +33,12 @@
   "typing": "replace",
   "undo": {"key": "ctrl+z", "op": "undo"}
  },
+ "mouse": {
+  "_comment": "pytmux-859 · 직접 편집 M3 — 입력박스 안 마우스. 클라는 normal 모드에서 수식키 없는 왼쪽 누름이 Claude 패널의 입력 구획(claude_input_region · 양끝 행 포함) 안이고 그 패널이 프롬프트 입력 상태(pane_prompt_ready)일 때만 그 누름을 잡는다(그 밖의 누름은 종전 길 그대로 — 박스 밖 평드래그·Shift 넘김·mouse-drag-copy 정책 불변). 뗄 때 몸짓 하나를 `prompt_sel {motion: <몸짓>, pane, cell: [행, 열], from?: [행, 열]}` 로 보낸다(좌표 = 패널 내용 좌표 · 0 기준). 누른 자리에서 mouse-drag-threshold 이상 움직였으면 drag(from = 누른 셀 · cell = 뗀 셀을 패널 안으로 자른 것), 아니면 click — 같은 패널·같은 셀의 직전 click 이 double_click_s 안이면 word. 그 밖의 캔버스 누름(어느 버튼이든)은 선택이 서 있으면 clear 를 먼저 보낸다(release). 서버 엔진은 셀을 정규 인덱스로 바꿔 실커서를 옮긴다 — 패널이 마우스 추적을 켰으면(fullscreen) 그 셀에 클릭(누름+뗌)을 합성하고 아니면 ←/→ k 회, 정착 뒤 재판독해 못 맞췄으면 ←/→ 로 다시 보낸다(폐루프). word = 그 글자 뒤로 옮긴 뒤 Claude 의 Alt+B 로 낱말 처음 → 앵커 → Alt+F 로 낱말 끝(경계는 Claude 가 정한다).",
+  "gestures": ["point", "drag", "word"],
+  "click": "point",
+  "double_click_s": 0.4
+ },
  "motion_bytes": {
   "left": "\u001b[D",
   "right": "\u001b[C",

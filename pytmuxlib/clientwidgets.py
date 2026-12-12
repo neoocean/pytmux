@@ -598,6 +598,15 @@ class MultiplexerView(Widget):
             self._popup_mouse_down(event)
             event.stop()
             return
+        # Claude 프롬프트 입력박스 안의 왼쪽 누름은 직접 선택 엔진의 것이다(pytmux-859 · M3) — 그 밖의
+        # 누름은 선택이 서 있으면 먼저 풀고(마우스 해제 조건) 아래 평소 갈래로 간다. 박스 밖의 평드래그·
+        # Shift 넘김·`mouse-drag-copy` 정책은 그대로다(`claude/promptsel.py` §입력박스 안 마우스).
+        if clientfeatures.prompt_mouse_down(
+                self.app, event.x, event.y, event.button,
+                tuple(bool(getattr(event, k, False)) for k in ("shift", "ctrl", "meta"))):
+            self.capture_mouse()
+            event.stop()
+            return
         # `mouse-drag-copy` 는 값이 **셋**이다(on·off·shift — 뜻은
         # keymap.drag_copy_policy 한 곳). 이 함수의 두 갈래(Shift+드래그·평드래그)가
         # 그 값을 함께 보므로 여기서 한 번만 읽어 둔다.
@@ -809,6 +818,10 @@ class MultiplexerView(Widget):
         event.stop()
 
     def on_mouse_move(self, event: events.MouseMove):
+        # 입력박스 안에서 잡은 누름의 끌기(pytmux-859) — 놓을 때 몸짓 하나가 된다.
+        if clientfeatures.prompt_mouse_move(self.app, event.x, event.y):
+            event.stop()
+            return
         # 패널 pick-up(헤더 드래그) 중 — 드롭 대상 추적(시각 강조 갱신). capture_mouse
         # 라 탭바 위로 끌면 event.y 가 음수(뷰 위쪽)로 온다 — 그건 탭바 드롭 후보라
         # 패널 강조를 끈다(놓을 때 on_mouse_up 이 탭바를 hit-test). 다른 패널 위면 그
@@ -938,6 +951,14 @@ class MultiplexerView(Widget):
             self.app._composite()
 
     def on_mouse_up(self, event: events.MouseUp):
+        # 입력박스 안에서 잡은 누름을 놓았다(pytmux-859) — point · drag · word 중 하나를 서버로.
+        if clientfeatures.prompt_mouse_up(self.app, event.x, event.y):
+            try:
+                self.release_mouse()
+            except Exception:
+                pass
+            event.stop()
+            return
         # 패널 pick-up(헤더 드래그) 완료 — 놓은 위치로 동작이 갈린다(#1):
         #   • 탭바의 다른 탭 위(event.y<0, _hit→tab)     → 그 탭으로 패널 이동
         #   • 탭바의 [+] 위(_hit→add)                    → 새 탭으로 분리(break)

@@ -106,10 +106,12 @@ def server_paste(server, pane, data):
     prompthistory.server_paste(server, pane, data)
 
 
-async def server_prompt_sel(server, client, sess, motion, pane_id, fallback, req_token=None):
+async def server_prompt_sel(server, client, sess, motion, pane_id, fallback, req_token=None,
+                            cell=None, frm=None):
     """`prompt_sel` 명령 — Claude 프롬프트 직접 선택의 걸음 하나(pytmux-853 · `claude/promptsel.py`)."""
     from .claude import promptsel
-    await promptsel.server_prompt_sel(server, client, sess, motion, pane_id, fallback, req_token)
+    await promptsel.server_prompt_sel(server, client, sess, motion, pane_id, fallback, req_token,
+                                      cell, frm)
 
 
 async def server_prompt_edit(server, client, sess, op, pane_id, text, fallback, req_token=None):

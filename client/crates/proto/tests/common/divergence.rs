@@ -682,8 +682,15 @@ pub static LEDGER: &[Row] = &[
         "맥 Cmd·Super 는 Alt 로 친다 — 정본은 호스트 단말에서 Cmd 를 받을 수 없다(사람 결정 2026-11-13). \
          맥의 예외는 호스트 단말 앱이 받던 조합들이다: `Cmd+V`(붙여넣기 · `paste_entry`) · `Cmd+=`/`−`/`0`\
          (글자 크기 · pytmux-913) · `Cmd+N`(새 창 · pytmux-794) · `Cmd+Q`(앱 메뉴 «종료» · pytmux-906) · \
-         `Cmd+C`·`Cmd+H`(위 두 줄 · pytmux-918)",
+         `Cmd+C`·`Cmd+H`(위 두 줄 · pytmux-918) · `Cmd+←/→`(Claude 프롬프트의 줄 처음/끝 · 아래 줄 · pytmux-859)",
         "없음 — 정본은 그 조합을 아예 못 받는다",
+    ),
+    d(
+        Axis::PaneKey,
+        "cmd-line-edge",
+        Class::OsWindow,
+        "맥 `Cmd+←/→` 는 Claude 프롬프트 입력 상태의 활성 패널에서 줄 처음/끝(`Home`/`End` 와 같은 길 — 편집          키 번역 `^A`/`^E`), `Cmd+Shift+←/→` 는 거기까지 선택(`Shift+Home`/`Shift+End` 와 같은 선택 걸음          `line_start`/`line_end`)이다(`SessionView::cmd_arrow` · 맥 관례 · pytmux-859). 그 밖의 패널에서는          `cmd-as-alt` 그대로 Alt+←/→. 정본 사용자의 그 조합은 호스트 단말 앱이 받는다",
+        "Claude 프롬프트에서 `Cmd+←/→` 로 패널에 `CSI 1;3D/C`(Alt+←/→ = Claude 의 단어 이동)를 보내던 것 —          단어 이동은 `Ctrl+←/→`·`Alt+←/→` 로 그대로 닿는다",
     ),
     // ── 마우스 ────────────────────────────────────────────────────────────────
     // (`ctrl-click-mac` 줄은 지웠다 — pytmux-689: 우클릭이 메뉴를 안 열어, 맥의 Ctrl+왼쪽

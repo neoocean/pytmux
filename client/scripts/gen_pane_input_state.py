@@ -31,6 +31,8 @@ paste_os_clipboard · 탭 깜빡임)만 기록기로 갈아 끼운다 — 그 �
 - `sel:<걸음>` · `sel:<걸음>/<fallback 16진>` — 선택 걸음(거절되면 서버가 fallback 을 패널에 쓴다)
 - `edit:<연산>` · `edit:<연산>/<fallback 16진>` — 직접 편집 연산(pytmux-855 · `prompt_edit_op` — delete ·
   cut · replace · undo). 대체의 글자는 fallback 과 같은 바이트라 따로 안 적는다
+- `sel:<몸짓>@<행>,<열>` · `sel:drag@<행>,<열><<행>,<열>` — 입력박스 안 마우스 몸짓(pytmux-859 · 뒤엣것은
+  누른 셀 = 앵커)
 - `pane:<16진>` — 패널로 간 바이트
 - `cmd:<action>` — 그 밖의 명령(탭 전환 `select_window` · 붙여넣기 `paste` …)
 - 화면 쪽(와이어 뒤에 붙인다): `mode:esc` · `mode:prefix` · `screen:menu` · `screen:command` · `blink`
@@ -120,6 +122,34 @@ KEYS = [
 ]
 
 
+#: 입력박스 안 마우스(pytmux-859) — 몸짓 하나 = 캔버스 사건 차례. 패널은 (0,0) 에 있어 캔버스 = 패널 좌표다.
+#: 행 3 이 입력 줄(행 2·4 는 박스 구획선 — 구획 안), 행 0 은 대화 줄(구획 밖). 사건 = `("down", x, y, 버튼,
+#: 수식키)` · `("move", x, y)` · `("up", x, y, 시각)`. 관측은 **선택 엔진으로 간 것만**(`clear` · `sel:…`)이다 —
+#: 박스 밖 누름의 평소 갈래(끌기 복사 · 앱 넘김 · 포커스)는 이 축이 아니라 마우스 자들이 잰다.
+def _mods(shift=False, ctrl=False, alt=False):
+    return {"shift": shift, "ctrl": ctrl, "alt": alt}
+
+
+MOUSE = [
+    ("click_in_box", [("down", 6, 3, 1, _mods()), ("up", 6, 3, 0.0)], "박스 안 클릭 = 커서 이동"),
+    ("drag_in_box", [("down", 4, 3, 1, _mods()), ("move", 9, 3), ("up", 9, 3, 0.0)], "박스 안 끌기 = 선택"),
+    ("drag_out_of_box", [("down", 4, 3, 1, _mods()), ("move", 30, 0), ("up", 30, 0, 0.0)],
+     "박스 안에서 시작해 밖에서 뗌 — 여전히 엔진의 것"),
+    ("small_move_is_a_click", [("down", 6, 3, 1, _mods()), ("move", 7, 3), ("up", 7, 3, 0.0)],
+     "임계(mouse-drag-threshold) 미만은 클릭"),
+    ("double_click_in_box", [("down", 6, 3, 1, _mods()), ("up", 6, 3, 0.0),
+                             ("down", 6, 3, 1, _mods()), ("up", 6, 3, 0.2)], "더블클릭 = 낱말"),
+    ("slow_second_click", [("down", 6, 3, 1, _mods()), ("up", 6, 3, 0.0),
+                           ("down", 6, 3, 1, _mods()), ("up", 6, 3, 1.0)], "창 밖의 두 번째는 클릭"),
+    ("click_on_box_rule", [("down", 6, 2, 1, _mods()), ("up", 6, 2, 0.0)], "구획선도 구획 안"),
+    ("click_above_box", [("down", 6, 0, 1, _mods()), ("up", 6, 0, 0.0)], "박스 밖 클릭"),
+    ("drag_above_box", [("down", 4, 0, 1, _mods()), ("move", 20, 1), ("up", 20, 1, 0.0)], "박스 밖 끌기"),
+    ("right_click_in_box", [("down", 6, 3, 3, _mods()), ("up", 6, 3, 0.0)], "박스 안이라도 오른쪽은 아니다"),
+    ("shift_click_in_box", [("down", 6, 3, 1, _mods(shift=True)), ("up", 6, 3, 0.0)], "Shift = 앱 넘김"),
+    ("ctrl_click_in_box", [("down", 6, 3, 1, _mods(ctrl=True)), ("up", 6, 3, 0.0)], "Ctrl+클릭 = 무동작"),
+]
+
+
 #: 서버 능력 광고(`server_caps`) — 지금 서버가 내는 caps 전부 + 이 축이 쓰는 action. GUI 자가 같은 광고를 먹인다.
 ADVERTISED = {"actions": ["prompt_sel", "prompt_edit_op"], "caps": []}
 
@@ -163,7 +193,13 @@ def _app(client, tmp, state):
         if action == "prompt_sel":
             m = kw.get("motion")
             fb = kw.get("fallback")
-            if m == "clear":
+            if "cell" in kw:
+                r, c = kw["cell"]
+                word = f"sel:{m}@{r},{c}"
+                if "from" in kw:
+                    word += "<{},{}".format(*kw["from"])
+                rec.wire.append(word)
+            elif m == "clear":
                 rec.wire.append("clear")
             elif fb is None:
                 rec.wire.append(f"sel:{m}")
@@ -232,6 +268,20 @@ def collect(pytmux_root: pathlib.Path) -> dict:
             if app.mode in ("esc", "prefix"):
                 ui.append(f"mode:{app.mode}")
             rows.append({"state": state, "key": name, "effects": rec.wire + ui})
+    mouse_rows = []
+    for state in STATES:
+        for name, events, _why in MOUSE:
+            app, rec = _app(client, tmp, state)
+            for ev in events:
+                if ev[0] == "down":
+                    m = ev[4]
+                    ps.client_mouse_down(app, ev[1], ev[2], ev[3], (m["shift"], m["ctrl"], m["alt"]))
+                elif ev[0] == "move":
+                    ps.client_mouse_move(app, ev[1], ev[2])
+                else:
+                    ps.client_mouse_up(app, ev[1], ev[2], now=100.0 + ev[3])
+            mouse_rows.append({"state": state, "gesture": name,
+                               "effects": [w for w in rec.wire if w == "clear" or w.startswith("sel:")]})
     states = {}
     for state, (label, screen, psel, pundo) in STATES.items():
         lines, cursor = SCREENS[screen]
@@ -247,6 +297,11 @@ def collect(pytmux_root: pathlib.Path) -> dict:
         "states": states,
         "keys": [{"key": n, "keystroke": ks, "chars": c, "why": why} for n, _ch, ks, c, why in KEYS],
         "rows": rows,
+        "mouse": {
+            "threshold": 3,
+            "gestures": [{"gesture": n, "events": [list(e) for e in ev], "why": why} for n, ev, why in MOUSE],
+            "rows": mouse_rows,
+        },
     }
 
 
@@ -265,7 +320,8 @@ def main() -> int:
             shutil.rmtree(home, ignore_errors=True)       # 이 생성기가 만든 스크래치만 치운다
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(f"{args.out}: 상태 {len(data['states'])} · 키 {len(data['keys'])} · 줄 {len(data['rows'])}")
+    print(f"{args.out}: 상태 {len(data['states'])} · 키 {len(data['keys'])} · 줄 {len(data['rows'])}"
+          f" · 마우스 줄 {len(data['mouse']['rows'])}")
     return 0
 
 

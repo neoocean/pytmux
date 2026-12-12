@@ -301,6 +301,10 @@ fn pane_input_state_a_verdict_names_its_ground_and_the_gui_half_exists() {
         gui.contains("fn pane_input_state_every_row_matches_the_canonical_answer_sheet"),
         "GUI 절반의 대조 시험이 없다"
     );
+    assert!(
+        gui.contains("fn pane_input_state_every_mouse_row_matches_the_canonical_answer_sheet"),
+        "GUI 절반의 마우스 대조 시험이 없다(pytmux-859)"
+    );
 }
 
 #[test]
@@ -320,4 +324,79 @@ fn pane_input_state_the_score_moves_only_on_purpose_and_unmeasured_is_a_debt() {
         "못 잰 상태가 {} 로 늘었다(한도 {PANE_INPUT_UNMEASURED_CEILING}) — ⛔ 새 상태는 재고 들어온다",
         score.3
     );
+}
+
+/// 입력박스 안 마우스(pytmux-859)가 잡아야 하는 몸짓 — 답지의 **모든 상태**에 줄이 있어야 한다.
+pub const REQUIRED_MOUSE: &[&str] = &[
+    "click_in_box", "drag_in_box", "double_click_in_box", "small_move_is_a_click", "click_above_box",
+    "drag_above_box", "right_click_in_box", "shift_click_in_box",
+];
+
+/// 몸짓이 입력 구획(박스 구획선 두 줄 사이 · 양끝 포함) 안에서 시작한 수식키 없는 왼쪽 누름인가(= 선택
+/// 엔진이 잡는 몸짓). 구획은 답지 화면의 구획선(`─`) 행에서 읽는다 — 이름으로 가르지 않는다.
+fn mouse_taken(g: &Value, region: (u64, u64)) -> bool {
+    let first = &g["events"][0];
+    let m = &first[4];
+    let y = first[2].as_u64().unwrap_or(u64::MAX);
+    first[0] == "down"
+        && first[3] == 1
+        && !m["shift"].as_bool().unwrap_or(true)
+        && !m["ctrl"].as_bool().unwrap_or(true)
+        && !m["alt"].as_bool().unwrap_or(true)
+        && (region.0..=region.1).contains(&y)
+}
+
+#[test]
+fn pane_input_state_the_mouse_rows_follow_the_release_rule() {
+    // 마우스 해제 조건 — 잡지 않는 누름(박스 밖 · 다른 버튼 · 수식키)은 선택이 서 있으면 `clear` **하나**,
+    // 없으면 아무것도 안 간다. 잡는 누름은 `clear` 없이 몸짓(`sel:<몸짓>@…`)만 — 몸짓이 선택을 다시 정한다.
+    let sheet = sheet();
+    let gestures = sheet["mouse"]["gestures"].as_array().expect("mouse.gestures");
+    let rows = sheet["mouse"]["rows"].as_array().expect("mouse.rows");
+    let mut missing = Vec::new();
+    for c in PANE_INPUT_CONTRACTS {
+        for g in REQUIRED_MOUSE {
+            if !rows.iter().any(|r| r["state"] == c.state && r["gesture"] == *g) {
+                missing.push(format!("{} × {g}", c.state));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "마우스 답지에 못 잰 칸이 있다(생성기 MOUSE 에 넣을 것): {missing:?}");
+    let rules: Vec<u64> = sheet["states"]["idle"]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.as_str().is_some_and(|l| l.starts_with('─')))
+        .map(|(i, _)| i as u64)
+        .collect();
+    let region = (*rules.first().expect("구획선"), *rules.last().expect("구획선"));
+    let mut wrong = Vec::new();
+    let mut taken_seen = 0;
+    for row in rows {
+        let state = row["state"].as_str().unwrap();
+        let name = row["gesture"].as_str().unwrap();
+        let g = gestures.iter().find(|g| g["gesture"] == name).expect("목록에 없는 몸짓");
+        let c = PANE_INPUT_CONTRACTS.iter().find(|c| c.state == state).expect("표에 없는 상태");
+        let effects: Vec<String> = serde_json::from_value(row["effects"].clone()).unwrap();
+        let ok = if mouse_taken(g, region) {
+            taken_seen += 1;
+            !effects.is_empty()
+                && effects.iter().all(|e| {
+                    e.starts_with("sel:point@") || e.starts_with("sel:drag@") || e.starts_with("sel:word@")
+                })
+        } else {
+            match c.stray {
+                Rule::ClearThenNormal => effects == ["clear"],
+                Rule::Normal => effects.is_empty(),
+            }
+        };
+        if !ok {
+            wrong.push(format!("{state} × {name}: {effects:?}"));
+        }
+    }
+    assert!(taken_seen >= PANE_INPUT_CONTRACTS.len() * 4, "잡는 몸짓을 거의 안 쟀다({taken_seen})");
+    assert!(wrong.is_empty(), "정본의 마우스 반응이 해제 규칙과 다르다:
+  {}", wrong.join("
+  "));
 }

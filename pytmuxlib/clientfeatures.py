@@ -296,6 +296,33 @@ def prompt_sel_key(app, event, fallback) -> bool:
         return False
 
 
+def prompt_mouse_down(app, x, y, button, mods) -> bool:
+    """입력박스 안 마우스(pytmux-859) — 캔버스 누름 맨 앞. 잡았으면 True(실패는 False = 평소 길)."""
+    try:
+        from .claude.promptsel import client_mouse_down
+        return bool(client_mouse_down(app, x, y, button, mods))
+    except Exception:
+        app._psel_mouse = None
+        return False
+
+
+def prompt_mouse_move(app, x, y) -> bool:
+    try:
+        from .claude.promptsel import client_mouse_move
+        return bool(client_mouse_move(app, x, y))
+    except Exception:
+        return False
+
+
+def prompt_mouse_up(app, x, y) -> bool:
+    try:
+        from .claude.promptsel import client_mouse_up
+        return bool(client_mouse_up(app, x, y))
+    except Exception:
+        app._psel_mouse = None
+        return False
+
+
 def prompt_edit_reply(app, msg):
     """직접 편집 회신(pytmux-855) — 초안 착지면 그 패널의 작성창 초안으로. 실패는 조용히."""
     try:

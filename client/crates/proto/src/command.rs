@@ -348,10 +348,14 @@ pub enum Command {
     /// `pytmuxlib/claude/promptsel.py`). `fallback` = 이 키가 종전 길로 보냈을 바이트의
     /// base64 — 서버가 거절하면 그것을 입력 길 그대로 패널에 쓴다(옛 동작과 같은 바이트).
     /// 서버가 `prompt_edit` 을 광고했을 때만 보낸다([`crate::prompt_sel::CAP`]).
+    ///
+    /// 마우스 몸짓(pytmux-859 · M3)은 `motion` = `point`·`drag`·`word` 에 `at` 을 싣는다 — 와이어는
+    /// `{pane, motion, cell: [행, 열], from?: [행, 열]}`(패널 내용 좌표). 몸짓에는 종전 바이트가 없다.
     PromptSel {
         pane: i64,
         motion: String,
         fallback: Option<String>,
+        at: Option<crate::prompt_sel::PromptAt>,
     },
     /// Claude 프롬프트 직접 편집 M2 의 연산 하나(pytmux-855 · 서버 `prompt_edit_op` · 엔진 =
     /// `pytmuxlib/claude/promptedit.py`) — `op` = delete·cut·replace·undo. `text` = 대체를 연 글자
@@ -668,10 +672,19 @@ impl Command {
                 None => json!({ "path": path }),
             },
             Command::OpenContent { kind } => json!({ "kind": kind }),
-            Command::PromptSel { pane, motion, fallback } => match fallback {
-                Some(f) => json!({ "pane": pane, "motion": motion, "fallback": f }),
-                None => json!({ "pane": pane, "motion": motion }),
-            },
+            Command::PromptSel { pane, motion, fallback, at } => {
+                let mut v = json!({ "pane": pane, "motion": motion });
+                if let Some(f) = fallback {
+                    v["fallback"] = json!(f);
+                }
+                if let Some(at) = at {
+                    v["cell"] = json!([at.cell.0, at.cell.1]);
+                    if let Some(from) = at.from {
+                        v["from"] = json!([from.0, from.1]);
+                    }
+                }
+                v
+            }
             Command::PromptEditOp { pane, op, text, fallback } => {
                 let mut v = json!({ "op": op, "pane": pane });
                 if let Some(t) = text {
@@ -1015,7 +1028,7 @@ impl Command {
             Command::PopupClose,
             Command::RequestVersion,
             Command::OpenContent { kind: "about" },
-            Command::PromptSel { pane: 1, motion: "left".into(), fallback: Some("G1sxOzJE".into()) },
+            Command::PromptSel { pane: 1, motion: "left".into(), fallback: Some("G1sxOzJE".into()), at: None },
             Command::PromptEditOp {
                 pane: 1,
                 op: "replace".into(),

@@ -78,6 +78,10 @@ KEY_MOTIONS = {r["key"]: r["motion"] for r in SPEC["keys"]}
 MOTION_BYTES = {k: v.encode("latin-1") for k, v in SPEC["motion_bytes"].items()}
 #: 클라가 보낼 수 있는 걸음 전부(서버가 모르는 이름은 버린다).
 MOTIONS = frozenset(set(KEY_MOTIONS.values()) | {"select_all", "ctrl_a", "copy", "clear"})
+#: 마우스 몸짓(pytmux-859 · M3) — 입력박스 안에서 시작한 누름만 클라가 보낸다(스펙 `mouse`).
+GESTURES = frozenset(SPEC["mouse"]["gestures"])
+CLICK = SPEC["mouse"]["click"]
+DOUBLE_CLICK_S = float(SPEC["mouse"]["double_click_s"])
 _RELATIVE = ("left", "right", "word_left", "word_right", "line_start", "line_end")
 _ABSOLUTE = ("up", "down", "start", "end", "select_all")
 
@@ -111,6 +115,8 @@ class View:
     imap: object = None
     blocked: Optional[str] = None
     cursor_xy: Optional[tuple] = None
+    #: 자식의 마우스 추적 `(track, sgr)`(pytmux-859) — track ≥ 1 이면 셀 클릭을 합성해 커서를 옮긴다.
+    mouse: Optional[tuple] = None
 
 
 @dataclass(frozen=True)
@@ -262,6 +268,53 @@ def _vertical(nm: _Norm, head: int, cursor_xy, step: int) -> int:
     return left[-1] if left else spots[0][1]
 
 
+def cell_hit(nm: _Norm, row: int, col: int):
+    """패널 셀 `(행, 열)` → `(정규 위치, 글자 위인가)`(pytmux-859). 위치는 «그 셀의 글자 앞» 이다 — 그
+    행에서 열이 셀 열 이하인 마지막 위치. 박스 위 행 = 처음(0) · 아래 행 = 끝(n) · 행 끝 너머 = 그 줄
+    끝. 「글자 위」 는 그 셀이 폭 있는 묶음 위였나(끌기의 끝 글자를 넣을지 가른다)."""
+    rows = {}
+    for p in range(nm.n + 1):
+        pc = nm.pos_cell(p)
+        if pc is not None:
+            rows.setdefault(pc[0], []).append((pc[1], p))
+    if not rows:
+        return 0, False
+    order = sorted(rows)
+    if row < order[0]:
+        return 0, False
+    if row > order[-1]:
+        return nm.n, False
+    if row not in rows:
+        row = max(r for r in order if r < row)
+        return max(p for _c, p in rows[row]), False
+    spots = sorted(rows[row])
+    left = [p for c, p in spots if c <= col]
+    p = left[-1] if left else spots[0][1]
+    on = False
+    if p < nm.n:
+        r, c, w = nm.cells[p]
+        on = r == row and w > 0 and c <= col < c + w
+    return p, on
+
+
+def click_bytes(view: View, nm: _Norm, target: int) -> bytes:
+    """마우스 추적을 켠 패널(Claude fullscreen)에 «그 위치 셀을 눌렀다 뗐다» 를 합성한 바이트 — 안 켰으면
+    b""(그때는 ←/→ k 회). 인코딩은 클라 패스스루(`clientwidgets._encode_mouse`)와 같다: SGR(1006)이면
+    `CSI < 0;열;행 M/m`, 아니면 X10. 좌표는 1 기준."""
+    if not view.mouse or not view.mouse[0]:
+        return b""
+    cell = nm.pos_cell(target)
+    if cell is None:
+        return b""
+    row, col = cell[0] + 1, cell[1] + 1
+    if view.mouse[1]:
+        return f"\x1b[<0;{col};{row}M\x1b[<0;{col};{row}m".encode()
+    if row > 223 or col > 223:
+        return b""
+    return (b"\x1b[M" + bytes([32, 32 + col, 32 + row])
+            + b"\x1b[M" + bytes([35, 32 + col, 32 + row]))
+
+
 def _arrows(k: int) -> bytes:
     k = max(-ARROW_BATCH, min(ARROW_BATCH, k))
     return MOTION_BYTES["left"] * (-k) if k < 0 else MOTION_BYTES["right"] * k
@@ -330,7 +383,83 @@ def im_len(im) -> int:
     return len(im.clusters)
 
 
-def _on_motion(st: Sel, motion: str, view: View, now: float):
+def _goto(st: Sel, target: int, view: View, now: float, anchor=None, queue=()):
+    """실커서를 정규 위치 `target` 으로 옮기기 시작한다(pytmux-859) — 선택은 `anchor` 로 새로 선다(None =
+    선택 없음). 마우스 추적 패널은 셀 클릭 합성, 아니면 ←/→ k 회 — 어느 쪽이든 정착 뒤 재판독해 못
+    맞췄으면 ←/→ 로 다시 보낸다(`_on_screen` 의 폐루프 · 합성 클릭을 안 받는 앱도 거기서 맞는다)."""
+    im = view.imap
+    nm = _Norm(im)
+    cur = im.cursor
+    head = nm.norm(cur)
+    target = max(0, min(target, nm.n))
+    st = Sel(anchor=anchor, text=nm.text, head=head, psel=st.psel, queue=tuple(queue))
+    acts = []
+    k = nm.raw(target) - cur
+    if k:
+        click = click_bytes(view, nm, target)
+        if click:
+            acts.append(("send", click))
+            expect = nm.raw(target)
+        else:
+            acts.append(("send", _arrows(k)))
+            expect = cur + max(-ARROW_BATCH, min(ARROW_BATCH, k))
+        st = replace(st, wait=(now + SETTLE_MAX, cur, expect, target, 0))
+    cells = psel_cells(nm, min(anchor, head), max(anchor, head)) if anchor is not None else ()
+    if cells != st.psel:
+        st = replace(st, psel=cells)
+        acts.append(("psel", cells))
+    return st, acts
+
+
+def _on_mouse(st: Sel, gesture: str, cell, frm, view: View, now: float):
+    """마우스 몸짓 하나(pytmux-859) — point(클릭 = 커서만 · 선택 해제) · drag(앵커 = 누른 셀 · 머리 = 뗀 셀)
+    · word(더블클릭 = Claude 의 Alt+B/F 경계로 낱말)."""
+    if st.wait is not None:
+        # 새 몸짓이 세워 둔 걸음을 대신한다(마우스는 마지막 뜻이 이긴다).
+        return replace(st, queue=(("mouse", gesture, cell, frm),)), []
+    why = refusal(view)
+    if why is not None:
+        st2, acts = _clear(st)
+        return st2, acts + [("notice", why)]      # 마우스는 종전 바이트가 없다 — 패널로 안 간다
+    nm = _Norm(view.imap)
+    p, on = cell_hit(nm, cell[0], cell[1])
+    if gesture == "drag" and frm is not None:
+        a, a_on = cell_hit(nm, frm[0], frm[1])
+        if p >= a:
+            p = p + 1 if on else p                  # 뗀 셀의 글자까지 넣는다
+        else:
+            a = a + 1 if a_on else a                # 거꾸로 끌면 누른 셀의 글자까지 넣는다
+        if a != p:
+            return _goto(st, p, view, now, anchor=a)
+        return _goto(st, p, view, now)
+    if gesture == "word":
+        start = min(p + 1, nm.n) if on else p
+        return _goto(st, start, view, now, queue=(("bare", "word_left"), "word_right"))
+    return _goto(st, p, view, now)
+
+
+def _on_bare(st: Sel, motion: str, view: View, now: float):
+    """선택을 세우지 않는 이동 하나(word 의 첫 걸음 — 낱말 처음으로)."""
+    if not _readable(view):
+        return _clear(st)
+    im = view.imap
+    nm = _Norm(im)
+    cur = im.cursor
+    if st.text is not None and nm.text != st.text:
+        return _clear(st)
+    st = replace(st, head=nm.norm(cur), text=nm.text)
+    edge = cur > 0 if motion in ("left", "word_left", "line_start") else cur < im_len(im)
+    if not edge:
+        return st, []
+    return (replace(st, wait=(now + SETTLE_MAX, cur, None, None, 0)),
+            [("send", MOTION_BYTES[motion])])
+
+
+def _on_motion(st: Sel, motion, view: View, now: float):
+    if isinstance(motion, tuple):
+        if motion[0] == "mouse":
+            return _on_mouse(st, motion[1], motion[2], motion[3], view, now)
+        return _on_bare(st, motion[1], view, now)
     if motion == "clear":
         return _clear(st)
     if motion == "copy":
@@ -409,6 +538,11 @@ def _on_screen(st: Sel, view: View, now: float):
     return st, acts
 
 
+def _valid_cell(c) -> bool:
+    return (isinstance(c, (list, tuple)) and len(c) == 2
+            and all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10000 for v in c))
+
+
 def step(state: Sel, event):
     """엔진 걸음 하나 — 순수 함수. `(새 상태, 행동 목록)` 을 돌려준다(모듈 문서)."""
     kind = event[0]
@@ -420,6 +554,11 @@ def step(state: Sel, event):
     if kind == "screen":
         _k, view, now = event
         return _on_screen(state, view, now)
+    if kind == "mouse":
+        _k, gesture, cell, frm, view, now = event
+        if gesture not in GESTURES or not _valid_cell(cell) or (frm is not None and not _valid_cell(frm)):
+            return state, []
+        return _on_mouse(state, gesture, tuple(cell), tuple(frm) if frm is not None else None, view, now)
     if kind == "input":
         if not state.active:
             return state, []
@@ -484,7 +623,8 @@ def server_view(server, p, win=None) -> View:
     imap = server._claude_composer_map(p)
     cur = p.screen.cursor
     xy = (None if getattr(cur, "hidden", False) else cur.x, cur.y)
-    return View(imap, blocked, xy)
+    mouse = (int(getattr(p, "mouse_track", 0) or 0), bool(getattr(p, "mouse_sgr", False)))
+    return View(imap, blocked, xy, mouse)
 
 
 def put_psel(msg: dict, pane) -> None:
@@ -540,9 +680,14 @@ async def _passthrough(server, client, pid, fallback) -> None:
         server._log_error("prompt_sel(remirror)")
 
 
-async def server_prompt_sel(server, client, sess, motion, pid, fallback, req_token=None) -> None:
+async def server_prompt_sel(server, client, sess, motion, pid, fallback, req_token=None,
+                            cell=None, frm=None) -> None:
     """`prompt_sel {motion, pane, fallback}` — `servercmd._CMD_TABLE` 의 줄(HANDLED ·
-    `featurecalls_io.server_prompt_sel` 을 지나 온다)."""
+    `featurecalls_io.server_prompt_sel` 을 지나 온다). 마우스 몸짓(pytmux-859)은
+    `{motion: point|drag|word, pane, cell, from?}` 이다."""
+    if motion in GESTURES:
+        await _server_gesture(server, client, sess, motion, pid, cell, frm)
+        return
     if motion not in MOTIONS:
         return
     win = sess.active_window if sess else None
@@ -580,6 +725,34 @@ async def server_prompt_sel(server, client, sess, motion, pid, fallback, req_tok
             await server._send_to(client, resp)
     if st.anchor is not None:
         p._psel_noticed = set()          # 선택이 섰다 — 다음 거절은 다시 한 번 말한다
+    if changed:
+        server._broadcast_session(sess)
+
+
+async def _server_gesture(server, client, sess, gesture, pid, cell, frm) -> None:
+    """마우스 몸짓 하나(pytmux-859). 원격 보기·팝업·없는 패널·스크롤백을 보는 패널(클라의 행이 라이브
+    화면의 행이 아니다)이면 아무것도 안 한다 — 몸짓에는 종전 바이트가 없다."""
+    if not _valid_cell(cell) or (frm is not None and not _valid_cell(frm)):
+        return
+    win = sess.active_window if sess else None
+    if getattr(client, "remote_view", None) or win is None or server._popup_pane_for(sess, pid) is not None:
+        return
+    p = win.pane_by_id(pid)
+    if p is None or getattr(p, "content", None) is not None or getattr(p, "scroll", 0):
+        return
+    st = getattr(p, "_psel", None) or Sel()
+    st, acts = step(st, ("mouse", gesture, cell, frm, server_view(server, p, win), time.monotonic()))
+    p._psel = st
+    changed = False
+    for a in acts:
+        if a[0] == "send":
+            _write(server, p, a[1])
+        elif a[0] == "psel":
+            changed |= _set_cells(server, p, a[1])
+        elif a[0] == "notice":
+            await _notice_once(server, client, p, a[1])
+    if st.anchor is not None:
+        p._psel_noticed = set()
     if changed:
         server._broadcast_session(sess)
 
@@ -739,6 +912,125 @@ def client_key(app, event, fallback: bytes) -> bool:
             return False                         # 싼 판정에서 이미 아니다 — 서버를 안 거친다
     app.send_cmd(ACTION, motion=motion, pane=pid,
                  fallback=base64.b64encode(fallback or b"").decode("ascii"))
+    return True
+
+
+# ─────────────── 클라 접착(정본) — 입력박스 안 마우스(pytmux-859 · M3) ───────────────
+#
+# 차례(두 클라 같다 — GUI `SessionView::prompt_mouse_*`):
+# 1. 캔버스 누름(normal 모드 · 팝업 없음)마다 `client_mouse_down` 이 **먼저** 본다. 수식키 없는 왼쪽
+#    누름이 Claude 패널의 입력 구획 안이고 그 패널이 프롬프트 입력 상태면 그 누름을 잡는다(True).
+# 2. 그 밖의 누름은 잡지 않고(False · 평소 길 그대로), 선택이 서 있으면 `clear` 를 먼저 보낸다
+#    (마우스 해제 조건 — 키의 `client_release` 와 같은 자리).
+# 3. 잡은 누름의 끌기는 `client_mouse_move` 가 먹고, 뗌에서 `client_mouse_up` 이 몸짓 하나를 보낸다.
+
+def _pane_rect(app, pid):
+    p = _layout_pane(app, pid)
+    if p is None:
+        return None
+    return p.get("x", 0), p.get("y", 0), p.get("w", 0), p.get("h", 0)
+
+
+def prompt_box_rows(app, pid):
+    """그 패널의 입력 구획 행 `(위, 아래)`(양끝 포함) — 프롬프트 입력 상태가 아니면 None. 판정은 편집 키
+    번역·선택 걸음과 같은 `pane_prompt_ready` 이고, 구획은 같은 파서(`claude_input_region`)다."""
+    from .editkeys import pane_prompt_ready
+    if not pane_prompt_ready(app, pid):
+        return None
+    content = (getattr(app, "pane_content", None) or {}).get(pid)
+    if not content:
+        return None
+    rows, cursor = content
+    lines = ["".join(seg[0] for seg in row) for row in rows]
+    from .claude import claude_input_region
+    return claude_input_region(lines, cursor[1] if cursor else None)
+
+
+def mouse_box_cell(app, x, y):
+    """캔버스 칸 `(x, y)` 가 어느 패널의 입력 구획 안이면 `(패널, (행, 열))`(패널 내용 좌표), 아니면 None."""
+    layout = getattr(app, "layout", None) or {}
+    if layout.get("popup"):
+        return None
+    for p in layout.get("panes", []) or []:
+        px, py, pw, ph = p.get("x", 0), p.get("y", 0), p.get("w", 0), p.get("h", 0)
+        if px <= x < px + pw and py <= y < py + ph:
+            region = prompt_box_rows(app, p["id"])
+            row, col = y - py, x - px
+            if region is not None and region[0] <= row <= region[1]:
+                return p["id"], (row, col)
+            return None
+    return None
+
+
+def _mouse_release(app) -> None:
+    pid = _target(app)
+    if pid is not None and pane_selecting(app, pid):
+        app.send_cmd(ACTION, motion="clear", pane=pid)
+
+
+def client_mouse_down(app, x, y, button=1, mods=()) -> bool:
+    """캔버스 누름 맨 앞(차례 1·2). 잡았으면 True — 부른 쪽은 마우스를 붙잡고 평소 갈래를 건너뛴다."""
+    app._psel_mouse = None
+    if getattr(app, "mode", "normal") != "normal":
+        return False
+    hit = None
+    if button == 1 and not any(mods) and _enabled(app):
+        hit = mouse_box_cell(app, x, y)
+    if hit is None:
+        _mouse_release(app)
+        return False
+    pid, cell = hit
+    app._psel_mouse = {"pane": pid, "from": cell, "press": (x, y), "moved": False}
+    return True
+
+
+def client_mouse_move(app, x, y) -> bool:
+    """잡은 누름의 끌기 — 임계(`mouse-drag-threshold`) 이상 움직이면 drag 로 확정한다."""
+    g = getattr(app, "_psel_mouse", None)
+    if g is None:
+        return False
+    thr = max(1, int(getattr(app, "mouse_drag_threshold", 3) or 1))
+    px, py = g["press"]
+    if max(abs(x - px), abs(y - py)) >= thr:
+        g["moved"] = True
+    return True
+
+
+def gesture_for(press_pane, from_cell, moved, cell, last_click, now):
+    """뗌 → 몸짓 이름(순수 · GUI `proto::prompt_sel::gesture_for` 와 같은 규칙). `last_click` =
+    `(패널, 셀, 시각)` 또는 None."""
+    if moved:
+        return "drag"
+    if (last_click is not None and last_click[0] == press_pane and tuple(last_click[1]) == tuple(from_cell)
+            and 0 <= now - last_click[2] <= DOUBLE_CLICK_S):
+        return "word"
+    return CLICK
+
+
+def client_mouse_up(app, x, y, now=None) -> bool:
+    """잡은 누름을 놓는다 — 몸짓 하나를 보낸다(차례 3). 잡은 것이 없으면 False."""
+    g = getattr(app, "_psel_mouse", None)
+    if g is None:
+        return False
+    app._psel_mouse = None
+    now = time.monotonic() if now is None else now
+    pid = g["pane"]
+    rect = _pane_rect(app, pid)
+    if rect is None:
+        return True
+    px, py, pw, ph = rect
+    cell = (max(0, min(ph - 1, y - py)), max(0, min(pw - 1, x - px)))
+    last = getattr(app, "_psel_last_click", None)
+    gesture = gesture_for(pid, g["from"], g["moved"], cell, last, now)
+    if pid != (getattr(app, "layout", None) or {}).get("active"):
+        app.send_cmd("select_pane_id", id=pid)
+    if gesture == "drag":
+        app._psel_last_click = None
+        app.send_cmd(ACTION, motion="drag", pane=pid, cell=list(cell), **{"from": list(g["from"])})
+    else:
+        # word 뒤의 세 번째 클릭은 다시 click 이다(줄 선택은 없다).
+        app._psel_last_click = None if gesture == "word" else (pid, g["from"], now)
+        app.send_cmd(ACTION, motion=gesture, pane=pid, cell=list(g["from"]))
     return True
 
 

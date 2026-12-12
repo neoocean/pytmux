@@ -288,7 +288,9 @@
     ],
     "prompt_sel": [
       "_req_token",
+      "cell",
       "fallback",
+      "from",
       "motion",
       "pane"
     ],

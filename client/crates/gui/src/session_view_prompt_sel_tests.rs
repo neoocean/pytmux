@@ -236,3 +236,104 @@ fn psel_paints_the_same_cells_as_the_canonical_client() {
     view.pump_headless();
     assert!(view.state.layout().is_some_and(|l| l.panes[0].psel.is_empty()));
 }
+
+// ── 직접 편집 M3(pytmux-859) — 맥 Cmd 조합 · 입력박스 안/밖 마우스 ─────────────────────────────
+
+/// 키 하나(창 이벤트)를 `keydown_action_on` 으로 가르고 `handle_action` 의 같은 팔을 부른다 — (패널 바이트, 걸음).
+fn cmd_arrow_run(messages: Vec<ServerMessage>, key: &str, shift: bool, mac: bool) -> (Vec<Vec<u8>>, Vec<String>) {
+    let (mut view, tx, sent) = harness();
+    for msg in messages {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    match SessionView::keydown_action_on(&ks_cmd(key, true, false, shift), "", mac) {
+        Some(ViewAction::CmdArrow { key, mods, end, shift }) => {
+            view.cmd_arrow(key, mods, end, shift);
+        }
+        Some(ViewAction::RawKey(key, mods)) => {
+            view.handle_key(key, mods);
+        }
+        other => panic!("Cmd+{key} 가 예상 밖의 창 동작으로 갔다: {other:?}"),
+    }
+    view.pump_headless();
+    let out = sent.lock().unwrap().clone();
+    let input = out
+        .iter()
+        .filter_map(|o| match o {
+            Outgoing::Input(b) => Some(b.clone()),
+            _ => None,
+        })
+        .collect();
+    let motions = out
+        .iter()
+        .filter_map(|o| match o {
+            Outgoing::Command(Command::PromptSel { motion, .. }) => Some(motion.clone()),
+            _ => None,
+        })
+        .collect();
+    (input, motions)
+}
+
+/// 맥 `Cmd+←/→` 은 Claude 프롬프트에서 줄 처음/끝(편집 키 번역 → `^A`/`^E`), `Cmd+Shift+←/→` 은 줄 처음/끝까지
+/// 선택 걸음(`line_start`/`line_end`). Claude 가 아니면 · 맥 밖이면 종전 그대로 Alt+←/→(`cmd-as-alt`).
+/// 뮤테이션: `mac_cmd_chord` 의 줄 처음/끝 갈래를 지우면 첫 넷이 떨어진다.
+#[test]
+fn mac_cmd_arrows_are_line_edges_in_a_claude_prompt() {
+    let run = |key, shift| cmd_arrow_run(scene(true, None), key, shift, true);
+    assert_eq!(run("left", false), (vec![vec![0x01]], vec![]), "Cmd+← = 줄 처음");
+    assert_eq!(run("right", false), (vec![vec![0x05]], vec![]), "Cmd+→ = 줄 끝");
+    assert_eq!(run("left", true), (vec![], vec!["line_start".to_owned()]), "Cmd+Shift+← = 줄 처음까지 선택");
+    assert_eq!(run("right", true), (vec![], vec!["line_end".to_owned()]), "Cmd+Shift+→ = 줄 끝까지 선택");
+    // 대조군 — Claude 가 아니면 종전 바이트(Alt+←/→), 맥 밖이면 애초에 이 갈래가 아니다.
+    let not_claude = || -> ServerMessage {
+        serde_json::from_value(serde_json::json!({
+            "t": "status", "windows": [{"index": 0, "name": "sh", "active": true}],
+            "active_pane": 1, "panes_claude": [],
+        }))
+        .unwrap()
+    };
+    let msgs = || vec![caps(true), layout(None), not_claude(), prompt()];
+    assert_eq!(cmd_arrow_run(msgs(), "left", false, true), (vec![b"\x1b[1;3D".to_vec()], vec![]));
+    assert_eq!(cmd_arrow_run(msgs(), "right", true, true), (vec![b"\x1b[1;4C".to_vec()], vec![]));
+    assert_eq!(cmd_arrow_run(scene(true, None), "left", false, false), (vec![b"\x1b[1;3D".to_vec()], vec![]));
+}
+
+/// 입력박스 안 끌기는 엔진의 몸짓 하나(drag)이고 GUI 의 끌기 선택은 안 선다 · 박스 밖(대화 줄) 끌기는 종전
+/// 그대로 GUI 의 끌기 선택이 서고 엔진으로는 아무것도 안 간다(대조군 — 박스 밖 정책 불변).
+/// 뮤테이션: `handle_mouse_down_button` 의 `prompt_mouse_down` 호출을 지우면 첫 단언이 떨어진다.
+#[test]
+fn a_drag_inside_the_box_is_a_gesture_and_outside_it_stays_a_drag_copy() {
+    let run = |from: (u16, u16), to: (u16, u16)| {
+        let (mut view, tx, sent) = harness();
+        for msg in scene(true, None) {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        sent.lock().unwrap().clear();
+        view.handle_mouse_down(from, false);
+        view.handle_mouse_drag(Some(to));
+        let selecting = view.selection.is_some();
+        view.handle_mouse_up(Some(to));
+        view.pump_headless();
+        let frames: Vec<serde_json::Value> = sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|o| match o {
+                Outgoing::Command(c @ Command::PromptSel { .. }) => Some(Outgoing::Command(c.clone()).to_frame()),
+                _ => None,
+            })
+            .collect();
+        (selecting, frames)
+    };
+    let (selecting, frames) = run((4, 3), (9, 3));
+    assert!(!selecting, "박스 안 끌기에 GUI 끌기 선택이 섰다");
+    assert_eq!(frames.len(), 1, "몸짓이 하나가 아니다: {frames:?}");
+    assert_eq!(frames[0]["motion"], "drag");
+    assert_eq!(frames[0]["cell"], serde_json::json!([3, 9]));
+    assert_eq!(frames[0]["from"], serde_json::json!([3, 4]));
+    let (selecting, frames) = run((2, 0), (9, 0));
+    assert!(selecting, "박스 밖 끌기가 종전 끌기 선택이 아니다");
+    assert!(frames.is_empty(), "박스 밖 끌기가 엔진으로 갔다: {frames:?}");
+}

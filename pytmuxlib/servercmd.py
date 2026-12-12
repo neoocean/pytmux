@@ -703,7 +703,8 @@ class ServerCmdMixin:
     @_cmd("prompt_sel", HANDLED)
     async def _cmd_prompt_sel(self, client, sess, msg):
         await _fio.server_prompt_sel(self, client, sess, msg.get("motion"), msg.get("pane"),
-                                     msg.get("fallback"), msg.get("_req_token"))
+                                     msg.get("fallback"), msg.get("_req_token"),
+                                     msg.get("cell"), msg.get("from"))
 
     # Claude 프롬프트 직접 편집 M2(pytmux-855 · `claude/promptedit.py`) — 선택 지우기·잘라내기·대체·
     # 되돌리기. 이슈의 `prompt_edit {op,text}` 이다: action 이름을 `prompt_edit_op` 로 둔 것은 M1 의 능력

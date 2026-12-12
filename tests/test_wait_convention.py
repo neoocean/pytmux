@@ -93,7 +93,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 #   return)을 DB 와 함께 걷고 그 자리에 captures 시험 하나만 남겼다.
 # 2026-12-11(pytmux-930): silent_skip 16→15. REC 은퇴로 replay 의 record 시험(test_replay · Windows 조용한
 #   return)을 걷었다 — 남는 렌더 도우미 시험은 test_panetext 로 옮겼고 플랫폼 return 이 없다.
-TOTALS = {"pause": 174, "sleep": 93, "silent_skip": 15}
+# 2026-12-12(pytmux-859): sleep 93→94. test_claude_prompt_mouse 의 «스크롤백을 보는 패널은 마우스 몸짓에
+#   아무것도 안 쓴다» 부정 단언 정착 하나 — 조건이 처음부터 참이라 폴링하면 공허하다.
+TOTALS = {"pause": 174, "sleep": 94, "silent_skip": 15}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -104,6 +106,8 @@ CEILINGS = {
     "test_blackbox_restart": [0, 1, 0],
     # 2026-12-07(pytmux-780): 가짜 라이브 무접촉 부정 단언 정착(`_settle` · 위 TOTALS 주석).
     "test_blackbox_safety": [0, 1, 0],
+    # 2026-12-12(pytmux-859): 스크롤백 패널 무동작 부정 단언 정착 하나(위 TOTALS 주석).
+    "test_claude_prompt_mouse": [0, 1, 0],
     # 2026-12-08(pytmux-833): 벨 표식 부정 단언 정착 둘(위 TOTALS 주석).
     "test_bell_monitor_source": [0, 2, 0],
     "test_claude_resume": [8, 0, 0],

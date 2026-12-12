@@ -244,3 +244,79 @@ fn pane_input_state_the_measurement_sees_clears_and_steps() {
     let i = observe(&sheet, "idle", &key("x"));
     assert_eq!(i, vec!["pane:78".to_owned()], "선택이 없는데 clear 가 나갔다");
 }
+
+// ── 입력박스 안 마우스(pytmux-859 · M3) ─────────────────────────────────────────────────────────
+//
+// 답지의 `mouse` 절은 정본 `promptsel.client_mouse_{down,move,up}` 을 실제로 불러 «상태 × 몸짓 → 선택 엔진으로
+// 간 것» 을 적었다. 여기서는 같은 화면에 같은 캔버스 사건을 `handle_mouse_down_button`·`handle_mouse_drag`·
+// `handle_mouse_up` 으로 눌러 **선택 엔진으로 간 것만**(`clear` · `sel:…`) 한 낱말씩 대조한다 — 박스 밖
+// 누름의 평소 갈래(끌기 복사 · 앱 넘김 · 포커스)는 이 축이 아니다(마우스 자들이 잰다).
+
+/// 몸짓 하나를 GUI 에 누른다 — 뗌의 시각은 키 시계로 세운다(더블클릭 창).
+fn observe_mouse(sheet: &Value, state: &str, gesture: &Value) -> Vec<String> {
+    let (mut view, tx, sent) = harness();
+    for m in scene(sheet, state) {
+        tx.send(LinkEvent::Message(Box::new(m))).unwrap();
+    }
+    view.pump_headless();
+    view.config.mouse_drag_threshold = sheet["mouse"]["threshold"].as_u64().unwrap() as u16;
+    sent.lock().unwrap().clear();
+    let base = Instant::now();
+    let at = |e: &Value| (e[1].as_u64().unwrap() as u16, e[2].as_u64().unwrap() as u16);
+    for e in gesture["events"].as_array().unwrap() {
+        match e[0].as_str().unwrap() {
+            "down" => {
+                let m = &e[4];
+                let flag = |n: &str| m[n].as_bool().unwrap_or(false);
+                let mods = MouseMods { shift: flag("shift"), ctrl: flag("ctrl"), alt: flag("alt") };
+                view.handle_mouse_down_button(at(e), mods, e[3].as_u64().unwrap() as u8);
+            }
+            "move" => {
+                view.handle_mouse_drag(Some(at(e)));
+            }
+            _ => {
+                view.key_clock_for_test = Some(base + std::time::Duration::from_secs_f64(e[3].as_f64().unwrap()));
+                view.handle_mouse_up(Some(at(e)));
+            }
+        }
+        view.pump_headless();
+    }
+    let mut out = Vec::new();
+    for o in sent.lock().unwrap().iter() {
+        if let Outgoing::Command(Command::PromptSel { motion, at, .. }) = o {
+            out.push(match at {
+                None if motion == "clear" => "clear".to_owned(),
+                None => format!("sel:{motion}"),
+                Some(a) => match a.from {
+                    None => format!("sel:{motion}@{},{}", a.cell.0, a.cell.1),
+                    Some(f) => format!("sel:{motion}@{},{}<{},{}", a.cell.0, a.cell.1, f.0, f.1),
+                },
+            });
+        }
+    }
+    out
+}
+
+/// ★ 마우스 줄 전부를 GUI 에 눌러 정본과 같은지 잰다(키 줄의 자와 같은 축 · 같은 답지).
+#[test]
+fn pane_input_state_every_mouse_row_matches_the_canonical_answer_sheet() {
+    let sheet = sheet();
+    let gestures = sheet["mouse"]["gestures"].as_array().unwrap().clone();
+    let rows = sheet["mouse"]["rows"].as_array().unwrap();
+    assert!(rows.len() >= gestures.len() * 5, "마우스 답지가 비었다 — 아무것도 안 쟀다");
+    let mut wrong = Vec::new();
+    for row in rows {
+        let (state, name) = (row["state"].as_str().unwrap(), row["gesture"].as_str().unwrap());
+        let g = gestures.iter().find(|g| g["gesture"] == name).expect("답지 줄의 몸짓이 목록에 없다");
+        let want: Vec<String> = serde_json::from_value(row["effects"].clone()).unwrap();
+        let got = observe_mouse(&sheet, state, g);
+        if got != want {
+            wrong.push(format!("{state:<9} {name:<22} 정본 {want:?} · GUI {got:?}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "입력박스 마우스에서 GUI 가 정본과 다르게 군다(pytmux-859 · 갈림은 결함이다 — pytmux-185):\n  {}",
+        wrong.join("\n  ")
+    );
+}

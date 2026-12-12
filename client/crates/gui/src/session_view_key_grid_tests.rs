@@ -94,7 +94,9 @@ fn cmd_is_sent_as_alt_a_declared_divergence() {
         meta: false,
         key: "left".to_owned(),
     };
-    let Some(ViewAction::RawKey(key, mods)) = SessionView::keydown_action(&cmd_left, "") else {
+    // 맥 밖의 판이다 — 맥의 Cmd+←/→ 는 `mac_cmd_chord` 의 줄 처음/끝 갈래로 먼저 간다(pytmux-859 · 그 갈래도
+    // Claude 프롬프트가 아니면 이 바이트 그대로다 — `session_view_prompt_sel_tests` 가 잰다).
+    let Some(ViewAction::RawKey(key, mods)) = SessionView::keydown_action_on(&cmd_left, "", false) else {
         panic!("Cmd+← 가 원시 키로 안 갔다");
     };
     assert_eq!(base::keys::encode(key, mods).as_deref(), Some(&b"\x1b[1;3D"[..]));

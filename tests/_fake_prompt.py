@@ -8,7 +8,12 @@
 화면은 Claude 의 일반 렌더러 꼴이다 — 구획선 · `❯`+NBSP 첫 줄 · 공백 2칸 연속 줄 · 구획선 · footer.
 하드웨어 커서가 논리 커서 자리에 선다. 파일 이름이 `test_` 로 시작하지 않으므로 러너가 모듈로 돌리지 않는다.
 """
+import re
+
 from pytmuxlib.cellwidth import line_cells
+
+#: SGR 마우스(1006) 한 사건 — Claude fullscreen 은 프롬프트 클릭을 커서 이동으로 받는다(pytmux-859).
+_SGR = re.compile(rb"\x1b\[<(\d+);(\d+);(\d+)([Mm])")
 
 RULE = "─" * 40
 FOOTER = "  ⏵⏵ auto mode on (shift+tab to cycle)"
@@ -40,6 +45,11 @@ class FakePrompt:
         self.effort_changes = 0
         self.typed = []
         self.received = b""
+        # 마우스(pytmux-859): `mouse=True` 면 fullscreen 흉내 — SGR 누름을 그 셀의 커서 이동으로 받는다.
+        # `honor_clicks=False` 는 결함 주입(합성 클릭을 안 받는 앱 — 엔진은 ←/→ 로 맞춰야 한다).
+        self.mouse = False
+        self.honor_clicks = True
+        self.clicks = 0
 
     # ── 화면 ──
     def rows(self):
@@ -86,6 +96,13 @@ class FakePrompt:
                 self.cur += len(body)
                 i = j + len(PASTE_CLOSE)
                 continue
+            m = _SGR.match(data, i)
+            if m is not None:
+                self.clicks += 1
+                if self.mouse and self.honor_clicks and m.group(4) == b"M" and m.group(1) == b"0":
+                    self._click(int(m.group(2)) - 1, int(m.group(3)) - 1)
+                i = m.end()
+                continue
             for s, what in _SEQS.items():
                 if data.startswith(s, i):
                     self._do(what)
@@ -98,6 +115,17 @@ class FakePrompt:
                 self.buf.insert(self.cur, ch)
                 self.cur += 1
                 i += n
+
+    def _click(self, col, row):
+        """그 셀 앞의 위치로 커서를 옮긴다 — 그 행에서 열이 col 이하인 마지막 위치(행 밖이면 무반응)."""
+        keep = self.cur
+        best = None
+        for i in range(len(self.buf) + 1):
+            self.cur = i
+            x, y = self.cursor_xy()
+            if y == row and x <= col:
+                best = i
+        self.cur = keep if best is None else best
 
     def _do(self, what):
         b = self.buf

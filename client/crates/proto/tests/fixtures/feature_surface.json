@@ -272,6 +272,21 @@
     },
     {
       "axis": "client",
+      "key": "prompt_mouse_down",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "prompt_mouse_move",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
+      "key": "prompt_mouse_up",
+      "feature": "claude-code"
+    },
+    {
+      "axis": "client",
       "key": "prompt_sel_key",
       "feature": "claude-code"
     },
