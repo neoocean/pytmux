@@ -285,7 +285,8 @@ async def test_942_fold_join_table():
     assert fold_join(100, 1, 2, 6, 1, W) == " "          # 실측 — dolore(6) 가 못 들어갔다
     assert fold_join(97, 1, 2, 6, 1, W) is None           # 들어갈 자리가 있었다 = 진짜 줄바꿈
     assert fold_join(104, 1, 104, 5, 1, W) == ""          # 꽉 찬 행(긴 낱말을 칸으로 잘랐다)
-    assert fold_join(104, 1, 3, 0, 1, W) == ""            # 꽉 찬 행 뒤 공백이 아랫행 머리로 갔다
+    assert fold_join(104, 1, 6, 10, 1, W) == " "          # 꽉 찬 행 · 낱말 경계 = 숨은 공백(pytmux-948)
+    assert fold_join(104, 1, 3, 0, 1, W) is None          # 접힌 행은 공백으로 시작하지 않는다(trimStart)
     assert fold_join(103, 2, 103, 2, 2, W) == ""          # 넓은 글자 낱말 — 한 칸이 남았다
     assert fold_join(103, 2, 4, 2, 2, W) == " "           # 넓은 글자지만 낱말 접힘
     assert fold_join(100, 1, 2, 6, 0, W) is None          # 아랫행이 비었다
@@ -294,10 +295,13 @@ async def test_942_fold_join_table():
 
 async def test_942_fake_claude_word_wrap_round_trips():
     """성질 — 대역(`FakePrompt(width=…)` · wrap-ansi trim:false 꼴)이 접은 화면을 긁으면 **줄바꿈 없는** 글은
-    언제나 원 버퍼 그대로다(낱말 접힘 · 긴 낱말 자름 · 꽉 찬 행 뒤 공백 · 넓은 글자). 셀 지도도 격자와 맞는다."""
+    원 버퍼 그대로다(낱말 접힘 · 긴 낱말 자름 · 꽉 찬 행 뒤 숨은 공백 · 넓은 글자). 셀 지도도 격자와 맞는다.
+    화면이 못 가르는 꼴(폭보다 긴 낱말이 정확히 행 끝에서 끝나고 다음 낱말이 이어짐 · pytmux-948)만 공백 수가
+    다를 수 있다 — `_fake_prompt.ambiguous_hidden` 이 그 자리를 따로 센다."""
     import random
     from _fake_prompt import FakePrompt
-    from pytmuxlib.claude.claude import fold_rows_text
+    from _fake_prompt import ambiguous_hidden
+    from pytmuxlib.claude.claude import fold_rows_text, same_spot
     rnd = random.Random(942)
     vocab = ["a", "to", "the", "fold", "Lorem", "ipsum", "consectetur", "가나", "한국어로", "x" * 70,
              "y" * 130, "접힘을", "z" * 34]
@@ -309,9 +313,14 @@ async def test_942_fake_claude_word_wrap_round_trips():
             fp = FakePrompt(text, rnd.randint(0, len(text)), width=width)
             rows = fp.rows()
             m = claude_input_map(rows, (), fp.cursor_xy())
-            assert m.text == text, (width, text, m.text)
-            assert m.cursor == fp.cur, (width, text, m.cursor, fp.cur)
             assert len(m.cells) == len(m.clusters)
+            if ambiguous_hidden(text, width - 4):
+                # 화면이 자름과 같은 꼴(폭보다 긴 낱말이 행 끝에서 끝남 · pytmux-948) — 공백만 다를 수 있다.
+                assert m.text.replace(" ", "") == text.replace(" ", ""), (width, text, m.text)
+                n += 1
+                continue
+            assert m.text == text, (width, text, m.text)
+            assert same_spot(m, m.cursor, fp.cur), (width, text, m.cursor, fp.cur)
             # 행 수만큼 줄이 있는 글(통째 대체가 End·Ctrl+U 를 세는 글)은 화면 행과 같다.
             assert fold_rows_text(m).count("\n") + 1 == len(rows) - 5, (width, text)
             n += 1
@@ -319,19 +328,156 @@ async def test_942_fake_claude_word_wrap_round_trips():
 
 
 async def test_942_space_moved_to_next_row_and_wide_hard_break():
-    """꽉 찬 행 뒤의 공백은 아랫행 머리로 간다(`trim:false`) — 그 공백은 글이고 이음은 빈 이음이다.
-    넓은 글자 낱말을 자르다 한 칸이 남은 행도 빈 이음이다."""
+    """꽉 찬 행 뒤의 공백은 아랫행 머리로 가지만(`trim:false`) Claude 는 접힌 행을 `trimStart` 로 그려 **화면에
+    없다**(pytmux-948) — 그 공백은 글이고 셀은 아랫행 글 시작 칸 · 폭 0 이다. 폭보다 긴 낱말을 자른 행은 빈
+    이음이다. 넓은 글자 낱말을 자르다 한 칸이 남은 행도 빈 이음이다."""
     from _fake_prompt import FakePrompt
     W = 36                                            # 폭 40 패널
-    t1 = "x" * W + " tail"
+    t1 = "x" * 30 + " abcde tail"                     # 윗행 `x…x abcde` = 정확히 36칸
     fp = FakePrompt(t1, width=40)
-    assert fp.rows()[3:5] == ["❯\xa0" + "x" * W, "   tail"], fp.rows()
+    assert fp.rows()[3:5] == ["❯\xa0" + "x" * 30 + " abcde", "  tail"], fp.rows()
+    m = claude_input_map(fp.rows(), (), fp.cursor_xy())
+    assert m.text == t1 and m.folds == ((W, " ", 3),), m.folds
+    assert m.cells[W] == (4, 2, 0), m.cells[W]
+    t1 = "x" * 40 + " tail"                           # 폭보다 긴 낱말 — 칸으로 잘린다
+    fp = FakePrompt(t1, width=40)
+    assert fp.rows()[3:5] == ["❯\xa0" + "x" * W, "  xxxx tail"], fp.rows()
     m = claude_input_map(fp.rows(), (), fp.cursor_xy())
     assert m.text == t1 and m.folds == ((W, "", 3),), m.folds
     t2 = "가" * 40
     fp = FakePrompt(t2, width=40)
     m = claude_input_map(fp.rows(), (), fp.cursor_xy())
     assert m.text == t2 and [s for _i, s, _r in m.folds] == ["", ""], m.folds
+
+
+# ── 꽉 찬 행의 숨은 공백(pytmux-948) ─────────────────────────────────────────────────
+# 실측(pytmux-861 코멘트 251577 · v2.1.337 · 108열 · W=104): 2행 `dolore … eiusmod tempor` 가 정확히 104칸이면
+# 다음 낱말 앞 공백은 화면 어디에도 없다 — wrap-ansi(trim:false)는 그 공백을 아랫행 머리에 붙이고 Claude 는
+# 접힌 행을 `text.trimStart()` 로 그린다(번들 판독 `displayText`·`displayStartOffset`). 실측: `incididunt` 앞
+# (2,33) → ← 한 번(= 공백)도 (2,33) → 한 번 더 ← 가 (105,32). 종전 긁기는 그 자리를 «사이 글자 없음» 으로 읽어
+# 복사가 `temporincididunt` · 편집 검증이 늘 실패했다.
+# 변이(이 절이 떨어져야 하는 것): `fold_join` 의 꽉 찬 행 판정을 종전(늘 `""`)으로 되돌리면 실측 표본이 운다 ·
+# 낱말 길이 가름을 빼면(늘 `" "`) 긴 낱말 자름 대조군이 운다.
+from pytmuxlib.claude.claude import fold_join as _FOLD_JOIN  # noqa: E402  (변이가 갈아 끼우기 전의 원본)
+
+RAW_9X = LOREM + (" Lorem amet consectetur adipiscing elit sed do eiusmod tempor "
+                  "incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam")
+
+#: 실측 9x 원 화면(FS · `r_fs_gx_on.json` 의 X1 · 패널 행 29 를 0 으로 옮김).
+MEASURED_9X = [
+    "",
+    "─" * 108,
+    "❯\xa0Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut "
+    "labore et",
+    "  dolore magna aliqua Ut enim ad minim veniam Lorem amet consectetur adipiscing elit sed do eiusmod "
+    "tempor",
+    "  incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam",
+    "─" * 108,
+    "  ⏵⏵ auto mode on (shift+tab to cycle)",
+]
+
+#: 실측 10c — 3행 프롬프트 2행에서 `ipsum dolor sit ` 를 지운 직후(FS · 관측 소켓 trace · 커서 L = (52, 32)).
+#: 2행이 지운 뒤 정확히 104칸이 됐다. 이 화면이 기대 글로 읽혀야 첫 판 검증이 지난다.
+MEASURED_10C = [
+    "",
+    "─" * 108,
+    "❯\xa0Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut "
+    "labore et",
+    "  dolore magna aliqua Ut enim ad minim veniam Lorem amet consectetur adipiscing elit sed do eiusmod "
+    "tempor",
+    "  incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam",
+    "─" * 108,
+]
+
+
+def _fold_join_before_948(*a):
+    """종전 판정(변이용) — 꽉 찬 행이면 늘 «사이 글자 없음»."""
+    upper_w, width = a[0], a[5]
+    got = _FOLD_JOIN(*a)
+    return "" if got == " " and upper_w >= width else got
+
+
+async def test_948_measured_full_row_reads_the_hidden_space():
+    """실측 9x 원 화면 — 긁은 글이 붙여 넣은 원문과 바이트로 같다(`tempor incididunt`). 숨은 공백은 묶음 205 ·
+    셀 (아랫행, 2열, 폭 0). 커서: `incididunt` 앞 (2,33) = 206 · 숨은 공백 위(실측 X2 · 같은 칸)도 206 으로
+    읽지만 `same_spot` 이 205 와 같은 자리로 본다 · 두 번 ← (105,32) = 204(`r` 앞)."""
+    from pytmuxlib.claude.claude import fold_rows_text, hidden_space, same_spot
+    assert len(MEASURED_9X[3]) == 106 and RAW_9X[101:205].endswith("tempor")
+    for rows in (MEASURED_9X, _cell_rows(_draw(MEASURED_9X))):
+        m = claude_input_map(rows, (), (2, 4))
+        assert m.text == RAW_9X, repr(m.text[180:230])
+        assert m.folds == ((100, " ", 2), (205, " ", 3)), m.folds
+        assert m.cells[205] == (4, 2, 0) and hidden_space(m, 205) and not hidden_space(m, 100)
+        assert m.cursor == 206 and same_spot(m, 206, 205) and not same_spot(m, 206, 204)
+        assert claude_input_map(rows, (), (105, 3)).cursor == 204
+        assert fold_rows_text(m).split("\n") == [RAW_9X[:100], RAW_9X[101:205], RAW_9X[206:]]
+        assert not m.lossy
+    assert claude_input_box(MEASURED_9X, (), 4) == RAW_9X
+
+
+async def test_948_measured_10c_edit_screen_matches_the_expected_text():
+    """실측 10c — 편집 뒤 2행이 정확히 104칸이 된 화면을 긁으면 기대 글 그대로다(검증이 첫 판에 지난다)."""
+    from pytmuxlib.claude import promptedit as pe
+    second = LOREM.replace("ipsum dolor sit ", "", 1)
+    want = LOREM + " " + second
+    m = claude_input_map(MEASURED_10C, (), (52, 3))
+    assert m.text == want and m.cursor == len(LOREM) + 1 + len("Lorem "), (m.text, m.cursor)
+    assert pe.matches(m, want)
+    from harness import patched
+    from pytmuxlib.claude import claude as cc
+    with patched(cc, fold_join=_fold_join_before_948):
+        m = claude_input_map(MEASURED_10C, (), (52, 3))
+    assert "temporincididunt" in m.text and not pe.matches(m, want)
+
+
+async def test_948_full_row_controls():
+    """대조군 — ⑴ 폭보다 긴 낱말을 칸으로 자른 행은 빈 이음 그대로 ⑵ 넓은 글자로 꽉 찬 행의 낱말 경계는 숨은 공백
+    ⑶ 공백으로 시작하는 아랫행은 진짜 줄바꿈 뒤 들여쓰기 ⑷ 꽉 찬 행 뒤 숨은 공백 + 긴 낱말(폭 − 1 칸 조각)
+    ⑸ 잘려 넘어온 긴 낱말의 꼬리가 폭 − 1 칸이어도 자름 ⑹ 꽉 찬 행 뒤 진짜 줄바꿈 — 화면이 같아 접힘(공백)으로
+    읽고 `fold_align` 이 기대 글의 개행에 맞춘다(복사는 Ctrl+E 탐침이 가른다)."""
+    from pytmuxlib.claude.claude import fold_align
+    rule = "─" * 40                                   # W = 36
+    cases = [
+        (["❯\xa0" + "x" * 36, "  " + "x" * 20], "x" * 56),
+        (["❯\xa0가나다라마 가나다라마 가나다라 가나a", "  라마 바사"], "가나다라마 가나다라마 가나다라 가나a 라마 바사"),
+        (["❯\xa0" + "x" * 36, "   tail"], "x" * 36 + "\n tail"),
+        (["❯\xa0" + "w" * 30 + " abcde", "  " + "x" * 35, "  " + "x" * 5 + " end"],
+         "w" * 30 + " abcde " + "x" * 40 + " end"),
+        (["❯\xa0" + "a " + "y" * 34, "  " + "y" * 36, "  " + "y" * 35],
+         "a " + "y" * 105),
+    ]
+    for body, want in cases:
+        m = claude_input_map([rule] + body + [rule])
+        assert m.text == want, (body, m.text, want)
+    hard = "w" * 30 + " abcde\ntail"
+    m = claude_input_map([rule, "❯\xa0" + "w" * 30 + " abcde", "  tail", rule])
+    assert m.text == hard.replace("\n", " ") and fold_align(m, hard)[0] == hard
+
+
+async def test_948_mutations_bite():
+    """변이 — ① 꽉 찬 행을 종전처럼 늘 «사이 글자 없음» 으로 읽으면 실측 9x 가 `temporincididunt` 로 운다
+    ② 낱말 길이 가름을 빼고 꽉 찬 행이면 늘 숨은 공백이면 긴 낱말 자름 대조군이 운다 ③ 숨은 공백 행의 폭에 그
+    공백을 안 세면 다음 접힘을 잘못 가른다."""
+    from harness import patched
+    from pytmuxlib.claude import claude as cc
+    with patched(cc, fold_join=_fold_join_before_948):
+        m = claude_input_map(MEASURED_9X, (), (2, 4))
+    assert "temporincididunt" in m.text, m.text
+    real = cc.fold_join
+
+    def always_hidden(*a):
+        got = real(*a)
+        return " " if got == "" and a[0] >= a[5] else got
+    with patched(cc, fold_join=always_hidden):
+        m = claude_input_map(["─" * 40, "❯\xa0" + "x" * 36, "  " + "x" * 20, "─" * 40])
+    assert m.text == "x" * 36 + " " + "x" * 20, m.text
+    real_upper = cc._fold_upper
+    with patched(cc, _fold_upper=lambda cl, ce, first, width, restored: real_upper(
+            cl, ce, first, width - (1 if first and ce[first - 1][2] == 0 and cl[first - 1] == " " else 0),
+            restored)):
+        m = claude_input_map(["─" * 40, "❯\xa0" + "w" * 30 + " abcde", "  " + "x" * 35,
+                              "  " + "x" * 5 + " end", "─" * 40])
+    assert m.text != "w" * 30 + " abcde " + "x" * 40 + " end", m.text
 
 
 async def test_942_client_clear_text_counts_rows():

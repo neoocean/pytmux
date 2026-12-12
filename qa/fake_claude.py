@@ -688,7 +688,9 @@ def layout_words(text: str, cur: int, width: int):
     """실 Claude 의 낱말 접기(pytmux-942 · v2.1.337 번들 판독 — `wrap-ansi(…, {hard:true, trim:false})`).
     `layout` 과 같은 꼴을 돌려준다. 낱말이 안 들어가면 다음 행으로 가고 그 앞 공백은 윗행 끝에 남는다 ·
     꽉 찬 행 뒤 공백은 아랫행 머리로 · 폭보다 긴 낱말은 칸으로 자른다. 커서가 접힌 자리(윗행 끝 다음)면
-    아랫행 처음이다 — 논리 줄 끝만 그 행 끝에 선다."""
+    아랫행 처음이다 — 논리 줄 끝만 그 행 끝에 선다. ★ 접힌 행(논리 줄 첫 행이 아닌 행)은 **머리 공백을 안
+    그린다**(Claude `displayText = text.trimStart()` · pytmux-948) — 꽉 찬 행 뒤 공백은 화면에 없고 그 공백에
+    선 커서는 아랫행 0열이다."""
     width = max(1, width)
     rows, pos, base = [], None, 0
     for ln in text.split("\n"):
@@ -714,10 +716,13 @@ def layout_words(text: str, cur: int, width: int):
             i, w = i + len(word), w + wl
         spans.append((a, i))
         for n, (a, b) in enumerate(spans):
+            d = a
+            while n and d < b and ln[d] == " ":
+                d += 1                       # 그림 시작(`displayStartOffset`)
             if pos is None and base + a <= cur and (cur < base + b or (n == len(spans) - 1
                                                                      and cur == base + b)):
-                pos = (len(rows), text_width(ln[a:cur - base]))
-            rows.append(ln[a:b])
+                pos = (len(rows), text_width(ln[d:max(d, cur - base)]))
+            rows.append(ln[d:b])
         base += len(ln) + 1
     return rows, pos or (len(rows) - 1, text_width(rows[-1]))
 

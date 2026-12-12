@@ -56,8 +56,13 @@ def _edit(fp, motions, op, *, text="", typed=b"", undo=None, hold_at=None, froze
     st = sel if sel is not None else _select(fp, motions)
     mark = len(fp.received)
     now = 10.0
-    out = {"copy": [], "draft": [], "notice": [], "done": None, "released": False, "pass": False}
+    out = {"copy": [], "draft": [], "notice": [], "done": None, "released": False, "pass": False,
+           "dropped": False}
     writes = [0]
+    # 접착이 하는 대로 — 게이트에 선 입력(대체를 연 글자가 첫 줄)을 `drop` 하면 그 글이 초안에 든다.
+    gate = [("input", None, {"data": base64.b64encode(typed).decode()},
+             "opener" if op == "replace" else "")] if typed else []
+    dropped = [None]
 
     def apply(acts):
         for a in acts:
@@ -71,11 +76,19 @@ def _edit(fp, motions, op, *, text="", typed=b"", undo=None, hold_at=None, froze
                 out["released"] = True
                 if typed:
                     fp.feed(typed)
+            elif k == "drop":
+                out["dropped"] = True
+                dropped[0] = gate
             elif k == "done":
                 out["done"] = (a[1], a[2], a[3])
             elif k == "pass":
                 out["pass"] = True
-            elif k in ("copy", "draft", "notice"):
+            elif k == "draft":
+                splice = a[2] if len(a) > 2 else None
+                held = pe.held_text(dropped[0], splice[1] if splice else "") \
+                    if dropped[0] is not None else None
+                out["draft"].append(pe.splice_held(a[1], splice, held))
+            elif k in ("copy", "notice"):
                 out[k].append(a[1])
 
     ed, acts = pe.step(pe.Ed(), ("start", op, st, _view(fp), now, {"text": text, "undo": undo}))
@@ -174,7 +187,70 @@ def test_draft_when_whole_replace_fails_too():
     branch, failed, unverified = got["done"]
     assert branch[-1] == "draft" and failed and not unverified, got["done"]
     assert got["draft"] == ["hello X"], got["draft"]
-    assert got["notice"] == ["drift"] and got["released"]
+    assert got["notice"] == ["drift"] and got["dropped"] and not got["released"]
+    assert "X" not in got["text"], got["text"]
+
+
+# ── pytmux-949 — 대체가 ③ 초안으로 끝나면 게이트의 타자는 자식에 안 가고 초안의 L 자리에 전부 든다 ──────
+# 실측(FS·DF 2/2): 통째 대체 뒤 `←` 되돌리기가 기한 안에 안 맞아 ③ 으로 떨어지면 게이트가 붙든 `QQ␣` 가 글 끝
+# (`…veniamQQ `)에 방출됐고 초안에는 첫 글자 `Q` 만 들었다(`…Lorem Qamet…`).
+def _replace_to_draft(typed=b"QQ ", stuck_left=True):
+    """`hello world foo` 의 `world` 를 대체 — 한 글자 더 지움(many) → ① 되넣기가 삼켜짐 → ② 통째 대체는 서지만
+    `←` 를 자식이 안 먹어 L 로 못 돌아간다 → ③. 커서는 통째 대체가 남긴 **글 끝**에 있다(실측의 그 꼴)."""
+    fp = FakePrompt("hello world foo", 11, fault=("many", 5))
+    fp.drop_pastes = 1
+    real, landed = fp.feed, [False]
+
+    def feed(data):
+        if stuck_left and landed[0] and data and not data.replace(L, b""):
+            return                                         # 통째 대체 뒤의 ← 묶음을 삼킨다(L 되돌리기 실패)
+        if PASTE_OPEN in data and fp.drop_pastes == 0:
+            landed[0] = True                               # 통째 대체의 붙여넣기가 섰다
+        real(data)
+    fp.feed = feed
+    return fp, _edit(fp, ["left"] * 5, "replace", text="Q", typed=typed)
+
+
+def test_949_replace_draft_drops_held_typing_and_drafts_all_of_it():
+    fp, got = _replace_to_draft()
+    assert got["done"][0] == ("bulk", "chunk", "whole", "draft") and got["done"][1], got["done"]
+    assert got["dropped"] and not got["released"], "③ 에서 게이트를 방출했다"
+    assert got["text"] == "hello  foo" and "Q" not in got["text"], got["text"]  # 자식에 타자 잔존 0
+    assert got["draft"] == ["hello QQ  foo"], got["draft"]                      # 사용자가 친 글 전부
+    # 변이 — 종전 `_draft`(방출 + 여는 글자만)로 되돌리면 실측의 그 꼴이 그대로 난다.
+    from harness import patched
+
+    def old_draft(ed):
+        branch = ed.branch + ("draft",)
+        return pe.Ed(), [("release",), ("draft", pe.draft_text(ed)), ("notice", "drift"),
+                         ("done", branch, True, False)]
+    with patched(pe, _draft=old_draft):
+        fp, got = _replace_to_draft()
+    assert got["text"] == "hello  fooQQ " and got["draft"] == ["hello Q foo"], (got["text"], got["draft"])
+
+
+def test_949_non_draft_endings_still_release():
+    """대조군 — ok·recovered(②로 L 에 돌아감) 결말은 종전대로 게이트를 **온 차례 그대로** 방출한다."""
+    fp, got = _replace_to_draft(stuck_left=False)
+    assert got["done"][0] == ("bulk", "chunk", "whole") and got["released"] and not got["dropped"]
+    assert got["text"] == "hello QQ  foo" and got["draft"] == [], (got["text"], got["draft"])
+    fp = FakePrompt("fix teh bug", 7)
+    got = _edit(fp, ["left"] * 3, "replace", text="t", typed=b"the")
+    assert got["released"] and not got["dropped"] and got["text"] == "fix the bug"
+
+
+def test_949_held_text_reads_what_the_user_typed():
+    def inp(b, *tag, **kw):
+        return ("input", None, {"data": base64.b64encode(b).decode(), **kw}, *tag)
+    gate = [inp(b"Q", "opener"), inp(b"Q"), inp(b" "), inp(b"x\x7f"), inp(b"\x1b[D\x1b[1;2C"),
+            inp(b"\x1b[<0;3;4M", mouse=True), ("paste", None, None, "a\r\nb", 1), inp(b"\r"),
+            inp("한".encode())]
+    assert pe.held_text(gate, "Q") == "QQ a\nb한"
+    assert pe.held_text(gate[1:3], "Q") == "QQ ", "여는 글자가 게이트에 없으면 앞에 둔다"
+    assert pe.held_text([], "Q") == "Q" and pe.held_text([], "") == ""
+    assert pe.splice_held("hello Q", (6, "Q"), "QQ ") == "hello QQ "
+    assert pe.splice_held("hello Q", (6, "Q"), "") == "hello Q"
+    assert pe.splice_held("ab", (1, ""), "xy") == "axyb", "삭제 중 친 글도 L 에"
 
 
 def test_replace_deletes_then_releases_the_typed_text_in_order():
@@ -577,6 +653,34 @@ async def test_server_draft_and_self_disable_after_two_failures():
         wa.close()
 
 
+async def test_949_server_replace_draft_keeps_typing_out_of_the_prompt():
+    """pytmux-949 호출부(실 서버 + 가짜 패널) — 대체가 ③ 으로 끝나면 게이트의 타자(`Q` 로 연 대체 + 뒤이은
+    `Q`·`␣`)는 자식에 안 가고, 요청 클라의 초안 회신에 L 자리로 **전부** 든다."""
+    from harness import running_server, wait_for
+    from test_claude_prompt_sel import _frames, _hello
+    from pytmuxlib.protocol import write_msg
+    async with running_server() as (srv, task, sock):
+        sess, p, fp = await _scene(srv, "hello world foo")
+        ra, wa = await _hello(sock, srv)
+        sa = []
+        await _frames(ra, sa, lambda s: any(m.get("t") == "full" for m in s))
+        fp.fault, fp.drop_pastes = ("many", 5), 99        # 되넣기도 통째 대체의 붙여넣기도 삼킨다 → ③
+        fp.cur = 11
+        p.bracketed = True
+        p.pty.redraw()
+        await _sel_left(wa, p, 5, end=4)
+        await write_msg(wa, _cmd(pe.ACTION, op="replace", pane=p.id, text="Q", fallback=_b64(b"Q")))
+        for b in (b"Q", b" "):                             # 같은 소켓 — 게이트가 선 뒤에 온다
+            await write_msg(wa, {"t": "input", "data": _b64(b), "pane": p.id})
+        assert await _frames(ra, sa, lambda s: any(m.get("t") == pe.REPLY for m in s), timeout=8.0)
+        rep = [m for m in sa if m.get("t") == pe.REPLY][-1]
+        assert rep["result"] == "draft" and rep["text"] == "hello QQ  foo", rep
+        assert getattr(p, "_pedit_gate", None) is None, "게이트가 닫혀야 한다"
+        await asyncio.sleep(0.2)
+        assert b"Q" not in fp.received and "Q" not in fp.text(), (fp.received, fp.text())
+        wa.close()
+
+
 async def test_861e_footer_covered_keeps_idle_and_says_lossy_once():
     """E(S4) — 붙여넣기 안내(`paste again to expand`)·자동완성 목록이 모드 footer 를 덮으면 `claude_state` 가
     None 이고 패널이 «Claude 아님» 이 되어 두 클라의 싼 판정이 선택 키를 서버로 안 보냈다(알림 없이 종전
@@ -725,6 +829,9 @@ def test_call_sites_are_wired():
     assert "edit_key(app, event, fallback)" in inspect.getsource(clientfeatures)
     assert "prompt_edit_reply(self, msg)" in inspect.getsource(client)
     assert "_compose_draft_force" in inspect.getsource(clientcmd)
+    # pytmux-949 — ③ 은 게이트를 방출하지 않고 그 글을 초안에(접착의 두 줄).
+    src = inspect.getsource(pe._apply)
+    assert "dropped = _drop(p)" in src and "splice_held(a[1], splice, held)" in src
 
 
 # ── Claude 가 스스로 접은 행(pytmux-942) ─────────────────────────────────────────────
@@ -822,10 +929,63 @@ def test_942_mutations_bite():
     assert got["done"][0][-1] == "draft", got["done"]
 
 
+# ── 꽉 찬 행의 숨은 공백(pytmux-948) ─────────────────────────────────────────────────
+# 실측 10c(pytmux-861 코멘트 251577): 3행 프롬프트 `L + " " + L` 의 2행에서 `ipsum dolor sit ` 를 지우면 2행이
+# 정확히 104칸이 된다 — 다음 낱말 앞 공백이 화면에서 사라져 종전 긁기는 `temporincididunt` 로 읽었고, 정확히 지운
+# 편집인데 첫 검증이 어긋나 whole → 같은 까닭으로 또 어긋나 draft(FS 4/4 · DF 3/3). 대조군 10d(`ipsum dolor `)는
+# 꽉 찬 행이 안 생겨 ok 였다. 대역 `FakePrompt(width=108)` 가 실 Claude 처럼 숨은 공백을 안 그린다.
+from test_claude_input_map import RAW_9X, _fold_join_before_948  # noqa: E402
+
+L10C = LOREM + " " + LOREM
+AMET2 = L10C.index("amet", len(LOREM))       # 둘째 `amet` 앞 — ←단어 셋이 `ipsum dolor sit ` 를 고른다
+
+
+def test_948_edit_that_makes_a_full_row_verifies_on_the_first_try():
+    """실측 10c 그대로 — 삭제·대체 모두 첫 판(bulk)에 통과하고 프롬프트가 기대 글이다. 대조군 10d 도 그대로.
+    숨은 공백에서 시작하는 선택(커서가 끝나는 자리 = 숨은 공백 · 화면은 아랫행 처음)도 첫 판에 통과한다."""
+    fp, got, want = _fold_edit(L10C, AMET2, ["word_left"] * 3)
+    assert want == LOREM + " Lorem amet" + L10C[AMET2 + 4:]
+    row2 = claude_input_map(FakePrompt(want, width=108).rows()).text
+    assert row2 == want                                       # 편집 뒤 화면을 긁어도 기대 글(숨은 공백 포함)
+    assert FakePrompt(want, width=108).rows()[4].endswith("tempor"), "2행이 꽉 찬 행이어야 시험이 뜻이 있다"
+    assert got["done"] == (("bulk",), False, False), (got["done"], got["draft"])
+    assert got["text"] == want and got["draft"] == [] and got["notice"] == [], got["text"]
+    fp, got, want = _fold_edit(L10C, AMET2, ["word_left"] * 3, "replace", text="Q", typed=b"Q", insert="Q")
+    assert got["done"][:2] == (("bulk",), False) and got["text"] == want, (got["done"], got["text"])
+    # 대조군 10d — 꽉 찬 행이 안 생기는 삭제.
+    fp, got, want = _fold_edit(L10C, L10C.index("sit", len(LOREM)), ["word_left"] * 2)
+    assert got["done"] == (("bulk",), False, False) and got["text"] == want, got["done"]
+    # 숨은 공백에서 시작하는 선택 ` incididunt` — 지운 뒤 커서가 숨은 공백에 선다(긁기는 한 칸 뒤로 읽는다).
+    i9 = RAW_9X.index("incididunt", 150)
+    fp, got, want = _fold_edit(RAW_9X, i9 + len("incididunt"), ["word_left", "left"])
+    assert want == RAW_9X[:i9 - 1] + RAW_9X[i9 + len("incididunt"):]
+    assert got["done"] == (("bulk",), False, False), (got["done"], got["draft"])
+    assert got["text"] == want
+
+
+def test_948_mutations_bite():
+    """변이 — ① 꽉 찬 행을 종전처럼 «사이 글자 없음» 으로 읽으면 10c 가 첫 판을 못 지난다(실측 그대로 draft)
+    ② 숨은 공백 위 커서를 L 과 같은 자리로 안 보면(`same_spot` → 같음만) 숨은 공백에서 끝나는 편집이 어긋난다."""
+    from harness import patched
+    from pytmuxlib.claude import claude as cc
+    with patched(cc, fold_join=_fold_join_before_948):
+        _fp, got, _w = _fold_edit(L10C, AMET2, ["word_left"] * 3)
+    assert got["done"][0][-1] == "draft" and got["done"][1], got["done"]
+    i9 = RAW_9X.index("incididunt", 150)
+    with patched(pe, same_spot=lambda im, cur, want: cur == want):
+        _fp, got, _w = _fold_edit(RAW_9X, i9 + len("incididunt"), ["word_left", "left"])
+    assert got["done"][0] != ("bulk",), got["done"]
+
+
 def test_942_call_sites():
     import inspect
     from pytmuxlib import clientcmd
     assert "fold_align(im, expected, xfolds)" in inspect.getsource(pe.matches)
+    # 숨은 공백 위 커서는 L·R 과 같은 자리(pytmux-948) — 셀 검증·끝 판정이 같은 `same_spot` 을 쓴다.
+    assert "same_spot(im, im.cursor, ed.lo)" in inspect.getsource(pe._at_l)
+    assert "same_spot(im, im.cursor, ed.lo)" in inspect.getsource(pe.verify)
+    assert "same_spot(im, im.cursor, ed.hi)" in inspect.getsource(pe.on_screen)
+    assert "ps._reread(nm, im.cursor, sel.head)" in inspect.getsource(pe.start)
     # 통째 대체의 비우기는 «화면 행으로 센 글을 단계로»(pytmux-942 × 861 결함 A) — 엔진 whole·undo·한 바퀴 더.
     assert "pr.clear_stages(fold_rows_text(im))" in inspect.getsource(pe._whole)
     assert "pr.clear_stages(fold_rows_text(im))" in inspect.getsource(pe.start)

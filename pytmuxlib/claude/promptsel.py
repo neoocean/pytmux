@@ -255,6 +255,21 @@ class _Norm:
         return r, c + w
 
 
+def _hidden(nm, p) -> bool:
+    """확장 위치 p 의 묶음이 **숨은 공백**인가(pytmux-948 · `claude.hidden_space` — 폭 0 공백)."""
+    return p is not None and 0 <= p < nm.n and nm.clusters[p] == " " and nm.cells[p][2] == 0
+
+
+def _reread(nm, cur, known=None):
+    """긁은 커서(원 인덱스) → 머리(확장). 숨은 공백(pytmux-948)에 선 커서는 아랫행 첫 묶음 앞과 화면이 같아
+    긁기가 한 칸 뒤로 읽는다 — 엔진이 아는 머리(`known` — 지난 머리 · 기대 머리)가 그 숨은 공백이고 긁은
+    머리가 바로 뒤면 `known` 을 믿는다(화면으로는 둘을 못 가르고, 엔진은 거기로 보냈다)."""
+    head = nm.norm(cur)
+    if known is not None and head == known + 1 and _hidden(nm, known):
+        return known
+    return head
+
+
 def _relocate(i, content, old, new):
     """확장 인덱스 i 를 끝 공백 표 `old` 에서 `new`(줄마다 ≥ old)로 옮긴다 — (줄, 열) 을 거친다."""
     if i is None:
@@ -448,7 +463,7 @@ def _start_motion(st: Sel, motion: str, view: View, now: float):
     im = view.imap
     st, nm = _sync(st, im)
     cur = im.cursor
-    head = nm.norm(cur)
+    head = _reread(nm, cur, st.head if st.text == nm.text else None)
     acts = []
     if st.anchor is None or st.text != nm.text:
         anchor = 0 if motion == "select_all" else head
@@ -518,7 +533,7 @@ def _goto(st: Sel, target: int, view: View, now: float, anchor=None, queue=()):
     st, nm = _sync(st, im)
     keep = st.text == nm.text
     cur = im.cursor
-    head = nm.norm(cur)
+    head = _reread(nm, cur, st.head if keep else None)
     target = max(0, min(target, nm.n))
     st = Sel(anchor=anchor, text=nm.text, head=head, psel=st.psel, queue=tuple(queue),
              pads=nm.pads, **_known(st, keep))
@@ -610,7 +625,7 @@ def _on_bare(st: Sel, motion: str, view: View, now: float):
     cur = im.cursor
     if st.text is not None and nm.text != st.text:
         return _clear(st)
-    st = replace(st, head=nm.norm(cur), text=nm.text)
+    st = replace(st, head=_reread(nm, cur, st.head), text=nm.text)
     edge = cur > 0 if motion in ("left", "word_left", "line_start") else cur < im_len(im)
     if not edge:
         return st, []
@@ -628,7 +643,7 @@ def _on_eol(st: Sel, view: View, now: float):
     if st.text is not None and nm.text != st.text:
         return _clear(st)
     if st.probe is None:
-        st = replace(st, head=nm.norm(im.cursor))
+        st = replace(st, head=_reread(nm, im.cursor, st.head))
     return (replace(st, wait=(now + SETTLE_MAX, im.cursor, None, None, 0, True)),
             [("send", MOTION_BYTES["line_end"])])
 
@@ -720,7 +735,8 @@ def _on_fprobe(st: Sel, i: int, view: View, now: float):
         return st, []
     sep, row = hit[0]
     st = replace(st, queue=(("feol", i, row),) + st.queue)
-    target = nm.norm(i if sep == " " else i - 1)
+    # 숨은 공백(pytmux-948)은 아랫행 처음에 그려져 윗행에 선 것으로 못 읽는다 — 윗행 마지막 묶음에 세운다.
+    target = nm.norm(i if sep == " " and not _hidden(nm, nm.norm(i)) else i - 1)
     head = nm.norm(im.cursor)
     k = target - head
     if not k:
@@ -834,7 +850,8 @@ def _on_screen(st: Sel, view: View, now: float):
         return _clear(st)                       # 제출됨 · 다른 클라가 침 · 히스토리 — 글이 바뀌었다
     acts = []
     cur = im.cursor
-    head = nm.norm(cur)                         # ★ 재판독 — 머리는 언제나 지금 화면의 커서다
+    # ★ 재판독 — 머리는 언제나 지금 화면의 커서다(숨은 공백만 기대 머리·지난 머리로 가른다 · pytmux-948)
+    head = _reread(nm, cur, st.wait[2] if st.wait is not None and st.wait[2] is not None else st.head)
     if st.wait is not None:
         deadline, before, expect, target, rounds, eol = st.wait
         settled = (head == expect) if expect is not None else (cur != before)

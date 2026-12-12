@@ -10,7 +10,9 @@
 
 `width`(패널 폭)를 주면 실 Claude 처럼 **긴 줄을 스스로 접는다**(pytmux-942) — 접는 폭 = 폭 − 4,
 `wrap-ansi(…, {hard:true, trim:false})` 꼴(`claude_wrap`): 낱말이 안 들어가면 다음 행으로 가고 그 앞 공백은
-윗행 끝에 남는다 · 꽉 찬 행 뒤의 공백은 아랫행 머리로 · 폭보다 긴 낱말은 칸으로 자른다. 그때 End·Ctrl+U 는
+윗행 끝에 남는다 · 꽉 찬 행 뒤의 공백은 아랫행 머리로 · 폭보다 긴 낱말은 칸으로 자른다. ★ 접힌 행(개행 뒤가
+아닌 행)은 Claude 처럼 **머리 공백을 안 그린다**(`displayText = text.trimStart()` · pytmux-948) — 꽉 찬 행 뒤
+공백은 화면 어디에도 없고, 그 공백에 선 커서는 아랫행 처음(0열)에 그려진다. 그때 End·Ctrl+U 는
 **화면 행** 단위다(번들 판독 — `endOfLine`·`deleteToLineStart`) · Ctrl+A/E 는 그대로 논리 줄이다.
 
 실 Claude 매트릭스(pytmux-861 코멘트 251401)가 드러낸 꼴 셋을 켤 수 있다(기본은 전부 꺼짐 — 종전 그대로):
@@ -67,6 +69,33 @@ def claude_wrap(line, W):
         cur[2] += wl
         pos += len(word)
     return [(a, b) for a, b, _w in rows]
+
+
+def ambiguous_hidden(text, W):
+    """pytmux-948 — 화면이 **못 가르는** 숨은 공백의 자리(글 오프셋 집합). 꽉 찬 행 뒤 낱말 경계의 공백은 화면에
+    없고(trimStart), 긁기는 그것을 «칸으로 자름» 과 낱말 길이로 가른다(`claude.fold_join`): 윗행 마지막 낱말
+    (전체) + 아랫행 첫 낱말 조각 ≤ 폭 이거나 조각이 폭 − 1(윗행에 사이 공백이 있다)이면 공백이다. 그 밖(폭보다 긴 낱말이 정확히 행 끝에서
+    끝난 꼴 등)은 자름과 그림이 같다 — 거기서는 글자는 같고 공백만 다를 수 있다(뒤 행의 폭 셈까지 번진다)."""
+    from pytmuxlib.cellwidth import cluster_cells
+
+    def width(s):
+        return sum(cluster_cells(ch) for ch in s)
+    drop = set()
+    base = 0
+    for ln in text.split("\n"):
+        spans = claude_wrap(ln, W)
+        for k in range(1, len(spans)):
+            a, b = spans[k]
+            pa, pb = spans[k - 1]
+            if a < b and ln[a] == " " and width(ln[pa:pb]) >= W:      # 숨은 공백(행 폭에 센 머리 공백)
+                up = ln[:a].rsplit(" ", 1)[-1]
+                low = ln[a:b].lstrip(" ").split(" ", 1)[0]
+                if not (width(up) + width(low) <= W or (width(low) == W - 1 and " " in ln[pa:pb].lstrip(" "))):
+                    drop.add(base + a)
+        base += len(ln) + 1
+    return drop
+
+
 FOOTER = "  ⏵⏵ auto mode on (shift+tab to cycle)"
 TOP = 2          # 박스 윗 구획선 행(그 위 두 줄은 대화)
 HINT = 'Try "edit <filepath> to…"'     # 빈 입력칸의 안내 글자(실측 꼴 · pytmux-861 결함 B)
@@ -114,12 +143,16 @@ class FakePrompt:
 
     # ── 화면 ──
     def vrows(self):
-        """화면 행마다 `(버퍼 시작, 버퍼 끝, 논리 줄 끝인가)` — 접지 않으면 논리 줄 하나가 행 하나다."""
+        """화면 행마다 `(버퍼 시작, 버퍼 끝, 논리 줄 끝인가, 그림 시작)` — 접지 않으면 논리 줄 하나가 행
+        하나다. 그림 시작 = 접힌 행이면 머리 공백을 건너뛴 자리(Claude `displayStartOffset` · pytmux-948)."""
         out, base = [], 0
         for ln in "".join(self.buf).split("\n"):
             spans = claude_wrap(ln, self.width - 4) if self.width else [(0, len(ln))]
             for k, (a, b) in enumerate(spans):
-                out.append((base + a, base + b, k == len(spans) - 1))
+                d = a
+                while k and d < b and ln[d] == " ":
+                    d += 1
+                out.append((base + a, base + b, k == len(spans) - 1, base + d))
             base += len(ln) + 1
         return out
 
@@ -130,8 +163,8 @@ class FakePrompt:
         if self.hint and not self.buf:
             out.append("❯\xa0" + HINT)
         else:
-            for i, (a, b, _last) in enumerate(self.vrows()):
-                out.append(("❯\xa0" if i == 0 else "  ") + text[a:b])
+            for i, (_a, b, _last, d) in enumerate(self.vrows()):
+                out.append(("❯\xa0" if i == 0 else "  ") + text[d:b])
         out += [rule, self.footer]
         return out
 
@@ -144,17 +177,19 @@ class FakePrompt:
         return [""] * self._pad() + self._box()
 
     def _vrow(self, pos):
-        """버퍼 위치 pos 가 그려지는 화면 행 — 행 끝(접힌 자리)은 다음 행 머리다 · 논리 줄 끝은 그 행이다."""
+        """버퍼 위치 pos 가 그려지는 화면 행과 그 행의 그림 시작 — 행 끝(접힌 자리)은 다음 행 머리다 · 논리 줄
+        끝은 그 행이다."""
         rows = self.vrows()
-        for k, (a, b, last) in enumerate(rows):
+        for k, (a, b, last, d) in enumerate(rows):
             if a <= pos < b or (pos == b and last):
-                return k, a
-        return len(rows) - 1, rows[-1][0]
+                return k, d
+        return len(rows) - 1, rows[-1][3]
 
     def cursor_xy(self):
+        """그림 시작 앞(숨은 공백 위)의 커서는 0열이다(Claude `getPositionFromOffset` · pytmux-948)."""
         self._drain()
-        k, a = self._vrow(self.cur)
-        return 2 + line_cells("".join(self.buf[a:self.cur])), self._pad() + TOP + 1 + k
+        k, d = self._vrow(self.cur)
+        return 2 + line_cells("".join(self.buf[d:max(d, self.cur)])), self._pad() + TOP + 1 + k
 
     def text(self):
         self._drain()
@@ -292,7 +327,7 @@ class FakePrompt:
             if self._lossy:
                 return                     # burst — 넘친 덩어리의 Ctrl+U 는 흘린다(접는 폭에서도)
             _k, a = self._vrow(self.cur)
-            if a == self.cur:
+            if a >= self.cur:
                 if self.cur > 0:
                     del b[self.cur - 1]
                     self.cur -= 1

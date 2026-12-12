@@ -38,6 +38,11 @@ M1(`promptsel.py` · pytmux-853)이 고른 선택(앵커 + 자식의 실커서)�
    붙인다 · 커서가 이미 버퍼 끝이면 End 단계를 건너뛴다 · 단계를 다 보냈는데 안 비었으면 남은 글로 한 바퀴 더.
 ③ 화면을 못 믿게 됐거나(lossy · 못 읽음이 `LOST_MAX` 넘게) ②도 기한 안에 안 맞으면 **멈춘다**: 기대 글을
    요청 클라의 작성창 초안에 넣고 「직접 편집이 어긋났습니다 — esc Ins 로 이어서 고치세요」(`draft`).
+   ★ 게이트에 세운 입력은 **자식에 안 보내고 버린다**(pytmux-949) — ③ 은 커서가 L 에 있다는 보장이 없는
+   상태라 방출하면 사용자의 글자가 엉뚱한 자리에 박혔다(실측: 통째 대체가 남긴 글 끝 `…veniamQQ `). 그
+   타자는 대신 초안의 L 자리에 **전부** 든다: 초안 = 기대 글[:L] + 게이트의 글(대체를 연 글자부터 · 그 뒤
+   친 글자 · 붙여넣기 — Backspace 는 앞 글자를 지우고 화살표·Enter 는 버린다 · :func:`held_text`) +
+   기대 글[L:]. 되돌리기(`undo`)는 L 이 없어 종전대로 방출한다.
 ④ 한 패널에서 **연속 2회**(`FAILS_TO_DISABLE`) 어긋나면 그 패널의 선택 흉내를 끈다(알림 1회) — 키 번역
    (pytmux-851)은 그대로다. «어긋남» = 첫 검증이 기대와 달랐다(①로 고쳐졌어도 센다 — 실 Claude 의 버전 표류를
    알리는 신호다) · 시작을 못 했다 · ③. 성공 하나가 셈을 0 으로 되돌린다. 「작은 묶음을 더 보냈다」(`extra`
@@ -54,7 +59,7 @@ M1(`promptsel.py` · pytmux-853)이 고른 선택(앵커 + 자식의 실커서)�
 대체(선택 중 글자 · 한글은 확정 글자만 오므로 «첫 확정 글자 = 대체 시작» )는 삭제를 먼저 하고, 그동안 그
 패널로 가는 **모든 입력**(어느 클라든 · 키 · 붙여넣기)을 서버 **입력 게이트**에 세워 두었다가 검증이 끝나면
 **온 차례 그대로** 방출한다(`serverio._handle_input` · `servercmd._cmd_paste` 의 훅). 대체를 연 글자 자체도
-게이트의 첫 줄이다. 상한: 첫 입력이 선 지 `GATE_CAP` 초가 지나도 정상 경로(R 세우기·지우기)가 검증까지 못
+게이트의 첫 줄이다. 단 ③ 초안 착지로 끝나면 방출하지 않고 그 글을 초안에 넣는다(위 ③ ★ · pytmux-949). 상한: 첫 입력이 선 지 `GATE_CAP` 초가 지나도 정상 경로(R 세우기·지우기)가 검증까지 못
 갔으면 **강제 방출**하고 «검증 못 함» 을 알린다 — 그 뒤로는 Backspace 를 더 안 보낸다(사용자의 글자를 지우게
 되므로). 복구 사다리에 들어선 뒤에는 상한을 `EDIT_DEADLINE` 으로 늘린다 — 복구 도중 방출하면 사용자의 글자가
 엉뚱한 자리에 박힌다.
@@ -82,7 +87,7 @@ pytmux 가 «직전 직접 편집 되돌리기» 를 **편집 전 글로 통째 
 
 사건: `("start", op, Sel, View, now, extra)` · `("screen", View, now)` · `("hold", now)`(게이트가 첫 입력을
 세웠다). 행동: `("send", bytes)` · `("paste", 글)` · `("psel", ())` · `("copy", 글)` · `("release",)`(게이트
-방출) · `("draft", 글)` · `("notice", 사유)` · `("done", 분기, 실패?)` · `("pass",)`(거절 — 클라가 실어 온 종전
+방출) · `("drop",)`(게이트를 보내지 않고 닫기 — ③) · `("draft", 글, (L 오프셋, 여는 글자))` · `("notice", 사유)` · `("done", 분기, 실패?)` · `("pass",)`(거절 — 클라가 실어 온 종전
 바이트를 그대로). 분기 표식(`branch`): `bulk` · `extra` · `chunk` · `whole` · `draft` · `unverified` · `abort` ·
 `undo`.
 
@@ -102,12 +107,13 @@ pytmux 가 «직전 직접 편집 되돌리기» 를 **편집 전 글로 통째 
 from __future__ import annotations
 
 import base64
+import re
 import time
 from dataclasses import dataclass, replace
 from typing import Optional
 
 from . import promptsel as ps
-from .claude import fold_align, fold_offsets, fold_rows_text
+from .claude import fold_align, fold_offsets, fold_rows_text, same_spot
 from .. import promptreplace as pr
 
 _EDIT = ps.SPEC["edit"]
@@ -305,8 +311,8 @@ def start(op: str, sel, view, now: float, *, text: str = "", undo: Optional[str]
     sel, nm = ps._sync(sel, im)                  # 확장 좌표(pytmux-878) — 선택이 배운 끝 공백까지
     if nm.text != sel.text:
         return Ed(), [("pass",)]                 # 선택을 놓은 뒤 글이 바뀌었다 — 그 선택은 없다
-    cur = im.cursor
-    head = nm.norm(cur)
+    head = ps._reread(nm, im.cursor, sel.head)   # 숨은 공백에 선 머리(pytmux-948)
+    cur = nm.raw(head)
     lo_n, hi_n = min(sel.anchor, head), max(sel.anchor, head)
     if lo_n == hi_n:
         return Ed(), [("pass",)]                 # 빈 선택 = 그냥 커서 — 키는 평소 뜻
@@ -329,9 +335,9 @@ def start(op: str, sel, view, now: float, *, text: str = "", undo: Optional[str]
     if cur != hi:
         if cur > hi:
             return Ed(), [("pass",)]
-        ed = replace(ed, phase="to_r", target=hi, wait=(now, (cur, im.text)))
+        ed = replace(ed, phase="to_r", target=hi, wait=(now, (im.cursor, im.text)))
         return ed, acts + [("send", RIGHT * (hi - cur))]
-    ed, more = _backspace(replace(ed, phase="bs"), hi - lo, now, (cur, im.text), bulk=True)
+    ed, more = _backspace(replace(ed, phase="bs"), hi - lo, now, (im.cursor, im.text), bulk=True)
     return ed, acts + more
 
 
@@ -371,12 +377,27 @@ def _finish(ed: Ed, ok_branch=None, *, failed=None, unverified=False):
 
 
 def _draft(ed: Ed):
+    """③ 초안 착지. 게이트에 세운 입력은 **자식에 안 보내고 버린다**(`drop`) — 커서가 L 에 있다는 보장이
+    없는 상태라(통째 대체 뒤 `←` 되돌리기가 기한 안에 안 맞은 갈래 등) 방출하면 사용자의 글자가 엉뚱한
+    자리(실측: 글 끝 `…veniamQQ `)에 박힌다(pytmux-949). 대신 그 타자를 초안의 L 자리에 넣는다 —
+    `("draft", 글, (L 오프셋, 대체를 연 글자))` 의 셋째 칸이 접착이 게이트의 글로 갈아 끼울 자리다
+    (:func:`splice_held`). 되돌리기는 L 이 없어 종전대로 방출한다."""
     branch = ed.branch + ("draft",)
-    acts = [("release",), ("draft", draft_text(ed)), ("notice", "drift"),
+    acts = [("drop",), ("draft", draft_text(ed), (ed.lo_off, ed.text)), ("notice", "drift"),
             ("done", branch, True, False)]
     if ed.op == "undo":
         acts = [("release",), ("notice", "drift"), ("done", branch, True, False)]
     return Ed(), acts
+
+
+def splice_held(text: str, splice, held: Optional[str]) -> str:
+    """초안 글에서 대체를 연 글자 자리를 게이트에 선 타자 **전부**로 갈아 끼운다(pytmux-949).
+    `splice` = `(L 오프셋, 대체를 연 글자)` · `held` = 게이트의 글(:func:`held_text`). 게이트가 비었으면(None·"")
+    엔진이 아는 글자 그대로다."""
+    if not splice or not held:
+        return text
+    at, opener = splice
+    return text[:at] + held + text[at + len(opener or ""):]
 
 
 def _cursor_cell(view):
@@ -453,7 +474,7 @@ def _lcell_now(ed: Ed, im) -> Optional[tuple]:
 
 def _at_l(ed: Ed, im, view) -> bool:
     """커서가 L 에 섰나 — 셀로(하드웨어 커서 == L 의 셀) 그리고 앞 글이 그대로."""
-    if im.cursor != ed.lo:
+    if not same_spot(im, im.cursor, ed.lo):
         return False
     cell = _cursor_cell(view)
     lcell = _lcell_now(ed, im)
@@ -502,7 +523,7 @@ def on_screen(ed: Ed, view, now: float):
         return ed, []
     if ed.phase == "to_r":
         cell = _cursor_cell(view)
-        if im.cursor == ed.hi and (ed.rcell is None or cell is None or cell == ed.rcell) \
+        if same_spot(im, im.cursor, ed.hi) and (ed.rcell is None or cell is None or cell == ed.rcell) \
                 and same_text(im.text, ed.before):
             return _backspace(replace(ed, phase="bs", rounds=0), ed.hi - ed.lo, now, obs, bulk=True)
         if not same_text(im.text, ed.before) or ed.rounds >= RETRY_MAX or im.cursor is None \
@@ -518,7 +539,7 @@ def on_screen(ed: Ed, view, now: float):
             return _recover(ed, im, now)
         return _backspace(ed, rem, now, obs)
     if ed.phase == "chunk":
-        if matches(im, ed.expected, ed.xfolds) and im.cursor == ed.lo:
+        if matches(im, ed.expected, ed.xfolds) and same_spot(im, im.cursor, ed.lo):
             return _finish(ed)
         return _whole(ed, im, now)
     if ed.phase == "whole":
@@ -535,7 +556,7 @@ def on_screen(ed: Ed, view, now: float):
             return ed, []                                    # 큰 붙여넣기는 그리기가 늦다
         return _draft(ed)
     if ed.phase == "to_l":
-        if im.cursor == ed.lo:
+        if same_spot(im, im.cursor, ed.lo):
             return _finish(ed)
         if ed.rounds >= RETRY_MAX or im.cursor is None:
             return _draft(ed)
@@ -553,14 +574,14 @@ def verify(ed: Ed, im, now: float):
     맞으면 끝, 아니면 복구 사다리(①②③). 이 호출을 빼면(«셀에 닿았으니 됐다») 골든의 결함 주입 줄이 운다.
     기대 글이 비면 안내 글자 `Try "…"` 도 «빈 칸» 이다(결함 B — 종전엔 통째 대체에만 그 예외가 있었다)."""
     ok = matches(im, ed.expected, ed.xfolds) or (ed.expected == "" and _cleared(im))
-    if ok and im.cursor == ed.lo:
+    if ok and same_spot(im, im.cursor, ed.lo):
         return _finish(ed)
     return _recover(ed, im, now)
 
 
 def _to_l(ed: Ed, im, now, obs):
     """기대 글이 섰다 — 커서를 L 에(대체할 글이 L 에 들어가야 한다)."""
-    if im.cursor == ed.lo:
+    if same_spot(im, im.cursor, ed.lo):
         return _finish(ed)
     if im.cursor is None:
         return _draft(ed)
@@ -630,6 +651,49 @@ def _note_hold(p):
         p._pedit_held_at = time.monotonic()
 
 
+_ESC_SEQ = re.compile(r"\x1b(?:\[[0-9;?<=>]*[ -/]*[@-~]|O.|.)?", re.S)
+_PASTE_MARKS = ("\x1b[200~", "\x1b[201~")
+
+
+def held_text(held, opener: str = "") -> str:
+    """게이트에 선 입력을 **사용자가 친 글** 로 읽는다(초안에 넣을 몫 · pytmux-949). 입력 프레임은 바이트를
+    풀어 이스케이프 열(화살표 등)·마우스·제어 글자를 버리고 Backspace 는 앞 글자를 지운다(Enter 도 버린다
+    — 초안을 제출하지 않는다). 붙여넣기는 글 그대로. 대체를 연 글자가 게이트에 없었으면(종전 바이트 없이 온
+    대체) `opener` 를 맨 앞에 둔다."""
+    out: list = []
+    has_opener = False
+    for item in held or ():
+        if item[0] == "input":
+            msg = item[2]
+            has_opener |= item[3:4] == ("opener",)
+            if msg.get("mouse"):
+                continue
+            try:
+                s = base64.b64decode(msg.get("data", "")).decode("utf-8", "ignore")
+            except (ValueError, TypeError):
+                continue
+            for m in _PASTE_MARKS:
+                s = s.replace(m, "")
+            for ch in _ESC_SEQ.sub("", s):
+                if ch in ("\x7f", "\x08"):
+                    if out:
+                        out.pop()
+                elif ch == "\n" or ch.isprintable():
+                    out.append(ch)
+        elif item[0] == "paste":
+            out.extend(str(item[3]).replace("\r\n", "\n").replace("\r", "\n"))
+    text = "".join(out)
+    return text if has_opener else (opener or "") + text
+
+
+def _drop(p) -> list:
+    """게이트를 닫고 세워 둔 입력을 **보내지 않고** 돌려준다(③ 초안 착지 · pytmux-949)."""
+    held = _gate(p) or []
+    p._pedit_gate = None
+    p._pedit_held_at = None
+    return held
+
+
 def _release(server, p) -> None:
     """게이트를 닫고 세워 둔 입력을 **온 차례 그대로** 평소 길로 보낸다."""
     held = _gate(p) or []
@@ -665,6 +729,7 @@ def _apply(server, sess, p, acts, now) -> None:
     out = p.__dict__.setdefault("_pedit_out", [])
     client = getattr(p, "_pedit_client", None)
     changed = False
+    dropped = None
     for a in acts:
         kind = a[0]
         if kind == "send":
@@ -679,8 +744,12 @@ def _apply(server, sess, p, acts, now) -> None:
             out.append(("selection", a[1]))
         elif kind == "release":
             _release(server, p)
+        elif kind == "drop":
+            dropped = _drop(p)
         elif kind == "draft":
-            out.append(("draft", a[1]))
+            splice = a[2] if len(a) > 2 else None
+            held = held_text(dropped, splice[1] if splice else "") if dropped is not None else None
+            out.append(("draft", splice_held(a[1], splice, held)))
         elif kind == "notice":
             out.append(("notice", a[1]))
         elif kind == "done":
@@ -777,7 +846,8 @@ async def server_prompt_edit(server, client, sess, op, pid, text, fallback, req_
     p._pedit_gate = []                           # ★ 지금부터 이 패널로 가는 입력은 선다
     p._pedit_pending = (op, client, str(text or ""), fb, req_token)
     if op == "replace" and fb:
-        p._pedit_gate.append(("input", client, {"t": "input", "data": fb, "pane": pid}))
+        # 대체를 연 글자 — 초안 착지면 `held_text` 가 이 표식으로 «여는 글자가 게이트에 있다» 를 안다.
+        p._pedit_gate.append(("input", client, {"t": "input", "data": fb, "pane": pid}, "opener"))
         p._pedit_held_at = time.monotonic()
     _try_start(server, sess, p, win, time.monotonic())
 

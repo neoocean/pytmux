@@ -1232,7 +1232,11 @@ class InputMap(NamedTuple):
     - `lossy` — 믿을 수 없는 사유(`LOSSY_*`)의 frozenset. 비어 있어야 지도로 편집해도 된다.
     - `folds` — **Claude 가 스스로 접은** 행 경계(pytmux-942 · `fold_join`)마다 `(i, sep, row)`:
       `sep == " "` 이면 `clusters[i]` 가 접힌 자리의 공백(윗행 끝 다음 칸 · 폭 1)이고, `sep == ""`
-      이면 `clusters[i]` 가 아랫행 첫 묶음이다(꽉 찬 행 — 사이에 글자가 없다). `row` = 윗행.
+      이면 `clusters[i]` 가 아랫행 첫 묶음이다(긴 낱말을 칸으로 자름 — 사이에 글자가 없다). `row` = 윗행.
+      ★ **숨은 공백**(pytmux-948): 윗행이 폭을 꽉 채우고 낱말 경계에서 접혔으면 사이 공백은 화면에
+      **없다** — `sep == " "` 이고 `clusters[i] == " "` 인데 셀은 `(아랫행, 글 시작 열, 0)`(폭 0)이다
+      (`hidden_space`). Claude 는 그 공백에 선 커서를 아랫행 처음에 그린다 — 아랫행 첫 묶음 앞과 같은
+      칸이라 커서 인덱스는 뒤쪽(아랫행 첫 묶음)으로 읽는다(`same_spot` 이 둘을 같은 자리로 본다).
       ⚠ 화면만으로는 «접힘» 과 «긴 줄 뒤의 진짜 줄바꿈» 을 못 가르는 자리다 — 그 판정을 확정하려면
       `Ctrl+E` 탐침(`promptsel` 의 복사 탐침)이 있어야 한다. 검증 비교는 `fold_align` 이 이 자리만 너그럽게 본다.
     """
@@ -1266,12 +1270,32 @@ def fold_join(upper_w, upper_last_w, upper_word_w, lower_word_w, lower_first_w, 
     """두 박스 행 사이가 **Claude 가 스스로 접은 자리**인가(pytmux-942) — 한 판정을 긁기·선택 인덱스·
     복사·검증이 같이 쓴다(전부 `claude_input_map` 을 지난다).
 
-    인자는 칸 폭이다: 윗행 글 폭(글 시작 열부터 · 커서가 되살린 끝 공백 포함) · 윗행 마지막 묶음 폭 ·
-    윗행 마지막 낱말(마지막 공백 뒤) 폭 · 아랫행 첫 낱말 폭(공백으로 시작하면 0) · 아랫행 첫 묶음 폭
-    (비었으면 0) · 접는 폭 `width`(`claude_fold_width` — 0 이면 늘 진짜 줄바꿈).
+    인자는 칸 폭이다: 윗행 글 폭(글 시작 열부터 · 커서가 되살린 끝 공백 포함 · **윗행 머리의 숨은 공백
+    포함** — wrap-ansi 는 그 공백을 행 폭에 센다) · 윗행 마지막 묶음 폭 · 윗행 마지막 낱말 폭(마지막 공백
+    뒤 · **칸으로 잘려 넘어온 앞 행들의 조각까지 이어 센** 낱말 전체) · 아랫행 첫 낱말 폭(공백으로 시작하면
+    0) · 아랫행 첫 묶음 폭(비었으면 0) · 접는 폭 `width`(`claude_fold_width` — 0 이면 늘 진짜 줄바꿈).
 
-    돌려주는 것: `None` = 진짜 줄바꿈(`\\n`) · `" "` = 낱말 접힘(사이 공백 하나가 윗행 끝에 남는다 —
-    `trim:false`) · `""` = 꽉 찬 행(긴 낱말을 칸으로 자름 · 또는 공백이 아랫행 머리로 넘어감).
+    돌려주는 것: `None` = 진짜 줄바꿈(`\\n`) · `" "` = 낱말 접힘(사이 공백 하나) · `""` = 긴 낱말을 칸으로
+    자름(사이 글자 없음). `" "` 의 공백이 어디 있나는 윗행 폭으로 갈린다: `upper_w < width` 면 윗행 끝에
+    남은 공백(`trim:false`)이고, `upper_w >= width` 면 **숨은 공백**이다(pytmux-948 — 아래).
+
+    ★ 꽉 찬 행(pytmux-948 · Claude Code v2.1.337 번들 판독 + 실측 코멘트 251577): wrap-ansi(`hard:true,
+    trim:false`)는 윗행이 폭을 꽉 채운 뒤 다음 낱말을 만나면 **새 행을 열고 그 머리에 공백을 붙인다**
+    (`rowLength >= columns` → `rows.push('')` → `+= ' '`). 그런데 Claude 의 줄 객체는 개행 뒤가 아닌 행의
+    그림을 `text.trimStart()` 로 만든다(`displayText` · `displayStartOffset`) — 그래서 그 공백은 **화면
+    어디에도 없다**(윗행 끝에도 · 아랫행 머리에도). 실측: `… tempor`(104칸) 다음 행 `incididunt` 앞에서
+    ← 한 번(= 공백)은 커서가 안 움직이고 한 번 더 ← 가 윗행 `r` 로 간다. 이 꼴을 «칸으로 자름» 과 가르는
+    것은 낱말 길이다 — wrapWord 는 **폭보다 긴 낱말**만 자르므로 `upper_word_w + lower_word_w <= width` 면
+    자름일 수 없다 → 숨은 공백. 넘으면 자름으로 읽되, 아랫행 첫 낱말이 **정확히 폭 − 1** 이고 윗행 마지막 낱말이
+    윗행 **안에서** 시작했으면(윗행에 사이 공백이 있다 · `upper_word_w < upper_w - 1`) 숨은 공백이다 — 숨은 공백
+    뒤에서 시작한 긴 낱말은 그 공백 한 칸을 뺀 폭 − 1 칸을 채우고 다음 행으로 잘려 넘어간다. 잘린 긴 낱말의
+    아랫행 조각은 폭(다음 행으로 이어짐)이거나 꼬리인데, 꼬리가 하필 폭 − 1 인 꼴은 윗행이 통째로 그 낱말의
+    조각이라(사이 공백 없음) 이 조건에 안 든다.
+    ⚠ 남는 모호함(화면이 같다 — 자름 쪽에 건다): 폭보다 긴 낱말이 **정확히 행 끝에서 끝나고** 다음 낱말이
+    이어지는 꼴 · 꽉 찬 행 끝에서 끝난 긴 낱말 둘(각각 폭 이하 · 합이 폭 초과) · 넓은 글자 긴 낱말이 숨은 공백
+    뒤에서 폭 − 2 칸에 멈춘 꼴. 같은 자리 공백 둘 이상(`a  b`)은 하나로 읽는다.
+    같은 까닭으로 접힌 행은 화면에서 **공백으로 시작하지 않는다**(trimStart) — 아랫행이 공백으로 시작하면
+    (`lower_word_w == 0`) 진짜 줄바꿈 뒤 사용자가 친 들여쓰기다.
 
     규칙 = wrap-ansi 의 접기 조건을 거꾸로 읽은 것: 낱말은 «윗행 + 공백 + 낱말» 이 폭을 넘을 때만 다음 행으로
     간다. 그러니 `upper_w + 1 + lower_word_w <= width` 면 접힘일 수 없다 — **진짜 줄바꿈이 확실하다**.
@@ -1279,18 +1303,36 @@ def fold_join(upper_w, upper_last_w, upper_word_w, lower_word_w, lower_first_w, 
     접힘과 같은 그림이다(실 Claude 화면에 구별 표지가 없다). 그 자리는 복사 때 `Ctrl+E`(논리 줄 끝 —
     번들 판독으로 확인) 탐침이 확정한다(`promptsel`).
     아랫행이 비었으면 진짜 줄바꿈으로 본다(빈 줄 · 대역의 «꽉 찬 행 끝 커서» 빈 행)."""
-    if width <= 0 or lower_first_w <= 0:
+    if width <= 0 or lower_first_w <= 0 or lower_word_w <= 0:
         return None
     if upper_w > width:
         return None                 # 폭 추정이 틀렸다(박스가 더 넓다) — 접힘을 안 본다
     if upper_w + 1 + lower_word_w <= width:
         return None
     if upper_w >= width:
-        return ""
+        if upper_word_w + lower_word_w <= width or (lower_word_w == width - 1 and upper_word_w < upper_w - 1):
+            return " "              # 숨은 공백(pytmux-948)
+        return ""                   # 긴 낱말을 칸으로 자름
     if (upper_w == width - 1 and upper_last_w == 2 and lower_first_w == 2
             and upper_word_w + lower_word_w > width):
         return ""                   # 넓은 글자 낱말을 칸으로 자르다 한 칸이 남았다(wrapWord)
     return " "
+
+
+def hidden_space(im, i) -> bool:
+    """묶음 `i` 가 **숨은 공백**인가(pytmux-948 · `InputMap.folds` 머리말) — 글에는 있고 화면에는 없는 공백
+    (셀 폭 0). `im` 은 `clusters`·`cells` 를 가진 것이면 된다(`InputMap` · `promptsel._Norm`)."""
+    if i is None or not 0 <= i < len(im.clusters):
+        return False
+    return im.clusters[i] == " " and im.cells[i][2] == 0
+
+
+def same_spot(im, cur, want) -> bool:
+    """긁은 커서 인덱스 `cur` 가 `want` 자리인가 — 숨은 공백(pytmux-948)에 선 커서는 화면이 아랫행 첫 묶음
+    앞과 같아 긁기가 `want + 1` 로 읽는다. 그 둘은 화면으로 못 가르므로 같은 자리로 본다."""
+    if cur is None or want is None:
+        return False
+    return cur == want or (cur == want + 1 and hidden_space(im, want))
 
 
 def fold_rows_text(im) -> str:
@@ -1462,7 +1504,7 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
     else:
         pane_cols = 0
     folds = []
-    upper = None        # 윗행의 접힘 재료: (글 끝 열, 마지막 묶음 폭, 마지막 낱말 폭, 되살린 끝 공백 인덱스)
+    upper = None        # 윗행의 접힘 재료: (글 폭, 마지막 묶음 폭, 마지막 낱말 폭, 되살린 끝 공백 인덱스)
     clusters, cells = [], []
     spans = {}          # 행 → (첫 묶음 인덱스, 끝 인덱스, 글 시작 열, 글 끝 열)
     indent = 2          # 연속 줄에서 떼어낼 정렬 들여쓰기 폭(첫 줄에서 학습)
@@ -1471,6 +1513,7 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
     for k, ri in enumerate(box):
         line, col_at, starts, _rev = _row_grid(rows[ri])
         s, e, r = _box_inner_span(line)
+        hidden = 0      # 이 행 머리에 숨은 공백이 있나(pytmux-948) — 행 폭 셈에 든다
         if k == 0:
             p = e - len(line[s:e].lstrip("\xa0 "))   # 앞 공백/비분리공백(마커 앞 패딩)
             if p < e and line[p] in _PROMPT_MARK:   # 프롬프트 마커("> "/"❯ ") 제거
@@ -1509,11 +1552,18 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
                 p += 1
             if ri - 1 not in wrap:
                 # Claude 가 스스로 접은 행인가(pytmux-942) — 단말 wrap 표식이 없는 접힘.
-                sep = _fold_between(line, col_at, starts, p, e, upper,
-                                    claude_fold_width(pane_cols, origin), origin)
+                fw = claude_fold_width(pane_cols, origin)
+                sep = _fold_between(line, col_at, starts, p, e, upper, fw, origin)
                 if sep is None:
                     clusters.append("\n")
                     cells.append((prev[0], prev[1], 0))
+                elif sep == " " and upper[0] >= fw:
+                    # 숨은 공백(pytmux-948) — 꽉 찬 윗행 뒤 공백은 화면에 없다. 셀 = 아랫행 글 시작 칸 · 폭 0
+                    # (Claude 가 그 공백에 선 커서를 그리는 자리). 이 행의 폭은 그 공백만큼 넓다(wrap-ansi 셈).
+                    folds.append((len(clusters), " ", prev[0]))
+                    clusters.append(" ")
+                    cells.append((ri, origin, 0))
+                    hidden = 1
                 elif sep == " " and upper[3] is not None:
                     folds.append((upper[3], " ", prev[0]))   # 커서가 되살린 끝 공백이 곧 접힌 공백
                 elif sep == " ":
@@ -1543,7 +1593,7 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
             restored = len(clusters) - 1
         spans[ri] = (first, len(clusters), start_col, end_col)
         prev = (ri, end_col)
-        upper = _fold_upper(clusters, cells, first, end_col - origin, restored)
+        upper = _fold_upper(clusters, cells, first, end_col - origin + hidden, restored)
     text = "".join(clusters)
     if _INPUT_PLACEHOLDER_RE.match(text.strip()):
         # 큐 대기 플레이스홀더("Press up to edit queued messages")는 실제 입력이 아니므로
@@ -1582,12 +1632,14 @@ def _drawn_cols(row) -> int:
 
 
 def _fold_upper(clusters, cells, first, width, restored):
-    """방금 끝난 행의 접힘 재료 — `(글 폭, 마지막 묶음 폭, 마지막 낱말 폭, 되살린 끝 공백 인덱스)`."""
+    """방금 끝난 행의 접힘 재료 — `(글 폭, 마지막 묶음 폭, 마지막 낱말 폭, 되살린 끝 공백 인덱스)`.
+    마지막 낱말은 공백·개행을 만날 때까지 **앞 행으로도** 거슬러 센다 — 칸으로 잘려(`""` 접힘 · 단말 wrap)
+    넘어온 긴 낱말은 사이 묶음이 없어 그대로 이어진다(pytmux-948 — 자름과 숨은 공백을 낱말 길이로 가른다)."""
     end = len(clusters)
     last_w = cells[end - 1][2] if end > first else 0
     word = 0
     k = end - 1
-    while k >= first and clusters[k] != " ":
+    while k >= 0 and clusters[k] not in (" ", "\n"):
         word += cells[k][2]
         k -= 1
     return (width, last_w, word, restored)

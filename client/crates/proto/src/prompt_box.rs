@@ -186,15 +186,23 @@ fn fold_width(pane_cols: usize, origin: usize) -> usize {
 }
 
 /// 두 행 사이가 Claude 가 **스스로 접은** 자리인가 — 정본 `fold_join` 을 옮긴 것(pytmux-942).
-/// `None` = 진짜 줄바꿈 · `Some(" ")` = 낱말 접힘(사이 공백 하나) · `Some("")` = 꽉 찬 행.
+/// `None` = 진짜 줄바꿈 · `Some(" ")` = 낱말 접힘(사이 공백 하나) · `Some("")` = 긴 낱말을 칸으로 자름.
+///
+/// ★ 꽉 찬 윗행(`upper_w >= width`) 뒤 낱말 경계의 공백은 화면에 **없다**(pytmux-948 — Claude 는 접힌 행을
+/// `trimStart` 로 그린다). 자름과는 낱말 길이로 가른다: 윗행 마지막 낱말(앞 행에서 잘려 넘어온 조각까지)과
+/// 아랫행 첫 낱말이 합쳐 폭 이하면 자름일 수 없다 → 숨은 공백 `" "`. 같은 까닭으로 공백으로 시작하는
+/// 아랫행(`lower_word == 0`)은 접힌 행이 아니다.
 fn fold_join(upper: (usize, usize, usize), lower_word: usize, lower_first: usize, width: usize)
     -> Option<&'static str> {
     let (upper_w, upper_last, upper_word) = upper;
-    if width == 0 || lower_first == 0 || upper_w > width || upper_w + 1 + lower_word <= width {
+    if width == 0 || lower_first == 0 || lower_word == 0 || upper_w > width
+        || upper_w + 1 + lower_word <= width {
         return None;
     }
     if upper_w >= width {
-        return Some("");
+        // 숨은 공백 뒤에서 시작한 긴 낱말은 폭 − 1 칸을 채운다(정본 `fold_join` 머리말).
+        let hidden = upper_word + lower_word <= width || (lower_word + 1 == width && upper_word + 1 < upper_w);
+        return Some(if hidden { " " } else { "" });
     }
     if upper_w + 1 == width && upper_last == 2 && lower_first == 2 && upper_word + lower_word > width {
         return Some("");
@@ -203,10 +211,16 @@ fn fold_join(upper: (usize, usize, usize), lower_word: usize, lower_first: usize
 }
 
 /// 방금 끝난 행의 접힘 재료 `(글 폭, 마지막 글자 폭, 마지막 낱말 폭)` — 정본 `_fold_upper`.
-fn fold_upper(content: &str, width: usize) -> (usize, usize, usize) {
+/// `carry` = 이 행이 사이 글자 없이 윗행에 이어졌을 때(칸으로 자름 · 단말 wrap) 윗행의 마지막 낱말 폭 —
+/// 행에 공백이 없으면 그 낱말이 이 행까지 이어진다(정본은 묶음을 공백·개행까지 거슬러 센다 · pytmux-948).
+fn fold_upper(content: &str, width: usize, carry: Option<usize>) -> (usize, usize, usize) {
     let w = crate::compose::display_width;
     let last = content.chars().last().map_or(0, |c| w(&c.to_string()));
     let word = content.rsplit(' ').next().map_or(0, w);
+    let word = match carry {
+        Some(c) if !content.contains(' ') => c + word,
+        _ => word,
+    };
     (width, last, word)
 }
 
@@ -433,7 +447,7 @@ fn scrape(lines: &[String], wrap: &[usize], cursor_y: Option<usize>, rows_mode: 
             indent = inner.chars().count().saturating_sub(t.chars().count());
             origin = col_of(&lines[ri], inner_start(&lines[ri]) + indent);
             let body = t.trim_end();
-            upper = Some(fold_upper(body, crate::compose::display_width(body)));
+            upper = Some(fold_upper(body, crate::compose::display_width(body), None));
             parts.push(body.to_owned());
             continue;
         }
@@ -449,22 +463,28 @@ fn scrape(lines: &[String], wrap: &[usize], cursor_y: Option<usize>, rows_mode: 
         let start = col_of(&lines[ri], inner_start(&lines[ri]) + j);
         // 묻는 것은 **윗행**이다 — 윗행이 이 행으로 넘어왔으면 개행 없이 잇는다. 아니면 Claude 가 스스로
         // 접은 자리인지 본다(pytmux-942 · 정본 `_fold_between`).
+        let fw = fold_width(pane_cols, origin);
         let fold = if rows_mode || start != origin || body.is_empty() {
             None
         } else {
             let w = crate::compose::display_width;
             let first = body.chars().next().map_or(0, |c| w(&c.to_string()));
             let word = body.split(' ').next().map_or(0, w);
-            upper.and_then(|u| fold_join(u, word, first, fold_width(pane_cols, origin)))
+            upper.and_then(|u| fold_join(u, word, first, fw))
         };
-        parts.push(if ri > 0 && wrap.contains(&(ri - 1)) {
+        let soft = ri > 0 && wrap.contains(&(ri - 1));
+        // 꽉 찬 윗행 뒤 낱말 접힘 = 숨은 공백(pytmux-948) — 이 행의 폭은 그 공백만큼 넓다(wrap-ansi 셈).
+        let hidden = !soft && fold == Some(" ") && upper.is_some_and(|u| u.0 >= fw);
+        let carry = if soft || fold == Some("") { upper.map(|u| u.2) } else { None };
+        parts.push(if soft {
             body.to_owned()
         } else if let Some(sep) = fold {
             format!("{sep}{body}")
         } else {
             format!("\n{body}")
         });
-        upper = Some(fold_upper(body, (start + crate::compose::display_width(body)).saturating_sub(origin)));
+        let width = (start + crate::compose::display_width(body)).saturating_sub(origin) + usize::from(hidden);
+        upper = Some(fold_upper(body, width, carry));
     }
     let text = parts.concat();
     if is_placeholder(text.trim()) {
@@ -556,6 +576,56 @@ mod tests {
         // 대조군 — 짧은 줄 뒤 진짜 줄바꿈은 그대로.
         let short = vec!["─".repeat(108), "❯\u{a0}short".to_owned(), "  next".to_owned(), "─".repeat(108)];
         assert_eq!(input_text(&short, &[], Some(2)).as_deref(), Some("short\nnext"));
+    }
+
+    #[test]
+    fn a_full_row_hides_the_space_between_words_and_it_is_read_back() {
+        // pytmux-948 — 실측(108열 · W=104 · v2.1.337 · 코멘트 251577 의 9x 원 화면): 2행 `… eiusmod tempor`
+        // 가 정확히 104칸이고 사이 공백은 화면에 없다(Claude 가 접힌 행을 trimStart 로 그린다).
+        let lorem = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor \
+                     incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam";
+        let raw = format!("{lorem} Lorem amet consectetur adipiscing elit sed do eiusmod tempor \
+                           incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam");
+        let rule = "─".repeat(108);
+        let row2 = &raw[101..205];
+        assert_eq!(row2.chars().count(), 104, "표본 2행이 꽉 찬 행이어야 한다");
+        let screen = vec![
+            String::new(),
+            rule.clone(),
+            format!("❯\u{a0}{}", &raw[..100]),
+            format!("  {row2}"),
+            format!("  {}", &raw[206..]),
+            rule,
+        ];
+        assert_eq!(input_text(&screen, &[], Some(4)).as_deref(), Some(raw.as_str()));
+        let rows = format!("{}\n{}\n{}", &raw[..100], row2, &raw[206..]);
+        assert_eq!(input_rows_text(&screen, &[], Some(4)), Some(rows));
+    }
+
+    #[test]
+    fn a_long_word_cut_by_cells_still_joins_with_nothing() {
+        // 대조군(pytmux-948) — 폭(36)보다 긴 낱말은 칸으로 잘린다: 합친 낱말이 폭을 넘으면 자름이다.
+        let rule = "─".repeat(40);
+        let cut = vec![rule.clone(), format!("❯\u{a0}{}", "x".repeat(36)), format!("  {}", "x".repeat(20)),
+                       rule.clone()];
+        assert_eq!(input_text(&cut, &[], Some(2)), Some("x".repeat(56)));
+        // 넓은 글자로 꽉 찬 행 · 낱말 경계 — 숨은 공백(합친 낱말이 폭 이하).
+        let first = "가나다라마 가나다라마 가나다라 가나a";
+        let wide = vec![rule.clone(), format!("❯\u{a0}{first}"), "  라마".to_owned(), rule.clone()];
+        assert_eq!(crate::compose::display_width(&first), 36);
+        assert_eq!(input_text(&wide, &[], Some(2)), Some(format!("{first} 라마")));
+        // 공백으로 시작하는 아랫행은 접힌 행이 아니다(접힌 행은 머리 공백을 안 그린다) — 진짜 줄바꿈.
+        let indented = vec![rule.clone(), format!("❯\u{a0}{}", "x".repeat(36)), "   tail".to_owned(), rule.clone()];
+        assert_eq!(input_text(&indented, &[], Some(2)), Some(format!("{}\n tail", "x".repeat(36))));
+        // 숨은 공백 뒤에서 시작한 긴 낱말은 폭 − 1 칸을 채운다 — 윗행에 사이 공백이 있으면 숨은 공백.
+        let long_after = vec![rule.clone(), format!("❯\u{a0}{} abcde", "w".repeat(30)),
+                              format!("  {}", "x".repeat(35)), format!("  {} end", "x".repeat(5)), rule.clone()];
+        assert_eq!(input_text(&long_after, &[], Some(3)),
+                   Some(format!("{} abcde {} end", "w".repeat(30), "x".repeat(40))));
+        // 대조군 — 잘려 넘어온 긴 낱말의 꼬리가 폭 − 1 칸이어도 윗행이 통째로 그 낱말이면 자름.
+        let tail = vec![rule.clone(), format!("❯\u{a0}a {}", "y".repeat(34)), format!("  {}", "y".repeat(36)),
+                        format!("  {}", "y".repeat(35)), rule];
+        assert_eq!(input_text(&tail, &[], Some(3)), Some(format!("a {}", "y".repeat(105))));
     }
 
 }

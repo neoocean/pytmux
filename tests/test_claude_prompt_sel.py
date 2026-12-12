@@ -760,6 +760,60 @@ def test_942_mutations_bite():
     assert got == ["labore et dolore magna "], got
 
 
+# ── 꽉 찬 행의 숨은 공백(pytmux-948) ─────────────────────────────────────────────────
+# 실측 9x(pytmux-861 코멘트 251577): 2행이 정확히 104칸(`… eiusmod tempor`)이면 다음 낱말 앞 공백이 화면에 없다
+# (Claude 가 접힌 행을 trimStart 로 그린다). 종전 긁기는 그 자리를 «사이 글자 없음» 으로 읽어 `tempor incididunt`
+# 복사가 `temporincididunt` 였다 — copy·on 두 설정 · FS·DF 모두 4/4. 대역 `FakePrompt(width=108)` 가 같은 그림을 낸다.
+from test_claude_input_map import RAW_9X, _fold_join_before_948  # noqa: E402
+
+I9 = RAW_9X.index("incididunt", 150)        # 206 — 둘째 `incididunt`(3행 처음) · 숨은 공백 = 205
+
+
+def test_948_copy_across_a_full_row_keeps_the_hidden_space():
+    """실측 9x 그대로(`incididunt` 뒤에서 Ctrl+Shift+←×2 → Ctrl+C) — 클립이 `tempor incididunt`. 한 글자씩(←/→)
+    숨은 공백을 지나도 머리가 그 공백에 선다(화면은 아랫행 처음과 같은 칸 — 기대 머리로 가른다 · `_reread`)."""
+    fp = FakePrompt(RAW_9X, I9, width=108)
+    rows = fp.rows()
+    assert rows[4] == "  " + RAW_9X[101:205] and rows[5] == "  " + RAW_9X[206:], rows[3:6]
+    cases = [("matrix_9x", I9 + len("incididunt"), ["word_left"] * 2, "tempor incididunt"),
+             ("left_over_hidden", I9, ["left"] * 3, "or "),
+             ("right_over_hidden", I9 - 3, ["right"] * 4, "or i"),
+             ("select_all", 10, ["select_all"], RAW_9X)]
+    for name, cur, motions, want in cases:
+        fp, st, got, span = _fold_copy(RAW_9X, cur, motions)
+        assert name == "select_all" or span == want, (name, span)
+        assert got == [want], (name, got, want)
+        assert fp.text() == RAW_9X and fp.typed == [] and fp.effort_changes == 0, name
+    # 한 걸음씩 — 숨은 공백 위의 머리(205)를 화면의 같은 칸(206)으로 놓치지 않는다.
+    fp = FakePrompt(RAW_9X, I9, width=108)
+    st, _log = _drive(fp, ["left"], settle_ticks=40)
+    assert fp.cur == I9 - 1 and st.head == I9 - 1 and st.anchor == I9, (fp.cur, st.head, st.anchor)
+
+
+def test_948_copy_keeps_a_real_newline_after_a_full_row():
+    """대조군 — 꽉 찬 행 뒤 **진짜** 줄바꿈(화면은 숨은 공백 접힘과 같다): 복사 전 탐침(윗행 마지막 묶음 →
+    Ctrl+E)이 개행으로 되돌린다. 진짜 접힘이면 «접힘» 으로 확정한다."""
+    hard = RAW_9X[:205] + "\n" + RAW_9X[206:]
+    fp, st, got, want = _fold_copy(hard, I9 + len("incididunt"), ["word_left"] * 2)
+    assert want == "tempor\nincididunt" and got == [want], got
+    assert 205 in st.fhard and fp.text() == hard
+    fp, st, got, _w = _fold_copy(RAW_9X, I9 + len("incididunt"), ["word_left"] * 2)
+    assert 205 in st.fok and 205 not in st.fhard, (st.fok, st.fhard)
+
+
+def test_948_mutations_bite():
+    """변이 — ① 꽉 찬 행을 종전처럼 «사이 글자 없음» 으로 읽으면 실측 9x 가 `temporincididunt` 로 되살아난다
+    ② 숨은 공백 위 머리를 기대 머리로 안 가르면(`_reread` → 늘 긁은 대로) 한 걸음 ← 의 머리를 놓친다."""
+    from pytmuxlib.claude import claude as cc
+    with harness.patched(cc, fold_join=_fold_join_before_948):
+        _fp, _st, got, _w = _fold_copy(RAW_9X, I9 + len("incididunt"), ["word_left"] * 2)
+    assert got == ["temporincididunt"], got                  # 실측 그대로
+    with harness.patched(ps, _reread=lambda nm, cur, known=None: nm.norm(cur)):
+        fp = FakePrompt(RAW_9X, I9, width=108)
+        st, _log = _drive(fp, ["left"], settle_ticks=40)
+    assert st.head != I9 - 1, st.head
+
+
 def test_942_call_sites_use_one_fold_judgement():
     """호출부 — 복사·잘라내기가 같은 `fold_text` 를, 복사 전 탐침이 `_fold_need` 를, 긁기가 `_fold_between` 을 부른다."""
     import inspect

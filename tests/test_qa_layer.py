@@ -1662,11 +1662,12 @@ def test_942_fake_claude_word_wrap_is_claudes_and_the_scraper_reads_it_back():
     같은 행을 낸다 ⑵ pytmux 의 긁기가 그 그림에서 **원 버퍼 그대로**를 읽고 커서도 맞다 ⑶ 짧은 줄 뒤 진짜
     줄바꿈은 개행 그대로(대조군) ⑷ 손잡이가 인자·환경변수로 켜진다."""
     import random
-    from _fake_prompt import claude_wrap
-    from pytmuxlib.claude.claude import claude_input_map, fold_align
+    from _fake_prompt import ambiguous_hidden, claude_wrap
+    from pytmuxlib.claude.claude import claude_input_map, fold_align, same_spot
     f = _fake()
     rnd = random.Random(942)
     vocab = ["a", "to", "the", "fold", "ipsum", "consectetur", "가나", "한국어로", "x" * 50, "y" * 90]
+    seen_hidden = seen_drop = 0
     for cols in (40, 80, 108):
         for _ in range(40):
             text = " ".join(rnd.choice(vocab) for _ in range(rnd.randint(1, 30)))
@@ -1676,19 +1677,33 @@ def test_942_fake_claude_word_wrap_is_claudes_and_the_scraper_reads_it_back():
             rows, pos = f.layout_words(text, cur, cols - 6)
             want = []
             for ln in text.split("\n"):
-                want += [ln[a:b] for a, b in claude_wrap(ln, cols - 6)]
+                # 접힌 행(논리 줄 첫 행이 아닌 행)은 머리 공백을 안 그린다(pytmux-948 · trimStart).
+                want += [ln[a:b] if k == 0 else ln[a:b].lstrip(" ")
+                         for k, (a, b) in enumerate(claude_wrap(ln, cols - 6))]
             assert rows == want, (cols, text, rows, want)
             ed = f.run_keys(text)
             ed.cur = cur
             fr = f.render(ed, cols, 40, word_wrap=True)
             m = claude_input_map(fr.lines, (), (fr.cursor[1], fr.cursor[0]))
-            if "\n" in text:
+            drop = ambiguous_hidden(text, cols - 6)
+            seen_hidden += sum(1 for a, _b in claude_wrap(text, cols - 6)[1:] if a < len(text)
+                               and text[a] == " ") if "\n" not in text else 0
+            seen_drop += bool(drop)
+            if drop:
+                # 못 가르는 꼴 — 글자(공백 말고)는 그대로여야 한다. 공백 수만 다를 수 있다.
+                assert m.text.replace(" ", "").replace("\n", "") == text.replace(" ", "").replace("\n", ""), \
+                    (cols, text, m.text)
+            elif "\n" in text:
                 # 폭 가까이 긴 줄(또는 안 들어가는 긴 낱말) 앞의 진짜 줄바꿈은 화면이 접힘과 같다 — 다른 곳은
                 # 접힌 자리뿐이어야 한다(`fold_align`). 그 자리는 복사 탐침·검증이 따로 다룬다.
                 assert fold_align(m, text)[0] == text, (cols, text, m.text)
             else:
                 assert m.text == text, (cols, text, m.text)
-                assert m.cursor == cur, (cols, text, m.cursor, cur)
+                # 숨은 공백 위 커서는 아랫행 첫 묶음 앞과 같은 칸이다 — 화면으로 못 가른다(`same_spot`).
+                assert same_spot(m, m.cursor, cur), (cols, text, m.cursor, cur)
+    # 표본이 숨은 공백을 실제로 지났나(공허 통과 막이) — 그리고 못 가르는 꼴은 소수여야 한다(이 표본은 긴 낱말
+    # 50·90 칸이 잦아 실제 글보다 훨씬 자주 만난다).
+    assert seen_hidden >= 10 and seen_drop * 3 < seen_hidden, (seen_hidden, seen_drop)
     fr = f.render(f.run_keys("short\x1b\rnext line"), 80, 20, word_wrap=True)
     assert claude_input_map(fr.lines).text == "short\nnext line"
     assert f.faults_from(f.parse_args(["--word-wrap"])).word_wrap

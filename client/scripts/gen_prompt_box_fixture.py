@@ -232,6 +232,9 @@ def _live_sample(here):
 # pytmux-942 — Claude 가 스스로 접은 긴 줄(단말 wrap 표식 없음). 실측 표본(108열 · v2.1.337) 그대로와 대조군.
 _LOREM = ("Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor "
           "incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam")
+#: pytmux-948 실측 9x 프롬프트(코멘트 251577) — 2행 `dolore … eiusmod tempor` 가 정확히 104칸(W)이다.
+_RAW_9X = _LOREM + (" Lorem amet consectetur adipiscing elit sed do eiusmod tempor "
+                    "incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam")
 SYNTHETIC += [
     {
         "name": "현행 UI · Claude 가 접은 긴 줄(실측 108열) — 접힌 공백은 공백",
@@ -247,8 +250,37 @@ SYNTHETIC += [
         "cursor": 3,
     },
     {
-        "name": "현행 UI · 꽉 찬 행(긴 낱말을 칸으로 자름) · 공백이 아랫행 머리로",
+        # pytmux-948 — 꽉 찬 윗행 뒤 낱말 사이 공백은 화면에 없다(Claude 는 접힌 행을 trimStart 로 그린다).
+        # 공백으로 시작하는 아랫행은 그래서 접힌 행이 아니다 — 진짜 줄바꿈 뒤 들여쓰기다.
+        "name": "현행 UI · 꽉 찬 행(긴 낱말을 칸으로 자름) · 공백으로 시작하는 아랫행은 진짜 줄바꿈",
         "lines": ["─" * 40, "❯\xa0" + "x" * 36, "  " + "x" * 36, "   tail", "─" * 40],
+        "wrap": [],
+        "cursor": 3,
+    },
+    {
+        "name": "현행 UI · 꽉 찬 행(실측 108열 9x) — 낱말 사이 숨은 공백은 공백",
+        "lines": ["", "─" * 108, "❯\xa0" + _RAW_9X[:100], "  " + _RAW_9X[101:205], "  " + _RAW_9X[206:],
+                  "─" * 108, "  ⏵⏵ auto mode on (shift+tab to cycle)"],
+        "wrap": [],
+        "cursor": 4,
+    },
+    {
+        "name": "현행 UI · 넓은 글자로 꽉 찬 행 · 낱말 경계(숨은 공백)",
+        "lines": ["─" * 40, "❯\xa0가나다라마 가나다라마 가나다라 가나a", "  라마 바사", "─" * 40],
+        "wrap": [],
+        "cursor": 2,
+    },
+    {
+        # 숨은 공백 뒤에서 시작한 긴 낱말은 폭 − 1 칸(35)을 채운다 — 윗행에 사이 공백이 있으면 숨은 공백.
+        "name": "현행 UI · 꽉 찬 행 뒤 숨은 공백 + 긴 낱말(폭 − 1 칸 조각)",
+        "lines": ["─" * 40, "❯\xa0" + "w" * 30 + " abcde", "  " + "x" * 35, "  " + "x" * 5 + " end", "─" * 40],
+        "wrap": [],
+        "cursor": 3,
+    },
+    {
+        # 대조군 — 잘려 넘어온 긴 낱말의 꼬리가 폭 − 1 칸이어도 윗행이 통째로 그 낱말이면 자름이다.
+        "name": "현행 UI · 잘린 긴 낱말의 꼬리가 폭 − 1 칸(자름)",
+        "lines": ["─" * 40, "❯\xa0a " + "y" * 34, "  " + "y" * 36, "  " + "y" * 35, "─" * 40],
         "wrap": [],
         "cursor": 3,
     },
