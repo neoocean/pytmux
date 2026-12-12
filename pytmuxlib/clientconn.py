@@ -210,9 +210,17 @@ class _NetReconnectMixin:
         self.view_lacks = frozenset()
         self._caps_first = True
         cols, rows = self._content_size()
+        caps = set(CLIENT_CAPS) | set(clientfeatures.caps())
+        # 호스트 단말이 kitty 그래픽을 알 때만 `img` 를 광고한다(pytmux-892 · `clientgfx`) — 그때는
+        # 이 클라가 그림을 호스트에 넘겨 실제로 보인다. 새 연결이라 서버의 «알린 그림» 기억도 새로
+        # 시작하므로 이쪽의 와이어 상태도 비운다(호스트에 보낸 그림은 둔다).
+        gfx = getattr(self, "host_gfx", None)
+        if gfx is not None:
+            gfx.reset_connection()
+            caps.add("img")
         hello = {"t": "hello", "proto": PROTO_VERSION, "cols": cols,
                  "rows": rows,
-                 "caps": sorted(set(CLIENT_CAPS) | set(clientfeatures.caps()))}
+                 "caps": sorted(caps)}
         if cellwidth.ambiguous_wide():    # 서버 pyte 격자도 모호폭=2 로 맞추도록
             hello["ambig"] = "wide"
         tok = ipc.read_token(self.sock_path)   # 연결 인증(F1)

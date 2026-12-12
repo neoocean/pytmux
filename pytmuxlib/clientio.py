@@ -1048,6 +1048,13 @@ class _RenderMixin:
         # Claude footer 클릭존(§10 item 2/3) 재계산은 claude-code 플러그인의
         # client_render 훅(아래)이 매 합성마다 비우고 다시 채운다.
         clientcontent.sync_panes(self, self.layout.get("panes", []))
+        # 호스트 kitty 그래픽 통과(pytmux-892 · `clientgfx`): 호스트가 그림을 모르면 None 이라
+        # 아래 세 자리(패널 · 팝업 · 마무리 걸러내기)가 전부 건너뛴다 — 지금과 같은 격자다.
+        _gfx = getattr(self, "host_gfx", None)
+        if _gfx is not None and not _gfx.active(self):
+            _gfx = None
+        if _gfx is not None:
+            _gfx.begin_frame()
         for p in self.layout.get("panes", []):
             if p["id"] == active:
                 _abox = p.get("box")
@@ -1139,6 +1146,10 @@ class _RenderMixin:
                                 (cx + 1 - p["x"]) < p["w"]:
                             cells[gy][cx + 1] = ("", st)
                         cx += wch
+            # 그림 칸(pytmux-892) — 패널 글 위, 테두리·오버레이·팝업 아래. 패널 사각형으로 자른다.
+            if _gfx is not None:
+                _gfx.paint_pane(cells, p["id"], (p["x"], p["y"], p["w"], p["h"]),
+                                self.pane_top.get(p["id"]) or 0, W, H)
             # 활성 패널 커서
             if cursor and p["id"] == active:
                 ccx, ccy = cursor
@@ -1504,6 +1515,10 @@ class _RenderMixin:
                                     (gx + 1 - pcx) < pcw:
                                 cells[gy][gx + 1] = ("", s)
                             gx += wch
+                # 그림 칸(pytmux-892) — 팝업 PTY 의 그림은 팝업 내용 사각형으로 자른다.
+                if _gfx is not None:
+                    _gfx.paint_pane(cells, pu_layout["id"], (pcx, pcy, pcw, pch),
+                                    self.pane_top.get(pu_layout["id"]) or 0, W, H)
                 # ⑤ 커서(팝업은 항상 포커스): 반전 + 하드웨어 커서 이동.
                 if cursor:
                     ccx, ccy = cursor
@@ -1543,6 +1558,11 @@ class _RenderMixin:
         if getattr(self, "_alt_passthru", False):
             self._sync_hw_cursor(len(self.screen_stack) > 1
                                  or self._active_cursor_xy is not None)
+        # 그림 칸 마무리(pytmux-892): 뒤 층이 스타일을 바꾼 플레이스홀더(딤·반전·어둡게 — 전경색 =
+        # 그림 id 가 바뀌었다)와 우리가 안 놓은 플레이스홀더를 공백으로. 그대로 내면 호스트가 엉뚱한
+        # 그림 id 로 읽는다.
+        if _gfx is not None:
+            _gfx.finish_frame(cells)
         self.view.set_frame(cells)
 
     def push_screen(self, *args, **kwargs):

@@ -137,7 +137,9 @@ PROTO_VERSION = 1
 #
 # ⛔ `img`(kitty 그래픽 배치 · pytmux-793 S2 · `serverio._append_img_frames`)는 **일부러 없다** —
 #       이 클라는 픽셀을 못 그린다(허용 갈림 ⓑ). 광고하면 서버가 `a=q` 에 «지원» 으로 답해 앱이
-#       그림을 보내고 아무도 안 그리는 유령 그림이 된다(설계 §3-9). Rust GUI 만 광고한다.
+#       그림을 보내고 아무도 안 그리는 유령 그림이 된다(설계 §3-9). Rust GUI 는 늘 광고한다.
+#       정본 TUI 는 **호스트 단말이 kitty 그래픽을 알 때만** hello 에서 덧붙인다(pytmux-892 ·
+#       `clientgfx.host_supports` · `clientconn._hello_msg`) — 그때는 그림이 호스트에 실제로 선다.
 CLIENT_CAPS = ("cwd", "clipboard", "alert")
 
 # ── 서버 능력 광고(server_caps · pytmux/pytmux-865) — 위 `CLIENT_CAPS` 의 **반대 방향** ──

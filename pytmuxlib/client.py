@@ -24,7 +24,7 @@ from textual.binding import Binding
 from textual.geometry import Offset
 from textual.suggester import SuggestFromList
 
-from . import (cellwidth, clientalert, clientclip, clientcontent, clientfeatures, clientnotices,
+from . import (cellwidth, clientalert, clientclip, clientcontent, clientfeatures, clientgfx, clientnotices,
                clientrender, features, i18n, ipc, proc, version)
 from .clientutil import (  # noqa: F401  (클로저에서 이름으로 사용)
     COMMAND_ARGHIST, COMMAND_NOARG, COMMAND_OPTIONS, COMMANDS, COMPLETIONS,
@@ -977,6 +977,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # 같은 텍스트를 계속 가리키게 한다(요청 2026-07-25). 구 서버는 이 필드를
             # 안 보내므로 키가 없으면 종전(화면 내) 선택으로 폴백한다.
             self.pane_top = {}
+            # 호스트 단말의 kitty 그래픽으로 그림을 통과시킨다(pytmux-892 · `clientgfx`). 호스트가
+            # 모르면 None — hello `caps` 에 `img` 가 안 실리고 출력 바이트도 지금과 같다.
+            self.host_gfx = clientgfx.make(self)
             # id -> 대체 화면 여부. None 은 그 칸을 안 보내는 서버다.
             self.pane_alt = {}
             self.pane_view = {}
@@ -1361,6 +1364,9 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # init_state 의 짝 — 기능이 띄운 인스턴스 자원(예: IME 입력소스 감시 헬퍼
             # 프로세스)을 종료 시 정리한다.
             clientfeatures.unload(self)
+            gfx = getattr(self, "host_gfx", None)
+            if gfx is not None:
+                gfx.close()     # 호스트에 보낸 그림을 지운다(pytmux-892 · 최선)
 
         def _tabdrop_at(self, cx, cy):
             """탭을 끌어 내린 콘텐츠 좌표(cx,cy)의 패널과, 커서가 그 패널의 어느 쪽에
@@ -1809,6 +1815,11 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     self._apply_user_clipboard(msg.get("data"))
                 elif self.set_clipboard:
                     self._apply_remote_clipboard(msg.get("data"))
+            elif t in ("img-put", "img-place", "img-data"):
+                # 서버가 쥔 kitty 그림(pytmux-892) — `img` 를 광고했을 때(호스트가 그림을 알 때)만 온다.
+                gfx = getattr(self, "host_gfx", None)
+                if gfx is not None and gfx.on_msg(msg):
+                    self._request_composite()
             elif t == "screen":
                 # 행·세그먼트·커서 모양은 여기서 다듬는다 — 합성은 가드 밖이다(검수
                 # pytmux-34 #3 · `_sane_rows`/`_sane_cursor`).
