@@ -5,7 +5,7 @@
 
 - `features.import_all()` 이 그 패키지 없이 뜬다 — 그리고 그 패키지는 정말 없다.
 - 오버레이 셀 표(`CELLS` · `DIM`)에 죽은 이름이 없다. 시계·달력은 그대로다.
-- 세 명령(`usage-view` · `token-viewer` · `usage-clock`)이 정본 클라 · 서버(GUI 가 보내는
+- 세 명령(`usage-view` · `token-viewer` · `usage-clock`)이 정본 클라 · 서버(옛 판 GUI 가 보내는
   `plugin_cmd`) · 헤드리스 CLI 에서 **같은 안내**로 답한다. 화면은 안 열린다.
 - 사용자 config 의 `bind-key … usage-view` 가 시작을 깨지 않고, 누르면 같은 안내다.
 - 옛 GUI 가 은퇴한 오버레이를 켜도 서버가 넘어지지 않고 아무것도 안 그린다.
@@ -104,7 +104,7 @@ async def test_the_canonical_client_answers_each_name_with_the_notice_and_opens_
 
 
 async def test_the_server_and_the_cli_answer_with_the_same_text():
-    """GUI 는 이 이름을 `plugin_cmd` 로 보낸다(`base::cmdline::RETIRED_COMMANDS`) — 서버가
+    """옛 판 GUI(pytmux-934 이전)는 이 이름을 `plugin_cmd` 로 보낸다(`base::cmdline::RETIRED_COMMANDS`) — 서버가
     notice 로 답한다. 헤드리스 CLI(`pytmux cmd usage-view`)도 같은 글이다."""
     from pytmuxlib.model import ClientConn
 

@@ -7,7 +7,7 @@
 - 전송 에러 화면에서 아무것도 주입하지 않는다(pane 에 간 바이트 0 · 나중에 발화할 예약도 0).
 - Claude 세션이 끝나도 요약이 안 붙는다(pane 에 간 바이트 0 · 화면에 덧붙는 글 0).
 - 은퇴한 이름(`auto-retry`·`retry`·`auto-token-on-exit`·`auto-token`·`token-on-exit`·
-  `claude-settings`·`token-saver`)은 정본 클라 · 서버(GUI 의 `plugin_cmd`) · 헤드리스 CLI 에서
+  `claude-settings`·`token-saver`)은 정본 클라 · 서버(옛 판 GUI 의 `plugin_cmd`) · 헤드리스 CLI 에서
   **같은 안내**로 답한다. 화면은 안 열린다.
 - token-saver 에서 남는 셋(`claude-auto-yes`·`claude-auto-redraw`·`prompt-clear`)은 각자의
   명령과 `:settings` 로 닿는다.
@@ -162,7 +162,7 @@ async def test_the_canonical_client_answers_each_name_with_the_notice_and_opens_
 
 
 async def test_the_server_and_the_cli_answer_with_the_same_text():
-    """GUI 는 이 이름을 `plugin_cmd` 로 보낸다(`base::cmdline::RETIRED_COMMANDS`) — 서버가
+    """옛 판 GUI(pytmux-934 이전)는 이 이름을 `plugin_cmd` 로 보낸다(`base::cmdline::RETIRED_COMMANDS`) — 서버가
     notice 로 답한다. 헤드리스 CLI(`pytmux cmd auto-retry`)도 같은 글이다."""
     from pytmuxlib.model import ClientConn
 
@@ -197,7 +197,7 @@ async def test_the_server_and_the_cli_answer_with_the_same_text():
 
 # ---- 남는 셋 — 제 명령과 :settings ------------------------------------------------
 async def test_the_three_kept_options_answer_their_own_commands_on_the_server():
-    """명령 → 액션(`cmdmap`) → 서버 상태. GUI 가 보내는 `plugin_cmd` 길 그대로다."""
+    """명령 → 액션(`cmdmap`) → 서버 상태. 옛 판 GUI 가 보내는 `plugin_cmd` 길 그대로다."""
     from pytmuxlib.model import ClientConn
 
     class _W:

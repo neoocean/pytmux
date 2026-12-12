@@ -6,7 +6,7 @@
 `client_cmds.json` 의 `retired` 칸):
 
 - 옛 opts.json 에 동기화 주소·키가 있어도 서버가 **바깥으로 연결을 열지 않는다** — 이름 풀이
-  (`socket.getaddrinfo`)를 가로채 루프백 밖은 0 회. 서버 곁 태스크 · 헤드리스 CLI · GUI 의
+  (`socket.getaddrinfo`)를 가로채 루프백 밖은 0 회. 서버 곁 태스크 · 헤드리스 CLI · 옛 판 GUI 의
   `plugin_cmd` 세 길을 다 지난다. 가로채기가 실제로 무는지는 같은 창에서 대조군으로 잰다.
 - 동기화 모듈이 저장소에 없다(시험이 실 동기화 서버에 닿는 길 = «token_sync HTTP 530» 실패군이
   사라진다).
@@ -79,7 +79,7 @@ def _state_files(sock):
 async def test_old_sync_opts_open_no_outbound_connection_on_any_path():
     """B4 관문 ①: 옛 opts.json 에 주소·키가 있어도 서버가 그 주소(그리고 루프백 밖 어디로도)
     연결을 열지 않는다. 지나는 길 셋 — 서버 곁 태스크(옛 동기화 워커가 돌던 자리) · 헤드리스 CLI
-    (`pytmux cmd claude-token-sync enroll …`) · GUI 의 `plugin_cmd`.
+    (`pytmux cmd claude-token-sync enroll …`) · 옛 판 GUI 의 `plugin_cmd`.
 
     대조군: 같은 가로채기 창 안에서 `urlopen(_URL)` 은 **기록된다** — 가로채기가 무는 것을 보인
     뒤에야 0 회가 뜻을 갖는다.
@@ -107,7 +107,7 @@ async def test_old_sync_opts_open_no_outbound_connection_on_any_path():
                 c, *args = line.split()
                 assert featurecalls_io.server_control(s2, None, c, args) ==                     i18n.t(cmdmap.RETIRED_NOTICE), line
                 assert srv.handle_control(line) == i18n.t(cmdmap.RETIRED_NOTICE), line
-            # ③ GUI 의 plugin_cmd(서버가 안내로 답한다).
+            # ③ 옛 판 GUI 의 plugin_cmd(서버가 안내로 답한다).
 
             class _W:
                 def write(self, b):
@@ -209,7 +209,7 @@ async def test_the_canonical_client_answers_each_name_with_the_notice_and_sends_
 
 
 async def test_the_server_and_the_cli_answer_with_the_same_text():
-    """GUI 는 이 이름을 `plugin_cmd` 로 보낸다(`base::cmdline::RETIRED_COMMANDS`) — 서버가
+    """옛 판 GUI(pytmux-934 이전)는 이 이름을 `plugin_cmd` 로 보낸다(`base::cmdline::RETIRED_COMMANDS`) — 서버가
     notice 로 답한다. 헤드리스 CLI(`pytmux cmd claude-token-sync …`)도 같은 글이다."""
     from pytmuxlib.model import ClientConn
 

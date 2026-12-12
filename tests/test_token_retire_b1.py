@@ -6,7 +6,7 @@
 - G3 — footer 의 컨텍스트 표기 → 서버 `claude_usage`(`ctx:N%`) → 정본 상태줄. statusline 다리 없이.
 - 시작 정리 — 은퇴한 다리의 심(`bin/claude`)·`sl/` 이 시작 한 번에 사라지고, 사용자가 쓴
   파일(우리 표식 없는 `settings.json` · `~/.claude/settings.json`)과 이슈 탭 훅은 남는다.
-- 은퇴 안내 — `claude-statusline-bridge` 가 정본 클라 · 서버(GUI 가 보내는 `plugin_cmd`) ·
+- 은퇴 안내 — `claude-statusline-bridge` 가 정본 클라 · 서버(옛 판 GUI 가 보내는 `plugin_cmd`) ·
   헤드리스 CLI 에서 **같은 글**로 답한다.
 - 옛 opts.json — `usage_refresh_sec`·`claude_statusline_bridge` 가 있어도 뜨고, 저장하면 사라진다.
 
@@ -163,7 +163,7 @@ def test_retired_notice_in_the_canonical_client():
 
 
 async def test_retired_notice_from_the_server_and_the_cli_is_the_same_text():
-    """GUI 는 이 이름을 `plugin_cmd` 로 보낸다 — 서버가 notice 로 답한다(문구 열쇠 + 글).
+    """옛 판 GUI(pytmux-934 이전)는 이 이름을 `plugin_cmd` 로 보낸다 — 서버가 notice 로 답한다(문구 열쇠 + 글).
     뮤테이션: servercmd 의 은퇴 갈래를 지우면 화면 경로의 «스펙 없음» 경고로 떨어진다."""
     from pytmuxlib.model import ClientConn
 

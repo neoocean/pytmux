@@ -105,7 +105,7 @@ def _client(srv, sess):
 
 
 async def test_the_server_and_the_cli_answer_with_the_same_text_on_both_gui_paths():
-    """GUI 는 이 이름들을 `plugin_cmd`(`:` 줄 · `RETIRED_COMMANDS`)로, 옛 판 GUI 는 `:settings`
+    """옛 판 GUI(pytmux-934 이전)는 이 이름들을 `plugin_cmd`(`:` 줄 · `RETIRED_COMMANDS`)로, 더 옛 판은 `:settings`
     링크·배지로 `plugin_open` 으로 보낸다 — 두 길 다 같은 notice 로 끝난다(«화면 스펙 없음» 이 아니다).
 
     뮤테이션: `_cmd_plugin_open` 이 `_plugin_name_as_command` 를 안 부르면 `plugin_open` 갈래가
