@@ -942,6 +942,63 @@ fn a_popup_border_overwrites_the_split_lines_it_crosses() {
     assert_eq!(at(9, 0), Some('┬'), "팝업 밖 합성까지 깨졌다:\n{}", canvas.text());
 }
 
+/// 팝업 상단 테두리 줄의 글자들(`x..x+w`) — 제목 자리를 재는 데 쓴다.
+fn popup_top_row(popup: serde_json::Value) -> String {
+    let y = popup["y"].as_u64().unwrap() as usize;
+    let x0 = popup["x"].as_u64().unwrap() as usize;
+    let x1 = x0 + popup["w"].as_u64().unwrap() as usize;
+    let mut state = SessionState::new();
+    state.apply(grid_with_popup(Some(popup)));
+    let canvas = state.composite().unwrap();
+    (x0..x1).map(|x| canvas.cell(x, y).map_or('?', |c| c.ch)).collect()
+}
+
+#[test]
+fn a_popup_title_is_centred_on_the_top_border_like_the_canon() {
+    // pytmux-938(맥 실측 · 664 코멘트 251169): 정본 `clientio._composite` ③ 은 제목을 상단
+    // 테두리 **가운데**에 놓는다 — `label = " 제목 "[:pw-2]` · `start = px + max(1, (pw-len)//2)`.
+    // GUI 는 `x+1` 부터 왼쪽 정렬이었다. 기대값은 그 식을 손으로 푼 것이다.
+    // ① 짧은 제목: px=2 · pw=16 · label=" htop "(6) → start = 2 + 5 = 7.
+    let row = popup_top_row(serde_json::json!({
+        "id": 99, "x": 2, "y": 1, "w": 16, "h": 5, "cx": 3, "cy": 2, "cw": 14, "ch": 3,
+        "title": "htop"
+    }));
+    assert_eq!(row, "┌──── htop ────┐", "가운데가 아니다: {row:?}");
+    // ② 홀수 남는 칸은 왼쪽이 작다(`//`): pw=15 · label=" ab "(4) → start = 2 + 5 = 7.
+    let row = popup_top_row(serde_json::json!({
+        "id": 99, "x": 2, "y": 1, "w": 15, "h": 5, "cx": 3, "cy": 2, "cw": 13, "ch": 3,
+        "title": "ab"
+    }));
+    assert_eq!(row, "┌──── ab ─────┐", "남는 칸 나눔이 정본과 다르다: {row:?}");
+}
+
+#[test]
+fn an_overlong_popup_title_is_cut_between_the_corners() {
+    // 넘치면 `" 제목 "` 을 `pw-2` 글자로 자르고 `start = px + max(1, 0) = px+1` — 두 모서리는
+    // 그대로 남는다(정본 `px < gx < x2` · 모서리 침범 방지). pw=8 → label 6 글자 " abcde".
+    let row = popup_top_row(serde_json::json!({
+        "id": 99, "x": 4, "y": 1, "w": 8, "h": 4, "cx": 5, "cy": 2, "cw": 6, "ch": 2,
+        "title": "abcdefghij"
+    }));
+    assert_eq!(row, "┌ abcde┐", "넘친 제목이 정본처럼 잘리지 않았다: {row:?}");
+}
+
+#[test]
+fn a_blank_popup_title_draws_no_label() {
+    // 정본은 제목을 `strip()` 한 뒤 비면 안 그린다 — 공백 제목이 테두리에 빈 틈을 내면 안 된다.
+    let row = popup_top_row(serde_json::json!({
+        "id": 99, "x": 2, "y": 1, "w": 10, "h": 4, "cx": 3, "cy": 2, "cw": 8, "ch": 2,
+        "title": "   "
+    }));
+    assert_eq!(row, "┌────────┐", "공백 제목이 테두리를 끊었다: {row:?}");
+    // 정본은 폭 4 부터 제목을 그린다(`pw >= 4`) — 종전 GUI 는 `w > 4` 라 폭 4 에서 안 그렸다.
+    let row = popup_top_row(serde_json::json!({
+        "id": 99, "x": 2, "y": 1, "w": 4, "h": 3, "cx": 3, "cy": 2, "cw": 2, "ch": 1,
+        "title": "x"
+    }));
+    assert_eq!(row, "┌ x┐", "폭 4 팝업의 제목이 정본과 다르다: {row:?}");
+}
+
 #[test]
 fn the_active_pane_owns_the_shared_edge_colour() {
     // 나중에 그린 쪽 색이 남는다 = 활성 패널의 테두리가 이웃 위로 온다.

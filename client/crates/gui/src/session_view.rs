@@ -15297,7 +15297,7 @@ impl SessionView {
         // 팝업 상자 안은 **팝업의 것**이다(pytmux-664) — 그 칸의 글자는 팝업이 그렸으므로
         // 뒤 패널의 테두리 자리라고 선으로 바꾸면 팝업 위에 분할선이 지나간다.
         let under_popup = |x: usize, y: usize| popup_covers(Some(layout), x, y);
-        chrome
+        let mut out: Vec<crate::splitter::Seg> = chrome
             .into_iter()
             .filter(|&(x, y)| !under_popup(x, y))
             .filter_map(|(x, y)| {
@@ -15316,7 +15316,9 @@ impl SessionView {
                 };
                 Some(crate::splitter::Seg { x: x as u16, y: y as u16, bits, color })
             })
-            .collect()
+            .collect();
+        out.extend(popup_frame_segments(canvas, layout));
+        out
     }
 
     /// 지금 테두리가 무엇을 말해야 하나 — 재료를 모아 core 에 묻는다(§10-21ⓩ).
@@ -18208,6 +18210,54 @@ fn popup_covers(layout: Option<&proto::message::Layout>, x: usize, y: usize) -> 
         let (px, py, pw, ph) = (p.x as usize, p.y as usize, p.w as usize, p.h as usize);
         x >= px && x < px + pw && y >= py && y < py + ph
     })
+}
+
+/// `display-popup` 상자 **고리**(테두리 한 줄)의 선 칸 — 패널 테두리와 같은 그리기 길이다
+/// (pytmux-938).
+///
+/// 종전에는 패널 테두리만 픽셀 선분으로 옮기고 팝업 테두리는 폰트 글리프 `│` 로 남겼다.
+/// 그 글리프는 줄 높이를 다 채우지 못해 **세로 변이 칸마다 끊긴 점선**으로 보였다(맥 실측 ·
+/// pytmux-664 코멘트 251169 · 가로 변은 옆 칸과 맞닿아 이어져 보였다). 선분으로 옮기면
+/// 이웃 칸의 선분이 칸 꼭대기·바닥에서 맞닿아 이어진다(`splitter::seg_rects`).
+///
+/// - 고리 칸만이다 — 상자 **안**의 선문자는 팝업 앱의 글자라 안 건드린다.
+/// - 제목 글자처럼 상자 글자가 아닌 칸은 저절로 빠진다(`box_bits` 가 없다).
+/// - 색은 그 칸의 색(팝업 색) 그대로다 — 원격·degraded tint·명령 대상 강조는 **패널** 테두리의
+///   뜻이고, 정본도 팝업 상자는 고정 스타일(`primary`)로 그린다. 분할선 소유 판정
+///   (`divider_owns`)도 안 탄다: 팝업은 그 격자 위에 뜬 층이다(스플리터 바는 팝업 칸을
+///   건너뛴다 — `bars` 의 `skip`).
+fn popup_frame_segments(
+    canvas: &proto::canvas::Canvas,
+    layout: &proto::message::Layout,
+) -> Vec<crate::splitter::Seg> {
+    let Some(p) = layout.popup.as_ref() else {
+        return Vec::new();
+    };
+    let (px, py, pw, ph) = (p.x as usize, p.y as usize, p.w as usize, p.h as usize);
+    if pw < 2 || ph < 2 {
+        return Vec::new();
+    }
+    let mut ring: std::collections::BTreeSet<(usize, usize)> = Default::default();
+    for gx in px..px + pw {
+        ring.insert((gx, py));
+        ring.insert((gx, py + ph - 1));
+    }
+    for gy in py..py + ph {
+        ring.insert((px, gy));
+        ring.insert((px + pw - 1, gy));
+    }
+    ring.into_iter()
+        .filter_map(|(x, y)| {
+            let cell = canvas.cell(x, y)?;
+            let bits = proto::canvas::box_bits(cell.ch)?;
+            Some(crate::splitter::Seg {
+                x: x as u16,
+                y: y as u16,
+                bits,
+                color: colors(&cell.style).0,
+            })
+        })
+        .collect()
 }
 
 struct TabPreviewPixels {

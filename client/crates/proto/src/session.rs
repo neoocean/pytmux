@@ -3633,14 +3633,22 @@ impl SessionState {
                 popup.h as usize,
                 style,
             );
-            if !popup.title.is_empty() && popup.w > 4 {
-                let label: String = format!(" {} ", popup.title)
-                    .chars()
-                    .take(popup.w as usize - 2)
-                    .collect();
-                let start = popup.x as isize + 1;
-                for (i, ch) in label.chars().enumerate() {
-                    canvas.put_cell(start + i as isize, popup.y as isize, ch, style);
+            // 제목은 상단 테두리 **가운데**다(pytmux-938) — 정본 `clientio._composite` ③ 의 산수
+            // 그대로: 제목을 `strip` · 폭 4 이상 · `" 제목 "` 을 `pw-2` 글자로 자르고 ·
+            // `start = px + max(1, (pw - len) // 2)` · 모서리 사이(`px < gx < x2`)에만 쓴다.
+            // 종전에는 `x+1` 부터 왼쪽 정렬이었다(맥 실측 · 664 코멘트 251169).
+            let title = popup.title.trim();
+            if !title.is_empty() && popup.w >= 4 {
+                let (px, pw) = (popup.x as isize, popup.w as isize);
+                let x2 = px + pw - 1;
+                let label: Vec<char> =
+                    format!(" {title} ").chars().take(popup.w as usize - 2).collect();
+                let start = px + ((pw - label.len() as isize) / 2).max(1);
+                for (i, ch) in label.into_iter().enumerate() {
+                    let gx = start + i as isize;
+                    if px < gx && gx < x2 {
+                        canvas.put_cell(gx, popup.y as isize, ch, style);
+                    }
                 }
             }
             if let Some(screen) = self.screens.get(&popup.id) {

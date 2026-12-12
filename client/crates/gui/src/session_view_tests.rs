@@ -8181,18 +8181,98 @@ fn the_pane_frame_becomes_real_line_segments() {
 fn the_pane_frame_is_not_drawn_over_a_popup() {
     // pytmux-664: 팝업은 맨 위 층이다. 뒤 패널의 테두리 자리라도 팝업 상자 안이면 선으로
     // 안 바꾼다 — 바꾸면 팝업 위로 분할선·테두리가 지나가고 만나는 자리에 `+` 가 선다.
-    let (canvas, mut layout) = framed_canvas();
+    //
+    // pytmux-938 뒤로 팝업 **고리**는 팝업 자신의 선(팝업 색)으로 그린다 — 그래서 상자 안에
+    // 있는 선은 «고리 위 · 팝업 색» 뿐이어야 한다. 캔버스에는 세션이 하는 그대로 팝업 상자를
+    // 덮어 그린다(`draw_box_over`).
+    let (mut canvas, mut layout) = framed_canvas();
+    let pane_color = colors(&CellStyle::default()).0;
     let before = SessionView::frame_segments(&canvas, Some(&layout), base::tint::BorderTint::Local);
-    assert!(before.iter().any(|s| s.x == 5 && s.y == 0), "대조군: 위 변이 선이어야 한다");
+    assert!(
+        before.iter().any(|s| s.x == 5 && s.y == 0 && s.color == pane_color),
+        "대조군: 위 변이 패널 선이어야 한다"
+    );
+    let popup_style = CellStyle {
+        fg: Some(proto::style::Color::Named(proto::style::NamedColor::BrightCyan)),
+        ..Default::default()
+    };
+    let popup_color = colors(&popup_style).0;
+    assert_ne!(popup_color, pane_color, "시험 판이 틀렸다 — 두 색이 같으면 가를 수 없다");
+    canvas.draw_box_over(3, 0, 5, 3, popup_style);
     layout.popup = Some(proto::message::PopupLayout {
         id: 99, x: 3, y: 0, w: 5, h: 3, ..Default::default()
     });
     let segs = SessionView::frame_segments(&canvas, Some(&layout), base::tint::BorderTint::Local);
+    let inside: Vec<_> =
+        segs.iter().filter(|s| (3..8).contains(&s.x) && (0..3).contains(&s.y)).collect();
+    let at: Vec<(u16, u16)> = inside.iter().map(|s| (s.x, s.y)).collect();
     assert!(
-        !segs.iter().any(|s| (3..8).contains(&s.x) && (0..3).contains(&s.y)),
-        "팝업 상자 안의 칸을 선으로 그렸다"
+        inside.iter().all(|s| s.color == popup_color),
+        "팝업 상자 안에 뒤 패널의 선이 지나간다: {at:?}"
+    );
+    assert!(
+        !inside.iter().any(|s| (4..7).contains(&s.x) && s.y == 1),
+        "팝업 상자 내용 칸을 선으로 그렸다: {at:?}"
     );
     assert!(segs.iter().any(|s| s.x == 0 && s.y == 0), "팝업 밖 테두리까지 지웠다");
+}
+
+/// pytmux-938(맥 실측 · 664 코멘트 251169): 팝업 세로 변이 **칸마다 끊긴 점선**으로 보였다 —
+/// 패널 테두리는 픽셀 선분으로 그리는데 팝업 테두리만 폰트 글리프 `│` 로 남아, 그 글리프가
+/// 줄 높이를 다 못 채웠다. 진짜 프레임(서버 배치 → 합성 캔버스 → 그리는 자리가 쓰는
+/// `live_frame_segments`·`frame_cells`)으로 잰다: 팝업 왼·오른 변의 **모든 칸**이 위아래로
+/// 뻗는 선분이고(→ `seg_rects` 가 칸 꼭대기부터 바닥까지 이어 그린다) 그 칸의 글리프는
+/// 비운다(선과 글자가 겹치지 않는다).
+#[test]
+fn the_popup_side_borders_are_continuous_lines_not_glyphs() {
+    let layout: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 30, "rows": 12, "active": 1,
+        "panes": [
+            {"id": 1, "x": 1, "y": 1, "w": 28, "h": 4, "box": [0, 0, 30, 6], "active": true},
+            {"id": 2, "x": 1, "y": 6, "w": 28, "h": 5, "box": [0, 5, 30, 7], "active": false}
+        ],
+        // 위·아래 분할선(y=5)을 가로지르는 팝업 — 실측 판과 같은 모양이다.
+        "popup": {"id": 99, "x": 6, "y": 2, "w": 16, "h": 7,
+                  "cx": 7, "cy": 3, "cw": 14, "ch": 5, "title": "sleep 300"}
+    }))
+    .unwrap();
+    let (mut view, tx, _sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout))).unwrap();
+    view.pump_headless();
+    let canvas = view.composite_for_paint().expect("캔버스가 없다");
+    let segs = view.live_frame_segments(&canvas, base::tint::BorderTint::Local);
+    let frame = SessionView::frame_cells(&canvas, view.state.layout());
+    // 위·아래 비트(`canvas::box_bits('│')`).
+    let up_down: u8 = 0b1100;
+    let popup_color = canvas.cell(6, 4).map(|c| colors(&c.style).0).expect("팝업 왼 변 칸");
+    for x in [6u16, 21] {
+        for y in 3u16..8 {
+            let seg = segs.iter().find(|s| s.x == x && s.y == y).map(|s| (s.bits, s.color));
+            assert!(
+                seg.is_some_and(|(bits, color)| bits & up_down == up_down && color == popup_color),
+                "팝업 세로 변 ({x},{y}) 이 위아래로 이어지는 팝업 색 선분이 아니다: {seg:?}\n{}",
+                canvas.text()
+            );
+            assert!(frame.contains(&(x, y)), "({x},{y}) 글리프를 안 비웠다 — 선과 `│` 가 겹친다");
+        }
+    }
+    // 모서리도 선이다 — 세로 변이 모서리에서 끊기지 않는다.
+    for (x, y) in [(6u16, 2u16), (21, 2), (6, 8), (21, 8)] {
+        assert!(segs.iter().any(|s| s.x == x && s.y == y), "모서리 ({x},{y}) 가 선이 아니다");
+    }
+    // 분할선(y=5)과 만나는 칸은 `│` 그대로 — 팝업이 위 층이다(pytmux-664).
+    let cross = segs.iter().find(|s| s.x == 6 && s.y == 5).expect("교차 칸");
+    assert_eq!(cross.bits, up_down, "분할선과 만나는 칸이 합성됐다");
+    // 제목 글자는 선이 아니다 — 글자로 남는다.
+    let title_y = 2usize;
+    let title_cells: Vec<u16> = (0..30u16)
+        .filter(|&x| canvas.cell(x as usize, title_y).is_some_and(|c| c.ch.is_ascii_alphanumeric()))
+        .collect();
+    assert!(!title_cells.is_empty(), "제목이 안 그려졌다:\n{}", canvas.text());
+    assert!(
+        title_cells.iter().all(|x| !frame.contains(&(*x, title_y as u16))),
+        "제목 글자 칸을 선으로 비웠다"
+    );
 }
 
 /// 명령 줄(`esc :` → 글 → `Enter`)로 `line` 을 실행한다 — 사용자가 실제로 치는 길이다.
