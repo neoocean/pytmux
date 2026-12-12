@@ -884,6 +884,64 @@ fn touching_panes_merge_their_shared_edge() {
     assert_eq!(canvas.row_text(3).chars().nth(9), Some('┴'));
 }
 
+/// 2×2 격자(20×8) — 분할선은 세로 x=9 · 가로 y=4 이고 한가운데 (9,4) 가 네 패널의 교차다.
+/// `popup` 을 주면 그 위에 팝업 상자를 띄운다.
+fn grid_with_popup(popup: Option<serde_json::Value>) -> ServerMessage {
+    let panes: Vec<serde_json::Value> =
+        [(1, [0u16, 0, 10, 5]), (2, [9, 0, 11, 5]), (3, [0, 4, 10, 4]), (4, [9, 4, 11, 4])]
+            .iter()
+            .map(|(id, [bx, by, bw, bh])| {
+                serde_json::json!({
+                    "id": id, "x": bx + 1, "y": by + 1, "w": bw - 2, "h": bh - 2,
+                    "box": [bx, by, bw, bh], "title": "shell", "active": *id == 1,
+                })
+            })
+            .collect();
+    let mut msg = serde_json::json!({
+        "t": "layout", "cols": 20, "rows": 8, "panes": panes, "active": 1, "bordered": true
+    });
+    if let Some(p) = popup {
+        msg["popup"] = p;
+    }
+    serde_json::from_value(msg).unwrap()
+}
+
+#[test]
+fn panes_meeting_at_a_cross_still_merge_into_a_plus() {
+    // 대조군(pytmux-664): 팝업 테두리를 덮어쓰게 바꿔도 **패널 경계끼리**의 합성은 그대로다.
+    let mut state = SessionState::new();
+    state.apply(grid_with_popup(None));
+    let canvas = state.composite().unwrap();
+    assert_eq!(canvas.cell(9, 4).map(|c| c.ch), Some('┼'), "\n{}", canvas.text());
+    assert_eq!(canvas.cell(9, 2).map(|c| c.ch), Some('│'));
+    assert_eq!(canvas.cell(0, 4).map(|c| c.ch), Some('├'));
+}
+
+#[test]
+fn a_popup_border_overwrites_the_split_lines_it_crosses() {
+    // pytmux-664(맥 실측): 팝업 테두리가 뒤 분할선과 만나는 칸이 `┼` 로 그려졌다 — 상자
+    // 글자를 경계 비트로 합성했기 때문이다. 팝업은 격자 위에 **뜬** 상자라 정본
+    // (`clientrender.put_cell`)처럼 덮어써야 한다: 위·아래 변은 `─`, 왼·오른 변은 `│`.
+    let mut state = SessionState::new();
+    state.apply(grid_with_popup(Some(serde_json::json!({
+        "id": 99, "x": 4, "y": 1, "w": 12, "h": 6,
+        "cx": 5, "cy": 2, "cw": 10, "ch": 4, "title": ""
+    }))));
+    let canvas = state.composite().unwrap();
+    let at = |x: usize, y: usize| canvas.cell(x, y).map(|c| c.ch);
+    // 위·아래 변이 세로 분할선(x=9)을 지나는 칸.
+    assert_eq!(at(9, 1), Some('─'), "위 변이 분할선과 합성됐다:\n{}", canvas.text());
+    assert_eq!(at(9, 6), Some('─'), "아래 변이 분할선과 합성됐다:\n{}", canvas.text());
+    // 왼·오른 변이 가로 분할선(y=4)을 지나는 칸.
+    assert_eq!(at(4, 4), Some('│'), "왼 변이 분할선과 합성됐다:\n{}", canvas.text());
+    assert_eq!(at(15, 4), Some('│'), "오른 변이 분할선과 합성됐다:\n{}", canvas.text());
+    // 모서리도 덮어쓴다 — 패널 테두리(y=0 은 위 테두리 · x=4 아래) 위에 서도 모양 그대로.
+    assert_eq!(at(4, 1), Some('┌'));
+    assert_eq!(at(15, 6), Some('┘'));
+    // 팝업 밖의 격자 교차는 그대로 합성된다.
+    assert_eq!(at(9, 0), Some('┬'), "팝업 밖 합성까지 깨졌다:\n{}", canvas.text());
+}
+
 #[test]
 fn the_active_pane_owns_the_shared_edge_colour() {
     // 나중에 그린 쪽 색이 남는다 = 활성 패널의 테두리가 이웃 위로 온다.

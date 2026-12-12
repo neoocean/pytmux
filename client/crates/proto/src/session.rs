@@ -3625,7 +3625,8 @@ impl SessionState {
                 bold: true,
                 ..Default::default()
             };
-            canvas.draw_box(
+            // ★ **덮어 그린다**(pytmux-664) — 합성하면 뒤 분할선과 만나는 칸이 `┼` 가 된다.
+            canvas.draw_box_over(
                 popup.x as usize,
                 popup.y as usize,
                 popup.w as usize,

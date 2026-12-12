@@ -154,11 +154,7 @@ pub static EN: &[(&str, &str)] = &[
         "Write a hook as <event> <command>, or -u <event>",
     ),
     // ── session_view.rs · 쓰는 법을 되돌려 주는 한 줄들 ──
-    // 명령 이름(`display-popup`)과 플래그는 그대로 두고 **설명과 자리표만** 옮긴다.
-    (
-        "display-popup [-w N] [-h N] <명령> · 닫기는 -C",
-        "display-popup [-w N] [-h N] <command> · close with -C",
-    ),
+    // (`display-popup` 사용법은 정본처럼 판에 영어 원문 두 줄로 뜬다 — pytmux-664 ② · 옮길 글 없음.)
     // 팔레트에서 인자를 **이어 칠 수 있다**는 힌트. `{q}` 는 물음 판이 쓰는 그 문구다.
     ("{q} (이어서 치기)", "{q} (type it inline)"),
     // ── session_view.rs · 보일 것이 없을 때 ──

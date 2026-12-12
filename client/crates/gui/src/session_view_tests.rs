@@ -8195,24 +8195,56 @@ fn the_pane_frame_is_not_drawn_over_a_popup() {
     assert!(segs.iter().any(|s| s.x == 0 && s.y == 0), "팝업 밖 테두리까지 지웠다");
 }
 
+/// 명령 줄(`esc :` → 글 → `Enter`)로 `line` 을 실행한다 — 사용자가 실제로 치는 길이다.
+fn run_typed_line(view: &mut SessionView, line: &str) {
+    let mut keys: Vec<(Key, Mods)> = vec![(Key::Escape, Mods::NONE), (Key::Char(':'), Mods::NONE)];
+    keys.extend(line.chars().map(|c| (Key::Char(c), Mods::NONE)));
+    keys.push((Key::Enter, Mods::NONE));
+    for (key, mods) in keys {
+        view.handle_key(key, mods);
+        view.pump_headless();
+    }
+}
+
 #[test]
 fn display_popup_without_a_command_shows_usage_instead_of_asking() {
-    // pytmux-664: 정본은 인자 없는 `display-popup` 에 사용법을 낸다. 종전 GUI 는 «비우면
-    // 셸» 이라고 묻고 빈 대답에 사용법만 냈다(물음이 약속한 셸이 안 열렸다).
-    let (mut view, tx, sent) = harness();
-    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
-    view.pump_headless();
-    let before = view.state.notices().len();
-    view.apply_action_for_test(base::Action::DisplayPopup);
-    view.pump_headless();
-    let last = view.state.notices().last().expect("아무 말도 안 했다");
-    assert!(view.state.notices().len() > before);
-    assert!(last.text.contains("display-popup") && last.text.contains("-C"), "{}", last.text);
-    assert!(
-        !sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Command(_))),
-        "명령이 나갔다"
-    );
-    assert!(view.screens.top().is_none(), "물음 판을 띄웠다");
+    // pytmux-664 ②: 정본은 인자 없는 `display-popup` 에 사용법을 **InfoScreen 모달**로 띄운다
+    // (`clientcmd.py` · title="popup"). 종전 GUI 는 «비우면 셸» 이라고 묻다가(①) 알림 이력에만
+    // 쌓았다(②) — 실기에서는 상태줄에 «Notices 1» 만 떴다. 액션을 직접 부르지 않고 **치는 길**로
+    // 잰다: 종전 시험은 `apply_action_for_test` 라 명령 줄 경로를 안 거쳤다.
+    // 두 입구 — 명령이 없는 줄(액션 갈래)과 `-w` 만 있는 줄(대답 읽기의 Usage 갈래).
+    for line in ["display-popup", "display-popup -w 40"] {
+        let (mut view, tx, sent) = harness();
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        sent.lock().unwrap().clear();
+        run_typed_line(&mut view, line);
+        assert_eq!(view.screens.top(), Some(Screen::ShellOutput), "{line}: 사용법 판이 안 섰다");
+        assert_eq!(
+            view.screens.panel_title(Screen::ShellOutput, 0),
+            "popup",
+            "{line}: 정본 제목(title=\"popup\")이 아니다"
+        );
+        assert_eq!(
+            view.state.shell_output(),
+            ["display-popup [-w N] [-h N] <command>", "display-popup -C   (close)"],
+            "{line}: 정본 두 줄이 아니다"
+        );
+        assert!(
+            !sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Command(_))),
+            "{line}: 명령이 나갔다"
+        );
+        // 읽는 판의 손 — 아무 키나 닫는다(정본 InfoScreen).
+        view.handle_key(Key::Char('q'), Mods::NONE);
+        view.pump_headless();
+        assert!(view.screens.top().is_none(), "{line}: 아무 키로 안 닫혔다");
+    }
+    // 셸 결과로 다시 열면 제목이 «셸 결과» 로 돌아온다 — 지난 안내 제목이 남으면 안 된다.
+    let mut screens = base::screens::Screens::new();
+    screens.open_output_titled("popup");
+    screens.close_top();
+    screens.open(Screen::ShellOutput);
+    assert_eq!(screens.panel_title(Screen::ShellOutput, 0), Screen::ShellOutput.title());
 }
 
 #[test]
@@ -10062,7 +10094,8 @@ static NOT_OPENED_BY_AN_ACTION: &[(&str, &str)] = &[
          `search_results` 회신이 오고 그 회신을 기다리고 있을 때만 연다(pytmux-27, \
          정본 `_want_search_all` 과 같은 게이트)",
     ),
-    ("ShellOutput", "`run-shell` 의 **결과가 온 뒤에** 열린다"),
+    // `ShellOutput` 은 이제 액션이 연다 — 인자 없는 `display-popup` 의 사용법 판(pytmux-664 ②).
+    // `run-shell` 결과도 같은 판이다(결과가 온 뒤에 연다).
     ("SpecView", "서버가 준 화면 스펙(와이어 `plugin_screen`)이 연다"),
 ];
 

@@ -1261,6 +1261,12 @@ pub struct Screens {
     /// 따라붙으며, `Tab`/`→` 가 채운다. 치면 **덮어쓴다**(종전엔 지금 이름을 입력값으로 넣어
     /// 치면 덧붙었다).
     prompt_ghost: Option<String>,
+    /// 읽는 판(`ShellOutput`)을 **다른 제목**으로 띄웠을 때 그 제목(`None` = 화면 제목 그대로).
+    ///
+    /// 정본은 짧은 안내를 범용 `InfoScreen` 에 제목만 바꿔 띄운다(`display-popup` 사용법 =
+    /// `title="popup"` · pytmux-664). 손(아무 키나 닫기 · ↑↓ 굴리기)이 같은 판을 새로 세우면
+    /// 상호작용 계약 표에 줄만 늘고 다르게 낡을 자리만 생긴다 — 그래서 제목만 바꾼다.
+    output_title: Option<&'static str>,
 }
 
 impl Screens {
@@ -1318,6 +1324,7 @@ impl Screens {
                 crate::i18n::t(if self.merge_horizontal { "가로 │" } else { "세로 ─" }),
             )]),
             Screen::SearchResults => fill(&[("q", "…"), ("n", "…"), ("panes", "…")]),
+            Screen::ShellOutput => self.output_title.unwrap_or(screen.title()).to_owned(),
             _ => screen.title().to_owned(),
         }
     }
@@ -1790,11 +1797,27 @@ impl Screens {
         // 지난 확인의 상세가 남으면 **다음 물음 위에 엉뚱한 글**이 붙는다.
         self.detail.clear();
         self.palette_choice_pick = None;
+        if screen == Screen::ShellOutput {
+            // 셸 결과로 열면 셸 결과 제목이다 — 지난 안내의 제목이 남으면 안 된다.
+            self.output_title = None;
+        }
         if self.top() == Some(screen) {
             self.stack.pop();
             return;
         }
         self.stack.push(screen);
+    }
+
+    /// 읽는 판을 `title` 제목으로 연다(정본 `push_screen(InfoScreen(lines, title=…))` 자리).
+    ///
+    /// 줄은 부르는 쪽이 먼저 `SessionState::set_shell_output` 으로 놓는다. 이미 같은 판이
+    /// 맨 위면 **닫지 않고** 제목만 바꾼다(`open` 은 같은 판을 다시 열면 닫는다 — 토글).
+    pub fn open_output_titled(&mut self, title: &'static str) {
+        if self.top() != Some(Screen::ShellOutput) {
+            self.open(Screen::ShellOutput);
+        }
+        self.scroll = 0;
+        self.output_title = Some(title);
     }
 
     /// 탭 스위처를 **정본과 같은 자리에서** 연다(§10-21ⓔ2).

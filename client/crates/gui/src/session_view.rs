@@ -603,6 +603,10 @@ const CLAUDE_POLL: Duration = Duration::from_millis(400);
 /// 같은 손짓이 화면마다 다르게 움직인다.
 const WHEEL_LINES: i32 = 3;
 
+/// 인자 없는 `display-popup` 이 판에 띄우는 사용법 — 정본 `clientcmd.py` 의 `InfoScreen` 두 줄
+/// 그대로다(pytmux-664 ②).
+const POPUP_USAGE: &str = "display-popup [-w N] [-h N] <command>\ndisplay-popup -C   (close)";
+
 /// 하단 한 줄에 뜨는 한 마디(§10-21ⓝ·ⓦ).
 ///
 /// `at` 이 `None` 이면 **시한이 없다** — 끊김처럼 "지금 상태"인 줄이 그렇다.
@@ -3732,8 +3736,7 @@ impl SessionView {
             // 묻고는 빈 대답에 사용법만 냈다 — 물음이 약속한 것이 안 일어났다. 명령은
             // 팔레트 줄에서 바로 받는다(`:display-popup -w 40 htop` · pytmux-7).
             Action::DisplayPopup => {
-                self.state
-                    .note_notice(t("display-popup [-w N] [-h N] <명령> · 닫기는 -C"));
+                self.show_popup_usage();
                 return true;
             }
             Action::RunShell => {
@@ -12948,6 +12951,17 @@ impl SessionView {
         (true, None)
     }
 
+    /// `display-popup` 사용법을 **보이는 판**에 띄운다(pytmux-664 ②).
+    ///
+    /// 정본 `clientcmd.py` 의 `display-popup` 갈래는 명령이 없으면 `InfoScreen` 모달에 두 줄을
+    /// 띄운다(`title="popup"`). 종전 GUI 는 `note_notice` 로 알림 **이력**에만 쌓아, 실기에서는
+    /// 상태줄에 «Notices 1» 만 떴다 — 사용자는 무엇이 잘못됐는지 못 읽는다. 줄은 정본 글
+    /// 그대로다(명령 문법이라 옮기지 않는다 — 정본도 i18n 을 안 탄다).
+    fn show_popup_usage(&mut self) {
+        self.state.set_shell_output(POPUP_USAGE);
+        self.screens.open_output_titled("popup");
+    }
+
     /// 설정 파일의 숫자 옵션 하나를 놓는다(패리티 G8h). 두 뷰가 같은 표다.
     fn set_number(&mut self, key: &str, value: f32) {
         let Some((next, written)) = base::config::set_number(key, value, &self.config)
@@ -14065,9 +14079,7 @@ impl SessionView {
                 proto::command::PopupLine::Close => {
                     self.pending.push(Outgoing::Command(Command::PopupClose))
                 }
-                proto::command::PopupLine::Usage => self
-                    .state
-                    .note_notice(t("display-popup [-w N] [-h N] <명령> · 닫기는 -C")),
+                proto::command::PopupLine::Usage => self.show_popup_usage(),
             }
         } else if prompt == Prompt::RunShell {
             self.spawn_shell(answer.clone(), None, None);

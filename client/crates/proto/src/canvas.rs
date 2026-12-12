@@ -464,6 +464,33 @@ impl Canvas {
         self.put(x2, y2, '┘', style);
     }
 
+    /// [`draw_box`](Self::draw_box) 와 같은 상자를 **합성하지 않고 덮어** 그린다 — 떠 있는
+    /// 층(`display-popup`)의 테두리용이다.
+    ///
+    /// 패널 경계끼리는 한 장의 격자라 만나는 자리가 `┬`·`┼` 로 합쳐져야 하지만, 팝업은 그
+    /// 격자 **위에 뜬** 상자다. 합성하면 팝업 테두리가 뒤 분할선과 만나는 칸이 `┼`·`├` 가
+    /// 되어 상자가 분할선에 꿰인 것처럼 보인다(pytmux-664 맥 실측). 정본
+    /// `clientio._composite` ② 는 `clientrender.put_cell` 로 **덮어쓴다** — 같은 규칙이다.
+    pub fn draw_box_over(&mut self, x: usize, y: usize, w: usize, h: usize, style: CellStyle) {
+        if w < 2 || h < 2 {
+            return;
+        }
+        let (x, y) = (x as isize, y as isize);
+        let (x2, y2) = (x + w as isize - 1, y + h as isize - 1);
+        for gx in (x + 1)..x2 {
+            self.put_cell(gx, y, '─', style);
+            self.put_cell(gx, y2, '─', style);
+        }
+        for gy in (y + 1)..y2 {
+            self.put_cell(x, gy, '│', style);
+            self.put_cell(x2, gy, '│', style);
+        }
+        self.put_cell(x, y, '┌', style);
+        self.put_cell(x2, y, '┐', style);
+        self.put_cell(x, y2, '└', style);
+        self.put_cell(x2, y2, '┘', style);
+    }
+
     /// 글자열을 `(x, y)` 부터 놓는다. 경계 합성은 하지 않는다(제목은 선이 아니다).
     ///
     /// 넓은 글자는 뒤 칸을 연속 셀로 채운다 — 안 그러면 그 줄의 폭이 틀어진다.
