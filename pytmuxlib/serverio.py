@@ -806,8 +806,13 @@ class ServerIOMixin:
                 switch_id = self._switch_redraw_id
                 nudged = self._nudge_window_for_switch(tab.window, switch_id, client)
                 switch_status = self._status_msg(sess, client=client)
+                # pytmux-939: `idle` = 다시 그릴 것이 없어 **안 흔든** 패널. 칸이 있다는 것 자체가
+                # «이 서버는 건너뛴 것을 밝힌다» 이므로 넛지가 0 개여도 클라는 기다리지 않는다
+                # (칸이 없는 옛 서버의 `nudged: []` 는 종전대로 폴백이다).
+                shaken = set(nudged)
                 switch_status["switch_redraw"] = {
                     "id": switch_id, "wid": tab.wid, "nudged": nudged,
+                    "idle": [p.id for p in tab.window.panes() if p.id not in shaken],
                 }
             # B2: full 재동기 — 이 클라의 델타 기준(_sent_rows)을 비우고 아래에서 보낸
             # full screen 으로 다시 채운다(이후 flush 가 이 기준 대비 델타를 보냄). 죽은

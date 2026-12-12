@@ -988,10 +988,39 @@ class ServerPersistMixin:
         for p in self._all_panes():
             self._nudge_winsize(p)
 
+    def _switch_nudge_idle(self, p) -> bool:
+        """탭 전환 넛지를 걸어도 **다시 그릴 것이 없는** 패널인가(pytmux-939).
+
+        셸 프롬프트에 앉은 패널(cmd.exe·bash …)은 winsize 를 흔들어도 출력이 안 온다 — 실측
+        (pytmux-710 코멘트 251353): pty-host · cmd.exe 40/40 회 넛지 뒤 0 바이트. 그러면 전환
+        증거(`switch`)가 영영 안 와 GUI 는 120ms 폴백까지 붙잡는다. 그런 패널은 흔들지 않고
+        `switch_redraw.idle` 로 밝혀, 기다릴 것이 없다는 것을 클라가 바로 알게 한다.
+
+        ⛔ 깜빡임(pytmux-682)을 되살리지 않는 쪽으로만 기운다: 흔들지 않은 패널은 지우고-다시-
+        그리기가 없으니 보일 중간 프레임이 없다. 판정이 틀려(셸로 읽었는데 앱이 돌았다) 잃는
+        것은 그 탭 한 번의 674 정리뿐이다. 그래도 아래 셋은 셸 이름과 무관하게 흔든다 —
+        alt-screen(앱이 화면을 쥐었다) · Claude 패널(스캔이 안다 · Windows 는 Claude 의 Bash
+        도구가 띄운 bash 가 «최심 자손» 으로 잡힌다) · 이름을 아직 모르는 패널(캐시 없음).
+        콘텐츠 패널(pytmux-742)은 프로세스가 없으니 그릴 것이 없다."""
+        if getattr(p, "content", None) is not None:
+            return True
+        if getattr(p, "alt_active", False) or getattr(p, "_claude", None) is not None:
+            return False
+        return proc.is_shell_name(self._fg_command_peek(p))
+
     def _nudge_window_for_switch(self, win, switch_id=None, client=None):
+        """전환할 탭의 패널을 흔든다 → **흔든** 패널 id 목록.
+
+        전환 증거를 기다리는 판(`switch_id`)에서는 다시 그릴 것이 없는 패널을 건너뛴다
+        (`_switch_nudge_idle` · pytmux-939) — 건너뛴 패널은 목록에 없고, 호출부가 그 차를
+        `switch_redraw.idle` 로 싣는다. ⛔ 건너뛴 패널의 `_switch_wait` 는 건드리지 않는다 —
+        앞 전환의 원복 타이머가 그 값으로 자기가 낡았는지 보므로, 지우면 원복이 안 돌아
+        패널이 한 줄 큰 채로 남는다."""
         wait = (switch_id, client) if switch_id is not None else None
         nudged = []
         for p in win.panes():
+            if wait is not None and self._switch_nudge_idle(p):
+                continue
             if wait is not None:
                 p._switch_wait = wait
                 p._switch_arm = None

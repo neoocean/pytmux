@@ -873,6 +873,18 @@ class ServerTreeMixin:
         self._fg_refresh_soon(pane)
         return val
 
+    def _fg_command_peek(self, pane):
+        """[판정용 · 루프 안 막음] 캐시에 든 포그라운드 이름 — **없으면 None** 이다(pytmux-939).
+
+        `_fg_command_cached` 와 달리 캐시가 비었을 때 동기로 구하지 않는다 — 탭 전환 경로(서버가
+        송신 잠금을 쥐고 있다)에서 `ps`/ToolHelp 를 돌리지 않으려는 것이다. 비었거나 만료됐으면
+        executor 갱신만 예약한다(다음 전환은 새 값을 본다). 값이 낡았을 수 있으므로 쓰는 쪽은
+        «틀리면 무엇을 잃나» 가 작은 판정에만 쓴다."""
+        ts, val = getattr(pane, "_fg_cache", (0.0, None))
+        if not ts or time.monotonic() - ts >= self._FG_TTL:
+            self._fg_refresh_soon(pane)
+        return val if ts else None
+
     def _fg_refresh_soon(self, pane):
         """만료된 fg 캐시를 executor 에서 갱신한다(패널당 1개만 떠 있게 한다).
 

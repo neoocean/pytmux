@@ -2565,6 +2565,73 @@ fn switch_redraw_evidence_is_scoped_to_the_current_hold_and_id() {
     assert!(!state.switch_redraw_settled(), "붙잡기를 놓은 뒤 증거가 남았다");
 }
 
+/// pytmux-939: 서버가 `idle` 칸으로 «안 흔든 패널» 을 밝히면, 넛지가 하나도 없는 전환은
+/// 기다릴 것이 없다. 칸이 없는 옛 서버의 `nudged: []` 는 뜻을 모르니 종전대로 미정이다.
+/// 흔든 패널이 섞이면 그 패널의 증거를 여전히 기다린다(셸 패널이 앱 패널의 깜빡임 붙잡기를
+/// 풀지 않는다).
+#[test]
+fn an_idle_marker_with_nothing_nudged_has_nothing_to_wait_for() {
+    let mut state = SessionState::new();
+    state.hold_switches();
+    state.apply(layout_msg(&[(1, 6)]));
+    state.apply(layout_msg(&[(7, 6), (8, 6)]));
+    let marker = |redraw: serde_json::Value| -> ServerMessage {
+        serde_json::from_value(serde_json::json!({"t": "status", "switch_redraw": redraw})).unwrap()
+    };
+
+    // 옛 서버 — `idle` 칸 없음 · 넛지 0: 모른다(폴백).
+    state.apply(marker(serde_json::json!({"id": 1, "wid": 2, "nudged": []})));
+    assert!(!state.switch_redraw_idle(), "칸 없는 빈 nudged 를 «기다릴 것 없음» 으로 읽었다");
+    assert!(!state.switch_redraw_settled());
+
+    // 새 서버 — 전부 셸이라 안 흔들었다.
+    state.apply(marker(serde_json::json!({"id": 2, "wid": 2, "nudged": [], "idle": [7, 8]})));
+    assert!(state.switch_redraw_idle(), "서버가 아무것도 안 흔들었다고 밝혔는데 기다린다");
+    assert!(state.switch_redraw_settled());
+
+    // 섞임 — 앱 패널 7 은 흔들었고 셸 패널 8 은 안 흔들었다.
+    state.apply(marker(serde_json::json!({"id": 3, "wid": 2, "nudged": [7], "idle": [8]})));
+    assert!(!state.switch_redraw_idle(), "흔든 패널이 있는데 «기다릴 것 없음» 이라 했다");
+    assert!(!state.switch_redraw_settled(), "셸 패널이 앱 패널의 증거를 대신했다");
+    state.apply(
+        serde_json::from_value(serde_json::json!({"t": "screen", "pane": 7, "switch": 3})).unwrap(),
+    );
+    assert!(state.switch_redraw_settled());
+    assert!(!state.switch_redraw_idle(), "증거로 채운 전환을 «안 흔든 전환» 과 섞었다");
+
+    assert!(state.release_hold());
+    assert!(!state.switch_redraw_idle(), "붙잡기를 놓은 뒤 표식이 남았다");
+}
+
+/// pytmux-939: 붙잡는 동안 **다음** 전환의 배치가 오면 앞 전환의 표식(특히 «기다릴 것 없음»)
+/// 은 지운다 — 남기면 뒤 탭의 배치만 든 채로 놓아 빈 패널이 한 프레임 보인다. 같은 패널
+/// 묶음의 배치(크기만 바뀜)는 다음 전환이 아니다.
+#[test]
+fn a_further_switch_while_held_drops_the_previous_marker() {
+    let mut state = SessionState::new();
+    state.hold_switches();
+    state.apply(layout_msg(&[(1, 6)]));
+    state.apply(layout_msg(&[(7, 6)]));
+    let idle = |id: u64, wid: i64, panes: &[i64]| -> ServerMessage {
+        serde_json::from_value(serde_json::json!({
+            "t": "status", "switch_redraw": {"id": id, "wid": wid, "nudged": [], "idle": panes}
+        }))
+        .unwrap()
+    };
+    state.apply(screen_msg(7, "seven"));
+    state.apply(idle(1, 2, &[7]));
+    assert!(state.switch_redraw_idle());
+
+    state.apply(layout_msg(&[(7, 8)]));
+    assert!(state.switch_redraw_idle(), "같은 패널의 크기 변화를 새 전환으로 셌다");
+
+    state.apply(layout_msg(&[(9, 6)]));
+    assert!(!state.switch_redraw_idle(), "다음 전환의 배치가 왔는데 앞 표식이 남았다");
+    state.apply(screen_msg(9, "nine"));
+    state.apply(idle(2, 3, &[9]));
+    assert!(state.switch_redraw_idle(), "다음 전환의 표식을 안 받았다");
+}
+
 /// 대조군 — 같은 패널의 크기 변화(창 끌기)와 패널 닫기는 **전환이 아니다**. 그것까지 붙잡으면
 /// 창을 끄는 동안 화면이 굳는다. 그리고 켜지 않은 상태(시험 뷰)는 종전 그대로다.
 #[test]

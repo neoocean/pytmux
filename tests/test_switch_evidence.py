@@ -2,6 +2,7 @@
 import asyncio
 import contextlib
 import json
+import time
 
 from harness import patched
 from pytmuxlib import pty_backend, ptyhost, ptyhostproto, serverpty
@@ -221,3 +222,66 @@ async def test_host_ack_only_for_applied_switch_resize_in_spawn_queue():
         {"op": "resize_ack", "pane": 1, "switch": 51},
         {"op": "spawned", "pane": 1, "pid": 1},
     ]
+
+
+async def _switch_to_target(srv, sess, requester, nudges):
+    sess.active_index, sess.last_index = 0, 1
+    requester.writer.frames.clear()
+    nudges.clear()
+    await srv._handle_cmd(requester, {"t": "cmd", "action": "select_window",
+                                      "index": 1, "redraw": True})
+    frames = requester.writer.frames
+    assert [f["t"] for f in frames] == ["layout", "screen", "screen", "status"]
+    return frames[-1]["switch_redraw"]
+
+
+async def test_switch_skips_panes_at_a_shell_prompt_and_names_them_idle():
+    """pytmux-939: 셸 프롬프트에 앉은 패널은 넛지해도 다시 그리기가 안 온다(실측 0 바이트) —
+    흔들지 않고 `switch_redraw.idle` 로 밝힌다. 그래야 GUI 가 120ms 폴백을 안 기다린다."""
+    srv, sess, requester, _, nudges = _switch_redraw_fixture()
+    a, b = sess.tabs[1].window.panes()
+    now = time.monotonic()
+    a._fg_cache, b._fg_cache = (now, "cmd"), (now, "/bin/bash")
+    mark = await _switch_to_target(srv, sess, requester, nudges)
+    assert not nudges, nudges
+    assert mark["nudged"] == [] and sorted(mark["idle"]) == sorted([a.id, b.id]), mark
+
+
+async def test_switch_still_nudges_apps_claude_alt_screen_and_unknown_panes():
+    """대조군(pytmux-939) — 셸 이름이어도 alt-screen·Claude 패널은 흔들고(682 의 붙잡기가
+    지키는 다시 그리기다), 앱이 포그라운드이거나 이름을 아직 모르면(캐시 없음) 흔든다.
+    `idle` 칸은 넛지가 있어도 늘 실린다(칸 자체가 «건너뛴 것을 밝힌다» 는 신호)."""
+    srv, sess, requester, _, nudges = _switch_redraw_fixture()
+    a, b = sess.tabs[1].window.panes()
+
+    def alt(p):
+        p._fg_cache, p.alt_active = (time.monotonic(), "bash"), True
+
+    def claude(p):
+        p._fg_cache, p._claude = (time.monotonic(), "bash"), "busy"
+
+    def app(p):
+        p._fg_cache = (time.monotonic(), "node")
+
+    def unknown(p):
+        p.__dict__.pop("_fg_cache", None)
+
+    for case in (alt, claude, app, unknown):
+        a.alt_active, a._claude = False, None
+        b._fg_cache = (time.monotonic(), "cmd")
+        case(a)
+        mark = await _switch_to_target(srv, sess, requester, nudges)
+        assert [p for p, _ in nudges] == [a.id], (case.__name__, nudges)
+        assert mark["nudged"] == [a.id] and mark["idle"] == [b.id], (case.__name__, mark)
+
+
+def test_switch_nudge_idle_reads_content_panes_and_shell_names():
+    srv, sess, _, _, _ = _switch_redraw_fixture()
+    pane = sess.tabs[1].window.panes()[0]
+    pane.content = {"kind": "doc"}
+    assert srv._switch_nudge_idle(pane), "프로세스 없는 콘텐츠 패널을 흔들었다"
+    pane.content = None
+    for name, idle in (("cmd", True), ("powershell", True), ("-zsh", False),
+                       ("/usr/bin/fish", True), ("claude", False), ("", False)):
+        pane._fg_cache = (time.monotonic(), name)
+        assert srv._switch_nudge_idle(pane) is idle, name

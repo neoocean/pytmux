@@ -39,7 +39,8 @@ _CREATE_NO_WINDOW = 0x08000000
 __all__ = ["IS_WINDOWS", "spawn_detached", "terminate", "is_alive", "spawned_alive",
            "server_argv", "shell_argv", "no_window_kwargs",
            "open_in_file_manager", "process_cwd", "long_path",
-           "foreground_command", "tree_command_names"]
+           "foreground_command", "tree_command_names", "SHELL_FG_NAMES",
+           "is_shell_name"]
 
 
 def no_window_kwargs() -> dict:
@@ -656,6 +657,20 @@ def ssh_argvs_in_tree(pid: int) -> Optional[List[List[str]]]:
         if argv:
             out.append(argv)
     return out
+
+# 포그라운드가 이 이름이면 «셸 프롬프트에 있다»(돌고 있는 앱이 없다)로 본다. 한 벌이다 —
+# Claude 종료 판정(`claude.servermixin._SHELL_FG`)과 탭 전환 넛지 건너뛰기(pytmux-939 ·
+# `serverpersist._switch_nudge_idle`)가 같이 쓴다. Windows 셸(cmd·powershell·pwsh)도 넣는다 —
+# `foreground_command` 가 `.exe` 를 떼 "cmd"/"powershell" 을 준다.
+SHELL_FG_NAMES = frozenset({"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh",
+                            "csh", "ash", "pwsh", "nu", "nushell", "xonsh",
+                            "elvish", "oil", "osh", "powershell", "cmd"})
+
+
+def is_shell_name(name: Optional[str]) -> bool:
+    """포그라운드 명령 이름(`foreground_command`·`ps` 의 comm)이 셸인가. 경로·대소문자는 떼고 본다."""
+    return bool(name) and os.path.basename(name).lower() in SHELL_FG_NAMES
+
 
 def foreground_command(pid: int) -> Optional[str]:
     """패널 셸(pid)의 '현재 포그라운드 명령' 이름을 추정한다(자동 탭이름·ssh/원격 감지).

@@ -919,6 +919,11 @@ pub struct SessionView {
     /// 시험이 읽는 **창 계층 클립보드에 쓸 글**(`pump_headless` 가 남긴다 · 검수 pytmux-34 #2).
     #[cfg(test)]
     pub(crate) window_clip_for_test: Option<String>,
+    /// 시험이 읽는 **`handle_action` 이 `ctx.notify()` 를 부른 횟수**(pytmux-940). 헤드리스 앱에는 창
+    /// 무효화를 비우는 공개 길이 없어(창을 띄우는 순간 이미 무효화가 걸려 있다) «이 액션이 다시
+    /// 그리기를 청했나» 를 상류 상태로는 못 가른다 — 그래서 청한 자리에서 센다.
+    #[cfg(test)]
+    pub(crate) notified_for_test: usize,
     /// 화면 낭독기 방송의 직전 스냅샷(pytmux-795) — 다음 pump 와 견줘 바뀐 것만 읽는다.
     a11y_prev: Option<base::announce::UiSnapshot>,
     /// 활성 패널 **본문** 낭독기(pytmux-795 S2) — 새로 생긴 줄만, 디바운스·상한을 지켜
@@ -1509,6 +1514,8 @@ impl SessionView {
             copied_for_test: None,
             #[cfg(test)]
             window_clip_for_test: None,
+            #[cfg(test)]
+            notified_for_test: 0,
             a11y_prev: None,
             a11y_text: base::announce_text::PaneTextReader::new(Default::default()),
             a11y_clock: Instant::now(),
@@ -2149,10 +2156,29 @@ impl SessionView {
     }
 
     pub fn handle_key(&mut self, key: Key, mods: Mods) -> bool {
+        let face = self.mode_face();
         let dirty = self.route_key(key, mods);
         self.discard_stale_block_pick();
         self.send_input_now();
-        dirty
+        self.mode_moved(face) || dirty
+    }
+
+    /// 모드 배지·크롬 강조가 읽는 것 — 이것이 바뀌면 **무슨 길로 바뀌었든** 다시 그린다(pytmux-940).
+    ///
+    /// ⛔ 종전에는 갈래마다 `true`/`false` 를 손으로 골랐다. 그래서 esc·prefix 모드에서 **표에 없는
+    ///    키**(`KeyOutcome::Ignored` — 상태기계가 모드를 푼다)가 `false` 갈래로 떨어지면 모드는
+    ///    풀렸는데 다시 그리기가 안 걸려 `CMD`·`prefix` 배지가 다음 그리기까지(유휴 셸에서 12초+)
+    ///    남았다 — 사용자는 아직 모드 안이라고 읽고 다음 키를 명령으로 기대한다. 정본
+    ///    `clientio._exit_esc` 는 모드를 풀면서 상태줄을 그 자리에서 다시 그린다.
+    ///    그래서 판정을 갈래가 아니라 **입구 셋**(`handle_key` · `handle_action` · `pump_messages`)
+    ///    에서 전후 비교 한 번으로 한다 — 새 갈래가 `false` 를 돌려줘도 배지는 안 남는다.
+    fn mode_face(&self) -> (InputMode, bool, base::ChromeFocus) {
+        (self.mode.mode(), self.mode.prefix_on(), self.chrome.focus())
+    }
+
+    /// `before` 이후 모드 얼굴이 바뀌었나([`mode_face`](Self::mode_face) 문서).
+    fn mode_moved(&self, before: (InputMode, bool, base::ChromeFocus)) -> bool {
+        self.mode_face() != before
     }
 
     /// 입력 빠른 길(pytmux-782): 키·확정 글자가 만든 프레임은 다음 33ms 퍼올리기를 기다리지 않고
@@ -7362,6 +7388,8 @@ impl SessionView {
     /// 이유는 그것만이 창 계층을 요구하기 때문이다 — 그 한 줄 때문에 나머지 전부가
     /// 테스트 밖에 있었다.
     fn pump_messages(&mut self) -> (bool, Option<String>) {
+        // 서버 메시지·셸 결과가 모드를 풀어도(블록 선택 접힘 · 명령 줄 실행) 배지를 남기지 않는다(pytmux-940).
+        let face = self.mode_face();
         let mut clip = None;
         // 셸 결과는 스레드에서 온다 — 퍼올리기와 같은 자리에서 줍는다(TUI 는
         // `tick_clock` 이 같은 일을 한다).
@@ -7708,6 +7736,7 @@ impl SessionView {
         dirty |= self.tick_prompt_verify(Instant::now()).is_some_and(|v| v == PromptCheck::Mismatch);
         // 정확 채널 보호 기한(pytmux-857) — 회신이 끝내 안 오면 스스로 종전 경로로 떨어진다.
         dirty |= self.tick_exact_guard(Instant::now());
+        dirty |= self.mode_moved(face);
         if arrived > 0 {
             log::debug!("펌프: 메시지 {arrived}개 · 다시 그림={dirty}");
         }
@@ -7716,6 +7745,7 @@ impl SessionView {
 
     /// 탭 전환 붙잡기를 놓을 때인가 → 놓아서 화면이 바뀌었나.
     ///
+    /// 서버가 아무 패널도 안 흔들었다고 밝혔으면(셸 프롬프트만 든 탭 · pytmux-939) **바로**,
     /// 모든 넛지의 화면 증거를 받으면 [`SWITCH_SETTLED_QUIET`], 그 외에는 [`SWITCH_QUIET`] 동안
     /// 붙잡은 메시지 수가 그대로일 때 놓는다. 앱이 계속 그려도 [`SWITCH_MAX`] 에서는 놓는다.
     pub(crate) fn tick_switch_hold(&mut self, now: Instant) -> bool {
@@ -7729,7 +7759,11 @@ impl SessionView {
             None => (now, now),
         };
         self.switch_hold = Some((count, since, last));
-        let quiet = if self.state.switch_redraw_settled() {
+        let quiet = if self.state.switch_redraw_idle() {
+            // 흔든 패널이 없다 = 지우고-다시-그리기가 안 온다. 표식은 전환 full 의 끝에 오니
+            // 새 탭은 이미 다 왔다 — 정숙을 잴 것이 없다(682 의 중간 프레임이 생길 길이 없다).
+            std::time::Duration::ZERO
+        } else if self.state.switch_redraw_settled() {
             SWITCH_SETTLED_QUIET
         } else {
             SWITCH_QUIET
@@ -17720,6 +17754,8 @@ impl TypedActionView for SessionView {
     /// 들어온 것을 모두 **한 곳**에서 처리한다 — 두 자리에서 해석하면 키로 하는 일과
     /// 다른 경로로 하는 일이 갈라진다(TUI 와 같은 구조).
     fn handle_action(&mut self, action: &ViewAction, ctx: &mut ViewContext<Self>) {
+        // 모드가 키 아닌 길(클릭·붙여넣기·액션)로 풀려도 배지를 남기지 않는다(pytmux-940).
+        let face = self.mode_face();
         let dirty = match action {
             ViewAction::RawKey(key, mods) => self.handle_key(*key, *mods),
             ViewAction::Act(action) => self.apply_action(*action),
@@ -17778,8 +17814,12 @@ impl TypedActionView for SessionView {
             }
         };
         self.discard_stale_block_pick();
-        if dirty {
+        if dirty || self.mode_moved(face) {
             ctx.notify();
+            #[cfg(test)]
+            {
+                self.notified_for_test += 1;
+            }
         }
         // ★ 전체 화면(§10-21ⓘ3) — **창을 쥔 자리**가 여기다.
         //

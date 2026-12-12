@@ -1472,6 +1472,22 @@ struct SwitchRedraw {
     wid: i64,
     #[serde(rename = "nudged")]
     pending: std::collections::HashSet<i64>,
+    /// 서버가 다시 그릴 것이 없다고 보고 **안 흔든** 패널(pytmux-939). 칸 자체가 신호다 —
+    /// `Some` 이면 이 서버는 건너뛴 것을 밝히므로 `nudged` 가 비어도 «기다릴 것 없음» 이다.
+    /// 칸이 없는 옛 서버의 `nudged: []` 는 무엇을 뜻하는지 모르니 종전대로 폴백을 기다린다.
+    #[serde(default)]
+    idle: Option<Vec<i64>>,
+    /// 받은 **그때** 넛지가 0 개였고 서버가 `idle` 로 그것을 밝혔나. `pending` 은 증거가 올
+    /// 때마다 줄어드니 거기서 다시 셈하면 «증거를 다 받은 전환» 과 섞인다 — 받을 때 한 번 정한다.
+    #[serde(skip)]
+    nothing_nudged: bool,
+}
+
+impl SwitchRedraw {
+    /// 넛지한 패널이 하나도 없다고 서버가 **밝힌** 전환인가 — 기다릴 다시 그리기가 없다.
+    fn nothing_to_wait_for(&self) -> bool {
+        self.nothing_nudged
+    }
 }
 
 /// 서버 세션의 현재 모습.
@@ -1713,12 +1729,22 @@ impl SessionState {
                 msg,
                 ServerMessage::Layout(_) | ServerMessage::Screen(_) | ServerMessage::ScreenDelta(_)
             );
-            if let Some(held) = self.held.as_mut() {
-                if screenish {
-                    held.push(msg);
-                    return false;
+            if self.held.is_some() && screenish {
+                // pytmux-939: 붙잡는 동안 **또 다른** 전환의 배치가 오면 앞 전환의 표식은 더는
+                // 뒤따르는 화면을 말하지 못한다 — 지운다(그 전환의 status 가 새로 세운다). 안
+                // 지우면 앞 표식이 «기다릴 것 없음» 이었을 때 새 탭의 배치만 든 채로 놓는다.
+                if let ServerMessage::Layout(next) = &msg
+                    && self.is_switch_from_held(next)
+                {
+                    self.switch_redraw = None;
                 }
-            } else if let ServerMessage::Layout(layout) = &msg
+                if let Some(held) = self.held.as_mut() {
+                    held.push(msg);
+                }
+                return false;
+            }
+            if self.held.is_none()
+                && let ServerMessage::Layout(layout) = &msg
                 && self.is_switch(layout)
             {
                 self.held = Some(vec![msg]);
@@ -1733,6 +1759,24 @@ impl SessionState {
     /// 그것을 붙잡으면 창을 끌 때 화면이 굳는다.
     fn is_switch(&self, next: &Layout) -> bool {
         let Some(now) = self.layout.as_ref() else {
+            return false;
+        };
+        next.panes.iter().any(|p| !now.panes.iter().any(|q| q.id == p.id))
+    }
+
+    /// 붙잡는 중에 온 배치가 **붙잡은 마지막 배치**(없으면 지금 배치)에 없는 패널을 갖나.
+    fn is_switch_from_held(&self, next: &Layout) -> bool {
+        let last = self
+            .held
+            .iter()
+            .flatten()
+            .rev()
+            .find_map(|m| match m {
+                ServerMessage::Layout(layout) => Some(layout),
+                _ => None,
+            })
+            .or(self.layout.as_ref());
+        let Some(now) = last else {
             return false;
         };
         next.panes.iter().any(|p| !now.panes.iter().any(|q| q.id == p.id))
@@ -1753,6 +1797,13 @@ impl SessionState {
     /// 현재 전환에서 넛지한 모든 패널의 화면 증거를 받았나.
     pub fn switch_redraw_settled(&self) -> bool {
         self.switch_redraw.as_ref().is_some_and(|redraw| redraw.pending.is_empty())
+    }
+
+    /// 현재 전환은 서버가 **아무 패널도 안 흔들었다**고 밝혔나(pytmux-939) — 셸 프롬프트만 든
+    /// 탭. 표식은 전환 full 의 끝(모든 `screen` 뒤)에 오므로 이것이 참이면 새 탭은 이미 다
+    /// 왔고, 뷰는 정숙을 기다리지 않고 바로 놓아도 된다.
+    pub fn switch_redraw_idle(&self) -> bool {
+        self.switch_redraw.as_ref().is_some_and(SwitchRedraw::nothing_to_wait_for)
     }
 
     /// 붙잡은 것을 **차례 그대로** 한꺼번에 먹인다 → 화면이 달라졌나.
@@ -1971,11 +2022,14 @@ impl SessionState {
                 let active_tab = tabs.active();
                 let switch_redraw = status.fields.get("switch_redraw");
                 if self.held.is_some() {
-                    if let Some(redraw) = switch_redraw
+                    if let Some(mut redraw) = switch_redraw
                         .and_then(|marker| <SwitchRedraw as serde::Deserialize>::deserialize(marker).ok())
                     {
+                        redraw.nothing_nudged = redraw.idle.is_some() && redraw.pending.is_empty();
                         if self.switch_redraw.as_ref().is_none_or(|current| current.id != redraw.id) {
-                            self.switch_redraw = (!redraw.pending.is_empty()).then_some(redraw);
+                            // 넛지가 비어도 서버가 `idle` 로 밝혔으면 붙든다(pytmux-939).
+                            let keep = !redraw.pending.is_empty() || redraw.idle.is_some();
+                            self.switch_redraw = keep.then_some(redraw);
                         }
                     } else if let (Some(tab), Some(current)) = (active_tab, &self.switch_redraw)
                         && (tab.remote || tab.wid != Some(current.wid))

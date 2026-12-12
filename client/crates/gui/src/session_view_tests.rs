@@ -1645,6 +1645,105 @@ fn the_mode_badge_sits_in_the_bottom_status_bar_not_the_tab_bar() {
     );
 }
 
+// ── 표에 없는 키로 모드가 풀리면 배지도 그 자리에서 진다 (pytmux-940) ───────────────
+//
+// 맥 실기(pytmux-907): esc·prefix 모드에서 표에 없는 키(`i` · `Ctrl+U`)를 누르면 모드는
+// 정본처럼 풀리는데 **다시 그리기 요청이 안 나가** 배지가 유휴 셸에서 12초 넘게 남았다.
+// 원인은 `route_key` 끝 갈래 `KeyOutcome::Ignored => false` — 상태기계(`press_in`)가 모드를
+// 풀었는데 뷰는 «처리 안 함» 을 돌려줬다. 정본 `clientio._exit_esc` 는 그 자리에서
+// `status.refresh()` 한다.
+
+/// 모드에 들어가는 키 · 그 모드의 배지 모드 · 그 모드에서 표에 없는 키들.
+fn stray_keys_by_mode() -> Vec<((Key, Mods), InputMode, Vec<(Key, Mods)>)> {
+    vec![
+        (
+            (Key::Escape, Mods::NONE),
+            InputMode::Command,
+            vec![(Key::Char('i'), Mods::NONE), (Key::Char('u'), Mods::CTRL)],
+        ),
+        (
+            (Key::Char('b'), Mods::CTRL),
+            InputMode::Prefix,
+            vec![(Key::Char('i'), Mods::NONE), (Key::Char('u'), Mods::CTRL)],
+        ),
+    ]
+}
+
+#[test]
+fn an_unbound_key_that_leaves_esc_or_prefix_mode_asks_for_a_redraw() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    let _ = pane_bytes(&sent);
+    for (enter, mode, strays) in stray_keys_by_mode() {
+        for stray in strays {
+            assert!(view.handle_key(enter.0, enter.1), "{mode:?} 진입이 다시 그리기를 안 청했다");
+            assert_eq!(view.mode.mode(), mode, "{enter:?} 로 {mode:?} 에 안 들어갔다 — 전제가 깨졌다");
+            assert!(mode.badge().is_some(), "{mode:?} 에 배지가 없다 — 단언이 공허해진다");
+            let redraw = view.handle_key(stray.0, stray.1);
+            assert_eq!(view.mode.mode(), InputMode::Normal, "{mode:?} 에서 {stray:?} 가 모드를 안 풀었다");
+            // ★ 이 값이 `handle_action` 의 `ctx.notify()` 다 — `false` 면 다음 그리기까지 배지가 남는다.
+            assert!(redraw, "{mode:?} 에서 {stray:?} 로 모드가 풀렸는데 다시 그리기를 안 청했다(배지가 남는다)");
+        }
+    }
+    view.pump_headless();
+    // 표에 없는 키는 패널로 안 간다(정본 · `mode_transition_conformance` 와 같은 규칙).
+    assert!(pane_bytes(&sent).is_empty(), "모르는 키가 패널로 샜다: {:?}", pane_bytes(&sent));
+}
+
+#[test]
+fn the_view_asks_for_a_redraw_and_the_badge_is_gone_after_an_unbound_key_without_another_event() {
+    // 위 시험이 재는 반환값이 **실제 창의 무효화**로 이어지는지 — 그리고 그 다음 프레임에 배지가
+    // 없는지를 진짜 `handle_action` 길로 잰다. 다른 이벤트(서버 출력·시계)는 하나도 안 먹인다.
+    use warpui::platform::WindowStyle;
+    use warpui::{EntityIdSet, Presenter, WindowInvalidation};
+    for (enter, mode, strays) in stray_keys_by_mode() {
+        for stray in strays {
+            let badge = mode.badge().expect("배지가 없다");
+            let (invalidated, painted) = warpui::App::test((), move |mut app| async move {
+                let (mut view, tx, _sent) = harness();
+                tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+                view.pump_headless();
+                view.handle_key(enter.0, enter.1);
+                assert_eq!(view.mode.mode(), mode, "전제가 깨졌다");
+                let (window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+                let mut presenter = Presenter::new(window_id);
+                let mut updated = EntityIdSet::default();
+                updated.insert(app.root_view_id(window_id).unwrap());
+                let invalidation = WindowInvalidation { updated, ..Default::default() };
+                app.update(move |ctx| {
+                    presenter.invalidate(invalidation.clone(), ctx);
+                    let before = presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
+                    assert!(
+                        before.painted_texts().any(|t| t.text == badge),
+                        "{mode:?} 배지가 처음부터 안 그려졌다 — 단언이 공허해진다"
+                    );
+                    // ⚠ 창 무효화(`has_window_invalidations`)로는 못 잰다 — 창을 띄우는 순간 이미 걸려
+                    //   있고 헤드리스에는 비우는 공개 길이 없다(그래서 늘 참 = 공허). `notify` 를 부른
+                    //   자리의 계수로 잰다.
+                    let invalidated = handle.update(ctx, |v, vc| {
+                        let before = v.notified_for_test;
+                        v.handle_action(&ViewAction::RawKey(stray.0, stray.1), vc);
+                        v.notified_for_test > before
+                    });
+                    presenter.invalidate(invalidation, ctx);
+                    let after = presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
+                    let painted: Vec<String> = after.painted_texts().map(|t| t.text.clone()).collect();
+                    (invalidated, painted)
+                })
+            });
+            assert!(
+                invalidated,
+                "{mode:?} 에서 {stray:?} 로 모드가 풀렸는데 뷰가 다시 그리기를 안 청했다 — 배지가 다음 이벤트까지 남는다"
+            );
+            assert!(
+                !painted.iter().any(|t| t == badge),
+                "{mode:?} 에서 {stray:?} 뒤 프레임에 배지가 남았다: {painted:?}"
+            );
+        }
+    }
+}
+
 /// ⛔ **지금 배지 넷은 전부 «버튼»이다 — 토글이 하나도 없다**(pytmux-377).
 ///
 /// 종전에는 `⇕`(터치 스크롤)가 유일한 토글이었고, 그 옆에 *"켜졌으면 배지가 그렇게
@@ -2000,6 +2099,63 @@ fn switch_hold_without_evidence_releases_at_120_ms_of_quiet() {
         assert!(!view.tick_switch_hold(at(124)));
         assert!(view.tick_switch_hold(at(125)));
     }
+}
+
+fn switch_hold_status_idle(wid: i64, id: u64, nudged: &[i64], idle: &[i64]) -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "status", "windows": [{"index": 0, "wid": wid, "name": "tab", "active": true}],
+        "switch_redraw": {"id": id, "wid": wid, "nudged": nudged, "idle": idle}
+    }))
+    .unwrap()
+}
+
+/// pytmux-939: 셸 프롬프트만 든 탭 — 서버가 아무 패널도 안 흔들었다고 `idle` 로 밝히면
+/// 전환 full + status 가 온 그 펌프에서 바로 보인다(종전: 넛지 뒤 출력이 없어 120ms 폴백).
+#[test]
+fn switch_hold_releases_at_once_when_the_server_nudged_nothing() {
+    let mut view = held_tab_switch(&[7, 8]);
+    let start = Instant::now();
+    let at = |ms| start + std::time::Duration::from_millis(ms);
+    assert!(!view.tick_switch_hold(at(0)), "표식이 오기 전에 놓았다");
+    view.state.apply(switch_hold_status_idle(2, 11, &[], &[7, 8]));
+    assert!(view.tick_switch_hold(at(1)), "기다릴 다시 그리기가 없는데 붙잡았다");
+    assert_eq!(view.state.compose_pane(7).as_ref().map(|rows| rows[0].trim()), Some("stale"));
+    assert!(view.state.compose_pane(1).is_none(), "옛 탭이 남았다");
+    assert!(!view.tick_switch_hold(at(2)), "새 탭을 두 번 표시했다");
+}
+
+/// 대조군(pytmux-939) — 셸 패널이 섞인 탭은 흔든 앱 패널의 증거 + 40ms 를 그대로 기다리고,
+/// `idle` 칸이 없는 옛 서버의 `nudged: []` 는 120ms 폴백 그대로다.
+#[test]
+fn switch_hold_with_an_idle_pane_still_waits_for_the_nudged_one() {
+    let mut view = held_tab_switch(&[7, 8]);
+    view.state.apply(switch_hold_status_idle(2, 11, &[7], &[8]));
+    let start = Instant::now();
+    let at = |ms| start + std::time::Duration::from_millis(ms);
+    assert!(!view.tick_switch_hold(at(0)));
+    assert!(!view.tick_switch_hold(at(110)), "앱 패널의 증거 없이 놓았다");
+    assert!(!view.state.apply(switch_hold_screen(7, "redrawn", Some(11))));
+    assert!(!view.tick_switch_hold(at(115)), "증거가 오자마자 놓았다(40ms 정숙)");
+    assert!(!view.tick_switch_hold(at(154)));
+    assert!(view.tick_switch_hold(at(155)));
+    assert_eq!(view.state.compose_pane(7).as_ref().map(|rows| rows[0].trim()), Some("redrawn"));
+}
+
+/// pytmux-939: 앞 전환의 «기다릴 것 없음» 이 남은 채 다음 탭의 배치가 같은 펌프에 오면, 그
+/// 배치만 든 채로 놓지 않는다 — 다음 탭의 표식(또는 폴백)을 기다린다.
+#[test]
+fn switch_hold_does_not_release_a_later_switch_on_an_earlier_idle_marker() {
+    let mut view = held_tab_switch(&[7]);
+    view.state.apply(switch_hold_status_idle(2, 11, &[], &[7]));
+    assert!(!view.state.apply(switch_hold_layout(&[9])));
+    let start = Instant::now();
+    let at = |ms| start + std::time::Duration::from_millis(ms);
+    assert!(!view.tick_switch_hold(at(0)), "다음 탭의 배치만 든 채로 놓았다");
+    assert!(!view.state.apply(switch_hold_screen(9, "nine", None)));
+    assert!(!view.tick_switch_hold(at(5)));
+    view.state.apply(switch_hold_status_idle(3, 12, &[], &[9]));
+    assert!(view.tick_switch_hold(at(6)));
+    assert_eq!(view.state.compose_pane(9).as_ref().map(|rows| rows[0].trim()), Some("nine"));
 }
 
 #[test]

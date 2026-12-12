@@ -643,9 +643,8 @@ class ServerClaudeMixin:
     # cmd.exe)이고 foreground_command 가 `.exe` 를 떼 "cmd"/"powershell" 를 준다.
     # "cmd" 누락 시 Claude 종료 후 fg=cmd 를 셸로 못 알아봐 세션종료 토큰요약이 영영
     # 안 떴다(Windows 실박스 보고 2026-07-08).
-    _SHELL_FG = frozenset({"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh",
-                           "csh", "ash", "pwsh", "nu", "nushell", "xonsh",
-                           "elvish", "oil", "osh", "powershell", "cmd"})
+    # 이름 표는 `proc.SHELL_FG_NAMES` 한 벌이다(탭 전환 넛지 건너뛰기와 같이 쓴다 · pytmux-939).
+    _SHELL_FG = proc.SHELL_FG_NAMES
 
     def _claude_really_exited(self, pane: Pane) -> bool:
         """패널이 정말로 Claude→셸 로 복귀했는지 포그라운드 프로세스로 교차검증한다.
