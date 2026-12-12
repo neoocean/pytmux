@@ -149,7 +149,7 @@ out = {"source": conpty.CONPTY_DLL_SOURCE, "fwd": pty.forwards_queries,
        "done": m.group(3) if m else None,
        "child_in": m.group(4).encode("latin-1").decode("unicode_escape") if m else None,
        "sent": [s.decode("latin-1") for s in sent], "injected": injected,
-       "text": text, "raw_head": repr(raw[:80])}
+       "text": text, "raw_head": repr(raw[:80]), "n_6n": raw.count(b"\x1b[6n")}
 pty.write = _write
 pty.terminate()
 pty.close()
@@ -201,7 +201,18 @@ def _check_bundled(r, where):
     assert r["child_in"] == want, (
         "%s: 자식이 받은 답이 %r 다(기대 %r) — ESC[?6c 가 둘이면 시작 핸드셰이크에 두 번 답한 것 · "
         "비었으면 질의에 안 답한 것 · CPR 이 다르면 커서가 어긋났다" % (where, r["child_in"], want))
-    assert r["sent"] == ["\x1b[?6c", "\x1b[%sR" % r["exp"], "\x1b[0n"], (where, r["sent"])
+    # 우리가 쓴 것: 끝은 자식 질의 셋의 답 한 벌이다. 그 앞에 올 수 있는 것은 **호스트 제 것** CPR
+    # 답뿐이다 — 번들 1.24 의 새 판(pywinpty 3.1.2 · 2026-12-12 CI 실측)은 자식이 콘솔 버퍼를 읽으면
+    # 제 커서를 맞추려고 `ESC[6n` 을 스스로 보내고 그 답을 **자기가 먹는다**(자식에게 안 간다 — 위
+    # child_in 단언이 잰다). 그 답을 막으면 호스트가 기다린다. 그래서 CPR 답의 수는 스트림에 나온
+    # `ESC[6n` 의 수와 같아야 하고, DA1·DSR 답은 정확히 한 번이다(핸드셰이크 이중 답 변이가 여기서 운다).
+    tail = ["\x1b[?6c", "\x1b[%sR" % r["exp"], "\x1b[0n"]
+    sent = r["sent"]
+    assert sent[-3:] == tail, (where, sent)
+    assert all(re.fullmatch(r"\x1b\[\d+;\d+R", s) for s in sent[:-3]), (where, "호스트 CPR 밖의 것", sent)
+    assert sent.count("\x1b[?6c") == 1 and sent.count("\x1b[0n") == 1, (where, sent)
+    n_cpr = sum(1 for s in sent if s.endswith("R"))
+    assert n_cpr == r["n_6n"], (where, "CPR 답 %d · 스트림의 ESC[6n %d" % (n_cpr, r["n_6n"]), sent)
     assert r["done"] not in (None, "-") and float(r["done"]) < 0.5, (
         "%s: 세 답이 다 오는 데 %s초 — 시한 안에 와야 한다" % (where, r["done"]))
     assert "^[" not in r["text"], (where, "패널에 캐럿 표기가 보인다", r["text"][-600:])

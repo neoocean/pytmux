@@ -16547,7 +16547,15 @@ fn a_panel_without_tabs_still_follows_its_row_count() {
 // thumb_rows}`)이고 여기서는 **큐에 무엇이 실리나**를 잰다(마우스 경로 오라클).
 
 /// `scrolled_view` 와 같되 **나간 것**(`sent`)도 돌려준다.
-fn scrolled_view_with_sent(top: usize, scroll: usize) -> (SessionView, Sent) {
+///
+/// ⛔ 보내는 쪽(`tx`)도 돌려준다 — 호출자는 `_tx` 로 **쥐고 있어야** 한다(`_` 는 곧장 버린다).
+/// 버리면 다음 퍼올리기가 채널 끊김을 읽어 «읽기 스레드가 끝났습니다» → `Ended` → 연결 안 됨 판이
+/// 서서 마우스를 다 먹는다. 그 판이 서는 시점이 수명주기 시계에 달려 있어 Linux CI 에서만
+/// 띄엄띄엄 떨어졌다(`grabbing_the_thumb…` 의 놓기가 false · 2026-12-12).
+fn scrolled_view_with_sent(
+    top: usize,
+    scroll: usize,
+) -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
     let (link, tx, sent) = ServerLink::detached("/tmp/test.sock");
     let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
     let layout: ServerMessage = serde_json::from_value(serde_json::json!({
@@ -16564,7 +16572,7 @@ fn scrolled_view_with_sent(top: usize, scroll: usize) -> (SessionView, Sent) {
     .unwrap();
     tx.send(LinkEvent::Message(Box::new(screen))).unwrap();
     view.pump_headless();
-    (view, sent)
+    (view, tx, sent)
 }
 
 fn scroll_deltas(sent: &Sent) -> Vec<(Option<i64>, Option<i32>)> {
@@ -16581,7 +16589,7 @@ fn scroll_deltas(sent: &Sent) -> Vec<(Option<i64>, Option<i32>)> {
 #[test]
 fn grabbing_the_thumb_then_dragging_sends_a_proportional_scroll() {
     // 트랙 8칸 · top 100 · scroll 50. 썸의 칸은 core 가 정한다 — 그리는 자와 같은 자.
-    let (mut view, sent) = scrolled_view_with_sent(100, 50);
+    let (mut view, _tx, sent) = scrolled_view_with_sent(100, 50);
     let (a, _b) = base::scrollbar::thumb_rows(8, 100, 50).expect("막대가 있어야 한다");
     let col = 79u16; // `box` [0,0,80,10] 의 끝 열
     let y = 1 + a as u16;
@@ -16644,7 +16652,7 @@ fn a_press_on_a_divider_that_is_also_a_scroll_track_drags_the_divider() {
 
 #[test]
 fn clicking_the_track_jumps_there_and_a_bare_border_column_is_still_a_border() {
-    let (mut view, sent) = scrolled_view_with_sent(100, 50);
+    let (mut view, _tx, sent) = scrolled_view_with_sent(100, 50);
     let (a, b) = base::scrollbar::thumb_rows(8, 100, 50).unwrap();
     // 썸 밖의 트랙 칸 하나 — 맨 위가 썸이면 맨 아래를, 아니면 맨 위를 누른다.
     let rel = if a == 0 { 7 } else { 0 };
@@ -16655,7 +16663,7 @@ fn clicking_the_track_jumps_there_and_a_bare_border_column_is_still_a_border() {
     let want = base::scrollbar::jump_delta(8, 100, 50, (rel as f64 + 0.5) / 8.);
     assert_eq!(scroll_deltas(&sent), vec![(Some(1), Some(want as i32))]);
     // 막대가 **없는** 패널(라이브)의 같은 열은 종전대로 테두리다 — 누름이 선택 경로로 간다.
-    let (mut live, sent) = scrolled_view_with_sent(0, 0);
+    let (mut live, _tx, sent) = scrolled_view_with_sent(0, 0);
     live.handle_mouse_down((79, 3), false);
     live.pump_headless();
     assert!(live.sb_drag.is_none());

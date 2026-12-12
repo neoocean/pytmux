@@ -145,7 +145,10 @@ with open(opts_path, "w", encoding="utf-8") as f:
 
 async def main():
     srv = pytmux.Server(ep)          # 옛 «캡처 켬» 으로 기동 — listen 은 안 한다(엔드포인트 파일 0)
-    out = {"attrs": sorted(a for a in ("capture", "capture_dir", "set_capture", "_capfiles")
+    # start() 를 안 거치므로 루프를 손으로 묶는다 — POSIX 리더는 loop.add_reader 로 선다
+    # (Windows ConPTY 리더는 스레드라 None 이어도 지나가서 Linux CI 에서만 울었다).
+    srv.loop = asyncio.get_running_loop()
+    out ={"attrs": sorted(a for a in ("capture", "capture_dir", "set_capture", "_capfiles")
                            if hasattr(srv, a))}
     sess = srv.ensure_default_session(80, 24)
     srv.rename_session(sess, mark)
