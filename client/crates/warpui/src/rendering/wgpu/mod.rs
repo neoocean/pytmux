@@ -144,8 +144,44 @@ fn get_wgpu_instance() -> Arc<wgpu::Instance> {
 }
 
 /// Returns the set of wgpu backends that we can select from.
+///
+/// pytmux 수정(pytmux-665 · `client/PROVENANCE.md` §1): 인스턴스를 짓는 자리와 어댑터를
+/// 훑는 자리가 **전부 이 함수 하나**를 탄다(종전에는 `is_low_power_gpu_available` 만
+/// `Backends::all()` 을 따로 박고 있었다).
 fn wgpu_backend_options() -> wgpu::Backends {
-    wgpu::Backends::from_env().unwrap_or(wgpu::Backends::all())
+    select_backends(wgpu::Backends::from_env(), cfg!(windows))
+}
+
+/// `WGPU_BACKEND` 가 섰으면 **그 값을 그대로** 쓰고(사용자가 고른 것 — GL 을 골랐으면
+/// GL 이다), 없으면 플랫폼 기본값을 쓴다. 플랫폼을 인자로 받는 순수 함수라 시험이
+/// 한 상자에서 양쪽 플랫폼을 다 잰다.
+fn select_backends(env_override: Option<wgpu::Backends>, windows: bool) -> wgpu::Backends {
+    env_override.unwrap_or_else(|| default_backends(windows))
+}
+
+/// 플랫폼 기본 백엔드 집합. Windows 만 GL 을 뺀다 — 다른 플랫폼은 상류 그대로 `all()`.
+///
+/// ☠ 왜(pytmux-665 · GUI 가 입력 언어 전환 요청에 영구히 멈춤): 인스턴스를 GL 포함으로
+/// 지으면 wgpu-hal 의 WGL 백엔드가 «wgpu-hal WGL Instance Thread» 를 띄우고, 그 스레드는
+/// 숨은 최상위 창을 만든 채 메시지를 **퍼내지 않고** `drop_rx.recv()` 로 잠든다
+/// (wgpu-hal-30.0.0 `src/gles/wgl.rs:437`). UI 스레드의
+/// `DefWindowProcW(WM_INPUTLANGCHANGEREQUEST)` 는 같은 프로세스의 GUI 스레드 창들에 새
+/// 자판을 **동기로** 알리는데, 그 창에서 영원히 막힌다 — 창이 «응답 없음» 이 되고 다시
+/// 돌아오지 않는다. 실측: 고치기 전 멈춤 2/2 · `WGPU_BACKEND=dx12` 멀쩡 2/2 · 이 수정 뒤
+/// 전환 요청 5회 모두 멀쩡(그 스레드가 아예 안 선다).
+///
+/// 비용: DX12 도 Vulkan 도 없는 상자에서 GL 폴백을 잃는다. 다만 Windows 10+ 의 DX12 는
+/// 하드웨어 어댑터가 없어도 WARP(«Microsoft Basic Render Driver» · 소프트웨어 래스터라이저
+/// · `DeviceType::Cpu`)를 어댑터로 내놓는다(wgpu-hal `auxil/dxgi/factory.rs` 가 소프트웨어
+/// 플래그가 선 WARP 는 남긴다) — 그래서 GL 이 유일한 길인 상자는 사실상 없다.
+/// 그래도 GL 이 필요하면 `WGPU_BACKEND=gl`(또는 `dx12,gl`)로 되살린다 — 그때는 위 멈춤도
+/// 함께 돌아온다.
+fn default_backends(windows: bool) -> wgpu::Backends {
+    if windows {
+        wgpu::Backends::all() - wgpu::Backends::GL
+    } else {
+        wgpu::Backends::all()
+    }
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -195,7 +231,7 @@ pub async fn print_wgpu_adapters(
 #[cfg(not(target_family = "wasm"))]
 pub async fn is_low_power_gpu_available() -> bool {
     get_wgpu_instance()
-        .enumerate_adapters(::wgpu::Backends::all())
+        .enumerate_adapters(wgpu_backend_options())
         .await
         .iter()
         .any(|adapter| adapter.get_info().device_type == ::wgpu::DeviceType::IntegratedGpu)
@@ -248,3 +284,7 @@ pub(crate) fn to_wgpu_backend(backend: GraphicsBackend) -> wgpu::Backend {
         GraphicsBackend::BrowserWebGpu => wgpu::Backend::BrowserWebGpu,
     }
 }
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;
