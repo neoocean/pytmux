@@ -224,3 +224,122 @@ async def test_screen_input_map_hidden_cursor_and_reverse_fallback():
     mixin = servermixin.ServerClaudeMixin
     assert mixin._claude_composer_map(None, types.SimpleNamespace(screen=scr)).text == "abc"
     assert mixin._claude_composer_map(None, types.SimpleNamespace(screen=None)) is None
+
+
+# ── Claude 가 스스로 접은 행(pytmux-942) ─────────────────────────────────────────────
+# Claude Code 는 긴 프롬프트 줄을 단말 자동 줄바꿈 없이 **스스로** 접어 그린다(단말 wrap 표식이 없다).
+# 접는 폭 = 패널 폭 − 글 시작 열 − 2(번들 판독 · `claude_fold_width`) · `wrap-ansi` 의 `trim:false` 라
+# 접힌 자리의 공백은 윗행 끝에 남는다. 판정 = `fold_join`: 「윗행 + 공백 + 아랫행 첫 낱말」 이 폭 안에
+# 들었다면 진짜 줄바꿈(확실) · 넘으면 접힘.
+# 변이(이 절이 떨어져야 하는 것): `claude_input_map` 의 접힘 판정 호출을 빼면(늘 "\n") 실측 표본이 운다 ·
+# 판정의 「폭 안에 들면 줄바꿈」 을 빼면 진짜 줄바꿈 대조군이 운다.
+LOREM = ("Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor "
+         "incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam")
+
+#: 실측(pytmux-861 코멘트 251401 원자료 · v2.1.337 · fullscreen · 108열 패널) — 캡처 그대로(끝 공백은 잘렸다).
+MEASURED_FOLD = [
+    "",
+    "─" * 108,
+    "❯\xa0Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor "
+    "incididunt ut labore et",
+    "  dolore magna aliqua Ut enim ad minim veniam",
+    "─" * 108,
+    "  ⏵⏵ auto mode on (shift+tab to cycle)",
+]
+
+
+async def test_942_measured_claude_fold_reads_as_a_space():
+    """실측 표본 — 윗행 100자에서 접힌 글이 원 버퍼와 바이트로 같다(가짜 `\\n` 없음). 접힌 공백은 윗행 끝
+    다음 칸(102열 · 폭 1)의 묶음이다 — 실측으로 그 칸에 커서가 섰다(Ctrl+U 뒤 103열)."""
+    assert len(MEASURED_FOLD[2]) == 102
+    for rows in (MEASURED_FOLD, _cell_rows(_draw(MEASURED_FOLD))):
+        m = claude_input_map(rows, (), (2 + 43, 3))
+        assert m.text == LOREM, repr(m.text)
+        assert m.folds == ((100, " ", 2),), m.folds
+        assert m.cells[100] == (2, 102, 1), m.cells[100]
+        assert m.cursor == len(LOREM) and not m.lossy
+    # 껍질(작성창 시드 · /rename 게이트)도 같은 글이다.
+    assert claude_input_box(MEASURED_FOLD, (), 3) == LOREM
+
+
+async def test_942_real_newline_controls():
+    """대조군 — 진짜 줄바꿈은 그대로다: ⑴ 짧은 줄 뒤(아랫행 첫 낱말이 윗행에 들어갈 자리가 있었다) ·
+    ⑵ 빈 줄 · ⑶ 폭을 모르는 블록(경계 없는 busy · 문자열 행)."""
+    rule = "─" * 108
+    for text in ("short line\nsecond line", "a\n\nb", LOREM[:80] + "\n" + "word"):
+        rows = ["", rule] + [("❯\xa0" if i == 0 else "  ") + ln
+                             for i, ln in enumerate(text.split("\n"))] + [rule]
+        m = claude_input_map(rows)
+        assert m.text == text and m.folds == (), (text, m.text, m.folds)
+    # ⑶ 경계 없는 블록(문자열 행) — 폭을 모르니 접힘을 안 본다(종전 그대로).
+    block = ["⏺ 일하는 중", "❯\xa0" + LOREM[:100], "  " + LOREM[101:], "", "  esc to interrupt"]
+    m = claude_input_map(block, (), (3, 2))
+    assert m.text == LOREM[:100] + "\n" + LOREM[101:] and m.folds == (), m
+
+
+async def test_942_fold_join_table():
+    """판정 표 — `fold_join(윗행 폭, 윗행 끝 묶음 폭, 윗행 끝 낱말 폭, 아랫행 첫 낱말 폭, 아랫행 첫 묶음 폭, W)`."""
+    from pytmuxlib.claude.claude import claude_fold_width, fold_join
+    W = 104
+    assert claude_fold_width(108, 2) == W and claude_fold_width(20, 2) == 0
+    assert fold_join(100, 1, 2, 6, 1, W) == " "          # 실측 — dolore(6) 가 못 들어갔다
+    assert fold_join(97, 1, 2, 6, 1, W) is None           # 들어갈 자리가 있었다 = 진짜 줄바꿈
+    assert fold_join(104, 1, 104, 5, 1, W) == ""          # 꽉 찬 행(긴 낱말을 칸으로 잘랐다)
+    assert fold_join(104, 1, 3, 0, 1, W) == ""            # 꽉 찬 행 뒤 공백이 아랫행 머리로 갔다
+    assert fold_join(103, 2, 103, 2, 2, W) == ""          # 넓은 글자 낱말 — 한 칸이 남았다
+    assert fold_join(103, 2, 4, 2, 2, W) == " "           # 넓은 글자지만 낱말 접힘
+    assert fold_join(100, 1, 2, 6, 0, W) is None          # 아랫행이 비었다
+    assert fold_join(100, 1, 2, 6, 1, 0) is None          # 폭을 모른다
+
+
+async def test_942_fake_claude_word_wrap_round_trips():
+    """성질 — 대역(`FakePrompt(width=…)` · wrap-ansi trim:false 꼴)이 접은 화면을 긁으면 **줄바꿈 없는** 글은
+    언제나 원 버퍼 그대로다(낱말 접힘 · 긴 낱말 자름 · 꽉 찬 행 뒤 공백 · 넓은 글자). 셀 지도도 격자와 맞는다."""
+    import random
+    from _fake_prompt import FakePrompt
+    from pytmuxlib.claude.claude import fold_rows_text
+    rnd = random.Random(942)
+    vocab = ["a", "to", "the", "fold", "Lorem", "ipsum", "consectetur", "가나", "한국어로", "x" * 70,
+             "y" * 130, "접힘을", "z" * 34]
+    n = 0
+    for width in (40, 60, 108):
+        for _ in range(60):
+            words = [rnd.choice(vocab) for _ in range(rnd.randint(1, 40))]
+            text = " ".join(words)       # ⚠ 낱말 사이 공백 둘 이상이 접힌 자리는 못 잰다(머리말 · 보고)
+            fp = FakePrompt(text, rnd.randint(0, len(text)), width=width)
+            rows = fp.rows()
+            m = claude_input_map(rows, (), fp.cursor_xy())
+            assert m.text == text, (width, text, m.text)
+            assert m.cursor == fp.cur, (width, text, m.cursor, fp.cur)
+            assert len(m.cells) == len(m.clusters)
+            # 행 수만큼 줄이 있는 글(통째 대체가 End·Ctrl+U 를 세는 글)은 화면 행과 같다.
+            assert fold_rows_text(m).count("\n") + 1 == len(rows) - 5, (width, text)
+            n += 1
+    assert n == 180
+
+
+async def test_942_space_moved_to_next_row_and_wide_hard_break():
+    """꽉 찬 행 뒤의 공백은 아랫행 머리로 간다(`trim:false`) — 그 공백은 글이고 이음은 빈 이음이다.
+    넓은 글자 낱말을 자르다 한 칸이 남은 행도 빈 이음이다."""
+    from _fake_prompt import FakePrompt
+    W = 36                                            # 폭 40 패널
+    t1 = "x" * W + " tail"
+    fp = FakePrompt(t1, width=40)
+    assert fp.rows()[3:5] == ["❯\xa0" + "x" * W, "   tail"], fp.rows()
+    m = claude_input_map(fp.rows(), (), fp.cursor_xy())
+    assert m.text == t1 and m.folds == ((W, "", 3),), m.folds
+    t2 = "가" * 40
+    fp = FakePrompt(t2, width=40)
+    m = claude_input_map(fp.rows(), (), fp.cursor_xy())
+    assert m.text == t2 and [s for _i, s, _r in m.folds] == ["", ""], m.folds
+
+
+async def test_942_client_clear_text_counts_rows():
+    """정본 클라 입구 — `client_prompt_text(rows=True)` 는 접힌 행마다 줄을 나눈 글(통째 대체가 End·Ctrl+U 를
+    화면 행 수로 세게) · 기본은 원 버퍼 글(작성창 시드)."""
+    from pytmuxlib.claude import client_prompt_text
+    content = [[(ln, {})] for ln in MEASURED_FOLD]
+    app = types.SimpleNamespace(pane_claude={7: {"claude": "idle"}},
+                                pane_content={7: (content, (45, 3))}, pane_wrap={7: set()})
+    assert client_prompt_text(app, 7) == LOREM
+    assert client_prompt_text(app, 7, rows=True) == LOREM[:100] + "\n" + LOREM[101:]

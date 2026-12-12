@@ -11,13 +11,14 @@
 """
 import asyncio
 import base64
+import time
 
 import harness  # noqa: F401 (경로 설정)
 from _fake_prompt import PASTE_CLOSE, PASTE_OPEN, TOP, FakePrompt
 
 from pytmuxlib.claude import promptedit as pe
 from pytmuxlib.claude import promptsel as ps
-from pytmuxlib.claude.claude import claude_input_map
+from pytmuxlib.claude.claude import claude_input_map, fold_rows_text
 
 ROW = TOP + 1
 COL = 2
@@ -158,7 +159,11 @@ def test_whole_replace_when_the_chunk_paste_is_lost():
     assert got["done"][:2] == (("bulk", "chunk", "whole"), True), got["done"]
     assert got["text"] == "hello " and got["cur"] == 6
     from pytmuxlib import promptreplace as pr
-    assert pr.clear_bytes("hello") in got["bytes"], "통째 대체는 promptreplace.clear_bytes 를 쓴다"
+    # 통째 대체는 promptreplace 의 비우기를 **단계로** 쓴다(pytmux-861 결함 A) — 커서가 이미 버퍼 끝이라
+    # End 단계는 건너뛴다(보내면 무반응 단계로 SETTLE_MAX 를 통째 기다린다).
+    # Ctrl+U 단계가 칸을 비웠으니 남은 DEL 단계는 건너뛰고 곧바로 붙인다.
+    _end, kills, _dels = pr.clear_stages("hello")
+    assert got["bytes"].split(_paste(" "))[-1] == kills + _paste("hello "), got["bytes"]
 
 
 def test_draft_when_whole_replace_fails_too():
@@ -251,6 +256,173 @@ def test_op_for_table():
     assert pe.op_for("ctrl+z", "\x1a", False, False) is None
     from pytmuxlib.servercmd import _CMD_TABLE
     assert pe.ACTION in _CMD_TABLE
+
+
+# ── pytmux-861 실 Claude 매트릭스(코멘트 251401)가 드러낸 결함 ─────────────────────────
+# 가짜 자식의 꼴 = `_fake_prompt` 모듈 문서(burst · hint · bottom · footer).
+BURST = (64, 3)          # 실측: 62 바이트까지 정상 · 66 바이트부터 앞 3글자가 남는다
+
+
+def _undo_on_bursty(whole_next=None):
+    """결함 A — 되돌리기(통째 대체)를 «한 덩어리가 넘치면 앞 3글자를 남기는» 자식에 한다."""
+    from harness import patched
+    fp = FakePrompt("fix teh bug in parser", burst=BURST)
+    if whole_next is None:
+        return fp, _edit(fp, [], "undo", undo="fix the bug in parser", sel=ps.Sel())
+    with patched(pe, _whole_next=whole_next):
+        return fp, _edit(fp, [], "undo", undo="fix the bug in parser", sel=ps.Sel())
+
+
+def _whole_at_once(ed, im, now, obs):
+    """변이 — 종전처럼 비우기 단계를 다 잇고 붙여넣기까지 **한 걸음에** 보낸다."""
+    from dataclasses import replace
+    acts = [("send", b"".join(ed.stages))] + ([("paste", ed.expected)] if ed.expected else [])
+    return replace(ed, stages=(), pasted=True, wait=(now, obs), seen=None), acts
+
+
+def test_861a_whole_replace_clears_in_settled_stages():
+    """A(S2) — 실 Claude 는 비우기 + 붙여넣기를 한 쓰기로 받으면 66 바이트부터 앞 3글자를 남겼다
+    (`fixfix teh bug in parser`). 단계마다 정착을 기다리면 깨끗하다 — 넘친 덩어리가 하나도 없다."""
+    from pytmuxlib import promptreplace as pr
+    fp, got = _undo_on_bursty()
+    assert fp.text() == "fix the bug in parser", fp.text()
+    assert got["done"] == (("undo",), False, False), got["done"]
+    assert not [b for b in fp.bursts if b[1]], f"넘친 덩어리가 있다: {fp.bursts}"
+    # 호출부 — promptreplace.clear_stages 의 단계가 따로 갔다: End 는 버퍼 끝이라 건너뛰고 · Ctrl+U 단계가
+    # 칸을 비웠으니 DEL 단계도 건너뛰고 · 붙여넣기는 그다음 덩어리다.
+    _end, kills, _dels = pr.clear_stages("fix teh bug in parser")
+    assert fp.bursts == [(len(kills), False), (len(_paste("fix the bug in parser")), False)], fp.bursts
+
+
+def test_861a_mutation_sending_at_once_leaves_three_chars():
+    """변이 — 단계로 나누지 않으면(종전) 같은 자식에서 실측의 그 꼴이 그대로 난다."""
+    fp, got = _undo_on_bursty(_whole_at_once)
+    assert fp.text().startswith("fixfix"), fp.text()
+    assert got["done"][1], "어긋났는데 성공으로 셌다"
+
+
+def test_861a_compose_apply_clears_in_settled_stages():
+    """A — 작성창 적용(`clientcmd._prompt_replace`)도 같은 단계 비우기다. 앱 없이 확인 틱을 직접 민다."""
+    from pytmuxlib import promptreplace as pr
+    fp, app = _compose_rig("fix teh bug in parser", burst=BURST)
+    got = _apply(app, "fix the bug in parser")
+    assert app.first == [pr.clear_stages("fix teh bug in parser")[0]], "첫 단계만 곧바로"
+    assert got == pr.OK and fp.text() == "fix the bug in parser", (got, fp.text(), fp.bursts)
+    assert not [b for b in fp.bursts if b[1]], fp.bursts
+    stages = pr.clear_stages("fix teh bug in parser")
+    assert app.sent_in == stages[:len(app.sent_in)] and len(app.sent_in) > 1, app.sent_in
+    # 변이 — 남은 단계를 붙여넣기와 함께 한꺼번에(종전) 보내면 실측의 그 꼴이 난다.
+    fp, app = _compose_rig("fix teh bug in parser", burst=BURST)
+    app._prompt_stage_send = lambda v, now, scraped: (app._prompt_stage_flush(), True)[1]
+    got = _apply(app, "fix the bug in parser")
+    assert fp.text().startswith("fixfix") and got == "mismatch", (got, fp.text())
+
+
+class _ComposeApp:
+    """`_prompt_replace`·`_prompt_verify_tick` 만 쓰는 맨 앱 — 화면은 가짜 자식에서 긁는다."""
+
+    def __init__(self, fp):
+        self.fp, self.sent_in, self.msgs = fp, [], []
+        self._prompt_buf = {}
+        self._prompt_verify = None
+
+    def send_input(self, data):
+        self.sent_in.append(data)
+        self.fp.feed(data)
+
+    def send_cmd(self, action, **kw):
+        if action == "paste":
+            self.fp.feed(PASTE_OPEN + kw["text"].encode() + PASTE_CLOSE)
+
+    def display_message(self, text, *a, **kw):
+        self.msgs.append(text)
+
+    def set_timer(self, *_a, **_k):
+        raise RuntimeError("단위 시험 — 확인은 시험이 직접 민다")
+
+
+def _compose_rig(text, **fake):
+    """정본 `clientcmd._CommandMixin` 의 대체·확인 메서드를 그대로 쓰는 맨 앱 + 가짜 자식."""
+    from pytmuxlib import clientcmd
+    cls = type("ComposeApp", (_ComposeApp, clientcmd._CommandMixin), {})
+    fp = FakePrompt(text, **fake)
+    app = cls(fp)
+
+    def prompt_text(_app, _pane, rows=False):
+        im = claude_input_map(fp.rows(), (), fp.cursor_xy())
+        if im is None:
+            return None
+        return fold_rows_text(im) if rows else im.text     # rows = 통째 대체의 횟수 셈(pytmux-942)
+    app._prompt_text = prompt_text
+    return fp, app
+
+
+def _apply(app, new, ticks=120):
+    """`_prompt_replace(new)` 후 확인 틱을 0.1초 간격(정본 VERIFY_INTERVAL)으로 민다 → 마지막 판정.
+    `app.first` = 대체를 연 순간 보낸 바이트(첫 단계)."""
+    import time as _t
+    from harness import patched
+    from pytmuxlib import clientfeatures
+    got = None
+    with patched(clientfeatures, prompt_text=app._prompt_text):
+        app._prompt_replace(1, new)
+        app.first = list(app.sent_in)
+        t0 = _t.monotonic()
+        for i in range(1, ticks):
+            got = app._prompt_verify_tick(now=t0 + 0.1 * i)
+            if app._prompt_verify is None:
+                break
+    return got
+
+
+def test_861b_emptying_with_the_hint_is_a_success():
+    """B(S3) — 다 지운 칸에 Claude 가 `Try "…"` 안내 글자를 그린다. 첫 검증이 그것을 «빈 칸» 으로 봐야
+    한다 — 종전엔 글로 읽어 통째 대체로 넘어가고 실패 1회로 셌다(맞게 지웠는데도)."""
+    fp = FakePrompt("first\nsecond", hint=True)
+    got = _edit(fp, ["select_all"], "delete")
+    assert fp.text() == "" and got["done"] == (("bulk",), False, False), got["done"]
+    # 변이 — 안내 글자 예외를 빼면 첫 검증이 운다(복구 사다리로 간다).
+    from harness import patched
+    fp = FakePrompt("first\nsecond", hint=True)
+    with patched(pe, _cleared=lambda im: (im.text or "") == ""):
+        got = _edit(fp, ["select_all"], "delete")
+    assert got["done"][1] or len(got["done"][0]) > 1, got["done"]
+
+
+def test_861b_compose_apply_emptied_with_the_hint_verifies_ok():
+    from pytmuxlib import promptreplace as pr
+    fp, app = _compose_rig("한글넷", hint=True)
+    assert _apply(app, "") == pr.OK and fp.text() == "" and app.msgs == [], (fp.rows(), app.msgs)
+
+
+def test_861c_fullscreen_box_moving_down_still_verifies_at_L():
+    """C(S3, FS) — 입력박스가 화면 아래에 붙어 있어 줄이 줄면 박스가 내려온다. L 의 셀을 박스와 함께
+    옮겨야 한다 — 종전엔 셀 비교가 거짓이라 정확히 지운 여러 줄 삭제가 복구로 갔다."""
+    fp = FakePrompt("keep\nsecond\nthird", bottom=20)
+    got = _edit(fp, ["up", "up"], "delete")
+    assert fp.text() == "keep" and got["done"] == (("bulk",), False, False), (fp.text(), got["done"])
+    from harness import patched
+    fp = FakePrompt("keep\nsecond\nthird", bottom=20)
+    with patched(pe, _lcell_now=lambda ed, im: ed.lcell):
+        got = _edit(fp, ["up", "up"], "delete")
+    assert got["done"] != (("bulk",), False, False), "변이(박스 이동 무시)가 안 울었다"
+
+
+def test_861f_rearm_on_new_session_and_after_cooldown():
+    """F(S3) — 자가 차단은 회로 차단기다: 세션이 바뀌면 곧바로 · 같은 세션이면 쉬는 시간 뒤 반쯤(한 번 더
+    어긋나면 곧바로 다시 끈다)."""
+    from types import SimpleNamespace
+    p = SimpleNamespace(_psel_off=True, _psel_off_at=(7, 100.0), _claude_session_id=7,
+                        _pedit_fails=2, _psel_noticed={"off"})
+    assert not pe.rearm_if_due(p, 100.0 + pe.OFF_COOLDOWN - 1) and p._psel_off
+    assert pe.rearm_if_due(p, 100.0 + pe.OFF_COOLDOWN)
+    assert not p._psel_off and p._pedit_fails == pe.FAILS_TO_DISABLE - 1 and "off" not in p._psel_noticed
+    assert pe.fail_count(p._pedit_fails, True) == (pe.FAILS_TO_DISABLE, True), "반쯤 — 한 번에 다시 끈다"
+    p = SimpleNamespace(_psel_off=True, _psel_off_at=(7, 100.0), _claude_session_id=8, _pedit_fails=2)
+    assert pe.rearm_if_due(p, 101.0) and not p._psel_off and p._pedit_fails == 0
+    p = SimpleNamespace(_psel_off=True, _claude_session_id=3)          # 끈 때 기록이 없다(옛 상태)
+    assert not pe.rearm_if_due(p, 5.0) and p._psel_off_at == (3, 5.0)
+    assert not pe.rearm_if_due(SimpleNamespace(_psel_off=False), 1e9)
 
 
 # ── ② 변이 ─────────────────────────────────────────────────────────────────
@@ -405,6 +577,69 @@ async def test_server_draft_and_self_disable_after_two_failures():
         wa.close()
 
 
+async def test_861e_footer_covered_keeps_idle_and_says_lossy_once():
+    """E(S4) — 붙여넣기 안내(`paste again to expand`)·자동완성 목록이 모드 footer 를 덮으면 `claude_state` 가
+    None 이고 패널이 «Claude 아님» 이 되어 두 클라의 싼 판정이 선택 키를 서버로 안 보냈다(알림 없이 종전
+    바이트). 커서가 아직 Claude 입력박스 안이면 스캔이 idle 을 잇는다 → 서버가 1회 «lossy» 를 알린다."""
+    from harness import patched, running_server, wait_for
+    from test_claude_prompt_sel import _frames, _hello
+    from pytmuxlib.claude import servermixin
+    from pytmuxlib.protocol import write_msg
+    async with running_server() as (srv, task, sock):
+        sess, p, fp = await _scene(srv, "before [Pasted text #1 +39 lines] after")
+        fp.footer = "  paste again to expand"
+        p.pty.redraw()
+        srv._scan_claude(sess, sess.active_window)
+        assert p._claude == "idle", "footer 가 덮였는데 Claude 를 놓쳤다"
+        # 변이 — 잇는 규칙을 빼면 그 프레임에서 «Claude 아님» 이 된다.
+        p.pty.redraw()
+        with patched(servermixin, claude_box_holds_cursor=lambda *_a: False):
+            srv._scan_claude(sess, sess.active_window)
+        assert not p._claude, p._claude
+        p._claude = "idle"
+        # 대조군 — 입력박스가 아예 없는 화면(셸로 돌아감)은 잇지 않는다.
+        p.feed(b"\x1b[H\x1b[2JC:\\> ")
+        srv._scan_claude(sess, sess.active_window)
+        assert not p._claude, p._claude
+        p._claude = "idle"
+        p.pty.redraw()
+        srv._scan_claude(sess, sess.active_window)
+        assert p._claude == "idle"
+        # 호출부 — 그 화면에서 선택 걸음은 서버로 가고 «lossy» 를 **한 번** 말한다(키는 종전 바이트).
+        ra, wa = await _hello(sock, srv)
+        sa = []
+        await _frames(ra, sa, lambda s: any(m.get("t") == "full" for m in s))
+        for _ in range(2):
+            await write_msg(wa, _cmd("prompt_sel", motion="left", pane=p.id, fallback=_b64(b"\x1b[1;2D")))
+        assert await wait_for(lambda: p.pty.written.count(b"\x1b[1;2D") == 2), p.pty.written
+        await _frames(ra, sa, lambda s: False, timeout=0.5)
+        keys = [m.get("key") for m in sa if m.get("t") == "notice"]
+        assert keys.count("ccmsg.psel_lossy") == 1, keys
+        wa.close()
+
+
+async def test_861f_self_disable_rearms_on_a_new_claude_session():
+    """F — 호출부: 끈 패널에서 Claude 세션이 바뀌면(재시작·`/clear`) 다음 선택 걸음이 다시 엔진으로 간다."""
+    from harness import running_server, wait_for
+    from test_claude_prompt_sel import _frames, _hello
+    from pytmuxlib.protocol import write_msg
+    async with running_server() as (srv, task, sock):
+        sess, p, fp = await _scene(srv, "hello world")
+        p._psel_off, p._pedit_fails = True, 2
+        p._psel_off_at = (getattr(p, "_claude_session_id", None), time.monotonic())
+        ra, wa = await _hello(sock, srv)
+        sa = []
+        await _frames(ra, sa, lambda s: any(m.get("t") == "full" for m in s))
+        await write_msg(wa, _cmd("prompt_sel", motion="left", pane=p.id, fallback=_b64(b"\x1b[1;2D")))
+        assert await wait_for(lambda: b"\x1b[1;2D" in p.pty.written), "꺼진 패널 — 종전 바이트"
+        srv._next_claude_session_id(p)                    # Claude 가 다시 떴다(또는 /clear)
+        await write_msg(wa, _cmd("prompt_sel", motion="left", pane=p.id, fallback=_b64(b"\x1b[1;2D")))
+        assert await wait_for(lambda: getattr(p, "_psel", None) is not None
+                              and p._psel.anchor is not None), "다시 켜지지 않았다"
+        assert not p._psel_off and p._pedit_fails == 0
+        wa.close()
+
+
 # ── ④ 정본 호출부 ───────────────────────────────────────────────────────────
 async def test_on_key_routes_edit_keys_to_the_engine():
     from test_claude_prompt_sel import _prompt_scene
@@ -418,6 +653,9 @@ async def test_on_key_routes_edit_keys_to_the_engine():
         app.send_cmd = lambda action, **kw: cmds.append((action, kw))
         pid = app.layout["active"]
         _prompt_scene(app, pid)
+        # 기본은 copy(pytmux-861 · 사용자 결정 2026-12-12) — 편집 연산은 on 에서만 켜진다.
+        assert app.claude_edit_select == "copy"
+        app.claude_edit_select = "on"
 
         def press(key, ch=None):
             sent.clear()
@@ -487,3 +725,173 @@ def test_call_sites_are_wired():
     assert "edit_key(app, event, fallback)" in inspect.getsource(clientfeatures)
     assert "prompt_edit_reply(self, msg)" in inspect.getsource(client)
     assert "_compose_draft_force" in inspect.getsource(clientcmd)
+
+
+# ── Claude 가 스스로 접은 행(pytmux-942) ─────────────────────────────────────────────
+# 실측 10번(pytmux-861 코멘트 251401): 접힌 프롬프트를 편집하면 Claude 가 다시 접어 끊김 자리가 바뀐다 — 긁기가
+# 접힘을 개행으로 읽던 동안 검증이 늘 어긋나 whole → draft 였다. 대역 = `FakePrompt(width=108)`.
+# 변이(이 절이 떨어져야 하는 것): 긁기의 접힘 판정을 끄면 첫 판 검증이 무너진다 · 검증의 접힌 자리 맞춤
+# (`fold_align`)을 빼면 진짜 줄바꿈 대조군이 무너진다 · 통째 대체가 화면 행으로 안 세면(`fold_rows_text`)
+# 접힌 프롬프트에 잔여가 남아 초안으로 떨어진다.
+from test_claude_input_map import LOREM  # noqa: E402
+
+LOREM_HARD = LOREM[:100] + "\n" + LOREM[101:]
+LONG = LOREM + " " + LOREM                  # 108열에서 세 행
+LONG5 = " ".join([LOREM] * 3)               # 108열에서 다섯 행 — End 셈(줄 수 + 2)이 원 글로는 모자란다
+
+
+def _fold_edit(buf, cur, motions, op="delete", **kw):
+    fp = FakePrompt(buf, cur, width=108)
+    pre = None if fp.mouse else fp.text()
+    st = _select(fp, motions)
+    lo = min(fp.cur, cur if cur is not None else len(buf))
+    hi = max(fp.cur, cur if cur is not None else len(buf))
+    want = pre[:lo] + kw.pop("insert", "") + pre[hi:]
+    got = _edit(fp, motions, op, sel=st, **kw)
+    return fp, got, want
+
+
+def test_942_folded_edit_verifies_on_the_first_try():
+    """접힌 줄을 편집하면 다시 접혀도 검증이 **첫 판에** 통과한다(branch = bulk) — 윗행 안 · 접힘을 건넘 ·
+    아랫행 · 대체 · 세 행."""
+    rows = [("row1_words", LOREM, LOREM.index(" dolore"), ["word_left"] * 2),
+            ("across_fold", LOREM, LOREM.index(" magna"), ["word_left"] * 3),
+            ("row2_words", LOREM, None, ["word_left"] * 3),
+            ("long_three_rows", LONG, 150, ["word_left"] * 5),
+            ("long_from_row1", LONG, 40, ["word_right"] * 3)]
+    for name, text, cur, motions in rows:
+        fp, got, want = _fold_edit(text, cur, motions)
+        assert got["done"] == (("bulk",), False, False), (name, got["done"], got["draft"])
+        assert got["text"] == want, (name, got["text"], want)
+        assert got["draft"] == [] and got["notice"] == [], name
+    fp, got, want = _fold_edit(LOREM, LOREM.index(" dolore"), ["word_left"] * 2, "replace",
+                               text="X", typed=b"X", insert="X")
+    assert got["done"][:2] == (("bulk",), False) and got["text"] == want, (got["done"], got["text"])
+
+
+def test_942_real_newline_near_the_edge_still_verifies():
+    """대조군 — 폭 가까이 긴 줄 뒤의 진짜 줄바꿈(화면은 접힘과 같다)이 든 글도 첫 판에 통과한다: 검증이 기대
+    글의 개행을 접힌 자리에서만 맞춰 본다(`fold_align`). 그 밖의 차이는 봐주지 않는다(결함 주입은 여전히 복구)."""
+    for name, cur, motions in [("after_edge", None, ["word_left"] * 3),
+                               ("before_edge", LOREM_HARD.index(" et\n"), ["word_left"] * 2)]:
+        fp, got, want = _fold_edit(LOREM_HARD, cur, motions)
+        assert got["done"] == (("bulk",), False, False), (name, got["done"])
+        assert got["text"] == want and "\n" in got["text"], (name, got["text"])
+    fp = FakePrompt(LOREM_HARD, fault=("many", 5), width=108)
+    got = _edit(fp, ["left"] * 5, "delete")
+    assert got["done"][:2] == (("bulk", "chunk"), True), got["done"]
+    assert got["text"] == LOREM_HARD[:-5]
+
+
+def test_942_whole_replace_clears_a_folded_prompt():
+    """② 통째 대체가 접힌 프롬프트를 남김없이 비운다 — End·Ctrl+U 는 **화면 행** 단위라 횟수를 접힌 행으로 센다
+    (`fold_rows_text`). 커서가 윗행에 있을 때가 그 자리다(종전 셈이면 아래 행이 남는다)."""
+    from pytmuxlib import promptreplace as pr
+    from pytmuxlib.claude.claude import claude_input_map, fold_rows_text
+    cur = LONG5.index(" consectetur")
+    fp = FakePrompt(LONG5, cur, fault=("many", 8), width=108)
+    fp.drop_pastes = 1
+    got = _edit(fp, ["word_left"] * 2, "delete")
+    assert got["done"][:2] == (("bulk", "chunk", "whole"), True), (got["done"], got["draft"])
+    want = LONG5[:LONG5.index("sit amet")] + LONG5[cur:]
+    assert got["text"] == want, got["text"]
+    # 셈이 실제로 다르다 — 화면 행 셈은 다섯 줄 · 원 글 셈은 한 줄.
+    im = claude_input_map(FakePrompt(LONG5, width=108).rows())
+    assert fold_rows_text(im).count("\n") == 4 and im.text.count("\n") == 0
+    assert pr.clear_bytes(fold_rows_text(im)) != pr.clear_bytes(im.text)
+
+
+def test_942_mutations_bite():
+    from harness import patched
+    from pytmuxlib.claude import claude as cc
+    # ① 긁기가 접힘을 모르면(종전 · 결함 D) 접힌 줄 편집이 첫 판 검증을 못 지난다.
+    with patched(cc, fold_join=lambda *a: None):
+        _fp, got, _w = _fold_edit(LOREM, LOREM.index(" magna"), ["word_left"] * 3)
+    assert got["done"][0] != ("bulk",), got["done"]
+    # ② 검증의 접힌 자리 맞춤이 없으면 진짜 줄바꿈이 든 글은 첫 판을 못 지난다(앞 글이 짧아져 같은 줄바꿈이
+    #    «확실한 줄바꿈» 으로 읽히는데 기대 글은 편집 전 읽기 그대로 공백이다).
+    with patched(pe, fold_align=lambda im, exp, xf=(): (im.text or "", lambda o: 0)):
+        _fp, got, _w = _fold_edit(LOREM_HARD, LOREM_HARD.index(" et\n"), ["word_left"] * 2)
+    assert got["done"][0] != ("bulk",), got["done"]
+    # ③ 통째 대체가 원 글로 세면 접힌 프롬프트에 잔여가 남아 초안으로 떨어진다.
+    cur = LONG5.index(" consectetur")
+    fp = FakePrompt(LONG5, cur, fault=("many", 8), width=108)
+    fp.drop_pastes = 1
+    with patched(pe, fold_rows_text=lambda im: im.text or ""):
+        got = _edit(fp, ["word_left"] * 2, "delete")
+    assert got["done"][0][-1] == "draft", got["done"]
+
+
+def test_942_call_sites():
+    import inspect
+    from pytmuxlib import clientcmd
+    assert "fold_align(im, expected, xfolds)" in inspect.getsource(pe.matches)
+    # 통째 대체의 비우기는 «화면 행으로 센 글을 단계로»(pytmux-942 × 861 결함 A) — 엔진 whole·undo·한 바퀴 더.
+    assert "pr.clear_stages(fold_rows_text(im))" in inspect.getsource(pe._whole)
+    assert "pr.clear_stages(fold_rows_text(im))" in inspect.getsource(pe.start)
+    assert "pr.clear_stages(fold_rows_text(im))" in inspect.getsource(pe.on_screen)
+    assert "clientfeatures.prompt_text(self, pane_id, rows=True)" in inspect.getsource(clientcmd)
+    assert "scraped if rows is None else rows" in inspect.getsource(clientcmd._CommandMixin._prompt_replace)
+
+
+# ── 942 × 861 결함 A 합성 — 접힌 긴 줄을 66 바이트 넘는 글로 통째 대체 ─────────────────────────
+# 두 고침이 따로는 각자 초록이었다: A 는 비우기를 단계로 나눴고(넘친 덩어리 없음) D 는 횟수를 화면 행으로 셌다
+# (접힌 행 잔여 없음). 합치면 «화면 행으로 센 글을 단계로» 보내야 한다 — 둘 중 하나라도 빠지면 아래가 운다.
+NEW_LONG = "fix the bug in parser and keep the folded prompt clean " * 2     # 붙여넣기만 100 바이트 넘음
+
+
+def _undo_folded_bursty():
+    cur = LONG5.index(" consectetur")                     # 윗행 커서 — 원 글 셈이면 아래 행이 남는 자리
+    return FakePrompt(LONG5, cur, width=108, burst=BURST)
+
+
+def test_942x861a_whole_replace_of_folded_prompt_clears_on_the_first_round():
+    """엔진(되돌리기 = 통째 대체) — 접힌 다섯 행 + 넘치면 앞 3글자를 남기는 자식에서 첫 바퀴의 단계로
+    깨끗이 비고(«한 바퀴 더» 없음) 새 글이 그대로 선다. 넘친 덩어리는 하나도 없다."""
+    from harness import patched
+    from pytmuxlib import promptreplace as pr
+    assert len(_paste(NEW_LONG)) > 66 and len(pr.clear_bytes(LONG5)) > 66
+    calls = []
+
+    def spy(im):
+        calls.append(im.text)
+        return fold_rows_text(im)
+    fp = _undo_folded_bursty()
+    with patched(pe, fold_rows_text=spy):
+        got = _edit(fp, [], "undo", undo=NEW_LONG, sel=ps.Sel())
+    assert fp.text() == NEW_LONG, fp.text()
+    assert got["done"] == (("undo",), False, False), got["done"]
+    assert not [b for b in fp.bursts if b[1]], f"넘친 덩어리가 있다: {fp.bursts}"
+    assert calls == [LONG5], f"첫 바퀴에 안 비었다(한 바퀴 더): {len(calls)}"
+    # 변이 ① — 원 글로 세면(942 이전) End·Ctrl+U 가 모자라 커서 뒤 접힌 행이 남고 초안으로 떨어진다.
+    fp = _undo_folded_bursty()
+    with patched(pe, fold_rows_text=lambda im: im.text or ""):
+        got = _edit(fp, [], "undo", undo=NEW_LONG, sel=ps.Sel())
+    assert fp.text() != NEW_LONG and got["done"][1], (fp.text()[:40], got["done"])
+    # 변이 ② — 화면 행으로 세도 한 쓰기로 보내면(861 이전) 넘친 덩어리가 앞 글자를 남긴다.
+    fp = _undo_folded_bursty()
+    with patched(pe, _whole_next=_whole_at_once):
+        got = _edit(fp, [], "undo", undo=NEW_LONG, sel=ps.Sel())
+    assert fp.text() != NEW_LONG and got["done"][1], (fp.text()[:40], got["done"])
+
+
+def test_942x861a_compose_apply_of_folded_prompt_clears_in_row_counted_stages():
+    """작성창 적용(`clientcmd._prompt_replace`) — 보낸 단계가 **화면 행 셈** 의 `clear_stages` 이고 첫 판에
+    기대 글이 선다. 원 글 셈으로 바꾸면 접힌 아래 행이 남아 확인이 어긋난다."""
+    from pytmuxlib import promptreplace as pr
+    cur = LONG5.index(" consectetur")
+    fp, app = _compose_rig(LONG5, cursor=cur, width=108, burst=BURST)
+    rows_text = fold_rows_text(claude_input_map(fp.rows(), (), fp.cursor_xy()))
+    assert rows_text.count("\n") == 4
+    got = _apply(app, NEW_LONG)
+    assert got == pr.OK and fp.text() == NEW_LONG, (got, fp.text()[:60], fp.bursts)
+    assert not [b for b in fp.bursts if b[1]], fp.bursts
+    stages = pr.clear_stages(rows_text)
+    assert app.sent_in == stages[:len(app.sent_in)] and len(app.sent_in) >= 2, app.sent_in
+    assert all(len(b) <= pr.STAGE_MAX_BYTES for b in app.sent_in), [len(b) for b in app.sent_in]
+    # 변이 — 횟수를 원 글로 세면(942 이전) 같은 자식에 잔여가 남는다.
+    fp, app = _compose_rig(LONG5, cursor=cur, width=108, burst=BURST)
+    raw = app._prompt_text
+    app._prompt_text = lambda a, p, rows=False: raw(a, p)
+    got = _apply(app, NEW_LONG)
+    assert fp.text() != NEW_LONG and got == "mismatch", (got, fp.text()[:60])

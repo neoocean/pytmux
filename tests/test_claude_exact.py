@@ -722,8 +722,11 @@ async def test_compose_exact_fallbacks_and_changed_guard():
         await wait_compose(pilot, app)
         app.screen_stack[-1].query_one(TextArea).text = "X"
         await pilot.press("ctrl+s")
-        assert await harness.wait_until(pilot, lambda: sent_in)
-        assert sent_in == [promptreplace.clear_bytes("abc")]
+        # 비우기는 단계로 나간다(pytmux-861 결함 A) — 이어 붙이면 종전 바이트 그대로 · 그다음 붙인다.
+        assert await harness.wait_until(
+            pilot, lambda: b"".join(sent_in) == promptreplace.clear_bytes("abc")
+            and ("paste", {"text": "X"}) in sent_cmd)
+        assert sent_in == promptreplace.clear_stages("abc"), sent_in
         assert [r["op"] for r in _exact_cmds(sent_cmd)] == ["read"]
         assert await harness.wait_until(pilot, lambda: len(app.screen_stack) == 1)
         # ⑵ read ok · write changed → 아무것도 안 보내고 알린다 · 초안은 남는다.
@@ -752,8 +755,9 @@ async def test_compose_exact_fallbacks_and_changed_guard():
         assert await harness.wait_until(pilot, lambda: _exact_cmds(sent_cmd)[-1]["op"] == "write")
         app._exact_reply({"t": "claude_exact", "req": _exact_cmds(sent_cmd)[-1]["req"],
                           "ok": False, "reason": "timeout"})
-        assert sent_in == [promptreplace.clear_bytes("abc")], sent_in
-        assert ("paste", {"text": "Y"}) in sent_cmd
+        assert await harness.wait_until(
+            pilot, lambda: ("paste", {"text": "Y"}) in sent_cmd)
+        assert b"".join(sent_in) == promptreplace.clear_bytes("abc"), sent_in
         # ⑷ 보호 기한(회신 없음) → 긁기 시드로 연다 · 그 뒤의 진짜 회신은 버린다.
         assert await harness.wait_until(pilot, lambda: len(app.screen_stack) == 1)
         app.open_compose()

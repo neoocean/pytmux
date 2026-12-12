@@ -1028,6 +1028,25 @@ def claude_input_region(lines, cursor_y=None):
     return region
 
 
+def claude_box_holds_cursor(lines, cursor_y) -> bool:
+    """하드웨어 커서가 현행 Claude 입력박스 **안**에 있나 — 위아래 구획선 사이이고 첫 줄이 `❯` 다
+    (pytmux-861 결함 E).
+
+    모드 footer(`⏵⏵ …`)는 `claude_state` 의 idle 앵커인데, 자동완성 목록(default 렌더러의 `@` 파일 목록)과
+    붙여넣기 안내(`paste again to expand`)가 그 자리를 **덮는다** — 그 프레임에서 `claude_state` 는 None 이고
+    패널은 «Claude 아님» 이 되어 두 클라의 싼 판정(`pane_prompt_ready`)이 선택 키를 서버로 안 보냈다(알림 없이
+    종전 바이트). 직전이 idle 이고 커서가 이 박스 안이면 아직 입력 대기다 — 스캔이 그것을 잇는다."""
+    if cursor_y is None or not (0 <= cursor_y < len(lines or ())):
+        return False
+    _rows, how, region = _input_box_scan(lines, cursor_y)
+    if how != "box" or region is None:
+        return False
+    top, bottom = region
+    if not (top < cursor_y < bottom):
+        return False
+    return (lines[top + 1] or "").lstrip().startswith("❯")
+
+
 def _input_box_scan(lines, cursor_y):
     """입력박스의 **행 인덱스 목록**과 그것을 어떻게 찾았는지를 돌려준다(pytmux-852 에서
     `claude_input_box` 본문을 떼어 낸 것 — 판정은 한 글자도 안 바꿨다).
@@ -1211,12 +1230,172 @@ class InputMap(NamedTuple):
     - `cursor` — 하드웨어 커서 셀을 위 표에 대어 얻은 논리 인덱스(0…len(clusters)).
       표에 없는 칸이면 None.
     - `lossy` — 믿을 수 없는 사유(`LOSSY_*`)의 frozenset. 비어 있어야 지도로 편집해도 된다.
+    - `folds` — **Claude 가 스스로 접은** 행 경계(pytmux-942 · `fold_join`)마다 `(i, sep, row)`:
+      `sep == " "` 이면 `clusters[i]` 가 접힌 자리의 공백(윗행 끝 다음 칸 · 폭 1)이고, `sep == ""`
+      이면 `clusters[i]` 가 아랫행 첫 묶음이다(꽉 찬 행 — 사이에 글자가 없다). `row` = 윗행.
+      ⚠ 화면만으로는 «접힘» 과 «긴 줄 뒤의 진짜 줄바꿈» 을 못 가르는 자리다 — 그 판정을 확정하려면
+      `Ctrl+E` 탐침(`promptsel` 의 복사 탐침)이 있어야 한다. 검증 비교는 `fold_align` 이 이 자리만 너그럽게 본다.
     """
     text: Optional[str]
     clusters: tuple
     cells: tuple
     cursor: Optional[int]
     lossy: frozenset
+    folds: tuple = ()
+
+
+#: 접힘 판정을 켜는 최소 글 폭 — 이보다 좁은 박스(합성 시험 표본의 짧은 구획선 등)는 접힘을 안 본다.
+FOLD_MIN_WIDTH = 20
+
+
+def claude_fold_width(pane_cols: int, origin: int) -> int:
+    """Claude 입력칸이 글을 접는 폭(칸) — 0 이면 접힘을 안 본다(pytmux-942).
+
+    근거(Claude Code v2.1.337 번들 판독 · 2026-12-12): 프롬프트 입력의 `columns` 는 터미널 폭 − 3
+    (`ey = ts - LW` · `LW = 3` · 접두 폭이 넓은 모드는 `ts - (접두 폭 + 1)`)이고, 글 측정
+    (`Cursor.fromText(text, columns)`)은 그 −1(커서 한 칸 몫)로 `wrap-ansi(text, W, {hard:true,
+    trim:false})` 를 돈다. 접두 `❯\\xa0`(2칸) 기준 W = 폭 − 4 = **폭 − 글 시작 열 − 2**. 구 UI 꼴
+    (`│ > ` · 글 시작 4열 · 오른쪽 ` │`)의 대역(`qa/fake_claude.py`)도 같은 식(폭 − 6)이다.
+    실측(pytmux-861 코멘트 251401 원자료): 108열 패널에서 `❯ Lorem … labore et` 가 100자에서 접혔다 —
+    다음 낱말 `dolore` 는 101 + 6 > 104 라 못 들어갔다."""
+    w = pane_cols - origin - 2
+    return w if w >= FOLD_MIN_WIDTH else 0
+
+
+def fold_join(upper_w, upper_last_w, upper_word_w, lower_word_w, lower_first_w, width):
+    """두 박스 행 사이가 **Claude 가 스스로 접은 자리**인가(pytmux-942) — 한 판정을 긁기·선택 인덱스·
+    복사·검증이 같이 쓴다(전부 `claude_input_map` 을 지난다).
+
+    인자는 칸 폭이다: 윗행 글 폭(글 시작 열부터 · 커서가 되살린 끝 공백 포함) · 윗행 마지막 묶음 폭 ·
+    윗행 마지막 낱말(마지막 공백 뒤) 폭 · 아랫행 첫 낱말 폭(공백으로 시작하면 0) · 아랫행 첫 묶음 폭
+    (비었으면 0) · 접는 폭 `width`(`claude_fold_width` — 0 이면 늘 진짜 줄바꿈).
+
+    돌려주는 것: `None` = 진짜 줄바꿈(`\\n`) · `" "` = 낱말 접힘(사이 공백 하나가 윗행 끝에 남는다 —
+    `trim:false`) · `""` = 꽉 찬 행(긴 낱말을 칸으로 자름 · 또는 공백이 아랫행 머리로 넘어감).
+
+    규칙 = wrap-ansi 의 접기 조건을 거꾸로 읽은 것: 낱말은 «윗행 + 공백 + 낱말» 이 폭을 넘을 때만 다음 행으로
+    간다. 그러니 `upper_w + 1 + lower_word_w <= width` 면 접힘일 수 없다 — **진짜 줄바꿈이 확실하다**.
+    넘으면 접힘으로 읽는다. ⚠ 그 반대는 확실하지 않다: 폭 가까이 긴 줄 끝에서 사용자가 친 Shift+Enter 는
+    접힘과 같은 그림이다(실 Claude 화면에 구별 표지가 없다). 그 자리는 복사 때 `Ctrl+E`(논리 줄 끝 —
+    번들 판독으로 확인) 탐침이 확정한다(`promptsel`).
+    아랫행이 비었으면 진짜 줄바꿈으로 본다(빈 줄 · 대역의 «꽉 찬 행 끝 커서» 빈 행)."""
+    if width <= 0 or lower_first_w <= 0:
+        return None
+    if upper_w > width:
+        return None                 # 폭 추정이 틀렸다(박스가 더 넓다) — 접힘을 안 본다
+    if upper_w + 1 + lower_word_w <= width:
+        return None
+    if upper_w >= width:
+        return ""
+    if (upper_w == width - 1 and upper_last_w == 2 and lower_first_w == 2
+            and upper_word_w + lower_word_w > width):
+        return ""                   # 넓은 글자 낱말을 칸으로 자르다 한 칸이 남았다(wrapWord)
+    return " "
+
+
+def fold_rows_text(im) -> str:
+    """접힌 자리마다 행을 나눈 글 — 화면 **행 수**만큼 줄이 있는 글(pytmux-942).
+
+    통째 대체(`promptreplace.clear_bytes`)가 `End`·`Ctrl+U` 횟수를 줄 수로 세는데, Claude 의 `End`·`Ctrl+U`
+    는 **화면 행** 단위다(번들 판독: `end` → `endOfLine`(접힌 행) · `Ctrl+U` → `deleteToLineStart` 가
+    `startOfLine`(접힌 행)). 접힘을 공백으로 읽은 글을 그대로 넘기면 줄 수가 모자라 커서 뒤 글이 남는다.
+    글자 수는 같거나(공백 → 개행) 많다(꽉 찬 행에 개행을 끼움) — `DEL` × 글자 수 백스톱도 모자라지 않다."""
+    text = im.text or ""
+    folds = getattr(im, "folds", ()) or ()
+    if not folds:
+        return text
+    cl = list(im.clusters)
+    for i, sep, _row in sorted(folds, reverse=True):
+        if sep == " " and i < len(cl):
+            cl[i] = "\n"
+        elif sep == "":
+            cl.insert(i, "\n")
+    return "".join(cl)
+
+
+def fold_align(im, expected: str, xfolds=()):
+    """긁은 글을 기대 글 쪽으로 **접힌 자리에서만** 맞춘다 → `(맞춘 글, 행 보정)`(pytmux-942).
+
+    화면만으로는 «폭 가까이 긴 줄 뒤의 진짜 줄바꿈» 과 «접힘» 을 못 가른다(`fold_join`) — 그 자리의 읽기는
+    편집 전후로 갈릴 수 있다(앞 글이 짧아지면 같은 줄바꿈이 «확실한 줄바꿈» 으로 읽힌다). 그래서 두 쪽을 본다:
+
+    - 지금 화면의 접힌 자리(`im.folds`)에서 기대 글이 `"\\n"` 이면 맞춘 글도 `"\\n"` 이다.
+    - 기대 글의 접힌 자리(`xfolds` — 편집 전 화면의 접힘을 기대 글 좌표로 옮긴 `(오프셋, sep)`)에서 지금 화면이
+      `"\\n"` 이면 맞춘 글은 기대 글의 것(`" "` · 빈 이음)이다.
+
+    그 밖의 글자는 한 글자도 안 바꾼다(검증이 너그러워지는 곳은 접힌 자리뿐이다). 줄 끝 공백 차이(긁기가 커서 줄
+    밖에서 잃는 것)는 정렬을 잃지 않게 건너뛰기만 한다 — 판정은 부르는 쪽(`promptedit.matches`)이 줄마다 한다.
+
+    `행 보정(o)` = 긁은 글의 오프셋 o 앞에서 맞추느라 늘거나 준 개행 수 — 커서가 든 줄 번호를 맞춘 글에서 센다."""
+    got = im.text or ""
+    exp = expected or ""
+    folds = fold_offsets(im)
+    xf = dict(xfolds or ())
+    if not folds and not xf:
+        return got, (lambda o: 0)
+    out, conv = [], []          # conv: (긁은 글 오프셋, 개행 증감, 그 자리 포함인가)
+    i = j = 0
+    while i < len(got):
+        sep = folds.get(i)
+        cj = exp[j] if j < len(exp) else None
+        if sep == " " and got[i] == " " and cj == "\n":
+            out.append("\n")
+            conv.append((i, 1, False))
+            i += 1
+            j += 1
+            continue
+        if sep == "" and cj == "\n" and got[i] != "\n":
+            out.append("\n")
+            conv.append((i, 1, True))
+            j += 1
+            continue
+        if got[i] == "\n" and xf.get(j) == " " and cj == " ":
+            out.append(" ")
+            conv.append((i, -1, False))
+            i += 1
+            j += 1
+            continue
+        if got[i] == "\n" and xf.get(j) == "" and cj != "\n":
+            conv.append((i, -1, False))
+            i += 1
+            xf.pop(j)
+            continue
+        if got[i] == cj:
+            out.append(got[i])
+            i += 1
+            j += 1
+            continue
+        # 줄 끝 공백 차이 — 한쪽에만 있는 공백을 줄 끝(개행·글 끝) 앞까지 건너뛴다.
+        if cj == " ":
+            k = j
+            while k < len(exp) and exp[k] == " ":
+                k += 1
+            if k == len(exp) or exp[k] == "\n":
+                j = k
+                continue
+        if got[i] == " ":
+            k = i
+            while k < len(got) and got[k] == " " and folds.get(k) is None:
+                k += 1
+            if k == len(got) or got[k] == "\n":
+                out.append(got[i:k])
+                i = k
+                continue
+        out.append(got[i:])
+        break
+
+    def shift(o):
+        return sum(d for at, d, incl in conv if at < o or (incl and at <= o))
+    return "".join(out), shift
+
+
+def fold_offsets(im) -> dict:
+    """`InputMap.folds` → `{글자 오프셋: sep}`(`fold_align` 이 쓴다)."""
+    out = {}
+    cl = im.clusters
+    for i, sep, _row in getattr(im, "folds", ()) or ():
+        out[len("".join(cl[:i]))] = sep
+    return out
 
 
 def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
@@ -1257,7 +1436,7 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
     날 `\\t` 가 남아 있을 때만(문자열 행) 선다 — 펼쳐진 탭은 이 함수가 못 본다."""
     lines = [_row_line(r) for r in rows]
     cx, cy = cursor_xy if cursor_xy is not None else (None, None)
-    box, how = _input_box_rows(lines, cy)
+    box, how, region = _input_box_scan(lines, cy)
     if box is None:
         lossy = {LOSSY_CLIPPED if how == "clipped" else LOSSY_NO_BOX,
                  LOSSY_CURSOR_OFF}
@@ -1274,6 +1453,16 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
     if cx is None or cy not in in_box:
         cx = cy = None
     wrap = set(wrap or ())
+    # 접는 폭(pytmux-942) — 박스면 위 경계(구획선·모서리) 행이 패널 폭을 다 덮는다. 경계가 없는
+    # 블록(busy)은 셀 행이면 격자 폭을, 문자열 행이면 모른다(접힘을 안 본다).
+    if how == "box":
+        pane_cols = _drawn_cols(rows[region[0]])
+    elif rows and not isinstance(rows[box[0]], str):
+        pane_cols = len(rows[box[0]])
+    else:
+        pane_cols = 0
+    folds = []
+    upper = None        # 윗행의 접힘 재료: (글 끝 열, 마지막 묶음 폭, 마지막 낱말 폭, 되살린 끝 공백 인덱스)
     clusters, cells = [], []
     spans = {}          # 행 → (첫 묶음 인덱스, 끝 인덱스, 글 시작 열, 글 끝 열)
     indent = 2          # 연속 줄에서 떼어낼 정렬 들여쓰기 폭(첫 줄에서 학습)
@@ -1319,8 +1508,20 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
             while p - s < indent and p < e and line[p] == " ":
                 p += 1
             if ri - 1 not in wrap:
-                clusters.append("\n")
-                cells.append((prev[0], prev[1], 0))
+                # Claude 가 스스로 접은 행인가(pytmux-942) — 단말 wrap 표식이 없는 접힘.
+                sep = _fold_between(line, col_at, starts, p, e, upper,
+                                    claude_fold_width(pane_cols, origin), origin)
+                if sep is None:
+                    clusters.append("\n")
+                    cells.append((prev[0], prev[1], 0))
+                elif sep == " " and upper[3] is not None:
+                    folds.append((upper[3], " ", prev[0]))   # 커서가 되살린 끝 공백이 곧 접힌 공백
+                elif sep == " ":
+                    folds.append((len(clusters), " ", prev[0]))
+                    clusters.append(" ")
+                    cells.append((prev[0], prev[1], 1))
+                else:
+                    folds.append((len(clusters), "", prev[0]))
         first = len(clusters)
         if p < e:
             # 묶음 경계 = 군집 시작 오프셋. 잘라 낸 자리(p)가 군집 한가운데여도 글은 그대로
@@ -1332,14 +1533,17 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
             start_col, end_col = col_at[p], col_at[e]
         else:
             start_col = end_col = origin
+        restored = None
         if ri == cy and cx > end_col:
             # 커서 줄 끝 공백 복원: 커서가 보이는 글 끝보다 오른쪽이면 그 사이는 공백이다.
             for c in range(end_col, cx):
                 clusters.append(" ")
                 cells.append((ri, c, 1))
             end_col = cx
+            restored = len(clusters) - 1
         spans[ri] = (first, len(clusters), start_col, end_col)
         prev = (ri, end_col)
+        upper = _fold_upper(clusters, cells, first, end_col - origin, restored)
     text = "".join(clusters)
     if _INPUT_PLACEHOLDER_RE.match(text.strip()):
         # 큐 대기 플레이스홀더("Press up to edit queued messages")는 실제 입력이 아니므로
@@ -1365,7 +1569,41 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
         lossy.add(LOSSY_PLACEHOLDER)
     if "\t" in text:
         lossy.add(LOSSY_TAB)
-    return InputMap(text, tuple(clusters), tuple(cells), cursor, frozenset(lossy))
+    return InputMap(text, tuple(clusters), tuple(cells), cursor, frozenset(lossy),
+                    tuple(folds))
+
+
+def _drawn_cols(row) -> int:
+    """행에 **그려진** 폭(칸) — 끝 공백을 뺀 마지막 글자 다음 열. 입력박스 위 경계 행(구획선 ·
+    `╭─╮`)이 패널 폭을 끝까지 덮으므로 그 행에서 패널 폭을 읽는다(pytmux-942)."""
+    line, col_at, _starts, _rev = _row_grid(row)
+    n = len(line.rstrip())
+    return col_at[n] if n else 0
+
+
+def _fold_upper(clusters, cells, first, width, restored):
+    """방금 끝난 행의 접힘 재료 — `(글 폭, 마지막 묶음 폭, 마지막 낱말 폭, 되살린 끝 공백 인덱스)`."""
+    end = len(clusters)
+    last_w = cells[end - 1][2] if end > first else 0
+    word = 0
+    k = end - 1
+    while k >= first and clusters[k] != " ":
+        word += cells[k][2]
+        k -= 1
+    return (width, last_w, word, restored)
+
+
+def _fold_between(line, col_at, starts, p, e, upper, width, origin):
+    """윗행(`upper` — `_fold_upper`)과 지금 행(`line[p:e]`) 사이를 `fold_join` 으로 가른다."""
+    if upper is None or width <= 0 or p >= e:
+        return None
+    if col_at[p] != origin:
+        return None             # 정렬 열 밖에서 시작한다 — 접힌 행은 늘 글 시작 열에서 시작한다
+    nxt = min((o for o in starts if p < o <= e), default=e)
+    first_w = col_at[nxt] - col_at[p]
+    sp = line.find(" ", p, e)
+    word = col_at[sp if sp >= 0 else e] - col_at[p]
+    return fold_join(upper[0], upper[1], upper[2], word, first_w, width)
 
 
 def claude_input_box(lines, wrap=(), cursor_y=None):

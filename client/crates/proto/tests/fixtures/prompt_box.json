@@ -432,6 +432,58 @@
       "expected": null
     },
     {
+      "name": "현행 UI · Claude 가 접은 긴 줄(실측 108열) — 접힌 공백은 공백",
+      "lines": [
+        "",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et",
+        "  dolore magna aliqua Ut enim ad minim veniam",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      ],
+      "wrap": [],
+      "cursor": 3,
+      "expected": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam"
+    },
+    {
+      "name": "현행 UI · 짧은 줄 뒤 진짜 줄바꿈(대조군 — 아랫행 첫 낱말이 들어갈 자리가 있었다)",
+      "lines": [
+        "",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+        "❯ Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor inc",
+        "  word after",
+        "────────────────────────────────────────────────────────────────────────────────────────────────────────────"
+      ],
+      "wrap": [],
+      "cursor": 3,
+      "expected": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor inc\nword after"
+    },
+    {
+      "name": "현행 UI · 꽉 찬 행(긴 낱말을 칸으로 자름) · 공백이 아랫행 머리로",
+      "lines": [
+        "────────────────────────────────────────",
+        "❯ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "   tail",
+        "────────────────────────────────────────"
+      ],
+      "wrap": [],
+      "cursor": 3,
+      "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx tail"
+    },
+    {
+      "name": "구 UI 모서리 상자 · 낱말 접힘(대역 `--word-wrap`)",
+      "lines": [
+        "╭──────────────────────────────────────╮",
+        "│ > alpha beta gamma delta epsilon     │",
+        "│   zeta eta theta                     │",
+        "╰──────────────────────────────────────╯"
+      ],
+      "wrap": [],
+      "cursor": 2,
+      "expected": "alpha beta gamma delta epsilon zeta eta theta"
+    },
+    {
       "name": "서버 렌더 길 · 오토랩으로 넘어간 프롬프트(model.render._last_wrap)",
       "lines": [
         "───────── ",

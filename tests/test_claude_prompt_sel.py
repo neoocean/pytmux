@@ -318,8 +318,9 @@ def test_empty_after_submit_clears_without_passing():
 
 # ── 정규화 · 표 ─────────────────────────────────────────────────────────────
 def test_spec_values_and_normalizers():
-    # 사용자 결정 2026-12-09 — 기본은 on · select-all(Ctrl+A 한 번 = 전체 선택 · 줄 처음은 Home).
-    assert ps.SELECT_DEFAULT == "on" and ps.CTRL_A_DEFAULT == "select-all"
+    # 사용자 결정 2026-12-12(pytmux-861) — 기본은 copy(on 의 편집 합성이 실 Claude 에서 프롬프트를 망가뜨려
+    # 되돌렸다) · select-all(Ctrl+A 한 번 = 전체 선택 · 줄 처음은 Home · 2026-12-09).
+    assert ps.SELECT_DEFAULT == "copy" and ps.CTRL_A_DEFAULT == "select-all"
     assert ps.select_value("bogus") == "off" and ps.select_value("ON") == "on"
     assert ps.ctrl_a_value("bogus") == "line"
     assert ps.motion_for("shift+up", "smart", False) == "up"
@@ -588,7 +589,9 @@ async def test_on_key_routes_selection_keys_to_the_engine():
 
     async def body(app, pilot, srv):
         assert app.server_knows(ps.CAP), "새 서버는 prompt_edit 을 광고한다"
-        assert app.claude_edit_select == "on" and app.claude_edit_ctrl_a == "select-all", "기본값"
+        # 기본값 — copy(pytmux-861 · 사용자 결정 2026-12-12). 기본을 on 으로 되돌리면 이 줄이 운다.
+        assert app.claude_edit_select == "copy" and app.claude_edit_ctrl_a == "select-all", "기본값"
+        app.claude_edit_select = "on"     # 아래는 편집 합성(855)까지 켠 꼴을 잰다
         sent, cmds = [], []
         app.send_input = lambda data: sent.append(data)
         app.send_cmd = lambda action, **kw: cmds.append((action, kw))
@@ -689,3 +692,81 @@ def test_call_sites_are_wired():
     s = inspect.getsource(cl)
     assert "promptsel.server_tick(server, sess)" in s
     assert s.count("promptsel.server_input(server, pane)") == 2
+
+
+# ── Claude 가 스스로 접은 행(pytmux-942) ─────────────────────────────────────────────
+# 실측 9번(pytmux-861 코멘트 251401): 108열 패널 · 윗행이 `labore et` 에서 접힌 글에서 Ctrl+←×6 →
+# Ctrl+Shift+←×4 → 복사 = `labore et\ndolore magna `(가짜 개행). 대역 = `FakePrompt(width=108)` — 실 Claude 처럼
+# 접는다(wrap-ansi trim:false) · Ctrl+E 는 논리 줄 끝.
+# 변이(이 절이 떨어져야 하는 것): 긁기의 접힘 판정을 끄면(`fold_join` → 늘 None) 접힘 복사가 운다 ·
+# 접힘 탐침을 빼면(`_fold_need` → 빈 목록) 진짜 줄바꿈 대조군의 복사가 운다.
+from test_claude_input_map import LOREM  # noqa: E402
+
+LOREM_HARD = LOREM[:100] + "\n" + LOREM[101:]    # 폭 가까이 긴 줄 뒤의 진짜 줄바꿈 — 화면은 접힘과 같다
+
+
+def _fold_copy(text, cur, motions):
+    fp = FakePrompt(text, cur, width=108)
+    start = fp.cur
+    st, log = _drive(fp, motions + ["copy"], settle_ticks=80)
+    lo, hi = min(start, fp.cur), max(start, fp.cur)
+    return fp, st, _copied(log), text[lo:hi]
+
+
+def test_942_copy_across_a_fold_is_byte_exact():
+    """접힘을 건너는 복사가 원 버퍼와 바이트로 같다 — 실측 9번 그대로(머리 = `dolore magna` 뒤 · 낱말 왼쪽 넷)와
+    여러 모양(접힘 앞뒤 · 전체 · 위아래)."""
+    head = LOREM.index("aliqua")
+    cases = [("matrix_9", head, ["word_left"] * 4),
+             ("select_all", 10, ["select_all"]),
+             ("up_from_2nd_row", head, ["up"]),
+             ("right_across", 95, ["right"] * 9),
+             ("start_from_2nd_row", head, ["start"])]
+    for name, cur, motions in cases:
+        fp, st, got, want = _fold_copy(LOREM, cur, motions)
+        if name == "select_all":
+            want = LOREM
+        assert got and got[-1].encode("utf-8") == want.encode("utf-8"), (name, got, want)
+        assert "\n" not in got[-1], name
+        assert fp.text() == LOREM and fp.typed == [] and fp.effort_changes == 0, name
+    # 실측 9번의 글 그대로.
+    _fp, _st, got, _w = _fold_copy(LOREM, head, ["word_left"] * 4)
+    assert got == ["labore et dolore magna "], got
+
+
+def test_942_copy_keeps_a_real_newline_that_looks_like_a_fold():
+    """대조군 — 폭 가까이 긴 줄 뒤의 **진짜** 줄바꿈은 화면이 접힘과 같다. 복사 전 탐침(접힌 자리의 윗행 끝 →
+    Ctrl+E)이 커서가 윗행에 머무는 것을 보고 개행으로 되돌린다. 탐침 결과는 선택 수명 동안 기억한다."""
+    head = LOREM_HARD.index("aliqua")
+    fp, st, got, want = _fold_copy(LOREM_HARD, head, ["word_left"] * 4)
+    assert want == "labore et\ndolore magna "
+    assert got == [want], got
+    assert st.fhard == frozenset({100}) and fp.text() == LOREM_HARD
+    assert b"\x05" in fp.received                         # Ctrl+E 탐침이 실제로 갔다
+    # 진짜 접힘이면 탐침이 «접힘» 으로 확정한다(같은 자리 · 다른 글).
+    fp, st, got, _w = _fold_copy(LOREM, LOREM.index("aliqua"), ["word_left"] * 4)
+    assert st.fok == frozenset({100}) and st.fhard == frozenset(), (st.fok, st.fhard)
+
+
+def test_942_mutations_bite():
+    """변이 — ① 긁기가 접힘을 모르면(종전) 접힘 복사에 가짜 개행이 낀다 ② 탐침이 없으면 진짜 줄바꿈이 공백이 된다."""
+    from pytmuxlib.claude import claude as cc
+    head = LOREM.index("aliqua")
+    with harness.patched(cc, fold_join=lambda *a: None):
+        _fp, _st, got, _w = _fold_copy(LOREM, head, ["word_left"] * 4)
+    assert got == ["labore et\ndolore magna "], got          # 결함 D 의 실측 그대로가 되살아난다
+    with harness.patched(ps, _fold_need=lambda *a: []):
+        _fp, _st, got, _w = _fold_copy(LOREM_HARD, LOREM_HARD.index("aliqua"), ["word_left"] * 4)
+    assert got == ["labore et dolore magna "], got
+
+
+def test_942_call_sites_use_one_fold_judgement():
+    """호출부 — 복사·잘라내기가 같은 `fold_text` 를, 복사 전 탐침이 `_fold_need` 를, 긁기가 `_fold_between` 을 부른다."""
+    import inspect
+    from pytmuxlib.claude import claude as cc
+    from pytmuxlib.claude import promptedit as pe
+    assert "_fold_between(" in inspect.getsource(cc.claude_input_map)
+    assert "fold_join(" in inspect.getsource(cc._fold_between)
+    assert "fold_text(st, im, nm, lo, hi)" in inspect.getsource(ps._copy_text)
+    assert "_fold_need(st, view.imap, nm, lo, hi)" in inspect.getsource(ps._on_copy)
+    assert "ps.fold_text(sel, im, nm, lo_n, hi_n)" in inspect.getsource(pe.start)

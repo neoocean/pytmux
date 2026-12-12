@@ -1087,6 +1087,9 @@ pub struct SessionView {
     /// 통째 대체의 재긁기 확인(pytmux-854) — `(패널, 기대 글, 기한)`. 정본 `_prompt_verify`.
     /// 기한까지 화면이 기대 글과 안 맞으면 한 번 알리고 거둔다([`Self::tick_prompt_verify`]).
     prompt_verify: Option<(i64, String, Instant)>,
+    /// 통째 대체의 **단계 비우기**(pytmux-861 결함 A) — 남은 단계·붙일 글. 정본 `_prompt_verify` 의
+    /// `stages`·`paste` 칸. [`Self::tick_prompt_verify`] 가 화면 정착마다 하나씩 보낸다.
+    pub(crate) prompt_stage: Option<PromptStage>,
     /// 정확 채널(pytmux-857) 요청 번호 — 회신의 `req` 와 짝짓는다(정본 `_exact_seq`).
     exact_seq: i64,
     /// 기다리는 정확 채널 요청(정본 `_exact_wait`). 회신 또는 보호 기한([`proto::prompt_replace::EXACT_GUARD`])
@@ -1265,6 +1268,22 @@ pub(crate) struct ExactWait {
     /// 쓰기면 쓴 글 — 실패했을 때 키 합성 통째 대체로 떨어질 글이다.
     pub(crate) text: Option<String>,
     pub(crate) deadline: Instant,
+}
+
+/// 통째 대체의 단계 비우기(pytmux-861 결함 A · 정본 `_prompt_verify` 의 `stages`·`paste`·`sent`·
+/// `sent_at`·`prev`). 실 Claude 가 비우기 + 붙여넣기를 한 쓰기로 받으면 66 바이트부터 앞 3글자를
+/// 남겼다 — 한 단계를 쓰고 화면이 정착한 뒤 다음을 쓴다(`proto::prompt_replace` 모듈 문서 ★).
+#[derive(Debug, Clone)]
+pub(crate) struct PromptStage {
+    /// 남은 비우기 단계.
+    pub(crate) stages: std::collections::VecDeque<Vec<u8>>,
+    /// 붙일 글 — `None` 이면 이미 붙였다.
+    pub(crate) paste: Option<String>,
+    /// 마지막 단계를 보낸 때의 화면 글과 시각.
+    sent: Option<String>,
+    sent_at: Instant,
+    /// 직전 펌프의 화면 글(«멎었다» 판정).
+    prev: Option<String>,
 }
 
 /// 통째 대체 확인 한 걸음의 결과(pytmux-854 · 정본 `_prompt_verify_tick` 의 돌려주는 값).
@@ -1569,6 +1588,7 @@ impl SessionView {
             font_names: None,
             switch_hold: None,
             prompt_verify: None,
+            prompt_stage: None,
             exact_seq: 0,
             exact_wait: None,
             compose_exact: None,
@@ -2893,7 +2913,7 @@ impl SessionView {
                 // 사용자가 패널에 직접 친 키는 통째 대체의 확인을 거둔다(pytmux-854 · 정본
                 // `_compose_track_input`) — 적용 직후 Enter 로 제출하면 입력칸이 비는데, 그것을
                 // «잔여»로 알리면 거짓 경보다.
-                self.prompt_verify = None;
+                self.cancel_prompt_verify();
                 // 한/영 자동 전환(pytmux-869 · 정본 `clientio.on_key` 의 같은 자리): 켜져 있으면 낱말
                 // 버퍼에 먹이고 그쪽이 큐에 싣는다(스페이스는 `ime-fix` 로 나갈 수 있다). 꺼져 있으면
                 // false — 종전 그대로 보낸다(I5).
@@ -2937,7 +2957,7 @@ impl SessionView {
                 }
                 match base::keys::encode_input(key, mods, kbd, mok) {
                     Some(bytes) => {
-                        self.prompt_verify = None; // 위 `ToPane` 팔과 같은 이유(pytmux-854)
+                        self.cancel_prompt_verify(); // 위 `ToPane` 팔과 같은 이유(pytmux-854)
                         self.pending.push(Outgoing::Input(bytes));
                         true
                     }
@@ -3055,7 +3075,7 @@ impl SessionView {
         } else {
             Some(proto::prompt_sel::fallback_b64(fallback))
         };
-        self.prompt_verify = None; // 패널로 갈 수도 있는 키다(거절 → fallback)
+        self.cancel_prompt_verify(); // 패널로 갈 수도 있는 키다(거절 → fallback)
         self.pending.push(Outgoing::Command(Command::PromptEditOp { pane, op, text, fallback }));
     }
 
@@ -3099,7 +3119,7 @@ impl SessionView {
         if !selecting && !self.state.claude_edit_ready(pane) {
             return false; // 싼 판정에서 이미 아니다 — 서버를 안 거친다(정본 `pane_prompt_ready`)
         }
-        self.prompt_verify = None; // 패널로 갈 수도 있는 키다(거절 → fallback) · 정본 `_compose_track_input` 자리
+        self.cancel_prompt_verify(); // 패널로 갈 수도 있는 키다(거절 → fallback) · 정본 `_compose_track_input` 자리
         self.pending.push(Outgoing::Command(Command::PromptSel {
             pane,
             motion,
@@ -4978,7 +4998,7 @@ impl SessionView {
         }
         // 사용자의 붙여넣기도 패널 입력이다 — 통째 대체의 확인을 거둔다(정본 `on_paste` 가
         // `_compose_track_input` 을 부르는 것과 같은 자리 · pytmux-854).
-        self.prompt_verify = None;
+        self.cancel_prompt_verify();
         let paste = self.paste_command(text);
         self.pending.push(Outgoing::Command(paste));
         true
@@ -11831,26 +11851,119 @@ impl SessionView {
     ///
     /// 긁을 수 없는 패널(셸)은 비울 글을 모른다 — 아무것도 안 보낸다(종전 그대로). 정본은 그
     /// 자리에 키 추적치가 있어 `DEL`×글자 수 를 보내지만 GUI 에는 추적기가 없다(종전부터의 갈림).
+    ///
+    /// ★ 비우기는 **단계로** 보낸다(pytmux-861 결함 A · `proto::prompt_replace::clear_stages`): 첫 단계만
+    /// 여기서 싣고, 남은 단계와 붙여넣기는 [`Self::tick_prompt_verify`] 가 화면 정착마다 하나씩 싣는다
+    /// (정본 `_prompt_stage_step`). 상자가 이미 비었으면(안내 글자 포함) 곧바로 붙인다.
     fn replace_prompt(&mut self, text: String) {
+        use proto::prompt_replace as pr;
+        self.flush_prompt_stage(); // 앞선 대체의 남은 단계(있으면)부터
         let pane = self.state.tabs().active_pane;
         let scraped = pane.and_then(|pane| self.state.prompt_text(pane));
-        if let Some(old) = scraped.as_deref() {
-            let clear = proto::prompt_replace::clear_bytes(old);
-            if !clear.is_empty() {
-                self.pending.push(Outgoing::Input(clear));
+        self.prompt_verify = None;
+        let (Some(pane), Some(old)) = (pane, scraped) else {
+            // 빈 글은 붙이지 않는다(비우기만 — pytmux-712 · 정본 `if text:`).
+            if !text.is_empty() {
+                let paste = self.paste_command(text);
+                self.pending.push(Outgoing::Command(paste));
             }
-        }
-        self.prompt_verify = match (pane, scraped) {
-            (Some(pane), Some(_)) => {
-                Some((pane, text.clone(), Instant::now() + proto::prompt_replace::VERIFY_DEADLINE))
-            }
-            _ => None,
+            return;
         };
-        // 빈 글은 붙이지 않는다(비우기만 — pytmux-712 · 정본 `if text:`).
-        if !text.is_empty() {
+        let now = Instant::now();
+        let stages = if pr::is_empty_box(Some(&old)) {
+            Vec::new()
+        } else {
+            // 횟수는 화면 행으로 센다 — Claude 가 접은 행에서 End·Ctrl+U 는 행 단위다(pytmux-942 · 정본과 같다).
+            let rows = self.state.prompt_rows_text(pane);
+            pr::clear_stages(rows.as_deref().unwrap_or(&old))
+        };
+        self.prompt_verify = Some((pane, text.clone(), now + pr::VERIFY_DEADLINE));
+        let mut st = PromptStage {
+            stages: stages.into(),
+            paste: Some(text),
+            sent: Some(old.clone()),
+            sent_at: now,
+            prev: Some(old),
+        };
+        let scraped = st.sent.clone();
+        self.send_prompt_stage(&mut st, now, scraped);
+        if !st.stages.is_empty() || st.paste.is_some() {
+            self.prompt_stage = Some(st);
+        }
+    }
+
+    /// 단계 하나(또는 붙여넣기)를 큐에 싣는다 → 실었나(정본 `_prompt_stage_send`).
+    fn send_prompt_stage(&mut self, st: &mut PromptStage, now: Instant, scraped: Option<String>) -> bool {
+        if let Some(stage) = st.stages.pop_front() {
+            self.pending.push(Outgoing::Input(stage));
+            st.prev = scraped.clone();
+            st.sent = scraped;
+            st.sent_at = now;
+            return true;
+        }
+        if let Some(text) = st.paste.take() {
+            if !text.is_empty() {
+                let paste = self.paste_command(text);
+                self.pending.push(Outgoing::Command(paste));
+            }
+            if let Some(v) = self.prompt_verify.as_mut() {
+                v.2 = now + proto::prompt_replace::VERIFY_DEADLINE; // 확인 기한은 붙인 때부터
+            }
+            return true;
+        }
+        false
+    }
+
+    /// 단계 비우기 한 걸음 → 아직 보내는 중인가(정본 `_prompt_stage_step`). 보낸 단계가 **정착**하면
+    /// (화면이 움직였다가 한 펌프 그대로 · 또는 `STAGE_SETTLE` 동안 반응 없음) 다음을 싣는다. 상자가
+    /// 비었으면 남은 단계를 건너뛰고 붙인다. 화면을 못 읽으면 남은 것을 한꺼번에 싣는다.
+    fn step_prompt_stage(&mut self, now: Instant, scraped: Option<String>) -> bool {
+        use proto::prompt_replace as pr;
+        let Some(mut st) = self.prompt_stage.take() else {
+            return false;
+        };
+        if scraped.is_none() {
+            self.prompt_stage = Some(st);
+            self.flush_prompt_stage();
+            return false;
+        }
+        let moved = scraped != st.sent;
+        let stable = scraped == st.prev;
+        st.prev = scraped.clone();
+        if !((moved && stable) || now.saturating_duration_since(st.sent_at) >= pr::STAGE_SETTLE) {
+            self.prompt_stage = Some(st);
+            return true;
+        }
+        if pr::is_empty_box(scraped.as_deref()) {
+            st.stages.clear();
+        }
+        let sent = self.send_prompt_stage(&mut st, now, scraped);
+        if !st.stages.is_empty() || st.paste.is_some() {
+            self.prompt_stage = Some(st);
+        }
+        sent
+    }
+
+    /// 남은 단계와 붙여넣기를 한꺼번에 싣는다(정본 `_prompt_stage_flush`) — 사용자 입력이 끼어들었다 ·
+    /// 화면을 못 읽는다 · 새 대체. 사용자의 키보다 **먼저** 실어야 남은 비우기가 그 키를 안 지운다.
+    pub(crate) fn flush_prompt_stage(&mut self) {
+        let Some(st) = self.prompt_stage.take() else {
+            return;
+        };
+        let rest: Vec<u8> = st.stages.into_iter().flatten().collect();
+        if !rest.is_empty() {
+            self.pending.push(Outgoing::Input(rest));
+        }
+        if let Some(text) = st.paste.filter(|t| !t.is_empty()) {
             let paste = self.paste_command(text);
             self.pending.push(Outgoing::Command(paste));
         }
+    }
+
+    /// 사용자가 패널에 입력을 보낸다 — 단계 비우기를 먼저 마저 싣고 확인을 거둔다(pytmux-854 · 861).
+    fn cancel_prompt_verify(&mut self) {
+        self.flush_prompt_stage();
+        self.prompt_verify = None;
     }
 
 // ── 정확 채널(pytmux-857) ─────────────────────────────────────────────
@@ -11993,8 +12106,12 @@ impl SessionView {
     /// 지나도 다르면 **한 번 알리고** 거둔다 — 다시 지우기를 되풀이하지 않는다(커서가 앞 줄에
     /// 있던 경우는 같은 차례를 또 보내도 같은 잔여가 남는다). 확인할 것이 없으면 `None`.
     pub(crate) fn tick_prompt_verify(&mut self, now: Instant) -> Option<PromptCheck> {
-        let (pane, expect, deadline) = self.prompt_verify.clone()?;
+        let (pane, expect, _) = self.prompt_verify.clone()?;
         let scraped = self.state.prompt_text(pane);
+        if self.prompt_stage.is_some() && self.step_prompt_stage(now, scraped.clone()) {
+            return Some(PromptCheck::Pending); // 단계 비우기 중(pytmux-861) — 확인은 붙인 뒤에
+        }
+        let deadline = self.prompt_verify.as_ref()?.2;
         let check = match proto::prompt_replace::verdict(&expect, scraped.as_deref()) {
             proto::prompt_replace::Verdict::Ok => PromptCheck::Ok,
             proto::prompt_replace::Verdict::Unknown => PromptCheck::Unknown,

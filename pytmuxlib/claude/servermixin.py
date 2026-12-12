@@ -27,7 +27,7 @@ from .claude import (claude_account, claude_account_full,
                      claude_feedback_prompt,
                      fmt_unknown_update,
                      claude_input_box, claude_input_map,
-                     claude_auto_yes_ready,
+                     claude_auto_yes_ready, claude_box_holds_cursor,
                      claude_managed_settings_yes,
                      claude_model_badge,
                      claude_prompt, claude_prompt_marks, claude_perm_mode,
@@ -1329,6 +1329,14 @@ class ServerClaudeMixin:
                 txt = screen_text(p.screen)
                 old_cl = p._claude
                 new_cl = claude_state(txt)
+                if new_cl is None and old_cl == "idle":
+                    # pytmux-861 결함 E — 자동완성 목록·붙여넣기 안내가 모드 footer 를 덮은 프레임. 커서가
+                    # 아직 Claude 입력박스 안이면 입력 대기를 잇는다(새로 Claude 를 «만들지» 는 않는다).
+                    try:
+                        if claude_box_holds_cursor(txt.split("\n"), p.screen.cursor.y):
+                            new_cl = "idle"
+                    except Exception:
+                        pass
                 # 아래 _hdr_claude 갱신(new_cl→True) **전** 값 — '확정 세션 종료'
                 # (디바운스 _hdr_claude=False)를 지나왔는지 판별용(모델 래치 해제 게이트,
                 # 2026-07-18). 갱신 후엔 recovery 프레임에서 항상 True 라 flap↔재기동을

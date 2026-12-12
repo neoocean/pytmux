@@ -162,6 +162,54 @@ fn box_inner(line: &str) -> String {
     inner.trim_end().to_owned()
 }
 
+/// `box_inner` 가 잘라 낸 안쪽이 줄의 **몇 번째 글자**에서 시작하나(열을 재려고 — pytmux-942).
+fn inner_start(line: &str) -> usize {
+    let chars: Vec<char> = line.chars().collect();
+    match chars.iter().position(|c| BOX_SIDE.contains(c)) {
+        None => 0,
+        Some(l) => l + 1 + usize::from(chars.get(l + 1) == Some(&' ')),
+    }
+}
+
+/// 글자 `n` 개 앞까지의 표시 폭(열).
+fn col_of(line: &str, n: usize) -> usize {
+    crate::compose::display_width(&line.chars().take(n).collect::<String>())
+}
+
+/// 접힘 판정을 켜는 최소 글 폭 — 정본 `FOLD_MIN_WIDTH`.
+const FOLD_MIN_WIDTH: usize = 20;
+
+/// Claude 가 글을 접는 폭 — 정본 `claude_fold_width`(폭 − 글 시작 열 − 2 · 0 이면 안 본다).
+fn fold_width(pane_cols: usize, origin: usize) -> usize {
+    let w = pane_cols.saturating_sub(origin + 2);
+    if w >= FOLD_MIN_WIDTH { w } else { 0 }
+}
+
+/// 두 행 사이가 Claude 가 **스스로 접은** 자리인가 — 정본 `fold_join` 을 옮긴 것(pytmux-942).
+/// `None` = 진짜 줄바꿈 · `Some(" ")` = 낱말 접힘(사이 공백 하나) · `Some("")` = 꽉 찬 행.
+fn fold_join(upper: (usize, usize, usize), lower_word: usize, lower_first: usize, width: usize)
+    -> Option<&'static str> {
+    let (upper_w, upper_last, upper_word) = upper;
+    if width == 0 || lower_first == 0 || upper_w > width || upper_w + 1 + lower_word <= width {
+        return None;
+    }
+    if upper_w >= width {
+        return Some("");
+    }
+    if upper_w + 1 == width && upper_last == 2 && lower_first == 2 && upper_word + lower_word > width {
+        return Some("");
+    }
+    Some(" ")
+}
+
+/// 방금 끝난 행의 접힘 재료 `(글 폭, 마지막 글자 폭, 마지막 낱말 폭)` — 정본 `_fold_upper`.
+fn fold_upper(content: &str, width: usize) -> (usize, usize, usize) {
+    let w = crate::compose::display_width;
+    let last = content.chars().last().map_or(0, |c| w(&c.to_string()));
+    let word = content.rsplit(' ').next().map_or(0, w);
+    (width, last, word)
+}
+
 /// 큐 대기 중 라이브 입력칸에 뜨는 플레이스홀더인가(실제 입력이 아니다).
 ///
 /// 2026-07-18 제보: 이 안내문이 작성창 시드로 딸려 왔다.
@@ -319,8 +367,19 @@ pub fn input_region(lines: &[String], cursor_y: Option<usize>) -> Option<(usize,
 /// ★ 종전에는 「윗줄에 이어 붙는 행」으로 읽었다(정본도 같았다) — 서버 값과 한 칸
 /// 어긋나 넘어간 자리에 개행이 끼었다(pytmux-852). 지금은 정본과 함께 서버 규약 하나다.
 ///
-/// 반환값 세 가지의 뜻은 모듈 문서 참조.
+/// Claude 가 스스로 접은 행(단말 wrap 표식 없음 · pytmux-942)은 정본 `fold_join` 과 같은 판정으로 잇는다 —
+/// 접힌 공백은 공백, 꽉 찬 행은 빈 이음이다. 반환값 세 가지의 뜻은 모듈 문서 참조.
 pub fn input_text(lines: &[String], wrap: &[usize], cursor_y: Option<usize>) -> Option<String> {
+    scrape(lines, wrap, cursor_y, false)
+}
+
+/// [`input_text`] 와 같은 긁기인데 Claude 가 접은 자리마다 **행을 나눈** 글(정본 `fold_rows_text`) — 통째
+/// 대체가 `End`·`Ctrl+U` 횟수를 화면 행으로 세게 쓴다(그 두 키는 접힌 행 단위다 · pytmux-942).
+pub fn input_rows_text(lines: &[String], wrap: &[usize], cursor_y: Option<usize>) -> Option<String> {
+    scrape(lines, wrap, cursor_y, true)
+}
+
+fn scrape(lines: &[String], wrap: &[usize], cursor_y: Option<usize>, rows_mode: bool) -> Option<String> {
     if lines.is_empty() {
         return None;
     }
@@ -342,6 +401,14 @@ pub fn input_text(lines: &[String], wrap: &[usize], cursor_y: Option<usize>) -> 
         return Some(String::new());
     }
     let mut parts: Vec<String> = Vec::new();
+    // 접는 폭(pytmux-942 · 정본 `claude_input_map`) — 박스면 위 경계 행이 패널 폭을 다 덮는다. 경계가
+    // 없는 블록(busy)은 폭을 모른다(문자열 행 — 정본도 접힘을 안 본다).
+    let pane_cols = match (top, bottom) {
+        (Some(t), Some(b)) if t < b => crate::compose::display_width(lines[t].trim_end()),
+        _ => 0,
+    };
+    let mut origin = 0usize;
+    let mut upper: Option<(usize, usize, usize)> = None;
     // 연속 줄에서 떼어낼 **정렬 들여쓰기 폭**. 첫 줄에서 학습한다 — 연속 줄은 첫 줄의
     // 텍스트 시작 열에 맞춰 들여써지므로, 첫 줄이 마커·패딩으로 소비한 폭이 곧 그 값이다.
     // 종전 정본은 2칸으로 못박아, 세로 테두리가 없어 바깥 패딩이 안쪽에 남는 현행 UI 에서
@@ -364,7 +431,10 @@ pub fn input_text(lines: &[String], wrap: &[usize], cursor_y: Option<usize>) -> 
             };
             // 폭은 **문자 수**로 센다(바이트로 세면 한글이 섞인 줄에서 어긋난다).
             indent = inner.chars().count().saturating_sub(t.chars().count());
-            parts.push(t.trim_end().to_owned());
+            origin = col_of(&lines[ri], inner_start(&lines[ri]) + indent);
+            let body = t.trim_end();
+            upper = Some(fold_upper(body, crate::compose::display_width(body)));
+            parts.push(body.to_owned());
             continue;
         }
         // 연속 줄: 정렬용 들여쓰기(indent 칸까지)만 떼고 잇는다. 그 이상은 사용자가 친
@@ -376,12 +446,25 @@ pub fn input_text(lines: &[String], wrap: &[usize], cursor_y: Option<usize>) -> 
         }
         let body: String = chars[j..].iter().collect();
         let body = body.trim_end();
-        // 묻는 것은 **윗행**이다 — 윗행이 이 행으로 넘어왔으면 개행 없이 잇는다.
+        let start = col_of(&lines[ri], inner_start(&lines[ri]) + j);
+        // 묻는 것은 **윗행**이다 — 윗행이 이 행으로 넘어왔으면 개행 없이 잇는다. 아니면 Claude 가 스스로
+        // 접은 자리인지 본다(pytmux-942 · 정본 `_fold_between`).
+        let fold = if rows_mode || start != origin || body.is_empty() {
+            None
+        } else {
+            let w = crate::compose::display_width;
+            let first = body.chars().next().map_or(0, |c| w(&c.to_string()));
+            let word = body.split(' ').next().map_or(0, w);
+            upper.and_then(|u| fold_join(u, word, first, fold_width(pane_cols, origin)))
+        };
         parts.push(if ri > 0 && wrap.contains(&(ri - 1)) {
             body.to_owned()
+        } else if let Some(sep) = fold {
+            format!("{sep}{body}")
         } else {
             format!("\n{body}")
         });
+        upper = Some(fold_upper(body, (start + crate::compose::display_width(body)).saturating_sub(origin)));
     }
     let text = parts.concat();
     if is_placeholder(text.trim()) {
@@ -453,4 +536,26 @@ mod tests {
         assert_eq!(input_text(&screen, &[], Some(3)), None);
         assert_eq!(input_text(&screen, &[], Some(0)), None);
     }
+
+    #[test]
+    fn claude_folds_read_as_spaces_but_rows_text_keeps_one_line_per_row() {
+        // pytmux-942 — Claude 가 스스로 접은 긴 줄(실측 108열). 시드는 원 버퍼(공백) · 통째 대체의 셈은 화면 행.
+        let lorem = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor \
+                     incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam";
+        let rule = "─".repeat(108);
+        let screen = vec![
+            String::new(),
+            rule.clone(),
+            format!("❯\u{a0}{}", &lorem[..100]),
+            format!("  {}", &lorem[101..]),
+            rule,
+        ];
+        assert_eq!(input_text(&screen, &[], Some(3)).as_deref(), Some(lorem));
+        let rows = format!("{}\n{}", &lorem[..100], &lorem[101..]);
+        assert_eq!(input_rows_text(&screen, &[], Some(3)), Some(rows));
+        // 대조군 — 짧은 줄 뒤 진짜 줄바꿈은 그대로.
+        let short = vec!["─".repeat(108), "❯\u{a0}short".to_owned(), "  next".to_owned(), "─".repeat(108)];
+        assert_eq!(input_text(&short, &[], Some(2)).as_deref(), Some("short\nnext"));
+    }
+
 }

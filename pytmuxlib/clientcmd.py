@@ -259,6 +259,9 @@ class _CommandMixin:
             return
         # 사용자가 패널에 직접 친 입력이 끼어들면 통째 대체의 확인을 거둔다(pytmux-854) —
         # 적용 직후 Enter 로 제출하면 입력칸이 비는데, 그것을 «잔여»로 알리면 거짓 경보다.
+        # 단계 비우기가 아직 남았으면(pytmux-861) 남은 단계와 붙여넣기를 먼저 다 보낸다 — 거두면서
+        # 작성창 글을 버리지 않는다.
+        self._prompt_stage_flush()
         self._prompt_verify = None
         buf = getattr(self, "_prompt_buf", None)
         if buf is None:
@@ -322,31 +325,91 @@ class _CommandMixin:
            `DEL`×글자 수 로 비우고 붙인 뒤, 재긁기로 결과를 확인한다(`_prompt_verify_tick`).
            종전 `DEL`×글자 수 만으로는 커서가 끝이 아닐 때 커서 뒤 글이 남았고, `Ctrl+E`
            한 번은 실측으로 현재 줄 끝뿐이라 위쪽 줄 커서에서 아래 줄이 남았다.
+           ★ 비우기는 **단계로** 보낸다(pytmux-861 결함 A · `promptreplace.clear_stages`): 첫 단계만
+           여기서 쓰고, 나머지 단계와 붙여넣기는 확인 틱(`_prompt_stage_step`)이 화면 정착마다 하나씩
+           보낸다 — 실 Claude 가 한 쓰기의 큰 묶음을 차례대로 소화하지 못해 앞 3글자를 남겼다.
         ② 못 긁으면(셸 등 — 키 추적치 폴백) **종전 그대로** `DEL`×글자 수. 셸의 줄 편집기가
            `End`/`Ctrl+U` 를 같은 뜻으로 받는다는 보장이 없다(cmd.exe 등). 확인도 없다 —
            잴 화면이 없다.
 
         `paste` 는 서버가 `pane.bracketed` 면 `ESC[200~…201~` 로 감싸 멀티라인이 줄마다
         제출되지 않는다. 끝에 Enter 를 안 붙인다(제출은 사용자가)."""
+        self._prompt_stage_flush()               # 앞선 대체의 남은 단계(있으면)부터
         scraped = clientfeatures.prompt_text(self, pane_id)
-        if scraped is not None:
-            clear = promptreplace.clear_bytes(scraped)
-        else:
-            cur = (getattr(self, "_prompt_buf", None) or {}).get(pane_id, "")
-            clear = b"\x7f" * len(cur)
-        if clear:
-            self.send_input(clear)
         buf = getattr(self, "_prompt_buf", None)
+        cur = (buf or {}).get(pane_id, "") if isinstance(buf, dict) else ""
         if isinstance(buf, dict):
             buf[pane_id] = text      # 이제 프롬프트에 이 글이 있다(빈 글이면 빔)
+        self._prompt_verify = None
+        if scraped is None:
+            clear = b"\x7f" * len(cur)
+            if clear:
+                self.send_input(clear)
+            if text:
+                self.send_cmd("paste", text=text)
+            return
+        now = time.monotonic()
+        # 횟수는 화면 행으로 센다 — Claude 가 접은 행에서 End·Ctrl+U 는 행 단위다(pytmux-942).
+        rows = clientfeatures.prompt_text(self, pane_id, rows=True)
+        stages = [] if promptreplace.is_empty_box(scraped) else promptreplace.clear_stages(
+            scraped if rows is None else rows)
+        self._prompt_verify = {
+            "pane": pane_id, "expect": text,
+            "deadline": now + promptreplace.VERIFY_DEADLINE,
+            # 단계 비우기(pytmux-861) — 남은 단계 · 붙일 글(None = 이미 붙였다) · 보낸 때의 화면/시각 ·
+            # 직전 틱의 화면(«멎었다» 판정).
+            "stages": list(stages), "paste": text, "sent": scraped, "sent_at": now, "prev": scraped}
+        self._prompt_stage_send(self._prompt_verify, now, scraped)    # 첫 단계(빈 칸이면 곧바로 붙이기)
+        self._prompt_verify_later()
+
+    def _prompt_stage_send(self, v, now, scraped) -> bool:
+        """단계 하나(또는 붙여넣기)를 보낸다 → 보낼 것이 남았었나."""
+        if v["stages"]:
+            stage = v["stages"].pop(0)
+            self.send_input(stage)
+            v["sent"], v["sent_at"], v["prev"] = scraped, now, scraped
+            return True
+        if v.get("paste") is not None:
+            text, v["paste"] = v["paste"], None
+            if text:
+                self.send_cmd("paste", text=text)
+            v["deadline"] = now + promptreplace.VERIFY_DEADLINE
+            return True
+        return False
+
+    def _prompt_stage_step(self, now, scraped) -> bool:
+        """단계 비우기 한 걸음(pytmux-861 결함 A) → 아직 단계·붙여넣기가 남았나.
+
+        보낸 단계가 **정착**하면(화면이 움직였다가 한 틱 그대로 · 또는 `STAGE_SETTLE` 동안 반응 없음)
+        다음 단계를 보낸다. 상자가 비었으면(`is_empty_box` — 안내 글자 포함) 남은 단계를 건너뛰고
+        붙인다. 화면을 못 읽으면(None) 남은 것을 한꺼번에 보낸다(종전 바이트 — 잴 것이 없다)."""
+        v = getattr(self, "_prompt_verify", None)
+        if not v or not (v.get("stages") or v.get("paste") is not None):
+            return False
+        if scraped is None:
+            self._prompt_stage_flush()
+            return False
+        moved = scraped != v["sent"]
+        stable = scraped == v["prev"]
+        v["prev"] = scraped
+        if not ((moved and stable) or now - v["sent_at"] >= promptreplace.STAGE_SETTLE):
+            return True
+        if promptreplace.is_empty_box(scraped):
+            v["stages"] = []
+        return self._prompt_stage_send(v, now, scraped)
+
+    def _prompt_stage_flush(self):
+        """남은 단계와 붙여넣기를 한꺼번에 보낸다(사용자 입력이 끼어들었다 · 화면을 못 읽는다 · 새 대체)."""
+        v = getattr(self, "_prompt_verify", None)
+        if not v or not (v.get("stages") or v.get("paste") is not None):
+            return
+        rest = b"".join(v["stages"])
+        v["stages"] = []
+        if rest:
+            self.send_input(rest)
+        text, v["paste"] = v["paste"], None
         if text:
             self.send_cmd("paste", text=text)
-        self._prompt_verify = None
-        if scraped is not None:
-            self._prompt_verify = {
-                "pane": pane_id, "expect": text,
-                "deadline": time.monotonic() + promptreplace.VERIFY_DEADLINE}
-            self._prompt_verify_later()
 
     def _prompt_verify_later(self):
         try:
@@ -364,12 +427,16 @@ class _CommandMixin:
         v = getattr(self, "_prompt_verify", None)
         if not v:
             return None
-        got = promptreplace.verdict(
-            v["expect"], clientfeatures.prompt_text(self, v["pane"]))
+        t = time.monotonic() if now is None else now
+        scraped = clientfeatures.prompt_text(self, v["pane"])
+        if (v.get("stages") or v.get("paste") is not None) and self._prompt_stage_step(t, scraped):
+            self._prompt_verify_later()          # 단계 비우기 중(pytmux-861) — 확인은 붙인 뒤에
+            return promptreplace.PENDING
+        got = promptreplace.verdict(v["expect"], scraped)
         if got != promptreplace.PENDING:
             self._prompt_verify = None
             return got
-        if (time.monotonic() if now is None else now) >= v["deadline"]:
+        if t >= v["deadline"]:
             self._prompt_verify = None
             self.display_message(i18n.t("compose.verify_failed"))
             return "mismatch"

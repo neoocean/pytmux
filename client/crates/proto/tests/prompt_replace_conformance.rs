@@ -30,6 +30,29 @@ struct Fixture {
     clear_cases: Vec<ClearCase>,
     verdict_cases: Vec<VerdictCase>,
     exact: Exact,
+    stage: Stage,
+    empty_hint: Hint,
+    stage_cases: Vec<StageCase>,
+}
+
+/// 단계 비우기(pytmux-861 결함 A).
+#[derive(Deserialize)]
+struct Stage {
+    max_bytes: usize,
+    settle_ms: u64,
+}
+
+/// 빈 칸 안내 글자(pytmux-861 결함 B).
+#[derive(Deserialize)]
+struct Hint {
+    prefix: String,
+    suffix: String,
+}
+
+#[derive(Deserialize)]
+struct StageCase {
+    old: String,
+    stages_hex: Vec<String>,
 }
 
 /// 정확 채널(pytmux-857)의 와이어 낱말.
@@ -110,6 +133,28 @@ fn every_verdict_case_matches_the_spec() {
         })
         .collect();
     assert!(wrong.is_empty(), "정본과 다른 판정 {}개:\n  - {}", wrong.len(), wrong.join("\n  - "));
+}
+
+#[test]
+fn every_stage_case_matches_the_spec() {
+    // pytmux-861 결함 A — 두 클라가 같은 단계로 자르고, 단계를 이어 붙이면 clear_bytes 그대로다.
+    let f = fixture();
+    assert_eq!(pr::STAGE_MAX_BYTES, f.stage.max_bytes);
+    assert_eq!(pr::STAGE_SETTLE, Duration::from_millis(f.stage.settle_ms));
+    assert_eq!((pr::HINT_PREFIX, pr::HINT_SUFFIX), (f.empty_hint.prefix.as_str(), f.empty_hint.suffix.as_str()));
+    assert!(f.stage_cases.len() > 1, "픽스처가 비었다 — 빈 결과는 통과가 아니다");
+    let wrong: Vec<String> = f
+        .stage_cases
+        .iter()
+        .filter_map(|c| {
+            let stages = pr::clear_stages(&c.old);
+            let got: Vec<String> = stages.iter().map(|s| hex(s)).collect();
+            assert_eq!(stages.concat(), pr::clear_bytes(&c.old), "단계를 이으면 clear_bytes 여야 한다");
+            assert!(stages.iter().all(|s| s.len() <= pr::STAGE_MAX_BYTES), "한 단계가 상한을 넘었다");
+            (got != c.stages_hex).then(|| format!("{:?}\n     정본: {:?}\n     우리: {got:?}", c.old, c.stages_hex))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "정본과 다른 단계 {}개:\n  - {}", wrong.len(), wrong.join("\n  - "));
 }
 
 #[test]

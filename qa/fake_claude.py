@@ -37,6 +37,7 @@
 | `--paste-collapse N` | `…_PASTE_COLLAPSE` | 줄바꿈이 N 개 이상인 붙여넣기를 `[Pasted text #k +M lines]` 로 접는다(화면에서 손실) |
 | `--ignore-key K[,K…]` | `…_IGNORE_KEY` | 그 키를 못 들은 척한다(예: `ctrl-u`) |
 | `--no-footer` | `…_NO_FOOTER=1` | `? for shortcuts` 를 안 그린다(→ 서버가 Claude 로 못 알아본다) |
+| `--word-wrap` | `…_WORD_WRAP=1` | 실 Claude 처럼 **낱말로** 접는다(pytmux-942 · `wrap-ansi` `hard:true, trim:false` — 접힌 공백은 윗행 끝에 남는다). 기본은 글자 접기. ⚠ End·Ctrl+U 는 그대로 논리 줄 단위다(실 Claude 는 화면 행) |
 | `--bs-fault few:K` · `many:K` | `…_BS_FAULT` | K 번째(1부터) Backspace 를 삼킨다(few · «한 글자 덜 지움») · 두 글자를 지운다(many · «한 글자 더 지움») — 직접 편집 폐루프(pytmux-855)의 복구 길 |
 
 ⚠ **실 Claude Code 와의 충실도는 검증되지 않았다** — 상자 모양·키 동작은 버전마다
@@ -70,6 +71,7 @@ PASTE_START = ESC + "[200~"
 PASTE_END = ESC + "[201~"
 PROMPT = "> "
 FOOTER = "? for shortcuts"
+EMPTY_HINT = 'Try "edit <filepath> to…"'
 SUBMIT_PREFIX = "SUBMITTED:"
 STATE_VERSION = 1
 #: 홀로 온 ESC 를 «Esc 키» 로 확정하기까지 기다리는 시간(초). 시퀀스가 두 번의 read 로
@@ -92,10 +94,23 @@ class Faults:
     no_footer: bool = False
     #: `("few"|"many", K)` 또는 `()` — K 번째 Backspace 에 거는 결함(pytmux-855).
     bs_fault: tuple = ()
+    #: 실 Claude 매트릭스(pytmux-861 코멘트 251401)의 꼴 — 한 번에 읽은 덩어리가 이 바이트를 넘고 지우기 키가
+    #: 들어 있으면 Ctrl+U 를 흘리고 Backspace 가 앞 `burst_keep` 글자를 못 지운다(실측: 62B 정상 · 66B 부터
+    #: 앞 3글자가 남았다). `empty_hint` = 빈 입력칸에 `Try "…"` 안내 글자를 그린다. 0/False = 끔.
+    burst_limit: int = 0
+    burst_keep: int = 3
+    empty_hint: bool = False
+    word_wrap: bool = False      # 고장이 아니라 충실도 손잡이(pytmux-942) — `active()` 에 안 든다
 
     def active(self) -> bool:
         return bool(self.drop_every or self.echo_delay_ms or self.soft_cursor
-                    or self.paste_collapse or self.ignore or self.no_footer or self.bs_fault)
+                    or self.paste_collapse or self.ignore or self.no_footer or self.bs_fault
+                    or self.burst_limit or self.empty_hint)
+
+    def lossy(self, chunk: str) -> bool:
+        """이 덩어리가 넘쳤나(`burst_limit`) — 지우기 키가 든 큰 덩어리만."""
+        return bool(self.burst_limit and len(chunk.encode("utf-8")) > self.burst_limit
+                    and ("\x7f" in chunk or "\x15" in chunk))
 
 
 def parse_bs_fault(text: str) -> tuple:
@@ -270,6 +285,9 @@ class Editor:
     editor_runs: int = 0
     editor_rc: int | None = None
     editor_result: str = ""
+    #: 지금 처리하는 덩어리가 넘쳤다(`Faults.burst_limit`) · 그래서 흘린 지우기 키 수.
+    lossy: bool = False
+    burst_dropped: int = 0
 
     # ── 사건 ─────────────────────────────────────────────────────────────────
     def handle(self, ev) -> None:
@@ -284,6 +302,12 @@ class Editor:
         if name in f.ignore:
             self.ignored += 1
             self.log.append("ignore:" + _log_name(kind, val))
+            return
+        if self.lossy and kind == "key" and (
+                val == "ctrl-u" or (val == "backspace" and self.cur <= f.burst_keep)):
+            self.burst_dropped += 1
+            self.log.append("burst:" + _log_name(kind, val))
+            self.seq += 1
             return
         if kind == "key" and val == "backspace" and f.bs_fault:
             self.bs_seen += 1
@@ -660,10 +684,50 @@ def layout(text: str, cur: int, width: int):
     return rows, pos
 
 
-def render(ed: Editor, cols: int, rows: int, footer: bool = True) -> Frame:
+def layout_words(text: str, cur: int, width: int):
+    """실 Claude 의 낱말 접기(pytmux-942 · v2.1.337 번들 판독 — `wrap-ansi(…, {hard:true, trim:false})`).
+    `layout` 과 같은 꼴을 돌려준다. 낱말이 안 들어가면 다음 행으로 가고 그 앞 공백은 윗행 끝에 남는다 ·
+    꽉 찬 행 뒤 공백은 아랫행 머리로 · 폭보다 긴 낱말은 칸으로 자른다. 커서가 접힌 자리(윗행 끝 다음)면
+    아랫행 처음이다 — 논리 줄 끝만 그 행 끝에 선다."""
+    width = max(1, width)
+    rows, pos, base = [], None, 0
+    for ln in text.split("\n"):
+        spans, a, w = [], 0, 0           # 행마다 (시작, 끝) — 이 논리 줄 안 오프셋
+        i = 0
+        for k, word in enumerate(ln.split(" ")):
+            if k:
+                if w >= width:
+                    spans.append((a, i))
+                    a, w = i, 0
+                i, w = i + 1, w + 1
+            wl = sum(cell_width(ch) for ch in word)
+            if wl > width:
+                for ch in word:
+                    if w + cell_width(ch) > width:
+                        spans.append((a, i))
+                        a, w = i, 0
+                    i, w = i + 1, w + cell_width(ch)
+                continue
+            if w + wl > width and w > 0 and wl > 0:
+                spans.append((a, i))
+                a, w = i, 0
+            i, w = i + len(word), w + wl
+        spans.append((a, i))
+        for n, (a, b) in enumerate(spans):
+            if pos is None and base + a <= cur and (cur < base + b or (n == len(spans) - 1
+                                                                     and cur == base + b)):
+                pos = (len(rows), text_width(ln[a:cur - base]))
+            rows.append(ln[a:b])
+        base += len(ln) + 1
+    return rows, pos or (len(rows) - 1, text_width(rows[-1]))
+
+
+def render(ed: Editor, cols: int, rows: int, footer: bool = True, word_wrap: bool = False) -> Frame:
     cols = max(cols, 12)
     inner = cols - 6                     # "│ " + "> " + 글 + " │"
-    body, (cr, cc) = layout(ed.text, ed.cur, inner)
+    body, (cr, cc) = (layout_words if word_wrap else layout)(ed.text, ed.cur, inner)
+    if not ed.text and ed.faults.empty_hint:
+        body = [_clip(EMPTY_HINT, inner)]        # 빈 칸의 안내 글자(커서는 0 자리 그대로 · pytmux-861)
     box = ["╭" + "─" * (cols - 2) + "╮"]
     for i, row in enumerate(body):
         lead = PROMPT if i == 0 else " " * len(PROMPT)
@@ -778,8 +842,10 @@ def run_keys(data, faults: Faults | None = None, editor: Editor | None = None) -
         data = data.decode("utf-8", "replace")
     ed = editor or Editor(faults=faults or Faults())
     dec = KeyDecoder()
+    ed.lossy = ed.faults.lossy(data)          # 한 덩어리로 읽는다(본체 루프의 한 번 읽기와 같다)
     for ev in dec.feed(data) + dec.flush():
         ed.handle(ev)
+    ed.lossy = False
     return ed
 
 
@@ -947,7 +1013,10 @@ def faults_from(args) -> Faults:
         paste_collapse=pick_int(args.paste_collapse, "PASTE_COLLAPSE"),
         ignore=keys,
         no_footer=pick_flag(args.no_footer, "NO_FOOTER"),
-        bs_fault=parse_bs_fault(args.bs_fault if args.bs_fault is not None else env("BS_FAULT")))
+        word_wrap=pick_flag(args.word_wrap, "WORD_WRAP"),
+        bs_fault=parse_bs_fault(args.bs_fault if args.bs_fault is not None else env("BS_FAULT")),
+        burst_limit=pick_int(args.burst_limit, "BURST_LIMIT"),
+        empty_hint=pick_flag(args.empty_hint, "EMPTY_HINT"))
 
 
 def parse_args(argv=None):
@@ -960,7 +1029,11 @@ def parse_args(argv=None):
     ap.add_argument("--paste-collapse", type=int)
     ap.add_argument("--ignore-key")
     ap.add_argument("--no-footer", action="store_true", default=None)
+    ap.add_argument("--word-wrap", action="store_true", default=None)
     ap.add_argument("--bs-fault", help="few:K | many:K — K 번째 Backspace 결함(pytmux-855)")
+    ap.add_argument("--burst-limit", type=int, help="넘친 덩어리의 지우기 결함 문턱(바이트 · pytmux-861)")
+    ap.add_argument("--empty-hint", action="store_true", default=None,
+                    help='빈 입력칸에 Try "…" 안내 글자(pytmux-861)')
     ap.add_argument("--selftest", action="store_true",
                     help="적합성 표만 돌리고 끝낸다(단말 없이)")
     return ap.parse_args(argv)
@@ -1000,7 +1073,7 @@ def main(argv=None) -> int:
     err = ""
     try:
         term.write("\x1b[?2004h\x1b[2J")
-        frame = render(ed, size[0], size[1], footer=not faults.no_footer)
+        frame = render(ed, size[0], size[1], footer=not faults.no_footer, word_wrap=faults.word_wrap)
         frame.seq = ed.seq
         term.write(paint(frame, faults.soft_cursor, size[0]))
         write_state(args.state, snapshot(ed, frame, size))
@@ -1022,6 +1095,7 @@ def main(argv=None) -> int:
             if chunk:
                 last_input = now
                 events = dec.feed(chunk)
+                ed.lossy = faults.lossy(chunk)
             elif dec.pending() and now - last_input >= ESC_TIMEOUT:
                 events = dec.flush()
             for ev in events:
@@ -1032,6 +1106,7 @@ def main(argv=None) -> int:
                     external_edit(ed, editor_tokens())
                     term.write("\x1b[2J")
                     render_at = render_at or time.monotonic()
+            ed.lossy = False
             if events:
                 # ★ 진짜 버퍼는 **곧바로** 쓴다 — 화면이 늦는(echo 지연) 고장에서도
                 #   오라클은 진실을 본다. 화면은 아래에서 따로 그린다.
@@ -1045,7 +1120,8 @@ def main(argv=None) -> int:
                 render_at = render_at or now
             if render_at and time.monotonic() >= render_at:
                 render_at = 0.0
-                frame = render(ed, size[0], size[1], footer=not faults.no_footer)
+                frame = render(ed, size[0], size[1], footer=not faults.no_footer,
+                               word_wrap=faults.word_wrap)
                 frame.seq = ed.seq
                 term.write(paint(frame, faults.soft_cursor, size[0]))
                 write_state(args.state, snapshot(ed, frame, size))

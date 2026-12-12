@@ -35,6 +35,8 @@ KEYS = ("end", "ctrl_u", "del", "ends_extra", "max_ends", "kills_per_line", "kil
         "max_kills", "verify_deadline_ms", "paste_placeholder", "ws")
 
 EXACT_KEYS = ("action", "msg", "ops", "ok", "changed", "reasons", "guard_ms")   # pytmux-857
+STAGE_KEYS = ("max_bytes", "settle_ms")      # pytmux-861 결함 A — 단계 비우기
+HINT_KEYS = ("prefix", "suffix")             # pytmux-861 결함 B — 빈 칸 안내 글자
 
 
 def collect(pytmux_root: pathlib.Path) -> dict:
@@ -50,10 +52,18 @@ def collect(pytmux_root: pathlib.Path) -> dict:
     exact = doc.get("exact")
     if not isinstance(exact, dict) or not exact.get("reasons"):
         raise SystemExit(f"{path.name}: 정확 채널(exact) 칸이 없다 — pytmux-857")
+    stage, hint = doc.get("stage"), doc.get("empty_hint")
+    stage_cases = list(doc.get("stage_cases") or ())
+    if not isinstance(stage, dict) or not isinstance(hint, dict) or not stage_cases:
+        raise SystemExit(f"{path.name}: 단계 비우기(stage · stage_cases)·안내 글자(empty_hint) 칸이 "
+                         f"없다 — pytmux-861")
     out = {k: doc[k] for k in KEYS}
     out["exact"] = {k: exact[k] for k in EXACT_KEYS}
+    out["stage"] = {k: stage[k] for k in STAGE_KEYS}
+    out["empty_hint"] = {k: hint[k] for k in HINT_KEYS}
     out["clear_cases"] = clear
     out["verdict_cases"] = verdict
+    out["stage_cases"] = stage_cases
     return out
 
 

@@ -118,13 +118,14 @@ fn selection_keys_go_to_the_engine_not_the_pane() {
     assert_eq!(p(Key::Char('c'), Mods::CTRL), (vec![vec![0x03]], vec![]));
 }
 
-/// GUI 의 기본값이 정본 스펙(사본 픽스처)의 기본과 같다 — on · select-all(사용자 결정 2026-12-09).
+/// GUI 의 기본값이 정본 스펙(사본 픽스처)의 기본과 같다 — copy(사용자 결정 2026-12-12 · pytmux-861) ·
+/// select-all(2026-12-09).
 #[test]
 fn defaults_match_the_canonical_spec() {
     let c = base::Config::default();
     assert_eq!(c.claude_edit_select, proto::prompt_sel::spec_default("select").unwrap());
     assert_eq!(c.claude_edit_ctrl_a, proto::prompt_sel::spec_default("ctrl_a").unwrap());
-    assert_eq!((c.claude_edit_select.as_str(), c.claude_edit_ctrl_a.as_str()), ("on", "select-all"));
+    assert_eq!((c.claude_edit_select.as_str(), c.claude_edit_ctrl_a.as_str()), ("copy", "select-all"));
 }
 
 #[test]

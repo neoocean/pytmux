@@ -296,10 +296,10 @@
     },
     {
       "key": "set claude-edit-select",
-      "line": "set claude-edit-select copy",
+      "line": "set claude-edit-select on",
       "why": "정본 파일 파서가 받는 옵션",
       "read": {
-        "claude_edit_select": "copy"
+        "claude_edit_select": "on"
       }
     },
     {
@@ -336,10 +336,10 @@
     },
     {
       "key": "set claude_edit_select",
-      "line": "set claude_edit_select copy",
+      "line": "set claude_edit_select on",
       "why": "정본 파일 파서가 받는 옵션",
       "read": {
-        "claude_edit_select": "copy"
+        "claude_edit_select": "on"
       }
     },
     {

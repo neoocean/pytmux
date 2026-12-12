@@ -1138,8 +1138,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self.claude_edit_keys = bool(config.get("claude_edit_keys", True))
             self.claude_edit_undo_key = claude_edit_undo_value(
                 config.get("claude_edit_undo_key", "off"))
-            # Claude 프롬프트 직접 선택(pytmux-853 · `claude/promptsel.py`) — 기본 on(사용자 결정
-            # 2026-12-09 · M1 에서는 copy 와 같은 동작, pytmux-855 가 들어오면 편집 합성까지) · Ctrl+A 는
+            # Claude 프롬프트 직접 선택(pytmux-853 · `claude/promptsel.py`) — 기본 copy(사용자 결정
+            # 2026-12-12 · pytmux-861: on 의 편집 합성(855)이 실 Claude 에서 프롬프트를 망가뜨려 되돌렸다) · Ctrl+A 는
             # select-all(한 번 = 프롬프트 전체 선택 · 줄 처음은 Home). 기본값의 정본은 스펙 한 곳이다.
             from .claude.promptsel import CTRL_A_DEFAULT, SELECT_DEFAULT
             self.claude_edit_select = claude_edit_select_value(

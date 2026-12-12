@@ -969,7 +969,8 @@ def _claude_prompt_screen(app, pid, text, cx=None):
 
 async def test_compose_apply_on_claude_pane_sends_replace_bytes_and_verifies():
     """작성창 적용(Claude 패널) — 통째 대체 바이트가 먼저, 그다음 paste. 그리고 재긁기
-    확인이 걸린다: 화면이 기대 글이면 조용히 끝나고, 기한이 지나도 다르면 **한 번** 알린다."""
+    확인이 걸린다: 화면이 기대 글이면 조용히 끝나고, 기한이 지나도 다르면 **한 번** 알린다.
+    비우기는 단계로 나간다(pytmux-861 결함 A) — 이 시험의 화면은 멎어 있어 단계가 `STAGE_SETTLE` 마다 간다."""
     import time as _t
     from textual.widgets import TextArea as _TA
     from pytmuxlib import i18n, promptreplace as pr
@@ -987,9 +988,11 @@ async def test_compose_apply_on_claude_pane_sends_replace_bytes_and_verifies():
         assert ta.text == "hello world", repr(ta.text)
         ta.text = "new text"
         await pilot.press("ctrl+s")
-        await wait_until(pilot, lambda: sent_cmd)
-        assert sent_in == [pr.clear_bytes("hello world")], sent_in
+        await wait_until(pilot, lambda: sent_in)
         assert sent_in[0].startswith(b"\x1b[F"), "버퍼 끝으로 옮기기(End 반복)가 빠졌다"
+        assert await wait_until(pilot, lambda: sent_cmd), "남은 단계·붙여넣기가 안 갔다"
+        assert sent_in == pr.clear_stages("hello world"), sent_in      # 이으면 종전 바이트 그대로
+        assert b"".join(sent_in) == pr.clear_bytes("hello world")
         assert ("paste", {"text": "new text"}) in sent_cmd, sent_cmd
         # 화면이 아직 옛 글 → 기다린다(알리지 않는다).
         assert app._prompt_verify_tick() == pr.PENDING
@@ -1002,6 +1005,7 @@ async def test_compose_apply_on_claude_pane_sends_replace_bytes_and_verifies():
         # 두 번째 — 잔여가 남은 화면이 기한을 넘기면 한 번 알린다.
         _claude_prompt_screen(app, pid, "a\nb")
         app._prompt_replace(pid, "X")
+        app._prompt_stage_flush()                 # 단계는 위에서 쟀다 — 여기서는 확인만 본다
         _claude_prompt_screen(app, pid, "X\nb")
         assert app._prompt_verify_tick(now=0.0) == pr.PENDING   # 기한 전
         assert app._prompt_verify_tick(now=_t.monotonic() + 60) == "mismatch"
@@ -1027,12 +1031,51 @@ async def test_compose_apply_emptied_on_claude_pane_clears_and_verifies_empty():
         await _wait_compose(pilot, app)
         app.screen_stack[-1].query_one(_TA).text = ""
         await pilot.press("ctrl+s")
-        await wait_until(pilot, lambda: sent_in)
-        assert sent_in == [pr.clear_bytes("한글넷")], sent_in
+        assert await wait_until(pilot, lambda: b"".join(sent_in) == pr.clear_bytes("한글넷")), sent_in
         assert not [c for c in sent_cmd if c[0] == "paste"], sent_cmd
         assert i18n.t("compose.empty") in msgs, msgs
         _claude_prompt_screen(app, pid, "")
-        assert app._prompt_verify_tick() == pr.OK
+        # 마지막 단계가 정착해야(움직였다가 한 틱 그대로) 붙이기 단계(빈 글 — 안 붙인다)를 지나 확인한다.
+        import time as _t
+        t0 = _t.monotonic()
+        got = [app._prompt_verify_tick(now=t0 + 0.1 * i) for i in range(1, 6)]
+        assert pr.OK in got and "mismatch" not in got, got
+    await _with_app(body)
+
+
+async def test_942_apply_counts_claude_folded_rows():
+    """pytmux-942: Claude 가 스스로 접은 긴 프롬프트 — 작성창 시드는 원 버퍼 글(가짜 개행 없음)이고, 통째 대체는
+    End·Ctrl+U 횟수를 **화면 행** 으로 센다(그 두 키가 접힌 행 단위다 · 번들 판독). 원 글로 세면 윗행 커서에서
+    아래 행이 남는다 — 그 대조군도 같은 대역(`FakePrompt(width=…)`)에 먹여 잰다."""
+    from _fake_prompt import FakePrompt
+    from pytmuxlib import promptreplace as pr
+    from pytmuxlib.claude.claude import claude_input_map, fold_rows_text
+    long5 = " ".join(["Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor "
+                      "incididunt ut labore et dolore magna aliqua"] * 4)
+
+    async def body(app, pilot, srv):
+        sent_in = []
+        app.send_input = lambda d: sent_in.append(d)
+        app.send_cmd = lambda action, **kw: None
+        pid = app.layout.get("active")
+        fp = FakePrompt(long5, 30, width=90)
+        app._dispatch_guarded = lambda _msg: None
+        app.pane_content = {pid: ([[(ln, {})] for ln in fp.rows()], fp.cursor_xy())}
+        app.pane_wrap = {pid: set()}
+        app.pane_claude = {pid: {"id": pid, "claude": "idle"}}
+        assert app._current_prompt_text(pid) == long5          # 시드 = 원 버퍼(가짜 개행 없음)
+        app._prompt_replace(pid, "X")
+        im = claude_input_map(fp.rows(), (), fp.cursor_xy())
+        assert fold_rows_text(im).count("\n") >= 4
+        # 단계 비우기(pytmux-861 결함 A) — 첫 단계만 곧바로 · 남은 단계를 털면 이어 붙여 화면 행 셈의 clear_bytes.
+        assert sent_in == pr.clear_stages(fold_rows_text(im))[:1], sent_in
+        app._prompt_stage_flush()
+        assert b"".join(sent_in) == pr.clear_bytes(fold_rows_text(im)), sent_in
+        assert fp.feed(b"".join(sent_in)) is None and fp.text() == "", fp.text()
+        # 대조군 — 원 글로 센 종전 바이트는 윗행 커서에서 아래 행을 남긴다.
+        old = FakePrompt(long5, 30, width=90)
+        old.feed(pr.clear_bytes(long5))
+        assert old.text() != ""
     await _with_app(body)
 
 

@@ -114,9 +114,18 @@ fn b64(s: &str) -> Vec<u8> {
     out
 }
 
+/// 답지가 잰 설정(`settings`)을 세운 하네스 — 정본 생성기는 `claude-edit-select` 를 기본(copy · pytmux-861)이
+/// 아니라 `on` 으로 박아 잰다. 기본에 기대면 두 쪽이 다른 설정으로 같은 키를 누르게 된다.
+fn harness_for(sheet: &Value) -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
+    let (mut view, tx, sent) = harness();
+    view.config.claude_edit_select = sheet["settings"]["select"].as_str().unwrap().to_owned();
+    view.config.claude_edit_ctrl_a = sheet["settings"]["ctrl_a"].as_str().unwrap().to_owned();
+    (view, tx, sent)
+}
+
 /// 상태 하나에서 키 하나 — 정본 생성기와 **같은 낱말**로 무엇이 나갔나.
 fn observe(sheet: &Value, state: &str, key: &Value) -> Vec<String> {
-    let (mut view, tx, sent) = harness();
+    let (mut view, tx, sent) = harness_for(sheet);
     for m in scene(sheet, state) {
         tx.send(LinkEvent::Message(Box::new(m))).unwrap();
     }
@@ -254,7 +263,7 @@ fn pane_input_state_the_measurement_sees_clears_and_steps() {
 
 /// 몸짓 하나를 GUI 에 누른다 — 뗌의 시각은 키 시계로 세운다(더블클릭 창).
 fn observe_mouse(sheet: &Value, state: &str, gesture: &Value) -> Vec<String> {
-    let (mut view, tx, sent) = harness();
+    let (mut view, tx, sent) = harness_for(sheet);
     for m in scene(sheet, state) {
         tx.send(LinkEvent::Message(Box::new(m))).unwrap();
     }

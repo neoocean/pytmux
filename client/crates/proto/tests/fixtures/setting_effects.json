@@ -7,7 +7,7 @@
     "claude-command": "claude",
     "claude-edit-ctrl-a": "select-all",
     "claude-edit-keys": "on",
-    "claude-edit-select": "on",
+    "claude-edit-select": "copy",
     "claude-edit-undo-key": "off",
     "coalesce-repaints": null,
     "copy-unwrap": "on",

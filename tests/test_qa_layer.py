@@ -1656,6 +1656,47 @@ def test_pytmux_scraper_reads_the_fake_box():
         assert got == want, (typed, got, frame.lines)
 
 
+def test_942_fake_claude_word_wrap_is_claudes_and_the_scraper_reads_it_back():
+    """pytmux-942: `--word-wrap` 대역은 실 Claude 처럼 낱말로 접는다(접힌 공백은 윗행 끝 · 꽉 찬 행 뒤 공백은
+    아랫행 머리 · 긴 낱말은 칸으로). ⑴ 독립 구현 둘(대역 `layout_words` · 시험 대역 `_fake_prompt.claude_wrap`)이
+    같은 행을 낸다 ⑵ pytmux 의 긁기가 그 그림에서 **원 버퍼 그대로**를 읽고 커서도 맞다 ⑶ 짧은 줄 뒤 진짜
+    줄바꿈은 개행 그대로(대조군) ⑷ 손잡이가 인자·환경변수로 켜진다."""
+    import random
+    from _fake_prompt import claude_wrap
+    from pytmuxlib.claude.claude import claude_input_map, fold_align
+    f = _fake()
+    rnd = random.Random(942)
+    vocab = ["a", "to", "the", "fold", "ipsum", "consectetur", "가나", "한국어로", "x" * 50, "y" * 90]
+    for cols in (40, 80, 108):
+        for _ in range(40):
+            text = " ".join(rnd.choice(vocab) for _ in range(rnd.randint(1, 30)))
+            if rnd.random() < 0.3:
+                text += "\n" + " ".join(rnd.choice(vocab) for _ in range(rnd.randint(1, 3)))
+            cur = rnd.randint(0, len(text))
+            rows, pos = f.layout_words(text, cur, cols - 6)
+            want = []
+            for ln in text.split("\n"):
+                want += [ln[a:b] for a, b in claude_wrap(ln, cols - 6)]
+            assert rows == want, (cols, text, rows, want)
+            ed = f.run_keys(text)
+            ed.cur = cur
+            fr = f.render(ed, cols, 40, word_wrap=True)
+            m = claude_input_map(fr.lines, (), (fr.cursor[1], fr.cursor[0]))
+            if "\n" in text:
+                # 폭 가까이 긴 줄(또는 안 들어가는 긴 낱말) 앞의 진짜 줄바꿈은 화면이 접힘과 같다 — 다른 곳은
+                # 접힌 자리뿐이어야 한다(`fold_align`). 그 자리는 복사 탐침·검증이 따로 다룬다.
+                assert fold_align(m, text)[0] == text, (cols, text, m.text)
+            else:
+                assert m.text == text, (cols, text, m.text)
+                assert m.cursor == cur, (cols, text, m.cursor, cur)
+    fr = f.render(f.run_keys("short\x1b\rnext line"), 80, 20, word_wrap=True)
+    assert claude_input_map(fr.lines).text == "short\nnext line"
+    assert f.faults_from(f.parse_args(["--word-wrap"])).word_wrap
+    assert not f.faults_from(f.parse_args([])).word_wrap or os.environ.get(
+        f.ENV_PREFIX + "WORD_WRAP", "") not in ("", "0")
+    assert not f.Faults(word_wrap=True).active()       # 고장이 아니라 충실도 손잡이
+
+
 def _t4():
     from qa.scenarios import t4_fake_claude
     return t4_fake_claude
@@ -1870,6 +1911,34 @@ def test_fake_claude_backspace_fault_knob():
         except ValueError:
             continue
         raise AssertionError(f"모양이 틀린 결함 {bad!r} 를 조용히 받았다")
+
+
+def test_fake_claude_burst_and_empty_hint_knobs():
+    """pytmux-861 — 실 Claude 매트릭스의 꼴 둘. `--burst-limit`: 지우기 키가 든 덩어리가 문턱을 넘으면 Ctrl+U 를
+    흘리고 앞 3글자를 못 지운다(비우기+붙여넣기 66B → `fixfix …`) · 같은 바이트를 단계로 나눠 보내면 깨끗하다.
+    `--empty-hint`: 빈 칸에 `Try "…"` 를 그리고 커서는 0 자리다."""
+    from pytmuxlib import promptreplace as pr
+    f = _fake()
+    old, new = "fix teh bug in parser", "fix the bug in parser"
+    paste = f.PASTE_START + new + f.PASTE_END
+    at_once = pr.clear_bytes(old).decode() + paste
+    assert len(at_once.encode()) == 66
+    ed = f.run_keys(old, f.Faults())
+    ed = f.run_keys(at_once, editor=ed)
+    assert ed.text == new, "끈 고장은 종전 그대로여야 한다"
+    faults = f.Faults(burst_limit=64)
+    ed = f.run_keys(at_once, editor=f.run_keys(old, faults))
+    assert ed.text == "fix" + new and ed.burst_dropped, ed.text
+    ed = f.run_keys(old, faults)
+    for stage in pr.clear_stages(old) + [paste.encode()]:
+        ed = f.run_keys(stage, editor=ed)
+    assert ed.text == new and not ed.burst_dropped, ed.text
+    hint = f.Editor(faults=f.Faults(empty_hint=True))
+    fr = f.render(hint, 40, 10)
+    row = fr.lines[fr.box_top + 1]
+    assert f.EMPTY_HINT[:10] in row and fr.cursor == (fr.box_top + 1, 4), (row, fr.cursor)
+    hint.handle(("text", "x"))
+    assert f.EMPTY_HINT[:10] not in f.render(hint, 40, 10).lines[fr.box_top + 1]
 
 
 def _edit_report(mangle=None):

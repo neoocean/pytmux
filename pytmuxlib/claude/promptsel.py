@@ -97,8 +97,8 @@ RETRY_MAX = 8         # 절대 목적지를 못 맞췄을 때 다시 보내는 �
 
 
 def select_value(value) -> str:
-    """`claude-edit-select` 정규화(기본 = 스펙의 `on` · M1 에서는 `copy` 와 같은 동작 — 지우기·바꾸기 합성
-    pytmux-855 가 들어오면 `on` 이 그것까지 켠다). 모르는 값은 **기본(copy)** 이 아니라 `off` — 오타 하나로 키의 뜻이
+    """`claude-edit-select` 정규화(기본 = 스펙의 `copy` · 사용자 결정 2026-12-12 · pytmux-861 — `on` 은 지우기·바꾸기
+    합성 pytmux-855 까지 켠다). 모르는 값은 **기본(copy)** 이 아니라 `off` — 오타 하나로 키의 뜻이
     바뀌면 안 된다(`claude_edit_undo_value` 와 같은 규칙). bool 꼴(`on`/`off`)은 그대로 낱말이다."""
     v = str(value if value is not None else "").strip().lower()
     return v if v in SELECT_VALUES else "off"
@@ -135,6 +135,9 @@ class Sel:
     pads: tuple = ()                  # 논리 줄마다 아는 끝 공백 수(pytmux-878 · `_Norm`) — 선택 수명 동안 는다
     exact: frozenset = frozenset()    # 끝 공백 수가 **확정**된 줄(^E 가 정착한 줄)
     probe: Optional[int] = None       # 복사 탐침 중 — 되돌아갈 머리(확장). 그동안 머리·칠은 안 움직인다
+    fhard: frozenset = frozenset()    # 접힘으로 읽었으나 `Ctrl+E` 탐침이 **진짜 줄바꿈**으로 확정한 자리(원 인덱스 ·
+                                      #  `InputMap.folds` 의 i · pytmux-942)
+    fok: frozenset = frozenset()      # 탐침이 **접힘**으로 확정한 자리(다시 안 잰다)
     queue: tuple = ()                 # 정착을 기다리는 동안 온 걸음
     armed: bool = False               # smart Ctrl+A: 직전 입력이 통과시킨 Ctrl+A 였다
     lost: Optional[float] = None      # 선택 중 화면을 못 읽기 시작한 시각
@@ -288,6 +291,13 @@ def _sync(st, im):
     if old != nm.pads:
         st = _rebase(st, nm.content, old, nm.pads)
     return replace(st, pads=nm.pads), nm
+
+
+def _known(st, keep) -> dict:
+    """선택을 새로 세울 때 «글이 같으면 이어받는» 확정 사실(끝 공백 · 접힘 탐침)."""
+    if keep:
+        return {"exact": st.exact, "fhard": st.fhard, "fok": st.fok}
+    return {}
 
 
 def normalized_text(text) -> str:
@@ -444,7 +454,7 @@ def _start_motion(st: Sel, motion: str, view: View, now: float):
         anchor = 0 if motion == "select_all" else head
         keep = st.text == nm.text
         st = Sel(anchor=anchor, text=nm.text, head=head, psel=st.psel,
-                 pads=nm.pads, exact=st.exact if keep else frozenset())
+                 pads=nm.pads, **_known(st, keep))
     elif motion == "select_all":
         st = replace(st, anchor=0)
     st = replace(st, head=head, armed=False)
@@ -511,7 +521,7 @@ def _goto(st: Sel, target: int, view: View, now: float, anchor=None, queue=()):
     head = nm.norm(cur)
     target = max(0, min(target, nm.n))
     st = Sel(anchor=anchor, text=nm.text, head=head, psel=st.psel, queue=tuple(queue),
-             pads=nm.pads, exact=st.exact if keep else frozenset())
+             pads=nm.pads, **_known(st, keep))
     acts = []
     k = target - head
     if k:
@@ -572,7 +582,7 @@ def _on_mouse(st: Sel, gesture: str, cell, frm, view: View, now: float, probed: 
             keep = st.text == nm.text
             acts = [("psel", ())] if st.psel else []
             rest = tuple(("probe", L) for L in lines[1:]) + (("mouse", gesture, cell, frm, True),)
-            st = Sel(text=nm.text, pads=nm.pads, exact=st.exact if keep else frozenset(), queue=rest)
+            st = Sel(text=nm.text, pads=nm.pads, queue=rest, **_known(st, keep))
             st, more = _on_probe(st, lines[0], view, now)
             return st, acts + more
     p, on = cell_hit(nm, cell[0], cell[1])
@@ -661,9 +671,75 @@ def _on_return(st: Sel, view: View, now: float):
             [("send", _arrows(k))])
 
 
-def _copy_text(st: Sel, nm: _Norm) -> str:
+def fold_text(st: Sel, im, nm: _Norm, lo: int, hi: int) -> str:
+    """확장 구간 `[lo, hi)` 의 글 — 탐침이 진짜 줄바꿈으로 확정한 접힘 자리(`st.fhard`)는 `"\\n"` 으로 되돌린다
+    (pytmux-942). 복사(`_copy_text`)와 선택 편집의 잘라내기(`promptedit.start`)가 같은 이 함수를 쓴다."""
+    cl = list(nm.clusters[lo:hi])
+    for i, sep, _row in sorted(getattr(im, "folds", ()) or (), reverse=True):
+        if i not in st.fhard:
+            continue
+        k = nm.norm(i) - lo
+        if sep == " " and 0 <= k < len(cl) and cl[k] == " ":
+            cl[k] = "\n"
+        elif sep == "" and 0 < k < len(cl):
+            cl.insert(k, "\n")
+    return "".join(cl)
+
+
+def _copy_text(st: Sel, nm: _Norm, im=None) -> str:
     lo, hi = min(st.anchor, st.head), max(st.anchor, st.head)
-    return "".join(nm.clusters[lo:hi])
+    if im is None:
+        return "".join(nm.clusters[lo:hi])
+    return fold_text(st, im, nm, lo, hi)
+
+
+def _fold_need(st: Sel, im, nm: _Norm, lo: int, hi: int) -> list:
+    """확장 구간 `[lo, hi)` 안의 접힘 중 아직 탐침 안 한 것 — `(원 인덱스, 윗행)`(pytmux-942)."""
+    out = []
+    for i, sep, row in getattr(im, "folds", ()) or ():
+        if i in st.fhard or i in st.fok:
+            continue
+        k = nm.norm(i)
+        if (lo <= k < hi) if sep == " " else (lo < k < hi):
+            out.append((i, row))
+    return out
+
+
+def _on_fprobe(st: Sel, i: int, view: View, now: float):
+    """접힘 탐침 하나(pytmux-942) — 커서를 접힌 자리의 윗행 끝(공백 접힘이면 그 공백 · 빈 이음이면 윗행 마지막
+    묶음)에 세우고 `Ctrl+E`(**논리 줄** 끝 — Claude 번들 판독)를 보낸다. 커서가 윗행에 머물면 그 자리가 곧
+    논리 줄 끝이다 = 진짜 줄바꿈. 아래 행으로 가면 접힘이 맞고, 지나간 행들의 접힘도 함께 확정된다."""
+    if not _readable(view):
+        return _clear(st)
+    im = view.imap
+    st, nm = _sync(st, im)
+    if nm.text != st.text:
+        return _clear(st)
+    hit = [(sep, row) for j, sep, row in (im.folds or ()) if j == i]
+    if not hit or i in st.fhard or i in st.fok:
+        return st, []
+    sep, row = hit[0]
+    st = replace(st, queue=(("feol", i, row),) + st.queue)
+    target = nm.norm(i if sep == " " else i - 1)
+    head = nm.norm(im.cursor)
+    k = target - head
+    if not k:
+        return st, []
+    return (replace(st, wait=(now + SETTLE_MAX, im.cursor, head + max(-ARROW_BATCH, min(ARROW_BATCH, k)),
+                              target, 0, False)),
+            [("send", _arrows(k))])
+
+
+def _on_feol(st: Sel, i: int, row: int, view: View, now: float):
+    """접힘 탐침의 `Ctrl+E` — 정착하면 `_on_screen` 이 커서 행으로 판정한다(`wait` 의 eol 칸 = `("fold", i, row)`)."""
+    if not _readable(view):
+        return _clear(st)
+    im = view.imap
+    st, nm = _sync(st, im)
+    if nm.text != st.text:
+        return _clear(st)
+    return (replace(st, wait=(now + SETTLE_MAX, im.cursor, None, None, 0, ("fold", i, row))),
+            [("send", MOTION_BYTES["line_end"])])
 
 
 def _on_copy(st: Sel, view: View, now: float):
@@ -678,7 +754,7 @@ def _on_copy(st: Sel, view: View, now: float):
         if _readable(view):
             st, nm = _sync(st, view.imap)
             if nm.text == st.text:
-                return st, [("copy", _copy_text(st, nm))]
+                return st, [("copy", _copy_text(st, nm, view.imap))]
         return st, []
     if view.imap is None or view.imap.text is None:
         return st, []
@@ -687,9 +763,11 @@ def _on_copy(st: Sel, view: View, now: float):
         return st, []
     lo, hi = min(st.anchor, st.head), max(st.anchor, st.head)
     need = [L for L in range(nm.line_of(lo), nm.line_of(hi)) if _eol_unknown(st, nm, L)]
-    if not need or not _readable(view):
-        return st, [("copy", _copy_text(st, nm))]
-    items = tuple(("probe", L) for L in need) + (("ret",), "copy")
+    fneed = _fold_need(st, view.imap, nm, lo, hi)
+    if not (need or fneed) or not _readable(view):
+        return st, [("copy", _copy_text(st, nm, view.imap))]
+    items = (tuple(("probe", L) for L in need) + tuple(("fprobe", i) for i, _row in fneed)
+             + (("ret",), "copy"))
     if st.wait is None:
         return replace(st, probe=st.head, queue=items + st.queue), []
     return replace(st, queue=st.queue + (("probe_from_head",),) + items), []
@@ -705,6 +783,10 @@ def _on_motion(st: Sel, motion, view: View, now: float):
             return _on_eol(st, view, now)
         if kind == "probe":
             return _on_probe(st, motion[1], view, now)
+        if kind == "fprobe":
+            return _on_fprobe(st, motion[1], view, now)
+        if kind == "feol":
+            return _on_feol(st, motion[1], motion[2], view, now)
         if kind == "probe_from_head":
             return replace(st, probe=st.head), []
         if kind == "ret":
@@ -759,7 +841,17 @@ def _on_screen(st: Sel, view: View, now: float):
         if not settled and now < deadline:
             return st, []
         st = replace(st, wait=None)
-        if eol:
+        if isinstance(eol, tuple):
+            # 접힘 탐침(pytmux-942) — Ctrl+E 가 선 행이 윗행이면 진짜 줄바꿈 · 아래면 그 사이 접힘이 전부 맞다.
+            _f, fi, frow = eol
+            land = view.cursor_xy[1] if view.cursor_xy is not None else None
+            if land is None:
+                pass
+            elif land <= frow:
+                st = replace(st, fhard=st.fhard | {fi})
+            else:
+                st = replace(st, fok=st.fok | {j for j, _s, r in (im.folds or ()) if frow <= r < land})
+        elif eol:
             st = replace(st, exact=st.exact | {nm.line_of(head)})
         if target is not None and head != target and rounds < RETRY_MAX:
             k = target - head
@@ -863,6 +955,10 @@ def server_view(server, p, win=None) -> View:
         p._psel_vim = True
     if blocked is None and getattr(p, "_psel_vim", False):
         blocked = "vim"
+    if getattr(p, "_psel_off", False):
+        # 끈 것은 회로 차단기다(pytmux-861 결함 F) — 세션이 바뀌었거나 쉬는 시간이 지났으면 다시 켠다.
+        from . import promptedit as _pe
+        _pe.rearm_if_due(p, time.monotonic())
     if blocked is None and getattr(p, "_psel_off", False):
         blocked = "off"                 # 직접 편집이 연달아 어긋났다(pytmux-855 ④) — 이 패널은 끈다
     imap = server._claude_composer_map(p)

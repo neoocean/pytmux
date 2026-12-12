@@ -38,6 +38,14 @@
   ],
   "guard_ms": 8000
  },
+ "stage": {
+  "max_bytes": 32,
+  "settle_ms": 300
+ },
+ "empty_hint": {
+  "prefix": "Try \"",
+  "suffix": "\""
+ },
  "clear_cases": [
   {
    "old": "",
@@ -169,6 +177,92 @@
    "expected": "가나",
    "scraped": "가나\u3000",
    "verdict": "pending"
+  },
+  {
+   "expected": "",
+   "scraped": "Try \"edit <filepath> to…\"",
+   "verdict": "ok"
+  },
+  {
+   "expected": "",
+   "scraped": "Try \"write a test for <filepath>\"  ",
+   "verdict": "ok"
+  },
+  {
+   "expected": "x",
+   "scraped": "Try \"edit <filepath> to…\"",
+   "verdict": "pending"
+  },
+  {
+   "expected": "",
+   "scraped": "Try \"a\" and \"b\"",
+   "verdict": "pending"
+  },
+  {
+   "expected": "",
+   "scraped": "Try it",
+   "verdict": "pending"
+  }
+ ],
+ "stage_cases": [
+  {
+   "old": "",
+   "stages_hex": []
+  },
+  {
+   "old": "abc",
+   "stages_hex": [
+    "1b5b461b5b461b5b46",
+    "151515",
+    "7f7f7f"
+   ]
+  },
+  {
+   "old": "a\nb",
+   "stages_hex": [
+    "1b5b461b5b461b5b461b5b46",
+    "1515151515",
+    "7f7f7f"
+   ]
+  },
+  {
+   "old": "fix the bug in parser",
+   "stages_hex": [
+    "1b5b461b5b461b5b46",
+    "151515",
+    "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f"
+   ]
+  },
+  {
+   "old": "한글넷",
+   "stages_hex": [
+    "1b5b461b5b461b5b46",
+    "151515",
+    "7f7f7f"
+   ]
+  },
+  {
+   "old": "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam",
+   "stages_hex": [
+    "1b5b461b5b461b5b46",
+    "151515",
+    "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+    "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+    "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+    "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+    "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f"
+   ]
+  },
+  {
+   "old": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11",
+   "stages_hex": [
+    "1b5b461b5b461b5b461b5b461b5b461b5b461b5b461b5b461b5b461b5b46",
+    "1b5b461b5b461b5b461b5b46",
+    "15151515151515151515151515151515151515151515151515",
+    "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+    "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+    "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f"
+   ]
   }
  ]
 }

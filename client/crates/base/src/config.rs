@@ -194,9 +194,9 @@ pub struct Config {
     /// Claude 프롬프트의 실행 취소 키(`claude-edit-undo-key` · `off`|`ctrl+z` · 기본 `off`).
     /// [`CLAUDE_EDIT_UNDO_VALUES`] 의 낱말 그대로 든다.
     pub claude_edit_undo_key: String,
-    /// Claude 프롬프트 직접 선택(`claude-edit-select` · `off`|`copy`|`on` · 기본 `on` · pytmux-853).
-    /// Shift+이동키를 서버 엔진의 선택 걸음으로 보낸다(`proto::prompt_sel`). M1 에서는 `on` 이 `copy` 와
-    /// 같은 동작이고, 지우기·바꾸기 합성(pytmux-855)이 들어오면 `on` 이 그것까지 켠다.
+    /// Claude 프롬프트 직접 선택(`claude-edit-select` · `off`|`copy`|`on` · 기본 `copy` · pytmux-853 · 861).
+    /// Shift+이동키를 서버 엔진의 선택 걸음으로 보낸다(`proto::prompt_sel`). `copy` 는 고르고 복사만,
+    /// `on` 은 지우기·바꾸기 합성(pytmux-855)까지 켠다.
     pub claude_edit_select: String,
     /// Claude 프롬프트의 Ctrl+A(`claude-edit-ctrl-a` · `line`|`smart`|`select-all` · 기본 `select-all` =
     /// 한 번에 프롬프트 전체 선택, 줄 처음은 Home).
@@ -527,8 +527,9 @@ impl Default for Config {
             set_clipboard: true,
             claude_edit_keys: true,
             claude_edit_undo_key: "off".to_owned(),
-            // 사용자 결정 2026-12-09 — 정본 스펙 `claude_prompt_sel.json` 의 기본과 같다(시험이 대조한다).
-            claude_edit_select: "on".to_owned(),
+            // 사용자 결정 2026-12-12(pytmux-861 — on 이 실 Claude 에서 프롬프트를 망가뜨려 copy 로 되돌렸다) —
+            // 정본 스펙 `claude_prompt_sel.json` 의 기본과 같다(시험이 대조한다).
+            claude_edit_select: "copy".to_owned(),
             claude_edit_ctrl_a: "select-all".to_owned(),
             alt_scroll: true,
             net_rtt_threshold: 0.4,

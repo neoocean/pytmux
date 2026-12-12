@@ -15,6 +15,12 @@
 //!    이라 N 줄에 2N−1 번 → 여유 2 를 얹어 N = 2·줄 수 + 1(상한 [`MAX_KILLS`]).
 //! 3. `DEL` × **글자 수**(바이트가 아니다) — 백스톱. 커서가 끝이면 이것만으로도 다 지워진다.
 //! 4. `paste` — 새 글(빈 글이면 생략 · pytmux-712).
+//!
+//! ★ 1~3 을 **한 번에 쓰지 않는다**(pytmux-861 결함 A) — [`clear_stages`] 가 단계로 자르고 보내는 쪽이
+//! 단계마다 화면 정착을 기다린다. 실측(Claude Code v2.1.337 · Windows ConPTY): 비우기 + 붙여넣기를 한
+//! 쓰기로 보내면 62 바이트까지는 맞고 66 바이트부터 **앞 3글자가 남았다** · 144자 글은 비우기만 한 쓰기로
+//! 보내도 `Lor` 가 남았다 · 같은 바이트를 End → 정착 → Ctrl+U → 정착 → DEL 로 나누면 깨끗이 빈다. 상자가
+//! 비면([`is_empty_box`] — 안내 글자 `Try "…"` 포함) 남은 단계를 건너뛰고 붙인다.
 //! 5. 재긁기로 확인 — [`verdict`]. 기한([`VERIFY_DEADLINE`])이 지나도 다르면 **한 번 알린다**.
 //!
 //! 종전(p4 88769)의 1 은 `Ctrl+E` 한 번이었다 — 실측으로 그것은 **현재 줄 끝**뿐이라 커서가
@@ -46,6 +52,15 @@ pub const MAX_KILLS: usize = 512;
 
 /// 확인 기한(정본 `VERIFY_DEADLINE`).
 pub const VERIFY_DEADLINE: Duration = Duration::from_millis(2000);
+
+/// 단계 비우기 — 한 쓰기의 상한(정본 `STAGE_MAX_BYTES` · pytmux-861 결함 A).
+pub const STAGE_MAX_BYTES: usize = 32;
+/// 단계를 보낸 뒤 이만큼 아무 반응이 없으면 다음 단계로(정본 `STAGE_SETTLE`).
+pub const STAGE_SETTLE: Duration = Duration::from_millis(300);
+
+/// 빈 입력칸의 안내 글자(정본 `HINT_PREFIX`·`HINT_SUFFIX` · pytmux-861 결함 B) — `Try "…"`.
+pub const HINT_PREFIX: &str = "Try \"";
+pub const HINT_SUFFIX: &str = "\"";
 
 /// Claude Code 가 긴 붙여넣기를 접어 보이는 자리표시자 — 보이면 화면 글로는 못 잰다.
 pub const PASTE_PLACEHOLDER: &str = "[Pasted text #";
@@ -132,6 +147,53 @@ pub fn clear_bytes(old: &str) -> Vec<u8> {
     out
 }
 
+fn chunks(key: &[u8], mut n: usize, out: &mut Vec<Vec<u8>>) {
+    let per = (STAGE_MAX_BYTES / key.len()).max(1);
+    while n > 0 {
+        let k = per.min(n);
+        out.push(key.repeat(k));
+        n -= k;
+    }
+}
+
+/// [`clear_bytes`] 를 **단계로** 자른 것(정본 `clear_stages` · pytmux-861 결함 A) — 이어 붙이면
+/// `clear_bytes(old)` 다. 단계 하나 = 같은 키 하나의 되풀이이고 [`STAGE_MAX_BYTES`] 이하다.
+pub fn clear_stages(old: &str) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    if old.is_empty() {
+        return out;
+    }
+    chunks(END, end_count(old), &mut out);
+    chunks(&[CTRL_U], kill_count(old), &mut out);
+    chunks(&[DEL], old.chars().count(), &mut out);
+    out
+}
+
+/// 이 단계가 `End` 묶음인가(정본 `is_end_stage`) — 커서가 이미 버퍼 끝이면 보내는 쪽이 건너뛴다.
+pub fn is_end_stage(stage: &[u8]) -> bool {
+    stage.starts_with(END)
+}
+
+/// 긁은 글이 **빈 입력칸** 인가(정본 `is_empty_box` · pytmux-861 결함 B) — 빈 글 또는 안내 글자
+/// `Try "…"`. ⚠ 기대 글이 빈 판정에서만 쓴다.
+pub fn is_empty_box(text: Option<&str>) -> bool {
+    let Some(text) = text else {
+        return false;
+    };
+    let t = normalize(text);
+    if t.is_empty() {
+        return true;
+    }
+    if t.len() < HINT_PREFIX.len() + HINT_SUFFIX.len()
+        || !t.starts_with(HINT_PREFIX)
+        || !t.ends_with(HINT_SUFFIX)
+    {
+        return false;
+    }
+    let inner = &t[HINT_PREFIX.len()..t.len() - HINT_SUFFIX.len()];
+    !inner.contains('"') && !inner.contains('\n')
+}
+
 /// 비교용 — 줄 끝 공백과 앞뒤 빈 줄을 지운다(정본 `normalize`).
 pub fn normalize(text: &str) -> String {
     let text = text.replace("\r\n", "\n");
@@ -155,6 +217,8 @@ pub fn verdict(expected: &str, scraped: Option<&str>) -> Verdict {
     }
     if normalize(scraped) == normalize(expected) {
         Verdict::Ok
+    } else if normalize(expected).is_empty() && is_empty_box(Some(scraped)) {
+        Verdict::Ok // 비운 칸에 Claude 가 안내 글자를 그렸다(pytmux-861 결함 B)
     } else {
         Verdict::Pending
     }

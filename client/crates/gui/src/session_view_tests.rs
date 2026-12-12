@@ -6480,11 +6480,54 @@ fn claude_pane_messages() -> Vec<ServerMessage> {
     ]
 }
 
+/// 단계 비우기(pytmux-861 결함 A)를 끝까지 민다 — 화면이 멎은 시험이라 `STAGE_SETTLE` 마다 다음 단계가
+/// 간다(정본 `_prompt_stage_step` 의 «반응 없음» 갈래).
+fn drain_prompt_stages(view: &mut SessionView) {
+    let mut at = Instant::now();
+    for _ in 0..64 {
+        if view.prompt_stage.is_none() {
+            break;
+        }
+        at += proto::prompt_replace::STAGE_SETTLE;
+        view.tick_prompt_verify(at);
+    }
+    assert!(view.prompt_stage.is_none(), "단계 비우기가 안 끝났다");
+    view.pump_headless();
+}
+
+/// 잇닿은 `Input` 을 하나로 — 단계로 나간 비우기를 종전 바이트와 대조한다.
+fn merge_inputs(out: Vec<Outgoing>) -> Vec<Outgoing> {
+    let mut merged: Vec<Outgoing> = Vec::new();
+    for o in out {
+        match (merged.last_mut(), o) {
+            (Some(Outgoing::Input(prev)), Outgoing::Input(next)) => prev.extend(next),
+            (_, o) => merged.push(o),
+        }
+    }
+    merged
+}
+
+/// `sent_after` + 단계 비우기를 끝까지 민 뒤 잇닿은 입력을 합친다(작성창 적용 시험용).
+fn sent_after_staged(messages: Vec<ServerMessage>, keys: &[(Key, Mods)]) -> Vec<Outgoing> {
+    let (mut view, tx, sent) = harness();
+    for msg in messages {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    for (key, mods) in keys {
+        view.handle_key(*key, *mods);
+        view.pump_headless();
+    }
+    drain_prompt_stages(&mut view);
+    let out = sent.lock().unwrap().clone();
+    merge_inputs(out)
+}
+
 #[test]
 fn the_gui_clears_the_prompt_before_pasting_and_counts_characters() {
     // 배선은 뷰마다 따로다. TUI 오라클이 초록이어도 여기가 빠지면 GUI 에서만 글이 **두
     // 번** 들어간다 — 그 사실은 라이브 전까지 아무도 모른다(G8p 가 그랬다).
-    let out = sent_after(
+    let out = sent_after_staged(
         claude_pane_messages(),
         &[
             (Key::Escape, Mods::NONE),
@@ -6535,7 +6578,7 @@ fn claude_pane_with(lines: &[&str], cursor_x: u16) -> Vec<ServerMessage> {
 /// (`proto::prompt_replace` · 픽스처 대조).
 #[test]
 fn a_mid_line_cursor_is_moved_to_the_end_before_clearing() {
-    let out = sent_after(
+    let out = sent_after_staged(
         claude_pane_with(&["hello world"], 5),
         &[
             (Key::Escape, Mods::NONE),
@@ -6561,7 +6604,7 @@ fn a_mid_line_cursor_is_moved_to_the_end_before_clearing() {
 /// 누르면 아랫줄 끝으로 가고, `Ctrl+U` 는 줄 내용과 앞 줄바꿈을 번갈아 지운다(실측).
 #[test]
 fn a_multiline_prompt_gets_two_kills_per_line() {
-    let out = sent_after(
+    let out = sent_after_staged(
         claude_pane_with(&["ab", "cd"], 3),
         &[(Key::Escape, Mods::NONE), (Key::Insert, Mods::NONE), (Key::Enter, Mods::NONE)],
     );
@@ -6591,8 +6634,10 @@ fn the_apply_is_verified_by_rescraping_and_a_residue_is_reported_once() {
         view.state.notices().filter(|n| n.text == failed).count()
     };
 
-    // ① 화면이 아직 옛 글 → 기다린다.
+    // ① 화면이 아직 옛 글 → 기다린다(단계 비우기를 다 보낸 뒤 · pytmux-861).
     apply(&mut view);
+    assert_eq!(view.tick_prompt_verify(Instant::now()), Some(PromptCheck::Pending));
+    drain_prompt_stages(&mut view);
     assert_eq!(view.tick_prompt_verify(Instant::now()), Some(PromptCheck::Pending));
     // ② 화면이 기대 글로 따라왔다 → 펌프가 조용히 거둔다.
     tx.send(LinkEvent::Message(Box::new(claude_screen(&["hello world!"], 14)))).unwrap();
@@ -6602,6 +6647,7 @@ fn the_apply_is_verified_by_rescraping_and_a_residue_is_reported_once() {
 
     // ③ 다시 적용 — 이번엔 잔여가 남은 화면이 기한을 넘긴다 → 한 번 알린다.
     apply(&mut view);
+    drain_prompt_stages(&mut view);
     tx.send(LinkEvent::Message(Box::new(claude_screen(&["hello world!!", "tail"], 3)))).unwrap();
     view.pump_headless();
     let late = Instant::now() + proto::prompt_replace::VERIFY_DEADLINE + Duration::from_secs(1);
@@ -6631,12 +6677,151 @@ fn a_user_key_after_the_apply_withdraws_the_verify() {
     assert_eq!(view.tick_prompt_verify(late), None);
 }
 
+/// ★ pytmux-861 결함 A — 비우기는 **단계마다 정착을 기다려** 간다(정본 `_prompt_stage_step` 과 한 규칙).
+/// 실 Claude 는 비우기 + 붙여넣기를 한 쓰기로 받으면 66 바이트부터 앞 3글자를 남겼다. 첫 단계만 곧바로 ·
+/// 화면이 안 움직이면 `STAGE_SETTLE` 뒤에 다음 · 상자가 비면(안내 글자 `Try "…"` 포함) 남은 단계를 건너뛰고
+/// 붙인다.
+#[test]
+fn the_clear_goes_in_settled_stages_and_skips_once_the_box_is_empty() {
+    use proto::prompt_replace as pr;
+    let (mut view, tx, sent) = harness();
+    for msg in claude_pane_with(&["fix teh bug in parser"], 23) {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    for key in [Key::Escape, Key::Insert, Key::Char('!'), Key::Enter] {
+        view.handle_key(key, Mods::NONE);
+        view.pump_headless();
+    }
+    let stages = pr::clear_stages("fix teh bug in parser");
+    let inputs = |sent: &Sent| -> Vec<Vec<u8>> {
+        sent.lock()
+            .unwrap()
+            .iter()
+            .filter_map(|o| match o {
+                Outgoing::Input(b) => Some(b.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let pasted = |sent: &Sent| {
+        sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Command(Command::Paste { .. })))
+    };
+    assert_eq!(inputs(&sent), vec![stages[0].clone()], "첫 단계만 곧바로");
+    // 정착 전(화면이 그대로 · 기한 전)에는 다음을 안 보낸다.
+    let t0 = Instant::now();
+    view.tick_prompt_verify(t0);
+    view.pump_headless();
+    assert_eq!(inputs(&sent).len(), 1);
+    // 반응 없음(`STAGE_SETTLE`) → 다음 단계.
+    view.tick_prompt_verify(t0 + pr::STAGE_SETTLE);
+    view.pump_headless();
+    assert_eq!(inputs(&sent), stages[..2].to_vec());
+    // Ctrl+U 단계가 칸을 비웠다 — Claude 는 안내 글자를 그린다. 움직였다가 한 펌프 그대로면 정착이다.
+    tx.send(LinkEvent::Message(Box::new(claude_screen(&["Try \"edit <filepath> to…\""], 2)))).unwrap();
+    view.pump_headless();
+    view.pump_headless();
+    assert_eq!(inputs(&sent), stages[..2].to_vec(), "빈 칸인데 남은 DEL 단계를 보냈다");
+    assert!(pasted(&sent), "비운 뒤 붙이지 않았다");
+    assert!(view.prompt_stage.is_none());
+    for s in &stages {
+        assert!(s.len() <= pr::STAGE_MAX_BYTES, "한 쓰기가 상한을 넘었다: {}", s.len());
+    }
+}
+
+/// ★ pytmux-942 × 861 결함 A — Claude 가 접은 프롬프트의 통째 대체는 «**화면 행으로 센 글**을 **단계로**»
+/// 보낸다(정본 `_prompt_replace` · 엔진 `_whole` 과 한 규칙). 원 글로 세면 `End`·`Ctrl+U` 가 모자라 커서 뒤
+/// 접힌 행이 남고(942), 한 쓰기로 보내면 실 Claude 가 앞 글자를 남긴다(861 A). 구획선 26칸 → 접는 폭 22.
+#[test]
+fn a_folded_prompt_is_cleared_in_stages_counted_by_screen_rows() {
+    use proto::prompt_replace as pr;
+    let (mut view, tx, sent) = harness();
+    let rule = "─".repeat(26);
+    let lines = ["aaaa bbbb cccc dddd", "eeeeee ffff gggg hhhh", "iiii"];
+    let mut rows = vec![serde_json::json!([[rule.clone(), {}]])];
+    for (i, line) in lines.iter().enumerate() {
+        let mark = if i == 0 { "❯ " } else { "  " };
+        rows.push(serde_json::json!([[format!("{mark}{line}"), {}]]));
+    }
+    rows.push(serde_json::json!([[rule, {}]]));
+    let mut msgs = claude_pane_messages();
+    msgs.pop();
+    msgs.push(
+        serde_json::from_value(serde_json::json!({
+            "t": "screen", "pane": 1, "rows": rows,
+            "cursor": [2, 1], "wrap": [], "top": 0
+        }))
+        .unwrap(),
+    );
+    for msg in msgs {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    let flat = view.state.prompt_text(1).expect("긁기");
+    let rows = view.state.prompt_rows_text(1).expect("행 긁기");
+    assert_eq!(flat, "aaaa bbbb cccc dddd eeeeee ffff gggg hhhh iiii", "접힌 행은 한 줄로 읽는다");
+    assert_eq!(rows, "aaaa bbbb cccc dddd\neeeeee ffff gggg hhhh\niiii", "셈은 화면 행으로");
+    assert_ne!(pr::clear_stages(&rows)[0], pr::clear_stages(&flat)[0], "두 셈이 같으면 시험이 안 잰다");
+    for key in [Key::Escape, Key::Insert, Key::Char('!'), Key::Enter] {
+        view.handle_key(key, Mods::NONE);
+        view.pump_headless();
+    }
+    let inputs = || -> Vec<Vec<u8>> {
+        sent.lock()
+            .unwrap()
+            .iter()
+            .filter_map(|o| match o {
+                Outgoing::Input(b) => Some(b.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let stages = pr::clear_stages(&rows);
+    assert_eq!(inputs(), vec![stages[0].clone()], "첫 단계만 곧바로 · 화면 행 셈");
+    drain_prompt_stages(&mut view);
+    assert_eq!(inputs(), stages, "남은 단계도 화면 행 셈 그대로 하나씩");
+    assert_eq!(inputs().concat(), pr::clear_bytes(&rows));
+}
+
+/// pytmux-861 — 단계 비우기 중에 사용자가 친 키는 **남은 단계와 붙여넣기 뒤에** 간다(앞서 가면 남은 비우기가
+/// 그 키까지 지운다). 확인은 거둔다(정본 `_compose_track_input` · `on_key` 의 `_prompt_stage_flush`).
+#[test]
+fn a_user_key_mid_stage_goes_after_the_remaining_stages() {
+    let (mut view, tx, sent) = harness();
+    for msg in claude_pane_with(&["hello world"], 13) {
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+    }
+    view.pump_headless();
+    for key in [Key::Escape, Key::Insert, Key::Char('!'), Key::Enter] {
+        view.handle_key(key, Mods::NONE);
+        view.pump_headless();
+    }
+    assert!(view.prompt_stage.is_some(), "단계 비우기가 안 걸렸다");
+    view.handle_key(Key::Char('z'), Mods::NONE);
+    view.pump_headless();
+    let out = merge_inputs(sent.lock().unwrap().clone());
+    let tail: Vec<&Outgoing> = out
+        .iter()
+        .filter(|o| matches!(o, Outgoing::Input(_) | Outgoing::Command(Command::Paste { .. })))
+        .collect();
+    assert_eq!(
+        tail,
+        vec![
+            &Outgoing::Input(proto::prompt_replace::clear_bytes("hello world")),
+            &Outgoing::Command(Command::Paste { text: "hello world!".to_owned() }),
+            &Outgoing::Input(b"z".to_vec()),
+        ],
+        "실제: {out:?}"
+    );
+    assert!(view.prompt_stage.is_none() && view.prompt_verify.is_none());
+}
+
 /// pytmux-712: 작성창에서 글을 **다 지우고** Enter 하면 프롬프트를 비운다(붙여넣기는 없다) —
 /// 정본 `open_compose` 의 `done` 이 빈 글에도 먼저 백스페이스로 비우는 것과 같다. 종전 GUI 는
 /// 알림만 내고 아무것도 안 보내 Claude 의 프롬프트가 그대로 남았다.
 #[test]
 fn an_emptied_compose_clears_the_prompt_without_pasting() {
-    let out = sent_after(
+    let out = sent_after_staged(
         claude_pane_messages(),
         &[
             (Key::Escape, Mods::NONE),
@@ -6783,7 +6968,9 @@ fn compose_exact_falls_back_and_stops_on_changed() {
     sent.lock().unwrap().clear();
     apply(&mut view);
     assert!(exact_cmds(&sent).is_empty());
-    assert_eq!(sent.lock().unwrap().first(), Some(&Outgoing::Input(clear.clone())));
+    drain_prompt_stages(&mut view);
+    let out = merge_inputs(sent.lock().unwrap().clone());
+    assert_eq!(out.first(), Some(&Outgoing::Input(clear.clone())));
     view.prompt_verify = None;
     // ⑵ read ok · write changed → 아무것도 안 보내고 알린다.
     open(&mut view);
@@ -6817,7 +7004,8 @@ fn compose_exact_falls_back_and_stops_on_changed() {
     apply(&mut view);
     tx.send(LinkEvent::Message(Box::new(exact_reply(5, "write", false, "timeout", None)))).unwrap();
     view.pump_headless();
-    let out = sent.lock().unwrap().clone();
+    drain_prompt_stages(&mut view);
+    let out = merge_inputs(sent.lock().unwrap().clone());
     assert!(out.contains(&Outgoing::Input(clear.clone())), "폴백 비우기가 없다: {out:?}");
     assert!(
         out.iter().any(|o| matches!(o, Outgoing::Command(Command::Paste { .. }))),

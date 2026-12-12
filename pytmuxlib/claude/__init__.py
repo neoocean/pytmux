@@ -955,24 +955,28 @@ def pane_restore(pane, data):
 #  `token_log` 를 보내도 정본 `_dispatch` 의 기능 갈래가 아무도 안 집어 조용히 지나간다.)
 
 
-def client_prompt_text(app, pane_id):
+def client_prompt_text(app, pane_id, rows=False):
     """패널 화면에서 라이브 입력박스의 현재 텍스트를 긁어 돌려준다(작성창
     open_compose 의 시드/비우기 fallback). **Claude 패널일 때만** — 셸 프롬프트
     (`~/dir ❯ `)를 입력 텍스트로 오긁지 않게 pane_claude 의 claude 상태로 게이트.
     클라가 이미 들고 있는 pane_content(렌더 셀)와 pane_wrap(soft-wrap 표식)에서
-    행 문자열을 만들어 claude_input_box 로 파싱한다. 입력박스를 못 찾으면 None."""
+    행 문자열을 만들어 claude_input_box 로 파싱한다. 입력박스를 못 찾으면 None.
+
+    `rows` 면 Claude 가 접은 자리마다 행을 나눈 글(`fold_rows_text` · pytmux-942)을 돌려준다 — 통째 대체가
+    End·Ctrl+U 횟수를 **화면 행** 수로 세게(그 두 키는 접힌 행 단위로 움직인다)."""
     info = (getattr(app, "pane_claude", None) or {}).get(pane_id) or {}
     if not info.get("claude"):
         return None        # Claude 패널 아님 → 긁지 않음(셸 프롬프트 오긁기 방지)
     content = (getattr(app, "pane_content", None) or {}).get(pane_id)
     if not content:
         return None
-    rows, cursor = content
-    lines = ["".join(seg[0] for seg in row) for row in rows]
+    grid, cursor = content
+    lines = ["".join(seg[0] for seg in row) for row in grid]
     wrap = (getattr(app, "pane_wrap", None) or {}).get(pane_id) or ()
     cy = cursor[1] if cursor else None
-    from .claude import claude_input_box
-    return claude_input_box(lines, wrap, cy)
+    from .claude import claude_input_map, fold_rows_text
+    im = claude_input_map(lines, wrap, None if cy is None else (None, cy))
+    return fold_rows_text(im) if rows and im.text is not None else im.text
 
 # ---- 클라이언트 콘텐츠-레이어 렌더/상태 훅(Phase 2c) ----
 # :settings 팝업의 'Claude' 카테고리와 링크 줄은 도구 표 `TOOL_SETTINGS` 로 옮겼다(S08).

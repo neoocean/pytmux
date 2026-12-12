@@ -83,6 +83,7 @@ class _InputMixin:
             event.stop()
             return          # 콘텐츠 패널엔 먹일 셸이 없다(서버도 버린다)
         if self.writer and event.text:
+            self._prompt_stage_flush()      # 남은 단계 비우기가 먼저(pytmux-861 · on_key 와 같은 자리)
             # 라이브 팝업이 떠 있으면 **팝업 패널**로(키의 `send_input` 팝업 갈래와 같은 규칙 · pytmux-640).
             # 팝업이 없으면 종전 그대로 `pane` 을 안 싣는다(서버가 활성 패널에 쓴다).
             pu = self.layout.get("popup")
@@ -351,6 +352,9 @@ class _InputMixin:
         edit_to = clientfeatures.claude_edit_key(self, event)
         src = events.Key(edit_to, None) if edit_to else event
         data = key_to_bytes(src, self._input_target_kbd(), self._input_target_mok())
+        # 작성창 적용의 단계 비우기가 아직 남았으면(pytmux-861) 이 키보다 **먼저** 다 보낸다 — 뒤에 보내면
+        # 남은 비우기가 사용자의 키까지 지운다.
+        self._prompt_stage_flush()
         # Claude 프롬프트 직접 선택(pytmux-853): Shift+이동키·전체 선택·(선택이 있을 때) Ctrl+C 는
         # 서버 엔진의 걸음으로 간다. 거절되면 서버가 위 `data`(종전 바이트)를 그대로 패널에 쓴다.
         if clientfeatures.prompt_sel_key(self, event, data):

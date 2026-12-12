@@ -21,6 +21,13 @@ GUI 쪽 `client/crates/proto/src/prompt_replace.rs` 가 같은 규칙을 옮겨 
 3. ``DEL`` × 글자 수 — 백스톱. 커서가 버퍼 끝에만 있으면 이것만으로도 다 지워진다(종전
    방식 그대로 · 빈 칸의 남는 백스페이스도 무동작) — ``Ctrl+U`` 는 빠르게 하는 것일 뿐이다.
 4. ``paste`` — 새 글(빈 글이면 생략 · pytmux-712).
+
+★ 1~3 을 **한 번에 쓰지 않는다**(pytmux-861 결함 A) — :func:`clear_stages` 가 단계로 자르고, 보내는 쪽
+(작성창 적용 `clientcmd._prompt_replace` · GUI `replace_prompt` · 직접 편집 엔진 `claude/promptedit`)이
+단계마다 화면 정착을 기다린다. 실측(Claude Code v2.1.337 · Windows ConPTY): 비우기 + 붙여넣기를 한 쓰기로
+보내면 62 바이트까지는 맞고 66 바이트부터 **앞 3글자가 남았다**(`fixfix teh bug in parser` 5/5) · 144자 글은
+비우기만 한 쓰기로 보내도 `Lor` 가 남았다 · 같은 바이트를 End → 정착 → Ctrl+U → 정착 → DEL 로 나누면 깨끗이
+빈다. 상자가 비면(:func:`is_empty_box` — Claude 의 `Try "…"` 안내 글자 포함) 남은 단계를 건너뛰고 붙인다.
 5. **재긁기로 확인** — :func:`verdict`. 화면이 기대 글과 같아질 때까지 기다리고, 기한
    (:data:`VERIFY_DEADLINE`)이 지나도 다르면 **한 번 알린다**(되풀이하지 않는다).
 
@@ -39,8 +46,10 @@ GUI 쪽 `client/crates/proto/src/prompt_replace.rs` 가 같은 규칙을 옮겨 
 - ``Ctrl+G``(외부 편집기) — 정확하지만 빈 화면 한 번이 끼고 ``$VISUAL`` 설정이 든다(pytmux-857).
 - ``Ctrl+C`` — 한 번 더 가면 종료 확인이고, 실행 중이면 인터럽트다.
 
-⚠ 못 잰 것: 소프트랩(한 논리 줄이 화면 여러 행)에서 ``End`` 가 «논리 줄» 단위인지 «화면 행»
-단위인지 — 화면 행 단위라면 M 이 모자랄 수 있다. 그 자리는 5 의 확인이 잡아 알린다.
+소프트랩(한 논리 줄이 화면 여러 행 — Claude 가 스스로 접는다) — Claude Code v2.1.337 번들 판독(pytmux-942)으로
+``End``·``Ctrl+U`` 는 **화면 행** 단위다(`endOfLine`·`deleteToLineStart` → `startOfLine`). 그래서 부르는
+쪽은 «줄 수» 를 화면 행으로 센 글(`claude.fold_rows_text` — 접힌 자리마다 개행)을 넘긴다. 원 글을 넘기면
+M 이 모자라 윗행 커서에서 아래 행이 남는다. 그래도 어긋나면 5 의 확인이 잡아 알린다.
 
 이 모듈은 표준 라이브러리(json·os) 밖을 import 하지 않는다.
 """
@@ -71,6 +80,14 @@ MAX_KILLS = SPEC["max_kills"]
 # 확인 기한(초)과 정본의 재긁기 간격(초). GUI 는 펌프마다(약 33ms) 본다.
 VERIFY_DEADLINE = SPEC["verify_deadline_ms"] / 1000.0
 VERIFY_INTERVAL = SPEC["verify_interval_ms"] / 1000.0
+
+# 단계 비우기(pytmux-861 결함 A) — 한 쓰기의 상한(바이트)과 «반응 없음» 으로 보고 다음 단계로 가는 시간(초).
+STAGE_MAX_BYTES = SPEC["stage"]["max_bytes"]
+STAGE_SETTLE = SPEC["stage"]["settle_ms"] / 1000.0
+
+# 빈 입력칸의 안내 글자(pytmux-861 결함 B) — `Try "…"`.
+HINT_PREFIX = SPEC["empty_hint"]["prefix"]
+HINT_SUFFIX = SPEC["empty_hint"]["suffix"]
 
 # Claude Code 가 긴 붙여넣기를 접어 보이는 자리표시자 — 이것이 보이면 화면 글로는 못 잰다.
 PASTE_PLACEHOLDER = SPEC["paste_placeholder"]
@@ -124,6 +141,50 @@ def clear_bytes(old):
     return END * end_count(old) + CTRL_U * kill_count(old) + DEL * len(old)
 
 
+def _chunks(key, n):
+    """키 ``key`` 를 ``n`` 번 — 한 조각이 :data:`STAGE_MAX_BYTES` 를 넘지 않게(키 하나는 안 쪼갠다)."""
+    per = max(1, STAGE_MAX_BYTES // len(key))
+    out = []
+    while n > 0:
+        k = min(per, n)
+        out.append(key * k)
+        n -= k
+    return out
+
+
+def clear_stages(old):
+    """:func:`clear_bytes` 를 **단계로** 자른 것(pytmux-861 결함 A) — 이어 붙이면 ``clear_bytes(old)`` 다.
+
+    단계 하나 = 같은 키(``End`` · ``Ctrl+U`` · ``DEL``) 하나의 되풀이이고 :data:`STAGE_MAX_BYTES` 이하다.
+    보내는 쪽은 한 단계를 쓰고 화면이 정착한 뒤 다음 단계를 쓴다(모듈 문서 ★)."""
+    if not old:
+        return []
+    return (_chunks(END, end_count(old)) + _chunks(CTRL_U, kill_count(old))
+            + _chunks(DEL, len(old)))
+
+
+def is_end_stage(stage):
+    """이 단계가 ``End`` 묶음인가 — 커서가 이미 버퍼 끝이면 보내는 쪽이 건너뛴다(무반응 단계는
+    :data:`STAGE_SETTLE` 만큼 기다리게 만든다)."""
+    return bool(stage) and stage.startswith(END)
+
+
+def is_empty_box(text):
+    """긁은 글이 **빈 입력칸** 인가 — 빈 글 또는 Claude 의 안내 글자 `Try "…"`(pytmux-861 결함 B).
+
+    ⚠ 기대 글이 빈 판정에서만 쓴다 — 사용자가 정말 `Try "x"` 를 친 칸과 화면으로는 못 가른다."""
+    if text is None:
+        return False
+    t = normalize(text)
+    if not t:
+        return True
+    lo, hi = len(HINT_PREFIX), len(HINT_SUFFIX)
+    if len(t) < lo + hi or not (t.startswith(HINT_PREFIX) and t.endswith(HINT_SUFFIX)):
+        return False
+    inner = t[lo:len(t) - hi]
+    return '"' not in inner and "\n" not in inner
+
+
 def normalize(text):
     """비교용 — 줄 끝 공백과 앞뒤 빈 줄을 지운다(긁기 파서가 줄 끝 공백을 보존하지 않는다)."""
     lines = text.replace("\r\n", "\n").split("\n")
@@ -141,4 +202,6 @@ def verdict(expected, scraped):
         return UNKNOWN
     if normalize(scraped) == normalize(expected):
         return OK
+    if not normalize(expected) and is_empty_box(scraped):
+        return OK            # 비운 칸에 Claude 가 안내 글자를 그렸다(pytmux-861 결함 B)
     return PENDING

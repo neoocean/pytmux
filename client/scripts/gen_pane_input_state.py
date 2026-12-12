@@ -66,6 +66,10 @@ FOOTER = "  ⏵⏵ auto mode on (shift+tab to cycle)"
 PANE = 1
 W, H = 80, 8
 PSEL = [[3, 2, 5]]                      # 서버가 방송한 하이라이트 한 구간(행 3 · 열 2..5)
+#: 답지가 재는 설정 — `claude-edit-select` 는 **기본이 아니라 `on`** 으로 박는다(pytmux-861): 기본이 copy 로
+#: 내려간 뒤에도 편집 연산(855 · `edit:*`)의 키 표가 이 축에서 빠지지 않게 가장 넓은 값을 잰다. GUI 자는 같은 값을
+#: 답지 `settings` 에서 읽어 세운다. Ctrl+A 는 기본 그대로.
+SELECT = "on"
 
 #: 화면 셋 — (줄들, 하드웨어 커서 (x, y)). 행 3 이 입력 줄이다(`❯` + NBSP).
 SCREENS = {
@@ -176,6 +180,7 @@ def _app(client, tmp, state):
     label, screen, psel, pundo = STATES[state]
     lines, cursor = SCREENS[screen]
     app = client.build_client_app(os.path.join(tmp, "gen.sock"), {"lang": "ko"})
+    app.claude_edit_select = SELECT
     rec = _Recorder()
     pane = {"id": PANE, "x": 0, "y": 0, "w": W, "h": H, "title": "claude", "active": True}
     if psel:
@@ -297,7 +302,7 @@ def collect(pytmux_root: pathlib.Path) -> dict:
                     "(pytmux-858). 손으로 고치지 말 것.",
         "pane": PANE,
         "size": [W, H],
-        "settings": {"select": ps.SELECT_DEFAULT, "ctrl_a": ps.CTRL_A_DEFAULT},
+        "settings": {"select": SELECT, "ctrl_a": ps.CTRL_A_DEFAULT},
         "server_caps": ADVERTISED,
         "states": states,
         "keys": [{"key": n, "keystroke": ks, "chars": c, "why": why} for n, _ch, ks, c, why in KEYS],

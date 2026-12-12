@@ -229,6 +229,39 @@ def _live_sample(here):
 #: 정본과 우리가 **같이** 틀리면 대조만으로는 초록이다(실제로 그랬다: 둘 다 `wrap` 을
 #: 「윗줄에 붙는 행」으로 읽어 서버 값과 한 칸 어긋나 있었다). 그래서 이 표본은 생성 때도
 #: 러스트 시험(`server_render_wrap_joins_in_one_line`)에서도 이 글과 맞춰 본다.
+# pytmux-942 — Claude 가 스스로 접은 긴 줄(단말 wrap 표식 없음). 실측 표본(108열 · v2.1.337) 그대로와 대조군.
+_LOREM = ("Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor "
+          "incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam")
+SYNTHETIC += [
+    {
+        "name": "현행 UI · Claude 가 접은 긴 줄(실측 108열) — 접힌 공백은 공백",
+        "lines": ["", "─" * 108, "❯\xa0" + _LOREM[:100], "  " + _LOREM[101:], "─" * 108,
+                  "  ⏵⏵ auto mode on (shift+tab to cycle)"],
+        "wrap": [],
+        "cursor": 3,
+    },
+    {
+        "name": "현행 UI · 짧은 줄 뒤 진짜 줄바꿈(대조군 — 아랫행 첫 낱말이 들어갈 자리가 있었다)",
+        "lines": ["", "─" * 108, "❯\xa0" + _LOREM[:80], "  word after", "─" * 108],
+        "wrap": [],
+        "cursor": 3,
+    },
+    {
+        "name": "현행 UI · 꽉 찬 행(긴 낱말을 칸으로 자름) · 공백이 아랫행 머리로",
+        "lines": ["─" * 40, "❯\xa0" + "x" * 36, "  " + "x" * 36, "   tail", "─" * 40],
+        "wrap": [],
+        "cursor": 3,
+    },
+    {
+        "name": "구 UI 모서리 상자 · 낱말 접힘(대역 `--word-wrap`)",
+        "lines": ["╭" + "─" * 38 + "╮", "│ > " + "alpha beta gamma delta epsilon".ljust(34) + " │",
+                  "│   " + "zeta eta theta".ljust(34) + " │", "╰" + "─" * 38 + "╯"],
+        "wrap": [],
+        "cursor": 2,
+    },
+]
+
+
 SERVER_WRAP_NAME = "서버 렌더 길 · 오토랩으로 넘어간 프롬프트(model.render._last_wrap)"
 SERVER_WRAP_TEXT = "abcdefghijk"
 

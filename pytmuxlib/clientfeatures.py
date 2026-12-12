@@ -250,10 +250,11 @@ def tab_glyph(app, tab):
     return _claude.client_tab_glyph(app, tab) or None
 
 
-def prompt_text(app, pane_id):
-    """패널 프롬프트에 지금 든 입력 텍스트(작성창 시드 fallback). 실패는 None."""
+def prompt_text(app, pane_id, rows=False):
+    """패널 프롬프트에 지금 든 입력 텍스트(작성창 시드 fallback). 실패는 None.
+    `rows` 면 Claude 가 접은 행마다 줄을 나눈 꼴(통째 대체의 횟수 셈 · pytmux-942)."""
     try:
-        return _claude.client_prompt_text(app, pane_id)
+        return _claude.client_prompt_text(app, pane_id, rows)
     except Exception:
         return None
 

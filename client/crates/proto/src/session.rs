@@ -3193,6 +3193,21 @@ impl SessionState {
         crate::prompt_box::input_text(&lines, &screen.wrap, screen.cursor.map(|(_, y)| y as usize))
     }
 
+    /// [`prompt_text`](Self::prompt_text) 와 같은 긁기인데 Claude 가 접은 행마다 줄을 나눈 글 — 통째 대체의
+    /// 횟수 셈(정본 `client_prompt_text(rows=True)` · pytmux-942).
+    pub fn prompt_rows_text(&self, pane: i64) -> Option<String> {
+        if !self.is_claude_pane(pane) {
+            return None;
+        }
+        let screen = self.screens.get(&pane)?;
+        let lines: Vec<String> = screen
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|run| run.text.as_str()).collect())
+            .collect();
+        crate::prompt_box::input_rows_text(&lines, &screen.wrap, screen.cursor.map(|(_, y)| y as usize))
+    }
+
     /// 이 패널이 **Claude 프롬프트 입력 상태**인가 — 편집 키 번역(pytmux-851)의 게이트.
     ///
     /// 판정은 [`crate::claude_edit::prompt_ready`] 한 곳이다(정본 `editkeys.pane_prompt_ready` 와 같은

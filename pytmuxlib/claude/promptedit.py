@@ -31,14 +31,23 @@ M1(`promptsel.py` · pytmux-853)이 고른 선택(앵커 + 자식의 실커서)�
 # 검증이 어긋났을 때 — 복구 사다리
 
 ① 차이가 «커서 자리의 한 덩어리 결손» 이면 그 조각을 `paste` 로 되넣는다(`chunk`) — 「한 글자 더 지움」의 꼴.
-② 아니면 **통째 대체**(pytmux-854 의 공용 연산 `promptreplace.clear_bytes` + paste) 로 기대 글을 세우고
-   `←` 로 커서를 L 에 되돌린다(`whole`) — 대체할 글이 L 에 들어가야 하므로.
+② 아니면 **통째 대체**(pytmux-854 의 공용 연산 `promptreplace.clear_stages` + paste) 로 기대 글을 세우고
+   `←` 로 커서를 L 에 되돌린다(`whole`) — 대체할 글이 L 에 들어가야 하므로. ★ 비우기는 **단계마다 정착을
+   기다려** 보낸다(pytmux-861 결함 A · 실측: 비우기 + 붙여넣기를 한 쓰기로 보내면 66 바이트부터 실 Claude 가 앞
+   3글자를 남겼다 — `fixfix teh bug in parser`). 상자가 비면(안내 글자 `Try "…"` 포함) 남은 단계를 건너뛰고
+   붙인다 · 커서가 이미 버퍼 끝이면 End 단계를 건너뛴다 · 단계를 다 보냈는데 안 비었으면 남은 글로 한 바퀴 더.
 ③ 화면을 못 믿게 됐거나(lossy · 못 읽음이 `LOST_MAX` 넘게) ②도 기한 안에 안 맞으면 **멈춘다**: 기대 글을
    요청 클라의 작성창 초안에 넣고 「직접 편집이 어긋났습니다 — esc Ins 로 이어서 고치세요」(`draft`).
 ④ 한 패널에서 **연속 2회**(`FAILS_TO_DISABLE`) 어긋나면 그 패널의 선택 흉내를 끈다(알림 1회) — 키 번역
    (pytmux-851)은 그대로다. «어긋남» = 첫 검증이 기대와 달랐다(①로 고쳐졌어도 센다 — 실 Claude 의 버전 표류를
    알리는 신호다) · 시작을 못 했다 · ③. 성공 하나가 셈을 0 으로 되돌린다. 「작은 묶음을 더 보냈다」(`extra`
    — 한 글자 덜 지움의 꼴)는 폐루프가 제 일을 한 것이라 실패가 아니다.
+   ★ 끈 것은 **영구가 아니다**(pytmux-861 결함 F · :func:`rearm_if_due`) — 회로 차단기다. ⓐ 그 패널의
+   Claude 세션이 바뀌면(재시작 · `/clear` — `_claude_session_id`) 곧바로 다시 켠다: 어긋남의 원인(버전 표류 ·
+   그 대화의 화면 꼴)이 걷혔을 수 있다. ⓑ 같은 세션이어도 `OFF_COOLDOWN` 이 지나면 **반쯤 켠다** — 셈을
+   `FAILS_TO_DISABLE - 1` 로 두고 켜서, 한 번 더 어긋나면 곧바로 다시 끄고(알림 1회) 성공하면 셈이 0 이다.
+   종전에는 패널이 사는 동안 영구라 일시적 어긋남 두 번(큰 붙여넣기 중 · 다른 결함)이 그 패널의 기능을
+   끝까지 앗았다. 판정은 서버 한 자리(`promptsel.server_view` 가 차단 사유를 고르기 직전)라 두 클라가 같다.
 
 # 대체 · 입력 게이트
 
@@ -77,8 +86,18 @@ pytmux 가 «직전 직접 편집 되돌리기» 를 **편집 전 글로 통째 
 바이트를 그대로). 분기 표식(`branch`): `bulk` · `extra` · `chunk` · `whole` · `draft` · `unverified` · `abort` ·
 `undo`.
 
+# 실측(pytmux-861 매트릭스 · 코멘트 251401)이 고친 판정
+
+- 빈 결과(B): 지운 결과가 빈 프롬프트면 Claude 가 안내 글자 `Try "…"` 를 그리고 긁기는 그것을 글로 읽는다 —
+  기대 글이 비고 커서가 0 이면 `promptreplace.is_empty_box` 로 «빈 칸» 을 본다(첫 검증 · 통째 대체 둘 다).
+  종전에는 통째 대체에만 예외가 있어 결과가 맞는 «전체 선택 후 지우기» 가 늘 실패 1회로 셌다.
+- 박스 이동(C): fullscreen 입력박스는 화면 아래에 붙어 있어 논리 줄이 줄면 박스가 그만큼 **아래로** 내려온다 —
+  L 의 셀은 시작 때 잡은 셀이 아니라 «글 첫 셀의 행이 움직인 만큼» 옮긴 셀이다(`_lcell_now`). 종전에는 그
+  셀 비교가 거짓이라 정확히 지운 여러 줄 삭제가 복구로 갔다.
+
 ⚠ 못 잰 것: 실 Claude 의 버전 표류(런타임 방어선은 ④ 자가 차단 · 확인은 수동 매트릭스 pytmux-861) · 다른 줄 줄 끝
-공백 하나 차이(긁기의 사각) · 빈 프롬프트의 안내 글자(`Try "…"`) — 기대 글이 비고 커서가 0 이면 글을 안 본다.
+공백 하나 차이(긁기의 사각) · 사용자가 정말 `Try "x"` 만 친 칸(빈 칸 안내 글자와 화면으로는 못 가른다 — 기대 글이 빌
+때만 그렇게 읽는다).
 """
 from __future__ import annotations
 
@@ -88,6 +107,7 @@ from dataclasses import dataclass, replace
 from typing import Optional
 
 from . import promptsel as ps
+from .claude import fold_align, fold_offsets, fold_rows_text
 from .. import promptreplace as pr
 
 _EDIT = ps.SPEC["edit"]
@@ -109,6 +129,7 @@ GATE_CAP = 0.4         # 정상 경로에서 게이트가 입력을 붙드는 �
 LOST_MAX = 1.0         # 편집 중 화면을 이만큼 못 읽으면 ③
 RETRY_MAX = 8          # R 세우기·L 되돌리기 재송신 바퀴
 FAILS_TO_DISABLE = 2   # ④
+OFF_COOLDOWN = 300.0   # ④ 반쯤 다시 켜기까지(초 · 결함 F)
 UNDO_SETTLE = 0.3      # 편집이 끝난 뒤 이만큼 지나 정착한 글을 «되돌리기 기준» 으로 잡는다
 
 LEFT = ps.MOTION_BYTES["left"]
@@ -139,6 +160,10 @@ class Ed:
     held_since: Optional[float] = None
     lost: Optional[float] = None
     text: str = ""               # 대체를 연 글자(초안에 넣는다)
+    row0: Optional[int] = None    # 시작 때 글 첫 셀의 행(박스가 움직인 만큼 L 셀을 옮긴다 · 결함 C)
+    stages: tuple = ()           # 통째 대체의 남은 비우기 단계(결함 A · `promptreplace.clear_stages`)
+    pasted: bool = False         # 통째 대체가 붙여넣기까지 보냈다(그 뒤로는 검증만)
+    xfolds: tuple = ()           # 편집 전 화면의 접힌 자리를 기대 글 좌표로 옮긴 `(오프셋, sep)`(pytmux-942)
 
     @property
     def busy(self) -> bool:
@@ -168,17 +193,25 @@ def same_text(a, b) -> bool:
     return ps.normalized_text(a or "").rstrip("\n") == ps.normalized_text(b or "").rstrip("\n")
 
 
-def matches(im, expected: str) -> bool:
+def matches(im, expected: str, xfolds=()) -> bool:
     """검증의 비교 — 긁은 글이 기대 글인가. 줄 끝 공백 차이는 **커서 줄 밖에서만** 허용한다: 긁기가 잃는 것은
     커서 줄 밖의 줄 끝 공백뿐이고(`claude_input_map` 머리말) 커서 줄은 되살린다. 커서 줄까지 너그러우면
-    «한 칸 더 지움» 이 줄 끝 공백 한 칸일 때 검증을 통과한다(골든 `many_chunk_paste_back` 이 그 모양이다)."""
+    «한 칸 더 지움» 이 줄 끝 공백 한 칸일 때 검증을 통과한다(골든 `many_chunk_paste_back` 이 그 모양이다).
+
+    접힌 자리(pytmux-942) — Claude 는 긴 줄을 스스로 접는다. 긁기는 접힘을 공백(또는 빈 이음)으로 읽지만 폭
+    가까이 긴 줄 뒤의 진짜 줄바꿈도 같은 그림이라, 기대 글이 그 자리에 개행을 가지면 맞춘 글로 비교한다
+    (`fold_align` — 너그러운 곳은 접힌 자리뿐이다)."""
     got = im.text or ""
+    if got == expected:
+        return True
+    off = len("".join(im.clusters[:im.cursor or 0]))
+    got, shift = fold_align(im, expected, xfolds)
     if got == expected:
         return True
     a, b = got.split("\n"), (expected or "").split("\n")
     if len(a) != len(b):
         return False
-    row = "".join(im.clusters[:im.cursor or 0]).count("\n")
+    row = (im.text or "")[:off].count("\n") + shift(off)
     for i, (x, y) in enumerate(zip(a, b)):
         if x != y and (i == row or x.rstrip(" ") != y.rstrip(" ")):
             return False
@@ -213,6 +246,35 @@ def fail_count(count: int, failed: bool, unverified: bool = False):
     return count, count >= FAILS_TO_DISABLE
 
 
+def rearm_if_due(p, now: float) -> bool:
+    """④ 회로 차단기 — 끈 패널을 다시 켤 때인가 보고 켠다 → 켰나(pytmux-861 결함 F · 모듈 문서 ④ ★).
+
+    ⓐ 끈 때의 Claude 세션(`_claude_session_id`)과 지금이 다르면 셈 0 으로 켠다.
+    ⓑ `OFF_COOLDOWN` 이 지났으면 셈 `FAILS_TO_DISABLE - 1` 로 켠다(한 번 더 어긋나면 곧바로 다시 끈다).
+    끈 때가 기록에 없으면(옛 상태) 지금을 끈 때로 적고 기다린다."""
+    if not getattr(p, "_psel_off", False):
+        return False
+    sid = getattr(p, "_claude_session_id", None)
+    at = getattr(p, "_psel_off_at", None)
+    if at is None:
+        p._psel_off_at = (sid, now)
+        return False
+    off_sid, off_t = at
+    if sid != off_sid:
+        fails = 0
+    elif now - off_t >= OFF_COOLDOWN:
+        fails = FAILS_TO_DISABLE - 1
+    else:
+        return False
+    p._psel_off = False
+    p._psel_off_at = None
+    p._pedit_fails = fails
+    noticed = getattr(p, "_psel_noticed", None)
+    if isinstance(noticed, set):
+        noticed.discard("off")           # 다시 끄면 다시 한 번 알린다
+    return True
+
+
 def draft_text(ed: Ed) -> str:
     return ed.expected[:ed.lo_off] + ed.text + ed.expected[ed.lo_off:]
 
@@ -233,8 +295,8 @@ def start(op: str, sel, view, now: float, *, text: str = "", undo: Optional[str]
             return Ed(), [("pass",)]
         cur_text = im.text or ""
         ed = Ed(op="undo", phase="whole", before=cur_text, expected=undo, t0=now,
-                failed=False, branch=("undo",), wait=(now, (im.cursor, im.text)))
-        return ed, [("send", pr.clear_bytes(cur_text))] + ([("paste", undo)] if undo else [])
+                failed=False, branch=("undo",), stages=tuple(pr.clear_stages(fold_rows_text(im))))
+        return _whole_next(ed, im, now, (im.cursor, im.text))
     why = ps.refusal(view)
     if why is not None:
         return _refuse(why)
@@ -255,12 +317,15 @@ def start(op: str, sel, view, now: float, *, text: str = "", undo: Optional[str]
     before = "".join(im.clusters)
     cl = list(im.clusters)
     expected = "".join(cl[:lo] + cl[hi:])
+    lo_off, hi_off = cluster_offset(cl, lo), cluster_offset(cl, hi)
+    xfolds = tuple((o, s) if o < lo_off else (o - (hi_off - lo_off), s)
+                   for o, s in sorted(fold_offsets(im).items()) if o < lo_off or o >= hi_off)
     acts = [("psel", ())]
     if op == "cut":
-        acts.append(("copy", "".join(nm.clusters[lo_n:hi_n])))
+        acts.append(("copy", ps.fold_text(sel, im, nm, lo_n, hi_n)))   # 복사와 같은 글(pytmux-942)
     ed = Ed(op=op, before=before, lo=lo, hi=hi, lcell=pos_cell(im, lo), rcell=pos_cell(im, hi),
-            lo_off=cluster_offset(cl, lo), expected=expected, t0=now, text=text,
-            branch=("bulk",))
+            lo_off=lo_off, expected=expected, t0=now, text=text,
+            branch=("bulk",), row0=_row0(im), xfolds=xfolds)
     if cur != hi:
         if cur > hi:
             return Ed(), [("pass",)]
@@ -335,12 +400,55 @@ def _recover(ed: Ed, im, now: float):
 def _whole(ed: Ed, im, now: float):
     if "whole" in ed.branch:
         return _draft(ed)
-    ed = replace(ed, phase="whole", branch=ed.branch + ("whole",), wait=(now, (im.cursor, im.text)),
-                 seen=None, rounds=0)
-    acts = [("send", pr.clear_bytes(im.text or ""))]
+    ed = replace(ed, phase="whole", branch=ed.branch + ("whole",), seen=None, rounds=0, pasted=False,
+                 stages=tuple(pr.clear_stages(fold_rows_text(im))))   # 접힌 행도 한 줄로 센다(pytmux-942)
+    return _whole_next(ed, im, now, (im.cursor, im.text))
+
+
+def _cleared(im) -> bool:
+    """입력칸이 비었나 — 빈 글, 또는 커서가 0 인 안내 글자 `Try "…"`(결함 B · `promptreplace.is_empty_box`)."""
+    text = im.text or ""
+    return text == "" or (im.cursor == 0 and pr.is_empty_box(text))
+
+
+def _whole_next(ed: Ed, im, now: float, obs):
+    """통째 대체의 다음 한 걸음(결함 A) — 비우기 단계 하나를 쓰고 정착을 기다린다. 비었으면 남은 단계를
+    건너뛰고 붙인다(기대 글이 비면 곧바로 끝 판정). 커서가 이미 버퍼 끝이면 End 단계는 무반응이라 건너뛴다
+    (보내면 `SETTLE_MAX` 를 통째로 기다린다)."""
+    stages = () if _cleared(im) else ed.stages
+    while stages and pr.is_end_stage(stages[0]) and im.cursor is not None \
+            and im.cursor >= len(im.clusters):
+        stages = stages[1:]
+    if stages:
+        return replace(ed, stages=stages[1:], wait=(now, obs), seen=None), [("send", stages[0])]
+    ed = replace(ed, stages=(), pasted=True, wait=(now, obs), seen=None)
     if ed.expected:
-        acts.append(("paste", ed.expected))
-    return ed, acts
+        return ed, [("paste", ed.expected)]
+    if _cleared(im):
+        return _whole_done(ed, im, now, obs)
+    return ed, []
+
+
+def _whole_done(ed: Ed, im, now: float, obs):
+    if ed.op == "undo":
+        return _finish(ed, failed=False)
+    return _to_l(ed, im, now, obs)
+
+
+def _row0(im) -> Optional[int]:
+    return im.cells[0][0] if im is not None and im.cells else None
+
+
+def _lcell_now(ed: Ed, im) -> Optional[tuple]:
+    """L 의 셀 — 지금 화면 기준(결함 C). L 은 편집되지 않는 쪽이라 **박스 안에서의** 자리는 그대로지만,
+    fullscreen 입력박스는 화면 아래에 붙어 있어 논리 줄이 줄면 박스가 통째로 내려온다. 글 첫 셀의 행이
+    움직인 만큼 L 의 행을 옮긴다. 글이 비어 첫 셀이 없으면 셀로는 못 잰다(None — 인덱스만 본다)."""
+    if ed.lcell is None or ed.row0 is None:
+        return ed.lcell
+    r0 = _row0(im)
+    if r0 is None:
+        return None
+    return ed.lcell[0] + (r0 - ed.row0), ed.lcell[1]
 
 
 def _at_l(ed: Ed, im, view) -> bool:
@@ -348,7 +456,8 @@ def _at_l(ed: Ed, im, view) -> bool:
     if im.cursor != ed.lo:
         return False
     cell = _cursor_cell(view)
-    if ed.lcell is not None and cell is not None and cell != ed.lcell:
+    lcell = _lcell_now(ed, im)
+    if lcell is not None and cell is not None and cell != lcell:
         return False
     head = "".join(im.clusters[:ed.lo])
     return head == ed.before[:ed.lo_off] or same_text(head, ed.before[:ed.lo_off])
@@ -357,7 +466,8 @@ def _at_l(ed: Ed, im, view) -> bool:
 def _passed_l(ed: Ed, im, view) -> bool:
     """커서가 L 을 지나쳤나(셀이 L 보다 앞 · 또는 앞 글이 바뀌었다)."""
     cell = _cursor_cell(view)
-    if ed.lcell is not None and cell is not None and cell < ed.lcell:
+    lcell = _lcell_now(ed, im)
+    if lcell is not None and cell is not None and cell < lcell:
         return True
     if im.cursor is not None and im.cursor < ed.lo:
         return True
@@ -408,14 +518,19 @@ def on_screen(ed: Ed, view, now: float):
             return _recover(ed, im, now)
         return _backspace(ed, rem, now, obs)
     if ed.phase == "chunk":
-        if matches(im, ed.expected) and im.cursor == ed.lo:
+        if matches(im, ed.expected, ed.xfolds) and im.cursor == ed.lo:
             return _finish(ed)
         return _whole(ed, im, now)
     if ed.phase == "whole":
-        if matches(im, ed.expected) or (ed.expected == "" and im.cursor == 0):
-            if ed.op == "undo":
-                return _finish(ed, failed=False)
-            return _to_l(ed, im, now, obs)
+        if not ed.pasted:
+            # 비우기 단계 하나가 정착했다(결함 A). 단계를 다 보냈는데 안 비었으면 남은 글로 한 바퀴 더.
+            if not ed.stages and not _cleared(im):
+                if ed.rounds >= 1:
+                    return _draft(ed)
+                ed = replace(ed, rounds=ed.rounds + 1, stages=tuple(pr.clear_stages(fold_rows_text(im))))
+            return _whole_next(ed, im, now, obs)
+        if matches(im, ed.expected, ed.xfolds) or (ed.expected == "" and (_cleared(im) or im.cursor == 0)):
+            return _whole_done(ed, im, now, obs)
         if now - ed.wait[0] < SETTLE_MAX * 2:
             return ed, []                                    # 큰 붙여넣기는 그리기가 늦다
         return _draft(ed)
@@ -435,8 +550,10 @@ def _arrows(k: int) -> bytes:
 
 def verify(ed: Ed, im, now: float):
     """★ 검증 — 커서가 L 의 셀에 닿은(또는 지나친) 뒤 **다시 긁은 글**이 `before[:L] + before[R:]` 인가.
-    맞으면 끝, 아니면 복구 사다리(①②③). 이 호출을 빼면(«셀에 닿았으니 됐다») 골든의 결함 주입 줄이 운다."""
-    if matches(im, ed.expected) and im.cursor == ed.lo:
+    맞으면 끝, 아니면 복구 사다리(①②③). 이 호출을 빼면(«셀에 닿았으니 됐다») 골든의 결함 주입 줄이 운다.
+    기대 글이 비면 안내 글자 `Try "…"` 도 «빈 칸» 이다(결함 B — 종전엔 통째 대체에만 그 예외가 있었다)."""
+    ok = matches(im, ed.expected, ed.xfolds) or (ed.expected == "" and _cleared(im))
+    if ok and im.cursor == ed.lo:
         return _finish(ed)
     return _recover(ed, im, now)
 
@@ -574,6 +691,7 @@ def _apply(server, sess, p, acts, now) -> None:
             p._pedit_fails = count
             if disable and not getattr(p, "_psel_off", False):
                 p._psel_off = True
+                p._psel_off_at = (getattr(p, "_claude_session_id", None), now)   # 결함 F — 다시 켤 기준
                 out.append(("notice", "off"))
             ed_op = getattr(p, "_pedit_op", "")
             if ed_op == "undo":

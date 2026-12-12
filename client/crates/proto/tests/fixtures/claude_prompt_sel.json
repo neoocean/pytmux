@@ -9,7 +9,7 @@
     "copy",
     "on"
    ],
-   "default": "on"
+   "default": "copy"
   },
   "ctrl_a": {
    "name": "claude-edit-ctrl-a",
