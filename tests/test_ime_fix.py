@@ -54,6 +54,7 @@ class EchoPty:
         self.delay = delay
         self.buf = []
         self.writes = []
+        self._due = []             # 지연 에코 대기열(FIFO — write 의 주석)
         self._real = real          # 실 서버에 끼울 때 — 크기 통지 등 나머지는 진짜 PTY 가 받는다
 
     def __getattr__(self, name):
@@ -69,7 +70,14 @@ class EchoPty:
             return
         out = self._edit(data)
         if self.delay:
-            asyncio.get_running_loop().call_later(self.delay, self.pane.feed, out)
+            # ⛔ 글자마다 `call_later(delay, feed, out)` 를 걸면 순서가 보장되지 않는다 — Windows ×
+            # Python<3.13 은 시계 해상도가 15.6ms 라 연달아 건 타이머의 시각이 **같아지고**, 같은 시각
+            # 끼리는 asyncio 타이머 힙이 순서를 안 지킨다(실측: `dkssud` 가 `dsduks` 로 에코돼
+            # x6·x8 이 3.11·3.12 에서만 상시 실패 · pytmux-937). 진짜 PTY 에코는 순서를 안 바꾸므로
+            # 대역도 FIFO 로 낸다 — 어느 타이머가 먼저 깨든 맨 앞 것을 낸다.
+            self._due.append(out)
+            asyncio.get_running_loop().call_later(
+                self.delay, lambda: self.pane.feed(self._due.pop(0)))
         else:
             self.pane.feed(out)
 

@@ -957,6 +957,11 @@ def _claude_prompt_screen(app, pid, text, cx=None):
         rows.append([((" ❯\xa0" if i == 0 else "   ") + line, {})])
     cy = len(rows) - 1
     rows.append([(" ──────────────────────────", {})])
+    # ⛔ 심은 뒤로는 서버 프레임을 버린다 — `_with_app` 은 진짜 서버에 붙어 있어 그 패널(cmd.exe ·
+    # `claude: None`)의 screen·status 프레임이 오면 이 가짜 화면을 덮는다. 그러면 `prompt_text` 가
+    # None 이 돼 비우기 바이트가 0 이다(실측 2026-12-12 · Windows Python 3.12 에서 모듈을 통째로
+    # 돌리면 작성창을 연 뒤 Ctrl+S 사이에 덮였다 · pytmux-937). 선례 = test_prompt_history.
+    app._dispatch_guarded = lambda _msg: None
     app.pane_content = {pid: (rows, (3 if cx is None else cx, cy))}
     app.pane_wrap = {pid: set()}
     app.pane_claude = {pid: {"id": pid, "claude": "idle"}}
