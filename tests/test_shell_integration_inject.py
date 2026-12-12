@@ -459,6 +459,69 @@ async def test_powershell_pane_emits_osc133_and_osc7():
         shutil.rmtree(home, ignore_errors=True)
 
 
+def _ps_exes():
+    """이 상자에 있는 PowerShell 둘(5.1 · pwsh 7) — 없는 것은 뺀다."""
+    out = []
+    for name in ("powershell", "pwsh"):
+        exe = shutil.which(name)
+        if exe:
+            out.append(exe)
+    return out
+
+
+async def _ps_command_set(exe):
+    """명령 셋(성공 · 실패 · 여러 줄)을 한 줄씩 쳐서 패널이 세운 블록을 돌려준다(pytmux-896)."""
+    from harness import pane_text
+    home = tempfile.mkdtemp(prefix="pytmux-896-")
+    try:
+        env = dict(PYTMUX_SHELL=exe, HOME=home, USERPROFILE=home, PYTMUX_SHELL_INTEGRATION=None)
+        async with running_server() as (srv, task, sock):
+            with _env(**env):
+                sess = srv.new_session(200, 40)
+                pane = sess.active_window.active_pane
+                await wait_for(lambda: _seg(pane) is not None and _seg(pane).cwd, timeout=30)
+
+                def done_with(word):
+                    return lambda: any(word in b.cmd and b.exit is not None
+                                       for b in _seg(pane).blocks)
+                pane.pty.write(b"echo ok896\r")
+                await wait_for(done_with("ok896"), timeout=20)
+                pane.pty.write(b'cmd /c "exit 3"\r')
+                await wait_for(done_with("exit 3"), timeout=20)
+                # 여러 줄 — 열린 중괄호에서 Enter 는 이어 받기(PSReadLine · 5.1 콘솔 호스트 둘 다).
+                pane.pty.write(b"if ($true) {\r")
+                await wait_for(lambda: ">>" in pane_text(pane).split("if ($true) {", 1)[-1],
+                               timeout=10)
+                pane.pty.write(b"echo multi896\r")
+                pane.pty.write(b"}\r")
+                await wait_for(done_with("multi896"), timeout=20)
+                return list(_seg(pane).blocks), pane_text(pane)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+async def test_powershell_command_set_blocks_carry_exit_codes():
+    """pytmux-896 관문 — 5.1 · pwsh 7 각각에서 성공 0 · 실패 3 · 여러 줄 하나가 블록 하나씩 선다."""
+    if sys.platform != "win32":
+        skip("ConPTY 실측은 Windows 에서만")
+    exes = _ps_exes()
+    if not exes:
+        skip("PowerShell 이 없다")
+    for exe in exes:
+        blocks, text = await _ps_command_set(exe)
+        done = [(b.cmd, b.exit) for b in blocks if b.state == "done"]
+        ok = [d for d in done if "ok896" in d[0]]
+        bad = [d for d in done if "exit 3" in d[0]]
+        multi = [d for d in done if "multi896" in d[0]]
+        assert len(ok) == 1 and ok[0][1] == 0, (exe, done, text[-1500:])
+        assert len(bad) == 1 and bad[0][1] == 3, (exe, done, text[-1500:])
+        # 여러 줄은 블록 **하나**이고, 명령 글이 줄 셋을 다 싣는다(줄바꿈은 escape 되어 왔다가 복원).
+        assert len(multi) == 1 and multi[0][1] == 0, (exe, done, text[-1500:])
+        assert multi[0][0].startswith("if ($true) {") and multi[0][0].rstrip().endswith("}"), multi
+        # 명령마다 블록이 하나뿐이고, 빈 «끝남» 블록이 끼지 않는다.
+        assert not any(not c for c, _ in done), (exe, done)
+
+
 async def test_powershell_double_injection_is_harmless():
     """사용자가 `$PROFILE` 에서 이미 같은 통합을 싣는 경우 — 한 번 더 실어도 블록은 한 벌이다."""
     exe = _ps_exe()

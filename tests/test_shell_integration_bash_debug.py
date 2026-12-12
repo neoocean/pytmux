@@ -70,6 +70,14 @@ def _blocks_of(data: bytes):
 def _pipe_run(script_text: str, lines, *, user_prompt_command=None):
     """`script_text` 를 rc 로 싣은 대화형 bash 에 줄을 흘리고 패널이 세운 블록을 돌려준다."""
     bash = _bash()
+    # bash 3.x(맥 기본 /bin/bash 3.2.57)는 stdin 이 파이프이면 `HISTCMD` 가 1 에서 안 움직인다
+    # (2026-12-12 macOS 실측: 줄을 넷 흘려도 프롬프트마다 HC=1). 그러면 ⑶「트랩이 못 본 줄」
+    # 갈래가 번호 차이를 못 봐 이 층으로는 잴 것이 없다. 같은 상자에서 진짜 PTY 로 재는
+    # ⑵ 실측 시험은 `(exit 3)` 를 exit 3 블록으로 잡아 통과한다 — 제품이 아니라 이 층의 한계다.
+    ver = subprocess.run([bash, "-c", "echo ${BASH_VERSINFO[0]}"], capture_output=True,
+                         text=True, timeout=30).stdout.strip()
+    if ver.isdigit() and int(ver) < 4:
+        skip(f"bash {ver}.x 는 파이프 입력에서 HISTCMD 를 안 올린다 — 실측 층(⑵)이 잰다")
     home = tempfile.mkdtemp(prefix="pytmux-834-")
     try:
         integ = os.path.join(home, "integ.sh")
