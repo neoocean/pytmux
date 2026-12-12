@@ -15,8 +15,14 @@ Ghostty·kitty 식 주입이다 — 사용자의 rc 를 **고치지 않고** 셸
   돈다). 싣기는 파일 dot-source 가 아니라 **스크립트 블록**이다 — Windows 기본 실행 정책
   (`Restricted`)은 `.ps1` 파일 실행을 막지만 명령줄 스크립트 블록은 안 막는다. 그 정책을 바꾸는
   `-ExecutionPolicy` 는 사용자 프로필에도 번지므로 쓰지 않는다.
+* fish — `--init-command 'source shell-integration.fish'`(pytmux-896). fish 는 그 명령을 설정
+  (`config.fish`·`conf.d`)을 **다 읽은 뒤** 돌리므로 사용자 설정은 그대로다. `XDG_DATA_DIRS` 의
+  `vendor_conf.d` 길은 안 쓴다 — 그 변수는 패널 안의 모든 자식(데스크톱 앱 · 다른 셸)이 물려받고,
+  사용자 `conf.d` 보다 **먼저** 읽혀 사용자가 건 통합을 우리가 못 본다. (POSIX 만 — Windows 의
+  MSYS2·Cygwin fish 는 건드리지 않는다.) fish 4 는 133 표식을 스스로 내므로 스크립트가 그때는
+  명령줄(633;E)·cwd(7)만 낸다 — 판정은 스크립트 머리말.
 
-이중 주입은 무해하다: `.sh` 는 `__pytmux_shell_integration`, `.ps1` 은
+이중 주입은 무해하다: `.sh`·`.fish` 는 `__pytmux_shell_integration`, `.ps1` 은
 `$global:__pytmux_shell_integration` 가드가 두 번째를 빠져나간다(사용자가 rc·`$PROFILE` 에 이미
 수동으로 싣고 있어도 블록이 두 번 안 생긴다). bash shim 은 남의 OSC 133 통합에도 양보한다.
 
@@ -33,6 +39,7 @@ SCRIPT = os.path.join(_HERE, "shell-integration.sh")
 PS1_SCRIPT = os.path.join(_HERE, "shell-integration.ps1")
 ZSH_DIR = os.path.join(_HERE, "shellinteg", "zsh")
 BASH_RCFILE = os.path.join(_HERE, "shellinteg", "bash", "rcfile.sh")
+FISH_SCRIPT = os.path.join(_HERE, "shell-integration.fish")
 
 ENV_OFF = "PYTMUX_SHELL_INTEGRATION"
 
@@ -60,6 +67,15 @@ def ps_command(script=PS1_SCRIPT):
     작은따옴표 문자열이라 경로의 `'` 만 `''` 로 늘린다(PowerShell 규칙)."""
     lit = script.replace("'", "''")
     return f". ([ScriptBlock]::Create([IO.File]::ReadAllText('{lit}')))"
+
+
+def fish_command(script=FISH_SCRIPT):
+    """`--init-command` 에 실을 한 줄 — 통합 스크립트를 source 한다.
+
+    fish 작은따옴표 문자열 안에서 escape 는 백슬래시와 작은따옴표 둘뿐이다 — 그 둘 앞에
+    백슬래시를 붙인다(백슬래시 먼저)."""
+    lit = script.replace("\\", "\\\\").replace("'", "\\'")
+    return f"source '{lit}'"
 
 
 def _fwd(path):
@@ -101,4 +117,6 @@ def shell_launch(server, argv, env, is_windows=None):
     if name == "bash" and os.path.isfile(BASH_RCFILE) and os.path.isfile(SCRIPT):
         env["PYTMUX_SHELL_INTEGRATION_SH"] = SCRIPT
         return [argv[0], "--rcfile", BASH_RCFILE]
+    if name == "fish" and os.path.isfile(FISH_SCRIPT):
+        return [argv[0], "--init-command", fish_command()]
     return argv

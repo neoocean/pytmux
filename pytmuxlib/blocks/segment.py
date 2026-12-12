@@ -166,6 +166,14 @@ class Segmenter:
         return True
 
     def _on_prompt_start(self, row):
+        # 명령이 시작되지 않은 프롬프트 블록(C 도 명령줄도 없음)에 A 가 또 오면 **그 자리를 다시
+        # 쓴다** — 빈 Enter · 프롬프트에서 Ctrl-C · 다시 그리기다. 닫고 새로 열면 «끝남» 인 빈
+        # 블록이 하나씩 쌓인다. 스스로 133 을 내는 셸(fish 4 · pytmux-896)은 빈 Enter 마다 A 를
+        # 다시 내고, 우리 스크립트로는 그것을 막을 수 없다.
+        if self.blocks and self.blocks[-1].state == "prompt" and not self.blocks[-1].cmd:
+            self.blocks[-1].start_row = row
+            self.blocks[-1].cwd = self.cwd
+            return True
         # 직전 블록이 안 끝났으면 여기서 끝난 것으로 본다 — 셸이 D 를 못 보내고
         # 죽는 경우(Ctrl-C, 셸 재시작)가 있고, 그때 목록이 영원히 "실행 중"으로
         # 남으면 사용자가 보기에 멈춘 것과 같다.

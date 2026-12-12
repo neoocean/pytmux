@@ -179,7 +179,9 @@ async def test_non_interactive_and_other_shells_are_untouched():
         assert pos.get("ZDOTDIR") == launch.ZSH_DIR, pos   # 양성 대조 — 대화형 zsh 에는 싣는다
         assert launch.shell_launch(S(), ["/bin/zsh", "-c", "ls"], env, is_windows=False) == \
             ["/bin/zsh", "-c", "ls"]
-        assert launch.shell_launch(S(), ["/usr/bin/fish"], env, is_windows=False) == ["/usr/bin/fish"]
+        assert launch.shell_launch(S(), ["/bin/tcsh"], env, is_windows=False) == ["/bin/tcsh"]
+        assert launch.shell_launch(S(), ["/usr/bin/fish", "-c", "ls"], env, is_windows=False) == \
+            ["/usr/bin/fish", "-c", "ls"]
         assert launch.shell_launch(S(), ["/bin/zsh"], env, is_windows=True) == ["/bin/zsh"]
     assert not env
     # 서버 경로: cmd 가 있으면(`셸 -c`) 주입하지 않는다.
@@ -258,6 +260,143 @@ async def test_windows_argv_for_powershell_and_git_bash():
         assert launch.shell_launch(Off(), ["powershell"], {}, is_windows=True) == ["powershell"]
     with _env(PYTMUX_SHELL_INTEGRATION="0"):
         assert launch.shell_launch(_On(), ["powershell"], {}, is_windows=True) == ["powershell"]
+
+
+# ── fish (pytmux-896) ────────────────────────────────────────────────────────────
+#
+# 주입은 `fish --init-command 'source <shell-integration.fish>'` — fish 가 설정(config.fish ·
+# conf.d)을 다 읽은 **뒤** 도는 자리라 사용자 설정은 그대로다. env 는 건드리지 않는다
+# (`XDG_DATA_DIRS` 의 vendor_conf.d 길을 안 고른 이유 — launch.py 머리말).
+
+async def test_fish_argv_gets_init_command_and_nothing_else_does():
+    with _env(PYTMUX_SHELL_INTEGRATION=None):   # 러너가 기본으로 꺼 둔다 — 켠 채로 재야 공허하지 않다
+        for exe in ("/usr/bin/fish", "/opt/homebrew/bin/fish", "fish", "-fish"):
+            env = {}
+            argv = launch.shell_launch(_On(), [exe], env, is_windows=False)
+            assert argv == [exe, "--init-command", launch.fish_command()], argv
+            assert env == {}, env                                   # env 는 안 건드린다
+            # 사용자 설정을 건너뛰는 플래그가 없다(`-N`/`--no-config`).
+            assert not any(a in ("-N", "--no-config", "--private") for a in argv), argv
+        assert launch.fish_command() == "source '%s'" % launch.FISH_SCRIPT.replace(
+            "\\", "\\\\").replace("'", "\\'")
+        # fish 작은따옴표 규칙 — 백슬래시와 작은따옴표만 escape(백슬래시 먼저).
+        assert launch.fish_command("/a b/it's\\x.fish") == "source '/a b/it\\'s\\\\x.fish'"
+        assert os.path.isfile(launch.FISH_SCRIPT)
+        # 대조군 — fish 가 아닌 셸은 그 인자를 안 받고, fish 라도 비대화형·인자 붙은 것·Windows 는 그대로.
+        for argv0 in ("/bin/zsh", "/bin/bash"):
+            got = launch.shell_launch(_On(), [argv0], {}, is_windows=False)
+            assert "--init-command" not in got, got
+        for argv in (["/bin/sh"], ["/bin/tcsh"], ["/usr/bin/fish", "-c", "ls"],
+                     ["/usr/bin/fish", "-l"], ["/usr/bin/fishy"]):
+            env = {}
+            assert launch.shell_launch(_On(), list(argv), env, is_windows=False) == argv, argv
+            assert env == {}, (argv, env)
+        assert launch.shell_launch(_On(), [r"C:\msys64\usr\bin\fish.exe"], {}, is_windows=True) \
+            == [r"C:\msys64\usr\bin\fish.exe"]
+
+        class Off:
+            shell_integration = False
+        assert launch.shell_launch(Off(), ["/usr/bin/fish"], {}, is_windows=False) == ["/usr/bin/fish"]
+    for v in ("0", "off", "false", "no"):
+        with _env(PYTMUX_SHELL_INTEGRATION=v):
+            assert launch.shell_launch(_On(), ["/usr/bin/fish"], {}, is_windows=False) == \
+                ["/usr/bin/fish"], v
+
+
+async def test_server_spawns_interactive_fish_with_the_integration():
+    """호출부까지 — 서버의 셸 argv 만들기(`_shell_argv_env`)가 fish 에 주입을 싣는다."""
+    if sys.platform == "win32":
+        skip("POSIX 셸 분기($SHELL)는 POSIX 에서만 탄다")
+    async with running_server() as (srv, task, sock):
+        with _env(SHELL="/usr/bin/fish", PYTMUX_SHELL_INTEGRATION=None):
+            argv, e = srv._shell_argv_env(None)
+            assert argv == ["/usr/bin/fish", "--init-command", launch.fish_command()], argv
+            argv, e = srv._shell_argv_env("echo hi")
+            assert argv == ["/usr/bin/fish", "-c", "echo hi"], argv     # 팝업·명령 탭은 그대로
+            srv.shell_integration = False
+            argv, e = srv._shell_argv_env(None)
+            assert argv == ["/usr/bin/fish"], argv
+
+
+def _fish_home(extra=""):
+    home = tempfile.mkdtemp(prefix="pytmux-896-")
+    cfg = os.path.join(home, ".config", "fish")
+    os.makedirs(cfg)
+    with open(os.path.join(cfg, "config.fish"), "w") as f:
+        f.write(f'echo ran > "{home}/rc_ran"\n'
+                'function fish_prompt; echo -n "F> "; end\n'
+                'function fish_greeting; end\n' + extra)
+    return home
+
+
+async def _fish_run(home, lines, *, off=False, want=None):
+    """진짜 fish 한 판 — (세그멘터 cwd, 블록 목록). fish 가 없으면 skip."""
+    if sys.platform == "win32":
+        skip("POSIX pty 와 fish 가 필요하다")
+    shell = shutil.which("fish")
+    if shell is None:
+        skip("fish 이 없다")
+    env = dict(HOME=home, SHELL=shell, XDG_CONFIG_HOME=None, XDG_DATA_HOME=None,
+               PYTMUX_SHELL_INTEGRATION=None)
+    async with running_server() as (srv, task, sock):
+        with _env(**env):
+            if off:
+                srv.shell_integration = False
+            sess = srv.new_session(120, 30)
+            pane = sess.active_window.active_pane
+            assert await wait_for(lambda: os.path.exists(os.path.join(home, "rc_ran")),
+                                  timeout=15), "사용자 config.fish 가 안 읽혔다"
+            if not off:
+                assert await wait_for(lambda: _seg(pane) is not None and _seg(pane).cwd
+                                      and _seg(pane).blocks, timeout=15), "첫 프롬프트(7·A)가 안 왔다"
+            else:
+                await wait_for(lambda: False, timeout=1.5)
+            for line in lines:
+                os.write(pane.master_fd, line)
+                await wait_for(lambda: False, timeout=0.6)
+            if want is not None:
+                await wait_for(lambda: _seg(pane) is not None and want(list(_seg(pane).blocks)),
+                               timeout=10)
+            seg = _seg(pane)
+            return (seg.cwd if seg else None), (list(seg.blocks) if seg else [])
+
+
+async def test_fish_pane_emits_blocks_with_exit_codes_and_cwd():
+    home = _fish_home()
+    try:
+        cwd, blocks = await _fish_run(
+            home, [b"true\n", b"false\n", b"\n", b"cd /tmp\n", b"echo pytmux896 \\\n", b"multi\n"],
+            want=lambda bs: any("multi" in b.cmd and b.exit is not None for b in bs))
+        done = [(b.cmd, b.exit) for b in blocks if b.state == "done"]
+        assert ("true", 0) in done and ("false", 1) in done, blocks
+        multi = [b for b in blocks if "pytmux896" in b.cmd]
+        assert multi and "multi" in multi[-1].cmd and multi[-1].exit == 0, blocks
+        # 빈 Enter · fish 4 자체 표식과 겹친 A 가 빈 블록을 만들지 않는다.
+        assert not [b for b in blocks if b.state == "done" and not b.cmd], blocks
+        assert os.path.realpath(cwd) == os.path.realpath("/tmp"), cwd
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+async def test_fish_double_injection_is_harmless_and_off_injects_nothing():
+    # 사용자가 config.fish 에서 이미 같은 통합을 싣고 있다 — 블록은 한 벌.
+    home = _fish_home(extra="source '%s'\n" % launch.FISH_SCRIPT)
+    try:
+        _cwd, blocks = await _fish_run(
+            home, [b"echo once896\n"],
+            want=lambda bs: any("once896" in b.cmd and b.exit is not None for b in bs))
+        assert len([b for b in blocks if "once896" in b.cmd]) == 1, blocks
+        assert not [b for b in blocks if b.state == "done" and not b.cmd], blocks
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+    # 끈 서버 — 사용자 설정은 읽히고, 우리 통합의 몫(명령줄 633;E)은 없다. (fish 4 는 통합 없이도
+    # 133·7 을 스스로 내므로 «블록 0» 은 우리가 약속할 수 있는 것이 아니다.)
+    home = _fish_home()
+    try:
+        _cwd, blocks = await _fish_run(home, [b"echo off896\n"], off=True)
+        assert not any(b.cmd for b in blocks), blocks
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
 
 
 async def test_windows_server_path_injects_only_interactive_powershell():

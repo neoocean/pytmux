@@ -98,6 +98,21 @@ def ps1_terminator(text: str) -> str:
     return body[len("\x1b]$payload"):]
 
 
+def _fish_unquote(lit: str) -> str:
+    """fish 작은따옴표 문자열의 값 — 그 안의 escape 는 백슬래시 둘 · 백슬래시+따옴표 둘뿐이다."""
+    return re.sub(r"\\([\\'])", r"\1", lit)
+
+
+def fish_terminator(text: str) -> str:
+    """`.fish` 의 `__pytmux_osc` 가 OSC 뒤에 붙이는 바이트(pytmux-896)."""
+    m = re.search(r"^\s*function __pytmux_osc\b[^\n]*\n\s*printf\s+'((?:[^'\\]|\\.)*)'",
+                  text, re.M)
+    assert m, "shell-integration.fish 에 function __pytmux_osc / printf '…' 정의가 없다"
+    fmt = _decode_sh_printf(_fish_unquote(m.group(1)))
+    assert fmt.startswith("\x1b]%s"), f"OSC 형식이 ESC ] %s 로 시작하지 않는다: {fmt!r}"
+    return fmt[len("\x1b]%s"):]
+
+
 def _code_lines(text: str, comment: str = "#"):
     for n, line in enumerate(text.splitlines(), 1):
         s = line.strip()
@@ -107,13 +122,14 @@ def _code_lines(text: str, comment: str = "#"):
 
 def check_script(text: str, kind: str) -> str:
     """스크립트 하나를 재고 종결자를 돌려준다. 어기면 AssertionError."""
-    term = sh_terminator(text) if kind == "sh" else ps1_terminator(text)
+    term = {"sh": sh_terminator, "ps1": ps1_terminator, "fish": fish_terminator}[kind](text)
     assert term in ACCEPTED, (
         f"{kind}: OSC 종결자 {term!r} 는 파서가 받는 ST/BEL 이 아니다 — 블록이 안 선다")
     # OSC 를 직접 적는 줄은 helper 정의 한 줄뿐이어야 한다(우회 출력이 있으면 그 종결자는
     # 이 표가 안 잰다).
     defs = [n for n, ln in _code_lines(text) if re.search(r"__pytmux_osc\s*(\(\)|\()", ln)
-            and ("function" in ln or ln.lstrip().startswith("__pytmux_osc()"))]
+            and ("function" in ln or ln.lstrip().startswith("__pytmux_osc()"))
+            or re.match(r"\s*function __pytmux_osc\s*$", ln)]
     assert len(defs) == 1, f"{kind}: __pytmux_osc 정의가 하나가 아니다: {defs}"
     raw = [(n, ln.strip()) for n, ln in _code_lines(text) if _OSC_INTRO.search(ln)]
     # 정의 줄 또는 그 바로 아래 줄(PowerShell 은 본문이 다음 줄이다) 한 곳뿐.
@@ -136,7 +152,7 @@ def terminator_table():
     rows = []
     for root, _dirs, files in os.walk(_BLOCKS_DIR):
         for fn in sorted(files):
-            if not (fn.endswith((".sh", ".ps1")) or fn.startswith(".z")):
+            if not (fn.endswith((".sh", ".ps1", ".fish")) or fn.startswith(".z")):
                 continue
             path = os.path.join(root, fn)
             text = _read(path)
@@ -145,6 +161,8 @@ def terminator_table():
                 rows.append((rel, True, ACCEPTED[check_script(text, "sh")]))
             elif fn == "shell-integration.ps1":
                 rows.append((rel, True, ACCEPTED[check_script(text, "ps1")]))
+            elif fn == "shell-integration.fish":
+                rows.append((rel, True, ACCEPTED[check_script(text, "fish")]))
             else:
                 rows.append((rel, bool(_OSC_INTRO.search(
                     "\n".join(ln for _n, ln in _code_lines(text)))), None))
@@ -155,7 +173,7 @@ async def test_every_shell_script_terminates_osc_with_st_or_bel():
     rows = terminator_table()
     names = {r[0] for r in rows}
     # 공허 통과 방지 — 아는 넷이 다 걸렸다.
-    assert {"shell-integration.sh", "shell-integration.ps1",
+    assert {"shell-integration.sh", "shell-integration.ps1", "shell-integration.fish",
             "shellinteg/bash/rcfile.sh", "shellinteg/zsh/.zshenv"} <= names, rows
     for rel, emits, term in rows:
         if rel.startswith("shellinteg/"):
@@ -169,14 +187,18 @@ async def test_static_check_bites_on_a_broken_terminator():
     """오라클 자가검사 — 깨진 종결자·우회 출력을 실제로 잡는다."""
     sh = _read(launch.SCRIPT)
     ps = _read(launch.PS1_SCRIPT)
+    fish = _read(launch.FISH_SCRIPT)
+    src = {"sh": sh, "ps1": ps, "fish": fish}
     bad = [
+        ("fish", fish.replace(r"printf '\e]%s\e\\\\'", r"printf '\e]%s\e'")),
+        ("fish", fish + "\nprintf '\\e]133;A\\a'\n"),
         ("sh", sh.replace(r"printf '\033]%s\033\\'", r"printf '\033]%s\033'")),
         ("ps1", ps.replace('$([char]27)]$payload$([char]27)\\")',
                            '$([char]27)]$payload$([char]27)")')),
         ("sh", sh + '\nprintf \'\\033]133;A\\033\\\\\'\n'),
     ]
     for kind, text in bad:
-        assert text != (sh if kind == "sh" else ps), "뮤턴트가 원본과 같다(치환 실패)"
+        assert text != src[kind], "뮤턴트가 원본과 같다(치환 실패)"
         try:
             check_script(text, kind)
         except AssertionError:
@@ -203,7 +225,8 @@ def _fed_pane(data: bytes):
 
 
 async def test_back_to_back_osc_with_the_scripts_terminator_all_reach_the_segmenter():
-    for kind, path in (("sh", launch.SCRIPT), ("ps1", launch.PS1_SCRIPT)):
+    for kind, path in (("sh", launch.SCRIPT), ("ps1", launch.PS1_SCRIPT),
+                       ("fish", launch.FISH_SCRIPT)):
         term = check_script(_read(path), kind)
         seg = _fed_pane(_cycle_bytes(term))
         assert seg is not None, kind

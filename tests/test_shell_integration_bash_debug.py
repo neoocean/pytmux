@@ -98,23 +98,30 @@ def _shq(s: str) -> str:
     return "'" + s.replace("'", "'\\''") + "'"
 
 
-def _assert_gates(blocks, raw=b""):
+def _assert_gates(blocks, raw=b"", lines=None):
     done = [(b[1], b[2]) for b in blocks if b[0] == "done"]
     assert done == _WANT, (done, blocks, raw[-2000:])
     assert blocks[-1] == ("prompt", "", None), blocks
+    # ① 를 **바이트에서도** 잰다 — 빈 Enter 는 `133;A` 를 다시 내지 않는다(첫 프롬프트 + 명령마다
+    # 하나). 서버(`segment._on_prompt_start`)가 명령 없는 프롬프트 블록에 다시 온 A 를 흡수하게
+    # 된 뒤로(pytmux-896) 블록 목록만으로는 이 가드가 빠진 것이 안 보인다.
+    if lines is not None:
+        want_a = 1 + sum(1 for ln in lines if ln.strip())
+        got_a = raw.count(b"\x1b]133;A")
+        assert got_a == want_a, ("133;A 개수", got_a, want_a, raw[-2000:])
 
 
 # ── ⑴ 파이프 ─────────────────────────────────────────────────────────────────
 
 async def test_bash_debug_trap_ignores_prompt_command_and_empty_enter():
     blocks, raw = _pipe_run(_read(launch.SCRIPT), _LINES)
-    _assert_gates(blocks, raw)
+    _assert_gates(blocks, raw, _LINES)
 
 
 async def test_bash_user_prompt_command_items_are_not_commands():
     """ⓧ 사용자 PROMPT_COMMAND(`history -a`)가 우리 것 뒤에 붙어 돌아도 블록이 안 된다."""
     blocks, raw = _pipe_run(_read(launch.SCRIPT), _LINES, user_prompt_command="history -a")
-    _assert_gates(blocks, raw)
+    _assert_gates(blocks, raw, _LINES)
 
 
 async def test_bash_unrecorded_line_gets_a_block_without_a_wrong_command():
@@ -151,9 +158,9 @@ async def test_oracle_bites_when_a_guard_is_removed():
     for name, mutant in _mutants(text):
         caught = False
         for pc in (None, "history -a"):
-            blocks, _raw = _pipe_run(mutant, _LINES, user_prompt_command=pc)
+            blocks, raw = _pipe_run(mutant, _LINES, user_prompt_command=pc)
             try:
-                _assert_gates(blocks)
+                _assert_gates(blocks, raw, _LINES)
             except AssertionError:
                 caught = True
                 break

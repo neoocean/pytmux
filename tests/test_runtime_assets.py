@@ -74,6 +74,7 @@ def test_every_runtime_asset_is_copied():
 def test_shell_integration_assets_are_copied():
     _br, got = _copied()
     for rel in ("blocks/shell-integration.sh", "blocks/shell-integration.ps1",
+                "blocks/shell-integration.fish",
                 "blocks/shellinteg/bash/rcfile.sh", "blocks/shellinteg/zsh/.zshenv",
                 "blocks/launch.py"):
         assert rel in got, ("셸 통합 자산이 덩어리에서 빠졌다", rel)

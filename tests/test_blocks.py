@@ -92,6 +92,32 @@ async def test_unterminated_block_is_closed_by_the_next_prompt():
     assert len(seg.blocks) == 2
 
 
+async def test_a_repeated_prompt_with_no_command_reuses_the_open_block():
+    """pytmux-896 — 빈 Enter·프롬프트 Ctrl-C 로 A 가 다시 와도 빈 «끝남» 블록이 안 쌓인다.
+
+    fish 4 는 133 을 스스로 내고 빈 Enter 마다 A 를 다시 낸다. 대조군: 명령이 돈(C) 블록이나
+    명령줄이 실린 블록은 종전대로 다음 A 에서 닫힌다."""
+    seg = Segmenter()
+    seg.on_osc("7", "file://host/tmp/a")
+    seg.on_osc("133", "A", row=0)
+    seg.on_osc("133", "A", row=1)          # 빈 Enter
+    seg.on_osc("7", "file://host/tmp/b")
+    seg.on_osc("133", "A", row=2)          # 또
+    assert len(seg.blocks) == 1, seg.blocks
+    assert seg.blocks[0].state == "prompt"
+    assert seg.blocks[0].start_row == 2
+    assert seg.blocks[0].cwd == "/tmp/b"
+    # 대조군 ①: 명령이 돈 블록은 닫힌다.
+    seg.on_osc("133", "C", row=3)
+    seg.on_osc("133", "A", row=5)
+    assert len(seg.blocks) == 2 and seg.blocks[0].state == "done"
+    # 대조군 ②: 명령줄이 실렸는데 C 가 안 온 블록도 종전대로 닫힌다.
+    seg.set_command("sleep 1")
+    seg.on_osc("133", "A", row=7)
+    assert len(seg.blocks) == 3 and seg.blocks[1].state == "done"
+    assert seg.blocks[1].cmd == "sleep 1"
+
+
 async def test_output_start_without_prompt_start_still_makes_a_block():
     """A 없이 C 만 보내는 부분 통합 셸에서도 블록이 생긴다."""
     seg = Segmenter()
@@ -737,6 +763,27 @@ def _escape_table(path, pattern, header):
     return out
 
 
+def _fish_escape_table(header):
+    """`shell-integration.fish` 함수 하나의 `string replace -a -- <원문> '<escape>'` 표.
+
+    fish 는 함수 몸통이 `\\n}` 가 아니라 `end` 로 닫혀 `_fn_body` 를 못 쓴다 — 다음 `function`
+    또는 파일 끝까지 자른다. escape 쪽은 fish 작은따옴표 값으로 푼다(백슬래시 둘 → 하나)."""
+    import re
+    path = os.path.join(os.path.dirname(blocks_pkg.__file__), "shell-integration.fish")
+    src = open(path, encoding="utf-8").read()
+    i = src.index(header)
+    j = src.find("\n    function ", i + 1)
+    body = src[i:j if j > 0 else len(src)]
+    named = {"$__pytmux_nl": "\n", "$__pytmux_cr": "\r", "$__pytmux_esc": "\x1b",
+             "$__pytmux_bel": "\x07", "$bs": "\\", "';'": ";"}
+    out = {}
+    for tok, esc in re.findall(r"string replace -a -- (\S+) '((?:[^'\\]|\\.)*)'", body):
+        assert tok in named, f"모르는 토큰 {tok!r} — 표가 늘었는데 이 오라클이 낡았다"
+        out[named[tok]] = re.sub(r"\\([\\'])", r"\1", esc)
+    assert out, f"fish 표를 못 읽었다({header} — 정규식이 낡았다)"
+    return out
+
+
 async def test_every_shell_escapes_the_same_set_and_the_server_can_undo_it():
     """세 벌(sh · PowerShell · 서버 `_unescape`)이 **한 표**를 보는가.
 
@@ -754,6 +801,9 @@ async def test_every_shell_escapes_the_same_set_and_the_server_can_undo_it():
                        "function global:__pytmux_escape(")
     assert sh, "sh 표를 못 읽었다(정규식이 낡았다 — 잴 것이 없으면 고장이다)"
     assert ps, "PowerShell 표를 못 읽었다(정규식이 낡았다)"
+    fish = _fish_escape_table("function __pytmux_report_cmd")
+    assert fish == sh, (                      # 셋째 셸(pytmux-896)도 같은 표
+        "fish 와 sh 가 명령줄에서 다르게 escape 한다: fish=%r sh=%r" % (fish, sh))
     assert set(sh) == set(ps), (
         "두 셸이 다른 글자를 escape 한다: sh=%r ps=%r"
         % (sorted(map(ord, sh)), sorted(map(ord, ps))))
@@ -790,6 +840,9 @@ async def test_every_shell_percent_encodes_the_same_set_in_the_cwd_url():
                        "function global:__pytmux_urlsafe(")
     assert sh, "sh 의 cwd 표를 못 읽었다(정규식이 낡았다 — 잴 것이 없으면 고장이다)"
     assert ps, "PowerShell 의 cwd 표를 못 읽었다(정규식이 낡았다)"
+    fish = _fish_escape_table("function __pytmux_report_cwd")
+    assert fish == sh, (                      # 셋째 셸(pytmux-896)도 같은 표
+        "fish 와 sh 가 cwd 에서 다르게 인코딩한다: fish=%r sh=%r" % (fish, sh))
     assert set(sh) == set(ps), (
         "두 셸이 cwd 에서 다른 글자를 인코딩한다: sh=%r ps=%r"
         % (sorted(map(ord, sh)), sorted(map(ord, ps))))
