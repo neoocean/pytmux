@@ -88,7 +88,9 @@ GOLDEN = [
      b"\x1b[D" * 7, 4, ((ROW, COL + 4, COL + 7),), ["teh"]),
     ("drag_fullscreen_two_lines", "first line\nsecond", None, True,
      [("drag", at(2, 1), at(6)), "copy"],
-     f"\x1b[<0;{COL + 4};{ROW + 2}M\x1b[<0;{COL + 4};{ROW + 2}m".encode(), 14,
+     # 복사 전에 첫 줄 끝 공백 탐침(pytmux-878): ← 4 로 그 줄 끝 → ^E → → 4 로 머리에 돌아온다.
+     f"\x1b[<0;{COL + 4};{ROW + 2}M\x1b[<0;{COL + 4};{ROW + 2}m".encode()
+     + b"\x1b[D" * 4 + b"\x05" + b"\x1b[C" * 4, 14,
      ((ROW, COL + 6, COL + 10), (ROW + 1, COL, COL + 3)), ["line\nsec"]),
     ("drag_off_the_bottom_selects_to_end", "abc def", 0, False,
      [("drag", (ROW + 6, COL), at(4)), "copy"],

@@ -69,7 +69,9 @@ GOLDEN = [
     ("line_end_from_mid", "first\nsecond line", 2, ["line_end", "copy"],
      b"\x05", ((ROW, COL + 2, COL + 5),), ["rst"]),
     ("down_then_up", "first line one\nsecond line two\nthird", 20, ["down", "copy"],
-     b"\x1b[C" * 16, ((ROW + 1, COL + 5, COL + 15), (ROW + 2, COL, COL + 5)),
+     # 복사 전 탐침(pytmux-878): 범위 안에 끝이 드는 둘째 줄 — ← 6 으로 그 줄 끝 → ^E → → 6 으로 머리에.
+     b"\x1b[C" * 16 + b"\x1b[D" * 6 + b"\x05" + b"\x1b[C" * 6,
+     ((ROW + 1, COL + 5, COL + 15), (ROW + 2, COL, COL + 5)),
      ["d line two\nthird"]),
     ("up_on_first_row_goes_to_start", "abc def", 4, ["up", "copy"],
      b"\x1b[D" * 4, ((ROW, COL, COL + 4),), ["abc "]),
@@ -78,12 +80,17 @@ GOLDEN = [
     ("wide_chars", "abc 가나다 xyz", None, ["left"] * 5 + ["copy"],
      b"\x1b[D" * 5, ((ROW, COL + 8, COL + 14),), ["다 xyz"]),
     ("select_all", "one\ntwo", 2, ["select_all", "copy"],
-     b"\x1b[C" * 5, ((ROW, COL, COL + 3), (ROW + 1, COL, COL + 3)), ["one\ntwo"]),
+     # 끝에 닿은 뒤 ^E 한 번(끝 줄의 안 보이는 끝 공백까지 · pytmux-878) · 복사 전 첫 줄 탐침.
+     b"\x1b[C" * 5 + b"\x05" + b"\x1b[D" * 4 + b"\x05" + b"\x1b[C" * 4,
+     ((ROW, COL, COL + 3), (ROW + 1, COL, COL + 3)), ["one\ntwo"]),
     ("start_end", "hello world", 5, ["start", "end", "copy"],
-     b"\x1b[D" * 5 + b"\x1b[C" * 11, ((ROW, COL + 5, COL + 11),), [" world"]),
+     b"\x1b[D" * 5 + b"\x1b[C" * 11 + b"\x05", ((ROW, COL + 5, COL + 11),), [" world"]),
     ("shrink_back_to_nothing", "abc", None, ["left", "right"],
      b"\x1b[D\x1b[C", (), []),
-    ("edge_is_silent", "abc", None, ["right", "line_end", "word_right"], b"", (), []),
+    # 끝 줄의 보이는 끝은 참 끝이 아닐 수 있다(pytmux-878) — → 와 End 는 한 번씩 보내 본다. ^E 가 정착하면
+    # 그 줄이 확정이라 그 뒤로는(단어 →) 가장자리가 조용하다.
+    ("edge_tries_hidden_trailing_once", "abc", None, ["right", "line_end", "word_right", "right"],
+     b"\x1b[C\x05", (), []),
 ]
 
 
@@ -96,6 +103,76 @@ def test_golden_engine_bytes_psel_and_copy():
         assert _copied(log) == want_copy, f"{name}: 복사 {_copied(log)} != {want_copy}"
         assert fp.typed == [], f"{name}: 자식이 글자를 받았다 {fp.typed}"
         assert fp.effort_changes == 0, name
+
+
+# ── 줄 끝 공백 보존(pytmux-878) ───────────────────────────────────────────────
+# 화면은 줄 끝 공백을 커서 줄에서만(커서 열까지) 보여 준다. 엔진은 본 공백을 줄마다 기억하고(앵커가 안
+# 당겨진다), 복사 전에 범위 안 줄 끝을 Ctrl+E 로 재서(탐침) 원 버퍼와 바이트로 같은 글을 낸다.
+# 변이(이 둘이 떨어져야 하는 것): 학습 제거(`_sync` 가 본 공백을 안 기억) → 앵커 골든 · 탐침 제거
+# (`_on_copy` 의 need 를 비움) → 복사 골든.
+TRAIL = "ab   \ncd  x  \n   \nef  "
+
+TRAIL_COPY = [
+    # (이름, 처음 커서, 걸음) — 기대 복사 = TRAIL[min(처음, 끝):max(처음, 끝)] 의 UTF-8 바이트
+    ("all", 1, ["select_all"]),
+    ("from_inside_trailing_down_to_end", 4, ["down", "down", "end"]),
+    ("from_end_up_to_start", None, ["up", "up", "start"]),
+    ("from_inside_trailing_down", 3, ["down", "down"]),
+    ("line_end_then_down", 0, ["line_end", "down"]),
+]
+
+
+def test_878_copy_keeps_trailing_spaces_byte_exact():
+    for name, cur, motions in TRAIL_COPY:
+        fp = FakePrompt(TRAIL, cur)
+        start = fp.cur
+        st, log = _drive(fp, motions + ["copy"], settle_ticks=80)
+        lo, hi = min(start, fp.cur), max(start, fp.cur)
+        want = TRAIL if name == "all" else TRAIL[lo:hi]
+        got = _copied(log)
+        assert got and got[-1].encode("utf-8") == want.encode("utf-8"), \
+            f"{name}: 복사 {got!r} != {want!r} (커서 {start}→{fp.cur})"
+        assert fp.typed == [] and fp.effort_changes == 0, name
+        assert fp.text() == TRAIL, name                     # 탐침은 글을 안 바꾼다
+        assert st.probe is None and st.head is not None, name
+
+
+def test_878_anchor_inside_trailing_spaces_is_not_pulled():
+    """앵커가 줄 끝 공백 안에 선 채 커서가 다른 줄로 가도 앵커가 그 자리다(종전: 그 줄 글 끝으로 당겨졌다)."""
+    # ① 첫 줄 `ab␣␣|␣` 에 앵커 → 아래로. 앵커 = 버퍼 인덱스 4(종전 2) · 복사는 남은 끝 공백(탐침)까지.
+    fp = FakePrompt(TRAIL, 4)
+    st, _log = _drive(fp, ["down"])
+    assert st.anchor == 4, st.anchor
+    st, log = _drive(fp, ["copy"], st, settle_ticks=80)
+    assert _copied(log) == [TRAIL[4:fp.cur]], (_copied(log), fp.cur)
+    # ② 둘째 줄 `cd␣␣x␣|␣` 에 앵커 → 위로. 칠한 둘째 줄 구간이 앵커 칸(COL+6)까지 — 커서가 떠난 뒤에도
+    # 본 끝 공백 한 칸(COL+5)이 칠해진다(종전: COL+5 에서 끊겼다).
+    fp = FakePrompt(TRAIL, 12)
+    st, _log = _drive(fp, ["up"])
+    assert fp.cur < 6 and (ROW + 1, COL, COL + 6) in st.psel, (fp.cur, st.psel)
+    st, log = _drive(fp, ["copy"], st, settle_ticks=80)
+    assert _copied(log) == [TRAIL[fp.cur:12]], (_copied(log), fp.cur)
+
+
+def test_878_probe_keeps_highlight_still_and_returns_head():
+    """탐침 동안 칠한 칸은 안 움직이고(머리를 다시 안 읽는다) 끝나면 커서가 머리로 돌아와 있다."""
+    fp = FakePrompt(TRAIL, 0)
+    st, _ = _drive(fp, ["down", "down"], settle_ticks=80)
+    head_cur, psel = fp.cur, st.psel
+    now = 10.0
+    st, acts = ps.step(st, ("motion", "copy", _view(fp), now))
+    assert acts == [] and st.probe is not None           # 복사는 탐침 뒤로 미룬다
+    seen = []
+    for _ in range(80):
+        now += 0.03
+        st, acts = ps.step(st, ("screen", _view(fp), now))
+        for a in acts:
+            if a[0] == "send":
+                fp.feed(a[1])
+            seen.append(a)
+    assert not [a for a in seen if a[0] == "psel"], "탐침이 하이라이트를 흔들었다"
+    assert st.psel == psel and fp.cur == head_cur
+    assert _copied(seen) == [TRAIL[0:head_cur]]
 
 
 def test_head_is_reread_not_predicted():
@@ -377,6 +454,34 @@ async def test_server_round_trip_two_clients_see_the_same_psel():
         await write_msg(wb, {"t": "input", "data": base64.b64encode(b"!").decode(), "pane": p.id})
         assert await _frames(ra, sa, lambda s: _last_psel(s, p.id) is None), _last_psel(sa, p.id)
         assert await _frames(rb, sb, lambda s: _last_psel(s, p.id) is None)
+        for w in (wa, wb):
+            w.close()
+
+
+async def test_server_round_trip_copy_waits_for_the_trailing_probe():
+    """pytmux-878 — 끝 공백이 숨은 여러 줄 선택의 복사는 서버가 탐침(^E)을 끝낸 틱에서 **물은 클라에만**
+    회신하고, 그 글은 원 버퍼와 바이트로 같다. 변이: 미룬 복사 회신(`_psel_copy_to`)을 빼면 회신이 안 온다."""
+    from harness import running_server, wait_for
+    from pytmuxlib.protocol import write_msg
+    async with running_server() as (srv, task, sock):
+        sess, p, fp = await _scene(srv, TRAIL)
+        ra, wa = await _hello(sock, srv)
+        rb, wb = await _hello(sock, srv)
+        sa, sb = [], []
+        await _frames(ra, sa, lambda s: any(m.get("t") == "full" for m in s))
+        await _frames(rb, sb, lambda s: any(m.get("t") == "full" for m in s))
+        await write_msg(wa, {"t": "cmd", "action": "prompt_sel", "motion": "select_all", "pane": p.id,
+                             "fallback": ""})
+        assert await wait_for(lambda: getattr(p, "_psel", None) is not None and p._psel.anchor == 0
+                              and p._psel.wait is None and not p._psel.queue, timeout=8.0)
+        await write_msg(wa, {"t": "cmd", "action": "prompt_sel", "motion": "copy", "pane": p.id})
+        assert await _frames(ra, sa, lambda s: any(m.get("t") == "selection" for m in s), timeout=8.0)
+        got = [m["text"] for m in sa if m.get("t") == "selection"]
+        assert [g.encode("utf-8") for g in got] == [TRAIL.encode("utf-8")], got
+        assert b"\x05" in b"".join(p.pty.written)            # 탐침이 실제로 돌았다
+        assert fp.text() == TRAIL and fp.typed == []
+        await _frames(rb, sb, lambda s: False, timeout=0.5)
+        assert not any(m.get("t") == "selection" for m in sb), "복사가 다른 클라에 갔다"
         for w in (wa, wb):
             w.close()
 

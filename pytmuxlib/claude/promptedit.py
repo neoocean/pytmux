@@ -15,7 +15,7 @@ M1(`promptsel.py` · pytmux-853)이 고른 선택(앵커 + 자식의 실커서)�
 
 # 삭제 차례 (§5.3)
 
-1. 선택의 L·R 을 원 인덱스와 **셀**로 확정한다(앵커·머리는 M1 의 정규 인덱스 — `_Norm` 으로 다리 놓는다).
+1. 선택의 L·R 을 원 인덱스와 **셀**로 확정한다(앵커·머리는 M1 의 확장 인덱스(pytmux-878) — `_Norm` 으로 다리 놓는다).
 2. 실커서가 L 이면(왼쪽으로 고른 경우) `→` × (R−L) 로 R 에 세우고 **커서 셀 == R 셀** 을 확인한다(편집이
    아니라 R 의 셀도 그대로다). 못 맞추면 남은 만큼 다시(`RETRY_MAX` 바퀴) — 끝내 못 서면 **아무것도 안 지우고**
    멈춘다(실패로 센다).
@@ -240,7 +240,7 @@ def start(op: str, sel, view, now: float, *, text: str = "", undo: Optional[str]
         return _refuse(why)
     if sel is None or sel.anchor is None or sel.head is None:
         return Ed(), [("pass",)]
-    nm = ps._Norm(im)
+    sel, nm = ps._sync(sel, im)                  # 확장 좌표(pytmux-878) — 선택이 배운 끝 공백까지
     if nm.text != sel.text:
         return Ed(), [("pass",)]                 # 선택을 놓은 뒤 글이 바뀌었다 — 그 선택은 없다
     cur = im.cursor

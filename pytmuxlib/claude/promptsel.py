@@ -21,13 +21,17 @@
 - Ctrl+A/E 는 **현재 논리 줄**의 처음/끝이다(Shift+Home/End 의 목적지).
 - ←/→ 는 자소 묶음 하나씩이다(셀 지도의 묶음과 같은 단위).
 
-# 좌표 — «정규 인덱스»
+# 좌표 — «확장 인덱스»(pytmux-878)
 
 긁기(`claude_input_map`)는 **커서 줄만** 줄 끝 공백을 커서까지 되살리고 다른 줄의 줄 끝 공백은 잃는다.
-그래서 커서가 줄을 옮기면 같은 글자의 묶음 인덱스가 밀린다. 엔진은 앵커·머리를 **줄마다 끝 공백을 뗀
-글의 인덱스**(정규 인덱스)로 든다 — 커서를 옮겨도 변하지 않는 좌표다. 대가: 앵커가 줄 끝 공백 안에 서면
-그 줄 끝으로 당겨지고, 복사한 글에서 줄 끝 공백이 빠진다(검토 §5.2 의 알려진 손실).
-후속: 줄 끝 공백 보존(사용자 결정 2026-12-09) — 지금은 고치지 않는다(`_Norm`).
+그래서 커서가 줄을 옮기면 같은 글자의 묶음 인덱스가 밀린다. 853 은 앵커·머리를 줄마다 끝 공백을 뗀 글의
+인덱스로 들었고, 그 대가로 앵커가 줄 끝 공백 안에 서면 당겨지고 복사 글에서 줄 끝 공백이 빠졌다. 878
+(사용자 결정 2026-12-09 — 손실을 받아들이지 않는다)부터는 선택 수명 동안 **본 끝 공백을 줄마다 기억**하고
+(`Sel.pads`) 좌표 = 줄마다 «글 + 아는 끝 공백» 이다(`_Norm` · `_sync`). 앵커를 놓는 순간 커서가 그 자리에
+있으므로 앵커까지의 공백은 반드시 보였다 — 그래서 앵커가 안 당겨진다. 아직 못 본 공백(커서가 안 간 줄 끝)은
+**복사 때 탐침**한다: 범위 안에 끝이 드는 줄마다 커서를 옮겨 `Ctrl+E`(현재 논리 줄 끝) → 정착한 커서로 그
+줄을 확정(`Sel.exact`) → 머리로 되돌아와 복사(`_on_copy`). 보내는 바이트는 이동 키뿐이다. Ctrl+G 정확 채널
+(pytmux-857)을 안 쓴 까닭: 기본 꺼짐 · 새 패널에만 무장 · 호출마다 패널이 빈 화면이 된다.
 절대 목적지(처음·끝·전체·위아래)는 보이지 않는 공백 때문에 모자라게 갈 수 있으므로 정착 뒤 머리가 목적지가
 아니면 남은 만큼 다시 보낸다(`RETRY_MAX` 번까지 — 폐루프).
 
@@ -122,11 +126,15 @@ class View:
 @dataclass(frozen=True)
 class Sel:
     """패널 하나의 선택 상태. 비어 있으면(`Sel()`) 아무 일도 없다."""
-    anchor: Optional[int] = None      # 정규 인덱스(None = 선택 없음)
+    anchor: Optional[int] = None      # 확장 인덱스(`_Norm` · None = 선택 없음)
     text: Optional[str] = None        # 앵커를 놓을 때의 정규 글 — 바뀌면 선택을 푼다
-    head: Optional[int] = None        # 마지막으로 **다시 읽은** 머리(정규 인덱스)
+    head: Optional[int] = None        # 마지막으로 **다시 읽은** 머리(확장 인덱스)
     psel: tuple = ()                  # 지금 방송한 셀 구간 ((행, 열0, 열1), …)
-    wait: Optional[tuple] = None      # (마감, 보내기 전 커서(원 인덱스), 기대 커서(원)|None, 목표(정규)|None, 바퀴)
+    wait: Optional[tuple] = None      # (마감, 보내기 전 커서(원 인덱스), 기대 머리(확장)|None, 목표(확장)|None,
+                                      #  바퀴, 줄 끝 탐침인가) — 탐침(^E)이 정착하면 그 줄의 끝 공백이 확정이다
+    pads: tuple = ()                  # 논리 줄마다 아는 끝 공백 수(pytmux-878 · `_Norm`) — 선택 수명 동안 는다
+    exact: frozenset = frozenset()    # 끝 공백 수가 **확정**된 줄(^E 가 정착한 줄)
+    probe: Optional[int] = None       # 복사 탐침 중 — 되돌아갈 머리(확장). 그동안 머리·칠은 안 움직인다
     queue: tuple = ()                 # 정착을 기다리는 동안 온 걸음
     armed: bool = False               # smart Ctrl+A: 직전 입력이 통과시킨 Ctrl+A 였다
     lost: Optional[float] = None      # 선택 중 화면을 못 읽기 시작한 시각
@@ -138,51 +146,101 @@ class Sel:
 
 
 class _Norm:
-    """긁기 하나의 정규 좌표 — 줄마다 끝 공백 묶음을 뗀 묶음 목록과 원 ↔ 정규 인덱스 다리.
+    """긁기 하나의 **확장 좌표**(pytmux-878) — 논리 줄마다 «글 + 그 줄의 아는 끝 공백» 을 이은 묶음 목록과
+    원 ↔ 확장 인덱스 다리.
 
-    후속: 줄 끝 공백 보존(사용자 결정 2026-12-09) — 여기서 떼어 내는 공백 때문에 앵커가 줄 끝으로
-    당겨지고 복사 글에서 줄 끝 공백이 빠진다. 보존 방법을 찾을 때까지 이 동작을 그대로 둔다."""
+    화면은 줄 끝 공백과 빈 칸을 못 가른다 — 긁기는 **커서 줄만** 커서 열까지 끝 공백을 되살린다. 그래서
+    엔진은 선택 수명 동안 논리 줄마다 «본 끝 공백 수»(`pads` — `Sel.pads`)를 기억해 둔다. 확장 좌표의
+    줄 길이 = 글(끝 공백을 뗀 묶음 수) + max(pads, 이 화면에 보인 끝 공백). 보인 공백은 원 묶음 그대로
+    두고, 아는데 안 보이는 공백은 **가상 묶음**(" " · 그 줄 끝 셀 오른쪽 칸)으로 채운다. 그러면 커서가
+    다른 줄로 가도 한 번 본 공백은 좌표에서 안 사라진다 — 앵커가 끝 공백 안에 서도 안 당겨지고, 복사
+    글에 그 공백이 남는다. 아직 못 본 공백은 복사 때 `Ctrl+E` 탐침으로 잰다(`_on_motion` 의 copy).
 
-    def __init__(self, imap):
-        cl, ce = imap.clusters, imap.cells
-        drop = [False] * len(cl)
-        line = []
-        for i, c in enumerate(list(cl) + ["\n"]):
-            if c == "\n":
-                for j in reversed(line):
-                    if cl[j] == " ":
-                        drop[j] = True
-                    else:
-                        break
-                line = []
-            else:
-                line.append(i)
+    `text` 는 종전 그대로 **정규 글**(줄마다 끝 공백을 뗀 것)이다 — «글이 바뀌었나» 는 커서 위치와
+    무관하게 재야 한다."""
+
+    def __init__(self, imap, pads=()):
+        cl, ce = list(imap.clusters), list(imap.cells)
         self.raw_n = len(cl)
-        self.keep = [i for i in range(len(cl)) if not drop[i]]
-        self.clusters = [cl[i] for i in self.keep]
-        self.cells = [ce[i] for i in self.keep]
-        self.text = "".join(self.clusters)
-        # 원 인덱스 → 정규 인덱스(떼어 낸 공백 자리는 그 줄 끝 = 그 앞에 남은 묶음 수).
-        to_norm, k = [], 0
-        for i in range(len(cl)):
-            to_norm.append(k)
-            if not drop[i]:
-                k += 1
-        to_norm.append(k)
-        self._to_norm = to_norm
-        self.n = len(self.keep)
+        spans, s = [], 0
+        for i, c in enumerate(cl):
+            if c == "\n":
+                spans.append((s, i))
+                s = i + 1
+        spans.append((s, len(cl)))
+        origin = ce[0][1] if ce else 0
+        out_cl, out_ce, e2r = [], [], []
+        r2e = [0] * (len(cl) + 1)
+        content, learned, starts, plain = [], [], [], []
+        for L, (a, b) in enumerate(spans):
+            vis = 0
+            while b - vis > a and cl[b - vis - 1] == " ":
+                vis += 1
+            content.append(b - a - vis)
+            plain.append("".join(cl[a:b - vis]))
+            pad = max(pads[L] if L < len(pads) else 0, vis)
+            learned.append(pad)
+            starts.append(len(out_cl))
+            for i in range(a, b):
+                r2e[i] = len(out_cl)
+                out_cl.append(cl[i])
+                out_ce.append(ce[i])
+                e2r.append(i)
+            r2e[b] = len(out_cl)                    # 원 위치 b(줄 끝) = 보이는 묶음 뒤 · 가상 공백 앞
+            extra = pad - vis
+            if extra:
+                if b > a:
+                    r, c, w = ce[b - 1]
+                    row, col = r, c + w
+                elif b < len(cl):
+                    row, col = ce[b][0], ce[b][1]
+                elif a > 0:
+                    row, col = ce[a - 1][0] + 1, origin
+                else:
+                    row, col = 0, origin
+                for j in range(extra):
+                    out_cl.append(" ")
+                    out_ce.append((row, col + j, 1))
+                    e2r.append(b)                       # 가상 공백의 원 자리 = 그 줄 끝
+            if b < len(cl):
+                r, c, w = ce[b]
+                out_cl.append("\n")
+                out_ce.append((r, c + extra, w))
+                e2r.append(b)
+        self._r2e, self._e2r = r2e, e2r
+        self.clusters, self.cells = out_cl, out_ce
+        self.n = len(out_cl)
+        self.content = tuple(content)
+        self.pads = tuple(learned)
+        self.starts = tuple(starts)
+        self.text = "\n".join(plain)
+        self._origin = origin
 
     def norm(self, raw):
+        """원 인덱스 → 확장 인덱스(이름은 종전 «정규» 시절 그대로 — promptedit 가 같은 이름을 쓴다)."""
         if raw is None:
             return None
-        return self._to_norm[max(0, min(raw, self.raw_n))]
+        return self._r2e[max(0, min(raw, self.raw_n))]
 
     def raw(self, n):
-        """정규 → 원. 끝(n == 길이)은 원 끝(커서 줄의 되살린 공백까지)이다."""
-        return self.keep[n] if 0 <= n < self.n else self.raw_n
+        """확장 → 원. 가상 공백은 그 줄 끝(개행 자리)이고, 끝(n == 길이)은 원 끝이다."""
+        return self._e2r[n] if 0 <= n < self.n else self.raw_n
+
+    def line_of(self, p) -> int:
+        """확장 위치 p(0…n)가 든 논리 줄. 줄 끝(개행 앞)은 그 줄이다."""
+        L = 0
+        for i, s0 in enumerate(self.starts):
+            if s0 <= p:
+                L = i
+            else:
+                break
+        return L
+
+    def line_end(self, L) -> int:
+        return self.starts[L] + self.content[L] + self.pads[L]
 
     def pos_cell(self, p):
-        """정규 위치 p(0…n)의 (행, 열) — 위치 p 는 묶음 p 앞이다."""
+        """확장 위치 p(0…n)의 (행, 열) — 위치 p 는 묶음 p 앞이다."""
         if p < self.n:
             r, c, _w = self.cells[p]
             return r, c
@@ -190,8 +248,46 @@ class _Norm:
             return None
         r, c, w = self.cells[-1]
         if self.clusters[-1] == "\n":
-            return r + 1, self.cells[0][1]       # 빈 끝 줄 — 정렬 열(첫 묶음의 열)
+            return r + 1, self._origin           # 빈 끝 줄 — 정렬 열(첫 묶음의 열)
         return r, c + w
+
+
+def _relocate(i, content, old, new):
+    """확장 인덱스 i 를 끝 공백 표 `old` 에서 `new`(줄마다 ≥ old)로 옮긴다 — (줄, 열) 을 거친다."""
+    if i is None:
+        return None
+    start = 0
+    for L, c in enumerate(content):
+        ln = c + (old[L] if L < len(old) else 0)
+        if i <= start + ln or L == len(content) - 1:
+            col = min(i - start, c + new[L])
+            return sum(content[k] + new[k] + 1 for k in range(L)) + max(0, col)
+        start += ln + 1
+    return i
+
+
+def _rebase(st, content, old, new):
+    """끝 공백 표가 늘었다 — 상태가 든 확장 인덱스를 전부 새 표로 옮긴다."""
+    def mv(i):
+        return _relocate(i, content, old, new)
+    wait = st.wait
+    if wait is not None:
+        wait = (wait[0], wait[1], mv(wait[2]), mv(wait[3])) + tuple(wait[4:])
+    return replace(st, anchor=mv(st.anchor), head=mv(st.head), wait=wait, probe=mv(st.probe))
+
+
+def _sync(st, im):
+    """이 화면으로 `_Norm` 을 짓고, 보인 끝 공백을 `st.pads` 에 배운다 → (새 상태, nm).
+    글이 바뀌었으면(정규 글이 다르면) 아는 공백을 버린다 — 부르는 쪽이 선택을 푼다."""
+    same = st.text is not None and st.text == normalized_text(im.text)
+    pads = st.pads if same else ()
+    nm = _Norm(im, pads)
+    if not same:
+        return st, nm
+    old = tuple(pads) + (0,) * (len(nm.pads) - len(pads))
+    if old != nm.pads:
+        st = _rebase(st, nm.content, old, nm.pads)
+    return replace(st, pads=nm.pads), nm
 
 
 def normalized_text(text) -> str:
@@ -332,30 +428,48 @@ def _readable(view: View) -> bool:
             and not im.lossy and im.cursor is not None)
 
 
+def _eol_unknown(st: Sel, nm: _Norm, L: int) -> bool:
+    """줄 L 의 끝 공백 수를 아직 확정하지 못했나(그 줄 끝 너머에 안 보이는 공백이 있을 수 있다)."""
+    return L not in st.exact
+
+
 def _start_motion(st: Sel, motion: str, view: View, now: float):
     """정착해 있고 읽을 수 있는 화면에서 걸음 하나를 시작한다."""
     im = view.imap
-    nm = _Norm(im)
+    st, nm = _sync(st, im)
     cur = im.cursor
     head = nm.norm(cur)
     acts = []
     if st.anchor is None or st.text != nm.text:
         anchor = 0 if motion == "select_all" else head
-        st = Sel(anchor=anchor, text=nm.text, head=head, psel=st.psel)
+        keep = st.text == nm.text
+        st = Sel(anchor=anchor, text=nm.text, head=head, psel=st.psel,
+                 pads=nm.pads, exact=st.exact if keep else frozenset())
     elif motion == "select_all":
         st = replace(st, anchor=0)
     st = replace(st, head=head, armed=False)
-    data, expect, target = b"", None, None
+    data, expect, target, eol = b"", None, None, False
+    line = nm.line_of(head)
+    at_end = head >= nm.line_end(line)
     if motion in ("left", "right"):
         step = -1 if motion == "left" else 1
-        if 0 <= cur + step <= im_len(im):
-            data, expect = MOTION_BYTES[motion], cur + step
+        if 0 <= head + step <= nm.n:
+            data, expect = MOTION_BYTES[motion], head + step
+            # 줄 끝을 건너는 한 걸음은 안 보이던 끝 공백에 설 수 있다 — 그때는 «움직였다» 로만 정착을 잰다.
+            if motion == "right" and at_end and _eol_unknown(st, nm, line):
+                expect = None
+            if (motion == "left" and line > 0 and head == nm.starts[line]
+                    and _eol_unknown(st, nm, line - 1)):
+                expect = None
+        elif motion == "right" and _eol_unknown(st, nm, line):
+            data = MOTION_BYTES[motion]          # 끝 줄의 안 보이는 끝 공백으로 — 움직이면 배운다
     elif motion in ("word_left", "line_start"):
         if cur > 0:
             data = MOTION_BYTES[motion]
     elif motion in ("word_right", "line_end"):
-        if cur < im_len(im):
+        if head < nm.n or (motion == "line_end" and _eol_unknown(st, nm, line)):
             data = MOTION_BYTES[motion]
+            eol = motion == "line_end"           # Ctrl+E 가 정착한 자리 = 그 줄의 참 끝
     else:
         if motion == "up":
             target = _vertical(nm, head, view.cursor_xy, -1)
@@ -365,13 +479,16 @@ def _start_motion(st: Sel, motion: str, view: View, now: float):
             target = 0
         else:                                   # end · select_all
             target = nm.n
-        k = nm.raw(target) - cur
+            if _eol_unknown(st, nm, len(nm.pads) - 1):
+                # 끝 줄 너머의 안 보이는 끝 공백까지 — 닿은 뒤 Ctrl+E 한 번(pytmux-878).
+                st = replace(st, queue=(("eol",),) + st.queue)
+        k = target - head
         if k:
             data = _arrows(k)
-            expect = cur + max(-ARROW_BATCH, min(ARROW_BATCH, k))
+            expect = head + max(-ARROW_BATCH, min(ARROW_BATCH, k))
     if data:
         acts.append(("send", data))
-        st = replace(st, wait=(now + SETTLE_MAX, cur, expect, target, 0))
+        st = replace(st, wait=(now + SETTLE_MAX, cur, expect, target, 0, eol))
     cells = psel_cells(nm, min(st.anchor, head), max(st.anchor, head))
     if cells != st.psel:
         st = replace(st, psel=cells)
@@ -384,26 +501,28 @@ def im_len(im) -> int:
 
 
 def _goto(st: Sel, target: int, view: View, now: float, anchor=None, queue=()):
-    """실커서를 정규 위치 `target` 으로 옮기기 시작한다(pytmux-859) — 선택은 `anchor` 로 새로 선다(None =
+    """실커서를 확장 위치 `target` 으로 옮기기 시작한다(pytmux-859) — 선택은 `anchor` 로 새로 선다(None =
     선택 없음). 마우스 추적 패널은 셀 클릭 합성, 아니면 ←/→ k 회 — 어느 쪽이든 정착 뒤 재판독해 못
     맞췄으면 ←/→ 로 다시 보낸다(`_on_screen` 의 폐루프 · 합성 클릭을 안 받는 앱도 거기서 맞는다)."""
     im = view.imap
-    nm = _Norm(im)
+    st, nm = _sync(st, im)
+    keep = st.text == nm.text
     cur = im.cursor
     head = nm.norm(cur)
     target = max(0, min(target, nm.n))
-    st = Sel(anchor=anchor, text=nm.text, head=head, psel=st.psel, queue=tuple(queue))
+    st = Sel(anchor=anchor, text=nm.text, head=head, psel=st.psel, queue=tuple(queue),
+             pads=nm.pads, exact=st.exact if keep else frozenset())
     acts = []
-    k = nm.raw(target) - cur
+    k = target - head
     if k:
         click = click_bytes(view, nm, target)
         if click:
             acts.append(("send", click))
-            expect = nm.raw(target)
+            expect = target
         else:
             acts.append(("send", _arrows(k)))
-            expect = cur + max(-ARROW_BATCH, min(ARROW_BATCH, k))
-        st = replace(st, wait=(now + SETTLE_MAX, cur, expect, target, 0))
+            expect = head + max(-ARROW_BATCH, min(ARROW_BATCH, k))
+        st = replace(st, wait=(now + SETTLE_MAX, cur, expect, target, 0, False))
     cells = psel_cells(nm, min(anchor, head), max(anchor, head)) if anchor is not None else ()
     if cells != st.psel:
         st = replace(st, psel=cells)
@@ -416,12 +535,12 @@ def _on_mouse(st: Sel, gesture: str, cell, frm, view: View, now: float):
     · word(더블클릭 = Claude 의 Alt+B/F 경계로 낱말)."""
     if st.wait is not None:
         # 새 몸짓이 세워 둔 걸음을 대신한다(마우스는 마지막 뜻이 이긴다).
-        return replace(st, queue=(("mouse", gesture, cell, frm),)), []
+        return replace(st, queue=(("mouse", gesture, cell, frm),), probe=None), []
     why = refusal(view)
     if why is not None:
         st2, acts = _clear(st)
         return st2, acts + [("notice", why)]      # 마우스는 종전 바이트가 없다 — 패널로 안 간다
-    nm = _Norm(view.imap)
+    st, nm = _sync(st, view.imap)
     p, on = cell_hit(nm, cell[0], cell[1])
     if gesture == "drag" and frm is not None:
         a, a_on = cell_hit(nm, frm[0], frm[1])
@@ -443,7 +562,7 @@ def _on_bare(st: Sel, motion: str, view: View, now: float):
     if not _readable(view):
         return _clear(st)
     im = view.imap
-    nm = _Norm(im)
+    st, nm = _sync(st, im)
     cur = im.cursor
     if st.text is not None and nm.text != st.text:
         return _clear(st)
@@ -451,36 +570,124 @@ def _on_bare(st: Sel, motion: str, view: View, now: float):
     edge = cur > 0 if motion in ("left", "word_left", "line_start") else cur < im_len(im)
     if not edge:
         return st, []
-    return (replace(st, wait=(now + SETTLE_MAX, cur, None, None, 0)),
+    return (replace(st, wait=(now + SETTLE_MAX, cur, None, None, 0, False)),
             [("send", MOTION_BYTES[motion])])
+
+
+def _on_eol(st: Sel, view: View, now: float):
+    """`Ctrl+E` 한 번 — 커서 줄의 참 끝으로(끝 공백 확정 · pytmux-878). 가장자리여도 보낸다: 화면만으로는
+    커서 뒤에 안 보이는 공백이 있는지 모른다. 탐침 중(`probe`)이면 머리·칠을 안 건드린다."""
+    if not _readable(view):
+        return _clear(st)
+    im = view.imap
+    st, nm = _sync(st, im)
+    if st.text is not None and nm.text != st.text:
+        return _clear(st)
+    if st.probe is None:
+        st = replace(st, head=nm.norm(im.cursor))
+    return (replace(st, wait=(now + SETTLE_MAX, im.cursor, None, None, 0, True)),
+            [("send", MOTION_BYTES["line_end"])])
+
+
+def _on_probe(st: Sel, line: int, view: View, now: float):
+    """복사 탐침 한 줄(pytmux-878) — 커서를 그 줄 끝(아는 만큼)으로 옮긴 뒤 `Ctrl+E` 로 참 끝을 잰다."""
+    if not _readable(view):
+        return _clear(st)
+    im = view.imap
+    st, nm = _sync(st, im)
+    if nm.text != st.text:
+        return _clear(st)
+    if line in st.exact or line >= len(nm.pads):
+        return st, []
+    head = nm.norm(im.cursor)
+    st = replace(st, queue=(("eol",),) + st.queue)
+    target = nm.line_end(line)
+    k = target - head
+    if not k:
+        return st, []
+    return (replace(st, wait=(now + SETTLE_MAX, im.cursor, head + max(-ARROW_BATCH, min(ARROW_BATCH, k)),
+                              target, 0, False)),
+            [("send", _arrows(k))])
+
+
+def _on_return(st: Sel, view: View, now: float):
+    """탐침을 마치고 머리(`probe`)로 되돌아간다 — 정착 뒤 머리가 목적지가 아니면 폐루프가 다시 보낸다."""
+    if not _readable(view):
+        return _clear(st)
+    im = view.imap
+    st, nm = _sync(st, im)
+    if nm.text != st.text or st.probe is None:
+        return _clear(st)
+    head = nm.norm(im.cursor)
+    k = st.probe - head
+    if not k:
+        return st, []
+    return (replace(st, wait=(now + SETTLE_MAX, im.cursor, head + max(-ARROW_BATCH, min(ARROW_BATCH, k)),
+                              st.probe, 0, False)),
+            [("send", _arrows(k))])
+
+
+def _copy_text(st: Sel, nm: _Norm) -> str:
+    lo, hi = min(st.anchor, st.head), max(st.anchor, st.head)
+    return "".join(nm.clusters[lo:hi])
+
+
+def _on_copy(st: Sel, view: View, now: float):
+    """선택 복사. 범위 안에 끝이 드는 줄 중 끝 공백이 확정 안 된 줄이 있으면 먼저 **탐침**한다
+    (pytmux-878): 그 줄마다 `Ctrl+E` 로 참 끝을 재고 → 머리로 돌아와 → 복사. 양끝(앵커·머리)은 늘
+    커서가 서 본 자리라 탐침이 필요 없다. 탐침이 끝난 뒤의 복사(`probe` 가 서 있다)는 다시 탐침하지
+    않는다 — 정착 못 한 줄은 본 만큼만 담는다."""
+    if st.anchor is None or st.head is None:
+        return st, []                      # 선택이 없으면 아무것도 안 한다(^C 를 대신 보내지 않는다)
+    if st.probe is not None:
+        st = replace(st, head=st.probe, probe=None)
+        if _readable(view):
+            st, nm = _sync(st, view.imap)
+            if nm.text == st.text:
+                return st, [("copy", _copy_text(st, nm))]
+        return st, []
+    if view.imap is None or view.imap.text is None:
+        return st, []
+    st, nm = _sync(st, view.imap)
+    if nm.text != st.text:
+        return st, []
+    lo, hi = min(st.anchor, st.head), max(st.anchor, st.head)
+    need = [L for L in range(nm.line_of(lo), nm.line_of(hi)) if _eol_unknown(st, nm, L)]
+    if not need or not _readable(view):
+        return st, [("copy", _copy_text(st, nm))]
+    items = tuple(("probe", L) for L in need) + (("ret",), "copy")
+    if st.wait is None:
+        return replace(st, probe=st.head, queue=items + st.queue), []
+    return replace(st, queue=st.queue + (("probe_from_head",),) + items), []
 
 
 def _on_motion(st: Sel, motion, view: View, now: float):
     if isinstance(motion, tuple):
-        if motion[0] == "mouse":
+        kind = motion[0]
+        if kind == "mouse":
             return _on_mouse(st, motion[1], motion[2], motion[3], view, now)
+        if kind == "eol":
+            return _on_eol(st, view, now)
+        if kind == "probe":
+            return _on_probe(st, motion[1], view, now)
+        if kind == "probe_from_head":
+            return replace(st, probe=st.head), []
+        if kind == "ret":
+            return _on_return(st, view, now)
         return _on_bare(st, motion[1], view, now)
     if motion == "clear":
         return _clear(st)
     if motion == "copy":
-        if st.anchor is None or st.head is None:
-            return st, []                      # 선택이 없으면 아무것도 안 한다(^C 를 대신 보내지 않는다)
-        if view.imap is not None and view.imap.text is not None:
-            nm = _Norm(view.imap)
-            if nm.text == st.text:
-                lo, hi = min(st.anchor, st.head), max(st.anchor, st.head)
-                return st, [("copy", "".join(nm.clusters[lo:hi]))]
-        lo, hi = min(st.anchor, st.head), max(st.anchor, st.head)
-        return st, [("copy", st.text[lo:hi])] if st.text is not None else []
+        return _on_copy(st, view, now)
     selecting = st.anchor is not None
     if motion == "ctrl_a":
         if not (selecting or st.armed):
             # smart 의 첫 Ctrl+A = Claude 본래 뜻(줄 처음) 그대로. 연달아 두 번째가 전체 선택이다.
             return Sel(armed=refusal(view) is None), [("pass",)]
         motion = "select_all"
-    if st.wait is not None or (selecting and not _readable(view)):
-        # 정착을 기다리는 중 · 선택 중인데 화면을 잠깐 못 읽음 — 세워 둔다. ⛔ 여기서 `pass` 하지
-        # 않는다: 선택 중에 Shift+↑/↓ 가 패널로 새면 effort 가 바뀐다.
+    if st.wait is not None or st.probe is not None or (selecting and not _readable(view)):
+        # 정착을 기다리는 중 · 복사 탐침 중 · 선택 중인데 화면을 잠깐 못 읽음 — 세워 둔다. ⛔ 여기서
+        # `pass` 하지 않는다: 선택 중에 Shift+↑/↓ 가 패널로 새면 effort 가 바뀐다.
         if len(st.queue) < QUEUE_MAX:
             st = replace(st, queue=st.queue + (motion,))
         return st, []
@@ -505,31 +712,34 @@ def _on_screen(st: Sel, view: View, now: float):
         return replace(st, lost=lost), []
     st = replace(st, lost=None)
     im = view.imap
-    nm = _Norm(im)
+    st, nm = _sync(st, im)
     if st.text is not None and nm.text != st.text:
         return _clear(st)                       # 제출됨 · 다른 클라가 침 · 히스토리 — 글이 바뀌었다
     acts = []
     cur = im.cursor
     head = nm.norm(cur)                         # ★ 재판독 — 머리는 언제나 지금 화면의 커서다
     if st.wait is not None:
-        deadline, before, expect, target, rounds = st.wait
-        settled = (cur == expect) if expect is not None else (cur != before)
+        deadline, before, expect, target, rounds, eol = st.wait
+        settled = (head == expect) if expect is not None else (cur != before)
         if not settled and now < deadline:
             return st, []
         st = replace(st, wait=None)
+        if eol:
+            st = replace(st, exact=st.exact | {nm.line_of(head)})
         if target is not None and head != target and rounds < RETRY_MAX:
-            k = nm.raw(target) - cur
+            k = target - head
             if k:
                 acts.append(("send", _arrows(k)))
                 st = replace(st, wait=(now + SETTLE_MAX, cur,
-                                       cur + max(-ARROW_BATCH, min(ARROW_BATCH, k)),
-                                       target, rounds + 1))
-    st = replace(st, head=head)
-    if st.anchor is not None:
-        cells = psel_cells(nm, min(st.anchor, head), max(st.anchor, head))
-        if cells != st.psel:
-            st = replace(st, psel=cells)
-            acts.append(("psel", cells))
+                                       head + max(-ARROW_BATCH, min(ARROW_BATCH, k)),
+                                       target, rounds + 1, False))
+    if st.probe is None:
+        st = replace(st, head=head)
+        if st.anchor is not None:
+            cells = psel_cells(nm, min(st.anchor, head), max(st.anchor, head))
+            if cells != st.psel:
+                st = replace(st, psel=cells)
+                acts.append(("psel", cells))
     if st.wait is None and st.queue:
         nxt, rest = st.queue[0], st.queue[1:]
         st, more = _on_motion(replace(st, queue=()), nxt, view, now)
@@ -719,14 +929,21 @@ async def server_prompt_sel(server, client, sess, motion, pid, fallback, req_tok
         elif kind == "notice":
             await _notice_once(server, client, p, a[1])
         elif kind == "copy":
-            resp = {"t": "selection", "text": a[1]}
-            if req_token is not None:
-                resp["_req_token"] = req_token
-            await server._send_to(client, resp)
+            await server._send_to(client, _selection_msg(a[1], req_token))
+    if motion == "copy" and not any(a[0] == "copy" for a in acts) and "copy" in st.queue:
+        # 끝 공백 탐침이 먼저 돈다(pytmux-878) — 복사 회신은 탐침이 끝난 틱에서 이 클라에게 간다.
+        p._psel_copy_to = (client, req_token)
     if st.anchor is not None:
         p._psel_noticed = set()          # 선택이 섰다 — 다음 거절은 다시 한 번 말한다
     if changed:
         server._broadcast_session(sess)
+
+
+def _selection_msg(text, req_token=None) -> dict:
+    resp = {"t": "selection", "text": text}
+    if req_token is not None:
+        resp["_req_token"] = req_token
+    return resp
 
 
 async def _server_gesture(server, client, sess, gesture, pid, cell, frm) -> None:
@@ -792,6 +1009,13 @@ def server_tick(server, sess) -> None:
                     _write(server, p, a[1])
                 elif a[0] == "psel":
                     changed |= _set_cells(server, p, a[1])
+                elif a[0] == "copy":
+                    # 탐침 뒤로 미룬 복사(pytmux-878) — 물은 클라에게만.
+                    to = getattr(p, "_psel_copy_to", None)
+                    p._psel_copy_to = None
+                    if to is not None:
+                        server._spawn(server._send_to(to[0], _selection_msg(a[1], to[1])),
+                                      "prompt_sel_copy")
             if changed:
                 server._broadcast_session(sess)
     # 직접 편집(M2 · pytmux-855)의 정착·검증·복구·입력 게이트 상한 — 같은 틱 사건이다.
@@ -805,6 +1029,7 @@ def server_input(server, pane) -> None:
     if st is None or not st.active:
         return
     pane._psel, _acts = step(st, ("input",))
+    pane._psel_copy_to = None            # 탐침 중이던 복사(pytmux-878)는 선택과 함께 없어진다
     if _set_cells(server, pane, ()):
         _broadcast(server, pane)
 
