@@ -8,6 +8,7 @@
   python3 scripts/gen_screenshots.py            # 결정적 장면 전체 → docs/internal/image/*.svg
   python3 scripts/gen_screenshots.py 02-split   # 이름에 매칭되는 결정적 장면만
   python3 scripts/gen_screenshots.py claude-suite  # 라이브: 진짜 claude 실행해 §11 컷 5장
+  python3 scripts/gen_screenshots.py 22-claude-real  # 라이브: 질문 한 번 · 22 한 장만 · 재시도 없음
 
 결정적 장면(API 불필요)과 라이브 Claude 컷(진짜 `claude` 한 세션 실행 — 11/12/13/20/22)
 두 갈래다. 라이브 컷은 실제 API 호출이라 무인자 전체 생성에서 제외하고 claude-suite 로만
@@ -903,6 +904,53 @@ async def _claude_suite_once():
         await teardown(srv, task, sock)
 
 
+# 22 한 장만 찍을 때의 질문(pytmux-935). 답이 pytmux 의 기능 이름(은퇴한 것 포함)을 늘어놓지
+# 않도록 pytmux 가 아니라 일반 개념을 묻는다. 작업 디렉터리를 읽게 만들 말도 넣지 않는다.
+CLAUDE_REAL_PROMPT = "터미널 멀티플렉서가 무엇인지 두 문장으로 설명해줘"
+
+
+async def _claude_real_once():
+    """진짜 `claude` 한 세션에 **질문 한 번**만 보내고 응답이 끝난 화면(22)만 찍는다.
+
+    `claude-suite` 는 질문을 두 번 보낸다(22·13 다음에 11 의 busy 컷). 사용자가 허용한 실제
+    대화가 한 번뿐일 때 이 모드를 쓴다."""
+    srv, task, sock = await server_only()
+    app = make_app(sock, {}, "main")
+    try:
+        async with app.run_test(size=(100, 30)) as pilot:
+            await _settle(pilot, app, want_panes=1)
+            await _wait_painted(pilot, app)
+            await _launch_claude(pilot, app)
+            await _send_prompt(pilot, app, CLAUDE_REAL_PROMPT)
+            await _wait_claude(pilot, app, "idle")
+            await pilot.pause(0.6)
+            app._composite()
+            app.refresh()
+            await pilot.pause(0.4)
+            os.makedirs(OUT_DIR, exist_ok=True)
+            p = os.path.join(OUT_DIR, "22-claude-real.svg")
+            app.save_screenshot(p)
+            _redact_svg(p)
+            print("  ✓ 22-claude-real.svg")
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def claude_real():
+    """22 한 장 생성 — 재시도하지 않는다(재시도는 곧 두 번째 실제 대화다)."""
+    import shutil
+    if not shutil.which("claude"):
+        print("  ✗ claude CLI 가 PATH 에 없음 — 실제 Claude Code 가 필요합니다")
+        return 1
+    print(f"실제 Claude Code 캡처(22 한 장 · 질문 한 번) → {OUT_DIR}")
+    try:
+        await _claude_real_once()
+        return 0
+    except Exception as e:  # noqa: BLE001
+        print(f"  ✗ 22-claude-real 실패({type(e).__name__}: {e}) — 재시도하지 않는다")
+        return 1
+
+
 async def claude_suite(retries=4):
     """라이브 Claude 컷 묶음 생성(실제 API 호출). 일시 오류(529 등)엔 재시도."""
     import shutil
@@ -1608,6 +1656,9 @@ if __name__ == "__main__":
         sys.exit(2)
     if len(sys.argv) > 1:
         arg = sys.argv[1]
+        # 22 한 장만 — 실제 질문 한 번(pytmux-935).
+        if arg == "22-claude-real":
+            sys.exit(asyncio.run(claude_real()))
         # 라이브 Claude 컷 묶음(실제 `claude` 실행 — 11/12/13/20/22).
         if arg in ("claude-suite", "claude") or arg in CLAUDE_OUTPUTS:
             sys.exit(asyncio.run(claude_suite()))
