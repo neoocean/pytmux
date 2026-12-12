@@ -10478,6 +10478,63 @@ fn a_stacked_panel_closes_back_onto_the_panel_it_was_opened_from() {
     assert_ne!(view.screens.top(), Some(Screen::SpecView), "판이 하나 더 남았다");
 }
 
+/// pytmux-929 — 위 시험의 짝. 판을 쌓는 키가 **스펙 `keys` 표에 있는** 글자이면 그 키는
+/// 화면 키 처리 앞의 스펙 갈래에서 `PluginAction` 을 내고 바로 돌아간다. 그 갈래도 아래 판의
+/// 커서를 적어야 한다 — 안 적으면 위 판을 걷을 때 커서가 판을 연 때의 자리(0)로 돌아간다
+/// (정본은 아래 화면 인스턴스가 제 커서를 그대로 든다).
+#[test]
+fn a_panel_stacked_by_a_spec_key_closes_back_onto_the_cursor_it_was_opened_from() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    let list: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "plugin_screen", "id": "p4-changes", "kind": "list", "title": "변경 목록",
+        "hint": "Esc 닫기", "keys": {"enter": "apply", "s": "describe"},
+        "rows": [
+            {"key": "1", "label": "하나", "cols": []},
+            {"key": "2", "label": "둘", "cols": []},
+            {"key": "3", "label": "셋", "cols": []}
+        ],
+        "text": "", "note": ""
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(list))).unwrap();
+    view.pump_headless();
+    view.handle_key(Key::Down, Mods::NONE);
+    view.handle_key(Key::Down, Mods::NONE);
+    assert_eq!(view.screens.selected(), 2);
+    // 표에 있는 글자 — 스펙 갈래가 먹는다(양성 대조: 그 액션이 실제로 나간다).
+    view.handle_key(Key::Char('s'), Mods::NONE);
+    view.pump_headless();
+    let picked = sent.lock().unwrap().iter().find_map(|o| match o {
+        Outgoing::Command(Command::PluginAction { act, row, input, .. }) => {
+            Some((act.clone(), *row, input.clone()))
+        }
+        _ => None,
+    });
+    assert_eq!(
+        picked,
+        Some(("describe".to_owned(), 2, Some("3".to_owned()))),
+        "스펙 키가 고른 줄로 액션을 안 냈다"
+    );
+    let detail: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "plugin_screen", "id": "p4-describe", "kind": "form", "title": "상세",
+        "hint": "Esc 닫기", "keys": {"enter": "toggle"},
+        "rows": [
+            {"key": "a", "label": "하나", "cols": ["●"]},
+            {"key": "b", "label": "둘", "cols": ["●"]}
+        ],
+        "text": "", "note": ""
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(detail))).unwrap();
+    view.pump_headless();
+    assert_eq!(view.state.plugin_screen().map(|s| s.id.as_str()), Some("p4-describe"));
+    view.handle_key(Key::Down, Mods::NONE);
+    view.handle_key(Key::Escape, Mods::NONE);
+    assert_eq!(view.state.plugin_screen().map(|s| s.id.as_str()), Some("p4-changes"));
+    assert_eq!(view.screens.selected(), 2, "스펙 키로 쌓은 판을 걷었는데 아래 판의 커서를 잃었다");
+}
+
 #[test]
 fn a_tab_drag_back_to_the_tab_bar_clears_the_split_preview_and_reorders() {
     // pytmux-471 — 「배선이었나 합성 마우스였나」의 **배선 절반**을 기계로 가른다.

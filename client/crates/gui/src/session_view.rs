@@ -2308,6 +2308,10 @@ impl SessionView {
             // 같은 규약) — 안 접으면 `End` 다음 `F5` 가 `input: None` 을 실어 보낸다.
             let rows = self.state.plugin_screen().map_or(0, |spec| spec.rows.len());
             let row = self.screens.selected().min(rows.saturating_sub(1));
+            // 이 액션이 위에 판을 쌓을 수 있다 — 아래의 화면 키 갈래와 같이 지금 커서를 이 판에
+            // 적어 둔다. 여기서 돌아가므로 그 갈래의 `hold_plugin_selection` 은 안 지난다
+            // (pytmux-929 — 안 적으면 걷힐 때 마지막 화면 키 때의 낡은 자리로 돌아온다).
+            self.state.hold_plugin_selection(row);
             let input = self
                 .state
                 .plugin_screen()
