@@ -224,6 +224,11 @@ def _app(client, tmp, state):
     app.tabbar.blink_active = lambda *a, **k: rec.ui.append("blink")
     app.status.refresh = lambda *a, **k: None
     app.tabbar.refresh = lambda *a, **k: None
+    # 이 생성기는 화면을 그리지 않는다. POSIX 에서는 IME 휴리스틱(`ime.client_key`)이 ASCII
+    # 글자 키에 배지를 다시 그리려 `_composite` 를 부르고, 돌지 않는 앱에서 그 길은
+    # `NoActiveAppError` 로 죽는다. Windows 는 OS 실측(`_ime_os`)이 그 갈래를 막아 지나갔으므로
+    # 이 실패는 CI(Linux)와 맥에서만 났다.
+    app._composite = lambda *a, **k: None
     return app, rec
 
 
