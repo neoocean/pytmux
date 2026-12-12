@@ -12,6 +12,13 @@
   · 패널 사각형 자르기를 빼면 → test_paint_clips_to_the_pane_rect
   · 칸의 부호를 화면 좌표로 매기면 → test_paint_clips_to_the_pane_rect(잘린 그림의 첫 칸이 (0,0) 이 된다)
   · `q=2` 를 빼면 → test_transmit_is_quiet_and_round_trips
+전체 상자 + 칸 부호(kitty 가 가상 배치의 자르기를 무시한다 · 트래커 pytmux-892 코멘트 251161) — 실측 반증:
+  · `geometry` 가 서버 `box` 를 무시하면 → *_placeholder_row_bands_* · test_e2e_panel_placeholders_*
+  · 칸 부호에서 상자 안 오프셋을 빼면 → *_cropped_slice_* · *_left_clipped_* · *_row_bands_* · e2e 띠
+  · 호스트 키에 자르기(src)를 다시 넣으면 → *_shape_changes_inside_the_box_* 외 넷
+  · 호스트 배치를 조각 크기(cols×rows)로 세우면 → *_cropped_slice_* · *_left_clipped_* · 띠 둘
+  · `finish_frame` 이 배경만 바뀐 칸도 지우면 → test_e2e_block_start_band_keeps_the_image_row 외 하나
+  · 서버 `wire_placeholders` 가 `box` 를 안 실으면 · 띠 자리에서 여백 칸을 안 빼면 → e2e 띠 + test_kitty_placeholder
 """
 import asyncio
 import base64
@@ -61,7 +68,7 @@ def _apcs(text):
 
 def test_transmit_is_quiet_and_round_trips():
     data = bytes(range(256)) * 40                  # 10240 B → base64 4 조각
-    seq = clientgfx.transmit_seq(0x123456, {"fmt": 32, "w": 64, "h": 40}, data, (0, 0, 0, 0), 7, 3)
+    seq = clientgfx.transmit_seq(0x123456, {"fmt": 32, "w": 64, "h": 40}, data, 7, 3)
     parts = _apcs(seq)
     assert len(parts) == 4, len(parts)
     first = parts[0][0]
@@ -71,10 +78,9 @@ def test_transmit_is_quiet_and_round_trips():
     assert "x" not in first and "w" not in first     # 자르기 없음 = 그림 전체
     assert [p[0].get("m") for p in parts] == ["1", "1", "1", "0"]
     assert base64.b64decode("".join(p[1] for p in parts)) == data
-    # 자르기가 있으면 실린다 · PNG 는 s/v 가 없다
-    k = _apcs(clientgfx.transmit_seq(9, {"fmt": 100, "w": 64, "h": 40}, b"x", (8, 0, 32, 40), 2, 2))[0][0]
-    assert (k["x"], k["y"], k["w"], k["h"]) == ("8", "0", "32", "40") and "s" not in k
-    assert "m" not in k                                # 한 조각이면 m 을 안 싣는다
+    # PNG 는 s/v 가 없다 · 한 조각이면 m 을 안 싣는다
+    k = _apcs(clientgfx.transmit_seq(9, {"fmt": 100, "w": 64, "h": 40}, b"x", 2, 2))[0][0]
+    assert "s" not in k and "m" not in k
     assert _apcs(clientgfx.delete_seq(77))[0][0] == {"a": "d", "d": "I", "i": "77", "q": "2"}
 
 
@@ -122,8 +128,8 @@ def test_wire_flow_requests_once_and_transmits_on_complete():
 
 
 def test_reshape_reuses_the_host_id_without_bytes():
-    """모양만 바뀌면(크기 변경·스크롤 자르기) 바이트를 다시 안 보낸다 — 같은 호스트 id 의 배치만
-    갈아 끼운다(사용자 결정 2026-12-12). 칠하는 칸의 전경색(= id)도 그대로다."""
+    """전체 상자가 바뀌면(패널 앱이 같은 그림을 다른 c×r 로 다시 놓음) 바이트를 다시 안 보낸다 — 같은
+    호스트 id 의 배치만 갈아 끼운다(사용자 결정 2026-12-12). 칠하는 칸의 전경색(= id)도 그대로다."""
     g, writes, reqs = _gfx()
     data = _feed_image(g)
     pl = {"hash": H64, "row": 0, "col": 0, "cols": 2, "rows": 1, "z": 0, "src": [0, 0, 20, 40]}
@@ -132,23 +138,132 @@ def test_reshape_reuses_the_host_id_without_bytes():
               "data": base64.b64encode(data).decode()})
     assert len(writes) == 1
     g.blobs.clear()                 # 로컬에서 바이트를 버렸어도 재배치는 된다(호스트가 쥐고 있다)
-    g.on_msg({"t": "img-place", "pane": 1,
-              "placements": [dict(pl, cols=4, rows=2, src=[0, 10, 20, 30])]})
+    g.on_msg({"t": "img-place", "pane": 1, "placements": [dict(pl, cols=4, rows=2)]})
     assert reqs == [H64], "재배치하려고 바이트를 다시 청했다"
     assert len(writes) == 2
     seq = _apcs(writes[1])
     assert [k for k, _ in seq] == [
         {"a": "d", "d": "i", "i": str(0x200000), "q": "2"},
-        {"a": "p", "U": "1", "i": str(0x200000), "q": "2", "c": "4", "r": "2",
-         "x": "0", "y": "10", "w": "20", "h": "30"}], seq
+        {"a": "p", "U": "1", "i": str(0x200000), "q": "2", "c": "4", "r": "2"}], seq
     assert all(not payload for _, payload in seq), "재배치에 바이트가 실렸다"
-    key = clientgfx._key(clientgfx._sane_placement(dict(pl, cols=4, rows=2, src=[0, 10, 20, 30])))
-    assert dict(g.host) == {key: 0x200000}
+    assert dict(g.host) == {(H64, 4, 2): 0x200000}
     # 호출부: 칠하기가 새 모양을 같은 id 로 놓는다
     cells, _ = _grid(10, 4)
     assert g.paint_pane(cells, 1, (0, 0, 10, 4), 0, 10, 4) == 8
     fg = cells[1][3][1].color.triplet
     assert (fg.red, fg.green, fg.blue) == (0x20, 0x00, 0x00) and cells[1][3][0] == cell_text(1, 3)
+
+
+# ── 자르기 = 전체 상자 + 칸 부호(kitty 는 가상 배치의 x,y,w,h 를 무시한다 · 코멘트 251161) ───────────
+
+def _loaded(g, h=H64, w=60, hh=40, data=b"\x89PNG-fake"):
+    """메타 + 바이트가 이미 있는 그림(요청 없이 바로 호스트로 간다)."""
+    _feed_image(g, h=h, data=data, w=w, hh=hh)
+    g.blobs[h] = data
+    return data
+
+
+def _keys_of(writes):
+    return [k for w in writes for k, _ in _apcs(w)]
+
+
+def test_cropped_slice_places_the_full_box_and_offsets_the_diacritics():
+    """60×40 그림의 (20,10)-(60,40) 조각을 4×3 칸에 — 전체 상자는 6×4 칸이고 조각은 그 안 (줄 1, 열 2)부터다.
+    APC 에는 자르기 키가 없고, 칸은 전체 상자 기준 (줄, 열) 부호를 단다(세로·가로·둘 다)."""
+    g, writes, _r = _gfx()
+    _loaded(g)
+    both = {"hash": H64, "row": 0, "col": 0, "cols": 4, "rows": 3, "src": [20, 10, 40, 30]}
+    g.on_msg({"t": "img-place", "pane": 1, "placements": [both]})
+    [k] = _keys_of(writes)
+    assert (k["a"], k["c"], k["r"]) == ("T", "6", "4"), k
+    assert not {"x", "y", "w", "h"} & set(k), "가상 배치에 자르기를 실었다(호스트가 무시한다)"
+    cells, _ = _grid(8, 4)
+    g.begin_frame()
+    assert g.paint_pane(cells, 1, (0, 0, 8, 4), 0, 8, 4) == 12
+    assert cells[0][0][0] == cell_text(1, 2) and cells[2][3][0] == cell_text(3, 5)
+    # 세로만 잘림(위 20px = 반) · 가로만 잘림(왼쪽 30px = 반) — 같은 그림 · 같은 전체 상자라야 한다
+    g2, w2, _r = _gfx()
+    _loaded(g2)
+    g2.on_msg({"t": "img-place", "pane": 1, "placements": [
+        {"hash": H64, "row": 0, "col": 0, "cols": 6, "rows": 2, "src": [0, 20, 60, 20]},
+        {"hash": H64, "row": 5, "col": 0, "cols": 3, "rows": 4, "src": [30, 0, 30, 40]}]})
+    assert [(k["c"], k["r"]) for k in _keys_of(w2)] == [("6", "4")], "조각 둘이 호스트 배치를 따로 만들었다"
+    cells, _ = _grid(8, 9)
+    g2.begin_frame()
+    g2.paint_pane(cells, 1, (0, 0, 8, 9), 0, 8, 9)
+    assert cells[0][0][0] == cell_text(2, 0) and cells[1][5][0] == cell_text(3, 5)
+    assert cells[5][0][0] == cell_text(0, 3) and cells[8][2][0] == cell_text(3, 5)
+
+
+def test_shape_changes_inside_the_box_send_nothing():
+    """같은 그림이 잘림만 바뀌면(패널 경계 · 스크롤 · 다른 조각) 전체 상자가 같아 새 배치도 새 바이트도 없다."""
+    g, writes, reqs = _gfx()
+    _loaded(g)
+    full = {"hash": H64, "row": 0, "col": 0, "cols": 6, "rows": 4, "src": [0, 0, 60, 40]}
+    g.on_msg({"t": "img-place", "pane": 1, "placements": [full]})
+    assert len(writes) == 1
+    for pls in ([dict(full, row=-2)],                                         # 스크롤
+                [{"hash": H64, "row": 0, "col": 0, "cols": 4, "rows": 3, "src": [20, 10, 40, 30]}],
+                [dict(full, src=[0, 0, 0, 0])]):                              # 0 = 끝까지
+        g.on_msg({"t": "img-place", "pane": 1, "placements": pls})
+    assert len(writes) == 1 and reqs == [], _keys_of(writes)
+    assert list(g.host) == [(H64, 6, 4)]
+
+
+def test_placeholder_row_bands_share_one_placement_and_one_transmit():
+    """패널 앱이 플레이스홀더를 직접 쓰면 서버는 줄마다 띠를 보낸다(``box`` = 가상 배치 상자 + 띠 자리).
+    띠 10개 = 호스트 배치 하나 · 바이트 한 벌 · 칸은 상자 기준 (줄, 열)."""
+    g, writes, reqs = _gfx()
+    data = _feed_image(g, w=600, hh=200)
+    bands = [{"hash": H64, "row": 3 + r, "col": 5, "cols": 61, "rows": 1, "z": 0,
+              "src": [0, 20 * r, 600, 20], "box": [75, 10, r, 7]} for r in range(10)]
+    g.on_msg({"t": "img-place", "pane": 1, "placements": bands})
+    assert reqs == [H64], reqs
+    g.on_msg({"t": "img-data", "hash": H64, "off": 0, "total": len(data),
+              "data": base64.b64encode(data).decode()})
+    ks = _keys_of(writes)
+    assert [(k["a"], k["c"], k["r"]) for k in ks] == [("T", "75", "10")], ks
+    cells, _ = _grid(70, 14)
+    g.begin_frame()
+    assert g.paint_pane(cells, 1, (0, 0, 70, 14), 0, 70, 14) == 61 * 10
+    assert cells[3][5][0] == cell_text(0, 7) and cells[12][65][0] == cell_text(9, 67)
+    # 띠 하나만 다시 놓여도(줄 수가 준 화면) 같은 배치다
+    g.on_msg({"t": "img-place", "pane": 1, "placements": bands[4:6]})
+    assert len(writes) == 1
+    # 틀린 box(상자 밖 자리)는 버리고 src 비례로 되돌아간다 — 그래도 표에 든다
+    bad = dict(bands[0], box=[75, 10, 10, 0])
+    assert clientgfx._sane_placement(bad)["box"] == (75, 10, 10, 0)
+    assert clientgfx.geometry(clientgfx._sane_placement(bad), {"w": 600, "h": 200}) == (61, 10, 0, 0)
+    assert clientgfx._sane_placement(dict(bad, box=[75, 10, -1, 0]))["box"] is None
+
+
+def test_left_clipped_placement_keeps_its_column_offset():
+    """상대 배치가 왼쪽 밖으로 나가 서버가 왼쪽을 잘라 0열에 세운 것(``kittygfx._clip_left``) — 칸은 전체
+    상자의 열 3부터다(찌그러진 그림 전체가 아니라)."""
+    from pytmuxlib.kittygfx import _clip_left
+    g, writes, _r = _gfx()
+    _loaded(g, w=100, hh=40)
+    e = _clip_left({"hash": H64, "row": 0, "col": -3, "cols": 10, "rows": 2, "z": 0, "x": 0, "y": 0,
+                    "src": [0, 0, 100, 40]})
+    assert (e["col"], e["cols"], e["src"]) == (0, 7, [30, 0, 70, 40])
+    g.on_msg({"t": "img-place", "pane": 1, "placements": [e]})
+    [k] = _keys_of(writes)
+    assert (k["c"], k["r"]) == ("10", "2") and "x" not in k
+    cells, _ = _grid(12, 2)
+    g.begin_frame()
+    assert g.paint_pane(cells, 1, (0, 0, 12, 2), 0, 12, 2) == 14
+    assert cells[0][0][0] == cell_text(0, 3) and cells[1][6][0] == cell_text(1, 9)
+
+
+def test_box_beyond_the_diacritics_table_is_not_drawn():
+    """아주 작은 조각을 크게 놓아 전체 상자가 부호 표(297)를 넘으면 안 낸다(찌그린 그림 대신 빈칸)."""
+    g, writes, reqs = _gfx()
+    _loaded(g, w=4000, hh=40)
+    g.on_msg({"t": "img-place", "pane": 1, "placements": [
+        {"hash": H64, "row": 0, "col": 0, "cols": 10, "rows": 1, "src": [0, 0, 100, 40]}]})
+    assert writes == [] and reqs == []
+    cells, _ = _grid(12, 1)
+    assert g.paint_pane(cells, 1, (0, 0, 12, 1), 0, 12, 1) == 0
 
 
 def test_hostile_placements_and_data_are_dropped():
@@ -201,9 +316,10 @@ def _grid(W, H):
 
 
 def _placed(g, pls, pane=1):
-    for pl in pls:
-        g.host[clientgfx._key(clientgfx._sane_placement(pl))] = 0x0A0B0C
+    g.meta.setdefault(H64, {"fmt": 100, "w": 20, "h": 40, "size": 1})
     g.place[pane] = [clientgfx._sane_placement(pl) for pl in pls]
+    for pl in g.place[pane]:
+        g.host[g._key(pl)] = 0x0A0B0C
 
 
 def test_paint_clips_to_the_pane_rect():
@@ -256,8 +372,17 @@ def test_finish_frame_blanks_restyled_and_foreign_placeholders():
     g.paint_pane(cells, 1, (0, 0, 5, 1), 0, 5, 1)
     ch, s = cells[0][1]
     cells[0][1] = (ch, s + Style(reverse=True))                  # 선택 반전 같은 뒤 층
+    ch, s = cells[0][2]
+    cells[0][2] = (ch, s + Style(bgcolor="#203040"))             # 배경만 바뀐 칸(blocks 시작 띠)
     assert g.finish_frame(cells) == 2
     assert [c[0] for c in cells[0]] == [cell_text(0, 0), " ", cell_text(0, 2), " ", " "]
+    # 전경색(= 그림 id)이 바뀐 칸 · 다른 부호를 단 칸은 배경이 같아도 지운다
+    g.begin_frame()
+    cells, st = _grid(5, 1)
+    g.paint_pane(cells, 1, (0, 0, 5, 1), 0, 5, 1)
+    cells[0][0] = (cells[0][0][0], Style(color="#0a0b0d"))
+    cells[0][1] = (cell_text(0, 2), cells[0][1][1])
+    assert g.finish_frame(cells) == 2 and cells[0][2][0] == cell_text(0, 2)
 
 
 # ── 끝까지: 실 서버 + 실 클라 앱 ─────────────────────────────────────────────────────
@@ -364,6 +489,54 @@ async def test_e2e_modal_backdrop_hides_the_image():
         assert await wait_until(pilot, lambda: len(app.screen_stack) == 1, timeout=5.0)
         app._composite()
         assert any(c[0][:1] == PLACEHOLDER for row in app.view._cells for c in row), "닫으면 돌아온다"
+
+    await _with_gfx_app(body, "kitty")
+
+
+async def test_e2e_panel_placeholders_become_one_full_box_placement():
+    """패널 앱이 유니코드 플레이스홀더를 직접 쓴다(가상 배치 7×3) → 서버가 줄마다 띠를 보내도 TUI 는
+    호스트에 **그 상자 그대로** 배치 하나(c=7,r=3 · 자르기 없음)를 바이트 한 벌로 세우고, 칸은 상자 기준
+    (줄, 열) 부호를 단다(맥 kitty 실측: 띠마다 그림 전체가 한 줄 높이로 쪼그라들던 결함 · 코멘트 251161)."""
+    async def body(app, pilot, srv, writes):
+        pane = _server_pane(srv, app)
+        ph = "".join("\x1b[%d;3H" % (2 + r) + "".join(cell_text(r, c) for c in range(7))
+                     for r in range(3))
+        pane.feed(_G(b"a=T,f=100,i=5,U=1,c=7,r=3,q=2", _png())
+                  + ("\x1b7\x1b[38;2;0;0;5m" + ph + "\x1b[m\x1b8").encode())
+        assert await wait_until(pilot, lambda: app.host_gfx.host, timeout=8.0), "호스트에 안 보냈다"
+        rect = [p for p in app.layout["panes"] if p["id"] == pane.id][0]
+        # 20×40 그림을 70×60px 상자에 맞추면 가운데 3칸(열 2..4)이 그림이다 — 서버가 띠 셋을 보낸다
+        placed = app.host_gfx.place.get(pane.id) or []
+        assert len(placed) == 3 and all(p["box"][:2] == (7, 3) for p in placed), placed
+        ok = await wait_until(pilot, lambda: app.view._cells[rect["y"] + 3][rect["x"] + 6][0]
+                              == cell_text(2, 4), timeout=5.0)
+        assert ok, app.view._cells[rect["y"] + 3][rect["x"]:rect["x"] + 10]
+        assert app.view._cells[rect["y"] + 1][rect["x"] + 4][0] == cell_text(0, 2)
+        apcs = [k for w in writes for k, _ in _apcs(w)]
+        assert [(k["a"], k["c"], k["r"]) for k in apcs] == [("T", "7", "3")], apcs
+        assert not {"x", "y", "w", "h"} & set(apcs[0])
+        assert _terminal_bytes(app).count(PLACEHOLDER) == 3 * 3
+
+    await _with_gfx_app(body, "kitty")
+
+
+async def test_e2e_block_start_band_keeps_the_image_row():
+    """blocks 의 시작 띠는 그 줄 칸에 배경만 얹는다(``style + tint``) — 그림 id(전경색)가 그대로라 그 줄의
+    그림 칸이 남아야 한다(맥 kitty 실측: 한 줄이 빠졌다 · 코멘트 251161)."""
+    async def body(app, pilot, srv, writes):
+        pane = _server_pane(srv, app)
+        pane.feed(b"\x1b7\x1b[2;3H" + _G(b"a=T,f=100,i=5,c=7,r=3,C=1", _png()) + b"\x1b8")
+        rect = [p for p in app.layout["panes"] if p["id"] == pane.id][0]
+        at = (rect["y"] + 1, rect["x"] + 2)
+        assert await wait_until(pilot, lambda: app.view._cells[at[0]][at[1]][0] == cell_text(0, 0),
+                                timeout=8.0), "그림이 안 섰다"
+        app.pane_blocks[pane.id] = [{"start": app.pane_top[pane.id] + 1}]
+        app._composite()
+        assert app._block_bands, "시작 띠가 안 그려졌다(시험 전제)"
+        ch, st = app.view._cells[at[0]][at[1]]
+        assert st.bgcolor is not None, "띠가 그 칸에 배경을 안 얹었다(시험 전제)"
+        assert ch == cell_text(0, 0), "배경만 바뀐 그림 칸을 지웠다"
+        assert app.view._cells[at[0]][at[1] + 6][0] == cell_text(0, 6)
 
     await _with_gfx_app(body, "kitty")
 

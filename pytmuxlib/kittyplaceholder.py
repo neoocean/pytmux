@@ -236,9 +236,11 @@ def tile(src: tuple, box: tuple, cell_px: tuple, row: int, col0: int, n: int) ->
 
 
 def wire_rows(rows: Iterable, columns: int, resolve: Callable, emit: Callable) -> None:
-    """``rows`` = ``(절대 행, 행)`` 들 → 구간마다 ``emit(절대 행, x, 칸 수, key, src)``.
+    """``rows`` = ``(절대 행, 행)`` 들 → 구간마다 ``emit(절대 행, x, 칸 수, key, src, (줄, 열))``.
     ``resolve(fg, ul, msb)`` → ``(key, src, box, cell_px)`` 또는 None(``key`` 는 해시 가능한
-    가상 배치 이름 — 같은 key 의 이웃 칸이 한 구간이 된다)."""
+    가상 배치 이름 — 같은 key 의 이웃 칸이 한 구간이 된다). 마지막 ``(줄, 열)`` 은 그 구간 첫 칸이
+    가상 배치 **상자 안에서** 차지하는 자리다(정본 TUI 의 호스트 통과가 상자 하나로 다시 세운다 ·
+    pytmux-892 · ``kittygfx.wire_placeholders`` 의 ``box``)."""
     found: dict = {}
 
     def res(fg, ul, msb):
@@ -258,4 +260,4 @@ def wire_rows(rows: Iterable, columns: int, resolve: Callable, emit: Callable) -
             if t is None:
                 continue
             skip, m, s = t
-            emit(absrow, x0 + skip, m, key, s)
+            emit(absrow, x0 + skip, m, key, s, (row, col + skip))

@@ -111,6 +111,23 @@ fn wire_shapes_parse_into_the_store() {
     assert!(st.images().image("h1").is_some());
 }
 
+/// pytmux-892 — 서버가 플레이스홀더 줄 띠에 `box`(가상 배치 상자 + 띠 자리)를 더 싣는다. 정본 TUI 의 호스트
+/// 통과용이라 GUI 는 모르는 칸으로 **무시한다**(serde 기본) — 띠는 지금처럼 `src` 로 그린다.
+#[test]
+fn placeholder_band_box_field_is_ignored() {
+    let mut st = crate::session::SessionState::new();
+    st.apply(serde_json::from_str(r#"{"t":"img-put","pane":3,"hash":"h1","fmt":100,"w":20,"h":40,"size":3}"#).unwrap());
+    let msg: ServerMessage = serde_json::from_str(
+        r#"{"t":"img-place","pane":3,"alt":false,"placements":[
+            {"hash":"h1","row":2,"col":4,"cols":3,"rows":1,"z":0,"x":0,"y":0,"src":[0,0,20,13],"box":[7,3,0,2]}]}"#,
+    )
+    .unwrap();
+    assert_ne!(msg.kind(), "unknown");
+    assert!(st.apply(msg));
+    let place = st.images().placements(3).unwrap();
+    assert_eq!((place.list[0].col, place.list[0].cols, place.list[0].src), (4, 3, [0, 0, 20, 13]));
+}
+
 #[test]
 fn img_get_frame_is_the_shape_serverio_reads() {
     // 정본 `serverio.handle_client` 의 `mt == "img-get"` 갈래가 `msg["hash"]` 를 읽는다.

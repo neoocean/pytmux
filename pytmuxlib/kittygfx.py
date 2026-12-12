@@ -1082,13 +1082,17 @@ class ImageEngine:
 
         corner: dict = {}             # 가상 배치 uid → (최소 행, 최소 열) — 상대 배치의 부모 자리
 
-        def emit(absrow, x, n, key, src):
+        def emit(absrow, x, n, key, src, at):
             vp = layer.virtual.get(key)
             img = layer.images.get(key[0])
             if vp is None or img is None:
                 return
+            # ``box`` = [상자 열 수, 줄 수, 이 띠의 상자 안 줄, 첫 열](pytmux-892) — 정본 TUI 가 호스트
+            # kitty 에 **가상 배치 하나**(그 상자 그대로)를 세우고 띠는 칸 부호로만 고르게 한다(호스트는
+            # 가상 배치의 자르기를 무시한다 · 실측). 모르는 칸이라 GUI(serde 기본)·옛 클라는 무시한다.
             out.append({"hash": img.shown.hash, "row": absrow, "col": x, "cols": n, "rows": 1,
-                        "z": vp.z, "x": 0, "y": 0, "src": list(src)})
+                        "z": vp.z, "x": 0, "y": 0, "src": list(src),
+                        "box": [vp.cols, vp.rows, at[0], at[1]]})
             r0, c0 = corner.get(vp.uid, (absrow, x))
             corner[vp.uid] = (min(r0, absrow), min(c0, x))
 

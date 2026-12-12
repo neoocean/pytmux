@@ -9,28 +9,44 @@
   · 그림 바이트와 **가상 배치**만 프레임 밖 APC 로 한 번 쓴다(``a=T,U=1,q=2``).
   · 화면 자리는 합성 격자(``clientio._composite`` 의 ``cells``) 안 **보통 셀 글자**다 —
     ``U+10EEEE`` + 줄·열 결합 부호(``kittyplaceholder.DIACRITICS``) + 24비트 전경색 = 호스트 그림 id.
+  · ★ **가상 배치는 그림의 «전체 상자» 하나다**(``geometry`` · 맥 kitty 0.51.1 실측 2026-12-12 · 트래커
+    pytmux-892 코멘트 251161): kitty 는 가상 배치(``U=1``)의 자르기 ``x,y,w,h`` 를 **무시하고** 그림 전체를
+    상자에 맞춘다. 그래서 자르기(패널 앱의 ``x,y,w,h`` · 서버가 왼쪽을 자른 ``_clip_left`` · 플레이스홀더
+    줄 띠)를 APC 키로 주지 않는다 — 와이어 배치를 그림 전체가 들어갈 상자 C×R 과 그 안 자리 (줄, 열)로
+    되돌리고, 보이는 조각은 **칸의 결합 부호**로만 고른다. 같은 그림의 조각(띠 N 개 · 여러 패널 · 스크롤)이
+    한 호스트 id · 한 배치 · 바이트 한 벌로 모인다. 줄 띠는 서버가 가상 배치 상자를 ``box`` 로 실어
+    준다(``kittygfx.wire_placeholders``) · 나머지는 ``src`` 와 그림 크기로 비례 계산한다(칸 경계가 아닌
+    자르기는 가까운 칸으로 반올림 — 근사).
   그래서 패널 경계로 자르기 · 팝업/모달/메뉴 겹침 · 탭 전환 · 분할/크기 변경 · 스크롤이 전부 «그 칸을
   마지막에 누가 썼나»로 정해진다. 지우기·다시 놓기를 따로 짜지 않는다 — 잔상이 설 자리가 없다.
 
 ★ **덮인 칸 걸러내기**(``finish_frame``): 합성은 칸의 글자는 두고 스타일만 바꾸는 층이 많다(비활성 딤 ·
   선택 반전 · 모달 뒤 어둡게 · 커서 반전). 전경색이 바뀐 플레이스홀더는 **다른 그림 id** 를 가리키므로,
-  이 모듈이 이번 프레임에 놓은 그 스타일 그대로가 아닌 플레이스홀더 칸은 공백으로 바꾼다. 패널 앱이
+  이 모듈이 이번 프레임에 놓은 그 글자·전경색 그대로가 아닌 플레이스홀더 칸은 공백으로 바꾼다. 패널 앱이
   스스로 찍었는데 서버가 못 푼 플레이스홀더(``kittyplaceholder`` — 서버는 풀린 것만 비운다)도 같다 —
-  호스트에서는 아무 그림 id 나 가리키게 되므로.
+  호스트에서는 아무 그림 id 나 가리키게 되므로. **배경만** 바뀐 칸(blocks 의 시작 띠 ``style + tint``)은
+  그림 id 가 그대로라 남긴다(배경은 투명한 그림 픽셀 뒤로 비칠 뿐이다 · 실측에서 그림 한 줄이 빠졌다).
+  반전·굵게 같은 속성이 붙은 칸은 지운다(반전은 단말이 전경·배경을 바꿔 id 가 깨진다).
+  비활성 패널은 기본 설정에서 딤이 그림 칸을 안 건드린다(그림이 그대로 보인다) — 딤은 패널 **글**의 색을
+  내리는 것이고 그림 칸은 그 뒤에 ``paint_pane`` 이 놓는다. GUI 도 비활성 패널의 그림을 그대로 그린다.
 
 ⚠ 제약(실험으로 잰 것):
   · **전경색은 24비트여야 한다** — ``38;5;n`` 은 Textual 의 ``ANSIToTruecolor`` 필터가 팔레트 RGB 로
     바꿔 id 를 깬다. 콘솔이 256색이면 Rich 가 24비트를 근사로 내린다 → 그때는 그림 칸을 안 낸다
     (``active``). kitty·Ghostty 는 ``COLORTERM=truecolor`` 를 세운다.
   · **밑줄색(배치 id)은 못 낸다** — Rich ``Style`` 에 SGR 58 칸이 없다. 그래서 호스트 id 하나에 가상
-    배치 하나다(``_key``). 같은 그림이 다른 모양(자르기·칸 크기)으로 **동시에** 보이면 호스트 id 를 따로
-    쓰고 바이트도 따로 보낸다.
-  · ★ **모양만 바뀐 것은 바이트를 다시 안 보낸다**(사용자 결정 2026-12-12 · ``_reshape_seq``): 옛 모양이
+    배치 하나다(``_key`` = 그림 + **전체 상자**). 자르기만 다른 조각은 같은 키다. 전체 상자가 다른 둘이
+    **동시에** 보이면(같은 그림을 두 크기로) 호스트 id 를 따로 쓰고 바이트도 따로 보낸다.
+  · ★ **상자만 바뀐 것은 바이트를 다시 안 보낸다**(사용자 결정 2026-12-12 · ``reshape_seq``): 옛 상자가
     더는 안 보이면 그 호스트 id 를 그대로 쓰고 배치만 갈아 끼운다(``a=d,d=i`` 소문자 = 배치만 지우고
-    데이터는 남김 → ``a=p,U=1``). 크기 변경·스크롤 자르기가 그 경우다. 호스트가 그 사이 데이터를
-    버렸으면(저장 한도) 그 그림은 빈칸으로 남는다 — ``q=2`` 라 알 길이 없다.
-  · 칸 안 픽셀 오프셋(``x``·``y``)은 플레이스홀더에 자리가 없어 버린다. 호스트는 상자(cols×rows)에
+    데이터는 남김 → ``a=p,U=1``). 자르기·스크롤은 이제 상자를 안 바꾸므로 이 길을 안 탄다 — 남은 경우는
+    **패널 앱이 같은 그림을 다른 c×r 로 다시 놓을 때**다(패널 크기 변경에 맞춰 다시 그리는 앱 · 실측
+    c=61→46). 호스트가 그 사이 데이터를 버렸으면(저장 한도) 그 그림은 빈칸으로 남는다 — ``q=2`` 라 알 길이
+    없다.
+  · 칸 안 픽셀 오프셋(``x``·``y``)은 플레이스홀더에 자리가 없어 버린다. 호스트는 상자(C×R)에
     그림을 **종횡비를 지켜 맞춘다** — 서버가 셀 픽셀을 모르면(10×20 가정) 가장자리에 여백이 생길 수 있다.
+  · 전체 상자가 결합 부호 표(297)를 넘으면(아주 작은 조각을 크게 놓은 것) 그 배치는 안 낸다 — 자르기를
+    표현할 길이 없고, 그림 전체를 찌그려 보이는 것보다 비워 두는 편이 정직하다.
 
 호스트 판별(``host_supports``) = 환경 변수 허용 목록이다. kitty ``a=q`` 질의는 «그래픽을 안다» 까지만
 답하고 **플레이스홀더 지원은 따로 물을 길이 없다**(그래픽은 알고 플레이스홀더는 모르는 단말이 있다).
@@ -57,6 +73,7 @@ MAX_HOST_IDS = 128
 APC_CHUNK = 4096                 # kitty 권장 조각(base64 글자 수)
 _HASH_RE = re.compile(r"[0-9a-fA-F]{1,128}\Z")
 _MAX_SIDE = 1 << 16
+_UNSET = object()
 
 
 def host_supports(env=None, platform: Optional[str] = None) -> bool:
@@ -101,27 +118,55 @@ def _sane_placement(pl) -> Optional[dict]:
     src = pl.get("src")
     if not (isinstance(src, list) and len(src) == 4 and all(_int(v, 0, _MAX_SIDE) for v in src)):
         src = [0, 0, 0, 0]
+    n = len(DIACRITICS)
+    box = pl.get("box")
+    if not (isinstance(box, list) and len(box) == 4
+            and _int(box[0], 1, n) and _int(box[1], 1, n)
+            and _int(box[2], 0, n - 1) and _int(box[3], 0, n - 1)):
+        box = None
     return {"hash": h, "row": row, "col": col, "cols": cols, "rows": rows, "z": z,
-            "src": tuple(src)}
+            "src": tuple(src), "box": tuple(box) if box else None}
 
 
-def _key(pl) -> tuple:
-    """호스트 id 하나 = (그림, 자르기, 상자) — 밑줄색이 없어 배치 id 로 가를 수 없다(머리말)."""
-    return (pl["hash"], pl["src"], pl["cols"], pl["rows"])
+def geometry(pl, meta) -> Optional[tuple]:
+    """와이어 배치 → (C, R, 줄0, 열0) — 그림 **전체**가 들어갈 가상 배치 상자(칸)와, 이 배치의 첫 칸이
+    그 상자에서 차지하는 자리(머리말 ★). 표현할 수 없으면 None.
+
+    서버가 ``box`` 를 실었으면(플레이스홀더 줄 띠 — 패널 앱이 세운 상자 그대로) 그것을 쓴다. 아니면
+    ``src``(원본에서 쓸 사각형 · 0 = 끝까지)를 ``cols×rows`` 칸에 늘인 것이므로 같은 배율로 그림
+    전체(``meta`` w×h)의 칸 수와 자르기 시작 칸을 비례로 셈한다(``_clip_left`` 의 왼쪽 잘림도 이 길)."""
+    cols, rows = pl["cols"], pl["rows"]
+    box = pl.get("box")
+    if box is not None and box[2] + rows <= box[1] and box[3] + cols <= box[0]:
+        return box
+    if meta is None:
+        return None
+    W, H = meta["w"], meta["h"]
+    sx, sy, sw, sh = pl["src"]
+    sw = sw or (W - sx)
+    sh = sh or (H - sy)
+    if sw <= 0 or sh <= 0 or (sx == 0 and sy == 0 and sw >= W and sh >= H):
+        return (cols, rows, 0, 0)                   # 자르기 없음 = 상자가 곧 그림 전체
+    c0 = round(sx * cols / sw)
+    r0 = round(sy * rows / sh)
+    C = max(round(cols * W / sw), c0 + cols)
+    R = max(round(rows * H / sh), r0 + rows)
+    if C > len(DIACRITICS) or R > len(DIACRITICS):
+        return None
+    return (C, R, r0, c0)
 
 
 def apc(keys: str, payload: str = "") -> str:
     return "\x1b_G%s%s\x1b\\" % (keys, (";" + payload) if payload else "")
 
 
-def transmit_seq(host_id: int, meta: dict, data: bytes, src, cols: int, rows: int) -> str:
-    """그림 바이트 + 가상 배치(``a=T,U=1``) — 조각낸 APC 열. ``q=2``: 호스트가 답을 안 한다
-    (답이 오면 Textual 입력으로 새어 들어간다)."""
+def transmit_seq(host_id: int, meta: dict, data: bytes, cols: int, rows: int) -> str:
+    """그림 바이트 + 그림 전체 상자의 가상 배치(``a=T,U=1``) — 조각낸 APC 열. 자르기 키는 없다(머리말 ★
+    — 호스트가 무시한다). ``q=2``: 호스트가 답을 안 한다(답이 오면 Textual 입력으로 새어 들어간다)."""
     fmt = meta["fmt"]
     keys = ["a=T", "U=1", "i=%d" % host_id, "f=%d" % fmt, "q=2", "c=%d" % cols, "r=%d" % rows]
     if fmt != 100:
         keys += ["s=%d" % meta["w"], "v=%d" % meta["h"]]
-    keys += _crop_keys(meta, src)
     b64 = base64.b64encode(data).decode("ascii")
     parts = [b64[i:i + APC_CHUNK] for i in range(0, len(b64), APC_CHUNK)] or [""]
     out = []
@@ -134,17 +179,11 @@ def transmit_seq(host_id: int, meta: dict, data: bytes, src, cols: int, rows: in
     return "".join(out)
 
 
-def _crop_keys(meta: dict, src) -> list:
-    sx, sy, sw, sh = src
-    if sw and sh and (sx or sy or sw != meta["w"] or sh != meta["h"]):
-        return ["x=%d" % sx, "y=%d" % sy, "w=%d" % sw, "h=%d" % sh]
-    return []
-
-
-def reshape_seq(host_id: int, meta: dict, src, cols: int, rows: int) -> str:
-    """이미 호스트에 있는 그림의 가상 배치를 갈아 끼운다 — 바이트 없이(머리말 ★). 소문자 ``d=i`` 는
-    배치만 지우고 데이터는 남긴다. 배치가 둘이면 플레이스홀더가 어느 것을 쓸지 정해지지 않으므로 먼저 지운다."""
-    keys = ["a=p", "U=1", "i=%d" % host_id, "q=2", "c=%d" % cols, "r=%d" % rows] + _crop_keys(meta, src)
+def reshape_seq(host_id: int, cols: int, rows: int) -> str:
+    """이미 호스트에 있는 그림의 가상 배치를 새 상자로 갈아 끼운다 — 바이트 없이(머리말 ★). 소문자
+    ``d=i`` 는 배치만 지우고 데이터는 남긴다. 배치가 둘이면 플레이스홀더가 어느 것을 쓸지 정해지지
+    않으므로 먼저 지운다."""
+    keys = ["a=p", "U=1", "i=%d" % host_id, "q=2", "c=%d" % cols, "r=%d" % rows]
     return apc("a=d,d=i,i=%d,q=2" % host_id) + apc(",".join(keys))
 
 
@@ -175,7 +214,7 @@ class HostGfx:
         self.place = {}                    # pane id -> [배치]
         self.host = OrderedDict()          # key -> host id (호스트에 보낸 것 · LRU)
         self._styles = {}                  # host id -> Style
-        self._painted = {}                 # (y, x) -> Style — 이번 프레임에 놓은 칸
+        self._painted = {}                 # (y, x) -> (글자, Style) — 이번 프레임에 놓은 칸
 
     # ── 연결 ──
     def reset_connection(self):
@@ -255,11 +294,28 @@ class HostGfx:
             _, b = self.blobs.popitem(last=False)
             size -= len(b)
 
+    def _geom(self, pl) -> Optional[tuple]:
+        """``geometry`` 를 배치마다 한 번 — 메타가 아직 없으면(그리고 ``box`` 도 없으면) 다음에 다시 잰다."""
+        g = pl.get("geom", _UNSET)
+        if g is _UNSET:
+            meta = self.meta.get(pl["hash"])
+            if meta is None and pl.get("box") is None:
+                return None
+            g = pl["geom"] = geometry(pl, meta)
+        return g
+
+    def _key(self, pl) -> Optional[tuple]:
+        """호스트 id 하나 = (그림, 전체 상자 C, R) — 밑줄색이 없어 배치 id 로 가를 수 없다(머리말)."""
+        g = self._geom(pl)
+        return None if g is None else (pl["hash"], g[0], g[1])
+
     def _live_keys(self) -> dict:
         live = {}
         for pls in self.place.values():
             for pl in pls:
-                live.setdefault(_key(pl), pl)
+                key = self._key(pl)
+                if key is not None:
+                    live.setdefault(key, pl)
         return live
 
     def _sync_host(self) -> set:
@@ -276,11 +332,11 @@ class HostGfx:
             meta = self.meta.get(pl["hash"])
             if meta is None:
                 continue
-            # 같은 그림의 옛 모양이 더는 안 보이면 그 id 를 물려받는다 — 바이트 없이 배치만(머리말 ★).
+            # 같은 그림의 옛 상자가 더는 안 보이면 그 id 를 물려받는다 — 바이트 없이 배치만(머리말 ★).
             old = next((k for k in self.host if k[0] == pl["hash"] and k not in live), None)
             if old is not None:
                 hid = self.host.pop(old)
-                self.write(reshape_seq(hid, meta, pl["src"], pl["cols"], pl["rows"]))
+                self.write(reshape_seq(hid, key[1], key[2]))
                 self.host[key] = hid
                 continue
             data = self.blobs.get(pl["hash"])
@@ -291,7 +347,7 @@ class HostGfx:
             self._next_id += 1
             if self._next_id > 0xFFFFFF:
                 self._next_id = 0x100000
-            self.write(transmit_seq(hid, meta, data, pl["src"], pl["cols"], pl["rows"]))
+            self.write(transmit_seq(hid, meta, data, key[1], key[2]))
             self.host[key] = hid
         while len(self.host) > MAX_HOST_IDS:
             victim = next((k for k in self.host if k not in live), None)
@@ -332,7 +388,8 @@ class HostGfx:
 
     def paint_pane(self, cells, pane_id, rect, top: int, W: int, H: int) -> int:
         """패널 하나의 배치를 그 패널 내용 사각형(``rect`` = x, y, w, h) 안 칸에 놓는다.
-        배치 ``row`` 는 서버 ``top`` 과 같은 절대 좌표라 화면 줄 = ``row - top``. 놓은 칸 수를 준다."""
+        배치 ``row`` 는 서버 ``top`` 과 같은 절대 좌표라 화면 줄 = ``row - top``. 칸의 결합 부호는 그 칸이
+        그림 **전체 상자**에서 차지하는 (줄, 열)이다(``geometry`` — 자르기를 부호로 낸다). 놓은 칸 수를 준다."""
         pls = self.place.get(pane_id)
         if not pls:
             return 0
@@ -340,10 +397,12 @@ class HostGfx:
         px, py, pw, ph = rect
         n = 0
         for pl in pls:
-            hid = self.host.get(_key(pl))
+            key = self._key(pl)
+            hid = self.host.get(key) if key is not None else None
             if hid is None:
-                continue                  # 아직 호스트에 없다(바이트를 기다린다)
+                continue                  # 아직 호스트에 없다(바이트를 기다린다) · 표현 못 하는 상자
             st = self._style(hid)
+            r0, c0 = pl["geom"][2], pl["geom"][3]
             sr = pl["row"] - (top or 0)
             for r in range(pl["rows"]):
                 y = sr + r
@@ -361,21 +420,37 @@ class HostGfx:
                         continue
                     if pl["z"] < 0 and cells[gy][gx][0] not in (" ", ""):
                         continue          # 글 아래 그림(z<0) — 글이 이긴다
-                    put_cell(cells, gx, gy, cell_text(r, c), st, W, H)
-                    self._painted[(gy, gx)] = st
+                    text = cell_text(r0 + r, c0 + c)
+                    put_cell(cells, gx, gy, text, st, W, H)
+                    self._painted[(gy, gx)] = (text, st)
                     n += 1
         return n
 
     def finish_frame(self, cells) -> int:
-        """이번 프레임에 놓은 스타일 그대로가 아닌 플레이스홀더 칸을 공백으로(머리말 ★). 바꾼 칸 수."""
+        """이번 프레임에 놓은 글자·전경색 그대로가 아닌 플레이스홀더 칸을 공백으로(머리말 ★ — 배경만
+        바뀐 칸은 남긴다). 바꾼 칸 수."""
         painted = self._painted
         n = 0
         for y, row in enumerate(cells):
             for x, (ch, st) in enumerate(row):
-                if ch[:1] == PLACEHOLDER and painted.get((y, x)) is not st:
-                    row[x] = (" ", st)
-                    n += 1
+                if ch[:1] != PLACEHOLDER:
+                    continue
+                got = painted.get((y, x))
+                if got is not None and got[0] == ch and _same_but_background(st, got[1]):
+                    continue
+                row[x] = (" ", st)
+                n += 1
         return n
+
+
+def _same_but_background(st, painted) -> bool:
+    """뒤 층이 그 칸의 **배경만** 바꿨나(전경색 = 그림 id 와 속성이 그대로)."""
+    if st is painted:
+        return True
+    try:
+        return st.color == painted.color and st.without_color == painted.without_color
+    except AttributeError:
+        return False
 
 
 def make(app) -> Optional[HostGfx]:

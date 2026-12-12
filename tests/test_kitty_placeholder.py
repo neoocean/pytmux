@@ -155,7 +155,9 @@ def test_full_diacritics_rows_become_row_tiles_on_the_existing_wire():
     assert [(x["row"], x["col"], x["cols"], x["rows"], x["src"]) for x in w] == [
         (0, 0, 4, 1, [0, 0, 40, 20]), (1, 0, 4, 1, [0, 20, 40, 20])]
     assert all(x["hash"] == img.hash and set(x) == {"hash", "row", "col", "cols", "rows", "z",
-                                                    "x", "y", "src"} for x in w)
+                                                    "x", "y", "src", "box"} for x in w)
+    # pytmux-892 — 띠마다 가상 배치 상자(4×2)와 그 띠의 상자 안 (줄, 첫 열).
+    assert [x["box"] for x in w] == [[4, 2, 0, 0], [4, 2, 1, 0]]
 
 
 def test_left_inheritance_like_kitten_icat():
@@ -175,6 +177,7 @@ def test_partial_row_maps_only_its_columns():
     p.feed(("\x1b[38;5;42m" + PH + D[1] + D[2] + PH).encode())   # 줄 1 · 열 2·3
     [x] = wire(p)
     assert (x["col"], x["cols"], x["src"]) == (0, 2, [20, 20, 20, 20])
+    assert x["box"] == [4, 2, 1, 2], "pytmux-892 — 상자 안 자리(줄 1 · 열 2)"
 
 
 def test_cells_outside_the_box_or_unknown_image_draw_nothing():
@@ -224,6 +227,7 @@ def test_fit_keeps_aspect_and_centres_dropping_margin_cells():
     p.feed(("\x1b[38;5;42m" + cells(0, 6) + "\x1b[m").encode())
     [x] = wire(p)
     assert (x["col"], x["cols"], x["src"]) == (1, 4, [0, 0, 40, 20])
+    assert x["box"] == [6, 2, 0, 1], "pytmux-892 — 여백 칸을 뺀 첫 칸 = 상자 열 1"
 
 
 def test_overwritten_placeholder_disappears_and_reprint_restores():

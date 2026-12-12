@@ -1176,6 +1176,8 @@ class ServerIOMixin:
     #   img-put   {pane, hash, fmt, w, h, size}  그 클라에 처음 보이는 그림의 **메타만**
     #   img-place {pane, alt, placements:[{hash,row,col,cols,rows,z,x,y,src}]}  그 패널의
     #             배치 목록 **전체**(델타 아님 · 바뀐 때만 · 빈 목록 = 다 지워졌다)
+    #             유니코드 플레이스홀더에서 푼 줄 띠는 `box:[C,R,줄,열]`(가상 배치 상자와 그 띠의
+    #             상자 안 자리)을 더 싣는다 — 정본 TUI 의 호스트 통과용(pytmux-892) · GUI 는 무시한다
     #   img-data  {hash, off, total, data}  클라가 `{"t":"img-get","hash":…}` 로 청한 바이트
     #             (64KiB 조각 · base64). 해시 캐시라 재접속·여러 패널·반복 그림은 한 번이다.
     # 원격 보기 중인 클라에는 **여기서** 안 보낸다 — 그 클라는 상류의 패널을 보고 있고, 상류의
