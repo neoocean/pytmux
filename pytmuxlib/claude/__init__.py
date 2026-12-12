@@ -803,6 +803,11 @@ def server_input(server, pane, data):
     # 사용자가 직접 친 입력은 프롬프트 직접 선택을 지운다(pytmux-853 · 다른 클라가 쳐도).
     from . import promptsel
     promptsel.server_input(server, pane)
+    # 사용자가 직접 친 Ctrl+G 는 정확 채널의 timeout 흔적을 걷는다(pytmux-857 결함 3) —
+    # 흔적이 없으면(거의 언제나) 기능 모듈을 타지 않는다.
+    if getattr(server, "_exact_stale", None):
+        from . import exactedit
+        exactedit.user_input(server, pane, data)
 
 
 def server_paste(server, pane, data):

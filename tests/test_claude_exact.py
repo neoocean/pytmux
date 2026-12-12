@@ -188,6 +188,123 @@ def test_pane_env_arms_only_when_on():
     assert env3 == {"VISUAL": "nano"}
 
 
+# ── 끝 줄바꿈 규칙(pytmux-857 실측 2026-12-12 · 결함 1·2) ────────────────────────
+
+#: 실측표 — 기록기 편집기로 파일을 직접 덮고 Claude 가 만든 버퍼를 다시 읽었다.
+_MEASURED_REREAD = [("Q\n", "Q"), ("Q\n\n", "Q\n\n"), ("Q\n\n\n", "Q\n\n\n"),
+                    ("A\nB\n", "A\nB"), ("A\nB\n\n", "A\nB\n\n"), ("A  \n", "A  "),
+                    ("Q\r\n", "Q"), ("Q", "Q"), ("", ""), ("\n", ""), ("\n\n", "\n\n")]
+
+
+def test_claude_reads_matches_measured_rule():
+    for f, buf in _MEASURED_REREAD:
+        assert exact_helper.claude_reads(f) == buf, (f, buf)
+        assert fake_claude.reread(f) == buf, ("대역이 실측과 다르다", f, buf)
+    # 치역에는 줄바꿈 «하나»로 끝나는 글이 없다 — 그런 버퍼는 파일로 못 만든다(못 지킨다).
+    for b in ("X\n", "A\nB\n", "\n", "끝줄\n", "a  \n"):
+        assert not exact_helper.file_holds(b), b
+    for b in ("", "X", "X\n\n", "A\nB\n\n\n", "끝 공백  "):
+        assert exact_helper.file_holds(b), b
+    assert exact_helper._same("X\n", "X\n") and not exact_helper._same("X\n", "X"), \
+        "기대 글 대조는 바이트로 — 끝 줄바꿈 허용이 표류를 덮었다"
+
+
+def _helper_job(job):
+    """도우미의 `_request` 대역 — claim 에 ``job`` 을 주고 done 들을 적는다."""
+    calls = []
+
+    def req(env, fields, timeout=5.0):
+        calls.append(dict(fields))
+        if fields.get("op") == "claim":
+            return {"t": exact_helper.REQUEST_TYPE, "job": job}
+        return {"t": exact_helper.REQUEST_TYPE, "ok": True}
+    return req, calls
+
+
+def _ctrl_g_with_helper(tmp, buffer, job, cur=1):
+    """가짜 Claude(실측 규칙의 소비자)가 Ctrl+G 로 **실제 도우미 main** 을 돌린다 → (편집기, done 들)."""
+    ed = fake_claude.Editor(text=buffer, cur=min(cur, len(buffer)))
+    req, calls = _helper_job(job)
+    env = {k: v for k, v in os.environ.items() if k not in (exact_helper.ENV_REAL, "EDITOR")}
+    with patched(exact_helper, _request=req):
+        fake_claude.external_edit(ed, ["helper"], tmp,
+                                  lambda argv: exact_helper.main(argv[1:], env))
+    return ed, [c for c in calls if c.get("op") == "done"]
+
+
+def test_helper_round_trip_trailing_newlines_against_measured_consumer():
+    """끝 줄바꿈 0/1/2개 × read/write — 실측 규칙대로 되읽는 소비자 앞에서 도우미 main 이 낸 결과."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        for buf in ("ab\ncd", "ab\ncd\n", "ab\ncd\n\n", "", "\n"):
+            # read — 회신할 글은 서버가 읽고, 버퍼·커서는 **어떤 끝 줄바꿈이든** 그대로.
+            ed, done = _ctrl_g_with_helper(tmp, buf, {"op": "read", "job_token": "t"})
+            assert [d["result"] for d in done] == [exact_helper.OK], done
+            assert (ed.text, ed.cur) == (buf, min(1, len(buf))), (buf, ed.text, ed.editor_result)
+            want_rc = 0 if exact_helper.file_holds(buf) else exact_helper.KEEP_RC
+            assert ed.editor_rc == want_rc, (buf, ed.editor_rc)
+            # abort(기한 지난 늦은 도우미)도 안 고친 파일 — 같은 규칙.
+            ed, _ = _ctrl_g_with_helper(tmp, buf, {"op": "abort"})
+            assert ed.text == buf and ed.editor_rc == want_rc, (buf, ed.text)
+        for text, want in (("새 글", "새 글"), ("끝줄\n", "끝줄"), ("X\n\n", "X\n\n"),
+                           ("A\nB\n\n\n", "A\nB\n\n\n"), ("", ""), ("a  \nb  ", "a  \nb  ")):
+            ed, done = _ctrl_g_with_helper(tmp, "old", {
+                "op": "write", "job_token": "t", "text": text, "expect": "old"})
+            assert [d["result"] for d in done] == [exact_helper.OK]
+            assert ed.text == want, ("쓰기 결과", text, ed.text)
+            assert ed.text == exact_helper.claude_reads(text), "서버 회신 글(claude_reads)과 실제 버퍼"
+            assert ed.cur == len(want) and ed.editor_rc == 0
+        # changed — 안 덮은 파일도 Claude 가 되읽는다: 줄바꿈 하나로 끝나는 지금 버퍼도 그대로.
+        for cur in ("남이 바꾼\n", "남이 바꾼", "남이\n\n"):
+            ed, done = _ctrl_g_with_helper(tmp, cur, {
+                "op": "write", "job_token": "t", "text": "덮으면 안 됨", "expect": "old"})
+            assert [d["result"] for d in done] == [exact_helper.CHANGED]
+            assert ed.text == cur, (cur, ed.text)
+        # 기대 글이 끝 줄바꿈 하나만 다르면 이제 changed 다(종전 허용 = 표류의 문).
+        ed, done = _ctrl_g_with_helper(tmp, "X", {
+            "op": "write", "job_token": "t", "text": "X\n", "expect": "X\n"})
+        assert [d["result"] for d in done] == [exact_helper.CHANGED] and ed.text == "X"
+
+
+# ── VISUAL 따옴표(결함 4) ─────────────────────────────────────────────────────
+
+def test_split_command_respects_quotes_windows_and_posix():
+    sp = r"C:\Program Files\Microsoft VS Code\bin\code.cmd"
+    w = exact_helper.split_command
+    assert w(f'"{sp}" --wait', nt=True) == [sp, "--wait"]
+    assert w(r"C:\tools\vim.exe -f", nt=True) == [r"C:\tools\vim.exe", "-f"]
+    assert w('notepad', nt=True) == ["notepad"]
+    assert w('"a b" "" c\\\\"d e" x\\"y', nt=True) == ["a b", "", 'c\\d e', 'x"y']
+    assert w('"say ""hi""" z', nt=True) == ['say "hi"', "z"]
+    # list2cmdline 의 역이다 — 무엇을 감싸 보내도 같은 argv 로 돌아온다.
+    for argv in ([sp, "--wait", "-n"], [r"C:\a b\c\\", 'q"uote', "", "t\tab"],
+                 [r"\\srv\share\x.exe", r"a\\b", 'tail\\']):
+        assert w(subprocess.list2cmdline(argv), nt=True) == argv, argv
+    assert w("'/opt/my ed/bin/ed' --wait -n", nt=False) == ["/opt/my ed/bin/ed", "--wait", "-n"]
+    assert w('"/opt/my ed/ed" -f', nt=False) == ["/opt/my ed/ed", "-f"]
+    assert w("vim 'unbalanced", nt=False) == ["vim", "'unbalanced"], "짝 안 맞는 따옴표 = 공백 나눔"
+    # 호출부 — real_argv 가 그 나눔을 쓴다(따옴표 경로를 쪼개지 않는다).
+    q = f'"{sp}" --wait' if os.name == "nt" else "'/opt/my ed/ed' --wait"
+    head = sp if os.name == "nt" else "/opt/my ed/ed"
+    assert exact_helper.real_argv({exact_helper.ENV_REAL: q}, ["f"]) == [head, "--wait", "f"]
+    assert fake_claude.editor_tokens({"VISUAL": f'"{sp}" --x'}, nt=True) == [sp, "--x"]
+    assert fake_claude.editor_tokens({"VISUAL": "'/a b/ed' -x"}, nt=False) == ["/a b/ed", "-x"]
+
+
+def test_helper_runs_quoted_spaced_real_editor():
+    """`PYTMUX_REAL_VISUAL` 이 따옴표로 묶은 공백 든 경로면 그 편집기를 같은 인자로 돌린다(실 실행)."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        d = os.path.join(tmp, "sp ace")
+        os.makedirs(d)
+        rec = _recorder(d)
+        real = subprocess.list2cmdline([sys.executable, rec]) + " --x" if os.name == "nt" \
+            else f"'{sys.executable}' '{rec}' --x"
+        assert " " in rec and ('"' in real or "'" in real), real
+        env, out = _helper_env(tmp, **{exact_helper.ENV_REAL: real})
+        path = _claude_file(tmp, "q")
+        assert exact_helper.main([path], env) == 0
+        assert _records(out) == [{"argv": ["--x", path], "body": "q"}], _records(out)
+
+
 # ── 가짜 Claude 의 Ctrl+G 모형(실측 §5) ────────────────────────────────────────
 
 def test_fake_claude_ctrl_g_model():
@@ -218,6 +335,14 @@ def test_fake_claude_ctrl_g_model():
         assert fake_claude.external_edit(ed, ["ed"], tmp, editor("버려질 글", rc=1)) == "rc"
         assert ed.text == "새 글\n둘째  ", "종료 코드 ≠ 0 이면 적용 안 함"
         assert os.listdir(os.path.join(tmp, "claude")) == [], "임시 파일은 지운다"
+        # 실측 결함 1 의 모양 — 안 고친 파일이라도 버퍼가 줄바꿈 하나로 끝나면 떼고 커서는 끝.
+        ed3 = fake_claude.Editor(text="ab\ncd\n", cur=1)
+        assert fake_claude.external_edit(ed3, ["ed"], tmp, editor()) == "applied"
+        assert (ed3.text, ed3.cur) == ("ab\ncd", 5)
+        ed3 = fake_claude.Editor(text="ab\n\n", cur=1)
+        assert fake_claude.external_edit(ed3, ["ed"], tmp, editor()) == "unchanged"
+        assert fake_claude.external_edit(ed3, ["ed"], tmp, editor("X\n\n")) == "applied"
+        assert ed3.text == "X\n\n", "줄바꿈 둘은 안 뗀다"
         # 붙여넣기 자리표시자 — 파일에는 펼쳐져 들어가고, 본문이 남으면 다시 접힌다.
         ed2 = fake_claude.run_keys("A\x1b[200~l1\nl2\nl3\x1b[201~",
                                    fake_claude.Faults(paste_collapse=2))
@@ -373,6 +498,130 @@ async def test_exact_channel_round_trip_on_real_pty():
                     "op": "claim", "path": os.path.join(tmp, "COMMIT_EDITMSG")}) == {"job": None}
             finally:
                 del server._send_to
+
+
+class _Conn:
+    """`_handle_input` 이 보는 만큼의 클라 연결."""
+    remote_view = None
+
+    def __init__(self, sess):
+        self.session = sess
+
+
+def _input(server, conn, pane, data: bytes):
+    import base64
+    server._handle_input(conn, {"t": "input", "pane": pane.id,
+                                "data": base64.b64encode(data).decode()})
+
+
+async def test_exact_newlines_stale_and_quoted_visual_on_real_pty():
+    """실 서버 · 실 PTY · 가짜 Claude(실측 끝 줄바꿈 규칙) · 실 도우미 —
+    결함 1(read 가 줄바꿈 하나로 끝나는 버퍼를 안 바꾼다) · 결함 2(write 끝 줄바꿈 표류 없음 ·
+    회신 글 = 실제 버퍼) · 결함 3(timeout 뒤 사용자 Ctrl+G 는 원래 편집기) · 결함 4(따옴표로 묶은
+    공백 든 원래 편집기 경로)."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        d = os.path.join(tmp, "sp ace")
+        os.makedirs(d)
+        rec = _recorder(d)
+        rec_out = os.path.join(tmp, "rec.jsonl")
+        visual = (subprocess.list2cmdline([sys.executable, rec]) if os.name == "nt"
+                  else f"'{sys.executable}' '{rec}'") + " --x"
+        base_env = {"VISUAL": visual, "PYTMUX_TEST_REC_OUT": rec_out,
+                    "TEMP": tmp, "TMP": tmp, "TMPDIR": tmp}
+        async with running_server() as (server, _, _):
+            replies = []
+
+            async def send_to(c, obj):
+                replies.append(obj)
+                return True
+            server._send_to = send_to
+            try:
+                sess = server.ensure_default_session(100, 30)
+                client = _Client()
+                server.set_claude_edit_exact(True)
+                pane, state = await _fake_pane(server, sess, tmp, "nl", base_env)
+                st = lambda: _state(state)                      # noqa: E731
+
+                async def write(text, expect, req):
+                    runs = st()["editor_runs"]
+                    r = await _exact(server, client, sess, replies, op="write", pane=pane.id,
+                                     req=req, text=text, expect=expect)
+                    assert await wait_for(lambda: st()["editor_runs"] == runs + 1)
+                    return r
+
+                # 버퍼 `ab⏎cd⏎`(줄바꿈 «하나»로 끝) — 파일로는 못 만드니 둘로 쓰고 하나를 지운다.
+                r = await write("ab\ncd\n\n", "", 1)
+                assert r["ok"] and r["text"] == "ab\ncd\n\n", r
+                assert await wait_for(lambda: st().get("buffer") == "ab\ncd\n\n")
+                pane.pty.write(b"\x7f")
+                assert await wait_for(lambda: st().get("buffer") == "ab\ncd\n")
+                pane.pty.write(b"\x1b[D")
+                assert await wait_for(lambda: st().get("cursor") == 5)
+                # 결함 1 — read 는 정확한 글을 돌려주고 버퍼·커서를 안 바꾼다(두 번 읽어도).
+                for req in (2, 3):
+                    runs = st()["editor_runs"]
+                    r = await _exact(server, client, sess, replies, op="read", pane=pane.id,
+                                     req=req)
+                    assert (r["ok"], r["text"]) == (True, "ab\ncd\n"), r
+                    assert await wait_for(lambda: st()["editor_runs"] == runs + 1)
+                    assert (st()["buffer"], st()["cursor"]) == ("ab\ncd\n", 5), st()["buffer"]
+                    assert st()["editor_rc"] == exact_helper.KEEP_RC
+                # 결함 2 — 같은 글을 그대로 적용해도 표류하지 않는다(기대 = 읽은 글 · 바이트 대조).
+                r = await write("ab\ncd\n", "ab\ncd\n", 4)
+                assert (r["ok"], r["text"]) == (True, "ab\ncd"), "회신 글 = Claude 가 만든 버퍼"
+                assert await wait_for(lambda: st().get("buffer") == "ab\ncd")
+                r = await write("끝줄\n", "ab\ncd", 5)
+                assert (r["ok"], r["text"]) == (True, "끝줄"), r
+                assert await wait_for(lambda: st().get("buffer") == "끝줄")
+                r = await write("X\n\n", "끝줄", 6)
+                assert (r["ok"], r["text"]) == (True, "X\n\n"), r
+                assert await wait_for(lambda: st().get("buffer") == "X\n\n")
+                assert st()["cursor"] == 3
+                r = await write("그만", "X\n\n", 7)
+                assert (r["ok"], r["text"]) == (True, "그만")
+                assert await wait_for(lambda: st().get("buffer") == "그만")
+                assert _records(rec_out) == []
+
+                # 결함 4 — 사용자 Ctrl+G(걸린 일 없음) → 따옴표 든 원래 편집기를 같은 인자로.
+                pane.pty.write(b"\x07")
+                assert await wait_for(lambda: _records(rec_out), timeout=15)
+                got = _records(rec_out)
+                assert len(got) == 1 and got[0]["argv"][:1] == ["--x"], got
+                assert exactedit.is_claude_prompt_path(got[0]["argv"][1])
+                assert got[0]["body"] == "그만"
+
+                # 결함 3 — Ctrl+G 를 못 받는 상태에서 timeout → 사용자가 친 Ctrl+G 는 흔적을 걷는다.
+                deaf, _ = await _fake_pane(server, sess, tmp, "deaf",
+                                           {**base_env, "PYTMUX_FAKE_CLAUDE_IGNORE_KEY": "ctrl-g"})
+                conn = _Conn(sess)
+                for data, want in ((b"a", {"job": {"op": "abort"}}), (b"\x07", {"job": None})):
+                    with patched(exactedit, CLAIM_TIMEOUT=0.3):
+                        r = await _exact(server, client, sess, replies, op="read",
+                                         pane=deaf.id, req=10)
+                    assert r["reason"] == exactedit.TIMEOUT, r
+                    assert deaf.pane_key in server._exact_stale
+                    _input(server, conn, deaf, data)        # 호출부 = 서버의 입력 길
+                    late = exactedit.handle_request(server, deaf.pane_key, {
+                        "op": "claim", "path": _claude_file(tmp)})
+                    assert late == want, (data, late)
+            finally:
+                del server._send_to
+
+
+def test_user_input_clears_stale_only_on_bare_ctrl_g():
+    class S:
+        pass
+
+    class P:
+        pane_key = "k" * 16
+    s = S()
+    exactedit.user_input(s, P(), b"\x07")                  # 흔적 없음 — 아무 일 없다
+    for data, cleared in ((b"abc", False), (b"\x1b]11;rgb:0/0/0\x07", False),
+                          ("\x07", False), (b"x\x07", True), (b"\x07", True)):
+        s._exact_stale = {P.pane_key: ("t", 1e18), "other": ("u", 1e18)}
+        exactedit.user_input(s, P(), data)
+        assert (P.pane_key not in s._exact_stale) is cleared, data
+        assert "other" in s._exact_stale, "남의 패널 흔적은 그대로"
 
 
 # ── 정본 클라: 작성창 인계·적용이 정확 채널을 먼저 탄다 ─────────────────────────

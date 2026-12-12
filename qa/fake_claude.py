@@ -17,9 +17,11 @@
   `SUBMITTED:<글>` 을 찍고 비운다).
 - **Ctrl+G 외부 편집기**(pytmux-857) — 실측(`pytmux/claude-prompt-edit-keys-measurement-2026-12-09`
   §5)한 꼴 그대로: `<임시>/claude/claude-prompt-<UUID>.md` 에 **펼친** 버퍼를 쓰고(UTF-8 · LF ·
-  끝 줄바꿈 없음) `$VISUAL`(없으면 `$EDITOR`)을 공백으로 나눈 토큰 + 경로로 돌린다. 종료 코드
-  ≠ 0 이면 적용 안 함 · 그대로면 버퍼·커서 무변 · 바뀌었으면 끝 줄바꿈 하나를 떼고 통째 대체,
-  커서는 끝, 붙여넣기 본문이 그대로 남았으면 같은 자리표시자로 다시 접는다 · 파일은 지운다.
+  끝 줄바꿈 없음) `$VISUAL`(없으면 `$EDITOR`)을 **따옴표를 존중해** 나눈 토큰 + 경로로 돌린다.
+  종료 코드 ≠ 0 이면 적용 안 함 · 끝나면 파일을 다시 읽어 **줄바꿈이 정확히 하나로 끝날 때만**
+  그것을 떼고(안 고친 파일에도 · 실측 2026-12-12 `pytmux/pytmux-857`) 그 글이 지금 버퍼와
+  같으면 버퍼·커서 무변, 다르면 통째 대체 · 커서는 끝, 붙여넣기 본문이 그대로 남았으면 같은
+  자리표시자로 다시 접는다 · 파일은 지운다.
   편집기가 도는 동안 화면을 비운다(실 Claude 의 빈 화면). 고장 `--ignore-key ctrl-g` 는
   «Ctrl+G 를 못 받은 Claude»(권한 상자 등)다.
 - **진짜 버퍼를 털어놓는다** — `--state <경로>` 에 JSON 을 원자적으로 쓴다(키 하나마다).
@@ -52,6 +54,7 @@ import codecs
 import json
 import os
 import queue
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -495,14 +498,38 @@ class Editor:
         self.want_editor = True
 
 
-def editor_tokens(env=None) -> list:
-    """Claude 처럼 `VISUAL` → `EDITOR` 를 **공백으로** 나눈다(실측 §5 호출 꼴). 없으면 빈 목록."""
+def editor_tokens(env=None, nt=None) -> list:
+    """Claude 처럼 `VISUAL` → `EDITOR` 를 나눈다 — **따옴표를 존중한다**(실측 2026-12-12:
+    `"…\\sp ace\\rec.cmd" --x` 를 그대로 실행). 없으면 빈 목록.
+
+    도우미(`exact_helper.split_command`)와 **따로** 짠다 — 같은 함수를 쓰면 그 함수의 결함이 이
+    대역에도 그대로 들어가 시험이 공허해진다. Windows 는 `shlex.split(posix=False)` 로 토큰을
+    가른 뒤 감싼 따옴표를 벗긴다(공백 든 따옴표 경로까지만 흉내 낸다)."""
     env = os.environ if env is None else env
+    nt = (os.name == "nt") if nt is None else nt
     for name in ("VISUAL", "EDITOR"):
         v = (env.get(name) or "").strip()
         if v:
-            return v.split()
+            if not nt:
+                return shlex.split(v)
+            out = []
+            for tok in shlex.split(v, posix=False):
+                if len(tok) >= 2 and tok[0] == tok[-1] == '"':
+                    tok = tok[1:-1]
+                out.append(tok)
+            return out
     return []
+
+
+def reread(new: str) -> str:
+    """Claude 가 편집기 뒤 파일을 되읽어 버퍼로 삼는 글(실측 2026-12-12 · pytmux-857):
+    줄바꿈 **정확히 하나**로 끝날 때만 뗀다 — `Q⏎`→`Q` · `Q⏎⏎`→`Q⏎⏎` · `A⏎B⏎`→`A⏎B` ·
+    `Q␍⏎`→`Q`. (도우미의 `claude_reads` 와 따로 짠 대역 — 위 `editor_tokens` 와 같은 까닭.)"""
+    for nl in ("\r\n", "\n"):
+        if new.endswith(nl):
+            body = new[:-len(nl)]
+            return new if body.endswith("\n") else body
+    return new
 
 
 def external_edit(ed: Editor, tokens, tmpdir=None, run=None) -> str:
@@ -537,11 +564,12 @@ def external_edit(ed: Editor, tokens, tmpdir=None, run=None) -> str:
             os.remove(path)
         except OSError:
             pass
+    new = reread(new)
     if new == original:
+        # 되읽은 글이 지금 버퍼와 같다 — 버퍼·커서 무변. ⚠ 안 고친 파일이라도 버퍼가 줄바꿈
+        # «하나»로 끝났으면 여기 안 온다(그 줄바꿈을 떼어 아래에서 통째 대체 · 커서 끝 — 실측).
         ed.editor_result = "unchanged"
         return ed.editor_result
-    if new.endswith("\n"):
-        new = new[:-1]
     # 붙여넣기 본문이 그대로 남아 있으면 같은 자리표시자로 다시 접는다(실측 §5).
     pastes = {}
     for token, body in ed.pastes.items():

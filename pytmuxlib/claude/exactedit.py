@@ -10,10 +10,11 @@
 
 실측(트래커 문서 `pytmux/claude-prompt-edit-keys-measurement-2026-12-09` §5 · v2.1.337 ·
 Windows ConPTY): 임시 파일 `%TEMP%\\claude\\claude-prompt-<UUIDv4>.md`(호출마다 새로, 돌아온
-뒤 지운다) · 호출 꼴 = `VISUAL` 을 공백으로 나눈 토큰 + 마지막 인자 경로 · 편집기 환경에
+뒤 지운다) · 호출 꼴 = `VISUAL` 을 따옴표를 존중해 나눈 토큰 + 마지막 인자 경로 · 편집기 환경에
 `PYTMUX`·`PYTMUX_PANE_REF` 가 그대로 보인다 · 파일 = 정확한 버퍼(UTF-8·BOM 없음·LF·끝 줄바꿈
 없음·줄 끝 공백 보존 · 붙여넣기는 **펼쳐져** 있다) · 그대로 끝내면 프롬프트·커서 무변 ·
-고쳐 쓰면 정확히 대체(끝 줄바꿈 하나는 떼어짐 · 커서는 버퍼 끝 · 붙여넣기 본문이 그대로면
+고쳐 쓰면 정확히 대체(파일이 줄바꿈 «정확히 하나»로 끝나면 그것을 뗀다 — 안 고친 파일도 ·
+`exact_helper.claude_reads` · 커서는 버퍼 끝 · 붙여넣기 본문이 그대로면
 같은 자리표시자로 다시 접힘) · 종료 코드 ≠ 0 이면 적용 안 함 · 대체는 Ctrl+_ 한 단계 ·
 기동 지연 66 ms · 편집기가 도는 동안 패널이 **빈 화면**이 된다(없앨 수 없는 깜빡임).
 
@@ -55,6 +56,8 @@ import secrets
 import time
 
 from pytmuxlib import promptreplace as _pr
+
+from .exact_helper import claude_reads   # 실측 규칙 한 벌(도우미는 이 모듈을 import 못 한다)
 
 REQUEST_TYPE = "claude-exact-edit"   # 도우미 → 서버 한 방 요청(issue-pane-context 와 같은 인증)
 ACTION = _pr.EXACT_ACTION            # 클라 → 서버 action(`servercmd` 표 · server_caps 광고)
@@ -106,8 +109,9 @@ def is_claude_prompt_path(path) -> bool:
 # ── 패널 환경 ────────────────────────────────────────────────────────────────
 
 def _no_space(path):
-    """공백 없는 같은 경로 — Claude 는 `VISUAL` 을 **공백으로** 나눈다(따옴표를 존중하는지는
-    못 쟀다). Windows 는 8.3 짧은 이름을 시도한다. 못 만들면 None(무장하지 않는다)."""
+    """공백 없는 같은 경로 — `VISUAL` 에 따옴표 없이 심는다. Claude 는 따옴표를 존중한다(실측
+    2026-12-12 · Windows)지만 다른 플랫폼은 못 쟀고 원래 편집기 쪽(`exact_helper.real_argv`)만
+    그것을 믿는다. Windows 는 8.3 짧은 이름을 시도한다. 못 만들면 None(무장하지 않는다)."""
     if not path:
         return None
     if not re.search(r"\s", path):
@@ -373,7 +377,10 @@ def handle_request(server, ref, first) -> dict:
                 else:
                     _send(server, job, True, OK, text)
             else:
-                _send(server, job, True, OK, job.text)
+                # 회신 `text` = Claude 가 그 파일에서 **실제로 만든 버퍼**. 쓴 글이 줄바꿈 «하나»로
+                # 끝나면 Claude 가 그것을 떼므로(파일로는 만들 수 없는 버퍼) 요청한 글과 다르다 —
+                # 클라는 그 차이로 안다(`exact_helper.claude_reads` 실측 규칙).
+                _send(server, job, True, OK, claude_reads(job.text))
         elif result == CHANGED and job.op == "write":
             text, why = _read_prompt_file(job.path)
             _send(server, job, False, CHANGED, text)
@@ -381,6 +388,25 @@ def handle_request(server, ref, first) -> dict:
             _send(server, job, False, FAILED)
         return {"ok": True}
     return {"ok": False}
+
+
+def user_input(server, pane, data) -> None:
+    """사용자가 그 패널에 **직접** `Ctrl+G` 를 쳤다 → 기한이 지나 남긴 흔적을 걷는다.
+
+    흔적(:data:`STALE_KEEP`)은 «우리 Ctrl+G 로 늦게 뜬 도우미» 가 원래 편집기를 띄우거나 늦은
+    쓰기를 하지 않게 하려는 것이다. 그런데 실측(2026-12-12)에서 timeout 은 거의 Claude 가
+    Ctrl+G 를 **아예 안 받은** 상태(Ctrl+R 기록 검색은 그것으로 검색을 닫고 · Ctrl+O 전체 보기는
+    무시)에서 났고, 그때 늦은 도우미는 영영 안 온다 — 흔적은 그 다음 **사용자의** Ctrl+G 를
+    abort 로 삼켜 원래 편집기가 안 떴다(결함 3). 사용자의 Ctrl+G 가 서버를 지나는 그 순간
+    흔적을 걷으면, 그 뒤 claim 은 사용자의 것이라 원래 편집기로 간다.
+
+    서버가 쓰는 Ctrl+G(:func:`start`)는 입력 길을 안 지나므로 여기 오지 않는다. OSC 응답의
+    종결 BEL(`ESC ] … BEL`)은 키가 아니라 건드리지 않는다."""
+    stale = getattr(server, "_exact_stale", None)
+    if not stale or not isinstance(data, (bytes, bytearray)):
+        return
+    if CTRL_G in data and b"\x1b]" not in data:
+        stale.pop(getattr(pane, "pane_key", None), None)
 
 
 def forget_client(server, client) -> None:
