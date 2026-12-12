@@ -522,6 +522,52 @@ async def test_powershell_command_set_blocks_carry_exit_codes():
         assert not any(not c for c, _ in done), (exe, done)
 
 
+async def _ps_users_prompt_then_integration(exe):
+    """사용자 `$PROFILE` 이 `prompt` 를 다시 정의한 뒤 통합이 실리는 순서를 손으로 재현한다.
+
+    서버는 `-NoExit -Command <통합>` 으로 띄우므로 사용자 프로필이 **먼저** 돈다. 그 프로필을
+    여기서 건드릴 수는 없어(사용자의 진짜 Documents 아래다) 통합을 끈 패널에 같은 순서로 친다."""
+    from harness import pane_text
+    home = tempfile.mkdtemp(prefix="pytmux-896-")
+    try:
+        env = dict(PYTMUX_SHELL=exe, HOME=home, USERPROFILE=home, PYTMUX_SHELL_INTEGRATION=None)
+        async with running_server() as (srv, task, sock):
+            with _env(**env):
+                srv.shell_integration = False
+                sess = srv.new_session(200, 40)
+                pane = sess.active_window.active_pane
+                await wait_for(lambda: "PS " in pane_text(pane), timeout=30)
+                pane.pty.write(b'function global:prompt { "STAR896> " }\r')
+                await wait_for(lambda: "STAR896> " in pane_text(pane), timeout=15)
+                pane.pty.write((". '%s'\r" % launch.PS1_SCRIPT).encode())
+                await wait_for(lambda: _seg(pane) is not None and _seg(pane).cwd, timeout=15)
+                pane.pty.write(b"echo ok896\r")
+                await wait_for(lambda: any("ok896" in b.cmd and b.exit is not None
+                                           for b in _seg(pane).blocks), timeout=15)
+                return list(_seg(pane).blocks), pane_text(pane)
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+async def test_powershell_keeps_the_users_own_prompt():
+    """pytmux-896 — 통합이 사용자 `prompt`(oh-my-posh·starship 자리)를 덮지 않고 감싼다.
+
+    종전 코드는 `Get-Item function:global:prompt` 로 찾았는데 그 경로는 5.1·7 둘 다 언제나 못
+    찾아, 통합을 싣는 순간 사용자 프롬프트가 기본 `PS 경로>` 로 바뀌었다."""
+    if sys.platform != "win32":
+        skip("ConPTY 실측은 Windows 에서만")
+    exes = _ps_exes()
+    if not exes:
+        skip("PowerShell 이 없다")
+    for exe in exes:
+        blocks, text = await _ps_users_prompt_then_integration(exe)
+        after = text.split("ok896", 1)[-1]
+        assert "STAR896> " in after, (exe, text[-1500:])            # 통합을 실은 뒤에도 그 프롬프트다
+        assert "PS " not in after.replace("STAR896> ", ""), (exe, text[-1500:])
+        hit = [b for b in blocks if "ok896" in b.cmd]
+        assert len(hit) == 1 and hit[0].exit == 0, (exe, blocks)
+
+
 async def test_powershell_double_injection_is_harmless():
     """사용자가 `$PROFILE` 에서 이미 같은 통합을 싣는 경우 — 한 번 더 실어도 블록은 한 벌이다."""
     exe = _ps_exe()

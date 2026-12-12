@@ -107,7 +107,11 @@ function global:__pytmux_report_cmd([string]$line) {
 # ── 프롬프트 훅(= precmd) ────────────────────────────────────────────────────
 # 기존 `prompt` 를 지우지 않는다 — 사용자가 쓰던 것이 있을 수 있다(oh-my-posh 등).
 if (-not (Test-Path function:global:__pytmux_inner_prompt)) {
-    $existing = Get-Item function:global:prompt -ErrorAction SilentlyContinue
+    # ☠ `Get-Item function:global:prompt` 로 찾지 않는다 — 그 경로는 5.1·7 둘 다 **언제나** 못 찾는다
+    # (`Test-Path` 는 같은 경로에 참을 답한다 · pytmux-896 실측). 종전에는 그래서 이 갈래가 한 번도
+    # 안 탔고, oh-my-posh·starship 같은 사용자 프롬프트가 통합을 싣는 순간 아래 기본 프롬프트로 덮였다.
+    $existing = Get-Command prompt -CommandType Function -ErrorAction SilentlyContinue |
+        Select-Object -First 1
     if ($existing) {
         Set-Item function:global:__pytmux_inner_prompt $existing.ScriptBlock
     } else {
@@ -137,13 +141,26 @@ function global:prompt {
 # 호스트가 한 줄을 읽는 지점을 감싼다. PSReadLine 이 있으면 그것이 이 함수를 정의해
 # 두므로 **기존 구현을 보관하고 감싼다** — 덮어쓰면 PSReadLine 이 통째로 꺼져
 # 편집·히스토리가 사라진다(사용자가 즉시 알아채는 열화다).
+#
+# ☠ 원래 함수는 **`Get-Command` 로** 찾는다(pytmux-896 · pwsh 7.7.1 + PSReadLine 2.4.5 실측).
+# 종전의 `Get-Item function:global:PSConsoleHostReadLine` 은 위 프롬프트 갈래와 같은 까닭으로
+# 언제나 못 찾았다. 그래서 늘 아래의 대체 호출로 떨어졌고, 5.1 의 PSReadLine 2.0 에서는 그것이
+# 우연히 돌았다. 그런데 2.4 에는 인자 둘짜리 `ReadLine` 이 없어
+# 훅이 매번 예외로 끝났다. 호스트는 그때 제 입력으로 넘어가 셸은 멀쩡히 돌지만, 명령 경계
+# (633;E · 133;C · D)는 **한 번도** 나오지 않았다 — pwsh 7 의 블록이 프롬프트에 멈춰 있었다.
 if (-not (Test-Path function:global:__pytmux_inner_readline)) {
-    $existingRead = Get-Item function:global:PSConsoleHostReadLine -ErrorAction SilentlyContinue
+    $existingRead = Get-Command PSConsoleHostReadLine -CommandType Function -ErrorAction SilentlyContinue |
+        Select-Object -First 1
     if ($existingRead) {
         Set-Item function:global:__pytmux_inner_readline $existingRead.ScriptBlock
     } elseif (Get-Module PSReadLine) {
+        # 인자 셋짜리(`lastRunStatus` 를 받는 판 — 2.2 이후)를 먼저, 없으면 둘짜리(2.0)를 쓴다.
         function global:__pytmux_inner_readline {
-            [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($host.Runspace, $ExecutionContext)
+            try {
+                [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($host.Runspace, $ExecutionContext, $null)
+            } catch [System.Management.Automation.MethodException] {
+                [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($host.Runspace, $ExecutionContext)
+            }
         }
     } else {
         # PSReadLine 이 없는 호스트(-NoProfile 최소 구성 등). 감쌀 것이 없으면
