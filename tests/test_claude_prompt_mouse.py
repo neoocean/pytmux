@@ -15,7 +15,9 @@ fullscreen 흉내 — SGR 누름을 커서 이동으로 받는다 · `honor_clic
 변이(이 파일이 떨어져야 하는 것): `_goto` 의 클릭 합성 갈래 제거 → `test_golden_*` 의 fullscreen 칸 ·
 `click_bytes` 가 늘 b"" → 같은 칸 · `_on_screen` 재시도 제거 → `test_ignored_click_falls_back_to_arrows` ·
 `_mouse_release` 호출 제거 → `test_client_press_outside_box_releases_selection` · clientwidgets 의 호출
-제거 → `test_mouse_call_sites_are_wired`.
+제거 → `test_mouse_call_sites_are_wired` · (pytmux-878 마우스) `_on_mouse` 의 끝 공백 탐침 갈래 제거 →
+`test_878_*` 셋 + `test_server_878_*` + 골든 `click_past_line_end_*` · `_tail_line` 의 `include` 무시 · 끌기
+방향 반전 → `test_878_mouse_endpoint_*` · 다시 푼 몸짓의 표지(`probed`) 버림 → `test_878_reissued_*`.
 """
 import asyncio
 
@@ -74,8 +76,10 @@ def at(col, row=0):
 GOLDEN = [
     ("click_moves_cursor_arrows", "fix teh bug", None, False, [("point", at(4), None)],
      b"\x1b[D" * 7, 4, (), []),
+    # 글 끝 너머 빈 칸 클릭(pytmux-878 마우스): 그 칸이 안 보이는 끝 공백일 수 있다 — 그 줄을 먼저 탐침한다
+    # (→ 3 으로 아는 끝 → ^E). 공백이 없으면 ^E 가 무반응이고 다시 푼 클릭이 그 끝에 그대로 선다(종전 = → 3 뿐).
     ("click_past_line_end_goes_to_line_end", "one\ntwo", 0, False, [("point", at(30), None)],
-     b"\x1b[C" * 3, 3, (), []),
+     b"\x1b[C" * 3 + b"\x05", 3, (), []),
     ("click_below_box_goes_to_end", "one\ntwo", 0, False, [("point", (ROW + 5, COL), None)],
      b"\x1b[C" * 7, 7, (), []),
     ("click_fullscreen_synthesizes_sgr", "fix teh bug", None, True, [("point", at(4), None)],
@@ -113,6 +117,64 @@ def test_golden_engine_mouse_bytes_cursor_psel_and_copy():
         assert st.psel == want_psel, f"{name}: psel {st.psel} != {want_psel}"
         assert _copied(log) == want_copy, f"{name}: 복사 {_copied(log)} != {want_copy}"
         assert fp.typed == [] and fp.effort_changes == 0, name
+
+
+# ── ①b 끝 공백 칸의 끝점(pytmux-878 마우스) ─────────────────────────────────────
+# 실측(트래커 pytmux-878 코멘트 251153 · Claude v2.1.337 · ConPTY): 키 선택은 끝 공백을 지켰는데 마우스 끌기만
+# 잃었다 — 끝점이 아직 안 본 끝 공백 칸에 떨어지면 `cell_hit` 이 보이는 글 끝으로 접었다(앵커 idx 5 → 3 ·
+# 머리 쪽 공백 둘 빠짐). 이제 그 줄을 먼저 탐침(아는 끝 → ^E)해 확정한 뒤 같은 몸짓을 다시 푼다.
+# 변이(이 표가 떨어져야 하는 것): `_on_mouse` 의 탐침 갈래 제거 → 전부 · `_tail_line` 의 `include` 무시(늘
+# False) → `*_first_trailing_space` 둘 · 끌기 방향 뒤집기(`fwd` 반전) → 같은 둘.
+TAIL = "abc   \n한글  \n\nxyz"
+
+TAIL_GESTURES = [
+    # (이름, 사건들, 기대 복사(원 버퍼 조각) 또는 None, 기대 최종 커서)
+    ("live_drag1_press_in_trailing", [("drag", at(2, 3), at(5, 0)), "copy"], TAIL[5:], 16),
+    ("live_drag2_release_in_trailing", [("drag", at(5, 1), at(1, 0)), "copy"], TAIL[1:11], 11),
+    ("release_on_first_trailing_space", [("drag", at(4, 1), at(1, 0)), "copy"], TAIL[1:10], 10),
+    ("backward_press_on_first_trailing_space", [("drag", at(1, 0), at(4, 1)), "copy"], TAIL[1:10], 1),
+    ("point_on_hidden_trailing_space", [("point", at(5, 0), None)], None, 5),
+    ("point_past_the_true_end", [("point", at(30, 1), None)], None, 11),
+]
+
+
+def test_878_mouse_endpoint_in_hidden_trailing_spaces_is_byte_exact():
+    for mouse in (False, True):
+        for name, events, want, want_cur in TAIL_GESTURES:
+            name = f"{name}[fullscreen={mouse}]"
+            fp = FakePrompt(TAIL)
+            fp.mouse = mouse
+            st, log = _drive(fp, events, settle_ticks=120)
+            got = _copied(log)
+            if want is None:
+                assert got == [], (name, got)
+            else:
+                assert got and got[-1].encode("utf-8") == want.encode("utf-8"), f"{name}: 복사 {got!r} != {want!r}"
+            assert fp.cur == want_cur, f"{name}: 커서 {fp.cur} != {want_cur}"
+            assert b"\x05" in fp.received, f"{name}: 탐침(^E)이 안 돌았다"
+            assert fp.text() == TAIL and fp.typed == [] and fp.effort_changes == 0, name
+            assert st.probe is None and st.wait is None and not st.queue, (name, st)
+
+
+def test_878_drag_anchor_in_trailing_paints_from_the_pressed_cell():
+    """끌기 직후(복사 전) 칠한 첫 칸이 누른 공백 칸이다 — 종전에는 앵커가 글 끝으로 당겨져 COL+3 부터 칠했다."""
+    fp = FakePrompt(TAIL)
+    st, _log = _drive(fp, [("drag", at(2, 3), at(5, 0))], settle_ticks=120)
+    assert st.anchor is not None and st.psel[0] == (ROW, COL + 5, COL + 6), st.psel
+    assert 0 in st.exact, "누른 줄을 탐침으로 확정했다"
+
+
+def test_878_reissued_gesture_does_not_probe_again():
+    """탐침 뒤 다시 푸는 몸짓(`("mouse", …, True)`)은 줄이 끝내 확정되지 않았어도 또 탐침하지 않는다 — 한 번만
+    (자식이 ^E 를 어떻게 받든 탐침이 돌고 도는 일이 없다). 변이: `_on_motion` 이 그 표지를 버리면 운다."""
+    fp = FakePrompt(TAIL)
+    st0 = ps.Sel(text=ps.normalized_text(TAIL))
+    st, acts = ps._on_motion(st0, ("mouse", "point", at(5, 0), None, True), _view(fp), 0.0)
+    sent = b"".join(a[1] for a in acts if a[0] == "send")
+    # 아는 끝(보인 글 기준 11 → 3)으로 곧장 가고 ^E 를 줄에 세우지 않는다
+    assert sent == b"\x1b[D" * 8 and not st.queue, (sent, st.queue)
+    st, acts = ps._on_motion(st0, ("mouse", "point", at(5, 0), None), _view(fp), 0.0)
+    assert st.queue == (("eol",), ("mouse", "point", at(5, 0), None, True)), st.queue    # 대조군
 
 
 def test_click_clears_an_existing_selection():
@@ -322,6 +384,33 @@ async def test_server_drag_and_click_round_trip():
         assert fp.typed == []
         for w in (wa, wb):
             w.close()
+
+
+async def test_server_878_drag_from_hidden_trailing_space_copies_byte_exact():
+    """pytmux-878 마우스 — 실측 끌기 1(앵커 = 안 보이던 끝 공백 칸)을 서버 왕복으로: 끌기가 그 줄을 탐침(^E)하고
+    복사 회신이 원 버퍼와 바이트로 같다(종전: 앵커가 글 끝으로 당겨져 `␣␣␣⏎…`). 마우스 추적 패널."""
+    from harness import running_server, wait_for
+    from pytmuxlib.protocol import write_msg
+    from test_claude_prompt_sel import _frames, _hello, _scene
+    async with running_server() as (srv, task, sock):
+        sess, p, fp = await _scene(srv, TAIL)
+        fp.mouse = True
+        p.mouse_track, p.mouse_sgr = 2, True
+        ra, wa = await _hello(sock, srv)
+        sa = []
+        await _frames(ra, sa, lambda s: any(m.get("t") == "full" for m in s))
+        await write_msg(wa, {"t": "cmd", "action": "prompt_sel", "motion": "drag", "pane": p.id,
+                             "cell": list(at(2, 3)), "from": list(at(5, 0))})
+        assert await wait_for(lambda: getattr(p, "_psel", None) is not None and p._psel.anchor is not None
+                              and p._psel.wait is None and not p._psel.queue, timeout=8.0)
+        assert b"\x05" in b"".join(p.pty.written), "끌기가 누른 줄을 탐침하지 않았다"
+        assert 0 in p._psel.exact
+        await write_msg(wa, {"t": "cmd", "action": "prompt_sel", "motion": "copy", "pane": p.id})
+        assert await _frames(ra, sa, lambda s: any(m.get("t") == "selection" for m in s), timeout=8.0)
+        got = [m["text"] for m in sa if m.get("t") == "selection"]
+        assert [g.encode("utf-8") for g in got] == [TAIL[5:].encode("utf-8")], got
+        assert fp.text() == TAIL and fp.typed == [] and fp.effort_changes == 0
+        wa.close()
 
 
 async def test_server_click_on_a_mouse_tracking_pane_is_synthesized():

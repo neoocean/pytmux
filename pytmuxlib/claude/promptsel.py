@@ -530,9 +530,29 @@ def _goto(st: Sel, target: int, view: View, now: float, anchor=None, queue=()):
     return st, acts
 
 
-def _on_mouse(st: Sel, gesture: str, cell, frm, view: View, now: float):
+def _tail_line(st: Sel, nm: _Norm, cell, include: bool):
+    """끝점 셀이 끝 공백을 아직 확정 못 한 줄의 «아는 끝» 오른쪽(같은 행)에 떨어졌나 → 그 줄(아니면 None).
+
+    pytmux-878 마우스: 화면은 커서가 안 간 줄의 끝 공백을 빈 칸과 못 가른다 — 그 칸을 누르면 `cell_hit` 은
+    아는 끝(보인 글 끝)으로 접는다(앵커가 당겨지고 · 머리 쪽 공백이 빠졌다 — 실측 코멘트 251153). 끝점이 쓰는
+    열 = 셀 열(그 셀 앞) · `include`(끌기의 «그 셀의 글자까지») 면 셀 열 + 1. 그 열이 아는 끝 열을 넘을
+    때만 모른다 — 아는 끝 칸 바로 앞에 서는 클릭(글 끝 오른쪽 첫 칸)은 공백이 있든 없든 같은 자리다."""
+    p, _on = cell_hit(nm, cell[0], cell[1])
+    L = nm.line_of(p)
+    if p != nm.line_end(L) or not _eol_unknown(st, nm, L):
+        return None
+    pc = nm.pos_cell(p)
+    if pc is None or pc[0] != cell[0] or cell[1] + (1 if include else 0) <= pc[1]:
+        return None
+    return L
+
+
+def _on_mouse(st: Sel, gesture: str, cell, frm, view: View, now: float, probed: bool = False):
     """마우스 몸짓 하나(pytmux-859) — point(클릭 = 커서만 · 선택 해제) · drag(앵커 = 누른 셀 · 머리 = 뗀 셀)
-    · word(더블클릭 = Claude 의 Alt+B/F 경계로 낱말)."""
+    · word(더블클릭 = Claude 의 Alt+B/F 경계로 낱말).
+
+    끝점이 끝 공백을 모르는 줄의 아는 끝 너머에 떨어지면(`_tail_line`) 그 줄들을 먼저 **탐침**(아는 끝 →
+    `Ctrl+E` · 복사 탐침과 같은 `_on_probe`)해 확정한 뒤 같은 몸짓을 다시 푼다(`probed` — 한 번만)."""
     if st.wait is not None:
         # 새 몸짓이 세워 둔 걸음을 대신한다(마우스는 마지막 뜻이 이긴다).
         return replace(st, queue=(("mouse", gesture, cell, frm),), probe=None), []
@@ -541,6 +561,20 @@ def _on_mouse(st: Sel, gesture: str, cell, frm, view: View, now: float):
         st2, acts = _clear(st)
         return st2, acts + [("notice", why)]      # 마우스는 종전 바이트가 없다 — 패널로 안 간다
     st, nm = _sync(st, view.imap)
+    if not probed and gesture in ("point", "drag"):
+        if gesture == "drag" and frm is not None:
+            fwd = tuple(cell) >= tuple(frm)       # 앞으로 끌면 뗀 셀 · 거꾸로면 누른 셀이 제 글자까지 든다
+            ends = ((cell, fwd), (frm, not fwd))
+        else:
+            ends = ((cell, False),)
+        lines = sorted({L for L in (_tail_line(st, nm, c, inc) for c, inc in ends) if L is not None})
+        if lines:
+            keep = st.text == nm.text
+            acts = [("psel", ())] if st.psel else []
+            rest = tuple(("probe", L) for L in lines[1:]) + (("mouse", gesture, cell, frm, True),)
+            st = Sel(text=nm.text, pads=nm.pads, exact=st.exact if keep else frozenset(), queue=rest)
+            st, more = _on_probe(st, lines[0], view, now)
+            return st, acts + more
     p, on = cell_hit(nm, cell[0], cell[1])
     if gesture == "drag" and frm is not None:
         a, a_on = cell_hit(nm, frm[0], frm[1])
@@ -665,7 +699,8 @@ def _on_motion(st: Sel, motion, view: View, now: float):
     if isinstance(motion, tuple):
         kind = motion[0]
         if kind == "mouse":
-            return _on_mouse(st, motion[1], motion[2], motion[3], view, now)
+            return _on_mouse(st, motion[1], motion[2], motion[3], view, now,
+                             probed=len(motion) > 4 and bool(motion[4]))
         if kind == "eol":
             return _on_eol(st, view, now)
         if kind == "probe":
