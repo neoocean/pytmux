@@ -61,7 +61,9 @@ pub fn hangul_mode() -> Option<bool> {
 /// `ImmGetContext` 로 못 읽으니 IME 창에 메시지로 묻는 수밖에 없다. 우리는 전경 창이 우리
 /// 스레드일 때만 읽고, 그때 기본 IME 창도 **우리 스레드 소유**다(실측) — `SendMessageW` 는
 /// 창 프로시저를 그 자리에서 직접 부르는 재진입 호출이 되고 `SendMessageTimeoutW` 의 시한도
-/// 안 먹는다(pytmux-665 가 의심한 자리). 같은 값을 그 재진입 없이 읽는 것이 (a) 다.
+/// 안 먹는다. 같은 값을 그 재진입 없이 읽는 것이 (a) 다.
+/// (pytmux-665 의 «응답 없음»이 처음 여기를 의심해 (a) 로 옮겼으나, 실측으로 범인은 wgpu-hal
+/// WGL 스레드였다 — CL 89289. (a) 는 그와 무관하게 더 싼 길이라 그대로 둔다.)
 #[cfg(target_os = "windows")]
 fn imm_status() -> Option<(bool, u32)> {
     use windows::Win32::Foundation::HWND;
@@ -88,7 +90,7 @@ fn imm_status() -> Option<(bool, u32)> {
     }
 
     // ★ 같은 큐의 `SendMessageTimeoutW` 는 창 프로시저를 직접 불러 타임아웃이 안 먹는다.
-    //   그래서 호출 스레드의 전경 창에서 IMM 컨텍스트로 읽는다(pytmux-665 · 위 문서).
+    //   그래서 호출 스레드의 전경 창에서 IMM 컨텍스트로 읽는다(위 문서).
     let ctx = unsafe { ImmGetContext(fg) };
     if ctx.0.is_null() {
         return None;

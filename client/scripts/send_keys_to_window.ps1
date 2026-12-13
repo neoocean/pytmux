@@ -27,9 +27,9 @@
 
 .PARAMETER ImeEnglish
   전경 확보 뒤 입력을 영문으로 돌린다(HKL 전환 요청 + IME 한글 비트 내림).
-  ☠ 대상이 pytmux-gui 면 HKL 전환 요청은 건너뛴다 — 밖에서 Post 한
-  WM_INPUTLANGCHANGEREQUEST 가 GUI 를 영구 «응답 없음»으로 만든다(pytmux-665).
-  GUI 에 글자를 넣을 때는 -Text 를 쓴다.
+  (pytmux-665: 예전에는 pytmux-gui 에 HKL 전환을 건너뛰었다 — 그 요청이 GUI 를 영구히
+  멈췄다. 원인은 wgpu GL(WGL) 스레드였고 CL 89289 로 고쳤다. 그래도 글자를 넣을 때는
+  IME 를 통째로 비키는 -Text 가 가장 확실하다.)
 
 .EXAMPLE
   powershell -File scripts/send_keys_to_window.ps1 -ProcessId 1234 -Keys "echo hi{ENTER}"
@@ -112,15 +112,13 @@ public class WinSend {
   /// ②만으로는 부족했다(실측 2026-07-31): 변환 모드를 껐는데도 `claude` 가 패널에
   /// `치명ㄷ` 으로 들어갔다 — 자판 자체가 한글 배열이면 조합을 꺼도 자모가 나온다.
   ///
-  /// ☠ `skipHkl` — pytmux-gui 창에 밖에서 `WM_INPUTLANGCHANGEREQUEST` 를 Post 하면 GUI 가
-  /// 영구 «응답 없음»이 된다(pytmux-665 · 재현 2/2 · 원인 미확정). 그 창에는 ① 을 건너뛴다.
-  /// GUI 에 글자를 넣을 때는 `-Text`(KEYEVENTF_UNICODE · IME 우회)를 쓴다.
-  /// IME 창 질의도 타임아웃을 건다 — 대상이 멎었으면 하네스까지 같이 멎지 않게.
-  public static void ImeEnglish(IntPtr hwnd, bool skipHkl) {
-    if (!skipHkl) {
-      IntPtr en = LoadKeyboardLayout("00000409", 1 /*KLF_ACTIVATE*/);
-      if (en != IntPtr.Zero) PostMessage(hwnd, WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, en);
-    }
+  /// pytmux-665: 이 Post 가 pytmux-gui 를 영구 «응답 없음»으로 만들던 때가 있었다(GUI 에는
+  /// ① 을 건너뛰었다). 원인은 wgpu-hal WGL 스레드의 안 퍼내는 숨은 창이었고 CL 89289 가
+  /// Windows 기본 백엔드에서 GL 을 빼 고쳤다 — 이제 GUI 에도 그대로 보낸다.
+  /// IME 창 질의는 타임아웃을 건다 — 대상이 멎었으면 하네스까지 같이 멎지 않게.
+  public static void ImeEnglish(IntPtr hwnd) {
+    IntPtr en = LoadKeyboardLayout("00000409", 1 /*KLF_ACTIVATE*/);
+    if (en != IntPtr.Zero) PostMessage(hwnd, WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, en);
     IntPtr ime = ImmGetDefaultIMEWnd(hwnd);
     if (ime == IntPtr.Zero) return;
     UIntPtr mode;
@@ -179,13 +177,7 @@ if ([WinSend]::GetForegroundWindow() -ne $hwnd) {
 }
 
 if ($ImeEnglish) {
-  # pytmux-665: GUI 창에는 HKL 전환 요청을 안 보낸다(GUI 가 멎는다).
-  [uint32]$ownerPid = 0
-  [void][WinSend]::GetWindowThreadProcessId($hwnd, [ref]$ownerPid)
-  $owner = Get-Process -Id $ownerPid -ErrorAction SilentlyContinue
-  $isGui = ($null -ne $owner) -and ($owner.ProcessName -eq 'pytmux-gui')
-  if ($isGui) { Write-Warning "pytmux-gui 에는 HKL 전환을 건너뛴다(pytmux-665). 글자는 -Text 로 넣는다." }
-  [WinSend]::ImeEnglish($hwnd, $isGui)
+  [WinSend]::ImeEnglish($hwnd)
   Start-Sleep -Milliseconds 150   # 입력기 전환이 앉을 틈
 }
 
