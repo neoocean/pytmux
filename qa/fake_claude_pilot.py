@@ -60,11 +60,51 @@ def _key_names(text: str) -> list[str]:
     return [names.get(ch, ch) for ch in text]
 
 
+#: 사람의 단말이 그 키로 보내는 바이트 — 정본 Pilot 이 **다른 글자**를 싣는 키만 적는다.
+#: ⚠ Textual Pilot 의 `press("backspace")` 는 `events.Key("backspace", "\x08")` 을 싣는다(유니코드 이름
+#: BACKSPACE = U+0008). 사람의 Backspace 는 Windows Terminal(VT 입력)·xterm·대부분 단말에서 DEL(0x7f)이고
+#: Textual 의 해독기는 그것을 `Key("backspace", "\x7f")` 로 낸다 — 0x08 은 Ctrl+H 이자 레거시 단말의
+#: Ctrl+Backspace 다. 정본은 그 둘을 글자 칸으로 가른다(`clientutil.key_to_bytes` → 0x08 · `editkeys.chord_of`
+#: → `ctrl+h` → Alt+Backspace 번역). 그래서 Pilot 의 Backspace 는 Claude 패널에서 **앞 낱말을 지운다**.
+#: 직접 편집이 연산을 거절해 fallback 바이트를 자식에 쓰는 길에서 QA 가 사람과 다른 키를 보내 왔다
+#: (pytmux-952~956 의 «`world`» 꼴이 그 흔적이다 — 사람이었으면 한 글자만 지워졌다).
+HUMAN_KEY_BYTES = {"backspace": "\x7f"}
+
+
+def human_key_events(key: str) -> list:
+    """사람의 단말이 `key` 로 보내는 바이트를 **Textual 의 진짜 해독기**에 흘린 키 이벤트들.
+    `HUMAN_KEY_BYTES` 에 없는 키는 빈 목록(= 정본 Pilot 그대로 친다)."""
+    seq = HUMAN_KEY_BYTES.get(key)
+    if seq is None:
+        return []
+    from textual import events
+    from textual._xterm_parser import XTermParser
+    return [ev for ev in XTermParser().feed(seq) if isinstance(ev, events.Key)]
+
+
 class Pilot:
     def __init__(self, app, pilot, state: str):
         self.app = app
         self.pilot = pilot
         self.state = state
+        #: `press_human` 이 실제로 실어 보낸 Backspace 이벤트의 글자들 — 리포트 `backspace_chars` 로 간다.
+        self.backspace_chars: list = []
+
+    async def press_human(self, *keys: str) -> None:
+        """사람이 치는 바이트 그대로 — `HUMAN_KEY_BYTES` 에 있는 키는 해독기가 낸 이벤트를 정본 Pilot 과
+        같은 자리(드라이버 메시지)로 넣고, 나머지는 `pilot.press` 로 친다."""
+        for key in keys:
+            evs = human_key_events(key)
+            if not evs:
+                await self.pilot.press(key)
+                continue
+            driver = self.app._driver
+            for ev in evs:
+                if ev.key == "backspace":
+                    self.backspace_chars.append(ev.character)
+                ev.set_sender(self.app)
+                driver.send_message(ev)
+            await self.pilot.pause()
 
     async def until(self, cond, timeout=WAIT) -> bool:
         end = time.monotonic() + timeout
@@ -240,21 +280,30 @@ async def run_edit_case(app, pilot, state: str, case) -> dict:
     rec["truth_typed"] = await p.settle()
     await p.until(lambda: p.scraped() == case.typed, timeout=5.0)
     # 고르기 — Shift+← 한 번마다 서버 엔진이 → 자식 커서를 옮기고 `psel` 을 방송한다.
+    # 선택 없는 사례(`select == 0`)는 고르지 않는다 — 키가 편집 연산을 안 타고 평소 길로 자식에 간다.
     want_cur = len(case.typed) - case.select
     for _ in range(case.select):
         await p.pilot.press("shift+left")
-    rec["selected"] = await p.until(
-        lambda: p.truth().get("cursor") == want_cur and promptsel.pane_selecting(app, p.active))
-    rec["truth_selected"] = await p.settle()
-    if not rec["selected"]:
-        rec["error"] = "선택이 안 섰다(Shift+←)"
-        rec["screen"] = p.screen()
-        return rec
+    if case.select:
+        rec["selected"] = await p.until(
+            lambda: p.truth().get("cursor") == want_cur and promptsel.pane_selecting(app, p.active))
+        rec["truth_selected"] = await p.settle()
+        if not rec["selected"]:
+            rec["error"] = "선택이 안 섰다(Shift+←)"
+            rec["screen"] = p.screen()
+            return rec
+    else:
+        # 평소 길의 번역(`editkeys` — Ctrl+H → Alt+Backspace)은 클라가 프롬프트 입력 상태를 봐야 선다.
+        await p.until(lambda: p.client_cursor() == (p.truth().get("cursor_cell") or [])[::-1],
+                      timeout=5.0)
     app._pedit_last = None
-    await p.pilot.press(*_key_names("".join(case.keys)) if all(len(k) == 1 for k in case.keys)
+    # ★ 사람의 바이트로 친다(`HUMAN_KEY_BYTES` — Backspace 는 DEL). 정본 Pilot 의 Backspace 는 Ctrl+H 다.
+    await p.press_human(*_key_names("".join(case.keys)) if all(len(k) == 1 for k in case.keys)
                         else case.keys)
-    rec["replied"] = await p.until(lambda: getattr(app, "_pedit_last", None) is not None)
+    if case.select:
+        rec["replied"] = await p.until(lambda: getattr(app, "_pedit_last", None) is not None)
     rec["reply"] = getattr(app, "_pedit_last", None)
+    rec["backspace_chars"] = list(p.backspace_chars)
     await p.until(lambda: p.truth().get("buffer") == case.expected, timeout=5.0)
     rec["truth_after"] = await p.settle()
     rec["screen_after"] = p.screen()

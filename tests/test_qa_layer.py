@@ -1961,7 +1961,9 @@ def _edit_report(mangle=None):
     recs = []
     for c in _t4e().CASES:
         branch = ["bulk"] + ([c.branch] if c.branch != "bulk" else [])
-        rec = {"name": c.name, "ready": True, "reply": {"result": "ok", "branch": branch},
+        rec = {"name": c.name, "ready": True,
+               "reply": {"result": "ok", "branch": branch} if c.select else None,
+               "backspace_chars": ["\x7f"] * c.keys.count("backspace"),
                "truth_after": {"buffer": c.expected, "cursor": len(c.expected),
                                "bs_faulted": 1 if c.fault else 0, "bs_seen": 5, "log": []}}
         if mangle:
@@ -2053,3 +2055,83 @@ def test_t4_edit_run_wires_the_edit_mode_and_every_step():
     names = [c.name for c in _t4e().CASES]
     assert {"delete", "delete-few", "delete-many", "replace", "replace-many"} <= set(names)
     assert {c.fault.split(":")[0] for c in _t4e().CASES if c.fault} == {"few", "many"}
+
+
+# ── T4 직접 편집 — 운전수의 Backspace 는 사람 단말의 바이트다(pytmux-952~956 뒤 QA 의문) ──────────
+def test_t4_edit_pilot_backspace_is_the_human_byte_not_pilot_ctrl_h():
+    """사람의 Backspace = DEL(0x7f) → Textual 해독기 `Key("backspace", "\x7f")` → 정본이 DEL 을 보낸다.
+    정본 Pilot 의 `press("backspace")` = `Key("backspace", "\x08")` → 정본은 그것을 Ctrl+H 로 읽는다(0x08 ·
+    Claude 패널에서는 Alt+Backspace 번역). 운전수가 앞의 것을 싣는지 — 뒤의 것이면 QA 가 사람과 다른 길을 잰다."""
+    from textual import events
+    from qa import fake_claude_pilot as pilot
+    from pytmuxlib.clientutil import key_to_bytes
+    from pytmuxlib.claude.editkeys import chord_of
+    evs = pilot.human_key_events("backspace")
+    assert [(e.key, e.character) for e in evs] == [("backspace", "\x7f")], evs
+    assert key_to_bytes(evs[0]) == b"\x7f" and chord_of(evs[0].key, evs[0].character) == "backspace"
+    assert pilot.HUMAN_KEY_BYTES["backspace"] == _t4e().HUMAN_BACKSPACE
+    # 대조군 — 정본 Pilot 이 싣는 이벤트(이 차이가 사각지대였다는 근거).
+    pilot_ev = events.Key("backspace", "\x08")
+    assert key_to_bytes(pilot_ev) == b"\x08" and chord_of("backspace", "\x08") == "ctrl+h"
+    assert pilot.human_key_events("a") == [], "표에 없는 키는 정본 Pilot 그대로 친다"
+
+
+def test_t4_edit_press_human_routes_backspace_through_the_driver():
+    """`press_human` — Backspace 는 해독기가 낸 이벤트를 드라이버로 넣고(글자 기록), 나머지는 `pilot.press`."""
+    from qa import fake_claude_pilot as pilot
+
+    sent, pressed = [], []
+
+    class Drv:
+        def send_message(self, ev):
+            sent.append((ev.key, ev.character))
+
+    class App:
+        _driver = Drv()
+
+    class Pil:
+        async def press(self, *keys):
+            pressed.extend(keys)
+
+        async def pause(self, delay=None):
+            pass
+
+    p = pilot.Pilot(App(), Pil(), "state")
+    coro = p.press_human("a", "backspace", "space")
+    try:                                    # 러너가 이미 이벤트 루프 안이다 — 가짜는 안 멈추니 손으로 한 바퀴 돌린다
+        coro.send(None)
+        raise AssertionError("press_human 이 가짜 위에서 멈췄다")
+    except StopIteration:
+        pass
+    assert sent == [("backspace", "\x7f")] and pressed == ["a", "space"], (sent, pressed)
+    assert p.backspace_chars == ["\x7f"]
+
+
+def test_t4_edit_plain_backspace_case_measures_one_char():
+    """선택 없는 Backspace 대조군 — 사람의 DEL 은 한 글자를 지운다. 버퍼가 앞 낱말까지 날아갔으면 평소 키 길의
+    결함(`fake/keys_reach_child`)이고 pedit 오라클은 조용하다."""
+    plain = [c for c in _t4e().CASES if not c.select and "backspace" in c.keys]
+    assert len(plain) == 1 and plain[0].expected == plain[0].typed[:-1], plain
+    assert plain[0].oracle == "fake/keys_reach_child"
+
+    def mangle(c, rec):
+        if c is plain[0]:
+            rec["truth_after"]["buffer"] = "hello "
+    ctx = _judge_t4e(_edit_report(mangle))
+    assert [(o, k) for o, _s, k, _a in ctx.findings] == [("fake/keys_reach_child", plain[0].name)], \
+        ctx.findings
+
+
+def test_t4_edit_non_human_backspace_is_a_pilot_defect():
+    """운전수가 정본 Pilot 의 Backspace(글자 0x08)를 쳤거나 `press_human` 을 안 거쳤으면(기록 없음) — `fake/pilot`
+    하나 + 선택 없는 사례는 미검증. 그때 그 사례의 버퍼 어긋남(`hello `)을 평소 키 길 결함으로 세지 않는다."""
+    for chars in (["\x08"], []):
+        def mangle(c, rec, chars=chars):
+            if "backspace" in c.keys:
+                rec["backspace_chars"] = list(chars)
+            if not c.select:
+                rec["truth_after"]["buffer"] = "hello "
+        ctx = _judge_t4e(_edit_report(mangle))
+        assert [(o, k) for o, _s, k, _a in ctx.findings] == [("fake/pilot", "backspace-not-human")], \
+            (chars, ctx.findings)
+        assert [n for n, _r in ctx.skips] == ["edit-plain-backspace"], ctx.skips
