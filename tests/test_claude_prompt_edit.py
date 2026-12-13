@@ -1044,6 +1044,44 @@ def test_950_mutations_bite():
     assert got["done"][0] != ("bulk",) and "x next" in got["text"], (got["done"], got["text"][-24:])
 
 
+# ── pytmux-951 — 지우기(bs) 도중 게이트 밖 쓰기가 커서를 R 너머로 옮기면 Backspace 를 더 보내지 않는다 ──────
+# 실측(FS 2/2 · control `send-keys C-e Z`): 엔진이 `rem = 커서 − L` 로 남은 수를 세어 글 끝을 지웠다
+# (`the quick brfox jumps over thQQ …` — 사용자 글 10여 자 손실).
+T951 = "the quick brown fox jumps over the lazy dog"
+
+
+def _bs_hijacked():
+    """`brown ` 을 Shift+→ 로 골라(커서 = R) `Q` 대체 — 첫 Backspace 묶음이 닿은 직후 밖에서 `C-e Z`."""
+    fp = FakePrompt(T951, 10)
+    real, hit = fp.feed, [False]
+
+    def feed(data):
+        real(data)
+        if not hit[0] and BS in data:
+            hit[0] = True
+            real(b"\x05Z")                                 # 게이트 밖 쓰기 — 커서를 글 끝으로
+    st = _select(fp, ["right"] * 6)
+    fp.feed = feed
+    return fp, _edit(fp, [], "replace", text="Q", typed=b"Q", sel=st)
+
+
+def test_951_bs_stops_when_cursor_jumps_past_R():
+    fp, got = _bs_hijacked()
+    after = got["bytes"].split(b"\x05Z", 1)[-1]
+    assert BS not in after, f"커서가 R 너머로 간 뒤에도 Backspace 를 보냈다: {after!r}"
+    assert got["text"].endswith("lazy dogZ"), got["text"]           # 글 끝은 그대로
+    assert got["done"][0][-1] == "draft" and got["done"][1], got["done"]
+    assert got["dropped"] and not got["released"] and got["draft"] == ["the quick Qfox jumps over the lazy dog"]
+
+
+def test_951_mutation_without_the_guard_eats_the_tail():
+    """변이 — 가드를 빼면(종전 `rem = 커서 − L`) 실측 그대로 글 끝을 지운다."""
+    from harness import patched
+    with patched(pe, _jumped_past_r=lambda ed, im: False):
+        _fp, got = _bs_hijacked()
+    assert not got["text"].endswith("lazy dogZ"), got["text"]
+
+
 def test_942_call_sites():
     import inspect
     from pytmuxlib import clientcmd

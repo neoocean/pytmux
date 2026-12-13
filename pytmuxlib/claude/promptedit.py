@@ -506,6 +506,12 @@ def _passed_l(ed: Ed, im, view) -> bool:
     return not same_text(head, ed.before[:ed.lo_off]) and len(im.clusters) >= ed.lo
 
 
+def _jumped_past_r(ed: Ed, im) -> bool:
+    """지우기 도중 커서가 R 을 넘어 섰나 — Backspace 는 커서를 R 에서 왼쪽으로만 옮기므로 그 너머는 누가
+    커서를 옮긴 것이다(pytmux-951). 숨은 공백 위 R(pytmux-948)은 `same_spot` 으로 R 과 같은 자리로 본다."""
+    return im.cursor is not None and im.cursor > ed.hi and not same_spot(im, im.cursor, ed.hi)
+
+
 def on_screen(ed: Ed, view, now: float):
     if not ed.busy:
         return ed, []
@@ -544,6 +550,10 @@ def on_screen(ed: Ed, view, now: float):
     if ed.phase == "bs":
         if _at_l(ed, im, view) or _passed_l(ed, im, view):
             return verify(ed, im, now)                       # ★ 양끝 셀 검증 — L 에 닿았다 · 지나쳤다
+        if _jumped_past_r(ed, im):
+            # 게이트 밖 쓰기(control send-keys · 다른 도구 · Claude 자신)가 커서를 R 너머로 옮겼다(pytmux-951).
+            # 거기서 Backspace 를 더 보내면 L 이 아닌 곳의 글을 지운다 — 프롬프트를 덮지 않고 초안으로.
+            return _draft(ed)
         rem = (im.cursor or 0) - ed.lo
         if rem <= 0 or ed.sent >= 2 * (ed.hi - ed.lo) + SMALL_MAX:
             return _recover(ed, im, now)
