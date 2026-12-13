@@ -27,7 +27,7 @@ from rich.text import Text
 
 from . import clientfeatures, clientnotices, i18n
 from .clientutil import (COMMAND_FREETEXT, COMMAND_NOARG, COMMAND_OPTIONS,
-                         COMMANDS, ESC_MODE_KEYS, MENU_GROUP_LABELS, MENU_GROUPS,
+                         CLAUDE_PROMPT_KEYS, COMMANDS, ESC_MODE_KEYS, MENU_GROUP_LABELS, MENU_GROUPS,
                          MENU_ITEMS, MENU_TOGGLES, MENU_TOPLEVEL,
                          PANE_SCOPED_CMDS, PREFIX_KEYS, REMOTE_PINK,
                          REMOTE_PINK_DIM, SET_OPTION_CHOICES,
@@ -615,6 +615,10 @@ class SettingsScreen(ModalScreen):
               .replace("shift+", "Shift-").replace("alt+", "Alt-"))
         sub(i18n.t("klist.sub_prefix", p=pk))
         for kid, k, _ko, _en in PREFIX_KEYS:
+            keyrow(i18n.t(f"kkey.{kid}", default=k), kid=kid)
+        # Claude 프롬프트 입력박스 직접 선택·편집(pytmux-862) — 모드 키가 아니라 normal 모드 키다.
+        sub(i18n.t("klist.sub_claude"))
+        for kid, k, _ko, _en in CLAUDE_PROMPT_KEYS:
             keyrow(i18n.t(f"kkey.{kid}", default=k), kid=kid)
         sub(i18n.t("klist.sub_user"))
         if self._user_bindings:

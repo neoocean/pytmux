@@ -1726,21 +1726,46 @@ PREFIX_KEYS = [
     ("p_eq", "=", "버퍼 선택", "Choose buffer"),
     ("p_enter", "Enter", "메뉴", "Menu"),
 ]
+# Claude 프롬프트 입력박스 직접 선택·편집(pytmux-853·855·859 · 안내 = pytmux-862). 모드가 아니라 normal
+# 모드에서 Claude 패널이 프롬프트 입력 상태일 때의 키다 — 키 이름 정본 = 스펙 `claude_prompt_sel.json`.
+# 키 표기에 낱말이 든 줄(c_type·c_mouse)은 `kkey.<id>` 로 번역한다. GUI 는 같은 글을
+# `keymap::CLAUDE_PROMPT_KEYS` 로 싣는다(재는 자 = `screen_content_conformance` 의 Claude 절 시험).
+CLAUDE_PROMPT_KEYS = [
+    ("c_sel", "Shift+← →", "한 글자씩 고르기", "Select one character at a time"),
+    ("c_word", "Ctrl+Shift+← →", "낱말 단위로 고르기", "Select word by word"),
+    ("c_line", "Shift+Home / End", "줄 처음·끝까지 고르기", "Select to line start / end"),
+    ("c_updown", "Shift+↑ ↓", "윗줄·아랫줄 같은 자리까지 고르기",
+     "Select to the same spot on the line above / below"),
+    ("c_ends", "Ctrl+Shift+Home / End", "글 처음·끝까지 고르기", "Select to prompt start / end"),
+    ("c_all", "Ctrl+A", "전체 선택(set claude-edit-ctrl-a)", "Select all (set claude-edit-ctrl-a)"),
+    ("c_copy", "Ctrl+C", "고른 글 복사(선택이 없으면 종전대로 패널로)",
+     "Copy the selection (no selection: sent to the pane as before)"),
+    ("c_cut", "Ctrl+X", "고른 글 잘라내기", "Cut the selection"),
+    ("c_del", "Backspace / Delete", "고른 글 지우기", "Delete the selection"),
+    ("c_type", "글자 입력", "고른 글을 친 글로 바꾸기", "Replace the selection with what you type"),
+    ("c_undo", "Ctrl+Z", "바로 앞 직접 편집 되돌리기", "Undo the last direct edit"),
+    ("c_mouse", "클릭 · 드래그 · 두 번 클릭", "커서 옮기기 · 고르기 · 낱말 고르기(입력박스 안)",
+     "Move the cursor · select · select a word (inside the input box)"),
+]
 
 i18n.register({
-    "ko": dict([(f"klist.{i}", ko) for i, _k, ko, _en in ESC_MODE_KEYS + PREFIX_KEYS]
+    "ko": dict([(f"klist.{i}", ko) for i, _k, ko, _en in ESC_MODE_KEYS + PREFIX_KEYS + CLAUDE_PROMPT_KEYS]
                + [("kkey.e_up", "↑ (최상단에서)"), ("kkey.e_tb", "탭바 포커스 후"),
-                  ("kkey.e_down", "↓ (최하단에서)")]
+                  ("kkey.e_down", "↓ (최하단에서)"),
+                  ("kkey.c_type", "글자 입력"), ("kkey.c_mouse", "클릭 · 드래그 · 두 번 클릭")]
                + [("klist.sub_esc", "ESC 모드 (ESC 한 번 후)"),
                   ("klist.sub_prefix", "prefix 후 ({p})"),
+                  ("klist.sub_claude", "Claude 프롬프트 입력박스 (직접 선택·편집)"),
                   ("klist.sub_user", "사용자 바인딩 (config)"),
                   ("klist.sub_user_root", "사용자 바인딩 (prefix 없이, bind -n)"),
                   ("klist.none", "(없음)"), ("setcat.키", "키")]),
-    "en": dict([(f"klist.{i}", en) for i, _k, _ko, en in ESC_MODE_KEYS + PREFIX_KEYS]
+    "en": dict([(f"klist.{i}", en) for i, _k, _ko, en in ESC_MODE_KEYS + PREFIX_KEYS + CLAUDE_PROMPT_KEYS]
                + [("kkey.e_up", "↑ (at top)"), ("kkey.e_tb", "After tab-bar focus"),
-                  ("kkey.e_down", "↓ (at bottom)")]
+                  ("kkey.e_down", "↓ (at bottom)"),
+                  ("kkey.c_type", "Typing"), ("kkey.c_mouse", "Click · drag · double-click")]
                + [("klist.sub_esc", "ESC mode (after one ESC)"),
                   ("klist.sub_prefix", "After prefix ({p})"),
+                  ("klist.sub_claude", "Claude prompt input box (direct select & edit)"),
                   ("klist.sub_user", "User bindings (config)"),
                   ("klist.sub_user_root", "User bindings (no prefix, bind -n)"),
                   ("klist.none", "(none)"), ("setcat.키", "Keys")]),

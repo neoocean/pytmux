@@ -196,6 +196,8 @@ def canon_rows(scratch):
     for sub in subs:
         if sub == i18n.t("klist.sub_esc"):
             named.append("esc")
+        elif sub == i18n.t("klist.sub_claude"):
+            named.append("claude")        # Claude 입력박스 직접 선택·편집(pytmux-862)
         elif sub == i18n.t("klist.sub_user"):
             named.append("user")
         elif sub == i18n.t("klist.sub_user_root"):

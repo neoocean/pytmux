@@ -237,6 +237,31 @@ pub static EN: &[(&str, &str)] = &[
     ),
     ("범위에서는 전체 복사만 됩니다", "Only whole-block copying is available for a block range"),
     ("고르기 끝", "Done selecting"),
+    // Claude 프롬프트 입력박스 직접 선택·편집(pytmux-862) — 정본 `klist.c_*`·`kkey.c_*`·`klist.sub_claude` 의 en.
+    (
+        "── Claude 프롬프트 입력박스 (직접 선택·편집) ──",
+        "── Claude prompt input box (direct select & edit) ──",
+    ),
+    ("한 글자씩 고르기", "Select one character at a time"),
+    ("낱말 단위로 고르기", "Select word by word"),
+    ("줄 처음·끝까지 고르기", "Select to line start / end"),
+    ("윗줄·아랫줄 같은 자리까지 고르기", "Select to the same spot on the line above / below"),
+    ("글 처음·끝까지 고르기", "Select to prompt start / end"),
+    ("전체 선택(set claude-edit-ctrl-a)", "Select all (set claude-edit-ctrl-a)"),
+    (
+        "고른 글 복사(선택이 없으면 종전대로 패널로)",
+        "Copy the selection (no selection: sent to the pane as before)",
+    ),
+    ("고른 글 잘라내기", "Cut the selection"),
+    ("고른 글 지우기", "Delete the selection"),
+    ("글자 입력", "Typing"),
+    ("고른 글을 친 글로 바꾸기", "Replace the selection with what you type"),
+    ("바로 앞 직접 편집 되돌리기", "Undo the last direct edit"),
+    ("클릭 · 드래그 · 두 번 클릭", "Click · drag · double-click"),
+    (
+        "커서 옮기기 · 고르기 · 낱말 고르기(입력박스 안)",
+        "Move the cursor · select · select a word (inside the input box)",
+    ),
     ("── 마우스 ──", "── mouse ──"),
     // MOUSE_GESTURES — 정본 `keys.g_*` 여섯의 ko/en 을 첫 ` — ` 에서 가른 것 그대로(pytmux-652).
     ("휠", "Wheel"),

@@ -1953,6 +1953,13 @@ pub fn key_help_lines(binds: &[crate::config::Bind]) -> Vec<(String, String)> {
     out.push(("p".to_owned(), t("프롬프트만 복사").to_owned()));
     out.push(("r".to_owned(), t("응답만 복사").to_owned()));
     out.push(("q · Esc · Enter".to_owned(), t("고르기 끝").to_owned()));
+    // ★ Claude 프롬프트 입력박스 직접 선택·편집(pytmux-862) — 정본 «키» 탭의 `klist.sub_claude` 절과 같은
+    //   줄이다(글 = 정본 `clientutil.CLAUDE_PROMPT_KEYS`). 모드 키가 아니라 normal 모드 키라 표(`BINDINGS`)에
+    //   없고, 그래서 여기 안 적으면 화면 어디에도 안 나온다.
+    out.push((t("── Claude 프롬프트 입력박스 (직접 선택·편집) ──").to_owned(), String::new()));
+    for (key, what) in CLAUDE_PROMPT_KEYS {
+        out.push((t(key).to_owned(), t(what).to_owned()));
+    }
     // ── 마우스 제스처 ─────────────────────────────────────────────────────────
     //
     // ★ 정본 `list-keys`(= `mouse-help`)의 절이다. 저쪽 주석이 이 절을 만든 이유를 적어
@@ -1985,6 +1992,7 @@ pub enum KeySection {
     Esc,
     Scroll,
     Block,
+    Claude,
     Mouse,
     User,
 }
@@ -1997,17 +2005,19 @@ impl KeySection {
             KeySection::Esc => "esc",
             KeySection::Scroll => "scroll",
             KeySection::Block => "block",
+            KeySection::Claude => "claude",
             KeySection::Mouse => "mouse",
             KeySection::User => "user",
         }
     }
 }
 
-const HELP_ORDER: [KeySection; 6] = [
+const HELP_ORDER: [KeySection; 7] = [
     KeySection::Prefix,
     KeySection::Esc,
     KeySection::Scroll,
     KeySection::Block,
+    KeySection::Claude,
     KeySection::Mouse,
     KeySection::User,
 ];
@@ -2046,15 +2056,36 @@ fn compose_sections(binds: &[crate::config::Bind], order: &[KeySection]) -> Vec<
 /// GUI 가 더 싣는 키 표(prefix · esc · 스크롤 · 블록)는 그 **뒤**다(더하기만 · pytmux-656).
 pub fn list_keys_lines(binds: &[crate::config::Bind]) -> Vec<(String, String)> {
     use KeySection::*;
-    compose_sections(binds, &[Mouse, User, Prefix, Esc, Scroll, Block])
+    compose_sections(binds, &[Mouse, User, Prefix, Esc, Scroll, Block, Claude])
 }
 
 /// 설정 판 «키» 탭의 줄 — 정본 `SettingsScreen._build_keys_category` 와 **같은 차례**: ESC 모드 → prefix →
-/// 사용자 바인딩. GUI 가 더 싣는 절(스크롤 · 블록 · 마우스)은 그 **뒤**다(pytmux-656).
+/// Claude 입력박스(pytmux-862) → 사용자 바인딩. GUI 가 더 싣는 절(스크롤 · 블록 · 마우스)은 그 **뒤**다(pytmux-656).
 pub fn settings_key_lines(binds: &[crate::config::Bind]) -> Vec<(String, String)> {
     use KeySection::*;
-    compose_sections(binds, &[Esc, Prefix, User, Scroll, Block, Mouse])
+    compose_sections(binds, &[Esc, Prefix, Claude, User, Scroll, Block, Mouse])
 }
+
+/// Claude 프롬프트 입력박스 직접 선택·편집 키(pytmux-862) — `(키 표기, 하는 일)` 한국어 원문.
+///
+/// ★ **정본 `clientutil.CLAUDE_PROMPT_KEYS` 와 글자까지 같다**(키 표기에 낱말이 든 줄은 정본 `kkey.<id>`).
+///   재는 자 = `proto/tests/screen_content_conformance.rs` 의
+///   `the_claude_prompt_key_rows_match_the_canon` — 정본 카탈로그(`canon_phrases`)의 `klist.c_*`·`kkey.c_*` 와
+///   ko/en 둘 다 맞댄다. 차례도 정본 표 차례다.
+pub static CLAUDE_PROMPT_KEYS: &[(&str, &str)] = &[
+    ("Shift+← →", "한 글자씩 고르기"),
+    ("Ctrl+Shift+← →", "낱말 단위로 고르기"),
+    ("Shift+Home / End", "줄 처음·끝까지 고르기"),
+    ("Shift+↑ ↓", "윗줄·아랫줄 같은 자리까지 고르기"),
+    ("Ctrl+Shift+Home / End", "글 처음·끝까지 고르기"),
+    ("Ctrl+A", "전체 선택(set claude-edit-ctrl-a)"),
+    ("Ctrl+C", "고른 글 복사(선택이 없으면 종전대로 패널로)"),
+    ("Ctrl+X", "고른 글 잘라내기"),
+    ("Backspace / Delete", "고른 글 지우기"),
+    ("글자 입력", "고른 글을 친 글로 바꾸기"),
+    ("Ctrl+Z", "바로 앞 직접 편집 되돌리기"),
+    ("클릭 · 드래그 · 두 번 클릭", "커서 옮기기 · 고르기 · 낱말 고르기(입력박스 안)"),
+];
 
 /// 마우스 제스처 한 줄들 — 정본 `i18n` 의 `keys.g_*` 와 **같은 여섯**이다(우클릭 줄은
 /// pytmux-689 에서 지웠다 — 우클릭이 더는 메뉴를 안 연다).

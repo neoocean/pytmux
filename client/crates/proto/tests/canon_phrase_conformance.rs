@@ -86,6 +86,56 @@ fn the_confirm_questions_are_the_canon_dialogs_in_both_locales() {
     assert!(wrong.is_empty(), "확인 물음이 정본 글과 다르다:\n  {}", wrong.join("\n  "));
 }
 
+/// Claude 입력박스 직접 선택·편집 키 절(pytmux-862) — GUI 줄(`keymap::CLAUDE_PROMPT_KEYS` 를 `t()` 로 옮긴 것)이
+/// 정본 «키» 탭 줄(`clientutil.CLAUDE_PROMPT_KEYS` · 키 표기는 `kkey.<id>` 가 있으면 그것)과 **차례·글까지** 같다.
+/// 정본 표의 id 는 이 시험이 쥔다 — 정본에 줄이 늘면 `klist.c_<id>` 가 카탈로그에 있는데 여기 없어서 운다.
+#[test]
+fn the_claude_prompt_key_rows_are_the_canon_rows_in_both_locales() {
+    const IDS: [&str; 12] = [
+        "c_sel", "c_word", "c_line", "c_updown", "c_ends", "c_all", "c_copy", "c_cut", "c_del", "c_type",
+        "c_undo", "c_mouse",
+    ];
+    let fx = fixture();
+    let in_canon: BTreeSet<&str> = fx["ko"]
+        .as_object()
+        .expect("ko 카탈로그")
+        .keys()
+        .filter_map(|k| k.strip_prefix("klist.c_"))
+        .collect();
+    let ours_ids: BTreeSet<&str> = IDS.iter().map(|i| &i[2..]).collect();
+    assert_eq!(in_canon, ours_ids, "정본 `klist.c_*` 줄과 이 시험의 id 가 다르다 — GUI 표도 맞출 것");
+    assert_eq!(base::keymap::CLAUDE_PROMPT_KEYS.len(), IDS.len(), "GUI 표의 줄 수가 정본과 다르다");
+    let mut wrong = Vec::new();
+    for loc in ["ko", "en"] {
+        let ours: Vec<(String, String)> = i18n::with_locale(loc, || {
+            base::keymap::CLAUDE_PROMPT_KEYS.iter().map(|(k, w)| (i18n::t(k).to_owned(), i18n::t(w).to_owned())).collect()
+        });
+        for (id, (key, what)) in IDS.iter().zip(&ours) {
+            let want_what = canon(&fx, loc, &format!("klist.{id}"));
+            let want_key = fx[loc][format!("kkey.{id}")].as_str().unwrap_or(key.as_str());
+            if what != want_what || key != want_key {
+                wrong.push(format!("[{loc}] {id}: 정본 ({want_key:?}, {want_what:?}) · 우리 ({key:?}, {what:?})"));
+            }
+        }
+        // 절 머리줄도 정본 `klist.sub_claude` 를 품는다.
+        let head = i18n::with_locale(loc, || i18n::t("── Claude 프롬프트 입력박스 (직접 선택·편집) ──").to_owned());
+        let sub = canon(&fx, loc, "klist.sub_claude");
+        if head != format!("── {sub} ──") {
+            wrong.push(format!("[{loc}] 머리줄 {head:?} 이 정본 {sub:?} 와 다르다"));
+        }
+    }
+    assert!(wrong.is_empty(), "Claude 입력박스 키 절이 정본과 다르다:\n  {}", wrong.join("\n  "));
+    // 그 절이 실제로 두 키 판에 실린다(표만 있고 호출이 빠지면 운다).
+    let head = "── Claude 프롬프트 입력박스 (직접 선택·편집) ──";
+    for (what, lines) in [
+        ("설정 «키» 탭", base::keymap::settings_key_lines(&[])),
+        ("list-keys", base::keymap::list_keys_lines(&[])),
+    ] {
+        let at = lines.iter().position(|(k, _)| k == head).unwrap_or_else(|| panic!("{what} 에 Claude 절이 없다"));
+        assert_eq!(lines[at + 1].0, "Shift+← →", "{what}: Claude 절 첫 줄");
+    }
+}
+
 fn crates_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
 }

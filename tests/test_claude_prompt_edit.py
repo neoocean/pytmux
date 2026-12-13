@@ -512,6 +512,30 @@ def test_862_off_notice_says_when_it_comes_back():
         assert f"new Claude session, otherwise after {mins} minutes" in en, en
 
 
+def test_862_keys_tab_lists_the_claude_prompt_keys():
+    """설정 판 «키» 탭에 Claude 입력박스 직접 선택·편집 절이 prefix 와 사용자 바인딩 사이에 선다(pytmux-862) ·
+    그 표가 스펙의 선택·편집 키를 빠짐없이 말한다 · 두 로케일에 글이 있다."""
+    from pytmuxlib import clientscreens as cs, i18n
+    from pytmuxlib.clientutil import CLAUDE_PROMPT_KEYS
+    scr = cs.SettingsScreen.__new__(cs.SettingsScreen)
+    scr._cats, scr._cat_first, scr._flat = [], {}, []
+    scr._prefix_key, scr._user_bindings, scr._root_bindings = "ctrl+b", {}, {}
+    scr._build_keys_category()
+    rows = [d for d, _ in scr._flat]
+    subs = [d["sub"] for d in rows if "sub" in d]
+    assert subs.index(i18n.t("klist.sub_claude")) == subs.index(i18n.t("klist.sub_user")) - 1, subs
+    kids = [d.get("kid") for d in rows if d.get("kid", "") and d["kid"].startswith("c_")]
+    assert kids == [r[0] for r in CLAUDE_PROMPT_KEYS], kids
+    # 스펙 키(Shift 이동 · 편집 · 복사 · 되돌리기)가 표 어딘가에 이름으로 든다.
+    shown = " ".join(r[1] for r in CLAUDE_PROMPT_KEYS).lower().replace(" ", "")
+    for want in ("shift+", "ctrl+shift+", "ctrl+a", "ctrl+c", "ctrl+x", "backspace", "delete", "ctrl+z"):
+        assert want in shown, want
+    for loc in ("ko", "en"):
+        for kid, *_ in CLAUDE_PROMPT_KEYS:
+            assert i18n._CATALOG[loc].get(f"klist.{kid}"), (loc, kid)
+        assert i18n._CATALOG[loc].get("klist.sub_claude"), loc
+
+
 # ── ② 변이 ─────────────────────────────────────────────────────────────────
 def test_mutation_without_verify_the_golden_fails():
     """`verify` 를 «셀에 닿았으니 됐다» 로 바꾸면 결함 주입 줄이 운다 — 이 시험이 공허하지 않다는 증거."""

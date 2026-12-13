@@ -864,6 +864,7 @@
       "settings_key_sections": [
         "esc",
         "prefix",
+        "claude",
         "user"
       ],
       "info_tab_names": [
@@ -1136,6 +1137,7 @@
       "settings_key_sections": [
         "esc",
         "prefix",
+        "claude",
         "user"
       ],
       "info_tab_names": [
