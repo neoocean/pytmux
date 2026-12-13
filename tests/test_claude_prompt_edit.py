@@ -685,6 +685,9 @@ async def test_server_draft_and_self_disable_after_two_failures():
         await write_msg(wa, _cmd("prompt_sel", motion="left", pane=p.id, fallback=_b64(b"\x1b[1;2D")))
         assert await wait_for(lambda: len(p.pty.written) > n)
         assert p.pty.written[-1] == b"\x1b[1;2D"
+        # pytmux-959: 끈 순간 `pedit_off` 로 알렸으니 그 뒤 거절된 Shift+← 가 `psel_off` 를 또 말하지 않는다
+        assert not await _frames(ra, sa, lambda s: any(m.get("key") == "ccmsg.psel_off" for m in s),
+                                 timeout=1.0), [m.get("key") for m in sa if m.get("t") == "notice"]
         wa.close()
 
 

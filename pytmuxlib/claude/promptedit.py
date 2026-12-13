@@ -782,6 +782,11 @@ def _apply(server, sess, p, acts, now) -> None:
                 p._psel_off = True
                 p._psel_off_at = (getattr(p, "_claude_session_id", None), now)   # 결함 F — 다시 켤 기준
                 out.append(("notice", "off"))
+                # 끈 것은 지금 알렸다 — 뒤이은 Shift+← 거절이 같은 말(`psel_off`)을 또 하지 않게(pytmux-959)
+                noticed = getattr(p, "_psel_noticed", None)
+                if not isinstance(noticed, set):
+                    noticed = p._psel_noticed = set()
+                noticed.add("off")
             ed_op = getattr(p, "_pedit_op", "")
             if ed_op == "undo":
                 changed |= _set_undo(p, None)
