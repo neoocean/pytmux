@@ -97,8 +97,8 @@ RETRY_MAX = 8         # 절대 목적지를 못 맞췄을 때 다시 보내는 �
 
 
 def select_value(value) -> str:
-    """`claude-edit-select` 정규화(기본 = 스펙의 `copy` · 사용자 결정 2026-12-12 · pytmux-861 — `on` 은 지우기·바꾸기
-    합성 pytmux-855 까지 켠다). 모르는 값은 **기본(copy)** 이 아니라 `off` — 오타 하나로 키의 뜻이
+    """`claude-edit-select` 정규화(기본 = 스펙의 `on` · 사용자 결정 2026-12-13 · pytmux-861 — `on` 은 지우기·바꾸기
+    합성 pytmux-855 까지 켠다). 모르는 값은 **기본(on)** 이 아니라 `off` — 오타 하나로 키의 뜻이
     바뀌면 안 된다(`claude_edit_undo_value` 와 같은 규칙). bool 꼴(`on`/`off`)은 그대로 낱말이다."""
     v = str(value if value is not None else "").strip().lower()
     return v if v in SELECT_VALUES else "off"

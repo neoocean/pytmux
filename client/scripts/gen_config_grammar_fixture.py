@@ -49,7 +49,7 @@ SAMPLES = {
     "set-clipboard": "off",
     "claude-edit-keys": "off",
     "claude-edit-undo-key": "ctrl+z",
-    "claude-edit-select": "on",       # 기본 copy(pytmux-861) 가 아닌 값
+    "claude-edit-select": "copy",     # 기본 on(pytmux-861) 이 아닌 값
     "claude-edit-ctrl-a": "smart",
     "mouse-drag-threshold": "7",
     "copy-unwrap": "off",

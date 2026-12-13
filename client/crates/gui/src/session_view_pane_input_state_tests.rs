@@ -114,8 +114,8 @@ fn b64(s: &str) -> Vec<u8> {
     out
 }
 
-/// 답지가 잰 설정(`settings`)을 세운 하네스 — 정본 생성기는 `claude-edit-select` 를 기본(copy · pytmux-861)이
-/// 아니라 `on` 으로 박아 잰다. 기본에 기대면 두 쪽이 다른 설정으로 같은 키를 누르게 된다.
+/// 답지가 잰 설정(`settings`)을 세운 하네스 — 정본 생성기는 `claude-edit-select` 를 기본(지금은 on · pytmux-861)에
+/// 기대지 않고 `on` 으로 박아 잰다. 기본에 기대면 두 쪽이 다른 설정으로 같은 키를 누르게 된다.
 fn harness_for(sheet: &Value) -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
     let (mut view, tx, sent) = harness();
     view.config.claude_edit_select = sheet["settings"]["select"].as_str().unwrap().to_owned();

@@ -257,7 +257,7 @@ def load_config(path: str | None = None) -> dict:
         set claude-edit-undo-key off|ctrl+z  # Claude 프롬프트의 Ctrl+Z 를 입력 실행 취소
                                   #   (Ctrl+_)로(기본 off — Unix 의 일시정지를 덮는다)
         set claude-edit-select off|copy|on  # Claude 프롬프트에서 Shift+방향키로 고르고
-                                  #   Ctrl+C 로 복사(기본 copy · pytmux-853 · 861). on 은 선택을
+                                  #   Ctrl+C 로 복사(copy) · on(기본 · pytmux-861)은 선택을
                                   #   지우기·바꾸기까지(pytmux-855)
         set claude-edit-ctrl-a line|smart|select-all  # Claude 프롬프트의 Ctrl+A —
                                   #   select-all(기본)=한 번에 프롬프트 전체 선택(줄 처음은 Home) ·

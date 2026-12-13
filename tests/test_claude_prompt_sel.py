@@ -318,9 +318,9 @@ def test_empty_after_submit_clears_without_passing():
 
 # ── 정규화 · 표 ─────────────────────────────────────────────────────────────
 def test_spec_values_and_normalizers():
-    # 사용자 결정 2026-12-12(pytmux-861) — 기본은 copy(on 의 편집 합성이 실 Claude 에서 프롬프트를 망가뜨려
-    # 되돌렸다) · select-all(Ctrl+A 한 번 = 전체 선택 · 줄 처음은 Home · 2026-12-09).
-    assert ps.SELECT_DEFAULT == "copy" and ps.CTRL_A_DEFAULT == "select-all"
+    # 사용자 결정 2026-12-13(pytmux-861) — 기본은 on(12-12 에 copy 로 내렸다가 결함 942~950 수정·재측정 뒤
+    # 다시 올렸다) · select-all(Ctrl+A 한 번 = 전체 선택 · 줄 처음은 Home · 2026-12-09).
+    assert ps.SELECT_DEFAULT == "on" and ps.CTRL_A_DEFAULT == "select-all"
     assert ps.select_value("bogus") == "off" and ps.select_value("ON") == "on"
     assert ps.ctrl_a_value("bogus") == "line"
     assert ps.motion_for("shift+up", "smart", False) == "up"
@@ -589,8 +589,8 @@ async def test_on_key_routes_selection_keys_to_the_engine():
 
     async def body(app, pilot, srv):
         assert app.server_knows(ps.CAP), "새 서버는 prompt_edit 을 광고한다"
-        # 기본값 — copy(pytmux-861 · 사용자 결정 2026-12-12). 기본을 on 으로 되돌리면 이 줄이 운다.
-        assert app.claude_edit_select == "copy" and app.claude_edit_ctrl_a == "select-all", "기본값"
+        # 기본값 — on(pytmux-861 · 사용자 결정 2026-12-13). 기본을 copy 로 내리면 이 줄이 운다.
+        assert app.claude_edit_select == "on" and app.claude_edit_ctrl_a == "select-all", "기본값"
         app.claude_edit_select = "on"     # 아래는 편집 합성(855)까지 켠 꼴을 잰다
         sent, cmds = [], []
         app.send_input = lambda data: sent.append(data)

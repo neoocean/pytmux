@@ -757,8 +757,8 @@ async def test_on_key_routes_edit_keys_to_the_engine():
         app.send_cmd = lambda action, **kw: cmds.append((action, kw))
         pid = app.layout["active"]
         _prompt_scene(app, pid)
-        # 기본은 copy(pytmux-861 · 사용자 결정 2026-12-12) — 편집 연산은 on 에서만 켜진다.
-        assert app.claude_edit_select == "copy"
+        # 기본은 on(pytmux-861 · 사용자 결정 2026-12-13) — 편집 연산은 on 에서만 켜진다.
+        assert app.claude_edit_select == "on"
         app.claude_edit_select = "on"
 
         def press(key, ch=None):
