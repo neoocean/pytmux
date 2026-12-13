@@ -120,7 +120,8 @@ _CLOCK = [
 _IME = [
     ("ime-indicator", "화면 우상단 IME(한/영) 상태 배지 표시 토글", "설정/기타"),
     ("ime-autoswitch", "한/영 자동 전환 — 스페이스 때 잘못된 자판으로 친 낱말을 고친다 "
-                       "[on|suggest|off] (인자 없으면 켜기/끄기 토글, 기본 off)", "설정/기타"),
+                       "[on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · "
+                       "인자 없으면 켜기/끄기 토글, 기본 off)", "설정/기타"),
 ]
 _MDIR = [
     ("mdir", "Mdir III 풍 파일 관리자 — 다열 리스트·태그·복사/이동/삭제·"
@@ -187,10 +188,11 @@ TOOL_COMMAND_OPTIONS = {
     "prompt-history-lines": [{"key": "n", "label": "행수",
                               "choices": ["1", "2", "3"]}],
     "ph-lines": [{"key": "n", "label": "행수", "choices": ["1", "2", "3"]}],
-    # 한/영 자동 전환(pytmux-868) — 값이 셋이다(suggest = 고치지 않고 배지로만 알린다).
+    # 한/영 자동 전환(pytmux-868) — 값이 넷이다(suggest = 고치지 않고 배지로만 알린다 ·
+    # claude = Claude Code 패널에서만 켜고 그 밖은 끈 것과 같다 · pytmux-962).
     "ime-autoswitch": [{"key": "state", "label": "한/영 자동 전환",
-                        "choices": [("토글", ""), ("켜기", "on"), ("제안만", "suggest"),
-                                    ("끄기", "off")]}],
+                        "choices": [("토글", ""), ("켜기", "on"), ("Claude 패널만", "claude"),
+                                    ("제안만", "suggest"), ("끄기", "off")]}],
 }
 
 #: 선택지 명령 → 그 명령의 지금 값이 실리는 **status 칸 이름**(pytmux-634). 정본 클라는

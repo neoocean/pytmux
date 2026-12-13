@@ -42,8 +42,11 @@ from . import oskbd
 
 # 한/영 자동 전환(pytmux-868)의 알림 한 줄. i18n 은 순수 모듈이라 서버가 읽어도 무겁지 않다.
 i18n.register({
-    "ko": {"ime.autoswitch.now": "한/영 자동 전환: {mode}"},
-    "en": {"ime.autoswitch.now": "IME auto-switch: {mode}"},
+    "ko": {"ime.autoswitch.now": "한/영 자동 전환: {mode}",
+           # pytmux-962 — `claude` 는 패널마다 갈리므로 어디서 켜지는지 함께 말한다.
+           "ime.autoswitch.now_claude": "한/영 자동 전환: claude (Claude Code 패널에서만 켜짐)"},
+    "en": {"ime.autoswitch.now": "IME auto-switch: {mode}",
+           "ime.autoswitch.now_claude": "IME auto-switch: claude (on in Claude Code panes only)"},
 })
 
 
@@ -139,9 +142,9 @@ def server_status(server, sess, win, msg, full):
 
 
 def next_autoswitch(cur, value):
-    """`set_ime_autoswitch` 의 값 규칙 한 줄 — `None` 이면 토글(`off` ↔ `on` · `suggest` 는 `off`
-    로), 모르는 값이면 지금 값 그대로. 정본 클라의 낙관적 반영도 이 함수를 쓴다(규칙이 두 벌이면
-    갈린다). GUI 는 낙관적 반영 없이 서버 broadcast 를 기다린다."""
+    """`set_ime_autoswitch` 의 값 규칙 한 줄 — `None` 이면 토글(`off` ↔ `on` · `suggest` 와
+    `claude` 는 `off` 로), 모르는 값이면 지금 값 그대로. 정본 클라의 낙관적 반영도 이 함수를
+    쓴다(규칙이 두 벌이면 갈린다). GUI 는 낙관적 반영 없이 서버 broadcast 를 기다린다."""
     from .cmdmap import AUTOSWITCH_MODES
     if value is None:
         return "on" if cur == "off" else "off"
@@ -200,7 +203,8 @@ def handle_command(app, c, args):
         fn = getattr(app, "display_message", None)
         if fn:
             from pytmuxlib.i18n import t
-            fn(t("ime.autoswitch.now", mode=app.ime_autoswitch))
+            fn(t("ime.autoswitch.now_claude") if app.ime_autoswitch == "claude"
+               else t("ime.autoswitch.now", mode=app.ime_autoswitch))
         return True
     # 낙관적 즉시 반영(서버 broadcast 가 권위값으로 확정) — 정본 설정 팝업의
     # `saver_action` 과 같은 손버릇이다.

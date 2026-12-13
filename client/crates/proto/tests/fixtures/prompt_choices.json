@@ -227,6 +227,10 @@
      "on"
     ],
     [
+     "Claude 패널만",
+     "claude"
+    ],
+    [
      "제안만",
      "suggest"
     ],
@@ -238,6 +242,7 @@
    "lines": [
     "ime-autoswitch",
     "ime-autoswitch on",
+    "ime-autoswitch claude",
     "ime-autoswitch suggest",
     "ime-autoswitch off"
    ]

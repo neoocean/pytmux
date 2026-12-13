@@ -24,11 +24,13 @@ from __future__ import annotations
 from pytmuxlib.tooltable import onoff
 
 #: `ime-autoswitch` 의 값(pytmux-868 · 시나리오 §9.1). 차례가 뜻이다 — 첫째가 기본값(`off`).
-AUTOSWITCH_MODES = ("off", "suggest", "on")
+#: `claude`(pytmux-962) = Claude Code 패널에서만 `on`, 그 밖 패널은 `off` 와 같은 바이트
+#: (`autoswitch.SETTINGS` 와 같은 값 · 풀이는 `autoswitch.resolve_mode`).
+AUTOSWITCH_MODES = ("off", "suggest", "on", "claude")
 
 
 def autoswitch_arg(args):
-    """`ime-autoswitch [on|off|suggest|toggle]` → 모드 낱말, 없거나 `toggle` 이면 `None`(**서버가
+    """`ime-autoswitch [on|off|suggest|claude|toggle]` → 모드 낱말, 없거나 `toggle` 이면 `None`(**서버가
     토글한다** — `off` ↔ `on`). 대소문자는 안 가린다(`onoff` 와 같은 손버릇)."""
     for a in args:
         w = str(a).strip().lower()
