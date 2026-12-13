@@ -1239,6 +1239,9 @@ class InputMap(NamedTuple):
       칸이라 커서 인덱스는 뒤쪽(아랫행 첫 묶음)으로 읽는다(`same_spot` 이 둘을 같은 자리로 본다).
       ⚠ 화면만으로는 «접힘» 과 «긴 줄 뒤의 진짜 줄바꿈» 을 못 가르는 자리다 — 그 판정을 확정하려면
       `Ctrl+E` 탐침(`promptsel` 의 복사 탐침)이 있어야 한다. 검증 비교는 `fold_align` 이 이 자리만 너그럽게 본다.
+    - `ambig` — `sep == ""`(칸으로 자름)으로 읽었지만 **숨은 공백일 수도 있는** 접힘의 `i` 집합(pytmux-950 ·
+      `fold_ambiguous`). 그 자리의 글은 «공백 없음» 으로 지은 것이라 사용자 글에 공백 하나가 더 있을 수 있다 —
+      편집 엔진은 이 글을 통째 대체로 프롬프트에 굽지 않는다(`promptedit` ②의 ★).
     """
     text: Optional[str]
     clusters: tuple
@@ -1246,6 +1249,7 @@ class InputMap(NamedTuple):
     cursor: Optional[int]
     lossy: frozenset
     folds: tuple = ()
+    ambig: frozenset = frozenset()
 
 
 #: 접힘 판정을 켜는 최소 글 폭 — 이보다 좁은 박스(합성 시험 표본의 짧은 구획선 등)는 접힘을 안 본다.
@@ -1319,6 +1323,21 @@ def fold_join(upper_w, upper_last_w, upper_word_w, lower_word_w, lower_first_w, 
     return " "
 
 
+def fold_ambiguous(upper_w, upper_last_w, upper_word_w, lower_word_w, lower_first_w, width) -> bool:
+    """`fold_join` 이 `""`(칸으로 자름)로 읽은 자리가 **숨은 공백일 수도 있나**(pytmux-950) — 인자는 `fold_join` 과 같다.
+
+    폭보다 긴 낱말이 행 끝에서 **정확히 끝나고** 다음 낱말이 이어지면 wrap-ansi 는 새 행 머리에 공백을 붙이고
+    Claude 는 그것을 trimStart 로 숨긴다(pytmux-948) — 화면은 «더 긴 낱말을 칸으로 자름» 과 같다. 가르는 길은
+    아랫행 첫 낱말 폭뿐이다: 숨은 공백 뒤 낱말은 그 공백 한 칸을 뺀 **폭 − 1 칸까지만** 그 행에 놓인다. 그러니
+    아랫행 첫 낱말이 폭을 꽉 채우면 자름이 확실하고, 그보다 짧으면 두 읽기가 다 맞는다(실측: 205자 낱말 + ` next`
+    — 2행 끝에서 정확히 끝났는데 자름으로 읽어 공백이 사라졌다). 넓은 글자 자름(폭 − 1 행)도 같은 까닭으로 본다.
+    ⚠ 이 판정은 **읽기를 바꾸지 않는다**(복사·선택은 종전처럼 자름 쪽에 건다) — 편집이 그 읽기를 프롬프트에
+    굽지 않게 하는 표지일 뿐이다."""
+    if fold_join(upper_w, upper_last_w, upper_word_w, lower_word_w, lower_first_w, width) != "":
+        return False
+    return lower_word_w < width
+
+
 def hidden_space(im, i) -> bool:
     """묶음 `i` 가 **숨은 공백**인가(pytmux-948 · `InputMap.folds` 머리말) — 글에는 있고 화면에는 없는 공백
     (셀 폭 0). `im` 은 `clusters`·`cells` 를 가진 것이면 된다(`InputMap` · `promptsel._Norm`)."""
@@ -1365,6 +1384,9 @@ def fold_align(im, expected: str, xfolds=()):
     - 기대 글의 접힌 자리(`xfolds` — 편집 전 화면의 접힘을 기대 글 좌표로 옮긴 `(오프셋, sep)`)에서 지금 화면이
       `"\\n"` 이면 맞춘 글은 기대 글의 것(`" "` · 빈 이음)이다.
 
+    - 기대 글의 **모호한 자름**(`xfolds` 의 sep `"?"` · pytmux-950)에서 지금 화면이 공백을 보이면 그 공백은 원래
+      있던 숨은 공백이다 — 맞춘 글에서 뺀다(개행이면 `""` 처럼 뺀다).
+
     그 밖의 글자는 한 글자도 안 바꾼다(검증이 너그러워지는 곳은 접힌 자리뿐이다). 줄 끝 공백 차이(긁기가 커서 줄
     밖에서 잃는 것)는 정렬을 잃지 않게 건너뛰기만 한다 — 판정은 부르는 쪽(`promptedit.matches`)이 줄마다 한다.
 
@@ -1397,8 +1419,14 @@ def fold_align(im, expected: str, xfolds=()):
             i += 1
             j += 1
             continue
-        if got[i] == "\n" and xf.get(j) == "" and cj != "\n":
+        if got[i] == "\n" and xf.get(j) in ("", "?") and cj != "\n":
             conv.append((i, -1, False))
+            i += 1
+            xf.pop(j)
+            continue
+        if got[i] == " " and xf.get(j) == "?" and cj != " ":
+            # 모호한 자름(pytmux-950) — 편집 전 긁기는 «공백 없음» 으로 읽었는데 지금 화면(리플로 뒤)은 공백을
+            # 보인다: 그 공백은 원래 있던 숨은 공백이다. 프롬프트가 맞고 기대 글이 틀렸다.
             i += 1
             xf.pop(j)
             continue
@@ -1438,6 +1466,12 @@ def fold_offsets(im) -> dict:
     for i, sep, _row in getattr(im, "folds", ()) or ():
         out[len("".join(cl[:i]))] = sep
     return out
+
+
+def fold_ambig_offsets(im) -> frozenset:
+    """`InputMap.ambig` → 그 자리의 글자 오프셋 집합(pytmux-950)."""
+    cl = im.clusters
+    return frozenset(len("".join(cl[:i])) for i in getattr(im, "ambig", ()) or ())
 
 
 def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
@@ -1504,6 +1538,7 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
     else:
         pane_cols = 0
     folds = []
+    ambig = []          # 숨은 공백일 수도 있는 `""` 접힘(pytmux-950)
     upper = None        # 윗행의 접힘 재료: (글 폭, 마지막 묶음 폭, 마지막 낱말 폭, 되살린 끝 공백 인덱스)
     clusters, cells = [], []
     spans = {}          # 행 → (첫 묶음 인덱스, 끝 인덱스, 글 시작 열, 글 끝 열)
@@ -1571,6 +1606,8 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
                     clusters.append(" ")
                     cells.append((prev[0], prev[1], 1))
                 else:
+                    if _fold_is_ambiguous(line, col_at, starts, p, e, upper, fw, origin):
+                        ambig.append(len(clusters))     # 숨은 공백일 수도 있다(pytmux-950)
                     folds.append((len(clusters), "", prev[0]))
         first = len(clusters)
         if p < e:
@@ -1620,7 +1657,7 @@ def claude_input_map(rows, wrap=(), cursor_xy=None, *, reverse_cursor=False):
     if "\t" in text:
         lossy.add(LOSSY_TAB)
     return InputMap(text, tuple(clusters), tuple(cells), cursor, frozenset(lossy),
-                    tuple(folds))
+                    tuple(folds), frozenset(ambig))
 
 
 def _drawn_cols(row) -> int:
@@ -1645,8 +1682,8 @@ def _fold_upper(clusters, cells, first, width, restored):
     return (width, last_w, word, restored)
 
 
-def _fold_between(line, col_at, starts, p, e, upper, width, origin):
-    """윗행(`upper` — `_fold_upper`)과 지금 행(`line[p:e]`) 사이를 `fold_join` 으로 가른다."""
+def _fold_args(line, col_at, starts, p, e, upper, width, origin):
+    """`fold_join`·`fold_ambiguous` 의 인자 — 볼 것이 없으면 None(진짜 줄바꿈)."""
     if upper is None or width <= 0 or p >= e:
         return None
     if col_at[p] != origin:
@@ -1655,7 +1692,19 @@ def _fold_between(line, col_at, starts, p, e, upper, width, origin):
     first_w = col_at[nxt] - col_at[p]
     sp = line.find(" ", p, e)
     word = col_at[sp if sp >= 0 else e] - col_at[p]
-    return fold_join(upper[0], upper[1], upper[2], word, first_w, width)
+    return upper[0], upper[1], upper[2], word, first_w, width
+
+
+def _fold_between(line, col_at, starts, p, e, upper, width, origin):
+    """윗행(`upper` — `_fold_upper`)과 지금 행(`line[p:e]`) 사이를 `fold_join` 으로 가른다."""
+    a = _fold_args(line, col_at, starts, p, e, upper, width, origin)
+    return None if a is None else fold_join(*a)
+
+
+def _fold_is_ambiguous(line, col_at, starts, p, e, upper, width, origin) -> bool:
+    """그 `""` 읽기가 숨은 공백일 수도 있나(pytmux-950 · `fold_ambiguous`)."""
+    a = _fold_args(line, col_at, starts, p, e, upper, width, origin)
+    return a is not None and fold_ambiguous(*a)
 
 
 def claude_input_box(lines, wrap=(), cursor_y=None):

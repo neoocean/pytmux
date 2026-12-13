@@ -977,11 +977,84 @@ def test_948_mutations_bite():
     assert got["done"][0] != ("bulk",), got["done"]
 
 
+# ── 긴 낱말이 행 끝에서 정확히 끝난 모호한 자름(pytmux-950) ──────────────────────────────────────
+# 실측 3회차(pytmux-861 코멘트 251769): `ab ` + x×205 + ` next words here`(108열 · W=104) — 205자 낱말이 1행 101칸 +
+# 2행 104칸으로 잘려 2행 끝에서 정확히 끝나고 이어지는 공백은 화면에 없다(숨은 공백). 긁기는 그것을 «칸으로 자름»
+# 으로 읽는다(`…xnext`). 1행 `ab ` 를 지우면 리플로로 화면이 진짜 공백을 보여 첫 검증이 어긋나고, 종전에는
+# 통째 대체가 긁기가 지은 공백 없는 글을 붙여 넣어 사용자 글의 공백이 말없이 사라졌다(recovered · FS 2/2 · DF 2/2).
+X950 = "ab " + "x" * 205 + " next words here"
+
+
+def test_950_scrape_marks_the_ambiguous_cut():
+    """긁기는 종전처럼 자름 쪽에 건다(글이 `…xnext`) — 다만 그 자리를 `ambig` 로 표시한다. 대조군: 낱말이 아랫행을
+    꽉 채우며 이어지는 진짜 자름(x×300)은 모호하지 않다 · 숨은 공백이 확실한 꼴(948 의 10c)도 아니다."""
+    im = claude_input_map(FakePrompt(X950, width=108).rows())
+    assert im.text == "ab " + "x" * 205 + "next words here", im.text
+    assert im.ambig == frozenset({3 + 205}), (im.ambig, im.folds)
+    long = claude_input_map(FakePrompt("ab " + "x" * 300, width=108).rows())
+    assert long.text == "ab " + "x" * 300 and [s for _i, s, _r in long.folds] == ["", ""]
+    assert long.ambig == frozenset({3 + 101 + 104}), long.ambig      # 둘째 자름(꼬리 95칸)만 모호하다
+    assert claude_input_map(FakePrompt(L10C, width=108).rows()).ambig == frozenset()
+
+
+def test_950_edit_keeps_the_hidden_space():
+    """1행 `ab ` 삭제·대체 — 첫 판(bulk)에 통과하고 프롬프트에 공백이 남는다. 검증이 모호한 자리에서만 «지금 화면의
+    공백 = 원래 있던 숨은 공백» 으로 본다(`fold_align` 의 `"?"`)."""
+    fp, got, want = _fold_edit(X950, 3, ["word_left"])
+    assert want == "x" * 205 + " next words here"
+    assert got["done"] == (("bulk",), False, False), (got["done"], got["draft"])
+    assert got["text"] == want and got["draft"] == [], got["text"][-24:]
+    fp, got, want = _fold_edit(X950, 3, ["word_left"], "replace", text="c", typed=b"c ", insert="c ")
+    assert got["done"][:2] == (("bulk",), False), (got["done"], got["draft"])
+    assert got["text"] == want and " next" in got["text"], got["text"][-24:]
+
+
+def test_950_whole_never_bakes_the_ambiguous_reading():
+    """복구가 ② 까지 가야 하는 편집(결함 주입)이어도 통째 대체를 건너뛰고 초안으로 간다 — 프롬프트의 공백이 산다."""
+    def run():
+        # 3행 `words ` 를 지우는데 여섯째 Backspace 가 두 글자를 지운다(L 을 지나침) · 조각 되넣기도 삼킨다 → ②.
+        fp = FakePrompt(X950, X950.index("here"), fault=("many", 6), width=108)
+        fp.drop_pastes = 1
+        return fp, _edit(fp, ["word_left"], "delete")
+    fp, got = run()
+    assert "whole" not in got["done"][0] and got["done"][0][-1] == "draft", got["done"]
+    assert "x next" in fp.text(), fp.text()[-24:]
+    assert got["draft"], got
+    # 변이 — 가드가 없으면 같은 편집이 ② 로 가서 프롬프트의 숨은 공백을 지운다(실측의 무성 손상).
+    from harness import patched
+    with patched(pe, fold_ambig_offsets=lambda im: frozenset()):
+        fp, got = run()
+    assert "whole" in got["done"][0] and "xnext" in fp.text(), (got["done"], fp.text()[-24:])
+
+
+def test_950_mutations_bite():
+    """변이 — ① 모호함 표지를 끄면 실측 그대로 통째 대체가 공백을 지운다(recovered) ② 검증의 `"?"` 너그러움을 끄면
+    첫 판을 못 지난다(초안 — 손상은 없다)."""
+    from harness import patched
+    from pytmuxlib.claude import claude as cc
+    with patched(cc, fold_ambiguous=lambda *a: False):
+        _fp, got, _w = _fold_edit(X950, 3, ["word_left"])
+    assert "whole" in got["done"][0] and "xnext" in got["text"], (got["done"], got["text"][-24:])
+    real = cc.fold_align
+
+    def strict(im, exp, xf=()):
+        return real(im, exp, tuple((o, "" if s == "?" else s) for o, s in xf))
+    with patched(pe, fold_align=strict):
+        _fp, got, _w = _fold_edit(X950, 3, ["word_left"])
+    assert got["done"][0] != ("bulk",) and "x next" in got["text"], (got["done"], got["text"][-24:])
+
+
 def test_942_call_sites():
     import inspect
     from pytmuxlib import clientcmd
     assert "fold_align(im, expected, xfolds)" in inspect.getsource(pe.matches)
     # 숨은 공백 위 커서는 L·R 과 같은 자리(pytmux-948) — 셀 검증·끝 판정이 같은 `same_spot` 을 쓴다.
+    # 모호한 자름(pytmux-950) — 통째 대체·되돌리기 기준이 그 읽기를 굽지 않는다 · 긁기가 표지를 세운다.
+    assert '"whole" in ed.branch or ed.ambig' in inspect.getsource(pe._whole)
+    assert "None if ed.ambig" in inspect.getsource(pe._try_start)
+    assert "fold_ambig_offsets(im)" in inspect.getsource(pe.start)
+    from pytmuxlib.claude import claude as cc
+    assert "_fold_is_ambiguous(" in inspect.getsource(cc.claude_input_map)
     assert "same_spot(im, im.cursor, ed.lo)" in inspect.getsource(pe._at_l)
     assert "same_spot(im, im.cursor, ed.lo)" in inspect.getsource(pe.verify)
     assert "same_spot(im, im.cursor, ed.hi)" in inspect.getsource(pe.on_screen)

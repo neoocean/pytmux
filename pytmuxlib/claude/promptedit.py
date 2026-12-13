@@ -36,6 +36,11 @@ M1(`promptsel.py` · pytmux-853)이 고른 선택(앵커 + 자식의 실커서)�
    기다려** 보낸다(pytmux-861 결함 A · 실측: 비우기 + 붙여넣기를 한 쓰기로 보내면 66 바이트부터 실 Claude 가 앞
    3글자를 남겼다 — `fixfix teh bug in parser`). 상자가 비면(안내 글자 `Try "…"` 포함) 남은 단계를 건너뛰고
    붙인다 · 커서가 이미 버퍼 끝이면 End 단계를 건너뛴다 · 단계를 다 보냈는데 안 비었으면 남은 글로 한 바퀴 더.
+   ★ 편집 전 긁기에 **모호한 자름**(`InputMap.ambig` — 숨은 공백일 수도 있는 자리 · pytmux-950)이 있으면 ②를
+   건너뛰고 ③ 으로 간다: 기대 글은 긁기가 지은 글이라 그 자리의 공백 하나가 빠져 있을 수 있고, 통째 대체는 그
+   읽기를 프롬프트에 굽는다(실측: 205자 낱말 + ` next` 편집 뒤 `…xxxnext` · 알림 없는 recovered). 그 대신 검증이
+   그 자리만 너그럽다 — 편집 뒤 화면이 거기 공백을 보이면 원래 있던 숨은 공백이다(`fold_align` 의 `"?"`). 그런
+   글은 되돌리기 기준으로도 안 잡는다(되돌리기도 통째 대체다).
 ③ 화면을 못 믿게 됐거나(lossy · 못 읽음이 `LOST_MAX` 넘게) ②도 기한 안에 안 맞으면 **멈춘다**: 기대 글을
    요청 클라의 작성창 초안에 넣고 「직접 편집이 어긋났습니다 — esc Ins 로 이어서 고치세요」(`draft`).
    ★ 게이트에 세운 입력은 **자식에 안 보내고 버린다**(pytmux-949) — ③ 은 커서가 L 에 있다는 보장이 없는
@@ -113,7 +118,7 @@ from dataclasses import dataclass, replace
 from typing import Optional
 
 from . import promptsel as ps
-from .claude import fold_align, fold_offsets, fold_rows_text, same_spot
+from .claude import fold_align, fold_ambig_offsets, fold_offsets, fold_rows_text, same_spot
 from .. import promptreplace as pr
 
 _EDIT = ps.SPEC["edit"]
@@ -169,7 +174,9 @@ class Ed:
     row0: Optional[int] = None    # 시작 때 글 첫 셀의 행(박스가 움직인 만큼 L 셀을 옮긴다 · 결함 C)
     stages: tuple = ()           # 통째 대체의 남은 비우기 단계(결함 A · `promptreplace.clear_stages`)
     pasted: bool = False         # 통째 대체가 붙여넣기까지 보냈다(그 뒤로는 검증만)
-    xfolds: tuple = ()           # 편집 전 화면의 접힌 자리를 기대 글 좌표로 옮긴 `(오프셋, sep)`(pytmux-942)
+    xfolds: tuple = ()           # 편집 전 화면의 접힌 자리를 기대 글 좌표로 옮긴 `(오프셋, sep)`(pytmux-942 ·
+    #                              모호한 자름은 sep `"?"` — pytmux-950)
+    ambig: bool = False          # 편집 전 글에 숨은 공백일 수도 있는 자리가 있다 — 통째 대체 금지(pytmux-950)
 
     @property
     def busy(self) -> bool:
@@ -324,14 +331,15 @@ def start(op: str, sel, view, now: float, *, text: str = "", undo: Optional[str]
     cl = list(im.clusters)
     expected = "".join(cl[:lo] + cl[hi:])
     lo_off, hi_off = cluster_offset(cl, lo), cluster_offset(cl, hi)
-    xfolds = tuple((o, s) if o < lo_off else (o - (hi_off - lo_off), s)
+    amb = fold_ambig_offsets(im)
+    xfolds = tuple((o, "?" if o in amb else s) if o < lo_off else (o - (hi_off - lo_off), "?" if o in amb else s)
                    for o, s in sorted(fold_offsets(im).items()) if o < lo_off or o >= hi_off)
     acts = [("psel", ())]
     if op == "cut":
         acts.append(("copy", ps.fold_text(sel, im, nm, lo_n, hi_n)))   # 복사와 같은 글(pytmux-942)
     ed = Ed(op=op, before=before, lo=lo, hi=hi, lcell=pos_cell(im, lo), rcell=pos_cell(im, hi),
             lo_off=lo_off, expected=expected, t0=now, text=text,
-            branch=("bulk",), row0=_row0(im), xfolds=xfolds)
+            branch=("bulk",), row0=_row0(im), xfolds=xfolds, ambig=bool(amb))
     if cur != hi:
         if cur > hi:
             return Ed(), [("pass",)]
@@ -419,7 +427,9 @@ def _recover(ed: Ed, im, now: float):
 
 
 def _whole(ed: Ed, im, now: float):
-    if "whole" in ed.branch:
+    if "whole" in ed.branch or ed.ambig:
+        # ★ 모호한 자름(pytmux-950): 기대 글은 «공백 없음» 으로 지은 것이라 통째 대체가 그 읽기를 프롬프트에
+        # 굽는다(실측: 사용자 글의 공백이 말없이 사라졌다 · recovered). 프롬프트를 덮지 않고 초안으로 간다.
         return _draft(ed)
     ed = replace(ed, phase="whole", branch=ed.branch + ("whole",), seen=None, rounds=0, pasted=False,
                  stages=tuple(pr.clear_stages(fold_rows_text(im))))   # 접힌 행도 한 줄로 센다(pytmux-942)
@@ -765,7 +775,7 @@ def _apply(server, sess, p, acts, now) -> None:
             ed_op = getattr(p, "_pedit_op", "")
             if ed_op == "undo":
                 changed |= _set_undo(p, None)
-            elif not failed and not unverified:
+            elif not failed and not unverified and getattr(p, "_pedit_before", "") is not None:
                 p._pedit_undo_pending = (getattr(p, "_pedit_before", ""), now)
             else:
                 changed |= _set_undo(p, None)
@@ -889,7 +899,8 @@ def _try_start(server, sess, p, win, now) -> None:
                 p.__dict__.setdefault("_pedit_out", []).append(("psel_notice", a[1]))
         _schedule_psel_notice(server, client, p)
         return
-    p._pedit_before = view.imap.text if view.imap is not None else ""
+    # 되돌리기는 이 글로 통째 대체한다 — 숨은 공백일 수도 있는 자리가 든 긁기면 기록하지 않는다(pytmux-950).
+    p._pedit_before = None if ed.ambig else (view.imap.text if view.imap is not None else "")
     held_at = getattr(p, "_pedit_held_at", None)
     if held_at is not None:
         ed = replace(ed, held_since=held_at)
