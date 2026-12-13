@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>타당성 검토 모음 (Feasibility Studies) — pytmux 문서</title>
+<meta name="description" content="pytmux 에서 새 기능을 구현하기 전에, &quot;그게 원리적으로 가능한가 / 어떤 방식이 견고한가&quot;를 먼저 따져본 타당성 검토를 한곳에 모았다. 각 절은 검토한 질문 → 접근/실험 → 발견 → 판정 순서로 핵심 기술 내용을 정리한다.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="feasibility-studies">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="타당성-검토-모음-feasibility-studies">타당성 검토 모음 (Feasibility Studies)</h1>
+<p>pytmux 에서 새 기능을 구현하기 전에, &quot;그게 원리적으로 가능한가 / 어떤 방식이 견고한가&quot;를
+먼저 따져본 타당성 검토를 한곳에 모았다. 각 절은 <strong>검토한 질문 → 접근/실험 → 발견 →
+판정(가능 / 불가능 / 보류)</strong> 순서로 핵심 기술 내용을 정리한다.</p>
+<hr />
+<h2 id="1-claude-code-프롬프트-블록-선택shift방향키homeend">1. Claude Code 프롬프트 블록 선택(Shift+방향키/Home/End)</h2>
+<h3 id="질문">질문</h3>
+<p>pytmux 안에서 Claude Code 를 돌릴 때, Claude 의 프롬프트 입력기에 <strong>블록(범위) 선택 후
+수정/삭제</strong> 편집(Shift+방향키·Home·End)을 pytmux 가 얹어줄 수 있는가? Claude Code 자체는
+이 편집을 지원하지 않는다.</p>
+<h3 id="근본-제약--자식-입력기는-블랙박스">근본 제약 — 자식 입력기는 블랙박스</h3>
+<p>pytmux 는 Claude Code 를 패널의 <strong>자식 프로세스</strong>로 돌린다. pytmux 가 가진 것은:</p>
+<ul>
+<li>자식이 그린 <strong>화면 셀</strong>(파싱된 그리드)과 <strong>하드웨어 커서 셀 좌표</strong></li>
+<li>자식에게 보내는 <strong>키 바이트</strong>(패스스루)</li>
+</ul>
+<p>반대로 pytmux 가 <strong>갖지 못한 것</strong>:</p>
+<ul>
+<li>프롬프트의 <strong>논리 텍스트 버퍼</strong>(실제 문자열). 화면에 보이는 건 줄바꿈/와이드 문자/내부
+가로 스크롤이 적용된 렌더 결과일 뿐, 원본 인덱스가 아니다.</li>
+<li>프롬프트 내 <strong>논리 커서 인덱스</strong>(몇 번째 문자인지). 커서의 <strong>셀 좌표</strong>만 안다.</li>
+<li><strong>선택(selection)</strong> 상태 — Claude 내부에 그런 개념 자체가 없다.</li>
+</ul>
+<p>블록 선택은 본질적으로 ①버퍼 내용 ②커서 인덱스 ③선택 범위에 대한 편집 연산을 요구하는데,
+pytmux 는 ①②를 직접 알 수 없다. 참고로 Shift+방향키 시퀀스(<code>ESC[1;2D</code> 등)는 <strong>이미 그대로
+Claude 에 전달되고 있고, Claude 가 무시</strong>하는 것이다 — pytmux 가 막는 게 아니다.</p>
+<h3 id="접근-3가지">접근 3가지</h3>
+<ul>
+<li><strong>A. 투명 in-place 선택</strong> — Claude 의 <em>살아있는</em> 프롬프트 위에서 Shift+방향키를 인터셉트해
+자체 하이라이트를 그리고, 삭제/치환 시 커서이동 키 + Delete/Backspace 를 자식에 합성 전송.</li>
+<li><strong>B. 컴포즈 오버레이</strong> — pytmux 자체 편집기(Textual <code>TextArea</code> 모달)에서 블록 선택으로 작성한
+뒤, 결과를 <strong>bracketed paste</strong>(<code>ESC[200~…ESC[201~</code>)로 Claude 프롬프트에 통째 투입.</li>
+<li><strong>C. 최소 하이브리드</strong> — 단일 행·내부 스크롤 없음이 확실할 때만 제한적으로 in-place 선택을
+허용하고, 와이드 문자/wrap/스크롤이 감지되면 즉시 패스스루로 폴백.</li>
+</ul>
+<h3 id="발견">발견</h3>
+<p>A 가 깨지는 이유가 본질적이다:</p>
+<ol>
+<li><strong>셀→논리 인덱스 매핑 불가능에 가까움</strong> — 화면 셀 거리가 논리 문자 수와 1:1이 아니다
+(와이드 문자 CJK 2셀, 이모지, 입력 줄바꿈, 프롬프트 박스 테두리, 긴 입력의 내부 가로 스크롤).</li>
+<li><strong>Claude 가 받아주는 편집 키가 제한적</strong> — Left/Right/Backspace/Delete·일부 워드이동 정도만
+신뢰 가능. &quot;선택 범위를 정확히 N자 지운다&quot;를 키 합성으로 재현하기 어렵다.</li>
+<li><strong>비동기 재렌더·팝업 간섭</strong> — 슬래시 명령 메뉴, <code>@</code> 파일 자동완성, 모드 표시, 이미지
+미리보기가 입력 위에 떠 화면 추정을 망가뜨린다.</li>
+<li><strong>잘못 편집 위험</strong> — pytmux 가 &quot;선택&quot;을 흉내 내고 편집을 키로 번역하는 것이라, 한 글자라도
+추정이 틀리면 사용자의 프롬프트가 <strong>조용히 잘못 편집</strong>된다.</li>
+</ol>
+<p>반면 B 는 견고하다. 버퍼를 <strong>pytmux 가 소유</strong>하므로 셀↔인덱스 추정·키 합성이 불필요하고,
+선택은 위젯이 정확히 처리한다. 투입 통로(bracketed paste)는 멀티라인 안전성이 이미 검증돼 있다.
+대신 <em>투명하지 않다</em>(별도 작성창)는 점, 작성 중에는 Claude 인라인 기능(슬래시 메뉴·<code>@</code> 자동완성
+·↑히스토리·모드 순환)을 못 쓴다는 한계가 있어 <strong>상시 개입이 아니라 옵트인</strong>이어야 한다.</p>
+<table>
+<thead>
+<tr>
+<th>기준</th>
+<th>A 투명 in-place</th>
+<th><strong>B 컴포즈 오버레이</strong></th>
+<th>C 최소 하이브리드</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>블록 선택 정확도</td>
+<td>낮음(추정)</td>
+<td><strong>높음(위젯 네이티브)</strong></td>
+<td>중(제한적)</td>
+</tr>
+<tr>
+<td>잘못 편집 위험</td>
+<td><strong>높음</strong></td>
+<td>낮음</td>
+<td>중</td>
+</tr>
+<tr>
+<td>Claude 인라인 기능 보존</td>
+<td>부분</td>
+<td>작성중 상실(옵트인)</td>
+<td>부분</td>
+</tr>
+<tr>
+<td>구현·검증 비용</td>
+<td>큼·취약</td>
+<td><strong>중·견고</strong></td>
+<td>중</td>
+</tr>
+<tr>
+<td>멀티라인/CJK/이모지</td>
+<td>취약</td>
+<td><strong>견고</strong></td>
+<td>단일행 한정</td>
+</tr>
+</tbody>
+</table>
+<h3 id="판정--가능-방식-b-채택">판정 — 가능 (방식 B 채택)</h3>
+<p><strong>B(컴포즈 오버레이)가 견고하게 구현 가능하며 권장안.</strong> A(투명 in-place)는 &quot;프롬프트가 조용히
+잘못 편집&quot;될 위험이 본질적이라 <strong>명시적 비권장</strong>. 키 인터셉트 진입점은 클라이언트 코어에 최소로
+추가하고, 작성창 UI 는 모달로 둔다.</p>
+<p><strong>구현 결과</strong>: 권고안 B 구현 완료. ESC 모드에서 <code>Insert</code> 키로 진입(옵트인) → <code>ComposePromptScreen</code>
+모달(Textual <code>TextArea</code>, soft_wrap)에서 네이티브 블록 선택 편집. 키는 <strong>Claude Code 프롬프트와
+동일하게</strong> <code>Enter</code>=투입(전송)·<code>Shift+Enter</code>(또는 <code>Ctrl+J</code>)=줄바꿈으로 맞추고(<code>Ctrl+S</code>도 대체
+투입), <code>Esc</code>=취소다. 선택은 <code>Shift+방향키</code>/<code>Home</code>/<code>End</code>(블록)와 <strong><code>Ctrl+A</code>=전체 선택</strong>을 지원해
+범위 삭제·교체 편집이 된다(자식 프롬프트엔 없는 편집). 투입은 자식이 bracketed paste 를
+켰을 때 <code>ESC[200~…ESC[201~</code> 로 감싸 멀티라인이 줄마다 제출되지 않게 하고, <strong>끝에 Enter 를 붙이지
+않아 자동 제출되지 않는다</strong>(사용자가 직접 Enter). 전용 테스트로 진입/투입/취소/네이티브 블록
+선택 삭제·<code>Ctrl+A</code> 전체 선택을 커버하며 회귀 green.</p>
+<hr />
+<h2 id="2-터미널-osc-타이틀--패널-이름-자동-반영">2. 터미널 OSC 타이틀 → 패널 이름 자동 반영</h2>
+<h3 id="질문-1">질문</h3>
+<p>Claude Code 는 작업 맥락에 따라 터미널 창 제목을 <strong>OSC 2 타이틀 시퀀스</strong>로 동적으로 바꾼다
+(예: <code>✳ · 이미지 파일에서 멈춤 현상 해결</code>). 이 값을 pytmux 가 <strong>패널 단위로 캡처</strong>해 각 패널
+이름(<code>pane.title</code>)에 자동 반영할 수 있는가?</p>
+<h3 id="접근--데이터-흐름-점검">접근 — 데이터 흐름 점검</h3>
+<p>파이프라인을 끝에서 끝까지 추적했다.</p>
+<pre><code class="language-mermaid">flowchart TD
+    child[&quot;자식 프로세스 (Claude Code)&quot;]
+    pty[&quot;PTY 백엔드 (owned ConPTY / pywinpty / posix)&quot;]
+    feed[&quot;Pane.feed → VTTokenizer.feed → _finish_osc → screen.set_title()&quot;]
+    stitle[&quot;pane.screen.title (pyte.Screen 속성)&quot;]
+    ptitle[&quot;pane.title&quot;]
+    render[&quot;status/tree 메시지 → 클라이언트 패널 헤더/테두리 렌더&quot;]
+
+    child --&gt;|&quot;OSC 2 : ESC ] 2 ; title BEL 또는 ST&quot;| pty
+    pty --&gt;|&quot;raw 바이트 그대로 통과 (스트립 없음)&quot;| feed
+    feed --&gt; stitle
+    stitle -.-&gt;|&quot;✗ 빠진 연결 (여기까지 '이미 동작')&quot;| ptitle
+    ptitle --&gt; render
+</code></pre>
+<h3 id="발견-1">발견</h3>
+<p>파이프라인의 99% 가 이미 깔려 있다.</p>
+<ul>
+<li><strong>OSC 0/1/2 파싱은 native VT 파서가 이미 수행</strong>한다. OSC 0=icon+title, 1=icon, 2=title 을
+파싱해 <code>screen.set_title</code>/<code>set_icon_name</code> 로 보내고 결과가 <code>screen.title</code> 에 저장된다.
+DoS 가드(OSC 본문 4096B 캡 + O(n) 벌크 스캔)도 회귀 테스트로 보장돼 있다.</li>
+<li><strong>백엔드는 바이트를 스트립하지 않는다.</strong> owned ConPTY / pywinpty / posix 모두 raw 바이트를
+그대로 파서에 넘긴다. ConPTY 가 타이틀 시퀀스를 자체 소비하지 않으므로 <code>ESC ] 2 ; … BEL</code> 이
+파서까지 온전히 도달한다(라이브에서 창 제목이 바뀌는 게 그 증거).</li>
+<li><strong>반대편 <code>pane.title</code> 은 이미 클라이언트로 흐른다</strong> — status/tree 메시지로 전송되고 패널 헤더로
+렌더되며, 재시작 복원(영속)·수동 <code>rename-pane</code> 도 갖춰져 있다.</li>
+<li><strong>빠진 것은 <code>screen.title</code> → <code>pane.title</code> 동기화 한 줄뿐.</strong></li>
+</ul>
+<h3 id="핵심-미묘점--alt-화면-타이틀-수명">핵심 미묘점 — alt 화면 타이틀 수명</h3>
+<p>풀스크린 TUI(Claude Code 포함)는 <strong>대체 화면(alt screen, <code>?1049h</code>)</strong> 에서 동작한다. native
+파서는 alt 진입/이탈 시 화면 참조를 재지정하므로, <code>set_title()</code> 은 그 시점의 활성 화면에 얹힌다.</p>
+<ul>
+<li>alt 안에서 설정된 타이틀은 alt 화면 인스턴스에 저장되고, <strong>alt 를 떠나면 그 인스턴스와 함께
+타이틀도 사라진다.</strong></li>
+<li>Claude Code 는 세션 내내 alt 에 머무르므로 머무는 동안 <code>pane.screen.title</code> 로 읽을 수 있다.</li>
+<li>따라서 설계는 &quot;타이틀 변경 콜백&quot;이 아니라 <strong>활성 화면 타이틀을 주기적으로(30Hz) 스냅샷</strong>해
+<code>pane.title</code> 로 복사하는 방식이어야 한다. 그래야 alt 가 뜯겨도 캡처한 이름이 패널 필드에 남는다.
+동기화 소스는 항상 <code>pane.screen.title</code>(활성 화면)이어야 하며, main 화면만 보면 alt 타이틀을 놓친다.</li>
+</ul>
+<h3 id="판정--가능-구현-권장-비용-매우-작음">판정 — 가능 (구현 권장, 비용 매우 작음)</h3>
+<p>완전 타당. 신규 표면은 &quot;동기화 1개소 + 정책&quot;으로 최소다.</p>
+<ul>
+<li><strong>방식</strong>: 신규 플러그인 + <code>server_scan</code> 훅(feed 이후 30Hz)에서 <code>pane.screen.title</code> 을 읽어
+<code>pane.title</code> 로 동기화(delete-to-disable). raw 바이트 훅이 아니라 <code>server_scan</code> 을 쓰는 이유는,
+raw 훅은 feed <em>이전</em>이라 OSC 를 플러그인이 다시 파싱(코어와 중복/경합)해야 하지만 <code>server_scan</code>
+은 이미 파싱된 속성을 읽기만 하면 되기 때문 — 핫패스 비용은 속성 읽기+비교뿐이다.</li>
+<li><strong>정책</strong>: 기본 off 토글(영속), 수동 rename 우선(잠금 플래그로 OSC 동기화 건너뜀), 빈 타이틀은
+무시(셸이 프롬프트 전후로 쏘는 빈 OSC 가 패널명을 지우지 않게), 40자 트림, &quot;alt 활성 패널만
+반영&quot;으로 셸 노이즈를 좁히는 옵션, 변경 시에만 리드로 예약(떨림 방지).</li>
+<li><strong>주의</strong>: alt 화면 타이틀 수명(위) 한 가지만 틀리면 Claude Code 타이틀을 못 잡거나 alt 이탈 시
+잃는다.</li>
+</ul>
+<hr />
+<h2 id="3-windows-docker-컨테이너로-windows-박스-테스트-완전-자동화">3. Windows Docker 컨테이너로 Windows 박스 테스트 완전 자동화</h2>
+<h3 id="질문-2">질문</h3>
+<p>개발 머신(macOS, Apple Silicon)에서 <strong>Windows Docker 컨테이너</strong>를 구동해, &quot;실 Windows 박스가
+필요한&quot; 테스트(owned-ConPTY 바이트 왕복, 자식종료→EOF 좀비 watcher 등)를 <strong>완전 자동화</strong>할 수
+있는가?</p>
+<blockquote>
+<p>컨테이너 한계의 배경 요약은 <a href="/docs/why-pytmux-on-windows">왜 Windows에서 tmux 대신 pytmux인가</a> 에도 정리돼 있다. 여기서는 그 한 줄을
+뒷받침하는 정밀 근거와, &quot;그래서 무엇으로 자동화하는가&quot;의 결론만 다룬다.</p>
+</blockquote>
+<h3 id="접근--현재-머신-상태-실측">접근 — 현재 머신 상태 실측</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>값</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OS</td>
+<td>macOS (24G419)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>CPU 아키텍처</td>
+<td><strong>arm64</strong> (Apple Silicon)</td>
+<td>Windows 컨테이너 base 이미지(x86-64)와 불일치</td>
+</tr>
+<tr>
+<td>Docker 서버 OSType</td>
+<td><strong>linux</strong></td>
+<td>Windows 컨테이너 못 띄움</td>
+</tr>
+<tr>
+<td>Windows VM 도구</td>
+<td>전부 미설치</td>
+<td>로컬 Windows 실행 수단 0</td>
+</tr>
+</tbody>
+</table>
+<p><code>docker version --format '{{.Server.Os}}/{{.Server.Arch}}'</code> → <code>linux/arm64</code>.</p>
+<h3 id="발견--세-가지-하드-블로커">발견 — 세 가지 하드 블로커</h3>
+<ol>
+<li><strong>컨테이너는 호스트 커널을 공유한다(에뮬레이션 아님).</strong> Windows 컨테이너는 Windows 커널을
+공유하므로 <strong>Windows 호스트(또는 Windows 커널을 품은 VM)</strong> 위에서만 돈다. &quot;Windows 커널
+에뮬레이션&quot; 같은 건 없어 macOS 커널 위에선 못 돈다.</li>
+<li><strong>Docker Desktop/Mac 은 Linux VM 백엔드다.</strong> Mac 의 Docker 는 Apple Virtualization framework
+로 Linux VM 을 띄워 그 안의 Linux 데몬과 통신하므로 측정값이 <code>OSType: linux</code> 다. Windows 판에만
+있는 &quot;Switch to Windows containers&quot; 토글이 Mac 엔 존재하지 않는다.</li>
+<li><strong>Apple Silicon 은 arm64, Windows 컨테이너 이미지는 x86-64.</strong> <code>nanoserver</code>/<code>servercore</code>/풀
+<code>windows</code> base 이미지 매니페스트는 전부 <code>amd64/windows</code> 전용이다. 풀 <code>windows:ltsc2019</code> 실행을
+시도하면 레이어 다운로드 전에 데몬이 즉시 거부한다:
+<code>no matching manifest for linux/arm64/v8</code>. 문제는 &quot;어떤 이미지냐&quot;가 아니라 &quot;Windows 커널
+호스트(+amd64)가 없다&quot;는 것이다.</li>
+</ol>
+<h3 id="windows-호스트가-있어도--헤드리스라-부분-검증만">Windows 호스트가 있어도 — 헤드리스라 부분 검증만</h3>
+<p>설령 x86 Windows 박스에서 컨테이너를 돌려도, <strong>컨테이너에는 인터랙티브 콘솔 세션이 없다</strong>(서비스/
+배치 격리 환경). pytmux 의 핵심 통증인 owned-ConPTY <strong>바이트 왕복</strong>(CJK U+FFFD=0)은 <strong>실 콘솔이
+있어야</strong> 자식 출력이 왕복하므로, 컨테이너는 헤드리스 러너와 같거나 더 나쁜 한계에 부딪힌다 —
+우리가 진짜 자동화하고 싶은 항목에 <strong>이점이 0</strong>이다. (반면 자식종료→EOF 좀비 watcher 는 출력
+<em>왕복</em>이 아니라 프로세스 <em>종료 감지</em>→콘솔 hangup→EOF 경로라 콘솔 없이도 검증된다.)</p>
+<h3 id="결정적-반전--github-actions-windows-latest-가-이미-한다">결정적 반전 — GitHub Actions <code>windows-latest</code> 가 이미 한다</h3>
+<p>두 검증을 GHA <code>windows-latest</code> 러너에 배선해 py3.11/3.12/3.13 전부 통과시켰다:</p>
+<ul>
+<li>
+<p><strong>A. 자식종료→EOF 좀비 watcher — 실 ConPTY 로 green.</strong> <code>cmd /c exit</code> 자식을 실 conhost 로
+띄워, 감시 스레드가 종료를 보고 콘솔 hangup→블로킹 read EOF→<code>on_eof</code> 발화를 확인. 그동안
+수동 검증이던 원격 페더레이션 좀비 탭 회귀가 이제 매 푸시마다 자동 검증된다.</p>
+</li>
+<li>
+<p><strong>B. 바이트 왕복 + CJK 플러드 — GHA 에서 VERDICT: PASS (예상 밖 호재).</strong> owned 백엔드의
+<code>_ensure_hidden_console()</code>(AllocConsole/SetStdHandle)가 GHA windows-latest VM 에서도 콘솔
+왕복을 성립시켰다. &quot;실 인터랙티브 콘솔이 필요&quot;하던 바이트 왕복마저 헤드리스 러너에서 PASS:</p>
+<pre><code>[2] input round-trip(+한글): 가나다=True fffd=0   -&gt; OK
+[3] CJK flood: raw=480445 bytes  CJK(가)=20000  U+FFFD=0  -&gt; OK
+VERDICT: PASS
+</code></pre>
+</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>방법</th>
+<th>이 머신서 가능?</th>
+<th>인터랙티브 콘솔 왕복</th>
+<th>완전 자동화</th>
+<th>평가</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Windows Docker 컨테이너</strong></td>
+<td>❌ (블로커 1·2·3)</td>
+<td>❌ 헤드리스</td>
+<td>—</td>
+<td><strong>불가·무이점</strong></td>
+</tr>
+<tr>
+<td>Windows VM (arm64)</td>
+<td>△ Win11 ARM64만, pywinpty arm64 휠 빌드 마찰</td>
+<td>✅</td>
+<td>❌ 수동/무거움</td>
+<td>로컬 디버깅용만</td>
+</tr>
+<tr>
+<td>자가호스팅 Windows 러너</td>
+<td>△ 상시 박스 필요</td>
+<td>✅</td>
+<td>✅ but 중복</td>
+<td>GHA 와 중복·관리비용</td>
+</tr>
+<tr>
+<td><strong>GHA <code>windows-latest</code></strong>(현행)</td>
+<td>✅ (클라우드)</td>
+<td>✅ <strong>실측 PASS</strong></td>
+<td>✅ <strong>매 푸시</strong></td>
+<td><strong>권위 자동화 경로</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="판정--불가능-그리고-불필요-docker-windows-경로-종결">판정 — 불가능 (그리고 불필요), Docker-Windows 경로 종결</h3>
+<p>이 머신(arm64 macOS)에선 원리적으로 불가능하고, Windows 호스트에서도 헤드리스라 무이점이다.
+대신 <strong>GHA <code>windows-latest</code> 가 실 Windows 자동화의 실현된 형태</strong>다 — 프로세스 수명(A)과 바이트
+왕복(B)이 모두 green/PASS. B 스텝은 안전하게 non-blocking 으로 시작했고, 3개 파이썬 버전 PASS
+가 안정 관찰되면 회귀 게이트(blocking)로 승격 후보다. 다만 진짜 인터랙티브 &quot;반응성/느낌&quot;과
+<strong>실 Claude TUI</strong>(GHA 엔 Claude 바이너리가 없음)는 실박스 라이브 attach 가 권위로 남는다 —
+이건 자동화 대상이 아니라 사람이 보는 항목이다.</p>
+<hr />
+<h2 id="관련-문서">관련 문서</h2>
+<ul>
+<li><a href="/docs/design-tradeoffs-and-investigations">설계 트레이드오프와 조사</a></li>
+<li><a href="/docs/why-pytmux-on-windows">왜 Windows에서 tmux 대신 pytmux인가</a></li>
+<li><a href="/docs/project-overview">프로젝트 소개 (Project Overview)</a></li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

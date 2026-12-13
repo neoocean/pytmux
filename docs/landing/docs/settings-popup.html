@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>설정 팝업 (:settings) — pytmux 문서</title>
+<meta name="description" content="pytmux의 거의 모든 설정은 하나의 통합 설정 화면에서 보고 바꿀 수 있습니다. 설정이 config 파일·런타임 명령·서버 옵션·플러그인 전용 화면에 흩어져 있던 것을 한 곳에 모은 화면으로, 값을 바꾸면 즉시 적용되고 영속됩니다.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="settings-popup">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="설정-팝업-settings">설정 팝업 (<code>:settings</code>)</h1>
+<p>pytmux의 거의 모든 설정은 <strong>하나의 통합 설정 화면</strong>에서 보고 바꿀 수 있습니다. 설정이
+config 파일·런타임 명령·서버 옵션·플러그인 전용 화면에 흩어져 있던 것을 한 곳에 모은
+화면으로, 값을 바꾸면 <strong>즉시 적용되고 영속</strong>됩니다.</p>
+<p><img src="/image/40-settings.svg" alt="통합 설정 화면(:settings)" loading="lazy" /></p>
+<h2 id="여는-법">여는 법</h2>
+<ul>
+<li>명령 프롬프트에서: <code>ESC</code> → <code>:</code> → <code>settings</code> 입력 후 Enter
+<ul>
+<li>별칭(같은 화면): <code>config</code>, <code>preferences</code>, <code>prefs</code>, <code>옵션</code></li>
+</ul>
+</li>
+<li>메뉴에서: 메뉴(prefix + Enter) → <strong>⚙ 설정…</strong></li>
+</ul>
+<h2 id="화면-구성">화면 구성</h2>
+<ul>
+<li><strong>좌측 — 카테고리 세로 탭</strong>: <code>표시 · 입력 · 동작 · 상태줄 · Claude · 고급 · 키</code>
+탭을 클릭(또는 <code>Tab</code>)하면 우측 목록에서 그 카테고리 위치로 점프합니다.</li>
+<li><strong>우측 — 전체 설정 목록(스크롤)</strong>: 카테고리별 dim 헤더(<code>── 표시 ──</code>)로 묶인 단일
+목록. 각 행은 <code>설정 이름</code> + 현재값/선택지를 보여 줍니다.</li>
+</ul>
+<h2 id="조작">조작</h2>
+<table>
+<thead>
+<tr>
+<th>키 / 동작</th>
+<th>효과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>↑</code> <code>↓</code></td>
+<td>행 이동</td>
+</tr>
+<tr>
+<td><code>←</code> <code>→</code> (또는 값 클릭)</td>
+<td>값 변경 — <strong>즉시 적용 + 영속</strong></td>
+</tr>
+<tr>
+<td><code>Enter</code></td>
+<td>문자열 설정은 입력 모달, 링크 행은 전용 화면 열기</td>
+</tr>
+<tr>
+<td><code>Tab</code> / 카테고리 탭 클릭</td>
+<td>해당 카테고리로 점프</td>
+</tr>
+<tr>
+<td><code>Esc</code> · <code>[x]</code> · 바깥 클릭</td>
+<td>닫기</td>
+</tr>
+</tbody>
+</table>
+<p>행 종류에 따라 <code>←→</code>가 다르게 동작합니다.</p>
+<ul>
+<li><strong>켜기/끄기(bool)</strong> — <code>켜짐 ⇄ 꺼짐</code> 토글</li>
+<li><strong>선택지(enum)</strong> — 한 줄에 펼친 선택지를 순환(예: 탭 바 표시 <code>항상 / 자동</code>)</li>
+<li><strong>숫자(ratio·int)</strong> — <code>‹ 0.18 ›</code>처럼 증감(흐리게 세기, 상태줄 갱신 주기 등)</li>
+<li><strong>문자열(str)</strong> — <code>Enter</code>로 입력 모달을 열어 값 입력(prefix, 시작 경로, 상태줄 포맷 등)</li>
+<li><strong>링크(link)</strong> — <code>Enter</code>/클릭으로 그 기능의 <strong>전용 화면</strong>을 엽니다(Claude·플러그인 항목)</li>
+</ul>
+<p>값은 변경 즉시 반영되며, 백엔드에 따라 알맞은 경로로 저장됩니다 — 표시/입력/동작 설정은
+config 파일에, 서버 옵션(단일 테두리·자동 이름 등)은 서버 옵션에, 언어는 로케일 설정에
+기록됩니다. 일부 항목은 <code>(재시작 시 발효)</code>로 표시됩니다(예: VT 파서).</p>
+<h2 id="카테고리별-설정">카테고리별 설정</h2>
+<h3 id="표시">표시</h3>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>종류</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>비활성 패널 흐리게</td>
+<td>bool</td>
+<td>비활성 패널을 흐리게 표시</td>
+</tr>
+<tr>
+<td>흐리게 세기</td>
+<td>ratio</td>
+<td>흐림 강도(0.0–0.8)</td>
+</tr>
+<tr>
+<td>탭 바 표시</td>
+<td>enum</td>
+<td><code>항상</code> / <code>자동</code>(2개 이상일 때만)</td>
+</tr>
+<tr>
+<td>상태줄 위치</td>
+<td>enum</td>
+<td><code>아래</code> / <code>위</code></td>
+</tr>
+<tr>
+<td>단일 패널 테두리</td>
+<td>bool</td>
+<td>패널이 하나일 때 테두리 생략</td>
+</tr>
+<tr>
+<td>패널 헤더 표시</td>
+<td>bool</td>
+<td>패널 상단 이름/상태 표시</td>
+</tr>
+<tr>
+<td>언어</td>
+<td>enum</td>
+<td><code>한국어</code> / <code>English</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="입력">입력</h3>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>종류</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>마우스</td>
+<td>bool</td>
+<td>마우스 조작 사용</td>
+</tr>
+<tr>
+<td>복사 모드 키</td>
+<td>enum</td>
+<td><code>vi</code> / <code>emacs</code> 키맵</td>
+</tr>
+<tr>
+<td>휠 스크롤백</td>
+<td>bool</td>
+<td>alt 화면에서 휠로 스크롤백</td>
+</tr>
+<tr>
+<td>prefix 키</td>
+<td>str</td>
+<td>prefix 키 조합(기본 <code>Ctrl-b</code>)</td>
+</tr>
+<tr>
+<td>붙여넣기 테두리 제거</td>
+<td>bool</td>
+<td>OS 네이티브 선택으로 복사할 때 딸려온 패널 테두리(박스드로잉 <code>─│├┤</code> 등)를 붙여넣기 단계에서 제거(기본 ON, <a href="#%EB%B6%99%EC%97%AC%EB%84%A3%EA%B8%B0-%ED%85%8C%EB%91%90%EB%A6%AC-%EC%A0%95%ED%99%94">#붙여넣기-테두리-정화</a>)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="동작">동작</h3>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>종류</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>새 패널 시작 경로</td>
+<td>str</td>
+<td>새 패널의 작업 디렉토리</td>
+</tr>
+<tr>
+<td>터미널 제목 설정</td>
+<td>bool</td>
+<td>OSC 제목을 창 제목에 반영</td>
+</tr>
+<tr>
+<td>상태줄 갱신 주기(초)</td>
+<td>int</td>
+<td>상태줄 갱신 간격(1–60)</td>
+</tr>
+<tr>
+<td>탭 자동 이름</td>
+<td>bool</td>
+<td>활성 프로그램으로 탭 이름 자동</td>
+</tr>
+<tr>
+<td>활동/벨 모니터</td>
+<td>bool</td>
+<td>비활성 탭의 활동·벨 표시</td>
+</tr>
+<tr>
+<td>패널 동기화</td>
+<td>bool</td>
+<td>입력을 모든 패널에 동시 전송</td>
+</tr>
+<tr>
+<td>리페인트 병합</td>
+<td>bool</td>
+<td>출력 폭증 시 리페인트 병합</td>
+</tr>
+<tr>
+<td>중첩 자동 어태치</td>
+<td>bool</td>
+<td>중첩 세션 자동 승격</td>
+</tr>
+<tr>
+<td>Windows 마우스 모션</td>
+<td>bool</td>
+<td>Windows 에서 마우스 any-motion 패스스루(기본 off — ConPTY 마우스 리포트 누출 방지)</td>
+</tr>
+<tr>
+<td>VT 파서</td>
+<td>enum</td>
+<td><code>pyte</code> / <code>native</code> (재시작 시 발효)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="상태줄">상태줄</h3>
+<table>
+<thead>
+<tr>
+<th>설정</th>
+<th>종류</th>
+<th>설명</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>status-left / status-right</td>
+<td>str</td>
+<td>좌/우 상태줄 포맷 문자열</td>
+</tr>
+<tr>
+<td>status-bg / status-fg</td>
+<td>str</td>
+<td>상태줄 배경/전경 색</td>
+</tr>
+</tbody>
+</table>
+<h3 id="claude">Claude</h3>
+<p>옵트인 보조 동작 토글 셋 — auto 모드에서 yes/no 자동 «예»(<code>claude-auto-yes</code>) · Claude 화면 깨짐
+자동 완화(<code>claude-auto-redraw</code>) · 프롬프트 단위 클리어(<code>prompt-clear</code>).
+→ 자세한 내용은 <a href="/docs/claude-code-plugins">Claude Code 기능</a>. (예전의 Claude 설정 팝업 · 모델 선택 · 토큰 로그 링크
+행은 그 화면들과 함께 2026-12 에 은퇴했습니다.)</p>
+<h3 id="고급링크-행">고급(링크 행)</h3>
+<p><code>Enter</code>/클릭으로 전용 화면을 엽니다 — 키 바인딩 목록(list-keys).</p>
+<h3 id="키-읽기-전용">키 (읽기 전용)</h3>
+<p><code>키</code> 탭은 ESC 모드·prefix 모드의 내장 키와 사용자 바인딩을 <strong>읽기 전용 레퍼런스</strong>로
+보여 줍니다(여기서는 값을 바꾸지 않습니다). 전체 키 목록은 <a href="/docs/user-manual">유저 매뉴얼</a>의 키 바인딩
+레퍼런스를 참고하세요.</p>
+<hr />
+<h2 id="붙여넣기-테두리-정화">붙여넣기 테두리 정화</h2>
+<p>OS(터미널 에뮬레이터) <strong>네이티브</strong> 마우스 드래그로 pytmux 화면을 복사하면, 패널 좌/우
+경계의 박스드로잉 문자(<code>│ ├ ┤ ─</code> 등)와 가로 구분선이 클립보드에 함께 섞여 코드
+붙여넣기가 깨집니다. <strong>붙여넣기 테두리 제거</strong>(<code>strip-box-drawing</code>, 입력 탭, 기본 ON)는
+pytmux 의 붙여넣기(Ctrl+V/paste-clipboard) 경로에서 각 줄 앞·뒤에 붙은 박스드로잉 런만
+타깃 제거하고, 테두리/구분선 전용 줄은 버립니다.</p>
+<ul>
+<li>줄 <strong>내부</strong>의 박스드로잉(markdown 표·아트)·원래 빈 줄·ASCII 파이프(<code>|</code>)·들여쓰기는
+보존하므로 일반 텍스트 붙여넣기에는 안전합니다(박스드로잉이 없으면 무동작).</li>
+<li>터미널 bracketed paste(예: 의도적 표 붙여넣기)는 보존을 위해 필터를 적용하지 않습니다.</li>
+<li>토글: <code>settings</code> → 입력 → &quot;붙여넣기 테두리 제거&quot;, 또는 명령 <code>strip-box-drawing on|off</code>.</li>
+<li>한계: 비활성 패널 텍스트 혼입(출처 패널 가로 범위 필요)은 붙여넣기 경로에서 잘라낼 수
+없어, pytmux 자체 선택(복사 모드)으로 처리합니다.</li>
+</ul>
+<hr />
+<h2 id="관련-문서">관련 문서</h2>
+<ul>
+<li><a href="/docs/user-manual">유저 매뉴얼</a> — 전체 사용법·키 바인딩·명령 레퍼런스</li>
+<li><a href="/docs/claude-code-plugins">Claude Code 기능</a> — Claude 관련 링크 항목의 전용 화면들</li>
+<li><a href="/docs/plugin-system">플러그인 시스템 소개</a> — <code>plugins</code> 링크가 여는 플러그인 관리</li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

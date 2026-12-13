@@ -10,6 +10,7 @@
 | `guide.html` | 상세 가이드 **개요**(15개 챕터로 가는 목차·카드) |
 | `guide/*.html` | 챕터별 상세 가이드 15장(`start`·`install`·`panes`·`tabs`·`scrollback`·`mouse`·`command`·`claude`·`tokens`·`remote`·`restart`·`tools`·`config`·`features`·`gui`). 각 페이지 하단에 이전·다음 페이저 |
 | `guide/feature/*.html` · `feature-nav.js` | 기능별 페이지와 그 공용 크롬(목차·이전/다음). 옛 `guide/plugin/*.html`·`guide/plugins.html` 은 새 주소로 보내는 리다이렉트 stub |
+| `docs.html` · `docs/*.html` · `docs-nav.js` | **문서 영역**(`/docs`) — 사용 매뉴얼 전문 · 화면 갤러리 · 설계·품질·성능·연혁 기록 25쪽. 2026-12-13 에 GitHub 위키를 걷고 그 내용을 옮겨 왔다(pytmux-957). 이제 **이 HTML 이 원본**이다 — 고칠 때는 이 파일을 고친다. 쪽 목록·묶음은 `docs-nav.js` 의 `DOCS` 와 `docs.html` 두 곳 |
 | `guide-nav.js` | 챕터 페이지 공용 크롬(상단 내비·목차 사이드바·이전/다음 페이저·푸터)을 `data-topic` 으로 주입. space 프로젝트 `guide-nav.js` 패턴 |
 | `styles.css` | 공용 다크 테마 스타일 |
 | `lightbox.js` | 스크린샷 클릭 확대(라이트박스) |

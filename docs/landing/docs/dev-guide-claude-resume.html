@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>개발자 가이드 — claude-resume 플러그인 — pytmux 문서</title>
+<meta name="description" content="claude-resume 는 이 머신에 저장된 과거 Claude Code 세션을 시각·프로젝트·AI 제목 으로 나열하고, 하나를 골라 Enter 하면 새 탭에서 그 세션을 리줌하는 피커 플러그인이다. 이 문서는 플러그인 내부 구조와 확장·테스트 방법을 다루는 개발자용 ">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="dev-guide-claude-resume">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="개발자-가이드--claude-resume-플러그인">개발자 가이드 — claude-resume 플러그인</h1>
+<p><code>claude-resume</code> 는 이 머신에 저장된 과거 Claude Code 세션을 <strong>시각·프로젝트·AI 제목</strong> 으로
+나열하고, 하나를 골라 Enter 하면 <strong>새 탭에서 그 세션을 리줌</strong>(<code>claude --resume &lt;id&gt;</code>)하는
+피커 플러그인이다. 이 문서는 플러그인 내부 구조와 확장·테스트 방법을 다루는 개발자용 가이드다.</p>
+<blockquote>
+<p>플러그인 일반 작성 규약은 <a href="/docs/plugin-authoring-guide">플러그인 제작 심층 가이드</a> 를, Claude Code 통합 플러그인 군 전체는
+<a href="/docs/claude-code-plugins">Claude Code 기능</a> 를 참조하라.</p>
+</blockquote>
+<h2 id="목차">목차</h2>
+<ul>
+<li><a href="#1-%EB%AA%A9%EC%A0%81%EA%B3%BC-%EC%A0%84%EC%B2%B4-%ED%9D%90%EB%A6%84">1. 목적과 전체 흐름</a></li>
+<li><a href="#2-%ED%8C%8C%EC%9D%BC-%EA%B5%AC%EC%84%B1">2. 파일 구성</a></li>
+<li><a href="#3-%EB%93%B1%EB%A1%9D--%EB%AA%85%EB%A0%B9%ED%9B%85%EB%A9%94%EC%8B%9C%EC%A7%80">3. 등록 — 명령·훅·메시지</a></li>
+<li><a href="#4-sessionspy--%EC%84%B8%EC%85%98-%EA%B8%B0%EB%A1%9D-%EC%97%B4%EA%B1%B0">4. sessions.py — 세션 기록 열거</a></li>
+<li><a href="#5-%ED%94%BC%EC%BB%A4-%ED%99%94%EB%A9%B43%EC%97%B4-ui">5. 피커 화면(3열 UI)</a></li>
+<li><a href="#6-%EC%84%A0%ED%83%9D%EB%A6%AC%EC%A4%8C-%EA%B2%BD%EB%A1%9C">6. 선택→리줌 경로</a></li>
+<li><a href="#7-%EB%B3%B4%EC%95%88-%EC%84%B8%EC%85%98-id-%EC%9C%84%EC%83%9D">7. 보안: 세션 id 위생</a></li>
+<li><a href="#8-%ED%99%95%EC%9E%A5%ED%95%98%EA%B8%B0">8. 확장하기</a></li>
+<li><a href="#9-%ED%85%8C%EC%8A%A4%ED%8A%B8">9. 테스트</a></li>
+<li><a href="#%EA%B4%80%EB%A0%A8-%EB%AC%B8%EC%84%9C">관련 문서</a></li>
+</ul>
+<hr />
+<h2 id="1-목적과-전체-흐름">1. 목적과 전체 흐름</h2>
+<p>Claude Code 는 대화 세션을 <strong>JSONL 기록 파일</strong>로 디스크에 남긴다. 이 플러그인은 그 기록을
+훑어 사람이 알아볼 수 있는 한 줄짜리 라벨(시각·프로젝트·제목)로 정리해 피커로 보여 주고,
+사용자가 고른 세션을 새 탭의 셸에서 다시 이어 가게 한다.</p>
+<p>핵심 설계 결정은 <strong>열거·리줌을 서버에서 수행</strong>한다는 것이다. 세션 파일이 서버 측 머신에
+있으므로 서버가 직접 읽어야 정확하고(remote-attach 상황에서도 올바른 머신을 본다), 새 탭의
+패널 id race 도 피한다. 클라이언트는 목록을 요청하고 받은 결과로 모달을 띄울 뿐이다.</p>
+<pre><code class="language-mermaid">flowchart TD
+    A[&quot;클라 명령 claude-resume&quot;]
+    B[&quot;서버 handle_server_request('claude_list_sessions')&quot;]
+    C[&quot;클라 handle_message(t == 'claude_sessions') → ClaudeResumeScreen 푸시&quot;]
+    D[&quot;서버 handle_server_request('claude_resume_session')&quot;]
+    E[&quot;서버 _broadcast_session(sess) → 전 클라에 새 탭 동기화&quot;]
+    A -- &quot;app.send_cmd('claude_list_sessions')&quot; --&gt; B
+    B -- &quot;sessions.list_sessions(limit=300)&quot; --&gt; C
+    C -- &quot;행 선택 + Enter&lt;br/&gt;send_cmd('claude_resume_session', session_id, cwd)&quot; --&gt; D
+    D -- &quot;new_window(path=cwd) → 새 패널 pty 에 'claude --resume &amp;lt;id&amp;gt;\r' write&quot; --&gt; E
+</code></pre>
+<p><strong>delete-to-disable</strong>: 이 플러그인 디렉토리를 통째로 지우면 <code>claude-resume</code> 명령과 서버 회신이
+조용히 사라지고 코어는 그대로 동작한다(코어는 이 플러그인을 직접 import 하지 않는다).</p>
+<hr />
+<h2 id="2-파일-구성">2. 파일 구성</h2>
+<table>
+<thead>
+<tr>
+<th>파일</th>
+<th>역할</th>
+<th style="text-align:center">textual 의존</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>__init__.py</code></td>
+<td>코어와의 계약 — 명령 메타·디스패치·메시지/요청 핸들러. 가벼움.</td>
+<td style="text-align:center">없음</td>
+</tr>
+<tr>
+<td><code>sessions.py</code></td>
+<td>세션 열거(순수 로직). <strong>서버에서 import</strong> 된다.</td>
+<td style="text-align:center">없음</td>
+</tr>
+<tr>
+<td><code>screen.py</code></td>
+<td>리줌 피커 모달. 클라에서 <strong>실제로 열 때 지연 import</strong>.</td>
+<td style="text-align:center">있음</td>
+</tr>
+</tbody>
+</table>
+<p><code>sessions.py</code> 와 <code>__init__.py</code> 는 textual 을 최상단에서 import 하지 않는다 — 서버 프로세스도
+이들을 읽기 때문이다. textual 위젯이 필요한 <code>screen.py</code> 는 <code>handle_message</code> 안에서 지연
+import 한다.</p>
+<hr />
+<h2 id="3-등록--명령훅메시지">3. 등록 — 명령·훅·메시지</h2>
+<p>플러그인은 <code>_ClaudeResumePlugin</code> 인스턴스(<code>PLUGIN</code>)로 레지스트리에 노출된다. 모든 후크 이름은
+다른 플러그인과 동일한 계약을 따른다.</p>
+<h3 id="명령-메타데이터">명령 메타데이터</h3>
+<pre><code class="language-python">COMMANDS = [
+    (&quot;claude-resume&quot;, &quot;이 머신의 Claude Code 세션 목록 — …&quot;, &quot;Claude&quot;),
+]
+NOARG    = {&quot;claude-resume&quot;, &quot;claude-sessions&quot;, &quot;cr&quot;}
+_ALIASES = (&quot;claude-resume&quot;, &quot;claude-sessions&quot;, &quot;cr&quot;)
+</code></pre>
+<ul>
+<li><code>COMMANDS</code> 는 코어가 <code>COMMANDS / COMPLETIONS / COMMAND_NOARG</code> 에 합쳐 쓴다. 세 번째 요소
+<code>&quot;Claude&quot;</code> 는 명령 카테고리다.</li>
+<li><code>claude-resume</code> 외에 별칭 <code>claude-sessions</code>, <code>cr</code> 을 받는다. 셋 다 인자가 없으므로 <code>NOARG</code>
+에 등록한다.</li>
+</ul>
+<h3 id="클라이언트-측-훅">클라이언트 측 훅</h3>
+<ul>
+<li><strong><code>attach_client(app)</code></strong> — <code>app.request_claude_sessions</code> 진입점을 설치한다. 이 함수는
+<code>app._want_claude_sessions = True</code> 플래그를 세우고 <code>app.send_cmd(&quot;claude_list_sessions&quot;)</code>
+로 서버에 목록을 요청한다.</li>
+<li><strong><code>handle_command(app, c, args)</code></strong> — <code>c</code> 가 별칭 중 하나면 <code>request_claude_sessions()</code> 를
+호출하고 <code>True</code>(소비) 반환.</li>
+<li><strong><code>handle_message(app, msg)</code></strong> — 서버 응답 <code>t == &quot;claude_sessions&quot;</code> 를 받으면, <strong>요청
+플래그가 서 있을 때만</strong>(<code>_want_claude_sessions</code>) 화면을 연다. 플래그가 없으면 방어적으로
+무시한다(요청하지 않은 응답 차단). 여기서 <code>screen.ClaudeResumeScreen</code> 을 지연 import 해
+<code>app.push_screen(...)</code> 한다.</li>
+</ul>
+<h3 id="서버-측-훅">서버 측 훅</h3>
+<ul>
+<li><strong><code>handle_server_request(server, sess, action, msg)</code></strong> — 두 액션을 처리한다.
+<ul>
+<li><code>&quot;claude_list_sessions&quot;</code> → <code>sessions.list_sessions(limit=_LIST_LIMIT)</code> 결과를
+<code>{&quot;t&quot;: &quot;claude_sessions&quot;, &quot;sessions&quot;: [...]}</code> 로 회신.</li>
+<li><code>&quot;claude_resume_session&quot;</code> → <a href="#6-%EC%84%A0%ED%83%9D%EB%A6%AC%EC%A4%8C-%EA%B2%BD%EB%A1%9C">6장</a> 참조.</li>
+</ul>
+</li>
+</ul>
+<h3 id="메뉴-진입">메뉴 진입</h3>
+<p>명령 메타가 카테고리 <code>&quot;Claude&quot;</code> 로 등록되므로 명령 팔레트/컨텍스트 메뉴의 Claude 그룹에서
+선택할 수 있고, <code>:claude-resume</code>(또는 <code>:cr</code>)로 직접 호출할 수도 있다.</p>
+<h3 id="i18n">i18n</h3>
+<p><code>i18n.register(...)</code> 로 ko/en 카탈로그를 싣는다. ko 는 <code>COMMANDS</code> 에서 <code>cmd.&lt;name&gt;</code> 키가
+자동 시드되고, 피커 화면 문자열(<code>cresume.title / .none / .hint / .opening</code>)을 ko·en 양쪽에
+보강한다. 화면 코드는 항상 <code>i18n.t(&quot;cresume.…&quot;)</code> 로 가져온다.</p>
+<hr />
+<h2 id="4-sessionspy--세션-기록-열거">4. sessions.py — 세션 기록 열거</h2>
+<p><code>sessions.py</code> 는 textual 무관 순수 로직이라 서버에서 바로 쓴다.</p>
+<h3 id="기록-위치일반화">기록 위치(일반화)</h3>
+<p>Claude Code 는 대화 세션을 <strong>사용자 홈의 Claude 세션 디렉토리</strong> 아래에 프로젝트별로 나누어
+저장한다. 개략적인 레이아웃은 다음과 같다.</p>
+<pre><code>~/.claude/projects/&lt;cwd-슬러그&gt;/&lt;session-uuid&gt;.jsonl
+</code></pre>
+<ul>
+<li><code>&lt;cwd-슬러그&gt;</code> = 그 세션의 작업 디렉토리 경로에서 구분자를 <code>-</code> 로 치환한 이름.</li>
+<li>각 <code>.jsonl</code> 은 <strong>줄당 1개 JSON 이벤트</strong>. 슬러그 역변환은 손실이라 그대로 라벨에 쓰지 않는다.</li>
+</ul>
+<p>진입점은 <code>projects_dir()</code> 로, <code>os.path.expanduser(&quot;~&quot;)</code> 아래의 세션 루트 경로를 돌려준다.
+하드코딩된 홈 경로는 없다.</p>
+<h3 id="라벨에-쓰는-줄-타입">라벨에 쓰는 줄 타입</h3>
+<table>
+<thead>
+<tr>
+<th><code>type</code></th>
+<th>필드</th>
+<th>용도</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ai-title</code></td>
+<td><code>aiTitle</code></td>
+<td>AI 생성 세션 제목(공식 <code>/resume</code> 피커가 보여주는 제목)</td>
+</tr>
+<tr>
+<td><code>last-prompt</code></td>
+<td><code>lastPrompt</code></td>
+<td>마지막 사용자 프롬프트</td>
+</tr>
+<tr>
+<td><code>user</code></td>
+<td><code>message.content</code></td>
+<td>사용자 메시지(첫 메시지 폴백 · 빈 세션 판별)</td>
+</tr>
+<tr>
+<td>(아무 줄)</td>
+<td><code>cwd</code></td>
+<td>세션 작업 디렉토리(리줌 시 그리로 cd)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="주요-함수">주요 함수</h3>
+<ul>
+<li><strong><code>parse_session(path)</code></strong> — JSONL 한 파일을 한 줄씩 읽어 메타 dict 를 만든다. 깨진 줄
+(<code>ValueError/TypeError</code>)·비-dict 는 건너뛴다. <code>cwd</code> 는 처음 본 값을 채택. 제목 우선순위는
+<strong><code>ai-title</code> &gt; <code>last-prompt</code> &gt; 첫 <code>user</code> 메시지 &gt; session id</strong>. <code>user</code> 이벤트가 0개인
+<strong>빈 세션은 <code>None</code></strong> 으로 제외한다(리줌 대상 아님). 결과 dict:<pre><code class="language-python">{&quot;id&quot;, &quot;cwd&quot;, &quot;title&quot;, &quot;mtime&quot;, &quot;ai_title&quot;, &quot;last_prompt&quot;}
+</code></pre>
+<code>_user_text(o)</code> 는 <code>content</code> 가 str 이거나 <code>[{type:&quot;text&quot;, text}]</code> 리스트인 두 형태를 모두
+처리한다. <code>_clean(s, n)</code> 은 개행·연속 공백을 한 칸으로 줄이고 <code>_TITLE_MAX</code>(200) 로 자른다.</li>
+<li><strong><code>_project_label(cwd, slug)</code></strong> — 표시용 프로젝트 라벨. <code>cwd</code> 가 있으면 <strong>마지막 두 경로
+요소</strong>(예: <code>dir/subdir</code>)를, 한 요소뿐이면 그 요소를, <code>cwd</code> 가 없으면 슬러그를 쓴다.</li>
+<li><strong><code>list_sessions(root=None, limit=None)</code></strong> — 루트 아래 모든 슬러그 디렉토리의 <code>*.jsonl</code> 을
+<code>parse_session</code> 으로 훑어, 각 항목에 <code>project</code> 라벨을 더하고 <strong><code>mtime</code> 내림차순(최신순)</strong>
+으로 정렬한다. <code>limit</code> 이 있으면 상위 N 만 반환. 디렉토리/파일 접근 실패(<code>OSError</code>)는 조용히
+건너뛰어 <strong>부분 결과라도</strong> 보여 준다. <code>root</code> 미지정 시 <code>projects_dir()</code> 를 쓴다 — 이
+인자 덕에 테스트에서 임시 디렉토리를 주입할 수 있다.</li>
+</ul>
+<p><code>__init__.py</code> 의 <code>_LIST_LIMIT = 300</code> 이 기본 상한이라, 아주 오래된 세션까지 무한정 나열하지
+않고 최신 300개만 보낸다.</p>
+<hr />
+<h2 id="5-피커-화면3열-ui">5. 피커 화면(3열 UI)</h2>
+<p><img src="/image/39-claude-resume.svg" alt="claude-resume 피커" loading="lazy" /></p>
+<p><code>ClaudeResumeScreen</code>(<code>ModalScreen</code>)이 서버가 보낸 세션 목록을 한 줄짜리 행으로 보여 준다.
+각 행은 <strong>세 열</strong>로 구성된다.</p>
+<pre><code>수정시각          프로젝트              제목
+─────────────  ────────────────────  ─────────────────────────
+MM-DD HH:MM    dir/subdir            AI 생성 제목 또는 폴백…
+</code></pre>
+<ul>
+<li><strong>시각</strong> — <code>_when(mtime)</code> 가 <code>&quot;%m-%d %H:%M&quot;</code> 로 포맷(로컬 시간). 실패 시 빈 문자열.</li>
+<li><strong>프로젝트</strong> — <code>_project_label</code> 결과를 <code>_cellpad(s, _PROJ_CELLS)</code> 로 <strong>표시 셀폭 22</strong> 에
+맞춰 우측 패딩·정렬한다. <code>_cellpad</code> 는 <code>clientutil._char_cells</code> 로 글자 폭을 재서 <strong>CJK 2칸</strong>
+을 고려하고, 넘치면 <code>…</code> 로 자른다(폭 계산이 폰트 무관해야 정렬이 맞는다).</li>
+<li><strong>제목</strong> — <code>parse_session</code> 이 고른 제목.</li>
+</ul>
+<p>행 빌드는 <code>_row(s)</code> 가 담당하고, 모든 텍스트 라벨은 <code>markup=False</code> 로 만들어 세션 제목 안의
+대괄호 등이 textual 마크업으로 오해되지 않게 한다. 세션이 없으면 리스트 대신
+<code>i18n.t(&quot;cresume.none&quot;)</code> 안내를 보인다. 하단 힌트는 <code>i18n.t(&quot;cresume.hint&quot;)</code>
+(<code>↑↓ 이동 · Enter 새 탭에서 리줌 · Esc 닫기</code>).</p>
+<h3 id="상호작용">상호작용</h3>
+<ul>
+<li><code>on_mount</code> — 세션이 있으면 <code>ListView</code> 에 포커스를 준다.</li>
+<li><code>on_list_view_selected</code> — Enter/클릭으로 행 선택. 아이템 id <code>cr_{i}</code> 에서 인덱스를 뽑아
+<code>_resume(idx)</code> 호출(<code>event.stop()</code> 으로 전파 차단).</li>
+<li><code>on_key</code> — <code>escape</code> 면 닫는다.</li>
+<li><code>on_click</code> — <code>[x]</code> 버튼(<code>crclose</code>) 클릭이나 <strong>모달 바깥(백드롭)</strong> 클릭이면 닫는다
+(<code>crbox</code> 안쪽인지 부모 체인을 거슬러 판정). 다른 모달과 동일한 닫기 동선.</li>
+</ul>
+<hr />
+<h2 id="6-선택리줌-경로">6. 선택→리줌 경로</h2>
+<p>행을 고르면 <code>_resume(idx)</code> 가:</p>
+<ol>
+<li><code>self.app.send_cmd(&quot;claude_resume_session&quot;, session_id=s[&quot;id&quot;], cwd=s[&quot;cwd&quot;])</code> 로 서버에
+리줌을 요청하고,</li>
+<li><code>i18n.t(&quot;cresume.opening&quot;, title=…)</code> 안내를 표시한 뒤,</li>
+<li>모달을 닫는다(<code>dismiss(None)</code>).</li>
+</ol>
+<p>서버 <code>handle_server_request(&quot;claude_resume_session&quot;, …)</code> 가:</p>
+<ol>
+<li><code>resume_command(msg[&quot;session_id&quot;])</code> 로 주입할 명령 문자열을 만든다. <strong>위생 실패면 <code>None</code></strong>
+을 받아 아무것도 하지 않는다(<a href="#7-%EB%B3%B4%EC%95%88-%EC%84%B8%EC%85%98-id-%EC%9C%84%EC%83%9D">7장</a>).</li>
+<li><code>server.new_window(sess, path=msg[&quot;cwd&quot;])</code> 로 <strong>세션의 원래 cwd</strong> 에서 새 탭을 연다(설계
+결정: cd 후 리줌).</li>
+<li>새 탭의 활성 패널 pty 에 <code>cmd</code>(=<code>claude --resume &lt;id&gt;\r</code>)를 UTF-8 로 write 한다. pty 가
+없거나 <code>OSError</code> 면 조용히 무시.</li>
+<li><code>server._broadcast_session(sess)</code> 로 세션 전 클라에 전체 동기화를 방송해 새 탭이 모두에게
+보이게 한다.</li>
+</ol>
+<p><code>resume_command(session_id, enter=&quot;\r&quot;)</code> 는 셸과 무관하게 <code>claude --resume &lt;id&gt;</code> + Enter 를
+만든다. <code>enter</code> 를 분리해 둔 덕에 테스트에서 개행을 비워 순수 명령 문자열만 검증할 수 있다.</p>
+<hr />
+<h2 id="7-보안-세션-id-위생">7. 보안: 세션 id 위생</h2>
+<p>세션 id 는 <strong>새 탭 셸에 그대로 주입</strong>되므로 셸 인젝션을 막아야 한다. <code>resume_command</code> 는
+정규식 게이트를 통과한 id 만 받는다.</p>
+<pre><code class="language-python">_ID_OK = re.compile(r&quot;^[A-Za-z0-9][A-Za-z0-9._-]*$&quot;)
+</code></pre>
+<ul>
+<li>영숫자로 시작하고 영숫자·<code>.</code>·<code>_</code>·<code>-</code> 만 허용(uuid 형식). 공백·<code>;</code>·<code>$</code>·따옴표 등 셸
+메타문자가 들어가면 매칭 실패.</li>
+<li>위생 실패 시 <code>resume_command</code> 가 <code>None</code> 을 돌려주고, 서버는 새 탭조차 열지 않는다.</li>
+</ul>
+<p>목록은 디스크의 파일명에서 id 를 얻지만, <strong>리줌 시점에 서버가 다시 한 번 위생 검사</strong>하므로
+클라가 임의 <code>session_id</code> 를 보내도 안전하다.</p>
+<hr />
+<h2 id="8-확장하기">8. 확장하기</h2>
+<ul>
+<li><strong>새 열·정렬 키 추가</strong> — <code>parse_session</code> 이 돌려주는 dict 에 필드를 더하고(<code>list_sessions</code>
+는 그대로 통과시킴), <code>screen._row</code> 에서 새 열을 그린다. 정렬을 바꾸려면 <code>list_sessions</code> 의
+<code>sort(key=…)</code> 를 수정.</li>
+<li><strong>다른 제목 소스</strong> — JSONL 의 새 줄 타입을 라벨에 쓰려면 <code>parse_session</code> 의 우선순위 사슬
+(<code>ai_title or last_prompt or first_user or session_id</code>)에 끼워 넣는다.</li>
+<li><strong>상한·페이지네이션</strong> — <code>_LIST_LIMIT</code> 을 조정하거나, <code>list_sessions(limit=…)</code> 호출부에서
+넘긴다. 매우 큰 환경이면 mtime 필터를 <code>list_sessions</code> 에 추가하는 편이 파싱 비용을 줄인다.</li>
+<li><strong>리줌 동작 변경</strong> — 새 탭 대신 현재 패널에서 리줌하는 등 동작을 바꾸려면
+<code>handle_server_request</code> 의 <code>claude_resume_session</code> 분기를 고친다. 주입 문자열은
+<code>resume_command</code> 한 곳에만 있으니 거기서 형태를 바꾼다.</li>
+<li><strong>새 별칭</strong> — <code>COMMANDS</code>/<code>NOARG</code>/<code>_ALIASES</code> 세 곳에 추가한다(<code>handle_command</code> 는
+<code>_ALIASES</code> 로 판정).</li>
+</ul>
+<p>플러그인 계약·레지스트리 훅 전반은 <a href="/docs/plugin-authoring-guide">플러그인 제작 심층 가이드</a> 를 보라.</p>
+<hr />
+<h2 id="9-테스트">9. 테스트</h2>
+<ul>
+<li><strong>순수 로직(<code>sessions.py</code>)</strong> — textual 의존이 없어 가장 쉽게 테스트한다. 임시 디렉토리에
+슬러그 폴더와 <code>*.jsonl</code> 픽스처를 만들고 <code>list_sessions(root=&lt;tmp&gt;)</code> 를 호출해 검증한다.
+확인 포인트:
+<ul>
+<li>제목 우선순위(<code>ai-title</code> &gt; <code>last-prompt</code> &gt; 첫 <code>user</code> &gt; id),</li>
+<li>빈 세션(<code>user</code> 0개) 제외,</li>
+<li><code>mtime</code> 내림차순 정렬과 <code>limit</code> 절단,</li>
+<li>깨진 JSON 줄·접근 실패를 건너뛰고 부분 결과를 돌려주는지(<code>OSError</code> 내성),</li>
+<li><code>_project_label</code> 의 마지막 두 경로 요소 규칙.
+<code>root</code> 인자 덕에 사용자 홈을 건드리지 않고 결정론적으로 돌릴 수 있다.</li>
+</ul>
+</li>
+<li><strong>위생</strong> — <code>resume_command</code> 에 정상 uuid·셸 메타문자·빈 문자열을 넣어 정상은 명령 문자열,
+불량은 <code>None</code> 임을 확인한다. <code>enter=&quot;&quot;</code> 로 개행을 빼면 비교가 깔끔하다.</li>
+<li><strong>화면(<code>screen.py</code>)</strong> — textual 모달이라 driver 로 직접 검증이 제한적이다. 단위 수준에서는
+<code>_cellpad</code> 의 셀폭 패딩/말줄임(CJK 2칸 포함)과 <code>_when</code> 포맷·예외 처리를 검증한다. 실제
+렌더는 스크린샷 하네스로 SVG 를 떠 시각 확인한다(플러그인 SVG 스크린샷 절차 참조).</li>
+<li><strong>전체 스위트</strong> — <code>python3 tests/run.py</code> 로 돌리고 <strong>요약줄(<code>N passed, 0 failed</code>)</strong> 을
+확인한다. 서브셋 실행은 플러그인 믹스인 poison 으로 가짜 실패가 날 수 있어, 권위는 항상
+전체 스위트다.</li>
+</ul>
+<hr />
+<h2 id="관련-문서">관련 문서</h2>
+<ul>
+<li><a href="/docs/claude-code-plugins">Claude Code 기능</a></li>
+<li><a href="/docs/dev-guide-claude-code">Dev Guide: claude-code 플러그인</a></li>
+<li><a href="/docs/plugin-authoring-guide">플러그인 제작 심층 가이드</a></li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

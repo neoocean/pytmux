@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>개발 가이드: claude-disable-feedback 플러그인 (걷음) — pytmux 문서</title>
+<meta name="description" content="Claude Code 가 화면에 띄우는 피드백 권유 문구 두 가지를 폭을 유지한 채 공백으로 덮어 화면에서 가렸습니다.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="dev-guide-claude-disable-feedback">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="개발-가이드-claude-disable-feedback-플러그인-걷음">개발 가이드: claude-disable-feedback 플러그인 (걷음)</h1>
+<blockquote>
+<p><strong>이 플러그인은 2026-10 에 pytmux 에서 걷었습니다.</strong> 옛 링크가 깨지지 않도록 이 안내만 남겨 둡니다.</p>
+</blockquote>
+<h2 id="무엇을-했나">무엇을 했나</h2>
+<p>Claude Code 가 화면에 띄우는 피드백 권유 문구 두 가지를 <strong>폭을 유지한 채 공백으로 덮어</strong> 화면에서 가렸습니다.</p>
+<ol>
+<li><strong>시작 팁</strong> — <code>Tip: Use /feedback to help us improve!</code></li>
+<li><strong>세션 평가 배너</strong> — <code>How is Claude doing this session? (optional)</code> 와 그 아래 평가 옵션 줄</li>
+</ol>
+<p>키는 주입하지 않고 표시만 가리는 단일 훅(<code>server_filter_rows</code>) 플러그인이었습니다.</p>
+<h2 id="왜-걷었나">왜 걷었나</h2>
+<p>이제 Claude Code CLI 의 설정이 같은 일을 직접 합니다. 문구를 글자 일치로 찾아 덮는 방식은 문구가 바뀌면 조용히 빗나가지만, CLI 설정은 그 표면 자체를 띄우지 않습니다. 플러그인 디렉토리를 지운 것만으로 기능이 사라졌습니다(<strong>delete-to-disable</strong>). <code>server_filter_rows</code> 훅 계약은 코어에 그대로 남아 있습니다.</p>
+<h2 id="대신-이렇게-끕니다">대신 이렇게 끕니다</h2>
+<p>Claude Code 설정(예: <code>~/.claude/settings.json</code>)에 두 값을 둡니다.</p>
+<pre><code class="language-json">{
+  &quot;spinnerTipsEnabled&quot;: false,
+  &quot;feedbackSurveyRate&quot;: 0
+}
+</code></pre>
+<ul>
+<li><code>spinnerTipsEnabled: false</code> — 시작 팁(<code>/feedback</code> 권유 포함)을 띄우지 않습니다. 팁 전체가 꺼집니다.</li>
+<li><code>feedbackSurveyRate: 0</code> — 세션 평가 배너를 띄우지 않습니다.</li>
+</ul>
+<h2 id="관련-문서">관련 문서</h2>
+<ul>
+<li><a href="/docs/claude-code-plugins">Claude Code 기능</a> — 「Claude Code 가 스스로 하게 된 것」 절에 함께 걷은 기능과 대체 설정이 모여 있습니다.</li>
+<li><a href="/docs/plugin-authoring-guide">플러그인 제작 심층 가이드</a> — §12.1 에 이 플러그인을 단일 훅 플러그인의 예로 남겨 두었습니다.</li>
+<li><a href="/docs/plugin-system">플러그인 시스템 소개</a></li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

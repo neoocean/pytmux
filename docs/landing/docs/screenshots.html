@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>pytmux 화면 갤러리 — pytmux 문서</title>
+<meta name="description" content="pytmux 의 주요 화면을 한눈에 모았습니다. 모든 스크린샷은 실제 클라이언트를 헤드리스로 운전해 자동 생성합니다 — 수작업 캡처가 아니라 코드가 그리는 실제 프레임입니다.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="screenshots">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="pytmux-화면-갤러리">pytmux 화면 갤러리</h1>
+<p>pytmux 의 주요 화면을 한눈에 모았습니다. 모든 스크린샷은
+<strong>실제 클라이언트를 헤드리스로 운전해 자동 생성</strong>합니다(<code>python3 scripts/gen_screenshots.py</code>)
+— 수작업 캡처가 아니라 코드가 그리는 실제 프레임입니다.</p>
+<blockquote>
+<p>처음 쓰신다면 <a href="/docs/user-manual">유저 매뉴얼</a> 을 보세요.</p>
+</blockquote>
+<hr />
+<h2 id="1-한-터미널-여러-패널">1. 한 터미널, 여러 패널</h2>
+<p>하나의 터미널을 패널로 나눠 씁니다. <strong>활성 패널은 파란 테두리</strong>, 비활성은 회색이고
+경계는 인접 패널과 <code>┬┴├┤</code> 로 이어집니다. 닫아도 셸은 백그라운드 데몬이 들고 있어
+다시 붙으면 그대로 이어집니다.</p>
+<p><img src="/image/02-split-lr.svg" alt="좌우 분할 — 활성 패널 파란 테두리" loading="lazy" /></p>
+<p><img src="/image/03-split-nested.svg" alt="중첩 분할 — 세 패널이 ┬┴├┤ 경계로 연결" loading="lazy" /></p>
+<p>한 패널만 전체화면으로 키우는 <strong>줌</strong>(상태줄에 <code>Z</code>):</p>
+<p><img src="/image/04-zoom.svg" alt="줌 — 한 패널 전체화면" loading="lazy" /></p>
+<hr />
+<h2 id="2-탭">2. 탭</h2>
+<p>최상위는 <strong>탭</strong>입니다. 탭이 하나여도 상단 탭바(+ 마지막 탭 오른쪽 <code>[+]</code>)가 나오고,
+활성 탭은 아래 콘텐츠와 <strong>노트북 탭 모양</strong>으로 이어집니다. 드래그·명령으로 재정렬합니다.</p>
+<p><img src="/image/08-tabs-multi.svg" alt="여러 탭 + 이름변경" loading="lazy" /></p>
+<p><code>ESC</code> → <code>Tab</code> <strong>탭 스위처</strong> — 목록에서 골라 전환합니다. 원격(<code>⇄</code>) 탭은 <strong>분홍</strong>,
+고정 탭의 <code>*</code> 는 경고색, 패널 2개 이상 탭 밑엔 <strong>패널 줄</strong>(<code>Enter</code> = 그 패널로).
+<code>↑↓</code> 끝에서 순환, <code>Home</code>/<code>End</code>/<code>PgUp</code>/<code>PgDn</code> 지원.</p>
+<p><img src="/image/49-tab-switcher.svg" alt="탭 스위처 — 원격 분홍·핀 경고색·패널 줄" loading="lazy" /></p>
+<hr />
+<h2 id="3-외우지-않아도-되는-조작--메뉴--명령-프롬프트">3. 외우지 않아도 되는 조작 — 메뉴 · 명령 프롬프트</h2>
+<p>단축키를 다 외우지 않아도 <strong>우클릭 메뉴</strong>(또는 <code>prefix Enter</code>)와 <strong>명령 프롬프트</strong>
+(<code>prefix :</code>)로 거의 모든 동작을 할 수 있습니다. 명령 프롬프트는 입력하는 동안
+<strong>고스트 자동완성</strong>으로 다음 글자를 제안합니다.</p>
+<p><img src="/image/05-menu.svg" alt="메뉴 (prefix Enter / 우클릭) — 자주 쓰는 항목 + 패널/레이아웃/탭 그룹" loading="lazy" /></p>
+<p><img src="/image/36-menu-submenu.svg" alt="메뉴 서브메뉴 — 그룹을 펼친 모습" loading="lazy" /></p>
+<p><img src="/image/06-command-prompt.svg" alt="명령 프롬프트 — 고스트 자동완성" loading="lazy" /></p>
+<p><code>?</code>(또는 <code>help</code>)로 여는 <strong>명령 목록 팝업</strong> — 카테고리 탭·검색·스크롤:</p>
+<p><img src="/image/17-command-popup.svg" alt="명령 목록 팝업 — 카테고리·검색" loading="lazy" /></p>
+<hr />
+<h2 id="4-스크롤백--네트워크-상태">4. 스크롤백 · 네트워크 상태</h2>
+<p>copy-mode 로 따로 들어가지 않아도 패널 위에서 <strong>휠을 올리면 바로 지난 출력</strong>을 봅니다
+(패널마다 독립).</p>
+<p><img src="/image/15-scrollback.svg" alt="스크롤백(복사 모드) — 지난 출력" loading="lazy" /></p>
+<p>클라↔서버 IPC 지연이 커지면 패널 외곽선을 <strong>빨간색</strong>으로 알리고, 고착되면 실행 중
+셸/Claude 를 죽이지 않고 IPC 만 다시 세워 회복합니다.</p>
+<p><img src="/image/16-degraded.svg" alt="네트워크 degraded — 외곽선 빨강" loading="lazy" /></p>
+<hr />
+<h2 id="5-원격-pytmux-탭-어태치--분홍-탭분홍-외곽선">5. 원격 pytmux 탭 어태치 — 분홍 탭·분홍 외곽선</h2>
+<p>ssh 안에서 pytmux 를 또 띄우는 중첩 대신, 다른 머신의 pytmux 탭을 <strong>이 pytmux 의 탭바로
+그대로</strong> 가져옵니다(<code>remote-attach &lt;host&gt;</code>). 원격 탭은 <code>⇄host:이름</code> <strong>분홍 탭</strong>으로
+병합되고, 그 탭을 보는 동안 <strong>패널 외곽선까지 분홍</strong>이라 로컬과 한눈에 구분됩니다. 원격
+셸에서 그냥 <code>pytmux</code> 를 쳐도 바깥 pytmux 가 자동으로 어태치합니다(<code>nest-auto-attach</code>, 기본 ON).</p>
+<p><img src="/image/34-remote-attach.svg" alt="원격 pytmux 탭 어태치 — 분홍 탭바(⇄remote:cmd)·분홍 패널 외곽선" loading="lazy" /></p>
+<blockquote>
+<p>전제는 키 인증 또는 ControlMaster 설정이며, 원격 실행은 바깥 remote-attach 로 자동 승격됩니다.</p>
+</blockquote>
+<hr />
+<h2 id="6-작업-보존-재시작">6. 작업 보존 재시작</h2>
+<p><code>restart-server</code>/<code>restart-all</code> 은 열린 패널의 <strong>셸·실행 중 프로그램·스크롤백을 살린 채
+코드만 새 이미지로 교체</strong>합니다(제자리 re-exec). <code>restart-check</code> 드라이런으로 먼저
+안전을 점검합니다.</p>
+<p><img src="/image/21-restart-check.svg" alt="restart-check 드라이런 — 작업보존 재시작 안전점검" loading="lazy" /></p>
+<hr />
+<h2 id="7-기본-제공-기능">7. 기본 제공 기능</h2>
+<p>아래는 pytmux 본체에 들어 있는 기본 제공 기능입니다(2026-12 이전에는 «플러그인» 으로
+불렸습니다). 기능별 사용법은 <a href="https://pytmux.woojinkim.org/guide/features">기능 안내</a>.</p>
+<h3 id="-clock--큰-블록-시계">🕐 clock — 큰 블록 시계</h3>
+<p>패널 전체를 큰 블록 시계로 덮습니다(<code>:clock-mode</code>, 상태줄 시각 클릭, <code>prefix t</code>). 뒤
+패널 출력은 흐리게(dim) 유지됩니다.</p>
+<p><img src="/image/18-clock.svg" alt="시계 모드 — 큰 블록 시계" loading="lazy" /></p>
+<h3 id="-calendar--큰-달력">📅 calendar — 큰 달력</h3>
+<p>패널을 이번 달 달력으로 덮고 오늘을 강조합니다(<code>:calendar-mode</code>, 상태줄 날짜 클릭).
+패널이 충분히 크면 자동으로 블록-숫자 달력이 됩니다.</p>
+<p><img src="/image/09-calendar.svg" alt="큰 달력 오버레이 — 블록-숫자, 오늘 강조" loading="lazy" /></p>
+<h3 id="-ncd--디렉토리-트리-norton-change-directory-풍">🗂️ ncd — 디렉토리 트리 (Norton Change Directory 풍)</h3>
+<p><code>:ncd</code>(별칭 <code>nc</code>)로 루트→cwd 까지 펼친 디렉토리 트리를 띄웁니다. ↑↓ 탐색·이름 타이핑
+즉시 찾기·Enter 로 그 디렉토리로 <code>cd</code>·⇧Enter/^O 로 새 패널에서 열기.</p>
+<p><img src="/image/27-ncd.svg" alt="ncd 디렉토리 트리 — DOS 블루 패널, 루트→cwd 펼침" loading="lazy" /></p>
+<h3 id="한영-ime-indicator--ime-상태-배지">한/영 ime-indicator — IME 상태 배지</h3>
+<p>화면 우상단에 현재 입력기(한/영) 상태를 작은 배지(<code>[한]</code>/<code>[EN]</code>)로 표시합니다. macOS 는
+OS 입력소스를 실측해 <strong>입력 없이도 즉시</strong> 따라옵니다.</p>
+<p><img src="/image/33-ime.svg" alt="IME 한/영 배지 — 우상단 [한]" loading="lazy" /></p>
+<h3 id="-claude-code--claude-code-통합">🤖 claude-code — Claude Code 통합</h3>
+<p>실행 중인 Claude Code 의 상태(대기 <code>○</code>/처리중 <code>◐</code>/리밋 <code>⊘</code>)를 탭에 표시하고, 상태줄에
+<strong>사용량 배지</strong>(5h·주간 한도 사용률 · <code>ctx:N%</code> · 모델 이름)를 붙입니다. 한도 배지는 Claude
+Code 의 <code>/usage</code> 와 같은 Anthropic OAuth 사용량 API 에서 읽고, 누르면 지금 다시 읽습니다
+(<code>claude-usage</code>). 권한모드 선택 등을 제공합니다.</p>
+<p><img src="/image/22-claude-real.svg" alt="Claude Code 실행 — 상태 아이콘·사용량 배지" loading="lazy" /></p>
+<p>권한모드 footer 클릭 → 선택 팝업(auto/default/plan):</p>
+<p><img src="/image/13-perm-mode.svg" alt="권한모드 선택 팝업" loading="lazy" /></p>
+<blockquote>
+<p>pytmux 가 토큰을 직접 세던 화면(토큰 사용량 팝업 · 사용 한도 화면 · Claude 설정 팝업)은
+2026-12 에 은퇴했습니다 — 사용량은 Claude Code 의 <code>/usage</code> 와 위 배지로 봅니다.</p>
+</blockquote>
+<h3 id="-claude-prompt-history--프롬프트-히스토리">📝 claude-prompt-history — 프롬프트 히스토리</h3>
+<p>Claude 패널에 입력한 프롬프트를 시간순으로 모아 팝업(<code>prompt-history</code>, 별칭 <code>prompts</code>·<code>ph</code>)
+으로 보거나, <code>:</code> 작성 중엔 직전 프롬프트를 미리보기로 띄웁니다.</p>
+<p><img src="/image/31-prompt-history.svg" alt="프롬프트 히스토리 팝업 — 시간순" loading="lazy" /></p>
+<h3 id="-p4-show-submitted-changelists--퍼포스-cl-목록">🧾 p4-show-submitted-changelists — 퍼포스 CL 목록</h3>
+<p><code>p4changes</code>(별칭 <code>submitted</code>)로 현재 패널 cwd 의 퍼포스 설정 그대로 submitted CL 목록을
+풀스크린으로 띄웁니다. ↑↓ 스크롤·Enter 로 <code>p4 describe</code> 상세 팝업.</p>
+<p><img src="/image/32-p4changes.svg" alt="submitted CL 목록 — 풀스크린, CL/시각/사용자/설명" loading="lazy" /></p>
+<p>목록에서 CL 하나에 <strong>Enter</strong> 를 누르면 그 위로 <code>p4 describe</code> 상세 팝업이 올라옵니다 —
+제목에 <code>@CL</code>, 본문에 변경 설명과 영향 파일 목록(↑↓·PgUp/PgDn 스크롤, Esc 로 목록 복귀).</p>
+<p><img src="/image/35-p4-describe.svg" alt="p4changes 상세 — CL 에 Enter → p4 describe 팝업" loading="lazy" /></p>
+<h3 id="-claude-resume--claude-세션-리줌-피커">🔄 claude-resume — Claude 세션 리줌 피커</h3>
+<p><code>claude-resume</code>(별칭 <code>claude-sessions</code>·<code>cr</code>)로 이 머신의 Claude Code 세션 목록을 모달로
+띄워, 하나를 골라 <strong>새 탭에서 <code>claude --resume</code> 으로 이어</strong> 엽니다. 각 행은 수정시각 ·
+프로젝트 · AI 생성 제목 3열이고, ↑↓ 로 고른 뒤 Enter(또는 클릭)로 리줌합니다.</p>
+<p><img src="/image/39-claude-resume.svg" alt="claude-resume 리줌 피커 — 시각·프로젝트·AI 제목 3열" loading="lazy" /></p>
+<h3 id="-blocks--명령-블록--스티키-프롬프트-바--요약-판">🧱 blocks — 명령 블록 · 스티키 프롬프트 바 · 요약 판</h3>
+<p>셸 통합(OSC 133)이나 Claude 턴으로 「명령 하나 + 그 출력」을 블록으로 압니다. 위로 굴리면 패널 첫 줄에
+지금 보는 출력의 명령이 <code>▲</code> 띠로 붙고, 띠를 누르면 그 프롬프트로 건너뜁니다.</p>
+<p><img src="/image/53-blocks-sticky.svg" alt="스티키 프롬프트 바 — 위로 굴린 패널 첫 줄의 ▲ ./build.sh" loading="lazy" /></p>
+<p><code>summary</code> 는 블록 목록을 결과 표식(<code>ok</code>·<code>err</code> …) · 명령 · 작업 디렉토리로 한 판에 보여 줍니다.</p>
+<p><img src="/image/54-blocks-summary.svg" alt="블록 요약 판 — ok·err 표식과 명령·작업 디렉토리" loading="lazy" /></p>
+<h3 id="그-밖의-기능-전용-화면-없음">그 밖의 기능 (전용 화면 없음)</h3>
+<p>화면 없이 동작하거나 다른 화면을 거드는 기능입니다.</p>
+<ul>
+<li>패널 출력을 파일로 기록하던 <strong>rec</strong>(출력 캡처 · replay)는 2026-12 에 은퇴했습니다.</li>
+</ul>
+<hr />
+<blockquote>
+<p>이 갤러리의 스크린샷을 다시 만들려면: <code>python3 scripts/gen_screenshots.py</code>(전체) 또는
+<code>python3 scripts/gen_screenshots.py &lt;필터&gt;</code>(예: <code>31-prompt-history</code>). 새 장면을 추가하면
+같은 생성기에 등록하세요(수작업 캡처 금지).</p>
+<p><strong>Claude 컷(11·13·22)은 따로입니다</strong> — <code>python3 scripts/gen_screenshots.py claude-suite</code>.
+합성 픽스처가 아니라 <strong>진짜 <code>claude</code> 를 한 세션 띄워</strong> 운전하므로 <strong>실 API 호출</strong>이
+일어나고(그래서 무인자 전체 생성에서 제외됩니다) <strong>실 계정 화면</strong>이 그대로 찍힙니다.
+모델은 촬영 시점 기본값을 따라가지 않도록 생성기가 고정합니다(<code>_SHOT_CLAUDE_MODEL</code>).</p>
+<p>⚠️ <strong>공개 전 렌더해서 눈으로 확인하세요 — 특히 위 라이브 컷.</strong> SVG 는 글자를 벡터
+path 로 굽기 때문에 구운 뒤엔 <strong>grep 이 무력</strong>합니다 — 리댁션이 놓친 실 경로·링크·계정이
+그대로 굳어도 텍스트 검색으로는 안 잡힙니다(실제로 라이브 컷에 실 세션 링크가 구워져
+공개된 적이 있고, 육안 확인으로 발견했습니다). 생성·리댁션 규칙과 절차는
+<a href="/docs/contributing">기여/작업 규칙 (pytmux)</a> 의 &quot;스크린샷&quot; 절이 정본입니다.</p>
+</blockquote>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

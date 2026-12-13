@@ -373,3 +373,18 @@ section { padding: 64px 0; }
    들여쓴 하위 항목이 글머리표 없이 다 펼쳐진다(2026-10-02 실측). 미리보기에서는 하위 목록을 걷는다. */
 .cl-news li ul { display: none; }
 .cl-news li .pill { margin-left: 0; margin-right: 4px; }
+
+/* ── 문서 영역(/docs · 옛 GitHub 위키를 옮긴 쪽 — pytmux-957) ── */
+.toc h4.toc-group { margin: 18px 0 6px; }
+.wikidoc h1 { font-size: 34px; letter-spacing: -1px; margin: 0 0 14px; }
+.wikidoc h4 { font-size: 17px; margin: 18px 0 6px; }
+.wikidoc pre { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 13.5px; line-height: 1.55; }
+.wikidoc code { font-family: var(--mono); font-size: 0.9em; }
+.wikidoc :not(pre) > code { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; color: var(--text); }
+.wikidoc blockquote { margin: 16px 0; padding: 10px 16px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; }
+.wikidoc blockquote p { margin: 6px 0; }
+.wikidoc img { max-width: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-soft); }
+.wikidoc table { display: block; overflow-x: auto; }
+.wikidoc hr { border: none; border-top: 1px solid var(--border); margin: 28px 0; }
+.doclist { list-style: none; padding: 0; }
+.doclist li { margin: 6px 0; }

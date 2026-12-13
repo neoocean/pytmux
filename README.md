@@ -8,12 +8,12 @@ Python + [Textual](https://textual.textualize.io/) 로 만든 **tmux 유사 터�
 
 > 📖 **사용법은 매뉴얼에 있습니다.** 설치부터 패널·탭·마우스·메뉴·명령·Claude 연동·
 > 운영까지 **실제 화면 스크린샷**과 함께 안내하는
-> **[사용 매뉴얼 → 위키](https://github.com/neoocean/pytmux/wiki/User-Manual)** 를 보세요. 이 README 는 프로젝트
+> **[사용 매뉴얼 → 소개 사이트](https://pytmux.woojinkim.org/docs/user-manual)** 를 보세요. 이 README 는 프로젝트
 > 소개입니다.
 >
 > - 🌐 **[소개 사이트 → pytmux.woojinkim.org](https://pytmux.woojinkim.org/)** — 핵심 가치·기능·Claude
 >   연동·화면을 한 페이지로 둘러보기(설치~기능별 **[상세 가이드](https://pytmux.woojinkim.org/guide.html)** 포함).
-> - 🖼️ **[화면 갤러리 → 위키](https://github.com/neoocean/pytmux/wiki/Screenshots)** — pytmux 의
+> - 🖼️ **[화면 갤러리 → 소개 사이트](https://pytmux.woojinkim.org/docs/screenshots)** — pytmux 의
 >   주요 화면을 한눈에(스크린샷 + 짧은 설명).
 > - 🧰 **[기능별 안내 → 소개 사이트](https://pytmux.woojinkim.org/guide/features)** — 시계·달력·ncd·mdir·Claude
 >   연동·프롬프트 히스토리·셸 블록 등 기본 제공 기능을 하나씩.
@@ -146,18 +146,20 @@ python3 pytmux.py        # 서버가 없으면 자동 기동 후 attach, 있으�
 키를 누르거나, 마우스/메뉴로 조작하면 됩니다.
 
 **자세한 사용법** — 키 바인딩, 마우스 조작, 메뉴·명령 프롬프트, 스크롤백, 설정 파일,
-Claude Code 연동, 작업 보존 재시작까지 — 은 **[사용 매뉴얼(위키)](https://github.com/neoocean/pytmux/wiki/User-Manual)**
+Claude Code 연동, 작업 보존 재시작까지 — 은 **[사용 매뉴얼](https://pytmux.woojinkim.org/docs/user-manual)**
 에 실제 화면 스크린샷과 함께 정리돼 있습니다.
 
 ## 문서
 
-- **[사용 매뉴얼(위키)](https://github.com/neoocean/pytmux/wiki/User-Manual) — 📖 상세 사용 매뉴얼(실제 화면 스크린샷 포함). 처음
+- **[사용 매뉴얼](https://pytmux.woojinkim.org/docs/user-manual) — 📖 상세 사용 매뉴얼(실제 화면 스크린샷 포함). 처음
   쓰신다면 여기부터.**
-- [화면 갤러리(위키)](https://github.com/neoocean/pytmux/wiki/Screenshots) — 🖼️ 화면 갤러리: pytmux 의
+- [화면 갤러리](https://pytmux.woojinkim.org/docs/screenshots) — 🖼️ 화면 갤러리: pytmux 의
   주요 화면을 스크린샷 + 짧은 설명으로 한눈에.
 - [기능 안내(소개 사이트)](https://pytmux.woojinkim.org/guide/features) — 🧰 기본 제공 기능별 사용 안내.
-- [기능 비교(위키)](https://github.com/neoocean/pytmux/wiki/Tmux-Feature-Comparison) — tmux 대비 기능 제안과 구현 현황
-- [기여 규칙(위키)](https://github.com/neoocean/pytmux/wiki/Contributing) — 기여/서브밋 규칙
+- [기능 비교](https://pytmux.woojinkim.org/docs/tmux-feature-comparison) — tmux 대비 기능 제안과 구현 현황
+- [기여 규칙](https://pytmux.woojinkim.org/docs/contributing) — 기여/서브밋 규칙
+- [문서 전체 목록](https://pytmux.woojinkim.org/docs) — 설계·품질·성능·연혁 기록까지(옛 GitHub 위키를 옮겨 왔습니다)
+- [소스 저장소(GitHub)](https://github.com/neoocean/pytmux) — 코드 · 릴리스 · 내려받기
 
 ## 클라이언트 셋 — 서버는 하나
 
@@ -181,12 +183,12 @@ cd client
 cargo build --release -p gui   # → target/release/pytmux-gui
 ```
 
-키·마우스·화면은 파이썬 클라와 같습니다 — [매뉴얼 위키](https://github.com/neoocean/pytmux/wiki/Manual) 를 보세요.
+키·마우스·화면은 파이썬 클라와 같습니다 — [사용 매뉴얼](https://pytmux.woojinkim.org/docs/user-manual) 를 보세요.
 파이썬 클라만 쓰신다면 이 디렉터리는 몰라도 됩니다 — 서버와 `pytmux` 명령은 Rust 없이 돕니다.
 
 ## 상태
 
-[기능 비교 위키](https://github.com/neoocean/pytmux/wiki/Tmux-Feature-Comparison) 의 모든 기능(패널/탭/단일 세션/복사 모드/명령·설정/상태줄·탭바·UI/
+[기능 비교 문서](https://pytmux.woojinkim.org/docs/tmux-feature-comparison) 의 모든 기능(패널/탭/단일 세션/복사 모드/명령·설정/상태줄·탭바·UI/
 통합·자동화)이 구현되어 있습니다. 구현은 `pytmuxlib/` 패키지로 모듈화되어 있고
 (`server`/`client`/`model`/`protocol`/`claude`/플랫폼 추상층 등), `pytmux.py` 가
 진입점입니다. macOS/Linux 에 더해 **Windows 네이티브(ConPTY)** 백엔드를 지원하며 실

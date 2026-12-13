@@ -1,7 +1,8 @@
 # CLAUDE.md — pytmux 에이전트 온보딩
 
 > LLM/에이전트가 이 저장소에서 작업할 때 먼저 읽는 30초 안내(LLM 친화성 4-3).
-> 사람용 상세 문서는 **GitHub 위키**(매뉴얼·갤러리·기능·기능비교·기여)와
+> 사람용 상세 문서는 **소개 사이트**(`docs/landing/` → pytmux.woojinkim.org · 가이드 `/guide` · 매뉴얼·갤러리·
+> 기능비교·기여 등 문서 `/docs` — GitHub 위키는 2026-12-13 에 걷고 이리로 옮겼다 · pytmux-957)와
 > **이슈 트래커**(내부 산문 — 저장소에는 없다. §LLM 작업 팁 ⛔ 문서 절).
 > **Rust 클라 전용 안내는 [`client/CLAUDE.md`](client/CLAUDE.md)** — 빌드·게이트·라이브
 > 하네스가 거기 있다. 아래 ⛔ 안전 규율은 **이 파일 한 벌**이 정본이고 클라 쪽은 참조만 한다.
@@ -381,5 +382,5 @@ python3 qa/run.py --ingest                             # ⛔ 이걸 안 부르�
   p4 opened -c <CL> | sed 's/#.*//' | grep -v "/pytmux/" | xargs p4 reopen -c default
   p4 opened -c <CL> | grep -vc "/pytmux/"     # 0 이어야 제출
   ```
-- 자세한 워크플로·코딩 규약은 **GitHub 위키 `Contributing`**(`docs/CONTRIBUTING.md` 는
-  위키로 이전하며 삭제됨 — p4 60012).
+- 자세한 워크플로·코딩 규약은 **소개 사이트 문서 `/docs/contributing`**(`docs/landing/docs/contributing.html` ·
+  옛 GitHub 위키 `Contributing` 을 옮긴 것 — pytmux-957).

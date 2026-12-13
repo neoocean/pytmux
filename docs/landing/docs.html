@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>문서 목록 — pytmux 문서</title>
+<meta name="description" content="pytmux 사용 매뉴얼 · 화면 갤러리 · 설계·품질·성능 문서 모음">
+<link rel="stylesheet" href="styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+      <header style="margin-bottom:8px;">
+        <span class="kicker">문서</span>
+        <h1 style="font-size:36px;letter-spacing:-1px;margin:6px 0 10px;">pytmux 문서</h1>
+        <p style="font-size:18px;">사용 매뉴얼 전문과 설계·품질·성능 기록을 모았습니다. 처음이라면
+        <a href="/guide">상세 가이드</a>(챕터별 안내)부터, 키·명령 전체 레퍼런스는
+        <a href="/docs/user-manual">사용 매뉴얼</a>에서 찾으세요.</p>
+        <p class="note">예전 GitHub 위키(<code>github.com/neoocean/pytmux/wiki</code>)의 내용은 모두 이 문서 영역으로 옮겨졌습니다.</p>
+      </header>
+      <h2>소개 · 사용</h2>
+      <ul class="doclist">
+        <li><a href="/docs/project-overview">프로젝트 소개 (Project Overview)</a></li>
+        <li><a href="/docs/user-manual">유저 매뉴얼</a></li>
+        <li><a href="/docs/screenshots">pytmux 화면 갤러리</a></li>
+        <li><a href="/docs/settings-popup">설정 팝업 (:settings)</a></li>
+        <li><a href="/docs/single-session-model">단일 세션 모델을 채용한 이유</a></li>
+        <li><a href="/docs/tmux-feature-comparison">tmux 기능 대비 pytmux 기능 제안</a></li>
+      </ul>
+      <h2>Claude Code 기능</h2>
+      <ul class="doclist">
+        <li><a href="/docs/claude-code-plugins">Claude Code 기능</a></li>
+        <li><a href="/docs/dev-guide-claude-code">Dev Guide: claude-code 플러그인</a></li>
+        <li><a href="/docs/dev-guide-claude-prompt-history">개발자 가이드 — claude-prompt-history 플러그인</a></li>
+        <li><a href="/docs/dev-guide-claude-resume">개발자 가이드 — claude-resume 플러그인</a></li>
+        <li><a href="/docs/dev-guide-claude-disable-feedback">개발 가이드: claude-disable-feedback 플러그인 (걷음)</a></li>
+        <li><a href="/docs/dev-guide-claude-token-usage-view">Dev Guide: claude-token-usage-view (은퇴)</a></li>
+      </ul>
+      <h2>플랫폼 · 성능</h2>
+      <ul class="doclist">
+        <li><a href="/docs/why-pytmux-on-windows">왜 Windows에서 tmux 대신 pytmux인가</a></li>
+        <li><a href="/docs/platform-differences">macOS와 Windows 동작 차이</a></li>
+        <li><a href="/docs/performance-benchmarks">퍼포먼스 벤치마크 보고서</a></li>
+      </ul>
+      <h2>품질 · 보안</h2>
+      <ul class="doclist">
+        <li><a href="/docs/code-review">코드 리뷰 결과</a></li>
+        <li><a href="/docs/code-review-report">코드 리뷰 보고서 (2026-06-20)</a></li>
+        <li><a href="/docs/security-audit">보안 감사 결과 (Security Audit Results)</a></li>
+      </ul>
+      <h2>리뷰 · 분석 보고서</h2>
+      <ul class="doclist">
+        <li><a href="/docs/performance-review">성능 리뷰 보고서</a></li>
+        <li><a href="/docs/feasibility-studies">타당성 검토 모음 (Feasibility Studies)</a></li>
+        <li><a href="/docs/design-tradeoffs-and-investigations">설계 트레이드오프와 조사</a></li>
+      </ul>
+      <h2>연혁 · 기여</h2>
+      <ul class="doclist">
+        <li><a href="/docs/development-history">발전 과정 — 시작부터 지금까지</a></li>
+        <li><a href="/docs/contributing">기여/작업 규칙 (pytmux)</a></li>
+      </ul>
+      <h2>옛 플러그인 기록(역사)</h2>
+      <ul class="doclist">
+        <li><a href="/docs/plugin-system">플러그인 시스템 소개</a></li>
+        <li><a href="/docs/plugin-authoring-guide">플러그인 제작 심층 가이드</a></li>
+      </ul>
+    </main>
+  </div>
+</div>
+<script src="docs-nav.js"></script>
+<script src="lightbox.js"></script>
+</body>
+</html>

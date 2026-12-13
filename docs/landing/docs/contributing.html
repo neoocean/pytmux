@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>기여/작업 규칙 (pytmux) — pytmux 문서</title>
+<meta name="description" content="이 디렉토리에서 작업할 때 따르는 규칙이다.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="contributing">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="기여작업-규칙-pytmux">기여/작업 규칙 (pytmux)</h1>
+<p>이 디렉토리(<code>scripts/pytmux</code>)에서 작업할 때 따르는 규칙이다.</p>
+<h2 id="커밋-규칙-필수">커밋 규칙 (필수)</h2>
+<ol>
+<li>
+<p><strong>의미 있는 변경마다 커밋한다.</strong> 하나의 논리적 변경(기능 추가, 버그 수정,
+문서 변경, 리네임 등)이 완성되면 그 단위로 커밋한다. 여러 무관한 변경을
+한 커밋에 섞지 않는다.</p>
+</li>
+<li>
+<p><strong>커밋 메시지에 무엇을 했는지 상세히 기입한다.</strong> 다음을 포함한다:</p>
+<ul>
+<li>한 줄 요약(맨 윗줄). 가능하면 <code>[scripts/pytmux] &lt;영역&gt;: &lt;요약&gt;</code> 형식.</li>
+<li>변경의 배경/이유, 구체적으로 추가·수정·삭제한 내용, 영향받는 파일 목록.</li>
+</ul>
+</li>
+</ol>
+<h3 id="권장-절차-예시">권장 절차 예시</h3>
+<pre><code class="language-sh"># 1) 변경 파일 스테이징
+git add docs/FOO.md
+
+# 2) 상세 메시지(요약 + 본문)를 담아 커밋
+git commit
+
+# 3) 원격에 푸시 (해당하면)
+git push
+</code></pre>
+<h2 id="perforce-미러에-함께-게시할-때">Perforce 미러에 함께 게시할 때</h2>
+<p>이 저장소는 git 과 별개로 <strong>Perforce 미러</strong>를 함께 쓴다(코드 변경은 양쪽에 올린다).
+p4 를 안 쓰는 기여자는 이 절을 건너뛰어도 된다 — git PR 만으로 충분하다.</p>
+<p>p4 의 &quot;열림(open)&quot;은 브랜치가 아니라 <strong>워크스페이스 전역 상태</strong>라, 한 클라이언트를
+여러 작업(사람/세션)이 공유하면 남의 작업 파일이 내 changelist 로 흘러든다. 특히
+<strong>changelist 를 만드는 것만으로 딸려온다</strong> — <code>p4 change -o | p4 change -i</code> 는 스펙의
+<code>Files:</code> 에 <strong>default changelist 에 열린 파일이 전부</strong> 실려 새 CL 로 끌려 들어간다
+(<code>created with N open file(s)</code> 가 그 신호). 확인 없이 submit 하면 <strong>남의 작업을 대신
+올린다</strong>(실제로 반복 발생).</p>
+<p>그러니 <strong>제출 직전</strong> 부정 게이트를 돌리고, 0 이 아니면 멈춘다:</p>
+<pre><code class="language-sh"># 내 프로젝트 밖 파일은 default 로 추방(빈 입력이어도 안전)
+p4 opened -c &lt;CL&gt; | sed 's/#.*//' | grep -v &quot;/pytmux/&quot; | xargs p4 reopen -c default
+
+# 0 이어야 제출한다
+p4 opened -c &lt;CL&gt; | grep -vc &quot;/pytmux/&quot;
+p4 submit -c &lt;CL&gt;
+</code></pre>
+<p>같은 파일을 동시에 편집했을 수 있으니, 텍스트 파일은 <code>p4 diff</code> 의 hunk 가 <strong>내 것만</strong>
+인지도 함께 본다(<code>git diff</code> 와 대조).</p>
+<h2 id="코드문서-규칙">코드/문서 규칙</h2>
+<ul>
+<li>설계 변경은 먼저 <code>docs/DESIGN.md</code> 에 반영한 뒤 구현한다.</li>
+<li>진입점은 <code>pytmux.py</code>(얇은 진입점), 구현은 <code>pytmuxlib/</code> 패키지.</li>
+<li>의존성은 <code>requirements.txt</code> 에 명시한다.</li>
+</ul>
+<h2 id="보안-규칙">보안 규칙</h2>
+<p>새 코드는 다음 보안 규칙을 지킨다.</p>
+<ul>
+<li><strong>민감 파일은 <code>ipc.open_private</code>(0600) 로 연다</strong> — 화면 내용·토큰·캡처 등이 담기는
+영속/로그 파일을 <code>open(...,&quot;w&quot;)</code> 로 만들면 umask(0644)로 다른 로컬 사용자가 읽을 수 있다.</li>
+<li><strong>서버 첫 메시지 핸들러는 인증을 전제한다</strong> — <code>handle_client</code> 의 토큰(F1)·피어 UID(F2)
+검증을 우회하는 새 진입점을 만들지 않는다. 새 <code>control</code>/<code>cmd</code> 액션도 같은 신뢰 경계 안.</li>
+<li><strong>클라이언트는 서버 데이터를 실행하지 않는다</strong> — 서버에서 받은 메시지를 <code>_run_command</code>/
+셸/<code>eval</code> 로 흘리지 않는다(표시 전용). 명령은 로컬 설정·사용자 입력에서만.</li>
+<li><strong>외부 명령은 argv 리스트로</strong> 실행한다(<code>shell=True</code>/<code>os.system</code> 금지). 셸 실행이 의도된
+기능(popup/pipe/run-shell)이면 접근 통제로 보호하고 그 사실을 주석에 남긴다.</li>
+<li><strong>클라 입력 필드는 검증한다</strong> — 치수는 <code>protocol.clamp_dim</code>, base64/JSON 디코드는 예외
+가드로 감싼다.</li>
+</ul>
+<h2 id="스크린샷-이미지-생성">스크린샷 (이미지 생성)</h2>
+<p><code>docs/image/</code> 의 스크린샷 SVG 는 <strong>수작업 캡처가 아니라</strong> <code>scripts/gen_screenshots.py</code> 가
+실 클라이언트를 헤드리스로 운전해 SVG 로 생성한다(<code>docs/image/*.svg</code>). 사용법은 그
+스크립트의 docstring 참고.</p>
+<ul>
+<li>UI(테두리색·상태줄·팝업·탭바 등)나 매뉴얼 장면을 바꿨으면 <strong>커밋 전에 재생성</strong>한다:<pre><code class="language-bash">python3 scripts/gen_screenshots.py            # 결정적 장면 전체 재생성 → docs/image/*.svg
+python3 scripts/gen_screenshots.py 14-info    # 이름 매칭 장면만
+python3 scripts/gen_screenshots.py claude-suite  # 라이브 Claude 컷 4개(11/12/13/22, 실 API 호출)
+</code></pre>
+(Windows 박스에선 <code>python3</code> 대신 <code>py</code> — 예 <code>py scripts/gen_screenshots.py</code>.)</li>
+<li>저장 직후 <code>_redact_svg</code> 가 (1) 계정 PII(이메일·환영 배너 이름·실 사용자명/호스트명),
+(2) 실 세션 ID(<code>/remote-control</code> 이 띄우는 <code>…/code/session_…</code> 링크), (3) 한글 등 와이드
+문자 자간 보정(Rich <code>textLength</code> 버그 교정)을 자동 적용한다.</li>
+<li><strong>다만 리댁션을 믿고 grep 으로 확인하면 안 된다.</strong> SVG 는 모든 글자를 벡터 path 로
+굽기 때문에(폰트 비의존), 구운 뒤엔 <strong>텍스트 검색이 아예 무력</strong>하다 — grep 이 조용한
+것은 아무 증거가 못 된다. 리댁션은 굽기 <strong>이전</strong> <code>&lt;text&gt;</code> 단계에서만 통하므로, 새로
+새는 문자열(실 경로·링크·계정)은 거기서 못 잡으면 그대로 굳는다. 그래서 <strong>실 데이터가
+보이는 장면(특히 라이브 Claude 컷)은 공개 전 반드시 렌더해 눈으로 확인</strong>한다. 실제로
+라이브 컷에 실 세션 링크가 구워져 공개돼 있던 적이 있다(육안 확인으로 발견).</li>
+<li>시계·호스트명 등 환경값은 실제값이 박혀 그 부분만 diff 가 날 수 있다(무해).</li>
+</ul>
+<h2 id="테스트">테스트</h2>
+<ul>
+<li>변경 후 <strong>커밋 전에</strong> 헤드리스 테스트를 돌린다: <code>python3 tests/run.py</code>
+(Windows 박스에선 <code>py tests/run.py</code>). 화면/터미널 없이 전체 동작 검증, 종료 코드 0 = 통과.</li>
+<li>동작을 바꾸거나 버그를 고치면 <code>tests/</code> 에 회귀 테스트를 추가한다. 화면 검증은
+<code>harness.pane_text()</code> 나 <code>app.view._cells</code>/<code>render_line</code> 의 텍스트 비교로 한다.</li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

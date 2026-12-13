@@ -13,11 +13,12 @@ here="$(cd "$(dirname "$0")" && pwd)"
 out="${1:-$here/_dist}"
 
 rm -rf "$out"
-mkdir -p "$out/image" "$out/guide" "$out/guide/feature" "$out/guide/plugin"
+mkdir -p "$out/image" "$out/guide" "$out/guide/feature" "$out/guide/plugin" "$out/docs"
 
 cp "$here/index.html" "$here/guide.html" "$here/changes.html" "$here/changelog.html" \
-   "$here/gui.html" "$here/styles.css" "$here/favicon.ico" "$out/"
-cp "$here/lightbox.js" "$here/guide-nav.js" "$here/feature-nav.js" "$out/"
+   "$here/gui.html" "$here/docs.html" "$here/styles.css" "$here/favicon.ico" "$out/"
+cp "$here/lightbox.js" "$here/guide-nav.js" "$here/feature-nav.js" "$here/docs-nav.js" "$out/"
+cp "$here"/docs/*.html "$out/docs/"   # 문서 영역(옛 GitHub 위키 · pytmux-957)
 cp "$here"/guide/*.html "$out/guide/"
 cp "$here"/guide/feature/*.html "$out/guide/feature/"
 cp "$here"/guide/plugin/*.html "$out/guide/plugin/"  # 옛 URL 리다이렉트 stub

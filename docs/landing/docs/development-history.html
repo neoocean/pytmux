@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>발전 과정 — 시작부터 지금까지 — pytmux 문서</title>
+<meta name="description" content="이 문서는 pytmux 가 어떻게 만들어졌는지를 시대별 서사로 정리한 것이다. 간략한 요약은 Project-Overview 에 있고, 여기서는 각 시대에 무엇을 만들었고, 어떤 문제를 풀었으며, 어떤 설계 전환·교훈이 있었는지를 더 자세히 다룬다.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="development-history">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="발전-과정--시작부터-지금까지">발전 과정 — 시작부터 지금까지</h1>
+<p>이 문서는 pytmux 가 어떻게 만들어졌는지를 <strong>시대(Era)별 서사</strong>로 정리한 것이다.
+간략한 요약은 <a href="/docs/project-overview">프로젝트 소개 (Project Overview)</a> 에 있고, 여기서는 각 시대에 <strong>무엇을 만들었고</strong>,
+<strong>어떤 문제를 풀었으며</strong>, <strong>어떤 설계 전환·교훈이 있었는지</strong>를 더 자세히 다룬다.</p>
+<p>프로젝트는 약 2주 사이에 빠르게 진화했다. 정확한 날짜보다 <strong>시대의 순서</strong>가 중요하다.</p>
+<hr />
+<h2 id="출발점--원-요구사항과-결정적-설계">출발점 — 원 요구사항과 결정적 설계</h2>
+<p>프로젝트는 한 장의 설계 문서에서 출발했다. 사용자 요구사항은 여섯 가지였다.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>요구사항</th>
+<th>충족 방식</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1</td>
+<td>시작하면 일반 터미널과 동일하게 보일 것</td>
+<td>시작 시 단일 전체화면 패널에 기본 셸</td>
+</tr>
+<tr>
+<td>R2</td>
+<td><strong>앱·상위 터미널을 닫아도 세션 유지</strong></td>
+<td>셸 PTY 를 보유하는 백그라운드 데몬 + 렌더 클라이언트 분리</td>
+</tr>
+<tr>
+<td>R3</td>
+<td>하단 상태표시줄 1줄</td>
+<td><code>StatusBar</code> 위젯(세션·탭·시각)</td>
+</tr>
+<tr>
+<td>R4</td>
+<td>패널 추가/삭제/이동/리사이즈를 TUI 메뉴로</td>
+<td>prefix 키 + 명령 팔레트 + 팝업 메뉴</td>
+</tr>
+<tr>
+<td>R5</td>
+<td>마우스로 리사이즈·삭제·추가</td>
+<td>분할선 드래그, 닫기 버튼, 우클릭 컨텍스트 메뉴</td>
+</tr>
+<tr>
+<td>R6</td>
+<td>패널별 스크롤백(copy-mode 진입 없이)</td>
+<td>패널마다 항상 활성 독립 스크롤백, 휠/키 즉시</td>
+</tr>
+</tbody>
+</table>
+<p><strong>전 아키텍처를 결정한 한 줄은 R2였다.</strong> Textual 앱은 &quot;현재 터미널&quot;에 붙은 프론트엔드라
+창을 닫으면 SIGHUP 으로 죽는다. 셸이 같은 프로세스그룹에 묶이면 같이 죽으므로, tmux 와
+동일하게 **셸을 보유하는 데몬을 컨트롤링 터미널에서 분리(setsid + 이중 포크)**한다.</p>
+<pre><code>&quot;앱을 닫아도 세션 유지&quot;  =  셸 PTY 수명을 클라이언트 수명에서 분리  =  서버(데몬)가 PTY 를 소유
+</code></pre>
+<p>핵심 데이터 트리(현재까지 유지): <code>Server → Session(항상 1개) → Tab → Window → PaneNode(이진 분할 트리)</code>. 패널 ID 는 tmux 처럼 <code>%0,%1…</code> 단조 증가. <strong>서버가 레이아웃 권위자</strong>이고 각
+패널의 절대 좌표(x,y,w,h)를 보내면 클라가 그대로 배치한다(단일 진실 소스 보장). 자세한
+배경은 <a href="/docs/single-session-model">단일 세션 모델을 채용한 이유</a> 참고.</p>
+<p>비목표로 미뤘던 것들(Windows·SSH 원격 attach·검색/복사)이 <strong>나중에 전부 들어왔다</strong>는 점이
+이 프로젝트의 성격을 말해준다.</p>
+<hr />
+<h2 id="era-0--부트스트랩--tmux-기능-완비">Era 0 — 부트스트랩 &amp; tmux 기능 완비</h2>
+<p>거의 모든 tmux 기본기가 <strong>첫날</strong>에 들어왔다. 약 3,500줄 단일 <code>pytmux.py</code> 로 클라/서버 구조와
+핵심 기능(줌·윈도우 rename/kill·명령 프롬프트·named session·config·스크롤백·마우스·메뉴)을
+가지고 시작한 뒤, 기능 카테고리를 <strong>변경 하나당 기능 하나</strong> 단위로 돌파했다.</p>
+<p><img src="/image/01-first-run.svg" alt="첫 실행" loading="lazy" /></p>
+<ul>
+<li><strong>패널</strong>: display-panes, 레이아웃 프리셋(even-h/v·main-v/h·tiled), swap/rotate,
+break-pane, join-pane, last-pane, synchronize-panes + SYNC 배지, 패널 제목, border-status.</li>
+<li><strong>윈도우</strong>: last-window, move/swap-window, choose-tree, 포그라운드 프로세스 자동 rename,
+monitor-activity/bell.</li>
+<li><strong>세션</strong>: kill-session, 복수 클라 미러링 + 공유 최소크기 레이아웃.</li>
+<li><strong>copy/스크롤백</strong>: 검색 <code>/ n N</code>, 마우스 선택, 클립보드(pbcopy/xclip/wl-copy), 페이스트
+버퍼, clear-history, vi/emacs mode-keys.</li>
+<li><strong>설정·상태바·자동화</strong>: source-file, set/show-options, hooks, format 토큰, clock-mode,
+display-popup, send-keys, capture-pane, pipe-pane, 외부 CLI 제어, 레이아웃 저장/복원,
+중첩-tmux prefix passthrough.</li>
+</ul>
+<p><strong>첫 대형 리팩터</strong>: 단일 파일 → <code>pytmuxlib</code> 패키지(protocol/keymap/model/server/client/
+launcher)로 분해, <code>pytmux.py</code> 는 얇은 진입점으로.</p>
+<p>첫날의 두 교훈적 사건:</p>
+<ul>
+<li><strong>명령 프롬프트 포커스 사가</strong> — Input 위젯이 포커스를 못 잡는 버그를 여러 방식으로 풀고
+되돌리길 반복하다 <strong>모달 프롬프트 화면</strong>으로 해결. <em>&quot;헤드리스 테스트는 타이밍이 달라
+포커스 의존 UI 를 헤드리스만으로 판단하면 안 된다&quot;</em> 는 항구적 교훈을 남겼다.</li>
+<li><strong>대체 화면 버퍼 지원</strong> — VT 파서가 <code>ESC[?1049h/l</code> 를 지원하지 않아 풀스크린 TUI 가
+깨졌다 → Pane 레벨에서 직접 메인/대체 화면을 분리 처리. 한글 IME 의 비-ASCII Ctrl 크래시도
+이때 고쳤다.</li>
+</ul>
+<hr />
+<h2 id="era-1--탭-모델-claude-통합의-탄생-와이드문자">Era 1 — 탭 모델, Claude 통합의 탄생, 와이드문자</h2>
+<ul>
+<li><strong>CJK/이모지 와이드문자 렌더 픽스</strong> — 박스 그림이 깨지던 문제.</li>
+<li><strong>계층 재구성</strong>: <code>Session → Tab → Window → 패널</code> 로 재편(탭 도입). <strong>멀티세션을 사용자
+표면에서 제거</strong>하고 단일 세션 + 최상위 탭으로 단순화. 상단 탭바(가로 스크롤), 색 통일,
+탭별 레이아웃 저장.</li>
+<li><strong>Claude Code 통합 탄생</strong>: 탭 아이콘 + 상태바에 best-effort 토큰/컨텍스트 사용량.
+busy/idle 상태를 출력 정규식으로 탐지(이후 Claude UI 문자열 변화에 맞춰 반복 강화).
+분석용 <strong>출력 캡처 기능</strong>도 이때 도입했다.</li>
+</ul>
+<p><img src="/image/08-tabs-multi.svg" alt="다중 탭" loading="lazy" /></p>
+<hr />
+<h2 id="era-2--모바일-ux-claude-특화-ux">Era 2 — 모바일 UX, Claude 특화 UX</h2>
+<p>상세한 모바일 중심 UX 요청이 동력이 된 시기다. 우클릭 통합 컨텍스트 메뉴, 비대상 패널
+디밍, on/off 표시 토글, ESC 모드 탭바 네비게이션, 종료 확인 분기, <strong>로컬 중첩 pytmux 거부</strong>,
+테두리 hover 등이 들어왔다. Claude UX 쪽으로는 세션 토큰 누계 영속, 프롬프트 히스토리 팝업,
+토큰 사용량 트리 팝업, 백그라운드 Claude 탭 완료 알림이 추가됐다.</p>
+<p><img src="/image/11-claude.svg" alt="Claude 패널" loading="lazy" /></p>
+<hr />
+<h2 id="era-3--windows-네이티브-포트-conpty">Era 3 — Windows 네이티브 포트 (ConPTY)</h2>
+<p>WSL/Cygwin 없이 네이티브 Windows 는 <code>fcntl</code>/<code>pty</code>/<code>os.fork</code>/<code>AF_UNIX</code> 에 막혀 <strong>부분
+재작성</strong>이 필요했다. 4개 서브시스템을 추상층 뒤로 숨겼다.</p>
+<ul>
+<li><strong>PTY</strong>: ConPTY(<code>pywinpty</code>), 후일 직접 소유(owned) 백엔드도 추가. → <code>pty_backend.py</code>/<code>conpty.py</code></li>
+<li><strong>이벤트 루프(최난관)</strong>: Proactor 가 ConPTY 파이프에 <code>add_reader</code> 불가 → <strong>TCP 루프백 +
+패널별 reader 스레드</strong>(블로킹 read → <code>call_soon_threadsafe</code>).</li>
+<li><strong>프로세스/시그널</strong>: <code>DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP|CREATE_NO_WINDOW</code> +
+<code>pythonw.exe</code>(데몬 콘솔창이 떠서 닫으면 서버가 죽던 문제 후 추가).</li>
+<li><strong>IPC</strong>: TCP 루프백 + 포트파일(Win10 의 AF_UNIX asyncio 미흡 우회).</li>
+</ul>
+<p><strong>실 Windows 11 박스 검증 완료</strong>: 클린 설치, 헤드리스 전체 통과, 라이브 attach. 여기서
+<em>&quot;macOS/Windows 검증 = 로컬 박스가 권위&quot;</em> 라는 항구적 원칙이 섰다. CI 가 즉시 실 Windows-only
+버그(cp1252 한글 stdout <code>UnicodeEncodeError</code>)를 잡았다.</p>
+<hr />
+<h2 id="era-4--작업-보존-재시작-re-exec-영속">Era 4 — 작업 보존 재시작 (re-exec 영속)</h2>
+<p>개발 중 서버 코드를 갱신하려면 재시작해야 하는데 그러면 모든 패널의 셸/프로그램이 죽는다.
+<strong><code>os.execv</code> 인플레이스 re-exec</strong>(대안인 SCM_RIGHTS fd 핸드오프는 기각)를 택했다. execv 는
+PID 를 보존해 자식이 그대로 서버 자식으로 남고(<code>waitpid</code>/SIGCHLD 유효), 상속한 master fd 가
+PTY 를 살린다. CLOEXEC 불변식을 정교하게 다뤘다(넘길 fd 만, execv 직전에만 해제, adopt 직후
+재설정). 스크롤백은 평문 스냅샷 + SIGWINCH 리드로로 복원. <code>restart-server</code>/<code>restart-all</code>/
+<code>restart-check</code>(드라이런) 명령 도입.</p>
+<hr />
+<h2 id="era-5--llm-친화-모듈화--성능-블리츠">Era 5 — LLM 친화 모듈화 &amp; 성능 블리츠</h2>
+<ul>
+<li><strong>클라 분해</strong>: <code>clientutil.py</code>/<code>clientscreens.py</code>(모달들)/<code>clientwidgets.py</code>. 약 46% 감량.</li>
+<li><strong>서버 믹스인 분해(7개)</strong>: <code>serverclaude.py</code>/<code>servercapture.py</code>/<code>serverpersist.py</code>/
+<code>serverpty.py</code>/<code>serverio.py</code>/<code>servertree.py</code>. 코어가 크게 가벼워졌다.</li>
+<li><strong>CI</strong>: GitHub Actions 3-OS 매트릭스 + OS별 벤치 하니스.</li>
+<li><strong>성능 arc</strong>: 컨텍스트 배지 정규식 ReDoS 픽스(420ms→0.08ms)로 시작해 번호화 캠페인.
+dirty-gated Claude 스캔, 스타일 <code>lru_cache</code>, <strong>행 단위 screen-delta(Claude/ssh 트래픽
+28배 감소)</strong>, first-paint 우선화. 무거운 스크롤백 화면을 경량 구현으로 교체(2.75배).</li>
+</ul>
+<p>설계 전환: 측정 우선·<strong>한 변경에 한 레버</strong>라는 성능 방법론이 이때 자리 잡았다. 자세한 항목은
+<a href="/docs/code-review">코드 리뷰 결과</a> 의 성능 절 참고.</p>
+<hr />
+<h2 id="era-6--백로그-정리--claude-토큰-절감-개입">Era 6 — 백로그 정리 &amp; Claude 토큰 절감 개입</h2>
+<p>전수 코드 리뷰가 개선 백로그를 낳았다. <strong>Claude 자동 관리</strong> 기능군이 들어온 시기다: 토큰
+과용 자동 회피, 예산 압박 시 plan-mode 유도, 컨텍스트 하드스톱 자동 <code>/compact</code>, idle 시
+자동 문서화→<code>/clear</code>, 정리 빈도 시간하한, <strong>무장된 자동 동작의 카운트다운/취소 힌트</strong>.
+&quot;claude+pytmux 동시 종료&quot; 조사에서는 <em>&quot;서버 사망 프레이밍은 정정 — 독립적 클라 종료 +
+독립적 claude 종료로 분해(증거 기반)&quot;</em> 라는 결론이 나왔다.</p>
+<blockquote>
+<p><strong>이후 정리(2026-06):</strong> 이 토큰 과사용 자동 완화 기능군(컨텍스트 잔량 자동 정리·하드스톱
+자동 <code>/compact</code>·실측 한도 게이트·일/세션/계정 예산·모델 과선택 힌트)은 제거됐다. 토큰
+추적·로그·상태줄 표시와 토큰리밋 자동재개·전송 에러 재시도·세션 종료 토큰 화면·장기 턴/반복
+루프 경고는 유지된다.</p>
+</blockquote>
+<hr />
+<h2 id="era-7--그림자-usage-프로브-보안-강화-sqlite-토큰-저장">Era 7 — 그림자 /usage 프로브, 보안 강화, SQLite 토큰 저장</h2>
+<ul>
+<li><strong>토큰 가시성</strong>: PTY-외부 에스컬레이션 훅, 계정합 예산 게이트, 반복실패/장기턴 경고,
+상태바 사용량 + 통합 팝업.</li>
+<li><strong>그림자 /usage</strong>: 헤드리스 <code>claude -p /usage</code> 는 한도 숫자를 출력하지 않아 기각 →
+<strong>숨은 스크랩 세션</strong>으로 실제 한도 숫자를 획득.</li>
+<li><strong>보안 패스</strong>: 연결 인증 토큰, 피어-UID 검증 + 상태디렉터리 선점 방지, 0600/0700 권한,
+cols/rows 클램프 + base64 가드.</li>
+<li><strong>토큰 저장 SQLite 이행</strong>: JSONL → <code>.tokens.db</code>(<code>usagedb.py</code>, WAL), 이력 임포트, 세션
+기준 묶기, 서버측 <code>GROUP BY</code> 로 정확한 생애 합계. stdlib <code>sqlite3</code> 라 신규 의존성 0.
+대가는 grep/jq 투명성 상실(문서에 명시).</li>
+</ul>
+<p><em>(이 시기의 토큰 로그 화면과 토큰 DB 는 2026-12 에 은퇴했다 — 그림은 걷었다.)</em></p>
+<hr />
+<h2 id="era-8--ncd-디렉토리-트리-플러그인-시스템-설계--추출-시작">Era 8 — NCD 디렉토리 트리, 플러그인 시스템 설계 &amp; 추출 시작</h2>
+<ul>
+<li><strong>NCD(&quot;nc&quot; = Norton Change Directory)</strong>: 루트→cwd 디렉토리 트리, speed-search, Enter=cd,
+⇧Enter/^O=새 패널. 코드네임 정정 일화 — 처음엔 양창 파일관리자로 적었으나 실 요구는
+디렉토리 변경 전용 도구였다. <code>clientnc.py</code> 의 <code>NcdScreen</code>.</li>
+<li><strong>플러그인 시스템 설계</strong>: <strong>delete-to-disable</strong> 계약 — <code>plugins/&lt;name&gt;/</code> 디렉토리를 삭제하면
+해당 기능이 명령·완성·디스패치·렌더에서 조용히 사라진다(코어는 하드 import 없이 레지스트리
+훅 + <code>getattr</code> 가드로만 접근). Claude 관련 코드의 플러그인 추출도 이때 착수했다.</li>
+</ul>
+<p><img src="/image/27-ncd.svg" alt="NCD 디렉토리 트리" loading="lazy" /></p>
+<p>플러그인 구조 전반은 <a href="/docs/project-overview">프로젝트 소개 (Project Overview)</a> 와 별도 플러그인 문서 참고.</p>
+<hr />
+<h2 id="era-9--플러그인-추출-완료-토큰-정확성-재설계-i18n">Era 9 — 플러그인 추출 완료, 토큰 정확성 재설계, i18n</h2>
+<ul>
+<li><strong>토큰 모듈화</strong>: 토큰 기록을 코어→플러그인으로 완전 분리. 신설 훅(<code>server_init</code>/
+<code>server_opts_init</code>/<code>serialize</code>/<code>pane_closing</code>/<code>pane_init</code>), <code>plugin_opts</code> 네임스페이스 +
+마이그레이션 shim, DB 물리 이전 + 타머신 자동 마이그레이션, 플러그인 소유 Pane 필드
+(<code>panestate.py</code>). 계약 테스트로 &quot;플러그인 부재 시 전 서브시스템 소멸&quot;을 검증한다.</li>
+<li><strong>토큰 회계 정확성 재설계</strong>: 핵심 통찰 = <strong>화면 스크랩(현 응답 컨텍스트)과 /usage(청구창
+점유%)는 의미가 달라 영영 일치시킬 수 없다</strong> → &quot;스크랩을 앱에 맞춰 보정&quot;은 구조적으로 성립
+불가. 채택 = <strong>실측 /usage 1차화 + 추정/실측 분리 표기</strong>. 실측 스냅샷을 시계열로 영속하고,
+게이트는 실측 기준으로(기본 ON, <strong>fail-open</strong>: 부재/stale/계정불일치 시 미개입).</li>
+<li><strong>IME 한/영 배지 플러그인</strong>: macOS 입력 소스 폴링으로 입력 없이도 즉시 갱신(실측이 권위,
+휴리스틱은 ssh/Linux 폴백).</li>
+<li><strong>i18n(한국어/영어)</strong>: 프레임워크부터 플러그인 모달까지 전 표면을 단계적으로 롤아웃,
+<code>lang ko|en</code> 토글, 결정론적 테스트.</li>
+</ul>
+<hr />
+<h2 id="era-10--macos-ci-wedge-원격페더레이션-중첩-attach">Era 10 — macOS CI wedge, 원격/페더레이션, 중첩 attach</h2>
+<ul>
+<li><strong>macOS CI wedge</strong>: 다단 진단 끝에 <strong>헤드리스 macOS 러너가 PTY 스위트를 코드로 못 고치는
+인프라 레벨에서 wedge</strong> 된다고 결론(타임아웃·post-step 다 무력, <code>continue-on-error</code> 도
+cancel≠fail 이라 무효). 매트릭스에서 제외해 green 복구. macOS 검증은 로컬이 권위.</li>
+<li><strong>원격/페더레이션 attach(ssh stdio-proxy)</strong>: 원격 셸 안에서 pytmux 를 띄우면 &quot;재접속 반복&quot;
+루프가 났다(중첩 방지를 env 마커에만 의존). 해결 = <strong>env-독립 in-band 탐지(XTVERSION
+프로브)</strong> + <strong>별도 ssh exec 채널</strong>(8비트 클린 파이프가 길이-프레임 와이어 프로토콜 운반) +
+<strong>로컬 모델에 원격 패널을 미러링하지 않고 per-client 플래그로 통째 릴레이(원격 서버 무수정·
+id 재작성 0)</strong> + <strong>무한 루프 대신 유한 백오프</strong>. 이후 단계에서 원격 탭/외곽선을
+<strong>분홍색</strong>으로 구별하고, 경계횡단 명령을 금지했다.</li>
+</ul>
+<p><img src="/image/34-remote-attach.svg" alt="remote-attach 분홍 탭" loading="lazy" /></p>
+<ul>
+<li><strong>중첩 attach 자동 승격</strong>: 원격에서 <code>pytmux</code> 를 다시 치면 거부 대신 그 패널의 실 ssh
+목적지로 자동 remote-attach. <strong>보안 철칙: attach 인자는 항상 wrapper 가 기록한 실제
+목적지, 절대 요청의 자기보고가 아니다</strong> — 위조자는 기껏 이미 신뢰된 호스트로 재트리거만
+가능하다.</li>
+<li><strong>프롬프트 히스토리 코어 제거 → 독립 플러그인 재구현</strong>. 스티키 헤더 완전 제거.</li>
+</ul>
+<hr />
+<h2 id="era-11--코드-감사-캡처-플러그인화-플러그인-매니저">Era 11 — 코드 감사, 캡처 플러그인화, 플러그인 매니저</h2>
+<ul>
+<li><strong>문서 정비</strong>: README/매뉴얼 갱신, 갤러리, 플러그인별 README + SVG 스크린샷.</li>
+<li><strong>PytmuxApp 믹스인 분할</strong> + ReDoS/TOCTOU 강화. <strong>전체 코드 감사</strong> 항목을 전부 적용
+(성능·보안 다수). 자세한 내용은 <a href="/docs/code-review">코드 리뷰 결과</a> 참고.</li>
+<li><strong>owned-ConPTY 자식종료 감시자</strong>: 원격 페더레이션 탭이 좀비로 남던 Windows 버그 수정
+(동기 ReadFile 이 셸 자가종료 시 EOF 미발생 → 감시 스레드가 대기 후 콘솔을 닫아 EOF 유발).</li>
+<li><strong>출력 캡처 플러그인 추출</strong>: 서버측을 <code>plugins/rec</code> 로(신설 훅 <code>server_pty_output</code>/
+<code>server_shutdown</code>), 배포 기본 OFF. 클라측 표시도 물리 이전.</li>
+<li><strong>플러그인 관리 팝업</strong>: <code>:plugins</code> on/off 토글(영속 설정으로 비활성 목록 저장).</li>
+<li>줌 비활성 패널 reflow 픽스 + 연합 ssh egress 허용목록(opt-in).</li>
+</ul>
+<hr />
+<h2 id="2026-10-0102--claude-code-가-스스로-하게-된-기능을-걷음">2026-10-01~02 — Claude Code 가 스스로 하게 된 기능을 걷음</h2>
+<p>Claude Code CLI 가 같은 일을 직접 하게 된 pytmux 기능 넷을 걷었다. 둘이 함께 있으면 서로
+방해하기 때문이다 — 예를 들어 CLI 가 한도 리셋을 기다리는 동안 pytmux 가 <code>continue</code> 를 치면
+CLI 의 대기가 끝나 버린다.</p>
+<ul>
+<li><strong>피드백 문구 숨김(<code>claude-disable-feedback</code> 플러그인)</strong> → <code>spinnerTipsEnabled: false</code> ·
+<code>feedbackSurveyRate: 0</code>. 디렉토리를 지운 것만으로 기능이 사라져 delete-to-disable 을 다시
+실증했다.</li>
+<li><strong>시작 규칙(<code>claude-rules</code>)</strong> → SessionStart 훅(턴을 쓰지 않고 컨텍스트에 더함) · <code>CLAUDE.md</code>.</li>
+<li><strong>새 세션 자동 셋업(<code>auto-launch</code>)·idle 오토모드(<code>claude-auto-mode</code>)·<code>/rc</code> 메뉴 자동 Esc</strong> →
+CLI 2.1.284 부터 대화형 세션이 auto 모드로 시작(<code>permissions.defaultMode</code>) ·
+<code>remoteControlAtStartup: true</code>.</li>
+<li><strong>토큰 리밋 자동 재개(<code>auto-resume</code>·<code>prefix R</code>·<code>AR</code>/<code>⏳</code> 배지·<code>claude-auto-armed</code> 훅)</strong> →
+CLI 2.1.234 의 <code>autoContinueAtUsageLimit</code>(기본 on).</li>
+</ul>
+<p>전송 에러 자동 재시도(<code>auto-retry</code>)·세션 종료 토큰 화면·<code>claude-limit</code> 훅·권한모드 footer
+팝업·원격 제어 수동 토글은 그대로 남았다(앞의 둘은 2026-12 에 걷었다 — 아래).</p>
+<hr />
+<h2 id="2026-12--플러그인-개념-제거--토큰-추적-은퇴--출력-캡처rec-은퇴">2026-12 — 플러그인 개념 제거 · 토큰 추적 은퇴 · 출력 캡처(REC) 은퇴</h2>
+<ul>
+<li><strong>플러그인 개념 제거</strong> — 기능은 전부 그대로 본체(<code>pytmuxlib/&lt;기능&gt;/</code>)로 들어오고, 레지스트리
+훅·delete-to-disable·<code>:plugins</code> 화면을 걷었다.</li>
+<li><strong>토큰 추적 은퇴(B1~B7)</strong> — Claude Code 가 <code>/usage</code>·<code>/model</code>·한도 뒤 이어 가기를 스스로 하게
+되어, pytmux 가 토큰을 직접 세던 기능을 걷었다: 토큰 사용량 팝업 · 한도 막대 팝업 · 리셋
+카운트다운 화면 · 모델 고르개 · 여러 머신 토큰 동기화 · 전송 에러 자동 재시도 · 세션 종료 토큰
+요약 · Claude 설정 팝업 · 장기 턴/반복 루프 경고 · 토큰 회계와 토큰 DB. 상태줄 한도 배지는
+Anthropic OAuth 사용량 API 한 곳에서 읽게 바꿨다. 디스크의 토큰 DB 는 지우지 않는다.</li>
+<li><strong>출력 캡처(REC)·replay 은퇴</strong> — 초기 디버깅용 무손실 PTY 기록이 더는 쓰이지 않고 정보 노출
+위험이 있어 걷었다. 디스크의 <code>captures/</code> 는 건드리지 않는다. <code>capture-pane</code> 은 그대로다.</li>
+<li>옛 명령 이름은 한 릴리스 동안 은퇴 안내로 답한다.</li>
+</ul>
+<hr />
+<h2 id="관통하는-두-원칙">관통하는 두 원칙</h2>
+<p>시대를 가로질러 두 원칙이 거의 모든 구조 결정을 좌우했다.</p>
+<ol>
+<li><strong>delete-to-disable 계약</strong>: 모든 선택 기능은 디렉토리 삭제 시 코어 오류 없이 깔끔히
+사라져야 한다 → 데이터·개입이 전부 플러그인 안에 살고, 코어는 레지스트리 훅·<code>getattr</code>
+로만 참조한다.</li>
+<li><strong>스크랩/주입 정직성</strong>: pytmux 는 화면 스크랩 텍스트만 보고 키 주입으로만 행동한다 →
+가진 것 이상의 확신을 주장하지 않는다. 실측 /usage &gt; 스크랩 추정(항상 <code>~</code> 라벨), 비가역
+동작엔 두꺼운 게이트, OS 오버레이/대화형 거동은 &quot;수동 검증 전용&quot;으로 명시한다.</li>
+</ol>
+<h2 id="가장-어려웠던-버그들일반화">가장 어려웠던 버그들(일반화)</h2>
+<ul>
+<li><strong>ConPTY 좀비/멀티바이트 깨짐(Windows)</strong>: 결론을 세 번 뒤집은 사가. 결정적 대비 =
+번들 OpenConsole 은 스트리밍하지만 시스템 conhost 는 detached 모드에서 안 한다. 돌파
+레시피 = 동기 named pipe + 블로킹 ReadFile + 일회성 숨은 콘솔. owned 백엔드를 Windows
+기본으로 전환.</li>
+<li><strong>캡처-replay 프레임 경계 false-split</strong>: 고정 바이트 청크 절단이 상태 토큰을 유령진동시켜
+한 응답을 수십 번 분할. 원인 = footer 가 동기출력 블록 안에서 토큰을 함께 갱신 → 중간
+청크는 부분 프레임. 픽스 = 동기 종료 지점에서만 분할. <strong>바이트 청크 ≠ 프레임.</strong></li>
+<li><strong>스크랩 오탐</strong>: 자유텍스트 캡처가 산문을 계정/한도로 오인 → 포맷 제약 신호만 신뢰,
+사용자 입력·소스줄 제외, 차단 동사 요구. 교훈 = <strong>렌더 이상 신고는 원시 캡처 바이트부터.</strong></li>
+</ul>
+<h2 id="반복된-메타-교훈">반복된 메타 교훈</h2>
+<ul>
+<li><strong>stale 문서 — 보고 전 검증</strong>: 백로그 항목 다수가 이미 구현됐는데 체크가 안 된 채 남아
+있었다. 버그는 새 표면이 아니라 <em>기존</em> 표면이 조용히 불변식을 깰 때 난다 → 공유 데이터의
+모든 소비자를 grep 으로 확인한다.</li>
+<li><strong>드라이버/헤드리스 검증의 한계와 그 과장</strong>: &quot;오버레이는 헤드리스로 검증 불가&quot;는 절반만
+진실 — 테스트 하니스는 실제 합성 + 실제 플러그인 훅을 구동한다. 폰트 리거처·실픽셀폭만
+사람 눈이 필요하다. <em>정량화 가능한 부분은 헤드리스로 닫는다.</em></li>
+</ul>
+<hr />
+<h2 id="관련-문서">관련 문서</h2>
+<ul>
+<li><a href="/docs/project-overview">프로젝트 소개 (Project Overview)</a></li>
+<li><a href="/docs/single-session-model">단일 세션 모델을 채용한 이유</a></li>
+<li><a href="/docs/code-review">코드 리뷰 결과</a></li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

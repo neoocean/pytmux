@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>플러그인 시스템 소개 — pytmux 문서</title>
+<meta name="description" content="pytmux 의 기능 중 상당수는 코어가 아니라 플러그인으로 구현되어 있습니다. 이 페이지는 그 플러그인 시스템의 개념과 아키텍처를 설명합니다. 실제로 플러그인을 하나 작성하는 단계별 가이드는 별도 페이지 Plugin-Authoring-Guide 를 참고하세요.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="plugin-system">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="플러그인-시스템-소개">플러그인 시스템 소개</h1>
+<blockquote>
+<p><strong>⚠ 2026-12 에 «플러그인» 개념이 제거됐습니다.</strong> 아래 내용은 제거 전 구조의 역사적 기록입니다.
+시계·달력·ncd·mdir·Claude 연동 등 기능은 모두 그대로이고 pytmux 본체의 기능으로 들어왔습니다
+(<code>:plugins</code> 화면·<code>pytmuxlib/plugins/</code> 디렉토리·delete-to-disable·훅 계약은 더 이상 없습니다).
+기능별 사용법은 <a href="https://pytmux.woojinkim.org/guide/features">기능 안내</a> 를 보세요. 옛 플러그인
+스위치는 개별 설정 항목으로 처음 시작할 때 한 번 옮겨집니다(<code>exit-bang</code> · <code>prompt_history_bar</code> ·
+<code>namesync_auto</code> · <code>ime_show</code> · <code>shell_integration</code> 등).</p>
+<p><strong>은퇴 메모(2026-12)</strong>: 이 기록에 나오는 <code>claude-token-usage-view</code>(사용 한도 화면)와 <code>rec</code>(출력 캡처)는
+은퇴했고, <code>claude-code</code> 의 토큰 회계·토큰 DB·토큰 팝업도 걷었습니다 — <a href="/docs/claude-code-plugins">Claude Code 기능</a> 의 «은퇴한 것».</p>
+</blockquote>
+<p>pytmux 의 기능 중 상당수(시계 오버레이, 달력, IME 상태 배지, Claude Code 통합 등)는
+<strong>코어가 아니라 플러그인</strong>으로 구현되어 있습니다. 이 페이지는 그 플러그인 시스템의
+<strong>개념과 아키텍처</strong>를 설명합니다. 실제로 플러그인을 하나 작성하는 단계별 가이드는
+별도 페이지 <a href="/docs/plugin-authoring-guide">플러그인 제작 심층 가이드</a> 를 참고하세요.</p>
+<blockquote>
+<p><strong>한 줄 요약</strong>: <code>pytmuxlib/plugins/&lt;name&gt;/</code> 하위의 서브패키지를 <strong>선택적으로</strong> 불러와
+명령·자동완성·디스패치·메시지·렌더·서버 요청을 코어에 합칩니다. <strong>디렉토리를 통째로
+지우면 그 기능은 명령 검색·자동완성·디스패치 어디에도 나타나지 않고 조용히
+비활성화</strong>됩니다. 코어는 플러그인을 직접 import 하지 않고 <strong>오직 레지스트리를 통해서만</strong>
+닿기 때문입니다.</p>
+</blockquote>
+<hr />
+<h2 id="1-왜-플러그인인가">1. 왜 플러그인인가</h2>
+<ul>
+<li>거대하고 <strong>선택적인</strong> 기능(예: 디렉토리 트리, Claude Code 통합)을 코어에서 떼어내
+<strong>한 디렉토리에 응집</strong>시키고, 그 디렉토리를 지우는 것만으로 기능을 끌 수 있게 합니다.</li>
+<li>코어(<code>client</code>/<code>clientutil</code>/<code>serverio</code>/<code>server</code> 등)는 기능 모듈을 <strong>하드 참조하지
+않습니다</strong>. 명령 이름·메시지 타입·서버 액션·렌더 단계를 레지스트리에 위임하므로,
+플러그인이 없으면 해당 경로는 <strong>에러 없이 no-op</strong> 이 됩니다.</li>
+</ul>
+<p>이 설계 덕분에 코어는 &quot;일반 멀티플렉서&quot;라는 작고 안정적인 표면을 유지하고, 무거운
+도메인 기능은 독립적으로 추가·제거·실험할 수 있습니다.</p>
+<hr />
+<h2 id="2-delete-to-disable-모델">2. delete-to-disable 모델</h2>
+<p>플러그인 시스템의 핵심 계약은 <strong>delete-to-disable</strong>(지워서 끄기)입니다.</p>
+<pre><code>pytmuxlib/plugins/
+├── __init__.py              # 로더 + Registry(훅 계약 한곳)
+├── clock/                   # 디렉토리 = 한 플러그인
+│   └── __init__.py          #   PLUGIN 객체를 노출
+├── calendar/
+├── claude-code/
+└── ...
+</code></pre>
+<ul>
+<li><code>pytmuxlib/plugins/&lt;name&gt;/</code> 디렉토리 <strong>하나가 곧 플러그인 하나</strong>입니다.</li>
+<li>그 디렉토리를 통째로 삭제하면, 해당 기능은 명령 팔레트·자동완성·디스패치·렌더 어디에도
+나타나지 않고 <strong>조용히 사라집니다</strong>. 코어 코드를 한 줄도 고칠 필요가 없습니다.</li>
+<li>가장 큰 플러그인인 <code>claude-code</code> 까지도 이 계약을 만족합니다. 디렉토리를 지우면 서버와
+클라이언트 모두 에러 없이 동작하며, Claude 관련 헤더·상태줄 세그먼트·클릭존·토큰 팝업·
+ESC 동선이 전부 사라지고 <strong>평범한 터미널 멀티플렉서</strong>로 남습니다.</li>
+</ul>
+<p>런타임에 가역적으로 끄고 싶다면(디렉토리를 지우지 않고) 플러그인 관리 팝업에서 토글할 수
+있습니다. 이 경우 비활성 플러그인은 모든 훅 디스패치에서 건너뛰어져 무동작이 되며, 설정에
+영속됩니다. delete-to-disable 과 달리 되돌릴 수 있습니다.</p>
+<hr />
+<h2 id="3-registry--훅-아키텍처">3. Registry / 훅 아키텍처</h2>
+<h3 id="31-로딩">3.1 로딩</h3>
+<ul>
+<li><code>pytmuxlib/plugins/__init__.py</code> 의 <code>load()</code> 가 <code>Registry</code> 를 만듭니다.</li>
+<li><code>pkgutil.iter_modules</code> 로 <code>plugins/</code> 하위의 <strong>서브패키지</strong>(디렉토리 + <code>__init__.py</code>)를
+찾아 <code>importlib.import_module</code> 로 불러오고, 각 모듈의 <code>PLUGIN</code> 객체를 모읍니다.</li>
+<li><strong>import 가 깨진 플러그인은 조용히 건너뜁니다</strong> — 하나가 망가져도 앱 전체가 멈추지
+않습니다.</li>
+<li><strong>클라이언트와 서버 양쪽</strong>이 <code>load()</code> 를 호출해 각자 <code>self.plugins</code> 로 보관합니다.</li>
+</ul>
+<h3 id="32-코어는-레지스트리를-통해서만-닿는다">3.2 코어는 레지스트리를 통해서만 닿는다</h3>
+<p>코어는 절대 <code>from pytmuxlib.plugins.clock import ...</code> 같은 직접 import 를 하지 않습니다.
+대신 모든 상호작용이 <code>Registry</code> 의 메서드/프로퍼티를 통과합니다. 대표적인 통합 지점:</p>
+<ul>
+<li>명령 디스패치: <code>client._run_command</code> 가 코어 분기 후 <code>plugins.handle_command(...)</code> 폴백.</li>
+<li>서버 메시지 처리: <code>client._dispatch</code> 의 마지막 else 에서 <code>plugins.handle_message(...)</code>.</li>
+<li>알 수 없는 서버 액션: <code>serverio._handle_cmd</code> 의 else 에서 <code>plugins.handle_server_request(...)</code>.</li>
+<li>명령 목록/자동완성: 코어의 <code>COMMANDS</code>·<code>COMPLETIONS</code> 에 <code>plugins.commands</code>·
+<code>plugins.completions</code> 를 <strong>병합</strong>해 팔레트·<code>?</code> 목록·자동완성에 노출.</li>
+</ul>
+<p>따라서 어떤 플러그인이 없으면 그 경로는 자연스럽게 빈 값/no-op 으로 처리됩니다.</p>
+<h3 id="33-모든-멤버는-선택적덕-타이핑">3.3 모든 멤버는 선택적(덕 타이핑)</h3>
+<p><code>PLUGIN</code> 객체는 자신이 참여하고 싶은 훅만 노출하면 됩니다. 노출하지 않은 훅은 레지스트리가
+빈 값으로 취급합니다. 한 플러그인이 명령 한 줄만 더할 수도, 서버 믹스인과 렌더 단계까지
+전부 참여할 수도 있습니다.</p>
+<p><code>PLUGIN</code> 객체가 가질 수 있는 식별 속성:</p>
+<table>
+<thead>
+<tr>
+<th>속성</th>
+<th>용도</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>플러그인 이름(토글·영속 키)</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>관리 팝업/진단 표시</td>
+</tr>
+<tr>
+<td><code>category</code></td>
+<td>분류 라벨(예: &quot;오버레이&quot;)</td>
+</tr>
+<tr>
+<td><code>default_enabled</code></td>
+<td><code>False</code> 면 배포 기본 OFF(예: 레코딩)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="34-무게-규칙중요">3.4 무게 규칙(중요)</h3>
+<p>플러그인의 <code>__init__.py</code> 는 <strong><code>textual</code> 을 모듈 최상단에서 import 하지 않습니다</strong>. 서버
+프로세스도 같은 <code>load()</code> 코드를 읽기 때문입니다. 화면(textual) 등 무거운 의존은 실제로
+필요한 시점에 <strong>메서드 안에서 지연 import</strong> 합니다(예: <code>from .screens import SomeScreen</code>).</p>
+<h3 id="35-하이픈-디렉토리명">3.5 하이픈 디렉토리명</h3>
+<p><code>claude-code</code> 처럼 하이픈이 든 디렉토리명도 됩니다. <code>importlib.import_module(...)</code> 와
+패키지 <strong>내부 상대 import</strong>(<code>from .screens import X</code>)는 하이픈과 무관하게 동작합니다.
+단 외부 <strong>절대 import 문</strong>(<code>from pytmuxlib.plugins.claude-code...</code>)은 문법 오류이므로,
+테스트 등 외부에서 가져올 땐 <code>importlib.import_module(...)</code> 를 씁니다.</p>
+<hr />
+<h2 id="4-훅-카테고리">4. 훅 카테고리</h2>
+<p>훅 계약은 <code>pytmuxlib/plugins/__init__.py</code> 의 <code>Registry</code> <strong>한 곳에</strong> 모여 있습니다. 크게
+네 갈래로 나눌 수 있습니다.</p>
+<h3 id="41-명령메타데이터-훅">4.1 명령·메타데이터 훅</h3>
+<table>
+<thead>
+<tr>
+<th>훅</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>commands</code></td>
+<td>코어 <code>COMMANDS</code> 에 합쳐져 <code>?</code>/팔레트·자동완성에 노출</td>
+</tr>
+<tr>
+<td><code>noarg</code></td>
+<td>인자 없이 즉시 실행해도 되는 명령</td>
+</tr>
+<tr>
+<td><code>completions</code></td>
+<td>자동완성 추가 후보</td>
+</tr>
+<tr>
+<td><code>command_options</code></td>
+<td>팔레트 옵션(선택지) 스키마</td>
+</tr>
+<tr>
+<td><code>pane_scoped</code></td>
+<td>패널 단위로 동작하는 명령 표시</td>
+</tr>
+<tr>
+<td><code>menu_items</code></td>
+<td>컨텍스트/전체 메뉴 항목 기여</td>
+</tr>
+</tbody>
+</table>
+<h3 id="42-서버측-훅">4.2 서버측 훅</h3>
+<p>서버는 단일 스레드 asyncio 루프입니다. 서버측 훅은 스캔·상태·입력·명령 등 서버 동작에
+부수효과를 더합니다.</p>
+<table>
+<thead>
+<tr>
+<th>훅</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>server_mixins</code></td>
+<td><code>Server</code> 의 <strong>동적 베이스 클래스</strong>로 합성될 믹스인 제공</td>
+</tr>
+<tr>
+<td><code>server_init</code> / <code>server_opts_init</code> / <code>server_opts_serialize</code></td>
+<td>서버 초기화·옵션 로드/저장 참여</td>
+</tr>
+<tr>
+<td><code>handle_server_request</code></td>
+<td>알 수 없는 서버 액션을 받아 회신 메시지(dict) 반환</td>
+</tr>
+<tr>
+<td><code>server_scan</code></td>
+<td>패널 주기 스캔 참여</td>
+</tr>
+<tr>
+<td><code>server_filter_rows</code></td>
+<td>서버가 보내는 행을 표시 필터링</td>
+</tr>
+<tr>
+<td><code>server_status</code> / <code>server_pane_overview</code></td>
+<td>status·개요 메시지에 필드 주입</td>
+</tr>
+<tr>
+<td><code>server_input</code> / <code>server_paste</code> / <code>server_pty_output</code></td>
+<td>입력·붙여넣기·PTY 출력 가로채기</td>
+</tr>
+<tr>
+<td><code>server_pending</code> / <code>server_usage_refresh</code></td>
+<td>보류 상태·주기 갱신</td>
+</tr>
+<tr>
+<td><code>server_command</code></td>
+<td>서버 명령 액션 처리</td>
+</tr>
+<tr>
+<td><code>server_shutdown</code></td>
+<td>종료 정리</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>동적 믹스인 합성: 코어 <code>server.py</code> 는 특정 믹스인을 import 하지 않고
+<code>plugins.Registry.server_mixins()</code> 가 돌려준 클래스들을 <code>Server</code> 의 베이스로 합성합니다
+(원래의 MRO 보존). 그래서 일부 <code>Server</code> 메서드는 <code>server.py</code> 에 정의가 없고 런타임에
+플러그인이 더한 것입니다.</p>
+</blockquote>
+<h3 id="43-클라이언트측렌더-훅">4.3 클라이언트측·렌더 훅</h3>
+<table>
+<thead>
+<tr>
+<th>훅</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>attach_client</code></td>
+<td>앱 인스턴스마다 1회 — 인스턴스 글루(클로저 메서드) 설치</td>
+</tr>
+<tr>
+<td><code>client_unload</code></td>
+<td>앱 종료 시 정리(예: 보조 프로세스 종료)</td>
+</tr>
+<tr>
+<td><code>handle_command</code> / <code>handle_message</code></td>
+<td>클라 명령·서버 메시지 처리</td>
+</tr>
+<tr>
+<td><code>client_tick</code> / <code>client_key</code></td>
+<td>주기 틱·키 입력 참여</td>
+</tr>
+<tr>
+<td><code>client_overlay</code> / <code>client_overlay_key</code> / <code>client_close_overlay</code></td>
+<td>패널을 덮는 <strong>오버레이</strong> 레이어(시계·달력)</td>
+</tr>
+<tr>
+<td><code>client_render</code></td>
+<td>콘텐츠 레이어 그리기(스티키 헤더·클릭존 스캔 등)</td>
+</tr>
+<tr>
+<td><code>client_status</code></td>
+<td>status 메시지의 플러그인 필드 흡수</td>
+</tr>
+<tr>
+<td><code>client_statusbar</code> / <code>client_statusbar_update</code> / <code>client_statusbar_init</code> / <code>client_statusbar_badges</code></td>
+<td>하단 상태줄 세그먼트·배지 렌더</td>
+</tr>
+<tr>
+<td><code>client_status_tabs</code></td>
+<td>통합 상태 팝업에 탭 기여</td>
+</tr>
+</tbody>
+</table>
+<p><code>attach_client</code> 는 특히 중요합니다. 클라이언트 앱(<code>PytmuxApp</code>)이 팩토리 안의 중첩 클래스로
+정의되어 서버처럼 동적 믹스인 합성을 못 쓰기 때문에, 플러그인은 <code>attach_client</code> 에서
+<code>app.some_method = closure</code> 형태로 <strong>인스턴스 클로저</strong>를 설치해 기능을 붙입니다. 코어는
+그런 메서드를 <code>getattr(app, ..., 기본값)</code> 가드로만 읽으므로 플러그인이 없어도 안 깨집니다.</p>
+<h3 id="44-라이프사이클패널-훅">4.4 라이프사이클·패널 훅</h3>
+<table>
+<thead>
+<tr>
+<th>훅</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pane_init</code></td>
+<td>패널 생성 시 플러그인 소유 필드 설치</td>
+</tr>
+<tr>
+<td><code>pane_reset</code></td>
+<td>패널 리셋 시 정리</td>
+</tr>
+<tr>
+<td><code>pane_closing</code></td>
+<td>패널 종료 정리</td>
+</tr>
+<tr>
+<td><code>pane_serialize</code> / <code>pane_restore</code></td>
+<td>세션 유지 재시작 시 패널 상태 직렬화/복원</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="5-플러그인-발견discovery">5. 플러그인 발견(Discovery)</h2>
+<ul>
+<li>발견은 <code>_discover()</code> 가 <code>pkgutil.iter_modules</code> 로 <code>plugins/</code> 하위의 <strong>서브패키지만</strong>
+순회하며 이루어집니다(디렉토리 + <code>__init__.py</code> 조건). 단일 <code>.py</code> 모듈은 무시됩니다.</li>
+<li>별도의 등록 명단이 없습니다 — 디렉토리를 추가하면 자동 발견되고, 지우면 사라집니다.</li>
+<li>import 예외가 난 플러그인은 <strong>건너뛰므로</strong> 다른 플러그인이나 앱 전체에 영향을 주지
+않습니다.</li>
+<li>발견된 플러그인 중 <code>default_enabled = False</code> 인 것은 배포 기본 OFF 로 두고, 사용자
+설정에 별도 지정이 없으면 비활성 상태로 시작합니다.</li>
+</ul>
+<hr />
+<h2 id="6-플러그인-옵션-네임스페이스plugin-opts">6. 플러그인 옵션 네임스페이스(plugin opts)</h2>
+<p>플러그인이 영속 설정을 가질 때, 코어 옵션과 충돌하지 않도록 <strong><code>plugin_opts</code> 네임스페이스</strong>
+밑에 저장합니다.</p>
+<ul>
+<li>서버 초기화 때 <code>server_opts_init</code> 훅으로 플러그인이 자기 옵션을 <code>plugin_opts</code> 에서
+읽습니다(과거 top-level 키 하위호환 포함).</li>
+<li>저장 때는 <code>server_opts_serialize</code> 훅이 dict 를 돌려주고, 코어는 그것을 설정 파일의
+<code>plugin_opts</code> 키 밑에 <strong>불투명하게(opaque)</strong> 저장합니다. 코어는 그 키들의 <strong>의미를 알지
+못합니다</strong> — 단지 보관할 뿐입니다.</li>
+<li>플러그인이 없으면 <code>plugin_opts</code> 는 비어 사라지므로, 설정 파일도 깨끗하게 유지됩니다.</li>
+</ul>
+<p>이 불투명 저장 덕분에 코어는 플러그인이 어떤 설정을 갖는지 몰라도 되고, 플러그인은 자유롭게
+설정을 추가·제거할 수 있습니다.</p>
+<hr />
+<h2 id="7-번들-플러그인">7. 번들 플러그인</h2>
+<p>저장소에 함께 들어 있는 레퍼런스/실사용 플러그인입니다(작성법·사례는
+<a href="/docs/plugin-authoring-guide">플러그인 제작 심층 가이드</a> 참고).</p>
+<table>
+<thead>
+<tr>
+<th>플러그인</th>
+<th>무엇</th>
+<th>참여하는 축</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clock</code></td>
+<td>패널을 큰 블록 시계로 덮는 오버레이</td>
+<td>클라 오버레이(레퍼런스)</td>
+</tr>
+<tr>
+<td><code>calendar</code></td>
+<td>패널을 이번 달 달력으로 덮는 오버레이</td>
+<td>클라 오버레이(<code>clock</code> 미러)</td>
+</tr>
+<tr>
+<td><code>ncd</code></td>
+<td>Norton Change Directory 풍 디렉토리 트리</td>
+<td>모달 + 서버 왕복</td>
+</tr>
+<tr>
+<td><code>ime-indicator</code></td>
+<td>우상단 IME(한/영) 상태 배지</td>
+<td>키 관찰 + 렌더</td>
+</tr>
+<tr>
+<td><code>claude-prompt-history</code></td>
+<td>Claude 프롬프트 히스토리(미리보기·팝업·점프)</td>
+<td>서버 입력 훅 + 모달</td>
+</tr>
+<tr>
+<td><code>claude-token-usage-view</code></td>
+<td>사용 한도 막대 + 리셋 카운트다운</td>
+<td>status 흡수 + 모달</td>
+</tr>
+<tr>
+<td><code>claude-resume</code></td>
+<td>Claude 세션 리줌 피커(새 탭에서 <code>claude --resume</code>)</td>
+<td>서버 훅</td>
+</tr>
+<tr>
+<td><code>rec</code></td>
+<td>패널 입출력 레코딩(기본 OFF)</td>
+<td>서버 출력 훅</td>
+</tr>
+<tr>
+<td><code>claude-code</code></td>
+<td>Claude Code 통합(스캔·상태·토큰·렌더 전체)</td>
+<td><strong>모든 축</strong></td>
+</tr>
+</tbody>
+</table>
+<p>대표 사례:</p>
+<ul>
+<li><strong><code>clock</code> / <code>calendar</code></strong> — 가장 작은 레퍼런스. 패널 위에 한 레이어를 덮는 오버레이만으로
+완결됩니다. 클라 오버레이 훅의 모범 예시입니다.</li>
+<li><strong><code>ncd</code></strong> — 모달 화면 + 서버 왕복의 예시. 서버 측은 <code>handle_server_request</code>(디렉토리
+나열·조상 사슬), 클라 측은 <code>handle_message</code>(결과 표시)로 처리합니다.</li>
+<li><strong><code>claude-code</code></strong> — 가장 큰 플러그인. 주기 스캔 루프, 상태줄/헤더 렌더, 토큰 회계, 옵션
+영속, 다수 명령과 팝업이 얽혀 있어 <strong>거의 모든 훅 카테고리</strong>에 참여합니다. 그럼에도
+delete-to-disable 계약을 완전히 만족합니다 — 코어에는 이 플러그인의 메서드를 이름으로
+직접 부르는 코드가 한 곳도 없으며, 디렉토리를 지우면 일반 멀티플렉서로 깔끔히 남습니다.</li>
+</ul>
+<p><code>claude-code</code> 가 모든 훅을 동원하면서도 코어를 전혀 오염시키지 않는다는 점이, 이 플러그인
+시스템이 큰 기능까지 감당할 수 있음을 보여 줍니다.</p>
+<hr />
+<h2 id="관련-문서">관련 문서</h2>
+<ul>
+<li><a href="/docs/plugin-authoring-guide">플러그인 제작 심층 가이드</a> — 플러그인을 직접 작성하는 단계별 가이드</li>
+<li><a href="/docs/project-overview">프로젝트 소개 (Project Overview)</a> — pytmux 전체 아키텍처 개요</li>
+<li><a href="/docs/user-manual">유저 매뉴얼</a> — 사용자 매뉴얼</li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

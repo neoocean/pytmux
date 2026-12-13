@@ -39,6 +39,7 @@
     '<div class="nav-links">' +
     '<a href="/">홈</a>' +
     '<a href="/guide">가이드 개요</a>' +
+    '<a href="/docs">문서</a>' +
     '<a href="/changes">최근 수정사항</a>' +
     '<a class="gh" href="https://github.com/neoocean/pytmux" target="_blank" rel="noopener">GitHub ↗</a>' +
     '</div></div>';
@@ -90,6 +91,7 @@
     '<div class="foot-links">' +
     '<a href="/">홈</a> · ' +
     '<a href="/guide">가이드 개요</a> · ' +
+    '<a href="/docs">문서</a> · ' +
     '<a href="/changes">최근 수정사항</a> · ' +
     '<a href="https://github.com/neoocean/pytmux" target="_blank" rel="noopener">GitHub</a> · ' +
     '<a href="mailto:me@woojinkim.org?subject=pytmux">me@woojinkim.org</a>' +

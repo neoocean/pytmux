@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>퍼포먼스 벤치마크 보고서 — pytmux 문서</title>
+<meta name="description" content="pytmux 는 성능을 추측이 아니라 측정으로 관리한다. 매 푸시마다 GitHub Actions 가 macOS·Linux·Windows 세 OS에서 헤드리스 벤치마크를 돌려 결과를 저장소에 미러링하고, 이 페이지는 그 최신 수치와 2주간의 추세를 정리한다.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="performance-benchmarks">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="퍼포먼스-벤치마크-보고서">퍼포먼스 벤치마크 보고서</h1>
+<p>pytmux 는 성능을 추측이 아니라 <strong>측정</strong>으로 관리한다. 매 푸시마다 GitHub Actions 가
+macOS·Linux·Windows 세 OS에서 헤드리스 벤치마크를 돌려 결과를 저장소에 미러링하고,
+이 페이지는 그 최신 수치(2026-06-20 기준)와 2주간의 추세를 정리한다.</p>
+<blockquote>
+<p>측정값 출처: <code>docs/benchmark/{darwin-arm64,linux-x86_64,windows-amd64}/</code>.
+생성기: <code>scripts/bench.py</code> · 워크플로: <code>.github/workflows/benchmark.yml</code>.</p>
+</blockquote>
+<hr />
+<h2 id="1-측정-방법">1. 측정 방법</h2>
+<p>벤치마크는 전부 <strong>헤드리스</strong>다. 실제 터미널·셸·ssh 가 없어도, 합성 입력을 코어에 직접
+먹여(드라이브) 순수 코드 경로의 비용만 잰다. 덕분에 OS·CI 환경 차이를 빼면 수치 변동이
+곧 <strong>우리 코드 변경의 효과</strong>가 된다.</p>
+<ul>
+<li><strong>CI 매트릭스</strong>: GitHub Actions 의 <code>ubuntu</code> / <code>macos</code> / <code>windows</code> 러너가 push 마다
+동일 시나리오를 측정한다. 결과는 OS별 JSON·Markdown 으로 저장소에 커밋된다.</li>
+<li><strong>반복 수</strong>: 워크로드당 <code>reps=200</code> (콜드 import 는 별도 프로세스 <code>n=5</code>),
+탭 12개·활성 패널 6개, flood 8 MB.</li>
+<li><strong>신호 판단</strong>: CI 러너는 공유 클라우드 VM 이라 <code>max</code>·<code>p99</code> 꼬리에 노이즈가 섞인다.
+추세는 <strong>일별 중앙값(median)</strong> 을 1차 신호로, 단발값은 보조로 읽는다.</li>
+</ul>
+<p>측정 3축은 ① 시작 시간 ② 다중 탭/패널 반응성 ③ 출력 폭증(처리량·프레임 지연)이다.
+아래 표의 시간 단위는 모두 ms 이며, 부드러운 입력의 기준선은 <strong>60fps = 16.7 ms</strong>,
+<strong>30fps = 33.3 ms</strong> 슬라이스 예산이다.</p>
+<hr />
+<h2 id="2-지표-카테고리">2. 지표 카테고리</h2>
+<table>
+<thead>
+<tr>
+<th>카테고리</th>
+<th>무엇을 재나</th>
+<th>좋은 방향</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>시작 시간</strong></td>
+<td>콜드 import(별도 프로세스), 프레임워크 init(Server+세션+첫 layout, 셸 제외)</td>
+<td>낮을수록</td>
+</tr>
+<tr>
+<td><strong>탭/패널 반응성</strong></td>
+<td>layout 메시지 빌드·직렬화, 전 패널 render+직렬화, 탭 전환</td>
+<td>낮을수록</td>
+</tr>
+<tr>
+<td><strong>출력 폭증</strong></td>
+<td>feed 처리량(MB/s), 슬라이스 지연(p50/p99/max), 프레임당 render</td>
+<td>MB/s 높을수록·ms 낮을수록</td>
+</tr>
+<tr>
+<td><strong>메모리/프로세스 비용</strong></td>
+<td>탭/패널당 프로세스 생성 비용(특히 Windows의 PTY 호스트)</td>
+<td>낮을수록</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>메모리는 CI 벤치마크 JSON 에 별도 수치 표가 없고, 프로세스 모델 차원에서 정성적으로
+다룬다(§5). pytmux 는 단일 서버(데몬)–다중 클라이언트 구조라 탭이 늘어도 코어
+메모리는 완만하게 증가하지만, <strong>Windows 는 탭 하나당 PTY 호스트 프로세스가 따로
+뜨는 게 지배적 비용</strong>이다.</p>
+</blockquote>
+<hr />
+<h2 id="3-현재-대표-수치-2026-06-20">3. 현재 대표 수치 (2026-06-20)</h2>
+<p>환경: Linux <code>CPython 3.12.13 / 6.17.0-azure</code> · macOS <code>CPython 3.12.10 / Darwin 24.6.0</code>
+· Windows <code>CPython 3.12.10 / Windows 2025Server</code>. 공통 의존성 textual 8.2.7, wcwidth 0.8.1.</p>
+<h3 id="31-시작-시간">3.1 시작 시간</h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>macOS</th>
+<th>Linux</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cold import p50</td>
+<td>60.8 ms</td>
+<td>56.8 ms</td>
+<td>82.9 ms</td>
+</tr>
+<tr>
+<td>cold import p99</td>
+<td>82.5 ms</td>
+<td>71.4 ms</td>
+<td>101.7 ms</td>
+</tr>
+<tr>
+<td>framework init p50</td>
+<td>2.29 ms</td>
+<td>3.49 ms</td>
+<td>3.95 ms</td>
+</tr>
+</tbody>
+</table>
+<p>콜드 import 가 시작 비용의 대부분이며, 이는 사실상 <strong>Python 인터프리터 기동 + 모듈
+import</strong> 비용이다. pytmux 자체의 init 로직(플러그인 load 포함)은 수 ms 로 무시할 수준이다.</p>
+<h3 id="32-다중-탭패널-반응성-탭-12--활성-패널-6--20050">3.2 다중 탭/패널 반응성 (탭 12 · 활성 패널 6 · 200×50)</h3>
+<table>
+<thead>
+<tr>
+<th>작업 (매 프레임/이벤트)</th>
+<th>macOS</th>
+<th>Linux</th>
+<th>Windows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>layout 빌드+직렬화 p50</td>
+<td>0.027 ms</td>
+<td>0.034 ms</td>
+<td>0.033 ms</td>
+</tr>
+<tr>
+<td>전 패널 render+직렬화 p50</td>
+<td>0.052 ms</td>
+<td>0.069 ms</td>
+<td>0.066 ms</td>
+</tr>
+<tr>
+<td>탭 전환(select+layout) p50</td>
+<td>0.007 ms</td>
+<td>0.009 ms</td>
+<td>0.009 ms</td>
+</tr>
+</tbody>
+</table>
+<p>세 OS 모두 정상 상태 재렌더가 <strong>60fps 예산 대비 2~3 자릿수의 여유</strong>를 갖는다. 탭을
+12개 띄우고 활성 윈도우에 6패널을 배치해도 한 프레임의 코어 비용이 0.1 ms 미만이다.</p>
+<p><img src="/image/08-tabs-multi.svg" alt="다중 탭 레이아웃" loading="lazy" /></p>
+<h3 id="33-출력-폭증--처리량--프레임-지연-8-mb-feed">3.3 출력 폭증 — 처리량 &amp; 프레임 지연 (8 MB feed)</h3>
+<table>
+<thead>
+<tr>
+<th>워크로드</th>
+<th>OS</th>
+<th>feed MB/s</th>
+<th>slice p50</th>
+<th>slice p99</th>
+<th>render ms/frame</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>claude_busy 200×50 (alt 풀리페인트)</td>
+<td>macOS</td>
+<td>0.82</td>
+<td>8.08</td>
+<td>26.7</td>
+<td>4.27</td>
+</tr>
+<tr>
+<td></td>
+<td>Linux</td>
+<td>0.64</td>
+<td>12.36</td>
+<td>20.4</td>
+<td>5.53</td>
+</tr>
+<tr>
+<td></td>
+<td>Windows</td>
+<td>0.68</td>
+<td>11.50</td>
+<td>20.4</td>
+<td>5.34</td>
+</tr>
+<tr>
+<td>plain_cat 200×50 (main 스크롤)</td>
+<td>macOS</td>
+<td>0.85</td>
+<td>7.94</td>
+<td>22.9</td>
+<td>3.06</td>
+</tr>
+<tr>
+<td></td>
+<td>Linux</td>
+<td>0.57</td>
+<td>13.06</td>
+<td>27.7</td>
+<td>4.61</td>
+</tr>
+<tr>
+<td></td>
+<td>Windows</td>
+<td>0.62</td>
+<td>12.07</td>
+<td>34.1</td>
+<td>4.47</td>
+</tr>
+<tr>
+<td>claude_busy 80×24 (원격 흔한 크기)</td>
+<td>macOS</td>
+<td>0.84</td>
+<td>7.10</td>
+<td>20.5</td>
+<td>0.70</td>
+</tr>
+<tr>
+<td></td>
+<td>Linux</td>
+<td>0.59</td>
+<td>12.21</td>
+<td>19.9</td>
+<td>1.03</td>
+</tr>
+<tr>
+<td></td>
+<td>Windows</td>
+<td>0.63</td>
+<td>11.57</td>
+<td>20.4</td>
+<td>0.99</td>
+</tr>
+</tbody>
+</table>
+<p>풀리페인트 프레임 비용(<code>render ms/frame</code>)은 전 OS에서 60fps 예산 안이다. 처리량은
+워크로드가 합성 입력에 묶여 있어 변동이 작으며, <strong>macOS(Apple Silicon)가 처리량·프레임
+양쪽에서 가장 빠르다</strong>.</p>
+<p><img src="/image/22-claude-real.svg" alt="실제 Claude 패널 출력" loading="lazy" /></p>
+<hr />
+<h2 id="4-os-간-비교--무엇이-차이를-만드나">4. OS 간 비교 — 무엇이 차이를 만드나</h2>
+<table>
+<thead>
+<tr>
+<th>지표 (현재 median)</th>
+<th>macOS</th>
+<th>Linux</th>
+<th>Windows</th>
+<th>해석</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cold import p50</td>
+<td>~61 ms</td>
+<td>~57 ms</td>
+<td>~83 ms</td>
+<td>Windows 가 인터프리터 기동·import 부담 최대</td>
+</tr>
+<tr>
+<td>전 패널 render p50</td>
+<td>0.052</td>
+<td>0.069</td>
+<td>0.066</td>
+<td>셋 다 사실상 무료</td>
+</tr>
+<tr>
+<td>claude_busy200 frame</td>
+<td>4.27</td>
+<td>5.53</td>
+<td>5.34</td>
+<td>macOS 최속(Apple Silicon)</td>
+</tr>
+<tr>
+<td>claude_busy200 feed</td>
+<td>0.82 MB/s</td>
+<td>0.64 MB/s</td>
+<td>0.68 MB/s</td>
+<td>macOS 처리량 우위</td>
+</tr>
+<tr>
+<td>plain_cat slice p99</td>
+<td>22.9</td>
+<td>27.7</td>
+<td>34.1 ⚠</td>
+<td>Windows 꼬리가 30fps 경계 근접</td>
+</tr>
+</tbody>
+</table>
+<p><strong>차이를 만드는 요인:</strong></p>
+<ul>
+<li><strong>CPU/메모리 대역폭</strong> — macOS arm64 가 feed 처리량과 프레임 비용 양쪽에서 앞선다.
+CPU 바운드인 VT 파싱·셀 직렬화 경로가 그대로 칩 성능을 반영한다.</li>
+<li><strong>인터프리터 기동 + import</strong> — 콜드 import 절대값은 Windows 가 가장 크다. 프로세스
+생성 비용 자체가 Windows 에서 비싸기 때문이며, pytmux 코드 탓이 아니다.</li>
+<li><strong>PTY 호스트 모델</strong> — Windows 는 탭/패널 하나를 새로 열 때 <code>CreatePseudoConsole</code>
+이 PTY 호스트 프로세스를 즉시 spawn 한다. 멀티바이트 무손상 스트리밍을 위해 번들
+콘솔 호스트를 쓰는데, 이 선택이 시스템 기본 대비 ~40 ms 를 더 쓰지만 출력 정확성을
+보장하는 의도된 비용이다. 자세한 배경은 <a href="/docs/why-pytmux-on-windows">왜 Windows에서 tmux 대신 pytmux인가</a> 참고.</li>
+</ul>
+<p>전 지표에서 <strong>모든 OS가 60fps/30fps 예산 안의 정상 작동 영역</strong>에 있다. 유일하게 예산에
+근접하는 건 <code>plain_cat</code> 슬라이스 p99 꼬리뿐이며, 이는 §6의 추적 항목과 같은 지표다.</p>
+<hr />
+<h2 id="5-메모리--프로세스-비용">5. 메모리 / 프로세스 비용</h2>
+<p>CI 벤치마크는 RSS 수치를 표로 수집하지 않지만, 프로세스 모델 차원의 비용은 명확하다.</p>
+<ul>
+<li><strong>단일 서버–다중 클라이언트</strong>: 모든 세션·탭은 하나의 데몬(단일 asyncio 루프) 안에
+산다. 탭이 늘어도 새 인터프리터가 뜨지 않으므로 코어 메모리 증가는 완만하다.</li>
+<li><strong>셸 프로세스</strong>: 패널마다 셸 프로세스 1개. 이는 어떤 멀티플렉서든 본질적 비용이다.</li>
+<li><strong>Windows 추가 비용</strong>: 패널 하나당 <strong>PTY 호스트 프로세스가 추가로 1개</strong> 더 뜬다
+(즉 탭당 프로세스 2개). 새 탭/패널 생성이 ~250–350 ms 걸리는 주원인이며, 이는
+Windows 프로세스 생성 비용 + 콘솔 호스트 spawn 의 합이다.</li>
+</ul>
+<blockquote>
+<p>macOS/Linux 는 PTY 가 커널 객체라 추가 호스트 프로세스가 없다. 플랫폼별 동작 차이
+전반은 <a href="/docs/platform-differences">macOS와 Windows 동작 차이</a> 에 정리돼 있다.</p>
+</blockquote>
+<hr />
+<h2 id="6-성능-추세--회귀-추적-2026-06-05--06-20">6. 성능 추세 · 회귀 추적 (2026-06-05 → 06-20)</h2>
+<p>2주간 OS당 약 400 run(총 ~1,200 run)을 누적해 본 큰 그림:</p>
+<h3 id="61-단일-최대-성과--정상-상태-재렌더-99-제거">6.1 단일 최대 성과 — 정상 상태 재렌더 ~99% 제거</h3>
+<p>초기 베이스라인을 한 번 찍은 직후, 렌더 경로 최적화가 착륙해 <strong><code>render_all</code> p50 이 세
+OS에서 동시에 ~99% 하강</strong>했다. 핵심은 라이브 뷰에서 <strong>변경된(dirty) 행만 재직렬화</strong>하고
+나머지는 행 캐시를 재사용하는 것이다. 정상 상태 재렌더가 사실상 공짜가 됐다.</p>
+<table>
+<thead>
+<tr>
+<th>OS</th>
+<th>최적화 전</th>
+<th>최적화 후</th>
+<th>변화</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux</td>
+<td>8.66 ms</td>
+<td>0.07 ms</td>
+<td>−99.2%</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>4.54 ms</td>
+<td>0.05 ms</td>
+<td>−99.0%</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td>7.56 ms</td>
+<td>0.07 ms</td>
+<td>−99.2%</td>
+</tr>
+</tbody>
+</table>
+<p>같은 스프린트가 <strong>풀리페인트 프레임 비용</strong>도 약 절반으로(예: Linux 10.3→5.7 ms),
+<strong>콜드 import</strong> 도 한 단(약 −30%) 끌어내렸다. 이후 <strong>2주간 무회귀로 평탄 유지</strong>됐다 —
+코드가 빠르게 늘어나는 기간에도 핵심 성능 지표를 지킨 셈이다.</p>
+<h3 id="62-ci-가-잡아낸-회귀--plain_cat-슬라이스-p99-linuxwindows">6.2 CI 가 잡아낸 회귀 — <code>plain_cat</code> 슬라이스 p99 (Linux/Windows)</h3>
+<p><code>plain_cat 200×50</code>(메인 스크롤)의 슬라이스 p99 가 <strong>06-18 부터 Linux/Windows 에서만
+상승</strong>했다(Linux ~+13%, Windows ~+21%). 같은 기간 <strong>macOS 는 오히려 하강</strong>해, 전형적인
+<strong>OS 비대칭 회귀</strong> 신호다.</p>
+<ul>
+<li>시점이 클라이언트 경로의 기능 작업과 겹친다.</li>
+<li>절대 크기는 수 ms 로 작고 합성 flood 의 꼬리 지표지만, macOS 엔 없고 두 OS 에만
+나타나는 비대칭이라 추적 대상으로 남겼다.</li>
+</ul>
+<blockquote>
+<p>이것이 <strong>벤치마크 매트릭스의 가치</strong>다. 단일 머신에선 보이지 않았을 OS 비대칭 회귀를,
+세 OS를 매 푸시마다 측정하기 때문에 작은 단계에서 포착한다.</p>
+</blockquote>
+<h3 id="63-노이즈-vs-추세">6.3 노이즈 vs 추세</h3>
+<p><code>framework_init</code> 의 first/last 단발값은 ±15~36% 흔들리지만 일별 중앙값으로 보면 추세가
+아니라 <strong>CI 러너 노이즈</strong>다(간헐 스파이크 max 가 큼). 단발 비교를 신뢰하지 않고 중앙값
+추세를 1차 신호로 삼는 이유다.</p>
+<hr />
+<h2 id="7-요약">7. 요약</h2>
+<ol>
+<li>성능 개선의 거의 전부는 <strong>렌더 dirty-행 캐시</strong> 한 번의 스프린트에서 나왔고, 이후
+2주는 <strong>무회귀로 평탄</strong>하다.</li>
+<li>현재 모든 OS가 <strong>60fps/30fps 예산 안</strong>의 정상 작동 영역에 있다.</li>
+<li>macOS(Apple Silicon)가 처리량·프레임에서 최속, Windows 가 시작 비용·꼬리 지연에서
+가장 무겁다 — 대부분 OS의 프로세스/콘솔 모델에서 비롯되며 코드 회귀가 아니다.</li>
+<li>유일한 추적 항목은 Linux/Windows 의 <code>plain_cat</code> 슬라이스 p99 미세 상승이며, CI
+매트릭스가 OS 비대칭으로 포착했다.</li>
+</ol>
+<hr />
+<h3 id="관련-문서">관련 문서</h3>
+<ul>
+<li><a href="/docs/platform-differences">macOS와 Windows 동작 차이</a></li>
+<li><a href="/docs/why-pytmux-on-windows">왜 Windows에서 tmux 대신 pytmux인가</a></li>
+<li><a href="/docs/project-overview">프로젝트 소개 (Project Overview)</a></li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

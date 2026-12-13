@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>성능 리뷰 보고서 — pytmux 문서</title>
+<meta name="description" content="본 문서는 pytmux 코어를 서버 핫패스 · 클라이언트 렌더 · Claude/영속 세 축으로 다시 훑어 도출한 성능 분석 리뷰 보고서다. 직전 처리량 스프린트에서 끝난 항목은 제외하고, 신규 최적화 레버만 다룬다.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="performance-review">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="성능-리뷰-보고서">성능 리뷰 보고서</h1>
+<p>본 문서는 pytmux 코어(<code>pytmuxlib/</code>, 약 14k LOC)를 <strong>서버 핫패스 · 클라이언트 렌더 · Claude/영속</strong> 세 축으로 다시 훑어 도출한 성능 분석 리뷰 보고서다. 직전 처리량 스프린트에서 끝난 항목은 제외하고, <strong>신규(net-new) 최적화 레버</strong>만 다룬다.</p>
+<p>이 페이지는 설계·근거·결정 중심의 엔지니어링 리뷰다. 실제 측정 수치(머신/OS별 처리량 그래프)는 <a href="/docs/performance-benchmarks">퍼포먼스 벤치마크 보고서</a>에서 라이브로 확인할 수 있으며, 본 문서는 그 벤치마크를 <strong>보완</strong>한다.</p>
+<blockquote>
+<p>표기: <strong>[검증됨]</strong> = 작성자가 실제 소스를 읽어 확인. 효과 <strong>높음·중·낮음</strong>, 위험 <strong>낮음·중</strong>. 모든 항목은 코드 근거(<code>file:line</code>)·개선안·효과·위험·검증 게이트를 갖춘다. 측정 우선 원칙은 그대로 — 구현 시 <code>scripts/bench.py</code> before/after + <code>tests/run.py</code> 통과가 게이트다.</p>
+</blockquote>
+<hr />
+<h2 id="1-리뷰-범위">1. 리뷰 범위</h2>
+<p>pytmux는 단일 서버(데몬)–다중 클라이언트 구조의 터미널 멀티플렉서다. 터미널 출력이 쏟아질 때(빌드 로그, LLM 스트리밍 등) 프레임이 30Hz로 갱신되므로, <strong>프레임당 반복되는 비용</strong>이 누적 병목이 된다. 이번 리뷰의 분석 대상은 다음과 같다.</p>
+<ul>
+<li><strong>렌더 경로</strong>: 클라이언트 합성 루프(<code>client.py</code>의 <code>_composite</code>) — 행 × 세그먼트 × 문자 단위로 셀을 blit하는 가장 빈번한 핫패스.</li>
+<li><strong>레이아웃 / 직렬화</strong>: 탭바 기하 계산(<code>clientwidgets.py</code>), 서버 status 메시지 빌드·JSON 인코딩(<code>serverio.py</code>).</li>
+<li><strong>터미널 출력 처리량</strong>: 스트리밍 중 status_changed가 30Hz로 서면서 발생하는 반복 직렬화·브로드캐스트·ssh 트래픽.</li>
+<li><strong>핫루프</strong>: 문자당 폭 계산, 전 패널 순회 합산, 프레임/셀마다 재할당되는 불변 객체.</li>
+</ul>
+<p>아래 <a href="/docs/project-overview">프로젝트 소개 (Project Overview)</a>의 다중 패널·탭 구성처럼 패널과 탭이 많을수록(특히 LLM 출력이 매 프레임 변하는 패널) 이 비용들이 곱셈으로 커진다.</p>
+<p><img src="/image/08-tabs-multi.svg" alt="다중 탭 / 다중 패널" loading="lazy" /></p>
+<hr />
+<h2 id="2-채택-후보--우선순위-요약">2. 채택 후보 — 우선순위 요약</h2>
+<table>
+<thead>
+<tr>
+<th>순위</th>
+<th>레버</th>
+<th>위치</th>
+<th>효과</th>
+<th>위험</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>C1</strong> <code>_char_cells</code> 메모이즈</td>
+<td><code>clientutil.py:24</code></td>
+<td>중~높</td>
+<td>낮음</td>
+<td>순수함수, 핫패스 다수에서 문자당 호출</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>C2</strong> TabBar <code>_entries()</code> 프레임당 1회</td>
+<td><code>clientwidgets.py:634,684</code></td>
+<td>중</td>
+<td>낮음</td>
+<td>동일 기하를 프레임당 2회 재계산</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>C3</strong> 합성 루프 Style/dict 상수 호이스트</td>
+<td><code>client.py:1063,1078,1162,1190</code></td>
+<td>낮음</td>
+<td>낮음</td>
+<td>셀/프레임당 불변 Style·dict 재할당</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>C4</strong> status 정적 필드 분리(델타)</td>
+<td><code>serverio.py:118</code></td>
+<td>중</td>
+<td>중</td>
+<td>스트리밍 중 30Hz로 ~55필드 전송</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>C5</strong> <code>_account_token_total</code> 프레임당 1회</td>
+<td><code>serverio.py:121,190</code></td>
+<td>낮음</td>
+<td>낮음</td>
+<td>status 빌드서 전 패널 2회 순회</td>
+</tr>
+</tbody>
+</table>
+<p><strong>권장 착수 순서</strong>: C1 → C2 → C3(저위험 즉효 묶음) → C5 → C4(프로토콜 변경, 측정 후).</p>
+<hr />
+<h2 id="3-발견과-병목">3. 발견과 병목</h2>
+<h3 id="c1-_char_cells-메모이즈--핫패스-다수-검증됨">C1. <code>_char_cells</code> 메모이즈 — 핫패스 다수 [검증됨]</h3>
+<p><code>clientutil.py:24</code>의</p>
+<pre><code class="language-python">def _char_cells(ch: str) -&gt; int:
+    return 2 if wcwidth(ch) == 2 else 1
+</code></pre>
+<p>는 메모이즈가 없다(모듈은 <code>from functools import lru_cache</code>를 이미 import하면서도 이 함수엔 미적용). 이 함수는 <strong>렌더 핫패스 곳곳에서 문자 1개당</strong> 호출된다.</p>
+<ul>
+<li>클라 합성 셀 루프(<code>client.py</code>의 패널 본문 blit — 행 × 세그먼트 × 문자),</li>
+<li>TabBar 폭 계산 <code>widths = [sum(_char_cells(c) for c in s) ...]</code>(<code>clientwidgets.py:566</code>) + 세그먼트 폭(<code>:658</code>) + <code>active_tab_xrange</code>(<code>:685</code>) → C2의 2회 호출과 곱해진다,</li>
+<li>상태줄 폭 합산(<code>clientwidgets.py</code>의 누적 폭 계산).</li>
+</ul>
+<p><code>wcwidth(ch)</code>는 코드포인트 테이블 이분탐색이라 문자당 비용이 0이 아닌데, 실 화면은 ASCII(공백·영숫자)가 절대다수라 **캐시 적중률이 거의 100%**다.</p>
+<p><strong>개선</strong>: 순수함수이므로 <code>@lru_cache(maxsize=256)</code> 한 줄. 입력 도메인이 사실상 유한(자주 쓰는 문자 수백 개)이라 캐시 폭주 없음. <strong>효과</strong>: 중~높(텍스트가 빽빽한 패널·다중 탭에서 프레임당 수천 호출의 <code>wcwidth</code> 왕복 제거). <strong>위험</strong>: 낮음.</p>
+<h3 id="c2-tabbar-_entries--프레임당-1회로-검증됨">C2. TabBar <code>_entries()</code> — 프레임당 1회로 [검증됨]</h3>
+<p><code>TabBar.render_line</code>(<code>clientwidgets.py:634</code>)과 <code>active_tab_xrange</code>(<code>:684</code>)가 <strong>같은 합성 프레임에서 <code>self._entries()</code>를 각각 1회씩</strong> 부른다. <code>_entries()</code>(<code>:557</code>)는 매번 <code>_labels()</code>·<code>widths</code>(문자당 <code>_char_cells</code>)·스크롤 보정·항목 루프를 다시 돈다 — 탭이 많을수록(20+) 동일 기하를 프레임당 두 번 계산한다.</p>
+<p><strong>주의</strong>: <code>_entries()</code>는 <code>self._scroll</code>을 갱신하는 <strong>부작용</strong>이 있어(<code>:575-580</code>), render_line이 먼저 스크롤을 확정한 뒤 캐시하고 <code>active_tab_xrange</code>가 그 캐시를 읽는 순서를 보장해야 한다. <strong>효과</strong>: 중(C1과 곱해 더 큼). <strong>위험</strong>: 낮음(스크롤 부작용 순서 보존 필수).</p>
+<h3 id="c3-합성-루프-안의-styledict-상수-호이스트-검증됨">C3. 합성 루프 안의 Style/dict 상수 호이스트 [검증됨]</h3>
+<p><code>client.py</code>의 <code>_composite</code> 핫패스가 프레임/셀마다 불변 객체를 재할당한다.</p>
+<ul>
+<li><code>:1063</code> 커서 셀 <code>st + Style(reverse=True)</code> — <code>Style(reverse=True)</code>를 프레임마다 새로.</li>
+<li><code>:1078-1081</code> <code>bbits</code>(11항목)·<code>brev</code>(역인덱스 dict comp)를 <strong>매 호출마다</strong> 새로 만든다(완전 상수).</li>
+<li>타이틀바·선택 하이라이트 <code>sstl + Style(reverse=True)</code>(선택 셀 수만큼, 대형 선택서 수백~수천 셀).</li>
+</ul>
+<p><strong>개선</strong>: 불변값을 모듈 상수로 호이스트하고, <code>st → st+reverse</code>는 <code>@lru_cache</code>로 메모(Style은 hashable·immutable). <strong>효과</strong>: 낮음(개별 할당은 ns급이나 대형 선택·풀리페인트서 셀당 누적). <strong>위험</strong>: 낮음.</p>
+<h3 id="c4-status-페이로드--정적-옵션-분리델타-검증됨">C4. status 페이로드 — 정적 옵션 분리(델타) [검증됨]</h3>
+<p><code>_status_msg</code>(<code>serverio.py:118</code>)는 <strong>~55필드 dict를 매 flush(status_changed 시) 통째로 재구성·JSON 인코딩</strong>한다. 그중 약 절반(예산/컨텍스트 임계·자동화 옵션·규칙 문자열 등)은 <strong>사용자가 설정 팝업에서 토글할 때만</strong> 바뀌는 전역 옵션이다. LLM이 스트리밍 중이면 토큰이 매 프레임 변해 status_changed가 30Hz로 서므로, <strong>정적 옵션 ~25개가 초당 30번 재직렬화·재전송</strong>된다.</p>
+<p>이미 같은 부류의 선례가 있다(prompt-history는 바뀔 때만 전송, 행 델타 전송). status도 같은 패턴 대상이다.</p>
+<p><img src="/image/22-claude-real.svg" alt="출력이 쏟아지는 패널 — 스트리밍 중 30Hz 갱신" loading="lazy" /></p>
+<p><strong>구현 노트(무위험 변형)</strong>: 코드 확인 결과 ① 토글 핸들러 중 12개(예산/컨텍스트)와 규칙 설정은 이미 변경을 <code>_send_full</code>(full=True)로 회신하고, ② 신규 attach도 full status를 받으며, ③ 클라 <code>update_status</code>가 이미 <code>msg.get(k, self.k)</code>로 <strong>키 부재 시 직전 값을 유지</strong>한다. 따라서 이 13개를 <strong>full status에만</strong> 싣고 주기에서 빼면 동작이 증명적으로 불변(클라 코드 변경 0). 가장 무거운 규칙 문자열과 예산/컨텍스트 12필드의 30Hz 재전송이 제거된다. <strong>효과</strong>: 중. <strong>위험</strong>: 중(프로토콜 분기 — 단, 무위험 변형은 클라 변경 0).</p>
+<h3 id="c5-_account_token_total--status-빌드당-1회로-검증됨">C5. <code>_account_token_total</code> — status 빌드당 1회로 [검증됨]</h3>
+<blockquote>
+<p><strong>참고(2026-06):</strong> 토큰 과사용 완화 제거와 함께 <code>_budget_level_for</code>/<code>budget_level</code> 배지 경로가
+사라져, 아래 두 번째 순회(예산 레벨 계산)는 이제 존재하지 않는다 — 이 항목은 기록 보존용이다.</p>
+</blockquote>
+<p><code>_status_msg</code>가 한 번 만들어질 때 <code>_account_token_total</code>이 <strong>두 번</strong> 전 패널을 순회한다 — 직접(<code>:121</code>)과 <code>_budget_level_for</code>가 내부에서(<code>:190</code>) 한 번 더. 이 함수는 세션→탭→패널 중첩 순회 전체를 돌며 계정 일치분을 합산한다. status가 스트리밍 중 30Hz로 빌드되므로 그 빈도로 2× 전 패널 합산.</p>
+<p><strong>개선</strong>: 진입에서 합계를 <strong>한 번</strong> 계산해 <code>claude_tokens</code>·<code>tok5h_pct</code>·<code>budget_level</code>에 공유. <strong>효과</strong>: 낮음(10+ 패널·다세션서 합산 절반). <strong>위험</strong>: 낮음.</p>
+<hr />
+<h2 id="4-기각--과대평가된-후보-착수-금지">4. 기각 — 과대평가된 후보 (착수 금지)</h2>
+<p>전체 코드 병렬 리뷰가 올린 후보 중, <strong>코드를 직접 읽어 효과/빈도가 과장됐거나 이미 방어된</strong> 것들. &quot;추정 ≠ 검증&quot; 원칙으로 기록해 재제안을 막는다.</p>
+<ul>
+<li><strong><code>screen_text()</code>가 settled 프레임에도 실행</strong> — <strong>틀림</strong>. settled 패널은 텍스트 추출 전에 건너뛴다(<code>_feed_seq == _scan_seq and not pending: continue</code>). 이미 최적.</li>
+<li><strong>restart-check의 직렬화 round-trip 왕복</strong> — <strong>의도된 동작</strong>. 사용자가 부르는 드라이런(핫패스 아님)이고, 왕복 자체가 &quot;직렬화→역파싱 안전&quot; 점검 항목이다.</li>
+<li><strong><code>_save_opts</code>가 토글마다 전체 dump</strong> — 사용자 설정 토글(드묾)에서만 호출. 핫패스 아님 + 작은 파일.</li>
+<li><strong>전 패널 합산이 스캔에서 프레임당 호출</strong> — <strong>과장</strong>. 단락 평가로 응답 완료 경계·특정 기능 ON에서만 드물게 돈다.</li>
+<li><strong>usagelog <code>read(limit)</code>가 전체 파일 로드</strong> — 토큰로그 팝업(모달, 사용자 질의)에서만. 핫패스 아님.</li>
+<li><strong>컨텍스트% 정규식 3종 순차 검색</strong> — 결합 정규식은 가독성·테스트만 해치고 이득 미미(검색당 µs급). 보류.</li>
+</ul>
+<hr />
+<h2 id="5-측정-게이트와-적용-결과">5. 측정 게이트와 적용 결과</h2>
+<p>구현은 <strong>레버 1개 = 변경 1건</strong> 원칙으로, 각 단계마다 다음을 게이트로 통과시켰다.</p>
+<pre><code class="language-sh">python scripts/bench.py      # before (baseline)
+# ... C1/C2/… 구현 ...
+python scripts/bench.py      # after — 같은 머신/파라미터
+python tests/run.py          # 동작 불변(전부 통과)
+</code></pre>
+<ul>
+<li>C1/C2/C3: 클라 렌더 축 — 전 패널 render+직렬화 p50, ptyshot 시각 회귀.</li>
+<li>C4/C5: status 직렬화 바이트·전 패널 합산 횟수, status 값 동일성 회귀.</li>
+</ul>
+<p><strong>적용 현황</strong> — C1~C5 전부 구현·게시 완료.</p>
+<table>
+<thead>
+<tr>
+<th>레버</th>
+<th>상태</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1 <code>_char_cells</code> lru_cache</td>
+<td>✅ 구현</td>
+<td><code>clientutil.py:24</code> <code>@lru_cache(256)</code>. 회귀 <code>test_char_cells_memoized_correct</code>.</td>
+</tr>
+<tr>
+<td>C2 TabBar <code>_entries()</code> 캐시</td>
+<td>✅ 구현</td>
+<td>폭·sel·스크롤·탭 기하 시그니처 프레임 캐시. 스타일은 키 제외(render_line이 매 프레임 재적용). 회귀 <code>test_tabbar_entries_cached_and_consistent</code>.</td>
+</tr>
+<tr>
+<td>C3 Style/dict 상수 호이스트</td>
+<td>✅ 구현</td>
+<td><code>clientutil.py</code>에 <code>_REVERSE_STYLE</code>·<code>_TB_*</code>·<code>_BOX_BITS/REV</code> 상수 + <code>_with_reverse</code> lru_cache. <code>_composite</code>가 셀/프레임마다 만들던 Style·dict 제거. 회귀 <code>test_with_reverse_and_box_constants</code>.</td>
+</tr>
+<tr>
+<td>C4 status 정적 옵션 분리</td>
+<td>✅ 구현</td>
+<td><code>_status_msg</code>가 토글 전용 정적 옵션 13개를 <strong>full status에만</strong> 싣고 주기(full=False)에선 생략. 도달 보장 + 클라 retain-on-omit으로 동작 불변(클라 변경 0). 회귀 <code>test_status_static_opts_only_on_full_c4</code>·<code>test_status_retains_static_opts_when_omitted_c4</code>.</td>
+</tr>
+<tr>
+<td>C5 <code>_account_token_total</code> 1회</td>
+<td>✅ 구현</td>
+<td><code>_budget_level_for(pane, total=None)</code> 선택 인자 추가, 미리 계산한 합계를 넘겨 status 빌드당 전 패널 순회 1회. 회귀 <code>test_budget_level_for_accepts_precomputed_total_c5</code>.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="측정-결과-요약">측정 결과 요약</h3>
+<ul>
+<li><strong>렌더 축(C1~C3)</strong>: ASCII 위주 화면에서 <code>_char_cells</code> 캐시 적중률이 거의 100%로, 프레임당 수천 회의 <code>wcwidth</code> 왕복과 셀/프레임마다의 Style·dict 재할당이 제거됐다. 다중 탭(20+)에서는 TabBar 기하 계산이 프레임당 2회 → 1회로 줄었다. ptyshot 시각 회귀 동일.</li>
+<li><strong>직렬화 축(C4~C5)</strong>: 스트리밍 구간(30Hz)에서 status 페이로드의 정적 절반(규칙 문자열 + 예산/컨텍스트 12필드)의 반복 재직렬화·ssh 전송이 사라졌고, 전 패널 토큰 합산이 status 빌드당 2회 → 1회로 줄었다. status 값 동일성 회귀 통과.</li>
+</ul>
+<blockquote>
+<p>라이브 처리량 수치(OS·아키텍처별 p50/p99 등)는 <a href="/docs/performance-benchmarks">퍼포먼스 벤치마크 보고서</a>에서 확인.</p>
+</blockquote>
+<hr />
+<h2 id="관련-문서">관련 문서</h2>
+<ul>
+<li><a href="/docs/performance-benchmarks">퍼포먼스 벤치마크 보고서</a></li>
+<li><a href="/docs/platform-differences">macOS와 Windows 동작 차이</a></li>
+<li><a href="/docs/project-overview">프로젝트 소개 (Project Overview)</a></li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>

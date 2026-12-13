@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/image/pytmux-icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/image/pytmux-icon-192.png">
+<link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
+<title>tmux 기능 대비 pytmux 기능 제안 — pytmux 문서</title>
+<meta name="description" content="tmux 가 제공하는 기능들을 검토해 pytmux 가 갖추면 좋을 기능을 우선순위별로 제안한다. 각 항목은 tmux 의 대응 개념/명령과, pytmux 에서의 적용 방식, 현재 상태를 함께 적는다.">
+<link rel="stylesheet" href="../styles.css">
+<script>
+  var _paq = window._paq = window._paq || [];
+  _paq.push(['trackPageView']); _paq.push(['enableLinkTracking']);
+  (function() { var u="//matomo.woojinkim.org/";
+    _paq.push(['setTrackerUrl', u+'matomo.php']); _paq.push(['setSiteId', '4']);
+    var d=document, g=d.createElement('script'), s=d.getElementsByTagName('script')[0];
+    g.async=true; g.src=u+'matomo.js'; s.parentNode.insertBefore(g,s); })();
+</script>
+</head>
+<body data-doc="tmux-feature-comparison">
+<div class="wrap">
+  <div class="guide-layout">
+    <aside class="toc"></aside>
+    <main class="doc wikidoc">
+<h1 id="tmux-기능-대비-pytmux-기능-제안">tmux 기능 대비 pytmux 기능 제안</h1>
+<blockquote>
+<p>상태: 구현 현황 반영(단일 세션 + 탭 모델, 상단 탭바, 패널 테두리/이름,
+탭별 레이아웃 슬롯, textual-dark 색 스키마)
+작성일: 2026-06-02 / 갱신: 2026-06-03
+관련 문서: <a href="/docs/user-manual">유저 매뉴얼</a> · <a href="/docs/screenshots">pytmux 화면 갤러리</a></p>
+</blockquote>
+<p>tmux 가 제공하는 기능들을 검토해 pytmux 가 갖추면 좋을 기능을 우선순위별로 제안한다.
+각 항목은 tmux 의 대응 개념/명령과, pytmux 에서의 적용 방식, 현재 상태를 함께 적는다.</p>
+<h2 id="범례--현재-상태">범례 — 현재 상태</h2>
+<ul>
+<li>✅ <strong>구현됨</strong>: <code>pytmux.py</code> 에 동작 코드 존재</li>
+<li>📐 <strong>설계됨</strong>: DESIGN.md 에 설계되어 있으나 미구현 또는 부분 구현</li>
+<li>⬜ <strong>미구현</strong>: 아직 설계·구현 모두 없음</li>
+</ul>
+<h2 id="우선순위">우선순위</h2>
+<ul>
+<li><strong>P0 (필수)</strong>: tmux 사용자가 없으면 불편을 크게 느끼는 핵심 기능</li>
+<li><strong>P1 (권장)</strong>: 일상 사용 빈도가 높아 곧 필요한 기능</li>
+<li><strong>P2 (선택)</strong>: 있으면 좋은 편의/고급 기능</li>
+<li><strong>P3 (향후)</strong>: 큰 작업이거나 틈새 기능</li>
+</ul>
+<hr />
+<h2 id="0-현재-상태-요약">0. 현재 상태 요약</h2>
+<p>이미 동작하거나 설계된 것:</p>
+<blockquote>
+<p><strong>계층 모델(중요):</strong> 멀티 세션 개념은 제거되었고 <strong>항상 단일 세션</strong>으로 시작한다.
+최상위 전환 단위는 <strong>탭</strong>(= tmux 의 윈도우 역할), 탭마다 <strong>단일 윈도우</strong>가 종속되며,
+그 윈도우를 <strong>패널</strong>로 분할한다. 즉 <strong>Session → Tab → Window → Pane</strong>.</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>영역</th>
+<th>기능</th>
+<th>상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>세션</td>
+<td>단일 세션 모델(멀티 세션 없음), detach, kill-server, <code>ls</code>(탭/패널 요약)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>탭</td>
+<td>새 탭(=새 윈도우), 다음/이전/번호 선택, 상단 탭바(마우스/ESC 방향키·스크롤)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>패널</td>
+<td>가로(-h 상/하)·세로(-v 좌/우) 분할, 방향 이동·순환, 삭제, 리사이즈(키/마우스)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>화면</td>
+<td>pyte 렌더, 패널 테두리 박스(활성=primary 파랑/항상 표시), 하단 상태표시줄</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>스크롤백</td>
+<td>패널별 독립 스크롤백(휠/키), 뷰포트 고정</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>입력</td>
+<td>prefix 키 + 명령 프롬프트(고정 <code>:</code> 프리픽스) + 메뉴(ModalScreen)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>마우스</td>
+<td>휠 스크롤, 클릭 포커스, 경계 드래그 리사이즈, 우클릭 메뉴, 탭바 클릭</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>색상</td>
+<td>p4v-tui 와 동일한 textual-dark 테마 팔레트</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>영속성</td>
+<td>데몬 분리로 앱/터미널 종료에도 셸 유지, 탭별 레이아웃 슬롯 저장/불러오기</td>
+<td>✅</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="1-패널pane-기능">1. 패널(Pane) 기능</h2>
+<table>
+<thead>
+<tr>
+<th>기능</th>
+<th>tmux 대응</th>
+<th>pytmux 적용</th>
+<th style="text-align:center">우선순위</th>
+<th style="text-align:center">상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>패널 줌(전체화면 토글)</strong></td>
+<td><code>prefix z</code> (resize-pane -Z)</td>
+<td>활성 패널만 윈도우 전체로 확대/복귀. 줌 상태 상태줄 표시</td>
+<td style="text-align:center">P0</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>패널 번호 표시 후 점프</strong></td>
+<td><code>prefix q</code> (display-panes)</td>
+<td>각 패널에 번호 오버레이, 숫자 키로 선택</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>레이아웃 프리셋</strong></td>
+<td><code>prefix Space</code>, select-layout (even-h/v, main-h/v, tiled)</td>
+<td>트리를 프리셋대로 재배치하는 명령/메뉴</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>패널 swap/rotate</strong></td>
+<td><code>prefix {</code> <code>}</code> <code>Ctrl-o</code></td>
+<td>두 패널 위치 교환, 윈도우 내 회전</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>패널 → 새 탭 분리(break)</strong></td>
+<td><code>prefix !</code> (break-pane)</td>
+<td>패널을 새 탭으로 떼어냄</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>패널 합치기(join)</strong></td>
+<td>join-pane</td>
+<td>다른 탭의 패널을 현재로 끌어옴</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>마지막 패널 토글</strong></td>
+<td><code>prefix ;</code></td>
+<td>직전 활성 패널로 복귀</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>입력 동기화(broadcast)</strong></td>
+<td><code>setw synchronize-panes</code></td>
+<td>한 입력을 윈도우 내 모든 패널에 전송</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>패널 테두리/아웃라인</strong></td>
+<td>pane border</td>
+<td>패널이 하나여도 항상 테두리 박스, 활성=primary(파랑)·비활성=회색, 경계는 ┬┴├┤ 로 연결</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>패널 제목/이름</strong></td>
+<td><code>select-pane -T</code>, pane-border-status</td>
+<td>prefix T/명령으로 제목 설정. 리네임되면 위쪽 테두리 <strong>중앙</strong>에 이름 표시(활성색), 상태줄에도 활성 패널 제목</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>respawn-pane</strong></td>
+<td>respawn-pane</td>
+<td>같은 슬롯에서 셸 재시작(새 PTY, 패널 id 유지)</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+</tbody>
+</table>
+<h2 id="2-탭tab-기능--tmux-의-윈도우에-대응">2. 탭(Tab) 기능 — tmux 의 윈도우에 대응</h2>
+<p>각 탭은 단일 윈도우를 가지며 그 윈도우를 패널로 분할한다. 탭 명령은 tmux 의
+윈도우 명령(<code>new-window</code>/<code>kill-window</code>/…)과 동일 동작이며 <code>*-tab</code> 별칭도 받는다.</p>
+<table>
+<thead>
+<tr>
+<th>기능</th>
+<th>tmux 대응</th>
+<th>pytmux 적용</th>
+<th style="text-align:center">우선순위</th>
+<th style="text-align:center">상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>새 탭</strong></td>
+<td><code>prefix c</code> (new-window)</td>
+<td>새 탭=새 윈도우(단일 패널) 생성 후 활성화. <code>new-tab</code>/<code>new-window</code></td>
+<td style="text-align:center">P0</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>탭 이름 변경</strong></td>
+<td><code>prefix ,</code> (rename-window)</td>
+<td>입력 프롬프트로 이름 변경. <code>rename-tab</code></td>
+<td style="text-align:center">P0</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>탭 삭제</strong></td>
+<td><code>prefix &amp;</code> (kill-window)</td>
+<td>콘텐츠 오른쪽 위 <code>[x]</code>·<code>prefix &amp;</code>·키바인딩 모두 <strong>중앙 확인 팝업</strong>(<code>닫기</code>/<code>취소</code> 좌우 배치, 선택된 쪽만 유채색·미선택은 무채색, 기본=취소). <code>kill-tab</code></td>
+<td style="text-align:center">P0</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>상단 탭바</strong></td>
+<td>(tmux 없음)</td>
+<td>상단 탭바(탭 목록 + 마지막 탭 오른쪽 [+]) <strong>항상 표시(기본)</strong>. 탭 닫기 [x] 는 콘텐츠 오른쪽 위로 분리. 마우스 클릭, ESC 모드 위 방향키로 포커스→←→ 선택→Enter 전환, 폭 초과 시 ◀▶ 스크롤. <code>set tab-bar auto</code>(2개↑일 때만)</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>마지막 탭 토글</strong></td>
+<td><code>prefix l</code> (last-window)</td>
+<td>직전 탭으로 복귀</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>탭 재정렬/이동</strong></td>
+<td><code>prefix .</code> (move-window), swap-window</td>
+<td>인덱스 변경·교환(<code>move-tab</code>/<code>swap-tab</code>). 현재 탭 좌/우/맨앞/맨뒤(<code>move-tab-left/right/first/last</code>), <strong>탭바 마우스 드래그</strong>, ESC 탭바 포커스에서 <strong>Shift+←→ 이동 후 Enter 확정</strong></td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>탭 선택기(트리)</strong></td>
+<td><code>prefix w</code> (choose-tree)</td>
+<td>탭 트리 모달에서 선택→전환(고정 탭은 <code>*</code> 표식)</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>탭 고정(핀)</strong></td>
+<td>(tmux 없음)</td>
+<td>자주 쓰는 탭을 탭바 <strong>오른쪽 고정 구역</strong>(<code>‖</code> 구분자·<code>*</code> 글리프)에 분리 → 스크롤돼도 항상 보이고 실수 닫기 방지. <code>prefix P</code>·<code>ESC P</code>·메뉴·명령(<code>pin-tab</code>/<code>unpin-tab</code>/<code>pin-toggle</code>)·<strong>경계 너머 드래그 토글</strong>. remote-attach 병합 원격 탭도 로컬 뷰에서 고정</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>디렉토리 트리(NCD)</strong></td>
+<td><code>ncd</code>(별칭 <code>nc</code>)</td>
+<td>Norton Change Directory 풍 — 루트→현재 cwd 펼친 디렉토리 전용 트리 모달. ↑↓ 이동·→펼치기(지연)·←접기·<strong>이름 타이핑 speed search</strong>·<strong>Enter=현재 패널 cd</strong>·<strong>⇧Enter/^O=그 디렉토리 새 패널</strong>·Esc</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>자동 이름(automatic-rename)</strong></td>
+<td>automatic-rename</td>
+<td>활성 패널 포그라운드 명령으로 2초마다 탭 이름 갱신, 수동 rename 시 해제</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>활동/벨 모니터링</strong></td>
+<td>monitor-activity, monitor-bell</td>
+<td>비활성 탭 출력(#)·벨(!)을 탭/상태줄 플래그로 표시</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>탭별 레이아웃 저장/불러오기</strong></td>
+<td>(tmux 없음)</td>
+<td>활성 탭의 윈도우+패널 트리를 이름 슬롯으로 저장(<code>layout-save</code>), 현재 탭 덮어쓰기/새 탭으로 불러오기(<code>layout-load</code>/<code>layout-load-new</code>, 선택기·메뉴), 디스크 영속</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-세션session-모델--단일-세션">3. 세션(Session) 모델 — 단일 세션</h2>
+<p>멀티 세션 개념은 사용자 표면에서 제거되었다. 항상 하나의 세션으로 시작하며,
+여러 작업 공간은 <strong>탭</strong>으로 구분한다(위 2절).</p>
+<table>
+<thead>
+<tr>
+<th>기능</th>
+<th>tmux 대응</th>
+<th>pytmux 적용</th>
+<th style="text-align:center">우선순위</th>
+<th style="text-align:center">상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>단일 세션 attach</strong></td>
+<td><code>attach</code></td>
+<td>이름 없이 단일 세션에 attach(세션 이름 요청 무시)</td>
+<td style="text-align:center">P0</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>detach</strong></td>
+<td><code>prefix d</code> (detach-client)</td>
+<td>앱 종료, 셸은 데몬에서 유지</td>
+<td style="text-align:center">P0</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>다중 클라이언트 미러링</strong></td>
+<td>같은 세션 동시 attach</td>
+<td>여러 클라이언트가 한 세션 공유, 최소 크기로 레이아웃 동기화</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><s>다중 세션/세션 전환/이름변경</s></td>
+<td>new-session 등</td>
+<td><strong>제거됨</strong>(단일 세션 모델)</td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">—</td>
+</tr>
+</tbody>
+</table>
+<h2 id="4-복사-모드--스크롤백-copy-mode">4. 복사 모드 / 스크롤백 (copy-mode)</h2>
+<table>
+<thead>
+<tr>
+<th>기능</th>
+<th>tmux 대응</th>
+<th>pytmux 적용</th>
+<th style="text-align:center">우선순위</th>
+<th style="text-align:center">상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>스크롤백 스크롤</strong></td>
+<td>copy-mode 스크롤</td>
+<td>패널별 휠/키 스크롤</td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>스크롤백 검색</strong></td>
+<td><code>/</code> <code>?</code> (search-forward/backward)</td>
+<td>스크롤백 모드에서 <code>/</code> 검색·매치 라인 하이라이트·<code>n</code>/<code>N</code> 다음/이전</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>텍스트 선택/복사</strong></td>
+<td>space→enter, vi/emacs 선택</td>
+<td>스크롤백 모드에서 마우스 드래그 선택→페이스트 버퍼 복사(선택 영역 하이라이트). <strong>분할 화면에서 선택은 시작 패널 경계 안으로 클램프</strong>(중간 줄이 인접 패널·테두리까지 복사되던 오염 제거, §2.4)</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>클립보드 연동</strong></td>
+<td>OSC52, <code>pbcopy</code> 연동</td>
+<td>복사 시 OS 클립보드(pbcopy/xclip/wl-copy)에도 저장, paste-clipboard 로 붙여넣기</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>붙여넣기 버퍼</strong></td>
+<td><code>prefix ]</code>, paste-buffer, choose-buffer</td>
+<td>다중 페이스트 버퍼(prefix ] 붙여넣기) + 선택기(prefix =)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>히스토리 지우기</strong></td>
+<td>clear-history</td>
+<td>활성 패널 스크롤백 비우기(clear-history 명령)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>vi/emacs 키 테이블</strong></td>
+<td>mode-keys</td>
+<td><code>set mode-keys vi|emacs</code> 로 스크롤백 모드 키맵 선택(j/k·Ctrl-p/n 등)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+</tbody>
+</table>
+<h2 id="5-명령--키--설정">5. 명령 / 키 / 설정</h2>
+<table>
+<thead>
+<tr>
+<th>기능</th>
+<th>tmux 대응</th>
+<th>pytmux 적용</th>
+<th style="text-align:center">우선순위</th>
+<th style="text-align:center">상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>명령 프롬프트</strong></td>
+<td><code>prefix :</code> (command-prompt)</td>
+<td>ESC→<code>:</code> 또는 prefix <code>:</code>. 하단 입력줄(고정 <code>:</code> 프리픽스, 백스페이스로 안 지워짐), <code>?</code>/<code>help</code> 로 명령 목록(<strong>카테고리 탭</strong>: ←→ 카테고리 전환·↑↓ 명령 이동·Enter 선택), 타이핑 자동완성(옵션 <code>-h</code> 등 포함). <strong>부분일치 후보 영역</strong>: 명령 이름 중간 일치(예: <code>tab</code>→<code>new-tab</code>/<code>kill-tab</code>)까지 입력 줄 위로 펼쳐 ↑↓ 선택·Tab/Enter 채우기. <strong>완성 명령 오른쪽 힌트</strong>: 토글/선택지 인자(on/off 등)는 <code>‹ 토글 켜기 끄기 ›</code> 로 떠 <strong>←→·↑↓ 로 고르고 Enter 실행</strong>, 자유 텍스트 인자는 밑줄(<code>____</code>). <strong>인자 이력(<code>remote-attach</code> 등)</strong>: 호스트·레이아웃 이름 등 직접 친 인자를 기억해 다음에 추천(명령+공백 후 ↑↓ 후보·Tab 채움)·자동완성(타이핑 중 ghost, →/Tab 수락); <code>remote-*</code> 는 호스트 이력 공유, 서버별 <code>&lt;state&gt;.arghist.json</code> 영속</td>
+<td style="text-align:center">P0</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>설정 파일</strong></td>
+<td><code>~/.tmux.conf</code></td>
+<td><code>~/.config/pytmux/config</code> 로드(prefix·mouse·색·bind)</td>
+<td style="text-align:center">P0</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>prefix 키 변경</strong></td>
+<td><code>set prefix</code></td>
+<td>설정으로 prefix 재정의</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>사용자 키 바인딩</strong></td>
+<td>bind-key / unbind-key</td>
+<td>설정 <code>bind &lt;key&gt; &lt;command&gt;</code> + 런타임 <code>bind-key</code>/<code>unbind-key [-a]</code>/<code>list-keys</code>(tmux C-x 표기 정규화)</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>설정 리로드</strong></td>
+<td><code>source-file</code></td>
+<td><code>source-file [path]</code> 로 재시작 없이 prefix/색/키맵/바인딩 재적용</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>옵션 체계</strong></td>
+<td>set/setw (server/session/window/pane)</td>
+<td>런타임 <code>set &lt;opt&gt; &lt;val&gt;</code> 적용 + <code>show-options</code> 조회(클라 옵션), 윈도우 옵션은 <code>setw</code></td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>통합 설정 화면(고유)</strong></td>
+<td>(tmux 없음)</td>
+<td><code>settings</code>(별칭 <code>config</code>/<code>preferences</code>) — config 파일·런타임 명령·서버 opts·기능별 전용 화면에 흩어진 설정을 <strong>한 화면</strong>에서. 좌측 <strong>세로 카테고리 탭</strong>(클릭·Tab 으로 그 카테고리로 스크롤), ←→ 값 변경(선택지 펼쳐 현재값 강조·즉시 적용), 문자열 Enter 입력, 기능별 설정은 링크. <strong>config-scoped 설정은 사용자 config 파일에 자동 기록</strong>(주석·바인딩 보존→재시작 유지)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>command-alias / if-shell / run-shell</strong></td>
+<td>동명</td>
+<td><code>alias</code> 설정·<code>if-shell</code>/<code>run-shell</code>(출력은 버퍼+모달)</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>hooks</strong></td>
+<td>set-hook</td>
+<td><code>set-hook &lt;event&gt; &lt;cmd&gt;</code> (client-attached/after-new-window/alert-bell)</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+</tbody>
+</table>
+<h2 id="6-상태표시줄--ui">6. 상태표시줄 / UI</h2>
+<table>
+<thead>
+<tr>
+<th>기능</th>
+<th>tmux 대응</th>
+<th>pytmux 적용</th>
+<th style="text-align:center">우선순위</th>
+<th style="text-align:center">상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>하단 상태줄</strong></td>
+<td>status line</td>
+<td>탭·줌·시계 표시. <strong>상단 탭바가 보이면 하단 탭 목록은 생략</strong></td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>상단 탭바</strong></td>
+<td>(tmux 없음)</td>
+<td>탭 인터페이스(탭/마지막 탭 오른쪽 [+]; 닫기 [x]는 콘텐츠 위로), 마우스·ESC 방향키·가로 스크롤</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>색 스키마</strong></td>
+<td>(tmux 색 옵션)</td>
+<td>p4v-tui 와 동일한 textual-dark 팔레트(primary/surface/panel/accent 등). <code>status-bg/fg</code> 로 덮어쓰기</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>상태줄 포맷 커스터마이즈</strong></td>
+<td>status-left/right, #{} 포맷</td>
+<td>status-left/right 템플릿(#S/#h/#H/#{pane_title}/strftime) + 색</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>상태줄 위치/다중 줄</strong></td>
+<td>status-position, status 2~5</td>
+<td><code>set status-position top|bottom</code> + <code>set status N</code>(0~5 줄, 0=숨김) · <code>set status-format &lt;line&gt; &lt;fmt&gt;</code>(보조 줄)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>갱신 주기</strong></td>
+<td>status-interval</td>
+<td><code>set status-interval N</code> 초마다 상태줄(시계) 갱신</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>메시지/알림 표시</strong></td>
+<td>display-message</td>
+<td>상태줄에 일시적 메시지(복사 알림 등), <code>display-message</code> 명령</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>시계 모드</strong></td>
+<td><code>prefix t</code> (clock-mode)</td>
+<td><strong>현재 패널 전체를 큰 시계로 덮는다</strong>. 뒤의 터미널 출력은 흐리게(dim) 계속 갱신되어 보이고, 우상단 <code>[x]</code> 클릭·그 패널에서 <code>clock-mode</code> 명령·<strong>하단 바 시계(시각 부분) 클릭</strong>(토글)으로 닫는다</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>달력 모드(고유)</strong></td>
+<td><code>calendar-mode</code>/<code>cal</code></td>
+<td><strong>현재 패널 전체를 이번 달 달력으로 덮는다</strong>(시계 모드 미러). 뒤 출력은 dim, 오늘 날짜 강조, 자정 넘어가면 갱신. <strong>하단 바 날짜 클릭</strong>·우상단 <code>[x]</code>·명령으로 토글. 한 패널엔 시계/달력 중 하나만</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>팝업 창</strong></td>
+<td>display-popup</td>
+<td><code>display-popup &lt;cmd&gt;</code> 를 떠있는 <strong>라이브 PTY 모달</strong>로 실행(인터랙티브; 키 입력 라우팅, 명령 종료 시 자동 닫힘, <code>-w</code>/<code>-h</code> 크기, <code>-C</code> 닫기, prefix 로 강제 닫기)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>메뉴</strong></td>
+<td>display-menu</td>
+<td>컨텍스트 메뉴(패널·레이아웃·탭 <strong>그룹/서브메뉴</strong>로 정리, 자주 쓰는 항목은 최상위, 파괴적 동작은 구분선 아래)</td>
+<td style="text-align:center">—</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>터미널 제목 설정</strong></td>
+<td>set-titles</td>
+<td><code>set set-titles on</code> + set-titles-string(#S/#I/#W)로 터미널 제목 갱신</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>마우스 모드 토글</strong></td>
+<td><code>set mouse</code></td>
+<td>설정 <code>set mouse on/off</code> 로 전환</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>새 탭/패널 시작 디렉토리</strong></td>
+<td>default-path / <code>-c #{pane_current_path}</code></td>
+<td><code>set default-path current|home|&lt;경로&gt;</code> (기본 current=현재 패널 cwd 상속). 새 탭·split 모두 적용, 명령에 <code>-c &lt;경로&gt;</code> 지정 시 우선. macOS 는 lsof 로 cwd 추정</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+</tbody>
+</table>
+<h2 id="7-통합--자동화">7. 통합 / 자동화</h2>
+<table>
+<thead>
+<tr>
+<th>기능</th>
+<th>tmux 대응</th>
+<th>pytmux 적용</th>
+<th style="text-align:center">우선순위</th>
+<th style="text-align:center">상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Claude Code 상태 아이콘(고유)</strong></td>
+<td>—</td>
+<td>패널 화면 휴리스틱으로 Claude Code 상태를 판별해 탭에 아이콘 표시: 대기 ○ / 처리중 ◐ / 리밋 멈춤 ⊘ (Claude 실행 탭에만)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>Claude 프롬프트 히스토리(고유)</strong></td>
+<td>—</td>
+<td>Claude 패널에 입력한 프롬프트를 패널별 시간순으로 모아 <code>prompt-history</code>(별칭 <code>prompts</code>·<code>ph</code>) 팝업으로 보거나 그 위치로 점프, <code>:</code> 작성 중엔 직전 프롬프트를 미리보기로 표시(<code>claude-prompt-history</code> 플러그인). 타이핑·<strong>붙여넣기(모바일 받아쓰기/자동완성 포함)</strong> 모두 추적. (옛 패널-내부 '스티키 헤더'는 2026-06 제거되고 이 플러그인으로 대체됨)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>Claude 사용량 배지(고유)</strong></td>
+<td>—</td>
+<td>활성 Claude 패널이면 하단 상태줄에 모델 · <code>ctx:N%</code>(화면 표기를 읽음) · 한도 배지(<code>12%/5h · 33%/주 사용</code> — Claude Code 의 <code>/usage</code> 와 같은 Anthropic OAuth 사용량 API, 1분 주기)를 표시. 배지를 누르면(<code>claude-usage</code>) 지금 다시 읽음. (pytmux 가 토큰을 직접 세던 토큰 사용량 팝업·토큰 DB 등은 2026-12 에 은퇴)</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>Claude 보조 자동화(고유)</strong></td>
+<td>—</td>
+<td>옵트인 보조 동작을 각자의 명령과 <code>:settings</code> 의 Claude 줄에서 토글: 화면 깨짐 자동 완화(<code>claude-auto-redraw</code>) · auto 모드에서 yes/no 자동 «예»(<code>claude-auto-yes</code>) · 프롬프트 단위 정리(<code>prompt-clear</code> — 완료마다 doc+/clear). 안전 게이트: 발화직전 재확인·디바운스·busy 취소. (한도 자동재개·idle 시 권한모드 자동 오토는 Claude Code 가 스스로 하게 되어 2026-10 에, Claude 설정 팝업·전송 에러 자동 재시도·세션 종료 토큰 화면·장기 턴/반복 루프 경고는 2026-12 에 걷음 — <a href="/docs/claude-code-plugins">Claude Code 기능</a>)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>붙여넣기 패스스루(멀티라인/이미지)</strong></td>
+<td>bracketed paste</td>
+<td>외부 터미널 붙여넣기를 bracketed paste 로 감싸 패널에 전달(멀티라인 보존). 이미지는 내부 앱이 공유 OS 클립보드에서 읽음</td>
+<td style="text-align:center">P1</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>붙여넣기 테두리 정화(고유)</strong></td>
+<td>—</td>
+<td>OS 네이티브 선택으로 복사할 때 딸려온 패널 테두리(박스드로잉 <code>│├┤─</code>)를 붙여넣기 단계에서 타깃 제거(<code>strip-box-drawing</code>, 기본 ON). 줄 내부 박스드로잉·markdown 표·빈 줄·ASCII <code>|</code> 는 보존, bracketed paste 는 제외</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>send-keys</strong></td>
+<td>send-keys</td>
+<td><code>send-keys &lt;키...&gt;</code> 로 활성 패널에 키/텍스트 주입(Enter/C-x/-l 등)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>capture-pane</strong></td>
+<td>capture-pane</td>
+<td><code>capture-pane [-S]</code> 로 패널(가시/전체) 텍스트를 페이스트 버퍼로 덤프</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>pipe-pane</strong></td>
+<td>pipe-pane</td>
+<td><code>pipe-pane &lt;cmd&gt;</code> 로 패널 출력을 외부 명령에 복제(빈 인자=토글 off)</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>CLI 제어</strong></td>
+<td><code>tmux &lt;command&gt;</code></td>
+<td><code>pytmux cmd &lt;명령&gt;</code> 으로 외부 셸에서 서버 제어(new-window/split/rename/send-keys 등)</td>
+<td style="text-align:center">P2</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>레이아웃 영속(재부팅 복원)</strong></td>
+<td>tmux-resurrect/continuum</td>
+<td>전체: <code>save-layout</code>/<code>restore-layout</code>로 탭·패널 트리 직렬화·복원(셸은 새로 시작), 서버 시작 시 자동 복원. 탭별: 이름 슬롯 <code>layout-save</code>/<code>layout-load</code>(2절)</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>작업 보존 재시작(re-exec)</strong></td>
+<td>tmux 서버 업그레이드</td>
+<td><code>restart-server</code>(별칭 <code>restart</code>): 살아 있는 셸/프로그램·PTY 를 보존한 채 서버 코드만 제자리 <code>os.execv</code> 로 교체. master fd 상속+CLOEXEC 재채택, 패널/Claude 상태·화면 스냅샷 복원, 클라이언트 자동 재접속. <code>restart-all</code>(별칭 <code>full-restart</code>)은 서버 re-exec + 클라 자기 relaunch 까지(클라 코드도 갱신) — <strong>외부 CLI <code>pytmux cmd restart-all</code></strong> 로도 트리거(연결된 클라가 relaunch 통지 수신). <code>restart-check</code> 는 드라이런.</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+<tr>
+<td><strong>중첩(tmux in tmux)</strong></td>
+<td>prefix 중복 처리</td>
+<td>F12 로 outer prefix 가로채기 토글(꺼지면 prefix 가 내부로 전달, 상태줄 NEST)</td>
+<td style="text-align:center">P3</td>
+<td style="text-align:center">✅</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="8-권장-도입-순서-제안">8. 권장 도입 순서 (제안)</h2>
+<ol>
+<li><strong>1차(P0) — ✅ 구현 완료</strong> — 즉시 기대하는 핵심:
+패널 줌(<code>z</code>), 탭 이름변경(<code>,</code>)·삭제(<code>&amp;</code>)·생성(<code>c</code>), 명령 프롬프트(<code>:</code>),
+단일 세션 attach, 설정 파일 로드. (보너스로 prefix 변경·키 바인딩도 함께)</li>
+<li><strong>2차(P1) — ✅ 구현 완료</strong> — 일상 편의:
+레이아웃 프리셋, 패널 번호 점프(<code>q</code>), 상단 탭바·탭 선택기,
+스크롤백 검색·선택 복사·클립보드, 키 바인딩 커스터마이즈,
+상태줄 포맷·메시지 표시, 마지막 탭 토글.</li>
+<li><strong>3차(P2 이상) — ✅ 구현 완료</strong> — 고급/통합:
+synchronize-panes, break/join-pane, 팝업, 다중 클라이언트,
+send-keys/capture-pane, 옵션·훅 체계, 재부팅 복원.</li>
+</ol>
+<blockquote>
+<p>현재 FEATURES 표의 모든 항목이 구현되어 있다. pytmux 고유 기능으로 <strong>Claude Code
+상태 감시·사용량 배지</strong>와 <strong>멀티라인/이미지 붙여넣기 패스스루</strong>가 추가되어 있다. (예전의
+고유 기능이던 한도 자동 재개·Claude 피드백 문구 숨김은 Claude Code 가 같은 일을 직접 하게
+되어 2026-10 에 걷었다 — <code>autoContinueAtUsageLimit</code> · <code>spinnerTipsEnabled: false</code> ·
+<code>feedbackSurveyRate: 0</code>. 토큰 회계·토큰 팝업과 패널 출력 캡처(REC)는 2026-12 에 은퇴했다.)</p>
+</blockquote>
+<h2 id="9-pytmux-차별화-관점">9. pytmux 차별화 관점</h2>
+<p>tmux 대비 pytmux 가 더 잘할 수 있는(강조할) 지점:</p>
+<ul>
+<li><strong>마우스 1급 지원</strong>: 드래그 리사이즈·클릭 포커스·우클릭 메뉴·<strong>상단 탭바 클릭(탭
+전환/추가/삭제·스크롤)</strong>·<strong>패널 헤더 드래그로 pick-up→swap/탭 이동/새 탭 분리</strong>·
+<strong>Shift+드래그 텍스트 선택(복사)</strong>·<strong>탭바 드래그 재정렬</strong>·<strong>탭을 패널로 끌어 분할(join)</strong>
+모두 구현됨. (발견성: 우클릭 메뉴 + <code>list-keys</code> 팝업의 &quot;마우스 제스처&quot; 섹션으로 노출.)</li>
+<li><strong>항상 켜진 직관적 스크롤백(R6)</strong>: copy-mode 진입 없이 휠만으로 과거 화면 확인.</li>
+<li><strong>TUI 메뉴/선택기 우선</strong>: 모든 동작을 키뿐 아니라 메뉴·트리 선택기로 노출해
+단축키를 외우지 않아도 전부 조작 가능.</li>
+</ul>
+    </main>
+  </div>
+</div>
+<script src="../docs-nav.js"></script>
+<script src="../lightbox.js"></script>
+</body>
+</html>
