@@ -165,6 +165,7 @@
       "start"
     ],
     "ime-fix": [
+      "_req_token",
       "expect",
       "fallback",
       "id",

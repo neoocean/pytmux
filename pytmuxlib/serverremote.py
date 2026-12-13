@@ -230,7 +230,12 @@ _RELAY_ACTIONS_BEFORE_CAPS = frozenset({
 
 # 원격 탭을 보는 동안 상류로 중계하는 action 전부 = 광고 전부터 중계하던 것 ∪ 그 뒤에 더한 것.
 # 새 중계 action 은 여기(집합 리터럴 쪽)에 더한다 — 광고로 그 action 을 밝힌 상류에게만 간다.
-_REMOTE_RELAY_ACTIONS = set(_RELAY_ACTIONS_BEFORE_CAPS) | set()
+_REMOTE_RELAY_ACTIONS = set(_RELAY_ACTIONS_BEFORE_CAPS) | {
+    # 한/영 교정(pytmux-961 · 시나리오 §13 Q4 결정): 원격 패널의 에코 대조는 **상류 서버가** 자기
+    # 패널 화면으로 한다. 옛 상류(광고에 없음)는 중계하지 않고 `serverio._handle_cmd` 가 G11 거절로
+    # 떨어뜨려 사용자의 스페이스를 평소 입력으로 한 번 보낸다(알림 갈래가 아니다 — 키가 사라진다).
+    "ime-fix",
+}
 
 
 def upstream_knows(caps, action) -> bool:
@@ -251,7 +256,8 @@ def upstream_knows(caps, action) -> bool:
 # 리사이즈·nc_list 등)은 종전대로 그 링크를 보는 전 클라에 브로드캐스트.
 # `copy_range` 도 그렇다 — 회신(`selection`)이 그 링크의 모든 뷰어에게 가면 한 사람의
 # 드래그 복사가 **다른 사람의 OS 클립보드**를 덮었다(pytmux-34 클라 검수 #5).
-_REMOTE_REQ_TOKEN_ACTIONS = {"request_buffers", "copy_range", "request_content"}
+# `ime-fix` 도 — 회신(`ime_fix`)은 요청한 클라의 되돌리기 창·배지를 움직인다(pytmux-961).
+_REMOTE_REQ_TOKEN_ACTIONS = {"request_buffers", "copy_range", "request_content", "ime-fix"}
 
 # §1.7-c 원격 탭을 보는 동안 거부하는 경계 횡단 조작(notice 회신). 로컬 트리에
 # 조용히 실행되지도, 업스트림으로 릴레이되지도 않는다 — 원격 탭은 원격 패널만,
@@ -363,6 +369,10 @@ def _relay_frame_ok(t, msg: dict) -> bool:
         return isinstance(pane, int) and not isinstance(pane, bool)
     if t in _IMG_FRAMES:
         return _img_frame_ok(t, msg)
+    if t == "ime_fix":
+        # 한/영 교정 회신(pytmux-961) — 클라는 `ok` 로 되돌리기 창을 닫고 `why` 를 배지에 쓴다.
+        why = msg.get("why")
+        return (isinstance(msg.get("ok"), bool) and isinstance(why, str) and len(why) <= 32)
     return True
 
 

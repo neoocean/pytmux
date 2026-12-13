@@ -29,6 +29,7 @@ from .model import ClientConn, Pane, Session, highlight_segs
 from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TIMEOUT, MAX_H,
                        MAX_W, MIN_H, MIN_W, PROTO_VERSION, SERVER_CAPS, SERVER_DIRECT_ACTIONS,
                        clamp_dim, frame_msg, read_msg, write_frames, write_msg)
+from .ime import fix as _imefix
 from .servercmd import DYNAMIC, FULL, HANDLED, _CMD_TABLE
 from .serverremote import _REMOTE_BLOCK_ACTIONS, _REMOTE_RELAY_ACTIONS, upstream_knows
 
@@ -2296,6 +2297,20 @@ class ServerIOMixin:
                 window_switch = False
             elif client.remote_view:
                 client.remote_view = None   # 로컬 탭 복귀(아래 평소 경로)
+        elif client.remote_view and action == _imefix.ACTION:
+            # 한/영 교정(pytmux-961 · §13 Q4): 상류가 알면 통째로 중계한다 — 에코 대조·쓰기·회신은
+            # 상류 서버가 자기 패널로 한다(회신은 `_req_token` 으로 요청 클라에게만). 상류가 모르면
+            # (옛 판 · 광고에 없음) 아래 일반 갈래의 «알림만» 으로 가면 안 된다 — 이 명령은 사용자의
+            # 스페이스를 싣고 있어 그것이 사라진다(I3). G11 거절로 떨어뜨려 `fallback` 을 평소 입력처럼
+            # 상류로 한 번 보낸다. 링크가 없으면(죽음 직후 레이스) 판정은 일반 갈래처럼 `remote_relay`
+            # 에 맡기고, 그것이 못 보내면(보기를 푼 뒤) 거절 바이트는 평소 `input` 이 갈 자리로 간다
+            # (맨 `input` 프레임과 같은 결과).
+            link = self._remote_link_for(client)
+            if ((link is None or upstream_knows(getattr(link, "server_caps", None), action))
+                    and self.remote_relay(client, msg)):
+                return
+            await _imefix.refuse(self, client, msg, "remote")
+            return
         elif client.remote_view and action in _REMOTE_RELAY_ACTIONS:
             # 릴레이 화이트리스트(기능 액션 8개 포함 — 종전 플러그인 기여분을 pytmux-809 S10
             # 에서 정적 집합으로 옮겼다 · serverremote 참조).

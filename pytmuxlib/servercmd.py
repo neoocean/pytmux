@@ -146,7 +146,9 @@ class ServerCmdMixin:
             "pane": msg.get("pane"), "expect": msg.get("expect"),
             "replace": msg.get("replace"), "then": msg.get("then"),
             "fallback": msg.get("fallback"), "wait_ms": msg.get("wait_ms"),
-            "id": msg.get("id")})
+            "id": msg.get("id"),
+            # 하류 서버가 원격 보기 클라 대신 중계한 요청의 표식(pytmux-961) — 회신에 되돌린다.
+            "_req_token": msg.get("_req_token")})
 
     # ── 패널 ──────────────────────────────────────────────────────────────
     @_cmd("split", FULL)

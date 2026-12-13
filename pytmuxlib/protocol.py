@@ -222,6 +222,10 @@ VIEW_LACKS_FIELD = _SERVER_CAPS_SPEC["view_lacks_field"]
 #   · 응답 방식 HANDLED — full 재동기 없음. 에코를 기다리는 동안(최대 wait_ms, 상한 500) 이 클라의
 #     뒤따르는 프레임은 줄을 선다(읽기 루프가 핸들러를 await 한다).
 #   · why 어휘·게이트 순서·되돌리기(`fallback` = 백스페이스)의 정본 = `pytmuxlib/ime/fix.py` 머리말.
+#   · 원격(페더레이션) 보기(pytmux-961): 로컬 서버는 이 명령을 상류로 **통째로 중계**하고 에코 대조는
+#     상류 서버가 자기 패널로 한다 — 회신은 `_req_token` 으로 요청 클라에게만 돌아온다. 상류가 모르면
+#     (광고에 없음) 그 보기의 `view_lacks` 에 실려 클라가 애초에 안 보내고, 늦게 와도 로컬 서버가
+#     `why:"remote"` 로 거절하며 `fallback` 을 평소 입력처럼 상류로 한 번 보낸다(I3).
 #
 # ⛔ **옛 서버 폴백**: `server_knows("ime-fix")` 가 False(광고가 없거나 표에 없다)면 이 명령을 보내지
 # 않고 스페이스를 평소 `input` 으로 보낸다 — 옛 서버는 모르는 action 을 조용히 버려 스페이스가

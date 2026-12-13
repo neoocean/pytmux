@@ -184,7 +184,10 @@ async def test_viewer_status_carries_view_lacks():
             fx = await _fixture(srv, None)
             fx.link.last_status = {"t": "status", "windows": []}
             st = srv._status_msg(fx.sess, client=fx.client)
-            assert st[VIEW_LACKS_FIELD] == [FUTURE], st.get(VIEW_LACKS_FIELD)
+            # 광고 뒤에 더한 중계 action 전부(실제 것 — `ime-fix` · pytmux-961 — 와 FUTURE).
+            later = serverremote._REMOTE_RELAY_ACTIONS - serverremote._RELAY_ACTIONS_BEFORE_CAPS
+            assert {FUTURE, "ime-fix"} <= later
+            assert st[VIEW_LACKS_FIELD] == sorted(later), st.get(VIEW_LACKS_FIELD)
             # 새 상류가 광고했으면 칸 자체가 없다(= 종전 프레임과 같다).
             fx.link.server_caps = _new_upstream_caps({FUTURE})
             st = srv._status_msg(fx.sess, client=fx.client)

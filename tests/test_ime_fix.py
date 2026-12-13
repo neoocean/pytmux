@@ -23,6 +23,7 @@ import shutil
 import sys
 import time
 import unicodedata
+from types import SimpleNamespace
 
 import harness  # noqa: F401 (경로 설정)
 from harness import patched, running_server, wait_for
@@ -164,6 +165,11 @@ class _Srv(serverio.ServerIOMixin, ServerCmdMixin, ServerClaudeMixin):
     def remote_relay(self, client, msg):
         self.relayed.append((client, msg))
         return True
+
+    def _remote_link_for(self, client):
+        # 광고 없는 옛 상류 = `ime-fix` 를 중계할 수 없다 → G11 거절 갈래(pytmux-961). 중계 갈래는
+        # 실 서버 둘로 잰다(`test_ime_fix_remote.py`).
+        return SimpleNamespace(server_caps=None, host="h")
 
 
 class Rig:
