@@ -17,6 +17,8 @@ T4-fake-claude-compose 와 같은 대역(`qa/fake_claude.py`)·같은 운전수(
 지운다 · «한 글자 더 지움»)는 L 을 지나쳐 **조각 되넣기**(`chunk`)를 걷는다. `replace-many` 는 그 복구
 동안 사용자가 친 글자가 입력 게이트에 섰다가 차례대로 나가는지까지 본다.
 ⛔ 결함이 실제로 안 걸렸으면(`bs_faulted == 0`) 그 사례는 **통과가 아니라 미검증**이다 — 복구 길을 안 걸었다.
+⛔ 운전 클라의 `claude-edit-select` 가 `on` 이 아니면(리포트 `edit_select`) 편집 연산이 아예 안 탄다 — 그것은
+`fake/pilot` 결함이고 사례는 미검증이다(pytmux-952~956: 기본값이 `copy` 였던 동안 다섯 사례가 거짓 pedit 결함으로 섰다).
 
 ⚠ 미검증: 실 Claude Code(버전마다 Backspace·붙여넣기 반응이 다를 수 있다 — 수동 매트릭스 pytmux-861).
 """
@@ -102,6 +104,18 @@ def judge_launch(ctx, report: dict) -> bool:
 
 def judge(ctx, report: dict) -> None:
     recs = {c.get("name"): c for c in report.get("cases") or ()}
+    applied = report.get("edit_select")
+    if applied != "on":
+        # pytmux-952~956: 편집 연산이 꺼진 클라는 키를 자식에 그대로 보낸다 — 그때의 버퍼 어긋남은 직접
+        # 편집의 결함이 아니라 운전 환경의 결함이다. pedit 오라클로 신고하지 않고 사례는 미검증으로 둔다.
+        ctx.fail(oracle="fake/pilot", key="edit-select-off", severity="S2",
+                 title="직접 편집 운전수의 클라가 편집 연산을 켜지 않았다(claude-edit-select ≠ on)",
+                 expected="운전 클라의 claude-edit-select = 'on'(qa/fake_claude_pilot.EDIT_CONFIG)",
+                 actual=f"리포트 edit_select = {applied!r}")
+        for case in CASES:
+            with ctx.step("edit-" + case.name) as st:
+                st.skip(f"운전 클라의 claude-edit-select = {applied!r} — 편집 연산이 안 탔으니 미검증")
+        return
     for case in CASES:
         with ctx.step("edit-" + case.name) as st:
             rec = recs.get(case.name)

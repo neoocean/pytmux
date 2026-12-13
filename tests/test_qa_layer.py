@@ -1967,7 +1967,7 @@ def _edit_report(mangle=None):
         if mangle:
             mangle(c, rec)
         recs.append(rec)
-    return {"ok": True, "cases": recs}
+    return {"ok": True, "edit_select": "on", "cases": recs}
 
 
 def _judge_t4e(report):
@@ -1999,6 +1999,32 @@ def test_t4_edit_branch_oracle_bites_when_recovery_was_not_walked():
             rec["reply"]["branch"] = ["bulk"]
     ctx = _judge_t4e(_edit_report(mangle))
     assert [(o, k) for o, _s, k, _a in ctx.findings] == [("pedit/recovery_branch", "delete-few")]
+
+
+def test_t4_edit_pilot_pins_edit_select_on():
+    """pytmux-952~956 — 운전 클라는 `claude-edit-select` 를 기본값에 맡기지 않는다. 기본값이 `copy` 였던
+    89299~89358 동안 편집 키가 자식에 그대로 가 다섯 사례가 거짓 `pedit/closed_loop` 결함으로 섰다."""
+    from qa import fake_claude_pilot as pilot
+    from pytmuxlib.claude import promptsel
+    assert pilot.EDIT_CONFIG.get("claude_edit_select") == "on", pilot.EDIT_CONFIG
+    assert promptsel.select_value(pilot.EDIT_CONFIG["claude_edit_select"]) == "on"
+
+
+def test_t4_edit_select_off_is_a_pilot_defect_not_a_pedit_one():
+    """편집 연산이 꺼진 리포트(실측 qa-20261213-040043 의 꼴) — pedit 오라클은 조용하고 `fake/pilot` 하나 +
+    사례 다섯은 미검증이다. 버퍼가 어긋난 채로 와도 pedit 결함으로 세지 않는다."""
+    def mangle(c, rec):
+        rec["truth_after"]["buffer"] = "world"
+        rec["reply"] = None
+    for applied in ("copy", "off", None):
+        report = _edit_report(mangle)
+        report["edit_select"] = applied
+        if applied is None:
+            del report["edit_select"]
+        ctx = _judge_t4e(report)
+        assert [(o, k) for o, _s, k, _a in ctx.findings] == [("fake/pilot", "edit-select-off")], \
+            (applied, ctx.findings)
+        assert [n for n, _r in ctx.skips] == ["edit-" + c.name for c in _t4e().CASES], ctx.skips
 
 
 def test_t4_edit_a_fault_that_did_not_fire_is_unverified_not_green():

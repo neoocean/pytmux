@@ -261,10 +261,19 @@ async def run_edit_case(app, pilot, state: str, case) -> dict:
     return rec
 
 
+#: 직접 편집 운전의 클라 설정 — `claude-edit-select` 를 **기본값에 맡기지 않고 `on` 으로 못 박는다**
+#: (pytmux-952~956). 이 시나리오가 재는 것은 편집 연산(`prompt_edit_op`)의 폐루프다. 기본값은 사용자 결정으로
+#: 오르내린다 — 89299~89358 동안 `copy` 였고, 그때 Backspace·글자가 편집 연산을 안 타고 자식에 그대로 가서
+#: (정본 Pilot 의 Backspace 는 글자 `\x08` = Ctrl+H → Alt+Backspace 번역) 다섯 사례가 전부
+#: `pedit/closed_loop` 결함으로 잘못 신고됐다. 적용된 값은 리포트 `edit_select` 에 남겨 판정이 확인한다.
+EDIT_CONFIG = {"lang": "ko", "claude_edit_select": "on"}
+
+
 async def drive_edit(endpoint: str, state: str, cols: int, rows: int) -> dict:
     from pytmuxlib.client import build_client_app
     report: dict = {"ok": False, "endpoint": endpoint, "state": state, "mode": "edit", "cases": []}
-    app = build_client_app(endpoint, {"lang": "ko"}, None)
+    app = build_client_app(endpoint, dict(EDIT_CONFIG), None)
+    report["edit_select"] = getattr(app, "claude_edit_select", None)
     async with app.run_test(size=(cols, rows)) as pilot:
         p = Pilot(app, pilot, state)
         if not await p.until(lambda: p.active is not None):
