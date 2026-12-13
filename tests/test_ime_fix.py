@@ -312,6 +312,36 @@ async def test_x3_alt_screen_blocks_even_if_echo_matches():
     assert reply["ok"], reply
 
 
+async def test_x3b_alt_screen_passes_for_claude_pane():
+    """pytmux-963(사용자 결정 ⓐ) — 전체화면 Claude(`tui: fullscreen`)는 대체 화면이지만 고친다.
+    판정 값은 `pane._claude`(status `panes_claude[].claude`). Claude 가 아니면(vim 등) 종전대로 `alt`."""
+    r = Rig()
+    r.show(b"\x1b[?1049h")
+    r.pane._claude = "idle"
+    r.type("dkssud")
+    reply = await r.fix("dkssud", "안녕")
+    assert reply["ok"], reply
+    assert r.since() == _fix_bytes(6, "안녕")
+    for state in ("busy", "interrupted"):
+        b = Rig()
+        b.show(b"\x1b[?1049h")
+        b.pane._claude = state
+        b.type("dkssud")
+        assert (await b.fix("dkssud", "안녕"))["ok"], state
+    c = Rig()                                         # 대조군 — 같은 화면 · Claude 아님
+    c.show(b"\x1b[?1049h")
+    c.pane._claude = None
+    c.type("dkssud")
+    reply = await c.fix("dkssud", "안녕")
+    assert (reply["ok"], reply["why"]) == (False, "alt") and c.since() == SPACE
+    e = Rig()                                         # Claude 여도 에코 대조는 그대로 지킨다
+    e.show(b"\x1b[?1049h")
+    e.pane._claude = "idle"
+    e.type("dkssxx")
+    reply = await e.fix("dkssud", "안녕", wait_ms=0)
+    assert (reply["ok"], reply["why"]) == (False, "echo") and e.since() == SPACE
+
+
 async def test_x4_plain_text_after_cursor_blocks():
     r = Rig()
     r.type("dkssud")

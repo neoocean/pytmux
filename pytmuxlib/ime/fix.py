@@ -57,6 +57,10 @@
 ``dead``    PTY 가 없다(G10).
 ``sync``    G8 — 입력 동기화(`synchronize-panes`) 창이다.
 ``alt``     G2 — 대체 화면(전체화면 앱). 허용 스위치는 `ALT_SCREEN_ALLOWED`(§13 Q2 · 기본 거절).
+            ★ 단 **Claude 패널은 대체 화면이어도 통과한다**(pytmux-963 · 사용자 결정 ⓐ) — 전체화면
+            Claude(`tui: fullscreen`)의 프롬프트는 줄 편집기라 vim 의 노멀 모드 같은 «키가 명령이
+            되는» 상태가 없고, 지키는 일은 에코 대조가 그대로 한다. 판정 값은 `pane._claude`
+            (= status `panes_claude[].claude` — 클라 `ime-autoswitch claude` 게이트와 같은 값).
 ``other``   G9 — 직전 `OTHER_CLIENT_MS` 안에 **다른 클라**의 키 입력이 그 패널에 갔다.
 ``noecho``  G3 — PTY 가 정규 모드(ICANON)인데 ECHO 가 꺼졌다 = 비밀번호 프롬프트(POSIX).
 ``erase``   정규 모드인데 지우기 문자(VERASE)가 우리 BS 와 다르다 — 지우기가 지우기가 아니다(POSIX).
@@ -342,12 +346,17 @@ def _find(srv, client, sess, req: Request):
     return pane, None
 
 
+def _alt_ok_for_claude(pane) -> bool:
+    """대체 화면이지만 Claude 패널이라 통과시키나(pytmux-963). 모르면 False(종전대로 거절)."""
+    return bool(getattr(pane, "_claude", None))
+
+
 def judge(srv, client, sess, req: Request, now: float) -> Optional[str]:
     """한 번의 판정 — 통과면 None, 아니면 WHY 낱말. 상태를 바꾸지 않는다."""
     pane, why = _find(srv, client, sess, req)
     if why is not None:
         return why
-    if pane.alt_active and not ALT_SCREEN_ALLOWED:
+    if pane.alt_active and not ALT_SCREEN_ALLOWED and not _alt_ok_for_claude(pane):
         return "alt"
     # G9 의 재료 — `serverio._handle_input` 이 키 입력(마우스 아님)을 쓸 때 `_input_at`(시각)과
     # `_input_by`(id(client))를 함께 찍는다.
