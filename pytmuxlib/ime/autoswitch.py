@@ -649,17 +649,42 @@ def _judge_hangul(word, w, tail, user_keep, lex, layout) -> Verdict:
 #   {"do": "note", "what", "to_mode"}         배지 피드백만(`suggest` · 회신 뒤 `fix`/`undo`)
 #
 # ★ I5 — `off` 면 상태를 하나도 안 갖고 받은 것을 그대로 `send` 한다(기능이 없을 때와 바이트가 같다).
-# ★ I3 — 교정 줄의 사용자 스페이스는 `then` 에 실린다(따로 `send` 하지 않는다). 되돌리기 줄의
-#   사용자 Backspace 는 `fallback` 에 실린다(거절이면 그것이 평소대로 간다).
+# ★ I3 — 교정 줄의 사용자 경계 글자(스페이스 또는 문장부호 — `BOUNDARY`)는 `then` 에 실린다(따로
+#   `send` 하지 않는다). 되돌리기 줄의 사용자 Backspace 는 `fallback` 에 실린다(거절이면 그것이 평소대로 간다).
 # ★ 되돌리기 창은 **교정을 보낸 순간** 연다(회신을 안 기다린다) — 회신 전에 Backspace 가 와도
 #   서버가 같은 클라의 입력을 줄 세워 교정 뒤에 대조하므로(`fix.py` X8), 교정이 거절됐으면 그
 #   되돌리기의 에코 대조가 실패해 Backspace 하나가 평소대로 간다. 회신이 거절이면 창을 닫는다.
 MODE_OFF, MODE_SUGGEST, MODE_ON = "off", "suggest", "on"
 MODES = (MODE_OFF, MODE_SUGGEST, MODE_ON)
+#: 설정 값 `claude`(pytmux-962 · 시나리오 부록 C Q9) — 상태 기계의 모드가 **아니라** 설정이다. 클라가
+#: 키마다 활성 패널이 Claude 패널인지(서버 status `panes_claude[].claude`) 보고 [`resolve_mode`] 로
+#: `on`/`off` 로 풀어 `Tracker` 에 먹인다. 그래서 Claude 아닌 패널은 `off` 와 **같은 갈래**(I5)를 탄다.
+#: `Tracker` 에 이 값이 그대로 오면 `off` 다(모르는 값 = `off` — 「모르면 안 켠다」).
+MODE_CLAUDE = "claude"
+#: 설정이 가질 수 있는 값 전부(서버 옵션 `ime-autoswitch` · `cmdmap.AUTOSWITCH_MODES` 와 같다).
+SETTINGS = MODES + (MODE_CLAUDE,)
+
+
+def resolve_mode(setting: str, is_claude: bool) -> str:
+    """설정 값 → 이 패널에서 `Tracker` 가 쓸 모드. `claude` 는 Claude 패널에서만 `on`, 그 밖은 `off`.
+    모르는 값은 `off`."""
+    if setting == MODE_CLAUDE:
+        return MODE_ON if is_claude else MODE_OFF
+    return setting if setting in MODES else MODE_OFF
 #: 서버 명령 이름(`ime/fix.py` 의 `ACTION` — 이 모듈은 서버 모듈을 안 읽는다).
 ACTION_FIX = "ime-fix"
-#: 교정 뒤에 붙는 사용자의 키 — 스페이스 하나(I3).
+#: 교정 뒤에 붙는 사용자의 키의 기본 — 스페이스 하나(I3). 실제 `then` 은 교정을 건 경계 글자다.
 FIX_THEN = " "
+#: 낱말 경계 = 교정을 거는 사용자의 키 하나(pytmux-960 · 863 Q3 결정): 스페이스 + 문장부호 `. , ? !`.
+#: ⛔ Enter 는 안 건다(실행 직전에 명령이 바뀐다 — 제어 문자라 버퍼를 비울 뿐이다). 문장부호는 두벌식
+#: 두 자판에서 같은 키라 어느 모드로 쳐도 같은 글자다 — 경계로 떼어 내므로 역변환에 안 섞인다.
+BOUNDARY = " " + TRAIL_PUNCT
+
+
+def is_boundary(c: str) -> bool:
+    """교정을 거는 낱말 경계 글자인가(`BOUNDARY`)."""
+    return len(c) == 1 and c in BOUNDARY
+
 #: 에코를 기다릴 상한(ms) — 서버 기본값과 같다(`fix.WAIT_DEFAULT_MS` · §6.5).
 FIX_WAIT_MS = 150
 #: 회신을 기다리는 교정의 수 상한 — 회신이 안 오는 옛 경로에서도 장부가 자라지 않게.
@@ -722,8 +747,8 @@ class Tracker:
         #: 버퍼가 화면의 낱말과 같다고 장담할 수 없다(64자 넘침 · 빈 버퍼에서 지움) — 다음
         #: 스페이스까지 판정하지 않는다.
         self.blind = False
-        #: 되돌리기 창 `(id, 원문, 교정 글)` — 다음 입력 하나 동안만 산다.
-        self.window: Optional[Tuple[int, str, str]] = None
+        #: 되돌리기 창 `(id, 원문, 교정 글, 경계 글자)` — 다음 입력 하나 동안만 산다.
+        self.window: Optional[Tuple[int, str, str, str]] = None
         self.next_id = 1
         #: 회신을 기다리는 교정 `id → (what, to_mode)` — `reset` 과 무관하다(회신은 늦게 온다).
         self.pending: Dict[int, Tuple[str, Optional[str]]] = {}
@@ -756,8 +781,8 @@ class Tracker:
             return [_send(s)] if s else []
         out: List[dict] = []
         for c in s:
-            if c == " ":
-                self._space(out, preedit, can_fix)
+            if is_boundary(c):
+                self._boundary(c, out, preedit, can_fix)
             elif is_control(c):
                 self.reset()
                 _push_send(out, c)
@@ -776,9 +801,9 @@ class Tracker:
             return [_send(bs)]
         win, self.window = self.window, None
         if win is not None and self.undo and can_fix and self.mode == MODE_ON:
-            _, orig, fixed = win
+            _, orig, fixed, then = win
             self.buf, self.blind = "", False
-            return [self._fix(fixed + FIX_THEN, orig, bs, True, None, "undo")]
+            return [self._fix(fixed + then, orig, bs, True, None, "undo", then)]
         if self.buf:
             self.buf = self.buf[:-1]
         else:
@@ -804,30 +829,31 @@ class Tracker:
         return [{"do": "note", "what": what, "to_mode": to_mode}]
 
     # ---- 안 --------------------------------------------------------------
-    def _space(self, out: List[dict], preedit: bool, can_fix: bool) -> None:
+    def _boundary(self, b: str, out: List[dict], preedit: bool, can_fix: bool) -> None:
+        """경계 글자 `b`(스페이스 · `. , ? !`) — 앞 낱말을 판정한다. `b` 는 어느 갈래에서든 한 번 간다(I3)."""
         word, blind = self.buf, self.blind
         self.reset()
         if preedit or blind or not word:
-            _push_send(out, FIX_THEN)
+            _push_send(out, b)
             return
         v = judge(word, self.user_keep, lex=self._lex or lexicon())
         if v.kind == FIX and self.mode == MODE_ON and can_fix:
-            fix = self._fix(word, v.text, None, False, v.to_mode, "fix")
+            fix = self._fix(word, v.text, None, False, v.to_mode, "fix", b)
             out.append(fix)
             if self.undo:
-                self.window = (fix["id"], word, v.text)
+                self.window = (fix["id"], word, v.text, b)
             return
-        _push_send(out, FIX_THEN)
+        _push_send(out, b)
         if v.kind != KEEP:
             out.append({"do": "note", "what": "suggest", "to_mode": v.to_mode})
 
-    def _fix(self, expect, replace, fallback, undo, to_mode, what) -> dict:
+    def _fix(self, expect, replace, fallback, undo, to_mode, what, then=FIX_THEN) -> dict:
         fid = self.next_id
         self.next_id += 1
         self.pending[fid] = (what, to_mode)
         while len(self.pending) > PENDING_MAX:
             self.pending.pop(next(iter(self.pending)))
-        return {"do": "fix", "id": fid, "expect": expect, "replace": replace, "then": FIX_THEN,
+        return {"do": "fix", "id": fid, "expect": expect, "replace": replace, "then": then,
                 "fallback": fallback, "undo": undo, "to_mode": to_mode}
 
 

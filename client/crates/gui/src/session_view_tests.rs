@@ -20095,6 +20095,48 @@ fn a_space_after_a_wrong_layout_word_sends_ime_fix_not_a_space() {
 }
 
 #[test]
+fn a_punctuation_mark_is_a_word_boundary_too_and_rides_as_then() {
+    // pytmux-960 · 863 Q3 — 경계는 스페이스 + `. , ? !`. 그 글자가 `then` 에 실리고 평소 입력으로 따로
+    // 안 간다(I3) · 되돌리기는 «교정 글 + 그 글자» 를 원문 + 그 글자로. 제안 표시도 그 경계에서 끝난다.
+    let (mut view, _tx, sent) = autoswitch_view("on", true);
+    type_chars(&mut view, "dkssud.");
+    view.handle_key(Key::Backspace, Mods::NONE);
+    let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+    assert_eq!(bytes, b"dkssud", "문장부호가 평소 입력으로 따로 갔다");
+    let bs = String::from_utf8(bs_bytes()).unwrap();
+    assert_eq!(
+        fixes,
+        vec![
+            Command::ImeFix {
+                pane: 1,
+                expect: "dkssud".into(),
+                replace: "안녕".into(),
+                then: ".".into(),
+                wait_ms: 150,
+                fallback: None,
+                id: 1,
+            },
+            Command::ImeFix {
+                pane: 1,
+                expect: "안녕.".into(),
+                replace: "dkssud".into(),
+                then: ".".into(),
+                wait_ms: 150,
+                fallback: Some(bs),
+                id: 2,
+            },
+        ],
+        "문장부호 경계가 교정 · 되돌리기로 안 나갔다"
+    );
+    let (mut view, _tx, sent) = autoswitch_view("suggest", true);
+    type_chars(&mut view, "dkssud ");
+    autoswitch_out(&mut view, &sent);
+    type_chars(&mut view, "x,");
+    let canvas = view.composite_for_paint().expect("캔버스가 없다");
+    assert!(view.ime_overlay(&canvas).is_none(), "문장부호 경계가 지났는데 제안이 남았다");
+}
+
+#[test]
 fn off_is_byte_identical_and_an_old_server_gets_a_plain_space() {
     // I5 — 꺼져 있으면 키마다 종전과 같은 바이트. 켜져 있어도 서버가 `ime-fix` 를 모르면(옛 서버)
     // 스페이스는 평소 입력이다 — 그 갈래의 바이트도 꺼진 것과 **한 바이트도 안 다르다**.
@@ -20112,6 +20154,91 @@ fn off_is_byte_identical_and_an_old_server_gets_a_plain_space() {
     want.extend(bs_bytes());
     for out in &outs {
         assert_eq!(out, &want);
+    }
+}
+
+/// `claude` 설정(pytmux-962)의 뷰 — 패널 1 의 `panes_claude[].claude` 를 `claude_state` 로 싣는다.
+fn autoswitch_view_claude(claude_state: Option<&str>) -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
+    let (mut view, tx, sent) = autoswitch_view("claude", true);
+    let status: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "status", "windows": [{"index": 0, "name": "a", "active": true}],
+        "panes_claude": [{"id": 1, "claude": claude_state}],
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(status))).unwrap();
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    (view, tx, sent)
+}
+
+#[test]
+fn claude_setting_corrects_only_in_a_claude_pane_and_is_off_bytes_elsewhere() {
+    // pytmux-962 · 정본 `test_ime_autoswitch_claude` 의 짝 — Claude 패널은 `on` 과 같은 교정, 그 밖
+    // 패널(`claude` 칸이 null · 패널이 목록에 없다)은 `off` 와 한 바이트도 안 다르고 상태도 0(I5).
+    let keys = "dkssud gksrmf hello ";
+    let mut want = keys.as_bytes().to_vec();
+    want.extend(bs_bytes());
+    for state in [None, Some("")] {
+        let (mut view, _tx, sent) = autoswitch_view_claude(state);
+        type_chars(&mut view, keys);
+        view.handle_key(Key::Backspace, Mods::NONE);
+        let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+        assert!(fixes.is_empty(), "{state:?}: 셸 패널에서 교정이 나갔다 {fixes:?}");
+        assert_eq!(bytes, want, "{state:?}: off 와 바이트가 다르다");
+        assert_eq!(view.autoswitch.mode(), base::ime_autoswitch::Mode::Off);
+        assert_eq!(view.autoswitch.word(), "", "셸 패널에서 낱말 버퍼가 쌓였다");
+    }
+    let (mut on, _t1, on_sent) = autoswitch_view("on", true);
+    let (mut cl, _t2, cl_sent) = autoswitch_view_claude(Some("idle"));
+    for v in [&mut on, &mut cl] {
+        type_chars(v, "dkssud ");
+        v.handle_key(Key::Backspace, Mods::NONE);
+    }
+    let on_out = autoswitch_out(&mut on, &on_sent);
+    let cl_out = autoswitch_out(&mut cl, &cl_sent);
+    assert_eq!(cl_out, on_out, "Claude 패널은 on 과 같게 군다");
+    assert_eq!(cl_out.1.len(), 2, "교정 · 되돌리기 {:?}", cl_out.1);
+}
+
+#[test]
+fn claude_setting_drops_the_word_when_claude_ends_mid_word() {
+    let (mut view, tx, sent) = autoswitch_view_claude(Some("idle"));
+    type_chars(&mut view, "dkssud");
+    let status: ServerMessage = serde_json::from_value(serde_json::json!({
+        "t": "status", "windows": [{"index": 0, "name": "a", "active": true}], "panes_claude": [],
+    }))
+    .unwrap();
+    tx.send(LinkEvent::Message(Box::new(status))).unwrap();
+    view.pump_headless();
+    type_chars(&mut view, " ");
+    let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+    assert!(fixes.is_empty(), "{fixes:?}");
+    assert_eq!(bytes, b"dkssud ".to_vec());
+}
+
+#[test]
+fn a_remote_view_sends_ime_fix_unless_the_view_lacks_it() {
+    // pytmux-961 — 원격(페더레이션) 보기도 `ime-fix` 를 보낸다(서버가 상류로 중계한다). 상류가 옛 판이면
+    // 서버가 status 의 `view_lacks` 에 싣고, 그때 스페이스는 평소 입력이다(정본 `server_knows` 와 같다).
+    for (lacks, want_fix) in [(vec![], true), (vec!["ime-fix"], false)] {
+        let (mut view, tx, sent) = autoswitch_view("on", true);
+        let status: ServerMessage = serde_json::from_value(serde_json::json!({
+            "t": "status", "windows": [{"index": 0, "name": "⇄h:a", "active": true, "remote": true}],
+            "ime_autoswitch": "on", "view_lacks": lacks,
+        }))
+        .unwrap();
+        tx.send(LinkEvent::Message(Box::new(status))).unwrap();
+        view.pump_headless();
+        sent.lock().unwrap().clear();
+        type_chars(&mut view, "dkssud ");
+        let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+        if want_fix {
+            assert_eq!(bytes, b"dkssud");
+            assert!(matches!(&fixes[..], [Command::ImeFix { expect, .. }] if expect == "dkssud"), "{fixes:?}");
+        } else {
+            assert!(fixes.is_empty(), "상류가 모르는데 교정이 나갔다 {fixes:?}");
+            assert_eq!(bytes, b"dkssud ", "스페이스는 평소 입력으로 정확히 한 번");
+        }
     }
 }
 

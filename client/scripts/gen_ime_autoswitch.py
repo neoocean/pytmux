@@ -197,6 +197,20 @@ TRACKER = [
     ("off-to-on", ("off", True, ()), _typed("dks") + [("cfg", "on", None)] + _typed("sud ") + _typed("dkssud ")),
     ("empty-and-double-space", ("on", True, ()), _typed("  ") + [("bs",)] + _typed("x ")),
     ("en-direction", ("on", True, ()), [("t", "ㅣㄴ"), ("t", " ")] + [("bs",)]),
+    # ── 문장부호 경계(pytmux-960 · 863 Q3) — 교정 · 유지 각각. 경계 글자가 `then` 에 실린다.
+    ("punct-fix-period", ("on", True, ()), _typed("dkssud.")),
+    ("punct-fix-comma-then-undo", ("on", True, ()), _typed("dkssud,") + [("bs",), ("bs",)]),
+    ("punct-fix-question", ("on", True, ()), _typed("dksl?") + [("r", 1, True)]),
+    ("punct-fix-en-bang", ("on", True, ()), [("t", "ㅗ디ㅣㅐ"), ("t", "!")] + [("bs",)]),
+    ("punct-run", ("on", True, ()), _typed("dkssud?! ") + [("bs",)]),
+    ("punct-chunk", ("on", True, ()), [("t", "dkssud.gksrmf,")]),
+    ("punct-preedit", ("on", True, ()), [("t", "ㅗ디ㅣㅐ.", True)]),
+    ("punct-keep-english", ("on", True, ()), _typed("hello, world. ok? yes!")),
+    ("punct-keep-number", ("on", True, ()), _typed("3.14 v1.2 ")),
+    ("punct-suggest-mode", ("suggest", True, ()), _typed("dkssud.") + [("bs",)]),
+    ("punct-cannot-fix", ("on", True, ()), [("t", c, False, False) for c in "dkssud,"]),
+    ("punct-undo-closed-by-punct", ("on", True, ()), _typed("dkssud.") + [("t", "."), ("bs",)]),
+    ("enter-is-not-a-boundary", ("on", True, ()), _typed("dkssud") + [("t", "\r")] + _typed(" ")),
 ]
 
 
@@ -315,8 +329,13 @@ def build():
         "plausibility": plaus_rows,
         # M1(pytmux-868 · 869) — 상태 기계 답지 · 피드백 낱말 · 상수.
         "tracker": tracker_rows(),
-        "tracker_consts": {"modes": list(a.MODES), "then": a.FIX_THEN, "wait_ms": a.FIX_WAIT_MS,
-                           "pending_max": a.PENDING_MAX, "action": a.ACTION_FIX},
+        "tracker_consts": {"modes": list(a.MODES), "then": a.FIX_THEN, "boundary": a.BOUNDARY,
+                           "wait_ms": a.FIX_WAIT_MS,
+                           "pending_max": a.PENDING_MAX, "action": a.ACTION_FIX,
+                           # pytmux-962 — 설정 값(`claude` 포함)과 그 풀이(설정 × Claude 패널인가).
+                           "settings": list(a.SETTINGS),
+                           "resolve": [[m, c, a.resolve_mode(m, c)]
+                                       for m in list(a.SETTINGS) + ["bogus"] for c in (False, True)]},
         "feedback_labels": [[w, m, label] for w, m, label in a.FEEDBACK_LABELS],
     }
 
@@ -347,6 +366,9 @@ CONTRACT_KEYS = {
     "[": ("left_square_bracket", "[", {"key": "char", "ch": "["}),
     "q": ("q", "q", {"key": "char", "ch": "q"}),
     "o": ("o", "o", {"key": "char", "ch": "o"}),
+    # 문장부호 경계(pytmux-960) — Textual 이 단말에서 주는 이름 그대로.
+    ".": ("full_stop", ".", {"key": "char", "ch": "."}),
+    ",": ("comma", ",", {"key": "char", "ch": ","}),
 }
 for _c in "dkssud":
     CONTRACT_KEYS.setdefault(_c, (_c, _c, {"key": "char", "ch": _c}))
@@ -372,6 +394,10 @@ CONTRACT_SCENARIOS = [
     # ── 대조군 — 이것이 없으면 아래 「안 탄다」가 공허하다(버퍼가 원래 안 쌓였을 수도 있다)
     ("control-fix", "control", "fix=1", CONTRACT_WORD + _ck("space")),
     ("control-undo", "control", "undo", CONTRACT_WORD + _ck("space", "backspace")),
+    # 문장부호 경계(pytmux-960) — 스페이스와 같은 반응 · 같은 되돌리기 · Enter 는 경계가 아니다.
+    ("control-fix-period", "control", "fix=1", CONTRACT_WORD + _ck(".")),
+    ("control-undo-comma", "control", "undo", CONTRACT_WORD + _ck(",", "backspace")),
+    ("boundary:enter-is-not", "boundary", "fix=0", CONTRACT_WORD + _ck("enter", "space")),
 ] + [
     # ── ① 되돌리기 창의 제 것 아닌 키: 평소대로 가고 창을 닫는다 → 다음 Backspace 는 평소대로
     (f"undo-stray:{s}", "undo-stray", "fix=1", CONTRACT_WORD + _ck("space", s, "backspace"))

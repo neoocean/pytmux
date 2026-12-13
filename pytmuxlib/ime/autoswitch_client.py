@@ -34,16 +34,39 @@ IME_PASTE_MAX = 8
 def tracker(app) -> A.Tracker:
     t = getattr(app, "_ime_tracker", None)
     if t is None:
-        t = app._ime_tracker = A.Tracker(getattr(app, "ime_autoswitch", A.MODE_OFF))
+        t = app._ime_tracker = A.Tracker(_resolved(app))
     return t
 
 
 def set_mode(app, mode) -> None:
-    """서버 status 의 `ime_autoswitch`(또는 명령의 낙관적 반영)를 흡수한다."""
-    mode = mode if mode in A.MODES else A.MODE_OFF
+    """서버 status 의 `ime_autoswitch`(또는 명령의 낙관적 반영)를 흡수한다. `app.ime_autoswitch` 는
+    **설정 값**(`claude` 포함)이고, 상태 기계에는 활성 패널로 푼 모드가 간다(`_resolved`)."""
+    mode = mode if mode in A.SETTINGS else A.MODE_OFF
     app.ime_autoswitch = mode
-    tracker(app).configure(mode=mode)
+    tracker(app).configure(mode=_resolved(app))
     if mode == A.MODE_OFF:
+        app._ime_feedback = None
+
+
+def _is_claude(app, pane) -> bool:
+    """이 패널이 Claude 패널인가 — 서버 status 의 `panes_claude[].claude` 가 참값(작성창 인계 ·
+    `claude/editkeys` 와 같은 게이트 · GUI `Session::is_claude_pane` 과 같은 값). 모르면 False
+    (`claude` 설정에서 «모르면 안 켠다»)."""
+    ent = (getattr(app, "pane_claude", None) or {}).get(pane) if pane is not None else None
+    return bool(isinstance(ent, dict) and ent.get("claude"))
+
+
+def _resolved(app) -> str:
+    """설정 값을 지금 활성 패널로 푼 모드(pytmux-962 — `claude` 는 Claude 패널에서만 `on`)."""
+    return A.resolve_mode(getattr(app, "ime_autoswitch", A.MODE_OFF),
+                          _is_claude(app, _active(app)))
+
+
+def _sync(app, t: A.Tracker) -> None:
+    """키마다 설정을 활성 패널로 다시 푼다 — 모드가 바뀌면 `configure` 가 버퍼를 비운다. 풀린 값이
+    `off` 면(`claude` 설정의 셸 패널) 피드백도 걷는다(GUI `autoswitch_engaged` 와 같다)."""
+    t.configure(mode=_resolved(app))
+    if t.mode == A.MODE_OFF:
         app._ime_feedback = None
 
 
@@ -75,8 +98,9 @@ def _gate(app, t: A.Tracker) -> None:
 def key(app, event, data) -> bool:
     """평소 모드의 패널 패스스루 한 건. True = 여기서 보냈다(호출부는 보내지 않는다)."""
     t = tracker(app)
+    _sync(app, t)
     if t.mode == A.MODE_OFF:
-        return False                    # I5 — 꺼져 있으면 한 바이트도 다르지 않다
+        return False                    # I5 — 꺼져 있으면(`claude` 의 셸 패널 포함) 한 바이트도 다르지 않다
     _gate(app, t)
     if getattr(app, "layout", {}).get("popup"):
         t.reset()
@@ -98,6 +122,7 @@ def key(app, event, data) -> bool:
 def paste(app, text) -> None:
     """단말 붙여넣기 한 건 — 상태만 고친다(보내는 것은 호출부의 종전 `paste` 명령 그대로)."""
     t = tracker(app)
+    _sync(app, t)
     if t.mode == A.MODE_OFF:
         return
     _gate_paste(app, t)
@@ -142,7 +167,7 @@ def run(app, acts) -> None:
         if do == "send":
             if a["text"]:
                 app.send_input(a["text"].encode("utf-8"))
-            if " " in a["text"]:
+            if any(A.is_boundary(c) for c in a["text"]):
                 _end_suggest(app)           # 낱말 경계 — 앞 낱말의 제안 표시는 끝났다
         elif do == "fix":
             kw = {"pane": pane, "expect": a["expect"], "replace": a["replace"],

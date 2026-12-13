@@ -16944,8 +16944,14 @@
      "ev": "text",
      "out": [
       {
-       "do": "send",
-       "text": "!"
+       "do": "fix",
+       "expect": "dkssud",
+       "fallback": null,
+       "id": 1,
+       "replace": "안녕",
+       "then": "!",
+       "to_mode": "ko",
+       "undo": false
       }
      ],
      "preedit": false,
@@ -16956,14 +16962,8 @@
      "ev": "text",
      "out": [
       {
-       "do": "fix",
-       "expect": "dkssud!",
-       "fallback": null,
-       "id": 1,
-       "replace": "안녕!",
-       "then": " ",
-       "to_mode": "ko",
-       "undo": false
+       "do": "send",
+       "text": " "
       }
      ],
      "preedit": false,
@@ -18972,16 +18972,1467 @@
    ],
    "undo": true,
    "user_keep": []
+  },
+  {
+   "id": "punct-fix-period",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "dkssud",
+       "fallback": null,
+       "id": 1,
+       "replace": "안녕",
+       "then": ".",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "."
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-fix-comma-then-undo",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "dkssud",
+       "fallback": null,
+       "id": 1,
+       "replace": "안녕",
+       "then": ",",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": ","
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "안녕,",
+       "fallback": "",
+       "id": 2,
+       "replace": "dkssud",
+       "then": ",",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-fix-question",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "l"
+      }
+     ],
+     "preedit": false,
+     "s": "l"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "dksl",
+       "fallback": null,
+       "id": 1,
+       "replace": "아니",
+       "then": "?",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "?"
+    },
+    {
+     "ev": "result",
+     "id": 1,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": "ko",
+       "what": "fix"
+      }
+     ]
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-fix-en-bang",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "ㅗ디ㅣㅐ"
+      }
+     ],
+     "preedit": false,
+     "s": "ㅗ디ㅣㅐ"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "ㅗ디ㅣㅐ",
+       "fallback": null,
+       "id": 1,
+       "replace": "hello",
+       "then": "!",
+       "to_mode": "en",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "!"
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "hello!",
+       "fallback": "",
+       "id": 2,
+       "replace": "ㅗ디ㅣㅐ",
+       "then": "!",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-run",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "dkssud",
+       "fallback": null,
+       "id": 1,
+       "replace": "안녕",
+       "then": "?",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "?"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "!"
+      }
+     ],
+     "preedit": false,
+     "s": "!"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-chunk",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "dkssud"
+      },
+      {
+       "do": "fix",
+       "expect": "dkssud",
+       "fallback": null,
+       "id": 1,
+       "replace": "안녕",
+       "then": ".",
+       "to_mode": "ko",
+       "undo": false
+      },
+      {
+       "do": "send",
+       "text": "gksrmf"
+      },
+      {
+       "do": "fix",
+       "expect": "gksrmf",
+       "fallback": null,
+       "id": 2,
+       "replace": "한글",
+       "then": ",",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "dkssud.gksrmf,"
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-preedit",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "ㅗ디ㅣㅐ."
+      }
+     ],
+     "preedit": true,
+     "s": "ㅗ디ㅣㅐ."
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-keep-english",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "h"
+      }
+     ],
+     "preedit": false,
+     "s": "h"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "e"
+      }
+     ],
+     "preedit": false,
+     "s": "e"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "l"
+      }
+     ],
+     "preedit": false,
+     "s": "l"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "l"
+      }
+     ],
+     "preedit": false,
+     "s": "l"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "o"
+      }
+     ],
+     "preedit": false,
+     "s": "o"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": ","
+      }
+     ],
+     "preedit": false,
+     "s": ","
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "w"
+      }
+     ],
+     "preedit": false,
+     "s": "w"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "o"
+      }
+     ],
+     "preedit": false,
+     "s": "o"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "r"
+      }
+     ],
+     "preedit": false,
+     "s": "r"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "l"
+      }
+     ],
+     "preedit": false,
+     "s": "l"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "."
+      }
+     ],
+     "preedit": false,
+     "s": "."
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "o"
+      }
+     ],
+     "preedit": false,
+     "s": "o"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "?"
+      }
+     ],
+     "preedit": false,
+     "s": "?"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "y"
+      }
+     ],
+     "preedit": false,
+     "s": "y"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "e"
+      }
+     ],
+     "preedit": false,
+     "s": "e"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "!"
+      }
+     ],
+     "preedit": false,
+     "s": "!"
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-keep-number",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "3"
+      }
+     ],
+     "preedit": false,
+     "s": "3"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "."
+      }
+     ],
+     "preedit": false,
+     "s": "."
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "1"
+      }
+     ],
+     "preedit": false,
+     "s": "1"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "4"
+      }
+     ],
+     "preedit": false,
+     "s": "4"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "v"
+      }
+     ],
+     "preedit": false,
+     "s": "v"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "1"
+      }
+     ],
+     "preedit": false,
+     "s": "1"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "."
+      }
+     ],
+     "preedit": false,
+     "s": "."
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "2"
+      }
+     ],
+     "preedit": false,
+     "s": "2"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-suggest-mode",
+   "mode": "suggest",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "."
+      },
+      {
+       "do": "note",
+       "to_mode": "ko",
+       "what": "suggest"
+      }
+     ],
+     "preedit": false,
+     "s": "."
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-cannot-fix",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": false,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": false,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": false,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": false,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": false,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": false,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": false,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": ","
+      },
+      {
+       "do": "note",
+       "to_mode": "ko",
+       "what": "suggest"
+      }
+     ],
+     "preedit": false,
+     "s": ","
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "punct-undo-closed-by-punct",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "dkssud",
+       "fallback": null,
+       "id": 1,
+       "replace": "안녕",
+       "then": ".",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "."
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "."
+      }
+     ],
+     "preedit": false,
+     "s": "."
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    }
+   ],
+   "undo": true,
+   "user_keep": []
+  },
+  {
+   "id": "enter-is-not-a-boundary",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "\r"
+      }
+     ],
+     "preedit": false,
+     "s": "\r"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    }
+   ],
+   "undo": true,
+   "user_keep": []
   }
  ],
  "tracker_consts": {
   "action": "ime-fix",
+  "boundary": " .,?!",
   "modes": [
    "off",
    "suggest",
    "on"
   ],
   "pending_max": 32,
+  "resolve": [
+   [
+    "off",
+    false,
+    "off"
+   ],
+   [
+    "off",
+    true,
+    "off"
+   ],
+   [
+    "suggest",
+    false,
+    "suggest"
+   ],
+   [
+    "suggest",
+    true,
+    "suggest"
+   ],
+   [
+    "on",
+    false,
+    "on"
+   ],
+   [
+    "on",
+    true,
+    "on"
+   ],
+   [
+    "claude",
+    false,
+    "off"
+   ],
+   [
+    "claude",
+    true,
+    "on"
+   ],
+   [
+    "bogus",
+    false,
+    "off"
+   ],
+   [
+    "bogus",
+    true,
+    "off"
+   ]
+  ],
+  "settings": [
+   "off",
+   "suggest",
+   "on",
+   "claude"
+  ],
   "then": " ",
   "wait_ms": 150
  },

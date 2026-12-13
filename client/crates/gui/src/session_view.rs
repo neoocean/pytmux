@@ -791,7 +791,7 @@ pub struct SessionView {
     /// 입력기 배지(`한`/`EN`) — OS 에 물어본 값. 모르면 `None`(배지를 안 그린다).
     ime_badge: Option<&'static str>,
     /// 한/영 자동 전환(pytmux-869) — 낱말 버퍼 · 되돌리기 창의 상태 기계(정본 `autoswitch.Tracker` 와
-    /// 답지로 묶인다). 값(off/suggest/on)은 서버 옵션이고 키마다 [`SessionState::ime_autoswitch`] 를 먹인다.
+    /// 답지로 묶인다). 값(off/suggest/on/claude)은 서버 옵션이고 키마다 [`SessionState::ime_autoswitch`] 를 먹인다.
     autoswitch: base::ime_autoswitch::Tracker,
     /// 키 번호 — `route_key`·`handle_typed` 맨 위에서 하나 올린다(정본 `app._key_seq`). 상태 기계가
     /// 본 마지막 번호의 **바로 다음**이 아니면 그 사이의 키는 모드·판·바인딩이 먹은 것이다 → 비운다.
@@ -4150,13 +4150,16 @@ impl SessionView {
     /// 이 키를 상태 기계에 먹일까. `false` 면 호출부가 종전 그대로 보낸다(I5 · 팝업 · 콘텐츠 패널 ·
     /// 보안 입력). 번호가 끊겼거나 활성 패널이 바뀌었으면 버퍼를 먼저 비운다.
     fn autoswitch_engaged(&mut self) -> bool {
-        let mode = self.state.ime_autoswitch();
+        // 설정을 활성 패널로 푼다(pytmux-962 — `claude` 는 Claude 패널에서만 `On`, 그 밖은 `Off` 갈래 = I5).
+        // Claude 패널 판정은 서버 status `panes_claude` (정본 `autoswitch_client._is_claude` 와 같은 값).
+        let active = self.state.active_pane();
+        let is_claude = active.is_some_and(|p| self.state.is_claude_pane(p));
+        let mode = self.state.ime_autoswitch().resolve(is_claude);
         self.autoswitch.configure(Some(mode), None);
         if mode == base::ime_autoswitch::Mode::Off {
             self.autoswitch_feedback = None;
             return false;
         }
-        let active = self.state.active_pane();
         let here = (self.autoswitch_seq, active);
         if self.autoswitch_seen.is_none_or(|(seq, pane)| seq + 1 != here.0 || pane != here.1) {
             self.autoswitch.reset();
@@ -4241,7 +4244,7 @@ impl SessionView {
         for act in acts {
             match act {
                 A::Send(text) => {
-                    if text.contains(' ') {
+                    if text.chars().any(base::ime_autoswitch::is_boundary) {
                         self.autoswitch_end_suggest(); // 낱말 경계 — 앞 낱말의 제안 표시는 끝났다
                     }
                     if !text.is_empty() {

@@ -9,7 +9,7 @@
 //! 같다(pytmux-185).
 //!
 //! - I5 — [`Mode::Off`] 면 상태를 하나도 안 갖고 받은 것을 그대로 [`Action::Send`] 한다.
-//! - I3 — 교정의 사용자 스페이스는 `then` 에, 되돌리기의 사용자 Backspace 는 `fallback` 에 실린다.
+//! - I3 — 교정의 사용자 경계 글자(스페이스 · `. , ? !` — [`is_boundary`])는 `then` 에, 되돌리기의 사용자 Backspace 는 `fallback` 에 실린다.
 //! - 되돌리기 창은 교정을 **보낸 순간** 연다(회신을 안 기다린다 — 서버가 같은 클라의 입력을 줄
 //!   세워 교정 뒤에 대조하므로, 교정이 거절됐으면 그 되돌리기의 에코 대조가 실패해 Backspace 하나가
 //!   평소대로 간다). 회신이 거절이면 창을 닫는다.
@@ -21,7 +21,7 @@ use crate::keys::{Key, Mods};
 
 /// 서버 명령 이름(정본 `autoswitch.ACTION_FIX` = `ime/fix.py` 의 `ACTION`).
 pub const ACTION_FIX: &str = "ime-fix";
-/// 교정 뒤에 붙는 사용자의 키 — 스페이스 하나.
+/// 교정 뒤에 붙는 사용자의 키의 기본 — 스페이스 하나. 실제 `then` 은 교정을 건 경계 글자다.
 pub const FIX_THEN: &str = " ";
 /// 에코를 기다릴 상한(ms) — 서버 기본값과 같다.
 pub const FIX_WAIT_MS: u32 = 150;
@@ -29,31 +29,52 @@ pub const FIX_WAIT_MS: u32 = 150;
 pub const PENDING_MAX: usize = 32;
 
 /// `ime-autoswitch` 의 값(시나리오 §9.1). 기본 [`Mode::Off`].
+///
+/// [`Mode::Claude`](pytmux-962)는 상태 기계의 모드가 **아니라 설정**이다 — 뷰가 키마다 활성 패널이
+/// Claude 패널인지 보고 [`Mode::resolve`] 로 `On`/`Off` 로 풀어 [`Tracker`] 에 먹인다. 상태 기계에 그대로
+/// 오면 `Off` 다(정본 `Tracker` 가 모르는 값을 `off` 로 읽는 것과 같다).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
     Off,
     Suggest,
     On,
+    /// Claude Code 패널에서만 `On`, 그 밖은 `Off` 와 같은 바이트(I5).
+    Claude,
 }
 
 impl Mode {
+    /// 상태 기계의 모드(정본 `autoswitch.MODES`).
     pub const ALL: [Mode; 3] = [Mode::Off, Mode::Suggest, Mode::On];
+    /// 설정 값 전부(정본 `autoswitch.SETTINGS` · `cmdmap.AUTOSWITCH_MODES`).
+    pub const SETTINGS: [Mode; 4] = [Mode::Off, Mode::Suggest, Mode::On, Mode::Claude];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Mode::Off => "off",
             Mode::Suggest => "suggest",
             Mode::On => "on",
+            Mode::Claude => "claude",
         }
     }
 
-    /// 모르는 낱말은 [`Mode::Off`] 다(입력을 고쳐 쓰는 기능은 「모르면 안 켠다」 · 정본 `MODES`).
+    /// 모르는 낱말은 [`Mode::Off`] 다(입력을 고쳐 쓰는 기능은 「모르면 안 켠다」 · 정본 `SETTINGS`).
     pub fn parse(s: &str) -> Mode {
         match s {
             "suggest" => Mode::Suggest,
             "on" => Mode::On,
+            "claude" => Mode::Claude,
             _ => Mode::Off,
+        }
+    }
+
+    /// 설정 값 → 이 패널에서 상태 기계가 쓸 모드(정본 `autoswitch.resolve_mode`). `Claude` 는 Claude
+    /// 패널에서만 `On`, 그 밖은 `Off`.
+    pub fn resolve(self, is_claude: bool) -> Mode {
+        match self {
+            Mode::Claude if is_claude => Mode::On,
+            Mode::Claude => Mode::Off,
+            m => m,
         }
     }
 }
@@ -98,6 +119,26 @@ pub fn feedback_label(what: &str, to_mode: Option<&str>) -> Option<&'static str>
         .iter()
         .find(|(w, m, _)| *w == what && (*m == to_mode || *w == "undo"))
         .map(|(_, _, label)| *label)
+}
+
+/// 낱말 경계 = 교정을 거는 사용자의 키 하나(pytmux-960 · 863 Q3 · 정본 `BOUNDARY`): 스페이스 +
+/// 문장부호 `. , ? !`([`super::TRAIL_PUNCT`] — 두벌식 두 자판에서 같은 키). ⛔ Enter 는 안 건다(실행 직전에
+/// 명령이 바뀐다 — 제어 문자라 버퍼를 비울 뿐이다).
+pub fn is_boundary(c: char) -> bool {
+    boundary_str(c).is_some()
+}
+
+/// 경계 글자 → `then` 에 실을 글(`&'static str` — [`Fix::then`]). 경계가 아니면 `None`. 이 표가 경계의
+/// 한 벌이다 — 정본 `BOUNDARY` 와 같은지는 `ime_autoswitch_conformance` 가 글자마다 잰다.
+fn boundary_str(c: char) -> Option<&'static str> {
+    Some(match c {
+        ' ' => " ",
+        '.' => ".",
+        ',' => ",",
+        '?' => "?",
+        '!' => "!",
+        _ => return None,
+    })
 }
 
 /// C0 · DEL · C1 제어 문자 — 낱말을 끊고 버퍼를 비운다(정본 `is_control`).
@@ -149,8 +190,8 @@ pub struct Tracker {
     buf_len: usize,
     /// 버퍼가 화면의 낱말과 같다고 장담할 수 없다(64자 넘침 · 빈 버퍼에서 지움).
     blind: bool,
-    /// 되돌리기 창 `(id, 원문, 교정 글)`.
-    window: Option<(u64, String, String)>,
+    /// 되돌리기 창 `(id, 원문, 교정 글, 경계 글자)`.
+    window: Option<(u64, String, String, &'static str)>,
     next_id: u64,
     /// 회신을 기다리는 교정 `(id, what, to_mode)` — `reset` 과 무관하다.
     pending: VecDeque<(u64, &'static str, Option<&'static str>)>,
@@ -159,7 +200,7 @@ pub struct Tracker {
 impl Tracker {
     pub fn new(mode: Mode, undo: bool, user_keep: &[&str]) -> Self {
         Tracker {
-            mode,
+            mode: mode.resolve(false),
             undo,
             user_keep: user_keep.iter().map(|s| (*s).to_string()).collect(),
             next_id: 1,
@@ -182,7 +223,7 @@ impl Tracker {
     }
 
     pub fn configure(&mut self, mode: Option<Mode>, undo: Option<bool>) {
-        if let Some(mode) = mode
+        if let Some(mode) = mode.map(|m| m.resolve(false))
             && mode != self.mode
         {
             self.mode = mode;
@@ -211,8 +252,8 @@ impl Tracker {
         }
         let mut out = Vec::new();
         for c in s.chars() {
-            if c == ' ' {
-                self.space(&mut out, preedit, can_fix);
+            if let Some(b) = boundary_str(c) {
+                self.boundary(b, &mut out, preedit, can_fix);
             } else if is_control(c) {
                 self.reset();
                 push_send(&mut out, c);
@@ -236,7 +277,7 @@ impl Tracker {
             return vec![Action::Send(bs.to_string())];
         }
         let win = self.window.take();
-        if let Some((_, orig, fixed)) = win
+        if let Some((_, orig, fixed, then)) = win
             && self.undo
             && can_fix
             && self.mode == Mode::On
@@ -244,8 +285,8 @@ impl Tracker {
             self.buf.clear();
             self.buf_len = 0;
             self.blind = false;
-            let expect = format!("{fixed}{FIX_THEN}");
-            return vec![self.fix(expect, orig, Some(bs.to_string()), true, None, "undo")];
+            let expect = format!("{fixed}{then}");
+            return vec![self.fix(expect, orig, Some(bs.to_string()), true, None, "undo", then)];
         }
         if self.buf.pop().is_some() {
             self.buf_len -= 1;
@@ -269,7 +310,7 @@ impl Tracker {
         };
         let (_, what, to_mode) = self.pending.remove(pos).expect("위치를 방금 찾았다");
         if !ok {
-            if self.window.as_ref().is_some_and(|(w, _, _)| *w == id) {
+            if self.window.as_ref().is_some_and(|(w, _, _, _)| *w == id) {
                 self.window = None;
             }
             return Vec::new();
@@ -277,32 +318,34 @@ impl Tracker {
         vec![Action::Note { what, to_mode }]
     }
 
-    fn space(&mut self, out: &mut Vec<Action>, preedit: bool, can_fix: bool) {
+    /// 경계 글자 `b` — 앞 낱말을 판정한다. `b` 는 어느 갈래에서든 한 번 간다(I3).
+    fn boundary(&mut self, b: &'static str, out: &mut Vec<Action>, preedit: bool, can_fix: bool) {
         let word = std::mem::take(&mut self.buf);
         let blind = self.blind;
         self.reset();
         if preedit || blind || word.is_empty() {
-            push_send(out, ' ');
+            push_send_str(out, b);
             return;
         }
         let keep: Vec<&str> = self.user_keep.iter().map(String::as_str).collect();
         let v = judge(&word, &keep);
         if v.kind == Kind::Fix && self.mode == Mode::On && can_fix {
-            let fix = self.fix(word.clone(), v.text.clone(), None, false, v.to_mode, "fix");
+            let fix = self.fix(word.clone(), v.text.clone(), None, false, v.to_mode, "fix", b);
             if self.undo
                 && let Action::Fix(f) = &fix
             {
-                self.window = Some((f.id, word, v.text));
+                self.window = Some((f.id, word, v.text, b));
             }
             out.push(fix);
             return;
         }
-        push_send(out, ' ');
+        push_send_str(out, b);
         if v.kind != Kind::Keep {
             out.push(Action::Note { what: "suggest", to_mode: v.to_mode });
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn fix(
         &mut self,
         expect: String,
@@ -311,6 +354,7 @@ impl Tracker {
         undo: bool,
         to_mode: Option<&'static str>,
         what: &'static str,
+        then: &'static str,
     ) -> Action {
         let id = self.next_id;
         self.next_id += 1;
@@ -318,7 +362,15 @@ impl Tracker {
         while self.pending.len() > PENDING_MAX {
             self.pending.pop_front();
         }
-        Action::Fix(Fix { id, expect, replace, then: FIX_THEN, fallback, undo, to_mode })
+        Action::Fix(Fix { id, expect, replace, then, fallback, undo, to_mode })
+    }
+}
+
+fn push_send_str(out: &mut Vec<Action>, s: &str) {
+    if let Some(Action::Send(t)) = out.last_mut() {
+        t.push_str(s);
+    } else {
+        out.push(Action::Send(s.to_string()));
     }
 }
 

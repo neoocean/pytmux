@@ -753,6 +753,10 @@ fn the_autoswitch_contract_sheet_covers_every_clause() {
     for must in [
         "control-fix",
         "control-undo",
+        // 문장부호 경계(pytmux-960) — 교정 · 되돌리기 · Enter 는 경계가 아니다.
+        "control-fix-period",
+        "control-undo-comma",
+        "boundary:enter-is-not",
         "mode:prefix-pending",
         "mode:copy",
         "mode:esc",

@@ -185,9 +185,14 @@ struct TrackerFixture {
 struct TrackerConsts {
     modes: Vec<String>,
     then: String,
+    boundary: String,
     wait_ms: u32,
     pending_max: usize,
     action: String,
+    /// 설정 값 전부(pytmux-962 · `claude` 포함).
+    settings: Vec<String>,
+    /// `[설정, Claude 패널인가, 풀린 모드]`.
+    resolve: Vec<(String, bool, String)>,
 }
 
 #[derive(serde::Deserialize)]
@@ -256,9 +261,25 @@ fn tracker_constants_and_feedback_words_match() {
     let fx = tracker_fixture();
     assert_eq!(fx.tracker_consts.modes, Mode::ALL.iter().map(|m| m.as_str().to_string()).collect::<Vec<_>>());
     assert_eq!(fx.tracker_consts.then, base::ime_autoswitch::FIX_THEN);
+    // 낱말 경계(pytmux-960) — 정본 `BOUNDARY` 와 글자 하나하나가 같다(ASCII 전부 + 한글 둘을 양방향으로).
+    // ⛔ Enter(`\r`)는 경계가 아니다(863 Q3).
+    assert!(fx.tracker_consts.boundary.contains('.') && !fx.tracker_consts.boundary.contains('\r'));
+    for c in (0u8..128).map(char::from).chain(['가', 'ㄱ']) {
+        assert_eq!(
+            base::ime_autoswitch::is_boundary(c),
+            fx.tracker_consts.boundary.contains(c),
+            "{c:?} 의 경계 판정이 정본과 갈렸다"
+        );
+    }
     assert_eq!(fx.tracker_consts.wait_ms, base::ime_autoswitch::FIX_WAIT_MS);
     assert_eq!(fx.tracker_consts.pending_max, base::ime_autoswitch::PENDING_MAX);
     assert_eq!(fx.tracker_consts.action, base::ime_autoswitch::ACTION_FIX);
+    // pytmux-962 — `claude` 설정은 Claude 패널에서만 `on`, 그 밖은 `off`(I5). 정본 `resolve_mode` 와 같다.
+    assert_eq!(fx.tracker_consts.settings, Mode::SETTINGS.iter().map(|m| m.as_str().to_string()).collect::<Vec<_>>());
+    assert!(!fx.tracker_consts.resolve.is_empty());
+    for (setting, claude, want) in &fx.tracker_consts.resolve {
+        assert_eq!(Mode::parse(setting).resolve(*claude).as_str(), want, "{setting} · claude={claude}");
+    }
     let ours: Vec<(String, Option<String>, String)> = FEEDBACK_LABELS
         .iter()
         .map(|(w, m, l)| (w.to_string(), m.map(str::to_string), l.to_string()))

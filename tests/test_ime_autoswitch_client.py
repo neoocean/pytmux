@@ -37,8 +37,8 @@ from pytmuxlib.ime import autoswitch_client as C  # noqa: E402
 BS = "\x7f"
 
 
-def _fix(fid, expect, replace, fallback=None, undo=False, to_mode="ko"):
-    return {"do": "fix", "id": fid, "expect": expect, "replace": replace, "then": " ",
+def _fix(fid, expect, replace, fallback=None, undo=False, to_mode="ko", then=" "):
+    return {"do": "fix", "id": fid, "expect": expect, "replace": replace, "then": then,
             "fallback": fallback, "undo": undo, "to_mode": to_mode}
 
 
@@ -55,7 +55,7 @@ async def test_space_after_a_wrong_layout_word_is_a_fix_and_backspace_undoes_it(
     t = A.Tracker(A.MODE_ON)
     assert _typed(t, "dkssud") == [{"do": "send", "text": c} for c in "dkssud"]
     assert t.text(" ") == [_fix(1, "dkssud", "안녕")]
-    assert t.window == (1, "dkssud", "안녕")
+    assert t.window == (1, "dkssud", "안녕", " ")
     # 되돌리기 — 화면의 «안녕 » 을 원문 + 스페이스로, 거절이면 사용자의 Backspace 가 간다(I3).
     assert t.backspace(BS) == [_fix(2, "안녕 ", "dkssud", fallback=BS, undo=True, to_mode=None)]
     # 창은 «다음 입력 하나» 뿐 — 다음 Backspace 는 평소대로.
@@ -64,6 +64,39 @@ async def test_space_after_a_wrong_layout_word_is_a_fix_and_backspace_undoes_it(
     assert t.result(1, True) == [{"do": "note", "what": "fix", "to_mode": "ko"}]
     assert t.result(1, True) == []
     assert t.result(2, True) == [{"do": "note", "what": "undo", "to_mode": None}]
+
+
+async def test_punctuation_is_a_boundary_too_and_enter_is_not():
+    """pytmux-960 · 863 Q3 — 경계는 스페이스 + `. , ? !`. 그 글자가 `then` 에 실리고(I3), 되돌리기는
+    «교정 글 + 그 글자» 를 원문 + 그 글자로 돌린다. Enter 는 경계가 아니다(버퍼만 비운다)."""
+    for p in ".,?!":
+        t = A.Tracker(A.MODE_ON)
+        _typed(t, "dkssud")
+        assert t.text(p) == [_fix(1, "dkssud", "안녕", then=p)], p
+        assert t.window == (1, "dkssud", "안녕", p)
+        assert t.backspace(BS) == [_fix(2, "안녕" + p, "dkssud", fallback=BS, undo=True, to_mode=None,
+                                        then=p)], p
+    # 한글 모드로 친 영어 — 문장부호는 두 자판에서 같은 글자라 낱말에 안 섞인다.
+    t = A.Tracker(A.MODE_ON)
+    assert t.text("ㅗ디ㅣㅐ!") == [{"do": "send", "text": "ㅗ디ㅣㅐ"},
+                                 _fix(1, "ㅗ디ㅣㅐ", "hello", to_mode="en", then="!")]
+    # 이어진 경계 — 둘째부터는 빈 낱말이라 평소대로 간다(창도 닫힌다).
+    t = A.Tracker(A.MODE_ON)
+    _typed(t, "dksl")
+    assert t.text("?") == [_fix(1, "dksl", "아니", then="?")]
+    assert t.text("! ") == [{"do": "send", "text": "! "}]
+    assert t.window is None
+    # 유지 낱말은 그 글자만 평소대로 · 숫자의 소수점은 낱말이 아니다.
+    t = A.Tracker(A.MODE_ON)
+    assert _typed(t, "hello, world.") == [{"do": "send", "text": c} for c in "hello, world."]
+    assert _typed(t, "3.14 ") == [{"do": "send", "text": c} for c in "3.14 "]
+    # Enter 는 경계가 아니다 — 교정 없이 가고 버퍼를 비운다(다음 스페이스도 교정 0).
+    t = A.Tracker(A.MODE_ON)
+    _typed(t, "dkssud")
+    assert t.text("\r") == [{"do": "send", "text": "\r"}]
+    assert t.text(" ") == [{"do": "send", "text": " "}]
+    assert A.is_boundary(".") and A.is_boundary(" ") and not A.is_boundary("\r") \
+        and not A.is_boundary(";") and not A.is_boundary("")
 
 
 async def test_a_refused_fix_closes_its_undo_window():
@@ -193,6 +226,23 @@ async def test_glue_space_sends_ime_fix_to_the_active_pane():
     app.key("backspace")
     assert app.cmds[-1] == ("ime-fix", {"pane": 1, "expect": "안녕 ", "replace": "dkssud", "then": " ",
                                         "wait_ms": A.FIX_WAIT_MS, "id": 2, "fallback": "\x7f"})
+
+
+async def test_glue_punctuation_sends_ime_fix_with_that_key_as_then():
+    app = _App()
+    app.type("dkssud.")
+    assert b"".join(app.inputs) == b"dkssud", app.inputs
+    assert app.cmds == [("ime-fix", {"pane": 1, "expect": "dkssud", "replace": "안녕", "then": ".",
+                                     "wait_ms": A.FIX_WAIT_MS, "id": 1})]
+    app.key("backspace")
+    assert app.cmds[-1] == ("ime-fix", {"pane": 1, "expect": "안녕.", "replace": "dkssud", "then": ".",
+                                        "wait_ms": A.FIX_WAIT_MS, "id": 2, "fallback": "\x7f"})
+    # 제안 표시도 문장부호 경계에서 끝난다.
+    app = _App("suggest")
+    app.type("dkssud ")
+    assert C.current_feedback(app) == "한?"
+    app.type("x,")
+    assert C.current_feedback(app) is None
 
 
 async def test_glue_off_and_old_server_are_byte_identical():

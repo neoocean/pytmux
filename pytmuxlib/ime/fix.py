@@ -22,9 +22,11 @@
 - 거절(`ok:false`) → ``fallback`` 만(없으면 ``then`` — 스페이스 교정에서는 둘이 같다). 요청이
   엉망이어도(`why:"bad"`) 그것은 간다.
 
-★ **I3 — 사용자가 누른 키는 어느 갈래에서든 정확히 한 번 간다.** 스페이스 교정에서 그 키는 `then`
+★ **I3 — 사용자가 누른 키는 어느 갈래에서든 정확히 한 번 간다.** 교정에서 그 키는 `then`
 (= `fallback`)이다: 통과면 교정 뒤에 한 번, 거절이면 그것만 한 번. 그래서 클라는 이 명령을 보낼 때
-사용자의 스페이스를 **따로 보내지 않는다**(`then` 에 싣는다).
+사용자의 경계 키를 **따로 보내지 않는다**(`then` 에 싣는다). 그 키는 **경계 글자 하나**다 — 스페이스
+또는 문장부호 `. , ? !`(pytmux-960 · `autoswitch.BOUNDARY`). 서버는 `then` 을 검사하지 않으므로
+(`then_of`) 경계가 넓어져도 여기는 바뀌지 않는다.
 
 되돌리기(§10.1 · 골든 X9·X10)도 같은 명령이다 — `expect` = 교정 글 + 스페이스, `replace` = 원문,
 `then` = 스페이스, **`fallback` = 백스페이스 바이트**. 통과면 ``BS × len(expect) + 원문 + " "``
@@ -44,8 +46,11 @@
 # 게이트(`WHY` — 거절 사유 낱말, 이 순서로 본다)
 
 ``bad``     요청 모양이 틀렸다(`expect` 비었음·공백뿐·제어 문자·결합 문자·너무 김 · `replace` 같은 검사).
-``remote``  G11 — 요청 클라가 원격(페더레이션) 화면을 보는 중이다. 거절 바이트는 평소 입력처럼 상류로
-            간다(§13 Q4 결정 전까지 로컬 패널만 고친다).
+``remote``  G11 — 요청 클라가 원격(페더레이션) 화면을 보는데 **상류가 이 명령을 못 받는다**(광고에
+            `ime-fix` 가 없는 옛 판 · 링크 유실). 거절 바이트는 평소 입력처럼 상류로 간다(`refuse`).
+            상류가 알면 로컬 서버는 판정하지 않고 명령을 통째로 상류로 중계한다 — 에코 대조는
+            **상류 서버가 자기 패널로** 하고 회신은 `_req_token` 으로 요청 클라에게만 돌아온다
+            (§13 Q4 결정 · pytmux-961 · 갈래 = `serverio._handle_cmd`).
 ``popup``   팝업 패널이다(낱말 버퍼 대상이 아니다 — §6.3 G5 와 같은 결).
 ``pane``    그 id 의 패널이 활성 창에 없다. 거절 바이트는 평소 입력과 같은 자리(활성 패널)로 간다.
 ``content`` 콘텐츠 패널이다(PTY 가 없다 — G10).
@@ -394,9 +399,28 @@ async def serve(srv, client, sess, msg) -> tuple[bool, str]:
     # ⛔ 마지막 판정과 쓰기 사이에 await 가 없다 — `feed` 의 첫 await 전까지가 `_handle_input`
     # (쓰기)이다. 대조 뒤에 다른 입력이 끼어들 틈이 없다(단일 스레드 루프).
     await feed(srv, client, pane_id if req is None else req.pane, data)
+    await srv._send_to(client, reply_of(msg, ok, why))
+    return ok, why
+
+
+def reply_of(msg, ok: bool, why: str) -> dict:
+    """회신 한 프레임. 하류 서버가 중계한 요청이면(`_req_token` — 정수 `id(client)`) 그 표식을 되돌려
+    하류의 `_remote_reader` 가 요청한 클라 하나에만 넘기게 한다(pytmux-961 · `request_content` 와 같은 규칙)."""
+    pane_id = msg.get("pane") if isinstance(msg, dict) else None
     reply = {"t": REPLY, "ok": ok, "why": why, "pane": pane_id}
     rid = msg.get("id") if isinstance(msg, dict) else None
     if isinstance(rid, (int, str)) and not isinstance(rid, bool) and len(str(rid)) <= 64:
         reply["id"] = rid
-    await srv._send_to(client, reply)
-    return ok, why
+    tok = msg.get("_req_token") if isinstance(msg, dict) else None
+    if type(tok) is int:
+        reply["_req_token"] = tok
+    return reply
+
+
+async def refuse(srv, client, msg, why: str) -> None:
+    """판정 없이 거절한다 — 거절 바이트(`fallback`, 없으면 `then`)를 평소 입력처럼 보내고 회신 한 번.
+    원격 보기인데 상류가 이 명령을 못 받을 때 쓴다(G11 · `serverio._handle_cmd`). I3 — 사용자의 키는
+    여기서 정확히 한 번 간다."""
+    pane_id = msg.get("pane") if isinstance(msg, dict) else None
+    await feed(srv, client, pane_id, fallback_of(msg).encode("utf-8"))
+    await srv._send_to(client, reply_of(msg, False, why))

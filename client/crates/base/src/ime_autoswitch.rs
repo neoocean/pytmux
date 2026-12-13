@@ -609,7 +609,7 @@ fn judge_hangul(word: &str, w: &str, tail: &str, user_keep: &[&str], lex: &Lexic
 mod tracker;
 pub use tracker::{
     ACTION_FIX, Action, FEEDBACK_LABELS, FIX_THEN, FIX_WAIT_MS, Fix, KeyEvent, Mode, PENDING_MAX, Tracker,
-    classify_key, feedback_label, is_control,
+    classify_key, feedback_label, is_boundary, is_control,
 };
 
 #[cfg(test)]
