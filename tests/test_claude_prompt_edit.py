@@ -501,6 +501,17 @@ def test_861f_rearm_on_new_session_and_after_cooldown():
     assert not pe.rearm_if_due(SimpleNamespace(_psel_off=False), 1e9)
 
 
+def test_862_off_notice_says_when_it_comes_back():
+    """자가 차단 알림이 다시 켜지는 때를 말한다(pytmux-862) — 그 말의 분은 `OFF_COOLDOWN` 과 같아야 한다."""
+    from pytmuxlib import i18n
+    import pytmuxlib.claude  # noqa: F401 (문구 등록)
+    mins = int(pe.OFF_COOLDOWN // 60)
+    for key in ("ccmsg.psel_off", "ccmsg.pedit_off"):
+        ko, en = i18n._CATALOG["ko"][key], i18n._CATALOG["en"][key]
+        assert f"새 Claude 세션이면 곧바로, 아니면 {mins}분 뒤 다시 켜집니다" in ko, ko
+        assert f"new Claude session, otherwise after {mins} minutes" in en, en
+
+
 # ── ② 변이 ─────────────────────────────────────────────────────────────────
 def test_mutation_without_verify_the_golden_fails():
     """`verify` 를 «셀에 닿았으니 됐다» 로 바꾸면 결함 주입 줄이 운다 — 이 시험이 공허하지 않다는 증거."""
