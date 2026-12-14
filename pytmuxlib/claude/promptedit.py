@@ -64,14 +64,13 @@ M1(`promptsel.py` · pytmux-853)이 고른 선택(앵커 + 자식의 실커서)�
 대체(선택 중 글자 · 한글은 확정 글자만 오므로 «첫 확정 글자 = 대체 시작» )는 삭제를 먼저 하고, 그동안 그
 패널로 가는 **모든 입력**(어느 클라든 · 키 · 붙여넣기)을 서버 **입력 게이트**에 세워 두었다가 검증이 끝나면
 **온 차례 그대로** 방출한다(`serverio._handle_input` · `servercmd._cmd_paste` 의 훅). 대체를 연 글자 자체도
-게이트의 첫 줄이다. 단 ③ 초안 착지로 끝나면 방출하지 않고 그 글을 초안에 넣는다(위 ③ ★ · pytmux-949). 상한: 첫 입력이 선 지 `GATE_CAP` 초가 지나도 정상 경로(R 세우기·지우기)가 검증까지 못
-갔으면 **강제 방출**하고 «검증 못 함» 을 알린다 — 그 뒤로는 Backspace 를 더 안 보낸다(사용자의 글자를 지우게
-되므로). 복구 사다리에 들어선 뒤에는 상한을 `EDIT_DEADLINE` 으로 늘린다 — 복구 도중 방출하면 사용자의 글자가
-엉뚱한 자리에 박힌다.
+게이트의 첫 줄이다. 단 ③ 초안 착지로 끝나면 방출하지 않고 그 글을 초안에 넣는다(위 ③ ★ · pytmux-949).
+첫 입력이 선 지 `GATE_CAP` 초가 지나도 R 에 못 서면 Backspace 를 보내지 않고 입력을 방출하며 «검증 못 함» 을
+알린다. Backspace 를 보낸 뒤에는 이미 글이 바뀌었을 수 있으므로 `EDIT_DEADLINE` 까지 검증·복구하고 입력을
+방출한다. 끝내 검증하지 못하면 ③ 으로 간다(pytmux-956).
 
-⚠ 상한값: 이슈는 «예: 150ms» 를 들었지만 서버 정착 판정이 flush 틱(약 33ms) 두셋 + 자식의 그리기 지연을
-먹으므로 실 PTY(ConPTY) 왕복에서 150ms 는 정상 삭제도 자주 자른다 — 0.4초로 둔다(한 번의 대체에 한 번 끼는
-멈칫이다). 실 Claude 에서의 체감은 수동 매트릭스(pytmux-861) 몫이다.
+⚠ 상한값: R 에 서는 데에도 flush 틱(약 33ms) 두셋과 자식의 그리기 지연이 들어가므로 `GATE_CAP` 은 0.4초로
+둔다. 실 Claude 에서의 체감은 수동 매트릭스(pytmux-861) 몫이다.
 
 # 되돌리기
 
@@ -136,7 +135,7 @@ SMALL_MAX = 4          # 남은 거리를 보내는 작은 묶음 상한
 STABLE = 0.05          # 커서·글이 이만큼 그대로면 정착
 SETTLE_MAX = 0.5       # 보낸 뒤 화면이 이만큼 안 바뀌면 «반응 없음» 으로 보고 다음 판단
 EDIT_DEADLINE = 3.0    # 한 편집의 상한 — 넘으면 ③
-GATE_CAP = 0.4         # 정상 경로에서 게이트가 입력을 붙드는 상한(모듈 문서 ⚠)
+GATE_CAP = 0.4         # 첫 Backspace 전 게이트 상한(모듈 문서 ⚠)
 LOST_MAX = 1.0         # 편집 중 화면을 이만큼 못 읽으면 ③
 RETRY_MAX = 8          # R 세우기·L 되돌리기 재송신 바퀴
 FAILS_TO_DISABLE = 2   # ④
@@ -516,13 +515,12 @@ def on_screen(ed: Ed, view, now: float):
     if not ed.busy:
         return ed, []
     im = view.imap
-    recovering = ed.phase in ("chunk", "whole", "to_l") or ed.failed
     if now - ed.t0 > EDIT_DEADLINE:
         if ed.phase == "to_r" and ed.sent == 0:
             return _finish(ed, "abort", failed=True)
         return _draft(ed)
-    if ed.held_since is not None and not recovering and now - ed.held_since > GATE_CAP:
-        # 정상 경로가 상한 안에 검증까지 못 갔다 — 붙든 입력을 놓고 «검증 못 함». 그 뒤로는 안 보낸다.
+    if ed.phase == "to_r" and ed.held_since is not None and now - ed.held_since > GATE_CAP:
+        # 첫 Backspace 전까지만 방출할 수 있다. 보낸 뒤에는 검증·복구하거나 타자를 초안에 담는다.
         return Ed(), [("release",), ("notice", "unverified"),
                       ("done", ed.branch + ("unverified",), False, True)]
     if not ps._readable(view):

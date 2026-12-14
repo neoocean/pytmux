@@ -267,15 +267,31 @@ def test_replace_hangul_first_committed_char():
     assert got["text"] == "가나마", got["text"]
 
 
-def test_gate_cap_force_releases_unverified_and_stops_sending():
-    """정상 경로가 상한 안에 검증까지 못 갔다(자식이 멎었다) — 붙든 입력을 놓고 «검증 못 함»."""
+def test_gate_cap_force_releases_before_sending_backspaces():
+    """R 에 닿기 전에 상한이 지나면 붙든 입력을 놓고 Backspace 는 보내지 않는다."""
     fp = FakePrompt("hello world")
-    got = _edit(fp, ["left"] * 5, "replace", text="x", typed=b"x", hold_at=0.0, frozen_after=1)
-    assert got["done"][1:] == (False, True), got["done"]
-    assert got["done"][0][-1] == "unverified" and got["notice"] == ["unverified"]
-    assert got["released"] and got["text"] == "hello worldx"
-    # →×5 는 닿았고 Backspace 묶음은 자식이 삼켰다 — 방출 뒤로는 아무것도 더 안 보낸다(사용자 글자를 지우게 된다).
-    assert got["bytes"] == R * 5 + b"x", got["bytes"]
+    got = _edit(fp, ["left"] * 5, "replace", text="x", typed=b"x", hold_at=0.0, frozen_after=0)
+    assert got["done"] == (("bulk", "unverified"), False, True), got
+    assert got["notice"] == ["unverified"] and got["released"], got
+    assert got["text"] == "hello xworld" and got["bytes"] == b"x", got
+
+
+def test_956_replace_recovers_a_space_when_the_gate_cap_expires_during_deletion():
+    """다섯째 DEL 이 공백도 지우고 검증 틱이 400ms 를 넘는다. 공백 복구 뒤에 타자를 방출한다."""
+    fp = FakePrompt("hello world", fault=("many", 5))
+    with harness.patched(pe, STABLE=0.12):
+        got = _edit(fp, ["left"] * 5, "replace", text="t", typed=b"there", hold_at=0.0)
+    assert (got["text"], got["cur"]) == ("hello there", 11), got
+    assert got["done"] == (("bulk", "chunk"), True, False) and got["released"], got
+    assert got["bytes"] == R * 5 + BS * 5 + _paste(" ") + b"there", got
+
+
+def test_956_unresponsive_deletion_sends_held_typing_to_draft():
+    """Backspace 를 보낸 뒤 자식이 응답하지 않으면 기한에 타자를 초안으로 보낸다."""
+    fp = FakePrompt("hello world")
+    got = _edit(fp, ["left"] * 5, "replace", text="t", typed=b"there", hold_at=0.0, frozen_after=1)
+    assert got["done"][0][-1] == "draft" and got["dropped"] and not got["released"], got
+    assert got["text"] == "hello world" and got["draft"] == ["hello there"], got
 
 
 def test_undo_restores_the_before_text():

@@ -423,6 +423,7 @@ class ServerClaudeMixin:
         (종전 이름 `_reset_token_session` — 토큰 누계를 0 으로 돌리던 일은 pytmux-885 에서
         토큰 회계와 함께 걷었다.)"""
         pane._swap_peak = 0
+        pane._claude_usage = None   # pytmux-965: 옛 세션의 ctx% 를 새 세션으로 끌고 가지 않는다
         self._next_claude_session_id(pane)
 
     def _next_claude_session_id(self, pane: Pane):
@@ -1364,7 +1365,10 @@ class ServerClaudeMixin:
                 if new_cl:
                     # ctx% 는 이 패널 화면의 footer 표기에서만 읽는다(pytmux-880 · G3).
                     u = claude_usage(txt)
-                    new_use = u if u is not None else p._claude_usage
+                    # pytmux-965: 환영 배너 = 빈 컨텍스트(/clear 직후). 그 화면에 ctx 문구가
+                    # 없으면 붙든 옛 세션 값을 버린다(안 그러면 /clear 뒤에도 ctx:95% 가 남는다).
+                    new_use = u if u is not None else (
+                        None if claude_welcome(txt) else p._claude_usage)
                 else:
                     new_use = None
                 if new_cl != p._claude or new_use != p._claude_usage:

@@ -49,6 +49,41 @@ _RETIRE_GRACE = 2.0                 # 초 — 이 안에 안 죽으면 그때 SI
 _RETIRE_POLL = 0.05                 # 초 — 죽었나 되묻는 간격
 
 
+def merge_path(cur: str, extra: str, sep: str = ";") -> str:
+    """`cur` 뒤에 `extra` 의 항목 중 `cur` 에 없는 것(대소문자 무시)만 순서대로 붙인다.
+
+    pytmux-964: 서버는 «띄운 쪽의 환경» 을 상속하므로 사용자 PATH 가 빠진 환경에서 한 번
+    뜨면 모든 패널이 그 PATH 로 산다(`claude` 를 못 찾음). 있는 항목의 순서는 안 건드린다."""
+    have = [p for p in cur.split(sep) if p]
+    seen = {p.rstrip("\\/").lower() for p in have}
+    for p in extra.split(sep):
+        k = p.rstrip("\\/").lower()
+        if p and k not in seen:
+            seen.add(k)
+            have.append(p)
+    return sep.join(have)
+
+
+def registry_path() -> str:
+    """Windows 레지스트리의 현재 머신+사용자 PATH(확장함). 못 읽으면 빈 문자열."""
+    if os.name != "nt":
+        return ""
+    try:
+        import winreg
+        parts = []
+        for root, sub in ((winreg.HKEY_LOCAL_MACHINE,
+                           r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                          (winreg.HKEY_CURRENT_USER, "Environment")):
+            try:
+                with winreg.OpenKey(root, sub) as k:
+                    parts.append(os.path.expandvars(winreg.QueryValueEx(k, "Path")[0]))
+            except OSError:
+                pass
+        return ";".join(parts)
+    except Exception:
+        return ""
+
+
 def _new_pane_key() -> str:
     """패널 키(pytmux-527 §D2 — tmux 의 `TMUX_PANE` 자리). spawn 마다 무작위 16hex.
 
@@ -247,6 +282,11 @@ class ServerPtyMixin:
         env["PYTMUX"] = self.resolved_endpoint
         env.pop("LINES", None)
         env.pop("COLUMNS", None)
+        # pytmux-964: 서버가 사용자 PATH 없는 환경에서 떴어도 새 패널은 레지스트리의 현재
+        # PATH 를 보탠다(기존 항목·순서는 그대로, 빠진 것만 뒤에 붙인다).
+        reg = registry_path()
+        if reg:
+            env["PATH"] = merge_path(env.get("PATH", ""), reg)
         # 원격(ssh) 중첩 거부: 표식(LC_PYTMUX) + ssh 래퍼를 패널 셸에 주입해 ssh 로
         # 들어간 원격에서도 pytmux 중첩이 막히게 한다(docs/internal/HANDOFF.md §10). 로컬
         # 중첩은 위 $PYTMUX 가 담당한다.
