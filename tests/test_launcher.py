@@ -509,7 +509,7 @@ async def test_stdio_proxy_autostart_failure_reports_the_real_reason():
                 f.write("ModuleNotFoundError: No module named 'pyte'\n")
             err = io.StringIO()
             with harness.patched(L, wait_server_authed=lambda *a, **k: False,
-                                 spawn_server=lambda sp: None):
+                                 spawn_server=lambda sp, **_: None):
                 with harness.patched(L.ipc, probe=lambda *a, **k: False):
                     with contextlib.redirect_stderr(err):
                         assert L.run_stdio_proxy(sock) == 1
@@ -528,7 +528,7 @@ async def test_start_server_starts_without_attaching():
     from pytmuxlib import launcher as L
     spawned = []
     # ① 서버 없음 → 기동 시도 후 성공 보고.
-    with harness.patched(L, spawn_server=lambda sp: spawned.append(sp),
+    with harness.patched(L, spawn_server=lambda sp, **_: spawned.append(sp),
                          server_auth_ok=lambda *a, **k: False,
                          wait_server_authed=lambda *a, **k: True):
         with harness.patched(L.ipc, probe=lambda *a, **k: False):
@@ -537,7 +537,7 @@ async def test_start_server_starts_without_attaching():
     assert spawned == ["/tmp/x.sock"], spawned
     # ② 이미 인증 정상인 서버가 있으면 아무것도 띄우지 않는다(멱등).
     spawned.clear()
-    with harness.patched(L, spawn_server=lambda sp: spawned.append(sp),
+    with harness.patched(L, spawn_server=lambda sp, **_: spawned.append(sp),
                          server_auth_ok=lambda *a, **k: True):
         with contextlib.redirect_stdout(io.StringIO()):
             assert L.run_start_server("/tmp/x.sock") == 0
@@ -555,7 +555,7 @@ async def test_start_server_reports_failure_reason():
         with open(L.server_boot_log(sock), "w") as f:
             f.write("ModuleNotFoundError: No module named 'textual'\n")
         err = io.StringIO()
-        with harness.patched(L, spawn_server=lambda sp: None,
+        with harness.patched(L, spawn_server=lambda sp, **_: None,
                              server_auth_ok=lambda *a, **k: False,
                              wait_server_authed=lambda *a, **k: False):
             with harness.patched(L.ipc, probe=lambda *a, **k: False):
@@ -624,7 +624,7 @@ async def test_start_server_waits_on_the_spawned_pid_and_names_it_on_failure():
         for alive, needle in ((True, "아직 살아 있습니다"), (False, "인증 전에 종료됐습니다")):
             seen.clear()
             err = io.StringIO()
-            with harness.patched(L, spawn_server=lambda sp: 4242,
+            with harness.patched(L, spawn_server=lambda sp, **_: 4242,
                                  server_auth_ok=lambda *a, **k: False, wait_server_authed=wait):
                 with harness.patched(L.proc, spawned_alive=lambda pid: alive):
                     with harness.patched(L.ipc, probe=lambda *a, **k: False):
@@ -651,7 +651,7 @@ async def test_other_autostart_paths_pass_the_spawned_pid_to_the_wait():
         with tempfile.TemporaryDirectory() as d:
             sock = os.path.join(d, "s.sock")
             err = io.StringIO()
-            with harness.patched(L, spawn_server=lambda sp: 4242, wait_server=wait):
+            with harness.patched(L, spawn_server=lambda sp, **_: 4242, wait_server=wait):
                 with harness.patched(L.proc, spawned_alive=lambda pid: False):
                     with harness.patched(L.ipc, probe=lambda *a, **k: False):
                         with contextlib.redirect_stderr(err):
@@ -665,7 +665,7 @@ async def test_other_autostart_paths_pass_the_spawned_pid_to_the_wait():
             assert "pid 4242" in err.getvalue(), err.getvalue()
             seen.clear()
             err = io.StringIO()
-            with harness.patched(L, spawn_server=lambda sp: 4242, wait_server_authed=wait):
+            with harness.patched(L, spawn_server=lambda sp, **_: 4242, wait_server_authed=wait):
                 with harness.patched(L.proc, spawned_alive=lambda pid: False):
                     with harness.patched(L.ipc, probe=lambda *a, **k: False):
                         with contextlib.redirect_stderr(err):

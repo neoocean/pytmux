@@ -348,8 +348,8 @@ fn shift_enter_and_ctrl_i_are_disambiguated_only_when_the_pane_asks() {
     assert_eq!(encode_kbd(Key::Char('i'), Mods::CTRL, 1).as_deref(), Some(&b"\x1b[105;5u"[..]));
     assert_eq!(encode_kbd(Key::Tab, Mods::NONE, 1).as_deref(), Some(&b"\t"[..]));
     assert_eq!(encode_kbd(Key::ShiftEscape, Mods::NONE, 1).as_deref(), Some(&b"\x1b[27u"[..]));
-    // 모르는 비트(2·8 …)만 켠 패널은 레거시다 — 우리가 구현한 것은 비트 1 뿐이다.
-    assert_eq!(encode_kbd(Key::ShiftEnter, Mods::NONE, 0b1010).as_deref(), Some(&b"\n"[..]));
+    // Associated text without report-all has no effect.
+    assert_eq!(encode_kbd(Key::ShiftEnter, Mods::NONE, 0b10100).as_deref(), Some(&b"\n"[..]));
 }
 
 /// 제보의 칸 — Ctrl+/ 는 두 쪽 다 0x1f(종전 GUI 는 버렸다).
@@ -444,4 +444,82 @@ fn claude_edit_keys_send_the_canonical_bytes_in_every_pane_state() {
     // 예외는 (장면 × 설정) 하나당 많아야 한 칸(^H · kitty · 번역 안 걸림)이다.
     let cap = scenarios.len() * 3;
     assert!(caret_h <= cap, "레거시 ^H 예외가 {caret_h}칸(상한 {cap}) — 번역 안 걸린 kitty 칸만이어야 한다");
+}
+
+
+#[test]
+fn keyboard_extensions_match_the_tui_grid() {
+    use base::keys::{encode_input_event, KeyEvent};
+    let mut wrong = Vec::new();
+    for row in grid() {
+        if row["chrome"] == true || canon_cannot(&row).is_some() {
+            continue;
+        }
+        let (key, mods) = grid_key(&row);
+        let shift = row["shift"] == true;
+        let event = KeyEvent {
+            modifiers: Some(u8::from(shift) | (u8::from(mods.alt) << 1) | (u8::from(mods.ctrl) << 2)),
+            ..KeyEvent::default()
+        };
+        for (column, flags, mok) in [
+            ("kitty2", 2, 0), ("kitty8", 8, 0), ("kitty24", 24, 0), ("kitty31", 31, 0),
+            ("mok1", 0, 1),
+        ] {
+            let want: Vec<u8> = serde_json::from_value(row[column].clone()).unwrap();
+            let got = encode_input_event(key, mods, flags, mok, event).unwrap_or_default();
+            if got != want {
+                wrong.push(format!("{} {column}: {want:?} != {got:?}", row["chord"]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn event_types_and_modifier_keys_are_native_only() {
+    use base::keys::{encode_input_event, encode_kitty_modifier, KeyEvent, KeyEventKind};
+    let fixture: serde_json::Value = serde_json::from_str(include_str!("fixtures/key_grid.json")).unwrap();
+    let cases = fixture["event_cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 6);
+    for row in cases {
+        assert_eq!(row["tui"], "단말이 못 주는 키");
+        let (kind, want): (KeyEventKind, &[u8]) = match (row["chord"].as_str(), row["event"].as_str()) {
+            (Some("a"), Some("repeat")) => (KeyEventKind::Repeat, b"\x1b[97;1:2;97u"),
+            (Some("a"), Some("release")) => (KeyEventKind::Release, b"\x1b[97;1:3u"),
+            (Some("left_shift"), Some("press")) => (KeyEventKind::Press, b"\x1b[57441;2u"),
+            (Some("left_shift"), Some("release")) => (KeyEventKind::Release, b"\x1b[57441;1:3u"),
+            (Some("keypad_enter"), Some("press")) => (KeyEventKind::Press, b"\x1b[57414u"),
+            (Some("keypad_enter"), Some("release")) => (KeyEventKind::Release, b"\x1b[57414;1:3u"),
+            _ => panic!("{row}"),
+        };
+        let got = if row["chord"] == "left_shift" {
+            encode_kitty_modifier(57441, u8::from(kind == KeyEventKind::Press), kind, 26)
+        } else {
+            let keypad = row["chord"] == "keypad_enter";
+            let key = if keypad { Key::Enter } else { Key::Char('a') };
+            encode_input_event(key, Mods::NONE, 26, 0, KeyEvent { kind, keypad, ..KeyEvent::default() })
+        };
+        assert_eq!(got.as_deref(), Some(want), "{row}");
+    }
+}
+
+#[test]
+fn event_reporting_without_all_keys_keeps_text_and_reset_keys() {
+    use base::keys::{encode_input_event, KeyEvent, KeyEventKind};
+    let repeat = KeyEvent { kind: KeyEventKind::Repeat, ..KeyEvent::default() };
+    let release = KeyEvent { kind: KeyEventKind::Release, ..KeyEvent::default() };
+    let event = |key, flags, event| encode_input_event(key, Mods::NONE, flags, 0, event);
+    assert_eq!(event(Key::Up, 2, repeat).as_deref(), Some(&b"\x1b[1;1:2A"[..]));
+    assert_eq!(event(Key::Up, 2, release).as_deref(), Some(&b"\x1b[1;1:3A"[..]));
+    assert_eq!(event(Key::Char('a'), 2, repeat).as_deref(), Some(&b"a"[..]));
+    for key in [Key::Enter, Key::Tab, Key::Backspace] {
+        assert_eq!(event(key, 2, repeat), encode(key, Mods::NONE));
+        assert_eq!(event(key, 2, release), None);
+    }
+    let keypad = KeyEvent { keypad: true, ..KeyEvent::default() };
+    assert_eq!(event(Key::Enter, 8, keypad).as_deref(), Some(&b"\x1b[57414u"[..]));
+    assert_eq!(event(Key::Char('2'), 24, keypad).as_deref(), Some(&b"\x1b[57401;;50u"[..]));
+    assert_eq!(event(Key::Enter, 1, keypad).as_deref(), Some(&b"\r"[..]));
+    assert_eq!(event(Key::Up, 8, release), None);
+    assert_eq!(event(Key::Up, 0, release), None);
 }

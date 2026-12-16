@@ -102,6 +102,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("client", "autoswitch_key", "ime-indicator", Ported("gui/src/session_view.rs::fn autoswitch_key"), "패널 패스스루 키 → 낱말 버퍼 · 스페이스에 `ime-fix`(확정분은 `autoswitch_typed`)"),
     ("client", "autoswitch_paste", "ime-indicator", Ported("gui/src/session_view.rs::fn autoswitch_paste"), "붙여넣기는 버퍼를 비운다 — GUI 의 입력기 확정분은 붙여넣기가 아니라 `handle_typed` 로 온다"),
     ("client", "autoswitch_reset", "ime-indicator", Ported("gui/src/session_view.rs::fn autoswitch_reset"), "판 · 마우스 · 포커스 잃음 · 재접속이 버퍼를 비운다(§8.3)"),
+    ("client", "autoswitch_target_changed", "ime-indicator", Ported("gui/src/session_view.rs::fn validate_ime_mode_change"), "Cancel a pending OS input mode change when the pane or popup changes (pytmux-870)"),
     ("client", "autoswitch_reply", "ime-indicator", Ported("gui/src/session_view.rs::fn autoswitch_reply"), "`ime_fix` 회신 → 배지 피드백 · 거절이면 되돌리기 창을 닫는다"),
     // ── claude-code · claude-prompt-history · rec ─────────────────────────────
     ("client", "status", "claude-code", Ported("base/src/hooks.rs::claude-limit"), "`claude-limit` 훅(pytmux-588)"),
@@ -152,7 +153,7 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("io", "server_layout_pane", "claude-code", Ported("proto/src/message.rs::pub psel"), "layout 패널 칸 `psel`(pytmux-853 · 프롬프트 선택 하이라이트)"),
     ("io", "pane_claude_tail", "*", Ported("proto/src/message.rs::claude_tail"), "트랜스크립트 꼬리"),
     ("io", "plugin_command_action", "*", Declared("plugin_command_action"), "명령 이름 → 서버 액션(pytmux-35)"),
-    ("io", "retired_command", "*", Ported("base/src/cmdline.rs::RETIRED_COMMANDS"), "은퇴한 명령 — 친 줄에 클라가 제 손으로 정본 글(`retired_notice`)로 답하고 서버로는 안 보낸다(pytmux-880 · 934)"),
+    ("io", "retired_command", "*", Ported("base/src/cmdline.rs::RETIRED_REC_COMMANDS"), "REC 은퇴 명령 — 친 줄에 클라가 제 손으로 정본 글(`retired_notice`)로 답하고 서버로는 안 보낸다(pytmux-880 · 934)"),
     ("io", "claude_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "prompthistory_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),
     ("io", "ime_command", "*", Declared("plugin_command_action"), "서버 액션의 주인"),

@@ -15,7 +15,8 @@ unix 소켓으로 게시하고, `ssh -R <원격소켓>:<로컬소켓>` 로 역�
 
 와이어 포맷: oskbd 감시 헬퍼와 동일하게 **개행으로 끝나는 소스 ID 한 줄**
 (예 `com.apple.inputmethod.Korean.2SetKorean\n`). 클라는 `oskbd.is_korean` 으로 한/영을
-판정하므로 별도 인코딩이 필요 없다. 새 클라가 붙으면 현재 상태를 **즉시 1줄** 보낸다.
+판정하므로 별도 인코딩이 필요 없다. 새 클라가 붙으면 현재 상태를 **즉시 1줄** 보낸다. ime-control 1 협상 뒤에만
+select/result 제어 프레임이 흐른다.
 
 사용법(로컬 머신에서):
     python <pytmux>/pytmuxlib/ime/imeagent.py --sock /tmp/pytmux-ime.sock
@@ -35,16 +36,13 @@ import sys
 # 같은 디렉토리의 oskbd 를 가져온다. __main__ 으로 직접 실행되면 sys.path[0] 이 이
 # 디렉토리라 `import oskbd` 가 형제 모듈을 찾고, 패키지로 import 되면 상대 import 를 쓴다.
 try:
-    from . import oskbd
+    from . import agentwire, oskbd
 except ImportError:
+    import agentwire  # type: ignore
     import oskbd  # type: ignore
 
 
 DEFAULT_SOCK = "/tmp/pytmux-ime.sock"
-
-
-def _emit_line(sid: str | None) -> bytes:
-    return ((sid or "") + "\n").encode("utf-8", "ignore")
 
 
 def _unlink_stale(sock_path: str) -> bool:
@@ -65,6 +63,15 @@ def _unlink_stale(sock_path: str) -> bool:
         except OSError:
             return False
     return False
+
+
+def _select_mode(mode):
+    active = oskbd.composition_active()
+    if active is True:
+        return "busy"
+    if active is None:
+        return "unavailable"
+    return oskbd.select_mode(mode)
 
 
 def serve(sock_path: str, poll_interval: float = 0.05) -> int:
@@ -92,39 +99,40 @@ def serve(sock_path: str, poll_interval: float = 0.05) -> int:
     srv.listen(16)
     srv.setblocking(False)
 
-    clients: list[socket.socket] = []
+    clients: dict[socket.socket, agentwire.AgentPeer] = {}
     watch = oskbd.spawn_watcher()        # macOS: 자식 헬퍼 / 그 외: None(폴링)
     wbuf = b""
     cur = oskbd.current_source_id() or ""   # 새 프로세스 첫 질의는 fresh
 
     def _drop(c: socket.socket) -> None:
-        if c in clients:
-            clients.remove(c)
+        clients.pop(c, None)
         try:
             c.close()
         except Exception:
             pass
 
     def _broadcast(sid: str) -> None:
-        data = _emit_line(sid)
-        for c in list(clients):
+        for c, peer in list(clients.items()):
             try:
-                c.sendall(data)
-            except Exception:
+                peer.queue(sid.encode("utf-8"))
+            except ValueError:
                 _drop(c)
 
     try:
         while True:
-            rset: list = [srv] + clients
+            rset: list = [srv, *clients]
+            wset = [c for c, peer in clients.items() if peer.outgoing]
             if watch is not None and watch.poll() is None:
                 rset.append(watch.stdout)
             # macOS(이벤트 구동)는 길게, 폴링(Windows 등)은 짧게 깨어난다.
             timeout = 1.0 if watch is not None else poll_interval
             try:
-                r, _, _ = select.select(rset, [], [], timeout)
+                r, w, _ = select.select(rset, wset, [], timeout)
             except (OSError, ValueError):
                 # 닫힌 fd 가 섞였을 수 있다 — 죽은 클라 청소 후 계속.
-                clients[:] = [c for c in clients if c.fileno() >= 0]
+                for c in list(clients):
+                    if c.fileno() < 0:
+                        _drop(c)
                 continue
 
             for s in r:
@@ -132,12 +140,11 @@ def serve(sock_path: str, poll_interval: float = 0.05) -> int:
                     try:
                         conn, _ = srv.accept()
                         conn.setblocking(False)
-                        clients.append(conn)
-                        # 접속 즉시 현재 상태 1줄(실측 부재면 빈 줄 — 클라는 무시).
+                        clients[conn] = agentwire.AgentPeer()
                         if cur:
                             try:
-                                conn.sendall(_emit_line(cur))
-                            except Exception:
+                                clients[conn].queue(cur.encode("utf-8"))
+                            except ValueError:
                                 _drop(conn)
                     except Exception:
                         pass
@@ -146,14 +153,18 @@ def serve(sock_path: str, poll_interval: float = 0.05) -> int:
                     if sid and sid != cur:
                         cur = sid
                         _broadcast(cur)
-                else:
-                    # 클라 소켓이 readable = EOF(접속 종료) 또는 미사용 입력 → 정리.
+                elif s in clients:
+                    peer = clients[s]
                     try:
-                        if not s.recv(4096):
-                            _drop(s)
-                    except BlockingIOError:
-                        pass
-                    except Exception:
+                        for line in peer.recv(s):
+                            peer.receive(line, _select_mode)
+                    except (EOFError, OSError, ValueError):
+                        _drop(s)
+            for s in w:
+                if s in clients:
+                    try:
+                        clients[s].flush(s)
+                    except OSError:
                         _drop(s)
 
             # 폴링 경로(Windows 등): 타임아웃마다 현재 상태를 질의해 변경 시 방송.

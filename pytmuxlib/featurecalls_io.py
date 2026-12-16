@@ -123,10 +123,13 @@ async def server_prompt_edit(server, client, sess, op, pane_id, text, fallback, 
 def server_input_held(server, client, pane, msg) -> bool:
     """직접 편집의 **입력 게이트**(pytmux-855) — 그 패널에 편집이 도는 중이면 입력 프레임을 세우고 True
     (검증이 끝나면 온 차례 그대로 평소 길로 방출한다). 게이트가 없으면 False — 종전 그대로."""
-    if getattr(pane, "_pedit_gate", None) is None:
-        return False
-    from .claude import promptedit
-    return promptedit.server_hold_input(server, client, pane, msg)
+    if getattr(pane, "_pedit_gate", None) is not None:
+        from .claude import promptedit
+        return promptedit.server_hold_input(server, client, pane, msg)
+    if getattr(pane, "_vim_selection", None) is not None:
+        from .claude import promptvim
+        return promptvim.hold_raw(server, client, pane, msg)
+    return False
 
 
 def server_paste_held(server, client, sess, text, pane_id) -> bool:
@@ -207,11 +210,7 @@ def plugin_command_action(name, args):
 
 
 def retired_command(name):
-    """은퇴한 기능 명령이면 답할 안내의 i18n 열쇠, 아니면 None(pytmux-880).
-
-    표의 주인은 claude 의 `cmdmap.RETIRED` 다 — 정본 클라·서버·CLI 가 같은 표를 본다. 토큰 은퇴
-    (pytmux-880~885)가 세운 표이고, 출력 캡처(REC)·replay 은퇴(pytmux-930)도 같은 표에 제 안내
-    열쇠(`ccmsg.retired_rec`)로 실린다."""
+    """REC 은퇴 이름에 해당하는 안내 열쇠를 돌려준다."""
     from .claude import cmdmap
     return cmdmap.retired(name)
 

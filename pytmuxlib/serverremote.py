@@ -32,6 +32,7 @@ import time
 
 from . import content as _content
 from . import featurecalls_life, ipc, sshwrap
+from .ime.autoswitch import CAP_CHECK_LEFT, CAP_CHECK_PROMPT
 from .protocol import (PROTO_VERSION, VIEW_LACKS_FIELD, frame_msg, parse_server_caps,
                        parse_view_lacks, read_msg, write_frames, write_msg)
 
@@ -158,6 +159,12 @@ _LOCAL_AUTHORITY_STATUS_KEYS = {
     "coalesce_repaints", "nest_auto_attach", "vt_parser", "window_size",
     "auto_rename", "border_status", "monitor_activity", "monitor_bell",
     "disabled_plugins", "single_border", "win_mouse_motion", "boot_id",
+    # 아래도 로컬 사용자의 설정이다 — `set_*` 는 상류로 중계되지 않고 로컬 opts.json 에 쓰인다.
+    # 빠져 있던 동안 상류의 기본값 `ime_autoswitch: off` 가 로컬의 `on` 을 덮어, ssh 원격 탭에서는
+    # 한/영 교정이 한 번도 일어나지 않았다(pytmux-961 실기 2026-12-17).
+    "ime_show", "ime_autoswitch", "ime_autoswitch_mode",
+    "exit_empty", "exit_bang", "history_limit", "namesync_auto",
+    "shell_integration", "prompt_history_bar", "ph_max_lines",
 }
 
 # ⛔ 이 집합(`_RELAY_ACTIONS_BEFORE_CAPS`)은 **늘리지 않는다** — 서버 능력 광고(pytmux-865)가
@@ -1683,6 +1690,7 @@ class ServerRemoteMixin:
     # pytmux-930(REC 은퇴): 출력 캡처 칸 `capture`·`capture_path`·`capture_size` — 옛 상류가 캡처 중이면
     # 그 파일 경로까지 실어 보낸다. 버리지 않으면 원격 보기의 하류 클라(옛 판 GUI 는 이 칸이 있으면
     # 정보 판에 REC 탭을 세운다)에 그대로 흘러간다.
+    # 혼합 버전에서 옛 서버가 보내는 폐기된 토큰 상태를 현재 클라이언트에 전파하지 않는다.
     _RETIRED_STATUS_KEYS = frozenset({"claude_tokens", "xc_totals", "token_debug",
                                       "capture", "capture_path", "capture_size"})
     # 옛 상류의 상태줄 표식(`plugin_badges`) 중 은퇴한 기능이 낸 것 — 그 줄만 떼고 나머지는 둔다.
@@ -1704,9 +1712,9 @@ class ServerRemoteMixin:
     @staticmethod
     def relay_lacks(link: RemoteLink) -> frozenset:
         """이 링크를 보는 클라에게 «지금 이 보기에서 빠진 action» — 상류가 몰라 우리가 중계하지
-        않을 것(`upstream_knows`) ∪ 상류가 제 위로 중계하지 않을 것(캐스케이드)."""
+        않을 action·능력(`upstream_knows`) ∪ 상류가 제 위로 중계하지 않을 것(캐스케이드)."""
         caps = getattr(link, "server_caps", None)
-        own = {a for a in _REMOTE_RELAY_ACTIONS if not upstream_knows(caps, a)}
+        own = {a for a in _REMOTE_RELAY_ACTIONS | {CAP_CHECK_LEFT, CAP_CHECK_PROMPT} if not upstream_knows(caps, a)}
         return frozenset(own) | getattr(link, "upstream_view_lacks", frozenset())
 
     def _merge_upstream_status(self, link: RemoteLink, msg: dict) -> None:

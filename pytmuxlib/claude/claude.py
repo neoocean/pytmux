@@ -939,7 +939,8 @@ def claude_prompt_marks(texts) -> list:
 #   찾기는 거기서 멈춘다 — `1.` 로 시작하는 진짜 프롬프트를 잘못 빼지 않게.
 _SELECT_CURSOR_RE = re.compile(r"^❯\s+\d+\.\s")
 _SELECT_FOOTER_RE = re.compile(
-    r"\bEnter to (?:select|confirm)\b|\bEsc to (?:cancel|exit|go back)\b")
+    r"\bEnter to (?:select|confirm)\b|\bEsc to (?:cancel|exit|go back)\b", re.I)
+_SELECT_PANEL_CURSOR_RE = re.compile(r"^\s{0,8}❯\s+\d+\.\s")
 _SELECT_STOP_RE = re.compile(r"^[⏺●]\s")
 _SELECT_LOOKAHEAD = 40
 
@@ -960,6 +961,17 @@ def is_selection_cursor(text, after) -> bool:
         if _SELECT_STOP_RE.match(ln) or _SELECT_CURSOR_RE.match(ln):
             break
     return False
+
+
+def claude_select_panel(text) -> bool:
+    """화면 맨 아래에 응답을 기다리는 선택 화면(질문 · 권한 확인)이 떠 있나(pytmux-724).
+
+    이 화면에는 권한 모드 줄이 없어 `claude_state` 가 None 이다. 조작 안내가 **마지막 줄들**에
+    있을 때만 참이라, 셸로 돌아가 위에 남은 잔상은 세지 않는다."""
+    lines = (text or "").rstrip().splitlines()
+    if not any(_SELECT_FOOTER_RE.search(ln) for ln in lines[-2:]):
+        return False
+    return any(_SELECT_PANEL_CURSOR_RE.match(ln) for ln in lines[-_SELECT_LOOKAHEAD:])
 
 
 def is_prompt_mark_line(text, prev=None) -> bool:

@@ -72,3 +72,29 @@ fn windows_imm_values_read_the_same() {
         assert_eq!(windows_source_id(case.open, case.conversion), case.id, "{}/{:#x}", case.open, case.conversion);
     }
 }
+
+#[test]
+fn selects_same_source_as_python() {
+    use base::ime_source::{SourceSelection, select_source};
+
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/ime_source.json")).unwrap();
+    let cases = fixture["selection"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let candidates: Vec<_> = case["candidates"].as_array().unwrap()
+            .iter().map(|id| id.as_str().unwrap()).collect();
+        let actual = select_source(
+            case["mode"].as_str().unwrap(),
+            case["current"].as_str(),
+            case["remembered"].as_str(),
+            &candidates,
+        );
+        let (action, id) = match actual {
+            SourceSelection::Already(id) => ("already", Some(id)),
+            SourceSelection::Select(id) => ("select", Some(id)),
+            SourceSelection::Unavailable => ("unavailable", None),
+        };
+        assert_eq!((action, id), (case["action"].as_str().unwrap(), case["id"].as_str()), "{case}");
+    }
+}

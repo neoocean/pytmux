@@ -10,16 +10,18 @@ pub static EN: &[(&str, &str)] = &[
         "The quick terminal does not open new windows — open one from a regular pytmux-gui window",
     ),
     // ── 서버가 없을 때의 판(pytmux-798) ──
+    ("OS 입력 모드를 전환할 수 없습니다", "Could not switch the OS input mode"),
     ("서버에 연결되어 있지 않습니다", "Not connected to a server"),
     ("서버 시작", "Start server"),
     ("앱 종료", "Quit app"),
+    ("연결 끊김 · Enter 로 다시 열기", "Disconnected · Enter to reopen"),
     ("서버를 시작하는 중…", "Starting the server…"),
     ("서버를 시작하지 못했습니다: {why}", "Could not start the server: {why}"),
     ("서버를 시작하지 못했습니다", "Could not start the server"),
     ("서버를 시작할 수 없습니다", "Cannot start a server here"),
     (
-        "Enter 선택 · ←/→ 이동 · s 서버 시작 · q 앱 종료",
-        "Enter select · ←/→ move · s start server · q quit",
+        "Enter 선택 · ←/→ 이동 · s 서버 시작 · q 앱 종료 · Esc 취소",
+        "Enter select · ←/→ move · s start server · q quit · Esc cancel",
     ),
     // ── 빈 상태(pytmux-405) ──
     ("찾는 중…", "Searching…"),

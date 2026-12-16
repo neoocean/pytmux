@@ -141,7 +141,32 @@ pub fn failure_detail(rows: &[CheckRow]) -> String {
 /// 파이썬은 `sys.argv[0]` 이 `.py` 이거나 실행 가능한지 본다. 우리는 이진이라 판정이 더
 /// 단순하다 — `current_exe()` 가 실재하는 파일을 가리키면 된다.
 pub fn relaunch_ok() -> bool {
-    std::env::current_exe().is_ok_and(|path| path.is_file())
+    relaunch_executable().is_ok_and(|path| path.is_file())
+}
+
+/// Resolve the installed image when Windows deployment renamed the running image.
+pub fn relaunch_executable() -> std::io::Result<std::path::PathBuf> {
+    let path = std::env::current_exe()?;
+    #[cfg(windows)]
+    return Ok(deployed_executable(path));
+    #[cfg(not(windows))]
+    Ok(path)
+}
+
+#[cfg(any(windows, test))]
+fn deployed_executable(path: std::path::PathBuf) -> std::path::PathBuf {
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        && let Some((name, stamp)) = path.file_stem().and_then(|stem| stem.to_str())
+            .and_then(|stem| stem.rsplit_once(".running-"))
+        && !stamp.is_empty()
+        && stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-' || b == b'_')
+    {
+        let installed = path.with_file_name(format!("{name}.exe"));
+        if installed.is_file() {
+            return installed;
+        }
+    }
+    path
 }
 
 /// 이 클라를 **같은 인자로 다시 띄우고** 자기는 끝낸다 — 부르는 쪽이 그 뒤에 종료한다.
@@ -168,7 +193,7 @@ pub fn relaunch() -> Result<u32, String> {
 /// [`relaunch`] 와 같되 크래시 셈을 `Some(n)` 이면 **적고**, `None` 이면 지운다(크래시 자가
 /// 재기동 · 정본 `os.environ["PYTMUX_CLIENT_CRASH_N"] = str(n)` 후 `_relaunch_self`).
 pub fn relaunch_with_crash_count(crash_n: Option<u32>) -> Result<u32, String> {
-    let exe = std::env::current_exe()
+    let exe = relaunch_executable()
         .map_err(|e| crate::i18n::tf("이진 경로를 못 찾았습니다: {err}", &[("err", &e.to_string())]))?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut command = std::process::Command::new(exe);
@@ -186,6 +211,20 @@ pub fn relaunch_with_crash_count(crash_n: Option<u32>) -> Result<u32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relaunch_prefers_installed_executable_when_running_image_was_renamed() {
+        let directory = std::env::temp_dir().join(format!("pytmux-relaunch-test-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let running = directory.join("pytmux-gui.running-20261216-123456.exe");
+        let installed = directory.join("pytmux-gui.exe");
+        assert_eq!(deployed_executable(running.clone()), running);
+        std::fs::File::create(&installed).unwrap();
+        assert_eq!(deployed_executable(running), installed);
+        assert_eq!(deployed_executable(installed.clone()), installed);
+        std::fs::remove_file(installed).unwrap();
+        std::fs::remove_dir(directory).unwrap();
+    }
 
     fn all_good() -> Probe {
         Probe {

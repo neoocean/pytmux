@@ -34,11 +34,9 @@ from pytmuxlib import i18n
 from pytmuxlib.client import display_row, is_summary_row, raw_rows_at
 from pytmuxlib.serverremote import block_turn_fields
 
-from . import _SELECT_BLOCKS_HELP
+from . import _SELECT_BLOCKS_HELP, _SELECT_BLOCKS_HELP_EN
 from .segment import row_span, sticky_at
 
-_SELECT_BLOCKS_HELP_EN = ("Pick blocks (↑↓ move · Shift+↑↓ select range · y/Ctrl+C copy all · "
-                          "p copy prompt · r copy response · z fold/unfold · Z unfold all)")
 i18n.register({
     "ko": {
         "klist.e_b": _SELECT_BLOCKS_HELP,

@@ -4,11 +4,9 @@ GUI 의 그 화면 스펙들(TOKEN_LOG · MACHINES · LIMITS · WARNS · PERIOD 
 
 시나리오 `pytmux/claude_token_tracking_retirement_scenario_2026-12-09` §7.2 B5 와 이슈 댓글의 사용자
 결정(§13 Q2 · Q3 · Q4 · Q7)의 정본 쪽을 이 파일이 잰다(GUI 쪽은 Rust — `base/src/cmdline.rs` 의
-`RETIRED_COMMANDS` · 픽스처 `client_cmds.json` 의 `retired` 칸 · `session_view_tests.rs`):
+명령 줄 시험):
 
-- 걷은 이름은 정본 클라 · 서버(`plugin_cmd` **와** `plugin_open`) · CLI 에서 **같은 안내**로 답하고
-  아무 화면도 안 연다. 모델 셋(`model` · `model-config` · `claude-model`)은 «Claude Code 의 /model
-  로 바꾼다» 는 제 안내(`ccmsg.retired_model`)다(§13 Q3 — 공유 은퇴 경로의 다른 열쇠).
+- 옛 사용량·모델 명령은 미등록 이름으로 처리되며 화면을 열지 않는다.
 - 사용량·컨텍스트 배지 클릭 = OAuth 사용량 API 를 **지금** 다시 부른다(§13 Q2) — 화면은 없다.
   배포된 옛 GUI 이진은 배지 이름을 `plugin_open` 으로 보내므로 서버의 그 길도 같은 일을 한다.
 - 옛 클라가 `request_token_log` 를 보내도 서버가 안 넘어진다(표에 없는 action = 조용히 무시 ·
@@ -39,10 +37,6 @@ RETIRED_USAGE = (
 RETIRED_MODEL = ("model", "model-config", "claude-model")
 
 
-def _notice_key(name):
-    return "ccmsg.retired_model" if name in RETIRED_MODEL else "ccmsg.retired_usage"
-
-
 class _App:
     """정본 클라의 기능 디스패치가 만지는 것만 흉내 — 무엇이 «열렸나» 를 다 기록한다."""
 
@@ -60,10 +54,9 @@ class _App:
 
 
 # ---- 은퇴 이름 — 한 표 · 두 안내 ------------------------------------------------------
-async def test_the_retired_names_answer_with_a_notice_and_reach_neither_action_nor_screen():
-    """뮤테이션: `cmdmap.RETIRED` 에서 한 이름을 빼면 `retired()` 가 None 이 돼 운다."""
+async def test_the_retired_names_reach_neither_action_nor_screen():
     for name in RETIRED_USAGE + RETIRED_MODEL:
-        assert cmdmap.retired(name) == _notice_key(name), name
+        assert cmdmap.retired(name) is None, name
         assert cmdmap.to_action(name, []) is None, (name, "이름이 아직 액션으로 풀린다")
         resp = featurecalls_screens.plugin_screen(
             object(), None, {"do": "open", "name": name, "args": [], "state": {}})
@@ -72,20 +65,17 @@ async def test_the_retired_names_answer_with_a_notice_and_reach_neither_action_n
     gone = set(RETIRED_USAGE + RETIRED_MODEL)
     assert not advertised & gone, advertised & gone
     assert not {d["key"] for d in tooltable.TOOL_SETTINGS} & {"model", "claude-token-log"}
-    # 두 안내는 서로 다른 글이고 둘 다 번역돼 있다(키가 그대로 새어 나오지 않는다).
     for loc in ("ko", "en"):
-        a = i18n._CATALOG[loc]["ccmsg.retired_usage"]
-        b = i18n._CATALOG[loc]["ccmsg.retired_model"]
-        assert a and b and a != b, (loc, a, b)
-        assert "/model" in b, (loc, b)
+        assert "ccmsg.retired_usage" not in i18n._CATALOG[loc]
+        assert "ccmsg.retired_model" not in i18n._CATALOG[loc]
 
 
-async def test_the_canonical_client_answers_each_name_with_its_notice_and_opens_nothing():
+async def test_the_canonical_client_leaves_each_name_unhandled_and_opens_nothing():
     for name in RETIRED_USAGE + RETIRED_MODEL:
         for args in ([], ["hour"], ["opus"]):
             app = _App()
-            assert clientfeatures.handle_command(app, name, args) is True, (name, args)
-            assert app.msgs == [i18n.t(_notice_key(name))], (name, app.msgs)
+            assert clientfeatures.handle_command(app, name, args) is False, (name, args)
+            assert not app.msgs, (name, app.msgs)
             assert not app.sent and not app.opened, (name, app.sent, app.opened)
 
 
@@ -104,12 +94,7 @@ def _client(srv, sess):
     return client
 
 
-async def test_the_server_and_the_cli_answer_with_the_same_text_on_both_gui_paths():
-    """옛 판 GUI(pytmux-934 이전)는 이 이름들을 `plugin_cmd`(`:` 줄 · `RETIRED_COMMANDS`)로, 더 옛 판은 `:settings`
-    링크·배지로 `plugin_open` 으로 보낸다 — 두 길 다 같은 notice 로 끝난다(«화면 스펙 없음» 이 아니다).
-
-    뮤테이션: `_cmd_plugin_open` 이 `_plugin_name_as_command` 를 안 부르면 `plugin_open` 갈래가
-    `plugin_screen_none` 류 알림으로 떨어져 운다."""
+async def test_the_server_and_the_cli_reject_unregistered_names_on_both_gui_paths():
     async with running_server() as (srv, _task, _sock):
         sess = srv.ensure_default_session(80, 24)
         client = _client(srv, sess)
@@ -120,16 +105,16 @@ async def test_the_server_and_the_cli_answer_with_the_same_text_on_both_gui_path
             return True
         srv._send_to = _to
         for name in RETIRED_USAGE + RETIRED_MODEL:
-            key = _notice_key(name)
-            want = {"t": "notice", "sev": "info", "key": key, "kw": {}, "text": i18n.t(key)}
             for action in ("plugin_cmd", "plugin_open"):
                 sent.clear()
                 await srv._handle_cmd(client, {"t": "cmd", "action": action,
                                                "name": name, "args": []})
                 assert await wait_for(lambda: sent, 2.0), (name, action)
-                assert sent == [want], (name, action, sent)
-            assert CC.server_control(srv, sess, name, []) == i18n.t(key), name
-            assert srv.handle_control(name) == i18n.t(key), name
+                assert sent == [{"t": "notice", "sev": "warn",
+                                 "key": "msg.plugin_screen_missing", "kw": {"name": name},
+                                 "text": f"{name}: 이 기능은 화면 스펙을 제공하지 않습니다"}], (name, action, sent)
+            assert CC.server_control(srv, sess, name, []) is None, name
+            assert srv.handle_control(name) == f"unknown: {name}", name
 
 
 # ---- request_token_log — 옛 클라 · 옛 상류 -----------------------------------------------

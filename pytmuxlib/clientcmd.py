@@ -944,6 +944,8 @@ class _CommandMixin:
                 self.exit(message="detached")
         elif c == "kill-server":
             self.confirm_kill_server()
+        elif c == "restart-cold":
+            self.confirm_restart_cold()
         elif c in ("remote-attach", "remote_attach"):
             # §1.7 페더레이션: 원격 pytmux 서버 탭을 이 pytmux 탭바에 병합.
             # 성공하면 ⇄host:이름 탭이 나타난다(선택=진입). ssh -T 가 전송.

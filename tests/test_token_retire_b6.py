@@ -2,7 +2,7 @@
 
 시나리오 `pytmux/claude_token_tracking_retirement_scenario_2026-12-09` §7.2 B6 와 §13 사용자 결정
 (Q7 — 계정 수동 지정 없음)의 정본 쪽을 이 파일이 잰다(GUI 쪽은 Rust — `base/src/cmdline.rs` 의
-`RETIRED_COMMANDS` · 픽스처 `client_cmds.json` 의 `retired` 칸 · `category_conformance`):
+명령 줄 시험):
 
 - 모듈 `tokens`·`usagelog`·`usagedb` 가 없다. 서버는 **DB 를 열지 않고**(`sqlite3.connect` 0 회),
   `db/` 디렉터리를 만들지 않으며, 옛 자리(플러그인 디렉터리 · 코드 옆)의 DB 를 복사해 오지 않는다.
@@ -10,7 +10,7 @@
 - status 에 `claude_tokens`·`xc_totals`·`token_debug` 가 없다. 옛 상류가 그 칸을 실어 보내도 다운스트림이
   누적하지 않고(미지 키 예산도 안 쓴다), 옛 서버가 실어 보내도 새 정본 클라가 흡수하지 않는다.
 - 걷은 이름(`claude-token-account`·`token-account`·`claude-token-debug`·`token-debug`)은 정본 클라 ·
-  서버(`plugin_cmd` 와 `plugin_open`) · CLI 에서 **같은 안내**(`ccmsg.retired_usage`)로 답한다.
+  서버(`plugin_cmd` 와 `plugin_open`) · CLI 에서 미등록 이름으로 처리된다.
 - 옛 클라의 `set_token_debug`·`set_claude_account` 는 표에 없는 action 의 규약대로 조용히 무시된다.
 - 옛 opts.json 의 `token_debug` 는 읽고 버린다. 옛 재시작 상태의 `_tok_state`·`_session_tokens`·
   `_claude_account_manual` 도 읽지 않는다.
@@ -246,21 +246,18 @@ async def test_status_carries_no_token_fields_and_old_peers_are_absorbed_harmles
 
 
 # ---- 은퇴 이름 -----------------------------------------------------------------------------
-async def test_the_retired_names_answer_with_the_notice_everywhere():
-    """뮤테이션: `cmdmap.RETIRED` 에서 한 이름을 빼면 `retired()` 가 None 이 돼 운다 — 그때 정본은
-    «모르는 명령» 으로, 서버는 «화면 스펙 없음» 으로 떨어진다."""
-    key = "ccmsg.retired_usage"
+async def test_the_retired_names_are_unregistered_everywhere():
     advertised = {row[0] for row in tooltable.TOOL_COMMANDS}
     assert not advertised & set(RETIRED), advertised & set(RETIRED)
     assert not set(RETIRED) & set(tooltable.TOOL_COMMAND_OPTIONS)
     assert not set(RETIRED) & set(tooltable.TOOL_OPTION_STATE_KEYS)
     for name in RETIRED:
-        assert cmdmap.retired(name) == key, name
+        assert cmdmap.retired(name) is None, name
         assert cmdmap.to_action(name, ["나"]) is None, (name, "이름이 아직 액션으로 풀린다")
         for args in ([], ["on"], ["나"]):
             app = _App()
-            assert clientfeatures.handle_command(app, name, args) is True, (name, args)
-            assert app.msgs == [i18n.t(key)], (name, app.msgs)
+            assert clientfeatures.handle_command(app, name, args) is False, (name, args)
+            assert not app.msgs, (name, app.msgs)
             assert not app.sent and not app.opened, (name, app.sent, app.opened)
     async with running_server() as (srv, _task, _sock):
         sess = srv.ensure_default_session(80, 24)
@@ -271,16 +268,17 @@ async def test_the_retired_names_answer_with_the_notice_everywhere():
             sent.append(obj)
             return True
         srv._send_to = _to
-        want = {"t": "notice", "sev": "info", "key": key, "kw": {}, "text": i18n.t(key)}
         for name in RETIRED:
             for action in ("plugin_cmd", "plugin_open"):
                 sent.clear()
                 await srv._handle_cmd(client, {"t": "cmd", "action": action,
                                                "name": name, "args": ["on"]})
                 assert await wait_for(lambda: sent, 2.0), (name, action)
-                assert sent == [want], (name, action, sent)
-            assert CC.server_control(srv, sess, name, ["on"]) == i18n.t(key), name
-            assert srv.handle_control(name + " on") == i18n.t(key), name
+                assert sent == [{"t": "notice", "sev": "warn",
+                                 "key": "msg.plugin_screen_missing", "kw": {"name": name},
+                                 "text": f"{name}: 이 기능은 화면 스펙을 제공하지 않습니다"}], (name, action, sent)
+            assert CC.server_control(srv, sess, name, ["on"]) is None, name
+            assert srv.handle_control(name + " on") == f"unknown: {name}", name
         assert not hasattr(srv, "token_debug")
 
 

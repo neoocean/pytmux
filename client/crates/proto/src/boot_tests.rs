@@ -419,3 +419,57 @@ fn a_launcher_that_fails_to_start_is_rescued_by_the_bundled_runtime() {
     s.bundled = Some(ok_runtime);
     start_server_with(&s).expect("내장 런타임으로 살아나지 못했다");
 }
+
+
+#[test]
+fn cold_pending_expires_even_if_the_worker_never_replies() {
+    let (_send, result) = std::sync::mpsc::channel();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let mut pending = Some((result, deadline));
+    assert!(take_cold_result(&mut pending, deadline - std::time::Duration::from_millis(1)).is_none());
+    assert!(take_cold_result(&mut pending, deadline).unwrap().is_err());
+    assert!(pending.is_none());
+}
+
+#[test]
+fn cold_ready_child_fixture() {
+    if let Some(mode) = std::env::var_os("PYTMUX_TEST_COLD_CHILD") {
+        if mode == "exit" {
+            return;
+        }
+        if mode == "ready" {
+            std::fs::File::create(std::env::var_os(COLD_READY_ENV).unwrap()).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_secs(15));
+    }
+}
+
+#[test]
+fn cold_helper_requires_readiness_and_detects_early_exit_and_timeout() {
+    let deadline = || std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let ready = std::env::temp_dir().join(format!("pytmux-cold-ready-test-{}", std::process::id()));
+    let _ = std::fs::remove_file(&ready);
+    let start = |mode| {
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let fixture = format!("{module}::cold_ready_child_fixture");
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", fixture.as_str()])
+            .env("PYTMUX_TEST_COLD_CHILD", mode)
+            .env(COLD_READY_ENV, &ready)
+            .stdout(std::process::Stdio::null())
+            .spawn().unwrap()
+    };
+
+    let mut child = start("exit");
+    assert!(wait_for_cold_child(&mut child, deadline(), Some(&ready)).is_err());
+    let mut child = start("timeout");
+    let timeout = wait_for_cold_child(&mut child, std::time::Instant::now(), Some(&ready));
+    assert_eq!(timeout.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+    assert!(child.try_wait().unwrap().is_some());
+    let mut child = start("ready");
+    let result = wait_for_cold_child(&mut child, deadline(), Some(&ready));
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_file(&ready);
+    assert!(result.unwrap().is_none());
+}

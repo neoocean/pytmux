@@ -295,6 +295,9 @@ fn app_callbacks() -> platform::AppCallbacks {
         on_new_window_requested: Some(Box::new(multi_window::open_new)),
         // 퀵 창의 자동 숨김(pytmux-790) — 퀵 모드가 아니면 아무 일도 안 한다.
         on_active_window_changed: Some(Box::new(quick_window::active_window_changed)),
+        // 창 자리 기억은 OS 창이 생긴 뒤라야 핸들을 얻는다(pytmux-690).
+        on_window_resized: Some(Box::new(window_place::adopt_pending)),
+        on_window_moved: Some(Box::new(window_place::adopt_pending)),
         // OS 라이트/다크가 바뀌면 `theme auto` 의 캔버스가 따라간다(pytmux-786 2조각).
         on_os_appearance_changed: Some(Box::new(os_appearance_changed)),
         // 보안 키보드 입력(pytmux-794 S1)은 앞에 있을 때만 쥔다 — 뒤에서 쥐면 다른 앱의
@@ -367,6 +370,21 @@ pub(crate) fn wake_for(link: &proto::ServerLink) -> async_channel::Receiver<()> 
     wake_rx
 }
 
+thread_local! {
+    pub(crate) static COLD_RESTART_WINDOW: std::cell::Cell<Option<warpui::WindowId>> =
+        const { std::cell::Cell::new(None) };
+    static COLD_READY: std::cell::RefCell<Option<std::path::PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn cold_result_window(
+    requester: Option<warpui::WindowId>,
+    current: warpui::WindowId,
+    mut windows: impl Iterator<Item = warpui::WindowId>,
+) -> bool {
+    requester == Some(current) || requester.is_none_or(|id| !windows.any(|w| w == id))
+}
+
 /// 서버 메시지를 주기적으로 퍼올린다. GUI 에는 TUI 의 `run_until` 에 해당하는 자리가
 /// 없어, 대신 주기 작업이 뷰로 돌아온다. 본 창과 퀵 창(pytmux-790)이 **같은 한 벌**을 쓴다.
 pub(crate) fn start_pump(
@@ -380,7 +398,30 @@ pub(crate) fn start_pump(
                 wait_for_pump(&wake_rx, PUMP, WAKE_SETTLE).await;
                 let go = spawner
                     .spawn(|view: &mut session_view::SessionView, ctx| {
-                        if view.pump(ctx) {
+                        let dirty = view.pump(ctx);
+                        let id = ctx.window_id();
+                        if view.cold_window_ready() && ctx.windows().platform_window(id).is_some() {
+                            COLD_READY.with(|ready| {
+                                if let Some(path) = ready.borrow_mut().take()
+                                    && let Err(error) = std::fs::OpenOptions::new()
+                                        .write(true).create_new(true).open(path)
+                                {
+                                    log::error!("{error}");
+                                }
+                            });
+                            quick_window::finish_cold_hotkey(ctx);
+                        }
+                        if cold_result_window(COLD_RESTART_WINDOW.get(), id, ctx.window_ids()) {
+                            let result = proto::boot::poll_restart_cold();
+                            if result.is_some() {
+                                COLD_RESTART_WINDOW.set(None);
+                            }
+                            finish_restart_cold(result, || quit_now(), |error| {
+                                view.note_restart_cold_error(error);
+                                ctx.notify();
+                            });
+                        }
+                        if dirty {
                             ctx.notify();
                         }
                         // 끊겨도 **멈추지 않는다**(pytmux-585). 종전에는
@@ -502,6 +543,18 @@ fn save_frame(mut frame: warpui_core::platform::CapturedFrame, path: &str) {
     }
 }
 
+fn finish_restart_cold(
+    result: Option<Result<(), String>>,
+    quit: impl FnOnce(),
+    report: impl FnOnce(&str),
+) {
+    match result {
+        Some(Ok(())) => quit(),
+        Some(Err(error)) => report(&error),
+        None => {}
+    }
+}
+
 fn parse_args(argv: impl IntoIterator<Item = String>) -> Args {
     let mut socket = None;
     let mut demo = false;
@@ -546,7 +599,31 @@ fn parse_args(argv: impl IntoIterator<Item = String>) -> Args {
 static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/runtime.bin"));
 
 fn main() -> Result<()> {
-    // ★ **첫 줄이다.** 터미널에서 띄웠으면 부모 콘솔에 붙어, 아래의 사용법·오류·기동
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new(proto::boot::RESTART_COLD_HELPER_ARG)) {
+        proto::bundle::register(RUNTIME);
+        let socket = args
+            .next()
+            .and_then(|arg| arg.into_string().ok())
+            .unwrap_or_default();
+        init_locale(Some(&socket));
+        return proto::boot::run_restart_cold_helper(&socket, args).map_err(|error| {
+            println!("{error}");
+            anyhow::anyhow!("{error}")
+        });
+    }
+
+    let cold_first = std::env::var_os("PYTMUX_COLD_REATTACH_ONLY").is_some();
+    if cold_first {
+        COLD_READY.set(std::env::var_os(proto::boot::COLD_READY_ENV).map(Into::into));
+    }
+    // SAFETY: startup is still single-threaded. Later connections use the normal startup path.
+    unsafe {
+        std::env::remove_var("PYTMUX_COLD_REATTACH_ONLY");
+        std::env::remove_var(proto::boot::COLD_READY_ENV);
+    }
+
+    // ★ 터미널에서 띄웠으면 부모 콘솔에 붙어, 아래의 사용법·오류·기동
     //   실패 사유가 종전처럼 보이게 한다. 러스트 std 가 표준 핸들을 첫 출력 때 캐시하므로
     //   한 줄이라도 먼저 내면 늦는다(`console` 모듈 문서).
     let has_console = console::attach_parent();
@@ -618,11 +695,12 @@ fn main() -> Result<()> {
         Plan::Bad(reason) => die(format!("pytmux-gui: {reason}\n\n{USAGE}"), 2),
         Plan::Demo => None,
         // 퀵 터미널 상주는 창·접속의 차례가 달라 따로 간다(창은 첫 핫키에서 선다).
-        Plan::Quick(spec) => return quick_window::run(spec, has_console),
+        Plan::Quick(spec) => return quick_window::run(spec, has_console, cold_first),
         // 지목받은 곳에 서버가 없으면 **그 자리에** 띄우고 붙는다(정본 `main` 의 `need_spawn`
         // · pytmux-586 G2). 다른 서버·데모로는 여전히 안 간다.
         // ★ 여기서는 **연결만** 한다 — hello 는 창이 서고 첫 레이아웃이 격자를 잰 뒤 그 크기로
         //   나간다(pytmux-639 G6 · 종전에는 80×24 를 싣고 첫 Resize 가 바로잡았다).
+        Plan::AttachTo(spec) if cold_first => Some(proto::ServerLink::connect_to(&spec)?),
         Plan::AttachTo(spec) => match proto::boot::connect_or_start_at(&spec) {
             Ok(link) => Some(link),
             Err(e) => die(format!("pytmux-gui: {spec} 에 붙지 못했습니다: {e}"), 1),
@@ -654,7 +732,11 @@ fn main() -> Result<()> {
     #[cfg(target_os = "macos")]
     {
         use warpui::platform::mac::AppExt;
-        app_builder.set_menu_bar_builder(|_| app_menu::menu_bar(|_| quit_now()));
+        app_builder.set_menu_bar_builder(|_| app_menu::menu_bar(|_| {
+            if !proto::boot::restart_cold_pending() {
+                quit_now();
+            }
+        }));
         // Dock 아이콘 메뉴 «새 창»(pytmux-917) — 창이 떠 있어도 Dock 으로 새 창을 연다.
         app_builder.set_dock_menu_builder(|_| app_menu::dock_menu(multi_window::open_new));
     }
@@ -959,7 +1041,7 @@ mod tests {
         let production = source.split("#[cfg(test)]").next().expect("본문은 늘 한 토막 있다");
         assert!(
             production.contains(
-                "#[cfg(target_os = \"macos\")]\n    {\n        use warpui::platform::mac::AppExt;\n        app_builder.set_menu_bar_builder(|_| app_menu::menu_bar(|_| quit_now()));"
+                "#[cfg(target_os = \"macos\")]\n    {\n        use warpui::platform::mac::AppExt;\n        app_builder.set_menu_bar_builder(|_| app_menu::menu_bar(|_| {"
             ),
             "맥 메인 메뉴 배선이 빠졌다 — Cmd+Q 가 다시 죽는다"
         );
@@ -1044,6 +1126,8 @@ mod tests {
         // 두 창 갈래(링크 · 데모)가 모두 등록부를 지난다 — 순번 없이 자리 기억으로 곧장 가면
         // 두 번째 창이 첫 창의 자리 파일을 덮는다.
         assert_eq!(production.matches("multi_window::adopt(ctx, window_id);").count(), 2);
+        // 등록은 OS 창보다 먼저 온다 — 이 줄이 빠지면 자리를 조용히 안 적는다(pytmux-690).
+        assert!(production.contains("on_window_resized: Some(Box::new(window_place::adopt_pending))"));
         assert!(!production.contains("window_place::adopt("), "창 등록을 건너뛰는 길이 돌아왔다");
     }
 
@@ -1067,6 +1151,47 @@ mod tests {
             !production.contains("AppBuilder::new(platform::AppCallbacks::default()"),
             "기본 콜백 한 벌을 그대로 넘기는 줄이 돌아왔다"
         );
+    }
+
+    #[test]
+    fn cold_result_returns_to_requester_or_surviving_window() {
+        let requester = warpui::WindowId::from_usize(1);
+        let other = warpui::WindowId::from_usize(2);
+        assert!(cold_result_window(Some(requester), requester, [other, requester].into_iter()));
+        assert!(!cold_result_window(Some(requester), other, [other, requester].into_iter()));
+        assert!(cold_result_window(Some(requester), other, [other].into_iter()));
+    }
+
+    #[test]
+    fn cold_reattach_only_is_consumed_before_window_startup() {
+        let gui = include_str!("main.rs").split("#[cfg(test)]").next().unwrap();
+        let boot = include_str!("../../proto/src/boot.rs")
+            .split("pub fn connect_or_start_at").nth(1).unwrap();
+        assert!(gui.find("std::env::remove_var(\"PYTMUX_COLD_REATTACH_ONLY\")").unwrap()
+            < gui.find("AppBuilder::new(app_callbacks()").unwrap());
+        assert!(gui.contains("Plan::AttachTo(spec) if cold_first => Some(proto::ServerLink::connect_to(&spec)?)"));
+        assert!(!boot.contains("PYTMUX_COLD_REATTACH_ONLY"));
+    }
+
+    #[test]
+    fn cold_restart_waits_for_successor_before_quitting() {
+        use std::cell::Cell;
+
+        let quit = Cell::new(false);
+        finish_restart_cold(None, || quit.set(true), |_| panic!("unexpected error"));
+        assert!(!quit.get());
+
+        let error = Cell::new(String::new());
+        finish_restart_cold(
+            Some(Err("successor failed".into())),
+            || quit.set(true),
+            |message| error.set(message.to_owned()),
+        );
+        assert!(!quit.get());
+        assert_eq!(error.into_inner(), "successor failed");
+
+        finish_restart_cold(Some(Ok(())), || quit.set(true), |_| panic!("unexpected error"));
+        assert!(quit.get());
     }
 
     #[test]

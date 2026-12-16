@@ -68,6 +68,46 @@ pub fn badge_word(source_id: Option<&str>) -> Option<&'static str> {
     source_id.map(|s| if is_korean(Some(s)) { "한" } else { "EN" })
 }
 
+/// Explicit source modes suitable for selection. Badge classification has a wider fallback.
+pub fn source_mode(id: Option<&str>) -> Option<&'static str> {
+    if is_korean(id) {
+        return Some("ko");
+    }
+    match id? {
+        "com.apple.keylayout.ABC" | "com.apple.keylayout.US" | "windows.ime.latin"
+        | "org.youknowone.inputmethod.Gureum.qwerty" | "fcitx5:keyboard-us"
+        | "ibus:xkb:us::eng" => Some("en"),
+        _ => None,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SourceSelection<'a> {
+    Already(&'a str),
+    Select(&'a str),
+    Unavailable,
+}
+
+/// Prefer the last observed source, if it is still selectable.
+pub fn select_source<'a>(
+    mode: &str,
+    current: Option<&'a str>,
+    remembered: Option<&'a str>,
+    candidates: &[&'a str],
+) -> SourceSelection<'a> {
+    if !matches!(mode, "ko" | "en") {
+        return SourceSelection::Unavailable;
+    }
+    if let Some(id) = current.filter(|id| source_mode(Some(id)) == Some(mode)) {
+        return SourceSelection::Already(id);
+    }
+    let matches = |id| source_mode(Some(id)) == Some(mode);
+    remembered
+        .filter(|id| candidates.contains(id) && matches(id))
+        .or_else(|| candidates.iter().copied().find(|id| matches(id)))
+        .map_or(SourceSelection::Unavailable, SourceSelection::Select)
+}
+
 #[cfg(test)]
 #[path = "ime_source_tests.rs"]
 mod tests;

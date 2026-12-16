@@ -63,10 +63,8 @@ const LINE_TWINS: &[&str] = &[
     "klist.p_d",
     // pytmux-857 — 정확 채널 쓰기가 `changed` 로 멈췄을 때(정본 `_exact_written`).
     "compose.exact_changed",
-    // pytmux-934 — 은퇴한 명령의 안내(정본 `cmdmap.RETIRED` · 클라가 제 손으로 낸다 —
+    // pytmux-934 — 은퇴한 명령의 안내(정본 `cmdmap.RETIRED_REC_COMMANDS` · 클라가 제 손으로 낸다 —
     // `base::cmdline::retired_notice`).
-    "ccmsg.retired_usage",
-    "ccmsg.retired_model",
     "ccmsg.retired_rec",
 ];
 
@@ -320,4 +318,23 @@ fn every_prompt_question_has_an_english_face() {
         }
     }
     assert!(wrong.is_empty(), "영어 판에서 한국어로 뜨는 물음:\n  {}", wrong.join("\n  "));
+}
+
+// ── 4. 서버 제공 도구의 영어 설명(pytmux-971) ─────────────────────────────────
+
+#[test]
+fn every_server_tool_has_the_canon_english_description() {
+    let fx = fixture();
+    let cats: Value = serde_json::from_str(include_str!("fixtures/categories.json")).unwrap();
+    let tools = cats["plugin_commands"].as_array().unwrap();
+    assert!(tools.len() > 20, "도구가 너무 적다 — 픽스처를 볼 것");
+    for tool in tools {
+        let (name, desc) = (tool["name"].as_str().unwrap(), tool["desc"].as_str().unwrap());
+        let en = i18n::with_locale("en", || i18n::tool_desc(name, desc).to_owned());
+        assert_eq!(en, canon(&fx, "en", &format!("cmd.{name}")), "{name}");
+        assert!(!has_hangul(&en), "{name}: {en}");
+        assert_eq!(i18n::with_locale("ko", || i18n::tool_desc(name, desc).to_owned()), desc);
+    }
+    let unknown = i18n::with_locale("en", || i18n::tool_desc("새-도구", "서버 설명").to_owned());
+    assert_eq!(unknown, "서버 설명");
 }

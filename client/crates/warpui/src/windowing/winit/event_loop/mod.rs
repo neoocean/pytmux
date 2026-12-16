@@ -40,7 +40,8 @@ use crate::platform::app::{
     AppCallbackDispatcher, ApproveTerminateResult, TerminationRequestSource,
 };
 use crate::platform::{self, NotificationInfo, OperatingSystem, TerminationMode, WindowContext};
-use crate::rendering::wgpu::renderer;
+use crate::rendering::wgpu::surface_recovery::RenderBackoff;
+use crate::rendering::wgpu::{render_warning, renderer};
 use crate::windowing::winit::app::RequestPermissionsCallback;
 use crate::windowing::winit::window::MIN_WINDOW_SIZE;
 use crate::{AppContext, WindowId};
@@ -133,8 +134,11 @@ struct WindowState {
     /// The UI framework's identifier for the window in question (not to be
     /// confused with winit's identifer for the window).
     window_id: crate::WindowId,
+    render_backoff: RenderBackoff,
+    recreate_renderer: bool,
     /// The last known modifier key (ctr/alt/etc) state.
     modifiers: keyboard::ModifiersState,
+    terminal_modifier_sides: u8,
     /// Whether the left Alt key is currently pressed. `ModifiersState` does not distinguish
     /// between left and right Alt, so we track per-side state by watching `KeyboardInput`
     /// events for `KeyCode::AltLeft`/`KeyCode::AltRight`. Used by the extra-meta-keys setting
@@ -175,7 +179,10 @@ impl WindowState {
     fn new(window_id: crate::WindowId) -> Self {
         Self {
             window_id,
+            render_backoff: RenderBackoff::default(),
+            recreate_renderer: false,
             modifiers: Default::default(),
+            terminal_modifier_sides: 0,
             left_alt_pressed: false,
             right_alt_pressed: false,
             current_mouse_button_pressed: None,
@@ -564,6 +571,16 @@ impl EventLoop {
         window_target.set_control_flow(ControlFlow::Wait);
 
         match evt {
+            Event::UserEvent(CustomEvent::RenderRetry { window_id, deadline }) => {
+                if let Some(state) = self.state.windows.get(&window_id)
+                    && state.render_backoff.retry_at == Some(deadline)
+                    && let Some(window) = self
+                        .ui_app
+                        .read(|ctx| ctx.windows().platform_window(state.window_id))
+                {
+                    downcast_window(window.as_ref()).request_retry_redraw();
+                }
+            }
             Event::NewEvents(StartCause::Init) => {
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 {
@@ -988,24 +1005,37 @@ impl EventLoop {
         window_id: winit::window::WindowId,
         window_target: &ActiveEventLoop,
     ) {
-        let Some(window_id) = self
-            .state
-            .windows
-            .get(&window_id)
-            .map(|state| state.window_id)
-        else {
+        let Some(state) = self.state.windows.get_mut(&window_id) else {
             log::warn!("Redraw requested for a window for which we have no state");
             return;
         };
+        if !state.render_backoff.ready(Instant::now()) {
+            return;
+        }
+        state.render_backoff.retry_at = None;
         let Some(window) = self
             .ui_app
-            .read(|ctx| ctx.windows().platform_window(window_id))
+            .read(|ctx| ctx.windows().platform_window(state.window_id))
         else {
             log::warn!("Unable to retrieve platform window from app");
             return;
         };
 
         let window = downcast_window(window.as_ref());
+        let Some(surface_size) = window.drawable_size() else {
+            return;
+        };
+
+        if state.recreate_renderer {
+            render_warning(format_args!("Recreating the renderer after a render failure"));
+            window.drop_renderer(Box::new(window_target.owned_display_handle()));
+            if !window.recreate_renderer(self.downrank_non_nvidia_vulkan_adapters) {
+                let deadline = state.render_backoff.defer(Instant::now());
+                self.schedule_render_retry(window_id, deadline);
+                return;
+            }
+            state.recreate_renderer = false;
+        }
 
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if crate::windowing::winit::linux::take_encountered_bad_match_from_dri3_fence_from_fd() {
@@ -1029,7 +1059,7 @@ impl EventLoop {
         let render_result = (|| {
             // Before building the scene, make sure the window size is up-to-date, to ensure
             // that the scene is built at a size that matches the size we're about to render at.
-            window.update_size_if_needed()?;
+            window.update_size_if_needed(surface_size)?;
 
             let new_scene = if !window.has_scene() {
                 Some(self.callbacks.for_window(window).build_scene(window))
@@ -1037,32 +1067,54 @@ impl EventLoop {
                 None
             };
 
-            self.callbacks
-                .with_mutable_app_context(|ctx| window.render(new_scene, ctx.font_cache()))
+            self.callbacks.with_mutable_app_context(|ctx| {
+                window.render(new_scene, surface_size, ctx.font_cache())
+            })
         })();
 
         match render_result {
-            Ok(_) => self.callbacks.for_window(window).frame_drawn(),
+            Ok(_) => {
+                state.render_backoff = RenderBackoff::default();
+                self.callbacks.for_window(window).frame_drawn();
+            }
             Err(err) => {
-                log::warn!("Failed to render frame: {err:#}");
-                self.callbacks.for_window(window).frame_failed_to_draw();
-
-                match err {
-                    // If we failed to configure the surface, or...
-                    renderer::Error::SurfaceConfigureError { .. }
-                    // If the device was lost, or...
-                    | renderer::Error::SurfaceError(renderer::GetSurfaceTextureError::Lost)
+                render_warning(format_args!("Failed to render frame: {err:#}"));
+                if matches!(
+                    err,
+                    renderer::Error::SurfaceConfigureError(_)
                     | renderer::Error::DeviceLost
-                    // If we ran into any other wgpu error -
-                    | renderer::Error::Unknown(_)=> {
-                        log::warn!("Recreating the renderer in an attempt to recover...");
-                        window.drop_renderer(Box::new(window_target.owned_display_handle()));
-                        window.recreate_renderer(self.downrank_non_nvidia_vulkan_adapters);
-                    }
-                    _ => {}
+                    | renderer::Error::Unknown(_)
+                ) {
+                    state.recreate_renderer = true;
                 }
+                if state.recreate_renderer || matches!(
+                    err,
+                    renderer::Error::SurfaceError(
+                        renderer::GetSurfaceTextureError::Lost
+                        | renderer::GetSurfaceTextureError::Outdated
+                        | renderer::GetSurfaceTextureError::Timeout
+                        | renderer::GetSurfaceTextureError::Occluded,
+                    )
+                ) {
+                    let deadline = state.render_backoff.defer(Instant::now());
+                    self.schedule_render_retry(window_id, deadline);
+                }
+                self.callbacks.for_window(window).frame_failed_to_draw();
             }
         }
+    }
+
+    fn schedule_render_retry(&self, window_id: WinitWindowId, deadline: Instant) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let proxy = self.proxy.clone();
+        self.ui_app.read(|ctx| {
+            ctx.foreground_executor()
+                .spawn(async move {
+                    Timer::after(remaining).await;
+                    let _ = proxy.send_event(CustomEvent::RenderRetry { window_id, deadline });
+                })
+                .detach();
+        });
     }
 
     /// Handles a [`winit::event::WindowEvent`].
@@ -1097,12 +1149,14 @@ impl EventLoop {
             }
             ConvertedEvent::Resize => {
                 let window = downcast_window(window.as_ref());
-                window.handle_resize();
                 self.callbacks.for_window(window).window_resized(window);
                 self.callbacks.window_resized();
             }
-            ConvertedEvent::ModifierKeyChanged { key_code, state } => {
+            ConvertedEvent::ModifierKeyChanged { key_code, state, lifecycle } => {
                 let mut window_callbacks = self.callbacks.for_window(window.as_ref());
+                if let Some(event) = lifecycle {
+                    window_callbacks.dispatch_event(crate::Event::KeyboardLifecycle(event));
+                }
                 window_callbacks.dispatch_event(crate::event::Event::ModifierKeyChanged {
                     key_code,
                     state: match state {
@@ -1186,6 +1240,7 @@ impl EventLoop {
                 // in case a key-release event was dropped (e.g. released while the window was
                 // unfocused).
                 if !state.alt_key() {
+                    window_state.terminal_modifier_sides &= !0b0010_0010;
                     window_state.left_alt_pressed = false;
                     window_state.right_alt_pressed = false;
                 }
@@ -1294,12 +1349,32 @@ impl EventLoop {
                 // the appropriate Warp-side event (ModifierKeyChanged).
                 if let (None, keyboard::PhysicalKey::Code(keycode)) =
                     (&event.text, &event.physical_key)
-                    && let Ok(mapped_keycode) = try_from_winit_keycode(keycode)
                 {
-                    return Some(ConvertedEvent::ModifierKeyChanged {
-                        key_code: mapped_keycode,
-                        state: event.state,
-                    });
+                    let lifecycle = if is_synthetic {
+                        None
+                    } else {
+                        terminal_modifier_event(window_state, *keycode, event.state, event.repeat)
+                    };
+                    if let Ok(mapped_keycode) = try_from_winit_keycode(keycode) {
+                        return Some(ConvertedEvent::ModifierKeyChanged {
+                            key_code: mapped_keycode,
+                            state: event.state,
+                            lifecycle,
+                        });
+                    }
+                    if let Some(event) = lifecycle {
+                        return Some(ConvertedEvent::Event(crate::Event::KeyboardLifecycle(event)));
+                    }
+                }
+
+                if event.state == ElementState::Released {
+                    let keyboard::PhysicalKey::Code(key) = event.physical_key else { return None };
+                    return (!is_synthetic).then_some(ConvertedEvent::Event(crate::Event::KeyboardLifecycle(
+                        crate::event::KeyboardLifecycle::Released {
+                            physical: key as u32,
+                            modifiers: terminal_modifier_bits(window_state.modifiers),
+                        },
+                    )));
                 }
 
                 let event_text = event.text.as_ref().map(|text| text.to_string());
@@ -1340,6 +1415,7 @@ impl EventLoop {
                 // event dropped while another window had focus can't leave us believing a
                 // side is still held.
                 if !is_focused {
+                    window_state.terminal_modifier_sides = 0;
                     window_state.left_alt_pressed = false;
                     window_state.right_alt_pressed = false;
                     // 같은 이유로 눌린 마우스 버튼도 내린다(pytmux-676) — 다른 창에서 뗀
@@ -1360,7 +1436,9 @@ impl EventLoop {
                 } else {
                     self.state.pending_active_window_change = Some(ActiveWindowChange::FocusOut);
                 }
-                None
+                (!is_focused).then_some(ConvertedEvent::Event(crate::Event::KeyboardLifecycle(
+                    crate::event::KeyboardLifecycle::FocusLost,
+                )))
             }
             WindowEvent::DroppedFile(path_buf) => {
                 let Some(path) = path_buf.as_os_str().to_str() else {
@@ -2164,6 +2242,7 @@ enum ConvertedEvent {
     ModifierKeyChanged {
         key_code: crate::platform::keyboard::KeyCode,
         state: ElementState,
+        lifecycle: Option<crate::event::KeyboardLifecycle>,
     },
     /// Move the window for touch-based window dragging.
     MoveWindowBy {
@@ -2172,6 +2251,56 @@ enum ConvertedEvent {
         /// Touch position when drag started (window-relative).
         start_touch: PhysicalPosition<f64>,
     },
+}
+
+
+fn terminal_modifier_bits(modifiers: keyboard::ModifiersState) -> u8 {
+    u8::from(modifiers.shift_key()) | (u8::from(modifiers.alt_key()) << 1)
+        | (u8::from(modifiers.control_key()) << 2) | (u8::from(modifiers.super_key()) << 3)
+}
+
+fn terminal_modifier_event(
+    window: &mut WindowState,
+    key: KeyCode,
+    state: ElementState,
+    repeat: bool,
+) -> Option<crate::event::KeyboardLifecycle> {
+    use crate::event::KeyboardLifecycle;
+    let (code, side) = match key {
+        KeyCode::ShiftLeft => (57441, Some(0)),
+        KeyCode::ShiftRight => (57447, Some(4)),
+        KeyCode::AltLeft => (57443, Some(1)),
+        KeyCode::AltRight => (57449, Some(5)),
+        KeyCode::ControlLeft => (57442, Some(2)),
+        KeyCode::ControlRight => (57448, Some(6)),
+        KeyCode::SuperLeft => (57444, Some(3)),
+        KeyCode::SuperRight => (57450, Some(7)),
+        KeyCode::CapsLock => (57358, None),
+        KeyCode::ScrollLock => (57359, None),
+        KeyCode::NumLock => (57360, None),
+        _ => return None,
+    };
+    let physical = key as u32;
+    let pressed = state == ElementState::Pressed;
+    let mut modifiers = terminal_modifier_bits(window.modifiers);
+    if let Some(side) = side {
+        if pressed {
+            window.terminal_modifier_sides |= 1 << side;
+        } else {
+            window.terminal_modifier_sides &= !(1 << side);
+        }
+        let bit = side % 4;
+        let pair = (1 << bit) | (1 << (bit + 4));
+        modifiers &= !(1 << bit);
+        if window.terminal_modifier_sides & pair != 0 {
+            modifiers |= 1 << bit;
+        }
+    }
+    Some(if pressed {
+        KeyboardLifecycle::ModifierPressed { physical, code, modifiers, repeat }
+    } else {
+        KeyboardLifecycle::Released { physical, modifiers }
+    })
 }
 
 /// Convert the platform-independent trait object Window into a concrete, platform-specific Window.

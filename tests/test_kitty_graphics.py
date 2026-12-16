@@ -22,7 +22,7 @@ import zlib
 
 import harness  # noqa: F401 (경로 설정)
 from harness import patched
-from pytmuxlib import kittygfx, model
+from pytmuxlib import kittygfx, model, pngdecode
 from pytmuxlib.model import Pane
 from pytmuxlib.kittygfx import ByteBudget, Ctx, ImageEngine, Move
 
@@ -278,6 +278,106 @@ def test_bad_inputs_are_refused_with_codes():
     assert r.eng.images() == {}
 
 
+def test_indexed_pixels_use_terminal_palette_and_keep_alpha():
+    r = Rig(display=True)
+    indices = bytes((1, 21, 232, 247, 248, 249, 250, 251, 252, 253, 254, 255))
+    r.send("a=t,f=8,i=1,s=12,v=1;" + b64(indices))
+    r.send("a=T,f=16,i=2,s=3,v=1,C=1;" + b64(bytes((254, 0, 1, 0x80, 248, 0xff))))
+
+    rgb, rgba = r.eng.images()[1], r.eng.images()[2]
+    assert (rgb.fmt, rgb.data) == (24, bytes.fromhex(
+        "cd0000 0000ff 080808 9e9e9e 000000 dddddd fffacd 000000 cccccc 111111 0087bd dddddd"))
+    assert (rgba.fmt, rgba.data) == (32, bytes.fromhex("0087bd00 cd000080 000000ff"))
+    wire = r.eng.wire_placements(False, 0, 0, 0, 24)
+    assert len(wire) == 1 and wire[0]["hash"] == rgba.hash
+    assert r.eng.image_by_hash(rgba.hash).data == rgba.data
+    assert r.codes() == ["OK", "OK"]
+
+
+def test_indexed_query_checks_length_without_storing_or_replacing():
+    r = Rig(display=True)
+    r.send("a=t,f=24,i=1,s=1,v=1;AAAA")
+    original = r.eng.images()[1]
+    for fmt, pixel in ((8, b"\xf9"), (16, b"\xf9\xff")):
+        query = f"a=q,f={fmt},i=1,s=1,v=1;"
+        r.send(query + b64(pixel))
+        r.send(query + b64(pixel[:-1]))
+        r.send(query + b64(pixel + b"\0"))
+        assert r.codes()[-3:] == ["OK", "ENODATA", "EINVAL"]
+    assert r.eng.images()[1] is original and r.eng.used == 3
+
+
+def test_indexed_alpha_chunk_can_split_a_pixel():
+    r = Rig(display=True)
+    payload = b64(bytes((1, 127, 21, 64)))
+    r.send("a=T,f=16,i=5,s=2,v=1,m=1;" + payload[:4])
+    assert not r.eng.images() and not r.eng.placements() and not r.replies
+    r.send("m=0;" + payload[4:], x=4, y=2)
+    assert r.codes() == ["OK"] and r.eng.pending is None
+    assert r.eng.images()[5].data == bytes.fromhex("cd00007f 0000ff40")
+    assert (r.eng.placements()[0].col, r.eng.placements()[0].abs_row) == (4, 2)
+
+
+def test_indexed_inflate_is_bounded_by_packed_size():
+    r = Rig()
+    for fmt, pixel, expanded in ((8, b"\xf9", bytes.fromhex("dddddd")),
+                                  (16, b"\xf9\x80", bytes.fromhex("dddddd80"))):
+        tx = f"a=t,f={fmt},i=1,s=1,v=1,o=z;"
+        compressed = zlib.compress(pixel)
+        r.send(tx + b64(compressed))
+        assert r.eng.images()[1].data == expanded
+        r.send(tx + b64(compressed[:-1]))
+        r.send(tx + b64(zlib.compress(pixel + b"\0")))
+        r.send(tx + b64(zlib.compress(b"\0" * (1 << 20))))
+        assert r.codes()[-4:] == ["OK", "EINVAL", "EFBIG", "EFBIG"]
+        assert r.eng.images()[1].data == expanded
+
+
+def test_indexed_budgets_use_expanded_bytes():
+    tx = "a=t,f=8,s=2,v=1,i=1;" + b64(b"\1\2")
+    image_limit = Rig()
+    with patched(kittygfx, MAX_IMAGE_BYTES=5):
+        image_limit.send(tx)
+    image_limit.send(f"a=t,f=8,s={kittygfx.MAX_SIDE + 1},v=1,i=1;AA==")
+    assert image_limit.codes() == ["EFBIG", "EFBIG"] and not image_limit.eng.images()
+
+    panel = Rig(pane_limit=5)
+    panel.send(tx)
+    assert panel.codes() == ["EFBIG"] and panel.eng.used == 0
+    shared = Rig(budget=ByteBudget(5))
+    shared.send(tx)
+    assert shared.codes() == ["ENOSPC"] and shared.eng.used == 0
+
+    panel = Rig(pane_limit=7)
+    panel.send(tx)
+    panel.send("a=t,f=16,s=1,v=1,i=2;" + b64(b"\1\xff"))
+    assert panel.codes() == ["OK", "OK"]
+    assert list(panel.eng.images()) == [2] and panel.eng.used == 4
+
+
+def test_indexed_images_and_frames_cannot_be_animated_even_after_restore():
+    r = Rig()
+    r.send("a=t,f=24,i=1,s=2,v=1;" + b64(b"\0" * 6))
+    r.send("a=t,f=8,i=2,s=2,v=1;" + b64(b"\1\2"))
+    for fmt, pixel in ((8, b"\x01"), (16, b"\x01\xff")):
+        r.send(f"a=f,f={fmt},i=1,s=1,v=1;" + b64(pixel))
+        assert r.codes()[-1] == "EINVAL"
+    assert r.eng.images()[1].anim is None
+
+    scroll = {"main": 0}
+    state = r.eng.export_state(scroll, [r.eng.used])
+    restored = Rig()
+    assert restored.eng.restore_state(state, scroll) == 2
+    for rig in (r, restored):
+        rig.send("a=f,f=24,i=2,s=1,v=1;AAAA")
+        rig.send("a=c,i=2,r=1,c=1,x=1,w=1,h=1")
+        rig.send("a=a,i=2,s=3")
+        assert rig.codes()[-2:] == ["EINVAL", "EINVAL"]
+        image = rig.eng.images()[2]
+        assert image.anim is None and image.data == bytes.fromhex("cd0000 00cd00")
+        assert rig.eng.used == 12
+
+
 def test_png_bad_crc_is_refused():
     png = bytearray(make_png())
     png[20] ^= 0xFF                              # IHDR 안 한 바이트
@@ -293,6 +393,135 @@ def test_png_bomb_small_bytes_huge_ihdr_is_refused():
     r = Rig()
     r.send("a=t,f=100,i=1;" + b64(bomb))
     assert r.codes() == ["EFBIG"] and r.eng.images() == {}
+
+
+def _png_rows(w, h, depth, color, rows, *, inter=0, before=(), idat=None, after=()):
+    hdr = struct.pack(">IIBBBBB", w, h, depth, color, 0, 0, inter)
+    packed = zlib.compress(rows) if idat is None else idat
+    chunks = [(b"IHDR", hdr), *before, (b"IDAT", packed[:5]), (b"IDAT", packed[5:]),
+              *after, (b"IEND", b"")]
+    return b"\x89PNG\r\n\x1a\n" + b"".join(_chunk(t, d) for t, d in chunks)
+
+
+def test_png_pixels_cover_grayscale_and_palette_at_each_sample_depth():
+    for depth in (1, 2, 4, 8):
+        level = (1 << depth) - 1
+        samples = b"\x00" + (b"\x00\xff\x00" if depth == 8 else
+                              bytes((level << (8 - 2 * depth),)) + b"\x00" * (depth == 4))
+        transparent = ((b"tRNS", b"\xff\xff"),)
+        png = _png_rows(3, 1, depth, 0, samples, before=transparent)
+        assert pngdecode.decode_rgba(png) == bytes((0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 255))
+
+        palette = ((b"PLTE", b"\x01\x02\x03\x04\x05\x06"), (b"tRNS", b"\x40"))
+        samples = b"\x00" + (b"\x00\x01\x00" if depth == 8 else
+                              bytes((1 << (8 - 2 * depth),)) + b"\x00" * (depth == 4))
+        png = _png_rows(3, 1, depth, 3, samples, before=palette)
+        assert pngdecode.decode_rgba(png) == b"\x01\x02\x03\x40\x04\x05\x06\xff\x01\x02\x03\x40"
+
+
+def test_png_pixels_handle_full_precision_trns_and_alpha_channels():
+    cases = (
+        (0, 16, "12341235", "1234", "12121200121212ff"),
+        (2, 8, "123456123457", "ff12ff34ff56", "12345600123457ff"),
+        (2, 16, "123434565678123434565679", "123434565678", "12345600123456ff"),
+        (4, 8, "1280ab00", "", "12121280ababab00"),
+        (4, 16, "12348056abcd0023", "", "12121280ababab00"),
+        (6, 8, "12345680abcdef00", "", "12345680abcdef00"),
+        (6, 16, "12343456567880ababc0cdc0efc00023", "", "12345680abcdef00"),
+    )
+    for color, depth, pixels, trns, rgba in cases:
+        before = ((b"tRNS", bytes.fromhex(trns)),) if trns else ()
+        png = _png_rows(2, 1, depth, color, b"\0" + bytes.fromhex(pixels), before=before)
+        assert pngdecode.decode_rgba(png) == bytes.fromhex(rgba), (color, depth)
+
+
+def test_png_pixels_reverse_all_five_filters():
+    rows = [bytes((29 * x + 71 * y + x * y * 11) % 256 for x in range(28)) for y in range(5)]
+    filtered = bytearray()
+    above = bytes(28)
+    for filt, row in enumerate(rows):
+        filtered.append(filt)
+        for i, value in enumerate(row):
+            a, b, c = (row[i - 4] if i >= 4 else 0), above[i], (above[i - 4] if i >= 4 else 0)
+            paeth = min((a, b, c), key=lambda sample: abs(a + b - c - sample))
+            pred = (0, a, b, (a + b) // 2, paeth)[filt]
+            filtered.append((value - pred) % 256)
+        above = row
+    assert pngdecode.decode_rgba(_png_rows(7, 5, 8, 6, filtered)) == b"".join(rows)
+
+
+def test_png_adam7_reassembles_odd_and_tiny_images():
+    pass_rows = ((0,), (4,), (20, 24), (2,), (22,), (10, 12, 14),
+                 (1, 3), (11, 13), (21, 23), (5, 6, 7, 8, 9), (15, 16, 17, 18, 19))
+    colors = [bytes((i, i * 3, 255 - i, i * 10)) for i in range(25)]
+    rows = b"".join(b"\0" + b"".join(colors[i] for i in row) for row in pass_rows)
+    assert pngdecode.decode_rgba(_png_rows(5, 5, 8, 6, rows, inter=1)) == b"".join(colors)
+    assert pngdecode.decode_rgba(_png_rows(1, 1, 1, 0, b"\0\x80", inter=1)) == b"\xff" * 4
+
+
+def test_png_pixel_validation_rejects_bad_streams_and_chunks():
+    data = b"\x00\x01\x02\x03\x04"
+    packed = zlib.compress(data)
+    valid = _png_rows(1, 1, 8, 6, data)
+    bad_crc = bytearray(valid)
+    bad_crc[29] ^= 1
+    cases = (
+        bytes(bad_crc), valid[:-1], valid + b"x",
+        _png_rows(1, 1, 8, 6, b"", idat=packed[:-1]),
+        _png_rows(1, 1, 8, 6, b"", idat=packed + packed),
+        _png_rows(1, 1, 8, 6, data[:-1]),
+        _png_rows(1, 1, 8, 6, data + bytes(1 << 20)),
+        _png_rows(1, 1, 8, 6, b"\x05" + data[1:]),
+        _png_rows(1, 1, 1, 3, b"\0\0"),
+        _png_rows(1, 1, 1, 3, b"\0\x80", before=((b"PLTE", b"\0\0\0"),)),
+        _png_rows(1, 1, 1, 3, b"\0\0", before=((b"PLTE", b"\0\0"),)),
+        _png_rows(1, 1, 8, 6, data, before=((b"tRNS", b"\x00"),)),
+        _png_rows(1, 1, 8, 6, data, before=((b"ABCD", b""),)),
+        _png_rows(1, 1, 8, 6, data, after=((b"tEXt", b"k\0v"), (b"IDAT", b""))),
+    )
+    for i, png in enumerate(cases):
+        try:
+            pngdecode.decode_rgba(png)
+        except pngdecode.PNGError:
+            continue
+        raise AssertionError(f"invalid PNG accepted: case {i}")
+
+
+def test_png_inflate_is_capped_by_declared_scanlines():
+    png = _png_rows(1, 1, 8, 6, bytes(1 << 20))
+    make_inflater = zlib.decompressobj
+
+    class CheckedInflater:
+        def __init__(self):
+            self.inner = make_inflater()
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+        def decompress(self, data, max_length=0):
+            assert 0 < max_length <= 6
+            return self.inner.decompress(data, max_length)
+
+    with patched(pngdecode.zlib, decompressobj=CheckedInflater):
+        try:
+            pngdecode.decode_rgba(png)
+        except pngdecode.PNGError as e:
+            assert str(e) == "excess PNG pixel data"
+        else:
+            raise AssertionError("excess scanline data accepted")
+
+
+def test_png_slow_filter_and_chunk_work_are_bounded():
+    side = 257
+    slow = (b"\x04" + bytes(side * 4)) * side
+    cases = (_png_rows(side, side, 8, 6, slow),
+             _png_rows(1, 1, 8, 6, bytes(5), before=((b"tEXt", b"k\0v"),) * 4096))
+    for png in cases:
+        try:
+            pngdecode.decode_rgba(png)
+        except pngdecode.PNGTooLarge:
+            continue
+        raise AssertionError("PNG work limit ignored")
 
 
 def test_zlib_bomb_raw_is_refused_without_inflating_it_all():

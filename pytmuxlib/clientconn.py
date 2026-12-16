@@ -90,6 +90,11 @@ class _NetReconnectMixin:
         while True:
             msg = await read_msg(reader)
             if msg is None:
+                if done := getattr(self, "_restart_cold_done", None):
+                    self._restart_cold_disconnected = True
+                    await done.wait()
+                    if self._restart_cold_succeeded:
+                        return
                 # 이 reader 가 이미 새 연결로 교체됐으면(강제 재접속) 옛 태스크는
                 # 조용히 종료 — self.exit() 로 앱을 닫지 않는다(§10 degraded 회복).
                 if gen != self._conn_gen:
@@ -141,6 +146,8 @@ class _NetReconnectMixin:
                 # 재접속 실패) 종료한다. 무한 재접속 루프(지속 폭주)는 카운터로 막는다.
                 if self.net_auto_reconnect and self._drop_reconnect_ok() \
                         and await self._reconnect_after_drop():
+                    if hasattr(self, "_restart_cold_error"):
+                        self._restart_cold_error = None
                     return
                 # 여기까지 왔으면 서버가 **bye 없이** 사라졌고 재접속도 실패했다
                 # (= 외부 강제 종료·크래시). 종전엔 인자 없는 self.exit() 라 클라가
@@ -150,7 +157,10 @@ class _NetReconnectMixin:
                 # 를 싹 죽인 것이었는데, 무언 종료라 화면만 봐서는 알 길이 없었다).
                 # bye 경로(msg.server_terminated = 의도된 종료)와 **구분되는** 문구를
                 # 남겨, 다음 신고 때 §10.2 진단 분기를 화면만으로 가를 수 있게 한다.
-                self.exit(message=i18n.t("msg.server_lost"))
+                message = i18n.t("msg.server_lost")
+                if error := getattr(self, "_restart_cold_error", None):
+                    message = f"{error}\n{message}"
+                self.exit(message=message)
                 return
             self._dispatch_guarded(msg)
 
@@ -224,6 +234,7 @@ class _NetReconnectMixin:
         if cellwidth.ambiguous_wide():    # 서버 pyte 격자도 모호폭=2 로 맞추도록
             hello["ambig"] = "wide"
         tok = ipc.read_token(self.sock_path)   # 연결 인증(F1)
+        self._connected_server_token = tok
         if tok:
             hello["token"] = tok
         if self.session_name:

@@ -185,6 +185,8 @@ pub enum ClickTarget {
     /// 액션 표를 안 지난다 — 지우는 것은 **이 클라의 표시**이고 서버도 정본도 그런
     /// 명령을 갖지 않는다(같은 이유로 종전 `FooterFold` 도 여기 있었다).
     DismissMessage,
+    /// 연결 끊김 줄에서 GUI 의 재접속 판을 다시 연다.
+    ReopenServerGone,
     /// 서버가 낸 상태줄 표식 `i` 번째(pytmux-20 · 자료는 와이어 `plugin_badges`).
     ///
     /// 액션 표를 안 지난다 — **무엇이 열리는지는 서버가 정한다**(그 표식의 `do` 가
@@ -228,6 +230,7 @@ pub fn click(target: ClickTarget, ctx: &ChromeCtx) -> Option<Action> {
         ClickTarget::SysBadge(badge) => badge.action()?,
         ClickTarget::TabScroll { .. }
         | ClickTarget::DismissMessage
+        | ClickTarget::ReopenServerGone
         | ClickTarget::ServerMark(_)
         | ClickTarget::SessionName
         | ClickTarget::SessionCursor(_) => return None,

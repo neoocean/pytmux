@@ -4069,7 +4069,7 @@ fn harness() -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
     base::config::redirect_writes(
         std::env::temp_dir().join(format!("pytmux-gui-test-config-{}", std::process::id())),
     );
-    let (link, tx, sent) = ServerLink::detached("/tmp/test.sock");
+    let (link, tx, sent) = ServerLink::detached_authenticated("/tmp/test.sock", "test-token");
     // ★ 송신기 한 벌을 **살려 둔다**(pytmux-798): 호출자가 `tx` 를 버리면 채널이 닫혀 링크가 EOF 를
     //   읽고, 감독자의 재접속이 실패하면 뷰가 `ended` 가 된다 — «연결 안 됨» 판이 키를 먹으므로
     //   그때부터 키 오라클이 시간에 따라 갈린다(`keys_typed_while_renaming…` 가 그렇게 흔들렸다).
@@ -6225,7 +6225,7 @@ fn the_palette_choice_mode_runs_the_picked_value_like_the_form() {
     );
     let next = sent_after(
         vec![layout_one_pane()],
-        &keys(&[(Key::Right, Mods::NONE), (Key::Enter, Mods::NONE)]),
+        &keys(&[(Key::Right, Mods::NONE), (Key::Tab, Mods::NONE), (Key::Enter, Mods::NONE)]),
     );
     assert!(
         next.iter().any(|o| matches!(o, Outgoing::Command(Command::Split { horizontal: false, .. }))),
@@ -9997,7 +9997,87 @@ fn plugin_commands_show_up_in_the_palette() {
     );
 }
 
-// ── 옛 서버(은퇴 전 판)에 붙었을 때의 은퇴한 명령(pytmux-934) ─────────────────────────────
+#[test]
+fn a_server_tool_description_is_english_in_the_english_palette() {
+    // pytmux-971 — 서버는 한국어 설명을 보낸다. 영어 화면에 그 글이 그대로 나오면 안 된다.
+    let _en = base::i18n::locale_guard("en");
+    let mut keys = vec![(Key::Escape, Mods::NONE)];
+    keys.extend(":mdir".chars().map(|c| (Key::Char(c), Mods::NONE)));
+    let painted = painted_after(vec![layout_one_pane(), status_with_plugin_surface()], &keys);
+    assert!(painted_contains(&painted, "style file manager"), "{painted:?}");
+    assert!(!painted_contains(&painted, "파일 관리자"), "{painted:?}");
+}
+
+/// 영어 팔레트의 설명과 탭 이름에 한글이 남지 않는다(pytmux-971).
+#[test]
+fn the_english_palette_has_no_korean_left() {
+    let hangul = |s: &str| s.chars().any(|c| ('가'..='힣').contains(&c));
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../proto/tests/fixtures/categories.json")).unwrap();
+    let tools = fixture["plugin_commands"].as_array().unwrap();
+    assert!(base::PALETTE.len() > 100 && tools.len() > 10, "잴 것이 없다");
+    let _en = base::i18n::locale_guard("en");
+    let mut left: Vec<String> = base::PALETTE
+        .iter()
+        .map(|e| (e.name, core_palette_desc(e.name, e)))
+        .filter(|(_, d)| hangul(d))
+        .map(|(n, d)| format!("{n}: {d}"))
+        .collect();
+    let cats = tools.iter().map(|c| c["cat"].as_str().unwrap()).chain(base::PALETTE.iter().map(|e| e.cat));
+    for cat in cats.collect::<std::collections::BTreeSet<_>>() {
+        if hangul(tc("cat", cat)) {
+            left.push(format!("탭 {cat}"));
+        }
+    }
+    assert!(left.is_empty(), "영어가 없다: {left:#?}");
+}
+
+#[test]
+fn server_tool_descriptions_follow_the_palette_locale() {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../../proto/tests/fixtures/categories.json")).unwrap();
+    let commands = fixture["plugin_commands"].as_array().unwrap();
+    for (name, english_start, description_query) in [
+        ("ncd", "Directory tree", "norton"),
+        ("mdir", "Mdir III style file manager", "multi-column"),
+        ("ime-autoswitch", "IME auto-switch", "keyboard"),
+        ("custom-tool", "서버의 사용자 도구", "custom-tool"),
+    ] {
+        let command = commands
+            .iter()
+            .find(|command| command["name"] == name)
+            .cloned()
+            .unwrap_or_else(|| {
+                assert_eq!(name, "custom-tool", "픽스처에 도구가 없다");
+                serde_json::json!({"name": name, "desc": "서버의 사용자 도구", "cat": "탐색"})
+            });
+        let korean = command["desc"].as_str().unwrap();
+        let paint = |locale, query: &str| {
+            let status = serde_json::from_value(serde_json::json!({
+                "t": "status",
+                "windows": [{"index": 0, "name": "하나", "active": true}],
+                "plugin_surface": {"commands": [command]}
+            }))
+            .unwrap();
+            let mut keys = vec![(Key::Escape, Mods::NONE), (Key::Char(':'), Mods::NONE)];
+            keys.extend(query.chars().map(|c| (Key::Char(c), Mods::NONE)));
+            base::i18n::with_locale(locale, || painted_after(vec![layout_one_pane(), status], &keys))
+        };
+
+        for query in [name, description_query] {
+            let painted = paint("en", query);
+            assert!(
+                painted_contains(&painted, english_start),
+                "{name} ({query}): 영어 설명이 팔레트에 없다: {painted:?}"
+            );
+        }
+        let painted = paint("ko", name);
+        assert!(
+            painted_contains(&painted, korean.split(" — ").next().unwrap()),
+            "{name}: 서버가 보낸 한국어 설명이 팔레트에 없다: {painted:?}"
+        );
+    }
+}
 
 /// 옛 서버(토큰 은퇴 B1 이전 · git e8b56693)가 부는 기능 표면의 모양 — `tooltable` 그 판의 줄을
 /// 옮겼다(은퇴한 이름 + 산 이름 대조군). 이 서버는 은퇴한 이름을 **아직 안다**.
@@ -10035,15 +10115,9 @@ fn status_from_an_old_server() -> ServerMessage {
     .unwrap()
 }
 
-/// 새 GUI 가 옛 서버에 붙어 있어도 은퇴한 이름은 **클라가 제 손으로** 정본 글로 답하고 서버로는
-/// 아무것도 안 보낸다(pytmux-934) — «서버로 나가는 것 0 · 안내 1». 정본 `claude.handle_command` 가
-/// `cmdmap.RETIRED` 를 보고 `display_message` 하는 것과 같다. 입구 셋(팔레트에 친 줄 · 명령 줄 ·
-/// 바인딩)이 다 같은 길을 탄다.
-///
-/// 뮤테이션: `line_command` 의 `Line::Retired` 를 옛 길(`Send(PluginCmd)`)로 되돌리면 «나간 것 0»
-/// 이 떨어지고, 뷰의 `LineOut::Notice` 갈래에서 `note_notice` 를 빼면 «안내 1» 이 떨어진다.
+/// 입력 세 경로에서 토큰 명령은 미등록이고 REC는 로컬 안내를 표시한다.
 #[test]
-fn retired_commands_on_an_old_server_are_answered_here_and_never_sent() {
+fn removed_token_names_and_rec_keep_their_command_line_behavior() {
     type Road = fn(&mut SessionView, &str);
     let roads: [(&str, Road); 3] = [
         ("팔레트에 친 줄", |v, line| {
@@ -10058,7 +10132,7 @@ fn retired_commands_on_an_old_server_are_answered_here_and_never_sent() {
             v.handle_key(Key::Enter, Mods::NONE);
         }),
         ("명령 줄", |v, line| {
-            assert!(v.run_command_line(line), "{line}: 실행기가 안 받았다");
+            assert_eq!(v.run_command_line(line), line == "capture-output on");
         }),
         ("bind F8", |v, line| {
             v.config.binds = base::Config::parse(&format!("bind -n F8 {line}")).binds;
@@ -10066,10 +10140,10 @@ fn retired_commands_on_an_old_server_are_answered_here_and_never_sent() {
         }),
     ];
     let cases = [
-        ("claude-token-log", base::cmdline::RETIRED_USAGE_NOTICE),
-        ("claude-token-sync status", base::cmdline::RETIRED_USAGE_NOTICE),
-        ("capture-output on", base::cmdline::RETIRED_REC_NOTICE),
-        ("model", base::cmdline::RETIRED_MODEL_NOTICE),
+        ("claude-token-log", None),
+        ("claude-token-sync status", None),
+        ("capture-output on", Some(base::cmdline::RETIRED_REC_NOTICE)),
+        ("model", None),
     ];
     for (road_name, road) in roads {
         for (line, notice) in cases {
@@ -10088,6 +10162,12 @@ fn retired_commands_on_an_old_server_are_answered_here_and_never_sent() {
                 .filter(|o| {
                     matches!(o, Outgoing::Command(_) | Outgoing::Input(_) | Outgoing::InputToPane { .. })
                 })
+                // 풀리지 않는 줄을 묶은 키는 안 묶은 키와 같다 — F8 그 자체가 패널로 간다.
+                .filter(|o| {
+                    !(road_name == "bind F8"
+                        && notice.is_none()
+                        && matches!(o, Outgoing::Input(b) if b.as_slice() == b"\x1b[19~"))
+                })
                 .collect();
             assert!(
                 to_server.is_empty(),
@@ -10097,7 +10177,7 @@ fn retired_commands_on_an_old_server_are_answered_here_and_never_sent() {
                 view.state.notices().skip(before).map(|n| n.text.clone()).collect();
             assert_eq!(
                 new,
-                vec![t(notice).to_owned()],
+                notice.into_iter().map(|text| t(text).to_owned()).collect::<Vec<_>>(),
                 "[{road_name}] {line}: 정본 은퇴 안내가 한 줄 떠야 한다"
             );
         }
@@ -12888,6 +12968,27 @@ fn the_confirm_board_stands_exactly_where_the_core_gate_says() {
 }
 
 #[test]
+fn cold_restart_confirmation_saves_placement_before_starting_helper_without_quitting() {
+    let (mut view, _tx, _sent) = harness();
+    view.apply_action_for_test(Action::RestartCold);
+    assert_eq!(view.screens.top(), Some(Screen::Confirm));
+
+    let mut called = false;
+    let saved = std::cell::Cell::new(false);
+    view.do_restart_cold(|| saved.set(true), |endpoint, token| {
+        assert!(saved.get());
+        assert_eq!(endpoint, "/tmp/test.sock");
+        assert_eq!(token, "test-token");
+        called = true;
+        Ok(())
+    });
+
+    assert!(called);
+    assert!(view.restart_cold_target.is_none());
+    assert!(!view.quit_requested());
+}
+
+#[test]
 fn closing_a_local_tab_next_to_remote_ones_still_kills_the_window() {
     // 대조군: 활성이 **로컬** 탭이면 정본은 네 갈래(여기선 마지막 로컬 + 원격 열림)로
     // 가고 `kill_window` 를 보낸다 — 원격 갈래가 로컬 탭까지 삼키면 안 된다.
@@ -13359,6 +13460,102 @@ fn palette_typed(view: &mut SessionView, line: &str) {
         view.handle_key(Key::Char(c), Mods::NONE);
     }
     view.pump_headless();
+}
+
+#[test]
+fn palette_tab_completes_the_highlighted_close_command() {
+    for (moves, expected) in [
+        (&[][..], "close-tab"),
+        (&[Key::Down][..], "close-clock"),
+        (&[Key::Down, Key::BackTab][..], "close-tab"),
+    ] {
+        let (mut view, tx, sent) = harness();
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        palette_typed(&mut view, "clos");
+        for &key in moves {
+            assert!(view.handle_key(key, Mods::NONE));
+        }
+        let outgoing_before = sent.lock().unwrap().len();
+        let hits = view.palette_hits(view.screens.palette_cat(), "clos");
+        let picked = hits[view.screens.selected()];
+        assert_eq!(picked.name(view.screens.surface()), expected);
+        for _ in 0..2 {
+            assert!(view.handle_key(Key::Tab, Mods::NONE));
+            assert_eq!(view.screens.typed(), format!("{expected} "));
+            assert_eq!(view.screens.top(), Some(Screen::Commands));
+            let hits = view.palette_hits(view.screens.palette_cat(), view.screens.typed_filter());
+            assert_eq!(hits[view.screens.selected()], picked);
+        }
+        view.pump_headless();
+        assert_eq!(sent.lock().unwrap().len(), outgoing_before);
+    }
+}
+
+#[test]
+fn palette_tab_completes_a_rendered_server_command_in_its_category() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    tx.send(LinkEvent::Message(Box::new(status_with_plugin_surface()))).unwrap();
+    view.pump_headless();
+    palette_typed(&mut view, "mdi");
+    let category = "설정/기타";
+    let cat = view.screens.surface().palette_cats().iter().position(|&cat| cat == category).unwrap();
+    for _ in 0..=cat {
+        view.handle_key(Key::Right, Mods::NONE);
+    }
+    assert_eq!(view.screens.palette_cat(), Some(category));
+    assert!(panel_text(&view, Screen::Commands).contains("mdir"));
+    let hits = view.palette_hits(Some(category), "mdi");
+    let highlighted = hits[view.screens.selected()];
+    assert!(matches!(highlighted, PaletteHit::Feature(_)));
+    view.handle_key(Key::Tab, Mods::NONE);
+    assert_eq!(view.screens.typed(), "mdir ");
+    assert_eq!(view.screens.palette_cat(), Some(category));
+    assert!(panel_text(&view, Screen::Commands).contains("> mdir _"));
+    let hits = view.palette_hits(Some(category), "mdir");
+    assert_eq!(hits[view.screens.selected()], highlighted);
+    view.handle_key(Key::Enter, Mods::NONE);
+    view.pump_headless();
+    assert!(sent.lock().unwrap().iter().any(|o| {
+        matches!(o, Outgoing::Command(Command::PluginCmd { name, args }) if name == "mdir" && args.is_empty())
+    }));
+}
+
+#[test]
+fn palette_tab_leaves_an_empty_result_alone() {
+    let (mut view, _tx, _sent) = harness();
+    palette_typed(&mut view, "qxzqxz-no-such-command");
+    assert!(view.palette_hits(view.screens.palette_cat(), view.screens.typed_filter()).is_empty());
+    let before = (view.screens.typed().to_owned(), view.screens.selected(), view.screens.palette_tab());
+    assert!(view.handle_key(Key::Tab, Mods::NONE));
+    assert_eq!(view.screens.top(), Some(Screen::Commands));
+    assert_eq!((view.screens.typed().to_owned(), view.screens.selected(), view.screens.palette_tab()), before);
+}
+
+#[test]
+fn palette_tab_preserves_the_displayed_option_suffix() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    palette_typed(&mut view, "split-w");
+    let hits = view.palette_hits(view.screens.palette_cat(), view.screens.typed_filter());
+    let row = hits.iter().position(|hit| hit.name(view.screens.surface()) == "split-window -v").unwrap();
+    for _ in 0..row {
+        view.handle_key(Key::Down, Mods::NONE);
+    }
+    assert_eq!(view.screens.selected(), row);
+    assert!(panel_text(&view, Screen::Commands).contains("-v"));
+    view.handle_key(Key::Tab, Mods::NONE);
+    assert_eq!(view.screens.typed(), "split-window -v ");
+    view.handle_key(Key::Tab, Mods::NONE);
+    assert_eq!(view.screens.typed_filter(), "split-window -v");
+    assert_eq!(view.screens.typed_arg(), "");
+    view.handle_key(Key::Enter, Mods::NONE);
+    view.pump_headless();
+    assert!(sent.lock().unwrap().iter().any(|o| {
+        matches!(o, Outgoing::Command(Command::Split { horizontal: false, .. }))
+    }));
 }
 
 #[test]
@@ -18133,9 +18330,11 @@ fn the_palette_offers_recent_hosts_at_the_argument_spot() {
     view.arghist = proto::arghist::ArgHist::default();
     view.arghist.record("remote-host", "office9-pytmux-621");
     view.screens.open_palette();
-    for c in "remote-attach ".chars() {
+    for c in "remote-att".chars() {
         view.handle_key(Key::Char(c), Mods::NONE);
     }
+    view.handle_key(Key::Tab, Mods::NONE);
+    assert_eq!(view.screens.typed(), "remote-attach ");
     assert!(
         panel_text(&view, Screen::Commands).contains("office9-pytmux-621"),
         "인자 자리 후보가 판에 안 그려졌다"
@@ -19305,7 +19504,214 @@ fn server_gone_panel_stands_when_the_server_ended_and_renders() {
     let (view, _tx, _sent) = ended_view();
     assert!(view.ended.is_some(), "ended 에서 판이 안 섰다");
     assert_eq!(view.gone_pick, 0, "처음 고른 단추는 서버 시작이어야 한다");
-    let _ = view.render_server_gone(); // 그려진다(패닉 없이)
+    assert_eq!(SERVER_GONE_BUTTONS[2], "취소");
+
+    let cancel = [(Key::Escape, Mods::NONE)];
+    for (keys, visible) in [(&[][..], true), (cancel.as_slice(), false)] {
+        let (painted, dimmed) = painted_scene(
+            vec![layout_one_pane(), ServerMessage::Bye],
+            keys,
+            |scene| {
+                let texts = scene.painted_texts().map(|word| word.text.clone()).collect::<Vec<_>>();
+                let dimmed = scene.layers().flat_map(|layer| layer.rects.iter()).any(|rect| {
+                    matches!(rect.background, warpui::elements::Fill::Solid(c) if c == theme::DIM_SCRIM)
+                });
+                (texts, dimmed)
+            },
+        );
+        assert_eq!(painted_contains(&painted, t("서버에 연결되어 있지 않습니다")), visible);
+        assert_eq!(dimmed, visible);
+        if !visible {
+            assert!(painted_contains(&painted, t("연결 끊김 · Enter 로 다시 열기")));
+        }
+    }
+}
+
+#[test]
+fn server_gone_escape_dismisses_and_enter_reopens() {
+    let (mut view, _tx, _sent) = ended_view();
+    let reason = view.ended.clone();
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
+    assert!(!view.server_gone_visible());
+    assert_eq!(view.ended, reason);
+    assert!(view.live_flash().unwrap().text.starts_with(t("연결 끊김 · Enter 로 다시 열기")));
+    assert!(view.handle_key(Key::Enter, Mods::NONE));
+    assert!(view.server_gone_visible());
+    assert_eq!(view.gone_pick, 0);
+    assert!(!view.server_gone_busy());
+}
+
+#[test]
+fn server_gone_cancel_button_and_bottom_click() {
+    use base::chrome::ClickTarget;
+
+    let (mut view, _tx, _sent) = ended_view();
+    assert!(view.handle_key(Key::Left, Mods::NONE));
+    assert_eq!(view.gone_pick, 2);
+    assert!(view.handle_key(Key::Enter, Mods::NONE));
+    assert!(!view.server_gone_visible());
+    assert!(!view.quit_requested());
+    assert!(!view.panel_click(base::PanelTarget::ConfirmButton(1)));
+
+    view.note_flash("transient".into(), Severity::Info);
+    assert!(view.chrome_click(ClickTarget::DismissMessage));
+    assert!(view.flash.is_none());
+    assert!(view.live_flash().is_some());
+    assert!(!view.server_gone_visible());
+
+    assert!(view.chrome_click(ClickTarget::ReopenServerGone));
+    assert!(view.server_gone_visible());
+    assert!(view.panel_click(base::PanelTarget::ConfirmButton(2)));
+    assert!(!view.server_gone_visible());
+    assert!(view.is_ended());
+    assert!(!view.quit_requested());
+}
+
+// 런처 스레드와 같은 수신 경로에 결과를 보낸다. 기다리는 동안에는 타이밍에 기대지 않는다.
+fn pending_server_start(view: &mut SessionView) -> std::sync::mpsc::Sender<Result<(), String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    view.gone_start = Some(rx);
+    view.gone_start_waiting = true;
+    tx
+}
+
+#[test]
+fn server_gone_cancel_ignores_late_start_success() {
+    let (mut view, _tx, _sent) = ended_view();
+    let result = pending_server_start(&mut view);
+    assert!(view.server_gone_busy());
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
+    result.send(Ok(())).unwrap();
+    assert!(!view.poll_server_start());
+    assert!(view.gone_start.is_none());
+    assert!(!view.supervisor.attempting());
+    assert!(!view.server_gone_visible());
+    assert!(view.is_ended());
+    assert!(view.gone_error.is_none());
+}
+
+#[test]
+fn server_gone_cancel_ignores_late_start_failure_after_reopening() {
+    let (mut view, _tx, _sent) = ended_view();
+    let result = pending_server_start(&mut view);
+    assert!(view.panel_click(base::PanelTarget::ConfirmButton(2)));
+    assert!(view.handle_key(Key::Enter, Mods::NONE));
+    assert!(!view.server_gone_busy());
+    result.send(Err("late failure".into())).unwrap();
+    assert!(!view.poll_server_start());
+    assert!(view.gone_start.is_none());
+    assert!(view.gone_error.is_none());
+    assert!(view.server_gone_visible());
+}
+
+#[test]
+fn server_gone_cancel_drops_reconnect_result_and_old_eof() {
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
+
+    let (mut view, old_tx, _sent) = harness();
+    let (release, wait) = mpsc::channel();
+    let wait = Mutex::new(wait);
+    let (started, entered) = mpsc::channel();
+    let (fresh, fresh_tx, _) = ServerLink::detached("cancelled reconnect");
+    let fresh = Mutex::new(Some(fresh));
+    let connector: proto::supervise::Connector = Arc::new(move |_, _, _| {
+        started.send(()).unwrap();
+        wait.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+        Ok(fresh.lock().unwrap().take().unwrap())
+    });
+    view.supervisor = proto::supervise::Supervisor::with_connector(true, connector);
+    old_tx.send(LinkEvent::Message(Box::new(ServerMessage::Bye))).unwrap();
+    view.pump_headless();
+    let reason = view.ended.clone();
+
+    view.reconnect_now();
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(view.server_gone_busy());
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
+    assert!(!view.supervisor.attempting());
+    assert!(!view.server_gone_busy());
+
+    release.send(()).unwrap();
+    old_tx.send(LinkEvent::Ended("old EOF".into())).unwrap();
+    // 취소한 재접속은 새 링크를 놓으므로 그 이벤트 채널이 닫힌다.
+    pump_until(&mut view, |_| fresh_tx.send(LinkEvent::Ended("late EOF".into())).is_err());
+    view.pump_headless();
+    assert_eq!(view.ended, reason);
+    assert!(!view.server_gone_visible());
+    assert!(view.gone_error.is_none());
+}
+
+#[test]
+fn server_gone_after_cold_restart_can_dismiss_but_cannot_start_or_reconnect() {
+    let (mut view, _tx, _sent) = ended_view();
+    view.restart_cold_pending = || true;
+    assert!(view.server_gone_busy());
+
+    assert!(!view.panel_click(base::PanelTarget::ConfirmButton(0)));
+    assert!(view.gone_start.is_none());
+    assert!(view.panel_click(base::PanelTarget::ConfirmButton(2)));
+    assert!(!view.server_gone_visible());
+    assert!(view.handle_key(Key::Enter, Mods::NONE));
+    view.handle_key(Key::Enter, Mods::NONE);
+    assert!(view.gone_start.is_none());
+    assert!(view.server_gone_busy());
+
+    view.reconnect_now();
+    assert!(!view.supervisor.attempting());
+    assert!(!view.quit_requested());
+
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
+    view.restart_cold_pending = || false;
+    view.note_restart_cold_error("launcher failed");
+    assert!(view.server_gone_visible());
+    assert!(!view.server_gone_busy());
+    assert!(view.gone_error.as_deref().unwrap().contains("launcher failed"));
+}
+
+#[test]
+fn server_gone_restart_reuses_the_pending_starter() {
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    struct StarterGate {
+        entered: mpsc::Sender<()>,
+        release: mpsc::Receiver<()>,
+    }
+    static GATE: Mutex<Option<StarterGate>> = Mutex::new(None);
+
+    let (mut view, _tx, _sent) = ended_view();
+    let (connect, pushers) = reattaching_connector();
+    view.supervisor = proto::supervise::Supervisor::with_connector(true, connect);
+    let (entered, started) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    *GATE.lock().unwrap() = Some(StarterGate { entered, release: wait });
+    view.server_starter = |_| {
+        let gate = GATE.lock().unwrap().take().expect("시작 함수가 겹쳐 불렸다");
+        gate.entered.send(()).unwrap();
+        gate.release.recv_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())
+    };
+
+    assert!(view.handle_key(Key::Enter, Mods::NONE));
+    started.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
+    assert!(view.handle_key(Key::Enter, Mods::NONE));
+    assert!(view.handle_key(Key::Enter, Mods::NONE));
+    assert!(view.server_gone_busy());
+    release.send(()).unwrap();
+    pump_until(&mut view, |v| !v.server_gone_busy());
+    assert!(!view.is_ended());
+    assert_eq!(pushers.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn server_gone_new_ending_resets_dismissal() {
+    let (mut view, _tx, _sent) = ended_view();
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
+    assert!(!view.server_gone_visible());
+    assert!(view.apply_lifecycle(Happening::Ended("new ending".into())));
+    assert!(view.server_gone_visible());
+    assert_eq!(view.ended.as_deref(), Some("new ending"));
 }
 
 #[test]
@@ -19356,16 +19762,18 @@ fn server_gone_start_failure_shows_the_reason_and_can_be_retried() {
 #[test]
 fn reconnected_lifts_the_server_gone_panel() {
     let (mut view, _tx, _sent) = ended_view();
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
     view.gone_error = Some("옛 사유".into());
     view.gone_pick = 1;
     view.apply_lifecycle(Happening::Reconnected);
+    assert!(!view.gone_dismissed);
     assert!(view.ended.is_none() && !view.is_ended(), "Reconnected 에 판이 안 걷혔다");
     assert!(view.gone_error.is_none());
     assert_eq!(view.gone_pick, 0);
 }
 
 #[test]
-fn keys_do_not_reach_the_pane_while_the_server_gone_panel_is_up() {
+fn keys_do_not_reach_the_pane_after_dismissing_the_server_gone_panel() {
     let (mut view, tx, sent) = harness();
     tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
     view.pump_headless();
@@ -19373,7 +19781,9 @@ fn keys_do_not_reach_the_pane_while_the_server_gone_panel_is_up() {
     view.pump_headless();
     assert!(view.is_ended());
     sent.lock().unwrap().clear();
-    for key in [Key::Char('x'), Key::Char('a'), Key::Escape, Key::Backspace, Key::Up] {
+    assert!(view.handle_key(Key::Escape, Mods::NONE));
+    assert!(!view.server_gone_visible());
+    for key in [Key::Char('x'), Key::Char('a'), Key::Backspace, Key::Up] {
         view.handle_key(key, Mods::NONE);
     }
     view.handle_typed("한글");
@@ -19382,9 +19792,12 @@ fn keys_do_not_reach_the_pane_while_the_server_gone_panel_is_up() {
     let out = sent.lock().unwrap().clone();
     assert!(
         !out.iter().any(|o| matches!(o, Outgoing::Input(_) | Outgoing::InputToPane { .. })),
-        "판이 떠 있는데 키가 패널로 갔다: {out:?}"
+        "연결이 끊겼는데 입력이 패널로 갔다: {out:?}"
     );
     assert!(!view.quit_requested(), "단추 밖 키가 앱을 끝냈다");
+    assert!(view.is_ended());
+    assert!(!view.handle_wheel(true, Some((1, 1))));
+    assert!(!view.handle_mouse_down((1, 1), false));
 }
 
 // ── pytmux-795 S2 · 패널 본문 낭독 배선 ──────────────────────────────────────────
@@ -20074,6 +20487,73 @@ fn bs_bytes() -> Vec<u8> {
 }
 
 #[test]
+fn cmd_prompt_first_and_later_ime_commits_keep_consecutive_key_sequences() {
+    for prior in [None, Some((Key::Enter, Mods::NONE)), Some((Key::Char('c'), Mods { ctrl: true, alt: false }))] {
+        let (mut view, _tx, sent) = autoswitch_view("on", true);
+        if let Some((key, mods)) = prior {
+            type_chars(&mut view, "echo prep words");
+            view.handle_key(key, mods);
+            autoswitch_out(&mut view, &sent);
+        }
+        for _ in 0..2 {
+            let before = view.autoswitch_seq;
+            view.handle_preedit("ㄷ");
+            assert_eq!(view.autoswitch_seq, before);
+            view.handle_typed("ㄷ");
+            assert_eq!(view.autoswitch.word(), "ㄷ");
+            let (seq, pane) = view.autoswitch_seen.unwrap();
+            assert_eq!((seq, pane), (view.autoswitch_seq, view.state.active_pane()));
+            view.handle_preedit("텨");
+            view.handle_preedit("턋");
+            view.handle_typed("턋");
+            view.handle_preedit("");
+            assert_eq!(view.autoswitch_seen.unwrap().0, seq + 1);
+            assert_eq!(view.autoswitch_seq, seq + 1);
+            assert_eq!(view.autoswitch.word(), "ㄷ턋");
+            view.handle_key(Key::Char(' '), Mods::NONE);
+            let (_, fixes) = autoswitch_out(&mut view, &sent);
+            assert!(matches!(fixes.as_slice(), [Command::ImeFix { expect, replace, .. }]
+                             if expect == "ㄷ턋" && replace == "exit"), "{fixes:?}");
+        }
+    }
+}
+
+#[test]
+fn prompt_command_requires_the_capability_first_word_and_no_claude_pane() {
+    for (caps, lacks, claude, prefix, expected) in [
+        (vec![], vec![], None, "", false),
+        (vec!["ime-fix-check-prompt"], vec!["ime-fix-check-prompt"], None, "", false),
+        (vec!["ime-fix-check-prompt"], vec![], Some("idle"), "", false),
+        (vec!["ime-fix-check-prompt"], vec![], None, "echo ", false),
+        (vec!["ime-fix-check-prompt"], vec![], None, "", true),
+    ] {
+        // 능력 광고는 연결의 첫 프레임만 받으므로 `autoswitch_view` 뒤에 다시 보낼 수 없다.
+        let (mut view, tx, sent) = harness();
+        let caps = serde_json::json!({"t": "server_caps", "actions": ["input", "ime-fix"], "caps": caps});
+        let status = serde_json::json!({
+            "t": "status", "windows": [{"index": 0, "name": "a", "active": true}], "ime_autoswitch": "on",
+            "view_lacks": lacks, "panes_claude": [{"id": 1, "claude": claude}],
+        });
+        for msg in [serde_json::from_value(caps).unwrap(), layout_one_pane(), serde_json::from_value(status).unwrap()] {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        type_chars(&mut view, prefix);
+        autoswitch_out(&mut view, &sent);
+        view.handle_typed("약");
+        view.handle_key(Key::Char(' '), Mods::NONE);
+        let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+        if expected {
+            assert_eq!(bytes, "약".as_bytes());
+            assert!(matches!(fixes.as_slice(), [Command::ImeFix { check_prompt: true, replace, .. }] if replace == "dir"));
+        } else {
+            assert_eq!(bytes, "약 ".as_bytes());
+            assert!(fixes.is_empty());
+        }
+    }
+}
+
+#[test]
 fn a_space_after_a_wrong_layout_word_sends_ime_fix_not_a_space() {
     let (mut view, _tx, sent) = autoswitch_view("on", true);
     type_chars(&mut view, "dkssud ");
@@ -20089,6 +20569,8 @@ fn a_space_after_a_wrong_layout_word_sends_ime_fix_not_a_space() {
             wait_ms: 150,
             fallback: None,
             id: 1,
+            check_left: false,
+            check_prompt: false,
         }],
         "스페이스가 `ime-fix` 로 안 나갔다"
     );
@@ -20115,6 +20597,8 @@ fn a_punctuation_mark_is_a_word_boundary_too_and_rides_as_then() {
                 wait_ms: 150,
                 fallback: None,
                 id: 1,
+                check_left: false,
+                check_prompt: false,
             },
             Command::ImeFix {
                 pane: 1,
@@ -20124,6 +20608,8 @@ fn a_punctuation_mark_is_a_word_boundary_too_and_rides_as_then() {
                 wait_ms: 150,
                 fallback: Some(bs),
                 id: 2,
+                check_left: false,
+                check_prompt: false,
             },
         ],
         "문장부호 경계가 교정 · 되돌리기로 안 나갔다"
@@ -20243,6 +20729,45 @@ fn a_remote_view_sends_ime_fix_unless_the_view_lacks_it() {
 }
 
 #[test]
+fn autoswitch_checks_left_only_if_the_effective_server_supports_it() {
+    for (caps, lacks, expected) in [
+        (vec![], vec![], false),
+        (vec!["ime-fix-check-left"], vec!["ime-fix-check-left"], false),
+        (vec!["ime-fix-check-left"], vec![], true),
+    ] {
+        let (mut view, tx, sent) = harness();
+        let advertised = serde_json::from_value(serde_json::json!({
+            "t": "server_caps", "actions": ["input", "ime-fix"], "caps": caps,
+        }))
+        .unwrap();
+        let status = serde_json::from_value(serde_json::json!({
+            "t": "status", "windows": [{"index": 0, "name": "⇄h:a", "active": true, "remote": true}],
+            "ime_autoswitch": "on", "view_lacks": lacks,
+        }))
+        .unwrap();
+        for msg in [advertised, layout_one_pane(), status] {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        sent.lock().unwrap().clear();
+        for _ in 0..3 {
+            view.handle_key(Key::Backspace, Mods::NONE);
+        }
+        type_chars(&mut view, "gksrmf ");
+        let (bytes, fixes) = autoswitch_out(&mut view, &sent);
+        let mut want = bs_bytes().repeat(3);
+        want.extend_from_slice(b"gksrmf");
+        if expected {
+            assert!(matches!(fixes.as_slice(), [Command::ImeFix { check_left: true, .. }]), "{fixes:?}");
+        } else {
+            want.push(b' ');
+            assert!(fixes.is_empty(), "{fixes:?}");
+        }
+        assert_eq!(bytes, want);
+    }
+}
+
+#[test]
 fn backspace_right_after_a_fix_undoes_it_with_the_backspace_as_fallback() {
     let (mut view, _tx, sent) = autoswitch_view("on", true);
     type_chars(&mut view, "dkssud ");
@@ -20259,6 +20784,8 @@ fn backspace_right_after_a_fix_undoes_it_with_the_backspace_as_fallback() {
             wait_ms: 150,
             fallback: Some(bs),
             id: 2,
+            check_left: false,
+            check_prompt: false,
         }),
         "되돌리기가 안 나갔다(또는 거절 갈래의 Backspace 가 실리지 않았다)"
     );
@@ -20680,3 +21207,210 @@ fn without_a_declared_zone_the_usage_focus_stays_on_the_limit_chip() {
     let (covered, _) = usage_focus_covered(&badges);
     assert_eq!(covered, nav, "존 없이도 ctx 를 묶었다(갈래로 짐작했다)");
 }
+
+fn m3_status(on: bool) -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "status", "windows": [{"index": 0, "name": "a", "active": true}],
+        "ime_autoswitch_mode": if on { "on" } else { "off" },
+    })).unwrap()
+}
+
+#[test]
+fn autoswitch_m3_switches_once_after_preedit_clears() {
+    for (word, target) in [("dkssud", "ko"), ("ㅗ디ㅣㅐ", "en")] {
+        let (mut view, tx, sent) = autoswitch_view("on", true);
+        view.window_focus = Some(true);
+        tx.send(LinkEvent::Message(Box::new(m3_status(true)))).unwrap();
+        view.pump_headless();
+        view.handle_typed(word);
+        type_chars(&mut view, " ");
+        let (_, fixes) = autoswitch_out(&mut view, &sent);
+        let [Command::ImeFix { id, .. }] = fixes.as_slice() else { panic!("{fixes:?}") };
+        view.handle_preedit("ㅎ");
+        for _ in 0..2 {
+            let reply = serde_json::from_value(serde_json::json!({
+                "t": "ime_fix", "id": id, "ok": true, "pane": 1,
+            })).unwrap();
+            tx.send(LinkEvent::Message(Box::new(reply))).unwrap();
+        }
+        view.pump_headless();
+        view.tick_ime_mode_change(|_| panic!("wrote during preedit"));
+        view.handle_preedit("");
+        let mut calls = Vec::new();
+        view.tick_ime_mode_change(|mode| {
+            calls.push(mode.to_owned());
+            true
+        });
+        view.tick_ime_mode_change(|_| panic!("wrote twice"));
+        assert_eq!(calls, [target]);
+    }
+}
+
+#[test]
+fn autoswitch_m3_cancels_on_refusal_off_reset_or_expiry() {
+    for case in ["refused", "off_before", "off_after", "reset", "expired"] {
+        let (mut view, _, sent) = autoswitch_view("on", true);
+        view.window_focus = Some(true);
+        view.state.apply(m3_status(true));
+        type_chars(&mut view, "dkssud ");
+        let (_, fixes) = autoswitch_out(&mut view, &sent);
+        let [Command::ImeFix { id, .. }] = fixes.as_slice() else { panic!("{fixes:?}") };
+        view.handle_preedit("ㅎ");
+        if case == "off_before" {
+            view.state.apply(m3_status(false));
+        }
+        view.autoswitch_reply(Some(*id), case != "refused");
+        match case {
+            "off_after" => { view.state.apply(m3_status(false)); }
+            "reset" => view.autoswitch_reset(),
+            "expired" => view.advance_ime_clock_for_test(Duration::from_secs(3)),
+            _ => {}
+        }
+        view.handle_preedit("");
+        view.tick_ime_mode_change(|_| panic!("wrote after {case}"));
+    }
+}
+
+#[test]
+fn autoswitch_m3_reports_unavailable_once_for_the_same_target() {
+    let (mut view, _, sent) = autoswitch_view("on", true);
+    view.window_focus = Some(true);
+    view.state.apply(m3_status(true));
+    for expected_notice in [true, false] {
+        type_chars(&mut view, "dkssud ");
+        let (_, fixes) = autoswitch_out(&mut view, &sent);
+        let [Command::ImeFix { id, .. }] = fixes.as_slice() else { panic!("{fixes:?}") };
+        view.autoswitch_reply(Some(*id), true);
+        assert_eq!(view.tick_ime_mode_change(|mode| {
+            assert_eq!(mode, "ko");
+            false
+        }), expected_notice);
+        if expected_notice {
+            assert_eq!(view.autoswitch_feedback_now().unwrap().0, "한!");
+        }
+    }
+}
+
+
+#[test]
+fn cold_restart_disconnect_q_waits_for_result() {
+    let (mut view, _tx, _sent) = harness();
+    view.apply_lifecycle(Happening::Ended("disconnected".into()));
+    view.restart_cold_pending = || true;
+    assert!(view.server_gone_key(Key::Char('q'), Mods::NONE));
+    assert!(!view.quit_requested());
+
+    view.restart_cold_pending = || false;
+    view.note_restart_cold_error("new GUI failed");
+    assert!(view.gone_error.as_ref().is_some_and(|error| error.contains("new GUI failed")));
+    assert!(view.server_gone_key(Key::Char('q'), Mods::NONE));
+    assert!(view.quit_requested());
+}
+
+
+#[test]
+fn cold_failure_stays_visible_when_disconnect_arrives_after_the_result() {
+    let (mut view, _tx, _sent) = harness();
+    view.note_restart_cold_error("replacement did not authenticate");
+    view.apply_lifecycle(Happening::Ended("late EOF".into()));
+    assert!(view.server_gone_visible());
+    assert!(view.gone_error.as_deref().unwrap().contains("replacement did not authenticate"));
+}
+
+
+fn kitty_layout(active: i64, flags: u8) -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "layout", "cols": 80, "rows": 24, "active": active,
+        "panes": [
+            {"id": 1, "x": 0, "y": 0, "w": 40, "h": 24, "kbd_ext": flags},
+            {"id": 2, "x": 40, "y": 0, "w": 40, "h": 24, "kbd_ext": flags}
+        ]
+    })).unwrap()
+}
+
+fn kitty_key_frames(view: &mut SessionView, sent: &Sent) -> Vec<(Option<i64>, Vec<u8>)> {
+    drained(view, sent).into_iter().filter_map(|message| match message {
+        Outgoing::Input(data) => Some((None, data)),
+        Outgoing::InputToPane { pane, data } | Outgoing::KeyRelease { pane, data, .. } => Some((Some(pane), data)),
+        _ => None,
+    }).collect()
+}
+
+#[test]
+fn kitty_native_repeat_and_release_follow_the_forwarded_pane() {
+    use warpui_core::event::KeyboardLifecycle;
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(kitty_layout(1, 26)))).unwrap();
+    view.pump_headless();
+    let mut event = NativeKeyPress {
+        physical: 42, repeat: false, modifiers: 0, unshifted: Some('a'), text: "a".into(), keypad: false,
+    };
+    view.handle_native_key(Key::Char('a'), Mods::NONE, &event);
+    event.repeat = true;
+    view.handle_native_key(Key::Char('a'), Mods::NONE, &event);
+    view.handle_keyboard_lifecycle(KeyboardLifecycle::ModifierPressed {
+        physical: 11, code: 57441, modifiers: 1, repeat: false,
+    });
+    tx.send(LinkEvent::Message(Box::new(kitty_layout(2, 26)))).unwrap();
+    view.pump_headless();
+    view.handle_native_key(Key::Char('a'), Mods::NONE, &event);
+    view.handle_keyboard_lifecycle(KeyboardLifecycle::ModifierPressed {
+        physical: 11, code: 57441, modifiers: 1, repeat: true,
+    });
+    view.handle_keyboard_lifecycle(KeyboardLifecycle::Released { physical: 11, modifiers: 0 });
+    view.handle_keyboard_lifecycle(KeyboardLifecycle::Released { physical: 42, modifiers: 0 });
+    let keypad = NativeKeyPress {
+        physical: 101, repeat: false, modifiers: 0, unshifted: None, text: "\r".into(), keypad: true,
+    };
+    view.handle_native_key(Key::Enter, Mods::NONE, &keypad);
+    view.handle_keyboard_lifecycle(KeyboardLifecycle::Released { physical: 101, modifiers: 0 });
+    assert_eq!(kitty_key_frames(&mut view, &sent), [
+        (None, b"\x1b[97;;97u".to_vec()),
+        (None, b"\x1b[97;1:2;97u".to_vec()),
+        (Some(1), b"\x1b[57441;2u".to_vec()),
+        (Some(1), b"\x1b[57441;1:3u".to_vec()),
+        (Some(1), b"\x1b[97;1:3u".to_vec()),
+        (None, b"\x1b[57414u".to_vec()),
+        (Some(2), b"\x1b[57414;1:3u".to_vec()),
+    ]);
+}
+
+#[test]
+fn kitty_focus_loss_releases_forwarded_keys_and_discards_late_releases() {
+    use warpui_core::event::KeyboardLifecycle;
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(kitty_layout(1, 10)))).unwrap();
+    view.pump_headless();
+    view.handle_keyboard_lifecycle(KeyboardLifecycle::ModifierPressed {
+        physical: 11, code: 57441, modifiers: 1, repeat: false,
+    });
+    let event = NativeKeyPress {
+        physical: 21, repeat: false, modifiers: 1, unshifted: Some('a'), text: "A".into(), keypad: false,
+    };
+    view.handle_native_key(Key::Char('A'), Mods::NONE, &event);
+    view.handle_keyboard_lifecycle(KeyboardLifecycle::FocusLost);
+    view.handle_keyboard_lifecycle(KeyboardLifecycle::Released { physical: 11, modifiers: 0 });
+    view.handle_keyboard_lifecycle(KeyboardLifecycle::Released { physical: 21, modifiers: 0 });
+    assert_eq!(kitty_key_frames(&mut view, &sent), [
+        (Some(1), b"\x1b[57441;2u".to_vec()),
+        (None, b"\x1b[97;2u".to_vec()),
+        (Some(1), b"\x1b[57441;1:3u".to_vec()),
+        (Some(1), b"\x1b[97;1:3u".to_vec()),
+    ]);
+    for (key, mods) in [(Key::Char('b'), Mods::CTRL), (Key::Escape, Mods::NONE)] {
+        view.handle_native_key(key, mods, &event);
+        view.handle_keyboard_lifecycle(KeyboardLifecycle::Released { physical: 21, modifiers: 0 });
+        view.handle_keyboard_lifecycle(KeyboardLifecycle::FocusLost);
+    }
+    assert!(kitty_key_frames(&mut view, &sent).is_empty());
+}
+
+#[test]
+fn kitty_ime_commit_goes_to_the_pane_once() {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(kitty_layout(1, 24)))).unwrap();
+    view.pump_headless();
+    view.handle_typed("한글");
+    assert_eq!(kitty_key_frames(&mut view, &sent), [(None, b"\x1b[0;;54620:44544u".to_vec())]);
+}
+

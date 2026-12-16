@@ -25,13 +25,16 @@ import time
 import unicodedata
 
 import harness
-from harness import hush_pane, server_only, teardown, wait_for
+from harness import hush_pane, patched, server_only, teardown, wait_for
 from pytmuxlib import ipc
 from pytmuxlib.ime import fix
 from pytmuxlib.protocol import PROTO_VERSION, VIEW_LACKS_FIELD, read_msg, write_msg
 
 BS = fix.BS
 SPACE = b" "
+# 대역은 줄편집기(원시 모드)다. 안 주면 밑의 진짜 PTY 값을 읽는데, macOS 는 IUTF8 이 꺼진 정규 모드로
+# 열려 한글 지우기를 «iutf8» 로 거절한다(제품은 그게 맞다 — 커널이 BS 하나에 한 바이트만 지운다).
+RAW = fix.TtyModes(canon=False, echo=False, iutf8=True, verase=BS)
 
 
 class EchoPty:
@@ -220,20 +223,21 @@ async def test_remote_pane_is_corrected_by_the_upstream_and_the_reply_comes_back
 async def test_remote_undo_restores_the_original_on_the_upstream():
     fed = await Fed().start()
     try:
-        await fed.type("dkssud")
-        reply, _ = await fed.fix("dkssud", "안녕", id=1)
-        assert reply["ok"], reply
-        mark = len(fed.echo.writes)
-        reply, _ = await fed.fix("안녕 ", "dkssud", then=" ", fallback="\x7f", id=2)
-        assert (reply["ok"], reply["why"], reply.get("id")) == (True, "ok", 2), reply
-        assert fed.echo.sent(mark) == BS * 3 + b"dkssud" + SPACE, fed.echo.sent(mark)
-        assert await wait_for(lambda: _row(fed.pB) == "$ dkssud"), _row(fed.pB)
-        # 대조 실패(화면이 이미 바뀌었다) — 사용자의 Backspace 하나만 평소대로 간다.
-        mark = len(fed.echo.writes)
-        reply, _ = await fed.fix("안녕 ", "dkssud", then=" ", fallback="\x7f", id=3, wait_ms=0)
-        assert (reply["ok"], reply["why"]) == (False, "echo"), reply
-        assert fed.echo.sent(mark) == b"\x7f", fed.echo.sent(mark)
-        assert fed.spyA.writes == []
+        with patched(fix, tty_modes=lambda _pane: RAW):
+            await fed.type("dkssud")
+            reply, _ = await fed.fix("dkssud", "안녕", id=1)
+            assert reply["ok"], reply
+            mark = len(fed.echo.writes)
+            reply, _ = await fed.fix("안녕 ", "dkssud", then=" ", fallback="\x7f", id=2)
+            assert (reply["ok"], reply["why"], reply.get("id")) == (True, "ok", 2), reply
+            assert fed.echo.sent(mark) == BS * 3 + b"dkssud" + SPACE, fed.echo.sent(mark)
+            assert await wait_for(lambda: _row(fed.pB) == "$ dkssud"), _row(fed.pB)
+            # 대조 실패(화면이 이미 바뀌었다) — 사용자의 Backspace 하나만 평소대로 간다.
+            mark = len(fed.echo.writes)
+            reply, _ = await fed.fix("안녕 ", "dkssud", then=" ", fallback="\x7f", id=3, wait_ms=0)
+            assert (reply["ok"], reply["why"]) == (False, "echo"), reply
+            assert fed.echo.sent(mark) == b"\x7f", fed.echo.sent(mark)
+            assert fed.spyA.writes == []
     finally:
         await fed.close()
 
@@ -262,5 +266,35 @@ async def test_old_upstream_refuses_and_the_space_goes_exactly_once():
         assert fed.echo.sent(mark) == SPACE, "스페이스가 정확히 한 번이 아니다"
         assert _row(fed.pB) == "$ dkssud", _row(fed.pB)
         assert fed.spyA.writes == [], "거절 바이트가 로컬 패널로 갔다"
+    finally:
+        await fed.close()
+
+
+async def test_remote_view_keeps_the_local_users_settings():
+    """원격 탭을 보는 동안에도 로컬 설정이 status 에 남는다 — 상류의 값이 덮으면 클라의 교정 상태
+    기계가 꺼져 `ime-fix` 자체가 안 나간다(서버 둘 시험은 명령을 직접 보내 이것을 못 봤다)."""
+    fed = await Fed().start()
+    try:
+        a, b = fed.srvA, fed.srvB
+        want = {"ime_autoswitch": "on", "ime_autoswitch_mode": "on", "ime_show": False,
+                "shell_integration": False, "ph_max_lines": 7}
+        a.ime_autoswitch, a.ime_autoswitch_mode, a.ime_show = "on", "on", False
+        a.shell_integration, a._ph_max_lines = False, 7
+        b.ime_autoswitch, b.ime_autoswitch_mode, b.ime_show = "off", "off", True
+        b.shell_integration, b._ph_max_lines = True, 3
+        for opt in ("exit_empty", "exit_bang", "namesync_auto", "prompt_history_bar"):
+            want[opt] = False
+            setattr(a, opt, False)
+            setattr(b, opt, True)
+        a.history_limit, b.history_limit = 4321, 1234
+        want["history_limit"] = 4321
+        b._broadcast_status(next(iter(b.sessions.values())))
+        assert await wait_for(lambda: fed.link.last_status.get("history_limit") == 1234), \
+            fed.link.last_status
+        a._broadcast_status(next(iter(a.sessions.values())))
+        st = await _until(fed.reader, lambda m: m.get("t") == "status"
+                          and m.get("history_limit") in (4321, 1234), what="원격 보기 status")
+        got = {k: st.get(k) for k in want}
+        assert got == want, got
     finally:
         await fed.close()

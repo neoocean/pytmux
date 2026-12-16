@@ -1,4 +1,4 @@
-"""ime-indicator 플러그인 — 화면 우상단에 현재 IME(한/영) 상태 배지(코드네임 ime-indicator).
+"""ime-indicator 플러그인 — 활성 패널의 커서 줄 오른쪽 끝에 현재 IME(한/영) 상태 배지(코드네임 ime-indicator).
 
 기능 전체가 이 디렉토리 안에 있다. 디렉토리를 통째로 지우면 `ime-indicator` 명령은
 검색·자동완성·디스패치 어디에도 잡히지 않고 배지도 사라진다 — 코어는 패널로 보낼 확정
@@ -40,12 +40,22 @@ from pytmuxlib import i18n
 
 from . import oskbd
 
-# 한/영 자동 전환(pytmux-868)의 알림 한 줄. i18n 은 순수 모듈이라 서버가 읽어도 무겁지 않다.
+# IME 명령 설명과 한/영 자동 전환(pytmux-868) 알림. i18n 은 순수 모듈이라 서버가 읽어도 무겁지 않다.
 i18n.register({
-    "ko": {"ime.autoswitch.now": "한/영 자동 전환: {mode}",
+    "ko": {"cmd.ime-autoswitch": "한/영 자동 전환 — 스페이스 또는 . , ? ! 입력 시 잘못된 자판으로 친 낱말을 고친다 "
+                                 "[on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · 인자 없으면 켜기/끄기 토글, 기본 off)",
+           "cmd.ime-autoswitch-mode": "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 off)",
+           "cmd.ime-indicator": "활성 패널의 커서 줄 오른쪽 끝에 IME(한/영) 상태 배지 표시 토글",
+           "ime.autoswitch.os_unavailable": "OS 입력 모드를 전환할 수 없습니다",
+           "ime.autoswitch.now": "한/영 자동 전환: {mode}",
            # pytmux-962 — `claude` 는 패널마다 갈리므로 어디서 켜지는지 함께 말한다.
            "ime.autoswitch.now_claude": "한/영 자동 전환: claude (Claude Code 패널에서만 켜짐)"},
-    "en": {"ime.autoswitch.now": "IME auto-switch: {mode}",
+    "en": {"cmd.ime-autoswitch": "IME auto-switch — correct words typed with the wrong keyboard layout when you type a space or . , ? ! "
+                                 "[on|suggest|claude|off] (claude = Claude Code panes only · toggle with no argument, default off)",
+           "cmd.ime-autoswitch-mode": "Switch the OS input mode after a word correction [on|off] (default off)",
+           "cmd.ime-indicator": "Toggle the IME status badge at the right end of the cursor row in the active pane",
+           "ime.autoswitch.os_unavailable": "Could not switch the OS input mode",
+           "ime.autoswitch.now": "IME auto-switch: {mode}",
            "ime.autoswitch.now_claude": "IME auto-switch: claude (on in Claude Code panes only)"},
 })
 
@@ -74,6 +84,7 @@ def init_client(app):
     app.ime_show = True
     # 한/영 자동 전환(pytmux-868) — 서버 status 의 `ime_autoswitch` 가 권위값이다(기본 off).
     app.ime_autoswitch = "off"
+    app.ime_autoswitch_mode = "off"
     app._ime_feedback = None
     # §9.1: plain ssh 원격이면 로컬 OS 질의는 원격 박스 키보드를 봐 틀리다. 전송로
     # ②(ssh -R 역포워드 unix 소켓, imeagent.py)가 깔려 있으면(PYTMUX_IME_SOCK) 그
@@ -87,7 +98,7 @@ def init_client(app):
         if remote else None
     app._ime_sock = (oskbd.connect_agent(app._ime_agent_path)
                      if app._ime_agent_path else None)
-    app._ime_sock_buf = b""
+    app._ime_agent_wire = None
     # 소켓이 권위면 OS 질의 경로는 끈다(소켓 끊기면 client_key 휴리스틱이 재개).
     sid = (None if (remote or app._ime_sock is not None)
            else oskbd.current_source_id())
@@ -126,11 +137,13 @@ def server_opts_init(server, opts):
     from .cmdmap import AUTOSWITCH_MODES
     mode = po.get("ime_autoswitch", "off")
     server.ime_autoswitch = mode if mode in AUTOSWITCH_MODES else "off"
+    server.ime_autoswitch_mode = "on" if po.get("ime_autoswitch_mode") == "on" else "off"
 
 
 def server_opts_serialize(server):
     return {"ime_show": bool(getattr(server, "ime_show", True)),
-            "ime_autoswitch": getattr(server, "ime_autoswitch", "off")}
+            "ime_autoswitch": getattr(server, "ime_autoswitch", "off"),
+            "ime_autoswitch_mode": getattr(server, "ime_autoswitch_mode", "off")}
 
 
 def server_status(server, sess, win, msg, full):
@@ -139,6 +152,7 @@ def server_status(server, sess, win, msg, full):
     if full:
         msg["ime_show"] = bool(getattr(server, "ime_show", True))
         msg["ime_autoswitch"] = getattr(server, "ime_autoswitch", "off")
+        msg["ime_autoswitch_mode"] = getattr(server, "ime_autoswitch_mode", "off")
 
 
 def next_autoswitch(cur, value):
@@ -161,6 +175,13 @@ def server_command(server, client, sess, action, msg):
         except Exception:
             pass        # 영속 실패로 토글 자체가 죽지 않게(값은 이미 섰다)
         return "broadcast"          # 붙어 있는 모든 클라가 같은 상태를 본다
+    if action == "set_ime_autoswitch_mode":
+        server.ime_autoswitch_mode = "on" if msg.get("value") is True else "off"
+        try:
+            server._save_opts()
+        except Exception:
+            pass
+        return "broadcast"
     if action == "set_ime_autoswitch":
         server.ime_autoswitch = next_autoswitch(getattr(server, "ime_autoswitch", "off"),
                                                 msg.get("value"))
@@ -186,6 +207,9 @@ def client_status(app, msg):
     if "ime_autoswitch" in msg:
         from . import autoswitch_client
         autoswitch_client.set_mode(app, msg["ime_autoswitch"])
+    if "ime_autoswitch_mode" in msg:
+        from . import autoswitch_client
+        autoswitch_client.set_os_mode(app, msg["ime_autoswitch_mode"])
 
 
 def handle_command(app, c, args):
@@ -195,6 +219,9 @@ def handle_command(app, c, args):
     if got is None:
         return False
     action, kw = got
+    if action == "set_ime_autoswitch_mode":
+        app.send_cmd(action, **kw)
+        return True
     if action == "set_ime_autoswitch":
         from . import autoswitch_client
         autoswitch_client.set_mode(app, next_autoswitch(
@@ -234,9 +261,10 @@ def client_tick(app):
             and getattr(app, "_ime_sock", None) is None):
         app._ime_sock = oskbd.connect_agent(app._ime_agent_path)
         if app._ime_sock is not None:
-            app._ime_sock_buf = b""
+            app._ime_agent_wire = None
     if not (getattr(app, "_ime_os", False)
-            or getattr(app, "_ime_sock", None) is not None):
+            or getattr(app, "_ime_sock", None) is not None
+            or getattr(app, "ime_autoswitch_mode", "off") == "on"):
         return False
     if getattr(app, "_ime_os_timer", None) is None:
         # macOS: 변경 감시 헬퍼 1회 기동(비 macOS·실패·소켓 모드면 None → 소켓
@@ -265,22 +293,33 @@ def _poll(app):
     재개). ② macOS 감시 헬퍼(_ime_watch) 가동 시 헬퍼 stdout 드레인. ③ 그 외
     (Windows·폴백)는 인프로세스 TIS/IMM 1회 질의. 새 정보 없음/일시 실패는 직전
     상태 유지(깜빡임 방지)."""
+    import time
+    from . import autoswitch_client
+
     # ① ssh -R 에이전트 소켓이 권위(로컬 머신 한/영) — OS 질의보다 우선.
     sock = getattr(app, "_ime_sock", None)
     if sock is not None:
-        sid, app._ime_sock_buf, closed = oskbd.read_agent(
-            sock, getattr(app, "_ime_sock_buf", b""))
-        if closed:                         # 에이전트/포워드 끊김 → 폴백·재연결
-            try:
-                sock.close()
-            except Exception:
-                pass
-            app._ime_sock = None           # client_key 휴리스틱 재개, tick 재연결
-            return
-        if sid is None:                    # 새 줄 없음 — 유지
-            return
-        _apply_sid(app, sid)
+        from .agentwire import ClientPeer
+
+        peer = getattr(app, "_ime_agent_wire", None)
+        if peer is None:
+            peer = app._ime_agent_wire = ClientPeer()
+        try:
+            sid = peer.read(sock, time.monotonic())
+            if getattr(app, "ime_autoswitch_mode", "off") == "on":
+                peer.negotiate(time.monotonic())
+            autoswitch_client.tick_os_mode(app, remote=True)
+            if getattr(app, "_ime_sock", None) is sock:
+                peer.flush(sock)
+            if sid is not None:
+                _apply_sid(app, sid)
+        except (EOFError, OSError, ValueError):
+            autoswitch_client.disconnect_agent(app)
+            autoswitch_client.tick_os_mode(app, remote=True)
         return
+    autoswitch_client.tick_os_mode(
+        app, remote=bool(getattr(app, "_ime_agent_path", None)) or _is_ssh_remote(),
+    )
     if not getattr(app, "_ime_os", False):
         return
     watch = getattr(app, "_ime_watch", None)

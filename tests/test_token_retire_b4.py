@@ -2,16 +2,14 @@
 걷은 뒤.
 
 시나리오 `pytmux/claude_token_tracking_retirement_scenario_2026-12-09` §7.2 B4 의 관문 중 정본
-쪽을 이 파일이 잰다(GUI 쪽은 Rust — `base/src/cmdline.rs` 의 `RETIRED_COMMANDS` 와 픽스처
-`client_cmds.json` 의 `retired` 칸):
+쪽을 이 파일이 잰다(GUI 쪽은 Rust — `base/src/cmdline.rs` 의 명령 줄 시험):
 
 - 옛 opts.json 에 동기화 주소·키가 있어도 서버가 **바깥으로 연결을 열지 않는다** — 이름 풀이
   (`socket.getaddrinfo`)를 가로채 루프백 밖은 0 회. 서버 곁 태스크 · 헤드리스 CLI · 옛 판 GUI 의
   `plugin_cmd` 세 길을 다 지난다. 가로채기가 실제로 무는지는 같은 창에서 대조군으로 잰다.
 - 동기화 모듈이 저장소에 없다(시험이 실 동기화 서버에 닿는 길 = «token_sync HTTP 530» 실패군이
   사라진다).
-- `claude-token-sync` · `claude-tokens-sync` 는 정본 클라 · 서버(GUI) · CLI 에서 **같은 안내**로
-  답한다. 하위 명령(on · enroll · now …)이 무엇이든 같다.
+- 옛 동기화 명령은 인자와 관계없이 미등록 명령으로 처리된다.
 - 옛 키는 읽고 버린다. 저장 뒤 `token_sync*` 가 없다. **키 값(비밀)이 로그·저장 파일에 안 남는다.**
 
 (G1~G3 회귀 오라클은 `test_token_retire_b1.py` · `test_token_retire_b2.py` · `test_usage_api.py` 가
@@ -105,9 +103,9 @@ async def test_old_sync_opts_open_no_outbound_connection_on_any_path():
             for line in ("claude-token-sync enroll ABCD-1234", "claude-token-sync now",
                          "claude-tokens-sync on " + _URL, "claude-token-sync status"):
                 c, *args = line.split()
-                assert featurecalls_io.server_control(s2, None, c, args) ==                     i18n.t(cmdmap.RETIRED_NOTICE), line
-                assert srv.handle_control(line) == i18n.t(cmdmap.RETIRED_NOTICE), line
-            # ③ 옛 판 GUI 의 plugin_cmd(서버가 안내로 답한다).
+                assert featurecalls_io.server_control(s2, None, c, args) is None, line
+                assert srv.handle_control(line) == f"unknown: {c}", line
+            # ③ 옛 판 GUI 의 plugin_cmd(서버가 화면 없음으로 답한다).
 
             class _W:
                 def write(self, b):
@@ -170,7 +168,7 @@ async def test_sync_modules_and_server_are_gone():
     assert 'os.environ["PYTMUX_TOKEN_SYNC_URL"]' not in src
 
 
-# ---- 은퇴 안내 --------------------------------------------------------------------
+# ---- 미등록 명령 --------------------------------------------------------------------
 class _App:
     """정본 클라의 기능 디스패치가 만지는 것만 흉내 — 무엇이 «열렸나» 를 다 기록한다."""
 
@@ -187,9 +185,9 @@ class _App:
         self.opened.append(("push_screen", a))
 
 
-async def test_the_retired_names_share_the_one_notice_and_are_not_advertised():
+async def test_the_retired_names_are_unregistered_and_not_advertised():
     for name in RETIRED_B4:
-        assert cmdmap.retired(name) == cmdmap.RETIRED_NOTICE, name
+        assert cmdmap.retired(name) is None, name
         assert cmdmap.to_action(name, ["status"]) is None, (name, "이름이 아직 액션으로 풀린다")
     advertised = {row[0] for row in tooltable.TOOL_COMMANDS}
     assert not advertised & set(RETIRED_B4), advertised & set(RETIRED_B4)
@@ -198,19 +196,16 @@ async def test_the_retired_names_share_the_one_notice_and_are_not_advertised():
         assert not [k for k in i18n._CATALOG[loc] if k.startswith("tsync.")], loc
 
 
-async def test_the_canonical_client_answers_each_name_with_the_notice_and_sends_nothing():
-    """뮤테이션: `cmdmap.RETIRED` 에서 `claude-token-sync` 를 빼면 아무도 안 먹어 False 가 된다."""
+async def test_the_canonical_client_leaves_each_name_unhandled_and_sends_nothing():
     for name in RETIRED_B4:
         for args in ([], ["status"], ["enroll", "ABCD-1234"], ["on", _URL]):
             app = _App()
-            assert clientfeatures.handle_command(app, name, args) is True, (name, args)
-            assert app.msgs == [i18n.t("ccmsg.retired_usage")], (name, app.msgs)
+            assert clientfeatures.handle_command(app, name, args) is False, (name, args)
+            assert not app.msgs, (name, app.msgs)
             assert not app.sent and not app.opened, (name, app.sent, app.opened)
 
 
-async def test_the_server_and_the_cli_answer_with_the_same_text():
-    """옛 판 GUI(pytmux-934 이전)는 이 이름을 `plugin_cmd` 로 보낸다(`base::cmdline::RETIRED_COMMANDS`) — 서버가
-    notice 로 답한다. 헤드리스 CLI(`pytmux cmd claude-token-sync …`)도 같은 글이다."""
+async def test_the_server_and_the_cli_reject_unregistered_names():
     from pytmuxlib.model import ClientConn
 
     class _W:
@@ -229,17 +224,16 @@ async def test_the_server_and_the_cli_answer_with_the_same_text():
             sent.append(obj)
             return True
         srv._send_to = _to
-        want = {"t": "notice", "sev": "info", "key": "ccmsg.retired_usage",
-                "kw": {}, "text": i18n.t("ccmsg.retired_usage")}
         for name in RETIRED_B4:
             sent.clear()
             await srv._handle_cmd(client, {"t": "cmd", "action": "plugin_cmd",
                                            "name": name, "args": ["now"]})
             assert await wait_for(lambda: sent, 2.0), name
-            assert sent == [want], (name, sent)
-            assert CC.server_control(srv, sess, name, ["status"]) == \
-                i18n.t("ccmsg.retired_usage"), name
-            assert srv.handle_control(name + " status") == i18n.t("ccmsg.retired_usage"), name
+            assert sent == [{"t": "notice", "sev": "warn",
+                             "key": "msg.plugin_screen_missing", "kw": {"name": name},
+                             "text": f"{name}: 이 기능은 화면 스펙을 제공하지 않습니다"}], (name, sent)
+            assert CC.server_control(srv, sess, name, ["status"]) is None, name
+            assert srv.handle_control(name + " status") == f"unknown: {name}", name
         assert not any(hasattr(srv, k) for k in _OLD_KEYS), "동기화 속성이 서버에 섰다"
 
 

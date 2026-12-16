@@ -84,9 +84,8 @@ pub fn answer_command(prompt: Prompt, answer: &str) -> Option<Command> {
         Prompt::SetHook => None,
         Prompt::SetPrefix => None,
         Prompt::KillServer => Some(Command::KillServer),
-        // 재시작 둘은 아래 갈래에서 이미 처리된다(부수효과가 둘이라 명령 하나로
-        // 못 옮긴다).
-        Prompt::RestartServer | Prompt::RestartAll => None,
+        // 재시작 확인은 GUI가 직접 처리한다.
+        Prompt::RestartServer | Prompt::RestartAll | Prompt::RestartCold => None,
         // 빈 host 는 아무 일도 아니다 — 어느 상자에 붙을지 모르는 채로 보내면
         // 서버가 빈 이름으로 ssh 를 띄운다.
         // `C via B`(다중홉) 문법까지 여기서 갈린다 — 파싱은 proto 한 곳이다.

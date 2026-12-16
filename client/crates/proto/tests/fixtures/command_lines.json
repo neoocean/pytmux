@@ -808,6 +808,15 @@
       ]
     },
     {
+      "key": "restart-cold",
+      "line": "restart-cold",
+      "effects": [
+        {
+          "local": "confirm_restart_cold"
+        }
+      ]
+    },
+    {
       "key": "reconnect",
       "line": "reconnect",
       "effects": [

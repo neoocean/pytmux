@@ -69,6 +69,7 @@
     "respawn-pane": "패널",
     "restart-all": "설정/기타",
     "restart-check": "설정/기타",
+    "restart-cold": "설정/기타",
     "restart-server": "설정/기타",
     "restore-layout": "레이아웃",
     "rotate-window": "패널",
@@ -168,6 +169,7 @@
     "respawn-pane": "패널 셸 재시작",
     "restart-all": "전체 재시작 — 서버 세션유지 재시작 + 클라 재기동(별칭 full-restart). 서버·클라 코드 모두 갱신. 실행 전 드라이런 자동 점검, FAIL 시 재확인",
     "restart-check": "독립 드라이런 — 실행 없이 안전성(re-exec·직렬화·fd·relaunch) 점검 팝업(별칭 restart-dry-run)",
+    "restart-cold": "완전 재시작 — 모든 라이브 셸과 작업을 종료한 뒤 서버와 클라이언트를 새로 기동",
     "restart-server": "작업 보존 재시작 — 셸/PTY 를 살린 채 서버 코드만 교체(재접속). 실행 전 드라이런 자동 점검, FAIL 시 재확인",
     "restore-layout": "전체 레이아웃 복원(서버 영속)",
     "rotate-window": "윈도우 내 패널 회전",
@@ -267,6 +269,7 @@
     "respawn-pane": "Restart pane shell",
     "restart-all": "Full restart — server session-preserving restart + client relaunch (alias full-restart). Updates both server·client code. Auto dry-run first, re-confirm on FAIL",
     "restart-check": "Standalone dry-run — check safety (re-exec·serialize·fd·relaunch) without running, popup (alias restart-dry-run)",
+    "restart-cold": "Cold restart — end all live shells and jobs, then start a fresh server and client",
     "restart-server": "Work-preserving restart — swap server code keeping shells/PTY (reconnect). Auto dry-run first, re-confirm on FAIL",
     "restore-layout": "Restore full layout (server-persisted)",
     "rotate-window": "Rotate panes in window",
@@ -638,6 +641,7 @@
     "restart-all-check",
     "restart-check",
     "restart-client-server",
+    "restart-cold",
     "restart-dry-run",
     "restart-server",
     "restore-layout",
@@ -1183,6 +1187,12 @@
         "restart-all-check",
         "restart-check",
         "restart-dry-run"
+      ],
+      "dispatches_on_name": false
+    },
+    {
+      "names": [
+        "restart-cold"
       ],
       "dispatches_on_name": false
     },

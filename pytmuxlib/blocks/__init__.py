@@ -108,6 +108,7 @@ def clear_blocks_dirty(pane):
 #: S08). 네이티브 클라의 같은 줄(`base::PALETTE`)과 **같은 이름·같은 분류**라야 한다 — 갈림
 #: 대장이 그 자리를 실제로 찾아본다. 설명 문구는 블록 고르기 도움말(`clientside`)과 한 벌이다.
 from pytmuxlib.tooltable import SELECT_BLOCKS_HELP as _SELECT_BLOCKS_HELP  # noqa: E402
+from pytmuxlib.tooltable import SELECT_BLOCKS_HELP_EN as _SELECT_BLOCKS_HELP_EN  # noqa: E402
 
 
 def init_client(app):

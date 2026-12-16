@@ -1,4 +1,6 @@
-"""pytmux-634 — `:` 줄 선택지 모드의 답지(`client/scripts/gen_prompt_choices.py`)가 정본
+"""`:` 줄에서 이름 후보를 채우고 선택지를 실행하는 정본 PromptScreen 을 잰다.
+
+pytmux-634 — `:` 줄 선택지 모드의 답지(`client/scripts/gen_prompt_choices.py`)가 정본
 `PromptScreen` 과 같은가 — 그리고 정본이 그 모드에서 죽지 않는가.
 
 GUI 팔레트는 이 답지(`prompt_choices.json`)에 대고 맞춘다. 그러니 답지가 정본 프롬프트의
@@ -64,5 +66,32 @@ async def test_every_fixture_row_matches_the_live_prompt():
             scr.on_input_submitted(type("E", (), {"value": inp.value})())
             want = row["lines"][(base + 1) % len(row["lines"])]
             assert captured == [want], (captured, want)
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_tab_completes_the_highlighted_command_name():
+    from pytmuxlib.clientscreens import PromptScreen
+
+    srv, task, sock = await server_only()
+    app = make_app(sock, {})
+    try:
+        async with app.run_test(size=(100, 30)) as pilot:
+            captured = []
+            for extra, row in [((), 0), (("down",), 1)]:
+                prompt = PromptScreen("command", ":", "", None)
+                await app.push_screen(prompt, captured.append)
+                await pilot.press("c", "l", "o", "s", *extra)
+                inp = prompt.query_one(Input)
+                assert prompt._sel == row
+                expected = prompt._cand[row][0]
+                if row == 0:
+                    assert expected == "close-tab"
+                await pilot.press("tab", "tab")
+                assert inp.value == expected + " "
+                assert inp.cursor_position == len(inp.value)
+                assert app.screen is prompt
+                await pilot.press("enter")
+                assert captured[-1] == expected + " ", captured
     finally:
         await teardown(srv, task, sock)

@@ -8,8 +8,8 @@
 <link rel="apple-touch-icon" href="/image/pytmux-icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://matomo.woojinkim.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://matomo.woojinkim.org; connect-src 'self' https://matomo.woojinkim.org; base-uri 'self'; frame-ancestors 'self'">
-<title>ime-indicator — pytmux 기능</title>
-<meta name="description" content="pytmux ime-indicator 기능 — 한/영 IME 상태 배지를 활성 패널의 커서 줄 오른쪽 끝에 표시.">
+<title>한/영 배지와 자동 전환 — pytmux 기능</title>
+<meta name="description" content="pytmux 한/영 배지와 자동 전환">
 <link rel="stylesheet" href="../../styles.css">
 <script>
   var _paq = window._paq = window._paq || [];
@@ -28,25 +28,62 @@
 
       <header style="margin-bottom:8px;">
         <span class="kicker">기능 · 입력</span>
-        <h1 style="font-size:36px;letter-spacing:-1px;margin:6px 0 10px;">ime-indicator</h1>
-        <p style="font-size:18px;">지금 입력 소스가 한글인지 영문인지 <strong>활성 패널의 커서 줄 오른쪽 끝 배지</strong>로 보여줍니다(조합 중인 글자와 같은 높이라 시선을 옮기지 않아도 됩니다). 터미널 앱은 IME 상태를 보여주지 않아 한/영 오타가 잦은 것을 줄여 줍니다.</p>
+        <h1 style="font-size:36px;letter-spacing:-1px;margin:6px 0 10px;">한/영 배지와 자동 전환</h1>
+        <p style="font-size:18px;">한/영 모드를 잘못 두고 낱말을 쳤다면 스페이스나 <code>. , ? !</code>를 눌렀을 때 교정할 수 있습니다. 서버는 커서 앞에 원문이 그대로 보이는지 확인한 뒤 낱말을 바꿉니다.</p>
       </header>
       <section>
-        <h2 style="border-top:none;">여는 법</h2>
+        <h2 id="autoswitch" style="border-top:none;">켜기와 끄기</h2>
+        <p>pytmux 명령창(<code>:</code>)에서 아래 명령을 입력합니다.</p>
         <table>
-          <thead><tr><th>명령</th><th>설명</th></tr></thead>
+          <thead><tr><th>명령</th><th>동작</th></tr></thead>
           <tbody>
-            <tr><td><code>ime-indicator</code></td><td>한/영 배지 표시 토글 [on|off] (별칭 <code>ime</code>)</td></tr>
+            <tr><td><code>ime-autoswitch off</code></td><td>자동 교정과 제안을 끕니다. 기본값입니다.</td></tr>
+            <tr><td><code>ime-autoswitch suggest</code></td><td>입력을 그대로 보내고 교정 후보가 있으면 배지로 방향을 알립니다.</td></tr>
+            <tr><td><code>ime-autoswitch on</code></td><td>확실한 후보는 교정하고 애매한 후보는 배지로 제안합니다.</td></tr>
+            <tr><td><code>ime-autoswitch claude</code></td><td>Claude Code로 감지된 패널에서만 <code>on</code>처럼 동작합니다.</td></tr>
           </tbody>
         </table>
+        <p><code>ime-autoswitch-mode on</code>을 쓰면 교정 성공 뒤 OS 입력 모드도 교정된 언어로 바꾸려고 시도합니다. <code>ime-autoswitch-mode off</code>를 쓰면 낱말만 교정합니다. 이 설정의 기본값은 <code>off</code>입니다.</p>
+      </section>
+      <section>
+        <h2>배지 읽기</h2>
+        <p>활성 패널의 커서 줄 오른쪽 끝에 현재 입력 모드가 나옵니다. TUI의 <code>[한]</code>과 <code>[EN]</code>은 각각 한글과 영문입니다. GUI에서는 배지 손잡이가 한글이면 왼쪽, 영문이면 오른쪽에 놓입니다. <code>ime-indicator on</code>과 <code>ime-indicator off</code>로 상태 배지 표시를 바꿉니다.</p>
+        <ul>
+          <li><code>EN→한</code> / <code>한→EN</code>은 낱말이 바뀐 방향입니다.</li>
+          <li><code>한?</code> / <code>EN?</code>은 낱말을 그대로 두고 제안한 방향입니다.</li>
+          <li><code>↶</code>는 낱말을 되돌렸다는 뜻입니다.</li>
+          <li><code>한!</code> / <code>EN!</code>은 낱말은 바뀌었지만 OS 입력 모드를 바꾸지 못했다는 뜻입니다.</li>
+        </ul>
         <figure>
-          <img src="../../image/33-ime.svg" alt="IME 배지">
-          <figcaption>[EN]/[한] 상태 배지 — 커서 줄, 활성 패널 오른쪽 끝.</figcaption>
+          <img src="../../image/33-ime.svg" alt="활성 패널의 한/영 상태 배지">
+          <figcaption>활성 패널의 커서 줄 오른쪽 끝에 있는 한/영 상태 배지</figcaption>
         </figure>
       </section>
       <section>
-        <h2>메모</h2>
-        <p>macOS 에선 입력소스 감시 헬퍼(oskbd)를 자식 프로세스로 띄워 상태를 받습니다. 배지는 표시 전용이라 입력 스트림에는 관여하지 않습니다.</p>
+        <h2>되돌리기와 예외 단어</h2>
+        <p>교정 직후 다른 낱말을 치기 전에 <kbd>Backspace</kbd>를 누르면 원래 낱말과 뒤의 구분자가 돌아옵니다. 되돌리기는 OS 입력 모드를 바꾸지 않습니다.</p>
+        <p>예외 단어를 보려면 클라이언트가 쓰는 설정 파일과 같은 폴더의 <code>ime-keep.txt</code>를 엽니다. 파일이 없으면 UTF-8로 만듭니다. 교정에서 빼려는 원래 낱말을 한 줄에 하나씩 적습니다. 다음 낱말을 판정할 때 변경 사항을 읽습니다. 같은 클라이언트에서 같은 낱말의 교정을 두 번 되돌리면 해당 낱말이 예외에 추가될 수도 있습니다.</p>
+      </section>
+      <section>
+        <h2>슬래시 명령과 셸 명령</h2>
+        <p><code>/</code> 뒤에 한글 자판으로 잘못 친 <code>/mcp</code> 같은 명령은 등록된 영문 이름으로 교정할 수 있습니다.</p>
+        <p><code>on</code>에서는 <code>cls</code>, <code>dir</code>, <code>sls</code>처럼 한 음절로 조합된 일부 셸 명령도 고칩니다. 지원 서버에서 <code>&gt;</code>, <code>$</code>, <code>#</code>, <code>%</code>로 끝나는 프롬프트의 첫 낱말 뒤에 스페이스를 눌러야 합니다. 화면에서 앞 경계를 확인할 수 있으면 빈 입력 줄에서 <kbd>Backspace</kbd>를 누른 뒤 친 첫 낱말도 교정할 수 있습니다.</p>
+      </section>
+      <section>
+        <h2>교정하지 않는 경우</h2>
+        <ul>
+          <li>Vim처럼 대체 화면을 쓰는 전체 화면 앱은 교정하지 않습니다. 감지된 Claude Code 패널은 예외입니다.</li>
+          <li>화면에 입력이 표시되지 않는 비밀번호 입력은 교정하지 않습니다.</li>
+          <li>스페이스나 문장부호 없이 <kbd>Enter</kbd>로 끝낸 낱말은 교정하지 않습니다.</li>
+          <li>교정을 지원하지 않는 옛 서버에는 원문과 구분자를 그대로 보냅니다.</li>
+        </ul>
+        <h2>알려진 한계</h2>
+        <ul>
+          <li>한글로 확정된 글자에서 원래 영문 대문자를 복원하지 못할 수 있습니다.</li>
+          <li>한 음절은 짧아서 교정되지 않거나 제안만 표시될 수 있습니다.</li>
+          <li>입력기의 «자동 순서 교정»은 지원하지 않습니다. 확정된 글자를 두벌식 자판 규칙으로 되짚습니다.</li>
+          <li><code>&gt;</code>로 끝나는 다른 앱의 프롬프트에서도 첫 낱말 <code>약</code> 뒤에 스페이스를 누르면 <code>dir</code>로 바뀔 수 있습니다. <code>약</code>을 예외에 넣으면 그대로 둘 수 있습니다.</li>
+        </ul>
       </section>
 
       <section>

@@ -139,7 +139,10 @@ def python_suite_verdict(out, rc):
     절단(요약줄 자체가 없다)도 실패다: 부하로 러너가 죽으면 "아무 실패도 없었다"처럼
     보이는데, 그건 아무것도 안 잰 것이다.
     """
-    m = re.search(r"(\d+)\s+passed[^\n]*?(\d+)\s+failed", out)
+    # 마지막 요약줄을 본다 — 러너를 자식으로 띄우는 시험의 출력에도 「0 passed, 0 failed」 가 있다.
+    # 첫 줄을 집던 동안 3543건이 통과한 실행을 «통과 0건» 으로 적었다(2026-12-17).
+    found = list(re.finditer(r"(\d+)\s+passed[^\n]*?(\d+)\s+failed", out))
+    m = found[-1] if found else None
     if not m:
         return "요약줄(N passed, N failed)이 없다 — 절단됐거나 러너가 죽었다"
     passed, failed = int(m.group(1)), int(m.group(2))

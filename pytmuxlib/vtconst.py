@@ -14,6 +14,8 @@ from functools import lru_cache
 
 from wcwidth import wcwidth as _wcwidth_base
 
+from .vtpalette import FG_BG_256 as FG_BG_256
+
 # ── 폭 계산(구 pyte.screens.wcwidth 대응) ─────────────────────────────────────
 #: 화면 그리드 폭 함수(캐시). nativescreen.draw/display 가 모듈 전역으로 참조하며,
 #: cellwidth 가 모호폭(EAW='A') 인지로 이 심볼을 교체(모듈 전역 조회 시점 패치).
@@ -134,38 +136,6 @@ PYTE_COLOR_TYPOS = {"bfightmagenta": "brightmagenta"}
 
 FG_256 = 38
 BG_256 = 48
-
-# 256색 테이블(구 pyte.graphics._FG_BG_256 → FG_BG_256). Pygments 유래(BSD).
-_FG_BG_256 = [
-    (0x00, 0x00, 0x00),  # 0
-    (0xcd, 0x00, 0x00),  # 1
-    (0x00, 0xcd, 0x00),  # 2
-    (0xcd, 0xcd, 0x00),  # 3
-    (0x00, 0x00, 0xee),  # 4
-    (0xcd, 0x00, 0xcd),  # 5
-    (0x00, 0xcd, 0xcd),  # 6
-    (0xe5, 0xe5, 0xe5),  # 7
-    (0x7f, 0x7f, 0x7f),  # 8
-    (0xff, 0x00, 0x00),  # 9
-    (0x00, 0xff, 0x00),  # 10
-    (0xff, 0xff, 0x00),  # 11
-    (0x5c, 0x5c, 0xff),  # 12
-    (0xff, 0x00, 0xff),  # 13
-    (0x00, 0xff, 0xff),  # 14
-    (0xff, 0xff, 0xff),  # 15
-]
-# colors 16..231: 6x6x6 색 큐브
-_valuerange = (0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff)
-for _i in range(216):
-    _r = _valuerange[(_i // 36) % 6]
-    _g = _valuerange[(_i // 6) % 6]
-    _b = _valuerange[_i % 6]
-    _FG_BG_256.append((_r, _g, _b))
-# colors 232..255: grayscale
-for _i in range(24):
-    _v = 8 + _i * 10
-    _FG_BG_256.append((_v, _v, _v))
-FG_BG_256 = ["{0:02x}{1:02x}{2:02x}".format(r, g, b) for r, g, b in _FG_BG_256]
 
 # ── 문자셋 매핑(구 pyte.charsets) ─────────────────────────────────────────────
 LAT1_MAP = "".join(map(chr, range(256)))

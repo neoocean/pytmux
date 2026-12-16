@@ -27,6 +27,10 @@ fn ctrl_c_copies_the_selection_and_leaves_the_buffer_alone() {
     assert_eq!(editor.text(), "가나다라", "복사가 버퍼를 건드렸다");
     // Windows 관례 이름도 같은 일이다.
     assert_eq!(editor.press(Key::Insert, Mods::CTRL), EditorKey::Copy("다라".into()));
+    // Ctrl+Shift+C 는 대문자로 온다.
+    assert_eq!(editor.press(Key::Char('C'), Mods::CTRL), EditorKey::Copy("다라".into()));
+    assert_eq!(editor.press(Key::Char('X'), Mods::CTRL), EditorKey::Copy("다라".into()));
+    assert_eq!(editor.text(), "가나");
 }
 
 #[test]

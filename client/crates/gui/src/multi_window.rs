@@ -108,6 +108,7 @@ pub(crate) fn decide(window_id: WindowId, ctx: &AppContext) -> CloseAction {
 /// 답한다 — 상류가 창을 놓으면 [`window_closed`] 가 뒤를 치운다.
 pub(crate) fn close_requested(window_id: WindowId, ctx: &mut AppContext) -> ApproveTerminateResult {
     match decide(window_id, ctx) {
+        CloseAction::QuitApp if proto::boot::restart_cold_pending() => ApproveTerminateResult::Cancel,
         CloseAction::QuitApp => crate::quit_now(),
         CloseAction::CloseWindow => {
             if let Some(n) = ordinal_of(window_id) {
@@ -125,6 +126,7 @@ pub(crate) fn close_requested(window_id: WindowId, ctx: &mut AppContext) -> Appr
 /// 비동기 닫기를 기다리지 않는다. `session_view` 꼬리의 2026-07-30 실측 주석).
 pub(crate) fn close_from_view(window_id: WindowId, ctx: &mut AppContext) {
     match decide(window_id, ctx) {
+        CloseAction::QuitApp if proto::boot::restart_cold_pending() => (),
         CloseAction::QuitApp => crate::quit_now(),
         CloseAction::CloseWindow => {
             if let Some(n) = ordinal_of(window_id) {
@@ -428,6 +430,8 @@ mod tests {
             "let alive: Vec<WindowId> = ctx.window_ids().collect();",
             "pub(crate) fn close_requested(window_id: WindowId, ctx: &mut AppContext) -> ApproveTerminateResult {\n    match decide(window_id, ctx) {",
             "pub(crate) fn close_from_view(window_id: WindowId, ctx: &mut AppContext) {\n    match decide(window_id, ctx) {",
+            "CloseAction::QuitApp if proto::boot::restart_cold_pending() => ApproveTerminateResult::Cancel,",
+            "CloseAction::QuitApp if proto::boot::restart_cold_pending() => (),",
             "CloseAction::QuitApp => crate::quit_now(),",
             "if had > 0 && now == 0 {\n        crate::quit_now();",
             ".with_new_tab()",

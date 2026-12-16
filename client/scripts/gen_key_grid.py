@@ -168,6 +168,10 @@ def collect(root: pathlib.Path):
                                      cu if cu is not None else leg, kbd=5)
             mok2_out = canon_bytes(XTermParser, events, key_to_bytes,
                                    cu if cu is not None else leg, mok=2)
+            source = cu if cu is not None else leg
+            pressed = {name: canon_bytes(XTermParser, events, key_to_bytes, source, kbd)[0]
+                       for name, kbd in (("kitty2", 2), ("kitty8", 8), ("kitty24", 24), ("kitty31", 31))}
+            mok1 = canon_bytes(XTermParser, events, key_to_bytes, source, mok=1)[0]
             name = "+".join(list(mods) + [key])
             rows.append({
                 "chord": name,
@@ -183,6 +187,8 @@ def collect(root: pathlib.Path):
                 "kitty": kitty_out[0],
                 "kitty5": kitty5_out[0],
                 "mok2": mok2_out[0],
+                "mok1": mok1,
+                **pressed,
                 "legacy_lost": legacy_out is not None and legacy_out[0] != target[0],
             })
     return rows
@@ -306,6 +312,15 @@ def main() -> int:
                                         separators=(",", ":")) for r in rows))
         fp.write('\n],\n "claude_edit": ')
         fp.write(json.dumps(claude_edit, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+        fp.write(',\n "event_cases": ')
+        fp.write(json.dumps([
+            {"chord": "a", "event": "repeat", "tui": "단말이 못 주는 키"},
+            {"chord": "a", "event": "release", "tui": "단말이 못 주는 키"},
+            {"chord": "left_shift", "event": "press", "tui": "단말이 못 주는 키"},
+            {"chord": "left_shift", "event": "release", "tui": "단말이 못 주는 키"},
+            {"chord": "keypad_enter", "event": "press", "tui": "단말이 못 주는 키"},
+            {"chord": "keypad_enter", "event": "release", "tui": "단말이 못 주는 키"},
+        ], ensure_ascii=False, separators=(",", ":")))
         fp.write("}\n")
     lost = sum(r["legacy_lost"] for r in rows)
     print(f"{args.out} — 칸 {len(rows)}개 · 레거시 단말이 못 주는 칸 {lost}개")

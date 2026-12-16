@@ -367,6 +367,7 @@ impl BlockList {
             | Action::ToggleSecureKeyboardEntry
             | Action::NewOsWindow
             | Action::RestartAll
+            | Action::RestartCold
             | Action::ToggleAutoRename => false,
             Action::SelectLast => {
                 let last = self.blocks.len().saturating_sub(1);

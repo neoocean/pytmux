@@ -37,6 +37,11 @@
     },
     {
       "axis": "client",
+      "key": "autoswitch_target_changed",
+      "feature": "ime-indicator"
+    },
+    {
+      "axis": "client",
       "key": "band_click",
       "feature": "blocks"
     },

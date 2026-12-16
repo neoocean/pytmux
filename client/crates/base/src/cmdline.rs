@@ -108,104 +108,22 @@ pub enum Line {
     StripBoxDrawing(Option<bool>),
     /// `inactive-dim-ratio [값]` — 이번 판만. `None` 은 지금 값을 알리기만.
     InactiveDimRatio(Option<String>),
-    /// **은퇴한 명령**([`RETIRED_COMMANDS`] · pytmux-880) — **클라가 제 손으로** 안내를 낸다
-    /// ([`retired_notice`] · 서버로는 아무것도 안 나간다). 정본도 같은 표(`cmdmap.RETIRED`)를 보고
-    /// 같은 글을 제 손으로 낸다(`claude.handle_command`).
-    /// ⛔ 종전(pytmux-880~930)에는 이름 그대로 서버(`plugin_cmd`)에 보내 안내를 서버에 맡겼다 —
-    /// 그러면 **옛 서버**(은퇴 전 판)는 그 이름을 아직 알아 기능을 실제로 돌린다(pytmux-934 실측:
-    /// `claude-token-log` 가 옛 토큰 팝업을 열었다). 정본 클라는 서버 판과 무관하게 안내했으니
-    /// 혼합 판에서만 두 클라가 갈렸다.
+    /// REC 은퇴 명령. GUI에서 안내를 표시한다.
     Retired(String),
 }
 
-/// 은퇴한 명령 이름 — 정본 `pytmuxlib/claude/cmdmap.py` 의 `RETIRED` 와 같다(픽스처
-/// `client_cmds.json` 의 `retired` 칸과 `category_conformance` 가 대조한다).
-///
-/// 팔레트·메뉴·목록에서는 빠졌지만 **친 사람에게는 답한다**(시나리오
-/// `claude_token_tracking_retirement_scenario_2026-12-09` §3.2). 모르는 이름으로 접으면 조용히
-/// 무시돼 「안 먹는 명령」이 된다 — 그래서 실행기가 이 이름을 받는다.
-///
-/// 차례는 픽스처와 같은 **이름순**이다(생성기가 `sorted(cmdmap.RETIRED)` 로 뽑는다).
-/// B2(pytmux-881): 리셋 카운트다운 화면 `usage-view` 와 그 별칭 `token-viewer`·`usage-clock`.
-/// 사용자 config 의 `bind-key … usage-view` 도 이 줄로 와서 같은 안내를 받는다.
-/// B3(pytmux-882): 전송 에러 자동 재시도 `auto-retry`(별칭 `retry`) · 세션 종료 토큰 요약
-/// `auto-token-on-exit`(별칭 `auto-token`·`token-on-exit`) · 토큰 절감 설정 팝업
-/// `claude-settings`(옛 이름 `token-saver`).
-/// B4(pytmux-883): 여러 머신 간 토큰 동기화 `claude-token-sync`(헤드리스 별칭 `claude-tokens-sync`).
-/// B5(pytmux-884): 토큰 사용량 팝업 `claude-token-log`(별칭 `token-usage`)와 그 탭을 따로 여는
-/// 이름(기간·세션·머신·경고 이력 + 별칭) · 한도 판 `usage-panel`(별칭 `usage-limits`·`limits` ·
-/// 판 id `claude-usage-panel`) · 모델 고르개 `model`(별칭 `model-config`·`claude-model` — 안내는
-/// `/model` 을 가리키는 제 문구 `ccmsg.retired_model`).
-/// B6(pytmux-885): 토큰 회계 — 활성 패널 계정 수동 지정 `claude-token-account`(짧은 이름
-/// `token-account`)와 토큰 회계 진단 로그 `claude-token-debug`(짧은 이름 `token-debug`).
-/// pytmux-930: 출력 캡처(REC) `capture-output`(별칭 `capture-toggle`)와 CLI 의 `record`·`replay` —
-/// 안내는 제 문구 `ccmsg.retired_rec`(토큰 묶음과 다른 결정이지만 같은 표·같은 길을 쓴다).
-pub const RETIRED_COMMANDS: &[&str] = &[
-    "auto-retry",
-    "auto-token",
-    "auto-token-on-exit",
-    "capture-output",
-    "capture-toggle",
-    "claude-model",
-    "claude-settings",
-    "claude-statusline-bridge",
-    "claude-token-account",
-    "claude-token-debug",
-    "claude-token-log",
-    "claude-token-machines",
-    "claude-token-period",
-    "claude-token-sessions",
-    "claude-token-sync",
-    "claude-tokens-sync",
-    "claude-usage-panel",
-    "claude-warn-history",
-    "claude-warns",
-    "limits",
-    "model",
-    "model-config",
-    "record",
-    "replay",
-    "retry",
-    "token-account",
-    "token-debug",
-    "token-machines",
-    "token-on-exit",
-    "token-period",
-    "token-saver",
-    "token-sessions",
-    "token-usage",
-    "token-viewer",
-    "usage-clock",
-    "usage-limits",
-    "usage-panel",
-    "usage-view",
-    "warn-history",
-];
+/// REC 은퇴 이름. 정본 `cmdmap.RETIRED_REC_COMMANDS`와 같다.
+pub const RETIRED_REC_COMMANDS: &[&str] = &["capture-output", "capture-toggle", "record", "replay"];
 
-/// 은퇴 안내 — 정본 `ccmsg.retired_usage`(토큰·사용량 묶음 B1~B6)의 한국어 원문. 영어 짝은
-/// `i18n/en_server.rs` 가 쥔다(같은 글을 새 서버도 보낸다). 정본 글과 같은지는
-/// `canon_phrase_conformance`(두 로케일)가, 이름 → 문구 짝은 `category_conformance` 가 픽스처
-/// `client_cmds.json` 의 `retired_notice` 칸(정본 `cmdmap.RETIRED` 그대로)과 잰다.
-pub const RETIRED_USAGE_NOTICE: &str =
-    "이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.";
-/// 모델 고르개 은퇴 안내 — 정본 `ccmsg.retired_model`(pytmux-884).
-pub const RETIRED_MODEL_NOTICE: &str = "이 기능은 은퇴했습니다. 모델은 Claude Code 의 /model 로 바꿉니다.";
 /// 출력 캡처(REC)·replay 은퇴 안내 — 정본 `ccmsg.retired_rec`(pytmux-930).
 pub const RETIRED_REC_NOTICE: &str =
     "출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.";
 
-/// 은퇴한 명령이면 답할 안내(한국어 원문 — 뷰가 `i18n::t` 로 로케일에 맞춘다), 아니면 `None`.
+/// REC 은퇴 명령이면 답할 안내(한국어 원문 — 뷰가 `i18n::t` 로 로케일에 맞춘다), 아니면 `None`.
 /// 정본 `cmdmap.retired(name)` 의 짝이다(그쪽은 i18n 열쇠를, 이쪽은 그 열쇠의 ko 글을 돌려준다).
 pub fn retired_notice(name: &str) -> Option<&'static str> {
     let name = name.trim().to_lowercase();
-    if !RETIRED_COMMANDS.contains(&name.as_str()) {
-        return None;
-    }
-    Some(match name.as_str() {
-        "model" | "model-config" | "claude-model" => RETIRED_MODEL_NOTICE,
-        "capture-output" | "capture-toggle" | "replay" | "record" => RETIRED_REC_NOTICE,
-        _ => RETIRED_USAGE_NOTICE,
-    })
+    RETIRED_REC_COMMANDS.contains(&name.as_str()).then_some(RETIRED_REC_NOTICE)
 }
 
 /// 은퇴한 기능 명령인가 — 옛 서버(은퇴 전 판)가 기능 표면(`plugin_surface`)에 실어 보내는 줄을
@@ -223,10 +141,13 @@ pub fn dim_ratio(arg: &str) -> Option<f32> {
 /// 이 액션을 뷰가 **확인 판 뒤에** 세우나 — 키·클릭·메뉴가 지나는 입구(pytmux-624).
 ///
 /// 정본에서 확인을 거치는 것은 `confirm_kill_tab`(탭 닫기 · `[x]`·`esc x`·`prefix &`) ·
-/// `prefix x` 의 `kill-pane? (y/N)` · `confirm_kill_server` 셋이다. 세션 뷰의
+/// `prefix x` 의 `kill-pane? (y/N)` · `confirm_kill_server` · 완전 재시작이다. 세션 뷰의
 /// `apply_action` 이 이 표대로 확인 판을 세운다(`session_view_tests` 가 이 표를 전수로 잰다).
 pub fn confirm_gate(action: Action) -> bool {
-    matches!(action, Action::KillTab | Action::KillPane | Action::KillServer)
+    matches!(
+        action,
+        Action::KillTab | Action::KillPane | Action::KillServer | Action::RestartCold
+    )
 }
 
 /// 팔레트(명령 판)에서 **고른** 줄이 하는 일 — 키 입구와 갈리는 것은 kill 둘뿐이다(pytmux-624).
@@ -420,7 +341,7 @@ fn shlex(text: &str) -> Option<Vec<String>> {
 
 /// 이름 하나(별칭을 이미 푼, 소문자)와 그 뒤 원문.
 fn resolve(name: &str, rest: &str) -> Option<Run> {
-    if RETIRED_COMMANDS.contains(&name) {
+    if RETIRED_REC_COMMANDS.contains(&name) {
         return Some(Run::Line(Line::Retired(name.to_owned())));
     }
     let words = shell_words(rest);
@@ -735,8 +656,8 @@ mod tests;
 #[cfg(test)]
 #[test]
 fn retired_commands_resolve_to_a_retired_line_not_silence() {
-    // pytmux-880: 모르는 이름(`None` = 조용히 무시)으로 접히면 친 사람이 안내를 못 받는다.
-    for name in RETIRED_COMMANDS {
+    // pytmux-930: 모르는 이름(`None` = 조용히 무시)으로 접히면 친 사람이 안내를 못 받는다.
+    for name in RETIRED_REC_COMMANDS {
         let want = Some(Run::Line(Line::Retired((*name).to_owned())));
         assert_eq!(run_line(name, &Aliases::default()), want);
         assert_eq!(run_line(&format!("{name} on"), &Aliases::default()), want, "인자가 있어도 같다");

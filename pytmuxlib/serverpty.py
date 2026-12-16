@@ -813,15 +813,17 @@ class ServerPtyMixin:
         바이트 동일 · 옛 클라는 모르는 칸을 무시). 보낸 값을 `_kbd_sent` 에 적어 `_kbd_changed` 가
         같은 값으로 거듭 방송하지 않게 한다.
 
-        `mok` 칸(pytmux-893)도 같은 규칙이다 — xterm modifyOtherKeys 유효 레벨(지금은 2 만)이고 0 이면
+        `mok` 칸(pytmux-893)도 같은 규칙이다 — xterm modifyOtherKeys 유효 레벨이고 0 이면
         칸이 없다. 옛 클라는 그 칸을 몰라 레거시 바이트를 보낸다(앱은 modifyOtherKeys 를 켰다고 알지만
         레거시 바이트도 그대로 읽는다 — 키가 덜 구별될 뿐 깨지지 않는다)."""
         flags = getattr(pane, "kbd_flags", 0)
         mok = getattr(pane, "mok", 0)
         pane._kbd_sent = flags
         pane._mok_sent = mok
-        if flags:
-            msg["kbd"] = flags
+        if flags & Pane.KBD_LEGACY_BITS:
+            msg["kbd"] = flags & Pane.KBD_LEGACY_BITS
+        if flags & ~Pane.KBD_LEGACY_BITS:
+            msg["kbd_ext"] = flags & ~Pane.KBD_LEGACY_BITS
         if mok:
             msg["mok"] = mok
 

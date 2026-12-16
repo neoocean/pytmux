@@ -123,14 +123,8 @@ i18n.register({
             "\n"
             "[r] 원격 제어 토글(/rc)   ·   닫기: Esc 또는 바깥 클릭.",
         "ccmsg.usage_querying": "사용량을 다시 부릅니다… (OAuth 사용량 API)",
-        # pytmux-880: 은퇴한 명령(`cmdmap.RETIRED`)이 답하는 안내 — 두 클라·CLI 가 같은 글이다.
-        "ccmsg.retired_usage":
-            "이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.",
-        # pytmux-884(시나리오 §13 Q3): 모델·컨텍스트 고르개를 걷었다 — `model` 과 별칭이 답하는 안내.
-        "ccmsg.retired_model":
-            "이 기능은 은퇴했습니다. 모델은 Claude Code 의 /model 로 바꿉니다.",
         # pytmux-930: 출력 캡처(REC)·replay 를 걷었다 — `capture-output`·`capture-toggle`·`replay`·
-        # `record` 가 답하는 안내. 은퇴 표(`cmdmap.RETIRED`)가 이 패키지에 살아 열쇠도 여기 둔다.
+        # `record` 가 답하는 안내. REC 은퇴 표가 이 패키지에 살아 열쇠도 여기 둔다.
         "ccmsg.retired_rec":
             "출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.",
         "ccmsg.pc_queue_title": "프롬프트 클리어 큐",
@@ -167,10 +161,6 @@ i18n.register({
             "\n"
             "[r] Toggle remote control (/rc)   ·   close: Esc or click outside.",
         "ccmsg.usage_querying": "Refreshing usage… (OAuth usage API)",
-        "ccmsg.retired_usage":
-            "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge.",
-        "ccmsg.retired_model":
-            "This feature has been retired. Change the model with Claude Code's /model.",
         "ccmsg.retired_rec":
             "Output capture (REC) and replay have been retired. Pane output is no longer recorded to files.",
         "ccmsg.pc_queue_title": "Prompt-clear queue",
@@ -180,7 +170,7 @@ i18n.register({
 })
 
 # 이 모듈 몫의 선택지 명령(도구 표 `TOOL_COMMAND_OPTIONS` 중 Claude 셋 — 라벨 시드 범위).
-# (`claude-token-debug` 는 pytmux-885 에서 토큰 회계와 함께 은퇴했다 — `cmdmap.RETIRED`.)
+# (`claude-token-debug` 는 pytmux-885 에서 토큰 회계와 함께 은퇴했다.)
 _OPTION_LABEL_NAMES = ("prompt-clear", "claude-auto-redraw", "claude-auto-yes")
 
 # §6 ⑤ 플러그인 옵션 피커 라벨(키=원문 한국어, 코어 옵션 피커와 동일 방식). 선택지
@@ -362,7 +352,7 @@ def _pane_claude_entry(p, full):
 # ---- Claude 팝업(클라) — Phase 2a 에서 코어 client.py 에서 이리로 이전 ----
 # textual 화면은 실제로 열 때 지연 import(플러그인 __init__ 은 서버도 읽어 가벼워야 함).
 # (모델·컨텍스트 고르개 `_open_model_config`·`_apply_model_config` 는 pytmux-884 에서 걷었다 —
-#  상태줄 모델 배지는 이제 눌리지 않고, `model` 명령은 `cmdmap.RETIRED` 가 안내로 답한다.)
+#  상태줄 모델 배지는 표시 전용이다.)
 
 
 def _interrupt_pane(app, pane_id):
@@ -451,7 +441,7 @@ def _open_remote_control(app, pane_id):
 
 
 # (`:claude-token-sync` 서버측 처리 `_token_sync_cmd` 는 pytmux-883 에서 걷었다 — 그 이름은
-#  이제 `cmdmap.RETIRED` 가 받아 안내로 답한다.)
+#  이제 명령 표에서 빠졌다.)
 
 
 # ---- 정본 클라 측 상태와 진입점(pytmux-811 S12) ----
@@ -590,6 +580,7 @@ def server_opts_init(server, opts):
 
 
 #: 은퇴한 plugin_opts 키 — 읽고 버린다(다음 저장에서 사라진다).
+# 혼합 버전에서 받은 옵션과 옛 opts.json에서 폐기된 값이 되살아나는 것을 막는다.
 _RETIRED_OPTS = (
     "claude_statusline_bridge",      # pytmux-880 B1 — statusline 다리
     # pytmux-882 B3 — 전송 에러 자동 재시도 · 세션 종료 토큰 요약 · 장기 턴/반복 루프 경고
@@ -866,9 +857,7 @@ def server_command(server, client, sess, action, msg):
 _CLI_TOGGLES = {
     "claude-auto-yes": "set_claude_auto_yes",
     "auto-yes": "set_claude_auto_yes",
-    # (`claude-token-debug` 는 pytmux-885 에서 은퇴했다 — `cmdmap.RETIRED` 가 안내로 답한다.)
-    # (pytmux-527 의 `claude-statusline-bridge` 는 pytmux-880 에서 걷었다 — 그 이름은 이제
-    #  `cmdmap.RETIRED` 가 받아 안내로 답한다: 아래 server_control 첫 줄.)
+    # (`claude-statusline-bridge` 는 pytmux-880 에서 걷었다.)
     # pytmux-857: 정확 채널(기본 off) — 같은 결로 헤드리스 CLI 토글만 둔다.
     "claude-edit-exact": "set_claude_edit_exact",
 }
@@ -913,7 +902,7 @@ def server_control(server, sess, c, args):
     from . import cmdmap
     notice = cmdmap.retired(c)
     if notice is not None:
-        return i18n.t(notice)          # 은퇴한 명령 — 안내로 답한다(pytmux-880)
+        return i18n.t(notice)          # REC 은퇴 안내(pytmux-930)
     setter = _CLI_SETTERS.get(c)
     if setter is not None:
         return setter(server, sess, args)
@@ -1163,8 +1152,8 @@ def plugin_screen(server, sess, req):
 
     턴 목록 판은 자기 모듈(`turnspanel`)이, 나머지(큐 목록 · 플랜/거부 · 권한모드 · 원격 제어)는
     `screenspec` 이 짓는다. 토큰 팝업의 GUI 대역(한도 판 `usage-panel` · 일별·기간·세션·머신·
-    경고 이력 판 · 모델 고르개)은 pytmux-884(토큰 은퇴 B5)에서 걷었다 — 그 이름은 이제
-    `cmdmap.RETIRED` 가 안내로 답하고, 옛 판 id 로 늦게 온 동작은 `None`(「그 화면 없음」)이다.
+    경고 이력 판 · 모델 고르개)은 pytmux-884(토큰 은퇴 B5)에서 걷었다.
+    옛 판 id 로 늦게 온 동작은 `None`(「그 화면 없음」)이다.
     """
     from . import screenspec, turnspanel
     do = req.get("do")
@@ -1189,7 +1178,7 @@ def handle_command(app, c, args):
     # 사라지지만 클릭 경로는 Phase 2 까지 코어에 남는다(단계적 추출).
     _retired = _cmdmap().retired(c)
     if _retired is not None:
-        # 은퇴한 명령(pytmux-880) — 화면도 액션도 없이 안내만. 서버·GUI 와 같은 글이다.
+        # REC 은퇴 명령(pytmux-930) — 화면도 액션도 없이 안내만. 서버·GUI 와 같은 글이다.
         app.display_message(i18n.t(_retired), 6.0)
     elif c in ("claude-detail", "plan-detail"):
         # ★ **정본이 스펙을 청한다**(pytmux-468 걸음 4). 이 판의 글은 서버가 짓고
@@ -1202,7 +1191,6 @@ def handle_command(app, c, args):
         # 범용 Tier C 렌더러(`clientspec`)로 그린다.
         app.send_cmd("plugin_open", name="claude-turns")
     # (`claude-token-log`·`usage-panel`·`model` 과 별칭은 pytmux-884 에서 은퇴했다 — 위
-    #  `cmdmap.retired` 갈래가 안내로 답한다.)
     # ★ 토글/주입 명령은 **표 한 벌**이 액션으로 옮긴다(`cmdmap` — pytmux-35).
     #   종전에는 이 `elif` 사슬이 그 규칙을 혼자 갖고 있었고, 그래서 네이티브 클라는
     #   같은 명령을 보낼 길이 없었다(액션 이름도, 인자 칸 이름도, 3-state 파싱도
@@ -1217,7 +1205,6 @@ def handle_command(app, c, args):
             app.display_message(i18n.t("ccmsg.usage_querying"), 4.0)
         elif action == "pc_queue_clear":
             app.display_message(i18n.t("ccmsg.pc_cleared"))
-    # (`claude-token-debug` 는 pytmux-885 에서 은퇴했다 — 위 `cmdmap.retired` 갈래가 답한다.)
     elif c in ("prompt-clear-queue", "pc-queue"):
         # 여기 오는 것은 **무인자**뿐이다 — 인자가 있으면 위 `cmdmap` 이 이미
         # 액션으로 옮겼다(쌓기·비우기). 무인자는 화면이라 표가 못 나른다.

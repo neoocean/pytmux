@@ -107,6 +107,7 @@ CASES = [
     ("restart-server", "restart-server"),
     ("restart-check", "restart-check"),
     ("restart-all", "restart-all"),
+    ("restart-cold", "restart-cold"),
     ("reconnect", "reconnect"),
     ("redraw", "redraw"),
     ("paste-clipboard", "paste-clipboard"),

@@ -48,6 +48,7 @@ mod en_gui;
 mod en_proto;
 // 서버가 지어 보내는 글(정본 카탈로그에서 뽑은 표) — 아래 fold 의 **마지막**이다.
 mod en_server;
+mod tool_desc;
 
 /// 지원 로케일. 첫 항목이 원본/폴백 언어다(파이썬 `LOCALES` 와 같다).
 pub const LOCALES: &[&str] = &["ko", "en"];
@@ -155,6 +156,17 @@ pub fn tc<'a>(ctx: &str, ko: &'a str) -> &'a str {
         return v;
     }
     en_map().get(ko).copied().unwrap_or(ko)
+}
+
+/// 서버가 준 도구 명령의 설명. 영어이고 아는 이름이면 우리 글, 아니면 서버 글 그대로(pytmux-971).
+pub fn tool_desc<'a>(name: &str, server: &'a str) -> &'a str {
+    if !en_active() {
+        return server;
+    }
+    tool_desc::EN
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map_or(server, |(_, en)| *en)
 }
 
 /// `{name}` 꼴 자리를 채우는 번역. 파이썬 `t(key, **kw)` 의 `str.format` 에 해당한다.

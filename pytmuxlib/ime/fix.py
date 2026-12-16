@@ -10,7 +10,7 @@
 요청(클라 → 서버, 명령표 `servercmd._CMD_TABLE["ime-fix"]` · 응답 방식 `HANDLED`)::
 
     {"t":"cmd","action":"ime-fix","pane":<id>,"expect":"dkssud","replace":"안녕",
-     "then":" ","wait_ms":150,"fallback":<선택>,"id":<선택>}
+     "then":" ","wait_ms":150,"fallback":<선택>,"id":<선택>,"check_left":<선택 bool>,"check_prompt":<선택 bool>}
 
 회신(요청 클라에게만, 언제나 정확히 한 번)::
 
@@ -41,7 +41,8 @@
 ⛔ **옛 서버**(`server_caps` 에 `ime-fix` 가 없거나 광고 자체가 없다)에는 이 명령을 보내지 않는다 —
 옛 서버는 모르는 action 을 조용히 버려 `then`(스페이스)이 사라진다. 그때 클라는 스페이스를
 평소 `input` 으로 보낸다(교정 없음). 판정 = `server_knows("ime-fix")`(정본 `clientconn` · Rust
-`SessionState::server_knows`).
+`SessionState::server_knows`). 두 화면 검사 필드는 각각 대응하는 서버 능력이 있을 때 보낸다.
+서버는 `expect` 앞에 공백이나 기호가 있거나 하드 줄 처음일 때만 허용한다.
 
 # 게이트(`WHY` — 거절 사유 낱말, 이 순서로 본다)
 
@@ -67,10 +68,13 @@
 ``iutf8``   정규 모드인데 IUTF8 이 꺼졌고 `expect` 에 ASCII 밖 글자가 있다 — 커널이 BS 하나에 한
             바이트만 지워 한글이 깨진다(한글 → 영문 방향 · 골든 X11). 영문 → 한글은 안전하다(POSIX).
 ``echo``    에코 대조 실패 — 커서 바로 왼쪽 글이 `expect` 가 아니다(`wait_ms` 까지 기다린 뒤).
-``wrap``    G7 — 낱말이 줄바꿈에 걸렸다(커서 줄 안에 `expect` 가 다 안 들어간다).
+``wrap``    G7 — 낱말이 줄바꿈에 걸렸거나 `check_left` 의 앞 경계가 소프트 랩 줄 처음이다.
 ``tail``    G6 — 커서 자리부터 줄 끝 사이에 **흐리지 않은** 글자가 있다(줄 중간 편집).
             흐린 글자(dim · 회색 — fish/zsh 자동 제안)와 상자 그림 글자(U+2500–U+259F — 입력 상자
             테두리 `│`)는 글로 치지 않는다.
+
+``left``    `check_left` 를 요청했고 `expect` 앞에 낱말 문자가 있다.
+``prompt``  프롬프트 끝 문자가 없거나 Claude 패널이다.
 
 통과는 ``ok`` 하나다.
 
@@ -118,7 +122,7 @@ MAX_TEXT = 128
 ALT_SCREEN_ALLOWED = False
 
 WHY = ("ok", "bad", "remote", "popup", "pane", "content", "dead", "sync", "alt", "other",
-       "noecho", "erase", "iutf8", "echo", "wrap", "tail")
+       "noecho", "erase", "iutf8", "echo", "wrap", "tail", "left", "prompt")
 
 
 def _load_bs() -> bytes:
@@ -140,6 +144,8 @@ class Request(NamedTuple):
     then: str
     fallback: str               # 거절 갈래에서 보낼 것(없으면 `then`)
     wait_ms: int
+    check_left: bool = False
+    check_prompt: bool = False
 
 
 class TtyModes(NamedTuple):
@@ -197,7 +203,11 @@ def parse(msg) -> tuple[Optional[Request], Optional[str]]:
         return None, "bad"
     wait = _int(msg.get("wait_ms"), WAIT_DEFAULT_MS)            # None·엉뚱한 값 = 기본
     wait = max(0, min(wait, WAIT_MAX_MS))
-    return Request(pane, expect, replace, then_of(msg), fallback_of(msg), wait), None
+    check_left = msg.get("check_left", False)
+    check_prompt = msg.get("check_prompt", False)
+    if not isinstance(check_left, bool) or not isinstance(check_prompt, bool):
+        return None, "bad"
+    return Request(pane, expect, replace, then_of(msg), fallback_of(msg), wait, check_left, check_prompt), None
 
 
 def fix_bytes(req: Request) -> bytes:
@@ -244,12 +254,13 @@ def _cell_data(line, x) -> str:
     return data
 
 
-def check_screen(screen, expect: str) -> Optional[str]:
+def check_screen(screen, expect: str, *, check_left: bool = False, check_prompt: bool = False,
+                 prewrap: bool = False) -> Optional[str]:
     """에코 대조 + G7(줄바꿈) + G6(꼬리) — 통과면 None, 아니면 WHY 낱말.
 
     커서 바로 왼쪽의 칸들을 오른쪽에서 왼쪽으로 읽어 `expect` 의 글자 수만큼 모은다. 넓은 글자의
     뒤칸(`data == ""`)은 건너뛴다(앞칸이 그 글자다). 커서가 줄 끝을 넘겨 대기 중이면(`x == columns`)
-    마지막 칸부터 읽는다."""
+    마지막 칸부터 읽는다. `check_left` 면 그 낱말의 앞 경계도 확인한다."""
     cols = screen.columns
     cy = screen.cursor.y
     cx = max(0, min(screen.cursor.x, cols))
@@ -271,14 +282,37 @@ def check_screen(screen, expect: str) -> Optional[str]:
         n += len(data)
     if "".join(reversed(got)) != expect:
         return "echo"
-    for x in range(cx, cols):
-        cell = line[x] if line is not None else None
+    for tail_x in range(cx, cols):
+        cell = line[tail_x] if line is not None else None
         if cell is None:
             break
         data = cell.data
         if data in ("", " ") or _is_frame(data) or is_faint(cell):
             continue
         return "tail"
+    if check_prompt:
+        while x >= 0 and _cell_data(line, x) in (" ", ""):
+            x -= 1
+        if x < 0 or _cell_data(line, x) not in (">", "$", "#", "%"):
+            return "prompt"
+    if check_left:
+        while x >= 0 and _cell_data(line, x) == "":
+            x -= 1
+        if x >= 0:
+            left = _cell_data(line, x)
+            if any(c.isalnum() or c == "_" or unicodedata.category(c).startswith("M")
+                   for c in left):
+                return "left"
+        else:
+            if cy > 0:
+                prev = _line(screen, cy - 1)
+            else:
+                history = getattr(screen, "history", None)
+                prev = history.top[-1] if history is not None and history.top else None
+            # ConPTY may wrap before the emulator sees the text. A full previous row
+            # can then be a continuation even without the emulator's wrapped flag.
+            if getattr(prev, "wrapped", False) or (prewrap and _cell_data(prev, cols - 1) != " "):
+                return "wrap"
     return None
 
 
@@ -356,6 +390,8 @@ def judge(srv, client, sess, req: Request, now: float) -> Optional[str]:
     pane, why = _find(srv, client, sess, req)
     if why is not None:
         return why
+    if req.check_prompt and getattr(pane, "_claude", None):
+        return "prompt"
     if pane.alt_active and not ALT_SCREEN_ALLOWED and not _alt_ok_for_claude(pane):
         return "alt"
     # G9 의 재료 — `serverio._handle_input` 이 키 입력(마우스 아님)을 쓸 때 `_input_at`(시각)과
@@ -367,7 +403,8 @@ def judge(srv, client, sess, req: Request, now: float) -> Optional[str]:
     why = tty_gate(tty_modes(pane), req.expect)
     if why is not None:
         return why
-    return check_screen(pane.screen, req.expect)
+    return check_screen(pane.screen, req.expect, check_left=req.check_left, check_prompt=req.check_prompt,
+                        prewrap=getattr(pane, "_prewrap_heuristic", False))
 
 
 async def feed(srv, client, pane_id, data: bytes) -> None:

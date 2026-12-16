@@ -29,7 +29,7 @@
 **화면을 여는 명령은 여기 없다**(`claude-detail`·`turns` …).
 그것들은 액션이 아니라 팝업이고, 그 길은 Tier C 화면 스펙이다(pytmux-20). 여기 두면
 "서버로 보냈는데 아무 일도 안 나는" 칸이 생긴다. (`model`·`claude-token-log`·`usage-panel`
-은 pytmux-884 에서 은퇴했다 — 아래 `RETIRED`.)
+은 pytmux-884 에서 은퇴했다.)
 
 **알림이 딸린 것도 없다**(옛 `claude-token-debug` 는 보내고 나서 알림을 띄웠다 —
 pytmux-885 에서 은퇴). 알림은 클라의 일이라 이 표가 나를 수 없다.
@@ -77,9 +77,7 @@ def pc_queue_arg(args):
 _TABLE = {
     ("claude-usage", "usage", "refresh-usage"):
         ("refresh_usage", lambda a: {}),
-    # (`claude-token-account` → 코어 표의 `set_claude_account` 는 pytmux-885 에서 은퇴했다 —
-    #  아래 `RETIRED`. 액션을 어디가 받든(코어 `_CMD_TABLE` · 플러그인 `server_command`) 이 표가
-    #  하는 일은 같다: 이름을 액션과 인자로 옮긴다.)
+    # (`claude-token-account` 는 pytmux-885 에서 은퇴했다.)
     ("prompt-clear", "prompt-clear-mode"):
         ("set_prompt_clear", lambda a: {"value": onoff(a)}),
     ("claude-auto-redraw", "auto-redraw"):
@@ -117,83 +115,9 @@ def to_action(name, args):
     return action, mk(args)
 
 
-# ── 은퇴한 명령(pytmux-880 · 시나리오 `pytmux/claude_token_tracking_retirement_scenario_2026-12-09`
-#    §3.2 · §5.2) ────────────────────────────────────────────────────────────────────────────
-#: 이름 → 답할 안내의 i18n 열쇠. 이 이름들은 팔레트·메뉴·`list-commands`·도움말에서 빠지지만
-#: **친 사람에게는 안내로 답한다**(한 릴리스 동안 · 그 뒤 스텁을 지우는 일은 따로 이슈로 선다).
-#: 답하는 자리가 셋이고 셋 다 이 표 하나를 본다 — 정본 클라(`handle_command`) · 서버
-#: (`plugin_cmd` — GUI 가 이 이름을 보낸다) · 헤드리스 CLI(`server_control`). 글이 한 벌이라
-#: 두 클라가 같은 문구를 낸다. GUI 는 이 이름 목록을 `client_cmds.json` 의 `retired` 칸으로
-#: 받아(픽스처) `base::cmdline::RETIRED_COMMANDS` 와 대조한다.
-#: ⚠ 뒤 묶음(B2~B6)이 이름을 더할 때 **안내 열쇠는 그대로 둔다** — 문구가 한 벌이라는 것이
-#:   이 표의 계약이다(시나리오 §3.2 「안내 문구는 한 벌이다」).
-RETIRED_NOTICE = "ccmsg.retired_usage"
-#: 모델 고르개(`model` 과 별칭)의 안내 — pytmux-884(시나리오 §13 Q3)가 그 고르개를 걷었다.
-#: 시나리오 §3.2 는 이 셋을 «남긴다» 로 적었지만 §13 Q3 이 고르개를 지웠고, 이름이 여는 곳이
-#: 없어졌다. 사용량 문구(`/usage`)는 이 이름을 친 사람에게 엉뚱한 길이라 **갈 곳(`/model`)만
-#: 다른 같은 꼴의 한 문장**을 둔다 — 열쇠가 다를 뿐 답하는 자리 셋·표 한 벌은 그대로다.
-RETIRED_MODEL_NOTICE = "ccmsg.retired_model"
-#: 출력 캡처(REC)·replay 의 안내 — pytmux-930 이 패널 출력 캡처와 그 재생 도구를 걷었다(사용자 지시
-#: 2026-12-11: 초기 디버깅용 무손실 기록이 지금은 쓸모없고 정보 노출 위험이 있다). 토큰 문구를 빌리지
-#: 않고 **제 문구**를 둔다 — 열쇠가 다를 뿐 답하는 자리 셋·표 한 벌은 그대로다(이 표가 토큰 기능만의
-#: 것이 아니게 된 첫 줄들이다).
+# 출력 캡처와 재생의 옛 이름은 REC 은퇴 안내로 답한다.
 RETIRED_REC_NOTICE = "ccmsg.retired_rec"
-RETIRED = {
-    # B1 (pytmux-880) — statusline 다리. 헤드리스 CLI 토글로만 있던 이름이다.
-    "claude-statusline-bridge": RETIRED_NOTICE,
-    # B2 (pytmux-881) — 리셋 카운트다운 화면(옛 `claude.usageview` 기능 패키지 · 세 모드
-    # popup·tab·pane)과 그 별칭 둘. 사용자 config 의 `bind-key … usage-view` 도 여기로 온다.
-    "usage-view": RETIRED_NOTICE,
-    "token-viewer": RETIRED_NOTICE,
-    "usage-clock": RETIRED_NOTICE,
-    # B3 (pytmux-882) — 전송 에러 자동 재시도(«계속» 주입) · 세션 종료 토큰 요약 · 토큰 절감
-    # 설정 팝업(`claude-settings` — 옛 이름 `token-saver`). 별칭까지 답한다. 그 팝업의 줄 중
-    # 남은 셋(`claude-auto-yes`·`claude-auto-redraw`·`prompt-clear`)은 제 명령과 `:settings` 로 간다.
-    "auto-retry": RETIRED_NOTICE,
-    "retry": RETIRED_NOTICE,
-    "auto-token-on-exit": RETIRED_NOTICE,
-    "auto-token": RETIRED_NOTICE,
-    "token-on-exit": RETIRED_NOTICE,
-    "claude-settings": RETIRED_NOTICE,
-    "token-saver": RETIRED_NOTICE,
-    # B4 (pytmux-883) — 여러 머신 간 토큰 동기화(`claude-token-sync` · 헤드리스 CLI 별칭
-    # `claude-tokens-sync`). 하위 명령(status·on·enroll·invite·adopt·now·resync)이 무엇이든 같은
-    # 안내다 — 서버는 동기화 서버로 연결을 열지 않는다.
-    "claude-token-sync": RETIRED_NOTICE,
-    "claude-tokens-sync": RETIRED_NOTICE,
-    # B5 (pytmux-884) — 토큰 팝업(`claude-token-log` · 별칭 `token-usage`)과 그 탭을 따로 여는
-    # 이름들(기간·세션·머신·경고 이력), 한도 팝업(`usage-panel` · 별칭 `usage-limits`·`limits` ·
-    # 판 id `claude-usage-panel`). 경고 이력은 §13 Q4 로 함께 걷었다.
-    "claude-token-log": RETIRED_NOTICE,
-    "token-usage": RETIRED_NOTICE,
-    "claude-token-period": RETIRED_NOTICE,
-    "token-period": RETIRED_NOTICE,
-    "claude-token-sessions": RETIRED_NOTICE,
-    "token-sessions": RETIRED_NOTICE,
-    "claude-token-machines": RETIRED_NOTICE,
-    "token-machines": RETIRED_NOTICE,
-    "claude-warn-history": RETIRED_NOTICE,
-    "claude-warns": RETIRED_NOTICE,
-    "warn-history": RETIRED_NOTICE,
-    "usage-panel": RETIRED_NOTICE,
-    "usage-limits": RETIRED_NOTICE,
-    "limits": RETIRED_NOTICE,
-    "claude-usage-panel": RETIRED_NOTICE,
-    # B5 (pytmux-884) — 모델·컨텍스트 고르개(§13 Q3). 모델은 Claude Code 의 `/model` 로 바꾼다.
-    "model": RETIRED_MODEL_NOTICE,
-    "model-config": RETIRED_MODEL_NOTICE,
-    "claude-model": RETIRED_MODEL_NOTICE,
-    # B6 (pytmux-885) — 토큰 회계. 활성 패널의 Claude 계정 수동 지정(`claude-token-account` —
-    # 시나리오 §13 Q7 이 수동 지정을 없앴다)과 토큰 회계 진단 로그(`claude-token-debug`). 짧은
-    # 이름 `token-account`·`token-debug` 는 옛 도움말·README 가 그 이름으로 적어 보였던 것이라 함께
-    # 답한다. 계정은 화면에서만 읽고(훅 `claude-limit` 의 `PYTMUX_ACCOUNT`), 토큰은 세지 않는다.
-    "claude-token-account": RETIRED_NOTICE,
-    "token-account": RETIRED_NOTICE,
-    "claude-token-debug": RETIRED_NOTICE,
-    "token-debug": RETIRED_NOTICE,
-    # pytmux-930 — 출력 캡처(REC) 토글 `capture-output`(별칭 `capture-toggle`)과 캡처 파일을 다시
-    # 그리던 `replay`(그 짝 녹화 `record`). 뒤 둘은 헤드리스 CLI 하위 명령(`pytmux replay <파일>`)이
-    # 기도 했다 — 그 자리도 같은 글로 답한다(`launcher`). 서버는 캡처 파일을 열지도 만들지도 않는다.
+RETIRED_REC_COMMANDS = {
     "capture-output": RETIRED_REC_NOTICE,
     "capture-toggle": RETIRED_REC_NOTICE,
     "replay": RETIRED_REC_NOTICE,
@@ -203,7 +127,7 @@ RETIRED = {
 
 def retired(name):
     """은퇴한 명령이면 답할 안내의 i18n 열쇠, 아니면 `None`."""
-    return RETIRED.get(str(name or "").strip().lower())
+    return RETIRED_REC_COMMANDS.get(str(name or "").strip().lower())
 
 
 def names():

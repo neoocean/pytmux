@@ -509,7 +509,7 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
 
 
     # (활성 패널 Claude 계정 수동 지정 `set_claude_account` 는 pytmux-885 에서 걷었다 — 시나리오
-    #  §13 Q7. 명령 `claude-token-account` 는 `cmdmap.RETIRED` 가 안내로 답한다.)
+    #  §13 Q7.)
 
 
     def set_single_border(self, value=None):
@@ -665,8 +665,8 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
     # bool(현재 상태)을 돌려준다. single-border 는 레이아웃(박스 유무)이 바뀌어
     # broadcast 가 필요하므로 이 표가 아니라 별도 분기로 둔다.
     _ONOFF_CONTROLS = {
-        # (capture-output/capture-toggle 는 pytmux-930 에서 REC 와 함께 은퇴했다 — 아래 else 의
-        #  `featurecalls_io.server_control` 이 공유 은퇴 표 `cmdmap.RETIRED` 로 안내한다.)
+        # (capture-output/capture-toggle 는 pytmux-930 에서 REC 와 함께 은퇴했다 —
+        #  등록되지 않은 옛 이름은 아래의 일반 명령 처리에서 unknown으로 돌아간다.)
         # Claude 토글도 claude-code 플러그인 소유로 이전됐다 — 이제 코어 표엔
         # 없고, handle_control 이 아래 else 에서 `featurecalls_io.server_control` 로 넘긴다.
         # (종전엔 여기 엔트리가 플러그인 소유 setter 를 가리켜, 플러그인 부재 시
@@ -876,6 +876,10 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
                 return   # 잘못된 식 — 호출부(_cmd_search)가 알림으로 말했다. 이전 검색 유지
             p.search_query = query
             p._match_abs = None
+            # n/N 은 검색어 없이 온다 — 고른 블록 안 검색이 첫 이동에서 밖으로 새지 않게
+            # 범위도 검색어와 함께 기억한다(pytmux-698).
+            p._search_rows = rows
+        rows = p._search_rows
         q = p.search_query
         if not q:
             return
@@ -1050,6 +1054,7 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         found = self.search_all_hit_line(self._pane_text_lines(p), line, query)
         if query:
             p.search_query = query
+        p._search_rows = None
         p._match_abs = found
         if client is not None:
             self._fold_search_hit(client, p, found)

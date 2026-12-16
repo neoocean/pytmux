@@ -102,6 +102,7 @@ pub struct ServerLink {
     /// **아직 안 보낸** hello 의 토큰(pytmux-639 G6 · [`ServerLink::connect_to`]). `Some` 이면
     /// 연결만 됐고 서버는 아직 이 클라를 모른다 — [`ServerLink::send_hello`] 가 비운다.
     hello: Option<Option<String>>,
+    auth_token: Option<String>,
     /// 이 링크의 깨움(pytmux-794 S3) — 읽기 스레드와 나눠 쥔다. 비어 있으면 프로세스 폴백.
     wake: WakeSlot,
 }
@@ -182,6 +183,7 @@ impl ServerLink {
     /// 이미 붙은 연결로 링크를 세운다(읽기 스레드를 띄운다). 시험의 접속자가 상태 디렉터리
     /// 밖의 엔드포인트로 붙을 때 쓴다(`tests/lifecycle_link.rs`).
     pub fn from_connection(mut conn: Connection) -> Self {
+        let auth_token = conn.auth_token.take();
         let socket = conn.socket();
         let origin = conn.origin().to_owned();
         // 쓰기 절반을 먼저 떼어 낸다 — 아래에서 conn 을 스레드로 넘기기 때문이다.
@@ -218,6 +220,7 @@ impl ServerLink {
             sink,
             record: None,
             hello: None,
+            auth_token,
             wake: wake_slot,
         }
     }
@@ -244,6 +247,7 @@ impl ServerLink {
                 sink: None,
                 record: Some(record.clone()),
                 hello: None,
+                auth_token: None,
                 wake: WakeSlot::default(),
             },
             tx,
@@ -268,6 +272,21 @@ impl ServerLink {
             Some(sink) => sink.send_outgoing(item).map_err(|e| e.to_string()),
             None => Err(t("보낼 연결이 없습니다").into()),
         }
+    }
+
+    pub fn restart_cold_token(&self) -> Option<&str> {
+        self.auth_token.as_deref()
+    }
+
+    /// Model an authenticated connection in a socket-free GUI test.
+    #[doc(hidden)]
+    pub fn detached_authenticated(
+        socket: &str,
+        token: &str,
+    ) -> (Self, std::sync::mpsc::Sender<LinkEvent>, Sent) {
+        let (mut link, tx, sent) = Self::detached(socket);
+        link.auth_token = Some(token.to_owned());
+        (link, tx, sent)
     }
 
     pub fn socket(&self) -> &str {
@@ -375,6 +394,7 @@ mod tests {
             sink: None,
             record: None,
             hello: None,
+            auth_token: None,
             wake: WakeSlot::default(),
         }
     }

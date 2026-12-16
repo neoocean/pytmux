@@ -524,7 +524,7 @@ class _InputMixin:
         플래그(layout `kbd` · pytmux-785). 칸이 없으면(옛 서버·앱이 안 켬) 0 = 레거시 바이트.
         ⚠ 정본 클라는 **호스트 단말이 주는 만큼**만 가른다 — 레거시 단말에서 Shift+Enter 는
         이미 Enter 로 도착하므로 여기서 되살릴 재료가 없다(허용 갈림 ⓐ)."""
-        return self._input_target_int("kbd")
+        return self._input_target_int("kbd") | self._input_target_int("kbd_ext")
 
     def _input_target_mok(self) -> int:
         """같은 패널의 xterm modifyOtherKeys 레벨(layout `mok` · pytmux-893). 칸이 없으면 0."""
@@ -1556,7 +1556,9 @@ class _RenderMixin:
         # (textual.app._display). 모달(Input/TextArea)이 떠 있으면(screen_stack>1)
         # 그 위젯이 cursor_position 을 소유하므로 덮어쓰지 않는다(경합 방지).
         if len(self.screen_stack) == 1 and self._active_cursor_xy is not None:
-            self.cursor_position = Offset(*self._active_cursor_xy)
+            # 커서 칸은 패널 뷰 기준이다. 위에 탭바가 있으면 그 높이를 더한다(pytmux-734).
+            self.cursor_position = (self.view.region.offset
+                                    + Offset(*self._active_cursor_xy))
         # pytmux-734: Windows+ssh(ConPTY) 는 숨긴 커서의 이동을 버린다 — 커서 자리가 있을
         # 때(패널 커서가 보이거나 모달 입력창이 떠 있을 때)는 하드웨어 커서를 보이게 둔다.
         if getattr(self, "_alt_passthru", False):

@@ -175,6 +175,13 @@ def autoswitch_reset(app):
     autoswitch_client.reset(app)
 
 
+def autoswitch_target_changed(app):
+    """Invalidate a pending OS switch before another layout can restore the old pane."""
+    if getattr(app, "_ime_mode_change", None) is not None:
+        from .ime import autoswitch_client
+        autoswitch_client.invalidate_os_target(app)
+
+
 def autoswitch_reply(app, msg):
     """한/영 자동 전환: 서버 회신 `ime_fix`(요청한 클라에게만 온다) → 배지 피드백."""
     from .ime import autoswitch_client

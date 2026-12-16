@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 import subprocess
 import sys
@@ -159,6 +160,59 @@ def spawn_detached(argv: List[str], *, cwd: Optional[str] = None,
         if errf is not None:       # 자식이 dup 해 갔으니 부모 쪽 fd 는 닫는다
             errf.close()
     return proc.pid
+
+
+@contextmanager
+def watch_process_exit(pid: int):
+    """Yield a nonblocking exit test tied to the original process where supported."""
+    if IS_WINDOWS:
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k32.WaitForSingleObject.restype = wintypes.DWORD
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            if ctypes.get_last_error() == 87:
+                yield lambda: True
+                return
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield lambda: k32.WaitForSingleObject(handle, 0) == 0
+        finally:
+            k32.CloseHandle(handle)
+        return
+    if hasattr(os, "pidfd_open"):
+        import select
+
+        try:
+            fd = os.pidfd_open(pid)
+        except ProcessLookupError:
+            yield lambda: True
+            return
+        except OSError:
+            fd = None
+        if fd is not None:
+            try:
+                poller = select.poll()
+                poller.register(fd, select.POLLIN)
+                yield lambda: bool(poller.poll(0))
+            finally:
+                os.close(fd)
+            return
+    # With only numeric pids, ambiguous liveness can delay restart.
+    exited = False
+
+    def observed_exit():
+        nonlocal exited
+        exited = exited or spawned_alive(pid) is False
+        return exited
+
+    yield observed_exit
 
 
 def spawned_alive(pid) -> Optional[bool]:

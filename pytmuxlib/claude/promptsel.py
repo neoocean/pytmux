@@ -54,7 +54,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import re
 import time
 from dataclasses import dataclass, replace
 from typing import Optional
@@ -121,6 +120,7 @@ class View:
     cursor_xy: Optional[tuple] = None
     #: 자식의 마우스 추적 `(track, sgr)`(pytmux-859) — track ≥ 1 이면 셀 클릭을 합성해 커서를 옮긴다.
     mouse: Optional[tuple] = None
+    vim_mode: str = "unknown"
 
 
 @dataclass(frozen=True)
@@ -922,12 +922,6 @@ def step(state: Sel, event):
 
 # ───────────────────────────── 서버 접착 ─────────────────────────────
 
-# vim 모드 표시(`-- INSERT --` 류)가 화면 아래쪽에 한 번이라도 보인 패널은 선택 흉내를 끈다(§5.8 ⑤ ·
-# M4 = pytmux-860 이 Claude 자체 VISUAL 로 번역할 때까지). 아래 몇 줄만 본다 — 대화 내역에 그 글이
-# 있다고 영영 꺼지면 안 된다.
-_VIM_RE = re.compile(r"^\s*-- (?:INSERT|NORMAL|VISUAL(?: LINE| BLOCK)?) --")
-_VIM_TAIL = 4
-
 #: 거절 사유 → 알림 키(정본 i18n `ccmsg.psel_*` · GUI 는 한국어 원문이 키다 — `en_server.rs`).
 NOTICE_KEYS = {
     "placeholder": "lossy", "clipped": "lossy", "no_box": "lossy", "cursor_off": "lossy",
@@ -968,21 +962,26 @@ def server_view(server, p, win=None) -> View:
         if (menu_near_box(lines, region) if region is not None
                 else any(_CHOICE_RE.search(ln) for ln in lines)):
             blocked = "not_prompt"
-    if any(_VIM_RE.match(ln) for ln in lines[-_VIM_TAIL:]):
-        p._psel_vim = True
-    if blocked is None and getattr(p, "_psel_vim", False):
-        blocked = "vim"
+    from . import promptvim
+    known_vim = getattr(p, "_psel_vim", False)
+    vim_mode = promptvim.screen_mode(lines, p.screen.cursor.y, known_vim)
+    if blocked is None and vim_mode != promptvim.UNKNOWN:
+        p._psel_vim = known_vim = True
     if getattr(p, "_psel_off", False):
         # 끈 것은 회로 차단기다(pytmux-861 결함 F) — 세션이 바뀌었거나 쉬는 시간이 지났으면 다시 켠다.
         from . import promptedit as _pe
         _pe.rearm_if_due(p, time.monotonic())
     if blocked is None and getattr(p, "_psel_off", False):
         blocked = "off"                 # 직접 편집이 연달아 어긋났다(pytmux-855 ④) — 이 패널은 끈다
+    if blocked is None and (known_vim or (
+            any("-- " in line for line in lines)
+            and promptvim.uncertain_footer(lines, p.screen.cursor.y))):
+        blocked = "vim"
     imap = server._claude_composer_map(p)
     cur = p.screen.cursor
     xy = (None if getattr(cur, "hidden", False) else cur.x, cur.y)
     mouse = (int(getattr(p, "mouse_track", 0) or 0), bool(getattr(p, "mouse_sgr", False)))
-    return View(imap, blocked, xy, mouse)
+    return View(imap, blocked, xy, mouse, vim_mode)
 
 
 def put_psel(msg: dict, pane) -> None:
@@ -1060,7 +1059,14 @@ async def server_prompt_sel(server, client, sess, motion, pid, fallback, req_tok
             await _passthrough(server, client, pid, fallback)
         return
     st = getattr(p, "_psel", None) or Sel()
-    view = server_view(server, p, win) if motion != "clear" else View()
+    native = getattr(p, "_vim_selection", None)
+    view = server_view(server, p, win) if motion != "clear" or native else View()
+    if view.blocked == "vim" or native:
+        from . import promptvim
+        if not await promptvim.select(server, client, p, win, view, motion, req_token):
+            if motion not in ("clear", "copy"):
+                await _passthrough(server, client, pid, fallback)
+        return
     st, acts = step(st, ("motion", motion, view, time.monotonic()))
     # `pass` 를 **먼저** 한다 — 그 길의 입력 훅(`server_input`)이 패널 상태를 지우므로, 새 상태(예:
     # smart Ctrl+A 의 armed)는 그 뒤에 얹는다.

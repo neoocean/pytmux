@@ -376,7 +376,7 @@ def reap_unused_prespawned_host(sock_path: str, *,
 _SYNC_TIMEOUT = 1.0
 
 
-def _sync_connect(sock_path: str) -> socket.socket | None:
+def _sync_connect(sock_path: str, *, token: str | None = None) -> socket.socket | None:
     """host endpoint 에 blocking 소켓으로 붙어 인증까지 마친 소켓을 돌려준다."""
     if pty_backend.IS_WINDOWS:
         port = _read_portfile(sock_path)
@@ -392,7 +392,8 @@ def _sync_connect(sock_path: str) -> socket.socket | None:
     try:
         s.settimeout(_SYNC_TIMEOUT)
         s.connect(addr)
-        token = _read_host_token(sock_path)
+        if token is None:
+            token = _read_host_token(sock_path)
         if token is not None:
             s.sendall(_proto.encode_json({"op": "auth", "token": token}))
         # 단발 probe 선언: host 가 이 연결을 '새 서버'로 채택하지 않게 한다. 없으면
@@ -433,6 +434,30 @@ def _sync_read_frame(s: socket.socket):
         return json.loads(body[1:].decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return None
+
+
+def shutdown_orphan_sync(sock_path: str, *, orphan_token: str,
+                         expected_owner: int | None, query: bool = False) -> bool:
+    """Ask the captured host to shut down, or check support without stopping it."""
+    op = "shutdown-if-orphan-supported" if query else "shutdown-if-orphan"
+    conn = _sync_connect(sock_path, token=orphan_token)
+    if conn is None:
+        return False
+    with conn:
+        try:
+            conn.sendall(_proto.encode_json({"op": op, "owner": expected_owner}))
+            for _ in range(4):
+                msg = _sync_read_frame(conn)
+                if msg is None:
+                    return False
+                if isinstance(msg, dict):
+                    if query and msg.get("op") == "shutdown_supported":
+                        return True
+                    if not query and msg.get("op") == "shutdown_reply":
+                        return msg.get("ok") is True
+        except OSError:
+            pass
+    return False
 
 
 def shutdown_host_sync(sock_path: str, *, idle_only: bool = False) -> bool:

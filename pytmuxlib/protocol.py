@@ -155,8 +155,8 @@ CLIENT_CAPS = ("cwd", "clipboard", "alert")
 #   · actions  서버가 받는 action 이름 전부 = `_CMD_TABLE` ∪ `_handle_cmd` 가 표 앞에서 직접 받는
 #            것(`serverio._DIRECT_ACTIONS`). **손으로 적지 않는다** — 표에서 뽑는다. 그래서 새
 #            action 을 표에 더하면 광고에 저절로 실린다.
-#   · caps   action 이 아닌 능력 낱말(새 메시지 종류·칸의 새 뜻 등) — 아래 `SERVER_CAPS`. 지금은
-#            `prompt_edit`(pytmux-853 — `prompt_sel` 걸음 + layout 패널 칸 `psel` 의 뜻) 하나다.
+#   · caps   action 이 아닌 능력 낱말 — `prompt_edit`(pytmux-853) · `ime-fix-check-left` 등
+#            아래 `SERVER_CAPS` 가 정본이다.
 #            action 이름과 **한 이름공간**이다(겹치지 않게 시험이 잰다).
 #
 # 클라는 이 둘을 합친 집합 하나로 `server_knows(이름)` 한 가지만 묻는다(정본
@@ -181,7 +181,7 @@ CLIENT_CAPS = ("cwd", "clipboard", "alert")
 # 않고 알림(`rnotice.relay_unknown`)으로 답한다(조용히 버리지 않는다).
 # 클라가 그 사실을 **미리** 알 수 있게 서버는 원격 보기 클라의 status 에
 #
-#   "view_lacks": ["<action>", ...]      # 지금 이 보기에서 중계하지 않을 action(없으면 칸 없음)
+#   "view_lacks": ["<이름>", ...]        # 이 보기에서 상류가 모르는 action·능력(없으면 칸 없음)
 #
 # 를 싣는다. 광고(`server_caps`)를 다시 보내지 않는 까닭: 광고는 «첫 프레임일 때만 믿는다» 가
 # 보안 규칙이라 연결 도중의 재광고는 그 규칙과 부딪친다. 그래서 광고는 «이 서버가 받는 것»,
@@ -213,7 +213,7 @@ VIEW_LACKS_FIELD = _SERVER_CAPS_SPEC["view_lacks_field"]
 # 대신 명령 하나를 보낸다. 서버가 화면의 에코를 대조하고 게이트를 본 뒤 한 번에 쓴다:
 #
 #   클라 → {"t":"cmd","action":"ime-fix","pane":<id>,"expect":"dkssud","replace":"안녕",
-#           "then":" ","wait_ms":150,["fallback":<str>],["id":<int|str>]}
+#           "then":" ","wait_ms":150,["fallback":<str>],["id":<int|str>],["check_left":<bool>],["check_prompt":<bool>]}
 #   서버 → 패널: 통과 = BS×len(expect) + replace + then  /  거절 = fallback(없으면 then)
 #   서버 → 요청 클라: {"t":"ime_fix","ok":bool,"why":<낱말>,"pane":<id>,["id":…]}   (언제나 한 번)
 #
@@ -221,6 +221,9 @@ VIEW_LACKS_FIELD = _SERVER_CAPS_SPEC["view_lacks_field"]
 #     않는다. 거절 갈래의 결과는 «기능이 없을 때 그 키를 `input` 으로 보낸 것» 과 바이트 단위로 같다.
 #   · 응답 방식 HANDLED — full 재동기 없음. 에코를 기다리는 동안(최대 wait_ms, 상한 500) 이 클라의
 #     뒤따르는 프레임은 줄을 선다(읽기 루프가 핸들러를 await 한다).
+#   · `check_left: true` 면 화면에서 `expect` 의 왼쪽도 대조한다. `server_knows("ime-fix-check-left")` 로
+#     지원을 확인한다. check_prompt 는 Claude 이외 패널에서 프롬프트 끝을 요구한다.
+#     ime-fix-check-prompt 로 지원을 확인한다. 두 능력 모두 원격 view_lacks 및 중계 게이트에 반영한다.
 #   · why 어휘·게이트 순서·되돌리기(`fallback` = 백스페이스)의 정본 = `pytmuxlib/ime/fix.py` 머리말.
 #   · 원격(페더레이션) 보기(pytmux-961): 로컬 서버는 이 명령을 상류로 **통째로 중계**하고 에코 대조는
 #     상류 서버가 자기 패널로 한다 — 회신은 `_req_token` 으로 요청 클라에게만 돌아온다. 상류가 모르면

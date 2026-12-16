@@ -76,9 +76,11 @@ impl Renderer {
 
         // Don't initiate the render if we are trying to render into a
         // zero-sized window.
-        if window_size.is_zero() {
+        if window_size.x() <= 0. || window_size.y() <= 0. {
             return Ok(());
         }
+
+        resources.check_device()?;
 
         let mut ctx = WGPUContext {
             resources,

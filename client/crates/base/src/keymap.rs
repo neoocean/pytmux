@@ -453,6 +453,8 @@ pub enum Action {
     ///
     /// 둘 다 드라이런([`crate::restart`])을 먼저 지난다 — 되돌릴 수 없는 동작이다.
     RestartAll,
+    /// 서버와 pty-host 및 모든 라이브 셸·작업을 종료한 뒤 새로 띄운다.
+    RestartCold,
     Quit,
 }
 
@@ -597,6 +599,7 @@ impl Action {
             Action::ToggleSecureKeyboardEntry => "보안 키보드 입력",
             Action::NewOsWindow => "새 창",
             Action::RestartAll => "전체 재시작",
+            Action::RestartCold => "완전 재시작",
             Action::Quit => "종료",
         })
     }
@@ -1589,6 +1592,7 @@ pub static PALETTE: &[PaletteEntry] = &[
     //   별칭이라 못 쓴다([`Action::NewOsWindow`] 문서). 메뉴 «pytmux» 막대에도 같은 액션이 선다.
     pe("new-os-window", "설정/기타", Action::NewOsWindow),
     pe("restart-all", "설정/기타", Action::RestartAll),
+    pe("restart-cold", "설정/기타", Action::RestartCold),
     pe("restart-check", "설정/기타", Action::RequestRestartCheck),
     pe("merge-remote-tab", "설정/기타", Action::MergeRemoteTab),
     pe("display-popup", "설정/기타", Action::DisplayPopup),
@@ -1657,14 +1661,14 @@ pub static PALETTE: &[PaletteEntry] = &[
     pe("open-calendar", "설정/기타", Action::SetOverlay { name: "calendar", on: true }),
     pe("close-calendar", "설정/기타", Action::SetOverlay { name: "calendar", on: false }),
     // (`usage-view` — 리셋 카운트다운 오버레이 — 는 pytmux-881 에서 은퇴했다. 친 줄은
-    //  `cmdline::RETIRED_COMMANDS` 가 받아 서버의 안내로 답한다.)
+    //  옛 명령 이름은 등록하지 않는다.)
     // ★ 서버가 이미 받고 있던 기능 토글들(pytmux-35). 이름이 코어 표에 **있어야**
     //   서버 표면 줄에서 빠지고 우리가 실행한다 — 없으면 "보이는데 안 먹는" 줄이 된다.
     //   대응은 정본 훅이 치는 액션 이름 그대로다(`pytmuxlib/claude/__init__.py`).
     // (`auto-retry`·`auto-token-on-exit` 은 pytmux-882 에서 은퇴했다 — 친 줄은
-    //  `cmdline::RETIRED_COMMANDS` 가 받아 서버의 안내로 답한다.)
+    //  옛 명령 이름은 등록하지 않는다.)
     // (`claude-token-debug` — 토큰 회계 진단 로그 — 는 pytmux-885 에서 은퇴했다. 친 줄은
-    //  `cmdline::RETIRED_COMMANDS` 가 받아 서버의 안내로 답한다.)
+    //  옛 명령 이름은 등록하지 않는다.)
     pe("claude-usage", "Claude", Action::FeatureDo { action: "refresh_usage" }),
     pe("kill-server", "설정/기타", Action::KillServer),
     pe("restart-server", "설정/기타", Action::RestartServer),
@@ -2253,6 +2257,7 @@ fn variant_index(action: Action) -> usize {
         Action::ShowDebugStats => 97,
         Action::Reconnect => 98,
         Action::RestartAll => 99,
+        Action::RestartCold => 123,
         Action::SetLang(_) => 100,
         Action::TogglePromptClear => 101,
         Action::SearchScrollback => 102,
@@ -2270,7 +2275,7 @@ fn variant_index(action: Action) -> usize {
     }
 }
 
-const ACTION_COUNT: usize = 123;
+const ACTION_COUNT: usize = 124;
 
 /// **전수 목록** — 액션 하나도 빠지지 않는다(위 `variant_index` 의 와일드카드 없는 match 가
 /// 빠짐을 막고, 아래 개수 단언이 중복·누락을 막는다).
@@ -2396,6 +2401,7 @@ pub fn all_actions() -> Vec<Action> {
         Action::ToggleSecureKeyboardEntry,
         Action::NewOsWindow,
         Action::RestartAll,
+        Action::RestartCold,
         Action::SetLang("ko"),
         Action::TogglePromptClear,
         Action::SearchScrollback,

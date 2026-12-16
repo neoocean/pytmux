@@ -610,7 +610,7 @@ class Pane:
         # 정규식 우회 불필요). alt 전환은 _on_alt_transition 콜백으로 라우팅한다.
         self.kbd_main = []   # kitty 키보드 프로토콜 플래그 스택(메인 화면) — pytmux-785
         self.kbd_alt = []    # 대체 화면 스택(스펙: 두 화면은 각자 독립 스택)
-        self.mok = 0         # xterm modifyOtherKeys 유효 레벨(0|2) — pytmux-893 · `_on_kbd`
+        self.mok = 0         # xterm modifyOtherKeys 유효 레벨(0|1|2) — pytmux-893 · `_on_kbd`
         self._tok = self._make_tokenizer()
         # §1.7 중첩 능동 감지: XTVERSION 질의(ESC[>0q)가 read 경계에 걸쳐 쪼개져도
         # 놓치지 않게 직전 청크 꼬리(질의 길이-1 바이트)를 보관(serverpty 스캔용).
@@ -695,6 +695,7 @@ class Pane:
         # 직접 비우므로(reinit) 코어 Pane 에 남긴다(모드/상태기계는 플러그인 소유).
         self.prompt_clear_queue = []
         self.search_query = ""   # 스크롤백 검색어
+        self._search_rows = None # 그 검색의 절대 행 범위(양끝 포함 · None=전체)
         self._match_abs = None   # 현재 매치된 절대 라인 인덱스
         self.bracketed = False   # 내부 앱이 bracketed paste 모드를 켰는지
         # 동기화 출력(DEC private 2026, BSU/ESU): 내부 앱이 한 프레임을 ?2026h…?2026l
@@ -785,6 +786,7 @@ class Pane:
         # 헤더 디바운스 등)의 새 셸 리셋은 claude-code 플러그인이 pane_reset 으로 한다(S4).
         _featurecalls().pane_reset(self)
         self.search_query = ""
+        self._search_rows = None
         self._match_abs = None
         self.bracketed = False
         self.sync_output = False
@@ -1018,7 +1020,7 @@ class Pane:
         self.kbd_main = self._kbd_list(d.get("kbd_main"))
         self.kbd_alt = self._kbd_list(d.get("kbd_alt")) if self.alt_active else []
         # 옛 스냅샷엔 칸이 없다(= 0). 우리가 내는 값(0·2) 밖은 0 으로 접는다.
-        self.mok = self.MOK_LEVEL if d.get("mok") == self.MOK_LEVEL else 0
+        self.mok = int(d["mok"]) if d.get("mok") in (1, 2) else 0
         # kitty 그림(pytmux-793 S3) — 글을 다 피드한 **뒤**(alt 재진입이 alt 층을 비운다).
         if d.get("gfx") is not None:
             self.gfx_restore(d.get("gfx"))
@@ -1560,16 +1562,10 @@ class Pane:
     # ⚠ 스펙이 말하지 않는 것(대체 화면 이탈·RIS 때 스택)은 우리가 정한다: 대체 화면
     # 스택은 이탈 시 비우고, RIS 는 둘 다 비운다(앱이 pop 없이 죽어도 셸에 kbd 가 안 남게).
     KBD_STACK_MAX = 100
-    # 지원 비트 = 구별(1) + 대체 키(4 · pytmux-893). 질의 응답과 클라에 알리는 값은 이 비트로
-    # 마스킹한다 — 앱이 31 을 청해도 우리가 실제로 인코딩하는 것만 광고한다(거짓 광고 금지).
-    # 이벤트 종류(2)·전 키 이스케이프(8)·연관 텍스트(16)는 청하는 앱이 실측되지 않아 미뤘다.
-    KBD_SUPPORTED = 0b101
-    # xterm modifyOtherKeys(pytmux-893): `CSI > 4 ; v m` 설정 · `CSI > 4 m` 초기값(0) ·
-    # `CSI ? 4 m` 질의 → `CSI > 4 ; v m`. 우리가 인코딩하는 것은 레벨 2 뿐이라 **2 만 기억**하고
-    # 그 밖의 값(1·3)은 0 으로 접는다 — 질의에도 그 유효값을 답한다(레벨 1 은 청하는 앱이 실측되지
-    # 않았다 · 트래커 pytmux-893 D1). 화면별 스택이 아니라 패널 하나의 값이다(xterm 자원과 같다).
-    # 리소스 4(modifyOtherKeys) 밖(0·1·2 …)은 무시하고 답하지 않는다.
-    MOK_LEVEL = 2
+    # CSI ? u is also a support probe. Shared panes cannot promise key releases.
+    KBD_EVENT_TYPES = 2
+    KBD_SUPPORTED = 0b11101
+    KBD_LEGACY_BITS = 0b00101
     _KBD_ALL_BITS = 0b11111
 
     @property
@@ -1578,14 +1574,14 @@ class Pane:
 
     @property
     def kbd_flags(self) -> int:
-        """현재 화면 스택 맨 위 플래그에서 **우리가 지원하는 비트만** 남긴 값."""
+        """현재 화면에서 클라에 보낼 키보드 플래그."""
         st = self.kbd_stack
-        return (st[-1] & self.KBD_SUPPORTED) if st else 0
+        return (st[-1] & (self.KBD_SUPPORTED | self.KBD_EVENT_TYPES)) if st else 0
 
     def _on_kbd(self, op: str, args: list) -> None:
         if op == "modkeys":
             if args and args[0] == 4:
-                self.mok = self.MOK_LEVEL if len(args) > 1 and args[1] == self.MOK_LEVEL else 0
+                self.mok = args[1] if len(args) > 1 and args[1] in (1, 2) else 0
             return
         if op == "modkeys_query":
             if args and args[0] == 4:
@@ -1618,7 +1614,7 @@ class Pane:
             cur = st[-1]
             st[-1] = (f if mode == 1 else cur | f if mode == 2 else cur & ~f)
         elif op == "query":
-            self._reply_to_child("\x1b[?%du" % self.kbd_flags, kbd_query=True)
+            self._reply_to_child("\x1b[?%du" % (self.kbd_flags & self.KBD_SUPPORTED), kbd_query=True)
 
     def _on_osc(self, code: str, param: str) -> None:
         """타이틀 밖의 OSC 를 관찰자에게 넘긴다(셸 통합 = OSC 133/7).
@@ -2049,7 +2045,9 @@ class Pane:
             # 검색 매치 라인 전체 하이라이트
             if self._match_abs is not None and (start + ry) == self._match_abs:
                 segs = [[t, {**st, "rv": 1}] for t, st in segs]
-            if search_rx is not None:
+            if search_rx is not None and (
+                    self._search_rows is None
+                    or self._search_rows[0] <= start + ry <= self._search_rows[1]):
                 segs = highlight_segs(segs, search_rx)   # 보이는 맞은 곳 전부(pytmux-789)
             rows.append(segs)
         # 뷰포트가 화면보다 짧으면(스크롤 초기) 빈 줄로 채움

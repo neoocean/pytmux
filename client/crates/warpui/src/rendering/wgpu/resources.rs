@@ -19,6 +19,8 @@ use wgpu::{
     Queue, Surface, SurfaceConfiguration,
 };
 
+use super::renderer;
+use super::surface_recovery::SurfaceRecovery;
 use crate::r#async::block_on;
 use crate::rendering::{GPUPowerPreference, OnGPUDeviceSelected};
 use crate::windowing;
@@ -67,6 +69,7 @@ pub struct Resources {
     pub surface: Surface<'static>,
     pub surface_config: RefCell<SurfaceConfiguration>,
     pub supported_backends: Vec<wgpu::Backend>,
+    surface_recovery: SurfaceRecovery,
     uniforms: uniforms::Uniforms,
     quad: quad::Resources,
 }
@@ -121,9 +124,9 @@ impl Resources {
             let device_lost_clone = device_lost.clone();
             device.set_device_lost_callback(move |device_lost_reason, message| {
                 device_lost_clone.store(true, Ordering::SeqCst);
-                log::warn!(
+                super::render_warning(format_args!(
                     "The current device is lost. Reason: {device_lost_reason:?}. Message: {message}"
-                )
+                ));
             });
 
             Ok(Self {
@@ -134,6 +137,7 @@ impl Resources {
                 surface,
                 surface_config: surface_config.into(),
                 supported_backends: supported_backends.into_iter().collect(),
+                surface_recovery: SurfaceRecovery::default(),
                 uniforms,
                 quad,
             })
@@ -154,62 +158,34 @@ impl Resources {
         self.quad.configure_render_pass(render_pass);
     }
 
-    /// Updates the size of the underlying surface.
-    pub fn update_surface_size(&self, size: Vector2F) -> Result<(), SurfaceConfigureError> {
-        if size.x() > 0. && size.y() > 0. {
-            let mut surface_config = self.surface_config.borrow_mut();
-            surface_config.width = size.x() as u32;
-            surface_config.height = size.y() as u32;
-            block_on(configure_surface(
-                &self.surface,
-                &self.device,
-                &surface_config,
-            ))
-        } else {
-            Ok(())
+    pub(crate) fn check_device(&self) -> Result<(), renderer::Error> {
+        if self.device_lost.load(Ordering::Acquire) {
+            return Err(renderer::Error::DeviceLost);
         }
+        Ok(())
     }
 
-    /// Gets the next surface texture to render to.
-    pub fn get_surface_texture(&self) -> Result<wgpu::SurfaceTexture, GetSurfaceTextureError> {
-        let Resources {
-            surface,
-            device,
-            surface_config,
-            ..
-        } = self;
+    /// Updates the size of the underlying surface.
+    pub fn update_surface_size(&self, size: Vector2F) -> Result<(), SurfaceConfigureError> {
+        self.surface_recovery.resize(
+            &mut self.surface_config.borrow_mut(),
+            (size.x() as u32, size.y() as u32),
+            |config| block_on(configure_surface(&self.surface, &self.device, config)),
+        )
+    }
 
-        let error = match get_surface_texture(surface) {
-            Ok(texture) => return Ok(texture),
-            Err(error) => error,
-        };
-
-        log::warn!("Encountered error while getting the next swap chain texture: {error:#}");
-        match error {
-            GetSurfaceTextureError::Timeout
-            | GetSurfaceTextureError::Validation
-            | GetSurfaceTextureError::Occluded
-            | GetSurfaceTextureError::ConfigurationError(_) => {
-                // Skip this frame and hope it resolves itself by the next one.
-                log::info!("Skipping rendering the current frame...");
-                Err(error)
-            }
-            GetSurfaceTextureError::Lost | GetSurfaceTextureError::Outdated => {
-                block_on(configure_surface(surface, device, &surface_config.borrow()))
-                    .map_err(GetSurfaceTextureError::ConfigurationError)?;
-
-                match get_surface_texture(surface) {
-                    Ok(texture) => {
-                        log::info!("Successfully recreated the swap chain");
-                        Ok(texture)
-                    }
-                    Err(e) => {
-                        log::warn!("Failed to recreate the swap chain: {e:#}");
-                        Err(e)
-                    }
-                }
-            }
-        }
+    /// Acquires a texture using the windowing platform's surface recovery policy.
+    pub fn get_surface_texture(&self) -> Result<wgpu::SurfaceTexture, renderer::Error> {
+        self.surface_recovery.acquire(
+            || {
+                block_on(configure_surface(
+                    &self.surface,
+                    &self.device,
+                    &self.surface_config.borrow(),
+                ))
+            },
+            || get_surface_texture(&self.surface),
+        )
     }
 }
 
@@ -661,14 +637,14 @@ async fn initialize_device(
     // Ensure that we're able to create a swapchain before we treat the device
     // as valid.
     let Some(surface_config) = create_surface_config(adapter, surface, initial_surface_size) else {
-        log::warn!("Failed to get default surface configuration");
+        super::render_warning(format_args!("Failed to get default surface configuration"));
         return None;
     };
 
     match configure_surface(surface, &device, &surface_config).await {
         Ok(_) => Some((device, queue, surface_config)),
         Err(err) => {
-            log::warn!("Failed to create swapchain: {err:#}");
+            super::render_warning(format_args!("Failed to create swapchain: {err:#}"));
             None
         }
     }
@@ -923,12 +899,10 @@ pub enum GetSurfaceTextureError {
     Occluded,
     #[error("Surface configuration outdated")]
     Outdated,
-    #[error("Device lost")]
+    #[error("Surface lost")]
     Lost,
     #[error("Validation error")]
     Validation,
-    #[error("Failed to configure surface")]
-    ConfigurationError(SurfaceConfigureError),
 }
 
 fn get_surface_texture(

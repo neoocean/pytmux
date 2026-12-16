@@ -1605,6 +1605,7 @@ pub struct SessionState {
     ime_fix_replies: Vec<(Option<u64>, bool)>,
     /// 서버 옵션 `ime-autoswitch`(pytmux-868 · 기본 off) — status 의 `ime_autoswitch` 를 흡수한다.
     ime_autoswitch: base::ime_autoswitch::Mode,
+    ime_autoswitch_mode: bool,
     /// 서버가 알려 준 세션 이름(`status.session`). 상태줄 `#S` 가 쓴다.
     session: String,
     /// **켠 사실**만 우리 것이다 — `{오버레이 이름: 켠 패널 집합}`.
@@ -1967,7 +1968,8 @@ impl SessionState {
                 }
                 let ph_changed = self.absorb_prompt_history(&status)
                     | self.absorb_ime_show(&status)
-                    | self.absorb_ime_autoswitch(&status);
+                    | self.absorb_ime_autoswitch(&status)
+                    | self.absorb_ime_autoswitch_mode(&status);
                 // 상태줄 표식(Tier B ③) — ★ **안 오면 「없음」이다.** 위 이웃들과
                 // 반대 규칙이라 적어 둔다: 저것들은 델타에 안 실릴 수 있어 "안 왔으면
                 // 지킨다"가 맞지만, 배지는 서버가 **매 status 마다 다시 만들고 비면
@@ -3068,6 +3070,20 @@ impl SessionState {
     }
 
     /// 한/영 자동 전환 값(pytmux-868 · 서버 옵션 `ime-autoswitch` · 기본 off).
+    pub fn ime_autoswitch_mode(&self) -> bool {
+        self.ime_autoswitch_mode
+    }
+
+    fn absorb_ime_autoswitch_mode(&mut self, status: &crate::message::Status) -> bool {
+        let Some(value) = status.fields.get("ime_autoswitch_mode") else {
+            return false;
+        };
+        let on = value.as_str() == Some("on");
+        let changed = self.ime_autoswitch_mode != on;
+        self.ime_autoswitch_mode = on;
+        changed
+    }
+
     pub fn ime_autoswitch(&self) -> base::ime_autoswitch::Mode {
         self.ime_autoswitch
     }
@@ -3104,11 +3120,11 @@ impl SessionState {
             .and_then(|s| s.get("pane_scoped"))
             .and_then(serde_json::Value::as_array)
         {
-            // 옛 서버가 싣는 은퇴한 이름(`usage-view`)은 버린다(pytmux-934 · `drop_retired`).
+            // 옛 서버가 싣는 폐기 명령 이름은 버린다(`drop_retired`).
             self.plugin_pane_scoped = scoped
                 .iter()
                 .filter_map(|v| v.as_str().map(str::to_owned))
-                .filter(|n| !base::cmdline::is_retired(n))
+                .filter(|n| !is_retired_feature_name(n))
                 .collect();
         }
         // ★ 로컬 ↔ 원격 보기 전이면 표를 버린다(②) — 두 서버의 패널 id 가 겹친다. 판정은 이
@@ -4186,22 +4202,58 @@ fn option_value_text(v: &serde_json::Value) -> &'static str {
     if truthy { "on" } else { "off" }
 }
 
-/// 옛 서버(은퇴 전 판)가 기능 표면에 실어 보내는 **은퇴한 명령**의 줄을 버린다(pytmux-934).
-///
-/// 정본 클라는 기능 표를 제 판(`tooltable`)에서 읽으므로 옛 서버에 붙어도 은퇴한 이름을 안 싣는다.
-/// 우리는 서버가 부는 표면을 그대로 실으니, 이 거르기가 없으면 옛 서버의 `claude-token-sync` 같은
-/// 줄이 옛 설명문 그대로 팔레트에 뜬다. 팔레트(`commands`·`noarg`) · 선택지 명령 · 메뉴 · `:settings`
-/// 링크 줄을 같은 표([`base::cmdline::is_retired`])로 거르고, 그 때문에 줄이 다 빠진 설정 분류는
-/// 빈 세로탭이 되므로 함께 뺀다(원래 줄이 없던 분류는 건드리지 않는다).
+// 혼합 버전 호환: 옛 서버의 기능 표가 폐기한 명령을 GUI에서 되살리지 않게 한다.
+fn is_retired_feature_name(line: &str) -> bool {
+    let name = line.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "auto-retry"
+            | "auto-token"
+            | "auto-token-on-exit"
+            | "claude-model"
+            | "claude-settings"
+            | "claude-statusline-bridge"
+            | "claude-token-account"
+            | "claude-token-debug"
+            | "claude-token-log"
+            | "claude-token-machines"
+            | "claude-token-period"
+            | "claude-token-sessions"
+            | "claude-token-sync"
+            | "claude-tokens-sync"
+            | "claude-usage-panel"
+            | "claude-warn-history"
+            | "claude-warns"
+            | "limits"
+            | "model"
+            | "model-config"
+            | "retry"
+            | "token-account"
+            | "token-debug"
+            | "token-machines"
+            | "token-on-exit"
+            | "token-period"
+            | "token-saver"
+            | "token-sessions"
+            | "token-usage"
+            | "token-viewer"
+            | "usage-clock"
+            | "usage-limits"
+            | "usage-panel"
+            | "usage-view"
+            | "warn-history"
+    ) || base::cmdline::is_retired(&name)
+}
+
+/// 옛 서버가 광고하는 폐기 명령을 명령 목록과 설정에서 거른다.
 fn drop_retired(mut surface: FeatureSurface) -> FeatureSurface {
-    use base::cmdline::is_retired;
-    surface.commands.retain(|c| !is_retired(&c.name));
-    surface.noarg.retain(|n| !is_retired(n));
-    surface.command_options.retain(|o| !is_retired(&o.name));
-    surface.menu_items.retain(|m| !is_retired(&m.key));
+    surface.commands.retain(|c| !is_retired_feature_name(&c.name));
+    surface.noarg.retain(|n| !is_retired_feature_name(n));
+    surface.command_options.retain(|o| !is_retired_feature_name(&o.name));
+    surface.menu_items.retain(|m| !is_retired_feature_name(&m.key));
     let cats_before: std::collections::BTreeSet<String> =
         surface.settings.iter().map(|r| r.cat.clone()).collect();
-    surface.settings.retain(|r| !is_retired(&r.key));
+    surface.settings.retain(|r| !is_retired_feature_name(&r.key));
     let cats_after: std::collections::BTreeSet<String> =
         surface.settings.iter().map(|r| r.cat.clone()).collect();
     surface

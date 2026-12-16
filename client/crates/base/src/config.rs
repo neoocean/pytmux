@@ -2935,8 +2935,27 @@ pub struct ConfigEnv {
 
 impl ConfigEnv {
     pub fn from_env() -> Self {
+        Self::from_env_with_home(home_dir())
+    }
+
+    pub(crate) fn for_ime_keep() -> Self {
+        #[cfg(windows)]
+        {
+            // Match Python's Windows expanduser for the dictionary only.
+            let home = std::env::var_os("USERPROFILE").or_else(|| {
+                let mut home = std::env::var_os("HOMEDRIVE").unwrap_or_default();
+                home.push(std::env::var_os("HOMEPATH")?);
+                Some(home)
+            });
+            let home = home.map(PathBuf::from).unwrap_or_else(|| PathBuf::from("~"));
+            Self::from_env_with_home(Some(home))
+        }
+        #[cfg(not(windows))]
+        Self::from_env()
+    }
+
+    fn from_env_with_home(home: Option<PathBuf>) -> Self {
         let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-        let home = home_dir();
         Self {
             pytmux_config: var("PYTMUX_CONFIG"),
             pytmux_home: normalize_home(var("PYTMUX_HOME"), home.as_deref()),

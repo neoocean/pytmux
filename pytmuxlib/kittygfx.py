@@ -17,11 +17,8 @@
    ``MAX_TOTAL_BYTES``(공유 예산 — 넘치면 거절) · 패널당 그림 ``MAX_IMAGES`` · 화면당 배치
    ``MAX_PLACEMENTS``. ``o=z`` 압축은 ``max_length`` 로 **기대 크기+1 까지만** 푼다(압축 폭탄).
 
-★ **PNG 는 픽셀을 디코드하지 않는다**(설계 §7 · 사람 결정 2 의 권장안). 새 의존(Pillow 등) 없이
-   stdlib 만으로 시그니처 · 청크 구조 · 청크별 CRC · IHDR(폭·높이·비트 깊이·색 형식)·IDAT 존재 ·
-   IEND 끝을 검증하고 **크기는 IHDR 에서** 얻는다. 폭탄 PNG(작은 바이트 → 거대한 IHDR)는 IHDR 의
-   픽셀 상한으로 거절된다. IDAT 의 zlib 스트림 자체는 서버가 풀지 않는다 — 그것을 푸는 것은
-   S2 의 GUI 클라이고, 클라 디코더는 IHDR 크기(= 여기서 상한을 통과한 값)로 버퍼를 잡는다.
+★ **정지 PNG**는 시그니처 · 청크 구조 · CRC · IHDR · IDAT · IEND를 검증하고,
+   IHDR 크기 상한을 확인한 뒤 원본 PNG를 클라에 보낸다.
 
 ★ **배치 앵커 = 스크롤 카운터**(설계 §3-1). 배치는 «화면 몇째 줄» 이 아니라
    ``abs_row = <그때까지 그 화면이 위로 스크롤한 줄 수> + <커서 y>`` 로 저장한다. 화면이 n 줄
@@ -146,9 +143,8 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
    · 상한: 그림당 ``MAX_FRAMES`` · 프레임 바이트는 패널/전체 예산에 든다(넘치면 다른 그림을 LRU 로
      비우고, 그래도 안 되면 ``ENOSPC``) · 명령 하나의 반투명 픽셀 ``MAX_BLEND_PIXELS``(넘으면
      ``EFBIG`` — 4096² 반투명 한 장을 섞으면 루프가 수 초 멈춘다).
-   ⚠ **서버는 PNG 픽셀을 풀지 않는다**(위 ★ PNG) — PNG 프레임 데이터와, PNG 뿌리의 픽셀을 읽어야
-     하는 동작(``c=1``·``r=1``·``a=c`` 의 1 번 프레임)은 ``ENOTSUP`` 이다. PNG 뿌리 위에 ``Y=`` 배경으로
-     새 프레임을 쌓는 것은 된다. ``kitten icat`` 은 움직이는 그림을 원시 RGBA 로 보낸다.
+   · PNG 프레임과 픽셀이 필요한 PNG 뿌리는 그때 RGBA로 푼다. 디코드 크기와
+     느린 필터 작업량 상한을 넘으면 ``EFBIG``로 거절한다.
    · 재시작 영속(후속 6회차): 프레임·간격·재생 상태를 함께 싣는다 — 프레임까지(``held``) 서버 전체
      ``PERSIST_MAX_BYTES`` 에 들 때만이고, 안 들면 종전처럼 뿌리 프레임만 싣는다. 복원은 ``a=f`` 와 같은
      상한을 다시 재고(틀리면 뿌리만 산다) 재생 중이던 그림은 서버가 패널을 다시 붙일 때 시계에 오른다.
@@ -193,18 +189,17 @@ S2(와이어 · pytmux-793): ``wire_placements``·``image_by_hash`` 를 서버(`
    않는다(kitty «Query graphics command without image id»). 그릴 클라가 없으면 보통 ``a=q`` 와 같이
    ``ENOTSUP``(★ 질의 정직). ``e`` 는 질의가 아닌 동작에서는 무시한다(kitty 도 ``is_query`` 일 때만 본다).
    «받는 값» 은 kitty 의 목록을 우리 구현으로 좁힌 것이다(``feature_keys``): 매체는 ``t=d`` 만 ·
-   포맷은 24/32/100(``a=f`` 는 24/32 — PNG 프레임은 ``ENOTSUP``) · 색인 포맷(``f=8/16``)·``S``/``O``
-   (파일 매체용) 없음 · 지우기 모드는 우리가 아는 것만.
+   포맷은 8/16/24/32/100(``a=f`` 는 24/32) · 파일 매체용 ``S``/``O`` 없음 · 지우기는 아는 모드만.
 
-안 하는 것: PNG 프레임(``a=f,f=100`` → ``ENOTSUP`` — 서버는 PNG 픽셀을 안 푼다 · ★ PNG) · 색인 포맷
-``f=8``/``f=16``(kitty 0.50).
+★ **색인 포맷**(``f=8/16`` · kitty 0.50): 서버의 고정 팔레트로 RGB/RGBA 를 만들어 저장한다.
+   확장한 바이트로 예산을 세고 색인 그림의 프레임 추가·합성은 ``EINVAL`` 로 거절한다.
+   전송 때 색이 정해지므로 클라이언트가 테마를 바꿔도 픽셀은 그대로다.
 """
 from __future__ import annotations
 
 import binascii
 import hashlib
 import re
-import struct
 import time
 import weakref
 import zlib
@@ -212,9 +207,11 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from . import pngdecode
+
 # ── 상한 ────────────────────────────────────────────────────────────────────
 MAX_APC_BODY = 1 << 20          # vtparse 가 APC 한 개 본문을 모으는 상한(넘으면 cut)
-MAX_SIDE = 4096                 # 그림 한 변 픽셀
+MAX_SIDE = pngdecode.MAX_SIDE                 # 그림 한 변 픽셀
 MAX_IMAGE_BYTES = 64 << 20      # 그림 한 장(디코드 뒤 저장 바이트 — PNG 면 PNG 바이트)
 MAX_PANE_BYTES = 64 << 20       # 패널 하나(main+alt) — 넘치면 LRU 로 축출
 MAX_TOTAL_BYTES = 256 << 20     # 서버 전체(공유 예산) — 넘치면 거절
@@ -235,11 +232,20 @@ MIN_ANIM_GAP = 20               # 프레임 간격 하한(ms) — 이보다 짧�
 MAX_LIVE_ANIMS = 32             # 시계 한 번이 넘기는 그림 수(서버 전체) — 넘는 그림은 그 차례에 멈춰 있다
 ANIM_IDLE_POLL = 0.5            # 안 보이는 패널·차례를 못 받은 그림을 다시 보는 간격(초)
 
-_PNG_SIG = b"\x89PNG\r\n\x1a\n"
-# PNG 색 형식 → 허용 비트 깊이(PNG 스펙 §11.2.2)
-_PNG_DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8),
-               4: (8, 16), 6: (8, 16)}
-_BPP = {24: 3, 32: 4}
+_BPP = {8: 1, 16: 2, 24: 3, 32: 4}
+_INDEXED_TO_RAW = {8: 24, 16: 32}
+
+
+def _indexed_tables() -> tuple:
+    from .vtpalette import FG_BG_256
+
+    # 서버의 SGR 색과 kitty 기본 특수색을 전송 시점의 RGB 로 고정한다.
+    special = ("000000", "dddddd", "fffacd", "000000", "cccccc", "111111", "0087bd", "dddddd")
+    colors = [bytes.fromhex(color) for color in (*FG_BG_256[:248], *special)]
+    return tuple(bytes(channel) for channel in zip(*colors))
+
+
+_INDEXED_TABLES = _indexed_tables()
 
 _INT_KEYS = set("sSvOixyIpXYcrzCUmqwhHVPQ")    # 값이 정수인 키
 _CHAR_KEYS = set("atodfe")                      # 값이 한 글자인 키(f 는 정수지만 아래서 처리 · e = 기능 질의)
@@ -293,6 +299,7 @@ class Image:
     sixel: bool = False
     # 애니메이션(``a=f``/``a=a`` 를 한 번이라도 받은 그림) — 모듈 docstring ★ 애니메이션.
     anim: Optional["Anim"] = None
+    indexed: bool = False   # RGB/RGBA 로 푼 색인 그림은 프레임을 받지 않는다.
 
     @property
     def nbytes(self) -> int:
@@ -571,47 +578,22 @@ def _inflate(data: bytes, limit: int) -> bytes:
     return out
 
 
-def png_size(data: bytes) -> tuple:
-    """PNG 의 구조를 검증하고 (폭, 높이)를 돌려준다 — **픽셀은 풀지 않는다**.
+def png_size(data: bytes, *, animation: bool = False) -> tuple:
+    try:
+        return pngdecode.size(data, animation=animation)
+    except pngdecode.PNGTooLarge as e:
+        raise GfxError("EFBIG", str(e)) from None
+    except pngdecode.PNGError as e:
+        raise GfxError("EINVAL", str(e)) from None
 
-    시그니처 · 청크 길이/CRC · 첫 청크 IHDR(13바이트, 비트 깊이·색 형식 조합, 압축/필터 0,
-    인터레이스 0/1) · IDAT ≥1 · 마지막 IEND. 틀리면 GfxError(EINVAL)."""
-    if not data.startswith(_PNG_SIG):
-        raise GfxError("EINVAL", "not a PNG")
-    pos, n = len(_PNG_SIG), len(data)
-    first = True
-    width = height = 0
-    seen_idat = seen_iend = False
-    while pos < n:
-        if seen_iend:
-            raise GfxError("EINVAL", "data after PNG IEND")
-        if pos + 12 > n:
-            raise GfxError("EINVAL", "truncated PNG")
-        (length,) = struct.unpack(">I", data[pos:pos + 4])
-        ctype = data[pos + 4:pos + 8]
-        end = pos + 12 + length
-        if length > 0x7FFFFFFF or end > n:
-            raise GfxError("EINVAL", "truncated PNG")
-        cdata = data[pos + 8:pos + 8 + length]
-        (crc,) = struct.unpack(">I", data[end - 4:end])
-        if zlib.crc32(ctype + cdata) & 0xFFFFFFFF != crc:
-            raise GfxError("EINVAL", "bad PNG checksum")
-        if first:
-            if ctype != b"IHDR" or length != 13:
-                raise GfxError("EINVAL", "PNG IHDR missing")
-            width, height, depth, color, comp, filt, inter = struct.unpack(">IIBBBBB", cdata)
-            if (width == 0 or height == 0 or depth not in _PNG_DEPTHS.get(color, ())
-                    or comp != 0 or filt != 0 or inter not in (0, 1)):
-                raise GfxError("EINVAL", "bad PNG header")
-            first = False
-        elif ctype == b"IDAT":
-            seen_idat = True
-        elif ctype == b"IEND":
-            seen_iend = True
-        pos = end
-    if first or not seen_idat or not seen_iend:
-        raise GfxError("EINVAL", "truncated PNG")
-    return width, height
+
+def _png_rgba(data: bytes) -> bytes:
+    try:
+        return pngdecode.decode_rgba(data)
+    except pngdecode.PNGTooLarge as e:
+        raise GfxError("EFBIG", str(e)) from None
+    except pngdecode.PNGError as e:
+        raise GfxError("EINVAL", str(e)) from None
 
 
 def _check_side(w: int, h: int) -> None:
@@ -621,29 +603,43 @@ def _check_side(w: int, h: int) -> None:
         raise GfxError("EFBIG", "image too large")
 
 
-def decode_image(keys: dict, payload_b64: str) -> tuple:
-    """전송 키 + base64 본문 → (fmt, w, h, 저장 바이트). 매체 검사는 부르는 쪽 몫이다."""
+def _expand_indexed(data: bytes, bpp: int) -> bytes:
+    has_alpha = bpp == 4
+    indices = data[::2] if has_alpha else data
+    pixels = bytearray(len(indices) * bpp)
+    for channel, table in enumerate(_INDEXED_TABLES):
+        pixels[channel::bpp] = indices.translate(table)
+    if has_alpha:
+        pixels[3::4] = data[1::2]
+    return bytes(pixels)
+
+
+def decode_image(keys: dict, payload_b64: str, *, frame: bool = False) -> tuple:
+    """전송 키 + base64 본문 → (fmt, w, h, 압축을 푼 바이트). 매체 검사는 부르는 쪽 몫이다."""
     fmt = keys.get("f", 32)
-    if fmt not in (24, 32, 100):
+    if fmt not in _BPP and fmt != 100:
         raise GfxError("EINVAL", "unknown format")
     comp = keys.get("o")
     if comp not in (None, "z"):
         raise GfxError("EINVAL", "unknown compression")
-    if len(payload_b64) > MAX_ENCODED:
+    png_frame = frame and fmt == 100
+    limit = pngdecode.MAX_BYTES if png_frame else MAX_IMAGE_BYTES
+    encoded_limit = (limit + 2) // 3 * 4 if png_frame else MAX_ENCODED
+    if len(payload_b64) > encoded_limit:
         raise GfxError("EFBIG", "image too large")
     raw = _b64(payload_b64)
     if fmt == 100:
         if comp == "z":
-            raw = _inflate(raw, MAX_IMAGE_BYTES)
-        if len(raw) > MAX_IMAGE_BYTES:
+            raw = _inflate(raw, limit)
+        if len(raw) > limit:
             raise GfxError("EFBIG", "image too large")
-        w, h = png_size(raw)
+        w, h = png_size(raw, animation=png_frame)
         _check_side(w, h)
         return fmt, w, h, raw
     w, h = keys.get("s", 0), keys.get("v", 0)
     _check_side(w, h)
     expected = w * h * _BPP[fmt]
-    if expected > MAX_IMAGE_BYTES:
+    if w * h * _BPP[_INDEXED_TO_RAW.get(fmt, fmt)] > MAX_IMAGE_BYTES:
         raise GfxError("EFBIG", "image too large")
     if comp == "z":
         raw = _inflate(raw, expected)
@@ -678,7 +674,7 @@ def feature_keys(keys: dict) -> str:
     if act in "tTqf":
         add("t", lambda v: v == "d")              # ⛔ 파일·공유메모리 매체는 EPERM 이다
         add("o", lambda v: v == "z")
-        add("f", lambda v: v in ((24, 32) if act == "f" else (24, 32, 100)))
+        add("f", lambda v: v in ((24, 32, 100) if act == "f" else (8, 16, 24, 32, 100)))
         add("s", side)
         add("v", side)
         add("N", one)                             # 사용 힌트(transient) — 스펙: 무시해도 된다
@@ -733,7 +729,9 @@ def _restored_image(it) -> Optional[Image]:
         return None
     if len(raw) > MAX_IMAGE_BYTES:
         return None
-    return Image(iid, number, fmt, w, h, raw, sixel=it.get("sixel") == 1 and fmt == 32)
+    sixel = it.get("sixel") == 1 and fmt == 32
+    indexed = it.get("indexed") == 1 and fmt in (24, 32) and not sixel
+    return Image(iid, number, fmt, w, h, raw, sixel=sixel, indexed=indexed)
 
 
 def _export_anim(a: Anim) -> dict:
@@ -1252,7 +1250,10 @@ class ImageEngine:
         if pend.error is not None:
             return
         pend.size += len(part)
-        if pend.size > MAX_ENCODED:
+        limit = MAX_ENCODED
+        if pend.keys.get("a") == "f" and pend.keys.get("f") == 100:
+            limit = (pngdecode.MAX_BYTES + 2) // 3 * 4
+        if pend.size > limit:
             pend.error = GfxError("EFBIG", "image too large")
             pend.parts = []                   # 이미 모은 것도 즉시 놓는다
             return
@@ -1283,7 +1284,7 @@ class ImageEngine:
             return None
 
     def _finish(self, keys: dict, payload: str, ctx: Ctx, action: str) -> Optional[Move]:
-        fmt, w, h, data = decode_image(keys, payload)
+        fmt, w, h, data = decode_image(keys, payload, frame=action == "f")
         if action == "q":
             # 질의: 검증만 하고 저장하지 않는다. 그릴 클라가 없으면 정직하게 «미지원».
             if not self.display_ok():
@@ -1300,7 +1301,9 @@ class ImageEngine:
         return None
 
     def _store(self, keys: dict, fmt: int, w: int, h: int, data: bytes, alt: bool) -> Image:
-        n = len(data)
+        raw_fmt = _INDEXED_TO_RAW.get(fmt, fmt)
+        indexed = raw_fmt != fmt
+        n = w * h * _BPP[raw_fmt] if indexed else len(data)
         if n > self.pane_limit:
             raise GfxError("EFBIG", "image too large")
         layer = self.layer(alt)
@@ -1318,7 +1321,9 @@ class ImageEngine:
             self._sweep(lyr)                  # 갈아 끼우기·축출이 부모를 지웠으면 자식도(상대 배치)
         if not self.budget.allows(n):
             raise GfxError("ENOSPC", "graphics memory exhausted")
-        img = Image(iid, number, fmt, w, h, data)
+        if indexed:
+            data = _expand_indexed(data, _BPP[raw_fmt])
+        img = Image(iid, number, raw_fmt, w, h, data, indexed=indexed)
         layer.images[iid] = img
         self.used += n
         return img
@@ -1456,11 +1461,11 @@ class ImageEngine:
 
     @staticmethod
     def _pixels(img: Image, k: int) -> bytes:
-        """k 번 프레임의 RGBA. 뿌리가 PNG 면 ENOTSUP(서버는 PNG 픽셀을 풀지 않는다)."""
+        """k 번 프레임의 RGBA. PNG 뿌리의 픽셀은 여기서 푼다."""
         if k >= 2:
             return img.anim.frames[k - 2].data
         if img.fmt == 100:
-            raise GfxError("ENOTSUP", "PNG root frame pixels are not available")
+            return _png_rgba(img.data)
         return img.data if img.fmt == 32 else _rgb_to_rgba(img.data)
 
     def _make_room(self, n: int, layer: _Layer, keep: int) -> None:
@@ -1494,11 +1499,13 @@ class ImageEngine:
         """``a=f`` — 프레임 하나를 만들거나(``r`` 없음) 고친다(``r`` = 있는 프레임)."""
         layer = self.layer(ctx.alt)
         img = self._anim_target(layer, keys)
-        if fmt == 100:
-            raise GfxError("ENOTSUP", "PNG animation frames are not supported")
+        if img.indexed or fmt in _INDEXED_TO_RAW:
+            raise GfxError("EINVAL", "animation is not supported for indexed color images")
         W, H = img.width, img.height
         if w > W or h > H:
             raise GfxError("EINVAL", "frame data larger than image")
+        if fmt == 100:
+            data, fmt = _png_rgba(data), 32
         count = img.anim.count if img.anim is not None else 1
         r = keys.get("r", 0)
         edit = 1 <= r <= count                 # 없는 번호는 새 프레임이다(kitty 가 끝으로 당긴다)
@@ -1531,6 +1538,8 @@ class ImageEngine:
         """``a=a`` — 상태·반복·간격·지금 프레임. 성공엔 답하지 않는다(kitty). 없는 프레임 번호는
         조용히 무시한다(kitty ``handle_animation_control_command``)."""
         img = self._anim_target(self.layer(ctx.alt), keys)
+        if img.indexed:
+            return
         anim = self._anim(img)
         s = keys.get("s", 0)
         if s in (1, 2, 3):
@@ -1604,6 +1613,8 @@ class ImageEngine:
         와 같은 errno)."""
         layer = self.layer(ctx.alt)
         img = self._anim_target(layer, keys)
+        if img.indexed:
+            raise GfxError("EINVAL", "composition is not supported for indexed color images")
         count = img.anim.count if img.anim is not None else 1
         r, c = keys.get("r", 0), keys.get("c", 0)
         if not 1 <= r <= count:
@@ -1620,7 +1631,7 @@ class ImageEngine:
         if r == c and dx < sx + w and sx < dx + w and dy < sy + h and sy < dy + h:
             raise GfxError("EINVAL", "source and destination rectangles overlap in one frame")
         src = self._pixels(img, r)
-        dst = bytearray(self._pixels(img, c))
+        dst = bytearray(src if r == c else self._pixels(img, c))
         _blit(dst, W, H, src, W, 4, sx, sy, dx, dy, w, h, blend=keys.get("C", 0) != 1)
         self._set_frame(layer, img, c, bytes(dst))
         layer.images.move_to_end(img.id)
@@ -2003,6 +2014,7 @@ class ImageEngine:
                              "w": img.width, "h": img.height,
                              "data": binascii.b2a_base64(img.data, newline=False)
                              .decode("ascii"), **({"sixel": 1} if img.sixel else {}),
+                             **({"indexed": 1} if img.indexed else {}),
                              **({"anim": _export_anim(img.anim)} if full else {})})
             if not imgs:
                 continue
@@ -2056,7 +2068,7 @@ class ImageEngine:
                         or self.used + img.nbytes > self.pane_limit
                         or self._count() >= MAX_IMAGES or not self.budget.allows(img.nbytes)):
                     continue
-                if "anim" in it:                  # 프레임까지 — 틀리거나 예산에 안 들면 뿌리만 산다
+                if "anim" in it and not img.indexed:  # 틀리거나 예산에 안 들면 뿌리만 산다
                     room = min(self.pane_limit - self.used,
                                self.budget.limit - self.budget.used) - img.nbytes
                     anim = _restored_anim(it["anim"], img, room)

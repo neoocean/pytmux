@@ -183,7 +183,7 @@ static CONTRACTS: &[Contract] = &[
          밖의 키는 갈래가 없어 아무 일도 안 한다. `press_confirm` 을 그 다섯 갈래 + \
          기본 무시로 다시 짰다(pytmux-273 ③)"),
         "예/아니오. 기본이 '아니오'인 것도, **모르는 키를 무시하는 것도** 이제 정본과 같다 \
-         — 종전엔 모르는 키가 전부 '아니오'로 닫혔다",
+         — 종전엔 모르는 키가 전부 '아니오'로 닫혔다. 완전 재시작도 이 계약을 따른다(pytmux-966)",
     ),
     c(
         Screen::Commands,
@@ -192,7 +192,7 @@ static CONTRACTS: &[Contract] = &[
          눌러 봤다. **그 자를 세우자 셋이 갈려 있었고 같은 CL 에서 고쳤다**(pytmux-454): \
          제 것 아닌 키가 판을 닫았고(정본은 흘려보낸다) `home`·`end` 도 닫았다(정본은 \
          커서를 첫/마지막 줄로 옮긴다). `Enter` 는 정본이 도우미 안에서 조건부로 닫아 \
-         (`close_maybe`) 대조에서 뺐다"),
+         (`close_maybe`) 대조에서 뺐다. 이름 후보의 Tab 은 정본 `PromptScreen.on_key` → `_accept_cand` 와 +         같이 공백을 붙여 채우고 판을 유지한다"),
         "명령 팔레트. **제 것 아닌 키가 이제 판을 안 닫고**(종전 Closes) `Home`·`End` 가 \
          커서를 옮긴다. 글자를 받는 방식도 정본과 같다 — 맨 앞 `:` 를 버리고 \
          (pytmux-175) 한글 자모를 QWERTY 로 되돌린다(pytmux-176, \
@@ -415,6 +415,78 @@ const UNMEASURED_CEILING: usize = 0;
 const STRAY: Key = Key::Function(5);
 
 #[test]
+fn restart_cold_resolves_to_a_confirmed_palette_action() {
+    use base::cmdline::{Aliases, Run, confirm_gate, palette_run, run_line};
+    use base::keymap::{Action, PALETTE, all_actions};
+
+    let entry = PALETTE
+        .iter()
+        .find(|entry| entry.name == "restart-cold")
+        .unwrap();
+    assert!(all_actions().contains(&Action::RestartCold));
+    assert_eq!(entry.cat, "설정/기타");
+    assert_eq!(entry.action, Action::RestartCold);
+    assert!(confirm_gate(entry.action));
+    let expected = Some(Run::Act(entry.action));
+    let mut aliases = Aliases::default();
+    aliases.set("cold", "restart-cold");
+    for line in ["restart-cold", "cold", "restart-cold --yes"] {
+        assert_eq!(run_line(line, &aliases), expected, "{line}");
+    }
+    assert_eq!(Some(palette_run(entry.action)), expected);
+}
+
+#[test]
+fn restart_cold_confirmation_only_answers_an_explicit_yes() {
+    use base::screens::{CONFIRM_NO, CONFIRM_YES, PanelEffect, PanelTarget, Prompt};
+
+    assert_eq!(proto::answer::answer_command(Prompt::RestartCold, "y"), None);
+
+    let mut screens = Screens::default();
+    for key in [Key::Enter, Key::Escape, Key::Char('n')] {
+        screens.confirm(Prompt::RestartCold);
+        assert!(screens.confirm_is_dangerous());
+        assert_eq!(screens.confirm_pick(), CONFIRM_NO);
+        assert_eq!(screens.press(key, Mods::NONE), Some(ScreenKey::Closed));
+        assert_eq!(screens.top(), None);
+    }
+
+    screens.confirm(Prompt::RestartCold);
+    assert_eq!(screens.press(Key::Tab, Mods::NONE), Some(ScreenKey::Consumed));
+    assert_eq!(screens.confirm_pick(), CONFIRM_YES);
+    assert_eq!(
+        screens.press(Key::Enter, Mods::NONE),
+        Some(ScreenKey::Answered(Prompt::RestartCold, "y".into()))
+    );
+
+    screens.confirm(Prompt::RestartCold);
+    assert_eq!(
+        screens.panel_click(PanelTarget::ConfirmButton(CONFIRM_NO)),
+        PanelEffect::Enter
+    );
+    assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Closed));
+}
+
+#[test]
+fn restart_cold_helper_only_relaunches_on_success() {
+    use proto::boot::{Launcher, restart_cold_is_local, restart_cold_should_relaunch};
+
+    let socket = "tcp:work@127.0.0.1:0";
+    let launcher = Launcher(vec!["python".into(), "pytmux.py".into()]);
+    assert_eq!(
+        launcher.restart_cold_argv(socket),
+        ["python", "pytmux.py", "--socket", socket, "restart-cold", "--yes", "--require-token"]
+    );
+    assert!(restart_cold_is_local(socket));
+    assert!(!restart_cold_is_local(""));
+    assert!(!restart_cold_is_local("ssh:user@host"));
+    assert!(!restart_cold_is_local("tcp:example.com:9999"));
+    assert!(restart_cold_should_relaunch(Some(0)));
+    assert!(!restart_cold_should_relaunch(Some(1)));
+    assert!(!restart_cold_should_relaunch(None));
+}
+
+#[test]
 fn every_screen_declares_its_interaction_contract() {
     // 규칙 1 — 빠짐도 군더더기도 없다. 화면을 더하면서 이 표를 안 건드리는 길이 없어야
     // 하고, 그것이 pytmux-185 가 요청한 «앞으로 차이가 새로 안 생기게 만드는 일»이다.
@@ -632,7 +704,7 @@ const UNDO_STRAYS: &[(Key, Mods)] = &[
 fn feed(t: &mut Tracker, key: Key, mods: Mods) -> (Vec<Action>, Option<Vec<u8>>) {
     let bytes = base::keys::encode_kbd(key, mods, 0).unwrap_or_default();
     match classify_key(key, mods, &bytes) {
-        KeyEvent::Text(c) => (t.text(&c.to_string(), false, true), None),
+        KeyEvent::Text(c) => (t.text(&c.to_string(), false, true, false), None),
         KeyEvent::Backspace(bs) => (t.backspace(&bs, true), None),
         KeyEvent::Other => (t.other(), Some(bytes)),
     }

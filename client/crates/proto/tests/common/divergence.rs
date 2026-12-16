@@ -692,6 +692,9 @@ pub static LEDGER: &[Row] = &[
         "맥 `Cmd+←/→` 는 Claude 프롬프트 입력 상태의 활성 패널에서 줄 처음/끝(`Home`/`End` 와 같은 길 — 편집          키 번역 `^A`/`^E`), `Cmd+Shift+←/→` 는 거기까지 선택(`Shift+Home`/`Shift+End` 와 같은 선택 걸음          `line_start`/`line_end`)이다(`SessionView::cmd_arrow` · 맥 관례 · pytmux-859). 그 밖의 패널에서는          `cmd-as-alt` 그대로 Alt+←/→. 정본 사용자의 그 조합은 호스트 단말 앱이 받는다",
         "Claude 프롬프트에서 `Cmd+←/→` 로 패널에 `CSI 1;3D/C`(Alt+←/→ = Claude 의 단어 이동)를 보내던 것 —          단어 이동은 `Ctrl+←/→`·`Alt+←/→` 로 그대로 닿는다",
     ),
+    d(Axis::PaneKey, "ime-autoswitch-mode", Class::OsWindow,
+      "GUI는 창의 preedit로 조합 종료를 기다린다. Windows GUI는 전경인 자기 창의 IMM으로 전환 후 재판독한다(pytmux-870)",
+      "Textual은 호스트 조합을 관측할 수 없어 로컬 전환을 보류한다"),
     // ── 마우스 ────────────────────────────────────────────────────────────────
     // (`ctrl-click-mac` 줄은 지웠다 — pytmux-689: 우클릭이 메뉴를 안 열어, 맥의 Ctrl+왼쪽
     //  =우클릭도 정본의 «Ctrl+클릭 무동작» 과 같아졌다.)

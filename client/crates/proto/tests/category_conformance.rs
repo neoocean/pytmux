@@ -106,6 +106,27 @@ fn surface(fx: &Fixture) -> base::FeatureSurface {
     }
 }
 
+#[test]
+fn every_server_tool_description_has_an_english_translation() {
+    let surface = surface(&fixture());
+    assert!(!surface.commands.is_empty(), "도구 명령 픽스처가 비었다");
+    let canon: serde_json::Value = serde_json::from_str(include_str!("fixtures/canon_phrases.json"))
+        .expect("정본 번역 픽스처를 읽을 수 없다");
+    let _en = base::i18n::locale_guard("en");
+    for command in &surface.commands {
+        let shown = command.display_desc();
+        assert!(
+            !shown.trim().is_empty() && shown != command.desc,
+            "{}: 도구 설명의 영어 번역이 없다: {}",
+            command.name,
+            command.desc
+        );
+        if let Some(expected) = canon["en"][format!("cmd.{}", command.name)].as_str() {
+            assert_eq!(shown, expected, "{}: 정본과 다른 영어 번역", command.name);
+        }
+    }
+}
+
 /// 정본이 **모르는** 팔레트 이름과 우리가 준 분류.
 ///
 /// 정본에 없는 이름을 팔레트에 두는 것 자체는 결함이 아니다(우리 전용 입구·별칭이 있다 —
@@ -537,12 +558,10 @@ static NATIVE_PLUGIN_COMMANDS: &[&str] = &[
     //   ⚠ **인자 없이 뜻이 온전한 것만** 넣었다. `claude-auto-redraw`(3-state)·
     //   `prompt-clear-message`(문자열 인자) 등은 팔레트가 인자를 못 받는 동안(pytmux-7)
     //   반쪽이라 아직 죽은 목록에 남는다.
-    // (`auto-retry`·`auto-token-on-exit` 은 pytmux-882 에서 은퇴했다 — `RETIRED_COMMANDS`.)
     // 패널 오버레이 셋 — 그림은 서버가 `plugin_cells` 로 준다(P3·2026-08-02e·f).
     // 우리가 네이티브로 드는 것은 **켠 사실**뿐이다: 어느 패널에 오버레이가 떴는지는
     // 그 클라만 아는 상태라 서버가 대신 정할 수 없다(설계 §4.4 `client_fact`).
     "calendar-mode",
-    // (`claude-token-debug` 는 pytmux-885 에서 은퇴했다 — `RETIRED_COMMANDS`.)
     // 토글이 아니라 **한 번 시키는** 것이다(서버가 숨은 claude 로 /usage 를 긁는다).
     "claude-usage",
     "clock-mode",
@@ -750,10 +769,10 @@ struct CmdKinds {
     #[serde(default)]
     server_runnable: Vec<String>,
     stateful: Vec<String>,
-    /// 은퇴한 명령(pytmux-880 · 정본 `cmdmap.RETIRED`) — 광고 밖이지만 친 사람에게 안내로 답한다.
+    /// 은퇴한 명령(pytmux-880 · 정본 `cmdmap.RETIRED_REC_COMMANDS`) — 광고 밖이지만 친 사람에게 안내로 답한다.
     #[serde(default)]
     retired: Vec<String>,
-    /// 은퇴한 이름 → 정본이 답하는 안내의 i18n 열쇠(`cmdmap.RETIRED` 그대로 · pytmux-934).
+    /// 은퇴한 이름 → 정본이 답하는 안내의 i18n 열쇠(`cmdmap.RETIRED_REC_COMMANDS` 그대로 · pytmux-934).
     #[serde(default)]
     retired_notice: std::collections::BTreeMap<String, String>,
 }
@@ -835,19 +854,13 @@ fn the_command_kinds_fixture_actually_measured_something() {
     );
 }
 
-/// 은퇴한 명령은 **조용히 죽지 않고, 서버로 나가지도 않는다**(pytmux-880 · 934) — 정본의 은퇴 표와
-/// 우리 실행기의 표가 같고, 친 줄은 **클라가 제 손으로** 정본과 같은 글(두 로케일)로 답한다.
-///
-/// ⛔ 종전에는 이름을 `plugin_cmd` 로 서버에 보내고 안내를 서버에 맡겼다 — 그러면 옛 서버(은퇴 전
-/// 판)는 그 이름을 아직 알아 기능을 실제로 돌린다(pytmux-934 실측: `claude-token-log` 가 옛 토큰
-/// 팝업을 열었다). 정본은 서버 판과 무관하게 안내했다. 뮤테이션: `line_command` 의 `Line::Retired`
-/// 를 옛 길(`Send(PluginCmd)`)로 되돌리면 이 시험이 떨어진다.
+/// REC 명령의 이름과 로컬 안내를 정본 픽스처에 대조한다.
 #[test]
 fn retired_commands_match_the_canon_and_are_answered_by_the_client() {
     let kinds = cmd_kinds();
     assert!(!kinds.retired.is_empty(), "은퇴 표가 비었다 — 생성기가 헛돌았거나 칸을 잃었다");
-    let ours: Vec<String> = base::cmdline::RETIRED_COMMANDS.iter().map(|s| (*s).to_owned()).collect();
-    assert_eq!(ours, kinds.retired, "정본 cmdmap.RETIRED 와 base::cmdline::RETIRED_COMMANDS 가 갈렸다");
+    let ours: Vec<String> = base::cmdline::RETIRED_REC_COMMANDS.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(ours, kinds.retired, "정본 cmdmap.RETIRED_REC_COMMANDS 와 base::cmdline::RETIRED_REC_COMMANDS 가 갈렸다");
     let keyed: Vec<&String> = kinds.retired_notice.keys().collect();
     assert_eq!(keyed, kinds.retired.iter().collect::<Vec<_>>(), "retired_notice 칸이 retired 와 갈렸다");
     let phrases: serde_json::Value =

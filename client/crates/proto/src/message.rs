@@ -517,9 +517,9 @@ impl Layout {
     /// 칸이 없으면(옛 서버·앱이 안 켬) 0 = 레거시 바이트.
     pub fn input_kbd(&self) -> u8 {
         if let Some(p) = &self.popup {
-            return p.kbd;
+            return p.kbd | p.kbd_ext;
         }
-        self.panes.iter().find(|p| p.id == self.active).map_or(0, |p| p.kbd)
+        self.panes.iter().find(|p| p.id == self.active).map_or(0, |p| p.kbd | p.kbd_ext)
     }
 
     /// 키 입력이 갈 패널의 xterm modifyOtherKeys 레벨(pytmux-893 · layout 칸 `mok`). [`Self::input_kbd`]
@@ -562,6 +562,8 @@ pub struct PopupLayout {
     /// 팝업 안 앱이 켠 kitty 키보드 플래그(pytmux-785 · 일반 패널의 `kbd` 와 같은 뜻).
     #[serde(default)]
     pub kbd: u8,
+    #[serde(default)]
+    pub kbd_ext: u8,
     /// 팝업 안 앱이 켠 xterm modifyOtherKeys 레벨(pytmux-893 · 일반 패널의 `mok` 와 같은 뜻).
     #[serde(default)]
     pub mok: u8,
@@ -666,8 +668,10 @@ pub struct PaneLayout {
     /// 읽는다 — 서버는 우리가 인코딩하는 비트만 싣는다(`model.KBD_SUPPORTED`).
     #[serde(default)]
     pub kbd: u8,
+    #[serde(default)]
+    pub kbd_ext: u8,
     /// 패널 안 앱이 `CSI > 4 ; 2 m` 로 켠 xterm modifyOtherKeys 레벨(pytmux-893 · 서버만 아는 값).
-    /// 지금 서버는 2 만 싣는다. 옛 서버·안 켬 = 칸 없음 = 0. kitty 플래그가 0 이 아닐 때는 안 본다
+    /// 옛 서버·안 켬 = 칸 없음 = 0. kitty 플래그가 0 이 아닐 때는 안 본다
     /// ([`base::keys::encode_input`]).
     #[serde(default)]
     pub mok: u8,
@@ -1204,6 +1208,8 @@ mod tests {
         assert_eq!((old.input_kbd(), old.input_mok()), (1, 0));
         let new = lay(r#"{"t":"layout","cols":80,"rows":24,"panes":[{"id":4,"x":0,"y":0,"w":80,"h":24,"kbd":5,"mok":2}],"active":4}"#);
         assert_eq!((new.input_kbd(), new.input_mok()), (5, 2));
+        let extended = lay(r#"{"t":"layout","cols":80,"rows":24,"panes":[{"id":4,"x":0,"y":0,"w":80,"h":24,"kbd_ext":26,"mok":1}],"active":4}"#);
+        assert_eq!((extended.panes[0].kbd, extended.input_kbd(), extended.input_mok()), (0, 26, 1));
         let popup = lay(r#"{"t":"layout","cols":80,"rows":24,"panes":[{"id":4,"x":0,"y":0,"w":80,"h":24,"mok":2}],"active":4,
             "popup":{"id":9,"x":1,"y":1,"w":10,"h":5}}"#);
         assert_eq!(popup.input_mok(), 0, "팝업이 입력을 가져간다");

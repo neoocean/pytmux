@@ -98,6 +98,7 @@ class PtyHost:
         self.panes: dict[int, _PaneEntry] = {}
         self._writer: asyncio.StreamWriter | None = None   # 현재 연결된 서버
         self._server = None
+        self._cold_shutdown = False
         self._stop: asyncio.Event | None = None            # shutdown op → serve 종료
         self._token: str | None = None                     # 연결 인증 토큰(M1)
         self._published_port: int | None = None            # portfile 에 게시한 포트
@@ -209,8 +210,18 @@ class PtyHost:
         with contextlib.suppress(asyncio.TimeoutError, OSError, ConnectionError):
             first = await asyncio.wait_for(proto.read_frame(reader),
                                            _PROBE_DECL_TIMEOUT)
-        probe = bool(first and first[0] == "json"
-                     and first[1].get("op") == "probe")
+        if self._cold_shutdown:
+            writer.close()
+            return
+        op = first[1].get("op") if first and first[0] == "json" else None
+        if op == "shutdown-if-orphan":
+            # A one-shot shutdown check must never adopt or replace an owner.
+            try:
+                await self._shutdown_if_orphan(first[1], writer)
+            finally:
+                writer.close()
+            return
+        probe = op == "probe"
         if not probe:
             # 새 서버 연결이 들어오면 이전 연결을 대체한다(서버 재시작 모델 = 1 서버).
             old = self._writer
@@ -247,6 +258,16 @@ class PtyHost:
                         self._on_data_frame(frame[1], frame[2])
                 else:
                     try:
+                        if probe:
+                            op = frame[1].get("op")
+                            if op == "shutdown-if-orphan-supported":
+                                await proto.write_frame(writer, proto.encode_json({
+                                    "op": "shutdown_supported",
+                                }))
+                                break
+                            if op == "shutdown-if-orphan":
+                                await self._shutdown_if_orphan(frame[1], writer)
+                                break
                         await self._on_control(frame[1], writer)
                     except (KeyError, ValueError, TypeError):
                         # 손상 control 프레임(누락 pane/cols·비정수)이 이 연결 루프를
@@ -368,6 +389,25 @@ class PtyHost:
             await self._settle_spawns()
             for pid in list(self.panes):
                 self._close_pane(pid)
+
+    async def _shutdown_if_orphan(self, msg: dict, writer: asyncio.StreamWriter) -> None:
+        stop = self._stop
+        owner = self._owner_pid
+        expected = msg.get("owner")
+        orphan = self._token is not None and stop is not None and not stop.is_set() and self._writer is None and (
+            (owner is None and not self.panes and not self._spawn_tasks)
+            or (owner is not None and (expected is None or expected == owner)
+                and proc.spawned_alive(owner) is False))
+        if orphan:
+            # Reserve shutdown before sending the reply or accepting another owner.
+            self._cold_shutdown = True
+            stop.set()
+        with contextlib.suppress(ConnectionError, OSError):
+            await proto.write_frame(writer, proto.encode_json({
+                "op": "shutdown_reply", "ok": orphan,
+            }))
+        if orphan:
+            await self._on_control({"op": "shutdown"}, writer)
 
     # ---- 패널 수명 ----
     def _start_spawn(self, msg: dict) -> None:

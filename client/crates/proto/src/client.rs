@@ -137,6 +137,7 @@ pub struct Connection {
     /// 쓴다: 확정 포트(`endpoint`)로 다시 붙으면 Windows host 재시작이 포트파일에 새로 게시한
     /// 포트를 못 따라간다(pytmux-585).
     origin: String,
+    pub(crate) auth_token: Option<String>,
 }
 
 impl Connection {
@@ -259,6 +260,7 @@ impl Connection {
             writer: BufWriter::new(write_half),
             endpoint: settled,
             origin: name,
+            auth_token: token.clone(),
         };
         Ok((conn, token))
     }

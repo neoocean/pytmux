@@ -61,6 +61,7 @@ def init_pane(pane) -> None:
     # bypass(권한 우회) 가용 여부 sticky(--dangerously-skip-permissions 로 떴을 때 관측).
     pane._bypass_seen = False
     # 비활성 탭 완료 알림(#22) 플리커 방지: busy 후 연속 idle 안정 프레임 카운트.
+    pane._turn_open = False
     pane._was_busy = False
     pane._idle_frames = 0
     # §10-I 자동 redraw(화면 깨짐 완화) 디바운스용: 마지막 자동 redraw 의 monotonic
@@ -127,6 +128,7 @@ def reset_pane(pane) -> None:
     pane._perm_mode = None           # 새 셸 — 권한모드 관측/목표 리셋(§10 item 2)
     pane._perm_seen = None           # pytmux-475: 새 셸 — 앵커드 관측도 리셋
     pane._perm_target = None
+    pane._turn_open = False
     pane._was_busy = False           # done 플리커 디바운스 리셋(§10 #18)
     pane._idle_frames = 0
     pane._busy_exit_miss = 0         # busy 이탈 히스테리시스 리셋(§3.4)

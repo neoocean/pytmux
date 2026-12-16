@@ -31,6 +31,7 @@
     "history-limit": "설정/기타",
     "if-shell": "설정/기타",
     "ime-autoswitch": "설정/기타",
+    "ime-autoswitch-mode": "설정/기타",
     "ime-indicator": "설정/기타",
     "inactive-dim": "설정/기타",
     "inactive-dim-ratio": "설정/기타",
@@ -91,6 +92,7 @@
     "respawn-pane": "패널",
     "restart-all": "설정/기타",
     "restart-check": "설정/기타",
+    "restart-cold": "설정/기타",
     "restart-server": "설정/기타",
     "restore-layout": "레이아웃",
     "rotate-window": "패널",
@@ -442,13 +444,18 @@
       "cat": "설정/기타"
     },
     {
+      "name": "ime-autoswitch-mode",
+      "desc": "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 off)",
+      "cat": "설정/기타"
+    },
+    {
       "name": "ime-indicator",
-      "desc": "화면 우상단 IME(한/영) 상태 배지 표시 토글",
+      "desc": "활성 패널의 커서 줄 오른쪽 끝에 IME(한/영) 상태 배지 표시 토글",
       "cat": "설정/기타"
     },
     {
       "name": "ime-autoswitch",
-      "desc": "한/영 자동 전환 — 스페이스 때 잘못된 자판으로 친 낱말을 고친다 [on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · 인자 없으면 켜기/끄기 토글, 기본 off)",
+      "desc": "한/영 자동 전환 — 스페이스 또는 . , ? ! 입력 시 잘못된 자판으로 친 낱말을 고친다 [on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · 인자 없으면 켜기/끄기 토글, 기본 off)",
       "cat": "설정/기타"
     },
     {
@@ -484,6 +491,7 @@
     "cr",
     "ime",
     "ime-autoswitch",
+    "ime-autoswitch-mode",
     "ime-indicator",
     "m",
     "mdir",
@@ -541,7 +549,8 @@
     "복사/버퍼": "Copy/Buffer",
     "설정/기타": "Settings/Misc",
     "레이아웃": "Layout",
-    "모니터": "Monitor"
+    "모니터": "Monitor",
+    "탐색": "Navigation"
   },
   "settings_order": [
     "inactive-dim",

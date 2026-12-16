@@ -19,7 +19,7 @@ impl DispatchedEvent {
     /// event is being received by an element at the given z-index
     pub fn at_z_index(&self, z_index: ZIndex, ctx: &EventContext) -> Option<&Event> {
         match self.event {
-            Event::KeyDown { .. } => Some(&self.event),
+            Event::KeyDown { .. } | Event::KeyboardLifecycle(_) => Some(&self.event),
             Event::ScrollWheel { position, .. }
             | Event::LeftMouseDown { position, .. }
             | Event::LeftMouseUp { position, .. }
@@ -71,6 +71,17 @@ pub struct KeyEventDetails {
     pub right_alt: bool,
     /// The key that would have been produced without any modifiers (including Shift).
     pub key_without_modifiers: Option<String>,
+    pub physical_key: Option<u32>,
+    pub repeat: bool,
+    pub keypad: bool,
+}
+
+/// Window events used to pair terminal key presses with releases.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum KeyboardLifecycle {
+    ModifierPressed { physical: u32, code: u32, modifiers: u8, repeat: bool },
+    Released { physical: u32, modifiers: u8 },
+    FocusLost,
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -103,6 +114,7 @@ pub enum Event {
         details: KeyEventDetails,
         is_composing: bool,
     },
+    KeyboardLifecycle(KeyboardLifecycle),
     ScrollWheel {
         position: Vector2F,
         delta: Vector2F,
@@ -305,6 +317,7 @@ impl InBoundsExt for Event {
                 bounds.contains_point(*location)
             }
             Event::KeyDown { .. }
+            | Event::KeyboardLifecycle(_)
             | Event::ModifierKeyChanged { .. }
             | Event::TypedCharacters { .. }
             | Event::DragFileExit
@@ -478,6 +491,7 @@ impl Scale for Event {
                 selected_range,
             },
             Event::ClearMarkedText => Event::ClearMarkedText,
+            Event::KeyboardLifecycle(event) => Event::KeyboardLifecycle(event),
         }
     }
 }

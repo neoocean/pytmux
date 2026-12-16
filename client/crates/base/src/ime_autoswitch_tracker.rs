@@ -14,13 +14,18 @@
 //!   세워 교정 뒤에 대조하므로, 교정이 거절됐으면 그 되돌리기의 에코 대조가 실패해 Backspace 하나가
 //!   평소대로 간다). 회신이 거절이면 창을 닫는다.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::io;
+use std::path::PathBuf;
+use std::time::SystemTime;
 
-use super::{Kind, MAX_WORD, judge};
+use super::{END_PUNCT, Kind, LEAD_PUNCT, MAX_WORD, keep_file, why, word_parts};
 use crate::keys::{Key, Mods};
 
 /// 서버 명령 이름(정본 `autoswitch.ACTION_FIX` = `ime/fix.py` 의 `ACTION`).
 pub const ACTION_FIX: &str = "ime-fix";
+pub const CAP_CHECK_LEFT: &str = "ime-fix-check-left";
+pub const CAP_CHECK_PROMPT: &str = "ime-fix-check-prompt";
 /// 교정 뒤에 붙는 사용자의 키의 기본 — 스페이스 하나. 실제 `then` 은 교정을 건 경계 글자다.
 pub const FIX_THEN: &str = " ";
 /// 에코를 기다릴 상한(ms) — 서버 기본값과 같다.
@@ -85,10 +90,12 @@ pub struct Fix {
     pub id: u64,
     pub expect: String,
     pub replace: String,
-    pub then: &'static str,
+    pub then: String,
     /// 거절이면 이것이 간다 — 되돌리기의 사용자 Backspace(교정이면 `None` = `then`).
     pub fallback: Option<String>,
     pub undo: bool,
+    pub check_left: bool,
+    pub check_prompt: bool,
     /// "ko" | "en" — 되돌리기는 `None`.
     pub to_mode: Option<&'static str>,
 }
@@ -180,36 +187,77 @@ pub fn classify_key(key: Key, mods: Mods, bytes: &[u8]) -> KeyEvent {
     }
 }
 
+#[derive(Clone, Debug)]
+struct UndoWindow {
+    id: u64,
+    original: String,
+    fixed: String,
+    then: String,
+    learnable: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Pending {
+    id: u64,
+    what: &'static str,
+    to_mode: Option<&'static str>,
+    /// Original correction id and normalized word. Present only for learnable undos.
+    learning: Option<(u64, String)>,
+}
+
 /// 낱말 버퍼 + 되돌리기 창(§8.3 · §10.1). 클라 하나에 하나 — 패널이 바뀌면 뷰가 [`Tracker::reset`].
 #[derive(Clone, Debug, Default)]
 pub struct Tracker {
     mode: Mode,
     undo: bool,
-    user_keep: Vec<String>,
+    user_keep: HashSet<String>,
+    keep_path: Option<PathBuf>,
+    keep_stamp: Option<(SystemTime, u64)>,
+    file_keep: HashSet<String>,
+    undone_once: HashSet<String>,
+    why_counts: BTreeMap<&'static str, u64>,
     buf: String,
     buf_len: usize,
-    /// 버퍼가 화면의 낱말과 같다고 장담할 수 없다(64자 넘침 · 빈 버퍼에서 지움).
-    blind: bool,
-    /// 되돌리기 창 `(id, 원문, 교정 글, 경계 글자)`.
-    window: Option<(u64, String, String, &'static str)>,
+    overflow: bool,
+    // 빈 버퍼에서 지웠으면 화면에서 다음 낱말의 앞 경계를 확인해야 한다.
+    check_left: bool,
+    first_word: bool,
+    window: Option<UndoWindow>,
     next_id: u64,
-    /// 회신을 기다리는 교정 `(id, what, to_mode)` — `reset` 과 무관하다.
-    pending: VecDeque<(u64, &'static str, Option<&'static str>)>,
+    /// 회신을 기다리는 교정 — reset 과 무관하다.
+    pending: VecDeque<Pending>,
 }
 
 impl Tracker {
     pub fn new(mode: Mode, undo: bool, user_keep: &[&str]) -> Self {
+        let path = crate::config::ConfigEnv::for_ime_keep().write_path().with_file_name(keep_file::FILENAME);
+        Self::with_keep_path(mode, undo, user_keep, Some(path))
+    }
+
+    /// Explicit dictionary path. With None, learning stays in this tracker.
+    pub fn with_keep_path(mode: Mode, undo: bool, user_keep: &[&str], keep_path: Option<PathBuf>) -> Self {
         Tracker {
             mode: mode.resolve(false),
             undo,
-            user_keep: user_keep.iter().map(|s| (*s).to_string()).collect(),
+            user_keep: user_keep.iter().map(|s| s.to_lowercase()).collect(),
+            keep_path,
             next_id: 1,
+            first_word: true,
             ..Tracker::default()
         }
     }
 
+    /// Counts by fixed reason token. No input text is returned.
+    pub fn why_counts(&self) -> &BTreeMap<&'static str, u64> {
+        &self.why_counts
+    }
+
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    pub fn needs_left_check(&self) -> bool {
+        self.check_left
     }
 
     /// 되돌리기 창이 열려 있나(진단·시험).
@@ -241,26 +289,48 @@ impl Tracker {
     pub fn reset(&mut self) {
         self.buf.clear();
         self.buf_len = 0;
-        self.blind = false;
+        self.overflow = false;
+        self.check_left = false;
+        self.first_word = true;
         self.window = None;
     }
 
     /// 확정 글자열(키 한 개의 글자 또는 IME 확정 덩어리).
-    pub fn text(&mut self, s: &str, preedit: bool, can_fix: bool) -> Vec<Action> {
+    pub fn text(&mut self, s: &str, preedit: bool, can_fix: bool, can_check_left: bool) -> Vec<Action> {
+        self.text_with_prompt(s, preedit, can_fix, can_check_left, false)
+    }
+
+    pub fn text_with_prompt(&mut self, s: &str, preedit: bool, can_fix: bool, can_check_left: bool,
+                            can_check_prompt: bool) -> Vec<Action> {
         if self.mode == Mode::Off {
             return if s.is_empty() { Vec::new() } else { vec![Action::Send(s.to_string())] };
         }
         let mut out = Vec::new();
         for c in s.chars() {
-            if let Some(b) = boundary_str(c) {
-                self.boundary(b, &mut out, preedit, can_fix);
+            // Keep a leading dot in the buffer as part of a filename or path.
+            if let Some(window) = &mut self.window
+                && !preedit
+                && !window.then.ends_with(' ')
+                && window.then.chars().count() < MAX_WORD
+                && (END_PUNCT.contains(c) || c == ' ')
+            {
+                window.then.push(c);
+                push_send(&mut out, c);
+                continue;
+            }
+            let leading = super::TRAIL_PUNCT.contains(&c)
+                && !self.overflow
+                && (c == '.' || self.window.is_none())
+                && self.buf.chars().all(|p| p == '.' || LEAD_PUNCT.contains(p));
+            if let Some(b) = boundary_str(c).filter(|_| !leading) {
+                self.boundary(b, &mut out, preedit, can_fix, can_check_left, can_check_prompt);
             } else if is_control(c) {
                 self.reset();
                 push_send(&mut out, c);
             } else {
                 self.window = None;
-                if self.blind || self.buf_len >= MAX_WORD {
-                    self.blind = true;
+                if self.overflow || self.buf_len >= MAX_WORD {
+                    self.overflow = true;
                 } else {
                     self.buf.push(c);
                     self.buf_len += 1;
@@ -277,21 +347,22 @@ impl Tracker {
             return vec![Action::Send(bs.to_string())];
         }
         let win = self.window.take();
-        if let Some((_, orig, fixed, then)) = win
+        if let Some(win) = win
             && self.undo
             && can_fix
             && self.mode == Mode::On
         {
-            self.buf.clear();
-            self.buf_len = 0;
-            self.blind = false;
-            let expect = format!("{fixed}{then}");
-            return vec![self.fix(expect, orig, Some(bs.to_string()), true, None, "undo", then)];
+            self.reset();
+            let expect = format!("{}{then}", win.fixed, then = win.then);
+            let learning = win.learnable.then(|| (win.id, word_parts(&win.original).1.to_lowercase()));
+            return vec![self.fix(
+                expect, win.original, Some(bs.to_string()), true, None, "undo", win.then, learning, false, false,
+            )];
         }
         if self.buf.pop().is_some() {
             self.buf_len -= 1;
         } else {
-            self.blind = true;
+            self.check_left = true;
         }
         vec![Action::Send(bs.to_string())]
     }
@@ -305,43 +376,108 @@ impl Tracker {
     /// `ime_fix` 회신. 통과면 피드백 한 줄, 거절이면 그 교정의 되돌리기 창을 닫는다.
     pub fn result(&mut self, id: Option<u64>, ok: bool) -> Vec<Action> {
         let Some(id) = id else { return Vec::new() };
-        let Some(pos) = self.pending.iter().position(|(p, _, _)| *p == id) else {
+        let Some(pos) = self.pending.iter().position(|p| p.id == id) else {
             return Vec::new();
         };
-        let (_, what, to_mode) = self.pending.remove(pos).expect("위치를 방금 찾았다");
+        let Pending { what, to_mode, learning, .. } = self.pending.remove(pos).expect("위치를 방금 찾았다");
         if !ok {
-            if self.window.as_ref().is_some_and(|(w, _, _, _)| *w == id) {
+            if self.window.as_ref().is_some_and(|w| w.id == id) {
                 self.window = None;
             }
+            for pending in &mut self.pending {
+                if pending.learning.as_ref().is_some_and(|(fix_id, _)| *fix_id == id) {
+                    pending.learning = None;
+                }
+            }
             return Vec::new();
+        }
+        if let Some((_, word)) = learning {
+            self.learn(word);
         }
         vec![Action::Note { what, to_mode }]
     }
 
+    fn learn(&mut self, word: String) {
+        if self.user_keep.contains(&word)
+            || self.file_keep.contains(&word)
+            || self.undone_once.insert(word.clone())
+        {
+            return;
+        }
+        if let Some(path) = &self.keep_path {
+            match keep_file::add(path, &word) {
+                Ok(words) => {
+                    self.file_keep = words;
+                    self.keep_stamp = None;
+                }
+                Err(err) => {
+                    eprintln!("IME dictionary save failed ({}): {err}", path.display());
+                    return; // Retry on the next successful undo.
+                }
+            }
+        } else {
+            self.user_keep.insert(word.clone());
+        }
+        self.undone_once.remove(&word);
+    }
+
     /// 경계 글자 `b` — 앞 낱말을 판정한다. `b` 는 어느 갈래에서든 한 번 간다(I3).
-    fn boundary(&mut self, b: &'static str, out: &mut Vec<Action>, preedit: bool, can_fix: bool) {
+    fn boundary(&mut self, b: &'static str, out: &mut Vec<Action>, preedit: bool, can_fix: bool, can_check_left: bool, can_check_prompt: bool) {
         let word = std::mem::take(&mut self.buf);
-        let blind = self.blind;
+        let (overflow, check_left, first_word) = (self.overflow, self.check_left, self.first_word);
         self.reset();
-        if preedit || blind || word.is_empty() {
+        self.first_word = first_word && word.is_empty() && !overflow && b == " ";
+        if preedit || overflow || word.is_empty() {
             push_send_str(out, b);
             return;
         }
-        let keep: Vec<&str> = self.user_keep.iter().map(String::as_str).collect();
-        let v = judge(&word, &keep);
-        if v.kind == Kind::Fix && self.mode == Mode::On && can_fix {
-            let fix = self.fix(word.clone(), v.text.clone(), None, false, v.to_mode, "fix", b);
+        self.reload_keep();
+        let keep: Vec<&str> = self.user_keep.union(&self.file_keep).map(String::as_str).collect();
+        let at_prompt = first_word && b == " " && can_check_prompt && can_fix && self.mode == Mode::On;
+        let v = super::judge_in_context(&word, &keep, super::Lexicon::builtin(), &super::DUBEOLSIK, at_prompt);
+        let check_prompt = v.why == why::SHELL_COMMAND;
+        *self.why_counts.entry(v.why).or_default() += 1;
+        if v.kind == Kind::Fix && self.mode == Mode::On && can_fix && (!check_left || can_check_left || check_prompt) {
+            let fix = self.fix(word.clone(), v.text.clone(), None, false, v.to_mode, "fix", b.to_owned(), None, check_left && !check_prompt, check_prompt);
             if self.undo
                 && let Action::Fix(f) = &fix
             {
-                self.window = Some((f.id, word, v.text, b));
+                self.window = Some(UndoWindow {
+                    id: f.id,
+                    original: word,
+                    fixed: v.text,
+                    then: b.to_owned(),
+                    learnable: v.why != why::E_CERTAIN,
+                });
             }
             out.push(fix);
             return;
         }
         push_send_str(out, b);
-        if v.kind != Kind::Keep {
+        if v.kind != Kind::Keep && !check_left {
             out.push(Action::Note { what: "suggest", to_mode: v.to_mode });
+        }
+    }
+
+    fn reload_keep(&mut self) {
+        let Some(path) = &self.keep_path else { return };
+        let stamp = std::fs::metadata(path).and_then(|m| Ok((m.modified()?, m.len())));
+        let observed = stamp.as_ref().ok().copied();
+        let words = match stamp {
+            Ok(stamp) if self.keep_stamp == Some(stamp) => return,
+            Ok(_) => keep_file::load(path),
+            Err(err) => Err(err),
+        };
+        match words {
+            Ok(words) => {
+                self.file_keep = words;
+                self.keep_stamp = observed;
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                self.file_keep.clear();
+                self.keep_stamp = None;
+            }
+            Err(_) => {} // Keep the previous entries and retry at the next word boundary.
         }
     }
 
@@ -354,15 +490,18 @@ impl Tracker {
         undo: bool,
         to_mode: Option<&'static str>,
         what: &'static str,
-        then: &'static str,
+        then: String,
+        learning: Option<(u64, String)>,
+        check_left: bool,
+        check_prompt: bool,
     ) -> Action {
         let id = self.next_id;
         self.next_id += 1;
-        self.pending.push_back((id, what, to_mode));
+        self.pending.push_back(Pending { id, what, to_mode, learning });
         while self.pending.len() > PENDING_MAX {
             self.pending.pop_front();
         }
-        Action::Fix(Fix { id, expect, replace, then, fallback, undo, to_mode })
+        Action::Fix(Fix { id, expect, replace, then, fallback, undo, to_mode, check_left, check_prompt })
     }
 }
 

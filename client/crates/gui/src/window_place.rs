@@ -174,6 +174,13 @@ pub fn adopt(ctx: &warpui::AppContext, window_id: warpui::WindowId, ordinal: u32
     native::adopt(ctx, window_id, ordinal);
 }
 
+/// OS 창이 생긴 뒤의 첫 크기·이동 알림에서 [`adopt`] 를 마저 한다. winit 은 `add_window` 때 창을
+/// 예약만 하므로 그 자리에서는 핸들이 없다 — 종전에는 거기서 포기해 자리를 한 번도 적지 못했다
+/// (pytmux-690 실기 2026-12-16).
+pub fn adopt_pending(ctx: &mut warpui::AppContext) {
+    native::adopt_pending(ctx);
+}
+
 /// 지금 열린 **모든** 창의 배치를 적는다. 끝내는 자리([`crate::quit_now`])가 부른다 —
 /// 실패해도 끝내기를 막지 않는다.
 pub fn save_now() {
@@ -213,6 +220,18 @@ mod native {
     /// 끌 때 물을 창들 — `(순번, HWND)`. 창마다 한 칸(pytmux-794 S2).
     static SLOTS: Mutex<Vec<(u32, isize)>> = Mutex::new(Vec::new());
 
+    thread_local! {
+        /// 아직 OS 창이 없어 핸들을 못 얻은 창들 — `(순번, 창)`.
+        static PENDING: std::cell::RefCell<Vec<(u32, warpui::WindowId)>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn adopt_pending(ctx: &warpui::AppContext) {
+        for (ordinal, window_id) in PENDING.take() {
+            adopt(ctx, window_id, ordinal);
+        }
+    }
+
     fn slots() -> std::sync::MutexGuard<'static, Vec<(u32, isize)>> {
         SLOTS.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -230,7 +249,7 @@ mod native {
             return;
         };
         let Some(raw) = warpui::windowing::winit::windows::native_hwnd(&*window) else {
-            log::warn!("window-place: 창 핸들을 못 얻었다 — 자리를 기억하지 않는다");
+            PENDING.with_borrow_mut(|p| p.push((ordinal, window_id)));
             return;
         };
         {
@@ -268,6 +287,7 @@ mod native {
 
     pub(super) fn forget(ordinal: u32) {
         slots().retain(|&(n, _)| n != ordinal);
+        PENDING.with_borrow_mut(|p| p.retain(|&(n, _)| n != ordinal));
     }
 
     fn save(ordinal: u32, raw: isize) {
@@ -388,6 +408,7 @@ mod native {
 #[cfg(not(windows))]
 mod native {
     pub(super) fn adopt(_ctx: &warpui::AppContext, _window_id: warpui::WindowId, _ordinal: u32) {}
+    pub(super) fn adopt_pending(_ctx: &warpui::AppContext) {}
     pub(super) fn save_now() {}
     pub(super) fn save_one(_ordinal: u32) {}
     pub(super) fn forget(_ordinal: u32) {}

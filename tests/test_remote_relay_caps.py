@@ -187,9 +187,13 @@ async def test_viewer_status_carries_view_lacks():
             # 광고 뒤에 더한 중계 action 전부(실제 것 — `ime-fix` · pytmux-961 — 와 FUTURE).
             later = serverremote._REMOTE_RELAY_ACTIONS - serverremote._RELAY_ACTIONS_BEFORE_CAPS
             assert {FUTURE, "ime-fix"} <= later
-            assert st[VIEW_LACKS_FIELD] == sorted(later), st.get(VIEW_LACKS_FIELD)
-            # 새 상류가 광고했으면 칸 자체가 없다(= 종전 프레임과 같다).
-            fx.link.server_caps = _new_upstream_caps({FUTURE})
+            checks = {"ime-fix-check-left", "ime-fix-check-prompt"}
+            assert st[VIEW_LACKS_FIELD] == sorted(later | checks), st.get(VIEW_LACKS_FIELD)
+            # 상류가 ime-fix 만 지원하면 추가 화면 검사의 능력만 빠진다.
+            fx.link.server_caps = _new_upstream_caps({FUTURE}) - checks
+            st = srv._status_msg(fx.sess, client=fx.client)
+            assert st[VIEW_LACKS_FIELD] == sorted(checks)
+            fx.link.server_caps |= checks
             st = srv._status_msg(fx.sess, client=fx.client)
             assert VIEW_LACKS_FIELD not in st
             # 캐스케이드 — 상류가 제 status 에 실은 목록을 합친다. 조각 status 는 안 건드리고,

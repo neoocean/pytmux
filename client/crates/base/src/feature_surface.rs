@@ -43,6 +43,13 @@ pub struct FeatureCommand {
     pub cat: String,
 }
 
+impl FeatureCommand {
+    /// 현재 로케일의 설명. 이름으로 찾고, 번역이 없으면 서버에서 받은 원문을 쓴다(pytmux-971).
+    pub fn display_desc(&self) -> &str {
+        crate::i18n::tool_desc(&self.name, &self.desc)
+    }
+}
+
 /// 서버 표면의 메뉴 한 줄. `key` 는 **그 기능의 명령 이름**이다(정본 계약).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FeatureMenuItem {
@@ -254,7 +261,7 @@ impl FeatureSurface {
         let rows = self
             .commands
             .iter()
-            .map(|c| (c.name.as_str(), c.desc.as_str(), c.cat.as_str()));
+            .map(|c| (c.name.as_str(), c.display_desc(), c.cat.as_str()));
         crate::keymap::palette_matches_surface(cat, filter, rows)
             .into_iter()
             .filter(|i| {

@@ -102,6 +102,29 @@ fn every_field_we_send_is_a_field_the_server_reads() {
     );
 }
 
+#[test]
+fn ime_fix_serializes_checks_only_when_requested() {
+    let known = fixture().payload_keys;
+    for check_left in [false, true] {
+        let frame = Command::ImeFix {
+            pane: 1,
+            expect: "gksrmf".into(),
+            replace: "한글".into(),
+            then: " ".into(),
+            wait_ms: 150,
+            fallback: None,
+            id: 3,
+            check_left,
+            check_prompt: check_left,
+        }.to_frame();
+        assert_eq!(frame.get("check_left").and_then(|v| v.as_bool()), check_left.then_some(true));
+        assert_eq!(frame.get("check_prompt").and_then(|v| v.as_bool()), check_left.then_some(true));
+    }
+    for field in ["check_left", "check_prompt"] {
+        assert!(known["ime-fix"].iter().any(|key| key == field));
+    }
+}
+
 /// 클라가 낙관적 갱신을 안 해도 되는 근거를 고정한다.
 ///
 /// `command.rs` 모듈 주석은 "명령을 보내면 서버가 full 프레임으로 재동기해 주므로 클라가

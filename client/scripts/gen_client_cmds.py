@@ -181,13 +181,11 @@ def collect(pytmux_root: pathlib.Path) -> dict:
             if disp is not None:
                 server_runnable.append(name)
 
-    # 은퇴한 명령(pytmux-880 · `cmdmap.RETIRED`) — 광고는 안 하지만 친 사람에게 안내로 답한다.
-    # GUI 는 정본처럼 **클라가 제 손으로** 안내한다(pytmux-934 — 서버에 맡기면 옛 서버가 기능을 돌린다).
-    # 이름 → 안내 열쇠 짝을 함께 싣는다(`base::cmdline::retired_notice` 가 그 열쇠의 ko 글을 고르는지
-    # 를 `category_conformance` 가 `canon_phrases.json` 과 맞물려 잰다).
+    # REC 은퇴 안내는 광고 밖의 이름과 번역 열쇠를 함께 고정한다.
     from pytmuxlib.claude import cmdmap
-    retired = sorted(cmdmap.RETIRED)
-    retired_notice = {name: cmdmap.RETIRED[name] for name in retired}
+
+    retired = sorted(cmdmap.RETIRED_REC_COMMANDS)
+    retired_notice = {name: cmdmap.RETIRED_REC_COMMANDS[name] for name in retired}
 
     return {
         "advertised": advertised,

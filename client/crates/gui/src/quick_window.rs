@@ -78,6 +78,8 @@ struct Quick {
 }
 
 thread_local! {
+    static COLD_HOTKEY: RefCell<Option<(warpui::keymap::Keystroke, std::time::Instant)>> =
+        const { RefCell::new(None) };
     // 이벤트 루프(메인) 스레드 한 자리 — 상류 콜백이 전부 그 스레드에서 온다.
     static QUICK: RefCell<Option<Quick>> = const { RefCell::new(None) };
 }
@@ -157,7 +159,7 @@ fn place(ctx: &mut AppContext, id: WindowId) {
 }
 
 /// `pytmux-gui --quick` 의 몸(`main` 이 부른다). 돌아오지 않거나 실패로 끝난다.
-pub(crate) fn run(spec: Option<String>, has_console: bool) -> anyhow::Result<()> {
+pub(crate) fn run(spec: Option<String>, has_console: bool, cold_first: bool) -> anyhow::Result<()> {
     let settings = QuickSettings::load();
     let hotkey = match qt::parse_hotkey(&settings.hotkey) {
         Ok(Some(hotkey)) => hotkey,
@@ -179,6 +181,7 @@ pub(crate) fn run(spec: Option<String>, has_console: bool) -> anyhow::Result<()>
     // 서버가 있는지 **지금** 확인한다(없으면 띄운다) — 그 실패는 첫 핫키가 아니라 기동 때
     // 보여야 한다. 접속은 닫는다: hello 없이 쥐고 있으면 서버가 10초 뒤 끊는다.
     let probe = match &spec {
+        Some(spec) if cold_first => proto::ServerLink::connect_to(spec).map_err(proto::boot::BootError::from),
         Some(spec) => proto::boot::connect_or_start_at(spec),
         None => proto::boot::connect_or_start(),
     };
@@ -189,8 +192,12 @@ pub(crate) fn run(spec: Option<String>, has_console: bool) -> anyhow::Result<()>
     let origin = probe.origin().to_owned();
     crate::crash_hook::set_endpoint(&proto::endpoint::parse(probe.socket()));
     crate::init_locale(Some(probe.socket()));
-    probe.close();
-    drop(probe);
+    let first_link = if cold_first {
+        Some(probe)
+    } else {
+        probe.close();
+        None
+    };
 
     let font_scale = base::Config::load().font_scale;
     let app_builder = warpui::platform::AppBuilder::new(
@@ -220,6 +227,12 @@ pub(crate) fn run(spec: Option<String>, has_console: bool) -> anyhow::Result<()>
             })
         });
         ctx.add_global_action(TOGGLE_ACTION, |_: &(), ctx| toggle(ctx));
+        if let Some(link) = first_link {
+            // The old quick process owns the chord until it sees our ready signal.
+            COLD_HOTKEY.set(Some((keystroke(&hotkey), std::time::Instant::now())));
+            apply(ctx, QuickEvent::Hotkey { focused: false }, Some(link));
+            return;
+        }
         if let Err(why) = ctx.register_global_shortcut(keystroke(&hotkey), TOGGLE_ACTION, ()) {
             crate::fatal(
                 has_console,
@@ -237,18 +250,29 @@ pub(crate) fn run(spec: Option<String>, has_console: bool) -> anyhow::Result<()>
     Ok(())
 }
 
+pub(crate) fn finish_cold_hotkey(ctx: &mut AppContext) {
+    let Some((key, started)) = COLD_HOTKEY.take() else { return };
+    if let Err(error) = ctx.register_global_shortcut(key.clone(), TOGGLE_ACTION, ()) {
+        if started.elapsed() < std::time::Duration::from_secs(25) {
+            COLD_HOTKEY.set(Some((key, started)));
+        } else {
+            log::error!("{error:#}");
+        }
+    }
+}
+
 /// 전역 핫키 → 한 걸음.
 fn toggle(ctx: &mut AppContext) {
     let window = QUICK.with(|q| q.borrow().as_ref().and_then(|q| q.window));
     let focused = window.is_some() && ctx.windows().active_window() == window;
-    apply(ctx, QuickEvent::Hotkey { focused });
+    apply(ctx, QuickEvent::Hotkey { focused }, None);
 }
 
 /// 상태 기계를 한 걸음 돌리고 그 답대로 OS 를 부른다.
 ///
 /// ⚠ 상태를 빌린 채로 상류를 부르지 않는다 — 창을 보이거나 숨기는 순간 상류가 활성 창 콜백을
 /// 같은 스레드에서 다시 부를 수 있다(그때 `RefCell` 이 두 번 빌려져 패닉한다).
-fn apply(ctx: &mut AppContext, event: QuickEvent) {
+fn apply(ctx: &mut AppContext, event: QuickEvent, initial_link: Option<proto::ServerLink>) {
     let decided = QUICK.with(|q| {
         let mut q = q.borrow_mut();
         let q = q.as_mut()?;
@@ -258,7 +282,7 @@ fn apply(ctx: &mut AppContext, event: QuickEvent) {
     });
     let Some((effect, window)) = decided else { return };
     match (effect, window) {
-        (QuickEffect::Create, _) => create(ctx),
+        (QuickEffect::Create, _) => create(ctx, initial_link),
         (QuickEffect::Show, Some(id)) => {
             place(ctx, id);
             ctx.windows().show_window_and_focus_app(id)
@@ -269,7 +293,7 @@ fn apply(ctx: &mut AppContext, event: QuickEvent) {
 }
 
 /// 첫 핫키 — 서버에 붙고 창을 세운다.
-fn create(ctx: &mut AppContext) {
+fn create(ctx: &mut AppContext, initial_link: Option<proto::ServerLink>) {
     let Some((origin, wake_rx, font_scale, has_console)) = QUICK.with(|q| {
         q.borrow()
             .as_ref()
@@ -277,7 +301,7 @@ fn create(ctx: &mut AppContext) {
     }) else {
         return;
     };
-    let link = match proto::boot::connect_or_start_at(&origin) {
+    let link = match initial_link.map(Ok).unwrap_or_else(|| proto::boot::connect_or_start_at(&origin)) {
         Ok(link) => link,
         Err(e) => {
             // 상주는 계속한다 — 다음 핫키가 다시 붙어 본다.
@@ -314,8 +338,8 @@ fn create(ctx: &mut AppContext) {
 pub(crate) fn close_requested(window_id: WindowId, ctx: &mut AppContext) -> CloseVerdict {
     let is_quick = QUICK.with(|q| q.borrow().as_ref().is_some_and(|q| q.window == Some(window_id)));
     let verdict = qt::close_verdict(is_quick);
-    if verdict == CloseVerdict::Hide {
-        apply(ctx, QuickEvent::CloseRequested);
+    if verdict == CloseVerdict::Hide && !proto::boot::restart_cold_pending() {
+        apply(ctx, QuickEvent::CloseRequested, None);
     }
     verdict
 }
@@ -329,7 +353,7 @@ pub(crate) fn active_window_changed(ctx: &mut AppContext) {
         return;
     };
     if ctx.windows().active_window() != Some(window) {
-        apply(ctx, QuickEvent::FocusLost { autohide });
+        apply(ctx, QuickEvent::FocusLost { autohide }, None);
     }
 }
 
@@ -429,8 +453,8 @@ mod tests {
             "ctx.windows().show_window_and_focus_app(id)",
             "ctx.windows().hide_window(id)",
             "window_style: warpui_core::platform::WindowStyle::Pin",
-            "apply(ctx, QuickEvent::CloseRequested)",
-            "apply(ctx, QuickEvent::FocusLost { autohide })",
+            "apply(ctx, QuickEvent::CloseRequested, None)",
+            "apply(ctx, QuickEvent::FocusLost { autohide }, None)",
             "crate::start_pump(ctx, wake_rx)",
             ".with_close_hides()",
             "crate::tell_window_the_band(ctx, window_id, font_scale)",
@@ -551,7 +575,7 @@ mod tests {
             "ApproveTerminateResult::Cancel",
             "multi_window::close_requested(window_id, ctx)",
             "on_active_window_changed: Some(Box::new(quick_window::active_window_changed))",
-            "Plan::Quick(spec) => return quick_window::run(spec, has_console)",
+            "Plan::Quick(spec) => return quick_window::run(spec, has_console, cold_first)",
             "\"--quick\" => quick = true",
         ] {
             assert!(main.contains(needle), "main.rs 배선이 빠졌다: `{needle}`");

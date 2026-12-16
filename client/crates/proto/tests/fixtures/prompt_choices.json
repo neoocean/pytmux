@@ -216,7 +216,7 @@
   {
    "name": "ime-autoswitch",
    "plugin": true,
-   "choice_mode": true,
+   "choice_mode": false,
    "choices": [
     [
      "토글",
@@ -807,6 +807,7 @@
   "close-calendar",
   "close-clock",
   "ime-autoswitch",
+  "ime-autoswitch-mode",
   "ime-indicator",
   "mdir",
   "namesync",

@@ -6,8 +6,7 @@
 - G3 — footer 의 컨텍스트 표기 → 서버 `claude_usage`(`ctx:N%`) → 정본 상태줄. statusline 다리 없이.
 - 시작 정리 — 은퇴한 다리의 심(`bin/claude`)·`sl/` 이 시작 한 번에 사라지고, 사용자가 쓴
   파일(우리 표식 없는 `settings.json` · `~/.claude/settings.json`)과 이슈 탭 훅은 남는다.
-- 은퇴 안내 — `claude-statusline-bridge` 가 정본 클라 · 서버(옛 판 GUI 가 보내는 `plugin_cmd`) ·
-  헤드리스 CLI 에서 **같은 글**로 답한다.
+- 옛 명령 이름은 현재 클라·서버·CLI에서 미등록 명령으로 처리된다.
 - 옛 opts.json — `usage_refresh_sec`·`claude_statusline_bridge` 가 있어도 뜨고, 저장하면 사라진다.
 
 (사용량 API 쪽 — G1 배지 · 수동 갱신 · API=0 — 은 `test_usage_api.py` 가 잰다.)
@@ -21,7 +20,6 @@ import tempfile
 import harness  # noqa: F401  (경로 설정)
 from harness import running_server, server_only, teardown, wait_for
 
-from pytmuxlib import i18n
 from pytmuxlib import claude as CC
 from pytmuxlib.claude import issuehook
 from pytmuxlib.claude.claude import saver_hook_events
@@ -143,11 +141,11 @@ async def test_startup_removes_the_bridge_leftovers_and_keeps_user_files():
         shutil.rmtree(user_cfg, ignore_errors=True)
 
 
-# ---- 은퇴 안내 ---------------------------------------------------------------
+# ---- 미등록 명령 ---------------------------------------------------------------
 _RETIRED = "claude-statusline-bridge"
 
 
-def test_retired_notice_in_the_canonical_client():
+def test_the_canonical_client_leaves_the_retired_name_unhandled():
     class _App:
         def __init__(self):
             self.msgs, self.sent = [], []
@@ -158,13 +156,11 @@ def test_retired_notice_in_the_canonical_client():
         def send_cmd(self, *a, **k):
             self.sent.append(a)
     app = _App()
-    assert CC.handle_command(app, _RETIRED, ["on"]) is True
-    assert app.msgs == [i18n.t("ccmsg.retired_usage")] and not app.sent, (app.msgs, app.sent)
+    assert CC.handle_command(app, _RETIRED, ["on"]) is False
+    assert not app.msgs and not app.sent, (app.msgs, app.sent)
 
 
-async def test_retired_notice_from_the_server_and_the_cli_is_the_same_text():
-    """옛 판 GUI(pytmux-934 이전)는 이 이름을 `plugin_cmd` 로 보낸다 — 서버가 notice 로 답한다(문구 열쇠 + 글).
-    뮤테이션: servercmd 의 은퇴 갈래를 지우면 화면 경로의 «스펙 없음» 경고로 떨어진다."""
+async def test_the_server_and_the_cli_reject_the_retired_name():
     from pytmuxlib.model import ClientConn
 
     class _W:
@@ -186,23 +182,26 @@ async def test_retired_notice_from_the_server_and_the_cli_is_the_same_text():
         await srv._handle_cmd(client, {"t": "cmd", "action": "plugin_cmd",
                                        "name": _RETIRED, "args": ["on"]})
         assert await wait_for(lambda: sent, 2.0)
-        assert sent == [{"t": "notice", "sev": "info", "key": "ccmsg.retired_usage",
-                         "kw": {}, "text": i18n.t("ccmsg.retired_usage")}], sent
-        cli = CC.server_control(srv, sess, _RETIRED, ["on"])
-        assert cli == i18n.t("ccmsg.retired_usage"), cli
-    assert "은퇴" in i18n.t("ccmsg.retired_usage")
-    with _locale("en"):
-        assert "retired" in i18n.t("ccmsg.retired_usage")
+        assert sent == [{"t": "notice", "sev": "warn",
+                         "key": "msg.plugin_screen_missing", "kw": {"name": _RETIRED},
+                         "text": f"{_RETIRED}: 이 기능은 화면 스펙을 제공하지 않습니다"}], sent
+        assert CC.server_control(srv, sess, _RETIRED, ["on"]) is None
+        assert srv.handle_control(_RETIRED + " on") == f"unknown: {_RETIRED}"
 
 
-@contextlib.contextmanager
-def _locale(loc):
-    old = i18n.get_locale()
-    i18n.set_locale(loc)
-    try:
-        yield
-    finally:
-        i18n.set_locale(old)
+def test_the_launcher_rejects_an_unregistered_subcommand():
+    import io
+    from pytmuxlib import launcher
+
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        try:
+            launcher.main([_RETIRED, "on"])
+        except SystemExit as exc:
+            assert exc.code == 2
+        else:
+            raise AssertionError("launcher accepted the removed subcommand")
+    assert f"invalid choice: '{_RETIRED}'" in stderr.getvalue()
 
 
 # ---- 옛 opts.json ------------------------------------------------------------

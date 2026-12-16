@@ -1,0 +1,2 @@
+# Common standalone Korean words and replies (pytmux-871).
+네 예 응 어 아 오 왜 뭐 나 너 저 안 못 꼭 잘 좀 더 또 참 밥 물 집 돈 일 글 말 해 한

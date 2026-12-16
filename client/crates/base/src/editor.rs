@@ -184,16 +184,16 @@ impl Editor {
         //
         // 종전에는 이 셋이 아래 「Ctrl 조합은 삼킨다」에 걸려 **아무 일도 안 했다**.
         // `Ctrl+Insert`·`Shift+Delete`·`Shift+Insert` 는 같은 일의 Windows 관례 이름이다.
+        // Shift 를 함께 누른 `Ctrl+Shift+C`·`X` 는 대문자로 온다. `Ctrl+Shift+V` 는 앞에서 처리된다.
         // 복사: 선택이 없으면 아무것도 안 한다(정본 `action_copy` 는 `SkipAction`).
-        if (key == Key::Char('c') && mods == Mods::CTRL) || (key == Key::Insert && mods == Mods::CTRL)
-        {
+        if mods == Mods::CTRL && matches!(key, Key::Char('c' | 'C') | Key::Insert) {
             return match self.selected_text() {
                 Some(text) => EditorKey::Copy(text),
                 None => EditorKey::Consumed,
             };
         }
         // 잘라내기: 선택이 없으면 **커서 줄**을 통째로(정본 `action_cut` 의 `_delete_cursor_line`).
-        if (key == Key::Char('x') && mods == Mods::CTRL) || key == Key::ShiftDelete {
+        if (matches!(key, Key::Char('x' | 'X')) && mods == Mods::CTRL) || key == Key::ShiftDelete {
             let text = match self.selected_text() {
                 Some(text) => {
                     self.delete_selection();

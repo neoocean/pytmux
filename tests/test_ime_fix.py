@@ -28,7 +28,7 @@ from types import SimpleNamespace
 import harness  # noqa: F401 (경로 설정)
 from harness import patched, running_server, wait_for
 from pytmuxlib import ipc, pty_backend, serverio
-from pytmuxlib.ime import fix
+from pytmuxlib.ime import autoswitch, fix
 from pytmuxlib.model import Pane
 from pytmuxlib.protocol import PROTO_VERSION, read_msg, write_msg
 from pytmuxlib.server import Server, ServerClaudeMixin
@@ -236,6 +236,7 @@ def test_the_command_is_a_handled_table_row():
     assert _CMD_TABLE[fix.ACTION][1] == HANDLED
     assert fix.ACTION == "ime-fix" and fix.REPLY == "ime_fix"
     assert "ime-fix" in serverio.server_caps_msg()["actions"], "광고에 없다 — 클라가 못 쓴다"
+    assert "ime-fix-check-left" in serverio.server_caps_msg()["caps"]
 
 
 def test_bs_comes_from_the_key_table():
@@ -253,6 +254,7 @@ def test_parse_rejects_bad_shapes_but_keeps_then():
                 {"pane": 1, "expect": ""}, {"pane": 1, "expect": "   "},
                 {"pane": 1, "expect": "a\x1b[A"}, {"pane": 1, "expect": "a", "replace": "\r"},
                 {"pane": 1, "expect": "é"}, {"pane": 1, "expect": "x" * (fix.MAX_TEXT + 1)},
+                {"pane": 1, "expect": "a", "check_left": "true"},
                 {"pane": 1, "expect": 7}, "not a dict"):
         assert fix.parse(bad) == (None, "bad"), bad
     assert fix.parse({"pane": 1, "expect": "a", "wait_ms": 10 ** 9})[0].wait_ms == fix.WAIT_MAX_MS
@@ -266,6 +268,140 @@ def test_why_vocabulary_is_closed():
 
 
 # ── §12.4 실행 골든 ─────────────────────────────────────────────────────────
+async def test_check_prompt_only_corrects_the_first_word_of_a_shell_prompt():
+    for prompt, claude, expected in (("C:>", False, True), ("PS C:>  ", False, True),
+                                     ("$ ", False, True), ("# ", False, True), ("% ", False, True),
+                                     ("C:>echo ", False, False), ("", False, False),
+                                     ("C:>", True, False)):
+        r = Rig(prompt=prompt)
+        if claude:
+            r.pane._claude = "busy"
+        r.type("약")
+        reply = await r.fix("약", "dir", check_prompt=True)
+        assert (reply["ok"], reply["why"]) == (expected, "ok" if expected else "prompt"), (prompt, reply)
+        assert r.since() == (_fix_bytes(1, "dir") if expected else b" ")
+
+
+async def test_check_prompt_candidate_preserves_space_and_can_be_undone():
+    tracker = autoswitch.Tracker(autoswitch.MODE_ON)
+    assert tracker.text("친 ", can_check_prompt=False) == [{"do": "send", "text": "친 "}]
+    assert tracker.text("echo 친 약 ", can_check_prompt=True) == [{"do": "send", "text": "echo 친 약 "}]
+    tracker.other()
+    r = Rig(prompt="C:>")
+    r.type("약")
+    _, correction = tracker.text("약 ", can_check_prompt=True)
+    assert correction["check_prompt"] and correction["replace"] == "dir"
+    reply = await r.fix("약", "dir", check_prompt=True)
+    assert reply["ok"] and r.since() == _fix_bytes(1, "dir")
+    tracker.result(correction["id"], True)
+    undo, = tracker.backspace(BS.decode())
+    assert (undo["expect"], undo["replace"], undo["then"]) == ("dir ", "약", " ")
+    reply = await r.fix(undo["expect"], undo["replace"], fallback=undo["fallback"])
+    assert reply["ok"]
+    assert r.since() == _fix_bytes(4, "약")
+
+
+async def test_check_left_accepts_line_start_space_and_prompt_symbol():
+    for prompt in ("", "$ ", "C:\\repo>", "界>"):
+        r = Rig(prompt=prompt)
+        r.type(BS.decode() * 3)
+        r.type("gksrmf")
+        reply = await r.fix("gksrmf", "한글", check_left=True)
+        assert reply["ok"], (prompt, reply)
+        assert r.since() == _fix_bytes(6, "한글")
+
+
+async def test_check_left_after_undo_and_deletion_on_the_same_prompt():
+    r = Rig(prompt="C:>")
+    tracker = autoswitch.Tracker(autoswitch.MODE_ON)
+    bs = BS.decode()
+
+    async def press(key):
+        actions = (tracker.backspace(bs) if key == bs
+                   else tracker.text(key, can_check_left=True))
+        for action in actions:
+            if action["do"] == "send":
+                r.type(action["text"])
+            elif action["do"] == "fix":
+                fields = {name: action[name] for name in
+                          ("expect", "replace", "then", "fallback", "id", "check_left")
+                          if name in action}
+                reply = await r.fix(**fields)
+                tracker.result(reply["id"], reply["ok"])
+                return reply
+            else:
+                raise AssertionError(action)
+
+    async def type_word(word):
+        for ch in word:
+            await press(ch)
+        return await press(" ")
+
+    assert (await type_word("gksrmf"))["ok"]
+    assert (await press(bs))["ok"]
+    for _ in range(7):
+        await press(bs)
+    assert r.row().rstrip() == "C:>"
+    assert (await type_word("gksrmf"))["ok"]
+    assert r.since() == _fix_bytes(6, "한글")
+    assert r.row().rstrip() == "C:>한글"
+
+    # Leave gk on screen by undoing, then deleting the restored space and suffix.
+    assert (await press(bs))["ok"]
+    for _ in range(5):
+        await press(bs)
+    assert r.row().rstrip() == "C:>gk"
+    reply = await type_word("rmf")
+    assert (reply["ok"], reply["why"], r.since()) == (False, "left", SPACE)
+    assert r.row().rstrip() == "C:>gkrmf"
+
+
+async def test_remote_checks_require_the_upstream_capabilities():
+    for field in ("check_left", "check_prompt"):
+        await _remote_check_requires_capability(field)
+
+
+async def _remote_check_requires_capability(field):
+    from pytmuxlib.serverremote import ServerRemoteMixin
+
+    capability = "ime-fix-" + field.replace("_", "-")
+    for caps, lacks, relay in (
+            ({fix.ACTION}, set(), False),
+            ({fix.ACTION, capability}, {capability}, False),
+            ({fix.ACTION, capability}, set(), True)):
+        r = Rig()
+        r.client.remote_view = "h"
+        link = SimpleNamespace(server_caps=caps, upstream_view_lacks=lacks)
+        r.srv._remote_link_for = lambda client: link
+        assert (capability in ServerRemoteMixin.relay_lacks(link)) is not relay
+        msg = {"action": fix.ACTION, "pane": r.pane.id, "expect": "gksrmf",
+               "replace": "한글", "then": " ", field: True}
+        await r.srv._handle_cmd(r.client, msg)
+        [(_, frame)] = r.srv.relayed
+        if relay:
+            assert frame == msg and not r.srv.replies
+        else:
+            assert frame["t"] == "input" and base64.b64decode(frame["data"]) == SPACE
+            [(_, reply)] = r.srv.replies
+            assert (reply["ok"], reply["why"]) == (False, "remote")
+
+
+async def test_check_left_refuses_a_partial_word_and_soft_wrap():
+    for prefix in ("gk", "1", "_", "한", "界"):
+        r = Rig(prompt="")
+        r.type(prefix + "rmf")
+        reply = await r.fix("rmf", "글", check_left=True)
+        assert (reply["ok"], reply["why"], r.since()) == (False, "left", SPACE), prefix
+    for prewrap in (False, True):
+        r = Rig(cols=8, prompt="")
+        r.pane._prewrap_heuristic = prewrap
+        r.show(b"12345678\r\n" if prewrap else b"12345678")
+        r.type("rmf")
+        assert r.pane.screen.cursor.x == 3
+        reply = await r.fix("rmf", "글", check_left=True)
+        assert (reply["ok"], reply["why"], r.since()) == (False, "wrap", SPACE)
+
+
 async def test_x1_echo_matches_corrects_in_one_write():
     r = Rig()
     r.type("dkssud")
@@ -551,6 +687,9 @@ def _branches():
     return [
         ("ok", {}, typed, ("dkssud", "안녕"), {}, None),
         ("bad", {}, typed, ("", "안녕"), {}, None),
+        ("left", {}, lambda r: r.type("gkrmf"), ("rmf", "글"), {"check_left": True}, None),
+        ("prompt", {"prompt": "C:>echo "}, lambda r: r.type("약"),
+         ("약", "dir"), {"check_prompt": True}, None),
         ("remote", {}, remote, ("dkssud", "안녕"), {}, None),
         ("pane", {}, typed, ("dkssud", "안녕"), {"pane": 424242}, None),
         ("content", {}, content, ("dkssud", "안녕"), {}, None),

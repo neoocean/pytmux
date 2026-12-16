@@ -47,6 +47,8 @@ def onoff(args):
 #: `klist.e_b`·`cmd.select-blocks` 로 등록한다).
 SELECT_BLOCKS_HELP = ("블록 고르기(↑↓ 이동 · Shift+↑↓ 범위 · y/Ctrl+C 전체 복사 · "
                       "p 프롬프트 복사 · r 응답 복사 · z 접기/펼치기 · Z 모두 펼치기)")
+SELECT_BLOCKS_HELP_EN = ("Pick blocks (↑↓ move · Shift+↑↓ select range · y/Ctrl+C copy all · "
+                         "p copy prompt · r copy response · z fold/unfold · Z unfold all)")
 _BLOCKS = [
     ("select-blocks", SELECT_BLOCKS_HELP, "복사/버퍼"),
     # 네이티브 클라의 `summary`(`base::PALETTE` · 분류 `설정/기타`)와 같은 이름·같은
@@ -87,14 +89,14 @@ TOOL_COMMANDS_CLAUDE = [
                         "on/off — 이미 선택돼 있는 것만 Enter 로 확정한다 "
                         "(claude-auto-yes on|off|toggle, 기본 off)", "Claude"),
     # (`claude-token-account`(계정 수동 지정)·`claude-token-debug`(토큰 회계 진단 로그)는
-    #  pytmux-885 — 토큰 은퇴 B6 — 에서 은퇴했다 · `claude.cmdmap.RETIRED`.)
+    #  pytmux-885 — 토큰 은퇴 B6 — 에서 은퇴했다.)
 ]
 
 # ---- claude-name-sync · claude-prompt-history · claude-resume ---------------
 # (usage-view · token-viewer · usage-clock 은 pytmux-881 에서, claude-settings(옛 token-saver) ·
 #  auto-retry · auto-token-on-exit 는 pytmux-882 에서, claude-token-sync 는 pytmux-883 에서,
 #  토큰 팝업(claude-token-log 와 기간·세션·머신·경고 이력 이름) · 한도 팝업(usage-panel) ·
-#  모델 고르개(model) 는 pytmux-884 에서 은퇴했다 — 표에서 빠지고 친 사람에게는 `claude.cmdmap.RETIRED` 가 안내로 답한다.)
+#  모델 고르개(model) 는 pytmux-884 에서 은퇴했다 — 명령 표에서 빠졌다.)
 _NAMESYNC = [
     ("namesync", "디렉토리별 이름 동기화 규칙 — 지정 경로에서 Claude 실행 시 pytmux "
                  "탭/패널·Claude 세션 이름을 키워드로 자동 통일(별칭 nsync)", "Claude"),
@@ -118,8 +120,9 @@ _CLOCK = [
     ("close-clock", "현재 패널의 큰 시계 닫기", "설정/기타"),
 ]
 _IME = [
-    ("ime-indicator", "화면 우상단 IME(한/영) 상태 배지 표시 토글", "설정/기타"),
-    ("ime-autoswitch", "한/영 자동 전환 — 스페이스 때 잘못된 자판으로 친 낱말을 고친다 "
+    ("ime-autoswitch-mode", "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 off)", "설정/기타"),
+    ("ime-indicator", "활성 패널의 커서 줄 오른쪽 끝에 IME(한/영) 상태 배지 표시 토글", "설정/기타"),
+    ("ime-autoswitch", "한/영 자동 전환 — 스페이스 또는 . , ? ! 입력 시 잘못된 자판으로 친 낱말을 고친다 "
                        "[on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · "
                        "인자 없으면 켜기/끄기 토글, 기본 off)", "설정/기타"),
 ]
@@ -137,12 +140,30 @@ _P4CHANGES = [
                   "별칭 submitted)", "Perforce"),
 ]
 # (rec — 출력 캡처 토글 `capture-output`·`capture-toggle` — 은 pytmux-930 에서 은퇴했다. 친 사람은
-#  `claude.cmdmap.RETIRED` 가 안내로 답한다.)
+#  `claude.cmdmap.RETIRED_REC_COMMANDS` 가 안내로 답한다.)
 
 #: 도구 명령 (이름, 설명, 분류) — **옛 레지스트리 차례 그대로**(`features.FEATURE_PACKAGES`).
 TOOL_COMMANDS = (_BLOCKS + _CALENDAR + TOOL_COMMANDS_CLAUDE + _NAMESYNC + _PROMPT_HISTORY
                  + TOOL_COMMANDS_CLAUDE_RESUME + _CLOCK + _IME + _MDIR + _NCD
                  + _P4CHANGES)
+
+#: 제 패키지가 설명을 카탈로그에 등록하지 않는 도구의 영어 글(`clientutil` 이 `cmd.<이름>` 으로
+#: 싣는다 · pytmux-971). 새 도구는 여기 또는 제 패키지의 `i18n.register` 에 영어를 준다 —
+#: 빠지면 `canon_phrase_conformance.rs` 가 운다.
+TOOL_DESC_EN = {
+    "select-blocks": SELECT_BLOCKS_HELP_EN,
+    "summary": "Block summary panel — blocks in the active pane (↑↓ scroll · any key closes)",
+    "calendar-mode": "Cover the current pane with this month's calendar (toggle, ←/→ previous/next month, ↑/↓ year, Home today)",
+    "open-calendar": "Show this month's calendar in the current pane (kept if already open)",
+    "close-calendar": "Close the calendar in the current pane",
+    "namesync": "Per-directory name sync rules — when Claude runs in a listed path, unify the pytmux tab/pane and Claude session names by keyword (alias nsync)",
+    "clock-mode": "Cover the current pane with a large clock (toggle, click the pane or Shift+ESC to close)",
+    "open-clock": "Show a large clock in the current pane (kept if already open)",
+    "close-clock": "Close the large clock in the current pane",
+    "mdir": "Mdir III style file manager — multi-column list · tags · copy/move/delete · sort/filter · viewer · archives · F10 tree · F4 cd in the pane (alias m)",
+    "ncd": "Directory tree (Norton Change Directory style) — expanded from root to cwd · ↑↓ browse · type to find · Enter cd · ⇧Enter/^O new pane (alias nc)",
+    "p4changes": "List submitted changelists on the current Perforce server (p4changes [N], default 50; ↑↓ scroll · Enter details · Esc close; alias submitted)",
+}
 
 #: 인자 없이 곧장 실행하는 이름(별칭 포함).
 TOOL_NOARG = frozenset({
@@ -159,7 +180,7 @@ TOOL_NOARG = frozenset({
     "claude-resume", "claude-sessions", "cr",
     # clock · ime-indicator · mdir · ncd · p4
     "clock-mode", "clock", "open-clock", "close-clock",
-    "ime-indicator", "ime", "ime-autoswitch",
+    "ime-indicator", "ime", "ime-autoswitch", "ime-autoswitch-mode",
     "mdir", "m",
     "ncd", "nc",
     "p4changes", "submitted", "p4-changes",

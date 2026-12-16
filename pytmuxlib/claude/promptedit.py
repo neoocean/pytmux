@@ -866,6 +866,14 @@ async def server_prompt_edit(server, client, sess, op, pid, text, fallback, req_
         if fb and op != "cut":
             server_hold_input(server, client, p, {"t": "input", "data": fb, "pane": pid})
         return
+    if getattr(p, "_vim_selection", None):
+        from . import promptvim
+        view = ps.server_view(server, p, win)
+        if not await promptvim.edit(server, client, p, win, view, op, text):
+            await promptvim.select(server, client, p, win, view, "clear", req_token)
+            if op != "cut":
+                await ps._passthrough(server, client, pid, fb)
+        return
     p._pedit_gate = []                           # ★ 지금부터 이 패널로 가는 입력은 선다
     p._pedit_pending = (op, client, str(text or ""), fb, req_token)
     if op == "replace" and fb:

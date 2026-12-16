@@ -160,8 +160,8 @@
 <li><code>client_status(app, msg)</code> — status 의 Claude 필드 흡수.</li>
 <li><code>client_statusbar_init</code> / <code>client_statusbar_update</code> / <code>client_statusbar</code> —
 하단 상태줄 Claude 세그먼트 초기화·흡수·렌더(<code>clientstatus</code>).</li>
-<li><code>handle_command(app, c, args)</code> — <code>claude-usage</code>·<code>prompt-clear</code> 등 명령 핸들러(은퇴한 이름은
-<code>cmdmap.RETIRED</code> 표가 안내로 답한다).</li>
+<li><code>handle_command(app, c, args)</code> — <code>claude-usage</code>·<code>prompt-clear</code> 등 명령 핸들러(REC의 옛 이름은
+<code>cmdmap.RETIRED_REC_COMMANDS</code> 표가 안내로 답한다).</li>
 </ul>
 <blockquote>
 <p><strong>훅 추가 패턴</strong>: 새 기능이 코어의 어떤 지점에 붙어야 하면, 먼저 코어가 그

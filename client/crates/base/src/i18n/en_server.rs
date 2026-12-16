@@ -17,6 +17,7 @@
 //! 를 우리 표는 `Auto-resume`, 정본은 `auto-resume` 로 적고 있었다).
 
 pub static EN: &[(&str, &str)] = &[
+
     // ── claude-code · 토큰 판들의 **꼬리줄**(pytmux-371 · 글자 키 광고) ──
     //
     // ★ 이 다섯은 위·아래의 짧은 꼬리줄과 **원문이 다르다**: 뒤에 이 판이 무는 글자
@@ -217,11 +218,8 @@ pub static EN: &[(&str, &str)] = &[
     ("불러오는 중…", "Loading…"),
     ("빈 디렉터리입니다", "Empty directory"),
     ("빈 디렉터리입니다 · {counts}", "Empty directory · {counts}"),
-    // pytmux-880 — 수동 갱신은 OAuth 사용량 API 를 부른다 · 은퇴한 명령의 안내(`ccmsg.retired_usage`).
+    // pytmux-880 — 수동 갱신은 OAuth 사용량 API 를 부른다.
     ("사용량을 다시 부릅니다… (OAuth 사용량 API)", "Refreshing usage… (OAuth usage API)"),
-    ("이 기능은 은퇴했습니다. 사용량은 Claude Code 의 /usage 와 상태줄 배지에서 봅니다.", "This feature has been retired. See usage with Claude Code's /usage and the status-bar badge."),
-    // pytmux-884 — 모델 고르개 은퇴 안내(`ccmsg.retired_model`).
-    ("이 기능은 은퇴했습니다. 모델은 Claude Code 의 /model 로 바꿉니다.", "This feature has been retired. Change the model with Claude Code's /model."),
     // pytmux-930 — 출력 캡처(REC)·replay 은퇴 안내(`ccmsg.retired_rec`).
     ("출력 캡처(REC)와 replay 는 은퇴했습니다. 패널 출력을 파일로 기록하지 않습니다.", "Output capture (REC) and replay have been retired. Pane output is no longer recorded to files."),
     ("삭제 {n}건", "Deleted {n}"),

@@ -644,6 +644,14 @@ impl PanelIds {
     }
 }
 
+struct ImeModeChange {
+    id: u64,
+    pane: i64,
+    until: Instant,
+    target: Option<&'static str>,
+}
+
+
 pub struct SessionView {
     /// 돌고 있는 셸 명령의 결과가 도착하는 자리(`run-shell`·`if-shell`).
     ///
@@ -798,6 +806,8 @@ pub struct SessionView {
     autoswitch_seq: u64,
     /// 상태 기계가 마지막으로 본 `(키 번호, 활성 패널)`.
     autoswitch_seen: Option<(u64, Option<i64>)>,
+    ime_mode_change: Option<ImeModeChange>,
+    ime_mode_failure: Option<&'static str>,
     /// 배지 피드백 `(what, to_mode, 끝나는 시각)`(§9.3) — `suggest` 는 시각 없이 다음 낱말 경계까지.
     autoswitch_feedback: Option<(&'static str, Option<&'static str>, Option<Instant>)>,
     /// 배지가 마지막으로 본 **커서 줄** — `(활성 패널 id, 패널 안 줄)`. 정본 `badge_row` 의
@@ -868,6 +878,10 @@ pub struct SessionView {
     /// 서버에 마지막으로 알린 창 포커스(None=아직 안 알렸다 · pytmux-421).
     window_focus: Option<bool>,
     quit_requested: bool,
+    restart_cold_target: Option<(String, String)>,
+    restart_cold_window: Option<warpui::WindowId>,
+    restart_cold_showing: bool,
+    restart_cold_failed: bool,
     /// 닫기(×)가 종료가 아니라 **숨김**인 창인가 — 퀵 터미널 창(pytmux-790)만 켠다.
     /// 켜져 있으면 × 는 꼬리에서 `quick_window::close_requested` 가 숨기고, 새 OS 창 요청은
     /// 열지 않고 까닭을 말한다(`base::quick_terminal::new_window_verdict`).
@@ -968,11 +982,15 @@ pub struct SessionView {
     /// «서버에 연결되어 있지 않습니다» 판(pytmux-798) — 판이 서 있는지는 `ended` 가 쥔다(별도
     /// 불리언을 두면 둘이 갈린다). 아래 셋은 그 판의 지역 상태다: 고른 단추 · 서버 시작이
     /// 막 낸 실패 사유 · 서버 시작 스레드의 결과 수신기.
+    gone_dismissed: bool,
     gone_pick: usize,
     gone_error: Option<String>,
+    // 런처가 끝날 때까지 수신기를 보관한다. 취소 뒤 다시 시작하면 그 결과를 기다린다.
     gone_start: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    gone_start_waiting: bool,
     /// 서버를 띄우는 함수 — 시험이 갈아 끼운다(실제 런처를 시험에서 부르지 않는다).
     server_starter: fn(&str) -> Result<(), String>,
+    restart_cold_pending: fn() -> bool,
     // Shift 로 범위를 늘리기 시작한 블록. 움직이는 끝은 block_pick 에 둔다.
     block_anchor: Option<usize>,
     /// 다른 패널의 띠를 누른 뒤 서버가 포커스를 확인할 때까지 들고 있는 선택.
@@ -1008,6 +1026,8 @@ pub struct SessionView {
     pointer_signed: Option<(i32, i32)>,
     /// 지금 `Ctrl` 을 쥐고 있나(pytmux-569 · 상류 오른쪽 누름에 ctrl 칸이 없다).
     ctrl_held: bool,
+    native_key: Option<NativeKeyPress>,
+    pane_keys: std::collections::BTreeMap<u32, PaneKey>,
     /// 복사 결과 한 마디. **줄을 늘리지 않고** 요약 머리줄 끝에 붙는다.
     /// 하단 한 줄에 뜨는 **지나가는 말**(§10-21ⓝ·ⓦ) — 복사 결과와 서버 오류가 여기
     /// 한 자리로 모인다.
@@ -1164,11 +1184,20 @@ enum PaletteHit {
     Feature(usize),
 }
 
+impl PaletteHit {
+    fn name(self, surface: &base::FeatureSurface) -> &str {
+        match self {
+            Self::Core(i) => base::PALETTE[i].name,
+            Self::Feature(i) => &surface.commands[i].name,
+        }
+    }
+}
+
 /// 팔레트에서 고른 줄이 일으키는 일.
 #[derive(Debug, Clone, PartialEq)]
 enum PalettePick {
     /// 코어 액션 — **액션으로 되돌려 같은 길**을 태운다(확인 화면 등을 건너뛰지 않게).
-    Action(Action),
+    Action(Action, &'static str),
     /// 서버 표면의 명령 이름 — 이름만 서버로 보내고(`PluginCmd`) 화면이 필요한 명령은 서버가
     /// 스펙으로 연다(`Screen::SpecView` · pytmux-35 · 종전 «실행 화면은 아직 없다»는 낡은 말 · pytmux-626).
     Feature(String),
@@ -1179,13 +1208,10 @@ impl PalettePick {
     ///
     /// 인자를 이어 친 줄을 core 의 한 줄 해석기에 넘길 때 쓴다(pytmux-7). 친 글자가
     /// 아니라 **고른 줄**에서 이름을 가져와야 부분만 친 경우(`rem host1`)도 뜻이 산다.
-    fn name(&self) -> Option<String> {
+    fn name(&self) -> &str {
         match self {
-            PalettePick::Action(action) => base::PALETTE
-                .iter()
-                .find(|e| e.action == *action)
-                .map(|e| e.name.to_owned()),
-            PalettePick::Feature(name) => Some(name.clone()),
+            PalettePick::Action(_, name) => name,
+            PalettePick::Feature(name) => name,
         }
     }
 }
@@ -1350,6 +1376,7 @@ impl SessionView {
         // 증상은 "창은 떴는데 아무 키도 안 먹는다"다(데모 뷰가 이미 같은 줄을 갖는다).
         ctx.focus_self();
         let mut view = Self::with_fonts(link, font, ui_font);
+        view.restart_cold_window = Some(ctx.window_id());
         view.font_want = want;
         view.cjk_font = cjk_font;
         view.cjk_font_want = want_cjk;
@@ -1497,6 +1524,8 @@ impl SessionView {
             autoswitch: base::ime_autoswitch::Tracker::new(base::ime_autoswitch::Mode::Off, true, &[]),
             autoswitch_seq: 0,
             autoswitch_seen: None,
+            ime_mode_change: None,
+            ime_mode_failure: None,
             autoswitch_feedback: None,
             ime_last_cursor: std::cell::Cell::new(None),
             preedit: String::new(),
@@ -1518,6 +1547,10 @@ impl SessionView {
             window_focus: None,
             issue_focus: None,
             quit_requested: false,
+            restart_cold_target: None,
+            restart_cold_window: None,
+            restart_cold_showing: false,
+            restart_cold_failed: false,
             titlebar_buttons: titlebar::BUTTONS.len(),
             close_hides: false,
             new_tab_on_attach: false,
@@ -1547,10 +1580,13 @@ impl SessionView {
             selection: None,
             block_pick: None,
             block_copy_menu: None,
+            gone_dismissed: false,
             gone_pick: 0,
             gone_error: None,
             gone_start: None,
+            gone_start_waiting: false,
             server_starter: if link_detached { detached_server_starter } else { real_server_starter },
+            restart_cold_pending: proto::boot::restart_cold_pending,
             block_anchor: None,
             pending_block_pick: None,
             pending_history_block_key: None,
@@ -1564,6 +1600,8 @@ impl SessionView {
             last_mouse_cell: None,
             pointer_signed: None,
             ctrl_held: false,
+            native_key: None,
+            pane_keys: Default::default(),
             flash: None,
             alt_tab: false,
             copy_geom: None,
@@ -2224,13 +2262,120 @@ impl SessionView {
         self.flush_outgoing();
     }
 
+
+    fn handle_native_key(&mut self, key: Key, mods: Mods, event: &NativeKeyPress) -> bool {
+        self.native_key = Some(event.clone());
+        let dirty = self.handle_key(key, mods);
+        self.native_key = None;
+        dirty
+    }
+
+    fn pane_key_event(&self, translated: bool) -> base::keys::KeyEvent<'_> {
+        use base::keys::{KeyEvent, KeyEventKind};
+        let Some(event) = &self.native_key else { return KeyEvent::default() };
+        KeyEvent {
+            kind: if event.repeat { KeyEventKind::Repeat } else { KeyEventKind::Press },
+            modifiers: (!translated).then_some(event.modifiers),
+            unshifted: if translated { None } else { event.unshifted },
+            text: if translated { None } else { Some(&event.text) },
+            keypad: !translated && event.keypad,
+        }
+    }
+
+    fn unpaired_repeat(&self, pane: i64, kbd: u8) -> bool {
+        kbd & base::keys::KBD_EVENT_TYPES != 0
+            && self.native_key.as_ref().is_some_and(|event| {
+                event.repeat && self.pane_keys.get(&event.physical).is_none_or(|held| held.pane != pane)
+            })
+    }
+
+    fn remember_pane_key(&mut self, pane: i64, key: Key, mods: Mods, kbd: u8, data: &[u8], translated: bool) {
+        if kbd & base::keys::KBD_EVENT_TYPES == 0 {
+            return;
+        }
+        if let Some(event) = &self.native_key
+            && !event.repeat
+        {
+            let event_details = self.pane_key_event(translated);
+            let release = base::keys::KeyEvent { kind: base::keys::KeyEventKind::Release, ..event_details };
+            let key = (data.starts_with(b"\x1b[")
+                && base::keys::encode_input_event(key, mods, kbd, 0, release).is_some())
+                .then_some(HeldKey::Key {
+                    key, mods, unshifted: event_details.unshifted, keypad: event_details.keypad,
+                });
+            self.pane_keys.insert(event.physical, PaneKey { pane, kbd, key });
+        }
+    }
+
+    fn queue_key_release(&mut self, held: PaneKey, modifiers: u8) {
+        use base::keys::{KeyEvent, KeyEventKind};
+        let Some(key) = held.key else { return };
+        let data = match key {
+            HeldKey::Key { key, mods, unshifted, keypad } => base::keys::encode_input_event(key, mods, held.kbd, 0, KeyEvent {
+                kind: KeyEventKind::Release,
+                modifiers: Some(modifiers),
+                unshifted,
+                keypad,
+                ..KeyEvent::default()
+            }),
+            HeldKey::Modifier(code) =>
+                base::keys::encode_kitty_modifier(code, modifiers, KeyEventKind::Release, held.kbd),
+        };
+        if let Some(data) = data {
+            self.pending.push(Outgoing::KeyRelease { pane: held.pane, kbd: held.kbd, data });
+        }
+    }
+
+    fn handle_keyboard_lifecycle(&mut self, event: warpui_core::event::KeyboardLifecycle) {
+        use base::keys::{KeyEventKind, KBD_EVENT_TYPES};
+        use warpui_core::event::KeyboardLifecycle;
+        match event {
+            KeyboardLifecycle::Released { physical, modifiers } => {
+                if let Some(held) = self.pane_keys.remove(&physical) {
+                    self.queue_key_release(held, modifiers);
+                }
+            }
+            KeyboardLifecycle::FocusLost => {
+                self.ctrl_held = false;
+                for (_, held) in std::mem::take(&mut self.pane_keys) {
+                    self.queue_key_release(held, 0);
+                }
+            }
+            KeyboardLifecycle::ModifierPressed { physical, code, modifiers, repeat } => {
+                if self.ended.is_some() || self.mode.mode() != InputMode::Normal
+                    || self.screens.top().is_some() || self.session_editing()
+                    || self.block_copy_menu.is_some() || self.pasting || self.state.pane_numbers()
+                    || (self.state.popup().is_none() && self.active_content_pane().is_some())
+                {
+                    return;
+                }
+                let Some(layout) = self.state.layout() else { return };
+                let pane = layout.popup.as_ref().map_or(layout.active, |p| p.id);
+                let kbd = layout.input_kbd();
+                if kbd & KBD_EVENT_TYPES != 0 && repeat
+                    && self.pane_keys.get(&physical).is_none_or(|held| held.pane != pane)
+                {
+                    return;
+                }
+                let kind = if repeat { KeyEventKind::Repeat } else { KeyEventKind::Press };
+                if let Some(data) = base::keys::encode_kitty_modifier(code, modifiers, kind, kbd) {
+                    if kbd & KBD_EVENT_TYPES != 0 {
+                        self.pane_keys.entry(physical).or_insert(PaneKey { pane, kbd, key: Some(HeldKey::Modifier(code)) });
+                    }
+                    self.pending.push(Outgoing::InputToPane { pane, data });
+                }
+            }
+        }
+        self.send_input_now();
+    }
+
     fn route_key(&mut self, key: Key, mods: Mods) -> bool {
         // 진단(`mouse-debug`): 정본 `_log_key` 처럼 **어떤 가드·모드 분기보다 먼저** 내비게이션
         // 키를 남긴다(pytmux-630) — 휠이 화살표로 새는지 가르는 신호다.
         self.log_key(key, mods);
         // 키 번호(pytmux-869 · 정본 `on_key` 의 `_key_seq`) — 한/영 자동 전환이 놓친 키를 센다.
         self.autoswitch_seq += 1;
-        // 서버가 없다(pytmux-798) — 판이 키를 모두 먹는다. 패널·화면·메뉴 어디로도 안 샌다.
+        // 서버가 없다(pytmux-798) — 판을 닫은 뒤에도 패널·화면·메뉴로 키를 보내지 않는다.
         if self.ended.is_some() {
             return self.server_gone_key(key, mods);
         }
@@ -2313,13 +2458,16 @@ impl SessionView {
             && let Some(popup) = self.state.popup().map(|p| p.id)
             && (key, mods) != self.mode.prefix()
             // 팝업 안 앱이 켠 kitty 키보드 플래그(pytmux-785)와 modifyOtherKeys(pytmux-893)를 따른다.
-            && let Some(bytes) = base::keys::encode_input(
-                key,
-                mods,
-                self.state.popup().map_or(0, |p| p.kbd),
-                self.state.popup().map_or(0, |p| p.mok),
+            && let Some(layout) = self.state.layout()
+            && let Some(bytes) = base::keys::encode_input_event(
+                key, mods, layout.input_kbd(), layout.input_mok(), self.pane_key_event(false),
             )
         {
+            let kbd = layout.input_kbd();
+            if self.unpaired_repeat(popup, kbd) {
+                return true;
+            }
+            self.remember_pane_key(popup, key, mods, kbd, &bytes, false);
             self.pending
                 .push(Outgoing::InputToPane { pane: popup, data: bytes });
             return true;
@@ -2450,6 +2598,7 @@ impl SessionView {
             // 고른 것을 **뷰가 해석한다** — core 는 목록의 내용을 모른다(그 경계 덕에
             // 목록 화면이 늘어도 core 는 그대로다).
             match outcome {
+                ScreenKey::CompletePalette(row) => self.complete_palette(row),
                 // 인자 폼은 **줄이 아니라 값**을 고른 것이라 `row` 를 안 본다.
                 ScreenKey::Chosen(_) if screen_before == Some(Screen::Options) => {
                     self.apply_option_pick();
@@ -2571,7 +2720,7 @@ impl SessionView {
                             // 팔레트(우리의 `:` 줄)에서 고른 줄은 **친 명령**이다 — 정본은 친
                             // `kill-tab`·`kill-pane` 을 확인 없이 보낸다(pytmux-624 ·
                             // `base::cmdline::palette_run`). 확인 판은 키·클릭의 몫이다.
-                            Some(PalettePick::Action(action)) => {
+                            Some(PalettePick::Action(action, _)) => {
                                 self.run_command_run(base::cmdline::palette_run(action));
                             }
                             // ★ 서버 표면 명령은 **이름만 보낸다**(pytmux-35). 종전에는
@@ -2611,6 +2760,12 @@ impl SessionView {
                         }
                         self.pending.push(Outgoing::Command(command));
                     }
+                }
+                // Only an affirmative answer from the confirmation screen can restart.
+                ScreenKey::Answered(Prompt::RestartCold, answer) if answer == "y" => {
+                    self.do_restart_cold(
+                        crate::window_place::save_now, proto::boot::spawn_restart_cold_helper,
+                    );
                 }
                 ScreenKey::Answered(prompt, answer) => self.apply_answer(prompt, answer),
                 // 트리에서 d/x — 파이썬처럼 **먼저 그 자리로 옮기고** 확인을 세운다
@@ -2892,15 +3047,21 @@ impl SessionView {
                 //   pytmux-785)를 따른다 — 앱이 `CSI > 1 u` 를 켰으면 Shift+Enter 가 `CSI 13;2 u`.
                 //   prefix 두 번·esc 모드의 Shift+ESC 는 정본처럼 레거시 바이트 그대로다.
                 let mut sent = (key, mods);
+                let mut translated = false;
+                let mut kbd = 0;
                 let bytes = if mode_before == InputMode::Normal {
-                    let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
+                    kbd = self.state.layout().map_or(0, |l| l.input_kbd());
+                    if self.state.layout().is_some_and(|l| self.unpaired_repeat(l.active, kbd)) {
+                        return true;
+                    }
                     let mok = self.state.layout().map_or(0, |l| l.input_mok()); // pytmux-893
                     // Claude 프롬프트 편집 키 번역(pytmux-851 · 정본 `clientio.on_key` 의 같은 자리):
                     // Claude 패널이 프롬프트 입력 상태일 때만 키를 Claude 가 아는 키로 **바꿔** 같은
                     // 인코더에 태운다(kitty 패널은 그 키의 CSI u). 그 밖에는 종전 키 그대로.
                     let (key, mods) = self.claude_edit_key(key, mods).unwrap_or((key, mods));
+                    translated = sent != (key, mods);
                     sent = (key, mods);
-                    base::keys::encode_input(key, mods, kbd, mok).unwrap_or(bytes)
+                    base::keys::encode_input_event(key, mods, kbd, mok, self.pane_key_event(translated)).unwrap_or(bytes)
                 } else {
                     bytes
                 };
@@ -2919,6 +3080,9 @@ impl SessionView {
                 // false — 종전 그대로 보낸다(I5).
                 if mode_before == InputMode::Normal && self.autoswitch_key(sent.0, sent.1, &bytes) {
                     return true;
+                }
+                if let Some(pane) = self.state.layout().map(|l| l.active) {
+                    self.remember_pane_key(pane, sent.0, sent.1, kbd, &bytes, translated);
                 }
                 self.pending.push(Outgoing::Input(bytes));
                 true
@@ -2952,12 +3116,19 @@ impl SessionView {
                 let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
                 let mok = self.state.layout().map_or(0, |l| l.input_mok());
                 // modifyOtherKeys 2 패널(pytmux-893)도 레거시에 없는 조합을 `CSI 27;N;code~` 로 받는다.
-                if kbd & base::keys::KBD_DISAMBIGUATE == 0 && mok != base::keys::MOK_LEVEL_2 {
+                if kbd & (base::keys::KBD_DISAMBIGUATE | base::keys::KBD_ALL_KEYS | base::keys::KBD_EVENT_TYPES) == 0
+                    && !matches!(mok, 1 | 2) {
                     return false;
                 }
-                match base::keys::encode_input(key, mods, kbd, mok) {
+                if self.state.layout().is_some_and(|l| self.unpaired_repeat(l.active, kbd)) {
+                    return true;
+                }
+                match base::keys::encode_input_event(key, mods, kbd, mok, self.pane_key_event(false)) {
                     Some(bytes) => {
-                        self.cancel_prompt_verify(); // 위 `ToPane` 팔과 같은 이유(pytmux-854)
+                        self.cancel_prompt_verify();
+                        if let Some(pane) = self.state.layout().map(|l| l.active) {
+                            self.remember_pane_key(pane, key, mods, kbd, &bytes, false);
+                        }
                         self.pending.push(Outgoing::Input(bytes));
                         true
                     }
@@ -3975,6 +4146,21 @@ impl SessionView {
                 self.screens.confirm(Prompt::KillServer);
                 return true;
             }
+            Action::RestartCold => {
+                self.restart_cold_target = None;
+                let origin = self.link.origin();
+                if self.state.active_remote_host().is_some()
+                    || !proto::boot::restart_cold_is_local(origin)
+                {
+                    self.state.note_error(t("완전 재시작은 로컬 서버에서만 사용할 수 있습니다."));
+                } else if let Some(token) = self.link.restart_cold_token() {
+                    self.restart_cold_target = Some((origin.to_owned(), token.to_owned()));
+                    self.screens.confirm(Prompt::RestartCold);
+                } else {
+                    self.note_restart_cold_error(t("현재 서버의 인증 정보를 확인할 수 없습니다."));
+                }
+                return true;
+            }
             // ★ 재시작 둘은 확인 화면을 **바로** 세우지 않는다 — 먼저 드라이런을 묻고
             // (파이썬 `begin_restart`), 안전하면 확인 없이 진행하고 실패하면 **무엇이
             // 실패했는지 적어** 다시 묻는다. 종전 우리 restart-server 는 그 점검을
@@ -4092,7 +4278,8 @@ impl SessionView {
                 if self.autoswitch_typed(text) {
                     return true;
                 }
-                let data = text.as_bytes().to_vec();
+                let kbd = self.state.layout().map_or(0, |l| l.input_kbd());
+                let data = base::keys::encode_committed_text(text, kbd);
                 match self.state.popup().map(|p| p.id) {
                     Some(popup) => self.pending.push(Outgoing::InputToPane { pane: popup, data }),
                     None => self.pending.push(Outgoing::Input(data)),
@@ -4184,17 +4371,30 @@ impl SessionView {
     }
 
     /// 평소 모드의 패널 패스스루 한 건(키 경로). `true` = 여기서 큐에 실었다.
+    fn autoswitch_can_check_prompt(&self) -> bool {
+        self.state.server_knows(base::ime_autoswitch::CAP_CHECK_PROMPT)
+            && self.state.active_pane().is_some_and(|p| !self.state.is_claude_pane(p))
+    }
+
     fn autoswitch_key(&mut self, key: Key, mods: Mods, bytes: &[u8]) -> bool {
         use base::ime_autoswitch::KeyEvent;
         if !self.autoswitch_engaged() {
             return false;
         }
         let can = self.autoswitch_can_fix();
+        let can_check_left = self.state.server_knows(base::ime_autoswitch::CAP_CHECK_LEFT);
+        let can_check_prompt = self.autoswitch_can_check_prompt();
         // 조합 중에 친 스페이스는 판정하지 않는다(시나리오 §8.1 — 화면의 글이 아직 확정 전이다).
         let preedit = !self.preedit.is_empty();
         let acts = match base::ime_autoswitch::classify_key(key, mods, bytes) {
-            KeyEvent::Text(c) => self.autoswitch.text(c.encode_utf8(&mut [0u8; 4]), preedit, can),
-            KeyEvent::Backspace(bs) => self.autoswitch.backspace(&bs, can),
+            KeyEvent::Text(c) => self.autoswitch.text_with_prompt(c.encode_utf8(&mut [0u8; 4]), preedit, can, can_check_left, can_check_prompt),
+            KeyEvent::Backspace(bs) => {
+                let acts = self.autoswitch.backspace(&bs, can);
+                if self.autoswitch.needs_left_check() {
+                    self.autoswitch_end_suggest();
+                }
+                acts
+            }
             KeyEvent::Other => {
                 self.autoswitch.reset();
                 self.autoswitch_end_suggest();
@@ -4211,7 +4411,9 @@ impl SessionView {
             return false;
         }
         let can = self.autoswitch_can_fix();
-        let acts = self.autoswitch.text(text, false, can);
+        let can_check_left = self.state.server_knows(base::ime_autoswitch::CAP_CHECK_LEFT);
+        let can_check_prompt = self.autoswitch_can_check_prompt();
+        let acts = self.autoswitch.text_with_prompt(text, false, can, can_check_left, can_check_prompt);
         self.autoswitch_run(acts);
         true
     }
@@ -4219,6 +4421,7 @@ impl SessionView {
     /// 붙여넣기(GUI 는 클립보드뿐이다 — 입력기 확정분은 `handle_typed` 로 따로 온다) · 판 · 마우스 ·
     /// 포커스 잃음 · 재접속 — 버퍼와 되돌리기 창을 비운다(§8.3).
     fn autoswitch_reset(&mut self) {
+        self.ime_mode_change = None;
         self.autoswitch.reset();
         self.autoswitch_seen = None;
     }
@@ -4232,6 +4435,20 @@ impl SessionView {
     /// 서버 회신 `ime_fix` 한 줄 → 피드백 · 거절이면 되돌리기 창을 닫는다.
     fn autoswitch_reply(&mut self, id: Option<u64>, ok: bool) -> bool {
         let acts = self.autoswitch.result(id, ok);
+        if self.ime_mode_change.as_ref().is_some_and(|change| {
+            Some(change.id) == id && change.target.is_none()
+        }) {
+            self.validate_ime_mode_change();
+            if let Some(change) = self.ime_mode_change.as_mut() {
+                change.target = acts.iter().find_map(|act| match act {
+                    base::ime_autoswitch::Action::Note { what: "fix", to_mode } => *to_mode,
+                    _ => None,
+                });
+                if change.target.is_none() {
+                    self.ime_mode_change = None;
+                }
+            }
+        }
         let any = !acts.is_empty();
         self.autoswitch_run(acts);
         any
@@ -4254,6 +4471,14 @@ impl SessionView {
                 A::Fix(f) => {
                     self.autoswitch_end_suggest();
                     let Some(pane) = pane else { continue };
+                    if self.state.ime_autoswitch_mode() {
+                        self.ime_mode_change = Some(ImeModeChange {
+                            id: f.id,
+                            pane,
+                            until: self.ime_clock() + Duration::from_secs(3),
+                            target: None,
+                        });
+                    }
                     self.pending.push(Outgoing::Command(Command::ImeFix {
                         pane,
                         expect: f.expect,
@@ -4262,6 +4487,8 @@ impl SessionView {
                         wait_ms: base::ime_autoswitch::FIX_WAIT_MS,
                         fallback: f.fallback,
                         id: f.id,
+                        check_left: f.check_left,
+                        check_prompt: f.check_prompt,
                     }));
                 }
                 A::Note { what, to_mode } => {
@@ -4283,6 +4510,48 @@ impl SessionView {
     }
 
     /// 시간이 다 된 피드백을 걷는다 — 걷었으면 다시 그린다(퍼올리기 자리에서 잰다).
+    fn validate_ime_mode_change(&mut self) {
+        if !self.state.ime_autoswitch_mode() {
+            self.ime_mode_change = None;
+            self.ime_mode_failure = None;
+            if self.autoswitch_feedback.is_some_and(|(what, _, _)| what == "os_failure") {
+                self.autoswitch_feedback = None;
+            }
+        }
+        if self.ime_mode_change.as_ref().is_some_and(|change| {
+            self.state.active_pane() != Some(change.pane)
+                || self.state.popup().is_some()
+                || self.window_focus == Some(false)
+                || self.ime_clock() >= change.until
+                || self.state.ime_autoswitch().resolve(self.state.is_claude_pane(change.pane))
+                    != base::ime_autoswitch::Mode::On
+        }) {
+            self.ime_mode_change = None;
+        }
+    }
+
+    fn tick_ime_mode_change(&mut self, select_mode: impl FnOnce(&str) -> bool) -> bool {
+        self.validate_ime_mode_change();
+        let Some(target) = self.ime_mode_change.as_ref().and_then(|change| change.target) else {
+            return false;
+        };
+        if !self.preedit.is_empty() || self.window_focus != Some(true) {
+            return false;
+        }
+        self.ime_mode_change = None;
+        if select_mode(target) {
+            self.ime_mode_failure = None;
+        } else if self.ime_mode_failure != Some(target) {
+            self.ime_mode_failure = Some(target);
+            self.autoswitch_feedback = Some(("os_failure", Some(target), Some(
+                Instant::now() + Duration::from_millis(1500),
+            )));
+            self.state.note_notice(t("OS 입력 모드를 전환할 수 없습니다"));
+            return true;
+        }
+        false
+    }
+
     fn tick_autoswitch_feedback(&mut self) -> bool {
         if self
             .autoswitch_feedback
@@ -4300,7 +4569,12 @@ impl SessionView {
         if until.is_some_and(|t| t <= Instant::now()) {
             return None;
         }
-        Some((base::ime_autoswitch::feedback_label(what, to_mode)?, what, to_mode))
+        let label = match (what, to_mode) {
+            ("os_failure", Some("ko")) => "한!",
+            ("os_failure", Some("en")) => "EN!",
+            _ => base::ime_autoswitch::feedback_label(what, to_mode)?,
+        };
+        Some((label, what, to_mode))
     }
 
     /// **화면에 실제로 그려질** 캔버스 — 서버 합성 위에 클라가 얹는 것까지 포함한다.
@@ -7320,6 +7594,12 @@ impl SessionView {
     pub fn pump(&mut self, ctx: &mut ViewContext<Self>) -> bool {
         let font_changed = self.reconcile_font(ctx);
         let (dirty, clip) = self.pump_messages();
+        let pending = (self.restart_cold_pending)();
+        let changed = pending != self.restart_cold_showing;
+        if changed && pending {
+            self.state.note_notice(t("완전 재시작 중…").to_owned());
+        }
+        self.restart_cold_showing = pending;
         self.announce_changes(ctx);
         self.read_pane_text(ctx);
         // 맥 호스트 뷰의 텍스트 영역(pytmux-795 S3·S4) — 창마다 제 모형 · 바뀌면 낭독기에 알림.
@@ -7332,12 +7612,18 @@ impl SessionView {
         }
         self.report_size(ctx);
         let dirty = dirty || font_changed;
+        let dirty = dirty || changed;
         // ★ 제목은 **창이 있는 판에서만** 세운다(`pump_headless` 에는 창이 없다). 크기
         // 보고와 같은 자리다 — 그 둘이 이 판에만 있는 이유가 같다.
         self.refresh_title(ctx);
         self.refresh_titlebar_band(ctx);
         // 포커스가 바뀌면 커서 모양이 바뀐다(pytmux-677) — 그 프레임을 다시 그린다.
         let dirty = self.refresh_window_focus(ctx) || dirty;
+        let dirty = self.tick_ime_mode_change(|target| {
+            ctx.windows().platform_window(ctx.window_id()).is_some_and(|window| {
+                crate::ime::select_mode(target, &*window)
+            })
+        }) || dirty;
         // 알림을 띄웠으면 Dock 아이콘을 튀기고 작업표시줄 단추를 깜빡인다(pytmux-788). 창이
         // 앞이면 상류가 스스로 무시한다(`ViewContext::request_user_attention` 문서).
         if std::mem::take(&mut self.attention_wanted) {
@@ -7587,6 +7873,7 @@ impl SessionView {
                         // `handle_message`/`forget_panes` → `_clamp_pick`) — 빈 `blocks` 나
                         // 사라진 패널이면 `[block]` 모드째 나간다.
                         self.reconcile_block_pick(was_layout && changed);
+                        self.validate_ime_mode_change();
                         // 한/영 교정 회신(pytmux-869 · 요청한 클라에게만) → 피드백 · 거절이면 창을 닫는다.
                         for (id, ok) in self.state.take_ime_fix_replies() {
                             dirty |= self.autoswitch_reply(id, ok);
@@ -7798,6 +8085,10 @@ impl SessionView {
             return changed;
         }
         false
+    }
+
+    pub(crate) fn cold_window_ready(&self) -> bool {
+        self.ended.is_none() && self.state.active_pane().is_some()
     }
 
     pub fn is_ended(&self) -> bool {
@@ -8747,6 +9038,9 @@ impl SessionView {
             self.flash = None;
             return true;
         }
+        if self.gone_dismissed && self.ended.is_some() {
+            return target == base::chrome::ClickTarget::ReopenServerGone && self.reopen_server_gone();
+        }
         // ★ 세션 이름 자리(pytmux-3)도 액션 표를 안 지난다 — 여는 것이 화면이 아니라
         //   **이 클라의 편집 상태**다. 이미 편집 중이면 커서만 누른 자리로 옮긴다
         //   (파이썬 `on_mouse_down` 의 그 분기와 같다).
@@ -8957,7 +9251,9 @@ impl SessionView {
         }
         if self.ended.is_some() {
             return match target {
-                base::PanelTarget::ConfirmButton(i) => self.server_gone_choose(i),
+                base::PanelTarget::ConfirmButton(i) if self.server_gone_visible() => {
+                    self.server_gone_choose(i)
+                }
                 _ => false,
             };
         }
@@ -10195,17 +10491,44 @@ impl SessionView {
             self.state.note_error_history(line);
         }
         self.ended = Some(reason);
+        self.gone_dismissed = false;
     }
 
-    /// «서버에 연결되어 있지 않습니다» 판의 키(pytmux-798). **모든 키가 이 판의 것이다.**
+    fn server_gone_visible(&self) -> bool {
+        self.ended.is_some() && !self.gone_dismissed
+    }
+
+    fn reopen_server_gone(&mut self) -> bool {
+        if self.ended.is_none() || !self.gone_dismissed {
+            return false;
+        }
+        self.gone_dismissed = false;
+        self.gone_pick = 0;
+        true
+    }
+
+    fn dismiss_server_gone(&mut self) -> bool {
+        self.gone_dismissed = true;
+        self.gone_error = None;
+        self.restart_cold_failed = false;
+        self.gone_start_waiting = false;
+        self.supervisor.cancel_reconnect();
+        true
+    }
+
+    /// 연결이 끊겼을 때의 키(pytmux-798).
     ///
     /// ←/↑/Shift+Tab · →/↓/Tab 으로 단추를 옮기고 Enter 로 고른다. `s` = 서버 시작 · `q` = 앱
-    /// 종료. Esc 는 아무 일도 안 한다 — 닫을 «뒤 화면» 이 없다(서버 없이는 아무것도 못 한다).
+    /// 종료 · Esc = 취소. 판이 닫혀 있으면 Enter 로 다시 연다.
     fn server_gone_key(&mut self, key: Key, mods: Mods) -> bool {
         if mods.ctrl || mods.alt {
             return false;
         }
+        if self.gone_dismissed {
+            return key == Key::Enter && self.reopen_server_gone();
+        }
         match key {
+            Key::Escape => self.dismiss_server_gone(),
             Key::Left | Key::Up | Key::BackTab => {
                 self.gone_pick = (self.gone_pick + SERVER_GONE_BUTTONS.len() - 1) % SERVER_GONE_BUTTONS.len();
                 true
@@ -10221,20 +10544,28 @@ impl SessionView {
         }
     }
 
-    /// 단추 `i` 를 골랐다 — 0 = 서버 시작 · 1 = 앱 종료.
+    /// 단추 `i` 를 골랐다 — 0 = 서버 시작 · 1 = 앱 종료 · 2 = 취소.
     fn server_gone_choose(&mut self, i: usize) -> bool {
-        self.gone_pick = i.min(SERVER_GONE_BUTTONS.len() - 1);
-        if i == 0 {
-            self.server_gone_start()
-        } else {
-            self.quit_requested = true;
-            true
+        match i {
+            0 => {
+                self.gone_pick = i;
+                self.server_gone_start()
+            }
+            1 => {
+                self.gone_pick = i;
+                if !(self.restart_cold_pending)() {
+                    self.quit_requested = true;
+                }
+                true
+            }
+            2 => self.dismiss_server_gone(),
+            _ => false,
         }
     }
 
-    /// 서버가 도는 중인가 — 서버 시작 스레드가 살아 있거나 재접속 시도가 진행 중이다.
+    /// 서버 시작 결과를 기다리거나 재접속을 시도하는 중인가.
     fn server_gone_busy(&self) -> bool {
-        self.gone_start.is_some() || self.supervisor.attempting()
+        self.gone_start_waiting || self.supervisor.attempting() || (self.restart_cold_pending)()
     }
 
     /// 서버를 띄우고 다시 붙는다 — 첫 기동과 같은 런처(`proto::boot::start_server_at`)다.
@@ -10245,6 +10576,11 @@ impl SessionView {
             return false;
         }
         self.gone_error = None;
+        self.restart_cold_failed = false;
+        self.gone_start_waiting = true;
+        if self.gone_start.is_some() {
+            return true;
+        }
         let spec = self.link.origin().to_owned();
         let starter = self.server_starter;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -10268,6 +10604,9 @@ impl SessionView {
             Ok(result) => result,
         };
         self.gone_start = None;
+        if !std::mem::take(&mut self.gone_start_waiting) {
+            return false;
+        }
         match result {
             Ok(()) => self.reconnect_now(),
             Err(why) => self.gone_error = Some(why),
@@ -10285,14 +10624,17 @@ impl SessionView {
         if let Some(reason) = self.ended.as_deref() {
             column = column.with_child(self.text(reason.to_owned(), 12., palette::DIM));
         }
-        if self.server_gone_busy() {
+        if (self.restart_cold_pending)() {
+            column = column.with_child(self.text(t("완전 재시작 중…"), 13., palette::CYAN));
+        } else if self.server_gone_busy() {
             column = column.with_child(self.text(t("서버를 시작하는 중…"), 13., palette::CYAN));
         } else if let Some(why) = self.gone_error.as_deref() {
-            column = column.with_child(self.text(
-                tf("서버를 시작하지 못했습니다: {why}", &[("why", why)]),
-                13.,
-                theme::ERROR,
-            ));
+            let message = if self.restart_cold_failed {
+                why.to_owned()
+            } else {
+                tf("서버를 시작하지 못했습니다: {why}", &[("why", why)])
+            };
+            column = column.with_child(self.text(message, 13., theme::ERROR));
         }
         let mut row = Flex::row()
             .with_main_axis_size(MainAxisSize::Min)
@@ -10315,8 +10657,9 @@ impl SessionView {
             row = row.with_child(self.clickable_panel(i, base::PanelTarget::ConfirmButton(i), boxed.finish()));
         }
         column = column.with_child(Container::new(row.finish()).with_vertical_padding(6.).finish());
-        column = column.with_child(self.text(
-            t("Enter 선택 · ←/→ 이동 · s 서버 시작 · q 앱 종료"),
+        column = column.with_child(self.hint_text(
+            t("Enter 선택 · ←/→ 이동 · s 서버 시작 · q 앱 종료 · Esc 취소"),
+            self.ui_font,
             12.,
             palette::DIM,
         ));
@@ -10367,11 +10710,8 @@ impl SessionView {
     /// 아래로 밀고(서버가 새 크기로 다시 그린다) 사라질 때 되밀어, 끊겼다 붙는 동안
     /// 화면이 출썩인다. 파이썬 정본도 이 글을 **상태줄 메시지 자리**(맨 아래)에 놓는다.
     ///
-    /// # 클릭 = 알림 이력
-    ///
-    /// 이 줄은 **지금 것 하나**만 보인다 — 지나간 메시지는 알림 화면에만 남는다. 그래서
-    /// 상태줄 `[알림]` 배지와 **같은 클릭 대상**([`Badge::Notices`])으로 감싼다: 눌러 본
-    /// 사람이 "그 앞의 메시지"에 닿을 수 있어야 한다(TUI 도 같은 배지로 같은 곳을 연다).
+    /// 평소 메시지 클릭은 상태줄 `[알림]` 배지처럼 알림 이력을 연다. 연결이 끊기고 판을 닫으면
+    /// 이 줄에는 다시 여는 방법을 표시하고, 클릭하면 판을 연다.
     fn render_message(&self, column: Flex) -> Flex {
         let Some(flash) = self.live_flash() else {
             return column;
@@ -10393,16 +10733,17 @@ impl SessionView {
         if self.message_has_chrome_focus() {
             boxed = boxed.with_border(Border::all(1.5).with_border_color(theme::FOCUS));
         }
-        // 글은 눌러 **이력**으로 가고(ⓦ⑶ — 이미 있던 배선), 닫기는 그 옆이다(ⓦ⑵).
+        // 끊김 줄은 판을 다시 열고, 평소 메시지는 이력으로 간다(ⓦ⑶). 닫기는 그 옆이다(ⓦ⑵).
+        let target = if self.gone_dismissed {
+            base::chrome::ClickTarget::ReopenServerGone
+        } else {
+            base::chrome::ClickTarget::Badge(base::Badge::Notices)
+        };
         let line = Flex::row()
             .with_main_axis_size(MainAxisSize::Min)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(4.)
-            .with_child(self.clickable_chrome(
-                slot,
-                base::chrome::ClickTarget::Badge(base::Badge::Notices),
-                boxed.finish(),
-            ))
+            .with_child(self.clickable_chrome(slot, target, boxed.finish()))
             .with_child(self.dismiss_button(slot + 1));
         column.with_child(line.finish())
     }
@@ -10444,8 +10785,12 @@ impl SessionView {
     /// 말에만 건다.
     fn live_flash(&self) -> Option<Flash> {
         if let Some(reason) = self.ended.as_deref() {
-            return status::message_line(Some(reason), None)
-                .map(|text| Flash { text, severity: Severity::Error, at: None });
+            let text = if self.gone_dismissed {
+                t("연결 끊김 · Enter 로 다시 열기").to_owned()
+            } else {
+                status::message_line(Some(reason), None)?
+            };
+            return Some(Flash { text, severity: Severity::Error, at: None });
         }
         let flash = self.flash.as_ref()?;
         match flash.at {
@@ -11210,7 +11555,10 @@ impl SessionView {
     /// 줄 번호는 **걸러진 목록** 안 자리다 — 원래 표의 자리로 되돌려야 한다.
     fn palette_pick(&self, cat: Option<&str>, filter: &str, row: usize) -> Option<PalettePick> {
         match self.palette_hits(cat, filter).get(row)? {
-            PaletteHit::Core(i) => base::PALETTE.get(*i).map(|e| PalettePick::Action(e.action)),
+            PaletteHit::Core(i) => {
+                let entry = &base::PALETTE[*i];
+                Some(PalettePick::Action(entry.action, entry.name))
+            }
             PaletteHit::Feature(i) => self
                 .screens
                 .surface()
@@ -11220,20 +11568,34 @@ impl SessionView {
         }
     }
 
+    fn complete_palette(&mut self, row: usize) {
+        let cat = self.screens.palette_cat();
+        let hits = self.palette_hits(cat, self.screens.typed_filter());
+        let Some(&hit) = hits.get(row) else { return };
+        let name = hit.name(self.screens.surface());
+        if name.trim().is_empty() {
+            return;
+        }
+        // 기능 명령은 코어 명령 뒤에 나오므로, 이름이 정확히 같아도 첫 줄이라는 보장은 없다.
+        let narrowed = self.palette_hits(cat, name);
+        if let Some(row) = narrowed.iter().position(|&other| other == hit) {
+            let name = name.to_owned();
+            self.screens.complete_palette(&name, row, narrowed.len());
+        }
+    }
+
     /// 지금 고른 명령이 인자를 받으면 **그 문구**(없으면 `None`) — pytmux-7 요구 ⑶.
     ///
     /// 물음 판이 쓰던 문구와 **같은 것**이다(`Prompt::label`) — 이어 치는 길과 판을
     /// 띄우는 길이 다른 말을 하면 사용자는 둘을 다른 기능으로 읽는다.
     fn palette_arg_hint(&self) -> Option<String> {
-        let name = self
-            .palette_pick(
-                self.screens.palette_cat(),
-                self.screens.typed_filter(),
-                self.screens.selected(),
-            )?
-            .name()?;
+        let pick = self.palette_pick(
+            self.screens.palette_cat(),
+            self.screens.typed_filter(),
+            self.screens.selected(),
+        )?;
         // 이름만으로 물어본다 — 인자를 이미 쳤든 아니든 문구는 같다.
-        let (head, _) = base::screens::split_first_space(&name);
+        let (head, _) = base::screens::split_first_space(pick.name());
         let prompt = base::hooks::arg_prompt(head)?;
         // 물음 판이 쓰는 그 문구 그대로다 — 두 길이 다른 말을 하면 안 된다.
         Some(tf("{q} (이어서 치기)", &[("q", prompt.question())]))
@@ -11259,25 +11621,17 @@ impl SessionView {
     /// 인자 없이 고르면 종전대로 물음이 뜬다(인자 이력도 거기 그대로다) — 제보는
     /// 이어 치는 길을 **더하라**는 것이지 다른 길을 없애라는 것이 아니었다.
     fn run_with_arg(&mut self, pick: PalettePick, arg: &str) {
-        let Some(name) = pick.name() else {
-            return;
-        };
-        // 서버 표면 명령은 **갈래를 우리가 안 정한다**(pytmux-35) — 이름과 인자를 그대로
-        // 보내고 서버가 상태형인지 화면인지 정한다.
-        if let PalettePick::Feature(name) = pick {
-            self.pending.push(Outgoing::Command(Command::PluginCmd {
+        match pick {
+            // 상태형인지 화면을 열지는 서버가 정한다(pytmux-35).
+            PalettePick::Feature(name) => self.pending.push(Outgoing::Command(Command::PluginCmd {
                 name,
                 args: vec![arg.to_owned()],
-            }));
-            return;
-        }
-        // 인자를 받는 명령은 물음의 답으로 **바로** 넘기고(판을 안 띄운다), 인자를 안 받는
-        // 명령에 인자를 쳤으면 명령은 살리고 인자는 버린다 — 둘 다 명령 줄 실행기가 정한다
-        // (pytmux-572 · 훅·`bind` 와 같은 한 벌).
-        if !self.run_command_line(&format!("{name} {arg}")) {
-            // 여기 오면 고른 줄의 이름이 표에 없다는 뜻이다 — 액션으로 되돌린다.
-            if let PalettePick::Action(action) = pick {
-                self.apply_action(action);
+            })),
+            PalettePick::Action(action, name) => {
+                // 명령 줄 실행기가 인자를 처리한다(pytmux-572). 해석 못 하면 액션을 쓴다.
+                if !self.run_command_line(&format!("{name} {arg}")) {
+                    self.apply_action(action);
+                }
             }
         }
     }
@@ -11422,7 +11776,7 @@ impl SessionView {
 
     fn render_palette(&self, column: Flex) -> Flex {
         // ★ 이 줄은 이제 **필터이자 명령줄**이다(pytmux-7) — 이름 쪽만 거른다.
-        //   자르는 자리는 core 한 벌(`split_first_space`)이라 목록과 입력줄이 안 갈린다.
+        //   이름/인자 경계는 core 가 정하므로 목록과 입력줄이 안 갈린다.
         let filter = self.screens.typed_filter();
         let arg = self.screens.typed_arg();
         let matches = self.palette_hits(self.screens.palette_cat(), filter);
@@ -11471,7 +11825,7 @@ impl SessionView {
             // 인자를 안 쳤으면 **줄을 안 쪼갠다** — 조각을 나누면 그 자체가 그림을
             // 바꾸고(사이 간격), 이 줄을 재는 오라클도 두 모양을 알아야 한다.
             if arg.is_empty() {
-                return me.input_line(me.text(format!("> {filter}_"), 14., palette::CYAN));
+                return me.input_line(me.text(format!("> {}_", me.screens.typed()), 14., palette::CYAN));
             }
             me.input_line(
                 Flex::row()
@@ -11517,26 +11871,21 @@ impl SessionView {
             if drawn >= budget {
                 break;
             }
-            let (name, desc) = match hit {
+            let name = hit.name(self.screens.surface());
+            let desc = match hit {
                 PaletteHit::Core(i) => {
                     let entry = &base::PALETTE[*i];
                     // 설명은 파이썬 정본의 것(픽스처 — `command_help`) · 없는 이름은 액션
                     // 라벨로 접는다. CommandListScreen 의 역할이 이 줄이다(G9q).
                     // `cmd` 문맥: 같은 ko 원문이 액션 라벨과 겹치되 정본 영어가 다른 설명.
-                    let desc = proto::command::command_help(entry.name)
-                        .map(|d| tc("cmd", d).to_owned())
-                        .unwrap_or_else(|| entry.action.label().to_owned());
-                    (entry.name.to_owned(), desc)
+                    core_palette_desc(name, entry)
                 }
-                // 기능 기여는 서버가 준 글을 그대로 쓴다(정본 팔레트와 같은 글).
-                PaletteHit::Feature(i) => {
-                    let c = &self.state.plugin_surface().commands[*i];
-                    (c.name.clone(), c.desc.clone())
-                }
+                // 서버가 준 글이다 — 영어면 이름으로 번역을 찾는다(pytmux-971).
+                PaletteHit::Feature(i) => self.screens.surface().commands[*i].display_desc(),
             };
             // 한 항목 = 한 자식(접혀도 그렇다 · pytmux-157) — 그러니 늘어난 줄 수는
             // 자식 수가 아니라 **그 항목이 말해 주는 값**으로 센다.
-            let (item, rows) = self.palette_item(&name, &desc, row == selected, budget - drawn);
+            let (item, rows) = self.palette_item(name, desc, row == selected, budget - drawn);
             column = column.with_child(item);
             drawn += rows;
         }
@@ -11626,6 +11975,42 @@ impl SessionView {
             .push(Outgoing::Command(Command::RestartServer));
     }
 
+    fn do_restart_cold(
+        &mut self,
+        save_window: impl FnOnce(),
+        start_helper: impl FnOnce(&str, &str) -> Result<(), String>,
+    ) {
+        let Some((origin, token)) = self.restart_cold_target.take() else {
+            return;
+        };
+        if self.state.active_remote_host().is_some()
+            || self.link.origin() != origin
+            || self.link.restart_cold_token() != Some(token.as_str())
+        {
+            self.note_restart_cold_error(t("확인한 서버에 더 이상 연결되어 있지 않습니다."));
+            return;
+        }
+        save_window();
+        match start_helper(&origin, &token) {
+            Ok(()) => {
+                crate::COLD_RESTART_WINDOW.set(self.restart_cold_window);
+                self.restart_cold_failed = false;
+                self.gone_error = None;
+            }
+            Err(error) => self.note_restart_cold_error(&error),
+        }
+    }
+
+    pub(crate) fn note_restart_cold_error(&mut self, error: &str) {
+        let message = tf("pytmux: 완전 재시작 실패 ({error})", &[("error", error)]);
+        if self.ended.is_some() {
+            self.reopen_server_gone();
+        }
+        self.gone_error = Some(message.clone());
+        self.restart_cold_failed = true;
+        self.state.note_error(message);
+    }
+
     /// 감독자가 낸 수명 사건 하나를 화면에 옮긴다(pytmux-585). 다시 그릴 일이 생겼나.
     ///
     /// 퍼올리기·수동 `reconnect`·보내기 실패가 **같은 자리**를 지난다 — 따로 적으면 한쪽만
@@ -11636,6 +12021,7 @@ impl SessionView {
             // 수명과 무관한 메시지는 퍼올리기가 이미 가로챘다 — 여기 오면 버린다.
             Happening::Message(_) => {}
             Happening::Closed(reason) => {
+                self.ime_mode_change = None;
                 if let Some(focus) = self.issue_focus.as_mut() {
                     *focus = crate::issue_focus::GuiFocus::default();
                 }
@@ -11661,6 +12047,7 @@ impl SessionView {
                 // 판이 서 있으면 바닥 줄은 끊김 사유가 쥐고 있다 — 재접속 실패는 판에 보인다.
                 if self.ended.is_some() {
                     self.gone_error = Some(text.clone());
+                    self.restart_cold_failed = false;
                 }
                 self.state.note_error(text);
                 dirty = true;
@@ -11675,9 +12062,11 @@ impl SessionView {
                 // 같은 값이어도 다시 나가게 한다(pytmux-793 S2 · 서버는 그때까지 10×20 으로 센다).
                 self.size.forget();
                 self.ended = None;
+                self.gone_dismissed = false;
                 self.gone_pick = 0;
                 self.gone_error = None;
-                self.gone_start = None;
+                self.restart_cold_failed = false;
+                self.gone_start_waiting = false;
                 self.told_ime_render = false;
                 // 재접속 직후의 전체 재동기는 «새 글»이 아니다 — 통째로 읽으면 소음이다.
                 self.a11y_text.reset();
@@ -11687,6 +12076,7 @@ impl SessionView {
             // DIVERGE(relaunch-order): relaunch 순서 — 정본은 EOF 에서 곧장 execv 하지만
             // 우리는 제자리에서 다시 붙은 **뒤에** 띄운다(빨리 뜨는 이진이 execv 중인
             // 서버를 «없음» 으로 읽고 두 번째 서버를 세우지 않게 · `base::lifecycle` 문서).
+            Happening::Relaunch if (self.restart_cold_pending)() => {}
             Happening::Relaunch => match base::restart::relaunch() {
                 Ok(pid) => {
                     log::info!("전체 재시작 — 클라를 다시 띄웠다 (pid {pid})");
@@ -11696,10 +12086,12 @@ impl SessionView {
             },
             // DIVERGE(exit-keeps-window): ⓒ 정본은 이 글을 단말에 남기고 앱을 끝낸다. GUI 는
             // 창을 닫으면 글이 사라지므로 창을 남기고 바닥 줄에 건다 — 그리고 «서버에 연결되어
-            // 있지 않습니다» 판을 세워 **서버 시작**(첫 기동과 같은 길로 띄우고 재접속) 또는
-            // **앱 종료**를 고르게 한다(pytmux-798). 수동 reconnect 도 그 자리에서 되살린다.
+            // 있지 않습니다» 판에서 **서버 시작**, **앱 종료**, **취소**를 고르게 한다.
+            // 취소(Esc)는 마지막 화면으로 돌아가고, Enter 나 바닥 줄 클릭으로 판을 다시 연다.
             Happening::Ended(text) => {
-                self.gone_error = None;
+                if !self.restart_cold_failed {
+                    self.gone_error = None;
+                }
                 self.note_ended(text);
                 dirty = true;
             }
@@ -11715,6 +12107,9 @@ impl SessionView {
     /// 스레드에서 150회 → `재접속됨 — 화면 재동기` 또는 `재접속 실패 — 네트워크 확인`(끝내지
     /// 않는다). 붙는 이름은 붙기 전 그대로다(`ServerLink::origin` — 포트 미확정).
     fn reconnect_now(&mut self) {
+        if (self.restart_cold_pending)() {
+            return;
+        }
         let size = self.size.reported();
         for happening in self.supervisor.manual(&mut self.link, size) {
             self.apply_lifecycle(happening);
@@ -17435,7 +17830,7 @@ impl View for SessionView {
             body
         };
         // 서버가 없다(pytmux-798) — 딤 위에 «연결 안 됨» 판. 키는 그 판이 먹는다.
-        let server_gone = self.ended.is_some();
+        let server_gone = self.server_gone_visible();
         let body = if server_gone {
             Stack::new()
                 .with_event_dispatch_mode(warpui::elements::EventDispatchMode::Waterfall)
@@ -17446,8 +17841,8 @@ impl View for SessionView {
         } else {
             body
         };
-        let block_copy_menu_open = self.block_copy_menu.is_some() || server_gone;
-        let body = if let Some(menu) = &self.block_copy_menu {
+        let block_copy_menu_open = self.block_copy_menu.is_some() || self.ended.is_some();
+        let body = if let Some(menu) = &self.block_copy_menu && !server_gone {
             Stack::new()
                 .with_event_dispatch_mode(warpui::elements::EventDispatchMode::Waterfall)
                 .with_child(body)
@@ -17479,17 +17874,43 @@ impl View for SessionView {
         // 같은 이유이고, 바인딩을 이 뷰에 걸지 않는 덕에 **같은 키가 두 번 처리되는**
         // 일도 구조적으로 없다.
         EventHandler::new(body)
-            .on_keydown_with_chars(move |evt, _app, keystroke, chars| {
+            .on_keydown_with_details(move |evt, _app, keystroke, chars, details| {
                 // 메뉴가 떠 있으면 창 단축키보다 메뉴 키가 먼저다.
                 let action = if block_copy_menu_open {
                     Self::key_from_keystroke(keystroke).map(|(key, mods)| ViewAction::RawKey(key, mods))
                 } else {
                     Self::keydown_action(keystroke, chars)
                 };
+
                 if let Some(action) = action {
+                    let action = match (action, details.physical_key) {
+                        (ViewAction::RawKey(key, mods), Some(physical)) => {
+                            let altgr = Self::altgr_text(keystroke, chars).is_some();
+                            let modifiers = if altgr { 0 } else {
+                                u8::from(keystroke.shift) | (u8::from(keystroke.alt) << 1)
+                                    | (u8::from(keystroke.ctrl) << 2)
+                                    | (u8::from(keystroke.cmd) << 3) | (u8::from(keystroke.meta) << 5)
+                            };
+                            let unshifted = details.key_without_modifiers.as_deref().and_then(|name| {
+                                let mut chars = name.chars();
+                                let ch = chars.next()?;
+                                chars.next().is_none().then_some(ch)
+                            });
+                            ViewAction::NativeKey(key, mods, NativeKeyPress {
+                                physical, repeat: details.repeat, modifiers,
+                                unshifted: if altgr { None } else { unshifted },
+                                text: chars.to_owned(),
+                                keypad: details.keypad,
+                            })
+                        }
+                        (action, _) => action,
+                    };
                     evt.dispatch_typed_action(action);
                 }
                 DispatchEventResult::StopPropagation
+            })
+            .on_keyboard_lifecycle(|evt, event| {
+                evt.dispatch_typed_action(ViewAction::KeyboardLifecycle(*event));
             })
             // 휠은 **커서 아래 패널**을 굴린다. 그래서 델타만으로는 부족하고 위치가
             // 필요하다(`on_scroll_wheel` 이 위치를 주도록 고쳤다 — PROVENANCE §1).
@@ -17677,7 +18098,7 @@ impl View for SessionView {
 }
 
 /// «서버에 연결되어 있지 않습니다» 판의 단추(pytmux-798) — 차례가 `server_gone_choose` 의 번호다.
-const SERVER_GONE_BUTTONS: [&str; 2] = ["서버 시작", "앱 종료"];
+const SERVER_GONE_BUTTONS: [&str; 3] = ["서버 시작", "앱 종료", "취소"];
 
 /// 서버를 띄우는 실제 길 — 첫 기동의 런처(`proto::boot::start_server_at`)다. `origin` 은 재접속이
 /// 붙을 그 이름이라, 띄운 서버와 붙을 서버가 어긋나지 않는다.
@@ -17775,6 +18196,30 @@ enum TypedTo {
     Drop,
 }
 
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeKeyPress {
+    physical: u32,
+    repeat: bool,
+    modifiers: u8,
+    unshifted: Option<char>,
+    text: String,
+    keypad: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum HeldKey {
+    Key { key: Key, mods: Mods, unshifted: Option<char>, keypad: bool },
+    Modifier(u32),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PaneKey {
+    pane: i64,
+    kbd: u8,
+    key: Option<HeldKey>,
+}
+
 /// 이 뷰가 받는 것 — 이미 뜻이 정해진 액션과 **아직 판정 전의 키**.
 ///
 /// core 의 [`Action`] 에 키를 넣지 않는 이유는 TUI 와 같다: 그건 **의도**의 목록이고
@@ -17784,6 +18229,8 @@ enum TypedTo {
 pub enum ViewAction {
     /// 아직 판정 전의 키.
     RawKey(Key, Mods),
+    NativeKey(Key, Mods, NativeKeyPress),
+    KeyboardLifecycle(warpui_core::event::KeyboardLifecycle),
     /// 크롬(탭·`[+]`·`[x]`·하단 배지)을 클릭했다 — 자리는 Hoverable(레이아웃)이 재고,
     /// 뜻은 core 가 정한다(`chrome::click` — 68332 빚).
     ChromeClick(base::chrome::ClickTarget),
@@ -17878,6 +18325,11 @@ impl TypedActionView for SessionView {
         let face = self.mode_face();
         let dirty = match action {
             ViewAction::RawKey(key, mods) => self.handle_key(*key, *mods),
+            ViewAction::NativeKey(key, mods, event) => self.handle_native_key(*key, *mods, event),
+            ViewAction::KeyboardLifecycle(event) => {
+                self.handle_keyboard_lifecycle(*event);
+                false
+            }
             ViewAction::Act(action) => self.apply_action(*action),
             ViewAction::AltTab(forward) => self.alt_tab_step(*forward),
             ViewAction::CtrlReleased => {
@@ -17993,6 +18445,9 @@ impl TypedActionView for SessionView {
         }
         // 큐에 쌓인 것은 다음 펌프가 보낸다. 여기서 바로 보내지 않는 이유는 실패 처리와
         // 순서가 핸들러마다 흩어지지 않게 하려는 것이다(`flush_outgoing`).
+        if self.quit_requested && (self.restart_cold_pending)() {
+            self.quit_requested = false;
+        }
         if self.quit_requested {
             // GUI 에서는 창을 닫는 것이 종료다(데모 뷰와 같다).
             ctx.close_window();
@@ -19004,4 +19459,11 @@ mod calendar_fill_tests {
         let (_, _, normal) = calendar_cell_px(620., 680., 5);
         assert!(normal > 24., "패널을 채우는 글자가 아니다: {normal}");
     }
+}
+
+/// 팔레트 한 줄의 설명 — 정본 설명이 없으면 도구 설명의 영어, 그것도 없으면 액션 라벨(pytmux-971).
+fn core_palette_desc(name: &str, entry: &base::PaletteEntry) -> &'static str {
+    proto::command::command_help(name)
+        .map(|d| tc("cmd", d))
+        .unwrap_or_else(|| base::i18n::tool_desc(name, entry.action.label()))
 }

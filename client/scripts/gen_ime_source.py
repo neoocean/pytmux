@@ -47,12 +47,35 @@ IBUS_OUTPUTS = ["hangul\n", "xkb:us::eng\n", "", "\n"]
 WIN32_IMM = [(0, 0x0), (1, 0x0), (1, 0x1), (0, 0x1), (0, 0x9), (1, 0x9), (1, 0xfbb), (0, 0xfbb)]
 
 
+def selection_cases():
+    abc = "com.apple.keylayout.ABC"
+    us = "com.apple.keylayout.US"
+    korean = "com.apple.inputmethod.Korean.2SetKorean"
+    japanese = "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+    for mode, current, remembered, candidates in (
+        ("ko", korean, None, []),
+        ("en", korean, us, [abc, us]),
+        ("en", korean, us, [japanese, abc]),
+        ("en", japanese, japanese, [japanese]),
+        ("en", korean, korean, [korean, abc]),
+        ("ko", abc, None, [abc, korean]),
+        ("ko", abc, korean, ["org.youknowone.inputmethod.Gureum.han2", korean]),
+        ("en", None, None, [japanese, "windows.ime.latin"]),
+        ("ko", abc, None, []),
+        ("invalid", korean, korean, [korean]),
+    ):
+        action, sid = oskbd.select_source(mode, current, remembered, candidates)
+        yield dict(mode=mode, current=current, remembered=remembered, candidates=candidates,
+                   action=action, id=sid)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(
         HERE, "..", "crates", "proto", "tests", "fixtures", "ime_source.json"))
     args = ap.parse_args(argv)
     out = {
+        "selection": list(selection_cases()),
         "is_korean": [{"id": s, "korean": oskbd.is_korean(s)} for s in SOURCE_IDS]
         + [{"id": None, "korean": oskbd.is_korean(None)}],
         "fcitx5": [{"out": o, "id": oskbd.parse_fcitx5(o)} for o in FCITX5_OUTPUTS],

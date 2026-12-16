@@ -196,6 +196,7 @@ def collect_stats(app, *, collect: bool = False) -> dict:
         gc_ms = (time.perf_counter() - t0) * 1000.0
     objs = gc.get_objects()
     counts = type_counts(objs)
+    tracker = getattr(app, "_ime_tracker", None)
     return {
         "pid": os.getpid(),
         "python": sys.version.split()[0],
@@ -210,6 +211,7 @@ def collect_stats(app, *, collect: bool = False) -> dict:
         "thresholds": gc.get_threshold(),
         "screen_depth": screen_depth(app),
         "timers": live_timers(app),
+        "ime_why": dict(tracker.why_counts) if tracker is not None else {},
         "top": sorted(counts.items(), key=lambda kv: -kv[1])[:TOP_TYPES],
     }
 
@@ -252,6 +254,10 @@ def render(stats: dict) -> list:
     lines.append(f"임계 {stats['thresholds']}"
                  f" · 판 깊이 {stats['screen_depth']}"
                  f" · 산 Timer {stats['timers']}")
+    why_counts = stats.get("ime_why", {})
+    if why_counts:
+        lines.append("― IME autoswitch (why) ―")
+        lines.extend(f"  {why}: {count:,}" for why, count in sorted(why_counts.items()))
     lines.append("― 산 객체 상위 (자라는 것의 이름) ―")
     for name, n in stats["top"]:
         note = ""

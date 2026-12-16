@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import os
 import re
 import socket
+import time
 import stat as _stat
 import struct
 import tempfile
@@ -879,8 +881,116 @@ ClientCb = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None
 # ─────────────────────────────────────────────────────────────────────────────
 # 서버: listen
 # ─────────────────────────────────────────────────────────────────────────────
+# Below the 4.0 s that an attaching client waits for an authenticated server.
+START_LOCK_WAIT = 1.0
+COLD_RESERVATION_WAIT = 70.0
+
+
+def cold_reservation_path(endpoint: str) -> str:
+    return state_base(endpoint) + ".server.cold"
+
+
+def cold_reserved(endpoint: str) -> bool:
+    from . import proc
+
+    try:
+        with open(cold_reservation_path(endpoint), encoding="ascii") as f:
+            pid, stamp = f.read().split()
+        age = time.time() - float(stamp)
+        return (0 <= age < COLD_RESERVATION_WAIT
+                and proc.spawned_alive(int(pid)) is not False and int(pid) > 0)
+    except (OSError, ValueError):
+        return False
+
+
+def cold_generation(endpoint: str) -> int:
+    try:
+        # The lock file grows by one byte per cold reservation only.
+        return os.stat(state_base(endpoint) + ".server.startlock").st_size
+    except OSError:
+        return 0
+
+
+@contextlib.contextmanager
+def reserve_cold_start(endpoint: str):
+    path = cold_reservation_path(endpoint)
+    lock_path = state_base(endpoint) + ".server.startlock"
+    with open(lock_path, "ab+") as lock:
+        _try_start_lock(lock)
+        if cold_reserved(endpoint):
+            yield False
+            return
+        stamp = time.time()
+        lock.write(b"1")
+        lock.flush()
+        with private_atomic(path) as f:
+            f.write(f"{os.getpid()} {stamp}")
+    try:
+        yield True
+    finally:
+        # Readers on Windows briefly hold the file without delete sharing.
+        # Serialize with a new owner while checking and removing our marker.
+        for attempt in range(50):
+            try:
+                with open(lock_path, "ab+") as lock:
+                    _try_start_lock(lock)
+                    with open(path, encoding="ascii") as f:
+                        ours = f.read() == f"{os.getpid()} {stamp}"
+                    if ours:
+                        os.unlink(path)
+                break
+            except FileNotFoundError:
+                break
+            except OSError as exc:
+                if attempt == 49 or exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
+                time.sleep(0.02)
+
+
+def _try_start_lock(lock) -> None:
+    if IS_WINDOWS:
+        import msvcrt
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@contextlib.asynccontextmanager
+async def server_start_lock(endpoint: str, *, cold: bool):
+    """Serialize ownership checks and publication by ordinary and cold starts.
+
+    A cold start refuses to run without the lock. An ordinary start must never
+    fail because of it: if the lock stays busy or cannot be opened, the start
+    goes on unlocked, as it did before the lock existed.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + START_LOCK_WAIT
+    with contextlib.ExitStack() as stack:
+        try:
+            # Keep the file so concurrent openers always lock the same inode.
+            lock = stack.enter_context(
+                open(state_base(endpoint) + ".server.startlock", "ab+"))
+            while True:
+                try:
+                    _try_start_lock(lock)
+                    break
+                except OSError as exc:
+                    if (loop.time() >= deadline
+                            or exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK)
+                            or (cold and not cold_reserved(endpoint))):
+                        raise
+                await asyncio.sleep(0.01)
+        except OSError:
+            if cold:
+                raise
+        yield
+
+
 async def start_server(endpoint: str, on_connected: ClientCb, *,
-                       portfile: Optional[str] = None) -> Tuple[asyncio.AbstractServer, str]:
+                       portfile: Optional[str] = None,
+                       replace_stale: bool = True) -> Tuple[asyncio.AbstractServer, str]:
     """엔드포인트에서 listen 을 시작한다. (server, resolved_endpoint) 반환.
 
     TCP 에페메럴(PORT 0)이면 실제 포트로 바인드한 뒤 포트파일에 게시하고, 확정된
@@ -898,6 +1008,22 @@ async def start_server(endpoint: str, on_connected: ClientCb, *,
         pf = portfile or portfile_for(endpoint)
         _write_portfile(pf, actual)
         return server, resolved
+    if not replace_stale:
+        # A cold start has already waited for cleanup. Bind the final name
+        # directly so a concurrent Unix listener cannot be displaced.
+        path = kind[1]
+        with socket.socket(socket.AF_UNIX) as bound:
+            bound.bind(path)
+            ino = os.lstat(path).st_ino
+            try:
+                os.chmod(path, 0o600)
+                server = await asyncio.start_unix_server(on_connected, sock=bound.dup())
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    if os.lstat(path).st_ino == ino:
+                        os.unlink(path)
+                raise
+        return server, path
     # unix — §5.9: stale 소켓 정리를 TOCTOU 없이 한다. 종전 `exists→unlink→bind` 는
     # 검사~바인드 사이에 다른 주체가 끼어들 창이 있었다(또 unlink 가 그 새 소켓을 지움).
     # 대신 **pid 고유 임시 경로에 bind 후 `os.replace` 로 원자 교체**한다: replace 는

@@ -1672,7 +1672,8 @@ async def test_command_table_disposition_golden():
         "jump_prompt": FULL, "set_prompt_clear": FULL, "set_prompt_clear_message": HANDLED,
         "pc_queue_add": FULL, "pc_queue_clear": FULL,
         "set_ph_max_lines": FULL, "ph_scroll_to": DYNAMIC,
-        "set_ime_indicator": FULL, "set_ime_autoswitch": FULL, "set_shell_integration": FULL,
+        "set_ime_indicator": FULL, "set_ime_autoswitch": FULL,
+        "set_ime_autoswitch_mode": FULL, "set_shell_integration": FULL,
         # pytmux-930: REC 토글 `set_capture` 는 기능 줄이 아니라 코어의 은퇴 안내 핸들러다(옛 클라가
         # 보내면 안내 notice · 캡처 없음). disposition 은 종전 그대로 FULL — 클라 픽스처가 잰다.
         "set_capture": FULL,
@@ -3792,6 +3793,39 @@ async def test_search_limits_hits_to_inclusive_absolute_rows():
             pane.scroll = 0
             await srv._cmd_search(None, sess, dict(query="NEEDLE", direction=direction, **bounds))
             assert pane._match_abs == expected, (bounds, direction)
+    finally:
+        await teardown(srv, task, sock)
+
+
+async def test_search_repeat_stays_in_the_selected_rows():
+    """n/N(검색어 없는 재검색)과 노란 강조도 고른 블록의 행 밖으로 안 나간다(pytmux-698)."""
+    from pytmuxlib.model import SEARCH_HL_STYLE
+
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        pane = sess.active_window.active_pane
+        for i in range(50):
+            hit = "NEEDLE" if i in (3, 30, 34, 45) else "-"
+            pane.feed(f"L{i} {hit}\r\n".encode())
+
+        async def go(**msg):
+            await srv._cmd_search(None, sess, msg)
+            return pane._match_abs
+
+        assert await go(query="NEEDLE", direction="up", y0=30, y1=34) == 34
+        rows, _ = pane.render(False)
+        lit = ["".join(t for t, _ in segs) for segs in rows
+               if any(st.get("b") == SEARCH_HL_STYLE["b"] for _, st in segs)]
+        assert {s.split()[0] for s in lit} == {"L30", "L34"}, lit
+        assert await go(direction="up") == 30
+        assert await go(direction="up") == 30, "범위 위쪽 밖으로 샜다"
+        assert await go(direction="down") == 34
+        assert await go(direction="down") == 34, "범위 아래쪽 밖으로 샜다"
+        # 범위 없는 새 검색은 전체로 돌아간다.
+        pane.scroll = 0
+        assert await go(query="NEEDLE", direction="up") == 45
+        assert [await go(direction="up") for _ in range(3)] == [34, 30, 3]
     finally:
         await teardown(srv, task, sock)
 

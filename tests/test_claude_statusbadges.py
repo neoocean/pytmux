@@ -231,7 +231,7 @@ def test_a_core_table_action_is_reachable_through_the_new_path():
     action, kw = cm.to_action("prompt-clear-message", ["나"])
     assert action == "set_prompt_clear_message" and kw == {"msg": "나"}, (action, kw)
     assert action in _CMD_TABLE, "코어 표가 이 액션을 안 받는다(전제가 바뀌었다)"
-    # 은퇴한 이름은 액션으로 안 풀린다 — 안내는 `RETIRED` 갈래가 한다.
+    # 미등록 이름은 액션으로 풀리지 않는다.
     assert cm.to_action("claude-token-account", ["나"]) is None
 
 

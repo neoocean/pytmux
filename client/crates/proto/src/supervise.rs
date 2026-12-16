@@ -15,6 +15,7 @@
 //! 쓴다 — 시험이 지나는 길과 창이 지나는 길이 같다.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
@@ -48,10 +49,15 @@ pub enum Happening {
     Ended(String),
 }
 
+struct ReconnectWorker {
+    result: Receiver<Result<ServerLink, String>>,
+    cancelled: Arc<AtomicBool>,
+}
+
 pub struct Supervisor {
     machine: Lifecycle,
     connect: Connector,
-    worker: Option<Receiver<Result<ServerLink, String>>>,
+    worker: Option<ReconnectWorker>,
     epoch: Instant,
     delay: Duration,
     /// 지금 링크의 끝을 이미 먹였나. `ServerLink::drain` 은 읽기 스레드가 끝난 뒤 **부를
@@ -127,6 +133,15 @@ impl Supervisor {
         self.machine.attempting()
     }
 
+    /// 수신기를 놓아 늦은 결과가 링크를 바꾸지 못하게 하고, 다음 접속 시도도 막는다.
+    pub fn cancel_reconnect(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            worker.cancelled.store(true, Ordering::Relaxed);
+            self.machine.cancel_reconnect();
+            self.saw_end = true; // 강제 재접속 때 닫은 옛 소켓의 EOF
+        }
+    }
+
     fn now(&self) -> f64 {
         self.epoch.elapsed().as_secs_f64()
     }
@@ -134,8 +149,8 @@ impl Supervisor {
     /// 퍼올리기 한 번 — 시도 결과를 줍고, 링크가 낸 것을 가른다. **기다리지 않는다.**
     pub fn pump(&mut self, link: &mut ServerLink, size: (u16, u16)) -> Vec<Happening> {
         let mut out = Vec::new();
-        if let Some(rx) = self.worker.as_ref() {
-            let done = match rx.try_recv() {
+        if let Some(worker) = self.worker.as_ref() {
+            let done = match worker.result.try_recv() {
                 Ok(Ok(fresh)) => {
                     // 깨움은 **창을 따라간다**(pytmux-794 S3) — 새 링크는 제 훅 없이 서므로 옛
                     // 링크의 것을 옮긴다. 안 옮기면 재접속한 창만 33ms 타이머로 밀린다.
@@ -241,9 +256,14 @@ impl Supervisor {
         let (tx, rx) = channel();
         let connect = self.connect.clone();
         let delay = self.delay;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = cancelled.clone();
         std::thread::spawn(move || {
             let mut last = String::new();
             for _ in 0..budget.attempts() {
+                if worker_cancelled.load(Ordering::Relaxed) {
+                    return;
+                }
                 match connect(&origin, cols, rows) {
                     Ok(link) => {
                         let _ = tx.send(Ok(link));
@@ -257,7 +277,7 @@ impl Supervisor {
             }
             let _ = tx.send(Err(last));
         });
-        self.worker = Some(rx);
+        self.worker = Some(ReconnectWorker { result: rx, cancelled });
     }
 }
 

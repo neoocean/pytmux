@@ -68,6 +68,7 @@
         <ul>
           <li><strong>공백 검색</strong> — <code>clock m</code> → <code class="nb">clock-mode</code> 처럼 공백으로 토큰을 나눠 후보를 좁힙니다.</li>
           <li><strong>ghost 자동완성</strong> — 옵션 템플릿(<code class="nb">-h</code> 등)을 흐린 글씨로 미리 보여 줍니다.</li>
+          <li><strong>명령 이름 채우기</strong> — <kbd>↑</kbd><kbd>↓</kbd> 로 후보를 고르고 <kbd>Tab</kbd> 을 누르면 이름 뒤에 공백이 붙습니다. 인자를 바로 입력하거나 <kbd>Enter</kbd> 로 실행할 수 있습니다.</li>
           <li><strong>인자 힌트</strong> — 자유 텍스트 인자를 받는 명령은 <code>____</code> 로 자리를 표시합니다.</li>
           <li><strong>인자 이력</strong> — <kbd>↑</kbd><kbd>↓</kbd>·<kbd>Tab</kbd> 으로 이전에 넣은 인자를 재사용(서버별 영속, 같은 성격의 명령끼리 공유 — 예: 원격 호스트).</li>
           <li><strong>대상 강조</strong> — 패널 대상 명령은 실행 전 그 패널 테두리를 강조합니다.</li>
@@ -91,7 +92,7 @@
             <tr><td>탭</td><td><code>new-tab</code> · <code>select-tab</code> · <code>move-tab</code> · <code>swap-tab</code> · <code>rename-tab</code> · <code>pin-tab</code> · <code>choose-tree</code> · <code>kill-tab</code> · <code>close-tab</code></td></tr>
             <tr><td>복사·버퍼</td><td><code>capture-pane</code> · <code>clear-history</code> · <code>paste-buffer</code> · <code>choose-buffer</code> · <code>send-keys</code> · <code>pipe-pane</code></td></tr>
             <tr><td>레이아웃</td><td><code>save-layout</code> · <code>restore-layout</code> · <code>layout-save</code> · <code>layout-load</code> · <code>layout-list</code></td></tr>
-            <tr><td>세션·서버</td><td><code>detach-client</code> · <code>kill-server</code> · <code>restart-server</code> · <code>restart-all</code> · <code>restart-check</code> · <code>reconnect</code></td></tr>
+            <tr><td>세션·서버</td><td><code>detach-client</code> · <code>kill-server</code> · <code>restart-server</code> · <code>restart-all</code> · <code>restart-cold</code> · <code>restart-check</code> · <code>reconnect</code></td></tr>
             <tr><td>원격</td><td><code>remote-attach</code> · <code>remote-new-tab</code> · <code>remote-detach</code> · <code>merge-remote-tab</code></td></tr>
             <tr><td>설정·기타</td><td><code>settings</code> · <code>set</code> · <code>bind-key</code> · <code>list-keys</code> · <code>display-popup</code> · <code>lang</code> · <code>version</code> · <code>about</code></td></tr>
           </tbody>
@@ -100,6 +101,11 @@
           <img src="../image/17-command-popup.svg" alt="전체 명령 목록 팝업">
           <figcaption>카테고리로 묶인 전체 명령 목록.</figcaption>
         </figure>
+        <p>
+          <code>restart-cold</code>를 승인하면 연결된 로컬 서버와 PTY 호스트를 내립니다.
+          실행 중인 셰과 작업이 모두 종료됩니다. 기본 선택은 취소이며 원격 탭에서는 실행이 차단됩니다.
+          새 서버의 인증을 확인한 뒤 새 클라이언트를 띄웁니다.
+        </p>
         <p>
           <code>about</code>(<kbd>ESC</kbd> <kbd>:</kbd> 뒤에 <code>about</code>)는 <strong>pytmux 정보 탭</strong>을 엽니다 —
           셸이 아니라 정보만 보여 주는 탭으로, 버전·업타임, 웹사이트와 소스 저장소, 만든 사람과 이메일, 앱 라이선스,

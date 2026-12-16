@@ -146,6 +146,8 @@ class ServerCmdMixin:
             "pane": msg.get("pane"), "expect": msg.get("expect"),
             "replace": msg.get("replace"), "then": msg.get("then"),
             "fallback": msg.get("fallback"), "wait_ms": msg.get("wait_ms"),
+            "check_left": msg.get("check_left", False),
+            "check_prompt": msg.get("check_prompt", False),
             "id": msg.get("id"),
             # 하류 서버가 원격 보기 클라 대신 중계한 요청의 표식(pytmux-961) — 회신에 되돌린다.
             "_req_token": msg.get("_req_token")})
@@ -461,9 +463,7 @@ class ServerCmdMixin:
     async def _plugin_name_as_command(self, client, sess, name, args):
         """`plugin_cmd` 의 1·2단계 — 은퇴 안내 또는 액션. 처리했으면 그 disposition, 아니면 `None`.
 
-        은퇴한 명령(pytmux-880)은 화면도 액션도 없이 **안내로 답한다** — GUI 가 이 이름을
-        보내면 여기서 끝난다(정본 클라는 같은 표·같은 글로 제 손에서 답한다). 아니면
-        `cmdmap` 이 이름을 액션으로 옮겨 평소 길(`_CMD_TABLE`)로 디스패치한다.
+        REC 은퇴 이름은 안내로 답하고, 등록된 명령은 코어 표로 보낸다.
 
         `plugin_open` 도 이 함수를 먼저 지난다(pytmux-884) — 아래 그 핸들러 주석."""
         retired = _fio.retired_command(name)
@@ -526,7 +526,7 @@ class ServerCmdMixin:
 
         옛 정본 클라의 `capture-output`·옛 GUI 정보 판 REC 탭의 `[c]` 가 이 액션을 보낸다. 표에서
         줄을 지우면 표에 없는 action 의 규약대로 **조용히** 무시되는데, 그러면 친 사람은 왜 안 먹는지
-        모른다 — 그래서 줄을 남겨 새 판이 그 이름을 쳤을 때(`cmdmap.RETIRED`)와 **같은 글**로 답한다.
+        모른다 — 그래서 줄을 남겨 새 판이 그 이름을 쳤을 때(`cmdmap.RETIRED_REC_COMMANDS`)와 **같은 글**로 답한다.
         캡처는 켜지 않는다(서버에는 켤 상태가 없다). disposition 은 종전 그대로 `FULL` 이다
         (클라 픽스처 · 명령 적합성 게이트가 재는 값 — 안내 다음에 오는 재동기는 무해하다)."""
         key = _fio.retired_command("capture-output")
@@ -1179,6 +1179,7 @@ _FEATURE_COMMANDS = (
     ("set_ime_indicator", "broadcast", _fio.ime_command),
     # ime — 한/영 자동 전환 모드(pytmux-868 · off/suggest/on)
     ("set_ime_autoswitch", "broadcast", _fio.ime_command),
+    ("set_ime_autoswitch_mode", "broadcast", _fio.ime_command),
     # blocks — 셸 통합 자동 주입 끄기(pytmux-791)
     ("set_shell_integration", "broadcast", _fio.blocks_command),
     # (rec — PTY 출력 캡처 토글 `set_capture` — 은 pytmux-930 에서 REC 와 함께 은퇴했다. 그 줄은

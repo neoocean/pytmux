@@ -196,6 +196,11 @@ static COMMANDS: &[Item] = &[
         Done,
         "팔레트 → 드라이런 → 안전하면 곧장, 실패하면 실패 항목을 적어 재확인 → 서버 재시작 + 클라 재기동",
     ),
+    i(
+        "restart-cold",
+        Done,
+        "팔레트 → 기본 취소인 위험 확인 → 서버·pty-host 종료 및 재기동 성공 후 GUI 재기동",
+    ),
     i("restart-check", Done, "팔레트 - 드라이런 결과 화면(부작용 없음)"),
     i("restart-server", Done, "팔레트 → 드라이런 게이트 → 실행(파이썬과 같은 순서)"),
     i("restore-layout", Done, "팔레트 - 전체 배치 복원"),
@@ -444,7 +449,7 @@ static SCREENS: &[Item] = &[
 static KEY_REACTIONS: &[Item] = &[i(
     "ime-autoswitch",
     Done,
-    "평소 모드 스페이스 = 낱말 판정 → `ime-fix` · 직후 Backspace = 되돌리기 — 프리픽스·복사·esc·판에서는 안 타고      패널 전환·놓친 키가 버퍼를 비운다(정본 답지 26 시나리오 × 켬/끔을 GUI 가 단계마다 같게 낸다 · pytmux-872).      교정 뒤 OS 입력기 전환은 아직 두 클라 다 없다(M3 · pytmux-870)",
+    "평소 모드 스페이스 = 낱말 판정 → `ime-fix` · 직후 Backspace = 되돌리기 — 프리픽스·복사·esc·판에서는 안 타고      패널 전환·놓친 키가 버퍼를 비운다(정본 답지 26 시나리오 × 켬/끔을 GUI 가 단계마다 같게 낸다 · pytmux-872).      교정 뒤 OS 전환 예약·실패 표시를 두 클라에 연결했다. Windows GUI는 자기 창의 IMM 전환을 재판독으로 확인한다. 실제 키 입력 검증은 남아 있다(M3 · pytmux-870)",
 )];
 
 /// 표들의 이름과 알맹이 — 점수·분류·설명 검사가 **같은 목록**을 돈다.
@@ -484,7 +489,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 96 → 95: `plugins`(관리 화면)를 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
     // 95 → 96: `shell-integration`(pytmux-791 · 셸 통합 자동 주입 끄기).
     // 96 → 97: `release-note`(pytmux-843 · 릴리스 노트 콘텐츠 탭).
-    ("commands", 97, 0),
+    // 97 → 98: `restart-cold`(pytmux-966).
+    ("commands", 98, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
     // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).
@@ -898,7 +904,8 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     // 201 → 199: `plugins` · `plugin-manager` 를 정본 실행기에서 걷었다(pytmux-802 S03).
     // 199 → 200: `shell-integration`(pytmux-791).
     // 200 → 201: `release-note`(pytmux-843 · 릴리스 노트 콘텐츠 탭).
-    ("client_cmds", 201, 201),
+    // 201 → 202: `restart-cold`(pytmux-966).
+    ("client_cmds", 202, 202),
     // ★ **첫 회차에 여덟이 공백으로 보였는데 오라클이 틀린 것이었다**(pytmux-455).
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시

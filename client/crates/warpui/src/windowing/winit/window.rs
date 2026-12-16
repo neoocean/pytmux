@@ -722,8 +722,6 @@ struct Inner {
     /// handle cases where wgpu treats the device as "lost" when the system is waking up from sleep.
     on_gpu_device_selected: Box<OnGPUDeviceSelected>,
     active_drag_resize_direction: Option<ResizeDirection>,
-    surface_size: Vector2F,
-    surface_requires_reconfiguration: bool,
     /// The window level isn't just needed at window creation. The window level may get un-set in
     /// some desktop environments, e.g. when the window is hidden and un-hidden. We don't want this
     /// behavior, and so we must re-set the window level. In order to re-set it, we must store the
@@ -820,50 +818,37 @@ impl Window {
             }),
             on_gpu_device_selected: window_options.on_gpu_device_info_reported,
             active_drag_resize_direction: None,
-            surface_size: initial_surface_size,
-            surface_requires_reconfiguration: false,
             level: window_level_for_style(window_options.style),
         }));
         Ok(window_id)
     }
 
-    pub fn update_size_if_needed(&self) -> Result<(), renderer::Error> {
-        let mut inner = self.inner.borrow_mut();
-        let Some(inner) = inner.as_mut() else {
-            log::warn!("Tried to render a window before it had been fully initialized");
-            return Ok(());
-        };
+    pub fn drawable_size(&self) -> Option<Vector2F> {
+        let size = self.inner.borrow().as_ref()?.physical_size();
+        (size.width > 0 && size.height > 0).then(|| size.to_vec2f())
+    }
 
-        let window_size = inner.physical_size().to_vec2f();
-
-        let Some(RenderingResources { resources, .. }) = inner.rendering_resources.as_mut() else {
-            return Ok(());
-        };
-
-        // This log exists to let us know if we can eliminate the size
-        // comparison and rely solely on the boolean flag, which is set to true
-        // when we receive a window resize event.  We're logging this in debug
-        // builds only so that we can (hopefully) understand when this occurs
-        // and why, but it's not something we need to log in production.
-        #[cfg(debug_assertions)]
-        if inner.surface_size != window_size && !inner.surface_requires_reconfiguration {
-            log::info!("surface size changed but does not require reconfiguration!");
+    pub fn update_size_if_needed(&self, size: Vector2F) -> Result<(), renderer::Error> {
+        let inner = self.inner.borrow();
+        if let Some(RenderingResources { resources, .. }) =
+            inner.as_ref().and_then(|inner| inner.rendering_resources.as_ref())
+        {
+            resources.check_device()?;
+            resources.update_surface_size(size)?;
         }
-
-        // If the window size has changed since we last configured the
-        // underlying surface, reconfigure the surface with the new size.
-        if inner.surface_requires_reconfiguration || inner.surface_size != window_size {
-            resources.update_surface_size(window_size)?;
-            inner.surface_size = window_size;
-            inner.surface_requires_reconfiguration = false;
-        }
-
         Ok(())
+    }
+
+    pub fn request_retry_redraw(&self) {
+        if let Some(inner) = self.inner.borrow().as_ref() {
+            inner.window.request_redraw();
+        }
     }
 
     pub fn render(
         &self,
         new_scene: Option<Rc<Scene>>,
+        surface_size: Vector2F,
         font_cache: &fonts::Cache,
     ) -> Result<(), renderer::Error> {
         let mut scene = self.scene.borrow_mut();
@@ -910,7 +895,7 @@ impl Window {
             &|glyph_key, scale, alignment| {
                 font_cache.glyph_raster_bounds(glyph_key, scale, alignment)
             },
-            inner.surface_size,
+            surface_size,
             Some(Box::new(|| {
                 window.pre_present_notify();
             })),
@@ -937,7 +922,6 @@ impl Window {
     }
 
     /// Drops the window's renderer and all associated resources.
-    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
     pub fn drop_renderer(&self, display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) {
         let mut inner = self.inner.borrow_mut();
         let Some(inner) = inner.as_mut() else {
@@ -945,7 +929,9 @@ impl Window {
             return;
         };
 
-        let _ = inner.rendering_resources.take();
+        if inner.rendering_resources.take().is_none() {
+            return;
+        }
 
         // Forceably drop and recreate our cached `wgpu::Instance` after dropping the renderer.
         // Without this, certain NVIDIA drivers deadlock upon recreating the resources with the
@@ -954,14 +940,13 @@ impl Window {
     }
 
     /// Recreates the window's renderer and all associated resources.
-    #[cfg_attr(not(any(target_os = "linux", target_os = "freebsd")), allow(dead_code))]
-    pub fn recreate_renderer(&self, downrank_non_nvidia_vulkan_adapters: bool) {
+    pub fn recreate_renderer(&self, downrank_non_nvidia_vulkan_adapters: bool) -> bool {
         let mut inner = self.inner.borrow_mut();
         let Some(inner) = inner.as_mut() else {
             log::warn!(
                 "Tried to recreate a window's renderer before it had been fully initialized"
             );
-            return;
+            return false;
         };
 
         let resources = match Resources::new(
@@ -969,15 +954,16 @@ impl Window {
             inner.gpu_power_preference,
             inner.backend_preference,
             &inner.on_gpu_device_selected,
-            inner.surface_size,
+            inner.physical_size().to_vec2f().max(Vector2F::splat(1.)),
             downrank_non_nvidia_vulkan_adapters,
         )
         .context("Failed to recreate window renderer")
         {
             Ok(resources) => resources,
             Err(err) => {
+                crate::rendering::wgpu::render_warning(format_args!("{err:#}"));
                 report_error!(err.context("Failed to create window resources"));
-                return;
+                return false;
             }
         };
 
@@ -989,21 +975,11 @@ impl Window {
             resources,
             renderer,
         });
+        true
     }
 
     pub fn has_scene(&self) -> bool {
         self.scene.borrow().is_some()
-    }
-
-    pub fn handle_resize(&self) {
-        let mut inner = self.inner.borrow_mut();
-        let Some(inner) = inner.as_mut() else {
-            return;
-        };
-
-        // Force a recreation of the swap chain, in case it became outdated by
-        // the resize.
-        inner.surface_requires_reconfiguration = true;
     }
 
     /// This method updates window state derived from the cursor position. It keeps track of

@@ -43,6 +43,8 @@ def autoswitch_arg(args):
 _TABLE = {
     ("ime-indicator", "ime"):
         ("set_ime_indicator", lambda a: {"value": onoff(a)}),
+    ("ime-autoswitch-mode",):
+        ("set_ime_autoswitch_mode", lambda a: {"value": onoff(a)}),
     ("ime-autoswitch",):
         ("set_ime_autoswitch", lambda a: {"value": autoswitch_arg(a)}),
 }

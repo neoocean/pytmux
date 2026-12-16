@@ -147,6 +147,7 @@ async def _opts_namespace_body(reg, _S):
     # pytmux-525 에서 걷었다(CLI 의 SessionStart 훅 · 기본 auto 모드가 대신한다).
     # ime_autoswitch(ime-indicator, pytmux-868 — 한/영 자동 전환 값도 서버 옵션이다)도 같은 부류다.
     assert set(out) - {"ph_max_lines", "capture", "namesync_rules", "ime_show", "ime_autoswitch",
+                       "ime_autoswitch_mode",
                        "shell_integration"} == {
         # (claude_auto_retry·auto_token_on_exit·claude_long_turn_sec·claude_repeat_alert 는
         #  pytmux-882 — 토큰 은퇴 B3 — 에서, token_debug 는 pytmux-885 — B6 — 에서 걷었다.)

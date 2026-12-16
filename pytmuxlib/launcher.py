@@ -7,6 +7,7 @@ OS 별 분기(데몬화/소켓)는 직접 알지 않고 추상층만 부른다(d
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -156,7 +157,7 @@ def server_boot_log(sock_path: str) -> str:
     return ipc.state_base(sock_path) + ".boot.log"
 
 
-def spawn_server(sock_path: str):
+def spawn_server(sock_path: str, *, cold: bool = False, generation: int | None = None):
     """서버 데몬을 분리 기동하고 그 pid 를 돌려준다(부팅 stderr 는 진단용으로 boot.log 에 남긴다).
     호출부는 그 pid 를 `wait_server_authed(..., pid=)` 에 넘겨 «부팅 중» 과 «죽음» 을 가른다.
 
@@ -175,8 +176,33 @@ def spawn_server(sock_path: str):
             os.chmod(d, 0o700)          # 토큰/소켓이 사는 곳 — 소유자 전용
     except OSError:
         pass                            # 만들지 못해도 기동은 시도(사유는 아래서 보고)
+    env = os.environ.copy()
+    if cold:
+        for key in ("PYTMUX", "PYTMUX_PANE_REF", "LC_PYTMUX", "PYTMUX_SSHWRAP_TOK",
+                    "PYTMUX_DEVICE_ID"):
+            env.pop(key, None)
+        env["PYTMUX_COLD_START_NO_EVICT"] = "1"
+    else:
+        if generation is None:
+            generation = ipc.cold_generation(sock_path)
+        while ipc.cold_reserved(sock_path) or generation != ipc.cold_generation(sock_path):
+            _wait_cold_reservation(sock_path)
+            generation = ipc.cold_generation(sock_path)
+            if server_auth_ok(sock_path):
+                return None  # The replacement is already running.
+        env["PYTMUX_START_GENERATION"] = str(generation)
     return proc.spawn_detached(proc.server_argv(sock_path),
-                               stderr_path=server_boot_log(sock_path))
+                               stderr_path=server_boot_log(sock_path), env=env)
+
+
+def _wait_cold_reservation(sock_path: str) -> None:
+    from . import i18n
+
+    deadline = time.monotonic() + ipc.COLD_RESERVATION_WAIT
+    while ipc.cold_reserved(sock_path):
+        if time.monotonic() >= deadline:
+            raise RuntimeError(i18n.t("restart_cold.busy"))
+        time.sleep(0.05)
 
 
 # requirements.txt 의 배포 이름 → import 이름이 다른 것(그 밖은 소문자·`-`→`_` 로 같다).
@@ -286,12 +312,16 @@ def report_server_start_failure(sock_path: str, headline: str, *, pid=None,
 
 
 def ensure_server(sock_path: str):
+    generation = ipc.cold_generation(sock_path)
+    if ipc.cold_reserved(sock_path):
+        _wait_cold_reservation(sock_path)
+        generation = ipc.cold_generation(sock_path)
     if ipc.probe(sock_path):
         return
     # 부모 생애와 무관하게 살아남는 분리 서버 프로세스를 띄운다(Unix setsid /
     # Windows DETACHED_PROCESS). 그 뒤 listen 이 떠 접속 가능해질 때까지 대기 —
     # 그 프로세스가 살아 있는 동안은 기본 예산 뒤에도(pytmux-839).
-    pid = spawn_server(sock_path)
+    pid = spawn_server(sock_path, generation=generation)
     if not wait_server(sock_path, pid=pid, alive_cap=_BOOT_ALIVE_CAP):
         report_server_start_failure(sock_path, "pytmux: 서버 기동 실패",
                                     pid=pid, waited=_BOOT_ALIVE_CAP)
@@ -313,8 +343,7 @@ def control_request(sock_path: str, obj: dict, *, timeout: float | None = None):
     # 제어 프레임에도 와이어 버전을 실어 서버가 비호환을 거절할 수 있게 한다(#7).
     # 연결 인증 토큰(F1)도 함께 실어 서버가 무인가 접속을 거절하게 한다(없으면 생략).
     frame = {"proto": protocol.PROTO_VERSION}
-    tok = ipc.read_token(sock_path)
-    if tok:
+    if "token" not in obj and (tok := ipc.read_token(sock_path)):
         frame["token"] = tok
     frame.update(obj)
     data = json.dumps(frame).encode()
@@ -632,12 +661,20 @@ def run_stdio_proxy(sock_path: str) -> int:
     setsid(Unix)/DETACHED_PROCESS(Windows)로 ssh 세션과 무관하게 살아남는다(메인
     attach 경로 need_spawn 분기와 동형). 끄려면 원격 셸 환경에
     `PYTMUX_NO_REMOTE_AUTOSTART=1`(그러면 종전대로 '실행 중인 서버 없음' 1)."""
+    generation = ipc.cold_generation(sock_path)
+    try:
+        if ipc.cold_reserved(sock_path):
+            _wait_cold_reservation(sock_path)
+            generation = ipc.cold_generation(sock_path)
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     if not ipc.probe(sock_path):
         if os.environ.get("PYTMUX_NO_REMOTE_AUTOSTART"):
             print("pytmux: 실행 중인 서버 없음", file=sys.stderr)
             return 1
         try:
-            pid = spawn_server(sock_path)
+            pid = spawn_server(sock_path, generation=generation)
         except Exception as e:                       # 기동 자체 실패(권한·실행파일 등)
             print(f"pytmux: 서버 자동 기동 실패: {e}", file=sys.stderr)
             return 1
@@ -895,7 +932,7 @@ def run_relay_proxy(sock_path: str, host: str) -> int:
 def run_retired_subcommand(name: str) -> int:
     """은퇴한 하위 명령(`record`·`replay` · pytmux-930) — 안내를 stderr 에 한 줄 적고 rc 2.
 
-    글은 은퇴 표(`claude.cmdmap.RETIRED`)가 고른 열쇠 그대로다 — 서버가 없어도 답한다(파일을 읽지도
+    글은 은퇴 표(`claude.cmdmap.RETIRED_REC_COMMANDS`)가 고른 열쇠 그대로다 — 서버가 없어도 답한다(파일을 읽지도
     쓰지도 않는다)."""
     from . import i18n
     from .claude import cmdmap
@@ -904,7 +941,7 @@ def run_retired_subcommand(name: str) -> int:
     return 2
 
 
-def run_start_server(sock_path: str) -> int:
+def run_start_server(sock_path: str, *, quiet: bool = False, cold: bool = False) -> int:
     """`pytmux start-server` — 서버 데몬만 분리 기동하고 attach 없이 돌아온다.
 
     tmux 의 `start-server` 대응. 쓰임새:
@@ -913,21 +950,49 @@ def run_start_server(sock_path: str) -> int:
         (원격 탭 실패는 stdio-proxy 자동 기동 뒤에야 드러나 진단이 늦었다).
       * 부팅 스크립트/서비스에서 서버만 미리 띄우기(클라이언트는 나중에 attach).
     이미 인증까지 정상인 서버가 있으면 아무것도 하지 않는다(멱등)."""
+    if cold:
+        if ipc.probe(sock_path) or ipc.read_server_pid(sock_path) is not None:
+            return 1
+        pid = spawn_server(sock_path, cold=True)
+
+        def new_server_is_ready():
+            if ipc.read_server_pid(sock_path) != pid:
+                return False
+            reply = control_request(sock_path, {"t": "cold-restart-ready"}, timeout=1.0)
+            return (isinstance(reply, dict) and reply.get("t") == "cold-restart-ready"
+                    and reply.get("pid") == pid)
+
+        if _poll_until(new_server_is_ready, polls=200, interval=0.02,
+                       pid=pid, alive_cap=_BOOT_ALIVE_CAP):
+            return 0
+        report_server_start_failure(sock_path, "pytmux: cold restart startup failed",
+                                    pid=pid, waited=_BOOT_ALIVE_CAP)
+        return 1
+    generation = ipc.cold_generation(sock_path)
+    try:
+        if ipc.cold_reserved(sock_path):
+            _wait_cold_reservation(sock_path)
+            generation = ipc.cold_generation(sock_path)
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     if server_auth_ok(sock_path):
-        print(f"pytmux: 서버가 이미 실행 중입니다: {sock_path}")
+        if not quiet:
+            print(f"pytmux: 서버가 이미 실행 중입니다: {sock_path}")
         return 0
     if ipc.probe(sock_path):
         # listen 은 하는데 인증이 안 된다. 위 거절이 서버의 자가 점검을 불렀으니
         # (pytmux-543) 토큰만 지워졌던 살아 있는 서버면 곧 붙는다 — 그러면 교체하지
         # 않는다(교체는 그 서버의 탭을 고아로 만든다). 그래도 안 될 때만 좀비로 본다.
         if wait_server_authed(sock_path, polls=_HEAL_WAIT_POLLS):
-            print(f"pytmux: 서버가 이미 실행 중입니다(지워진 인증 토큰을 다시 "
-                  f"게시했습니다): {sock_path}")
+            if not quiet:
+                print(f"pytmux: 서버가 이미 실행 중입니다(지워진 인증 토큰을 다시 "
+                      f"게시했습니다): {sock_path}")
             return 0
         print("pytmux: 기존 서버가 인증을 거부하고 스스로 복구하지도 못했습니다"
               "(좀비 서버로 추정) — 새 서버로 교체합니다.", file=sys.stderr)
     try:
-        pid = spawn_server(sock_path)
+        pid = spawn_server(sock_path, generation=generation)
     except Exception as e:                   # 실행파일/권한 등 spawn 자체 실패
         print(f"pytmux: 서버 기동 실패: {e}", file=sys.stderr)
         return 1
@@ -937,14 +1002,161 @@ def run_start_server(sock_path: str) -> int:
         report_server_start_failure(sock_path, "pytmux: 서버 기동 실패",
                                     pid=pid, waited=_BOOT_ALIVE_CAP)
         return 1
-    print(f"pytmux: 서버 기동됨: {sock_path}")
+    if not quiet:
+        print(f"pytmux: 서버 기동됨: {sock_path}")
     return 0
 
 
-def _confirm_kill_server() -> bool:
+def _cold_restart_local(endpoint: str) -> bool:
+    if not endpoint or endpoint.startswith("ssh:"):
+        return False
+    try:
+        kind = ipc.parse_endpoint(endpoint)
+    except ValueError:
+        return False
+    if kind[0] == "unix":
+        return True
+    host = kind[1]
+    if host.lower() == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return (getattr(address, "ipv4_mapped", None) or address).is_loopback
+
+
+def _cold_restart_file_present(path: str) -> bool:
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def restart_cold(endpoint: str, *, timeout: float = 30.0,
+                 expected_token: str | None = None,
+                 expected_orphan_token: str | None = None) -> tuple[bool, str]:
+    """Stop the local server and PTY host, then start an authenticated server.
+
+    timeout is the shutdown budget, including the shutdown request. Startup
+    waits for an authenticated reply from the server started here.
+    """
+    from contextlib import ExitStack
+    from . import i18n, ptyhostmgr
+
+    try:
+        if not _cold_restart_local(endpoint):
+            return False, i18n.t("restart_cold.remote")
+        if not ipc.is_tcp(endpoint):
+            endpoint = os.path.abspath(endpoint)
+
+        deadline = time.monotonic() + timeout
+        timeout_msg = i18n.t("restart_cold.timeout", endpoint=endpoint)
+        if time.monotonic() >= deadline:
+            return False, timeout_msg
+        server_files = (ipc.portfile_for(endpoint), ipc.server_pidfile(endpoint),
+                        ipc.token_path(endpoint))
+        if not ipc.is_tcp(endpoint):
+            server_files += (endpoint,)
+        host_address = ptyhostmgr.listen_endpoint(endpoint)
+        if ipc.is_tcp(host_address):
+            host_address = ptyhostmgr.host_portfile(endpoint)
+        host_files = (host_address, ptyhostmgr.host_pidfile(endpoint),
+                      ptyhostmgr.host_tokenfile(endpoint), ptyhostmgr._spawn_lockfile(endpoint))
+
+        stop_failed = i18n.t("restart_cold.stop_failed", endpoint=endpoint)
+        server_pid = ipc.read_server_pid(endpoint)
+        token = ipc.read_token(endpoint)
+        if expected_token is not None and (token or "") != expected_token:
+            return False, stop_failed
+        if ipc.is_tcp(endpoint):
+            _, _, port = ipc.parse_endpoint(endpoint)
+            if port and ipc._read_portfile(ipc.portfile_for(endpoint)) not in (None, port):
+                return False, stop_failed
+        host_pid = ptyhostmgr.read_host_pid(endpoint)
+        host_token = ptyhostmgr._read_host_token(endpoint)
+        if not token and host_token != expected_orphan_token:
+            return False, stop_failed
+        server_listening = ipc.probe(endpoint)
+        if server_listening and (server_pid is None or not token):
+            return False, i18n.t("restart_cold.no_pid", endpoint=endpoint)
+        if server_pid is not None and not server_listening:
+            return False, stop_failed
+
+        with ExitStack() as watchers:
+            if not watchers.enter_context(ipc.reserve_cold_start(endpoint)):
+                return False, i18n.t("restart_cold.busy")
+            if (ipc.read_server_pid(endpoint) != server_pid or ipc.read_token(endpoint) != token
+                    or ptyhostmgr.read_host_pid(endpoint) != host_pid
+                    or ptyhostmgr._read_host_token(endpoint) != host_token):
+                return False, stop_failed
+            if (host_token or host_pid is not None
+                    or any(map(_cold_restart_file_present, host_files))):
+                if not host_token or not ptyhostmgr.shutdown_orphan_sync(
+                        endpoint, orphan_token=host_token, expected_owner=server_pid, query=True):
+                    return False, i18n.t("restart_cold.host_unsupported", endpoint=endpoint)
+            server_exited = (watchers.enter_context(proc.watch_process_exit(server_pid))
+                             if server_pid is not None else lambda: True)
+            host_exited = (watchers.enter_context(proc.watch_process_exit(host_pid))
+                           if host_pid is not None else lambda: True)
+            if server_listening:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False, timeout_msg
+                # The frame must carry the token captured before the request.
+                reply = control_request(endpoint, {"t": "cold-restart-stop",
+                                                   "token": token, "pid": server_pid},
+                                        timeout=min(1.0, remaining))
+                if (reply is None and not any(map(_cold_restart_file_present, host_files))
+                        and ipc.read_server_pid(endpoint) == server_pid
+                        and ipc.read_token(endpoint) == token):
+                    # Older in-process servers have the authenticated kill-server frame.
+                    # Their host shutdown rereads the host publication, so do not use
+                    # this fallback when a host is present.
+                    remaining = deadline - time.monotonic()
+                    if remaining > 0:
+                        legacy = control_request(endpoint, {"t": "list", "token": token},
+                                                 timeout=min(1.0, remaining))
+                        remaining = deadline - time.monotonic()
+                        if (isinstance(legacy, dict) and legacy.get("t") == "list"
+                                and remaining > 0
+                                and not any(map(_cold_restart_file_present, host_files))
+                                and ipc.read_server_pid(endpoint) == server_pid
+                                and ipc.read_token(endpoint) == token):
+                            reply = control_request(endpoint, {"t": "kill-server", "token": token},
+                                                    timeout=min(1.0, remaining))
+                if not isinstance(reply, dict) or reply.get("t") != "ok":
+                    return False, stop_failed
+
+            host_shutdown_sent = False
+            while time.monotonic() < deadline:
+                if (ipc.read_server_pid(endpoint) not in (None, server_pid)
+                        or ipc.read_token(endpoint) not in (None, token)
+                        or ptyhostmgr.read_host_pid(endpoint) not in (None, host_pid)
+                        or ptyhostmgr._read_host_token(endpoint) not in (None, host_token)):
+                    return False, stop_failed
+                if server_exited() and not ipc.probe(endpoint):
+                    if (host_exited()
+                            and not any(map(_cold_restart_file_present, host_files + server_files))):
+                        if time.monotonic() >= deadline:
+                            break
+                        if run_start_server(endpoint, quiet=True, cold=True) == 0:
+                            return True, i18n.t("restart_cold.started", endpoint=endpoint)
+                        return False, i18n.t("restart_cold.start_failed", endpoint=endpoint)
+                    if host_token and not host_exited() and not host_shutdown_sent:
+                        host_shutdown_sent = ptyhostmgr.shutdown_orphan_sync(
+                            endpoint, orphan_token=host_token, expected_owner=server_pid)
+                time.sleep(max(0.0, min(0.05, deadline - time.monotonic())))
+        return False, timeout_msg
+    except (OSError, RuntimeError, ValueError) as exc:
+        return False, i18n.t("restart_cold.failed", error=exc)
+
+
+def _confirm_kill_server(command: str = "kill-server") -> bool:
     """CLI `kill-server` 확인 가드. 진행해도 되면 True.
 
-    - 대화형(stdin·stderr 가 TTY): `[y/N]` 로 묻고 'y'/'yes' 만 승인(기본 거부).
+    - 대화형(stdin 이 TTY): `[y/N]` 로 묻고 'y'/'yes' 만 승인(기본 거부).
     - 비대화형(파이프·리다이렉트·자동화): 물을 수 없으니 **거부**하고 `--yes`
       를 안내한다(`stdin.isatty()` False). 이게 핵심 — 패널 안 도구가 무심코
       돌린 `kill-server`(비대화형)가 호스트 세션을 죽이지 못하게 막는다.
@@ -952,15 +1164,21 @@ def _confirm_kill_server() -> bool:
     """
     interactive = sys.stdin.isatty()
     if not interactive:
-        print("pytmux: kill-server 는 서버와 모든 탭/셸을 종료합니다. 비대화형 "
+        print(f"pytmux: {command} 는 서버와 모든 탭/셸을 종료합니다. 비대화형 "
               "호출에서는 거부합니다 — 확실하면 `--yes` 를 붙이세요.",
               file=sys.stderr)
         return False
     nested = " (이 pytmux 세션 안에서 실행 중!)" if nesting_blocked() else ""
+    prompt = f"서버와 모든 탭/셸을 종료합니다{nested}. 계속할까요? [y/N] "
+    if command == "restart-cold":
+        from . import i18n
+        print(f"{i18n.t('dialog.restart_cold_msg')}{nested} [y/N] ",
+              end="", file=sys.stderr, flush=True)
+        prompt = ""
     try:
-        ans = input(f"서버와 모든 탭/셸을 종료합니다{nested}. 계속할까요? [y/N] ")
+        ans = input(prompt)
     except (EOFError, KeyboardInterrupt):
-        print()
+        print(file=sys.stderr if command == "restart-cold" else sys.stdout)
         return False
     return ans.strip().lower() in ("y", "yes")
 
@@ -991,6 +1209,10 @@ def main(argv=None):
     p_kill = sub.add_parser("kill-server", help="서버와 모든 탭/셸 종료")
     p_kill.add_argument("-y", "--yes", action="store_true",
                         help="확인 없이 즉시 종료(스크립트/자동화용)")
+    p_cold = sub.add_parser("restart-cold", help="모든 셸/작업을 종료하고 서버를 새로 기동")
+    p_cold.add_argument("-y", "--yes", action="store_true",
+                        help="확인 없이 완전 재시작(스크립트/자동화용)")
+    p_cold.add_argument("--require-token", action="store_true", help=argparse.SUPPRESS)
     p_cmd = sub.add_parser("cmd", help="실행 중 서버에 명령 전송(외부 제어)")
     p_cmd.add_argument("words", nargs=argparse.REMAINDER,
                        help="예: cmd new-tab / cmd split-window -h / "
@@ -1017,7 +1239,7 @@ def main(argv=None):
                        help="(내부) 재시작 보존 상태 파일로 부트")
     # `record`·`replay` 는 pytmux-930 에서 출력 캡처(REC)와 함께 은퇴했다. 하위 명령은 남겨 두되
     # (모르는 명령 오류 대신) 무엇을 붙여 쳤든 은퇴 안내 한 줄로 답한다 — 정본 클라·서버·GUI 와
-    # 같은 표(`claude.cmdmap.RETIRED`)·같은 글이다. 하위 명령 도움말 줄은 없다(help 를 안 준다).
+    # 같은 표(`claude.cmdmap.RETIRED_REC_COMMANDS`)·같은 글이다. 하위 명령 도움말 줄은 없다(help 를 안 준다).
     for _retired in ("record", "replay"):
         sub.add_parser(_retired, add_help=False).add_argument(
             "rest", nargs=argparse.REMAINDER)
@@ -1045,7 +1267,17 @@ def main(argv=None):
         # best-effort — 실패해도 serve()→ensure_connected 가 정상 경로로 띄운다.
         try:
             from . import ptyhostmgr
-            ptyhostmgr.prespawn_host(sock_path)
+            if os.environ.get("PYTMUX_COLD_START_NO_EVICT") != "1":
+                generation = os.environ.setdefault(
+                    "PYTMUX_START_GENERATION", str(ipc.cold_generation(sock_path)))
+                if ipc.cold_reserved(sock_path) or generation != str(ipc.cold_generation(sock_path)):
+                    return
+                if ptyhostmgr.host_enabled():
+                    with open(ipc.state_base(sock_path) + ".server.startlock", "ab+") as lock:
+                        ipc._try_start_lock(lock)
+                        if (not ipc.cold_reserved(sock_path)
+                                and generation == str(ipc.cold_generation(sock_path))):
+                            ptyhostmgr.prespawn_host(sock_path)
         except Exception:
             pass
         try:
@@ -1071,6 +1303,22 @@ def main(argv=None):
         for s in reply.get("sessions", []):
             print(f"{s['windows']} tabs, {s['panes']} panes")
         return
+    if args.command == "restart-cold":
+        expected = os.environ.pop("PYTMUX_COLD_RESTART_TOKEN", None)
+        if args.require_token and not expected:
+            parser.error("cold restart requires the connected server identity")
+        identity = {}
+        if expected is None and _cold_restart_local(sock_path):
+            expected = ipc.read_token(sock_path) or ""
+            if not expected:
+                from . import ptyhostmgr
+
+                identity["expected_orphan_token"] = ptyhostmgr._read_host_token(sock_path)
+        if not args.yes and not _confirm_kill_server("restart-cold"):
+            sys.exit(2)
+        ok, msg = restart_cold(sock_path, expected_token=expected, **identity)
+        print(msg, file=sys.stdout if ok else sys.stderr)
+        sys.exit(0 if ok else 1)
     if args.command == "kill-server":
         # kill-server 는 서버와 **모든** 탭/셸을 내린다. 패널 안에서 돌던 도구·
         # 벤치마크가 무심코 호출해 자기 호스트 세션을 통째로 죽인 사례가 있어
@@ -1134,6 +1382,14 @@ def main(argv=None):
     # 서버 기동(없으면)과 textual 로드를 **겹쳐서** 체감 기동을 줄인다: 서버를 먼저
     # 띄워두고(분리 프로세스), 그 부팅(수백 ms)이 도는 동안 무거운 client(=textual)
     # 를 import 한 뒤 readiness 를 폴링한다. 직렬(기동 완료 후 import)보다 빠르다.
+    generation = ipc.cold_generation(sock_path)
+    try:
+        if ipc.cold_reserved(sock_path):
+            _wait_cold_reservation(sock_path)
+            generation = ipc.cold_generation(sock_path)
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
     need_spawn = not ipc.probe(sock_path)
     if not need_spawn:
         # probe 는 connectability 만 본다. 토큰 파일이 사라졌거나 어긋난 좀비
@@ -1153,7 +1409,11 @@ def main(argv=None):
                   "(좀비 서버로 추정) — 새 서버로 교체합니다. 기존 서버의 탭은 이 "
                   "경로로 다시 붙을 수 없습니다.", file=sys.stderr)
             need_spawn = True
-    pid = spawn_server(sock_path) if need_spawn else None
+    try:
+        pid = spawn_server(sock_path, generation=generation) if need_spawn else None
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
     try:
         from .client import run_client   # 지연 import: 서버 부팅과 병렬로 textual 로드
     except ModuleNotFoundError as e:

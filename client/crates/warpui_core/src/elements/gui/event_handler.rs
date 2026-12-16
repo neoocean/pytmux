@@ -23,12 +23,14 @@ type MouseHandler = Box<
 /// 키 콜백. 안에서는 **그 키가 낸 글자**(`Event::KeyDown::chars`)까지 받는다 —
 /// [`EventHandler::on_keydown`] 은 그것을 버리는 3인자 판으로 감싸 넣는다(기존 호출부 무변경).
 type KeyHandler =
-    Box<dyn FnMut(&mut EventContext, &AppContext, &Keystroke, &str) -> DispatchEventResult>;
+    Box<dyn FnMut(&mut EventContext, &AppContext, &Keystroke, &str, &crate::event::KeyEventDetails) -> DispatchEventResult>;
 /// 입력기(IME)가 **확정한 글자**를 받는 콜백.
 ///
 /// 한글·CJK 는 자판 한 번이 글자 하나가 아니다 — 조합이 끝나야 글자가 나오고, 그 결과는
 /// 키가 아니라 문자열로 온다(`Event::TypedCharacters`). 키 콜백만 있으면 조합 결과가
 /// 통째로 사라진다.
+type KeyboardLifecycleHandler = Box<dyn FnMut(&mut EventContext, &crate::event::KeyboardLifecycle)>;
+
 type TypedHandler =
     Box<dyn FnMut(&mut EventContext, &AppContext, &str) -> DispatchEventResult>;
 /// 입력기가 **조합 중인** 글자를 받는 콜백(`Event::SetMarkedText`/`ClearMarkedText`).
@@ -99,6 +101,7 @@ pub struct EventHandler {
     mouse_dragged: Option<RefCell<MouseHandler>>,
     scroll_wheel: Option<RefCell<ScrollHandler>>,
     keydown: Option<RefCell<KeyHandler>>,
+    keyboard_lifecycle: Option<RefCell<KeyboardLifecycleHandler>>,
     typed_characters: Option<RefCell<TypedHandler>>,
     marked_text: Option<RefCell<MarkedTextHandler>>,
     modifier_state_changed: Option<RefCell<ModifierStateChangedHandler>>,
@@ -132,6 +135,7 @@ impl EventHandler {
             mouse_dragged: None,
             scroll_wheel: None,
             keydown: None,
+            keyboard_lifecycle: None,
             typed_characters: None,
             marked_text: None,
             modifier_state_changed: None,
@@ -150,7 +154,7 @@ impl EventHandler {
     where
         F: 'static + FnMut(&mut EventContext, &AppContext, &Keystroke) -> DispatchEventResult,
     {
-        self.keydown = Some(RefCell::new(Box::new(move |ctx, app, keystroke, _chars| {
+        self.keydown = Some(RefCell::new(Box::new(move |ctx, app, keystroke, _chars, _details| {
             callback(ctx, app, keystroke)
         })));
         self
@@ -162,12 +166,27 @@ impl EventHandler {
     /// 보면 `Ctrl+Alt+@` 이고, 그것이 «배열이 낸 글자 `@`» 인지 «진짜 조합키» 인지는 이벤트가
     /// 싣고 있는 글자(`chars`)를 봐야 갈린다. 이벤트는 처음부터 그 값을 싣고 있었고 콜백만
     /// 버리고 있었다(`on_scroll_wheel` 의 위치와 같은 모양의 구멍).
-    pub fn on_keydown_with_chars<F>(mut self, callback: F) -> Self
+    pub fn on_keydown_with_chars<F>(self, mut callback: F) -> Self
     where
         F: 'static
             + FnMut(&mut EventContext, &AppContext, &Keystroke, &str) -> DispatchEventResult,
     {
+        self.on_keydown_with_details(move |ctx, app, key, text, _| callback(ctx, app, key, text))
+    }
+
+    pub fn on_keydown_with_details<F>(mut self, callback: F) -> Self
+    where
+        F: 'static + FnMut(&mut EventContext, &AppContext, &Keystroke, &str, &crate::event::KeyEventDetails) -> DispatchEventResult,
+    {
         self.keydown = Some(RefCell::new(Box::new(callback)));
+        self
+    }
+
+    pub fn on_keyboard_lifecycle<F>(mut self, callback: F) -> Self
+    where
+        F: 'static + FnMut(&mut EventContext, &crate::event::KeyboardLifecycle),
+    {
+        self.keyboard_lifecycle = Some(RefCell::new(Box::new(callback)));
         self
     }
 
@@ -641,13 +660,19 @@ impl Element for EventHandler {
                 }
             }
             Some(Event::KeyDown {
-                keystroke, chars, ..
+                keystroke, chars, details, ..
             }) => {
                 if let Some(callback) = self.keydown.as_ref() {
-                    return match callback.borrow_mut()(ctx, app, keystroke, chars) {
+                    return match callback.borrow_mut()(ctx, app, keystroke, chars, details) {
                         DispatchEventResult::PropagateToParent => false,
                         DispatchEventResult::StopPropagation => true,
                     };
+                }
+            }
+            Some(Event::KeyboardLifecycle(event)) => {
+                if let Some(callback) = self.keyboard_lifecycle.as_ref() {
+                    callback.borrow_mut()(ctx, event);
+                    return true;
                 }
             }
             Some(Event::TypedCharacters { chars }) => {

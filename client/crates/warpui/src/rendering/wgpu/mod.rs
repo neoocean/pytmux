@@ -1,7 +1,14 @@
 pub mod renderer;
 mod resources;
 mod shader_types;
+pub(crate) mod surface_recovery;
 mod texture_with_bind_group;
+
+pub(crate) fn render_warning(message: std::fmt::Arguments<'_>) {
+    log::warn!("{message}");
+    #[cfg(windows)]
+    crate::windows_diagnostics::log_render_warning(message);
+}
 
 use std::sync::{Arc, LazyLock, Mutex};
 

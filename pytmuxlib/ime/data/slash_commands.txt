@@ -1,0 +1,12 @@
+# Claude Code 슬래시 명령 중 영어 사전에 없는 이름(저장소에서 손으로 고름).
+# 출처: https://code.claude.com/docs/en/commands · 앞 슬래시 없이 한 줄에 하나.
+btw
+hooks
+init
+keybindings
+mcp
+permissions
+plugin
+rewind
+stats
+teleport

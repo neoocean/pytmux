@@ -65,15 +65,15 @@ fn layout(active: i64) -> ServerMessage {
 }
 
 /// 정본 답지와 같은 출발점 — 패널 둘(활성 1) · 서버가 `ime-fix` 를 안다 · 값은 `mode`.
-fn view(mode: &str) -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
-    base::config::redirect_writes(
-        std::env::temp_dir().join(format!("pytmux-gui-test-config-{}", std::process::id())),
-    );
+fn view(mode: &str, keep: std::path::PathBuf) -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
     let (link, tx, sent) = ServerLink::detached("/tmp/test.sock");
     std::mem::forget(tx.clone()); // 채널을 살려 둔다(pytmux-798 — `session_view_tests::harness` 와 같은 까닭)
     let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
+    view.autoswitch = base::ime_autoswitch::Tracker::with_keep_path(
+        base::ime_autoswitch::Mode::Off, true, &[], Some(keep),
+    );
     let caps: ServerMessage =
-        serde_json::from_value(json!({"t": "server_caps", "actions": ["input", "ime-fix"]})).unwrap();
+        serde_json::from_value(json!({"t": "server_caps", "actions": ["input", "ime-fix"], "caps": ["ime-fix-check-left"]})).unwrap();
     let status: ServerMessage = serde_json::from_value(json!({
         "t": "status", "windows": [{"index": 0, "name": "a", "active": true}], "ime_autoswitch": mode,
     }))
@@ -93,9 +93,15 @@ fn drained(view: &mut SessionView, sent: &Sent) -> Value {
     for o in sent.lock().unwrap().drain(..) {
         let item = match o {
             Outgoing::Input(b) => json!({"input": b}),
-            Outgoing::Command(Command::ImeFix { pane, expect, replace, then, fallback, .. }) => json!({
-                "fix": {"pane": pane, "expect": expect, "replace": replace, "then": then, "fallback": fallback}
-            }),
+            Outgoing::Command(Command::ImeFix { pane, expect, replace, then, fallback, check_left, .. }) => {
+                let mut item = json!({
+                    "fix": {"pane": pane, "expect": expect, "replace": replace, "then": then, "fallback": fallback}
+                });
+                if check_left {
+                    item["fix"]["check_left"] = true.into();
+                }
+                item
+            }
             Outgoing::Command(c) => json!({"cmd": c.action()}),
             // 크기·핑·창 포커스·마우스 보고는 키의 길이 아니다(정본 쪽은 앱을 안 띄워 그것들이 없다).
             _ => continue,
@@ -112,7 +118,9 @@ fn drained(view: &mut SessionView, sent: &Sent) -> Value {
 
 /// 시나리오 하나를 GUI 에 누른다 — 단계마다 나간 것.
 fn play(sheet: &Value, scenario: &Value, mode: &str) -> Vec<Value> {
-    let (mut view, tx, sent) = view(mode);
+    let keep = base::atomicfile::temp_path(&std::env::temp_dir().join(format!("pytmux-gui-ime-keep-{}.txt", std::process::id())));
+    std::fs::File::create_new(&keep).unwrap();
+    let (mut view, tx, sent) = view(mode, keep.clone());
     let keys = &sheet["keys"];
     let mut rows = Vec::new();
     for step in scenario["steps"].as_array().unwrap() {
@@ -141,6 +149,7 @@ fn play(sheet: &Value, scenario: &Value, mode: &str) -> Vec<Value> {
         }
         rows.push(drained(&mut view, &sent));
     }
+    std::fs::remove_file(keep).unwrap();
     rows
 }
 

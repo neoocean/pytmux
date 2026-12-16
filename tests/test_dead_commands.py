@@ -46,7 +46,7 @@ RETIRED = (
     "auto-resume", "autoresume", "auto-resume-message",  # pytmux-526 → CLI 의
     "autoresume-message", "claude-resume-verify", "resume-verify",  # 자동 계속
     # pytmux-882(토큰 은퇴 B3) — 전송 에러 자동 재시도 · 세션 종료 토큰 요약 · 토큰 절감 설정 팝업.
-    # 이 이름들은 안내로만 답한다(`cmdmap.RETIRED`) — 명령으로도 화면으로도 안 돈다.
+    # 이 이름은 미등록 명령으로 처리된다.
     "auto-retry", "retry", "auto-token-on-exit", "auto-token", "token-on-exit",
     "claude-settings", "token-saver",
     # pytmux-884(토큰 은퇴 B5) — 토큰 사용량 팝업과 그 탭 이름 · 한도 판 · 모델 고르개.

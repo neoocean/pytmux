@@ -40,6 +40,7 @@ pub fn event_description(event: &Event) -> String {
         Event::DragFileExit => "DragFileExit".to_string(),
         Event::SetMarkedText { .. } => "SetMarkedText".to_string(),
         Event::ClearMarkedText => "ClearMarkedText".to_string(),
+        Event::KeyboardLifecycle(event) => format!("{event:?}"),
         Event::ForwardMouseDown { .. } => "ForwardMouseDown".to_string(),
         Event::BackMouseDown { .. } => "BackMouseDown".to_string(),
     }

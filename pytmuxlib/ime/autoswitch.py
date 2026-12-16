@@ -1,8 +1,8 @@
 """한/영 자동 전환 M0 — 두벌식 판정 순수 함수(pytmux-866).
 
 설계 SSOT 는 트래커 문서(한/영 자동 전환 — 스페이스 시점 교정 시나리오) §2·§4·§5·§11 M0·§12 다.
-이 모듈은 **행동을 하나도 바꾸지 않는다** — 순수 함수 셋(`to_hangul` · `to_qwerty` · `judge`)과
-그 데이터 적재뿐이고, 답지(`client/scripts/gen_ime_autoswitch.py` →
+두벌식 변환과 판정(`to_hangul` · `to_qwerty` · `judge`), 클라의 입력 상태와 예외 학습을 맡는다.
+답지(`client/scripts/gen_ime_autoswitch.py` →
 `client/crates/proto/tests/fixtures/ime_autoswitch.json`)로 Rust `base::ime_autoswitch` 와 묶인다.
 
 # 무게
@@ -25,9 +25,14 @@ textual/rich 를 import 하지 않는다(모듈 최상단은 물론 어디서도
 from __future__ import annotations
 
 import os
+from collections import Counter
+import logging
+from pathlib import Path
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Dict, FrozenSet, Iterable, List, NamedTuple, Optional, Tuple
+
+from . import keep
 
 # ---------------------------------------------------------------------------
 # 한글 유니코드 산술(KS X 1001 이 아니라 유니코드 표준의 사실)
@@ -265,6 +270,7 @@ DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 # 파일 이름(Rust `base::ime_autoswitch` 가 같은 이름을 `include_str!` 한다).
 EN_WORDS_FILE = "en_words.txt"
 COMMANDS_FILE = "commands.txt"
+SLASH_COMMANDS_FILE = "slash_commands.txt"
 CHAT_JAMO_FILE = "chat_jamo.txt"
 EN_BIGRAMS_FILE = "en_bigrams.txt"        # 파생 — `build_bigram_text` 가 짓는다
 KSX1001_FILE = "ksx1001_hangul.txt"       # 파생 — `ksx1001_text` 가 짓는다
@@ -459,19 +465,30 @@ class Lexicon:
     chat_runs: FrozenSet[str]
     bigrams: Bigrams
     common: FrozenSet[str]          # KS X 1001 음절
+    ko_syllables: FrozenSet[str] = frozenset()
+    ko_bigrams: FrozenSet[str] = frozenset()
+    slash_commands: FrozenSet[str] = frozenset()
+    prompt_commands: FrozenSet[str] = frozenset()
 
 
 def load_lexicon(data_dir: str = DATA_DIR) -> Lexicon:
     """데이터 디렉터리를 읽어 판정 사전을 짓는다. 더 큰 목록은 **같은 이름의 파일을 갈아끼우면**
-    된다(형식 = `read_entries` · 바이그램은 `parse_bigrams`) — 코드는 안 바뀐다."""
+    된다(형식 = `read_entries` · 영어 바이그램은 `parse_bigrams`). 1음절과 한글 바이그램은
+    내장 목록을 사용한다."""
     exact, runs = parse_chat(read_entries(_read(CHAT_JAMO_FILE, data_dir)))
+    commands = _read(COMMANDS_FILE, data_dir)
+    prompt_commands = (line for line in commands.splitlines() if line.rstrip().endswith("# shell-prompt"))
     return Lexicon(
         en_words=frozenset(w.lower() for w in read_entries(_read(EN_WORDS_FILE, data_dir))),
-        commands=frozenset(w.lower() for w in read_entries(_read(COMMANDS_FILE, data_dir))),
+        commands=frozenset(w.lower() for w in read_entries(commands)),
+        prompt_commands=frozenset(w.lower() for line in prompt_commands for w in read_entries(line)),
         chat_exact=exact,
         chat_runs=runs,
         bigrams=parse_bigrams(_read(EN_BIGRAMS_FILE, data_dir)),
         common=ksx1001_syllables(),
+        ko_syllables=frozenset(read_entries(_read("ko_syllables.txt", DATA_DIR))),
+        ko_bigrams=frozenset(read_entries(_read("ko_bigrams.txt", DATA_DIR))),
+        slash_commands=frozenset(w.lower() for w in read_entries(_read(SLASH_COMMANDS_FILE, DATA_DIR))),
     )
 
 
@@ -521,6 +538,12 @@ def k_common(h: str, lex: Lexicon) -> bool:
     return all(c in lex.common for c in h)
 
 
+def k_plausible(w: str, lex: Lexicon) -> bool:
+    if len(w) == 1:
+        return w in lex.ko_syllables
+    return all(w[i:i + 2] in lex.ko_bigrams for i in range(len(w) - 1))
+
+
 def is_chat_jamo(w: str, lex: Lexicon) -> bool:
     if w in lex.chat_exact:
         return True
@@ -532,6 +555,17 @@ def is_chat_jamo(w: str, lex: Lexicon) -> bool:
 # ---------------------------------------------------------------------------
 MAX_WORD = 64                 # 길이 상한(자) — 넘으면 유지
 TRAIL_PUNCT = ".,?!"          # 두 자판에서 같은 키 — 떼고 판정한 뒤 다시 붙인다
+
+LEAD_BOUNDARY_PUNCT = ",?!"
+LEAD_PUNCT = LEAD_BOUNDARY_PUNCT + "\"'“‘([{〈《「『"
+END_PUNCT = TRAIL_PUNCT + "\"'”’)]}〉》」』"
+
+
+def word_parts(word: str) -> Tuple[str, str, str]:
+    unprefixed = word.lstrip(LEAD_PUNCT)
+    core = unprefixed.rstrip(END_PUNCT)
+    return word[:len(word) - len(unprefixed)], core, unprefixed[len(core):]
+
 
 KEEP, SUGGEST, FIX = "keep", "suggest", "fix"
 
@@ -550,13 +584,17 @@ WHY_E_IMPLAUSIBLE = "e-implausible"  # 영어로 볼 수 없고 한글로는 멀
 WHY_E_PLAUSIBLE = "e-plausible"     # 영어로도 그럴듯하다 → 제안만
 WHY_CHAT = "chat-jamo"              # ㅋㅋ ㅇㅇ ㅠㅠ …
 WHY_K_VALID = "k-valid"             # 멀쩡한 한글
+WHY_K_AMBIGUOUS = "k-ambiguous"     # 한글 근거가 약하고 확실한 영어와 겹친다 → 제안만
 WHY_STRAY = "stray-jamo"            # 낱자가 섞였고 영어로 그럴듯하다 → 교정
 WHY_E_UNCERTAIN = "e-uncertain"     # 그 밖 → 제안만
+
+WHY_SLASH_COMMAND = "slash-command"
+WHY_SHELL_COMMAND = "shell-command"
 
 WHY_TOKENS = (
     WHY_EMPTY, WHY_TOO_LONG, WHY_NOT_WORD, WHY_MIXED, WHY_UPPER, WHY_USER, WHY_E_CERTAIN,
     WHY_K_INVALID, WHY_ONE_SYL, WHY_K_RARE, WHY_E_IMPLAUSIBLE, WHY_E_PLAUSIBLE, WHY_CHAT,
-    WHY_K_VALID, WHY_STRAY, WHY_E_UNCERTAIN,
+    WHY_K_VALID, WHY_K_AMBIGUOUS, WHY_STRAY, WHY_E_UNCERTAIN, WHY_SLASH_COMMAND, WHY_SHELL_COMMAND,
 )
 
 
@@ -572,7 +610,7 @@ def _keep(word: str, why: str) -> Verdict:
 
 
 def judge(word: str, user_keep: Iterable[str] = (), *, lex: Optional[Lexicon] = None,
-          layout: Layout = DUBEOLSIK) -> Verdict:
+          layout: Layout = DUBEOLSIK, at_prompt: bool = False) -> Verdict:
     """낱말 하나(마지막 경계 이후의 확정 글자열)를 판정한다 — 순수 함수(I1).
 
     규칙은 위에서 아래로 첫 줄이 이긴다. 「유지」 줄이 전부 앞에 있는 것이 설계다
@@ -582,21 +620,36 @@ def judge(word: str, user_keep: Iterable[str] = (), *, lex: Optional[Lexicon] = 
         return _keep(word, WHY_EMPTY)
     if len(word) > MAX_WORD:
         return _keep(word, WHY_TOO_LONG)
-    core = word.rstrip(TRAIL_PUNCT)
-    tail = word[len(core):]
+    if word.startswith("/"):
+        core = word[1:].rstrip(END_PUNCT)
+        if core and all(is_syllable(c) or is_jamo(c) for c in core):
+            if any(entry in (core, "/" + core) for entry in user_keep):
+                return _keep(word, WHY_USER)
+            e = restore_qwerty(core, layout)
+            if e_certain(e, lex) or e.lower() in lex.slash_commands:
+                return Verdict(FIX, "/" + e + word[1 + len(core):], "en", WHY_SLASH_COMMAND)
+        return _keep(word, WHY_NOT_WORD)
+    head, core, tail = word_parts(word)
+    if at_prompt and len(word) == 1 and is_syllable(word):
+        if word in user_keep:
+            return _keep(word, WHY_USER)
+        # 전체 명령 목록을 쓰면 «그»(rm)·«해»(go)·«여»(du) 같은 흔한 말까지 바뀐다.
+        e = restore_qwerty(word, layout)
+        if e.lower() in lex.prompt_commands:
+            return Verdict(FIX, e, "en", WHY_SHELL_COMMAND)
     if not core:
         return _keep(word, WHY_NOT_WORD)
     ascii_letters = all(c.isascii() and c.isalpha() for c in core)
     hangul = all(is_syllable(c) or is_jamo(c) for c in core)
     if ascii_letters:
-        return _judge_ascii(word, core, tail, user_keep, lex, layout)
+        return _judge_ascii(word, head, core, tail, user_keep, lex, layout)
     if hangul:
-        return _judge_hangul(word, core, tail, user_keep, lex, layout)
+        return _judge_hangul(word, head, core, tail, user_keep, lex, layout)
     letters = all((c.isascii() and c.isalpha()) or is_syllable(c) or is_jamo(c) for c in core)
     return _keep(word, WHY_MIXED if letters else WHY_NOT_WORD)
 
 
-def _judge_ascii(word, w, tail, user_keep, lex, layout) -> Verdict:
+def _judge_ascii(word, head, w, tail, user_keep, lex, layout) -> Verdict:
     """(가) 영문 모드로 친 한국어인가."""
     shift = layout.shift_keys
     if any(c.isupper() and c not in shift for c in w):
@@ -608,36 +661,42 @@ def _judge_ascii(word, w, tail, user_keep, lex, layout) -> Verdict:
     h = to_hangul(w, layout)
     if not k_valid(h):
         return _keep(word, WHY_K_INVALID)
-    if len(h) < 2:
+    if len(h) == 1 and not k_plausible(h, lex):
         return _keep(word, WHY_ONE_SYL)
     if not k_common(h, lex):
         return _keep(word, WHY_K_RARE)
     if not e_plausible(w, lex):
-        return Verdict(FIX, h + tail, "ko", WHY_E_IMPLAUSIBLE)
-    return Verdict(SUGGEST, h + tail, "ko", WHY_E_PLAUSIBLE)
+        return Verdict(FIX, head + h + tail, "ko", WHY_E_IMPLAUSIBLE)
+    return Verdict(SUGGEST, head + h + tail, "ko", WHY_E_PLAUSIBLE)
 
 
-def _judge_hangul(word, w, tail, user_keep, lex, layout) -> Verdict:
+def _judge_hangul(word, head, w, tail, user_keep, lex, layout) -> Verdict:
     """(나) 한글 모드로 친 영어인가."""
     if is_chat_jamo(w, lex):
         return _keep(word, WHY_CHAT)
     if w in set(user_keep):
         return _keep(word, WHY_USER)
-    if k_valid(w) and k_common(w, lex):
-        return _keep(word, WHY_K_VALID)
     e = restore_qwerty(w, layout)       # w 는 한글뿐이라 to_qwerty 와 같다(None 이 없다)
-    if e_certain(e, lex):
-        return Verdict(FIX, e + tail, "en", WHY_E_CERTAIN)
+    common = k_valid(w) and k_common(w, lex)
+    # Windows 별칭을 추가해도 문장 속 한 음절은 프롬프트 규칙 없이 그 별칭으로 판정하지 않는다.
+    lower = e.lower()
+    certain = lower in lex.en_words or (lower in lex.commands and (len(w) != 1 or lower not in lex.prompt_commands))
+    if common and certain and not k_plausible(w, lex):
+        return Verdict(SUGGEST, head + e + tail, "en", WHY_K_AMBIGUOUS)
+    if common:
+        return _keep(word, WHY_K_VALID)
+    if certain:
+        return Verdict(FIX, head + e + tail, "en", WHY_E_CERTAIN)
     if not k_valid(w) and len(e) >= 4 and e_plausible(e, lex):
-        return Verdict(FIX, e + tail, "en", WHY_STRAY)
-    return Verdict(SUGGEST, e + tail, "en", WHY_E_UNCERTAIN)
+        return Verdict(FIX, head + e + tail, "en", WHY_STRAY)
+    return Verdict(SUGGEST, head + e + tail, "en", WHY_E_UNCERTAIN)
 
 
 # ---------------------------------------------------------------------------
 # M1 — 낱말 버퍼 · 되돌리기 창의 **순수 상태 기계**(pytmux-868 정본 · pytmux-869 GUI)
 # ---------------------------------------------------------------------------
 # 시나리오 §8.1(조합과 스페이스) · §8.3(낱말 버퍼의 수명) · §10.1(되돌리기) · §10.3(두 클라의 동일성).
-# 입력 사건을 받아 「보낼 것」의 목록을 돌려준다 — 소켓도 화면도 시계도 모른다. 두 클라(정본
+# 입력 사건을 받아 「보낼 것」의 목록을 돌려준다. 예외 사전 경로를 받은 경우에만 파일을 읽고 쓴다. 두 클라(정본
 # `ime/autoswitch_client.py` · GUI `session_view.rs`)는 키를 사건으로 옮기고 나온 것을 보내기만 한다.
 # Rust `base::ime_autoswitch::Tracker` 가 같은 사건 열에 같은 출력 열을 내는지는 답지
 # (`client/scripts/gen_ime_autoswitch.py` 의 `tracker` 칸)가 잰다.
@@ -673,6 +732,8 @@ def resolve_mode(setting: str, is_claude: bool) -> str:
     return setting if setting in MODES else MODE_OFF
 #: 서버 명령 이름(`ime/fix.py` 의 `ACTION` — 이 모듈은 서버 모듈을 안 읽는다).
 ACTION_FIX = "ime-fix"
+CAP_CHECK_LEFT = "ime-fix-check-left"
+CAP_CHECK_PROMPT = "ime-fix-check-prompt"
 #: 교정 뒤에 붙는 사용자의 키의 기본 — 스페이스 하나(I3). 실제 `then` 은 교정을 건 경계 글자다.
 FIX_THEN = " "
 #: 낱말 경계 = 교정을 거는 사용자의 키 하나(pytmux-960 · 863 Q3 결정): 스페이스 + 문장부호 `. , ? !`.
@@ -738,20 +799,26 @@ class Tracker:
     바뀌면 클라가 `reset` 한다(「의심스러우면 비운다」)."""
 
     def __init__(self, mode: str = MODE_OFF, undo: bool = True, user_keep: Iterable[str] = (),
-                 *, lex: Optional[Lexicon] = None):
+                 *, lex: Optional[Lexicon] = None, keep_path: Optional[Path] = None):
         self.mode = mode if mode in MODES else MODE_OFF
         self.undo = bool(undo)
-        self.user_keep = tuple(user_keep)
+        self.user_keep = {w.lower() for w in user_keep}
+        self.keep_path = keep_path
+        self._keep_stamp: Optional[Tuple[int, int]] = None
+        self._file_keep: set[str] = set()
+        self._undone_once: set[str] = set()
+        self.why_counts: Counter[str] = Counter()
         self._lex = lex
         self.buf = ""
-        #: 버퍼가 화면의 낱말과 같다고 장담할 수 없다(64자 넘침 · 빈 버퍼에서 지움) — 다음
-        #: 스페이스까지 판정하지 않는다.
-        self.blind = False
-        #: 되돌리기 창 `(id, 원문, 교정 글, 경계 글자)` — 다음 입력 하나 동안만 산다.
-        self.window: Optional[Tuple[int, str, str, str]] = None
+        self.overflow = False
+        # 빈 버퍼에서 지웠으면 화면에서 다음 낱말의 앞 경계를 확인해야 한다.
+        self.check_left = False
+        self.first_word = True
+        #: 되돌리기 창 `(id, 원문, 교정 글, 경계 글자, 학습 가능 여부)` — 닫는 문장부호와 그 뒤 첫 공백까지 이어진다.
+        self.window: Optional[Tuple[int, str, str, str, bool]] = None
         self.next_id = 1
-        #: 회신을 기다리는 교정 `id → (what, to_mode)` — `reset` 과 무관하다(회신은 늦게 온다).
-        self.pending: Dict[int, Tuple[str, Optional[str]]] = {}
+        #: 회신을 기다리는 교정 `id → (what, to_mode, learning)` — `reset` 과 무관하다(회신은 늦게 온다).
+        self.pending: Dict[int, Tuple[str, Optional[str], Optional[Tuple[int, str]]]] = {}
 
     # ---- 설정 ----------------------------------------------------------
     def configure(self, mode: Optional[str] = None, undo: Optional[bool] = None) -> None:
@@ -769,27 +836,41 @@ class Tracker:
         """버퍼 · 넘침 · 되돌리기 창을 비운다(그 밖의 키 · 마우스 · 포커스 · 패널 전환 · 붙여넣기 ·
         모드 전환 · 재접속 — §8.3)."""
         self.buf = ""
-        self.blind = False
+        self.overflow = False
+        self.check_left = False
+        self.first_word = True
         self.window = None
 
     # ---- 사건 ----------------------------------------------------------
-    def text(self, s: str, preedit: bool = False, can_fix: bool = True) -> List[dict]:
+    def text(self, s: str, preedit: bool = False, can_fix: bool = True,
+             *, can_check_left: bool = False, can_check_prompt: bool = False) -> List[dict]:
         """확정 글자열(키 한 개의 글자 또는 IME 확정 덩어리). `preedit` = 조합이 아직 남았다(§8.1 ④ —
         그 덩어리의 스페이스는 교정하지 않는다). `can_fix` = 지금 `ime-fix` 를 보낼 수 있다(서버가
-        안다 · 대상이 평범한 패널이다) — 거짓이면 교정 판정은 제안으로 내려간다."""
+        안다 · 대상이 평범한 패널이다). `can_check_left` = 서버가 낱말 앞 경계도 확인할 수 있다."""
         if self.mode == MODE_OFF:
             return [_send(s)] if s else []
         out: List[dict] = []
         for c in s:
-            if is_boundary(c):
-                self._boundary(c, out, preedit, can_fix)
+            if self.window is not None and not preedit:
+                fid, orig, fixed, suffix, learnable = self.window
+                if (not suffix.endswith(" ") and len(suffix) < MAX_WORD
+                        and (c in END_PUNCT or c == " ")):
+                    self.window = (fid, orig, fixed, suffix + c, learnable)
+                    _push_send(out, c)
+                    continue
+            # Keep a leading dot in the buffer as part of a filename or path.
+            leading = (c in TRAIL_PUNCT and not self.overflow
+                       and (c == "." or self.window is None)
+                       and all(p == "." or p in LEAD_PUNCT for p in self.buf))
+            if is_boundary(c) and not leading:
+                self._boundary(c, out, preedit, can_fix, can_check_left, can_check_prompt)
             elif is_control(c):
                 self.reset()
                 _push_send(out, c)
             else:
                 self.window = None
-                if self.blind or len(self.buf) >= MAX_WORD:
-                    self.blind = True
+                if self.overflow or len(self.buf) >= MAX_WORD:
+                    self.overflow = True
                 else:
                     self.buf += c
                 _push_send(out, c)
@@ -801,14 +882,15 @@ class Tracker:
             return [_send(bs)]
         win, self.window = self.window, None
         if win is not None and self.undo and can_fix and self.mode == MODE_ON:
-            _, orig, fixed, then = win
-            self.buf, self.blind = "", False
-            return [self._fix(fixed + then, orig, bs, True, None, "undo", then)]
+            fid, orig, fixed, then, learnable = win
+            self.reset()
+            learning = (fid, word_parts(orig)[1].lower()) if learnable else None
+            return [self._fix(fixed + then, orig, bs, True, None, "undo", then, learning)]
         if self.buf:
             self.buf = self.buf[:-1]
         else:
             # 빈 버퍼에서 지우면 화면의 앞 낱말로 들어간다 — 버퍼가 그 낱말을 모른다.
-            self.blind = True
+            self.check_left = True
         return [_send(bs)]
 
     def other(self) -> List[dict]:
@@ -824,33 +906,82 @@ class Tracker:
         if not ok:
             if self.window is not None and self.window[0] == fid:
                 self.window = None
+            for pending_id, (what, to_mode, learning) in self.pending.items():
+                if learning is not None and learning[0] == fid:
+                    self.pending[pending_id] = (what, to_mode, None)
             return []
-        what, to_mode = meta
+        what, to_mode, learning = meta
+        if learning is not None:
+            self._learn(learning[1])
         return [{"do": "note", "what": what, "to_mode": to_mode}]
 
+    def _learn(self, word: str) -> None:
+        if word in self.user_keep or word in self._file_keep:
+            return
+        if word not in self._undone_once:
+            self._undone_once.add(word)
+            return
+        if self.keep_path is None:
+            self.user_keep.add(word)
+        else:
+            try:
+                self._file_keep = keep.add(self.keep_path, word)
+                self._keep_stamp = None
+            except (OSError, UnicodeError) as exc:
+                logging.getLogger(__name__).error("IME dictionary save failed: %s", exc)
+                return  # 다음 성공한 되돌림에서 다시 저장한다.
+        self._undone_once.discard(word)
+
     # ---- 안 --------------------------------------------------------------
-    def _boundary(self, b: str, out: List[dict], preedit: bool, can_fix: bool) -> None:
+    def _boundary(self, b: str, out: List[dict], preedit: bool, can_fix: bool,
+                  can_check_left: bool, can_check_prompt: bool) -> None:
         """경계 글자 `b`(스페이스 · `. , ? !`) — 앞 낱말을 판정한다. `b` 는 어느 갈래에서든 한 번 간다(I3)."""
-        word, blind = self.buf, self.blind
+        word, overflow, check_left = self.buf, self.overflow, self.check_left
+        first_word = self.first_word
         self.reset()
-        if preedit or blind or not word:
+        self.first_word = first_word and not (word or overflow) and b == " "
+        if preedit or overflow or not word:
             _push_send(out, b)
             return
-        v = judge(word, self.user_keep, lex=self._lex or lexicon())
-        if v.kind == FIX and self.mode == MODE_ON and can_fix:
+        self._reload_keep()
+        at_prompt = first_word and b == " " and can_check_prompt and can_fix and self.mode == MODE_ON
+        v = judge(word, self.user_keep | self._file_keep, lex=self._lex or lexicon(), at_prompt=at_prompt)
+        check_prompt = v.why == WHY_SHELL_COMMAND
+        self.why_counts[v.why] += 1
+        if v.kind == FIX and self.mode == MODE_ON and can_fix and (not check_left or can_check_left or check_prompt):
             fix = self._fix(word, v.text, None, False, v.to_mode, "fix", b)
+            if check_prompt:
+                fix["check_prompt"] = True
+            elif check_left:
+                fix["check_left"] = True
             out.append(fix)
             if self.undo:
-                self.window = (fix["id"], word, v.text, b)
+                self.window = (fix["id"], word, v.text, b, v.why != WHY_E_CERTAIN)
             return
         _push_send(out, b)
-        if v.kind != KEEP:
+        if v.kind != KEEP and not check_left:
             out.append({"do": "note", "what": "suggest", "to_mode": v.to_mode})
 
-    def _fix(self, expect, replace, fallback, undo, to_mode, what, then=FIX_THEN) -> dict:
+    def _reload_keep(self) -> None:
+        if self.keep_path is None:
+            return
+        try:
+            st = self.keep_path.stat()
+            stamp = (st.st_mtime_ns, st.st_size)
+            if stamp != self._keep_stamp:
+                self._file_keep = keep.load(self.keep_path)
+                self._keep_stamp = stamp
+        except FileNotFoundError:
+            self._file_keep.clear()
+            self._keep_stamp = None
+        except (OSError, UnicodeError):
+            pass  # Keep the previous entries and retry at the next word boundary.
+
+    def _fix(self, expect, replace, fallback, undo, to_mode, what, then=FIX_THEN,
+             learning=None) -> dict:
         fid = self.next_id
         self.next_id += 1
-        self.pending[fid] = (what, to_mode)
+        self.pending[fid] = (what, to_mode, learning)
         while len(self.pending) > PENDING_MAX:
             self.pending.pop(next(iter(self.pending)))
         return {"do": "fix", "id": fid, "expect": expect, "replace": replace, "then": then,

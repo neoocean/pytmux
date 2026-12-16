@@ -160,11 +160,11 @@ pub enum Effect {
 }
 
 /// 진행 중인 시도가 무엇을 위한 것인가.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
     Restart,
     Drop,
-    Force,
+    Force(Option<Ending>),
 }
 
 /// 접속 수명 상태.
@@ -202,6 +202,17 @@ impl Lifecycle {
     /// 다시 붙는 중인가.
     pub fn attempting(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// 연결이 끊긴 채로 재접속을 그만둔다. 옛 소켓의 EOF 는 끝난 상태에서 흘려보낸다.
+    pub fn cancel_reconnect(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            self.ended = Some(match pending {
+                Pending::Force(Some(reason)) => reason,
+                _ => Ending::Lost,
+            });
+            self.relaunch = false;
+        }
     }
 
     /// 정본 `_drop_reconnect_ok` — **물을 때마다** 지금을 세고 창 안 개수를 본다.
@@ -261,26 +272,25 @@ impl Lifecycle {
                     vec![Effect::ResetNet, Effect::Notice(reconnected_resync().to_owned())]
                 }
                 Some(Pending::Drop) => self.end(Ending::Lost),
-                Some(Pending::Force) if ok => {
+                Some(Pending::Force(_)) if ok => {
                     vec![Effect::ResetNet, Effect::Notice(reconnected_resync().to_owned())]
                 }
                 // 정본: 문구만 띄우고 앱은 남는다(연결 없는 채로) — 수동으로 다시 할 수 있다.
-                Some(Pending::Force) => vec![Effect::Error(reconnect_failed_net().to_owned())],
+                Some(Pending::Force(_)) => vec![Effect::Error(reconnect_failed_net().to_owned())],
             },
             Input::Manual => {
                 if self.pending.is_some() {
                     return Vec::new();
                 }
-                self.ended = None;
                 self.restarting = false;
-                self.pending = Some(Pending::Force);
+                self.pending = Some(Pending::Force(self.ended.take()));
                 vec![Effect::Notice(reconnecting(false).to_owned()), Effect::Attempt(Budget::Force)]
             }
             Input::Degraded => {
                 if !self.auto || self.local || self.pending.is_some() {
                     return Vec::new();
                 }
-                self.pending = Some(Pending::Force);
+                self.pending = Some(Pending::Force(None));
                 vec![Effect::Notice(reconnecting(true).to_owned()), Effect::Attempt(Budget::Force)]
             }
         }

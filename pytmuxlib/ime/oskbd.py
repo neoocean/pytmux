@@ -367,6 +367,43 @@ _TIS_NOTIFY = b"com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"
 _kCFNotificationDeliverImmediately = 4    # CFNotificationSuspensionBehavior
 
 
+# Explicit English layouts. Badge fallback classifies every non-Korean source as EN.
+_ENGLISH_SOURCES = frozenset((
+    "com.apple.keylayout.ABC", "com.apple.keylayout.US", "windows.ime.latin",
+    "org.youknowone.inputmethod.Gureum.qwerty", "fcitx5:keyboard-us", "ibus:xkb:us::eng",
+))
+
+
+def source_mode(sid):
+    if is_korean(sid):
+        return "ko"
+    return "en" if sid in _ENGLISH_SOURCES else None
+
+
+def select_source(mode, current, remembered, candidates):
+    """Return (already|select|unavailable, source ID or None)."""
+    if mode not in ("ko", "en"):
+        return "unavailable", None
+    if source_mode(current) == mode:
+        return "already", current
+    if remembered in candidates and source_mode(remembered) == mode:
+        return "select", remembered
+    for sid in candidates:
+        if source_mode(sid) == mode:
+            return "select", sid
+    return "unavailable", None
+
+
+def composition_active():
+    """Terminal-host preedit is unavailable through the Textual input stream."""
+    return None
+
+
+def select_mode(mode):
+    """Absolute mode selection boundary. A platform needs verified foreground and preedit access."""
+    return "unavailable"
+
+
 def _watch_darwin():
     """감시 헬퍼 본체(`python oskbd.py --watch` 로 실행). 진짜 CFRunLoop 을 돌며
     입력소스 변경 distributed notification 을 구독해, 바뀔 때마다(+기동 시 1회) 현재

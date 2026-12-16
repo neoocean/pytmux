@@ -260,6 +260,8 @@ pub enum Command {
         wait_ms: u32,
         fallback: Option<String>,
         id: u64,
+        check_left: bool,
+        check_prompt: bool,
     },
     /// **이 클라만 아는 사실**을 서버에 알린다(설계 Tier D · §4.4 · P7).
     ///
@@ -772,13 +774,19 @@ impl Command {
             Command::PluginOverlayAction { name, pane, act } => {
                 json!({ "name": name, "pane": pane, "do": act })
             }
-            Command::ImeFix { pane, expect, replace, then, wait_ms, fallback, id } => {
+            Command::ImeFix { pane, expect, replace, then, wait_ms, fallback, id, check_left, check_prompt } => {
                 let mut v = json!({
                     "pane": pane, "expect": expect, "replace": replace, "then": then,
                     "wait_ms": wait_ms, "id": id,
                 });
                 if let Some(fb) = fallback {
                     v["fallback"] = json!(fb);
+                }
+                if *check_left {
+                    v["check_left"] = json!(true);
+                }
+                if *check_prompt {
+                    v["check_prompt"] = json!(true);
                 }
                 v
             }
@@ -1087,6 +1095,8 @@ impl Command {
                 wait_ms: 150,
                 fallback: Some(char::from(0x7f_u8).to_string()),
                 id: 2,
+                check_left: false,
+                check_prompt: false,
             },
         ]
     }
@@ -1110,6 +1120,7 @@ pub enum Outgoing {
     /// [`Outgoing::Input`] 과 갈리는 이유: 평소 입력은 서버가 **활성 패널**로 흘리는데,
     /// 팝업 패널은 트리 밖이라 활성이 될 수 없다. id 를 실어야 그 PTY 에 닿는다.
     InputToPane { pane: i64, data: Vec<u8> },
+    KeyRelease { pane: i64, kbd: u8, data: Vec<u8> },
     /// 패널 **안 프로그램**에게 넘길 마우스 리포트([`Input::mouse`]).
     ///
     /// 키 입력과 종류가 같은 프레임이지만 변형을 나눈 이유는, 이 둘이 서버에서 **다른
@@ -1156,6 +1167,12 @@ impl Outgoing {
             Outgoing::InputToPane { pane, data } => {
                 serde_json::to_value(Input::to_pane(*pane, data))
                     .expect("Input 은 항상 직렬화된다")
+            }
+            Outgoing::KeyRelease { pane, kbd, data } => {
+                let mut frame = serde_json::to_value(Input::to_pane(*pane, data))
+                    .expect("Input serializes");
+                frame["kbd_release"] = (*kbd).into();
+                frame
             }
             Outgoing::Mouse { pane, data } => serde_json::to_value(Input::mouse(*pane, data))
                 .expect("Input 은 항상 직렬화된다"),
@@ -2396,6 +2413,8 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
         // 전체 재시작은 **드라이런을 먼저** 지나야 한다(`base::restart`). 여기서 바로
         // `restart_server` 를 돌려주면 점검을 건너뛰게 되고, 그건 되돌릴 수 없다.
         Action::RestartAll => None,
+        // 완전 재시작은 위험 확인 뒤 GUI 헬퍼에서 정본 런처를 부른다.
+        Action::RestartCold => None,
         // 창을 전체 화면으로 넣는 것은 **이 클라의 창** 일이다 — 서버는 창이 없다
         // (§10-21ⓘ3 · 허용되는 갈림 ⓒ OS 창 통합).
         Action::ToggleFullscreen => None,

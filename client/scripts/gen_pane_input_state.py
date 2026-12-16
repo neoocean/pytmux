@@ -239,12 +239,13 @@ def _app(client, tmp, state):
 
 def _engine(state):
     """선택이 없는 상태에서 서버 엔진이 Shift+← 를 받나 — `promptsel.server_view` 와 같은 재료로."""
-    from pytmuxlib.claude import promptsel as ps
+    from pytmuxlib.claude import promptsel as ps, promptvim
     from pytmuxlib.claude.claude import claude_input_map
     if STATES[state][2]:
         return None                              # 선택이 선 상태는 엔진 상태가 앵커를 든다 — 안 잰다
     lines, cursor = SCREENS[STATES[state][1]]
-    blocked = "vim" if any(ps._VIM_RE.match(ln) for ln in lines[-ps._VIM_TAIL:]) else None
+    # vim 화면은 이 엔진이 거절하고, 서버가 `promptvim.select`(Claude 의 v 선택)로 넘긴다(pytmux-860).
+    blocked = None if promptvim.screen_mode(lines, cursor[1]) == promptvim.UNKNOWN else "vim"
     view = ps.View(claude_input_map(lines, (), cursor), blocked, cursor)
     _st, acts = ps.step(ps.Sel(), ("motion", "left", view, 0.0))
     kinds = [a[0] for a in acts]

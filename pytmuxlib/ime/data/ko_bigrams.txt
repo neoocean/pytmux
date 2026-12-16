@@ -1,0 +1,9 @@
+# Attested adjacent syllables in common Korean words (pytmux-871).
+# A missing pair is weak evidence. It can only trigger a suggestion.
+안녕 녕하 하세 세요 감사 사합 합니 니다 미안 죄송 반갑 갑습 습니
+오늘 내일 어제 지금 다음 이전 처음 계속 완료 확인 수정 작업 작성
+시간 시작 종료 다시 다녀 녀오 오세 어서 서오 환영 사랑 사람 우리 리가 너희 희가
+한국 국어 한글 영어 서울 울시 세계 친구 학교 교실 회사 회의 의사 사무 무실
+안전 전부 부분 가끔 항상 자주 말해 해주 주세 보고 고서 자료 료를 읽고 쓰기 읽기
+새로 로운 좋은 은데 되는 되면 다면 정말 진짜 그리 리고 그래 래도 그러 러면
+재가 애차 야차 해주 새우 여기 저기 거기 어디 기서 세상 상자

@@ -19,6 +19,7 @@ pub static EN: &[(&str, &str)] = &[
     ("서버", "Server"),
     ("시계", "Clock"),
     ("달력", "Calendar"),
+    ("전체 화면", "Full screen"),
     // ── keys.rs — InputMode::badge ──
     // 정본 `i18n.py` 의 `ui.cmd_mode_badge` 와 같은 짝이다(꼬리 공백만 다르다).
     ("CMD(←↑↓→ 이동, : 명령)", "CMD(←↑↓→ move, : cmd)"),
@@ -148,6 +149,11 @@ pub static EN: &[(&str, &str)] = &[
     ("프롬프트 클리어", "Prompt clear"),
     ("재접속", "Reconnect"),
     ("전체 재시작", "Restart all"),
+    ("완전 재시작", "Cold restart"),
+    (
+        "서버와 pty-host를 완전히 종료하고 다시 시작합니다. 모든 라이브 셸과 작업이 사라집니다. 계속할까요?",
+        "Shut down the server and PTY host completely, then start again. All live shells and jobs will be lost. Continue?",
+    ),
     ("종료", "Quit"),
     // ── keymap.rs — EnumOpt/TabMove/ServerOpt ──
     ("VT 파서", "VT parser"),
@@ -474,8 +480,8 @@ pub static EN: &[(&str, &str)] = &[
     ("(Enter 확정 · Esc 취소)", "(Enter confirm · Esc cancel)"),
     ("(y / Enter 예 · n / Esc 아니오)", "(y / Enter yes · n / Esc no)"),
     (
-        "(타이핑 검색 · ←→/클릭 탭 · ↑↓ 명령 · Home/End 처음·끝 · Enter 선택 · Esc 닫기)",
-        "(Type to search · ←→/click tabs · ↑↓ commands · Home/End first·last · Enter select · Esc close)",
+        "(타이핑 검색 · ←→/클릭 탭 · ↑↓ 명령 · Home/End 처음·끝 · Tab 채우기 · Enter 선택 · Esc 닫기)",
+        "(Type to search · ←→/click tabs · ↑↓ commands · Home/End first·last · Tab complete · Enter select · Esc close)",
     ),
     (
         "(↑↓ 이동 · ←→ 값 변경 · Tab/클릭 카테고리 · Enter 입력/열기 · Esc 닫기)",
@@ -660,6 +666,7 @@ pub static EN: &[(&str, &str)] = &[
     ("cat\u{0004}설정/기타", "Settings/Misc"),
     ("cat\u{0004}레이아웃", "Layout"),
     ("cat\u{0004}모니터", "Monitor"),
+    ("cat\u{0004}탐색", "Navigation"),
     // ── keymap.rs — 메뉴 그룹(파이썬 `menu.group.<g>`) ──
     // 평문 「레이아웃」은 화면 제목이라 복수(Layouts)다 — 그룹 이름은 정본대로 단수.
     ("menugroup\u{0004}패널", "Pane"),

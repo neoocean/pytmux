@@ -109,6 +109,110 @@
    "korean": false
   }
  ],
+ "selection": [
+  {
+   "action": "already",
+   "candidates": [],
+   "current": "com.apple.inputmethod.Korean.2SetKorean",
+   "id": "com.apple.inputmethod.Korean.2SetKorean",
+   "mode": "ko",
+   "remembered": null
+  },
+  {
+   "action": "select",
+   "candidates": [
+    "com.apple.keylayout.ABC",
+    "com.apple.keylayout.US"
+   ],
+   "current": "com.apple.inputmethod.Korean.2SetKorean",
+   "id": "com.apple.keylayout.US",
+   "mode": "en",
+   "remembered": "com.apple.keylayout.US"
+  },
+  {
+   "action": "select",
+   "candidates": [
+    "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+    "com.apple.keylayout.ABC"
+   ],
+   "current": "com.apple.inputmethod.Korean.2SetKorean",
+   "id": "com.apple.keylayout.ABC",
+   "mode": "en",
+   "remembered": "com.apple.keylayout.US"
+  },
+  {
+   "action": "unavailable",
+   "candidates": [
+    "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+   ],
+   "current": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+   "id": null,
+   "mode": "en",
+   "remembered": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+  },
+  {
+   "action": "select",
+   "candidates": [
+    "com.apple.inputmethod.Korean.2SetKorean",
+    "com.apple.keylayout.ABC"
+   ],
+   "current": "com.apple.inputmethod.Korean.2SetKorean",
+   "id": "com.apple.keylayout.ABC",
+   "mode": "en",
+   "remembered": "com.apple.inputmethod.Korean.2SetKorean"
+  },
+  {
+   "action": "select",
+   "candidates": [
+    "com.apple.keylayout.ABC",
+    "com.apple.inputmethod.Korean.2SetKorean"
+   ],
+   "current": "com.apple.keylayout.ABC",
+   "id": "com.apple.inputmethod.Korean.2SetKorean",
+   "mode": "ko",
+   "remembered": null
+  },
+  {
+   "action": "select",
+   "candidates": [
+    "org.youknowone.inputmethod.Gureum.han2",
+    "com.apple.inputmethod.Korean.2SetKorean"
+   ],
+   "current": "com.apple.keylayout.ABC",
+   "id": "com.apple.inputmethod.Korean.2SetKorean",
+   "mode": "ko",
+   "remembered": "com.apple.inputmethod.Korean.2SetKorean"
+  },
+  {
+   "action": "select",
+   "candidates": [
+    "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+    "windows.ime.latin"
+   ],
+   "current": null,
+   "id": "windows.ime.latin",
+   "mode": "en",
+   "remembered": null
+  },
+  {
+   "action": "unavailable",
+   "candidates": [],
+   "current": "com.apple.keylayout.ABC",
+   "id": null,
+   "mode": "ko",
+   "remembered": null
+  },
+  {
+   "action": "unavailable",
+   "candidates": [
+    "com.apple.inputmethod.Korean.2SetKorean"
+   ],
+   "current": "com.apple.inputmethod.Korean.2SetKorean",
+   "id": null,
+   "mode": "invalid",
+   "remembered": "com.apple.inputmethod.Korean.2SetKorean"
+  }
+ ],
  "win32": [
   {
    "conversion": 0,

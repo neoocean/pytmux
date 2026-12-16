@@ -176,7 +176,7 @@ async def test_start_server_does_not_replace_a_live_server_whose_token_was_clean
         _clean_like_tmp_cleaner(sock)
         spawned = []
         out = io.StringIO()
-        with harness.patched(launcher, spawn_server=lambda sp: spawned.append(sp)):
+        with harness.patched(launcher, spawn_server=lambda sp, **_: spawned.append(sp)):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 rc = await asyncio.to_thread(launcher.run_start_server, sock)
         assert rc == 0, out.getvalue()

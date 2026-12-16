@@ -320,3 +320,106 @@ mod linux {
 pub fn badge() -> Option<&'static str> {
     hangul_mode().map(|on| if on { "한" } else { "EN" })
 }
+
+// DIVERGE(ime-autoswitch-mode): the GUI observes its own preedit. Terminal
+// clients need the host's cooperation.
+#[cfg(target_os = "windows")]
+pub fn select_mode(mode: &str, window: &dyn warpui::platform::Window) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::Ime::{
+        ImmGetCompositionStringW, ImmGetContext, ImmGetConversionStatus, ImmGetOpenStatus,
+        ImmIsIME, ImmReleaseContext, ImmSetConversionStatus, ImmSetOpenStatus, GCS_COMPSTR,
+        IMM_ERROR_NODATA, IME_CMODE_NATIVE, IME_CONVERSION_MODE, IME_SENTENCE_MODE,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, GetKeyboardLayout};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
+    let target = match mode {
+        "ko" => true,
+        "en" => false,
+        _ => return false,
+    };
+    let Some(raw) = warpui::windowing::winit::windows::native_hwnd(window) else {
+        return false;
+    };
+    let hwnd = HWND(raw as *mut _);
+    let mut owner = 0;
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut owner)) };
+    if !is_ours(owner, std::process::id()) || thread != unsafe { GetCurrentThreadId() } {
+        return false;
+    }
+
+    // GetKeyboardLayout's low word is the language ID (0x0412 is Korean).
+    let layout = unsafe { GetKeyboardLayout(thread) };
+    let same_input_target = || unsafe {
+        GetForegroundWindow() == hwnd && GetFocus() == hwnd && GetKeyboardLayout(thread) == layout
+    };
+    if !same_input_target() || layout.0 as u16 != 0x0412 || !unsafe { ImmIsIME(layout) }.as_bool() {
+        return false;
+    }
+
+    let ctx = unsafe { ImmGetContext(hwnd) };
+    if ctx.0.is_null() {
+        return false;
+    }
+    let (already, attempted) = unsafe {
+        let mut conversion = IME_CONVERSION_MODE::default();
+        let mut sentence = IME_SENTENCE_MODE::default();
+        let read = ImmGetConversionStatus(ctx, Some(&mut conversion), Some(&mut sentence));
+        let open = ImmGetOpenStatus(ctx).as_bool();
+        // The caller already checks winit preedit. Check the native context too,
+        // including a composition whose event has yet to reach the view.
+        let composition = ImmGetCompositionStringW(ctx, GCS_COMPSTR, None, 0);
+        let idle = matches!(composition, 0 | IMM_ERROR_NODATA);
+        let was_hangul = base::ime_source::windows_is_hangul(open, conversion.0);
+        let ready = read.as_bool() && idle && same_input_target();
+        // The user may have switched by hand before the reply arrived. That is
+        // the wanted state, so report success without writing.
+        let already = ready && was_hangul == target;
+        let attempted = if !ready || already {
+            false
+        } else if open {
+            let native = if target { IME_CMODE_NATIVE.0 } else { 0 };
+            let requested = IME_CONVERSION_MODE((conversion.0 & !IME_CMODE_NATIVE.0) | native);
+            let _ = ImmSetConversionStatus(ctx, requested, sentence);
+            true
+        } else if conversion.0 & IME_CMODE_NATIVE.0 != 0 {
+            // A closed IME can enter Hangul with one write if it retained NATIVE.
+            let _ = ImmSetOpenStatus(ctx, true);
+            true
+        } else {
+            // Opening and setting NATIVE would require two writes.
+            false
+        };
+        let _ = ImmReleaseContext(hwnd, ctx);
+        (already, attempted)
+    };
+    if already {
+        return true;
+    }
+
+    // Verify the mode after every write while the same input target is active.
+    if !attempted || !same_input_target() {
+        return false;
+    }
+    let current = unsafe { ImmGetContext(hwnd) };
+    if current.0.is_null() {
+        return false;
+    }
+    let verified = unsafe {
+        let mut conversion = IME_CONVERSION_MODE::default();
+        let read = ImmGetConversionStatus(current, Some(&mut conversion), None);
+        let open = ImmGetOpenStatus(current).as_bool();
+        let _ = ImmReleaseContext(hwnd, current);
+        current == ctx
+            && read.as_bool()
+            && base::ime_source::windows_is_hangul(open, conversion.0) == target
+    };
+    verified && same_input_target()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn select_mode(_mode: &str, _window: &dyn warpui::platform::Window) -> bool {
+    false
+}

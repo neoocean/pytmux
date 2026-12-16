@@ -31,6 +31,7 @@ from .protocol import (FAST_MIN_GAP, FLUSH_HZ, HANDSHAKE_MAX_FRAME, HANDSHAKE_TI
                        clamp_dim, frame_msg, read_msg, write_frames, write_msg)
 from .ime import fix as _imefix
 from .servercmd import DYNAMIC, FULL, HANDLED, _CMD_TABLE
+from .ime.autoswitch import CAP_CHECK_LEFT, CAP_CHECK_PROMPT
 from .serverremote import _REMOTE_BLOCK_ACTIONS, _REMOTE_RELAY_ACTIONS, upstream_knows
 
 # 입력 빠른 길의 Windows 꼬리(pytmux-782 · 2026-12-07 실측): Windows 의 기본 타이머 해상도는
@@ -2306,7 +2307,13 @@ class ServerIOMixin:
             # 에 맡기고, 그것이 못 보내면(보기를 푼 뒤) 거절 바이트는 평소 `input` 이 갈 자리로 간다
             # (맨 `input` 프레임과 같은 결과).
             link = self._remote_link_for(client)
-            if ((link is None or upstream_knows(getattr(link, "server_caps", None), action))
+            caps = getattr(link, "server_caps", None)
+            lacks = getattr(link, "upstream_view_lacks", ())
+            checks_ok = all(
+                not msg.get(field, False) or (upstream_knows(caps, cap) and cap not in lacks)
+                for field, cap in (("check_left", CAP_CHECK_LEFT), ("check_prompt", CAP_CHECK_PROMPT))
+            )
+            if (checks_ok and (link is None or upstream_knows(caps, action))
                     and self.remote_relay(client, msg)):
                 return
             await _imefix.refuse(self, client, msg, "remote")
@@ -2373,6 +2380,7 @@ class ServerIOMixin:
         # 선언**한다 — 계약·근거는 servercmd 모듈 docstring 참조.
         entry = _CMD_TABLE.get(action)
         if entry is None:
+            # 혼합 버전 호환: 옛 클라의 set_token_debug·set_claude_account·request_token_log는 조용히 버린다.
             # 모르는 action — 무시한다. 기능이 받는 액션도 이제 표의 줄이다(pytmux-809 S10:
             # 종전 `_dispatch_plugin_cmd` 가 레지스트리 훅 둘에 묻던 자리. 아무도 안 받으면
             # 그때도 조용히 끝났다).
@@ -2546,8 +2554,20 @@ class ServerIOMixin:
                 for s in self.sessions.values()]})
             writer.close()
             return
-        if t == "kill-server":
+        if t == "cold-restart-ready":
+            if self.auth_token and await self._wait_host_gate() and self.running:
+                await write_msg(writer, {"t": t, "pid": os.getpid()})
+            writer.close()
+            return
+        if t in ("kill-server", "cold-restart-stop"):
+            if t == "cold-restart-stop":
+                if not self.auth_token or first.get("pid") != os.getpid() or not self.running:
+                    await write_msg(writer, {"t": "error", "error": "cold_restart_owner_changed"})
+                    writer.close()
+                    return
             await write_msg(writer, {"t": "ok"})
+            if t == "cold-restart-stop":
+                self._cold_restart_requested = True
             writer.close()
             self._notify_no_sessions()
             return
@@ -2754,6 +2774,31 @@ class ServerIOMixin:
                 # `_broadcast_session` 이 덮는다.
                 self.sync_pane_focus(sess)
 
+    def _handle_key_release(self, sess: Session, pid, flags, data: bytes) -> None:
+        """Deliver a release to the original PTY while its event mode is active."""
+        if type(pid) is not int or type(flags) is not int or not flags & Pane.KBD_EVENT_TYPES:
+            return
+        mask = Pane.KBD_EVENT_TYPES | 8
+        popup = sess.popup.get("pane") if sess.popup else None
+        if popup is not None and popup.id == pid:
+            targets = [popup]
+        else:
+            for tab in sess.tabs:
+                pane = tab.window.pane_by_id(pid)
+                if pane is not None:
+                    targets = tab.window.panes() if tab.window.sync else [pane]
+                    break
+            else:
+                return
+            if pane.kbd_flags & mask != flags & mask:
+                return
+        for pane in targets:
+            if pane.pty is not None and pane.kbd_flags & mask == flags & mask:
+                try:
+                    pane.pty.write(data)
+                except OSError:
+                    pass
+
     def _handle_input(self, client: ClientConn, msg: dict):
         sess = client.session
         win = sess.active_window if sess else None
@@ -2777,6 +2822,9 @@ class ServerIOMixin:
         # 팝업이 열려 있고 입력 대상이 팝업 패널이면 그 PTY 로만 직접 보낸다
         # (트리 밖이라 pane_by_id 로는 못 찾음; 동기화/프롬프트추적도 제외).
         pid = msg.get("pane")
+        if "kbd_release" in msg:
+            self._handle_key_release(sess, pid, msg["kbd_release"], data)
+            return
         if sess.popup and sess.popup.get("pane") is not None \
                 and pid == sess.popup["pane"].id:
             pp = sess.popup["pane"]
@@ -2972,7 +3020,10 @@ class ServerIOMixin:
         # host 모드(옵션 C)의 '진짜' 종료: host 프로세스도 내려 고아(OpenConsole/셸)를
         # 막는다. **재시작은 이 경로가 아니라 _host_restart_exit 를 거치므로** host 가
         # 보존된다 — 여기서만 host 를 죽인다.
-        if self._pty_host is not None:
+        if getattr(self, "_cold_restart_requested", False):
+            # The launcher reaps only the authenticated orphan after this process exits.
+            pass
+        elif self._pty_host is not None:
             # ★ **바닥 소켓에 직접** 보내는 것이 먼저다(pytmux-435). 아래 비동기
             #   경로는 `writer.write()` 로 버퍼에 넣을 뿐이고 실제 전송은 루프가
             #   하는데, 이 함수는 몇 줄 뒤에 `loop.stop()` 을 부른다 — 실측으로 그
@@ -3136,30 +3187,49 @@ class ServerIOMixin:
             # **자기 토큰**이고, 그 뒤 내가 쓴 것은 안 건드린다. 순서를 뒤집어도
             # 내용 대조 덕에 안전하지만, 이 순서가 「죽는 자의 파일은 죽는 자가
             # 치운다」로 읽혀 다음 사람이 덜 헷갈린다.
-            if getattr(self, "_evict_stale_owner", False):
-                self._evicted_owner = self._evict_previous_owner()
-            try:
-                if ipc.IS_WINDOWS:
-                    await asyncio.to_thread(ipc.write_token, self.sock_path, self.auth_token)
+            cold_start = os.environ.pop("PYTMUX_COLD_START_NO_EVICT", None) == "1"
+            generation = os.environ.pop("PYTMUX_START_GENERATION", None)
+            async with ipc.server_start_lock(self.sock_path, cold=cold_start):
+                if not cold_start and (ipc.cold_reserved(self.sock_path)
+                                       or (generation is not None and generation !=
+                                           str(ipc.cold_generation(self.sock_path)))):
+                    return
+                if cold_start:
+                    if (ipc.read_server_pid(self.sock_path) is not None
+                            or ipc.read_token(self.sock_path) is not None
+                            or ptyhostmgr.read_host_pid(self.sock_path) is not None
+                            or ptyhostmgr._read_host_token(self.sock_path) is not None
+                            or await asyncio.to_thread(ipc.probe, self.sock_path)):
+                        raise RuntimeError("cold start endpoint acquired another server")
+                elif getattr(self, "_evict_stale_owner", False):
+                    self._evicted_owner = self._evict_previous_owner()
+                try:
+                    if ipc.IS_WINDOWS:
+                        await asyncio.to_thread(ipc.write_token, self.sock_path, self.auth_token)
+                    else:
+                        ipc.write_token(self.sock_path, self.auth_token)
+                except OSError:
+                    if cold_start:
+                        raise
+                    self._log_error("write_token")
+                # OS 별 listen 분기(Unix=AF_UNIX, Windows=TCP 루프백+포트파일)는 ipc 가 담당.
+                # 확정 엔드포인트(TCP 면 실제 포트)를 패널 셸 $PYTMUX 에 게시한다.
+                if cold_start:
+                    server, self.resolved_endpoint = await ipc.start_server(
+                        self.sock_path, self.handle_client, replace_stale=False)
                 else:
-                    ipc.write_token(self.sock_path, self.auth_token)
-            except OSError:
-                self._log_error("write_token")
-            # OS 별 listen 분기(Unix=AF_UNIX, Windows=TCP 루프백+포트파일)는 ipc 가 담당.
-            # 확정 엔드포인트(TCP 면 실제 포트)를 패널 셸 $PYTMUX 에 게시한다.
-            server, self.resolved_endpoint = await ipc.start_server(
-                self.sock_path, self.handle_client)
-            # bind 가 선 뒤에 pid 를 게시한다(다음 주인이 나를 찾는 주소).
-            self._publish_server_pid()
+                    server, self.resolved_endpoint = await ipc.start_server(
+                        self.sock_path, self.handle_client)
+                # bind 가 선 뒤에 pid 를 게시한다(다음 주인이 나를 찾는 주소).
+                self._publish_server_pid()
+                if not ipc.is_tcp(self.sock_path):
+                    with contextlib.suppress(OSError):
+                        self._sock_ino = os.stat(self.sock_path).st_ino
             # 그리고 부탁받은 앞 주인이 정말 죽는지는 **여기서부터** 지켜본다 —
             # bind 앞에서 기다리면 attach 의 4.0초 예산을 넘긴다(그 사유는
             # `_finish_eviction` 머리말). 백그라운드라 첫 프레임을 안 막는다.
             if getattr(self, "_evict_pid", None):
                 self._spawn(self._finish_eviction(), "finish_eviction")
-            if not ipc.is_tcp(self.sock_path):
-                # 종료 시 "이 소켓 파일이 아직 내 것인가" 판정용 inode(위 주석 참조).
-                with contextlib.suppress(OSError):
-                    self._sock_ino = os.stat(self.sock_path).st_ino
             # Windows 세션유지 재시작 host 모드(옵션 C): 장수명 pty-host 에 연결한다.
             # 이미 떠 있으면(서버 재시작) 재연결, 없으면 detached 로 띄워 연결. 실패하면
             # None → spawn_pane 이 인프로세스 백엔드로 폴백(host 버그가 기동을 막지 않게).

@@ -2,7 +2,7 @@
 장기 턴/반복 루프 경고를 걷은 뒤.
 
 시나리오 `pytmux/claude_token_tracking_retirement_scenario_2026-12-09` §7.2 B3 의 관문 중 정본
-쪽을 이 파일이 잰다(GUI 쪽은 Rust — `base/src/cmdline.rs` 의 `RETIRED_COMMANDS`):
+쪽을 이 파일이 잰다(GUI 쪽은 Rust — `base/src/cmdline.rs` 의 명령 파서):
 
 - 전송 에러 화면에서 아무것도 주입하지 않는다(pane 에 간 바이트 0 · 나중에 발화할 예약도 0).
 - Claude 세션이 끝나도 요약이 안 붙는다(pane 에 간 바이트 0 · 화면에 덧붙는 글 0).
@@ -123,7 +123,7 @@ async def test_a_claude_session_ending_appends_no_summary():
         await teardown(srv, task, sock)
 
 
-# ---- 은퇴 안내 --------------------------------------------------------------------
+# ---- 미등록 명령 --------------------------------------------------------------------
 class _App:
     """정본 클라의 기능 디스패치가 만지는 것만 흉내 — 무엇이 «열렸나» 를 다 기록한다."""
 
@@ -140,9 +140,9 @@ class _App:
         self.opened.append(("push_screen", a))
 
 
-async def test_the_retired_names_share_the_one_notice_and_are_not_advertised():
+async def test_the_retired_names_are_unregistered_and_not_advertised():
     for name in RETIRED_B3:
-        assert cmdmap.retired(name) == cmdmap.RETIRED_NOTICE, name
+        assert cmdmap.retired(name) is None, name
         assert cmdmap.to_action(name, ["on"]) is None, (name, "이름이 아직 액션으로 풀린다")
     advertised = {row[0] for row in tooltable.TOOL_COMMANDS}
     assert not advertised & set(RETIRED_B3), advertised & set(RETIRED_B3)
@@ -151,19 +151,16 @@ async def test_the_retired_names_share_the_one_notice_and_are_not_advertised():
         assert cmdmap.retired(name) is None and name in advertised, name
 
 
-async def test_the_canonical_client_answers_each_name_with_the_notice_and_opens_nothing():
-    """뮤테이션: `cmdmap.RETIRED` 에서 `claude-settings` 를 빼면 아무도 안 먹어 False 가 된다."""
+async def test_the_canonical_client_leaves_each_name_unhandled_and_opens_nothing():
     for name in RETIRED_B3:
         for args in ([], ["on"]):
             app = _App()
-            assert clientfeatures.handle_command(app, name, args) is True, (name, args)
-            assert app.msgs == [i18n.t("ccmsg.retired_usage")], (name, app.msgs)
+            assert clientfeatures.handle_command(app, name, args) is False, (name, args)
+            assert not app.msgs, (name, app.msgs)
             assert not app.sent and not app.opened, (name, app.sent, app.opened)
 
 
-async def test_the_server_and_the_cli_answer_with_the_same_text():
-    """옛 판 GUI(pytmux-934 이전)는 이 이름을 `plugin_cmd` 로 보낸다(`base::cmdline::RETIRED_COMMANDS`) — 서버가
-    notice 로 답한다. 헤드리스 CLI(`pytmux cmd auto-retry`)도 같은 글이다."""
+async def test_the_server_and_the_cli_reject_unregistered_names():
     from pytmuxlib.model import ClientConn
 
     class _W:
@@ -182,16 +179,16 @@ async def test_the_server_and_the_cli_answer_with_the_same_text():
             sent.append(obj)
             return True
         srv._send_to = _to
-        want = {"t": "notice", "sev": "info", "key": "ccmsg.retired_usage",
-                "kw": {}, "text": i18n.t("ccmsg.retired_usage")}
         before = (srv.claude_auto_yes, srv.claude_auto_redraw)
         for name in RETIRED_B3:
             sent.clear()
             await srv._handle_cmd(client, {"t": "cmd", "action": "plugin_cmd",
                                            "name": name, "args": ["on"]})
             assert await wait_for(lambda: sent, 2.0), name
-            assert sent == [want], (name, sent)
-            assert CC.server_control(srv, sess, name, ["on"]) == i18n.t("ccmsg.retired_usage"), name
+            assert sent == [{"t": "notice", "sev": "warn",
+                             "key": "msg.plugin_screen_missing", "kw": {"name": name},
+                             "text": f"{name}: 이 기능은 화면 스펙을 제공하지 않습니다"}], (name, sent)
+            assert CC.server_control(srv, sess, name, ["on"]) is None, name
         assert (srv.claude_auto_yes, srv.claude_auto_redraw) == before, "은퇴 이름이 무엇을 바꿨다"
 
 

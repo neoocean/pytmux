@@ -1113,6 +1113,35 @@ fn palette_with_hosts() -> Screens {
 /// `remote-attach ` 를 치면 최근 호스트가 후보로 서고, ↑↓ 가 **돌고** Tab 이 `명령 후보` 로
 /// 채운다(정본 `_arg_candidates`·`_accept_cand`).
 #[test]
+fn palette_tab_requests_the_highlighted_row_and_keeps_the_screen_open() {
+    let mut screens = Screens::default();
+    screens.open_palette();
+    type_str(&mut screens, "clos");
+    screens.set_list_view(5, 4);
+    assert_eq!(screens.press(Key::Tab, Mods::NONE), Some(ScreenKey::CompletePalette(0)));
+    screens.press(Key::Down, Mods::NONE);
+    assert_eq!(screens.press(Key::Tab, Mods::NONE), Some(ScreenKey::CompletePalette(1)));
+    screens.press(Key::BackTab, Mods::NONE);
+    assert_eq!(screens.selected(), 0);
+    assert_eq!(screens.top(), Some(Screen::Commands));
+    assert_eq!(screens.typed(), "clos");
+}
+
+#[test]
+fn palette_tab_completion_keeps_the_name_and_leaves_room_for_an_argument() {
+    let mut screens = Screens::default();
+    screens.open_palette();
+    screens.complete_palette("select-pane -t next", 1, 2);
+    assert_eq!(screens.typed(), "select-pane -t next ");
+    assert_eq!(screens.press(Key::Tab, Mods::NONE), Some(ScreenKey::Consumed));
+    type_str(&mut screens, "box");
+    assert_eq!(screens.typed_filter(), "select-pane -t next");
+    assert_eq!(screens.typed_arg(), "box");
+    assert_eq!(screens.selected(), 1);
+    assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Chosen(1)));
+}
+
+#[test]
 fn the_palette_offers_recent_args_and_tab_fills_them() {
     let mut screens = palette_with_hosts();
     type_str(&mut screens, "remote-attach ");

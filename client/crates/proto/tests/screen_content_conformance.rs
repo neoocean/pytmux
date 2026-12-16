@@ -160,7 +160,15 @@ fn titles_and_hints_match_the_canon_in_both_locales() {
             for loc in ["ko", "en"] {
                 let want = text[loc].as_str().unwrap();
                 let ours = i18n::with_locale(loc, || if kind == "title" { screen.title() } else { screen.hint() });
-                let ok = if kind == "hint" { bare(want) == bare(ours) } else { matches_template(want, ours) };
+                let ok = if *screen == Screen::Commands && kind == "hint" {
+                    // GUI 한 판에 정본 CommandListScreen 과 PromptScreen 의 동작이 함께 있다.
+                    let tab = if loc == "ko" { "Tab 채우기" } else { "Tab complete" };
+                    bare(ours) == bare(want).replacen(" · Enter", &format!(" · {tab} · Enter"), 1)
+                } else if kind == "hint" {
+                    bare(want) == bare(ours)
+                } else {
+                    matches_template(want, ours)
+                };
                 if !ok {
                     bad.push(format!("[{loc}] 정본 {want:?} · 우리 {ours:?}"));
                 }

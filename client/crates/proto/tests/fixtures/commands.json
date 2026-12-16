@@ -99,6 +99,7 @@
     "set_exit_empty": "full",
     "set_history_limit": "full",
     "set_ime_autoswitch": "full",
+    "set_ime_autoswitch_mode": "full",
     "set_ime_indicator": "full",
     "set_monitor": "full",
     "set_namesync_auto": "full",
@@ -166,6 +167,8 @@
     ],
     "ime-fix": [
       "_req_token",
+      "check_left",
+      "check_prompt",
       "expect",
       "fallback",
       "id",
@@ -438,6 +441,9 @@
       "value"
     ],
     "set_ime_autoswitch": [
+      "value"
+    ],
+    "set_ime_autoswitch_mode": [
       "value"
     ],
     "set_ime_indicator": [

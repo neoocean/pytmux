@@ -952,6 +952,12 @@ def build_client_app(sock_path: str, config: dict | None = None,
             # _relaunch 를 세우고 종료하면 run_client 가 os.execv 로 새 클라를 띄운다.
             self._relaunch_on_restart = False
             self._relaunch = False
+            self._restart_cold_done = None
+            self._restart_cold_succeeded = False
+            self._restart_cold_bye = False
+            self._restart_cold_disconnected = False
+            self._restart_cold_error = None
+            self._connected_server_token = None
             # Windows: restart-all 을 execv 대신 제자리 재접속으로 처리했음을 재접속
             # 완료 메시지에서 한 번 안내하기 위한 1회성 플래그(clientconn 참조).
             self._win_restart_note = False
@@ -1604,6 +1610,62 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 title=i18n.t("dialog.kill_server_title"),
                 yes_label=i18n.t("dialog.kill_server_yes"), danger=True)
 
+        def confirm_restart_cold(self):
+            from .launcher import _cold_restart_local
+
+            if self._restart_cold_done is not None:
+                return
+            if self._active_remote_host() is not None or not _cold_restart_local(self.sock_path):
+                self.display_message(i18n.t("restart_cold.remote"), severity="error")
+                return
+
+            token = self._connected_server_token
+            if not token:
+                self.display_message(i18n.t("restart_cold.no_pid", endpoint=self.sock_path),
+                                     severity="error")
+                return
+
+            def confirmed():
+                if (self._active_remote_host() is not None
+                        or self._connected_server_token != token):
+                    self.display_message(i18n.t("restart_cold.stop_failed",
+                                               endpoint=self.sock_path), severity="error")
+                    return
+                self._restart_cold_done = asyncio.Event()
+                self._restart_cold_bye = False
+                self._restart_cold_disconnected = False
+                self._restart_cold_error = None
+                self.display_message(i18n.t("msg.server_restarting"))
+                self.run_worker(self._run_restart_cold(token), exclusive=False)
+
+            # Only the modal callback can start the cold restart.
+            self.confirm_popup(i18n.t("dialog.restart_cold_msg"), confirmed,
+                               title=i18n.t("dialog.restart_confirm_title"),
+                               yes_label=i18n.t("dialog.restart_yes"), danger=True)
+
+        async def _run_restart_cold(self, token):
+            from .launcher import restart_cold
+
+            try:
+                ok, message = await asyncio.to_thread(
+                    restart_cold, self.sock_path, expected_token=token)
+            except Exception as exc:
+                ok, message = False, i18n.t("restart_cold.failed", error=exc)
+            self._restart_cold_succeeded = ok
+            if ok:
+                self.exit()
+            else:
+                self._restart_cold_error = message
+                self.display_message(message, severity="error")
+                if self._restart_cold_disconnected:
+                    # Let the failure render before the normal disconnect exit.
+                    await asyncio.sleep(1)
+            done, self._restart_cold_done = self._restart_cold_done, None
+            done.set()
+            if not ok and self._restart_cold_bye:
+                self._ending = True
+                self.exit(message=f"{message}\n{i18n.t('msg.server_terminated')}")
+
         def _set_cmd_target(self, on):
             """패널 대상 명령을 프롬프트에서 작성 중일 때 대상 패널(활성)을 밝게
             표시할지 토글한다(요청). 값이 바뀔 때만 재합성한다. 프롬프트가 닫히거나
@@ -1758,6 +1820,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 prev_active = self.layout.get("active")
                 msg = _sane_layout(msg)       # 검수 2026-09-04 S2 — 기하를 믿기 전에
                 self.layout = msg
+                clientfeatures.autoswitch_target_changed(self)
                 new_active = msg.get("active")
                 # 레이아웃에 선언된 패널만 캐시로 유지한다(F-D 계열 F-F, 검수 2026-07-17).
                 # `screen`/`screen-delta` 는 msg["pane"] 를 무검증으로 pane_content 키에
@@ -2046,9 +2109,16 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     self._relaunch_on_restart = True
                 self.display_message(i18n.t("msg.server_restarting"))
             elif t == "bye":
+                if self._restart_cold_done is not None:
+                    self._restart_cold_bye = True
+                    self._restart_cold_disconnected = True
+                    return
                 # 뒤따르는 EOF 를 드롭으로 읽어 다시 붙지 않게 한다(_reader_task 의 _ending 가드).
                 self._ending = True
-                self.exit(message=i18n.t("msg.server_terminated"))
+                message = i18n.t("msg.server_terminated")
+                if self._restart_cold_error:
+                    message = f"{self._restart_cold_error}\n{message}"
+                self.exit(message=message)
             elif t == "error" and msg.get("error") in ("proto_mismatch", "auth_failed"):
                 # 핸드셰이크 거절(pytmux-586 G5). 종전엔 이 프레임이 플러그인으로 넘어가 버려지고,
                 # 이어지는 EOF 가 드롭 재접속을 6번 부른 뒤 `msg.server_lost`(«외부에서 강제
@@ -2843,6 +2913,12 @@ def _crash_relaunch_count() -> int:
 
 
 def run_client(sock_path: str, session: str | None = None):
+    while _run_client_once(sock_path, session):
+        session = None
+
+
+def _run_client_once(sock_path: str, session: str | None) -> bool:
+    """Run one TUI and return True if its cold restart succeeded."""
     import sys
     config = load_config()
     # East Asian Ambiguous 폭 자동감지(cellwidth): Textual 이 단말을 점유하기 전,
@@ -2875,7 +2951,7 @@ def run_client(sock_path: str, session: str | None = None):
         if n <= _CLIENT_CRASH_RELAUNCH_MAX:
             os.environ["PYTMUX_CLIENT_CRASH_N"] = str(n)
             _relaunch_self()       # 새 클라로 재기동(서버 생존 → 보통 즉시 재attach)
-            return
+            return False
         # 상한 초과(연쇄 크래시): 자동복구 중단 — 무한 루프 방지, 사용자에게 알림.
         sys.stderr.write(
             "pytmux: 클라이언트가 반복 크래시해 자동복구를 멈춥니다.\n"
@@ -2883,8 +2959,11 @@ def run_client(sock_path: str, session: str | None = None):
         sys.exit(1)
     # 정상 종료: 크래시가 아니므로 복구 카운터를 비운다(다음 세션은 깨끗이 시작).
     os.environ.pop("PYTMUX_CLIENT_CRASH_N", None)
+    if getattr(app, "_restart_cold_succeeded", False):
+        return True
     # 전체 재시작(restart-all): app 이 _relaunch 를 세우고 종료했으면, textual 이
     # 터미널을 정상복구한 지금(run 반환 후) 자신을 os.execv 로 교체해 새 클라 코드로
     # 다시 attach 한다(이미 re-exec 된 서버에 재접속해 셸/세션 보존).
     if getattr(app, "_relaunch", False):
         _relaunch_self()
+    return False

@@ -4223,8 +4223,14 @@ async def _ime_cursor_body(app, pilot, srv):
     # 활성 패널에 알려진 커서를 주입하고 재합성 → 하드웨어 커서가 그 전역 셀로.
     app.pane_content[active] = ([], (ccx, ccy))
     app._composite()
-    await wait_until(pilot, lambda: app.cursor_position == Offset(p["x"] + ccx, p["y"] + ccy))
-    assert app.cursor_position == Offset(p["x"] + ccx, p["y"] + ccy)
+    # 화면 전체 좌표다 — 종전 기대값은 뷰 위의 탭바 줄을 빼먹어, 커서가 한 줄 위에 앉는
+    # 결함을 정답으로 얼려 두었다(pytmux-734 · Terminal.app 실화면).
+    assert app.view.region.x == 0
+    top = app.view.region.y
+    assert top == (1 if app.tabbar.display else 0), top
+    want = Offset(p["x"] + ccx, top + p["y"] + ccy)
+    await wait_until(pilot, lambda: app.cursor_position == want)
+    assert app.cursor_position == want
     # 모달이 떠 있으면 _composite 는 cursor_position 을 건드리지 않는다(경합 방지).
     app.push_screen(InfoScreen(["x"]))
     # 고정 pause 유지: 스택 깊이는 push 직후 이미 참이라 폴링이 무대기다(마운트 대기가
@@ -4258,6 +4264,23 @@ async def test_ime_hardware_cursor_follows_active_pane_cursor_large():
     """위 테스트의 큰 화면(90×46) 변형 — 커서 전역좌표 산식이 레이아웃(패널 위치)
     의존이라 두 사이즈 모두 가드한다(flaky 분리, 위 독스트링 참조)."""
     await _with_app(_ime_cursor_body, size=(90, 46))
+
+
+async def test_ime_hardware_cursor_accounts_for_the_tab_bar():
+    """pytmux-734 — 탭바가 뷰를 한 줄 내리면 하드웨어 커서도 그만큼 내려간다.
+    종전에는 조합 글자가 프롬프트 한 줄 위에 그려졌다(Terminal.app 실화면에서 발견)."""
+    from textual.geometry import Offset
+
+    async def body(app, pilot, srv):
+        app._run_command("new-window")
+        assert await wait_until(
+            pilot, lambda: app.view.region.y == 1 and len(app.layout.get("panes", ())) == 1)
+        active = app.layout["active"]
+        p = next(pp for pp in app.layout["panes"] if pp["id"] == active)
+        app.pane_content[active] = ([], (2, 1))
+        app._composite()
+        assert app.cursor_position == Offset(p["x"] + 2, p["y"] + 1 + 1), app.cursor_position
+    await _with_app(body, size=(60, 20))
 
 
 async def test_open_close_clock_calendar_commands():

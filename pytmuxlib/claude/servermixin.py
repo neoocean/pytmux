@@ -28,6 +28,7 @@ from .claude import (claude_account, claude_account_full,
                      fmt_unknown_update,
                      claude_input_box, claude_input_map,
                      claude_auto_yes_ready, claude_box_holds_cursor,
+                     claude_select_panel,
                      claude_managed_settings_yes,
                      claude_model_badge,
                      claude_prompt, claude_prompt_marks, claude_perm_mode,
@@ -1003,9 +1004,12 @@ class ServerClaudeMixin:
         # 연속 안정될 때만 완료로 친다(한 프레임 깜빡임에 녹색 오검출 방지).
         if new_cl == "idle":
             p._idle_frames += 1
+            if p._idle_frames >= _DONE_IDLE_FRAMES:
+                p._turn_open = False
         else:
             p._idle_frames = 0
             if new_cl == "busy":
+                p._turn_open = True
                 p._was_busy = True   # 작업 중이었음 → 다음 안정 idle 이 '완료'
         # §10-I Claude 화면 깨짐 자동 완화(opt-in, 기본 off). busy→idle 완료가
         # 막 _DONE_IDLE_FRAMES 로 안정된 경계에서, claude 패널에 1회 SIGWINCH
@@ -1338,11 +1342,22 @@ class ServerClaudeMixin:
                             new_cl = "idle"
                     except Exception:
                         pass
+                if (new_cl is None and p._turn_open and p._hdr_claude
+                        and claude_select_panel(txt)):
+                    # pytmux-724: 질문·권한 확인 화면이다. 턴은 안 끝났다. 여기서 놓치면 블록 행이
+                    # 질문이 뜨기 전 자리에 얼고 상태줄 배지가 사라진다. idle 로 두지는 않는다 —
+                    # idle 에 글자를 넣는 자동 동작이 질문에 답하게 된다.
+                    new_cl = "busy"
                 # 아래 _hdr_claude 갱신(new_cl→True) **전** 값 — '확정 세션 종료'
                 # (디바운스 _hdr_claude=False)를 지나왔는지 판별용(모델 래치 해제 게이트,
                 # 2026-07-18). 갱신 후엔 recovery 프레임에서 항상 True 라 flap↔재기동을
                 # 못 가른다.
                 old_hdr_claude = p._hdr_claude
+                if not new_cl and not old_hdr_claude:
+                    p._psel_vim = False
+                elif new_cl and "-- " in txt and not getattr(p, "_psel_vim", False):
+                    from .promptvim import UNKNOWN, screen_mode
+                    p._psel_vim = screen_mode(txt.split("\n"), p.screen.cursor.y) != UNKNOWN
                 # 분할된 phase 들이 주고받는 프레임 상태(위 지역변수와 같은 값 —
                 # 아직 인라인으로 남은 코드가 지역변수를 쓰므로 둘을 함께 둔다).
                 fr = _ScanFrame(txt, old_cl, new_cl, old_hdr_claude)

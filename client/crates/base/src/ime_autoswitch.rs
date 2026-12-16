@@ -297,6 +297,8 @@ const EN_WORDS: &str = include_str!("../../../../pytmuxlib/ime/data/en_words.txt
 const COMMANDS: &str = include_str!("../../../../pytmuxlib/ime/data/commands.txt");
 const CHAT_JAMO: &str = include_str!("../../../../pytmuxlib/ime/data/chat_jamo.txt");
 const EN_BIGRAMS: &str = include_str!("../../../../pytmuxlib/ime/data/en_bigrams.txt");
+const KO_SYLLABLES: &str = include_str!("../../../../pytmuxlib/ime/data/ko_syllables.txt");
+const KO_BIGRAMS: &str = include_str!("../../../../pytmuxlib/ime/data/ko_bigrams.txt");
 const KSX1001: &str = include_str!("../../../../pytmuxlib/ime/data/ksx1001_hangul.txt");
 
 /// `#` 부터 줄 끝을 지우고 빈 줄을 버린 줄들(정본 `read_lines` · CRLF 도 된다).
@@ -358,10 +360,14 @@ impl Bigrams {
 pub struct Lexicon {
     en_words: HashSet<String>,
     commands: HashSet<String>,
+    slash_commands: HashSet<String>,
+    prompt_commands: HashSet<String>,
     chat_exact: HashSet<String>,
     chat_runs: HashSet<char>,
     pub bigrams: Bigrams,
     common: HashSet<char>,
+    ko_syllables: HashSet<char>,
+    ko_bigrams: HashSet<(char, char)>,
 }
 
 impl Lexicon {
@@ -380,10 +386,23 @@ impl Lexicon {
         Ok(Lexicon {
             en_words: lower(en_words),
             commands: lower(commands),
+            prompt_commands: commands.lines()
+                .filter(|line| line.trim_end().ends_with("# shell-prompt"))
+                .flat_map(read_entries)
+                .map(str::to_lowercase)
+                .collect(),
+            slash_commands: lower(include_str!("../../../../pytmuxlib/ime/data/slash_commands.txt")),
             chat_exact,
             chat_runs,
             bigrams: Bigrams::parse(en_bigrams)?,
             common: read_lines(ksx1001).flat_map(str::chars).filter(|c| is_syllable(*c)).collect(),
+            ko_syllables: read_entries(KO_SYLLABLES).flat_map(str::chars).collect(),
+            ko_bigrams: read_entries(KO_BIGRAMS)
+                .filter_map(|pair| {
+                    let mut chars = pair.chars();
+                    Some((chars.next()?, chars.next()?))
+                })
+                .collect(),
         })
     }
 
@@ -435,6 +454,16 @@ impl Lexicon {
         h.chars().all(|c| self.common.contains(&c))
     }
 
+    fn k_plausible(&self, word: &str) -> bool {
+        let mut chars = word.chars();
+        let Some(first) = chars.next() else { return false };
+        if chars.as_str().is_empty() {
+            return self.ko_syllables.contains(&first);
+        }
+        std::iter::once(first).chain(chars.clone()).zip(chars)
+            .all(|pair| self.ko_bigrams.contains(&pair))
+    }
+
     fn is_chat_jamo(&self, w: &str) -> bool {
         if self.chat_exact.contains(w) {
             return true;
@@ -463,6 +492,14 @@ fn k_valid(h: &str) -> bool {
 pub const MAX_WORD: usize = 64;
 /// 두 자판에서 같은 키 — 떼고 판정한 뒤 다시 붙인다.
 pub const TRAIL_PUNCT: &[char] = &['.', ',', '?', '!'];
+const LEAD_PUNCT: &str = ",?!\"'“‘([{〈《「『";
+const END_PUNCT: &str = ".,?!\"'”’)]}〉》」』";
+
+fn word_parts(word: &str) -> (&str, &str, &str) {
+    let unprefixed = word.trim_start_matches(|c| LEAD_PUNCT.contains(c));
+    let core = unprefixed.trim_end_matches(|c| END_PUNCT.contains(c));
+    (&word[..word.len() - unprefixed.len()], core, &unprefixed[core.len()..])
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -497,11 +534,14 @@ pub mod why {
     pub const E_PLAUSIBLE: &str = "e-plausible";
     pub const CHAT: &str = "chat-jamo";
     pub const K_VALID: &str = "k-valid";
+    pub const K_AMBIGUOUS: &str = "k-ambiguous";
     pub const STRAY: &str = "stray-jamo";
     pub const E_UNCERTAIN: &str = "e-uncertain";
+    pub const SLASH_COMMAND: &str = "slash-command";
+    pub const SHELL_COMMAND: &str = "shell-command";
     pub const ALL: &[&str] = &[
         EMPTY, TOO_LONG, NOT_WORD, MIXED, UPPER, USER, E_CERTAIN, K_INVALID, ONE_SYL, K_RARE, E_IMPLAUSIBLE,
-        E_PLAUSIBLE, CHAT, K_VALID, STRAY, E_UNCERTAIN,
+        E_PLAUSIBLE, CHAT, K_VALID, K_AMBIGUOUS, STRAY, E_UNCERTAIN, SLASH_COMMAND, SHELL_COMMAND,
     ];
 }
 
@@ -527,31 +567,59 @@ pub fn judge(word: &str, user_keep: &[&str]) -> Verdict {
 /// 위에서 아래로 첫 줄이 이긴다 — 「유지」 줄이 전부 앞에 있다(틀린 교정 한 번은 놓친 교정 열
 /// 번보다 나쁘다).
 pub fn judge_with(word: &str, user_keep: &[&str], lex: &Lexicon, layout: &Layout) -> Verdict {
+    judge_in_context(word, user_keep, lex, layout, false)
+}
+
+fn judge_in_context(word: &str, user_keep: &[&str], lex: &Lexicon, layout: &Layout, at_prompt: bool) -> Verdict {
     if word.is_empty() {
         return keep(word, why::EMPTY);
     }
     if word.chars().count() > MAX_WORD {
         return keep(word, why::TOO_LONG);
     }
-    let core = word.trim_end_matches(TRAIL_PUNCT);
-    let tail = &word[core.len()..];
+    if let Some(rest) = word.strip_prefix('/') {
+        let core = rest.trim_end_matches(|c| END_PUNCT.contains(c));
+        if !core.is_empty() && core.chars().all(|c| is_syllable(c) || is_jamo(c)) {
+            if user_keep.contains(&core) || user_keep.contains(&&word[..1 + core.len()]) {
+                return keep(word, why::USER);
+            }
+            let e = restore_qwerty(core, layout);
+            if lex.e_certain(&e) || lex.slash_commands.contains(&e.to_lowercase()) {
+                let tail = &rest[core.len()..];
+                return Verdict { kind: Kind::Fix, text: format!("/{e}{tail}"), to_mode: Some("en"), why: why::SLASH_COMMAND };
+            }
+        }
+        return keep(word, why::NOT_WORD);
+    }
+    if at_prompt && word.chars().count() == 1 && word.starts_with(is_syllable) {
+        if user_keep.contains(&word) {
+            return keep(word, why::USER);
+        }
+        // 전체 명령 목록을 쓰면 «그»(rm)·«해»(go)·«여»(du) 같은 흔한 말까지 바뀐다.
+        let e = restore_qwerty(word, layout);
+        if lex.prompt_commands.contains(&e.to_lowercase()) {
+            return Verdict { kind: Kind::Fix, text: e, to_mode: Some("en"), why: why::SHELL_COMMAND };
+        }
+    }
+    let parts @ (_, core, _) = word_parts(word);
     if core.is_empty() {
         return keep(word, why::NOT_WORD);
     }
     let is_ascii_letter = |c: char| c.is_ascii_alphabetic();
     let is_hangul = |c: char| is_syllable(c) || is_jamo(c);
     if core.chars().all(is_ascii_letter) {
-        return judge_ascii(word, core, tail, user_keep, lex, layout);
+        return judge_ascii(word, parts, user_keep, lex, layout);
     }
     if core.chars().all(is_hangul) {
-        return judge_hangul(word, core, tail, user_keep, lex, layout);
+        return judge_hangul(word, parts, user_keep, lex, layout);
     }
     let letters = core.chars().all(|c| is_ascii_letter(c) || is_hangul(c));
     keep(word, if letters { why::MIXED } else { why::NOT_WORD })
 }
 
 /// (가) 영문 모드로 친 한국어인가.
-fn judge_ascii(word: &str, w: &str, tail: &str, user_keep: &[&str], lex: &Lexicon, layout: &Layout) -> Verdict {
+fn judge_ascii(word: &str, parts: (&str, &str, &str), user_keep: &[&str], lex: &Lexicon, layout: &Layout) -> Verdict {
+    let (head, w, tail) = parts;
     if w.chars().any(|c| c.is_ascii_uppercase() && !layout.is_shift_key(c)) {
         return keep(word, why::UPPER);
     }
@@ -566,13 +634,13 @@ fn judge_ascii(word: &str, w: &str, tail: &str, user_keep: &[&str], lex: &Lexico
     if !k_valid(&h) {
         return keep(word, why::K_INVALID);
     }
-    if h.chars().count() < 2 {
+    if h.chars().count() == 1 && !lex.k_plausible(&h) {
         return keep(word, why::ONE_SYL);
     }
     if !lex.k_common(&h) {
         return keep(word, why::K_RARE);
     }
-    let text = format!("{h}{tail}");
+    let text = format!("{head}{h}{tail}");
     if !lex.e_plausible(w) {
         return Verdict { kind: Kind::Fix, text, to_mode: Some("ko"), why: why::E_IMPLAUSIBLE };
     }
@@ -580,20 +648,34 @@ fn judge_ascii(word: &str, w: &str, tail: &str, user_keep: &[&str], lex: &Lexico
 }
 
 /// (나) 한글 모드로 친 영어인가.
-fn judge_hangul(word: &str, w: &str, tail: &str, user_keep: &[&str], lex: &Lexicon, layout: &Layout) -> Verdict {
+fn judge_hangul(word: &str, parts: (&str, &str, &str), user_keep: &[&str], lex: &Lexicon, layout: &Layout) -> Verdict {
+    let (head, w, tail) = parts;
     if lex.is_chat_jamo(w) {
         return keep(word, why::CHAT);
     }
     if user_keep.contains(&w) {
         return keep(word, why::USER);
     }
-    if k_valid(w) && lex.k_common(w) {
-        return keep(word, why::K_VALID);
-    }
     // w 는 한글뿐이라 to_qwerty 와 같다(실패가 없다).
     let e = restore_qwerty(w, layout);
-    let text = format!("{e}{tail}");
-    if lex.e_certain(&e) {
+    let common = k_valid(w) && lex.k_common(w);
+    // Added Windows aliases need prompt context for a single Hangul syllable.
+    let lower = e.to_lowercase();
+    let certain = lex.en_words.contains(&lower)
+        || (lex.commands.contains(&lower) && (w.chars().count() != 1 || !lex.prompt_commands.contains(&lower)));
+    if common {
+        if certain && !lex.k_plausible(w) {
+            return Verdict {
+                kind: Kind::Suggest,
+                text: format!("{head}{e}{tail}"),
+                to_mode: Some("en"),
+                why: why::K_AMBIGUOUS,
+            };
+        }
+        return keep(word, why::K_VALID);
+    }
+    let text = format!("{head}{e}{tail}");
+    if certain {
         return Verdict { kind: Kind::Fix, text, to_mode: Some("en"), why: why::E_CERTAIN };
     }
     if !k_valid(w) && e.chars().count() >= 4 && lex.e_plausible(&e) {
@@ -605,10 +687,12 @@ fn judge_hangul(word: &str, w: &str, tail: &str, user_keep: &[&str], lex: &Lexic
 // ---------------------------------------------------------------------------
 // M1·M2 — 낱말 버퍼 · 되돌리기 상태 기계(pytmux-868 · 869)
 // ---------------------------------------------------------------------------
+#[path = "ime_autoswitch_keep.rs"]
+mod keep_file;
 #[path = "ime_autoswitch_tracker.rs"]
 mod tracker;
 pub use tracker::{
-    ACTION_FIX, Action, FEEDBACK_LABELS, FIX_THEN, FIX_WAIT_MS, Fix, KeyEvent, Mode, PENDING_MAX, Tracker,
+    ACTION_FIX, CAP_CHECK_LEFT, CAP_CHECK_PROMPT, Action, FEEDBACK_LABELS, FIX_THEN, FIX_WAIT_MS, Fix, KeyEvent, Mode, PENDING_MAX, Tracker,
     classify_key, feedback_label, is_boundary, is_control,
 };
 

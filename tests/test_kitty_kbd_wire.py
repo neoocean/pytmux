@@ -68,7 +68,7 @@ async def test_encoder_disambiguates_per_spec():
     assert key_to_bytes(_ev("ctrl+w", None), 1) == b"\x1b[127;3u"
     assert key_to_bytes(_ev("ctrl+w", "\x17"), 1) == b"\x1b[119;5u"
     # 모르는 비트만(2·8 …) 켠 패널은 레거시 — 구현한 것은 비트 1 뿐이다.
-    assert key_to_bytes(_ev("shift+enter", None), 0b1010) == b"\n"
+    assert key_to_bytes(_ev("shift+enter", None), 0b10100) == b"\n"
 
 
 # ── pytmux-893 · 대체 키(4) · xterm modifyOtherKeys 2 — 스펙에서 손으로 옮긴 표 ──────────────
@@ -130,7 +130,7 @@ async def test_encoder_modify_other_keys_2_per_xterm_table():
         assert got == want, (k, got, want)
     # kitty 플래그가 켜진 패널은 mok 를 안 본다(kitty 가 이긴다).
     assert key_to_bytes(_ev("ctrl+p", "\x10"), 1, 2) == b"\x1b[112;5u"
-    # 레벨 1·0 = 레거시(레벨 1 은 넣지 않았다 — 트래커 pytmux-893 D1).
+    # Ctrl+P는 레벨 1에서도 기존 제어 문자다.
     for mok in (0, 1):
         assert key_to_bytes(_ev("ctrl+p", "\x10"), 0, mok) == b"\x10"
 
@@ -250,8 +250,10 @@ async def test_layout_carries_mok_and_alternate_bit_and_rebroadcasts():
             assert "kbd" not in pm and pm.get("mok") == 2 and len(sent) == 2
             srv._ingest_slice(p, b"hello")                 # 안 바뀌면 다시 안 보낸다
             assert len(sent) == 2
-            srv._ingest_slice(p, b"\x1b[>4;1m")            # 레벨 1 = 0 으로 접힘 → 칸 없음
-            assert len(sent) == 3 and "mok" not in srv._layout_msg(sess)["panes"][0]
+            srv._ingest_slice(p, b"\x1b[>4;1m")
+            assert len(sent) == 3 and srv._layout_msg(sess)["panes"][0]["mok"] == 1
+            srv._ingest_slice(p, b"\x1b[>4;0m")
+            assert len(sent) == 4 and "mok" not in srv._layout_msg(sess)["panes"][0]
         finally:
             srv._broadcast_session = orig
 
@@ -491,3 +493,113 @@ async def test_real_pty_app_gets_alternate_keys_then_modify_other_keys():
     shutil.rmtree(d, ignore_errors=True)
     assert ok_alt and ok_mok, f"앱이 받은 바이트: {got!r}"
     assert off, "앱이 나가며 낸 `CSI > 4 ; 0 m` 이 서버에 안 닿았다"
+
+
+async def test_keyboard_extensions_tui_bytes():
+    cases = [
+        ("a", "a", 8, b"\x1b[97u"),
+        ("shift+a", "A", 24, b"\x1b[97;2;65u"),
+        ("shift+a", "A", 31, b"\x1b[97:65;2;65u"),
+        ("enter", "\r", 8, b"\x1b[13u"),
+        ("tab", "\t", 24, b"\x1b[9u"),
+        ("backspace", "\x7f", 8, b"\x1b[127u"),
+        ("f1", None, 8, b"\x1b[P"),
+        ("f3", None, 2, b"\x1b[13~"),
+        ("f13", None, 8, b"\x1b[57376u"),
+        ("ctrl+left", None, 2, b"\x1b[1;5D"),
+        ("한", "한", 24, b"\x1b[54620;;54620u"),
+        ("a", "a", 16, b"a"),
+        ("a", "a", 2, b"a"),
+        ("enter", "\r", 2, b"\r"),
+    ]
+    for key, ch, flags, expected in cases:
+        assert key_to_bytes(_ev(key, ch), flags) == expected, (key, flags)
+
+
+async def test_modify_other_keys_1_preserves_control_aliases():
+    cases = [
+        ("ctrl+p", "\x10", b"\x10"),
+        ("ctrl+bracketleft", "\x1b", b"\x1b"),
+        ("ctrl+full_stop", None, b"\x1b[27;5;46~"),
+        ("ctrl+shift+p", None, b"\x10"),
+        ("alt+shift+a", "A", b"\x1b[27;4;65~"),
+        ("ctrl+minus", None, b"\x1b[27;5;45~"),
+        ("shift+tab", None, b"\x1b[Z"),
+        ("alt+backspace", None, b"\x1b\x7f"),
+        ("ctrl+enter", None, b"\x1b[27;5;13~"),
+        ("ctrl+escape", None, b"\x1b"),
+        ("alt+shift+escape", None, b"\x1b[27;4;27~"),
+    ]
+    for key, ch, expected in cases:
+        assert key_to_bytes(_ev(key, ch), 0, 1) == expected, key
+
+
+async def test_keyboard_extensions_keep_legacy_layout_flags():
+    app = _App({"panes": [{"id": 1, "kbd": 5, "kbd_ext": 26}], "active": 1})
+    assert app._input_target_kbd() == 31
+    app = _App({"panes": [{"id": 1, "kbd": 5}], "active": 1})
+    assert app._input_target_kbd() == 5
+    async with running_server() as (srv, task, sock):
+        sess = srv.ensure_default_session(80, 24)
+        p = sess.active_window.active_pane
+        p.feed(b"\x1b[>26u\x1b[>4;2m")
+        lay = srv._layout_msg(sess)
+        pm = next(q for q in lay["panes"] if q["id"] == lay["active"])
+        assert "kbd" not in pm and pm["kbd_ext"] == 26 and pm["mok"] == 2
+
+
+async def test_real_pty_app_receives_all_keys_text_then_mok1():
+    import base64
+    from types import SimpleNamespace
+
+    with tempfile.TemporaryDirectory(prefix="pytmux-kbd927-") as d:
+        script, capture = os.path.join(d, "dump.py"), os.path.join(d, "in.txt")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(_DUMP_893.replace(">5u", ">31u").replace(">4;2m", ">4;1m"))
+        enter = "\r" if os.name == "nt" else "\n"
+
+        def received():
+            try:
+                with open(capture, "rb") as fp:
+                    lines = fp.read().split(b"\n")[1:-1]
+                return bytes.fromhex(b"".join(lines).decode("ascii"))
+            except OSError:
+                return b""
+
+        async with running_server() as (srv, task, sock):
+            sess = srv.ensure_default_session(80, 24)
+            p = sess.active_window.active_pane
+
+            def app():
+                return _App(srv._layout_msg(sess))
+
+            await _wait(lambda: p._fed_bytes > 0, 20)
+            p.pty.write(f'"{sys.executable}" "{script}" "{capture}"{enter}'.encode())
+            try:
+                assert await _wait(lambda: app()._input_target_kbd() == 31, 20), p.kbd_flags
+                assert app()._input_target_mok() == 1
+                assert await _wait(lambda: b"\x1b[?29u" in received()
+                                   and b"\x1b[>4;1m" in received(), 5), received()
+                first = b"".join(key_to_bytes(_ev(key, ch), app()._input_target_kbd(), 1)
+                                 for key, ch in (("enter", "\r"), ("shift+a", "A"), ("한", "한")))
+                assert first == b"\x1b[13u\x1b[97:65;2;65u\x1b[54620;;54620u", first
+                client = SimpleNamespace(session=sess)
+                srv._handle_input(client, {"data": base64.b64encode(first)})
+                assert await _wait(lambda: first in received(), 5), received()
+                repeat = b"\x1b[97;2:2;65u"
+                released = b"\x1b[97;1:3u"
+                frame = {"pane": p.id, "kbd_release": 31, "data": base64.b64encode(released)}
+                srv._handle_input(client, {"data": base64.b64encode(repeat)})
+                srv._handle_input(client, frame)
+                assert await _wait(lambda: repeat + released in received(), 5), received()
+                p.pty.write(b"P")
+                assert await _wait(lambda: app()._input_target_kbd() == 0, 5)
+                srv._handle_input(client, frame)
+                second = key_to_bytes(_ev("ctrl+full_stop", None), 0, app()._input_target_mok())
+                assert second == b"\x1b[27;5;46~", second
+                srv._handle_input(client, {"data": base64.b64encode(second)})
+                assert await _wait(lambda: second in received(), 5), received()
+                assert received().count(released) == 1, received()
+            finally:
+                p.pty.write(b"q")
+            assert await _wait(lambda: p.mok == 0, 5)

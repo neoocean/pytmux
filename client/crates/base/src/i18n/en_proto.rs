@@ -127,6 +127,20 @@ pub static EN: &[(&str, &str)] = &[
     // 대상이 아니라(모듈 머리말의 "서버 어휘" 규약) 이 둘만 옮긴다.
     ("PATH 의 pytmux", "pytmux on PATH"),
     ("트리의 pytmux.py", "pytmux.py in the tree"),
+    ("완전 재시작 중…", "Cold restart in progress…"),
+    ("확인한 서버에 더 이상 연결되어 있지 않습니다.", "The confirmed server is no longer connected."),
+    ("새 GUI가 준비되기 전에 종료됐습니다 ({status}).", "The new GUI exited before it was ready ({status})."),
+    ("새 GUI 준비 대기 시간이 초과됐습니다.", "Timed out waiting for the new GUI to become ready."),
+    ("완전 재시작 도우미와 연결이 끊겼습니다.", "The cold restart helper disconnected."),
+    ("완전 재시작 도우미가 서버 인증 정보를 받지 못했습니다.", "The cold restart helper received no server identity."),
+    ("완전 재시작 대기 시간이 초과됐습니다.", "Timed out waiting for cold restart."),
+    ("pytmux: pty-host가 안전한 완전 재시작을 지원하지 않습니다 ({endpoint})", "pytmux: the PTY host does not support safe cold restart ({endpoint})"),
+    ("현재 서버의 인증 정보를 확인할 수 없습니다.", "Could not verify the current server identity."),
+    ("pytmux: 완전 재시작 실패 ({error})", "pytmux: cold restart failed ({error})"),
+    (
+        "완전 재시작은 로컬 서버에서만 사용할 수 있습니다.",
+        "Cold restart is available only for a local server.",
+    ),
     (
         "서버를 띄울 pytmux 를 찾지 못했습니다 (찾아본 곳: {tried}). {hint}",
         "Could not find a pytmux to start the server (looked in: {tried}). {hint}",
@@ -195,6 +209,10 @@ pub static EN: &[(&str, &str)] = &[
     ("새 탭 (새 윈도우 1개 생성, = new-window)", "New tab (creates one new window, = new-window)"),
     ("새 탭에서 Claude Code 실행 (현재 디렉토리 · esc c · 실행할 명령은 set claude-command)", "New tab running Claude Code (current dir · esc c · command from set claude-command)"),
     ("서버와 모든 탭/셸 종료", "Kill server and all tabs/shells"),
+    (
+        "완전 재시작 — 모든 라이브 셸과 작업을 종료한 뒤 서버와 클라이언트를 새로 기동",
+        "Cold restart — end all live shells and jobs, then start a fresh server and client",
+    ),
     ("설정 파일 다시 불러오기", "Reload config file"),
     ("세션이 0개여도 서버 종료 on/off — tmux exit-empty 동형, off=원격 federation 링크 보존용 상주(exit-empty on|off|toggle)", "Exit server when session count hits 0 on/off — tmux exit-empty equivalent, off=stay resident for remote federation links (exit-empty on|off|toggle)"),
     ("Claude 입력칸 exit! 로 Claude 와 셸을 함께 끝내 탭 닫기 on/off(exit-bang on|off|toggle)", "Claude prompt exit! ends Claude and the shell to close the tab on/off (exit-bang on|off|toggle)"),

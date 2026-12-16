@@ -30,6 +30,9 @@ async def test_python_verdict_reads_the_summary_not_the_return_code():
     assert check_all.python_suite_verdict(out, 0) == "4건 실패(통과 1663)"
     # rc 1 인데 요약은 깨끗하다(러너 뒷정리에서 난 rc) — 실패로 안 본다.
     assert check_all.python_suite_verdict("1663 passed, 0 failed\n", 1) is None
+    # 시험이 띄운 자식 러너의 요약줄이 앞에 섞여도 마지막 줄(이 실행의 요약)로 판정한다.
+    nested = "0 passed, 0 failed\n  PASS  x\n3543 passed, 4 failed\n"
+    assert check_all.python_suite_verdict(nested, 0) == "4건 실패(통과 3543)"
 
 
 async def test_python_verdict_treats_a_truncated_run_as_failure():

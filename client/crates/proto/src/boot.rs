@@ -45,12 +45,25 @@ impl Launcher {
     /// 지목한 엔드포인트에 띄우는 argv(pytmux-586 G2). ⚠ `--socket` 은 서브커맨드 **앞**이다 —
     /// 정본 argparse 는 그것을 최상위 옵션으로만 받는다(`pytmux start-server --socket X` 는 거절).
     pub fn start_server_argv_at(&self, socket: Option<&str>) -> Vec<String> {
+        let mut argv = self.argv_at(socket);
+        argv.push("start-server".to_owned());
+        argv
+    }
+
+    /// argv for the canonical cold restart of the connected, local endpoint.
+    pub fn restart_cold_argv(&self, socket: &str) -> Vec<String> {
+        let mut argv = self.argv_at(Some(socket));
+        // An older launcher must reject this request before it can read a fresh token.
+        argv.extend(["restart-cold", "--yes", "--require-token"].map(str::to_owned));
+        argv
+    }
+
+    fn argv_at(&self, socket: Option<&str>) -> Vec<String> {
         let mut argv = self.0.clone();
         if let Some(socket) = socket {
             argv.push("--socket".to_owned());
             argv.push(socket.to_owned());
         }
-        argv.push("start-server".to_owned());
         argv
     }
 }
@@ -379,6 +392,271 @@ pub fn means_no_server(err: &AttachError) -> bool {
     }
 }
 
+/// Private entry point for helpers that wait for the successor's ready signal.
+pub const RESTART_COLD_HELPER_ARG: &str = "--internal-restart-cold-ready";
+
+/// Whether the endpoint can be restarted by this machine's launcher.
+pub fn restart_cold_is_local(socket: &str) -> bool {
+    if socket.is_empty() || socket.starts_with("ssh:") {
+        return false;
+    }
+    match crate::endpoint::parse(socket) {
+        crate::endpoint::Endpoint::Unix { .. } => true,
+        crate::endpoint::Endpoint::Tcp { host, .. } => {
+            host.eq_ignore_ascii_case("localhost")
+                || host.parse::<std::net::IpAddr>().is_ok_and(|address| match address {
+                    std::net::IpAddr::V4(address) => address.is_loopback(),
+                    std::net::IpAddr::V6(address) => address
+                        .to_ipv4_mapped()
+                        .map_or_else(|| address.is_loopback(), |mapped| mapped.is_loopback()),
+                })
+        }
+    }
+}
+
+/// Only a normal exit with status 0 permits launching the successor GUI.
+pub fn restart_cold_should_relaunch(exit_code: Option<i32>) -> bool {
+    exit_code == Some(0)
+}
+
+fn require_local_restart_endpoint(socket: &str) -> Result<(), String> {
+    if restart_cold_is_local(socket) {
+        Ok(())
+    } else {
+        Err(t("완전 재시작은 로컬 서버에서만 사용할 수 있습니다.").to_owned())
+    }
+}
+
+// A cold restart belongs to the process, even when it has several windows.
+type ColdResult = std::sync::mpsc::Receiver<Result<(), String>>;
+static COLD_RESTART: std::sync::Mutex<Option<(ColdResult, Instant)>> = std::sync::Mutex::new(None);
+
+pub fn restart_cold_pending() -> bool {
+    COLD_RESTART.lock().unwrap().is_some()
+}
+
+pub fn poll_restart_cold() -> Option<Result<(), String>> {
+    let mut restart = COLD_RESTART.lock().unwrap();
+    take_cold_result(&mut restart, Instant::now())
+}
+
+fn take_cold_result(
+    restart: &mut Option<(ColdResult, Instant)>,
+    now: Instant,
+) -> Option<Result<(), String>> {
+    use std::sync::mpsc::TryRecvError;
+
+    let (result, deadline) = restart.as_ref()?;
+    let result = match result.try_recv() {
+        Ok(result) => result,
+        Err(TryRecvError::Empty) if now < *deadline => return None,
+        Err(TryRecvError::Empty) => Err(t("완전 재시작 대기 시간이 초과됐습니다.").to_owned()),
+        Err(TryRecvError::Disconnected) => Err(t("완전 재시작 도우미와 연결이 끊겼습니다.").to_owned()),
+    };
+    *restart = None;
+    Some(result)
+}
+
+/// Start the helper and keep the current GUI until its successor is ready.
+pub fn spawn_restart_cold_helper(socket: &str, token: &str) -> Result<(), String> {
+    use std::io::{Read, Write};
+
+    let mut restart = COLD_RESTART.lock().unwrap();
+    if restart.is_some() {
+        return Err(t("완전 재시작 중…").to_owned());
+    }
+
+    require_local_restart_endpoint(socket)?;
+    let exe = base::restart::relaunch_executable().map_err(|err| err.to_string())?;
+    let log_path = crate::endpoint::parse(socket).crash_log_file();
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|err| format!("{}: {err}", log_path.display()))?;
+    let mut command = Command::new(exe);
+    command
+        .arg(RESTART_COLD_HELPER_ARG)
+        .arg(socket)
+        .args(std::env::args_os().skip(1))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::from(log));
+    detach_restart_helper(&mut command);
+    let (send, result) = std::sync::mpsc::channel();
+    let token = token.to_owned();
+    let deadline = Instant::now() + COLD_HELPER_TIMEOUT;
+    std::thread::Builder::new()
+        .spawn(move || {
+            let mut run = || -> std::io::Result<()> {
+                let mut child = command.spawn()?;
+                let mut input = child.stdin.take().expect("piped stdin");
+                let sent = if Instant::now() < deadline {
+                    writeln!(input, "{token}")
+                } else {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut, t("완전 재시작 대기 시간이 초과됐습니다."),
+                    ))
+                };
+                drop(input);
+                if let Err(error) = sent {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error);
+                }
+                let status = wait_for_cold_child(
+                    &mut child, deadline, None,
+                )?.expect("helper exit status");
+                if status.success() {
+                    return Ok(());
+                }
+                let mut reason = String::new();
+                if let Some(out) = child.stdout.take() {
+                    out.take(4096).read_to_string(&mut reason)?;
+                }
+                Err(std::io::Error::other(if reason.trim().is_empty() {
+                    status.to_string()
+                } else {
+                    reason.trim().to_owned()
+                }))
+            };
+            let result = run().map_err(|err| format!("{err} ({})", log_path.display()));
+            let _ = send.send(result);
+        })
+        .map_err(|err| err.to_string())?;
+    *restart = Some((result, deadline));
+    Ok(())
+}
+
+#[cfg(windows)]
+fn detach_restart_helper(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+}
+
+#[cfg(unix)]
+fn detach_restart_helper(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid is async-signal-safe and only changes the child session.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
+const COLD_LAUNCHER_TIMEOUT: Duration = Duration::from_secs(65);
+const COLD_GUI_TIMEOUT: Duration = Duration::from_secs(20);
+const COLD_HELPER_TIMEOUT: Duration = Duration::from_secs(90);
+/// One-use path where the successor signals its first authenticated window.
+pub const COLD_READY_ENV: &str = "PYTMUX_COLD_READY_FILE";
+
+fn wait_for_cold_child(
+    child: &mut std::process::Child,
+    deadline: Instant,
+    ready: Option<&std::path::Path>,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            if ready.is_some() {
+                return Err(std::io::Error::other(base::i18n::tf(
+                    "새 GUI가 준비되기 전에 종료됐습니다 ({status}).",
+                    &[("status", &status.to_string())],
+                )));
+            }
+            return Ok(Some(status));
+        }
+        if ready.is_some_and(|path| path.is_file()) {
+            return Ok(None);
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                t(if ready.is_some() {
+                    "새 GUI 준비 대기 시간이 초과됐습니다."
+                } else {
+                    "완전 재시작 대기 시간이 초과됐습니다."
+                }),
+            ));
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// Restart the server and wait for the successor's authenticated first window.
+pub fn run_restart_cold_helper(
+    socket: &str,
+    gui_args: impl IntoIterator<Item = OsString>,
+) -> Result<(), String> {
+    use std::io::{BufRead, Read};
+
+    require_local_restart_endpoint(socket)?;
+    let exe = base::restart::relaunch_executable().map_err(|err| err.to_string())?;
+
+    let mut token = String::new();
+    std::io::stdin().lock().read_line(&mut token).map_err(|err| err.to_string())?;
+    let token = token.trim();
+    if token.is_empty() {
+        return Err(t("완전 재시작 도우미가 서버 인증 정보를 받지 못했습니다.").to_owned());
+    }
+
+    let launcher = Search::discover()
+        .launcher()
+        .map_err(BootError::NoLauncher)
+        .map_err(|err| err.to_string())?;
+    let argv = launcher.restart_cold_argv(socket);
+    let mut command = Command::new(&argv[0]);
+    command
+        .args(&argv[1..])
+        .env("PYTMUX_COLD_RESTART_TOKEN", token)
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    no_window(&mut command);
+    let mut launcher_child = command.spawn().map_err(|err| format!("{}: {err}", argv[0]))?;
+    let status = wait_for_cold_child(&mut launcher_child, Instant::now() + COLD_LAUNCHER_TIMEOUT, None)
+        .map_err(|err| format!("{}: {err}", argv[0]))?
+        .expect("launcher exit status");
+    if !restart_cold_should_relaunch(status.code()) {
+        let mut output = Vec::new();
+        if let Some(stderr) = launcher_child.stderr.take() {
+            let _ = stderr.take(4096).read_to_end(&mut output);
+        }
+        if let Some(reason) = last_line(&output) {
+            return Err(reason);
+        }
+        return Err(format!("{}: {status}", argv[0]));
+    }
+
+    let ready = crate::endpoint::parse(socket).crash_log_file().with_extension(format!(
+        "cold-ready-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default().as_nanos(),
+    ));
+    let mut child = Command::new(exe)
+        .args(gui_args)
+        .arg("--socket")
+        .arg(socket)
+        .env("PYTMUX_COLD_REATTACH_ONLY", "1")
+        .env(COLD_READY_ENV, &ready)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("pytmux-gui: {err}"))?;
+    let result = wait_for_cold_child(&mut child, Instant::now() + COLD_GUI_TIMEOUT, Some(&ready));
+    let _ = std::fs::remove_file(ready);
+    result.map(|_| ()).map_err(|err| err.to_string())
+}
+
 /// 런처가 끝나기를 기다리는 상한.
 ///
 /// 정본은 자기 안에서 인증까지 기다린다(로컬 예산 ≈4초). 그보다 넉넉히 두되 **무한은
@@ -440,14 +718,30 @@ fn run_launcher(launcher: &Launcher, socket: Option<&str>) -> Result<(), BootErr
         source,
     })?;
 
-    let deadline = Instant::now() + START_TIMEOUT;
+    let started = Instant::now();
+    let mut deadline = started + START_TIMEOUT;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    return Err(BootError::Timeout);
+                    // Python validates the owner and waits at most 70 s, then
+                    // uses the usual startup budget. Ignore old marker files here too.
+                    let endpoint = socket.map(crate::endpoint::parse)
+                        .or_else(|| crate::endpoint::candidates().into_iter().next());
+                    if deadline == started + START_TIMEOUT
+                        && endpoint.is_some_and(|ep| {
+                            ep.cold_reservation_file().metadata()
+                                .and_then(|state| state.modified()).ok()
+                                .and_then(|stamp| stamp.elapsed().ok())
+                                .is_some_and(|age| age < Duration::from_secs(70))
+                        })
+                    {
+                        deadline = started + Duration::from_secs(100);
+                    } else {
+                        let _ = child.kill();
+                        return Err(BootError::Timeout);
+                    }
                 }
                 std::thread::sleep(POLL);
             }

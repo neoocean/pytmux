@@ -22,7 +22,7 @@
 대역 — 일별(`claude-token-log`)·기간·세션·머신·한도(`usage-panel`)·경고 이력 판과 탭 띠,
 모델·컨텍스트 고르개(`model`) — 은 pytmux-884(토큰 은퇴 B5 · 시나리오
 `pytmux/claude_token_tracking_retirement_scenario_2026-12-09` §13 Q3·Q4)에서 걷었다. 그 이름들은
-이제 `cmdmap.RETIRED` 가 안내로 답한다(화면이 안 열린다).
+옛 이름으로는 화면이 열리지 않는다.
 
 # UI 무의존
 

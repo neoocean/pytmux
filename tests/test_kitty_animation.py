@@ -23,7 +23,7 @@ RGB 원본은 불투명) ③ ``a=c`` 와 kitty 오류 이름 ④ ``a=a`` 상태�
 뮤테이션 반증(실측 · 보고에 기록): 와이어의 ``img.shown`` → ``img`` · ``image_by_hash`` 의 프레임 훑기
 제거 · ``_free`` 의 ``held`` → ``nbytes`` · ``_blit`` 반투명 섞기 → 덮어쓰기 · ``_make_room`` 의
 «자기는 안 비운다» 제거 · ``_control`` 의 범위 검사 제거 · ``_compose`` 겹침 검사 제거 ·
-``_pixels`` 의 PNG 가드 제거 · ``_set_frame`` 의 ``anim=`` 승계 제거 · 없는 ``r`` 을 새 프레임으로
+``_set_frame`` 의 ``anim=`` 승계 제거 · 없는 ``r`` 을 새 프레임으로
 당기기 제거 등 — 각각 아래 시험이 운다.
 """
 import base64
@@ -277,15 +277,18 @@ def test_control_on_an_image_without_frames_and_by_number():
 
 # ── ⑦ 거절 ──────────────────────────────────────────────────────────────────
 
-def _png(w=2, h=2):
+def _png(w=2, h=2, rgba=None, *, idat=None):
     import struct
     import zlib
 
     def ch(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
-    rows = b"".join(b"\x00" + b"\xff\x00\x00\xff" * w for _ in range(h))
+    if idat is None:
+        rgba = px(RED) * (w * h) if rgba is None else rgba
+        rows = b"".join(b"\x00" + rgba[i:i + 4 * w] for i in range(0, len(rgba), 4 * w))
+        idat = zlib.compress(rows)
     return (b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
-            + ch(b"IDAT", zlib.compress(rows)) + ch(b"IEND", b""))
+            + ch(b"IDAT", idat) + ch(b"IEND", b""))
 
 
 def test_frame_refusals():
@@ -293,7 +296,6 @@ def test_frame_refusals():
     r.root(px(RED, RED), 2)
     cases = [
         ("a=f,i=5,f=32,s=1,v=1;" + b64(px(GREEN)), "ENOENT"),          # 그림 없음
-        ("a=f,i=1,f=100;" + b64(_png()), "ENOTSUP"),                    # PNG 프레임
         ("a=f,i=1,f=32,s=3,v=1;" + b64(px(RED, RED, RED)), "EINVAL"),   # 그림보다 넓다
         ("a=f,i=1,f=32,s=1,v=1,c=5;" + b64(px(RED)), "EINVAL"),         # 기준 프레임 없음
         ("a=f,i=1,t=f,f=32,s=1,v=1;" + b64(b"/etc/passwd"), "EPERM"),   # 파일 매체(같은 가드)
@@ -304,18 +306,67 @@ def test_frame_refusals():
     assert r.img().anim is None or r.img().anim.count == 1
 
 
-def test_png_root_takes_new_frames_but_not_its_own_pixels():
+def test_chunked_png_frame_uses_ihdr_and_blends():
     r = Rig()
-    r.send("a=T,f=100,i=1;" + b64(_png(2, 2)))
-    r.codes()
+    r.root(px(BLUE, BLUE), 2)
+    enc = b64(_png(1, 1, px((255, 0, 0, 128))))
+    r.send("a=f,i=1,f=100,c=1,x=1,s=8,v=8,m=1;" + enc[:20])
+    assert r.codes() == [] and r.img().anim is None
+    r.send("m=0;" + enc[20:])
+    assert r.codes() == ["OK"]
+    assert r.frame(2) == [BLUE, (128, 0, 127, 255)]
+
+
+def test_png_root_is_decoded_for_reference_edit_and_composition():
+    r = Rig()
+    png = _png(rgba=px(RED, BLUE, RED, RED))
+    r.send("a=T,f=100,i=1;" + b64(png))
+    assert r.codes() == ["OK"]
+    original_hash = r.img().hash
+    r.send("a=f,i=1,f=32,s=1,v=1,c=1;" + b64(px(GREEN)))
+    assert r.codes() == ["OK"] and r.frame(2) == [GREEN, BLUE, RED, RED]
+    r.send("a=c,i=1,r=1,c=2,w=1,h=1,X=1,C=1")
+    assert r.codes() == ["OK"] and r.frame(2) == [BLUE, BLUE, RED, RED]
+    assert (r.img().fmt, r.img().data, r.img().hash) == (100, png, original_hash)
+    assert r.eng.used == len(png) + 16
+    r.send("a=c,i=1,r=2,c=1,w=1,h=1,x=1,y=1,C=1")
+    assert r.codes() == ["OK"] and r.frame(1) == [RED, BLUE, RED, BLUE]
+    assert r.img().fmt == 32 and r.img().hash != original_hash
+    assert r.frame(2) == [BLUE, BLUE, RED, RED] and r.eng.used == 32
+
+    r.send("a=t,f=100,i=1;" + b64(png))
+    assert r.codes() == ["OK"]
+    r.send("a=f,i=1,f=100,r=1,y=1,X=1;" + b64(_png(1, 1, px(BLUE))))
+    assert r.codes() == ["OK"] and r.frame(1) == [RED, BLUE, BLUE, RED]
+    assert r.img().fmt == 32 and r.eng.used == 16
+
+
+def test_png_animation_errors_preserve_frames_and_static_passthrough():
+    r = Rig()
+    broken = _png(2, 2, idat=b"invalid zlib")
+    r.send("a=T,f=100,i=1;" + b64(broken))
+    assert r.codes() == ["OK"] and r.img().data == broken
     r.send("a=f,i=1,f=32,s=1,v=1,Y=%d;" % 0xFFFFFFFF + b64(px(GREEN)))
     assert r.codes() == ["OK"] and r.frame(2) == [GREEN] + [(255, 255, 255, 255)] * 3
-    for body in ("a=f,i=1,f=32,s=1,v=1,c=1;" + b64(px(GREEN)),
-                 "a=f,i=1,f=32,s=1,v=1,r=1;" + b64(px(GREEN)),
-                 "a=c,i=1,r=1,c=2", "a=c,i=1,r=2,c=1"):
-        r.send(body)
-        assert r.codes() == ["ENOTSUP"], body
-    assert r.img().fmt == 100 and r.img().anim.count == 2
+    for command in ("a=f,i=1,f=100,r=2;" + b64(broken),
+                    "a=f,i=1,f=32,s=1,v=1,c=1;" + b64(px(BLUE)),
+                    "a=c,i=1,r=2,c=1"):
+        r.send(command)
+        assert r.codes() == ["EINVAL"]
+        assert r.img().data == broken and r.img().anim.count == 2
+        assert r.frame(2) == [GREEN] + [(255, 255, 255, 255)] * 3
+        assert r.eng.used == len(broken) + 16
+
+
+def test_oversized_png_is_only_refused_when_animation_needs_pixels():
+    r = Rig()
+    png = _png(1024, 1025, idat=b"")
+    r.send("a=T,f=100,i=1;" + b64(png))
+    assert r.codes() == ["OK"] and r.img().data == png
+    r.send("a=f,i=1,f=100;" + b64(png))
+    r.send("a=f,i=1,f=32,s=1,v=1,c=1;" + b64(px(GREEN)))
+    assert r.codes() == ["EFBIG", "EFBIG"]
+    assert r.img().anim is None and r.eng.used == len(png)
 
 
 def test_sixel_images_cannot_be_animated():
@@ -1085,11 +1136,11 @@ def test_feature_query_echoes_the_supported_non_default_keys():
 
 
 def test_feature_query_leaves_out_what_we_refuse():
-    # 파일·공유메모리 매체(EPERM) · 색인 포맷 · PNG 프레임(ENOTSUP) · 너무 큰 변 · 모르는 지우기 모드 ·
+    # 파일·공유메모리 매체(EPERM) · 너무 큰 변 · 모르는 지우기 모드 ·
     # 정지/재생 밖의 s · X=2(덮어쓰기는 1 뿐) · 파일용 S/O · 모르는 압축 · 정의 안 된 사용 힌트.
-    assert _fq("a=q,i=1,e=T,t=f,f=8") == ["\x1b_Gi=1,e=T;OK\x1b\\"]
-    assert _fq("a=q,i=1,e=t,t=s,f=16,S=9,O=3,o=x,N=2") == ["\x1b_Gi=1,e=t;OK\x1b\\"]
-    assert _fq("a=q,i=1,e=f,f=100") == ["\x1b_Gi=1,e=f;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=T,t=f,f=8") == ["\x1b_Gi=1,e=T,f=8;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=t,t=s,f=16,S=9,O=3,o=x,N=2") == ["\x1b_Gi=1,e=t,f=16;OK\x1b\\"]
+    assert _fq("a=q,i=1,e=f,f=100") == ["\x1b_Gi=1,e=f,f=100;OK\x1b\\"]
     assert _fq("a=q,i=1,e=f,f=24") == ["\x1b_Gi=1,e=f,f=24;OK\x1b\\"]
     assert _fq("a=q,i=1,e=t,s=%d,v=4" % (kittygfx.MAX_SIDE + 1)) == ["\x1b_Gi=1,e=t,v=4;OK\x1b\\"]
     assert _fq("a=q,i=1,e=d,d=q") == ["\x1b_Gi=1,e=d;OK\x1b\\"]
@@ -1098,6 +1149,14 @@ def test_feature_query_leaves_out_what_we_refuse():
     assert _fq("a=q,i=1,e=T,C=2,U=2") == ["\x1b_Gi=1,e=T;OK\x1b\\"]
     # 모르는 동작 → e 없이 OK(스펙: e 가 없으면 미지원).
     assert _fq("a=q,i=1,e=x,U=1") == ["\x1b_Gi=1;OK\x1b\\"]
+
+
+def test_feature_query_advertises_indexed_transmission_but_not_frames():
+    for fmt in (8, 16):
+        for action in "tTqf":
+            reported = f",f={fmt}" if action != "f" else ""
+            assert _fq(f"a=q,i=1,e={action},f={fmt};!!!!") == [
+                f"\x1b_Gi=1,e={action}{reported};OK\x1b\\"]
 
 
 def test_feature_query_honesty_id_and_quiet():
@@ -1129,5 +1188,5 @@ def test_real_pane_feature_query_reaches_the_pty():
     p.gfx_display_ok = lambda: True
     with patched(model, REPLY_TO_CHILD=True):
         p.feed(G(b"a=q,i=31,e=f,r=1,X=1,f=100"))
-    assert p.pty.out == b"\x1b_Gi=31,e=f,r=1,X=1;OK\x1b\\"
+    assert p.pty.out == b"\x1b_Gi=31,e=f,f=100,r=1,X=1;OK\x1b\\"
     assert p.gfx.images() == {}, "기능 질의가 그림을 저장했다"

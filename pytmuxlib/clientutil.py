@@ -934,8 +934,12 @@ def _modified_key_bytes(mods: set, base: str, character) -> bytes | None:
 # 자판 배열과 무관하지만 구두점의 Shift 짝(1 → !)은 배열 추측이 된다. 기본 배열 키(base layout)는 안
 # 싣는다(물리 배열을 모른다 · 같으면 생략이 스펙). 결정 기록 = 트래커 pytmux-893 코멘트(D2).
 KBD_DISAMBIGUATE = 0b1
+KBD_EVENT_TYPES = 0b10
 KBD_ALTERNATE = 0b100
+KBD_ALL_KEYS = 0b1000
+KBD_TEXT = 0b10000
 _KITTY_FUNC_CODE = {"escape": 27, "enter": 13, "tab": 9, "backspace": 127}
+_KITTY_HIGH_FUNCTIONS = {f"f{n}": 57376 + n - 13 for n in range(13, 36)}
 
 
 def _kitty_key_bytes(mods: set, base: str, character, kbd: int = KBD_DISAMBIGUATE) -> bytes | None:
@@ -981,19 +985,25 @@ def _kitty_key_bytes(mods: set, base: str, character, kbd: int = KBD_DISAMBIGUAT
 #  · Backspace: Ctrl **단독**만 레거시(^H), 그 밖의 수식 → `27;N;127~`.
 #  · Ctrl/Alt + Esc → `27;N;27~`. Shift+Esc 는 pytmux «앱에 ESC»(`e_sesc`)라 Shift 를 뗀다.
 #  · 화살표·Home/End·F키·편집키는 종전 그대로(xterm 도 «다른 키» 에서 뺀다 — 이미 수식 형식이 있다).
-# 레벨 1 은 요청한 앱이 실측되지 않아 넣지 않았다(트래커 pytmux-893 D1). GUI = `base::keys::encode_mok2`.
 MOK_LEVEL_2 = 2
+_MOK_CONTROL_ALIASES = {ch: code for ch, code in _XT_CTRL_PUNCT.items() if ch != "-"}
+_MOK_CONTROL_ALIASES.update({"\x60": 0, "3": 27, "4": 28, "5": 29, "7": 31, "8": 127, "~": 30})
 _MOK_FUNC_CODE = {"escape": 27, "enter": 13, "tab": 9, "backspace": 127}
 
 
-def _mok2_key_bytes(mods: set, base: str, character) -> bytes | None:
-    """modifyOtherKeys 2 인 패널에 보낼 `CSI 27;N;코드~`. 레거시 그대로 가야 하는 키면 None."""
+def _mok_key_bytes(mods: set, base: str, character, level: int) -> bytes | None:
+    """xterm modifyOtherKeys, using the default CSI 27;modifier;code~ format."""
     if not mods or not mods <= _XT_MOD_BITS.keys():
         return None
     if base in _MOK_FUNC_CODE:
         if base == "escape":
-            mods = mods - {"shift"}          # Shift+Esc = «앱에 ESC»
+            if level == 1 and "alt" not in mods:
+                return None
+            if level == 2:
+                mods = mods - {"shift"}      # Shift+Esc = «앱에 ESC»
         if not mods or (base == "backspace" and mods == {"ctrl"}):
+            return None
+        if level == 1 and (base == "backspace" or (base == "tab" and mods == {"shift"})):
             return None
         code = _MOK_FUNC_CODE[base]
     else:
@@ -1011,9 +1021,67 @@ def _mok2_key_bytes(mods: set, base: str, character) -> bytes | None:
             ch = ch.upper()                  # Shift 를 수식으로만 준 단말 — 코드는 Shift 된 글자
         if mods == {"shift"} and ch != " ":
             return None                      # Shift 만이면 글자 그대로
+        if level == 1:
+            if mods == {"shift"}:
+                return None
+            if "ctrl" in mods and "alt" not in mods:
+                if ch.isascii() and ch.isalpha():
+                    return bytes([ord(ch.lower()) - 96])
+                if ch in _MOK_CONTROL_ALIASES and ("shift" not in mods or ch in " @^~"):
+                    return bytes([_MOK_CONTROL_ALIASES[ch]])
         code = ord(ch)
     n = 1 + sum(_XT_MOD_BITS[m] for m in mods)
     return f"\x1b[27;{n};{code}~".encode()
+
+
+def _kitty_press_bytes(mods: set, base: str, character, kbd: int) -> bytes | None:
+    if not mods <= _XT_MOD_BITS.keys():
+        return None
+    if base in _XT_CSI_FINAL or base in _XT_TILDE or base in _XT_SS3_FN:
+        n = 1 + sum(_XT_MOD_BITS[m] for m in mods)
+        if base in _XT_TILDE or base == "f3":
+            code = 13 if base == "f3" else _XT_TILDE[base]
+            params = str(code) if n == 1 else f"{code};{n}"
+            return f"\x1b[{params}~".encode()
+        final = _XT_CSI_FINAL.get(base) or _XT_SS3_FN[base]
+        return f"\x1b[{'' if n == 1 else f'1;{n}'}{final}".encode()
+
+    if base in _KITTY_HIGH_FUNCTIONS:
+        n = 1 + sum(_XT_MOD_BITS[m] for m in mods)
+        return f"\x1b[{_KITTY_HIGH_FUNCTIONS[base]}{'' if n == 1 else f';{n}'}u".encode()
+
+    if not kbd & KBD_ALL_KEYS:
+        if base in {"enter", "tab", "backspace"} and not kbd & KBD_DISAMBIGUATE:
+            return None
+        return _kitty_key_bytes(mods, base, character, kbd)
+
+    code = _KITTY_FUNC_CODE.get(base)
+    ch = None
+    if code is None:
+        ch = _key_base_char(base, None) or _key_base_char(base, character)
+        if not ch or not ch.isprintable():
+            return None
+        if ch.isascii() and ch.isupper():
+            ch = ch.lower()
+            mods = mods | {"shift"}
+        code = ord(ch)
+    if base == "escape":
+        mods = mods - {"shift"}  # Shift+Esc sends Escape to the pane.
+    n = 1 + sum(_XT_MOD_BITS[m] for m in mods)
+    key = str(code)
+    if ch and kbd & KBD_ALTERNATE and "shift" in mods and "a" <= ch <= "z":
+        key += f":{ord(ch.upper())}"
+
+    text = ""
+    if ch and not mods & {"ctrl", "alt"} and kbd & KBD_TEXT:
+        text = character if character and all(not (ord(c) < 32 or 127 <= ord(c) <= 159)
+                                              for c in character) else ""
+        if not text:
+            text = ch.upper() if "shift" in mods and ch.isascii() and ch.isalpha() else ch
+    if text:
+        points = ":".join(str(ord(c)) for c in text)
+        return f"\x1b[{key};{n if n != 1 else ''};{points}u".encode()
+    return f"\x1b[{key}{'' if n == 1 else f';{n}'}u".encode()
 
 
 def key_to_bytes(event: events.Key, kbd: int = 0, mok: int = 0) -> bytes:
@@ -1021,13 +1089,19 @@ def key_to_bytes(event: events.Key, kbd: int = 0, mok: int = 0) -> bytes:
     `mok` = 그 패널의 xterm modifyOtherKeys 레벨(pytmux-893 — kitty 플래그가 0 일 때만 본다)."""
     k = event.key
     ch = event.character
-    if kbd & KBD_DISAMBIGUATE or (not kbd and mok == MOK_LEVEL_2):
+    if not kbd & KBD_ALL_KEYS:
+        kbd &= ~KBD_TEXT
+    kbd &= KBD_DISAMBIGUATE | KBD_EVENT_TYPES | KBD_ALTERNATE | KBD_ALL_KEYS | KBD_TEXT
+    if kbd & (KBD_DISAMBIGUATE | KBD_EVENT_TYPES | KBD_ALL_KEYS) or (not kbd and mok in (1, 2)):
         # 아래 «한 이름으로 접힌» 둘 중 Alt+Backspace 만 두 규약에서 다른 바이트를 갖는다.
         parts = ("alt+backspace" if k == "ctrl+w" and ch is None else k).split("+")
-        if kbd:
-            data = _kitty_key_bytes(set(parts[:-1]), parts[-1], ch, kbd)
+        mods, base = set(parts[:-1]), parts[-1]
+        if kbd & (KBD_ALL_KEYS | KBD_EVENT_TYPES):
+            data = _kitty_press_bytes(mods, base, ch, kbd)
+        elif kbd:
+            data = _kitty_key_bytes(mods, base, ch, kbd)
         else:
-            data = _mok2_key_bytes(set(parts[:-1]), parts[-1], ch)
+            data = _mok_key_bytes(mods, base, ch, mok)
         if data is not None:
             return data
     # Textual 이 **두 키를 한 이름으로 접는** 자리 둘 — 글자 칸으로 되가른다(pytmux-608).
@@ -1337,7 +1411,7 @@ COMMANDS = [
      "레이아웃"),
     ("monitor-activity", "활동 모니터링 [on|off]", "모니터"),
     ("monitor-bell", "벨 모니터링 [on|off]", "모니터"),
-    # (capture-output 은 pytmux-930 에서 REC 와 함께 은퇴했다 — `claude.cmdmap.RETIRED` 가 안내한다.)
+    # (capture-output 은 pytmux-930 에서 REC 와 함께 은퇴했다 — `claude.cmdmap.RETIRED_REC_COMMANDS` 가 안내한다.)
     ("settings", "통합 설정 화면(모든 설정을 한 곳에서)", "설정/기타"),
     ("inactive-dim", "비활성 패널 흐리게 토글 [on|off]", "설정/기타"),
     ("inactive-dim-ratio", "비활성 패널 흐리게 세기 [0~0.8]", "설정/기타"),
@@ -1393,6 +1467,7 @@ COMMANDS = [
     ("kill-server", "서버와 모든 탭/셸 종료", "설정/기타"),
     ("restart-server", "작업 보존 재시작 — 셸/PTY 를 살린 채 서버 코드만 교체(재접속). 실행 전 드라이런 자동 점검, FAIL 시 재확인", "설정/기타"),
     ("restart-all", "전체 재시작 — 서버 세션유지 재시작 + 클라 재기동(별칭 full-restart). 서버·클라 코드 모두 갱신. 실행 전 드라이런 자동 점검, FAIL 시 재확인", "설정/기타"),
+    ("restart-cold", "완전 재시작 — 모든 라이브 셸과 작업을 종료한 뒤 서버와 클라이언트를 새로 기동", "설정/기타"),
     ("restart-check", "독립 드라이런 — 실행 없이 안전성(re-exec·직렬화·fd·relaunch) 점검 팝업(별칭 restart-dry-run)", "설정/기타"),
     ("reconnect", "IPC 강제 재접속 — degraded(빨간 외곽선) 고착 회복(서버 보존)", "설정/기타"),
     ("remote-attach", "원격 pytmux 서버의 탭을 이 pytmux 에 어태치 (remote-attach <host>) — §1.7 페더레이션", "설정/기타"),
@@ -1895,6 +1970,7 @@ PANE_SCOPED_CMDS = {
 # 실어 패리티 래칫·갈림 대장·GUI PALETTE 를 강제한다. 도구 명령은 GUI 가 서버 표면으로 받는다.
 # 소비부는 아래 `ALL_*` 를 읽는다(코어 차례 뒤에 도구 차례).
 from .tooltable import (  # noqa: E402
+    TOOL_DESC_EN,
     TOOL_COMMAND_OPTIONS, TOOL_COMMANDS, TOOL_MENU_ITEMS, TOOL_NOARG,
     TOOL_OPTION_STATE_KEYS, TOOL_PANE_SCOPED, TOOL_SETTINGS, TOOL_SETTINGS_CATS,
 )
@@ -1935,8 +2011,9 @@ def tool_option_current(app, name):
 i18n.register({
     "ko": {
         **{f"cmd.{n}": d for n, d, *_ in COMMANDS},
+        **{f"cmd.{n}": d for n, d, *_ in TOOL_COMMANDS if n in TOOL_DESC_EN},
         **{f"cat.{c}": c for *_rest, c in COMMANDS},
-        "cat.전체": "전체", "cat.기타": "기타",
+        "cat.전체": "전체", "cat.기타": "기타", "cat.탐색": "탐색",
         **{f"menu.{k}": v for k, v in MENU_ITEMS},
         **{f"menu.group.{g}": v for g, v in MENU_GROUP_LABELS.items()},  # §8.1 그룹 라벨
     },
@@ -1945,7 +2022,9 @@ i18n.register({
         "cat.패널": "Pane", "cat.탭": "Tab", "cat.복사/버퍼": "Copy/Buffer",
         "cat.레이아웃": "Layout", "cat.모니터": "Monitor",
         "cat.설정/기타": "Settings/Misc", "cat.전체": "All", "cat.기타": "Misc",
+        "cat.탐색": "Navigation",
         # 명령 설명(?목록·힌트)
+        **{f"cmd.{n}": d for n, d in TOOL_DESC_EN.items()},
         "cmd.split-window": "Split pane (-h side-by-side │ · -v/default stacked ─)",
         "cmd.kill-pane": "Delete current pane",
         "cmd.resize-pane": "Resize pane (-Z zoom · -L/-R/-U/-D move divider)",
@@ -2049,6 +2128,7 @@ i18n.register({
                                 "— federation",
         "cmd.restart-server": "Work-preserving restart — swap server code keeping shells/PTY (reconnect). Auto dry-run first, re-confirm on FAIL",
         "cmd.restart-all": "Full restart — server session-preserving restart + client relaunch (alias full-restart). Updates both server·client code. Auto dry-run first, re-confirm on FAIL",
+        "cmd.restart-cold": "Cold restart — end all live shells and jobs, then start a fresh server and client",
         "cmd.restart-check": "Standalone dry-run — check safety (re-exec·serialize·fd·relaunch) without running, popup (alias restart-dry-run)",
         "cmd.reconnect": "Force IPC reconnect — recover stuck degraded (red border) state (server preserved)",
         # 컨텍스트 메뉴(F10 · prefix Enter)

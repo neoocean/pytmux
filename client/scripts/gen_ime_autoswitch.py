@@ -113,7 +113,7 @@ GOLDEN = [
     ("40", "pytmux", (), "keep", None, "e-certain"),
     ("41", "README", (), "keep", None, "upper"),
     ("42", "HTTP", (), "keep", None, "upper"),
-    ("43", "sp", (), "keep", None, "one-syllable"),
+    ("43", "sp", (), "suggest", "네", "e-plausible"),
     ("44", "-rf", (), "keep", None, "not-word"),
     ("45", "./run.sh", (), "keep", None, "not-word"),
     ("46", "foo.py", (), "keep", None, "not-word"),
@@ -122,8 +122,8 @@ GOLDEN = [
     ("49", "snake_case", (), "keep", None, "not-word"),
     ("50", "안녕하세요", (), "keep", None, "k-valid"),
     ("51", "해", (), "keep", None, "k-valid"),
-    ("52", "뭉", (), "keep", None, "k-valid"),
-    ("53", "소드", (), "keep", None, "k-valid"),
+    ("52", "뭉", (), "suggest", "and", "k-ambiguous"),
+    ("53", "소드", (), "suggest", "them", "k-ambiguous"),
     ("54", "ㅋㅋㅋ", (), "keep", None, "chat-jamo"),
     ("55", "ㅇㅇ", (), "keep", None, "chat-jamo"),
     ("56", "ㅠㅠ", (), "keep", None, "chat-jamo"),
@@ -149,13 +149,31 @@ GOLDEN = [
     ("S15", "ㅋ", (), "keep", None, "chat-jamo"),                     # `ㅋ+` 의 한 번
     ("S16", "dksl?", (), "fix", "아니?", "e-implausible"),
     ("S17", "ㅎㄱ데,", (), "fix", "grep,", "e-certain"),
+    # M4 — allowlist, attested pair with an English collision, and punctuation.
+    ("M4-1", "dks", (), "fix", "안", "e-implausible"),
+    ("M4-2", "dhk", (), "keep", None, "one-syllable"),
+    ("M4-3", "재가", (), "keep", None, "k-valid"),  # also maps to work
+    ("M4-4", "!([“dkssud”])", (), "fix", "!([“안녕”])", "e-implausible"),
+    ("M4-5", '"ㅗ디ㅣㅐ"', (), "fix", '"hello"', "e-certain"),
+    ("M4-6", "'dkssud-x'", (), "keep", None, "not-word"),
+    ("M4-7", "“dkssud”", ("DKSSUD",), "keep", None, "user-keep"),
+    ("M4-8", ".dkssud", (), "keep", None, "not-word"),
+    ("shell-alias-without-prompt", "앾", (), "suggest", "diR", "e-uncertain"),
+    ("shell-alias-in-prose", "친", (), "keep", None, "k-valid"),
+    ("slash-clear", "/칟ㅁㄱ", (), "fix", "/clear", "slash-command"),
+    ("slash-goal", "/해미", (), "fix", "/goal", "slash-command"),
+    ("slash-remote", "/ㄱ드ㅐㅅㄷ!", (), "fix", "/remote!", "slash-command"),
+    ("slash-mcp", "/ㅡ체", (), "fix", "/mcp", "slash-command"),
+    ("slash-keep", "/해미", ("해미",), "keep", None, "user-keep"),
+    ("slash-ascii", "/gksrmf", (), "keep", None, "not-word"),
+    ("slash-path", "/홈/문서", (), "keep", None, "not-word"),
 ]
 
 
 # ---------------------------------------------------------------------------
 # M1 — 낱말 버퍼 · 되돌리기 상태 기계(pytmux-868 · 869) 사건 열 → 출력 열
 # ---------------------------------------------------------------------------
-# (id, 설정, 사건 열). 사건: ("t", 글[, preedit[, can_fix]]) · ("bs"[, can_fix]) · ("o",) ·
+# (id, 설정, 사건 열). 사건: ("t", 글[, preedit[, can_fix[, can_check_left[, can_check_prompt]]]]) · ("bs"[, can_fix]) · ("o",) ·
 # ("r", id, ok) · ("cfg", mode, undo). 정본 `Tracker` 를 **실제로 돌려** 출력 열을 적는다 —
 # 기대값은 `tests/test_ime_autoswitch_tracker.py` 가 손으로 적은 표로 따로 잰다.
 BS = ""
@@ -190,6 +208,21 @@ TRACKER = [
     ("overflow", ("on", True, ()), _typed("a" * 64 + "dkssud ") + _typed("dkssud ")),
     ("bs-mid-word", ("on", True, ()), _typed("dkssudx") + [("bs",)] + _typed(" ")),
     ("bs-into-previous-word", ("on", True, ()), _typed("dkssud") + [("o",)] + [("bs",)] + _typed("gktpdy ") + _typed("dkssud ")),
+    ("bs-retype-after-undo", ("on", True, ()), _typed("gksrmf ") + [("bs",)] * 8
+     + [("t", "gksrmf ", False, True, True)]),
+    ("bs-empty-prompt", ("on", True, ()), [("bs",)] * 3
+     + [("t", "gksrmf ", False, True, True)]),
+    ("shell-first-word", ("on", True, ()), [("t", "  약 ", False, True, False, True),
+        ("r", 1, True), ("bs",), ("r", 2, True), ("t", "echo 친 약 ", False, True, False, True)]),
+    ("shell-user-keep", ("on", True, ("친",)), [("t", "친 ", False, True, False, True)]),
+    ("shell-old-server", ("on", True, ()), [("t", "약 ")]),
+    ("bs-old-server", ("on", True, ()), [("bs",)] * 3 + _typed("gksrmf gksrmf ")),
+    ("bs-suggest", ("suggest", True, ()), [("bs",)]
+     + [("t", "gksrmf ", False, True, True)]),
+    ("bs-partial-refused", ("on", True, ()), [("bs",)]
+     + [("t", "rmf ", False, True, True), ("r", 1, False), ("bs",)]),
+    ("bs-overflow", ("on", True, ()), [("bs",), ("t", "a" * 65), ("bs",)]
+     + [("t", "gksrmf ", False, True, True)]),
     ("control-in-chunk", ("on", True, ()), [("t", "ab	dkssud ")]),
     ("undo-off", ("on", False, ()), _typed("dkssud ") + [("bs",)]),
     ("configure-resets", ("on", True, ()), _typed("dks") + [("cfg", "suggest", None)] + _typed("sud ")
@@ -209,7 +242,16 @@ TRACKER = [
     ("punct-keep-number", ("on", True, ()), _typed("3.14 v1.2 ")),
     ("punct-suggest-mode", ("suggest", True, ()), _typed("dkssud.") + [("bs",)]),
     ("punct-cannot-fix", ("on", True, ()), [("t", c, False, False) for c in "dkssud,"]),
-    ("punct-undo-closed-by-punct", ("on", True, ()), _typed("dkssud.") + [("t", "."), ("bs",)]),
+    ("punct-undo-keeps-punct", ("on", True, ()), _typed("dkssud.") + [("t", "."), ("bs",)]),
+    ("m4-quoted-fix", ("on", True, ()), _typed("!“dkssud” ") + [("bs",), ("r", 2, True)]),
+    ("m4-dotfile", ("on", True, ()), _typed("dkssud .dkssud ")),
+    ("m4-undo-closing-punctuation", ("on", True, ()), _typed('"dkssud,")! ') + [("bs",)]),
+    ("m4-learn", ("on", True, ()), _typed('“dkssud” ') + [("bs",), ("r", 1, True), ("r", 2, True)]
+     + _typed("dkssud ") + [("bs",), ("r", 3, True), ("r", 4, True)] + _typed("dkssud ")),
+    ("m4-certain", ("on", True, ()), [("t", "ㅗ디ㅣㅐ "), ("bs",), ("r", 1, True), ("r", 2, True),
+                                      ("t", "ㅗ디ㅣㅐ "), ("bs",), ("r", 3, True), ("r", 4, True),
+                                      ("t", "ㅗ디ㅣㅐ ")]),
+    ("m4-ambiguous", ("on", True, ()), [("t", "sp 뭉 소드 재가 dks ")]),
     ("enter-is-not-a-boundary", ("on", True, ()), _typed("dkssud") + [("t", "\r")] + _typed(" ")),
 ]
 
@@ -223,8 +265,14 @@ def _run_tracker(cfg, events):
         if kind == "t":
             pre = ev[2] if len(ev) > 2 else False
             can = ev[3] if len(ev) > 3 else True
-            out = t.text(ev[1], preedit=pre, can_fix=can)
+            check = ev[4] if len(ev) > 4 else False
+            prompt = ev[5] if len(ev) > 5 else False
+            out = t.text(ev[1], preedit=pre, can_fix=can, can_check_left=check, can_check_prompt=prompt)
             rec = {"ev": "text", "s": ev[1], "preedit": pre, "can_fix": can}
+            if check:
+                rec["can_check_left"] = True
+            if prompt:
+                rec["can_check_prompt"] = True
         elif kind == "bs":
             can = ev[1] if len(ev) > 1 else True
             out = t.backspace(BS, can_fix=can)
@@ -243,12 +291,12 @@ def _run_tracker(cfg, events):
             raise ValueError(ev)
         rec["out"] = out
         steps.append(rec)
-    return steps
+    return {"steps": steps, "why_counts": dict(t.why_counts)}
 
 
 def tracker_rows():
     return [{"id": tid, "mode": cfg[0], "undo": cfg[1], "user_keep": list(cfg[2]),
-             "steps": _run_tracker(cfg, events)} for tid, cfg, events in TRACKER]
+             **_run_tracker(cfg, events)} for tid, cfg, events in TRACKER]
 
 
 def _row(gid, word, user_keep, v):
@@ -369,6 +417,7 @@ CONTRACT_KEYS = {
     # 문장부호 경계(pytmux-960) — Textual 이 단말에서 주는 이름 그대로.
     ".": ("full_stop", ".", {"key": "char", "ch": "."}),
     ",": ("comma", ",", {"key": "char", "ch": ","}),
+    '"': ("quotation_mark", '"', {"key": "char", "ch": '"'}),
 }
 for _c in "dkssud":
     CONTRACT_KEYS.setdefault(_c, (_c, _c, {"key": "char", "ch": _c}))
@@ -397,6 +446,13 @@ CONTRACT_SCENARIOS = [
     # 문장부호 경계(pytmux-960) — 스페이스와 같은 반응 · 같은 되돌리기 · Enter 는 경계가 아니다.
     ("control-fix-period", "control", "fix=1", CONTRACT_WORD + _ck(".")),
     ("control-undo-comma", "control", "undo", CONTRACT_WORD + _ck(",", "backspace")),
+    ("control-undo-quoted", "control", "undo",
+     _ck(",", '"') + CONTRACT_WORD + _ck('"', "space", "backspace")),
+    ("control-empty-backspaces", "control", "fix=1",
+     _ck("backspace", "backspace", "backspace") + CONTRACT_WORD + _ck("space")),
+    ("control-retype-after-undo", "control", "fix=3",
+     CONTRACT_WORD + _ck("space") + _ck(*(["backspace"] * 8)) + CONTRACT_WORD + _ck("space")),
+    ("boundary:leading-dot", "boundary", "no_ride", _ck(".") + CONTRACT_WORD + _ck("space")),
     ("boundary:enter-is-not", "boundary", "fix=0", CONTRACT_WORD + _ck("enter", "space")),
 ] + [
     # ── ① 되돌리기 창의 제 것 아닌 키: 평소대로 가고 창을 닫는다 → 다음 Backspace 는 평소대로
@@ -432,6 +488,8 @@ def _contract_item(rec):
     if action == "ime-fix":
         fix = {"pane": kw.get("pane"), "expect": kw["expect"], "replace": kw["replace"],
                "then": kw["then"], "fallback": kw.get("fallback")}
+        if kw.get("check_left"):
+            fix["check_left"] = True
         return {"fix": fix}
     return {"cmd": action}
 
@@ -488,7 +546,10 @@ def _contract_run(build_app, Key, C, clientfeatures, steps, mode):
 def contract_collect(root):
     scratch = tempfile.mkdtemp(prefix="pytmux-ime-contract-")
     cfg_path = os.path.join(scratch, "config")
-    open(cfg_path, "w").close()
+    keep_path = os.path.join(scratch, "ime-keep.txt")
+    open(cfg_path, "x").close()
+    open(keep_path, "x").close()
+    assert os.path.isfile(cfg_path) and os.path.isfile(keep_path)
     # ⛔ 이 상자의 진짜 상태·설정을 읽지도 쓰지도 않는다 — import 전에 세운다(루트 CLAUDE.md ⛔).
     os.environ["PYTMUX_HOME"] = scratch
     os.environ["PYTMUX_CONFIG"] = cfg_path

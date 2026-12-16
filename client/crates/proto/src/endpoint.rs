@@ -149,6 +149,17 @@ impl Endpoint {
         }
     }
 
+    pub(crate) fn cold_reservation_file(&self) -> PathBuf {
+        match self {
+            Endpoint::Unix { path, .. } => {
+                let mut file = path.clone().into_os_string();
+                file.push(".server.cold");
+                PathBuf::from(file)
+            }
+            Endpoint::Tcp { portfile, .. } => portfile.with_extension("server.cold"),
+        }
+    }
+
     /// 실제로 붙을 포트. TCP 이고 포트가 0 이면 포트파일에서 읽는다.
     pub fn resolve_port(&self) -> Option<u16> {
         match self {

@@ -408,11 +408,11 @@
   },
   {
    "id": "43",
-   "kind": "keep",
-   "text": "sp",
-   "to_mode": null,
+   "kind": "suggest",
+   "text": "네",
+   "to_mode": "ko",
    "user_keep": [],
-   "why": "one-syllable",
+   "why": "e-plausible",
    "word": "sp"
   },
   {
@@ -489,20 +489,20 @@
   },
   {
    "id": "52",
-   "kind": "keep",
-   "text": "뭉",
-   "to_mode": null,
+   "kind": "suggest",
+   "text": "and",
+   "to_mode": "en",
    "user_keep": [],
-   "why": "k-valid",
+   "why": "k-ambiguous",
    "word": "뭉"
   },
   {
    "id": "53",
-   "kind": "keep",
-   "text": "소드",
-   "to_mode": null,
+   "kind": "suggest",
+   "text": "them",
+   "to_mode": "en",
    "user_keep": [],
-   "why": "k-valid",
+   "why": "k-ambiguous",
    "word": "소드"
   },
   {
@@ -724,6 +724,163 @@
    "user_keep": [],
    "why": "e-certain",
    "word": "ㅎㄱ데,"
+  },
+  {
+   "id": "M4-1",
+   "kind": "fix",
+   "text": "안",
+   "to_mode": "ko",
+   "user_keep": [],
+   "why": "e-implausible",
+   "word": "dks"
+  },
+  {
+   "id": "M4-2",
+   "kind": "keep",
+   "text": "dhk",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "one-syllable",
+   "word": "dhk"
+  },
+  {
+   "id": "M4-3",
+   "kind": "keep",
+   "text": "재가",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "k-valid",
+   "word": "재가"
+  },
+  {
+   "id": "M4-4",
+   "kind": "fix",
+   "text": "!([“안녕”])",
+   "to_mode": "ko",
+   "user_keep": [],
+   "why": "e-implausible",
+   "word": "!([“dkssud”])"
+  },
+  {
+   "id": "M4-5",
+   "kind": "fix",
+   "text": "\"hello\"",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "\"ㅗ디ㅣㅐ\""
+  },
+  {
+   "id": "M4-6",
+   "kind": "keep",
+   "text": "'dkssud-x'",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "not-word",
+   "word": "'dkssud-x'"
+  },
+  {
+   "id": "M4-7",
+   "kind": "keep",
+   "text": "“dkssud”",
+   "to_mode": null,
+   "user_keep": [
+    "DKSSUD"
+   ],
+   "why": "user-keep",
+   "word": "“dkssud”"
+  },
+  {
+   "id": "M4-8",
+   "kind": "keep",
+   "text": ".dkssud",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "not-word",
+   "word": ".dkssud"
+  },
+  {
+   "id": "shell-alias-without-prompt",
+   "kind": "suggest",
+   "text": "diR",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "e-uncertain",
+   "word": "앾"
+  },
+  {
+   "id": "shell-alias-in-prose",
+   "kind": "keep",
+   "text": "친",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "k-valid",
+   "word": "친"
+  },
+  {
+   "id": "slash-clear",
+   "kind": "fix",
+   "text": "/clear",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "slash-command",
+   "word": "/칟ㅁㄱ"
+  },
+  {
+   "id": "slash-goal",
+   "kind": "fix",
+   "text": "/goal",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "slash-command",
+   "word": "/해미"
+  },
+  {
+   "id": "slash-remote",
+   "kind": "fix",
+   "text": "/remote!",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "slash-command",
+   "word": "/ㄱ드ㅐㅅㄷ!"
+  },
+  {
+   "id": "slash-mcp",
+   "kind": "fix",
+   "text": "/mcp",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "slash-command",
+   "word": "/ㅡ체"
+  },
+  {
+   "id": "slash-keep",
+   "kind": "keep",
+   "text": "/해미",
+   "to_mode": null,
+   "user_keep": [
+    "해미"
+   ],
+   "why": "user-keep",
+   "word": "/해미"
+  },
+  {
+   "id": "slash-ascii",
+   "kind": "keep",
+   "text": "/gksrmf",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "not-word",
+   "word": "/gksrmf"
+  },
+  {
+   "id": "slash-path",
+   "kind": "keep",
+   "text": "/홈/문서",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "not-word",
+   "word": "/홈/문서"
   }
  ],
  "judge": [
@@ -775,38 +932,38 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "CONFIGS",
+   "text": "CONFIDENTIAL",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "CONFIGS"
+   "word": "CONFIDENTIAL"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Call",
+   "text": "Calibration",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Call"
+   "word": "Calibration"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "DEAL",
+   "text": "DEADLINE",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "DEAL"
+   "word": "DEADLINE"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Deviation",
+   "text": "Development",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Deviation"
+   "word": "Development"
   },
   {
    "id": null,
@@ -820,11 +977,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "EXPLAINING",
+   "text": "EXPERIMENTAL",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "EXPLAINING"
+   "word": "EXPERIMENTAL"
   },
   {
    "id": null,
@@ -955,92 +1112,92 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "FOLK",
+   "text": "FOCUSING",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "FOLK"
+   "word": "FOCUSING"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "FOUGHT",
+   "text": "FORTUNATELY",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "FOUGHT"
+   "word": "FORTUNATELY"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Figs",
+   "text": "Fifth",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Figs"
+   "word": "Fifth"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Hamlet",
+   "text": "Haired",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Hamlet"
+   "word": "Haired"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Infinite",
+   "text": "Infants",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Infinite"
+   "word": "Infants"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Instrument",
+   "text": "Institution",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Instrument"
+   "word": "Institution"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "LIEUTENANT",
+   "text": "LICENSE",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "LIEUTENANT"
+   "word": "LICENSE"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "MEDIAN",
+   "text": "MEASURES",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "MEDIAN"
+   "word": "MEASURES"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "MOUNTAINS",
+   "text": "MOTIONED",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "MOUNTAINS"
+   "word": "MOTIONED"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "OIL",
+   "text": "OFFICES",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "OIL"
+   "word": "OFFICES"
   },
   {
    "id": null,
@@ -1054,65 +1211,65 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "PARTICIPATED",
+   "text": "PARLIAMENT",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "PARTICIPATED"
+   "word": "PARLIAMENT"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "PERMANENT",
+   "text": "PERFORMS",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "PERMANENT"
+   "word": "PERFORMS"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "PRACTICE",
+   "text": "POURED",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "PRACTICE"
+   "word": "POURED"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "PRIMARILY",
+   "text": "PREVENTIVE",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "PRIMARILY"
+   "word": "PREVENTIVE"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Palms",
+   "text": "Painted",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "Palms"
+   "word": "Painted"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Pardon",
+   "text": "Parade",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "Pardon"
+   "word": "Parade"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Produce",
+   "text": "Proceeding",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "Produce"
+   "word": "Proceeding"
   },
   {
    "id": null,
@@ -1243,11 +1400,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "RATE",
+   "text": "RANK",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "RATE"
+   "word": "RANK"
   },
   {
    "id": null,
@@ -1261,11 +1418,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "ROOTS",
+   "text": "RODE",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "ROOTS"
+   "word": "RODE"
   },
   {
    "id": null,
@@ -1486,65 +1643,65 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "SITUATED",
+   "text": "SINGLE",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "SITUATED"
+   "word": "SINGLE"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "STRIVE",
+   "text": "STRESS",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "STRIVE"
+   "word": "STRESS"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Sock",
+   "text": "So",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Sock"
+   "word": "So"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Split",
+   "text": "Spherical",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Split"
+   "word": "Spherical"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Studied",
+   "text": "Stronger",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Studied"
+   "word": "Stronger"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "TAR",
+   "text": "TALES",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "TAR"
+   "word": "TALES"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "TENSE",
+   "text": "TEMPTATION",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "TENSE"
+   "word": "TEMPTATION"
   },
   {
    "id": null,
@@ -1648,20 +1805,20 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "Until",
+   "text": "Unlike",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Until"
+   "word": "Unlike"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Voice",
+   "text": "Visited",
    "to_mode": null,
    "user_keep": [],
    "why": "upper",
-   "word": "Voice"
+   "word": "Visited"
   },
   {
    "id": null,
@@ -1738,20 +1895,20 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "Weight",
+   "text": "Weary",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "Weight"
+   "word": "Weary"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "Wherever",
+   "text": "Wet",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "Wherever"
+   "word": "Wet"
   },
   {
    "id": null,
@@ -2053,11 +2210,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "audit",
+   "text": "audio",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "audit"
+   "word": "audio"
   },
   {
    "id": null,
@@ -2107,47 +2264,47 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "backwards",
+   "text": "backward",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "backwards"
+   "word": "backward"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "bad",
+   "text": "bacterial",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "bad"
+   "word": "bacterial"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "base",
+   "text": "basal",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "base"
+   "word": "basal"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "bored",
+   "text": "bore",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "bored"
+   "word": "bore"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "boundaries",
+   "text": "bound",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "boundaries"
+   "word": "bound"
   },
   {
    "id": null,
@@ -2161,11 +2318,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "brethren",
+   "text": "breeze",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "brethren"
+   "word": "breeze"
   },
   {
    "id": null,
@@ -2206,11 +2363,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "call",
+   "text": "calibration",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "call"
+   "word": "calibration"
   },
   {
    "id": null,
@@ -2242,11 +2399,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "chown",
+   "text": "chose",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "chown"
+   "word": "chose"
   },
   {
    "id": null,
@@ -2314,11 +2471,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "claimant",
+   "text": "clad",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "claimant"
+   "word": "clad"
   },
   {
    "id": null,
@@ -2350,47 +2507,47 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "communism",
+   "text": "communications",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "communism"
+   "word": "communications"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "complex",
+   "text": "completely",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "complex"
+   "word": "completely"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "configs",
+   "text": "confidential",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "configs"
+   "word": "confidential"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "consideration",
+   "text": "consider",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "consideration"
+   "word": "consider"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "cooperation",
+   "text": "cooled",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "cooperation"
+   "word": "cooled"
   },
   {
    "id": null,
@@ -2404,29 +2561,29 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "crashed",
+   "text": "craft",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "crashed"
+   "word": "craft"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "crew",
+   "text": "creep",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "crew"
+   "word": "creep"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "cried",
+   "text": "crest",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "cried"
+   "word": "crest"
   },
   {
    "id": null,
@@ -2440,11 +2597,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "currently",
+   "text": "curls",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "currently"
+   "word": "curls"
   },
   {
    "id": null,
@@ -2494,29 +2651,29 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "deal",
+   "text": "deadline",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "deal"
+   "word": "deadline"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "demand",
+   "text": "delivering",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "demand"
+   "word": "delivering"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "deviation",
+   "text": "development",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "deviation"
+   "word": "development"
   },
   {
    "id": null,
@@ -2539,11 +2696,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "digging",
+   "text": "difficulty",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "digging"
+   "word": "difficulty"
   },
   {
    "id": null,
@@ -2557,20 +2714,20 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "doctl",
+   "text": "doas",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "doctl"
+   "word": "doas"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "doctoral",
+   "text": "dock",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "doctoral"
+   "word": "dock"
   },
   {
    "id": null,
@@ -2719,11 +2876,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "empathy",
+   "text": "emission",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "empathy"
+   "word": "emission"
   },
   {
    "id": null,
@@ -2755,11 +2912,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "enforce",
+   "text": "enduring",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "enforce"
+   "word": "enduring"
   },
   {
    "id": null,
@@ -2773,11 +2930,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "enters",
+   "text": "entails",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "enters"
+   "word": "entails"
   },
   {
    "id": null,
@@ -2791,29 +2948,29 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "evolved",
+   "text": "evidence",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "evolved"
+   "word": "evidence"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "expenditure",
+   "text": "expansion",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "expenditure"
+   "word": "expansion"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "explaining",
+   "text": "experimental",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "explaining"
+   "word": "experimental"
   },
   {
    "id": null,
@@ -2854,11 +3011,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "fashion",
+   "text": "farmer",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "fashion"
+   "word": "farmer"
   },
   {
    "id": null,
@@ -2890,20 +3047,20 @@
   {
    "id": null,
    "kind": "keep",
+   "text": "fictional",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "fictional"
+  },
+  {
+   "id": null,
+   "kind": "keep",
    "text": "fifth",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
    "word": "fifth"
-  },
-  {
-   "id": null,
-   "kind": "keep",
-   "text": "figs",
-   "to_mode": null,
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "figs"
   },
   {
    "id": null,
@@ -2926,65 +3083,74 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "flew",
+   "text": "flat",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "flew"
+   "word": "flat"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "flower",
+   "text": "flooding",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "flower"
+   "word": "flooding"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "folk",
+   "text": "focusing",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "folk"
+   "word": "focusing"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "forces",
+   "text": "foot",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "forces"
+   "word": "foot"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "fought",
+   "text": "fortunately",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "fought"
+   "word": "fortunately"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "framework",
+   "text": "fragile",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "framework"
+   "word": "fragile"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "friend",
+   "text": "frequent",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "friend"
+   "word": "frequent"
+  },
+  {
+   "id": null,
+   "kind": "keep",
+   "text": "ftp",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "ftp"
   },
   {
    "id": null,
@@ -2994,15 +3160,6 @@
    "user_keep": [],
    "why": "e-implausible",
    "word": "fuEp"
-  },
-  {
-   "id": null,
-   "kind": "keep",
-   "text": "fulfilling",
-   "to_mode": null,
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "fulfilling"
   },
   {
    "id": null,
@@ -3088,6 +3245,15 @@
   {
    "id": null,
    "kind": "keep",
+   "text": "governmental",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "governmental"
+  },
+  {
+   "id": null,
+   "kind": "keep",
    "text": "gpEdns",
    "to_mode": null,
    "user_keep": [],
@@ -3111,15 +3277,6 @@
    "user_keep": [],
    "why": "k-rare",
    "word": "gprOwzo"
-  },
-  {
-   "id": null,
-   "kind": "keep",
-   "text": "grabbing",
-   "to_mode": null,
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "grabbing"
   },
   {
    "id": null,
@@ -3178,11 +3335,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "hamlet",
+   "text": "haired",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "hamlet"
+   "word": "haired"
   },
   {
    "id": null,
@@ -3223,29 +3380,38 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "incomes",
+   "text": "inclined",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "incomes"
+   "word": "inclined"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "infinite",
+   "text": "infants",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "infinite"
+   "word": "infants"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "instrument",
+   "text": "institution",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "instrument"
+   "word": "institution"
+  },
+  {
+   "id": null,
+   "kind": "keep",
+   "text": "ist",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "ist"
   },
   {
    "id": null,
@@ -3259,11 +3425,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "jacket",
+   "text": "journals",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "jacket"
+   "word": "journals"
   },
   {
    "id": null,
@@ -3273,15 +3439,6 @@
    "user_keep": [],
    "why": "k-invalid",
    "word": "jrxj"
-  },
-  {
-   "id": null,
-   "kind": "keep",
-   "text": "judges",
-   "to_mode": null,
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "judges"
   },
   {
    "id": null,
@@ -3331,29 +3488,29 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "lieutenant",
+   "text": "license",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "lieutenant"
+   "word": "license"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "lighter",
+   "text": "life",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "lighter"
+   "word": "life"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "lively",
+   "text": "literal",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "lively"
+   "word": "literal"
   },
   {
    "id": null,
@@ -3385,11 +3542,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "median",
+   "text": "measures",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "median"
+   "word": "measures"
   },
   {
    "id": null,
@@ -3403,20 +3560,20 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "moonlight",
+   "text": "monsieur",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "moonlight"
+   "word": "monsieur"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "mountains",
+   "text": "motioned",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "mountains"
+   "word": "motioned"
   },
   {
    "id": null,
@@ -3439,11 +3596,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "mystical",
+   "text": "mv",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "mystical"
+   "word": "mv"
   },
   {
    "id": null,
@@ -3475,6 +3632,15 @@
   {
    "id": null,
    "kind": "keep",
+   "text": "nursing",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "nursing"
+  },
+  {
+   "id": null,
+   "kind": "keep",
    "text": "oOattQ",
    "to_mode": null,
    "user_keep": [],
@@ -3502,38 +3668,29 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "obedience",
+   "text": "object",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "obedience"
+   "word": "object"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "observation",
+   "text": "obligations",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "observation"
+   "word": "obligations"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "observing",
+   "text": "observers",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "observing"
-  },
-  {
-   "id": null,
-   "kind": "keep",
-   "text": "obviously",
-   "to_mode": null,
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "obviously"
+   "word": "observers"
   },
   {
    "id": null,
@@ -3547,11 +3704,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "oil",
+   "text": "offices",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "oil"
+   "word": "offices"
   },
   {
    "id": null,
@@ -3583,47 +3740,47 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "palms",
+   "text": "painted",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "palms"
+   "word": "painted"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "pardon",
+   "text": "parade",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "pardon"
+   "word": "parade"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "participated",
+   "text": "parliament",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "participated"
+   "word": "parliament"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "participatory",
+   "text": "part",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "participatory"
+   "word": "part"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "payment",
+   "text": "patron",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "payment"
+   "word": "patron"
   },
   {
    "id": null,
@@ -3646,92 +3803,92 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "permanent",
+   "text": "performs",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "permanent"
+   "word": "performs"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "pitch",
+   "text": "pink",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "pitch"
+   "word": "pink"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "playing",
+   "text": "plate",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "playing"
+   "word": "plate"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "practice",
+   "text": "poured",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "practice"
+   "word": "poured"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "precursor",
+   "text": "preacher",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "precursor"
+   "word": "preacher"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "primarily",
+   "text": "preventive",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "primarily"
+   "word": "preventive"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "produce",
+   "text": "proceeding",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "produce"
+   "word": "proceeding"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "promotion",
+   "text": "proliferation",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "promotion"
+   "word": "proliferation"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "prototype",
+   "text": "protection",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "prototype"
+   "word": "protection"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "psalms",
+   "text": "provinces",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "psalms"
+   "word": "provinces"
   },
   {
    "id": null,
@@ -3907,11 +4064,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "rate",
+   "text": "rank",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "rate"
+   "word": "rank"
   },
   {
    "id": null,
@@ -3943,38 +4100,38 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "reduces",
+   "text": "recreation",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "reduces"
+   "word": "recreation"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "reporters",
+   "text": "repeating",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "reporters"
+   "word": "repeating"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "reports",
+   "text": "replace",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "reports"
+   "word": "replace"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "returning",
+   "text": "retain",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "returning"
+   "word": "retain"
   },
   {
    "id": null,
@@ -3997,20 +4154,20 @@
   {
    "id": null,
    "kind": "keep",
+   "text": "rode",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "rode"
+  },
+  {
+   "id": null,
+   "kind": "keep",
    "text": "roisnon",
    "to_mode": null,
    "user_keep": [],
    "why": "k-invalid",
    "word": "roisnon"
-  },
-  {
-   "id": null,
-   "kind": "keep",
-   "text": "roots",
-   "to_mode": null,
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "roots"
   },
   {
    "id": null,
@@ -4051,11 +4208,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "said",
+   "text": "sabbath",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "said"
+   "word": "sabbath"
   },
   {
    "id": null,
@@ -4069,11 +4226,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "situated",
+   "text": "single",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "situated"
+   "word": "single"
   },
   {
    "id": null,
@@ -4096,11 +4253,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "slides",
+   "text": "slapped",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "slides"
+   "word": "slapped"
   },
   {
    "id": null,
@@ -4114,47 +4271,47 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "sock",
+   "text": "so",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "sock"
+   "word": "so"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "solemn",
+   "text": "socks",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "solemn"
+   "word": "socks"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "specific",
+   "text": "spark",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "specific"
+   "word": "spark"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "spinning",
+   "text": "speeds",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "spinning"
+   "word": "speeds"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "split",
+   "text": "spherical",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "split"
+   "word": "spherical"
   },
   {
    "id": null,
@@ -4168,38 +4325,38 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "strive",
+   "text": "stress",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "strive"
+   "word": "stress"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "studied",
+   "text": "stronger",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "studied"
+   "word": "stronger"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "survey",
+   "text": "surface",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "survey"
+   "word": "surface"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "symmetry",
+   "text": "swing",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "symmetry"
+   "word": "swing"
   },
   {
    "id": null,
@@ -4213,47 +4370,47 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "tar",
+   "text": "tales",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "tar"
+   "word": "tales"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "tense",
+   "text": "temptation",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "tense"
+   "word": "temptation"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "termination",
+   "text": "tendon",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "termination"
+   "word": "tendon"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "thoroughly",
+   "text": "thighs",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "thoroughly"
+   "word": "thighs"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "through",
+   "text": "thoughts",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "through"
+   "word": "thoughts"
   },
   {
    "id": null,
@@ -4321,11 +4478,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "tone",
+   "text": "today",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "tone"
+   "word": "today"
   },
   {
    "id": null,
@@ -4375,29 +4532,29 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "until",
+   "text": "unlike",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "until"
+   "word": "unlike"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "urgent",
+   "text": "upon",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "urgent"
+   "word": "upon"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "users",
+   "text": "urgency",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "users"
+   "word": "urgency"
   },
   {
    "id": null,
@@ -4447,11 +4604,20 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "viewing",
+   "text": "vi",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "viewing"
+   "word": "vi"
+  },
+  {
+   "id": null,
+   "kind": "keep",
+   "text": "visited",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "visited"
   },
   {
    "id": null,
@@ -4519,11 +4685,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "voice",
+   "text": "volumes",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "voice"
+   "word": "volumes"
   },
   {
    "id": null,
@@ -4609,38 +4775,29 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "waist",
+   "text": "weary",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "waist"
+   "word": "weary"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "weight",
+   "text": "welfare",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "weight"
+   "word": "welfare"
   },
   {
    "id": null,
    "kind": "keep",
-   "text": "whence",
+   "text": "wet",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "whence"
-  },
-  {
-   "id": null,
-   "kind": "keep",
-   "text": "wherever",
-   "to_mode": null,
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "wherever"
+   "word": "wet"
   },
   {
    "id": null,
@@ -4672,10 +4829,19 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "wj",
+   "text": "with",
    "to_mode": null,
    "user_keep": [],
-   "why": "one-syllable",
+   "why": "e-certain",
+   "word": "with"
+  },
+  {
+   "id": null,
+   "kind": "fix",
+   "text": "저",
+   "to_mode": "ko",
+   "user_keep": [],
+   "why": "e-implausible",
    "word": "wj"
   },
   {
@@ -4743,21 +4909,21 @@
   },
   {
    "id": null,
-   "kind": "keep",
-   "text": "won",
-   "to_mode": null,
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "won"
-  },
-  {
-   "id": null,
    "kind": "fix",
    "text": "제댜쵸",
    "to_mode": "ko",
    "user_keep": [],
    "why": "e-implausible",
    "word": "wpeicy"
+  },
+  {
+   "id": null,
+   "kind": "keep",
+   "text": "writes",
+   "to_mode": null,
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "writes"
   },
   {
    "id": null,
@@ -4996,20 +5162,11 @@
   {
    "id": null,
    "kind": "keep",
-   "text": "yarn",
+   "text": "yield",
    "to_mode": null,
    "user_keep": [],
    "why": "e-certain",
-   "word": "yarn"
-  },
-  {
-   "id": null,
-   "kind": "keep",
-   "text": "yum",
-   "to_mode": null,
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "yum"
+   "word": "yield"
   },
   {
    "id": null,
@@ -5131,128 +5288,146 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "returning",
+   "text": "retain",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄱㄷ셔구ㅑㅜㅎ"
+   "word": "ㄱㄷㅅ먀ㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "reduces",
+   "text": "recreation",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄱㄷ옃ㄷㄴ"
+   "word": "ㄱㄷㅊㄱㄷㅁ샤ㅐㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "rate",
+   "text": "replace",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄱㅁㅅㄷ"
+   "word": "ㄱ데ㅣㅁㅊㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "reports",
+   "text": "repeating",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄱ데ㅐㄱㅅㄴ"
+   "word": "ㄱ덷ㅁ샤ㅜㅎ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "reporters",
+   "text": "rank",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄱ데ㅐㄱㅅㄷㄱㄴ"
+   "word": "ㄱ무ㅏ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "strive",
+   "text": "stress",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄴㅅ걒ㄷ"
+   "word": "ㄴㅅㄱㄷㄴㄴ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "said",
+   "text": "stronger",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄴ먕"
+   "word": "ㄴㅅ개ㅜㅎㄷㄱ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "studied",
+   "text": "sabbath",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄴ셔얃ㅇ"
+   "word": "ㄴ뮤ㅠㅁ소"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "explaining",
+   "text": "swing",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄷ테ㅣ먀ㅜㅑㅜㅎ"
+   "word": "ㄴ쟈ㅜㅎ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "expenditure",
+   "text": "expansion",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄷ테두야셕ㄷ"
+   "word": "ㄷ테무냐ㅐㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "evolved",
+   "text": "experimental",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄷ패ㅣㅍㄷㅇ"
+   "word": "ㄷ텓갸ㅡ둣미"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "framework",
+   "text": "evidence",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄹㄱ믇재가"
+   "word": "ㄷ퍙둧ㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "fashion",
+   "text": "frequent",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄹㅁ노ㅑㅐㅜ"
+   "word": "ㄹㄱㄷ벼둣"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "friend",
+   "text": "fragile",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㄹ갸둥"
+   "word": "ㄹㄱㅁ햐ㅣㄷ"
+  },
+  {
+   "id": null,
+   "kind": "fix",
+   "text": "farmer",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "ㄹㅁ귿ㄱ"
+  },
+  {
+   "id": null,
+   "kind": "fix",
+   "text": "ftp",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "ㄹ세"
   },
   {
    "id": null,
@@ -5302,524 +5477,515 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "termination",
+   "text": "tendon",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅅㄷ그ㅑㅜㅁ샤ㅐㅜ"
+   "word": "ㅅ두애ㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "tar",
+   "text": "temptation",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅅㅁㄱ"
+   "word": "ㅅ드ㅔㅅㅁ샤ㅐㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "tense",
+   "text": "tales",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅅ둔ㄷ"
+   "word": "ㅅ믿ㄴ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "deal",
+   "text": "deadline",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅇㄷ미"
+   "word": "ㅇㄷㅁ이ㅑㅜㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "deviation",
+   "text": "development",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅇㄷ퍔샤ㅐㅜ"
+   "word": "ㅇㄷㅍ디ㅐㅔㅡ둣"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "demand",
+   "text": "delivering",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅇ드뭉"
+   "word": "ㅇ디ㅑㅍㄷ갸ㅜㅎ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "weight",
+   "text": "weary",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅈ댜홋"
+   "word": "ㅈㄷㅁ교"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "waist",
+   "text": "wet",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅈ먄ㅅ"
+   "word": "ㅈㄷㅅ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "crew",
+   "text": "writes",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅊㄱㄷㅈ"
+   "word": "ㅈ걋ㄷㄴ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "crashed",
+   "text": "welfare",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅊㄱㅁ녿ㅇ"
+   "word": "ㅈ딞ㄱㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "cried",
+   "text": "crest",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅊ갿ㅇ"
+   "word": "ㅊㄱㄷㄴㅅ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "call",
+   "text": "creep",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅊ미ㅣ"
+   "word": "ㅊㄱㄷ데"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "grabbing",
+   "text": "craft",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅎㄱ뮤ㅠㅑㅜㅎ"
+   "word": "ㅊㄱㅁㄹㅅ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "oil",
+   "text": "calibration",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅐㅑㅣ"
+   "word": "ㅊ미ㅑㅠㄱㅁ샤ㅐㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "observation",
+   "text": "offices",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅐㅠㄴㄷㄱㅍㅁ샤ㅐㅜ"
+   "word": "ㅐㄹ럋ㄷㄴ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "observing",
+   "text": "observers",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅐㅠㄴㄷㄱ퍄ㅜㅎ"
+   "word": "ㅐㅠㄴㄷㄱㅍㄷㄱㄴ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "obedience",
+   "text": "object",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅐㅠㄷ야둧ㄷ"
+   "word": "ㅐㅠㅓㄷㅊㅅ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "obviously",
+   "text": "obligations",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅐㅠ퍄ㅐㅕ니ㅛ"
+   "word": "ㅐㅠㅣㅑㅎㅁ샤ㅐㅜㄴ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "instrument",
+   "text": "ist",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅑㅜㄴㅅ겨ㅡ둣"
+   "word": "ㅑㄴㅅ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "infinite",
+   "text": "institution",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅑㅜ랴ㅜㅑㅅㄷ"
+   "word": "ㅑㅜㄴ샤셔샤ㅐㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "incomes",
+   "text": "infants",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅑㅜ채ㅡㄷㄴ"
+   "word": "ㅑㅜㄹ뭇ㄴ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "jacket",
+   "text": "inclined",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅓㅁ찯ㅅ"
+   "word": "ㅑㅜ치ㅑㅜㄷㅇ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "judges",
+   "text": "journals",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅓㅕㅇㅎㄷㄴ"
+   "word": "ㅓㅐㅕ구민"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "precursor",
+   "text": "preacher",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔㄱㄷ쳑낵"
+   "word": "ㅔㄱㄷㅁ촏ㄱ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "practice",
+   "text": "preventive",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔㄱㅁㅊ샻ㄷ"
+   "word": "ㅔㄱㄷㅍ두샾ㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "psalms",
+   "text": "performs",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔㄴ미ㅡㄴ"
+   "word": "ㅔㄷㄱ래근"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "permanent",
+   "text": "parade",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔㄷ그무둣"
+   "word": "ㅔㅁㄱㅁㅇㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "participated",
+   "text": "part",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔㅁㄱ샤챠ㅔㅁㅅㄷㅇ"
+   "word": "ㅔㅁㄱㅅ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "participatory",
+   "text": "patron",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔㅁㄱ샤챠ㅔㅁ새교"
+   "word": "ㅔㅁㅅ개ㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "pardon",
+   "text": "parliament",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔㅁㄱ애ㅜ"
+   "word": "ㅔㅁ기ㅑ므둣"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "pitch",
+   "text": "poured",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔㅑㅅ초"
+   "word": "ㅔㅐㅕㄱㄷㅇ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "playing",
+   "text": "pink",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔㅣ묘ㅑㅜㅎ"
+   "word": "ㅔㅑㅜㅏ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "promotion",
+   "text": "plate",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔ개ㅡㅐ샤ㅐㅜ"
+   "word": "ㅔㅣㅁㅅㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "prototype",
+   "text": "proliferation",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔ개새쇼ㅔㄷ"
+   "word": "ㅔ개ㅣㅑㄹㄷㄱㅁ샤ㅐㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "produce",
+   "text": "provinces",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔ개옃ㄷ"
+   "word": "ㅔ개퍄ㅜㅊㄷㄴ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "primarily",
+   "text": "protection",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔ갸ㅡㅁ갸ㅣㅛ"
+   "word": "ㅔ갯ㄷㅊ샤ㅐㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "payment",
+   "text": "proceeding",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔ묘ㅡ둣"
+   "word": "ㅔ갳ㄷㄷ야ㅜㅎ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "palms",
+   "text": "painted",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅔ미ㅡㄴ"
+   "word": "ㅔ먀ㅜㅅㄷㅇ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "urgent",
+   "text": "urgency",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅕㄱㅎ둣"
+   "word": "ㅕㄱㅎ두쵸"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "users",
+   "text": "upon",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅕㄴㄷㄱㄴ"
+   "word": "ㅕㅔㅐㅜ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "until",
+   "text": "unlike",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅕㅜ샤ㅣ"
+   "word": "ㅕㅟㅑㅏㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "hamlet",
+   "text": "haired",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅗ믣ㅅ"
+   "word": "ㅗ먁ㄷㅇ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "yarn",
+   "text": "yield",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅛㅁ구"
+   "word": "ㅛㅑ딩"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "yum",
+   "text": "nursing",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅛㅕㅡ"
+   "word": "ㅜㅕㄱ냐ㅜㅎ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "brethren",
+   "text": "breeze",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅠㄱㄷ속두"
+   "word": "ㅠㄱㄷㄷㅋㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "base",
+   "text": "basal",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅠㅁㄴㄷ"
+   "word": "ㅠㅁㄴ미"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "bad",
+   "text": "bacterial",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅠㅁㅇ"
+   "word": "ㅠㅁㅊㅅㄷ갸미"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "backwards",
+   "text": "backward",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅠㅁ찾ㅁㄱㅇㄴ"
+   "word": "ㅠㅁ찾ㅁㄱㅇ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "bored",
+   "text": "bore",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅠㅐㄱㄷㅇ"
+   "word": "ㅠㅐㄱㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "boundaries",
+   "text": "bound",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅠㅐㅕㅜㅇㅁ갿ㄴ"
+   "word": "ㅠㅐㅕㅜㅇ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "median",
+   "text": "measures",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅡㄷ야무"
+   "word": "ㅡㄷㅁ녁ㄷㄴ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "moonlight",
+   "text": "mv",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅡㅐㅐㅟㅑ홋"
+   "word": "ㅡㅍ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "mountains",
+   "text": "monsieur",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅡㅐㅕㅜㅅ먀ㅜㄴ"
+   "word": "ㅡㅐㅜ냐뎍"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "mystical",
+   "text": "motioned",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅡㅛㄴ샻미"
+   "word": "ㅡㅐ샤ㅐㅜㄷㅇ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "lively",
+   "text": "life",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅣㅑㅍ디ㅛ"
+   "word": "ㅣㅑㄹㄷ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "lieutenant",
+   "text": "literal",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅣㅑ뎟두뭇"
+   "word": "ㅣㅑㅅㄷㄱ미"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "lighter",
+   "text": "license",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "ㅣㅑ홋ㄷㄱ"
-  },
-  {
-   "id": null,
-   "kind": "fix",
-   "text": "roots",
-   "to_mode": "en",
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "개ㅐㅅㄴ"
+   "word": "ㅣㅑㅊ둔ㄷ"
   },
   {
    "id": null,
@@ -5829,6 +5995,15 @@
    "user_keep": [],
    "why": "e-uncertain",
    "word": "개쏄튠쎠"
+  },
+  {
+   "id": null,
+   "kind": "fix",
+   "text": "rode",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "갱ㄷ"
   },
   {
    "id": null,
@@ -6039,30 +6214,30 @@
   },
   {
    "id": null,
-   "kind": "fix",
-   "text": "solemn",
+   "kind": "suggest",
+   "text": "so",
    "to_mode": "en",
    "user_keep": [],
-   "why": "e-certain",
-   "word": "내ㅣ드ㅜ"
+   "why": "k-ambiguous",
+   "word": "내"
   },
   {
    "id": null,
-   "kind": "keep",
-   "text": "내차",
-   "to_mode": null,
+   "kind": "suggest",
+   "text": "socks",
+   "to_mode": "en",
    "user_keep": [],
-   "why": "k-valid",
-   "word": "내차"
+   "why": "k-ambiguous",
+   "word": "내찬"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "situated",
+   "text": "single",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "냐셤ㅅㄷㅇ"
+   "word": "냐ㅜ힏"
   },
   {
    "id": null,
@@ -6076,29 +6251,29 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "spinning",
+   "text": "spherical",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "네ㅑㅜㅜㅑㅜㅎ"
+   "word": "네ㅗㄷ걏미"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "split",
+   "text": "speeds",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "네ㅣㅑㅅ"
+   "word": "넫ㄷㅇㄴ"
   },
   {
    "id": null,
-   "kind": "fix",
-   "text": "specific",
+   "kind": "suggest",
+   "text": "spark",
    "to_mode": "en",
    "user_keep": [],
-   "why": "e-certain",
-   "word": "넫챠럋"
+   "why": "k-ambiguous",
+   "word": "넴가"
   },
   {
    "id": null,
@@ -6112,11 +6287,11 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "survey",
+   "text": "surface",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "녁ㅍ됴"
+   "word": "녁ㄹㅁㅊㄷ"
   },
   {
    "id": null,
@@ -6135,15 +6310,6 @@
    "user_keep": [],
    "why": "e-uncertain",
    "word": "녝"
-  },
-  {
-   "id": null,
-   "kind": "fix",
-   "text": "symmetry",
-   "to_mode": "en",
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "뇨ㅡㅡㄷㅅ교"
   },
   {
    "id": null,
@@ -6184,11 +6350,11 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "slides",
+   "text": "slapped",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "니ㅑㅇㄷㄴ"
+   "word": "니메ㅔㄷㅇ"
   },
   {
    "id": null,
@@ -6301,20 +6467,20 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "enforce",
+   "text": "enduring",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "두랙ㅊㄷ"
+   "word": "두여갸ㅜㅎ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "enters",
+   "text": "entails",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "둣ㄷㄱㄴ"
+   "word": "둣먀ㅣㄴ"
   },
   {
    "id": null,
@@ -6328,11 +6494,11 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "empathy",
+   "text": "emission",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "드ㅔㅁ소ㅛ"
+   "word": "드ㅑㄴ냐ㅐㅜ"
   },
   {
    "id": null,
@@ -6517,29 +6683,29 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "fought",
+   "text": "foot",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "래ㅕ홋"
+   "word": "래ㅐㅅ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "folk",
+   "text": "focusing",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "래ㅣㅏ"
+   "word": "래쳐냐ㅜㅎ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "forces",
+   "text": "fortunately",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "랙ㅊㄷㄴ"
+   "word": "랙셔ㅜㅁㅅ디ㅛ"
   },
   {
    "id": null,
@@ -6553,11 +6719,11 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "figs",
+   "text": "fictional",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "럏ㄴ"
+   "word": "럋샤ㅐㅜ미"
   },
   {
    "id": null,
@@ -6576,15 +6742,6 @@
    "user_keep": [],
    "why": "e-uncertain",
    "word": "렇꺠켜보"
-  },
-  {
-   "id": null,
-   "kind": "fix",
-   "text": "fulfilling",
-   "to_mode": "en",
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "려ㅣ랴ㅣㅣㅑㅜㅎ"
   },
   {
    "id": null,
@@ -6670,20 +6827,20 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "flower",
+   "text": "flooding",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "리ㅐㅈㄷㄱ"
+   "word": "리ㅐㅐ야ㅜㅎ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "flew",
+   "text": "flat",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "릳ㅈ"
+   "word": "림ㅅ"
   },
   {
    "id": null,
@@ -6741,12 +6898,12 @@
   },
   {
    "id": null,
-   "kind": "keep",
-   "text": "며얏",
-   "to_mode": null,
+   "kind": "fix",
+   "text": "audio",
+   "to_mode": "en",
    "user_keep": [],
-   "why": "k-valid",
-   "word": "며얏"
+   "why": "e-certain",
+   "word": "며야ㅐ"
   },
   {
    "id": null,
@@ -6804,11 +6961,11 @@
   },
   {
    "id": null,
-   "kind": "keep",
-   "text": "무",
-   "to_mode": null,
+   "kind": "suggest",
+   "text": "an",
+   "to_mode": "en",
    "user_keep": [],
-   "why": "k-valid",
+   "why": "k-ambiguous",
    "word": "무"
   },
   {
@@ -6858,11 +7015,11 @@
   },
   {
    "id": null,
-   "kind": "keep",
-   "text": "밈그",
-   "to_mode": null,
+   "kind": "suggest",
+   "text": "alarm",
+   "to_mode": "en",
    "user_keep": [],
-   "why": "k-valid",
+   "why": "k-ambiguous",
    "word": "밈그"
   },
   {
@@ -7011,12 +7168,12 @@
   },
   {
    "id": null,
-   "kind": "fix",
-   "text": "tone",
+   "kind": "suggest",
+   "text": "today",
    "to_mode": "en",
    "user_keep": [],
-   "why": "e-certain",
-   "word": "새ㅜㄷ"
+   "why": "k-ambiguous",
+   "word": "생묘"
   },
   {
    "id": null,
@@ -7039,20 +7196,20 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "through",
+   "text": "thighs",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "소개ㅕ호"
+   "word": "소ㅑ혼"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "thoroughly",
+   "text": "thoughts",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "쇄개ㅕ회ㅛ"
+   "word": "쇄ㅕ홋ㄴ"
   },
   {
    "id": null,
@@ -7191,12 +7348,21 @@
   },
   {
    "id": null,
+   "kind": "suggest",
+   "text": "do",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "k-ambiguous",
+   "word": "애"
+  },
+  {
+   "id": null,
    "kind": "keep",
-   "text": "애",
+   "text": "애차",
    "to_mode": null,
    "user_keep": [],
    "why": "k-valid",
-   "word": "애"
+   "word": "애차"
   },
   {
    "id": null,
@@ -7206,6 +7372,15 @@
    "user_keep": [],
    "why": "k-valid",
    "word": "애태"
+  },
+  {
+   "id": null,
+   "kind": "fix",
+   "text": "doas",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "앰ㄴ"
   },
   {
    "id": null,
@@ -7228,29 +7403,11 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "doctoral",
+   "text": "difficulty",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "앷색미"
-  },
-  {
-   "id": null,
-   "kind": "fix",
-   "text": "doctl",
-   "to_mode": "en",
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "앷시"
-  },
-  {
-   "id": null,
-   "kind": "fix",
-   "text": "digging",
-   "to_mode": "en",
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "얗햐ㅜㅎ"
+   "word": "얄랴쳐ㅣ쇼"
   },
   {
    "id": null,
@@ -7299,15 +7456,6 @@
   },
   {
    "id": null,
-   "kind": "fix",
-   "text": "won",
-   "to_mode": "en",
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "재ㅜ"
-  },
-  {
-   "id": null,
    "kind": "suggest",
    "text": "woQixvnt",
    "to_mode": "en",
@@ -7323,6 +7471,15 @@
    "user_keep": [],
    "why": "k-valid",
    "word": "쟈느때"
+  },
+  {
+   "id": null,
+   "kind": "suggest",
+   "text": "with",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "k-ambiguous",
+   "word": "쟈소"
   },
   {
    "id": null,
@@ -7404,24 +7561,6 @@
    "user_keep": [],
    "why": "e-uncertain",
    "word": "졖"
-  },
-  {
-   "id": null,
-   "kind": "fix",
-   "text": "whence",
-   "to_mode": "en",
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "조둧ㄷ"
-  },
-  {
-   "id": null,
-   "kind": "fix",
-   "text": "wherever",
-   "to_mode": "en",
-   "user_keep": [],
-   "why": "e-certain",
-   "word": "졷ㄱㄷㅍㄷㄱ"
   },
   {
    "id": null,
@@ -7642,47 +7781,47 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "cooperation",
+   "text": "cooled",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "채ㅐㅔㄷㄱㅁ샤ㅐㅜ"
+   "word": "채ㅐㅣㄷㅇ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "consideration",
+   "text": "consider",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "채ㅜ냥ㄷㄱㅁ샤ㅐㅜ"
+   "word": "채ㅜ냥ㄷㄱ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "configs",
+   "text": "confidential",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "채ㅜ럏ㄴ"
+   "word": "채ㅜ량두샤미"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "complex",
+   "text": "completely",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "채ㅡㅔㅣㄷㅌ"
+   "word": "채ㅡㅔㅣㄷㅅ디ㅛ"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "communism",
+   "text": "communications",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "채ㅡㅡㅕㅜㅑ느"
+   "word": "채ㅡㅡㅕㅜㅑㅊㅁ샤ㅐㅜㄴ"
   },
   {
    "id": null,
@@ -7740,12 +7879,12 @@
   },
   {
    "id": null,
-   "kind": "fix",
-   "text": "currently",
+   "kind": "suggest",
+   "text": "curls",
    "to_mode": "en",
    "user_keep": [],
-   "why": "e-certain",
-   "word": "쳑ㄱ두시ㅛ"
+   "why": "k-ambiguous",
+   "word": "쳐긴"
   },
   {
    "id": null,
@@ -7759,11 +7898,11 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "chown",
+   "text": "chose",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "쵀주"
+   "word": "쵄ㄷ"
   },
   {
    "id": null,
@@ -7795,11 +7934,11 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "claimant",
+   "text": "clad",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "치먀ㅡ뭇"
+   "word": "침ㅇ"
   },
   {
    "id": null,
@@ -7993,20 +8132,29 @@
   {
    "id": null,
    "kind": "fix",
-   "text": "voice",
+   "text": "volumes",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "패ㅑㅊㄷ"
+   "word": "패ㅣㅕㅡㄷㄴ"
+  },
+  {
+   "id": null,
+   "kind": "suggest",
+   "text": "vi",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "k-ambiguous",
+   "word": "퍄"
   },
   {
    "id": null,
    "kind": "fix",
-   "text": "viewing",
+   "text": "visited",
    "to_mode": "en",
    "user_keep": [],
    "why": "e-certain",
-   "word": "퍋쟈ㅜㅎ"
+   "word": "퍄냣ㄷㅇ"
   },
   {
    "id": null,
@@ -8124,6 +8272,15 @@
    "user_keep": [],
    "why": "e-uncertain",
    "word": "핓고퉃니"
+  },
+  {
+   "id": null,
+   "kind": "fix",
+   "text": "governmental",
+   "to_mode": "en",
+   "user_keep": [],
+   "why": "e-certain",
+   "word": "햎ㄷ구ㅡ둣미"
   },
   {
    "id": null,
@@ -8511,19 +8668,19 @@
  "plausibility": [
   {
    "plausible": false,
-   "sum": -7035,
+   "sum": -7040,
    "unseen": 2,
    "word": "EOguWpssya"
   },
   {
    "plausible": false,
-   "sum": -3456,
+   "sum": -3457,
    "unseen": 2,
    "word": "EbxmE"
   },
   {
    "plausible": false,
-   "sum": -7060,
+   "sum": -7036,
    "unseen": 2,
    "word": "Ehcmgbdal"
   },
@@ -8535,19 +8692,19 @@
   },
   {
    "plausible": false,
-   "sum": -3047,
+   "sum": -3044,
    "unseen": 1,
    "word": "Ejsk"
   },
   {
    "plausible": false,
-   "sum": -3252,
+   "sum": -3253,
    "unseen": 1,
    "word": "EjzO"
   },
   {
    "plausible": false,
-   "sum": -4988,
+   "sum": -4991,
    "unseen": 1,
    "word": "EkEjWiq"
   },
@@ -8559,67 +8716,67 @@
   },
   {
    "plausible": false,
-   "sum": -3647,
+   "sum": -3649,
    "unseen": 1,
    "word": "Epfeb"
   },
   {
    "plausible": false,
-   "sum": -4812,
+   "sum": -4809,
    "unseen": 2,
    "word": "Eycngb"
   },
   {
    "plausible": false,
-   "sum": -4623,
+   "sum": -4624,
    "unseen": 3,
    "word": "EzvhQ"
   },
   {
    "plausible": false,
-   "sum": -3959,
+   "sum": -3960,
    "unseen": 0,
    "word": "OOOnrep"
   },
   {
    "plausible": false,
-   "sum": -5485,
+   "sum": -5486,
    "unseen": 2,
    "word": "PrvTWEhh"
   },
   {
    "plausible": false,
-   "sum": -8234,
+   "sum": -8237,
    "unseen": 5,
    "word": "QPcqpgksTk"
   },
   {
    "plausible": false,
-   "sum": -5902,
+   "sum": -5905,
    "unseen": 4,
    "word": "QPwgPch"
   },
   {
    "plausible": false,
-   "sum": -6265,
+   "sum": -6227,
    "unseen": 4,
    "word": "QWtmkvh"
   },
   {
    "plausible": false,
-   "sum": -6001,
+   "sum": -5970,
    "unseen": 1,
    "word": "QbRhgcp"
   },
   {
    "plausible": false,
-   "sum": -8610,
+   "sum": -8612,
    "unseen": 7,
    "word": "QbWcbQmvp"
   },
   {
    "plausible": false,
-   "sum": -2604,
+   "sum": -2605,
    "unseen": 2,
    "word": "Qkt"
   },
@@ -8643,19 +8800,19 @@
   },
   {
    "plausible": false,
-   "sum": -2366,
+   "sum": -2365,
    "unseen": 0,
    "word": "REWet"
   },
   {
    "plausible": false,
-   "sum": -6246,
+   "sum": -6247,
    "unseen": 0,
    "word": "RPaxpegiEeOT"
   },
   {
    "plausible": false,
-   "sum": -3921,
+   "sum": -3922,
    "unseen": 3,
    "word": "RPqQn"
   },
@@ -8673,13 +8830,13 @@
   },
   {
    "plausible": false,
-   "sum": -5912,
+   "sum": -5914,
    "unseen": 1,
    "word": "RbErnwWiRl"
   },
   {
    "plausible": false,
-   "sum": -4983,
+   "sum": -4986,
    "unseen": 2,
    "word": "RhgPv"
   },
@@ -8691,25 +8848,25 @@
   },
   {
    "plausible": false,
-   "sum": -4695,
+   "sum": -4698,
    "unseen": 2,
    "word": "Rkcwlk"
   },
   {
    "plausible": false,
-   "sum": -2284,
+   "sum": -2285,
    "unseen": 1,
    "word": "Rkx"
   },
   {
    "plausible": false,
-   "sum": -6290,
+   "sum": -6293,
    "unseen": 2,
    "word": "RldrhfWoE"
   },
   {
    "plausible": false,
-   "sum": -7141,
+   "sum": -7143,
    "unseen": 4,
    "word": "RmqpcbazO"
   },
@@ -8721,37 +8878,37 @@
   },
   {
    "plausible": false,
-   "sum": -6728,
+   "sum": -6730,
    "unseen": 2,
    "word": "RuwRytpaj"
   },
   {
    "plausible": false,
-   "sum": -4954,
+   "sum": -4953,
    "unseen": 2,
    "word": "RzocTWp"
   },
   {
    "plausible": false,
-   "sum": -2615,
+   "sum": -2616,
    "unseen": 0,
    "word": "TORiEl"
   },
   {
    "plausible": false,
-   "sum": -7885,
+   "sum": -7888,
    "unseen": 4,
    "word": "TkTteTbvmh"
   },
   {
    "plausible": false,
-   "sum": -7518,
+   "sum": -7521,
    "unseen": 3,
    "word": "TkaoaoQwn"
   },
   {
    "plausible": false,
-   "sum": -5039,
+   "sum": -5036,
    "unseen": 2,
    "word": "TlqsOfut"
   },
@@ -8763,25 +8920,25 @@
   },
   {
    "plausible": false,
-   "sum": -2977,
+   "sum": -2978,
    "unseen": 0,
    "word": "Tnvi"
   },
   {
    "plausible": false,
-   "sum": -5807,
+   "sum": -5810,
    "unseen": 3,
    "word": "TrxOdoWj"
   },
   {
    "plausible": true,
-   "sum": -995,
+   "sum": -997,
    "unseen": 0,
    "word": "Ts"
   },
   {
    "plausible": false,
-   "sum": -6613,
+   "sum": -6612,
    "unseen": 1,
    "word": "TyEgizeyTuW"
   },
@@ -8793,31 +8950,31 @@
   },
   {
    "plausible": false,
-   "sum": -5979,
+   "sum": -5980,
    "unseen": 1,
    "word": "WORmehTvu"
   },
   {
    "plausible": false,
-   "sum": -5074,
+   "sum": -5077,
    "unseen": 4,
    "word": "WPQptk"
   },
   {
    "plausible": false,
-   "sum": -7055,
+   "sum": -7059,
    "unseen": 2,
    "word": "WRWePkQiPm"
   },
   {
    "plausible": true,
-   "sum": -2014,
+   "sum": -2013,
    "unseen": 0,
    "word": "Walo"
   },
   {
    "plausible": false,
-   "sum": -8117,
+   "sum": -8093,
    "unseen": 2,
    "word": "WbfpwepWshc"
   },
@@ -8829,55 +8986,55 @@
   },
   {
    "plausible": false,
-   "sum": -2196,
+   "sum": -2197,
    "unseen": 0,
    "word": "WiQ"
   },
   {
    "plausible": false,
-   "sum": -3592,
+   "sum": -3594,
    "unseen": 3,
    "word": "WjWur"
   },
   {
    "plausible": false,
-   "sum": -5240,
+   "sum": -5216,
    "unseen": 4,
    "word": "Wjshcj"
   },
   {
    "plausible": false,
-   "sum": -7607,
+   "sum": -7608,
    "unseen": 3,
    "word": "WmRhfdotb"
   },
   {
    "plausible": false,
-   "sum": -1484,
+   "sum": -1485,
    "unseen": 0,
    "word": "WnT"
   },
   {
    "plausible": false,
-   "sum": -4871,
+   "sum": -4872,
    "unseen": 2,
    "word": "WuPxExR"
   },
   {
    "plausible": false,
-   "sum": -5518,
+   "sum": -5520,
    "unseen": 3,
    "word": "Wuvjqlem"
   },
   {
    "plausible": false,
-   "sum": -2933,
+   "sum": -2932,
    "unseen": 0,
    "word": "aOvO"
   },
   {
    "plausible": true,
-   "sum": -2282,
+   "sum": -2283,
    "unseen": 0,
    "word": "acids"
   },
@@ -8889,49 +9046,49 @@
   },
   {
    "plausible": true,
-   "sum": -2276,
+   "sum": -2278,
    "unseen": 0,
    "word": "actions"
   },
   {
    "plausible": true,
-   "sum": -2437,
+   "sum": -2434,
    "unseen": 0,
    "word": "after"
   },
   {
    "plausible": true,
-   "sum": -1607,
+   "sum": -1609,
    "unseen": 0,
    "word": "ages"
   },
   {
    "plausible": false,
-   "sum": -5405,
+   "sum": -5407,
    "unseen": 1,
    "word": "ahWTmtT"
   },
   {
    "plausible": false,
-   "sum": -5980,
+   "sum": -5979,
    "unseen": 3,
    "word": "akqhxOcu"
   },
   {
    "plausible": false,
-   "sum": -2213,
+   "sum": -2214,
    "unseen": 1,
    "word": "akx"
   },
   {
    "plausible": false,
-   "sum": -3949,
+   "sum": -3951,
    "unseen": 1,
    "word": "alWWlt"
   },
   {
    "plausible": true,
-   "sum": -2192,
+   "sum": -2194,
    "unseen": 0,
    "word": "alarm"
   },
@@ -8943,7 +9100,7 @@
   },
   {
    "plausible": true,
-   "sum": -3976,
+   "sum": -3975,
    "unseen": 0,
    "word": "ambiguity"
   },
@@ -8955,99 +9112,99 @@
   },
   {
    "plausible": true,
-   "sum": -1284,
+   "sum": -1285,
    "unseen": 0,
    "word": "ap"
   },
   {
    "plausible": false,
-   "sum": -2470,
+   "sum": -2472,
    "unseen": 1,
    "word": "apQ"
   },
   {
    "plausible": false,
-   "sum": -4423,
+   "sum": -4426,
    "unseen": 0,
    "word": "apWnxio"
   },
   {
    "plausible": true,
-   "sum": -2723,
+   "sum": -2725,
    "unseen": 0,
    "word": "archive"
   },
   {
    "plausible": false,
-   "sum": -1760,
+   "sum": -1759,
    "unseen": 0,
    "word": "au"
   },
   {
    "plausible": true,
-   "sum": -2393,
+   "sum": -2684,
    "unseen": 0,
-   "word": "audit"
+   "word": "audio"
   },
   {
    "plausible": false,
-   "sum": -5772,
+   "sum": -5773,
    "unseen": 1,
    "word": "augWnRhR"
   },
   {
    "plausible": false,
-   "sum": -2821,
+   "sum": -2823,
    "unseen": 2,
    "word": "ayQk"
   },
   {
    "plausible": false,
-   "sum": -7287,
+   "sum": -7291,
    "unseen": 4,
    "word": "ayWkzjTzud"
   },
   {
    "plausible": false,
-   "sum": -6548,
+   "sum": -6551,
    "unseen": 4,
    "word": "ayxfmQRp"
   },
   {
    "plausible": false,
-   "sum": -2591,
+   "sum": -2593,
    "unseen": 0,
    "word": "bOWEf"
   },
   {
    "plausible": true,
-   "sum": -4028,
+   "sum": -3530,
    "unseen": 0,
-   "word": "backwards"
+   "word": "backward"
   },
   {
    "plausible": true,
-   "sum": -1343,
+   "sum": -3356,
    "unseen": 0,
-   "word": "bad"
+   "word": "bacterial"
   },
   {
    "plausible": true,
-   "sum": -1755,
+   "sum": -2256,
    "unseen": 0,
-   "word": "base"
+   "word": "basal"
   },
   {
    "plausible": true,
-   "sum": -1681,
+   "sum": -1526,
    "unseen": 0,
-   "word": "bored"
+   "word": "bore"
   },
   {
    "plausible": true,
-   "sum": -3785,
+   "sum": -1944,
    "unseen": 0,
-   "word": "boundaries"
+   "word": "bound"
   },
   {
    "plausible": false,
@@ -9057,25 +9214,25 @@
   },
   {
    "plausible": true,
-   "sum": -3273,
+   "sum": -3015,
    "unseen": 0,
-   "word": "brethren"
+   "word": "breeze"
   },
   {
    "plausible": true,
-   "sum": -1594,
+   "sum": -1593,
    "unseen": 0,
    "word": "bty"
   },
   {
    "plausible": false,
-   "sum": -2875,
+   "sum": -2876,
    "unseen": 2,
    "word": "bwQ"
   },
   {
    "plausible": true,
-   "sum": -783,
+   "sum": -781,
    "unseen": 0,
    "word": "c"
   },
@@ -9087,33 +9244,33 @@
   },
   {
    "plausible": true,
-   "sum": -1552,
+   "sum": -3697,
    "unseen": 0,
-   "word": "call"
+   "word": "calibration"
   },
   {
    "plausible": false,
-   "sum": -2858,
+   "sum": -2856,
    "unseen": 1,
    "word": "cdc"
   },
   {
    "plausible": false,
-   "sum": -5036,
+   "sum": -5034,
    "unseen": 1,
    "word": "cezmuOic"
   },
   {
    "plausible": false,
-   "sum": -3192,
+   "sum": -3166,
    "unseen": 1,
    "word": "chcb"
   },
   {
    "plausible": true,
-   "sum": -2128,
+   "sum": -2000,
    "unseen": 0,
-   "word": "chown"
+   "word": "chose"
   },
   {
    "plausible": false,
@@ -9123,33 +9280,33 @@
   },
   {
    "plausible": false,
-   "sum": -7187,
+   "sum": -7191,
    "unseen": 3,
    "word": "civsuwRmzek"
   },
   {
    "plausible": false,
-   "sum": -2787,
+   "sum": -2786,
    "unseen": 0,
    "word": "civu"
   },
   {
    "plausible": false,
-   "sum": -2206,
+   "sum": -2205,
    "unseen": 2,
    "word": "cj"
   },
   {
    "plausible": false,
-   "sum": -4922,
+   "sum": -4921,
    "unseen": 1,
    "word": "ckEtPgbE"
   },
   {
    "plausible": true,
-   "sum": -3172,
+   "sum": -1685,
    "unseen": 0,
-   "word": "claimant"
+   "word": "clad"
   },
   {
    "plausible": false,
@@ -9159,91 +9316,91 @@
   },
   {
    "plausible": true,
-   "sum": -3981,
+   "sum": -4718,
    "unseen": 0,
-   "word": "communism"
+   "word": "communications"
   },
   {
    "plausible": true,
-   "sum": -2717,
+   "sum": -3411,
    "unseen": 0,
-   "word": "complex"
+   "word": "completely"
   },
   {
    "plausible": true,
-   "sum": -2761,
+   "sum": -4172,
    "unseen": 0,
-   "word": "configs"
+   "word": "confidential"
   },
   {
    "plausible": true,
-   "sum": -3991,
+   "sum": -2802,
    "unseen": 0,
-   "word": "consideration"
+   "word": "consider"
   },
   {
    "plausible": true,
-   "sum": -3625,
+   "sum": -2149,
    "unseen": 0,
-   "word": "cooperation"
+   "word": "cooled"
   },
   {
    "plausible": false,
-   "sum": -7483,
+   "sum": -7484,
    "unseen": 5,
    "word": "cozkqlxqPw"
   },
   {
    "plausible": true,
-   "sum": -2567,
+   "sum": -2522,
    "unseen": 0,
-   "word": "crashed"
+   "word": "craft"
   },
   {
    "plausible": true,
-   "sum": -2039,
+   "sum": -2528,
    "unseen": 0,
-   "word": "crew"
+   "word": "creep"
   },
   {
    "plausible": true,
-   "sum": -1942,
+   "sum": -1844,
    "unseen": 0,
-   "word": "cried"
+   "word": "crest"
   },
   {
    "plausible": true,
-   "sum": -1557,
+   "sum": -1556,
    "unseen": 0,
    "word": "cu"
   },
   {
    "plausible": true,
-   "sum": -3324,
+   "sum": -2381,
    "unseen": 0,
-   "word": "currently"
+   "word": "curls"
   },
   {
    "plausible": false,
-   "sum": -6314,
+   "sum": -6316,
    "unseen": 3,
    "word": "cvEQOeivR"
   },
   {
    "plausible": true,
-   "sum": -523,
+   "sum": -522,
    "unseen": 0,
    "word": "d"
   },
   {
    "plausible": false,
-   "sum": -2597,
+   "sum": -2593,
    "unseen": 0,
    "word": "dOci"
   },
   {
    "plausible": false,
-   "sum": -3913,
+   "sum": -3911,
    "unseen": 1,
    "word": "dOtOzP"
   },
@@ -9255,21 +9412,21 @@
   },
   {
    "plausible": true,
-   "sum": -1612,
+   "sum": -3241,
    "unseen": 0,
-   "word": "deal"
+   "word": "deadline"
   },
   {
    "plausible": true,
-   "sum": -2220,
+   "sum": -3104,
    "unseen": 0,
-   "word": "demand"
+   "word": "delivering"
   },
   {
    "plausible": true,
-   "sum": -3165,
+   "sum": -4481,
    "unseen": 0,
-   "word": "deviation"
+   "word": "development"
   },
   {
    "plausible": false,
@@ -9279,49 +9436,49 @@
   },
   {
    "plausible": false,
-   "sum": -2080,
+   "sum": -2079,
    "unseen": 0,
    "word": "diQ"
   },
   {
    "plausible": true,
-   "sum": -2746,
+   "sum": -4067,
    "unseen": 0,
-   "word": "digging"
+   "word": "difficulty"
   },
   {
    "plausible": true,
-   "sum": -1488,
+   "sum": -1486,
    "unseen": 0,
    "word": "do"
   },
   {
    "plausible": true,
-   "sum": -2540,
+   "sum": -2038,
    "unseen": 0,
-   "word": "doctl"
+   "word": "doas"
   },
   {
    "plausible": true,
-   "sum": -3261,
+   "sum": -2037,
    "unseen": 0,
-   "word": "doctoral"
+   "word": "dock"
   },
   {
    "plausible": false,
-   "sum": -2931,
+   "sum": -2929,
    "unseen": 0,
    "word": "doxo"
   },
   {
    "plausible": false,
-   "sum": -3045,
+   "sum": -3046,
    "unseen": 0,
    "word": "dpwl"
   },
   {
    "plausible": false,
-   "sum": -5532,
+   "sum": -5533,
    "unseen": 0,
    "word": "dtimToWyT"
   },
@@ -9333,13 +9490,13 @@
   },
   {
    "plausible": false,
-   "sum": -6293,
+   "sum": -6295,
    "unseen": 3,
    "word": "dwQktsrkE"
   },
   {
    "plausible": true,
-   "sum": -1846,
+   "sum": -1847,
    "unseen": 0,
    "word": "dws"
   },
@@ -9357,69 +9514,69 @@
   },
   {
    "plausible": false,
-   "sum": -2467,
+   "sum": -2468,
    "unseen": 0,
    "word": "eOrO"
   },
   {
    "plausible": false,
-   "sum": -5176,
+   "sum": -5180,
    "unseen": 2,
    "word": "ePEkRowm"
   },
   {
    "plausible": false,
-   "sum": -3272,
+   "sum": -3273,
    "unseen": 2,
    "word": "ebqh"
   },
   {
    "plausible": false,
-   "sum": -5371,
+   "sum": -5350,
    "unseen": 2,
    "word": "ehdvhfl"
   },
   {
    "plausible": false,
-   "sum": -6644,
+   "sum": -6648,
    "unseen": 2,
    "word": "eksvOxyxk"
   },
   {
    "plausible": false,
-   "sum": -7153,
+   "sum": -7156,
    "unseen": 3,
    "word": "ekvziQmvO"
   },
   {
    "plausible": false,
-   "sum": -8007,
+   "sum": -8011,
    "unseen": 5,
    "word": "ekwQpWsjqm"
   },
   {
    "plausible": false,
-   "sum": -4659,
+   "sum": -4661,
    "unseen": 3,
    "word": "elcujj"
   },
   {
    "plausible": true,
-   "sum": -2807,
+   "sum": -3121,
    "unseen": 0,
-   "word": "empathy"
+   "word": "emission"
   },
   {
    "plausible": false,
-   "sum": -6175,
+   "sum": -6177,
    "unseen": 2,
    "word": "emvqyRci"
   },
   {
    "plausible": true,
-   "sum": -3059,
+   "sum": -2793,
    "unseen": 0,
-   "word": "enforce"
+   "word": "enduring"
   },
   {
    "plausible": false,
@@ -9429,9 +9586,9 @@
   },
   {
    "plausible": true,
-   "sum": -2099,
+   "sum": -2930,
    "unseen": 0,
-   "word": "enters"
+   "word": "entails"
   },
   {
    "plausible": false,
@@ -9441,25 +9598,25 @@
   },
   {
    "plausible": true,
-   "sum": -3042,
+   "sum": -3251,
    "unseen": 0,
-   "word": "evolved"
+   "word": "evidence"
   },
   {
    "plausible": true,
-   "sum": -4020,
+   "sum": -3295,
    "unseen": 0,
-   "word": "expenditure"
+   "word": "expansion"
   },
   {
    "plausible": true,
-   "sum": -3541,
+   "sum": -4278,
    "unseen": 0,
-   "word": "explaining"
+   "word": "experimental"
   },
   {
    "plausible": false,
-   "sum": -3288,
+   "sum": -3286,
    "unseen": 1,
    "word": "eyww"
   },
@@ -9471,25 +9628,25 @@
   },
   {
    "plausible": false,
-   "sum": -2367,
+   "sum": -2366,
    "unseen": 1,
    "word": "fPa"
   },
   {
    "plausible": false,
-   "sum": -5307,
+   "sum": -5309,
    "unseen": 4,
    "word": "fPquesj"
   },
   {
    "plausible": true,
-   "sum": -2692,
+   "sum": -2442,
    "unseen": 0,
-   "word": "fashion"
+   "word": "farmer"
   },
   {
    "plausible": false,
-   "sum": -6038,
+   "sum": -6039,
    "unseen": 5,
    "word": "fbQxiWm"
   },
@@ -9507,19 +9664,19 @@
   },
   {
    "plausible": true,
-   "sum": -2448,
+   "sum": -3032,
+   "unseen": 0,
+   "word": "fictional"
+  },
+  {
+   "plausible": true,
+   "sum": -2444,
    "unseen": 0,
    "word": "fifth"
   },
   {
-   "plausible": true,
-   "sum": -1845,
-   "unseen": 0,
-   "word": "figs"
-  },
-  {
    "plausible": false,
-   "sum": -6562,
+   "sum": -6563,
    "unseen": 4,
    "word": "fjgROzuqh"
   },
@@ -9531,57 +9688,57 @@
   },
   {
    "plausible": true,
-   "sum": -2142,
+   "sum": -1684,
    "unseen": 0,
-   "word": "flew"
+   "word": "flat"
   },
   {
    "plausible": true,
-   "sum": -2553,
+   "sum": -3092,
    "unseen": 0,
-   "word": "flower"
+   "word": "flooding"
   },
   {
    "plausible": true,
-   "sum": -2108,
+   "sum": -2939,
    "unseen": 0,
-   "word": "folk"
+   "word": "focusing"
   },
   {
    "plausible": true,
-   "sum": -2321,
+   "sum": -1995,
    "unseen": 0,
-   "word": "forces"
+   "word": "foot"
   },
   {
    "plausible": true,
-   "sum": -2685,
+   "sum": -3983,
    "unseen": 0,
-   "word": "fought"
+   "word": "fortunately"
   },
   {
    "plausible": true,
-   "sum": -4084,
+   "sum": -3010,
    "unseen": 0,
-   "word": "framework"
+   "word": "fragile"
   },
   {
    "plausible": true,
-   "sum": -2423,
+   "sum": -3173,
    "unseen": 0,
-   "word": "friend"
+   "word": "frequent"
+  },
+  {
+   "plausible": false,
+   "sum": -2254,
+   "unseen": 0,
+   "word": "ftp"
   },
   {
    "plausible": false,
    "sum": -2252,
    "unseen": 0,
    "word": "fuEp"
-  },
-  {
-   "plausible": true,
-   "sum": -3785,
-   "unseen": 0,
-   "word": "fulfilling"
   },
   {
    "plausible": false,
@@ -9591,7 +9748,7 @@
   },
   {
    "plausible": false,
-   "sum": -4244,
+   "sum": -4245,
    "unseen": 2,
    "word": "gPTabz"
   },
@@ -9638,28 +9795,28 @@
    "word": "glR"
   },
   {
+   "plausible": true,
+   "sum": -5035,
+   "unseen": 0,
+   "word": "governmental"
+  },
+  {
    "plausible": false,
-   "sum": -3427,
+   "sum": -3429,
    "unseen": 1,
    "word": "gpEdns"
   },
   {
    "plausible": false,
-   "sum": -6820,
+   "sum": -6821,
    "unseen": 5,
    "word": "gpqirpzp"
   },
   {
    "plausible": false,
-   "sum": -4606,
+   "sum": -4608,
    "unseen": 2,
    "word": "gprOwzo"
-  },
-  {
-   "plausible": true,
-   "sum": -3176,
-   "unseen": 0,
-   "word": "grabbing"
   },
   {
    "plausible": true,
@@ -9669,69 +9826,75 @@
   },
   {
    "plausible": false,
-   "sum": -5217,
+   "sum": -5219,
    "unseen": 2,
    "word": "gyggPz"
   },
   {
    "plausible": false,
-   "sum": -4529,
+   "sum": -4531,
    "unseen": 2,
    "word": "hQhgik"
   },
   {
    "plausible": false,
-   "sum": -4437,
+   "sum": -4439,
    "unseen": 2,
    "word": "hafxli"
   },
   {
    "plausible": true,
-   "sum": -3076,
+   "sum": -2389,
    "unseen": 0,
-   "word": "hamlet"
+   "word": "haired"
   },
   {
    "plausible": false,
-   "sum": -3611,
+   "sum": -3608,
    "unseen": 0,
    "word": "hocsOWh"
   },
   {
    "plausible": false,
-   "sum": -6720,
+   "sum": -6721,
    "unseen": 4,
    "word": "hwqihPpu"
   },
   {
    "plausible": false,
-   "sum": -6891,
+   "sum": -6896,
    "unseen": 4,
    "word": "iOwkhpvwo"
   },
   {
    "plausible": false,
-   "sum": -6119,
+   "sum": -6117,
    "unseen": 1,
    "word": "igyskpwEPp"
   },
   {
    "plausible": true,
-   "sum": -2330,
+   "sum": -2750,
    "unseen": 0,
-   "word": "incomes"
+   "word": "inclined"
   },
   {
    "plausible": true,
-   "sum": -2994,
+   "sum": -2738,
    "unseen": 0,
-   "word": "infinite"
+   "word": "infants"
   },
   {
    "plausible": true,
-   "sum": -3681,
+   "sum": -3648,
    "unseen": 0,
-   "word": "instrument"
+   "word": "institution"
+  },
+  {
+   "plausible": true,
+   "sum": -1375,
+   "unseen": 0,
+   "word": "ist"
   },
   {
    "plausible": false,
@@ -9741,9 +9904,9 @@
   },
   {
    "plausible": true,
-   "sum": -2866,
+   "sum": -3523,
    "unseen": 0,
-   "word": "jacket"
+   "word": "journals"
   },
   {
    "plausible": false,
@@ -9752,32 +9915,26 @@
    "word": "jrxj"
   },
   {
-   "plausible": true,
-   "sum": -2842,
-   "unseen": 0,
-   "word": "judges"
-  },
-  {
    "plausible": false,
-   "sum": -3267,
+   "sum": -3268,
    "unseen": 1,
    "word": "keQpER"
   },
   {
    "plausible": false,
-   "sum": -4215,
+   "sum": -4217,
    "unseen": 2,
    "word": "kpbOrO"
   },
   {
    "plausible": false,
-   "sum": -2893,
+   "sum": -2894,
    "unseen": 0,
    "word": "kwOb"
   },
   {
    "plausible": false,
-   "sum": -2832,
+   "sum": -2833,
    "unseen": 2,
    "word": "kxq"
   },
@@ -9789,45 +9946,45 @@
   },
   {
    "plausible": true,
-   "sum": -4239,
+   "sum": -2656,
    "unseen": 0,
-   "word": "lieutenant"
+   "word": "license"
   },
   {
    "plausible": true,
-   "sum": -2913,
+   "sum": -1890,
    "unseen": 0,
-   "word": "lighter"
+   "word": "life"
   },
   {
    "plausible": true,
-   "sum": -2147,
+   "sum": -2500,
    "unseen": 0,
-   "word": "lively"
+   "word": "literal"
   },
   {
    "plausible": true,
-   "sum": -803,
+   "sum": -802,
    "unseen": 0,
    "word": "m"
   },
   {
    "plausible": false,
-   "sum": -4032,
+   "sum": -4033,
    "unseen": 2,
    "word": "mWxdl"
   },
   {
    "plausible": false,
-   "sum": -5751,
+   "sum": -5711,
    "unseen": 0,
    "word": "mdEkanxem"
   },
   {
    "plausible": true,
-   "sum": -2302,
+   "sum": -2861,
    "unseen": 0,
-   "word": "median"
+   "word": "measures"
   },
   {
    "plausible": true,
@@ -9837,43 +9994,43 @@
   },
   {
    "plausible": true,
-   "sum": -4085,
+   "sum": -3549,
    "unseen": 0,
-   "word": "moonlight"
+   "word": "monsieur"
   },
   {
    "plausible": true,
-   "sum": -3215,
+   "sum": -2717,
    "unseen": 0,
-   "word": "mountains"
+   "word": "motioned"
   },
   {
    "plausible": false,
-   "sum": -5423,
+   "sum": -5426,
    "unseen": 2,
    "word": "mrpjORlk"
   },
   {
    "plausible": false,
-   "sum": -5187,
+   "sum": -5186,
    "unseen": 2,
    "word": "mtbhza"
   },
   {
-   "plausible": true,
-   "sum": -3289,
+   "plausible": false,
+   "sum": -2052,
    "unseen": 0,
-   "word": "mystical"
+   "word": "mv"
   },
   {
    "plausible": false,
-   "sum": -7887,
+   "sum": -7889,
    "unseen": 5,
    "word": "mzifWvTngz"
   },
   {
    "plausible": false,
-   "sum": -2030,
+   "sum": -2031,
    "unseen": 0,
    "word": "nQ"
   },
@@ -9884,6 +10041,12 @@
    "word": "ncc"
   },
   {
+   "plausible": true,
+   "sum": -2834,
+   "unseen": 0,
+   "word": "nursing"
+  },
+  {
    "plausible": false,
    "sum": -4217,
    "unseen": 1,
@@ -9891,55 +10054,49 @@
   },
   {
    "plausible": false,
-   "sum": -3550,
+   "sum": -3551,
    "unseen": 1,
    "word": "oOrtz"
   },
   {
    "plausible": false,
-   "sum": -7231,
+   "sum": -7233,
    "unseen": 4,
    "word": "oTkxxugzld"
   },
   {
    "plausible": true,
-   "sum": -3701,
+   "sum": -3035,
    "unseen": 0,
-   "word": "obedience"
+   "word": "object"
   },
   {
    "plausible": true,
-   "sum": -4361,
+   "sum": -4026,
    "unseen": 0,
-   "word": "observation"
+   "word": "obligations"
   },
   {
    "plausible": true,
-   "sum": -3651,
+   "sum": -3770,
    "unseen": 0,
-   "word": "observing"
+   "word": "observers"
   },
   {
    "plausible": true,
-   "sum": -4227,
-   "unseen": 0,
-   "word": "obviously"
-  },
-  {
-   "plausible": true,
-   "sum": -1628,
+   "sum": -1626,
    "unseen": 0,
    "word": "oct"
   },
   {
    "plausible": true,
-   "sum": -1881,
+   "sum": -2874,
    "unseen": 0,
-   "word": "oil"
+   "word": "offices"
   },
   {
    "plausible": false,
-   "sum": -5000,
+   "sum": -5002,
    "unseen": 0,
    "word": "oyTWspPO"
   },
@@ -9951,43 +10108,43 @@
   },
   {
    "plausible": false,
-   "sum": -5400,
+   "sum": -5401,
    "unseen": 1,
    "word": "pPxrbsplOn"
   },
   {
    "plausible": true,
-   "sum": -2400,
+   "sum": -2267,
    "unseen": 0,
-   "word": "palms"
+   "word": "painted"
   },
   {
    "plausible": true,
-   "sum": -2461,
+   "sum": -2231,
    "unseen": 0,
-   "word": "pardon"
+   "word": "parade"
   },
   {
    "plausible": true,
-   "sum": -4171,
+   "sum": -4002,
    "unseen": 0,
-   "word": "participated"
+   "word": "parliament"
   },
   {
    "plausible": true,
-   "sum": -4772,
+   "sum": -1693,
    "unseen": 0,
-   "word": "participatory"
+   "word": "part"
   },
   {
    "plausible": true,
-   "sum": -2895,
+   "sum": -2116,
    "unseen": 0,
-   "word": "payment"
+   "word": "patron"
   },
   {
    "plausible": false,
-   "sum": -2682,
+   "sum": -2683,
    "unseen": 1,
    "word": "pcm"
   },
@@ -9999,73 +10156,73 @@
   },
   {
    "plausible": true,
-   "sum": -3242,
+   "sum": -3476,
    "unseen": 0,
-   "word": "permanent"
+   "word": "performs"
   },
   {
    "plausible": true,
-   "sum": -2459,
+   "sum": -1842,
    "unseen": 0,
-   "word": "pitch"
+   "word": "pink"
   },
   {
    "plausible": true,
-   "sum": -2717,
+   "sum": -1795,
    "unseen": 0,
-   "word": "playing"
+   "word": "plate"
   },
   {
    "plausible": true,
-   "sum": -2734,
+   "sum": -1942,
    "unseen": 0,
-   "word": "practice"
+   "word": "poured"
   },
   {
    "plausible": true,
-   "sum": -3509,
+   "sum": -2825,
    "unseen": 0,
-   "word": "precursor"
+   "word": "preacher"
   },
   {
    "plausible": true,
-   "sum": -3123,
+   "sum": -3132,
    "unseen": 0,
-   "word": "primarily"
+   "word": "preventive"
   },
   {
    "plausible": true,
-   "sum": -2963,
+   "sum": -3476,
    "unseen": 0,
-   "word": "produce"
+   "word": "proceeding"
   },
   {
    "plausible": true,
-   "sum": -3135,
+   "sum": -4316,
    "unseen": 0,
-   "word": "promotion"
+   "word": "proliferation"
   },
   {
    "plausible": true,
-   "sum": -4015,
+   "sum": -3423,
    "unseen": 0,
-   "word": "prototype"
+   "word": "protection"
   },
   {
    "plausible": true,
-   "sum": -3145,
+   "sum": -3057,
    "unseen": 0,
-   "word": "psalms"
+   "word": "provinces"
   },
   {
    "plausible": false,
-   "sum": -4410,
+   "sum": -4411,
    "unseen": 0,
    "word": "pstPgc"
   },
   {
    "plausible": false,
-   "sum": -6584,
+   "sum": -6570,
    "unseen": 2,
    "word": "pxhfPyPPg"
   },
@@ -10077,19 +10234,19 @@
   },
   {
    "plausible": false,
-   "sum": -7887,
+   "sum": -7889,
    "unseen": 6,
    "word": "qOTOqbqpv"
   },
   {
    "plausible": false,
-   "sum": -6239,
+   "sum": -6238,
    "unseen": 3,
    "word": "qOzyQmnk"
   },
   {
    "plausible": false,
-   "sum": -2733,
+   "sum": -2734,
    "unseen": 1,
    "word": "qPw"
   },
@@ -10101,7 +10258,7 @@
   },
   {
    "plausible": false,
-   "sum": -4628,
+   "sum": -4630,
    "unseen": 4,
    "word": "qfwvl"
   },
@@ -10113,19 +10270,19 @@
   },
   {
    "plausible": false,
-   "sum": -5063,
+   "sum": -5064,
    "unseen": 3,
    "word": "qjazpz"
   },
   {
    "plausible": false,
-   "sum": -5225,
+   "sum": -5228,
    "unseen": 3,
    "word": "qmfyqch"
   },
   {
    "plausible": false,
-   "sum": -5841,
+   "sum": -5842,
    "unseen": 3,
    "word": "qmvyqvO"
   },
@@ -10137,13 +10294,13 @@
   },
   {
    "plausible": false,
-   "sum": -3845,
+   "sum": -3844,
    "unseen": 1,
    "word": "qsobiO"
   },
   {
    "plausible": false,
-   "sum": -7416,
+   "sum": -7415,
    "unseen": 4,
    "word": "quqWordosxms"
   },
@@ -10161,21 +10318,21 @@
   },
   {
    "plausible": false,
-   "sum": -2102,
+   "sum": -2103,
    "unseen": 0,
    "word": "rTTr"
   },
   {
    "plausible": false,
-   "sum": -5969,
+   "sum": -5970,
    "unseen": 1,
    "word": "rWPruyoTw"
   },
   {
    "plausible": true,
-   "sum": -1463,
+   "sum": -1888,
    "unseen": 0,
-   "word": "rate"
+   "word": "rank"
   },
   {
    "plausible": false,
@@ -10197,61 +10354,61 @@
   },
   {
    "plausible": true,
-   "sum": -2571,
+   "sum": -3383,
    "unseen": 0,
-   "word": "reduces"
+   "word": "recreation"
   },
   {
    "plausible": true,
-   "sum": -3316,
+   "sum": -2943,
    "unseen": 0,
-   "word": "reporters"
+   "word": "repeating"
   },
   {
    "plausible": true,
-   "sum": -2802,
+   "sum": -2813,
    "unseen": 0,
-   "word": "reports"
+   "word": "replace"
   },
   {
    "plausible": true,
-   "sum": -3439,
+   "sum": -2392,
    "unseen": 0,
-   "word": "returning"
+   "word": "retain"
   },
   {
    "plausible": false,
-   "sum": -3297,
+   "sum": -3298,
    "unseen": 0,
    "word": "rhRof"
   },
   {
    "plausible": false,
-   "sum": -6997,
+   "sum": -6998,
    "unseen": 3,
    "word": "roTPfxbsTu"
   },
   {
    "plausible": true,
-   "sum": -3612,
+   "sum": -1773,
+   "unseen": 0,
+   "word": "rode"
+  },
+  {
+   "plausible": true,
+   "sum": -3614,
    "unseen": 0,
    "word": "roisnon"
   },
   {
-   "plausible": true,
-   "sum": -2321,
-   "unseen": 0,
-   "word": "roots"
-  },
-  {
    "plausible": false,
-   "sum": -3620,
+   "sum": -3622,
    "unseen": 2,
    "word": "rwqv"
   },
   {
    "plausible": false,
-   "sum": -4659,
+   "sum": -4660,
    "unseen": 0,
    "word": "sPTndehW"
   },
@@ -10263,15 +10420,15 @@
   },
   {
    "plausible": false,
-   "sum": -1662,
+   "sum": -1661,
    "unseen": 0,
    "word": "sTO"
   },
   {
    "plausible": true,
-   "sum": -1941,
+   "sum": -3241,
    "unseen": 0,
-   "word": "said"
+   "word": "sabbath"
   },
   {
    "plausible": false,
@@ -10281,165 +10438,165 @@
   },
   {
    "plausible": true,
-   "sum": -2861,
+   "sum": -2204,
    "unseen": 0,
-   "word": "situated"
+   "word": "single"
   },
   {
    "plausible": false,
-   "sum": -2724,
+   "sum": -2723,
    "unseen": 2,
    "word": "sjf"
   },
   {
    "plausible": false,
-   "sum": -5411,
+   "sum": -5408,
    "unseen": 0,
    "word": "skoyTOROo"
   },
   {
    "plausible": true,
-   "sum": -2428,
+   "sum": -2882,
    "unseen": 0,
-   "word": "slides"
+   "word": "slapped"
   },
   {
    "plausible": false,
-   "sum": -4920,
+   "sum": -4898,
    "unseen": 0,
    "word": "snaThdja"
   },
   {
    "plausible": true,
-   "sum": -1982,
+   "sum": -1427,
    "unseen": 0,
-   "word": "sock"
+   "word": "so"
   },
   {
    "plausible": true,
-   "sum": -3028,
+   "sum": -2257,
    "unseen": 0,
-   "word": "solemn"
+   "word": "socks"
   },
   {
    "plausible": true,
-   "sum": -3546,
+   "sum": -2302,
    "unseen": 0,
-   "word": "specific"
+   "word": "spark"
   },
   {
    "plausible": true,
-   "sum": -3076,
+   "sum": -2547,
    "unseen": 0,
-   "word": "spinning"
+   "word": "speeds"
   },
   {
    "plausible": true,
-   "sum": -2054,
+   "sum": -3331,
    "unseen": 0,
-   "word": "split"
+   "word": "spherical"
   },
   {
    "plausible": false,
-   "sum": -6861,
+   "sum": -6831,
    "unseen": 2,
    "word": "sqEyxOpdm"
   },
   {
    "plausible": true,
-   "sum": -2112,
+   "sum": -2045,
    "unseen": 0,
-   "word": "strive"
+   "word": "stress"
   },
   {
    "plausible": true,
-   "sum": -2742,
+   "sum": -2673,
    "unseen": 0,
-   "word": "studied"
+   "word": "stronger"
   },
   {
    "plausible": true,
-   "sum": -2600,
+   "sum": -3073,
    "unseen": 0,
-   "word": "survey"
+   "word": "surface"
   },
   {
    "plausible": true,
-   "sum": -3626,
+   "sum": -1920,
    "unseen": 0,
-   "word": "symmetry"
+   "word": "swing"
   },
   {
    "plausible": false,
-   "sum": -7545,
+   "sum": -7548,
    "unseen": 6,
    "word": "syxbafkqjr"
   },
   {
    "plausible": true,
-   "sum": -1417,
+   "sum": -1771,
    "unseen": 0,
-   "word": "tar"
+   "word": "tales"
   },
   {
    "plausible": true,
-   "sum": -1915,
+   "sum": -3512,
    "unseen": 0,
-   "word": "tense"
+   "word": "temptation"
   },
   {
    "plausible": true,
-   "sum": -3622,
+   "sum": -2301,
    "unseen": 0,
-   "word": "termination"
+   "word": "tendon"
   },
   {
    "plausible": true,
-   "sum": -4079,
+   "sum": -2806,
    "unseen": 0,
-   "word": "thoroughly"
+   "word": "thighs"
   },
   {
    "plausible": true,
-   "sum": -3325,
+   "sum": -3372,
    "unseen": 0,
-   "word": "through"
+   "word": "thoughts"
   },
   {
    "plausible": false,
-   "sum": -5540,
+   "sum": -5541,
    "unseen": 2,
    "word": "tjdudOgys"
   },
   {
    "plausible": false,
-   "sum": -5293,
+   "sum": -5295,
    "unseen": 4,
    "word": "tjvjci"
   },
   {
    "plausible": false,
-   "sum": -3667,
+   "sum": -3668,
    "unseen": 3,
    "word": "tjwc"
   },
   {
    "plausible": true,
-   "sum": -1276,
+   "sum": -1274,
    "unseen": 0,
    "word": "tl"
   },
   {
    "plausible": false,
-   "sum": -1525,
+   "sum": -1523,
    "unseen": 0,
    "word": "tlE"
   },
   {
    "plausible": true,
-   "sum": -1676,
+   "sum": -2487,
    "unseen": 0,
-   "word": "tone"
+   "word": "today"
   },
   {
    "plausible": false,
@@ -10449,13 +10606,13 @@
   },
   {
    "plausible": false,
-   "sum": -6620,
+   "sum": -6622,
    "unseen": 2,
    "word": "tvnrfbEf"
   },
   {
    "plausible": false,
-   "sum": -6208,
+   "sum": -6210,
    "unseen": 5,
    "word": "txfkwQc"
   },
@@ -10467,31 +10624,31 @@
   },
   {
    "plausible": false,
-   "sum": -7230,
+   "sum": -7234,
    "unseen": 3,
    "word": "ukExiqydki"
   },
   {
    "plausible": true,
-   "sum": -2100,
+   "sum": -3247,
    "unseen": 0,
-   "word": "until"
+   "word": "unlike"
   },
   {
    "plausible": true,
-   "sum": -2599,
+   "sum": -1853,
    "unseen": 0,
-   "word": "urgent"
+   "word": "upon"
   },
   {
    "plausible": true,
-   "sum": -2076,
+   "sum": -3129,
    "unseen": 0,
-   "word": "users"
+   "word": "urgency"
   },
   {
    "plausible": false,
-   "sum": -7767,
+   "sum": -7769,
    "unseen": 4,
    "word": "uvTuOTxQyd"
   },
@@ -10503,7 +10660,7 @@
   },
   {
    "plausible": false,
-   "sum": -5351,
+   "sum": -5352,
    "unseen": 3,
    "word": "vPgOrjg"
   },
@@ -10520,20 +10677,26 @@
    "word": "vhf"
   },
   {
-   "plausible": true,
-   "sum": -2838,
+   "plausible": false,
+   "sum": -1644,
    "unseen": 0,
-   "word": "viewing"
+   "word": "vi"
+  },
+  {
+   "plausible": true,
+   "sum": -2546,
+   "unseen": 0,
+   "word": "visited"
   },
   {
    "plausible": false,
-   "sum": -7030,
+   "sum": -7033,
    "unseen": 3,
    "word": "vkauqieuf"
   },
   {
    "plausible": false,
-   "sum": -5685,
+   "sum": -5687,
    "unseen": 3,
    "word": "vlamQnq"
   },
@@ -10545,25 +10708,25 @@
   },
   {
    "plausible": false,
-   "sum": -3558,
+   "sum": -3560,
    "unseen": 2,
    "word": "vmRys"
   },
   {
    "plausible": false,
-   "sum": -4504,
+   "sum": -4506,
    "unseen": 2,
    "word": "vmghtm"
   },
   {
    "plausible": true,
-   "sum": -2513,
+   "sum": -2953,
    "unseen": 0,
-   "word": "voice"
+   "word": "volumes"
   },
   {
    "plausible": false,
-   "sum": -6404,
+   "sum": -6405,
    "unseen": 3,
    "word": "vpalQspRWn"
   },
@@ -10575,67 +10738,67 @@
   },
   {
    "plausible": false,
-   "sum": -2820,
+   "sum": -2819,
    "unseen": 0,
    "word": "vuTi"
   },
   {
    "plausible": true,
-   "sum": -1362,
+   "sum": -1361,
    "unseen": 0,
    "word": "vy"
   },
   {
    "plausible": false,
-   "sum": -3305,
+   "sum": -3306,
    "unseen": 1,
    "word": "wRfQ"
   },
   {
    "plausible": true,
-   "sum": -2143,
+   "sum": -2049,
    "unseen": 0,
-   "word": "waist"
+   "word": "weary"
   },
   {
    "plausible": true,
-   "sum": -3027,
+   "sum": -3047,
    "unseen": 0,
-   "word": "weight"
+   "word": "welfare"
   },
   {
    "plausible": true,
-   "sum": -2360,
+   "sum": -1539,
    "unseen": 0,
-   "word": "whence"
-  },
-  {
-   "plausible": true,
-   "sum": -2911,
-   "unseen": 0,
-   "word": "wherever"
+   "word": "wet"
   },
   {
    "plausible": false,
-   "sum": -3433,
+   "sum": -3436,
    "unseen": 0,
    "word": "wismEo"
   },
   {
+   "plausible": true,
+   "sum": -1856,
+   "unseen": 0,
+   "word": "with"
+  },
+  {
    "plausible": false,
-   "sum": -2163,
+   "sum": -2164,
    "unseen": 2,
    "word": "wj"
   },
   {
    "plausible": false,
-   "sum": -5844,
+   "sum": -5847,
    "unseen": 2,
    "word": "wndPWuxk"
   },
   {
    "plausible": false,
-   "sum": -6492,
+   "sum": -6496,
    "unseen": 3,
    "word": "wnwnebqwm"
   },
@@ -10646,50 +10809,50 @@
    "word": "woQixvnt"
   },
   {
-   "plausible": true,
-   "sum": -1315,
-   "unseen": 0,
-   "word": "won"
-  },
-  {
    "plausible": false,
-   "sum": -3348,
+   "sum": -3349,
    "unseen": 1,
    "word": "wpeicy"
   },
   {
+   "plausible": true,
+   "sum": -2394,
+   "unseen": 0,
+   "word": "writes"
+  },
+  {
    "plausible": false,
-   "sum": -6489,
+   "sum": -6493,
    "unseen": 4,
    "word": "wuzPqhrP"
   },
   {
    "plausible": false,
-   "sum": -6479,
+   "sum": -6452,
    "unseen": 1,
    "word": "wyETpdjcO"
   },
   {
    "plausible": false,
-   "sum": -4147,
+   "sum": -4148,
    "unseen": 2,
    "word": "wzQuORa"
   },
   {
    "plausible": false,
-   "sum": -3056,
+   "sum": -3058,
    "unseen": 0,
    "word": "xOWl"
   },
   {
    "plausible": false,
-   "sum": -3957,
+   "sum": -3959,
    "unseen": 0,
    "word": "xOWnTi"
   },
   {
    "plausible": false,
-   "sum": -6827,
+   "sum": -6821,
    "unseen": 2,
    "word": "xOyppmqRT"
   },
@@ -10701,7 +10864,7 @@
   },
   {
    "plausible": false,
-   "sum": -7588,
+   "sum": -7589,
    "unseen": 4,
    "word": "xbgkfzogo"
   },
@@ -10713,19 +10876,19 @@
   },
   {
    "plausible": false,
-   "sum": -3962,
+   "sum": -3963,
    "unseen": 2,
    "word": "xkeQp"
   },
   {
    "plausible": false,
-   "sum": -4503,
+   "sum": -4505,
    "unseen": 2,
    "word": "xkguw"
   },
   {
    "plausible": false,
-   "sum": -7174,
+   "sum": -7178,
    "unseen": 3,
    "word": "xmqjeOdhW"
   },
@@ -10737,7 +10900,7 @@
   },
   {
    "plausible": false,
-   "sum": -3869,
+   "sum": -3870,
    "unseen": 1,
    "word": "xuvm"
   },
@@ -10749,33 +10912,27 @@
   },
   {
    "plausible": false,
-   "sum": -6476,
+   "sum": -6477,
    "unseen": 1,
    "word": "xygnRugp"
   },
   {
    "plausible": false,
-   "sum": -6336,
+   "sum": -6338,
    "unseen": 3,
    "word": "xytyspQj"
   },
   {
    "plausible": false,
-   "sum": -6589,
+   "sum": -6583,
    "unseen": 1,
    "word": "yPgliOyTQ"
   },
   {
    "plausible": true,
-   "sum": -2574,
+   "sum": -2877,
    "unseen": 0,
-   "word": "yarn"
-  },
-  {
-   "plausible": false,
-   "sum": -2444,
-   "unseen": 0,
-   "word": "yum"
+   "word": "yield"
   },
   {
    "plausible": false,
@@ -10791,7 +10948,7 @@
   },
   {
    "plausible": false,
-   "sum": -7085,
+   "sum": -7086,
    "unseen": 2,
    "word": "zTaWyhogli"
   },
@@ -10803,7 +10960,7 @@
   },
   {
    "plausible": false,
-   "sum": -3738,
+   "sum": -3739,
    "unseen": 3,
    "word": "zmzk"
   },
@@ -10815,13 +10972,13 @@
   },
   {
    "plausible": false,
-   "sum": -6984,
+   "sum": -6988,
    "unseen": 1,
    "word": "zokpsaOeQ"
   },
   {
    "plausible": false,
-   "sum": -3807,
+   "sum": -3806,
    "unseen": 1,
    "word": "zpanq"
   },
@@ -10833,7 +10990,7 @@
   },
   {
    "plausible": false,
-   "sum": -6879,
+   "sum": -6880,
    "unseen": 4,
    "word": "zurgbzhv"
   },
@@ -10892,12 +11049,24 @@
    "out": "!!!"
   },
   {
+   "keys": "'dkssud-x'",
+   "out": "'안녕-ㅌ'"
+  },
+  {
    "keys": "-rf",
    "out": "-ㄱㄹ"
   },
   {
    "keys": "./run.sh",
    "out": "./겨ㅜ.노"
+  },
+  {
+   "keys": ".dkssud",
+   "out": ".안녕"
+  },
+  {
+   "keys": "/gksrmf",
+   "out": "/한글"
   },
   {
    "keys": "EOguWpssya",
@@ -11232,8 +11401,8 @@
    "out": "며"
   },
   {
-   "keys": "audit",
-   "out": "며얏"
+   "keys": "audio",
+   "out": "며야ㅐ"
   },
   {
    "keys": "augWnRhR",
@@ -11256,32 +11425,32 @@
    "out": "ㅠㅒㅉㄸㄹ"
   },
   {
-   "keys": "backwards",
-   "out": "ㅠㅁ찾ㅁㄱㅇㄴ"
+   "keys": "backward",
+   "out": "ㅠㅁ찾ㅁㄱㅇ"
   },
   {
-   "keys": "bad",
-   "out": "ㅠㅁㅇ"
+   "keys": "bacterial",
+   "out": "ㅠㅁㅊㅅㄷ갸미"
   },
   {
-   "keys": "base",
-   "out": "ㅠㅁㄴㄷ"
+   "keys": "basal",
+   "out": "ㅠㅁㄴ미"
   },
   {
-   "keys": "bored",
-   "out": "ㅠㅐㄱㄷㅇ"
+   "keys": "bore",
+   "out": "ㅠㅐㄱㄷ"
   },
   {
-   "keys": "boundaries",
-   "out": "ㅠㅐㅕㅜㅇㅁ갿ㄴ"
+   "keys": "bound",
+   "out": "ㅠㅐㅕㅜㅇ"
   },
   {
    "keys": "brPQnjOP",
    "out": "ㅠ계뿨ㅒㅖ"
   },
   {
-   "keys": "brethren",
-   "out": "ㅠㄱㄷ속두"
+   "keys": "breeze",
+   "out": "ㅠㄱㄷㄷㅋㄷ"
   },
   {
    "keys": "bty",
@@ -11300,8 +11469,8 @@
    "out": "ㅊㄲㅈㅊ에ㅣㄱㅊ"
   },
   {
-   "keys": "call",
-   "out": "ㅊ미ㅣ"
+   "keys": "calibration",
+   "out": "ㅊ미ㅑㅠㄱㅁ샤ㅐㅜ"
   },
   {
    "keys": "cdc",
@@ -11316,8 +11485,8 @@
    "out": "초츄"
   },
   {
-   "keys": "chown",
-   "out": "쵀주"
+   "keys": "chose",
+   "out": "쵄ㄷ"
   },
   {
    "keys": "ciEbgm",
@@ -11340,56 +11509,56 @@
    "out": "차ㄸ셰휴ㄸ"
   },
   {
-   "keys": "claimant",
-   "out": "치먀ㅡ뭇"
+   "keys": "clad",
+   "out": "침ㅇ"
   },
   {
    "keys": "cnwzO",
    "out": "춪컈"
   },
   {
-   "keys": "communism",
-   "out": "채ㅡㅡㅕㅜㅑ느"
+   "keys": "communications",
+   "out": "채ㅡㅡㅕㅜㅑㅊㅁ샤ㅐㅜㄴ"
   },
   {
-   "keys": "complex",
-   "out": "채ㅡㅔㅣㄷㅌ"
+   "keys": "completely",
+   "out": "채ㅡㅔㅣㄷㅅ디ㅛ"
   },
   {
-   "keys": "configs",
-   "out": "채ㅜ럏ㄴ"
+   "keys": "confidential",
+   "out": "채ㅜ량두샤미"
   },
   {
-   "keys": "consideration",
-   "out": "채ㅜ냥ㄷㄱㅁ샤ㅐㅜ"
+   "keys": "consider",
+   "out": "채ㅜ냥ㄷㄱ"
   },
   {
-   "keys": "cooperation",
-   "out": "채ㅐㅔㄷㄱㅁ샤ㅐㅜ"
+   "keys": "cooled",
+   "out": "채ㅐㅣㄷㅇ"
   },
   {
    "keys": "cozkqlxqPw",
    "out": "채카빝볮"
   },
   {
-   "keys": "crashed",
-   "out": "ㅊㄱㅁ녿ㅇ"
+   "keys": "craft",
+   "out": "ㅊㄱㅁㄹㅅ"
   },
   {
-   "keys": "crew",
-   "out": "ㅊㄱㄷㅈ"
+   "keys": "creep",
+   "out": "ㅊㄱㄷ데"
   },
   {
-   "keys": "cried",
-   "out": "ㅊ갿ㅇ"
+   "keys": "crest",
+   "out": "ㅊㄱㄷㄴㅅ"
   },
   {
    "keys": "cu",
    "out": "쳐"
   },
   {
-   "keys": "currently",
-   "out": "쳑ㄱ두시ㅛ"
+   "keys": "curls",
+   "out": "쳐긴"
   },
   {
    "keys": "cvEQOeivR",
@@ -11412,20 +11581,24 @@
    "out": "ㅇㅉ"
   },
   {
-   "keys": "deal",
-   "out": "ㅇㄷ미"
+   "keys": "deadline",
+   "out": "ㅇㄷㅁ이ㅑㅜㄷ"
   },
   {
-   "keys": "demand",
-   "out": "ㅇ드뭉"
+   "keys": "delivering",
+   "out": "ㅇ디ㅑㅍㄷ갸ㅜㅎ"
   },
   {
-   "keys": "deviation",
-   "out": "ㅇㄷ퍔샤ㅐㅜ"
+   "keys": "development",
+   "out": "ㅇㄷㅍ디ㅐㅔㅡ둣"
   },
   {
    "keys": "dgcWt",
    "out": "ㅇㅎㅊㅉㅅ"
+  },
+  {
+   "keys": "dhk",
+   "out": "와"
   },
   {
    "keys": "dhksfy",
@@ -11440,12 +11613,16 @@
    "out": "야ㅃ"
   },
   {
-   "keys": "digging",
-   "out": "얗햐ㅜㅎ"
+   "keys": "difficulty",
+   "out": "얄랴쳐ㅣ쇼"
   },
   {
    "keys": "djqtdj",
    "out": "없어"
+  },
+  {
+   "keys": "dks",
+   "out": "안"
   },
   {
    "keys": "dksl",
@@ -11476,12 +11653,12 @@
    "out": "애"
   },
   {
-   "keys": "doctl",
-   "out": "앷시"
+   "keys": "doas",
+   "out": "앰ㄴ"
   },
   {
-   "keys": "doctoral",
-   "out": "앷색미"
+   "keys": "dock",
+   "out": "애차"
   },
   {
    "keys": "doxo",
@@ -11552,40 +11729,40 @@
    "out": "디쳐ㅓㅓ"
   },
   {
-   "keys": "empathy",
-   "out": "드ㅔㅁ소ㅛ"
+   "keys": "emission",
+   "out": "드ㅑㄴ냐ㅐㅜ"
   },
   {
    "keys": "emvqyRci",
    "out": "듶뵦챠"
   },
   {
-   "keys": "enforce",
-   "out": "두랙ㅊㄷ"
+   "keys": "enduring",
+   "out": "두여갸ㅜㅎ"
   },
   {
    "keys": "enryvlwh",
    "out": "두교피조"
   },
   {
-   "keys": "enters",
-   "out": "둣ㄷㄱㄴ"
+   "keys": "entails",
+   "out": "둣먀ㅣㄴ"
   },
   {
    "keys": "epx",
    "out": "뎉"
   },
   {
-   "keys": "evolved",
-   "out": "ㄷ패ㅣㅍㄷㅇ"
+   "keys": "evidence",
+   "out": "ㄷ퍙둧ㄷ"
   },
   {
-   "keys": "expenditure",
-   "out": "ㄷ테두야셕ㄷ"
+   "keys": "expansion",
+   "out": "ㄷ테무냐ㅐㅜ"
   },
   {
-   "keys": "explaining",
-   "out": "ㄷ테ㅣ먀ㅜㅑㅜㅎ"
+   "keys": "experimental",
+   "out": "ㄷ텓갸ㅡ둣미"
   },
   {
    "keys": "eyww",
@@ -11604,8 +11781,8 @@
    "out": "례볃너"
   },
   {
-   "keys": "fashion",
-   "out": "ㄹㅁ노ㅑㅐㅜ"
+   "keys": "farmer",
+   "out": "ㄹㅁ귿ㄱ"
   },
   {
    "keys": "fbQxiWm",
@@ -11620,12 +11797,12 @@
    "out": "로"
   },
   {
-   "keys": "fifth",
-   "out": "랼소"
+   "keys": "fictional",
+   "out": "럋샤ㅐㅜ미"
   },
   {
-   "keys": "figs",
-   "out": "럏ㄴ"
+   "keys": "fifth",
+   "out": "랼소"
   },
   {
    "keys": "fjgROzuqh",
@@ -11636,44 +11813,44 @@
    "out": "라"
   },
   {
-   "keys": "flew",
-   "out": "릳ㅈ"
+   "keys": "flat",
+   "out": "림ㅅ"
   },
   {
-   "keys": "flower",
-   "out": "리ㅐㅈㄷㄱ"
+   "keys": "flooding",
+   "out": "리ㅐㅐ야ㅜㅎ"
   },
   {
-   "keys": "folk",
-   "out": "래ㅣㅏ"
+   "keys": "focusing",
+   "out": "래쳐냐ㅜㅎ"
   },
   {
    "keys": "foo.py",
    "out": "래ㅐ.ㅔㅛ"
   },
   {
-   "keys": "forces",
-   "out": "랙ㅊㄷㄴ"
+   "keys": "foot",
+   "out": "래ㅐㅅ"
   },
   {
-   "keys": "fought",
-   "out": "래ㅕ홋"
+   "keys": "fortunately",
+   "out": "랙셔ㅜㅁㅅ디ㅛ"
   },
   {
-   "keys": "framework",
-   "out": "ㄹㄱ믇재가"
+   "keys": "fragile",
+   "out": "ㄹㄱㅁ햐ㅣㄷ"
   },
   {
-   "keys": "friend",
-   "out": "ㄹ갸둥"
+   "keys": "frequent",
+   "out": "ㄹㄱㄷ벼둣"
+  },
+  {
+   "keys": "ftp",
+   "out": "ㄹ세"
   },
   {
    "keys": "fuEp",
    "out": "려떼"
-  },
-  {
-   "keys": "fulfilling",
-   "out": "려ㅣ랴ㅣㅣㅑㅜㅎ"
   },
   {
    "keys": "gP",
@@ -11732,6 +11909,10 @@
    "out": "했다"
   },
   {
+   "keys": "governmental",
+   "out": "햎ㄷ구ㅡ둣미"
+  },
+  {
    "keys": "gpEdns",
    "out": "헤ㄸ운"
   },
@@ -11742,10 +11923,6 @@
   {
    "keys": "gprOwzo",
    "out": "헤걪캐"
-  },
-  {
-   "keys": "grabbing",
-   "out": "ㅎㄱ뮤ㅠㅑㅜㅎ"
   },
   {
    "keys": "gy",
@@ -11764,8 +11941,8 @@
    "out": "ㅗㅁㄹ티ㅑ"
   },
   {
-   "keys": "hamlet",
-   "out": "ㅗ믣ㅅ"
+   "keys": "haired",
+   "out": "ㅗ먁ㄷㅇ"
   },
   {
    "keys": "hello",
@@ -11796,32 +11973,32 @@
    "out": "ㅑ효나ㅔㅈ뗴ㅔ"
   },
   {
-   "keys": "incomes",
-   "out": "ㅑㅜ채ㅡㄷㄴ"
+   "keys": "inclined",
+   "out": "ㅑㅜ치ㅑㅜㄷㅇ"
   },
   {
-   "keys": "infinite",
-   "out": "ㅑㅜ랴ㅜㅑㅅㄷ"
+   "keys": "infants",
+   "out": "ㅑㅜㄹ뭇ㄴ"
   },
   {
-   "keys": "instrument",
-   "out": "ㅑㅜㄴㅅ겨ㅡ둣"
+   "keys": "institution",
+   "out": "ㅑㅜㄴ샤셔샤ㅐㅜ"
+  },
+  {
+   "keys": "ist",
+   "out": "ㅑㄴㅅ"
   },
   {
    "keys": "jT",
    "out": "ㅓㅆ"
   },
   {
-   "keys": "jacket",
-   "out": "ㅓㅁ찯ㅅ"
+   "keys": "journals",
+   "out": "ㅓㅐㅕ구민"
   },
   {
    "keys": "jrxj",
    "out": "ㅓㄱ터"
-  },
-  {
-   "keys": "judges",
-   "out": "ㅓㅕㅇㅎㄷㄴ"
   },
   {
    "keys": "keQpER",
@@ -11848,16 +12025,16 @@
    "out": "ㅣㅊ"
   },
   {
-   "keys": "lieutenant",
-   "out": "ㅣㅑ뎟두뭇"
+   "keys": "license",
+   "out": "ㅣㅑㅊ둔ㄷ"
   },
   {
-   "keys": "lighter",
-   "out": "ㅣㅑ홋ㄷㄱ"
+   "keys": "life",
+   "out": "ㅣㅑㄹㄷ"
   },
   {
-   "keys": "lively",
-   "out": "ㅣㅑㅍ디ㅛ"
+   "keys": "literal",
+   "out": "ㅣㅑㅅㄷㄱ미"
   },
   {
    "keys": "ls",
@@ -11876,20 +12053,20 @@
    "out": "ㅡㅇ따뭍드"
   },
   {
-   "keys": "median",
-   "out": "ㅡㄷ야무"
+   "keys": "measures",
+   "out": "ㅡㄷㅁ녁ㄷㄴ"
   },
   {
    "keys": "mmp",
    "out": "ㅡㅡㅔ"
   },
   {
-   "keys": "moonlight",
-   "out": "ㅡㅐㅐㅟㅑ홋"
+   "keys": "monsieur",
+   "out": "ㅡㅐㅜ냐뎍"
   },
   {
-   "keys": "mountains",
-   "out": "ㅡㅐㅕㅜㅅ먀ㅜㄴ"
+   "keys": "motioned",
+   "out": "ㅡㅐ샤ㅐㅜㄷㅇ"
   },
   {
    "keys": "mrpjORlk",
@@ -11900,8 +12077,8 @@
    "out": "ㅡ슈ㅗㅋㅁ"
   },
   {
-   "keys": "mystical",
-   "out": "ㅡㅛㄴ샻미"
+   "keys": "mv",
+   "out": "ㅡㅍ"
   },
   {
    "keys": "mzifWvTngz",
@@ -11916,6 +12093,10 @@
    "out": "ㅜㅊㅊ"
   },
   {
+   "keys": "nursing",
+   "out": "ㅜㅕㄱ냐ㅜㅎ"
+  },
+  {
    "keys": "oOattQ",
    "out": "ㅐㅒㅁㅅㅅㅃ"
   },
@@ -11928,28 +12109,24 @@
    "out": "ㅐ쌑톃킹"
   },
   {
-   "keys": "obedience",
-   "out": "ㅐㅠㄷ야둧ㄷ"
+   "keys": "object",
+   "out": "ㅐㅠㅓㄷㅊㅅ"
   },
   {
-   "keys": "observation",
-   "out": "ㅐㅠㄴㄷㄱㅍㅁ샤ㅐㅜ"
+   "keys": "obligations",
+   "out": "ㅐㅠㅣㅑㅎㅁ샤ㅐㅜㄴ"
   },
   {
-   "keys": "observing",
-   "out": "ㅐㅠㄴㄷㄱ퍄ㅜㅎ"
-  },
-  {
-   "keys": "obviously",
-   "out": "ㅐㅠ퍄ㅐㅕ니ㅛ"
+   "keys": "observers",
+   "out": "ㅐㅠㄴㄷㄱㅍㄷㄱㄴ"
   },
   {
    "keys": "oct",
    "out": "ㅐㅊㅅ"
   },
   {
-   "keys": "oil",
-   "out": "ㅐㅑㅣ"
+   "keys": "offices",
+   "out": "ㅐㄹ럋ㄷㄴ"
   },
   {
    "keys": "oyTWspPO",
@@ -11964,24 +12141,24 @@
    "out": "ㅔㅖㅌ규네ㅣㅒㅜ"
   },
   {
-   "keys": "palms",
-   "out": "ㅔ미ㅡㄴ"
+   "keys": "painted",
+   "out": "ㅔ먀ㅜㅅㄷㅇ"
   },
   {
-   "keys": "pardon",
-   "out": "ㅔㅁㄱ애ㅜ"
+   "keys": "parade",
+   "out": "ㅔㅁㄱㅁㅇㄷ"
   },
   {
-   "keys": "participated",
-   "out": "ㅔㅁㄱ샤챠ㅔㅁㅅㄷㅇ"
+   "keys": "parliament",
+   "out": "ㅔㅁ기ㅑ므둣"
   },
   {
-   "keys": "participatory",
-   "out": "ㅔㅁㄱ샤챠ㅔㅁ새교"
+   "keys": "part",
+   "out": "ㅔㅁㄱㅅ"
   },
   {
-   "keys": "payment",
-   "out": "ㅔ묘ㅡ둣"
+   "keys": "patron",
+   "out": "ㅔㅁㅅ개ㅜ"
   },
   {
    "keys": "pcm",
@@ -11992,44 +12169,44 @@
    "out": "ㅔㅊㅂㅋㅋㄷㅅ"
   },
   {
-   "keys": "permanent",
-   "out": "ㅔㄷ그무둣"
+   "keys": "performs",
+   "out": "ㅔㄷㄱ래근"
   },
   {
-   "keys": "pitch",
-   "out": "ㅔㅑㅅ초"
+   "keys": "pink",
+   "out": "ㅔㅑㅜㅏ"
   },
   {
-   "keys": "playing",
-   "out": "ㅔㅣ묘ㅑㅜㅎ"
+   "keys": "plate",
+   "out": "ㅔㅣㅁㅅㄷ"
   },
   {
-   "keys": "practice",
-   "out": "ㅔㄱㅁㅊ샻ㄷ"
+   "keys": "poured",
+   "out": "ㅔㅐㅕㄱㄷㅇ"
   },
   {
-   "keys": "precursor",
-   "out": "ㅔㄱㄷ쳑낵"
+   "keys": "preacher",
+   "out": "ㅔㄱㄷㅁ촏ㄱ"
   },
   {
-   "keys": "primarily",
-   "out": "ㅔ갸ㅡㅁ갸ㅣㅛ"
+   "keys": "preventive",
+   "out": "ㅔㄱㄷㅍ두샾ㄷ"
   },
   {
-   "keys": "produce",
-   "out": "ㅔ개옃ㄷ"
+   "keys": "proceeding",
+   "out": "ㅔ갳ㄷㄷ야ㅜㅎ"
   },
   {
-   "keys": "promotion",
-   "out": "ㅔ개ㅡㅐ샤ㅐㅜ"
+   "keys": "proliferation",
+   "out": "ㅔ개ㅣㅑㄹㄷㄱㅁ샤ㅐㅜ"
   },
   {
-   "keys": "prototype",
-   "out": "ㅔ개새쇼ㅔㄷ"
+   "keys": "protection",
+   "out": "ㅔ갯ㄷㅊ샤ㅐㅜ"
   },
   {
-   "keys": "psalms",
-   "out": "ㅔㄴ미ㅡㄴ"
+   "keys": "provinces",
+   "out": "ㅔ개퍄ㅜㅊㄷㄴ"
   },
   {
    "keys": "pstPgc",
@@ -12120,8 +12297,8 @@
    "out": "ㄱ쪠겨ㅛㅐㅆㅈ"
   },
   {
-   "keys": "rate",
-   "out": "ㄱㅁㅅㄷ"
+   "keys": "rank",
+   "out": "ㄱ무ㅏ"
   },
   {
    "keys": "rb",
@@ -12136,20 +12313,20 @@
    "out": "균효널"
   },
   {
-   "keys": "reduces",
-   "out": "ㄱㄷ옃ㄷㄴ"
+   "keys": "recreation",
+   "out": "ㄱㄷㅊㄱㄷㅁ샤ㅐㅜ"
   },
   {
-   "keys": "reporters",
-   "out": "ㄱ데ㅐㄱㅅㄷㄱㄴ"
+   "keys": "repeating",
+   "out": "ㄱ덷ㅁ샤ㅜㅎ"
   },
   {
-   "keys": "reports",
-   "out": "ㄱ데ㅐㄱㅅㄴ"
+   "keys": "replace",
+   "out": "ㄱ데ㅣㅁㅊㄷ"
   },
   {
-   "keys": "returning",
-   "out": "ㄱㄷ셔구ㅑㅜㅎ"
+   "keys": "retain",
+   "out": "ㄱㄷㅅ먀ㅜ"
   },
   {
    "keys": "rhRof",
@@ -12176,12 +12353,12 @@
    "out": "개쏄튠쎠"
   },
   {
-   "keys": "roisnon",
-   "out": "개ㅑ누ㅐㅜ"
+   "keys": "rode",
+   "out": "갱ㄷ"
   },
   {
-   "keys": "roots",
-   "out": "개ㅐㅅㄴ"
+   "keys": "roisnon",
+   "out": "개ㅑ누ㅐㅜ"
   },
   {
    "keys": "rwqv",
@@ -12200,16 +12377,16 @@
    "out": "ㄴ썌"
   },
   {
-   "keys": "said",
-   "out": "ㄴ먕"
+   "keys": "sabbath",
+   "out": "ㄴ뮤ㅠㅁ소"
   },
   {
    "keys": "sepvTnj",
    "out": "ㄴ뎊쒀"
   },
   {
-   "keys": "situated",
-   "out": "냐셤ㅅㄷㅇ"
+   "keys": "single",
+   "out": "냐ㅜ힏"
   },
   {
    "keys": "sjf",
@@ -12220,8 +12397,8 @@
    "out": "나ㅐㅛ썌꺠ㅐ"
   },
   {
-   "keys": "slides",
-   "out": "니ㅑㅇㄷㄴ"
+   "keys": "slapped",
+   "out": "니메ㅔㄷㅇ"
   },
   {
    "keys": "snaThdja",
@@ -12232,68 +12409,68 @@
    "out": "누맏_ㅊㅁㄴㄷ"
   },
   {
-   "keys": "sock",
-   "out": "내차"
+   "keys": "so",
+   "out": "내"
   },
   {
-   "keys": "solemn",
-   "out": "내ㅣ드ㅜ"
+   "keys": "socks",
+   "out": "내찬"
   },
   {
    "keys": "sp",
    "out": "네"
   },
   {
-   "keys": "specific",
-   "out": "넫챠럋"
+   "keys": "spark",
+   "out": "넴가"
   },
   {
-   "keys": "spinning",
-   "out": "네ㅑㅜㅜㅑㅜㅎ"
+   "keys": "speeds",
+   "out": "넫ㄷㅇㄴ"
   },
   {
-   "keys": "split",
-   "out": "네ㅣㅑㅅ"
+   "keys": "spherical",
+   "out": "네ㅗㄷ걏미"
   },
   {
    "keys": "sqEyxOpdm",
    "out": "ㄴㅂ뚀턔ㅔ으"
   },
   {
-   "keys": "strive",
-   "out": "ㄴㅅ걒ㄷ"
+   "keys": "stress",
+   "out": "ㄴㅅㄱㄷㄴㄴ"
   },
   {
-   "keys": "studied",
-   "out": "ㄴ셔얃ㅇ"
+   "keys": "stronger",
+   "out": "ㄴㅅ개ㅜㅎㄷㄱ"
   },
   {
    "keys": "sudo",
    "out": "녀애"
   },
   {
-   "keys": "survey",
-   "out": "녁ㅍ됴"
+   "keys": "surface",
+   "out": "녁ㄹㅁㅊㄷ"
   },
   {
-   "keys": "symmetry",
-   "out": "뇨ㅡㅡㄷㅅ교"
+   "keys": "swing",
+   "out": "ㄴ쟈ㅜㅎ"
   },
   {
    "keys": "syxbafkqjr",
    "out": "뇨튬라벅"
   },
   {
-   "keys": "tar",
-   "out": "ㅅㅁㄱ"
+   "keys": "tales",
+   "out": "ㅅ믿ㄴ"
   },
   {
-   "keys": "tense",
-   "out": "ㅅ둔ㄷ"
+   "keys": "temptation",
+   "out": "ㅅ드ㅔㅅㅁ샤ㅐㅜ"
   },
   {
-   "keys": "termination",
-   "out": "ㅅㄷ그ㅑㅜㅁ샤ㅐㅜ"
+   "keys": "tendon",
+   "out": "ㅅ두애ㅜ"
   },
   {
    "keys": "thek",
@@ -12308,12 +12485,12 @@
    "out": "소두"
   },
   {
-   "keys": "thoroughly",
-   "out": "쇄개ㅕ회ㅛ"
+   "keys": "thighs",
+   "out": "소ㅑ혼"
   },
   {
-   "keys": "through",
-   "out": "소개ㅕ호"
+   "keys": "thoughts",
+   "out": "쇄ㅕ홋ㄴ"
   },
   {
    "keys": "tjdudOgys",
@@ -12340,8 +12517,8 @@
    "out": "수정"
   },
   {
-   "keys": "tone",
-   "out": "새ㅜㄷ"
+   "keys": "today",
+   "out": "생묘"
   },
   {
    "keys": "tpuR",
@@ -12364,16 +12541,16 @@
    "out": "ㅕㅏㄸ탸뵤아ㅑ"
   },
   {
-   "keys": "until",
-   "out": "ㅕㅜ샤ㅣ"
+   "keys": "unlike",
+   "out": "ㅕㅟㅑㅏㄷ"
   },
   {
-   "keys": "urgent",
-   "out": "ㅕㄱㅎ둣"
+   "keys": "upon",
+   "out": "ㅕㅔㅐㅜ"
   },
   {
-   "keys": "users",
-   "out": "ㅕㄴㄷㄱㄴ"
+   "keys": "urgency",
+   "out": "ㅕㄱㅎ두쵸"
   },
   {
    "keys": "uvTuOTxQyd",
@@ -12396,8 +12573,12 @@
    "out": "폴"
   },
   {
-   "keys": "viewing",
-   "out": "퍋쟈ㅜㅎ"
+   "keys": "vi",
+   "out": "퍄"
+  },
+  {
+   "keys": "visited",
+   "out": "퍄냣ㄷㅇ"
   },
   {
    "keys": "vkauqieuf",
@@ -12420,8 +12601,8 @@
    "out": "프호스"
   },
   {
-   "keys": "voice",
-   "out": "패ㅑㅊㄷ"
+   "keys": "volumes",
+   "out": "패ㅣㅕㅡㄷㄴ"
   },
   {
    "keys": "vpalQspRWn",
@@ -12444,28 +12625,28 @@
    "out": "ㅈㄲㄹㅃ"
   },
   {
-   "keys": "waist",
-   "out": "ㅈ먄ㅅ"
+   "keys": "weary",
+   "out": "ㅈㄷㅁ교"
   },
   {
-   "keys": "weight",
-   "out": "ㅈ댜홋"
+   "keys": "welfare",
+   "out": "ㅈ딞ㄱㄷ"
+  },
+  {
+   "keys": "wet",
+   "out": "ㅈㄷㅅ"
   },
   {
    "keys": "when",
    "out": "조두"
   },
   {
-   "keys": "whence",
-   "out": "조둧ㄷ"
-  },
-  {
-   "keys": "wherever",
-   "out": "졷ㄱㄷㅍㄷㄱ"
-  },
-  {
    "keys": "wismEo",
    "out": "쟈느때"
+  },
+  {
+   "keys": "with",
+   "out": "쟈소"
   },
   {
    "keys": "wj",
@@ -12484,12 +12665,12 @@
    "out": "재뺱풋"
   },
   {
-   "keys": "won",
-   "out": "재ㅜ"
-  },
-  {
    "keys": "wpeicy",
    "out": "제댜쵸"
+  },
+  {
+   "keys": "writes",
+   "out": "ㅈ걋ㄷㄴ"
   },
   {
    "keys": "wuzPqhrP",
@@ -12572,12 +12753,8 @@
    "out": "ㅛㅖ히ㅑㅒㅛㅆㅃ"
   },
   {
-   "keys": "yarn",
-   "out": "ㅛㅁ구"
-  },
-  {
-   "keys": "yum",
-   "out": "ㅛㅕㅡ"
+   "keys": "yield",
+   "out": "ㅛㅑ딩"
   },
   {
    "keys": "zOzu",
@@ -12639,11 +12816,51 @@
   },
   {
    "out": null,
+   "text": "!([“dkssud”])"
+  },
+  {
+   "out": null,
+   "text": "\"ㅗ디ㅣㅐ\""
+  },
+  {
+   "out": null,
+   "text": "'안녕-ㅌ'"
+  },
+  {
+   "out": null,
    "text": "-ㄱㄹ"
   },
   {
    "out": null,
    "text": "./겨ㅜ.노"
+  },
+  {
+   "out": null,
+   "text": ".안녕"
+  },
+  {
+   "out": null,
+   "text": "/ㄱ드ㅐㅅㄷ!"
+  },
+  {
+   "out": null,
+   "text": "/ㅡ체"
+  },
+  {
+   "out": null,
+   "text": "/칟ㅁㄱ"
+  },
+  {
+   "out": null,
+   "text": "/한글"
+  },
+  {
+   "out": null,
+   "text": "/해미"
+  },
+  {
+   "out": null,
+   "text": "/홈/문서"
   },
   {
    "out": null,
@@ -12654,6 +12871,10 @@
    "text": "vm론트"
   },
   {
+   "out": null,
+   "text": "“dkssud”"
+  },
+  {
    "out": "r",
    "text": "ㄱ"
   },
@@ -12662,16 +12883,12 @@
    "text": "ㄱㄷㅁ읃"
   },
   {
-   "out": "returning",
-   "text": "ㄱㄷ셔구ㅑㅜㅎ"
+   "out": "retain",
+   "text": "ㄱㄷㅅ먀ㅜ"
   },
   {
-   "out": "reduces",
-   "text": "ㄱㄷ옃ㄷㄴ"
-  },
-  {
-   "out": "rate",
-   "text": "ㄱㅁㅅㄷ"
+   "out": "recreation",
+   "text": "ㄱㄷㅊㄱㄷㅁ샤ㅐㅜ"
   },
   {
    "out": "rt",
@@ -12686,12 +12903,16 @@
    "text": "ㄱㅈㅂㅍ"
   },
   {
-   "out": "reports",
-   "text": "ㄱ데ㅐㄱㅅㄴ"
+   "out": "replace",
+   "text": "ㄱ데ㅣㅁㅊㄷ"
   },
   {
-   "out": "reporters",
-   "text": "ㄱ데ㅐㄱㅅㄷㄱㄴ"
+   "out": "repeating",
+   "text": "ㄱ덷ㅁ샤ㅜㅎ"
+  },
+  {
+   "out": "rank",
+   "text": "ㄱ무ㅏ"
   },
   {
    "out": "rWPruyoTw",
@@ -12734,56 +12955,64 @@
    "text": "ㄴㅂ뚀턔ㅔ으"
   },
   {
-   "out": "strive",
-   "text": "ㄴㅅ걒ㄷ"
+   "out": "stress",
+   "text": "ㄴㅅㄱㄷㄴㄴ"
+  },
+  {
+   "out": "stronger",
+   "text": "ㄴㅅ개ㅜㅎㄷㄱ"
   },
   {
    "out": "sepvTnj",
    "text": "ㄴ뎊쒀"
   },
   {
-   "out": "said",
-   "text": "ㄴ먕"
-  },
-  {
-   "out": "studied",
-   "text": "ㄴ셔얃ㅇ"
+   "out": "sabbath",
+   "text": "ㄴ뮤ㅠㅁ소"
   },
   {
    "out": "sTO",
    "text": "ㄴ썌"
   },
   {
+   "out": "swing",
+   "text": "ㄴ쟈ㅜㅎ"
+  },
+  {
    "out": "e",
    "text": "ㄷ"
   },
   {
-   "out": "explaining",
-   "text": "ㄷ테ㅣ먀ㅜㅑㅜㅎ"
+   "out": "expansion",
+   "text": "ㄷ테무냐ㅐㅜ"
   },
   {
-   "out": "expenditure",
-   "text": "ㄷ테두야셕ㄷ"
+   "out": "experimental",
+   "text": "ㄷ텓갸ㅡ둣미"
   },
   {
-   "out": "evolved",
-   "text": "ㄷ패ㅣㅍㄷㅇ"
+   "out": "evidence",
+   "text": "ㄷ퍙둧ㄷ"
   },
   {
    "out": "EzvhQ",
    "text": "ㄸㅋ포ㅃ"
   },
   {
-   "out": "framework",
-   "text": "ㄹㄱ믇재가"
+   "out": "frequent",
+   "text": "ㄹㄱㄷ벼둣"
   },
   {
-   "out": "fashion",
-   "text": "ㄹㅁ노ㅑㅐㅜ"
+   "out": "fragile",
+   "text": "ㄹㄱㅁ햐ㅣㄷ"
   },
   {
-   "out": "friend",
-   "text": "ㄹ갸둥"
+   "out": "farmer",
+   "text": "ㄹㅁ귿ㄱ"
+  },
+  {
+   "out": "ftp",
+   "text": "ㄹ세"
   },
   {
    "out": "a",
@@ -12846,20 +13075,20 @@
    "text": "ㅅㄷㄴㅅ"
   },
   {
-   "out": "termination",
-   "text": "ㅅㄷ그ㅑㅜㅁ샤ㅐㅜ"
-  },
-  {
-   "out": "tar",
-   "text": "ㅅㅁㄱ"
-  },
-  {
    "out": "txfkwQc",
    "text": "ㅅㅌ랒ㅃㅊ"
   },
   {
-   "out": "tense",
-   "text": "ㅅ둔ㄷ"
+   "out": "tendon",
+   "text": "ㅅ두애ㅜ"
+  },
+  {
+   "out": "temptation",
+   "text": "ㅅ드ㅔㅅㅁ샤ㅐㅜ"
+  },
+  {
+   "out": "tales",
+   "text": "ㅅ믿ㄴ"
   },
   {
    "out": "tvnrfbEf",
@@ -12882,12 +13111,12 @@
    "text": "ㅇ"
   },
   {
-   "out": "deal",
-   "text": "ㅇㄷ미"
+   "out": "deadline",
+   "text": "ㅇㄷㅁ이ㅑㅜㄷ"
   },
   {
-   "out": "deviation",
-   "text": "ㅇㄷ퍔샤ㅐㅜ"
+   "out": "development",
+   "text": "ㅇㄷㅍ디ㅐㅔㅡ둣"
   },
   {
    "out": "dd",
@@ -12914,8 +13143,8 @@
    "text": "ㅇㅎㅊㅉㅅ"
   },
   {
-   "out": "demand",
-   "text": "ㅇ드뭉"
+   "out": "delivering",
+   "text": "ㅇ디ㅑㅍㄷ갸ㅜㅎ"
   },
   {
    "out": "dtimToWyT",
@@ -12926,16 +13155,24 @@
    "text": "ㅈㄲㄹㅃ"
   },
   {
+   "out": "weary",
+   "text": "ㅈㄷㅁ교"
+  },
+  {
+   "out": "wet",
+   "text": "ㅈㄷㅅ"
+  },
+  {
    "out": "wzQuORa",
    "text": "ㅈㅋ뼈ㅒㄲㅁ"
   },
   {
-   "out": "weight",
-   "text": "ㅈ댜홋"
+   "out": "writes",
+   "text": "ㅈ걋ㄷㄴ"
   },
   {
-   "out": "waist",
-   "text": "ㅈ먄ㅅ"
+   "out": "welfare",
+   "text": "ㅈ딞ㄱㄷ"
   },
   {
    "out": "WRWePkQiPm",
@@ -12954,12 +13191,16 @@
    "text": "ㅊ"
   },
   {
-   "out": "crew",
-   "text": "ㅊㄱㄷㅈ"
+   "out": "crest",
+   "text": "ㅊㄱㄷㄴㅅ"
   },
   {
-   "out": "crashed",
-   "text": "ㅊㄱㅁ녿ㅇ"
+   "out": "creep",
+   "text": "ㅊㄱㄷ데"
+  },
+  {
+   "out": "craft",
+   "text": "ㅊㄱㅁㄹㅅ"
   },
   {
    "out": "cRwcdplrc",
@@ -12982,12 +13223,8 @@
    "text": "ㅊㅍㄸ뺴댶ㄲ"
   },
   {
-   "out": "cried",
-   "text": "ㅊ갿ㅇ"
-  },
-  {
-   "out": "call",
-   "text": "ㅊ미ㅣ"
+   "out": "calibration",
+   "text": "ㅊ미ㅑㅠㄱㅁ샤ㅐㅜ"
   },
   {
    "out": "z",
@@ -13042,10 +13279,6 @@
    "text": "ㅎㄱ데,"
   },
   {
-   "out": "grabbing",
-   "text": "ㅎㄱ뮤ㅠㅑㅜㅎ"
-  },
-  {
    "out": "keQpER",
    "text": "ㅏㄷ뻬ㄸㄲ"
   },
@@ -13066,12 +13299,12 @@
    "text": "ㅏ쟤ㅠ"
   },
   {
-   "out": "oct",
-   "text": "ㅐㅊㅅ"
+   "out": "offices",
+   "text": "ㅐㄹ럋ㄷㄴ"
   },
   {
-   "out": "oil",
-   "text": "ㅐㅑㅣ"
+   "out": "oct",
+   "text": "ㅐㅊㅅ"
   },
   {
    "out": "oOrtz",
@@ -13086,20 +13319,16 @@
    "text": "ㅐㅛㅆㅉ네ㅖㅒ"
   },
   {
-   "out": "observation",
-   "text": "ㅐㅠㄴㄷㄱㅍㅁ샤ㅐㅜ"
+   "out": "observers",
+   "text": "ㅐㅠㄴㄷㄱㅍㄷㄱㄴ"
   },
   {
-   "out": "observing",
-   "text": "ㅐㅠㄴㄷㄱ퍄ㅜㅎ"
+   "out": "object",
+   "text": "ㅐㅠㅓㄷㅊㅅ"
   },
   {
-   "out": "obedience",
-   "text": "ㅐㅠㄷ야둧ㄷ"
-  },
-  {
-   "out": "obviously",
-   "text": "ㅐㅠ퍄ㅐㅕ니ㅛ"
+   "out": "obligations",
+   "text": "ㅐㅠㅣㅑㅎㅁ샤ㅐㅜㄴ"
   },
   {
    "out": "oTkxxugzld",
@@ -13110,24 +13339,28 @@
    "text": "ㅑ18ㅜ"
   },
   {
-   "out": "iOwkhpvwo",
-   "text": "ㅑㅒ자ㅗㅔㅍ재"
+   "out": "ist",
+   "text": "ㅑㄴㅅ"
   },
   {
-   "out": "instrument",
-   "text": "ㅑㅜㄴㅅ겨ㅡ둣"
+   "out": "iOwkhpvwo",
+   "text": "ㅑㅒ자ㅗㅔㅍ재"
   },
   {
    "out": "install",
    "text": "ㅑㅜㄴㅅ미ㅣ"
   },
   {
-   "out": "infinite",
-   "text": "ㅑㅜ랴ㅜㅑㅅㄷ"
+   "out": "institution",
+   "text": "ㅑㅜㄴ샤셔샤ㅐㅜ"
   },
   {
-   "out": "incomes",
-   "text": "ㅑㅜ채ㅡㄷㄴ"
+   "out": "infants",
+   "text": "ㅑㅜㄹ뭇ㄴ"
+  },
+  {
+   "out": "inclined",
+   "text": "ㅑㅜ치ㅑㅜㄷㅇ"
   },
   {
    "out": "igyskpwEPp",
@@ -13142,60 +13375,60 @@
    "text": "ㅓㄱ터"
   },
   {
-   "out": "jacket",
-   "text": "ㅓㅁ찯ㅅ"
-  },
-  {
    "out": "jT",
    "text": "ㅓㅆ"
   },
   {
-   "out": "judges",
-   "text": "ㅓㅕㅇㅎㄷㄴ"
+   "out": "journals",
+   "text": "ㅓㅐㅕ구민"
   },
   {
    "out": "p",
    "text": "ㅔ"
   },
   {
-   "out": "precursor",
-   "text": "ㅔㄱㄷ쳑낵"
+   "out": "preacher",
+   "text": "ㅔㄱㄷㅁ촏ㄱ"
   },
   {
-   "out": "practice",
-   "text": "ㅔㄱㅁㅊ샻ㄷ"
-  },
-  {
-   "out": "psalms",
-   "text": "ㅔㄴ미ㅡㄴ"
+   "out": "preventive",
+   "text": "ㅔㄱㄷㅍ두샾ㄷ"
   },
   {
    "out": "pstPgc",
    "text": "ㅔㄴ솋ㅊ"
   },
   {
-   "out": "permanent",
-   "text": "ㅔㄷ그무둣"
+   "out": "performs",
+   "text": "ㅔㄷㄱ래근"
   },
   {
-   "out": "participated",
-   "text": "ㅔㅁㄱ샤챠ㅔㅁㅅㄷㅇ"
+   "out": "parade",
+   "text": "ㅔㅁㄱㅁㅇㄷ"
   },
   {
-   "out": "participatory",
-   "text": "ㅔㅁㄱ샤챠ㅔㅁ새교"
+   "out": "part",
+   "text": "ㅔㅁㄱㅅ"
   },
   {
-   "out": "pardon",
-   "text": "ㅔㅁㄱ애ㅜ"
+   "out": "patron",
+   "text": "ㅔㅁㅅ개ㅜ"
+  },
+  {
+   "out": "parliament",
+   "text": "ㅔㅁ기ㅑ므둣"
   },
   {
    "out": "pcqzzet",
    "text": "ㅔㅊㅂㅋㅋㄷㅅ"
   },
   {
-   "out": "pitch",
-   "text": "ㅔㅑㅅ초"
+   "out": "poured",
+   "text": "ㅔㅐㅕㄱㄷㅇ"
+  },
+  {
+   "out": "pink",
+   "text": "ㅔㅑㅜㅏ"
   },
   {
    "out": "push",
@@ -13210,32 +13443,28 @@
    "text": "ㅔㅛ스ㅕㅌ"
   },
   {
-   "out": "playing",
-   "text": "ㅔㅣ묘ㅑㅜㅎ"
+   "out": "plate",
+   "text": "ㅔㅣㅁㅅㄷ"
   },
   {
-   "out": "promotion",
-   "text": "ㅔ개ㅡㅐ샤ㅐㅜ"
+   "out": "proliferation",
+   "text": "ㅔ개ㅣㅑㄹㄷㄱㅁ샤ㅐㅜ"
   },
   {
-   "out": "prototype",
-   "text": "ㅔ개새쇼ㅔㄷ"
+   "out": "provinces",
+   "text": "ㅔ개퍄ㅜㅊㄷㄴ"
   },
   {
-   "out": "produce",
-   "text": "ㅔ개옃ㄷ"
+   "out": "protection",
+   "text": "ㅔ갯ㄷㅊ샤ㅐㅜ"
   },
   {
-   "out": "primarily",
-   "text": "ㅔ갸ㅡㅁ갸ㅣㅛ"
+   "out": "proceeding",
+   "text": "ㅔ갳ㄷㄷ야ㅜㅎ"
   },
   {
-   "out": "payment",
-   "text": "ㅔ묘ㅡ둣"
-  },
-  {
-   "out": "palms",
-   "text": "ㅔ미ㅡㄴ"
+   "out": "painted",
+   "text": "ㅔ먀ㅜㅅㄷㅇ"
   },
   {
    "out": "pcm",
@@ -13246,12 +13475,8 @@
    "text": "ㅔ토례ㅛㅖㅖㅎ"
   },
   {
-   "out": "urgent",
-   "text": "ㅕㄱㅎ둣"
-  },
-  {
-   "out": "users",
-   "text": "ㅕㄴㄷㄱㄴ"
+   "out": "urgency",
+   "text": "ㅕㄱㅎ두쵸"
   },
   {
    "out": "uvTuOTxQyd",
@@ -13262,12 +13487,16 @@
    "text": "ㅕㅏㄸ탸뵤아ㅑ"
   },
   {
+   "out": "upon",
+   "text": "ㅕㅔㅐㅜ"
+  },
+  {
    "out": "uhusghr",
    "text": "ㅕㅗㅕㄴ혹"
   },
   {
-   "out": "until",
-   "text": "ㅕㅜ샤ㅣ"
+   "out": "unlike",
+   "text": "ㅕㅟㅑㅏㄷ"
   },
   {
    "out": "PrvTWEhh",
@@ -13294,8 +13523,8 @@
    "text": "ㅗ디ㅣㅐ"
   },
   {
-   "out": "hamlet",
-   "text": "ㅗ믣ㅅ"
+   "out": "haired",
+   "text": "ㅗ먁ㄷㅇ"
   },
   {
    "out": "hQhgik",
@@ -13306,12 +13535,8 @@
    "text": "ㅙㅊ냬쪼"
   },
   {
-   "out": "yarn",
-   "text": "ㅛㅁ구"
-  },
-  {
-   "out": "yum",
-   "text": "ㅛㅕㅡ"
+   "out": "yield",
+   "text": "ㅛㅑ딩"
   },
   {
    "out": "yPgliOyTQ",
@@ -13326,32 +13551,36 @@
    "text": "ㅜㅊㅊ"
   },
   {
-   "out": "brethren",
-   "text": "ㅠㄱㄷ속두"
+   "out": "nursing",
+   "text": "ㅜㅕㄱ냐ㅜㅎ"
   },
   {
-   "out": "base",
-   "text": "ㅠㅁㄴㄷ"
+   "out": "breeze",
+   "text": "ㅠㄱㄷㄷㅋㄷ"
   },
   {
-   "out": "bad",
-   "text": "ㅠㅁㅇ"
+   "out": "basal",
+   "text": "ㅠㅁㄴ미"
   },
   {
-   "out": "backwards",
-   "text": "ㅠㅁ찾ㅁㄱㅇㄴ"
+   "out": "bacterial",
+   "text": "ㅠㅁㅊㅅㄷ갸미"
+  },
+  {
+   "out": "backward",
+   "text": "ㅠㅁ찾ㅁㄱㅇ"
   },
   {
    "out": "bwQ",
    "text": "ㅠㅈㅃ"
   },
   {
-   "out": "bored",
-   "text": "ㅠㅐㄱㄷㅇ"
+   "out": "bore",
+   "text": "ㅠㅐㄱㄷ"
   },
   {
-   "out": "boundaries",
-   "text": "ㅠㅐㅕㅜㅇㅁ갿ㄴ"
+   "out": "bound",
+   "text": "ㅠㅐㅕㅜㅇ"
   },
   {
    "out": "bOWEf",
@@ -13378,8 +13607,8 @@
    "text": "ㅡ"
   },
   {
-   "out": "median",
-   "text": "ㅡㄷ야무"
+   "out": "measures",
+   "text": "ㅡㄷㅁ녁ㄷㄴ"
   },
   {
    "out": "mdEkanxem",
@@ -13390,16 +13619,16 @@
    "text": "ㅡㅉㅌ이"
   },
   {
-   "out": "moonlight",
-   "text": "ㅡㅐㅐㅟㅑ홋"
+   "out": "mv",
+   "text": "ㅡㅍ"
   },
   {
-   "out": "mountains",
-   "text": "ㅡㅐㅕㅜㅅ먀ㅜㄴ"
+   "out": "monsieur",
+   "text": "ㅡㅐㅜ냐뎍"
   },
   {
-   "out": "mystical",
-   "text": "ㅡㅛㄴ샻미"
+   "out": "motioned",
+   "text": "ㅡㅐ샤ㅐㅜㄷㅇ"
   },
   {
    "out": "mmp",
@@ -13430,16 +13659,16 @@
    "text": "ㅣㅊ"
   },
   {
-   "out": "lively",
-   "text": "ㅣㅑㅍ디ㅛ"
+   "out": "life",
+   "text": "ㅣㅑㄹㄷ"
   },
   {
-   "out": "lieutenant",
-   "text": "ㅣㅑ뎟두뭇"
+   "out": "literal",
+   "text": "ㅣㅑㅅㄷㄱ미"
   },
   {
-   "out": "lighter",
-   "text": "ㅣㅑ홋ㄷㄱ"
+   "out": "license",
+   "text": "ㅣㅑㅊ둔ㄷ"
   },
   {
    "out": null,
@@ -13458,16 +13687,16 @@
    "text": "감사합니다."
   },
   {
-   "out": "roots",
-   "text": "개ㅐㅅㄴ"
-  },
-  {
    "out": "roisnon",
    "text": "개ㅑ누ㅐㅜ"
   },
   {
    "out": "roTPfxbsTu",
    "text": "개쏄튠쎠"
+  },
+  {
+   "out": "rode",
+   "text": "갱ㄷ"
   },
   {
    "out": "rhRof",
@@ -13582,16 +13811,16 @@
    "text": "나ㅐㅛ썌꺠ㅐ"
   },
   {
-   "out": "solemn",
-   "text": "내ㅣ드ㅜ"
+   "out": "so",
+   "text": "내"
   },
   {
-   "out": "sock",
-   "text": "내차"
+   "out": "socks",
+   "text": "내찬"
   },
   {
-   "out": "situated",
-   "text": "냐셤ㅅㄷㅇ"
+   "out": "single",
+   "text": "냐ㅜ힏"
   },
   {
    "out": "sjf",
@@ -13602,16 +13831,16 @@
    "text": "네"
   },
   {
-   "out": "spinning",
-   "text": "네ㅑㅜㅜㅑㅜㅎ"
+   "out": "spherical",
+   "text": "네ㅗㄷ걏미"
   },
   {
-   "out": "split",
-   "text": "네ㅣㅑㅅ"
+   "out": "speeds",
+   "text": "넫ㄷㅇㄴ"
   },
   {
-   "out": "specific",
-   "text": "넫챠럋"
+   "out": "spark",
+   "text": "넴가"
   },
   {
    "out": "spqtEnlfgwmla",
@@ -13622,8 +13851,8 @@
    "text": "녀애"
   },
   {
-   "out": "survey",
-   "text": "녁ㅍ됴"
+   "out": "surface",
+   "text": "녁ㄹㅁㅊㄷ"
   },
   {
    "out": "sPTndehW",
@@ -13632,10 +13861,6 @@
   {
    "out": "sPr",
    "text": "녝"
-  },
-  {
-   "out": "symmetry",
-   "text": "뇨ㅡㅡㄷㅅ교"
   },
   {
    "out": "syxbafkqjr",
@@ -13658,8 +13883,8 @@
    "text": "뉵"
   },
   {
-   "out": "slides",
-   "text": "니ㅑㅇㄷㄴ"
+   "out": "slapped",
+   "text": "니메ㅔㄷㅇ"
   },
   {
    "out": "ekdma",
@@ -13718,20 +13943,20 @@
    "text": "두교피조"
   },
   {
-   "out": "enforce",
-   "text": "두랙ㅊㄷ"
+   "out": "enduring",
+   "text": "두여갸ㅜㅎ"
   },
   {
-   "out": "enters",
-   "text": "둣ㄷㄱㄴ"
+   "out": "entails",
+   "text": "둣먀ㅣㄴ"
   },
   {
    "out": "ebqh",
    "text": "듀보"
   },
   {
-   "out": "empathy",
-   "text": "드ㅔㅁ소ㅛ"
+   "out": "emission",
+   "text": "드ㅑㄴ냐ㅐㅜ"
   },
   {
    "out": "emvqyRci",
@@ -13822,24 +14047,24 @@
    "text": "래ㅐ.ㅔㅛ"
   },
   {
-   "out": "fought",
-   "text": "래ㅕ홋"
+   "out": "foot",
+   "text": "래ㅐㅅ"
   },
   {
-   "out": "folk",
-   "text": "래ㅣㅏ"
+   "out": "focusing",
+   "text": "래쳐냐ㅜㅎ"
   },
   {
-   "out": "forces",
-   "text": "랙ㅊㄷㄴ"
+   "out": "fortunately",
+   "text": "랙셔ㅜㅁㅅ디ㅛ"
   },
   {
    "out": "fifth",
    "text": "랼소"
   },
   {
-   "out": "figs",
-   "text": "럏ㄴ"
+   "out": "fictional",
+   "text": "럋샤ㅐㅜ미"
   },
   {
    "out": "fOgn",
@@ -13848,10 +14073,6 @@
   {
    "out": "fjgROzuqh",
    "text": "렇꺠켜보"
-  },
-  {
-   "out": "fulfilling",
-   "text": "려ㅣ랴ㅣㅣㅑㅜㅎ"
   },
   {
    "out": "fuEp",
@@ -13890,12 +14111,12 @@
    "text": "류갸ㄸ"
   },
   {
-   "out": "flower",
-   "text": "리ㅐㅈㄷㄱ"
+   "out": "flooding",
+   "text": "리ㅐㅐ야ㅜㅎ"
   },
   {
-   "out": "flew",
-   "text": "릳ㅈ"
+   "out": "flat",
+   "text": "림ㅅ"
   },
   {
    "out": "flvQnlaehkefirt",
@@ -13930,8 +14151,8 @@
    "text": "며"
   },
   {
-   "out": "audit",
-   "text": "며얏"
+   "out": "audio",
+   "text": "며야ㅐ"
   },
   {
    "out": "aud",
@@ -14090,8 +14311,8 @@
    "text": "쁈컟쮠"
   },
   {
-   "out": "tone",
-   "text": "새ㅜㄷ"
+   "out": "today",
+   "text": "생묘"
   },
   {
    "out": "tjdudOgys",
@@ -14110,8 +14331,8 @@
    "text": "세ㅕㄲ"
   },
   {
-   "out": "through",
-   "text": "소개ㅕ호"
+   "out": "thighs",
+   "text": "소ㅑ혼"
   },
   {
    "out": "thek",
@@ -14130,8 +14351,8 @@
    "text": "솓"
   },
   {
-   "out": "thoroughly",
-   "text": "쇄개ㅕ회ㅛ"
+   "out": "thoughts",
+   "text": "쇄ㅕ홋ㄴ"
   },
   {
    "out": "thofttufa",
@@ -14210,6 +14431,10 @@
    "text": "아니?"
   },
   {
+   "out": "dks",
+   "text": "안"
+  },
+  {
    "out": "dkssud",
    "text": "안녕"
   },
@@ -14226,12 +14451,20 @@
    "text": "애"
   },
   {
+   "out": "dock",
+   "text": "애차"
+  },
+  {
    "out": "docker",
    "text": "애찯ㄱ"
   },
   {
    "out": "doxo",
    "text": "애태"
+  },
+  {
+   "out": "doas",
+   "text": "앰ㄴ"
   },
   {
    "out": "doafyfa",
@@ -14242,20 +14475,16 @@
    "text": "앶쑍"
   },
   {
-   "out": "doctoral",
-   "text": "앷색미"
-  },
-  {
-   "out": "doctl",
-   "text": "앷시"
-  },
-  {
    "out": "diQ",
    "text": "야ㅃ"
   },
   {
-   "out": "digging",
-   "text": "얗햐ㅜㅎ"
+   "out": "diR",
+   "text": "앾"
+  },
+  {
+   "out": "difficulty",
+   "text": "얄랴쳐ㅣ쇼"
   },
   {
    "out": "dOtOzP",
@@ -14278,6 +14507,10 @@
    "text": "오늘"
   },
   {
+   "out": "dhk",
+   "text": "와"
+  },
+  {
    "out": "dhksfy",
    "text": "완료"
   },
@@ -14294,8 +14527,8 @@
    "text": "읽고"
   },
   {
-   "out": "won",
-   "text": "재ㅜ"
+   "out": "work",
+   "text": "재가"
   },
   {
    "out": "woQixvnt",
@@ -14304,6 +14537,10 @@
   {
    "out": "wismEo",
    "text": "쟈느때"
+  },
+  {
+   "out": "with",
+   "text": "쟈소"
   },
   {
    "out": "wisvoe",
@@ -14344,14 +14581,6 @@
   {
    "out": "when",
    "text": "조두"
-  },
-  {
-   "out": "whence",
-   "text": "조둧ㄷ"
-  },
-  {
-   "out": "wherever",
-   "text": "졷ㄱㄷㅍㄷㄱ"
   },
   {
    "out": "whksvnjagOfr",
@@ -14458,28 +14687,28 @@
    "text": "찯뇯"
   },
   {
-   "out": "cooperation",
-   "text": "채ㅐㅔㄷㄱㅁ샤ㅐㅜ"
+   "out": "cooled",
+   "text": "채ㅐㅣㄷㅇ"
   },
   {
-   "out": "consideration",
-   "text": "채ㅜ냥ㄷㄱㅁ샤ㅐㅜ"
+   "out": "consider",
+   "text": "채ㅜ냥ㄷㄱ"
+  },
+  {
+   "out": "confidential",
+   "text": "채ㅜ량두샤미"
   },
   {
    "out": "config",
    "text": "채ㅜ럏"
   },
   {
-   "out": "configs",
-   "text": "채ㅜ럏ㄴ"
+   "out": "completely",
+   "text": "채ㅡㅔㅣㄷㅅ디ㅛ"
   },
   {
-   "out": "complex",
-   "text": "채ㅡㅔㅣㄷㅌ"
-  },
-  {
-   "out": "communism",
-   "text": "채ㅡㅡㅕㅜㅑ느"
+   "out": "communications",
+   "text": "채ㅡㅡㅕㅜㅑㅊㅁ샤ㅐㅜㄴ"
   },
   {
    "out": "cozkqlxqPw",
@@ -14506,16 +14735,16 @@
    "text": "쳐"
   },
   {
-   "out": "currently",
-   "text": "쳑ㄱ두시ㅛ"
+   "out": "curls",
+   "text": "쳐긴"
   },
   {
    "out": "chcb",
    "text": "초츄"
   },
   {
-   "out": "chown",
-   "text": "쵀주"
+   "out": "chose",
+   "text": "쵄ㄷ"
   },
   {
    "out": "cnwzO",
@@ -14530,8 +14759,12 @@
    "text": "칃뵆윟풯"
   },
   {
-   "out": "claimant",
-   "text": "치먀ㅡ뭇"
+   "out": "cls",
+   "text": "친"
+  },
+  {
+   "out": "clad",
+   "text": "침ㅇ"
   },
   {
    "out": "zokpsaOeQ",
@@ -14650,12 +14883,16 @@
    "text": "팟"
   },
   {
-   "out": "voice",
-   "text": "패ㅑㅊㄷ"
+   "out": "volumes",
+   "text": "패ㅣㅕㅡㄷㄴ"
   },
   {
-   "out": "viewing",
-   "text": "퍋쟈ㅜㅎ"
+   "out": "vi",
+   "text": "퍄"
+  },
+  {
+   "out": "visited",
+   "text": "퍄냣ㄷㅇ"
   },
   {
    "out": "vpalQspRWn",
@@ -14724,6 +14961,10 @@
   {
    "out": "goTek",
    "text": "했다"
+  },
+  {
+   "out": "governmental",
+   "text": "햎ㄷ구ㅡ둣미"
   },
   {
    "out": "gi",
@@ -14922,7 +15163,8 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {}
   },
   {
    "id": "fix-ko",
@@ -15020,7 +15262,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "fix-then-undo",
@@ -15146,7 +15391,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "undo-closed-by-other",
@@ -15259,7 +15507,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "undo-closed-by-text",
@@ -15391,7 +15642,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "undo-closed-by-space",
@@ -15512,7 +15766,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "result-ok-notes",
@@ -15634,7 +15891,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "result-refused-closes",
@@ -15749,7 +16009,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "undo-result-note",
@@ -15888,7 +16151,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "late-result-other-window",
@@ -16099,7 +16365,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 2
+   }
   },
   {
    "id": "suggest-mode",
@@ -16207,7 +16476,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "suggest-verdict",
@@ -16280,7 +16552,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-plausible": 1
+   }
   },
   {
    "id": "cannot-fix",
@@ -16388,7 +16663,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "cannot-undo",
@@ -16497,7 +16775,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "preedit-chunk",
@@ -16517,7 +16798,8 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {}
   },
   {
    "id": "chunk-splits",
@@ -16551,7 +16833,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-certain": 1
+   }
   },
   {
    "id": "chunk-two-words",
@@ -16595,7 +16880,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 2
+   }
   },
   {
    "id": "keep-english",
@@ -16747,7 +17035,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-certain": 2
+   }
   },
   {
    "id": "keep-chat",
@@ -16767,7 +17058,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "chat-jamo": 1
+   }
   },
   {
    "id": "user-keep",
@@ -16861,7 +17155,10 @@
    "undo": true,
    "user_keep": [
     "dkssud"
-   ]
+   ],
+   "why_counts": {
+    "user-keep": 1
+   }
   },
   {
    "id": "trail-punct",
@@ -16971,7 +17268,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "overflow",
@@ -17921,7 +18221,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "bs-mid-word",
@@ -18042,7 +18345,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "bs-into-previous-word",
@@ -18311,7 +18617,809 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 2
+   }
+  },
+  {
+   "id": "bs-retype-after-undo",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "g"
+      }
+     ],
+     "preedit": false,
+     "s": "g"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "r"
+      }
+     ],
+     "preedit": false,
+     "s": "r"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "m"
+      }
+     ],
+     "preedit": false,
+     "s": "m"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "f"
+      }
+     ],
+     "preedit": false,
+     "s": "f"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "gksrmf",
+       "fallback": null,
+       "id": 1,
+       "replace": "한글",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "한글 ",
+       "fallback": "",
+       "id": 2,
+       "replace": "gksrmf",
+       "then": " ",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "can_check_left": true,
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "gksrmf"
+      },
+      {
+       "check_left": true,
+       "do": "fix",
+       "expect": "gksrmf",
+       "fallback": null,
+       "id": 3,
+       "replace": "한글",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "gksrmf "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 2
+   }
+  },
+  {
+   "id": "bs-empty-prompt",
+   "mode": "on",
+   "steps": [
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "can_check_left": true,
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "gksrmf"
+      },
+      {
+       "check_left": true,
+       "do": "fix",
+       "expect": "gksrmf",
+       "fallback": null,
+       "id": 1,
+       "replace": "한글",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "gksrmf "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
+  },
+  {
+   "id": "shell-first-word",
+   "mode": "on",
+   "steps": [
+    {
+     "can_check_prompt": true,
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "  약"
+      },
+      {
+       "check_prompt": true,
+       "do": "fix",
+       "expect": "약",
+       "fallback": null,
+       "id": 1,
+       "replace": "dir",
+       "then": " ",
+       "to_mode": "en",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "  약 "
+    },
+    {
+     "ev": "result",
+     "id": 1,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": "en",
+       "what": "fix"
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "dir ",
+       "fallback": "",
+       "id": 2,
+       "replace": "약",
+       "then": " ",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 2,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": null,
+       "what": "undo"
+      }
+     ]
+    },
+    {
+     "can_check_prompt": true,
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "echo 친 약 "
+      }
+     ],
+     "preedit": false,
+     "s": "echo 친 약 "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-certain": 1,
+    "k-valid": 2,
+    "shell-command": 1
+   }
+  },
+  {
+   "id": "shell-user-keep",
+   "mode": "on",
+   "steps": [
+    {
+     "can_check_prompt": true,
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "친 "
+      }
+     ],
+     "preedit": false,
+     "s": "친 "
+    }
+   ],
+   "undo": true,
+   "user_keep": [
+    "친"
+   ],
+   "why_counts": {
+    "user-keep": 1
+   }
+  },
+  {
+   "id": "shell-old-server",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "약 "
+      }
+     ],
+     "preedit": false,
+     "s": "약 "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "k-valid": 1
+   }
+  },
+  {
+   "id": "bs-old-server",
+   "mode": "on",
+   "steps": [
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "g"
+      }
+     ],
+     "preedit": false,
+     "s": "g"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "r"
+      }
+     ],
+     "preedit": false,
+     "s": "r"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "m"
+      }
+     ],
+     "preedit": false,
+     "s": "m"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "f"
+      }
+     ],
+     "preedit": false,
+     "s": "f"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "g"
+      }
+     ],
+     "preedit": false,
+     "s": "g"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "r"
+      }
+     ],
+     "preedit": false,
+     "s": "r"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "m"
+      }
+     ],
+     "preedit": false,
+     "s": "m"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "f"
+      }
+     ],
+     "preedit": false,
+     "s": "f"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "gksrmf",
+       "fallback": null,
+       "id": 1,
+       "replace": "한글",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 2
+   }
+  },
+  {
+   "id": "bs-suggest",
+   "mode": "suggest",
+   "steps": [
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "can_check_left": true,
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "gksrmf "
+      }
+     ],
+     "preedit": false,
+     "s": "gksrmf "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
+  },
+  {
+   "id": "bs-partial-refused",
+   "mode": "on",
+   "steps": [
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "can_check_left": true,
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "rmf"
+      },
+      {
+       "check_left": true,
+       "do": "fix",
+       "expect": "rmf",
+       "fallback": null,
+       "id": 1,
+       "replace": "글",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "rmf "
+    },
+    {
+     "ev": "result",
+     "id": 1,
+     "ok": false,
+     "out": []
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
+  },
+  {
+   "id": "bs-overflow",
+   "mode": "on",
+   "steps": [
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+     ],
+     "preedit": false,
+     "s": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "send",
+       "text": ""
+      }
+     ]
+    },
+    {
+     "can_check_left": true,
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "gksrmf "
+      }
+     ],
+     "preedit": false,
+     "s": "gksrmf "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {}
   },
   {
    "id": "control-in-chunk",
@@ -18341,7 +19449,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "undo-off",
@@ -18450,7 +19561,10 @@
     }
    ],
    "undo": false,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "configure-resets",
@@ -18661,7 +19775,11 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1,
+    "one-syllable": 1
+   }
   },
   {
    "id": "off-to-on",
@@ -18849,7 +19967,11 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1,
+    "one-syllable": 1
+   }
   },
   {
    "id": "empty-and-double-space",
@@ -18916,7 +20038,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "k-invalid": 1
+   }
   },
   {
    "id": "en-direction",
@@ -18971,7 +20096,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-certain": 1
+   }
   },
   {
    "id": "punct-fix-period",
@@ -19069,7 +20197,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "punct-fix-comma-then-undo",
@@ -19195,7 +20326,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "punct-fix-question",
@@ -19281,7 +20415,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "punct-fix-en-bang",
@@ -19336,7 +20473,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-certain": 1
+   }
   },
   {
    "id": "punct-run",
@@ -19462,14 +20602,23 @@
      "ev": "bs",
      "out": [
       {
-       "do": "send",
-       "text": ""
+       "do": "fix",
+       "expect": "안녕?! ",
+       "fallback": "",
+       "id": 2,
+       "replace": "dkssud",
+       "then": "?! ",
+       "to_mode": null,
+       "undo": true
       }
      ]
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "punct-chunk",
@@ -19513,7 +20662,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 2
+   }
   },
   {
    "id": "punct-preedit",
@@ -19533,7 +20685,8 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {}
   },
   {
    "id": "punct-keep-english",
@@ -19805,7 +20958,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-certain": 4
+   }
   },
   {
    "id": "punct-keep-number",
@@ -19933,7 +21089,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "not-word": 4
+   }
   },
   {
    "id": "punct-suggest-mode",
@@ -20041,7 +21200,10 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
    "id": "punct-cannot-fix",
@@ -20138,10 +21300,13 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
   },
   {
-   "id": "punct-undo-closed-by-punct",
+   "id": "punct-undo-keeps-punct",
    "mode": "on",
    "steps": [
     {
@@ -20252,14 +21417,1169 @@
      "ev": "bs",
      "out": [
       {
-       "do": "send",
-       "text": ""
+       "do": "fix",
+       "expect": "안녕..",
+       "fallback": "",
+       "id": 2,
+       "replace": "dkssud",
+       "then": "..",
+       "to_mode": null,
+       "undo": true
       }
      ]
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
+  },
+  {
+   "id": "m4-quoted-fix",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "!"
+      }
+     ],
+     "preedit": false,
+     "s": "!"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "“"
+      }
+     ],
+     "preedit": false,
+     "s": "“"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "”"
+      }
+     ],
+     "preedit": false,
+     "s": "”"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "!“dkssud”",
+       "fallback": null,
+       "id": 1,
+       "replace": "!“안녕”",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "!“안녕” ",
+       "fallback": "",
+       "id": 2,
+       "replace": "!“dkssud”",
+       "then": " ",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 2,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": null,
+       "what": "undo"
+      }
+     ]
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
+  },
+  {
+   "id": "m4-dotfile",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "dkssud",
+       "fallback": null,
+       "id": 1,
+       "replace": "안녕",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "."
+      }
+     ],
+     "preedit": false,
+     "s": "."
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1,
+    "not-word": 1
+   }
+  },
+  {
+   "id": "m4-undo-closing-punctuation",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "\""
+      }
+     ],
+     "preedit": false,
+     "s": "\""
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "\"dkssud",
+       "fallback": null,
+       "id": 1,
+       "replace": "\"안녕",
+       "then": ",",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": ","
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "\""
+      }
+     ],
+     "preedit": false,
+     "s": "\""
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": ")"
+      }
+     ],
+     "preedit": false,
+     "s": ")"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "!"
+      }
+     ],
+     "preedit": false,
+     "s": "!"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "\"안녕,\")! ",
+       "fallback": "",
+       "id": 2,
+       "replace": "\"dkssud",
+       "then": ",\")! ",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1
+   }
+  },
+  {
+   "id": "m4-learn",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "“"
+      }
+     ],
+     "preedit": false,
+     "s": "“"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "”"
+      }
+     ],
+     "preedit": false,
+     "s": "”"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "“dkssud”",
+       "fallback": null,
+       "id": 1,
+       "replace": "“안녕”",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "“안녕” ",
+       "fallback": "",
+       "id": 2,
+       "replace": "“dkssud”",
+       "then": " ",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 1,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": "ko",
+       "what": "fix"
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 2,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": null,
+       "what": "undo"
+      }
+     ]
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "dkssud",
+       "fallback": null,
+       "id": 3,
+       "replace": "안녕",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "안녕 ",
+       "fallback": "",
+       "id": 4,
+       "replace": "dkssud",
+       "then": " ",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 3,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": "ko",
+       "what": "fix"
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 4,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": null,
+       "what": "undo"
+      }
+     ]
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "k"
+      }
+     ],
+     "preedit": false,
+     "s": "k"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "s"
+      }
+     ],
+     "preedit": false,
+     "s": "s"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "u"
+      }
+     ],
+     "preedit": false,
+     "s": "u"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "d"
+      }
+     ],
+     "preedit": false,
+     "s": "d"
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": " "
+      }
+     ],
+     "preedit": false,
+     "s": " "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 2,
+    "user-keep": 1
+   }
+  },
+  {
+   "id": "m4-certain",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "ㅗ디ㅣㅐ"
+      },
+      {
+       "do": "fix",
+       "expect": "ㅗ디ㅣㅐ",
+       "fallback": null,
+       "id": 1,
+       "replace": "hello",
+       "then": " ",
+       "to_mode": "en",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "ㅗ디ㅣㅐ "
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "hello ",
+       "fallback": "",
+       "id": 2,
+       "replace": "ㅗ디ㅣㅐ",
+       "then": " ",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 1,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": "en",
+       "what": "fix"
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 2,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": null,
+       "what": "undo"
+      }
+     ]
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "ㅗ디ㅣㅐ"
+      },
+      {
+       "do": "fix",
+       "expect": "ㅗ디ㅣㅐ",
+       "fallback": null,
+       "id": 3,
+       "replace": "hello",
+       "then": " ",
+       "to_mode": "en",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "ㅗ디ㅣㅐ "
+    },
+    {
+     "bs": "",
+     "can_fix": true,
+     "ev": "bs",
+     "out": [
+      {
+       "do": "fix",
+       "expect": "hello ",
+       "fallback": "",
+       "id": 4,
+       "replace": "ㅗ디ㅣㅐ",
+       "then": " ",
+       "to_mode": null,
+       "undo": true
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 3,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": "en",
+       "what": "fix"
+      }
+     ]
+    },
+    {
+     "ev": "result",
+     "id": 4,
+     "ok": true,
+     "out": [
+      {
+       "do": "note",
+       "to_mode": null,
+       "what": "undo"
+      }
+     ]
+    },
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "ㅗ디ㅣㅐ"
+      },
+      {
+       "do": "fix",
+       "expect": "ㅗ디ㅣㅐ",
+       "fallback": null,
+       "id": 5,
+       "replace": "hello",
+       "then": " ",
+       "to_mode": "en",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "ㅗ디ㅣㅐ "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-certain": 3
+   }
+  },
+  {
+   "id": "m4-ambiguous",
+   "mode": "on",
+   "steps": [
+    {
+     "can_fix": true,
+     "ev": "text",
+     "out": [
+      {
+       "do": "send",
+       "text": "sp "
+      },
+      {
+       "do": "note",
+       "to_mode": "ko",
+       "what": "suggest"
+      },
+      {
+       "do": "send",
+       "text": "뭉 "
+      },
+      {
+       "do": "note",
+       "to_mode": "en",
+       "what": "suggest"
+      },
+      {
+       "do": "send",
+       "text": "소드 "
+      },
+      {
+       "do": "note",
+       "to_mode": "en",
+       "what": "suggest"
+      },
+      {
+       "do": "send",
+       "text": "재가 dks"
+      },
+      {
+       "do": "fix",
+       "expect": "dks",
+       "fallback": null,
+       "id": 1,
+       "replace": "안",
+       "then": " ",
+       "to_mode": "ko",
+       "undo": false
+      }
+     ],
+     "preedit": false,
+     "s": "sp 뭉 소드 재가 dks "
+    }
+   ],
+   "undo": true,
+   "user_keep": [],
+   "why_counts": {
+    "e-implausible": 1,
+    "e-plausible": 1,
+    "k-ambiguous": 2,
+    "k-valid": 1
+   }
   },
   {
    "id": "enter-is-not-a-boundary",
@@ -20363,7 +22683,8 @@
     }
    ],
    "undo": true,
-   "user_keep": []
+   "user_keep": [],
+   "why_counts": {}
   }
  ],
  "tracker_consts": {
@@ -20451,7 +22772,10 @@
   "e-plausible",
   "chat-jamo",
   "k-valid",
+  "k-ambiguous",
   "stray-jamo",
-  "e-uncertain"
+  "e-uncertain",
+  "slash-command",
+  "shell-command"
  ]
 }

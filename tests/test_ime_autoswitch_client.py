@@ -55,7 +55,7 @@ async def test_space_after_a_wrong_layout_word_is_a_fix_and_backspace_undoes_it(
     t = A.Tracker(A.MODE_ON)
     assert _typed(t, "dkssud") == [{"do": "send", "text": c} for c in "dkssud"]
     assert t.text(" ") == [_fix(1, "dkssud", "안녕")]
-    assert t.window == (1, "dkssud", "안녕", " ")
+    assert t.window == (1, "dkssud", "안녕", " ", True)
     # 되돌리기 — 화면의 «안녕 » 을 원문 + 스페이스로, 거절이면 사용자의 Backspace 가 간다(I3).
     assert t.backspace(BS) == [_fix(2, "안녕 ", "dkssud", fallback=BS, undo=True, to_mode=None)]
     # 창은 «다음 입력 하나» 뿐 — 다음 Backspace 는 평소대로.
@@ -73,19 +73,20 @@ async def test_punctuation_is_a_boundary_too_and_enter_is_not():
         t = A.Tracker(A.MODE_ON)
         _typed(t, "dkssud")
         assert t.text(p) == [_fix(1, "dkssud", "안녕", then=p)], p
-        assert t.window == (1, "dkssud", "안녕", p)
+        assert t.window == (1, "dkssud", "안녕", p, True)
         assert t.backspace(BS) == [_fix(2, "안녕" + p, "dkssud", fallback=BS, undo=True, to_mode=None,
                                         then=p)], p
     # 한글 모드로 친 영어 — 문장부호는 두 자판에서 같은 글자라 낱말에 안 섞인다.
     t = A.Tracker(A.MODE_ON)
     assert t.text("ㅗ디ㅣㅐ!") == [{"do": "send", "text": "ㅗ디ㅣㅐ"},
                                  _fix(1, "ㅗ디ㅣㅐ", "hello", to_mode="en", then="!")]
-    # 이어진 경계 — 둘째부터는 빈 낱말이라 평소대로 간다(창도 닫힌다).
+    # Closing punctuation and the first following space are included in undo.
     t = A.Tracker(A.MODE_ON)
     _typed(t, "dksl")
     assert t.text("?") == [_fix(1, "dksl", "아니", then="?")]
     assert t.text("! ") == [{"do": "send", "text": "! "}]
-    assert t.window is None
+    assert t.backspace(BS) == [_fix(2, "아니?! ", "dksl", fallback=BS,
+                                    undo=True, to_mode=None, then="?! ")]
     # 유지 낱말은 그 글자만 평소대로 · 숫자의 소수점은 낱말이 아니다.
     t = A.Tracker(A.MODE_ON)
     assert _typed(t, "hello, world.") == [{"do": "send", "text": c} for c in "hello, world."]
@@ -141,13 +142,12 @@ async def test_a_chunk_splits_at_the_space_and_preedit_is_not_judged():
     assert t.text("ㅗ디ㅣㅐ ", preedit=True) == [{"do": "send", "text": "ㅗ디ㅣㅐ "}]
 
 
-async def test_overflow_and_backspace_past_the_word_make_the_buffer_blind():
+async def test_overflow_blocks_even_when_the_server_can_check_the_left_boundary():
     t = A.Tracker(A.MODE_ON)
     _typed(t, "a" * A.MAX_WORD + "dkssud")
-    assert t.text(" ") == [{"do": "send", "text": " "}]          # 넘친 낱말은 판정하지 않는다
-    assert t.backspace(BS) == [{"do": "send", "text": BS}]       # 빈 버퍼에서 지움 → 앞 낱말로 들어간다
+    assert t.backspace(BS) == [{"do": "send", "text": BS}]
     _typed(t, "dkssud")
-    assert t.text(" ") == [{"do": "send", "text": " "}]          # 그 낱말은 화면과 다르다 → 판정 안 함
+    assert t.text(" ", can_check_left=True) == [{"do": "send", "text": " "}]
     _typed(t, "dkssud")
     assert t.text(" ")[0]["do"] == "fix"                          # 경계를 지나면 다시 본다
 
@@ -176,7 +176,8 @@ async def test_the_answer_sheet_is_what_the_canonical_tracker_does_now():
 # ---- 2) 접착(가짜 앱) ─────────────────────────────────────────────────────────
 
 class _App:
-    def __init__(self, mode="on", knows=True, popup=None):
+    def __init__(self, mode="on", knows=True, popup=None, config_path=None):
+        self._config_path = config_path
         self.layout = {"active": 1, "popup": popup}
         self.knows = knows
         self.inputs = []
@@ -226,6 +227,33 @@ async def test_glue_space_sends_ime_fix_to_the_active_pane():
     app.key("backspace")
     assert app.cmds[-1] == ("ime-fix", {"pane": 1, "expect": "안녕 ", "replace": "dkssud", "then": " ",
                                         "wait_ms": A.FIX_WAIT_MS, "id": 2, "fallback": "\x7f"})
+
+
+async def test_glue_retypes_after_undo_and_repeated_backspaces():
+    app = _App()
+    app.type("gksrmf ")
+    for _ in range(8):  # undo, then delete the restored word and space
+        app.key("backspace")
+    app.type("gksrmf ")
+    assert b"".join(app.inputs) == b"gksrmf" + b"\x7f" * 7 + b"gksrmf"
+    assert [kw.get("check_left") for _, kw in app.cmds] == [None, None, True]
+    assert app.cmds[-1][1]["replace"] == "한글"
+
+
+async def test_glue_empty_backspaces_need_server_capability_and_suppress_suggest():
+    for mode, supports_check in (("on", True), ("on", False), ("suggest", True)):
+        app = _App(mode)
+        app.server_knows = lambda name: name == A.ACTION_FIX or supports_check
+        for _ in range(3):
+            app.key("backspace")
+        app.type("gksrmf ")
+        if mode == "on" and supports_check:
+            assert [kw["check_left"] for _, kw in app.cmds] == [True]
+            assert b"".join(app.inputs) == b"\x7f" * 3 + b"gksrmf"
+        else:
+            assert not app.cmds
+            assert b"".join(app.inputs) == b"\x7f" * 3 + b"gksrmf "
+        assert C.current_feedback(app) is None
 
 
 async def test_glue_punctuation_sends_ime_fix_with_that_key_as_then():
@@ -428,3 +456,90 @@ async def test_on_key_sends_ime_fix_and_dispatch_feeds_the_reply_live():
             assert not [a for a, _ in sent if a == "ime-fix"]
     finally:
         await teardown(srv, task, sock)
+
+
+def test_m4_leading_dot_keeps_a_hidden_filename():
+    t = A.Tracker("on")
+    assert t.text(".dkssud ") == [{"do": "send", "text": ".dkssud "}]
+    assert t.why_counts == {"not-word": 1}
+    assert t.text("dkssud ")[-1]["do"] == "fix"
+    assert t.text(".dkssud ") == [{"do": "send", "text": ".dkssud "}]
+    assert t.why_counts["not-word"] == 2
+
+
+def test_m4_undo_survives_closing_punctuation_and_space():
+    t = A.Tracker("on")
+    assert t.text('"dkssud,')[-1] == _fix(1, '"dkssud', '"\uc548\ub155', then=",")
+    assert t.text('")! ') == [{"do": "send", "text": '")! '}]
+    assert t.backspace(BS) == [_fix(2, '"\uc548\ub155,")! ', '"dkssud',
+                                    fallback=BS, undo=True, to_mode=None, then=',")! ')]
+
+
+def test_m4_learns_two_accepted_undos_next_to_the_real_scratch_config(tmp_path):
+    import os
+    from unittest.mock import patch
+    from pytmuxlib.keymap import config_path_for_write
+
+    config = tmp_path / "gate" / "config"
+    config.parent.mkdir()
+    path = config.with_name("ime-keep.txt")
+    config.touch()
+    initial = b"\xef\xbb\xbfGksrmf\r\n"
+    path.write_bytes(initial)
+    assert config.is_file() and path.is_file() and path.parent == config.parent
+
+    fallback = tmp_path / "home"
+    fallback.mkdir()
+    (fallback / "config").touch()
+    with patch.dict(os.environ, {"PYTMUX_CONFIG": str(config), "PYTMUX_HOME": str(fallback)}):
+        app = _App(config_path=config_path_for_write())
+        tracker = C.tracker(app)
+    assert tracker.keep_path == path and tracker.keep_path.is_file()
+    assert tracker.text("gksrmf ") == [{"do": "send", "text": "gksrmf "}]
+
+    def undo(word, fix_ok=True, undo_ok=True):
+        fix = tracker.text(word + " ")[-1]
+        assert fix["do"] == "fix"
+        undo_fix = tracker.backspace(BS)[0]
+        assert undo_fix["undo"]
+        tracker.result(fix["id"], fix_ok)
+        tracker.result(undo_fix["id"], undo_ok)
+
+    undo("“dkssud”", fix_ok=False)
+    undo("“dkssud”", undo_ok=False)
+    undo("“dkssud”")
+    assert path.read_bytes() == initial
+    undo("dkssud")
+    learned = initial + b"dkssud\r\n"
+    assert path.read_bytes() == learned
+    assert tracker.text("dkssud ") == [{"do": "send", "text": "dkssud "}]
+
+    undo("ㅗ디ㅣㅐ")
+    undo("ㅗ디ㅣㅐ")
+    assert path.read_bytes() == learned
+    assert A.Tracker("on", keep_path=path).text("dkssud ") == [{"do": "send", "text": "dkssud "}]
+    from pytmuxlib import clientdiag
+    from pytmuxlib.clientcmd import _CommandMixin
+
+    stats = clientdiag.collect_stats(app)
+    assert stats["ime_why"] == {"user-keep": 2, "e-implausible": 4, "e-certain": 2}
+    screens = []
+    app.aliases = {}
+    app.push_screen = screens.append
+    _CommandMixin._run_command(app, "debug-stats")
+    assert app.cmds[-1] == ("debug_stats", {})
+    table = "\n".join(map(str, screens[0]._lines))
+    assert "e-certain: 2" in table and "user-keep: 2" in table
+    assert all(word not in table for word in ("dkssud", "gksrmf", "ㅗ디ㅣㅐ"))
+
+
+def test_m4_live_keep_reload(tmp_path):
+    path = tmp_path / "ime-keep.txt"
+    t = A.Tracker("on", user_keep=["gksrmf"], keep_path=path)
+    assert t.text("dkssud ")[-1]["do"] == "fix"
+    path.write_text("dkssud\n", encoding="utf-8")
+    assert t.text("dkssud ") == [{"do": "send", "text": "dkssud "}]
+    path.write_text("dkssud-longer\n", encoding="utf-8")
+    assert t.text("dkssud ")[-1]["do"] == "fix"
+    path.unlink()
+    assert t.text("gksrmf ") == [{"do": "send", "text": "gksrmf "}]

@@ -447,3 +447,33 @@ url
 xml
 yaml
 zoom
+
+# Windows cmd 및 PowerShell 별칭(저장소에서 손으로 고름)
+assoc # shell-prompt
+call # shell-prompt
+chcp # shell-prompt
+cls # shell-prompt
+color # shell-prompt
+copy # shell-prompt
+del # shell-prompt
+dir # shell-prompt
+doskey # shell-prompt
+erase # shell-prompt
+ftype # shell-prompt
+md # shell-prompt
+measure # shell-prompt
+mklink # shell-prompt
+move # shell-prompt
+path # shell-prompt
+pause # shell-prompt
+popd # shell-prompt
+pushd # shell-prompt
+rd # shell-prompt
+ren # shell-prompt
+select # shell-prompt
+set # shell-prompt
+setlocal # shell-prompt
+sls # shell-prompt
+title # shell-prompt
+ver # shell-prompt
+where # shell-prompt

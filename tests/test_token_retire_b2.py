@@ -62,7 +62,7 @@ async def test_an_old_gui_turning_the_retired_overlay_on_draws_nothing():
     assert fs.plugin_cells(None, None, req)
 
 
-# ---- 은퇴 안내 ----------------------------------------------------------------
+# ---- 미등록 명령 ----------------------------------------------------------------
 class _App:
     """정본 클라의 기능 디스패치가 만지는 것만 흉내 — 무엇이 «열렸나» 를 다 기록한다."""
 
@@ -85,27 +85,23 @@ class _App:
         self.opened.append(("_composite", ()))
 
 
-async def test_the_three_names_are_in_the_retired_table_with_the_one_notice():
+async def test_the_three_names_are_unregistered():
     for name in RETIRED_B2:
-        assert cmdmap.retired(name) == cmdmap.RETIRED_NOTICE, name
+        assert cmdmap.retired(name) is None, name
     # 대조군 — 산 명령은 은퇴가 아니다.
-    assert cmdmap.retired("claude-usage") is None and cmdmap.retired("clock-mode") is None
+    assert cmdmap.retired("capture-output") == "ccmsg.retired_rec"
 
 
-async def test_the_canonical_client_answers_each_name_with_the_notice_and_opens_nothing():
-    """기능 디스패치(clientcmd 가 부르는 그 자리)를 지난다 — 첫 처리자가 안내를 낸다.
-    뮤테이션: `claude.handle_command` 의 은퇴 갈래를 지우면 아무도 안 먹어 False 가 된다."""
+async def test_the_canonical_client_leaves_each_name_unhandled_and_opens_nothing():
     for name in RETIRED_B2:
         for args in ([], ["pane"], ["tab"]):
             app = _App()
-            assert clientfeatures.handle_command(app, name, args) is True, (name, args)
-            assert app.msgs == [i18n.t("ccmsg.retired_usage")], (name, app.msgs)
+            assert clientfeatures.handle_command(app, name, args) is False, (name, args)
+            assert not app.msgs, (name, app.msgs)
             assert not app.sent and not app.opened, (name, app.sent, app.opened)
 
 
-async def test_the_server_and_the_cli_answer_with_the_same_text():
-    """옛 판 GUI(pytmux-934 이전)는 이 이름을 `plugin_cmd` 로 보낸다(`base::cmdline::RETIRED_COMMANDS`) — 서버가
-    notice 로 답한다. 헤드리스 CLI(`pytmux cmd usage-view`)도 같은 글이다."""
+async def test_the_server_and_the_cli_reject_unregistered_names():
     from pytmuxlib.model import ClientConn
 
     class _W:
@@ -124,22 +120,20 @@ async def test_the_server_and_the_cli_answer_with_the_same_text():
             sent.append(obj)
             return True
         srv._send_to = _to
-        want = {"t": "notice", "sev": "info", "key": "ccmsg.retired_usage",
-                "kw": {}, "text": i18n.t("ccmsg.retired_usage")}
         for name in RETIRED_B2:
             sent.clear()
             await srv._handle_cmd(client, {"t": "cmd", "action": "plugin_cmd",
                                            "name": name, "args": ["pane"]})
             assert await wait_for(lambda: sent, 2.0), name
-            assert sent == [want], (name, sent)
-            assert CC.server_control(srv, sess, name, []) == i18n.t("ccmsg.retired_usage"), name
+            assert sent == [{"t": "notice", "sev": "warn",
+                             "key": "msg.plugin_screen_missing", "kw": {"name": name},
+                             "text": f"{name}: 이 기능은 화면 스펙을 제공하지 않습니다"}], (name, sent)
+            assert CC.server_control(srv, sess, name, []) is None, name
         # 은퇴 이름으로 연 화면 상태가 연결에 남지 않는다.
         assert not (client.plugin_state or {}).get("overlays"), client.plugin_state
 
 
-async def test_a_user_bind_key_to_usage_view_does_not_break_startup_and_answers():
-    """사용자 config 에 남은 `bind-key … usage-view` — 읽기가 넘어지지 않고(키는 그대로 실린다),
-    누르면 정본이 그 줄을 명령으로 돌려 같은 안내가 나온다."""
+async def test_a_user_bind_key_to_usage_view_loads_but_is_unhandled():
     from pytmuxlib import keymap
     fd, path = tempfile.mkstemp(prefix="pytmux-b2-cfg-")
     os.close(fd)
@@ -160,5 +154,5 @@ async def test_a_user_bind_key_to_usage_view_does_not_break_startup_and_answers(
     for line in lines:
         head, *rest = str(line).split()
         app = _App()
-        assert clientfeatures.handle_command(app, head, rest) is True, line
-        assert app.msgs == [i18n.t("ccmsg.retired_usage")] and not app.opened, (line, app.opened)
+        assert clientfeatures.handle_command(app, head, rest) is False, line
+        assert not app.msgs and not app.opened, (line, app.opened)

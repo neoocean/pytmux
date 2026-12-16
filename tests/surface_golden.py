@@ -79,9 +79,8 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "opts:usage_refresh_sec",
     "plugin-opts:claude_statusline_bridge",
     # B2 (pytmux-881) — 리셋 카운트다운 화면 `usage-view`(별칭 token-viewer · usage-clock).
-    #   광고(팔레트·목록·자동완성·무인자·패널 범위)에서 빠지고, 친 사람에게는
-    #   `cmdmap.RETIRED` 가 안내로 답한다 — 그래서 **명령 줄**이 여기 온다. 시험이 그 이름이
-    #   은퇴 표에 실제로 있는지를 잰다(안내 없는 조용한 삭제를 여기 숨기지 못하게).
+    #   광고(팔레트·목록·자동완성·무인자·패널 범위)에서 빠진다.
+    #   명령 이름은 B2 시험의 미등록 이름 목록으로 확인한다.
     "command:usage-view",
     "command-cat:usage-view=Claude",
     "completion:usage-view",
@@ -91,7 +90,7 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "pane-scoped:usage-view",
     # B3 (pytmux-882) — 전송 에러 자동 재시도(`auto-retry`) · 세션 종료 토큰 요약
     #   (`auto-token-on-exit`) · 토큰 절감 설정 팝업(`claude-settings`) · 장기 턴/반복 루프 경고.
-    #   명령 셋은 `cmdmap.RETIRED` 가 안내로 답하고, 그 팝업에서 남은 셋(`claude-auto-yes`·
+    #   명령 셋은 미등록 이름이 되고, 그 팝업에서 남은 셋(`claude-auto-yes`·
     #   `claude-auto-redraw`·`prompt-clear`)은 제 명령과 `:settings` 의 줄로 간다(골든에 새 줄 —
     #   빠짐이 아니라 늚). 옵션 넷은 읽고 버리고, 그 상태 칸 다섯은 더 안 나간다.
     "command:auto-retry",
@@ -121,7 +120,7 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "status:claude_repeat_alert",
     "status:claude_retry",
     # B4 (pytmux-883) — 여러 머신 간 토큰 동기화(`claude-token-sync` · 하위 명령 + 인자). 명령은
-    #   `cmdmap.RETIRED` 가 안내로 답하고, 그 액션(`token_sync`)은 서버 표와 원격 중계 집합에서 함께
+    #   미등록 이름이 되고, 그 액션(`token_sync`)은 서버 표와 원격 중계 집합에서 함께
     #   빠진다(옛 클라가 보내면 표에 없는 action 의 규약대로 조용히 무시된다). 옵션 다섯은 읽고 버린다.
     "command:claude-token-sync",
     "command-cat:claude-token-sync=Claude",
@@ -135,7 +134,7 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "plugin-opts:token_sync_encrypt",
     # B5 (pytmux-884) — 토큰 사용량 팝업(`claude-token-log` 와 그 탭을 따로 여는 기간·세션·머신·
     #   경고 이력 이름) · 한도 팝업(`usage-panel`) · 모델·컨텍스트 고르개(`model` · 시나리오 §13 Q3).
-    #   명령은 `cmdmap.RETIRED` 가 안내로 답하고(`model` 셋은 `/model` 을 가리키는 제 문구),
+    #   명령은 미등록 이름이 되고,
     #   `:settings` 의 링크 줄 둘(`model`·`claude-token-log`)과 원격 토큰 팝업 조회 중계
     #   (`request_token_log`)는 그 화면과 함께 빠진다. 사용량 배지는 이제 `claude-usage` 를 돈다.
     "command:claude-token-log",
@@ -177,7 +176,7 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "setting:model",
     # B6 (pytmux-885) — 토큰 회계와 토큰 DB. 계정 수동 지정(`claude-token-account` · 별칭
     #   token-account · 시나리오 §13 Q7 — 계정은 화면에서만 읽는다)과 토큰 진단 로그 토글
-    #   (`claude-token-debug` · 별칭 token-debug)은 `cmdmap.RETIRED` 가 안내로 답한다. 옵션
+    #   (`claude-token-debug` · 별칭 token-debug)은 미등록 이름이 된다. 옵션
     #   `token_debug` 는 읽고 버리고, 누계 상태 칸 셋(`claude_tokens`·`xc_totals`·`token_debug`)과
     #   패널 개요의 `tokens`, 재시작 상태의 패널 누계 둘은 더 안 나간다(옛 판의 것은 읽고 버린다).
     "action:claude-token-account->set_claude_account",
@@ -199,7 +198,7 @@ RETIRED_REMOVALS: frozenset = frozenset({
     "status:token_debug",
     "status:xc_totals",
     # pytmux-930 — 출력 캡처(REC)·replay 은퇴(토큰 묶음과는 별개의 결정이지만 같은 장치를 쓴다).
-    #   `capture-output`·`capture-toggle` 은 `cmdmap.RETIRED` 가 안내(`ccmsg.retired_rec`)로 답하고,
+    #   `capture-output`·`capture-toggle` 은 `cmdmap.RETIRED_REC_COMMANDS` 가 안내(`ccmsg.retired_rec`)로 답하고,
     #   옵션 `capture` 는 읽고 버리며, 상태 칸 셋(`capture`·`capture_path`·`capture_size`)은 더 안
     #   나간다(옛 상류의 것은 serverremote 가 버린다: test_rec_retired).
     "action:capture-output->set_capture",

@@ -65,12 +65,13 @@ def test_golden_rows_match_the_scenario_table():
         if kind == "keep":
             assert v.to_mode is None, gid
         else:
-            assert v.to_mode == ("ko" if word.rstrip(A.TRAIL_PUNCT).isascii() else "en"), gid
+            assert v.to_mode == ("ko" if any(A.is_syllable(c) for c in text) else "en"), gid
 
 
 def test_every_why_token_is_reached_by_a_golden():
     """`why` 토막마다 그것을 내는 골든이 있다 — 아무도 안 내는 토막은 답지로 안 묶인 갈래다."""
     seen = {A.judge(w, uk).why for _, w, uk, *_ in GOLDEN}
+    seen.add(A.judge("약", at_prompt=True).why)
     assert seen == set(A.WHY_TOKENS), set(A.WHY_TOKENS) - seen
 
 
@@ -122,8 +123,9 @@ def test_derived_data_is_fresh():
 #: en_words.txt 는 `scripts/gen_ime_data.py` 로만 다시 뽑는다(입력 판·sha256 은 그 스크립트의 PINNED).
 DATA_SHA256 = {
     "en_words.txt": "5a3f94ff56572db36507f10bea6332b007772432afb38e99408c74f02f1c4463",
-    "en_bigrams.txt": "b02e19c2275d3a507eb668c8e4909967fbe3f5b9b2cc3e63c58598f6890d3281",
-    "commands.txt": "9f236771346af8e00b4be72fa9b017386ceb8c9823826157ad157597a9fafe4c",
+    "slash_commands.txt": "6a5c39fba7d74c0f24bfc21d271a83a9f32ee37edea34b5368d83c2313a9ba87",
+    "en_bigrams.txt": "3316fa5a1701e470d375caab0a5915aa3494b3d0a74338b84703bc888c1cc5c2",
+    "commands.txt": "77c04ec1fab231fe976884a0e0d3dd865b4a93acb8232e29ec2df4190bb414bf",
     "chat_jamo.txt": "4d1fbdbe39c9ecc9ebf9a5febd35088ac985ff8c4c3bc11e475362daf6078694",
 }
 
@@ -137,6 +139,24 @@ def test_data_files_are_the_tuned_version():
     moved = {n: got[n] for n in DATA_SHA256 if got[n] != DATA_SHA256[n]}
     assert not moved, ("판정 데이터가 문턱을 맞춘 판과 다르다 — 골든 §12 재실행 + θ/seen_min 재조정 후 "
                        f"DATA_SHA256 을 옮긴다: {moved}")
+
+
+def test_slash_commands_require_a_single_slash_and_hangul():
+    for word, fixed in (("/칟ㅁㄱ", "/clear"), ("/해미", "/goal"), ("/ㄱ드ㅐㅅㄷ!", "/remote!"),
+                        ("/ㅡ체", "/mcp")):
+        verdict = A.judge(word)
+        assert (verdict.kind, verdict.text) == (A.FIX, fixed), (word, verdict)
+    for word in ("/홈/문서", "//", "그리고/또는", "/해미2", "/gksrmf", "//해미", "/해미-해미"):
+        assert A.judge(word).kind == A.KEEP, word
+    for entry in ("해미", "/해미"):
+        assert A.judge("/해미", [entry]).why == A.WHY_USER
+
+
+def test_new_shell_names_do_not_classify_isolated_hangul_outside_the_prompt():
+    assert (A.judge("친").kind, A.judge("약").kind) == (A.KEEP, A.KEEP)
+    assert A.judge("앾").kind == A.SUGGEST
+    assert A.judge("앾", at_prompt=True).text == "diR"
+    assert A.judge("그").why == A.WHY_K_AMBIGUOUS
 
 
 def test_bigram_thresholds_are_the_tuned_values():

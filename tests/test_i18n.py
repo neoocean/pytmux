@@ -166,6 +166,8 @@ async def test_plugin_catalog_registered_and_translated():
     i18n.set_locale("en")
     # (자동 재시도 `cmd.auto-retry`·`claude.retry_n` 은 pytmux-882 에서 기능과 함께 걷었다.)
     assert i18n.t("cmd.claude-auto-yes").startswith("In auto mode, auto-confirm")
+    assert "a space or . , ? !" in i18n.t("cmd.ime-autoswitch")
+    assert "right end of the cursor row in the active pane" in i18n.t("cmd.ime-indicator")
     assert i18n.t("claude.warn_fmt_badge").startswith("⚠"), i18n.t("claude.warn_fmt_badge")
     i18n.set_locale("ko")
     assert i18n.t("claude.limit_unknown") == "?%/5h 사용"
@@ -451,3 +453,20 @@ async def test_every_word_the_server_speaks_is_registered_where_the_server_reads
         f"(기능 패키지 `__init__.py` · 코어는 `pytmuxlib/spec/i18n_core.json` — "
         f"`i18n.py` 가 import 때 읽는다)로 옮길 것(pytmux-34 · pytmux-779)")
 
+
+async def test_every_tool_category_has_an_english_tab_name():
+    """도구 명령의 카테고리 탭도 영어에서 한글로 남지 않는다(pytmux-971)."""
+    import re
+
+    from pytmuxlib import clientutil, i18n  # noqa: F401  (clientutil 이 cat.* 를 등록한다)
+    from pytmuxlib.tooltable import TOOL_COMMANDS
+
+    prev = i18n.get_locale()
+    try:
+        i18n.set_locale("en")
+        left = {c: i18n.t(f"cat.{c}") for _n, _d, c in TOOL_COMMANDS
+                if re.search("[가-힣]", c)}
+        assert left, "잴 것이 없다"
+        assert not [v for v in left.values() if re.search("[가-힣]", v)], left
+    finally:
+        i18n.set_locale(prev)

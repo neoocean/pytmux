@@ -534,8 +534,9 @@ impl Screen {
             // 정본과 같은 안내다(`↔ 이동 · Enter 확정 · y/n · Esc 취소`). Enter 가
             // **고른 버튼**을 누르는 것이라, 안내도 "Enter 예"라고 적으면 안 된다.
             Screen::Confirm => "(←→ 이동 · Enter 확정 · y/n · Esc 취소)",
+            // GUI 는 명령 목록과 PromptScreen 을 한 판에 두어 이름을 채우는 Tab 도 안내한다.
             Screen::Commands => {
-                "(타이핑 검색 · ←→/클릭 탭 · ↑↓ 명령 · Home/End 처음·끝 · Enter 선택 · Esc 닫기)"
+                "(타이핑 검색 · ←→/클릭 탭 · ↑↓ 명령 · Home/End 처음·끝 · Tab 채우기 · Enter 선택 · Esc 닫기)"
             }
             Screen::Settings => {
                 "(↑↓ 이동 · ←→ 값 변경 · Tab/클릭 카테고리 · Enter 입력/열기 · Esc 닫기)"
@@ -624,6 +625,8 @@ pub enum ScreenKey {
     /// 무엇을 고른 것인지(탭 index·버퍼 번호…)는 **뷰가 안다** — core 는 목록의 내용을
     /// 모른다. 이 경계 덕에 목록형 화면이 늘어도 core 는 그대로다.
     Chosen(usize),
+    /// 팔레트에서 강조한 줄의 이름을 채운다. 목록의 이름은 뷰가 알고 판은 열린 채다.
+    CompletePalette(usize),
     /// 작성창에서 다 썼다 — 이 글을 패널에 넣는다(그리고 화면은 닫혔다).
     ///
     /// [`ScreenKey::Answered`] 와 갈라 둔 이유: 저쪽은 **한 줄**이고 무엇을 물었는지를
@@ -791,6 +794,8 @@ pub enum Prompt {
     RestartServer,
     /// 서버와 이 클라를 함께 재시작할까(`restart-all`).
     RestartAll,
+    /// 모든 라이브 셸과 작업을 종료하고 새 서버를 띄울까.
+    RestartCold,
     /// 어느 상자에 붙을까(`remote-attach`).
     RemoteAttach,
     /// 어느 상자에 새 셸을 띄울까(`remote-new-tab`).
@@ -882,6 +887,7 @@ impl Prompt {
                 Prompt::ForegroundColor => 44,
                 Prompt::BackgroundColor => 45,
                 Prompt::SelectionColor => 46,
+                Prompt::RestartCold => 47,
             }
         }
         const ALL: &[Prompt] = &[
@@ -932,6 +938,7 @@ impl Prompt {
             Prompt::ForegroundColor,
             Prompt::BackgroundColor,
             Prompt::SelectionColor,
+            Prompt::RestartCold,
         ];
         assert!(
             ALL.iter().enumerate().all(|(i, p)| exhaustive(*p) == i),
@@ -973,6 +980,7 @@ impl Prompt {
             Prompt::KillPane => "패널 닫기",
             Prompt::KillServer => "서버 종료",
             Prompt::RestartAll => "재시작 확인",
+            Prompt::RestartCold => "완전 재시작",
             _ => return None,
         }))
     }
@@ -986,7 +994,7 @@ impl Prompt {
         let yes = match self {
             // 정본 `dialog.kill_server_yes` — "닫기"로는 **무엇이** 닫히는지 안 보인다.
             Prompt::KillServer => "종료",
-            Prompt::RestartAll => "재시작",
+            Prompt::RestartAll | Prompt::RestartCold => "재시작",
             _ => "닫기",
         };
         [crate::i18n::t(yes), crate::i18n::t("취소")]
@@ -1009,6 +1017,7 @@ impl Prompt {
                 | Prompt::KillTabPinned
                 // 서버와 **모든** 탭·셸이 내려간다.
                 | Prompt::KillServer
+                | Prompt::RestartCold
                 // 서버를 내렸다 올린다 — 붙어 있는 다른 클라도 함께 끊긴다.
                 | Prompt::RestartAll
         )
@@ -1092,6 +1101,7 @@ impl Prompt {
             Prompt::KillServer => "서버와 모든 탭·셸을 종료합니다. 이 pytmux 세션이 끝납니다. 계속할까요?",
             Prompt::RestartServer => "서버를 재시작할까요? (셸은 유지되고 화면이 잠깐 끊깁니다)",
             Prompt::RestartAll => "서버와 이 클라를 함께 재시작할까요? (셸은 유지됩니다)",
+            Prompt::RestartCold => "서버와 pty-host를 완전히 종료하고 다시 시작합니다. 모든 라이브 셸과 작업이 사라집니다. 계속할까요?",
             Prompt::RemoteAttach => "붙을 상자 (host):",
             Prompt::RemoteNewTab => "새 셸을 띄울 상자 (host):",
             Prompt::RemoteDetach => "뗄 상자 (host · 비우면 전부):",
@@ -1181,6 +1191,8 @@ pub struct Screens {
     /// `info_tab` 과 갈라 두는 이유: 두 화면이 같은 값을 쓰면 팔레트를 닫았다 열 때 정보
     /// 팝업에서 보던 탭이 따라온다. 화면마다 자기 자리를 갖는 것이 이 구조체의 규칙이다.
     palette_tab: usize,
+    /// Tab 으로 채운 이름의 끝. 팔레트 행의 이름에는 옵션까지 포함될 수 있다.
+    palette_name_end: Option<usize>,
     /// 메뉴를 열면 막대 첫째 칸에 서고 목록은 닫혀 있다. 줄 커서는 `selected` 를 쓴다.
     menu_bar_index: usize,
     menu_list_open: bool,
@@ -1358,11 +1370,17 @@ impl Screens {
 
     /// 친 줄의 **이름 쪽**(첫 공백 앞) — 팔레트가 거를 때 쓴다(pytmux-7).
     pub fn typed_filter(&self) -> &str {
+        if let Some(end) = self.palette_name_end {
+            return &self.typed[..end];
+        }
         split_first_space(&self.typed).0
     }
 
     /// 친 줄의 **인자 쪽**(첫 공백 뒤). 인자를 안 쳤으면 빈 문자열이다.
     pub fn typed_arg(&self) -> &str {
+        if let Some(end) = self.palette_name_end {
+            return self.typed[end..].trim_start();
+        }
         split_first_space(&self.typed).1
     }
 
@@ -1400,6 +1418,15 @@ impl Screens {
         self.palette_tab = 0;
         self.palette_arg_pick = 0;
         self.palette_choice_pick = None;
+    }
+
+    /// 뷰가 해석한 이름과 새 결과에서 같은 항목의 위치를 받는다.
+    pub fn complete_palette(&mut self, name: &str, row: usize, total: usize) {
+        self.typed = format!("{name} ");
+        self.palette_name_end = Some(name.len());
+        self.select_row(row);
+        self.set_list_view(self.list_rows, total);
+        self.follow_palette_cursor();
     }
 
     /// 팔레트에서 펴 있는 카테고리 탭(0 = `전체`).
@@ -1792,6 +1819,7 @@ impl Screens {
         self.selected = 0;
         self.asking = None;
         self.typed.clear();
+        self.palette_name_end = None;
         self.menu_bar_index = 0;
         self.menu_list_open = false;
         // 지난 확인의 상세가 남으면 **다음 물음 위에 엉뚱한 글**이 붙는다.
@@ -1874,6 +1902,7 @@ impl Screens {
         self.selected = 0;
         self.asking = None;
         self.typed.clear();
+        self.palette_name_end = None;
         self.prompt_cursor = 0;
         self.prompt_sel_anchor = None;
         self.menu_bar_index = 0;
@@ -3566,7 +3595,7 @@ impl Screens {
         // 여덟이라 끝에서 막히면 어느 화살표가 살아 있는지 매번 시험해야 한다).
         let tabs = self.surface.palette_cats().len() + 1;
         // ★ **인자 자리 후보**(pytmux-621 · 정본 `PromptScreen` 의 인자 모드). 후보가 떠 있으면
-        //   ↑↓ 는 후보를 **돌고**(정본 `% len`) Tab 은 `명령 후보` 로 채우고 Enter 는 줄을
+        //   ↑↓ 는 후보를 **돌고**(정본 `% len`) Tab 은 인자 후보를 채우고 Enter 는 줄을
         //   실행한다 — 부분 인자가 없으면 강조 후보로, 있으면 친 그대로(정본
         //   `on_input_submitted` 의 두 갈래 · 후보는 Tab 으로만 채운다).
         if let Some(args) = self.palette_args().filter(|a| !a.items.is_empty()) {
@@ -3583,6 +3612,7 @@ impl Screens {
                 }
                 Key::Tab => {
                     self.typed = format!("{} {}", args.cmd, args.items[pick].0);
+                    self.palette_name_end = None;
                     self.palette_arg_pick = 0;
                     self.palette_choice_pick = None;
                     return ScreenKey::Consumed;
@@ -3632,6 +3662,9 @@ impl Screens {
             Key::Char(c) => {
                 self.palette_arg_pick = 0;
                 self.palette_choice_pick = None;
+                if self.palette_name_end == Some(self.typed.len()) && c != ' ' {
+                    self.palette_name_end = None;
+                }
                 self.typed.push(c);
                 // 팔레트는 이미 고정 ':' 프리픽스를 화면에 그리고 있다(정본
                 // `on_input_changed`, pytmux-175) — 맨 앞에서부터 이어지는 ':' 는
@@ -3645,20 +3678,26 @@ impl Screens {
                 if !self.typed.contains(' ') {
                     self.typed = hangul_to_qwerty(&self.typed);
                 }
-                self.selected = 0;
-                self.rehome_palette_tab();
+                if self.palette_name_end.is_none() {
+                    self.selected = 0;
+                    self.rehome_palette_tab();
+                }
                 ScreenKey::Consumed
             }
             Key::Backspace => {
                 self.typed.pop();
                 self.palette_arg_pick = 0;
                 self.palette_choice_pick = None;
-                self.selected = 0;
-                self.rehome_palette_tab();
+                if self.palette_name_end.is_some_and(|end| end > self.typed.len()) {
+                    self.palette_name_end = None;
+                }
+                if self.palette_name_end.is_none() {
+                    self.selected = 0;
+                    self.rehome_palette_tab();
+                }
                 ScreenKey::Consumed
             }
-            // ←→ 가 카테고리 탭이다(정본과 같은 손). 설정 화면이 `Tab` 을 쓰는 것과
-            // 갈리는 것도 정본 그대로다 — 팔레트는 `Tab` 을 이미 ↓ 로 쓰고 있다.
+            // ←→ 가 카테고리 탭이고, Tab 은 정본 PromptScreen 처럼 강조한 이름을 채운다.
             Key::Right => {
                 self.palette_tab = (self.palette_tab + 1) % tabs;
                 self.selected = 0;
@@ -3671,7 +3710,8 @@ impl Screens {
                 self.scroll = 0;
                 ScreenKey::Consumed
             }
-            Key::Down | Key::Tab => {
+            Key::Tab if !self.typed.contains(' ') => ScreenKey::CompletePalette(self.selected),
+            Key::Down => {
                 self.selected = self.selected.saturating_add(1);
                 self.follow_palette_cursor();
                 ScreenKey::Consumed

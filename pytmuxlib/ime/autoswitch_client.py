@@ -22,8 +22,24 @@
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
+from pathlib import Path
 
-from . import autoswitch as A
+from . import autoswitch as A, oskbd
+from .keep import FILENAME
+
+OS_SWITCH_SECONDS = 3.0
+
+
+@dataclass
+class ModeChange:
+    id: int
+    pane: int
+    until: float
+    writer: object | None
+    socket: object | None
+    target: str | None = None
+    agent: object | None = None
 
 #: 배지 피드백이 떠 있는 시간(초) — §9.3. `suggest` 는 다음 낱말 경계까지(시간 없음).
 FEEDBACK_SECONDS = {"fix": 1.5, "undo": 1.0}
@@ -34,7 +50,9 @@ IME_PASTE_MAX = 8
 def tracker(app) -> A.Tracker:
     t = getattr(app, "_ime_tracker", None)
     if t is None:
-        t = app._ime_tracker = A.Tracker(_resolved(app))
+        config_path = getattr(app, "_config_path", None)
+        keep_path = Path(config_path).with_name(FILENAME) if config_path else None
+        t = app._ime_tracker = A.Tracker(_resolved(app), keep_path=keep_path)
     return t
 
 
@@ -46,6 +64,7 @@ def set_mode(app, mode) -> None:
     tracker(app).configure(mode=_resolved(app))
     if mode == A.MODE_OFF:
         app._ime_feedback = None
+    invalidate_os_target(app)
 
 
 def _is_claude(app, pane) -> bool:
@@ -108,9 +127,14 @@ def key(app, event, data) -> bool:
     kind, val = A.classify_key(getattr(event, "key", ""), getattr(event, "character", None), data)
     can = _can_fix(app)
     if kind == "text":
-        acts = t.text(val, can_fix=can)
+        acts = t.text(val, can_fix=can,
+                      can_check_left=can and app.server_knows(A.CAP_CHECK_LEFT),
+                      can_check_prompt=(can and app.server_knows(A.CAP_CHECK_PROMPT)
+                                        and not _is_claude(app, _active(app))))
     elif kind == "bs":
         acts = t.backspace(val, can_fix=can)
+        if t.check_left:
+            _end_suggest(app)
     else:
         t.reset()
         _end_suggest(app)
@@ -149,6 +173,7 @@ def reset(app) -> None:
     if t is not None:
         t.reset()
     app._ime_seen = None
+    cancel_os_mode(app)
 
 
 def reply(app, msg) -> None:
@@ -156,7 +181,17 @@ def reply(app, msg) -> None:
     t = getattr(app, "_ime_tracker", None)
     if t is None:
         return
-    run(app, t.result(msg.get("id"), bool(msg.get("ok"))))
+    request_id = msg.get("id")
+    acts = t.result(request_id, bool(msg.get("ok")))
+    change = getattr(app, "_ime_mode_change", None)
+    if change is not None and request_id == change.id and change.target is None:
+        target = next((a["to_mode"] for a in acts if a.get("what") == "fix"), None)
+        if target in ("ko", "en") and msg.get("pane", change.pane) == change.pane \
+                and _mode_change_valid(app, change):
+            change.target = target
+        else:
+            cancel_os_mode(app)
+    run(app, acts)
 
 
 def run(app, acts) -> None:
@@ -172,19 +207,134 @@ def run(app, acts) -> None:
         elif do == "fix":
             kw = {"pane": pane, "expect": a["expect"], "replace": a["replace"],
                   "then": a["then"], "wait_ms": A.FIX_WAIT_MS, "id": a["id"]}
+            if a.get("check_left"):
+                kw["check_left"] = True
+            if a.get("check_prompt"):
+                kw["check_prompt"] = True
             if a["fallback"] is not None:
                 kw["fallback"] = a["fallback"]
             _end_suggest(app)
+            if getattr(app, "ime_autoswitch_mode", "off") == "on":
+                cancel_os_mode(app)
+                app._ime_mode_change = ModeChange(
+                    a["id"], pane, time.monotonic() + OS_SWITCH_SECONDS,
+                    getattr(app, "writer", None), getattr(app, "_ime_sock", None),
+                )
             app.send_cmd(A.ACTION_FIX, **kw)
         elif do == "note":
             show_feedback(app, a["what"], a["to_mode"])
 
 
+def set_os_mode(app, value):
+    app.ime_autoswitch_mode = "on" if value == "on" else "off"
+    if app.ime_autoswitch_mode == "off":
+        cancel_os_mode(app)
+        app._ime_mode_failure = None
+        if (getattr(app, "_ime_feedback", None) or (None, None))[1] == "os_failure":
+            app._ime_feedback = None
+
+
+def disconnect_agent(app):
+    sock = getattr(app, "_ime_sock", None)
+    if sock is not None:
+        sock.close()
+    app._ime_sock = None
+    app._ime_agent_wire = None
+
+
+def cancel_os_mode(app):
+    change = getattr(app, "_ime_mode_change", None)
+    if change is not None and change.agent is not None:
+        peer = getattr(app, "_ime_agent_wire", None)
+        if peer is change.agent and peer.outgoing:
+            # Closing discards a partial command before its terminating newline.
+            disconnect_agent(app)
+        elif peer is change.agent:
+            peer.waiting = None
+            peer.result = None
+    app._ime_mode_change = None
+
+
+def invalidate_os_target(app):
+    change = getattr(app, "_ime_mode_change", None)
+    if change is not None and not _same_input_target(app, change):
+        cancel_os_mode(app)
+
+
+def _mode_change_valid(app, change):
+    return _same_input_target(app, change) and time.monotonic() < change.until
+
+
+def _same_input_target(app, change):
+    return (getattr(app, "ime_autoswitch_mode", "off") == "on"
+            and _resolved(app) == A.MODE_ON and _active(app) == change.pane
+            and getattr(app, "writer", None) is change.writer
+            and not (getattr(app, "layout", None) or {}).get("popup"))
+
+
+def _finish_mode_change(app, change, result):
+    cancel_os_mode(app)
+    if result == "ok":
+        app._ime_mode_failure = None
+    elif getattr(app, "_ime_mode_failure", None) != change.target:
+        from pytmuxlib.i18n import t
+
+        app._ime_mode_failure = change.target
+        show_feedback(app, "os_failure", change.target)
+        notice = getattr(app, "display_message", None)
+        if notice:
+            notice(t("ime.autoswitch.os_unavailable"))
+
+
+def tick_os_mode(app, *, remote):
+    change = getattr(app, "_ime_mode_change", None)
+    if change is None:
+        return
+    now = time.monotonic()
+    if not _same_input_target(app, change):
+        cancel_os_mode(app)
+        return
+    if now >= change.until:
+        if change.agent is not None:
+            _finish_mode_change(app, change, "unavailable")
+        else:
+            cancel_os_mode(app)
+        return
+    if change.target is None:
+        return
+
+    if remote:
+        peer = getattr(app, "_ime_agent_wire", None)
+        if (change.socket is not getattr(app, "_ime_sock", None) or peer is None
+                or (change.agent is not None and peer is not change.agent)):
+            _finish_mode_change(app, change, "unavailable")
+        elif change.agent is not None:
+            if peer.result is not None:
+                _finish_mode_change(app, change, peer.result)
+        elif peer.negotiated:
+            peer.request(change.target)
+            change.agent = peer
+        elif peer.hello_until is not None and now >= peer.hello_until:
+            _finish_mode_change(app, change, "unavailable")
+        else:
+            peer.negotiate(now)
+        return
+
+    try:
+        composing = oskbd.composition_active()
+        if composing is True:
+            return
+        result = oskbd.select_mode(change.target) if composing is False else "unavailable"
+    except Exception:
+        result = "unavailable"
+    _finish_mode_change(app, change, result)
+
+
 def show_feedback(app, what, to_mode) -> None:
-    label = A.feedback_label(what, to_mode)
+    label = ("한!" if to_mode == "ko" else "EN!") if what == "os_failure" else A.feedback_label(what, to_mode)
     if label is None:
         return
-    secs = FEEDBACK_SECONDS.get(what)
+    secs = 1.5 if what == "os_failure" else FEEDBACK_SECONDS.get(what)
     until = (time.monotonic() + secs) if secs else None
     app._ime_feedback = (label, what, until)
     comp = getattr(app, "_composite", None)

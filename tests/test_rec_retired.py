@@ -11,12 +11,12 @@ REC 는 패널 PTY 출력을 날것 그대로 `captures/<머신>/…log(.gz)` �
 - 옛 `capture` 옵션은 **읽고 버린다**(다음 저장에서 사라진다).
 - 걷은 이름(`capture-output`·`capture-toggle`·`replay`·`record`)은 정본 클라 · 서버(`plugin_cmd` ·
   `plugin_open`) · CLI(`handle_control` · `pytmux.py record|replay`) 에서 **같은 안내**
-  (`ccmsg.retired_rec` — 토큰 묶음의 안내와 다른 제 문구)로 답한다. GUI 는 같은 표
-  (`base::cmdline::RETIRED_COMMANDS`)로 서버의 안내를 받는다(그 대조는 Rust `category_conformance`).
+  (`ccmsg.retired_rec`)로 답한다. GUI 는 같은 표
+  (`base::cmdline::RETIRED_REC_COMMANDS`)로 서버의 안내를 받는다(그 대조는 Rust `category_conformance`).
 - 혼합 판: 옛 클라의 `set_capture` 는 넘어지지 않고 안내로 답한다 · 옛 상류의 `capture*` 칸과 rec
   배지는 다운스트림이 버린다.
 
-뮤테이션(실측은 이 이슈의 보고에): 캡처 쓰기를 되살리면 ① 이 운다 · `cmdmap.RETIRED` 에서 이름을
+뮤테이션(실측은 이 이슈의 보고에): 캡처 쓰기를 되살리면 ① 이 운다 · `cmdmap.RETIRED_REC_COMMANDS` 에서 이름을
 빼면 안내 시험이 운다 · `server._RETIRED_PLUGIN_OPTS` 의 pop 을 지우면 옵션 시험이 운다.
 """
 import contextlib
@@ -252,20 +252,16 @@ async def test_old_restart_state_has_nothing_capture_shaped_to_restore():
 # ── ③ 걷은 이름은 어디서나 같은 안내로 답한다 ───────────────────────────────────────────────
 async def test_the_rec_notice_is_its_own_text_in_both_languages():
     assert cmdmap.RETIRED_REC_NOTICE == KEY
-    token_keys = {v for k, v in cmdmap.RETIRED.items() if k not in RETIRED}
-    assert KEY not in token_keys, "REC 안내가 토큰 묶음의 안내 키를 빌려 썼다"
     texts = dict(zip(("ko", "en"), _ko_en()))
     for lang, text in texts.items():
         assert text and text != KEY, (lang, text)
-    for other in token_keys:
-        assert set(_ko_en(other)).isdisjoint(texts.values()), other
     assert texts["ko"] != texts["en"]
     assert "REC" in texts["ko"] and "replay" in texts["ko"], texts["ko"]
     assert "REC" in texts["en"] and "replay" in texts["en"], texts["en"]
 
 
 async def test_the_retired_names_answer_with_the_notice_everywhere():
-    """뮤테이션: `cmdmap.RETIRED` 에서 한 이름을 빼면 `retired()` 가 None 이 돼 운다 — 그때 정본은
+    """뮤테이션: `cmdmap.RETIRED_REC_COMMANDS` 에서 한 이름을 빼면 `retired()` 가 None 이 돼 운다 — 그때 정본은
     «모르는 명령» 으로, 서버는 «화면 스펙 없음» 으로, CLI 는 unknown 으로 떨어진다."""
     from pytmuxlib import claude as CC
     advertised = {row[0] for row in tooltable.TOOL_COMMANDS}
@@ -403,7 +399,7 @@ async def test_the_canonical_status_bar_has_no_rec_badge():
 
 
 async def test_the_gui_retired_table_and_translation_carry_the_rec_names():
-    """GUI 쪽 — 같은 이름을 `RETIRED_COMMANDS` 로 받아 서버의 안내를 띄우고, 그 글의 영문 짝이 있다.
+    """GUI 쪽 — 같은 이름을 `RETIRED_REC_COMMANDS` 로 받아 서버의 안내를 띄우고, 그 글의 영문 짝이 있다.
     (표 전체의 정본 대조는 Rust `category_conformance` · 픽스처 `client_cmds.json` 의 `retired` 칸.)"""
     cmdline = os.path.join(_ROOT, "client", "crates", "base", "src", "cmdline.rs")
     en_server = os.path.join(_ROOT, "client", "crates", "base", "src", "i18n", "en_server.rs")
@@ -412,7 +408,7 @@ async def test_the_gui_retired_table_and_translation_carry_the_rec_names():
         skip("client/ 가 없는 트리(python-tui 미러)")
         return
     src = open(cmdline, encoding="utf-8").read()
-    block = src[src.index("pub const RETIRED_COMMANDS"):]
+    block = src[src.index("pub const RETIRED_REC_COMMANDS"):]
     block = block[:block.index("];")]
     for name in RETIRED:
         assert f'"{name}"' in block, name

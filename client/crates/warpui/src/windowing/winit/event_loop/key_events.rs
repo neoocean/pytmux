@@ -86,6 +86,10 @@ pub fn convert_keyboard_input_event(
         .to_owned();
 
     let key_without_modifiers = get_key_without_modifiers(&input);
+    let physical_key = match input.physical_key {
+        winit::keyboard::PhysicalKey::Code(code) => Some(code as u32),
+        _ => None,
+    };
 
     let shift = window_state.modifiers.shift_key();
 
@@ -147,6 +151,9 @@ pub fn convert_keyboard_input_event(
             left_alt: window_state.left_alt_pressed,
             right_alt: window_state.right_alt_pressed,
             key_without_modifiers,
+            physical_key,
+            repeat: input.repeat,
+            keypad: input.location == winit::keyboard::KeyLocation::Numpad,
         },
         is_composing: false,
     })

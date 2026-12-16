@@ -1140,24 +1140,7 @@ pub fn from_name(
 /// ⚠ `Mods.alt` 에는 Cmd/Meta 도 들어온다(`gui` 의 `key_from_keystroke`) — 정본은 호스트 단말이
 /// Cmd 를 안 주므로 그 조합을 못 받는다(DIVERGE(cmd-as-alt) ⓒ OS 창 통합 · 그 자리에 적혀 있다).
 pub fn encode(key: Key, mods: Mods) -> Option<Vec<u8>> {
-    // (Shift 를 키 쪽에 접은 변형인가, 수식 없는 짝)
-    let (shift, plain) = match key {
-        Key::ShiftUp => (true, Key::Up),
-        Key::ShiftDown => (true, Key::Down),
-        Key::ShiftLeft => (true, Key::Left),
-        Key::ShiftRight => (true, Key::Right),
-        Key::ShiftHome => (true, Key::Home),
-        Key::ShiftEnd => (true, Key::End),
-        Key::ShiftPageUp => (true, Key::PageUp),
-        Key::ShiftPageDown => (true, Key::PageDown),
-        Key::ShiftInsert => (true, Key::Insert),
-        Key::ShiftDelete => (true, Key::Delete),
-        Key::ShiftFunction(n) => (true, Key::Function(n)),
-        Key::ShiftEnter => (true, Key::Enter),
-        Key::BackTab => (true, Key::Tab),
-        Key::ShiftEscape => (true, Key::Escape),
-        other => (false, other),
-    };
+    let (shift, plain) = unshift_key(key);
     let n = 1 + u8::from(shift) + 2 * u8::from(mods.alt) + 4 * u8::from(mods.ctrl);
     let csi_final = |c: u8| -> Vec<u8> {
         if n == 1 { vec![0x1b, b'[', c] } else { format!("\x1b[1;{n}{}", c as char).into_bytes() }
@@ -1250,6 +1233,27 @@ pub fn encode(key: Key, mods: Mods) -> Option<Vec<u8>> {
     })
 }
 
+fn unshift_key(key: Key) -> (bool, Key) {
+    // (Shift 를 키 쪽에 접은 변형인가, 수식 없는 짝)
+    match key {
+        Key::ShiftUp => (true, Key::Up),
+        Key::ShiftDown => (true, Key::Down),
+        Key::ShiftLeft => (true, Key::Left),
+        Key::ShiftRight => (true, Key::Right),
+        Key::ShiftHome => (true, Key::Home),
+        Key::ShiftEnd => (true, Key::End),
+        Key::ShiftPageUp => (true, Key::PageUp),
+        Key::ShiftPageDown => (true, Key::PageDown),
+        Key::ShiftInsert => (true, Key::Insert),
+        Key::ShiftDelete => (true, Key::Delete),
+        Key::ShiftFunction(n) => (true, Key::Function(n)),
+        Key::ShiftEnter => (true, Key::Enter),
+        Key::BackTab => (true, Key::Tab),
+        Key::ShiftEscape => (true, Key::Escape),
+        other => (false, other),
+    }
+}
+
 /// kitty 키보드 규약 «구별» 플래그(pytmux-785) — layout 패널 칸 `kbd` 의 비트 1.
 pub const KBD_DISAMBIGUATE: u8 = 0b1;
 /// kitty 키보드 규약 «대체 키» 플래그(pytmux-893) — 비트 4. 이미 `CSI u` 로 가는 키에 **Shift 짝**
@@ -1275,6 +1279,10 @@ pub const MOK_LEVEL_2: u8 = 2;
 /// ⚠ 이 크레이트의 [`Mods`] 에는 Shift 가 없다 — `Shift+Backspace`·`Ctrl+Shift+Space` 는 Shift 를
 /// 잃는다(정본은 그 칸에 Shift 비트를 싣는다 · 격자 대조의 `KITTY_SHIFT_LOST`).
 pub fn encode_kbd(key: Key, mods: Mods, kbd: u8) -> Option<Vec<u8>> {
+    encode_input_event(key, mods, kbd, 0, KeyEvent::default())
+}
+
+fn encode_kbd_legacy(key: Key, mods: Mods, kbd: u8) -> Option<Vec<u8>> {
     if kbd & KBD_DISAMBIGUATE == 0 {
         return encode(key, mods);
     }
@@ -1311,13 +1319,203 @@ pub fn encode_kbd(key: Key, mods: Mods, kbd: u8) -> Option<Vec<u8>> {
 /// (pytmux-893 · 정본 `clientutil.key_to_bytes(ev, kbd, mok)`). kitty 플래그가 0 이 아니면 kitty 가
 /// 이기고(Ghostty 와 같다) `mok` 는 안 본다. 둘 다 0 이면 [`encode`] 와 **바이트 동일**.
 pub fn encode_input(key: Key, mods: Mods, kbd: u8, mok: u8) -> Option<Vec<u8>> {
-    if kbd == 0 && mok == MOK_LEVEL_2 {
-        if let Some(b) = encode_mok2(key, mods) {
-            return Some(b);
+    encode_input_event(key, mods, kbd, mok, KeyEvent::default())
+}
+
+pub const KBD_EVENT_TYPES: u8 = 2;
+pub const KBD_ALL_KEYS: u8 = 8;
+pub const KBD_TEXT: u8 = 16;
+pub const KBD_EXTENSIONS: u8 = KBD_EVENT_TYPES | KBD_ALL_KEYS | KBD_TEXT;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyEventKind {
+    #[default]
+    Press,
+    Repeat,
+    Release,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct KeyEvent<'a> {
+    pub kind: KeyEventKind,
+    pub modifiers: Option<u8>,
+    pub unshifted: Option<char>,
+    pub text: Option<&'a str>,
+    pub keypad: bool,
+}
+
+fn kitty_sequence(code: u32, final_byte: char, alternate: Option<char>, mods: u8,
+                  kind: KeyEventKind, text: Option<&str>) -> Vec<u8> {
+    let mut sequence = String::from("\x1b[");
+    if code != 1 || mods != 0 || kind != KeyEventKind::Press {
+        sequence.push_str(&code.to_string());
+    }
+    if let Some(ch) = alternate {
+        sequence.push_str(&format!(":{}", u32::from(ch)));
+    }
+    if mods != 0 || kind != KeyEventKind::Press {
+        sequence.push_str(&format!(";{}", u16::from(mods) + 1));
+    }
+    match kind {
+        KeyEventKind::Press => {}
+        KeyEventKind::Repeat => sequence.push_str(":2"),
+        KeyEventKind::Release => sequence.push_str(":3"),
+    }
+    if let Some(text) = text.filter(|text| !text.is_empty() && !text.chars().any(char::is_control)) {
+        if mods == 0 && kind == KeyEventKind::Press {
+            sequence.push(';');
+        }
+        sequence.push(';');
+        for (i, ch) in text.chars().enumerate() {
+            if i != 0 {
+                sequence.push(':');
+            }
+            sequence.push_str(&u32::from(ch).to_string());
         }
     }
-    encode_kbd(key, mods, kbd)
+    sequence.push(final_byte);
+    sequence.into_bytes()
 }
+
+/// An IME commit carries text without a key identity.
+pub fn encode_committed_text(text: &str, kbd: u8) -> Vec<u8> {
+    if kbd & (KBD_ALL_KEYS | KBD_TEXT) == (KBD_ALL_KEYS | KBD_TEXT)
+        && !text.is_empty() && !text.chars().any(char::is_control)
+    {
+        return kitty_sequence(0, 'u', None, 0, KeyEventKind::Press, Some(text));
+    }
+    text.as_bytes().to_vec()
+}
+
+pub fn encode_kitty_modifier(code: u32, mods: u8, kind: KeyEventKind, kbd: u8) -> Option<Vec<u8>> {
+    if kbd & KBD_ALL_KEYS == 0 || kind == KeyEventKind::Release && kbd & KBD_EVENT_TYPES == 0 {
+        return None;
+    }
+    let kind = if kbd & KBD_EVENT_TYPES == 0 { KeyEventKind::Press } else { kind };
+    Some(kitty_sequence(code, 'u', None, mods, kind, None))
+}
+
+fn kitty_keypad_code(key: Key) -> Option<u32> {
+    Some(match key {
+        Key::Char(ch @ '0'..='9') => 57399 + u32::from(ch) - u32::from('0'),
+        Key::Char('.') => 57409,
+        Key::Char('/') => 57410,
+        Key::Char('*') => 57411,
+        Key::Char('-') => 57412,
+        Key::Char('+') => 57413,
+        Key::Enter => 57414,
+        Key::Char('=') => 57415,
+        Key::Char(',') => 57416,
+        Key::Left => 57417,
+        Key::Right => 57418,
+        Key::Up => 57419,
+        Key::Down => 57420,
+        Key::PageUp => 57421,
+        Key::PageDown => 57422,
+        Key::Home => 57423,
+        Key::End => 57424,
+        Key::Insert => 57425,
+        Key::Delete => 57426,
+        _ => return None,
+    })
+}
+
+fn encode_kitty_event(key: Key, mods: Mods, kbd: u8, event: KeyEvent<'_>) -> Option<Vec<u8>> {
+    let all = kbd & KBD_ALL_KEYS != 0;
+    let events = kbd & KBD_EVENT_TYPES != 0;
+    let (shift, plain) = unshift_key(key);
+    let inferred_shift = shift || matches!(plain, Key::Char(c) if c.is_ascii_uppercase());
+    let mut bits = event.modifiers.unwrap_or(u8::from(inferred_shift) | (u8::from(mods.alt) << 1)
+        | (u8::from(mods.ctrl) << 2));
+    if key == Key::ShiftEscape {
+        bits &= !1;
+    }
+    let kind = if events { event.kind } else { KeyEventKind::Press };
+    let legacy_exception = matches!(plain, Key::Enter | Key::Tab | Key::Backspace) && !all;
+    if event.kind == KeyEventKind::Release && (!events || legacy_exception) {
+        return None;
+    }
+
+    let report_text = all && bits & 0b111110 == 0 && kbd & KBD_TEXT != 0 && kind != KeyEventKind::Release;
+    if all && event.keypad && let Some(code) = kitty_keypad_code(plain) {
+        let mut buffer = [0; 4];
+        let text = if report_text {
+            match (event.text, plain) {
+                (Some(text), _) => Some(text),
+                (None, Key::Char(ch)) => Some(&*ch.encode_utf8(&mut buffer)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        return Some(kitty_sequence(code, 'u', None, bits, kind, text));
+    }
+
+    let non_text = if kind == KeyEventKind::Release { mods.ctrl || mods.alt } else { bits & 0b111110 != 0 };
+    let (code, final_byte) = match plain {
+        Key::Up => (1, 'A'),
+        Key::Down => (1, 'B'),
+        Key::Right => (1, 'C'),
+        Key::Left => (1, 'D'),
+        Key::Home => (1, 'H'),
+        Key::End => (1, 'F'),
+        Key::Insert => (2, '~'),
+        Key::Delete => (3, '~'),
+        Key::PageUp => (5, '~'),
+        Key::PageDown => (6, '~'),
+        Key::Function(1) => (1, 'P'),
+        Key::Function(2) => (1, 'Q'),
+        Key::Function(3) => (13, '~'),
+        Key::Function(4) => (1, 'S'),
+        Key::Function(n @ 5..=12) => ([15, 17, 18, 19, 20, 21, 23, 24][usize::from(n - 5)], '~'),
+        Key::Function(n @ 13..=35) => (57376 + u32::from(n - 13), 'u'),
+        Key::Escape => (27, 'u'),
+        Key::Enter if all || kbd & KBD_DISAMBIGUATE != 0 && bits & 7 != 0 => (13, 'u'),
+        Key::Tab if all || kbd & KBD_DISAMBIGUATE != 0 && bits & 7 != 0 => (9, 'u'),
+        Key::Backspace if all || kbd & KBD_DISAMBIGUATE != 0 && bits & 7 != 0 => (127, 'u'),
+        Key::Char(ch) if !ch.is_control() && (all || non_text) =>
+            (u32::from(event.unshifted.unwrap_or(ch).to_ascii_lowercase()), 'u'),
+        _ if kind == KeyEventKind::Release => return None,
+        _ => return encode_kbd_legacy(key, mods, kbd),
+    };
+    if let Key::Char(ch) = plain {
+        let base = event.unshifted.unwrap_or(ch).to_ascii_lowercase();
+        let shifted = if ch != base { ch } else { ch.to_ascii_uppercase() };
+        let alternate = (bits & 1 != 0 && kbd & KBD_ALTERNATE != 0 && shifted != base)
+            .then_some(shifted);
+        let mut buffer = [0; 4];
+        let text = if report_text {
+            Some(match event.text {
+                Some(text) => text,
+                None => ch.encode_utf8(&mut buffer),
+            })
+        } else {
+            None
+        };
+        return Some(kitty_sequence(code, final_byte, alternate, bits, kind, text));
+    }
+    Some(kitty_sequence(code, final_byte, None, bits, kind, None))
+}
+
+pub fn encode_input_event(key: Key, mods: Mods, kbd: u8, mok: u8, event: KeyEvent<'_>) -> Option<Vec<u8>> {
+    let mut kbd = kbd & (KBD_DISAMBIGUATE | KBD_ALTERNATE | KBD_EXTENSIONS);
+    if kbd & KBD_ALL_KEYS == 0 {
+        kbd &= !KBD_TEXT;
+    }
+    if kbd & (KBD_EVENT_TYPES | KBD_ALL_KEYS) != 0 {
+        return encode_kitty_event(key, mods, kbd, event);
+    }
+    if event.kind == KeyEventKind::Release {
+        return None;
+    }
+    if kbd == 0 && matches!(mok, 1 | 2) {
+        if let Some(bytes) = encode_mok(key, mods, mok, mok == 1 && event.modifiers.is_some_and(|m| m & 1 != 0)) {
+            return Some(bytes);
+        }
+    }
+    encode_kbd_legacy(key, mods, kbd)
+}
+
 
 /// xterm modifyOtherKeys 2 인 패널에 보낼 `CSI 27 ; N ; 코드 ~`(xterm 기본 `formatOtherKeys:0`).
 /// 레거시 그대로 가야 하는 키면 `None`. 표 = 정본 `clientutil._mok2_key_bytes` 머리말(xterm `input.c`
@@ -1331,10 +1529,45 @@ pub fn encode_input(key: Key, mods: Mods, kbd: u8, mok: u8) -> Option<Vec<u8>> {
 ///
 /// ⚠ [`Mods`] 에 Shift 가 없어 `Shift+Space`·`Shift+Backspace` 와 대소문자 없는 글자의 Shift 는
 /// 잃는다(격자 대조의 `MOK_SHIFT_LOST` — `KITTY_SHIFT_LOST` 와 같은 부류).
-pub fn encode_mok2(key: Key, mods: Mods) -> Option<Vec<u8>> {
+fn encode_mok(key: Key, mods: Mods, level: u8, shift: bool) -> Option<Vec<u8>> {
     let n = |shift: bool| 1 + u32::from(shift) + 2 * u32::from(mods.alt) + 4 * u32::from(mods.ctrl);
     let csi27 = |n: u32, code: u32| format!("\x1b[27;{n};{code}~").into_bytes();
     let modded = mods.ctrl || mods.alt;
+    if level == 1 {
+        let (special_shift, plain) = unshift_key(key);
+        let shift = shift || special_shift || matches!(plain, Key::Char(c) if c.is_ascii_uppercase());
+        return Some(match plain {
+            Key::Backspace => return None,
+            Key::Tab | Key::Enter if modded || shift && plain == Key::Enter =>
+                csi27(n(shift), if plain == Key::Tab { 9 } else { 13 }),
+            Key::Escape if mods.alt => csi27(n(shift), 27),
+            Key::Char(ch) if modded && !ch.is_control() => {
+                let ch = if shift { ch.to_ascii_uppercase() } else { ch };
+                if mods.ctrl && !mods.alt {
+                    if ch.is_ascii_alphabetic() {
+                        return Some(vec![ch.to_ascii_uppercase() as u8 - b'A' + 1]);
+                    }
+                    let alias = match ch {
+                        ' ' | '@' => Some(0),
+                        '^' | '~' => Some(30),
+                        '\x60' | '2' if !shift => Some(0),
+                        '[' | '3' if !shift => Some(27),
+                        '\\' | '4' if !shift => Some(28),
+                        ']' | '5' if !shift => Some(29),
+                        '6' if !shift => Some(30),
+                        '/' | '_' | '7' if !shift => Some(31),
+                        '?' | '8' if !shift => Some(127),
+                        _ => None,
+                    };
+                    if let Some(code) = alias {
+                        return Some(vec![code]);
+                    }
+                }
+                csi27(n(shift), u32::from(ch))
+            }
+            _ => return None,
+        });
+    }
     Some(match key {
         Key::Escape | Key::ShiftEscape if modded => csi27(n(false), 27),
         Key::Enter if modded => csi27(n(false), 13),

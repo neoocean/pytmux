@@ -202,6 +202,7 @@ struct TrackerCase {
     undo: bool,
     user_keep: Vec<String>,
     steps: Vec<serde_json::Value>,
+    why_counts: serde_json::Value,
 }
 
 fn tracker_fixture() -> TrackerFixture {
@@ -212,10 +213,19 @@ fn tracker_fixture() -> TrackerFixture {
 fn action_json(a: &Action) -> serde_json::Value {
     match a {
         Action::Send(text) => serde_json::json!({"do": "send", "text": text}),
-        Action::Fix(f) => serde_json::json!({
-            "do": "fix", "id": f.id, "expect": f.expect, "replace": f.replace, "then": f.then,
-            "fallback": f.fallback, "undo": f.undo, "to_mode": f.to_mode,
-        }),
+        Action::Fix(f) => {
+            let mut value = serde_json::json!({
+                "do": "fix", "id": f.id, "expect": f.expect, "replace": f.replace, "then": f.then,
+                "fallback": f.fallback, "undo": f.undo, "to_mode": f.to_mode,
+            });
+            if f.check_left {
+                value["check_left"] = true.into();
+            }
+            if f.check_prompt {
+                value["check_prompt"] = true.into();
+            }
+            value
+        }
         Action::Note { what, to_mode } => serde_json::json!({"do": "note", "what": what, "to_mode": to_mode}),
     }
 }
@@ -228,13 +238,15 @@ fn tracker_event_sequences_match_the_python_canonical() {
     let mut fixes = 0;
     for case in &fx.tracker {
         let keep: Vec<&str> = case.user_keep.iter().map(String::as_str).collect();
-        let mut t = Tracker::new(Mode::parse(&case.mode), case.undo, &keep);
+        let mut t = Tracker::with_keep_path(Mode::parse(&case.mode), case.undo, &keep, None);
         for (i, step) in case.steps.iter().enumerate() {
             let got: Vec<Action> = match step["ev"].as_str().unwrap() {
-                "text" => t.text(
+                "text" => t.text_with_prompt(
                     step["s"].as_str().unwrap(),
                     step["preedit"].as_bool().unwrap(),
                     step["can_fix"].as_bool().unwrap(),
+                    step["can_check_left"].as_bool().unwrap_or(false),
+                    step["can_check_prompt"].as_bool().unwrap_or(false),
                 ),
                 "bs" => t.backspace(step["bs"].as_str().unwrap(), step["can_fix"].as_bool().unwrap()),
                 "other" => t.other(),
@@ -251,6 +263,7 @@ fn tracker_event_sequences_match_the_python_canonical() {
                 bad.push(format!("{} #{i} {}: 정본 {} · Rust {}", case.id, step["ev"], step["out"], got));
             }
         }
+        assert_eq!(serde_json::json!(t.why_counts()), case.why_counts, "{} why", case.id);
     }
     assert!(fixes >= 10, "답지에 교정 줄이 너무 적다({fixes}) — 공허한 대조다");
     assert!(bad.is_empty(), "상태 기계가 정본과 갈렸다 {}건:\n{}", bad.len(), bad.join("\n"));
@@ -288,4 +301,67 @@ fn tracker_constants_and_feedback_words_match() {
     for (w, m, l) in &fx.feedback_labels {
         assert_eq!(feedback_label(w, m.as_deref()), Some(l.as_str()));
     }
+}
+
+#[test]
+fn default_tracker_learns_beside_the_gate_config() {
+    use std::{env, fs, path::PathBuf, process::Command};
+
+    const CHILD_PATH: &str = "PYTMUX_IME_TEST_EXPECTED_KEEP";
+    if let Some(expected) = env::var_os(CHILD_PATH).map(PathBuf::from) {
+        let mut tracker = Tracker::new(Mode::On, true, &[]);
+        for count in 1..=2 {
+            let fix = tracker.text("dkssud ", false, true, false);
+            let Some(Action::Fix(fix)) = fix.last() else { panic!("expected a correction") };
+            tracker.result(Some(fix.id), true);
+            let undo = tracker.backspace("\x7f", true);
+            let [Action::Fix(undo)] = undo.as_slice() else { panic!("expected an undo") };
+            tracker.result(Some(undo.id), true);
+            if count == 1 {
+                assert!(!expected.exists());
+            }
+        }
+        assert_eq!(fs::read_to_string(expected).unwrap().lines().collect::<Vec<_>>(), ["dkssud"]);
+        return;
+    }
+
+    let scratch = base::atomicfile::temp_path(&env::temp_dir().join(format!("pytmux-ime-conformance-{}", std::process::id())));
+    let gate = scratch.join("gate");
+    let home = scratch.join("home");
+    let profile = scratch.join("profile");
+    fs::create_dir_all(&gate).unwrap();
+    fs::create_dir(&home).unwrap();
+    fs::create_dir(&profile).unwrap();
+    let config = gate.join("empty.config");
+    fs::File::create_new(&config).unwrap();
+    fs::File::create_new(home.join("config")).unwrap();
+    let executable = env::current_exe().unwrap();
+    let child = || {
+        let mut cmd = Command::new(&executable);
+        cmd.args(["--exact", "default_tracker_learns_beside_the_gate_config"])
+            .env("HOME", &home)
+            .env("USERPROFILE", &profile)
+            .env_remove("XDG_CONFIG_HOME");
+        cmd
+    };
+    let output = child()
+        .env("PYTMUX_CONFIG", &config)
+        .env("PYTMUX_HOME", &home)
+        .env(CHILD_PATH, gate.join("ime-keep.txt"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    assert!(!home.join("ime-keep.txt").exists());
+
+    if cfg!(windows) {
+        let output = child()
+            .env_remove("PYTMUX_CONFIG")
+            .env_remove("PYTMUX_HOME")
+            .env(CHILD_PATH, profile.join(".config").join("pytmux").join("ime-keep.txt"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        assert!(!home.join(".config").exists());
+    }
+    fs::remove_dir_all(scratch).unwrap();
 }

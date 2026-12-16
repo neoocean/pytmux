@@ -21,6 +21,12 @@ pub type RequestPermissionsCallback =
 #[derive(Derivative)]
 #[derivative(Debug)]
 pub enum CustomEvent {
+    #[cfg(windows)]
+    WatchdogPulse,
+    RenderRetry {
+        window_id: winit::window::WindowId,
+        deadline: instant::Instant,
+    },
     /// Open a window with the given window ID and options.
     OpenWindow {
         window_id: crate::WindowId,
@@ -217,6 +223,8 @@ impl App {
         // not by returning from the event loop, we don't ever need to drop the
         // event loop, even during a panic unwind.
         let mut inner_event_loop = std::mem::ManuallyDrop::new(inner_event_loop);
+        #[cfg(windows)]
+        let watchdog = crate::windows_diagnostics::Watchdog::start(event_loop.create_proxy());
 
         // Temporarily allow use of the deprecated run() method until winit
         // 0.30 is here for good, at which point we'll migrate to the new
@@ -224,6 +232,13 @@ impl App {
         #[allow(deprecated)]
         event_loop
             .run(move |evt, window_target| {
+                #[cfg(windows)]
+                if let Some(watchdog) = &watchdog {
+                    watchdog.beat();
+                    if matches!(&evt, winit::event::Event::UserEvent(CustomEvent::WatchdogPulse)) {
+                        watchdog.acknowledge_pulse();
+                    }
+                }
                 inner_event_loop.handle_event(evt, window_target);
             })
             .expect("Unable to run winit event loop");

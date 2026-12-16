@@ -98,6 +98,11 @@ const SPAWN_ALLOW: &[(&str, &str, &str)] = &[
         "argv[0] 은 boot::which 가 PATH 에서 찾아 준 **절대경로**이거나 $PYTMUX_BIN 이다",
     ),
     (
+        "proto/src/boot.rs",
+        "Command::new(exe)",
+        "Both cold-restart spawns use the absolute current_exe() path for this GUI binary",
+    ),
+    (
         "base/src/restart.rs",
         "Command::new(exe)",
         "current_exe() — 절대경로다(ⓓ3 재시작)",
