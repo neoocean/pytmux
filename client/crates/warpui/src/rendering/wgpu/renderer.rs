@@ -7,6 +7,7 @@ mod util;
 use frame::Frame;
 use pathfinder_geometry::vector::Vector2F;
 use util::with_error_scope;
+use warpui_core::frame_timing::{GpuFrame, Instant};
 use warpui_core::platform::CapturedFrame;
 use wgpu::wgc::device::DeviceError;
 use wgpu::wgc::present::SurfaceError;
@@ -72,12 +73,29 @@ impl Renderer {
         pre_present_callback: Option<Box<dyn FnOnce() + 'a>>,
         capture_callback: Option<Box<dyn FnOnce(CapturedFrame) + Send + 'static>>,
     ) -> Result<(), Error> {
+        self.render_timed(
+            scene, resources, rasterize_glyph_fn, glyph_raster_bounds_fn, window_size,
+            pre_present_callback, capture_callback,
+        ).map(|_| ())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_timed<'a>(
+        &mut self,
+        scene: &Scene,
+        resources: &Resources,
+        rasterize_glyph_fn: &RasterizeGlyphFn,
+        glyph_raster_bounds_fn: &GlyphRasterBoundsFn,
+        window_size: Vector2F,
+        pre_present_callback: Option<Box<dyn FnOnce() + 'a>>,
+        capture_callback: Option<Box<dyn FnOnce(CapturedFrame) + Send + 'static>>,
+    ) -> Result<Option<GpuFrame>, Error> {
         let Resources { device, queue, .. } = resources;
 
         // Don't initiate the render if we are trying to render into a
         // zero-sized window.
         if window_size.x() <= 0. || window_size.y() <= 0. {
-            return Ok(());
+            return Ok(None);
         }
 
         resources.check_device()?;
@@ -88,6 +106,7 @@ impl Renderer {
             glyph_raster_bounds_fn,
         };
 
+        let prepare_start = Instant::now();
         let frame = match with_error_scope(device, || {
             Frame::new(
                 scene,
@@ -101,13 +120,17 @@ impl Renderer {
             (frame, _) => frame,
         };
 
+        let acquire_start = Instant::now();
         let surface_texture = resources.get_surface_texture()?;
+        let encode_start = Instant::now();
 
         let mut encoder = device.create_command_encoder(&ENCODER_DESCRIPTOR);
         let (_, error) = with_error_scope(device, || {
             frame.draw(resources, &mut encoder, &surface_texture);
             queue.submit(Some(encoder.finish()));
         });
+
+        let submit = (acquire_start - prepare_start) + encode_start.elapsed();
 
         if let Some(callback) = capture_callback
             && let Err(err) =
@@ -127,9 +150,17 @@ impl Renderer {
                 // wgpu will print out an error that we attempted to present a
                 // texture without submitting any work to the GPU.
                 match with_error_scope(device, || {
+                    let start = Instant::now();
                     queue.present(surface_texture);
+                    let end = Instant::now();
+                    GpuFrame {
+                        acquire: encode_start - acquire_start,
+                        submit,
+                        present: end - start,
+                        end,
+                    }
                 }) {
-                    (_, None) => Ok(()),
+                    (frame, None) => Ok(Some(frame)),
                     (_, Some(error)) => Err(error),
                 }
             }

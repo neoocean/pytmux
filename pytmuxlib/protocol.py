@@ -4,10 +4,14 @@
 함수는 ipc.default_endpoint 로 대체되어 제거됨 — docs/internal/WINDOWS_PORT.md §6-4)."""
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import struct
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import asyncio
+
 # fcntl/termios 는 POSIX 전용이라 모듈 최상단에서 import 하면 Windows 에서 이 모듈
 # (그리고 이를 끌어오는 model/server 전체)이 깨진다. 실제로 쓰는 곳은 set_winsize
 # 하나뿐이므로 함수 안에서 지연 import 한다 → Windows 에서도 protocol 이 import 된다.
@@ -282,6 +286,8 @@ async def read_msg(reader: asyncio.StreamReader, max_frame: int = MAX_FRAME):
     None(호출부가 연결 종료로 처리). 길이는 max_frame 으로 상한(기본 MAX_FRAME; 인증 전
     핸드셰이크는 HANDSHAKE_MAX_FRAME 을 넘겨 더 작게), 페이로드가 깨졌거나 비-JSON 이어도
     예외 대신 None 을 돌려 리더 루프가 죽지 않게 한다."""
+    import asyncio
+
     try:
         header = await reader.readexactly(4)
     except (asyncio.IncompleteReadError, ConnectionError):

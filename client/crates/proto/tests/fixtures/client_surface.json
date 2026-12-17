@@ -8,6 +8,7 @@
     "capture-pane": "복사/버퍼",
     "choose-buffer": "복사/버퍼",
     "choose-tree": "탭",
+    "claude-restore": "설정/기타",
     "clear-history": "복사/버퍼",
     "close-tab": "탭",
     "coalesce-repaints": "설정/기타",
@@ -108,6 +109,7 @@
     "capture-pane": "패널 내용을 버퍼로 캡처 (-S 전체)",
     "choose-buffer": "페이스트 버퍼 선택기",
     "choose-tree": "탭/패널 트리(전환·종료, 실행 앱·로컬/원격 표시. d/x=종료)",
+    "claude-restore": "시스템 재시작 뒤 pytmux 를 다시 띄우면 돌고 있던 Claude 세션을 자동 리줌 on/off(claude-restore on|off|toggle)",
     "clear-history": "스크롤백 비우기",
     "close-tab": "탭 닫기 — 탭 안 앱·셸까지 끝낸다 (로컬 탭)",
     "coalesce-repaints": "대량 출력 시 alt-screen 풀스크린 리페인트 합치기 on/off — ssh 반응성(coalesce-repaints on|off|toggle)",
@@ -208,6 +210,7 @@
     "capture-pane": "Capture pane content to buffer (-S all)",
     "choose-buffer": "Paste buffer picker",
     "choose-tree": "Tab/pane tree (switch·kill, shows app·local/remote. d/x=kill)",
+    "claude-restore": "Auto-resume the Claude sessions that were running when the system restarted on/off (claude-restore on|off|toggle)",
     "clear-history": "Clear scrollback",
     "close-tab": "Close tab — also ends the apps and shells in it (local tabs)",
     "coalesce-repaints": "Coalesce alt-screen full repaints on heavy output on/off — ssh responsiveness (coalesce-repaints on|off|toggle)",
@@ -407,6 +410,7 @@
     "claude-edit-keys": "config",
     "claude-edit-select": "config",
     "claude-edit-undo-key": "config",
+    "claude-restore": "server",
     "coalesce-repaints": "server",
     "copy-unwrap": "config",
     "default-path": "config",
@@ -512,6 +516,7 @@
     "choose-tab",
     "choose-tree",
     "choose-window",
+    "claude-restore",
     "clear-history",
     "clearhist",
     "close-tab",
@@ -766,6 +771,14 @@
     },
     {
       "names": [
+        "claude-restore",
+        "namesync-auto",
+        "prompt-history-bar"
+      ],
+      "dispatches_on_name": true
+    },
+    {
+      "names": [
         "clear-history",
         "clearhist"
       ],
@@ -988,13 +1001,6 @@
         "move-tab-last",
         "move-tab-left",
         "move-tab-right"
-      ],
-      "dispatches_on_name": true
-    },
-    {
-      "names": [
-        "namesync-auto",
-        "prompt-history-bar"
       ],
       "dispatches_on_name": true
     },

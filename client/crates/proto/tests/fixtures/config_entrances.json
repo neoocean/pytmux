@@ -398,6 +398,15 @@
     },
     {
       "backend": "server",
+      "cmd": "claude-restore",
+      "command_line_error": null,
+      "command_line_writes": false,
+      "key": "claude-restore",
+      "settings_panel_writes": [],
+      "value": "off"
+    },
+    {
+      "backend": "server",
       "cmd": "win-mouse-motion",
       "command_line_error": null,
       "command_line_writes": false,

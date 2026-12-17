@@ -77,35 +77,24 @@ async def test_is_alive_false_for_bogus_pid():
     assert proc.is_alive(0) is False
 
 
-async def test_win_is_alive_csv_exact_match():
-    """Windows is_alive 가 PID 컬럼을 정확 대조 — 메모리 컬럼 부분일치 오탐 방지.
+async def test_win_alive_handles_and_access_denied_pid():
+    import ctypes
+    from unittest.mock import patch
 
-    실 Windows 가 아니어도 _win_is_alive 의 파싱을 직접 검증한다(subprocess.run 을
-    가짜 CSV 로 대체). 과거 `str(pid) in out` 은 pid 892 가 메모리 "68,892 K" 에
-    부분일치해 False positive 를 냈다 — 그 회귀를 고정한다.
-    """
-    import subprocess as _sp
-
-    class _R:
-        def __init__(self, stdout):
-            self.stdout = stdout
-
-    # 1) pid 892 가 *다른* 프로세스의 메모리 컬럼에만 등장 → 살아있지 않음.
-    def fake_run_mem(cmd, **kw):
-        return _R('"chrome.exe","4096","Console","1","68,892 K"\r\n')
-    orig = _sp.run
-    _sp.run = fake_run_mem
-    try:
-        assert proc._win_is_alive(892) is False, "메모리 컬럼 부분일치 오탐"
-        # 2) PID 컬럼이 정확히 892 인 행 → 살아 있음.
-        _sp.run = lambda cmd, **kw: _R('"cmd.exe","892","Console","1","5,000 K"\r\n')
-        assert proc._win_is_alive(892) is True
-        # 3) 대상 없음(INFO 줄) → 살아있지 않음.
-        _sp.run = lambda cmd, **kw: _R(
-            "INFO: No tasks are running which match the specified criteria.\r\n")
-        assert proc._win_is_alive(892) is False
-    finally:
-        _sp.run = orig
+    if not proc.IS_WINDOWS:
+        return
+    with patch.object(proc.subprocess, "run", side_effect=AssertionError("tasklist")):
+        assert proc.is_alive(os.getpid())
+        assert not proc.is_alive(2_000_000_000)
+        assert not proc.is_alive(os.getpid() + (1 << 32))
+        ident = proc.win_process_identity(os.getpid())
+        assert ident and os.path.isfile(ident[0])
+        with (patch.object(proc, "_win_query_handle",
+                           side_effect=ctypes.WinError(5)),
+              patch.object(proc, "_win_proc_table", return_value=({892: "test.exe"}, {}))):
+            assert proc.is_alive(892)
+            assert not proc.is_alive(89)
+            assert proc.spawned_alive(892) is None
 
 
 async def test_win_terminate_escalates():

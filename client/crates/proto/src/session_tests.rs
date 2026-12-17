@@ -1175,6 +1175,64 @@ fn status_with(extra: serde_json::Value) -> ServerMessage {
 }
 
 #[test]
+fn status_repaints_when_only_plugin_badges_change() {
+    let mut state = SessionState::new();
+    let status = |text| status_with(serde_json::json!({
+        "plugin_badges": [{"name": "claude-code", "text": text}]
+    }));
+    assert!(state.apply(status("12%")));
+    assert!(state.apply(status("13%")));
+    assert_eq!(state.plugin_badges()[0].text, "13%");
+    assert!(state.apply(status_with(serde_json::json!({}))));
+    assert!(state.plugin_badges().is_empty());
+}
+
+#[test]
+fn status_does_not_repaint_for_identical_plugin_badges() {
+    let mut state = SessionState::new();
+    let status = status_with(serde_json::json!({
+        "plugin_badges": [{"name": "claude-code", "text": "12%"}]
+    }));
+    state.apply(status.clone());
+    assert!(!state.apply(status));
+    assert!(!state.apply(status_with(serde_json::json!({
+        "plugin_badges": [{"name": "claude-code", "text": "12%"}, {"name": "rec", "text": "REC"}]
+    }))));
+}
+
+#[test]
+fn status_repaints_when_only_content_tab_markers_change() {
+    let mut state = SessionState::new();
+    let status = |kind, content| status_with(serde_json::json!({
+        "windows": [{"index": 0, "name": "docs", "kind": kind, "content": content}]
+    }));
+    state.apply(status("pane", ""));
+    assert!(state.apply(status("content", "first")));
+    assert!(!state.apply(status("content", "second")));
+    assert_eq!(state.content_tab_kind(0), Some("second"));
+    assert!(state.apply(status("pane", "")));
+}
+
+#[test]
+fn status_repaints_when_only_a_plugin_setting_text_changes() {
+    let mut state = SessionState::new();
+    let command = "claude-auto-redraw";
+    let status = |text| status_with(serde_json::json!({"claude_auto_redraw": text}));
+    state.apply(status_with(serde_json::json!({
+        "plugin_surface": {"command_options": [{
+            "name": command, "state": "claude_auto_redraw",
+            "choices": [["idle", "Idle"], ["corruption", "Corruption"]]
+        }]},
+        "claude_auto_redraw": "idle"
+    })));
+    assert!(state.apply(status("corruption")));
+    assert_eq!(state.plugin_option_text(command), Some("corruption"));
+    assert_eq!(state.plugin_option_value(command), Some("on"));
+    assert!(!state.apply(status("corruption")));
+    assert!(!state.apply(status_with(serde_json::json!({}))));
+}
+
+#[test]
 fn the_flags_come_from_the_status_message() {
     let mut state = SessionState::new();
     state.apply(status_with(serde_json::json!({

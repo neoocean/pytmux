@@ -128,8 +128,9 @@ def collect(pytmux_root: pathlib.Path) -> dict:
             except Exception:
                 resp = None
             # awaitable 도 "낸다"로 센다 — 무엇을 내는지가 아니라 **내는가**를 묻는 자리다
-            # (p4·파일시스템 작업은 executor 로 나가므로 코루틴이 돌아온다).
-            if isinstance(resp, dict) or hasattr(resp, "__await__"):
+            # (p4·파일시스템 작업은 executor 로 나가므로 코루틴이, 먼저 «불러오는 중» 을 내는 판은
+            # 비동기 제너레이터가 돌아온다).
+            if isinstance(resp, dict) or hasattr(resp, "__await__") or hasattr(resp, "__aiter__"):
                 with_screen.append(name)
             elif hasattr(resp, "close"):
                 resp.close()      # 안 기다릴 코루틴은 닫는다(경고를 남기지 않게)

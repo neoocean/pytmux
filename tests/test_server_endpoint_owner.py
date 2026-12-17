@@ -205,7 +205,8 @@ async def test_a_wedged_owner_is_shot_by_pid():
     with tempfile.TemporaryDirectory() as d:
         p = _probe(d)
         p._evict_pid = 4243
-        with harness.patched(proc, is_alive=lambda pid: pid == 4243,
+        with harness.patched(proc, win_terminate_matching=lambda pid, ident: (p.killed.append(pid) or True),
+                             is_alive=lambda pid: pid == 4243,
                              command_line=lambda pid: "python3 /x/pytmux.py server"):
             assert await p._finish_eviction(grace=0.2) == "alive"
         assert p.killed == [4243], ("겨냥이 틀렸다", p.killed)
@@ -254,7 +255,8 @@ async def test_an_answering_owner_needs_no_command_line():
         p = _probe(d)
         p._evict_pid = 4244
         p._evict_asked = True
-        with harness.patched(proc, is_alive=lambda pid: pid == 4244,
+        with harness.patched(proc, win_terminate_matching=lambda pid, ident: (p.killed.append(pid) or True),
+                             is_alive=lambda pid: pid == 4244,
                              command_line=lambda pid: None):
             assert await p._finish_eviction(grace=0.2) == "alive"
         assert p.killed == [4244], p.killed
@@ -451,3 +453,21 @@ async def test_the_watch_does_not_block_the_event_loop():
     assert "asyncio.sleep" in awaited, ("비동기 대기가 아니다", awaited)
     assert "time.sleep" not in called, (
         "루프를 막는 동기 대기를 부른다 — 그 동안 모든 클라가 멎는다", called)
+
+async def test_windows_reused_owner_pid_after_ack_is_not_terminated():
+    from contextlib import nullcontext
+    from unittest.mock import Mock, patch
+
+    p = _Probe("unused")
+    p._evict_pid = 4243
+    p._evict_asked = True
+    p._evict_identity = ("pythonw.exe", 10, 20)
+    api = Mock()
+    for identity in [("other.exe", 10, 20), ("pythonw.exe", 10, 21)]:
+        p._evict_pid = 4243
+        with (patch.object(proc, "IS_WINDOWS", True),
+              patch.object(proc, "_win_query_handle", return_value=nullcontext((api, 42))),
+              patch.object(proc, "_win_image_identity", return_value=identity),
+              patch.object(proc, "is_alive", return_value=True)):
+            assert await p._finish_eviction(grace=0) == "unverified"
+        api.TerminateProcess.assert_not_called()

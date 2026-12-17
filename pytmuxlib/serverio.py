@@ -23,6 +23,7 @@ from . import issue_focus, issue_pane_context, tooltable
 from . import featurecalls_screens
 from . import serveralert
 from . import serverflood, serverperf
+from .claude import sessionrestore
 from .serverperf import _now as _pc
 from .issue_registration import REQUEST_TYPE as ISSUE_LIFECYCLE_REQUEST
 from .model import ClientConn, Pane, Session, highlight_segs
@@ -536,7 +537,7 @@ class ServerIOMixin:
         featurecalls_io.server_pane_overview(self, pane, info)
         return info
 
-    def _switcher_panes(self, tab):
+    def _switcher_panes(self, tab, panes=None):
         """탭 스위처 하위행용 **경량** 패널 요약. 패널이 2개 이상인 탭만 반환하고(스위처는
         ≥2 패널 탭에만 하위행을 그린다) 그 외엔 None — status 비대화를 최소화한다.
 
@@ -545,7 +546,8 @@ class ServerIOMixin:
         보내면 다운스트림이 _remote_tabs 로 병합해 스위처 하위행을 그린다. 로컬 탭은
         클라가 여전히 lazy tree 로 채우므로 이 필드를 무시한다(id·앱·제목·로컬여부만 —
         격자/토큰 등 무거운 개요 필드는 뺀다)."""
-        panes = tab.window.panes()
+        if panes is None:
+            panes = tab.window.panes()
         if len(panes) < 2:
             return None
         out = []
@@ -558,6 +560,92 @@ class ServerIOMixin:
                         "title": (p.title or "").strip(),
                         "remote": cmd.lower() in self._REMOTE_CMDS})
         return out
+
+    _FG_WAIT = 1.0       # 첫 이름을 기다리는 총 시한(초) — 넘으면 빈 이름으로 먼저 답한다
+
+    async def _wait_fg(self, missing, alive):
+        """`missing()` 이 빌 때까지 첫 이름 조회를 기다린다. `alive()` 가 거짓이 되면 False.
+
+        프로세스 표 조회는 보통 0.1초 안이지만 보안 검사에 물리면 수 초도 걸린다 — 이름 하나
+        때문에 접속과 트리가 멎으면 안 된다. 시한은 되풀이 전체에 한 번이고, 넘겨도 공유 조회는
+        취소하지 않는다(끝나면 다음 status 가 이름을 싣는다)."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._FG_WAIT
+        while alive():
+            tasks = self._queue_fg(missing())
+            left = deadline - loop.time()
+            if not tasks or left <= 0:
+                return True
+            await asyncio.wait(tasks, timeout=left)
+        return False
+
+    async def _warm_tree(self, client, sess):
+        if late := getattr(client, "_late_tree", None):
+            late.cancel()
+        client._tree_request = request = object()
+        # Python 클라는 첫 tree 응답에서 대기 플래그를 지운다. 새 패널이 생겼으면
+        # 그 패널까지 채운 뒤 현재 트리를 한 번만 보낸다.
+        def panes():
+            return [p for s in self.sessions.values() for t in s.tabs
+                    for p in t.window.panes() if p.content is None]
+
+        def missing():
+            return [p for p in panes() if not self._fg_cache_entry(p)[0]]
+
+        def alive():
+            return self.running and client in self.clients and client.session is sess
+
+        async def send_late():
+            while alive() and (late := self._queue_fg(missing())):
+                await asyncio.wait(late)
+            if alive():
+                await self._send_to(client, self._tree_msg())
+
+        if not await self._wait_fg(missing, alive):
+            return False
+        if client._tree_request is request and missing():
+            # 시한을 넘겨 빈 이름으로 먼저 답한다 — 이름이 차면 열린 목록이 바꿔 그리게 한 번 더 보낸다.
+            client._late_tree = self._spawn(send_late(), "late_tree")
+        self._queue_fg(panes())
+        return True
+
+    def _missing_switcher_panes(self, sess):
+        missing = []
+        for tab in sess.tabs:
+            panes = tab.window.panes()
+            if len(panes) >= 2:
+                missing.extend(p for p in panes if p.content is None and not self._fg_cache_entry(p)[0])
+        return missing
+
+    @staticmethod
+    def _cancel_name_jobs(client):
+        """끊긴 클라에게 이름을 마저 보내려던 작업을 거둔다 — 조회가 안 끝나면 연결 객체를 계속 쥔다.
+        공유 조회(`_queue_fg`)는 shield 로 감싸 기다리므로 다른 클라의 것은 그대로 돈다."""
+        for job in (getattr(client, "_late_tree", None),
+                    getattr(client, "_fg_status", (None, None))[1]):
+            if job is not None:
+                job.cancel()
+
+    async def _refresh_switcher_status(self, client, sess, tasks):
+        try:
+            while True:
+                if tasks:
+                    await asyncio.gather(*(asyncio.shield(t) for t in tasks))
+                async with client.write_lock:
+                    if not self.running or client not in self.clients or client.session is not sess:
+                        return
+                    # 기다리는 동안 분할·respawn이 더 있었으면 그 이름까지 담아 한 번 보낸다.
+                    tasks = self._queue_fg(self._missing_switcher_panes(sess))
+                    if not tasks:
+                        client._fg_status_dirty = False
+                        await write_msg(client.writer, self._status_msg(sess, full=False, client=client))
+                        # drain 중 빈 이름을 보냈다면 조회가 이미 끝났어도 한 번 더 보낸다.
+                        tasks = self._queue_fg(self._missing_switcher_panes(sess))
+                        if not tasks and not client._fg_status_dirty:
+                            return
+        finally:
+            if getattr(client, "_fg_status", (None, None))[1] is asyncio.current_task():
+                del client._fg_status
 
     def _tree_msg(self):
         return {"t": "tree", "current": None, "sessions": [
@@ -689,6 +777,8 @@ class ServerIOMixin:
             # 그릴지의 근거, 둘 다 설정 화면 현재값. 추가 필드라 범프 불요.
             "prompt_history_bar": bool(getattr(self, "prompt_history_bar", True)),
             "namesync_auto": bool(getattr(self, "namesync_auto", True)),
+            # 재시작 뒤 Claude 세션 자동 리줌(pytmux-974) — 설정 화면 현재값. 추가 필드라 범프 불요.
+            "claude_restore": bool(getattr(self, "claude_restore", True)),
             # tmux history-limit 현재값(pytmux-789) — 새 패널부터 발효. 추가 필드라 범프 불요.
             "history_limit": int(self.history_limit),
             "auto_rename": bool(win.auto_rename) if win else True,
@@ -739,15 +829,27 @@ class ServerIOMixin:
         # 탭 스위처 하위행용 경량 패널 요약(≥2 패널 탭만) — 원격 탭 스위처가 상류
         # status 로 하위 패널을 그릴 수 있게 한다(_switcher_panes docstring). 로컬
         # 클라는 이 필드를 무시(lazy tree 사용)하므로 다운스트림 원격 병합에만 쓰인다.
+        switcher_panes = []
         for wd, t in zip(msg["windows"], sess.tabs):
             ck = self._tab_content_kind(t)
             if ck:
                 # 콘텐츠 탭(pytmux-742): 셸 탭은 이 두 칸이 없다(옛 서버와 바이트 동일).
                 wd["kind"] = "content"
                 wd["content"] = ck
-            ps = self._switcher_panes(t)
+            panes = t.window.panes()
+            ps = self._switcher_panes(t, panes)
             if ps is not None:
                 wd["panes"] = ps
+                switcher_panes.extend(panes)
+        tasks = self._queue_fg(switcher_panes)
+        if tasks and client is not None and any(
+                p.content is None and not self._fg_cache_entry(p)[0] for p in switcher_panes):
+            pending = getattr(client, "_fg_status", None)
+            if pending is None or pending[0] is not sess or pending[1].done():
+                client._fg_status = sess, self._spawn(
+                    self._refresh_switcher_status(client, sess, tasks), "switcher_status")
+            else:
+                client._fg_status_dirty = True
         # §1.7: 원격 링크의 탭을 병합(⇄host:이름, 전역 index 는 로컬 뒤 연속) — 탭바에
         # 양쪽이 항상 보이고, select_window(전역 index)로 원격 탭에 진입한다.
         msg["windows"] += self._remote_tabs(len(sess.tabs), client)
@@ -1438,6 +1540,7 @@ class ServerIOMixin:
         self.sync_pane_focus(sess)
 
     def _notify_no_sessions(self):
+        sessionrestore.stopping(self, "exit_empty")
         # ★ bye 는 **동기로** 각 writer 의 송신 버퍼에 넣고 그다음에 running=False 를 세운다
         # (pytmux-835). 종전처럼 `_spawn(self._send_to(...))` 로 미루면, 서버를 비운 명령을
         # 보낸 **그 클라**의 handle_client 루프(`while self.running`)가 이 호출 직후 끝나
@@ -1463,9 +1566,12 @@ class ServerIOMixin:
         패널 spawn 이 동작하게 한다(옛 패널은 옛 host 와 함께 죽어 복구 불가 — 아웃오브
         프로세스 host 의 본질적 트레이드오프). 정상 재시작 종료(_host_restart_exit)는
         self.running=False 라 여기서 재연결하지 않는다."""
+        host = self._pty_host
+        restore = getattr(self, "_claude_session_restore", None)
+        if restore is not None:
+            restore.on_host_lost(host)
         if not self.running or self.loop is None:
             return
-        host = self._pty_host
         if host is not None:
             for pane in self._all_panes():
                 if getattr(getattr(pane, "pty", None), "client", None) is host:
@@ -1817,17 +1923,18 @@ class ServerIOMixin:
                         frames_by_client[c].append(frame)
                 # 클라마다 이 프레임의 모든 메시지를 한 번에 write+drain(B4).
                 # H-2: 느린/먹통 클라가 flush 루프 전체를 막지 않게 가드한다.
+                previews = self._tab_previews(clients, sess)
                 for c in clients:
                     frames = frames_by_client[c]
-                    preview = self._tab_preview_update(c, sess)
-                    if preview is None:
+                    if c not in previews:
                         await self._flush_to_client(c, frames, fold_at_render[c],
                                                     screen_indices[c])
                     else:
+                        preview, sent_at = previews[c]
                         frames.append(frame_msg(preview))
                         await self._flush_to_client(
                             c, frames, fold_at_render[c], screen_indices[c],
-                            preview_at_render=(sess, preview["wid"], c._preview_last_at))
+                            preview_at_render=(sess, preview["wid"], sent_at))
             # flush 본문 한 번(pytmux-898) — 송신(write+drain)은 뺀다: drain 이 루프에 양보하는
             # 동안 도는 feed 가 두 칸에 겹쳐 세이지 않게(`serverperf` 머리말).
             (perf.flush_kick if kicked else perf.flush_tick).add(
@@ -1841,7 +1948,17 @@ class ServerIOMixin:
                     self._log_error("flush_idle")
                     kick.parked = False
 
-    def _tab_preview_update(self, c, sess):
+    def _tab_previews(self, clients, sess):
+        # 첫 drain 전에 같은 시점의 화면을 읽는다. 다음 틱에는 행을 보관하지 않는다.
+        rows = {}
+        previews = {}
+        for c in clients:
+            preview = self._tab_preview_update(c, sess, rows)
+            if preview is not None:
+                previews[c] = preview, c._preview_last_at
+        return previews
+
+    def _tab_preview_update(self, c, sess, rows=None):
         if c.preview_wid is None or c.session is not sess:
             return None
         tab = sess.tab_by_wid(c.preview_wid)
@@ -1851,16 +1968,24 @@ class ServerIOMixin:
         now = time.monotonic()
         if now - c._preview_last_at < 0.25:
             return None
-        return self._tab_preview_msg(c, sess, tab, now)
+        return self._tab_preview_msg(c, sess, tab, now, shared_rows=rows)
 
-    def _tab_preview_msg(self, c, sess, tab, now, *, force=False):
+    def _tab_preview_msg(self, c, sess, tab, now, *, force=False, shared_rows=None):
         cols, rows = self._session_size(sess)
         rects = self._client_pane_rects(sess, tab.window, preview_size=(cols, rows))
         sig = tuple((p.id, rect, p._feed_seq) for p, rect in rects)
         if not force and sig == c._preview_last_sig:
             return None
-        panes = [{"id": p.id, "x": x, "y": y, "w": w, "h": h,
-                  "rows": p.preview_rows(w, h)} for p, (x, y, w, h) in rects]
+        panes = []
+        for p, (x, y, w, h) in rects:
+            key = (p, w, h)
+            if shared_rows is not None and key in shared_rows:
+                runs = shared_rows[key]
+            else:
+                runs = p.preview_rows(w, h)
+                if shared_rows is not None:
+                    shared_rows[key] = runs
+            panes.append({"id": p.id, "x": x, "y": y, "w": w, "h": h, "rows": runs})
         c._preview_last_at = now
         c._preview_last_sig = sig
         return {"t": "tab_preview", "wid": tab.wid, "cols": cols, "rows": rows,
@@ -2100,6 +2225,7 @@ class ServerIOMixin:
         둘이 없어서 「누가 왜 느렸나」를 다음 판에 짚을 수 없었다."""
         if c in self.clients:
             self.clients.remove(c)
+            self._cancel_name_jobs(c)
             # ⛔ 여기서 터지면 안 된다 — 이 함수는 쓰기 실패의 `except` 안에서 불린다.
             #    그래서 칸을 직접 안 읽고 getattr 로 읽는다(연결 객체의 모양이 달라도 산다).
             seen = getattr(c, "last_seen", 0) or 0
@@ -2155,6 +2281,7 @@ class ServerIOMixin:
         for c in dead:
             if c in self.clients:
                 self.clients.remove(c)
+                self._cancel_name_jobs(c)
                 sessions_hit.add(c.session)
                 self._log_error(
                     "idle client evicted (no msg in "
@@ -2385,6 +2512,8 @@ class ServerIOMixin:
             # 종전 `_dispatch_plugin_cmd` 가 레지스트리 훅 둘에 묻던 자리. 아무도 안 받으면
             # 그때도 조용히 끝났다).
             return
+        if action == "request_tree" and not await self._warm_tree(client, sess):
+            return
         handler, disp = entry
         if disp == FULL and window_switch:
             await self._send_full(
@@ -2514,14 +2643,11 @@ class ServerIOMixin:
                 await write_msg(writer, {"t": t, **response})
             writer.close()
             return
-        # pytmux-663: 작업 보존 재시작의 후속 서버는 listen 을 먼저 열고 그 뒤에 host
-        # 생존 목록을 기다려 resume 한다. 그 사이에 (자동 재접속하는) 클라의 hello 가
-        # 처리되면 기본 세션이 먼저 생겨 `not self.sessions` 로 resume 이 통째로
-        # 건너뛰어진다 — 탭·패널이 새 패널 하나로 줄었다. resume 이 걸린 기동에서만
-        # 복원이 끝날 때까지 기다린다(콜드 기동은 안 막는다 — 부트 예산). 콜드 기동의
-        # pty-host 연결 창은 아래 `_wait_host_gate` 가 패널을 만드는 요청만 짧게 붙잡는다.
+        # 복원 전에 hello 가 기본 세션을 만들면 살아 있는 패널 채택을 건너뛴다(pytmux-663).
+        # 종료 요청은 게이트를 통과시켜 복원 중에도 새 서버가 앞 주인을 내보낼 수 있게 한다.
         gate = getattr(self, "_resume_gate", None)
-        if gate is not None and not gate.is_set():
+        if (gate is not None and not gate.is_set()
+                and t not in ("kill-server", "cold-restart-stop")):
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(gate.wait(), RESUME_GATE_TIMEOUT)
             if not self.running:
@@ -2565,6 +2691,8 @@ class ServerIOMixin:
                     await write_msg(writer, {"t": "error", "error": "cold_restart_owner_changed"})
                     writer.close()
                     return
+            preserve = t == "cold-restart-stop" or first.get("reason") == "evict-previous-owner"
+            sessionrestore.stopping(self, "preserve" if preserve else "kill")
             await write_msg(writer, {"t": "ok"})
             if t == "cold-restart-stop":
                 self._cold_restart_requested = True
@@ -2621,6 +2749,13 @@ class ServerIOMixin:
         try:
             client.session = self.get_or_create_session(
                 first.get("session"), client.cols, client.rows)
+            # 원격 스위처는 첫 status에 실린 하위행으로 열 수 있다. 새 연결을 방송에
+            # 넣기 전에 이름을 채워야 빈 행이 첫 프레임에 섞이지 않는다.
+            sess = client.session
+            if not await self._wait_fg(
+                    lambda: self._missing_switcher_panes(sess),
+                    lambda: self.running and self.sessions.get(sess.name) is sess):
+                return
             self.clients.append(client)
             self._poke_flush()     # 붙음 — 주차한 flush 루프를 깨운다(pytmux-901)
             # 새 클라이언트가 붙으면 공유 크기가 바뀔 수 있어 같은 세션 전체를 갱신.
@@ -2757,6 +2892,7 @@ class ServerIOMixin:
             featurecalls_io.claude_exact_forget(self, client)
             if client in self.clients:
                 self.clients.remove(client)
+                self._cancel_name_jobs(client)
             self._poke_flush()     # 떨어짐 — 공유 크기가 바뀌어 패널이 dirty 일 수 있다(pytmux-901)
             try:
                 writer.close()
@@ -3089,6 +3225,7 @@ class ServerIOMixin:
                         f"서버 종료 시그널 수신 → shutdown ====\n")
         except Exception:
             pass
+        sessionrestore.stopping(self, "preserve")
         self.shutdown()
 
     def _install_signal_handlers(self) -> list:
@@ -3154,6 +3291,7 @@ class ServerIOMixin:
     async def serve(self):
         self.loop = asyncio.get_running_loop()
         signals = self._install_signal_handlers()
+        restore = None
         try:
             try:
                 private_state = await self._ensure_private_state()
@@ -3172,7 +3310,9 @@ class ServerIOMixin:
                     self._log_error("issue_pane_context", str(exc), exc=False)
             # pytmux-663: resume 할 상태 파일이 있으면 복원이 끝날 때까지 들어오는
             # 연결을 붙잡는다(handle_client 의 게이트). listen **전에** 세운다.
-            if self._resume_path and os.path.exists(self._resume_path):
+            restore = sessionrestore.controller(self)
+            if ((self._resume_path and os.path.exists(self._resume_path))
+                    or (restore is not None and self.claude_restore)):
                 self._resume_gate = asyncio.Event()
             # host 모드면 pty-host 연결이 끝날 때까지 패널을 만드는 연결을 붙잡는다
             # (`HOST_GATE_TIMEOUT` 머리말). 이것도 listen **전에** 세운다 — listen 과
@@ -3230,6 +3370,23 @@ class ServerIOMixin:
             # `_finish_eviction` 머리말). 백그라운드라 첫 프레임을 안 막는다.
             if getattr(self, "_evict_pid", None):
                 self._spawn(self._finish_eviction(), "finish_eviction")
+            # host가 있으면 그 프로세스가 풀을 채운다. 연결 지연·나중 끊김에도
+            # spawn과 respawn이 처음 로컬로 넘어가는 순간에만 서버 풀을 켠다.
+            warm_local = getattr(self, "_prewarm_session", False) and pty_backend.IS_WINDOWS
+            if warm_local:
+                local_spawn = self._start_local_spawn
+
+                def enable_local_pool():
+                    self._start_local_spawn = local_spawn
+                    with contextlib.suppress(Exception):
+                        from . import conpty
+                        conpty.enable_pool()
+
+                def first_local_spawn(*args, **kwargs):
+                    enable_local_pool()
+                    return local_spawn(*args, **kwargs)
+
+                self._start_local_spawn = first_local_spawn
             # Windows 세션유지 재시작 host 모드(옵션 C): 장수명 pty-host 에 연결한다.
             # 이미 떠 있으면(서버 재시작) 재연결, 없으면 detached 로 띄워 연결. 실패하면
             # None → spawn_pane 이 인프로세스 백엔드로 폴백(host 버그가 기동을 막지 않게).
@@ -3255,6 +3412,8 @@ class ServerIOMixin:
                             await self._pty_host.list_panes())
                     except Exception:
                         self._host_resume_alive = set()
+            if warm_local and self._pty_host is None and self._start_local_spawn is first_local_spawn:
+                enable_local_pool()
             # host 연결 시도가 끝났다(붙었든 폴백이든) — 붙잡아 둔 연결을 풀어 준다. 그들은
             # 다음 루프 차례에 돈다: 아래 복원·선생성은 await 없이 이어지므로 그보다 늦다.
             self._open_host_gate()
@@ -3262,19 +3421,22 @@ class ServerIOMixin:
             # 성공 시 상태 파일을 지워(다음 평범한 재시작이 stale 채택을 안 하게).
             resumed = False
             rp = self._resume_path
-            if rp and os.path.exists(rp) and not self.sessions:
+            if self.running and rp and os.path.exists(rp) and not self.sessions:
                 resumed = self.restore_resume_state(rp)
                 try:
                     os.unlink(rp)
                 except OSError:
                     pass
             # 재부팅/재시작 후: 저장된 레이아웃이 있으면 구조 복원(셸은 새로 시작)
-            if not resumed and os.path.exists(self.layout_path) \
+            if self.running and not resumed and os.path.exists(self.layout_path) \
                     and not self.sessions:
                 self.restore_layout()
             # §1.7 Stage 3: re-exec 복원이 보관한 원격 링크 spec 재연결(비동기).
             if resumed:
                 self.remote_restore_links()
+            # 탭만 먼저 세우고 주입은 비동기로 보낸다(pytmux-974).
+            if self.running and restore is not None:
+                await restore.start(resumed)
             self._open_resume_gate()
             # 콜드 스타트 최적화: 첫 패널 ConPTY spawn(~190ms, Windows: OpenConsole
             # 호스트+셸 프로세스 2개 생성)을 클라이언트의 textual import 대기(~550ms)와
@@ -3285,14 +3447,15 @@ class ServerIOMixin:
             # (80x24)으로 만들고, attach 시 _send_full→_layout_msg 가 클라 실제 크기로
             # 리사이즈한다(_session_size). 재시작/레이아웃 복원으로 이미 세션이 있으면
             # 건너뛴다. 프로덕션 데몬(run_server)에서만 — 테스트는 빈 상태를 기대.
-            if getattr(self, "_prewarm_session", False) and not self.sessions:
+            if self.running and getattr(self, "_prewarm_session", False) and not self.sessions:
                 try:
                     self.ensure_default_session(80, 24)
                 except Exception:
                     self._log_error("prewarm_session")
             # 복원/선생성이 끝난 뒤, host 에만 남아 있고 이 서버의 어떤 패널도 참조하지
             # 않는 패널(=죽은 서버가 남긴 고아 셸)을 회수한다(R5).
-            self._prune_unknown_host_panes()
+            if self.running:
+                self._prune_unknown_host_panes()
             self._flush_task = flush = asyncio.create_task(self._flush_loop())
             flush.add_done_callback(self._on_flush_done)
             autoname = asyncio.create_task(self._autorename_loop())
@@ -3337,6 +3500,8 @@ class ServerIOMixin:
             self._open_resume_gate()
             self._open_host_gate()
             self._remove_signal_handlers(signals)
+            if restore is not None:
+                await asyncio.gather(*restore.cancel(), return_exceptions=True)
 
     def _open_resume_gate(self) -> None:
         """pytmux-663 게이트를 연다(없거나 이미 열렸으면 무동작)."""

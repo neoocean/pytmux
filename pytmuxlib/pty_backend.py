@@ -200,6 +200,22 @@ class PtyProcess:
         raise NotImplementedError
 
 
+def run_in_daemon(fn, *args):
+    """막힐 수 있는 읽기를 데몬 스레드에서 돌린다. 기본 실행기는 `asyncio.run` 이 끝날 때
+    기다려 주므로, 느린 드라이브·프로세스 조회 하나가 서버 종료를 붙잡는다."""
+    result = Future()
+    result.set_running_or_notify_cancel()
+
+    def run():
+        try:
+            result.set_result(fn(*args))
+        except BaseException as exc:
+            result.set_exception(exc)
+
+    threading.Thread(target=run, name="pytmux-read", daemon=True).start()
+    return asyncio.wrap_future(result)
+
+
 # Shutdown waits for these workers once, with a shared deadline. A stuck native
 # close can outlive that deadline without keeping the process alive.
 CLOSE_SETTLE_TIMEOUT = 3.0

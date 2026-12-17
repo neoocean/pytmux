@@ -18,6 +18,7 @@ busy 푸터 `↑/↓ N tokens` 스크랩(tokens.py)이라 본질적으로 **비�
 """
 from __future__ import annotations
 
+import fnmatch
 import glob
 import json
 import os
@@ -198,6 +199,8 @@ def tail_file(path: str, offset: int = 0):
 
 def _default_ps_list():
     """`ps -axo pid=,ppid=,comm=` → [(pid, ppid, comm)]. POSIX 전용. 실패 시 []."""
+    if os.name == "nt":
+        return []
     import subprocess
     try:
         out = subprocess.run(["ps", "-axo", "pid=,ppid=,comm="],
@@ -300,7 +303,7 @@ def find_transcript(shell_pid, cwd, ps_list=None, open_jsonl=None,
     1차(견고): shell_pid 후손의 claude 프로세스가 연 projects 하위 `.jsonl`.
     2차(폴백): cwd → 프로젝트 디렉터리의 최신 mtime `.jsonl`.
     부수효과(ps_list·open_jsonl·list_dir)는 주입 가능(테스트)."""
-    if shell_pid:
+    if shell_pid and (os.name != "nt" or ps_list is not None):
         cpid = claude_descendant_pid(shell_pid, ps_list)
         if cpid:
             opener = open_jsonl or _default_open_jsonl
@@ -363,13 +366,34 @@ def newest_transcript(root=None, list_dir=None, stat_fn=None):
     newest_in_dir 의 전-프로젝트판. list_dir(root→[paths])·stat_fn 주입 가능(테스트)."""
     root = root or projects_dir()
     if list_dir is not None:
-        paths = list_dir(root)
-    else:
-        try:
-            paths = glob.glob(os.path.join(root, "*", "*.jsonl"))
-        except OSError:
-            return None
-    return _newest(paths, stat_fn)
+        return _newest(list_dir(root), stat_fn)
+
+    # glob("*/*.jsonl")처럼 점으로 시작하는 이름은 빼고 링크는 따라간다.
+    # Windows에서는 열거한 항목에 이미 수정 시각이 들어 있다.
+    best, best_t = None, None
+    try:
+        with os.scandir(root) as projects:
+            for project in projects:
+                if project.name.startswith("."):
+                    continue
+                try:
+                    if not project.is_dir():
+                        continue
+                    with os.scandir(project.path) as entries:
+                        for entry in entries:
+                            if entry.name.startswith(".") or not fnmatch.fnmatch(entry.name, "*.jsonl"):
+                                continue
+                            try:
+                                mt = stat_fn(entry.path) if stat_fn else entry.stat().st_mtime
+                            except OSError:
+                                mt = -1.0
+                            if best is None or mt > best_t:
+                                best, best_t = entry.path, mt
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return best
 
 
 def read_cwd(path, open_fn=None):

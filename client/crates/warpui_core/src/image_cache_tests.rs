@@ -712,3 +712,37 @@ fn test_respects_max_dimensions_for_cacheoption_bysize() {
     // Assert that, when we specify a max dimension of 512, the image is resized accordingly.
     assert_eq!(image.img.dimensions(), (512, 512));
 }
+
+#[test]
+fn startup_and_paths_do_not_load_svg_fonts() {
+    assert!(!include_str!("core/app.rs").contains("prewarm_svg_font_db("));
+    let data = br#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8">
+        <!-- <text> --> <path d="M0 0h8v8z"/></svg>"#;
+    let ImageType::Svg { svg } = ImageType::try_from_bytes(data).unwrap() else {
+        panic!("SVG");
+    };
+    assert!(svg.fontdb().is_empty());
+}
+
+#[test]
+fn svg_text_matches_eager_rendering_and_shares_fonts() {
+    let data = r#"<svg xmlns="http://www.w3.org/2000/svg" width="160" height="40">
+        <text x="3" y="25" font-size="20" font-family="sans-serif">Warp 한글</text>
+        </svg>"#.as_bytes();
+    let ImageType::Svg { svg } = ImageType::try_from_bytes(data).unwrap() else {
+        panic!("SVG");
+    };
+    assert!(Arc::ptr_eq(svg.fontdb(), &SVG_FONT_DB));
+    let eager = usvg::Tree::from_data(data, &usvg::Options {
+        fontdb: SVG_FONT_DB.clone(),
+        ..Default::default()
+    }).unwrap();
+    let pixels = |tree: &usvg::Tree| {
+        let mut image = tiny_skia::Pixmap::new(160, 40).unwrap();
+        resvg::render(tree, tiny_skia::Transform::identity(), &mut image.as_mut());
+        image.take()
+    };
+    let actual = pixels(&svg);
+    assert!(actual.iter().any(|&v| v != 0));
+    assert_eq!(actual, pixels(&eager));
+}

@@ -1,4 +1,5 @@
 """서버 기능 테스트: 패널/윈도우/세션 조작, 검색·버퍼·캡처, 영속, 제어."""
+from test_claude_scan_cost import scan_tick
 import asyncio
 import base64
 import contextlib
@@ -215,9 +216,9 @@ async def test_usage_api_gate_for_out_of_pane_claude():
         srv.ensure_default_session(80, 24)
         assert not srv._any_claude_pane(), "기본 세션엔 Claude 패널 없음"
         transcript.recent_activity_cwd = lambda *a, **k: None
-        assert srv._usage_api_allowed() is False
+        assert await srv._usage_api_allowed() is False
         transcript.recent_activity_cwd = lambda *a, **k: "/trusted/proj"
-        assert srv._usage_api_allowed() is True
+        assert await srv._usage_api_allowed() is True
         assert not hasattr(srv, "_probe_cwd") and not hasattr(srv, "_usage_probe_allowed")
     finally:
         transcript.recent_activity_cwd = orig
@@ -278,6 +279,7 @@ async def test_tree_msg_includes_panes_and_remote():
         first = win.panes()[0]
         srv._fg_command = lambda pane, _f=first: ("ssh" if pane is _f
                                                   else "zsh")
+        await asyncio.gather(*srv._queue_fg(win.panes()))
         msg = srv._tree_msg()
         w = msg["sessions"][0]["windows"][0]
         assert isinstance(w["panes"], list) and len(w["panes"]) == len(ids)
@@ -420,14 +422,14 @@ async def test_inactive_tab_claude_done_flag():
         win = sess.active_window             # 탭0(활성)
         # 처리중(busy) 을 스캔으로 확정(_was_busy 세팅)
         p1.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p1._claude == "busy"
         # idle footer 로 전환 — 안정될 때까지(_DONE_IDLE_FRAMES) 완료 안 뜸
         p1.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
-        for _ in range(_DONE_IDLE_FRAMES - 1):
-            srv._scan_claude(sess, win)
+        for i in range(_DONE_IDLE_FRAMES - 1):
+            scan_tick(srv, sess, win, ticks=3 if i == 0 else 1)
             assert t1.has_claude_done is False, "idle 안정 전엔 완료 안 함"
-        srv._scan_claude(sess, win)          # N번째 안정 idle → 완료
+        scan_tick(srv, sess, win)          # N번째 안정 idle → 완료
         assert t1.has_claude_done is True, "비활성 탭 busy→안정 idle → 완료 알림"
         msg = srv._status_msg(sess)
         assert msg["windows"][1]["claude_done"] is True
@@ -502,7 +504,7 @@ async def test_model_badge_debounce_absorbs_transient_haiku():
         # 첫 모델 확정은 즉시(초기 표시 지연 방지) — opus 배지가 뜬 busy Claude 패널
         # (busy 스피너는 글리프+동명사+'…'(U+2026) 앵커가 필요 — claude._BUSY_SPINNER_RE)
         p.feed("\x1b[2J\x1b[H✽ Crunching… (3s)\nOpus 4.8 · /model\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude == "busy" and p._claude_model == "opus-4.8", \
             (p._claude, p._claude_model)
         # 본문 언급 haiku(배지 서명 '(… context)'/'· /model' 없음)는 후보조차 안 된다 —
@@ -510,21 +512,21 @@ async def test_model_badge_debounce_absorbs_transient_haiku():
         # 프로브 폴백만 작동, 프로브 미상이면 마지막 값(opus) 유지 + 후보 0.
         p.feed("\x1b[2J\x1b[H✽ Crunching…\n"
                "I used claude-haiku-4-5 earlier\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude_model == "opus-4.8" and p._claude_model_cand_n == 0, \
             "서명 없는 본문 haiku 언급은 무시(후보 아님)"
         # haiku **배지**(서명 있음)가 한 프레임만 등장 → 디바운스로 흡수, 유지.
         p.feed("\x1b[2J\x1b[H✽ Crunching… (3s)\nHaiku 4.5 · /model\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude_model == "opus-4.8", "1프레임 haiku 배지는 흡수돼야"
         # opus 배지로 복귀 → haiku 후보 카운트 리셋
         p.feed("\x1b[2J\x1b[H✽ Crunching…\nOpus 4.8 · /model\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude_model == "opus-4.8" and p._claude_model_cand_n == 0
         # haiku **배지**가 N 회 연속 관측(실제 /model 전환) → 그제서야 확정
         for _ in range(N):
             p.feed("\x1b[2J\x1b[H✽ Crunching…\nHaiku 4.5 · /model\r\n".encode("utf-8"))
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
         assert p._claude_model == "haiku-4.5", f"{N}회 연속 관측 → 모델 전환 확정"
     finally:
         await teardown(srv, task, sock)
@@ -549,14 +551,14 @@ async def test_model_change_settles_without_further_output():
         # 환영 배너로 fable-5 를 **강한**(라이브 서명) 값으로 확정.
         p.feed("\x1b[2J\x1b[H Claude Code v2.1.220\r\n Fable 5 · Claude Max\r\n"
                " ~/work/proj\r\n? for shortcuts\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude_model == "fable-5", p._claude_model
         # `/model opus` 확인 줄이 뜬 프레임 — 강한 값 위 *변경*이라 디바운스 시작.
         p.feed("\x1b[2J\x1b[H Claude Code v2.1.220\r\n Opus 5 · Claude Max\r\n"
                " ~/work/proj\r\n\r\n> /model opus\r\n"
                "  └ Set model to Opus 5 and saved as your default for new "
                "sessions\r\n? for shortcuts\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude_model_cand == "opus-5", \
             f"후보 개시 기대, got {p._claude_model_cand!r}"
         # 이 테스트가 **dirty 게이트를 겨눈다**는 전제 고정: 다른 pending 항이 스캔을
@@ -566,7 +568,7 @@ async def test_model_change_settles_without_further_output():
             "화면 불변 + busy 이력 없음(= dirty 게이트가 걸리는 상태)이어야"
         # 이후 flush 틱은 계속 돌지만 **PTY 출력은 없다** — 그래도 확정돼야 한다.
         for _ in range(sm._MODEL_DEBOUNCE + 2):
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
         assert p._claude_model == "opus-5", \
             f"출력 없이도 디바운스가 진행돼 확정 기대, got {p._claude_model!r}"
         # 확정 뒤 후보는 비어 pending 항이 빠진다(정적 패널 무한 재스캔 방지).
@@ -575,10 +577,10 @@ async def test_model_change_settles_without_further_output():
         # 않아야 한다 — 그래야 새 pending 항이 dirty 게이트를 무력화하지 않는다.
         p.feed("\x1b[2J\x1b[H Haiku 4.5 · /model\r\n? for shortcuts\r\n"
                .encode("utf-8"))
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude_model_cand == "haiku-4.5", "서명 있는 1프레임 → 후보"
         p.feed("\x1b[2J\x1b[H Done.\r\n? for shortcuts\r\n".encode("utf-8"))
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude_model == "opus-5", "1프레임 배지는 디바운스로 흡수"
         assert p._claude_model_cand is None and p._claude_model_cand_n == 0, \
             "근거 없는 프레임에서 후보 리셋(연속 관측) — 안 그러면 무한 재스캔"
@@ -710,11 +712,11 @@ async def test_claude_auto_redraw_triggers_at_done_boundary():
 
         def run_busy_then_idle():
             p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode())
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
             assert p._claude == "busy"
             p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
             for _ in range(_DONE):              # _DONE 프레임째 idle 안정=완료 경계
-                srv._scan_claude(sess, win)
+                scan_tick(srv, sess, win)
 
         # ① 기본 off → busy→안정 idle 이어도 무동작
         assert srv.claude_auto_redraw == "off"
@@ -728,7 +730,7 @@ async def test_claude_auto_redraw_triggers_at_done_boundary():
 
         # ③ idle 이 정적으로 더 머물러도 반복 유발 안 함(경계 1프레임만)
         for _ in range(_DONE + 2):
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
         assert calls == [p], "idle 머무는 동안 반복 안 함"
 
         # ④ 디바운스: 즉시 다음 busy→idle 은 _AUTO_REDRAW_DEBOUNCE_SEC 내라 재유발 안 함
@@ -772,11 +774,11 @@ async def test_claude_auto_redraw_corruption_mode_gates_on_signal():
 
         def busy_then_idle(idle_bytes):
             p.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode())
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
             assert p._claude == "busy"
             p.feed(idle_bytes)
             for _ in range(_DONE):
-                srv._scan_claude(sess, win)
+                scan_tick(srv, sess, win)
 
         # ① 깨끗한 idle 완료(박스·FFFD 없음) → corruption 모드라 무동작
         busy_then_idle(b"\x1b[2J\x1b[H? for shortcuts\r\n")
@@ -1258,12 +1260,12 @@ async def test_done_flag_debounced_against_flicker():
         p1 = t1.window.active_pane
         win = sess.active_window
         p1.feed("\x1b[2J\x1b[H✽ Crunching… (3s · ↑ 1k tokens)\r\n".encode("utf-8"))  # busy
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         p1.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")                  # idle 한 프레임
-        srv._scan_claude(sess, win)
-        assert t1.has_claude_done is False
+        scan_tick(srv, sess, win, ticks=3)
+        assert p1._claude == "idle" and t1.has_claude_done is False
         p1.feed("\x1b[2J\x1b[H↑ 2k tokens\r\n".encode("utf-8"))  # 다시 busy(깜빡)
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         # 안정 idle 이 아니었으므로 완료 안 섬
         assert t1.has_claude_done is False, "한 프레임 깜빡임에 완료 오검출 없음"
     finally:
@@ -1657,7 +1659,8 @@ async def test_command_table_disposition_golden():
         "set_single_border": FULL, "set_window_size": FULL,
         "set_win_mouse_motion": FULL, "set_coalesce": FULL,
         "set_nest_auto_attach": FULL, "set_exit_empty": FULL, "set_exit_bang": FULL,
-        "set_prompt_history_bar": FULL, "set_namesync_auto": FULL, "set_history_limit": FULL, "set_vt_parser": FULL,
+        "set_prompt_history_bar": FULL, "set_namesync_auto": FULL, "set_claude_restore": FULL,
+        "set_history_limit": FULL, "set_vt_parser": FULL,
         # 윈도우/세션 종료
         "kill_window": HANDLED, "close_window": HANDLED, "rename_session": FULL, "new_session": HANDLED,
         "switch_session": HANDLED, "detach_others": HANDLED,
@@ -1791,7 +1794,7 @@ async def _scan_golden_signatures() -> dict:
             steps = []
             for f in frames:
                 p1.feed(("\x1b[2J\x1b[H" + f + "\r\n").encode("utf-8"))
-                changed = srv._scan_claude(sess, win)
+                changed = scan_tick(srv, sess, win, ticks=3 if len(steps) == 1 else 1)
                 steps.append(_scan_fingerprint(p1, t1, changed))
             out[label] = steps
         finally:
@@ -1900,14 +1903,14 @@ async def test_scan_model_probe_never_overrides_live():
         # 라이브 화면이 /model 메뉴로 현재 모델을 밝힘 → 강한 값 확정(스크린샷 재현).
         p.feed(b"\x1b[2J\x1b[H /model   Set the AI model for Claude Code "
                b"(currently Opus 4.8)\r\n? for shortcuts\r\n")
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude_model == "opus-4.8", \
             f"/model 메뉴의 현재 모델을 즉시 반영 기대, got {p._claude_model!r}"
         # 메뉴가 닫혀 모델 표식이 사라진 화면이 계속 흘러도 프로브가 못 덮는다.
         # (종전엔 _MODEL_DEBOUNCE 회 만에 sonnet-5 로 뒤집혔다.)
         for _ in range(sm._MODEL_DEBOUNCE + 3):
             p.feed(b"\x1b[2J\x1b[H Done.\r\n? for shortcuts\r\n")
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
         assert p._claude_model == "opus-4.8", \
             f"프로브가 라이브 값을 덮음 — got {p._claude_model!r}"
         # 단, **확정 세션 종료**(디바운스 _hdr_claude 가 False 까지 간)를 지나온 새
@@ -1920,11 +1923,11 @@ async def test_scan_model_probe_never_overrides_live():
         try:
             for _ in range(sm._HDR_CLAUDE_MISS):
                 p.feed(b"\x1b[2J\x1b[H$ \r\n")     # 셸 복귀 → 확정 종료까지 반복
-                srv._scan_claude(sess, win)
+                scan_tick(srv, sess, win)
             assert p._claude is None and p._hdr_claude is False, \
                 f"확정 종료 기대, got claude={p._claude!r} hdr={p._hdr_claude}"
             p.feed(b"\x1b[2J\x1b[H Done.\r\n? for shortcuts\r\n")  # 새 세션 진입
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
         finally:
             sm._HDR_CLAUDE_MISS = orig_miss
         # 새 세션의 모델은 화면이 밝힐 때까지 «모름» 이다 — 프로브 기본값(sonnet-5)을
@@ -2575,6 +2578,8 @@ def _switch_redraw_fixture():
     srv = pytmux.Server("switch-redraw-test")
     sess = Session("test", Pane(-1, -1, 80, 24))
     a, b = Pane(-1, -1, 40, 24), Pane(-1, -1, 40, 24)
+    for pane in (a, b):     # 앱 이름을 이미 아는 패널 — 늦게 찬 이름의 status 가 순서에 끼지 않게
+        pane._fg_cache = (time.monotonic(), "shell")
     root = Split("lr", a, b, 0.5)
     a.parent = b.parent = root
     win = Window(root)
@@ -3065,16 +3070,16 @@ async def test_claude_presence_debounce_no_flicker():
         p = win.active_pane
         # Claude idle footer → 디바운스 플래그 즉시 True
         p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude == "idle" and p._hdr_claude is True
         # footer 없는 중간 프레임이 한 번 와 raw 가 None 으로 깜빡여도 신호 유지
         p.feed(b"\x1b[2J\x1b[H(redrawing...)\r\n")
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude is None, "raw 상태는 None 으로 깜빡"
         assert p._hdr_claude is True, "한 프레임 깜빡임에 신호가 흔들리면 안 됨"
         # 연속 _HDR_CLAUDE_MISS 프레임 non-Claude → 그제서야 해제
         for _ in range(_HDR_CLAUDE_MISS):
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
         assert p._hdr_claude is False
     finally:
         try:
@@ -3160,7 +3165,7 @@ async def test_queued_prompt_header_defers():
         assert p.last_prompt == "prompt A"
         # busy 진입
         p.feed("\x1b[2J\x1b[H✽ Crunching… (5s · ↓ 0.5k tokens)\r\n".encode())
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._claude == "busy"
         # busy 중 B, C 제출 → 큐잉, 헤더는 A 유지
         srv._track_prompt(p, b"prompt B\r")
@@ -3170,25 +3175,25 @@ async def test_queued_prompt_header_defers():
         # 응답 종료(busy→idle): §3.4 깜빡임 흡수 — 첫 idle 프레임엔 승격하지 않고
         # 연속 2프레임 idle 에 확정 승격(B). 사이에 busy 로 복귀하면 승격 없음.
         p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p.last_prompt == "prompt A", "첫 idle 프레임은 미승격(깜빡임 흡수)"
-        srv._scan_claude(sess, win)        # 연속 2프레임 idle → 경계 확정
+        scan_tick(srv, sess, win)        # 연속 2프레임 idle → 경계 확정
         assert p.last_prompt == "prompt B", p.last_prompt
         assert p.pending_prompts == ["prompt C"]
         # 깜빡임 시나리오: busy 중 한 프레임 idle 로 보였다가 busy 복귀 → 승격 없음
         p.feed("\x1b[2J\x1b[H✽ Baking… (3s · ↓ 0.3k tokens)\r\n".encode())
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p.last_prompt == "prompt B", "B 처리 중엔 B 유지"
         p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")   # 리페인트 한 프레임 idle
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         p.feed("\x1b[2J\x1b[H✽ Baking… (5s · ↓ 0.4k tokens)\r\n".encode())
-        srv._scan_claude(sess, win)                   # busy 복귀 → 라치 해제
+        scan_tick(srv, sess, win)                   # busy 복귀 → 라치 해제
         assert p.last_prompt == "prompt B", "깜빡임으로는 승격 안 함"
         assert p.pending_prompts == ["prompt C"]
         # 진짜 종료(연속 2프레임 idle) → C 승격
         p.feed(b"\x1b[2J\x1b[H? for shortcuts\r\n")
-        srv._scan_claude(sess, win)
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
+        scan_tick(srv, sess, win)
         assert p.last_prompt == "prompt C" and p.pending_prompts == []
     finally:
         await teardown(srv, task, sock)

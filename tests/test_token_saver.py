@@ -9,6 +9,7 @@
 import json
 import os
 
+from test_claude_scan_cost import scan_tick
 import harness  # noqa: F401  (경로 설정)
 from harness import server_only, teardown
 from pytmuxlib.claude.claude import (claude_context_pct, claude_feedback_prompt,
@@ -292,7 +293,7 @@ async def test_model_latch_kept_on_transient_flap_reset_on_real_restart():
             # 실 PTY 는 줄 끝을 CR+LF 로 낸다(onlcr). 맨 LF 는 열을 안 되돌려서
             # (pytmux-511 이 LNM 을 끈 뒤) 줄이 계단처럼 밀려 배지가 잘렸다(pytmux-513).
             p.feed(b"\x1b[2J\x1b[H" + text.replace("\n", "\r\n").encode())
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
 
         idle_badge = ("output line\n⏵⏵ auto mode on (shift+tab to cycle)\n"
                       "/model  Set the AI model (currently Opus 4.8)")

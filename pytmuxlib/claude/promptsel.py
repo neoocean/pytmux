@@ -1047,6 +1047,7 @@ async def server_prompt_sel(server, client, sess, motion, pid, fallback, req_tok
         return
     if motion not in MOTIONS:
         return
+    order = server._copy_order(client) if motion == "copy" else None
     win = sess.active_window if sess else None
     p = None
     if not getattr(client, "remote_view", None) and win is not None \
@@ -1083,10 +1084,10 @@ async def server_prompt_sel(server, client, sess, motion, pid, fallback, req_tok
         elif kind == "notice":
             await _notice_once(server, client, p, a[1])
         elif kind == "copy":
-            await server._send_to(client, _selection_msg(a[1], req_token))
+            await server._send_user_copy(client, _selection_msg(a[1], req_token), order)
     if motion == "copy" and not any(a[0] == "copy" for a in acts) and "copy" in st.queue:
         # 끝 공백 탐침이 먼저 돈다(pytmux-878) — 복사 회신은 탐침이 끝난 틱에서 이 클라에게 간다.
-        p._psel_copy_to = (client, req_token)
+        p._psel_copy_to = (client, req_token, order)
     if st.anchor is not None:
         p._psel_noticed = set()          # 선택이 섰다 — 다음 거절은 다시 한 번 말한다
     if changed:
@@ -1168,8 +1169,8 @@ def server_tick(server, sess) -> None:
                     to = getattr(p, "_psel_copy_to", None)
                     p._psel_copy_to = None
                     if to is not None:
-                        server._spawn(server._send_to(to[0], _selection_msg(a[1], to[1])),
-                                      "prompt_sel_copy")
+                        server._spawn(server._send_user_copy(
+                            to[0], _selection_msg(a[1], to[1]), to[2]), "prompt_sel_copy")
             if changed:
                 server._broadcast_session(sess)
     # 직접 편집(M2 · pytmux-855)의 정착·검증·복구·입력 게이트 상한 — 같은 틱 사건이다.

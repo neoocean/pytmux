@@ -1065,35 +1065,43 @@ class ChooseTreeScreen(ModalScreen):
         self._treedata = tree
         self.entries = []   # 행별 dict: {kind: win|pane, index, pid?}
 
-    def compose(self) -> ComposeResult:
-        items = []
-        n = 0
-        for s in self._treedata.get("sessions", []):
+    @staticmethod
+    def _lines(tree):
+        entries, labels = [], []
+        for s in tree.get("sessions", []):
             for w in s["windows"]:
                 panes = w.get("panes", [])
                 npanes = len(panes) if isinstance(panes, list) else panes
                 mark = "▾" if w.get("active") else "▸"
                 pin = "* " if w.get("pinned") else ""   # §12 ⑤ 고정 탭 표식
-                wlabel = f"{mark} {pin}{w['index']}:{w['name']}  ({npanes} panes)"
-                self.entries.append({"kind": "win", "index": w["index"]})
-                # markup=False — 라벨에 들어가는 [ssh]/제목의 대괄호가 Textual
-                # 마크업으로 해석돼 사라지지 않게 한다.
-                items.append(ListItem(Label(wlabel, markup=False), id=f"e{n}"))
-                n += 1
-                if isinstance(panes, list):
-                    for p in panes:
-                        app = p.get("cmd") or "shell"
-                        badge = "[ssh]" if p.get("remote") else "[local]"
-                        title = (p.get("title") or "").strip()
-                        ttxt = f" · {title}" if title and title != "shell" else ""
-                        plabel = f"    └ {badge} {app}{ttxt}"
-                        self.entries.append({"kind": "pane",
-                                             "index": w["index"],
-                                             "pid": p["id"]})
-                        items.append(ListItem(Label(plabel, markup=False),
-                                              id=f"e{n}"))
-                        n += 1
-        yield ListView(*items, id="tree")
+                entries.append({"kind": "win", "index": w["index"]})
+                labels.append(f"{mark} {pin}{w['index']}:{w['name']}  ({npanes} panes)")
+                for p in panes if isinstance(panes, list) else ():
+                    app = p.get("cmd") or "shell"
+                    badge = "[ssh]" if p.get("remote") else "[local]"
+                    title = (p.get("title") or "").strip()
+                    ttxt = f" · {title}" if title and title != "shell" else ""
+                    entries.append({"kind": "pane", "index": w["index"], "pid": p["id"]})
+                    labels.append(f"    └ {badge} {app}{ttxt}")
+        return entries, labels
+
+    def compose(self) -> ComposeResult:
+        self.entries, labels = self._lines(self._treedata)
+        # markup=False — 라벨에 들어가는 [ssh]/제목의 대괄호가 Textual
+        # 마크업으로 해석돼 사라지지 않게 한다.
+        yield ListView(*(ListItem(Label(label, markup=False), id=f"e{n}")
+                         for n, label in enumerate(labels)), id="tree")
+
+    def update_names(self, tree):
+        """늦게 채운 앱 이름으로 글만 바꾼다. 그새 줄 구성이 달라졌으면 보던 목록을 그대로 둔다."""
+        entries, labels = self._lines(tree)
+        if not self.entries:
+            # push 직후에는 compose가 읽을 원본과 비교한다.
+            if entries == self._lines(self._treedata)[0]:
+                self._treedata = tree
+        elif entries == self.entries:
+            for row, label in zip(self.query(Label), labels):
+                row.update(label)
 
     def on_mount(self):
         self.query_one(ListView).focus()
@@ -1278,8 +1286,12 @@ class TabSwitcherScreen(ModalScreen):
                                     "pid": p["id"],
                                     "label": f"     └ {badge} {app}{ttxt}",
                                     "remote": e.get("remote")})
-        if len(new_entries) == len(self._entries):
-            return                  # 끼워 넣을 패널 행 없음 — 재구성 생략(깜빡임 0)
+        if new_entries == self._entries:
+            return                  # 바뀐 행 없음 — 재구성 생략(깜빡임 0)
+        if sel is not None and sel.get("kind") == "pane":
+            # 늦게 온 이름으로 다시 만든 패널 행 — 같은 패널을 계속 가리킨다.
+            sel = next((e for e in new_entries if e.get("pid") == sel["pid"]
+                        and e["index"] == sel["index"]), None)
         self._entries = new_entries
         await lv.clear()
         await lv.extend(self._rows())

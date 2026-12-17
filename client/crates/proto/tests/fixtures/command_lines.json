@@ -1156,6 +1156,41 @@
       ]
     },
     {
+      "key": "claude-restore on",
+      "line": "claude-restore on",
+      "effects": [
+        {
+          "wire": {
+            "action": "set_claude_restore",
+            "value": true
+          }
+        }
+      ]
+    },
+    {
+      "key": "claude-restore off",
+      "line": "claude-restore off",
+      "effects": [
+        {
+          "wire": {
+            "action": "set_claude_restore",
+            "value": false
+          }
+        }
+      ]
+    },
+    {
+      "key": "claude-restore toggle",
+      "line": "claude-restore toggle",
+      "effects": [
+        {
+          "wire": {
+            "action": "set_claude_restore"
+          }
+        }
+      ]
+    },
+    {
       "key": "history-limit 20000",
       "line": "history-limit 20000",
       "effects": [

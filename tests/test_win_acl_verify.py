@@ -127,3 +127,48 @@ async def test_acl_failure_startup_policy():
             except ReachedBind:
                 pass
             assert events == [warning, "evict", "token", "bind"], events
+
+
+def test_native_acl_keeps_explicit_aces():
+    _windows_only()
+    with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, LOCALAPPDATA=home):
+        user = ipc._win_current_user_grantee()
+
+        def icacls(path, *args):
+            return subprocess.check_output(
+                ["icacls", str(path), *args], timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+
+        for is_dir in (True, False):
+            path = Path(home) / ("state" if is_dir else "token")
+            if is_dir:
+                path.mkdir()
+            else:
+                path.touch()
+            icacls(path, "/grant", "*S-1-5-18:(R)", "*S-1-1-0:(R)", user + ":(R)",
+                   "/deny", "*S-1-5-19:(W)")
+            with patch.object(subprocess, "run") as run:
+                ipc._harden_win_acl(str(path), is_dir, force=True)
+                run.assert_not_called()
+            native = icacls(path)
+            if is_dir:
+                ok, detail = ipc.verify_private_dir(path)
+                assert not ok and "S-1-1-0" in detail, detail
+            icacls(path, "/reset")
+            icacls(path, "/grant", "*S-1-5-18:(R)", "*S-1-1-0:(R)", user + ":(R)",
+                   "/deny", "*S-1-5-19:(W)")
+            icacls(path, "/inheritance:r", "/grant:r", user + (":(OI)(CI)F" if is_dir else ":F"))
+            assert sorted(native.split()) == sorted(icacls(path).split())
+
+
+def test_native_acl_falls_back_to_icacls():
+    _windows_only()
+    with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, LOCALAPPDATA=home):
+        path = str(Path(home) / "state")
+        os.mkdir(path)
+        with patch.object(ipc, "_set_private_dacl", side_effect=OSError("API failure")), \
+                patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            ipc._harden_win_acl(path, is_dir=True, force=True)
+            run.assert_called_once()
+            assert run.call_args.args[0] == ["icacls", path, "/inheritance:r", "/grant:r",
+                                             ipc._win_current_user_grantee() + ":(OI)(CI)F"]
+        assert ipc.verify_private_dir(path) == (True, "")

@@ -945,6 +945,8 @@ pub struct StatusFlags {
     pub prompt_history_bar: Option<bool>,
     /// namesync-auto 현재값(pytmux-801). 모르면 `None`.
     pub namesync_auto: Option<bool>,
+    /// claude-restore 현재값(pytmux-974). 모르면 `None`.
+    pub claude_restore: Option<bool>,
     /// VT 파서 백엔드 이름(서버 옵션). 서버가 안 보내면 빈 문자열이다.
     pub vt_parser: String,
     /// 공유 크기 규칙 이름(서버 옵션).
@@ -1013,6 +1015,10 @@ impl StatusFlags {
             namesync_auto: status
                 .fields
                 .get("namesync_auto")
+                .and_then(serde_json::Value::as_bool),
+            claude_restore: status
+                .fields
+                .get("claude_restore")
                 .and_then(serde_json::Value::as_bool),
             vt_parser: text("vt_parser"),
             window_size: text("window_size"),
@@ -1940,8 +1946,9 @@ impl SessionState {
                 if status.fields.contains_key("windows") {
                     self.view_lacks = crate::server_caps::parse_view_lacks(&status.fields);
                 }
+                let mut content_tabs_changed = false;
                 if let Some(ws) = status.fields.get("windows").and_then(|v| v.as_array()) {
-                    self.content_tabs = ws
+                    let content_tabs: Vec<_> = ws
                         .iter()
                         .map(|w| {
                             (w.get("kind").and_then(|k| k.as_str()) == Some("content")).then(|| {
@@ -1949,6 +1956,12 @@ impl SessionState {
                             })
                         })
                         .collect();
+                    // GUI 는 콘텐츠 표식이 붙는 탭 위치를 본다.
+                    let [before, after] = [&self.content_tabs, &content_tabs].map(|tabs| {
+                        tabs.iter().enumerate().filter_map(|(i, kind)| kind.as_ref().map(|_| i))
+                    });
+                    content_tabs_changed = before.ne(after);
+                    self.content_tabs = content_tabs;
                 }
                 let tabs = TabBar::from_status(&status);
                 let flags = StatusFlags::from_status(&status);
@@ -1974,16 +1987,18 @@ impl SessionState {
                 // 반대 규칙이라 적어 둔다: 저것들은 델타에 안 실릴 수 있어 "안 왔으면
                 // 지킨다"가 맞지만, 배지는 서버가 **매 status 마다 다시 만들고 비면
                 // 키를 뺀다**. 여기서 지키면 끈 기능의 배지가 영영 남는다.
-                self.plugin_badges = status
+                let mut plugin_badges = status
                     .fields
                     .get("plugin_badges")
                     .and_then(|v| serde_json::from_value::<Vec<PluginBadge>>(v.clone()).ok())
                     .unwrap_or_default();
                 // 은퇴한 기능의 배지는 옛 서버가 실어 보내도 받지 않는다(pytmux-930 — REC).
-                self.plugin_badges.retain(|b| {
+                plugin_badges.retain(|b| {
                     !RETIRED_BADGES.contains(&b.name.as_str())
                         && !RETIRED_BADGES.contains(&b.kind.as_str())
                 });
+                let badges_changed = plugin_badges != self.plugin_badges;
+                self.plugin_badges = plugin_badges;
                 // 표면은 **full 에만** 온다(목록은 서버가 도는 동안 안 변한다).
                 //
                 // 바뀐 것만 대입한다(통째로 갈아 끼우고 `true` 를 돌려주면 status 가 올
@@ -2001,10 +2016,13 @@ impl SessionState {
                         continue;
                     }
                     if let Some(v) = status.fields.get(&opt.state) {
-                        self.plugin_option_values
-                            .insert(opt.name.clone(), option_value_text(v).to_owned());
-                        let text = v.as_str().unwrap_or_else(|| option_value_text(v));
-                        self.plugin_option_texts.insert(opt.name.clone(), text.to_owned());
+                        let value = option_value_text(v);
+                        self.plugin_option_values.insert(opt.name.clone(), value.to_owned());
+                        let text = v.as_str().unwrap_or(value);
+                        if self.plugin_option_text(&opt.name) != Some(text) {
+                            self.plugin_option_texts.insert(opt.name.clone(), text.to_owned());
+                            plugins_changed = true;
+                        }
                     }
                 }
                 let previews_before = self.tab_previews.len();
@@ -2016,6 +2034,8 @@ impl SessionState {
                 let changed = tabs != self.tabs
                     || flags != self.flags
                     || plugins_changed
+                    || badges_changed
+                    || content_tabs_changed
                     || ph_changed
                     || self.tab_previews.len() != previews_before;
                 // pytmux-674: 활성 탭이 **바뀌면** 다시 그리기를 청한다 — 사람이 `redraw` 를

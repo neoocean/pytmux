@@ -77,14 +77,22 @@ fn frame(store: &mut ImageStore, hash: &str, side: u32, px: u8) {
 
 /// 패널 1 의 배치를 그 해시 하나로 갈아 끼운다(서버의 프레임 전환 = `hash` 만 바뀐 `img-place`).
 fn show(store: &mut ImageStore, hash: &str) {
-    let p = Placement { hash: hash.into(), row: 0, col: 0, cols: 2, rows: 1, z: 0, x: 0, y: 0, src: [0; 4] };
+    show_crop(store, hash, [0; 4]);
+}
+
+fn show_crop(store: &mut ImageStore, hash: &str, src: [u32; 4]) {
+    let p = Placement { hash: hash.into(), row: 0, col: 0, cols: 2, rows: 1, z: 0, x: 0, y: 0, src };
     store.place(1, false, vec![p]);
 }
 
-/// 뷰의 한 프레임: 화면의 해시를 그리고 끝에 `retain`.
+/// 뷰의 한 프레임: 화면의 조각을 그리고 끝에 `retain`.
 fn paint(cache: &DecodedCache, store: &ImageStore, hash: &str) -> Option<Arc<StaticImage>> {
-    let got = cache.get(store, hash, [0; 4]);
-    cache.retain(store, &HashSet::from([hash.to_owned()]));
+    paint_crop(cache, store, hash, [0; 4])
+}
+
+fn paint_crop(cache: &DecodedCache, store: &ImageStore, hash: &str, src: [u32; 4]) -> Option<Arc<StaticImage>> {
+    let got = cache.get(store, hash, src);
+    cache.retain(store, &HashSet::from([(hash, src)]));
     got
 }
 
@@ -132,17 +140,39 @@ fn unplaced_decoded_frames_stay_within_the_budget_oldest_first() {
     let a = paint(&cache, &store, "A").unwrap();
     assert_eq!(cache.decodes(), 5, "밀려난 A 를 다시 풀지 않았다 — 몫이 안 걸렸다");
     assert_eq!(a.rgba_bytes()[0], 0);
-    // 몫보다 큰 한 장은 배치를 잃는 즉시 놓는다.
+    // 몫보다 큰 한 장은 가장 최근 것 하나만 몫과 따로 쥔다 — 작은 프레임을 밀어내지 않는다.
     frame(&mut store, "BIG", 8, 9);
     paint(&cache, &store, "BIG").unwrap();
     show(&mut store, "A");
     paint(&cache, &store, "A").unwrap();
     assert_eq!(cache.decodes(), 6, "화면에 남은 A 를 다시 풀었다");
-    assert!(cache.unplaced_bytes() <= 2 * frame_bytes, "몫보다 큰 한 장을 쥐었다");
+    let big = 8 * 8 * 4;
+    assert_eq!(cache.unplaced_bytes(), frame_bytes + big, "최근의 B 와 BIG 을 쥐어야 한다");
     show(&mut store, "BIG");
     assert!(store.take_requests().is_empty(), "바이트는 바이트 LRU 가 쥐고 있어야 한다");
     paint(&cache, &store, "BIG").unwrap();
-    assert_eq!(cache.decodes(), 7, "몫보다 큰 BIG 을 쥐고 있었다");
+    assert_eq!(cache.decodes(), 6, "방금 가려진 BIG 을 다시 풀었다");
+    // 큰 것이 둘이면 나중 것만 남는다.
+    frame(&mut store, "BIG2", 8, 8);
+    paint(&cache, &store, "BIG2").unwrap();
+    show(&mut store, "A");
+    paint(&cache, &store, "A").unwrap();
+    assert_eq!(cache.unplaced_bytes(), frame_bytes + big, "작은 B 와 나중에 가려진 BIG2 만 쥐어야 한다");
+    show(&mut store, "BIG");
+    paint(&cache, &store, "BIG").unwrap();
+    assert_eq!(cache.decodes(), 8, "먼저 가려진 BIG 을 계속 쥐고 있었다");
+}
+
+#[test]
+fn a_still_larger_than_the_budget_is_decoded_once_across_scrolls() {
+    let (mut store, cache) = (ImageStore::default(), DecodedCache::with_budget(16));
+    frame(&mut store, "BIG", 8, 9);
+    for _ in 0..4 {
+        paint(&cache, &store, "BIG").unwrap();
+        cache.retain(&store, &HashSet::new()); // 스크롤로 화면 밖
+        assert_eq!(cache.unplaced_bytes(), 8 * 8 * 4);
+    }
+    assert_eq!(cache.decodes(), 1, "가렸다 보일 때마다 다시 풀었다");
 }
 
 #[test]
@@ -176,4 +206,82 @@ fn frames_of_a_vanished_pane_are_released_not_kept_in_the_lru() {
     assert!(store.image("B").is_none() && store.image("A").is_some());
     assert_eq!(cache.unplaced_bytes(), store.unplaced_bytes(), "푼 그림이 바이트보다 오래 산다");
     assert_eq!(cache.unplaced_bytes(), 4 * 4 * 4, "사라진 패널의 B 를 LRU 에 쥐었다");
+}
+
+#[test]
+fn only_one_visible_crop_leaves_other_crops_within_the_byte_budget() {
+    let (mut store, cache) = (ImageStore::default(), DecodedCache::with_budget(4));
+    frame(&mut store, "A", 4, 10);
+    let crops: Vec<_> = (0..3).map(|x| {
+        let src = [x, 0, 1, 1];
+        show_crop(&mut store, "A", src);
+        Arc::downgrade(&paint_crop(&cache, &store, "A", src).unwrap())
+    }).collect();
+
+    let bytes: usize = crops.iter().filter_map(|crop| crop.upgrade()).map(|a| a.rgba_bytes().len()).sum();
+    assert_eq!(bytes, 8, "화면에 있는 조각과 최근 조각 하나만 쥐어야 한다");
+    assert_eq!(cache.unplaced_bytes(), 4);
+    assert!(crops[0].upgrade().is_none(), "가장 오래 안 보인 조각이 남았다");
+}
+
+#[test]
+fn visible_crops_survive_even_with_no_unplaced_budget() {
+    let (mut store, cache) = (ImageStore::default(), DecodedCache::with_budget(0));
+    frame(&mut store, "A", 4, 10);
+    let left = [0, 0, 1, 1];
+    let right = [1, 0, 1, 1];
+    let a = Arc::downgrade(&cache.get(&store, "A", left).unwrap());
+    let b = Arc::downgrade(&cache.get(&store, "A", right).unwrap());
+
+    cache.retain(&store, &HashSet::from([("A", left), ("A", right)]));
+    assert_eq!(a.upgrade().unwrap().rgba_bytes().len(), 4);
+    assert_eq!(b.upgrade().unwrap().rgba_bytes().len(), 4);
+    assert_eq!(cache.unplaced_bytes(), 0);
+}
+
+#[test]
+fn an_evicted_crop_is_decoded_when_it_returns() {
+    let (mut store, cache) = (ImageStore::default(), DecodedCache::with_budget(0));
+    frame(&mut store, "A", 4, 10);
+    let src = [1, 0, 1, 1];
+    show_crop(&mut store, "A", src);
+    paint_crop(&cache, &store, "A", src).unwrap();
+    for other in [[0, 0, 1, 1], [2, 0, 1, 1]] {
+        show_crop(&mut store, "A", other);
+        paint_crop(&cache, &store, "A", other).unwrap();
+    }
+
+    show_crop(&mut store, "A", src);
+    assert_eq!(paint_crop(&cache, &store, "A", src).unwrap().rgba_bytes(), [10; 4]);
+    assert_eq!(cache.decodes(), 4, "내려간 조각만 돌아올 때 다시 푼다");
+}
+
+#[test]
+fn repeating_frames_with_different_hashes_and_crops_reuse_decodes() {
+    let (mut store, cache) = (ImageStore::default(), DecodedCache::with_budget(8));
+    frame(&mut store, "A", 4, 10);
+    frame(&mut store, "B", 4, 20);
+    let frames = [("A", [0, 0, 1, 1], 10), ("B", [1, 0, 1, 1], 20), ("A", [2, 0, 1, 1], 10)];
+
+    for _ in 0..4 {
+        for (hash, src, pixel) in frames {
+            show_crop(&mut store, hash, src);
+            assert_eq!(paint_crop(&cache, &store, hash, src).unwrap().rgba_bytes(), [pixel; 4]);
+        }
+    }
+    assert_eq!(cache.decodes(), 3);
+    assert_eq!(cache.unplaced_bytes(), 8);
+}
+
+#[test]
+fn unplaced_failed_crops_are_bounded_even_at_zero_pixel_bytes() {
+    let (mut store, cache) = (ImageStore::default(), DecodedCache::default());
+    frame(&mut store, "A", 4, 10);
+    for x in 4..(5 + MAX_UNPLACED_DECODED_ENTRIES as u32) {
+        assert!(cache.get(&store, "A", [x, 0, 1, 1]).is_none());
+    }
+
+    cache.retain(&store, &HashSet::new());
+    assert_eq!(cache.unplaced_bytes(), 0);
+    assert_eq!(cache.inner.borrow().map.len(), MAX_UNPLACED_DECODED_ENTRIES);
 }

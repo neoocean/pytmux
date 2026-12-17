@@ -80,9 +80,12 @@ async def test_promotion_on_busy_to_idle_needs_two_frames():
     """busy→idle 첫 프레임은 깜빡임일 수 있어 승격하지 않고, 다음 idle 에 확정한다
     (§3.4 라치 — 분할하면서 이 상태가 패널에 남아야 한다)."""
     srv, p = _Srv(), _Pane()
-    srv._scan_prompt_promotion(_frame(old_cl="busy", new_cl="idle"), p)
+    first = _frame(old_cl="busy", new_cl="idle")
+    srv._scan_prompt_promotion(first, p)
     assert p.last_prompt == "" and p._busy_exit_miss == 1
-    srv._scan_prompt_promotion(_frame(old_cl="idle", new_cl="idle"), p)
+    second = _frame(old_cl="idle", new_cl="idle")
+    second.now = first.now + 1 / 30
+    srv._scan_prompt_promotion(second, p)
     assert p.last_prompt == "첫 프롬프트" and p._busy_exit_miss == 0
 
 
@@ -123,7 +126,7 @@ async def test_frame_fields_are_fixed():
     것을 아무도 모른다(이 코드의 실패 모드가 정확히 '조용한 무동작')."""
     fr = _frame()
     assert set(sm._ScanFrame.__slots__) == {
-        "txt", "old_cl", "new_cl", "old_hdr", "swap", "changed"}
+        "txt", "old_cl", "new_cl", "old_hdr", "swap", "changed", "now"}
     try:
         fr.swpa = True                      # 오타
         raise AssertionError("오타 필드가 생겼다")

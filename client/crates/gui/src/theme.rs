@@ -162,7 +162,7 @@ pub const UI_CANDIDATES: &[&str] = &[
 /// 크롬은 고정폭으로도 그려진다(부른 쪽이 mono 로 폴백한다). 한글·기호 폴백은
 /// `mono_font::install` 이 이미 깔았다(같은 캐시 한 벌).
 pub fn install_ui(cache: &mut warpui::fonts::Cache) -> Option<warpui::fonts::FamilyId> {
-    match crate::mono_font::pick(UI_CANDIDATES, |n| cache.load_system_font(n)) {
+    match crate::mono_font::pick(UI_CANDIDATES, |n| cache.get_or_load_system_font(n)) {
         Ok((name, family)) => {
             log::info!("크롬 글꼴: {name}");
             Some(family)
@@ -177,6 +177,16 @@ pub fn install_ui(cache: &mut warpui::fonts::Cache) -> Option<warpui::fonts::Fam
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_font_loaders_reuse_successful_families() {
+        // 실제 플랫폼의 FontDB는 warpui 안에서만 만들 수 있어 호출부를 확인한다.
+        for source in [include_str!("mono_font.rs"), include_str!("theme.rs")] {
+            let setup = source.split("#[cfg(test)]").next().unwrap();
+            assert!(!setup.contains("cache.load_system_font("));
+            assert!(setup.contains("cache.get_or_load_system_font("));
+        }
+    }
 
     #[test]
     fn every_major_desktop_has_a_ui_font_candidate() {

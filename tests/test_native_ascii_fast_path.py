@@ -5,7 +5,7 @@
 같은 바이트를 두 길에 각각 먹여 **화면 전체가 같음**을 잰다 — 셀(글·속성 전부)·커서·
 soft-wrap 표식·스크롤백·alt 화면까지.
 
-대조군은 `_draw_ascii` 를 글자당 길(`_draw_chars`)로 갈아끼운 것이다. 스트림은 빠른 길이
+대조군은 문자표 변환 뒤 모든 글자를 `_draw_chars` 로 그린다. 스트림은 빠른 길이
 틀리기 쉬운 자리를 일부러 섞는다: 폭 2 글자 쌍의 앞칸/뒤칸 위에 ASCII 를 덮기 · 줄 끝
 넘김 · DECAWM 끄기 · IRM · 군집(ZWJ·지역 지시자·VS16) · 결합 문자 · SGR · 커서 이동 ·
 alt 화면 · 스크롤 영역.
@@ -17,7 +17,7 @@ import random
 
 import harness  # noqa: F401  (경로 설정)
 from harness import patched
-from pytmuxlib import nativescreen
+from pytmuxlib import cellwidth, nativescreen
 from pytmuxlib.model import Pane
 
 _PIECES = [
@@ -75,10 +75,14 @@ def _run(data: bytes, cols: int, rows: int, chunk: int) -> dict:
     return out
 
 
+def _per_char(screen, data):
+    table = screen.g1_charset if screen.charset else screen.g0_charset
+    screen._draw_chars(data.translate(table))
+
+
 def _both(data, cols, rows, chunk):
     fast = _run(data, cols, rows, chunk)
-    with patched(nativescreen._NativeBase,
-                 _draw_ascii=nativescreen._NativeBase._draw_chars):
+    with patched(nativescreen._NativeBase, _draw_impl=_per_char):
         slow = _run(data, cols, rows, chunk)
     return fast, slow
 
@@ -119,3 +123,119 @@ async def test_ascii_over_wide_pair_halves_breaks_the_pair():
     pane.feed("가나다".encode() + b"\x1b[1;2Hab")   # 「가」의 뒤칸 ~ 「나」의 앞칸
     line = pane.screen.buffer[0]
     assert [line[x].data for x in range(6)] == [" ", "a", "b", " ", "다", ""]
+
+
+async def test_single_cell_runs_follow_ambiguous_mode():
+    boxes = "".join(map(chr, range(0x2500, 0x25a0)))
+    screen = nativescreen.NativeScreen(200, 3)
+    original = cellwidth.ambiguous_wide()
+    calls = []
+    try:
+        for wide in (False, True, False):
+            cellwidth.set_ambiguous_wide(wide)
+            assert all(nativescreen._wcwidth(ch) == 1 and not cellwidth.is_pictographic(ch)
+                       and not cellwidth.is_ambiguous(ch) for ch in boxes)
+            screen.carriage_return()
+            calls.clear()
+            with patched(screen, _draw_ascii=calls.append):
+                screen.draw("a" + boxes + "⎿")
+            assert calls == ["a" + boxes + "⎿"]
+            screen.draw("─·→")
+            assert screen.cursor.x == (5 if wide else 3)
+            calls.clear()
+            with patched(screen, _draw_ascii=calls.append):
+                screen.draw("·→")
+            assert calls == ([] if wide else ["·→"])
+    finally:
+        cellwidth.set_ambiguous_wide(original)
+
+
+async def test_only_identity_charset_skips_translation():
+    class Traced(str):
+        def translate(self, table):
+            calls.append(table)
+            return super().translate(table)
+
+    screen = nativescreen.NativeScreen(10, 2)
+    calls = []
+    screen.draw(Traced("q"))
+    screen.shift_out()
+    screen.draw(Traced("q"))
+    screen.shift_in()
+    screen.define_charset("0", "(")
+    screen.draw(Traced("q"))
+    assert calls == [nativescreen.cs.VT100_MAP] * 2
+    assert [screen.buffer[0][x].data for x in range(3)] == ["q", "─", "─"]
+
+
+async def test_mixed_runs_match_per_char_streams():
+    rng = random.Random(995)
+    pieces = _PIECES + [
+        "a가─b漢", "나 한글A나", "AカナかなB", "┌─┐│░▒▓█▟", "·→한⎿", "가A" * 12,
+        "가a\u0301나", "\uffff", "👨‍💻A한", "\x0e", "\x0f", nativescreen._EXTRA,
+    ]
+    original = cellwidth.ambiguous_wide()
+    try:
+        for wide in (False, True):
+            cellwidth.set_ambiguous_wide(wide)
+            for case in range(80):
+                cols = rng.choice([1, 2, 3, 5, 8, 13, 40])
+                rows = rng.choice([1, 2, 6])
+                chunk = rng.choice([1, 3, 7, 32, 4096])
+                data = ("한A─" + "".join(rng.choices(pieces, k=36))).encode()
+                fast, slow = _both(data, cols, rows, chunk)
+                assert fast == slow, (wide, case, cols, rows, chunk, data)
+    finally:
+        cellwidth.set_ambiguous_wide(original)
+
+
+async def test_mixed_run_wrap_and_overwrite():
+    # 두 경계가 모두 옛 쌍을 자르는 경우와 마지막 한 칸을 남기는 경우.
+    for text in ("가나다\r\x1b[2GA한B", "abcd한A", "가나A한B", "한A가\u0301나B",
+                 "나A가\x1b[4h한B", "나A가\x1b[?7l한B", "한A\uffff나B"):
+        for cols in (1, 2, 5, 8):
+            fast, slow = _both(text.encode(), cols, 5, 4096)
+            assert fast == slow, (text, cols)
+    screen = nativescreen.NativeScreen(5, 3)
+    screen.dirty.clear()
+    screen.draw("abcd한A나")
+    assert screen.dirty == {0, 1}
+    assert (screen.cursor.x, screen.cursor.y) == (5, 1)
+    screen.draw("B다")
+    assert (screen.cursor.x, screen.cursor.y) == (3, 2)
+
+
+async def test_mixed_run_keeps_cell_shadow_and_pens():
+    screen = Pane(0, -1, 20, 3).screen
+    calls = []
+    draw = screen._draw_mixed
+
+    def record(data):
+        calls.append(data)
+        draw(data)
+
+    with patched(screen, _draw_mixed=record):
+        screen.draw("a한─B나")
+        screen.draw("다X")
+        screen.select_graphic_rendition(31)
+        screen.draw("Y字")
+    assert calls == ["a한─B나", "다X", "Y字"]
+    line = screen.buffer[0]
+    sh = line._sh
+    assert sh[0] == 13 and sh[1] != sh[3]
+    assert sh[2::2] == ["a한\uffff─B나\uffff다\uffffX", "Y字\uffff"]
+    assert nativescreen.pack_row(line).cells(13) == [line[x] for x in range(13)]
+    screen.carriage_return()
+    screen.draw("가A")
+    assert line._sh is None
+
+
+async def test_fresh_ascii_line_skips_pair_lookups():
+    class FreshRow(nativescreen.StaticDefaultDict):
+        def get(self, key, default=None):
+            raise AssertionError("빈 행의 폭 2 쌍을 조회했다")
+
+    screen = nativescreen.NativeScreen(10, 2)
+    screen.buffer[0] = FreshRow(screen.default_char)
+    screen.draw("hello")
+    assert screen.cursor.x == 5

@@ -180,7 +180,7 @@ pub fn install_preferred(
     preferred: &str,
 ) -> (warpui::fonts::FamilyId, Option<String>) {
     let (name, family, missed) =
-        match pick_preferred(preferred, CANDIDATES, |n| cache.load_system_font(n)) {
+        match pick_preferred(preferred, CANDIDATES, |n| cache.get_or_load_system_font(n)) {
             Ok(picked) => picked,
             // "글꼴을 못 찾았다"만 남기면 사용자는 무엇을 깔아야 하는지 모른다.
             Err(tried) => panic!("{tried}"),
@@ -190,7 +190,7 @@ pub fn install_preferred(
     }
     log::info!("고정폭 글꼴: {name}");
 
-    let loaded = load_fallbacks(FALLBACK_CANDIDATES, |n| cache.load_system_font(n));
+    let loaded = load_fallbacks(FALLBACK_CANDIDATES, |n| cache.get_or_load_system_font(n));
     if loaded.is_empty() {
         // 이 줄이 **조용한 두부의 유일한 예고**다. 없으면 사용자는 창을 보고서야 안다.
         log::warn!(
@@ -216,7 +216,7 @@ pub fn install_cjk(
     if want.is_empty() {
         return (None, None);
     }
-    match cache.load_system_font(want) {
+    match cache.get_or_load_system_font(want) {
         Ok(family) => {
             log::info!("한글·CJK 글꼴: {want}");
             (Some(family), None)

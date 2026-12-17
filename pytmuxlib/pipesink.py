@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import threading
 from collections import deque
+from concurrent.futures import Future
 
 
 class PipeSink:
@@ -28,6 +29,7 @@ class PipeSink:
         self.closed = False
         self.overflowed = False
         self.failed = False
+        self.drained = Future()
         self._t = threading.Thread(target=self._run, name="pipe-pane-sink",
                                    daemon=True)
         self._t.start()
@@ -86,6 +88,7 @@ class PipeSink:
                     stdin.close()
             except (OSError, ValueError):
                 pass
+            self.drained.set_result(None)
             if self.overflowed:
                 # 안 읽는 대상은 끝까지 기다리지 않는다 — stdin 을 닫고 끝낸다.
                 try:

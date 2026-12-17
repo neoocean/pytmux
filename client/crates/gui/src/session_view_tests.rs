@@ -8585,7 +8585,7 @@ fn the_popup_side_borders_are_continuous_lines_not_glyphs() {
     view.pump_headless();
     let canvas = view.composite_for_paint().expect("캔버스가 없다");
     let segs = view.live_frame_segments(&canvas, base::tint::BorderTint::Local);
-    let frame = SessionView::frame_cells(&canvas, view.state.layout());
+    let frame = SessionView::frame_cells(&segs);
     // 위·아래 비트(`canvas::box_bits('│')`).
     let up_down: u8 = 0b1100;
     let popup_color = canvas.cell(6, 4).map(|c| colors(&c.style).0).expect("팝업 왼 변 칸");
@@ -8688,7 +8688,7 @@ fn the_cells_we_draw_as_lines_are_exactly_the_cells_we_blank() {
     // 한쪽만 바뀌면 선이 두 겹으로 보이거나(글자가 남음) 테두리가 통째로 사라진다.
     let (canvas, layout) = framed_canvas();
     let segs = SessionView::frame_segments(&canvas, Some(&layout), base::tint::BorderTint::Local);
-    let cells = SessionView::frame_cells(&canvas, Some(&layout));
+    let cells = SessionView::frame_cells(&segs);
     assert!(!cells.is_empty(), "빈 목록은 통과가 아니라 고장이다");
     assert_eq!(cells.len(), segs.len());
     for seg in &segs {
@@ -8778,7 +8778,8 @@ fn the_junction_cells_of_a_divider_stay_with_the_frame() {
 #[test]
 fn the_bar_skips_the_cells_the_frame_owns() {
     let (canvas, layout) = split_canvas();
-    let frame = SessionView::frame_cells(&canvas, Some(&layout));
+    let segs = SessionView::frame_segments(&canvas, Some(&layout), base::tint::BorderTint::Local);
+    let frame = SessionView::frame_cells(&segs);
     let divider = &layout.dividers[0];
     let bar = crate::splitter::Bar {
         vertical: true,
@@ -10932,6 +10933,14 @@ fn the_debug_stats_reply_lands_in_the_view_and_the_panel_shows_it() {
     tx.send(LinkEvent::Message(Box::new(reply))).unwrap();
     view.pump_headless();
     let after = view.debug_stats_lines();
+    for rows in [&before, &after] {
+        let tail = &rows[rows.len() - 7..];
+        assert!(tail[0].contains("GUI 프레임 단계"));
+        for (row, label) in tail[1..].iter().zip(["뷰 생성", "배치·페인트", "표면 획득", "GPU 명령·제출", "present 호출", "키→present"]) {
+            assert!(row.trim_start().starts_with(label), "{row}");
+            assert!(row.contains("아직 표본이 없습니다"), "{row}");
+        }
+    }
     let joined = after.join("\n");
     assert!(joined.contains("pid 4242"), "{joined}");
     assert!(joined.contains("1d 1h"), "기동 뒤 시간이 안 적혔다: {joined}");
@@ -10941,6 +10950,18 @@ fn the_debug_stats_reply_lands_in_the_view_and_the_panel_shows_it() {
     let mine = after.iter().position(|l| l.starts_with("pid ")).unwrap();
     let theirs = after.iter().position(|l| l.contains("pid 4242")).unwrap();
     assert!(mine < theirs, "{after:?}");
+
+    let timing = std::rc::Rc::new(warpui::frame_timing::FrameTimings::default());
+    let end = warpui::frame_timing::Instant::now();
+    let ms = std::time::Duration::from_millis;
+    timing.key_received(end - ms(12));
+    timing.presented(warpui::frame_timing::GpuFrame {
+        acquire: ms(1), submit: ms(2), present: ms(3), end,
+    });
+    view.frame_timings = Some(timing);
+    let live = view.debug_stats_lines();
+    let key = live.last().unwrap();
+    assert!(key.contains("키→present") && key.contains("p95 12.000"), "{key}");
 }
 
 #[test]
@@ -14175,7 +14196,7 @@ fn render_gets_its_canvas_only_through_composite_for_paint() {
     //   빠진다(종전 결함의 모양 그대로). 캔버스로 가는 문을 하나로 유지한다 —
     //   그래야 위 오라클 다섯이 `render` 의 그림을 실제로 재는 것이 된다.
     let body = SESSION_VIEW_SRC
-        .split_once("    fn render(&self, _: &AppContext) -> Box<dyn Element> {")
+        .split_once("    fn render(&self, app: &AppContext) -> Box<dyn Element> {")
         .expect("`render` 를 못 찾았다 — 시그니처가 바뀌었으면 이 오라클도 옮길 것")
         .1;
     assert!(
@@ -15145,7 +15166,7 @@ fn overlay_call() -> String {
 #[test]
 fn the_overlay_is_still_handed_the_text_rules() {
     assert!(
-        overlay_call().contains("self.rule_marks()"),
+        overlay_call().contains("Self::text_rules(&canvas)"),
         "오버레이에 글자 선을 안 넘긴다 — 밑줄·취소선이 화면에서 통째로 사라진다"
     );
 }
@@ -20265,6 +20286,41 @@ fn the_canvas_overlay_is_handed_the_image_draws() {
 }
 
 #[test]
+fn scrolling_between_recent_crops_reuses_pixels_and_evicts_older_crops() {
+    let (mut view, tx, _sent) = harness();
+    view.decoded = crate::images::DecodedCache::with_budget(4);
+    let feed = |v: serde_json::Value| tx.send(LinkEvent::Message(Box::new(serde_json::from_value(v).unwrap()))).unwrap();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    let screen = |top| serde_json::json!({"t": "screen", "pane": 1, "alt": false, "top": top,
+                                           "rows": [[["x", {}]]], "cursor": [0, 0], "wrap": []});
+    feed(screen(0));
+    feed(serde_json::json!({"t": "img-put", "hash": "h", "fmt": 24, "w": 3, "h": 1, "size": 9}));
+    let placements: Vec<_> = (0..3).map(|x| serde_json::json!({
+        "hash": "h", "row": x * 4, "col": 0, "cols": 1, "rows": 1, "src": [x, 0, 1, 1],
+    })).collect();
+    feed(serde_json::json!({"t": "img-place", "pane": 1, "alt": false, "placements": placements}));
+    view.pump_headless();
+    view.pump_headless();
+    feed(serde_json::json!({"t": "img-data", "hash": "h", "off": 0, "total": 9, "data": "AQIDBAUGBwgJ"}));
+
+    let draw_at = |view: &mut SessionView, top, pixel| {
+        feed(screen(top));
+        view.pump_headless();
+        let draws = view.image_draws();
+        assert_eq!(draws.len(), 1);
+        assert_eq!(draws[0].asset.rgba_bytes()[0], pixel);
+    };
+    for (top, pixel) in [(0, 1), (4, 4), (8, 7), (4, 4), (8, 7)] {
+        draw_at(&mut view, top, pixel);
+    }
+    assert_eq!(view.decoded.decodes(), 3, "바로 돌아온 조각을 다시 풀었다");
+    assert_eq!(view.decoded.unplaced_bytes(), 4, "최근에 안 보이게 된 조각 하나를 쥐어야 한다");
+
+    draw_at(&mut view, 0, 1);
+    assert_eq!(view.decoded.decodes(), 4, "예산 밖으로 밀려난 조각을 다시 풀어야 한다");
+}
+
+#[test]
 fn an_animation_frame_that_comes_back_is_neither_refetched_nor_redecoded() {
     // 서버의 자동 재생 = 배치의 `hash` 만 바뀐 `img-place`(정본 `kittygfx` ★ 자동 재생). 뷰를 끝까지
     // 몰아 h1 → h2 → h1 → h2 로 돌린다 — 두 바퀴째는 바이트도(`proto` LRU) RGBA 도(`DecodedCache`)
@@ -20303,12 +20359,39 @@ fn an_animation_frame_that_comes_back_is_neither_refetched_nor_redecoded() {
 
 // ── pytmux-795 S3 · 맥 텍스트 영역 모형 배선 ─────────────────────────────────────
 
+// 호스트가 없는 OS에서도 모형·통지 시험은 같은 게시 함수를 직접 거친다.
+fn pump_with_text_area(view: &mut SessionView, ctx: &mut ViewContext<SessionView>) {
+    view.pump(ctx);
+    #[cfg(not(target_os = "macos"))]
+    view.publish_text_area(ctx);
+}
+
+#[test]
+fn only_the_mac_host_receives_a_text_area_from_pump() {
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        for msg in [layout_one_pane(), screen_with_cursor(1, 0)] {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        assert!(view.text_area_model().is_some());
+        let (_, handle) = app.add_window(warpui::platform::WindowStyle::NotStealFocus, move |_| view);
+        app.update(move |ctx| {
+            handle.update(ctx, |view, vctx| {
+                crate::a11y_text_area::clear_for_test();
+                view.pump(vctx);
+                assert_eq!(crate::a11y_text_area::current_text().is_some(), cfg!(target_os = "macos"));
+            });
+        });
+    });
+}
+
 /// pytmux-795 S4 — ★ 호출부 오라클: `pump` 가 글이 바뀌면 낭독기에 값 통지를, 삽입점만
 /// 움직이면 선택 통지를 보내고, **같은 화면이면 아무것도** 안 보낸다. 칸 자리
 /// (`accessibilityFrameForRange:` 의 재료)도 패널 안쪽 자리에서 싣는다.
 /// 시험 판에는 키 창이 없다(`active_window() == None`) — 그때는 각 창이 알린다(`should_publish`).
 /// 박자(250ms)는 `a11y_clock` 을 1초씩 뒤로 밀어 넘긴다 — «안 보냈다» 가 박자 탓이 아니게.
-/// 뮤테이션: `pump` 의 `publish_text_area` 호출을 지우면 · `text_area_geometry` 가 `None` 을 주면 ·
+/// 뮤테이션: 모형 게시 호출을 지우면 · `text_area_geometry` 가 `None` 을 주면 ·
 /// 패널 자리(`pane_rect`)를 빼면 · 변화 비교 없이 늘 알리면 떨어진다.
 /// ⚠ AppKit 에 실제로 가는 길(`host_view.m`)과 VoiceOver 청취는 여기서 못 잰다.
 #[test]
@@ -20339,7 +20422,7 @@ fn pump_notifies_the_screen_reader_only_when_the_text_area_changes() {
             handle.update(ctx, |view, vctx| {
                 let me = vctx.window_id();
                 let both = base::a11y_text::Change { value: true, selection: true };
-                view.pump(vctx);
+                pump_with_text_area(view, vctx);
                 assert_eq!(
                     crate::a11y_text_area::take_posted(),
                     vec![(me, both)],
@@ -20349,7 +20432,7 @@ fn pump_notifies_the_screen_reader_only_when_the_text_area_changes() {
                 view.note_cell_size(8.0, 16.0);
                 view.note_canvas_for_test(4.0, 30.0, 800.0, 600.0);
                 view.a11y_clock -= std::time::Duration::from_secs(1);
-                view.pump(vctx);
+                pump_with_text_area(view, vctx);
                 assert_eq!(crate::a11y_text_area::take_posted(), vec![], "같은 화면인데 또 알렸다");
                 // 칸 자리 = 캔버스 자리 + 패널 안쪽 자리(2, 1) × 칸.
                 let (cw, ch) = view.cell_px.get().expect("칸 크기");
@@ -20368,7 +20451,7 @@ fn pump_notifies_the_screen_reader_only_when_the_text_area_changes() {
                 tx.send(LinkEvent::Message(Box::new(screen(serde_json::json!([[["$ ls", {}]]]), [4, 0]))))
                     .unwrap();
                 view.a11y_clock -= std::time::Duration::from_secs(1);
-                view.pump(vctx);
+                pump_with_text_area(view, vctx);
                 assert_eq!(
                     crate::a11y_text_area::take_posted(),
                     vec![(me, both)],
@@ -20378,7 +20461,7 @@ fn pump_notifies_the_screen_reader_only_when_the_text_area_changes() {
                 tx.send(LinkEvent::Message(Box::new(screen(serde_json::json!([[["$ ls", {}]]]), [1, 0]))))
                     .unwrap();
                 view.a11y_clock -= std::time::Duration::from_secs(1);
-                view.pump(vctx);
+                pump_with_text_area(view, vctx);
                 assert_eq!(
                     crate::a11y_text_area::take_posted(),
                     vec![(me, base::a11y_text::Change { value: false, selection: true })],
@@ -20391,7 +20474,7 @@ fn pump_notifies_the_screen_reader_only_when_the_text_area_changes() {
 
 /// pytmux-795 S3 — `pump` 가 활성 패널의 보이는 글을 텍스트 영역 모형으로 내놓는다(맥 호스트
 /// 뷰가 `accessibilityValue`·줄 ↔ 위치를 거기서 답한다). 판이 뜨면 거둬들인다(`None` → 상류 동작).
-/// 뮤테이션: `pump` 의 `publish` 호출을 지우면 · `text_area_model` 의 판 판정을 지우면 · 커서를 안 넘기면 떨어진다.
+/// 뮤테이션: 모형 게시 호출을 지우면 · `text_area_model` 의 판 판정을 지우면 · 커서를 안 넘기면 떨어진다.
 /// ⚠ ObjC 쪽과 VoiceOver 실제 낭독은 여기서 못 잰다(이 상자는 Windows · 사람 몫).
 #[test]
 fn pump_publishes_the_active_pane_text_area() {
@@ -20414,7 +20497,7 @@ fn pump_publishes_the_active_pane_text_area() {
         let (_window_id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
         app.update(move |ctx| {
             handle.update(ctx, |view, vctx| {
-                view.pump(vctx);
+                pump_with_text_area(view, vctx);
                 assert_eq!(
                     crate::a11y_text_area::current_text().as_deref(),
                     Some("$ ls\na.txt  b.txt\n$"),
@@ -20427,7 +20510,7 @@ fn pump_publishes_the_active_pane_text_area() {
                 );
                 // 판이 뜨면 패널 글을 거둔다 — 그때 키와 눈은 판에 있다.
                 view.screens.open(base::screens::Screen::Keys);
-                view.pump(vctx);
+                pump_with_text_area(view, vctx);
                 assert_eq!(
                     crate::a11y_text_area::current_text(),
                     None,
@@ -21414,3 +21497,277 @@ fn kitty_ime_commit_goes_to_the_pane_once() {
     assert_eq!(kitty_key_frames(&mut view, &sent), [(None, b"\x1b[0;;54620:44544u".to_vec())]);
 }
 
+
+thread_local! {
+    pub(super) static PAINT_COMPOSITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn one_paint_composite_per_render() {
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        assert_eq!(view.canvas_size(), Some((80, 4)));
+        app.update(|ctx| {
+            for screen in [None, Some(Screen::Keys), Some(Screen::Commands)] {
+                if let Some(screen) = screen {
+                    view.screens.open(screen);
+                }
+                PAINT_COMPOSITES.with(|n| n.set(0));
+                let _ = view.render(ctx);
+                assert_ne!(view.painted_cells.get(), 0);
+                assert_eq!(PAINT_COMPOSITES.with(|n| n.get()), 1);
+            }
+        });
+        // 판의 크기를 재려고 카운터를 우회해 직접 합성하는 길도 막는다.
+        assert_eq!(include_str!("session_view.rs").matches(".composite()").count(), 1);
+    });
+}
+
+thread_local! {
+    pub(super) static FRAME_SEGMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn one_frame_segment_pass_per_render() {
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        app.update(|ctx| {
+            FRAME_SEGMENTS.with(|n| n.set(0));
+            let _ = view.render(ctx);
+            assert_eq!(FRAME_SEGMENTS.with(|n| n.get()), 1);
+        });
+    });
+}
+
+#[test]
+fn only_adjacent_unsent_resizes_collapse() {
+    let (mut view, _tx, sent) = harness();
+    for cols in 101..=112 {
+        view.report_grid(cols, 30);
+    }
+    assert_eq!(view.pending.len(), 1);
+    view.pending.push(Outgoing::Input(vec![b'x']));
+    view.report_grid(113, 31);
+    view.report_grid(114, 32);
+    view.pending.push(Outgoing::Focus { on: true });
+    view.report_grid(115, 33);
+    view.note_device_cell(9., 18., 1.);
+    view.report_grid(115, 33);
+    view.flush_outgoing();
+    view.report_grid(116, 34);
+    view.flush_outgoing();
+    let sent = sent.lock().unwrap();
+    let [Outgoing::Resize(a), Outgoing::Input(key), Outgoing::Resize(b),
+        Outgoing::Focus { on: true }, Outgoing::Resize(c), Outgoing::Resize(d)] = sent.as_slice()
+    else {
+        panic!("크기와 입력 순서가 다르다: {sent:?}");
+    };
+    assert_eq!((a.cols, a.rows), (112, 30));
+    assert_eq!(key, b"x");
+    assert_eq!((b.cols, b.rows), (114, 32));
+    assert_eq!((c.cols, c.rows, c.cell()), (115, 33, Some((9, 18))));
+    assert_eq!((d.cols, d.rows), (116, 34));
+}
+
+#[test]
+fn first_frame_and_first_reply_wake_only_their_own_pump() {
+    let (link, _tx, sent) = ServerLink::detached_awaiting_hello("first");
+    let (other, _other_tx, _other_sent) = ServerLink::detached("other");
+    let rx = crate::wake_for(&link);
+    let other_rx = crate::wake_for(&other);
+    let reader = link.waker();
+    let frame = crate::first_frame_wake(&link).unwrap();
+    let mut view = SessionView::with_font(link, warpui::fonts::FamilyId(0));
+    reader.wake();
+    assert_eq!(rx.try_recv(), Ok(()));
+    view.flush_outgoing();
+    assert!(sent.lock().unwrap().is_empty());
+    frame();
+    assert_eq!(rx.try_recv(), Ok(()));
+    view.report_grid(132, 41);
+    view.flush_outgoing();
+    assert!(crate::first_frame_wake(&view.link).is_none());
+    reader.wake();
+    assert_eq!(rx.try_recv(), Ok(()));
+    assert!(rx.is_empty() && other_rx.is_empty());
+    assert!(matches!(sent.lock().unwrap().as_slice(), [Outgoing::Hello(_), Outgoing::Resize(_)]));
+    // 헤드리스 Presenter는 OS의 프레임 완료 콜백을 호출하지 않는다.
+    let init = source_after("pub fn new(link: ServerLink,", 4000);
+    assert!(init.contains("crate::first_frame_wake(&link)") && init.contains("ctx.on_next_frame_drawn(wake)"));
+}
+
+#[test]
+fn ascii_padding_keeps_all_cells_and_only_splits_long_tails() {
+    for (prefix, n, split) in [("abc", 15, false), ("a->b", 16, true), ("", 80, false),
+                               ("한글", 18, false), ("abc", 120, true)] {
+        let text = format!("{prefix}{}", " ".repeat(n));
+        let mut pieces = SessionView::row_pieces(&text, 0, None, true);
+        let original = pieces.clone();
+        SessionView::split_ascii_padding(&mut pieces);
+        if split {
+            assert_eq!(pieces, vec![(prefix.into(), prefix.len()), (" ".repeat(n), n)]);
+        } else {
+            assert_eq!(pieces, original);
+        }
+    }
+}
+
+#[test]
+fn scrolling_after_idle_only_lays_out_incoming_rows() {
+    use warpui::{EntityIdSet, Presenter, WindowInvalidation};
+    use warpui::platform::WindowStyle;
+
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, _sent) = harness();
+        tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+        view.pump_headless();
+        view.cell_px.set(Some((8., 16.)));
+        let (id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        let mut updated = EntityIdSet::default();
+        updated.insert(app.root_view_id(id).unwrap());
+        let invalidation = WindowInvalidation { updated, ..Default::default() };
+        let mut presenter = Presenter::new(id);
+        app.update(move |ctx| {
+            let mut paint = |top: usize| {
+                // 자리표와 커서는 고정해 스크롤만 비교한다.
+                let lines = ["a", "b", "c", "d", "e"];
+                let screen = a11y_screen(&["probe", lines[top], lines[top + 1], lines[top + 2]]);
+                tx.send(LinkEvent::Message(Box::new(screen))).unwrap();
+                handle.update(ctx, |v, _| { v.pump_headless(); });
+                presenter.invalidate(invalidation.clone(), ctx);
+                presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
+                handle.update(ctx, |v, _| {
+                    let cache = v.row_cache.borrow();
+                    assert_eq!(cache.layout_counts(), [1; 4]);
+                    cache.hits
+                })
+            };
+            for (from, to) in [(0, 1), (1, 0), (0, 2), (2, 0)] {
+                paint(from);
+                assert_eq!(paint(from), 4);
+                assert_eq!(paint(from), 4);
+                assert_eq!(paint(to), 4 - from.abs_diff(to));
+            }
+        });
+    });
+}
+
+#[test]
+fn padding_scene_preserves_positions_colors_and_copied_text() {
+    use warpui::{EntityIdSet, Presenter, WindowInvalidation};
+    use warpui::platform::WindowStyle;
+
+    warpui::App::test((), |mut app| async move {
+        let (mut view, tx, sent) = harness();
+        let line = format!("a->b{}", " ".repeat(76));
+        let screen = serde_json::from_value(serde_json::json!({
+            "t": "screen", "pane": 1, "cursor": [30, 3], "wrap": [], "top": 0,
+            "rows": [
+                [["probe", {}]],
+                [[line, {"fg": "red"}]],
+                [[line, {"bg": "blue", "un": true, "st": true}]],
+                [[line, {}]]
+            ]
+        })).unwrap();
+        for msg in [layout_one_pane(), screen] {
+            tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        }
+        view.pump_headless();
+        view.config.mouse = true;
+        view.config.mouse_drag_copy = base::config::DragCopy::On;
+        view.config.cursor_style = "block".into();
+        view.cell_px.set(Some((8., 16.)));
+        let (id, handle) = app.add_window(WindowStyle::NotStealFocus, move |_| view);
+        let mut updated = EntityIdSet::default();
+        updated.insert(app.root_view_id(id).unwrap());
+        let invalidation = WindowInvalidation { updated, ..Default::default() };
+        app.update(move |ctx| {
+            let mut paint = |split: bool, policy: &str, select: bool| {
+                handle.update(ctx, |v, _| {
+                    v.monospace_padding = split;
+                    v.config.disable_ligatures = policy.into();
+                    if select {
+                        v.handle_mouse_down((0, 1), false);
+                        v.handle_mouse_drag(Some((21, 1)));
+                        assert!(v.selection.is_some());
+                    }
+                });
+                let mut presenter = Presenter::new(id);
+                presenter.invalidate(invalidation.clone(), ctx);
+                let scene = presenter.build_scene(vec2f(800., 600.), 1., None, ctx);
+                let texts: Vec<_> = scene.painted_texts().collect();
+                let run = texts.iter().find(|t| t.text.starts_with("a->b")).unwrap();
+                let y = run.bounds.origin_y();
+                // 시험 글꼴의 자연폭은 0이다. GridRun이 잡은 조각 원점부터 칸을 센다.
+                let mut cells = Vec::new();
+                for t in texts.iter().filter(|t| t.bounds.origin_y() == y) {
+                    for (i, ch) in t.text.chars().enumerate() {
+                        cells.push((ch, t.bounds.origin_x() + 8. * i as f32, y, t.color));
+                    }
+                }
+                assert_eq!(cells.iter().map(|c| c.0).collect::<String>(), line);
+                assert_eq!(run.text.len(), if split && !select { 4 } else if select { 22 } else { 80 });
+                let rest: Vec<_> = texts.iter().filter(|t| t.bounds.origin_y() != y)
+                    .map(|t| (t.text.clone(), t.bounds, t.color)).collect();
+                let rects: Vec<_> = scene.layers().flat_map(|l| &l.rects)
+                    .map(|r| (r.bounds, format!("{:?}", r.background))).collect();
+                let copied = handle.update(ctx, |v, _| {
+                    if !select {
+                        v.handle_mouse_down((0, 1), false);
+                        v.handle_mouse_drag(Some((21, 1)));
+                    }
+                    v.handle_mouse_up(Some((21, 1)));
+                    v.flush_outgoing();
+                    let out = std::mem::take(&mut *sent.lock().unwrap());
+                    let (x0, x1) = out.iter().find_map(|o| match o {
+                        Outgoing::Command(Command::CopyRange { pane: 1, y0: 1, x0, y1: 1, x1 }) =>
+                            Some((*x0 as usize, *x1 as usize)),
+                        _ => None,
+                    }).expect("복사 범위");
+                    let text = v.state.pane_lines(1).unwrap()[1][x0..=x1].to_owned();
+                    tx.send(LinkEvent::Message(Box::new(ServerMessage::Selection { text }))).unwrap();
+                    let copied = v.pump_messages().1.unwrap();
+                    v.flash = None;
+                    copied
+                });
+                assert_eq!(copied, line[..22]);
+                (cells, rest, rects, copied)
+            };
+            for policy in ["cursor", "always", "never"] {
+                for select in [false, true] {
+                    assert_eq!(paint(false, policy, select), paint(true, policy, select));
+                }
+            }
+        });
+    });
+}
+
+#[test]
+fn minimized_pump_keeps_pending_sends_and_reconnects_fast() {
+    let (mut view, tx, _) = harness();
+    let slow = std::time::Duration::from_millis(250);
+    let rate = |view: &SessionView| crate::pump_rate::interval(true, view.pump_needs_fast_tick());
+    assert_eq!(rate(&view), slow);
+
+    view.pending.push(Outgoing::Focus { on: false });
+    assert_eq!(rate(&view), crate::pump_rate::PUMP);
+    view.flush_outgoing();
+    assert_eq!(rate(&view), slow);
+
+    let worker = view.shell_result.clone();
+    assert_eq!(rate(&view), crate::pump_rate::PUMP);
+    drop(worker);
+    assert_eq!(rate(&view), slow);
+
+    let (connect, _) = reattaching_connector();
+    view.supervisor = proto::supervise::Supervisor::with_connector(true, connect);
+    tx.send(LinkEvent::Ended("드롭".into())).unwrap();
+    view.pump_headless();
+    assert!(view.supervisor.attempting());
+    assert_eq!(rate(&view), crate::pump_rate::PUMP);
+    view.supervisor.cancel_reconnect();
+}

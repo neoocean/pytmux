@@ -177,7 +177,7 @@ async def select(server, client, pane, win, view, motion, req_token):
         return False
     if motion == "copy" and old is not None:
         lo, hi = old.bounds
-        await server._send_to(client, ps._selection_msg("".join(im.clusters[lo:hi]), req_token))
+        await server._send_user_copy(client, ps._selection_msg("".join(im.clusters[lo:hi]), req_token))
         return True
     if motion == "clear" and old is None:
         return False
@@ -286,8 +286,9 @@ def hold_raw(server, client, pane, msg):
     if isinstance(data, str) and data in tuple(base64.b64encode(k).decode("ascii") for k in ctrl_c):
         lo, hi = old.bounds
         encoded = base64.b64encode("".join(view.imap.clusters[lo:hi]).encode("utf-8"))
-        server._spawn(server._send_to(client, {"t": "clipboard", "pane": pane.id, "src": "user",
-                                               "data": encoded.decode("ascii")}), "vim_prompt_copy")
+        server._spawn(server._send_user_copy(
+            client, {"t": "clipboard", "pane": pane.id, "src": "user", "data": encoded.decode("ascii")},
+            server._copy_order(client)), "vim_prompt_copy")
         return True
     from . import promptedit
 

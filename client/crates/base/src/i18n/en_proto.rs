@@ -219,6 +219,7 @@ pub static EN: &[(&str, &str)] = &[
     ("새 패널 셸(bash·zsh·PowerShell)에 셸 통합(OSC 133 블록·OSC 7 cwd) 자동 주입 on/off — 새 패널부터 발효(shell-integration on|off|toggle)", "Auto-inject shell integration (OSC 133 blocks, OSC 7 cwd) into new pane shells (bash, zsh, PowerShell) on/off — applies to new panes (shell-integration on|off|toggle)"),
     ("Claude 패널 첫 줄에 가장 최근 프롬프트 고정 바 on/off(prompt-history-bar on|off|toggle)", "Pin the latest prompt on the first row of Claude panes on/off (prompt-history-bar on|off|toggle)"),
     ("namesync 규칙 경로에서 Claude 가 뜨면 탭·패널·세션 이름 자동 통일 on/off(namesync-auto on|off|toggle)", "Auto-unify tab, pane and session names when Claude starts in a namesync rule path on/off (namesync-auto on|off|toggle)"),
+    ("시스템 재시작 뒤 pytmux 를 다시 띄우면 돌고 있던 Claude 세션을 자동 리줌 on/off(claude-restore on|off|toggle)", "Auto-resume the Claude sessions that were running when the system restarted on/off (claude-restore on|off|toggle)"),
     ("셸 명령 실행", "Run shell command"),
     ("옵션 설정 (prefix/mouse/status-*/mode-keys 등)", "Set option (prefix/mouse/status-*/mode-keys etc.)"),
     ("원격 pytmux 서버의 탭을 이 pytmux 에 어태치 (remote-attach <host>) — §1.7 페더레이션", "Attach a remote pytmux server's tabs into this one (remote-attach <host>) — federation"),

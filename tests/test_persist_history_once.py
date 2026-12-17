@@ -13,6 +13,8 @@
      더 옛 꼴(`screen` 만 있고 viewport 없음)도 함께 잰다.
 """
 import json
+import random
+from unittest.mock import patch
 
 import harness  # noqa: F401
 from pytmuxlib.model import Pane
@@ -155,3 +157,97 @@ async def test_pre_viewport_file_with_screen_only_still_imports():
     while got and not got[-1]:
         got.pop()
     assert got == lines, (got, lines)
+
+
+def _restored_screen(scr):
+    def row(line):
+        return (getattr(line, "wrapped", False), tuple(line), tuple(line[x] for x in range(scr.columns)))
+    c = scr.cursor
+    return (scr.scrolled, scr.dirty_shift, scr.dirty.copy(), (c.x, c.y, c.hidden, c.attrs),
+            [row(scr.buffer[y]) for y in range(scr.lines)])
+
+
+def test_direct_history_matches_vt():
+    rng = random.Random(983)
+    colors = ["\x1b[0;31m", "\x1b[0;1;4:3;58;2;10;20;30;38;2;40;50;60m",
+              "\x1b[38;5;123m", "\x1b[0;48;2;20;30;40m"]
+    other = ["\x1b]8;;https://example.org\x1b\\link\x1b]8;;\x1b\\",
+             "👩‍💻🙂", "e\u0301", "\u0301", "끝\uffff", "x" * 33, "\x1b[31mred", "\x1b[0m"]
+    for i in range(64):
+        height = rng.choice([1, 2, 4, 7])
+        limit = rng.choice([1, 21, 250])
+        panes = [Pane(-1, -1, 16, height, history_limit=limit) for _ in range(2)]
+        for p in panes:
+            p._main.history.top.budget = 1500 if i % 3 == 0 else None
+        hist = []
+        for _ in range(14):
+            hist += [rng.choice(["", "abc   ", "한글  ", "x" * 16, "a한b",
+                                 rng.choice(colors) + "hi한" + "\x1b[0m tail"])
+                     for _ in range(rng.randrange(1, 16))]
+            hist.append(rng.choice(other))
+        hist += ["a", "b"] * 6
+        if i % 4 == 0:
+            hist += ["\x1b[2Aoverwrite", "x" * 16, "\x1b[3J"]
+        d = dict(history=hist, viewport=["\u0301", "z", "", "\x1b[32mend"][:height],
+                 cursor=dict(x=3, y=1, hidden=True), alt_active=i % 2,
+                 alt_viewport=["alt", "글"], alt_cursor=dict(x=1, y=1))
+        a, b = panes
+        with patch.object(Pane, "_restore_history", lambda p, h, v:
+                          p.feed("\r\n".join(h + v).encode("utf-8", "ignore"))):
+            a.import_state(d)
+        b.import_state(d)
+        for data in (b"", b"\x1b[?1049l\r\nnext\r\nmore"):
+            if data:
+                a.feed(data)
+                b.feed(data)
+            assert a._feed_seq == b._feed_seq and a._child_wrote == b._child_wrote
+            assert a.alt_active == b.alt_active and a._gfx_scrolled() == b._gfx_scrolled()
+            assert _restored_screen(a.screen) == _restored_screen(b.screen), i
+            assert _restored_screen(a._main) == _restored_screen(b._main), i
+            left, right = [p._main.history.top for p in panes]
+            assert (len(left), left.nbytes) == (len(right), right.nbytes), i
+            for x, y in zip(left, right):
+                assert all(getattr(x, k) == getattr(y, k) for k in x.__slots__), (i, x, y)
+
+
+def test_history_bypasses_tokenizer_between_complex_rows():
+    p = Pane(-1, -1, 24, 3)
+    colored = "\x1b[0;1;31mred\x1b[0m plain"
+    lines = ["abc"] * 20 + ["👋", "\x1b[32m", "green", "\x1b[0m"] + [colored] * 20
+    with patch.object(p._tok, "feed", wraps=p._tok.feed) as feed:
+        p.import_state(dict(history=lines, viewport=["a", "", ""]))
+    seen = b"".join(c.args[0] for c in feed.call_args_list)
+    assert seen.count(b"abc") <= 2 and seen.count(b"red") <= 2
+    assert b"green" in seen and "👋".encode() in seen
+    assert p._main.scrolled == len(lines)
+
+
+def test_history_cap_keeps_absolute_image_and_prompt_positions():
+    from pytmuxlib import blocks
+
+    source = Pane(-1, -1, 40, 5)
+    source.feed(b"\x1b[2;4H\x1b_Ga=T,f=24,s=1,v=1,i=7,c=1,r=1,C=1;AQID\x1b\\")
+    state = source.export_state()
+    assert state["gfx"]
+    state["history"] = [f"row {i}" for i in range(2100)]
+    state["viewport"][1] = "\x1b]133;A\x07prompt"
+    p = Pane(-1, -1, 40, 5, history_limit=100)
+    p.osc_handler = blocks.pane_osc
+    p.import_state(state)
+    assert p._main.scrolled == 2100
+    assert len(p._main.history.top) == 100 and p._main.history.top[0].text == "row 2000"
+    assert p.gfx.placements()[0].abs_row == 2101
+    # OSC가 도착하는 순간은 마지막 세 줄이 아직 밀려들기 전이다.
+    ref = Pane(-1, -1, 40, 5, history_limit=100)
+    ref.osc_handler = blocks.pane_osc
+    ref.feed("\r\n".join(state["history"] + state["viewport"]).encode())
+    assert p._blocks_segmenter.blocks[0].start_row == ref._blocks_segmenter.blocks[0].start_row == 104
+    assert p._blocks_dirty
+
+
+def test_empty_last_view_preserves_child_output_flag():
+    for hist in (["abc"], ["", ""], ["👋"], ["\x1b[31mred", "\x1b[0m"]):
+        p = Pane(-1, -1, 8, 1)
+        p.import_state(dict(history=hist, viewport=[""]))
+        assert p._child_wrote and p._feed_seq == 2, hist  # 화면과 커서 이동
+        assert p._main.scrolled == len(hist)

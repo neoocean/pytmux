@@ -1953,7 +1953,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 for _k in ("coalesce_repaints", "nest_auto_attach", "vt_parser",
                            "window_size", "exit_empty", "exit_bang", "shell_integration",
                            "prompt_history_bar",
-                           "namesync_auto", "history_limit", "auto_rename",
+                           "namesync_auto", "claude_restore", "history_limit", "auto_rename",
                            "border_status", "monitor_activity", "monitor_bell"):
                     if _k in msg:
                         self.server_opts[_k] = msg[_k]
@@ -1990,6 +1990,11 @@ def build_client_app(sock_path: str, config: dict | None = None,
                         # (purpose=="usage" 트리 팝업은 token-usage→token-log 통합
                         #  (2026-06-12)으로 제거 — 요청자가 더 없다.)
                         self._open_choose_tree(msg)
+                # 늦게 채운 앱 이름(서버가 시한을 넘겨 빈 이름으로 먼저 답한 뒤) — 열린 목록만 바꾼다.
+                elif isinstance(self.screen, ChooseTreeScreen):
+                    self.screen.update_names(msg)
+                else:
+                    self._fill_tab_switcher_panes(msg)
             elif t == "content":
                 # 콘텐츠 탭 서버 자료 회신(pytmux-745) — 패널 id 로 짝지어 상태에 싣는다.
                 clientcontent.on_content(self, msg)
@@ -2788,6 +2793,7 @@ def build_client_app(sock_path: str, config: dict | None = None,
                     "shell-integration": "shell_integration",
                     "prompt-history-bar": "prompt_history_bar",
                     "namesync-auto": "namesync_auto",
+                    "claude-restore": "claude_restore",
                     "history-limit": "history_limit",
                     "automatic-rename": "auto_rename",
                     "pane-border-status": "border_status",

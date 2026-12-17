@@ -472,6 +472,10 @@ pub trait Window: 'static + WindowContext + std::any::Any {
 }
 
 pub trait WindowContext {
+    fn frame_timings(&self) -> Option<&std::rc::Rc<crate::frame_timing::FrameTimings>> {
+        None
+    }
+
     /// Returns the current inner (content) size of the window, in logical
     /// pixels.
     fn size(&self) -> Vector2F;

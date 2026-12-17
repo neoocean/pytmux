@@ -1,6 +1,16 @@
 use super::*;
 
 #[test]
+fn frame_latency_only_overrides_valid_depths() {
+    for (value, depth) in [("1", 1), ("2", 2), ("3", 3)] {
+        assert_eq!(frame_latency(Some(value), 9), depth);
+    }
+    for value in [None, Some(""), Some("0"), Some("4"), Some("-1"), Some("1.5"), Some("two")] {
+        assert_eq!(frame_latency(value, 9), 9);
+    }
+}
+
+#[test]
 fn test_is_unsupported_llvmpipe_adapter() {
     let supported_adapter_info = wgpu::AdapterInfo {
         name: "llvmpipe (LLVM 17.0.6, 256 bits)".to_owned(),
@@ -131,4 +141,61 @@ fn test_is_unsupported_intel_uhd_adapter() {
         transient_saves_memory: Some(false),
         limit_bucket: None,
     }));
+}
+
+#[test]
+fn dx12_failure_retries_full_search_once() {
+    for failure in ["surface", "no adapter", "device", "configure"] {
+        let mut attempts = Vec::new();
+        let chosen = select_for_window(Some(&Backend::Dx12), |probe| {
+            attempts.push(probe.copied());
+            if probe.is_some() {
+                return Err(anyhow!(failure));
+            }
+            Ok(Backend::Vulkan)
+        })
+        .unwrap();
+        assert_eq!(chosen, Backend::Vulkan);
+        assert_eq!(attempts, [Some(Backend::Dx12), None]);
+    }
+    assert!(
+        select_for_window::<Backend, ()>(None, |probe| {
+            assert!(probe.is_none());
+            Err(anyhow!("no device"))
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn dx12_probe_preserves_full_search_priority() {
+    use AdapterFeatureSet::*;
+    use AdapterSupport::*;
+    // Windows 의 마지막 동점 판정은 DX12(1), Vulkan(2) 순이다.
+    for stability in [Supported, SupportedWithIssues, Unsupported] {
+        for power in 0..=4 {
+            // 이 상자에서 가장 앞선 GPU — DX12 쪽은 문제가 있어 밀렸어도 Vulkan 으로는 쓸 수 있다.
+            // 진짜 GPU 가 하나도 없으면(2 이상) Vulkan 에만 보이는 GPU 가 있을 수 있다.
+            for best_power in 0..=power {
+                for features in [Full, MissingMinorFeatures] {
+                    let dx = (stability, power, features, 1);
+                    let vk = (Supported, if best_power > 1 { 0 } else { best_power }, Full, 2);
+                    let best = select_for_window(Some(&dx), |probe| {
+                        if let Some(candidate) = probe {
+                            if can_finish_probe(stability, power, Some(best_power), features) {
+                                return Ok(*candidate);
+                            }
+                            return Err(anyhow!("compare all"));
+                        }
+                        Ok(dx.min(vk))
+                    })
+                    .unwrap();
+                    assert_eq!(best, dx.min(vk));
+                }
+            }
+        }
+    }
+    for (power, finishes) in [(0, true), (1, true), (2, false), (4, false)] {
+        assert_eq!(can_finish_probe(Supported, power, Some(power), Full), finishes);
+    }
 }

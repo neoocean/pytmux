@@ -10,6 +10,7 @@ import os
 import time
 
 from . import content as _content
+from .claude import sessionrestore
 from . import featurecalls_life, ipc, proc, ptyhostmgr, pty_backend, version
 from .model import Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
@@ -550,6 +551,8 @@ class ServerPersistMixin:
             return "self"
         if not proc.is_alive(pid):
             return "stale"
+        if proc.IS_WINDOWS:
+            self._evict_identity = proc.win_process_identity(pid)
         # ⚠ `launcher` 는 **함수 안에서** 문다 — 모듈 머리에서 물면 서버 쪽 모듈이
         # CLI 진입 모듈을 거쳐 가는 고리가 생긴다(그 모듈은 반대로 서버를 지연
         # import 하는 쪽이다).
@@ -563,7 +566,8 @@ class ServerPersistMixin:
         with contextlib.suppress(Exception):
             from .launcher import control_request
             asked = bool(control_request(
-                self.sock_path, {"t": "kill-server"}, timeout=_EVICT_ASK_TIMEOUT))
+                self.sock_path, {"t": "kill-server", "reason": "evict-previous-owner"},
+                timeout=_EVICT_ASK_TIMEOUT))
         self._evict_pid = pid
         self._evict_asked = asked
         self._log_error(
@@ -595,7 +599,9 @@ class ServerPersistMixin:
         self._evict_pid = None
         deadline = time.monotonic() + max(0.0, grace)
         while time.monotonic() < deadline:
-            if not proc.is_alive(pid):
+            alive = (await asyncio.to_thread(proc.is_alive, pid) if proc.IS_WINDOWS
+                     else proc.is_alive(pid))
+            if not alive:
                 self._log_error("evict_previous_owner",
                                 f"앞 서버 pid={pid} 가 질서 있게 물러났다")
                 return "gone"
@@ -624,7 +630,15 @@ class ServerPersistMixin:
                 f"앞 서버 pid={pid} 가 안 물러났지만 «우리 것»임을 확인 못 했다"
                 f"(확인={ours!r}) — 쏘지 않는다(pid 재사용일 수 있다)")
             return "unverified"
-        self._kill_pid_only(pid)
+        if proc.IS_WINDOWS:
+            identity = getattr(self, "_evict_identity", None)
+            if not proc.win_terminate_matching(pid, identity):
+                if not proc.is_alive(pid):
+                    return "gone"
+                current = proc.win_process_identity(pid)
+                return "unverified" if current != identity else "alive"
+        else:
+            self._kill_pid_only(pid)
         gone = not proc.is_alive(pid)
         self._log_error(
             "evict_previous_owner",
@@ -1180,6 +1194,7 @@ class ServerPersistMixin:
         닫고 루프를 멈춘다. 일반 shutdown() 은 p.pty.terminate()로 자식을 죽여 host 세션을
         잃으므로 이 경로에선 절대 쓰면 안 된다. 원격 프록시 reader 만 떼고 host 연결을
         끊는다(host 는 미전송 출력을 버퍼링→후속 서버가 flush)."""
+        sessionrestore.stopping(self, "preserve")
         self.running = False
         self.remote_shutdown()
         for p in self._all_panes():
@@ -1270,6 +1285,7 @@ class ServerPersistMixin:
     def _do_execv(self, argv):
         # ⓐ 넘길 master fd 의 CLOEXEC 를 execv 직전에만 해제(평상시 불변식 유지).
         self._release_master_cloexec()
+        sessionrestore.stopping(self, "preserve")
         self.running = False
         try:
             os.execv(argv[0], argv)
@@ -1332,7 +1348,7 @@ class ServerPersistMixin:
         "single_border", "win_mouse_motion", "coalesce_repaints",
         "nest_auto_attach", "vt_parser",
         "window_size", "exit_empty", "history_limit", "exit_bang",
-        "prompt_history_bar", "namesync_auto",
+        "prompt_history_bar", "namesync_auto", "claude_restore",
     )
 
     def _save_opts(self):

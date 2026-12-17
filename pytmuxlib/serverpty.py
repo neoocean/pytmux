@@ -18,6 +18,7 @@ import time
 
 from . import (featurecalls_life, ipc, proc, pty_backend, serverflood, serverperf,
                sshwrap)
+from .claude import sessionrestore
 from .issue_pane_context import ENV_DEVICE_ID, ENV_PANE_REF
 from .model import Pane, Session, coalesce_alt_repaints
 from .protocol import ECHO_WINDOW, FEED_SLICE, MIN_H, MIN_W
@@ -500,6 +501,7 @@ class ServerPtyMixin:
         pane = win.active_pane
         if self._is_content_pane(pane):
             return                  # 콘텐츠 패널엔 되살릴 셸이 없다(pytmux-742)
+        sessionrestore.forget(self, (pane,))
         self.issue_registrations.pane_closed(pane.pane_key)
         cwd = self._pane_cwd(pane)
         self._stop_pane_feed(pane)          # 진행 중 드레인 취소(새 셸로 교체 전)
@@ -926,6 +928,7 @@ class ServerPtyMixin:
 
     def _pane_eof(self, pane: Pane, *, spawn_failed: bool = False, terminate=False):
         self.issue_registrations.pane_closed(pane.pane_key)
+        sessionrestore.pane_eof(self, pane)
         self._stop_pane_feed(pane)   # 진행 중 드레인 취소(정상 EOF 면 이미 빈 상태)
         if pane.pipe_proc:
             pane.pipe_proc.close()          # 밀린 것을 다 쓴 뒤 stdin 을 닫는다(스레드)

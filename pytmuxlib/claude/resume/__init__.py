@@ -30,13 +30,52 @@ _ID_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _LIST_LIMIT = 300
 
 
-def resume_command(session_id, enter: str = "\r"):
-    """새 탭 셸에 주입할 리줌 명령 문자열. session_id 가 위생 통과 못 하면 None
-    (셸 인젝션 방지). 셸 무관하게 `claude --resume <id>` + Enter."""
-    sid = (session_id or "").strip()
-    if not _ID_OK.match(sid):
+_FLAG_ONLY = {"--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"}
+_FLAG_VALUE = {"--permission-mode", "--model", "--effort"}
+_ARG_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]*")
+
+
+def resume_session_id(value):
+    sid = value.strip() if isinstance(value, str) else ""
+    return sid if _ID_OK.fullmatch(sid) else None
+
+
+def sanitize_resume_args(args):
+    """원래 argv 와 저장 파일에 같은 플래그·값 규칙을 적용한다."""
+    if not isinstance(args, (list, tuple)):
+        return []
+    out = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if not isinstance(arg, str):
+            continue
+        if arg == "--":
+            break
+        flag, sep, value = arg.partition("=")
+        if flag in _FLAG_ONLY and not sep:
+            out.append(flag)
+        elif flag in _FLAG_VALUE:
+            if not sep and i < len(args):
+                value = args[i]
+                if isinstance(value, str) and not value.startswith("--"):
+                    i += 1
+            if isinstance(value, str) and _ARG_OK.fullmatch(value):
+                out.extend((flag, value))
+    return out
+
+
+def resume_command(session_id, enter: str = "\r", *, args=()):
+    """검증된 ID 와 옵션으로 패널 셸에 보낼 리줌 명령을 만든다."""
+    sid = resume_session_id(session_id)
+    if sid is None:
         return None
-    return f"claude --resume {sid}{enter}"
+    tokens = ["claude", "--resume", sid]
+    for arg in sanitize_resume_args(args):
+        # zsh 는 대괄호를 글롭으로 해석한다. 값 문법이 따옴표 내부의 치환도 차단한다.
+        tokens.append(f'"{arg}"' if "[" in arg or "]" in arg else arg)
+    return " ".join(tokens) + enter
 
 
 # cmd.<name> 번역 — ko 는 도구 표 줄(COMMANDS)에서 자동 시드(원본=ko), en 보강 + 피커 화면 문자열.

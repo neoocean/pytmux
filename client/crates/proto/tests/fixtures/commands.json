@@ -94,6 +94,7 @@
     "set_claude_auto_redraw": "full",
     "set_claude_auto_yes": "full",
     "set_claude_perm_mode": "handled",
+    "set_claude_restore": "full",
     "set_coalesce": "full",
     "set_exit_bang": "full",
     "set_exit_empty": "full",
@@ -427,6 +428,9 @@
     "set_claude_perm_mode": [
       "id",
       "target"
+    ],
+    "set_claude_restore": [
+      "value"
     ],
     "set_coalesce": [
       "value"

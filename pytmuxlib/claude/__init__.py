@@ -285,11 +285,13 @@ def visible_lines(server, pane) -> list:
     cached = getattr(pane, "_vis_lines_cache", None)
     if cached is not None and cached[0] == key:
         return cached[1]
-    window, _start = pane.viewport_window()
-    cols = screen.columns
-    # 종전에는 레지스트리에 행 필터(`server_filter_rows`)를 내는 기능이 있으면 그것을 지났다 —
-    # 그런 기능은 0 이라 그 갈래는 늘 꺼져 있었다(pytmux-812 S13 에서 걷었다).
-    out = ["".join(line[x].data for x in range(cols)) for line in window]
+    if pane.scroll == 0:
+        from .servermixin import _live_screen_text
+        out = _live_screen_text(pane).split("\n")
+    else:
+        window, _start = pane.viewport_window()
+        cols = range(screen.columns)
+        out = ["".join(line[x].data for x in cols) for line in window]
     pane._vis_lines_cache = (key, out)
     return out
 
@@ -1158,10 +1160,9 @@ def plugin_screen(server, sess, req):
     from . import screenspec, turnspanel
     do = req.get("do")
     # 턴 목록 판(pytmux-705) — 자기 모듈이 열기·동작을 다 든다.
-    if do == "open" and req.get("name") in turnspanel.NAMES:
-        return turnspanel.open_spec(server, sess, req.get("args") or (), req.get("state"))
-    if do != "open" and req.get("id") in turnspanel.IDS:
-        return turnspanel.action(server, sess, req, req.get("state"))
+    if ((do == "open" and req.get("name") in turnspanel.NAMES)
+            or (do != "open" and req.get("id") in turnspanel.IDS)):
+        return turnspanel.screen(server, sess, req)
     if do == "open":
         return screenspec.open_spec(server, sess, req.get("name"),
                                     req.get("args") or (),

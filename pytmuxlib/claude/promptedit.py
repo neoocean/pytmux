@@ -815,7 +815,7 @@ async def _flush_out(server, client, p) -> None:
             tok = getattr(p, "_pedit_token", None)
             if tok is not None:
                 resp["_req_token"] = tok
-            await server._send_to(client, resp)
+            await server._send_user_copy(client, resp, getattr(p, "_pedit_order", None))
         elif item[0] == "draft":
             await _reply(server, client, p, op, "draft", getattr(p, "_pedit_branch", ()), item[1])
         elif item[0] == "notice":
@@ -875,7 +875,8 @@ async def server_prompt_edit(server, client, sess, op, pid, text, fallback, req_
                 await ps._passthrough(server, client, pid, fb)
         return
     p._pedit_gate = []                           # ★ 지금부터 이 패널로 가는 입력은 선다
-    p._pedit_pending = (op, client, str(text or ""), fb, req_token)
+    p._pedit_pending = (op, client, str(text or ""), fb, req_token,
+                        server._copy_order(client) if op == "cut" else None)
     if op == "replace" and fb:
         # 대체를 연 글자 — 초안 착지면 `held_text` 가 이 표식으로 «여는 글자가 게이트에 있다» 를 안다.
         p._pedit_gate.append(("input", client, {"t": "input", "data": fb, "pane": pid}, "opener"))
@@ -898,9 +899,9 @@ def _try_start(server, sess, p, win, now) -> None:
         if now - at <= ps.LOST_MAX:
             return
     p._pedit_pend_at = None
-    op, client, text, fb, tok = pend
+    op, client, text, fb, tok, order = pend
     p._pedit_pending = None
-    p._pedit_client, p._pedit_op, p._pedit_token = client, op, tok
+    p._pedit_client, p._pedit_op, p._pedit_token, p._pedit_order = client, op, tok, order
     view = ps.server_view(server, p, win)
     undo = None
     if op == "undo":

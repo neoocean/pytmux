@@ -21,6 +21,7 @@ pub mod notification;
 pub mod platform;
 pub mod prelude;
 pub mod presenter;
+pub mod frame_timing;
 pub mod rendering;
 #[cfg(feature = "tui")]
 pub mod runtime;

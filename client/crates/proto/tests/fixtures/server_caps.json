@@ -96,6 +96,7 @@
       "set_claude_auto_redraw",
       "set_claude_auto_yes",
       "set_claude_perm_mode",
+      "set_claude_restore",
       "set_coalesce",
       "set_exit_bang",
       "set_exit_empty",

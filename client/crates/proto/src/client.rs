@@ -7,7 +7,7 @@ use std::io::{BufReader, BufWriter};
 use std::time::Duration;
 
 use crate::endpoint::Endpoint;
-use crate::framing::{FrameError, is_timeout, read_frame, write_frame};
+use crate::framing::{FrameError, is_timeout, read_frame, read_server_message, write_frame};
 use crate::message::{Hello, MAX_FRAME, ServerMessage};
 use crate::transport::Stream;
 use crate::{compose, endpoint};
@@ -293,11 +293,11 @@ impl Connection {
     /// 핸드셰이크가 끝난 뒤라 상한은 [`MAX_FRAME`] 이다.
     ///
     /// `Ok(None)` 은 **프레임을 아직 시작도 안 했다**는 뜻뿐이다. 프레임 도중의 타임아웃은
-    /// 여기까지 안 온다 — `read_frame` 이 그 자리에서 마저 채운다(pytmux-169). 그 구분이
+    /// 여기까지 안 온다 — `read_server_message` 가 그 자리에서 마저 채운다(pytmux-169). 그 구분이
     /// 없으면 다시 부른 이 함수가 JSON 한복판을 길이 프리픽스로 읽는다.
     pub fn next_message(&mut self) -> Result<Option<ServerMessage>, FrameError> {
-        match read_frame(&mut self.reader, MAX_FRAME) {
-            Ok(value) => Ok(Some(serde_json::from_value(value)?)),
+        match read_server_message(&mut self.reader, MAX_FRAME) {
+            Ok(message) => Ok(Some(message)),
             Err(FrameError::Io(e)) if is_timeout(&e) => Ok(None),
             Err(e) => Err(e),
         }

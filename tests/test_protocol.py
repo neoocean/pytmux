@@ -217,3 +217,14 @@ async def test_load_config():
     assert "f2" not in cfg["bindings"]
     assert cfg["aliases"]["v"] == "split-window -h"
     assert cfg["hooks"]["after-new-window"] == "rename-window H"
+
+
+def test_sync_cli_does_not_import_asyncio():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run([sys.executable, "-S", "-c",
+                    "import sys; from pytmuxlib import ipc, protocol; "
+                    "assert 'asyncio' not in sys.modules"], cwd=root, check=True)

@@ -98,6 +98,30 @@
    ]
   },
   {
+   "name": "claude-restore",
+   "plugin": false,
+   "choice_mode": true,
+   "choices": [
+    [
+     "토글",
+     ""
+    ],
+    [
+     "켜기",
+     "on"
+    ],
+    [
+     "끄기",
+     "off"
+    ]
+   ],
+   "lines": [
+    "claude-restore",
+    "claude-restore on",
+    "claude-restore off"
+   ]
+  },
+  {
    "name": "coalesce-repaints",
    "plugin": false,
    "choice_mode": true,

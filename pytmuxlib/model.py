@@ -5,6 +5,7 @@ import asyncio  # noqa: F401  (타입 주석용)
 import os
 import re
 import time
+from itertools import chain, islice
 from collections import deque
 from functools import lru_cache
 
@@ -750,6 +751,7 @@ class Pane:
         """respawn: 새 PTY/셸로 화면 버퍼를 초기화한다."""
         self.master_fd = fd
         self.child_pid = pid
+        self._fg_generation = getattr(self, "_fg_generation", 0) + 1
         self.pty = None          # 서버가 reinit 직후 새 PtyProcess 를 주입
         self.host_pane_id = None  # respawn: host 모드면 서버가 새 id 를 다시 설정
         self.cols, self.rows = cols, rows
@@ -949,6 +951,98 @@ class Pane:
                 d["gfx"] = g
         return d
 
+    def _restore_history(self, hist, view) -> None:
+        """새 화면에서만, 뒤에 한 화면이 더 있어 반드시 밀려나는 줄을 바로 포장한다."""
+        scr = self._main
+        if (not hist or self._child_wrote or self.screen is not scr or self.scroll
+                or self.gfx is not None or scr.buffer or scr.history_skip
+                or len(scr.dirty) != scr.lines or not view):
+            self.feed("\r\n".join([*hist, *view]).encode("utf-8", "ignore"))
+            return
+
+        from .nativescreen import _ASCII_RUN, _WIDE_CLASS
+        from .vtparse import _sgr_params_cached
+
+        default = scr.default_char
+        cols = scr.columns
+        simple = re.compile("[ -~" + _WIDE_CLASS + "]+")
+        wide = re.compile("[" + _WIDE_CLASS + "]")
+        sgr = re.compile(r"\x1b\[(0(?:;[0-9:;]{1,96})?)m")
+        # 이 밖의 제어열은 커서 이동·모드 변경·미완 시퀀스일 수 있어 이후도 파서에 맡긴다.
+        safe = re.compile(r"\x1b\[[0-9:;]*m|\x1b\]8;;[ -~]*\x1b\\")
+        control = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+        @lru_cache(maxsize=256)
+        def pen_for(raw):
+            params = _sgr_params_cached(raw)
+            if params is None:
+                return None
+            pen = scr._sgr_apply(default, params)
+            return pen if _cell_sgr_for(pen) == "\x1b[" + raw + "m" else None
+
+        def packed(line):
+            if not line:
+                return _PackedRow("", None, None, None, default)
+            if _ASCII_RUN.fullmatch(line):
+                return _PackedRow(line, None, None, default, default) if len(line) <= cols else None
+            # _serialize_line 은 런마다 0 으로 시작하고 색이 남으면 끝에서 닫는다.
+            # OSC 8·결합 군집·폭이 불확실한 글자는 기존 토크나이저가 처리한다.
+            pieces = sgr.split(line)
+            text, pens, starts = [], [], []
+            width = 0
+            for i in range(0, len(pieces), 2):
+                part = pieces[i]
+                raw = pieces[i - 1] if i else "0"
+                if not part:
+                    if i and (i != len(pieces) - 1 or raw != "0"):
+                        return None
+                    continue
+                if not _ASCII_RUN.fullmatch(part):
+                    if not simple.fullmatch(part):
+                        return None
+                    part = wide.sub(r"\g<0>" + _PACKED_STUB, part)
+                pen = default if raw == "0" else pen_for(raw)
+                if pen is None or (pens and pens[-1] == pen):
+                    return None
+                starts.append(chr(width))
+                text.append(part)
+                pens.append(pen)
+                width += len(part)
+                if width > cols:
+                    return None
+            if not text or (pieces[-1] and pens[-1] != default):
+                return None
+            return _PackedRow("".join(text), None, "".join(starts) if len(pens) > 1 else None,
+                              tuple(pens) if len(pens) > 1 else pens[0], default)
+
+        # 앞줄 끝을 고치는 결합 문자나 임의의 제어열 앞에는 화면 높이-1 만큼 원문을
+        # 남긴다. 이 꼬리와 불확실한 행은 실제 화면에 그려 다음 행의 펜·커서를 잇는다.
+        pending = deque()
+        batch = []
+        start = 0
+        for i, line in enumerate(hist):
+            row = packed(line) if scr.cursor.attrs == default else None
+            if row is not None:
+                pending.append(row)
+                if len(pending) >= scr.lines:
+                    batch.append(pending.popleft())
+                    start += 1
+                    if len(batch) == 1024:
+                        scr.append_restored_history(batch)
+                        batch.clear()
+                continue
+            if control.search(safe.sub("", line)):
+                break
+            if batch:
+                scr.append_restored_history(batch)
+                batch.clear()
+            pending.clear()
+            self._tok.feed(("\r\n".join(hist[start:i + 1]) + "\r\n").encode("utf-8", "ignore"))
+            start = i + 1
+        if batch:
+            scr.append_restored_history(batch)
+        self.feed("\r\n".join([*hist[start:], *view]).encode("utf-8", "ignore"))
+
     def import_state(self, d: dict) -> None:
         """export_state 가 만든 dict 로 패널 상태를 복원한다(child_pid·master_fd 는
         생성자에서 이미 설정됐으므로 여기서 건드리지 않는다)."""
@@ -977,14 +1071,13 @@ class Pane:
         _featurecalls().pane_restore(self, ps or {})
         view = d.get("viewport")
         if view is not None:
-            # 정확 복원(B/C/D): 스크롤백 + **현재 화면(트림 없음)** 을 한 번에 피드하되
+            # 정확 복원(B/C/D): 스크롤백 뒤에 현재 화면(트림 없음)을 이어 그리되
             # 끝에 개행을 붙이지 않아(마지막 줄이 한 칸 스크롤돼 커서가 밀리던 D 원인)
             # 마지막 scr.lines 줄이 화면을 정확히 채우게 한다. 이어서 커서를 앱이 두고
             # 간 좌표로 절대 이동(CUP)해, execv 후 메인 화면 TUI 의 부분 repaint 가
             # 어긋나지 않게 한다. 살아 있는 앱의 다음 출력/SIGWINCH repaint 가 이어 그린다.
             hist = d.get("history") or []
-            payload = "\r\n".join(list(hist) + list(view))
-            self.feed(payload.encode("utf-8", "ignore"))
+            self._restore_history(hist, view)
             cur = d.get("cursor") or {}
             try:
                 cy = int(cur.get("y", 0)) + 1
@@ -1838,18 +1931,25 @@ class Pane:
         screen = self.screen
         cols = screen.columns
         h = getattr(screen, "history", None)
-        hist = list(h.top) if h is not None else []
-        full = hist + [screen.buffer[y] for y in range(screen.lines)]
-        if not full:
+        top = h.top if h is not None else ()
+        hl = len(top)
+        total = hl + screen.lines
+        if not total:
             return ""
         if (y0, x0) > (y1, x1):
             y0, x0, y1, x1 = y1, x1, y0, x0
-        y0 = max(0, min(len(full) - 1, y0))
-        y1 = max(0, min(len(full) - 1, y1))
+        y0 = max(0, min(total - 1, y0))
+        y1 = max(0, min(total - 1, y1))
+        stop = min(y1 + 1, hl)
+        # 짧은 범위는 deque 양 끝에서 바로 집고 긴 선택은 한 번만 순회한다.
+        if stop - y0 <= 48:
+            history_rows = (top[i] for i in range(y0, stop))
+        else:
+            history_rows = islice(top, y0, stop)
+        visible = (screen.buffer[i - hl] for i in range(max(hl, y0), y1 + 1))
         cl = cols - 1
         parts = []
-        for y in range(y0, y1 + 1):
-            line = full[y]
+        for y, line in enumerate(chain(history_rows, visible), y0):
             sx = x0 if y == y0 else 0
             ex = x1 if y == y1 else cl
             sx = max(0, min(cl, sx))

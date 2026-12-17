@@ -502,6 +502,8 @@ pub enum ServerOption {
     PromptHistoryBar,
     /// 디렉터리별 이름 자동 통일(pytmux-801).
     NamesyncAuto,
+    /// 재시작 뒤 Claude 세션 자동 리줌(pytmux-974).
+    ClaudeRestore,
     /// 원격에서 pytmux 를 띄우면 자동으로 remote-attach 할까.
     NestAutoAttach,
     /// Windows 에서 마우스 이동을 추적할까.
@@ -519,6 +521,7 @@ impl ServerOption {
             ServerOption::ShellIntegration => "set_shell_integration",
             ServerOption::PromptHistoryBar => "set_prompt_history_bar",
             ServerOption::NamesyncAuto => "set_namesync_auto",
+            ServerOption::ClaudeRestore => "set_claude_restore",
             ServerOption::NestAutoAttach => "set_nest_auto_attach",
             ServerOption::WinMouseMotion => "set_win_mouse_motion",
         }
@@ -2547,6 +2550,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
             base::ServerOpt::ShellIntegration => ServerOption::ShellIntegration,
             base::ServerOpt::PromptHistoryBar => ServerOption::PromptHistoryBar,
             base::ServerOpt::NamesyncAuto => ServerOption::NamesyncAuto,
+            base::ServerOpt::ClaudeRestore => ServerOption::ClaudeRestore,
             base::ServerOpt::NestAutoAttach => ServerOption::NestAutoAttach,
             base::ServerOpt::WinMouseMotion => ServerOption::WinMouseMotion,
         }, None)),
@@ -2609,6 +2613,7 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
                 base::ServerOpt::ShellIntegration => ServerOption::ShellIntegration,
                 base::ServerOpt::PromptHistoryBar => ServerOption::PromptHistoryBar,
                 base::ServerOpt::NamesyncAuto => ServerOption::NamesyncAuto,
+                base::ServerOpt::ClaudeRestore => ServerOption::ClaudeRestore,
                 base::ServerOpt::NestAutoAttach => ServerOption::NestAutoAttach,
                 base::ServerOpt::WinMouseMotion => ServerOption::WinMouseMotion,
             },

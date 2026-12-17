@@ -26,7 +26,7 @@
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
-use crate::message::MAX_FRAME;
+use crate::message::{MAX_FRAME, ServerMessage};
 
 /// 시작된 프레임의 나머지를 기다리는 인내 시간.
 ///
@@ -179,8 +179,23 @@ fn fill<R: Read>(
 /// 타임아웃이 걸린 스트림에서 이 함수를 되풀이해 부르는 것이 정상 경로다 — 한 프레임을
 /// 반만 읽고 돌아가는 일은 없다(모듈 머리말 §읽기 타임아웃과 «프레임 도중»).
 pub fn read_frame<R: Read>(reader: &mut R, limit: usize) -> Result<serde_json::Value, FrameError> {
+    Ok(serde_json::from_slice(&read_payload(reader, limit, PARTIAL_FRAME_PATIENCE)?)?)
+}
+
+pub(crate) fn read_server_message<R: Read>(
+    reader: &mut R,
+    limit: usize,
+) -> Result<ServerMessage, FrameError> {
+    Ok(ServerMessage::from_payload(&read_payload(reader, limit, PARTIAL_FRAME_PATIENCE)?)?)
+}
+
+fn read_payload<R: Read>(
+    reader: &mut R,
+    limit: usize,
+    patience: Duration,
+) -> Result<Vec<u8>, FrameError> {
     let mut header = [0u8; 4];
-    fill(reader, &mut header, false, PARTIAL_FRAME_PATIENCE)?;
+    fill(reader, &mut header, false, patience)?;
     let advertised = u32::from_be_bytes(header) as usize;
     if advertised > limit {
         // 읽지 않는다 — 광고된 크기를 믿고 할당하는 것이 바로 그 공격이다.
@@ -191,8 +206,8 @@ pub fn read_frame<R: Read>(reader: &mut R, limit: usize) -> Result<serde_json::V
         });
     }
     let mut payload = vec![0u8; advertised];
-    fill(reader, &mut payload, true, PARTIAL_FRAME_PATIENCE)?;
-    Ok(serde_json::from_slice(&payload)?)
+    fill(reader, &mut payload, true, patience)?;
+    Ok(payload)
 }
 
 /// 값을 프레임으로 만들어 쓴다.
@@ -216,6 +231,10 @@ pub fn write_frame<W: Write, T: serde::Serialize>(
     writer.flush()?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "decode_tests.rs"]
+mod decode_tests;
 
 #[cfg(test)]
 mod tests {

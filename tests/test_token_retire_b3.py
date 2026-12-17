@@ -18,6 +18,7 @@
 `test_usage_api.py` 가 그대로 잰다.)
 """
 import contextlib
+from test_claude_scan_cost import scan_tick
 import importlib
 import json
 import os
@@ -107,13 +108,13 @@ async def test_a_claude_session_ending_appends_no_summary():
         loop = _FakeLoop()
         srv.loop = loop
         p.feed(_BUSY)
-        srv._scan_claude(sess, win)
+        scan_tick(srv, sess, win)
         assert p._hdr_claude is True
         p.feed(b"\x1b[2J\x1b[H$ \r\n")
         real_feed = p.feed
         p.feed = lambda data, *a, **k: (fed.append(data), real_feed(data, *a, **k))[1]
         for _ in range(smod._HDR_CLAUDE_MISS + 3):
-            srv._scan_claude(sess, win)
+            scan_tick(srv, sess, win)
         assert p._hdr_claude is False, "종료가 확정돼야 이 시험이 무엇을 잰다"
         loop.fire_all()
         assert writes == [] and fed == [], (writes, fed)

@@ -104,6 +104,12 @@ _IDLE_ANCHORS = (
 )
 
 
+def claude_busy_signal(text: str, low: str) -> bool:
+    """현재 작업 스피너 또는 구버전 중단 안내가 있나."""
+    return bool(_BUSY_SPINNER_RE.search(text)
+                or "esc to interrupt" in low or "interrupt)" in low)
+
+
 def claude_state(text: str):
     """패널의 최근 화면 텍스트로 Claude Code CLI 상태를 추정한다.
 
@@ -119,8 +125,7 @@ def claude_state(text: str):
     if claude_limit(text):
         return "limit"
     # 처리중: 현행 작업 스피너 또는 레거시 "esc to interrupt"
-    if (_BUSY_SPINNER_RE.search(text)
-            or "esc to interrupt" in low or "interrupt)" in low):
+    if claude_busy_signal(text, low):
         return "busy"
     # 입력 대기: 권한 모드 footer(_IDLE_ANCHORS) 또는 프롬프트 프리픽스 ⏵⏵.
     # footer 문구는 버전마다 바뀌므로(예전 사례: "(shift+tab to cycle)" 접미 제거로
@@ -760,6 +765,9 @@ def _resolve_account(text: str):
     이메일이면 전체=`local@domain`, 별칭=`local앞2글자…@domain`(원문 미노출). 조직/팀명·
     플랜처럼 이메일이 아닌 식별자는 전체=별칭(가릴 게 없음). claude_account(별칭, 로그·
     이벤트용)와 claude_account_full(전체, footer 표시용)이 같은 판정을 공유하게 한다."""
+    # 조직 표시와 계정 라벨 모두 이메일만 받는다.
+    if "@" not in text:
+        return None
     # ① Claude 계정/조직 표시 — 사실상 유일하게 믿을 수 있는 출처.
     m = _ACCT_ORG_RE.search(text)
     if m and not _is_reserved_email_domain(m.group(2)):

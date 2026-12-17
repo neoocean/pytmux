@@ -338,7 +338,10 @@ def _acl_marker_store(enabled=True):
             os.environ["LOCALAPPDATA"] = tmp.name
         else:
             os.environ.pop("LOCALAPPDATA", None)
-        yield tmp.name if enabled else None
+        # 가짜 경로는 실제 Win32 API에 넘기지 않고 icacls 폴백 계약을 잰다.
+        from unittest.mock import patch
+        with patch.object(ipc, "_set_private_dacl", side_effect=OSError):
+            yield tmp.name if enabled else None
     finally:
         if orig is None:
             os.environ.pop("LOCALAPPDATA", None)

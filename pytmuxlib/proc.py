@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from functools import lru_cache
 import os
 import subprocess
 import sys
@@ -175,6 +176,7 @@ def watch_process_exit(pid: int):
         k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         k32.WaitForSingleObject.restype = wintypes.DWORD
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
         handle = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
         if not handle:
             if ctypes.get_last_error() == 87:
@@ -223,35 +225,12 @@ def spawned_alive(pid) -> Optional[bool]:
 
     `is_alive` 를 쓰지 않는 이유: ⑴ POSIX 에서 우리는 그 자식의 **부모**라, 죽은 자식은
     거두기 전까지 좀비로 남아 `kill(pid, 0)` 이 살아 있다고 답한다 — 그래서 여기서
-    `waitpid(WNOHANG)` 로 거둔다. ⑵ Windows 의 `is_alive` 는 `tasklist` 를 띄운다 — 폴마다
-    프로세스 하나에 부하가 높으면 그 5초 시한이 넘어 «죽었다» 로 답한다. 여기서는
-    OpenProcess + GetExitCodeProcess 한 번이다.
+    `waitpid(WNOHANG)` 로 거둔다. Windows는 권한 부족과 종료를 구별한다.
     """
     if not isinstance(pid, int) or pid <= 0:      # ⛔ pid 0 은 «자기 그룹» 이다(2026-07-26 교훈)
         return None
     if IS_WINDOWS:
-        try:
-            import ctypes
-            from ctypes import wintypes
-            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-            k32.OpenProcess.restype = wintypes.HANDLE
-            k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-            k32.GetExitCodeProcess.restype = wintypes.BOOL
-            k32.CloseHandle.argtypes = [wintypes.HANDLE]
-            h = k32.OpenProcess(0x1000, False, pid)      # PROCESS_QUERY_LIMITED_INFORMATION
-            if not h:
-                # 87 = ERROR_INVALID_PARAMETER: 그런 프로세스가 없다. 그 밖(권한 등)은 모른다.
-                return False if ctypes.get_last_error() == 87 else None
-            try:
-                code = wintypes.DWORD()
-                if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
-                    return None
-                return code.value == 259                  # STILL_ACTIVE
-            finally:
-                k32.CloseHandle(h)
-        except (OSError, AttributeError, ValueError):
-            return None
+        return _win_query_alive(pid)
     try:
         done, _status = os.waitpid(pid, os.WNOHANG)
     except ChildProcessError:                        # 내 자식이 아니거나 이미 거뒀다
@@ -320,32 +299,125 @@ def command_line(pid: int) -> Optional[str]:
     return text or None
 
 
-def _win_is_alive(pid: int) -> bool:
-    r"""Windows: tasklist 로 pid 존재 확인. **PID 컬럼을 정확히 대조**한다.
+def macos_process_argv(pid: int) -> List[str]:
+    """ps 표시에서 사라지는 인자 경계를 macOS 커널의 argv 에서 읽는다(pytmux-974)."""
+    if sys.platform != "darwin" or pid <= 0:
+        return []
+    import ctypes
 
-    과거엔 `str(pid) in tasklist_output` 으로 판정했는데, 이는 메모리 사용량 컬럼
-    (예: `68,892 K`)에 pid 숫자열이 부분일치하면 **죽은 프로세스를 살았다고 오판**한다
-    (pid 892 → "68,**892** K" 매치). `/FI "PID eq <pid>"` 필터가 이미 행을 좁히지만,
-    필터는 best-effort 라 정확 대조를 안전망으로 둔다. `/FO CSV /NH` 로 받아 csv 로
-    파싱하고 **두 번째 컬럼(PID)이 정확히 일치**하는 행이 있을 때만 살아 있다고 본다
-    (대상 없으면 tasklist 가 stdout 에 "INFO: No tasks ..." 를 출력 → 파싱 행 0개).
-    """
-    import csv
-    import io
+    sysctl = ctypes.CDLL(None, use_errno=True).sysctl
+    mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
+    size = ctypes.c_size_t()
+    if sysctl(mib, len(mib), None, ctypes.byref(size), None, 0) != 0 or size.value < 4:
+        return []
+    data = ctypes.create_string_buffer(size.value)
+    if sysctl(mib, len(mib), data, ctypes.byref(size), None, 0) != 0:
+        return []
+    raw = data.raw[:size.value]
+    argc = int.from_bytes(raw[:4], sys.byteorder, signed=True)
+    # argc 뒤의 실행 경로와 커널 패딩을 건너뛴 뒤 argv 만 취한다.
+    _, sep, argv = raw[4:].partition(b"\0")
+    if not sep or argc <= 0:
+        return []
+    return [os.fsdecode(arg) for arg in argv.lstrip(b"\0").split(b"\0", argc)[:argc]]
 
+
+@lru_cache(maxsize=1)
+def _win_query_api():
+    import ctypes
+    from ctypes import wintypes as w
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    k.OpenProcess.restype = w.HANDLE
+    k.CloseHandle.argtypes = [w.HANDLE]
+    k.CloseHandle.restype = w.BOOL
+    k.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
+    k.GetExitCodeProcess.restype = w.BOOL
+    k.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
+    k.QueryFullProcessImageNameW.restype = w.BOOL
+    k.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
+    k.GetProcessTimes.restype = w.BOOL
+    k.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
+    k.TerminateProcess.restype = w.BOOL
+    return k
+
+
+@contextmanager
+def _win_query_handle(pid, *, terminate=False):
+    import ctypes
+
+    k = _win_query_api()
+    access = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
+    if terminate:
+        access |= 0x0001  # PROCESS_TERMINATE
+    h = k.OpenProcess(access, False, pid)
+    if not h:
+        raise ctypes.WinError(ctypes.get_last_error())
     try:
-        out = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, timeout=5,
-            **no_window_kwargs()).stdout
-    except (OSError, subprocess.SubprocessError):
+        yield k, h
+    finally:
+        k.CloseHandle(h)
+
+
+def _win_query_alive(pid):
+    import ctypes
+    from ctypes import wintypes
+
+    if not 0 < pid <= 0xffffffff:
         return False
-    target = str(pid)
-    for row in csv.reader(io.StringIO(out)):
-        # CSV 행: "이미지","PID","세션","세션#","메모리". PID 컬럼만 정확 대조.
-        if len(row) >= 2 and row[1].strip() == target:
-            return True
-    return False
+    try:
+        with _win_query_handle(pid) as (k, h):
+            code = wintypes.DWORD()
+            if k.GetExitCodeProcess(h, ctypes.byref(code)):
+                return code.value == 259
+    except OSError as e:
+        if e.winerror == 87:
+            return False
+    return None
+
+
+def _win_is_alive(pid: int) -> bool:
+    alive = _win_query_alive(pid)
+    if alive is not None:
+        return alive
+    # 보호된 프로세스도 tasklist에는 보였다. 핸들을 읽을 수 없으면 정확한 PID로 대조한다.
+    table = _win_proc_table()
+    return table is not None and pid in table[0]
+
+
+def _win_image_identity(k, handle):
+    import ctypes
+    from ctypes import wintypes as w
+
+    image = ctypes.create_unicode_buffer(32768)
+    size = w.DWORD(len(image))
+    times = [w.FILETIME() for _ in range(4)]
+    if (k.QueryFullProcessImageNameW(handle, 0, image, ctypes.byref(size))
+            and k.GetProcessTimes(handle, *(ctypes.byref(t) for t in times))):
+        return image.value, times[0].dwHighDateTime, times[0].dwLowDateTime
+    return None
+
+
+def win_process_identity(pid):
+    try:
+        with _win_query_handle(pid) as (k, h):
+            return _win_image_identity(k, h)
+    except OSError:
+        return None
+
+
+def win_terminate_matching(pid, identity):
+    """기동 때 확인한 프로세스만 종료한다. 비교와 종료에 같은 핸들을 쓴다."""
+    if identity is None:
+        return False
+    try:
+        with _win_query_handle(pid, terminate=True) as (k, h):
+            if _win_image_identity(k, h) != identity:
+                return False
+            return bool(k.TerminateProcess(h, 1))
+    except OSError:
+        return False
 
 
 # GetLongPathNameW 프로토타입 지연 캐시(미로드=None, 로드실패=False) — _libproc 과 동일 관례.
@@ -736,7 +808,7 @@ def foreground_command(pid: int) -> Optional[str]:
     (POSIX 가 idle 시 fg pgrp = 셸 이름을 주는 것과 동일). 실패 시 None — 고정 탭이름 폴백."""
     if not IS_WINDOWS or pid <= 0:
         return None
-    return _win_foreground_command(pid)
+    return _win_foreground_command(pid, _win_proc_table())
 
 
 _PROCESSENTRY32W = None        # 지연 정의 캐시 — `_processentry32w` 참조
@@ -793,7 +865,10 @@ def _win_proc_table():
                                       ctypes.POINTER(PROCESSENTRY32W)]
         k.Process32NextW.argtypes = [wintypes.HANDLE,
                                      ctypes.POINTER(PROCESSENTRY32W)]
+        k.Process32FirstW.restype = wintypes.BOOL
+        k.Process32NextW.restype = wintypes.BOOL
         k.CloseHandle.argtypes = [wintypes.HANDLE]
+        k.CloseHandle.restype = wintypes.BOOL
 
         snap = k.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
         if not snap or snap == INVALID:
@@ -877,7 +952,7 @@ def tree_command_names(pid: int) -> Optional[list]:
     return [cmd_of.get(c, "") for c in _descendants(pid, children)]
 
 
-def _win_foreground_command(pid: int) -> Optional[str]:
+def _win_foreground_command(pid: int, table) -> Optional[str]:
     r"""Windows: ToolHelp 스냅샷으로 pid 의 가장 깊은 자손 프로세스 exe 이름을 구한다.
 
     (pid, ppid, exe) 표(`_win_proc_table`)에서 pid 부터 BFS 로 가장 깊은 자손을 고른다
@@ -885,7 +960,6 @@ def _win_foreground_command(pid: int) -> Optional[str]:
     `.exe`(대소문자 무시) 제거. 어떤 실패든 None 으로 graceful — 자동 이름은 고정
     탭이름으로 폴백된다."""
     try:
-        table = _win_proc_table()
         if table is None:
             return None
         exe_of, children = table

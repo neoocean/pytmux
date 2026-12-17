@@ -97,7 +97,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 #   아무것도 안 쓴다» 부정 단언 정착 하나 — 조건이 처음부터 참이라 폴링하면 공허하다.
 # 2026-12-13(pytmux-949): sleep 94→95. test_claude_prompt_edit 의 «초안으로 끝난 대체의 타자가 자식에 안 간다»
 #   부정 단언 정착 하나 — 조건이 처음부터 참이라 폴링하면 공허하다.
-TOTALS = {"pause": 174, "sleep": 95, "silent_skip": 15}
+# 2026-12-17(성능 개선 S7·S9): sleep 95→98. 셋 다 `sleep(0)` — 작업이 정해진 await 까지만 나아가게 루프를
+#   한 번 양보하고 그 틈에 취소·종료·패널 닫기를 끼워 넣는다. 양보가 자극이라 폴링할 조건이 없다.
+TOTALS = {"pause": 174, "sleep": 98, "silent_skip": 15}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {
@@ -113,6 +115,9 @@ CEILINGS = {
     "test_claude_prompt_mouse": [0, 1, 0],
     # 2026-12-08(pytmux-833): 벨 표식 부정 단언 정착 둘(위 TOTALS 주석).
     "test_bell_monitor_source": [0, 2, 0],
+    # 2026-12-17: 루프 한 바퀴 양보 `sleep(0)` (위 TOTALS 주석).
+    "test_claude_scan_cost": [0, 2, 0],
+    "test_server_search_stream": [0, 1, 0],
     "test_claude_resume": [8, 0, 0],
     # 2026-10-15: 시간이 입력인 대기 셋(위 TOTALS 주석) — 타이머 경과 1.0+0.7 · 부정 단언 0.2.
     "test_client_review34": [3, 0, 0],

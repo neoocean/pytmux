@@ -99,6 +99,84 @@ def _rows_text(rows):
     return "\n".join("".join(seg[0] for seg in row) for row in rows)
 
 
+async def test_remote_screen_encoding_and_full_on_reentry():
+    import json
+    from test_server import _switch_redraw_fixture
+
+    local, sess, viewer, peer, _ = _switch_redraw_fixture()
+    upstream, remote_session, connection, _, _ = _switch_redraw_fixture()
+    pane = remote_session.active_window.active_pane
+    link = serverremote.RemoteLink("remote", None, None)
+    link.windows = [{"index": 0, "wid": remote_session.active_tab.wid}]
+    local._remotes_dict()[link.host] = link
+    remote_index = len(sess.tabs)
+    peer.remote_view = "other-host"
+    encodes = []
+
+    async def relay(messages):
+        link.reader = asyncio.StreamReader()
+        for msg in messages:
+            link.reader.feed_data(frame_msg(msg))
+        link.reader.feed_eof()
+        await local._remote_reader(link)
+
+    async def select(_link, cmd):
+        assert _link is link
+        connection.writer.frames.clear()
+        await upstream._handle_cmd(connection, cmd)
+        await relay(m for m in connection.writer.frames if m["t"] in ("screen", "screen-delta"))
+
+    async def end_batch(_link, **kwargs):
+        pass
+
+    def count(msg):
+        encodes.append(msg["t"])
+        return frame_msg(msg)
+
+    def screens(client):
+        return [m for m in client.writer.frames if m["t"] in ("screen", "screen-delta")]
+
+    local._link_write = select
+    local.remote_drop = end_batch
+    choose = {"t": "cmd", "action": "select_window", "index": remote_index}
+    with harness.patched(serverremote, frame_msg=count):
+        pane.feed(b"first row")
+        await local._handle_cmd(viewer, choose)
+        assert "first row" in _rows_text(screens(viewer)[-1]["rows"])
+        assert not screens(peer) and encodes == ["screen"]
+        await local._handle_cmd(viewer, dict(choose, index=0))
+        await local._handle_cmd(viewer, {"t": "cmd", "action": "tab_preview",
+                                        "wid": sess.tabs[1].wid, "on": True})
+        assert viewer.writer.frames[-1]["t"] == "tab_preview"
+        assert viewer.preview_wid == sess.tabs[1].wid
+
+        pane.feed(b"\r\nmissed while away")
+        rows, cursor = pane.render(True)
+        delta = json.loads(upstream._screen_frame(connection, pane.id, rows, cursor)[4:])
+        assert delta["t"] == "screen-delta"
+        viewer.writer.frames.clear()
+        encodes.clear()
+        await relay([delta])
+        assert not encodes and not screens(viewer) and not screens(peer)
+
+        await local._handle_cmd(viewer, choose)
+        full, = screens(viewer)
+        assert full["t"] == "screen" and full["rows"] == rows
+        assert "missed while away" in _rows_text(full["rows"])
+        await local._handle_cmd(peer, choose)
+        assert screens(peer)[-1] == full
+        pane.feed(b"\r\nafter return")
+        next_rows, cursor = pane.render(True)
+        delta = json.loads(upstream._screen_frame(connection, pane.id, next_rows, cursor)[4:])
+        encodes.clear()
+        await relay([delta])
+        assert encodes == ["screen-delta"] and screens(peer)[-1] == screens(viewer)[-1] == delta
+        baseline = full["rows"].copy()
+        for y, row in delta["rows"]:
+            baseline[y] = row
+        assert baseline == next_rows
+
+
 async def test_remote_attach_merge_select_input_detach():
     """E2E: attach→탭바 병합→원격 탭 진입(화면 전달)→입력 릴레이→로컬 복귀→해제."""
     if os.name == "nt":

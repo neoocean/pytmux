@@ -206,6 +206,19 @@ pub struct Cell {
 }
 
 impl Cell {
+    /// 붙지 않으면 None, 붙으면 앞 칸을 넓히는지 돌려준다.
+    fn attachment_widens(&self, ch: char) -> Option<bool> {
+        let mut buf = [0; 4];
+        let text;
+        let prev: &str = if self.marks.is_empty() {
+            self.ch.encode_utf8(&mut buf)
+        } else {
+            text = self.text();
+            &text
+        };
+        crate::compose::attaches(prev, ch).then(|| crate::compose::widens(prev, ch))
+    }
+
     /// 이 칸이 그리는 **글**(글자 + 얹힌 것들). 보통은 글자 하나다.
     ///
     /// 그리는 쪽은 이것을 통째로 셰이퍼에 넘긴다 — 갈라 넘기면 위 머리말의 그 증상이다.
@@ -330,13 +343,11 @@ impl Canvas {
                         } else {
                             prev
                         };
-                        if self.cells[ty]
-                            .get(at)
-                            .is_some_and(|c| crate::compose::attaches(&c.text(), ch))
+                        if let Some(widens) = self.cells[ty].get(at).and_then(|c| c.attachment_widens(ch))
                         {
                             // VS16 이 1칸 그림 글자를 2칸으로 넓힌다(pytmux-556 · 서버 격자와
                             // 같은 규칙). 넓힐 자리가 없으면 버린다.
-                            if crate::compose::widens(&self.cells[ty][at].text(), ch) {
+                            if widens {
                                 let tx = x + cx;
                                 if at + 1 == tx && cx < w && tx < self.cols {
                                     let style = self.cells[ty][at].style;
@@ -514,12 +525,10 @@ impl Canvas {
                 } else {
                     prev
                 };
-                if self.cells[y]
-                    .get(at)
-                    .is_some_and(|c| crate::compose::attaches(&c.text(), ch))
+                if let Some(widens) = self.cells[y].get(at).and_then(|c| c.attachment_widens(ch))
                 {
                     // VS16 넓힘(pytmux-556) — 위 `blit_pane` 과 같은 규칙.
-                    if crate::compose::widens(&self.cells[y][at].text(), ch) {
+                    if widens {
                         if at + 1 == cx {
                             let style = self.cells[y][at].style;
                             self.cells[y][at].marks.push(ch);

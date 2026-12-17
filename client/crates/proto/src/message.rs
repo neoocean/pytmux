@@ -396,6 +396,22 @@ pub enum ServerMessage {
     Unknown,
 }
 
+impl ServerMessage {
+    pub(crate) fn from_payload(payload: &[u8]) -> Result<Self, serde_json::Error> {
+        // Value 는 serde_json 의 내부 토큰($ 또는 이스케이프된 $로 시작)을
+        // 일반 키와 다르게 읽는다. 그런 프레임은 종전 순서로 해석한다.
+        if let Ok(json) = std::str::from_utf8(payload)
+            && !json.contains(r#""$"#)
+            && !json.contains(r#""\u0024"#)
+            && let Ok(message) = serde_json::from_str(json)
+        {
+            return Ok(message);
+        }
+        // Value 는 중복 키의 마지막 값을 남긴다. 실패한 경우 그 규칙과 오류를 보존한다.
+        serde_json::from_value(serde_json::from_slice(payload)?)
+    }
+}
+
 /// `{"t":"prompt_edit","pane","op","result","branch","text"?}`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct PromptEditReply {

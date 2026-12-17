@@ -520,6 +520,81 @@ async def test_owned_conpty_real_child_exit_fires_eof_windows():
     assert eof.is_set(), "실 자식 종료 후 감시자가 EOF 를 깨워야(좀비 회귀 방지)"
 
 
+async def _check_owned_exit_delivery(mode):
+    if not pty_backend.IS_WINDOWS:
+        skip("Windows 전용(ConPTY)")
+    import threading
+
+    args = ["cmd.exe", "/d", "/q"]
+    if mode == "already":
+        args += ["/c", "echo FINAL-LINE&exit /b 7"]
+    panel = pty_backend._OwnedConPty(args, cols=80, rows=24, cwd=None, env=dict(os.environ))
+    loop = asyncio.get_running_loop()
+    loop_thread = threading.get_ident()
+    callbacks, pending = [], []
+    queued_eof = threading.Event()
+    eof = asyncio.Event()
+
+    class DeferredLoop:
+        def is_closed(self):
+            return False
+
+        def call_soon_threadsafe(self, callback, *args):
+            pending.append((callback, args))
+            if callback == panel._fire_eof:
+                queued_eof.set()
+
+    def on_data(data):
+        callbacks.append((threading.get_ident(), data))
+
+    def on_eof():
+        callbacks.append((threading.get_ident(), None))
+        eof.set()
+
+    try:
+        if mode == "already":
+            assert await asyncio.to_thread(panel._cp.wait, 8000) == 7
+        panel.start_reader(DeferredLoop() if mode == "late" else loop, on_data, on_eof)
+        if mode == "cancel":
+            panel.stop_reader()
+            assert await harness.wait_for(lambda: not panel._watcher.is_alive())
+            assert panel._cp.exit_code() is None and panel._close_done is None
+            assert not callbacks
+            return
+        if mode != "already":
+            panel.write(b"echo FINAL-LINE&exit /b 7\r")
+        if mode == "late":
+            assert await harness.wait_for(queued_eof.is_set, timeout=8)
+            panel.stop_reader()
+            for callback, args in pending:
+                callback(*args)
+            assert not callbacks
+        else:
+            await asyncio.wait_for(eof.wait(), 8)
+            assert panel.reap() == 7 and callbacks[-1] == (loop_thread, None)
+            assert all(tid == loop_thread for tid, _ in callbacks)
+            assert b"FINAL-LINE" in b"".join(data for _, data in callbacks[:-1])
+    finally:
+        await asyncio.wrap_future(panel.begin_close(terminate=True))
+        panel.release_kept_job()
+
+
+async def test_owned_exit_wait_drains_on_loop():
+    await _check_owned_exit_delivery("normal")
+
+
+async def test_owned_exit_wait_already_signalled():
+    await _check_owned_exit_delivery("already")
+
+
+async def test_owned_exit_wait_cancel_before_handle_close():
+    await _check_owned_exit_delivery("cancel")
+
+
+async def test_owned_exit_wait_discards_late_shutdown_notification():
+    await _check_owned_exit_delivery("late")
+
+
 async def test_signal_group_never_targets_own_process_group():
     """`terminate`/`kill` 은 **자기 프로세스 그룹**에 절대 시그널하지 않는다.
 

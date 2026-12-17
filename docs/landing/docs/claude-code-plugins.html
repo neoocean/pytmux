@@ -86,7 +86,16 @@
 <p><strong>사용법</strong> — <code>claude-resume</code>(별칭 <code>claude-sessions</code>·<code>cr</code>). 피커에서 <code>↑↓</code> 탐색 · <code>Enter</code> 새 탭에서 리줌 · <code>Esc</code> 닫기. 선택한 세션의 원래 디렉토리에서 새 탭이 열리고 <code>claude --resume &lt;id&gt;</code>가 주입됩니다.</p>
 <p>→ 심층 개발 가이드: <a href="/docs/dev-guide-claude-resume">개발자 가이드 — claude-resume 플러그인</a></p>
 <hr />
-<h2 id="claude-code-가-스스로-하게-된-것-걷은-기능">Claude Code 가 스스로 하게 된 것 (걷은 기능)</h2>
+<h3 id="claude-restore--재시작-뒤-claude-세션-자동-리줌">claude-restore — 재시작 뒤 Claude 세션 자동 리줌</h3>
+<p>컴퓨터가 재시작되거나 서버가 강제 종료된 뒤 pytmux를 다시 열면, 그때 실행 중이던 Claude Code 세션들을 <strong>같은 탭과 분할 자리에서 하나씩 리줌</strong>합니다. 고를 필요 없이 자동으로 진행되며 기본으로 켜져 있습니다.</p>
+<ul>
+<li><strong>되살리지 않는 것</strong> — 직접 끝낸 Claude, 닫은 패널과 탭, <code>kill-server</code>로 끝낸 서버의 세션. Claude를 끝낸 패널을 열어 두면 90초 뒤 대상에서 빠집니다.</li>
+<li><strong>이어지는 것</strong> — 대화 내용, 작업 디렉토리, <code>--model</code>·<code>--effort</code>·<code>--permission-mode</code>·<code>--dangerously-skip-permissions</code> 옵션. 재시작 때 중단된 답변은 자동으로 다시 시작하지 않으니 이어서 지시해 주세요.</li>
+<li><strong>건너뛰는 것</strong> — 리줌하기 전에 먼저 입력을 시작한 패널, 다른 곳에서 이미 열린 세션, 대화 기록이나 작업 디렉토리를 찾을 수 없는 세션. 이런 세션은 <code>claude-resume</code>에서 골라 열 수 있습니다.</li>
+</ul>
+<p><strong>사용법</strong> — <code>claude-restore on|off|toggle</code> 또는 설정 화면의 동작 항목. 끄면 저장해 둔 세션 목록도 지웁니다.</p>
+<hr />
+<h2id="claude-code-가-스스로-하게-된-것-걷은-기능">Claude Code 가 스스로 하게 된 것 (걷은 기능)</h2>
 <p>아래 기능은 Claude Code CLI 가 같은 일을 직접 하게 되어 pytmux 에서 걷었습니다(2026-10). 둘이 함께 있으면 서로 방해하기 때문입니다 — 예를 들어 CLI 가 리셋을 기다리는 동안 pytmux 가 <code>continue</code> 를 치면 CLI 의 대기가 끝나 버립니다.</p>
 <table>
 <thead>

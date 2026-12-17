@@ -140,6 +140,7 @@ static COMMANDS: &[Item] = &[
     i("exit-bang", Done, "팔레트 · 선택지 on/off(pytmux-801)"),
     i("shell-integration", Done, "팔레트 · 선택지 on/off(pytmux-791)"),
     i("namesync-auto", Done, "팔레트 · 선택지 on/off(pytmux-801)"),
+    i("claude-restore", Done, "팔레트 · 선택지 on/off(pytmux-974)"),
     i("prompt-history-bar", Done, "팔레트 · 선택지 on/off(pytmux-801)"),
     i("help", Done, "팔레트로 간다 — 파이썬도 help·commands·?·list-commands 넷이 CommandListScreen 하나다"),
     i("if-shell", Done, "팔레트 → `조건 | 명령` · 성공하면 평소 경로로"),
@@ -330,6 +331,7 @@ static SETTINGS: &[Item] = &[
     i("exit-bang", Done, "설정 화면 - 현재값은 status 의 exit_bang(pytmux-801)"),
     i("shell-integration", Done, "설정 화면 - 현재값은 status 의 shell_integration(pytmux-791)"),
     i("namesync-auto", Done, "설정 화면 - 현재값은 status 의 namesync_auto(pytmux-801)"),
+    i("claude-restore", Done, "설정 화면 - 현재값은 status 의 claude_restore(pytmux-974)"),
     i("prompt-history-bar", Done, "설정 화면 - 현재값은 status 의 prompt_history_bar · 끄면 고정 바를 안 그린다(pytmux-801)"),
     i("inactive-dim", Done, "설정 화면 · 팔레트 - 비활성 패널을 옅게"),
     i("inactive-dim-ratio", Done, "설정 화면 - Enter 로 올리고 한 바퀴"),
@@ -490,7 +492,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 95 → 96: `shell-integration`(pytmux-791 · 셸 통합 자동 주입 끄기).
     // 96 → 97: `release-note`(pytmux-843 · 릴리스 노트 콘텐츠 탭).
     // 97 → 98: `restart-cold`(pytmux-966).
-    ("commands", 98, 0),
+    // 98 → 99: `claude-restore` 명령과 팔레트 선택지(pytmux-974).
+    ("commands", 99, 0),
     // 32 → 31: prefix R(토큰리밋 자동재개)를 정본·GUI 둘 다에서 걷었다(pytmux-526).
     ("prefix_keys", 31, 0),
     // 20 → 21: esc Shift+1~9(고정 탭 번호)가 정본·GUI 둘 다에 줄을 얻었다(pytmux-673).
@@ -502,7 +505,8 @@ static SCORE: &[(&str, usize, usize)] = &[
     // 42 → 43: shell-integration(pytmux-791).
     // 43 → 45: claude-edit-keys · claude-edit-undo-key(pytmux-851).
     // 45 → 47: claude-edit-select · claude-edit-ctrl-a(pytmux-853).
-    ("settings", 47, 0),
+    // 47 → 48: `claude-restore` 설정과 서버 현재값(pytmux-974).
+    ("settings", 48, 0),
     // 18 → 17: `PluginManagerScreen` 을 정본·GUI 둘 다에서 걷었다(pytmux-802 S03).
     ("screens", 17, 0),
     // 0 → 1: 한/영 자동 전환의 스페이스·Backspace 반응(pytmux-872 · 정본 답지와 GUI 를 단계마다 맞댄다).
@@ -905,7 +909,8 @@ static MEASURED_SCORE: &[(&str, usize, usize)] = &[
     // 199 → 200: `shell-integration`(pytmux-791).
     // 200 → 201: `release-note`(pytmux-843 · 릴리스 노트 콘텐츠 탭).
     // 201 → 202: `restart-cold`(pytmux-966).
-    ("client_cmds", 202, 202),
+    // 202 → 203: `claude-restore` 를 두 클라이언트 실행기에서 받는다(pytmux-974).
+    ("client_cmds", 203, 203),
     // ★ **첫 회차에 여덟이 공백으로 보였는데 오라클이 틀린 것이었다**(pytmux-455).
     //   `j`/`k`·`ctrl+u`·`ctrl+v` 류는 정본에서도 `mode-keys`(vi·emacs) 에 딸린 키인데
     //   기본값만 물었다 — 셋 다 물으니 전수다. 「없다」로 적었으면 있는 것을 다시

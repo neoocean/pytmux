@@ -741,9 +741,17 @@ pub(super) const DEFAULT_TITLEBAR_HEIGHT: f32 = 35.0;
 /// A one-shot callback invoked with a captured frame. See [`platform::WindowContext::request_frame_capture`].
 type FrameCaptureCallback = Box<dyn FnOnce(platform::CapturedFrame) + Send + 'static>;
 
+struct MinimizedWatch {
+    state: Option<bool>,
+    x11_probe_at: Option<std::time::Instant>,
+    wake: Box<dyn Fn()>,
+}
+
 pub(super) struct Window {
+    timings: Rc<warpui_core::frame_timing::FrameTimings>,
     pub(super) callbacks: WindowCallbacks,
     inner: RefCell<Option<Inner>>,
+    minimized_watch: RefCell<Option<MinimizedWatch>>,
     scene: RefCell<Option<Rc<Scene>>>,
     /// The height, in logical pixels, of the "titlebar region" at the top of the window.
     ///
@@ -757,11 +765,50 @@ pub(super) struct Window {
 impl Window {
     pub fn new(callbacks: WindowCallbacks) -> Self {
         Self {
+            timings: Default::default(),
             callbacks,
             inner: Default::default(),
             scene: Default::default(),
             titlebar_height: Cell::new(DEFAULT_TITLEBAR_HEIGHT),
             capture_callback: RefCell::new(None),
+            minimized_watch: RefCell::new(None),
+        }
+    }
+
+    fn query_minimized(&self) -> Option<bool> {
+        self.inner.borrow().as_ref()?.window.is_minimized()
+    }
+
+    pub(super) fn watch_minimized(&self, wake: impl Fn() + 'static) -> Option<bool> {
+        let mut watch = self.minimized_watch.borrow_mut();
+        let watch = watch.get_or_insert_with(|| MinimizedWatch {
+            state: self.query_minimized(),
+            x11_probe_at: cfg!(any(target_os = "linux", target_os = "freebsd"))
+                .then(|| std::time::Instant::now() + std::time::Duration::from_secs(1)),
+            wake: Box::new(wake),
+        });
+        // X11 조회는 동기 왕복이므로 최소화 중에도 초당 한 번만 보완한다.
+        let probe_due = match watch.x11_probe_at {
+            Some(at) => std::time::Instant::now() >= at,
+            None => cfg!(target_os = "windows") || watch.state == Some(true),
+        };
+        if probe_due {
+            watch.state = self.query_minimized();
+            if let Some(at) = &mut watch.x11_probe_at {
+                *at = std::time::Instant::now() + std::time::Duration::from_secs(1);
+            }
+        }
+        watch.state
+    }
+
+    pub(super) fn check_minimized(&self, redraw: bool) {
+        if let Some(watch) = self.minimized_watch.borrow_mut().as_mut()
+            && (!redraw || watch.state == Some(true))
+        {
+            let state = self.query_minimized();
+            if std::mem::replace(&mut watch.state, state) == Some(true) && state != Some(true) {
+                (watch.wake)();
+            }
         }
     }
 
@@ -880,7 +927,7 @@ impl Window {
 
         let capture_callback = self.capture_callback.borrow_mut().take();
         let window = &inner.window;
-        renderer.render(
+        let presented = renderer.render_timed(
             scene.as_ref(),
             resources,
             &|glyph_key, scale, subpixel_alignment, glyph_config, format| {
@@ -901,6 +948,9 @@ impl Window {
             })),
             capture_callback,
         )?;
+        if let Some(frame) = presented {
+            self.timings.presented(frame);
+        }
 
         #[cfg(windows)]
         {
@@ -1486,6 +1536,10 @@ fn create_window(
         // the window to be invisible to ensure the window doesn't flash in between the window being
         // created and the window being marked as cloaked.
         window_attributes.visible = false;
+        if window_options.style == WindowStyle::PositionedNoFocus {
+            // 첫 set_visible(true)도 SW_SHOWNOACTIVATE 경로를 쓰게 한다.
+            window_attributes.active = false;
+        }
 
         let icon = winit::window::Icon::from_resource(IDI_ICON, None);
         window_attributes.window_icon = icon.as_ref().ok().cloned();
@@ -1807,6 +1861,10 @@ impl crate::platform::Window for Window {
 }
 
 impl platform::WindowContext for Window {
+    fn frame_timings(&self) -> Option<&Rc<warpui_core::frame_timing::FrameTimings>> {
+        Some(&self.timings)
+    }
+
     fn size(&self) -> Vector2F {
         let scale_factor = self.backing_scale_factor() as f64;
         self.inner

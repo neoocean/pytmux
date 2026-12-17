@@ -210,3 +210,53 @@ async def test_upstream_advert_is_absorbed_not_relayed():
         assert not relayed, "상류의 광고를 보는 클라에게 흘렸다"
     finally:
         await teardown(srv, task, sock)
+
+
+async def test_remote_copy_takes_its_place_in_this_clients_copy_order():
+    """상류는 자기 연결에만 순번을 남긴다 — 원격 드래그 복사도 여기 사용자의 순번을 받아야 먼저 요청한
+    로컬 복사가 뒤늦게 덮지 않고, 거꾸로 늦은 원격 회신도 새 로컬 복사를 못 덮는다."""
+    import json
+    from pytmuxlib.model import ClientConn
+    from pytmuxlib.serverremote import RemoteLink
+    srv, task, sock = await server_only()
+    try:
+        sess = srv.ensure_default_session(80, 24)
+        client = ClientConn(None)
+        client.session = sess
+        srv.clients.append(client)
+        got = []
+
+        async def _frames(c, frames):
+            got.extend(m.get("text") for m in (json.loads(f[4:]) for f in frames)
+                       if m["t"] == "selection")
+            return True
+
+        async def _nothing(*_a, **_kw):
+            return None
+
+        async def _direct(c, msg):
+            got.append(msg["data"])
+        srv._send_frames_to, srv._send_to = _frames, _direct
+        srv._send_full = srv._link_write = _nothing
+        for remote_first in (False, True):
+            got.clear()
+            reader = asyncio.StreamReader()
+            link = RemoteLink("hostX", reader, SimpleNamespace(close=lambda: None))
+            srv._remotes_dict()["hostX"] = link
+            client.remote_view = "hostX"
+            local = None if remote_first else srv._copy_order(client)
+            assert srv.remote_relay(client, {"t": "cmd", "action": "copy_range"})
+            if remote_first:
+                local = srv._copy_order(client)
+                await srv._send_plugin_screen_response(
+                    client, sess, {}, {"t": "clipboard", "data": "local"}, local)
+            reader.feed_data(frame_msg({"t": "selection", "text": "remote", "_req_token": id(client)}))
+            reader.feed_data(frame_msg({"t": "bye"}))
+            reader.feed_eof()
+            await srv._remote_reader(link)
+            if not remote_first:
+                await srv._send_plugin_screen_response(
+                    client, sess, {}, {"t": "clipboard", "data": "local"}, local)
+            assert got == (["local", ""] if remote_first else ["remote"]), got
+    finally:
+        await teardown(srv, task, sock)

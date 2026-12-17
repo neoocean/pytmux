@@ -43,18 +43,50 @@ from .protocol import HISTORY
 # 군집 판정 한 벌 — 서버 격자와 두 클라가 **같은 함수**를 봐야 한다(pytmux-407 ⓐ).
 # ⚠ `cellwidth` 는 이쪽을 모듈 최상위에서 import 하지 않는다(지연 import 라 순환이
 #   안 난다 — `_patch_native_width` 안의 `from . import nativescreen`).
+from . import cellwidth
 from .cellwidth import joins_previous as _joins
 from .cellwidth import vs16_wide as _vs16_wide
 from .cellwidth import widens as _widens
 
-#: 인쇄 가능 ASCII 연속 구간 — `_draw_impl` 의 빠른 길(pytmux-781)이 줄 단위로 쓴다.
-_ASCII_RUN = re.compile(r"[ -~]+")
 #: 폭 2 이고 앞 군집에 이어질 수 없는 글자의 연속 구간 — 한글 음절 · CJK 통합 한자(확장 A
 #: 포함) · 히라가나 · 가타카나(pytmux-925). `cellwidth.joins_previous` 의 세 갈래(ZWJ 뒤 그림
 #: 글자 · 피부톤 · 지역 지시자) 어디에도 안 들고 `_wcwidth` 가 2 다 — 둘 다
-#: `tests/test_packed_scrollback.py` 가 전수로 잰다. `_draw_impl` 이 ASCII 구간과 함께 가른다.
+#: `tests/test_packed_scrollback.py` 가 전수로 잰다.
 _WIDE_CLASS = "\u3041-\u3096\u30a1-\u30fa\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3"
-_FAST_RUN = re.compile(r"([ -~]+)|([" + _WIDE_CLASS + r"]+)")
+#: 넓은 글자의 뒤칸(`data == ""`)과 «한 글자가 아닌 칸»(결합 군집 · None · 이 글자 자체)의
+#: 자리 표지. 넓은 글자 뒤칸이면 그냥 "" 이고, 나머지는 `PackedRow.ext` 가 진짜 값을 쥔다.
+_SENT = "\uffff"
+
+_EXTRA = "·\xa0—…§↑↓→←↔×•●○◆◇▶◀⏵⏺⎿⏸⏹–‘’“”«»"
+
+
+def _make_runs(wide: bool) -> re.Pattern[str]:
+    # 상자·블록은 모호폭 설정과 무관하게 한 칸이다. 나머지 기호는 폭과 군집 조건을
+    # 모두 확인한다. wide 설정에서 두 칸이 되는 기호는 글자당 길에 남긴다.
+    safe = "".join(ch for ch in _EXTRA if ch != _SENT and cs.wcwidth(ch) == 1
+                   and not cellwidth.is_pictographic(ch)
+                   and not (wide and cellwidth.is_ambiguous(ch)))
+    return re.compile(r"[ -~\u2500-\u259f" + _WIDE_CLASS + re.escape(safe) + "]+")
+
+
+_FAST_RUN = (_make_runs(False), _make_runs(True))
+_WIDE_RUN = re.compile("[" + _WIDE_CLASS + "]+")
+_ASCII_RUN = re.compile(r"[ -~]+")     # 재시작 때 이력 직접 복원(model._restore_history)이 쓴다
+
+
+class _ExpandCells(dict):
+    """혼합 구간 전용 translate 표. 폭 2 목록은 모호폭 설정에 따라 바뀌지 않는다."""
+
+    def __missing__(self, code: int) -> str:
+        ch = chr(code)
+        if len(self) >= 4096:
+            self.clear()
+        text = ch + _SENT if _WIDE_RUN.fullmatch(ch) else ch
+        self[code] = text
+        return text
+
+
+_EXPAND = _ExpandCells()
 
 
 class _CellsFor(dict):
@@ -257,13 +289,12 @@ class _Row(StaticDefaultDict):
 
     `_sh` 는 열 0 부터 빈틈없이 이어 그린 런들 ``[끝 열, 펜0, 글자열0, 펜1, 글자열1, …]`` 이다
     (런 시작 열은 글자열 길이의 누적합이라 따로 안 담는다 · 납작한 목록이라 그리기마다 튜플을
-    안 짓는다) — 인쇄 가능
-    ASCII 빠른 길(`_draw_ascii`)과 줄 끝 지우기(`erase_run`)만 이어 붙인다. 행이 스크롤백으로
+    안 짓는다) — 그리기와 줄 끝 지우기(`erase_run`)만 이어 붙인다. 행이 스크롤백으로
     밀려날 때 그림자가 살아 있으면 셀을 하나도 안 읽고 `PackedRow` 를 짓는다(`pack_row`).
 
     ⛔ 그림자는 **셀과 어긋나면 안 된다** — 그래서 셀을 바꾸는 dict 길(`[]=` · `del` · `pop` ·
     `update` · `clear` · `setdefault` · `popitem` · `|=`)은 **전부** 그림자를 버린다. 그림자를
-    지키며 쓰는 것은 이 클래스의 두 메서드와 `_draw_ascii` 의 인라인 길뿐이다. 그래서 이 행에
+    지키며 쓰는 것은 이 클래스의 두 메서드와 그리기의 인라인 길뿐이다. 그래서 이 행에
     무엇이 어떻게 쓰이든 그림자는 «맞거나 없거나» 다(없으면 `pack_row` 가 셀을 읽는다)."""
 
     def __init__(self, default) -> None:
@@ -659,30 +690,80 @@ class _NativeBase:
         return True
 
     def _draw_impl(self, data: str) -> None:
-        data = data.translate(
-            self.g1_charset if self.charset else self.g0_charset)
-        # ★ 빠른 길(pytmux-781): 서버 처리량 0.5 MB/s 의 거의 전부가 아래 글자당 루프였다
-        #   (cProfile — feed 시간의 ~90%). 출력 대부분인 **인쇄 가능 ASCII 연속 구간**은
-        #   폭이 1 이고 앞 군집에 이어질 수 없으므로(`cellwidth.joins_previous` 세 갈래가
-        #   전부 비ASCII) 줄 단위로 한 번에 쓴다. 자동 줄바꿈이 꺼졌거나 삽입 모드면
-        #   글자당 길 그대로다. 등가는 `tests/test_native_ascii_fast_path.py` 가 잰다.
-        if mo.DECAWM in self.mode and mo.IRM not in self.mode:
-            if data.isascii() and data.isprintable():
-                self._draw_ascii(data)
-                return
-            pos = 0
-            for m in _FAST_RUN.finditer(data):
-                if m.start() > pos:
-                    self._draw_chars(data[pos:m.start()])
-                if m.lastindex == 1:
-                    self._draw_ascii(m.group())
-                else:
-                    self._draw_wide(m.group())
-                pos = m.end()
-            if pos < len(data):
-                self._draw_chars(data[pos:])
+        table = self.g1_charset if self.charset else self.g0_charset
+        if table is not cs.LAT1_MAP:
+            data = data.translate(table)
+        if mo.DECAWM not in self.mode or mo.IRM in self.mode:
+            self._draw_chars(data)
+        elif data.isascii() and data.isprintable():
+            self._draw_ascii(data)
+        else:
+            self._draw_runs(data)
+
+    def _draw_runs(self, data: str) -> None:
+        pos = 0
+        for m in _FAST_RUN[cellwidth.ambiguous_wide()].finditer(data):
+            if m.start() > pos:
+                self._draw_chars(data[pos:m.start()])
+            run = m.group()
+            wide = _WIDE_RUN.search(run)
+            if wide is None:
+                self._draw_ascii(run)
+            elif wide.start() == 0 and wide.end() == len(run):
+                self._draw_wide(run)
+            else:
+                self._draw_mixed(run)
+            pos = m.end()
+        if pos < len(data):
+            self._draw_chars(data[pos:])
+
+    def _draw_mixed(self, data: str) -> None:
+        """폭 1·2 혼합 구간을 그림자와 같은 칸 단위 문자열로 펴서 줄마다 쓴다."""
+        cols = self.columns
+        if cols < 2:
+            self._draw_chars(data)
             return
-        self._draw_chars(data)
+        text = data.translate(_EXPAND)
+        cells = _cells_for(self.cursor.attrs)
+        pen = cells.attrs
+        stub = cells[""]
+        i = 0
+        n = len(text)
+        while i < n:
+            x = self.cursor.x
+            # 한 칸만 남고 다음 글자가 넓으면 그 칸을 건드리지 않고 넘긴다.
+            if x >= cols or (x == cols - 1 and i + 1 < n and text[i + 1] == _SENT):
+                self.dirty.add(self.cursor.y)
+                self.carriage_return()
+                self.linefeed()
+                x = self.cursor.x
+            stop = min(n, i + cols - x)
+            if stop < n and text[stop] == _SENT:
+                stop -= 1
+            end = x + (stop - i)
+            line = self.buffer[self.cursor.y]
+            # 안쪽은 전부 덮으므로 양쪽 경계를 가로지르는 쌍만 끊는다.
+            self._break_straddling_pair(line, x)
+            self._break_straddling_pair(line, end)
+            run = text[i:stop]
+            vals = [stub if ch == _SENT else cells[ch] for ch in run]
+            if type(line) is _Row:
+                _dict_update(line, zip(range(x, end), vals))
+                sh = line._sh
+                if sh is not None:
+                    if sh[0] == x:
+                        sh[0] = end
+                        if len(sh) > 1 and sh[-2] is pen:
+                            sh[-1] += run
+                        else:
+                            sh += (pen, run)
+                    else:
+                        line._sh = None
+            else:
+                line.update(zip(range(x, end), vals))
+            self.cursor.x = end
+            i = stop
+        self.dirty.add(self.cursor.y)
 
     def _draw_wide(self, data: str) -> None:
         """폭 2 글자(`_WIDE_CLASS`)만 든 `data` 를 그린다 — `_draw_ascii` 의 폭 2 판(pytmux-925).
@@ -743,7 +824,7 @@ class _NativeBase:
         self.dirty.add(self.cursor.y)
 
     def _draw_ascii(self, data: str) -> None:
-        """인쇄 가능 ASCII 만 든 `data` 를 그린다 — `_draw_chars` 와 **같은 격자**를
+        """앞 군집에 붙지 않는 폭 1 글자만 든 `data` 를 그린다 — `_draw_chars` 와 **같은 격자**를
         낸다(DECAWM 켜짐 · IRM 꺼짐일 때만 부른다).
 
         글자당 길과 같은 이유로 같다:
@@ -766,20 +847,19 @@ class _NativeBase:
             x0 = self.cursor.x
             take = min(cols - x0, n - i)
             line = self.buffer[self.cursor.y]
-            # 폭 2 쌍 끊기(`_break_wide_pair`)는 그 칸이나 다음 칸이 **뒤칸("")일 때만** 일을
-            # 한다 — 없는 칸(get → None)·보통 글자면 부르지 않는다(함수 호출 둘이 이 길의 몫이
-            # 컸다 · 판정은 그 함수가 다시 하므로 결과는 같다).
-            get = line.get
-            c = get(x0)
-            d = get(x0 + 1)
-            if (c is not None and c.data == "") or (d is not None and d.data == ""):
-                self._break_wide_pair(line, x0)
-            last = x0 + take - 1
-            if last != x0:
-                c = get(last)
-                d = get(last + 1)
+            # 새 행에는 끊을 쌍이 없다. 기존 행도 양 끝에 뒤칸이 보일 때만 끊는다.
+            if line:
+                get = line.get
+                c = get(x0)
+                d = get(x0 + 1)
                 if (c is not None and c.data == "") or (d is not None and d.data == ""):
-                    self._break_wide_pair(line, last)
+                    self._break_wide_pair(line, x0)
+                last = x0 + take - 1
+                if last != x0:
+                    c = get(last)
+                    d = get(last + 1)
+                    if (c is not None and c.data == "") or (d is not None and d.data == ""):
+                        self._break_wide_pair(line, last)
             run = data[i:i + take]
             if type(line) is _Row:
                 # `_Row.update` 는 그림자를 버리므로 dict 길로 쓰고 그림자를 여기서 잇는다
@@ -1465,9 +1545,6 @@ class NativeScreen(_NativeBase):
 # ⛔ 셀 하나하나를 dict 로 되살리지 않는다 — `row[x]` 는 그 칸의 셀만 짓는다(펜별 디코드
 #   캐시가 같은 셀을 나눠 준다). 행 하나를 통째로 펴는 것은 `cells()` 하나다.
 
-#: 넓은 글자의 뒤칸(`data == ""`)과 «한 글자가 아닌 칸»(결합 군집 · None · 이 글자 자체)의
-#: 자리 표지. 넓은 글자 뒤칸이면 그냥 "" 이고, 나머지는 `PackedRow.ext` 가 진짜 값을 쥔다.
-_SENT = "\uffff"
 _DATA = operator.itemgetter(0)
 _TAIL = operator.itemgetter(slice(1, None))
 _STUB = {"": _SENT}
@@ -1900,6 +1977,18 @@ class NativeScrollbackScreen(_NativeBase):
         self.history.bottom.clear()
         if self.on_history_cleared is not None:
             self.on_history_cleared()
+
+    def append_restored_history(self, rows) -> None:
+        """복원 중 다음 한 화면이 통째로 확정돼 밀려날 행들. CRLF 뒤 커서는 새 줄 맨 앞이다."""
+        # 직전 파서 구간도 먼저 밀어야 상한에 닿은 뒤의 순서·바이트 회계가 같다.
+        top = self.history.top
+        y = self.cursor.y
+        for i in range(y):
+            top.append(self.buffer[i])
+        self.buffer.clear()
+        self.cursor.y = 0
+        top.extend(rows)
+        self.scrolled += y + len(rows)
 
     # ★ 영역 맨 윗줄이 밀려나면 **영역 top 과 무관하게** 스크롤백에 담는다 — LF(index)와
     #   SU(_scroll_region_up)가 같은 규칙이다(pytmux-509 · tmux 3.6a 오라클: 영역 `3;7r`

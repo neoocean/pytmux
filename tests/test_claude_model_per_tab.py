@@ -17,6 +17,7 @@ Claude Code 의 `/model` 은 고른 모델을 기본값으로 **저장**한다 �
 - 정본 클라: 서버가 준 값을 그대로 쓴다 — 같은 패널에서 서버가 «모름» 이라 하면 직전
   모델을 들고 있지 않는다(GUI 는 매 status 의 칩을 통째로 갈아 끼우므로 같은 결과다).
 """
+from test_claude_scan_cost import scan_tick
 import harness  # noqa: F401  (경로 설정)
 from harness import server_only, teardown
 
@@ -28,7 +29,7 @@ def _scan(srv, sess, p, text):
     p.feed(b"\x1b[2J\x1b[H" + text.replace("\n", "\r\n").encode("utf-8"))
     for t in sess.tabs:
         if p in t.window.panes():
-            srv._scan_claude(sess, t.window)
+            scan_tick(srv, sess, t.window)
             return
     raise AssertionError("패널이 어느 탭에도 없다")
 

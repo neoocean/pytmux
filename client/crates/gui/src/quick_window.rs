@@ -250,6 +250,10 @@ pub(crate) fn run(spec: Option<String>, has_console: bool, cold_first: bool) -> 
     Ok(())
 }
 
+pub(crate) fn cold_hotkey_pending() -> bool {
+    COLD_HOTKEY.with(|hotkey| hotkey.borrow().is_some())
+}
+
 pub(crate) fn finish_cold_hotkey(ctx: &mut AppContext) {
     let Some((key, started)) = COLD_HOTKEY.take() else { return };
     if let Err(error) = ctx.register_global_shortcut(key.clone(), TOGGLE_ACTION, ()) {

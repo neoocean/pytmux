@@ -386,3 +386,66 @@ async def test_e2e_never_kills_by_name():
     for bad in ("taskkill", "pkill", "killall", "Stop-Process", "os.kill(", "/IM "):
         assert bad not in src, bad
     assert "bb.stop()" in src and "BlackboxServer" in src
+
+
+async def test_opt_in_cases_list_and_smoke():
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from unittest.mock import patch
+
+    from pytmuxlib import proc
+    from pytmuxlib.model import Pane
+    from pytmuxlib.server import Server
+    from perf_report import compare_reports
+    from srvperf_cases import measure_cases
+
+    names = ("parser-box", "parser-korean", "parser-mixed", "parser-claude",
+             "flush-claude-front", "flush-claude-back", "autorename", "search-100k",
+             "state-10k", "state-100k")
+    listed = StringIO()
+    with redirect_stdout(listed):
+        assert srvperf.main(["cases", "--list"]) == 0
+    assert [line.split()[0] for line in listed.getvalue().splitlines()] == list(names)
+
+    with srvperf.isolated_home():
+        rep = await measure_cases(names, reps=1, small=True)
+        assert set(rep["workloads"]) == set(names)
+        assert set(rep["unmeasured"]) == (set() if proc.IS_WINDOWS else {"autorename"})
+        m = rep["metrics"]
+        assert all(metric["n"] == 1 for metric in m.values())
+        assert all(m[f"{name}.throughput"]["median"] > 0 for name in names[:4])
+        assert m["flush-claude-front.panes_flushed"]["median"] == 2
+        assert m["flush-claude-back.panes_flushed"]["median"] == 0
+        assert m["flush-claude-front.panes_scanned"]["median"] == 2
+        assert m["flush-claude-back.panes_scanned"]["median"] == 2
+        assert m["search-100k.loop_gap_max_ms"]["n"] == 1
+        for name in names[-2:]:
+            assert m[f"{name}.export.wall_ms"]["n"] == m[f"{name}.import.wall_ms"]["n"] == 1
+        if proc.IS_WINDOWS:
+            assert m["autorename.proc_reads"]["median"] > 0
+
+        export_state = Pane.export_state
+
+        async def async_export(pane):
+            return export_state(pane)
+
+        with patch.object(Pane, "export_state", async_export), patch.object(Server, "_flush_ticks", None):
+            mixed = await measure_cases(("flush-claude-front", "state-10k"), reps=1, small=True)
+        assert set(mixed["unmeasured"]) == {"flush-claude-front"}
+        assert "state-10k.import.wall_ms" in mixed["metrics"]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        before, after = [os.path.join(tmp, f"{name}.json") for name in ("before", "after")]
+        with open(before, "w", encoding="utf-8") as f:
+            json.dump(rep, f)
+        metric = rep["metrics"]["parser-box.throughput"]
+        metric["median"] *= 2
+        metric["best"] *= 2
+        with open(after, "w", encoding="utf-8") as f:
+            json.dump(rep, f)
+        compared = StringIO()
+        with redirect_stdout(compared):
+            compare_reports(before, after)
+        row = next(line for line in compared.getvalue().splitlines()
+                   if line.startswith("parser-box.throughput"))
+        assert row.split()[-2:] == ["2.0000", "2.0000"]

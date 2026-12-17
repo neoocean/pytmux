@@ -21,7 +21,6 @@
 """
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import errno
 import os
@@ -31,7 +30,7 @@ import time
 import stat as _stat
 import struct
 import tempfile
-from typing import Awaitable, Callable, Optional, Tuple
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional, Tuple
 
 
 IS_WINDOWS = os.name == "nt"
@@ -338,6 +337,29 @@ def state_base(endpoint: str) -> str:
     return endpoint
 
 
+def durable_state_base(endpoint: str) -> str:
+    """재부팅 뒤에도 남아야 하는 상태파일의 프리픽스(pytmux-974).
+
+    Unix 기본 자리(`$XDG_RUNTIME_DIR` · `/tmp/pytmux-<uid>`)는 재부팅이 비운다. 소켓이 거기면
+    `$XDG_STATE_HOME/pytmux`(기본 `~/.local/state/pytmux`) 아래 같은 이름을 준다. 그 밖의 자리
+    (Windows · `PYTMUX_HOME` · 직접 고른 소켓)는 `state_base` 그대로다."""
+    base = state_base(endpoint)
+    if IS_WINDOWS or pytmux_home():
+        return base
+    volatile = {os.path.dirname(c) for c in default_endpoint_candidates()}
+    volatile.add(os.environ.get("XDG_RUNTIME_DIR", "").rstrip("/"))
+    if os.path.dirname(base) not in volatile:
+        return base
+    root = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    path = os.path.join(root, "pytmux")
+    try:
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        _validate_state_dir(path)
+    except (OSError, RuntimeError):
+        return base             # 홈에 못 쓰면 재부팅은 못 넘겨도 강제 종료는 넘긴다
+    return os.path.join(path, os.path.basename(base))
+
+
 def portfile_for(endpoint: str) -> str:
     """TCP 엔드포인트의 실제 포트를 게시/조회하는 파일 경로.
 
@@ -521,6 +543,11 @@ def _win_current_user_grantee() -> str:
         advapi32.ConvertSidToStringSidW.argtypes = (
             ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR))
         advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+        kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
+        kernel32.LocalFree.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.GetCurrentProcess.argtypes = ()
         kernel32.GetCurrentProcess.restype = wintypes.HANDLE
         tok = wintypes.HANDLE()
         if advapi32.OpenProcessToken(
@@ -564,12 +591,93 @@ def _win_current_user_grantee() -> str:
     return grantee
 
 
+def _set_private_dacl(path: str, is_dir: bool, grantee: str) -> None:
+    """icacls /inheritance:r /grant:r. 완성한 DACL만 한 번에 적용한다."""
+    import ctypes as ct
+    from ctypes import wintypes as w
+
+    if not grantee.startswith("*S-"):
+        raise ValueError("SID unavailable")
+    adv = ct.WinDLL("advapi32", use_last_error=True)
+    kernel = ct.WinDLL("kernel32", use_last_error=True)
+    ptr = ct.c_void_p
+    out = ct.POINTER(ptr)
+    adv.ConvertStringSidToSidW.argtypes = (w.LPCWSTR, out)
+    adv.ConvertStringSidToSidW.restype = w.BOOL
+    adv.GetNamedSecurityInfoW.argtypes = (w.LPCWSTR, ct.c_int, w.DWORD, out, out, out, out, out)
+    adv.GetNamedSecurityInfoW.restype = w.DWORD
+    adv.SetNamedSecurityInfoW.argtypes = (w.LPWSTR, ct.c_int, w.DWORD, ptr, ptr, ptr, ptr)
+    adv.SetNamedSecurityInfoW.restype = w.DWORD
+    adv.InitializeAcl.argtypes = (ptr, w.DWORD, w.DWORD)
+    adv.InitializeAcl.restype = w.BOOL
+    adv.GetAce.argtypes = (ptr, w.DWORD, out)
+    adv.GetAce.restype = w.BOOL
+    adv.AddAce.argtypes = (ptr, w.DWORD, w.DWORD, ptr, w.DWORD)
+    adv.AddAce.restype = w.BOOL
+    adv.EqualSid.argtypes = (ptr, ptr)
+    adv.EqualSid.restype = w.BOOL
+    adv.AddAccessAllowedAceEx.argtypes = (ptr, w.DWORD, w.DWORD, w.DWORD, ptr)
+    adv.AddAccessAllowedAceEx.restype = w.BOOL
+    kernel.LocalFree.argtypes = (ptr,)
+    kernel.LocalFree.restype = ptr
+
+    def check(ok):
+        if not ok:
+            raise ct.WinError(ct.get_last_error())
+
+    SE_FILE_OBJECT, DACL, PROTECTED_DACL = 1, 4, 0x80000000
+    INHERITED_ACE, OI_CI, FILE_ALL_ACCESS = 0x10, 3, 0x1F01FF
+    ACL_REVISION = 2
+    sid, old, descriptor = ptr(), ptr(), ptr()
+    try:
+        check(adv.ConvertStringSidToSidW(grantee[1:], ct.byref(sid)))
+        path = os.path.abspath(path)
+        status = adv.GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL, None, None,
+                                           ct.byref(old), None, ct.byref(descriptor))
+        if status:
+            raise ct.WinError(status)
+        # ACL 머리의 AceCount는 WORD(오프셋 4). 허용·거부 외의 특수 ACE는 icacls에 맡긴다.
+        count = w.WORD.from_address(old.value + 4).value if old else 0
+        new = ct.create_string_buffer(65532)  # ACL 크기는 WORD, DWORD 정렬
+        check(adv.InitializeAcl(new, ct.sizeof(new), ACL_REVISION))
+        inherit = OI_CI if is_dir else 0
+        granted = False
+        for index in range(count):
+            ace = ptr()
+            check(adv.GetAce(old, index, ct.byref(ace)))
+            kind, flags = (ct.c_ubyte * 2).from_address(ace.value)
+            if flags & INHERITED_ACE:
+                continue
+            if kind not in (0, 1):
+                raise ValueError("Unsupported explicit ACE")
+            # ACCESS_ALLOWED_ACE의 SID는 머리(4)·마스크(4) 다음에 있다.
+            # /grant:r도 같은 SID의 다른 상속 범위(예: 폴더 자체만)는 남긴다.
+            if kind == 0 and flags == inherit and adv.EqualSid(ace.value + 8, sid):
+                if not granted:
+                    check(adv.AddAccessAllowedAceEx(new, ACL_REVISION, inherit, FILE_ALL_ACCESS, sid))
+                    granted = True
+                continue
+            size = w.WORD.from_address(ace.value + 2).value
+            check(adv.AddAce(new, ACL_REVISION, 0xFFFFFFFF, ace, size))
+        if not granted:
+            check(adv.AddAccessAllowedAceEx(new, ACL_REVISION, inherit, FILE_ALL_ACCESS, sid))
+        status = adv.SetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL | PROTECTED_DACL,
+                                           None, None, new, None)
+        if status:
+            raise ct.WinError(status)
+    finally:
+        if descriptor:
+            kernel.LocalFree(descriptor)
+        if sid:
+            kernel.LocalFree(sid)
+
+
 def _harden_win_acl(path: str, is_dir: bool = False, *, force: bool = False) -> None:
     """Windows: 경로의 상속 ACL 을 끊고 현재 사용자 전용(F)으로 조인다(보안검수 2026-07-03
     L7). POSIX 0600/0700 에 대응하는 심층방어 — 토큰파일·상태디렉토리의 기밀성이
     %LOCALAPPDATA% 기본 ACL '상속'에만 의존하지 않게 하고, PYTMUX_HOME 을 느슨한 ACL
     위치로 옮겨도 타 로컬 사용자가 토큰을 읽어 인증을 통과하지 못하게 한다. POSIX 는 no-op.
-    실패는 무시(기존 상속 ACL 유지 → 무회귀). headless 검증 불가(office/CI Windows 라이브).
+    Win32 API 실패 시 icacls로 재시도한다. 서버는 별도로 DACL을 검증한다.
 
     **경로별 1회만** 실행한다: `default_state_dir` 이 소켓/포트/토큰/state_base 경로 해석에서
     반복 호출되고(에러 로그 경로 포함) 여기에 icacls 스폰을 걸면 연결마다 서브프로세스 →
@@ -590,6 +698,14 @@ def _harden_win_acl(path: str, is_dir: bool = False, *, force: bool = False) -> 
         user = _win_current_user_grantee()
         if not user:
             return   # 식별자를 못 구하면 상속 ACL 을 그대로 둔다(무회귀 우선).
+        try:
+            _set_private_dacl(path, is_dir, user)
+        except Exception:
+            pass  # API 미지원·특수 ACE·권한 오류는 기존 icacls 경로로 재시도한다.
+        else:
+            if is_dir and not force:
+                _write_acl_marker(path)
+            return
         grant = f"{user}:(OI)(CI)F" if is_dir else f"{user}:F"
         # 출력은 **파이프로 받지 않는다**(DEVNULL). 우리가 보는 건 returncode 뿐인데,
         # `capture_output=True` 는 파이프 + 리더 스레드 둘을 만들고 `run(timeout=)` 이
@@ -875,7 +991,10 @@ def peer_uid(sock: Optional[socket.socket]) -> Optional[int]:
     return None
 
 
-ClientCb = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]]
+if TYPE_CHECKING:
+    import asyncio
+
+ClientCb = Callable[["asyncio.StreamReader", "asyncio.StreamWriter"], Awaitable[None]]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -965,6 +1084,8 @@ async def server_start_lock(endpoint: str, *, cold: bool):
     fail because of it: if the lock stays busy or cannot be opened, the start
     goes on unlocked, as it did before the lock existed.
     """
+    import asyncio
+
     loop = asyncio.get_running_loop()
     deadline = loop.time() + START_LOCK_WAIT
     with contextlib.ExitStack() as stack:
@@ -997,6 +1118,8 @@ async def start_server(endpoint: str, on_connected: ClientCb, *,
     "tcp:HOST:PORT" 를 resolved_endpoint 로 돌려준다(서버가 PYTMUX 환경에 심을 값).
     Unix 면 stale 소켓을 지우고 start_unix_server, 0o600 으로 좁힌다.
     """
+    import asyncio
+
     kind = parse_endpoint(endpoint)
     if kind[0] == "tcp":
         _, host, port = kind
@@ -1067,6 +1190,8 @@ async def open_connection(endpoint: str, *, portfile: Optional[str] = None
     를 <1ms 에 끝내므로 캡이 오탐을 만들지 않는다.
     타임아웃은 `TimeoutError`(= OSError 하위)로 나가 기존 `except OSError` 재시도
     핸들러가 그대로 흡수한다."""
+    import asyncio
+
     kind = parse_endpoint(endpoint)
     if kind[0] == "tcp":
         _, host, port = kind

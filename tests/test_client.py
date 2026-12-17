@@ -2273,6 +2273,69 @@ async def test_choose_tree_shows_panes_and_switches():
     await _with_app(body)
 
 
+async def test_late_tree_before_compose_keeps_latest_matching_names():
+    from textual.widgets import Label
+
+    async def body(app, pilot, srv):
+        def tree(cmd, pid=10):
+            return {"t": "tree", "sessions": [{"windows": [
+                {"index": 0, "name": "A", "panes": [{"id": pid, "cmd": cmd}]}]}]}
+
+        app._want_tree, app._tree_purpose = True, "choose"
+        app._dispatch(tree(""))
+        assert not app.screen.entries
+        app._dispatch(tree("ssh"))
+        app._dispatch(tree("vim"))
+        app._dispatch(tree("other", 11))
+        await wait_mounted(pilot, "ChooseTreeScreen")
+        assert app.screen.entries[1]["pid"] == 10
+        assert "vim" in str(list(app.screen.query(Label))[1].render())
+    await _with_app(body)
+
+
+async def test_late_tree_names_update_the_open_lists_in_place():
+    """서버가 시한을 넘겨 빈 이름으로 먼저 답한 트리는, 이름이 찬 뒤 한 번 더 온다."""
+    from textual.widgets import Label, ListView
+
+    async def body(app, pilot, srv):
+        def tree(cmd, title=""):
+            return {"t": "tree", "sessions": [{"name": app.status.session or "", "windows": [
+                {"index": 0, "name": "A", "active": True, "panes": [
+                    {"id": 10, "title": title, "cmd": cmd, "remote": False},
+                    {"id": 11, "title": title, "cmd": cmd, "remote": False}]}]}]}
+
+        def labels():
+            return [str(label.render()) for label in app.screen.query(Label)]
+
+        app.send_cmd = lambda *a, **k: None
+        app._want_tree, app._tree_purpose = True, "choose"
+        app._dispatch(tree(""))
+        await wait_mounted(pilot, "ChooseTreeScreen")
+        app.screen.query_one(ListView).index = 2
+        assert "shell" in labels()[2]
+        app._dispatch(tree("vim"))
+        await wait_until(pilot, lambda: "vim" in labels()[2])
+        assert "vim" in labels()[2] and app.screen.query_one(ListView).index == 2
+        await pilot.press("escape")
+
+        app.tabbar.tabs = [{"index": 0, "name": "A", "active": True},
+                           {"index": 1, "name": "B", "active": False}]
+        app.open_tab_switcher()
+        await wait_mounted(pilot, "TabSwitcherScreen")
+        app._dispatch(tree(""))
+        await wait_until(pilot, lambda: len(labels()) == 4)
+        app.screen.query_one(ListView).index = 2
+        app._dispatch(tree("vim"))
+        await wait_until(pilot, lambda: "vim" in labels()[2])
+        assert "vim" in labels()[2] and app.screen.query_one(ListView).index == 2
+        app._dispatch(tree("vim"))
+        await pilot.press("escape")
+        await wait_until(pilot, lambda: len(app.screen_stack) == 1)
+        app._dispatch(tree("vim"))       # 열린 목록이 없으면 아무것도 안 연다
+        assert len(app.screen_stack) == 1
+    await _with_app(body)
+
+
 async def test_f10_opens_full_menu():
     async def body(app, pilot, srv):
         from textual.widgets import ListView

@@ -10,7 +10,7 @@ pub(crate) fn render_warning(message: std::fmt::Arguments<'_>) {
     crate::windows_diagnostics::log_render_warning(message);
 }
 
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 pub use renderer::Renderer;
 pub use resources::{Resources, adapter_has_rendering_offset_bug};
@@ -20,7 +20,21 @@ use crate::platform::GraphicsBackend;
 #[cfg(not(target_family = "wasm"))]
 use crate::{rendering::GPUPowerPreference, windowing};
 
-static WGPU_INSTANCE: LazyLock<Mutex<Option<Arc<wgpu::Instance>>>> = LazyLock::new(Mutex::default);
+struct Instances {
+    dx12: Option<wgpu::Instance>,
+    full: OnceLock<wgpu::Instance>,
+    display: Arc<dyn WgpuHasDisplayHandle>,
+    backends: wgpu::Backends,
+}
+
+impl Instances {
+    fn full(&self) -> &wgpu::Instance {
+        self.full
+            .get_or_init(|| create_instance(self.display.clone(), self.backends))
+    }
+}
+
+static WGPU_INSTANCE: LazyLock<Mutex<Option<Arc<Instances>>>> = LazyLock::new(Mutex::default);
 
 /// Drops and recreates the global shared [`wgpu::Instance`].
 pub fn reset_wgpu_instance(display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) {
@@ -33,11 +47,23 @@ pub fn reset_wgpu_instance(display_handle: Box<dyn wgpu::wgt::WgpuHasDisplayHand
     }
 
     // Create a new one.
-    init_wgpu_instance(display_handle);
+    // 장치 손실 뒤에는 이전 어댑터나 탐색 결과를 재사용하지 않는다.
+    init_instances(display_handle, false);
 }
 
 /// Initializes the global wgpu instance.  This MUST be called before [`get_wgpu_instance()`].
 pub fn init_wgpu_instance(display_handle: Box<dyn WgpuHasDisplayHandle>) {
+    init_instances(display_handle, true);
+}
+
+fn probe_dx12(windows: bool, startup: bool, env: Option<wgpu::Backends>) -> bool {
+    windows && startup && env.is_none()
+}
+
+fn create_instance(
+    display_handle: Arc<dyn WgpuHasDisplayHandle>,
+    backends: wgpu::Backends,
+) -> wgpu::Instance {
     // Check whether DirectComposition should be explicitly disabled on Windows.
     let disable_dcomp = std::env::var("WARP_USE_DIRECT_COMPOSITION")
         .ok()
@@ -46,27 +72,42 @@ pub fn init_wgpu_instance(display_handle: Box<dyn WgpuHasDisplayHandle>) {
             val == "0" || val == "false"
         });
 
-    // A helper function to create a wgpu instance with the appropriate configuration.
-    let create_instance = move || {
-        let dx12_shader_compiler = get_dx12_shader_compiler();
-        Arc::new(wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu_backend_options(),
-            backend_options: wgpu::BackendOptions {
-                dx12: wgpu::Dx12BackendOptions {
-                    presentation_system: if disable_dcomp {
-                        wgpu::wgt::Dx12SwapchainKind::DxgiFromHwnd
-                    } else {
-                        wgpu::wgt::Dx12SwapchainKind::DxgiFromVisual
-                    },
-                    shader_compiler: dx12_shader_compiler.unwrap_or(wgpu::Dx12Compiler::Fxc),
-                    ..Default::default()
+    let dx12_shader_compiler = get_dx12_shader_compiler();
+    wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        backend_options: wgpu::BackendOptions {
+            dx12: wgpu::Dx12BackendOptions {
+                presentation_system: if disable_dcomp {
+                    wgpu::wgt::Dx12SwapchainKind::DxgiFromHwnd
+                } else {
+                    wgpu::wgt::Dx12SwapchainKind::DxgiFromVisual
                 },
+                shader_compiler: dx12_shader_compiler.unwrap_or(wgpu::Dx12Compiler::Fxc),
                 ..Default::default()
             },
-            flags: wgpu::InstanceFlags::empty(),
-            memory_budget_thresholds: Default::default(),
-            display: Some(display_handle),
-        }))
+            ..Default::default()
+        },
+        flags: wgpu::InstanceFlags::empty(),
+        memory_budget_thresholds: Default::default(),
+        display: Some(Box::new(display_handle)),
+    })
+}
+
+fn init_instances(display_handle: Box<dyn WgpuHasDisplayHandle>, startup: bool) {
+    let create_instance = move || {
+        let display: Arc<dyn WgpuHasDisplayHandle> = display_handle.into();
+        let env = wgpu::Backends::from_env();
+        let instances = Instances {
+            dx12: probe_dx12(cfg!(windows), startup, env)
+                .then(|| create_instance(display.clone(), wgpu::Backends::DX12)),
+            full: OnceLock::new(),
+            display,
+            backends: select_backends(env, cfg!(windows)),
+        };
+        if instances.dx12.is_none() {
+            instances.full();
+        }
+        Arc::new(instances)
     };
 
     // A helper function for initializing the WGPU_INSTANCE static variable.
@@ -141,22 +182,13 @@ pub fn init_wgpu_instance(display_handle: Box<dyn WgpuHasDisplayHandle>) {
 /// This should always be used over [`wgpu::Instance::new`] or
 /// [`wgpu::Instance::default`] to ensure that configuration is consistent
 /// across the app.
-fn get_wgpu_instance() -> Arc<wgpu::Instance> {
+fn get_wgpu_instance() -> Arc<Instances> {
     WGPU_INSTANCE
         .lock()
         .expect("wgpu instance lock should not be poisoned")
         .as_ref()
         .expect("wgpu instance should have been initialized")
         .clone()
-}
-
-/// Returns the set of wgpu backends that we can select from.
-///
-/// pytmux 수정(pytmux-665 · `client/PROVENANCE.md` §1): 인스턴스를 짓는 자리와 어댑터를
-/// 훑는 자리가 **전부 이 함수 하나**를 탄다(종전에는 `is_low_power_gpu_available` 만
-/// `Backends::all()` 을 따로 박고 있었다).
-fn wgpu_backend_options() -> wgpu::Backends {
-    select_backends(wgpu::Backends::from_env(), cfg!(windows))
 }
 
 /// `WGPU_BACKEND` 가 섰으면 **그 값을 그대로** 쓰고(사용자가 고른 것 — GL 을 골랐으면
@@ -198,8 +230,7 @@ pub async fn print_wgpu_adapters(
     windowing_system: Option<windowing::System>,
 ) {
     let instance = get_wgpu_instance();
-    let backends = wgpu_backend_options();
-    let adapters = instance.enumerate_adapters(backends).await;
+    let adapters = instance.full().enumerate_adapters(instance.backends).await;
 
     let sorted = resources::sort_adapters(
         adapters,
@@ -237,8 +268,10 @@ pub async fn print_wgpu_adapters(
 /// integrated GPU.
 #[cfg(not(target_family = "wasm"))]
 pub async fn is_low_power_gpu_available() -> bool {
-    get_wgpu_instance()
-        .enumerate_adapters(wgpu_backend_options())
+    let instance = get_wgpu_instance();
+    instance
+        .full()
+        .enumerate_adapters(instance.backends)
         .await
         .iter()
         .any(|adapter| adapter.get_info().device_type == ::wgpu::DeviceType::IntegratedGpu)

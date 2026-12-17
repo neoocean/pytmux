@@ -6,16 +6,22 @@ import base64
 import functools
 import gc
 import json
+from itertools import chain, islice
 import shlex
 import subprocess
+import threading
 import time
 import traceback
 import uuid
+import weakref
 
 from . import featurecalls_io, featurecalls_life, features, ipc, proc, pty_backend, serverperf, sshwrap
+from .claude import sessionrestore
 from .model import (ClientConn, Pane, Session, Split, Tab, Window,
                     coalesce_alt_repaints, compile_search, line_text,
                     search_spans)
+from .nativescreen import PackedRow
+from .pipesink import PipeSink
 from .protocol import (FEED_SLICE, FLUSH_HZ, MIN_H, MIN_W, clamp_history_limit,
                        read_msg, write_msg)
 from .issue_focus_remote import receive_issue_focus
@@ -46,6 +52,131 @@ _WINDOW_SIZE_MODES = ("smallest", "latest", "largest", "focused")
 SEARCH_ALL_MAX_HITS = 200        # 결과 전체 상한
 SEARCH_ALL_MAX_PER_PANE = 20     # 패널 하나가 목록을 독차지하지 않게
 SEARCH_ALL_PREVIEW_CHARS = 200   # 목록 한 줄에 싣는 본문 미리보기 길이
+
+# 출력이 밀리거나 패널이 사라질 수 있어 조각 경계에서 다시 확인한다.
+_SEARCH_CHUNK = 256
+_SEARCH_SLICE = 0.003
+
+
+def _row_text(row, cols):
+    if type(row) is PackedRow and row.text.isascii() and row.default.data == " ":
+        return row.text[:cols].rstrip()
+    return line_text(row, 0, cols - 1).rstrip()
+
+
+def _screen_texts(screen):
+    return (_row_text(screen.buffer[y], screen.columns) for y in range(screen.lines))
+
+
+def _text_version(pane):
+    screen = pane.screen
+    hist = getattr(screen, "history", None)
+    return (id(screen), getattr(pane, "_feed_seq", 0), screen.columns, screen.lines,
+            len(hist.top) if hist is not None else 0)
+
+
+def _matches(rx, text):
+    hit = rx.search(text)
+    if hit is None:
+        return False
+    if hit.end() > hit.start():
+        return True
+    return any(m.end() > m.start() for m in rx.finditer(text))
+
+
+def _range_texts(screen, history, visible, rng):
+    hlen = len(history)
+    if rng.step < 0:
+        ys = range(min(screen.lines - 1, rng.start - hlen), -1, -1)
+        past = islice(reversed(history), max(0, hlen - 1 - rng.start), None)
+    else:
+        ys = range(max(0, rng.start - hlen), screen.lines)
+        past = islice(history, min(hlen, rng.start), None)
+    cols = screen.columns
+    past = (_row_text(row, cols) for row in past)
+    view = (visible[y] for y in ys) if visible is not None else (
+        _row_text(screen.buffer[y], cols) for y in ys)
+    return chain(view, past) if rng.step < 0 else chain(past, view)
+
+
+class _PendingPipe:
+    """출력 버퍼는 루프가 소유한다. 막 끝난 생성 결과는 잠금 아래 한 번만 넘긴다."""
+
+    def __init__(self, cmd):
+        self.cmd = cmd
+        self.buffer = bytearray()
+        self.overflowed = False
+        self.closed = False         # 더 안 받는다
+        self.cancelled = False      # 강제 취소 — 늦게 생긴 자식도 끝낸다
+        self._lock = threading.Lock()
+        self._sink = None
+
+    def write(self, data):
+        if self.closed:
+            return False
+        if len(self.buffer) + len(data) > PipeSink.MAX_PENDING:
+            self.overflowed = True
+            self.close(terminate=True)
+            return False
+        self.buffer.extend(data)
+        return True
+
+    def spawn(self):
+        with self._lock:
+            if self.cancelled:
+                return
+        child = subprocess.Popen(proc.shell_argv(self.cmd), stdin=subprocess.PIPE,
+                                 **proc.no_window_kwargs())
+        try:
+            sink = PipeSink(child)
+        except BaseException:
+            child.kill()
+            child.stdin.close()
+            child.wait()
+            raise
+        with self._lock:
+            if not self.closed:
+                self._sink = sink
+                return sink
+            finishing = not self.cancelled
+        if finishing:
+            # 생성 중에 패널이 끝났다 — 루프는 손을 뗐으니 모아 둔 출력을 여기서 넘긴다.
+            self._hand_over(sink)
+            sink.close()
+            return sink
+        # 루프가 이미 끝났어도 생성 스레드가 늦게 받은 자식을 직접 정리한다.
+        child.kill()
+        sink.close()
+        child.wait()
+
+    def _hand_over(self, sink):
+        if self.buffer:
+            sink.write(bytes(self.buffer))
+        self.buffer.clear()
+
+    def take(self):
+        with self._lock:
+            sink, self._sink = self._sink, None
+        if sink is not None:
+            self._hand_over(sink)
+        return sink
+
+    def close(self, terminate=False):
+        """`PipeSink.close` 와 같은 뜻: 기본은 받은 것까지 다 쓰고 stdin 을 닫는다(자식이 아직
+        안 떴으면 `spawn` 이 마저 한다). `terminate` 면 버퍼를 버리고 자식을 끝낸다."""
+        with self._lock:
+            self.closed = True
+            self.cancelled = self.cancelled or terminate
+            sink, self._sink = self._sink, None
+        if terminate:
+            self.buffer.clear()
+            if sink is not None:
+                sink.proc.kill()
+        elif sink is not None:
+            self._hand_over(sink)
+        if sink is not None:
+            sink.close()
+
 
 # bracketed paste 마커. **붙여넣는 글에 이것이 들어 있으면 지운다**(검수 2026-08-05).
 #
@@ -122,23 +253,83 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
             leases.closing = True
             finish(*args)
 
+    def _cancel_pending_pipes(self):
+        # 이미 도는 대상은 그대로 둔다 — 서버가 끝나면 stdin 이 닫혀 제 손으로 마무리한다.
+        # 생성 중에 패널이 먼저 끝난 것(`_finish_pipe`)도 같다: 마지막 패널이 닫혀 서버가 곧바로
+        # 끝나는 흔한 차례에서, 자식은 남은 출력과 EOF 를 받고 끝난다.
+        self._pipes_stopping = True
+        for pane in self._all_panes():
+            if isinstance(pane.pipe_proc, _PendingPipe):
+                self._stop_pipe(pane)
+
     def shutdown(self):
-        self._close_issue_registrations(super().shutdown)
+        if getattr(self, "_pipe_shutdown", None) is not None:
+            return
+        self._cancel_pending_pipes()
+        starts = [task for p, task in getattr(self, "_pipe_starts", {}).items() if not p.cancelled]
+        if starts or any(s.closed and not s.drained.done() for s in getattr(self, "_pipe_sinks", ())):
+            self.running = False
+            self._pipe_shutdown = self._spawn(self._settle_pipes(starts), "settle_pipes")
+            return
+        self._close_issue_registrations(self._shutdown_with_claude_restore)
+
+    async def _settle_pipes(self, starts):
+        # 마지막 패널은 이미 트리에서 빠졌다. 생성과 stdin 닫기에 같은 시한을 쓴다.
+        # 기다리다 무엇이 터져도 종료는 이어간다 — 여기서 끊기면 서버가 영영 안 내려간다.
+        loop = asyncio.get_running_loop()
+        until = loop.time() + 2
+        try:
+            if starts:
+                await asyncio.wait(starts, timeout=2)
+            drains = [asyncio.wrap_future(s.drained) for s in self._pipe_sinks if s.closed]
+            if drains:
+                await asyncio.wait(drains, timeout=max(0, until - loop.time()))
+        except Exception:
+            self._log_error("settle_pipes")
+        self._close_issue_registrations(self._shutdown_with_claude_restore)
+
+    def _shutdown_with_claude_restore(self):
+        if getattr(self, "_claude_shutdown_task", None) is not None:
+            return
+        finish = super().shutdown
+        restore = sessionrestore.controller(self)
+        if restore is None or not restore.delete_on_shutdown():
+            if restore is not None:
+                restore.stop("preserve")
+            finish()
+            return
+        self.running = False
+        restore.stop("exit_empty")
+        if self.loop is None or not self.loop.is_running():
+            restore.ledger.clear()
+            finish()
+            return
+
+        async def clear_then_finish():
+            try:
+                await restore.clear(shutdown=True)
+            finally:
+                finish()
+
+        self._claude_shutdown_task = self._spawn(clear_then_finish(), "claude_restore_shutdown")
 
     def _do_execv(self, argv):
         self._close_issue_registrations(super()._do_execv, argv)
 
     def _host_restart_exit(self):
+        self._cancel_pending_pipes()
         self._close_issue_registrations(super()._host_restart_exit)
 
     def kill_window(self, sess: Session, *, tree: bool = False):
         win = sess.active_window
         if win:
             for pane in win.panes():
+                self._finish_pipe(pane)
                 self.issue_registrations.pane_closed(pane.pane_key)
         return super().kill_window(sess, tree=tree)
 
     def _destroy_pane_proc(self, pane: Pane):
+        self._finish_pipe(pane)
         self.issue_registrations.pane_closed(pane.pane_key)
         super()._destroy_pane_proc(pane)
 
@@ -336,6 +527,8 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         # 값은 status 로 실려 가고(`prompt_history_bar`), 자동 통일은 서버 스캔이 읽는다.
         self.prompt_history_bar = bool(_opts.get("prompt_history_bar", True))
         self.namesync_auto = bool(_opts.get("namesync_auto", True))
+        # 시스템 재시작 뒤 진행 중이던 Claude Code 세션 자동 리줌(pytmux-974). 기본 ON.
+        self.claude_restore = bool(_opts.get("claude_restore", True))
         # tmux history-limit 동형(pytmux-789): **새로 만드는 패널부터** 이 스크롤백 한도를
         # 쓴다(이미 있는 패널은 제 값을 지킨다 — Pane.history_limit). [HISTORY_MIN,
         # HISTORY_MAX] 로 접는다(상한 = 메모리 안전선). opts.json 영속.
@@ -422,22 +615,12 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
     def _pane_text_lines(pane: Pane):
         screen = pane.screen
         h = getattr(screen, "history", None)
-        # S5: 동일 화면·동일 출력버전이면 직전 결과를 재사용한다 — n/N 검색 내비게이션이
-        # 매 키마다 전체 스크롤백(최대 HISTORY×열)을 재구성·rstrip 하던 동기 비용을
-        # 없앤다. 토큰은 코어 _feed_seq(feed 마다 증가) + 기하(리사이즈) + 스크롤백
-        # 길이(clear_history). 어느 하나라도 바뀌면 재구성하므로 stale 결과가 없다.
-        hlen = len(h.top) if h is not None else 0
-        ver = (id(screen), getattr(pane, "_feed_seq", 0),
-               screen.columns, screen.lines, hlen)
+        ver = _text_version(pane)
         cache = getattr(pane, "_txt_cache", None)
         if cache is not None and cache[0] == ver:
             return cache[1]
-        hist = list(h.top) if h is not None else []
-        full = hist + [screen.buffer[y] for y in range(screen.lines)]
-        # 와이드 글자 stub 을 공백으로 접지 않는다(model.line_text) — 접으면 한글이
-        # `뜨 면` 이 돼 **검색어가 화면에 보이는데 안 잡히고**(search_pane 은 이 문자열에
-        # 부분일치를 건다) capture-pane 버퍼도 같은 공백이 낀 채 붙여넣어진다.
-        texts = [line_text(line, 0, screen.columns - 1).rstrip() for line in full]
+        texts = [_row_text(row, screen.columns) for row in h.top] if h else []
+        texts.extend(_screen_texts(screen))
         pane._txt_cache = (ver, texts)
         return texts
 
@@ -603,6 +786,16 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         self._save_opts()
         return self.namesync_auto
 
+    def set_claude_restore(self, value=None):
+        """재시작 뒤 Claude 세션 자동 리줌 토글(pytmux-974). value 미지정 시 반전. opts.json 영속.
+        끄면 어느 패널에서 어떤 세션이 돌았는지 기록하지 않고, 다음 기동에 리줌하지도 않는다."""
+        self.claude_restore = (not self.claude_restore) if value is None else bool(value)
+        self._save_opts()
+        restore = sessionrestore.controller(self)
+        if restore is not None:
+            restore.option_changed()
+        return self.claude_restore
+
     def set_vt_parser(self, value):
         """VT 파서 백엔드 선택("pyte"|"native"). 다른 값은 무시(현행 유지). opts.json
         영속. **재시작 시 발효** — 기존 패널은 startup/복원 때 패널별 토크나이저가
@@ -649,6 +842,7 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
             old = sess.active_tab
             if old is None:
                 return False
+            sessionrestore.forget(self, old.window.panes(), tabs=(old.wid,))
             for p in old.window.panes():   # 기존 패널 정리 후 교체
                 self._destroy_pane_proc(p)
             old.window = win
@@ -679,6 +873,7 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         "exit-bang": "set_exit_bang",
         "prompt-history-bar": "set_prompt_history_bar",
         "namesync-auto": "set_namesync_auto",
+        "claude-restore": "set_claude_restore",
     }
 
     def handle_control(self, line: str):
@@ -709,6 +904,10 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         tname = opt("-t")
         sess = self.sessions.get(tname) if tname else next(
             iter(self.sessions.values()), None)
+        if c == "kill-server":
+            sessionrestore.stopping(self, "kill")
+            self._notify_no_sessions()
+            return "ok"
         if c in ("new-session", "new"):
             self.new_session(80, 24, opt("-s"))
         elif sess is None:
@@ -749,9 +948,6 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
             self.load_tab_layout(sess, nm, new_tab=("-n" in args))
         elif c in ("kill-session", "kills"):
             self.kill_session(tname or sess.name)
-        elif c == "kill-server":
-            self._notify_no_sessions()
-            return "ok"
         elif c in ("restart-server", "restart"):
             # 작업 보존 재시작(re-exec). 셸/PTY 보존(docs/internal/RESTART_SCENARIO.md).
             return "restarting" if self.restart_server() else "unsupported"
@@ -814,35 +1010,67 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
             except OSError:
                 pass
 
+    @staticmethod
+    def _stop_pipe(pane):
+        sink = getattr(pane, "pipe_proc", None)
+        if sink is not None:
+            sink.close(terminate=True)
+            pane.pipe_proc = None
+
+    @staticmethod
+    def _finish_pipe(pane):
+        """패널이 사라질 때 — 밀린 것을 다 쓴 뒤 stdin 을 닫는다(`_pane_eof` 와 같은 끝맺음)."""
+        sink = getattr(pane, "pipe_proc", None)
+        if sink is not None:
+            sink.close()
+            pane.pipe_proc = None
+
     def pipe_pane(self, sess: Session, cmd: str):
         win = sess.active_window
-        if not win or not win.active_pane:
+        if not win or not win.active_pane or getattr(self, "_pipes_stopping", False):
             return
-        p = win.active_pane
-        if p.pipe_proc:  # 토글/재시작: 기존 파이프 종료
-            p.pipe_proc.close(terminate=True)
-            p.pipe_proc = None
+        pane = win.active_pane
+        current = pane.pipe_proc
+        if isinstance(current, _PendingPipe) and current.cmd == cmd:
+            return
+        self._stop_pipe(pane)
         if cmd:
-            try:
-                # no_window_kwargs: Windows 에서 pipe-pane 의 cmd /c 콘솔 창 안 뜨게(§10)
-                # ★ 쓰기는 PipeSink 의 스레드가 한다 — 루프에서 동기로 쓰면 안 읽는 대상이
-                #   데몬 전체를 멈췄다(pytmux-34 서버 검수 #2).
-                from .pipesink import PipeSink
-                p.pipe_proc = PipeSink(subprocess.Popen(proc.shell_argv(cmd),
-                                                        stdin=subprocess.PIPE,
-                                                        **proc.no_window_kwargs()))
-            except (OSError, ValueError):   # 명령 없음/인자 오류 — 조용히 실패 말고 로그
-                p.pipe_proc = None
-                self._log_error("pipe_pane_spawn")
+            pending = _PendingPipe(cmd)
+            pane.pipe_proc = pending
+            if not hasattr(self, "_pipe_starts"):
+                self._pipe_starts = {}
+                self._pipe_sinks = weakref.WeakSet()
+            self._pipe_starts[pending] = self._spawn(self._start_pipe(pane, pending), "pipe_pane_start")
+
+    async def _start_pipe(self, pane, pending):
+        try:
+            # 연타해도 패널마다 Popen 하나만 실행하고, 밀린 옛 명령은 건너뛴다.
+            lock = getattr(pane, "_pipe_start_lock", None)
+            if lock is None:
+                lock = pane._pipe_start_lock = asyncio.Lock()
+            async with lock:
+                if pending.cancelled:
+                    return
+                # 기본 실행기는 종료 시 막힌 생성까지 기다린다.
+                sink = await pty_backend.run_in_daemon(pending.spawn)
+                if sink is not None:
+                    self._pipe_sinks.add(sink)
+            if pane.pipe_proc is pending:
+                pane.pipe_proc = pending.take()
+        except (OSError, ValueError):
+            self._log_error("pipe_pane_spawn")
+        finally:
+            self._pipe_starts.pop(pending, None)
+            if pane.pipe_proc is pending:
+                pane.pipe_proc = None
+                pending.close(terminate=True)
 
     def capture_pane(self, sess: Session, full=False):
         win = sess.active_window
         if not win or not win.active_pane:
             return 0
         p = win.active_pane
-        texts = self._pane_text_lines(p)
-        if not full:
-            texts = texts[-p.screen.lines:]
+        texts = self._pane_text_lines(p) if full else _screen_texts(p.screen)
         text = "\n".join(texts).rstrip("\n")
         self.set_buffer(text)
         return len(text)
@@ -867,6 +1095,10 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
             for i, b in enumerate(self.buffers)]}
 
     def search_pane(self, sess: Session, query, direction="up", *, rows=None, client=None):
+        for _ in self._pane_search_steps(sess, query, direction, rows=rows, client=client):
+            pass
+
+    def _pane_search_steps(self, sess, query, direction, *, rows, client):
         win = sess.active_window
         if not win or not win.active_pane:
             return
@@ -886,22 +1118,72 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         rx = compile_search(q)[0]
         if rx is None:
             return
-        texts = self._pane_text_lines(p)
-        total = len(texts)
-        lines = p.screen.lines
-        lo, hi = 0, total - 1
-        if rows is not None:
-            lo, hi = max(lo, rows[0]), min(hi, rows[1])
-        if p._match_abs is not None:
-            cur = p._match_abs
-        elif rows is not None:
-            # 고른 범위의 양끝도 찾도록 그 바로 바깥에서 시작한다.
-            cur = hi + 1 if direction == "up" else lo - 1
-        else:
-            cur = (total - p.scroll) - 1  # 현재 뷰 하단
-        rng = (range(min(cur - 1, hi), lo - 1, -1) if direction == "up"
-               else range(max(cur + 1, lo), hi + 1))
-        found = next((i for i in rng if search_spans(rx, texts[i])), None)
+        request = p._search_request = object()
+        frozen = False
+        while True:
+            version = _text_version(p)
+            total = version[3] + version[4]
+            lines = p.screen.lines
+            lo, hi = 0, total - 1
+            if rows is not None:
+                lo, hi = max(lo, rows[0]), min(hi, rows[1])
+            if p._match_abs is not None:
+                cur = p._match_abs
+            elif rows is not None:
+                # 고른 범위의 양끝도 찾도록 그 바로 바깥에서 시작한다.
+                cur = hi + 1 if direction == "up" else lo - 1
+            else:
+                cur = (total - p.scroll) - 1  # 현재 뷰 하단
+            rng = (range(min(cur - 1, hi), lo - 1, -1) if direction == "up"
+                   else range(max(cur + 1, lo), hi + 1))
+            if not rng:
+                return
+            screen = p.screen
+            hist = getattr(screen, "history", None)
+            history = hist.top if hist else ()
+            hlen = len(history)
+            scrolled = screen.scrolled
+            cache = getattr(p, "_txt_cache", None)
+            if cache is not None and cache[0] == version:
+                texts = (cache[1][i] for i in rng)
+                frozen = True
+            else:
+                visible = None
+                if frozen:
+                    history, visible = tuple(history), tuple(_screen_texts(screen))
+                texts = _range_texts(screen, history, visible, rng)
+            found = None
+            deadline = time.perf_counter() + _SEARCH_SLICE
+            for count, (i, text) in enumerate(zip(rng, texts), 1):
+                if _matches(rx, text):
+                    found = i
+                    break
+                if count % _SEARCH_CHUNK == 0 or time.perf_counter() >= deadline:
+                    yield
+                    if (sess.active_window is not win or win.active_pane is not p
+                            or p._search_request is not request or p.screen is not screen):
+                        return
+                    if not frozen and version != _text_version(p):
+                        # 새 좌표에서 다시 찾는다. 바뀐 deque의 반복자는 이어 쓸 수 없다.
+                        break
+                    deadline = time.perf_counter() + _SEARCH_SLICE
+            if version == _text_version(p):
+                break
+            if frozen:
+                if found is None or screen.columns != version[2]:
+                    return
+                # 스냅샷 뒤에도 출력이 흘렀다면 현재 좌표에서 같은 일치를 확인한다.
+                now_hist = p._history_len()
+                found += now_hist - hlen - (screen.scrolled - scrolled)
+                if not 0 <= found < now_hist + screen.lines:
+                    return
+                if rows is not None and not rows[0] <= found <= rows[1]:
+                    return
+                row = screen.history.top[found] if found < now_hist else screen.buffer[found - now_hist]
+                if not _matches(rx, _row_text(row, screen.columns)):
+                    return
+                break
+            frozen = True
         if found is None:
             return
         p._match_abs = found
@@ -940,41 +1222,60 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
                 best = i
         return clamped if best is None else best
 
-    def _search_scan_pane(self, out, widx, tab, pane, rx, limit, per_pane) -> bool:
-        """패널 하나를 훑어 `out["items"]` 에 담는다. **전체 상한**에 걸렸으면 True.
-
-        검색 한 번이 서버 메모리를 영구히 부풀리지 않게, 원래 캐시가 없던 패널은 훑은
-        뒤 도로 비운다 — `_pane_text_lines` 는 결과를 패널에 캐시하는데(n/N 내비게이션
-        용) 전역 검색은 그것을 **전 패널에** 만들고, 패널당 스크롤백이 10,000행이라
-        탭이 늘면 그대로 누적된다. 이미 캐시가 있던 패널은 그 패널이 쓰고 있다는
-        뜻이라 건드리지 않는다."""
-        had_cache = getattr(pane, "_txt_cache", None) is not None
-        items = out["items"]
-        hits = 0
-        try:
-            for i, text in enumerate(self._pane_text_lines(pane)):
-                if not search_spans(rx, text):
-                    continue
-                if hits >= per_pane:
-                    out["capped_panes"] += 1
-                    return False
-                items.append({
-                    "win": widx, "wid": tab.wid, "tab": tab.name,
-                    "pane": pane.id, "title": pane.title, "line": i,
-                    "text": text.strip()[:SEARCH_ALL_PREVIEW_CHARS],
-                })
-                hits += 1
-                if len(items) >= limit:
-                    out["truncated"] = True
-                    return True
-            return False
-        finally:
-            if not had_cache:
-                pane._txt_cache = None
+    async def _search_scan_pane(self, sess, pane, rx, per_pane, room, client, retries):
+        """(화면, 찾은 줄, 패널 상한에 걸렸나, 남은 몫에서 끊었나). 패널이 사라졌으면 None."""
+        # 처음에는 deque를 그대로 순회한다. 양보 중 출력이 바뀐 경우에만
+        # 불변 이력 행의 참조와 화면 글을 잡아 한 시점의 줄 번호로 다시 센다.
+        frozen = not retries[pane]
+        while True:
+            version = _text_version(pane)
+            screen = pane.screen
+            hist = getattr(screen, "history", None)
+            rows = hist.top if hist else ()
+            visible = _screen_texts(screen)
+            cache = getattr(pane, "_txt_cache", None)
+            if cache is not None and cache[0] == version:
+                texts = iter(cache[1])
+                frozen = True
+            else:
+                if frozen:
+                    rows, visible = tuple(rows), tuple(visible)
+                cols = screen.columns
+                texts = chain((_row_text(row, cols) for row in rows), visible)
+            restart = capped = cut = False
+            hits = []
+            deadline = time.perf_counter() + _SEARCH_SLICE
+            for i, text in enumerate(texts):
+                if _matches(rx, text):
+                    if len(hits) >= per_pane:
+                        capped = True
+                        break
+                    hits.append((i, text.strip()[:SEARCH_ALL_PREVIEW_CHARS]))
+                    if len(hits) >= room:
+                        cut = True
+                        break
+                if (i + 1) % _SEARCH_CHUNK == 0 or time.perf_counter() >= deadline:
+                    await asyncio.sleep(0)
+                    if client is not None and (client not in self.clients or client.session is not sess):
+                        raise asyncio.CancelledError
+                    if not any(pane in tab.window.panes() for tab in sess.tabs):
+                        return None
+                    if pane.screen is not screen and retries[pane]:
+                        # 마지막 시도는 화면이 또 바뀌어도 잡아 둔 줄을 끝까지 읽는다.
+                        retries[pane] -= 1
+                        restart = True
+                        break
+                    if not frozen and _text_version(pane) != version:
+                        restart = True
+                        break
+                    deadline = time.perf_counter() + _SEARCH_SLICE
+            if not restart:
+                return screen, hits, capped, cut
+            frozen = True
 
     async def search_all_panes(self, sess: Session, query,
                                limit: int = SEARCH_ALL_MAX_HITS,
-                               per_pane: int = SEARCH_ALL_MAX_PER_PANE):
+                               per_pane: int = SEARCH_ALL_MAX_PER_PANE, *, client=None):
         """열린 **모든 로컬 탭·패널**의 스크롤백에서 query 를 찾아 결과 목록을 만든다.
 
         `search_pane` 과 갈리는 지점: 그쪽은 활성 패널 **하나 안에서** 다음 히트로
@@ -992,12 +1293,6 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         상수를 넘지 못하게 **여기서** 조인다. 상한이 사는 자리가 곧 상한을 지키는
         자리다.
 
-        ⚠ 서버는 **단일 스레드 asyncio 루프**다. 패널 수 × 스크롤백 길이를 한 번에
-        훑으면 그동안 모든 화면이 멎으므로 **패널 하나마다 루프에 양보한다**(한 번에
-        멎는 최대치 = 패널 하나의 스크롤백). 그리고 결과 수에 상한을 둔다 —
-        ⛔ **상한에 걸리면 조용히 자르지 않고 말한다**(`truncated`·`capped_panes`).
-        판이 그 사실을 제목 줄에 그대로 그린다.
-
         팝업 패널(`display-popup`)은 트리 밖이라 `window.panes()` 에 안 잡힌다 —
         수명이 모달만큼 짧아 목록의 항목으로 삼을 값이 없다(일부러 제외).
         """
@@ -1005,25 +1300,54 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
         # ⚠ `limit` 만 조인다 — `per_pane` 은 와이어에 없는 **호출부 손잡이**다
         # (시험이 상한 동작을 재려고 크게 준다). 신뢰불가 입력만 좁힌다.
         limit = max(1, min(SEARCH_ALL_MAX_HITS, int(limit)))
-        out = {"items": [], "panes": 0, "truncated": False, "capped_panes": 0,
-               "cap": limit, "per_pane": per_pane}
-        if not q:
-            return out
+        blank = {"items": [], "panes": 0, "truncated": False, "capped_panes": 0,
+                 "cap": limit, "per_pane": per_pane}
+        found = {}
+
+        def collect():
+            """지금 탭 배치로 합친 결과 · 더 훑을 패널(없으면 None) · 그 패널의 남은 몫."""
+            out = dict(blank, items=[])
+            for win, tab in enumerate(sess.tabs):
+                for pane in tab.window.panes():
+                    if pane not in retries:
+                        continue
+                    room = limit - len(out["items"])
+                    if pane not in found:
+                        return out, pane, room
+                    if found[pane] is None:
+                        continue
+                    screen, hits, capped, cut = found[pane]
+                    if screen is not pane.screen and retries[pane]:
+                        retries[pane] -= 1
+                        return out, pane, room
+                    if cut and len(hits) < room:    # 앞 패널이 닫혀 몫이 늘었다
+                        return out, pane, room
+                    out["panes"] += 1
+                    out["items"].extend({"win": win, "wid": tab.wid, "tab": tab.name,
+                                         "pane": pane.id, "title": pane.title, "line": i, "text": text}
+                                        for i, text in hits[:room])
+                    if len(hits) >= room:
+                        out["truncated"] = True
+                        return out, None, 0
+                    out["capped_panes"] += capped
+            return out, None, 0
+
         # 패널 검색과 같은 규칙(`re:` = 정규식, 그 밖은 글자 그대로 · 대소문자 무시 —
         # pytmux-789). 잘못된 식은 빈 결과다 — 사람에게 말하는 것은 호출부
         # (`_cmd_search_all`)가 한다.
-        rx = compile_search(q)[0]
+        rx = compile_search(q)[0] if q else None
         if rx is None:
-            return out
-        for widx, tab in enumerate(sess.tabs):
-            for pane in tab.window.panes():
-                # 단일 스레드 루프에 숨 쉴 틈 — 패널 경계마다 한 번(위 ⚠).
-                await asyncio.sleep(0)
-                out["panes"] += 1
-                if self._search_scan_pane(out, widx, tab, pane, rx,
-                                          limit, per_pane):
-                    return out           # 전체 상한 — 여기서 멈춘다
-        return out
+            return blank
+        # 새 패널이 계속 생겨도 끝나도록 검색 대상과 화면 교체 횟수를 처음에 고정한다.
+        retries = {p: 2 for tab in sess.tabs for p in tab.window.panes()}
+        while True:
+            out, pane, room = collect()
+            if pane is None:
+                return out
+            await asyncio.sleep(0)
+            if client is not None and (client not in self.clients or client.session is not sess):
+                raise asyncio.CancelledError
+            found[pane] = await self._search_scan_pane(sess, pane, rx, per_pane, room, client, retries)
 
     def search_goto(self, sess: Session, wid=None, win=None, pane=None,
                     line: int = 0, query: str = "", *, client=None) -> bool:
@@ -1182,22 +1506,13 @@ def run_server(sock_path: str, resume_path: str | None = None):
     # 보고 listen 직후 기본 세션을 미리 만든다). 테스트는 serve() 를 직접 불러 빈 세션
     # 상태를 기대하므로 끄여 둔다(_handle_signals 와 동일한 프로덕션-전용 패턴).
     srv._prewarm_session = True
+    srv._claude_restore_active = True
     # 프로덕션 데몬에서만 「이 엔드포인트의 앞 주인을 거둔다」를 켠다(pytmux-435 ·
     # serve() 가 bind 앞에서 이 플래그를 본다). ⛔ 테스트에서 켜면 안 된다 —
     # harness 는 한 프로세스에서 serve() 를 여러 번 띄우고 상태 디렉터리를 공유할 수
     # 있어, 앞 회차가 게시한 pid(= **러너 자신**)를 앞 주인으로 지목한다.
     # `_handle_signals`·`_prewarm_session` 과 같은 프로덕션-전용 패턴이다.
     srv._evict_stale_owner = True
-    # 프로덕션 데몬에서만 ConPTY 워밍 풀을 켠다(§6A) — 새 탭 spawn 비용의 절반(의사
-    # 콘솔 호스트 생성 ~90ms)을 백그라운드로 선지불해 사용자의 첫 새 탭부터 빨라진다.
-    # owned-ConPTY 가 안 쓰이는 환경(비-Win/미지원/pywinpty 강제)에선 enable_pool 이
-    # 스스로 no-op. 테스트는 run_server 를 거치지 않아 풀이 꺼진 채라 백그라운드로
-    # 실제 의사콘솔을 만들지 않는다.
-    try:
-        from . import conpty
-        conpty.enable_pool()
-    except Exception:
-        pass
     try:
         asyncio.run(srv.serve())
     except (KeyboardInterrupt, RuntimeError):

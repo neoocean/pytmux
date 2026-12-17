@@ -204,6 +204,7 @@ pub struct FontInfo {
 type RasterBoundsKey = (GlyphKey, (OrderedFloat<f32>, OrderedFloat<f32>));
 
 pub struct Cache {
+    generation: u64,
     selections: DashMap<(FamilyId, Properties), FontId>,
     /// Note that the properties stored in this map might not exactly match the
     /// font. The font represents a "best match" in the font family given these
@@ -242,6 +243,7 @@ impl Properties {
 impl Cache {
     pub fn new(font_db: Box<dyn platform::FontDB>) -> Self {
         Self {
+            generation: 0,
             platform: font_db,
             selections: Default::default(),
             font_properties: Default::default(),
@@ -290,6 +292,7 @@ impl Cache {
                 self.platform.load_all_system_fonts(),
                 |me, loaded_system_fonts, _ctx| {
                     let system_fonts = me.platform.process_loaded_system_fonts(loaded_system_fonts);
+                    me.generation += 1;
                     me.available_system_fonts = Some(system_fonts.clone());
                     let _ = tx.send(system_fonts);
                 },
@@ -298,12 +301,19 @@ impl Cache {
         }
     }
 
+    /// 다른 창에서 추가한 글꼴도 기존 행의 폴백 선택을 바꿀 수 있다.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn load_family_name_from_id(&self, id: FamilyId) -> Option<String> {
         self.platform.load_family_name_from_id(id)
     }
 
     pub fn load_family_from_bytes(&mut self, name: &str, bytes: Vec<Vec<u8>>) -> Result<FamilyId> {
-        self.platform.load_from_bytes(name, bytes)
+        let id = self.platform.load_from_bytes(name, bytes)?;
+        self.generation += 1;
+        Ok(id)
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -328,7 +338,9 @@ impl Cache {
 
     #[cfg(not(target_family = "wasm"))]
     pub fn load_system_font(&mut self, font_family: &str) -> Result<FamilyId> {
-        self.platform.load_from_system(font_family)
+        let id = self.platform.load_from_system(font_family)?;
+        self.generation += 1;
+        Ok(id)
     }
 
     pub fn select_font(&self, family: FamilyId, properties: Properties) -> FontId {

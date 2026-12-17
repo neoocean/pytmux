@@ -13,7 +13,9 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import Future
 import os
+import threading
 import time
 
 import subprocess
@@ -24,7 +26,7 @@ from pytmuxlib import proc, pty_backend
 from . import fullscreen, transcript
 from . import promptblocks, turns
 from .claude import (claude_account, claude_account_full,
-                     claude_feedback_prompt,
+                     claude_busy_signal, claude_feedback_prompt,
                      fmt_unknown_update,
                      claude_input_box, claude_input_map,
                      claude_auto_yes_ready, claude_box_holds_cursor,
@@ -35,6 +37,7 @@ from .claude import (claude_account, claude_account_full,
                      claude_interrupted, claude_running_tokens, claude_state,
                      claude_usage, claude_welcome)
 from pytmuxlib.model import Pane, Session
+from pytmuxlib.protocol import FLUSH_HZ
 
 
 
@@ -57,6 +60,18 @@ def screen_text(screen) -> str:
     cols = range(screen.columns)
     return "\n".join(
         "".join(buf[y][x].data for x in cols) for y in range(screen.lines))
+
+
+def _live_screen_text(pane) -> str:
+    """스크롤 위치와 무관한 라이브 화면. 클릭존도 맨 아래에서는 같은 글을 읽는다."""
+    screen = pane.screen
+    if not hasattr(pane, "_feed_seq"):
+        return screen_text(screen)
+    key = (screen, pane._feed_seq, screen.columns, screen.lines, pane.alt_active)
+    cached = getattr(pane, "_claude_text_cache", None)
+    if cached is None or cached[0] != key:
+        cached = pane._claude_text_cache = (key, screen_text(screen))
+    return cached[1]
 
 
 def screen_input_map(screen, *, reverse_cursor=False):
@@ -90,12 +105,33 @@ def screen_wrap_rows(screen) -> list:
             if getattr(buf[y], "wrapped", False) and buf[y][last].data != " "]
 
 
-# Claude 헤더 행 예약(#1)을 풀기 전, 패널이 연속으로 non-Claude 로 보여야 하는
-# 스캔(=flush) 횟수. `_claude` 는 화면 스크래핑이라 footer 가 한두 프레임 안 잡혀
-# None 으로 깜빡이는데(특히 ssh/ConPTY 처럼 화면이 조각나 도착할 때), 그때마다
-# 예약을 풀면 PTY 가 ±1 행으로 리사이즈를 반복해 원격 Claude 화면이 한 줄씩 위아래로
-# 스크롤되는 떨림이 난다. 그래서 예약 해제(=PTY 한 행 키우기)만 디바운스한다(설정
-# 은 즉시). 30Hz flush 기준 ~1초 — 진짜 Claude 종료 시 행을 되찾는 지연은 미미하다.
+# 처음 본 시각은 1번째 관측이다. 기존 30Hz 기준 N번째까지는 (N-1) 간격이다.
+# 상태 지문에 남는 값도 같은 단위로 환산하되, 호출 수를 더하지 않는다.
+_BACKGROUND_SCAN_SEC = 0.1
+
+
+def _elapsed_frames(since, now):
+    return 1 + int((now - since) * FLUSH_HZ + 1e-7)
+
+
+def _watched_tabs(server, sess, win):
+    # serverio의 화면 송신과 같은 기준이다. 원격을 보는 클라는 로컬 활성 창을
+    # 받지 않는다. 미리보기 구독은 연결마다 따로 있고 활성 창과 독립이다.
+    local = False
+    previews = set()
+    attached = False
+    for client in getattr(server, "clients", ()):
+        if client.session is sess:
+            attached = True
+            if not client.remote_view:
+                local = True
+            if client.preview_wid is not None:
+                previews.add(client.preview_wid)
+    # flush는 클라가 없는 세션을 건너뛴다. 직접 호출에는 전달받은 창을 쓴다.
+    return (win if local or not attached else None), previews
+
+
+# 한두 번의 footer 깜빡임이 헤더 예약과 PTY 크기를 흔들지 않도록 해제만 늦춘다.
 _HDR_CLAUDE_MISS = 30
 
 # 모델 배지 디바운스(2026-06-22): claude_model(txt) 는 화면 **아무 위치**의 모델명
@@ -171,9 +207,10 @@ class _ScanFrame:
     거짓 종료 판별용)·`swap`(연속 busy 중 다음 응답이 시작됐다 → 프롬프트 승격이 응답
     경계로 읽음 · `_scan_response_swap` 이 세운다)·`changed`(상태 변화 → 호출부가 클라 갱신). 딕셔너리가 아니라 __slots__ 클래스인
     이유: 오타 필드가 조용히 생기지 않는다(이 코드의 실패 모드가 정확히 '조용한 무동작')."""
-    __slots__ = ("txt", "old_cl", "new_cl", "old_hdr", "swap", "changed")
+    __slots__ = ("txt", "old_cl", "new_cl", "old_hdr", "swap", "changed", "now")
 
-    def __init__(self, txt, old_cl, new_cl, old_hdr):
+    def __init__(self, txt, old_cl, new_cl, old_hdr, now=None):
+        self.now = time.monotonic() if now is None else now
         self.txt = txt
         self.old_cl = old_cl
         self.new_cl = new_cl
@@ -549,7 +586,7 @@ class ServerClaudeMixin:
         claude.py `_IDLE_ANCHORS` 에 한 줄 추가로 대응할 수 있다(요청 2026-06-25).
         화면 전체가 아닌 tail 만(노출/스팸 가드), best-effort(로그가 본동작을 막지 않음)."""
         try:
-            lines = [ln for ln in screen_text(pane.screen).splitlines()
+            lines = [ln for ln in _live_screen_text(pane).splitlines()
                      if ln.strip()]
             tail = lines[-_FMT_LOG_TAIL_LINES:]
             body = "\n".join("  " + repr(ln[:_FMT_LOG_TAIL_COLS]) for ln in tail)
@@ -821,7 +858,7 @@ class ServerClaudeMixin:
         — claude-code 의 클라측 client_prompt_text 와 같은 claude_input_box 파서를
         서버 스크린(screen_text 행 + 하드웨어 커서 행)으로 돌린다."""
         try:
-            lines = screen_text(p.screen).split("\n")
+            lines = _live_screen_text(p).split("\n")
             cy = p.screen.cursor.y
             wrap = screen_wrap_rows(p.screen)   # pytmux-852: 종전엔 () — 넘어간 줄이 개행으로 갈렸다
         except Exception:
@@ -836,7 +873,7 @@ class ServerClaudeMixin:
         except Exception:
             return None
 
-    def _update_claude_model(self, p, txt) -> bool:
+    def _update_claude_model(self, p, txt, now) -> bool:
         """모델 배지 감지 + 디바운스(_scan_claude 에서 추출 — 로드맵 God-함수 분할).
         근거는 **이 패널의 것**뿐이다: 이 패널 화면의 모델 서명(claude_model_badge). 첫 확정은
         즉시, 확정값 위의 *변경*은 _MODEL_DEBOUNCE 회 연속 관측으로 서브에이전트 깜빡임을
@@ -865,11 +902,10 @@ class ServerClaudeMixin:
                 p._claude_model_cand = None
                 p._claude_model_cand_n = 0
             else:
-                if mdl == p._claude_model_cand:
-                    p._claude_model_cand_n += 1
-                else:
+                if mdl != p._claude_model_cand:
                     p._claude_model_cand = mdl
-                    p._claude_model_cand_n = 1
+                    p._claude_model_since = now
+                p._claude_model_cand_n = _elapsed_frames(p._claude_model_since, now)
                 if p._claude_model_cand_n >= _MODEL_DEBOUNCE:
                     p._claude_model = mdl
                     ch = True
@@ -988,22 +1024,14 @@ class ServerClaudeMixin:
         else:
             p._auto_yes_active = False
 
-    def _scan_done_and_redraw(self, p, t, w, win, old_cl, new_cl, txt) -> bool:
-        """busy→안정 idle 완료 처리 phase — idle 프레임 누적·§10-I 자동 리드로우·
-        비활성 탭 완료 알림(#22).
-
-        `_scan_claude` 에서 추출(로드맵 #1 God-분할, 동작 불변). 플리커 방지로 raw
-        busy→idle 즉시가 아니라 idle 이 _DONE_IDLE_FRAMES 프레임 연속 안정될 때만 완료로
-        친다. 자동 리드로우는 `== _DONE_IDLE_FRAMES` 로 완료 경계 **한 프레임**에만 걸려
-        idle 이 정적으로 머무는 동안 반복 유발하지 않는다. 상태가 바뀌면 True.
-        """
+    def _scan_done_and_redraw(self, p, t, w, win, old_cl, new_cl, txt, now) -> bool:
+        """idle 안정 시간이 지난 첫 검사에만 다시 그리고 비활성 탭의 완료를 알린다."""
         changed = False
-        # 비활성 탭에서 처리(busy)→대기(idle) 전이 = 작업 완료. limit 은
-        # "대기"가 아니므로 대상 아님. 플리커 방지(§10 #18): raw busy→idle 즉시
-        # 대신, busy 를 본 적이 있고(idle 진입) idle 이 _DONE_IDLE_FRAMES 프레임
-        # 연속 안정될 때만 완료로 친다(한 프레임 깜빡임에 녹색 오검출 방지).
+        was_stable = p._idle_frames >= _DONE_IDLE_FRAMES
         if new_cl == "idle":
-            p._idle_frames += 1
+            if not p._idle_frames:
+                p._idle_since = now
+            p._idle_frames = _elapsed_frames(p._idle_since, now)
             if p._idle_frames >= _DONE_IDLE_FRAMES:
                 p._turn_open = False
         else:
@@ -1011,21 +1039,11 @@ class ServerClaudeMixin:
             if new_cl == "busy":
                 p._turn_open = True
                 p._was_busy = True   # 작업 중이었음 → 다음 안정 idle 이 '완료'
-        # §10-I Claude 화면 깨짐 자동 완화(opt-in, 기본 off). busy→idle 완료가
-        # 막 _DONE_IDLE_FRAMES 로 안정된 경계에서, claude 패널에 1회 SIGWINCH
-        # (winsize 토글)를 유발해 부분갱신 발산을 전체 repaint 로 덮는다. 가드:
-        # busy 중 금지(idle 확정에서만 — 진행 출력과 레이스 방지)·디바운스
-        # (flicker/_send_full 비용 억제)·claude 패널 한정(new_cl=='idle')·
-        # 활성/비활성 무관(둘 다 깨질 수 있어 아래 done 블록보다 먼저, _was_busy
-        # 가 살아 있을 때 본다). `== _DONE_IDLE_FRAMES` 로 완료 경계 한 프레임에만
-        # 걸려 idle 이 정적으로 머무는 동안 반복 유발하지 않는다(다음 busy→idle
-        # 마다 다시 1회). 근본원인(pyte SU/SD)은 p4 61614 로 해결됐고 바닥 안전망.
-        # 모드: idle=완료마다 무조건 / corruption=깨짐 신호 보일 때만(flicker 억제).
-        # 디바운스 타임스탬프는 **실제 유발할 때만** 갱신 — corruption 모드에서
-        # 안 깨진 경계가 디바운스 창을 소진해 다음 깨짐을 지연시키지 않게.
+        # 검사 사이에 임계 시각을 지나칠 수 있다. 정확히 같은 값이 아니라
+        # 경계를 처음 넘었는지 봐야 다시 그리기를 한 번만 한다.
         if (self.claude_auto_redraw != "off"
                 and p._was_busy and new_cl == "idle"
-                and p._idle_frames == _DONE_IDLE_FRAMES):
+                and not was_stable and p._idle_frames >= _DONE_IDLE_FRAMES):
             nowm = time.monotonic()
             if (nowm - p._auto_redraw_ts >= _AUTO_REDRAW_DEBOUNCE_SEC
                     and (self.claude_auto_redraw == "idle"
@@ -1202,7 +1220,7 @@ class ServerClaudeMixin:
             # 엉뚱한 모델로 튀던 것 방지(2026-07-04). 배지 없으면 마지막 본 값을
             # 지키고, 한 번도 못 봤으면 None(모름) — 그림자 프로브의 모델은 이 패널의
             # 것이 아니라 끌어오지 않는다(pytmux-910 · _update_claude_model).
-            if self._update_claude_model(p, fr.txt):
+            if self._update_claude_model(p, fr.txt, fr.now):
                 fr.changed = True
 
     def _scan_response_swap(self, fr, p):
@@ -1249,22 +1267,19 @@ class ServerClaudeMixin:
             # bypass 가용성도 리셋 — 다음 세션은 위험 플래그 없이 떴을 수 있다.
             p._bypass_seen = False
         else:
-            # §3.4 busy 이탈 깜빡임 흡수: busy→idle 첫 프레임은 리페인트가
-            # 스피너를 한 프레임 놓친 깜빡임일 수 있다 — 즉시 승격하지 않고
-            # **다음 스캔도 idle** 이면(연속 2프레임) 경계로 확정한다. busy 로
-            # 복귀하면 라치 해제(승격 없음 — 조기 승격 방지). busy→limit/None
-            # 은 깜빡임이 아니므로 즉시. (done 플래그·auto-doc 타이머는 각자
-            # _DONE_IDLE_FRAMES·busy 복귀 해제로 이미 깜빡임에 안전하다.)
+            # 잠깐 스피너가 사라진 경우와 실제 완료를 한 틱의 안정 시간으로 가른다.
             exit_now = (fr.old_cl == "busy" and fr.new_cl != "busy")
             if exit_now and fr.new_cl == "idle":
-                p._busy_exit_miss = 1     # 확정 대기(다음 스캔에 판정)
+                p._busy_exit_miss = 1
+                p._busy_exit_since = fr.now
                 boundary = False
             elif p._busy_exit_miss and fr.new_cl == "idle":
-                p._busy_exit_miss = 0
-                boundary = True           # 연속 2프레임 idle → 경계 확정
+                boundary = _elapsed_frames(p._busy_exit_since, fr.now) >= 2
+                if boundary:
+                    p._busy_exit_miss = 0
             else:
                 p._busy_exit_miss = 0
-                boundary = exit_now       # busy→limit/None 등은 즉시
+                boundary = exit_now
             if not boundary and fr.swap and fr.new_cl == "busy":
                 boundary = True
             if boundary and p.pending_prompts:
@@ -1283,55 +1298,46 @@ class ServerClaudeMixin:
                 p.last_prompt = sp
                 fr.changed = True
 
-    def _scan_claude(self, sess, win) -> bool:
+    def _scan_claude(self, sess, win, *, now=None) -> bool:
         """모든 탭 패널의 Claude 상태/사용량을 화면 텍스트(screen.display)로 갱신
         하고, **비활성 탭**의 busy→idle(작업 완료) 전이를 감지해 `has_claude_done`
         를 세운다(#22). 활성 윈도우만이 아니라 전체를 훑는 이유는 백그라운드 탭의
         완료를 알리기 위해서다. 상태가 바뀌면 True 반환."""
         changed = False
+        now = time.monotonic() if now is None else now
+        active, previews = _watched_tabs(self, sess, win)
         for t in sess.tabs:
             w = t.window
+            visible = w is active or t.wid in previews
             for p in w.panes():
                 # 기록은 PTY 출력이 멎은 뒤에도 자란다.
                 if p._claude:
                     self._xc_refresh_prompt_anchors(p)
-                # dirty 게이팅(B1): 마지막 스캔 이후 출력이 없었으면(_feed_seq 불변)
-                # 화면 텍스트가 그대로라 상태/사용량/전이가 바뀔 수 없다 — join+정규식
-                # 스캔을 통째로 건너뛴다(idle·다중 패널에서 flush CPU 대폭 절감).
-                # 단, **프레임 카운터로 도는 디바운스**는 출력 없는 프레임에도 진행돼야
-                # 하므로(완료 알림 #22: idle 이 _DONE_IDLE_FRAMES 프레임 안정 / 헤더
-                # 예약 해제: 비-Claude 가 _HDR_CLAUDE_MISS 프레임 지속), 그 전이가
-                # 진행 중인 패널(pending)은 화면 불변이어도 계속 스캔한다. settled
-                # (안정 idle·안정 비Claude) 패널만 건너뛴다.
+                # 출력이 멎어도 완료·헤더·프롬프트·모델의 확정과 경고 해제는 진행한다.
                 pending = ((p._was_busy and p._claude == "idle"
                             and p._idle_frames < _DONE_IDLE_FRAMES)
                            or (p._hdr_claude and not p._claude)
-                           # §3.4 busy 이탈 확정 대기 중: 화면이 정적이어도 다음
-                           # 스캔이 이탈을 확정(또는 busy 복귀)할 수 있게 계속 스캔.
-                           or p._busy_exit_miss > 0
-                           # §3.7 '포맷 미인식' 경고가 떠 있는 동안: Claude 가 종료돼
-                           # 셸이 정적이면 dirty 게이트로 스캔이 끊겨 _update_fmt_unknown
-                           # 이 다시 안 돌아 경고가 상태줄에 눌러앉는다(제보
-                           # 2026-07-18 Windows: Claude 종료 후에도 ⚠ 지속). 경고 중엔
-                           # 계속 스캔해 5s throttle fg 재검사가 fg≠claude 를 잡아 해제하게
-                           # 한다(해제되면 _fmt_unknown=False 라 이 항이 빠져 정상 복귀).
-                           or p._fmt_unknown
-                           # 모델 배지 디바운스(_MODEL_DEBOUNCE)가 진행 중: 이것도
-                           # **프레임 카운터**로 도는 디바운스인데 이 목록에 빠져 있었다 →
-                           # `/model` 로 모델을 바꾸면 확인 줄이 뜬 그 프레임에서 후보가
-                           # 1 로 서고, 그 뒤로 출력이 없어(대화 시작 전 정적 화면) dirty
-                           # 게이트가 스캔을 끊어 후보가 **영영 얼었다** — 상태줄이 옛
-                           # 모델을 계속 보인다(제보 2026-07-30: `/model opus` 인데 좌하단
-                           # 은 `fable-5`; 사용자가 뭔가 입력해 출력이 다시 흐를 때까지
-                           # 안 고쳐졌다). 후보가 서 있는 동안 계속 스캔하면 남은 2틱
-                           # (30Hz → ~70ms)에 확정돼 화면과 즉시 일치한다. 후보 수명은
-                           # _update_claude_model 이 '라이브 근거 없는 프레임에서 리셋'
-                           # 으로 묶으므로 이 항은 무한 재스캔이 되지 않는다.
+                           or p._busy_exit_miss > 0 or p._fmt_unknown
                            or p._claude_model_cand is not None)
                 if p._feed_seq == p._scan_seq and not pending:
                     continue
+                # 기한까지 출력 차례를 소비하지 않는다. 탭을 다시 보거나 자동
+                # 입력·확정이 걸린 경우에는 다음 flush에서 바로 최신 화면을 읽는다.
+                if (not visible and p._claude and not pending and p._scan_seq >= 0
+                        and not (self.claude_auto_yes or p.prompt_clear_mode
+                                 or p._perm_target or p._pending_rename or p.pending_prompts)
+                        and now + 1e-9 < getattr(p, "_claude_scan_after", 0.0)):
+                    # 100ms 안에 시작하고 끝나는 턴도 있다. 작업 신호가 바뀌면
+                    # 즉시 전체 판정을 거친다. 같은 출력의 예비 확인도 한 번만 한다.
+                    if getattr(p, "_claude_deferred_seq", None) == p._feed_seq:
+                        continue
+                    txt = _live_screen_text(p)
+                    if claude_busy_signal(txt, txt.lower()) == (p._claude == "busy"):
+                        p._claude_deferred_seq = p._feed_seq
+                        continue
+                p._claude_scan_after = now + _BACKGROUND_SCAN_SEC
                 p._scan_seq = p._feed_seq
-                txt = screen_text(p.screen)
+                txt = _live_screen_text(p)
                 old_cl = p._claude
                 new_cl = claude_state(txt)
                 if new_cl is None and old_cl == "idle":
@@ -1360,7 +1366,7 @@ class ServerClaudeMixin:
                     p._psel_vim = screen_mode(txt.split("\n"), p.screen.cursor.y) != UNKNOWN
                 # 분할된 phase 들이 주고받는 프레임 상태(위 지역변수와 같은 값 —
                 # 아직 인라인으로 남은 코드가 지역변수를 쓰므로 둘을 함께 둔다).
-                fr = _ScanFrame(txt, old_cl, new_cl, old_hdr_claude)
+                fr = _ScanFrame(txt, old_cl, new_cl, old_hdr_claude, now)
                 # §3.7: 파서가 상태를 못 읽는데 Claude 가 실제 실행 중이면(throttle 된
                 # fg 검사) '포맷 미인식' 경고를 세워 추적 중단을 가시화한다.
                 if self._update_fmt_unknown(p, new_cl is not None):
@@ -1406,7 +1412,9 @@ class ServerClaudeMixin:
                     p._hdr_claude = True
                     p._hdr_claude_miss = 0
                 elif p._hdr_claude:
-                    p._hdr_claude_miss += 1
+                    if not p._hdr_claude_miss:
+                        p._hdr_missing_since = now
+                    p._hdr_claude_miss = _elapsed_frames(p._hdr_missing_since, now)
                     if p._hdr_claude_miss >= _HDR_CLAUDE_MISS:
                         p._hdr_claude = False
                         self._xc_apply_path(p, None)
@@ -1440,7 +1448,7 @@ class ServerClaudeMixin:
                 self._scan_prompt_promotion(fr, p)
                 # 완료 감지(idle 안정)·자동 리드로우·완료 알림 phase — 로드맵 #1
                 # God-분할로 _scan_done_and_redraw 추출(동작 불변).
-                if self._scan_done_and_redraw(p, t, w, win, old_cl, new_cl, txt):
+                if self._scan_done_and_redraw(p, t, w, win, old_cl, new_cl, txt, now):
                     changed = True
                 # idle 자동개입 phase(리네임/권한모드) — 로드맵 #1
                 # God-분할로 _scan_idle_actions 추출(동작 불변).
@@ -1530,18 +1538,37 @@ class ServerClaudeMixin:
     # 함께 은퇴했고(pytmux-880), 창은 그 기본값으로 굳혔다.
     _USAGE_API_ACTIVITY_WINDOW = 600.0
 
-    def _usage_api_allowed(self) -> bool:
+    @staticmethod
+    def _usage_activity(window):
+        # 파일 시스템 응답이 멎어도 asyncio.run의 기본 실행기 종료가 기다리지 않게
+        # PTY 닫기와 같이 데몬 스레드에서 실행한다. 서버 객체는 건네지 않는다.
+        result = Future()
+
+        def read():
+            try:
+                cwd = transcript.recent_activity_cwd(window, time.time())
+            except Exception:
+                cwd = None
+            result.set_result(cwd is not None)
+
+        threading.Thread(target=read, name="claude-activity", daemon=True).start()
+        return asyncio.wrap_future(result)
+
+    async def _usage_api_allowed(self) -> bool:
         """사용량 API 를 불러도 되는가 — `usage_api_loop` 의 문지기(pytmux-880 에서 옛 이름
         `_usage_probe_allowed` 를 바꿨다). 살아 있는 로컬 Claude 패널이 있거나, 최근 창 안에
         트랜스크립트 활동이 있으면 True. 후자는 **패널 밖(별도 터미널)에서 Claude 를 쓰는
         경우**다. Claude 를 안 쓰는 사람의 토큰은 읽지 않는다."""
         if self._any_claude_pane():
             return True
-        window = self._USAGE_API_ACTIVITY_WINDOW
-        try:
-            return transcript.recent_activity_cwd(window, time.time()) is not None
-        except Exception:
-            return False
+        pending = getattr(self, "_usage_activity_pending", None)
+        if pending is None or pending.done():
+            pending = self._usage_activity_pending = self._usage_activity(
+                self._USAGE_API_ACTIVITY_WINDOW)
+        # 한 대기자의 취소가 나머지 대기자의 탐색을 취소하면 안 된다.
+        recent = await asyncio.shield(pending)
+        # 외부 활동은 패널·세션에 귀속되지 않는다. 로컬 상태는 지금 다시 본다.
+        return self.running and (recent or self._any_claude_pane())
 
     # ---- pytmux-799: Anthropic OAuth 사용량 API(유일한 출처 · pytmux-880) ----
     # Claude 패널이 처음 보이는 순간 곧장 1회, 그 뒤 Claude 가 있는 동안 _USAGE_API_INTERVAL
@@ -1628,7 +1655,7 @@ class ServerClaudeMixin:
         while self.running:
             try:
                 if not usageapi.disabled() and self._usage_api_due() \
-                        and self._usage_api_allowed():
+                        and await self._usage_api_allowed():
                     await self.refresh_usage_api()
             except asyncio.CancelledError:
                 raise

@@ -22,5 +22,13 @@ use app::CustomEvent;
 pub use app::WindowingSystem;
 use event_loop::EventLoop;
 use window::Window;
+
+/// 창의 최소화 여부를 읽고 네이티브 이벤트에서 복원을 확인하면 깨운다.
+pub fn watch_minimized(
+    window: &dyn crate::platform::Window,
+    wake: impl Fn() + 'static,
+) -> Option<bool> {
+    window.as_any().downcast_ref::<Window>()?.watch_minimized(wake)
+}
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub use window::get_os_window_manager_name;

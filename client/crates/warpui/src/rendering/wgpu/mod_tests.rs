@@ -45,21 +45,30 @@ fn wgpu_backend_env_override_is_respected_on_every_platform() {
     }
 }
 
-/// 호출부까지 잰다: 순수 함수만 재면 `wgpu_backend_options` 가 그 함수를 안 부르게
-/// 되돌려도(상류 원형 `from_env().unwrap_or(all())`) 위 시험은 그대로 통과한다.
+#[test]
+fn only_windows_startup_without_an_override_probes_dx12() {
+    assert!(probe_dx12(true, true, None));
+    assert!(!probe_dx12(false, true, None));
+    assert!(!probe_dx12(true, false, None));
+    for mask in [
+        wgpu::Backends::DX12,
+        wgpu::Backends::GL,
+        wgpu::Backends::VULKAN,
+        default_backends(true),
+        wgpu::Backends::empty(),
+    ] {
+        assert!(!probe_dx12(true, true, Some(mask)));
+        assert_eq!(select_backends(Some(mask), true), mask);
+    }
+}
+
 #[test]
 fn this_platform_instance_backends_follow_the_platform_default() {
-    if wgpu::Backends::from_env().is_some() {
-        // 사용자가 `WGPU_BACKEND` 를 세운 셸이면 그 값이 이긴다 — 위 시험이 그 길을 잰다.
-        assert_eq!(Some(wgpu_backend_options()), wgpu::Backends::from_env());
-        return;
-    }
-    let backends = wgpu_backend_options();
-    if cfg!(windows) {
-        assert!(!backends.contains(wgpu::Backends::GL), "{backends:?}");
-    } else {
-        assert_eq!(backends, wgpu::Backends::all());
-    }
+    let source = include_str!("mod.rs");
+    assert!(source.contains("let env = wgpu::Backends::from_env();"));
+    assert!(source.contains("probe_dx12(cfg!(windows), startup, env)"));
+    assert!(source.contains("backends: select_backends(env, cfg!(windows))"));
+    assert!(source.contains("init_instances(display_handle, false)"));
 }
 
 /// 재임포트 오라클: 백엔드 집합을 고르는 자리는 `default_backends` 하나여야 한다.

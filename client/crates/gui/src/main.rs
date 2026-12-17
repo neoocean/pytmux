@@ -37,11 +37,13 @@ mod issue_focus;
 mod mono_font;
 mod multi_window;
 mod notify_os;
+mod pump_rate;
 mod quick_window;
 mod root_view;
 mod secure_input;
 mod rtt_chart;
 mod session_view;
+mod frame_timing;
 mod ime;
 mod images;
 mod splitter;
@@ -54,11 +56,7 @@ mod window_place;
 /// TUI 는 이벤트 루프가 매 프레임 채널을 훑지만(`run_until`), GUI 에는 그 자리에 해당하는
 /// 루프가 없다 — 대신 주기 작업을 `ctx.spawn` 으로 띄워 뷰로 돌아온다.
 ///
-/// ⚠ 이것은 이제 **하한 박자**다(pytmux-782 S3). 서버 메시지는 읽기 스레드의 깨움
-/// (`proto::link::set_wake`)으로 곧장 훑는다 — 입력 직후 서버가 틱을 안 기다리고 밀면(S2)
-/// 「더 자주 깨워도 새 프레임이 없다」는 종전 전제가 틀린다. 타이머는 남는다: 시계·RTT
-/// ping·IME·깜빡임·전환 붙잡기(`tick_switch_hold`)가 서버 메시지 없이도 pump 를 요구한다.
-const PUMP: Duration = Duration::from_millis(33);
+use pump_rate::PUMP;
 
 /// 깨움을 받고 훑기 전에 잠깐 기다리는 시간. 서버의 한 프레임은 layout + 패널별 screen +
 /// status 여러 메시지라, 첫 메시지에 깨어 곧장 훑으면 **반쯤 도착한 프레임**을 그린다
@@ -69,16 +67,13 @@ const WAKE_SETTLE: Duration = Duration::from_millis(2);
 /// 다음 pump 까지 기다린다 — 타이머(하한 박자 `pump`) 또는 읽기 스레드의 깨움(+`settle`),
 /// 먼저 오는 쪽(pytmux-782 S3). 깨움을 보내는 쪽이 사라졌으면 타이머만 남는다.
 async fn wait_for_pump(wake: &async_channel::Receiver<()>, pump: Duration, settle: Duration) {
-    futures_lite::future::or(
+    pump_rate::wait_for_message_or_tick(
+        wake,
         async {
             warpui::r#async::Timer::after(pump).await;
         },
-        async {
-            if wake.recv().await.is_ok() {
-                warpui::r#async::Timer::after(settle).await;
-            } else {
-                std::future::pending::<()>().await;
-            }
+        || async {
+            warpui::r#async::Timer::after(settle).await;
         },
     )
     .await;
@@ -385,6 +380,15 @@ fn cold_result_window(
     requester == Some(current) || requester.is_none_or(|id| !windows.any(|w| w == id))
 }
 
+/// 읽기 훅은 창을 열기 전에 서지만 첫 격자로 hello를 보내야 서버가 답한다.
+/// 자리표가 그려진 뒤 같은 창의 펌프만 깨운다. 프레임 콜백 안에서 직접 펌프하지 않는다.
+fn first_frame_wake(link: &proto::ServerLink) -> Option<impl Fn() + use<>> {
+    link.hello_pending().then(|| {
+        let wake = link.waker();
+        move || wake.wake()
+    })
+}
+
 /// 서버 메시지를 주기적으로 퍼올린다. GUI 에는 TUI 의 `run_until` 에 해당하는 자리가
 /// 없어, 대신 주기 작업이 뷰로 돌아온다. 본 창과 퀵 창(pytmux-790)이 **같은 한 벌**을 쓴다.
 pub(crate) fn start_pump(
@@ -392,13 +396,26 @@ pub(crate) fn start_pump(
     wake_rx: async_channel::Receiver<()>,
 ) {
     let spawner = ctx.spawner();
+    let (window_tx, window_rx) = async_channel::bounded(1);
     ctx.spawn(
         async move {
+            let mut interval = PUMP;
+            let mut was_minimized = false;
+            let mut focus_fast_until = std::time::Instant::now();
             loop {
-                wait_for_pump(&wake_rx, PUMP, WAKE_SETTLE).await;
-                let go = spawner
-                    .spawn(|view: &mut session_view::SessionView, ctx| {
-                        let dirty = view.pump(ctx);
+                let window_changed = pump_rate::wait_for_window_pump(
+                    &window_rx,
+                    wait_for_pump(&wake_rx, interval, WAKE_SETTLE),
+                )
+                .await;
+                let window_tx = window_tx.clone();
+                let next = spawner
+                    .spawn(move |view: &mut session_view::SessionView, ctx| {
+                        let (dirty, issue_focus) = view.pump_with_focus(ctx);
+                        if issue_focus {
+                            // 포커스 요청이 창을 앞에 올리지 못한 경우에도 450ms 확인을 마친다.
+                            focus_fast_until = std::time::Instant::now() + Duration::from_secs(1);
+                        }
                         let id = ctx.window_id();
                         if view.cold_window_ready() && ctx.windows().platform_window(id).is_some() {
                             COLD_READY.with(|ready| {
@@ -421,19 +438,33 @@ pub(crate) fn start_pump(
                                 ctx.notify();
                             });
                         }
-                        if dirty {
+                        #[cfg(not(target_os = "macos"))]
+                        let minimized = ctx.windows().platform_window(id).and_then(|window| {
+                            warpui::windowing::winit::watch_minimized(&*window, move || {
+                                let _ = window_tx.try_send(());
+                            })
+                        });
+                        #[cfg(target_os = "macos")]
+                        let minimized = {
+                            drop(window_tx);
+                            None
+                        };
+                        let minimized = pump_rate::is_minimized(minimized);
+                        if dirty || (!minimized && (window_changed || was_minimized)) {
                             ctx.notify();
                         }
-                        // 끊겨도 **멈추지 않는다**(pytmux-585). 종전에는
-                        // 끊긴 화면을 한 번 보이고 이 루프를 끝냈는데, 그러면
-                        // 감독자의 자동 재접속도 수동 `reconnect` 도 결과를
-                        // 영영 못 줍는다. 비용은 33ms 타이머 하나다.
-                        true
+                        // 끊겨도 감독자의 자동·수동 재접속 결과를 계속 줍는다(pytmux-585).
+                        let needs_fast_tick = minimized
+                            && (view.pump_needs_fast_tick()
+                                || std::time::Instant::now() < focus_fast_until
+                                || COLD_READY.with(|p| p.borrow().is_some())
+                                || quick_window::cold_hotkey_pending());
+                        let interval = pump_rate::interval(minimized, needs_fast_tick);
+                        (interval, minimized, focus_fast_until)
                     })
                     .await;
-                if !matches!(go, Ok(true)) {
-                    break;
-                }
+                let Ok(next) = next else { break };
+                (interval, was_minimized, focus_fast_until) = next;
             }
         },
         |_, _, _| {},
@@ -555,7 +586,7 @@ fn finish_restart_cold(
     }
 }
 
-fn parse_args(argv: impl IntoIterator<Item = String>) -> Args {
+fn parse_args(argv: impl IntoIterator<Item = String>, measuring: bool) -> Args {
     let mut socket = None;
     let mut demo = false;
     let mut attach = false;
@@ -579,6 +610,9 @@ fn parse_args(argv: impl IntoIterator<Item = String>) -> Args {
                 None => return Args::Bad(format!("모르는 인자: {other}")),
             },
         }
+    }
+    if measuring && (demo || quick) {
+        return Args::Bad("--frame-timing 은 demo 또는 --quick 과 함께 쓸 수 없습니다".into());
     }
     if demo {
         if quick {
@@ -662,14 +696,22 @@ fn main() -> Result<()> {
     let die = |message: String, code: i32| -> ! { fatal(has_console, &message, code) };
     // 크래시 자가 재기동(pytmux-639 G10 · 정본 `run_client`) — 붙기 **전에** 건다(붙다가 죽어도
     // 같은 규칙이다). 규칙은 `base::crash`, 잇는 것은 `crash_hook`.
-    crash_hook::install(has_console);
-    let (frame_dump, frame_keys, argv) = take_frame_dump(std::env::args().skip(1));
+    let (frame_dump, frame_keys, mut argv) = take_frame_dump(std::env::args().skip(1));
+    let mut timing_path = None;
+    argv.retain(|arg| match arg.strip_prefix("--frame-timing=") {
+        Some(path) => { timing_path = Some(std::path::PathBuf::from(path)); false }
+        None => true,
+    });
+    // 측정 프로세스는 하네스가 소유하므로 실패하면 새 PID로 재기동하지 않는다.
+    if timing_path.is_none() {
+        crash_hook::install(has_console);
+    }
     // `--crash-probe` 는 하네스 손잡이다(정본에 짝이 없다 · 갈림 대장의 GuiOnly 줄) — 메인 스레드에서
     //   곧장 패닉해 크래시 자가 재기동 사슬을 서버 없이 잰다(`tests/crash_relaunch_tests.rs`).
     //   재기동이 같은 인자를 넘기므로 사슬 끝(한도 초과)까지 그대로 간다.
     let crash_probe = argv.iter().any(|a| a == "--crash-probe");
     let argv: Vec<String> = argv.into_iter().filter(|a| a != "--crash-probe").collect();
-    let plan = plan_for(parse_args(argv));
+    let plan = plan_for(parse_args(argv, timing_path.is_some()));
     match &plan {
         Plan::AttachTo(spec) | Plan::Quick(Some(spec)) => {
             crash_hook::set_endpoint(&proto::endpoint::parse(spec))
@@ -754,11 +796,19 @@ fn main() -> Result<()> {
                 let frame_dump = frame_dump.clone();
                 // 이 창만의 깨움(pytmux-794 S3) — 새 창도 같은 함수로 제 것을 받는다(`multi_window::open_new`).
                 let wake_rx = wake_for(&link);
-                let (window_id, _) = ctx.add_window(window_options(), move |ctx| {
+                let timing_path = timing_path.clone();
+                let mut options = window_options();
+                if timing_path.is_some() {
+                    options.window_style = warpui::platform::WindowStyle::PositionedNoFocus;
+                }
+                let (window_id, _) = ctx.add_window(options, move |ctx| {
                     start_pump(ctx, wake_rx.clone());
                     // 라이브 확인 하네스(`take_frame_dump` 문서) — 첫 프레임들이 붙은
                     // 뒤 드로어블을 뜨고 끝낸다.
-                    if let Some(path) = frame_dump.clone() {
+                    if frame_dump.is_some() || timing_path.is_some() {
+                        let path = frame_dump.clone();
+                        let timing_path = timing_path.clone();
+                        let measuring = timing_path.is_some();
                         let spawner = ctx.spawner();
                         let keys = frame_keys.clone().map(|s| parse_frame_keys(&s));
                         ctx.spawn(
@@ -768,26 +818,69 @@ fn main() -> Result<()> {
                                 // 같은 경로(handle_key)라, 찍히는 그림이 곧 사용자가
                                 // 그 키로 볼 그림이다.
                                 if let Some(batches) = keys {
-                                    for batch in batches {
+                                    let count = batches.len();
+                                    for (i, batch) in batches.into_iter().enumerate() {
+                                        let (signal, receipt) = (measuring && i + 1 == count)
+                                            .then(|| async_channel::bounded::<()>(1)).unzip();
                                         let _ = spawner
                                             .spawn(move |view: &mut session_view::SessionView, ctx| {
+                                                let window = measuring.then(|| ctx.windows().platform_window(ctx.window_id())).flatten();
+                                                let timing = window.as_ref().and_then(|w| w.as_ctx().frame_timings());
+                                                if i == 0 && let Some(timing) = timing {
+                                                    timing.clear();
+                                                }
                                                 for (key, mods) in batch {
+                                                    if let Some(timing) = timing {
+                                                        timing.key_received(warpui::frame_timing::Instant::now());
+                                                    }
                                                     view.handle_key(key, mods);
                                                     view.pump(ctx);
+                                                }
+                                                if let Some(signal) = signal {
+                                                    ctx.on_next_frame_drawn(move || { let _ = signal.try_send(()); });
                                                 }
                                                 ctx.notify();
                                             })
                                             .await;
                                         // 키가 만든 상태(서버 왕복 포함)가 그려질 틈을
                                         // 준다 — `wait` 로 가른 배치 사이에도 같은 틈이다.
-                                        warpui::r#async::Timer::after(Duration::from_secs(2))
-                                            .await;
+                                        if let Some(receipt) = receipt {
+                                            // 마지막 키 뒤에는 실제 그리기 완료를 기다린 뒤 통계를 읽는다.
+                                            let result = futures_lite::future::or(
+                                                async { receipt.recv().await.map_err(|_| "완료 채널이 닫혔습니다") },
+                                                async {
+                                                    warpui::r#async::Timer::after(Duration::from_secs(10)).await;
+                                                    Err("마지막 프레임이 10초 안에 그려지지 않았습니다")
+                                                },
+                                            ).await;
+                                            if let Err(e) = result {
+                                                eprintln!("frame timing: {e}");
+                                                secure_input::release_all();
+                                                std::process::exit(1);
+                                            }
+                                        } else {
+                                            let delay = if measuring { Duration::from_millis(100) } else { Duration::from_secs(2) };
+                                            warpui::r#async::Timer::after(delay).await;
+                                        }
                                     }
                                 }
                                 let _ = spawner
                                     .spawn(move |_: &mut session_view::SessionView, ctx| {
                                         let id = ctx.window_id();
-                                        if let Some(window) = ctx.windows().platform_window(id) {
+                                        let window = ctx.windows().platform_window(id);
+                                        if let Some(dest) = timing_path {
+                                            let timing = window.as_ref().and_then(|w| w.as_ctx().frame_timings());
+                                            if let Err(e) = frame_timing::save(&dest, timing.map(|t| t.as_ref())) {
+                                                log::error!("frame timing: {e}");
+                                                secure_input::release_all();
+                                                std::process::exit(1);
+                                            }
+                                            if path.is_none() {
+                                                secure_input::release_all();
+                                                std::process::exit(0);
+                                            }
+                                        }
+                                        if let (Some(window), Some(path)) = (window, path) {
                                             window.as_ctx().request_frame_capture(Box::new(
                                                 move |frame| save_frame(frame, &path),
                                             ));
@@ -840,6 +933,10 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+// 첫 `#[cfg(test)]` 앞이 제품 코드라고 보는 원문 검사들이 있다. 이 줄을 위로 올리지 않는다.
+#[cfg(test)]
+mod frame_bench;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -887,7 +984,16 @@ mod tests {
     }
 
     fn args(list: &[&str]) -> Args {
-        parse_args(list.iter().map(|s| (*s).to_owned()))
+        parse_args(list.iter().map(|s| (*s).to_owned()), false)
+    }
+
+    #[test]
+    fn frame_timing_requires_an_attached_session() {
+        for mode in ["demo", "--quick"] {
+            assert!(matches!(parse_args([mode.into()], true), Args::Bad(_)));
+        }
+        assert_eq!(parse_args(["attach".into()], true), Args::Attach(None));
+        assert_eq!(parse_args(["--socket".into(), "demo".into()], true), Args::Attach(Some("demo".into())));
     }
 
     #[test]

@@ -30,6 +30,10 @@ P/E 코어 혼합(12세대)이라 같은 코드가 한 반복 통째로 30% 느�
   python scripts/srvperf.py check --quick --gate    # 합본 게이트 모드(기준 상자에서만 판정)
   python scripts/srvperf.py check --quick --inject-slowdown 1.5   # 관문이 무는지 본다
   python scripts/srvperf.py run --e2e               # + 서버를 격리해 띄워 끝단 W1·W2·W4~W7(1~2분)
+  python scripts/srvperf.py cases --list            # 별도 측정 이름
+  python scripts/srvperf.py cases parser-box search-100k --json _scratch/after_server.json
+  python scripts/srvperf.py cases all --reps 7 --json _scratch/before_server.json
+  python scripts/srvperf.py compare _scratch/before_server.json _scratch/after_server.json
   python scripts/srvperf.py selftest                # 하니스 자기 검사(수 초)
   python scripts/srvperf.py profile color-256       # cProfile + 제거 실험(맞춰 본다)
 
@@ -608,12 +612,12 @@ def format_verdict(v: dict) -> str:
 
 # ------------------------------------------------------------------ 격리
 @contextmanager
-def isolated_home():
+def isolated_home(*, parent=None):
     """새 스크래치를 `PYTMUX_HOME` 으로 세우고, `ipc.default_state_dir()` 이 그 안인지
     **쓰기 전에** 확인한다(root CLAUDE.md ☠ pytmux-508). 이 하니스는 서버를 안 띄우지만
     import 하는 코드가 상태 디렉터리를 읽을 수 있으므로 라이브 홈을 아예 안 보게 한다."""
     saved = {k: os.environ.get(k) for k in ("PYTMUX_HOME", "PYTMUX_CONFIG")}
-    scratch = tempfile.mkdtemp(prefix="pytmux-srvperf-")
+    scratch = tempfile.mkdtemp(prefix="pytmux-srvperf-", dir=parent)
     cfg = os.path.join(scratch, "config")
     open(cfg, "w").close()
     os.environ["PYTMUX_HOME"] = scratch
@@ -760,11 +764,47 @@ def main(argv=None) -> int:
                             help="붉어도 확인 재측정을 안 한다(한 번의 측정으로 판정)")
             sp.add_argument("--gate", action="store_true",
                             help="합본 게이트 모드 — 기준 상자에서만 판정(다른 상자는 측정 없이 SKIP)")
+    cases = sub.add_parser("cases", help="선택형 서버 측정(pytmux-993)")
+    cases.add_argument("names", nargs="*", help="조건 이름(모두 재려면 all)")
+    cases.add_argument("--list", action="store_true", help="조건 목록")
+    cases.add_argument("--small", action="store_true", help="작은 입력으로 실행 경로 확인")
+    cases.add_argument("--reps", type=int, default=7)
+    cases.add_argument("--json", help="리포트 경로(표준출력은 -)")
+    compare_args = sub.add_parser("compare", help="선택형 서버·GUI 리포트의 뒤/앞 비")
+    compare_args.add_argument("before")
+    compare_args.add_argument("after")
     sub.add_parser("selftest")
     pp = sub.add_parser("profile")
     pp.add_argument("workload")
     pp.add_argument("--mb", type=float, default=1.0)
     args = ap.parse_args(argv)
+
+    if args.cmd == "compare":
+        from perf_report import compare_reports
+
+        try:
+            compare_reports(args.before, args.after)
+        except (OSError, ValueError, KeyError) as exc:
+            ap.error(str(exc))
+        return 0
+    if args.cmd == "cases":
+        import asyncio
+        from perf_report import print_report
+        from srvperf_cases import CASES, measure_cases
+
+        if args.list:
+            for name, description in CASES.items():
+                print(f"{name:<24} {description}")
+            return 0
+        names = list(CASES) if args.names == ["all"] else list(dict.fromkeys(args.names))
+        if not names or any(name not in CASES for name in names) or args.reps < 1:
+            cases.error("등록된 조건 이름(--list) 또는 all, 그리고 양수 반복 횟수가 필요하다")
+        scratch = os.path.join(ROOT, "_scratch")
+        os.makedirs(scratch, exist_ok=True)
+        with isolated_home(parent=scratch):
+            report = asyncio.run(measure_cases(names, reps=args.reps, small=args.small))
+        print_report(report, args.json)
+        return 0
 
     with isolated_home():
         if args.cmd == "selftest":

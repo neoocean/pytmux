@@ -68,7 +68,11 @@ pub struct Resources {
     pub adapter: Adapter,
     pub surface: Surface<'static>,
     pub surface_config: RefCell<SurfaceConfiguration>,
+    #[cfg(not(windows))]
     pub supported_backends: Vec<wgpu::Backend>,
+    #[cfg(windows)]
+    pub supported_backends:
+        std::sync::LazyLock<Vec<Backend>, Box<dyn FnOnce() -> Vec<Backend> + Send + Sync>>,
     surface_recovery: SurfaceRecovery,
     uniforms: uniforms::Uniforms,
     quad: quad::Resources,
@@ -77,7 +81,7 @@ pub struct Resources {
 impl Resources {
     /// Attempts to construct a new instance of [`Resources`] via the provided `window_handle`.
     pub fn new(
-        window_handle: impl Into<wgpu::SurfaceTarget<'static>> + wgpu::rwh::HasDisplayHandle,
+        window_handle: impl Into<wgpu::SurfaceTarget<'static>> + wgpu::rwh::HasDisplayHandle + Clone,
         gpu_power_preference: GPUPowerPreference,
         backend_preference: Option<wgpu::Backend>,
         on_gpu_device_selected: &OnGPUDeviceSelected,
@@ -86,25 +90,30 @@ impl Resources {
     ) -> Result<Self> {
         let windowing_system = window_handle.display_handle()?.as_raw().try_into().ok();
 
-        let instance = super::get_wgpu_instance();
-        let surface = instance.create_surface(window_handle)?;
-
-        let backends = super::wgpu_backend_options();
-        // All of the WGPU initialization functions are asynchronous. For simplicity while
-        // prototyping, we just use `block_on` to force them to be synchronous.
-        block_on(async {
-            let (adapter, device, queue, surface_config, supported_backends) = select_adapter(
-                &instance,
-                &surface,
-                backends,
-                backend_preference,
-                gpu_power_preference,
-                initial_surface_size,
-                windowing_system,
-                downrank_non_nvidia_vulkan_adapters,
-            )
-            .await
-            .ok_or_else(|| anyhow!("No usable wgpu adapter was found"))?;
+        let instances = super::get_wgpu_instance();
+        let probe = instances.dx12.as_ref().filter(|_| {
+            instances.full.get().is_none()
+                && matches!(backend_preference, None | Some(Backend::Dx12))
+        });
+        select_for_window(probe, |dx12| {
+            let (instance, backends) = match dx12 {
+                Some(instance) => (instance, wgpu::Backends::DX12),
+                None => (instances.full(), instances.backends),
+            };
+            let surface = instance.create_surface(window_handle.clone())?;
+            let (adapter, device, queue, surface_config, supported_backends) =
+                block_on(select_adapter(
+                    instance,
+                    &surface,
+                    backends,
+                    dx12.is_some(),
+                    backend_preference,
+                    gpu_power_preference,
+                    initial_surface_size,
+                    windowing_system,
+                    downrank_non_nvidia_vulkan_adapters,
+                ))
+                .ok_or_else(|| anyhow!("No usable wgpu adapter was found"))?;
             let adapter_info = adapter.get_info();
 
             log::info!(
@@ -129,6 +138,28 @@ impl Resources {
                 ));
             });
 
+            let supported_backends = supported_backends.into_iter().collect();
+            #[cfg(windows)]
+            let supported_backends = {
+                // 지원 목록을 실제로 요청할 때만 생략한 백엔드의 표면 호환성을 확인한다.
+                let pending = dx12.map(|_| (instances.clone(), window_handle.clone().into()));
+                let query: Box<dyn FnOnce() -> Vec<Backend> + Send + Sync> = Box::new(move || {
+                    if let Some((instances, target)) = pending {
+                        let full = instances.full();
+                        if let Ok(surface) = full.create_surface(target) {
+                            return block_on(full.enumerate_adapters(instances.backends))
+                                .into_iter()
+                                .filter(|adapter| is_supported_adapter(adapter, &surface))
+                                .map(|adapter| adapter.get_info().backend)
+                                .unique()
+                                .collect();
+                        }
+                    }
+                    supported_backends
+                });
+                std::sync::LazyLock::new(query)
+            };
+
             Ok(Self {
                 device,
                 device_lost,
@@ -136,7 +167,7 @@ impl Resources {
                 adapter,
                 surface,
                 surface_config: surface_config.into(),
-                supported_backends: supported_backends.into_iter().collect(),
+                supported_backends,
                 surface_recovery: SurfaceRecovery::default(),
                 uniforms,
                 quad,
@@ -214,6 +245,20 @@ fn device_info_from_adapter_info(adapter_info: wgpu::AdapterInfo) -> GPUDeviceIn
     }
 }
 
+// 실패한 표면을 먼저 놓고 새 인스턴스로 표면부터 다시 만든다.
+fn select_for_window<I, T>(
+    probe: Option<&I>,
+    mut attempt: impl FnMut(Option<&I>) -> Result<T>,
+) -> Result<T> {
+    if let Some(dx12) = probe {
+        match attempt(Some(dx12)) {
+            Ok(result) => return Ok(result),
+            Err(err) => log::info!("Retrying with all configured backends: {err:#}"),
+        }
+    }
+    attempt(None)
+}
+
 /// Selects the adapter to use to render to the given surface.
 ///
 /// The adapter is selected from the set of adapters that support the given
@@ -227,6 +272,7 @@ async fn select_adapter(
     instance: &wgpu::Instance,
     surface: &wgpu::Surface<'static>,
     backends: wgpu::Backends,
+    dx12_probe: bool,
     backend_preference: Option<wgpu::Backend>,
     gpu_power_preference: GPUPowerPreference,
     initial_surface_size: Vector2F,
@@ -266,8 +312,15 @@ async fn select_adapter(
 
     log::info!("Available wgpu adapters (in priority order):");
 
+    let adapters = adapters.collect_vec();
+    // 표면이 안 맞거나 문제가 알려진 것까지 포함한다 — 더 나은 GPU 는 Vulkan 으로 쓸 수 있을지 모른다.
+    let best_power = adapters
+        .iter()
+        .map(power_preference_adapter_sort_func(&gpu_power_preference))
+        .min();
+
     let sorted_adapters = sort_adapters(
-        adapters.collect(),
+        adapters,
         backend_preference,
         &gpu_power_preference,
         windowing_system,
@@ -289,6 +342,21 @@ async fn select_adapter(
         .collect::<HashSet<_>>();
 
     for adapter in adapters {
+        // 안정성·기능이 최고이고 이 상자에서 전력 순위가 가장 앞선 GPU 일 때만 Vulkan 을 보지 않고 확정한다.
+        if dx12_probe
+            && !can_finish_probe(
+                adapter_stability_sort_func(
+                    &adapter,
+                    windowing_system,
+                    downrank_non_nvidia_vulkan_adapters,
+                ),
+                power_preference_adapter_sort_func(&gpu_power_preference)(&adapter),
+                best_power,
+                adapter_supported_features(&adapter),
+            )
+        {
+            return None;
+        }
         if let Some((device, queue, surface_config)) =
             initialize_device(&adapter, surface, initial_surface_size).await
         {
@@ -297,6 +365,20 @@ async fn select_adapter(
     }
 
     None
+}
+
+/// DX12 는 Windows 의 GPU 를 모두 열거하므로, 그 목록에서 가장 앞선 진짜 GPU(내장·외장 = 순위 0·1)를
+/// 골랐으면 Vulkan 은 같은 GPU 를 한 번 더 보일 뿐이다. 가상·소프트웨어 어댑터뿐이면 전체를 본다.
+fn can_finish_probe(
+    stability: AdapterSupport,
+    power: usize,
+    best_power: Option<usize>,
+    features: AdapterFeatureSet,
+) -> bool {
+    stability == AdapterSupport::Supported
+        && power <= 1
+        && Some(power) == best_power
+        && features == AdapterFeatureSet::Full
 }
 
 /// Sorts adapters according to user preference, stability, and performance.
@@ -827,6 +909,15 @@ fn power_preference_adapter_sort_func(
     }
 }
 
+fn frame_latency(value: Option<&str>, default: u32) -> u32 {
+    match value {
+        Some("1") => 1,
+        Some("2") => 2,
+        Some("3") => 3,
+        _ => default,
+    }
+}
+
 fn create_surface_config(
     adapter: &Adapter,
     surface: &Surface,
@@ -868,6 +959,10 @@ fn create_surface_config(
     // cause visual tearing on present, but we're ok with paying that cost to
     // improve responsiveness.
     config.present_mode = PresentMode::AutoNoVsync;
+    config.desired_maximum_frame_latency = frame_latency(
+        std::env::var("PYTMUX_GUI_FRAME_LATENCY").ok().as_deref(),
+        config.desired_maximum_frame_latency,
+    );
 
     // Explicitly request a non-opaque alpha compositing mode, if available.
     // Without this, transparent surfaces don't work on native Wayland.

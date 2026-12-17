@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import time
 
+from .. import sessionrestore
+
 _BANG = "exit!"
 _ARM_SECS = 60.0          # 셸 exit 예약의 수명(초) — Claude 종료가 이보다 늦으면 포기
 _STEP_DELAY = 0.15        # 입력칸 비우기 → `/exit` 주입 사이 간격(초)
@@ -174,6 +176,7 @@ def scan(server, sess) -> None:
                 exited = False
             if exited:
                 p._xb_until = 0.0
+                sessionrestore.forget(server, (p,))     # 사용자가 닫은 패널이다(pytmux-974)
                 _write(p, b"exit\r")
 
 

@@ -275,10 +275,15 @@ impl Asset for ImageType {
         // SVGs are not handled by the guess_format helper function, so we have to manually check
         // if it's an SVG ourselves.
         if data.first() == Some(&b'<') {
-            let options = usvg::Options {
-                fontdb: SVG_FONT_DB.clone(),
-                ..Default::default()
-            };
+            let mut options = usvg::Options::default();
+            // usvg가 실제 글꼴을 요청할 때만 빈 DB를 공유 목록으로 채운다.
+            let select = options.font_resolver.select_font;
+            options.font_resolver.select_font = Box::new(move |font, db| {
+                if db.is_empty() {
+                    *db = SVG_FONT_DB.clone();
+                }
+                select(font, db)
+            });
             let svg = Rc::new(usvg::Tree::from_data(data, &options)?);
             return Ok(ImageType::Svg { svg });
         }

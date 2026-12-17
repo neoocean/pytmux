@@ -9,6 +9,7 @@
     "claude-edit-keys": "on",
     "claude-edit-select": "on",
     "claude-edit-undo-key": "off",
+    "claude-restore": null,
     "coalesce-repaints": null,
     "copy-unwrap": "on",
     "default-path": "current",
@@ -329,6 +330,11 @@
     },
     {
       "backend": "server",
+      "key": "claude-restore",
+      "type": "bool"
+    },
+    {
+      "backend": "server",
       "key": "win-mouse-motion",
       "type": "bool"
     },
@@ -381,6 +387,16 @@
       },
       "on": {
         "action": "set_auto_rename",
+        "value": true
+      }
+    },
+    "claude-restore": {
+      "off": {
+        "action": "set_claude_restore",
+        "value": false
+      },
+      "on": {
+        "action": "set_claude_restore",
         "value": true
       }
     },

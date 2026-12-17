@@ -11,6 +11,7 @@ import time
 
 from . import content as _content
 from . import proc, pty_backend
+from .claude import sessionrestore
 from .model import ClientConn, Pane, Session, Split, Tab, Window
 from .protocol import MIN_H, MIN_W, write_msg
 
@@ -77,6 +78,7 @@ class ServerTreeMixin:
             return MIN_W, MIN_H
 
     def kill_pane(self, sess: Session, pane: Pane):
+        sessionrestore.forget(self, (pane,))
         # 셸 자식 종료(graceful = SIGHUP). 나머지 정리는 _pane_eof.
         if self._close_local_pty(pane.pty, terminate=True):
             pane.pty = None
@@ -117,7 +119,8 @@ class ServerTreeMixin:
                 win.invalidate_panes()  # §4.6: 리프 제거 → panes() 캐시 무효화
                 self._broadcast_session(sess)
                 # 첫 셸 생성이 실패해도 prewarm 이전처럼 다음 attach 에서 재시도할 수 있다.
-                if not self.sessions and self.exit_empty and not spawn_failed:
+                if (not self.sessions and self.exit_empty and not spawn_failed
+                        and not sessionrestore.restore_emptied_server(self)):
                     self._notify_no_sessions()
                 return
 
@@ -844,71 +847,116 @@ class ServerTreeMixin:
     # (2초)보다는 짧아 그쪽이 캐시를 계속 덥혀 준다.
     _FG_TTL = 1.0
 
+    def _fg_key(self, pane):
+        return (self._pane_shell_pid(pane), pane.pty, pane.master_fd,
+                getattr(pane, "_fg_generation", 0))
+
+    def _fg_cache_entry(self, pane):
+        key = getattr(pane, "_fg_cache_key", None)
+        if key is not None and key != self._fg_key(pane):
+            return 0.0, None
+        return getattr(pane, "_fg_cache", (0.0, None))
+
     def _fg_command_cached(self, pane):
-        """[표시용] 포그라운드 명령 이름 — **루프를 절대 막지 않는다**.
-
-        `_fg_command` 는 `ps` 서브프로세스라 1회 ~7ms 다. 표시 경로(status 의 스위처
-        하위행·트리 개요)는 그걸 **패널마다·status 메시지마다** 불렀고, status 는
-        스캔이 "바뀌었다"고 할 때마다 재전송된다(Claude 가 도는 패널이면 사실상 매
-        프레임) — 실측 2초/2패널에서 `ps` 125회·**920ms**(루프 시간의 46%)를 태웠고
-        패널 수에 비례해 커진다. blocking-on-loop 5회차이고, 앞선 4회와 달리 **코어의
-        가장 뜨거운 경로**다.
-
-        해결: 패널당 TTL 캐시. 값이 아예 없을 때만 동기로 한 번 구하고(패널 수명당 1회),
-        만료되면 **stale 을 즉시 돌려주면서** executor 로 갱신을 예약한다. 표시용 이름은
-        1초 늦어도 아무 일도 안 일어나지만 루프가 멈추면 전 클라가 얼어붙는다.
-
-        판정에 쓰는 호출부(`_claude_really_exited` 의 셸 복귀 확정)는 **정확한 값이
-        필요하므로 `_fg_command` 를 그대로 쓴다** — 여기를 캐시로 바꾸면 stale 이름으로
-        살아있는 TUI 한가운데 토큰 요약을 주입할 수 있다."""
-        now = time.monotonic()
-        ts, val = getattr(pane, "_fg_cache", (0.0, None))
-        if ts and now - ts < self._FG_TTL:
-            return val
-        if not ts:
-            # 첫 조회: 캐시가 비어 있으면 stale 을 줄 수도 없다. 패널 수명당 1회다.
-            val = self._fg_command(pane)
-            pane._fg_cache = (now, val)
-            return val
-        self._fg_refresh_soon(pane)
-        return val
+        return self._fg_cache_entry(pane)[1]
 
     def _fg_command_peek(self, pane):
-        """[판정용 · 루프 안 막음] 캐시에 든 포그라운드 이름 — **없으면 None** 이다(pytmux-939).
-
-        `_fg_command_cached` 와 달리 캐시가 비었을 때 동기로 구하지 않는다 — 탭 전환 경로(서버가
-        송신 잠금을 쥐고 있다)에서 `ps`/ToolHelp 를 돌리지 않으려는 것이다. 비었거나 만료됐으면
-        executor 갱신만 예약한다(다음 전환은 새 값을 본다). 값이 낡았을 수 있으므로 쓰는 쪽은
-        «틀리면 무엇을 잃나» 가 작은 판정에만 쓴다."""
-        ts, val = getattr(pane, "_fg_cache", (0.0, None))
+        ts, val = self._fg_cache_entry(pane)
         if not ts or time.monotonic() - ts >= self._FG_TTL:
-            self._fg_refresh_soon(pane)
-        return val if ts else None
+            self._queue_fg([pane])
+        return val
 
-    def _fg_refresh_soon(self, pane):
-        """만료된 fg 캐시를 executor 에서 갱신한다(패널당 1개만 떠 있게 한다).
+    def _queue_fg(self, panes):
+        """같은 루프 차례의 요청을 모으고 이미 조회 중인 패널은 그 작업을 기다린다."""
+        tasks = set()
+        now = time.monotonic()
+        for pane in panes:
+            ts, _ = self._fg_cache_entry(pane)
+            if pane.content is not None or (ts and now - ts < self._FG_TTL):
+                continue
+            key = self._fg_key(pane)
+            old_key, task = getattr(pane, "_fg_lookup", (None, None))
+            if old_key != key or task is None or task.done():
+                try:
+                    asyncio.get_running_loop()
+                except RuntimeError:
+                    break
+                batch = getattr(self, "_fg_batch", None)
+                if batch is None:
+                    targets = {}
+                    task = self._spawn(self._fill_fg(targets), "foreground_names")
+                    self._fg_batch = targets, task
+                else:
+                    targets, task = batch
+                targets[pane] = key
+                pane._fg_lookup = key, task
+            tasks.add(task)
+        return tasks
 
-        루프가 없는 문맥(동기 단위 테스트)에서는 조용히 아무 일도 안 한다 — 그때는
-        stale 값을 쓰는 것이 맞고, 여기서 동기 폴백을 하면 이 함수의 존재 이유가 사라진다."""
-        if getattr(pane, "_fg_refreshing", False):
-            return
+    async def _fill_fg(self, targets):
+        self._fg_batch = None
+        values = {}
         try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        pane._fg_refreshing = True
+            if pty_backend.IS_WINDOWS:
+                names = await self._win_fg_names(key[0] for key in targets.values())
+                values = {pane: names.get(key[0]) for pane, key in targets.items()}
+            else:
+                for pane in targets:
+                    if not self.running:
+                        break
+                    values[pane] = await pty_backend.run_in_daemon(self._fg_command, pane)
+        except Exception:
+            self._log_error("foreground_names")
+        finally:
+            for pane, key in targets.items():
+                # 못 구했어도 시각은 찍는다 — 안 찍으면 첫 이름을 기다리는 쪽(접속·트리)이
+                # 끝없이 다시 묻는다. 이름은 셸에 붙은 값이라 패널이 탭을 옮겨도 그대로 쓴다.
+                if key == self._fg_key(pane):
+                    stale = self._fg_cache_entry(pane)[1]
+                    pane._fg_cache = time.monotonic(), values.get(pane, stale)
+                    pane._fg_cache_key = key
+                if getattr(pane, "_fg_lookup", (None, None))[1] is asyncio.current_task():
+                    del pane._fg_lookup
 
-        def _done(fut):
-            pane._fg_refreshing = False
-            try:
-                pane._fg_cache = (time.monotonic(), fut.result())
-            except Exception:
-                # 패널이 사라졌거나 ps 가 실패했다 — 다음 조회가 다시 시도한다.
-                # 타임스탬프만 밀어 실패한 패널이 매 프레임 executor 를 부르지 않게.
-                stale = getattr(pane, "_fg_cache", (0.0, None))[1]
-                pane._fg_cache = (time.monotonic(), stale)
+    async def _win_fg_names(self, pids):
+        pids = {pid for pid in pids if pid > 0}
+        if not pids:
+            return {}
+        # 겹쳐 들어온 표시 요청도 진행 중인 스냅샷을 함께 기다린다.
+        snapshot = getattr(self, "_fg_snapshot", None)
+        if snapshot is None or snapshot.done():
+            snapshot = pty_backend.run_in_daemon(proc._win_proc_table)
+            self._fg_snapshot = snapshot
+        try:
+            table = await asyncio.shield(snapshot)
+        finally:
+            if snapshot.done() and self._fg_snapshot is snapshot:
+                self._fg_snapshot = None
+        return await pty_backend.run_in_daemon(
+            lambda: {pid: proc._win_foreground_command(pid, table) for pid in pids})
 
-        loop.run_in_executor(None, self._fg_command, pane).add_done_callback(_done)
+    async def _win_autorename(self):
+        targets = [(sess, tab, pane, self._fg_key(pane))
+                   for sess in self.sessions.values()
+                   if any(c.session is sess for c in self.clients)
+                   for tab in sess.tabs if tab.window.auto_rename
+                   if (pane := tab.window.active_pane) is not None
+                   and pane.content is None]
+        names = await self._win_fg_names(key[0] for _, _, _, key in targets)
+        changed = set()
+        for sess, tab, pane, key in targets:
+            if (not self.running or self.sessions.get(sess.name) is not sess or tab not in sess.tabs
+                    or not tab.window.auto_rename or tab.window.active_pane is not pane
+                    or self._fg_key(pane) != key
+                    or not any(c.session is sess for c in self.clients)):
+                continue
+            cmd = names.get(key[0])
+            pane._fg_cache = (time.monotonic(), cmd)
+            pane._fg_cache_key = key
+            if self._autorename_apply(sess, tab, pane, cmd):
+                changed.add(sess)
+        for sess in changed:
+            self._broadcast_status(sess)
 
     async def _autorename_loop(self):
         while self.running:
@@ -921,6 +969,9 @@ class ServerTreeMixin:
             # 같은 규칙으로 죽은 앱이 남긴 kitty 키보드 플래그도(pytmux-785) — 안 걷으면 셸
             # 프롬프트에서 Ctrl+C 가 `CSI 99;5 u` 로 가 버린다. 플래그가 켜진 패널만 본다.
             self._sweep_stale_kbd()
+            if pty_backend.IS_WINDOWS:
+                await self._win_autorename()
+                continue
             for sess in list(self.sessions.values()):
                 clients = [c for c in self.clients if c.session is sess]
                 if not clients:
@@ -935,11 +986,14 @@ class ServerTreeMixin:
                     # 루프를 막는다(2초마다 auto_rename 탭마다). 읽기전용 OS 호출이라
                     # 스레드 안전 → executor 로 오프로드해 루프 응답성을 지킨다(_fg_command
                     # 자체는 동기 유지 — 다른 동기 호출부 영향 없음).
-                    cmd = await asyncio.get_event_loop().run_in_executor(
-                        None, self._fg_command, ap)
+                    key = self._fg_key(ap)
+                    cmd = await pty_backend.run_in_daemon(self._fg_command, ap)
+                    if self._fg_key(ap) != key:
+                        continue        # 기다리는 사이 셸이 다시 떴다 — 옛 셸의 이름이다
                     # 이미 executor 에서 정확한 값을 구했으니 표시용 캐시도 덥힌다 —
                     # 그만큼 _fg_command_cached 의 갱신 예약이 줄어든다(공짜).
                     ap._fg_cache = (time.monotonic(), cmd)
+                    ap._fg_cache_key = key
                     if self._autorename_apply(sess, tab, ap, cmd):
                         changed = True
                 if changed:
@@ -953,8 +1007,8 @@ class ServerTreeMixin:
         # TAB-1(재조사 2026-07-25): fg 이름은 **프로세스가 정하는 값**이라 신뢰할 수
         # 없다(argv[0] 에 ESC/CR 을 심을 수 있다) — 수동 리네임과 같은 세정을 태운다.
         cmd = self._sanitize_tab_name(cmd or "")
-        if (cmd and cmd != tab.name and tab in sess.tabs
-                and tab.window.active_pane is ap):
+        if (cmd and cmd != tab.name and tab in sess.tabs and tab.window.auto_rename
+                and tab.window.active_pane is ap):     # auto_rename: 그 사이 사람이 이름을 정했을 수 있다
             tab.name = cmd
             return True
         return False
@@ -979,6 +1033,7 @@ class ServerTreeMixin:
         win = sess.active_window
         if not win:
             return 0
+        sessionrestore.forget(self, win.panes(), tabs=(sess.active_tab.wid,))
         shell_only = 0
         for p in win.panes():
             self._stop_pane_feed(p)     # 진행 중 드레인 취소
@@ -1082,6 +1137,7 @@ class ServerTreeMixin:
         s = self.sessions.get(name)
         if not s:
             return
+        sessionrestore.forget(self, (p for tab in s.tabs for p in tab.window.panes()), session=name)
         for tab in s.tabs:
             for p in tab.window.panes():
                 self._destroy_pane_proc(p)

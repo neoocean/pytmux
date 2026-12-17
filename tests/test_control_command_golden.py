@@ -32,7 +32,7 @@ GOLDEN_CONTROL = {
 }
 GOLDEN_ONOFF = {
     "coalesce", "coalesce-repaints", "exit-bang", "exit-empty", "namesync-auto",
-    "nest-attach", "nest-auto-attach", "prompt-history-bar",
+    "claude-restore", "nest-attach", "nest-auto-attach", "prompt-history-bar",
 }
 
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+from pathlib import Path
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -136,6 +137,50 @@ def digest(data: bytes) -> str:
 def echo_prelude(cols: int = 200, rows: int = 50) -> bytes:
     return (_fp.gen_claude_busy(cols, rows, 1) + b"\x1b[?1049l"
             + gen_color(20000, "256") + b"\x1b[32muser@box\x1b[0m:~$ ")
+
+
+CLAUDE_FIXTURES = Path(_HERE).parents[1] / "tests" / "fixtures" / "claude"
+SEARCH_NEEDLE = "pytmux-perf-needle"
+
+
+def claude_update_frames(cols: int, rows: int) -> tuple[bytes, bytes]:
+    """실제 busy 화면과 같은 화면에서 스피너 한 줄이 바뀐 프레임."""
+    fixture = CLAUDE_FIXTURES / "busy.txt"
+    if not fixture.is_file():
+        both = _fp.gen_claude_busy(cols, rows, 2)
+        first, second = both.removesuffix(b"\x1b[?1049l").rsplit(b"\x1b[H\x1b[2J", 1)
+        return first, b"\x1b[H\x1b[2J" + second
+
+    lines = fixture.read_text(encoding="utf-8").splitlines()[:rows]
+
+    def repaint(lines):
+        return b"\x1b[H\x1b[2J" + "\r\n".join(line[:cols - 2] for line in lines).encode()
+
+    changed = [line.replace("✻", "✽").replace("15s", "16s") for line in lines]
+    return b"\x1b[?1049h" + repaint(lines), repaint(changed)
+
+
+def parser_stream(name: str, nbytes: int) -> bytes:
+    """파서 비교는 같은 줄/화면을 목표 크기까지 완전한 단위로 반복한다."""
+    units = {
+        "parser-box": ("╔═╦═╗│╠═╬═╣│╚═╩═╝─┌┬┐└┴┘" * 4 + "\r\n").encode(),
+        "parser-korean": (" ".join(_KO_WORDS) + "\r\n").encode(),
+        "parser-mixed": ("INFO build 결과를 확인했습니다 · test 통과 · module 파일 설정 " * 2
+                         + "\r\n").encode(),
+    }
+    if name == "parser-claude":
+        first, second = claude_update_frames(200, 50)
+        unit = first + second + b"\x1b[?1049l"
+    else:
+        unit = units[name]
+    return unit * (-(-nbytes // len(unit)))
+
+
+def history_stream(lines: int, rows: int) -> bytes:
+    """번호가 다른 짧은 로그를 채우고 마지막 이력 행에만 검색어를 넣는다."""
+    history = [f"{i:06d}  build complete" for i in range(lines - 1)]
+    history.append(SEARCH_NEEDLE)
+    return "\r\n".join(history + ["prompt"] * rows).encode()
 
 
 if __name__ == "__main__":

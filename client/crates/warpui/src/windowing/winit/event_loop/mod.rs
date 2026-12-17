@@ -1022,6 +1022,7 @@ impl EventLoop {
         };
 
         let window = downcast_window(window.as_ref());
+        window.check_minimized(true);
         let Some(surface_size) = window.drawable_size() else {
             return;
         };
@@ -1119,9 +1120,14 @@ impl EventLoop {
 
     /// Handles a [`winit::event::WindowEvent`].
     fn handle_window_event(&mut self, window_id: winit::window::WindowId, evt: WindowEvent) {
-        let Some(event) = self.convert_window_event(window_id, evt) else {
+        let check_minimized = matches!(
+            evt,
+            WindowEvent::Focused(_) | WindowEvent::Occluded(_)
+        ) || (cfg!(target_os = "windows") && matches!(evt, WindowEvent::Resized(_)));
+        let event = self.convert_window_event(window_id, evt);
+        if event.is_none() && !check_minimized {
             return;
-        };
+        }
         let Some(window_state) = self.state.windows.get_mut(&window_id) else {
             return;
         };
@@ -1132,6 +1138,10 @@ impl EventLoop {
             return;
         };
 
+        if check_minimized {
+            downcast_window(window.as_ref()).check_minimized(false);
+        }
+        let Some(event) = event else { return };
         match event {
             ConvertedEvent::Event(event) => {
                 self.handle_converted_warpui_event(window_id, event);
@@ -1226,11 +1236,22 @@ impl EventLoop {
         evt: winit::event::WindowEvent,
     ) -> Option<ConvertedEvent> {
         let window_state = self.state.windows.get_mut(&window_id)?;
+        let key_at = match &evt {
+            WindowEvent::KeyboardInput { event, is_synthetic: false, .. }
+                if event.state == ElementState::Pressed
+                    && !matches!(&event.physical_key, keyboard::PhysicalKey::Code(code)
+                        if try_from_winit_keycode(code).is_ok()) =>
+            {
+                Some(warpui_core::frame_timing::Instant::now())
+            }
+            _ => None,
+        };
         let scale_factor = self.ui_app.update(|ctx| {
-            ctx.windows()
-                .platform_window(window_state.window_id)
-                .expect("window should exist")
-                .backing_scale_factor()
+            let window = ctx.windows().platform_window(window_state.window_id).expect("window should exist");
+            if let Some(at) = key_at && let Some(timings) = window.as_ctx().frame_timings() {
+                timings.key_received(at);
+            }
+            window.backing_scale_factor()
         });
         match evt {
             WindowEvent::ModifiersChanged(modifiers) => {

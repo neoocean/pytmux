@@ -1,4 +1,5 @@
 """질문 화면이 떠 있는 동안에도 Claude 의 턴은 열려 있다(pytmux-724)."""
+from test_claude_scan_cost import scan_tick
 import importlib
 
 from harness import running_server
@@ -21,7 +22,7 @@ def _scan(srv, sess, text):
     win = sess.active_window
     pane = win.active_pane
     pane.feed(b"\x1b[2J\x1b[H" + text.replace("\n", "\r\n").encode("utf-8"))
-    srv._scan_claude(sess, win)
+    scan_tick(srv, sess, win)
     return pane
 
 

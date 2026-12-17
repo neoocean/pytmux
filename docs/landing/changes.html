@@ -78,6 +78,16 @@
       </div>
     </header>
 
+    <section class="cl-day" id="d-2026-12-17">
+      <h2>2026-12-17 <span class="pill">목요일</span></h2>
+      <ul>
+        <li><span class="pill stable">Claude</span> <strong>컴퓨터를 다시 시작한 뒤 pytmux를 열면 실행 중이던 Claude Code 세션을 자동으로 이어서 쓸 수 있습니다.</strong> 기본으로 켜져 있으며, <code>:claude-restore off</code>로 끌 수 있습니다. 대화는 그대로 돌아오지만, 재시작 때 중단된 답변은 자동으로 다시 시작하지 않으니 이어서 지시해 주세요. 직접 끝낸 Claude 세션, 닫은 탭의 세션, <code>kill-server</code>로 pytmux를 종료할 때의 세션은 되살리지 않습니다.</li>
+        <li><span class="pill stable">성능</span> <strong>출력이 쏟아질 때와 패널이 많을 때 서버가 덜 바쁩니다.</strong> Claude 화면과 한글 출력은 같은 시간에 두세 배 많이 처리합니다. 전체 패널 검색, 긴 Claude 대화의 턴 목록, <code>pipe-pane</code> 시작처럼 오래 걸리던 일을 하는 동안에도 입력과 다른 패널이 멈추지 않습니다.</li>
+        <li><span class="pill stable">성능</span> <strong>이력이 많은 세션을 재시작하면 첫 화면이 더 빨리 뜹니다.</strong> 패널 10개에 이력 10만 줄씩인 경우 약 15초에서 6초 남짓으로 줄었습니다. 처음 설치한 뒤의 첫 실행과 <code>pytmux ls</code> 같은 명령도 빨라졌습니다.</li>
+        <li><span class="pill stable">GUI</span> <strong>GUI가 화면을 그리는 일이 줄었습니다.</strong> 바뀌지 않은 줄은 다시 배치하지 않아 Claude 화면과 한글이 많은 화면이 가벼워졌고, 창이 뜨기까지의 그래픽 준비 시간도 절반 아래로 줄었습니다. 창을 최소화해 두면 깨어나는 횟수도 줄어듭니다.</li>
+      </ul>
+    </section>
+
     <section class="cl-day" id="d-2026-12-16">
       <h2>2026-12-16 <span class="pill">수요일</span></h2>
       <ul>

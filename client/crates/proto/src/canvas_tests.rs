@@ -406,3 +406,17 @@ fn writing_a_new_letter_into_a_cell_drops_the_marks_that_rode_the_old_one() {
     c.put_cell(0, 0, 'Q', CellStyle::default());
     assert_eq!(c.cell(0, 0).unwrap().text(), "Q");
 }
+
+#[test]
+fn attachment_uses_the_whole_previous_cluster() {
+    for (prev, ch) in [('a', 'b'), ('한', '\u{301}'), ('❤', '\u{fe0f}'), ('👩', '💻')] {
+        let mut cell = Cell { ch: prev, ..Default::default() };
+        for marks in ["", "\u{fe0f}", "\u{200d}"] {
+            cell.marks = marks.into();
+            let text = cell.text();
+            let expected = crate::compose::attaches(&text, ch)
+                .then(|| crate::compose::widens(&text, ch));
+            assert_eq!(cell.attachment_widens(ch), expected, "{text:?} + {ch}");
+        }
+    }
+}

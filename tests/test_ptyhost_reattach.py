@@ -395,3 +395,35 @@ async def test_host_resume_skips_dead_pane():
         await teardown(srvA, taskA, sockA)
         await teardown(srvB, taskB, sockB)
         await _stop_host(host, htask, d, clientA, clientB)
+
+
+async def test_server_conpty_pool_follows_local_spawn():
+    from unittest.mock import patch
+    from pytmuxlib import conpty, ptyhostmgr
+    from pytmuxlib.server import Server
+
+    for mode in ("host", "disabled", "failed"):
+        async def connect(loop, sock):
+            return _UnwiredHost(loop) if mode == "host" else None
+
+        with patch.object(pty_backend, "IS_WINDOWS", True), \
+                patch.object(Server, "_prewarm_session", True, create=True), \
+                patch.object(Server, "ensure_default_session") as ready, \
+                patch.object(Server, "_start_local_spawn") as local, \
+                patch.object(ptyhostmgr, "host_enabled", return_value=mode != "disabled"), \
+                patch.object(ptyhostmgr, "ensure_connected", connect), \
+                patch.object(conpty, "enable_pool") as enable:
+            srv, task, sock = await server_only(tcp=True)
+            try:
+                assert await wait_for(lambda: ready.called, timeout=8)
+                assert enable.call_count == (0 if mode == "host" else 1), mode
+                if mode == "host":
+                    assert srv._pty_host is not None
+                    srv._on_host_lost()
+                    assert srv._pty_host is None
+                srv._start_local_spawn(None, "first", None)
+                srv._start_local_spawn(None, "next", None)
+                assert local.call_count == 2
+                enable.assert_called_once()
+            finally:
+                await teardown(srv, task, sock, allow_errors=mode == "failed")

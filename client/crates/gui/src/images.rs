@@ -74,8 +74,12 @@ pub fn crop(img: &image::RgbaImage, src: [u32; 4]) -> Option<image::RgbaImage> {
 /// 둔 까닭: 자동 재생 프레임은 RGBA(fmt 32) 완성본이라 푼 크기 = 바이트 크기이고, 이 캐시는
 /// 바이트가 남은 해시만 쥔다(아래 «바이트보다 오래 살지 않는다») — 더 크면 바이트가 이미 떠난
 /// 프레임 몫이라 쓸모가 없고, 더 작으면 바이트는 쥐었는데 다시 푸는 프레임이 생긴다.
-/// 300×300 프레임 ≈ 0.35MiB → 아흔 장쯤. 이보다 큰 한 장은 쥐지 않는다(종전처럼 다시 푼다).
+/// 300×300 프레임 ≈ 0.35MiB → 아흔 장쯤. 이보다 큰 한 장은 **가장 최근 것 하나만** 몫과 따로 쥔다 —
+/// 안 쥐면 큰 그림을 스크롤로 가렸다 보일 때마다 수십 ms 씩 다시 푼다(pytmux-990).
 pub const KEEP_UNPLACED_DECODED: usize = proto::images::KEEP_UNPLACED_BYTES;
+
+/// 실패 표식은 0바이트로 세므로 안 보이는 항목 수에도 상한을 둔다.
+const MAX_UNPLACED_DECODED_ENTRIES: usize = 4096;
 
 type DecodedKey = (String, [u32; 4]);
 
@@ -141,28 +145,44 @@ impl DecodedCache {
         asset
     }
 
-    /// 화면이 지금 쓰는 해시(`live`)는 쥐고, 배치를 잃은 것은 [`budget`](Self::with_budget) 안에서만
-    /// LRU 로 쥔다 — 다시 가리키면(애니메이션 반복) 다시 풀지 않고 같은 `Arc` 를 내준다. 저장소가
+    /// 화면이 지금 쓰는 (해시, 자르기)는 쥐고, 안 보이는 것은 바이트·항목 상한 안에서만
+    /// LRU 로 쥔다(몫보다 큰 가장 최근 한 장은 따로) — 다시 가리키면(애니메이션 반복) 다시 풀지
+    /// 않고 같은 `Arc` 를 내준다. 저장소가
     /// 바이트를 놓은 해시는 곧바로 버린다(사라진 패널의 그림은 그렇게 바로 놓인다).
-    pub fn retain(&self, store: &proto::images::ImageStore, live: &HashSet<String>) {
+    pub fn retain(&self, store: &proto::images::ImageStore, live: &HashSet<(&str, [u32; 4])>) {
+        let is_live = |k: &DecodedKey| live.contains(&(k.0.as_str(), k.1));
         let mut guard = self.inner.borrow_mut();
         let inner = &mut *guard;
         inner.map.retain(|(h, _), _| store.image(h).is_some());
         // 다시 가리키게 된 것은 LRU 에서 빼고, 새로 배치를 잃은 것은 끝(가장 최근)에 붙인다.
         let map = &inner.map;
-        inner.unplaced.retain(|k| !live.contains(&k.0) && map.contains_key(k));
+        inner.unplaced.retain(|k| !is_live(k) && map.contains_key(k));
         let queued: HashSet<&DecodedKey> = inner.unplaced.iter().collect();
         let mut fresh: Vec<DecodedKey> = map
             .keys()
-            .filter(|k| !live.contains(&k.0) && !queued.contains(k))
+            .filter(|k| !is_live(k) && !queued.contains(k))
             .cloned()
             .collect();
         fresh.sort(); // 한 번에 놓인 것끼리의 차례는 정해 둔다(HashMap 차례는 매번 다르다)
         inner.unplaced.extend(fresh);
-        let mut kept: usize = inner.unplaced.iter().map(|k| asset_bytes(&inner.map[k])).sum();
-        while kept > self.budget {
-            let Some(k) = inner.unplaced.pop_front() else { break };
-            kept -= inner.map.remove(&k).as_ref().map_or(0, asset_bytes);
+        // 최근 것부터 센다. 혼자 몫을 넘는 그림은 가장 최근 한 장만 몫과 따로 쥔다 — 몫에 넣어 세면
+        // 큰 그림 둘이 번갈아 가려질 때 작은 것들이 다 밀려난다.
+        let (mut kept, mut entries, mut oversized) = (0, 0, false);
+        for _ in 0..inner.unplaced.len() {
+            let Some(k) = inner.unplaced.pop_back() else { break };
+            let bytes = asset_bytes(&inner.map[&k]);
+            let fits = if bytes > self.budget {
+                !std::mem::replace(&mut oversized, true)
+            } else {
+                kept += bytes;
+                kept <= self.budget
+            };
+            if fits && entries < MAX_UNPLACED_DECODED_ENTRIES {
+                entries += 1;
+                inner.unplaced.push_front(k);
+            } else {
+                inner.map.remove(&k);
+            }
         }
     }
 

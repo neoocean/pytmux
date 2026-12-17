@@ -276,6 +276,26 @@ impl RuntimeStats {
     }
 }
 
+/// 서버 진단의 마지막 줄 뒤에 붙이는 GUI 전용 표다.
+pub fn append_gui_frame_timings(lines: &mut Vec<String>, samples: [Option<[f64; 3]>; 6]) {
+    let t = crate::i18n::t;
+    lines.push(String::new());
+    lines.push(format!("― {} (ms) ―", t("GUI 프레임 단계")));
+    let labels = [
+        t("뷰 생성"), t("배치·페인트"), t("표면 획득"), t("GPU 명령·제출"), t("present 호출"), t("키→present"),
+    ];
+    for (label, sample) in labels.into_iter().zip(samples) {
+        let values = match sample {
+            Some([median, p95, max]) => format!(
+                "{} {median:.3} · p95 {p95:.3} · {} {max:.3}",
+                t("중앙값"), t("최댓값")
+            ),
+            None => t("아직 표본이 없습니다").to_owned(),
+        };
+        lines.push(format!("  {label}  {values}"));
+    }
+}
+
 #[cfg(test)]
 #[path = "diag_tests.rs"]
 mod tests;

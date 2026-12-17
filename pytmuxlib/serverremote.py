@@ -163,7 +163,7 @@ _LOCAL_AUTHORITY_STATUS_KEYS = {
     # 빠져 있던 동안 상류의 기본값 `ime_autoswitch: off` 가 로컬의 `on` 을 덮어, ssh 원격 탭에서는
     # 한/영 교정이 한 번도 일어나지 않았다(pytmux-961 실기 2026-12-17).
     "ime_show", "ime_autoswitch", "ime_autoswitch_mode",
-    "exit_empty", "exit_bang", "history_limit", "namesync_auto",
+    "exit_empty", "exit_bang", "history_limit", "namesync_auto", "claude_restore",
     "shell_integration", "prompt_history_bar", "ph_max_lines",
 }
 
@@ -1555,7 +1555,7 @@ class ServerRemoteMixin:
                     cwd = msg.get("cwd")
                     msg = dict(msg, cwd=(_strip_ctrl(cwd[:_REMOTE_BLOCK_TEXT_MAX])
                                          if cwd else None))
-                frame = frame_msg(msg)
+                frame = None
                 for c in list(self.clients):
                     if c.remote_view != link.host:
                         continue
@@ -1571,8 +1571,14 @@ class ServerRemoteMixin:
                         # `claude` 는 특히 크다(대화 원문 꼬리). 안 쓰는 클라에게
                         # 흘리면 ssh 링크 대역을 그만큼 헛되이 쓴다.
                         continue
+                    if frame is None:
+                        frame = frame_msg(msg)
+                    out = frame
+                    if (t == "selection" and msg.get("text") and req_token is not None
+                            and not self._accept_copy(c, getattr(c, "_remote_copy_order", 0))):
+                        out = frame_msg(dict(msg, text=""))     # 더 나중에 한 복사가 이미 나갔다
                     try:
-                        await self._send_frames_to(c, [frame])
+                        await self._send_frames_to(c, [out])
                     except (OSError, ConnectionError):
                         pass
         except asyncio.CancelledError:
@@ -2062,6 +2068,9 @@ class ServerRemoteMixin:
         # 미태깅 메시지(입력/리사이즈/nc_list 등)는 종전대로 뷰어 전체 브로드캐스트.
         if msg.get("action") in _REMOTE_REQ_TOKEN_ACTIONS:
             msg = dict(msg, _req_token=id(client))
+        if msg.get("action") == "copy_range":
+            # 상류는 자기 연결에만 순번을 남긴다 — 이 사용자의 순번은 여기서 매긴다.
+            client._remote_copy_order = self._copy_order(client)
         try:
             self._spawn(self._link_write(link, msg), "link_write")
         except (OSError, ConnectionError):

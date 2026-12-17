@@ -36,7 +36,7 @@ use crate::r#async::{FutureId, SpawnableOutput, Timer, block_on};
 use crate::core::{ActionType, StoredView, Window};
 use crate::event::KeyState;
 use crate::fonts::{self, ExternalFontFamily, FallbackFontModel, RequestedFallbackFontSource};
-use crate::image_cache::{self, ImageCache};
+use crate::image_cache::ImageCache;
 use crate::keymap::{
     BindingLens, Context, CustomTag, DescriptionContext, EditableBinding, EditableBindingLens,
     FixedBinding, IsBindingValid, Keystroke, MatchResult, Matcher, Trigger,
@@ -854,14 +854,6 @@ impl AppContext {
         });
         ctx.add_singleton_model(|_| image_cache);
         ctx.add_singleton_model(|_| FallbackFontModel::new());
-
-        if !is_unit_test {
-            ctx.background_executor()
-                .spawn(async {
-                    image_cache::prewarm_svg_font_db();
-                })
-                .detach();
-        }
 
         ctx
     }
@@ -2938,7 +2930,10 @@ impl AppContext {
 
             {
                 let mut presenter = presenter.borrow_mut();
+                let timings = window.frame_timings();
+                let build_start = timings.map(|_| Instant::now());
                 presenter.invalidate(invalidation, self);
+                let build = build_start.map(|start| start.elapsed());
 
                 // Skip rendering if a dimension is 0. This must happen after
                 // invalidation to ensure the proper views are still invalidated.
@@ -2956,12 +2951,17 @@ impl AppContext {
                 // In the future, we should separate out position computation from
                 // scene building, as we don't need to do the latter on each
                 // iteration of this loop.
+                let layout_start = timings.map(|_| Instant::now());
                 scene = presenter.build_scene(
                     size,
                     window.backing_scale_factor(),
                     window.max_texture_dimension_2d(),
                     self,
                 );
+
+                if let (Some(timings), Some(build), Some(start)) = (timings, build, layout_start) {
+                    timings.built_scene(build, start.elapsed());
+                }
 
                 // Cache the last position cache after rendering.
                 self.last_frame_position_cache

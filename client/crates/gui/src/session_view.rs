@@ -57,6 +57,9 @@ use warpui_core::event::DispatchedEvent;
 
 use crate::{mono_font, theme, titlebar};
 
+#[path = "row_cache.rs"]
+mod row_cache;
+
 /// 서버 팔레트의 구체 값. 이름은 `NamedColor` 와 1:1 이다.
 ///
 /// # 어느 표인가 — **xterm 표준 16색** (pytmux-187 · 사람의 결정 2026-08-24)
@@ -792,6 +795,7 @@ pub struct SessionView {
     last_render: std::cell::Cell<Option<Instant>>,
     /// 최근 프레임 간격(ms · 최대 [`base::diag::FRAME_WINDOW`] 개).
     frame_ms: std::cell::RefCell<std::collections::VecDeque<f64>>,
+    frame_timings: Option<std::rc::Rc<warpui::frame_timing::FrameTimings>>,
     /// 키→화면 지연(E2 · pytmux-782) — `render(&self)` 가 표본을 닫으므로 `RefCell`.
     key_echo: std::cell::RefCell<base::diag::KeyEcho>,
     /// 마지막으로 그린 캔버스의 칸 수 — 한 프레임에 실제로 한 그리기 일의 크기다.
@@ -1061,6 +1065,7 @@ pub struct SessionView {
     /// 창 배율이 바뀔 때뿐이고, 그때는 다음 프레임에 곧 따라온다(첫 프레임에는 아직
     /// 없어 종전 배치로 그린다).
     cell_px: std::cell::Cell<Option<(f32, f32)>>,
+    row_cache: std::cell::RefCell<row_cache::RowCache>,
     /// 칸 하나의 **장치 픽셀** 크기(`cell_px` × 창 배율 · pytmux-793 S2) — 서버에 hello/resize 의
     /// `cw`·`ch` 로 알린다. 서버는 그 값으로 kitty 그림 배치를 셈하고 패널 앱에 `TIOCSWINSZ`
     /// 픽셀·`CSI 14t/16t` 로 알린다(그림 앱이 그 크기에 맞춰 그림을 만든다). 장치 픽셀인 이유:
@@ -1077,6 +1082,8 @@ pub struct SessionView {
     /// 콘텐츠 패널을 마지막으로 그린 **초**(pytmux-748) — 업타임 줄이 늘도록 초가 바뀔 때 다시 그린다.
     content_secs: i64,
     font: FamilyId,
+    /// 공백까지 같은 폭으로 확인한 기본 얼굴에서만 조판을 나눈다.
+    monospace_padding: bool,
     /// 지금 **깔려 있는** 글꼴 이름(설정 `font-family` 의 값 그대로 · 빈 값 = 자동).
     ///
     /// 설정이 이것과 갈리면 [`pump`](Self::pump) 가 다시 깐다(pytmux-408 ④) — 설정을
@@ -1375,8 +1382,14 @@ impl SessionView {
         // 키를 받으려면 포커스가 있어야 한다. 없으면 이벤트가 이 뷰까지 오지 않고,
         // 증상은 "창은 떴는데 아무 키도 안 먹는다"다(데모 뷰가 이미 같은 줄을 갖는다).
         ctx.focus_self();
+        if let Some(wake) = crate::first_frame_wake(&link) {
+            ctx.on_next_frame_drawn(wake);
+        }
         let mut view = Self::with_fonts(link, font, ui_font);
+        view.frame_timings = ctx.windows().platform_window(ctx.window_id())
+            .and_then(|window| window.as_ctx().frame_timings().cloned());
         view.restart_cold_window = Some(ctx.window_id());
+        view.monospace_padding = Self::can_split_padding(ctx.font_cache(), font);
         view.font_want = want;
         view.cjk_font = cjk_font;
         view.cjk_font_want = want_cjk;
@@ -1518,6 +1531,7 @@ impl SessionView {
             frames: std::cell::Cell::new(0),
             last_render: std::cell::Cell::new(None),
             frame_ms: std::cell::RefCell::new(std::collections::VecDeque::new()),
+            frame_timings: None,
             key_echo: std::cell::RefCell::new(base::diag::KeyEcho::default()),
             painted_cells: std::cell::Cell::new(0),
             ime_badge: None,
@@ -1612,11 +1626,13 @@ impl SessionView {
             // 아직 안 쟀다 — 첫 프레임은 종전 배치로 그리고, 자리표가 남는 즉시 격자를
             // 잡는다(§10-21ⓙ).
             cell_px: std::cell::Cell::new(None),
+            row_cache: Default::default(),
             device_cell: std::cell::Cell::new(None),
             canvas_px: std::cell::Cell::new(None),
             prompt_bar_drawn: Default::default(),
             content_secs: -1,
             font,
+            monospace_padding: false,
             font_want: String::new(),
             cjk_font: None,
             cjk_font_want: String::new(),
@@ -4577,6 +4593,12 @@ impl SessionView {
         Some((label, what, to_mode))
     }
 
+    /// 합성기는 레이아웃과 같은 크기로 캔버스를 만든다. 판의 폭과 높이만 잴 때는
+    /// 셀을 그릴 필요가 없다.
+    fn canvas_size(&self) -> Option<(usize, usize)> {
+        self.state.layout().map(|l| (usize::from(l.cols), usize::from(l.rows)))
+    }
+
     /// **화면에 실제로 그려질** 캔버스 — 서버 합성 위에 클라가 얹는 것까지 포함한다.
     ///
     /// `render` 가 캔버스를 얻는 **유일한 길**이다. 갈라 둔 이유는 창 없이 잴 수 있는
@@ -4587,6 +4609,8 @@ impl SessionView {
     ///
     /// 클라만 아는 것을 여기 더 얹게 되면(예: 조합 중인 글자) 그 배선도 함께 잡힌다.
     pub(crate) fn composite_for_paint(&self) -> Option<proto::canvas::Canvas> {
+        #[cfg(test)]
+        tests::PAINT_COMPOSITES.with(|n| n.set(n.get() + 1));
         let mut canvas = self.state.composite()?;
         // 콘텐츠 패널(pytmux-748): 서버가 부은 **폴백 셀은 이 클라에서 안 보인다** — 칸을 비우고
         // 문서는 위 오버레이(`content_overlays`)가 GUI 의 것으로 그린다.
@@ -5420,7 +5444,7 @@ impl SessionView {
     /// 키로 하는 스크롤. **대상은 비운다** — 키에는 커서가 없으므로 "지금 보고 있는 것"이
     /// 활성 패널뿐이고, 그 판단은 서버가 한다(휠은 다르다 — [`wheel_scroll`](Self::wheel_scroll)).
     fn scroll(&mut self, amount: ScrollAmount) {
-        let half = (self.state.composite().map_or(12, |c| c.size().1).max(2) as i32) / 2;
+        let half = (self.canvas_size().map_or(12, |(_, h)| h).max(2) as i32) / 2;
         let frame = match amount {
             ScrollAmount::Lines(n) => Scroll::by(n),
             ScrollAmount::HalfPageUp => Scroll::by(half),
@@ -7142,7 +7166,12 @@ impl SessionView {
         // 칸 픽셀 크기도 함께 싣는다(pytmux-793 S2) — 격자가 그대로여도 칸만 바뀌면 보낸다.
         if let Some(frame) = self.size.update_with_cell(cols, rows, self.device_cell.get()) {
             log::info!("창에 맞춘 격자: {}x{} (칸 {:?})", frame.cols, frame.rows, frame.cell());
-            self.pending.push(Outgoing::Resize(frame));
+            // 이미 넘긴 항목과 다른 명령 앞의 크기는 그대로 둔다. 칸 픽셀도 마지막 값이 이긴다.
+            if let Some(Outgoing::Resize(last)) = self.pending.last_mut() {
+                *last = frame;
+            } else {
+                self.pending.push(Outgoing::Resize(frame));
+            }
         }
     }
 
@@ -7399,6 +7428,7 @@ impl SessionView {
                 (font, missed, proportional)
             });
         self.font = font;
+        self.monospace_padding = Self::can_split_padding(ctx.font_cache(), font);
         self.font_want = want;
         // 셀 크기가 글꼴을 타므로 자리표를 버린다 — 다음 프레임이 다시 잰다.
         self.cell_px.set(None);
@@ -7592,8 +7622,12 @@ impl SessionView {
     }
 
     pub fn pump(&mut self, ctx: &mut ViewContext<Self>) -> bool {
+        self.pump_with_focus(ctx).0
+    }
+
+    pub(crate) fn pump_with_focus(&mut self, ctx: &mut ViewContext<Self>) -> (bool, bool) {
         let font_changed = self.reconcile_font(ctx);
-        let (dirty, clip) = self.pump_messages();
+        let (dirty, clip, issue_focus) = self.pump_messages();
         let pending = (self.restart_cold_pending)();
         let changed = pending != self.restart_cold_showing;
         if changed && pending {
@@ -7603,7 +7637,9 @@ impl SessionView {
         self.announce_changes(ctx);
         self.read_pane_text(ctx);
         // 맥 호스트 뷰의 텍스트 영역(pytmux-795 S3·S4) — 창마다 제 모형 · 바뀌면 낭독기에 알림.
-        self.publish_text_area(ctx);
+        if cfg!(target_os = "macos") {
+            self.publish_text_area(ctx);
+        }
         // 클립보드 쓰기는 창 계층의 일이라 여기 남는다(아래 절반이 창을 모르는 이유).
         if let Some(text) = clip {
             let mut content = warpui::clipboard::ClipboardContent::default();
@@ -7634,7 +7670,29 @@ impl SessionView {
                 focus.tick(&self.state, ctx.windows(), ctx.window_id(), &mut self.pending);
             }
         }
-        self.pump_tail(dirty)
+        (self.pump_tail(dirty), issue_focus)
+    }
+
+    pub(crate) fn pump_needs_fast_tick(&self) -> bool {
+        !self.pending.is_empty()
+            || self.link.hello_pending()
+            || self.supervisor.attempting()
+            || self.gone_start.is_some()
+            || self.restart_cold_showing
+            || self.quit_requested
+            || self.pasting
+            || self.autoscroll.is_some()
+            || self.preview_hover.is_some()
+            || self.ime_mode_change.is_some()
+            || self.state.held_count().is_some()
+            || self.prompt_verify.is_some()
+            || self.exact_wait.is_some()
+            || self.a11y_text.next_deadline().is_some()
+            // 작업 스레드가 결과 슬롯을 쥔 동안에도 33ms를 유지한다.
+            || std::sync::Arc::strong_count(&self.shell_result) > 1
+            || self.shell_result.try_lock().is_ok_and(|slot| slot.is_some())
+            || std::sync::Arc::strong_count(&self.os_copy_done) > 1
+            || self.os_copy_done.try_lock().is_ok_and(|slot| !slot.is_empty())
     }
 
     /// `pump` 에서 **창이 필요한 둘**(클립보드 쓰기·크기 보고)만 뺀 판.
@@ -7644,7 +7702,7 @@ impl SessionView {
     /// `flush_outgoing` 이 한다. 둘의 앞뒤가 바뀌면 창 크기 알림이 한 프레임 늦는다.
     #[cfg(test)]
     pub(crate) fn pump_headless(&mut self) -> bool {
-        let (dirty, clip) = self.pump_messages();
+        let (dirty, clip, _) = self.pump_messages();
         // 창 계층에 쓸 것을 시험이 볼 수 있게 남긴다(검수 pytmux-34 #2 · OSC 52 오라클).
         if clip.is_some() {
             self.window_clip_for_test = clip;
@@ -7682,11 +7740,9 @@ impl SessionView {
         // 첫 캔버스가 생긴 순간을 한 번만 남긴다. **창을 볼 수 없는 자리에서 유일한
         // 관측점**이다 — "붙었다"(소켓)와 "그릴 것이 왔다"(프레임)는 다른 사건이고,
         // 이 줄이 없으면 둘을 가를 방법이 없다.
-        if !self.drew && self.state.composite().is_some() {
+        if !self.drew && let Some((w, h)) = self.canvas_size() {
             self.drew = true;
-            if let Some((w, h)) = self.state.composite().map(|c| c.size()) {
-                log::info!("첫 캔버스 {w}x{h}");
-            }
+            log::info!("첫 캔버스 {w}x{h}");
         }
         dirty
     }
@@ -7696,7 +7752,7 @@ impl SessionView {
     /// 돌려주는 `Option<String>` 은 **OS 클립보드에 쓸 것**이다. 여기서 직접 쓰지 않는
     /// 이유는 그것만이 창 계층을 요구하기 때문이다 — 그 한 줄 때문에 나머지 전부가
     /// 테스트 밖에 있었다.
-    fn pump_messages(&mut self) -> (bool, Option<String>) {
+    fn pump_messages(&mut self) -> (bool, Option<String>, bool) {
         // 서버 메시지·셸 결과가 모드를 풀어도(블록 선택 접힘 · 명령 줄 실행) 배지를 남기지 않는다(pytmux-940).
         let face = self.mode_face();
         let mut clip = None;
@@ -7723,6 +7779,7 @@ impl SessionView {
         // 한/영 자동 전환 피드백(pytmux-869)이 시간이 다 되면 걷는다.
         dirty |= self.tick_autoswitch_feedback();
         let mut arrived = 0usize;
+        let mut issue_focus = false;
         // 링크는 감독자를 지나 읽는다(pytmux-585) — 끊김·`restarting`·`bye`·핸드셰이크 거절은
         // 정본 상태기계(`base::lifecycle`)가 받아 스스로 다시 붙거나 끝낸다.
         let size = self.size.reported();
@@ -7741,7 +7798,9 @@ impl SessionView {
                     ServerMessage::Status(ref status)
                         if self.issue_focus.as_mut().is_some_and(|focus| {
                             focus.observe(status, &mut self.pending)
-                        }) => {}
+                        }) => {
+                            issue_focus = true;
+                        }
                     ServerMessage::TabPreview(preview) => {
                         if self.preview_subscribed == Some(preview.wid) {
                             dirty |= self.state.apply(ServerMessage::TabPreview(preview));
@@ -8050,7 +8109,7 @@ impl SessionView {
         if arrived > 0 {
             log::debug!("펌프: 메시지 {arrived}개 · 다시 그림={dirty}");
         }
-        (dirty, clip)
+        (dirty, clip, issue_focus)
     }
 
     /// 탭 전환 붙잡기를 놓을 때인가 → 놓아서 화면이 바뀌었나.
@@ -8617,7 +8676,7 @@ impl SessionView {
     }
 
     fn panel_rows(&self, screen: Screen) -> usize {
-        let rows = self.state.composite().map_or(12, |c| c.size().1) as usize;
+        let rows = self.canvas_size().map_or(12, |(_, h)| h);
         let (num, den) = screen.height_ratio();
         (rows * num / den).saturating_sub(2).max(5)
     }
@@ -10873,10 +10932,7 @@ impl SessionView {
         }
         // 폭 예산은 **캔버스와 같다** — 요약이 그림보다 넓으면 창이 그만큼 늘어나거나
         // 글자가 창 밖으로 나간다. 캔버스가 아직 없으면 서버에 알린 값(80)을 쓴다.
-        let cols = self
-            .state
-            .composite()
-            .map_or(80, |canvas| canvas.size().0) as usize;
+        let cols = self.canvas_size().map_or(80, |(w, _)| w);
 
         // 개수 한 줄은 그대로 둔다 — 판을 열자마자 "몇 개인가"가 보여야 한다.
         // (종전 머리줄이 하던 말이고, 이제 판 안의 첫 줄이다.)
@@ -12948,6 +13004,10 @@ impl SessionView {
             }
             None => lines.push(proto::diag::ServerStats::waiting_line()),
         }
+        let samples = self.frame_timings.as_ref().map(|t| t.snapshot()).unwrap_or_default();
+        base::diag::append_gui_frame_timings(&mut lines, samples.map(|s| {
+            (s.count > 0).then_some([s.median_ms, s.p95_ms, s.max_ms])
+        }));
         lines
     }
 
@@ -13186,6 +13246,7 @@ impl SessionView {
             shell_integration: flags.shell_integration,
             prompt_history_bar: flags.prompt_history_bar,
             namesync_auto: flags.namesync_auto,
+            claude_restore: flags.claude_restore,
             mouse: self.config.mouse,
             mouse_drag_copy: self.config.mouse_drag_copy,
             tab_bar_always: self.config.tab_bar_always,
@@ -15118,7 +15179,7 @@ impl SessionView {
             return column.with_child(self.text(t("개요를 기다리는 중…"), 13., palette::DIM));
         }
         let selected = self.screens.selected().min(rows.len() - 1);
-        let cols = self.state.composite().map_or(80, |c| c.size().0) as usize;
+        let cols = self.canvas_size().map_or(80, |(w, _)| w);
         let mut column = column;
         let (top, budget) = self.list_window(rows.len());
         for (i, row) in rows.iter().enumerate().skip(top).take(budget) {
@@ -15148,7 +15209,7 @@ impl SessionView {
             return column.with_child(self.text(t("(버퍼 없음)"), 13., palette::DIM));
         }
         let selected = self.screens.selected().min(items.len() - 1);
-        let cols = self.state.composite().map_or(80, |c| c.size().0) as usize;
+        let cols = self.canvas_size().map_or(80, |(w, _)| w);
         let mut column = column;
         let (top, budget) = self.list_window(items.len());
         for (i, item) in items.iter().enumerate().skip(top).take(budget) {
@@ -15253,7 +15314,7 @@ impl SessionView {
 
     /// 키 도움말 한 줄 — `Screen::Keys` 판과 설정 판 «키» 탭(pytmux-592)이 같이 쓴다.
     fn key_help_row(&self, key: &str, what: &str) -> Box<dyn Element> {
-        let (cols, _) = self.state.composite().map_or((80, 12), |c| c.size());
+        let (cols, _) = self.canvas_size().unwrap_or((80, 12));
         let mut row = Flex::row().with_main_axis_size(MainAxisSize::Min).with_spacing(8.);
         // 소제목 줄은 설명이 비어 있다 — 그 줄은 흐리게, 키 줄은 강조로 가른다.
         if what.is_empty() {
@@ -15354,7 +15415,7 @@ impl SessionView {
         if screen != Screen::Commands {
             return 760.;
         }
-        match (self.state.composite().map(|c| c.size().0), self.cell_px.get()) {
+        match (self.canvas_size().map(|(w, _)| w), self.cell_px.get()) {
             (Some(cols), Some((cell_w, _))) if cols > 0 && cell_w > 0. => {
                 (cols as f32 * cell_w).max(760.)
             }
@@ -15739,6 +15800,7 @@ impl SessionView {
     /// (`clientio.py` 의 `_box_style_sig`). 그래서 그 두 뜻일 때만 칸 색을 덮어쓰고,
     /// 평소(`Local`)는 캔버스 색을 그대로 둔다. 무엇이 우선인지는 core 가 정한다
     /// ([`base::tint::border`]).
+    #[cfg(test)]
     fn frame_segments(
         canvas: &proto::canvas::Canvas,
         layout: Option<&proto::message::Layout>,
@@ -15768,6 +15830,8 @@ impl SessionView {
         tint: base::tint::BorderTint,
         target: Option<i64>,
     ) -> Vec<crate::splitter::Seg> {
+        #[cfg(test)]
+        tests::FRAME_SEGMENTS.with(|n| n.set(n.get() + 1));
         let Some(layout) = layout else {
             return Vec::new();
         };
@@ -15901,13 +15965,16 @@ impl SessionView {
     /// 그 앱이 그린 그림이라 우리가 고쳐 그릴 것이 아니다. 블록은 반대다: `█` 의 뜻은
     /// "이 칸의 이만큼이 이 색"이 전부라, 사각형이 글리프보다 **더 정확한 그림**이다.
     /// 폴백 글꼴의 진폭에 맡기면 오히려 행마다 밀린다(제보 ⓘ 의 마스코트가 그 증상).
-    fn block_cells(canvas: &proto::canvas::Canvas) -> Vec<crate::splitter::Block> {
+    fn block_cells_and_rules(canvas: &proto::canvas::Canvas) -> (Vec<crate::splitter::Block>, bool) {
         let (w, h) = canvas.size();
         let mut out = Vec::new();
+        let mut has_rules = false;
         for y in 0..h {
             for x in 0..w {
                 let Some(cell) = canvas.cell(x, y) else { continue };
-                if cell.continuation {
+                // 뒤 칸에도 선이 걸릴 수 있다. 블록만 건너뛴다.
+                has_rules |= cell.style.underline || cell.style.strike;
+                if cell.continuation || cell.ch.is_ascii() {
                     continue;
                 }
                 // 사분면은 사각형이 **둘**이다(pytmux-177) — 칸 하나가 블록 여럿을 낸다.
@@ -15925,15 +15992,15 @@ impl SessionView {
                 }
             }
         }
-        out
+        (out, has_rules)
     }
 
-    /// 지금 화면이 요구하는 글자 선들 — `render` 가 오버레이에 넘기는 그 값.
-    ///
-    /// 규칙([`text_rules`](Self::text_rules))과 갈라 둔 이유는 **오라클**이다: 순수
-    /// 함수만 재면 이걸 부르는 줄을 지워도 테스트가 통과한다(`client/CLAUDE.md` 가
-    /// 경고하는 공허 통과). 이 함수는 서버 메시지 → 합성 캔버스 → 규칙까지를 한 줄로
-    /// 묶으므로, 테스트가 **진짜 프레임을 먹여** 그릴 것이 생기는지 볼 수 있다.
+    fn block_cells(canvas: &proto::canvas::Canvas) -> Vec<crate::splitter::Block> {
+        Self::block_cells_and_rules(canvas).0
+    }
+
+    /// 시험에서 서버 메시지부터 선 목록까지 확인한다. render는 이미 합성한 캔버스를 쓴다.
+    #[cfg(test)]
     fn rule_marks(&self) -> Vec<crate::splitter::TextRule> {
         self.composite_for_paint()
             .as_ref()
@@ -16103,6 +16170,34 @@ impl SessionView {
         out
     }
 
+    fn printable_ascii(text: &str) -> bool {
+        text.bytes().all(|b| (b' '..=b'~').contains(&b))
+    }
+
+    fn can_split_padding(cache: &warpui::fonts::Cache, family: FamilyId) -> bool {
+        let font = cache.select_font(family, Default::default());
+        let advance = |ch| {
+            let (glyph, used) = cache.glyph_for_char(font, ch, false)?;
+            Some(cache.glyph_advance(used, 13., glyph).ok()?.x())
+        };
+        let Some(space) = advance(' ') else { return false };
+        space > 0. && mono_font::MONO_PROBE.iter().all(|&ch| advance(ch) == Some(space))
+    }
+
+    fn split_ascii_padding(segments: &mut Vec<(String, usize)>) {
+        let [(text, cells)] = segments.as_mut_slice() else { return };
+        if *cells <= 16 || !text.is_ascii() {
+            return;
+        }
+        let head = text.trim_end_matches(' ').len();
+        let spaces = text.len() - head;
+        if head > 0 && spaces >= 16 {
+            let padding = text.split_off(head);
+            *cells = head;
+            segments.push((padding, spaces));
+        }
+    }
+
     /// 런 하나를 **그릴 조각**으로 — [`grid_segments`](Self::grid_segments) 위에 떼어 낼 칸
     /// 둘을 얹는다(pytmux-792). `probed` 는 이 프레임에 칸 자리표를 이미 남겼나다.
     ///
@@ -16122,7 +16217,12 @@ impl SessionView {
         cursor_x: Option<u16>,
         probed: bool,
     ) -> Vec<(String, usize)> {
-        let mut segments = Self::grid_segments(text);
+        // 비울 칸이 없는 일반 ASCII 런은 한 조각이다. 커서와 자리표는 아래에서 똑같이 가른다.
+        let mut segments = if !text.is_empty() && Self::printable_ascii(text) {
+            vec![(text.to_owned(), text.len())]
+        } else {
+            Self::grid_segments(text)
+        };
         if let Some(at) = cursor_x {
             segments = Self::isolate_cell(segments, run_x0, at as usize);
         }
@@ -16243,19 +16343,9 @@ impl SessionView {
         out
     }
 
-    /// 이 칸을 **글자 대신 선**으로 그리나 — `render_row` 가 그 칸을 비울지 정할 때 쓴다.
-    ///
-    /// [`frame_segments`](Self::frame_segments) 와 **같은 판정**이라야 한다: 한쪽만 바뀌면
-    /// 선이 두 겹으로 보이거나(글자가 남음) 테두리가 통째로 사라진다(선이 안 그려짐).
-    fn frame_cells(
-        canvas: &proto::canvas::Canvas,
-        layout: Option<&proto::message::Layout>,
-    ) -> std::collections::BTreeSet<(u16, u16)> {
-        // 색은 안 보므로 tint 는 아무거나 — `Local` 이 "안 덮어쓴다"라 가장 싸다.
-        Self::frame_segments(canvas, layout, base::tint::BorderTint::Local)
-            .into_iter()
-            .map(|seg| (seg.x, seg.y))
-            .collect()
+    /// 글자를 비울 자리는 실제 선의 좌표만 따른다. 명령 대상·원격 강조색은 선에 남긴다.
+    fn frame_cells(segments: &[crate::splitter::Seg]) -> std::collections::BTreeSet<(u16, u16)> {
+        segments.iter().map(|seg| (seg.x, seg.y)).collect()
     }
 
     /// 패널 막대의 재료 `(트랙 행 = 보이는 행, top, scroll)` — 그릴 뜻이 없으면 `None`.
@@ -16509,7 +16599,6 @@ impl SessionView {
             for (id, rect, is_popup) in targets {
                 let [px0, py0, pw, ph] = rect;
                 let Some(placed) = images.placements(id) else { continue };
-                live.extend(placed.list.iter().map(|p| p.hash.clone()));
                 // 화면이 어느 쪽(main/alt)인가 — 트리 패널은 칸이 없으면 main, 팝업은 «모름».
                 let screen_alt = match self.state.pane_alt(id) {
                     Some(alt) => Some(alt),
@@ -16545,6 +16634,7 @@ impl SessionView {
                             continue;
                         }
                     }
+                    live.insert((p.hash.as_str(), p.src));
                     let Some(asset) = self.decoded.get(images, &p.hash, p.src) else { continue };
                     out.push(crate::images::ImageDraw {
                         x: x0 as i32,
@@ -17378,21 +17468,21 @@ impl SessionView {
     /// 고치려다 **한글이 통째로 사라지는** 진짜 병을 만든다.
     fn render_row(
         &self,
-        y: usize,
-        runs: Vec<(String, CellStyle)>,
-        frame: &std::collections::BTreeSet<(u16, u16)>,
-        blocks: &std::collections::BTreeSet<(u16, u16)>,
+        runs: &[(String, CellStyle)],
+        blanks: &row_cache::Blanks,
         cursor_x: Option<u16>,
         lig_cursor_x: Option<u16>,
         probed: &mut bool,
-    ) -> Box<dyn Element> {
+    ) -> Flex {
         let mut row = Flex::row().with_main_axis_size(MainAxisSize::Min);
         let cell_w = self.cell_px.get().map(|(w, _)| w);
         let cursor_color = self.cursor_color().unwrap_or(crate::theme::FOCUS);
         // 커서 아래 리가처 정책(`disable-ligatures` · pytmux-792 S3) — 줄마다 한 번 읽는다.
         let policy = base::font_features::LigaturePolicy::parse(&self.config.disable_ligatures);
         let mut cx = 0usize;
-        for (text, style) in runs {
+        let run_count = runs.len();
+        for (index, (text, style)) in runs.iter().enumerate() {
+            let style = *style;
             // 이 런이 시작하는 칸 — 아래에서 커서 칸을 찾을 때 쓴다(`cx` 는 곧 런 전체를
             // 훑고 지나간다).
             let run_x0 = cx;
@@ -17401,14 +17491,7 @@ impl SessionView {
             //   것이지 지우는 것이 아니다: 둘 다 한 칸짜리라 공백으로 바꿔도 그 줄의 폭이
             //   그대로다(두 칸짜리로 바꾸면 뒤 글자가 전부 밀리고 마우스 셀 산수까지
             //   어긋난다).
-            let mut text2 = String::with_capacity(text.len());
-            for ch in text.chars() {
-                let at = (cx as u16, y as u16);
-                let blank = (frame.contains(&at) && proto::canvas::box_bits(ch).is_some())
-                    || blocks.contains(&at);
-                text2.push(if blank { ' ' } else { ch });
-                cx += proto::compose::char_advance(ch);
-            }
+            let text2 = blanks.mask(text, &mut cx);
             let (fg, bg) = colors(&style);
             let props = font_properties(&style);
             // ★ 이 런을 어떻게 셰이핑하고 커서 칸을 어떻게 칠하나 — 표는 base 한 곳이다
@@ -17425,7 +17508,20 @@ impl SessionView {
             //   반전할 칸은 자기 조각으로 떼어 낸다(안 떼면 그 런 전체가 뒤집힌다) — 단
             //   `never` 는 떼지 않는다(떼면 그 칸에서 리가처가 풀린다 · 아래 `CursorInPlace`).
             let cut_at = if in_place { None } else { cursor_x };
-            let segments = Self::row_pieces(&text2, run_x0, cut_at, *probed);
+            let mut segments = Self::row_pieces(&text2, run_x0, cut_at, *probed);
+            // 행 끝 공백만 따로 조판한다. 뒤 런의 원점, 자리표, 커서의 리가처 문맥과
+            // 배경·장식의 경계를 보존하고 두 조각 모두 기존 GridRun을 거친다.
+            if index + 1 == run_count
+                && self.monospace_padding
+                && cell_w.is_some()
+                && *probed
+                && cursor_x.is_none()
+                && lig_cursor_x.is_none()
+                && bg.is_none()
+                && !style.underline && !style.strike && !style.bold && !style.italic
+            {
+                Self::split_ascii_padding(&mut segments);
+            }
             let mut seg_x = run_x0;
             for (piece, cells) in segments {
                 let piece_x0 = seg_x;
@@ -17538,7 +17634,7 @@ impl SessionView {
                 });
             }
         }
-        row.finish()
+        row
     }
 }
 
@@ -17564,7 +17660,7 @@ impl View for SessionView {
         })
     }
 
-    fn render(&self, _: &AppContext) -> Box<dyn Element> {
+    fn render(&self, app: &AppContext) -> Box<dyn Element> {
         // ★ **프레임은 여기서 센다**(pytmux-457). `pump` 는 33ms 타이머라 그리지 않은
         //   틱도 세고, 재려는 것은 「그렸나」다. 간격 표본도 같은 자리에서 뜬다 —
         //   상류가 프레임 시간을 안 내주므로 우리가 잴 수 있는 것은 **렌더 사이의
@@ -17621,32 +17717,35 @@ impl View for SessionView {
                 let mut rows = Flex::column().with_main_axis_size(MainAxisSize::Min);
                 // 어느 칸을 선으로 그리나 — 줄을 그리기 **전에** 한 번 정한다(줄마다
                 // 다시 재면 같은 판정을 행 수만큼 돌린다).
-                let frame = Self::frame_cells(&canvas, self.state.layout());
+                let tint = self.border_tint();
+                let segments = self.live_frame_segments(&canvas, tint);
+                let frame = Self::frame_cells(&segments);
                 // 블록 문자 칸도 같은 규율로 한 번만 고른다(§10-21ⓘ) — 오버레이가
                 // 사각형으로 그릴 자리이자, 줄에서 비울 자리다.
-                let blocks = Self::block_cells(&canvas);
+                let (blocks, has_rules) = Self::block_cells_and_rules(&canvas);
                 let block_at: std::collections::BTreeSet<(u16, u16)> =
                     blocks.iter().map(|b| (b.x, b.y)).collect();
                 // 채운 네모 커서는 **줄이 그린다**(`pytmux/pytmux-161`) — 오버레이가
                 // 위에서 칠하면 그 칸의 글자가 덮인다. 여기서 한 번만 묻는다: 줄마다
                 // 다시 물으면 같은 판정을 행 수만큼 돌린다(위 `frame`·`blocks` 와 같은
                 // 규율).
+                let mut cache = self.row_cache.borrow_mut();
+                let blanks = cache.begin(self, canvas.size(), app.font_cache().generation(), &frame, &block_at);
                 let cursor_cell = self.cursor_block_cell();
                 // 리가처 정책이 보는 커서 자리(깜빡임 무관 · pytmux-792 S3) — 같은 규율로 한 번.
                 let lig_cursor = self.cursor_place().map(|c| (c.x, c.y));
-                for y in 0..height {
-                    rows = rows.with_child(self.render_row(
+                for (y, blank) in blanks.into_iter().enumerate() {
+                    rows = rows.with_child(cache.row(
+                        self,
                         y,
                         canvas.row_runs(y),
-                        &frame,
-                        &block_at,
+                        blank,
                         cursor_cell.filter(|(_, cy)| *cy as usize == y).map(|(cx, _)| cx),
                         lig_cursor.filter(|(_, cy)| *cy as usize == y).map(|(cx, _)| cx),
                         &mut probed,
                     ));
                 }
-                // 테두리가 무슨 상태를 말하나 — 원격·degraded 면 우리가 칠한다(§10-21ⓩ).
-                let tint = self.border_tint();
+                drop(cache);
                 // 경계 칸 위 네이티브 스플리터 바 — 잡고 있거나 hover 면 FOCUS 강조.
                 let bars = self
                     .state
@@ -17692,13 +17791,13 @@ impl View for SessionView {
                         crate::splitter::SplitterOverlay::new(
                             rows.finish(),
                             bars,
-                            self.live_frame_segments(&canvas, tint),
+                            segments,
                             blocks,
                             self.cursor_cell(),
                             self.block_mark(),
                             self.scroll_hints(),
                             self.span_marks(),
-                            self.rule_marks(),
+                            if has_rules { Self::text_rules(&canvas) } else { Vec::new() },
                             Self::CELL_PROBE,
                             height as u16,
                         )
@@ -17722,6 +17821,7 @@ impl View for SessionView {
             // (`pytmux-162`): 유연한 자식이 둘이 되면 남는 높이가 반씩 갈려, 캔버스는
             // 아랫변을 절반만 내리고 나머지 절반이 다시 빈 띠로 남는다.
             None => {
+                self.row_cache.replace(Default::default());
                 // ★ hello 를 미룬 동안(pytmux-639 G6)에는 캔버스가 없어 칸 자리표도 없다 — 그러면
                 //   `report_size` 가 격자를 못 재 hello 가 백스톱(80×24)으로 나간다(실측 2026-11-13).
                 //   캔버스 첫 줄이 앉을 자리에 **ASCII 한 칸**을 그려 자리표를 남긴다(캔버스와 같은

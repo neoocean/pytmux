@@ -27,6 +27,7 @@ if/elif 체인이었다(§10-4⑨ God-함수, 검수마다 유보).
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 
@@ -35,6 +36,7 @@ from . import featurecalls_screens
 from . import featurecalls_io as _fio
 from . import foldview, issue_focus
 from . import i18n
+from .claude import sessionrestore
 from .ime import fix as _imefix
 from .model import compile_search
 
@@ -210,8 +212,9 @@ class ServerCmdMixin:
         rows = (y0, y1) if type(y0) is int and type(y1) is int and y0 <= y1 else None
         if await self._refuse_bad_search(client, msg.get("query")):
             return
-        self.search_pane(sess, msg.get("query"), msg.get("direction", "up"),
-                         rows=rows, client=client)
+        for _ in self._pane_search_steps(sess, msg.get("query"), msg.get("direction", "up"),
+                                         rows=rows, client=client):
+            await asyncio.sleep(0)
 
     async def _refuse_bad_search(self, client, q) -> bool:
         """잘못된 정규식이면 죽지 않고 요청 클라에게 문구로 알리고 True(pytmux-789).
@@ -248,6 +251,11 @@ class ServerCmdMixin:
         자기 회신을 알아보는 표식이라 **그대로 돌려준다**(§4.1 릴레이 라우팅 규약.
         코어 줄의 테이블 디스패치에는 echo 가 없어 여기서 한다 — 회신형 기능 줄은 공용
         `_send_request_reply` 가 같은 일을 한다)."""
+        token = msg.get("_req_token")
+        if token is None:
+            previous = getattr(client, "_search_task", None)
+            if previous is not None:
+                previous.cancel()
         q = str(msg.get("query", ""))
         # 잘못된 정규식은 훑지도 중계하지도 않는다 — 알림 한 줄로 끝(`search_all_panes`
         # 가 strip 한 것과 같은 글로 잰다). ⚠ 다운스트림이 **중계한** 요청(`_req_token`)
@@ -257,14 +265,23 @@ class ServerCmdMixin:
                 client, q.strip()):
             return
         limit = _int(msg.get("limit"), 0)
-        res = await (self.search_all_panes(sess, q, limit=limit) if limit > 0
-                     else self.search_all_panes(sess, q))
-        await self.remote_search_merge(sess, res, q,
-                                       hops=_int(msg.get("hops"), 0))
-        resp = dict(res, t="search_results", query=q)
-        if msg.get("_req_token") is not None:
-            resp["_req_token"] = msg["_req_token"]
-        await self._send_to(client, resp)
+
+        async def reply(viewer):
+            kwargs = {"limit": limit} if limit > 0 else {}
+            res = await self.search_all_panes(sess, q, client=viewer, **kwargs)
+            await self.remote_search_merge(sess, res, q, hops=_int(msg.get("hops"), 0))
+            if viewer is not None and (viewer not in self.clients or viewer.session is not sess):
+                return
+            resp = dict(res, t="search_results", query=q)
+            if token is not None:
+                resp["_req_token"] = token
+            await self._send_to(client, resp)
+
+        if token is not None:
+            await reply(None)
+        else:
+            # 같은 소켓에서 새 검색과 연결 종료를 스캔 도중에도 읽어야 한다.
+            client._search_task = self._spawn(reply(client), "search_all")
 
     @_cmd("search_goto", FULL)
     async def _cmd_search_goto(self, client, sess, msg):
@@ -568,9 +585,46 @@ class ServerCmdMixin:
         if req["state"] is None:
             # 옛 판 클라 객체(테스트 스텁 등) — 상태 없는 화면은 그대로 돈다.
             req["state"] = {}
+        order = self._copy_order(client)
+        pending = getattr(client, "_plugin_screen_jobs", None)
+        if pending and req["do"] in ("open", "close"):
+            # 화면만 거둔다 — 그 전에 누른 복사의 클립보드 글과 알림은 마저 보낸다.
+            for view in pending.values():
+                view["shown"] = False
+            pending.clear()
         resp = featurecalls_screens.plugin_screen(self, sess, req)
+        if inspect.isasyncgen(resp):
+            # 여러 번 갱신하는 화면은 수신 루프를 풀어 줘야 대기 중 Esc/연결 종료를 받는다.
+            from contextlib import aclosing
+            if pending is None:
+                pending = client._plugin_screen_jobs = {}
+            previous = next(reversed(pending), None)
+            view = {"shown": True}
+
+            async def publish():
+                async with aclosing(resp):
+                    if previous is not None:
+                        await asyncio.wait([previous])  # 같은 화면에서 연속으로 누른 키의 순서
+                    async for frame in resp:
+                        if client not in self.clients or client.session is not sess or client.remote_view:
+                            return
+                        if not view["shown"]:
+                            frame = [f for f in (frame if isinstance(frame, list) else [frame])
+                                     if f and f.get("t") in ("clipboard", "notice")]
+                            if not frame:
+                                continue
+                        await self._send_plugin_screen_response(client, sess, req, frame, order)
+
+            job = self._spawn(publish(), "plugin_screen")
+            pending[job] = view
+            job.add_done_callback(lambda task: pending.pop(task, None))
+            return
         if inspect.isawaitable(resp):
             resp = await resp
+        await self._send_plugin_screen_response(client, sess, req, resp, order)
+
+    async def _send_plugin_screen_response(self, client, sess, req, resp, order):
+        import inspect
         if not isinstance(resp, (dict, list)):
             # 아무도 안 집었다 — 사용자에게 "눌렀는데 아무 일도 안 남"으로 보인다.
             name = req.get("name") or req.get("id") or ""
@@ -608,7 +662,38 @@ class ServerCmdMixin:
 
         # 응답을 각각 보낸다
         for r in responses:
+            if r and r.get("t") == "clipboard":
+                # 앞 프레임을 보내는 사이에도 새 복사가 올 수 있다.
+                if not self._accept_copy(client, order):
+                    continue
             await self._send_to(client, r)
+
+    @staticmethod
+    def _copy_order(client):
+        """복사 **요청을 받은** 순번. 글이 늦게 나오는 복사(턴 원문·프롬프트 탐침·원격)가 그 뒤에
+        요청한 복사를 덮지 않게, 보낼 때가 아니라 요청받을 때 매긴다."""
+        if client is None:
+            return 0
+        client._plugin_screen_order = getattr(client, "_plugin_screen_order", 0) + 1
+        return client._plugin_screen_order
+
+    @staticmethod
+    def _accept_copy(client, order):
+        """더 나중에 요청한 복사가 이미 나갔으면 False."""
+        if order < getattr(client, "_plugin_copied", 0):
+            return False
+        client._plugin_copied = order
+        return True
+
+    async def _send_user_copy(self, client, msg, order=None):
+        """사용자가 시킨 복사 하나를 보낸다. `order` 를 안 주면 지금 받은 요청으로 친다."""
+        if client is not None and (msg.get("text") or msg.get("data")):
+            if not self._accept_copy(client, self._copy_order(client) if order is None else order):
+                if msg.get("t") != "selection":
+                    return
+                # 클라는 물은 만큼 회신을 기다린다(`_expect_selection`) — 글만 비워 보낸다.
+                msg = dict(msg, text="")
+        await self._send_to(client, msg)
 
     @_cmd("fold", HANDLED)
     async def _cmd_fold(self, client, sess, msg):
@@ -697,7 +782,7 @@ class ServerCmdMixin:
         # `_REMOTE_REQ_TOKEN_ACTIONS` 에 "copy_range" 를 넣는 것이다.
         if msg.get("_req_token") is not None:
             resp["_req_token"] = msg["_req_token"]
-        await self._send_to(client, resp)
+        await self._send_user_copy(client, resp)
 
     # Claude 프롬프트 직접 선택(pytmux-853 · `claude/promptsel.py`) — 키 걸음 하나. 엔진이 자식에 이동
     # 키를 쓰고 layout `psel` 을 방송하거나(바뀌었을 때만 `_broadcast_session`), 거절이면 클라가 실어 온
@@ -1040,6 +1125,12 @@ class ServerCmdMixin:
         # FULL 재동기는 설정 화면 현재값(status.namesync_auto)을 위해서다.
         self.set_namesync_auto(msg.get("value"))
 
+    @_cmd("set_claude_restore", FULL)
+    async def _cmd_set_claude_restore(self, client, sess, msg):
+        # 재시작 뒤 Claude 세션 자동 리줌(pytmux-974) — 렌더 변화 없음. FULL 재동기는 설정 화면
+        # 현재값(status.claude_restore)을 위해서다.
+        self.set_claude_restore(msg.get("value"))
+
     @_cmd("set_history_limit", FULL)
     async def _cmd_set_history_limit(self, client, sess, msg):
         # tmux history-limit 동형(pytmux-789) — 새 패널부터 발효, 서버가 접어 영속한다.
@@ -1123,6 +1214,7 @@ class ServerCmdMixin:
 
     @_cmd("kill_server", HANDLED)
     async def _cmd_kill_server(self, client, sess, msg):
+        sessionrestore.stopping(self, "kill")
         self._notify_no_sessions()
 
     @_cmd("restart_server", HANDLED)

@@ -1121,9 +1121,8 @@ class _CommandMixin:
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None
             self.send_cmd("set_shell_integration", value=val)
-        elif c in ("prompt-history-bar", "namesync-auto"):
-            # prompt-history-bar / namesync-auto [on|off|toggle] — Claude 패널 고정 프롬프트 바 ·
-            # 디렉터리별 이름 자동 통일(pytmux-801 S02 슬라이스 2). opts.json 영속, 인자 없으면 toggle.
+        elif c in ("prompt-history-bar", "namesync-auto", "claude-restore"):
+            # Claude 관련 서버 옵션은 opts.json 에 저장된다. 인자가 없으면 toggle.
             arg = args[0].lower() if args else "toggle"
             val = (arg == "on") if arg in ("on", "off") else None
             self.send_cmd("set_" + c.replace("-", "_"), value=val)

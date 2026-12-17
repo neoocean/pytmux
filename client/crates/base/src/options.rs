@@ -174,6 +174,10 @@ pub static COMMAND_OPTIONS: &[CommandOptions] = &[
         specs: one!("이름자동통일", ONOFF),
     },
     CommandOptions {
+        command: "claude-restore",
+        specs: one!("세션자동리줌", ONOFF),
+    },
+    CommandOptions {
         command: "win-mouse-motion",
         specs: one!("윈도우모션", ONOFF),
     },
@@ -309,6 +313,7 @@ pub fn pick(options: &CommandOptions, selected: &[usize]) -> Option<OptionPick> 
         "shell-integration" => server(ServerOpt::ShellIntegration, on),
         "prompt-history-bar" => server(ServerOpt::PromptHistoryBar, on),
         "namesync-auto" => server(ServerOpt::NamesyncAuto, on),
+        "claude-restore" => server(ServerOpt::ClaudeRestore, on),
         "win-mouse-motion" => server(ServerOpt::WinMouseMotion, on),
         // ── 우리 설정 파일이 주인인 것들 ────────────────────────────────────
         "inactive-dim" | "strip-box-drawing" => Some(match on {

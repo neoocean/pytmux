@@ -26,7 +26,7 @@ import os
 import re
 
 import harness  # noqa: F401  (러너 위생 · 경로 설정)
-from harness import wait_until
+from harness import hush_pane, wait_until
 
 from pytmuxlib import clientgfx
 from pytmuxlib.clientgfx import HostGfx, cell_text, host_supports
@@ -499,6 +499,7 @@ async def test_e2e_panel_placeholders_become_one_full_box_placement():
     (줄, 열) 부호를 단다(맥 kitty 실측: 띠마다 그림 전체가 한 줄 높이로 쪼그라들던 결함 · 코멘트 251161)."""
     async def body(app, pilot, srv, writes):
         pane = _server_pane(srv, app)
+        hush_pane(pane)     # 늦게 온 셸 시작 문구가 그림 칸을 덮어쓰지 않게
         ph = "".join("\x1b[%d;3H" % (2 + r) + "".join(cell_text(r, c) for c in range(7))
                      for r in range(3))
         pane.feed(_G(b"a=T,f=100,i=5,U=1,c=7,r=3,q=2", _png())
