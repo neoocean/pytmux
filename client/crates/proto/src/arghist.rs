@@ -18,6 +18,24 @@ const MAX: usize = 30;
 pub struct ArgHist {
     map: HashMap<String, Vec<String>>,
     path: Option<PathBuf>,
+    /// 결과를 아직 모르는 **새** `remote-attach` 호스트 — `(친 그대로, 링크 이름)`.
+    /// 실패 알림이 그 링크 이름으로 오면 이력에서 되무른다(pytmux-1004).
+    attach_probation: Option<(String, String)>,
+}
+
+/// `remote-attach` 의 호스트 이력 버킷.
+pub const REMOTE_HOST: &str = "remote-host";
+
+/// `remote-attach` 인자(`C via B` 포함) → 서버가 알림에 싣는 링크 이름(`B>C`).
+/// 정본 서버 `serverremote._link_name` 과 같은 규칙이다 — 파싱은 [`crate::command::Command::remote_attach`] 한 벌.
+pub fn attach_link_name(arg: &str) -> Option<String> {
+    match crate::command::Command::remote_attach(arg)? {
+        crate::command::Command::RemoteAttach { host, via: Some(via) } => {
+            Some(format!("{via}>{host}"))
+        }
+        crate::command::Command::RemoteAttach { host, via: None } => Some(host),
+        _ => None,
+    }
 }
 
 impl ArgHist {
@@ -27,7 +45,7 @@ impl ArgHist {
             .ok()
             .and_then(|text| serde_json::from_str::<HashMap<String, Vec<String>>>(&text).ok())
             .unwrap_or_default();
-        Self { map, path: Some(path) }
+        Self { map, path: Some(path), attach_probation: None }
     }
 
     /// 소켓 경로에서 파이썬과 같은 자리를 계산해 복원한다.
@@ -62,6 +80,45 @@ impl ArgHist {
         list.insert(0, value.to_owned());
         list.truncate(MAX);
         self.save();
+    }
+
+    /// `remote-attach <arg>` 를 보낼 때 부른다 — 이력에 남기되, **처음 보는** 호스트면
+    /// 결과가 날 때까지 보류로 둔다(pytmux-1004). 이미 이력에 있던 호스트는 보류하지 않는다:
+    /// 한때 붙었던 상자가 네트워크가 잠깐 끊겨 실패했다고 이력에서 사라지면 안 된다.
+    pub fn record_attach(&mut self, arg: &str) {
+        let arg = arg.trim();
+        if arg.is_empty() {
+            return;
+        }
+        // 같은 제출이 두 입구(팔레트 줄 · 물음 대답)를 다 지날 수 있다 — 이미 보류 중인
+        // 그 값이면 그대로 둔다(두 번째 기록이 «이미 이력에 있다»로 보류를 풀면 안 된다).
+        if self.attach_probation.as_ref().is_some_and(|(a, _)| a == arg) {
+            self.record(REMOTE_HOST, arg);
+            return;
+        }
+        let known = self.map.get(REMOTE_HOST).is_some_and(|l| l.iter().any(|v| v == arg));
+        self.attach_probation = if known {
+            None
+        } else {
+            attach_link_name(arg).map(|link| (arg.to_owned(), link))
+        };
+        self.record(REMOTE_HOST, arg);
+    }
+
+    /// 서버가 `remote-attach <target>` 실패를 알렸다 — 보류 중인 새 호스트가 그 대상이면
+    /// 이력에서 뺀다. 그래야 오타(`pla`)가 맨 위 후보로 남아 다음 `remote-attach ⏎` 가
+    /// 같은 오타로 또 실패하지 않는다. 뺐으면 `true`.
+    pub fn attach_failed(&mut self, target: &str) -> bool {
+        let Some((arg, link)) = self.attach_probation.take() else { return false };
+        if link != target {
+            self.attach_probation = Some((arg, link));
+            return false;
+        }
+        if let Some(list) = self.map.get_mut(REMOTE_HOST) {
+            list.retain(|v| v != &arg);
+        }
+        self.save();
+        true
     }
 
     /// 원자적 기록(파이썬 `os.replace` 와 같은 모양). 임시 이름은 **프로세스마다

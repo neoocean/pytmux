@@ -234,6 +234,10 @@ pub static EN: &[(&str, &str)] = &[
     ("원격 제어(Remote Control)", "Remote Control"),
     ("원본이 없습니다", "The source is gone"),
     ("이 규칙을 지웁니다", "Delete this rule"),
+    // 명령으로 닫는 패널·탭에서 앱이 돌 때의 확인 판(pytmux-1006 · 서버 `closeask.spec`).
+    ("이 패널에서 {procs} 이(가) 실행 중입니다. 정말 닫을까요?", "{procs} is running in this pane. Close it anyway?"),
+    ("이 탭에서 {procs} 이(가) 실행 중입니다. 정말 닫을까요? 탭의 셸이 종료됩니다.", "{procs} is running in this tab. Close it anyway? The tab's shells will end."),
+    ("이 탭에서 {procs} 이(가) 실행 중입니다. 정말 닫을까요? 탭 안의 앱·셸까지 모두 끝납니다.", "{procs} is running in this tab. Close it anyway? Apps and shells in the tab will all end."),
     ("이 패널의 Claude Code 가 데스크탑 앱 '원격 제어'로 연결돼 있습니다.\n(패널 화면의 'Remote Control active' 표시)\n\n• 원격 제어는 Claude Code CLI 의 '/rc' 명령으로 켜고 끕니다.\n  → 이 화면에서 [r] 키로 바로 토글합니다(해당 패널에 /rc 주입).\n• 원격 제어로 입력된 프롬프트도 상단 프롬프트 헤더에 반영됩니다.\n\n[r] 원격 제어 토글(/rc)   ·   닫기: Esc 또는 바깥 클릭.", "This panel's Claude Code is connected to the desktop app's 'Remote Control'.\n(the panel shows 'Remote Control active')\n\n• Remote control is toggled with the Claude Code CLI '/rc' command.\n  → Press [r] here to toggle it directly (injects /rc into the panel).\n• Prompts entered via remote control also appear in the top prompt header.\n\n[r] Toggle remote control (/rc)   ·   close: Esc or click outside."),
     ("이동 {n}건", "Moved {n}"),
     ("이동 {n}건 · 실패 {f}건", "Moved {n} · {f} failed"),

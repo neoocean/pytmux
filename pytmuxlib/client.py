@@ -657,6 +657,24 @@ class _ChooseScreensMixin:
             self.send_cmd("plugin_action", id=sid, do=do, row=row, input=key)
         self.push_screen(PluginListScreen(msg, send))
 
+    def _open_plugin_confirm(self, msg):
+        """서버가 낸 확인 판(`plugin_screen` kind `confirm`) — GUI 의 `SpecAsk` 확인과 같은 계약:
+        「닫기」면 `keys.enter` 액션을 `input="y"` 로 돌려주고, 취소면 아무것도 안 보낸다.
+        종전에는 이 모양을 글 판(`InfoScreen`)으로 떨어뜨려 물음에 답할 길이 없었다
+        (pytmux-1006 — 앱이 도는 패널·탭을 명령으로 닫을 때의 확인이 첫 손님이다)."""
+        sid = str(msg.get("id") or "")
+        keys = msg.get("keys") if isinstance(msg.get("keys"), dict) else {}
+        act = keys.get("enter")
+        # 글은 서버가 지은 것을 그대로 쓴다 — 정본의 다른 스펙 판(목록·글)과 같다.
+        title = str(msg.get("title") or "")
+        note = str(msg.get("note") or "")
+        text = title + ("\n" + note if note else "")
+
+        def yes():
+            if act:
+                self.send_cmd("plugin_action", id=sid, do=act, row=0, input="y")
+        self.confirm_popup(text, action=yes, danger=True)
+
     def _close_plugin_list(self, sid):
         """서버가 판을 닫으라 했다 — 그 id 의 목록 판이 맨 위면 내린다."""
         from .clientspec import PluginListScreen
@@ -1276,6 +1294,44 @@ def build_client_app(sock_path: str, config: dict | None = None,
             drv.start_application_mode = start_application_mode
             drv.stop_application_mode = stop_application_mode
 
+        def _install_shift_escape(self):
+            """pytmux-972 — 호스트 단말에 Shift+마우스를 달라고 하고(`CSI > 1 s`), 드라이버가
+            멈출 때(종료·detach·suspend) 돌려준다(`CSI > 0 s`). 다시 시작하면 지금 설정대로
+            다시 요청한다. 멈춤 쪽은 `_install_alt_passthru` 와 같은 까닭으로 드라이버의
+            `stop_application_mode` **앞**에서 쓴다(on_unmount 는 드라이버가 멈춘 뒤다)."""
+            drv = getattr(self, "_driver", None)
+            if drv is None:
+                return
+            self._shift_esc_live = True
+            self._sync_shift_escape()
+            orig_start = drv.start_application_mode
+            orig_stop = drv.stop_application_mode
+
+            def start_application_mode():
+                orig_start()
+                self._shift_esc_live = True
+                self._sync_shift_escape()
+
+            def stop_application_mode():
+                self._shift_esc_live = False
+                self._sync_shift_escape()
+                orig_stop()
+
+            drv.start_application_mode = start_application_mode
+            drv.stop_application_mode = stop_application_mode
+
+        def _sync_shift_escape(self):
+            """XTSHIFTESCAPE 요청을 지금 설정(`mouse` · `mouse-drag-copy`)에 맞춘다. 같은
+            값이면 다시 안 쓴다 — 옵션을 고칠 때마다 불러도 된다."""
+            from .clientutil import SHIFT_ESCAPE_OFF, SHIFT_ESCAPE_ON, shift_escape_wanted
+            want = bool(getattr(self, "_shift_esc_live", False)) and shift_escape_wanted(
+                getattr(self, "mouse_enabled", True),
+                drag_copy_policy(getattr(self, "mouse_drag_copy", "on")))
+            if want == getattr(self, "_shift_esc_sent", False):
+                return
+            self._term_write(SHIFT_ESCAPE_ON if want else SHIFT_ESCAPE_OFF)
+            self._shift_esc_sent = want
+
         def _sync_hw_cursor(self, want):
             """pytmux-734 — Windows+ssh(ConPTY) 에서 하드웨어 커서의 **보임**을 패널 커서에 맞춘다.
 
@@ -1318,6 +1374,13 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self._alt_passthru = alt_screen_passthrough()
             if self._alt_passthru:
                 self._install_alt_passthru()
+            self._install_shift_escape()            # pytmux-972
+            # pytmux-973: 확장 밑줄을 받는 호스트 단말이면 물결·점·파선과 밑줄 색을 그대로 낸다.
+            # 첫 프레임 전에 켜야 그 프레임의 스타일 캐시가 맞는다(켜면 캐시를 비운다).
+            # 헤드리스(run_test)에서는 안 켠다 — 시험 상자의 TERM 이 Ghostty 여도 바이트 골든이 갈리지 않게.
+            if not self.is_headless:
+                from .clientutil import install_extended_underline
+                install_extended_underline()
             self.tabbar.display = self.tab_bar_always
             self.view.focus()
             # 클라 코드 버전을 백그라운드(executor)로 계산해 채운다 — startup 핫패스
@@ -2048,6 +2111,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 # pytmux-705: `kind:"list"` 도 받는다(`clientspec.PluginListScreen`).
                 if msg.get("kind") == "list":
                     self._open_plugin_list(msg)
+                elif msg.get("kind") == "confirm":
+                    self._open_plugin_confirm(msg)
                 else:
                     self._open_plugin_text(msg)
             elif t == "enter_block_mode":
@@ -2074,6 +2139,11 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 # clientnotices.normalize 가 info 로 낮춘다(구/신 버전 혼재 안전).
                 # secs/dismissable 는 서버가 실은 값이 우선, 없으면 등급 기본값.
                 _sev = msg.get("sev")
+                # pytmux-1004: 붙기에 실패한 **새** 호스트는 인자 이력에서 되무른다.
+                if msg.get("key") == "rnotice.attach_fail":
+                    _kw = msg.get("kw") if isinstance(msg.get("kw"), dict) else {}
+                    if isinstance(_kw.get("target"), str):
+                        self._arghist_attach_failed(_kw["target"])
                 # 유지 시간은 0.5~60초로 자른다 — NaN·inf·음수·문자열은 등급 기본값으로
                 # (검수 pytmux-34 #4 덧붙임: 상류가 `secs: 1e9` 로 알림을 못 박지 않게).
                 try:
@@ -2547,8 +2617,10 @@ def build_client_app(sock_path: str, config: dict | None = None,
                 self.prefix_bytes = _key_to_ctrl_bytes(self.prefix_key)
             elif name == "mouse":
                 self.mouse_enabled = val.lower() in ("on", "true", "1", "yes")
+                self._sync_shift_escape()       # pytmux-972
             elif name in ("mouse-drag-copy", "mouse_drag_copy"):
                 self.mouse_drag_copy = drag_copy_policy(val)
+                self._sync_shift_escape()       # pytmux-972
             elif name in ("set-clipboard", "set_clipboard"):
                 # 패널 안 앱이 OSC 52 로 넣으라 한 글을 **이 클라의** OS 클립보드에
                 # 쓸지. 클라마다 따로 정한다 — 한 세션에 여러 사람이 붙어 있을 때
@@ -2836,6 +2908,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
             self.aliases = cfg.get("aliases", {})
             self.hooks = cfg.get("hooks", {})
             self.mouse_enabled = cfg["mouse"]
+            self.mouse_drag_copy = drag_copy_policy(cfg.get("mouse_drag_copy"))
+            self._sync_shift_escape()           # pytmux-972
             self.mode_keys = cfg["mode_keys"]
             self.status.bg = cfg["status_bg"]
             self.status.fg = cfg["status_fg"]

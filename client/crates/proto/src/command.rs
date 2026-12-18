@@ -32,6 +32,25 @@ pub enum FoldOp {
     Clear,
 }
 
+/// [`Command::AskClose`] 가 무엇을 닫나(pytmux-1006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseVerb {
+    KillPane,
+    KillWindow,
+    CloseWindow,
+}
+
+impl CloseVerb {
+    /// 서버 action 이름 — 맨 변형과 **같은 이름**이다(새 명령을 만들지 않는다).
+    pub fn action(self) -> &'static str {
+        match self {
+            CloseVerb::KillPane => "kill_pane",
+            CloseVerb::KillWindow => "kill_window",
+            CloseVerb::CloseWindow => "close_window",
+        }
+    }
+}
+
 /// 서버에 보낼 명령.
 ///
 /// 각 변형이 `servercmd.py` 의 `@_cmd("...")` 하나에 대응한다.
@@ -71,6 +90,12 @@ pub enum Command {
     KillWindow,
     /// 현재 탭을 닫되 탭 안 앱·셸·손자까지 끝낸다(pytmux-722 `close_window` · 원격 탭은 서버가 거부).
     CloseWindow,
+    /// **사람이 친** `kill-pane`·`kill-tab`·`close-tab`(pytmux-1006) — 같은 action 에 `ask: true` 를
+    /// 싣는다. 그 안에서 셸이 아닌 앱이 돌면 서버가 닫지 않고 확인 판(`plugin_screen` confirm ·
+    /// 화면 id `close-busy`)을 보낸다 — 그 판은 `SpecAsk` 로 그리고 답은 `PluginAction` 으로
+    /// 돌아간다(새 화면이 없다). 셸뿐이면 종전대로 바로 닫힌다. 키·`[x]`·트리처럼 이미 확인을
+    /// 거친 길은 맨 변형(`KillPane`·`KillWindow`)을 그대로 쓴다 — 두 번 묻지 않는다.
+    AskClose(CloseVerb),
     /// 현재 탭을 index 위치로 옮긴다.
     /// 지금 탭을 **방향으로** 옮긴다(`move_current_tab` — `left`/`right`/`first`/`last`).
     ///
@@ -573,6 +598,7 @@ impl Command {
             Command::NewWindow { .. } => "new_window",
             Command::KillWindow => "kill_window",
             Command::CloseWindow => "close_window",
+            Command::AskClose(verb) => verb.action(),
             Command::MoveCurrentTab { .. } => "move_current_tab",
             Command::MoveWindow { .. } => "move_window",
             Command::RenameWindow { .. } => "rename_window",
@@ -702,6 +728,7 @@ impl Command {
             }
             Command::KillWindow => json!({}),
             Command::CloseWindow => json!({}),
+            Command::AskClose(_) => json!({ "ask": true }),
             Command::MoveCurrentTab { direction } => json!({ "where": direction }),
             Command::MoveWindow { index } => json!({ "index": index }),
             Command::RenameWindow { name } => json!({ "name": name }),
@@ -960,6 +987,7 @@ impl Command {
             },
             Command::KillWindow,
             Command::CloseWindow,
+            Command::AskClose(CloseVerb::KillPane),
             Command::MoveCurrentTab { direction: "left" },
             Command::MoveWindow { index: 1 },
             Command::RenameWindow { name: "x".into() },
@@ -1700,6 +1728,7 @@ mod tests {
             Command::Fold { .. } => 82,
             Command::TabPreview { .. } => 83,
             Command::CloseWindow => 84,
+            Command::AskClose(_) => 89,
             // 37 은 pytmux-802 가 걷은 `SetPluginEnabled` 의 자리였다 — 맨 끝(86)을 옮겼다.
             Command::SetHistoryLimit { .. } => 37,
             Command::ImeFix { .. } => 88,
@@ -1707,7 +1736,7 @@ mod tests {
     }
 
     /// `variant_index` 가 돌려주는 값의 가짓수. 변형을 늘리면 여기도 늘려야 한다.
-    const VARIANT_COUNT: usize = 89;
+    const VARIANT_COUNT: usize = 90;
 
     #[test]
     fn claude_exact_carries_text_and_expect_only_when_writing() {
@@ -2313,13 +2342,15 @@ pub fn line_command(line: &base::cmdline::Line, ctx: &LineCtx<'_>) -> LineOut {
         Line::Input(bytes) => LineOut::Input(bytes.clone()),
         Line::WindowSizeCycle => send(Command::CycleWindowSize),
         Line::HistoryLimit(value) => send(Command::SetHistoryLimit { value: *value }),
-        // 친 `kill-tab` — 정본 `_run_command` 의 그 갈래(확인 없이). 원격 탭은 kill_window 를
+        // 친 `kill-tab` — 정본 `_run_command` 의 그 갈래(클라는 안 묻는다 · 앱이 돌면 서버가 묻는다). 원격 탭은 kill_window 를
         // 서버가 거부하므로(§1.7-c) **그 탭 하나만** 뗀다(`[x]` 와 같은 라우팅).
+        // 로컬 탭은 `ask` 를 싣는다(pytmux-1006) — 앱이 돌면 서버가 묻고, 셸뿐이면 바로 닫는다.
         Line::KillTab => match ctx.remote {
             Some((host, index)) => send(Command::RemoteDetach { host: host.to_owned(), index: Some(index) }),
-            None => send(Command::KillWindow),
+            None => send(Command::AskClose(CloseVerb::KillWindow)),
         },
-        Line::KillPane => send(Command::KillPane),
+        Line::KillPane => send(Command::AskClose(CloseVerb::KillPane)),
+        Line::MenuKillPane => send(Command::KillPane),
         // 은퇴한 명령(pytmux-880 · 934) — **클라가 안내한다. 서버로는 안 보낸다.** 이름을 서버에
         // 맡기면 옛 서버(은퇴 전 판)는 그 기능을 실제로 돌린다. 정본 `handle_command` 도 같은 표를
         // 보고 제 손으로 `display_message` 한다.
@@ -2456,7 +2487,8 @@ pub fn action_to_command(action: base::Action) -> Option<Command> {
             cmd: Some("claude".into()),
         }),
         Action::KillTab => Some(Command::KillWindow),
-        Action::CloseTab => Some(Command::CloseWindow),
+        // close-tab 은 명령(팔레트·`esc :`)으로만 닿는다 — 정본처럼 `ask` 를 싣는다(pytmux-1006).
+        Action::CloseTab => Some(Command::AskClose(CloseVerb::CloseWindow)),
         Action::NextTab => Some(Command::NextWindow),
         Action::PrevTab => Some(Command::PrevWindow),
         Action::LastTab => Some(Command::LastWindow),

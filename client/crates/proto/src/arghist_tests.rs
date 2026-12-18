@@ -40,6 +40,51 @@ fn the_bucket_table_matches_the_python_command_arghist() {
     assert_eq!(bucket(Prompt::RenameTab), None);
 }
 
+/// pytmux-1004 — 붙기에 실패한 **새** 호스트(오타 `pla`)는 이력에서 빠진다. 안 빠지면
+/// 맨 위 후보로 서서 다음 `remote-attach ⏎` 가 같은 오타로 또 실패한다.
+#[test]
+fn a_failed_new_attach_host_is_dropped_but_a_known_one_stays() {
+    let mut hist = ArgHist::default();
+    hist.record(REMOTE_HOST, "playground-host");
+    // 새 호스트 · 두 입구(팔레트 줄 + 물음 대답)를 다 지나도 보류가 안 풀린다.
+    hist.record_attach("pla");
+    hist.record_attach("pla");
+    assert_eq!(hist.recent(REMOTE_HOST), vec!["pla", "playground-host"]);
+    // 다른 대상의 실패는 건드리지 않는다.
+    assert!(!hist.attach_failed("alienware"));
+    assert!(hist.attach_failed("pla"));
+    assert_eq!(hist.recent(REMOTE_HOST), vec!["playground-host"]);
+    // 한때 붙었던(이미 이력에 있던) 호스트는 실패해도 남는다.
+    hist.record_attach("playground-host");
+    assert!(!hist.attach_failed("playground-host"));
+    assert_eq!(hist.recent(REMOTE_HOST), vec!["playground-host"]);
+    // 다중홉은 서버의 링크 이름(`B>C`)으로 온다.
+    hist.record_attach("boxC via boxB");
+    assert!(!hist.attach_failed("boxC"));
+    assert!(hist.attach_failed("boxB>boxC"));
+    assert_eq!(hist.recent(REMOTE_HOST), vec!["playground-host"]);
+}
+
+#[test]
+fn the_attach_fail_notice_reaches_the_view_with_its_target() {
+    let mut s = crate::session::SessionState::default();
+    let msg: crate::message::ServerMessage = serde_json::from_str(
+        r#"{"t":"notice","text":"remote-attach pla 실패 — x","sev":"error",
+            "key":"rnotice.attach_fail","kw":{"target":"pla","why":"x"}}"#,
+    )
+    .unwrap();
+    s.apply(msg);
+    assert_eq!(s.take_attach_failures(), vec!["pla".to_owned()]);
+    assert!(s.take_attach_failures().is_empty());
+    // 다른 알림은 실패로 안 센다.
+    let ok: crate::message::ServerMessage = serde_json::from_str(
+        r#"{"t":"notice","text":"m","key":"rnotice.attach_merged","kw":{"target":"pla"}}"#,
+    )
+    .unwrap();
+    s.apply(ok);
+    assert!(s.take_attach_failures().is_empty());
+}
+
 #[test]
 fn a_broken_file_starts_empty_instead_of_failing() {
     let dir = std::env::temp_dir().join(format!("pytmux-arghist-bad-{}", std::process::id()));

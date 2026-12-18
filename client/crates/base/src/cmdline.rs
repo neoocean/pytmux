@@ -98,10 +98,14 @@ pub enum Line {
     HistoryLimit(u32),
     /// `history-limit <숫자 아닌 값>` — 정본은 사용법만 알린다.
     HistoryLimitUsage,
-    /// 친 `kill-tab` — 확인 없이(로컬 = `kill_window` · 활성 원격 탭 = 그 탭만 떼기).
+    /// 친 `kill-tab` — 클라는 안 묻는다(로컬 = `kill_window` + `ask` · 활성 원격 탭 = 그 탭만
+    /// 떼기). 탭 안에서 앱이 돌면 **서버가** 묻는다(pytmux-1006).
     KillTab,
-    /// 친 `kill-pane` — 확인 없이.
+    /// 친 `kill-pane` — 클라는 안 묻고 `ask` 를 싣는다(앱이 돌면 서버가 묻는다 · pytmux-1006).
     KillPane,
+    /// 메뉴의 `kill_pane` — 정본 `_run_menu_action` 처럼 **묻지도 `ask` 를 싣지도 않는다**.
+    /// 사람이 친 명령만 서버 확인을 거친다(pytmux-1006 의 범위).
+    MenuKillPane,
     /// `inactive-dim [on|off]` — **이번 판만**(설정 파일에 안 쓴다). `None` 은 뒤집기.
     InactiveDim(Option<bool>),
     /// `strip-box-drawing [on|off]` — 이번 판만. `None` 은 뒤집기.
@@ -169,7 +173,7 @@ pub fn palette_run(action: Action) -> Run {
 /// 표는 `gen_command_line_fixture.py` 가 정본을 불러 뽑은 `menu` 칸과 견준다.
 pub fn menu_run(key: &str, action: Action) -> Run {
     match key {
-        "kill_pane" => Run::Line(Line::KillPane),
+        "kill_pane" => Run::Line(Line::MenuKillPane),
         _ => Run::Act(action),
     }
 }

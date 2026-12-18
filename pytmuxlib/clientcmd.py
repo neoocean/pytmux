@@ -57,6 +57,21 @@ from .keymap import (_key_to_ctrl_bytes, _tmux_key_to_textual,
 from .protocol import MIN_H, MIN_W, PROTO_VERSION, read_msg, write_msg
 
 
+def _attach_link_name(arg):
+    """`remote-attach` 인자(`C via B` 포함) → 서버가 알림 `target` 에 싣는 링크 이름
+    (`B>C` · 서버 `serverremote._link_name`). 아래 remote-attach 분기와 같은 via 규칙
+    (마지막 ` via ` · 양쪽이 비면 구분자가 아니다). 빈 인자면 None (pytmux-1004)."""
+    host = (arg or "").strip()
+    if not host:
+        return None
+    if " via " in host:
+        head, _, tail = host.rpartition(" via ")
+        head, tail = head.strip(), tail.strip()
+        if head and tail:
+            return f"{tail}>{head}"
+    return host
+
+
 def _shell_capture(cmd, env=None):
     """셸 명령 하나를 돌려 (stdout 글, 종료코드)를 돌려준다 — **워커 스레드용**(검수
     pytmux-34 #8). 실패(기동 불가·15초 초과)는 (오류 글, 1)."""
@@ -189,10 +204,33 @@ class _CommandMixin:
         hist = getattr(self, "_arghist", None)
         if hist is None:
             hist = self._arghist = {}
+        if canon == "remote-attach":
+            # pytmux-1004: **처음 보는** 호스트는 결과가 날 때까지 보류한다 — 실패 알림
+            # (rnotice.attach_fail)이 오면 _arghist_attach_failed 가 되무른다. 이미 이력에
+            # 있던 호스트는 보류하지 않는다(일시적 실패로 아는 상자가 사라지면 안 된다).
+            pend = getattr(self, "_arghist_probation", None)
+            if not (pend and pend[0] == arg):
+                known = arg in hist.get(bucket, [])
+                link = _attach_link_name(arg)
+                self._arghist_probation = None if known or not link else (arg, link)
         cur = [a for a in hist.get(bucket, []) if a != arg]   # 중복 제거→최근으로
         cur.insert(0, arg)
         hist[bucket] = cur[:self._ARGHIST_MAX]
         self._save_arghist()
+
+    def _arghist_attach_failed(self, target):
+        """서버가 `remote-attach <target>` 실패를 알렸다(pytmux-1004). 보류 중인 **새**
+        호스트가 그 대상이면 이력에서 뺀다 — 안 빼면 오타(`pla`)가 맨 위 후보로 남아
+        다음 `remote-attach ⏎` 가 같은 오타로 또 실패한다. 뺐으면 True."""
+        pend = getattr(self, "_arghist_probation", None)
+        if not pend or pend[1] != target:
+            return False
+        self._arghist_probation = None
+        bucket = COMMAND_ARGHIST["remote-attach"]
+        hist = getattr(self, "_arghist", {}) or {}
+        hist[bucket] = [a for a in hist.get(bucket, []) if a != pend[0]]
+        self._save_arghist()
+        return True
 
     def open_prompt(self, purpose, placeholder="", initial="", action=None,
                     suggest=None):
@@ -723,7 +761,9 @@ class _CommandMixin:
             orient = "lr" if "-h" in args else "tb"
             self.send_cmd("split", orient=orient)
         elif c in ("kill-pane", "killp"):
-            self.send_cmd("kill_pane")
+            # pytmux-1006: 친 명령은 `ask` 를 싣는다 — 패널에서 앱이 돌면 서버가 닫지 않고
+            # 확인 판(plugin_screen confirm)을 보낸다. 셸뿐이면 종전대로 바로 닫힌다.
+            self.send_cmd("kill_pane", ask=True)
         elif c in ("new-tab", "newt", "new-window", "neww"):
             self.send_cmd("new_window")
         elif c in ("new-claude-tab", "new-claude-window"):
@@ -741,12 +781,13 @@ class _CommandMixin:
                 self.send_cmd("remote_detach", host=rhost,
                               index=self._active_tab_index())
             else:
-                self.send_cmd("kill_window")
+                # pytmux-1006: 탭 안에서 앱이 돌면 서버가 묻는다(셸뿐이면 바로 닫는다).
+                self.send_cmd("kill_window", ask=True)
         elif c == "close-tab":
             # pytmux-722: kill-tab 과 달리 탭의 앱·셸·손자까지 끝낸다. 원격 탭은 서버가
             # §1.7-c 로 거부한다(remote_detach 로 갈음하지 않는다 — 원격 앱이 계속 돈다).
-            # 명령으로 친 것은 확인 없이 닫는다(pytmux-624 · kill-tab 과 같다).
-            self.send_cmd("close_window")
+            # 셸뿐인 탭은 확인 없이 닫고(pytmux-624), 앱이 돌면 서버가 묻는다(pytmux-1006).
+            self.send_cmd("close_window", ask=True)
         elif c in ("next-tab", "next-window", "next"):
             self.send_cmd("next_window")
         elif c in ("previous-tab", "prev-tab", "previous-window", "prev"):

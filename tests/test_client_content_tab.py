@@ -191,9 +191,16 @@ async def test_resize_refolds_to_new_width():
     async def body(app, pilot, srv):
         await _open_about(app, pilot)
         st = _state(app)
+        # pytmux-978: 자료가 와도 `st.lines` 는 다음 합성에서야 지어진다 — 그 전에 재면 `wide` 가
+        # 「불러오는 중」 한 줄이고, 그러면 아래 대기가 **옛 폭(110)** 으로 지은 첫 문서에 풀려
+        # 67칸 줄을 50칸 상한에 댔다(부하가 있는 전체 스위트에서만). 넓은 폭으로 지어진 뒤에 재고,
+        # 줄인 뒤에는 **새 폭으로 지어진 것**(`_sig[0]` = 접은 폭)을 기다린다.
+        assert await wait_until(pilot, lambda: st._sig and st._sig[0] > 50 and len(st.lines) > 1), \
+            "넓은 폭의 문서가 안 지어졌다"
         wide = len(st.lines)
         await pilot.resize_terminal(50, 16)
-        await wait_until(pilot, lambda: len(st.lines) > wide)
+        assert await wait_until(pilot, lambda: st._sig and st._sig[0] <= 50 and len(st.lines) > wide), \
+            f"좁힌 폭으로 다시 안 접었다: sig={st._sig} · {len(st.lines)} ≤ {wide}"
         for ln in st.lines:
             assert sum(mdtext.cells(t) for t, _r, _u in ln) <= 50, ln
     await _with_app(body)

@@ -854,13 +854,15 @@ def run_relay_proxy(sock_path: str, host: str) -> int:
         return 1
     import subprocess
     import threading
+    # 아래 지역변수 proc 가 모듈 proc 를 가리므로 별칭으로 집는다.
+    from . import proc as _proc_mod
     try:
         proc = subprocess.Popen(
             ["ssh", "-T", "-o", "BatchMode=yes",
              "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--",
              host, "pytmux", "stdio-proxy"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE)
+            stderr=subprocess.PIPE, **_proc_mod.no_window_kwargs())  # pytmux-1005
     except OSError as e:
         # B 에 ssh 가 없거나 실행 못 함 — 이 줄이 A 의 notice 에 그대로 뜬다.
         _err(f"ssh 를 실행하지 못했습니다: {e}")

@@ -160,7 +160,8 @@ def test_canonical_client_close_tab_sends_close_window():
         # 원격 탭을 보는 중이어도 remote_detach 로 갈음하지 않는다(서버가 거부한다).
         _active_remote_host=lambda: "far", _active_tab_index=lambda: 3)
     clientcmd._CommandMixin._run_command(fake, "close-tab")
-    assert sent == [("close_window", {})], sent
+    # 친 명령은 `ask` 를 싣는다 — 탭에서 앱이 돌면 서버가 묻는다(pytmux-1006).
+    assert sent == [("close_window", {"ask": True})], sent
     sent.clear()
     clientcmd._CommandMixin._run_command(fake, "kill-tab")     # 대조군 — 종전 라우팅
     assert sent == [("remote_detach", {"host": "far", "index": 3})], sent

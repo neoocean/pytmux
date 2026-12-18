@@ -4680,6 +4680,26 @@ fn pump_until(view: &mut SessionView, mut done: impl FnMut(&SessionView) -> bool
     }
 }
 
+/// **진짜 셸**을 띄우는 시험이 그 결과를 기다리는 한 자리(pytmux-975).
+///
+/// 조건이 서면 바로 돌아오므로 상한은 통과 시간을 안 늘린다. 상한이 넉넉한 까닭: 이
+/// 상자는 프로세스 기동이 겹치면 10초를 넘기기도 하고(합본 게이트 안에서 종전 5초
+/// 상한 — `25ms × 200` — 이 두 시험을 떨어뜨렸다), 셸이 뜨는 시간은 이 시험이 재는
+/// 것이 아니다. 단언은 부르는 쪽이 제 문구로 한다 — 그래서 bool 을 돌려준다.
+fn pump_until_shell(view: &mut SessionView, mut done: impl FnMut(&SessionView) -> bool) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        view.pump_headless();
+        if done(view) {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
 #[test]
 fn the_link_ending_is_noticed() {
     // pytmux-585: 예고 없는 끝은 **곧장 끝이 아니다** — 정본처럼 드롭 예산(25회)만큼 다시
@@ -4851,13 +4871,7 @@ fn a_shell_result_reaches_the_screen_through_pump() {
         view.pump_headless();
     }
     // 스레드 결과를 기다린다. **안 기다리면 아무 일도 안 일어난 채로 통과한다**(G8p §4.1).
-    for _ in 0..200 {
-        view.pump_headless();
-        if !view.state.shell_output().is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
+    pump_until_shell(&mut view, |v| !v.state.shell_output().is_empty());
     let out = view.state.shell_output().join("\n");
     assert!(out.contains("pytmuxhello"), "셸 결과가 화면에 안 담겼다: {out:?}");
 }
@@ -5516,21 +5530,17 @@ fn shell_output_reaches_the_server_buffer_and_else_runs_in_the_gui_too() {
         view.handle_key(key, mods);
         view.pump_headless();
     }
-    for _ in 0..200 {
-        view.pump_headless();
-        if !view.state.shell_output().is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
-    view.pump_headless();
-    assert!(
+    // 셸 결과(화면)와 서버 버퍼행(set_buffer) 둘 다를 기다린다 — 종전에는 앞의 것만
+    // 기다리고 뒤의 것을 바로 단언했다.
+    let buffered = |sent: &std::sync::Mutex<Vec<Outgoing>>| {
         sent.lock().unwrap().iter().any(|o| matches!(
             o,
             Outgoing::Command(Command::SetBuffer { text }) if text.contains("pytmuxbuf")
-        )),
-        "출력이 서버 버퍼로 안 갔다"
-    );
+        ))
+    };
+    pump_until_shell(&mut view, |v| !v.state.shell_output().is_empty() && buffered(&sent));
+    view.pump_headless();
+    assert!(buffered(&sent), "출력이 서버 버퍼로 안 갔다");
     // ② if-shell 실패 갈래 — `exit 1 | clear-history | redraw` 는 redraw 를 돌린다.
     view.handle_key(Key::Escape, Mods::NONE); // 셸 결과 화면 닫기
     view.pump_headless();
@@ -5543,18 +5553,12 @@ fn shell_output_reaches_the_server_buffer_and_else_runs_in_the_gui_too() {
         view.handle_key(key, mods);
         view.pump_headless();
     }
-    let mut redrew = false;
-    for _ in 0..200 {
-        view.pump_headless();
-        if sent.lock().unwrap().iter().any(|o| matches!(
+    let redrew = pump_until_shell(&mut view, |_| {
+        sent.lock().unwrap().iter().any(|o| matches!(
             o,
             Outgoing::Command(Command::RequestRedraw)
-        )) {
-            redrew = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
+        ))
+    });
     assert!(redrew, "실패 갈래의 redraw 가 안 나갔다");
     assert!(
         !sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Command(Command::ClearHistory))),
@@ -5834,15 +5838,9 @@ fn if_shell_then_runs_a_command_line_with_arguments() {
     view.config = base::Config::parse("bind -n F9 if-shell 'exit 0' 'send-keys foo'");
     view.handle_key(Key::Function(9), Mods::NONE);
     // 조건은 스레드에서 돈다 — 안 기다리면 아무 일도 안 일어난 채로 통과한다.
-    let mut hit = false;
-    for _ in 0..200 {
-        view.pump_headless();
-        if sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Input(b) if b == b"foo")) {
-            hit = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
+    let hit = pump_until_shell(&mut view, |_| {
+        sent.lock().unwrap().iter().any(|o| matches!(o, Outgoing::Input(b) if b == b"foo"))
+    });
     assert!(hit, "if-shell 의 then 이 안 돌았다: {:?}", sent.lock().unwrap());
 }
 
@@ -6154,18 +6152,12 @@ fn the_claude_limit_hook_shell_sees_the_pytmux_env() {
     }
     view.pump_headless();
     assert_eq!(view.shell_spawns, 1, "한도 상승 한 번에 셸이 한 번 떠야 한다");
-    let mut got = false;
-    for _ in 0..200 {
-        view.pump_headless();
-        if sent.lock().unwrap().iter().any(|o| matches!(
+    let got = pump_until_shell(&mut view, |_| {
+        sent.lock().unwrap().iter().any(|o| matches!(
             o,
             Outgoing::Command(Command::SetBuffer { text }) if text.contains("claude-limit/work")
-        )) {
-            got = true;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
+        ))
+    });
     assert!(
         got,
         "훅 셸이 PYTMUX_* 를 못 봤다: 셸 출력 {:?} · 알림 {:?}",
@@ -12052,6 +12044,42 @@ fn cancelling_a_plugin_confirm_does_nothing_at_all() {
     );
 }
 
+/// 서버가 «앱이 도는 패널을 닫을까» 를 묻는 판(pytmux-1006 · 화면 id `close-busy`).
+fn close_busy_ask() -> ServerMessage {
+    serde_json::from_value(serde_json::json!({
+        "t": "plugin_screen", "id": "close-busy", "kind": "confirm",
+        "title": "이 패널에서 python 이(가) 실행 중입니다. 정말 닫을까요?", "hint": "",
+        "rows": [], "text": "", "note": "", "selected": 0, "keys": {"enter": "apply"},
+        "i18n": {"title": {"fmt": "이 패널에서 {procs} 이(가) 실행 중입니다. 정말 닫을까요?",
+                           "args": {"procs": "python"}}}
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_busy_close_ask_from_the_server_is_shown_and_yes_answers_apply() {
+    // pytmux-1006 — 친 kill-pane 에 서버가 확인 판을 보낸다. 요청 없이 와도 뜨고(앱 이름이
+    // 보인다), `y` 는 그 판의 `apply` 를 `input: "y"` 로 돌려준다 — 서버가 대상을 닫는다.
+    let painted = painted_after(vec![layout_one_pane(), close_busy_ask()], &[]);
+    assert!(painted_contains(&painted, "python"), "무엇이 도는지가 안 보인다: {painted:?}");
+    let sent = sent_after(vec![layout_one_pane(), close_busy_ask()], &[(Key::Char('y'), Mods::NONE)]);
+    let frames: Vec<serde_json::Value> = sent.iter().map(|o| o.to_frame()).collect();
+    let answers: Vec<&serde_json::Value> =
+        frames.iter().filter(|f| f["action"] == "plugin_action").collect();
+    assert_eq!(answers.len(), 1, "답이 한 번 나가야 한다: {frames:?}");
+    assert_eq!(
+        (answers[0]["id"].as_str(), answers[0]["do"].as_str(), answers[0]["input"].as_str()),
+        (Some("close-busy"), Some("apply"), Some("y")),
+        "{frames:?}"
+    );
+    // Enter 는 기본 '아니오' — 아무것도 안 나간다(되돌릴 수 없는 판의 규칙).
+    let sent = sent_after(vec![layout_one_pane(), close_busy_ask()], &[(Key::Enter, Mods::NONE)]);
+    assert!(
+        !sent.iter().map(|o| o.to_frame()).any(|f| f["action"] == "plugin_action"),
+        "Enter(기본 아니오)로 닫기가 나갔다"
+    );
+}
+
 #[test]
 fn the_input_method_state_goes_up_as_a_fact_not_a_drawing() {
     // ★ 이 배선은 오래 **라이브 스크린샷으로만** 잡혔다(GUI 에 큐 오라클이 없다던 그
@@ -12848,8 +12876,9 @@ fn closing_a_remote_tab_detaches_that_one_tab_on_every_road() {
 
 #[test]
 fn a_typed_kill_tab_goes_out_without_the_confirm_board_on_every_typed_road() {
-    // pytmux-624 — 정본 `_run_command` 의 `kill-tab` 갈래는 묻지 않는다(확인 판은 `[x]`·`esc x`
-    // 의 몫이다). 친 길 셋(팔레트 · 명령 줄 실행기 · `bind`)과 판의 둘(로컬 · 활성 원격)을 잰다.
+    // pytmux-624 — 정본 `_run_command` 의 `kill-tab` 갈래는 **클라가** 묻지 않는다(확인 판은 `[x]`·
+    // `esc x` 의 몫이다). 친 길 셋(팔레트 · 명령 줄 실행기 · `bind`)과 판의 둘(로컬 · 활성 원격)을 잰다.
+    // pytmux-1006 — 로컬 탭은 `ask: true` 를 실어 보낸다(탭 안에서 앱이 돌면 **서버가** 묻는다).
     type Road = fn(&mut SessionView);
     let roads: [(&str, Road); 3] = [
         ("팔레트 kill-tab", |v| {
@@ -12881,7 +12910,7 @@ fn a_typed_kill_tab_goes_out_without_the_confirm_board_on_every_typed_road() {
     ];
     for (name, road) in roads {
         for (board, messages, want) in [
-            ("로컬", local.clone(), Command::KillWindow),
+            ("로컬", local.clone(), Command::AskClose(proto::command::CloseVerb::KillWindow)),
             ("원격", remote_tab_active(), Command::RemoteDetach { host: "box".into(), index: Some(2) }),
         ] {
             let (mut view, tx, sent) = harness();
@@ -12897,7 +12926,9 @@ fn a_typed_kill_tab_goes_out_without_the_confirm_board_on_every_typed_road() {
                 .unwrap()
                 .iter()
                 .filter_map(|o| match o {
-                    Outgoing::Command(c @ (Command::KillWindow | Command::RemoteDetach { .. })) => Some(c.clone()),
+                    Outgoing::Command(
+                        c @ (Command::KillWindow | Command::AskClose(_) | Command::RemoteDetach { .. }),
+                    ) => Some(c.clone()),
                     _ => None,
                 })
                 .collect();
@@ -12908,7 +12939,8 @@ fn a_typed_kill_tab_goes_out_without_the_confirm_board_on_every_typed_road() {
 
 #[test]
 fn a_typed_close_tab_sends_close_window_on_every_typed_road_local_and_remote() {
-    // pytmux-722 — 정본 `_run_command` 의 `close-tab` 갈래는 묻지 않고 `close_window` 를 보낸다.
+    // pytmux-722 — 정본 `_run_command` 의 `close-tab` 갈래는 클라가 묻지 않고 `close_window` 를 보낸다
+    // (pytmux-1006 — `ask: true` 를 싣는다: 앱이 돌면 서버가 묻는다).
     // 원격 탭이어도 `remote_detach` 로 갈음하지 않는다(그건 원격 앱을 남긴다) — 거부는 서버 몫이다.
     type Road = fn(&mut SessionView);
     let roads: [(&str, Road); 3] = [
@@ -12955,12 +12987,19 @@ fn a_typed_close_tab_sends_close_window_on_every_typed_road_local_and_remote() {
                 .iter()
                 .filter_map(|o| match o {
                     Outgoing::Command(
-                        c @ (Command::CloseWindow | Command::KillWindow | Command::RemoteDetach { .. }),
+                        c @ (Command::CloseWindow
+                        | Command::KillWindow
+                        | Command::AskClose(_)
+                        | Command::RemoteDetach { .. }),
                     ) => Some(c.clone()),
                     _ => None,
                 })
                 .collect();
-            assert_eq!(closes, vec![Command::CloseWindow], "{name}·{board}: 나간 것이 정본과 다르다");
+            assert_eq!(
+                closes,
+                vec![Command::AskClose(proto::command::CloseVerb::CloseWindow)],
+                "{name}·{board}: 나간 것이 정본과 다르다"
+            );
         }
     }
 }

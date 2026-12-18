@@ -691,6 +691,7 @@
     "hooks",
     "mode_keys",
     "mouse",
+    "mouse_drag_copy",
     "prefix",
     "root_bindings",
     "status_bg",

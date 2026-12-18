@@ -74,6 +74,10 @@ async def test_no_transcript_path_is_noop_and_safe():
 
 
 async def test_path_resolution_is_cached_not_per_scan():
+    # 임시 디렉터리는 서버를 내린 «뒤에» 지운다(pytmux/pytmux-980): 서버가 살아 있으면
+    # executor 스레드가 그 트랜스크립트를 읽는 중일 수 있고, Windows 는 열린 파일을 못
+    # 지워 `with TemporaryDirectory()` 의 끝이 WinError 32 로 시험을 떨어뜨렸다(단언은 통과).
+    tmp = tempfile.TemporaryDirectory()
     srv, task, sock = await server_only()
     try:
         sess = srv.ensure_default_session(80, 24)
@@ -84,7 +88,8 @@ async def test_path_resolution_is_cached_not_per_scan():
         # Windows 패널은 실제 pid 가 생성 뒤에 온다(`_pane_shell_pid` 머리말).
         assert await harness.wait_for(lambda: srv._pane_shell_pid(p) > 0, timeout=15.0), \
             "패널 셸 pid 가 15초 안에 안 왔다"
-        with tempfile.TemporaryDirectory() as d:
+        if True:
+            d = tmp.name
             jp = os.path.join(d, "sess-1.jsonl")
             open(jp, "w").close()
             calls = {"n": 0}
@@ -109,6 +114,10 @@ async def test_path_resolution_is_cached_not_per_scan():
     finally:
         transcript.find_transcript = _ORIG_FIND
         await teardown(srv, task, sock)
+        try:
+            tmp.cleanup()
+        except OSError:
+            pass    # 그래도 남으면 OS 임시 정리에 맡긴다 — 이 시험이 재는 것이 아니다
 
 
 async def test_path_resolution_stays_off_the_loop_thread():

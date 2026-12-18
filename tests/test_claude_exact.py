@@ -10,6 +10,7 @@
   편집기 · Ctrl+G 를 못 받으면 timeout → 늦은 도우미는 abort · 무장 안 된 패널은 not_armed.
 """
 import asyncio
+import contextlib
 import json
 import os
 import subprocess
@@ -360,6 +361,20 @@ class _Client:
     remote_view = None
 
 
+@contextlib.asynccontextmanager
+async def _server_with_slack():
+    """실 서버 + 도우미 기한을 넉넉히(pytmux-977).
+
+    제품의 CLAIM_TIMEOUT(2초)은 «도우미가 안 오면 종전 경로로» 떨어지는 기한이다. 이 Windows 상자는
+    부하가 겹치면 프로세스 하나 기동에 10~28초가 걸려(실측), 채널이 옳은지를 재는 시험이 기동 속도에
+    떨어졌다. 시험은 채널의 정합을 재므로 기한만 넓힌다 — timeout 갈래를 재는 자리는 안에서
+    0.3초로 다시 좁힌다(patched 는 겹쳐도 바깥 값으로 되돌린다).
+    """
+    with patched(exactedit, CLAIM_TIMEOUT=30.0, DONE_TIMEOUT=60.0):
+        async with running_server() as t:
+            yield t
+
+
 async def _exact(server, client, sess, replies, **msg):
     n = len(replies)
     await exactedit.start(server, client, sess, msg)
@@ -378,7 +393,10 @@ async def _fake_pane(server, sess, tmp, name, extra_env=None):
     with patched(os, environ=env):
         server.new_window(sess, cmd=f"{sys.executable} {fake} --state {state}")
     pane = sess.active_window.active_pane
-    assert await wait_for(lambda: _state(state).get("ready"), timeout=20), "가짜 Claude 가 안 떴다"
+    # pytmux-977: 20초로는 모자랐다 — 이 Windows 상자는 보안 스택 탓에 프로세스 하나 띄우는 데
+    # 한가할 때 1~2초, 전체 스위트처럼 겹치면 10~28초가 걸린다(실측). 서면 바로 돌아오므로
+    # 넉넉한 상한은 녹색 경로를 늦추지 않는다.
+    assert await wait_for(lambda: _state(state).get("ready"), timeout=60), "가짜 Claude 가 안 떴다"
     return pane, state
 
 
@@ -388,7 +406,7 @@ async def test_exact_channel_round_trip_on_real_pty():
         rec_out = os.path.join(tmp, "rec.jsonl")
         base_env = {"VISUAL": f"{sys.executable} {rec}", "PYTMUX_TEST_REC_OUT": rec_out,
                     "TEMP": tmp, "TMP": tmp, "TMPDIR": tmp}
-        async with running_server() as (server, _, _):
+        async with _server_with_slack() as (server, _, _):
             replies = []
 
             async def send_to(c, obj):
@@ -528,7 +546,7 @@ async def test_exact_newlines_stale_and_quoted_visual_on_real_pty():
                   else f"'{sys.executable}' '{rec}'") + " --x"
         base_env = {"VISUAL": visual, "PYTMUX_TEST_REC_OUT": rec_out,
                     "TEMP": tmp, "TMP": tmp, "TMPDIR": tmp}
-        async with running_server() as (server, _, _):
+        async with _server_with_slack() as (server, _, _):
             replies = []
 
             async def send_to(c, obj):

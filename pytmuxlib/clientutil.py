@@ -309,6 +309,22 @@ def _deemoji_text(s: str) -> str:
 ALT_SCREEN_PASSTHRU_ON = "\x1b[?1047h"
 ALT_SCREEN_PASSTHRU_OFF = "\x1b[?1047l"
 
+# pytmux-972 — XTSHIFTESCAPE. Shift+마우스는 pytmux 의 몸짓이다(`mouse-drag-copy on` 이면
+# «패널 앱에 넘김», `shift` 면 «복사»). 그런데 Ghostty 같은 단말은 기본값이 Shift+마우스를
+# 자기 선택에 쓰고 앱에 안 보낸다 — `CSI > 1 s` 로 달라고 해야 넘겨준다. 모르는 단말은
+# 이 열을 무시한다(xterm 계열의 표준 질의 꼴).
+SHIFT_ESCAPE_ON = "\x1b[>1s"
+SHIFT_ESCAPE_OFF = "\x1b[>0s"
+
+
+def shift_escape_wanted(mouse_enabled, drag_policy) -> bool:
+    """호스트 단말에 Shift+마우스를 달라고 할까(pytmux-972).
+
+    마우스를 끈 사람(`mouse off`)과 `mouse-drag-copy off`(평드래그가 이미 앱에 가고
+    Shift 는 pytmux 의 몸짓이 아니다)는 **안 달라고 한다** — Shift 를 단말의 선택으로
+    남긴다. `drag_policy` 는 keymap.drag_copy_policy 로 이미 정규화한 값이다."""
+    return bool(mouse_enabled) and drag_policy != "off"
+
 
 def alt_screen_passthrough(platform: str | None = None, environ=None) -> bool:
     """바깥 단말에 대체 화면을 **따로** 알려야 하는가(pytmux-688).
@@ -806,6 +822,75 @@ def install_control_char_filter(app) -> bool:
     return True
 
 
+# ── pytmux-973: 확장 밑줄(물결·점·파선 · 밑줄 색)을 받는 호스트 단말에는 그대로 내보낸다 ──
+# Rich 는 `SGR 4:N`·`SGR 58` 을 못 낸다. 그래서 그 SGR 을 스타일의 meta 에 실어 두고, Textual 이
+# 폭 계산·자르기를 다 끝낸 뒤 SGR 을 붙이는 단 한 자리(`Strip.render_style`)에서 글자 앞에
+# 덧붙인다 — 세그먼트 글자에 제어열을 넣으면 폭과 잘림이 어긋난다. 끝의 `SGR 0` 이 58 도 푼다.
+# ⛔ 알려진 단말이 아니면 아무것도 안 바꾼다(스타일도 출력 바이트도 종전 그대로).
+_EXT_UL_TERM_PROGRAMS = frozenset({"ghostty", "kitty", "wezterm"})
+_EXT_UL_TERMS = frozenset({"xterm-ghostty", "xterm-kitty", "wezterm"})
+_EXT_UL_META = "pytmux.ul"
+_EXT_UL_COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
+_ext_underline = False          # install_extended_underline 이 켠다 · make_style 캐시 키의 일부
+
+
+def extended_underline_host(environ=None) -> bool:
+    """호스트 단말이 확장 밑줄(`SGR 4:3`·`58:2::r:g:b`)을 받는다고 알려져 있나(pytmux-973).
+
+    `PYTMUX_EXT_UNDERLINE=1|0` 이 판정을 덮는다(모르는 단말에서 켜 보거나, 알려진 단말에서
+    끄는 길). ssh 너머에서는 `TERM_PROGRAM` 이 안 넘어오는 일이 잦아 `TERM` 도 본다."""
+    env = os.environ if environ is None else environ
+    forced = env.get("PYTMUX_EXT_UNDERLINE")
+    if forced in ("0", "1"):
+        return forced == "1"
+    return (env.get("TERM_PROGRAM", "").lower() in _EXT_UL_TERM_PROGRAMS
+            or env.get("TERM", "").lower() in _EXT_UL_TERMS)
+
+
+def _ext_underline_sgr(d: dict) -> str:
+    """셀 스타일 dict 의 밑줄 종류(uk 3·4·5)와 색(uc)을 확장 SGR 로. 실을 것이 없으면 ''."""
+    sgr = ""
+    kind = d.get("uk")
+    if type(kind) is int and kind in (3, 4, 5):
+        sgr += f"\x1b[4:{kind}m"
+    color = d.get("uc")
+    if isinstance(color, str) and _EXT_UL_COLOR_RE.fullmatch(color):
+        r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+        sgr += f"\x1b[58:2::{r}:{g}:{b}m"
+    return sgr
+
+
+def install_extended_underline(environ=None) -> bool:
+    """알려진 호스트 단말이면 확장 밑줄을 켠다(멱등). 켰으면 True.
+
+    Textual 에 그 자리(`Strip.render_style`)가 없는 판이면 아무것도 안 하고 False — 종전대로
+    단일 밑줄로 접는다."""
+    global _ext_underline
+    if not extended_underline_host(environ):
+        return False
+    try:
+        from textual.strip import Strip
+    except Exception:
+        return False
+    if "render_style" not in Strip.__dict__:
+        return False
+    if not getattr(Strip, "_pytmux_ext_underline", False):
+        base = Strip.render_style        # 묶인 classmethod
+
+        def render_style(cls, style, text, color_system):
+            if style is not None and (style.underline or style.underline2) and style._meta:
+                sgr = style.meta.get(_EXT_UL_META)
+                if sgr:
+                    text = sgr + text
+            return base(style, text, color_system)
+
+        Strip.render_style = classmethod(render_style)
+        Strip._pytmux_ext_underline = True
+    _ext_underline = True
+    _style_cache.clear()
+    return True
+
+
 def make_style(d: dict) -> Style:
     """셀 스타일 dict → Rich `Style`(캐시).
 
@@ -818,7 +903,7 @@ def make_style(d: dict) -> Style:
     if not d or not isinstance(d, dict):
         return DEFAULT_STYLE
     try:
-        key = tuple(sorted(d.items()))
+        key = (_ext_underline, tuple(sorted(d.items())))
         st = _style_cache.get(key)
     except TypeError:
         return DEFAULT_STYLE
@@ -836,12 +921,18 @@ def make_style(d: dict) -> Style:
         # pytmux-783: OSC 8 링크 — Textual 이 이 값을 호스트 단말에 OSC 8 로 내보내므로
         # 제어 문자를 막는 `safe_link` 를 반드시 거친다.
         link = links.safe_link(d.get("ln"))
+        # pytmux-973: 받는 호스트 단말이면 확장 밑줄 SGR 을 meta 로 싣는다(install_extended_underline).
+        meta = None
+        if _ext_underline and ul:
+            sgr = _ext_underline_sgr(d)
+            if sgr:
+                meta = {_EXT_UL_META: sgr}
         try:
             st = Style(color=_rich_color(d.get("f")),
-                       bgcolor=_rich_color(d.get("b")), link=link, **attrs)
+                       bgcolor=_rich_color(d.get("b")), link=link, meta=meta, **attrs)
         except Exception:
             # 색은 이미 걸러 냈으므로 여기 오는 건 예상 밖이다. 그래도 속성은 지킨다.
-            st = Style(link=link, **attrs)
+            st = Style(link=link, meta=meta, **attrs)
         _style_cache[key] = st
     return st
 

@@ -2362,6 +2362,51 @@ async def test_remote_transport_ssh_keepalive_args():
     assert "ServerAliveCountMax=3" in argv, argv
 
 
+async def test_remote_transport_ssh_spawns_without_console_window():
+    """pytmux-1005: 콘솔 없는 Windows 서버(pythonw)가 ssh.exe 를 띄울 때 CREATE_NO_WINDOW
+    를 실어야 빈 ssh.exe 콘솔 창이 번쩍이지 않는다. 호출부가 proc.no_window_kwargs() 를
+    그대로 펼쳤는지를 잰다(POSIX 에선 둘 다 빈 dict)."""
+    from pytmuxlib import serverremote as sr, proc as P
+    srv, task, sock = await server_only()
+    captured = {}
+
+    async def _fake_exec(*args, **kw):
+        captured["kw"] = kw
+        raise OSError("no spawn (test)")
+
+    marker = {"creationflags": 0x08000000}
+    try:
+        with harness.patched(sr.asyncio, create_subprocess_exec=_fake_exec), \
+                harness.patched(P, no_window_kwargs=lambda: dict(marker)):
+            try:
+                await srv._remote_transport(host="goodhost", endpoint=None)
+            except OSError:
+                pass
+    finally:
+        await teardown(srv, task, sock)
+    kw = captured.get("kw", {})
+    assert kw.get("creationflags", 0) & 0x08000000, kw
+
+
+def test_relay_proxy_ssh_spawns_without_console_window():
+    """pytmux-1005: 중계 상자의 relay-proxy 가 다음 홉 ssh 를 띄울 때도 같은 플래그."""
+    import subprocess as _sp
+    from pytmuxlib import launcher as L, proc as P
+    captured = {}
+
+    def _fake_popen(argv, **kw):
+        captured["kw"] = kw
+        raise OSError("no spawn (test)")
+
+    with harness.patched(_sp, Popen=_fake_popen), \
+            harness.patched(P, no_window_kwargs=lambda: {"creationflags": 0x08000000}), \
+            harness.patched(L, _relay_host_ok=lambda h: True,
+                            _relay_allowed=lambda s, h: True):
+        rc = L.run_relay_proxy("", "goodhost")
+    assert rc == 1, rc
+    assert captured.get("kw", {}).get("creationflags", 0) & 0x08000000, captured
+
+
 async def test_remote_transport_rejects_ssh_option_injection():
     """S2: remote_attach 의 host 는 클라 cmd 에서 온 비신뢰 문자열이다. ssh 옵션
     인젝션('-oProxyCommand=…' → 임의 명령)·공백 호스트는 ssh 를 띄우기 **전에**

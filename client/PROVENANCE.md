@@ -92,6 +92,7 @@
 | `crates/warpui/src/rendering/wgpu/{mod.rs,resources.rs,mod_tests.rs,resources_tests.rs}` | Windows 첫 초기화에서 `WGPU_BACKEND` 가 없을 때 DX12부터 시도한다. 안정성·전력·기능 최상위만 확정하고 그 밖에는 표면부터 기존 전체 집합으로 다시 시도한다. 진단·저전력 조회·인스턴스 재생성은 전체 집합을 쓴다 | pytmux-991 · Vulkan 초기화 비용을 피하되 WARP가 하드웨어보다 앞서거나 전력 선호가 뒤집히지 않게 한다. pytmux-665의 GL 제외와 명시적 환경 설정을 유지한다 |
 | `crates/warpui_core/src/{core/app.rs,image_cache.rs,image_cache_tests.rs}` | 앱을 만들 때 SVG 글꼴 예열을 예약하지 않는다. usvg가 첫 글꼴을 요청할 때 기존 시스템 글꼴·Roboto 공유 DB를 연결하고 기본 선택기로 넘긴다 | pytmux-991 · SVG가 없거나 도형뿐인 경우 시스템 글꼴 전수 조사를 피한다. 글자가 든 SVG는 기존 렌더링과 픽셀을 비교한다 |
 | `crates/warpui/src/windowing/winit/{mod.rs,window.rs,event_loop/mod.rs}` | 창별 최소화 조회와 변화 훅(`watch_minimized`)을 제공한다 | pytmux-992 · 이벤트 루프에서 해당 창의 복원을 알려 GUI 펌프의 유휴 대기를 끊는다. winit의 최소화 조회를 사용한다 |
+| `crates/warpui/src/rendering/{glyph_cache.rs,mod.rs}` | 글리프 아틀라스 장 수 상한(8장)과 세대 무효화(`invalidate_glyph_atlases`)를 더했다 — 상한을 넘긴 다음 프레임 경계, 또는 무효화 요청 뒤 첫 프레임에 캐시를 통째로 비운다 | pytmux-1003 · 상류는 글리프를 내보내지 않아 아틀라스가 끝없이 컸다(실측 24장 · 96 MiB). 재임포트 시 `update_config` 의 두 조건과 시험 모듈을 되살린다 |
 
 ⚠ `examples/assets/numbers-1000ms.gif`(120KB)는 **남긴다** —
 `crates/warpui_core/src/image_cache_tests.rs` 가 `include_bytes!` 로 물고 있어 지우면

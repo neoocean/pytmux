@@ -185,7 +185,9 @@
     "jump_prompt": [
       "direction"
     ],
-    "kill_pane": [],
+    "kill_pane": [
+      "ask"
+    ],
     "kill_server": [],
     "kill_session": [
       "name"

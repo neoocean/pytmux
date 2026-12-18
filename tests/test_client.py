@@ -1099,6 +1099,42 @@ async def test_command_prompt_arg_history_recommend_and_complete():
     await _with_app(body)
 
 
+async def test_failed_new_remote_attach_host_leaves_the_arg_history():
+    """pytmux-1004: 붙기에 실패한 **새** 호스트(오타 `pla`)는 서버의 실패 알림
+    (rnotice.attach_fail)을 받으면 인자 이력에서 빠진다. 안 빠지면 맨 위 후보로 서서
+    다음 `remote-attach ⏎`(강조 후보 = 최근)가 같은 오타로 또 실패한다(라이브 2026-12-18).
+    이미 이력에 있던 호스트는 일시적 실패로 사라지면 안 된다."""
+    async def body(app, pilot, srv):
+        app._arghist = {}
+        app._arghist_probation = None
+        app._record_arg("remote-attach playground-host")
+        app._arghist_probation = None          # 그 호스트는 붙었던 것으로 친다
+        app._record_arg("remote-attach pla")
+        assert app._arghist_list("remote-attach") == ["pla", "playground-host"]
+        # 다른 대상의 실패 · 성공 알림은 건드리지 않는다.
+        app._dispatch({"t": "notice", "text": "x", "key": "rnotice.attach_fail",
+                       "kw": {"target": "alienware", "why": "x"}})
+        app._dispatch({"t": "notice", "text": "x", "key": "rnotice.attach_merged",
+                       "kw": {"target": "pla"}})
+        assert app._arghist_list("remote-attach") == ["pla", "playground-host"]
+        # 호출부까지: 알림 프레임이 _dispatch 를 지나 이력을 고친다.
+        app._dispatch({"t": "notice", "text": "remote-attach pla 실패 — x",
+                       "sev": "error", "key": "rnotice.attach_fail",
+                       "kw": {"target": "pla", "why": "x"}})
+        assert app._arghist_list("remote-attach") == ["playground-host"]
+        # 아는 호스트는 실패해도 남는다.
+        app._record_arg("remote-attach playground-host")
+        app._dispatch({"t": "notice", "text": "x", "key": "rnotice.attach_fail",
+                       "kw": {"target": "playground-host", "why": "x"}})
+        assert app._arghist_list("remote-attach") == ["playground-host"]
+        # 다중홉은 서버의 링크 이름(`B>C`)으로 온다.
+        app._record_arg("remote-attach boxC via boxB")
+        app._dispatch({"t": "notice", "text": "x", "key": "rnotice.attach_fail",
+                       "kw": {"target": "boxB>boxC", "why": "x"}})
+        assert app._arghist_list("remote-attach") == ["playground-host"]
+    await _with_app(body)
+
+
 async def test_command_prompt_executes_exact_name_with_substring_sibling():
     # 회귀: 명령 이름이 다른 명령의 부분문자열이면(예: 'help' ⊂ 'mouse-help') 후보가
     # 영영 안 사라져(_refresh_cands 의 'len==1 동일' 가드 미발동), Enter 가 매번 후보만
@@ -1744,9 +1780,10 @@ async def test_command_prompt_hangul_typo_recovery():
     async def body(app, pilot, srv):
         sent = []
         app.send_cmd = lambda a, **k: sent.append((a, k))
-        # "kill-pane" 를 IME 켠 채 치면 "ㅏㅑㅣㅣ-pane" → 복원돼 kill_pane 실행.
+        # "kill-pane" 를 IME 켠 채 치면 "ㅏㅑㅣㅣ-pane" → 복원돼 kill_pane 실행
+        # (친 명령이라 `ask` 를 싣는다 — pytmux-1006).
         app._run_command("ㅏㅑㅣㅣ-pane")
-        assert ("kill_pane", {}) in sent, sent
+        assert ("kill_pane", {"ask": True}) in sent, sent
     await _with_app(body)
 
 

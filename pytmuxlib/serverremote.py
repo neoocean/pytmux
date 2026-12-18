@@ -32,6 +32,7 @@ import time
 
 from . import content as _content
 from . import featurecalls_life, ipc, sshwrap
+from . import proc as _proc
 from .ime.autoswitch import CAP_CHECK_LEFT, CAP_CHECK_PROMPT
 from .protocol import (PROTO_VERSION, VIEW_LACKS_FIELD, frame_msg, parse_server_caps,
                        parse_view_lacks, read_msg, write_frames, write_msg)
@@ -870,12 +871,14 @@ class ServerRemoteMixin:
         # 달리 tail·이름·sticky 키를 하나도 안 건드린다. 분리형(`-J`, 값)으로 실어
         # 결합형 문법 차이를 피한다.
         jopt = ["-J", jump] if jump else []
+        # no_window_kwargs: Windows 서버는 콘솔 없는 pythonw 라, CREATE_NO_WINDOW 없이
+        # 콘솔 앱 ssh.exe 를 띄우면 빈 콘솔 창이 잠깐 떴다 사라진다(pytmux-1005).
         proc = await asyncio.create_subprocess_exec(
             "ssh", "-T", "-o", "BatchMode=yes",
             "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
             *jopt, *tail,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE)
+            stderr=asyncio.subprocess.PIPE, **_proc.no_window_kwargs())
         # 모든 실패 경로(readline 타임아웃·핸드셰이크 실패·readline 의 LimitOverrunError·
         # 취소)에서 ssh 자식과 그 파이프 3 fd 를 회수한다(H4: 좀비/fd 누수가 재연결
         # 스톰과 결합하던 것 차단). 성공 시에만 proc 를 호출자(RemoteLink)에 넘긴다.

@@ -31,6 +31,7 @@ import asyncio
 import os
 import time
 
+from . import closeask
 from . import content as _content
 from . import featurecalls_screens
 from . import featurecalls_io as _fio
@@ -164,10 +165,83 @@ class ServerCmdMixin:
     @_cmd("kill_pane", DYNAMIC)
     async def _cmd_kill_pane(self, client, sess, msg):
         pane = sess.active_window.active_pane if sess.active_window else None
+        if pane and msg.get("ask") is True:
+            # pytmux-1006: 명령으로 친 kill-pane — 앱이 돌고 있으면 닫지 않고 묻는다.
+            tab = sess.active_tab
+            procs = await self._close_busy_procs([pane])
+            if not self._close_target_alive(sess, tab.wid if tab else None, pane):
+                return FULL      # 기다리는 사이 사라졌다 — 닫을 것이 없다
+            if procs:
+                await self._ask_close(client, "kill_pane", procs,
+                                      wid=tab.wid if tab else None, pane=pane.id)
+                return HANDLED
         if pane:
             self.kill_pane(sess, pane)
             return HANDLED   # kill 은 트리 콜백에서 broadcast
         return FULL          # 죽일 패널 없음 → no-op 이지만 재동기
+
+    # ── 앱이 도는 패널·탭을 명령으로 닫을 때의 확인(pytmux-1006) ──
+    #
+    # 클라는 **사람이 친 명령**(esc : kill-pane · kill-tab · close-tab)에만 `ask: true` 를 싣는다.
+    # 키·[x]·트리처럼 이미 확인을 거친 길은 안 싣는다(두 번 묻지 않는다). 옛 클라는 안 싣고
+    # 옛 서버는 이 칸을 모르니 어느 쪽이든 종전대로 바로 닫는다.
+    #
+    # 묻는 판은 Tier C 화면 스펙(`plugin_screen` · kind `confirm`)이다 — 두 클라가 이미 그리는
+    # 모양이라 판을 새로 만들지 않는다. 답은 `plugin_action{id: CLOSE_ASK_ID, do: "apply"}` 로
+    # 돌아오고, 닫는 대상은 **판을 연 순간에 잡은 것**(패널 id · 탭 wid)이다 — 그 사이 활성
+    # 탭이 바뀌어도 엉뚱한 것을 닫지 않는다. 대상은 그 클라의 화면 보관함에 두어(연결 수명)
+    # 판을 내지 않은 서버·클라의 apply 는 아무것도 안 한다.
+    # 판의 모양·글은 `closeask` 한 자리다(서버 글 게이트가 판 짓는 파일을 통째로 훑는다).
+    CLOSE_ASK_ID = closeask.ID
+
+    async def _close_busy_procs(self, panes) -> list:
+        """`panes` 중 포그라운드가 **셸이 아닌** 것들의 명령 이름. 포그라운드를 새로 잰다
+        (표시용 캐시는 1초 이내만 그대로 쓴다)."""
+        shells = [p for p in panes if getattr(p, "content", None) is None]
+        tasks = self._queue_fg(shells)
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        return closeask.busy_names(self._fg_command_cached(p) for p in shells)
+
+    @staticmethod
+    def _close_target_alive(sess, wid, pane=None) -> bool:
+        tab = next((t for t in sess.tabs if t.wid == wid), None)
+        if tab is None:
+            return False
+        return pane is None or any(p is pane for p in tab.window.panes())
+
+    async def _ask_close(self, client, action, procs, *, wid, pane=None):
+        """그 클라에게만 확인 판을 보낸다(남의 화면에 뜨면 안 된다)."""
+        state = getattr(client, "plugin_state", None)
+        if isinstance(state, dict):
+            state[self.CLOSE_ASK_ID] = {"action": action, "wid": wid, "pane": pane}
+        await self._send_to(client, closeask.spec(action, procs))
+
+    async def _close_ask_answered(self, client, sess, do) -> None:
+        """확인 판의 답(`apply` = 닫기). 대기 중인 대상이 없거나 사라졌으면 아무것도 안 한다."""
+        state = getattr(client, "plugin_state", None)
+        want = state.pop(self.CLOSE_ASK_ID, None) if isinstance(state, dict) else None
+        if do != "apply" or not isinstance(want, dict) or sess is None:
+            return
+        wid, pid, action = want.get("wid"), want.get("pane"), want.get("action")
+        if action == "kill_pane":
+            tab = next((t for t in sess.tabs if t.wid == wid), None)
+            pane = next((p for p in tab.window.panes() if p.id == pid), None) if tab else None
+            if pane is not None:
+                self.kill_pane(sess, pane)      # 트리 콜백이 broadcast 한다
+            else:
+                await self._send_full(client)
+            return
+        idx = next((i for i, t in enumerate(sess.tabs) if t.wid == wid), None)
+        if idx is None:
+            await self._send_full(client)
+            return
+        self.select_window(sess, idx)
+        if action == "close_window":
+            await self._close_window_now(client, sess)
+        else:
+            self.kill_window(sess)
+            await self._after_window_closed(client, sess)
 
     @_cmd("select_pane", FULL)
     async def _cmd_select_pane(self, client, sess, msg):
@@ -561,6 +635,10 @@ class ServerCmdMixin:
         ⚠ 액션 이름의 칸은 `do` 다. `action` 은 **명령 디스패처의 것**이라(이 프레임의
         `action` 은 `plugin_action` 이다) 같은 이름을 쓰면 서로 덮는다.
         """
+        if msg.get("id") == self.CLOSE_ASK_ID:
+            # 코어가 낸 판(pytmux-1006 — 앱이 도는 패널·탭 닫기 확인)이라 기능 표로 안 간다.
+            await self._close_ask_answered(client, sess, str(msg.get("do", "")))
+            return
         await self._plugin_screen_reply(client, sess, {
             "id": str(msg.get("id", "")),
             "do": str(msg.get("do", "")),
@@ -1143,13 +1221,33 @@ class ServerCmdMixin:
         self.set_vt_parser(msg.get("value"))
 
     # ── 윈도우 / 세션 종료 ───────────────────────────────────────────────
+    async def _ask_close_tab(self, client, sess, msg, action) -> bool:
+        """pytmux-1006: 명령으로 친 kill-tab·close-tab — 탭의 패널 중 앱이 도는 것이 있으면
+        확인 판을 보내고 True(닫지 않는다). `ask` 가 없거나 셸뿐이면 False."""
+        tab = sess.active_tab
+        if msg.get("ask") is not True or tab is None:
+            return False
+        procs = await self._close_busy_procs(tab.window.panes())
+        if not procs or not self._close_target_alive(sess, tab.wid):
+            return False
+        # 기다리는 사이 활성 탭이 바뀌었으면 «그 탭»을 묻는다 — 답에서도 wid 로 찾는다.
+        await self._ask_close(client, action, procs, wid=tab.wid)
+        return True
+
     @_cmd("kill_window", HANDLED)
     async def _cmd_kill_window(self, client, sess, msg):
+        if await self._ask_close_tab(client, sess, msg, "kill_window"):
+            return
         self.kill_window(sess)
         await self._after_window_closed(client, sess)
 
     @_cmd("close_window", HANDLED)
     async def _cmd_close_window(self, client, sess, msg):
+        if await self._ask_close_tab(client, sess, msg, "close_window"):
+            return
+        await self._close_window_now(client, sess)
+
+    async def _close_window_now(self, client, sess):
         # close-tab(pytmux-722): kill_window 와 같되 앱·셸·손자까지 끝낸다. 원격 탭은
         # serverremote._REMOTE_BLOCK_ACTIONS 가 여기 오기 전에 거부한다.
         shell_only = self.close_window(sess) or 0

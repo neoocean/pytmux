@@ -258,7 +258,13 @@ def _posix_shell():
     셸이 아니라 **설치 안내로 매달리는 프로그램**이고, `shutil.which("bash")` 는 그것을
     준다. 실제로 이 박스에서 그 스텁을 물어 테스트가 20초 타임아웃으로 죽었다
     (2026-07-27 alienware). 그래서 골라 놓고 한 번 물어본다.
+
+    ★ 대답만으로도 모자란다 — 배포판이 깔린 WSL(`C:\\WINDOWS\\system32\\bash.exe`)은
+    `printf ok` 에는 대답하지만 Windows 경로(`D:\\…\\shell-integration.sh`)를 못 읽어,
+    시험이 「셸 escape 와 서버 unescape 가 어긋났다」는 **엉뚱한 결함**으로 떨어졌다
+    (2026-12-18 office1 — Git Bash 를 지운 뒤). 그래서 **그 스크립트를 읽을 수 있나**까지 묻는다.
     """
+    script = os.path.join(os.path.dirname(blocks_pkg.__file__), "shell-integration.sh")
     seen = []
     for name in ("zsh", "bash"):
         found = shutil.which(name)
@@ -267,7 +273,7 @@ def _posix_shell():
     seen.extend(p for p in _GIT_BASH if os.path.exists(p))
     for shell in seen:
         try:
-            probe = subprocess.run([shell, "-c", "printf ok"],
+            probe = subprocess.run([shell, "-c", "test -r %s && printf ok" % shlex.quote(script)],
                                    capture_output=True, timeout=5)
         except (OSError, subprocess.TimeoutExpired):
             continue

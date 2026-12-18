@@ -283,6 +283,13 @@ pub enum ServerMessage {
         /// (우리 카탈로그는 한국어 원문이 키라 그 이름으로는 못 찾는다).
         #[serde(default)]
         i18n: crate::session::I18nMap,
+        /// 정본 클라의 도메인 키(`rnotice.attach_fail` 등). 번역에는 안 쓴다(위) —
+        /// **무슨 사건인가**를 가르는 데만 쓴다(pytmux-1004: 붙기 실패 → 인자 이력 정리).
+        #[serde(default)]
+        key: Option<String>,
+        /// 그 키의 자리값(`target` 등).
+        #[serde(default)]
+        kw: std::collections::HashMap<String, serde_json::Value>,
     },
     /// 기능이 **무엇을 그릴지**(설계 Tier C · P4). 목록/글 두 모양뿐이고, 다음
     /// 동작은 클라가 `plugin_action` 으로 되묻는다 — 행동은 서버(=기능)가 정한다.

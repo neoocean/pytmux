@@ -1563,6 +1563,8 @@ pub struct SessionState {
     /// 안 막힌다.
     pending_user_clipboard: Option<String>,
     pending_enter_block_mode: Option<(i64, usize, u64)>,
+    /// `remote-attach` 실패 알림의 대상 링크 이름들(pytmux-1004 · 뷰가 걷는다).
+    pending_attach_failures: Vec<String>,
     tabs: TabBar,
     /// 서버가 연결을 닫았는가.
     closed: bool,
@@ -2176,7 +2178,13 @@ impl SessionState {
                 });
                 true
             }
-            ServerMessage::Notice { text, sev, i18n } => {
+            ServerMessage::Notice { text, sev, i18n, key, kw } => {
+                // 붙기 실패(pytmux-1004) — 뷰가 갓 넣은 인자 이력을 되무르게 대상을 남긴다.
+                if key.as_deref() == Some("rnotice.attach_fail") {
+                    if let Some(target) = kw.get("target").and_then(|v| v.as_str()) {
+                        self.pending_attach_failures.push(target.to_owned());
+                    }
+                }
                 let severity = Severity::parse(sev.as_deref());
                 // 재료가 왔으면 **우리 로케일로** 다시 짓는다(로케일 ⓑ). 안 왔으면
                 // 서버가 지은 글을 원문 키로 번역해 본다 — 자리가 없는 알림은 그것만으로
@@ -3880,6 +3888,11 @@ impl SessionState {
 
     pub fn take_enter_block_mode(&mut self) -> Option<(i64, usize, u64)> {
         self.pending_enter_block_mode.take()
+    }
+
+    /// 받은 `remote-attach` 실패 알림의 대상(링크 이름 · 다중홉은 `B>C`)을 걷는다.
+    pub fn take_attach_failures(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pending_attach_failures)
     }
 
     pub fn active_cwd(&self) -> Option<&str> {

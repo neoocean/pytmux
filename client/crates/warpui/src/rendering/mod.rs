@@ -4,6 +4,7 @@ pub(crate) mod glyph_cache;
 pub mod wgpu;
 
 pub(crate) use glyph_cache::{GlyphCache, GlyphRasterBoundsFn, RasterizeGlyphFn};
+pub use glyph_cache::invalidate_glyph_atlases;
 pub use warpui_core::rendering::*;
 use warpui_core::scene::Dash;
 

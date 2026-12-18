@@ -7940,6 +7940,10 @@ impl SessionView {
                         if let Some((pane, start, history_id)) = self.state.take_enter_block_mode() {
                             dirty |= self.enter_history_block(pane, start, history_id);
                         }
+                        // 붙기에 실패한 새 호스트는 인자 이력에서 되무른다(pytmux-1004).
+                        for target in self.state.take_attach_failures() {
+                            self.arghist.attach_failed(&target);
+                        }
                         // 패널 앱이 `OSC 52` 로 넣어 달라 한 글을 **여기서** OS 클립보드에
                         // 넣는다(pytmux-420 ①). `apply` 안에서 안 하는 이유는 그쪽이 순수한
                         // 상태 접기라서다 — 시험·재생이 같은 프레임을 여러 번 먹이면 그
@@ -13072,7 +13076,12 @@ impl SessionView {
     /// 실행한 명령 줄의 인자를 이력 앞에 남긴다(정본 `_record_arg` — 대상 명령이 아니면 무시).
     fn record_palette_arg(&mut self, line: &str) {
         if let Some((bucket, arg)) = base::promptargs::record_of(line) {
-            self.arghist.record(bucket, &arg);
+            let first = line.split_whitespace().next().unwrap_or("");
+            if base::promptargs::arghist_canon(first) == Some("remote-attach") {
+                self.arghist.record_attach(&arg);
+            } else {
+                self.arghist.record(bucket, &arg);
+            }
         }
     }
 
@@ -13578,6 +13587,11 @@ impl SessionView {
         else {
             return;
         };
+        // pytmux-1003: 글자 배율이 바뀌면 옛 크기의 글리프는 다시 안 쓰인다 — 다음 프레임에
+        // 아틀라스를 비워 그 장들을 돌려준다(키·설정 화면 둘 다 이 길을 지난다).
+        if (next.font_scale - self.config.font_scale).abs() > f32::EPSILON {
+            warpui::rendering::invalidate_glyph_atlases();
+        }
         self.config = next;
         self.apply_canvas_colors();
         // 딤 세기는 **바로** 화면에 먹어야 한다 — 숫자를 올리는 사람은 그 변화를 보려고
@@ -14662,7 +14676,10 @@ impl SessionView {
             return;
         }
         // 인자 이력에 남긴다(파이썬 arghist — 다음에 같은 물음에서 후보로 뜬다).
-        if let Some(bucket) = proto::arghist::bucket(prompt) {
+        // `remote-attach` 는 새 호스트를 결과가 날 때까지 보류한다(pytmux-1004).
+        if prompt == Prompt::RemoteAttach {
+            self.arghist.record_attach(&answer);
+        } else if let Some(bucket) = proto::arghist::bucket(prompt) {
             self.arghist.record(bucket, &answer);
         }
         // ★ 재시작 둘은 **부수효과가 하나가 아니다**(클라 재기동 + 서버 명령). 명령 하나로

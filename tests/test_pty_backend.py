@@ -7,6 +7,7 @@ pywinpty 가 필요해 이 머신에선 import 가용 여부만 확인하고 본
 """
 import asyncio
 import os
+import threading
 
 import harness  # noqa: F401 (sys.path 설정)
 from run import skip  # 명시 SKIP 회계
@@ -208,24 +209,36 @@ async def test_owned_conpty_spawn_forces_utf8_codepage():
     실제 CP 변경 효과는 라이브 검증(WINDOWS_TESTING.md) — 여기선 호출 배선만."""
     if not pty_backend.IS_WINDOWS:
         skip("Windows 전용(ConPTY)")
+    # pytmux-1007: 전체 스위트에서만 떨어졌다. 워밍 풀은 모듈 전역이라 앞 모듈이 켜 둔 풀이
+    # ⑴ 이미 코드페이지를 강제한 의사콘솔을 내주거나(호출 0회) ⑵ 리필 스레드가 이 시험 도중
+    # 갈아끼운 함수를 부른다(호출 2회). 풀을 이 구간만 끄고, 이 스레드의 호출만 센다.
+    me = threading.get_ident()
     calls = []
     orig = conpty.force_utf8_codepage
     holder = {}
-    conpty.force_utf8_codepage = lambda hpc, timeout_ms=1500, on_attached=None: (
-        calls.append(holder["cp"].pid if "cp" in holder else None), True)[1]
+
+    def fake_force(hpc, timeout_ms=1500, on_attached=None):
+        if threading.get_ident() == me:
+            calls.append(holder["cp"].pid if "cp" in holder else None)
+        return True
+
+    conpty.force_utf8_codepage = fake_force
 
     real_init = conpty._ConPty.__init__
 
     def init_wrap(self, *a, **k):
         real_init(self, *a, **k)
-        holder["cp"] = self          # spawn 전에 인스턴스를 잡아 pid 관찰
+        if threading.get_ident() == me:
+            holder["cp"] = self      # spawn 전에 인스턴스를 잡아 pid 관찰
 
     conpty._ConPty.__init__ = init_wrap
+    pool_was = conpty._pool_enabled
+    conpty._pool_enabled = False
     try:
         pty = pty_backend._OwnedConPty(["cmd.exe"], cols=80, rows=24,
                                        cwd=None, env=dict(os.environ))
         try:
-            assert len(calls) == 1, "spawn 당 1회 코드페이지 강제"
+            assert len(calls) == 1, f"spawn 당 1회 코드페이지 강제: {calls}"
             assert calls[0] == -1, "셸 CreateProcessW 이전(pid 미할당) 호출이어야 함"
         finally:
             pty.terminate()
@@ -233,6 +246,7 @@ async def test_owned_conpty_spawn_forces_utf8_codepage():
     finally:
         conpty.force_utf8_codepage = orig
         conpty._ConPty.__init__ = real_init
+        conpty._pool_enabled = pool_was
 
 
 async def test_conpty_ensure_utf8_codepage_once():
