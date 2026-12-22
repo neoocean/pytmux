@@ -86,15 +86,30 @@ async def test_activity_scan_runs_off_loop_and_joins_waiters():
 
 async def test_activity_rechecks_shutdown_and_local_panes():
     srv = Server("")
-    with patch.object(tr, "recent_activity_cwd", return_value="trusted") as scan:
+    # 탐색을 붙잡아 둔다(pytmux-1009) — 가짜 탐색이 바로 돌아오면 빠른 상자에서는 `sleep(0)` 한 번
+    # 사이에 작업이 끝나, 「탐색 도중에 서버가 멈췄다」를 재지 못하고 True 가 나왔다.
+    scanning = threading.Event()
+    release = threading.Event()
+
+    def held_scan(window, now):
+        scanning.set()
+        release.wait(5)
+        return "trusted"
+
+    with patch.object(tr, "recent_activity_cwd", side_effect=held_scan) as scan:
         with patch.object(srv, "_any_claude_pane", return_value=True):
             assert await srv._usage_api_allowed()
             scan.assert_not_called()
         task = asyncio.create_task(srv._usage_api_allowed())
-        await asyncio.sleep(0)
-        srv.running = False
+        try:
+            assert await asyncio.to_thread(scanning.wait, 5)
+            assert not task.done()
+            srv.running = False
+        finally:
+            release.set()
         assert not await task
         srv.running = True
+        scan.side_effect = None
         scan.return_value = None
         with patch.object(srv, "_any_claude_pane", side_effect=[False, True]):
             assert await srv._usage_api_allowed()

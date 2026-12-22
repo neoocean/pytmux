@@ -22,7 +22,11 @@ ENDPOINT = "tcp:cold-test@127.0.0.1:0"
 
 @contextmanager
 def _scratch_home():
-    root = Path(gettempdir()).resolve()
+    # 맥의 기본 TMPDIR(`/var/folders/…/T`)는 길어서 그 아래 홈의 pty-host 소켓
+    # (`<홈>/state/<이름>.ptyhost.sock`)이 AF_UNIX 상한 104 바이트를 넘었다(pytmux-1010~1012 ·
+    # 실측 114). POSIX 에서는 짧은 `/tmp` 를 쓴다 — `test_redteam` 의 short_base 와 같은 규칙.
+    short = os.name == "posix" and os.path.isdir("/tmp") and os.access("/tmp", os.W_OK)
+    root = Path("/tmp" if short else gettempdir()).resolve()
     home = Path(mkdtemp(prefix="pytmux-restart-cold-", dir=root)).resolve()
     assert home.parent == root
     try:
