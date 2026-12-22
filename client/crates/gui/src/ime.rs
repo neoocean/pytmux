@@ -114,7 +114,56 @@ fn is_ours(owner_pid: u32, my_pid: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_ours;
+    use super::{choose_source, is_ours};
+
+    /// 맥 OS 모드 전환이 고르는 소스(pytmux-873). 두벌식을 쓰던 사람은 두벌식으로, 영문은
+    /// ASCII 자판으로 — 한국어 입력기의 영문 모드나 고를 수 없는 소스로 가지 않는다.
+    #[test]
+    fn the_mac_mode_switch_picks_the_source_the_user_was_using() {
+        let s = |id: &str, ascii: bool| (id.to_owned(), ascii);
+        let sources = [
+            s("com.apple.keylayout.ABC", true),
+            s("com.apple.inputmethod.Korean.3SetKorean", false),
+            s("com.apple.inputmethod.Korean.2SetKorean", false),
+            s("com.apple.keylayout.Dvorak", true),
+        ];
+        let two = "com.apple.inputmethod.Korean.2SetKorean";
+        assert_eq!(choose_source(&sources, true, Some(two)), Some(two), "쓰던 한국어 자판");
+        assert_eq!(
+            choose_source(&sources, true, None),
+            Some("com.apple.inputmethod.Korean.3SetKorean"),
+            "모르면 첫 한국어 소스"
+        );
+        assert_eq!(
+            choose_source(&sources, true, Some("com.apple.keylayout.ABC")),
+            Some("com.apple.inputmethod.Korean.3SetKorean"),
+            "방향이 안 맞는 선호는 버린다"
+        );
+        assert_eq!(choose_source(&sources, false, Some("com.apple.keylayout.Dvorak")), Some("com.apple.keylayout.Dvorak"));
+        assert_eq!(choose_source(&sources, false, None), Some("com.apple.keylayout.ABC"));
+        assert_eq!(choose_source(&sources, false, Some(two)), Some("com.apple.keylayout.ABC"));
+        let no_ascii = [s("com.apple.inputmethod.Korean.2SetKorean", false), s("com.apple.keylayout.Weird", false)];
+        assert_eq!(choose_source(&no_ascii, false, None), None, "ASCII 를 못 치는 것은 영문이 아니다");
+        assert_eq!(choose_source(&[s("com.apple.keylayout.ABC", true)], true, None), None, "한국어 소스가 없으면 못 바꾼다");
+    }
+
+    /// 맥 `select_mode` 의 원문 오라클 — 바꾼 뒤 **다시 읽어 확인**하고, 이미 그 상태면 쓰지 않으며,
+    /// 메인 스레드에서만 TIS 를 부른다. 그 셋은 OS 를 타야 해서 값으로 못 재므로 원문으로 잰다.
+    #[test]
+    fn the_mac_mode_switch_verifies_after_writing() {
+        let src = include_str!("ime.rs").replace("\r\n", "\n");
+        // rfind — 이 시험 자신의 글(위)이 아니라 운영 코드(아래 mac 모듈)를 집는다.
+        let start = src.rfind("    pub fn select(target_korean: bool) -> bool {").expect("mac select");
+        let end = src[start..].find("\n    }\n}").expect("mac select 끝") + start;
+        let body = &src[start..end];
+        let main = body.find("pthread_main_np()").expect("메인 스레드 확인");
+        let already = body.find("== target_korean {\n            return true;").expect("이미 그 상태면 쓰지 않는다");
+        let write = body.find("TISSelectInputSource(*src)").expect("TIS 쓰기");
+        let verify = body.rfind("source_id().is_some_and(").expect("다시 읽어 확인");
+        assert!(main < already && already < write && write < verify, "확인 → 쓰기 → 다시 읽기 차례가 깨졌다");
+        assert!(body.contains("status == Some(0)"), "TIS 가 실패를 돌려주면 성공이 아니다");
+        assert!(body.contains("super::choose_source("), "고르는 규칙은 한 자리다");
+    }
 
     #[test]
     fn the_badge_only_reads_our_own_foreground_window() {
@@ -197,15 +246,30 @@ mod mac {
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
         fn TISCopyCurrentKeyboardInputSource() -> *const c_void;
+        fn TISCopyCurrentASCIICapableKeyboardInputSource() -> *const c_void;
+        fn TISCreateInputSourceList(properties: *const c_void, include_all_installed: u8) -> *const c_void;
+        fn TISSelectInputSource(source: *const c_void) -> i32;
         fn TISGetInputSourceProperty(source: *const c_void, key: *const c_void) -> *const c_void;
         static kTISPropertyInputSourceID: *const c_void;
+        static kTISPropertyInputSourceCategory: *const c_void;
+        static kTISPropertyInputSourceIsSelectCapable: *const c_void;
+        static kTISPropertyInputSourceIsASCIICapable: *const c_void;
+        static kTISCategoryKeyboardInputSource: *const c_void;
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
         fn CFStringGetCString(s: *const c_void, buf: *mut c_char, size: isize, encoding: u32) -> u8;
         fn CFRelease(p: *const c_void);
+        fn CFArrayGetCount(array: *const c_void) -> isize;
+        fn CFArrayGetValueAtIndex(array: *const c_void, index: isize) -> *const c_void;
+        fn CFBooleanGetValue(boolean: *const c_void) -> u8;
+        fn CFEqual(a: *const c_void, b: *const c_void) -> u8;
     }
+
+    /// 앱이 마지막으로 본 한국어 소스 ID — 한글로 되돌릴 때 사용자가 쓰던 자판(두벌식·세벌식)을
+    /// 고르려고 둔다. `source_id` 가 읽을 때마다 갱신한다(배지 틱이 늘 부른다).
+    static LAST_KOREAN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
     unsafe extern "C" {
         /// libSystem — 지금 스레드가 메인 스레드인가(1 이면 그렇다).
@@ -224,22 +288,101 @@ mod mac {
         }
         // SAFETY: Copy 규칙 — 받은 소스는 우리가 `CFRelease` 한다. 속성은 Get 규칙(빌린 것)이라
         // 놓지 않는다. 버퍼 크기는 정본과 같은 256.
-        unsafe {
-            let src = TISCopyCurrentKeyboardInputSource();
-            if src.is_null() {
-                return None;
+        let id = unsafe { copied_id(TISCopyCurrentKeyboardInputSource()) };
+        if let Some(id) = id.as_deref().filter(|id| base::ime_source::is_korean(Some(id))) {
+            if let Ok(mut last) = LAST_KOREAN.lock() {
+                *last = Some(id.to_owned());
             }
+        }
+        id
+    }
+
+    /// Copy 규칙으로 받은 소스의 ID 를 읽고 그 소스를 놓는다. null 이면 None.
+    unsafe fn copied_id(src: *const c_void) -> Option<String> {
+        if src.is_null() {
+            return None;
+        }
+        // SAFETY: 받은 소스는 우리 것이라 다 읽은 뒤 놓는다.
+        unsafe {
+            let id = id_of(src);
+            CFRelease(src);
+            id
+        }
+    }
+
+    /// 소스의 ID(Get 규칙 — 빌린 값이라 놓지 않는다). 버퍼 크기는 정본과 같은 256.
+    unsafe fn id_of(src: *const c_void) -> Option<String> {
+        // SAFETY: `src` 는 살아 있는 TIS 소스다(호출부가 보장).
+        unsafe {
             let id = TISGetInputSourceProperty(src, kTISPropertyInputSourceID);
             let mut buf = [0 as c_char; 256];
             let ok = !id.is_null()
                 && CFStringGetCString(id, buf.as_mut_ptr(), buf.len() as isize, UTF8) != 0;
-            CFRelease(src);
             if !ok {
                 return None;
             }
             let text = CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned();
             (!text.is_empty()).then_some(text)
         }
+    }
+
+    /// CFBoolean 속성이 참인가(없으면 거짓).
+    unsafe fn flag(src: *const c_void, key: *const c_void) -> bool {
+        // SAFETY: Get 규칙 — 빌린 값.
+        unsafe {
+            let value = TISGetInputSourceProperty(src, key);
+            !value.is_null() && CFBooleanGetValue(value) != 0
+        }
+    }
+
+    /// 한글(`true`)·영문(`false`) 쪽 입력 소스로 바꾸고, 바뀐 것을 다시 읽어 확인한다.
+    pub fn select(target_korean: bool) -> bool {
+        // SAFETY: 인자 없는 libSystem 함수. 메인 스레드가 아니면 TIS 를 안 부른다(`source_id` 와 같은 규칙).
+        if unsafe { pthread_main_np() } != 1 {
+            return false;
+        }
+        let now = source_id();
+        if now.is_none() {
+            return false;
+        }
+        if base::ime_source::is_korean(now.as_deref()) == target_korean {
+            return true; // 사용자가 이미 손으로 바꿨다 — 바라던 상태다(윈도 판과 같은 규칙)
+        }
+        let preferred = if target_korean {
+            LAST_KOREAN.lock().ok().and_then(|last| last.clone())
+        } else {
+            // SAFETY: Copy 규칙 — `copied_id` 가 놓는다.
+            unsafe { copied_id(TISCopyCurrentASCIICapableKeyboardInputSource()) }
+        };
+        // SAFETY: 목록은 Create 규칙이라 다 쓴 뒤 놓는다. 그 안의 소스는 목록이 쥐고 있어 놓기 전까지 산다.
+        let status = unsafe {
+            let list = TISCreateInputSourceList(std::ptr::null(), 0);
+            if list.is_null() {
+                return false;
+            }
+            let mut found = Vec::new();
+            for i in 0..CFArrayGetCount(list) {
+                let src = CFArrayGetValueAtIndex(list, i);
+                if src.is_null() || !flag(src, kTISPropertyInputSourceIsSelectCapable) {
+                    continue;
+                }
+                let category = TISGetInputSourceProperty(src, kTISPropertyInputSourceCategory);
+                if category.is_null() || CFEqual(category, kTISCategoryKeyboardInputSource) == 0 {
+                    continue;
+                }
+                if let Some(id) = id_of(src) {
+                    found.push((id, flag(src, kTISPropertyInputSourceIsASCIICapable), src));
+                }
+            }
+            let pairs: Vec<(String, bool)> = found.iter().map(|(id, ascii, _)| (id.clone(), *ascii)).collect();
+            let status = super::choose_source(&pairs, target_korean, preferred.as_deref())
+                .and_then(|want| found.iter().find(|(id, _, _)| id == want))
+                .map(|(_, _, src)| TISSelectInputSource(*src));
+            CFRelease(list);
+            status
+        };
+        status == Some(0)
+            && source_id().is_some_and(|id| base::ime_source::is_korean(Some(&id)) == target_korean)
     }
 }
 
@@ -419,7 +562,42 @@ pub fn select_mode(mode: &str, window: &dyn warpui::platform::Window) -> bool {
     verified && same_input_target()
 }
 
-#[cfg(not(target_os = "windows"))]
+/// macOS — 교정 뒤 OS 입력 소스를 바꾼다(pytmux-873). 고르는 규칙은 `choose_source` 한 자리이고,
+/// 바꾼 뒤 **다시 읽어** 실제로 바뀌었을 때만 성공이다(못 바꾸면 호출부가 `한!`/`EN!` 을 띄운다).
+/// 조합 중·창이 앞이 아닐 때는 호출부(`tick_ime_mode_change`)가 부르지 않는다.
+#[cfg(target_os = "macos")]
+pub fn select_mode(mode: &str, _window: &dyn warpui::platform::Window) -> bool {
+    match mode {
+        "ko" => mac::select(true),
+        "en" => mac::select(false),
+        _ => false,
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn select_mode(_mode: &str, _window: &dyn warpui::platform::Window) -> bool {
     false
+}
+
+/// 맥 `select_mode` 가 고를 입력 소스(순수 함수 — 시험이 OS 없이 잰다).
+///
+/// `sources` 는 켜져 있고 고를 수 있는 키보드 입력 소스의 `(ID, ASCII 를 치는가)` 차례다.
+/// `preferred` 는 그 방향에서 사용자가 마지막으로 쓴 소스다 — 한글이면 앱이 마지막으로 본
+/// 한국어 소스(두벌식·세벌식 중 쓰던 것), 영문이면 OS 가 아는 마지막 ASCII 자판이다. 그것이
+/// 목록에 있고 방향이 맞으면 그것을, 아니면 방향이 맞는 첫 소스를 고른다. 영문 쪽은 ASCII 를
+/// 치는 자판만 고른다(한국어 입력기의 영문 모드 따위로 가지 않는다).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn choose_source<'a>(
+    sources: &'a [(String, bool)],
+    target_korean: bool,
+    preferred: Option<&str>,
+) -> Option<&'a str> {
+    let fits = |(id, ascii): &(String, bool)| {
+        let korean = base::ime_source::is_korean(Some(id));
+        if target_korean { korean } else { *ascii && !korean }
+    };
+    preferred
+        .and_then(|want| sources.iter().find(|s| s.0 == want && fits(s)))
+        .or_else(|| sources.iter().find(|s| fits(s)))
+        .map(|(id, _)| id.as_str())
 }
