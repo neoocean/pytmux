@@ -979,7 +979,8 @@ class ServerIOMixin:
                 if "blocks" in getattr(client, "caps", ()):
                     for p in panes:
                         payload = featurecalls_io.pane_blocks(p)
-                        if payload:
+                        # 빈 목록도 보낸다 — 제자리 재접속한 클라가 쥔 옛 목록을 비운다(pytmux-1015).
+                        if payload is not None:
                             await write_msg(client.writer,
                                             {"t": "blocks", "pane": p.id,
                                              "blocks": payload})

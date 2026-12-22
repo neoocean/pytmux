@@ -110,9 +110,23 @@ fn system_open(url: &str) -> bool {
     let Some(url) = url_for_opener(url, cfg!(target_os = "windows")) else {
         return false;
     };
-    std::process::Command::new(opener)
-        .arg(url)
-        .spawn()
+    off_ui_thread(move || {
+        // 실패는 돌려줄 곳이 없다 — 부른 쪽은 이미 «열기를 맡겼다»는 답을 받고 떠났다.
+        let _ = std::process::Command::new(opener).arg(url).spawn();
+    })
+}
+
+/// 프로세스 기동을 **부른 스레드 밖에서** 한다(pytmux-1014). 맡겼으면 `true`.
+///
+/// 링크를 누르는 자리는 UI 스레드다. `CreateProcess` 는 보안 소프트웨어가 낀 상자에서
+/// 4~28초가 걸리고(office1 실측), 그 시간이 그대로 창의 «응답 없음»이 된다 — 2026-12-22
+/// hang 덤프의 UI 스레드가 `open_link → Command::spawn → CreateProcessW` 에 10.8초 있었다.
+/// 열어도 되는지의 판정(스킴 · 도구 자리 · URL 꼴)은 이 앞에서 끝난다. 여기로 오는 것은
+/// 기동뿐이다.
+fn off_ui_thread(launch: impl FnOnce() + Send + 'static) -> bool {
+    std::thread::Builder::new()
+        .name("open-link".to_owned())
+        .spawn(launch)
         .is_ok()
 }
 
@@ -384,6 +398,27 @@ mod tests {
             true
         }));
         assert_eq!(called, 0, "허용 목록 밖 주소가 오프너까지 갔다");
+    }
+
+    #[test]
+    fn a_slow_launch_does_not_hold_the_caller() {
+        // pytmux-1014 — 기동이 끝나기를 부른 스레드가 기다리면 창이 그동안 멎는다.
+        // 기동은 «부른 쪽이 돌아온 뒤에야 오는 신호»를 기다린다. 같은 스레드에서 돌리면
+        // 그 신호가 영영 안 와서 시한으로 끝나고 `false` 가 남는다.
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let (returned_tx, returned_rx) = mpsc::channel::<()>();
+        let (saw_tx, saw_rx) = mpsc::channel::<bool>();
+        assert!(off_ui_thread(move || {
+            let saw = returned_rx.recv_timeout(Duration::from_secs(3)).is_ok();
+            let _ = saw_tx.send(saw);
+        }));
+        returned_tx.send(()).unwrap();
+        assert_eq!(
+            saw_rx.recv_timeout(Duration::from_secs(10)),
+            Ok(true),
+            "기동이 부른 스레드를 붙잡았다"
+        );
     }
 
     #[test]

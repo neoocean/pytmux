@@ -133,6 +133,8 @@ if (-not $env:PYTMUX_HOME) {
 }
 # 정본도 한국어로 맞춘다(우리 GUI 컷과 문구를 대조하려면 로케일이 같아야 한다).
 if (-not $env:LANG) { $env:LANG = "ko" }
+# 실 계정의 사용량 API 를 안 부른다(pytmux-1019). 한도 배지에 값이 있는 컷이 필요하면 1 을 세우고 부른다.
+if (-not $env:PYTMUX_CLAUDE_USAGE_API) { $env:PYTMUX_CLAUDE_USAGE_API = "0" }
 # ★ 이 상자에는 NO_COLOR=1 이 걸려 있다. 그대로 두면 Textual 이 색을 통째로 버리고
 #   모노크롬 필터에서 죽기까지 한다(실측) — 색이 곧 비교 대상이라 반드시 지운다.
 Remove-Item Env:NO_COLOR -ErrorAction SilentlyContinue

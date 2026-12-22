@@ -27,7 +27,8 @@ def measure(directory, gui, build):
     # ipc의 현재 프로세스와 모든 자식이 같은 전용 포트파일·토큰을 보게 한다.
     os.environ.update(PYTMUX_HOME=str(directory), PYTMUX_CONFIG=str(config),
                       PYTHONDONTWRITEBYTECODE="1", TMP=str(directory), TEMP=str(directory),
-                      CARGO_TARGET_DIR=str(TARGET))
+                      CARGO_TARGET_DIR=str(TARGET),
+                      PYTMUX_CLAUDE_USAGE_API="0")     # 실 계정의 사용량 API 를 안 부른다
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(ROOT))
     from pytmuxlib import ipc

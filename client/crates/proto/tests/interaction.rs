@@ -673,6 +673,22 @@ fn a_paste_lands_in_the_compose_buffer_while_it_is_open() {
     );
 }
 
+/// 화면이 떠 있는 동안의 붙여넣기는 **화면마다** 갈 곳이 정해져 있다(pytmux-1016).
+///
+/// 정본은 `Input`·`TextArea` 가 있는 판만 받고 나머지는 앱의 `on_paste` 가 버린다. 새 화면을
+/// 더하면 여기서 기본값이 «버린다» 이고, 칸이 있는 판이면 이 목록과 `Screens::paste_text` 에 함께 적는다.
+#[test]
+fn a_paste_is_taken_only_by_screens_with_a_text_field() {
+    let takes: Vec<Screen> =
+        Screen::all().iter().copied().filter(|s| opened(*s).paste_text("붙인 글")).collect();
+    let want: Vec<Screen> = Screen::all()
+        .iter()
+        .copied()
+        .filter(|s| matches!(s, Screen::Compose | Screen::Prompt | Screen::Commands))
+        .collect();
+    assert_eq!(takes, want);
+}
+
 // ── 한/영 자동 전환의 되돌리기 창(pytmux-868 · 869) ─────────────────────────────────────────────
 //
 // 화면이 아니라 **상태**라 위 표(`Screen::all()`)에 줄이 없다. 그래도 계약은 같다 — 「제 것 아닌

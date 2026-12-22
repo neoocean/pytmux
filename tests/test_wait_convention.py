@@ -99,7 +99,9 @@ _PLAT = re.compile(r"^\s*if\s+(?:ipc\.IS_WINDOWS|not\s+ipc\.IS_WINDOWS"
 #   부정 단언 정착 하나 — 조건이 처음부터 참이라 폴링하면 공허하다.
 # 2026-12-17(성능 개선 S7·S9): sleep 95→98. 셋 다 `sleep(0)` — 작업이 정해진 await 까지만 나아가게 루프를
 #   한 번 양보하고 그 틈에 취소·종료·패널 닫기를 끼워 넣는다. 양보가 자극이라 폴링할 조건이 없다.
-TOTALS = {"pause": 174, "sleep": 98, "silent_skip": 15}
+# 2026-12-22(pytmux-1015 게이트): sleep 98→97. 헤드의 실제 수가 97 이었다(앞선 CL 이 하나를 줄이고
+#   래칫을 안 낮췄다) — 수치만 맞춘다.
+TOTALS = {"pause": 174, "sleep": 97, "silent_skip": 15}
 
 # 모듈별 상한 [고정 pause, 고정 sleep, 조용한 플랫폼 return]. 목록에 없으면 전부 0.
 CEILINGS = {

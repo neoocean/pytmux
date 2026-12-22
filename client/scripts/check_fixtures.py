@@ -88,6 +88,14 @@ for _s in (sys.stdout, sys.stderr):
 FIXTURE_DIRS = [
     os.path.join("crates", "proto", "tests", "fixtures"),
     os.path.join("crates", "claude", "tests", "fixtures"),
+    # Rust 서버(pytmux-1027). ⚠ `snapshot` 은 하위 디렉터리를 훑지 않는다 — server 는
+    # 모듈마다 한 줄이다. 아직 없는 디렉터리는 건너뛴다.
+    os.path.join("crates", "vt", "tests", "fixtures"),
+    os.path.join("crates", "pty", "tests", "fixtures"),
+] + [
+    os.path.join("crates", "server", "tests", "fixtures", _m)
+    for _m in ("tree", "ipc", "claude", "features", "cmd", "diag", "remote",
+               "ptyhost", "pipeline", "persist")
 ]
 
 

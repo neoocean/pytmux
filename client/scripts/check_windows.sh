@@ -26,7 +26,8 @@ TARGET=x86_64-pc-windows-msvc
 # clip 은 **이 게이트가 특히 필요한 크레이트**다 — 유일하게 OS 별 분기를 몸통에 갖고
 # 있고(Windows 만 PowerShell 경로를 탄다), 그 분기는 다른 OS 에서 컴파일조차 안 된다.
 CRATES="-p base -p proto -p claude \
-        -p clip -p gui"
+        -p clip -p gui \
+        -p vt -p pty -p server"
 
 # ★ rustup 은 이진을 `~/.cargo/bin` 에 두고 PATH 는 셸 프로필(`~/.cargo/env`)에서
 #   세우는데, **비대화형 셸은 그 프로필을 안 읽는다**(에이전트 툴 환경·launchd·CI).
@@ -62,4 +63,4 @@ if ! cargo check --target "$TARGET" $CRATES --all-targets --quiet >"$log" 2>&1; 
 fi
 rm -f "$log"
 
-echo "OK: $TARGET 컴파일(테스트·예제 포함) 통과 — 크레이트 5개"
+echo "OK: $TARGET 컴파일(테스트·예제 포함) 통과 — 크레이트 8개"

@@ -143,6 +143,8 @@ pub static LEDGER: &[(&str, &str, &str, Cell, &str)] = &[
     ("life", "pane_env", "*", NotClient("자식 셸 환경"), "패널 환경 변수"),
     ("life", "pane_osc", "*", NotClient("PTY 출력 해석"), "OSC 7·133 — 결과는 cwd·블록으로 간다"),
     ("life", "pane_cwd", "*", NotClient("PTY 출력 해석"), "cwd 추정"),
+    ("life", "pane_erased", "*", NotClient("PTY 출력 해석"), "화면 지움(ED 2/3·RIS) — 결과는 블록 목록으로 간다"),
+    ("life", "pane_scrollback_dropped", "*", NotClient("패널 상태"), "clear-history — 결과는 블록 목록으로 간다"),
     ("life", "shell_launch", "*", NotClient("자식 셸 기동"), "셸 통합 주입"),
     ("life", "upstream_caps", "*", NotClient("서버끼리의 링크 hello"), "페더레이션"),
     // ══ io — 서버 입출력(`featurecalls_io`) ═══════════════════════════════════════════

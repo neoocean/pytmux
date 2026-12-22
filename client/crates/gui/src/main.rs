@@ -58,24 +58,16 @@ mod window_place;
 ///
 use pump_rate::PUMP;
 
-/// 깨움을 받고 훑기 전에 잠깐 기다리는 시간. 서버의 한 프레임은 layout + 패널별 screen +
-/// status 여러 메시지라, 첫 메시지에 깨어 곧장 훑으면 **반쯤 도착한 프레임**을 그린다
-/// (`ServerLink::drain` 문서가 막으려던 것). 서버는 한 프레임을 한 번에 write 하므로 몇 ms 면
-/// 나머지가 읽기 스레드를 지난다.
-const WAKE_SETTLE: Duration = Duration::from_millis(2);
-
-/// 다음 pump 까지 기다린다 — 타이머(하한 박자 `pump`) 또는 읽기 스레드의 깨움(+`settle`),
-/// 먼저 오는 쪽(pytmux-782 S3). 깨움을 보내는 쪽이 사라졌으면 타이머만 남는다.
-async fn wait_for_pump(wake: &async_channel::Receiver<()>, pump: Duration, settle: Duration) {
-    pump_rate::wait_for_message_or_tick(
-        wake,
-        async {
-            warpui::r#async::Timer::after(pump).await;
-        },
-        || async {
-            warpui::r#async::Timer::after(settle).await;
-        },
-    )
+/// 다음 pump 까지 기다린다 — 타이머(하한 박자 `pump`) 또는 읽기 스레드의 깨움, 먼저 오는
+/// 쪽(pytmux-782 S3). 깨움을 보내는 쪽이 사라졌으면 타이머만 남는다.
+///
+/// 깨움을 받으면 **곧장** 훑는다(pytmux-1025). 종전에는 반쯤 도착한 프레임을 안 그리려고 여기서
+/// 2 ms 를 더 기다렸다. 이제 읽기 스레드가 한 번에 읽어 온 묶음(서버의 한 프레임 = layout +
+/// 패널별 screen + status, 한 번의 write)을 전부 넣은 뒤에 깨운다 — `proto::link` 읽기 스레드.
+async fn wait_for_pump(wake: &async_channel::Receiver<()>, pump: Duration) {
+    pump_rate::wait_for_message_or_tick(wake, async {
+        warpui::r#async::Timer::after(pump).await;
+    })
     .await;
 }
 
@@ -405,7 +397,7 @@ pub(crate) fn start_pump(
             loop {
                 let window_changed = pump_rate::wait_for_window_pump(
                     &window_rx,
-                    wait_for_pump(&wake_rx, interval, WAKE_SETTLE),
+                    wait_for_pump(&wake_rx, interval),
                 )
                 .await;
                 let window_tx = window_tx.clone();
@@ -951,7 +943,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let t0 = std::time::Instant::now();
-            warpui::r#async::block_on(wait_for_pump(&wake, pump, WAKE_SETTLE));
+            warpui::r#async::block_on(wait_for_pump(&wake, pump));
             let _ = tx.send(t0.elapsed());
         });
         rx.recv_timeout(limit).ok()
@@ -962,9 +954,23 @@ mod tests {
         // 타이머를 한 시간으로 두면, 끝났다는 것은 깨움이 끝냈다는 뜻이다(pytmux-782 S3).
         let (tx, rx) = async_channel::bounded::<()>(1);
         tx.try_send(()).unwrap();
-        let took = pump_returns_within(rx, Duration::from_secs(3600), Duration::from_secs(5))
+        pump_returns_within(rx, Duration::from_secs(3600), Duration::from_secs(5))
             .expect("깨움을 받고도 타이머(1시간)를 기다렸다");
-        assert!(took >= WAKE_SETTLE, "정착 시간 없이 곧장 훑었다 — 반쪽 프레임: {took:?}");
+    }
+
+    #[test]
+    fn a_wake_pumps_at_once_with_no_settle_wait() {
+        // pytmux-1025: 깨움 뒤에 고정 대기가 없다 — 이미 와 있는 깨움이면 첫 poll 에 끝난다.
+        // (반쪽 프레임은 읽기 스레드가 막는다 · proto `tests/link_wake.rs`.)
+        let (tx, rx) = async_channel::bounded::<()>(1);
+        tx.try_send(()).unwrap();
+        warpui::r#async::block_on(async {
+            let waiting = std::pin::pin!(wait_for_pump(&rx, Duration::from_secs(3600)));
+            assert!(
+                futures_lite::future::poll_once(waiting).await.is_some(),
+                "깨움을 받고도 한 번 더 기다렸다"
+            );
+        });
     }
 
     #[test]

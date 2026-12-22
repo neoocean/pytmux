@@ -34,6 +34,9 @@ from pytmuxlib import ipc  # noqa: E402
 HERMETIC_CONFIG = hermetic.isolate_config()
 HERMETIC_STATE = hermetic.isolate_state_home()  # pytmux-777 · hermetic.py 맨 아래
 HERMETIC_RUNTIME = hermetic.isolate_runtime_dir()  # pytmux-830 · 런타임 상태 디렉터리
+# 실 Claude 계정의 사용량 API 도 안 부른다(pytmux-1019) — `run.py` 와 같은 줄이고, 하니스만 직접
+# import 하는 진단 스크립트·생성기까지 덮으려고 여기에도 둔다.
+os.environ.setdefault("PYTMUX_CLAUDE_USAGE_API", "0")
 
 IS_WINDOWS = os.name == "nt"
 

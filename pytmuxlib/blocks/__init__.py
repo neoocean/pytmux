@@ -74,11 +74,43 @@ def pane_osc(pane, code, param):
         pane._blocks_dirty = True
 
 
-def blocks_wire(pane):
-    """이 패널의 블록을 와이어 형태로. 블록이 없으면 None(= 보낼 것 없음)."""
+def pane_erased(pane, history=False):
+    """패널의 본 화면이 지워졌다(ED 2/3 · `history=True` 면 스크롤백까지 · pytmux-1015).
+
+    지워진 행을 가리키던 블록을 버린다. 세그멘터가 없으면(셸 통합이 없는 패널) 아무 일도 없다.
+    """
     seg = getattr(pane, _ATTR, None)
     if seg is None or not seg.blocks:
+        return
+    if seg.on_erase(len(pane._main.history.top), history=history):
+        _mark_changed(pane, seg)
+
+
+def pane_scrollback_dropped(pane, rows):
+    """패널의 스크롤백 `rows` 줄이 사라졌다(화면은 그대로 · `clear-history`). 남은 블록의
+    절대 행을 그만큼 당긴다 — 안 당기면 블록이 전부 `rows` 줄 아래를 가리킨다(pytmux-1015)."""
+    seg = getattr(pane, _ATTR, None)
+    if seg is not None and seg.on_scrollback_dropped(rows):
+        _mark_changed(pane, seg)
+
+
+def _mark_changed(pane, seg):
+    pane._blocks_dirty = True
+    if not seg.blocks:
+        # 목록이 통째로 비었다 — 클라가 쥔 옛 목록을 비우려면 빈 목록이 «가야» 한다.
+        pane._blocks_emptied = True
+
+
+def blocks_wire(pane):
+    """이 패널의 블록을 와이어 형태로. 블록이 없으면 None(= 보낼 것 없음).
+
+    ⚠ 화면 지움으로 «있던 목록이 빈» 패널은 None 이 아니라 `[]` 다 — None 이면 flush 가 프레임을
+    안 보내 클라에 옛 블록이 남는다."""
+    seg = getattr(pane, _ATTR, None)
+    if seg is None:
         return None
+    if not seg.blocks:
+        return [] if getattr(pane, "_blocks_emptied", False) else None
     return seg.to_wire()
 
 

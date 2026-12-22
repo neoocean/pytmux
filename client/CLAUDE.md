@@ -59,6 +59,7 @@ pytmux 서버(파이썬 데몬)에 **같은 소켓 프로토콜**로 붙는 네�
 $env:PYTMUX_HOME = "$sp\pytmuxhome"          # 상태·소켓·캡처가 전부 이 아래로 격리된다
 # ⛔ 그런데 **설정 파일은 안 딸려 온다** — 아래 「설정 파일은 따로 격리한다」 참조.
 New-Item -ItemType File -Force "$env:PYTMUX_HOME\config" | Out-Null
+$env:PYTMUX_CLAUDE_USAGE_API = "0"            # 사용자 계정의 사용량 API 를 안 부른다(pytmux-1019)
 $py = "..\pytmux.py"                          # 저장소 루트(이 디렉토리의 한 단계 위)
 
 python $py start-server                       # → "서버 기동됨: tcp:127.0.0.1:0"

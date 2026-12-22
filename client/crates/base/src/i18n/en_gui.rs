@@ -85,6 +85,10 @@ pub static EN: &[(&str, &str)] = &[
         "작성창엔 이미지를 넣을 수 없음(경로 저장 실패)",
         "Can't add image to compose (path save failed)",
     ),
+    (
+        "입력 칸엔 이미지를 넣을 수 없음(경로 저장 실패)",
+        "Can't add image to the input field (path save failed)",
+    ),
     ("클립보드가 비어있거나 읽을 수 없음", "Clipboard is empty or unreadable"),
     // ── session_view.rs · 오버레이(시계·달력)를 아직 못 켜는 자리(pytmux-366) ──
     ("아직 화면을 받지 못했습니다 — 잠시 뒤 다시 시도하세요", "No frame yet — try again in a moment"),

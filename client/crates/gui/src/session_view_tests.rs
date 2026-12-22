@@ -9682,6 +9682,33 @@ fn the_ime_badge_stays_on_the_cursor_row_while_the_cursor_blinks_hidden() {
 }
 
 #[test]
+fn the_ime_badge_follows_the_cursor_row_while_scrolled() {
+    // pytmux-1017 — 스크롤해 올리면 서버는 커서를 `null` 로, 올린 행수를 `scr` 로 싣는다.
+    // 종전에는 그 `null` 이 «숨은 커서» 갈래로 들어가 배지가 스크롤 전 화면 줄에 남았다.
+    let (mut view, tx, _sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_two_panes_active_right()))).unwrap();
+    tx.send(LinkEvent::Message(Box::new(pane_screen_with_cursor(2, 3, 5)))).unwrap();
+    view.pump_headless();
+    view.report_ime(Some("한"));
+    let row_now = |v: &SessionView| {
+        let canvas = v.composite_for_paint().expect("캔버스가 없다");
+        v.ime_overlay(&canvas).map(|badge| badge.y)
+    };
+    assert_eq!(row_now(&view), Some(5), "라이브에서 커서 줄이 아니다");
+    // 패널은 24줄(0~23)이고 커서는 5번째 줄 — 18줄까지는 보기 안이다.
+    for (scroll, want) in [(4, Some(9)), (18, Some(23)), (19, None), (100_000, None), (0, Some(5))] {
+        let msg: ServerMessage = serde_json::from_value(serde_json::json!({
+            "t": "screen", "pane": 2, "rows": [[["HELLO", {}]]], "cursor": null, "wrap": [],
+            "top": 100_000 - scroll, "scr": scroll
+        }))
+        .unwrap();
+        tx.send(LinkEvent::Message(Box::new(msg))).unwrap();
+        view.pump_headless();
+        assert_eq!(row_now(&view), want, "{scroll}줄 올린 화면의 배지 줄");
+    }
+}
+
+#[test]
 fn the_input_state_badge_needs_no_pointer() {
     // `[EN]` 은 **정보**다 — 포인터 없이도 서야 한다. 한/영이라는 사실만 있으면(맥·리눅스는
     // pytmux-590 이 그 사실을 OS 에서 읽는다) 판이 없는 평상시 캔버스에 알약이 선다.
@@ -18065,6 +18092,130 @@ fn keys_are_swallowed_while_a_remote_image_is_on_its_way() {
     *view.paste_result.lock().unwrap() = Some(RemoteImage { path: "/tmp/x.png".into(), ok: true });
     view.pump_headless();
     assert!(!view.pasting, "scp 결과가 왔는데 가드가 안 내려갔다");
+}
+
+// ── pytmux-1016 · 화면이 떠 있으면 붙여넣기는 그 화면의 것 ─────────────────────────
+
+/// 한 패널 위에 `setup` 으로 판을 띄운 뷰. 그때까지 나간 것은 비운다.
+fn view_under(setup: impl FnOnce(&mut SessionView)) -> (SessionView, std::sync::mpsc::Sender<LinkEvent>, Sent) {
+    let (mut view, tx, sent) = harness();
+    tx.send(LinkEvent::Message(Box::new(layout_one_pane()))).unwrap();
+    view.pump_headless();
+    setup(&mut view);
+    view.pump_headless();
+    sent.lock().unwrap().clear();
+    (view, tx, sent)
+}
+
+/// 패널로 나간 것(붙여넣기·입력 바이트) — 0 이어야 한다.
+fn leaked(view: &mut SessionView, sent: &Sent) -> Vec<Outgoing> {
+    view.pump_headless();
+    sent.lock()
+        .unwrap()
+        .iter()
+        .filter(|o| {
+            matches!(o, Outgoing::Input(_) | Outgoing::InputToPane { .. })
+                || matches!(o, Outgoing::Command(c) if c.to_frame()["action"] == "paste")
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn a_paste_into_the_rename_tab_prompt_fills_the_field_and_never_the_pane() {
+    // 제보 그대로 — `rename-tab` 의 «Tab name:» 을 띄우고 붙여넣는다. 두 입구를 다 잰다.
+    for entry in [PasteEntry::Clipboard, PasteEntry::Terminal] {
+        let (mut view, _tx, sent) = view_under(|v| {
+            v.apply_action_for_test(base::Action::RenameTab);
+        });
+        assert_eq!(view.screens.top(), Some(Screen::Prompt), "물음이 안 떴다 — 아래가 공허하다");
+        assert!(view.paste_request(entry, || clipboard("새 이름\n둘째 줄", vec![])));
+        assert_eq!(view.screens.typed(), "새 이름", "{entry:?}: 붙인 글이 입력 칸에 없다");
+        let out = leaked(&mut view, &sent);
+        assert!(out.is_empty(), "{entry:?}: 붙인 글이 뒤 패널로 갔다: {out:?}");
+        // 그 이름이 실제로 쓰인다 — 칸에만 보이고 대답이 비면 고친 것이 아니다.
+        view.handle_key(Key::Enter, Mods::NONE);
+        view.pump_headless();
+        let frames: Vec<_> = sent.lock().unwrap().iter().map(|o| o.to_frame().to_string()).collect();
+        assert!(frames.iter().any(|f| f.contains("새 이름")), "{entry:?}: 이름이 안 나갔다: {frames:?}");
+    }
+}
+
+#[test]
+fn a_paste_into_the_palette_fills_its_line_and_never_the_pane() {
+    let (mut view, _tx, sent) = view_under(|v| v.screens.open_palette());
+    assert!(view.paste_request(PasteEntry::Clipboard, || clipboard("rename-tab 한글", vec![])));
+    assert_eq!(view.screens.typed(), "rename-tab 한글");
+    assert!(leaked(&mut view, &sent).is_empty());
+}
+
+#[test]
+fn a_paste_over_a_screen_without_a_field_is_dropped_not_leaked() {
+    for content in [clipboard("글", vec![]), clipboard("", vec![(b"fake-png-bytes", "image/png")])] {
+        let (mut view, _tx, sent) = view_under(|v| v.screens.open(Screen::Keys));
+        view.paste_request(PasteEntry::Terminal, || content);
+        assert_eq!(view.screens.top(), Some(Screen::Keys), "붙여넣기가 판을 닫았다");
+        let out = leaked(&mut view, &sent);
+        assert!(out.is_empty(), "글을 안 받는 판 뒤로 샜다: {out:?}");
+        assert!(view.pasted_thumb.is_none(), "버린 그림을 붙였다고 보였다");
+    }
+}
+
+#[test]
+fn a_paste_while_editing_the_session_name_goes_into_that_name() {
+    let (mut view, sent) = view_with_session_name("dev");
+    click_session_name(&mut view);
+    assert!(view.paste_request(PasteEntry::Terminal, || clipboard("이름", vec![])));
+    assert_eq!(view.session_edit_for_test().map(|(t, _)| t), Some("dev이름".to_owned()));
+    // 그림은 이 칸에 뜻이 없다 — 이름도 그대로, 패널로도 안 간다.
+    view.paste_request(PasteEntry::Clipboard, || {
+        clipboard("", vec![(b"fake-png-bytes", "image/png")])
+    });
+    assert_eq!(view.session_edit_for_test().map(|(t, _)| t), Some("dev이름".to_owned()));
+    assert!(leaked(&mut view, &sent).is_empty());
+}
+
+#[test]
+fn an_image_pasted_into_a_prompt_becomes_its_path_there() {
+    let (mut view, _tx, sent) = view_under(|v| v.screens.ask(base::Prompt::RenameTab, ""));
+    view.paste_request(PasteEntry::Clipboard, || {
+        clipboard("", vec![(b"fake-png-bytes", "image/png")])
+    });
+    let path = view.screens.typed().to_owned();
+    assert!(path.ends_with(".png"), "그림 경로가 칸에 없다: {path:?}");
+    let _ = std::fs::remove_file(&path);
+    assert!(leaked(&mut view, &sent).is_empty());
+    // 못 떨군 그림의 폴백(`Alt+V`)도 뒤 패널로 가면 안 된다 — 대신 말한다.
+    let before = view.state_for_test().notices().count();
+    view.paste_request(PasteEntry::Clipboard, || {
+        clipboard("", vec![(b"fake-bmp-bytes", "image/bmp")])
+    });
+    assert!(leaked(&mut view, &sent).is_empty(), "Alt+V 가 뒤 패널로 갔다");
+    assert!(view.state_for_test().notices().count() > before, "말없이 버렸다");
+}
+
+#[test]
+fn a_remote_image_lands_where_the_paste_began() {
+    let arrive = |view: &mut SessionView, to_screen: bool| {
+        view.pasting = true; // `send_image_to_remote` 가 세우는 그 상태
+        view.paste_to_screen = to_screen;
+        *view.paste_result.lock().unwrap() = Some(RemoteImage { path: "/tmp/x.png".into(), ok: true });
+        view.pump_headless();
+    };
+    // 물음에서 시작 → 물음으로.
+    let (mut view, _tx, sent) = view_under(|v| v.screens.ask(base::Prompt::RenameTab, ""));
+    arrive(&mut view, true);
+    assert_eq!(view.screens.typed(), "/tmp/x.png");
+    assert!(leaked(&mut view, &sent).is_empty());
+    // 물음에서 시작했는데 그 사이 닫았다 → 패널로 새지 않는다.
+    let (mut view, _tx, sent) = view_under(|_| {});
+    arrive(&mut view, true);
+    assert!(leaked(&mut view, &sent).is_empty(), "닫힌 물음의 경로가 패널로 갔다");
+    // 패널에서 시작했는데 그 사이 물음이 떴다 → 그대로 패널.
+    let (mut view, _tx, sent) = view_under(|v| v.screens.ask(base::Prompt::RenameTab, ""));
+    arrive(&mut view, false);
+    assert_eq!(view.screens.typed(), "", "뒤늦은 경로가 물음에 끼었다");
+    assert_eq!(leaked(&mut view, &sent).len(), 1, "패널로 시작한 붙여넣기가 사라졌다");
 }
 
 // ── pytmux-569 · 세션 뷰 마우스 적합성 자(정본 시나리오 픽스처) ─────────────────

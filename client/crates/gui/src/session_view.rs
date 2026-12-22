@@ -668,6 +668,9 @@ pub struct SessionView {
     /// 통째로 멈춘다(정본도 워커로 뺀다). 붙여넣기는 그 결과가 온 **뒤에야** 뜻이 생긴다:
     /// 어느 경로를 붙일지가 성공 여부로 갈리기 때문이다.
     paste_result: std::sync::Arc<std::sync::Mutex<Option<RemoteImage>>>,
+    /// 도는 중인 원격 그림 붙여넣기가 **화면의 칸**을 향한 것인가(pytmux-1016). `scp` 를 기다리는
+    /// 사이 그 화면이 닫혀도 경로가 뒤 패널로 새지 않게, 자리는 **시작할 때** 정한다(정본 `compose`).
+    paste_to_screen: bool,
     /// 원격 그림을 `scp` 로 올리는 중인가(pytmux-609 · 정본 `_pasting`). 서 있는 동안 ESC 외
     /// 키를 삼키고 붙여넣기 재요청을 무시한다.
     pasting: bool,
@@ -1492,6 +1495,7 @@ impl SessionView {
             theme_notes_shown,
             shell_result: Default::default(),
             paste_result: Default::default(),
+            paste_to_screen: false,
             pasting: false,
             os_copy_done: Default::default(),
             #[cfg(not(test))]
@@ -1901,8 +1905,8 @@ impl SessionView {
         }
     }
 
-    /// 붙여넣기 요청의 갈래(pytmux-609). 판이 떠 있으면 종전대로 붙인다(작성창 버퍼 등 —
-    /// 정본은 그 판의 위젯이 제 붙여넣기를 한다).
+    /// 붙여넣기 요청의 갈래(pytmux-609). 판이 떠 있어도 붙인다 — 받는 것은 패널이 아니라
+    /// 그 판의 칸이다(`handle_paste_as` · pytmux-1016).
     pub(crate) fn paste_route(&self, entry: PasteEntry) -> PasteRoute {
         if self.pasting {
             return PasteRoute::Ignore;
@@ -2161,6 +2165,15 @@ impl SessionView {
             && self.prompt_sel_enabled()
             && self.prompt_sel_target().is_some_and(|pane| self.prompt_sel_active(pane));
         prompt_sel.then_some(HeldSelection::AsCtrlC)
+    }
+
+    /// 팔레트가 떠 있으면 인자 이력과 지금 값을 넣는다 — 글이 바뀌기 직전(키·붙여넣기)에 부른다.
+    fn refill_palette(&mut self) {
+        if self.screens.top() == Some(Screen::Commands) {
+            self.screens.set_palette_arghist(self.arghist.all());
+            // 선택지 모드의 첫 강조 = 지금 값(pytmux-634 · 정본 `_current_choice_idx`).
+            self.screens.set_palette_option_values(self.palette_option_values());
+        }
     }
 
     /// 키 하나. 반환값은 "다시 그려야 하는가".
@@ -2595,11 +2608,7 @@ impl SessionView {
         self.sync_list_view();
         // 팔레트의 인자 자리 후보가 볼 이력(pytmux-621) — 어느 입구로 열었든(작성창 위 포함)
         // 키 직전에 넣는다. 이력의 주인은 이 뷰의 arghist 파일이다(core 에 IO 가 없다).
-        if self.screens.top() == Some(Screen::Commands) {
-            self.screens.set_palette_arghist(self.arghist.all());
-            // 선택지 모드의 첫 강조 = 지금 값(pytmux-634 · 정본 `_current_choice_idx`).
-            self.screens.set_palette_option_values(self.palette_option_values());
-        }
+        self.refill_palette();
         if let Some(outcome) = self.screens.press(key, mods) {
             // ★ 정보 팝업은 **자리 맞추기가 먼저다** — `←→` 가 넘긴 자리를 접고 `↑↓` 가
             //   민 커서를 자른 뒤라야 아래 `Applied` 가 **실재하는 줄**을 가리킨다.
@@ -5286,15 +5295,24 @@ impl SessionView {
         } else {
             text.to_owned()
         };
-        // ★ 작성창이 떠 있으면 붙여넣기는 **그 버퍼로** 간다. 안 그러면 팝업을 띄운 채
-        // 붙여넣은 글이 뒤 셸에 찍힌다(파이썬 `_active_compose_screen` 과 같은 자리).
-        if self.screens.paste_into_compose(&text) {
-            return true;
+        // ★ 화면이 떠 있으면 붙여넣기는 **그 화면의 것**이다(pytmux-1016) — 칸이 있으면 거기
+        // 들어가고, 없으면 버린다. 종전에는 작성창만 봐서 이름 물음·팔레트를 띄운 채 붙여넣은
+        // 글이 뒤 패널에 찍혔다(정본 `on_paste` 의 `len(screen_stack) > 1`).
+        if self.screens.is_open() {
+            self.refill_prompt_history();
+            self.refill_palette();
+            return self.screens.paste_text(&text);
         }
-        if self.screens.top().is_none()
-            && self.state.popup().is_none()
-            && self.active_content_pane().is_some()
-        {
+        // 세션 이름 제자리 편집 중이면 그 칸이다(정본 `on_paste` 의 `session_editing` 갈래).
+        if self.session_editing() {
+            return self.session_edit_typed(&text);
+        }
+        self.paste_to_pane(text)
+    }
+
+    /// 붙여넣은 글을 패널(라이브 팝업이 떠 있으면 팝업)로 보낸다.
+    fn paste_to_pane(&mut self, text: String) -> bool {
+        if self.state.popup().is_none() && self.active_content_pane().is_some() {
             return true; // 콘텐츠 패널엔 붙여넣을 셸이 없다
         }
         // 사용자의 붙여넣기도 패널 입력이다 — 통째 대체의 확인을 거둔다(정본 `on_paste` 가
@@ -5342,6 +5360,12 @@ impl SessionView {
             content.plain_text.chars().count(),
             content.images.as_ref().map_or(0, Vec::len)
         );
+        // 글을 안 받는 판 위에서는 아무 일도 안 한다(정본과 같다 · pytmux-1016) — 그림을 파일로
+        // 떨구거나 원격에 올리기 **전에** 본다.
+        if self.screens.is_open() && !self.screens.takes_text() {
+            log::info!("붙여넣기 무시: 떠 있는 판({:?})에 글을 받는 칸이 없다", self.screens.top());
+            return false;
+        }
         if !content.plain_text.is_empty() {
             return self.handle_paste_as(&content.plain_text, entry);
         }
@@ -5351,6 +5375,11 @@ impl SessionView {
                 .note_notice(t("클립보드가 비어있거나 읽을 수 없음"));
             return true;
         };
+        // 세션 이름 칸에 그림 경로는 뜻이 없다 — 패널로도 안 보낸다(편집 중 유출 금지).
+        if !self.screens.is_open() && self.session_editing() {
+            log::info!("붙여넣기 무시: 세션 이름 편집 중의 그림");
+            return false;
+        }
         if let Some(path) = clip::save_image(&image.data, &image.mime_type) {
             // 붙였다는 되먹임을 **그림으로**(pytmux-472). 원격이든 로컬이든 파일은 이
             // 상자에 생겼으니 그것을 보인다 — 전송 결과와 무관하다(실패 경고는 따로 남는다).
@@ -5372,6 +5401,12 @@ impl SessionView {
         if self.screens.editor().is_some() {
             self.state
                 .note_notice(t("작성창엔 이미지를 넣을 수 없음(경로 저장 실패)"));
+            return true;
+        }
+        // 물음·팔레트도 같다 — `Alt+V` 는 뒤 패널로 가는 키다(pytmux-1016).
+        if self.screens.is_open() {
+            self.state
+                .note_notice(t("입력 칸엔 이미지를 넣을 수 없음(경로 저장 실패)"));
             return true;
         }
         self.pending.push(Outgoing::Input(vec![0x1b, b'v']));
@@ -5397,6 +5432,7 @@ impl SessionView {
         // ★ 끝날 때까지 ESC 외 키를 삼킨다(pytmux-609 · 정본 `_pasting` — 기다리는 동안 친
         //   키가 붙여넣기 뒤에 패널로 새지 않게). 내리는 자리는 `take_remote_image` 다.
         self.pasting = true;
+        self.paste_to_screen = self.screens.is_open();
         let slot = self.paste_result.clone();
         std::thread::spawn(move || {
             let ok = clip::scp_to_remote(&host, &local, &remote);
@@ -5433,7 +5469,17 @@ impl SessionView {
             )
         };
         self.state.note_notice(said);
-        self.handle_paste(&image.path);
+        // 자리는 **시작할 때** 정한 그대로다(pytmux-1016) — 기다리는 사이 화면이 닫혔으면 경로는
+        // 위 알림에만 남고, 패널로 시작했으면 그 사이 뜬 화면이 가로채지 않는다.
+        if std::mem::take(&mut self.paste_to_screen) {
+            if !self.screens.paste_into_compose(&image.path) {
+                self.screens.paste_text(&image.path);
+            }
+        } else if self.ended.is_none() && (self.screens.is_open() || self.session_editing()) {
+            self.paste_to_pane(image.path);
+        } else {
+            self.handle_paste(&image.path);
+        }
         true
     }
 
@@ -17352,15 +17398,30 @@ impl SessionView {
         //      다시 그릴 때마다 커서를 숨겼다 보이는 탭에서, 이 갈래가 없으면 배지가 커서 줄
         //      ↔ 마지막 줄을 프레임마다 오가며 깜빡였다(Windows GUI 제보 2026-12-09).
         //   3. 둘 다 없으면 패널의 마지막 줄.
+        // 스크롤해 올린 화면에는 서버가 커서를 안 싣는다(`model.Pane.render`) — 2·3 갈래로 온다.
+        // 그 줄은 라이브 기준이라 보기에서는 올린 행수만큼 아래에 있고, 패널 밖이면 안 그린다
+        // (pytmux-1017 · 종전에는 스크롤백의 무관한 줄 끝에 떠 있었다). 자동 전환 피드백은
+        // 숨길 수 없으므로 그때 마지막 줄에 남긴다.
+        let last = h.saturating_sub(1);
         let row = match self.state.pane_cursor(pane) {
             Some((_, cy)) if cy < h => {
                 self.ime_last_cursor.set(Some((pane, cy)));
                 py + cy
             }
-            _ => match self.ime_last_cursor.get() {
-                Some((p, cy)) if p == pane && cy < h => py + cy,
-                _ => py + h.saturating_sub(1),
-            },
+            _ => {
+                let live = match self.ime_last_cursor.get() {
+                    Some((p, cy)) if p == pane && cy < h => cy,
+                    _ => last,
+                };
+                let shown = usize::from(live) + self.state.pane_scroll(pane).unwrap_or(0);
+                if shown <= usize::from(last) {
+                    py + shown as u16
+                } else if feedback.is_some() {
+                    py + last
+                } else {
+                    return None;
+                }
+            }
         };
         // 배지가 차지하는 칸 수는 정본 문구(`[한]`·`[EN]`)와 **같게** 둔다 — 그림이 글자
         // 자리를 그대로 쓰면 두 클라에서 「같은 크기의 무언가」가 같은 자리에 선다.

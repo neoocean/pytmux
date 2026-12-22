@@ -1288,6 +1288,11 @@ class _NativeBase:
             if interval:
                 self._report_erased(interval.start, interval.stop, 0, self.columns)
             self.erase_in_line(how)
+            if (how == 0 and self.cursor.y == 0 and self.cursor.x == 0
+                    and self.on_erase_display is not None):
+                # `ESC[H ESC[J` — 홈에서의 ED 0 은 화면 전체 지움이다(Node `console.clear()` 등).
+                # 화면 행을 가리키던 것(셸 블록)이 함께 지워지게 알린다(pytmux-1015).
+                self.on_erase_display(0)
         elif how in (2, 3) and self.on_erase_display is not None:
             self.on_erase_display(how)
 
@@ -1869,13 +1874,18 @@ class _PackedHistory(deque):
     """스크롤백 deque — 넣는 행을 `PackedRow` 로 압축하고 바이트 한도(③)를 지킨다.
 
     deque 그대로라 `len` · 인덱스 · 순회 · `maxlen` · `clear` 는 C 로 돈다. 바이트 회계는
-    `append`·`clear`·`popleft`·`pop` 만 맞춘다(스크롤백을 고치는 길은 이것뿐이다)."""
+    `append`·`clear`·`popleft`·`pop` 만 맞춘다(스크롤백을 고치는 길은 이것뿐이다).
 
-    __slots__ = ("nbytes", "budget")
+    `dropped` = 한도(행 수·바이트)에 밀려 **맨 위에서 버린 행의 누적 수**(줄지 않는다 · `clear` 는
+    안 센다). 절대 행의 원점이 그만큼 내려온 것이라 `Pane` 이 이 값의 차이로 셸 블록을 당긴다
+    (pytmux-1021)."""
+
+    __slots__ = ("nbytes", "budget", "dropped")
 
     def __init__(self, iterable=(), maxlen=None, budget=None) -> None:
         super().__init__((), maxlen)
         self.nbytes = 0
+        self.dropped = 0
         self.budget = (budget if budget is not None
                        else (maxlen or 0) * HISTORY_ROW_BUDGET or None)
         for row in iterable:
@@ -1893,9 +1903,11 @@ class _PackedHistory(deque):
         maxlen = self.maxlen
         if maxlen is not None:
             if maxlen == 0:
+                self.dropped += 1
                 return
             if len(self) == maxlen:
                 self.nbytes -= self[0].nbytes()
+                self.dropped += 1
         deque.append(self, row)
         self.nbytes += row.nbytes()
         budget = self.budget
@@ -1903,6 +1915,7 @@ class _PackedHistory(deque):
             popleft = deque.popleft
             while self.nbytes > budget and len(self) > 1:
                 self.nbytes -= popleft(self).nbytes()
+                self.dropped += 1
 
     def extend(self, rows) -> None:
         for row in rows:
@@ -2023,3 +2036,8 @@ class NativeScrollbackScreen(_NativeBase):
         super().reset()
         self.history.top.clear()
         self.history.bottom.clear()
+        # RIS(`ESC c`)도 화면과 스크롤백을 비운다 — 그 좌표계를 쓰는 것(스크롤·검색 매치·셸
+        # 블록)이 ED 3 때와 같게 되돌려지도록 알린다(pytmux-1015). 생성 중에는 훅이 아직 없다.
+        hook = getattr(self, "on_history_cleared", None)
+        if hook is not None:
+            hook()

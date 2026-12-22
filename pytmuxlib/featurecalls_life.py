@@ -163,6 +163,20 @@ def pane_osc(pane, code, param):
     claude.pane_osc(pane, code, param)
 
 
+def pane_erased(pane, history=False):
+    """패널의 본 화면이 지워졌다(ED 2/3 · `history` = 스크롤백까지). blocks 가 지워진 행의
+    블록을 버린다(pytmux-1015)."""
+    from . import blocks
+    blocks.pane_erased(pane, history)
+
+
+def pane_scrollback_dropped(pane, rows):
+    """패널의 스크롤백 `rows` 줄이 사라졌다(화면은 그대로 · `clear-history`). blocks 가 남은
+    블록의 절대 행을 그만큼 당긴다(pytmux-1015)."""
+    from . import blocks
+    blocks.pane_scrollback_dropped(pane, rows)
+
+
 def pane_cwd(pane):
     """셸이 OSC 7 로 알려 준 작업 디렉터리(프로브 0). 모르면 None(빈 값도 None)."""
     from . import blocks

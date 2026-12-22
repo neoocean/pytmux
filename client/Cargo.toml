@@ -30,6 +30,12 @@ members = [
     "crates/base",
     "crates/proto",
     "crates/gui",
+    # 서버(Rust). 파이썬 서버와 같은 소켓 프로토콜을 말한다 — 기본값은 여전히 파이썬이고,
+    # `PYTMUX_SERVER_BIN` 을 세운 때에만 이쪽이 뜬다(pytmux-1026). vt·pty 는 UI 도 소켓도
+    # 모르는 중립 크레이트다(계층 게이트가 센다).
+    "crates/vt",
+    "crates/pty",
+    "crates/server",
 ]
 # 벤더링한 서드파티 크레이트(PROVENANCE.md §1) — 워크스페이스 멤버가 아니라 아래
 # `[patch]` 가 가리키는 **경로 의존**이다. 멤버로 두면 `cargo test` 가 상류의 시험·문서
@@ -55,6 +61,10 @@ claude = { path = "crates/claude" }
 clip = { path = "crates/clip" }
 base = { path = "crates/base" }
 proto = { path = "crates/proto" }
+
+# --- 서버 ---
+vt = { path = "crates/vt" }
+pty = { path = "crates/pty" }
 
 # --- 외부 크레이트 (upstream 스냅샷과 동일 제약) ---
 anyhow = "1.0"

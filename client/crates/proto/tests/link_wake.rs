@@ -99,6 +99,44 @@ fn a_message_from_the_server_wakes_the_pump_and_is_already_queued() {
     assert!(ended, "연결이 끊겼는데 깨움이 없었다");
 }
 
+/// 서버가 한 프레임(메시지 셋)을 **한 번에** 쓰면 깨움은 한 번이고, 그때 채널에는 셋이 다 있다
+/// (pytmux-1025). 메시지마다 깨우면 깬 쪽이 첫 메시지만 보고 반쪽 프레임을 그린다 — GUI 가
+/// 그것을 피하려고 깨움마다 2 ms 를 기다렸다.
+#[test]
+fn one_write_of_several_messages_wakes_once_with_all_of_them_queued() {
+    use std::io::Write;
+    let scratch = Scratch::new("batch");
+    let listener = scratch.listen();
+    let link = ServerLink::from_connection(
+        Connection::attach_to_endpoint(&scratch.endpoint(), 80, 24).unwrap(),
+    );
+    let (mut sock, _) = listener.accept().unwrap();
+    let _hello = read_frame(&mut BufReader::new(sock.try_clone().unwrap()), HANDSHAKE_MAX_FRAME)
+        .unwrap();
+    let (woke_tx, woke_rx) = channel::<()>();
+    link.set_wake_hook(Some(Arc::new(move || {
+        let _ = woke_tx.send(());
+    })));
+
+    let layout = serde_json::json!({"t":"layout","cols":80,"rows":24,
+        "panes":[{"id":7,"x":0,"y":0,"w":80,"h":24}],"active":7});
+    let mut wire = Vec::new();
+    for _ in 0..3 {
+        write_frame(&mut wire, &layout).unwrap();
+    }
+    sock.write_all(&wire).unwrap(); // 정본 `write_frames` 처럼 이어 붙여 한 번에 쓴다
+    sock.flush().unwrap();
+
+    woke_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("서버 메시지가 왔는데 깨움이 없었다");
+    assert_eq!(link.drain().len(), 3, "깨운 순간 묶음이 다 안 와 있었다 — 반쪽 프레임을 그린다");
+    assert!(
+        woke_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "한 묶음에 깨움이 여러 번이다 — 메시지마다 깨웠다"
+    );
+}
+
 /// 실 소켓 둘 — 창 둘이 각자 제 링크에 제 깨움을 걸었다. 서버가 **A 에만** 보내면 A 만 깨고
 /// B 는 조용하다(그 반대도). 종전처럼 프로세스 한 자리를 나눠 쥐면 신호 하나가 어느 창을 깨울지
 /// 모른다 — 용량 1 채널을 둘이 쥐면 하나만 깨고 다른 창은 33ms 타이머로 밀린다.

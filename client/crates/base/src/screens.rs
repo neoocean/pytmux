@@ -1562,6 +1562,35 @@ impl Screens {
         }
     }
 
+    /// 맨 위 화면에 **글을 받는 칸**이 있나 — 붙여넣기가 갈 자리다(pytmux-1016).
+    ///
+    /// 정본에서 `Input`·`TextArea` 를 가진 판이 이 셋이다. 타이핑 찾기 판(`SpecView`)은 키만
+    /// 듣고 붙여넣기는 안 받는다(정본 `_MdirView` 에 `on_paste` 가 없다).
+    pub fn takes_text(&self) -> bool {
+        matches!(self.top(), Some(Screen::Compose | Screen::Prompt | Screen::Commands))
+    }
+
+    /// 붙여넣은 글을 **맨 위 화면**에 준다(pytmux-1016). 칸이 받았으면 `true`.
+    ///
+    /// 화면이 떠 있는데 `false` 면 그 글은 **버린다** — 패널로 보내면 안 된다(정본 `on_paste` 의
+    /// `len(screen_stack) > 1` → `return`). 한 줄 칸은 **첫 줄만** 받고 선택이 있으면 대체한다
+    /// (Textual `Input._on_paste` 의 `splitlines()[0]`). 작성창은 여러 줄을 그대로 받는다.
+    pub fn paste_text(&mut self, text: &str) -> bool {
+        match self.top() {
+            Some(Screen::Compose) => self.paste_into_compose(text),
+            Some(Screen::Prompt) => {
+                self.prompt_insert(&first_pasted_line(text));
+                true
+            }
+            Some(Screen::Commands) => {
+                // 끝의 `?` 는 글자가 아니라 «목록 열기» 다(`press_palette` 의 `?` 팔과 같은 뜻).
+                self.palette_insert(first_pasted_line(text).trim_end_matches('?'));
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// 한 줄 입력을 연다. `seed` 는 미리 채워 둘 값(이름 바꾸기의 현재 이름 등).
     ///
     /// 미리 채우는 이유: 이름을 **바꾸는** 것이지 새로 짓는 것이 아니다 — 빈 칸에서
@@ -3425,6 +3454,18 @@ pub(crate) fn hangul_to_qwerty(text: &str) -> String {
     crate::ime_autoswitch::restore_qwerty(text, &crate::ime_autoswitch::DUBEOLSIK)
 }
 
+/// 한 줄 칸에 붙일 글 — **첫 줄만**(정본 Textual `Input._on_paste` 의 `splitlines()[0]`).
+/// 탭은 빈칸으로 바꾸고 다른 제어문자는 버린다: 이 칸의 글은 이름·명령줄이 된다.
+fn first_pasted_line(text: &str) -> String {
+    text.split(['\n', '\r'])
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if c == '\t' { ' ' } else { c })
+        .filter(|c| !c.is_control())
+        .collect()
+}
+
 /// 자동완성 후보 좁히기(글꼴 이름) — 친 글로 **시작하는** 이름(대소문자 무시)을 먼저, 그다음
 /// 둘째 낱말부터 그 글로 시작하는 이름(`mono` → `Cascadia Mono`)을 잇는다. 차례는 받은 목록의
 /// 차례를 지킨다. 친 글과 **글자까지 같은** 이름은 뺀다(이미 채웠다 — 이력과 같은 규칙).
@@ -3445,6 +3486,19 @@ pub fn fold_matches<'a>(names: &'a [String], typed: &str) -> Vec<&'a str> {
 }
 
 impl Screens {
+    /// 한 줄 입력의 커서 자리에 글을 넣는다(선택이 있으면 대체) — 친 글자와 붙여넣기가 함께 쓴다.
+    fn prompt_insert(&mut self, text: &str) {
+        let mut chars = self.prompt_chars();
+        let at = self.prompt_cursor.min(chars.len());
+        let (s, e) = self.prompt_selection().unwrap_or((at, at));
+        chars.splice(s..e, text.chars());
+        self.prompt_cursor = s + text.chars().count();
+        self.typed = chars.into_iter().collect();
+        self.prompt_sel_anchor = None;
+        // 글자가 바뀌면 좁혀진 목록도 바뀐다 — 낡은 선택을 버린다.
+        self.prompt_pick = None;
+    }
+
     /// 한 줄 입력의 키. 글자는 쌓고, `Enter` 는 확정, `Esc` 는 취소다.
     fn press_prompt(&mut self, key: Key) -> ScreenKey {
         // ★ 흐린 제안(이름 바꾸기 · pytmux-621) — 정본 `PromptScreen.on_key` 의 `tab` 팔
@@ -3494,18 +3548,7 @@ impl Screens {
         }
         match key {
             Key::Char(c) => {
-                let mut chars = self.prompt_chars();
-                if let Some((s, e)) = self.prompt_selection() {
-                    chars.splice(s..e, std::iter::once(c));
-                    self.prompt_cursor = s + 1;
-                } else {
-                    chars.insert(self.prompt_cursor.min(chars.len()), c);
-                    self.prompt_cursor += 1;
-                }
-                self.typed = chars.into_iter().collect();
-                self.prompt_sel_anchor = None;
-                // 글자가 바뀌면 좁혀진 목록도 바뀐다 — 낡은 선택을 버린다.
-                self.prompt_pick = None;
+                self.prompt_insert(c.encode_utf8(&mut [0; 4]));
                 ScreenKey::Consumed
             }
             Key::Backspace => {
@@ -3586,6 +3629,35 @@ impl Screens {
         }
     }
 
+    /// 팔레트 입력줄 끝에 글을 잇는다 — 친 글자와 붙여넣기가 함께 쓴다(이 줄에는 커서가 없다).
+    fn palette_insert(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.palette_arg_pick = 0;
+        self.palette_choice_pick = None;
+        if self.palette_name_end == Some(self.typed.len()) && !text.starts_with(' ') {
+            self.palette_name_end = None;
+        }
+        self.typed.push_str(text);
+        // 팔레트는 이미 고정 ':' 프리픽스를 화면에 그리고 있다(정본
+        // `on_input_changed`, pytmux-175) — 맨 앞에서부터 이어지는 ':' 는
+        // 버리고(중간에 친 ':' 는 보존) 필터에 반영한다.
+        if self.typed.starts_with(':') {
+            self.typed = self.typed.trim_start_matches(':').to_owned();
+        }
+        // 한글 IME 를 켠 채 명령 이름을 치면 자모/음절이 그대로 들어온다
+        // (pytmux-176) — 정본 `hangul_to_qwerty` 와 동치인 변환으로 되돌린다.
+        // 공백이 섞이면(=인자 구간) 건드리지 않아 한글 인자는 보존된다.
+        if !self.typed.contains(' ') {
+            self.typed = hangul_to_qwerty(&self.typed);
+        }
+        if self.palette_name_end.is_none() {
+            self.selected = 0;
+            self.rehome_palette_tab();
+        }
+    }
+
     /// 팔레트의 키. 글자는 **필터**로 쌓이고 방향키는 선택을 옮긴다.
     ///
     /// 필터가 바뀌면 선택을 맨 위로 되돌린다 — 안 그러면 세 글자를 친 뒤 남은 항목이
@@ -3660,28 +3732,7 @@ impl Screens {
             // `?` 를 필터에 붙이지 않는 것이 같은 결과다 — 붙이면 「맞는 명령이 없다」가 된다.
             Key::Char('?') => ScreenKey::Consumed,
             Key::Char(c) => {
-                self.palette_arg_pick = 0;
-                self.palette_choice_pick = None;
-                if self.palette_name_end == Some(self.typed.len()) && c != ' ' {
-                    self.palette_name_end = None;
-                }
-                self.typed.push(c);
-                // 팔레트는 이미 고정 ':' 프리픽스를 화면에 그리고 있다(정본
-                // `on_input_changed`, pytmux-175) — 맨 앞에서부터 이어지는 ':' 는
-                // 버리고(중간에 친 ':' 는 보존) 필터에 반영한다.
-                if self.typed.starts_with(':') {
-                    self.typed = self.typed.trim_start_matches(':').to_owned();
-                }
-                // 한글 IME 를 켠 채 명령 이름을 치면 자모/음절이 그대로 들어온다
-                // (pytmux-176) — 정본 `hangul_to_qwerty` 와 동치인 변환으로 되돌린다.
-                // 공백이 섞이면(=인자 구간) 건드리지 않아 한글 인자는 보존된다.
-                if !self.typed.contains(' ') {
-                    self.typed = hangul_to_qwerty(&self.typed);
-                }
-                if self.palette_name_end.is_none() {
-                    self.selected = 0;
-                    self.rehome_palette_tab();
-                }
+                self.palette_insert(c.encode_utf8(&mut [0; 4]));
                 ScreenKey::Consumed
             }
             Key::Backspace => {

@@ -31,28 +31,22 @@ fn restoration_interrupts_only_its_own_window_and_resumes_fast_ticks() {
 }
 
 #[test]
-fn reader_wake_beats_a_pending_tick_and_keeps_message_settle() {
+fn reader_wake_beats_a_pending_tick_with_no_settle_wait() {
     let (link, from_server, _) = proto::ServerLink::detached("/tmp/pump-rate.sock");
     let reader_wake = crate::wake_for(&link);
     let (_keep, restore) = async_channel::bounded(1);
-    let (settled, settle) = async_channel::bounded(1);
-    let (elapsed, timer) = async_channel::bounded(1);
+    let (elapsed, timer) = async_channel::bounded::<()>(1);
     block_on(async {
         let mut waiting = pin!(wait_for_window_pump(
             &restore,
-            wait_for_message_or_tick(
-                &reader_wake,
-                async { timer.recv().await.unwrap() },
-                || async { settle.recv().await.unwrap() },
-            )
+            wait_for_message_or_tick(&reader_wake, async { timer.recv().await.unwrap() })
         ));
         assert_eq!(poll_once(waiting.as_mut()).await, None);
         from_server.send(proto::link::LinkEvent::Message(Box::new(proto::ServerMessage::Bye))).unwrap();
         link.waker().wake();
-        assert_eq!(poll_once(waiting.as_mut()).await, None);
-        assert!(reader_wake.is_empty());
-        settled.try_send(()).unwrap();
+        // pytmux-1025: 깨움 뒤에 고정 대기가 없다 — 바로 다음 poll 에 끝난다.
         assert_eq!(poll_once(waiting.as_mut()).await, Some(false));
+        assert!(reader_wake.is_empty());
         assert!(elapsed.is_empty());
         assert!(matches!(
             link.drain().as_slice(),
@@ -68,7 +62,7 @@ fn each_window_connects_native_restore_and_urgent_state_to_the_live_pump() {
     for needle in [
         "let (window_tx, window_rx) = async_channel::bounded(1);",
         "pump_rate::wait_for_window_pump(",
-        "wait_for_pump(&wake_rx, interval, WAKE_SETTLE)",
+        "wait_for_pump(&wake_rx, interval)",
         "watch_minimized(&*window, move ||",
         "window_tx.try_send(())",
         "view.pump_needs_fast_tick()",

@@ -134,6 +134,9 @@ warp 의 동명 크레이트들은 **AGPL** 이라 쓸 수 없다. 아래는 `wa
 | `clip` | OS 클립보드. 파이썬 클라(`clientclip.py`)와 **같은 외부 도구를 같은 순서로** 부른다. **의존이 0개인 것이 요점**이다 — `arboard` 계열은 Linux 에서 X11/Wayland 를 끌어와 "아무 터미널에서나"(= 디스플레이 없는 ssh)와 충돌한다 |
 | `proto` | pytmux 서버 프로토콜(프레이밍·메시지·행 합성). 역시 UI 무의존 |
 | `gui` | GUI 이진 `pytmux-gui`. `warpui` + `elements::gui` |
+| `vt` | 서버의 화면 쪽 — VT 파서·화면 모델·스크롤백·그래픽. 정본 `pytmuxlib` 의 `vtparse`·`nativescreen`·`model` 을 보고 새로 썼다(pytmux-1026). UI 무의존 |
+| `pty` | 서버의 PTY 쪽 — ConPTY·Unix PTY 와 프로세스 조회. 정본 `pty_backend`·`conpty`·`proc` 을 보고 새로 썼다. UI 무의존 |
+| `server` | 서버 이진 `pytmux-server`. 파이썬 서버와 같은 소켓 프로토콜을 말한다. 기본값은 파이썬이고 `PYTMUX_SERVER_BIN` 을 세운 때에만 뜬다 |
 | ~~`tui`~~ | **2026-08-01 삭제.** TUI 이진 `pytmux-client-tui` 는 퇴역했다(사용자 결정 — 클라는 정본 Textual TUI 와 이 GUI 둘). 상류 `warpui_core` 의 `tui` 엘리먼트·feature 는 스냅샷이라 그대로 두되, 우리 크레이트 중 그것을 쓰는 것은 이제 없다 |
 
 두 뷰는 엘리먼트 타입만 다르고 **상태·키·전이는 core 하나를 공유**한다. 이 규칙은 문서가

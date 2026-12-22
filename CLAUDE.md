@@ -70,6 +70,9 @@ GUI 의 것으로 얹는다(TUI 식 텍스트 위젯을 흉내내지 않는다).
     (`driver._assert_isolated` · 재는 것은 `tests/test_run_pytmux_driver_isolation.py`).
     같은 함정을 `tests/harness.py` 는 그 변수를 **지워서**, `qa/env.py` 는 슬롯으로
     **세워서** 이미 막아 놓았다.
+  - **손으로 띄울 때는 `PYTMUX_CLAUDE_USAGE_API=0` 도 세운다**(pytmux-1019) — 홈을 격리해도 서버는
+    Claude 패널을 보면 사용자의 **실 계정**으로 사용량 API 를 불러 그 조회 몫을 깎는다
+    (`error.log` 의 `[usage_api] rate_limited`). 드라이버·`qa/env.py`·하니스는 스스로 세운다.
   - 내린다 — `PYTMUX_HOME=<스크래치> python3 pytmux.py kill-server --yes`. 서버가 이미
     죽어 host 만 남았어도 이 명령이 그 엔드포인트의 pty-host 까지 회수한다.
   - 그래도 남으면 **pid 로만** 죽인다 — `<스크래치>/state/*.ptyhost.pid` 와

@@ -36,7 +36,7 @@ rc=0
 # base  = 상태·액션·키맵, proto = 서버와의 대화, claude = 트랜스크립트 읽기,
 # clip = OS 클립보드. 넷 다 뷰와 갈라 둔 것이므로 어느 UI 백엔드도
 # 알면 안 된다.
-for neutral in claude clip base proto; do
+for neutral in claude clip base proto vt pty server; do
     deps=$(cargo tree -p "$neutral" --prefix none 2>/dev/null | awk '{print $1}' | sort -u)
     ui=$(echo "$deps" | grep -xE 'warpui|warpui_core|ratatui' || true)
     if [ -n "$ui" ]; then
@@ -101,5 +101,5 @@ if [ -n "$stray" ]; then
     rc=1
 fi
 
-[ "$rc" -eq 0 ] && echo "OK: base·proto·claude·clip 은 UI 무의존 · 지운 TUI 백엔드 부재 · 키 정의는 한 곳 · 전역 로케일은 세 곳뿐"
+[ "$rc" -eq 0 ] && echo "OK: base·proto·claude·clip·vt·pty·server 는 UI 무의존 · 지운 TUI 백엔드 부재 · 키 정의는 한 곳 · 전역 로케일은 세 곳뿐"
 exit "$rc"

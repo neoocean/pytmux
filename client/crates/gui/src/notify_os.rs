@@ -142,19 +142,48 @@ impl Notifier for OsNotifier {
             // CREATE_NO_WINDOW — 안 주면 GUI 이진에서 PowerShell 콘솔 창이 번쩍인다(clip 과 같다).
             cmd.creation_flags(0x0800_0000);
         }
-        // 못 띄우면(도구가 없는 리눅스 등) 조용히 넘긴다 — 알림은 덤이다.
-        if let Ok(mut child) = cmd.spawn() {
-            // 좀비를 남기지 않게 기다리는 일은 별도 스레드가 한다.
-            std::thread::spawn(move || {
+        launch_off_ui_thread(move || {
+            // 못 띄우면(도구가 없는 리눅스 등) 조용히 넘긴다 — 알림은 덤이다.
+            if let Ok(mut child) = cmd.spawn() {
+                // 좀비를 남기지 않게 끝까지 기다린다.
                 let _ = child.wait();
-            });
-        }
+            }
+        });
     }
+}
+
+/// 프로세스 기동을 **부른 스레드 밖에서** 한다(pytmux-1014).
+///
+/// `notify` 는 UI 스레드에서 불린다(벨 · OSC 9/777 · Claude 완료 알림). 종전에는 `spawn()` 을
+/// 그 자리에서 하고 `wait()` 만 스레드로 보냈다 — 프로세스 기동이 4~28초 걸리는 상자에서는
+/// 알림 한 건이 창을 그만큼 멈춘다. 기동과 기다림을 함께 보낸다.
+fn launch_off_ui_thread(launch: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new().name("os-notify".to_owned()).spawn(launch);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_launch_does_not_hold_the_caller() {
+        // pytmux-1014 — 기동은 «부른 쪽이 돌아온 뒤에야 오는 신호»를 기다린다. 같은
+        // 스레드에서 돌리면 그 신호가 못 와서 시한으로 끝난다.
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let (returned_tx, returned_rx) = mpsc::channel::<()>();
+        let (saw_tx, saw_rx) = mpsc::channel::<bool>();
+        launch_off_ui_thread(move || {
+            let saw = returned_rx.recv_timeout(Duration::from_secs(3)).is_ok();
+            let _ = saw_tx.send(saw);
+        });
+        let _ = returned_tx.send(());
+        assert_eq!(
+            saw_rx.recv_timeout(Duration::from_secs(10)),
+            Ok(true),
+            "기동이 부른 스레드를 붙잡았다"
+        );
+    }
 
     #[test]
     fn script_escapes_quotes_and_backslashes() {

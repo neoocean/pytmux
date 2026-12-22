@@ -1081,6 +1081,8 @@ class Server(ServerClaudeMixin, ServerCmdMixin, ServerPersistMixin, ServerPtyMix
             return
         p = win.active_pane
         try:  # 메인 스크롤백을 비운다(대체 화면 중이어도)
+            # 절대 행의 원점이 내려온다 — 셸 블록의 행을 그만큼 당긴다(pytmux-1015).
+            featurecalls_life.pane_scrollback_dropped(p, len(p._main.history.top))
             p._main.history.top.clear()
             p._main.history.bottom.clear()
         except AttributeError:   # pyte 내부 구조 방어(history 없는 화면 등)

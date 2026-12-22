@@ -1,0 +1,120 @@
+//! 기본 셸, `/c`·`-c` 꼴, 시작 디렉터리(정본 `serverpty._shell_argv_env`·`proc.shell_argv`·
+//! `servertree._resolve_start_cwd`). OS 를 인자로 받는 함수는 어느 상자에서나 잰다.
+
+use crate::env::Env;
+use std::path::PathBuf;
+
+/// 패널의 기본 셸. Windows `PYTMUX_SHELL` → `COMSPEC` → `cmd.exe`, POSIX `SHELL` → `/bin/sh`.
+pub fn default_shell(env: &Env, windows: bool) -> String {
+    if windows {
+        env.get_str("PYTMUX_SHELL")
+            .or_else(|| env.get_str("COMSPEC"))
+            .unwrap_or_else(|| "cmd.exe".into())
+    } else {
+        env.get_str("SHELL").unwrap_or_else(|| "/bin/sh".into())
+    }
+}
+
+/// 패널 argv. `cmd` 가 없거나 비면 대화형 셸이다.
+///
+/// `keep_shell` 은 명령이 끝난 자리에 셸을 남긴다. Windows 는 **`/k` 플래그**로 낸다 —
+/// `<명령> & "<셸>"` 한 줄은 안쪽 따옴표가 `\"` 로 바뀌어 cmd.exe 가 못 읽는다(정본 실측).
+pub fn pane_argv(shell: &str, cmd: Option<&str>, keep_shell: bool, windows: bool) -> Vec<String> {
+    let Some(cmd) = cmd.filter(|c| !c.is_empty()) else {
+        return vec![shell.into()];
+    };
+    if windows {
+        let flag = if keep_shell { "/k" } else { "/c" };
+        vec![shell.into(), flag.into(), cmd.into()]
+    } else if keep_shell {
+        let line = format!("{cmd}; exec {}", posix_quote(shell));
+        vec![shell.into(), "-c".into(), line]
+    } else {
+        vec![shell.into(), "-c".into(), cmd.into()]
+    }
+}
+
+/// 사용자 명령 한 줄을 OS 기본 셸로 돌리는 argv(pipe-pane · run-shell). 패널 셸이 아니다.
+pub fn command_argv(cmd: &str) -> Vec<String> {
+    if cfg!(windows) {
+        let shell = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into());
+        vec![shell, "/c".into(), cmd.into()]
+    } else {
+        vec!["/bin/sh".into(), "-c".into(), cmd.into()]
+    }
+}
+
+/// `shlex.quote`.
+pub fn posix_quote(s: &str) -> String {
+    let safe = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
+    if !s.is_empty() && s.chars().all(safe) {
+        s.into()
+    } else {
+        format!("'{}'", s.replace('\'', "'\"'\"'"))
+    }
+}
+
+/// 새 패널의 시작 디렉터리(`default-path`). `None` 이면 서버의 cwd 에서 시작한다.
+///
+/// `current`(기본)·빈 값·`pane_current_path` = 활성 패널의 cwd, `home` = 홈, 그 밖은 경로.
+pub fn start_dir(
+    setting: Option<&str>,
+    active_pane_cwd: impl FnOnce() -> Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let val = setting
+        .filter(|v| !v.is_empty())
+        .unwrap_or("current")
+        .trim();
+    match val.to_lowercase().as_str() {
+        "" | "current" | "pane_current_path" => active_pane_cwd(),
+        "home" => home,
+        _ => Some(expand_user(val, home)),
+    }
+}
+
+fn expand_user(path: &str, home: Option<PathBuf>) -> PathBuf {
+    let (Some(rest), Some(home)) = (path.strip_prefix('~'), home) else {
+        return path.into();
+    };
+    if rest.is_empty() {
+        home
+    } else if rest.starts_with('/') || (cfg!(windows) && rest.starts_with('\\')) {
+        home.join(rest.trim_start_matches(['/', '\\']))
+    } else {
+        path.into() // `~남의이름` 은 풀지 않는다
+    }
+}
+
+/// 셸로 볼 전경 이름(정본 `proc.SHELL_FG_NAMES`).
+pub const SHELL_NAMES: [&str; 18] = [
+    "zsh",
+    "bash",
+    "sh",
+    "fish",
+    "dash",
+    "ksh",
+    "tcsh",
+    "csh",
+    "ash",
+    "pwsh",
+    "nu",
+    "nushell",
+    "xonsh",
+    "elvish",
+    "oil",
+    "osh",
+    "powershell",
+    "cmd",
+];
+
+/// 전경 명령 이름이 셸인가 = 프롬프트에 있나. 경로와 대소문자는 떼고 본다.
+pub fn is_shell_name(name: &str) -> bool {
+    let base = base_name(name).to_lowercase();
+    SHELL_NAMES.contains(&base.as_str())
+}
+
+pub(crate) fn base_name(path: &str) -> &str {
+    let cut = |c: char| c == '/' || (cfg!(windows) && (c == '\\' || c == ':'));
+    path.rsplit(cut).next().unwrap_or(path)
+}

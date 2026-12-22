@@ -2147,3 +2147,65 @@ fn the_new_window_menu_row_runs_the_action_and_closes_the_menu() {
     assert_eq!(screens.press(Key::Enter, Mods::NONE), Some(ScreenKey::Chosen(at)));
     assert_eq!(screens.top(), None, "새 창을 골랐는데 메뉴가 남았다");
 }
+
+// ── pytmux-1016 · 붙여넣기는 맨 위 화면의 칸으로 ─────────────────────────────
+
+#[test]
+fn a_paste_goes_into_the_prompt_at_the_cursor_and_takes_only_the_first_line() {
+    let mut screens = Screens::new();
+    screens.ask(Prompt::RenameTab, "rx");
+    screens.press(Key::Left, Mods::NONE);
+    assert!(screens.paste_text("가\t나\r\n둘째 줄"));
+    assert_eq!(screens.typed(), "r가 나x", "커서 자리에 첫 줄만 들어가야 한다");
+    // 이어 친 글자가 붙인 글 **뒤**에 온다 — 커서도 함께 갔다는 뜻이다.
+    screens.press(Key::Char('!'), Mods::NONE);
+    assert_eq!(screens.typed(), "r가 나!x");
+}
+
+#[test]
+fn a_paste_replaces_the_prompt_selection() {
+    let mut screens = Screens::new();
+    screens.ask(Prompt::RenameTab, "abcd");
+    screens.press(Key::ShiftLeft, Mods::NONE);
+    screens.press(Key::ShiftLeft, Mods::NONE);
+    assert!(screens.paste_text("XYZ"));
+    assert_eq!(screens.typed(), "abXYZ");
+    assert_eq!(screens.prompt_selection(), None);
+}
+
+#[test]
+fn a_paste_into_the_palette_is_a_whole_command_line() {
+    let mut screens = Screens::new();
+    screens.open_palette();
+    assert!(screens.paste_text(":rename-tab 한글 이름\n다음"));
+    // 한꺼번에 들어오므로 인자의 한글은 자판 되돌리기를 안 탄다(정본 `on_input_changed`).
+    assert_eq!(screens.typed(), "rename-tab 한글 이름");
+}
+
+#[test]
+fn a_paste_over_the_composer_goes_to_whatever_is_on_top() {
+    let mut screens = Screens::new();
+    screens.open_compose("");
+    assert!(screens.paste_text("a\nb"));
+    assert_eq!(screens.editor().unwrap().text(), "a\nb", "작성창은 여러 줄을 그대로 받는다");
+    // 정본: 포커스는 위에 뜬 팔레트의 `Input` 에 있다.
+    screens.open_palette();
+    assert!(screens.paste_text("kill"));
+    assert_eq!(screens.typed(), "kill");
+    assert_eq!(screens.editor().unwrap().text(), "a\nb");
+}
+
+#[test]
+fn a_screen_without_a_text_field_refuses_the_paste_and_stays() {
+    for screen in Screen::all() {
+        if matches!(screen, Screen::Compose | Screen::Prompt | Screen::Commands) {
+            continue;
+        }
+        let mut screens = Screens::new();
+        screens.open(*screen);
+        assert!(!screens.takes_text(), "{screen:?}");
+        assert!(!screens.paste_text("새면 안 되는 글"), "{screen:?}");
+        assert_eq!(screens.top(), Some(*screen), "붙여넣기가 판을 닫았다");
+        assert_eq!(screens.typed(), "", "{screen:?}");
+    }
+}

@@ -237,11 +237,14 @@ def test_history_cap_keeps_absolute_image_and_prompt_positions():
     assert p._main.scrolled == 2100
     assert len(p._main.history.top) == 100 and p._main.history.top[0].text == "row 2000"
     assert p.gfx.placements()[0].abs_row == 2101
-    # OSC가 도착하는 순간은 마지막 세 줄이 아직 밀려들기 전이다.
+    # OSC가 도착하는 순간(104)은 마지막 세 줄이 아직 밀려들기 전이다. 그 세 줄이 상한에서 맨 위를
+    # 밀어내므로 블록도 101 로 당겨져 프롬프트 글이 있는 행을 가리킨다(pytmux-1021).
     ref = Pane(-1, -1, 40, 5, history_limit=100)
     ref.osc_handler = blocks.pane_osc
     ref.feed("\r\n".join(state["history"] + state["viewport"]).encode())
-    assert p._blocks_segmenter.blocks[0].start_row == ref._blocks_segmenter.blocks[0].start_row == 104
+    assert p._blocks_segmenter.blocks[0].start_row == ref._blocks_segmenter.blocks[0].start_row == 101
+    for q in (p, ref):
+        assert "".join(q._main.buffer[101 - 100][x].data for x in range(40)).strip() == "prompt"
     assert p._blocks_dirty
 
 

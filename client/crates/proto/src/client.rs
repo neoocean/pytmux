@@ -127,6 +127,11 @@ pub fn control_request(endpoint: &Endpoint, request: serde_json::Value) -> Optio
     read_frame(&mut BufReader::new(stream), MAX_FRAME).ok()
 }
 
+/// 읽기 버퍼 크기(pytmux-1025). 서버의 한 프레임(layout + 패널별 screen + status)은 한 번의
+/// 쓰기로 오고 수십 KiB 다 — 기본 8 KiB 로는 프레임 하나가 여러 번에 나뉘어 읽혀
+/// [`Connection::has_buffered`] 가 프레임 한복판에서 거짓이 된다.
+const READ_BUFFER: usize = 256 * 1024;
+
 /// 서버와의 연결 하나.
 #[derive(Debug)]
 pub struct Connection {
@@ -256,7 +261,7 @@ impl Connection {
         })?;
 
         let conn = Self {
-            reader: BufReader::new(stream),
+            reader: BufReader::with_capacity(READ_BUFFER, stream),
             writer: BufWriter::new(write_half),
             endpoint: settled,
             origin: name,
@@ -301,6 +306,14 @@ impl Connection {
             Err(FrameError::Io(e)) if is_timeout(&e) => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// 소켓에서 이미 읽어 왔지만 아직 메시지로 꺼내지 않은 바이트가 있나(pytmux-1025).
+    ///
+    /// 서버는 한 프레임의 메시지를 이어 붙여 한 번에 쓴다. 읽기 스레드는 이 값이 거짓이 될
+    /// 때까지 메시지를 넣기만 하고 그 뒤에 한 번 깨운다 — 깬 쪽이 반쪽 프레임을 안 본다.
+    pub fn has_buffered(&self) -> bool {
+        !self.reader.buffer().is_empty()
     }
 
     /// 화면이 다 온 뒤에도 **이만큼 더 듣는다**. 이유는 [`first_frame`] 문서 참조.

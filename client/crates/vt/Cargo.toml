@@ -1,0 +1,16 @@
+[package]
+name = "vt"
+version = "0.1.0"
+edition = "2024"
+authors.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "pytmux 서버 — VT 파서·화면 모델·스크롤백·그래픽. 정본은 pytmuxlib 의 vtparse·nativescreen·model."
+
+# 아래 넷은 전부 이 워크스페이스가 이미 쓰는 크레이트·판이다(새 고지 대상이 아니다).
+[dependencies]
+serde_json = { workspace = true }
+# 그림 해시(sha256 앞 32hex)와 img-data 조각(base64), PNG 의 zlib 풀기.
+sha2 = "0.10"
+base64 = "0.22"
+flate2 = "1"

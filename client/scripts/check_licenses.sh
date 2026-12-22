@@ -44,8 +44,11 @@ clip
 base
 gui
 proto
+pty
+server
 string-offset
 sum_tree
+vt
 warp_errors
 warp_util
 warpui

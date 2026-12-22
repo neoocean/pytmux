@@ -796,6 +796,17 @@ async def test_badge_stays_at_prompt_when_cursor_hidden_in_split():
             assert zone[2] == prompt_gy, ("프롬프트 행 유지", zone)
             assert zone[2] != 0
             assert zone[1] <= right
+            # 2b) 스크롤백을 올려 보면(서버가 커서를 안 싣는다) 배지도 그만큼 내려가고,
+            #     커서 줄이 패널 밖이면 안 그린다(pytmux-1017 · GUI `ime_overlay` 와 같은 규칙).
+            app.pane_scroll[1] = 3
+            app._composite()
+            assert app._ime_zone and app._ime_zone[2] == prompt_gy + 3, app._ime_zone
+            app.pane_scroll[1] = 500
+            app._composite()
+            assert app._ime_zone is None, app._ime_zone
+            app.pane_scroll[1] = 0
+            app._composite()
+            assert app._ime_zone and app._ime_zone[2] == prompt_gy, app._ime_zone
             # 3) 직전 커서 이력이 없는 새 활성 패널 → 활성 패널 하단 행 폴백(여전히 0 아님).
             app._ime_last_cursor = None
             app.layout["active"] = 2
@@ -931,6 +942,12 @@ async def test_the_row_rule_is_one_copy_and_prefers_the_cursor():
     assert badge_row(None, 4, box) == 4, "숨겨졌으면 직전 커서 행"
     assert badge_row(None, None, box) == 9, "둘 다 없으면 패널 마지막 내용 행"
     assert badge_row(None, None, None) == 0
+    # 올려 본 화면(pytmux-1017): 커서 줄은 올린 만큼 아래에 있고, 패널 밖이면 안 그린다.
+    assert badge_row(None, 4, box, 3) == 7
+    assert badge_row(None, 4, box, 5) == 9, "패널 마지막 줄까지는 그린다"
+    assert badge_row(None, 4, box, 6) is None
+    assert badge_row(None, None, box, 1) is None
+    assert badge_row((5, 7), None, box, 3) == 7, "커서가 실렸으면 그 행 그대로"
 
 
 async def test_a_pane_too_narrow_gets_no_badge():

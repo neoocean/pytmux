@@ -1,0 +1,732 @@
+{
+ "_comment": "python3 client/scripts/gen_ipc_fixture.py 로 생성. 출처 = pytmuxlib/ipc.py · protocol.py · serverio.py · serverpersist.py",
+ "uid": 501,
+ "parse": [
+  {
+   "spec": "tcp:127.0.0.1:0",
+   "tcp": {
+    "name": "default",
+    "host": "127.0.0.1",
+    "port": 0,
+    "resolved": "tcp:127.0.0.1:4242"
+   }
+  },
+  {
+   "spec": "tcp:127.0.0.1:54321",
+   "tcp": {
+    "name": "default",
+    "host": "127.0.0.1",
+    "port": 54321,
+    "resolved": "tcp:127.0.0.1:4242"
+   }
+  },
+  {
+   "spec": "tcp:5000",
+   "tcp": {
+    "name": "default",
+    "host": "127.0.0.1",
+    "port": 5000,
+    "resolved": "tcp:127.0.0.1:4242"
+   }
+  },
+  {
+   "spec": "tcp:0",
+   "tcp": {
+    "name": "default",
+    "host": "127.0.0.1",
+    "port": 0,
+    "resolved": "tcp:127.0.0.1:4242"
+   }
+  },
+  {
+   "spec": "tcp::5000",
+   "error": true
+  },
+  {
+   "spec": "tcp:",
+   "error": true
+  },
+  {
+   "spec": "tcp:host:abc",
+   "error": true
+  },
+  {
+   "spec": "tcp:localhost:1",
+   "tcp": {
+    "name": "default",
+    "host": "localhost",
+    "port": 1,
+    "resolved": "tcp:localhost:4242"
+   }
+  },
+  {
+   "spec": "tcp:work@127.0.0.1:0",
+   "tcp": {
+    "name": "work",
+    "host": "127.0.0.1",
+    "port": 0,
+    "resolved": "tcp:work@127.0.0.1:4242"
+   }
+  },
+  {
+   "spec": "tcp:a.b_c-1@127.0.0.1:7",
+   "tcp": {
+    "name": "a.b_c-1",
+    "host": "127.0.0.1",
+    "port": 7,
+    "resolved": "tcp:a.b_c-1@127.0.0.1:4242"
+   }
+  },
+  {
+   "spec": "tcp:@127.0.0.1:0",
+   "error": true
+  },
+  {
+   "spec": "tcp:../x@127.0.0.1:0",
+   "error": true
+  },
+  {
+   "spec": "tcp:.hidden@127.0.0.1:0",
+   "error": true
+  },
+  {
+   "spec": "tcp:a/b@127.0.0.1:0",
+   "error": true
+  },
+  {
+   "spec": "tcp:x@5000",
+   "tcp": {
+    "name": "x",
+    "host": "127.0.0.1",
+    "port": 5000,
+    "resolved": "tcp:x@127.0.0.1:4242"
+   }
+  },
+  {
+   "spec": "tcp:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn@127.0.0.1:0",
+   "tcp": {
+    "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+    "host": "127.0.0.1",
+    "port": 0,
+    "resolved": "tcp:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn@127.0.0.1:4242"
+   }
+  },
+  {
+   "spec": "tcp:nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn@127.0.0.1:0",
+   "error": true
+  },
+  {
+   "spec": "/tmp/pytmux-501/default.sock",
+   "unix": "/tmp/pytmux-501/default.sock"
+  },
+  {
+   "spec": "relative.sock",
+   "unix": "relative.sock"
+  }
+ ],
+ "places": [
+  {
+   "name": "unix_xdg",
+   "windows": false,
+   "env": {
+    "HOME": "/home/u",
+    "USERPROFILE": "/home/u",
+    "XDG_RUNTIME_DIR": "/run/user/501"
+   },
+   "endpoint": [
+    "run",
+    "user",
+    "501",
+    "default.sock"
+   ],
+   "explicit": false,
+   "state_dir": [
+    "run",
+    "user",
+    "501"
+   ],
+   "portfile": [
+    "run",
+    "user",
+    "501",
+    "default.sock.port"
+   ],
+   "token": [
+    "run",
+    "user",
+    "501",
+    "default.sock.token"
+   ],
+   "server_pid": [
+    "run",
+    "user",
+    "501",
+    "default.sock.server.pid"
+   ],
+   "startlock": [
+    "run",
+    "user",
+    "501",
+    "default.sock.server.startlock"
+   ],
+   "cold": [
+    "run",
+    "user",
+    "501",
+    "default.sock.server.cold"
+   ],
+   "durable": [
+    "home",
+    "u",
+    ".local",
+    "state",
+    "pytmux",
+    "default.sock"
+   ]
+  },
+  {
+   "name": "unix_xdg_state_home",
+   "windows": false,
+   "env": {
+    "HOME": "/home/u",
+    "USERPROFILE": "/home/u",
+    "XDG_RUNTIME_DIR": "/run/user/501",
+    "XDG_STATE_HOME": "/st"
+   },
+   "endpoint": [
+    "run",
+    "user",
+    "501",
+    "default.sock"
+   ],
+   "explicit": false,
+   "state_dir": [
+    "run",
+    "user",
+    "501"
+   ],
+   "portfile": [
+    "run",
+    "user",
+    "501",
+    "default.sock.port"
+   ],
+   "token": [
+    "run",
+    "user",
+    "501",
+    "default.sock.token"
+   ],
+   "server_pid": [
+    "run",
+    "user",
+    "501",
+    "default.sock.server.pid"
+   ],
+   "startlock": [
+    "run",
+    "user",
+    "501",
+    "default.sock.server.startlock"
+   ],
+   "cold": [
+    "run",
+    "user",
+    "501",
+    "default.sock.server.cold"
+   ],
+   "durable": [
+    "st",
+    "pytmux",
+    "default.sock"
+   ]
+  },
+  {
+   "name": "unix_tmp",
+   "windows": false,
+   "env": {
+    "HOME": "/home/u",
+    "USERPROFILE": "/home/u"
+   },
+   "endpoint": [
+    "tmp",
+    "pytmux-501",
+    "default.sock"
+   ],
+   "explicit": false,
+   "state_dir": [
+    "tmp",
+    "pytmux-501"
+   ],
+   "portfile": [
+    "tmp",
+    "pytmux-501",
+    "default.sock.port"
+   ],
+   "token": [
+    "tmp",
+    "pytmux-501",
+    "default.sock.token"
+   ],
+   "server_pid": [
+    "tmp",
+    "pytmux-501",
+    "default.sock.server.pid"
+   ],
+   "startlock": [
+    "tmp",
+    "pytmux-501",
+    "default.sock.server.startlock"
+   ],
+   "cold": [
+    "tmp",
+    "pytmux-501",
+    "default.sock.server.cold"
+   ],
+   "durable": [
+    "home",
+    "u",
+    ".local",
+    "state",
+    "pytmux",
+    "default.sock"
+   ]
+  },
+  {
+   "name": "unix_home",
+   "windows": false,
+   "env": {
+    "HOME": "/home/u",
+    "USERPROFILE": "/home/u",
+    "XDG_RUNTIME_DIR": "/run/user/501",
+    "PYTMUX_HOME": "/ph"
+   },
+   "endpoint": [
+    "ph",
+    "state",
+    "default.sock"
+   ],
+   "explicit": false,
+   "state_dir": [
+    "ph",
+    "state"
+   ],
+   "portfile": [
+    "ph",
+    "state",
+    "default.sock.port"
+   ],
+   "token": [
+    "ph",
+    "state",
+    "default.sock.token"
+   ],
+   "server_pid": [
+    "ph",
+    "state",
+    "default.sock.server.pid"
+   ],
+   "startlock": [
+    "ph",
+    "state",
+    "default.sock.server.startlock"
+   ],
+   "cold": [
+    "ph",
+    "state",
+    "default.sock.server.cold"
+   ],
+   "durable": [
+    "ph",
+    "state",
+    "default.sock"
+   ]
+  },
+  {
+   "name": "unix_explicit",
+   "windows": false,
+   "env": {
+    "HOME": "/home/u",
+    "USERPROFILE": "/home/u"
+   },
+   "endpoint": [
+    "srv",
+    "x.sock"
+   ],
+   "explicit": true,
+   "state_dir": [
+    "tmp",
+    "pytmux-501"
+   ],
+   "portfile": [
+    "srv",
+    "x.sock.port"
+   ],
+   "token": [
+    "srv",
+    "x.sock.token"
+   ],
+   "server_pid": [
+    "srv",
+    "x.sock.server.pid"
+   ],
+   "startlock": [
+    "srv",
+    "x.sock.server.startlock"
+   ],
+   "cold": [
+    "srv",
+    "x.sock.server.cold"
+   ],
+   "durable": [
+    "srv",
+    "x.sock"
+   ]
+  },
+  {
+   "name": "windows_local",
+   "windows": true,
+   "env": {
+    "HOME": "/home/u",
+    "USERPROFILE": "/home/u",
+    "LOCALAPPDATA": "/lad"
+   },
+   "endpoint": "tcp:127.0.0.1:0",
+   "explicit": false,
+   "state_dir": [
+    "lad",
+    "pytmux"
+   ],
+   "portfile": [
+    "lad",
+    "pytmux",
+    "default.port"
+   ],
+   "token": [
+    "lad",
+    "pytmux",
+    "default.token"
+   ],
+   "server_pid": [
+    "lad",
+    "pytmux",
+    "default.server.pid"
+   ],
+   "startlock": [
+    "lad",
+    "pytmux",
+    "default.server.startlock"
+   ],
+   "cold": [
+    "lad",
+    "pytmux",
+    "default.server.cold"
+   ],
+   "durable": [
+    "lad",
+    "pytmux",
+    "default"
+   ]
+  },
+  {
+   "name": "windows_no_local",
+   "windows": true,
+   "env": {
+    "HOME": "/home/u",
+    "USERPROFILE": "/home/u"
+   },
+   "endpoint": "tcp:127.0.0.1:0",
+   "explicit": false,
+   "state_dir": [
+    "home",
+    "u",
+    "pytmux"
+   ],
+   "portfile": [
+    "home",
+    "u",
+    "pytmux",
+    "default.port"
+   ],
+   "token": [
+    "home",
+    "u",
+    "pytmux",
+    "default.token"
+   ],
+   "server_pid": [
+    "home",
+    "u",
+    "pytmux",
+    "default.server.pid"
+   ],
+   "startlock": [
+    "home",
+    "u",
+    "pytmux",
+    "default.server.startlock"
+   ],
+   "cold": [
+    "home",
+    "u",
+    "pytmux",
+    "default.server.cold"
+   ],
+   "durable": [
+    "home",
+    "u",
+    "pytmux",
+    "default"
+   ]
+  },
+  {
+   "name": "windows_home",
+   "windows": true,
+   "env": {
+    "HOME": "/home/u",
+    "USERPROFILE": "/home/u",
+    "LOCALAPPDATA": "/lad",
+    "PYTMUX_HOME": "/ph"
+   },
+   "endpoint": "tcp:127.0.0.1:0",
+   "explicit": false,
+   "state_dir": [
+    "ph",
+    "state"
+   ],
+   "portfile": [
+    "ph",
+    "state",
+    "default.port"
+   ],
+   "token": [
+    "ph",
+    "state",
+    "default.token"
+   ],
+   "server_pid": [
+    "ph",
+    "state",
+    "default.server.pid"
+   ],
+   "startlock": [
+    "ph",
+    "state",
+    "default.server.startlock"
+   ],
+   "cold": [
+    "ph",
+    "state",
+    "default.server.cold"
+   ],
+   "durable": [
+    "ph",
+    "state",
+    "default"
+   ]
+  },
+  {
+   "name": "windows_named",
+   "windows": true,
+   "env": {
+    "HOME": "/home/u",
+    "USERPROFILE": "/home/u",
+    "LOCALAPPDATA": "/lad"
+   },
+   "endpoint": "tcp:work@127.0.0.1:0",
+   "explicit": true,
+   "state_dir": [
+    "lad",
+    "pytmux"
+   ],
+   "portfile": [
+    "lad",
+    "pytmux",
+    "work.port"
+   ],
+   "token": [
+    "lad",
+    "pytmux",
+    "work.token"
+   ],
+   "server_pid": [
+    "lad",
+    "pytmux",
+    "work.server.pid"
+   ],
+   "startlock": [
+    "lad",
+    "pytmux",
+    "work.server.startlock"
+   ],
+   "cold": [
+    "lad",
+    "pytmux",
+    "work.server.cold"
+   ],
+   "durable": [
+    "lad",
+    "pytmux",
+    "work"
+   ]
+  }
+ ],
+ "clamp_dim": [
+  {
+   "value": "null",
+   "out": 80
+  },
+  {
+   "value": "0",
+   "out": 3
+  },
+  {
+   "value": "2",
+   "out": 3
+  },
+  {
+   "value": "3",
+   "out": 3
+  },
+  {
+   "value": "80",
+   "out": 80
+  },
+  {
+   "value": "2000",
+   "out": 2000
+  },
+  {
+   "value": "2001",
+   "out": 2000
+  },
+  {
+   "value": "-5",
+   "out": 3
+  },
+  {
+   "value": "79.9",
+   "out": 79
+  },
+  {
+   "value": "1e30",
+   "out": 2000
+  },
+  {
+   "value": "-1e30",
+   "out": 3
+  },
+  {
+   "value": "99999999999999999999",
+   "out": 2000
+  },
+  {
+   "value": "true",
+   "out": 3
+  },
+  {
+   "value": "false",
+   "out": 3
+  },
+  {
+   "value": "\"120\"",
+   "out": 120
+  },
+  {
+   "value": "\" 90 \"",
+   "out": 90
+  },
+  {
+   "value": "\"1_00\"",
+   "out": 100
+  },
+  {
+   "value": "\"1__0\"",
+   "out": 80
+  },
+  {
+   "value": "\"+7\"",
+   "out": 7
+  },
+  {
+   "value": "\"12.5\"",
+   "out": 80
+  },
+  {
+   "value": "\"\"",
+   "out": 80
+  },
+  {
+   "value": "\"abc\"",
+   "out": 80
+  },
+  {
+   "value": "[]",
+   "out": 80
+  },
+  {
+   "value": "{}",
+   "out": 80
+  }
+ ],
+ "cell_px": [
+  {
+   "msg": "{\"cw\":9,\"ch\":18}",
+   "out": [
+    9,
+    18
+   ]
+  },
+  {
+   "msg": "{\"cw\":1,\"ch\":512}",
+   "out": [
+    1,
+    512
+   ]
+  },
+  {
+   "msg": "{\"cw\":0,\"ch\":18}",
+   "out": null
+  },
+  {
+   "msg": "{\"cw\":9,\"ch\":513}",
+   "out": null
+  },
+  {
+   "msg": "{\"cw\":9}",
+   "out": null
+  },
+  {
+   "msg": "{}",
+   "out": null
+  },
+  {
+   "msg": "{\"cw\":true,\"ch\":18}",
+   "out": null
+  },
+  {
+   "msg": "{\"cw\":9.0,\"ch\":18}",
+   "out": null
+  },
+  {
+   "msg": "{\"cw\":\"9\",\"ch\":18}",
+   "out": null
+  }
+ ],
+ "limits": {
+  "proto_version": 1,
+  "handshake_max_frame": 65536,
+  "handshake_timeout": 10.0,
+  "max_preauth": 128,
+  "max_caps": 64,
+  "resume_gate": 30.0,
+  "host_gate": 2.0,
+  "write_high_water": 8388608,
+  "write_timeout": 5.0,
+  "evict_ask": 2.0,
+  "keep_interval": 1800,
+  "heal_min_gap": 1.0,
+  "start_lock_wait": 1.0,
+  "cold_reservation_wait": 70.0
+ }
+}

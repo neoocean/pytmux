@@ -30,15 +30,13 @@ pub(crate) async fn wait_for_window_pump(
     .await
 }
 
-pub(crate) async fn wait_for_message_or_tick<Settle: Future<Output = ()>>(
+/// 깨움을 받으면 곧장 끝난다 — 정착 대기는 없다(pytmux-1025 · 읽기 스레드가 묶음 끝에서만 깨운다).
+pub(crate) async fn wait_for_message_or_tick(
     wake: &async_channel::Receiver<()>,
     tick: impl Future<Output = ()>,
-    settle: impl FnOnce() -> Settle,
 ) {
     futures_lite::future::or(tick, async {
-        if wake.recv().await.is_ok() {
-            settle().await;
-        } else {
+        if wake.recv().await.is_err() {
             std::future::pending::<()>().await;
         }
     })

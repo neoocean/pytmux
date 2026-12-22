@@ -422,7 +422,16 @@ def client_render(app, cells, W, H):
     last_row = (last[1][1] if last is not None and last[0] == active
                 and last[1] is not None else None)
     # ── 자리 규칙은 **한 벌**(cells.py) — 네이티브 클라도 같은 것을 쓴다 ──
-    y = badge_row(cxy, last_row, getattr(app, "_active_pane_box", None))
+    box = getattr(app, "_active_pane_box", None)
+    scr = (getattr(app, "pane_scroll", None) or {}).get(active) or 0
+    y = badge_row(cxy, last_row, box, scr)
+    if y is None:
+        # 올려 본 화면에서 커서 줄이 패널 밖이다(pytmux-1017) — 안 그린다. 자동 전환 피드백은
+        # 숨길 수 없으므로 그때는 패널 마지막 줄에 남긴다(GUI `ime_overlay` 와 같은 규칙).
+        if feedback is None:
+            app._ime_zone = None
+            return
+        y = box[1] + box[3] - 1
     # 활성 패널 오른쪽 경계(exclusive). 미상이면 화면 폭 W(=종전 전체폭 동작).
     x_right = getattr(app, "_active_pane_right", None)
     # 탭 닫기 [x] 와 같은 행이면 우측 4칸 회피(이 훅 뒤에 그려져 배지를 덮는다).
@@ -482,6 +491,8 @@ def plugin_cells(server, sess, req):
         return []
     # 커서 행: 서버는 자기 화면 모델에서 읽는다(숨김이면 패널 마지막 내용 행).
     row = _cursor_row(sess, box)
+    if row is None:
+        return []                      # 올려 본 화면에서 커서 줄이 패널 밖이다(pytmux-1017)
     # ⚠ `layer` 를 **안 싣는다**. 이 배지는 설계 분류로는 ②(내용 장식)지만,
     # 네이티브 클라의 `PluginCells::layer` 는 **파싱만 되고 아무도 안 읽는다**
     # (실측 2026-08-02i — 선재 구멍). 안 읽는 칸을 채우면 "재고 있다"로 읽히는
@@ -507,8 +518,14 @@ def _cursor_row(sess, box):
         win = sess.active_window
         pane = win.active_pane if win else None
         screen = pane._main if pane is not None else None
-        if screen is None or getattr(pane, "scroll", 0) != 0 \
-                or screen.cursor.hidden:
+        if screen is None:
+            return badge_row(None, None, rect)
+        scroll = getattr(pane, "scroll", 0)
+        if scroll != 0:
+            # 올려 본 화면: 커서 줄은 그만큼 아래에 있다 — 패널 밖이면 None(pytmux-1017).
+            live = None if screen.cursor.hidden else box["y"] + screen.cursor.y
+            return badge_row(None, live, rect, scroll)
+        if screen.cursor.hidden:
             return badge_row(None, None, rect)
         return badge_row((screen.cursor.x, box["y"] + screen.cursor.y),
                          None, rect)

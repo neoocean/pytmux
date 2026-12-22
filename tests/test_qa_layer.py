@@ -1480,6 +1480,24 @@ def test_slot_keeps_the_real_token_db_out():
     assert os.environ.get("PYTMUX_NO_DB_MIGRATE") == before
 
 
+def test_slot_turns_the_real_usage_api_off_and_restores_it():
+    """슬롯 서버는 사용자의 실 계정으로 사용량 API 를 부르지 않는다(pytmux-1019). 스위트가 이미 그
+    변수를 "0" 으로 세워 두므로, 값을 «켜» 놓고 들어가야 슬롯이 끈 것인지 알 수 있다."""
+    from pytmuxlib.claude import usageapi
+    saved = os.environ.get(usageapi.ENV_DISABLE)
+    try:
+        os.environ[usageapi.ENV_DISABLE] = "1"
+        assert not usageapi.disabled(), "대조군이 안 선다"
+        with _slot():
+            assert usageapi.disabled(), "슬롯 안의 서버가 실 사용량 API 를 부른다"
+        assert os.environ[usageapi.ENV_DISABLE] == "1", "슬롯을 나가며 안 되돌렸다"
+    finally:
+        if saved is None:
+            os.environ.pop(usageapi.ENV_DISABLE, None)
+        else:
+            os.environ[usageapi.ENV_DISABLE] = saved
+
+
 def test_the_ledger_is_not_reported_for_a_scenario_that_died_halfway():
     """⛔ **없는 커버리지 구멍을 신고하면 원장이 아니다**(pytmux-482 · 2026-09-04).
 

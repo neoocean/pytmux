@@ -61,7 +61,7 @@ def text_width(s: str) -> int:
     return sum(char_cells(c) for c in s)
 
 
-def badge_row(cursor_xy, last_row, pane_box):
+def badge_row(cursor_xy, last_row, pane_box, scroll=0):
     """배지를 그릴 **행**을 고른다 — 세 갈래(정본 `client_render` 의 규칙 그대로).
 
     1. 커서가 보이면 **그 행**.
@@ -70,14 +70,24 @@ def badge_row(cursor_xy, last_row, pane_box):
     3. 둘 다 없으면 활성 패널의 **마지막 내용 행**(프롬프트가 있는 쪽), 그마저 없으면 0.
 
     `pane_box` = `(x, y, w, h)` 또는 None.
+
+    `scroll` = 스크롤백을 올려 본 행 수(pytmux-1017). 그때는 커서가 안 실려 2·3 갈래로 오는데,
+    그 행은 라이브 화면 기준이라 보기에서는 `scroll` 만큼 아래에 있다. 패널 아래로 나가면
+    **None**(안 그린다) — 종전에는 스크롤백의 무관한 줄 끝에 떠 있었다.
     """
     if cursor_xy is not None:
         return cursor_xy[1]
     if last_row is not None:
-        return last_row
-    if pane_box:
-        return pane_box[1] + pane_box[3] - 1
-    return 0
+        row = last_row
+    elif pane_box:
+        row = pane_box[1] + pane_box[3] - 1
+    else:
+        return 0
+    if scroll > 0:
+        row += scroll
+        if pane_box and row > pane_box[1] + pane_box[3] - 1:
+            return None
+    return row
 
 
 def badge_span(label, right_edge, reserve_right):

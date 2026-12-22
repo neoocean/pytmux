@@ -668,6 +668,253 @@ async def test_absolute_rows_do_not_move_when_the_viewport_scrolls():
     assert second >= first, "절대 좌표가 뷰포트를 따라 움직였다"
 
 
+# ---- 화면을 지우면 블록도 지워진다(pytmux-1015) ------------------------------
+
+_CLEAR = b"\x1b[3J\x1b[H\x1b[2J"        # 맥 `clear` 가 실제로 내는 열
+
+
+def _run(pane, cmd, output=b""):
+    """프롬프트 한 줄 + 명령 한 번(A → E → C → 출력 → D)."""
+    pane.feed(_osc("133", "A") + b"$ " + cmd.encode())
+    pane.feed(_osc("633", "E;" + cmd) + b"\r\n" + _osc("133", "C"))
+    pane.feed(output)
+    pane.feed(_osc("133", "D;0"))
+
+
+def _row_text(pane, abs_row):
+    screen = pane._main
+    y = abs_row - len(screen.history.top)
+    assert 0 <= y < screen.lines, f"블록이 화면 밖 행을 가리킨다: {abs_row}"
+    return "".join(screen.buffer[y][x].data for x in range(screen.columns)).strip()
+
+
+async def test_erased_screen_leaves_no_block_on_a_blank_row():
+    """`clear` 뒤 빈 화면에 옛 프롬프트의 블록이 남지 않는다 — 남으면 클라가 그 행에 구분선을 긋는다."""
+    for clear in (_CLEAR, b"\x1b[H\x1b[2J", b"\x1b[2J\x1b[H"):
+        pane = _pane()
+        for i in range(3):
+            _run(pane, f"echo {i}", f"{i}\r\n".encode())
+        assert len(blocks_wire(pane)) == 3
+        _run(pane, "clear", clear)
+        pane.feed(_osc("133", "A") + b"$ ")
+        wire = blocks_wire(pane)
+        assert [b["start"] for b in wire] == [0], f"{clear!r}: {wire}"
+        assert wire[0]["state"] == "prompt"
+        assert _row_text(pane, wire[0]["start"]) == "$"
+        assert blocks_dirty(pane)
+
+
+async def test_erase_keeps_scrollback_blocks_unless_history_is_cleared():
+    """ED 2 는 화면만 지운다 — 스크롤백으로 올라간 블록은 남고, ED 3 이면 그것도 버린다."""
+    def filled():
+        pane = _pane()
+        _run(pane, "seq 30", b"x\r\n" * 30)         # 이 블록은 스크롤백으로 올라간다
+        _run(pane, "echo a", b"a\r\n")
+        return pane
+    pane = filled()
+    _run(pane, "clear", b"\x1b[H\x1b[2J")
+    pane.feed(_osc("133", "A"))
+    assert [b["cmd"] for b in blocks_wire(pane)] == ["seq 30", ""]
+    pane = filled()
+    _run(pane, "clear", _CLEAR)
+    pane.feed(_osc("133", "A"))
+    wire = blocks_wire(pane)
+    assert [(b["cmd"], b["start"]) for b in wire] == [("", 0)], wire
+    pane = filled()                                 # ED 3 하나만: 스크롤백 블록은 그 훅이 버린다
+    _run(pane, "wipe", b"\x1b[3J")
+    pane.feed(_osc("133", "A"))
+    # 홈으로 안 간 지움이라 `wipe` 블록은 화면 첫 줄에서 시작해 남는다(머리가 빈 줄).
+    wire = blocks_wire(pane)
+    assert [b["cmd"] for b in wire] == ["wipe", ""] and wire[0]["start"] == 0, wire
+
+
+async def test_alt_screen_erase_keeps_main_blocks():
+    """대체 화면(vim)의 지움은 본 화면의 블록과 무관하다."""
+    pane = _pane()
+    _run(pane, "echo a", b"a\r\n")
+    pane.feed(_osc("133", "A") + b"$ vim")
+    before = blocks_wire(pane)
+    pane.feed(b"\x1b[?1049h\x1b[H\x1b[2J\x1b[?1049l")
+    assert blocks_wire(pane) == before
+
+
+async def test_a_command_that_clears_then_prints_keeps_its_block():
+    """지운 뒤 글을 낸 명령은 블록이 남고(지운 자리에서 시작), Ctrl-L 은 열린 프롬프트를 옮긴다.
+    목록이 통째로 비면 None 이 아니라 빈 목록이 나간다(클라의 옛 목록을 비워야 한다)."""
+    pane = _pane()
+    _run(pane, "echo a", b"a\r\n")
+    _run(pane, "show", b"\x1b[H\x1b[2Jone\r\ntwo\r\n")
+    pane.feed(_osc("133", "A") + b"$ ")
+    wire = blocks_wire(pane)
+    assert [(b["cmd"], b["start"]) for b in wire] == [("show", 0), ("", 2)], wire
+    pane.feed(b"\x1b[H\x1b[2J$ ")                   # Ctrl-L: 프롬프트만 다시 그린다
+    wire = blocks_wire(pane)
+    assert [(b["cmd"], b["start"], b["state"]) for b in wire] == [("", 0, "prompt")], wire
+    pane.feed(b"ls" + _osc("633", "E;ls") + b"\r\n" + _osc("133", "C") + _osc("133", "D;0"))
+    assert blocks_wire(pane)[0]["cmd"] == "ls"
+    pane.feed(b"\x1b[H\x1b[2J")                     # 끝난 블록만 있을 때 지움 → 빈 목록
+    assert blocks_wire(pane) == []
+    assert blocks_dirty(pane)
+
+
+async def test_erase_then_home_order_keeps_the_block_at_the_top():
+    """`ESC[2J ESC[H`(지운 «뒤에» 홈) 순서도 같다 — 지우는 순간의 커서 행으로 옮기면 글은 맨 위부터
+    다시 쓰는데 블록만 옛 행에 남고, 출력이 있는 블록이 다음 프롬프트에서 버려진다."""
+    for clear in (b"\x1b[2J\x1b[H", b"\x1b[2J\x1b[3J\x1b[H", b"\x1b[H\x1b[J", b"\x1bc"):
+        pane = _pane()
+        _run(pane, "echo a", b"a\r\n")
+        _run(pane, "echo b", b"b\r\n")
+        pane.feed(_osc("133", "A") + b"$ show" + _osc("633", "E;show") + b"\r\n" + _osc("133", "C"))
+        pane.feed(clear + b"one\r\ntwo\r\n")
+        wire = blocks_wire(pane)
+        assert [(b["cmd"], b["start"]) for b in wire] == [("show", 0)], f"실행 중 {clear!r}: {wire}"
+        pane.feed(_osc("133", "D;0") + _osc("133", "A") + b"$ ")
+        wire = blocks_wire(pane)
+        assert [(b["cmd"], b["start"]) for b in wire] == [("show", 0), ("", 2)], f"{clear!r}: {wire}"
+        # Ctrl-L 을 이 순서로 내는 셸(시스템 conhost + PowerShell): 뒤이은 명령의 블록이 남는다.
+        pane.feed(clear + b"$ ")
+        _run_rest = _osc("633", "E;ls") + b"ls\r\n" + _osc("133", "C") + b"f\r\n" + _osc("133", "D;0")
+        pane.feed(_run_rest + _osc("133", "A") + b"$ ")
+        wire = blocks_wire(pane)
+        assert [(b["cmd"], b["start"]) for b in wire] == [("ls", 0), ("", 2)], f"Ctrl-L {clear!r}: {wire}"
+
+
+async def test_clear_history_shifts_blocks_with_the_origin():
+    """`clear-history` 는 스크롤백만 비운다 — 화면은 그대로라 블록은 남되, 절대 행의 원점이
+    내려온 만큼 당겨져야 한다. 스크롤백에서 시작한 블록은 버린다."""
+    pane = _pane()
+    _run(pane, "seq 30", b"x\r\n" * 30)
+    _run(pane, "echo a", b"a\r\n")
+    pane.feed(_osc("133", "A") + b"$ ")
+    dropped = len(pane._main.history.top)
+    assert dropped > 0
+    before = blocks_wire(pane)
+    from types import SimpleNamespace
+    from pytmuxlib.server import Server
+    sess = SimpleNamespace(active_window=SimpleNamespace(active_pane=pane))
+    Server.clear_history(None, sess)                # 호출부까지 — self 는 안 쓴다
+    assert len(pane._main.history.top) == 0
+    wire = blocks_wire(pane)
+    assert [b["cmd"] for b in wire] == ["echo a", ""], wire
+    assert [b["start"] for b in wire] == [b["start"] - dropped for b in before[1:]]
+    assert _row_text(pane, wire[0]["start"]) == "$ echo a"
+    assert _row_text(pane, wire[1]["start"]) == "$"
+    assert blocks_dirty(pane)
+
+
+# ---- 스크롤백 상한에서 맨 윗줄이 버려질 때(pytmux-1021) -----------------------
+
+class _Tape:
+    """`_run` 이 먹이는 바이트를 모으기만 한다 — 같은 열을 «한 피드» 로 먹이려고."""
+
+    def __init__(self):
+        self.data = b""
+
+    def feed(self, data):
+        self.data += data
+
+
+def _capped_pane():
+    """스크롤백 상한이 가장 낮은(100줄) 패널."""
+    pane = Pane(-1, -1, 40, 10, history_limit=100)
+    pane.osc_handler = featurecalls_life.pane_osc
+    return pane
+
+
+def _line_at(pane, abs_row):
+    """절대 행의 글 — 스크롤백이든 화면이든."""
+    screen = pane._main
+    base = len(screen.history.top)
+    assert 0 <= abs_row < base + screen.lines, f"블록이 없는 행을 가리킨다: {abs_row}"
+    row = screen.history.top[abs_row] if abs_row < base else screen.buffer[abs_row - base]
+    return "".join(row[x].data for x in range(screen.columns)).strip()
+
+
+def _assert_blocks_on_their_prompts(pane, at_least):
+    wire = blocks_wire(pane)
+    assert len(wire) >= at_least, wire
+    for i, block in enumerate(wire):
+        want = ("$ " + block["cmd"]).strip()
+        assert _line_at(pane, block["start"]) == want, (i, block, _line_at(pane, block["start"]))
+        if "end" in block:                       # `end` 는 다음 프롬프트가 뜬 줄이다
+            assert block["end"] == wire[i + 1]["start"], (i, block, wire[i + 1])
+
+
+def _fill(target, count=80):
+    for i in range(count):
+        _run(target, f"echo {i}", b"x\r\n" * (1 + i % 4))
+
+
+async def test_blocks_follow_the_origin_when_scrollback_hits_its_limit():
+    """상한에 닿은 스크롤백은 맨 윗줄을 버린다 — 절대 행의 원점이 내려오므로 블록도 그만큼 당겨져야
+    한다. 안 당기면 블록마다 제 프롬프트보다 아래를 가리키고, 어긋남이 출력만큼 자란다."""
+    pane = _capped_pane()
+    _fill(pane)
+    pane.feed(_osc("133", "A") + b"$ ")
+    assert len(pane._main.history.top) == 100, "전제: 상한에 닿았다"
+    _assert_blocks_on_their_prompts(pane, 20)
+    assert blocks_wire(pane)[0]["cmd"] != "echo 0", "버려진 행의 블록은 함께 사라진다"
+    # 표식 없는 출력만 온 피드도 당기고, 바뀐 목록을 클라에 알린다.
+    featurecalls_io.pane_blocks_changed(pane)
+    pane.feed(b"typed\r\n" * 12)
+    assert blocks_dirty(pane), "행이 바뀌었는데 클라에 안 알린다"
+    assert [_line_at(pane, b["start"]) for b in blocks_wire(pane)[:-1]] == [
+        "$ " + b["cmd"] for b in blocks_wire(pane)[:-1]]
+
+
+async def test_one_big_feed_gives_the_same_blocks_as_many_small_ones():
+    """버린 수를 피드 끝에 한꺼번에 빼면, 그 피드 «도중» 에 생긴 블록까지 이미 내려온 원점에서 또
+    당겨지고, 지움은 이미 스크롤백으로 올라간 블록까지 화면의 것으로 보고 버린다. 프롬프트·지움이
+    섞인 한 피드의 답이 한 줄씩 먹인 답과 같아야 한다."""
+    small, big, tape = _capped_pane(), _capped_pane(), _Tape()
+    _fill(tape)
+    _run(tape, "show", b"x\r\n" * 8 + b"\x1b[H\x1b[2J")     # 표식 없이 줄을 밀어낸 뒤 지운다
+    _fill(tape, 6)
+    tape.feed(_osc("133", "A") + b"$ ")
+    for line in tape.data.splitlines(True):
+        small.feed(line)
+    big.feed(tape.data)
+    assert len(big._main.history.top) == 100
+    _assert_blocks_on_their_prompts(big, 10)
+    assert blocks_wire(big) == blocks_wire(small)
+
+
+async def test_blocks_follow_the_byte_budget_and_a_shrinking_screen_too():
+    """맨 윗줄이 버려지는 다른 두 길 — 바이트 한도(`HISTORY_ROW_BUDGET`)와, 상한에서 화면 높이가
+    줄어 윗줄이 스크롤백으로 넘어갈 때."""
+    pane = _capped_pane()
+    pane._main.history.top.budget = 60 * pane._main.history.top.maxlen
+    _fill(pane)
+    pane.feed(_osc("133", "A") + b"$ ")
+    assert len(pane._main.history.top) < 100, "전제: 줄 수가 아니라 바이트로 잘렸다"
+    _assert_blocks_on_their_prompts(pane, 5)
+    pane = _capped_pane()
+    _fill(pane)
+    pane.feed(_osc("133", "A") + b"$ ")
+    before = blocks_wire(pane)
+    pane.resize(40, 6)
+    _assert_blocks_on_their_prompts(pane, 20)
+    assert blocks_wire(pane)[-1]["start"] == before[-1]["start"] - 4
+
+
+async def test_a_flooding_command_does_not_resend_blocks_forever():
+    """상한에서 쏟아지는 명령 하나: 옛 블록은 다 밀려나고 열린 블록은 스크롤백 맨 위(0)에 남는다.
+    그 뒤로는 바뀌는 것이 없으니 피드마다 목록을 다시 보내지 않는다."""
+    pane = _capped_pane()
+    _fill(pane, 5)
+    pane.feed(_osc("133", "A") + b"$ yes" + _osc("633", "E;yes") + b"\r\n" + _osc("133", "C"))
+    pane.feed(b"y\r\n" * 300)
+    assert [(b["cmd"], b["start"], b["state"]) for b in blocks_wire(pane)] == [("yes", 0, "running")]
+    featurecalls_io.pane_blocks_changed(pane)
+    calls = []
+    with harness.patched(featurecalls_life,
+                         pane_scrollback_dropped=lambda p, n: calls.append(n)
+                         or blocks_pkg.pane_scrollback_dropped(p, n)):
+        pane.feed(b"y\r\n" * 300)
+    assert calls == [300], f"피드 한 번에 한 번만 알린다: {calls}"
+    assert not blocks_dirty(pane), "안 바뀐 목록을 다시 보낸다"
+
+
 # ---- cwd·종료코드도 같은 신뢰 등급이다(검수 2026-07-27) ---------------------
 
 async def test_control_chars_cannot_ride_into_the_cwd():

@@ -15,7 +15,43 @@ from pytmuxlib import proc
 from run import skip
 
 
+def _without_server_bin():
+    """이 상자에 `PYTMUX_SERVER_BIN` 이 서 있어도 시험이 그 값에 안 기대게 걷어 둔다."""
+    return os.environ.pop("PYTMUX_SERVER_BIN", None)
+
+
+def test_server_argv_follows_the_server_bin_switch():
+    """`PYTMUX_SERVER_BIN` 이 있으면 그 이진이 서버다 — `python=` 인자보다 먼저(pytmux-1026).
+
+    없거나 공백뿐이면 종전의 파이썬 서버 그대로여야 한다(기본값이 안 바뀐다).
+    """
+    saved = _without_server_bin()
+    try:
+        os.environ["PYTMUX_SERVER_BIN"] = "/opt/x/pytmux-server"
+        assert proc.server_argv("/tmp/x.sock") == [
+            "/opt/x/pytmux-server", "--socket", "/tmp/x.sock", "server"]
+        assert proc.server_argv("/tmp/x.sock", python="/usr/bin/python3")[0] == \
+            "/opt/x/pytmux-server"
+        os.environ["PYTMUX_SERVER_BIN"] = "   "
+        assert proc.server_argv("/tmp/x.sock")[1].endswith("pytmux.py")
+        del os.environ["PYTMUX_SERVER_BIN"]
+        assert proc.server_argv("/tmp/x.sock")[1].endswith("pytmux.py")
+    finally:
+        os.environ.pop("PYTMUX_SERVER_BIN", None)
+        if saved is not None:
+            os.environ["PYTMUX_SERVER_BIN"] = saved
+
+
 def test_server_argv():
+    saved = _without_server_bin()
+    try:
+        _check_default_server_argv()
+    finally:
+        if saved is not None:
+            os.environ["PYTMUX_SERVER_BIN"] = saved
+
+
+def _check_default_server_argv():
     argv = proc.server_argv("/tmp/x.sock")
     # 데몬은 창 없는 인터프리터를 선호한다. POSIX 는 항상 sys.executable,
     # Windows 는 같은 폴더에 pythonw.exe 가 있으면 그쪽(없으면 sys.executable).

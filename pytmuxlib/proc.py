@@ -114,7 +114,15 @@ def server_argv(sock_path: str, *, python: Optional[str] = None,
     """서버를 전경 실행하는 하위명령 argv 를 만든다(`pytmux --socket .. server`).
 
     entry: pytmux.py 진입점 경로(기본 = 이 패키지 상위의 pytmux.py).
+
+    ★ ``PYTMUX_SERVER_BIN`` 이 있으면 그 이진을 서버로 띄운다(pytmux-1026 · Rust 서버
+    ``pytmux-server``). 값은 이진의 경로이고 ``python=`` 인자보다 먼저다 — 시험 하니스가
+    ``python=`` 을 넘겨도 스위치 하나로 서버만 갈아 끼울 수 있어야 하기 때문이다.
+    기본값(변수 없음)은 종전과 같은 파이썬 서버다.
     """
+    server_bin = os.environ.get("PYTMUX_SERVER_BIN", "").strip()
+    if server_bin:
+        return [server_bin, "--socket", sock_path, "server"]
     # 백그라운드 데몬은 창 없는 pythonw.exe 를 선호(없으면 sys.executable).
     py = python or _windowless_python() or sys.executable
     if entry is None:

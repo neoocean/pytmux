@@ -1258,7 +1258,24 @@ class Pane:
         screen.on_scroll_up_region = self._on_scroll_up_region
         screen.on_region_scroll_up = self._on_region_scroll_up
         screen.bell = self._on_bell
+        self._dropped_seen = 0      # 새 스크롤백의 `dropped` 는 0 부터다
         return screen
+
+    def _sync_dropped_rows(self) -> None:
+        """스크롤백이 한도에 닿아 맨 위에서 버린 행 수를 셸 블록에 알린다(pytmux-1021).
+
+        블록의 행은 「스크롤백 맨 위 = 0」 인 절대 행이라 그만큼 당겨져야 한다. 행마다가 아니라
+        **모아서** 부른다 — 피드(와 리사이즈) 끝에 한 번. ⛔ 다만 블록이 지금의 원점으로 행을 새로
+        적거나 견주는 자리(OSC · 화면 지움) **직전에도** 부른다: 그 뒤로 미루면 피드 도중에 생긴
+        블록까지 이미 내려온 원점에서 또 당겨진다."""
+        dropped = self._main.history.top.dropped
+        n = dropped - self._dropped_seen
+        if n:
+            self._dropped_seen = dropped
+            if self._match_abs is not None:
+                # 검색 매치도 같은 절대 행이다 — 버려진 줄의 매치는 잊는다(pytmux-1023).
+                self._match_abs = self._match_abs - n if self._match_abs >= n else None
+            _featurecalls().pane_scrollback_dropped(self, n)
 
     def _make_alt_screen(self, cols: int, rows: int):
         """대체(alt) 화면 = 자작 nativescreen.NativeScreen(스크롤백 없음)."""
@@ -1286,6 +1303,8 @@ class Pane:
         self.scroll = 0
         self._match_abs = None
         self.dirty = True
+        self._sync_dropped_rows()
+        _featurecalls().pane_erased(self, history=True)
 
     def _host_forwards_queries(self) -> bool:
         """이 패널의 ConPTY 호스트가 자식의 단말 질의를 **스스로 답하지 않고 넘기나**(919).
@@ -1641,6 +1660,12 @@ class Pane:
             eng.prune(True, self._alt.scrolled, 0)
 
     def _on_erase_display(self, how: int) -> None:
+        if not self.alt_active:
+            # 본 화면이 지워졌다 — 그 행을 가리키던 셸 블록도 함께 버린다(pytmux-1015).
+            self._sync_dropped_rows()
+            _featurecalls().pane_erased(self)
+        if how == 0:
+            return      # 홈에서의 ED 0 — 그림은 `_report_erased` 가 이미 치웠다
         eng = self.gfx
         if eng is None:
             return
@@ -1736,6 +1761,7 @@ class Pane:
                 self._push_alert("osc", *alert)
         handler = self.osc_handler
         if handler is not None:
+            self._sync_dropped_rows()
             handler(self, code, param)
 
     def _on_clipboard(self, param: str) -> None:
@@ -1805,14 +1831,19 @@ class Pane:
             self._child_wrote = True          # pytmux-418 (가드 판정용)
         main = self._main
         track = self.screen is main and self.scroll > 0
-        before = len(main.history.top) if track else 0
+        top = main.history.top
+        before = len(top) + top.dropped if track else 0
         self._tok.feed(data)
+        self._sync_dropped_rows()
         if self.gfx is not None:
             self._gfx_prune()             # 스크롤백 밖으로 밀려난 배치 해제(pytmux-793)
-        if track and self.screen is main:
-            after = len(main.history.top)
-            if after > before:
-                self.scroll = min(self.scroll + (after - before), after)
+        if track and self.screen is main and main.history.top is top:
+            # 밀려 올라온 행 수 = 길이가 는 만큼 + 상한에서 맨 위로 버린 만큼. 상한에 닿으면 길이는
+            # 그대로라 길이만 보면 올려 둔 보기가 출력만큼 아래로 밀린다(pytmux-1023).
+            after = len(top)
+            pushed = after + top.dropped - before
+            if pushed > 0:
+                self.scroll = min(self.scroll + pushed, after)
         self.dirty = True
         self._feed_seq += 1   # B1: Claude 스캔 게이팅용 — 출력 있을 때만 재스캔
 
@@ -1892,6 +1923,7 @@ class Pane:
         #   셸은 리페인트를 안 하므로 그 글자는 영영 안 돌아온다.
         guard = self._child_wrote
         self._main.resize(rows, cols, wrap_guard=guard)
+        self._sync_dropped_rows()        # 높이가 줄면 윗줄이 스크롤백으로 넘어간다
         if self._alt is not None:
             self._alt.resize(rows, cols, wrap_guard=guard)
         if not shrink_w:

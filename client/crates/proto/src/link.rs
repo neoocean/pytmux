@@ -62,6 +62,11 @@ fn wake(slot: &WakeSlot) {
     }
 }
 
+/// 메시지 하나를 넣은 뒤 지금 깨우나 — 읽어 온 바이트가 더 없을 때만(pytmux-1025).
+fn wake_after(more_buffered: bool) -> bool {
+    !more_buffered
+}
+
 /// 읽기 스레드가 부르는 그 깨움을 **밖에서** 한 번 부르는 손잡이([`ServerLink::waker`]).
 ///
 /// 소켓 없는 기록판(`detached`)에는 읽기 스레드가 없다 — 창 둘을 한 프로세스에 세운 시험이
@@ -192,15 +197,31 @@ impl ServerLink {
         let wake_slot = WakeSlot::default();
         let slot = wake_slot.clone();
         thread::spawn(move || {
+            // 넣었지만 아직 안 깨운 메시지가 있나(pytmux-1025).
+            let mut unwoken = false;
             loop {
                 match conn.next_message() {
                     // 타임아웃(= 아직 없다). 서버는 사용자가 가만히 있으면 조용하다.
-                    Ok(None) => continue,
+                    Ok(None) => {
+                        if std::mem::take(&mut unwoken) {
+                            wake(&slot); // 묶음의 나머지가 안 왔다 — 넣은 것은 보이게 한다
+                        }
+                    }
                     Ok(Some(msg)) => {
                         if tx.send(LinkEvent::Message(Box::new(msg))).is_err() {
                             break; // 메인이 끝났다
                         }
-                        wake(&slot); // 넣은 **뒤에** 깨운다 — 깬 쪽이 훑으면 이미 있다
+                        // 넣은 **뒤에** 깨운다 — 깬 쪽이 훑으면 이미 있다. 그리고 **묶음의
+                        // 끝에서만** 깨운다(pytmux-1025): 서버는 한 프레임의 메시지를 한 번에
+                        // 쓰므로, 읽어 온 바이트가 남아 있으면 같은 프레임의 다음 메시지다.
+                        // 메시지마다 깨우면 깬 쪽이 반쪽 프레임을 그리지 않으려고 기다려야
+                        // 한다(종전 GUI 의 2 ms).
+                        if wake_after(conn.has_buffered()) {
+                            unwoken = false;
+                            wake(&slot);
+                        } else {
+                            unwoken = true;
+                        }
                     }
                     Err(e) => {
                         // ⚠ 로그는 **뷰가 남긴다**(pytmux-171 · `handle_ended`). 이

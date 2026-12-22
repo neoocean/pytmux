@@ -272,6 +272,11 @@ async def test_cli_baseline_roundtrip_and_mutation():
         assert rep["schema"] == srvperf.SCHEMA and rep["metrics"]
         t0 = time.time()
         r = _cli("check", *common, "--inject-slowdown", "3")
+        if r.returncode == 3 and "부하 의심" in r.stdout:
+            # 기준값을 잰 직후보다 상자가 느려지면 관문은 판정을 접는다(SKIP) — 그때는 주입한
+            # 느려짐을 잡는지 잴 수 없다. 실패가 아니라 «못 쟀다» 다(pytmux-1022).
+            from run import skip
+            skip("상자 부하로 srvperf 가 판정을 접었다(rc 3 · 부하 의심)")
         assert r.returncode == 1, (r.returncode, r.stdout, r.stderr)
         assert "FAIL" in r.stdout and "RED" in r.stdout, r.stdout
         assert "확인 재측정 뒤" in r.stdout, "붉은 판정이 확인 재측정을 안 거쳤다"

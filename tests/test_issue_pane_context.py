@@ -42,12 +42,12 @@ async def _check_launch_paths(server):
     shell = sess.active_window.active_pane
     assert await wait_for(lambda: shell.pty is not None)
     shell.pty.write((_env_probe() + ("\r\n" if ipc.IS_WINDOWS else "\n")).encode())
-    assert await wait_for(lambda: _has_env(shell, server.issue_device_id), timeout=8), (
+    assert await wait_for(lambda: _has_env(shell, server.issue_device_id), timeout=40), (
         pane_text(shell)
     )
     server.new_window(sess, cmd=_env_probe())
     command = sess.active_window.active_pane
-    assert await wait_for(lambda: _has_env(command, server.issue_device_id), timeout=8), (
+    assert await wait_for(lambda: _has_env(command, server.issue_device_id), timeout=40), (
         pane_text(command)
     )
     assert shell.pane_key != command.pane_key

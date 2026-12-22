@@ -5627,6 +5627,11 @@
     },
     {
       "axis": "life",
+      "key": "pane_erased",
+      "feature": "blocks"
+    },
+    {
+      "axis": "life",
       "key": "pane_init",
       "feature": "claude-code"
     },
@@ -5684,6 +5689,11 @@
       "axis": "life",
       "key": "pane_restore",
       "feature": "claude-prompt-history"
+    },
+    {
+      "axis": "life",
+      "key": "pane_scrollback_dropped",
+      "feature": "blocks"
     },
     {
       "axis": "life",

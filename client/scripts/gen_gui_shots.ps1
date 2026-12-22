@@ -75,6 +75,8 @@ if (-not $env:PYTMUX_HOME) {
 }
 # 정본 컷과 문구를 대조하려면 로케일이 같아야 한다(첫 판이 이걸 안 맞춰 통째로 무의미했다).
 if (-not $env:LANG) { $env:LANG = "ko" }
+# 실 계정의 사용량 API 를 안 부른다(pytmux-1019). 한도 배지에 값이 있는 컷이 필요하면 1 을 세우고 부른다.
+if (-not $env:PYTMUX_CLAUDE_USAGE_API) { $env:PYTMUX_CLAUDE_USAGE_API = "0" }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 # ⚠ `$scenes.Keys` 를 쓰면 안 된다 — PowerShell 의 사전 어댑터는 **멤버보다 키를 먼저**

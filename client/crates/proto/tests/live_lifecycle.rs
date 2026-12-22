@@ -63,6 +63,7 @@ impl Live {
         cmd.current_dir(&self.root)
             .env("PYTMUX_HOME", &self.dir)
             .env("PYTMUX_CONFIG", self.dir.join("empty.config"))
+            .env("PYTMUX_CLAUDE_USAGE_API", "0") // 사용자 계정의 사용량 API 를 안 부른다(pytmux-1019)
             .env_remove("PYTMUX")
             .env_remove("LC_PYTMUX")
             .env_remove("NO_COLOR");

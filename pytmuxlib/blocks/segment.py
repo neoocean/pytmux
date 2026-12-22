@@ -165,7 +165,66 @@ class Segmenter:
             self.blocks[-1].cwd = path
         return True
 
+    #: 화면 지움 때 커서 행으로 옮긴 «아직 안 끝난» 블록(pytmux-1015). 다음 프롬프트가 본다.
+    _erased = None
+
+    def on_erase(self, top, history=False):
+        """화면이 지워졌다(ED 2/3 · RIS · pytmux-1015). 목록이 바뀌었으면 True.
+
+        `top` 은 화면 첫 줄의 절대 행이다. 그 아래(=지워진 화면)에서 시작한 블록은 가리킬 글이
+        없으니 버린다 — 안 버리면 `clear` 뒤 빈 화면에 옛 프롬프트의 구분선이 남는다.
+        아직 안 끝난 마지막 블록(`clear` 를 돌리는 중인 그 블록 · Ctrl-L 때의 프롬프트)은
+        버리지 않고 **화면 첫 줄**로 옮긴다. ⛔ 커서 행으로 옮기지 않는다 — `ESC[2J ESC[H` 처럼
+        지운 «뒤에» 홈으로 가는 앱은 지우는 순간의 커서가 옛 자리라, 글은 맨 위부터 다시 쓰는데
+        블록만 옛 행에 남는다. `history=True` 면 스크롤백도 지워진 것이라 거기 있던 블록까지
+        버린다.
+        """
+        floor = 0 if history else top
+        last = self.blocks[-1] if self.blocks else None
+        open_ = last if last is not None and last.state != "done" else None
+        keep = [b for b in self.blocks if b is open_ or b.start_row < floor]
+        changed = len(keep) != len(self.blocks)
+        if open_ is not None and open_.start_row >= floor:
+            if open_.start_row != top:
+                open_.start_row = top
+                changed = True
+            self._erased = open_
+        self.blocks = keep
+        return changed
+
+    def on_scrollback_dropped(self, rows):
+        """스크롤백 맨 위 `rows` 줄이 사라졌다 — **화면은 그대로**다(`clear-history` · pytmux-1015 ·
+        상한에 닿은 스크롤백의 회전 · pytmux-1021). 목록이 바뀌었으면 True.
+
+        절대 행의 원점이 `rows` 만큼 내려왔으니 남은 블록의 행을 그만큼 당긴다. 사라진 줄에서
+        시작한 블록은 버린다(아직 안 끝난 마지막 블록은 남은 첫 줄에 붙여 남긴다).
+        """
+        if rows <= 0 or not self.blocks:
+            return False
+        last = self.blocks[-1]
+        open_ = last if last.state != "done" else None
+        # 쏟아지는 명령 하나만 맨 위(0)에 남았으면 바뀔 것이 없다 — 피드마다 다시 보내지 않는다.
+        if len(self.blocks) == 1 and open_ is not None and open_.start_row == 0:
+            return False
+        keep = []
+        for block in self.blocks:
+            if block.start_row < rows and block is not open_:
+                continue
+            block.start_row = max(0, block.start_row - rows)
+            if block.end_row is not None:
+                block.end_row = max(0, block.end_row - rows)
+            keep.append(block)
+        self.blocks = keep
+        return True
+
     def _on_prompt_start(self, row):
+        # 제 화면을 지우고 끝난 블록(`clear`)은 새 프롬프트와 같은 행(화면 첫 줄)에 높이 0 으로
+        # 남는다 — 가리킬 글이 없으니 버린다. 지운 뒤 글을 낸 명령은 프롬프트가 그 아래라 남는다.
+        erased, self._erased = self._erased, None
+        if (erased is not None and self.blocks and self.blocks[-1] is erased
+                and erased.start_row >= row
+                and (erased.state != "prompt" or erased.cmd)):
+            self.blocks.pop()
         # 명령이 시작되지 않은 프롬프트 블록(C 도 명령줄도 없음)에 A 가 또 오면 **그 자리를 다시
         # 쓴다** — 빈 Enter · 프롬프트에서 Ctrl-C · 다시 그리기다. 닫고 새로 열면 «끝남» 인 빈
         # 블록이 하나씩 쌓인다. 스스로 133 을 내는 셸(fish 4 · pytmux-896)은 빈 Enter 마다 A 를

@@ -39,7 +39,7 @@ import harness  # noqa: F401  (경로 설정)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DRIVER = os.path.join(ROOT, ".claude", "skills", "run-pytmux", "driver.py")
 
-_ENV_KEYS = ("PYTMUX_HOME", "LOCALAPPDATA", "XDG_RUNTIME_DIR")
+_ENV_KEYS = ("PYTMUX_HOME", "LOCALAPPDATA", "XDG_RUNTIME_DIR", "PYTMUX_CLAUDE_USAGE_API")
 
 
 def _load_driver():
@@ -147,3 +147,38 @@ async def test_driver_stop_restores_the_environment(tmp_path=None):
             "stop() 뒤에도 PYTMUX_HOME 이 스크래치를 가리킨다 — 같은 프로세스의 "
             "다음 pytmux 호출이 라이브를 못 본다")
         assert not os.path.exists(d._scratch), "스크래치를 안 치웠다"
+
+
+async def test_driver_turns_the_real_usage_api_off_and_restores_it():
+    """⑷ 드라이버의 서버는 사용자의 실 계정으로 사용량 API 를 부르지 않는다(pytmux-1019).
+
+    스위트가 이미 그 변수를 "0" 으로 세워 두므로, 값을 «켜» 놓고 만들어야 드라이버가 끈 것인지
+    알 수 있다. 그 서버는 드라이버의 환경을 물려받는다."""
+    from pytmuxlib.claude import usageapi
+    drv = _load_driver()
+    with _Env():
+        os.environ[usageapi.ENV_DISABLE] = "1"
+        assert not usageapi.disabled(), "대조군이 안 선다"
+        d = drv.PytmuxDriver(cols=40, rows=10)
+        try:
+            assert usageapi.disabled(), "드라이버가 띄운 서버가 실 사용량 API 를 부른다"
+        finally:
+            await d.stop()
+        assert os.environ[usageapi.ENV_DISABLE] == "1", "stop() 이 안 되돌렸다"
+
+
+async def test_scripts_that_launch_a_server_turn_the_usage_api_off():
+    """⑸ 격리 서버를 띄우는 `client/scripts` 도 같은 변수를 세운다(pytmux-1019)."""
+    import re
+    from pytmuxlib.claude import usageapi
+    launch = re.compile(r"""(?:pytmux\.py|\$Pytmux) start-server|\*cli, "server"\]""")
+    base = os.path.join(ROOT, "client", "scripts")
+    launchers = {}
+    for name in sorted(os.listdir(base)):
+        if name.endswith((".py", ".ps1", ".sh")):
+            with open(os.path.join(base, name), encoding="utf-8-sig") as f:
+                src = f.read()
+            if launch.search(src):
+                launchers[name] = usageapi.ENV_DISABLE in src
+    assert len(launchers) >= 4, f"서버를 띄우는 스크립트를 못 찾았다(정규식이 낡았다): {launchers}"
+    assert all(launchers.values()), f"실 사용량 API 를 안 끈다: {launchers}"

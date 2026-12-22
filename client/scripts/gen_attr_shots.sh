@@ -45,6 +45,7 @@ attrs='plain:0 bold:1 italic:3 underline:4 reverse:7 strike:9 fg:31 bg:44'
 rm -rf "$out"; mkdir -p "$out"
 export PYTMUX_HOME="$out/home"
 mkdir -p "$PYTMUX_HOME"
+export PYTMUX_CLAUDE_USAGE_API=0   # 실 계정의 사용량 API 를 안 부른다(pytmux-1019)
 # ⛔ 에이전트 셸의 `NO_COLOR` 는 Textual 을 무채색 필터로 몰아 정본 쪽을 통째로 넘어뜨린다.
 unset NO_COLOR || true
 

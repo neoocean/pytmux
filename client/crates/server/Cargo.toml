@@ -1,0 +1,45 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2024"
+authors.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "pytmux 서버(Rust) — 이진 pytmux-server. 파이썬 서버와 같은 소켓 프로토콜을 말한다."
+
+[[bin]]
+name = "pytmux-server"
+path = "src/main.rs"
+
+# 전부 이 워크스페이스가 이미 쓰는 크레이트·판이다(새 고지 대상이 아니다).
+[dependencies]
+vt = { workspace = true }
+pty = { workspace = true }
+proto = { workspace = true }
+base = { workspace = true }
+claude = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+sha2 = "0.10"
+base64 = "0.22"
+flate2 = "1"
+getrandom = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }

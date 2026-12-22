@@ -65,10 +65,14 @@ def _stream(seed: int, n: int) -> bytes:
     return "".join(rng.choice(_PARTS) for _ in range(n)).encode()
 
 
+class _RawHistory(deque):
+    dropped = 0         # 패널이 피드마다 읽는 칸(pytmux-1021) — 블록이 없는 기준 패널이라 안 센다
+
+
 def _raw_pane(cols: int, rows: int, limit: int) -> Pane:
     """스크롤백을 압축하지 **않는** 기준 패널 — 행을 그대로 쥐는 deque."""
     p = Pane(pid=-1, fd=-1, cols=cols, rows=rows, history_limit=limit)
-    p._main.history.top = deque(maxlen=limit)
+    p._main.history.top = _RawHistory(maxlen=limit)
     p._main.history.bottom = deque(maxlen=limit)
     return p
 
@@ -332,3 +336,26 @@ async def test_packed_line_serializer_matches_cell_path():
                 assert p._serialize_line(r, cols) == cell_path
             rows += 1
     assert rows > 2000, rows
+
+async def test_a_scrolled_up_view_stays_on_its_text_at_the_limit():
+    """상한에 닿은 스크롤백은 길이가 더 안 는다 — 길이만 보고 보기를 고정하면 올려 둔 화면이
+    출력만큼 아래로 밀린다(pytmux-1023). 버린 행 수까지 쳐서 같은 글에 머물러야 하고, 그 글이
+    버려지면 맨 위에 멈춘다. 검색 매치의 절대 행도 같이 당겨진다."""
+    p = Pane(pid=-1, fd=-1, cols=20, rows=5, history_limit=100)
+    for i in range(140):
+        p.feed(b"line %d\r\n" % i)
+    top = p._main.history.top
+    assert len(top) == 100, "전제: 상한에 닿았다"
+
+    def first_visible():
+        return line_text(top[len(top) - p.scroll], 0, 20).strip()
+
+    p.scroll = 30
+    p._match_abs = len(top) - 30
+    seen = first_visible()
+    p.feed(b"more\r\n" * 12)
+    assert len(top) == 100
+    assert p.scroll == 42 and first_visible() == seen, (p.scroll, first_visible(), seen)
+    assert p._match_abs == len(top) - 42
+    p.feed(b"more\r\n" * 200)           # 보던 글이 버려졌다 — 맨 위에 멈추고 매치는 잊는다
+    assert p.scroll == 100 and p._match_abs is None
