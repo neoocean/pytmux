@@ -1268,8 +1268,8 @@ def build_client_app(sock_path: str, config: dict | None = None,
         def _install_alt_passthru(self):
             """pytmux-688 — 바깥 단말의 대체 화면을 **드라이버의 시작·멈춤에 묶는다**.
 
-            지금 `?1047h` 를 쓰고, 드라이버의 `stop_application_mode` 가 `?1049l` 을 쓰기
-            **전에** `?1047l` 을, 다시 시작하면(suspend 뒤) `?1047h` 를 쓴다. `on_unmount` 에서
+            지금 `?47h` 를 쓰고, 드라이버의 `stop_application_mode` 가 `?1049l` 을 쓰기
+            **전에** `?47l` 을, 다시 시작하면(suspend 뒤) `?47h` 를 쓴다. `on_unmount` 에서
             쓰면 늦다 — Textual 8 의 `run_async` 는 드라이버를 먼저 멈추고(`?1049l`) 그 뒤에
             `Unmount` 를 보내서, conhost 가 다시 그리는 본 화면이 바깥의 대체 화면에 앉는다."""
             from .clientutil import ALT_SCREEN_PASSTHRU_OFF, ALT_SCREEN_PASSTHRU_ON

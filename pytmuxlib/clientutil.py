@@ -306,8 +306,10 @@ def _deemoji_text(s: str) -> str:
     return "".join("·" * _char_cells(c) if _is_emoji(c) else c for c in s)
 
 
-ALT_SCREEN_PASSTHRU_ON = "\x1b[?1047h"
-ALT_SCREEN_PASSTHRU_OFF = "\x1b[?1047l"
+# pytmux-688 — `?47` 이어야 한다. Warp 는 `?1049h`·`?47h` 에는 전체 화면으로 바뀌지만 `?1047h` 는
+# 무시한다(2026-12-22 이 맥의 Warp 실측). conhost 는 `?1049h` 를 삼키고 `?47h` 는 넘긴다.
+ALT_SCREEN_PASSTHRU_ON = "\x1b[?47h"
+ALT_SCREEN_PASSTHRU_OFF = "\x1b[?47l"
 
 # pytmux-972 — XTSHIFTESCAPE. Shift+마우스는 pytmux 의 몸짓이다(`mouse-drag-copy on` 이면
 # «패널 앱에 넘김», `shift` 면 «복사»). 그런데 Ghostty 같은 단말은 기본값이 Shift+마우스를
@@ -333,7 +335,8 @@ def alt_screen_passthrough(platform: str | None = None, environ=None) -> bool:
     `ESC[?1049h` 를 conhost 가 **삼키고**(제 버퍼에서 처리) 바깥 단말로 넘기지 않는다 —
     `?1047h`·`?47h` 는 그대로 넘긴다(2026-12-01 office1 실측). 그러면 Warp 처럼 대체 화면
     진입을 보고 «전체 화면 앱» 으로 바꾸는 단말은 pytmux 를 평범한 출력 블록으로 그리고,
-    맨 윗줄(탭바)이 블록 머리에 가려 안 보였다. 그래서 그 경우에만 `?1047h` 를 함께 쓴다.
+    맨 윗줄(탭바)이 블록 머리에 가려 안 보였다. 그래서 그 경우에만 `?47h` 를 함께 쓴다
+    (`?1047h` 는 conhost 는 넘기지만 Warp 가 무시한다 — 2026-12-22 실측).
     `PYTMUX_ALT_PASSTHRU=1|0` 이 판정을 덮어쓴다."""
     env = os.environ if environ is None else environ
     forced = env.get("PYTMUX_ALT_PASSTHRU")

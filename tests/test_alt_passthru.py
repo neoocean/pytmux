@@ -1,8 +1,9 @@
 """pytmux-688 — Windows+ssh(ConPTY) 클라가 바깥 단말에 대체 화면을 따로 알린다.
 
-office1 의 conhost 는 Textual 의 `ESC[?1049h` 를 삼키고 `?1047h` 는 넘긴다(2026-12-01 실측).
+office1 의 conhost 는 Textual 의 `ESC[?1049h` 를 삼키고 `?1047h`·`?47h` 는 넘긴다(2026-12-01 실측).
 대체 화면 진입을 못 본 Warp 는 pytmux 를 평범한 출력 블록으로 그려 맨 윗줄(탭바)을 가렸다.
-여기서는 판정 함수와 **호출부**(마운트 때 `?1047h` · 내릴 때 `?1047l`)를 함께 잰다 —
+처음 고침(86779)은 `?1047h` 를 썼는데 Warp 는 그것을 무시했다 — `?47h` 라야 바뀐다(2026-12-22 실측).
+여기서는 판정 함수와 **호출부**(마운트 때 `?47h` · 내릴 때 `?47l`)를 함께 잰다 —
 판정만 재면 호출을 지워도 초록이다."""
 import contextlib
 import os
@@ -12,6 +13,13 @@ from harness import make_app, patched, server_only, teardown, wait_until
 
 from pytmuxlib.clientutil import (ALT_SCREEN_PASSTHRU_OFF, ALT_SCREEN_PASSTHRU_ON,
                                   alt_screen_passthrough)
+
+
+def test_passthrough_uses_mode_47_which_warp_honours():
+    """Warp 는 `?1047h` 를 대체 화면으로 안 받는다(2026-12-22 실측) — `?47` 이어야 한다.
+    `?1049` 는 conhost 가 삼키니 쓸모가 없다."""
+    assert ALT_SCREEN_PASSTHRU_ON == "\x1b[?47h"
+    assert ALT_SCREEN_PASSTHRU_OFF == "\x1b[?47l"
 
 
 def test_passthrough_only_for_windows_inside_ssh():
@@ -67,14 +75,14 @@ async def _run_and_record(flag):
 
 async def test_client_announces_alt_screen_on_mount_and_restores_on_exit():
     mounted, wrote = await _run_and_record("1")
-    assert ALT_SCREEN_PASSTHRU_ON in mounted, "마운트 때 ?1047h 를 안 썼다"
-    assert ALT_SCREEN_PASSTHRU_OFF in wrote, "내릴 때 ?1047l 을 안 썼다"
+    assert ALT_SCREEN_PASSTHRU_ON in mounted, "마운트 때 ?47h 를 안 썼다"
+    assert ALT_SCREEN_PASSTHRU_OFF in wrote, "내릴 때 ?47l 을 안 썼다"
     assert wrote.index(ALT_SCREEN_PASSTHRU_OFF) > wrote.index(ALT_SCREEN_PASSTHRU_ON)
     # ★ 순서 — 드라이버가 `?1049l` 을 쓰기 **전에** 바깥을 본 화면으로 돌려야 한다
     # (Textual 8 은 드라이버를 멈춘 뒤에 Unmount 를 보낸다 — on_unmount 에서 쓰면 늦다).
     assert _STOP in wrote, "드라이버 멈춤이 안 불렸다(시험 전제)"
     assert wrote.index(ALT_SCREEN_PASSTHRU_OFF) < wrote.index(_STOP), \
-        "?1047l 이 드라이버 멈춤(?1049l) 뒤에 나갔다"
+        "?47l 이 드라이버 멈춤(?1049l) 뒤에 나갔다"
 
 
 async def test_client_leaves_alt_screen_alone_when_not_needed():

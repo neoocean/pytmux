@@ -63,6 +63,18 @@ void warp_marked_text_cleared(WarpHostView *);
     // new in-progress text) in the same keystroke. Without this, the trailing
     // unmarkText in keyDownImpl would clobber that new marked text.
     BOOL imeTouchedMarkedTextDuringInterpret;
+
+    // pytmux-907 #29 — whether the IME asked for an editing command
+    // (doCommandBySelector:) during the current interpretKeyEvents: pass. The
+    // 2-Set Korean IME does that when a key ends composition: Backspace on the
+    // last jamo is insertText:"ㅏ" + deleteBackward:, Enter is insertText:"한" +
+    // insertNewline: — commit first, then run the key.
+    BOOL imeIssuedCommand;
+
+    // pytmux-907 #29 — whether the IME set marked text *after* inserting text in
+    // the current interpretKeyEvents: pass (split commit: commit a syllable and
+    // start the next). Otherwise an insertText: ends the composition.
+    BOOL imeMarkedAfterInsert;
 }
 
 - (BOOL)acceptsFirstResponder {
@@ -166,12 +178,43 @@ void warp_marked_text_cleared(WarpHostView *);
     BOOL wasComposing = [self hasMarkedText];
     [textToInsert setString:@""];
     imeTouchedMarkedTextDuringInterpret = NO;
+    imeIssuedCommand = NO;
+    imeMarkedAfterInsert = NO;
 
     // Interpret the key events here so we could check whether user is composing
     // text within the IME and pass the state down to the KeyDown events.
     interpretingKeyEvents = YES;
     [self interpretKeyEvents:[NSArray arrayWithObject:event]];
     interpretingKeyEvents = NO;
+
+    // pytmux-907 #29 — a plain key (no Control/Option/Command) typed while the IME
+    // composes belongs to the IME. Handing it to the app made the app answer
+    // «handled», and the dead-key guard below then discarded the composition that
+    // had just started — Korean came out one jamo at a time («ㅇㅏㄴ…»).
+    //   · The IME asked for no command → it consumed the key (next jamo, a
+    //     Backspace that leaves a jamo, Space committing «아 »): deliver only
+    //     what it committed, keep the marked text.
+    //   · It asked for a command → commit first, then run the key as a plain key
+    //     (Backspace deletes the committed jamo, Enter submits «한»).
+    // Option-chords keep the upstream path (meta bindings vs. dead keys).
+    NSEventModifierFlags chordMods = [event modifierFlags]
+        & (NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagCommand);
+    if (self.readyForWarp && chordMods == 0 && (wasComposing || [self hasMarkedText])) {
+        if ([textToInsert length] > 0) {
+            warp_handle_insert_text(self, (NSString *)textToInsert);
+            [textToInsert setString:@""];
+            // The IME committed («한» on Enter, «아 » on Space). Unless it started a
+            // new composition after that, the marked text is over — clear it, or
+            // every later key would still look like «composing».
+            if (!imeMarkedAfterInsert) {
+                [self unmarkText];
+            }
+        }
+        if (!imeIssuedCommand) {
+            return YES;
+        }
+        return warp_handle_view_event(self, event, NO);
+    }
 
     BOOL handled = NO;
     if (self.readyForWarp) {
@@ -611,6 +654,9 @@ static NSString *pytmux_a11y_string(const void *key) {
 
 // This is a no-op as we will be handling control characters in KeyDown events.
 - (void)doCommandBySelector:(SEL)selector {
+    if (interpretingKeyEvents) {
+        imeIssuedCommand = YES;
+    }
 }
 
 - (NSRect)firstRectForCharacterRange:(NSRange)range
@@ -680,6 +726,9 @@ static NSString *pytmux_a11y_string(const void *key) {
      replacementRange:(NSRange)replacementRange {
     if (interpretingKeyEvents) {
         imeTouchedMarkedTextDuringInterpret = YES;
+        if ([textToInsert length] > 0) {
+            imeMarkedAfterInsert = YES;
+        }
     }
 
     [markedText release];

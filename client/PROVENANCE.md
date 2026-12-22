@@ -93,6 +93,7 @@
 | `crates/warpui_core/src/{core/app.rs,image_cache.rs,image_cache_tests.rs}` | 앱을 만들 때 SVG 글꼴 예열을 예약하지 않는다. usvg가 첫 글꼴을 요청할 때 기존 시스템 글꼴·Roboto 공유 DB를 연결하고 기본 선택기로 넘긴다 | pytmux-991 · SVG가 없거나 도형뿐인 경우 시스템 글꼴 전수 조사를 피한다. 글자가 든 SVG는 기존 렌더링과 픽셀을 비교한다 |
 | `crates/warpui/src/windowing/winit/{mod.rs,window.rs,event_loop/mod.rs}` | 창별 최소화 조회와 변화 훅(`watch_minimized`)을 제공한다 | pytmux-992 · 이벤트 루프에서 해당 창의 복원을 알려 GUI 펌프의 유휴 대기를 끊는다. winit의 최소화 조회를 사용한다 |
 | `crates/warpui/src/rendering/{glyph_cache.rs,mod.rs}` | 글리프 아틀라스 장 수 상한(8장)과 세대 무효화(`invalidate_glyph_atlases`)를 더했다 — 상한을 넘긴 다음 프레임 경계, 또는 무효화 요청 뒤 첫 프레임에 캐시를 통째로 비운다 | pytmux-1003 · 상류는 글리프를 내보내지 않아 아틀라스가 끝없이 컸다(실측 24장 · 96 MiB). 재임포트 시 `update_config` 의 두 조건과 시험 모듈을 되살린다 |
+| `crates/warpui/src/platform/mac/objc/host_view.m` | `keyDownImpl` 이 입력기가 조합 중일 때 친 수정키 없는 키를 입력기 몫으로 돌린다 — 입력기가 명령(`doCommandBySelector:`)을 안 냈으면 확정분만 넘기고 앱에 키를 안 주며, 냈으면 확정분을 먼저 넘긴 뒤 그 키를 평범한 키로 앱에 준다. `doCommandBySelector:` 가 그 명령을 적는다 | pytmux-907 #29 · 앱이 조합 중인 키에 «처리했다»고 답해 데드 키 가드가 막 시작된 조합을 버렸다 — 한글이 자모 하나씩 확정됐다(2026-12-22 맥 실기) |
 
 ⚠ `examples/assets/numbers-1000ms.gif`(120KB)는 **남긴다** —
 `crates/warpui_core/src/image_cache_tests.rs` 가 `include_bytes!` 로 물고 있어 지우면
