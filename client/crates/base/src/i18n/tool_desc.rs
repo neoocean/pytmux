@@ -94,7 +94,7 @@ pub static EN: &[(&str, &str)] = &[
     ),
     (
         "ime-autoswitch",
-        "IME auto-switch — correct words typed with the wrong keyboard layout when you type a space or . , ? ! [on|suggest|claude|off] (claude = Claude Code panes only · toggle with no argument, default off)",
+        "IME auto-switch — correct words typed with the wrong keyboard layout when you type a space or . , ? ! [on|suggest|claude|off] (claude = Claude Code panes only · toggle with no argument, default on)",
     ),
     (
         "mdir",

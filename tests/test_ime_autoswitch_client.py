@@ -400,7 +400,13 @@ async def test_the_server_owns_the_value_and_status_carries_it():
     srv = types.SimpleNamespace(saved=0)
     srv._save_opts = lambda: setattr(srv, "saved", srv.saved + 1)
     IME.server_opts_init(srv, {})
-    assert srv.ime_autoswitch == "off"           # 기본 off(§9.1)
+    assert srv.ime_autoswitch == "on"            # 저장값 없으면 on(pytmux-873 · 사용자 결정 2026-12-22)
+    assert IME.server_opts_serialize(srv)["ime_autoswitch"] == "on"
+    msg = {}
+    IME.server_status(srv, None, None, msg, True)
+    assert msg["ime_autoswitch"] == "on"         # 붙는 클라에게도 on 이 간다
+    IME.server_opts_init(srv, {"plugin_opts": {"ime_autoswitch": "off"}})
+    assert srv.ime_autoswitch == "off"           # 사용자가 끈 값은 지킨다
     IME.server_opts_init(srv, {"plugin_opts": {"ime_autoswitch": "weird"}})
     assert srv.ime_autoswitch == "off"           # 모르는 값도 off
     assert IME.server_command(srv, None, None, "set_ime_autoswitch", {"value": None}) == "broadcast"

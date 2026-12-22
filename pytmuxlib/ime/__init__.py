@@ -43,7 +43,7 @@ from . import oskbd
 # IME 명령 설명과 한/영 자동 전환(pytmux-868) 알림. i18n 은 순수 모듈이라 서버가 읽어도 무겁지 않다.
 i18n.register({
     "ko": {"cmd.ime-autoswitch": "한/영 자동 전환 — 스페이스 또는 . , ? ! 입력 시 잘못된 자판으로 친 낱말을 고친다 "
-                                 "[on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · 인자 없으면 켜기/끄기 토글, 기본 off)",
+                                 "[on|suggest|claude|off] (claude = Claude Code 패널에서만 켜기 · 인자 없으면 켜기/끄기 토글, 기본 on)",
            "cmd.ime-autoswitch-mode": "낱말 교정 뒤 OS 입력 모드 전환 [on|off] (기본 off)",
            "cmd.ime-indicator": "활성 패널의 커서 줄 오른쪽 끝에 IME(한/영) 상태 배지 표시 토글",
            "ime.autoswitch.os_unavailable": "OS 입력 모드를 전환할 수 없습니다",
@@ -51,7 +51,7 @@ i18n.register({
            # pytmux-962 — `claude` 는 패널마다 갈리므로 어디서 켜지는지 함께 말한다.
            "ime.autoswitch.now_claude": "한/영 자동 전환: claude (Claude Code 패널에서만 켜짐)"},
     "en": {"cmd.ime-autoswitch": "IME auto-switch — correct words typed with the wrong keyboard layout when you type a space or . , ? ! "
-                                 "[on|suggest|claude|off] (claude = Claude Code panes only · toggle with no argument, default off)",
+                                 "[on|suggest|claude|off] (claude = Claude Code panes only · toggle with no argument, default on)",
            "cmd.ime-autoswitch-mode": "Switch the OS input mode after a word correction [on|off] (default off)",
            "cmd.ime-indicator": "Toggle the IME status badge at the right end of the cursor row in the active pane",
            "ime.autoswitch.os_unavailable": "Could not switch the OS input mode",
@@ -82,7 +82,8 @@ def init_client(app):
     지연 설치 — 이 시점엔 앱이 아직 안 돌아 set_interval 불가). 불가하면 'EN'
     에서 시작해 확정 입력 휴리스틱으로 추정한다."""
     app.ime_show = True
-    # 한/영 자동 전환(pytmux-868) — 서버 status 의 `ime_autoswitch` 가 권위값이다(기본 off).
+    # 한/영 자동 전환(pytmux-868) — 서버 status 의 `ime_autoswitch` 가 권위값이다(서버 기본 on ·
+    # 첫 status 전까지는 아무것도 안 고치는 off 로 기다린다).
     app.ime_autoswitch = "off"
     app.ime_autoswitch_mode = "off"
     app._ime_feedback = None
@@ -132,17 +133,18 @@ def server_opts_init(server, opts):
     po = opts.get("plugin_opts")
     po = po if isinstance(po, dict) else {}
     server.ime_show = bool(po.get("ime_show", True))    # 기본 ON(종전 동작)
-    # 한/영 자동 전환(pytmux-868 · 시나리오 §9.2) — 기본 `off`. 모르는 값도 `off` 다(입력을
+    # 한/영 자동 전환(pytmux-868 · 시나리오 §9.2) — 저장된 값이 없으면 `on`(pytmux-873 · 사용자 결정
+    # 2026-12-22 — macOS 실기 매트릭스에서 오교정 없음 · 되돌린 낱말은 예외로 배운다). 모르는 값은 `off` 다(입력을
     # 고쳐 쓰는 기능은 「모르면 안 켠다」).
     from .cmdmap import AUTOSWITCH_MODES
-    mode = po.get("ime_autoswitch", "off")
+    mode = po.get("ime_autoswitch", "on")
     server.ime_autoswitch = mode if mode in AUTOSWITCH_MODES else "off"
     server.ime_autoswitch_mode = "on" if po.get("ime_autoswitch_mode") == "on" else "off"
 
 
 def server_opts_serialize(server):
     return {"ime_show": bool(getattr(server, "ime_show", True)),
-            "ime_autoswitch": getattr(server, "ime_autoswitch", "off"),
+            "ime_autoswitch": getattr(server, "ime_autoswitch", "on"),
             "ime_autoswitch_mode": getattr(server, "ime_autoswitch_mode", "off")}
 
 
@@ -151,7 +153,7 @@ def server_status(server, sess, win, msg, full):
     에서 빠져도 클라가 직전 값을 유지한다)."""
     if full:
         msg["ime_show"] = bool(getattr(server, "ime_show", True))
-        msg["ime_autoswitch"] = getattr(server, "ime_autoswitch", "off")
+        msg["ime_autoswitch"] = getattr(server, "ime_autoswitch", "on")
         msg["ime_autoswitch_mode"] = getattr(server, "ime_autoswitch_mode", "off")
 
 
