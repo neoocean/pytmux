@@ -75,6 +75,19 @@ void warp_marked_text_cleared(WarpHostView *);
     // the current interpretKeyEvents: pass (split commit: commit a syllable and
     // start the next). Otherwise an insertText: ends the composition.
     BOOL imeMarkedAfterInsert;
+
+    // pytmux-1013 — the keyboard input source changed since the last key. Right
+    // after a switch the 2-Set Korean IME commits the first jamo with
+    // insertText: and then recomposes it through replacementRange:, which this
+    // view does not keep a document for — «gksrmf» came out «ㅎㅏㄴ글».
+    BOOL inputSourceJustChanged;
+}
+
+/// pytmux-1013 — a single Hangul compatibility jamo (U+3131..U+318E).
+static BOOL isLoneCompatibilityJamo(NSString *text) {
+    if ([text length] != 1) return NO;
+    unichar c = [text characterAtIndex:0];
+    return c >= 0x3131 && c <= 0x318E;
 }
 
 - (BOOL)acceptsFirstResponder {
@@ -186,6 +199,20 @@ void warp_marked_text_cleared(WarpHostView *);
     interpretingKeyEvents = YES;
     [self interpretKeyEvents:[NSArray arrayWithObject:event]];
     interpretingKeyEvents = NO;
+
+    // pytmux-1013 — first key after an input-source switch: if the IME committed
+    // a lone jamo without composing, interpret the key once more. The second pass
+    // starts the composition (marked «ㅎ»), as it does in NSTextView.
+    if (inputSourceJustChanged && !wasComposing && ![self hasMarkedText]
+        && !imeIssuedCommand && isLoneCompatibilityJamo(textToInsert)) {
+        [textToInsert setString:@""];
+        imeTouchedMarkedTextDuringInterpret = NO;
+        imeMarkedAfterInsert = NO;
+        interpretingKeyEvents = YES;
+        [self interpretKeyEvents:[NSArray arrayWithObject:event]];
+        interpretingKeyEvents = NO;
+    }
+    inputSourceJustChanged = NO;
 
     // pytmux-907 #29 — a plain key (no Control/Option/Command) typed while the IME
     // composes belongs to the IME. Handing it to the app made the app answer
@@ -326,7 +353,12 @@ void warp_marked_text_cleared(WarpHostView *);
     if (self.readyForWarp) warp_handle_view_event(self, event, NO);
 }
 
+- (void)keyboardSelectionDidChange:(NSNotification *)note {
+    inputSourceJustChanged = YES;
+}
+
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     [markedText release];
     [textToInsert release];
     [metalDevice release];
@@ -363,6 +395,11 @@ void warp_marked_text_cleared(WarpHostView *);
     self->markedText = [[NSMutableAttributedString alloc] init];
     self->textToInsert = [[NSMutableString alloc] init];
     self->asyncCallback = YES;
+    [[NSNotificationCenter defaultCenter]
+        addObserver:self
+           selector:@selector(keyboardSelectionDidChange:)
+               name:NSTextInputContextKeyboardSelectionDidChangeNotification
+             object:nil];
     self.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.wantsLayer = YES;
     self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;

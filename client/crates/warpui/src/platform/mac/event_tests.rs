@@ -47,3 +47,31 @@ fn host_view_leaves_composing_keys_to_the_input_method() {
     let cmd = &src[src.find("- (void)doCommandBySelector:").expect("doCommandBySelector")..];
     assert!(cmd[..200].contains("imeIssuedCommand = YES"), "명령을 적어야 한다");
 }
+
+/// pytmux-1013 — 입력 소스를 2벌식으로 바꾼 직후 첫 낱말이 `ㅎㅏㄴ글` 로 들어왔다(2026-12-22 실기).
+/// 입력기는 바꾼 직후 첫 자모를 `insertText:` 로 확정하고 다음 키에서 `replacementRange:` 로 그것을
+/// 고쳐 쓴다(시험 앱으로 잼). 이 뷰는 문서를 안 쥐어 그 범위를 못 따르므로, 바꾼 뒤 첫 키가 조합 없이
+/// 낱자모 하나만 확정하면 그 키를 한 번 더 해석해 조합으로 시작하게 한다. 소스로 잰다 — 알림을 받고,
+/// 재해석이 첫 해석 뒤 · 조합 중 갈래와 앱 디스패치 앞에 서고, 확정분을 버리고, 플래그를 끈다.
+#[test]
+fn host_view_recomposes_the_first_jamo_after_an_input_source_switch() {
+    let src = include_str!("objc/host_view.m");
+    assert!(src.contains("name:NSTextInputContextKeyboardSelectionDidChangeNotification"), "소스 변경 알림을 받아야 한다");
+    assert!(src.contains("inputSourceJustChanged = YES;"), "알림이 플래그를 세워야 한다");
+    assert!(src.contains("removeObserver:self"), "dealloc 에서 알림을 풀어야 한다");
+    let body = &src[src.find("- (BOOL)keyDownImpl:").expect("keyDownImpl")..];
+    let first = body.find("[self interpretKeyEvents:").expect("첫 해석");
+    let retry = body.find("if (inputSourceJustChanged &&").expect("재해석 갈래가 없다");
+    let gate = body.find("(wasComposing || [self hasMarkedText])) {").expect("조합 중 갈래");
+    assert!(first < retry && retry < gate, "재해석은 첫 해석 뒤, 조합 중 갈래 앞이어야 한다");
+    let branch = &body[retry..gate];
+    assert!(branch.contains("isLoneCompatibilityJamo(textToInsert)"), "낱자모 하나일 때만이어야 한다");
+    assert!(branch.contains("![self hasMarkedText]") && branch.contains("!wasComposing") && branch.contains("!imeIssuedCommand"),
+        "조합도 명령도 없을 때만이어야 한다");
+    let drop = branch.find("[textToInsert setString:@\"\"]").expect("첫 확정분을 버려야 한다");
+    let again = branch.find("[self interpretKeyEvents:").expect("다시 해석해야 한다");
+    assert!(drop < again, "버린 뒤 다시 해석한다");
+    assert!(branch.contains("inputSourceJustChanged = NO;"), "한 번만 — 플래그를 꺼야 한다");
+    let jamo = &src[src.find("static BOOL isLoneCompatibilityJamo").expect("판정 함수")..];
+    assert!(jamo[..300].contains("c >= 0x3131 && c <= 0x318E"), "호환 자모 범위");
+}
