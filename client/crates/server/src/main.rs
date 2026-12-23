@@ -3,6 +3,9 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    if let Some(code) = server::panehelper::run(std::env::args_os().skip(1)) {
+        return code;
+    }
     let args = match server::args::parse(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
@@ -13,9 +16,6 @@ fn main() -> ExitCode {
     };
     match args.sub {
         server::args::Sub::PtyHost => server::ptyhost::run(args.socket.as_deref()),
-        server::args::Sub::Server { .. } => {
-            eprintln!("pytmux-server: 아직 구현되지 않았다");
-            ExitCode::from(3)
-        }
+        server::args::Sub::Server { .. } => ExitCode::from(server::core::run(args) as u8),
     }
 }

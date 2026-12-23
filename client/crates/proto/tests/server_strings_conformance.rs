@@ -31,6 +31,8 @@ fn in_english<T>(f: impl FnOnce() -> T) -> T {
 struct Fixture {
     fixed: BTreeMap<String, String>,
     formatted: Vec<String>,
+    /// 위 글의 정본 영어. Rust 서버가 같은 원문을 `tf` 로 직접 짓는다.
+    formatted_en: BTreeMap<String, String>,
     /// 원문 포맷 + 인자까지 실려 오는 것들(ko 포맷 → en 포맷). 길이 둘이다 —
     /// 스펙·셀·배지는 `i18n.phrase`, 알림은 `_notice_msg` 가 자기가 받은 ko 포맷을
     /// 그대로 싣는다. 실어 보내는 것만으로는 부족하다 — 그 **포맷 원문의 번역**이 우리
@@ -60,7 +62,7 @@ fn every_fixed_string_the_server_ships_has_an_english_face() {
     // 이 스레드가 en 이라, 실패를 설명하는 글까지 언어가 뒤바뀐다.
     let missing = in_english(|| {
         let mut missing = Vec::new();
-        for (ko, en) in fx.fixed.iter().chain(fx.carried.iter()) {
+        for (ko, en) in fx.fixed.iter().chain(&fx.carried).chain(&fx.formatted_en) {
             let got = base::i18n::t(ko);
             if got != en {
                 missing.push(format!("  {ko:?}\n    기대: {en:?}\n    실제: {got:?}"));
@@ -89,7 +91,12 @@ fn every_fixed_string_the_server_ships_has_an_english_face() {
 ///
 /// 0 이 됐다고 로케일이 끝난 것은 아니다. 같은 CL 이 드러낸 다른 축이 아래
 /// [`WIRE_LITERALS_TODAY`] 다.
-const UNTRANSLATABLE_TODAY: usize = 0;
+///
+/// **0 → 5 (2026-12-23 · pytmux-1041)**: 새로 는 것이 아니라 **이제야 세어진 것**이다. 턴 판
+/// (`turns.meta`·`detail_title`·`tools`·`nothing`)과 규칙 저장 알림(`nsmsg.saved`)의 네임스페이스가
+/// 생성기 목록에 없었다. 정본이 이 다섯을 `i18n.phrase` 재료 없이 완성된 글로만 보내서, 서버
+/// 로케일이 ko 면 영어 클라에 한국어로 뜬다. 정본이 재료를 실으면 다시 0 으로 내린다.
+const UNTRANSLATABLE_TODAY: usize = 5;
 
 /// 화면 스펙에 **직접 적힌** 한국어의 수(=카탈로그를 안 거쳐 영어 표에 못 들어간 것).
 ///

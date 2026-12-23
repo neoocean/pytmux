@@ -254,6 +254,13 @@ impl Pty {
         })
     }
 
+    /// 읽기만 멈춘다. 읽는 이는 읽던 것을 마저 받은 뒤 EOF 를 받고, 셸과 master 는 그대로다(제자리
+    /// 재시작). 안 읽은 출력은 커널이 쥐고 있다가 [`adopt`](Self::adopt) 한 쪽에 준다. 되돌릴 수 없다.
+    pub fn halt_reader(&self) {
+        self.inner.stop.store(true, Ordering::Release);
+        let _ = self.inner.wake.1.write(b"x");
+    }
+
     /// 자식의 입력에 전부 쓴다. 닫혔으면 `BrokenPipe`, 2초 안에 다 못 쓰면 `TimedOut`(나머지는 버린다).
     pub fn write(&self, data: &[u8]) -> io::Result<()> {
         let _turn = lock(&self.inner.write_lock);
@@ -766,7 +773,12 @@ pub(crate) fn process_command_line(pid: u32) -> Option<String> {
 
 /// `ps` 한 번을 시한 안에서 돌린다.
 fn ps(args: &[&str], timeout: Duration) -> Option<String> {
-    let mut child = Command::new("ps")
+    output("ps", args, timeout).and_then(|(ok, text)| ok.then_some(text))
+}
+
+/// 도구 하나를 시한 안에서 돌려 (성공했나, 출력)을 받는다.
+fn output(program: &str, args: &[&str], timeout: Duration) -> Option<(bool, String)> {
+    let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -793,7 +805,18 @@ fn ps(args: &[&str], timeout: Duration) -> Option<String> {
         }
     };
     let buf = reader.join().ok()??;
-    ok.then(|| String::from_utf8_lossy(&buf).into_owned())
+    Some((ok, String::from_utf8_lossy(&buf).into_owned()))
+}
+
+/// `pid` 가 연 파일들. Linux 는 `/proc`, 없으면 `lsof` 다.
+pub(crate) fn open_files(pid: u32) -> Vec<PathBuf> {
+    if let Ok(dir) = std::fs::read_dir(format!("/proc/{pid}/fd")) {
+        return dir.flatten().filter_map(|e| std::fs::read_link(e.path()).ok()).collect();
+    }
+    // `lsof` 는 못 본 항목이 하나만 있어도 0 이 아닌 코드로 끝난다. 나온 것은 쓴다.
+    let out = output("lsof", &["-p", &pid.to_string(), "-Fn"], Duration::from_secs(3));
+    let text = out.map(|o| o.1).unwrap_or_default();
+    text.lines().filter_map(|l| l.strip_prefix('n')).map(PathBuf::from).collect()
 }
 
 pub(crate) fn process_table() -> Option<ProcessTable> {

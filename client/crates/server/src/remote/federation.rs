@@ -107,7 +107,7 @@ impl Federation {
         }
     }
 
-    /// 상류 프레임 하나. `serial` 이 지금 링크의 것이 아니면(교체된 옛 연결의 지각 프레임) 삼킨다.
+    /// 링크의 상태를 바꾸는 상류 프레임([`super::Intake::State`]) 하나. `serial` 이 지금 링크의 것이 아니면(교체된 옛 연결의 지각 프레임) 삼킨다.
     pub fn on_frame(&mut self, host: &str, serial: u64, msg: Value) -> Upstream {
         let Some(link) = self
             .links

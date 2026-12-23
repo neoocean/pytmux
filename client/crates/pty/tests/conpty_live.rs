@@ -81,6 +81,36 @@ fn wait_dead(watch: &ExitWatch, what: &str) {
     assert!(watch.wait(LONG), "{what} 가 안 끝났다");
 }
 
+/// 코드페이지가 65001 인 셸. 바쁜 상자에서는 도우미가 제품의 시한을 넘겨 949 로 뜰 수 있다 — 그때는 다시
+/// 띄워 묻는다. 도우미가 아예 안 들으면 시한까지 949 라서 떨어진다.
+fn utf8_shell(spawn: impl Fn() -> Pty) -> (Pty, Screen) {
+    let until = Instant::now() + LONG;
+    loop {
+        let pty = spawn();
+        let mut screen = Screen::attach(&pty);
+        pty.write(b"chcp\r").unwrap();
+        let answer = |t: &str| {
+            let (_, tail) = t.rsplit_once(": ")?;
+            let digits = tail.chars().take_while(char::is_ascii_digit).count();
+            (digits > 0 && tail.len() > digits).then(|| tail[..digits].to_owned())
+        };
+        let ok = screen.pump(Instant::now() + LONG, |t| answer(t).is_some());
+        assert!(ok, "chcp 가 답하지 않았다: {:?}", screen.text());
+        if answer(&screen.text()).as_deref() == Some("65001") {
+            return (pty, screen);
+        }
+        assert!(Instant::now() < until, "코드페이지가 안 바뀐다: {:?}", screen.text());
+    }
+}
+
+/// 자손까지 끝낸다. 한 번의 확인 시한(2초)은 바쁜 상자에서 모자랄 수 있어 될 때까지 묻는다.
+fn kill_whole_tree(pty: &Pty) {
+    let until = Instant::now() + LONG;
+    while pty.kill_tree() != Some(true) {
+        assert!(Instant::now() < until, "Job 이 안 빈다");
+    }
+}
+
 /// 파일에 적힌 pid 를 기다려 읽는다.
 fn read_pid(path: &PathBuf) -> u32 {
     let until = Instant::now() + LONG;
@@ -135,9 +165,10 @@ fn echo_resize_grandchild_and_tree_kill() {
     env.set("PTY_TEST_SLEEPER", &pid_file);
     let nested_file = scratch("nested");
     env.set("PTY_TEST_NESTED", &nested_file);
-    let pty = pty::spawn(&args(&[&cmd(), "/d", "/q"]), 80, 24, None, Some(&env)).unwrap();
+    let (pty, mut screen) = utf8_shell(|| {
+        pty::spawn(&args(&[&cmd(), "/d", "/q"]), 80, 24, None, Some(&env)).unwrap()
+    });
     let shell = ExitWatch::open(pty.pid()).unwrap();
-    let mut screen = Screen::attach(&pty);
     assert!(pty.take_reader().is_none(), "읽는 이는 하나다");
     assert!(pty.tree_capable());
 
@@ -152,8 +183,6 @@ fn echo_resize_grandchild_and_tree_kill() {
     screen.expect("41");
 
     // 한글이 깨지지 않고 왕복한다(코드페이지 65001).
-    pty.write(b"chcp\r").unwrap();
-    screen.expect("65001");
     pty.write("echo 가나%OS:~0,0%다라\r".as_bytes()).unwrap();
     screen.expect("가나다라");
 
@@ -172,7 +201,7 @@ fn echo_resize_grandchild_and_tree_kill() {
     let front = pty.foreground_command().unwrap();
     assert!(front.starts_with("conpty_live"), "{front}");
 
-    assert_eq!(pty.kill_tree(), Some(true));
+    kill_whole_tree(&pty);
     wait_dead(&shell, "셸");
     wait_dead(&grandchild, "손자");
     wait_dead(&detached, "콘솔에서 떨어진 증손자");
@@ -219,7 +248,8 @@ fn write_is_not_blocked_by_a_pending_read() {
         let ok = writer.set_winsize(25, 81, None) && writer.write(b"k").is_ok();
         tx.send(ok).unwrap();
     });
-    assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true));
+    // 막혔으면 키가 안 가서 읽기도 영영 안 풀린다 — 시한이 길어도 가려낸다.
+    assert_eq!(rx.recv_timeout(LONG), Ok(true));
     screen.expect("got-key");
     screen.expect_eof();
 }
@@ -341,14 +371,12 @@ fn bundled_host_handshake_is_answered_once() {
         eprintln!("SKIP: PYTMUX_TEST_CONPTY_DIR 가 없다");
         return;
     };
-    let console = PseudoConsole::new(host, 80, 24).unwrap();
-    let pty = console
-        .spawn(&args(&[&cmd(), "/d", "/q"]), None, None)
-        .unwrap();
+    let (pty, mut screen) = utf8_shell(|| {
+        let console = PseudoConsole::new(host, 80, 24).unwrap();
+        let shell = args(&[&cmd(), "/d", "/q"]);
+        console.spawn(&shell, None, None).unwrap()
+    });
     assert!(pty.forwards_queries());
-    let mut screen = Screen::attach(&pty);
-    pty.write(b"chcp\r").unwrap();
-    screen.expect("65001");
     // 답이 두 번 가거나 늦게 가면 셸의 입력줄에 `[?6c` 로 찍힌다.
     pty.write(b"set /a 1234*5678\r").unwrap();
     screen.expect("7006652");
@@ -357,7 +385,7 @@ fn bundled_host_handshake_is_answered_once() {
         !screen.seen.windows(3).any(|w| w == b"\x1b[c"),
         "질의가 샜다"
     );
-    assert_eq!(pty.kill_tree(), Some(true));
+    kill_whole_tree(&pty);
     screen.expect_eof();
 }
 

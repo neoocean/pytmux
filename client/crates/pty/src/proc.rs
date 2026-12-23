@@ -166,6 +166,20 @@ impl ProcessTable {
         self.name_of.contains_key(&pid)
     }
 
+    pub fn name(&self, pid: u32) -> Option<&str> {
+        self.name_of.get(&pid).map(String::as_str)
+    }
+
+    /// 모든 프로세스의 (pid, 부모, 이름).
+    pub fn rows(&self) -> impl Iterator<Item = (u32, u32, &str)> {
+        let kids = self.children.iter().flat_map(|(p, c)| c.iter().map(|c| (*c, *p)));
+        kids.map(|(pid, parent)| (pid, parent, self.name(pid).unwrap_or_default()))
+    }
+
+    pub fn parent(&self, pid: u32) -> Option<u32> {
+        self.children.iter().find(|(_, c)| c.contains(&pid)).map(|(p, _)| *p)
+    }
+
     fn walk(&self, root: u32) -> Vec<(u32, usize)> {
         // ppid 는 재사용되므로 본 것은 다시 안 간다.
         let (mut out, mut seen, mut stack) = (vec![], HashSet::from([root]), vec![(root, 0)]);
@@ -232,6 +246,33 @@ pub fn foreground_command(pid: u32) -> Option<String> {
     #[cfg(unix)]
     {
         os::group_command(os::terminal_group(pid)?)
+    }
+}
+
+/// 전경 명령의 명령줄 전체. npm 으로 깐 Claude 는 이름이 `node` 라 이것을 봐야 안다. Windows 에는
+/// 전경 그룹이 없어 늘 `None` 이다.
+pub fn foreground_line(pid: u32) -> Option<String> {
+    #[cfg(windows)]
+    {
+        let _ = pid;
+        None
+    }
+    #[cfg(unix)]
+    {
+        command_line(os::terminal_group(pid)?)
+    }
+}
+
+/// `pid` 가 연 파일들. Windows 는 남의 핸들을 못 보므로 빈 목록이다.
+pub fn open_files(pid: u32) -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        let _ = pid;
+        Vec::new()
+    }
+    #[cfg(unix)]
+    {
+        os::open_files(pid)
     }
 }
 

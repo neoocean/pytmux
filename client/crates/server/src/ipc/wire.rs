@@ -33,7 +33,11 @@ fn fill(stream: &mut Stream, buf: &mut [u8], deadline: Instant) -> io::Result<()
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        stream.set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
+        match stream.set_read_timeout(Some(left.max(Duration::from_millis(1)))) {
+            // macOS 는 상대가 답하고 닫은 소켓에 이 오류를 준다. 남은 바이트는 안 기다리고 읽힌다.
+            Err(e) if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::InvalidInput => {}
+            r => r?,
+        }
         match stream.read(&mut buf[at..]) {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(n) => at += n,

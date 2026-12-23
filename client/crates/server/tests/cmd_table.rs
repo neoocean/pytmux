@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 use server::cmd::control::words;
 use server::cmd::options::{Kind, SPECS, WINDOW_SIZES};
-use server::cmd::{Options, UNIMPLEMENTED, names, table};
+use server::cmd::{CORE_ACTIONS, Options, UNIMPLEMENTED, names, table};
 use server::tree::WindowSize;
 
 fn fixture() -> Value {
@@ -42,13 +42,17 @@ fn every_action_reads_the_same_keys() {
 /// 안 옮긴 것은 여기 적힌 것뿐이다. 줄이려면 `UNIMPLEMENTED` 와 이 목록을 함께 고친다.
 #[test]
 fn the_unimplemented_list_is_pinned() {
-    let pinned = "ime-fix search search_all search_goto claude_exact fold prompt_sel prompt_edit_op \
-                  set_claude_perm_mode refresh_usage jump_prompt pc_queue_add pc_queue_clear \
-                  ph_scroll_to namesync_get claude_list_sessions claude_resume_session \
-                  request_mdir_list request_mdir_op request_mdir_view request_mdir_arc \
+    let pinned = "request_mdir_list request_mdir_op request_mdir_view request_mdir_arc \
                   request_nc_list request_nc_find request_p4_changes request_p4_describe";
     assert_eq!(UNIMPLEMENTED, pinned.split_whitespace().collect::<Vec<_>>());
-    for a in UNIMPLEMENTED {
+    // 화면이 있어야 해서 실제 서버로 잰다(`cmd_rest.rs`).
+    let core = "search search_all search_goto claude_exact fold prompt_sel prompt_edit_op \
+                set_claude_perm_mode refresh_usage jump_prompt pc_queue_add pc_queue_clear \
+                ph_scroll_to namesync_get claude_list_sessions claude_resume_session";
+    assert_eq!(CORE_ACTIONS.to_vec(), core.split_whitespace().collect::<Vec<_>>());
+    // `ime-fix` 는 코어가 표보다 먼저 받는다(`feat_ime.rs`).
+    let skipped = |a: &str| a == "ime-fix" || UNIMPLEMENTED.contains(&a) || CORE_ACTIONS.contains(&a);
+    for a in UNIMPLEMENTED.iter().chain(&CORE_ACTIONS) {
         assert!(table::find(a).is_some(), "표에 없는 이름 {a}");
     }
     // 나머지는 전부 정본과 견준 사례가 있다.
@@ -57,7 +61,7 @@ fn the_unimplemented_list_is_pinned() {
     let want: BTreeSet<String> = table::TABLE
         .iter()
         .map(|r| r.action.to_string())
-        .filter(|a| !UNIMPLEMENTED.contains(&a.as_str()))
+        .filter(|a| !skipped(a))
         .collect();
     assert_eq!(seen, want);
 }

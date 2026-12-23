@@ -6,12 +6,13 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use server::remote::relay::Images;
 use server::remote::search::{Answer, merge, plan};
 use server::remote::transport::{Hello, read_token};
 use server::remote::{
-    Backoff, Federation, LinkSpec, NestEvent, NestPane, NestScanner, NestTarget, PushScope,
-    PushStep, RemoteError, Route, StatusPush, TabDetach, Upstream, actions, nest, nest_target,
-    notice, route_command, sshwrap,
+    Backoff, Federation, Intake, LinkSpec, NestEvent, NestPane, NestScanner, NestTarget, PushScope,
+    PushStep, RemoteError, Route, StatusPush, TabDetach, Upstream, actions, intake, nest,
+    nest_target, notice, route_command, sshwrap,
 };
 use sha2::{Digest, Sha256};
 
@@ -77,9 +78,26 @@ struct Client {
     announced: HashSet<String>,
 }
 
+/// 상태를 바꾸는 프레임을 링크의 스레드가 가르는 대로 넘긴다.
+fn absorb(fed: &mut Federation, host: &str, serial: u64, msg: Value) -> Upstream {
+    match intake(msg) {
+        Intake::State(v) => fed.on_frame(host, serial, v),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// 무엇이 와도 받는다.
+fn any(fed: &mut Federation, serial: u64, msg: Value) {
+    if let Intake::State(v) = intake(msg) {
+        fed.on_frame("h", serial, v);
+    }
+}
+
 /// 대본 하나를 도는 무대.
 struct Stage {
     fed: Federation,
+    /// 링크마다 하나다. 값은 (연결 번호, 그림).
+    images: HashMap<String, (u64, Images)>,
     clients: Vec<Client>,
 }
 
@@ -93,25 +111,22 @@ impl Stage {
             return Value::Null;
         };
         let mut events = Vec::new();
-        match self.fed.on_frame(host, serial, expand(msg)) {
-            Upstream::Ignore | Upstream::SearchReply(_) => {}
-            Upstream::Status(change) => {
-                events.push(json!(["push", change.tabs_changed]));
-                assert!(!change.merged_late, "알린 적이 없다");
-            }
-            Upstream::End(end) => {
-                self.fed.drop_link(host);
-                return json!({"events": events, "end": end.reconnects()});
-            }
-            Upstream::Relay(d) => {
-                let link = self.fed.link(host).unwrap();
+        let msg = match intake(expand(msg)) {
+            Intake::Ignore => return json!({"events": events}),
+            Intake::State(v) => v,
+            Intake::Relay(d) => {
+                let of = self.images.entry(host.to_owned()).or_default();
+                if of.0 != serial {
+                    *of = (serial, Images::default());
+                }
+                of.1.note(&d.msg);
                 for c in &mut self.clients {
                     let sees = c.view.as_deref() == Some(host);
                     if !sees || !d.reaches(c.num, |cap| c.caps.contains(cap)) {
                         continue;
                     }
                     let frames = if d.is_image() {
-                        link.image_frames(&d.msg, &mut c.announced)
+                        of.1.frames(&d.msg, &mut c.announced)
                     } else {
                         vec![d.msg.clone()]
                     };
@@ -120,6 +135,18 @@ impl Stage {
                         events.push(json!(["frames", c.num, frames]));
                     }
                 }
+                return json!({"events": events});
+            }
+        };
+        match self.fed.on_frame(host, serial, msg) {
+            Upstream::Ignore | Upstream::SearchReply(_) => {}
+            Upstream::Status(change) => {
+                events.push(json!(["push", change.tabs_changed]));
+                assert!(!change.merged_late, "알린 적이 없다");
+            }
+            Upstream::End(end) => {
+                self.fed.drop_link(host);
+                return json!({"events": events, "end": end.reconnects()});
             }
         }
         json!({"events": events})
@@ -250,6 +277,7 @@ fn every_script_plays_out_like_the_canon() {
             announced: HashSet::new(),
         });
         let mut stage = Stage {
+            images: HashMap::new(),
             fed: Federation::default(),
             clients: clients.collect(),
         };
@@ -386,7 +414,7 @@ fn a_late_status_is_reported_once() {
     let serial = link.serial;
     let mut late = |windows: Value| {
         let msg = json!({"t": "status", "windows": windows});
-        match fed.on_frame("h", serial, msg) {
+        match absorb(&mut fed, "h", serial, msg) {
             Upstream::Status(c) => c.merged_late,
             other => panic!("{other:?}"),
         }
@@ -457,7 +485,7 @@ fn a_search_reply_from_another_link_is_not_accepted() {
     );
     let reply = json!({"t": "search_results", "_req_token": token, "items": []});
     assert!(matches!(
-        fed.on_frame("c", c, reply.clone()),
+        absorb(&mut fed, "c", c, reply.clone()),
         Upstream::SearchReply(_)
     ));
     assert_eq!(waiters.accept(c, &reply), None);
@@ -477,9 +505,9 @@ fn frames_from_a_replaced_connection_are_ignored() {
     let old = fed.attach(spec.clone()).unwrap().serial;
     let new = fed.attach(spec).unwrap().serial;
     let msg = json!({"t": "status", "windows": [{"name": "a"}]});
-    assert_eq!(fed.on_frame("h", old, msg.clone()), Upstream::Ignore);
+    assert_eq!(absorb(&mut fed, "h", old, msg.clone()), Upstream::Ignore);
     assert!(!fed.link("h").unwrap().is_merged());
-    assert!(matches!(fed.on_frame("h", new, msg), Upstream::Status(_)));
+    assert!(matches!(absorb(&mut fed, "h", new, msg), Upstream::Status(_)));
     assert!(fed.link("h").unwrap().is_merged());
 }
 
@@ -491,11 +519,6 @@ fn copy_replies_and_image_requests() {
         Some(json!({"t": "img-get", "hash": hash, "_req_token": 4}))
     );
     assert_eq!(Federation::image_request(&json!({"hash": "../x"}), 4), None);
-    let mut fed = Federation::default();
-    let serial = fed
-        .attach(LinkSpec::from_value(&json!({"host": "h"})))
-        .unwrap()
-        .serial;
     for (msg, copy) in [
         (
             json!({"t": "selection", "text": "a", "_req_token": 4}),
@@ -507,8 +530,8 @@ fn copy_replies_and_image_requests() {
         ),
         (json!({"t": "selection", "text": "a"}), false),
     ] {
-        match fed.on_frame("h", serial, msg) {
-            Upstream::Relay(d) => assert_eq!(d.is_copy_reply(), copy),
+        match intake(msg) {
+            Intake::Relay(d) => assert_eq!(d.is_copy_reply(), copy),
             other => panic!("{other:?}"),
         }
     }
@@ -729,18 +752,18 @@ fn hostile_values_never_panic() {
         .unwrap()
         .clone();
     for v in &junk {
-        fed.on_frame("h", serial, v.clone());
+        any(&mut fed, serial, v.clone());
         for kind in kinds {
             for key in keys {
                 let msg = json!({"t": kind, "pane": 1, key: v});
-                fed.on_frame("h", serial, msg);
+                any(&mut fed, serial, msg);
             }
         }
         for inner in [
             "wid", "index", "name", "remote", "panes", "kind", "content", "active",
         ] {
             let msg = json!({"t": "status", "windows": [{inner: v}, {"wid": 3, inner: v}]});
-            fed.on_frame("h", serial, msg);
+            any(&mut fed, serial, msg);
             fed.tabs(1, Some("h"));
             fed.to_saved();
         }

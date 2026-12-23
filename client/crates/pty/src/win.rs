@@ -56,7 +56,11 @@ const PIPE_BUF: u32 = 128 * 1024;
 /// 시작 핸드셰이크를 엿보는 시한.
 const HANDSHAKE_WAIT: Duration = Duration::from_secs(1);
 /// 코드페이지 도우미의 시한. 넘으면 죽인다 — 셸이 그린 뒤에 도는 chcp 는 화면을 지운다.
-const CODEPAGE_WAIT: Duration = Duration::from_millis(1500);
+///
+/// 의도한 차이: 정본은 이벤트 루프를 막으므로 1.5초다. 여기서는 패널을 띄우는 스레드만 기다린다. 바쁜
+/// 상자에서는 프로세스 하나에 수 초가 걸리고, 짧게 끊으면 그 셸은 끝까지 949 로 남아 한글이 깨진다.
+/// 서버가 내려가며 만들기를 기다리는 시한(10초)보다는 짧게 둔다.
+const CODEPAGE_WAIT: Duration = Duration::from_secs(8);
 /// 트리 종료를 확인하는 시한.
 const TREE_WAIT: Duration = Duration::from_secs(2);
 
@@ -204,14 +208,12 @@ impl PseudoConsole {
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| "cmd.exe".into());
         let line = crate::cmdline::join(&[comspec.as_str(), "/d", "/c"]) + " chcp 65001>nul";
-        let start = Instant::now();
         let Ok(helper) = Child::attach(hpc, &line, None, None, None) else {
             return;
         };
         // 도우미가 이 콘솔의 첫 클라다 — 번들 호스트는 지금 DA1 을 묻는다.
         self.answer_handshake();
-        let left = CODEPAGE_WAIT.saturating_sub(start.elapsed());
-        if !helper.wait_exit(left) {
+        if !helper.wait_exit(CODEPAGE_WAIT) {
             helper.terminate();
         }
     }
@@ -457,8 +459,8 @@ impl Pty {
 
     /// 앱이 화면을 다시 그리게 한 줄 **늘린다**. 부른 쪽이 간격 뒤에 `set_winsize` 로 되돌린다.
     ///
-    /// 곧바로 되돌리면 앱은 «안 바뀌었다» 로 본다. 그 사이 재도색이 스크롤백에 한 줄을 더 넣는
-    /// 것은 화면 모델 쪽이 막는다(정본 `history_skip`·`history_hold_until`).
+    /// 곧바로 되돌리면 앱은 «안 바뀌었다» 로 본다. 다시 칠한 줄이 스크롤백에 한 번 더 남는 것은 화면
+    /// 모델 쪽이 거둔다(`vt` 의 `Screen::watch_repaint`).
     pub fn nudge(&self, rows: u16, cols: u16, pixels: Option<Pixels>) -> Nudge {
         if self.set_winsize(crate::nudge_rows(rows, true), cols, pixels) {
             Nudge::RestoreLater

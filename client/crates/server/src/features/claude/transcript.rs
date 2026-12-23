@@ -74,6 +74,12 @@ fn other_forms(_path: &str) -> Vec<String> {
     Vec::new()
 }
 
+/// 공백 없는 같은 경로. 못 만들면 `None`.
+pub fn without_space(path: &str) -> Option<String> {
+    let bad = |p: &str| p.contains(char::is_whitespace);
+    if bad(path) { other_forms(path).pop().filter(|p| !bad(p)) } else { Some(path.to_owned()) }
+}
+
 fn real_path(path: &str) -> Option<String> {
     let real = fs::canonicalize(path).ok()?.to_string_lossy().into_owned();
     Some(match real.strip_prefix(r"\\?\UNC\") {
@@ -157,6 +163,21 @@ pub fn find_transcript(opened: &[PathBuf], cwd: &str, root: &Path) -> Option<Pat
     let dirs: Vec<PathBuf> = cwd_variants(cwd).iter().map(|c| project_dir_for(c, root)).collect();
     let mut seen = BTreeSet::new();
     newest(dirs.iter().filter(|d| seen.insert(d.as_path())).filter_map(|d| newest_in_dir(d)))
+}
+
+/// 그 셸의 Claude 가 지금 연 기록들. Windows 는 남의 핸들을 못 봐서 비어 있다.
+///
+/// 의도한 차이: 정본은 실행 파일 이름만 봐서 npm 으로 깐 Claude(`node …/claude/cli.js`)를 못 찾는다.
+/// 여기는 명령줄 전체를 본다.
+pub fn opened_by_claude(shell: u32, root: &Path) -> Vec<PathBuf> {
+    if cfg!(windows) {
+        return Vec::new();
+    }
+    let table = pty::proc::ProcessTable::snapshot().unwrap_or_default();
+    let rows: Vec<_> = table.rows().map(|(pid, parent, name)| (pid, parent, name.to_owned())).collect();
+    let mut files = claude_descendant(shell, &rows).map(pty::proc::open_files).unwrap_or_default();
+    files.retain(|p| p.extension().is_some_and(|e| e == "jsonl") && under_projects_root(p, root));
+    files
 }
 
 /// `shell` 의 자손 중 이름에 `claude` 가 든 가장 얕은 프로세스. 목록은 `(pid, 부모, 이름)` 이다.

@@ -178,7 +178,7 @@ pub static EN: &[(&str, &str)] = &[
     ("{pct}%/5h · {wk}%/주 사용", "{pct}%/5h · {wk}%/wk used"),
     ("{pct}%/주(Sonnet)", "{pct}%/wk(Sonnet)"),
     ("{wk}%/주 사용", "{wk}%/wk used"),
-    ("↑↓ 스크롤 · Esc 목록으로", "↑↓ scroll · Esc back to the list"),
+    ("↑↓ 스크롤 · Esc 목록으로", "↑↓ scroll · Esc back to list"),
     ("↑↓ 스크롤 · PgUp/PgDn · Home/End · Esc 닫기", "↑↓ scroll · PgUp/PgDn · Home/End · Esc close"),
     ("↑↓ 이동 · Enter 그 위치로 점프 · Esc 닫기", "↑↓ move · Enter jump to position · Esc close"),
     ("↑↓ 이동 · Enter 바꾸기 · Esc 닫기", "↑↓ move · Enter change · Esc close"),
@@ -415,4 +415,33 @@ pub static EN: &[(&str, &str)] = &[
     // 스크롤백·전역 검색의 잘못된 정규식(`re:…` · pytmux-789) — 서버 `_refuse_bad_search`
     // 가 `_notice_msg` 로 재료(`{err}`)를 실어 보낸다.
     ("잘못된 정규식입니다: {err}", "Invalid regular expression: {err}"),
+    // ── claude-code · 턴 목록·상세 판(`turns.*` · pytmux-1041) ──
+    ("Claude 턴", "Claude turns"),
+    (
+        "↑↓ 이동 · Enter 상세 · c 턴 복사 · p 프롬프트 · r 답 · Esc 닫기",
+        "↑↓ move · Enter detail · c copy turn · p prompt · r answer · Esc close",
+    ),
+    ("이 패널의 세션", "this pane's session"),
+    ("세션 추정(입력 이력 없음)", "session guessed (no input history)"),
+    ("⚠ 다른 패널의 세션일 수 있음", "⚠ may be another pane's session"),
+    ("답 {chars}자 · 도구 {tools}", "answer {chars} chars · tools {tools}"),
+    ("턴 #{n}", "Turn #{n}"),
+    ("──── 답 ────", "──── answer ────"),
+    ("──── 도구 {n} ────", "──── tools {n} ────"),
+    ("(중단됨)", "(interrupted)"),
+    ("이 세션에는 아직 턴이 없다", "No turns in this session yet"),
+    (
+        "Claude 패널이 아니다 — Claude 가 도는 패널에서 연다",
+        "Not a Claude pane — open this from a pane running Claude",
+    ),
+    ("이 패널의 Claude 세션 기록을 못 찾았다", "Couldn't find this pane's Claude session transcript"),
+    ("복사할 글이 없다(빈 {what})", "Nothing to copy (empty {what})"),
+    ("프롬프트", "prompt"),
+    ("답", "answer"),
+    // ── claude-resume · 세션 리줌 판(`cresume.*`) ──
+    ("Claude 세션 리줌", "Resume Claude session"),
+    ("↑↓ 이동 · Enter 새 탭에서 리줌 · Esc 닫기", "↑↓ move · Enter resume in new tab · Esc close"),
+    ("(이 머신에 리줌할 세션이 없습니다)", "(no resumable sessions on this machine)"),
+    // ── claude-name-sync · 저장 알림(`nsmsg.saved`) ──
+    ("namesync: 규칙 {n}개 저장됨", "namesync: {n} rule(s) saved"),
 ];

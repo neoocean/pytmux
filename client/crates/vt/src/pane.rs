@@ -173,10 +173,11 @@ impl Pane {
             && c.alt.is_none()
             && c.screen_serial == serial
         {
-            let pushed = c.pushed_total().saturating_sub(before);
-            if pushed > 0 {
-                c.scroll = c.scroll.saturating_add(pushed as usize).min(c.main.history_len());
-            }
+            // 다시 칠한 줄을 도로 뺐으면 준다([`Screen::watch_repaint`]).
+            let after = c.pushed_total();
+            let (up, down) = (after.saturating_sub(before), before.saturating_sub(after));
+            let scroll = c.scroll.saturating_add(up as usize).saturating_sub(down as usize);
+            c.scroll = scroll.min(c.main.history_len());
         }
         c.dirty = true;
         c.feed_seq += 1;
@@ -347,9 +348,14 @@ impl PaneCore {
         self.on_history_cleared();
     }
 
-    /// [`Screen::hold_history`].
-    pub fn hold_history(&mut self, rows: usize, secs: f64) {
-        self.main.hold_history(rows, secs);
+    /// [`Screen::watch_repaint`].
+    pub fn watch_repaint(&mut self, secs: f64) {
+        self.main.watch_repaint(secs);
+    }
+
+    /// [`Screen::expect_host_cursor`]. 적어 둔 화면을 살아 있는 셸에 이어 붙였을 때 부른다.
+    pub fn expect_host_cursor(&mut self) {
+        self.main.expect_host_cursor();
     }
 
     // ── 크기·화면 전환 ──────────────────────────────────────────────────────
@@ -374,6 +380,11 @@ impl PaneCore {
         }
         // 자식이 아직 아무것도 안 보냈으면 줄바꿈 가드를 안 건다 — 첫 배너가 잘리면 안 돌아온다.
         let guard = self.child_wrote;
+        if self.host_forwards_queries {
+            // 이 호스트는 다시 칠하지 않는다. 커서 줄은 호스트처럼 접고, 줄 자리는 다음 CUP 에 맞춘다.
+            self.main.fold_cursor_line(cols);
+            self.main.expect_host_cursor();
+        }
         self.main.resize(rows, cols, guard);
         self.settle_main();
         self.sync_dropped_rows();

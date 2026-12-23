@@ -11,6 +11,7 @@ import ast
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 from types import SimpleNamespace as NS
@@ -48,7 +49,10 @@ def _errlog(serverio, tmp):
         if os.path.exists(path):
             os.unlink(path)
         call()
-        out.append({"name": name, "text": _read(path), **meta})
+        # 트레이스백의 파일 경로는 굽는 상자마다 다르다(계정 이름까지 든다) — 이름만 남긴다.
+        text = re.sub(r'File "[^"\n]*gen_srv_diag_fixture\.py"',
+                      'File "gen_srv_diag_fixture.py"', _read(path))
+        out.append({"name": name, "text": text, **meta})
 
     for place, detail in (("flush_loop", ""), ("acl_verify", "C:\\state: 넓다"), ("x", "a\nb\n")):
         run("note", lambda: log(srv, place, detail, exc=False), place=place, detail=detail)

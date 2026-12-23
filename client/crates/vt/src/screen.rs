@@ -94,6 +94,17 @@ struct Savepoint {
     wrap: bool,
 }
 
+/// [`Screen::watch_repaint`] 의 상태.
+struct RepaintWatch {
+    until: f64,
+    /// 홈으로 온 뒤 맨 윗줄을 아직 안 떠났다. 값은 홈으로 왔을 때의 그 줄이다.
+    top: Option<String>,
+    /// 홈부터 커서 이동 없이 칠하고 있다.
+    painting: bool,
+    /// 스크롤백의 마지막 줄은 칠하던 것이 넘쳐 밀려난 줄이다.
+    overflowed: bool,
+}
+
 pub struct Screen {
     columns: usize,
     lines: usize,
@@ -139,8 +150,9 @@ pub struct Screen {
     history: Option<Scrollback>,
     /// 정본의 `history.bottom` 이 비었나만 센다(내용은 아무도 안 읽는다).
     history_below: bool,
-    history_skip: usize,
-    history_hold_until: f64,
+    repaint: Option<RepaintWatch>,
+    /// 다음 CUP 은 호스트의 커서 줄이다([`Screen::expect_host_cursor`]).
+    host_cursor: bool,
 
     events: Vec<ScreenEvent>,
     /// 그림 엔진이 있을 때만 영역 스크롤을 알린다.
@@ -325,8 +337,8 @@ impl Screen {
             ambiguous_wide: false,
             history,
             history_below: false,
-            history_skip: 0,
-            history_hold_until: 0.0,
+            repaint: None,
+            host_cursor: false,
             events: Vec::new(),
             watch_scroll: false,
             watch_overwrite: false,
@@ -378,11 +390,31 @@ impl Screen {
         self.history_below = false;
     }
 
-    /// 앞으로 `secs` 초 안에 밀려나는 `rows` 줄은 스크롤백에 안 담는다. Windows 에서 다시
-    /// 그리게 하려고 ConPTY 를 잠깐 늘릴 때 생기는 중복 줄을 막는다.
-    pub fn hold_history(&mut self, rows: usize, secs: f64) {
-        self.history_skip = rows;
-        self.history_hold_until = self.clock.now() + secs;
+    /// 앞으로 `secs` 초 동안 다시 칠하기를 지켜본다. Windows 에서 ConPTY 를 한 줄 늘렸다 되돌리면
+    /// 시스템 conhost 나 앱이 화면을 홈부터 다시 칠한다. 그러면 스크롤백에 이미 든 줄이 화면에 또
+    /// 나온다. 그 사본만 뺀다.
+    ///
+    /// 의도한 차이: 정본(`history_skip`)은 그동안 처음 밀려나는 한 줄을 그냥 버린다. 다시 칠하지
+    /// 않으면(번들 OpenConsole) 진짜 출력 한 줄을 잃는다.
+    pub fn watch_repaint(&mut self, secs: f64) {
+        let until = self.clock.now() + secs;
+        match &mut self.repaint {
+            Some(w) => w.until = until,
+            None => {
+                self.repaint =
+                    Some(RepaintWatch { until, top: None, painting: false, overflowed: false });
+            }
+        }
+    }
+
+    /// 호스트의 화면과 줄이 어긋났을 수 있다. 번들 OpenConsole 은 크기가 바뀌면 제 버퍼의 줄을 다시
+    /// 접고 커서 줄을 옮기지만 아무것도 다시 칠하지 않는다(실측 1.24: 80→39열에 0바이트, 그 뒤의
+    /// 에코는 옮긴 자리의 `CSI 줄;칸 H` 로 온다). 그 버퍼를 흉내 낼 수 없으니 호스트가 다음 CUP 으로
+    /// 커서 줄을 말할 때 맞춘다([`Screen::sync_host_cursor`]).
+    ///
+    /// 의도한 차이: 정본은 맞추지 않는다. 시스템 conhost 는 홈부터 다시 칠해서 필요 없다.
+    pub fn expect_host_cursor(&mut self) {
+        self.host_cursor = true;
     }
 
     pub fn row(&self, y: usize) -> Option<RowRef<'_>> {
@@ -456,8 +488,7 @@ impl Screen {
     pub fn set_clock(&mut self, clock: Clock) {
         self.clock = clock;
         self.wrap_guard_until = 0.0;
-        self.history_hold_until = 0.0;
-        self.history_skip = 0;
+        self.repaint = None;
     }
 
     /// 모호폭(EAW = A) 글자를 두 칸으로 셀지. 정본은 프로세스 전역이고 여기서는 화면마다 받는다.

@@ -2,7 +2,7 @@
 //! `NativeScrollbackScreen` 의 같은 이름 메서드.
 
 use super::cell::Cell;
-use super::{Savepoint, SAVEPOINTS_MAX, Screen, ScreenEvent};
+use super::{RowRef, Savepoint, SAVEPOINTS_MAX, Screen, ScreenEvent};
 
 /// 생략·0 은 1 이다.
 fn count(n: u32) -> usize {
@@ -62,6 +62,7 @@ impl Screen {
     }
 
     pub fn cursor_position(&mut self, line: u32, column: u32) {
+        self.repaint_left_top();
         let mut y = count(line) - 1;
         if let Some((top, bottom)) = self.margins
             && self.decom
@@ -75,6 +76,7 @@ impl Screen {
         self.cursor.y = y;
         self.ensure_hbounds();
         self.ensure_vbounds(false);
+        self.repaint_moved();
     }
 
     pub fn cursor_to_column(&mut self, column: u32) {
@@ -163,14 +165,124 @@ impl Screen {
     /// 밀려나는 줄을 스크롤백에 담는다. 영역 맨 윗줄이면 영역의 위치와 무관하게 담는다.
     fn collect(&mut self, y: usize) {
         let Some(history) = &mut self.history else { return };
-        if self.history_skip > 0 {
-            if self.clock.now() < self.history_hold_until {
-                self.history_skip -= 1;
-                return;
-            }
-            self.history_skip = 0;
+        if let Some(w) = &mut self.repaint {
+            w.overflowed = std::mem::take(&mut w.painting);
         }
         history.push(&self.rows[y], &self.styles, &self.clusters, self.decscnm);
+    }
+
+    // ── 다시 칠하기([`Screen::watch_repaint`]) ──────────────────────────────
+
+    fn top_text(&self) -> String {
+        self.row(0).map_or_else(String::new, |r| r.text(0, self.columns - 1))
+    }
+
+    /// 커서를 옮긴 뒤. 홈으로 왔으면 다시 칠하기가 시작됐을 수 있다.
+    fn repaint_moved(&mut self) {
+        let Some(w) = &mut self.repaint else { return };
+        w.painting = false;
+        if (self.cursor.x, self.cursor.y) != (0, 0) || self.margins.is_some() {
+            return;
+        }
+        if self.clock.now() >= w.until {
+            self.repaint = None;
+            return;
+        }
+        let top = self.top_text();
+        if let Some(w) = &mut self.repaint {
+            w.painting = true;
+            w.top = Some(top);
+        }
+    }
+
+    /// 커서가 맨 윗줄을 떠나기 전. 다시 칠한 맨 윗줄이 방금 스크롤백에 넣은 줄이면 그 줄은 화면으로
+    /// 돌아온 것이다 — 스크롤백의 사본을 뺀다.
+    fn repaint_left_top(&mut self) {
+        if self.cursor.y != 0 {
+            return;
+        }
+        let Some(w) = &mut self.repaint else { return };
+        let Some(before) = w.top.take() else { return };
+        let overflowed = w.overflowed;
+        let now = self.top_text();
+        // 안 바뀐 맨 윗줄은 돌아온 것이 아니라 원래 있던, 글이 같은 다른 줄이다.
+        if !overflowed && now == before {
+            return;
+        }
+        let edge = self.columns - 1;
+        if let Some(h) = &mut self.history
+            && h.newest().is_some_and(|r| RowRef::Packed(r).text(0, edge) == now)
+        {
+            h.pop_newest();
+            if let Some(w) = &mut self.repaint {
+                w.overflowed = false;
+            }
+        }
+    }
+
+    // ── 다시 칠하지 않는 호스트([`Screen::expect_host_cursor`]) ──────────────
+
+    /// 폭을 `columns` 로 줄이기 **전에** 부른다. 커서 줄에서 새 폭 밖으로 나갈 부분을 아래 줄로 접고
+    /// 커서도 따라 옮긴다 — 호스트가 제 버퍼에서 하는 일이고, 셸은 그 접힌 줄 끝에 이어 쓴다.
+    /// 다른 줄은 종전대로 잘린다.
+    pub fn fold_cursor_line(&mut self, columns: usize) {
+        if columns == 0 || columns >= self.columns || self.margins.is_some() {
+            return;
+        }
+        let x = self.cursor.x.min(self.columns - 1);
+        let mut at = self.cursor.y;
+        let written = self.rows[at].cells.iter().rposition(|c| !c.is_empty()).map_or(0, |i| i + 1);
+        let end = written.max(x + 1);
+        if end <= columns {
+            return;
+        }
+        let cells = self.rows[at].cells[..end].to_vec();
+        let tail_wrapped = self.rows[at].wrapped;
+        let blank = self.erase_cell();
+        let bottom = self.lines - 1;
+        let mut first = at;
+        for part in cells.chunks(columns).skip(1) {
+            // 자리를 낸다. 바닥이 차 있으면 위로 민다.
+            if at == bottom || self.rows[bottom].len > 0 {
+                if first == 0 {
+                    break;
+                }
+                self.scroll_up(1);
+                at -= 1;
+                first -= 1;
+            }
+            self.rows[at].wrapped = true;
+            at += 1;
+            self.rows[at..=bottom].rotate_right(1);
+            self.rows[at].clear();
+            self.note_scroll_down(at, bottom, 1);
+            for (i, c) in part.iter().enumerate() {
+                // 경계에 걸린 넓은 글자의 뒤칸은 짝을 잃었다.
+                let lone = i == 0 && c.ch == super::cell::STUB;
+                self.rows[at].set(i, if lone { blank } else { *c });
+            }
+        }
+        self.rows[at].wrapped = tail_wrapped;
+        self.cursor.y = (first + x / columns).min(at);
+        self.cursor.x = x % columns;
+        self.mark_all();
+    }
+
+    /// 파서가 CUP 을 받았다(옮기기 전에 부른다). 크기를 바꾼 뒤의 첫 CUP 은 호스트가 제 커서 줄을
+    /// 알려 주는 것이다. 우리 커서 줄이 그보다 아래면 그만큼 위 줄을 스크롤백으로 넘겨 맞춘다.
+    /// 화면의 글은 버리지 않는다. 호스트의 줄이 더 아래면 그대로 둔다(앱이 제 뜻으로 옮긴 것일 수
+    /// 있고, 내려 맞추려면 바닥 줄을 버려야 한다).
+    pub fn sync_host_cursor(&mut self, line: u32) {
+        if !std::mem::take(&mut self.host_cursor) || self.margins.is_some() || self.decom {
+            return;
+        }
+        let want = (count(line) - 1).min(self.lines - 1);
+        let up = self.cursor.y.saturating_sub(want);
+        if up == 0 || self.rows.iter().all(|r| r.len == 0) {
+            return;
+        }
+        self.scroll_up(up as u32);
+        self.cursor.y -= up;
     }
 
     fn rotate_up(&mut self, top: usize, bottom: usize) {
@@ -192,6 +304,7 @@ impl Screen {
     }
 
     pub fn index(&mut self) {
+        self.repaint_left_top();
         let (top, bottom) = self.region();
         if self.cursor.y != bottom {
             self.cursor_down(0);

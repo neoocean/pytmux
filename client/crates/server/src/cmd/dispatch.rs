@@ -11,6 +11,7 @@ use super::host::{
     ClientId, ClientState, CloseAsk, CloseScope, Host, Outcome, Report, SpawnReq, Stop,
 };
 use super::options::{Options, sanitize_rules};
+use super::table::Disposition;
 use super::{names, table};
 use crate::tree::{
     ClientView, Leaf, MIN_H, MIN_W, Orient, PaneId, Popup, Removed, Session, SessionId, Tree,
@@ -18,25 +19,8 @@ use crate::tree::{
     sanitize_tab_name, session_size,
 };
 
-/// 아직 옮기지 않은 action. 검색·프롬프트 편집은 화면 모델이, 나머지는 기능 모듈이 있어야 한다.
+/// 여기서 실행하지 않는 action. 기능 스레드(`core::feat`)가 먼저 받는다.
 pub const UNIMPLEMENTED: &[&str] = &[
-    "ime-fix",
-    "search",
-    "search_all",
-    "search_goto",
-    "claude_exact",
-    "fold",
-    "prompt_sel",
-    "prompt_edit_op",
-    "set_claude_perm_mode",
-    "refresh_usage",
-    "jump_prompt",
-    "pc_queue_add",
-    "pc_queue_clear",
-    "ph_scroll_to",
-    "namesync_get",
-    "claude_list_sessions",
-    "claude_resume_session",
     "request_mdir_list",
     "request_mdir_op",
     "request_mdir_view",
@@ -960,7 +944,8 @@ impl Ctx<'_> {
             }
             "paste" => {
                 let (body, pane) = (text(msg, "text"), id(msg.get("pane")));
-                if self.host.hold_paste(client, pane, &body) || body.is_empty() {
+                let to = pane.filter(|_| self.popup_pane(s, pane).is_some()).or(self.active_pane(s));
+                if self.host.hold_paste(client, to, &body) || body.is_empty() {
                     return Ok(Outcome::Handled);
                 }
                 if let Some(p) = self.popup_pane(s, pane) {
@@ -1207,6 +1192,16 @@ impl Ctx<'_> {
                     }));
                 }
                 Outcome::Handled
+            }
+            // 코어가 이 표보다 먼저 받는다(`core::featwire`). 여기 오면 할 일이 없다.
+            "ime-fix" => Outcome::Handled,
+            a if super::CORE_ACTIONS.contains(&a) => {
+                self.host.feature_cmd(client, row.action, msg);
+                match row.disposition {
+                    // 검색은 딴 스레드에서 끝나므로 재동기도 코어가 그때 한다.
+                    Disposition::Full if a != "search" => FULL,
+                    _ => Outcome::Handled,
+                }
             }
             // 표에 줄이 있는데 여기도 `UNIMPLEMENTED` 에도 없다. 시험이 막는다.
             _ => Outcome::Unimplemented(row.action),

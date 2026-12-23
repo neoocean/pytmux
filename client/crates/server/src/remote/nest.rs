@@ -37,6 +37,10 @@ pub struct NestScanner {
 
 impl NestScanner {
     pub fn feed(&mut self, data: &[u8]) -> Vec<NestEvent> {
+        // 패널의 모든 출력이 지나는 길이다.
+        if self.carry.is_empty() && !data.contains(&0x1b) {
+            return Vec::new();
+        }
         let joined;
         let buf = if self.carry.is_empty() {
             data
@@ -126,8 +130,16 @@ fn partial_head(rest: &[u8]) -> &[u8] {
         .unwrap_or(&[])
 }
 
+/// 첫 바이트로 먼저 거른다. 찾는 것은 모두 ESC 로 시작한다.
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    hay.windows(needle.len()).position(|w| w == needle)
+    let mut at = 0;
+    loop {
+        at += hay[at..].iter().position(|b| *b == needle[0])?;
+        if hay[at..].starts_with(needle) {
+            return Some(at);
+        }
+        at += 1;
+    }
 }
 
 fn rfind(hay: &[u8], needle: &[u8]) -> Option<usize> {
@@ -164,6 +176,11 @@ impl NestPane {
         if !found.dest.is_empty() {
             self.dest = Some(found);
         }
+    }
+
+    /// 래퍼의 기록이 있다. 없으면 [`request`](Self::request) 가 `child_ssh` 를 부른다.
+    pub fn has_dest(&self) -> bool {
+        self.dest.is_some()
     }
 
     /// 승격 요청. 받아들이면 붙을 곳을 돌려준다. 그때 패널에 [`ACK`] 를 쓴다. 안 받으면 원격은 시한 뒤

@@ -837,6 +837,28 @@ fn strangers_and_probes_do_not_displace_the_server() {
     spot.assert_clean();
 }
 
+/// 정본의 `shutdown_host_sync` 처럼 부탁을 보내고 바로 끊어도 내려간다(맥은 끊긴 소켓에 시한을 못 건다).
+#[test]
+fn a_shutdown_request_survives_an_early_hangup() {
+    for i in 0..20 {
+        let spot = Spot::new();
+        let host = spot.host();
+        let token = proto::endpoint::read_token_at(&spot.paths.token()).unwrap();
+        let mut out = ToHost::Auth { token }.encode();
+        out.extend(ToHost::Probe.encode());
+        out.extend(ToHost::Shutdown.encode());
+        if cfg!(unix) && i % 2 == 0 {
+            // 인사도 안 읽고 끊는다. TCP 에서는 RST 가 되어 부탁이 사라질 수 있다.
+            let mut s = Stream::connect_unix(&spot.paths.sock()).unwrap();
+            s.write_all(&out).unwrap();
+        } else {
+            Raw::connect(&spot.paths).stream.write_all(&out).unwrap();
+        }
+        assert!(host.done.wait(Duration::from_secs(20)), "{i}번째 부탁이 버려졌다");
+        spot.assert_clean();
+    }
+}
+
 /// 주인이 죽고 아무도 안 붙으면 셸을 닫고 내려간다. 주인이 살아 있으면 안 내려간다.
 #[test]
 fn an_orphaned_host_stops_itself() {

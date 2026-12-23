@@ -30,16 +30,24 @@ pub struct ConptyHost {
 }
 
 impl ConptyHost {
-    /// `PYTMUX_CONPTY_DLL=system|conhost` → 시스템. 아니면 `PYTMUX_CONPTY_DIR` 의 번들, 그것도
-    /// 없거나 못 읽으면 시스템.
+    /// `PYTMUX_CONPTY_DLL=system|conhost` → 시스템. 아니면 `PYTMUX_CONPTY_DIR`, 이진 옆, 그 옆
+    /// `conpty` 차례로 번들을 찾고, 없거나 못 읽으면 시스템.
     pub fn from_env() -> Self {
         let pref = std::env::var("PYTMUX_CONPTY_DLL").unwrap_or_default();
         if matches!(pref.trim().to_lowercase().as_str(), "system" | "conhost") {
             return Self::system();
         }
-        std::env::var_os("PYTMUX_CONPTY_DIR")
-            .filter(|d| !d.is_empty())
-            .and_then(|d| Self::bundled(&PathBuf::from(d)))
+        let given = std::env::var_os("PYTMUX_CONPTY_DIR").filter(|d| !d.is_empty());
+        let dirs = match given {
+            Some(d) => vec![PathBuf::from(d)],
+            None => std::env::current_exe()
+                .ok()
+                .and_then(|exe| Some(exe.parent()?.to_path_buf()))
+                .map(|d| vec![d.clone(), d.join("conpty")])
+                .unwrap_or_default(),
+        };
+        dirs.iter()
+            .find_map(|d| Self::bundled(d))
             .unwrap_or_else(Self::system)
     }
 

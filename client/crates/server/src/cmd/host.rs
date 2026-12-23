@@ -100,6 +100,8 @@ pub enum Stop {
     Kill,
     /// 세션이 하나도 없고 `exit_empty` 다.
     Empty,
+    /// 다른 서버가 자리를 잇거나 이 상자가 내려간다. 되살릴 세션 기록을 남긴다.
+    Preserve,
 }
 
 /// 코어만 아는 값으로 짓는 회신. `t` 칸은 명령이 붙인다.
@@ -156,6 +158,9 @@ pub trait Host {
     /// 절대 행 좌표 `(y, x)` 의 선택 글.
     fn extract_range(&self, pane: PaneId, from: (i64, i64), to: (i64, i64)) -> String;
     fn clear_history(&mut self, pane: PaneId);
+
+    /// 코어가 직접 하는 action([`CORE_ACTIONS`](super::CORE_ACTIONS)). 회신도 코어가 한다.
+    fn feature_cmd(&mut self, _client: ClientId, _action: &'static str, _msg: &Map<String, Value>) {}
 
     // ── 패널에 쓰기 ──
     /// 스크롤과 접힘을 풀어 바닥을 보인다.

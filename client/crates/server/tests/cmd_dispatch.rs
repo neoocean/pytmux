@@ -511,6 +511,8 @@ fn every_action_lands_somewhere() {
             continue;
         }
         let ok = match row.disposition {
+            // 검색은 딴 스레드에서 끝나고 코어가 그때 재동기한다.
+            Disposition::Full if row.action == "search" => done == Outcome::Handled,
             Disposition::Full => done == Outcome::Full { switched: false },
             Disposition::Handled => done == Outcome::Handled,
             Disposition::Dynamic => matches!(done, Outcome::Full { .. } | Outcome::Handled),

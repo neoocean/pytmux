@@ -34,6 +34,7 @@
 """
 
 import argparse
+import importlib
 import json
 import os
 import re
@@ -55,7 +56,15 @@ SHIPPED = {
     #   영어 사용자가 못 읽는다. 네임스페이스가 빠져 있는 동안은 게이트가 **눈을 감고**
     #   있었다 — 고정 리터럴이라 옮기는 값은 en 표 한 줄뿐이다.
     "cusage": "claude-code 한도(/usage) 판의 꼬리줄",
+    # ★ 아래 셋은 2026-12-23 에 더했다(pytmux-1041). Rust 서버가 같은 글을 `t()`/`tf()` 로 부르자
+    #   `i18n_coverage` 가 「영어 짝이 없다」로 울었다 — 정본 서버도 이미 보내던 글이다.
+    "turns": "claude-code 턴 목록·상세 판의 Tier C 화면 스펙과 복사 알림",
+    "cresume": "claude-resume 의 Tier C 화면 스펙",
+    "nsmsg": "claude-name-sync 의 저장 알림",
 }
+
+# 서버가 **판을 열 때에야** import 하는 모듈 — `features.import_all()` 로는 `register` 가 안 돈다.
+LAZY_MODULES = ("pytmuxlib.claude.turnspanel",)
 
 
 def _utf8_stdout():
@@ -74,6 +83,8 @@ def _load_catalog(root):
     from pytmuxlib import features, i18n
 
     features.import_all()
+    for name in LAZY_MODULES:
+        importlib.import_module(name)
     catalog = i18n._CATALOG
     if not catalog.get("en"):
         sys.exit("en 카탈로그가 비었다 — 통과가 아니라 고장이다(로드 경로를 볼 것)")
@@ -347,6 +358,10 @@ def main():
         "namespaces": SHIPPED,
         "fixed": fixed,
         "formatted": sorted(set(formatted)),
+        # 위 글의 정본 영어. 파이썬 서버가 보낸 완성된 글은 클라가 못 옮기지만, Rust 서버는
+        # 같은 원문을 `tf` 로 직접 짓는다 — 그 표가 정본과 갈리지 않는지 게이트가 잰다.
+        "formatted_en": {ko[k]: en[k] for k in sorted(shipped_keys)
+                         if k in en and ko.get(k) in formatted},
         # `i18n.phrase` 로 **원문 포맷 + 인자**까지 실어 보내는 것들 — 클라가 자기
         # 로케일로 다시 짓는다(로케일 ⓑ). 이 목록이 자랄수록 아래 래칫이 줄어든다.
         #

@@ -35,7 +35,7 @@ use proto::message::HANDSHAKE_MAX_FRAME;
 use proto::transport::Stream;
 use pty::{CloseKind, CloseTicket, Pixels, Pty, PtyReader};
 
-use super::link::{FrameReader, Link};
+use super::link::{FrameReader, Link, unless_gone};
 use super::paths::HostPaths;
 use super::proto::{
     Frame, How, Listing, MAX_FRAME, PaneId, PaneInfo, SpawnSpec, ToHost, ToServer, encode_data,
@@ -505,9 +505,13 @@ impl Shared {
     fn handshake(&self, mut stream: Stream) -> Option<(FrameReader, Arc<Link>)> {
         // 옛 클라가 hello 를 먼저 읽고 나서 auth 를 보내므로 이 순서를 못 바꾼다. 그래서 버전도 pid 도
         // 싣지 않는다.
-        stream.set_write_timeout(Some(HANDSHAKE_TIMEOUT)).ok()?;
-        stream.write_all(&ToServer::Hello.encode()).ok()?;
-        stream.set_write_timeout(None).ok()?;
+        // 부탁만 보내고 벌써 끊은 상대의 것도 읽는다([`unless_gone`]).
+        unless_gone(stream.set_write_timeout(Some(HANDSHAKE_TIMEOUT))).ok()?;
+        match stream.write_all(&ToServer::Hello.encode()) {
+            Err(e) if e.kind() != io::ErrorKind::BrokenPipe => return None,
+            _ => {}
+        }
+        unless_gone(stream.set_write_timeout(None)).ok()?;
         if super::peer::uid(&stream).is_some_and(|uid| uid != crate::ipc::env::current_uid()) {
             return None;
         }

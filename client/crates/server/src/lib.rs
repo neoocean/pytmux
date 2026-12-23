@@ -4,7 +4,9 @@
 //! 파이썬 `proc.server_argv` 가 `PYTMUX_SERVER_BIN` 을 보면 이 모양으로 부른다.
 
 pub mod args;
+pub mod core;
 pub mod ipc;
+pub mod panehelper;
 pub mod tree;
 pub mod cmd;
 pub mod pipeline;

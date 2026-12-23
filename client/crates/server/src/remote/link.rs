@@ -1,6 +1,6 @@
 //! 상류 연결 하나의 상태와, 거기서 온 프레임의 갈래 — 정본 `serverremote.RemoteLink`·`_remote_reader`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use proto::server_caps::{ServerCaps, VIEW_LACKS_FIELD, parse_view_lacks};
@@ -11,7 +11,7 @@ use super::sanitize::{
     relay_frame_ok, sanitize_blocks, sanitize_claude_tail, sanitize_content_reply, sanitize_cwd,
     sanitize_layout, sanitize_windows,
 };
-use super::text::{int, text, truthy};
+use super::text::{int, truthy};
 use super::transport::{LinkEnd, LinkSpec};
 
 /// 받는 칸 가운데 이름을 아는 것. 이 밖의 칸은 [`UNKNOWN_KEYS_MAX`] 개까지만 쌓는다.
@@ -75,8 +75,6 @@ const RETIRED_BADGES: &[&str] = &["rec"];
 
 /// 링크 하나가 하류용으로 발급하는 합성 탭 키의 상한.
 const CASCADE_WIDS_MAX: usize = 512;
-/// 쥐고 있는 그림 메타의 상한.
-const IMG_META_MAX: usize = 1024;
 
 /// 상류 status 하나가 하류에 일으킬 일의 최소 간격.
 const STATUS_PUSH_MIN_GAP: Duration = Duration::from_millis(50);
@@ -103,7 +101,61 @@ pub(super) fn win_key(window: &Value) -> Option<i64> {
     int(window.get("index"))
 }
 
-/// 상류에서 온 프레임 하나가 뜻하는 일.
+/// 상류에서 온 프레임의 첫 갈래. 링크의 상태를 몰라도 정해지므로 읽기 스레드가 가른다.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Intake {
+    /// 삼킨다.
+    Ignore,
+    /// 링크의 상태를 바꾼다. [`super::Federation::on_frame`] 으로 넘긴다.
+    State(Value),
+    /// 이 링크를 보는 클라들에게 넘긴다. 이미 걸렀다.
+    Relay(Delivery),
+}
+
+/// 상류 프레임 하나를 가르고, 하류로 갈 것이면 거른다.
+pub fn intake(msg: Value) -> Intake {
+    let Value::Object(mut fields) = msg else {
+        return Intake::Ignore;
+    };
+    let kind = fields
+        .get("t")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    match kind.as_str() {
+        // 상류의 능력은 링크의 것이다. 흘리면 하류 클라가 우리 능력으로 읽는다.
+        "server_caps" | "status" | "bye" | "restarting" => {
+            return Intake::State(Value::Object(fields));
+        }
+        "pong" => return Intake::Ignore,
+        // 토큰이 글이면 우리가 물은 것이다. 클라가 물은 것은 숫자다.
+        "search_results" if fields.get("_req_token").is_some_and(Value::is_string) => {
+            return Intake::State(Value::Object(fields));
+        }
+        _ => {}
+    }
+    let token = fields.remove("_req_token").filter(|t| !t.is_null());
+    let mut msg = Value::Object(fields);
+    if !relay_frame_ok(&msg) {
+        return Intake::Ignore;
+    }
+    match kind.as_str() {
+        "blocks" => {
+            let blocks = msg["blocks"].as_array().map_or(&[][..], Vec::as_slice);
+            msg["blocks"] = sanitize_blocks(blocks).into();
+        }
+        "claude" => {
+            msg["tail"] = sanitize_claude_tail(msg["tail"].as_str().unwrap_or("")).into();
+        }
+        "content" => msg = sanitize_content_reply(msg),
+        "layout" => msg = sanitize_layout(msg),
+        "cwd" => msg["cwd"] = json!(sanitize_cwd(msg["cwd"].as_str())),
+        _ => {}
+    }
+    Intake::Relay(Delivery { msg, token })
+}
+
+/// 링크의 상태를 바꾸는 프레임 하나가 뜻하는 일.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Upstream {
     /// 삼킨다.
@@ -114,8 +166,6 @@ pub enum Upstream {
     End(LinkEnd),
     /// 우리가 물은 전역 검색의 회신. [`super::search::Waiters::accept`] 로 넘긴다.
     SearchReply(Value),
-    /// 이 링크를 보는 클라들에게 넘긴다.
-    Relay(Delivery),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,7 +231,6 @@ pub struct Link {
     upstream_lacks: BTreeSet<String>,
     last_status: Map<String, Value>,
     cascade: BTreeMap<i64, i64>,
-    img_meta: ImgMeta,
 }
 
 impl Link {
@@ -198,7 +247,6 @@ impl Link {
             upstream_lacks: BTreeSet::new(),
             last_status: Map::new(),
             cascade: BTreeMap::new(),
-            img_meta: ImgMeta::default(),
         }
     }
 
@@ -271,52 +319,22 @@ impl Link {
         Some(*seq)
     }
 
-    /// 상류 프레임 하나를 흡수하거나 하류로 넘길 꼴로 바꾼다.
+    /// 상태를 바꾸는 프레임([`Intake::State`])을 흡수한다.
     pub(super) fn on_frame(&mut self, sticky: &mut Sticky, msg: Value) -> Upstream {
-        let Value::Object(mut fields) = msg else {
+        let Value::Object(fields) = msg else {
             return Upstream::Ignore;
         };
-        let kind = fields
-            .get("t")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        match kind.as_str() {
-            // 상류의 능력은 링크의 것이다. 흘리면 하류 클라가 우리 능력으로 읽는다.
-            "server_caps" => {
+        match fields.get("t").and_then(Value::as_str) {
+            Some("server_caps") => {
                 self.server_caps = Some(ServerCaps::from_value(&Value::Object(fields)));
-                return Upstream::Ignore;
+                Upstream::Ignore
             }
-            "pong" => return Upstream::Ignore,
-            "status" => return Upstream::Status(self.absorb_status(sticky, fields)),
-            "bye" => return Upstream::End(LinkEnd::Bye),
-            "restarting" => return Upstream::End(LinkEnd::Restarting),
-            // 토큰이 글이면 우리가 물은 것이다. 클라가 물은 것은 숫자다.
-            "search_results" if fields.get("_req_token").is_some_and(Value::is_string) => {
-                return Upstream::SearchReply(Value::Object(fields));
-            }
-            _ => {}
+            Some("status") => Upstream::Status(self.absorb_status(sticky, fields)),
+            Some("bye") => Upstream::End(LinkEnd::Bye),
+            Some("restarting") => Upstream::End(LinkEnd::Restarting),
+            Some("search_results") => Upstream::SearchReply(Value::Object(fields)),
+            _ => Upstream::Ignore,
         }
-        let token = fields.remove("_req_token").filter(|t| !t.is_null());
-        let mut msg = Value::Object(fields);
-        if !relay_frame_ok(&msg) {
-            return Upstream::Ignore;
-        }
-        match kind.as_str() {
-            "blocks" => {
-                let blocks = msg["blocks"].as_array().map_or(&[][..], Vec::as_slice);
-                msg["blocks"] = sanitize_blocks(blocks).into();
-            }
-            "claude" => {
-                msg["tail"] = sanitize_claude_tail(msg["tail"].as_str().unwrap_or("")).into();
-            }
-            "content" => msg = sanitize_content_reply(msg),
-            "layout" => msg = sanitize_layout(msg),
-            "cwd" => msg["cwd"] = json!(sanitize_cwd(msg["cwd"].as_str())),
-            "img-put" => self.img_meta.put(&msg),
-            _ => {}
-        }
-        Upstream::Relay(Delivery { msg, token })
     }
 
     fn absorb_status(&mut self, sticky: &mut Sticky, mut msg: Map<String, Value>) -> StatusChange {
@@ -385,58 +403,6 @@ impl Link {
             self.cascade.clear();
         }
         self.latch_boot_id(boot);
-    }
-
-    /// 그림 프레임을 클라 하나에게 보낼 묶음으로 바꾼다. 상류는 메타를 링크에 한 번만 주므로, 이
-    /// 클라가 아직 모르는 그림의 메타를 배치 앞에 붙인다. `announced` 는 그 클라의 것이다.
-    pub fn image_frames(&self, msg: &Value, announced: &mut HashSet<String>) -> Vec<Value> {
-        let mut out = Vec::new();
-        match msg["t"].as_str() {
-            Some("img-put") => {
-                if let Some(h) = text(msg, "hash")
-                    && announced.insert(h.to_owned())
-                {
-                    out.push(msg.clone());
-                }
-                return out;
-            }
-            Some("img-place") => {
-                let placed = msg["placements"].as_array().into_iter().flatten();
-                for h in placed.filter_map(|p| text(p, "hash")) {
-                    if !announced.contains(h)
-                        && let Some(meta) = self.img_meta.by_hash.get(h)
-                    {
-                        announced.insert(h.to_owned());
-                        out.push(meta.clone());
-                    }
-                }
-            }
-            _ => {}
-        }
-        out.push(msg.clone());
-        out
-    }
-}
-
-/// 상류가 보낸 `img-put` 들. 오래된 것부터 버린다.
-#[derive(Debug, Clone, Default)]
-struct ImgMeta {
-    by_hash: HashMap<String, Value>,
-    order: VecDeque<String>,
-}
-
-impl ImgMeta {
-    fn put(&mut self, msg: &Value) {
-        let Some(h) = text(msg, "hash") else { return };
-        if self.by_hash.insert(h.to_owned(), msg.clone()).is_some() {
-            self.order.retain(|x| x != h);
-        }
-        self.order.push_back(h.to_owned());
-        while self.order.len() > IMG_META_MAX {
-            if let Some(old) = self.order.pop_front() {
-                self.by_hash.remove(&old);
-            }
-        }
     }
 }
 

@@ -37,6 +37,16 @@ pub fn write_private_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     replace_with(path, data, |_| {})
 }
 
+/// [`write_private_atomic`] 와 같되, 바꿔 끼우기 전에 디스크에 내린다. 정전 뒤에도 남아야 하는 파일의 것이다.
+pub fn write_private_durable(path: &Path, data: &[u8]) -> io::Result<()> {
+    replace_with(path, data, |tmp| {
+        // 못 내려도 쓰기는 한다. 옛 내용이 백업에 있다.
+        if let Ok(f) = std::fs::OpenOptions::new().write(true).open(tmp) {
+            let _ = f.sync_all();
+        }
+    })
+}
+
 /// `before_swap` 은 이름이 드러나기 **전**의 임시 파일을 받는다(ACL 조이기 자리).
 fn replace_with(path: &Path, data: &[u8], before_swap: impl Fn(&Path)) -> io::Result<()> {
     let tmp = super::endpoint::append(

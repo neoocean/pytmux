@@ -448,6 +448,17 @@ impl Scrollback {
         }
     }
 
+    pub(crate) fn newest(&self) -> Option<&PackedRow> {
+        self.rows.back()
+    }
+
+    /// 마지막에 넣은 행을 도로 뺀다.
+    pub(crate) fn pop_newest(&mut self) {
+        if let Some(r) = self.rows.pop_back() {
+            self.nbytes -= r.nbytes();
+        }
+    }
+
     fn drop_oldest(&mut self) {
         if let Some(old) = self.rows.pop_front() {
             self.nbytes -= old.nbytes();

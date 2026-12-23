@@ -168,6 +168,16 @@ pub(crate) fn shutdown_write(stream: &Stream) -> io::Result<()> {
     }
 }
 
+/// 시한을 거는 호출의 결과를 거른다. 맥은 상대가 벌써 닫은 소켓이면 EINVAL 을 준다. 그래도 상대가 보내
+/// 둔 것은 읽히므로 실패로 보지 않는다 — 정본의 `shutdown_host_sync` 는 `shutdown` 을 보내고 곧바로
+/// 끊어서, 여기서 그만두면 호스트가 셸과 함께 남는다.
+pub(crate) fn unless_gone(set: io::Result<()>) -> io::Result<()> {
+    match set {
+        Err(e) if cfg!(unix) && e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        other => other,
+    }
+}
+
 /// 시한이 있는 소켓 읽기. 시한은 「마지막 바이트 뒤로」가 아니라 **전체**다.
 struct Timed {
     stream: Stream,
@@ -182,8 +192,8 @@ impl Read for Timed {
                 if left.is_zero() {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
-                self.stream
-                    .set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
+                let left = left.max(Duration::from_millis(1));
+                unless_gone(self.stream.set_read_timeout(Some(left)))?;
             }
             match self.stream.read(buf) {
                 Err(e) if self.deadline.is_some() && proto::framing::is_timeout(&e) => {}
@@ -215,7 +225,7 @@ impl FrameReader {
         let timed = self.from.get_mut();
         timed.deadline = deadline;
         if deadline.is_none() {
-            timed.stream.set_read_timeout(None)?;
+            unless_gone(timed.stream.set_read_timeout(None))?;
         }
         Ok(())
     }
