@@ -368,6 +368,15 @@ def pane_restore(pane, data):
             setattr(pane, f, data[f])
 
 
+def mark_restored(pane):
+    """재시작 뒤 Claude 세션 복원(sessionrestore)이 **이름이 고정된 탭**의 패널을 새 셸로
+    되살렸을 때 부른다(pytmux-1047). 그 탭 이름은 복원 기록이 권위다 — 사용자가 정했거나
+    namesync 가 지난 수명에 이미 맞춘 이름이다. 새 Pane 은 가드가 풀려 있어 리줌된 Claude
+    가 뜨는 순간 server_scan 이 「처음 뜬 Claude」로 보고 탭 이름을 키워드로 덮었다.
+    세션유지 재시작이 pane_restore 로 가드를 넘기는 것과 같은 일을 콜드 복원 길에서 한다."""
+    pane._ns_synced = True
+
+
 def _schedule_sync(server, sess, win, tab, pane):
     """전이 감지 패널의 cwd 를 executor 로 조회해(블로킹 없이) 규칙에 걸리면 탭/패널
     이름을 바꾸고 Claude 세션 리네임(_pending_rename)을 무장한다. flush 루프를 막지
